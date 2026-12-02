@@ -125,7 +125,7 @@ export class FirstPersonRig {
     camera.add(this.leftHand, this.rightHand, this.hud.mesh);
     this.leftHand.position.set(-0.36, -0.3, -0.44);
     this.leftHand.rotation.set(0.6, 0.55, 0.55);
-    this.rightHand.position.set(0.38, -0.28, -0.46);
+    this.rightHand.position.set(0.44, -0.27, -0.46);
     this.rightHand.rotation.set(0.6, -0.55, -0.55);
     this.hud.mesh.position.set(-0.19, -0.16, -0.42);
     this.hud.mesh.rotation.set(-0.15, 0.35, 0.05);
@@ -170,6 +170,6 @@ export class FirstPersonRig {
     this.camera.quaternion.identity();
     // Hands counter-balance the lean.
     this.leftHand.position.y = -0.3 + this.sway * 0.12;
-    this.rightHand.position.y = -0.28 - this.sway * 0.12;
+    this.rightHand.position.y = -0.27 - this.sway * 0.12;
   }
 }

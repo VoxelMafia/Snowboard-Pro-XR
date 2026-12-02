@@ -16,10 +16,12 @@ export interface RiderInputState {
   pop: number;
   /** -1..1 shoulder-vs-hip twist (pre-rotation wind-up for spins). */
   windup: number;
+  /** 0..1 hand-to-board grab. From tracked hand reaching the board edge. */
+  grab: number;
 }
 
 export function createInput(): RiderInputState {
-  return { edge: 0, foreAft: 0, compression: 0, pop: 0, windup: 0 };
+  return { edge: 0, foreAft: 0, compression: 0, pop: 0, windup: 0, grab: 0 };
 }
 
 export function copyInput(src: RiderInputState, dst: RiderInputState): RiderInputState {
@@ -28,6 +30,7 @@ export function copyInput(src: RiderInputState, dst: RiderInputState): RiderInpu
   dst.compression = src.compression;
   dst.pop = src.pop;
   dst.windup = src.windup;
+  dst.grab = src.grab;
   return dst;
 }
 
@@ -41,6 +44,8 @@ export interface BodyPose {
   hipTilt: number;
   /** Shoulder yaw minus hip yaw, radians. */
   twist: number;
+  /** Distance from the nearest tracked hand to the board edge, metres (Infinity if untracked). */
+  handToBoard: number;
   /** Rider's calibrated standing hip height, metres. */
   standingHipHeight: number;
 }
@@ -88,6 +93,7 @@ export class Biomechanics {
     const drop = (pose.standingHipHeight - pose.hipY) / (pose.standingHipHeight * c.compressionDepth);
     out.compression = clamp(drop, 0, 1);
     out.windup = clamp(pose.twist / c.twistFull, -1, 1);
+    out.grab = clamp((0.25 - pose.handToBoard) / 0.12, 0, 1);
 
     const vy = Number.isNaN(this.prevHipY) ? 0 : (pose.hipY - this.prevHipY) / dt;
     this.prevHipY = pose.hipY;

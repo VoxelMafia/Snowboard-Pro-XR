@@ -1,7 +1,8 @@
 import { Vector3 } from 'three';
-import type { EventBus, GameEvents } from '../core/EventBus';
+import type { BailReason, EventBus, GameEvents, LandingEvent } from '../core/EventBus';
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { RiderInputState } from './Biomechanics';
+import type { Rail, RailProvider } from './Rails';
 import { SURFACES } from './SurfaceModel';
 
 const DEG = Math.PI / 180;
@@ -17,6 +18,8 @@ export interface PhysicsConfig {
   flatEdge: number;
   /** Slip angle (rad) up to which an engaged edge carves cleanly (scaled by surface grip). */
   carveSlip: number;
+  /** Lateral grip at zero edge, in g. Max carve acceleration = g * grip * (gripBase + tan(edge)). */
+  gripBase: number;
   /** Air drag coefficient k in a = k*v^2 (0.5*rho*CdA/m). */
   drag: number;
   /** Max ollie height at pop = 1, metres. */
@@ -25,6 +28,32 @@ export interface PhysicsConfig {
   catchLateralSpeed: number;
   /** Leading edge counts as "dropped" when edge*sign(lateral) > -catchEdgeTolerance, rad. */
   catchEdgeTolerance: number;
+  /** Seconds after leaving a lip during which a pop still fires (coyote time). */
+  coyoteTime: number;
+  /** Leg travel used for pumping, metres. */
+  legRange: number;
+  /** Board pivot rate on the snow from upper-body counter-rotation, rad/s at windup = 1. */
+  pivotRate: number;
+  /** Spin rate at windup = 1, standing tall, rad/s. */
+  maxSpinRate: number;
+  /** In-air yaw adjustment rate from windup (after take-off), rad/s. */
+  airYawControl: number;
+  /** Fraction of moment of inertia removed at full tuck. */
+  tuckInertiaDrop: number;
+  /** Airtime below which touchdown is treated as continuous ground contact, s. */
+  minAirTime: number;
+  /** Impact speed into the surface that always bails, m/s. */
+  bailImpact: number;
+  /** Impact speed above which a landing is at best sketchy, m/s. */
+  stompImpact: number;
+  /** Board-vs-travel misalignment that bails / makes a landing sketchy, rad. */
+  bailMisalign: number;
+  stompMisalign: number;
+  /** Rail balance: inverted-pendulum stiffness (g/L), correction gain, damping, fall angle. */
+  railStiffness: number;
+  railControl: number;
+  railDamping: number;
+  railFallAngle: number;
 }
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -34,10 +63,26 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   edgeRate: 4,
   flatEdge: 2 * DEG,
   carveSlip: 6 * DEG,
+  gripBase: 0.35,
   drag: 0.002,
   ollieHeight: 0.6,
   catchLateralSpeed: 1.2,
   catchEdgeTolerance: 3 * DEG,
+  coyoteTime: 0.12,
+  legRange: 0.35,
+  pivotRate: 2.2,
+  maxSpinRate: 2 * Math.PI * 1.1,
+  tuckInertiaDrop: 0.45,
+  airYawControl: 1.5,
+  minAirTime: 0.15,
+  bailImpact: 8.5,
+  stompImpact: 5,
+  bailMisalign: 32 * DEG,
+  stompMisalign: 12 * DEG,
+  railStiffness: 5.5,
+  railControl: 9,
+  railDamping: 1.2,
+  railFallAngle: 0.6,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -50,6 +95,21 @@ export function popVelocity(g: number, height: number): number {
   return Math.sqrt(2 * g * height);
 }
 
+export type RailStyle = 'fiftyFifty' | 'boardslide';
+
+export interface RailContact {
+  rail: Rail;
+  /** Distance along the rail from a, metres. */
+  along: number;
+  /** Signed speed along rail.dir, m/s. */
+  speed: number;
+  style: RailStyle;
+  /** Balance lean angle (rad) and rate; |lean| > railFallAngle bails. */
+  lean: number;
+  leanRate: number;
+  entryAlong: number;
+}
+
 export interface BoardState {
   position: Vector3;
   velocity: Vector3;
@@ -59,7 +119,16 @@ export interface BoardState {
   edgeAngle: number;
   grounded: boolean;
   crashed: boolean;
+  crashReason: BailReason | null;
   time: number;
+  /** Seconds since last ground/rail contact. */
+  airTime: number;
+  /** Spin angular momentum per unit inertia at full extension (rad/s); actual rate depends on tuck. */
+  spinMomentum: number;
+  /** Yaw rotated during the current air, rad. */
+  spinAngle: number;
+  grabTime: number;
+  rail: RailContact | null;
 }
 
 /**
@@ -74,23 +143,50 @@ export class SnowboardPhysics {
     edgeAngle: 0,
     grounded: true,
     crashed: false,
+    crashReason: null,
     time: 0,
+    airTime: 0,
+    spinMomentum: 0,
+    spinAngle: 0,
+    grabTime: 0,
+    rail: null,
   };
   /** Diagnostics from the last step. */
   lastSlip = 0;
   lastYawRate = 0;
   lastCarving = false;
+  /** Pump acceleration applied on the last ground step (m/s^2, + = gained speed). */
+  lastPump = 0;
+  /** Current spin rate (rad/s). */
+  spinRate = 0;
 
   private readonly gs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
   private readonly toe = new Vector3();
+  private readonly prevNormal = new Vector3(0, 1, 0);
+  /** Normal of the last surface we were on (lip normal for coyote pops). */
+  private readonly lastGroundNormal = new Vector3(0, 1, 0);
+  private readonly tmp = new Vector3();
+  private readonly tmp2 = new Vector3();
+  private readonly up = new Vector3(0, 1, 0);
+  private readonly takeoffForward = new Vector3();
+  private prevCompression = 0;
+  private popUsed = false;
+  private lastWindup = 0;
+  private railContact: RailContact | null = null;
   private readonly evEdge = { speed: 0, time: 0 };
-  private readonly evLand = { impactSpeed: 0, time: 0 };
-  private readonly evTake = { time: 0 };
+  private readonly evLand: LandingEvent = {
+    grade: 'stomp', impactSpeed: 0, misalignment: 0, rotation: 0, airTime: 0, grabTime: 0, switchLanding: false, x: 0, z: 0, time: 0,
+  };
+  private readonly evTake = { time: 0, fromLip: false, popped: false };
+  private readonly evBail: { reason: BailReason; time: number } = { reason: 'impact', time: 0 };
+  private readonly evRailLock: GameEvents['railLock'] = { kind: 'rail', style: 'fiftyFifty', time: 0 };
+  private readonly evRailExit: GameEvents['railExit'] = { kind: 'rail', style: 'fiftyFifty', distance: 0, time: 0 };
 
   constructor(
     private readonly ground: Ground,
     readonly cfg: PhysicsConfig = DEFAULT_PHYSICS,
     private readonly bus?: EventBus<GameEvents>,
+    private readonly rails?: RailProvider,
   ) {}
 
   /** Place the board on the ground at (x, z) with a horizontal heading and speed along it. */
@@ -104,7 +200,19 @@ export class SnowboardPhysics {
     s.edgeAngle = 0;
     s.grounded = true;
     s.crashed = false;
+    s.crashReason = null;
     s.time = 0;
+    s.airTime = 0;
+    s.spinMomentum = 0;
+    s.spinAngle = 0;
+    s.grabTime = 0;
+    s.rail = null;
+    this.railContact = null;
+    this.prevNormal.copy(this.gs.normal);
+    this.lastGroundNormal.copy(this.gs.normal);
+    this.prevCompression = 0;
+    this.popUsed = false;
+    this.spinRate = 0;
   }
 
   /** Floating-origin support: shift everything by -offset (terrain must rebase by the same offset). */
@@ -123,9 +231,18 @@ export class SnowboardPhysics {
     const maxDelta = c.edgeRate * dt;
     s.edgeAngle += Math.max(-maxDelta, Math.min(maxDelta, target - s.edgeAngle));
 
-    if (s.grounded) this.stepGround(input, dt);
-    else this.stepAir(dt);
+    if (s.rail) this.stepRail(input, dt);
+    else if (s.grounded) this.stepGround(input, dt);
+    else this.stepAir(input, dt);
+
+    if (!s.crashed && !s.rail) this.tryRailLock();
+    this.prevCompression = input.compression;
+    this.lastWindup = input.windup;
   }
+
+  // ---------------------------------------------------------------------------------------------
+  // Ground
+  // ---------------------------------------------------------------------------------------------
 
   private stepGround(input: RiderInputState, dt: number): void {
     const s = this.state;
@@ -134,17 +251,19 @@ export class SnowboardPhysics {
     this.ground.sample(s.position.x, s.position.z, this.gs);
     const n = this.gs.normal;
     const surf = SURFACES[this.gs.surface];
+    this.lastGroundNormal.copy(n);
 
     this.projectOnPlane(s.forward, n).normalize();
     this.toe.crossVectors(s.forward, n).normalize();
 
     // Ollie: impulse along the surface normal.
     if (input.pop > 0) {
+      this.leaveGround(input, false);
       s.velocity.addScaledVector(n, popVelocity(g, c.ollieHeight * Math.min(1, input.pop)));
-      s.grounded = false;
-      this.evTake.time = s.time;
+      this.popUsed = true;
+      this.evTake.popped = true;
       this.bus?.emit('takeoff', this.evTake);
-      this.stepAir(dt);
+      this.stepAir(input, dt);
       return;
     }
 
@@ -153,6 +272,10 @@ export class SnowboardPhysics {
     s.velocity.y -= g * dt;
     this.projectOnPlane(s.velocity, n);
 
+    // Pivot: upper-body counter-rotation twists the board on the snow (how riders speed-check).
+    if (input.windup !== 0) s.forward.applyAxisAngle(n, -input.windup * c.pivotRate * dt);
+    this.toe.crossVectors(s.forward, n).normalize();
+
     const vf = s.velocity.dot(s.forward);
     const vl = s.velocity.dot(this.toe);
     const speed = s.velocity.length();
@@ -160,16 +283,12 @@ export class SnowboardPhysics {
     this.lastSlip = slip;
 
     // Edge catch: sliding sideways onto a flat base or onto the leading (downhill) edge.
-    // A clean edge-to-edge transition (low slip) never catches, even at speed.
-    if (
-      Math.abs(vl) > c.catchLateralSpeed &&
-      slip > c.carveSlip &&
-      s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance
-    ) {
-      s.crashed = true;
+    // A clean edge-to-edge transition or a slight wash-out (low slip) never catches, even at speed.
+    if (Math.abs(vl) > c.catchLateralSpeed && slip > c.carveSlip * 1.5 && s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance) {
       this.evEdge.speed = speed;
       this.evEdge.time = s.time;
       this.bus?.emit('edgeCatch', this.evEdge);
+      this.bail('edgeCatch');
       return;
     }
 
@@ -178,13 +297,20 @@ export class SnowboardPhysics {
     this.lastCarving = false;
     this.lastYawRate = 0;
     if (edged && slip < c.carveSlip * surf.grip) {
-      // Clean carve: board and velocity rotate together, no skid loss.
-      const yawRate = Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle);
-      const angle = -Math.sign(s.edgeAngle) * yawRate * dt; // toe edge turns toward toe side
-      s.forward.applyAxisAngle(n, angle);
-      s.velocity.applyAxisAngle(n, angle);
-      this.lastYawRate = yawRate;
-      this.lastCarving = true;
+      // Carve: the board turns on its sidecut. Velocity follows only as far as edge grip allows
+      // (a = g * grip * (base + tan(edge))); beyond that the carve washes out into a skid.
+      const sgn = -Math.sign(s.edgeAngle) * Math.sign(vf || 1); // toe edge turns toward the toe side
+      const boardYaw = Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle);
+      const maxLat = g * surf.grip * (c.gripBase + Math.tan(Math.abs(s.edgeAngle)));
+      const velYaw = speed > 0.1 ? Math.min(boardYaw, maxLat / speed) : boardYaw;
+      // The engaged edge holds against the sidehill pull of gravity (within grip).
+      const sidehill = -g * this.toe.y; // gravity component along the toe axis
+      const hold = Math.max(-maxLat, Math.min(maxLat, sidehill));
+      s.velocity.addScaledVector(this.toe, -hold * dt);
+      s.forward.applyAxisAngle(n, sgn * boardYaw * dt);
+      s.velocity.applyAxisAngle(n, sgn * velYaw * dt);
+      this.lastYawRate = boardYaw;
+      this.lastCarving = velYaw >= boardYaw;
     } else {
       // Skid: kinetic friction grows with slip angle...
       decel += surf.skid * gn * Math.sin(slip);
@@ -193,32 +319,256 @@ export class SnowboardPhysics {
       s.velocity.addScaledVector(this.toe, -scrub);
     }
 
+    // Pumping: extending through a trough / absorbing over a crest adds speed (v * kappa * leg speed).
+    const travelSpeed = Math.max(speed, 0.5);
+    this.tmp.copy(s.velocity).divideScalar(travelSpeed);
+    const kappa = -this.tmp2.subVectors(n, this.prevNormal).dot(this.tmp) / (travelSpeed * dt); // + concave
+    const legSpeed = -((input.compression - this.prevCompression) / dt) * c.legRange; // + extending
+    this.lastPump = Math.max(-4, Math.min(4, travelSpeed * kappa * legSpeed));
+    decel -= this.lastPump;
+    this.prevNormal.copy(n);
+
     if (speed > 1e-6) {
       const newSpeed = Math.max(0, speed - decel * dt);
       s.velocity.multiplyScalar(newSpeed / speed);
     }
 
+    // Integrate along the old tangent plane, then see whether the ground fell away (lip / crest).
     s.position.addScaledVector(s.velocity, dt);
     this.ground.sample(s.position.x, s.position.z, this.gs);
+    const gap = s.position.y - this.gs.height;
+    // Leave the snow when the surface curves away faster than gravity can hold us (v^2 * kappa > g_n),
+    // or at a sharp lip where the new surface drops below our path.
+    const flyOff = -kappa * speed * speed > gn && speed > 4;
+    if ((gap > -0.005 && s.velocity.dot(this.gs.normal) > 0.25) || (flyOff && gap > 0)) {
+      this.leaveGround(input, true);
+      this.evTake.popped = false;
+      this.bus?.emit('takeoff', this.evTake);
+      return;
+    }
     s.position.y = this.gs.height;
     this.projectOnPlane(s.velocity, this.gs.normal);
   }
 
-  private stepAir(dt: number): void {
+  private leaveGround(input: RiderInputState, fromLip: boolean): void {
     const s = this.state;
-    s.velocity.y -= this.cfg.gravity * dt;
+    s.grounded = false;
+    s.airTime = 0;
+    s.spinAngle = 0;
+    s.grabTime = 0;
+    this.popUsed = false;
+    // Wind-up released at take-off becomes spin momentum.
+    s.spinMomentum = (input.windup || this.lastWindup) * this.cfg.maxSpinRate;
+    this.takeoffForward.copy(s.forward);
+    this.evTake.time = s.time;
+    this.evTake.fromLip = fromLip;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Air
+  // ---------------------------------------------------------------------------------------------
+
+  private stepAir(input: RiderInputState, dt: number): void {
+    const s = this.state;
+    const c = this.cfg;
+    s.airTime += dt;
+
+    // Coyote time: a pop shortly after rolling off the lip still counts, along the lip normal.
+    if (input.pop > 0 && !this.popUsed && s.airTime <= c.coyoteTime) {
+      const vn = s.velocity.dot(this.lastGroundNormal);
+      const boost = popVelocity(c.gravity, c.ollieHeight * Math.min(1, input.pop));
+      s.velocity.addScaledVector(this.lastGroundNormal, Math.max(0, boost - Math.max(0, vn) * 0.5));
+      this.popUsed = true;
+      if (s.spinMomentum === 0 && input.windup !== 0) s.spinMomentum = input.windup * c.maxSpinRate;
+    }
+
+    // Spin: conserved angular momentum; tucking lowers inertia and speeds the rotation.
+    const inertia = 1 - c.tuckInertiaDrop * Math.max(0, Math.min(1, input.compression));
+    this.spinRate = s.spinMomentum / inertia;
+    // Plus a little in-air yaw correction from upper-body counter-rotation (to square up landings).
+    const yaw = this.spinRate + input.windup * c.airYawControl;
+    if (yaw !== 0) {
+      s.forward.applyAxisAngle(this.up, yaw * dt);
+      s.spinAngle += yaw * dt;
+    }
+    if (input.grab > 0.5) s.grabTime += dt;
+
+    s.velocity.y -= c.gravity * dt;
     s.position.addScaledVector(s.velocity, dt);
     this.ground.sample(s.position.x, s.position.z, this.gs);
-    if (s.position.y <= this.gs.height) {
-      const n = this.gs.normal;
-      s.position.y = this.gs.height;
-      const vn = s.velocity.dot(n);
-      this.evLand.impactSpeed = -vn;
-      this.evLand.time = s.time;
-      s.velocity.addScaledVector(n, -vn);
-      s.grounded = true;
-      this.bus?.emit('land', this.evLand);
+    if (s.position.y <= this.gs.height) this.touchDown(input);
+  }
+
+  private touchDown(input: RiderInputState): void {
+    const s = this.state;
+    const c = this.cfg;
+    const n = this.gs.normal;
+    s.position.y = this.gs.height;
+    const vn = s.velocity.dot(n);
+    s.velocity.addScaledVector(n, -vn);
+    s.grounded = true;
+    this.prevNormal.copy(n);
+    this.projectOnPlane(s.forward, n).normalize();
+    const air = s.airTime;
+    s.airTime = 0;
+    this.spinRate = 0;
+    s.spinMomentum = 0;
+    if (air < c.minAirTime) return; // micro-hop over a crest: just keep riding
+
+    const speed = s.velocity.length();
+    const along = speed > 0.5 ? Math.abs(s.forward.dot(s.velocity)) / speed : 1;
+    const misalign = Math.acos(Math.min(1, along));
+    const impact = -vn;
+    const e = this.evLand;
+    e.impactSpeed = impact;
+    e.misalignment = misalign;
+    e.rotation = s.spinAngle;
+    e.airTime = air;
+    e.grabTime = s.grabTime;
+    e.switchLanding = s.forward.dot(this.takeoffForward) < 0;
+    e.x = s.position.x;
+    e.z = s.position.z;
+    e.time = s.time;
+
+    let reason: BailReason | null = null;
+    if (input.grab > 0.5) reason = 'grabbing';
+    else if (misalign > c.bailMisalign) reason = 'underRotated';
+    else if (impact > c.bailImpact) reason = 'impact';
+    if (reason) {
+      e.grade = 'bail';
+      this.bus?.emit('land', e);
+      this.bail(reason);
+      return;
     }
+    e.grade = impact > c.stompImpact || misalign > c.stompMisalign ? 'sketchy' : 'stomp';
+    if (e.grade === 'sketchy') s.velocity.multiplyScalar(0.85);
+    // Re-align the board with travel so a clean landing rides away straight.
+    if (misalign < c.bailMisalign) {
+      this.tmp.copy(s.velocity).normalize();
+      if (s.forward.dot(this.tmp) < 0) this.tmp.negate();
+      if (speed > 0.5) s.forward.copy(this.tmp);
+    }
+    this.bus?.emit('land', e);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Rails & boxes
+  // ---------------------------------------------------------------------------------------------
+
+  private tryRailLock(): void {
+    if (!this.rails) return;
+    const s = this.state;
+    const list = this.rails.near(s.position.x, s.position.z);
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i]!;
+      // Closest point on the rail top line.
+      this.tmp.subVectors(s.position, r.a);
+      const along = this.tmp.dot(r.dir);
+      if (along < 0.2 || along > r.length - 0.3) continue;
+      this.tmp2.copy(r.a).addScaledVector(r.dir, along);
+      const dy = s.position.y - this.tmp2.y;
+      if (dy < -0.45 || dy > 0.35) continue;
+      const dx = s.position.x - this.tmp2.x, dz = s.position.z - this.tmp2.z;
+      if (dx * dx + dz * dz > r.capture * r.capture) continue;
+      // Must be travelling along the rail.
+      const vh = Math.hypot(s.velocity.x, s.velocity.z);
+      if (vh < 1) continue;
+      const dirH = Math.hypot(r.dir.x, r.dir.z);
+      const cosTravel = (s.velocity.x * r.dir.x + s.velocity.z * r.dir.z) / (vh * dirH);
+      if (Math.abs(cosTravel) < Math.cos(40 * DEG)) continue;
+      this.lockRail(r, along, Math.sqrt(dx * dx + dz * dz) * Math.sign(dx * r.dir.z - dz * r.dir.x));
+      return;
+    }
+  }
+
+  private lockRail(r: Rail, along: number, offset: number): void {
+    const s = this.state;
+    const style: RailStyle = Math.abs(s.forward.dot(r.dir)) > Math.cos(45 * DEG) ? 'fiftyFifty' : 'boardslide';
+    const contact: RailContact = this.railContact ?? {
+      rail: r, along: 0, speed: 0, style, lean: 0, leanRate: 0, entryAlong: 0,
+    };
+    contact.rail = r;
+    contact.along = along;
+    contact.entryAlong = along;
+    contact.speed = s.velocity.dot(r.dir);
+    contact.style = style;
+    // Entering off-centre starts you leaning; the rider has to catch it.
+    contact.lean = Math.max(-0.3, Math.min(0.3, offset * 0.6));
+    contact.leanRate = 0;
+    this.railContact = contact;
+    s.rail = contact;
+    s.grounded = false;
+    s.airTime = 0;
+    s.spinMomentum = 0;
+    this.spinRate = 0;
+    // Lock the board: along the rail (50-50) or across it (boardslide).
+    if (style === 'fiftyFifty') {
+      s.forward.copy(r.dir);
+      if (this.takeoffForward.dot(r.dir) < 0 && s.forward.dot(s.velocity) < 0) s.forward.negate();
+    } else {
+      s.forward.crossVectors(r.dir, this.up).normalize();
+    }
+    s.position.copy(r.a).addScaledVector(r.dir, along);
+    s.velocity.copy(r.dir).multiplyScalar(contact.speed);
+    this.evRailLock.kind = r.kind;
+    this.evRailLock.style = style;
+    this.evRailLock.time = s.time;
+    this.bus?.emit('railLock', this.evRailLock);
+  }
+
+  private stepRail(input: RiderInputState, dt: number): void {
+    const s = this.state;
+    const c = this.cfg;
+    const rc = s.rail!;
+    const r = rc.rail;
+    // Slide: gravity along the rail minus kinetic friction (normal load ~ g * cos).
+    const gAlong = -c.gravity * r.dir.y;
+    const fric = r.friction * c.gravity * Math.sqrt(1 - r.dir.y * r.dir.y);
+    rc.speed += (gAlong - Math.sign(rc.speed) * fric - c.drag * rc.speed * Math.abs(rc.speed)) * dt;
+    rc.along += rc.speed * dt;
+
+    // Balance: unstable inverted pendulum, corrected by hip tilt (edge input).
+    const acc = c.railStiffness * Math.sin(rc.lean) - c.railControl * input.edge - c.railDamping * rc.leanRate;
+    rc.leanRate += acc * dt;
+    rc.lean += rc.leanRate * dt;
+    if (Math.abs(rc.lean) > c.railFallAngle) {
+      this.bail('railBalance');
+      return;
+    }
+
+    s.position.copy(r.a).addScaledVector(r.dir, rc.along);
+    s.velocity.copy(r.dir).multiplyScalar(rc.speed);
+
+    const popOff = input.pop > 0;
+    if (rc.along > r.length || rc.along < 0 || popOff) {
+      this.evRailExit.kind = r.kind;
+      this.evRailExit.style = rc.style;
+      this.evRailExit.distance = Math.abs(rc.along - rc.entryAlong);
+      this.evRailExit.time = s.time;
+      s.rail = null;
+      // Leave into the air; board straightens out for a 50-50 exit.
+      this.leaveGround(input, false);
+      this.lastGroundNormal.set(0, 1, 0);
+      if (popOff) {
+        s.velocity.y += popVelocity(c.gravity, c.ollieHeight * Math.min(1, input.pop) * 0.7);
+        this.popUsed = true;
+      }
+      if (rc.style === 'boardslide') s.forward.copy(r.dir).multiplyScalar(Math.sign(rc.speed) || 1);
+      this.takeoffForward.copy(s.forward);
+      this.bus?.emit('railExit', this.evRailExit);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+
+  private bail(reason: BailReason): void {
+    const s = this.state;
+    s.crashed = true;
+    s.crashReason = reason;
+    s.rail = null;
+    this.evBail.reason = reason;
+    this.evBail.time = s.time;
+    this.bus?.emit('bail', this.evBail);
   }
 
   private projectOnPlane(v: Vector3, n: Vector3): Vector3 {

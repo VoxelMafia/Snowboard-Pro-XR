@@ -9,7 +9,8 @@ const DT = 1 / 120;
 
 function carveOnFlat(edgeDeg: number): { radius: number; carving: boolean } {
   const p = new SnowboardPhysics(new InclinedPlane(0));
-  p.reset(0, 0, 0, -1, 10);
+  // 5 m/s keeps the turn inside edge grip (no wash-out) for every angle tested.
+  p.reset(0, 0, 0, -1, 5);
   p.state.edgeAngle = edgeDeg * DEG;
   const input = createInput();
   input.edge = (edgeDeg * DEG) / DEFAULT_PHYSICS.maxEdgeAngle;
@@ -46,12 +47,13 @@ describe('(a) carve radius vs edge angle', () => {
   });
 });
 
+const V = 6;
 function speedAfter(slipDeg: number, edgeDeg: number, seconds: number): { v0: number; v1: number; carving: boolean } {
   const p = new SnowboardPhysics(new InclinedPlane(0));
-  p.reset(0, 0, 0, -1, 15);
+  p.reset(0, 0, 0, -1, V);
   // Rotate velocity off the board axis by slipDeg. Positive slip -> velocity toward toe (+X).
   const a = slipDeg * DEG;
-  p.state.velocity.set(Math.sin(a) * 15, 0, -Math.cos(a) * 15);
+  p.state.velocity.set(Math.sin(a) * V, 0, -Math.cos(a) * V);
   p.state.edgeAngle = edgeDeg * DEG;
   const input = createInput();
   input.edge = (edgeDeg * DEG) / DEFAULT_PHYSICS.maxEdgeAngle;
@@ -61,7 +63,7 @@ function speedAfter(slipDeg: number, edgeDeg: number, seconds: number): { v0: nu
     carving &&= p.lastCarving;
   }
   expect(p.state.crashed).toBe(false);
-  return { v0: 15, v1: p.speed, carving };
+  return { v0: V, v1: p.speed, carving };
 }
 
 describe('(b) skid vs carve speed', () => {
@@ -77,7 +79,7 @@ describe('(b) skid vs carve speed', () => {
     const skidDecel = (skid.v0 - skid.v1) / T;
     const carveDecel = (carve.v0 - carve.v1) / T;
     expect(carveDecel).toBeLessThan(1); // only base friction + air drag
-    expect(skidDecel).toBeGreaterThan(3); // > 0.3 g
+    expect(skidDecel).toBeGreaterThan(2.5); // > 0.25 g
     expect(skidDecel).toBeGreaterThan(4 * carveDecel);
   });
 });

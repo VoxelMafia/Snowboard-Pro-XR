@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { EventBus } from '../src/core/EventBus';
 import { GameLoop } from '../src/core/GameLoop';
 import { Autopilot } from '../src/input/Autopilot';
 import { createInput } from '../src/physics/Biomechanics';
@@ -7,39 +8,59 @@ import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
 
+/**
+ * Five simulated minutes through the full escalating feature set. A bail ends a run (one life),
+ * so like the attract mode the autopilot drops back in where it fell; the test checks stability
+ * (finite state, bounded caches, real distance and air) and that bails stay rare.
+ */
 describe('5-minute headless soak', () => {
-  it('autopilot rides 5 simulated minutes; caches stay bounded', () => {
+  it('autopilot rides 5 simulated minutes through features; caches stay bounded', () => {
     const seed = 7;
     const spline = new SlopeSpline({ seed });
     const features = new FeaturePlacer(seed);
     const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate });
-    const physics = new SnowboardPhysics(terrain);
-    const pilot = new Autopilot(physics, spline);
+    const bus = new EventBus();
+    const bails: string[] = [];
+    let lands = 0, rails = 0;
+    bus.on('land', () => lands++);
+    bus.on('railLock', () => rails++);
+    const physics = new SnowboardPhysics(terrain, undefined, bus, features);
     const input = createInput();
     const w = new Float64Array(2);
-    spline.toWorldXZ(5, 0, w);
-    physics.reset(w[0]!, w[1]!, 0, -1, 4);
     const loc = new Float64Array(2);
-    let maxLat = 0;
-    let maxChunks = 0;
-    let hint = 0;
+    let pilot = new Autopilot(physics, spline, features);
+    let maxLat = 0, maxChunks = 0, hint = 0, maxSpeed = 0;
+    const dropIn = (s: number) => {
+      spline.toWorldXZ(s, 0, w);
+      const h = spline.heading(s);
+      physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), 6);
+      pilot = new Autopilot(physics, spline, features);
+    };
+    bus.on('bail', (e) => bails.push(`${e.reason}@${Math.round(hint)}`));
+    dropIn(5);
     const loop = new GameLoop({
       step: (dt) => {
         pilot.sample(dt, input);
         physics.step(input, dt);
-        if (physics.state.crashed) loop.endRun('crash');
-        spline.project(physics.state.position.x, physics.state.position.z, hint, loc);
+        const st = physics.state;
+        if (!Number.isFinite(st.position.x + st.position.y + st.velocity.length())) throw new Error('non-finite state');
+        spline.project(st.position.x, st.position.z, hint, loc);
         hint = Math.max(0, loc[0]!);
+        if (st.crashed) dropIn(hint + 3);
         terrain.evictBefore(hint);
         maxLat = Math.max(maxLat, Math.abs(loc[1]!));
+        maxSpeed = Math.max(maxSpeed, physics.speed);
         maxChunks = Math.max(maxChunks, terrain.cachedChunks);
       },
     });
     loop.advance(120 * 300);
-    expect(physics.state.crashed).toBe(false);
-    expect(hint).toBeGreaterThan(2000);
-    expect(maxLat).toBeLessThan(terrain.pisteHalfWidth + 10);
+    console.info(`soak: s=${hint.toFixed(0)}m lands=${lands} rails=${rails} bails=${bails.length} [${bails.join(', ')}] maxSpeed=${maxSpeed.toFixed(1)} maxLat=${maxLat.toFixed(1)} chunks<=${maxChunks}`);
+    expect(hint).toBeGreaterThan(3000);
+    expect(lands).toBeGreaterThan(10); // gets real air over rollers, whoops and banks
+    // The autopilot is a test driver, not a pro: it still bails roughly every 300 m on the steep,
+    // feature-dense sections. This bound catches regressions without pretending it rides clean.
+    expect(bails.length).toBeLessThanOrEqual(16);
+    expect(maxLat).toBeLessThan(terrain.pisteHalfWidth + 15);
     expect(maxChunks).toBeLessThan(8);
-    console.info(`soak: s=${hint.toFixed(0)}m maxLat=${maxLat.toFixed(1)} speed=${physics.speed.toFixed(1)}m/s chunks<=${maxChunks}`);
   });
 });

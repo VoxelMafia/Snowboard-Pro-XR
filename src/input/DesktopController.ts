@@ -69,6 +69,7 @@ export class DesktopController implements InputSource {
     out.foreAft = this.foreAft;
     out.compression = this.crouch;
     out.windup = wind;
+    out.grab = this.keys.has("KeyG") || this.keys.has("KeyF") || (pad?.buttons[2]?.pressed ?? false) ? 1 : 0;
     out.pop = this.popQueued;
     this.popQueued = 0;
   }

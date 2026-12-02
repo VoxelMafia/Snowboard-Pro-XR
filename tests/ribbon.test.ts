@@ -1,6 +1,5 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { FeaturePlacer } from '../src/terrain/FeaturePlacer';
 import { SnowRibbon } from '../src/terrain/SnowRibbon';
 
 describe('SnowRibbon', () => {
@@ -22,20 +21,3 @@ describe('SnowRibbon', () => {
   });
 });
 
-describe('FeaturePlacer', () => {
-  it('kickers are deterministic, escalate in size, and stay off the centre line', () => {
-    const a = new FeaturePlacer(9), b = new FeaturePlacer(9);
-    const ks = Array.from({ length: 40 }, (_, k) => a.kickerInSection(k + 1)).filter((k) => k !== null);
-    expect(ks.length).toBeGreaterThan(20);
-    expect(a.kickerInSection(5)).toEqual(b.kickerInSection(5));
-    for (const k of ks) expect(Math.abs(k.lateral)).toBeGreaterThanOrEqual(12);
-    const early = ks.slice(0, 5).reduce((s, k) => s + k.height, 0) / 5;
-    const late = ks.slice(-5).reduce((s, k) => s + k.height, 0) / 5;
-    expect(late).toBeGreaterThan(early * 1.4);
-    // Profile: zero before the ramp, full height on the table, zero after the landing.
-    const k = ks[0]!;
-    expect(FeaturePlacer.kickerHeight(k, -1, 0)).toBe(0);
-    expect(FeaturePlacer.kickerHeight(k, k.rampLength + 1, 0)).toBeCloseTo(k.height, 6);
-    expect(FeaturePlacer.kickerHeight(k, k.rampLength + k.tableLength + k.landingLength + 1, 0)).toBe(0);
-  });
-});

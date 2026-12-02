@@ -5,6 +5,7 @@ import { Rng } from '../src/core/Rng';
 import { Biomechanics, createInput, type BodyPose } from '../src/physics/Biomechanics';
 import { SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
+import { FeaturePlacer } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
 
 describe('GameLoop', () => {
@@ -45,13 +46,14 @@ describe('GameLoop', () => {
 /** Full sim: seeded terrain + seeded scripted body pose -> biomechanics -> physics. */
 function simulate(seed: number, steps: number): { hash: number[]; endedAt: number; reason: string } {
   const spline = new SlopeSpline({ seed });
-  const terrain = new ChunkGenerator(spline, { seed });
+  const features = new FeaturePlacer(seed);
+  const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate });
   const bus = new EventBus();
-  const physics = new SnowboardPhysics(terrain, undefined, bus);
+  const physics = new SnowboardPhysics(terrain, undefined, bus, features);
   const bio = new Biomechanics();
   const rng = new Rng(seed).fork(99);
   const input = createInput();
-  const pose: BodyPose = { hipX: 0, hipY: 0.95, hipZ: 0, hipTilt: 0, twist: 0, standingHipHeight: 0.95 };
+  const pose: BodyPose = { hipX: 0, hipY: 0.95, hipZ: 0, hipTilt: 0, twist: 0, standingHipHeight: 0.95, handToBoard: Infinity };
   const w = new Float64Array(2);
   spline.toWorldXZ(5, 0, w);
   const h = spline.heading(5);
@@ -78,9 +80,9 @@ function simulate(seed: number, steps: number): { hash: number[]; endedAt: numbe
 }
 
 describe('determinism replay', () => {
-  it('same seed + same inputs produce bit-identical state', () => {
-    const a = simulate(1234, 1200);
-    const b = simulate(1234, 1200);
+  it('same seed + same inputs produce bit-identical state (features, air and rails included)', () => {
+    const a = simulate(1234, 120 * 60);
+    const b = simulate(1234, 120 * 60);
     expect(a).toEqual(b);
     expect(a.hash.every(Number.isFinite)).toBe(true);
   });

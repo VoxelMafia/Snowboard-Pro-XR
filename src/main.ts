@@ -9,7 +9,9 @@ import { createInput } from './physics/Biomechanics';
 import { SnowboardPhysics } from './physics/SnowboardPhysics';
 import { Environment } from './render/Environment';
 import { FirstPersonRig } from './render/FirstPersonRig';
+import { RailRenderer } from './render/RailRenderer';
 import { TerrainRenderer } from './render/TerrainRenderer';
+import { TrickTracker } from './training/TrickTracker';
 import { ChunkGenerator } from './terrain/ChunkGenerator';
 import { FeaturePlacer } from './terrain/FeaturePlacer';
 import type { GroundSample } from './terrain/Ground';
@@ -27,10 +29,11 @@ const spline = new SlopeSpline({ seed });
 const features = new FeaturePlacer(seed);
 const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate });
 const bus = new EventBus();
-const physics = new SnowboardPhysics(terrain, undefined, bus);
+const physics = new SnowboardPhysics(terrain, undefined, bus, features);
 const input = createInput();
 const desktop = new DesktopController();
-const source: InputSource = autopilotMode ? new Autopilot(physics, spline) : desktop;
+const source: InputSource = autopilotMode ? new Autopilot(physics, spline, features) : desktop;
+const tricks = new TrickTracker(bus, spline, features);
 
 // --- Renderer ---------------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -48,6 +51,8 @@ const camera = new THREE.PerspectiveCamera(78, innerWidth / innerHeight, 0.05, 6
 const env = new Environment(scene, seed);
 const terrainView = new TerrainRenderer(terrain, features, { seed });
 scene.add(terrainView.group);
+const railView = new RailRenderer(features);
+scene.add(railView.group);
 const rig = new FirstPersonRig(camera);
 rig.lookPitch = Number(params.get('pitch') ?? rig.lookPitch);
 rig.lookYaw = Number(params.get('yaw') ?? rig.lookYaw);
@@ -65,7 +70,6 @@ const ORIGIN_RADIUS = 1000;
 const loc = new Float64Array(2);
 let riderS = 0;
 let riderL = 0;
-let flow = 1;
 let runOver = false;
 let runOverAt = 0;
 const prevPos = new THREE.Vector3();
@@ -86,15 +90,17 @@ function startRun(): void {
   prevPos.copy(physics.state.position);
   origin.set(Math.round(w[0]!), Math.round(physics.state.position.y), Math.round(w[1]!));
   terrainView.setOrigin(origin);
+  railView.setOrigin(origin);
   trailToe.break();
   trailHeel.break();
-  flow = 1;
+  tricks.reset();
   runOver = false;
   banner.style.display = 'none';
   loop.restart();
 }
 
-bus.on('edgeCatch', () => loop.endRun('edgeCatch'));
+// One life: any bail (caught edge, hard or sideways landing, falling off a rail) ends the run.
+bus.on('bail', () => loop.endRun('bail'));
 bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); });
 
 const loop = new GameLoop({
@@ -103,14 +109,13 @@ const loop = new GameLoop({
     source.sample(dt, input);
     physics.step(input, dt);
     telemetry.step();
-    // Placeholder flow multiplier (real scoring is Phase 3): builds while carving cleanly.
-    flow = physics.lastCarving ? Math.min(5, flow + dt * 0.25) : Math.max(1, flow - dt * 0.8);
+    tricks.update(dt, physics.lastCarving);
   },
   render: (a) => renderFrame(a),
   onRunEnd: () => {
     runOver = true;
     runOverAt = performance.now();
-    banner.textContent = `Edge caught. Run over at ${Math.round(riderS)} m. Press R to drop in again.`;
+    banner.textContent = `${tricks.bailText ?? 'Bail'}. Run over at ${Math.round(riderS)} m, score ${tricks.score}. Press R to drop in again.`;
     banner.style.display = 'flex';
     trailToe.break();
     trailHeel.break();
@@ -146,8 +151,10 @@ function renderFrame(alpha: number): void {
     lastTrail.x -= nx - origin.x; lastTrail.y -= ny - origin.y; lastTrail.z -= nz - origin.z;
     origin.set(nx, ny, nz);
     terrainView.setOrigin(origin);
+    railView.setOrigin(origin);
   }
   terrainView.update(riderS);
+  railView.update(riderS);
 
   renderPos.lerpVectors(prevPos, s.position, alpha).sub(origin);
   terrain.sample(s.position.x, s.position.z, gs);
@@ -158,8 +165,11 @@ function renderFrame(alpha: number): void {
   rig.hud.update(dt, {
     edgeDeg: (s.edgeAngle * 180) / Math.PI,
     speedKmh: physics.speed * 3.6,
-    flow,
+    flow: tricks.flow,
     carving: physics.lastCarving,
+    ...(tricks.last
+      ? { trick: tricks.last.trick, verdict: tricks.last.verdict, points: tricks.last.points, calloutAge: s.time - tricks.last.time }
+      : {}),
   });
 
   // Twin carve trails from the two edges, glowing brighter on a clean carve.
@@ -195,6 +205,10 @@ telemetry.watch('lateral', () => Math.round(riderL * 10) / 10);
 telemetry.watch('chunks', () => terrain.cachedChunks);
 telemetry.watch('rebuilds', () => terrainView.rebuilds);
 telemetry.watch('input', () => source.name);
+telemetry.watch('score', () => tricks.score);
+telemetry.watch('flow', () => Math.round(tricks.flow * 10) / 10);
+telemetry.watch('lastTrick', () => (tricks.last ? `${tricks.last.trick} ${tricks.last.verdict}` : '-'));
+telemetry.watch('air', () => (physics.state.rail ? 'rail' : physics.state.grounded ? 'ground' : 'air'));
 
 startRun();
 renderer.setAnimationLoop((t) => loop.frame(t / 1000));
@@ -205,4 +219,4 @@ addEventListener('resize', () => {
 });
 
 // Debug handle for automated screenshots / soak checks.
-(window as unknown as { __game: unknown }).__game = { physics, spline, features, terrain, terrainView, scene, camera };
+(window as unknown as { __game: unknown }).__game = { physics, spline, features, terrain, terrainView, railView, tricks, scene, camera };

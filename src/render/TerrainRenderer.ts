@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash2, valueNoise2 } from '../core/Rng';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
+import { SUN_DIR } from './Environment';
 import { createSnowMaterial } from './SnowMaterial';
 
 export interface TerrainRendererOptions {
@@ -208,6 +209,18 @@ export class TerrainRenderer {
     const g = slot.mesh.geometry;
     for (const name of ['position', 'uv', 'aPiste', 'color'] as const) g.getAttribute(name).needsUpdate = true;
     g.computeVertexNormals();
+    // Bake a cool tint into faces turned away from the low sun (kicker in-runs, roller backs) so
+    // terrain features read at a distance the way they do in the concept art.
+    const nrm = g.getAttribute('normal');
+    const col = slot.color;
+    for (let k = 0; k < this.ns * this.nl; k++) {
+      const ndl = nrm.getX(k) * SUN_DIR.x + nrm.getY(k) * SUN_DIR.y + nrm.getZ(k) * SUN_DIR.z;
+      const lit = Math.min(1, Math.max(0, (ndl + 0.22) / 0.36));
+      const sm = lit * lit * (3 - 2 * lit);
+      col[k * 3] = col[k * 3]! * (0.74 + 0.26 * sm);
+      col[k * 3 + 1] = col[k * 3 + 1]! * (0.82 + 0.18 * sm);
+    }
+    g.getAttribute('color').needsUpdate = true;
     g.computeBoundingSphere();
     slot.index = index;
     slot.mesh.visible = true;

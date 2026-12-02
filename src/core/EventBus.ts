@@ -1,9 +1,33 @@
-export type RunEndReason = 'crash' | 'edgeCatch' | 'quit';
+export type RunEndReason = 'crash' | 'edgeCatch' | 'bail' | 'quit';
+
+export type LandingGrade = 'stomp' | 'sketchy' | 'bail';
+export type BailReason = 'edgeCatch' | 'impact' | 'underRotated' | 'grabbing' | 'railBalance' | 'caseKnuckle';
+
+export interface LandingEvent {
+  grade: LandingGrade;
+  /** Speed into the surface at touchdown, m/s. */
+  impactSpeed: number;
+  /** Board-vs-travel misalignment at touchdown, rad (0 = clean, switch counts as clean). */
+  misalignment: number;
+  /** Total yaw rotated in the air, rad (signed). */
+  rotation: number;
+  airTime: number;
+  /** Seconds a grab was held in the air. */
+  grabTime: number;
+  /** True if the board touched down nose-backwards relative to take-off. */
+  switchLanding: boolean;
+  x: number;
+  z: number;
+  time: number;
+}
 
 export interface GameEvents {
   edgeCatch: { speed: number; time: number };
-  land: { impactSpeed: number; time: number };
-  takeoff: { time: number };
+  land: LandingEvent;
+  takeoff: { time: number; fromLip: boolean; popped: boolean };
+  bail: { reason: BailReason; time: number };
+  railLock: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; time: number };
+  railExit: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; distance: number; time: number };
   runEnd: { reason: RunEndReason; time: number };
 }
 
