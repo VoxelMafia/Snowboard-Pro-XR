@@ -17,12 +17,19 @@ import { FeaturePlacer } from './terrain/FeaturePlacer';
 import type { GroundSample } from './terrain/Ground';
 import { SlopeSpline } from './terrain/SlopeSpline';
 import { SnowRibbon } from './terrain/SnowRibbon';
+import { Comfort } from './vr/Comfort';
+import { ComfortOverlay } from './vr/ComfortOverlay';
+import { pickQuality } from './vr/QualityProfile';
+import { yawOf } from './vr/Stance';
+import { XRMode } from './vr/XRMode';
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
 const autopilotMode = params.has('autopilot');
 /** Debug: start this many metres down the run (e.g. ?start=600 to begin near a kicker). */
 const startS = Number(params.get('start') ?? 5);
+/** Render budget: ?quality=quest previews the standalone-headset profile on desktop. */
+const quality = pickQuality(params.get('quality'), true);
 
 // --- Simulation -----------------------------------------------------------------------------
 const spline = new SlopeSpline({ seed });
@@ -32,25 +39,36 @@ const bus = new EventBus();
 const physics = new SnowboardPhysics(terrain, undefined, bus, features, features);
 const input = createInput();
 const desktop = new DesktopController();
-const source: InputSource = autopilotMode ? new Autopilot(physics, spline, features) : desktop;
+const flatSource: InputSource = autopilotMode ? new Autopilot(physics, spline, features) : desktop;
+let source: InputSource = flatSource;
 const tricks = new TrickTracker(bus, spline, features);
 
 // --- Renderer ---------------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatioCap));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.info.autoReset = true;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(78, innerWidth / innerHeight, 0.05, 6000);
-const env = new Environment(scene, seed);
-const terrainView = new TerrainRenderer(terrain, features, { seed });
+const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments);
+const terrainView = new TerrainRenderer(terrain, features, {
+  seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees,
+});
 scene.add(terrainView.group);
+// Terrain LOD: a coarse far ring tucked just under the fine near ring (Quest profile).
+const farView = quality.farAhead > 0
+  ? new TerrainRenderer(terrain, features, {
+      seed, ahead: quality.farAhead, behind: 0, startOffset: quality.nearAhead, cell: quality.farCell,
+      visualWidth: quality.farWidth, treesPerChunk: 0, yBias: 0.35, shadows: false,
+    })
+  : null;
+if (farView) scene.add(farView.group);
 const railView = new RailRenderer(features);
 scene.add(railView.group);
 const rig = new FirstPersonRig(camera);
@@ -61,6 +79,22 @@ const trailToe = new SnowRibbon();
 const trailHeel = new SnowRibbon();
 scene.add(trailToe.mesh, trailHeel.mesh);
 const telemetry = new Telemetry(renderer);
+const comfort = new Comfort();
+const overlay = new ComfortOverlay(camera);
+addEventListener('keydown', (e) => { if (e.code === 'KeyV') comfort.settings.vignette = !comfort.settings.vignette; });
+
+// --- VR: session, body input, calibration, safety ------------------------------------------
+const xr = new XRMode(renderer, camera, rig.hud, quality, () => { source = xr.input; startRun(); }, () => { source = flatSource; startRun(); });
+scene.add(xr.rig.dolly);
+if (params.get('emulate')) {
+  // Dev only: emulate a Quest 3 (Meta IWER) so the XR path can be exercised without a headset.
+  const { XRDevice, metaQuest3 } = await import('iwer');
+  const device = new XRDevice(metaQuest3);
+  device.installRuntime({ forceInstall: true });
+  (window as unknown as { __xrdevice: unknown }).__xrdevice = device;
+}
+const vrButton = await xr.manager.makeButton();
+document.body.appendChild(vrButton);
 
 // --- Floating origin: render space = world - origin, re-centred every 1 km. ---------------
 const origin = new THREE.Vector3();
@@ -90,7 +124,9 @@ function startRun(): void {
   prevPos.copy(physics.state.position);
   origin.set(Math.round(w[0]!), Math.round(physics.state.position.y), Math.round(w[1]!));
   terrainView.setOrigin(origin);
+  farView?.setOrigin(origin);
   railView.setOrigin(origin);
+  comfort.reset(yawOf(Math.sin(h), -Math.cos(h)));
   trailToe.break();
   trailHeel.break();
   tricks.reset();
@@ -100,11 +136,13 @@ function startRun(): void {
 }
 
 // One life: any bail (caught edge, hard or sideways landing, falling off a rail) ends the run.
-bus.on('bail', () => loop.endRun('bail'));
+bus.on('bail', () => { comfort.endRun(); loop.endRun('bail'); });
 bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); });
 
 const loop = new GameLoop({
   step: (dt) => {
+    // VR: hold the run while calibrating or while safety has paused it.
+    if (xr.active && (!xr.riding || xr.paused)) return;
     prevPos.copy(physics.state.position);
     source.sample(dt, input);
     physics.step(input, dt);
@@ -151,9 +189,11 @@ function renderFrame(alpha: number): void {
     lastTrail.x -= nx - origin.x; lastTrail.y -= ny - origin.y; lastTrail.z -= nz - origin.z;
     origin.set(nx, ny, nz);
     terrainView.setOrigin(origin);
+    farView?.setOrigin(origin);
     railView.setOrigin(origin);
   }
   terrainView.update(riderS);
+  farView?.update(riderS);
   railView.update(riderS);
 
   renderPos.lerpVectors(prevPos, s.position, alpha).sub(origin);
@@ -161,7 +201,11 @@ function renderFrame(alpha: number): void {
   if (s.velocity.lengthSq() > 0.25) travel.copy(s.velocity).normalize();
   else travel.copy(s.forward);
 
+  comfort.update(dt, yawOf(travel.x, travel.z), physics.speed);
+  overlay.update(comfort.vignette, comfort.fade);
   rig.update(dt, renderPos, s.forward, gs.normal, travel, s.edgeAngle);
+  rig.leftHand.visible = rig.rightHand.visible = !xr.active;
+  if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body);
   rig.hud.update(dt, {
     edgeDeg: (s.edgeAngle * 180) / Math.PI,
     speedKmh: physics.speed * 3.6,
@@ -208,10 +252,27 @@ telemetry.watch('input', () => source.name);
 telemetry.watch('score', () => tricks.score);
 telemetry.watch('flow', () => Math.round(tricks.flow * 10) / 10);
 telemetry.watch('lastTrick', () => (tricks.last ? `${tricks.last.trick} ${tricks.last.verdict}` : '-'));
+telemetry.watch('quality', () => quality.name);
+// Budgets are per eye: without multiview, renderer.info sums both XR views.
+telemetry.watch('budget', () => {
+  const views = xr.active ? 2 : 1;
+  const t = telemetry.snapshot.triangles / views, c = telemetry.snapshot.drawCalls / views;
+  return t <= quality.maxTriangles && c <= quality.maxDrawCalls ? `ok (${Math.round(t / 1000)}k tris, ${Math.round(c)} calls per view)` : `OVER (${Math.round(t / 1000)}k, ${Math.round(c)})`;
+});
+telemetry.watch('xr', () => (xr.active ? `${xr.riding ? 'riding' : 'calibrating'} ${xr.manager.status.frameRate ?? '?'}Hz body=${xr.manager.status.bodyTracking} hands=${xr.manager.status.handTracking}` : 'off'));
+telemetry.watch('safety', () => xr.safety.state.level);
+telemetry.watch('vignette', () => Math.round(comfort.vignette * 100) / 100);
 telemetry.watch('air', () => (physics.state.rail ? 'rail' : physics.state.grounded ? 'ground' : 'air'));
 
 startRun();
-renderer.setAnimationLoop((t) => loop.frame(t / 1000));
+let lastXRT = -1;
+renderer.setAnimationLoop((t, frame) => {
+  if (frame && xr.active) {
+    xr.frame(frame, lastXRT < 0 ? 1 / 90 : Math.min(0.1, (t - lastXRT) / 1000));
+    lastXRT = t;
+  }
+  loop.frame(t / 1000);
+});
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -219,4 +280,4 @@ addEventListener('resize', () => {
 });
 
 // Debug handle for automated screenshots / soak checks.
-(window as unknown as { __game: unknown }).__game = { physics, spline, features, terrain, terrainView, railView, tricks, scene, camera };
+(window as unknown as { __game: unknown }).__game = { physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality };

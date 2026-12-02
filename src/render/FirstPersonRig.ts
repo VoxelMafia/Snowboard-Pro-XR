@@ -60,7 +60,7 @@ function makeBoard(): THREE.Group {
   return board;
 }
 
-function makeGlove(side: 1 | -1): THREE.Group {
+export function makeGlove(side: 1 | -1): THREE.Group {
   const g = new THREE.Group();
   const glove = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.85 });
   const sleeve = new THREE.MeshStandardMaterial({ color: 0x24504f, roughness: 0.8 });
@@ -102,8 +102,8 @@ export class FirstPersonRig {
   readonly board = makeBoard();
   readonly hud = new HoloHud();
   private readonly head = new THREE.Group();
-  private readonly leftHand = makeGlove(-1);
-  private readonly rightHand = makeGlove(1);
+  readonly leftHand = makeGlove(-1);
+  readonly rightHand = makeGlove(1);
   private readonly bodyShadow: THREE.Mesh;
   private readonly lookQ = new THREE.Quaternion();
   private readonly tmpM = new THREE.Matrix4();

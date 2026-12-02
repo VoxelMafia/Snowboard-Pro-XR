@@ -16,6 +16,12 @@ export interface TerrainRendererOptions {
   /** Visual width including off-piste banks, metres. */
   visualWidth?: number;
   treesPerChunk?: number;
+  /** LOD ring: first chunk relative to the rider (default -behind). A far ring starts past the near one. */
+  startOffset?: number;
+  /** Drop this ring slightly so a coarse far ring tucks under the near ring at the seam, metres. */
+  yBias?: number;
+  /** Whether nearby chunks of this ring cast shadows. */
+  shadows?: boolean;
 }
 
 interface Slot {
@@ -81,6 +87,9 @@ export class TerrainRenderer {
   private readonly sc = new THREE.Vector3();
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly seed: number;
+  private readonly startOffset: number | undefined;
+  private readonly yBias: number;
+  private readonly shadows: boolean;
   private readonly wanted = new Set<number>();
   /** Chunk rebuilds performed (diagnostics). */
   rebuilds = 0;
@@ -93,6 +102,9 @@ export class TerrainRenderer {
     this.seed = opts.seed;
     this.ahead = opts.ahead ?? 22;
     this.behind = opts.behind ?? 2;
+    this.startOffset = opts.startOffset;
+    this.yBias = opts.yBias ?? 0;
+    this.shadows = opts.shadows ?? true;
     this.cell = opts.cell ?? 2;
     this.visualWidth = opts.visualWidth ?? 380;
     this.treesPerChunk = opts.treesPerChunk ?? 130;
@@ -133,7 +145,8 @@ export class TerrainRenderer {
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }),
       count * this.treesPerChunk,
     );
-    this.trees.castShadow = true;
+    this.trees.castShadow = this.shadows;
+    this.trees.visible = this.treesPerChunk > 0;
     this.trees.frustumCulled = false;
     this.m4.makeScale(0, 0, 0);
     for (let i = 0; i < this.trees.count; i++) this.trees.setMatrixAt(i, this.m4);
@@ -157,8 +170,8 @@ export class TerrainRenderer {
 
   update(riderS: number): void {
     const cur = Math.floor(Math.max(0, riderS) / this.gen.chunkLength);
-    const first = Math.max(0, cur - this.behind);
-    const last = cur + this.ahead;
+    const first = this.startOffset !== undefined ? cur + this.startOffset : Math.max(0, cur - this.behind);
+    const last = this.startOffset !== undefined ? first + this.ahead + this.behind : cur + this.ahead;
     const wanted = this.wanted;
     wanted.clear();
     for (let i = first; i <= last; i++) wanted.add(i);
@@ -166,7 +179,7 @@ export class TerrainRenderer {
     // Nearest missing chunks first; at most 2 rebuilds per frame to bound frame time.
     // Only the chunks inside the sun's shadow frustum cast (kickers and rollers throw shadows);
     // the rest skip the shadow pass entirely.
-    for (const s of this.slots) s.mesh.castShadow = s.index >= cur && s.index <= cur + 2;
+    for (const s of this.slots) s.mesh.castShadow = this.shadows && s.index >= cur && s.index <= cur + 2;
     let budget = 2;
     for (let i = first; i <= last && budget > 0; i++) {
       if (!wanted.has(i)) continue;
@@ -192,7 +205,7 @@ export class TerrainRenderer {
         sp.toWorldXZ(s, l, this.w);
         const k = i * this.nl + j;
         slot.pos[k * 3] = this.w[0]! - o.x;
-        slot.pos[k * 3 + 1] = this.visualHeight(s, l) - o.y;
+        slot.pos[k * 3 + 1] = this.visualHeight(s, l) - o.y - this.yBias;
         slot.pos[k * 3 + 2] = this.w[1]! - o.z;
         slot.uv[k * 2] = l / 4;
         slot.uv[k * 2 + 1] = s / 4;

@@ -1,0 +1,49 @@
+import { Biomechanics, createInput, type BodyPose, type RiderInputState } from '../physics/Biomechanics';
+import type { InputSource } from '../input/InputSource';
+import { PoseMapper, emptyBody, type TrackedBody } from './PoseMapper';
+import { defaultStance, type Stance } from './Stance';
+
+/**
+ * "Shadow snowboarding" input: the rider's real body drives the board. The XR layer fills `body`
+ * once per displayed frame; the pose is mapped and differentiated at that rate (so pop velocity is
+ * measured between real samples), and the 120 Hz physics reads the latest intent.
+ */
+export class BodyInput implements InputSource {
+  readonly name = 'body';
+  readonly body: TrackedBody = emptyBody();
+  stance: Stance = defaultStance();
+  readonly mapper = new PoseMapper();
+  readonly bio = new Biomechanics();
+  private readonly pose: BodyPose = { hipX: 0, hipY: 0.95, hipZ: 0, hipTilt: 0, twist: 0, standingHipHeight: 0.95, handToBoard: Infinity };
+  private readonly latest: RiderInputState = createInput();
+  private pendingPop = 0;
+  /** Physical jump cap: head this far above standing height means the feet left the floor. */
+  jumpCap = 0.1;
+  /** True while the rider is physically jumping (pop is suppressed and a warning shown). */
+  jumping = false;
+  private crouchWindow = 0;
+
+  /** Call once per XR frame after `body` has been updated. */
+  onFrame(dt: number): void {
+    this.mapper.map(this.stance, this.body, this.pose);
+    this.bio.map(this.pose, Math.max(1e-3, dt), this.latest);
+    this.jumping = this.mapper.status.rise > this.jumpCap;
+    // Safety: an ollie comes from extending out of a crouch, never from leaving the floor. So a pop
+    // only counts if the rider was crouched a moment ago, and never while the head is above the cap.
+    if (this.latest.compression > 0.3) this.crouchWindow = 0.35;
+    else this.crouchWindow = Math.max(0, this.crouchWindow - dt);
+    if (this.jumping || this.crouchWindow <= 0) this.latest.pop = 0;
+    if (this.latest.pop > 0) this.pendingPop = Math.max(this.pendingPop, this.latest.pop);
+  }
+
+  sample(_dt: number, out: RiderInputState): void {
+    out.edge = this.latest.edge;
+    out.foreAft = this.latest.foreAft;
+    out.compression = this.latest.compression;
+    out.windup = this.latest.windup;
+    out.grab = this.latest.grab;
+    // Deliver a pop exactly once to the physics, even if several physics steps share one frame.
+    out.pop = this.pendingPop;
+    this.pendingPop = 0;
+  }
+}

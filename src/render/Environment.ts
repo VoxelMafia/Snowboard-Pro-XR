@@ -166,15 +166,15 @@ export class Environment {
   private readonly ranges = new THREE.Group();
   private readonly flareAnchor: THREE.PointLight;
 
-  constructor(scene: THREE.Scene, seed: number, shadowMapSize = 2048) {
+  constructor(scene: THREE.Scene, seed: number, shadowMapSize = 2048, private readonly shadowExtent = 45, rangeSegments = 512) {
     scene.fog = new THREE.Fog(PALETTE.haze, 180, 1500);
     scene.background = PALETTE.haze;
 
     this.sky = makeSky();
     scene.add(this.sky);
 
-    this.ranges.add(makeRange(seed + 1, 3800, 1500, 0.22, 512));
-    this.ranges.add(makeRange(seed + 2, 1900, 750, 0.0, 512));
+    this.ranges.add(makeRange(seed + 1, 3800, 1500, 0.22, rangeSegments));
+    this.ranges.add(makeRange(seed + 2, 1900, 750, 0.0, rangeSegments));
     scene.add(this.ranges);
 
     // Cool sky fill from above, warm bounce from the snow: gives long blue shadows.
@@ -183,8 +183,8 @@ export class Environment {
     this.sun = new THREE.DirectionalLight(PALETTE.sun, 2.8);
     this.sun.castShadow = true;
     const cam = this.sun.shadow.camera;
-    cam.left = cam.bottom = -45;
-    cam.right = cam.top = 45;
+    cam.left = cam.bottom = -shadowExtent;
+    cam.right = cam.top = shadowExtent;
     cam.near = 1;
     cam.far = 400;
     this.sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
@@ -210,7 +210,7 @@ export class Environment {
     this.ranges.position.set(viewer.x, viewer.y - 380, viewer.z);
     this.flareAnchor.position.copy(viewer).addScaledVector(SUN_DIR, 3000);
     // Shadow camera centred slightly ahead of the rider; texel-snapped to stop shimmering.
-    const texel = 90 / this.sun.shadow.mapSize.x;
+    const texel = (2 * this.shadowExtent) / this.sun.shadow.mapSize.x;
     const fx = Math.round(focus.x / texel) * texel;
     const fz = Math.round(focus.z / texel) * texel;
     this.sun.target.position.set(fx, focus.y, fz);
