@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import { EventBus } from '../src/core/EventBus';
+import { createInput } from '../src/physics/Biomechanics';
+import { carveRadius, DEFAULT_PHYSICS, popVelocity, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
+import { InclinedPlane } from './helpers';
+
+const DEG = Math.PI / 180;
+const DT = 1 / 120;
+
+function carveOnFlat(edgeDeg: number): { radius: number; carving: boolean } {
+  const p = new SnowboardPhysics(new InclinedPlane(0));
+  p.reset(0, 0, 0, -1, 10);
+  p.state.edgeAngle = edgeDeg * DEG;
+  const input = createInput();
+  input.edge = (edgeDeg * DEG) / DEFAULT_PHYSICS.maxEdgeAngle;
+  for (let i = 0; i < 12; i++) p.step(input, DT);
+  const vf = p.state.velocity.dot(p.state.forward);
+  return { radius: vf / p.lastYawRate, carving: p.lastCarving };
+}
+
+describe('(a) carve radius vs edge angle', () => {
+  it('measured radius decreases monotonically and matches R_sc*cos(theta)', () => {
+    const angles = [10, 20, 30, 40, 50];
+    const radii = angles.map((a) => {
+      const r = carveOnFlat(a);
+      expect(r.carving).toBe(true);
+      // yaw uses pre-friction speed, so allow ~1% vs the analytic R_sc*cos(theta)
+      const expected = carveRadius(DEFAULT_PHYSICS.sidecutRadius, a * DEG);
+      expect(Math.abs(r.radius - expected) / expected).toBeLessThan(0.01);
+      return r.radius;
+    });
+    for (let i = 1; i < radii.length; i++) expect(radii[i]!).toBeLessThan(radii[i - 1]!);
+  });
+
+  it('toe edge turns toward the toe side, heel edge toward the heel side', () => {
+    for (const sign of [1, -1]) {
+      const p = new SnowboardPhysics(new InclinedPlane(0));
+      p.reset(0, 0, 0, -1, 10);
+      p.state.edgeAngle = sign * 30 * DEG;
+      const input = createInput();
+      input.edge = sign * 0.5;
+      for (let i = 0; i < 60; i++) p.step(input, DT);
+      // toe = forward x up = +X at start
+      expect(Math.sign(p.state.position.x)).toBe(sign);
+    }
+  });
+});
+
+function speedAfter(slipDeg: number, edgeDeg: number, seconds: number): { v0: number; v1: number; carving: boolean } {
+  const p = new SnowboardPhysics(new InclinedPlane(0));
+  p.reset(0, 0, 0, -1, 15);
+  // Rotate velocity off the board axis by slipDeg. Positive slip -> velocity toward toe (+X).
+  const a = slipDeg * DEG;
+  p.state.velocity.set(Math.sin(a) * 15, 0, -Math.cos(a) * 15);
+  p.state.edgeAngle = edgeDeg * DEG;
+  const input = createInput();
+  input.edge = (edgeDeg * DEG) / DEFAULT_PHYSICS.maxEdgeAngle;
+  let carving = true;
+  for (let i = 0; i < seconds * 120; i++) {
+    p.step(input, DT);
+    carving &&= p.lastCarving;
+  }
+  expect(p.state.crashed).toBe(false);
+  return { v0: 15, v1: p.speed, carving };
+}
+
+describe('(b) skid vs carve speed', () => {
+  it('slip > 12 deg decelerates hard; slip < 6 deg carve preserves speed', () => {
+    // Skid: 20 deg slip toward toe side with heel edge set (trailing edge -> no catch).
+    const skid = speedAfter(20, -20, 1);
+    // Carve: 3 deg slip toward heel side on the toe edge.
+    const carve = speedAfter(-3, 20, 1);
+    expect(carve.carving).toBe(true);
+    expect(skid.carving).toBe(false);
+    const skidLoss = skid.v0 - skid.v1;
+    const carveLoss = carve.v0 - carve.v1;
+    expect(carve.v1 / carve.v0).toBeGreaterThan(0.93);
+    expect(skid.v1 / skid.v0).toBeLessThan(0.87);
+    expect(skidLoss).toBeGreaterThan(3 * carveLoss);
+  });
+});
+
+describe('(c) downhill edge catch', () => {
+  // Board across a 20 deg slope (nose +X). Toe side points uphill, so sliding downhill is toward the heel.
+  function sideslip(edgeDeg: number): { caught: boolean; events: number } {
+    const bus = new EventBus();
+    let events = 0;
+    bus.on('edgeCatch', () => events++);
+    const p = new SnowboardPhysics(new InclinedPlane(20), DEFAULT_PHYSICS, bus);
+    p.reset(0, 0, 1, 0, 3);
+    p.state.velocity.z -= 2; // sliding down the fall line, laterally to the board
+    p.state.edgeAngle = edgeDeg * DEG;
+    const input = createInput();
+    input.edge = (edgeDeg * DEG) / DEFAULT_PHYSICS.maxEdgeAngle;
+    for (let i = 0; i < 60 && !p.state.crashed; i++) p.step(input, DT);
+    return { caught: p.state.crashed, events };
+  }
+
+  it('flat-basing while sliding laterally catches an edge', () => {
+    expect(sideslip(0)).toEqual({ caught: true, events: 1 });
+  });
+  it('dropping the downhill (heel) edge catches', () => {
+    expect(sideslip(-10).caught).toBe(true);
+  });
+  it('holding the uphill (toe) edge does not catch', () => {
+    expect(sideslip(15).caught).toBe(false);
+  });
+});
+
+describe('(d) ollie', () => {
+  it('pop impulse reaches the expected vertical velocity and height', () => {
+    const p = new SnowboardPhysics(new InclinedPlane(0));
+    p.reset(0, 0, 0, -1, 5);
+    const input = createInput();
+    input.pop = 1;
+    p.step(input, DT);
+    input.pop = 0;
+    const expected = popVelocity(9.81, DEFAULT_PHYSICS.ollieHeight);
+    expect(p.state.grounded).toBe(false);
+    expect(p.state.velocity.y).toBeCloseTo(expected - 9.81 * DT, 6);
+    let apex = 0;
+    while (!p.state.grounded) {
+      p.step(input, DT);
+      apex = Math.max(apex, p.state.position.y);
+    }
+    expect(apex).toBeGreaterThan(DEFAULT_PHYSICS.ollieHeight * 0.95);
+    expect(apex).toBeLessThan(DEFAULT_PHYSICS.ollieHeight * 1.02);
+  });
+
+  it('half pop gives half height', () => {
+    const p = new SnowboardPhysics(new InclinedPlane(0));
+    p.reset(0, 0, 0, -1, 5);
+    const input = createInput();
+    input.pop = 0.5;
+    p.step(input, DT);
+    expect(p.state.velocity.y + 9.81 * DT).toBeCloseTo(popVelocity(9.81, 0.3), 6);
+  });
+});
+
+describe('surfaces', () => {
+  it('ice skids less than groomer, powder bleeds more speed', () => {
+    const run = (surf: 'groomer' | 'ice' | 'powder') => {
+      const p = new SnowboardPhysics(new InclinedPlane(0, surf));
+      p.reset(0, 0, 0, -1, 15);
+      p.state.velocity.set(Math.sin(20 * DEG) * 15, 0, -Math.cos(20 * DEG) * 15);
+      p.state.edgeAngle = -20 * DEG;
+      const input = createInput();
+      input.edge = -20 / 60;
+      for (let i = 0; i < 120; i++) p.step(input, DT);
+      return p.speed;
+    };
+    expect(run('ice')).toBeGreaterThan(run('groomer'));
+    expect(run('powder')).toBeLessThan(run('groomer'));
+  });
+});

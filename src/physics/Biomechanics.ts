@@ -1,0 +1,103 @@
+/**
+ * "Shadow snowboarding": the board is driven by the rider's tracked body, not controllers.
+ * Any input source (Quest body tracking, desktop keyboard/gamepad, scripted replay) produces a
+ * BodyPose or writes RiderInputState directly; physics only ever reads RiderInputState.
+ */
+
+/** Normalised, source-agnostic rider intent. All fields are plain numbers for cheap copying/replay. */
+export interface RiderInputState {
+  /** -1 = full heelside, +1 = full toeside. From hip tilt / hips over edge. */
+  edge: number;
+  /** -1 = weight back (tail), +1 = weight forward (nose). From hips over feet. */
+  foreAft: number;
+  /** 0 = standing tall, 1 = fully compressed. From knee height relative to standing height. */
+  compression: number;
+  /** Ollie strength 0..1 this step (rising-edge event; 0 when not popping). From leg extension velocity. */
+  pop: number;
+  /** -1..1 shoulder-vs-hip twist (pre-rotation wind-up for spins). */
+  windup: number;
+}
+
+export function createInput(): RiderInputState {
+  return { edge: 0, foreAft: 0, compression: 0, pop: 0, windup: 0 };
+}
+
+export function copyInput(src: RiderInputState, dst: RiderInputState): RiderInputState {
+  dst.edge = src.edge;
+  dst.foreAft = src.foreAft;
+  dst.compression = src.compression;
+  dst.pop = src.pop;
+  dst.windup = src.windup;
+  return dst;
+}
+
+/** Minimal tracked body pose in the rider's stance frame (x = toe direction, z = nose direction, y up), metres / radians. */
+export interface BodyPose {
+  /** Hip centre offset from the midpoint between the feet. */
+  hipX: number;
+  hipY: number;
+  hipZ: number;
+  /** Hip roll toward toe (+) / heel (-), radians. */
+  hipTilt: number;
+  /** Shoulder yaw minus hip yaw, radians. */
+  twist: number;
+  /** Rider's calibrated standing hip height, metres. */
+  standingHipHeight: number;
+}
+
+export interface BiomechanicsConfig {
+  /** Hip lateral offset that maps to full edge, metres. */
+  edgeOffsetFull: number;
+  /** Hip tilt contribution weight. */
+  tiltWeight: number;
+  /** Hip fore/aft offset that maps to full fore/aft, metres. */
+  foreAftFull: number;
+  /** Fraction of standing hip height lost at full compression. */
+  compressionDepth: number;
+  /** Hip upward velocity (m/s) that registers as a pop; full pop at popFullVelocity. */
+  popThresholdVelocity: number;
+  popFullVelocity: number;
+  /** Twist that maps to full wind-up, radians. */
+  twistFull: number;
+}
+
+export const DEFAULT_BIOMECH: BiomechanicsConfig = {
+  edgeOffsetFull: 0.18,
+  tiltWeight: 0.6,
+  foreAftFull: 0.15,
+  compressionDepth: 0.35,
+  popThresholdVelocity: 0.9,
+  popFullVelocity: 2.2,
+  twistFull: 1.2,
+};
+
+const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+
+/** Stateful pose -> input mapper (keeps previous hip height for extension velocity). Allocation-free. */
+export class Biomechanics {
+  private prevHipY = Number.NaN;
+  private popArmed = true;
+
+  constructor(readonly cfg: BiomechanicsConfig = DEFAULT_BIOMECH) {}
+
+  map(pose: BodyPose, dt: number, out: RiderInputState): RiderInputState {
+    const c = this.cfg;
+    const lateral = pose.hipX / c.edgeOffsetFull;
+    out.edge = clamp(lateral * (1 - c.tiltWeight) + (pose.hipTilt / 0.35) * c.tiltWeight, -1, 1);
+    out.foreAft = clamp(pose.hipZ / c.foreAftFull, -1, 1);
+    const drop = (pose.standingHipHeight - pose.hipY) / (pose.standingHipHeight * c.compressionDepth);
+    out.compression = clamp(drop, 0, 1);
+    out.windup = clamp(pose.twist / c.twistFull, -1, 1);
+
+    const vy = Number.isNaN(this.prevHipY) ? 0 : (pose.hipY - this.prevHipY) / dt;
+    this.prevHipY = pose.hipY;
+    out.pop = 0;
+    if (this.popArmed && vy > c.popThresholdVelocity) {
+      out.pop = clamp((vy - c.popThresholdVelocity) / (c.popFullVelocity - c.popThresholdVelocity), 0.2, 1);
+      this.popArmed = false;
+    } else if (vy < 0.2) {
+      this.popArmed = true;
+    }
+    return out;
+  }
+}
