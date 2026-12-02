@@ -1,4 +1,4 @@
-export type SurfaceType = 'groomer' | 'powder' | 'ice' | 'crud';
+export type SurfaceType = 'groomer' | 'powder' | 'ice' | 'crud' | 'windcrust';
 
 export interface SurfaceParams {
   /** Rolling/base friction coefficient while running flat or carving. */
@@ -16,4 +16,5 @@ export const SURFACES: Readonly<Record<SurfaceType, SurfaceParams>> = {
   powder: { base: 0.08, skid: 0.7, grip: 0.7, plough: 0.004 },
   ice: { base: 0.02, skid: 0.25, grip: 0.45, plough: 0.0 },
   crud: { base: 0.07, skid: 0.65, grip: 0.75, plough: 0.002 },
+  windcrust: { base: 0.05, skid: 0.45, grip: 0.6, plough: 0.0008 },
 };

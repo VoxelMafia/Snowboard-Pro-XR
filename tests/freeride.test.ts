@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest';
+import { EventBus } from '../src/core/EventBus';
+import { createInput } from '../src/physics/Biomechanics';
+import { SnowboardPhysics } from '../src/physics/SnowboardPhysics';
+import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
+import { FeaturePlacer, type Feature } from '../src/terrain/FeaturePlacer';
+import { SlopeSpline } from '../src/terrain/SlopeSpline';
+import { ProfileGround, run } from './helpers';
+
+const world = (seed: number) => {
+  const spline = new SlopeSpline({ seed });
+  const fp = new FeaturePlacer(seed);
+  const terrain = new ChunkGenerator(spline, { seed, decorate: fp.decorate, surfaceAt: (s, l) => fp.surfaceAt(s, l) });
+  terrain.getChunk(0); // attaches the spline/terrain to the placer
+  return { spline, fp, terrain };
+};
+
+const allFeatures = (fp: FeaturePlacer, k0: number, k1: number): Feature[] => {
+  const out: Feature[] = [];
+  for (let k = k0; k <= k1; k++) out.push(...fp.section(k));
+  return out;
+};
+
+describe('open-world mix: groomer corridor + freeride side by side', () => {
+  it('the corridor is groomed; freeride around it mixes powder, crud, wind crust and ice', () => {
+    const { fp } = world(3);
+    const seen = new Set<string>();
+    for (let s = 200; s < 8000; s += 37) {
+      expect(fp.surfaceAt(s, fp.corridorCenter(s))).toBe('groomer');
+      for (let l = -85; l <= 85; l += 9) if (fp.groomed(s, l) < 0.01) seen.add(fp.surfaceAt(s, l));
+    }
+    expect([...seen].sort()).toEqual(['crud', 'ice', 'powder', 'windcrust']);
+  });
+
+  it('park and freeride features share every stretch of the run (not separate zones)', () => {
+    const { fp } = world(4);
+    const PARK = ['roller', 'whoops', 'bank', 'sideHit', 'tabletop', 'stepDown', 'box', 'rail'];
+    for (let k = 6; k <= 40; k += 4) {
+      const kinds = allFeatures(fp, k, k + 3).map((f) => f.kind);
+      expect(kinds.some((x) => PARK.includes(x))).toBe(true);
+      expect(kinds.some((x) => !PARK.includes(x))).toBe(true);
+    }
+  });
+
+  it('escalates: narrower groomer, more trees, bigger drops, huge park builds in the end zone', () => {
+    const { fp } = world(5);
+    expect(fp.corridorHalf(100)).toBeGreaterThan(fp.corridorHalf(9000) + 4);
+    const trees = (k0: number) => [0, 1, 2, 3].reduce((n, i) => n + fp.trees(k0 + i).length, 0);
+    expect(trees(36)).toBeGreaterThan(trees(2) * 1.5);
+    const cliffs = (a: number, b: number) => allFeatures(fp, a, b).filter((f) => f.kind === 'cliff').map((f) => f.height);
+    const avg = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+    expect(avg(cliffs(30, 60))).toBeGreaterThan(avg(cliffs(2, 12)) * 1.4);
+    const endZone = allFeatures(fp, 24, 60).filter((f) => f.huge);
+    expect(endZone.length).toBeGreaterThan(10);
+    const booters = endZone.filter((f) => f.kind === 'tabletop' || f.kind === 'stepDown');
+    expect(Math.max(...booters.map((f) => f.height))).toBeGreaterThan(7);
+    expect(allFeatures(fp, 1, 20).some((f) => f.huge)).toBe(false);
+  });
+});
+
+describe('freeride features', () => {
+  const fp = new FeaturePlacer(1);
+  const cliff = (D: number): Feature => {
+    const f = allFeatures(fp, 10, 40).find((g) => g.kind === 'cliff')!;
+    const c = { ...f, height: D, inRun: 10 + D * 3, landing: 10 + D * 4, deck: 10 + D * 3 };
+    c.length = c.inRun + 0.8 + c.landing + c.deck;
+    return c;
+  };
+
+  it('a cliff is a near-vertical face onto a landing steeper than the slope', () => {
+    const c = cliff(5);
+    const face = (fp.dropProfile(c, c.inRun) - fp.dropProfile(c, c.inRun + 0.8)) / 0.8;
+    expect(face).toBeGreaterThan(5); // ~80 degrees
+    const mid = c.inRun + 0.8 + c.landing / 2;
+    const landingSlope = (fp.dropProfile(c, mid - 0.5) - fp.dropProfile(c, mid + 0.5)) / 1;
+    expect(landingSlope).toBeGreaterThan(0.2); // extra fall on top of the base slope
+    expect(fp.landingZone(c, c.s + c.inRun + 0.8 + 2)).toBe('sweet');
+  });
+
+  it('dropping a cliff onto its steep landing rides away; the same drop to the flat bails', () => {
+    const c = cliff(5);
+    const go = (pitch: number, profile: (d: number) => number) => {
+      const bus = new EventBus();
+      const grades: string[] = [];
+      bus.on('land', (e) => grades.push(e.grade));
+      const p = new SnowboardPhysics(new ProfileGround(pitch, profile), undefined, bus);
+      p.reset(0, 0, 0, -1, 9);
+      run(p, createInput(), 120 * 5, undefined, () => grades.length > 0);
+      return { grades, crashed: p.state.crashed, reason: p.state.crashReason };
+    };
+    const at = 5;
+    const good = go(24, (d) => (d > at && d < at + c.length ? fp.dropProfile(c, d - at) : 0));
+    expect(good.reason).toBe(null);
+    expect(good.grades[0]).not.toBe('bail');
+    const flat = go(0, (d) => (d < at + c.inRun ? 5 : 0)); // 5 m ledge onto flat ground
+    expect(flat.reason).toBe('impact');
+  });
+
+  it('rock bands leave a walk-around gap on the groomer; couloirs are a channel between walls', () => {
+    const band = allFeatures(fp, 5, 60).find((f) => f.kind === 'rockBand')!;
+    const faceDrop = (l: number) => fp.heightAt(band, band.inRun - 0.01, l) - fp.heightAt(band, band.inRun + 0.8, l);
+    expect(Math.abs(faceDrop(band.gapB))).toBeLessThan(0.05); // the groomer gets a way down
+    const away = band.lateral + (band.gapB > band.lateral ? -1 : 1) * band.width * 0.3;
+    if (Math.abs(away - band.gapA) > 12) expect(faceDrop(away)).toBeGreaterThan(band.height * 0.7);
+    const c = allFeatures(fp, 6, 60).find((f) => f.kind === 'couloir')!;
+    const mid = c.length / 2;
+    expect(fp.heightAt(c, mid, c.lateral)).toBe(0);
+    expect(fp.heightAt(c, mid, c.lateral + c.width / 2 + 8)).toBeGreaterThan(c.height * 0.8);
+  });
+});
+
+describe('trees as obstacles', () => {
+  it('hitting a trunk bails; the groomed corridor is kept clear', () => {
+    const { fp, spline } = world(6);
+    let found = 0;
+    for (let k = 3; k < 40; k++) {
+      for (const t of fp.trees(k)) {
+        expect(Math.abs(t.l - fp.corridorCenter(t.s))).toBeGreaterThan(fp.corridorHalf(t.s) + 4);
+        found++;
+      }
+    }
+    expect(found).toBeGreaterThan(500);
+    const t = fp.trees(10)[0]!;
+    const w = new Float64Array(2);
+    spline.toWorldXZ(t.s, t.l, w);
+    expect(fp.hitObstacle(w[0]!, w[1]!, 0.3)).toBe(true);
+    spline.toWorldXZ(t.s, fp.corridorCenter(t.s), w);
+    expect(fp.hitObstacle(w[0]!, w[1]!, 0.3)).toBe(false);
+  });
+
+  it('physics bails with reason "tree" on contact', () => {
+    const { fp, spline, terrain } = world(6);
+    const t = fp.trees(10).find((x) => Math.abs(x.l) < 80)!;
+    const bus = new EventBus();
+    const bails: string[] = [];
+    bus.on('bail', (e) => bails.push(e.reason));
+    const p = new SnowboardPhysics(terrain, undefined, bus, fp, fp);
+    const w = new Float64Array(2);
+    spline.toWorldXZ(t.s - 3, t.l, w);
+    const h = spline.heading(t.s);
+    p.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), 8);
+    run(p, createInput(), 120);
+    expect(bails).toEqual(['tree']);
+  });
+});

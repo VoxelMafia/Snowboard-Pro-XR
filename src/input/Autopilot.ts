@@ -33,12 +33,19 @@ export class Autopilot implements InputSource {
 
   private laneTarget(s: number): number {
     if (!this.features) return 0;
-    let lane = 0;
+    // Cruise the groomed corridor (it is kept clear of trees), dodging any build that sits on it.
+    const look = s + 25;
+    const cc = this.features.corridorCenter(look);
+    const half = this.features.corridorHalf(look);
+    let lane = cc;
     for (const f of this.features.featuresIn(s - 5, s + 70, this.ahead)) {
-      if (f.width >= this.features.pisteHalf * 2) continue; // full-width terrain: ride it
-      if (f.kind === 'sideHit') continue;
-      // Keep the far side of anything localized.
-      lane = -Math.sign(f.lateral || 1) * 5;
+      if (f.kind === 'roller' || f.kind === 'whoops' || f.kind === 'bank' || f.kind === 'glade') continue; // ride it
+      const gap = f.width / 2 + 4;
+      if (Math.abs(f.lateral - cc) < gap + half) {
+        // Pass on whichever side of the build leaves more groomer.
+        const left = f.lateral - gap, right = f.lateral + gap;
+        lane = Math.abs(left - cc) < Math.abs(right - cc) ? left : right;
+      }
     }
     return lane;
   }

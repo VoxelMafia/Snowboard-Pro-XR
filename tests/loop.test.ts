@@ -47,9 +47,9 @@ describe('GameLoop', () => {
 function simulate(seed: number, steps: number): { hash: number[]; endedAt: number; reason: string } {
   const spline = new SlopeSpline({ seed });
   const features = new FeaturePlacer(seed);
-  const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate });
+  const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate, surfaceAt: (s, l) => features.surfaceAt(s, l) });
   const bus = new EventBus();
-  const physics = new SnowboardPhysics(terrain, undefined, bus, features);
+  const physics = new SnowboardPhysics(terrain, undefined, bus, features, features);
   const bio = new Biomechanics();
   const rng = new Rng(seed).fork(99);
   const input = createInput();

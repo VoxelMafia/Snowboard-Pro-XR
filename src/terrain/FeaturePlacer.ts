@@ -1,21 +1,23 @@
 import { Vector3 } from 'three';
-import { hash2 } from '../core/Rng';
+import { hash2, valueNoise2 } from '../core/Rng';
 import { makeRail, type Rail, type RailProvider } from '../physics/Rails';
+import type { SurfaceType } from '../physics/SurfaceModel';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 
-export type FeatureKind = 'roller' | 'whoops' | 'bank' | 'sideHit' | 'tabletop' | 'stepDown' | 'box' | 'rail';
+export type ParkKind = 'roller' | 'whoops' | 'bank' | 'sideHit' | 'tabletop' | 'stepDown' | 'box' | 'rail';
+export type FreerideKind = 'cliff' | 'rockBand' | 'pillows' | 'spine' | 'windLip' | 'couloir' | 'glade';
+export type FeatureKind = ParkKind | FreerideKind;
 
 /**
- * A park/terrain feature in spline-local space. `s` is where it starts, `length` its extent
- * along the run. Jumps carry their anatomy (in-run, lip, deck/gap, knuckle, landing) so the
- * trick system can tell a sweet-spot landing from a case or a flat-bottom.
+ * A terrain feature in spline-local space. `s` is where it starts, `length` its extent along the
+ * run, `lateral` its centre across the run. Jumps carry their anatomy (in-run, lip, deck/gap,
+ * knuckle, landing) so the trick system can tell a sweet-spot landing from a case or a flat-bottom.
  */
 export interface Feature {
   kind: FeatureKind;
   id: number;
   s: number;
   length: number;
-  /** Centre lateral offset (ignored by full-width features). */
   lateral: number;
   width: number;
   height: number;
@@ -25,56 +27,126 @@ export interface Feature {
   landing: number;
   /** Step-down: landing knuckle height above the snow. */
   knuckleHeight: number;
-  /** Whoops: bump count. */
+  /** Whoops: bump count. Pillows: pillow count. */
   count: number;
-  /** Bank: +1 banks up toward +lateral, -1 toward -lateral. Side-hits: which piste edge. */
+  /** Bank/side-hit/wind lip: which way it faces (+1 / -1). */
   side: number;
   /** Rails/boxes: top height above the snow at start and end. */
   topStart: number;
   topEnd: number;
+  /** Rock band: lateral centres of the two walk-around gaps. */
+  gapA: number;
+  gapB: number;
+  /** End-zone build (backcountry scale). */
+  huge: boolean;
+}
+
+/** A tree trunk the rider can hit. */
+export interface Tree {
+  s: number;
+  l: number;
+  /** Collision radius at board height, metres. */
+  r: number;
+  /** Visual scale. */
+  scale: number;
 }
 
 const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 /** 0 -> 1 -> 0 window over [0, len] with soft shoulders of length `edge`. */
 const window1 = (u: number, len: number, edge: number): number => smooth(u / edge) * smooth((len - u) / edge);
 
+const PARK: ReadonlySet<FeatureKind> = new Set(['roller', 'whoops', 'bank', 'sideHit', 'tabletop', 'stepDown', 'box', 'rail']);
+
 /**
- * Deterministic feature layout. Every section of the run has two slots; what goes in them and how
- * big it is escalates with distance (roguelike difficulty). Features are pure functions of
- * (seed, section, slot), so any chunk can be decorated independently and in any order.
+ * The open-world course designer. One wide descent: a groomed corridor wanders down it with
+ * ungroomed freeride on both sides, and park and freeride features are mixed side by side so the
+ * rider chooses a line. Everything escalates with distance (roguelike difficulty) toward an end
+ * zone where backcountry-scale park builds sit inside the freeride. All of it is a pure function
+ * of (seed, s, lateral), so any chunk can be generated independently and in any order.
  */
 export class FeaturePlacer implements RailProvider {
   private readonly cache = new Map<number, Feature[]>();
+  private readonly treeCache = new Map<number, Tree[]>();
   private spline: ChunkGenerator['spline'] | null = null;
   private terrain: ChunkGenerator | null = null;
   private readonly railCache = new Map<number, Rail>();
   private readonly nearList: Rail[] = [];
   private readonly loc = new Float64Array(2);
   private hintS = 0;
+  private obstacleHint = 0;
   private readonly w = new Float64Array(2);
   private readonly scratch: Feature[] = [];
 
   constructor(
     private readonly seed: number,
     readonly sectionLength = 260,
-    /** Piste half-width used for full-width features and side-hits. */
-    readonly pisteHalf = 36,
+    /** Half-width of the rideable descent (beyond it the terrain banks up into the valley walls). */
+    readonly rideHalf = 90,
   ) {}
 
-  /** Difficulty 0..1 for a section. */
+  // --- Course shape --------------------------------------------------------------------------
+
+  /** Difficulty 0..1 at section k (reaches 1 around 7.8 km). */
   difficulty(k: number): number {
-    return Math.min(1, k / 30);
+    return Math.min(1, Math.max(0, k) / 30);
   }
 
-  /** Features in section k (two slots), cached. */
+  difficultyAt(s: number): number {
+    return this.difficulty(s / this.sectionLength);
+  }
+
+  /** Lateral centre of the groomed corridor at s: it wanders across the open descent. */
+  corridorCenter(s: number): number {
+    const p = (this.seed % 997) * 0.01;
+    return 32 * Math.sin(s / 210 + p) + 12 * Math.sin(s / 67 + p * 2.3);
+  }
+
+  /** Half-width of the groomer: generous at the top, a narrow cat-track by the end zone. */
+  corridorHalf(s: number): number {
+    return 15 - 6 * this.difficultyAt(s);
+  }
+
+  /** 1 on the groomed corridor, 0 in ungroomed freeride (soft 4 m edge). */
+  groomed(s: number, l: number): number {
+    return smooth((this.corridorHalf(s) + 2 - Math.abs(l - this.corridorCenter(s))) / 4);
+  }
+
+  /** Snow surface: groomer on the corridor; powder, crud, wind crust and ice patches off it. */
+  surfaceAt(s: number, l: number): SurfaceType {
+    if (this.groomed(s, l) > 0.5) return 'groomer';
+    const d = this.difficultyAt(s);
+    const n = valueNoise2(this.seed + 41, s * 0.025, l * 0.025);
+    const m = valueNoise2(this.seed + 43, s * 0.07, l * 0.07);
+    if (n < -0.55 + 0.25 * d) return 'ice'; // scoured patches, more common later
+    if (m > 0.45) return 'windcrust';
+    if (n > 0.3) return 'crud';
+    return 'powder';
+  }
+
+  /** Natural freeride relief off the corridor: rolls, gullies and lumps that grow with difficulty. */
+  freerideRelief(s: number, l: number): number {
+    const off = 1 - this.groomed(s, l);
+    if (off <= 0) return 0;
+    const d = this.difficultyAt(s);
+    const big = valueNoise2(this.seed + 51, s * 0.018, l * 0.022) * (1.5 + 3.5 * d);
+    const mid = valueNoise2(this.seed + 53, s * 0.06, l * 0.05) * (0.6 + 1.2 * d);
+    const small = valueNoise2(this.seed + 57, s * 0.2, l * 0.2) * 0.25;
+    return (big + mid + small) * off;
+  }
+
+  // --- Features ----------------------------------------------------------------------------
+
+  /** Features in section k, cached. More slots and bigger builds as difficulty rises. */
   section(k: number): readonly Feature[] {
     let list = this.cache.get(k);
     if (list) return list;
     list = [];
     if (k >= 1) {
-      for (let slot = 0; slot < 2; slot++) {
-        const f = this.makeFeature(k, slot);
-        if (f) list.push(f);
+      const d = this.difficulty(k);
+      const slots = 3 + Math.floor(3 * d);
+      for (let slot = 0; slot < slots; slot++) {
+        const f = this.makeFeature(k, slot, slots);
+        if (f && !list.some((g) => this.overlaps(f, g))) list.push(f);
       }
     }
     if (this.cache.size > 64) this.cache.delete(this.cache.keys().next().value!);
@@ -82,85 +154,161 @@ export class FeaturePlacer implements RailProvider {
     return list;
   }
 
-  private makeFeature(k: number, slot: number): Feature | null {
-    const h = hash2(this.seed ^ 0x6b1c, k * 2 + slot);
+  private overlaps(a: Feature, b: Feature): boolean {
+    if (a.kind === 'glade' || b.kind === 'glade') return false; // trees just skip other footprints
+    const sOver = a.s < b.s + b.length + 10 && b.s < a.s + a.length + 10;
+    const lOver = Math.abs(a.lateral - b.lateral) < (a.width + b.width) / 2 + 6;
+    return sOver && lOver;
+  }
+
+  private makeFeature(k: number, slot: number, slots: number): Feature | null {
+    const h = hash2(this.seed ^ 0x6b1c, k * 8 + slot);
     const r = (n: number): number => (hash2(h, n) >>> 8) / 16777216;
     const d = this.difficulty(k);
+    const end = d >= 0.75; // end zone: huge park builds mixed into big-mountain freeride
     const weights: [FeatureKind, number][] = [
-      ['roller', 3 - 2 * d],
-      ['whoops', k >= 3 ? 1 + 2 * d : 0],
-      ['bank', 1.5],
-      ['sideHit', 1.5],
-      ['tabletop', 2 + d],
-      ['stepDown', k >= 4 ? 0.5 + 2 * d : 0],
-      ['box', 1.5 - 0.5 * d],
-      ['rail', k >= 3 ? 0.5 + 1.5 * d : 0],
+      ['roller', 2.2 - 1.6 * d],
+      ['whoops', k >= 3 ? 0.8 + 1 * d : 0],
+      ['bank', 1.0],
+      ['sideHit', 1.2],
+      ['tabletop', 1.8 + (end ? 2.5 : d)],
+      ['stepDown', k >= 4 ? 0.4 + (end ? 2.5 : 1.5 * d) : 0],
+      ['box', 1.4 - 0.8 * d],
+      ['rail', k >= 3 ? 0.4 + (end ? 2 : 1.2 * d) : 0],
+      ['glade', 1.2 + 1.2 * d],
+      ['pillows', 0.6 + 1.2 * d],
+      ['windLip', 0.8 + 0.6 * d],
+      ['spine', k >= 2 ? 0.3 + 1.2 * d : 0],
+      ['cliff', k >= 2 ? 0.3 + 1.8 * d : 0],
+      ['rockBand', k >= 5 ? 0.2 + 1.2 * d : 0],
+      ['couloir', k >= 6 ? 0.2 + 1.2 * d : 0],
     ];
     let total = 0;
     for (const [, wt] of weights) total += wt;
-    let pick = r(1) * total * 1.15; // ~13% of slots stay empty for breathing room
+    let pick = r(1) * total * 1.1;
     let kind: FeatureKind | null = null;
     for (const [kk, wt] of weights) {
       if (pick < wt) { kind = kk; break; }
       pick -= wt;
     }
     if (!kind) return null;
-    const scale = 1 + d * 1.2;
+    const scale = (1 + d * 1.2) * (end && PARK.has(kind) ? 1.6 : 1);
     const side = r(4) < 0.5 ? -1 : 1;
+    const span = (this.sectionLength - 40) / slots;
+    const s = k * this.sectionLength + 20 + slot * span + r(3) * span * 0.3;
+    const cc = this.corridorCenter(s);
+    // Line choice: park builds start near the groomer and drift into the open as it gets harder;
+    // freeride features live off the corridor.
+    const spread = this.rideHalf - 18;
+    const parkLat = cc + (r(5) * 2 - 1) * (22 + 40 * d);
+    const freeLat = (r(5) * 2 - 1) * spread;
     const f: Feature = {
-      kind, id: k * 2 + slot, s: k * this.sectionLength + 30 + slot * 120 + r(3) * 20, length: 0,
-      lateral: 0, width: 0, height: 0, inRun: 0, deck: 0, landing: 0, knuckleHeight: 0, count: 0, side,
-      topStart: 0, topEnd: 0,
+      kind, id: k * 8 + slot, s, length: 0, lateral: 0, width: 0, height: 0, inRun: 0, deck: 0,
+      landing: 0, knuckleHeight: 0, count: 0, side, topStart: 0, topEnd: 0, gapA: 0, gapB: 0, huge: end && PARK.has(kind),
     };
     switch (kind) {
       case 'roller':
         f.height = (1.0 + r(2) * 0.8) * scale;
-        f.length = 26 + r(5) * 14;
-        f.width = this.pisteHalf * 2;
+        f.length = 26 + r(6) * 14;
+        f.width = 34;
+        f.lateral = cc;
         break;
       case 'whoops':
-        f.count = 4 + Math.floor(r(5) * 4);
+        f.count = 4 + Math.floor(r(6) * 4);
         f.height = (0.4 + r(2) * 0.35) * (1 + d * 0.6);
-        f.length = f.count * (8 + r(6) * 3);
-        f.width = this.pisteHalf * 2;
+        f.length = f.count * (8 + r(7) * 3);
+        f.width = 30;
+        f.lateral = cc;
         break;
       case 'bank':
-        f.height = Math.tan((14 + r(2) * 12 + d * 10) * (Math.PI / 180)); // bank slope (rise per metre)
-        f.length = 50 + r(5) * 30;
-        f.width = this.pisteHalf * 2;
+        f.height = Math.tan((14 + r(2) * 12 + d * 10) * (Math.PI / 180));
+        f.length = 50 + r(6) * 30;
+        f.width = 30;
+        f.lateral = cc;
         break;
       case 'sideHit':
         f.height = (1.2 + r(2) * 1.0) * scale;
-        f.length = 14 + r(5) * 8;
+        f.length = 14 + r(6) * 8;
         f.width = 7;
-        f.lateral = side * (this.pisteHalf - 3);
+        f.lateral = d < 0.3 ? cc + side * (this.corridorHalf(s) + 3) : freeLat;
         break;
       case 'tabletop':
         f.height = (2.4 + r(2) * 1.2) * scale;
-        f.width = 12 + r(6) * 4;
+        f.width = 12 + r(6) * 4 + (f.huge ? 6 : 0);
         f.inRun = f.height * 4.2;
         f.deck = 8 + f.height * 2.5;
         f.landing = f.height * 6;
         f.length = f.inRun + f.deck + f.landing;
-        f.lateral = side * (12 + r(5) * 8);
+        f.lateral = f.huge ? freeLat : parkLat;
         break;
       case 'stepDown':
         f.height = (2.0 + r(2) * 1.0) * scale;
-        f.width = 12 + r(6) * 3;
+        f.width = 12 + r(6) * 3 + (f.huge ? 6 : 0);
         f.inRun = f.height * 4;
-        f.deck = 6 + f.height * 2; // the gap
+        f.deck = 6 + f.height * 2;
         f.knuckleHeight = f.height * 0.55;
         f.landing = f.height * 6.5;
         f.length = f.inRun + f.deck + 2 + f.landing;
-        f.lateral = side * (12 + r(5) * 8);
+        f.lateral = f.huge ? freeLat : parkLat;
         break;
       case 'box':
       case 'rail':
-        f.length = kind === 'box' ? 8 + r(5) * 6 : 7 + r(5) * 8 * (1 + d);
+        f.length = (kind === 'box' ? 8 + r(6) * 6 : 7 + r(6) * 8 * (1 + d)) * (f.huge ? 2.2 : 1);
         f.width = 1.2;
-        f.lateral = side * (6 + r(6) * 8);
+        f.lateral = f.huge ? freeLat : parkLat;
         f.topStart = kind === 'box' ? 0.3 : 0.4;
         f.topEnd = kind === 'box' ? 0.3 : 0.4 + r(2) * 0.6 * d;
+        break;
+      case 'glade':
+        f.length = 60 + r(6) * 80;
+        f.width = 25 + r(2) * 35;
+        f.lateral = freeLat;
+        f.count = 1; // density level
+        break;
+      case 'pillows':
+        f.count = 5 + Math.floor(r(6) * (6 + 8 * d));
+        f.height = 1.0 + r(2) * (1 + 1.5 * d);
+        f.length = 20 + f.count * 2;
+        f.width = 14 + r(7) * 10;
+        f.lateral = freeLat;
+        break;
+      case 'spine':
+        f.height = 2 + r(2) * (2 + 3 * d);
+        f.length = 40 + r(6) * 40;
+        f.width = f.height * 3.5;
+        f.lateral = freeLat;
+        break;
+      case 'windLip':
+        f.height = 0.8 + r(2) * (0.8 + 1.4 * d);
+        f.length = 30 + r(6) * 40;
+        f.width = 10;
+        f.lateral = freeLat;
+        break;
+      case 'cliff':
+        f.height = 2 + r(2) * (2 + 6 * d); // drop height
+        f.width = 14 + r(6) * 20;
+        f.inRun = 10 + f.height * 3; // approach
+        f.landing = 10 + f.height * 4; // long enough for real approach speeds
+        f.deck = 10 + f.height * 3; // runout
+        f.length = f.inRun + 0.8 + f.landing + f.deck;
+        f.lateral = freeLat;
+        break;
+      case 'rockBand':
+        f.height = 1.5 + r(2) * (1.5 + 3 * d);
+        f.width = 70 + r(6) * 50;
+        f.inRun = 10 + f.height * 3;
+        f.landing = 10 + f.height * 4; // long enough for real approach speeds
+        f.deck = 10 + f.height * 3;
+        f.length = f.inRun + 0.8 + f.landing + f.deck;
+        f.lateral = freeLat * 0.4;
+        f.gapA = f.lateral + (r(7) - 0.5) * f.width * 0.8;
+        f.gapB = cc; // the groomer always gets a way down
+        break;
+      case 'couloir':
+        f.height = 6 + r(2) * 10 * d; // wall height
+        f.width = 14 - 5 * d + r(6) * 4; // channel width
+        f.length = 60 + r(7) * 60;
+        f.lateral = freeLat;
         break;
     }
     return f;
@@ -169,40 +317,89 @@ export class FeaturePlacer implements RailProvider {
   /** Height a feature adds at local (u along from its start, l absolute lateral). */
   heightAt(f: Feature, u: number, l: number): number {
     if (u <= 0 || u >= f.length) return 0;
-    const half = this.pisteHalf;
-    const fullWidth = smooth((half + 6 - Math.abs(l)) / 6);
+    const dl = l - f.lateral;
     switch (f.kind) {
       case 'roller':
-        return f.height * Math.sin((Math.PI * u) / f.length) ** 2 * fullWidth;
+        return f.height * Math.sin((Math.PI * u) / f.length) ** 2 * this.fade(dl, f.width / 2, 8);
       case 'whoops':
-        return f.height * Math.sin((Math.PI * u * f.count) / f.length) ** 2 * window1(u, f.length, 6) * fullWidth;
+        return f.height * Math.sin((Math.PI * u * f.count) / f.length) ** 2 * window1(u, f.length, 6) * this.fade(dl, f.width / 2, 6);
       case 'bank': {
-        // Tilted plane rising toward the outside of the turn, faded in and out along the run.
-        const across = Math.min(12, Math.max(0, l * f.side + 6)); // banks the outer part of the piste
-        return f.height * across * window1(u, f.length, 12) * fullWidth;
+        const across = Math.min(12, Math.max(0, dl * f.side + 6));
+        return f.height * across * window1(u, f.length, 12) * this.fade(dl, f.width / 2, 8);
       }
       case 'sideHit': {
-        const dl = (l - f.lateral) * f.side + f.width / 2; // 0 at inside edge, width at outside
-        if (dl <= 0) return 0;
-        const prof = Math.min(1, dl / f.width) ** 2;
-        return f.height * prof * window1(u, f.length, 4) * smooth((f.width + 4 - dl) / 4);
+        const x = dl * f.side + f.width / 2; // 0 at inside edge, width at outside
+        if (x <= 0) return 0;
+        const prof = Math.min(1, x / f.width) ** 2;
+        return f.height * prof * window1(u, f.length, 4) * smooth((f.width + 4 - x) / 4);
       }
       case 'tabletop':
       case 'stepDown': {
-        const side = this.lateralFade(f, l);
+        const side = this.fade(dl, f.width / 2, 3);
         return side <= 0 ? 0 : this.jumpProfile(f, u) * side;
       }
       case 'box':
       case 'rail':
+      case 'glade':
         return 0;
+      case 'pillows': {
+        let hmax = 0;
+        const hh = hash2(this.seed ^ 0x9111, f.id);
+        for (let i = 0; i < f.count; i++) {
+          const ps = ((hash2(hh, i * 3) >>> 8) / 16777216) * (f.length - 8) + 4;
+          const pl = ((hash2(hh, i * 3 + 1) >>> 8) / 16777216 - 0.5) * f.width;
+          const ph = f.height * (0.6 + 0.4 * ((hash2(hh, i * 3 + 2) >>> 8) / 16777216));
+          const sig = 1.3 + ph * 0.5;
+          const r2 = ((u - ps) ** 2 + (dl - pl) ** 2) / (2 * sig * sig);
+          if (r2 < 6) hmax = Math.max(hmax, ph * Math.exp(-r2 * r2 * 0.5)); // flat-topped, round-shouldered
+        }
+        return hmax;
+      }
+      case 'spine': {
+        const t = Math.max(0, 1 - Math.abs(dl) / (f.width / 2));
+        return f.height * t ** 1.6 * window1(u, f.length, 10);
+      }
+      case 'windLip': {
+        const x = dl * f.side; // rises over 8 m, then the lip drops away over ~1 m
+        let p = 0;
+        if (x > -8 && x <= 0) p = ((x + 8) / 8) ** 2;
+        else if (x > 0 && x < 1.2) p = 1 - x / 1.2;
+        return f.height * p * window1(u, f.length, 6);
+      }
+      case 'cliff':
+      case 'rockBand': {
+        let lat = f.kind === 'cliff' ? this.fade(dl, f.width / 2, 4) : this.fade(dl, f.width / 2, 8);
+        if (f.kind === 'rockBand') lat *= 1 - this.fade(l - f.gapA, 5, 4) - this.fade(l - f.gapB, 6, 4) * 0.999;
+        return lat <= 0 ? 0 : this.dropProfile(f, u) * Math.max(0, lat);
+      }
+      case 'couloir': {
+        const a = Math.abs(dl) - f.width / 2;
+        if (a <= 0) return 0;
+        const wall = smooth(a / 5) * smooth((f.width / 2 + 28 - Math.abs(dl)) / 10);
+        return f.height * wall * window1(u, f.length, 15);
+      }
     }
   }
 
-  private lateralFade(f: Feature, l: number): number {
-    const ad = Math.abs(l - f.lateral);
-    const half = f.width / 2;
-    const shoulder = 3;
-    return ad <= half ? 1 : ad >= half + shoulder ? 0 : smooth(1 - (ad - half) / shoulder);
+  /** 1 inside |d| <= half, fading to 0 over `edge`. */
+  private fade(d: number, half: number, edge: number): number {
+    const ad = Math.abs(d);
+    return ad <= half ? 1 : ad >= half + edge ? 0 : smooth(1 - (ad - half) / edge);
+  }
+
+  /**
+   * Natural drop: the slope above is built up (gentler approach), then a rock face falls away to a
+   * landing steeper than the fall line, then a runout back to the base slope.
+   */
+  dropProfile(f: Feature, u: number): number {
+    const D = f.height;
+    if (u < f.inRun) return D * smooth(u / f.inRun);
+    u -= f.inRun;
+    if (u < 0.8) return D - (u / 0.8) * D * 0.9; // the face
+    u -= 0.8;
+    if (u < f.landing) return D * 0.1 - D * 0.9 * smooth(u / f.landing); // steep landing
+    u -= f.landing;
+    return -D * 0.8 * (1 - smooth(u / f.deck)); // runout
   }
 
   /** Jump anatomy along the run. */
@@ -225,12 +422,17 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /**
-   * Landing zone for a jump: 'sweet' on the landing slope past the knuckle, 'knuckle' on the
-   * deck/knuckle (came up short), 'gap' in a step-down gap, 'flat' past the landing, or null.
+   * Landing zone for a jump or drop: 'sweet' on the landing slope, 'knuckle' short, 'gap' in a
+   * step-down gap, 'flat' past the landing, or null.
    */
   landingZone(f: Feature, s: number): 'sweet' | 'knuckle' | 'flat' | 'gap' | null {
-    if (f.kind !== 'tabletop' && f.kind !== 'stepDown') return null;
     const u = s - f.s - f.inRun;
+    if (f.kind === 'cliff' || f.kind === 'rockBand') {
+      if (u < 0.8) return null;
+      if (u < 0.8 + f.landing) return 'sweet';
+      return 'flat';
+    }
+    if (f.kind !== 'tabletop' && f.kind !== 'stepDown') return null;
     if (u < 0) return null;
     if (f.kind === 'tabletop') {
       if (u < f.deck + f.landing * 0.12) return 'knuckle';
@@ -249,18 +451,30 @@ export class FeaturePlacer implements RailProvider {
     const k0 = Math.floor(s0 / this.sectionLength) - 1;
     const k1 = Math.floor(s1 / this.sectionLength);
     for (let k = Math.max(1, k0); k <= k1; k++) {
-      for (const f of this.section(k)) if (f.s < s1 && f.s + f.length > s0) out.push(f);
+      const list = this.section(k);
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i]!;
+        if (f.s < s1 && f.s + f.length > s0) out.push(f);
+      }
     }
     return out;
   }
 
-  /** Decorate hook for ChunkGenerator. */
+  /** Decorate hook for ChunkGenerator: freeride relief plus every feature's heightfield edit. */
   readonly decorate = (chunk: TerrainChunk, gen: ChunkGenerator): void => {
     this.spline = gen.spline;
     this.terrain = gen;
     const s0 = chunk.s0, s1 = chunk.s0 + gen.chunkLength;
+    for (let i = 0; i < chunk.ns; i++) {
+      const s = s0 + i * gen.cell;
+      for (let j = 0; j < chunk.nl; j++) {
+        const l = -gen.width / 2 + j * gen.cell;
+        if (Math.abs(l) > this.rideHalf + 10) continue;
+        chunk.heights[i * chunk.nl + j] = chunk.heights[i * chunk.nl + j]! + this.freerideRelief(s, l);
+      }
+    }
     for (const f of this.featuresIn(s0, s1, this.scratch)) {
-      if (f.kind === 'box' || f.kind === 'rail') continue;
+      if (f.kind === 'box' || f.kind === 'rail' || f.kind === 'glade') continue;
       for (let i = 0; i < chunk.ns; i++) {
         const u = s0 + i * gen.cell - f.s;
         if (u <= 0 || u >= f.length) continue;
@@ -272,11 +486,66 @@ export class FeaturePlacer implements RailProvider {
     }
   };
 
-  /** True if (s, l) is on or near a localized feature footprint (keeps trees/clutter clear). */
+  /** True if (s, l) is on or near a feature footprint (keeps trees/clutter off builds). */
   nearFeature(s: number, l: number, margin: number): boolean {
     for (const f of this.featuresIn(s - margin, s + margin, this.scratch)) {
-      if (f.width >= this.pisteHalf * 2) continue; // full-width shaping is fine under trees
+      if (f.kind === 'glade') continue;
       if (Math.abs(l - f.lateral) < f.width / 2 + margin) return true;
+    }
+    return false;
+  }
+
+  // --- Trees (obstacles) ---------------------------------------------------------------------
+
+  /** Trees inside the rideable descent for section k: dense in glades, scattered in freeride. */
+  trees(k: number): readonly Tree[] {
+    let list = this.treeCache.get(k);
+    if (list) return list;
+    list = [];
+    if (k >= 1) {
+      const d = this.difficulty(k);
+      const s0 = k * this.sectionLength;
+      const glades = this.section(k).filter((f) => f.kind === 'glade');
+      const cell = 7;
+      for (let s = s0; s < s0 + this.sectionLength; s += cell) {
+        for (let l = -this.rideHalf + 4; l < this.rideHalf - 4; l += cell) {
+          const hh = hash2(this.seed ^ 0x7ee5, Math.round(s) * 4099 + Math.round(l + 1000));
+          const rnd = (n: number) => ((hash2(hh, n) >>> 8) / 16777216);
+          const ts = s + rnd(1) * cell, tl = l + rnd(2) * cell;
+          if (this.groomed(ts, tl) > 0.05 || Math.abs(tl - this.corridorCenter(ts)) < this.corridorHalf(ts) + 5) continue;
+          let p = (0.03 + 0.1 * d) * smooth((valueNoise2(this.seed + 61, ts * 0.02, tl * 0.02) + 0.2) * 2);
+          for (const g of glades) {
+            if (ts > g.s && ts < g.s + g.length && Math.abs(tl - g.lateral) < g.width / 2) p = 0.45 + 0.3 * d;
+          }
+          if (rnd(3) > p) continue;
+          if (this.nearFeature(ts, tl, 5)) continue;
+          const scale = 0.7 + rnd(4) * 0.9;
+          list.push({ s: ts, l: tl, r: 0.35 * scale, scale });
+        }
+      }
+    }
+    if (this.treeCache.size > 16) this.treeCache.delete(this.treeCache.keys().next().value!);
+    this.treeCache.set(k, list);
+    return list;
+  }
+
+  /** Obstacle test for physics: does a disc of `radius` at world (x, z) touch a trunk? */
+  hitObstacle(x: number, z: number, radius: number): boolean {
+    if (!this.spline) return false;
+    this.spline.project(x, z, this.obstacleHint, this.loc);
+    const s = this.loc[0]!, l = this.loc[1]!;
+    this.obstacleHint = Math.max(0, s);
+    const k = Math.floor(s / this.sectionLength);
+    for (let q = k - 1; q <= k + 1; q++) {
+      const list = this.trees(q);
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i]!;
+        const ds = t.s - s;
+        if (ds > 2 || ds < -2) continue;
+        const dl = t.l - l;
+        const rr = t.r + radius;
+        if (ds * ds + dl * dl < rr * rr) return true;
+      }
     }
     return false;
   }
@@ -306,8 +575,9 @@ export class FeaturePlacer implements RailProvider {
     if (!this.spline) return list;
     this.spline.project(x, z, this.hintS, this.loc);
     this.hintS = Math.max(0, this.loc[0]!);
-    for (const f of this.featuresIn(this.hintS - 30, this.hintS + 5, this.scratch)) {
-      const r = this.railFor(f);
+    const fs = this.featuresIn(this.hintS - 60, this.hintS + 5, this.scratch);
+    for (let i = 0; i < fs.length; i++) {
+      const r = this.railFor(fs[i]!);
       if (r) list.push(r);
     }
     return list;

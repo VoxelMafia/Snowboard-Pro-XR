@@ -14,6 +14,8 @@ export interface ChunkOptions {
   cell?: number;
   /** Called once per freshly generated chunk so features can edit its heightfield. */
   decorate?: (chunk: TerrainChunk, gen: ChunkGenerator) => void;
+  /** Per-point snow surface (open-world mix); defaults to the chunk's surface. */
+  surfaceAt?: (s: number, l: number) => SurfaceType;
 }
 
 /**
@@ -50,21 +52,24 @@ export class ChunkGenerator implements Ground {
   constructor(readonly spline: SlopeSpline, opts: ChunkOptions) {
     this.seed = opts.seed >>> 0;
     this.chunkLength = opts.chunkLength ?? 32;
-    this.width = opts.width ?? 120;
+    this.width = opts.width ?? 200;
     this.cell = opts.cell ?? 1;
     this.decorate = opts.decorate;
+    this.surfaceAt = opts.surfaceAt;
   }
+
+  private readonly surfaceAt: ((s: number, l: number) => SurfaceType) | undefined;
 
   private readonly decorate: ((chunk: TerrainChunk, gen: ChunkGenerator) => void) | undefined;
 
-  /** Piste half-width: groomed zone; beyond it the terrain banks up into off-piste. */
+  /** Half-width of the rideable descent; beyond it the terrain banks up into the valley walls. */
   get pisteHalfWidth(): number {
-    return this.width * 0.3;
+    return this.width * 0.45;
   }
 
   /** Base relief: lateral bowl + low-amplitude rolling noise. Deterministic per seed. */
   private baseOffset(s: number, l: number): number {
-    const edge = Math.max(0, Math.abs(l) - this.pisteHalfWidth) / (this.width * 0.2);
+    const edge = Math.max(0, Math.abs(l) - this.pisteHalfWidth) / (this.width * 0.05);
     const bowl = edge * edge * 6 + valueNoise2(this.seed + 13, s * 0.05, l * 0.05) * 2 * Math.min(1, edge);
     const roll =
       valueNoise2(this.seed, s * 0.02, l * 0.02) * 1.2 +
@@ -127,7 +132,7 @@ export class ChunkGenerator implements Ground {
     this.hintS = Math.max(0, s);
     out.height = this.heightLocal(s, l);
     this.normalLocal(s, l, out.normal);
-    out.surface = this.getChunk(Math.floor(Math.max(0, s) / this.chunkLength)).surface;
+    out.surface = this.surfaceAt ? this.surfaceAt(s, l) : this.getChunk(Math.floor(Math.max(0, s) / this.chunkLength)).surface;
     return out;
   }
 

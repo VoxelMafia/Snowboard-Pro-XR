@@ -94,8 +94,8 @@ export class TerrainRenderer {
     this.ahead = opts.ahead ?? 22;
     this.behind = opts.behind ?? 2;
     this.cell = opts.cell ?? 2;
-    this.visualWidth = opts.visualWidth ?? 280;
-    this.treesPerChunk = opts.treesPerChunk ?? 60;
+    this.visualWidth = opts.visualWidth ?? 380;
+    this.treesPerChunk = opts.treesPerChunk ?? 130;
     this.ns = Math.round(gen.chunkLength / this.cell) + 1;
     this.nl = Math.round(this.visualWidth / this.cell) + 1;
 
@@ -196,7 +196,7 @@ export class TerrainRenderer {
         slot.pos[k * 3 + 2] = this.w[1]! - o.z;
         slot.uv[k * 2] = l / 4;
         slot.uv[k * 2 + 1] = s / 4;
-        const p = Math.min(1, Math.max(0, (pisteHalf + 2 - Math.abs(l)) / 4));
+        const p = this.features ? this.features.groomed(s, l) : Math.min(1, Math.max(0, (pisteHalf + 2 - Math.abs(l)) / 4));
         slot.piste[k] = p;
         // Off-piste: wind-blown, slightly cooler and patchier.
         const tint = 0.94 + 0.06 * valueNoise2(this.seed + 5, s * 0.1, l * 0.1);
@@ -219,6 +219,15 @@ export class TerrainRenderer {
       const sm = lit * lit * (3 - 2 * lit);
       col[k * 3] = col[k * 3]! * (0.74 + 0.26 * sm);
       col[k * 3 + 1] = col[k * 3 + 1]! * (0.82 + 0.18 * sm);
+      // Snow can't hold on faces steeper than ~40 degrees: cliffs, rock bands and couloir walls show rock.
+      const ny = nrm.getY(k);
+      const rock = Math.min(1, Math.max(0, (0.8 - ny) / 0.12));
+      if (rock > 0) {
+        const rk = rock * rock * (3 - 2 * rock);
+        col[k * 3] = col[k * 3]! + (0.27 - col[k * 3]!) * rk;
+        col[k * 3 + 1] = col[k * 3 + 1]! + (0.27 - col[k * 3 + 1]!) * rk;
+        col[k * 3 + 2] = col[k * 3 + 2]! + (0.31 - col[k * 3 + 2]!) * rk;
+      }
     }
     g.getAttribute('color').needsUpdate = true;
     g.computeBoundingSphere();
@@ -233,6 +242,25 @@ export class TerrainRenderer {
     const s0 = chunk * this.gen.chunkLength;
     const pisteHalf = this.gen.pisteHalfWidth;
     let n = 0;
+    // Trees inside the descent are real obstacles (shared with physics), placed first.
+    if (this.features) {
+      const sec = this.features.sectionLength;
+      const s1 = s0 + this.gen.chunkLength;
+      for (let k = Math.floor(s0 / sec); k <= Math.floor(s1 / sec) && n < this.treesPerChunk; k++) {
+        const list = this.features.trees(k);
+        for (let i = 0; i < list.length && n < this.treesPerChunk; i++) {
+          const tr = list[i]!;
+          if (tr.s < s0 || tr.s >= s1) continue;
+          this.gen.spline.toWorldXZ(tr.s, tr.l, this.w);
+          this.v.set(this.w[0]! - this.origin.x, this.visualHeight(tr.s, tr.l) - 0.3 - this.origin.y, this.w[1]! - this.origin.z);
+          this.q.setFromAxisAngle(this.up, tr.s * 1.7);
+          this.sc.set(tr.scale, tr.scale * 1.1, tr.scale);
+          this.m4.compose(this.v, this.q, this.sc);
+          this.trees.setMatrixAt(base + n++, this.m4);
+        }
+      }
+    }
+    // Valley-wall forest beyond the rideable descent (decoration only).
     for (let t = 0; t < this.treesPerChunk * 3 && n < this.treesPerChunk; t++) {
       const h = hash2(this.seed ^ chunk, t);
       const rs = (h & 0xffff) / 65536, rl = (h >>> 16) / 65536;

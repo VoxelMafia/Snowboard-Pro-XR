@@ -18,6 +18,7 @@ const BAIL_TEXT: Record<BailReason, string> = {
   grabbing: 'Still grabbing at touchdown',
   railBalance: 'Fell off the rail',
   caseKnuckle: 'Cased the knuckle',
+  tree: 'Hit a tree',
 };
 
 /**

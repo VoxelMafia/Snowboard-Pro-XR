@@ -97,6 +97,11 @@ export function popVelocity(g: number, height: number): number {
 
 export type RailStyle = 'fiftyFifty' | 'boardslide';
 
+/** Solid obstacles (tree trunks). */
+export interface ObstacleProvider {
+  hitObstacle(x: number, z: number, radius: number): boolean;
+}
+
 export interface RailContact {
   rail: Rail;
   /** Distance along the rail from a, metres. */
@@ -171,7 +176,7 @@ export class SnowboardPhysics {
   private readonly takeoffForward = new Vector3();
   private prevCompression = 0;
   private popUsed = false;
-  private lastWindup = 0;
+  private groundWindup = 0;
   private railContact: RailContact | null = null;
   private readonly evEdge = { speed: 0, time: 0 };
   private readonly evLand: LandingEvent = {
@@ -187,6 +192,7 @@ export class SnowboardPhysics {
     readonly cfg: PhysicsConfig = DEFAULT_PHYSICS,
     private readonly bus?: EventBus<GameEvents>,
     private readonly rails?: RailProvider,
+    private readonly obstacles?: ObstacleProvider,
   ) {}
 
   /** Place the board on the ground at (x, z) with a horizontal heading and speed along it. */
@@ -236,8 +242,11 @@ export class SnowboardPhysics {
     else this.stepAir(input, dt);
 
     if (!s.crashed && !s.rail) this.tryRailLock();
+    // Trees: a trunk at board/body height ends the run (skipped while flying well above the snow).
+    if (!s.crashed && !s.rail && this.obstacles && (s.grounded || s.position.y - this.gs.height < 4)) {
+      if (this.obstacles.hitObstacle(s.position.x, s.position.z, 0.3)) this.bail('tree');
+    }
     this.prevCompression = input.compression;
-    this.lastWindup = input.windup;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -252,6 +261,8 @@ export class SnowboardPhysics {
     const n = this.gs.normal;
     const surf = SURFACES[this.gs.surface];
     this.lastGroundNormal.copy(n);
+    // Only wind-up held while on the snow loads a spin (in-air squaring input must not carry over).
+    this.groundWindup = input.windup;
 
     this.projectOnPlane(s.forward, n).normalize();
     this.toe.crossVectors(s.forward, n).normalize();
@@ -358,7 +369,7 @@ export class SnowboardPhysics {
     s.grabTime = 0;
     this.popUsed = false;
     // Wind-up released at take-off becomes spin momentum.
-    s.spinMomentum = (input.windup || this.lastWindup) * this.cfg.maxSpinRate;
+    s.spinMomentum = this.groundWindup * this.cfg.maxSpinRate;
     this.takeoffForward.copy(s.forward);
     this.evTake.time = s.time;
     this.evTake.fromLip = fromLip;
@@ -496,6 +507,7 @@ export class SnowboardPhysics {
     contact.lean = Math.max(-0.3, Math.min(0.3, offset * 0.6));
     contact.leanRate = 0;
     this.railContact = contact;
+    this.groundWindup = 0;
     s.rail = contact;
     s.grounded = false;
     s.airTime = 0;

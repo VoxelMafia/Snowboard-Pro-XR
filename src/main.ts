@@ -27,9 +27,9 @@ const startS = Number(params.get('start') ?? 5);
 // --- Simulation -----------------------------------------------------------------------------
 const spline = new SlopeSpline({ seed });
 const features = new FeaturePlacer(seed);
-const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate });
+const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate, surfaceAt: (s, l) => features.surfaceAt(s, l) });
 const bus = new EventBus();
-const physics = new SnowboardPhysics(terrain, undefined, bus, features);
+const physics = new SnowboardPhysics(terrain, undefined, bus, features, features);
 const input = createInput();
 const desktop = new DesktopController();
 const source: InputSource = autopilotMode ? new Autopilot(physics, spline, features) : desktop;

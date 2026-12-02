@@ -1,7 +1,7 @@
 export type RunEndReason = 'crash' | 'edgeCatch' | 'bail' | 'quit';
 
 export type LandingGrade = 'stomp' | 'sketchy' | 'bail';
-export type BailReason = 'edgeCatch' | 'impact' | 'underRotated' | 'grabbing' | 'railBalance' | 'caseKnuckle';
+export type BailReason = 'edgeCatch' | 'impact' | 'underRotated' | 'grabbing' | 'railBalance' | 'caseKnuckle' | 'tree';
 
 export interface LandingEvent {
   grade: LandingGrade;
