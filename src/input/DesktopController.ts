@@ -1,0 +1,85 @@
+import type { RiderInputState } from '../physics/Biomechanics';
+import type { InputSource } from './InputSource';
+
+/**
+ * Keyboard + gamepad stand-in for the body-pose pipeline. Produces the same RiderInputState
+ * a tracked body would: analogue edge that ramps like a hip shift, crouch-and-extend ollie.
+ *
+ *   A/D or Left/Right : heel / toe edge      W/S or Up/Down : fore / aft
+ *   Space (hold, release) : crouch then pop  Q/E : wind-up
+ *   Gamepad: left stick X = edge, Y = fore/aft, A = crouch/pop, triggers = wind-up
+ */
+export class DesktopController implements InputSource {
+  readonly name = 'desktop';
+  private readonly keys = new Set<string>();
+  private edge = 0;
+  private foreAft = 0;
+  private crouch = 0;
+  private crouchHeld = false;
+  private popQueued = 0;
+  /** Edge ramp rate per second (a hip shift takes ~0.3 s). */
+  edgeRate = 3.5;
+  /** Toe-side sign: +1 regular. Flip for goofy stance mapping. */
+  toeSign = 1;
+
+  private readonly onDown = (e: KeyboardEvent): void => {
+    this.keys.add(e.code);
+    if (e.code === 'Space') e.preventDefault();
+  };
+  private readonly onUp = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+  };
+
+  constructor(private readonly target: Window = window) {
+    target.addEventListener('keydown', this.onDown);
+    target.addEventListener('keyup', this.onUp);
+  }
+
+  private axis(neg: string, neg2: string, pos: string, pos2: string): number {
+    return (this.keys.has(pos) || this.keys.has(pos2) ? 1 : 0) - (this.keys.has(neg) || this.keys.has(neg2) ? 1 : 0);
+  }
+
+  sample(dt: number, out: RiderInputState): void {
+    let edgeT = this.axis('KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight');
+    let faT = this.axis('KeyS', 'ArrowDown', 'KeyW', 'ArrowUp');
+    let wind = this.axis('KeyQ', 'KeyQ', 'KeyE', 'KeyE');
+    let crouchHeld = this.keys.has('Space');
+
+    const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : null;
+    const pad = pads?.[0];
+    if (pad) {
+      const dz = (v: number) => (Math.abs(v) < 0.12 ? 0 : v);
+      if (dz(pad.axes[0] ?? 0) !== 0) edgeT = dz(pad.axes[0] ?? 0);
+      if (dz(pad.axes[1] ?? 0) !== 0) faT = -dz(pad.axes[1] ?? 0);
+      const lt = pad.buttons[6]?.value ?? 0, rt = pad.buttons[7]?.value ?? 0;
+      if (lt + rt > 0.05) wind = rt - lt;
+      crouchHeld ||= pad.buttons[0]?.pressed ?? false;
+    }
+
+    const step = this.edgeRate * dt;
+    this.edge += Math.max(-step, Math.min(step, edgeT * this.toeSign - this.edge));
+    this.foreAft += (faT - this.foreAft) * Math.min(1, dt * 8);
+
+    if (crouchHeld) this.crouch = Math.min(1, this.crouch + dt * 3);
+    if (this.crouchHeld && !crouchHeld) this.popQueued = 0.35 + 0.65 * this.crouch;
+    if (!crouchHeld) this.crouch = Math.max(0, this.crouch - dt * 6);
+    this.crouchHeld = crouchHeld;
+
+    out.edge = this.edge;
+    out.foreAft = this.foreAft;
+    out.compression = this.crouch;
+    out.windup = wind;
+    out.pop = this.popQueued;
+    this.popQueued = 0;
+  }
+
+  /** True while the given key is down (e.g. 'KeyR' restart). Edge-trigger handled by caller. */
+  isDown(code: string): boolean {
+    return this.keys.has(code);
+  }
+
+  dispose(): void {
+    this.target.removeEventListener('keydown', this.onDown);
+    this.target.removeEventListener('keyup', this.onUp);
+  }
+}

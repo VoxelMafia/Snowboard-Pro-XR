@@ -160,7 +160,12 @@ export class SnowboardPhysics {
     this.lastSlip = slip;
 
     // Edge catch: sliding sideways onto a flat base or onto the leading (downhill) edge.
-    if (Math.abs(vl) > c.catchLateralSpeed && s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance) {
+    // A clean edge-to-edge transition (low slip) never catches, even at speed.
+    if (
+      Math.abs(vl) > c.catchLateralSpeed &&
+      slip > c.carveSlip &&
+      s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance
+    ) {
       s.crashed = true;
       this.evEdge.speed = speed;
       this.evEdge.time = s.time;
@@ -181,8 +186,11 @@ export class SnowboardPhysics {
       this.lastYawRate = yawRate;
       this.lastCarving = true;
     } else {
-      // Skid: kinetic friction grows with slip angle.
+      // Skid: kinetic friction grows with slip angle...
       decel += surf.skid * gn * Math.sin(slip);
+      // ...and the base/edge scrubs cross-board velocity, so a skid straightens out over time.
+      const scrub = Math.min(Math.abs(vl), surf.skid * gn * dt) * Math.sign(vl);
+      s.velocity.addScaledVector(this.toe, -scrub);
     }
 
     if (speed > 1e-6) {

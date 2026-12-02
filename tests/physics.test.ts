@@ -67,16 +67,18 @@ function speedAfter(slipDeg: number, edgeDeg: number, seconds: number): { v0: nu
 describe('(b) skid vs carve speed', () => {
   it('slip > 12 deg decelerates hard; slip < 6 deg carve preserves speed', () => {
     // Skid: 20 deg slip toward toe side with heel edge set (trailing edge -> no catch).
-    const skid = speedAfter(20, -20, 1);
+    // Measured over 0.25 s: a skid scrubs its slip away and recovers into a carve after that.
+    const T = 0.25;
+    const skid = speedAfter(20, -20, T);
     // Carve: 3 deg slip toward heel side on the toe edge.
-    const carve = speedAfter(-3, 20, 1);
+    const carve = speedAfter(-3, 20, T);
     expect(carve.carving).toBe(true);
     expect(skid.carving).toBe(false);
-    const skidLoss = skid.v0 - skid.v1;
-    const carveLoss = carve.v0 - carve.v1;
-    expect(carve.v1 / carve.v0).toBeGreaterThan(0.93);
-    expect(skid.v1 / skid.v0).toBeLessThan(0.87);
-    expect(skidLoss).toBeGreaterThan(3 * carveLoss);
+    const skidDecel = (skid.v0 - skid.v1) / T;
+    const carveDecel = (carve.v0 - carve.v1) / T;
+    expect(carveDecel).toBeLessThan(1); // only base friction + air drag
+    expect(skidDecel).toBeGreaterThan(3); // > 0.3 g
+    expect(skidDecel).toBeGreaterThan(4 * carveDecel);
   });
 });
 

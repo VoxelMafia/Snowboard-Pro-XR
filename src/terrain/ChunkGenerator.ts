@@ -12,6 +12,8 @@ export interface ChunkOptions {
   width?: number;
   /** Grid spacing, metres. */
   cell?: number;
+  /** Called once per freshly generated chunk so features can edit its heightfield. */
+  decorate?: (chunk: TerrainChunk, gen: ChunkGenerator) => void;
 }
 
 /**
@@ -36,20 +38,34 @@ export class ChunkGenerator implements Ground {
   private readonly chunks = new Map<number, TerrainChunk>();
   private readonly seed: number;
   private hintS = 0;
+  /** Bumps whenever a chunk is generated (renderers use it to notice new data). */
+  version = 0;
+
+  /** Number of cached chunks (for leak checks). */
+  get cachedChunks(): number {
+    return this.chunks.size;
+  }
   private readonly local = new Float64Array(2);
 
   constructor(readonly spline: SlopeSpline, opts: ChunkOptions) {
     this.seed = opts.seed >>> 0;
     this.chunkLength = opts.chunkLength ?? 32;
-    this.width = opts.width ?? 60;
+    this.width = opts.width ?? 120;
     this.cell = opts.cell ?? 1;
+    this.decorate = opts.decorate;
+  }
+
+  private readonly decorate: ((chunk: TerrainChunk, gen: ChunkGenerator) => void) | undefined;
+
+  /** Piste half-width: groomed zone; beyond it the terrain banks up into off-piste. */
+  get pisteHalfWidth(): number {
+    return this.width * 0.3;
   }
 
   /** Base relief: lateral bowl + low-amplitude rolling noise. Deterministic per seed. */
   private baseOffset(s: number, l: number): number {
-    const half = this.width / 2;
-    const edge = Math.max(0, Math.abs(l) - half * 0.6) / (half * 0.4);
-    const bowl = edge * edge * 2.5;
+    const edge = Math.max(0, Math.abs(l) - this.pisteHalfWidth) / (this.width * 0.2);
+    const bowl = edge * edge * 6 + valueNoise2(this.seed + 13, s * 0.05, l * 0.05) * 2 * Math.min(1, edge);
     const roll =
       valueNoise2(this.seed, s * 0.02, l * 0.02) * 1.2 +
       valueNoise2(this.seed + 7, s * 0.08, l * 0.08) * 0.25;
@@ -70,6 +86,8 @@ export class ChunkGenerator implements Ground {
     }
     c = new TerrainChunk(index, s0, ns, nl, hts, 'groomer');
     this.chunks.set(index, c);
+    this.decorate?.(c, this);
+    this.version++;
     return c;
   }
 
