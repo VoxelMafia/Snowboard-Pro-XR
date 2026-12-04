@@ -175,7 +175,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
         float rockStrata = 0.5;
         float rockCrevice = 0.0;
         float screeAmt = 0.0;
-        float iceGlaze = smoothstep(0.66, 0.94, vRelief.y) * (1.0 - vPiste) * clamp(-vRelief.x * 0.6 + 0.65, 0.0, 1.0);
+        float iceGlaze = smoothstep(0.78, 0.98, vRelief.y) * (1.0 - vPiste) * clamp(-vRelief.x * 0.45 + 0.45, 0.0, 1.0);
 
         // Frost-shattered scree / talus grit below cliffs and along wind-stripped rocky ribs.
         if (vRock > 0.001 || vRelief.y > 0.72) {
@@ -258,7 +258,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
             float r0 = snowNoise(wr * vec2(0.95, 3.3)) + 0.38 * snowNoise(w * 9.5);
             float rx = snowNoise((wr + vec2(0.94 * e, -0.34 * e)) * vec2(0.95, 3.3)) + 0.38 * snowNoise((w + vec2(e, 0.0)) * 9.5);
             float rz = snowNoise((wr + vec2(0.34 * e, 0.94 * e)) * vec2(0.95, 3.3)) + 0.38 * snowNoise((w + vec2(0.0, e)) * 9.5);
-            gw += vec3(rx - r0, 0.0, rz - r0) / e * 0.115 * fadeNear;
+            gw += vec3(rx - r0, 0.0, rz - r0) / e * 0.035 * fadeNear;
           }
 
           // 1b. Crisscrossing ski/board carve grooves & crumbly snow clods on groomed pistes (0..52 m).
@@ -278,7 +278,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
             float d0 = snowDriftField(w);
             float dx = snowDriftField(w + vec2(e2, 0.0));
             float dz = snowDriftField(w + vec2(0.0, e2));
-            float strength = mix(0.48 + 0.28 * vRelief.y, 0.06, vPiste);
+            float strength = mix(0.16 + 0.06 * vRelief.y, 0.06, vPiste);
             gw += vec3(dx - d0, 0.0, dz - d0) / e2 * strength * fadeMid;
           }
 
@@ -289,7 +289,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
             float m0 = snowMacroField(w);
             float mx = snowMacroField(w + vec2(e3, 0.0));
             float mz = snowMacroField(w + vec2(0.0, e3));
-            gw += vec3(mx - m0, 0.0, mz - m0) / e3 * 2.1 * fadeFar;
+            gw += vec3(mx - m0, 0.0, mz - m0) / e3 * 0.75 * fadeFar;
           }
 
           // 4. True 3D chiseled rock relief on cliffs & outcrops (never stretches vertically, visible near & mid-far).
@@ -342,11 +342,11 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
           // Dual-tier snow crystal glints: razor-sharp diamond facets up close + soft sun-crust shimmer at mid-range.
           float dist = length(cameraPosition - vSnowWorld);
           vec3 H = normalize(uSnowSun + V);
-          vec3 cell = floor(vSnowWorld * 16.0);
+          vec3 cell = floor(vSnowWorld * 30.0);
           vec3 h = snowHash3(cell);
-          float density = mix(0.965, 0.895, 1.0 - vPiste);
+          float density = mix(0.98, 0.97, 1.0 - vPiste);
           vec3 facet = normalize(Nw + (h - 0.5) * 0.9);
-          float gNear = pow(max(dot(facet, H), 0.0), 620.0) * step(density, snowHash(cell + 7.7));
+          float gNear = pow(max(dot(facet, H), 0.0), 320.0) * step(density, snowHash(cell + 7.7));
           gNear *= sunlit * (1.0 - smoothstep(14.0, 58.0, dist)) * (1.0 - rockAmt);
 
           vec3 coarseCell = floor(vSnowWorld * 3.5);
@@ -355,7 +355,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
           float gMid = pow(max(dot(coarseFacet, H), 0.0), 220.0) * step(0.93, snowHash(coarseCell + 3.1));
           gMid *= sunlit * smoothstep(10.0, 28.0, dist) * (1.0 - smoothstep(55.0, 145.0, dist)) * (1.0 - rockAmt);
 
-          outgoingLight += vec3(1.0, 0.95, 0.86) * (gNear * 6.0 + gMid * 2.2);
+          outgoingLight += vec3(1.0, 0.97, 0.92) * (gNear * 1.6 + gMid * 1.2);
         }
         #include <opaque_fragment>`,
       );

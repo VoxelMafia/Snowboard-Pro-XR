@@ -275,13 +275,13 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /**
-   * Snowpack depth in metres: a half-metre layer off piste, with gentle wind-formed pillows up
-   * to 10 cm above and below that average. Groomers stay firmly packed beneath a thin top layer.
+   * Snowpack depth in metres: knee-deep off-piste powder with gentle wind-formed pillows around
+   * a 65 cm average. Groomers stay firmly packed beneath a thin top layer.
    */
   snowDepth(s: number, l: number): number {
     const g = this.groomed(s, l);
     const pillow = 0.5 + valueNoise2(this.seed + 97, s * 0.07, l * 0.07) * 0.375 + valueNoise2(this.seed + 101, s * 0.15, l * 0.12) * 0.125;
-    const offPiste = 0.4 + pillow * 0.2;
+    const offPiste = 0.55 + pillow * 0.2;
     return g * 0.04 + (1 - g) * offPiste;
   }
 

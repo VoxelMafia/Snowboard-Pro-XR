@@ -384,9 +384,11 @@ export class TerrainRenderer {
       col[k * 3 + 2] = col[k * 3 + 2]! * (1 - pocketAO * 0.22);
       // Snow sheds earlier off convex wind-scoured crests/noses and holds deeper in concave couloirs.
       const ny = nrm.getY(k);
-      const rockStart = 0.73 + Math.max(0, -curv) * 0.045 * exp - Math.max(0, curv) * 0.055;
+      // Deep mid-winter cover: only very steep convex faces shed to stone. This keeps
+      // rideable 30–40° powder slopes white instead of turning them into noisy blue rock.
+      const rockStart = 0.58 + Math.max(0, -curv) * 0.04 * exp - Math.max(0, curv) * 0.05;
       // (Shaped park snow is packed: berms, pipe walls and lips stay white however steep.)
-      slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.18)) * (1 - slot.piste[k]!);
+      slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.16)) * (1 - slot.piste[k]!);
     }
     g.getAttribute('color').needsUpdate = true;
     g.getAttribute('aRock').needsUpdate = true;

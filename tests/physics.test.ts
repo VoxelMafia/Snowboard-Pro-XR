@@ -144,7 +144,7 @@ describe('(d) ollie', () => {
 });
 
 describe('powder immersion', () => {
-  it('low-speed board settles inside the half-metre snowpack', () => {
+  it('low-speed board settles deep inside the knee-deep snowpack', () => {
     const ground: Ground = {
       sample(_x, _z, out) {
         out.height = 0.5;
@@ -158,8 +158,8 @@ describe('powder immersion', () => {
     p.reset(0, 0, 0, -1, 2);
     const input = createInput();
     for (let i = 0; i < 240; i++) p.step(input, DT);
-    expect(p.sink).toBeGreaterThan(0.35);
-    expect(p.state.position.y).toBeLessThan(0.3);
+    expect(p.sink).toBeGreaterThan(0.64);
+    expect(p.state.position.y).toBeLessThan(0.18);
     expect(p.state.position.y).toBeGreaterThanOrEqual(0);
   });
 
@@ -177,8 +177,29 @@ describe('powder immersion', () => {
     p.reset(0, 0, 0, -1, 18);
     const input = createInput();
     for (let i = 0; i < 120; i++) p.step(input, DT);
-    expect(p.sink).toBeGreaterThan(0.23);
-    expect(p.state.position.y).toBeLessThan(0.38);
+    expect(p.sink).toBeGreaterThan(0.6);
+    expect(p.state.position.y).toBeLessThan(0.2);
+  });
+
+  it('pops upward from the powder surface after first sinking into it', () => {
+    const ground: Ground = {
+      sample(_x, _z, out) {
+        out.height = 0.5;
+        out.depth = 0.5;
+        out.surface = 'powder';
+        out.normal.set(0, 1, 0);
+        return out;
+      },
+    };
+    const p = new SnowboardPhysics(ground);
+    p.reset(0, 0, 0, -1, 2);
+    const input = createInput();
+    for (let i = 0; i < 120; i++) p.step(input, DT);
+    expect(p.sink).toBeGreaterThan(0.6);
+    input.pop = 1;
+    p.step(input, DT);
+    expect(p.state.grounded).toBe(false);
+    expect(p.state.position.y).toBeGreaterThan(0.5);
   });
 });
 

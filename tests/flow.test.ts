@@ -157,8 +157,8 @@ describe('findDreamSpot', () => {
       expect(f.isFreeride(b)).toBe(true);
       expect(f.difficultyAt(spot.s)).toBeGreaterThan(0.95);
       expect(f.surfaceAt(spot.s, spot.l)).not.toBe('groomer');
-      expect(f.snowDepth(spot.s, spot.l)).toBeGreaterThan(0.35);
-      expect(f.snowDepth(spot.s, spot.l)).toBeLessThan(0.65);
+      expect(f.snowDepth(spot.s, spot.l)).toBeGreaterThan(0.5);
+      expect(f.snowDepth(spot.s, spot.l)).toBeLessThan(0.8);
       expect(Math.abs(spot.l - b * BAND)).toBeLessThan(BAND / 2);
       const drops = f.featuresIn(spot.s, spot.s + 120, [], spot.l, spot.l).filter((x) => x.kind === 'cliff' && Math.abs(x.lateral - spot.l) < 1);
       expect(drops.length).toBeGreaterThan(0);

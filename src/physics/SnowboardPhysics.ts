@@ -683,13 +683,17 @@ export class SnowboardPhysics {
     const lift = (speed * speed) / (110 * d) * (1 + 1.5 * back);
     // Even while planing at speed, keep the deck a little inside the powder instead of
     // hovering exactly on its surface. Slow turns and nose-heavy landings bury it further.
-    const target = Math.max(0.25, Math.min(1, d * (1 - lift) + Math.max(0, lead) * 0.5 * d));
+    const target = Math.max(0.65, Math.min(1, d * (1 - lift) + Math.max(0, lead) * 0.5 * d));
     this.sink += (target - this.sink) * Math.min(1, dt * 4);
     return this.sink * (0.5 + 0.018 * speed * speed);
   }
 
   private leaveGround(input: RiderInputState, fromLip: boolean): void {
     const s = this.state;
+    // Take-off starts at the top of the snow layer, not from the board's submerged resting point.
+    // Restore the compressed powder surface before the impulse, then let the deck plane again on landing.
+    s.position.y += this.sinkDistance();
+    this.sink = 0;
     this.yawBoard = this.yawTravel = 0;
     this.skidding = false;
     s.grounded = false;
@@ -792,7 +796,9 @@ export class SnowboardPhysics {
     if (Math.abs(ang) > 55 * DEG) return; // too far round: no rescue
     // Spinning against the correction: stop helping so it can't fight a deliberate rotation mid-spin.
     if (this.spinRate * ang < 0 && Math.abs(this.spinRate) > 3) return;
-    const turn = Math.sign(ang) * Math.min(Math.abs(ang), c.landingAssistRate * dt);
+    // Keep only a light last-moment correction. Strong auto-squaring feels motorized;
+    // real riders spot the landing and make the rotation themselves.
+    const turn = Math.sign(ang) * Math.min(Math.abs(ang), Math.min(c.landingAssistRate, 1.25) * dt);
     s.forward.applyAxisAngle(this.up, turn);
     s.spinAngle += turn;
   }

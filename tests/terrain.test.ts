@@ -48,9 +48,9 @@ describe('ChunkGenerator', () => {
 
   it('raises the rideable and rendered surface by the snowpack depth', () => {
     const spline = new SlopeSpline({ seed: 33 });
-    const gen = new ChunkGenerator(spline, { seed: 33, depthAt: () => 0.5 });
+    const gen = new ChunkGenerator(spline, { seed: 33, depthAt: () => 0.65 });
     const s = 140, l = -18;
-    expect(gen.heightLocal(s, l) - spline.y(s) - gen.offsetAt(s, l)).toBeCloseTo(0.5, 6);
+    expect(gen.heightLocal(s, l) - spline.y(s) - gen.offsetAt(s, l)).toBeCloseTo(0.65, 6);
   });
 
   it('world samples give unit normals tilted downhill by roughly the slope pitch', () => {

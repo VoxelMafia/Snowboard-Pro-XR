@@ -365,10 +365,10 @@ describe('routes and deep powder', () => {
       const r = fp.ridge(s, l);
       if (r < 0.25) { gully += fp.snowDepth(s, l); ng++; } else if (r > 0.75) { crest += fp.snowDepth(s, l); nc++; }
     }
-    expect(gully / ng).toBeGreaterThan(0.45);
-    expect(gully / ng).toBeLessThan(0.55);
-    expect(crest / nc).toBeGreaterThan(0.45);
-    expect(crest / nc).toBeLessThan(0.55);
+    expect(gully / ng).toBeGreaterThan(0.60);
+    expect(gully / ng).toBeLessThan(0.70);
+    expect(crest / nc).toBeGreaterThan(0.60);
+    expect(crest / nc).toBeLessThan(0.70);
   });
 });
 
