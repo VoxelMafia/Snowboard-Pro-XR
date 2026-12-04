@@ -43,10 +43,6 @@ const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
 const autopilotMode = params.has('autopilot');
 const virtualDriverMode = params.has('virtualDriver');
-/** Start this many metres down the run (default: the summit; e.g. ?start=600 to begin near a kicker). */
-const startS = Number(params.get('start') ?? SPAWN_S); // the run starts on the summit lip
-/** Debug: start this many metres sideways (the mountain is endless across the fall line too). */
-const startL = Number(params.get('lat') ?? (virtualDriverMode ? 0 : SPAWN_L)); // virtual test starts on the clear piste
 /** Render budget: ?quality=quest previews the standalone-headset profile on desktop. */
 const quality = pickQuality(params.get('quality'), true);
 /** The dream run that opens a visit: ?dream=1 forces it, ?dream=0 turns it off. */
@@ -59,6 +55,12 @@ const features = new FeaturePlacer(seed);
 const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate, surfaceAt: (s, l) => features.surfaceAt(s, l),
   depthAt: (s, l) => features.snowDepth(s, l),
 });
+// Ensure the feature placer is attached to the same terrain before selecting the permanent Dream Zone spawn.
+terrain.getChunk(Math.floor(8000 / terrain.chunkLength));
+const dreamZoneStart = features.dreamStart();
+/** Debug override; normal runs and every restart begin on the Dream Zone's open powder headwall. */
+const startS = Number(params.get('start') ?? dreamZoneStart.s);
+const startL = Number(params.get('lat') ?? dreamZoneStart.l);
 const bus = new EventBus();
 const sound = new SoundSystem(bus);
 if (virtualDriverMode) sound.muted = true;

@@ -87,7 +87,7 @@ export interface Rock {
 }
 
 /** Most boulders one terrain row of one band may hold; renderers size their buffers from it so none goes undrawn. */
-export const ROCKS_PER_ROW = 40;
+export const ROCKS_PER_ROW = 8;
 
 /** A tree trunk the rider can hit. */
 export interface Tree {
@@ -275,16 +275,14 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /**
-   * Loose snow depth in metres. Groomers are packed; off-piste the wind strips crests and loads
-   * gullies and lee slopes, so the deepest powder (up to ~2.9 m) sits in the sheltered ground.
-   * Mid-winter base: even the crests keep half a metre.
+   * Snowpack depth in metres: a half-metre layer off piste, with gentle wind-formed pillows up
+   * to 10 cm above and below that average. Groomers stay firmly packed beneath a thin top layer.
    */
   snowDepth(s: number, l: number): number {
     const g = this.groomed(s, l);
-    const r = this.ridge(s, l);
-    const drift = 0.5 + 0.5 * valueNoise2(this.seed + 97, s * 0.03, l * 0.03);
-    const off = 0.6 + 2.1 * (1 - r) ** 1.2 + 0.5 * drift + (this.isFreeride(this.bandOf(l)) ? 0.5 : 0);
-    return g * 0.04 + (1 - g) * off;
+    const pillow = 0.5 + valueNoise2(this.seed + 97, s * 0.07, l * 0.07) * 0.375 + valueNoise2(this.seed + 101, s * 0.15, l * 0.12) * 0.125;
+    const offPiste = 0.4 + pillow * 0.2;
+    return g * 0.04 + (1 - g) * offPiste;
   }
 
   // --- Landforms ---------------------------------------------------------------------------
@@ -1246,7 +1244,7 @@ export class FeaturePlacer implements RailProvider {
       for (let s = s0 + 1; s < s0 + t.chunkLength; s += cell) {
         for (let l = bl0; l < bl0 + BAND; l += cell) {
           const h = hash2(this.seed ^ 0x40c7, Math.round(s) * 8191 + Math.round(l + 100000));
-          if ((h & 7) !== 0) continue;
+          if ((h & 63) !== 0) continue;
           // A spine wall is all snow: its ribs are steep but there is nothing to hit on them.
           if (this.freeZone(Math.floor(s / this.sectionLength), b) === 'spines') continue;
           // Pistes are cleared of rock, and builds keep their footprints clean.

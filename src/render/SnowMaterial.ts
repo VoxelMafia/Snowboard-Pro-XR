@@ -197,8 +197,8 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
 
           // Loose dark scree stones scattered along the snow-rock apron and wind-scoured crests.
           float pebble = snowNoise(rp.xz * 4.2 + rp.y * 1.3) * 0.65 + micro * 0.35;
-          float apron = smoothstep(0.03, 0.36, vRock) * (1.0 - rockAmt) + smoothstep(0.84, 0.98, vRelief.y) * 0.35 * (1.0 - vPiste);
-          screeAmt = smoothstep(0.68, 0.86, pebble) * clamp(apron, 0.0, 1.0);
+          float apron = smoothstep(0.08, 0.48, vRock) * (1.0 - rockAmt) + smoothstep(0.90, 0.995, vRelief.y) * 0.18 * (1.0 - vPiste);
+          screeAmt = smoothstep(0.76, 0.91, pebble) * clamp(apron, 0.0, 1.0);
 
           // Stratified alpine rock palette: dark wet gneiss in fissures, cold blue-slate, warm iron-stained feldspar & quartz flecks.
           vec3 darkSlate = vec3(0.036, 0.039, 0.047);
@@ -220,7 +220,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
         /* glsl */ `#include <roughnessmap_fragment>
         {
           // Physical roughness: velvety powder (0.86), packed corduroy (0.68), wind-glazed ice (0.34), crystalline rock facets (0.56..0.92).
-          float snowRough = mix(0.85, 0.68, vPiste);
+          float snowRough = mix(0.94, 0.68, vPiste);
           snowRough = mix(snowRough, 0.34, iceGlaze);
           float rockRough = mix(0.58, 0.93, rockCrevice * 0.65 + (1.0 - rockCrag) * 0.35);
           roughnessFactor = mix(snowRough, rockRough, max(rockAmt, screeAmt * 0.6));

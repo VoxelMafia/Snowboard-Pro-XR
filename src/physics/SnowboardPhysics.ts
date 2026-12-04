@@ -114,7 +114,7 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   flipRate: 2 * Math.PI * 0.85,
   flipDeadzone: 0.45,
   flipLandTolerance: 40 * DEG,
-  yawSlew: 30,
+  yawSlew: 14,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -214,6 +214,10 @@ export class SnowboardPhysics {
   wobble = 0;
   /** 0..1 how far the board has sunk into deep snow (0 on firm snow / planing on top). */
   sink = 0;
+  /** Metres the deck sits below the snow surface (the sink solver stores a 0..1 fraction). */
+  private sinkDistance(): number {
+    return Math.max(0, this.gs.depth ?? 0) * Math.max(0, Math.min(1, this.sink));
+  }
   /** Seconds left of the post-landing jolt, and its strength 0..1 (camera shake / rumble hook). */
   jolt = 0;
   joltStrength = 0;
@@ -283,6 +287,7 @@ export class SnowboardPhysics {
     const s = this.state;
     this.ground.sample(x, z, this.gs);
     s.position.set(x, this.gs.height, z);
+    this.sink = 0;
     s.forward.set(forwardX, 0, forwardZ);
     this.projectOnPlane(s.forward, this.gs.normal).normalize();
     s.velocity.copy(s.forward).multiplyScalar(speed);
@@ -639,7 +644,9 @@ export class SnowboardPhysics {
     // Integrate along the old tangent plane, then see whether the ground fell away (lip / crest).
     s.position.addScaledVector(s.velocity, dt);
     this.ground.sample(s.position.x, s.position.z, this.gs);
-    const gap = s.position.y - this.gs.height;
+    // Compare the deck's unsunk snow-surface height for lip detection, while its visible position
+    // stays submerged by the amount computed from the powder's depth and planing speed.
+    const gap = s.position.y + this.sinkDistance() - this.gs.height;
     // Leave the snow when the surface curves away faster than gravity can hold us (v^2 * kappa > g_n),
     // or at a sharp lip where the new surface drops below our path.
     // Let the legs and flex soak ordinary groomer ripple; release only on a real lip or a
@@ -656,7 +663,7 @@ export class SnowboardPhysics {
       this.bus?.emit('takeoff', this.evTake);
       return;
     }
-    s.position.y = this.gs.height;
+    s.position.y = this.gs.height - this.sinkDistance();
     this.projectOnPlane(s.velocity, this.gs.normal);
   }
 
@@ -674,7 +681,9 @@ export class SnowboardPhysics {
     // Planing: lift grows with speed^2; leaning back raises the nose and lifts much earlier.
     const back = Math.max(0, -lead);
     const lift = (speed * speed) / (110 * d) * (1 + 1.5 * back);
-    const target = Math.max(0, Math.min(1, d * (1 - lift) + Math.max(0, lead) * 0.5 * d));
+    // Even while planing at speed, keep the deck a little inside the powder instead of
+    // hovering exactly on its surface. Slow turns and nose-heavy landings bury it further.
+    const target = Math.max(0.25, Math.min(1, d * (1 - lift) + Math.max(0, lead) * 0.5 * d));
     this.sink += (target - this.sink) * Math.min(1, dt * 4);
     return this.sink * (0.5 + 0.018 * speed * speed);
   }
@@ -833,7 +842,7 @@ export class SnowboardPhysics {
     const s = this.state;
     const c = this.cfg;
     const n = this.gs.normal;
-    s.position.y = this.gs.height;
+    s.position.y = this.gs.height - this.sinkDistance();
     const vn = s.velocity.dot(n);
     s.velocity.addScaledVector(n, -vn);
     s.grounded = true;
@@ -1065,7 +1074,7 @@ export class SnowboardPhysics {
     if (speed > 1e-6) s.velocity.multiplyScalar(next / speed);
     s.position.addScaledVector(s.velocity, dt);
     this.ground.sample(s.position.x, s.position.z, this.gs);
-    s.position.y = this.gs.height;
+    s.position.y = this.gs.height - Math.max(0, this.gs.depth ?? 0) * 0.78;
     k.slideSpeed = next;
     k.tumble += (next / 0.9) * dt; // rolling without slipping, body radius ~0.45 m
     this.jolt = 0;

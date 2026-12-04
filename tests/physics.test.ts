@@ -3,6 +3,7 @@ import { Vector3 } from 'three';
 import { EventBus } from '../src/core/EventBus';
 import { createInput } from '../src/physics/Biomechanics';
 import { carveRadius, DEFAULT_PHYSICS, popVelocity, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
+import type { Ground } from '../src/terrain/Ground';
 import { InclinedPlane } from './helpers';
 
 const DEG = Math.PI / 180;
@@ -139,6 +140,45 @@ describe('(d) ollie', () => {
     input.pop = 0.5;
     p.step(input, DT);
     expect(p.state.velocity.y + 9.81 * DT).toBeCloseTo(popVelocity(9.81, 0.3), 6);
+  });
+});
+
+describe('powder immersion', () => {
+  it('low-speed board settles inside the half-metre snowpack', () => {
+    const ground: Ground = {
+      sample(_x, _z, out) {
+        out.height = 0.5;
+        out.depth = 0.5;
+        out.surface = 'powder';
+        out.normal.set(0, 1, 0);
+        return out;
+      },
+    };
+    const p = new SnowboardPhysics(ground);
+    p.reset(0, 0, 0, -1, 2);
+    const input = createInput();
+    for (let i = 0; i < 240; i++) p.step(input, DT);
+    expect(p.sink).toBeGreaterThan(0.35);
+    expect(p.state.position.y).toBeLessThan(0.3);
+    expect(p.state.position.y).toBeGreaterThanOrEqual(0);
+  });
+
+  it('fast board still cuts into powder instead of floating above it', () => {
+    const ground: Ground = {
+      sample(_x, _z, out) {
+        out.height = 0.5;
+        out.depth = 0.5;
+        out.surface = 'powder';
+        out.normal.set(0, 1, 0);
+        return out;
+      },
+    };
+    const p = new SnowboardPhysics(ground);
+    p.reset(0, 0, 0, -1, 18);
+    const input = createInput();
+    for (let i = 0; i < 120; i++) p.step(input, DT);
+    expect(p.sink).toBeGreaterThan(0.23);
+    expect(p.state.position.y).toBeLessThan(0.38);
   });
 });
 

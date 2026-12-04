@@ -58,7 +58,9 @@ export class BodyInput implements InputSource {
     // (switch) riding flips that relationship.
     const error = wrapAngle(headYaw - travelYaw);
     const magnitude = Math.abs(error);
-    const demand = Math.min(1, magnitude / this.headFullTurn);
+    const rawDemand = Math.min(1, magnitude / this.headFullTurn);
+    // Ease the first part of the gaze arc into a carve, then build naturally to a full turn.
+    const demand = rawDemand * rawDemand * (3 - 2 * rawDemand);
     const switchSign = Math.sign(forwardSign || 1);
     let target = magnitude < 3 * Math.PI / 180 ? 0 : -Math.sign(error) * demand * switchSign;
     // At high cross-board slip, an edge facing into the slide is an edge catch. Blend the gaze
@@ -69,7 +71,7 @@ export class BodyInput implements InputSource {
       const uphillEdge = -Math.sign(lateralSpeed) * 0.38 * switchSign;
       target = uphillEdge * risk + desiredTotal * (1 - risk) - this.latest.edge;
     }
-    const blend = 1 - Math.exp(-(12 + risk * 24) * Math.max(0, dt));
+    const blend = 1 - Math.exp(-(6 + risk * 12) * Math.max(0, dt));
     this.headSteer += (target - this.headSteer) * blend;
     if (!this.freeLook) this.latest.edge = Math.max(-1, Math.min(1, this.latest.edge + this.headSteer));
     if (!this.autoGrab) this.latest.grab = 0;

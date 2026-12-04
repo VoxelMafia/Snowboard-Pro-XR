@@ -132,7 +132,11 @@ export class ChunkGenerator implements Ground {
   }
 
   heightLocal(s: number, l: number): number {
-    return this.spline.y(s) + this.offsetAt(s, l);
+    // The snowpack is the top of the rideable surface, not only a drag coefficient.
+    // This same height feeds collision, normals, and the renderer so deep powder has visible,
+    // carveable volume instead of the rider appearing to skim a bare heightfield.
+    const depth = this.depthAt?.(s, l) ?? 0;
+    return this.spline.y(s) + this.offsetAt(s, l) + depth;
   }
 
   sample(x: number, z: number, out: GroundSample): GroundSample {

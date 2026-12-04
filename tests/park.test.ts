@@ -112,7 +112,7 @@ describe('terrain park: a lane of themed zones beside every piste', () => {
     expect(cats).toBeGreaterThan(5);
   });
 
-  it('deep winter: most of the off-piste is powder, and it is deep', () => {
+  it('deep winter: most of the off-piste is half-metre powder', () => {
     let pow = 0, n = 0, depth = 0;
     for (let s = 800; s < 8000; s += 53) for (let l = -95; l <= 95; l += 7) {
       if (fp.groomed(s, l) > 0) continue;
@@ -121,7 +121,8 @@ describe('terrain park: a lane of themed zones beside every piste', () => {
       if (fp.surfaceAt(s, l) === 'powder') pow++;
     }
     expect(pow / n).toBeGreaterThan(0.6);
-    expect(depth / n).toBeGreaterThan(1.2);
+    expect(depth / n).toBeGreaterThan(0.48);
+    expect(depth / n).toBeLessThan(0.52);
   });
 });
 
@@ -223,7 +224,8 @@ describe('freeride faces: open powder between the pistes', () => {
         if (fp.surfaceAt(s, l) === 'powder') pow++;
       }
       expect(pow / n).toBeGreaterThan(0.9);
-      expect(depth / n).toBeGreaterThan(1.7);
+      expect(depth / n).toBeGreaterThan(0.48);
+      expect(depth / n).toBeLessThan(0.52);
       const kinds = new Set<string>();
       for (let k = 1; k < 30; k++) {
         expect(fp.resort(k, b).length).toBe(0);
@@ -330,13 +332,14 @@ describe('freeride zones: the terrain the films are shot on', () => {
     for (const x of ['pillows', 'cliff', 'tabletop', 'hip', 'stepDown', 'spine']) expect(kinds.has(x)).toBe(true);
   });
 
-  it('every takeoff comes down in powder at least a metre deep', () => {
+  it('every takeoff comes down into the half-metre powder layer', () => {
     for (let k = 1; k < 16; k++) for (const f of fp.section(k, b)) {
       if (!f.natural || !(['cliff', 'tabletop', 'stepDown', 'hip', 'rockBand'] as string[]).includes(f.kind)) continue;
       const s = f.s + f.inRun + (f.kind === 'stepDown' ? f.deck + 4 : f.kind === 'tabletop' ? f.deck + f.landing * 0.4 : 4 + f.landing * 0.4);
       const l = f.kind === 'rockBand' ? f.lateral + 40 : f.lateral;
       expect(fp.surfaceAt(s, l)).not.toBe('ice');
-      expect(fp.snowDepth(s, l)).toBeGreaterThan(1.0);
+      expect(fp.snowDepth(s, l)).toBeGreaterThan(0.35);
+      expect(fp.snowDepth(s, l)).toBeLessThan(0.65);
     }
   });
 
