@@ -15,6 +15,7 @@ const BAIL_TEXT: Record<BailReason, string> = {
   edgeCatch: 'Caught an edge',
   impact: 'Landed too hard',
   underRotated: 'Landed sideways',
+  overFlipped: 'Landed on your head',
   grabbing: 'Still grabbing at touchdown',
   railBalance: 'Fell off the rail',
   caseKnuckle: 'Cased the knuckle',
@@ -26,7 +27,15 @@ const BAIL_TEXT: Record<BailReason, string> = {
  * Pure listener: it never changes the simulation, so it can't break determinism.
  */
 export class TrickTracker {
+  /** Banked score. Tricks first build a combo; it banks when the chain ends, and a bail loses it. */
   score = 0;
+  /** Tricks in the current chain, and their points so far (before the chain multiplier). */
+  combo = 0;
+  comboPoints = 0;
+  /** Seconds left to land the next trick before the chain banks. */
+  comboTimer = 0;
+  /** Seconds on the snow allowed between tricks to keep a chain alive. */
+  comboWindow = 3;
   flow = 1;
   tricks = 0;
   last: Callout | null = null;
@@ -51,14 +60,17 @@ export class TrickTracker {
       this.railPoints = Math.round(50 + e.distance * 25);
     });
     bus.on('edgeSave', (e) => {
-      // Pulling a wobble back from the brink is worth a little, and keeps the flow going.
+      // Pulling a wobble back from the brink is worth a little, and keeps a chain alive.
       const points = Math.round((40 + 60 * e.peak) * this.flow);
-      this.score += points;
+      this.addToCombo(points);
       if (this.last && e.time - this.last.time < 1.2) return; // don't stomp on a fresh trick callout
       this.last = { trick: 'Edge save', verdict: e.peak > 0.85 ? 'CLUTCH' : 'SAVED', points, time: e.time };
     });
     bus.on('bail', (e) => {
       this.bailText = BAIL_TEXT[e.reason];
+      this.combo = 0; // a bail loses the unbanked chain
+      this.comboPoints = 0;
+      this.comboTimer = 0;
       this.last = { trick: BAIL_TEXT[e.reason], verdict: 'BAIL', points: 0, time: e.time };
     });
   }
@@ -68,6 +80,29 @@ export class TrickTracker {
   /** Call on every frame (or step) to decay flow while not carving cleanly. */
   update(dt: number, carving: boolean): void {
     if (carving) this.flow = Math.min(8, this.flow + dt * 0.05);
+    if (this.combo > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.bank();
+    }
+  }
+
+  /** Chain multiplier: x1, x2, x3 ... capped at x10. */
+  get comboMultiplier(): number {
+    return Math.min(10, Math.max(1, this.combo));
+  }
+
+  /** Bank the running chain into the score now (also called at run end). */
+  bank(): void {
+    this.score += this.comboPoints * this.comboMultiplier;
+    this.combo = 0;
+    this.comboPoints = 0;
+    this.comboTimer = 0;
+  }
+
+  private addToCombo(points: number): void {
+    this.combo++;
+    this.comboPoints += points;
+    this.comboTimer = this.comboWindow;
   }
 
   reset(): void {
@@ -77,6 +112,24 @@ export class TrickTracker {
     this.last = null;
     this.bailText = null;
     this.pendingRail = '';
+    this.combo = 0;
+    this.comboPoints = 0;
+    this.comboTimer = 0;
+  }
+
+  /**
+   * Name the rotation: spins in 180s, flips by direction, and the classic off-axis combos
+   * (backflip + spin = Cork, or Rodeo on the odd 180s; frontflip + spin = Misty).
+   */
+  static rotationName(spin: number, flip: number): string {
+    const halves = Math.round(Math.abs(spin) / Math.PI);
+    const flips = Math.round(Math.abs(flip) / (2 * Math.PI));
+    if (flips === 0) return TrickTracker.spinName(spin);
+    const mult = flips === 1 ? '' : flips === 2 ? 'Double ' : flips === 3 ? 'Triple ' : `${flips}x `;
+    const back = flip > 0;
+    if (halves < 2) return flips === 1 ? (back ? 'Backflip' : 'Frontflip') : `${mult}${back ? 'backflip' : 'frontflip'}`;
+    const name = back ? (halves % 2 ? 'Rodeo' : 'Cork') : 'Misty';
+    return `${spin > 0 ? 'BS' : 'FS'} ${mult}${name} ${halves * 180}`;
   }
 
   /** Spin name in 180s, e.g. 'BS 360'. Positive (counter-clockwise from above) = backside for regular. */
@@ -95,10 +148,20 @@ export class TrickTracker {
       points += this.railPoints;
       this.pendingRail = '';
     }
-    const spin = TrickTracker.spinName(e.rotation);
-    if (spin) { parts.push(spin); points += Math.round(Math.abs(e.rotation) / Math.PI) * 200; }
-    if (e.grabTime > 0.2) { parts.push('Indy'); points += Math.round(100 + e.grabTime * 150); }
+    const flip = e.flip ?? 0;
+    const rot = TrickTracker.rotationName(e.rotation, flip);
+    if (rot) {
+      parts.push(rot);
+      points += Math.round(Math.abs(e.rotation) / Math.PI) * 200 + Math.round(Math.abs(flip) / (2 * Math.PI)) * 500;
+    }
+    if (e.grabTime > 0.2) {
+      // Held longer and tweaked harder (leaning right into it) both pay.
+      const tweak = e.grabTweak ?? 0;
+      parts.push(`${tweak > 0.8 ? 'Tweaked ' : ''}${e.grabKind || 'Indy'}`);
+      points += Math.round((100 + e.grabTime * 200) * (1 + tweak));
+    }
     if (!parts.length) parts.push(e.airTime > 1 ? 'Big air' : 'Air');
+    if (e.switchTakeoff) { parts.unshift('Switch'); points = Math.round(points * 1.25); }
     points += Math.round(e.airTime * 120);
 
     let verdict = e.grade === 'stomp' ? 'STOMP' : 'SKETCHY';
@@ -112,8 +175,9 @@ export class TrickTracker {
     if (e.grade === 'stomp') this.flow = Math.min(8, this.flow + 0.5);
     else { this.flow = Math.max(1, this.flow - 1); points = Math.round(points * 0.5); }
     points = Math.round(points * this.flow);
-    this.score += points;
+    this.addToCombo(points);
     this.tricks++;
+    if (this.combo > 1) verdict += ` · x${this.comboMultiplier} COMBO`;
     this.last = { trick: parts.join(' '), verdict, points, time: e.time };
   }
 

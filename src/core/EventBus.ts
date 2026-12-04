@@ -1,7 +1,9 @@
 export type RunEndReason = 'crash' | 'edgeCatch' | 'bail' | 'quit';
 
 export type LandingGrade = 'stomp' | 'sketchy' | 'bail';
-export type BailReason = 'edgeCatch' | 'impact' | 'underRotated' | 'grabbing' | 'railBalance' | 'caseKnuckle' | 'tree';
+export type BailReason = 'edgeCatch' | 'impact' | 'underRotated' | 'overFlipped' | 'grabbing' | 'railBalance' | 'caseKnuckle' | 'tree';
+
+export type GrabKind = 'Indy' | 'Mute' | 'Method' | 'Melon' | 'Stalefish' | 'Japan' | 'Crail' | 'Roast beef' | 'Nose grab' | 'Tail grab';
 
 export interface LandingEvent {
   grade: LandingGrade;
@@ -16,6 +18,14 @@ export interface LandingEvent {
   grabTime: number;
   /** True if the board touched down nose-backwards relative to take-off. */
   switchLanding: boolean;
+  /** Rider was riding switch (non-natural stance) at take-off. */
+  switchTakeoff: boolean;
+  /** Total flip (pitch) rotation in the air, rad; + = backflip. */
+  flip: number;
+  /** Grab held longest in the air, or '' if none. */
+  grabKind: GrabKind | '';
+  /** 0..1 how hard the grab was tweaked (peak lean while holding it). */
+  grabTweak: number;
   x: number;
   z: number;
   time: number;

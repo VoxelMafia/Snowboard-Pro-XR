@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import type { BailReason, EventBus, GameEvents, LandingEvent } from '../core/EventBus';
+import type { BailReason, EventBus, GameEvents, GrabKind, LandingEvent } from '../core/EventBus';
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { RiderInputState } from './Biomechanics';
 import type { Rail, RailProvider } from './Rails';
@@ -62,6 +62,12 @@ export interface PhysicsConfig {
   landingAssistWindow: number;
   /** Fraction by which full compression (bent knees) raises the impact a landing can absorb. */
   absorbGain: number;
+  /** Arcade flip rate at full fore/aft lean in the air, rad/s (tuck speeds it up). */
+  flipRate: number;
+  /** |fore/aft| below which the air lean does not start a flip. */
+  flipDeadzone: number;
+  /** Flip angle away from upright (mod 360) that still lands, rad. */
+  flipLandTolerance: number;
 }
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -95,6 +101,9 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   landingAssistRate: 2.6,
   landingAssistWindow: 0.3,
   absorbGain: 0.4,
+  flipRate: 2 * Math.PI * 0.85,
+  flipDeadzone: 0.45,
+  flipLandTolerance: 40 * DEG,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -145,6 +154,12 @@ export interface BoardState {
   /** Yaw rotated during the current air, rad. */
   spinAngle: number;
   grabTime: number;
+  /** Flip (pitch) rotated during the current air, rad; + = backflip (nose up and over). */
+  flipAngle: number;
+  /** Current grab while grabbing, else ''. */
+  grabKind: GrabKind | '';
+  /** Riding switch: the board's nose is the rider's tail (toggled by switch landings). */
+  switchStance: boolean;
   rail: RailContact | null;
 }
 
@@ -166,6 +181,9 @@ export class SnowboardPhysics {
     spinMomentum: 0,
     spinAngle: 0,
     grabTime: 0,
+    flipAngle: 0,
+    grabKind: '',
+    switchStance: false,
     rail: null,
   };
   /** Diagnostics from the last step. */
@@ -178,6 +196,8 @@ export class SnowboardPhysics {
   spinRate = 0;
   /** 0..1 how close the rider is to catching an edge (for wobble animation, rumble, sound). */
   wobble = 0;
+  /** 0..1 how far the board has sunk into deep snow (0 on firm snow / planing on top). */
+  sink = 0;
   /** Seconds left of the post-landing jolt, and its strength 0..1 (camera shake / rumble hook). */
   jolt = 0;
   joltStrength = 0;
@@ -201,8 +221,13 @@ export class SnowboardPhysics {
   private railContact: RailContact | null = null;
   private readonly evEdge = { speed: 0, time: 0 };
   private readonly evLand: LandingEvent = {
-    grade: 'stomp', impactSpeed: 0, misalignment: 0, rotation: 0, airTime: 0, grabTime: 0, switchLanding: false, x: 0, z: 0, time: 0,
+    grade: 'stomp', impactSpeed: 0, misalignment: 0, rotation: 0, airTime: 0, grabTime: 0, switchLanding: false,
+    switchTakeoff: false, flip: 0, grabKind: '', grabTweak: 0, x: 0, z: 0, time: 0,
   };
+  private takeoffSwitch = false;
+  /** Seconds held per grab kind this air. */
+  private readonly grabTimes = new Map<GrabKind, number>();
+  private grabTweak = 0;
   private readonly evTake = { time: 0, fromLip: false, popped: false };
   private readonly evBail: { reason: BailReason; time: number } = { reason: 'impact', time: 0 };
   private readonly evRailLock: GameEvents['railLock'] = { kind: 'rail', style: 'fiftyFifty', time: 0 };
@@ -233,6 +258,9 @@ export class SnowboardPhysics {
     s.spinMomentum = 0;
     s.spinAngle = 0;
     s.grabTime = 0;
+    s.flipAngle = 0;
+    s.grabKind = '';
+    s.switchStance = false;
     s.rail = null;
     this.railContact = null;
     this.prevNormal.copy(this.gs.normal);
@@ -323,7 +351,8 @@ export class SnowboardPhysics {
     // A clean edge-to-edge transition or a slight wash-out (low slip) never catches, even at speed.
     // Fully sideways (slip > 25 deg) still catches at once; for the borderline cases a short grace window turns an instant catch into a wobble the rider can still save by
     // setting the uphill edge (or by the skid scrubbing the sideways speed away).
-    const catching = Math.abs(vl) > c.catchLateralSpeed && slip > c.carveSlip * 2 && s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance;
+    // Deep snow has no hard edge to trip over: you bog down or wash out instead of catching.
+    const catching = this.sink < 0.05 && Math.abs(vl) > c.catchLateralSpeed && slip > c.carveSlip * 2 && s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance;
     if (catching) {
       // Chatter: the wrong edge skips across the snow, bleeding sideways speed (and some speed).
       const bleed = Math.min(Math.abs(vl), 0.6 * surf.skid * gn * dt) * Math.sign(vl);
@@ -351,6 +380,7 @@ export class SnowboardPhysics {
 
     const edged = Math.abs(s.edgeAngle) > c.flatEdge;
     let decel = surf.base * gn + c.drag * speed * speed + surf.plough * speed * speed;
+    decel += this.deepSnow(input, speed, dt);
     this.lastCarving = false;
     this.lastYawRate = 0;
     if (edged && slip < c.carveSlip * surf.grip) {
@@ -409,12 +439,36 @@ export class SnowboardPhysics {
     this.projectOnPlane(s.velocity, this.gs.normal);
   }
 
+  /**
+   * Deep powder: the board sinks until speed and a back-foot lean make it plane. Sunk, it ploughs
+   * (speed bleeds off fast on flats), and weight on the nose submarines it. Returns extra decel.
+   */
+  private deepSnow(input: RiderInputState, speed: number, dt: number): number {
+    const depth = this.gs.depth ?? (this.gs.surface === 'powder' ? 0.6 : 0);
+    if (depth < 0.1) {
+      this.sink = Math.max(0, this.sink - dt * 3);
+      return 0;
+    }
+    const d = Math.min(1, depth / 0.8);
+    // Planing: lift grows with speed^2; leaning back raises the nose and lifts much earlier.
+    const back = Math.max(0, -input.foreAft);
+    const lift = (speed * speed) / (110 * d) * (1 + 1.5 * back);
+    const target = Math.max(0, Math.min(1, d * (1 - lift) + Math.max(0, input.foreAft) * 0.5 * d));
+    this.sink += (target - this.sink) * Math.min(1, dt * 4);
+    return this.sink * (0.5 + 0.018 * speed * speed);
+  }
+
   private leaveGround(input: RiderInputState, fromLip: boolean): void {
     const s = this.state;
     s.grounded = false;
     s.airTime = 0;
     s.spinAngle = 0;
     s.grabTime = 0;
+    s.flipAngle = 0;
+    s.grabKind = '';
+    this.grabTimes.clear();
+    this.grabTweak = 0;
+    this.takeoffSwitch = s.switchStance;
     this.popUsed = false;
     // Wind-up released at take-off becomes spin momentum. Rolling off a lip without popping only
     // carries a little of it (a speed-check pivot shouldn't launch an accidental 180); popping
@@ -453,7 +507,13 @@ export class SnowboardPhysics {
       s.forward.applyAxisAngle(this.up, yaw * dt);
       s.spinAngle += yaw * dt;
     }
-    if (input.grab > 0.5) s.grabTime += dt;
+    if (input.grab > 0.5) {
+      s.grabTime += dt;
+      s.grabKind = SnowboardPhysics.grabKindFor(input, s.switchStance);
+      this.grabTimes.set(s.grabKind, (this.grabTimes.get(s.grabKind) ?? 0) + dt);
+      if (s.grabTime > 0.15) this.grabTweak = Math.max(this.grabTweak, Math.abs(input.edge), Math.abs(input.foreAft), Math.abs(input.windup));
+    } else s.grabKind = '';
+    this.stepFlip(input, dt);
     this.landingAssist(input, dt);
 
     s.velocity.y -= c.gravity * dt;
@@ -495,6 +555,47 @@ export class SnowboardPhysics {
     s.spinAngle += turn;
   }
 
+  /**
+   * Which grab the hands are on, from where the rider leans while grabbing (body: where the hips
+   * and shoulders go as the hand reaches; keys/stick: direction held with grab).
+   *   centre: Indy         toe lean: Mute      heel lean: Method
+   *   heel + twist back: Melon    toe + twist: Roast beef
+   *   nose lean: Nose grab, + toe: Japan, + heel: Crail
+   *   tail lean: Tail grab, + heel: Stalefish
+   */
+  static grabKindFor(input: RiderInputState, switchStance = false): GrabKind {
+    const fa = switchStance ? -input.foreAft : input.foreAft;
+    const toe = input.edge > 0.35, heel = input.edge < -0.35;
+    if (fa > 0.5) return toe ? 'Japan' : heel ? 'Crail' : 'Nose grab';
+    if (fa < -0.5) return heel ? 'Stalefish' : 'Tail grab';
+    if (heel) return input.windup < -0.4 ? 'Melon' : 'Method';
+    if (toe) return input.windup > 0.4 ? 'Roast beef' : 'Mute';
+    return 'Indy';
+  }
+
+  /**
+   * Arcade flips: leaning back (or forward) in the air rotates the board end over end, faster when
+   * tucked. Release the lean to stop; near the snow the flip eases to the nearest upright.
+   * In VR this is throwing the hips back/forward over the feet; on a keyboard, S/W in the air.
+   */
+  private stepFlip(input: RiderInputState, dt: number): void {
+    const s = this.state;
+    const c = this.cfg;
+    if (s.airTime < 0.1) return;
+    // While grabbing, lean picks the grab instead of flipping.
+    const fa = input.grab > 0.5 ? 0 : input.foreAft;
+    if (Math.abs(fa) > c.flipDeadzone) {
+      const lean = (Math.abs(fa) - c.flipDeadzone) / (1 - c.flipDeadzone);
+      const tuck = 1 + 0.6 * Math.max(0, Math.min(1, input.compression));
+      s.flipAngle -= Math.sign(fa) * lean * c.flipRate * tuck * dt; // lean back (fa < 0) = backflip (+)
+    } else {
+      // No lean: settle toward the nearest whole rotation so a finished flip stays put.
+      const target = Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI;
+      const d = target - s.flipAngle;
+      s.flipAngle += Math.sign(d) * Math.min(Math.abs(d), c.flipRate * 0.6 * dt);
+    }
+  }
+
   private touchDown(input: RiderInputState): void {
     const s = this.state;
     const c = this.cfg;
@@ -509,7 +610,7 @@ export class SnowboardPhysics {
     s.airTime = 0;
     this.spinRate = 0;
     s.spinMomentum = 0;
-    if (air < c.minAirTime) return; // micro-hop over a crest: just keep riding
+    if (air < c.minAirTime) { s.flipAngle = 0; return; } // micro-hop over a crest: just keep riding
 
     const speed = s.velocity.length();
     const along = speed > 0.5 ? Math.abs(s.forward.dot(s.velocity)) / speed : 1;
@@ -522,15 +623,25 @@ export class SnowboardPhysics {
     e.airTime = air;
     e.grabTime = s.grabTime;
     e.switchLanding = s.forward.dot(this.takeoffForward) < 0;
+    e.switchTakeoff = this.takeoffSwitch;
+    e.flip = s.flipAngle;
+    let best = 0;
+    e.grabKind = '';
+    for (const [k, t] of this.grabTimes) if (t > best) { best = t; e.grabKind = k; }
+    e.grabTweak = this.grabTweak;
+    const flipOff = Math.abs(s.flipAngle - Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI);
+    s.flipAngle = 0;
+    s.grabKind = '';
     e.x = s.position.x;
     e.z = s.position.z;
     e.time = s.time;
 
     let reason: BailReason | null = null;
     if (input.grab > 0.5) reason = 'grabbing';
+    else if (flipOff > c.flipLandTolerance) reason = 'overFlipped';
     // A short hop that comes down crossed up skids out (sketchy) instead of slamming.
     else if (misalign > c.bailMisalign && !(air < 0.3 && misalign < 70 * DEG)) reason = 'underRotated';
-    else if (impact > c.bailImpact * (1 + c.absorbGain * Math.max(0, Math.min(1, input.compression)))) reason = 'impact';
+    else if (impact > c.bailImpact * (this.gs.surface === 'powder' ? 1.5 : 1) * (1 + c.absorbGain * Math.max(0, Math.min(1, input.compression)))) reason = 'impact';
     if (reason) {
       e.grade = 'bail';
       this.bus?.emit('land', e);
@@ -547,6 +658,7 @@ export class SnowboardPhysics {
       if (s.forward.dot(this.tmp) < 0) this.tmp.negate();
       if (speed > 0.5) s.forward.copy(this.tmp);
     }
+    if (e.switchLanding) s.switchStance = !s.switchStance;
     this.bus?.emit('land', e);
   }
 

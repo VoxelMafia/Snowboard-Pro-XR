@@ -195,3 +195,34 @@ describe('forgiving ride feel', () => {
     expect(p.state.crashed).toBe(false);
   });
 });
+
+describe('arcade air', () => {
+  function bigAir(foreAft: number, releaseAt: number) {
+    const bus = new EventBus();
+    const lands: { grade: string; flip: number }[] = [];
+    let bail = '';
+    bus.on('land', (e) => lands.push({ grade: e.grade, flip: e.flip }));
+    bus.on('bail', (e) => (bail = e.reason));
+    const p = new SnowboardPhysics(new InclinedPlane(25), DEFAULT_PHYSICS, bus);
+    p.reset(0, 0, 0, -1, 12);
+    p.state.position.y += 0.01;
+    p.state.grounded = false;
+    p.state.velocity.y += 7; // a big kicker's worth of air (~1.6 s)
+    const input = createInput();
+    for (let i = 0; i < 600 && !lands.length; i++) {
+      input.foreAft = p.state.airTime < releaseAt ? foreAft : 0;
+      input.compression = input.foreAft ? 1 : 0;
+      p.step(input, DT);
+    }
+    return { lands, bail };
+  }
+  it('leaning back and tucking throws a backflip that lands', () => {
+    const r = bigAir(-1, 0.7);
+    expect(r.bail).toBe('');
+    expect(Math.round(r.lands[0]!.flip / (2 * Math.PI))).toBe(1);
+  });
+  it('still mid-flip at touchdown lands on your head', () => {
+    const r = bigAir(-1, 5);
+    expect(r.bail).toBe('overFlipped');
+  });
+});

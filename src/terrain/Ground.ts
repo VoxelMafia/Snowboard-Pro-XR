@@ -7,6 +7,8 @@ export interface GroundSample {
   /** Unit surface normal (written in place). */
   normal: Vector3;
   surface: SurfaceType;
+  /** Loose snow depth over the base, metres (optional; powder defaults to deep when absent). */
+  depth?: number;
 }
 
 export interface Ground {

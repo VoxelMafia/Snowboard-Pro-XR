@@ -13,6 +13,9 @@ export interface HudData {
 }
 
 /**
+ * Minimal by default: only a brief trick callout that pops and fades. The stats panel
+ * (edge, speed, flow) is a debug view, shown with `showStats` (?debug in the URL).
+ *
  * Small translucent cyan/magenta holo panel that floats by the left hand. Canvas-drawn and
  * re-uploaded at a low fixed rate (10 Hz) to stay cheap on Quest.
  */
@@ -22,6 +25,8 @@ export class HoloHud {
   private readonly tex: THREE.CanvasTexture;
   private acc = 0;
   private flicker = 0;
+  /** Draw the edge/speed/flow panel (debug). */
+  showStats = typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug');
 
   constructor() {
     const c = document.createElement('canvas');
@@ -61,9 +66,15 @@ export class HoloHud {
   private lastCallout = '';
 
   private drawCallout(d: HudData): void {
-    const show = d.trick !== undefined && (d.calloutAge ?? 99) < 3;
+    const age = d.calloutAge ?? 99;
+    const show = d.trick !== undefined && age < 2.2;
     const key = show ? `${d.trick}|${d.verdict}|${d.points}` : '';
     this.callout.visible = show;
+    const m = this.callout.material as THREE.MeshBasicMaterial;
+    // Pop in (slight overshoot), hold, then fade out.
+    m.opacity = show ? Math.min(1, (2.2 - age) / 0.6) : 0;
+    const pop = age < 0.25 ? 1 + 0.25 * Math.sin((age / 0.25) * Math.PI) : 1;
+    this.callout.scale.setScalar(pop);
     if (key === this.lastCallout) return;
     this.lastCallout = key;
     if (!show) return;
@@ -71,11 +82,6 @@ export class HoloHud {
     g.clearRect(0, 0, 512, 128);
     const bail = d.verdict === 'BAIL';
     const col = bail ? '#ff4f6d' : '#3ff4ff';
-    g.fillStyle = 'rgba(6,40,60,0.55)';
-    g.fillRect(4, 4, 504, 120);
-    g.strokeStyle = col;
-    g.lineWidth = 4;
-    g.strokeRect(4, 4, 504, 120);
     g.shadowColor = col;
     g.shadowBlur = 14;
     g.fillStyle = col;
@@ -90,8 +96,10 @@ export class HoloHud {
   update(dt: number, d: HudData): void {
     this.acc += dt;
     this.flicker += dt;
-    if (this.acc < 0.1) return;
     this.drawCallout(d);
+    const panel = this.mesh.material as THREE.MeshBasicMaterial;
+    panel.visible = this.showStats; // the callout is a child, so it still renders
+    if (this.acc < 0.1 || !this.showStats) return;
     this.acc = 0;
     const g = this.ctx;
     const W = 512, H = 300;

@@ -35,6 +35,8 @@ export class Telemetry {
       color: '#bff8ff', background: 'rgba(5,20,30,0.55)', border: '1px solid rgba(63,244,255,0.4)',
       borderRadius: '6px', whiteSpace: 'pre', pointerEvents: 'none', zIndex: '10',
     });
+    // Clean screen by default: the stats overlay appears only with ?debug (or toggled with F3 / `).
+    this.el.hidden = typeof location === 'undefined' || !new URLSearchParams(location.search).has('debug');
     document.body.appendChild(this.el);
     addEventListener('keydown', (e) => {
       if (e.code === 'F3' || e.code === 'Backquote') { this.el.hidden = !this.el.hidden; e.preventDefault(); }
