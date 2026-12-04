@@ -3,6 +3,7 @@ import { hash2, valueNoise2 } from '../core/Rng';
 import { makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
+import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
 
 export type ParkKind = 'roller' | 'whoops' | 'bank' | 'sideHit' | 'tabletop' | 'stepDown' | 'box' | 'rail'
@@ -45,6 +46,8 @@ export interface Feature {
   stash?: boolean;
   /** Part of a designed park zone (ParkDesigner), not a scattered one-off. */
   set?: boolean;
+  /** Laid by the freeride designer: wind and snow built it, nobody shaped or dyed it. */
+  natural?: boolean;
 }
 
 /**
@@ -119,6 +122,8 @@ export const BAND = 200;
 export const SUMMIT_S = 190;
 /** Where the rider spawns: just over the summit's lip, on ~25 degrees, so leaning drops straight in. */
 export const SPAWN_S = SUMMIT_S + 22;
+/** Lateral of the spawn: the true peak, on top of the first freeride face (the lift arrives on its shoulder at 0). */
+export const SPAWN_L = -200;
 const SUMMIT_H = 150; // high enough to look down into the valley (the north-star view)
 /** How far a band's features can reach past its centre (lane spread + widest build). */
 const REACH = 165;
@@ -278,7 +283,7 @@ export class FeaturePlacer implements RailProvider {
     const g = this.groomed(s, l);
     const r = this.ridge(s, l);
     const drift = 0.5 + 0.5 * valueNoise2(this.seed + 97, s * 0.03, l * 0.03);
-    const off = 0.5 + 1.9 * (1 - r) ** 1.3 + 0.5 * drift + (this.isFreeride(this.bandOf(l)) ? 0.5 : 0);
+    const off = 0.6 + 2.1 * (1 - r) ** 1.2 + 0.5 * drift + (this.isFreeride(this.bandOf(l)) ? 0.5 : 0);
     return g * 0.04 + (1 - g) * off;
   }
 
@@ -346,8 +351,28 @@ export class FeaturePlacer implements RailProvider {
     const off = 1 - this.groomed(s, l);
     const mid = valueNoise2(this.seed + 53, s * 0.06, l * 0.05) * (0.5 + 1.0 * d) * (1 + 0.8 * fw);
     const small = valueNoise2(this.seed + 57, s * 0.2, l * 0.2) * 0.25;
-    const rest = this.macro(s, l) + (fw > 0 ? this.bowl(s, fb, fw) : 0) + ridge * nat + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
+    const rest = this.macro(s, l) + (fw > 0 ? this.bowl(s, fb, fw) + this.fluting(s, l, fb) * fw : 0) + ridge * nat + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
     return this.summit(s, l) + rest * this.summitFlat(s, l);
+  }
+
+  /** The freeride zone of section k in band b (null on piste bands). */
+  freeZone(k: number, b: number): FreeZone | null {
+    return freeZoneOf(this, k, b);
+  }
+
+  /**
+   * Spine wall: in a 'spines' zone the face is fluted into knife-edged ribs about 17 m apart
+   * and up to 5 m high, running down the fall line and wandering a little, the way a steep
+   * maritime face sheds its snow.
+   */
+  private fluting(s: number, l: number, b: number): number {
+    const L = this.sectionLength, k = Math.floor(s / L);
+    if (this.freeZone(k, b) !== 'spines') return 0;
+    const win = window1(s - k * L, L, 45);
+    if (win <= 0) return 0;
+    const ph = (l + 12 * valueNoise2(this.seed + 83, s / 110, l / 240)) / 17;
+    const crest = 1 - Math.abs(Math.sin(Math.PI * ph));
+    return 5 * win * crest ** 1.4 * (0.7 + 0.3 * valueNoise2(this.seed + 85, s / 60, l / 30));
   }
 
   /** Length of one freeride bowl down the fall line: headwall, floor, then the lip into the next. */
@@ -394,15 +419,20 @@ export class FeaturePlacer implements RailProvider {
   summit(s: number, l: number): number {
     // Short, steep back side (so it really is a peak, falling away behind you as well), long face ahead.
     // The dome's crest sits 24 m past the spawn so its rise cancels the base pitch there: a level platform.
+    // The summit is a ridge: the lift arrives on its shoulder (around lateral 0, where the pistes
+    // start), and it climbs 70 m more to the true peak over the freeride face (w = 1). There the
+    // face is taller, far longer and breaks away at once: steep within 30 m and for 600 m after.
     const c = SUMMIT_S + 20;
-    const along = Math.exp(-(((s - c) / (s < c ? 130 : 360)) ** 2));
-    const across = Math.exp(-((l / 420) ** 2));
-    return SUMMIT_H * along * across;
+    const w = smooth((-l - 70) / 130); // (the blue piste wanders to -59 at most: it stays on the shoulder)
+    const x = Math.abs(s - c) / (s < c ? 130 : 360 + 240 * w);
+    const along = Math.exp(-(x ** (s < c ? 2 : 2 - 0.6 * w)));
+    const across = Math.exp(-(((l + 100) / 450) ** 4));
+    return (SUMMIT_H + 70 * w) * along * across;
   }
 
   /** 0.15 on the summit platform (smoothed for the station), 1 everywhere else. */
   private summitFlat(s: number, l: number): number {
-    return 1 - 0.85 * Math.exp(-(((s - SUMMIT_S) / 45) ** 2) - (l / 60) ** 2);
+    return 1 - 0.85 * Math.exp(-(((s - SUMMIT_S) / 45) ** 2) - ((l + 100) / 300) ** 4);
   }
 
   /**
@@ -482,11 +512,14 @@ export class FeaturePlacer implements RailProvider {
     // The designed park goes in first (cat track, then the zone down the park lane); scattered
     // features fill in around it, and piste-edge side hits take whatever room is left.
     const plan = designSection(this, k, b);
+    const free = this.isFreeride(b);
+    // A freeride face is laid out by its zone (four lines of linked natural hits).
+    if (free) list.push(...designFreeride(this, k, b));
     list.push(...plan.fixed);
     for (const f of plan.zone) if (!plan.fixed.some((g) => this.overlaps(f, g))) list.push(f);
     if (k >= 1) {
       const d = this.difficulty(k);
-      const slots = this.isBreather(k) ? 2 : (this.isFreeride(b) ? 6 : 4) + Math.floor(3 * d);
+      const slots = this.isBreather(k) || free ? 2 : 4 + Math.floor(3 * d);
       for (let slot = 0; slot < slots; slot++) {
         // If the line is taken (or a drop's approach would be blind), try the other line.
         for (const flip of [false, true]) {
@@ -804,6 +837,12 @@ export class FeaturePlacer implements RailProvider {
         return f.height * Math.min(1, p) * window1(u, f.length, 6);
       }
       case 'halfpipe': {
+        if (f.natural) {
+          // A gully: rounder and wider than a cut pipe, its rims easing back into the face.
+          const a = Math.abs(dl) - 4;
+          if (a <= 0 || a >= 18) return 0;
+          return f.height * (a < 10 ? smooth(a / 10) : smooth((18 - a) / 8)) * window1(u, f.length, 20);
+        }
         // Two walls either side of a 7 m flat bottom: 5 m transitions, decks, then the outside.
         const a = Math.abs(dl) - 3.5;
         if (a <= 0 || a >= 10.5) return 0;
@@ -891,7 +930,7 @@ export class FeaturePlacer implements RailProvider {
   paintAt(s: number, l: number): number {
     for (const f of this.featuresIn(s - 1, s + 1, this.paintScratch, l, l)) {
       const u = s - f.s;
-      if (u <= 0 || u >= f.length) continue;
+      if (u <= 0 || u >= f.length || f.natural) continue;
       const dl = l - f.lateral;
       switch (f.kind) {
         case 'tabletop':

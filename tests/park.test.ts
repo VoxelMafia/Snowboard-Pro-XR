@@ -203,7 +203,6 @@ describe('second pass: jibs on the piste, natural kickers in the freeride', () =
 
 describe('freeride faces: open powder between the pistes', () => {
   const { fp, spline, terrain } = world(9);
-  const PARKISH = ['roller', 'whoops', 'bank', 'sideHit', 'tabletop', 'stepDown', 'box', 'rail', 'berm', 'stepUp', 'hip', 'quarter', 'halfpipe', 'catTrack'];
 
   it('every third band is a freeride face, the first one right beside the summit piste', () => {
     expect([-4, -1, 2, 5].every((b) => fp.isFreeride(b))).toBe(true);
@@ -228,9 +227,10 @@ describe('freeride faces: open powder between the pistes', () => {
       const kinds = new Set<string>();
       for (let k = 1; k < 30; k++) {
         expect(fp.resort(k, b).length).toBe(0);
-        for (const f of fp.section(k, b)) if (!(f.set && f.kind === 'roller')) kinds.add(f.kind); // natural kickers stay
+        for (const f of fp.section(k, b)) if (!(f.set && f.kind === 'roller') && !f.natural) kinds.add(f.kind); // natural kickers stay
+        for (const f of fp.section(k, b)) if (f.natural) { kinds.add(f.kind); expect(fp.paintAt(f.s + f.inRun - 1, f.lateral)).toBe(0); }
       }
-      for (const x of PARKISH) expect(kinds.has(x)).toBe(false);
+      for (const x of ['roller', 'whoops', 'bank', 'sideHit', 'box', 'rail', 'berm', 'stepUp', 'quarter', 'catTrack']) expect(kinds.has(x)).toBe(false);
       for (const x of ['pillows', 'windLip', 'spine', 'cliff', 'glade']) expect(kinds.has(x)).toBe(true);
     }
   });
@@ -288,5 +288,66 @@ describe('freeride bowls and the dream-run start', () => {
     // Steeper ahead than the run's own pitch: it is a headwall.
     const drop = terrain.heightLocal(d.s, d.l) - terrain.heightLocal(d.s + 150, fp.corridorCenter(d.s + 150, d.band));
     expect(drop / 150).toBeGreaterThan(Math.sin(spline.pitch(d.s + 75)));
+  });
+});
+
+describe('freeride zones: the terrain the films are shot on', () => {
+  const { fp, terrain } = world(9);
+  const b = -1;
+  it('the first face runs spine wall, then a packed backcountry course, then a cliff band', () => {
+    expect([1, 2, 3, 4, 5, 6].map((k) => fp.freeZone(k, b))).toEqual(['spines', 'course', 'cliffs', 'pillows', 'course', 'gully']);
+    expect(fp.freeZone(2, 0)).toBeNull();
+  });
+
+  it('spine wall: knife ribs across the face, several metres from crest to trough', () => {
+    const s = 390;
+    let lo = Infinity, hi = -Infinity, flips = 0, prev = 0;
+    for (let l = -260; l <= -140; l += 1) {
+      const h = terrain.heightLocal(s, l) - terrain.heightLocal(s, l - 1);
+      if (prev !== 0 && Math.sign(h) !== Math.sign(prev)) flips++;
+      if (h !== 0) prev = h;
+      lo = Math.min(lo, h); hi = Math.max(hi, h);
+    }
+    expect(flips).toBeGreaterThanOrEqual(8); // at least four ribs in 120 m
+    expect(hi - lo).toBeGreaterThan(0.8);
+  });
+
+  it('course: four different lines side by side, each a chain of five or so linked hits', () => {
+    const fs = fp.section(2, b).filter((f) => f.natural && f.kind !== 'glade');
+    expect(fs.length).toBeGreaterThanOrEqual(17);
+    const lines = new Map<number, typeof fs>();
+    for (const f of fs) lines.set(f.lateral, [...(lines.get(f.lateral) ?? []), f]);
+    expect(lines.size).toBe(4);
+    const recipes = new Set<string>();
+    for (const row of lines.values()) {
+      row.sort((a, c) => a.s - c.s);
+      recipes.add(row.map((f) => f.kind).join('>'));
+      // Linked, not stacked: each hit starts after the last one's landing ends.
+      for (let i = 1; i < row.length; i++) expect(row[i]!.s).toBeGreaterThanOrEqual(row[i - 1]!.s + row[i - 1]!.length - 0.01);
+    }
+    expect(recipes.size).toBe(4);
+    const kinds = new Set<string>(fs.map((f) => f.kind));
+    for (const x of ['pillows', 'cliff', 'tabletop', 'hip', 'stepDown', 'spine']) expect(kinds.has(x)).toBe(true);
+  });
+
+  it('every takeoff comes down in powder at least a metre deep', () => {
+    for (let k = 1; k < 16; k++) for (const f of fp.section(k, b)) {
+      if (!f.natural || !(['cliff', 'tabletop', 'stepDown', 'hip', 'rockBand'] as string[]).includes(f.kind)) continue;
+      const s = f.s + f.inRun + (f.kind === 'stepDown' ? f.deck + 4 : f.kind === 'tabletop' ? f.deck + f.landing * 0.4 : 4 + f.landing * 0.4);
+      const l = f.kind === 'rockBand' ? f.lateral + 40 : f.lateral;
+      expect(fp.surfaceAt(s, l)).not.toBe('ice');
+      expect(fp.snowDepth(s, l)).toBeGreaterThan(1.0);
+    }
+  });
+
+  it('gully zone: twin natural halfpipes, undyed; cliff zone: a band with a way through', () => {
+    const g = fp.section(6, b).filter((f) => f.kind === 'halfpipe');
+    expect(g.length).toBe(2);
+    expect(fp.heightAt(g[0]!, 100, g[0]!.lateral)).toBe(0);
+    expect(fp.heightAt(g[0]!, 100, g[0]!.lateral + 14)).toBeCloseTo(g[0]!.height, 5);
+    expect(fp.paintAt(g[0]!.s + 100, g[0]!.lateral + 9)).toBe(0);
+    const band = fp.section(3, b).find((f) => f.kind === 'rockBand' && f.natural)!;
+    const face = band.inRun + 0.4;
+    expect(fp.heightAt(band, face, band.gapA)).toBeLessThan(fp.heightAt(band, face, band.gapA + 30) * 0.2);
   });
 });

@@ -235,7 +235,7 @@ describe('real mountain: landforms and resort', () => {
       return hi - lo;
     };
     expect(range(600)).toBeGreaterThan(15); // big from just below the summit
-    expect(range(7000)).toBeGreaterThan(range(600));
+    expect(range(7000)).toBeGreaterThan(range(2500)); // (at 600 the summit ridge itself is still in view)
     expect(range(7000)).toBeGreaterThan(12);
     // Across a groomer the relief varies far less than across the same width of freeride.
     let piste = 0, free = 0;
@@ -328,10 +328,15 @@ describe('lessons from snowboard games: braids, stashes, momentum', () => {
 describe('summit start', () => {
   const { fp, terrain } = world(11);
   it('the run starts on a peak: higher than everything around it, flat on top, steep drop-in below', () => {
-    const top = terrain.heightLocal(SUMMIT_S, 0);
-    for (const [ds, l] of [[0, 300], [0, -300], [250, 0], [-150, 0], [100, 150], [100, -150]] as const) {
+    // The true peak stands over the freeride face (lateral -200); the lift's shoulder at 0 is lower.
+    const top = terrain.heightLocal(SUMMIT_S, -200);
+    expect(terrain.heightLocal(SUMMIT_S, 0)).toBeLessThan(top - 40);
+    for (const [ds, l] of [[0, 400], [0, -700], [250, -200], [-150, -200], [250, 0], [-150, 0]] as const) {
       expect(terrain.heightLocal(SUMMIT_S + ds, l)).toBeLessThan(top - 8);
     }
+    // Below the peak the face breaks away at once and stays steep for hundreds of metres.
+    expect((terrain.heightLocal(SUMMIT_S + 40, -200) - terrain.heightLocal(SUMMIT_S + 80, -200)) / 40).toBeGreaterThan(0.45);
+    expect((terrain.heightLocal(SUMMIT_S + 100, -200) - terrain.heightLocal(SUMMIT_S + 600, -200)) / 500).toBeGreaterThan(0.5);
     const plat = Math.abs(terrain.heightLocal(SUMMIT_S + 6, 0) - terrain.heightLocal(SUMMIT_S - 6, 0)) / 12;
     expect(plat).toBeLessThan(0.25); // a platform to stand on
     const drop = (terrain.heightLocal(SUMMIT_S + 130, 0) - terrain.heightLocal(SUMMIT_S + 170, 0)) / 40;
