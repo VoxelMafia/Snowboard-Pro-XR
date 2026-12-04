@@ -13,6 +13,10 @@ export interface QualityProfile {
   nearCell: number;
   nearWidth: number;
   nearTrees: number;
+  /** Near-ring tiling: width split (2 -> 3 columns, 1 -> 2 wider columns) and chunks per tile row.
+   * Fewer, bigger tiles = fewer draw calls (each tile is one, plus one more if it casts shadows). */
+  nearTileSplit: number;
+  nearRowsPerTile: number;
   /** Far ring (0 chunks = disabled): starts after the near ring. */
   farAhead: number;
   farCell: number;
@@ -32,14 +36,14 @@ export const DESKTOP: QualityProfile = {
   name: 'desktop', pixelRatioCap: 1.5, shadowMapSize: 2048, shadowExtent: 45,
   // A coarse far ring carries the face ~1 km past the near ring, 1.6 km wide, so the valley-scale
   // bowls and spurs read as a vista.
-  nearAhead: 22, nearCell: 2, nearWidth: 380, nearTrees: 130,
+  nearAhead: 22, nearCell: 2, nearWidth: 380, nearTrees: 130, nearTileSplit: 2, nearRowsPerTile: 1,
   farAhead: 30, farCell: 16, farWidth: 1600, rangeSegments: 512,
   maxTriangles: 1_000_000, maxDrawCalls: 300, frameRates: [120, 90], foveation: 0, framebufferScale: 1,
 };
 
 export const QUEST: QualityProfile = {
   name: 'quest', pixelRatioCap: 1, shadowMapSize: 1024, shadowExtent: 25,
-  nearAhead: 6, nearCell: 2, nearWidth: 220, nearTrees: 60,
+  nearAhead: 6, nearCell: 2, nearWidth: 220, nearTrees: 60, nearTileSplit: 1, nearRowsPerTile: 2,
   farAhead: 14, farCell: 8, farWidth: 380, rangeSegments: 256,
   maxTriangles: 200_000, maxDrawCalls: 90, frameRates: [90, 72], foveation: 1, framebufferScale: 1,
 };

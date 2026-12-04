@@ -88,6 +88,14 @@ export const WAVE = 4;
 /** Lateral width of one band of mountain. The mountain repeats sideways band after band, each
  * one its own groomer, lines and features, so the face is endless in every direction. */
 export const BAND = 200;
+
+/**
+ * The run starts on a summit: a peak at (SUMMIT_S, 0) standing SUMMIT_H above the slope, with a
+ * flat top for the lift station, a steep drop-in face below it and the range falling away on all
+ * sides. The rider spawns here.
+ */
+export const SUMMIT_S = 190;
+const SUMMIT_H = 95;
 /** How far a band's features can reach past its centre (lane spread + widest build). */
 const REACH = 165;
 
@@ -227,7 +235,23 @@ export class FeaturePlacer implements RailProvider {
     const off = 1 - this.groomed(s, l);
     const mid = valueNoise2(this.seed + 53, s * 0.06, l * 0.05) * (0.5 + 1.0 * d);
     const small = valueNoise2(this.seed + 57, s * 0.2, l * 0.2) * 0.25;
-    return this.macro(s, l) + ridge * nat + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
+    const rest = this.macro(s, l) + ridge * nat + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
+    return this.summit(s, l) + rest * this.summitFlat(s, l);
+  }
+
+  /** Summit dome: a peak, not an endless wall, so the rest of the range drops away beside it too. */
+  summit(s: number, l: number): number {
+    // Short, steep back side (so it really is a peak, falling away behind you as well), long face ahead.
+    // The dome's crest sits 24 m past the spawn so its rise cancels the base pitch there: a level platform.
+    const c = SUMMIT_S + 24;
+    const along = Math.exp(-(((s - c) / (s < c ? 110 : 210)) ** 2));
+    const across = Math.exp(-((l / 420) ** 2));
+    return SUMMIT_H * along * across;
+  }
+
+  /** 0.15 on the summit platform (smoothed for the station), 1 everywhere else. */
+  private summitFlat(s: number, l: number): number {
+    return 1 - 0.85 * Math.exp(-(((s - SUMMIT_S) / 45) ** 2) - (l / 60) ** 2);
   }
 
   /**
@@ -775,7 +799,11 @@ export class FeaturePlacer implements RailProvider {
     let list = this.resortCache.get(key);
     if (list) return list;
     list = [];
-    if (k >= 1) {
+    if (k === 0 && b === 0) {
+      // Summit hut beside the drop-in platform, looking down the face.
+      list.push({ kind: 'hut', s: SUMMIT_S - 12, l: 20, yaw: 0, lift: -1, seq: -1, r: 3.6 });
+    }
+    if (k >= 0) {
       const s0 = k * this.sectionLength, s1 = s0 + this.sectionLength;
       // Lift: towers every TOWER_GAP along the straight line, stations at both ends.
       const ll = this.liftLateral(b);

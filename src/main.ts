@@ -21,7 +21,7 @@ import { RailRenderer } from './render/RailRenderer';
 import { TerrainRenderer } from './render/TerrainRenderer';
 import { TrickTracker } from './training/TrickTracker';
 import { ChunkGenerator } from './terrain/ChunkGenerator';
-import { FeaturePlacer } from './terrain/FeaturePlacer';
+import { FeaturePlacer, SUMMIT_S } from './terrain/FeaturePlacer';
 import type { GroundSample } from './terrain/Ground';
 import { SlopeSpline } from './terrain/SlopeSpline';
 import { SnowRibbon } from './terrain/SnowRibbon';
@@ -34,8 +34,8 @@ import { XRMode } from './vr/XRMode';
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
 const autopilotMode = params.has('autopilot');
-/** Debug: start this many metres down the run (e.g. ?start=600 to begin near a kicker). */
-const startS = Number(params.get('start') ?? 5);
+/** Start this many metres down the run (default: the summit; e.g. ?start=600 to begin near a kicker). */
+const startS = Number(params.get('start') ?? SUMMIT_S); // the run starts on the summit
 /** Debug: start this many metres sideways (the mountain is endless across the fall line too). */
 const startL = Number(params.get('lat') ?? 0);
 /** Render budget: ?quality=quest previews the standalone-headset profile on desktop. */
@@ -79,6 +79,7 @@ const spray = new SnowSpray(scene, quality.name === 'desktop' ? 700 : 250);
 let pendingLand = 0;
 const terrainView = new TerrainRenderer(terrain, features, {
   seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees,
+  tileSplit: quality.nearTileSplit, rowsPerTile: quality.nearRowsPerTile,
 });
 scene.add(terrainView.group);
 // Terrain LOD: a coarse far ring tucked just under the fine near ring (Quest profile).
@@ -168,9 +169,7 @@ function startRun(): void {
   const w = new Float64Array(2);
   spline.toWorldXZ(startS, startL, w);
   const h = spline.heading(startS);
-  // Riders start standing on the heel edge across the fall line; the attract-mode autopilot just rolls in.
-  if (autopilotMode) physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), 6);
-  else physics.resetEdgeHold(w[0]!, w[1]!, Math.sin(h), -Math.cos(h));
+  physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), 6);
   prevPos.copy(physics.state.position);
   origin.set(Math.round(w[0]!), Math.round(physics.state.position.y), Math.round(w[1]!));
   terrainView.setOrigin(origin);

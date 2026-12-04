@@ -3,7 +3,7 @@ import { EventBus } from '../src/core/EventBus';
 import { createInput } from '../src/physics/Biomechanics';
 import { SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
-import { FeaturePlacer, type Feature } from '../src/terrain/FeaturePlacer';
+import { FeaturePlacer, SUMMIT_S, type Feature } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
 import { ProfileGround, run } from './helpers';
 
@@ -231,8 +231,8 @@ describe('real mountain: landforms and resort', () => {
       for (let l = -400; l <= 400; l += 4) { const h = fp.mountainRelief(s, l); lo = Math.min(lo, h); hi = Math.max(hi, h); }
       return hi - lo;
     };
-    expect(range(300)).toBeGreaterThan(15); // big from the first metre
-    expect(range(7000)).toBeGreaterThan(range(300));
+    expect(range(600)).toBeGreaterThan(15); // big from just below the summit
+    expect(range(7000)).toBeGreaterThan(range(600));
     expect(range(7000)).toBeGreaterThan(12);
     // Across a groomer the relief varies far less than across the same width of freeride.
     let piste = 0, free = 0;
@@ -320,4 +320,21 @@ describe('lessons from snowboard games: braids, stashes, momentum', () => {
       }
     }
   }, 30000);
+});
+
+describe('summit start', () => {
+  const { fp, terrain } = world(11);
+  it('the run starts on a peak: higher than everything around it, flat on top, steep drop-in below', () => {
+    const top = terrain.heightLocal(SUMMIT_S, 0);
+    for (const [ds, l] of [[0, 300], [0, -300], [250, 0], [-150, 0], [100, 150], [100, -150]] as const) {
+      expect(terrain.heightLocal(SUMMIT_S + ds, l)).toBeLessThan(top - 8);
+    }
+    const plat = Math.abs(terrain.heightLocal(SUMMIT_S + 6, 0) - terrain.heightLocal(SUMMIT_S - 6, 0)) / 12;
+    expect(plat).toBeLessThan(0.25); // a platform to stand on
+    const drop = (terrain.heightLocal(SUMMIT_S + 130, 0) - terrain.heightLocal(SUMMIT_S + 170, 0)) / 40;
+    expect(drop).toBeGreaterThan(0.6); // > 30 degrees
+    // A top lift station and hut stand on the summit.
+    const huts = [...fp.resort(0), ...fp.resort(1)].filter((p) => p.kind === 'hut' && Math.abs(p.s - SUMMIT_S) < 40);
+    expect(huts.length).toBeGreaterThan(0);
+  });
 });

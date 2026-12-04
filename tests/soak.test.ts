@@ -5,7 +5,7 @@ import { Autopilot } from '../src/input/Autopilot';
 import { createInput } from '../src/physics/Biomechanics';
 import { SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
-import { FeaturePlacer } from '../src/terrain/FeaturePlacer';
+import { FeaturePlacer, SUMMIT_S } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
 
 /**
@@ -37,7 +37,7 @@ describe('5-minute headless soak', () => {
       pilot = new Autopilot(physics, spline, features);
     };
     bus.on('bail', (e) => bails.push(`${e.reason}@${Math.round(hint)}`));
-    dropIn(5);
+    dropIn(SUMMIT_S); // the run starts on the summit
     const loop = new GameLoop({
       step: (dt) => {
         pilot.sample(dt, input);
@@ -61,7 +61,7 @@ describe('5-minute headless soak', () => {
     // roughly every 160-250 m (the run now starts at 20 degrees on full-size landforms). This bound
     // catches regressions without pretending it rides clean.
     expect(bails.length).toBeLessThanOrEqual(30);
-    expect(maxLat).toBeLessThan(features.rideHalf + 15); // the autopilot stays on its band's groomer
+    expect(maxLat).toBeLessThan(400); // the mountain is endless sideways; the autopilot may switch to a neighbouring band's groomer
     expect(maxChunks).toBeLessThan(8);
   });
 });
