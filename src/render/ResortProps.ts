@@ -105,8 +105,10 @@ export class ResortProps {
     this.streamKey = key;
     this.clear();
     const towers = new Map<number, { seq: number; pos: THREE.Vector3 }[]>();
-    for (let k = Math.max(0, k0 - 1); k <= k0 + 2; k++) {
-      for (let b = b0 - 1; b <= b0 + 1; b++) {
+    // Quest keeps only the rider's band and the next section ahead.
+    const wide = this.chairGap < 20;
+    for (let k = Math.max(0, wide ? k0 - 1 : k0); k <= k0 + (wide ? 2 : 1); k++) {
+      for (let b = wide ? b0 - 1 : b0; b <= (wide ? b0 + 1 : b0); b++) {
         for (const r of fp.resort(k, b) as ResortProp[]) {
           spline.toWorldXZ(r.s, r.l, this.w);
           this.p.set(this.w[0]! - origin.x, terrain.heightLocal(r.s, r.l) - origin.y, this.w[1]! - origin.z);

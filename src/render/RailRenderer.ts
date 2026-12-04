@@ -1,55 +1,54 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Rail } from '../physics/Rails';
 import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
+import { paint } from './Models';
 
 interface Slot {
   group: THREE.Group;
-  top: THREE.Mesh;
-  legA: THREE.Mesh;
-  legB: THREE.Mesh;
+  /** Brushed steel: rail tube, box coping, posts. */
+  metal: THREE.Mesh;
+  /** Painted/plastic parts: HDPE deck, side skirts, base skids, snow packed round the feet. */
+  paint: THREE.Mesh;
   id: number;
 }
 
+const SNOW = 0xf2f5fa, SKID = 0x262a31, DECK = 0xe9eef2, SKIRT = 0x1d3550, STRIPE = 0x3fd6e0;
+
 /**
- * Pooled meshes for rails and boxes ahead of the rider. Each slot is re-posed (not rebuilt) when a
- * new feature comes into range, so streaming costs no allocations or GPU uploads.
+ * Park rails and boxes built like real terrain-park features: a round-bar rail on vertical posts
+ * with base skids, or a box with a white HDPE deck, steel coping and painted skirts down to the
+ * snow. Geometry is rebuilt for a pooled slot only when a new feature streams into range.
  */
 export class RailRenderer {
   readonly group = new THREE.Group();
   private readonly slots: Slot[] = [];
   private readonly scratch: Feature[] = [];
   private readonly origin = new THREE.Vector3();
-  private readonly tmp = new THREE.Vector3();
-  private readonly mid = new THREE.Vector3();
-  private readonly q = new THREE.Quaternion();
-  private readonly zAxis = new THREE.Vector3(0, 0, 1);
   private readonly live = new Set<number>();
+  private readonly up = new THREE.Vector3(0, 1, 0);
 
-  constructor(private readonly features: FeaturePlacer, count = 10) {
-    const box = new THREE.BoxGeometry(1, 1, 1);
-    const cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 12).rotateX(Math.PI / 2);
-    const steel = new THREE.MeshStandardMaterial({ color: 0xc8d2dc, metalness: 0.9, roughness: 0.25 });
-    const boxTop = new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.5, metalness: 0.2, emissive: 0x0a3a44, emissiveIntensity: 0.4 });
-    const leg = new THREE.MeshStandardMaterial({ color: 0x3a3f48, roughness: 0.7 });
+  constructor(private readonly features: FeaturePlacer, count = 10, private readonly detail = true) {
+    const steel = new THREE.MeshStandardMaterial({ color: 0xc9d1d9, metalness: 0.55, roughness: 0.32 }) // no env map: keep it readable;
+    const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
     for (let i = 0; i < count; i++) {
       const g = new THREE.Group();
-      const top = new THREE.Mesh(box, boxTop);
-      top.userData['cyl'] = cyl;
-      top.userData['box'] = box;
-      top.userData['steel'] = steel;
-      top.userData['boxTop'] = boxTop;
-      const legA = new THREE.Mesh(box, leg);
-      const legB = new THREE.Mesh(box, leg);
-      for (const m of [top, legA, legB]) { m.castShadow = true; g.add(m); }
+      const metal = new THREE.Mesh(new THREE.BufferGeometry(), steel);
+      const pnt = new THREE.Mesh(new THREE.BufferGeometry(), painted);
+      for (const m of [metal, pnt]) {
+        m.castShadow = m.receiveShadow = true;
+        m.frustumCulled = false;
+        g.add(m);
+      }
       g.visible = false;
       this.group.add(g);
-      this.slots.push({ group: g, top, legA, legB, id: -1 });
+      this.slots.push({ group: g, metal, paint: pnt, id: -1 });
     }
   }
 
   setOrigin(o: THREE.Vector3): void {
     this.origin.copy(o);
-    for (const s of this.slots) s.id = -1;
+    for (const s of this.slots) { s.id = -1; s.group.visible = false; }
   }
 
   update(riderS: number, riderL = 0): void {
@@ -64,31 +63,98 @@ export class RailRenderer {
       const slot = this.slots.find((s) => s.id === -1);
       const rail = this.features.railFor(f);
       if (!slot || !rail) break;
-      this.pose(slot, rail);
+      this.build(slot, rail, f);
       slot.id = f.id;
     }
   }
 
-  private pose(slot: Slot, r: Rail): void {
+  /** A cylinder from p to q (render space). */
+  private rod(p: THREE.Vector3, q: THREE.Vector3, r: number, seg: number): THREE.BufferGeometry {
+    const d = new THREE.Vector3().subVectors(q, p);
+    const g = new THREE.CylinderGeometry(r, r, d.length(), seg, 1, false);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(this.up, d.clone().normalize()));
+    g.translate((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2);
+    return g.toNonIndexed();
+  }
+
+  /** An oriented box centred at c: x across, y up, z along `dir` (yaw only unless `pitched`). */
+  private slab(c: THREE.Vector3, w: number, h: number, l: number, dir: THREE.Vector3, pitched: boolean, hex: number): THREE.BufferGeometry {
+    const g = new THREE.BoxGeometry(w, h, l);
+    const fwd = pitched ? dir.clone() : new THREE.Vector3(dir.x, 0, dir.z).normalize();
+    const m = new THREE.Matrix4().lookAt(new THREE.Vector3(), fwd, this.up);
+    g.applyMatrix4(m.setPosition(c));
+    return paint(g, hex);
+  }
+
+  private build(slot: Slot, r: Rail, f: Feature): void {
+    const o = this.origin;
+    const a = r.a.clone().sub(o), b = r.b.clone().sub(o);
+    const dir = r.dir;
     const isBox = r.kind === 'box';
-    const top = slot.top;
-    top.geometry = isBox ? (top.userData['box'] as THREE.BufferGeometry) : (top.userData['cyl'] as THREE.BufferGeometry);
-    top.material = isBox ? (top.userData['boxTop'] as THREE.Material) : (top.userData['steel'] as THREE.Material);
-    const thick = isBox ? 0.22 : 0.06;
-    const width = isBox ? 0.5 : 0.06;
-    this.mid.addVectors(r.a, r.b).multiplyScalar(0.5).sub(this.origin);
-    this.q.setFromUnitVectors(this.zAxis, r.dir);
-    top.position.copy(this.mid).y -= thick / 2;
-    top.quaternion.copy(this.q);
-    top.scale.set(width, thick, r.length);
-    // Legs/supports at both ends, down into the snow.
-    for (const [leg, end] of [[slot.legA, r.a], [slot.legB, r.b]] as const) {
-      const h = 0.9;
-      this.tmp.copy(end).sub(this.origin).addScaledVector(r.dir, end === r.a ? 0.4 : -0.4);
-      leg.position.set(this.tmp.x, this.tmp.y - thick - h / 2 + 0.05, this.tmp.z);
-      leg.quaternion.copy(this.q);
-      leg.scale.set(isBox ? 0.45 : 0.08, h, isBox ? 0.3 : 0.08);
+    const snowA = a.y - f.topStart, snowB = b.y - f.topEnd;
+    const at = (t: number) => a.clone().lerp(b, t);
+    const snowAt = (t: number) => snowA + (snowB - snowA) * t;
+    const metal: THREE.BufferGeometry[] = [];
+    const pnt: THREE.BufferGeometry[] = [];
+    const seg = this.detail ? 14 : 8;
+    // Posts: one every ~2.2 m, inset from the ends.
+    const n = Math.max(2, Math.round(r.length / 2.2) + 1);
+    const ts: number[] = [];
+    for (let i = 0; i < n; i++) ts.push((0.35 + (i / (n - 1)) * (r.length - 0.7)) / r.length);
+
+    if (!isBox) {
+      const rr = 0.045;
+      metal.push(this.rod(a, b, rr, seg));
+      for (const e of [a, b]) {
+        const cap = new THREE.SphereGeometry(rr, seg, 6).translate(e.x, e.y, e.z).toNonIndexed();
+        metal.push(cap);
+      }
+      for (const t of ts) {
+        const top = at(t);
+        const foot = top.clone();
+        foot.y = snowAt(t) - 0.05;
+        top.y -= rr * 0.6;
+        metal.push(this.rod(top, foot, 0.035, this.detail ? 10 : 6));
+        // Saddle where the post meets the bar.
+        metal.push(this.rod(top.clone().addScaledVector(dir, -0.12), top.clone().addScaledVector(dir, 0.12), 0.05, 6));
+        // Base skid half-buried, with snow packed round it.
+        const base = foot.clone();
+        base.y = snowAt(t) + 0.02;
+        pnt.push(this.slab(base, 0.4, 0.08, 0.7, dir, false, SKID));
+        pnt.push(paint(new THREE.SphereGeometry(1, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.4, 0.1, 0.5).translate(base.x, snowAt(t) - 0.01, base.z), SNOW));
+      }
+    } else {
+      const w = 0.5, deck = 0.04;
+      // HDPE deck following the rail line, coping strips along both top edges.
+      const mid = at(0.5);
+      pnt.push(this.slab(mid.clone().setY(mid.y - deck / 2), w, deck, r.length, dir, true, DECK));
+      const side = new THREE.Vector3().crossVectors(dir, this.up).normalize();
+      for (const sd of [-1, 1]) {
+        const off = side.clone().multiplyScalar(sd * (w / 2 + 0.01));
+        metal.push(this.rod(a.clone().add(off).setY(a.y - 0.02), b.clone().add(off).setY(b.y - 0.02), 0.022, 8));
+      }
+      // Painted skirts down to the snow, one panel per post span, with a cyan stripe.
+      for (let i = 0; i < ts.length - 1; i++) {
+        const t0 = i === 0 ? 0 : ts[i]!, t1 = i === ts.length - 2 ? 1 : ts[i + 1]!;
+        const tm = (t0 + t1) / 2;
+        const p = at(tm);
+        const h = Math.max(0.1, p.y - deck - snowAt(tm) + 0.1);
+        const len = (t1 - t0) * r.length;
+        pnt.push(this.slab(new THREE.Vector3(p.x, p.y - deck - h / 2, p.z), w - 0.04, h, len, dir, false, SKIRT));
+        pnt.push(this.slab(new THREE.Vector3(p.x, p.y - deck - 0.09, p.z), w - 0.02, 0.05, len, dir, false, STRIPE));
+      }
+      for (const t of [0, 1]) {
+        const e = at(t);
+        pnt.push(paint(new THREE.SphereGeometry(1, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.6, 0.18, 0.6).translate(e.x, snowAt(t) - 0.04, e.z), SNOW));
+      }
     }
+    for (const g of metal) { g.deleteAttribute('uv'); }
+    slot.metal.geometry.dispose();
+    slot.paint.geometry.dispose();
+    slot.metal.geometry = mergeGeometries(metal.map((g) => { g.deleteAttribute('normal'); return g; }))!;
+    slot.metal.geometry.computeVertexNormals();
+    slot.paint.geometry = mergeGeometries(pnt)!;
+    slot.paint.geometry.computeVertexNormals();
     slot.group.visible = true;
   }
 }

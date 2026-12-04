@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Environment } from '../render/Environment';
+import { makeRail } from '../physics/Rails';
+import { RailRenderer } from '../render/RailRenderer';
+import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
 import {
   boulderGeometry, chairGeometry, fenceGeometry, hutGeometry, liftTowerGeometry, pisteMarkerGeometry, setModelDetail, spruceGeometry,
 } from '../render/Models';
@@ -44,6 +47,22 @@ for (const [g, p] of Object.values(models)) {
   scene.add(m);
   tris += g.getAttribute('position').count / 3;
 }
+// Park: a round-bar rail and a box on flat snow, fed through the real RailRenderer.
+const parkFeatures = [
+  { kind: 'rail', id: 1, topStart: 0.45, topEnd: 0.7, a: new THREE.Vector3(-6, 0.45, 10), b: new THREE.Vector3(-6, 0.7, 20) },
+  { kind: 'box', id: 2, topStart: 0.3, topEnd: 0.3, a: new THREE.Vector3(-2, 0.3, 10), b: new THREE.Vector3(-2, 0.3, 20) },
+];
+const fakePlacer = {
+  featuresIn: () => parkFeatures as unknown as Feature[],
+  railFor: (f: Feature) => {
+    const p = parkFeatures.find((x) => x.id === f.id)!;
+    return makeRail(p.id, p.kind as 'rail' | 'box', p.a, p.b);
+  },
+} as unknown as FeaturePlacer;
+const park = new RailRenderer(fakePlacer, 2, !params.has('quest'));
+park.update(0, 0);
+scene.add(park.group);
+models['park'] = [new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3)), new THREE.Vector3(-4, 0, 15), 7];
 const controls = new OrbitControls(camera, renderer.domElement);
 const focus = models[params.get('focus') ?? ''];
 const yaw = Number(params.get('yaw') ?? 0.6);

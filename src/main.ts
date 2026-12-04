@@ -89,7 +89,7 @@ const farView = quality.farAhead > 0
     })
   : null;
 if (farView) scene.add(farView.group);
-const railView = new RailRenderer(features);
+const railView = new RailRenderer(features, 10, quality.name === 'desktop');
 scene.add(railView.group);
 const rig = new FirstPersonRig(camera);
 rig.lookPitch = Number(params.get('pitch') ?? rig.lookPitch);

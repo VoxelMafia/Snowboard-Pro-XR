@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { valueNoise2 } from '../core/Rng';
+import { hash2, valueNoise2 } from '../core/Rng';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
 import { SUN_DIR } from './Environment';
 import { createSnowMaterial } from './SnowMaterial';
-import { spruceGeometry } from './Models';
+import { boulderGeometry, isModelDetail, spruceGeometry } from './Models';
 
 export interface TerrainRendererOptions {
   seed: number;
@@ -36,6 +36,9 @@ interface Slot {
   /** This tile's tree matrices (packed into the shared instanced mesh after each rebuild). */
   treeMats: Float32Array;
   treeN: number;
+  /** Boulders/outcrops sitting on this tile's rock faces. */
+  rockMats: Float32Array;
+  rockN: number;
   pos: Float32Array;
   uv: Float32Array;
   piste: Float32Array;
@@ -48,10 +51,21 @@ interface Slot {
  * of range is rewritten in place for one coming into range (no GPU buffer churn).
  * Vertices are written relative to the render origin (floating origin).
  */
+/** Trees closer than this (m, horizontal) draw with the full-detail spruce. */
+const TREE_NEAR = 70;
+/** Boulders per terrain tile, at most. */
+const ROCK_CAP = 40;
+
 export class TerrainRenderer {
   readonly group = new THREE.Group();
   private readonly slots: Slot[] = [];
   private readonly trees: THREE.InstancedMesh;
+  /** Far LOD: trees beyond TREE_NEAR metres draw with a ~50-triangle spruce. */
+  private readonly treesFar: THREE.InstancedMesh;
+  private readonly rocks: THREE.InstancedMesh;
+  private readonly rocksFar: THREE.InstancedMesh;
+  private readonly packAt = new THREE.Vector3(Infinity, 0, 0);
+  private readonly riderPos = new THREE.Vector3();
   private readonly ahead: number;
   private readonly behind: number;
   private readonly cell: number;
@@ -136,7 +150,7 @@ export class TerrainRenderer {
       mesh.receiveShadow = true;
       mesh.visible = false;
       this.group.add(mesh);
-      this.slots.push({ mesh, index: -1, li: 0, pos, uv, piste, color, treeMats: new Float32Array(this.treeCap * 16), treeN: 0 });
+      this.slots.push({ mesh, index: -1, li: 0, pos, uv, piste, color, treeMats: new Float32Array(this.treeCap * 16), treeN: 0, rockMats: new Float32Array(ROCK_CAP * 16), rockN: 0 });
     }
 
     this.trees = new THREE.InstancedMesh(
@@ -149,6 +163,28 @@ export class TerrainRenderer {
     this.trees.frustumCulled = false;
     this.trees.count = 0;
     this.group.add(this.trees);
+    this.treesFar = new THREE.InstancedMesh(
+      spruceGeometry(7, 'far'),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
+      this.treePool,
+    );
+    this.treesFar.castShadow = this.shadows;
+    this.treesFar.visible = this.treeCap > 0;
+    this.treesFar.frustumCulled = false;
+    this.treesFar.count = 0;
+    this.group.add(this.treesFar);
+    const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
+    const rockPool = ROCK_CAP * count;
+    this.rocks = new THREE.InstancedMesh(boulderGeometry(3), rockMat, rockPool);
+    this.rocksFar = new THREE.InstancedMesh(boulderGeometry(3, 'far'), rockMat, rockPool);
+    for (const m of [this.rocks, this.rocksFar]) {
+      m.castShadow = this.shadows;
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+      m.count = 0;
+      m.visible = this.treeCap > 0;
+      this.group.add(m);
+    }
   }
 
   /** Height used for visuals: the physics heightfield (the mountain has no edges). */
@@ -199,6 +235,10 @@ export class TerrainRenderer {
       wanted.delete(best);
       budget--;
     }
+    // Re-split trees into near/far LOD once the rider has moved a few metres.
+    this.gen.spline.toWorldXZ(riderS, riderL, this.w);
+    this.riderPos.set(this.w[0]! - this.origin.x, 0, this.w[1]! - this.origin.z);
+    if (this.riderPos.distanceToSquared(this.packAt) > 64) this.packTrees();
   }
 
   private build(slot: Slot, index: number, li: number): void {
@@ -235,6 +275,7 @@ export class TerrainRenderer {
     // terrain features read at a distance the way they do in the concept art.
     const nrm = g.getAttribute('normal');
     const col = slot.color;
+    slot.rockN = 0;
     for (let k = 0; k < this.ns * this.nl; k++) {
       const ndl = nrm.getX(k) * SUN_DIR.x + nrm.getY(k) * SUN_DIR.y + nrm.getZ(k) * SUN_DIR.z;
       const lit = Math.min(1, Math.max(0, (ndl + 0.22) / 0.36));
@@ -244,6 +285,15 @@ export class TerrainRenderer {
       // Snow can't hold on faces steeper than ~40 degrees: cliffs, rock bands and couloir walls show rock.
       const ny = nrm.getY(k);
       const rock = Math.min(1, Math.max(0, (0.8 - ny) / 0.12));
+      // Frost-shattered boulders and outcrops sitting on the rock faces, sunk into the slope.
+      if (rock > 0.35 && slot.rockN < ROCK_CAP && (hash2(index * 7919 + li, k) & 7) === 0) {
+        const h = hash2(k, index ^ 0x5bd1);
+        const sc = 0.8 + ((h & 255) / 255) * 2.2;
+        this.v.set(slot.pos[k * 3]!, slot.pos[k * 3 + 1]! - sc * 0.35, slot.pos[k * 3 + 2]!);
+        this.q.setFromAxisAngle(this.up, ((h >>> 8) & 255) * 0.0246);
+        this.sc.set(sc * (0.8 + ((h >>> 16) & 63) / 120), sc * (0.6 + ((h >>> 22) & 63) / 150), sc);
+        this.m4.compose(this.v, this.q, this.sc).toArray(slot.rockMats, slot.rockN++ * 16);
+      }
       if (rock > 0) {
         const rk = rock * rock * (3 - 2 * rock);
         col[k * 3] = col[k * 3]! + (0.27 - col[k * 3]!) * rk;
@@ -286,16 +336,46 @@ export class TerrainRenderer {
         }
       }
     }
-    // Pack every live tile's trees into the shared instanced mesh; only packed instances are drawn.
-    const arr = this.trees.instanceMatrix.array as Float32Array;
-    let n = 0;
+    this.packTrees();
+  }
+
+  /**
+   * Pack every live tile's trees into the two LOD instanced meshes (full spruce within TREE_NEAR
+   * of the rider, light spruce beyond); only packed instances are drawn.
+   */
+  private packTrees(): void {
+    this.packAt.copy(this.riderPos);
+    const near = this.trees.instanceMatrix.array as Float32Array;
+    const far = this.treesFar.instanceMatrix.array as Float32Array;
+    const near2 = isModelDetail() ? TREE_NEAR : TREE_NEAR * 0.6;
+    const r2 = near2 * near2;
+    let nn = 0, nf = 0;
     for (const s of this.slots) {
       if (s.index < 0 || s.treeN === 0) continue;
-      const take = Math.min(s.treeN, this.treePool - n);
-      arr.set(s.treeMats.subarray(0, take * 16), n * 16);
-      n += take;
+      const m = s.treeMats;
+      for (let i = 0; i < s.treeN && nn + nf < this.treePool; i++) {
+        const dx = m[i * 16 + 12]! - this.riderPos.x, dz = m[i * 16 + 14]! - this.riderPos.z;
+        if (dx * dx + dz * dz < r2) near.set(m.subarray(i * 16, i * 16 + 16), nn++ * 16);
+        else far.set(m.subarray(i * 16, i * 16 + 16), nf++ * 16);
+      }
     }
-    this.trees.count = n;
+    this.trees.count = nn;
+    this.treesFar.count = nf;
+    const rn = this.rocks.instanceMatrix.array as Float32Array, rf = this.rocksFar.instanceMatrix.array as Float32Array;
+    let bn = 0, bf = 0;
+    for (const s of this.slots) {
+      if (s.index < 0) continue;
+      const m = s.rockMats;
+      for (let i = 0; i < s.rockN; i++) {
+        const dx = m[i * 16 + 12]! - this.riderPos.x, dz = m[i * 16 + 14]! - this.riderPos.z;
+        if (dx * dx + dz * dz < r2) rn.set(m.subarray(i * 16, i * 16 + 16), bn++ * 16);
+        else rf.set(m.subarray(i * 16, i * 16 + 16), bf++ * 16);
+      }
+    }
+    this.rocks.count = bn;
+    this.rocksFar.count = bf;
+    this.rocks.instanceMatrix.needsUpdate = this.rocksFar.instanceMatrix.needsUpdate = true;
     this.trees.instanceMatrix.needsUpdate = true;
+    this.treesFar.instanceMatrix.needsUpdate = true;
   }
 }

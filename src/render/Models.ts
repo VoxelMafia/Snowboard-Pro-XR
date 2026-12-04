@@ -11,6 +11,9 @@ let modelDetail = true;
 export function setModelDetail(on: boolean): void {
   modelDetail = on;
 }
+export function isModelDetail(): boolean {
+  return modelDetail;
+}
 
 const SNOW = new THREE.Color(0xf4f7fb);
 const SNOW_SHADE = new THREE.Color(0xc6d4e6);
@@ -39,10 +42,12 @@ export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
  * tips. Each whorl is a skirt with an upper (snow-loaded) face and a dark underside, so it reads as
  * layered branches with snow sitting on top, the way spruce look after a storm.
  */
-export function spruceGeometry(seed = 7): THREE.BufferGeometry {
+export function spruceGeometry(seed = 7, lod: 'near' | 'far' = 'near'): THREE.BufferGeometry {
   const rng = new Rng(seed);
-  const tiers = modelDetail ? 14 : 7;
-  const spokes = modelDetail ? 16 : 9;
+  const far = lod === 'far';
+  // Far LOD: fewer, coarser whorls with no underside (drawn double-sided); ~50 triangles.
+  const tiers = far ? 4 : modelDetail ? 14 : 7;
+  const spokes = far ? 5 : modelDetail ? 16 : 9;
   const height = 8;
   const pos: number[] = [];
   const col: number[] = [];
@@ -80,6 +85,7 @@ export function spruceGeometry(seed = 7): THREE.BufferGeometry {
       const ca = tipA ? needle.clone().lerp(needleDark, 0.2) : needle.clone().lerp(SNOW, snowAmt);
       const cb = !tipA ? needle.clone().lerp(needleDark, 0.2) : needle.clone().lerp(SNOW, snowAmt);
       tri(apex, b, a, sIn, cb, ca);
+      if (far) continue;
       // Underside: dark needles, closing the skirt back towards the trunk.
       tri(a, b, ub, needle, needle, needleDark);
       tri(a, ub, ua, needle, needleDark, needleDark);
@@ -88,6 +94,10 @@ export function spruceGeometry(seed = 7): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  if (far) {
+    const stem = paint(new THREE.CylinderGeometry(0.08, 0.22, 2.2, 4, 1, true).translate(0, 1.1, 0), 0x3b2a1f);
+    return merge([g, stem]);
+  }
   const trunk = paint(new THREE.CylinderGeometry(0.06, 0.22, height * 0.85, modelDetail ? 7 : 5).translate(0, height * 0.425, 0), 0x3b2a1f);
   // Snow cap on the leader so the crown reads crisp against the sky.
   const cap = paint(new THREE.ConeGeometry(0.12, 0.6, 5).translate(0, height - 0.2, 0), 0x1d3327);
@@ -98,9 +108,9 @@ export function spruceGeometry(seed = 7): THREE.BufferGeometry {
  * A frost-shattered granite boulder with snow settled on its top: a jittered icosphere squashed
  * and faceted, coloured by normal (snow above ~35 degrees from vertical).
  */
-export function boulderGeometry(seed = 3): THREE.BufferGeometry {
+export function boulderGeometry(seed = 3, lod: 'near' | 'far' = 'near'): THREE.BufferGeometry {
   const rng = new Rng(seed);
-  const g = new THREE.IcosahedronGeometry(1, modelDetail ? 2 : 1).toNonIndexed();
+  const g = new THREE.IcosahedronGeometry(1, lod === 'far' ? 0 : modelDetail ? 2 : 1).toNonIndexed();
   const p = g.getAttribute('position');
   const v = new THREE.Vector3();
   // Jitter shared corners identically (hash by rounded position) so faces stay closed.
@@ -161,8 +171,8 @@ export function liftTowerGeometry(): THREE.BufferGeometry {
   parts.push(box(1.0, 0.12, 1.0, 0, 0.66, 0, STEEL_DARK)); // base flange
   parts.push(tube(0.42, 0.28, 10.2, 0, 0.6, 0, STEEL, modelDetail ? 12 : 8));
   // Ladder up the downhill face with hoops.
-  for (const x of [-0.18, 0.18]) parts.push(box(0.04, 9.4, 0.04, x, 5.6, 0.42, STEEL_DARK));
   if (modelDetail) {
+    for (const x of [-0.18, 0.18]) parts.push(box(0.04, 9.4, 0.04, x, 5.6, 0.42, STEEL_DARK));
     for (let y = 1.2; y < 10.2; y += 0.35) parts.push(box(0.36, 0.03, 0.03, 0, y, 0.42, STEEL_DARK));
     for (let y = 3; y < 10.2; y += 1.2) parts.push(paint(new THREE.TorusGeometry(0.32, 0.02, 4, 10, Math.PI).rotateX(Math.PI / 2).translate(0, y, 0.5), STEEL_DARK));
   }
@@ -175,7 +185,8 @@ export function liftTowerGeometry(): THREE.BufferGeometry {
   for (const x of [-2.6, 2.6]) {
     parts.push(box(0.14, 0.5, 0.14, x, 10.4, 0, STEEL_DARK));
     parts.push(box(0.2, 0.18, 2.0, x, 10.05, 0, YELLOW));
-    for (const z of [-0.75, -0.25, 0.25, 0.75]) parts.push(wheel(0.2, x, 9.85, z, 0x1a1a1a));
+    if (modelDetail) for (const z of [-0.75, -0.25, 0.25, 0.75]) parts.push(wheel(0.2, x, 9.85, z, 0x1a1a1a));
+    else parts.push(box(0.1, 0.3, 1.8, x, 9.85, 0, 0x1a1a1a));
   }
   // Snow on the arm and walkway.
   parts.push(box(6.3, 0.08, 0.36, 0, 11.04, 0, SNOW));
@@ -192,13 +203,15 @@ export function chairGeometry(): THREE.BufferGeometry {
   const blue = 0x22477a, pad = 0x1b2a3c;
   parts.push(box(0.18, 0.18, 0.3, 0, -0.05, 0, STEEL_DARK)); // grip
   parts.push(tube(0.035, 0.035, 2.2, 0, -2.3, 0, STEEL, modelDetail ? 6 : 4)); // hanger
-  parts.push(box(1.3, 0.05, 0.05, 0, -2.3, 0, STEEL)); // yoke
+  if (modelDetail) parts.push(box(1.3, 0.05, 0.05, 0, -2.3, 0, STEEL)); // yoke
   if (modelDetail) for (const x of [-0.63, 0.63]) parts.push(box(0.05, 0.6, 0.05, x, -2.55, 0.05, STEEL));
   parts.push(box(1.3, 0.1, 0.5, 0, -2.85, 0.25, pad)); // seat
   parts.push(box(1.3, 0.55, 0.08, 0, -2.55, -0.02, blue, -0.15)); // back
-  parts.push(box(1.1, 0.04, 0.3, 0, -3.35, 0.65, STEEL)); // footrest
-  parts.push(box(0.04, 0.55, 0.04, 0, -3.1, 0.58, STEEL));
-  parts.push(box(1.25, 0.04, 0.04, 0, -1.95, 0.55, STEEL)); // safety bar, raised
+  if (modelDetail) {
+    parts.push(box(1.1, 0.04, 0.3, 0, -3.35, 0.65, STEEL)); // footrest
+    parts.push(box(0.04, 0.55, 0.04, 0, -3.1, 0.58, STEEL));
+    parts.push(box(1.25, 0.04, 0.04, 0, -1.95, 0.55, STEEL)); // safety bar, raised
+  }
   if (modelDetail) parts.push(box(1.28, 0.05, 0.46, 0, -2.78, 0.25, SNOW)); // snow on the empty seat
   return merge(parts);
 }
