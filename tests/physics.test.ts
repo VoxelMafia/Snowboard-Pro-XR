@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three';
 import { EventBus } from '../src/core/EventBus';
 import { createInput } from '../src/physics/Biomechanics';
 import { carveRadius, DEFAULT_PHYSICS, popVelocity, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
@@ -155,5 +156,42 @@ describe('surfaces', () => {
     };
     expect(run('ice')).toBeGreaterThan(run('groomer'));
     expect(run('powder')).toBeLessThan(run('groomer'));
+  });
+});
+
+describe('forgiving ride feel', () => {
+  it('a brief wrong-edge wobble during a transition is saved, not a bail', () => {
+    const bus = new EventBus();
+    let saves = 0;
+    bus.on('edgeSave', () => saves++);
+    const p = new SnowboardPhysics(new InclinedPlane(20), DEFAULT_PHYSICS, bus);
+    p.reset(0, 0, 0, -1, 12);
+    // Sliding 4 m/s toward the toes at 12 m/s (slip ~18 deg) on a flat base for a moment...
+    p.state.velocity.x += 4;
+    const input = createInput();
+    for (let i = 0; i < 14; i++) p.step(input, DT);
+    expect(p.wobble).toBeGreaterThan(0);
+    // ...then setting the uphill (heel) edge recovers.
+    input.edge = -0.4;
+    for (let i = 0; i < 120 && !p.state.crashed; i++) p.step(input, DT);
+    expect(p.state.crashed).toBe(false);
+    expect(saves).toBe(1);
+  });
+
+  it('a short hop landing crossed up skids out sketchy instead of bailing', () => {
+    const bus = new EventBus();
+    const grades: string[] = [];
+    bus.on('land', (e) => grades.push(e.grade));
+    const p = new SnowboardPhysics(new InclinedPlane(15), DEFAULT_PHYSICS, bus);
+    p.reset(0, 0, 0, -1, 10);
+    const input = createInput();
+    input.pop = 0.1;
+    p.step(input, DT);
+    input.pop = 0;
+    p.state.forward.applyAxisAngle(new Vector3(0, 1, 0), 1.05); // ~60 deg off: past the landing assist and bailMisalign
+    p.state.spinMomentum = 0;
+    for (let i = 0; i < 240 && !grades.length; i++) p.step(input, DT);
+    expect(grades[0]).toBe('sketchy');
+    expect(p.state.crashed).toBe(false);
   });
 });

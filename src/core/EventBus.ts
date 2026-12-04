@@ -23,6 +23,8 @@ export interface LandingEvent {
 
 export interface GameEvents {
   edgeCatch: { speed: number; time: number };
+  /** The rider wobbled toward an edge catch and recovered (peak = how close it got, 0..1). */
+  edgeSave: { peak: number; speed: number; time: number };
   land: LandingEvent;
   takeoff: { time: number; fromLip: boolean; popped: boolean };
   bail: { reason: BailReason; time: number };

@@ -54,6 +54,14 @@ export interface PhysicsConfig {
   railControl: number;
   railDamping: number;
   railFallAngle: number;
+  /** Seconds the edge-catch condition must persist before it bails; inside it the rider wobbles and can save it. */
+  catchGrace: number;
+  /** Max yaw rate (rad/s) the landing assist uses to square the board to travel just before touchdown. */
+  landingAssistRate: number;
+  /** Look-ahead (s) before predicted touchdown in which the landing assist acts. */
+  landingAssistWindow: number;
+  /** Fraction by which full compression (bent knees) raises the impact a landing can absorb. */
+  absorbGain: number;
 }
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -64,7 +72,7 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   flatEdge: 2 * DEG,
   carveSlip: 6 * DEG,
   gripBase: 0.35,
-  drag: 0.002,
+  drag: 0.003,
   ollieHeight: 0.6,
   catchLateralSpeed: 1.2,
   catchEdgeTolerance: 3 * DEG,
@@ -75,14 +83,18 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   tuckInertiaDrop: 0.45,
   airYawControl: 1.5,
   minAirTime: 0.15,
-  bailImpact: 8.5,
+  bailImpact: 9,
   stompImpact: 5,
-  bailMisalign: 32 * DEG,
-  stompMisalign: 12 * DEG,
+  bailMisalign: 38 * DEG,
+  stompMisalign: 14 * DEG,
   railStiffness: 5.5,
   railControl: 9,
   railDamping: 1.2,
   railFallAngle: 0.6,
+  catchGrace: 0.15,
+  landingAssistRate: 2.6,
+  landingAssistWindow: 0.3,
+  absorbGain: 0.4,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -164,8 +176,17 @@ export class SnowboardPhysics {
   lastPump = 0;
   /** Current spin rate (rad/s). */
   spinRate = 0;
+  /** 0..1 how close the rider is to catching an edge (for wobble animation, rumble, sound). */
+  wobble = 0;
+  /** Seconds left of the post-landing jolt, and its strength 0..1 (camera shake / rumble hook). */
+  jolt = 0;
+  joltStrength = 0;
+  private catchTimer = 0;
+  private wobblePeak = 0;
+  private readonly evSave = { peak: 0, speed: 0, time: 0 };
 
   private readonly gs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
+  private readonly gsAhead: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
   private readonly toe = new Vector3();
   private readonly prevNormal = new Vector3(0, 1, 0);
   /** Normal of the last surface we were on (lip normal for coyote pops). */
@@ -219,6 +240,10 @@ export class SnowboardPhysics {
     this.prevCompression = 0;
     this.popUsed = false;
     this.spinRate = 0;
+    this.catchTimer = 0;
+    this.wobblePeak = 0;
+    this.wobble = 0;
+    this.jolt = 0;
   }
 
   /** Floating-origin support: shift everything by -offset (terrain must rebase by the same offset). */
@@ -231,6 +256,7 @@ export class SnowboardPhysics {
     if (s.crashed) return;
     const c = this.cfg;
     s.time += dt;
+    if (this.jolt > 0) this.jolt = Math.max(0, this.jolt - dt);
 
     // Edge angle slews toward rider intent.
     const target = Math.max(-1, Math.min(1, input.edge)) * c.maxEdgeAngle;
@@ -295,7 +321,27 @@ export class SnowboardPhysics {
 
     // Edge catch: sliding sideways onto a flat base or onto the leading (downhill) edge.
     // A clean edge-to-edge transition or a slight wash-out (low slip) never catches, even at speed.
-    if (Math.abs(vl) > c.catchLateralSpeed && slip > c.carveSlip * 1.5 && s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance) {
+    // Fully sideways (slip > 25 deg) still catches at once; for the borderline cases a short grace window turns an instant catch into a wobble the rider can still save by
+    // setting the uphill edge (or by the skid scrubbing the sideways speed away).
+    const catching = Math.abs(vl) > c.catchLateralSpeed && slip > c.carveSlip * 2 && s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance;
+    if (catching) {
+      // Chatter: the wrong edge skips across the snow, bleeding sideways speed (and some speed).
+      const bleed = Math.min(Math.abs(vl), 0.6 * surf.skid * gn * dt) * Math.sign(vl);
+      s.velocity.addScaledVector(this.toe, -bleed);
+    }
+    this.catchTimer = catching ? this.catchTimer + dt : Math.max(0, this.catchTimer - dt * 2);
+    this.wobble = Math.min(1, this.catchTimer / c.catchGrace);
+    this.wobblePeak = Math.max(this.wobblePeak, this.wobble);
+    if (this.catchTimer === 0 && this.wobblePeak > 0) {
+      if (this.wobblePeak > 0.5) {
+        this.evSave.peak = this.wobblePeak;
+        this.evSave.speed = speed;
+        this.evSave.time = s.time;
+        this.bus?.emit('edgeSave', this.evSave);
+      }
+      this.wobblePeak = 0;
+    }
+    if (catching && (this.catchTimer > c.catchGrace || slip > 25 * DEG)) {
       this.evEdge.speed = speed;
       this.evEdge.time = s.time;
       this.bus?.emit('edgeCatch', this.evEdge);
@@ -351,7 +397,9 @@ export class SnowboardPhysics {
     // Leave the snow when the surface curves away faster than gravity can hold us (v^2 * kappa > g_n),
     // or at a sharp lip where the new surface drops below our path.
     const flyOff = -kappa * speed * speed > gn && speed > 4;
-    if ((gap > -0.005 && s.velocity.dot(this.gs.normal) > 0.25) || (flyOff && gap > 0)) {
+    // A ledge whose drop exceeds what one step of travel could follow always launches.
+    const ledge = gap > 0.3 + speed * dt * 0.5;
+    if ((gap > -0.005 && s.velocity.dot(this.gs.normal) > 0.25) || (flyOff && gap > 0) || ledge) {
       this.leaveGround(input, true);
       this.evTake.popped = false;
       this.bus?.emit('takeoff', this.evTake);
@@ -368,8 +416,10 @@ export class SnowboardPhysics {
     s.spinAngle = 0;
     s.grabTime = 0;
     this.popUsed = false;
-    // Wind-up released at take-off becomes spin momentum.
-    s.spinMomentum = this.groundWindup * this.cfg.maxSpinRate;
+    // Wind-up released at take-off becomes spin momentum. Rolling off a lip without popping only
+    // carries a little of it (a speed-check pivot shouldn't launch an accidental 180); popping
+    // (here or in coyote time) commits the full spin.
+    s.spinMomentum = this.groundWindup * this.cfg.maxSpinRate * (fromLip ? 0.3 : 1);
     this.takeoffForward.copy(s.forward);
     this.evTake.time = s.time;
     this.evTake.fromLip = fromLip;
@@ -390,7 +440,8 @@ export class SnowboardPhysics {
       const boost = popVelocity(c.gravity, c.ollieHeight * Math.min(1, input.pop));
       s.velocity.addScaledVector(this.lastGroundNormal, Math.max(0, boost - Math.max(0, vn) * 0.5));
       this.popUsed = true;
-      if (s.spinMomentum === 0 && input.windup !== 0) s.spinMomentum = input.windup * c.maxSpinRate;
+      const w = input.windup !== 0 ? input.windup : this.groundWindup;
+      if (Math.abs(w * c.maxSpinRate) > Math.abs(s.spinMomentum)) s.spinMomentum = w * c.maxSpinRate;
     }
 
     // Spin: conserved angular momentum; tucking lowers inertia and speeds the rotation.
@@ -403,11 +454,45 @@ export class SnowboardPhysics {
       s.spinAngle += yaw * dt;
     }
     if (input.grab > 0.5) s.grabTime += dt;
+    this.landingAssist(input, dt);
 
     s.velocity.y -= c.gravity * dt;
     s.position.addScaledVector(s.velocity, dt);
     this.ground.sample(s.position.x, s.position.z, this.gs);
     if (s.position.y <= this.gs.height) this.touchDown(input);
+  }
+
+  /**
+   * Just before touchdown, ease the board toward the nearest of regular/switch along the travel
+   * direction (what a rider does by spotting the landing). It only helps the last few degrees of
+   * a nearly-complete rotation: a spin left far short still lands sideways.
+   */
+  private landingAssist(input: RiderInputState, dt: number): void {
+    const s = this.state;
+    const c = this.cfg;
+    if (s.airTime < c.minAirTime || input.grab > 0.5) return;
+    const vh = Math.hypot(s.velocity.x, s.velocity.z);
+    if (vh < 2) return;
+    this.ground.sample(s.position.x, s.position.z, this.gsAhead);
+    const h = s.position.y - this.gsAhead.height;
+    const vy = s.velocity.y;
+    // Time to fall h under gravity from vertical speed vy.
+    const tHit = (vy + Math.sqrt(vy * vy + 2 * c.gravity * Math.max(0, h))) / c.gravity;
+    if (tHit > c.landingAssistWindow) return;
+    const fh = Math.hypot(s.forward.x, s.forward.z);
+    if (fh < 1e-3) return;
+    const dot = (s.forward.x * s.velocity.x + s.forward.z * s.velocity.z) / (fh * vh);
+    const cross = (s.forward.z * s.velocity.x - s.forward.x * s.velocity.z) / (fh * vh);
+    // Signed angle to the nearest of forward/backward travel.
+    let ang = Math.atan2(cross, dot);
+    if (ang > Math.PI / 2) ang -= Math.PI;
+    else if (ang < -Math.PI / 2) ang += Math.PI;
+    if (Math.abs(ang) > 55 * DEG) return; // too far round: no rescue
+    // Spinning against the correction: stop helping so it can't fight a deliberate rotation mid-spin.
+    if (this.spinRate * ang < 0 && Math.abs(this.spinRate) > 3) return;
+    const turn = Math.sign(ang) * Math.min(Math.abs(ang), c.landingAssistRate * dt);
+    s.forward.applyAxisAngle(this.up, turn);
+    s.spinAngle += turn;
   }
 
   private touchDown(input: RiderInputState): void {
@@ -443,8 +528,9 @@ export class SnowboardPhysics {
 
     let reason: BailReason | null = null;
     if (input.grab > 0.5) reason = 'grabbing';
-    else if (misalign > c.bailMisalign) reason = 'underRotated';
-    else if (impact > c.bailImpact) reason = 'impact';
+    // A short hop that comes down crossed up skids out (sketchy) instead of slamming.
+    else if (misalign > c.bailMisalign && !(air < 0.3 && misalign < 70 * DEG)) reason = 'underRotated';
+    else if (impact > c.bailImpact * (1 + c.absorbGain * Math.max(0, Math.min(1, input.compression)))) reason = 'impact';
     if (reason) {
       e.grade = 'bail';
       this.bus?.emit('land', e);
@@ -453,8 +539,10 @@ export class SnowboardPhysics {
     }
     e.grade = impact > c.stompImpact || misalign > c.stompMisalign ? 'sketchy' : 'stomp';
     if (e.grade === 'sketchy') s.velocity.multiplyScalar(0.85);
+    this.joltStrength = Math.min(1, impact / c.bailImpact + (e.grade === 'sketchy' ? 0.25 : 0));
+    this.jolt = 0.25 + 0.2 * this.joltStrength;
     // Re-align the board with travel so a clean landing rides away straight.
-    if (misalign < c.bailMisalign) {
+    if (misalign < 70 * DEG) {
       this.tmp.copy(s.velocity).normalize();
       if (s.forward.dot(this.tmp) < 0) this.tmp.negate();
       if (speed > 0.5) s.forward.copy(this.tmp);

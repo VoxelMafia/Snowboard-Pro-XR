@@ -50,6 +50,13 @@ export class TrickTracker {
       this.pendingRail = `${this.railLabel}`;
       this.railPoints = Math.round(50 + e.distance * 25);
     });
+    bus.on('edgeSave', (e) => {
+      // Pulling a wobble back from the brink is worth a little, and keeps the flow going.
+      const points = Math.round((40 + 60 * e.peak) * this.flow);
+      this.score += points;
+      if (this.last && e.time - this.last.time < 1.2) return; // don't stomp on a fresh trick callout
+      this.last = { trick: 'Edge save', verdict: e.peak > 0.85 ? 'CLUTCH' : 'SAVED', points, time: e.time };
+    });
     bus.on('bail', (e) => {
       this.bailText = BAIL_TEXT[e.reason];
       this.last = { trick: BAIL_TEXT[e.reason], verdict: 'BAIL', points: 0, time: e.time };
