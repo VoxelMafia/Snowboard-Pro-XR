@@ -34,10 +34,9 @@ export interface QualityProfile {
 
 export const DESKTOP: QualityProfile = {
   name: 'desktop', pixelRatioCap: 1.5, shadowMapSize: 2048, shadowExtent: 56,
-  // A coarse far ring carries the face ~1 km past the near ring, 1.6 km wide, so the valley-scale
-  // bowls and spurs read as a vista.
-  nearAhead: 22, nearCell: 2, nearWidth: 380, nearTrees: 130, nearTileSplit: 2, nearRowsPerTile: 1,
-  farAhead: 30, farCell: 16, farWidth: 1600, rangeSegments: 512,
+  // Finer 1.6 m near mesh + 8 m far ring spanning ~1.7 km wide & ~1.6 km down-valley inside the 1M triangle budget.
+  nearAhead: 22, nearCell: 1.6, nearWidth: 384, nearTrees: 130, nearTileSplit: 2, nearRowsPerTile: 1,
+  farAhead: 26, farCell: 8, farWidth: 1664, rangeSegments: 576,
   maxTriangles: 1_000_000, maxDrawCalls: 300, frameRates: [120, 90], foveation: 0, framebufferScale: 1,
 };
 

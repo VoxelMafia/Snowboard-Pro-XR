@@ -16,6 +16,8 @@ export interface RiderInputState {
   pop: number;
   /** -1..1 shoulder-vs-hip twist (pre-rotation wind-up for spins). */
   windup: number;
+  /** Ground-only board pivot for a controlled speed check; never transfers into air spin. */
+  pivot?: number;
   /** 0..1 hand-to-board grab. From tracked hand reaching the board edge. */
   grab: number;
   /**
@@ -26,7 +28,7 @@ export interface RiderInputState {
 }
 
 export function createInput(): RiderInputState {
-  return { edge: 0, foreAft: 0, compression: 0, pop: 0, windup: 0, grab: 0 };
+  return { edge: 0, foreAft: 0, compression: 0, pop: 0, windup: 0, pivot: 0, grab: 0 };
 }
 
 export function copyInput(src: RiderInputState, dst: RiderInputState): RiderInputState {
@@ -35,6 +37,8 @@ export function copyInput(src: RiderInputState, dst: RiderInputState): RiderInpu
   dst.compression = src.compression;
   dst.pop = src.pop;
   dst.windup = src.windup;
+  if (src.pivot === undefined) delete dst.pivot;
+  else dst.pivot = src.pivot;
   dst.grab = src.grab;
   if (src.assist === undefined) delete dst.assist;
   else dst.assist = src.assist;

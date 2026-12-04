@@ -1,13 +1,12 @@
 import type * as THREE from 'three';
 
 /**
- * Deep-winter snow load for any vertex-coloured standard material: every surface that faces the
- * sky is buried in snow, with a ragged edge so it reads as settled powder rather than paint.
- * `threshold` is how far a face must tilt up before snow holds (0 = any upward face, 1 = flat tops
- * only). Works with instancing; costs one hash and a mix per pixel.
+ * Deep-winter snow load for any vertex-coloured standard material: upward-facing surfaces hold
+ * pillowy settled powder with an organic wind-drifted edge (smooth multi-scale 3D noise instead of
+ * blocky cells) and a faint cool shadow along the snow lip. Works with instancing.
  */
 export function addSnowCap<T extends THREE.MeshStandardMaterial>(mat: T, threshold: number, key: string): T {
-  mat.customProgramCacheKey = () => `snowcap-${key}-${threshold}`;
+  mat.customProgramCacheKey = () => `snowcap-v2-${key}-${threshold}`;
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying float vCapUp;\nvarying vec3 vCapPos;')
@@ -25,16 +24,38 @@ export function addSnowCap<T extends THREE.MeshStandardMaterial>(mat: T, thresho
         }`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vCapUp;\nvarying vec3 vCapPos;')
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        varying float vCapUp;
+        varying vec3 vCapPos;
+        float capHash(vec3 p) {
+          p = fract(p * 0.3183099 + 0.1);
+          p *= 17.0;
+          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+        }
+        float capNoise3(vec3 x) {
+          vec3 i = floor(x), f = fract(x);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(mix(capHash(i), capHash(i + vec3(1, 0, 0)), f.x), mix(capHash(i + vec3(0, 1, 0)), capHash(i + vec3(1, 1, 0)), f.x), f.y),
+            mix(mix(capHash(i + vec3(0, 0, 1)), capHash(i + vec3(1, 0, 1)), f.x), mix(capHash(i + vec3(0, 1, 1)), capHash(i + vec3(1, 1, 1)), f.x), f.y),
+            f.z
+          );
+        }`,
+      )
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         {
-          vec3 capCell = floor(vCapPos * 3.0);
-          float capN = fract(sin(dot(capCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          float capN = capNoise3(vCapPos * 2.1) * 0.65 + capNoise3(vCapPos * 6.7) * 0.35;
           float up = gl_FrontFacing ? vCapUp : -vCapUp;
-          float cap = smoothstep(${threshold.toFixed(2)}, ${(threshold + 0.22).toFixed(2)}, up + (capN - 0.5) * 0.22);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 1.0), cap);
+          float edge = up + (capN - 0.5) * 0.30;
+          float cap = smoothstep(${threshold.toFixed(2)}, ${(threshold + 0.20).toFixed(2)}, edge);
+          // Subtle cool shadow rim right under the overhanging snow lip.
+          float lipShade = smoothstep(${(threshold - 0.08).toFixed(2)}, ${threshold.toFixed(2)}, edge) * (1.0 - cap);
+          diffuseColor.rgb *= 1.0 - lipShade * 0.18;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 1.0), cap);
         }`,
       );
   };

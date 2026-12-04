@@ -47,7 +47,7 @@ export class BodyInput implements InputSource {
   }
 
   /** Call once per XR frame; travelYaw is the board's current direction across the snow. */
-  onFrame(dt: number, travelYaw = this.stance.toeYaw, forwardSign = 1): void {
+  onFrame(dt: number, travelYaw = this.stance.toeYaw, forwardSign = 1, slip = 0, lateralSpeed = 0): void {
     this.mapper.map(this.stance, this.body, this.pose);
     this.bio.map(this.pose, Math.max(1e-3, dt), this.latest);
     const h = this.body.head;
@@ -59,8 +59,17 @@ export class BodyInput implements InputSource {
     const error = wrapAngle(headYaw - travelYaw);
     const magnitude = Math.abs(error);
     const demand = Math.min(1, magnitude / this.headFullTurn);
-    const blend = 1 - Math.exp(-12 * Math.max(0, dt));
-    const target = magnitude < 3 * Math.PI / 180 ? 0 : -Math.sign(error) * demand * Math.sign(forwardSign || 1);
+    const switchSign = Math.sign(forwardSign || 1);
+    let target = magnitude < 3 * Math.PI / 180 ? 0 : -Math.sign(error) * demand * switchSign;
+    // At high cross-board slip, an edge facing into the slide is an edge catch. Blend the gaze
+    // request toward the uphill edge so a rider can recover without taking their eyes off the line.
+    const risk = Math.min(1, Math.max(0, (slip - 12 * Math.PI / 180) / (12 * Math.PI / 180)) * Math.min(1, Math.abs(lateralSpeed) / 1.2));
+    if (risk > 0) {
+      const desiredTotal = this.latest.edge + target;
+      const uphillEdge = -Math.sign(lateralSpeed) * 0.38 * switchSign;
+      target = uphillEdge * risk + desiredTotal * (1 - risk) - this.latest.edge;
+    }
+    const blend = 1 - Math.exp(-(12 + risk * 24) * Math.max(0, dt));
     this.headSteer += (target - this.headSteer) * blend;
     if (!this.freeLook) this.latest.edge = Math.max(-1, Math.min(1, this.latest.edge + this.headSteer));
     if (!this.autoGrab) this.latest.grab = 0;
@@ -78,6 +87,7 @@ export class BodyInput implements InputSource {
     out.foreAft = this.latest.foreAft;
     out.compression = this.latest.compression;
     out.windup = this.latest.windup;
+    out.pivot = 0;
     out.grab = this.autoGrab ? this.latest.grab : 0;
     out.assist = this.assist;
     // Deliver a pop exactly once to the physics, even if several physics steps share one frame.

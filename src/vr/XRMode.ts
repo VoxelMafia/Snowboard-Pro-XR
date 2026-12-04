@@ -8,7 +8,7 @@ import { StanceCalibrator, type StanceSide } from './Stance';
 import { XRRig } from './XRRig';
 import { XRSessionManager } from './XRSessionManager';
 
-type Phase = 'off' | 'side' | 'hold' | 'countdown' | 'riding';
+type Phase = 'off' | 'hold' | 'countdown' | 'riding';
 
 /** What a hand-raise gesture needs: one hand up at eye level, the other clearly lower (or not tracked). */
 type Hand = { x: number; y: number; z: number } | null;
@@ -36,9 +36,6 @@ export class XRMode {
   private readonly diagPanel = new Panel(0.62, 0.36, 720);
   private phase: Phase = 'off';
   private side: StanceSide = 'regular';
-  private sideTimer = 0;
-  private sideTotal = 0;
-  private handsSeen = 0;
   private okTimer = 0;
   private countdown = 0;
   private holdFrames = 0;
@@ -103,9 +100,8 @@ export class XRMode {
 
   private begin(): void {
     this.rig.enter(this.camera, this.hud);
-    this.phase = 'side';
-    this.sideTimer = this.sideTotal = 0;
-    this.handsSeen = 0;
+    this.phase = 'hold';
+    this.side = 'regular';
     this.holdFrames = this.hipFrames = 0;
     this.result = null;
     this.restartRequested = false;
@@ -128,7 +124,7 @@ export class XRMode {
   }
 
   /** Call every XR frame before the game loop advances. */
-  frame(frame: XRFrame, dt: number, travelYaw = this.input.stance.toeYaw, forwardSign = 1): void {
+  frame(frame: XRFrame, dt: number, travelYaw = this.input.stance.toeYaw, forwardSign = 1, slip = 0, lateralSpeed = 0): void {
     this.fpsFrames++;
     this.fpsTime += dt;
     this.fpsWorst = Math.max(this.fpsWorst, dt);
@@ -146,19 +142,6 @@ export class XRMode {
     this.panel.mesh.lookAt(this.rig.dolly.localToWorld(this.headWorld.set(h.x, h.y, h.z)));
     this.updateDiag(dt);
 
-    if (this.phase === 'side') {
-      this.sideTotal += dt;
-      if (body.left || body.right) this.handsSeen += dt;
-      const up = oneHandUp(h.y, body.left, body.right);
-      if (up) {
-        this.sideTimer += dt;
-        if (this.sideTimer > 0.6) { this.side = up === 'left' ? 'regular' : 'goofy'; this.phase = 'hold'; }
-      } else this.sideTimer = 0;
-      // No tracked hands after a few seconds, or no answer for a while: carry on as Regular.
-      if ((this.handsSeen === 0 && this.sideTotal > 3) || this.sideTotal > 15) { this.side = 'regular'; this.phase = 'hold'; }
-      this.panel.show('Which foot leads?', 'Raise your FRONT hand to eye level, like a wave.\nLeft hand = Regular, right hand = Goofy.\n(Regular is picked if you just wait.)');
-      return;
-    }
     if (this.phase === 'hold') {
       this.holdFrames++;
       if (body.hips) this.hipFrames++;
@@ -194,7 +177,7 @@ export class XRMode {
       this.input.autoGrab = this.manager.status.bothTriggersHeld;
       // Head pose is in the XR room frame; transform the game's world heading back through the
       // player-space dolly before comparing the two directions.
-      this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign);
+      this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign, slip, lateralSpeed);
       const s = this.safety.update(this.input.mapper.status.drift, this.input.jumping, h, this.manager.boundary);
       if (s.level === 'pause') { this.paused = true; this.okTimer = 0; }
       else if (this.paused) { this.okTimer += dt; if (this.okTimer > 1) this.paused = false; }

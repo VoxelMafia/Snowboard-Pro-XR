@@ -340,7 +340,18 @@ export class FeaturePlacer implements RailProvider {
     // Freeride faces are wilder: 0 at the band's edges (so neighbours meet seamlessly), 1 at its heart.
     const fb = this.bandOf(l);
     const fw = this.isFreeride(fb) ? Math.cos((Math.PI * (l - fb * BAND)) / BAND) ** 2 : 0;
-    const ridge = (this.ridge(s, l) - 0.45) * (16 + 14 * d) * (1 + 0.3 * fw);
+    const r = this.ridge(s, l);
+    const ridge = (r - 0.45) * (16 + 14 * d) * (1 + 0.3 * fw);
+    // Valley-flank erosion runnels & craggy strata shoulders (purely continuous in (s, l), fading in
+    // across the outer valley flanks so central pistes, bowls and jump landings stay bit-exact).
+    const flankMask = smooth((Math.abs(l) - 420) / 260) * (1 - this.groomed(s, l)) * nat;
+    let erosion = 0;
+    if (flankMask > 0) {
+      const w = this.warp(s, l, this.wp);
+      const runnel = (1 - Math.abs(valueNoise2(this.seed + 81, w[1]! / 24, w[0]! / 180))) ** 1.6;
+      const strataStep = valueNoise2(this.seed + 89, (w[1]! * 0.7 + w[0]! * 0.25) / 30, w[0]! / 210);
+      erosion = ((runnel - 0.42) * (2.8 + 2.2 * d) * smooth((r - 0.30) / 0.35) + strataStep * 1.4 * r * r) * flankMask;
+    }
     // Benches: a gentle sinusoidal step down the fall line, phase-warped across the face.
     const x = s / 230 + 0.35 * valueNoise2(this.seed + 79, s / 600, l / 200);
     // Momentum: a bench may flatten the slope but never tip it uphill (no basins that strand the
@@ -351,7 +362,7 @@ export class FeaturePlacer implements RailProvider {
     const off = 1 - this.groomed(s, l);
     const mid = valueNoise2(this.seed + 53, s * 0.06, l * 0.05) * (0.5 + 1.0 * d) * (1 + 0.8 * fw);
     const small = valueNoise2(this.seed + 57, s * 0.2, l * 0.2) * 0.25;
-    const rest = this.macro(s, l) + (fw > 0 ? this.bowl(s, fb, fw) + this.fluting(s, l, fb) * fw : 0) + ridge * nat + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
+    const rest = this.macro(s, l) + (fw > 0 ? this.bowl(s, fb, fw) + this.fluting(s, l, fb) * fw : 0) + ridge * nat + erosion + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
     return this.summit(s, l) + rest * this.summitFlat(s, l);
   }
 
@@ -445,7 +456,10 @@ export class FeaturePlacer implements RailProvider {
   macro(s: number, l: number): number {
     const a = valueNoise2(this.seed + 91, l / 650, s / 1500);
     const b = valueNoise2(this.seed + 93, l / 260 + 0.5 * a, s / 700);
-    return 26 * a + 8 * b;
+    // Valley-scale secondary spurs & cirque shoulders across the outer flanks.
+    const away = smooth((Math.abs(l) - 420) / 260);
+    const spur = away > 0 ? ((1 - Math.abs(valueNoise2(this.seed + 95, l / 185 + 0.35 * b, s / 520))) - 0.55) * away : 0;
+    return 26 * a + 8 * b + 5.5 * spur;
   }
 
   /** Lateral of the nearest crest (mode 1) or gully floor (mode -1) within `range` of l. */
@@ -1053,7 +1067,7 @@ export class FeaturePlacer implements RailProvider {
   /** Decorate hook for ChunkGenerator: freeride relief plus every feature's heightfield edit. */
   readonly decorate = (chunk: TerrainChunk, gen: ChunkGenerator): void => {
     this.spline = gen.spline;
-    this.terrain = gen;
+    if (!this.terrain || gen.cell <= this.terrain.cell) this.terrain = gen;
     const s0 = chunk.s0, s1 = chunk.s0 + gen.chunkLength;
     const l0 = chunk.l0, l1 = chunk.l0 + gen.width;
     for (let i = 0; i < chunk.ns; i++) {

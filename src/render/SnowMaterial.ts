@@ -3,7 +3,7 @@ import { Rng } from '../core/Rng';
 import { SUN_DIR } from './Environment';
 import type { TrailMap } from './TrailMap';
 
-/** Corduroy groomer bump texture: fine ridges across the lateral axis plus grain. Generated once. */
+/** Corduroy groomer bump texture: fine ridges across the lateral axis plus micro-grain. Generated once. */
 function corduroyTexture(seed: number): THREE.CanvasTexture {
   const size = 256;
   const c = document.createElement('canvas');
@@ -13,11 +13,14 @@ function corduroyTexture(seed: number): THREE.CanvasTexture {
   const rng = new Rng(seed);
   const ridges = 32; // per texture tile across u
   for (let y = 0; y < size; y++) {
+    // Subtle groomer pass seam every 16 ridges (cat track pass edge).
+    const passSeam = y % 128 === 0 ? 0.08 : 0;
     for (let x = 0; x < size; x++) {
       const u = (x / size) * ridges;
-      const ridge = Math.pow(0.5 + 0.5 * Math.cos(u * Math.PI * 2), 3);
-      const grain = rng.next() * 0.35;
-      const v = Math.round((ridge * 0.75 + grain) * 255);
+      const comb = Math.pow(0.5 + 0.5 * Math.cos(u * Math.PI * 2), 2.6);
+      const trackSeam = Math.exp(-Math.pow(((x % 128) - 64) / 3.0, 2)) * 0.14;
+      const grain = rng.next() * 0.30;
+      const v = Math.min(255, Math.round((comb * 0.72 + trackSeam + passSeam + grain) * 255));
       const k = (y * size + x) * 4;
       img.data[k] = img.data[k + 1] = img.data[k + 2] = v;
       img.data[k + 3] = 255;
@@ -31,7 +34,7 @@ function corduroyTexture(seed: number): THREE.CanvasTexture {
   return t;
 }
 
-/** Desktop gets per-pixel detail normals on powder; Quest keeps sparkle + tint only. */
+/** Desktop gets per-pixel multi-scale snow & 3D rock relief normals; Quest keeps sparkle + tint + albedo strata. */
 let snowDetail = true;
 /** Board-track height map shared by every snow material; bind before terrain is built. */
 let trail: TrailMap['uniforms'] | null = null;
@@ -46,7 +49,9 @@ export function setSnowDetail(on: boolean): void {
 const NOISE_GLSL = /* glsl */ `
   varying float vPiste;
   varying float vRock;
+  varying vec2 vRelief; // x = concavity (+gully / -crest), y = wind/ridge exposure [0..1]
   varying vec3 vSnowWorld;
+  varying vec3 vWorldGeoN;
   varying vec2 vSnowSL;
   uniform vec3 uSnowSun;
   #ifdef SNOW_HOLE
@@ -65,21 +70,59 @@ const NOISE_GLSL = /* glsl */ `
   #endif
   float snowHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
   vec3 snowHash3(vec3 p) { return vec3(snowHash(p), snowHash(p + 19.19), snowHash(p + 47.47)); }
-  #define SNOW_DRIFT(p) (snowNoise((p) * vec2(0.24, 0.10)) + 0.5 * snowNoise((p) * vec2(0.6, 0.23) + 3.7) + 0.22 * snowNoise((p) * 1.4 + 9.1))
   float snowNoise(vec2 x) {
     vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
     float a = snowHash(vec3(i, 0.0)), b = snowHash(vec3(i + vec2(1, 0), 0.0));
     float c = snowHash(vec3(i + vec2(0, 1), 0.0)), d = snowHash(vec3(i + vec2(1, 1), 0.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
   }
+  // Rotated multi-scale wind-drift & sastrugi heightfield (avoids grid-axis artifacts).
+  float snowDriftField(vec2 p) {
+    vec2 q = mat2(0.92, 0.39, -0.39, 0.92) * p;
+    float d1 = snowNoise(q * vec2(0.22, 0.085));
+    vec2 q2 = mat2(0.80, -0.60, 0.60, 0.80) * q;
+    float d2 = 1.0 - abs(snowNoise(q2 * vec2(0.58, 0.21) + 3.7) * 2.0 - 1.0);
+    float d3 = snowNoise(p * 1.45 + 9.1);
+    return d1 + 0.48 * d2 * d2 + 0.20 * d3;
+  }
+  // Macro snow pillows, wind-ribs & avalanche sluff flutes visible across mid/far mountain faces.
+  float snowMacroField(vec2 p) {
+    vec2 q = mat2(0.88, 0.47, -0.47, 0.88) * p;
+    float a = snowNoise(q * vec2(0.055, 0.018));
+    float b = 1.0 - abs(snowNoise(q * vec2(0.12, 0.036) + 5.2) * 2.0 - 1.0);
+    return a * 0.65 + b * b * 0.35;
+  }
+  // Lived-in glacier groomer tracks: overlapping ski & snowboard carve arcs sweeping down the fall line + scraped snow clods (Reels 04, 07, 08).
+  float pisteTrackField(vec2 sl, vec2 w) {
+    // sl.x = lateral, sl.y = downhill s (scaled by uv * 4.0 in vertex shader).
+    float waveA = sin(sl.y * 0.28 + 2.1) * 1.6;
+    float waveB = cos(sl.y * 0.19 - 1.4) * 2.3;
+    float g1 = 1.0 - smoothstep(0.0, 0.22, abs(fract((sl.x + waveA) * 0.85) - 0.5));
+    float g2 = 1.0 - smoothstep(0.0, 0.18, abs(fract((sl.x * 1.18 - waveB) * 0.72 + 0.37) - 0.5));
+    float g3 = 1.0 - smoothstep(0.0, 0.15, abs(fract((sl.x * 0.62 + sin(sl.y * 0.41) * 0.9) * 1.35) - 0.5));
+    float clods = snowNoise(w * 5.8) * 0.55 + snowNoise(w * 14.5) * 0.45;
+    float grooves = max(g1, max(g2 * 0.85, g3 * 0.7));
+    return -grooves * 0.55 + grooves * smoothstep(0.58, 0.88, clods) * 0.38 + (clods - 0.5) * 0.16;
+  }
+  // True 3D stratified alpine rock relief (no vertical cliff stretching).
+  float rockRelief3D(vec3 rp) {
+    float dip = dot(rp.xz, vec2(0.62, 0.78)) * 0.34 + rp.y;
+    float strike = dot(rp.xz, vec2(-0.78, 0.62));
+    float strata = snowNoise(vec2(dip * 1.05, strike * 0.16));
+    float ledges = snowNoise(vec2(dip * 3.4 + strata * 1.8, strike * 0.45));
+    float joints = 1.0 - abs(snowNoise(vec2(strike * 0.85 + strata * 0.9, rp.y * 0.38)) * 2.0 - 1.0);
+    float crags = snowNoise(vec2(strike * 2.4 + rp.x * 1.3, rp.y * 1.9 + rp.z * 0.9));
+    return strata * 0.38 + ledges * 0.28 + joints * joints * 0.42 + crags * 0.22;
+  }
 `;
 
 /**
- * Snow: MeshStandardMaterial plus
- * - corduroy bump masked per vertex (aPiste = 1 groomed, 0 powder),
- * - wind-ripple detail normals on powder (desktop only),
- * - sun glints: sparse micro-facets that flash when they mirror the sun, only in direct light,
- * - cool blue shade and a faint subsurface lift at grazing angles, so shadows read as snow, not grey.
+ * Alpine snow & stratified rock material:
+ * - corduroy bump masked per vertex (aPiste = 1 groomed, 0 off-piste),
+ * - true 3D stratified granite/gneiss cliffs with fracture dihedrals, snow-filled ledges & scree aprons,
+ * - multi-scale sastrugi, wind-drifts & macro avalanche fluting from 5 cm to 1.5 km,
+ * - wind-glazed alpine ice sheen on exposed crests vs warm subsurface scatter on sheltered powder,
+ * - dual-tier crystal sun glints.
  */
 /** `hole` (sMin, sMax, lMin, lMax in slope coordinates): pixels inside are not drawn. A coarse far ring uses it to cut out the patch the fine near ring covers. */
 export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.MeshStandardMaterial {
@@ -88,12 +131,12 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
     roughness: 0.78,
     metalness: 0,
     bumpMap: corduroyTexture(seed),
-    bumpScale: 0.6,
+    bumpScale: 0.65,
     vertexColors: true,
   });
   const detail = snowDetail;
   const trails = trail !== null;
-  mat.customProgramCacheKey = () => `snow-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `snow-v2-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? 1 : 0}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnowSun = { value: SUN_DIR };
     if (hole) {
@@ -107,10 +150,13 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
     }
     if (detail) shader.defines = { ...(shader.defines ?? {}), SNOW_DETAIL: '' };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aPiste;\nattribute float aRock;\nvarying float vPiste;\nvarying float vRock;\nvarying vec3 vSnowWorld;\nvarying vec2 vSnowSL;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\nvarying float vPiste;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;',
+      )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvPiste = aPiste;\nvRock = aRock;\nvSnowSL = uv * 4.0;\nvSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+        '#include <begin_vertex>\nvPiste = aPiste;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\nvSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldGeoN = normalize(mat3(modelMatrix) * objectNormal);',
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
@@ -121,20 +167,63 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
-        // Granite where the face is too steep to hold snow: tilted strata, fractured crags, and a
-        // ragged snow line with snow left in the cracks.
         #ifdef SNOW_HOLE
         if (vSnowSL.y > uSnowHole.x && vSnowSL.y < uSnowHole.y && vSnowSL.x > uSnowHole.z && vSnowSL.x < uSnowHole.w) discard;
         #endif
         float rockAmt = 0.0;
         float rockCrag = 0.5;
-        if (vRock > 0.001) {
+        float rockStrata = 0.5;
+        float rockCrevice = 0.0;
+        float screeAmt = 0.0;
+        float iceGlaze = smoothstep(0.66, 0.94, vRelief.y) * (1.0 - vPiste) * clamp(-vRelief.x * 0.6 + 0.65, 0.0, 1.0);
+
+        // Frost-shattered scree / talus grit below cliffs and along wind-stripped rocky ribs.
+        if (vRock > 0.001 || vRelief.y > 0.72) {
           vec3 rp = vSnowWorld;
-          float strata = snowNoise(vec2(dot(rp.xz, vec2(0.6, 0.8)) * 0.12 + rp.y * 0.1, rp.y * 0.9 + dot(rp.xz, vec2(-0.8, 0.6)) * 0.2));
-          rockCrag = snowNoise(rp.xz * 0.55 + strata * 1.5) * 0.5 + snowNoise(rp.xz * 2.3 + rp.y * 1.1) * 0.3 + snowNoise(rp.xz * 8.1 + rp.y * 6.3) * 0.2;
-          rockAmt = smoothstep(0.38, 0.62, vRock + (rockCrag - 0.5) * 0.7);
-          vec3 granite = mix(vec3(0.05, 0.047, 0.05), vec3(0.19, 0.175, 0.165), smoothstep(0.2, 0.8, rockCrag)) * (0.45 + 0.9 * strata);
+          float dip = dot(rp.xz, vec2(0.62, 0.78)) * 0.34 + rp.y;
+          float strike = dot(rp.xz, vec2(-0.78, 0.62));
+          rockStrata = snowNoise(vec2(dip * 1.05, strike * 0.16));
+          float ledges = snowNoise(vec2(dip * 3.4 + rockStrata * 1.8, strike * 0.45));
+          float joints = 1.0 - abs(snowNoise(vec2(strike * 0.85 + rockStrata * 0.9, rp.y * 0.38)) * 2.0 - 1.0);
+          float micro = snowNoise(vec2(strike * 6.5 + rp.x * 3.1, rp.y * 5.8 + rp.z * 2.7));
+          rockCrag = ledges * 0.42 + joints * joints * 0.36 + micro * 0.22;
+          rockCrevice = smoothstep(0.55, 0.92, 1.0 - joints);
+
+          // Snow clings in concave chutes (vRelief.x > 0) and on horizontal strata micro-ledges,
+          // while convex rock ribs and steep faces shed down to bare stratified stone.
+          float ledgeSnow = smoothstep(0.66, 0.88, ledges) * 0.26 * smoothstep(0.25, 0.68, vWorldGeoN.y);
+          float rockSignal = vRock + (rockCrag - 0.48) * 0.62 - ledgeSnow - clamp(vRelief.x, -0.35, 0.45) * 0.24;
+          rockAmt = smoothstep(0.34, 0.58, rockSignal);
+
+          // Loose dark scree stones scattered along the snow-rock apron and wind-scoured crests.
+          float pebble = snowNoise(rp.xz * 4.2 + rp.y * 1.3) * 0.65 + micro * 0.35;
+          float apron = smoothstep(0.03, 0.36, vRock) * (1.0 - rockAmt) + smoothstep(0.84, 0.98, vRelief.y) * 0.35 * (1.0 - vPiste);
+          screeAmt = smoothstep(0.68, 0.86, pebble) * clamp(apron, 0.0, 1.0);
+
+          // Stratified alpine rock palette: dark wet gneiss in fissures, cold blue-slate, warm iron-stained feldspar & quartz flecks.
+          vec3 darkSlate = vec3(0.036, 0.039, 0.047);
+          vec3 coldGranite = vec3(0.145, 0.152, 0.168);
+          vec3 warmOchre = vec3(0.235, 0.192, 0.156);
+          vec3 granite = mix(darkSlate, coldGranite, smoothstep(0.18, 0.78, rockCrag));
+          granite = mix(granite, warmOchre, smoothstep(0.48, 0.86, rockStrata) * 0.62);
+          granite *= (0.52 + 0.78 * ledges) * (1.0 - 0.38 * rockCrevice);
+          granite += vec3(0.06, 0.062, 0.065) * smoothstep(0.78, 0.95, micro) * (1.0 - rockCrevice); // quartz mineral flecks
+
+          diffuseColor.rgb = mix(diffuseColor.rgb, granite * 0.92, screeAmt * 0.82);
           diffuseColor.rgb = mix(diffuseColor.rgb, granite, rockAmt);
+        }
+        // Wind-glazed alpine crust / blue ice tint on exposed ridges.
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.89, 0.95, 1.03), iceGlaze * (1.0 - rockAmt) * 0.55);`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        /* glsl */ `#include <roughnessmap_fragment>
+        {
+          // Physical roughness: velvety powder (0.86), packed corduroy (0.68), wind-glazed ice (0.34), crystalline rock facets (0.56..0.92).
+          float snowRough = mix(0.85, 0.68, vPiste);
+          snowRough = mix(snowRough, 0.34, iceGlaze);
+          float rockRough = mix(0.58, 0.93, rockCrevice * 0.65 + (1.0 - rockCrag) * 0.35);
+          roughnessFactor = mix(snowRough, rockRough, max(rockAmt, screeAmt * 0.6));
         }`,
       )
       .replace(
@@ -144,34 +233,84 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
         #ifdef SNOW_TRAILS
         {
           // Board tracks: groove depth up to ~45 cm in deep powder, a few cm on corduroy.
-          float depthM = mix(0.55, 0.05, vPiste);
+          float depthM = mix(0.55, 0.05, vPiste) * (1.0 - rockAmt);
           float e = uTrailSize / 512.0;
           float h0 = trailH(vSnowWorld.xz);
           float hx = trailH(vSnowWorld.xz + vec2(e, 0.0));
           float hz = trailH(vSnowWorld.xz + vec2(0.0, e));
           vec3 gw = vec3(hx - h0, 0.0, hz - h0) / e * depthM;
           normal = normalize(normal - (viewMatrix * vec4(gw, 0.0)).xyz);
-          trailCut = max(-h0, 0.0) * mix(1.0, 0.4, vPiste);
+          trailCut = max(-h0, 0.0) * mix(1.0, 0.4, vPiste) * (1.0 - rockAmt);
         }
         #endif
         #ifdef SNOW_DETAIL
         {
-          // Wind ripples + fine grain on powder, faded out with distance to avoid shimmer.
           vec2 w = vSnowWorld.xz;
-          float fade = (1.0 - vPiste) * (1.0 - smoothstep(15.0, 60.0, length(cameraPosition - vSnowWorld)));
-          float e = 0.05;
-          float r0 = snowNoise(w * vec2(0.9, 3.2)) + 0.35 * snowNoise(w * 9.0);
-          float rx = snowNoise((w + vec2(e, 0.0)) * vec2(0.9, 3.2)) + 0.35 * snowNoise((w + vec2(e, 0.0)) * 9.0);
-          float rz = snowNoise((w + vec2(0.0, e)) * vec2(0.9, 3.2)) + 0.35 * snowNoise((w + vec2(0.0, e)) * 9.0);
-          vec3 gw = vec3(rx - r0, 0.0, rz - r0) / e * 0.10 * fade;
-          // Wind drifts: soft dunes a few metres across, laid across the wind. The low sun rakes them.
           float camD = length(cameraPosition - vSnowWorld);
-          float e2 = 0.4;
-          float d0 = SNOW_DRIFT(w), dx = SNOW_DRIFT(w + vec2(e2, 0.0)), dz = SNOW_DRIFT(w + vec2(0.0, e2));
-          gw += vec3(dx - d0, 0.0, dz - d0) / e2 * mix(0.5, 0.07, vPiste) * (1.0 - smoothstep(150.0, 450.0, camD));
+          float snowMask = 1.0 - rockAmt;
+
+          // 1. Fine powder grain & wind ripples (0..65 m).
+          float fadeNear = (1.0 - vPiste) * snowMask * (1.0 - smoothstep(16.0, 68.0, camD));
+          vec3 gw = vec3(0.0);
+          if (fadeNear > 0.005) {
+            float e = 0.05;
+            vec2 wr = mat2(0.94, 0.34, -0.34, 0.94) * w;
+            float r0 = snowNoise(wr * vec2(0.95, 3.3)) + 0.38 * snowNoise(w * 9.5);
+            float rx = snowNoise((wr + vec2(0.94 * e, -0.34 * e)) * vec2(0.95, 3.3)) + 0.38 * snowNoise((w + vec2(e, 0.0)) * 9.5);
+            float rz = snowNoise((wr + vec2(0.34 * e, 0.94 * e)) * vec2(0.95, 3.3)) + 0.38 * snowNoise((w + vec2(0.0, e)) * 9.5);
+            gw += vec3(rx - r0, 0.0, rz - r0) / e * 0.115 * fadeNear;
+          }
+
+          // 1b. Crisscrossing ski/board carve grooves & crumbly snow clods on groomed pistes (0..52 m).
+          float fadePiste = vPiste * snowMask * (1.0 - smoothstep(14.0, 52.0, camD));
+          if (fadePiste > 0.01) {
+            float ep = 0.06;
+            float p0 = pisteTrackField(vSnowSL, w);
+            float px = pisteTrackField(vSnowSL + vec2(ep * 0.25, 0.0), w + vec2(ep, 0.0));
+            float pz = pisteTrackField(vSnowSL + vec2(0.0, ep * 0.25), w + vec2(0.0, ep));
+            gw += vec3(px - p0, 0.0, pz - p0) / ep * 0.075 * fadePiste;
+          }
+
+          // 2. Mid-scale wind-sculpted sastrugi & snow dunes (0..480 m), sharper on wind-scoured ridges.
+          float fadeMid = snowMask * (1.0 - smoothstep(160.0, 480.0, camD));
+          if (fadeMid > 0.005) {
+            float e2 = 0.42;
+            float d0 = snowDriftField(w);
+            float dx = snowDriftField(w + vec2(e2, 0.0));
+            float dz = snowDriftField(w + vec2(0.0, e2));
+            float strength = mix(0.48 + 0.28 * vRelief.y, 0.06, vPiste);
+            gw += vec3(dx - d0, 0.0, dz - d0) / e2 * strength * fadeMid;
+          }
+
+          // 3. Macro snow pillows & avalanche sluff fluting on mid/far mountain faces (25..1700 m).
+          float fadeFar = snowMask * (1.0 - vPiste) * smoothstep(18.0, 95.0, camD) * (1.0 - smoothstep(900.0, 1800.0, camD));
+          if (fadeFar > 0.005) {
+            float e3 = 2.4;
+            float m0 = snowMacroField(w);
+            float mx = snowMacroField(w + vec2(e3, 0.0));
+            float mz = snowMacroField(w + vec2(0.0, e3));
+            gw += vec3(mx - m0, 0.0, mz - m0) / e3 * 2.1 * fadeFar;
+          }
+
+          // 4. True 3D chiseled rock relief on cliffs & outcrops (never stretches vertically, visible near & mid-far).
+          float rockFade = max(rockAmt, screeAmt * 0.5) * (1.0 - smoothstep(180.0, 650.0, camD));
+          if (rockFade > 0.005) {
+            float er = mix(0.14, 0.65, smoothstep(20.0, 260.0, camD));
+            vec3 rp = vSnowWorld;
+            float h0 = rockRelief3D(rp);
+            vec3 rg = vec3(
+              rockRelief3D(rp + vec3(er, 0.0, 0.0)) - h0,
+              rockRelief3D(rp + vec3(0.0, er, 0.0)) - h0,
+              rockRelief3D(rp + vec3(0.0, 0.0, er)) - h0
+            ) / er;
+            // Project gradient onto the surface tangent plane so steep rock faces get crisp 3D ledges & dihedrals.
+            rg -= vWorldGeoN * dot(rg, vWorldGeoN);
+            gw += rg * 0.85 * rockFade;
+          }
+
           normal = normalize(normal - (viewMatrix * vec4(gw, 0.0)).xyz);
-          // Rock relief: facets follow the crag pattern (screen-space, fades with distance).
-          normal = normalize(normal - vec3(dFdx(rockCrag), dFdy(rockCrag), 0.0) * rockAmt * 3.5 * (1.0 - smoothstep(40.0, 140.0, camD)));
+          // Extra crisp micro-facet bevels on nearby rock crags.
+          normal = normalize(normal - vec3(dFdx(rockCrag), dFdy(rockCrag), 0.0) * rockAmt * 2.8 * (1.0 - smoothstep(35.0, 120.0, camD)));
         }
         #endif`,
       )
@@ -180,35 +319,43 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
         /* glsl */ `{
           vec3 V = normalize(cameraPosition - vSnowWorld);
           vec3 Nw = inverseTransformDirection(normal, viewMatrix);
+          float ndv = max(dot(Nw, V), 0.0);
           // How much direct sun reaches this pixel (falls to 0 in cast shadows).
           float sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)));
-          // Shade: cool the ambient-only areas toward sky blue, lift grazing edges (subsurface-ish).
-          outgoingLight *= mix(vec3(0.97, 0.98, 1.02), vec3(1.0), sunlit);
-          float fres = pow(1.0 - max(dot(Nw, V), 0.0), 4.0);
-          outgoingLight += vec3(0.05, 0.09, 0.14) * fres * (1.0 - 0.5 * sunlit);
-          // Fluffy powder: light scatters inside the top layer, so it glows gold when you look toward the
-          // low sun and has a soft velvet sheen at grazing angles (corduroy is packed and does neither).
-          float fluff = (1.0 - vPiste) * (1.0 - rockAmt);
+          // Shade: cool the ambient-only snow toward crisp alpine sky blue, lift grazing edges (subsurface).
+          outgoingLight *= mix(vec3(0.94, 0.97, 1.04), vec3(1.0), sunlit);
+          float fres = pow(1.0 - ndv, 4.0);
+          outgoingLight += vec3(0.045, 0.085, 0.145) * fres * (1.0 - 0.5 * sunlit) * (1.0 - rockAmt * 0.7);
+          // Fluffy powder: light scatters inside the top layer, glowing warm gold toward the low sun
+          // with a soft velvet rim at grazing angles (corduroy and bare rock stay crisp).
+          float fluff = (1.0 - vPiste) * (1.0 - rockAmt) * (1.0 - iceGlaze * 0.65);
           float toSun = pow(max(dot(-V, uSnowSun), 0.0), 3.0);
-          outgoingLight += vec3(1.0, 0.74, 0.42) * toSun * sunlit * (0.10 + 0.22 * fluff) * (0.35 + 0.65 * (1.0 - max(dot(Nw, V), 0.0)));
-          outgoingLight += vec3(0.10, 0.11, 0.13) * fluff * pow(1.0 - max(dot(Nw, V), 0.0), 2.0) * sunlit;
-          // Inside a groove: compacted, slightly shaded snow (sky occluded by the walls).
-          outgoingLight *= mix(vec3(1.0), vec3(0.82, 0.87, 0.96), trailCut);
-          // Wind: the prevailing wind blows from +x. Windward faces are scoured to hard, glazed snow
-          // (cooler, a sheen at grazing angles); lee faces hold soft wind-loaded powder.
-          float windward = smoothstep(0.05, 0.35, dot(Nw.xz, vec2(1.0, 0.15))) * (1.0 - vPiste);
-          outgoingLight *= mix(vec3(1.0), vec3(0.93, 0.97, 1.04), windward);
-          outgoingLight += vec3(0.10, 0.12, 0.14) * windward * pow(1.0 - max(dot(Nw, V), 0.0), 3.0) * sunlit;
-          // Glints: ~6 cm cells, a few percent hold a randomly tilted ice facet.
+          outgoingLight += vec3(1.0, 0.74, 0.42) * toSun * sunlit * (0.09 + 0.23 * fluff) * (0.35 + 0.65 * (1.0 - ndv));
+          outgoingLight += vec3(0.09, 0.105, 0.13) * fluff * pow(1.0 - ndv, 2.0) * sunlit;
+          // Inside a board track groove: compacted, sky-occluded cool snow.
+          outgoingLight *= mix(vec3(1.0), vec3(0.80, 0.86, 0.96), trailCut);
+          // Prevailing wind & exposed crests: hard wind-glazed snow / alpine ice catches a crisp specular rim.
+          float windward = max(iceGlaze, smoothstep(0.05, 0.35, dot(Nw.xz, vec2(1.0, 0.15))) * (1.0 - vPiste)) * (1.0 - rockAmt);
+          outgoingLight *= mix(vec3(1.0), vec3(0.93, 0.97, 1.04), windward * 0.85);
+          outgoingLight += vec3(0.12, 0.145, 0.18) * windward * pow(1.0 - ndv, 3.2) * sunlit;
+
+          // Dual-tier snow crystal glints: razor-sharp diamond facets up close + soft sun-crust shimmer at mid-range.
+          float dist = length(cameraPosition - vSnowWorld);
+          vec3 H = normalize(uSnowSun + V);
           vec3 cell = floor(vSnowWorld * 16.0);
           vec3 h = snowHash3(cell);
-          float dist = length(cameraPosition - vSnowWorld);
-          float density = mix(0.965, 0.90, 1.0 - vPiste); // powder glitters more than corduroy
+          float density = mix(0.965, 0.895, 1.0 - vPiste);
           vec3 facet = normalize(Nw + (h - 0.5) * 0.9);
-          vec3 H = normalize(uSnowSun + V);
-          float g = pow(max(dot(facet, H), 0.0), 600.0) * step(density, snowHash(cell + 7.7));
-          g *= sunlit * (1.0 - smoothstep(14.0, 60.0, dist)) * (1.0 - rockAmt);
-          outgoingLight += vec3(1.0, 0.95, 0.85) * g * 6.0;
+          float gNear = pow(max(dot(facet, H), 0.0), 620.0) * step(density, snowHash(cell + 7.7));
+          gNear *= sunlit * (1.0 - smoothstep(14.0, 58.0, dist)) * (1.0 - rockAmt);
+
+          vec3 coarseCell = floor(vSnowWorld * 3.5);
+          vec3 hc = snowHash3(coarseCell);
+          vec3 coarseFacet = normalize(Nw + (hc - 0.5) * 0.45);
+          float gMid = pow(max(dot(coarseFacet, H), 0.0), 220.0) * step(0.93, snowHash(coarseCell + 3.1));
+          gMid *= sunlit * smoothstep(10.0, 28.0, dist) * (1.0 - smoothstep(55.0, 145.0, dist)) * (1.0 - rockAmt);
+
+          outgoingLight += vec3(1.0, 0.95, 0.86) * (gNear * 6.0 + gMid * 2.2);
         }
         #include <opaque_fragment>`,
       );

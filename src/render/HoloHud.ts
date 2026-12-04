@@ -19,22 +19,29 @@ export interface HudData {
  * Small translucent cyan/magenta holo panel that floats by the left hand. Canvas-drawn and
  * re-uploaded at a low fixed rate (10 Hz) to stay cheap on Quest.
  */
+const hasDOM = typeof document !== 'undefined';
+
 export class HoloHud {
   readonly mesh: THREE.Mesh;
-  private readonly ctx: CanvasRenderingContext2D;
-  private readonly tex: THREE.CanvasTexture;
+  private readonly ctx: CanvasRenderingContext2D | null;
+  private readonly tex: THREE.CanvasTexture | null;
   private acc = 0;
   private flicker = 0;
   /** Draw the edge/speed/flow panel (debug). */
   showStats = typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug');
 
   constructor() {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 300;
-    this.ctx = c.getContext('2d')!;
-    this.tex = new THREE.CanvasTexture(c);
-    this.tex.colorSpace = THREE.SRGBColorSpace;
+    if (hasDOM) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 300;
+      this.ctx = c.getContext('2d')!;
+      this.tex = new THREE.CanvasTexture(c);
+      this.tex.colorSpace = THREE.SRGBColorSpace;
+    } else {
+      this.ctx = null;
+      this.tex = null;
+    }
     const mat = new THREE.MeshBasicMaterial({
       map: this.tex,
       transparent: true,
@@ -45,12 +52,17 @@ export class HoloHud {
     });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.117), mat);
     this.mesh.renderOrder = 10;
-    const c2 = document.createElement('canvas');
-    c2.width = 512;
-    c2.height = 128;
-    this.ctx2 = c2.getContext('2d')!;
-    this.tex2 = new THREE.CanvasTexture(c2);
-    this.tex2.colorSpace = THREE.SRGBColorSpace;
+    if (hasDOM) {
+      const c2 = document.createElement('canvas');
+      c2.width = 512;
+      c2.height = 128;
+      this.ctx2 = c2.getContext('2d')!;
+      this.tex2 = new THREE.CanvasTexture(c2);
+      this.tex2.colorSpace = THREE.SRGBColorSpace;
+    } else {
+      this.ctx2 = null;
+      this.tex2 = null;
+    }
     this.callout = new THREE.Mesh(
       new THREE.PlaneGeometry(0.2, 0.05),
       new THREE.MeshBasicMaterial({ map: this.tex2, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false }),
@@ -60,8 +72,8 @@ export class HoloHud {
     this.mesh.add(this.callout);
   }
 
-  private readonly ctx2: CanvasRenderingContext2D;
-  private readonly tex2: THREE.CanvasTexture;
+  private readonly ctx2: CanvasRenderingContext2D | null;
+  private readonly tex2: THREE.CanvasTexture | null;
   private readonly callout: THREE.Mesh;
   private lastCallout = '';
 
@@ -77,7 +89,7 @@ export class HoloHud {
     this.callout.scale.setScalar(pop);
     if (key === this.lastCallout) return;
     this.lastCallout = key;
-    if (!show) return;
+    if (!show || !this.ctx2 || !this.tex2) return;
     const g = this.ctx2;
     g.clearRect(0, 0, 512, 128);
     const bail = d.verdict === 'BAIL';
@@ -99,7 +111,7 @@ export class HoloHud {
     this.drawCallout(d);
     const panel = this.mesh.material as THREE.MeshBasicMaterial;
     panel.visible = this.showStats; // the callout is a child, so it still renders
-    if (this.acc < 0.1 || !this.showStats) return;
+    if (this.acc < 0.1 || !this.showStats || !this.ctx || !this.tex) return;
     this.acc = 0;
     const g = this.ctx;
     const W = 512, H = 300;

@@ -72,19 +72,25 @@ export class SnowSpray {
   }
 
   /**
-   * Carve spray. `out` points away from the turn (the side the snow is thrown to), `fwd` along
-   * travel; strength 0..1 scales with edge angle and speed.
+   * Carve & skid-check spray. `out` points away from the turn (the side the snow is thrown to), `fwd` along
+   * board nose; strength 0..1 scales with edge load/skid and speed.
+   * - Clean rail carves (`slip` near 0) jet a focused crystalline rooster-tail off the rear effective edge.
+   * - Sideways speed checks (`slip` -> 1, as in 01_drop_in & 05_chopped_still_sending) throw a wide curtain across the downhill edge.
    */
-  carve(at: THREE.Vector3, out: THREE.Vector3, fwd: THREE.Vector3, speed: number, strength: number, dt: number, powder = 0): void {
-    this.carry += strength * (320 + powder * 620) * dt;
+  carve(at: THREE.Vector3, out: THREE.Vector3, fwd: THREE.Vector3, speed: number, strength: number, dt: number, powder = 0, slip = 0): void {
+    const skid = Math.min(1, Math.max(0, slip));
+    this.carry += strength * (340 + powder * 620 + skid * 280) * dt;
     while (this.carry >= 1) {
       this.carry -= 1;
-      const along = (Math.random() - 0.5) * 1.2;
-      const s = 1.5 + Math.random() * (2.5 + powder * 2) + speed * 0.12;
+      // Rail carve concentrates behind center (-0.75..-0.15); brake skid spans the full effective edge (-0.65..+0.65).
+      const along = skid > 0.35 ? (Math.random() - 0.5) * 1.3 : -0.76 + Math.random() * 0.65;
+      const s = 1.6 + Math.random() * (2.6 + powder * 2.1 + skid * 1.8) + speed * (0.13 + skid * 0.08);
+      const vy = (1.1 + skid * 0.9) + Math.random() * (2.2 + skid * 1.4) * strength;
+      const carryFwd = speed * (0.35 - skid * 0.15);
       this.spawn(
         at.x + fwd.x * along, at.y + 0.05, at.z + fwd.z * along,
-        out.x * s + fwd.x * speed * 0.35, 1.2 + Math.random() * 2.2 * strength, out.z * s + fwd.z * speed * 0.35,
-        0.06 + Math.random() * (0.09 + powder * 0.2),
+        out.x * s + fwd.x * carryFwd, vy, out.z * s + fwd.z * carryFwd,
+        0.055 + Math.random() * (0.085 + powder * 0.2 + skid * 0.06),
       );
     }
   }

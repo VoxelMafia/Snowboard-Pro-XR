@@ -80,12 +80,12 @@ export interface PhysicsConfig {
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
   gravity: 9.81,
-  sidecutRadius: 7.5,
+  sidecutRadius: 9.3,
   maxEdgeAngle: 60 * DEG,
   edgeRate: 4,
   flatEdge: 2 * DEG,
   carveSlip: 6 * DEG,
-  gripBase: 0.35,
+  gripBase: 0.5,
   drag: 0.003,
   ollieHeight: 0.6,
   catchLateralSpeed: 1.2,
@@ -475,7 +475,8 @@ export class SnowboardPhysics {
     this.projectOnPlane(s.velocity, n);
 
     // Pivot: upper-body counter-rotation twists the board on the snow (how riders speed-check).
-    if (input.windup !== 0) s.forward.applyAxisAngle(n, -input.windup * c.pivotRate * dt);
+    const pivot = input.pivot ?? input.windup;
+    if (pivot !== 0) s.forward.applyAxisAngle(n, -pivot * c.pivotRate * dt);
     this.toe.crossVectors(s.forward, n).normalize();
 
     // Never stuck: almost stopped on a slope, the rider lets the leading end swing down the fall
@@ -519,7 +520,7 @@ export class SnowboardPhysics {
     // trough it bites), eases as the rider tips, and a tail-weighted board holds the end of a turn.
     // A low stance (knees bent, mass close to the board) holds an edge better than standing tall.
     const low = Math.max(0, Math.min(1, input.compression));
-    const gripLoad = Math.max(0.6, Math.min(1.4, body.load)) * (1 - 0.4 * body.tipping) * (1 + 0.15 * Math.max(0, -lead)) * (0.94 + 0.16 * low);
+    const gripLoad = Math.max(0.6, Math.min(1.4, body.load)) * (1 - 0.4 * body.tipping) * (1 + 0.15 * Math.max(0, -lead)) * (0.82 + 0.4 * low);
     const catching = this.sink < 0.05 && Math.abs(vl) > c.catchLateralSpeed && slip > 20 * DEG && s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance;
     if (catching) {
       // Chatter: the wrong edge skips across the snow, bleeding sideways speed (and some speed).
@@ -641,9 +642,12 @@ export class SnowboardPhysics {
     const gap = s.position.y - this.gs.height;
     // Leave the snow when the surface curves away faster than gravity can hold us (v^2 * kappa > g_n),
     // or at a sharp lip where the new surface drops below our path.
-    const flyOff = -kappa * speed * speed > gn && speed > 4;
+    // Let the legs and flex soak ordinary groomer ripple; release only on a real lip or a
+    // genuinely sharp convex transition, instead of hopping at every sampled normal change.
+    const groomer = this.gs.surface === 'groomer';
+    const flyOff = -kappa * speed * speed > gn * (groomer ? 3 : 1.35) && speed > 4;
     // A ledge whose drop exceeds what one step of travel could follow always launches.
-    const ledge = gap > 0.3 + speed * dt * 0.5;
+    const ledge = gap > (groomer ? 1.6 : 0.45) + speed * dt * 0.7;
     if ((gap > -0.005 && s.velocity.dot(this.gs.normal) > 0.25) || (flyOff && gap > 0) || ledge) {
       this.leaveGround(input, true);
       // Legs off the lip: extending through it adds pop, sucking the knees up keeps the board low.
@@ -738,6 +742,14 @@ export class SnowboardPhysics {
     this.wobble = this.body.tipping;
 
     s.velocity.y -= c.gravity * dt;
+    // A compact tuck has lower drag, but the rider and board still lose speed to air. Without
+    // this term repeated terrain hops become gravity-only free-fall and reach impossible speeds.
+    const airSpeed = s.velocity.length();
+    // At ordinary jump speeds preserve the measured pop/flight arc. Aero drag ramps in above
+    // 18 m/s, where a full rider+board silhouette noticeably slows a tuck or broad glide.
+    const airDrag = Math.max(0, 0.012 * (airSpeed * airSpeed - 18 * 18));
+    if (s.airTime > dt * 1.1 && airSpeed > 0 && airDrag > 0)
+      s.velocity.multiplyScalar(Math.max(0, 1 - airDrag * dt / airSpeed));
     s.position.addScaledVector(s.velocity, dt);
     this.ground.sample(s.position.x, s.position.z, this.gs);
     if (s.position.y <= this.gs.height) this.touchDown(input);

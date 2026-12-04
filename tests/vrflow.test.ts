@@ -41,19 +41,17 @@ describe('VR session flow (no headset, no keyboard)', () => {
     expect(oneHandUp(1.7, hand(1.2), hand(0.9))).toBeNull();
   });
 
-  it('calibrates by raising the front hand and holding still, then rides', () => {
+  it('calibrates automatically while standing still, counts down, then rides', () => {
     const s = session();
     s.body.left = hand(0.9); s.body.right = hand(0.9);
     s.run(1);
-    expect(s.text().last).toMatch(/Which foot leads/);
-    s.body.right = hand(1.7); // right hand = goofy
-    s.run(1);
-    expect(s.text().last).toMatch(/Stance: Goofy/);
-    s.body.right = hand(0.9);
-    s.run(2.2);
+    expect(s.text().last).toMatch(/Stance: Regular/);
+    s.run(1.1);
+    expect(s.text().last).toMatch(/Starting in 3/);
+    s.run(3.2);
     expect(s.xr.riding).toBe(true);
     expect(s.ready()).toBe(1);
-    expect(s.xr.input.stance.side).toBe('goofy');
+    expect(s.xr.input.stance.side).toBe('regular');
     expect(s.xr.input.stance.headHeight).toBeCloseTo(1.7, 6);
   });
 
@@ -65,8 +63,6 @@ describe('VR session flow (no headset, no keyboard)', () => {
     const idle = session();
     idle.body.left = hand(0.9); idle.body.right = hand(0.9);
     idle.run(14);
-    expect(idle.xr.riding).toBe(false);
-    idle.run(1.2 + 2.2);
     expect(idle.xr.riding).toBe(true);
   });
 

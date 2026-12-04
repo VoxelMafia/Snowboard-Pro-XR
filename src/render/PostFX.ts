@@ -29,8 +29,10 @@ const GradeShader = {
       float vis = smoothstep(0.75, 0.98, dot(texture2D(tDiffuse, sv).rgb, vec3(0.333))) * uSunUV.z * edge;
       vec2 d = (vUv - uSunUV.xy) * vec2(uAspect, 1.0);
       float r = length(d);
-      float veil = exp(-r * 3.4) * 0.20 + exp(-r * 11.0) * 0.28;
-      c += vec3(1.0, 0.86, 0.66) * veil * vis * (1.0 - c * 0.6);
+      // Action-cam sun veil + crisp vertical optical sun streak (seen in Reels 05 & 13_into_the_trees).
+      float streak = exp(-abs(d.x) * 46.0) * exp(-abs(d.y) * 2.8) * 0.15;
+      float veil = exp(-r * 3.4) * 0.20 + exp(-r * 11.0) * 0.28 + streak;
+      c += vec3(1.0, 0.87, 0.68) * veil * vis * (1.0 - c * 0.6);
       // Split tone: cool shadows, warm highlights.
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c *= mix(vec3(0.95, 0.99, 1.07), vec3(1.035, 1.0, 0.955), smoothstep(0.15, 0.85, l));

@@ -27,21 +27,25 @@ export class Snowfall {
         varying vec3 vTint;
         void main() {
           vec3 s = position;
-          float speed = 0.6 + s.y * 0.6;
+          // Bluebird alpine diamond dust & wind-whipped ridge spindrift (Reels 04, 08, 14):
+          // fine ice crystals drift laterally on mountain gusts rather than heavy vertical snowballs.
+          float fall = 0.28 + s.y * 0.36;
+          float gust = 1.35 + s.z * 1.15;
           vec3 p = s * uBox;
-          p.y -= uTime * speed;
-          p.x += sin(uTime * 0.7 + s.z * 40.0) * 0.4 + uTime * 0.25;
-          p.z += cos(uTime * 0.5 + s.x * 40.0) * 0.3;
+          p.y -= uTime * fall + cos(uTime * 0.9 + s.x * 31.0) * 0.18;
+          p.x += uTime * gust + sin(uTime * 0.8 + s.z * 40.0) * 0.55;
+          p.z += cos(uTime * 0.6 + s.x * 36.0) * 0.42 + uTime * 0.32;
           // Wrap into a box centred on the viewer.
           p = mod(p - uOrigin + uBox * 0.5, uBox) + uOrigin - uBox * 0.5;
           vec4 mv = viewMatrix * vec4(p, 1.0);
           float d = -mv.z;
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = clamp((0.04 + s.z * 0.04) * projectionMatrix[1][1] * 400.0 / max(d, 0.1), 1.0, 9.0);
-          vAlpha = smoothstep(0.3, 1.5, d) * (1.0 - smoothstep(uBox * 0.3, uBox * 0.5, d));
+          gl_PointSize = clamp((0.018 + s.z * 0.022) * projectionMatrix[1][1] * 380.0 / max(d, 0.1), 0.9, 4.5);
           vec3 viewDir = normalize(p - cameraPosition);
-          float back = pow(max(dot(viewDir, uSunDir), 0.0), 6.0);
-          vTint = mix(vec3(0.85, 0.9, 1.0), vec3(1.4, 1.2, 0.95), back);
+          float back = pow(max(dot(viewDir, uSunDir), 0.0), 5.0);
+          float glint = step(0.72, fract(sin(s.x * 91.7 + uTime * (1.8 + s.y * 2.4)) * 43758.5));
+          vAlpha = smoothstep(0.4, 1.8, d) * (1.0 - smoothstep(uBox * 0.28, uBox * 0.5, d)) * (0.28 + 0.55 * back + 0.32 * glint);
+          vTint = mix(vec3(0.88, 0.93, 1.0), vec3(1.65, 1.35, 1.0), back);
         }`,
       fragmentShader: /* glsl */ `
         varying float vAlpha;

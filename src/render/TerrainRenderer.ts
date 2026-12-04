@@ -31,6 +31,10 @@ export interface TerrainRendererOptions {
   groundShadows?: boolean;
   /** Cut-out (see createSnowMaterial): the patch another, finer ring already draws. */
   hole?: THREE.Vector4;
+  /** Coarse outer ring: draw all trees with the light far-LOD mesh and skip tiny boulders. */
+  farLodOnly?: boolean;
+  /** Keep every Nth tree on coarse distant rings (default 1 = every obstacle tree). */
+  treeStride?: number;
 }
 
 interface Slot {
@@ -38,17 +42,22 @@ interface Slot {
   index: number;
   /** Lateral tile column (covers l in [li * tileWidth, (li + 1) * tileWidth]). */
   li: number;
-  /** This tile's tree matrices (packed into the shared instanced mesh after each rebuild). */
+  /** This tile's tree matrices, colours and (s, l) coords (packed into the shared instanced mesh). */
   treeMats: Float32Array;
+  treeCols: Float32Array;
+  treeSL: Float32Array;
   treeN: number;
   /** Boulders/outcrops sitting on this tile's rock faces. */
   rockMats: Float32Array;
+  rockCols: Float32Array;
   rockN: number;
   pos: Float32Array;
   uv: Float32Array;
   piste: Float32Array;
   /** 0 = snow holds, 1 = bare rock (too steep); the snow shader draws granite there. */
   rock: Float32Array;
+  /** (concavity curvature, wind/ridge exposure) per vertex for 3D snow & rock shading. */
+  relief: Float32Array;
   color: Float32Array;
 }
 
@@ -83,6 +92,7 @@ export class TerrainRenderer {
   private readonly w = new Float64Array(2);
   private readonly m4 = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
+  private readonly eul = new THREE.Euler();
   private readonly v = new THREE.Vector3();
   private readonly sc = new THREE.Vector3();
   private readonly up = new THREE.Vector3(0, 1, 0);
@@ -91,6 +101,9 @@ export class TerrainRenderer {
   private readonly yBias: number;
   private readonly shadows: boolean;
   private readonly groundShadows: boolean;
+  private readonly hole: THREE.Vector4 | undefined;
+  private readonly farLodOnly: boolean;
+  private readonly treeStride: number;
   private readonly wanted = new Set<number>();
   private readonly inRange = new Set<number>();
   private readonly tileWidth: number;
@@ -119,6 +132,9 @@ export class TerrainRenderer {
     this.yBias = opts.yBias ?? 0;
     this.shadows = opts.shadows ?? true;
     this.groundShadows = opts.groundShadows ?? this.shadows;
+    this.hole = opts.hole;
+    this.farLodOnly = opts.farLodOnly ?? false;
+    this.treeStride = Math.max(1, Math.round(opts.treeStride ?? 1));
     this.cell = opts.cell ?? 2;
     this.visualWidth = opts.visualWidth ?? 380;
     this.treesPerChunk = opts.treesPerChunk ?? 130;
@@ -127,7 +143,8 @@ export class TerrainRenderer {
     this.tileWidth = Math.max(this.cell, Math.round(this.visualWidth / split / this.cell) * this.cell);
     this.cols = Math.ceil(this.visualWidth / this.tileWidth) + 1;
     // Every real tree in a tile must be drawn (they are physics obstacles): 7 m cells, at most one each.
-    this.treeCap = this.treesPerChunk > 0 ? Math.ceil((gen.chunkLength * Math.max(1, Math.round(opts.rowsPerTile ?? 1))) / 7 + 1) * Math.ceil(this.tileWidth / 7 + 1) : 0;
+    const rawTreeCap = Math.ceil((gen.chunkLength * Math.max(1, Math.round(opts.rowsPerTile ?? 1))) / 7 + 1) * Math.ceil(this.tileWidth / 7 + 1);
+    this.treeCap = this.treesPerChunk > 0 ? Math.ceil(rawTreeCap / this.treeStride) + 4 : 0;
     this.rows = Math.max(1, Math.round(opts.rowsPerTile ?? 1));
     this.tileLength = gen.chunkLength * this.rows;
     this.ns = Math.round(this.tileLength / this.cell) + 1;
@@ -150,54 +167,64 @@ export class TerrainRenderer {
     // is ever dropped from the draw (only the packed, live instances cost anything). A tile
     // spans `rows` terrain rows and up to two bands (three if it is wider than a band).
     this.treePool = Math.max(1, this.treeCap * count);
-    const ROCK_CAP = (this.rockCap = ROCKS_PER_ROW * this.rows * (Math.ceil(this.tileWidth / BAND) + 1));
+    const ROCK_CAP = (this.rockCap = this.farLodOnly ? 0 : ROCKS_PER_ROW * this.rows * (Math.ceil(this.tileWidth / BAND) + 1));
     for (let n = 0; n < count; n++) {
       const g = new THREE.BufferGeometry();
-      const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), piste = new Float32Array(nv), color = new Float32Array(nv * 3), rock = new Float32Array(nv);
+      const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), piste = new Float32Array(nv), color = new Float32Array(nv * 3), rock = new Float32Array(nv), relief = new Float32Array(nv * 2);
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
       g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       g.setAttribute('aPiste', new THREE.BufferAttribute(piste, 1));
       g.setAttribute('aRock', new THREE.BufferAttribute(rock, 1));
+      g.setAttribute('aRelief', new THREE.BufferAttribute(relief, 2));
       g.setAttribute('color', new THREE.BufferAttribute(color, 3));
       g.setIndex(index);
       const mesh = new THREE.Mesh(g, mat);
       mesh.receiveShadow = true;
       mesh.visible = false;
       this.group.add(mesh);
-      this.slots.push({ mesh, index: -1, li: 0, pos, uv, piste, color, rock, treeMats: new Float32Array(this.treeCap * 16), treeN: 0, rockMats: new Float32Array(ROCK_CAP * 16), rockN: 0 });
+      this.slots.push({
+        mesh, index: -1, li: 0, pos, uv, piste, color, rock, relief,
+        treeMats: new Float32Array(this.treeCap * 16), treeCols: new Float32Array(this.treeCap * 3), treeSL: new Float32Array(this.treeCap * 2), treeN: 0,
+        rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockN: 0,
+      });
     }
 
     this.trees = new THREE.InstancedMesh(
       spruceGeometry(),
-      addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 0.3, 'tree'),
+      addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), 0.45, 'tree'),
       this.treePool,
     );
+    this.trees.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.treePool * 3).fill(1), 3);
     this.trees.castShadow = this.shadows;
-    this.trees.visible = this.treeCap > 0;
+    this.trees.visible = this.treeCap > 0 && !this.farLodOnly;
     this.trees.frustumCulled = false;
     this.trees.count = 0;
     this.group.add(this.trees);
     this.treesFar = new THREE.InstancedMesh(
       spruceGeometry(7, 'far'),
-      addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), 0.3, 'treeFar'),
+      addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), 0.46, 'treeFar'),
       this.treePool,
     );
-    this.treesFar.castShadow = this.shadows;
+    this.treesFar.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.treePool * 3).fill(1), 3);
+    // Far LOD instances (> 70 m from rider) sit outside the sun's 56 m shadow frustum, so skipping
+    // their shadow pass saves ~150k redundant shadow triangles with identical visual shadows.
+    this.treesFar.castShadow = false;
     this.treesFar.visible = this.treeCap > 0;
     this.treesFar.frustumCulled = false;
     this.treesFar.count = 0;
     this.group.add(this.treesFar);
-    const rockMat = addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }), 0.5, 'rock');
-    const rockPool = ROCK_CAP * count;
+    const rockMat = addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, flatShading: true }), 0.52, 'rock');
+    const rockPool = Math.max(1, ROCK_CAP * count);
     this.rocks = new THREE.InstancedMesh(boulderGeometry(3), rockMat, rockPool);
     this.rocksFar = new THREE.InstancedMesh(boulderGeometry(3, 'far'), rockMat, rockPool);
     for (const m of [this.rocks, this.rocksFar]) {
-      m.castShadow = this.shadows;
+      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(rockPool * 3).fill(1), 3);
+      m.castShadow = m === this.rocks && this.shadows;
       m.receiveShadow = true;
       m.frustumCulled = false;
       m.count = 0;
-      m.visible = this.treeCap > 0;
+      m.visible = this.treeCap > 0 && ROCK_CAP > 0;
       this.group.add(m);
     }
   }
@@ -211,11 +238,34 @@ export class TerrainRenderer {
     return index * 65536 + (li + 32768);
   }
 
-  /** Call when the render origin moves (floating origin): every slot is rewritten. */
+  /** Call when the render origin moves; shift cached tiles and instances without rebuilding them. */
   setOrigin(o: THREE.Vector3): void {
+    const dx = this.origin.x - o.x;
+    const dy = this.origin.y - o.y;
+    const dz = this.origin.z - o.z;
+    if (dx === 0 && dy === 0 && dz === 0) return;
+    // Keep streamed terrain in place across an origin shift. Invalidating every slot here made
+    // each new run rebuild the whole visible mountain over several frames (and hitch repeatedly).
+    for (const slot of this.slots) {
+      if (slot.index < 0) continue;
+      slot.mesh.position.x += dx;
+      slot.mesh.position.y += dy;
+      slot.mesh.position.z += dz;
+      for (let i = 0; i < slot.treeN; i++) {
+        const k = i * 16;
+        slot.treeMats[k + 12] = slot.treeMats[k + 12]! + dx;
+        slot.treeMats[k + 13] = slot.treeMats[k + 13]! + dy;
+        slot.treeMats[k + 14] = slot.treeMats[k + 14]! + dz;
+      }
+      for (let i = 0; i < slot.rockN; i++) {
+        const k = i * 16;
+        slot.rockMats[k + 12] = slot.rockMats[k + 12]! + dx;
+        slot.rockMats[k + 13] = slot.rockMats[k + 13]! + dy;
+        slot.rockMats[k + 14] = slot.rockMats[k + 14]! + dz;
+      }
+    }
     this.origin.copy(o);
-    for (const s of this.slots) s.index = -1;
-    this.covered.set(0, 0, 0, 0);
+    this.packTrees();
   }
 
   update(riderS: number, riderL = 0): void {
@@ -263,15 +313,17 @@ export class TerrainRenderer {
   }
 
   private build(slot: Slot, index: number, li: number): void {
+    // A recycled tile is authored relative to the current floating origin.
+    slot.mesh.position.set(0, 0, 0);
     const gen = this.gen;
     const sp = gen.spline;
     const s0 = index * this.tileLength;
     const l0 = li * this.tileWidth;
     const o = this.origin;
     for (let i = 0; i < this.ns; i++) {
-      const s = s0 + i * this.cell;
+      const s = i === this.ns - 1 ? s0 + this.tileLength : s0 + i * this.cell;
       for (let j = 0; j < this.nl; j++) {
-        const l = l0 + j * this.cell;
+        const l = j === this.nl - 1 ? l0 + this.tileWidth : l0 + j * this.cell;
         sp.toWorldXZ(s, l, this.w);
         const k = i * this.nl + j;
         slot.pos[k * 3] = this.w[0]! - o.x;
@@ -281,9 +333,11 @@ export class TerrainRenderer {
         slot.uv[k * 2 + 1] = s / 4;
         const p = this.features ? this.features.groomed(s, l) : 0;
         slot.piste[k] = p;
+        const off = 1 - p;
+        slot.relief[k * 2] = 0;
+        slot.relief[k * 2 + 1] = this.features ? this.features.ridge(s, l) * off : 0;
         // Off-piste: wind-blown, slightly cooler and patchier.
         const tint = 0.94 + 0.06 * valueNoise2(this.seed + 5, s * 0.1, l * 0.1);
-        const off = 1 - p;
         slot.color[k * 3] = tint - off * 0.04;
         slot.color[k * 3 + 1] = tint - off * 0.02;
         slot.color[k * 3 + 2] = tint;
@@ -296,24 +350,43 @@ export class TerrainRenderer {
         }
       }
     }
+    // Topographic curvature (+ in concave couloirs/gullies/transitions, - on convex ridge crests/lips).
+    const pos = slot.pos, rel = slot.relief, ns = this.ns, nl = this.nl;
+    const invScale = 1 / Math.max(2.5, this.cell * 1.45);
+    for (let i = 0; i < ns; i++) {
+      const ci = Math.min(ns - 2, Math.max(1, i));
+      for (let j = 0; j < nl; j++) {
+        const cj = Math.min(nl - 2, Math.max(1, j));
+        const ck = ci * nl + cj;
+        const h0 = pos[ck * 3 + 1]!;
+        const d2s = pos[(ck - nl) * 3 + 1]! + pos[(ck + nl) * 3 + 1]! - 2 * h0;
+        const d2l = pos[(ck - 1) * 3 + 1]! + pos[(ck + 1) * 3 + 1]! - 2 * h0;
+        rel[(i * nl + j) * 2] = Math.max(-1.2, Math.min(1.2, (d2s + d2l) * invScale));
+      }
+    }
     const g = slot.mesh.geometry;
-    for (const name of ['position', 'uv', 'aPiste', 'color'] as const) g.getAttribute(name).needsUpdate = true;
+    for (const name of ['position', 'uv', 'aPiste', 'aRelief', 'color'] as const) g.getAttribute(name).needsUpdate = true;
     g.computeVertexNormals();
-    // Bake a cool tint into faces turned away from the low sun (kicker in-runs, roller backs) so
-    // terrain features read at a distance the way they do in the concept art.
+    // Bake a cool tint into faces turned away from the low sun + ambient sky occlusion in concave gullies,
+    // couloirs and pillow pockets so landforms read with crisp 3D depth near and far.
     const nrm = g.getAttribute('normal');
     const col = slot.color;
     slot.rockN = 0;
-    for (let k = 0; k < this.ns * this.nl; k++) {
+    for (let k = 0; k < ns * nl; k++) {
       const ndl = nrm.getX(k) * SUN_DIR.x + nrm.getY(k) * SUN_DIR.y + nrm.getZ(k) * SUN_DIR.z;
       const lit = Math.min(1, Math.max(0, (ndl + 0.22) / 0.36));
       const sm = lit * lit * (3 - 2 * lit);
-      col[k * 3] = col[k * 3]! * (0.74 + 0.26 * sm);
-      col[k * 3 + 1] = col[k * 3 + 1]! * (0.82 + 0.18 * sm);
-      // Snow can't hold on faces steeper than ~40 degrees: cliffs, rock bands and couloir walls show rock.
+      const curv = rel[k * 2]!;
+      const exp = rel[k * 2 + 1]!;
+      const pocketAO = Math.min(0.20, Math.max(0, curv * 0.22));
+      col[k * 3] = col[k * 3]! * (0.73 + 0.27 * sm) * (1 - pocketAO * 0.85);
+      col[k * 3 + 1] = col[k * 3 + 1]! * (0.81 + 0.19 * sm) * (1 - pocketAO * 0.55);
+      col[k * 3 + 2] = col[k * 3 + 2]! * (1 - pocketAO * 0.22);
+      // Snow sheds earlier off convex wind-scoured crests/noses and holds deeper in concave couloirs.
       const ny = nrm.getY(k);
+      const rockStart = 0.84 + Math.max(0, -curv) * 0.045 * exp - Math.max(0, curv) * 0.055;
       // (Shaped park snow is packed: berms, pipe walls and lips stay white however steep.)
-      slot.rock[k] = Math.min(1, Math.max(0, (0.84 - ny) / 0.16)) * (1 - slot.piste[k]!);
+      slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.155)) * (1 - slot.piste[k]!);
     }
     g.getAttribute('color').needsUpdate = true;
     g.getAttribute('aRock').needsUpdate = true;
@@ -330,7 +403,7 @@ export class TerrainRenderer {
   private placeRocks(slot: Slot, tile: number, l0: number): void {
     slot.rockN = 0;
     const fp = this.features;
-    if (!fp) return;
+    if (!fp || this.rockCap <= 0) return;
     const s0 = tile * this.tileLength, s1 = s0 + this.tileLength, l1 = l0 + this.tileWidth;
     const cl = this.gen.chunkLength;
     for (let c = Math.floor(s0 / cl); c < Math.ceil(s1 / cl); c++) {
@@ -339,11 +412,21 @@ export class TerrainRenderer {
         for (let i = 0; i < list.length && slot.rockN < this.rockCap; i++) {
           const r = list[i]!;
           if (r.s < s0 || r.s >= s1 || r.l < l0 || r.l >= l1) continue;
+          const h = hash2(this.seed ^ 0x51c3, Math.round(r.s * 10) * 4099 + Math.round(r.l * 10));
           this.gen.spline.toWorldXZ(r.s, r.l, this.w);
           this.v.set(this.w[0]! - this.origin.x, this.visualHeight(r.s, r.l) - r.scale * 0.35 - this.origin.y - this.yBias, this.w[1]! - this.origin.z);
-          this.q.setFromAxisAngle(this.up, r.yaw);
+          // Varied geological dip & tilt so outcrops cleave at natural bedding angles.
+          const rx = (((h >>> 4) & 63) / 63 - 0.5) * 0.24;
+          const rz = (((h >>> 10) & 63) / 63 - 0.5) * 0.24;
+          this.q.setFromEuler(this.eul.set(rx, r.yaw, rz));
           this.sc.set(r.sx, r.sy, r.scale);
-          this.m4.compose(this.v, this.q, this.sc).toArray(slot.rockMats, slot.rockN++ * 16);
+          const n = slot.rockN++;
+          this.m4.compose(this.v, this.q, this.sc).toArray(slot.rockMats, n * 16);
+          const tone = 0.84 + ((h >>> 16) & 63) / 63 * 0.30;
+          const warm = (((h >>> 22) & 31) / 31 - 0.5) * 0.08;
+          slot.rockCols[n * 3] = tone + warm;
+          slot.rockCols[n * 3 + 1] = tone;
+          slot.rockCols[n * 3 + 2] = tone - warm * 0.8;
         }
       }
     }
@@ -354,7 +437,7 @@ export class TerrainRenderer {
     slot.treeN = 0;
     const cap = this.treeCap;
     if (cap > 0 && this.features) {
-      // Trees are real obstacles (shared with physics): draw every one in this tile.
+      // Trees are real obstacles (shared with physics): draw every one in this tile (or thinned on farView).
       const fp = this.features;
       const s0 = chunk * this.tileLength, s1 = s0 + this.tileLength;
       const l1 = l0 + this.tileWidth;
@@ -362,15 +445,28 @@ export class TerrainRenderer {
       for (let k = Math.floor(s0 / sec); k <= Math.floor(s1 / sec); k++) {
         for (let b = fp.bandOf(l0); b <= fp.bandOf(l1); b++) {
           const list = fp.trees(k, b);
-          for (let i = 0; i < list.length && slot.treeN < cap; i++) {
+          for (let i = 0; i < list.length && slot.treeN < cap; i += this.treeStride) {
             const tr = list[i]!;
             if (tr.s < s0 || tr.s >= s1 || tr.l < l0 || tr.l >= l1) continue;
+            const h = hash2(this.seed ^ 0x3f89, Math.round(tr.s * 10) * 2053 + Math.round(tr.l * 10));
             this.gen.spline.toWorldXZ(tr.s, tr.l, this.w);
-            this.v.set(this.w[0]! - this.origin.x, this.visualHeight(tr.s, tr.l) - 0.3 - this.origin.y, this.w[1]! - this.origin.z);
-            this.q.setFromAxisAngle(this.up, tr.s * 1.7);
-            this.sc.set(tr.scale, tr.scale * 1.1, tr.scale);
-            this.m4.compose(this.v, this.q, this.sc);
-            this.m4.toArray(slot.treeMats, slot.treeN++ * 16);
+            this.v.set(this.w[0]! - this.origin.x, this.visualHeight(tr.s, tr.l) - 0.3 - this.origin.y - this.yBias, this.w[1]! - this.origin.z);
+            // Natural crown habit variation (slender spire firs vs broader spruces) + subtle wind lean.
+            const leanX = (((h >>> 3) & 31) / 31 - 0.5) * 0.06;
+            const leanZ = (((h >>> 8) & 31) / 31 - 0.5) * 0.06;
+            this.q.setFromEuler(this.eul.set(leanX, tr.s * 1.7 + (h & 7) * 0.4, leanZ));
+            const widthVar = 0.84 + ((h >>> 13) & 63) / 63 * 0.30;
+            const heightVar = 0.98 + ((h >>> 19) & 63) / 63 * 0.28;
+            this.sc.set(tr.scale * widthVar, tr.scale * heightVar, tr.scale * widthVar);
+            const n = slot.treeN++;
+            this.m4.compose(this.v, this.q, this.sc).toArray(slot.treeMats, n * 16);
+            slot.treeSL[n * 2] = tr.s;
+            slot.treeSL[n * 2 + 1] = tr.l;
+            const shade = 0.86 + ((h >>> 25) & 31) / 31 * 0.24;
+            const spruceBlue = ((h & 15) / 15 - 0.5) * 0.07;
+            slot.treeCols[n * 3] = shade - spruceBlue;
+            slot.treeCols[n * 3 + 1] = shade;
+            slot.treeCols[n * 3 + 2] = shade + spruceBlue * 1.1;
           }
         }
       }
@@ -379,42 +475,67 @@ export class TerrainRenderer {
   }
 
   /**
-   * Pack every live tile's trees into the two LOD instanced meshes (full spruce within TREE_NEAR
-   * of the rider, light spruce beyond); only packed instances are drawn.
-   */
+    * Pack every live tile's trees into the two LOD instanced meshes (full spruce within TREE_NEAR
+    * of the rider, light spruce beyond); only packed instances are drawn.
+    */
   private packTrees(): void {
     this.packAt.copy(this.riderPos);
     const near = this.trees.instanceMatrix.array as Float32Array;
     const far = this.treesFar.instanceMatrix.array as Float32Array;
+    const nearCol = this.trees.instanceColor!.array as Float32Array;
+    const farCol = this.treesFar.instanceColor!.array as Float32Array;
     const near2 = isModelDetail() ? TREE_NEAR : TREE_NEAR * 0.6;
-    const r2 = near2 * near2;
+    const r2 = this.farLodOnly ? -1 : near2 * near2;
+    const hole = this.hole;
+    const hasHole = hole !== undefined && hole.y > hole.x;
     let nn = 0, nf = 0;
     for (const s of this.slots) {
       if (s.index < 0 || s.treeN === 0) continue;
-      const m = s.treeMats;
+      const m = s.treeMats, c = s.treeCols, sl = s.treeSL;
       for (let i = 0; i < s.treeN && nn + nf < this.treePool; i++) {
+        if (hasHole) {
+          const ts = sl[i * 2]!, tl = sl[i * 2 + 1]!;
+          if (ts > hole.x && ts < hole.y && tl > hole.z && tl < hole.w) continue;
+        }
         const dx = m[i * 16 + 12]! - this.riderPos.x, dz = m[i * 16 + 14]! - this.riderPos.z;
-        if (dx * dx + dz * dz < r2) near.set(m.subarray(i * 16, i * 16 + 16), nn++ * 16);
-        else far.set(m.subarray(i * 16, i * 16 + 16), nf++ * 16);
+        if (dx * dx + dz * dz < r2) {
+          near.set(m.subarray(i * 16, i * 16 + 16), nn * 16);
+          nearCol.set(c.subarray(i * 3, i * 3 + 3), nn * 3);
+          nn++;
+        } else {
+          far.set(m.subarray(i * 16, i * 16 + 16), nf * 16);
+          farCol.set(c.subarray(i * 3, i * 3 + 3), nf * 3);
+          nf++;
+        }
       }
     }
     this.trees.count = nn;
     this.treesFar.count = nf;
+    this.trees.instanceMatrix.needsUpdate = this.trees.instanceColor!.needsUpdate = true;
+    this.treesFar.instanceMatrix.needsUpdate = this.treesFar.instanceColor!.needsUpdate = true;
+    if (this.rockCap <= 0) return;
     const rn = this.rocks.instanceMatrix.array as Float32Array, rf = this.rocksFar.instanceMatrix.array as Float32Array;
+    const rnc = this.rocks.instanceColor!.array as Float32Array, rfc = this.rocksFar.instanceColor!.array as Float32Array;
     let bn = 0, bf = 0;
     for (const s of this.slots) {
       if (s.index < 0) continue;
-      const m = s.rockMats;
+      const m = s.rockMats, c = s.rockCols;
       for (let i = 0; i < s.rockN; i++) {
         const dx = m[i * 16 + 12]! - this.riderPos.x, dz = m[i * 16 + 14]! - this.riderPos.z;
-        if (dx * dx + dz * dz < r2) rn.set(m.subarray(i * 16, i * 16 + 16), bn++ * 16);
-        else rf.set(m.subarray(i * 16, i * 16 + 16), bf++ * 16);
+        if (dx * dx + dz * dz < r2) {
+          rn.set(m.subarray(i * 16, i * 16 + 16), bn * 16);
+          rnc.set(c.subarray(i * 3, i * 3 + 3), bn * 3);
+          bn++;
+        } else {
+          rf.set(m.subarray(i * 16, i * 16 + 16), bf * 16);
+          rfc.set(c.subarray(i * 3, i * 3 + 3), bf * 3);
+          bf++;
+        }
       }
     }
     this.rocks.count = bn;
     this.rocksFar.count = bf;
     this.rocks.instanceMatrix.needsUpdate = this.rocksFar.instanceMatrix.needsUpdate = true;
-    this.trees.instanceMatrix.needsUpdate = true;
-    this.treesFar.instanceMatrix.needsUpdate = true;
+    this.rocks.instanceColor!.needsUpdate = this.rocksFar.instanceColor!.needsUpdate = true;
   }
 }

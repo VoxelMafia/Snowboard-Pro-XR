@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { SoundSystem } from './audio/SoundSystem';
 import { EventBus } from './core/EventBus';
 import { GameLoop } from './core/GameLoop';
 import { Telemetry } from './debug/Telemetry';
 import { Autopilot } from './input/Autopilot';
 import { DesktopController } from './input/DesktopController';
+import { VirtualTestDriver } from './input/VirtualTestDriver';
 import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
 import { SnowboardPhysics } from './physics/SnowboardPhysics';
@@ -40,10 +42,11 @@ import { XRMode } from './vr/XRMode';
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
 const autopilotMode = params.has('autopilot');
+const virtualDriverMode = params.has('virtualDriver');
 /** Start this many metres down the run (default: the summit; e.g. ?start=600 to begin near a kicker). */
 const startS = Number(params.get('start') ?? SPAWN_S); // the run starts on the summit lip
 /** Debug: start this many metres sideways (the mountain is endless across the fall line too). */
-const startL = Number(params.get('lat') ?? SPAWN_L); // the peak, on top of the freeride face (?lat=0 for the piste)
+const startL = Number(params.get('lat') ?? (virtualDriverMode ? 0 : SPAWN_L)); // virtual test starts on the clear piste
 /** Render budget: ?quality=quest previews the standalone-headset profile on desktop. */
 const quality = pickQuality(params.get('quality'), true);
 /** The dream run that opens a visit: ?dream=1 forces it, ?dream=0 turns it off. */
@@ -57,10 +60,13 @@ const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate, 
   depthAt: (s, l) => features.snowDepth(s, l),
 });
 const bus = new EventBus();
+const sound = new SoundSystem(bus);
+if (virtualDriverMode) sound.muted = true;
 const physics = new SnowboardPhysics(terrain, undefined, bus, features, features);
 const input = createInput();
 const desktop = new DesktopController();
-const flatSource: InputSource = autopilotMode ? new Autopilot(physics, spline, features) : desktop;
+const virtualDriver = virtualDriverMode ? new VirtualTestDriver(physics, spline, features, bus, terrain) : null;
+const flatSource: InputSource = virtualDriver ?? (autopilotMode ? new Autopilot(physics, spline, features) : desktop);
 let source: InputSource = flatSource;
 const tricks = new TrickTracker(bus, spline, features);
 
@@ -106,11 +112,14 @@ scene.add(terrainView.group);
 const farTerrain = new ChunkGenerator(spline, { seed, cell: quality.farCell, width: 800, decorate: features.decorate });
 const farView = quality.farAhead > 0
   ? new TerrainRenderer(farTerrain, features, {
-      // Desktop: the wide far ring also runs alongside the near ring (cut out where the near ring draws),
-      // so the mountain has no bare strip edges from the summit or the air.
-      seed, behind: 0, cell: quality.farCell, visualWidth: quality.farWidth, treesPerChunk: 0, shadows: false, tileSplit: 1, rowsPerTile: 3,
+      // Desktop: the wide far ring runs alongside the near ring (cut out where the near ring draws)
+      // and carries thinned distant forests in a single far-LOD instanced draw call across the valley.
+      seed, behind: 0, cell: quality.farCell, visualWidth: quality.farWidth,
+      treesPerChunk: quality.name === 'desktop' ? 40 : 0,
+      farLodOnly: true, treeStride: 3,
+      shadows: false, tileSplit: 1, rowsPerTile: 3,
       ...(quality.name === 'desktop'
-        ? { ahead: quality.nearAhead + quality.farAhead, startOffset: -2, yBias: 0.6, hole: terrainView.covered }
+        ? { ahead: quality.nearAhead + quality.farAhead, startOffset: -2, yBias: 0.45, hole: terrainView.covered }
         : { ahead: quality.farAhead, startOffset: quality.nearAhead, yBias: 0.35 }),
     })
   : null;
@@ -164,7 +173,7 @@ const overlay = new ComfortOverlay(camera);
 addEventListener('keydown', (e) => { if (e.code === 'KeyV') comfort.settings.vignette = !comfort.settings.vignette; });
 
 // --- VR: session, body input, calibration, safety ------------------------------------------
-const xr = new XRMode(renderer, camera, rig.hud, quality, () => { source = xr.input; beginSitting(); }, () => { source = flatSource; beginSitting(); });
+const xr = new XRMode(renderer, camera, rig.hud, quality, () => { sound.wake(); source = xr.input; beginSitting(); }, () => { source = flatSource; beginSitting(); });
 scene.add(xr.rig.dolly);
 if (params.get('emulate')) {
   // Dev only: emulate a Quest 3 (Meta IWER) so the XR path can be exercised without a headset.
@@ -187,6 +196,7 @@ let riderL = 0;
 let runOver = false;
 let runOverAt = 0;
 const prevPos = new THREE.Vector3();
+const controlToe = new THREE.Vector3();
 const gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 
 // End of run: a calm card that fades in once the rider has slid to a stop.
@@ -205,6 +215,13 @@ bannerHint.style.opacity = '0.75';
 bannerHint.textContent = 'R or Enter to drop in again';
 banner.append(bannerTitle, bannerStats, bannerHint);
 document.body.appendChild(banner);
+if (virtualDriverMode) {
+  banner.style.display = 'none';
+  telemetry.el.hidden = true;
+  rig.hud.showStats = false;
+  rig.hud.mesh.visible = false;
+  vrButton.hidden = true;
+}
 
 /** Put the rider at (s, lateral): rolling at `speed` down the fall line, or (speed < 0) standing in the heel-edge hold. */
 function placeRider(atS: number, atL: number, speed: number): void {
@@ -244,7 +261,7 @@ const flow = new RunFlow({
   startSummit: () => {
     if (flow.dreamEnd) dreamPolicy.markSeen();
     veil.hint('');
-    placeRider(startS, startL, autopilotMode || xr.active ? 6 : -1);
+    placeRider(startS, startL, autopilotMode || virtualDriverMode || xr.active ? 6 : -1);
   },
   showResult: () => {
     if (xr.active) dreamPolicy.markVrRunDone(); // a calibrated VR run completed: the dream may now be offered there
@@ -254,7 +271,7 @@ const flow = new RunFlow({
 /** Start (or, on entering or leaving VR, re-start) from the top: the dream only ever opens the first run of a visit. */
 function beginSitting(): void {
   flow.begin(dreamPolicy.shouldDream({
-    override: dreamOverride, tooling: autopilotMode || params.has('start') || params.has('lat'), vr: xr.active, firstRun: sittings++ === 0,
+    override: dreamOverride, tooling: autopilotMode || virtualDriverMode || params.has('start') || params.has('lat'), vr: xr.active, firstRun: sittings++ === 0,
   }));
 }
 
@@ -357,7 +374,7 @@ function renderFrame(alpha: number): void {
   else if (flow.dreaming) comfort.fade = 0; // waking is white, never the dark of a real fall
   veil.update(xr.active ? 0 : flow.veil, flow.state === 'dream' && !xr.active);
   overlay.update(comfort.vignette, comfort.fade);
-  rig.update(dt, renderPos, s.forward, gs.normal, travel, s.edgeAngle);
+  rig.update(dt, renderPos, s.forward, gs.normal, travel, s.edgeAngle, input.compression, physics.chatter, !s.grounded && !s.rail);
   rig.applyFlip(s.flipAngle);
   if (view === 'third') rig.applyPress(riderModel.press);
   // VR: hold both hands above the head (or press C) to switch views, with a comfort blink.
@@ -375,7 +392,7 @@ function renderFrame(alpha: number): void {
   }
   if (xr.active) xr.rig.thirdPerson = view === 'third';
   const third = view === 'third';
-  rig.leftHand.visible = rig.rightHand.visible = !xr.active && !third;
+  rig.leftHand.visible = rig.rightHand.visible = rig.povLegs.visible = !xr.active && !third;
   riderModel.root.visible = third;
   rig.bodyShadow.visible = !third;
   if (third) {
@@ -434,10 +451,12 @@ function renderFrame(alpha: number): void {
   } else if (s.grounded && !runOver) {
     const speed = s.velocity.length();
     const edge = Math.abs(s.edgeAngle);
-    const strength = Math.min(1, Math.max(0, edge - 0.15) * 1.6) * Math.min(1, speed / 12);
+    const skid = Math.abs(Math.sin(physics.lastSlip));
+    const strength = Math.min(1, Math.max(Math.max(0, edge - 0.14) * 1.6, skid * 1.15)) * Math.min(1, speed / 11);
     if (strength > 0.02) {
-      side.crossVectors(s.forward, gs.normal).normalize().multiplyScalar(-Math.sign(s.edgeAngle));
-      spray.carve(renderPos, side, s.forward, speed, strength, dt, POWDER[gs.surface] ?? 0);
+      const spraySign = Math.abs(s.edgeAngle) > 0.06 ? -Math.sign(s.edgeAngle) : 1;
+      side.crossVectors(s.forward, gs.normal).normalize().multiplyScalar(spraySign);
+      spray.carve(renderPos, side, s.forward, speed, strength, dt, POWDER[gs.surface] ?? 0, skid);
     }
     const deep = POWDER[gs.surface] ?? 0;
     if (deep > 0.3 && speed > 2) {
@@ -464,6 +483,22 @@ function renderFrame(alpha: number): void {
   focus.copy(renderPos).addScaledVector(travel, 15);
   env.update(camera.getWorldPosition(trailP), focus);
   snowfall.update(trailP, now / 1000);
+  sound.update({
+    speed: physics.speed,
+    grounded: s.grounded,
+    holding: s.holding,
+    crashed: s.crashed,
+    crashSlideSpeed: physics.crash.slideSpeed,
+    runOver,
+    edgeAngle: s.edgeAngle,
+    slipAngle: physics.lastSlip,
+    carving: physics.lastCarving,
+    surface: gs.surface,
+    chatter: physics.chatter,
+    wobble: physics.wobble,
+    rail: s.rail ? s.rail.rail.kind : null,
+    veil: flow.veil,
+  });
 
   if (post) {
     renderer.info.reset();
@@ -473,7 +508,7 @@ function renderFrame(alpha: number): void {
   else renderer.render(scene, camera);
   telemetry.frame(dt);
 
-  if (runOver && autopilotMode && now - runOverAt > 1500) flow.restart();
+  if (runOver && (autopilotMode || virtualDriverMode) && now - runOverAt > 1500) flow.restart();
   // Back on the board at once: no need to wait for the slide or the card.
   if ((runOver || s.crashed) && (desktop.isDown('KeyR') || desktop.isDown('Enter'))) flow.restart();
   // No keyboard in the headset: a raised hand, a pinch or a trigger on the result card.
@@ -483,7 +518,7 @@ function renderFrame(alpha: number): void {
 }
 
 // Debug handle for scripted ride checks (?debug only).
-if (params.has('debug')) (window as unknown as { __sim: unknown }).__sim = { physics, input, tricks };
+if (params.has('debug')) (window as unknown as { __sim: unknown }).__sim = { physics, input, tricks, virtualDriver };
 telemetry.watch('effort', () => `${physics.effort.power.toFixed(1)} W/kg, squat ${Math.round(physics.effort.squat * 100)}%, ${Math.round(physics.effort.turnsPerMinute)} turns/min, ${physics.effort.kcal(75).toFixed(1)} kcal`);
 telemetry.watch('speedKmh', () => Math.round(physics.speed * 3.6));
 telemetry.watch('edgeDeg', () => Math.round((physics.state.edgeAngle * 180) / Math.PI));
@@ -495,6 +530,7 @@ telemetry.watch('lateral', () => Math.round(riderL * 10) / 10);
 telemetry.watch('chunks', () => terrain.cachedChunks);
 telemetry.watch('rebuilds', () => terrainView.rebuilds);
 telemetry.watch('input', () => source.name);
+if (virtualDriver) telemetry.watch('gazeErrorDeg', () => Math.round(virtualDriver.gazeErrorDeg));
 telemetry.watch('score', () => tricks.score);
 telemetry.watch('flow', () => Math.round(tricks.flow * 10) / 10);
 telemetry.watch('lastTrick', () => (tricks.last ? `${tricks.last.trick} ${tricks.last.verdict}` : '-'));
@@ -514,6 +550,7 @@ xr.diagInfo = () => [
 ];
 telemetry.watch('vignette', () => Math.round(comfort.vignette * 100) / 100);
 telemetry.watch('air', () => (physics.state.rail ? 'rail' : physics.state.grounded ? 'ground' : 'air'));
+telemetry.watch('audio', () => sound.state);
 
 applyView();
 beginSitting();
@@ -523,7 +560,9 @@ renderer.setAnimationLoop((t, frame) => {
     const state = physics.state;
     const direction = physics.speed > 0.5 ? state.velocity : state.forward;
     const forwardSign = state.velocity.dot(state.forward) < 0 ? -1 : 1;
-    xr.frame(frame, lastXRT < 0 ? 1 / 90 : Math.min(0.1, (t - lastXRT) / 1000), yawOf(direction.x, direction.z), forwardSign);
+    physics.toeDirection(controlToe);
+    xr.frame(frame, lastXRT < 0 ? 1 / 90 : Math.min(0.1, (t - lastXRT) / 1000), yawOf(direction.x, direction.z), forwardSign,
+      state.grounded ? physics.lastSlip : 0, state.velocity.dot(controlToe));
     lastXRT = t;
   }
   loop.frame(t / 1000);

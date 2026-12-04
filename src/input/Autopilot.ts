@@ -17,37 +17,130 @@ export class Autopilot implements InputSource {
   private hint = 0;
   private t = 0;
   private edge = 0;
+  private cachedLane = 0;
+  private laneInitialized = false;
+  private laneScanAt = -Infinity;
+  private laneScanS = -Infinity;
+  private laneScanL = Infinity;
+  /** Keep one piste band as the home line for a run; following the current lateral band causes runaway drift. */
+  private preferredBand: number | null = null;
   private mode: 'carve' | 'check' | 'recover' = 'carve';
   private checkSign = -1;
   private modeTime = 0;
   private readonly toeV = new Vector3();
+  /** Smooth steering and give a line more room after a near miss or fall. */
+  steerRate = 2.5;
+  avoidanceMargin = 12;
   /** Cruising speed, m/s. */
   targetSpeed = 14;
+  period: number;
+  get steeringMode(): string { return this.mode; }
+  get laneTargetNow(): number { return this.cachedLane; }
 
   constructor(
     private readonly physics: SnowboardPhysics,
     private readonly spline: SlopeSpline,
     private readonly features: FeaturePlacer | null = null,
-    readonly period = 2.6,
-  ) {}
+    period = 2.6,
+  ) { this.period = period; }
 
   private laneTarget(s: number, l: number): number {
     if (!this.features) return 0;
+    this.preferredBand ??= this.features.bandOf(l);
     // Cruise the nearest band's groomed corridor (kept clear of trees), dodging builds on it.
-    const look = s + 25;
-    const cc = this.features.corridorCenter(look, this.features.bandOf(l));
+    const look = s + 40;
+    const cc = this.features.corridorCenter(look, this.preferredBand);
     const half = this.features.corridorHalf(look);
     let lane = cc;
-    for (const f of this.features.featuresIn(s - 5, s + 70, this.ahead, cc, cc)) {
-      if (f.kind === 'roller' || f.kind === 'whoops' || f.kind === 'bank' || f.kind === 'glade' || f.kind === 'catTrack') continue; // ride it
-      const gap = f.width / 2 + 4;
-      if (Math.abs(f.lateral - cc) < gap + half) {
-        // Pass on whichever side of the build leaves more groomer.
-        const left = f.lateral - gap, right = f.lateral + gap;
-        lane = Math.abs(left - cc) < Math.abs(right - cc) ? left : right;
+    // Link a safe jump into the groomed route instead of treating every park build as a hazard.
+    // The target moves with the normal carve slew limit, so the rider sets up gradually.
+    for (const f of this.features.featuresIn(s + 12, s + 120, this.ahead, cc, cc)) {
+      if ((f.kind === 'tabletop' || f.kind === 'hip') && Math.abs(f.lateral - cc) < half + f.width * 0.5 && f.lateral - cc < half && f.lateral - cc > -half) {
+        lane = f.lateral;
+        break;
+      }
+    }
+    for (const f of this.features.featuresIn(s - 5, s + 150, this.ahead, cc, cc)) {
+      if (f.kind === 'roller' || f.kind === 'whoops' || f.kind === 'bank' || f.kind === 'glade' || f.kind === 'catTrack' ||
+          f.kind === 'sideHit' || f.kind === 'tabletop' || f.kind === 'stepDown' || f.kind === 'hip' || f.kind === 'windLip' || f.kind === 'spine') continue; // ride lips and shaped features
+      const gap = f.width / 2 + this.avoidanceMargin;
+      if (Math.abs(f.lateral - lane) >= gap + half) continue;
+      const left = f.lateral - gap, right = f.lateral + gap;
+      const innerLeft = cc - half + 3, innerRight = cc + half - 3;
+      const leftOk = left >= innerLeft, rightOk = right <= innerRight;
+      // Take the nearest clear side that remains on this piste; if both sides are pinched, leave
+      // the corridor on the side with the wider opening and make the escape early.
+      if (leftOk && rightOk) lane = Math.abs(left - lane) <= Math.abs(right - lane) ? left : right;
+      else if (leftOk) lane = left;
+      else if (rightOk) lane = right;
+      else lane = Math.abs(left - cc) <= Math.abs(right - cc) ? left : right;
+    }
+    // Resort furniture is outside the Feature list but still has a collider (for example a lift
+    // tower at the edge of a piste). Read the same deterministic prop cache used by physics.
+    const k0 = Math.max(0, Math.floor((s - 5) / this.features.sectionLength));
+    const k1 = Math.floor((s + 150) / this.features.sectionLength);
+    const b0 = this.features.bandOf(cc - half - 15), b1 = this.features.bandOf(cc + half + 15);
+    for (let k = k0; k <= k1; k++) for (let b = b0; b <= b1; b++) {
+      for (const prop of this.features.resort(k, b)) {
+        if (prop.r <= 0 || prop.s < s - 5 || prop.s > s + 150 || Math.abs(prop.l - lane) >= prop.r + this.avoidanceMargin + half) continue;
+        const clearance = prop.r + this.avoidanceMargin;
+        const left = prop.l - clearance, right = prop.l + clearance;
+        const innerLeft = cc - half + 3, innerRight = cc + half - 3;
+        const leftOk = left >= innerLeft, rightOk = right <= innerRight;
+        if (leftOk && rightOk) lane = Math.abs(left - lane) <= Math.abs(right - lane) ? left : right;
+        else if (leftOk) lane = left;
+        else if (rightOk) lane = right;
+        else lane = Math.abs(left - cc) <= Math.abs(right - cc) ? left : right;
+      }
+      // Trees are sparse beside the piste but become real colliders as a carve opens outward.
+      for (const tree of this.features.trees(k, b)) {
+        if (tree.s < s - 3 || tree.s > s + 150 || Math.abs(tree.l - lane) >= tree.r + this.avoidanceMargin + half) continue;
+        const clearance = tree.r + this.avoidanceMargin;
+        const left = tree.l - clearance, right = tree.l + clearance;
+        const innerLeft = cc - half + 3, innerRight = cc + half - 3;
+        const leftOk = left >= innerLeft, rightOk = right <= innerRight;
+        if (leftOk && rightOk) lane = Math.abs(left - lane) <= Math.abs(right - lane) ? left : right;
+        else if (leftOk) lane = left;
+        else if (rightOk) lane = right;
+        else lane = Math.abs(left - cc) <= Math.abs(right - cc) ? left : right;
+      }
+    }
+    // The rock-face boulders are also physics colliders. Warm their deterministic 32 m rows ahead
+    // and steer around the nearest one before the edge turn runs out of room.
+    const c0 = Math.max(0, Math.floor((s - 4) / 32)), c1 = Math.floor((s + 120) / 32);
+    for (let c = c0; c <= c1; c++) for (let b = b0; b <= b1; b++) {
+      for (const rock of this.features.rocks(c, b)) {
+        if (rock.s < s - 5 || rock.s > s + 120 || Math.abs(rock.l - lane) >= rock.r + this.avoidanceMargin + half) continue;
+        const clearance = rock.r + this.avoidanceMargin;
+        const left = rock.l - clearance, right = rock.l + clearance;
+        const innerLeft = cc - half + 3, innerRight = cc + half - 3;
+        const leftOk = left >= innerLeft, rightOk = right <= innerRight;
+        if (leftOk && rightOk) lane = Math.abs(left - lane) <= Math.abs(right - lane) ? left : right;
+        else if (leftOk) lane = left;
+        else if (rightOk) lane = right;
+        else lane = Math.abs(left - cc) <= Math.abs(right - cc) ? left : right;
       }
     }
     return lane;
+  }
+
+  private targetLane(s: number, l: number): number {
+    if (this.t - this.laneScanAt > 0.15 || Math.abs(s - this.laneScanS) > 6 || Math.abs(l - this.laneScanL) > 6) {
+      const desired = this.laneTarget(s, l);
+      if (!this.laneInitialized) {
+        this.cachedLane = desired;
+        this.laneInitialized = true;
+      } else {
+        // A newly detected jump or hazard must not teleport the target line across the piste.
+        // Slew it at a rider-manageable traverse rate so the carve can set up progressively.
+        const maxShift = Math.max(0.35, Math.max(0, this.t - this.laneScanAt) * 3.5);
+        this.cachedLane += Math.max(-maxShift, Math.min(maxShift, desired - this.cachedLane));
+      }
+      this.laneScanAt = this.t;
+      this.laneScanS = s;
+      this.laneScanL = l;
+    }
+    return this.cachedLane;
   }
 
   /** True if a build sits in the rider's own line (within its width plus a turn's margin) over [s0, s1]. */
@@ -55,7 +148,7 @@ export class Autopilot implements InputSource {
     if (!this.features) return false;
     const l = this.loc[1]!;
     for (const f of this.features.featuresIn(s0, s1, this.ahead, l, l)) {
-      if (f.kind !== 'glade' && Math.abs(f.lateral - l) < f.width / 2 + 12) return true;
+      if (!['glade', 'roller', 'whoops', 'bank', 'catTrack', 'sideHit', 'tabletop', 'stepDown', 'hip', 'windLip', 'spine'].includes(f.kind) && Math.abs(f.lateral - l) < f.width / 2 + this.avoidanceMargin) return true;
     }
     return false;
   }
@@ -75,9 +168,9 @@ export class Autopilot implements InputSource {
       return;
     }
     if (!s.grounded) {
-      // Stay flat-based and absorb the landing.
-      this.edge += (0 - this.edge) * Math.min(1, dt * 6);
-      out.edge = this.edge;
+      // Keep the intended edge through a small lip so the rider can resume the same carve on
+      // touchdown. The board does not yaw in the air; this just avoids resetting the line to flat.
+      out.edge = this.edge * (s.forward.dot(s.velocity) < 0 ? -1 : 1);
       out.compression = 0.6;
       // Square the board to the direction of travel (or switch, whichever is closer) for landing.
       const cr = s.forward.z * s.velocity.x - s.forward.x * s.velocity.z; // (f x v).y
@@ -87,43 +180,21 @@ export class Autopilot implements InputSource {
       return;
     }
 
-    // Speed check: pivot the board sideways onto the uphill edge (a hockey-stop skid), then pivot
-    // back and only release the edge once the slide has stopped (releasing mid-slide catches).
     this.spline.project(s.position.x, s.position.z, this.hint, this.loc);
     this.hint = Math.max(0, this.loc[0]!);
-    // (Wind-up released at a take-off becomes a spin, so never pivot-check with terrain just ahead.)
-    const clear = !this.inLine(this.hint - 2, this.hint + 22);
-    // Arrive at features at cruising speed: start checking earlier when one is coming up.
-    const soon = this.inLine(this.hint + 22, this.hint + 110);
-    if (this.mode === 'carve' && clear && p.speed > this.targetSpeed * (soon ? 1.0 : 1.25)) {
-      this.mode = 'check';
-      this.modeTime = 0;
-      this.checkSign = Math.sign(s.edgeAngle) || -1; // physical (board-frame) edge
-    }
-    if (this.mode === 'check' && (p.speed < this.targetSpeed * (soon ? 0.8 : 1) || !clear)) { this.mode = 'recover'; this.modeTime = 0; }
-    if (this.mode !== 'carve') this.modeTime += dt;
-    if (this.mode === 'check' && this.modeTime > 1.5) { this.mode = 'recover'; this.modeTime = 0; }
-    if (this.mode === 'recover' && (p.lastSlip < 0.1 || this.modeTime > 1.5)) {
-      this.mode = 'carve';
-      this.edge = this.checkSign * 0.4 * (s.forward.dot(s.velocity) < 0 ? -1 : 1); // back to travel frame
-    }
-    if (this.mode !== 'carve') {
-      const sg = this.checkSign;
-      out.edge = sg * 0.55;
-      // Pivot so the slide goes onto the held (uphill) edge; riding switch mirrors the direction.
-      const sw = s.forward.dot(s.velocity) < 0 ? -1 : 1;
-      out.windup = this.mode === 'check' ? (p.lastSlip < 0.7 ? sg * sw : 0) : clear ? -sg * sw * 0.8 : 0; // recovery: let the edge scrub the slide out
-      out.compression = 0.6;
-      return;
-    }
+    this.mode = 'carve';
 
-    const lateral = this.loc[1]! - this.laneTarget(this.hint, this.loc[1]!);
+    const lateral = this.loc[1]! - this.targetLane(this.hint, this.loc[1]!);
     const h = this.spline.heading(this.hint);
     // Desired travel direction: fall line swung by the turn rhythm, pulled back toward the lane.
     // Too fast: swing further across the fall line (less gravity, and hard turns wash out).
     const over = Math.max(0, p.speed / this.targetSpeed - 1);
-    const swing = Math.min(1.15, 0.35 + over * 1.6) * Math.min(1, p.speed / 9); // straight-line to build speed
-    const phi = Math.sin((this.t * 2 * Math.PI) / this.period) * swing - Math.max(-0.5, Math.min(0.5, lateral * 0.03));
+    const rhythm = Math.sin((this.t * 2 * Math.PI) / this.period);
+    const swing = Math.min(1.65, 0.55 + over * 1.6) * Math.min(1, p.speed / 6);
+    // At excess speed, finish each broad turn slightly uphill to scrub speed, instead of endlessly
+    // carving down the fall line. The bias fades out as soon as the target pace returns.
+    const uphillBias = Math.min(1.15, over * 1.45) * Math.sign(rhythm);
+    const phi = rhythm * swing + uphillBias - Math.max(-0.75, Math.min(0.75, lateral * 0.05));
     const dx = Math.sin(h) * Math.cos(phi) + Math.cos(h) * Math.sin(phi);
     const dz = -Math.cos(h) * Math.cos(phi) + Math.sin(h) * Math.sin(phi);
     const vh = Math.hypot(s.velocity.x, s.velocity.z) || 1;
@@ -139,7 +210,7 @@ export class Autopilot implements InputSource {
       const vl = s.velocity.dot(this.toeV);
       if (Math.abs(vl) > 0.05) target = -Math.sign(vl) * 0.15 * (s.forward.dot(s.velocity) < 0 ? -1 : 1);
     }
-    const step = 2.5 * dt;
+    const step = this.steerRate * dt;
     this.edge += Math.max(-step, Math.min(step, target - this.edge));
     // Riding switch (nose backwards) mirrors which edge turns which way.
     const dirSign = s.forward.dot(s.velocity) < 0 ? -1 : 1;

@@ -6,18 +6,41 @@ import { MeshBatch } from './MeshBatch';
 
 const hasDOM = typeof document !== 'undefined';
 
-export const BOARD_LENGTH = 1.56;
-const WAIST = 0.252;
-const TIP_WIDTH = 0.296;
+/** Bataleon Tornado 164W measured planform dimensions, in metres. */
+export const BOARD_LENGTH = 1.64;
+export const BOARD_WAIST = 0.272;
+export const BOARD_TIP_WIDTH = 0.32;
+export const BOARD_EFFECTIVE_EDGE = 1.2455;
+const WAIST = BOARD_WAIST;
+const TIP_WIDTH = BOARD_TIP_WIDTH;
 const THICK = 0.016;
 /** Contact points of the effective edge from the centre, m. */
-const CONTACT = 0.6;
+const CONTACT = BOARD_EFFECTIVE_EDGE / 2;
 /** Binding stance: half-width and duck angles (front, back) in radians. */
-export const STANCE_HALF = 0.27;
+export const STANCE_HALF = 0.295;
 const ANGLE_FRONT = (15 * Math.PI) / 180;
 const ANGLE_BACK = (-6 * Math.PI) / 180;
 
-/** Topsheet: warm-to-cool sunset fade with a line-art ridge and a stamped logo strip (no brand). */
+/** Measured planform interpolation for the Tornado 164W, in board-space metres. */
+function boardWidthAt(x: number): number {
+  const ax = Math.abs(x), half = BOARD_LENGTH / 2;
+  if (ax <= CONTACT) {
+    const u = ax / CONTACT;
+    const radius = 7.3 + 2 * u * u;
+    return WAIST + 2 * (radius - Math.sqrt(radius * radius - ax * ax));
+  }
+  const widest = half - 0.1;
+  if (ax <= widest) {
+    const t = (ax - CONTACT) / (widest - CONTACT);
+    const smooth = t * t * (3 - 2 * t);
+    const edgeWidth = WAIST + 2 * (9.3 - Math.sqrt(9.3 * 9.3 - CONTACT * CONTACT));
+    return edgeWidth + (TIP_WIDTH - edgeWidth) * smooth;
+  }
+  const u = (ax - widest) / (half - widest);
+  return TIP_WIDTH * Math.sqrt(Math.max(0, 1 - u * u));
+}
+
+/** Topsheet: matte carbon deck with electric lime-gold alpine contour flow & clinging snow crystals (inspired by Winter 26/27 Reels). */
 function topsheetTexture(): THREE.Texture | null {
   if (!hasDOM) return null;
   const W = 1024, H = 192;
@@ -25,24 +48,28 @@ function topsheetTexture(): THREE.Texture | null {
   c.width = W; c.height = H;
   const g = c.getContext('2d')!;
   const grad = g.createLinearGradient(0, 0, W, 0);
-  grad.addColorStop(0, '#1d2a3c');
-  grad.addColorStop(0.35, '#2f4a63');
-  grad.addColorStop(0.62, '#d1763a');
-  grad.addColorStop(0.82, '#efb562');
-  grad.addColorStop(1, '#f6dfae');
+  grad.addColorStop(0, '#0d1015');
+  grad.addColorStop(0.42, '#141921');
+  grad.addColorStop(0.75, '#171d24');
+  grad.addColorStop(1, '#0b0e12');
   g.fillStyle = grad;
   g.fillRect(0, 0, W, H);
-  // Sun disc and rays.
-  g.globalAlpha = 0.85;
-  g.fillStyle = '#fff1cf';
-  g.beginPath(); g.arc(W * 0.78, H * 0.46, 34, 0, Math.PI * 2); g.fill();
-  g.globalAlpha = 0.18;
-  for (let i = 0; i < 18; i++) {
-    g.save(); g.translate(W * 0.78, H * 0.46); g.rotate((i / 18) * Math.PI * 2);
-    g.fillRect(40, -2, 140, 4); g.restore();
+  // Bold organic lime-yellow / chartreuse mountain flow ribbons across the waist & nose (matching the GoPro Reels board).
+  const ribbonColors = ['rgba(182, 222, 28, 0.92)', 'rgba(218, 240, 56, 0.78)', 'rgba(128, 178, 24, 0.65)'];
+  for (let r = 0; r < 11; r++) {
+    g.strokeStyle = ribbonColors[r % ribbonColors.length]!;
+    g.lineWidth = r % 3 === 0 ? 5.5 : 2.8;
+    g.beginPath();
+    for (let x = 90; x <= W - 70; x += 8) {
+      const env = Math.sin(((x - 90) / (W - 160)) * Math.PI);
+      const y = 18 + r * 15.5
+        + Math.sin(x * 0.019 + r * 0.85) * 22 * env
+        + Math.cos(x * 0.047 - r * 1.3) * 9 * env;
+      if (x === 90) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.stroke();
   }
-  g.globalAlpha = 1;
-  // Mountain ridgeline silhouettes.
+  // Dark peak cutout near the nose & tail so tips stay sleek matte black with graphic peeking beneath.
   const ridge = (y0: number, amp: number, col: string, seed: number) => {
     g.fillStyle = col;
     g.beginPath(); g.moveTo(0, H);
@@ -52,27 +79,28 @@ function topsheetTexture(): THREE.Texture | null {
     }
     g.lineTo(W, H); g.closePath(); g.fill();
   };
-  ridge(H * 0.8, 70, 'rgba(24,34,48,0.55)', 1.2);
-  ridge(H * 0.95, 50, 'rgba(14,20,30,0.85)', 3.7);
-  // Contour lines.
-  g.strokeStyle = 'rgba(255,240,210,0.22)';
-  g.lineWidth = 2;
-  for (let k = 0; k < 7; k++) {
-    g.beginPath();
-    for (let x = 0; x <= W; x += 10) {
-      const y = 24 + k * 22 + 8 * Math.sin(x * 0.012 + k * 0.7);
-      if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
-    }
-    g.stroke();
+  ridge(H * 0.92, 44, 'rgba(11,14,19,0.78)', 1.2);
+  ridge(H * 0.98, 28, 'rgba(8,10,14,0.92)', 3.7);
+  // Clinging packed snow crust speckles accumulated on the nose tip & around binding zones (seen in 01_drop_in & 04_glacier_groomer).
+  let s = 9187;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  for (let i = 0; i < 420; i++) {
+    const u = rnd(), v = rnd();
+    const nosePatch = u > 0.72 && u < 0.93 ? (1 - Math.abs(v - 0.5) * 1.6) * 0.85 : 0;
+    const edgeFrost = Math.abs(v - 0.5) > 0.34 ? 0.55 : 0.12;
+    if (rnd() > Math.max(nosePatch, edgeFrost)) continue;
+    const rad = 1.2 + rnd() * (nosePatch > 0.3 ? 5.8 : 2.6);
+    g.fillStyle = `rgba(240, 246, 255, ${(0.22 + rnd() * 0.52).toFixed(2)})`;
+    g.beginPath(); g.arc(u * W, v * H, rad, 0, Math.PI * 2); g.fill();
   }
   // Stance reference marks and a tidy spec strip.
-  g.fillStyle = 'rgba(255,255,255,0.55)';
+  g.fillStyle = 'rgba(220,235,190,0.6)';
   for (const u of [0.5 - STANCE_HALF / BOARD_LENGTH, 0.5 + STANCE_HALF / BOARD_LENGTH]) {
     for (let d = -3; d <= 3; d++) g.fillRect(W * u + d * 9 - 1, H - 16, 2, d === 0 ? 12 : 6);
   }
-  g.font = '600 15px system-ui, sans-serif';
-  g.fillStyle = 'rgba(255,248,232,0.8)';
-  g.fillText('156  ·  DIRECTIONAL CAMBER  ·  7.5 m SIDECUT', 28, 22);
+  g.font = '600 14px system-ui, sans-serif';
+  g.fillStyle = 'rgba(232,242,215,0.75)';
+  g.fillText('TORNADO 164W  ·  MEDIUM CAMBER  ·  9.3 / 7.3 m MULTISYNC', 28, 22);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
@@ -85,18 +113,10 @@ function boardShape(): THREE.Shape {
   const s = new THREE.Shape();
   const pts: THREE.Vector2[] = [];
   const N = 48;
-  // Width along the board: sidecut arc between contact points, rounded tips beyond.
-  const widthAt = (x: number): number => {
-    const ax = Math.abs(x);
-    if (ax <= CONTACT) {
-      const u = ax / CONTACT;
-      return WAIST + (TIP_WIDTH - 0.004 - WAIST) * u * u;
-    }
-    const u = (ax - CONTACT) / (half - CONTACT); // 0 at contact, 1 at the very tip
-    return (TIP_WIDTH - 0.004) * Math.sqrt(Math.max(0, 1 - Math.pow(u, 2.4))) + 0.004 * (1 - u);
-  };
-  for (let i = 0; i <= N; i++) { const x = -half + (i / N) * BOARD_LENGTH; pts.push(new THREE.Vector2(x, -widthAt(x) / 2)); }
-  for (let i = N; i >= 0; i--) { const x = -half + (i / N) * BOARD_LENGTH; pts.push(new THREE.Vector2(x, widthAt(x) / 2)); }
+  // Tornado 164W: 27.2 cm waist, 32 cm tip/tail, 124.55 cm effective edge and
+  // the maker's 9.3 / 7.3 / 9.3 m MultiSync sidecut blended through the running length.
+  for (let i = 0; i <= N; i++) { const x = -half + (i / N) * BOARD_LENGTH; pts.push(new THREE.Vector2(x, -boardWidthAt(x) / 2)); }
+  for (let i = N; i >= 0; i--) { const x = -half + (i / N) * BOARD_LENGTH; pts.push(new THREE.Vector2(x, boardWidthAt(x) / 2)); }
   s.setFromPoints(pts);
   return s;
 }
@@ -117,17 +137,31 @@ function makeDeck(): { top: THREE.Mesh; base: THREE.Mesh; edge: THREE.Mesh } {
     if (az > CONTACT) { const u = (az - CONTACT) / (half - CONTACT); return 0.075 * u * u * (z < 0 ? 1.08 : 0.92); }
     return 0.004 * (1 - (az / CONTACT) * (az / CONTACT)); // camber
   };
+  const smoothstep = (v: number): number => { const t = Math.max(0, Math.min(1, v)); return t * t * (3 - 2 * t); };
+  // 3BT: flat center base with rising side bases, increasing toward the tips; SideKick adds
+  // extra uplift just past the widest points. The manufacturer doesn't publish mm coordinates,
+  // so only these 3D profile amplitudes are model estimates, not claimed production measurements.
+  const sideLift = (x: number, z: number): number => {
+    const width = Math.max(WAIST, Math.min(TIP_WIDTH, boardWidthAt(z)));
+    const side = smoothstep((Math.abs(x) / (width * 0.5) - 0.34) / 0.66);
+    const along = smoothstep((Math.abs(z) - 0.22) / (half - 0.22));
+    const sideKick = smoothstep((Math.abs(z) - (half - 0.2)) / 0.2);
+    return side * (0.002 + 0.012 * along + 0.006 * sideKick);
+  };
+  const deckHeight = (x: number, z: number): number => lift(z) + sideLift(x, z);
   for (let i = 0; i < p.count; i++) {
     const sx = p.getX(i), sy = p.getY(i), sz = p.getZ(i);
     const z = sx, x = sy;
-    p.setXYZ(i, x, sz + lift(z), z);
+    p.setXYZ(i, x, sz + deckHeight(x, z), z);
     uv.setXY(i, 0.5 - z / BOARD_LENGTH, 0.5 + x / TIP_WIDTH);
     const nx = nrm.getX(i), ny = nrm.getY(i), nz = nrm.getZ(i);
     if (Math.abs(nz) > 0.99) {
       // Cap (top or base): tilt with the rocker slope.
-      const slope = (lift(z + 0.001) - lift(z - 0.001)) / 0.002;
-      const l = Math.hypot(1, slope);
-      nrm.setXYZ(i, 0, Math.sign(nz) / l, -Math.sign(nz) * slope / l);
+      const sign = Math.sign(nz);
+      const dx = (deckHeight(x + 0.001, z) - deckHeight(x - 0.001, z)) / 0.002;
+      const dz = (deckHeight(x, z + 0.001) - deckHeight(x, z - 0.001)) / 0.002;
+      const l = Math.hypot(1, dx, dz);
+      nrm.setXYZ(i, -sign * dx / l, sign / l, -sign * dz / l);
     } else {
       nrm.setXYZ(i, ny, nz, nx);
     }

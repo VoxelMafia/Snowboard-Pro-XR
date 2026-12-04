@@ -38,56 +38,77 @@ export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 /**
- * Snow-laden Norway spruce, ~8 m: a tapered trunk and stacked drooping branch whorls with ragged
- * tips. Each whorl is a skirt with an upper (snow-loaded) face and a dark underside, so it reads as
- * layered branches with snow sitting on top, the way spruce look after a storm.
+ * Snow-laden subalpine Engelmann/Norway spruce, ~8 m: tapered furrowed trunk, arched branch boughs
+ * bowed under heavy winter snow pillows, irregular wind-pruned gaps, and dark green needle fringes
+ * hanging beneath the snow pads so trees read with rich alpine contrast against white slopes.
  */
 export function spruceGeometry(seed = 7, lod: 'near' | 'far' = 'near'): THREE.BufferGeometry {
   const rng = new Rng(seed);
   const far = lod === 'far';
-  // Far LOD: fewer, coarser whorls with no underside (drawn double-sided); ~50 triangles.
-  const tiers = far ? 4 : modelDetail ? 14 : 7;
-  const spokes = far ? 5 : modelDetail ? 16 : 9;
-  const height = 8;
+  const tiers = far ? 5 : modelDetail ? 13 : 8;
+  const spokes = far ? 6 : modelDetail ? 13 : 9;
+  const height = 8.2;
   const pos: number[] = [];
   const col: number[] = [];
-  const needle = new THREE.Color(0x24402c), needleDark = new THREE.Color(0x0e1c13), c = new THREE.Color();
+  const needle = new THREE.Color(0x1f3d29);
+  const needleTip = new THREE.Color(0x2b4f34);
+  const needleDark = new THREE.Color(0x0b1810);
+  const bark = 0x36261c;
   const tri = (a: number[], b: number[], d: number[], ca: THREE.Color, cb: THREE.Color, cd: THREE.Color) => {
     pos.push(...a, ...b, ...d);
     col.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, cd.r, cd.g, cd.b);
   };
   for (let t = 0; t < tiers; t++) {
-    const f = t / (tiers - 1); // 0 = bottom whorl, 1 = top
-    const y = 1.1 + f * (height - 1.9);
-    const r = (1 - f) ** 1.05 * 2.5 + 0.3 + Math.sin(t * 2.3) * 0.12;
-    const droop = 0.35 + (1 - f) * 0.45;
-    const rise = 0.45 + (1 - f) * 0.25;
+    const f = t / (tiers - 1); // 0 = bottom skirt, 1 = narrow spire leader
+    const y = 0.95 + f * (height - 1.65);
+    // Subalpine taper: broad snow-heavy skirt at the base, slender spire crown at the top.
+    const r = (1 - f) ** 1.18 * 2.65 + 0.24 + Math.sin(t * 2.7) * 0.14;
+    const droop = 0.38 + (1 - f) * 0.52;
+    const rise = 0.42 + (1 - f) * 0.28;
     const rot = rng.next() * Math.PI * 2;
-    const snowAmt = 0.3 + f * 0.25 + rng.next() * 0.15;
-    const apex = [0, y + rise, 0];
-    // Ragged rim: long branch tips alternate with short notches, each tip drooping under snow.
+    const cx = Math.sin(f * 4.1 + 0.7) * 0.07;
+    const cz = Math.cos(f * 3.3 + 1.4) * 0.07;
+    const snowAmt = 0.38 + f * 0.28 + rng.next() * 0.14;
+    const apex = [cx, y + rise, cz];
+    const mid: number[][] = [];
     const rim: number[][] = [];
     const under: number[][] = [];
+    const reach: number[] = [];
+    // Clumped bough lengths so branches form organic arms with natural gaps between them.
+    let clump = 0.9 + rng.next() * 0.25;
     for (let i = 0; i < spokes * 2; i++) {
-      const a = rot + (i / (spokes * 2)) * Math.PI * 2;
+      if (i % 3 === 0) clump = 0.72 + rng.next() * 0.46;
+      const a = rot + (i / (spokes * 2)) * Math.PI * 2 + (rng.next() - 0.5) * 0.08;
       const tip = i % 2 === 0;
-      const rr = r * (tip ? 1 + (rng.next() - 0.5) * 0.3 : 0.8);
-      const yy = y - (tip ? droop : droop * 0.45);
-      rim.push([Math.cos(a) * rr, yy, Math.sin(a) * rr]);
-      under.push([Math.cos(a) * rr * 0.35, yy + 0.35, Math.sin(a) * rr * 0.35]);
+      const rr = r * clump * (tip ? 1.0 + (rng.next() - 0.5) * 0.22 : 0.68);
+      const yy = y - (tip ? droop : droop * 0.42);
+      reach.push(clump);
+      // Mid-bough elbow arches up slightly before drooping at the snow-heavy tip.
+      mid.push([cx + Math.cos(a) * rr * 0.54, y + rise * 0.22 - droop * 0.16, cz + Math.sin(a) * rr * 0.54]);
+      rim.push([cx + Math.cos(a) * rr, yy, cz + Math.sin(a) * rr]);
+      under.push([cx + Math.cos(a) * rr * 0.32, yy + 0.34, cz + Math.sin(a) * rr * 0.32]);
     }
     for (let i = 0; i < rim.length; i++) {
-      const a = rim[i]!, b = rim[(i + 1) % rim.length]!;
-      const ua = under[i]!, ub = under[(i + 1) % rim.length]!;
+      const ni = (i + 1) % rim.length;
+      const a = rim[i]!, b = rim[ni]!;
+      const ma = mid[i]!, mb = mid[ni]!;
+      const ua = under[i]!, ub = under[ni]!;
       const tipA = i % 2 === 0;
-      // Upper face: snow lies on the inner part of each branch; green shows at the ragged tips.
-      const sIn = needleDark.clone().lerp(needle, 0.4);
-      const ca = tipA ? needle.clone().lerp(needleDark, 0.2) : needle.clone().lerp(SNOW, snowAmt);
-      const cb = !tipA ? needle.clone().lerp(needleDark, 0.2) : needle.clone().lerp(SNOW, snowAmt);
-      tri(apex, b, a, sIn, cb, ca);
-      if (far) continue;
-      // Underside: dark needles, closing the skirt back towards the trunk.
-      tri(a, b, ub, needle, needle, needleDark);
+      const sIn = needleDark.clone().lerp(SNOW_SHADE, snowAmt * 0.35);
+      const cMidA = needle.clone().lerp(SNOW, Math.min(0.95, snowAmt + (tipA ? 0.18 : -0.05)));
+      const cMidB = needle.clone().lerp(SNOW, Math.min(0.95, snowAmt + (!tipA ? 0.18 : -0.05)));
+      const cTipA = tipA ? needleTip.clone().lerp(needleDark, 0.25 * (2 - reach[i]!)) : needle.clone().lerp(SNOW_SHADE, snowAmt * 0.55);
+      const cTipB = !tipA ? needleTip.clone().lerp(needleDark, 0.25 * (2 - reach[ni]!)) : needle.clone().lerp(SNOW_SHADE, snowAmt * 0.55);
+      if (far) {
+        tri(apex, b, a, cMidA, cTipB, cTipA);
+        continue;
+      }
+      // Arched upper snow pillow + drooping dark-green outer needle fringe.
+      tri(apex, mb, ma, sIn, cMidB, cMidA);
+      tri(ma, mb, b, cMidA, cMidB, cTipB);
+      tri(ma, b, a, cMidA, cTipB, cTipA);
+      // Shadowed underside needles closing back toward the trunk.
+      tri(a, b, ub, needleDark, needleDark, needleDark);
       tri(a, ub, ua, needle, needleDark, needleDark);
     }
   }
@@ -95,45 +116,85 @@ export function spruceGeometry(seed = 7, lod: 'near' | 'far' = 'near'): THREE.Bu
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   if (far) {
-    const stem = paint(new THREE.CylinderGeometry(0.08, 0.22, 2.2, 4, 1, true).translate(0, 1.1, 0), 0x3b2a1f);
+    const stem = paint(new THREE.CylinderGeometry(0.08, 0.24, 2.4, 4, 1, true).translate(0, 1.2, 0), bark);
     return merge([g, stem]);
   }
-  const trunk = paint(new THREE.CylinderGeometry(0.06, 0.22, height * 0.85, modelDetail ? 7 : 5).translate(0, height * 0.425, 0), 0x3b2a1f);
-  // Snow cap on the leader so the crown reads crisp against the sky.
-  const cap = paint(new THREE.ConeGeometry(0.12, 0.6, 5).translate(0, height - 0.2, 0), 0x1d3327);
-  return merge([g, trunk, cap]);
+  const trunk = paint(new THREE.CylinderGeometry(0.05, 0.25, height * 0.88, modelDetail ? 7 : 5).translate(0, height * 0.44, 0), bark);
+  const leader = paint(new THREE.ConeGeometry(0.14, 0.75, 5).translate(0, height - 0.22, 0), 0x1b3324);
+  return merge([g, trunk, leader]);
 }
 
 /**
- * A frost-shattered granite boulder with snow settled on its top: a jittered icosphere squashed
- * and faceted, coloured by normal (snow above ~35 degrees from vertical).
+ * Angular, frost-riven alpine granite boulder / outcrop: cleaved along geological fracture planes
+ * with stepped strata ledges, crystalline mineral facets, and settled snow on upper shelves.
  */
 export function boulderGeometry(seed = 3, lod: 'near' | 'far' = 'near'): THREE.BufferGeometry {
   const rng = new Rng(seed);
-  const g = new THREE.IcosahedronGeometry(1, lod === 'far' ? 0 : modelDetail ? 2 : 1).toNonIndexed();
+  const g = new THREE.IcosahedronGeometry(1, lod === 'far' ? 1 : modelDetail ? 2 : 1).toNonIndexed();
   const p = g.getAttribute('position');
   const v = new THREE.Vector3();
-  // Jitter shared corners identically (hash by rounded position) so faces stay closed.
-  const jit = new Map<string, number>();
+
+  // Generate 7 geological cleavage planes so the rock fractures into sharp angular blocks, not a crumpled ball.
+  const planes: { nx: number; ny: number; nz: number; d: number }[] = [];
+  for (let i = 0; i < 7; i++) {
+    const th = rng.next() * Math.PI * 2;
+    const ny = rng.next() * 1.3 - 0.45;
+    const r = Math.sqrt(Math.max(0.05, 1 - ny * ny));
+    const len = Math.hypot(Math.cos(th) * r, ny, Math.sin(th) * r);
+    planes.push({
+      nx: (Math.cos(th) * r) / len,
+      ny: ny / len,
+      nz: (Math.sin(th) * r) / len,
+      d: 0.62 + rng.next() * 0.28,
+    });
+  }
+
+  // Transform shared corners identically (hash by rounded position) so every face stays watertight.
+  const cache = new Map<string, [number, number, number]>();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const key = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`;
-    let k = jit.get(key);
-    if (k === undefined) jit.set(key, (k = 0.75 + rng.next() * 0.45));
-    v.multiplyScalar(k);
-    v.y = v.y * 0.8 + 0.45;
-    if (v.y > 0.95) v.y = 0.95 + (v.y - 0.95) * 0.5; // flattened, weathered top
-    p.setXYZ(i, v.x * 1.25, v.y, v.z);
+    let out = cache.get(key);
+    if (!out) {
+      const jit = 0.86 + rng.next() * 0.30;
+      v.multiplyScalar(jit);
+      // Slice against fracture planes (soft bevel so blocks have chiseled crag edges).
+      for (const pl of planes) {
+        const dot = v.x * pl.nx + v.y * pl.ny + v.z * pl.nz;
+        if (dot > pl.d) {
+          const excess = (dot - pl.d) * 0.82;
+          v.x -= pl.nx * excess;
+          v.y -= pl.ny * excess;
+          v.z -= pl.nz * excess;
+        }
+      }
+      // Subtle tilted bedding steps across height.
+      const strata = Math.sin((v.y * 5.5 + v.x * 1.4) * Math.PI) * 0.045;
+      v.x = v.x * 1.26 + strata;
+      v.z = v.z * 1.04 - strata * 0.6;
+      v.y = v.y * 0.78 + 0.44;
+      if (v.y > 0.96) v.y = 0.96 + (v.y - 0.96) * 0.45;
+      out = [v.x, v.y, v.z];
+      cache.set(key, out);
+    }
+    p.setXYZ(i, out[0], out[1], out[2]);
   }
   g.computeVertexNormals();
   const n = g.getAttribute('normal');
   const col = new Float32Array(p.count * 3);
-  const rock = new THREE.Color(0x4a4d55), rockLight = new THREE.Color(0x6b6a68), c = new THREE.Color();
+  const darkGneiss = new THREE.Color(0x2f333c);
+  const coldGranite = new THREE.Color(0x565b66);
+  const warmFeldspar = new THREE.Color(0x73695f);
+  const c = new THREE.Color();
   for (let i = 0; i < p.count; i += 3) {
-    // Per-face colour: flat, crystalline facets.
     const ny = (n.getY(i) + n.getY(i + 1) + n.getY(i + 2)) / 3;
-    c.copy(rock).lerp(rockLight, rng.next() * 0.6);
-    if (ny > 0.55) c.copy(SNOW).lerp(SNOW_SHADE, rng.next() * 0.3);
+    const ym = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3;
+    const tone = rng.next();
+    // Darker damp stone near the base & overhangs, warmer feldspar/lichen on side facets.
+    c.copy(darkGneiss).lerp(coldGranite, 0.35 + 0.65 * Math.max(0, ny + 0.3));
+    if (tone > 0.55) c.lerp(warmFeldspar, (tone - 0.55) * 1.2);
+    c.multiplyScalar(0.82 + 0.24 * Math.min(1, Math.max(0, ym)));
+    if (ny > 0.60) c.copy(SNOW).lerp(SNOW_SHADE, rng.next() * 0.28);
     for (let j = 0; j < 3; j++) col.set([c.r, c.g, c.b], (i + j) * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
