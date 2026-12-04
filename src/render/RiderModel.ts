@@ -4,6 +4,7 @@ import { fabric } from './Fabric';
 import { Loft, profile, superellipse } from './Loft';
 import { mergeByMaterial } from './MergeStatic';
 import { MeshBatch } from './MeshBatch';
+import type { RiderSkin } from './RiderSkin';
 
 /** Pose drivers, all source-agnostic: the same numbers come from keyboard, autopilot or tracked body. */
 export interface RiderPose {
@@ -301,8 +302,13 @@ export class RiderModel {
   private readonly seat: THREE.Mesh;
   private readonly head: THREE.Group;
   private readonly mitts: THREE.Group[] = [];
-  private readonly batch: MeshBatch;
-  private readonly povBatch: MeshBatch;
+  private batch: MeshBatch;
+  private povBatch: MeshBatch;
+  /** Clothes on a real skeleton (models/rider.glb); until it loads, and if it is missing, the built-in lofted body is drawn. */
+  private skin: RiderSkin | null = null;
+  private readonly feet = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly elbows = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly hands = [new THREE.Vector3(), new THREE.Vector3()];
   private firstPersonPartsOnly = false;
   private readonly sm: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
   private airBlend = 0;
@@ -350,6 +356,7 @@ export class RiderModel {
   private readonly pelvisQ = new THREE.Quaternion();
   private readonly chestQ = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
+  private readonly skinJoints = { hip: this.hip, pelvisQ: this.pelvisQ, chestQ: this.chestQ, knees: this.knees, feet: this.feet, elbows: this.elbows, hands: this.hands };
 
   /** detail: 1 = full mesh (desktop), lower = fewer rings and segments (Quest). */
   constructor(detail = 1) {
@@ -423,6 +430,30 @@ export class RiderModel {
     this.povBatch = new MeshBatch(this.root, povParts, cloth);
     this.povBatch.mesh.visible = false;
     this.update(0, this.sm); // valid before the first frame
+    if (typeof document !== 'undefined' && !new URLSearchParams(location.search).has('classicRider')) {
+      void import('./RiderSkin').then((m) => m.loadRiderSkin()).then((skin) => this.attachSkin(skin))
+        .catch((e) => console.warn('Rider model not loaded, using the built-in body:', e));
+    }
+  }
+
+  /** Swap the lofted jacket, sleeves and pants for the skinned clothes; head kit, hood, cords and mitts stay. */
+  attachSkin(skin: RiderSkin): void {
+    const cloth = this.batch.mesh.material as THREE.Material;
+    for (const b of [this.batch, this.povBatch]) {
+      this.root.remove(b.mesh);
+      b.mesh.geometry.dispose();
+    }
+    const body = new Set<THREE.Object3D>([this.torso.mesh, this.seat, ...this.legs.map((l) => l.mesh), ...this.sleeves.map((a) => a.mesh)]);
+    const parts: THREE.Mesh[] = [], povParts: THREE.Mesh[] = [];
+    this.root.traverse((o) => { if (o instanceof THREE.Mesh && !body.has(o)) parts.push(o); });
+    for (const mitt of this.mitts) mitt.traverse((part) => { if (part instanceof THREE.Mesh) povParts.push(part); });
+    this.batch = new MeshBatch(this.root, parts, cloth);
+    this.batch.mesh.receiveShadow = false;
+    this.povBatch = new MeshBatch(this.root, povParts, cloth);
+    this.skin = skin;
+    this.root.add(skin.object);
+    this.setFirstPersonPartsOnly(this.firstPersonPartsOnly);
+    this.update(0, this.sm);
   }
 
   /** Show the driver's headless jacket, articulated pants, sleeves and mitts in the camera. */
@@ -625,6 +656,7 @@ export class RiderModel {
       const sgn = i === 0 ? -1 : 1; // 0 = front (nose) leg
       this.hipJ.set(0, 0, sgn * 0.1).applyQuaternion(this.pelvisQ).add(this.hip);
       this.foot.set(ANKLE_X, ANKLE_Y, sgn * FOOT_Z);
+      this.feet[i]!.copy(this.foot);
       solveTwoBone(this.hipJ, this.foot, THIGH, SHIN, this.hint, this.knee);
       this.knees[i]!.copy(this.knee);
       this.hipJs[i]!.copy(this.hipJ);
@@ -635,7 +667,7 @@ export class RiderModel {
       p[2]!.copy(this.knee);
       p[3]!.copy(this.foot);
       p[4]!.set(this.foot.x - 0.005, 0.095, this.foot.z);
-      this.legs[i]!.update(this.v.set(1, 0, 0), (t, a) => {
+      if (!this.skin) this.legs[i]!.update(this.v.set(1, 0, 0), (t, a) => {
         let r = profile(LEG_R, t);
         // Stacked folds where the hem piles onto the boot.
         r += 0.009 * Math.sin((t - 0.7) * 46 + Math.sin(a * 2 + i) * 1.5) * bump(t, 0.9, 0.14);
@@ -689,7 +721,7 @@ export class RiderModel {
     this.neck.copy(tp[7]!);
     const flutter = Math.min(1, this.speed / 18) * (0.6 + air);
     const time = this.time;
-    this.torso.update(this.front, (t, a) => {
+    if (!this.skin) this.torso.update(this.front, (t, a) => {
       // Boxy shell: squared off through the body, rounding into the collar.
       let r = superellipse(profile(TORSO_D, t), profile(TORSO_W, t), a, 2 + 0.9 * bump(t, 0.47, 0.42) + 1.2 * bump(t, 0, 0.3));
       // The back is flatter than the chest (a = pi is the back).
@@ -706,11 +738,12 @@ export class RiderModel {
       r += 0.012 * crouch * bump(t, 0.4, 0.09) * Math.sin(t * 70 + Math.sin(a) * 2) * abump(a, 0, 1.6);
       return r;
     }, this.clearLegs);
-    this.hood.position.copy(this.hip).addScaledVector(this.up, 0.545).addScaledVector(this.front, -0.1);
+    const fit = this.skin ? 1 : 0; // the skinned shell sits higher and deeper at the shoulders than the lofted one
+    this.hood.position.copy(this.hip).addScaledVector(this.up, 0.545 + 0.04 * fit).addScaledVector(this.front, -0.1 - 0.055 * fit);
     this.hood.quaternion.copy(this.chestQ);
     for (let i = 0; i < 2; i++) {
       const c = this.cords[i]!, sgn = i === 0 ? -1 : 1;
-      c.position.copy(this.hip).addScaledVector(this.up, 0.5 - i * 0.012).addScaledVector(this.front, 0.118).addScaledVector(this.side, sgn * 0.04 + this.swayX * 0.03);
+      c.position.copy(this.hip).addScaledVector(this.up, 0.5 - i * 0.012).addScaledVector(this.front, 0.118 + 0.055 * fit).addScaledVector(this.side, sgn * 0.04 + this.swayX * 0.03);
       c.quaternion.copy(this.chestQ);
     }
 
@@ -813,6 +846,8 @@ export class RiderModel {
       this.hand.sub(this.sh);
       this.hand.setLength(Math.min(this.hand.length(), UPPER_ARM + FOREARM - 1e-3)).add(this.sh);
       const bend = limbBend(this.sh, this.elbow, this.hand);
+      this.elbows[i]!.copy(this.elbow);
+      this.hands[i]!.copy(this.hand);
       const ap = this.sleeves[i]!.points;
       ap[0]!.copy(this.sh).addScaledVector(this.side, -sgn * 0.07).addScaledVector(this.up, 0.025);
       ap[1]!.copy(this.sh);
@@ -820,7 +855,7 @@ export class RiderModel {
       ap[3]!.copy(this.hand);
       this.v.subVectors(this.hand, this.elbow).normalize();
       ap[4]!.copy(this.hand).addScaledVector(this.v, 0.035);
-      this.sleeves[i]!.update(this.up, (t, a) => {
+      if (!this.skin) this.sleeves[i]!.update(this.up, (t, a) => {
         let r = profile(SLEEVE_R, t);
         r += (0.25 + bend) * 0.009 * Math.sin(t * 45 + Math.sin(a + i) * 2) * bump(t, 0.5, 0.15);
         r += 0.006 * Math.sin(t * 60 + Math.sin(a * 2) * 1.5) * bump(t, 0.86, 0.12); // sleeve stacking at the cuff
@@ -832,6 +867,7 @@ export class RiderModel {
       faceToward(mitt, this.v.add(mitt.position));
       mitt.rotateZ(sgn * -1.2);
     }
+    this.skin?.pose(this.skinJoints);
     if (this.firstPersonPartsOnly) this.povBatch.update();
     else this.batch.update();
   }
