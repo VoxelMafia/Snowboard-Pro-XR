@@ -11,6 +11,7 @@ import { Environment } from './render/Environment';
 import { bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap } from './render/TrailMap';
 import { ResortProps } from './render/ResortProps';
+import { setModelDetail } from './render/Models';
 import { Snowfall } from './render/Snowfall';
 import { SnowSpray } from './render/SnowSpray';
 import { FirstPersonRig } from './render/FirstPersonRig';
@@ -67,6 +68,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(78, innerWidth / innerHeight, 0.05, 6000);
 const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments);
 setSnowDetail(quality.name === 'desktop');
+setModelDetail(quality.name === 'desktop');
 // Board tracks cut into the snow (sampled by the snow shader).
 const trailMap = new TrailMap(quality.name === 'desktop' ? 1024 : 512, 64);
 bindTrailMap(trailMap);

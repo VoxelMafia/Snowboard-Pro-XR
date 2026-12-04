@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { valueNoise2 } from '../core/Rng';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
 import { SUN_DIR } from './Environment';
 import { createSnowMaterial } from './SnowMaterial';
+import { spruceGeometry } from './Models';
 
 export interface TerrainRendererOptions {
   seed: number;
@@ -40,36 +40,6 @@ interface Slot {
   uv: Float32Array;
   piste: Float32Array;
   color: Float32Array;
-}
-
-function makeTreeGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const paint = (g: THREE.BufferGeometry, top: THREE.Color, bottom: THREE.Color) => {
-    const p = g.getAttribute('position');
-    g.computeBoundingBox();
-    const bb = g.boundingBox!;
-    const cols = new Float32Array(p.count * 3);
-    const c = new THREE.Color();
-    for (let i = 0; i < p.count; i++) {
-      const t = (p.getY(i) - bb.min.y) / Math.max(1e-3, bb.max.y - bb.min.y);
-      c.copy(bottom).lerp(top, t);
-      cols.set([c.r, c.g, c.b], i * 3);
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    return g;
-  };
-  const trunk = new THREE.CylinderGeometry(0.12, 0.18, 1.4, 5).translate(0, 0.7, 0);
-  parts.push(paint(trunk, new THREE.Color(0x3a2a20), new THREE.Color(0x2a1d16)));
-  const green = new THREE.Color(0x1c3326);
-  const snowy = new THREE.Color(0xc9d6e2);
-  for (let k = 0; k < 3; k++) {
-    const r = 1.7 - k * 0.45, h = 2.6 - k * 0.4, y = 1.0 + k * 1.35;
-    const cone = new THREE.ConeGeometry(r, h, 7).translate(0, y + h / 2, 0);
-    parts.push(paint(cone, green.clone().lerp(snowy, 0.35), green));
-  }
-  const merged = mergeGeometries(parts.map((g) => g.toNonIndexed()))!;
-  merged.computeVertexNormals();
-  return merged;
 }
 
 /**
@@ -170,8 +140,8 @@ export class TerrainRenderer {
     }
 
     this.trees = new THREE.InstancedMesh(
-      makeTreeGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }),
+      spruceGeometry(),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
       this.treePool,
     );
     this.trees.castShadow = this.shadows;

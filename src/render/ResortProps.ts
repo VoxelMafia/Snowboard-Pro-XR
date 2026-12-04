@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { chairGeometry, fenceGeometry, hutGeometry, liftTowerGeometry, pisteMarkerGeometry } from './Models';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer, ResortProp } from '../terrain/FeaturePlacer';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
@@ -17,80 +17,34 @@ import type { SlopeSpline } from '../terrain/SlopeSpline';
  */
 export type PropKind = 'liftTower' | 'pisteMarker' | 'fence' | 'hut';
 
-function colored(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
-  const c = new THREE.Color(hex);
-  const n = g.getAttribute('position').count;
-  const col = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return g.index ? g.toNonIndexed() : g;
-}
-
-function box(w: number, h: number, d: number, x: number, y: number, z: number, hex: number, rotZ = 0): THREE.BufferGeometry {
-  const g = new THREE.BoxGeometry(w, h, d);
-  if (rotZ) g.rotateZ(rotZ);
-  g.translate(x, y, z);
-  return colored(g, hex);
-}
-
-function cyl(r: number, h: number, x: number, y: number, z: number, hex: number, seg = 6): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(r, r, h, seg);
-  g.translate(x, y + h / 2, z);
-  return colored(g, hex);
-}
-
-function build(kind: PropKind): THREE.BufferGeometry {
-  const steel = 0x8a929c, dark = 0x2a2e35, orange = 0xf06a1c, wood = 0x6b4a30, snow = 0xf2f5fa;
-  const parts: THREE.BufferGeometry[] = [];
+function build(kind: PropKind | 'chair'): THREE.BufferGeometry {
   switch (kind) {
-    case 'liftTower':
-      parts.push(cyl(0.35, 10.5, 0, 0, 0, steel, 8));
-      parts.push(box(1.4, 0.5, 1.4, 0, 0.25, 0, 0x9a9a9a)); // concrete footing
-      parts.push(box(6.0, 0.35, 0.35, 0, 10.6, 0, steel)); // crossarm
-      for (const x of [-2.6, 2.6]) {
-        parts.push(box(1.4, 0.25, 0.25, x, 10.3, 0, dark)); // sheave train
-        parts.push(cyl(0.25, 0.12, x - 0.45, 10.1, 0, dark, 8), cyl(0.25, 0.12, x + 0.45, 10.1, 0, dark, 8));
-      }
-      parts.push(box(0.6, 0.05, 0.5, 0, 11.0, 0, snow)); // snow cap on the arm
-      break;
-    case 'pisteMarker':
-      for (let i = 0; i < 6; i++) parts.push(cyl(0.035, 0.3, 0, i * 0.3, 0, i % 2 ? dark : orange, 5));
-      parts.push(box(0.22, 0.22, 0.02, 0, 1.85, 0, orange));
-      break;
-    case 'fence':
-      for (const x of [-2, 0, 2]) parts.push(cyl(0.04, 1.4, x, 0, 0, dark, 5));
-      parts.push(box(4.0, 1.1, 0.02, 0, 0.75, 0, orange));
-      break;
-    case 'hut':
-      parts.push(box(6, 3, 5, 0, 1.5, 0, wood));
-      parts.push(box(1.1, 2.0, 0.08, 0, 1.0, 2.52, 0x3a2a1c)); // door
-      for (const x of [-1.9, 1.9]) parts.push(box(1.0, 0.8, 0.06, x, 1.9, 2.52, 0xffcc88)); // warm windows
-      for (const s of [-1, 1]) {
-        parts.push(box(3.6, 0.2, 5.8, s * 1.55, 3.95, 0, 0x4a3326, s * -0.55)); // roof planes
-        parts.push(box(3.6, 0.35, 5.9, s * 1.6, 4.2, 0, snow, s * -0.55)); // snow load
-      }
-      parts.push(box(0.5, 1.2, 0.5, 1.8, 4.6, -1.2, 0x7a7a7a)); // chimney
-      break;
+    case 'liftTower': return liftTowerGeometry();
+    case 'pisteMarker': return pisteMarkerGeometry();
+    case 'fence': return fenceGeometry();
+    case 'hut': return hutGeometry();
+    case 'chair': return chairGeometry();
   }
-  const g = mergeGeometries(parts)!;
-  g.computeVertexNormals();
-  return g;
 }
 
 export class ResortProps {
   readonly group = new THREE.Group();
-  private readonly meshes = new Map<PropKind, THREE.InstancedMesh>();
+  private readonly meshes = new Map<PropKind | 'chair', THREE.InstancedMesh>();
   private readonly cables: THREE.LineSegments;
   private readonly cablePts: number[] = [];
+  private readonly chairPos = new THREE.Vector3();
+  /** Chair spacing along the rope, m (Quest hangs half as many). */
+  private readonly chairGap: number;
   private readonly m4 = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly one = new THREE.Vector3(1, 1, 1);
 
   constructor(cap: Partial<Record<PropKind, number>> = {}, shadows = true) {
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 });
-    const caps: Record<PropKind, number> = { liftTower: 40, pisteMarker: 400, fence: 120, hut: 8, ...cap };
-    for (const kind of Object.keys(caps) as PropKind[]) {
+    this.chairGap = shadows ? 14 : 28;
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05 });
+    const caps: Record<PropKind | 'chair', number> = { liftTower: 40, pisteMarker: 400, fence: 120, hut: 8, chair: 400, ...cap };
+    for (const kind of Object.keys(caps) as (PropKind | 'chair')[]) {
       const m = new THREE.InstancedMesh(build(kind), mat, caps[kind]);
       m.count = 0;
       m.castShadow = shadows && kind !== 'pisteMarker';
@@ -99,7 +53,7 @@ export class ResortProps {
       this.meshes.set(kind, m);
       this.group.add(m);
     }
-    this.cables = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x1c1f24 }));
+    this.cables = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x14171b }));
     this.cables.frustumCulled = false;
     this.group.add(this.cables);
   }
@@ -109,7 +63,7 @@ export class ResortProps {
     this.cablePts.length = 0;
   }
 
-  add(kind: PropKind, position: THREE.Vector3, yaw = 0): boolean {
+  add(kind: PropKind | 'chair', position: THREE.Vector3, yaw = 0): boolean {
     const m = this.meshes.get(kind)!;
     if (m.count >= m.instanceMatrix.count) return false;
     this.q.setFromAxisAngle(this.up, yaw);
@@ -126,6 +80,12 @@ export class ResortProps {
         for (const t of [i / segments, (i + 1) / segments]) {
           this.cablePts.push(a.x + dx * t + ox, a.y + (b.y - a.y) * t + 10.2 - sag * 4 * t * (1 - t), a.z + dz * t + oz);
         }
+      }
+      // Chairs hang every ~14 m, facing down the line on one side and up it on the other.
+      const yaw = Math.atan2(dx, dz) + (off > 0 ? Math.PI : 0);
+      for (let t = 0.1; t < 0.95; t += this.chairGap / len) {
+        this.chairPos.set(a.x + dx * t + ox, a.y + (b.y - a.y) * t + 9.85 - sag * 4 * t * (1 - t), a.z + dz * t + oz);
+        this.add('chair', this.chairPos, yaw);
       }
     }
   }
