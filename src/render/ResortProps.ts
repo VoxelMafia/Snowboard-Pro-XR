@@ -3,6 +3,7 @@ import { chairGeometry, fenceGeometry, hutGeometry, liftTowerGeometry, pisteMark
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer, ResortProp } from '../terrain/FeaturePlacer';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
+import { signGeometry, signMaterial, type SignKind } from './Signage';
 
 /**
  * Ski-resort dressing: low-poly props built once and drawn as instanced batches (one draw call per
@@ -15,7 +16,9 @@ import type { SlopeSpline } from '../terrain/SlopeSpline';
  * - fence: 4 m section of orange safety netting on posts.
  * - hut: 6 x 5 m timber hut with a snow-loaded pitched roof.
  */
-export type PropKind = 'liftTower' | 'pisteMarker' | 'fence' | 'hut';
+export type PropKind = 'liftTower' | 'pisteMarker' | 'fence' | 'hut' | SignKind;
+
+const SIGNS: ReadonlySet<string> = new Set(['signBlue', 'signRed', 'signBlack', 'trailMap', 'freerideGate']);
 
 function build(kind: PropKind | 'chair'): THREE.BufferGeometry {
   switch (kind) {
@@ -24,7 +27,18 @@ function build(kind: PropKind | 'chair'): THREE.BufferGeometry {
     case 'fence': return fenceGeometry();
     case 'hut': return hutGeometry();
     case 'chair': return chairGeometry();
+    default: return signGeometry(kind);
   }
+}
+
+/**
+ * Map a placement record to a prop kind. Run signs come as kind 'routeSign' with a `grade` of
+ * 'blue' | 'red' | 'black'; everything else uses its kind as-is.
+ */
+function propKind(r: ResortProp): PropKind {
+  const rec = r as unknown as { kind: string; grade?: string };
+  if (rec.kind === 'routeSign') return rec.grade === 'black' ? 'signBlack' : rec.grade === 'red' ? 'signRed' : 'signBlue';
+  return rec.kind as PropKind;
 }
 
 export class ResortProps {
@@ -43,9 +57,13 @@ export class ResortProps {
   constructor(cap: Partial<Record<PropKind, number>> = {}, shadows = true) {
     this.chairGap = shadows ? 14 : 28;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05 });
-    const caps: Record<PropKind | 'chair', number> = { liftTower: 40, pisteMarker: 400, fence: 120, hut: 8, chair: 400, ...cap };
+    const signMat = signMaterial();
+    const caps: Record<PropKind | 'chair', number> = {
+      liftTower: 40, pisteMarker: 400, fence: 120, hut: 8, chair: 400,
+      signBlue: 60, signRed: 60, signBlack: 60, trailMap: 12, freerideGate: 16, ...cap,
+    };
     for (const kind of Object.keys(caps) as (PropKind | 'chair')[]) {
-      const m = new THREE.InstancedMesh(build(kind), mat, caps[kind]);
+      const m = new THREE.InstancedMesh(build(kind), SIGNS.has(kind) ? signMat : mat, caps[kind]);
       m.count = 0;
       m.castShadow = shadows && kind !== 'pisteMarker';
       m.receiveShadow = true;
@@ -64,7 +82,8 @@ export class ResortProps {
   }
 
   add(kind: PropKind | 'chair', position: THREE.Vector3, yaw = 0): boolean {
-    const m = this.meshes.get(kind)!;
+    const m = this.meshes.get(kind);
+    if (!m) return false;
     if (m.count >= m.instanceMatrix.count) return false;
     this.q.setFromAxisAngle(this.up, yaw);
     m.setMatrixAt(m.count++, this.m4.compose(position, this.q, this.one));
@@ -112,7 +131,7 @@ export class ResortProps {
         for (const r of fp.resort(k, b) as ResortProp[]) {
           spline.toWorldXZ(r.s, r.l, this.w);
           this.p.set(this.w[0]! - origin.x, terrain.heightLocal(r.s, r.l) - origin.y, this.w[1]! - origin.z);
-          this.add(r.kind, this.p, Math.PI - spline.heading(r.s) + r.yaw);
+          this.add(propKind(r), this.p, Math.PI - spline.heading(r.s) + r.yaw);
           if (r.kind === 'liftTower') {
             let list = towers.get(r.lift);
             if (!list) towers.set(r.lift, (list = []));

@@ -7,6 +7,7 @@ import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
 import {
   boulderGeometry, chairGeometry, fenceGeometry, hutGeometry, liftTowerGeometry, pisteMarkerGeometry, setModelDetail, spruceGeometry,
 } from '../render/Models';
+import { signGeometry, signMaterial } from '../render/Signage';
 
 /**
  * Dev page (models.html): every environment model on a snow plane under the game's lighting, for
@@ -39,6 +40,25 @@ const models: Record<string, [THREE.BufferGeometry, THREE.Vector3, number]> = {
   marker: [pisteMarkerGeometry(), new THREE.Vector3(-1, 0, 6), 2.5],
   fence: [fenceGeometry(), new THREE.Vector3(4, 0, 7), 4],
 };
+const signs: Record<string, [THREE.BufferGeometry, THREE.Vector3, number]> = {
+  signs: [signGeometry('signBlue'), new THREE.Vector3(-14, 0, 6), 3],
+  trailmap: [signGeometry('trailMap'), new THREE.Vector3(-14, 0, -4), 5],
+  gate: [signGeometry('freerideGate'), new THREE.Vector3(-22, 0, 2), 8],
+};
+const sm = signMaterial();
+for (const [k, [g, p]] of Object.entries(signs)) {
+  const m = new THREE.Mesh(g, sm);
+  m.position.copy(p);
+  m.castShadow = m.receiveShadow = true;
+  scene.add(m);
+  if (k === 'signs') {
+    for (const [i, kind] of (['signRed', 'signBlack'] as const).entries()) {
+      const m2 = new THREE.Mesh(signGeometry(kind), sm);
+      m2.position.set(p.x + 0.8 * (i + 1), 0, p.z);
+      scene.add(m2);
+    }
+  }
+}
 let tris = 0;
 for (const [g, p] of Object.values(models)) {
   const m = new THREE.Mesh(g, mat);
@@ -63,6 +83,7 @@ const park = new RailRenderer(fakePlacer, 2, !params.has('quest'));
 park.update(0, 0);
 scene.add(park.group);
 models['park'] = [new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3)), new THREE.Vector3(-4, 0, 15), 7];
+Object.assign(models, signs);
 const controls = new OrbitControls(camera, renderer.domElement);
 const focus = models[params.get('focus') ?? ''];
 const yaw = Number(params.get('yaw') ?? 0.6);
