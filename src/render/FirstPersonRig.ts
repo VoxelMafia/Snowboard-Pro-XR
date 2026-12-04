@@ -167,11 +167,11 @@ export class FirstPersonRig {
     };
     // Counter-rotation: on a toe turn the lead hand swings in over the toe edge and the back hand
     // drops; on a heel turn the lead hand opens out and the back hand comes up for balance.
-    set(this.hands[0]!, 0.46 - this.squat * 0.04, -0.12 + sw * 0.2, -0.5 + lift + drift + sw * 0.08 - this.buzz * 1.4);
-    set(this.hands[1]!, 0.16 + this.airS * 0.05 - sw * 0.06, 0.48 + sw * 0.05, -0.5 + lift * 0.8 - drift - sw * 0.14 + this.buzz * 1.2);
+    set(this.hands[0]!, 0.45 - this.squat * 0.04, -0.08 + sw * 0.18, -0.6 + lift * 1.3 + drift + sw * 0.08 - this.buzz * 1.4);
+    set(this.hands[1]!, 0.1 + this.airS * 0.05 - sw * 0.06, 0.36 + sw * 0.05, -0.52 + lift - drift - sw * 0.14 + this.buzz * 1.2);
     this.tmpV.set(0, 0, -1).applyQuaternion(this.board.quaternion);
     const feet = this.bindings();
-    this.pov.update(head, up, this.tmpV, t, feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!);
+    this.pov.update(head, up, this.tmpV, t, this.flat.multiplyScalar(-1), feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!);
   }
 
   /**

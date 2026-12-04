@@ -19,6 +19,7 @@ export class XRRig {
   private readonly hands: [PovHand, PovHand] = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
   private readonly headV = new THREE.Vector3();
   private readonly noseV = new THREE.Vector3();
+  private readonly backV = new THREE.Vector3();
   private readonly toeV = new THREE.Vector3();
   private readonly footA = new THREE.Vector3();
   private readonly footB = new THREE.Vector3();
@@ -106,8 +107,11 @@ export class XRRig {
         this.footB.set(stance.cx - ax.nx * 0.295, 0.16, stance.cz - ax.nz * 0.295);
       }
       this.headV.set(body.head.x, body.head.y, body.head.z);
-      this.body.update(this.headV, THREE.Object3D.DEFAULT_UP, this.noseV, this.toeV, this.footA, this.footB,
-        this.hand(0, body.left), this.hand(1, body.right));
+      this.backV.set(-body.head.fx, 0, -body.head.fz);
+      if (this.backV.lengthSq() < 1e-4) this.backV.set(0, 0, 1);
+      this.backV.normalize();
+      this.body.update(this.headV, THREE.Object3D.DEFAULT_UP, this.noseV, this.toeV, this.backV, this.footA, this.footB,
+        this.hand(0, body.left), this.hand(1, body.right), stance.side === 'regular');
     }
 
     // Toggle gesture: both hands held above the head for 0.8 s.
