@@ -8,7 +8,7 @@ import { StanceCalibrator, type StanceSide } from './Stance';
 import { XRRig } from './XRRig';
 import { XRSessionManager } from './XRSessionManager';
 
-type Phase = 'off' | 'side' | 'hold' | 'riding';
+type Phase = 'off' | 'side' | 'hold' | 'countdown' | 'riding';
 
 /** What a hand-raise gesture needs: one hand up at eye level, the other clearly lower (or not tracked). */
 type Hand = { x: number; y: number; z: number } | null;
@@ -40,6 +40,7 @@ export class XRMode {
   private sideTotal = 0;
   private handsSeen = 0;
   private okTimer = 0;
+  private countdown = 0;
   private holdFrames = 0;
   private hipFrames = 0;
   /** True while safety has paused the run. */
@@ -127,7 +128,7 @@ export class XRMode {
   }
 
   /** Call every XR frame before the game loop advances. */
-  frame(frame: XRFrame, dt: number, speed = 0): void {
+  frame(frame: XRFrame, dt: number, travelYaw = this.input.stance.toeYaw, forwardSign = 1): void {
     this.fpsFrames++;
     this.fpsTime += dt;
     this.fpsWorst = Math.max(this.fpsWorst, dt);
@@ -170,6 +171,17 @@ export class XRMode {
         if (!this.input.useHips) st.hipHeight = st.headHeight * 0.53;
         this.input.stance = st;
         this.input.calibrateSteering();
+        this.countdown = 3;
+        this.phase = 'countdown';
+        this.panel.show('Starting in 3', 'After the countdown, look toward the line you want to ride.');
+      }
+      return;
+    }
+    if (this.phase === 'countdown') {
+      this.countdown = Math.max(0, this.countdown - dt);
+      if (this.countdown > 0) {
+        this.panel.show(`Starting in ${Math.ceil(this.countdown)}`, 'Look toward the line you want to ride.');
+      } else {
         this.phase = 'riding';
         this.panel.hide();
         this.onReady();
@@ -180,7 +192,9 @@ export class XRMode {
       if (this.holding) this.result = null; // a new run has begun (however it was started)
       this.input.freeLook = this.manager.status.bothTriggersHeld;
       this.input.autoGrab = this.manager.status.bothTriggersHeld;
-      this.input.onFrame(dt, speed);
+      // Head pose is in the XR room frame; transform the game's world heading back through the
+      // player-space dolly before comparing the two directions.
+      this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign);
       const s = this.safety.update(this.input.mapper.status.drift, this.input.jumping, h, this.manager.boundary);
       if (s.level === 'pause') { this.paused = true; this.okTimer = 0; }
       else if (this.paused) { this.okTimer += dt; if (this.okTimer > 1) this.paused = false; }

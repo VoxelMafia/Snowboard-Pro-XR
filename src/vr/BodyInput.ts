@@ -28,11 +28,8 @@ export class BodyInput implements InputSource {
   autoGrab = false;
   private crouchWindow = 0;
   private headSteer = 0;
-  private neutralShoulderOffset = 0;
-  /** Gaze is the primary turn cue; body lean remains available to deepen or soften the carve. */
-  headSteerStrength = 0.8;
-  headDeadzone = 4 * Math.PI / 180;
-  headFullTurn = 38 * Math.PI / 180;
+  /** Desired gaze error that requests a full carve. */
+  headFullTurn = 40 * Math.PI / 180;
   /**
    * Balance assist 0..1 handed to the physics: how much the body finds the balanced lean by itself.
    * A living-room floor can't push back like a carve, so VR gets a gentle helping hand by default
@@ -44,42 +41,28 @@ export class BodyInput implements InputSource {
   set useHips(on: boolean) { this.mapper.useHips = on; }
   get headSteerAmount(): number { return this.headSteer; }
 
-  /** Capture the natural head-to-shoulder offset so a sideways riding stance does not steer at rest. */
+  /** Retained as a calibration hook for XR setup. */
   calibrateSteering(): void {
-    const shoulderYaw = this.shoulderYaw();
-    this.neutralShoulderOffset = shoulderYaw === null ? 0 : wrapAngle(shoulderYaw - yawOf(this.body.head.fx, this.body.head.fz));
     this.headSteer = 0;
   }
 
-  /** Call once per XR frame after `body` has been updated. */
-  onFrame(dt: number, speed = 8): void {
+  /** Call once per XR frame; travelYaw is the board's current direction across the snow. */
+  onFrame(dt: number, travelYaw = this.stance.toeYaw, forwardSign = 1): void {
     this.mapper.map(this.stance, this.body, this.pose);
     this.bio.map(this.pose, Math.max(1e-3, dt), this.latest);
     const h = this.body.head;
     const headYaw = yawOf(h.fx, h.fz);
-    let target = wrapAngle(headYaw - this.stance.toeYaw);
-    // Body tracking gives us the chest directly. With hands only, the shoulder line is a useful
-    // proxy: hands span the board nose axis, so its perpendicular points along the shoulders.
-    const shoulderYaw = this.shoulderYaw();
-    if (shoulderYaw !== null) {
-      const shoulderDelta = wrapAngle(target + wrapAngle(shoulderYaw - headYaw - this.neutralShoulderOffset));
-      target = wrapAngle(0.7 * target + 0.3 * shoulderDelta);
-    }
-    const direction = this.stance.side === 'regular' ? 1 : -1;
-    target *= direction;
-    const magnitude = Math.abs(target);
-    let curved = 0;
-    if (magnitude > this.headDeadzone) {
-      const normalized = Math.min(1, (magnitude - this.headDeadzone) / (this.headFullTurn - this.headDeadzone));
-      curved = Math.sign(target) * normalized * normalized;
-    }
-    const blend = 1 - Math.exp(-9 * Math.max(0, dt));
-    this.headSteer += (curved - this.headSteer) * blend;
-    // Keep useful steering authority at drop-in speed. A speed gate made the board ignore gaze
-    // exactly when the rider first started moving, and accumulating on top of body lean made the
-    // mapping feel inconsistent. Gaze now supplies the main edge target; body lean adds to it.
-    const speedFactor = 0.55 + 0.45 * Math.max(0, Math.min(1, Math.max(0, speed) / 6));
-    if (!this.freeLook) this.latest.edge = Math.max(-1, Math.min(1, this.latest.edge + this.headSteer * this.headSteerStrength * speedFactor));
+    // Steer from the gaze error against the *current* travel direction. Comparing with the
+    // calibration heading leaves a permanent edge command after a turn, so the rider keeps
+    // scraping across the slope. Physics turns the travel vector opposite the edge sign; reverse
+    // (switch) riding flips that relationship.
+    const error = wrapAngle(headYaw - travelYaw);
+    const magnitude = Math.abs(error);
+    const demand = Math.min(1, magnitude / this.headFullTurn);
+    const blend = 1 - Math.exp(-12 * Math.max(0, dt));
+    const target = magnitude < 3 * Math.PI / 180 ? 0 : -Math.sign(error) * demand * Math.sign(forwardSign || 1);
+    this.headSteer += (target - this.headSteer) * blend;
+    if (!this.freeLook) this.latest.edge = Math.max(-1, Math.min(1, this.latest.edge + this.headSteer));
     if (!this.autoGrab) this.latest.grab = 0;
     this.jumping = this.mapper.status.rise > this.jumpCap;
     // Safety: an ollie comes from extending out of a crouch, never from leaving the floor. So a pop
@@ -102,15 +85,6 @@ export class BodyInput implements InputSource {
     this.pendingPop = 0;
   }
 
-  private shoulderYaw(): number | null {
-    if (this.body.chest) return yawOf(this.body.chest.fx, this.body.chest.fz);
-    const { left, right } = this.body;
-    if (!left || !right) return null;
-    const dx = right.x - left.x, dz = right.z - left.z;
-    if (Math.hypot(dx, dz) < 0.2) return null;
-    // The right-hand minus left-hand line is perpendicular to the shoulders' forward axis.
-    return yawOf(dz, -dx);
-  }
 }
 
 function defaultAssist(): number {

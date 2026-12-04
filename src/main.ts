@@ -244,7 +244,7 @@ const flow = new RunFlow({
   startSummit: () => {
     if (flow.dreamEnd) dreamPolicy.markSeen();
     veil.hint('');
-    placeRider(startS, startL, autopilotMode ? 6 : -1);
+    placeRider(startS, startL, autopilotMode || xr.active ? 6 : -1);
   },
   showResult: () => {
     if (xr.active) dreamPolicy.markVrRunDone(); // a calibrated VR run completed: the dream may now be offered there
@@ -520,7 +520,10 @@ beginSitting();
 let lastXRT = -1;
 renderer.setAnimationLoop((t, frame) => {
   if (frame && xr.active) {
-    xr.frame(frame, lastXRT < 0 ? 1 / 90 : Math.min(0.1, (t - lastXRT) / 1000), physics.speed);
+    const state = physics.state;
+    const direction = physics.speed > 0.5 ? state.velocity : state.forward;
+    const forwardSign = state.velocity.dot(state.forward) < 0 ? -1 : 1;
+    xr.frame(frame, lastXRT < 0 ? 1 / 90 : Math.min(0.1, (t - lastXRT) / 1000), yawOf(direction.x, direction.z), forwardSign);
     lastXRT = t;
   }
   loop.frame(t / 1000);
