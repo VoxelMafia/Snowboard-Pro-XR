@@ -62,8 +62,15 @@ const BLIND: ReadonlySet<FeatureKind> = new Set(['cliff', 'rockBand', 'stepDown'
 /** Sections per pacing wave: build-up, peak, then a breather section before the next wave. */
 export const WAVE = 4;
 
+/** Lateral width of one band of mountain. The mountain repeats sideways band after band, each
+ * one its own groomer, lines and features, so the face is endless in every direction. */
+export const BAND = 200;
+/** How far a band's features can reach past its centre (lane spread + widest build). */
+const REACH = 165;
+
 /**
- * The open-world course designer. One wide descent: a groomed corridor wanders down it with
+ * The open-world course designer. The mountain is endless downhill and sideways: it repeats
+ * across the fall line in bands, and in each band a groomed corridor wanders down with
  * ungroomed freeride on both sides, and park and freeride features are mixed side by side so the
  * rider chooses a line. Everything escalates with distance (roguelike difficulty) toward an end
  * zone where backcountry-scale park builds sit inside the freeride. All of it is a pure function
@@ -89,6 +96,22 @@ export class FeaturePlacer implements RailProvider {
     readonly rideHalf = 90,
   ) {}
 
+  // --- Bands ---------------------------------------------------------------------------------
+
+  /** Band index containing lateral l (band 0 is centred on l = 0). */
+  bandOf(l: number): number {
+    return Math.round(l / BAND);
+  }
+
+  /** Per-band seed; band 0 keeps the world seed so the centre band is unchanged. */
+  private bandSeed(b: number): number {
+    return b === 0 ? this.seed : hash2(this.seed ^ 0xba4d, b) >>> 0;
+  }
+
+  private static key(k: number, b: number): number {
+    return k * 65536 + (b + 32768);
+  }
+
   // --- Course shape --------------------------------------------------------------------------
 
   /** Difficulty 0..1 at section k (reaches 1 around 7.8 km). */
@@ -100,10 +123,10 @@ export class FeaturePlacer implements RailProvider {
     return this.difficulty(s / this.sectionLength);
   }
 
-  /** Lateral centre of the groomed corridor at s: it wanders across the open descent. */
-  corridorCenter(s: number): number {
-    const p = (this.seed % 997) * 0.01;
-    return 32 * Math.sin(s / 210 + p) + 12 * Math.sin(s / 67 + p * 2.3);
+  /** Lateral centre of band b's groomed corridor at s: it wanders across its band. */
+  corridorCenter(s: number, b = 0): number {
+    const p = (this.bandSeed(b) % 997) * 0.01;
+    return b * BAND + 32 * Math.sin(s / 210 + p) + 12 * Math.sin(s / 67 + p * 2.3);
   }
 
   /** Half-width of the groomer: generous at the top, a narrow cat-track by the end zone. */
@@ -113,7 +136,7 @@ export class FeaturePlacer implements RailProvider {
 
   /** 1 on the groomed corridor, 0 in ungroomed freeride (soft 4 m edge). */
   groomed(s: number, l: number): number {
-    return smooth((this.corridorHalf(s) + 2 - Math.abs(l - this.corridorCenter(s))) / 4);
+    return smooth((this.corridorHalf(s) + 2 - Math.abs(l - this.corridorCenter(s, this.bandOf(l)))) / 4);
   }
 
   /** Snow surface: groomer on the corridor; powder, crud, wind crust and ice patches off it. */
@@ -146,11 +169,11 @@ export class FeaturePlacer implements RailProvider {
    * freeride lines either side. Features are strung along a line so it reads as a continuous run
    * of hits the rider can commit to, while the other lines stay visible side by side.
    */
-  laneCenter(s: number, lane: number): number {
-    const cc = this.corridorCenter(s);
+  laneCenter(s: number, lane: number, b = 0): number {
+    const cc = this.corridorCenter(s, b);
     if (lane === 0) return cc;
-    const p = (this.seed % 613) * 0.013 + lane * 1.7;
-    const edge = lane > 0 ? this.rideHalf - 16 : -(this.rideHalf - 16);
+    const p = (this.bandSeed(b) % 613) * 0.013 + lane * 1.7;
+    const edge = b * BAND + (lane > 0 ? this.rideHalf - 16 : -(this.rideHalf - 16));
     const gap = this.corridorHalf(s) + 22;
     const base = lane > 0 ? cc + gap : cc - gap;
     // Wander between the groomer edge and the valley wall, never crossing either.
@@ -176,9 +199,10 @@ export class FeaturePlacer implements RailProvider {
 
   // --- Features ----------------------------------------------------------------------------
 
-  /** Features in section k, cached. More slots and bigger builds as difficulty rises. */
-  section(k: number): readonly Feature[] {
-    let list = this.cache.get(k);
+  /** Features in section k of band b, cached. More slots and bigger builds as difficulty rises. */
+  section(k: number, b = 0): readonly Feature[] {
+    const key = FeaturePlacer.key(k, b);
+    let list = this.cache.get(key);
     if (list) return list;
     list = [];
     if (k >= 1) {
@@ -187,13 +211,13 @@ export class FeaturePlacer implements RailProvider {
       for (let slot = 0; slot < slots; slot++) {
         // If the line is taken (or a drop's approach would be blind), try the other line.
         for (const flip of [false, true]) {
-          const f = this.makeFeature(k, slot, slots, flip);
+          const f = this.makeFeature(k, slot, slots, flip, b);
           if (f && !list.some((g) => this.overlaps(f, g))) { list.push(f); break; }
         }
       }
     }
-    if (this.cache.size > 64) this.cache.delete(this.cache.keys().next().value!);
-    this.cache.set(k, list);
+    if (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
+    this.cache.set(key, list);
     return list;
   }
 
@@ -208,8 +232,8 @@ export class FeaturePlacer implements RailProvider {
     return sOver && lOver;
   }
 
-  private makeFeature(k: number, slot: number, slots: number, flip = false): Feature | null {
-    const h = hash2(this.seed ^ 0x6b1c, k * 8 + slot);
+  private makeFeature(k: number, slot: number, slots: number, flip: boolean, b: number): Feature | null {
+    const h = hash2(this.bandSeed(b) ^ 0x6b1c, k * 8 + slot);
     const r = (n: number): number => (hash2(h, n) >>> 8) / 16777216;
     const d = this.difficulty(k);
     const breather = this.isBreather(k);
@@ -251,7 +275,8 @@ export class FeaturePlacer implements RailProvider {
     const side = (r(4) < 0.5 ? -1 : 1) * (flip ? -1 : 1);
     const span = (this.sectionLength - 40) / slots;
     const s = k * this.sectionLength + 20 + slot * span + r(3) * span * 0.3;
-    const cc = this.corridorCenter(s);
+    const cc = this.corridorCenter(s, b);
+    const bc = b * BAND;
     // Line choice: park builds start near the groomer and drift into the open as it gets harder;
     // freeride features live off the corridor.
     const spread = this.rideHalf - 18;
@@ -260,10 +285,10 @@ export class FeaturePlacer implements RailProvider {
     // line is a sequence of hits rather than scattered one-offs; a few still land in between.
     const lane = side;
     const freeLat = r(9) < 0.75
-      ? Math.max(-spread, Math.min(spread, this.laneCenter(s, lane) + (r(5) * 2 - 1) * 8))
-      : (r(5) * 2 - 1) * spread;
+      ? bc + Math.max(-spread, Math.min(spread, this.laneCenter(s, lane, b) - bc + (r(5) * 2 - 1) * 8))
+      : bc + (r(5) * 2 - 1) * spread;
     const f: Feature = {
-      kind, id: k * 8 + slot, s, length: 0, lateral: 0, width: 0, height: 0, inRun: 0, deck: 0,
+      kind, id: (k * 8 + slot) * 65536 + (b + 32768), s, length: 0, lateral: 0, width: 0, height: 0, inRun: 0, deck: 0,
       landing: 0, knuckleHeight: 0, count: 0, side, topStart: 0, topEnd: 0, gapA: 0, gapB: 0, huge: end && PARK.has(kind),
     };
     switch (kind) {
@@ -360,7 +385,7 @@ export class FeaturePlacer implements RailProvider {
         f.landing = 10 + f.height * 4; // long enough for real approach speeds
         f.deck = 10 + f.height * 3;
         f.length = f.inRun + 0.8 + f.landing + f.deck;
-        f.lateral = freeLat * 0.4;
+        f.lateral = bc + (freeLat - bc) * 0.4;
         f.gapA = f.lateral + (r(7) - 0.5) * f.width * 0.8;
         f.gapB = cc; // the groomer always gets a way down
         break;
@@ -505,13 +530,17 @@ export class FeaturePlacer implements RailProvider {
     return 'flat';
   }
 
-  /** Features overlapping [s0, s1]. Writes into `out` (cleared first). */
-  featuresIn(s0: number, s1: number, out: Feature[]): Feature[] {
+  /**
+   * Features overlapping [s0, s1] from every band that can reach lateral [l0, l1] (default: the
+   * centre band's neighbourhood). Writes into `out` (cleared first).
+   */
+  featuresIn(s0: number, s1: number, out: Feature[], l0 = 0, l1 = l0): Feature[] {
     out.length = 0;
     const k0 = Math.floor(s0 / this.sectionLength) - 1;
     const k1 = Math.floor(s1 / this.sectionLength);
-    for (let k = Math.max(1, k0); k <= k1; k++) {
-      const list = this.section(k);
+    const b0 = Math.ceil((l0 - REACH) / BAND), b1 = Math.floor((l1 + REACH) / BAND);
+    for (let k = Math.max(1, k0); k <= k1; k++) for (let b = b0; b <= b1; b++) {
+      const list = this.section(k, b);
       for (let i = 0; i < list.length; i++) {
         const f = list[i]!;
         if (f.s < s1 && f.s + f.length > s0) out.push(f);
@@ -525,21 +554,22 @@ export class FeaturePlacer implements RailProvider {
     this.spline = gen.spline;
     this.terrain = gen;
     const s0 = chunk.s0, s1 = chunk.s0 + gen.chunkLength;
+    const l0 = chunk.l0, l1 = chunk.l0 + gen.width;
     for (let i = 0; i < chunk.ns; i++) {
       const s = s0 + i * gen.cell;
       for (let j = 0; j < chunk.nl; j++) {
-        const l = -gen.width / 2 + j * gen.cell;
-        if (Math.abs(l) > this.rideHalf + 10) continue;
+        const l = l0 + j * gen.cell;
         chunk.heights[i * chunk.nl + j] = chunk.heights[i * chunk.nl + j]! + this.freerideRelief(s, l);
       }
     }
-    for (const f of this.featuresIn(s0, s1, this.scratch)) {
+    for (const f of this.featuresIn(s0, s1, this.scratch, l0, l1)) {
       if (f.kind === 'box' || f.kind === 'rail' || f.kind === 'glade') continue;
+      if (f.lateral + f.width / 2 + 40 < l0 || f.lateral - f.width / 2 - 40 > l1) continue;
       for (let i = 0; i < chunk.ns; i++) {
         const u = s0 + i * gen.cell - f.s;
         if (u <= 0 || u >= f.length) continue;
         for (let j = 0; j < chunk.nl; j++) {
-          const add = this.heightAt(f, u, -gen.width / 2 + j * gen.cell);
+          const add = this.heightAt(f, u, l0 + j * gen.cell);
           if (add !== 0) chunk.heights[i * chunk.nl + j] = chunk.heights[i * chunk.nl + j]! + add;
         }
       }
@@ -548,7 +578,7 @@ export class FeaturePlacer implements RailProvider {
 
   /** True if (s, l) is on or near a feature footprint (keeps trees/clutter off builds). */
   nearFeature(s: number, l: number, margin: number): boolean {
-    for (const f of this.featuresIn(s - margin, s + margin, this.scratch)) {
+    for (const f of this.featuresIn(s - margin, s + margin, this.scratch, l, l)) {
       if (f.kind === 'glade') continue;
       if (Math.abs(l - f.lateral) < f.width / 2 + margin) return true;
     }
@@ -557,22 +587,24 @@ export class FeaturePlacer implements RailProvider {
 
   // --- Trees (obstacles) ---------------------------------------------------------------------
 
-  /** Trees inside the rideable descent for section k: dense in glades, scattered in freeride. */
-  trees(k: number): readonly Tree[] {
-    let list = this.treeCache.get(k);
+  /** Trees in section k of band b: dense in glades, scattered in freeride, none on the groomer. */
+  trees(k: number, b = 0): readonly Tree[] {
+    const key = FeaturePlacer.key(k, b);
+    let list = this.treeCache.get(key);
     if (list) return list;
     list = [];
     if (k >= 1) {
       const d = this.difficulty(k);
       const s0 = k * this.sectionLength;
-      const glades = this.section(k).filter((f) => f.kind === 'glade');
+      const glades = this.section(k, b).filter((f) => f.kind === 'glade');
       const cell = 7;
+      const bl0 = b * BAND - BAND / 2;
       for (let s = s0; s < s0 + this.sectionLength; s += cell) {
-        for (let l = -this.rideHalf + 4; l < this.rideHalf - 4; l += cell) {
+        for (let l = bl0; l < bl0 + BAND; l += cell) {
           const hh = hash2(this.seed ^ 0x7ee5, Math.round(s) * 4099 + Math.round(l + 1000));
           const rnd = (n: number) => ((hash2(hh, n) >>> 8) / 16777216);
           const ts = s + rnd(1) * cell, tl = l + rnd(2) * cell;
-          if (this.groomed(ts, tl) > 0.05 || Math.abs(tl - this.corridorCenter(ts)) < this.corridorHalf(ts) + 5) continue;
+          if (tl >= bl0 + BAND || this.groomed(ts, tl) > 0.05 || Math.abs(tl - this.corridorCenter(ts, b)) < this.corridorHalf(ts) + 5) continue;
           let p = (0.03 + 0.1 * d) * smooth((valueNoise2(this.seed + 61, ts * 0.02, tl * 0.02) + 0.2) * 2);
           for (const g of glades) {
             if (ts > g.s && ts < g.s + g.length && Math.abs(tl - g.lateral) < g.width / 2) p = 0.45 + 0.3 * d;
@@ -584,8 +616,8 @@ export class FeaturePlacer implements RailProvider {
         }
       }
     }
-    if (this.treeCache.size > 16) this.treeCache.delete(this.treeCache.keys().next().value!);
-    this.treeCache.set(k, list);
+    if (this.treeCache.size > 64) this.treeCache.delete(this.treeCache.keys().next().value!);
+    this.treeCache.set(key, list);
     return list;
   }
 
@@ -596,8 +628,9 @@ export class FeaturePlacer implements RailProvider {
     const s = this.loc[0]!, l = this.loc[1]!;
     this.obstacleHint = Math.max(0, s);
     const k = Math.floor(s / this.sectionLength);
-    for (let q = k - 1; q <= k + 1; q++) {
-      const list = this.trees(q);
+    const b0 = this.bandOf(l - 2), b1 = this.bandOf(l + 2);
+    for (let q = k - 1; q <= k + 1; q++) for (let b = b0; b <= b1; b++) {
+      const list = this.trees(q, b);
       for (let i = 0; i < list.length; i++) {
         const t = list[i]!;
         const ds = t.s - s;
@@ -635,7 +668,7 @@ export class FeaturePlacer implements RailProvider {
     if (!this.spline) return list;
     this.spline.project(x, z, this.hintS, this.loc);
     this.hintS = Math.max(0, this.loc[0]!);
-    const fs = this.featuresIn(this.hintS - 60, this.hintS + 5, this.scratch);
+    const fs = this.featuresIn(this.hintS - 60, this.hintS + 5, this.scratch, this.loc[1]!, this.loc[1]!);
     for (let i = 0; i < fs.length; i++) {
       const r = this.railFor(fs[i]!);
       if (r) list.push(r);

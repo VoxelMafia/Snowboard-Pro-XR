@@ -52,10 +52,10 @@ export class RailRenderer {
     for (const s of this.slots) s.id = -1;
   }
 
-  update(riderS: number): void {
+  update(riderS: number, riderL = 0): void {
     const live = this.live;
     live.clear();
-    const list = this.features.featuresIn(riderS - 40, riderS + 350, this.scratch);
+    const list = this.features.featuresIn(riderS - 40, riderS + 350, this.scratch, riderL - 250, riderL + 250);
     for (const f of list) if (f.kind === 'box' || f.kind === 'rail') live.add(f.id);
     for (const s of this.slots) if (s.id >= 0 && !live.has(s.id)) { s.id = -1; s.group.visible = false; }
     for (const f of list) {

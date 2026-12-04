@@ -31,6 +31,8 @@ const seed = Number(params.get('seed') ?? 1337) >>> 0;
 const autopilotMode = params.has('autopilot');
 /** Debug: start this many metres down the run (e.g. ?start=600 to begin near a kicker). */
 const startS = Number(params.get('start') ?? 5);
+/** Debug: start this many metres sideways (the mountain is endless across the fall line too). */
+const startL = Number(params.get('lat') ?? 0);
 /** Render budget: ?quality=quest previews the standalone-headset profile on desktop. */
 const quality = pickQuality(params.get('quality'), true);
 
@@ -72,7 +74,7 @@ scene.add(terrainView.group);
 const farView = quality.farAhead > 0
   ? new TerrainRenderer(terrain, features, {
       seed, ahead: quality.farAhead, behind: 0, startOffset: quality.nearAhead, cell: quality.farCell,
-      visualWidth: quality.farWidth, treesPerChunk: 0, yBias: 0.35, shadows: false,
+      visualWidth: quality.farWidth, treesPerChunk: 0, yBias: 0.35, shadows: false, tileSplit: 1, rowsPerTile: 3,
     })
   : null;
 if (farView) scene.add(farView.group);
@@ -125,7 +127,7 @@ document.body.appendChild(banner);
 
 function startRun(): void {
   const w = new Float64Array(2);
-  spline.toWorldXZ(startS, 0, w);
+  spline.toWorldXZ(startS, startL, w);
   const h = spline.heading(startS);
   physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), 6);
   prevPos.copy(physics.state.position);
@@ -186,7 +188,7 @@ function renderFrame(alpha: number): void {
   spline.project(s.position.x, s.position.z, riderS, loc);
   riderS = Math.max(0, loc[0]!);
   riderL = loc[1]!;
-  terrain.evictBefore(riderS - 64);
+  terrain.evictBefore(riderS - 64, riderL);
 
   // Floating origin re-centre.
   if (Math.abs(s.position.x - origin.x) > ORIGIN_RADIUS || Math.abs(s.position.z - origin.z) > ORIGIN_RADIUS ||
@@ -201,9 +203,9 @@ function renderFrame(alpha: number): void {
     farView?.setOrigin(origin);
     railView.setOrigin(origin);
   }
-  terrainView.update(riderS);
-  farView?.update(riderS);
-  railView.update(riderS);
+  terrainView.update(riderS, riderL);
+  farView?.update(riderS, riderL);
+  railView.update(riderS, riderL);
 
   renderPos.lerpVectors(prevPos, s.position, alpha).sub(origin);
   terrain.sample(s.position.x, s.position.z, gs);

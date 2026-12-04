@@ -61,7 +61,11 @@ export class SlopeSpline {
     const i = this.count - 1;
     const s = i * this.ds;
     if (i % 40 === 0) {
-      this.curvTarget = this.rng.range(-1, 1) * 0.004; // gentle meander, radius >= 250 m
+      // The fall line runs straight so (s, lateral) stays a true grid however far the rider
+      // traverses sideways (a curving line folds over itself a few hundred metres off-centre).
+      // The draw is kept so the pitch sequence per seed is unchanged.
+      this.rng.range(-1, 1);
+      this.curvTarget = 0;
       this.pitchJitter = this.rng.range(-3, 3) * DEG;
     }
     this.curv += (this.curvTarget - this.curv) * 0.05;

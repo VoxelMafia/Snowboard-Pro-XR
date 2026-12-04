@@ -8,7 +8,7 @@ export interface ChunkOptions {
   seed: number;
   /** Chunk length along s, metres. */
   chunkLength?: number;
-  /** Piste width (lateral -w/2..w/2), metres. */
+  /** Lateral extent of one chunk, metres. Chunks tile sideways without limit. */
   width?: number;
   /** Grid spacing, metres. */
   cell?: number;
@@ -20,11 +20,14 @@ export interface ChunkOptions {
 
 /**
  * Heightfield in spline-local (s, lateral) coordinates, stored as offsets from the centerline
- * height. FeaturePlacer (kickers, rails, rollers) will edit these grids directly.
+ * height. FeaturePlacer (kickers, rails, rollers) edits these grids directly. Chunks tile in both
+ * directions: `index` down the fall line, `li` across it (lateral l0 .. l0 + width).
  */
 export class TerrainChunk {
   constructor(
     readonly index: number,
+    readonly li: number,
+    readonly l0: number,
     readonly s0: number,
     readonly ns: number,
     readonly nl: number,
@@ -62,52 +65,55 @@ export class ChunkGenerator implements Ground {
 
   private readonly decorate: ((chunk: TerrainChunk, gen: ChunkGenerator) => void) | undefined;
 
-  /** Half-width of the rideable descent; beyond it the terrain banks up into the valley walls. */
-  get pisteHalfWidth(): number {
-    return this.width * 0.45;
-  }
-
-  /** Base relief: lateral bowl + low-amplitude rolling noise. Deterministic per seed. */
+  /** Base relief: low-amplitude rolling noise, unbounded in both directions. Deterministic per seed. */
   private baseOffset(s: number, l: number): number {
-    const edge = Math.max(0, Math.abs(l) - this.pisteHalfWidth) / (this.width * 0.05);
-    const bowl = edge * edge * 6 + valueNoise2(this.seed + 13, s * 0.05, l * 0.05) * 2 * Math.min(1, edge);
-    const roll =
-      valueNoise2(this.seed, s * 0.02, l * 0.02) * 1.2 +
-      valueNoise2(this.seed + 7, s * 0.08, l * 0.08) * 0.25;
-    return bowl + roll;
+    return valueNoise2(this.seed, s * 0.02, l * 0.02) * 1.2 + valueNoise2(this.seed + 7, s * 0.08, l * 0.08) * 0.25;
   }
 
-  getChunk(index: number): TerrainChunk {
-    let c = this.chunks.get(index);
+  /** Lateral chunk column containing l. */
+  lateralIndex(l: number): number {
+    return Math.floor((l + this.width / 2) / this.width);
+  }
+
+  private static key(index: number, li: number): number {
+    return index * 65536 + (li + 32768);
+  }
+
+  getChunk(index: number, li = 0): TerrainChunk {
+    const key = ChunkGenerator.key(index, li);
+    let c = this.chunks.get(key);
     if (c) return c;
-    const ns = Math.round(this.chunkLength / this.cell) + 1; // shared edge row -> seamless
+    const ns = Math.round(this.chunkLength / this.cell) + 1; // shared edge rows -> seamless
     const nl = Math.round(this.width / this.cell) + 1;
     const hts = new Float32Array(ns * nl);
     const s0 = index * this.chunkLength;
+    const l0 = li * this.width - this.width / 2;
     for (let i = 0; i < ns; i++) {
       for (let j = 0; j < nl; j++) {
-        hts[i * nl + j] = this.baseOffset(s0 + i * this.cell, -this.width / 2 + j * this.cell);
+        hts[i * nl + j] = this.baseOffset(s0 + i * this.cell, l0 + j * this.cell);
       }
     }
-    c = new TerrainChunk(index, s0, ns, nl, hts, 'groomer');
-    this.chunks.set(index, c);
+    c = new TerrainChunk(index, li, l0, s0, ns, nl, hts, 'groomer');
+    this.chunks.set(key, c);
     this.decorate?.(c, this);
     this.version++;
     return c;
   }
 
-  /** Drop chunks well behind the rider. */
-  evictBefore(s: number): void {
+  /** Drop chunks well behind the rider, and (given the rider's lateral) columns far to the side. */
+  evictBefore(s: number, l?: number): void {
     const keep = Math.floor(s / this.chunkLength) - 1;
-    for (const k of this.chunks.keys()) if (k < keep) this.chunks.delete(k);
+    const li = l === undefined ? 0 : this.lateralIndex(l);
+    for (const [key, c] of this.chunks) {
+      if (c.index < keep || (l !== undefined && Math.abs(c.li - li) > 2)) this.chunks.delete(key);
+    }
   }
 
-  /** Heightfield offset at local (s, l), bilinear. Lateral is clamped to the piste. */
+  /** Heightfield offset at local (s, l), bilinear. Unbounded laterally. */
   offsetAt(s: number, l: number): number {
-    const c = this.getChunk(Math.floor(Math.max(0, s) / this.chunkLength));
-    const half = this.width / 2;
+    const c = this.getChunk(Math.floor(Math.max(0, s) / this.chunkLength), this.lateralIndex(l));
     const fi = (Math.max(0, s) - c.s0) / this.cell;
-    const fj = (Math.min(half, Math.max(-half, l)) + half) / this.cell;
+    const fj = (l - c.l0) / this.cell;
     const i = Math.min(c.ns - 2, Math.max(0, Math.floor(fi)));
     const j = Math.min(c.nl - 2, Math.max(0, Math.floor(fj)));
     const ti = fi - i;

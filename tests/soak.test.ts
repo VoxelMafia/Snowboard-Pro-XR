@@ -60,7 +60,7 @@ describe('5-minute headless soak', () => {
     // The autopilot is a test driver, not a pro: on the open, feature-dense steeps it still bails
     // roughly every 250 m. This bound catches regressions without pretending it rides clean.
     expect(bails.length).toBeLessThanOrEqual(25);
-    expect(maxLat).toBeLessThan(terrain.pisteHalfWidth + 15);
+    expect(maxLat).toBeLessThan(features.rideHalf + 15); // the autopilot stays on its band's groomer
     expect(maxChunks).toBeLessThan(8);
   });
 });

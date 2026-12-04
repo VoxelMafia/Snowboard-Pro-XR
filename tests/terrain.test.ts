@@ -32,8 +32,8 @@ describe('SlopeSpline', () => {
 
   it('is deterministic per seed', () => {
     const a = make(42).spline, b = make(42).spline, c = make(43).spline;
-    expect(a.x(2000)).toBe(b.x(2000));
-    expect(a.x(2000)).not.toBe(c.x(2000));
+    expect(a.y(2000)).toBe(b.y(2000));
+    expect(a.y(2000)).not.toBe(c.y(2000));
   });
 });
 

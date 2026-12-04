@@ -31,14 +31,14 @@ export class Autopilot implements InputSource {
     readonly period = 2.6,
   ) {}
 
-  private laneTarget(s: number): number {
+  private laneTarget(s: number, l: number): number {
     if (!this.features) return 0;
-    // Cruise the groomed corridor (it is kept clear of trees), dodging any build that sits on it.
+    // Cruise the nearest band's groomed corridor (kept clear of trees), dodging builds on it.
     const look = s + 25;
-    const cc = this.features.corridorCenter(look);
+    const cc = this.features.corridorCenter(look, this.features.bandOf(l));
     const half = this.features.corridorHalf(look);
     let lane = cc;
-    for (const f of this.features.featuresIn(s - 5, s + 70, this.ahead)) {
+    for (const f of this.features.featuresIn(s - 5, s + 70, this.ahead, cc, cc)) {
       if (f.kind === 'roller' || f.kind === 'whoops' || f.kind === 'bank' || f.kind === 'glade') continue; // ride it
       const gap = f.width / 2 + 4;
       if (Math.abs(f.lateral - cc) < gap + half) {
@@ -82,9 +82,9 @@ export class Autopilot implements InputSource {
     this.spline.project(s.position.x, s.position.z, this.hint, this.loc);
     this.hint = Math.max(0, this.loc[0]!);
     // (Wind-up released at a take-off becomes a spin, so never pivot-check with terrain just ahead.)
-    const clear = !this.features || this.features.featuresIn(this.hint - 2, this.hint + 22, this.ahead).length === 0;
+    const clear = !this.features || this.features.featuresIn(this.hint - 2, this.hint + 22, this.ahead, this.loc[1]!, this.loc[1]!).length === 0;
     // Arrive at features at cruising speed: start checking earlier when one is coming up.
-    const soon = !!this.features && this.features.featuresIn(this.hint + 22, this.hint + 110, this.ahead).length > 0;
+    const soon = !!this.features && this.features.featuresIn(this.hint + 22, this.hint + 110, this.ahead, this.loc[1]!, this.loc[1]!).length > 0;
     if (this.mode === 'carve' && clear && p.speed > this.targetSpeed * (soon ? 1.0 : 1.25)) {
       this.mode = 'check';
       this.modeTime = 0;
@@ -107,7 +107,7 @@ export class Autopilot implements InputSource {
       return;
     }
 
-    const lateral = this.loc[1]! - this.laneTarget(this.hint);
+    const lateral = this.loc[1]! - this.laneTarget(this.hint, this.loc[1]!);
     const h = this.spline.heading(this.hint);
     // Desired travel direction: fall line swung by the turn rhythm, pulled back toward the lane.
     // Too fast: swing further across the fall line (less gravity, and hard turns wash out).

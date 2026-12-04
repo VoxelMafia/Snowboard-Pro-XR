@@ -113,7 +113,7 @@ export class TrickTracker {
     if (!this.features) return null;
     this.spline.project(x, z, 0, this.loc);
     const s = this.loc[0]!, l = this.loc[1]!;
-    for (const f of this.features.featuresIn(s - 1, s + 1, this.scratch)) {
+    for (const f of this.features.featuresIn(s - 1, s + 1, this.scratch, l, l)) {
       if (Math.abs(l - f.lateral) > f.width / 2 + 2) continue;
       const zone = this.features.landingZone(f, s);
       if (zone) return zone;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { hash2, valueNoise2 } from '../core/Rng';
+import { valueNoise2 } from '../core/Rng';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
 import { SUN_DIR } from './Environment';
@@ -13,20 +13,29 @@ export interface TerrainRendererOptions {
   behind?: number;
   /** Render grid spacing (coarser than physics), metres. */
   cell?: number;
-  /** Visual width including off-piste banks, metres. */
+  /** Width of terrain drawn across the fall line, centred on the rider, metres. */
   visualWidth?: number;
   treesPerChunk?: number;
   /** LOD ring: first chunk relative to the rider (default -behind). A far ring starts past the near one. */
   startOffset?: number;
   /** Drop this ring slightly so a coarse far ring tucks under the near ring at the seam, metres. */
   yBias?: number;
-  /** Whether nearby chunks of this ring cast shadows. */
+  /** Tile width = visualWidth / tileSplit (default 2 -> 3 columns drawn); 1 -> 2 columns. */
+  tileSplit?: number;
+  /** Chunks per tile along the fall line (a coarse far ring groups rows to save draw calls). */
+  rowsPerTile?: number;
+    /** Whether nearby chunks of this ring cast shadows. */
   shadows?: boolean;
 }
 
 interface Slot {
   mesh: THREE.Mesh;
   index: number;
+  /** Lateral tile column (covers l in [li * tileWidth, (li + 1) * tileWidth]). */
+  li: number;
+  /** This tile's tree matrices (packed into the shared instanced mesh after each rebuild). */
+  treeMats: Float32Array;
+  treeN: number;
   pos: Float32Array;
   uv: Float32Array;
   piste: Float32Array;
@@ -64,8 +73,9 @@ function makeTreeGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Streams pooled chunk meshes along the run. Slots are recycled: when the rider advances, the
- * slot that fell behind is rewritten in place for the next chunk ahead (no GPU buffer churn).
+ * Streams pooled terrain tiles around the rider: rows down the fall line, columns across it, so
+ * the mountain draws endlessly downhill and sideways. Slots are recycled: a tile that falls out
+ * of range is rewritten in place for one coming into range (no GPU buffer churn).
  * Vertices are written relative to the render origin (floating origin).
  */
 export class TerrainRenderer {
@@ -91,6 +101,14 @@ export class TerrainRenderer {
   private readonly yBias: number;
   private readonly shadows: boolean;
   private readonly wanted = new Set<number>();
+  private readonly inRange = new Set<number>();
+  private readonly tileWidth: number;
+  private readonly cols: number;
+  private readonly treeCap: number;
+  private readonly treePool: number;
+  private readonly rows: number;
+  /** Tile length along the fall line, metres. */
+  private readonly tileLength: number;
   /** Chunk rebuilds performed (diagnostics). */
   rebuilds = 0;
 
@@ -108,8 +126,19 @@ export class TerrainRenderer {
     this.cell = opts.cell ?? 2;
     this.visualWidth = opts.visualWidth ?? 380;
     this.treesPerChunk = opts.treesPerChunk ?? 130;
-    this.ns = Math.round(gen.chunkLength / this.cell) + 1;
-    this.nl = Math.round(this.visualWidth / this.cell) + 1;
+    // Each tile is a draw call, so tiles are wide: the near ring is 3 columns, a coarse far ring 2.
+    const split = opts.tileSplit ?? 2;
+    this.tileWidth = Math.max(this.cell, Math.round(this.visualWidth / split / this.cell) * this.cell);
+    this.cols = Math.ceil(this.visualWidth / this.tileWidth) + 1;
+    // Every real tree in a tile must be drawn (they are physics obstacles): 7 m cells, at most one each.
+    this.treeCap = this.treesPerChunk > 0 ? Math.ceil((gen.chunkLength * Math.max(1, Math.round(opts.rowsPerTile ?? 1))) / 7 + 1) * Math.ceil(this.tileWidth / 7 + 1) : 0;
+    // Tiles average a couple of trees; the shared buffer holds that with headroom, and only the
+    // packed, live instances are drawn.
+    this.treePool = Math.max(1, this.treesPerChunk * (this.ahead + this.behind + 1));
+    this.rows = Math.max(1, Math.round(opts.rowsPerTile ?? 1));
+    this.tileLength = gen.chunkLength * this.rows;
+    this.ns = Math.round(this.tileLength / this.cell) + 1;
+    this.nl = Math.round(this.tileWidth / this.cell) + 1;
 
     const idx = new Uint32Array((this.ns - 1) * (this.nl - 1) * 6);
     let k = 0;
@@ -122,7 +151,7 @@ export class TerrainRenderer {
     }
     const index = new THREE.BufferAttribute(idx, 1);
     const mat = createSnowMaterial(opts.seed);
-    const count = this.ahead + this.behind + 1;
+    const count = (Math.ceil((this.ahead + this.behind + 1) / this.rows) + 1) * this.cols;
     const nv = this.ns * this.nl;
     for (let n = 0; n < count; n++) {
       const g = new THREE.BufferGeometry();
@@ -137,29 +166,28 @@ export class TerrainRenderer {
       mesh.receiveShadow = true;
       mesh.visible = false;
       this.group.add(mesh);
-      this.slots.push({ mesh, index: -1, pos, uv, piste, color });
+      this.slots.push({ mesh, index: -1, li: 0, pos, uv, piste, color, treeMats: new Float32Array(this.treeCap * 16), treeN: 0 });
     }
 
     this.trees = new THREE.InstancedMesh(
       makeTreeGeometry(),
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }),
-      count * this.treesPerChunk,
+      this.treePool,
     );
     this.trees.castShadow = this.shadows;
-    this.trees.visible = this.treesPerChunk > 0;
+    this.trees.visible = this.treeCap > 0;
     this.trees.frustumCulled = false;
-    this.m4.makeScale(0, 0, 0);
-    for (let i = 0; i < this.trees.count; i++) this.trees.setMatrixAt(i, this.m4);
+    this.trees.count = 0;
     this.group.add(this.trees);
   }
 
-  /** Height used for visuals: physics heightfield on the piste, rising banks beyond it. */
+  /** Height used for visuals: the physics heightfield (the mountain has no edges). */
   visualHeight(s: number, l: number): number {
-    const half = this.gen.width / 2;
-    let h = this.gen.heightLocal(s, l);
-    const out = Math.abs(l) - half;
-    if (out > 0) h += out * 0.12 + valueNoise2(this.seed + 31, s * 0.03, l * 0.03) * Math.min(out * 0.3, 8);
-    return h;
+    return this.gen.heightLocal(s, l);
+  }
+
+  private static key(index: number, li: number): number {
+    return index * 65536 + (li + 32768);
   }
 
   /** Call when the render origin moves (floating origin): every slot is rewritten. */
@@ -168,40 +196,51 @@ export class TerrainRenderer {
     for (const s of this.slots) s.index = -1;
   }
 
-  update(riderS: number): void {
-    const cur = Math.floor(Math.max(0, riderS) / this.gen.chunkLength);
-    const first = this.startOffset !== undefined ? cur + this.startOffset : Math.max(0, cur - this.behind);
-    const last = this.startOffset !== undefined ? first + this.ahead + this.behind : cur + this.ahead;
-    const wanted = this.wanted;
+  update(riderS: number, riderL = 0): void {
+    // Rider row and ring extent in chunks, then converted to tile rows (rowsPerTile chunks each).
+    const curChunk = Math.floor(Math.max(0, riderS) / this.gen.chunkLength);
+    const firstChunk = this.startOffset !== undefined ? curChunk + this.startOffset : Math.max(0, curChunk - this.behind);
+    const lastChunk = this.startOffset !== undefined ? firstChunk + this.ahead + this.behind : curChunk + this.ahead;
+    const cur = Math.floor(curChunk / this.rows);
+    const first = Math.floor(firstChunk / this.rows), last = Math.floor(lastChunk / this.rows);
+    const c0 = Math.floor((riderL - this.visualWidth / 2) / this.tileWidth);
+    const c1 = c0 + this.cols - 1;
+    const inRange = this.inRange, wanted = this.wanted;
+    inRange.clear();
+    for (let i = first; i <= last; i++) for (let c = c0; c <= c1; c++) inRange.add(TerrainRenderer.key(i, c));
     wanted.clear();
-    for (let i = first; i <= last; i++) wanted.add(i);
-    for (const s of this.slots) if (s.index >= 0 && wanted.has(s.index)) wanted.delete(s.index);
-    // Nearest missing chunks first; at most 2 rebuilds per frame to bound frame time.
-    // Only the chunks inside the sun's shadow frustum cast (kickers and rollers throw shadows);
-    // the rest skip the shadow pass entirely.
+    for (const k of inRange) wanted.add(k);
+    for (const s of this.slots) if (s.index >= 0) wanted.delete(TerrainRenderer.key(s.index, s.li));
+    // Only the rows inside the sun's shadow frustum cast (kickers and rollers throw shadows).
     for (const s of this.slots) s.mesh.castShadow = this.shadows && s.index >= cur && s.index <= cur + 2;
+    // Nearest missing tiles first; at most 2 rebuilds per frame to bound frame time.
+    const ci = Math.floor(riderL / this.tileWidth);
     let budget = 2;
-    for (let i = first; i <= last && budget > 0; i++) {
-      if (!wanted.has(i)) continue;
-      const slot = this.slots.find((s) => s.index < first || s.index > last || s.index === -1);
+    while (budget > 0 && wanted.size > 0) {
+      let best = -1, bi = 0, bc = 0, bd = Infinity;
+      for (const k of wanted) {
+        const i = Math.floor(k / 65536), c = (k % 65536) - 32768;
+        const d = Math.abs(i - cur) * 2 + Math.abs(c - ci);
+        if (d < bd) { bd = d; best = k; bi = i; bc = c; }
+      }
+      const slot = this.slots.find((s) => s.index === -1 || !inRange.has(TerrainRenderer.key(s.index, s.li)));
       if (!slot) break;
-      this.build(slot, i);
-      wanted.delete(i);
+      this.build(slot, bi, bc);
+      wanted.delete(best);
       budget--;
     }
   }
 
-  private build(slot: Slot, index: number): void {
+  private build(slot: Slot, index: number, li: number): void {
     const gen = this.gen;
     const sp = gen.spline;
-    const s0 = index * gen.chunkLength;
-    const half = this.visualWidth / 2;
-    const pisteHalf = gen.pisteHalfWidth;
+    const s0 = index * this.tileLength;
+    const l0 = li * this.tileWidth;
     const o = this.origin;
     for (let i = 0; i < this.ns; i++) {
       const s = s0 + i * this.cell;
       for (let j = 0; j < this.nl; j++) {
-        const l = -half + j * this.cell;
+        const l = l0 + j * this.cell;
         sp.toWorldXZ(s, l, this.w);
         const k = i * this.nl + j;
         slot.pos[k * 3] = this.w[0]! - o.x;
@@ -209,7 +248,7 @@ export class TerrainRenderer {
         slot.pos[k * 3 + 2] = this.w[1]! - o.z;
         slot.uv[k * 2] = l / 4;
         slot.uv[k * 2 + 1] = s / 4;
-        const p = this.features ? this.features.groomed(s, l) : Math.min(1, Math.max(0, (pisteHalf + 2 - Math.abs(l)) / 4));
+        const p = this.features ? this.features.groomed(s, l) : 0;
         slot.piste[k] = p;
         // Off-piste: wind-blown, slightly cooler and patchier.
         const tint = 0.94 + 0.06 * valueNoise2(this.seed + 5, s * 0.1, l * 0.1);
@@ -245,54 +284,48 @@ export class TerrainRenderer {
     g.getAttribute('color').needsUpdate = true;
     g.computeBoundingSphere();
     slot.index = index;
+    slot.li = li;
     slot.mesh.visible = true;
-    this.placeTrees(this.slots.indexOf(slot), index);
+    this.placeTrees(this.slots.indexOf(slot), index, l0);
     this.rebuilds++;
   }
 
-  private placeTrees(slotIdx: number, chunk: number): void {
-    const base = slotIdx * this.treesPerChunk;
-    const s0 = chunk * this.gen.chunkLength;
-    const pisteHalf = this.gen.pisteHalfWidth;
-    let n = 0;
-    // Trees inside the descent are real obstacles (shared with physics), placed first.
-    if (this.features) {
-      const sec = this.features.sectionLength;
-      const s1 = s0 + this.gen.chunkLength;
-      for (let k = Math.floor(s0 / sec); k <= Math.floor(s1 / sec) && n < this.treesPerChunk; k++) {
-        const list = this.features.trees(k);
-        for (let i = 0; i < list.length && n < this.treesPerChunk; i++) {
-          const tr = list[i]!;
-          if (tr.s < s0 || tr.s >= s1) continue;
-          this.gen.spline.toWorldXZ(tr.s, tr.l, this.w);
-          this.v.set(this.w[0]! - this.origin.x, this.visualHeight(tr.s, tr.l) - 0.3 - this.origin.y, this.w[1]! - this.origin.z);
-          this.q.setFromAxisAngle(this.up, tr.s * 1.7);
-          this.sc.set(tr.scale, tr.scale * 1.1, tr.scale);
-          this.m4.compose(this.v, this.q, this.sc);
-          this.trees.setMatrixAt(base + n++, this.m4);
+  private placeTrees(slotIdx: number, chunk: number, l0: number): void {
+    const slot = this.slots[slotIdx]!;
+    slot.treeN = 0;
+    const cap = this.treeCap;
+    if (cap > 0 && this.features) {
+      // Trees are real obstacles (shared with physics): draw every one in this tile.
+      const fp = this.features;
+      const s0 = chunk * this.tileLength, s1 = s0 + this.tileLength;
+      const l1 = l0 + this.tileWidth;
+      const sec = fp.sectionLength;
+      for (let k = Math.floor(s0 / sec); k <= Math.floor(s1 / sec); k++) {
+        for (let b = fp.bandOf(l0); b <= fp.bandOf(l1); b++) {
+          const list = fp.trees(k, b);
+          for (let i = 0; i < list.length && slot.treeN < cap; i++) {
+            const tr = list[i]!;
+            if (tr.s < s0 || tr.s >= s1 || tr.l < l0 || tr.l >= l1) continue;
+            this.gen.spline.toWorldXZ(tr.s, tr.l, this.w);
+            this.v.set(this.w[0]! - this.origin.x, this.visualHeight(tr.s, tr.l) - 0.3 - this.origin.y, this.w[1]! - this.origin.z);
+            this.q.setFromAxisAngle(this.up, tr.s * 1.7);
+            this.sc.set(tr.scale, tr.scale * 1.1, tr.scale);
+            this.m4.compose(this.v, this.q, this.sc);
+            this.m4.toArray(slot.treeMats, slot.treeN++ * 16);
+          }
         }
       }
     }
-    // Valley-wall forest beyond the rideable descent (decoration only).
-    for (let t = 0; t < this.treesPerChunk * 3 && n < this.treesPerChunk; t++) {
-      const h = hash2(this.seed ^ chunk, t);
-      const rs = (h & 0xffff) / 65536, rl = (h >>> 16) / 65536;
-      const s = s0 + rs * this.gen.chunkLength;
-      const side = t & 1 ? 1 : -1;
-      const l = side * (pisteHalf + 6 + rl * (this.visualWidth / 2 - pisteHalf - 10));
-      // Sparse clusters: only where low-frequency noise is high.
-      if (valueNoise2(this.seed + 77, s * 0.025, l * 0.025) < 0.15) continue;
-      if (this.features?.nearFeature(s, l, 6)) continue;
-      this.gen.spline.toWorldXZ(s, l, this.w);
-      const scale = 0.7 + ((h >>> 5) & 255) / 255 * 0.9;
-      this.v.set(this.w[0]! - this.origin.x, this.visualHeight(s, l) - 0.3 - this.origin.y, this.w[1]! - this.origin.z);
-      this.q.setFromAxisAngle(this.up, ((h >>> 9) & 255) / 40);
-      this.sc.set(scale, scale * (0.9 + rl * 0.4), scale);
-      this.m4.compose(this.v, this.q, this.sc);
-      this.trees.setMatrixAt(base + n++, this.m4);
+    // Pack every live tile's trees into the shared instanced mesh; only packed instances are drawn.
+    const arr = this.trees.instanceMatrix.array as Float32Array;
+    let n = 0;
+    for (const s of this.slots) {
+      if (s.index < 0 || s.treeN === 0) continue;
+      const take = Math.min(s.treeN, this.treePool - n);
+      arr.set(s.treeMats.subarray(0, take * 16), n * 16);
+      n += take;
     }
-    this.m4.makeScale(0, 0, 0);
-    for (; n < this.treesPerChunk; n++) this.trees.setMatrixAt(base + n, this.m4);
+    this.trees.count = n;
     this.trees.instanceMatrix.needsUpdate = true;
   }
 }

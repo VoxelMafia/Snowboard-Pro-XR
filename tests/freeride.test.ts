@@ -180,3 +180,44 @@ describe('level design: lines, pacing, sightlines', () => {
     }
   });
 });
+
+describe('endless mountain: downhill and sideways', () => {
+  const { fp, spline, terrain } = world(8);
+
+  it('(s, lateral) stays a true grid kilometres off to the side', () => {
+    const w = new Float64Array(2), loc = new Float64Array(2);
+    for (const l of [-4000, -700, 0, 950, 6000]) {
+      spline.toWorldXZ(1200, l, w);
+      spline.project(w[0]!, w[1]!, 1190, loc);
+      expect(loc[0]).toBeCloseTo(1200, 3);
+      expect(loc[1]).toBeCloseTo(l, 3);
+    }
+  });
+
+  it('height is continuous across lateral chunk columns, with no valley walls', () => {
+    const edge = terrain.width / 2; // boundary between columns 0 and 1
+    for (let s = 100; s < 2000; s += 113) {
+      expect(Math.abs(terrain.heightLocal(s, edge - 0.01) - terrain.heightLocal(s, edge + 0.01))).toBeLessThan(0.05);
+      // Far sideways the slope is still a slope, not a wall: within relief of the centreline.
+      expect(Math.abs(terrain.offsetAt(s, 3000))).toBeLessThan(25);
+    }
+  });
+
+  it('every band sideways has its own groomer, lines, features and trees', () => {
+    for (const b of [-7, -1, 1, 4, 25]) {
+      const feats: Feature[] = [];
+      for (let k = 5; k < 25; k++) feats.push(...fp.section(k, b));
+      expect(feats.length).toBeGreaterThan(30);
+      for (const f of feats) expect(Math.abs(f.lateral - b * 200)).toBeLessThan(100);
+      expect(fp.surfaceAt(3000, fp.corridorCenter(3000, b))).toBe('groomer');
+      const trees = fp.trees(12, b);
+      expect(trees.length).toBeGreaterThan(20);
+      const t = trees[0]!;
+      const w = new Float64Array(2);
+      spline.toWorldXZ(t.s, t.l, w);
+      expect(fp.hitObstacle(w[0]!, w[1]!, 0.3)).toBe(true);
+    }
+    // Bands differ from each other.
+    expect(fp.section(10, 3).map((f) => f.kind)).not.toEqual(fp.section(10, 4).map((f) => f.kind));
+  });
+});
