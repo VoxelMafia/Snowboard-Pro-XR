@@ -188,6 +188,8 @@ export class Environment {
     this.sky = makeSky();
     scene.add(this.sky);
 
+    // Desktop: a colossal far massif behind everything for scale, deep in haze.
+    if (rangeSegments >= 512) this.ranges.add(makeRange(seed + 3, 5400, 2800, 0.5, rangeSegments / 2));
     this.ranges.add(makeRange(seed + 1, 3800, 1500, 0.22, rangeSegments));
     this.ranges.add(makeRange(seed + 2, 1900, 750, 0.0, rangeSegments));
     scene.add(this.ranges);
