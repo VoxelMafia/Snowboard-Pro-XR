@@ -150,7 +150,7 @@ describe('level design: lines, pacing, sightlines', () => {
 
   it('freeride features are strung along two lines either side of the groomer', () => {
     const free = allFeatures(fp, 2, 60).filter((f) => ['cliff', 'pillows', 'spine', 'windLip', 'couloir'].includes(f.kind));
-    const onLine = free.filter((f) => Math.min(Math.abs(f.lateral - fp.laneCenter(f.s, -1)), Math.abs(f.lateral - fp.laneCenter(f.s, 1))) <= 9);
+    const onLine = free.filter((f) => Math.min(Math.abs(f.lateral - fp.laneCenter(f.s, -1)), Math.abs(f.lateral - fp.laneCenter(f.s, 1))) <= 24); // line jitter + snapping to its crest or gully
     expect(onLine.length / free.length).toBeGreaterThan(0.6);
     for (let s = 300; s < 15000; s += 97) {
       expect(fp.laneCenter(s, 1)).toBeGreaterThan(fp.corridorCenter(s) + fp.corridorHalf(s));
@@ -219,5 +219,65 @@ describe('endless mountain: downhill and sideways', () => {
     }
     // Bands differ from each other.
     expect(fp.section(10, 3).map((f) => f.kind)).not.toEqual(fp.section(10, 4).map((f) => f.kind));
+  });
+});
+
+describe('real mountain: landforms and resort', () => {
+  const { fp, spline } = world(9);
+
+  it('drainage relief is big and grows down the mountain; pistes are smoothed into it', () => {
+    const range = (s: number) => {
+      let lo = Infinity, hi = -Infinity;
+      for (let l = -400; l <= 400; l += 4) { const h = fp.mountainRelief(s, l); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+      return hi - lo;
+    };
+    expect(range(7000)).toBeGreaterThan(range(300) * 1.8);
+    expect(range(7000)).toBeGreaterThan(12);
+    // Across a groomer the relief varies far less than across the same width of freeride.
+    let piste = 0, free = 0;
+    for (let s = 2000; s < 6000; s += 50) {
+      const cc = fp.corridorCenter(s);
+      piste += Math.abs(fp.mountainRelief(s, cc - 6) - fp.mountainRelief(s, cc + 6));
+      free += Math.abs(fp.mountainRelief(s, cc + 60) - fp.mountainRelief(s, cc + 72));
+    }
+    expect(piste).toBeLessThan(free * 0.7);
+  });
+
+  it('cornices and spines ride the crests; glades and pillows sit in gullies', () => {
+    const fs = allFeatures(fp, 2, 60);
+    const avgRidge = (kinds: string[]) => {
+      const xs = fs.filter((f) => kinds.includes(f.kind)).map((f) => fp.ridge(f.s + f.length / 2, f.lateral));
+      return xs.reduce((a, x) => a + x, 0) / xs.length;
+    };
+    expect(avgRidge(['windLip', 'spine'])).toBeGreaterThan(avgRidge(['glade', 'pillows']) + 0.25);
+  });
+
+  it('trees grow in sheltered gullies, not on crests, and never under a lift', () => {
+    let gully = 0, crest = 0;
+    for (let k = 10; k < 30; k++) for (const t of fp.trees(k, 1)) {
+      expect(fp.inLiftLine(t.s, t.l)).toBe(false);
+      const r = fp.ridge(t.s, t.l);
+      if (r < 0.3) gully++;
+      else if (r > 0.7) crest++;
+    }
+    expect(gully).toBeGreaterThan(crest * 2);
+  });
+
+  it('every band has a straight lift with stations, piste markers on both edges, towers as obstacles', () => {
+    for (const b of [0, -3, 6]) {
+      const props: ReturnType<typeof fp.resort>[number][] = [];
+      for (let k = 1; k < 12; k++) props.push(...fp.resort(k, b));
+      const towers = props.filter((p) => p.kind === 'liftTower');
+      expect(towers.length).toBeGreaterThan(10);
+      for (const t of towers) expect(t.l).toBe(fp.liftLateral(b));
+      expect(props.filter((p) => p.kind === 'hut').length).toBeGreaterThanOrEqual(2);
+      const markers = props.filter((p) => p.kind === 'pisteMarker');
+      expect(markers.some((m) => m.l > fp.corridorCenter(m.s, b))).toBe(true);
+      expect(markers.some((m) => m.l < fp.corridorCenter(m.s, b))).toBe(true);
+      const t = towers[3]!;
+      const w = new Float64Array(2);
+      spline.toWorldXZ(t.s, t.l, w);
+      expect(fp.hitObstacle(w[0]!, w[1]!, 0.3)).toBe(true);
+    }
   });
 });

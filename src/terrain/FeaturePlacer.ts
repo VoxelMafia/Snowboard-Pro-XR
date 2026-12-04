@@ -41,6 +41,27 @@ export interface Feature {
   huge: boolean;
 }
 
+/**
+ * Ski-resort furniture in spline-local space. Lift towers carry `lift` (lift id) and `seq` (order
+ * from the bottom station up) so consumers can string cables between consecutive towers.
+ * `yaw` is relative to the fall line (0 = facing downhill).
+ */
+export interface ResortProp {
+  kind: 'liftTower' | 'pisteMarker' | 'fence' | 'hut';
+  s: number;
+  l: number;
+  yaw: number;
+  lift: number;
+  seq: number;
+  /** Collision radius (0 = not an obstacle, e.g. markers). */
+  r: number;
+}
+
+/** Lift spacing down the fall line: each band gets a chairlift every LIFT_PERIOD metres. */
+const LIFT_PERIOD = 1500;
+const LIFT_SPAN = 1150;
+const TOWER_GAP = 70;
+
 /** A tree trunk the rider can hit. */
 export interface Tree {
   s: number;
@@ -139,27 +160,77 @@ export class FeaturePlacer implements RailProvider {
     return smooth((this.corridorHalf(s) + 2 - Math.abs(l - this.corridorCenter(s, this.bandOf(l)))) / 4);
   }
 
-  /** Snow surface: groomer on the corridor; powder, crud, wind crust and ice patches off it. */
+  /**
+   * Snow surface: groomer on the pistes. Off-piste follows the wind: crests are scoured to wind
+   * crust and ice, lee slopes and gully floors are loaded with powder, crud in between.
+   */
   surfaceAt(s: number, l: number): SurfaceType {
     if (this.groomed(s, l) > 0.5) return 'groomer';
     const d = this.difficultyAt(s);
+    const r = this.ridge(s, l);
     const n = valueNoise2(this.seed + 41, s * 0.025, l * 0.025);
     const m = valueNoise2(this.seed + 43, s * 0.07, l * 0.07);
-    if (n < -0.55 + 0.25 * d) return 'ice'; // scoured patches, more common later
-    if (m > 0.45) return 'windcrust';
-    if (n > 0.3) return 'crud';
-    return 'powder';
+    if (r > 0.82 && n < -0.2 + 0.4 * d) return 'ice'; // scoured crests, more of them higher up the danger scale
+    if (r > 0.7 || m > 0.6) return 'windcrust';
+    if (r < 0.35) return 'powder'; // wind-loaded gullies and lee
+    return n > 0.25 ? 'crud' : 'powder';
   }
 
-  /** Natural freeride relief off the corridor: rolls, gullies and lumps that grow with difficulty. */
-  freerideRelief(s: number, l: number): number {
-    const off = 1 - this.groomed(s, l);
-    if (off <= 0) return 0;
+  // --- Landforms ---------------------------------------------------------------------------
+
+  /** Domain warp: bends every landform so ridges and gullies meander like water, never straight. */
+  private warp(s: number, l: number, out: Float64Array): Float64Array {
+    out[0] = s + 35 * valueNoise2(this.seed + 73, s / 310, l / 310);
+    out[1] = l + 55 * valueNoise2(this.seed + 71, s / 260, l / 260);
+    return out;
+  }
+  private readonly wp = new Float64Array(2);
+
+  /**
+   * Drainage pattern 0..1: 1 on ridge crests, 0 in gully floors. Ridges and gullies run down the
+   * fall line (stretched ~5x along it), the way meltwater carves a real face, and a finer second
+   * set of spurs branches off the big ones.
+   */
+  ridge(s: number, l: number): number {
+    const w = this.warp(s, l, this.wp);
+    const a = 1 - Math.abs(valueNoise2(this.seed + 75, w[1]! / 120, w[0]! / 560));
+    const b = 1 - Math.abs(valueNoise2(this.seed + 77, w[1]! / 46, w[0]! / 210));
+    return Math.min(1, Math.max(0, (a * a * 0.75 + b * b * 0.25 - 0.15) / 0.75));
+  }
+
+  /** How much of the landform relief survives here: pistes are smoothed, freeride is raw. */
+  private natural(s: number, l: number): number {
+    const b = this.bandOf(l);
+    const x = Math.abs(l - this.corridorCenter(s, b)) - this.corridorHalf(s);
+    return 0.3 + 0.7 * smooth(x / 35); // a groomer is cut into the slope, banking out over ~35 m
+  }
+
+  /**
+   * Mountain relief added to the base slope: big ridge/gully drainage, benches (flatter shelves
+   * that roll over into steeper pitches, where features naturally sit) and small lumps off-piste.
+   * Everything grows with difficulty: the mountain gets bigger the further you go.
+   */
+  mountainRelief(s: number, l: number): number {
     const d = this.difficultyAt(s);
-    const big = valueNoise2(this.seed + 51, s * 0.018, l * 0.022) * (1.5 + 3.5 * d);
-    const mid = valueNoise2(this.seed + 53, s * 0.06, l * 0.05) * (0.6 + 1.2 * d);
+    const nat = this.natural(s, l);
+    const ridge = (this.ridge(s, l) - 0.45) * (5 + 13 * d);
+    // Benches: a gentle sinusoidal step down the fall line, phase-warped across the face.
+    const x = s / 230 + 0.35 * valueNoise2(this.seed + 79, s / 600, l / 200);
+    const bench = (1.2 + 4.5 * d) * Math.sin(2 * Math.PI * x);
+    const off = 1 - this.groomed(s, l);
+    const mid = valueNoise2(this.seed + 53, s * 0.06, l * 0.05) * (0.5 + 1.0 * d);
     const small = valueNoise2(this.seed + 57, s * 0.2, l * 0.2) * 0.25;
-    return (big + mid + small) * off;
+    return ridge * nat + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
+  }
+
+  /** Lateral of the nearest crest (mode 1) or gully floor (mode -1) within `range` of l. */
+  snapToLandform(s: number, l: number, mode: 1 | -1, range: number): number {
+    let best = l, bv = -Infinity;
+    for (let x = l - range; x <= l + range; x += 4) {
+      const v = mode * this.ridge(s, x) - Math.abs(x - l) * 0.002;
+      if (v > bv) { bv = v; best = x; }
+    }
+    return best;
   }
 
   // --- Lines and pacing --------------------------------------------------------------------
@@ -396,7 +467,38 @@ export class FeaturePlacer implements RailProvider {
         f.lateral = freeLat;
         break;
     }
+    this.fitToLandform(f, b);
     return f;
+  }
+
+  /**
+   * Features sit where the mountain would make them: wind lips (cornices) and spines on crests,
+   * glades, pillows and couloirs in sheltered gullies, cliffs and rock bands at the rollover of a
+   * bench, where the slope breaks away.
+   */
+  private fitToLandform(f: Feature, b: number): void {
+    const bc = b * BAND, lim = this.rideHalf - 10;
+    const clampL = (x: number) => bc + Math.max(-lim, Math.min(lim, x - bc));
+    switch (f.kind) {
+      case 'windLip':
+      case 'spine':
+        f.lateral = clampL(this.snapToLandform(f.s + f.length / 2, f.lateral, 1, 14));
+        break;
+      case 'glade':
+      case 'pillows':
+      case 'couloir':
+        f.lateral = clampL(this.snapToLandform(f.s + f.length / 2, f.lateral, -1, 14));
+        break;
+      case 'cliff':
+      case 'rockBand': {
+        // Put the face at the nearest bench rollover (bench phase x = s/230 + warp; rollover at x = k + 0.5).
+        const face = f.s + f.inRun;
+        const x = face / 230 + 0.35 * valueNoise2(this.seed + 79, face / 600, f.lateral / 200);
+        const dx = Math.round(x - 0.5) + 0.5 - x;
+        if (Math.abs(dx * 230) < 40) f.s += dx * 230;
+        break;
+      }
+    }
   }
 
   /** Height a feature adds at local (u along from its start, l absolute lateral). */
@@ -559,7 +661,7 @@ export class FeaturePlacer implements RailProvider {
       const s = s0 + i * gen.cell;
       for (let j = 0; j < chunk.nl; j++) {
         const l = l0 + j * gen.cell;
-        chunk.heights[i * chunk.nl + j] = chunk.heights[i * chunk.nl + j]! + this.freerideRelief(s, l);
+        chunk.heights[i * chunk.nl + j] = chunk.heights[i * chunk.nl + j]! + this.mountainRelief(s, l);
       }
     }
     for (const f of this.featuresIn(s0, s1, this.scratch, l0, l1)) {
@@ -585,6 +687,79 @@ export class FeaturePlacer implements RailProvider {
     return false;
   }
 
+  // --- Resort ---------------------------------------------------------------------------------
+
+  /**
+   * Lateral of band b's lift line. Lifts run dead straight up the fall line (as real ones do)
+   * just outside the reach of the wandering groomer, on a side chosen per band.
+   */
+  liftLateral(b: number): number {
+    const side = hash2(this.bandSeed(b), 0x11f7) & 1 ? 1 : -1;
+    return b * BAND + side * 66;
+  }
+
+  /** True if (s, l) is in a lift's cleared corridor (no trees under the cable). */
+  inLiftLine(s: number, l: number, margin = 11): boolean {
+    const b = this.bandOf(l);
+    if (Math.abs(l - this.liftLateral(b)) > margin) return false;
+    const u = s - Math.floor(s / LIFT_PERIOD) * LIFT_PERIOD;
+    return s >= 200 && u >= 180 && u <= 220 + LIFT_SPAN;
+  }
+
+  private readonly resortCache = new Map<number, ResortProp[]>();
+
+  /**
+   * Resort furniture for section k of band b: lift towers (with bottom and top station huts),
+   * piste markers down both edges of the groomer, and safety fencing where a drop sits beside it.
+   */
+  resort(k: number, b = 0): readonly ResortProp[] {
+    const key = FeaturePlacer.key(k, b);
+    let list = this.resortCache.get(key);
+    if (list) return list;
+    list = [];
+    if (k >= 1) {
+      const s0 = k * this.sectionLength, s1 = s0 + this.sectionLength;
+      // Lift: towers every TOWER_GAP along the straight line, stations at both ends.
+      const ll = this.liftLateral(b);
+      const side = Math.sign(ll - b * BAND) || 1;
+      for (let i = Math.max(0, Math.floor(s0 / LIFT_PERIOD) - 1); i * LIFT_PERIOD < s1; i++) {
+        const bottom = i * LIFT_PERIOD + 200 + LIFT_SPAN, top = i * LIFT_PERIOD + 200;
+        const lift = (i * 65536 + b + 32768);
+        if (top < 200) continue;
+        for (let n = 0, s = bottom; s >= top - 1e-6; n++, s -= TOWER_GAP) {
+          if (s >= s0 && s < s1 && !this.nearFeature(s, ll, 3)) list.push({ kind: 'liftTower', s, l: ll, yaw: 0, lift, seq: n, r: 0.7 });
+        }
+        for (const [s, l] of [[bottom + 14, ll + side * 6], [top - 14, ll + side * 6]] as const) {
+          if (s >= s0 && s < s1) list.push({ kind: 'hut', s, l, yaw: side > 0 ? -Math.PI / 2 : Math.PI / 2, lift, seq: -1, r: 3.6 });
+        }
+      }
+      // Piste markers (poles) on both edges of the groomer.
+      for (let s = Math.ceil(s0 / 30) * 30; s < s1; s += 30) {
+        const cc = this.corridorCenter(s, b), half = this.corridorHalf(s) + 2.5;
+        for (const sd of [-1, 1]) {
+          const l = cc + sd * half;
+          if (!this.nearFeature(s, l, 2)) list.push({ kind: 'pisteMarker', s, l, yaw: 0, lift: -1, seq: 0, r: 0 });
+        }
+      }
+      // Safety fencing between the piste and any drop within 25 m of its edge.
+      for (const f of this.section(k, b)) {
+        if (f.kind !== 'cliff' && f.kind !== 'rockBand') continue;
+        const face = f.s + f.inRun;
+        const cc = this.corridorCenter(face, b), half = this.corridorHalf(face);
+        const edge = Math.abs(f.lateral - cc) - f.width / 2 - half;
+        if (f.kind === 'cliff' && edge > 25) continue;
+        const sd = f.lateral > cc ? 1 : -1;
+        for (let s = face - 12; s <= face + 12; s += 4) {
+          const c2 = this.corridorCenter(s, b);
+          list.push({ kind: 'fence', s, l: c2 + sd * (this.corridorHalf(s) + 4), yaw: Math.PI / 2, lift: -1, seq: 0, r: 0 });
+        }
+      }
+    }
+    if (this.resortCache.size > 64) this.resortCache.delete(this.resortCache.keys().next().value!);
+    this.resortCache.set(key, list);
+    return list;
+  }
+
   // --- Trees (obstacles) ---------------------------------------------------------------------
 
   /** Trees in section k of band b: dense in glades, scattered in freeride, none on the groomer. */
@@ -605,7 +780,10 @@ export class FeaturePlacer implements RailProvider {
           const rnd = (n: number) => ((hash2(hh, n) >>> 8) / 16777216);
           const ts = s + rnd(1) * cell, tl = l + rnd(2) * cell;
           if (tl >= bl0 + BAND || this.groomed(ts, tl) > 0.05 || Math.abs(tl - this.corridorCenter(ts, b)) < this.corridorHalf(ts) + 5) continue;
-          let p = (0.03 + 0.1 * d) * smooth((valueNoise2(this.seed + 61, ts * 0.02, tl * 0.02) + 0.2) * 2);
+          if (this.inLiftLine(ts, tl)) continue; // cut lift line
+          // Trees cluster where they'd grow: sheltered gullies and lee slopes, thin on wind-blasted crests.
+          const shelter = 1.6 * (1 - this.ridge(ts, tl)) ** 1.5;
+          let p = (0.03 + 0.1 * d) * shelter * smooth((valueNoise2(this.seed + 61, ts * 0.02, tl * 0.02) + 0.2) * 2);
           for (const g of glades) {
             if (ts > g.s && ts < g.s + g.length && Math.abs(tl - g.lateral) < g.width / 2) p = 0.45 + 0.3 * d;
           }
@@ -637,6 +815,13 @@ export class FeaturePlacer implements RailProvider {
         if (ds > 2 || ds < -2) continue;
         const dl = t.l - l;
         const rr = t.r + radius;
+        if (ds * ds + dl * dl < rr * rr) return true;
+      }
+      const props = this.resort(q, b);
+      for (let i = 0; i < props.length; i++) {
+        const p = props[i]!;
+        if (p.r === 0) continue;
+        const ds = p.s - s, dl = p.l - l, rr = p.r + radius;
         if (ds * ds + dl * dl < rr * rr) return true;
       }
     }
