@@ -17,7 +17,7 @@ describe('terrain park: a lane of themed zones beside every piste', () => {
   const { fp, terrain } = world(9);
 
   it('the park lane is groomed, clear of trees and rocks, and never under the lift', () => {
-    for (const b of [-1, 0, 1, 4]) {
+    for (const b of [-2, 0, 1, 4]) {
       const P = fp.parkLateral(b);
       expect(Math.abs(P - fp.liftLateral(b))).toBeGreaterThan(100);
       for (let s = PARK_START_K * 260 + 10; s < 6000; s += 41) expect(fp.surfaceAt(s, P)).toBe('groomer');
@@ -65,7 +65,7 @@ describe('terrain park: a lane of themed zones beside every piste', () => {
       return Math.max(...fs.map((f) => f.height));
     };
     const kOf = (b: number) => { for (let k = 3; ; k++) if (fp.zone(k, b) === 'jumps') return k; };
-    const blue = line(0, kOf(0)), red = line(1, kOf(1)), black = line(-1, kOf(-1));
+    const blue = line(0, kOf(0)), red = line(1, kOf(1)), black = line(-2, kOf(-2));
     expect(red).toBeGreaterThan(blue * 1.2);
     expect(black).toBeGreaterThan(red * 1.2);
     expect(fp.resort(4).filter((p) => p.kind === 'routeSign' && p.seq === 1).length).toBeGreaterThanOrEqual(3);
@@ -198,5 +198,63 @@ describe('second pass: jibs on the piste, natural kickers in the freeride', () =
     expect(boxes).toBeGreaterThan(15);
     expect(rails).toBeGreaterThan(8);
     expect(kickers).toBeGreaterThan(25);
+  });
+});
+
+describe('freeride faces: open powder between the pistes', () => {
+  const { fp, spline, terrain } = world(9);
+  const PARKISH = ['roller', 'whoops', 'bank', 'sideHit', 'tabletop', 'stepDown', 'box', 'rail', 'berm', 'stepUp', 'hip', 'quarter', 'halfpipe', 'catTrack'];
+
+  it('every third band is a freeride face, the first one right beside the summit piste', () => {
+    expect([-4, -1, 2, 5].every((b) => fp.isFreeride(b))).toBe(true);
+    expect([-2, 0, 1, 3].some((b) => fp.isFreeride(b))).toBe(false);
+    // A marked gate on the blue piste's edge towards the face, within the first 100 m of the run.
+    const gate = [...fp.resort(0), ...fp.resort(1)].find((p) => p.kind === 'freerideGate' && p.seq === 2)!;
+    expect(gate.s).toBeLessThan(300);
+    expect(gate.l).toBeLessThan(fp.corridorCenter(gate.s));
+  });
+
+  it('no piste, lift, park or shaped builds: untracked deep powder with only natural features', () => {
+    for (const b of [-1, 2]) {
+      let pow = 0, n = 0, depth = 0;
+      for (let s = 400; s < 8000; s += 61) for (let l = b * 200 - 95; l <= b * 200 + 95; l += 10) {
+        expect(fp.groomed(s, l)).toBe(0);
+        n++;
+        depth += fp.snowDepth(s, l);
+        if (fp.surfaceAt(s, l) === 'powder') pow++;
+      }
+      expect(pow / n).toBeGreaterThan(0.9);
+      expect(depth / n).toBeGreaterThan(1.7);
+      const kinds = new Set<string>();
+      for (let k = 1; k < 30; k++) {
+        expect(fp.resort(k, b).length).toBe(0);
+        for (const f of fp.section(k, b)) if (!(f.set && f.kind === 'roller')) kinds.add(f.kind); // natural kickers stay
+      }
+      for (const x of PARKISH) expect(kinds.has(x)).toBe(false);
+      for (const x of ['pillows', 'windLip', 'spine', 'cliff', 'glade']) expect(kinds.has(x)).toBe(true);
+    }
+  });
+
+  it('the central fall line stays open (no trees or rocks), and glades are spaced to flow through', () => {
+    const b = -1;
+    for (let k = 2; k < 20; k++) for (const t of fp.trees(k, b)) expect(Math.abs(t.l - fp.corridorCenter(t.s, b))).toBeGreaterThan(fp.corridorHalf(t.s) + 4);
+    for (let c = 20; c < 60; c++) for (const r of fp.rocks(c, b)) expect(Math.abs(r.l - fp.corridorCenter(r.s, b))).toBeGreaterThan(fp.corridorHalf(r.s) + 5);
+    // Glade spacing: mean gap to the nearest neighbour is wider than on a piste band.
+    const gap = (bb: number) => {
+      let sum = 0, n = 0;
+      for (let k = 6; k < 16; k++) {
+        const g = fp.section(k, bb).find((f) => f.kind === 'glade');
+        if (!g) continue;
+        const ts = fp.trees(k, bb).filter((t) => t.s > g.s && t.s < g.s + g.length && Math.abs(t.l - g.lateral) < g.width / 2);
+        for (const a of ts) {
+          let best = Infinity;
+          for (const o of ts) if (o !== a) best = Math.min(best, Math.hypot(a.s - o.s, a.l - o.l));
+          if (best < Infinity) { sum += best; n++; }
+        }
+      }
+      return sum / n;
+    };
+    expect(gap(-1)).toBeGreaterThan(gap(0) * 1.15);
+    void spline; void terrain;
   });
 });

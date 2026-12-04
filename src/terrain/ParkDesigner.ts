@@ -58,8 +58,9 @@ export function designSection(fp: FeaturePlacer, k: number, b: number): ParkPlan
   });
   const rnd = (i: number): number => (fp.bandRand(b, k * 131 + i) >>> 8) / 16777216;
 
+  const piste = !fp.isFreeride(b);
   // Side hits: a lip on alternating edges of the piste every ~65 m, to pop off into the soft snow.
-  for (let i = 0, s = s0 + 28; s < s0 + L - 24; i++, s += 65) {
+  for (let i = 0, s = s0 + 28; piste && s < s0 + L - 24; i++, s += 65) {
     const sd = (i + k) & 1 ? 1 : -1;
     const f = mk('sideHit', s + rnd(40 + i) * 14, 0);
     f.side = sd;
@@ -94,7 +95,7 @@ export function designSection(fp: FeaturePlacer, k: number, b: number): ParkPlan
     }
   }
 
-  const zone = zoneOf(fp, k, b);
+  const zone = piste ? zoneOf(fp, k, b) : null;
   if (!zone) return plan;
   const P = fp.parkLateral(b);
   const size = 1 + 0.3 * g + 0.4 * d;

@@ -167,6 +167,15 @@ export class FeaturePlacer implements RailProvider {
     return k * 65536 + (b + 32768);
   }
 
+  /**
+   * Every third band (…, -4, -1, 2, 5, …) is a freeride face: 200 m of open powder with no piste,
+   * lift or park, only what the mountain makes (pillows, wind lips, spines, drops, glades). The
+   * first one starts 100 m to the side of the summit, so powder is a traverse away from the start.
+   */
+  isFreeride(b: number): boolean {
+    return (((b % 3) + 3) % 3) === 2;
+  }
+
   /** Deterministic 32-bit hash for band b (for designers that lay out a band's content). */
   bandRand(b: number, n: number): number {
     return hash2(this.bandSeed(b) ^ 0x9a4c, n) >>> 0;
@@ -195,6 +204,7 @@ export class FeaturePlacer implements RailProvider {
 
   /** 1 on band b's park lane (it opens below the summit face), 0 off it; soft 4 m edge. */
   parkLane(s: number, l: number, b = this.bandOf(l)): number {
+    if (this.isFreeride(b)) return 0;
     const on = smooth((s - (PARK_START_K * this.sectionLength - 30)) / 30);
     return on <= 0 ? 0 : on * smooth((PARK_HALF + 2 - Math.abs(l - this.parkLateral(b))) / 4);
   }
@@ -229,6 +239,7 @@ export class FeaturePlacer implements RailProvider {
   /** 1 on the groomed corridor, 0 in ungroomed freeride (soft 4 m edge). */
   groomed(s: number, l: number): number {
     const b = this.bandOf(l);
+    if (this.isFreeride(b)) return 0;
     return Math.max(smooth((this.corridorHalf(s) + 2 - Math.abs(l - this.corridorCenter(s, b))) / 4), this.parkLane(s, l, b));
   }
 
@@ -242,6 +253,7 @@ export class FeaturePlacer implements RailProvider {
     const r = this.ridge(s, l);
     const n = valueNoise2(this.seed + 41, s * 0.025, l * 0.025);
     const m = valueNoise2(this.seed + 43, s * 0.07, l * 0.07);
+    if (this.isFreeride(this.bandOf(l))) return r > 0.93 && m > 0.3 ? 'windcrust' : 'powder'; // untracked face
     // Deep winter: powder is the rule. Only the most exposed crests are scoured, and crud is patchy.
     if (r > 0.88 && n < -0.25 + 0.35 * d) return 'ice';
     if (r > 0.82 || m > 0.74) return 'windcrust';
@@ -253,7 +265,7 @@ export class FeaturePlacer implements RailProvider {
   grade(b: number): 'blue' | 'red' | 'black' {
     if (b === 0) return 'blue';
     if (b === 1) return 'red';
-    if (b === -1) return 'black';
+    if (b === -2 || this.isFreeride(b)) return 'black'; // (a freeride face has no piste; ungroomed counts as black)
     return (['blue', 'red', 'black'] as const)[hash2(this.bandSeed(b), 0x67ad) % 3]!;
   }
 
@@ -266,7 +278,7 @@ export class FeaturePlacer implements RailProvider {
     const g = this.groomed(s, l);
     const r = this.ridge(s, l);
     const drift = 0.5 + 0.5 * valueNoise2(this.seed + 97, s * 0.03, l * 0.03);
-    const off = 0.5 + 1.9 * (1 - r) ** 1.3 + 0.5 * drift;
+    const off = 0.5 + 1.9 * (1 - r) ** 1.3 + 0.5 * drift + (this.isFreeride(this.bandOf(l)) ? 0.5 : 0);
     return g * 0.04 + (1 - g) * off;
   }
 
@@ -301,6 +313,8 @@ export class FeaturePlacer implements RailProvider {
       const px = Math.abs(l - this.parkLateral(b)) - PARK_HALF + 35 * (1 - smooth((s - (PARK_START_K * this.sectionLength - 90)) / 90));
       if (px < x) x = px;
     }
+    // A freeride face keeps its relief; only its central fall line is eased a little.
+    if (this.isFreeride(b)) return 0.8 + 0.2 * smooth(x / 35);
     return 0.45 + 0.55 * smooth(x / 35); // a groomer is cut into the slope, banking out over ~35 m
   }
 
@@ -424,7 +438,7 @@ export class FeaturePlacer implements RailProvider {
     for (const f of plan.zone) if (!plan.fixed.some((g) => this.overlaps(f, g))) list.push(f);
     if (k >= 1) {
       const d = this.difficulty(k);
-      const slots = this.isBreather(k) ? 2 : 4 + Math.floor(3 * d);
+      const slots = this.isBreather(k) ? 2 : (this.isFreeride(b) ? 6 : 4) + Math.floor(3 * d);
       for (let slot = 0; slot < slots; slot++) {
         // If the line is taken (or a drop's approach would be blind), try the other line.
         for (const flip of [false, true]) {
@@ -479,6 +493,8 @@ export class FeaturePlacer implements RailProvider {
       ['rockBand', k >= 5 ? 0.2 + 1.2 * d : 0],
       ['couloir', k >= 6 ? 0.2 + 1.2 * d : 0],
     ];
+    const free = this.isFreeride(b);
+    if (free) for (const w of weights) { if (PARK.has(w[0])) w[1] = 0; else if (w[0] === 'pillows' || w[0] === 'windLip' || w[0] === 'spine') w[1] *= 1.6; }
     let total = 0;
     for (const [, wt] of weights) total += wt;
     let pick = r(1) * total * 1.1;
@@ -493,7 +509,7 @@ export class FeaturePlacer implements RailProvider {
     if (!kind) return null;
     // Breathers are flow terrain: swap hard hits for rollers, banks, side hits and glades.
     if (breather && (kind === 'cliff' || kind === 'rockBand' || kind === 'couloir' || kind === 'stepDown' || kind === 'rail')) {
-      kind = (['roller', 'bank', 'sideHit', 'glade', 'pillows'] as const)[Math.floor(r(8) * 5)]!;
+      kind = free ? (['glade', 'pillows', 'windLip'] as const)[Math.floor(r(8) * 3)]! : (['roller', 'bank', 'sideHit', 'glade', 'pillows'] as const)[Math.floor(r(8) * 5)]!;
     }
     const scale = (1 + d * 1.2) * this.wavePhase(k) * (end && PARK.has(kind) ? 1.6 : 1);
     const side = (r(4) < 0.5 ? -1 : 1) * (flip ? -1 : 1);
@@ -995,6 +1011,7 @@ export class FeaturePlacer implements RailProvider {
   /** True if (s, l) is in a lift's cleared corridor (no trees under the cable). */
   inLiftLine(s: number, l: number, margin = 11): boolean {
     const b = this.bandOf(l);
+    if (this.isFreeride(b)) return false;
     if (Math.abs(l - this.liftLateral(b)) > margin) return false;
     const u = s - Math.floor(s / LIFT_PERIOD) * LIFT_PERIOD;
     return s >= 200 && u >= 180 && u <= 220 + LIFT_SPAN;
@@ -1015,8 +1032,16 @@ export class FeaturePlacer implements RailProvider {
       // Summit hut beside the drop-in platform, looking down the face.
       list.push({ kind: 'hut', s: SUMMIT_S - 12, l: 20, yaw: 0, lift: -1, seq: -1, r: 3.6 });
     }
-    if (k >= 0) {
+    if (k >= 0 && !this.isFreeride(b)) {
       const s0 = k * this.sectionLength, s1 = s0 + this.sectionLength;
+      // Freeride access: where a freeride face lies beside this piste, a gate on that edge just
+      // below the top and every 780 m after, so the way into the powder is always marked.
+      for (const sd of [-1, 1]) {
+        if (!this.isFreeride(b + sd)) continue;
+        for (let s = SUMMIT_S + 70; s < s1; s += 780) {
+          if (s >= s0) list.push({ kind: 'freerideGate', s, l: this.corridorCenter(s, b) + sd * (this.corridorHalf(s) + 5), yaw: 0, lift: -1, seq: 2, r: 0 });
+        }
+      }
       // Lift: towers every TOWER_GAP along the straight line, stations at both ends.
       const ll = this.liftLateral(b);
       const side = Math.sign(ll - b * BAND) || 1;
@@ -1166,8 +1191,11 @@ export class FeaturePlacer implements RailProvider {
           // Trees cluster where they'd grow: sheltered gullies and lee slopes, thin on wind-blasted crests.
           const shelter = 0.4 + 2.2 * (1 - this.ridge(ts, tl)) ** 2;
           let p = (0.03 + 0.1 * d) * shelter * smooth((valueNoise2(this.seed + 61, ts * 0.02, tl * 0.02) + 0.2) * 2);
+          // A freeride face is open: half the scattered trees, and glades spaced to flow through.
+          const open = this.isFreeride(b);
+          if (open) p *= 0.5;
           for (const g of glades) {
-            if (ts > g.s && ts < g.s + g.length && Math.abs(tl - g.lateral) < g.width / 2) p = 0.45 + 0.3 * d;
+            if (ts > g.s && ts < g.s + g.length && Math.abs(tl - g.lateral) < g.width / 2) p = open ? 0.22 + 0.1 * d : 0.45 + 0.3 * d;
           }
           if (rnd(3) > p) continue;
           if (this.nearFeature(ts, tl, 5)) continue;

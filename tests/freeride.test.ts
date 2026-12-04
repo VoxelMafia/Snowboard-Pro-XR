@@ -207,7 +207,7 @@ describe('endless mountain: downhill and sideways', () => {
   });
 
   it('every band sideways has its own groomer, lines, features and trees', () => {
-    for (const b of [-7, -1, 1, 4, 25]) {
+    for (const b of [-8, -2, 1, 4, 24]) {
       const feats: Feature[] = [];
       for (let k = 5; k < 25; k++) feats.push(...fp.section(k, b));
       expect(feats.length).toBeGreaterThan(30);
