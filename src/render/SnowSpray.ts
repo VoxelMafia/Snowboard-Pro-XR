@@ -76,7 +76,7 @@ export class SnowSpray {
    * travel; strength 0..1 scales with edge angle and speed.
    */
   carve(at: THREE.Vector3, out: THREE.Vector3, fwd: THREE.Vector3, speed: number, strength: number, dt: number, powder = 0): void {
-    this.carry += strength * (260 + powder * 340) * dt;
+    this.carry += strength * (320 + powder * 620) * dt;
     while (this.carry >= 1) {
       this.carry -= 1;
       const along = (Math.random() - 0.5) * 1.2;
@@ -84,7 +84,7 @@ export class SnowSpray {
       this.spawn(
         at.x + fwd.x * along, at.y + 0.05, at.z + fwd.z * along,
         out.x * s + fwd.x * speed * 0.35, 1.2 + Math.random() * 2.2 * strength, out.z * s + fwd.z * speed * 0.35,
-        0.05 + Math.random() * (0.08 + powder * 0.12),
+        0.06 + Math.random() * (0.09 + powder * 0.2),
       );
     }
   }
@@ -95,7 +95,7 @@ export class SnowSpray {
    * by speed and how deep the snow is (powder 0..1).
    */
   plow(at: THREE.Vector3, fwd: THREE.Vector3, side: THREE.Vector3, speed: number, powder: number, dt: number): void {
-    this.plowCarry += powder * Math.min(1, speed / 10) * 320 * dt;
+    this.plowCarry += powder * Math.min(1, speed / 10) * 520 * dt;
     while (this.plowCarry >= 1) {
       this.plowCarry -= 1;
       const rooster = Math.random() < 0.45;
@@ -107,7 +107,7 @@ export class SnowSpray {
       this.spawn(
         at.x + fwd.x * along + side.x * sd, at.y + 0.1, at.z + fwd.z * along + side.z * sd,
         fwd.x * back + side.x * out, vy, fwd.z * back + side.z * out,
-        0.1 + Math.random() * 0.16,
+        0.12 + Math.random() * 0.22,
       );
     }
   }

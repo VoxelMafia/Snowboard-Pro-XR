@@ -37,7 +37,7 @@ export class Snowfall {
           vec4 mv = viewMatrix * vec4(p, 1.0);
           float d = -mv.z;
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = clamp((0.035 + s.z * 0.03) * projectionMatrix[1][1] * 400.0 / max(d, 0.1), 1.0, 9.0);
+          gl_PointSize = clamp((0.04 + s.z * 0.04) * projectionMatrix[1][1] * 400.0 / max(d, 0.1), 1.0, 9.0);
           vAlpha = smoothstep(0.3, 1.5, d) * (1.0 - smoothstep(uBox * 0.3, uBox * 0.5, d));
           vec3 viewDir = normalize(p - cameraPosition);
           float back = pow(max(dot(viewDir, uSunDir), 0.0), 6.0);

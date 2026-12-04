@@ -4,6 +4,7 @@ import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
 import { SUN_DIR } from './Environment';
 import { createSnowMaterial } from './SnowMaterial';
+import { addSnowCap } from './SnowCap';
 import { boulderGeometry, isModelDetail, spruceGeometry } from './Models';
 
 export interface TerrainRendererOptions {
@@ -155,7 +156,7 @@ export class TerrainRenderer {
 
     this.trees = new THREE.InstancedMesh(
       spruceGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
+      addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 0.3, 'tree'),
       this.treePool,
     );
     this.trees.castShadow = this.shadows;
@@ -165,7 +166,7 @@ export class TerrainRenderer {
     this.group.add(this.trees);
     this.treesFar = new THREE.InstancedMesh(
       spruceGeometry(7, 'far'),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
+      addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), 0.3, 'treeFar'),
       this.treePool,
     );
     this.treesFar.castShadow = this.shadows;
@@ -173,7 +174,7 @@ export class TerrainRenderer {
     this.treesFar.frustumCulled = false;
     this.treesFar.count = 0;
     this.group.add(this.treesFar);
-    const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
+    const rockMat = addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }), 0.2, 'rock');
     const rockPool = ROCK_CAP * count;
     this.rocks = new THREE.InstancedMesh(boulderGeometry(3), rockMat, rockPool);
     this.rocksFar = new THREE.InstancedMesh(boulderGeometry(3, 'far'), rockMat, rockPool);

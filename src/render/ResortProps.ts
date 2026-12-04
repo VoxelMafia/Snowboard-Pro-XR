@@ -3,6 +3,7 @@ import { chairGeometry, fenceGeometry, hutGeometry, liftTowerGeometry, pisteMark
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer, ResortProp } from '../terrain/FeaturePlacer';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
+import { addSnowCap } from './SnowCap';
 import { signGeometry, signMaterial, type SignKind } from './Signage';
 
 /**
@@ -56,7 +57,7 @@ export class ResortProps {
 
   constructor(cap: Partial<Record<PropKind, number>> = {}, shadows = true) {
     this.chairGap = shadows ? 14 : 28;
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05 });
+    const mat = addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05 }), 0.55, 'prop');
     const signMat = signMaterial();
     const caps: Record<PropKind | 'chair', number> = {
       liftTower: 40, pisteMarker: 400, fence: 120, hut: 8, chair: 400,

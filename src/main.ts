@@ -80,8 +80,8 @@ const trailMap = new TrailMap(quality.name === 'desktop' ? 1024 : 512, 64);
 bindTrailMap(trailMap);
 const resort = new ResortProps({}, quality.name === 'desktop');
 scene.add(resort.group);
-const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 5000 : 1200);
-const spray = new SnowSpray(scene, quality.name === 'desktop' ? 1600 : 400);
+const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : 2400);
+const spray = new SnowSpray(scene, quality.name === 'desktop' ? 3200 : 700);
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
 const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
 let pendingLand = 0;

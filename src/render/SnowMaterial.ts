@@ -60,6 +60,7 @@ const NOISE_GLSL = /* glsl */ `
   #endif
   float snowHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
   vec3 snowHash3(vec3 p) { return vec3(snowHash(p), snowHash(p + 19.19), snowHash(p + 47.47)); }
+  #define SNOW_DRIFT(p) (snowNoise((p) * vec2(0.24, 0.10)) + 0.5 * snowNoise((p) * vec2(0.6, 0.23) + 3.7) + 0.22 * snowNoise((p) * 1.4 + 9.1))
   float snowNoise(vec2 x) {
     vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
     float a = snowHash(vec3(i, 0.0)), b = snowHash(vec3(i + vec2(1, 0), 0.0));
@@ -114,7 +115,7 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
         #ifdef SNOW_TRAILS
         {
           // Board tracks: groove depth up to ~45 cm in deep powder, a few cm on corduroy.
-          float depthM = mix(0.45, 0.04, vPiste);
+          float depthM = mix(0.75, 0.05, vPiste);
           float e = uTrailSize / 512.0;
           float h0 = trailH(vSnowWorld.xz);
           float hx = trailH(vSnowWorld.xz + vec2(e, 0.0));
@@ -134,6 +135,11 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
           float rx = snowNoise((w + vec2(e, 0.0)) * vec2(0.9, 3.2)) + 0.35 * snowNoise((w + vec2(e, 0.0)) * 9.0);
           float rz = snowNoise((w + vec2(0.0, e)) * vec2(0.9, 3.2)) + 0.35 * snowNoise((w + vec2(0.0, e)) * 9.0);
           vec3 gw = vec3(rx - r0, 0.0, rz - r0) / e * 0.06 * fade;
+          // Wind drifts: soft dunes a few metres across, laid across the wind. The low sun rakes them.
+          float camD = length(cameraPosition - vSnowWorld);
+          float e2 = 0.4;
+          float d0 = SNOW_DRIFT(w), dx = SNOW_DRIFT(w + vec2(e2, 0.0)), dz = SNOW_DRIFT(w + vec2(0.0, e2));
+          gw += vec3(dx - d0, 0.0, dz - d0) / e2 * mix(0.5, 0.07, vPiste) * (1.0 - smoothstep(150.0, 450.0, camD));
           normal = normalize(normal - (viewMatrix * vec4(gw, 0.0)).xyz);
         }
         #endif`,
@@ -150,7 +156,7 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
           float fres = pow(1.0 - max(dot(Nw, V), 0.0), 4.0);
           outgoingLight += vec3(0.05, 0.09, 0.14) * fres * (1.0 - 0.5 * sunlit);
           // Inside a groove: compacted, slightly shaded snow (sky occluded by the walls).
-          outgoingLight *= mix(vec3(1.0), vec3(0.82, 0.9, 1.02), trailCut);
+          outgoingLight *= mix(vec3(1.0), vec3(0.68, 0.80, 1.0), trailCut);
           // Wind: the prevailing wind blows from +x. Windward faces are scoured to hard, glazed snow
           // (cooler, a sheen at grazing angles); lee faces hold soft wind-loaded powder.
           float windward = smoothstep(0.05, 0.35, dot(Nw.xz, vec2(1.0, 0.15))) * (1.0 - vPiste);
