@@ -30,8 +30,10 @@ export interface QualityProfile {
 
 export const DESKTOP: QualityProfile = {
   name: 'desktop', pixelRatioCap: 1.5, shadowMapSize: 2048, shadowExtent: 45,
+  // A coarse far ring carries the face ~1 km past the near ring, 1.6 km wide, so the valley-scale
+  // bowls and spurs read as a vista.
   nearAhead: 22, nearCell: 2, nearWidth: 380, nearTrees: 130,
-  farAhead: 0, farCell: 8, farWidth: 380, rangeSegments: 512,
+  farAhead: 30, farCell: 16, farWidth: 1600, rangeSegments: 512,
   maxTriangles: 1_000_000, maxDrawCalls: 300, frameRates: [120, 90], foveation: 0, framebufferScale: 1,
 };
 

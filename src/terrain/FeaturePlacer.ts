@@ -227,7 +227,18 @@ export class FeaturePlacer implements RailProvider {
     const off = 1 - this.groomed(s, l);
     const mid = valueNoise2(this.seed + 53, s * 0.06, l * 0.05) * (0.5 + 1.0 * d);
     const small = valueNoise2(this.seed + 57, s * 0.2, l * 0.2) * 0.25;
-    return ridge * nat + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
+    return this.macro(s, l) + ridge * nat + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
+  }
+
+  /**
+   * Valley-scale shape, hundreds of metres across: broad spurs and bowls that the ridges and
+   * gullies are carved into, so the face reads as a mountain from a distance. Gentle enough
+   * (under ~3 degrees of extra tilt) that pistes ride straight over it.
+   */
+  macro(s: number, l: number): number {
+    const a = valueNoise2(this.seed + 91, l / 650, s / 1500);
+    const b = valueNoise2(this.seed + 93, l / 260 + 0.5 * a, s / 700);
+    return 26 * a + 8 * b;
   }
 
   /** Lateral of the nearest crest (mode 1) or gully floor (mode -1) within `range` of l. */
