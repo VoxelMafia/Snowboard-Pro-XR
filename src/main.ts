@@ -123,7 +123,7 @@ rig.lookYaw = Number(params.get('yaw') ?? rig.lookYaw);
 scene.add(rig.root);
 // Third-person (default on desktop): a visible procedurally posed rider plus a chase camera.
 // C toggles first/third person. In VR third person is a comfort 'drone' view (see XRRig).
-const riderModel = new RiderModel();
+const riderModel = new RiderModel(quality.name === 'quest' ? 0.65 : 1);
 rig.board.add(riderModel.root);
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
 const chase = new ChaseCamera();
@@ -157,6 +157,8 @@ scene.add(trailToe.mesh, trailHeel.mesh);
 // Tracks are now cut into the snow itself; the cyan ribbons stay available as an accent.
 trailToe.mesh.visible = trailHeel.mesh.visible = false;
 const telemetry = new Telemetry(renderer);
+// With the post chain the last pass is a full-screen quad; count the whole frame instead.
+if (post) renderer.info.autoReset = false;
 const comfort = new Comfort();
 const overlay = new ComfortOverlay(camera);
 addEventListener('keydown', (e) => { if (e.code === 'KeyV') comfort.settings.vignette = !comfort.settings.vignette; });
@@ -164,8 +166,6 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyV') comfort.settings.vig
 // --- VR: session, body input, calibration, safety ------------------------------------------
 const xr = new XRMode(renderer, camera, rig.hud, quality, () => { source = xr.input; beginSitting(); }, () => { source = flatSource; beginSitting(); });
 scene.add(xr.rig.dolly);
-// With the post chain the last pass is a full-screen quad; count the whole frame instead.
-if (post) renderer.info.autoReset = false;
 if (params.get('emulate')) {
   // Dev only: emulate a Quest 3 (Meta IWER) so the XR path can be exercised without a headset.
   const { XRDevice, metaQuest3 } = await import('iwer');
@@ -465,6 +465,10 @@ function renderFrame(alpha: number): void {
   env.update(camera.getWorldPosition(trailP), focus);
   snowfall.update(trailP, now / 1000);
 
+  if (post) {
+    renderer.info.reset();
+    post.dream = flow.state === 'dream' ? 1 : 0;
+  }
   if (post && !xr.active) post.render(dt);
   else renderer.render(scene, camera);
   telemetry.frame(dt);
@@ -472,10 +476,10 @@ function renderFrame(alpha: number): void {
   if (runOver && autopilotMode && now - runOverAt > 1500) flow.restart();
   // Back on the board at once: no need to wait for the slide or the card.
   if ((runOver || s.crashed) && (desktop.isDown('KeyR') || desktop.isDown('Enter'))) flow.restart();
-  // A dream already seen can be left early.
-  if (flow.state === 'dream' && dreamPolicy.canSkip && (desktop.isDown('Enter') || desktop.isDown('Escape'))) flow.skip();
   // No keyboard in the headset: a raised hand, a pinch or a trigger on the result card.
   if (xr.takeRestart() && flow.restart()) comfort.blink();
+  // A dream already seen can be left early.
+  if (flow.state === 'dream' && dreamPolicy.canSkip && (desktop.isDown('Enter') || desktop.isDown('Escape'))) flow.skip();
 }
 
 // Debug handle for scripted ride checks (?debug only).
@@ -518,7 +522,6 @@ renderer.setAnimationLoop((t, frame) => {
   if (frame && xr.active) {
     xr.frame(frame, lastXRT < 0 ? 1 / 90 : Math.min(0.1, (t - lastXRT) / 1000));
     lastXRT = t;
-  if (post) renderer.info.reset();
   }
   loop.frame(t / 1000);
 });

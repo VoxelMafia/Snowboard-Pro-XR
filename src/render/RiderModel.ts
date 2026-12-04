@@ -168,6 +168,33 @@ const SLEEVE_R = [[0, 0.07], [0.25, 0.08], [0.4, 0.076], [0.5, 0.07], [0.72, 0.0
 // Jacket control points at t = 0 (hem, near the knees), 1/7 (mid thigh), 2/7 (hips), 3/7 (waist), 4/7 (chest), 5/7 (shoulders), 6/7 (shoulder top), 1 (collar).
 const TORSO_D = [[0, 0.2], [0.143, 0.19], [0.286, 0.168], [0.429, 0.152], [0.571, 0.152], [0.714, 0.125], [0.786, 0.11], [0.857, 0.086], [1, 0.078]] as const;
 const TORSO_W = [[0, 0.3], [0.143, 0.275], [0.286, 0.23], [0.429, 0.214], [0.571, 0.224], [0.714, 0.218], [0.786, 0.196], [0.857, 0.118], [1, 0.074]] as const;
+// Jacket styling, baked into vertex colours: bright red body under a charcoal shoulder yoke and hood,
+// cream piping where they meet, a dark two-way zip, angled welt pockets, ribbed hem and cuffs. No logos.
+const J_RED = new THREE.Color(0xd9281b), J_YOKE = new THREE.Color(0x26282d), J_PIPE = new THREE.Color(0xe9dfc8);
+const J_RIB = new THREE.Color(0x9a1b12), J_ZIP = new THREE.Color(0x141518);
+const YOKE_T = 0.615, PIPE_W = 0.022;
+/** Signed angle from the front of the jacket, -pi..pi. */
+const fromFront = (a: number) => (a > Math.PI ? a - TAU : a);
+function paintTorso(t: number, a: number, out: number[]): void {
+  const f = fromFront(a), af = Math.abs(f);
+  let c = J_RED;
+  if (t > YOKE_T) c = J_YOKE;
+  else if (t > YOKE_T - PIPE_W) c = J_PIPE;
+  else if (t < 0.03) c = J_RIB;
+  // Angled hand pockets on the front of the hips, and the zip running the full length.
+  if (t > 0.27 && t < 0.4 && Math.abs(af - (0.5 + (t - 0.27) * 1.6)) < 0.055) c = J_ZIP;
+  if (af < 0.07 && t < 0.93) c = J_ZIP;
+  const ao = 1 - 0.38 * bump(t, 0.57, 0.19) * Math.sin(a) ** 4 - 0.3 * bump(t, 0, 0.05) - 0.1 * bump(t, 0.4, 0.1) - 0.35 * bump(t, 1, 0.08);
+  out[0] = c.r * ao; out[1] = c.g * ao; out[2] = c.b * ao;
+}
+function paintSleeve(t: number, _a: number, out: number[]): void {
+  let c = J_RED;
+  if (t < 0.36) c = J_YOKE;
+  else if (t < 0.385) c = J_PIPE;
+  else if (t > 0.93) c = J_RIB;
+  const ao = 1 - 0.12 * bump(t, 0.3, 0.2) - 0.3 * bump(t, 1, 0.05);
+  out[0] = c.r * ao; out[1] = c.g * ao; out[2] = c.b * ao;
+}
 /** Soft irregular crease field (roughly -1..1): cloth folds that do not repeat like ribs. */
 const crease = (a: number, t: number, s: number) =>
   Math.sin(a * 2 + t * 5.3 + s + 1.6 * Math.sin(t * 7.1 + a + s * 2)) * 0.6 + Math.sin(a * 5 - t * 9.7 + s * 3 + Math.sin(a * 3 + s)) * 0.4;
@@ -270,6 +297,7 @@ export class RiderModel {
   private readonly sleeves: Loft[] = [];
   private readonly torso: Loft;
   private readonly hood: THREE.Mesh;
+  private readonly cords: THREE.Mesh[] = [];
   private readonly seat: THREE.Mesh;
   private readonly head: THREE.Group;
   private readonly mitts: THREE.Group[] = [];
@@ -321,10 +349,13 @@ export class RiderModel {
   private readonly chestQ = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
 
-  constructor() {
-    const jacket = fabric({ color: 0xd9281b, sheenColor: 0xffb4a0, repeat: [3, 5], snow: 0.4, side: THREE.DoubleSide });
+  /** detail: 1 = full mesh (desktop), lower = fewer rings and segments (Quest). */
+  constructor(detail = 1) {
+    const jacket = fabric({ color: 0xffffff, sheenColor: 0xffb4a0, repeat: [3, 5], snow: 0.4, side: THREE.DoubleSide }); // colours are painted per vertex
+    const yoke = fabric({ color: 0x26282d, sheenColor: 0x9aa4b0, repeat: [3, 3], snow: 0.4 });
+    const cord = fabric({ color: 0xe9dfc8, sheenColor: 0xffffff, repeat: [1, 1], snow: 0 });
     const pants = fabric({ color: 0x1f2731, sheenColor: 0xc9d6e6, repeat: [3, 6], snow: 0.3, side: THREE.DoubleSide });
-    const sleeve = fabric({ color: 0xd9281b, sheenColor: 0xffb4a0, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
+    const sleeve = fabric({ color: 0xffffff, sheenColor: 0xffb4a0, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
     const helmet = new THREE.MeshStandardMaterial({ color: 0x24262b, roughness: 0.5 });
     const glove = fabric({ color: 0x1c1e22, sheenColor: 0x9aa4b0, repeat: [3, 3], snow: 0.2 });
     const palm = fabric({ color: 0x3a3028, roughness: 0.65, sheen: 0.2, repeat: [2, 2], snow: 0 });
@@ -335,9 +366,9 @@ export class RiderModel {
     for (let i = 0; i < 2; i++) {
       const sgn = i === 0 ? -1 : 1;
       // Baked shade: dark inner thigh and under the hem, dark inside the cuffs and armpits.
-      const leg = new Loft(5, 40, 18, pants, 3).shade((t, a) =>
+      const leg = new Loft(5, Math.round(40 * detail), Math.round(18 * detail), pants, 3).shade((t, a) =>
         1 - 0.4 * bump(t, 0.12, 0.3) * Math.max(0, -sgn * Math.sin(a)) ** 2 - 0.3 * bump(t, 0, 0.3) - 0.25 * bump(t, 1, 0.06));
-      const arm = new Loft(5, 28, 16, sleeve, 2).shade((t) => 1 - 0.12 * bump(t, 0.3, 0.2) - 0.3 * bump(t, 1, 0.05));
+      const arm = new Loft(5, Math.round(30 * detail), Math.round(16 * detail), sleeve, 2).paint(paintSleeve);
       this.legs.push(leg);
       this.sleeves.push(arm);
       const mitt = makeMitt(i === 0 ? -1 : 1, glove, palm);
@@ -345,8 +376,7 @@ export class RiderModel {
       this.mitts.push(mitt);
       this.root.add(leg.mesh, arm.mesh, mitt);
     }
-    this.torso = new Loft(8, 52, 32, jacket, 4).shade((t, a) =>
-      1 - 0.38 * bump(t, 0.57, 0.19) * Math.sin(a) ** 4 - 0.3 * bump(t, 0, 0.05) - 0.1 * bump(t, 0.4, 0.1) - 0.35 * bump(t, 1, 0.08));
+    this.torso = new Loft(8, Math.round(64 * detail), Math.round(44 * detail), jacket, 4).paint(paintTorso);
     this.seat = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 14), pants);
     this.seat.scale.set(0.74, 0.8, 1.22);
     this.seat.castShadow = true;
@@ -366,10 +396,16 @@ export class RiderModel {
     }
     hoodGeo.setAttribute('color', new THREE.BufferAttribute(hc, 3));
     hoodGeo.computeVertexNormals();
-    this.hood = new THREE.Mesh(hoodGeo, jacket);
+    this.hood = new THREE.Mesh(hoodGeo, yoke);
     this.hood.castShadow = true;
     this.head = makeHead({ helmet, gaiter, skin, strap });
     this.head.scale.setScalar(0.94);
+    // Hood drawcords hanging down the chest.
+    for (let i = 0; i < 2; i++) {
+      const c = new THREE.Mesh(new THREE.CapsuleGeometry(0.0045, 0.13, 2, 6), cord);
+      this.cords.push(c);
+      this.root.add(c);
+    }
     this.root.add(this.torso.mesh, this.seat, this.hood, this.head);
     // One draw (and one shadow draw) for the whole rider: every part is baked into a vertex-coloured
     // batch each frame; the parts themselves are only used for posing.
@@ -638,6 +674,8 @@ export class RiderModel {
       // Long loose drape below the chest: irregular folds running down to the hem.
       const lower = bump(t, 0.12, 0.42);
       r += 0.013 * lower * crease(a, t * 3, 0.7);
+      // Raised zip placket, piping seam under the yoke and pocket welts.
+      r += 0.006 * abump(a, 0, 0.16) * (t < 0.93 ? 1 : 0) + 0.004 * bump(t, YOKE_T - PIPE_W / 2, 0.02);
       // The open hem ripples in the wind.
       r += 0.016 * flutter * bump(t, 0, 0.28) * Math.sin(a * 4 - time * 11 + Math.sin(a * 2) * 2);
       // Folds pulled from the armpits toward the spine and belly, crumpling at the waist when crouched.
@@ -647,6 +685,11 @@ export class RiderModel {
     }, this.clearLegs);
     this.hood.position.copy(this.hip).addScaledVector(this.up, 0.545).addScaledVector(this.front, -0.1);
     this.hood.quaternion.copy(this.chestQ);
+    for (let i = 0; i < 2; i++) {
+      const c = this.cords[i]!, sgn = i === 0 ? -1 : 1;
+      c.position.copy(this.hip).addScaledVector(this.up, 0.5 - i * 0.012).addScaledVector(this.front, 0.118).addScaledVector(this.side, sgn * 0.04 + this.swayX * 0.03);
+      c.quaternion.copy(this.chestQ);
+    }
 
     // Head: on a real neck above the collar, looking down the line over the lead shoulder.
     this.head.position.copy(this.neck).addScaledVector(this.up, 0.115).addScaledVector(this.front, 0.015);

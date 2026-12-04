@@ -43,8 +43,8 @@ export class MeshBatch {
       const c = ((s.mesh.material as THREE.MeshStandardMaterial).color ?? new THREE.Color(1, 1, 1));
       const gc = g.getAttribute('color'); // optional baked shade, multiplied into the part colour
       for (let v = 0; v < s.count; v++) {
-        const k = gc ? gc.getX(v) : 1;
-        col.set([c.r * k, c.g * k, c.b * k], (s.base + v) * 3);
+        if (gc) col.set([c.r * gc.getX(v), c.g * gc.getY(v), c.b * gc.getZ(v)], (s.base + v) * 3);
+        else col.set([c.r, c.g, c.b], (s.base + v) * 3);
       }
       const guv = g.getAttribute('uv');
       if (guv) for (let v = 0; v < s.count; v++) { uv[(s.base + v) * 2] = guv.getX(v); uv[(s.base + v) * 2 + 1] = guv.getY(v); }

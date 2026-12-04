@@ -66,6 +66,21 @@ export class Loft {
     return this;
   }
 
+  /** Bake a static colour per vertex (panels, piping, trims; include any shading). out is [r, g, b] in linear space. */
+  paint(fn: (t: number, a: number, out: number[]) => void): this {
+    const { rings, seg } = this;
+    const col = new Float32Array(rings * (seg + 1) * 3);
+    const out = [1, 1, 1];
+    for (let i = 0; i < rings; i++) {
+      for (let j = 0; j <= seg; j++) {
+        fn(i / (rings - 1), ((j % seg) / seg) * Math.PI * 2, out);
+        col.set(out, (i * (seg + 1) + j) * 3);
+      }
+    }
+    this.geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return this;
+  }
+
   /**
    * Rebuild the surface. refSide: direction that angle 0 of each ring points toward (projected
    * perpendicular to the path), e.g. "front" for a torso so elliptical sections stay oriented.
