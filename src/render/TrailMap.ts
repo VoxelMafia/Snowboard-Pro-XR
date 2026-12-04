@@ -60,9 +60,11 @@ export class TrailMap {
           float across = abs(dot(d, side)) / uHalfW;
           float along = abs(dot(d, uDir)) / uHalfL;
           float inLen = 1.0 - smoothstep(0.85, 1.0, along);
-          float groove = (1.0 - smoothstep(0.6, 1.0, across)) * inLen * uDepth;
-          // Displaced snow piles into a berm just outside the cut.
-          float berm = smoothstep(0.75, 1.1, across) * (1.0 - smoothstep(1.2, 2.0, across)) * inLen * uDepth * 0.7;
+          // A board presses one rounded trough, deepest under its centre line. (A flat floor between
+          // two steep walls shades as a pair of dark lines: ski tracks, not a snowboard's.)
+          float groove = clamp(1.0 - across * across, 0.0, 1.0) * inLen * uDepth;
+          // Displaced snow piles into a low berm just outside the cut.
+          float berm = smoothstep(0.9, 1.15, across) * (1.0 - smoothstep(1.2, 1.7, across)) * inLen * uDepth * 0.12;
           float g = max(old.r, groove);
           float b = max(old.g, berm) * (1.0 - g);
           gl_FragColor = vec4(g, b, 0.0, 1.0);

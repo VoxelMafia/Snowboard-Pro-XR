@@ -232,8 +232,8 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
         float trailCut = 0.0;
         #ifdef SNOW_TRAILS
         {
-          // Board tracks: groove depth up to ~45 cm in deep powder, a few cm on corduroy.
-          float depthM = mix(0.55, 0.05, vPiste) * (1.0 - rockAmt);
+          // Board tracks: a soft trough up to ~30 cm deep in powder, a few cm on corduroy.
+          float depthM = mix(0.3, 0.05, vPiste) * (1.0 - rockAmt);
           float e = uTrailSize / 512.0;
           float h0 = trailH(vSnowWorld.xz);
           float hx = trailH(vSnowWorld.xz + vec2(e, 0.0));
