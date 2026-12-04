@@ -22,6 +22,30 @@ describe('rider model', () => {
       r.root.traverse((o) => { expect(Number.isFinite(o.matrixWorld.elements[13]!)).toBe(true); });
     }
   });
+
+  it('flows through freestyle shapes (flips, spins, presses, rails, drags, landings) without NaNs', () => {
+    const r = new RiderModel();
+    const base = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false, speed: 12 };
+    const shapes = [
+      { ...base, air: true, compression: 0.9, spinRate: 7 }, { ...base, air: true, spinRate: -6 },
+      { ...base, foreAft: 1 }, { ...base, foreAft: -1 }, { ...base, edge: 1, edgeAngle: 1.2, speed: 20 },
+      { ...base, edge: -1, edgeAngle: -1.2, speed: 20 }, { ...base, rail: 'fiftyFifty' as const, railLean: 0.3 },
+      { ...base, rail: 'boardslide' as const, railDir: -1, railLean: -0.3 }, { ...base, holding: true, speed: 0 },
+      { ...base, air: true, grab: 1, foreAft: 1, edge: 1, grabKind: 'Method' },
+    ];
+    let fa = 0;
+    for (const p of shapes) {
+      for (let i = 0; i < 40; i++) {
+        fa += 0.08;
+        r.update(1 / 60, { ...p, flipAngle: p.air ? fa : 0 });
+      }
+      r.land(9);
+      r.update(1 / 60, p);
+      r.root.updateMatrixWorld(true);
+      r.root.traverse((o) => { expect(Number.isFinite(o.matrixWorld.elements[13]!)).toBe(true); });
+      expect(Number.isFinite(r.press)).toBe(true);
+    }
+  });
 });
 
 describe('chase camera', () => {

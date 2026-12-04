@@ -6,7 +6,7 @@ import { RiderModel, type RiderPose } from '../render/RiderModel';
 
 /**
  * Dev page (rider.html): the third-person rider and board on snow under the game's lighting.
- * ?pose=stand|toe|heel|crouch|grab|air|windup|wobble|cycle  &grab=Indy|Method|...  &switch  &sink=0..1  ?yaw=rad  ?dist=m  ?board (board only, close)
+ * ?pose=stand|toe|heel|crouch|grab|air|windup|wobble|cycle|hold|idle|carve|heelcarve|nosepress|tailpress|spin|tuck|layout|cork|rail|boardslide|blindslide|poke|bone|shifty|land  &grab=Indy|Method|...  &switch  &sink=0..1  ?yaw=rad  ?dist=m  ?board (board only, close)
  */
 const params = new URLSearchParams(location.search);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -35,6 +35,13 @@ board.traverse((o) => { if (o instanceof THREE.Mesh) { const g = o.geometry as T
 const POSES: Record<string, Partial<RiderPose>> = {
   stand: {}, toe: { edge: 1 }, heel: { edge: -1 }, crouch: { compression: 1 }, grab: { grab: 1, compression: 0.6, air: true },
   air: { air: true, compression: 0.3 }, windup: { windup: 1, compression: 0.3 }, wobble: { wobble: 1, edge: 0.3 },
+  hold: { holding: true, speed: 0 }, idle: { speed: 0 }, carve: { edge: 1, edgeAngle: 1, compression: 0.5 },
+  heelcarve: { edge: -1, edgeAngle: -1, compression: 0.5 }, nosepress: { foreAft: 1 }, tailpress: { foreAft: -1 },
+  spin: { air: true, spinRate: 7, compression: 0.3 }, tuck: { air: true, compression: 0.9 }, layout: { air: true, compression: 0 },
+  cork: { air: true, compression: 0.5, spinRate: 6 }, rail: { rail: 'fiftyFifty', railLean: 0.15 },
+  boardslide: { rail: 'boardslide', railDir: 1, railLean: 0.1 }, blindslide: { rail: 'boardslide', railDir: -1, railLean: -0.1 },
+  poke: { grab: 1, compression: 0.6, air: true, foreAft: 1 }, bone: { grab: 1, compression: 0.6, air: true, edge: 1 },
+  shifty: { air: true, windup: 1, compression: 0.3 }, land: {},
 };
 const pose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false, speed: 12, wobble: 0 };
 const which = params.get('pose') ?? 'stand';
@@ -50,17 +57,29 @@ const info = document.createElement('div');
 info.style.cssText = 'position:fixed;left:8px;top:8px;color:#fff;font:12px monospace;text-shadow:0 0 3px #000';
 document.body.appendChild(info);
 let last = performance.now(), t = 0;
+const X_AXIS = new THREE.Vector3(1, 0, 0), Z_AXIS = new THREE.Vector3(0, 0, 1), pivot = new THREE.Vector3(), edgeQ = new THREE.Quaternion();
 renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now; t += dt;
-  Object.assign(pose, { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false, wobble: 0 });
+  Object.assign(pose, { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false, wobble: 0, speed: 12, holding: false,
+    edgeAngle: undefined, spinRate: 0, flipAngle: 0, rail: null, railLean: 0, railDir: 0 });
   if (which === 'cycle') { pose.edge = Math.sin(t * 1.3); pose.compression = 0.3 + 0.3 * Math.sin(t * 2.1); }
   else Object.assign(pose, POSES[which] ?? {});
   pose.grabKind = params.get('grab') ?? '';
   pose.switchStance = params.has('switch');
   pose.sink = Number(params.get('sink') ?? 0);
+  // Flips turn the board about the hips (3 rad/s) so the shape and spotting can be judged mid-rotation.
+  const flips = which === 'tuck' || which === 'layout' || which === 'cork';
+  if (flips) pose.flipAngle = t * 3;
+  if (which === 'land' && (t % 1.6) < dt) rider.land(7);
   rider.update(dt, pose);
+  // &at=rad freezes the shown flip rotation (the pose still flips, so the shape stays on).
+  board.quaternion.setFromAxisAngle(X_AXIS, flips ? (params.has('at') ? Number(params.get('at')) : pose.flipAngle!) : -rider.press);
+  if (pose.edgeAngle) board.quaternion.multiply(edgeQ.setFromAxisAngle(Z_AXIS, -pose.edgeAngle)); // carve: roll onto the edge
+  const pz = flips ? 0 : -Math.sign(rider.press) * 0.62, py = flips ? 0.9 : 0;
+  pivot.set(0, py, pz);
+  board.position.copy(pivot).sub(pivot.clone().applyQuaternion(board.quaternion)).setY(board.position.y + 0.002);
   env.update(camera.position, controls.target);
   renderer.render(scene, camera);
   info.textContent = `pose ${which} | rider+board ${Math.round(tris)} tris | calls ${renderer.info.render.calls}`;

@@ -131,6 +131,21 @@ export class FirstPersonRig {
     this.board.position.sub(this.flipP);
   }
 
+  /**
+   * Press (butter) tilt: + = nose press. The pressed end stays on the snow as the pivot and the
+   * other end lifts, carrying the rider with it.
+   */
+  applyPress(angle: number): void {
+    if (Math.abs(angle) < 1e-4) return;
+    const pz = -Math.sign(angle) * 0.62;
+    this.flipQ.setFromAxisAngle(this.flipAxis, -angle);
+    this.flipP.set(0, 0, pz).applyQuaternion(this.board.quaternion);
+    this.board.position.add(this.flipP);
+    this.board.quaternion.multiply(this.flipQ);
+    this.flipP.set(0, 0, pz).applyQuaternion(this.board.quaternion);
+    this.board.position.sub(this.flipP);
+  }
+
   private readonly flipQ = new THREE.Quaternion();
   private readonly flipP = new THREE.Vector3();
   private readonly flipAxis = new THREE.Vector3(1, 0, 0);
