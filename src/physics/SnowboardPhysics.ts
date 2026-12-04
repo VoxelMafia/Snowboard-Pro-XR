@@ -331,7 +331,17 @@ export class SnowboardPhysics {
     this.projectOnPlane(down, n);
     const noseDown = s.forward.dot(down) >= 0;
     s.switchStance = !noseDown;
-    s.velocity.copy(s.forward).multiplyScalar(noseDown ? 1.5 : -1.5);
+    // Commit to the drop: swing the leading end to 30 deg off the fall line so the ride starts
+    // straight away instead of creeping across the slope.
+    this.tmp2.copy(down).normalize();
+    const lead = this.tmp.copy(s.forward).multiplyScalar(noseDown ? 1 : -1);
+    const side = Math.sign(lead.dot(this.toe)) || 1;
+    // Fall line rotated 30 deg back toward the side the leading end came from.
+    lead.copy(this.tmp2).applyAxisAngle(n, 30 * DEG);
+    if (lead.dot(this.toe) * side < 0) lead.copy(this.tmp2).applyAxisAngle(n, -30 * DEG);
+    s.forward.copy(lead).multiplyScalar(noseDown ? 1 : -1);
+    this.projectOnPlane(s.forward, n).normalize();
+    s.velocity.copy(s.forward).multiplyScalar(noseDown ? 3 : -3);
     s.edgeAngle = 0;
     this.prevNormal.copy(n);
     this.evDrop.switchStance = s.switchStance;

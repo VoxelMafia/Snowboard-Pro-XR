@@ -256,3 +256,17 @@ describe('edge-hold start', () => {
     expect(r.p.state.switchStance).toBe(true);
   });
 });
+
+describe('drop-in commits', () => {
+  it('rolls in close to the fall line and picks up speed', () => {
+    const p = new SnowboardPhysics(new InclinedPlane(25), DEFAULT_PHYSICS);
+    p.resetEdgeHold(0, 0, 0, -1);
+    const input = createInput();
+    input.foreAft = 1;
+    for (let i = 0; i < 60; i++) p.step(input, DT);
+    input.foreAft = 0;
+    for (let i = 0; i < 240; i++) p.step(input, DT);
+    expect(p.state.crashed).toBe(false);
+    expect(p.speed).toBeGreaterThan(8);
+  });
+});
