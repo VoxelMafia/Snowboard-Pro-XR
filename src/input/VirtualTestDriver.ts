@@ -112,7 +112,8 @@ export class VirtualTestDriver implements InputSource {
     const forwardSign = state.velocity.dot(state.forward) < 0 ? -1 : 1;
 
     // Gaze stays on the planner's edge target, preserving the actual head-steering path under test.
-    const gazeYaw = travelYaw - this.plan.edge * this.controls.headFullTurn * forwardSign;
+    // (Turn the head past the free-look cone first: inside it the head only looks around.)
+    const gazeYaw = travelYaw - (this.plan.edge * this.controls.headFullTurn + Math.sign(this.plan.edge) * this.controls.headFreeLook) * forwardSign;
     this.lastGazeYaw = gazeYaw;
     this.lastTravelYaw = travelYaw;
     const head = this.controls.body.head;

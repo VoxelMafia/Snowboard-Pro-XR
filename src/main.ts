@@ -345,8 +345,13 @@ const loop = new GameLoop({
         const direction = st.velocity.lengthSq() > 0.25 ? st.velocity : st.forward;
         const forwardSign = st.velocity.dot(st.forward) < 0 ? -1 : 1;
         physics.toeDirection(controlToe);
-        gazeFrame.gazeYaw = desktopGazeYaw;
         gazeFrame.travelYaw = yawOf(direction.x, direction.z);
+        // A neck only turns so far from the board: the view stops there and the board is dragged round after it.
+        if (!st.holding) {
+          const off = wrapAngle(desktopGazeYaw - gazeFrame.travelYaw), lim = desktop.gaze.maxLook;
+          if (Math.abs(off) > lim) desktopGazeYaw = wrapAngle(gazeFrame.travelYaw + Math.sign(off) * lim);
+        }
+        gazeFrame.gazeYaw = desktopGazeYaw;
         gazeFrame.boardYaw = yawOf(st.forward.x * forwardSign, st.forward.z * forwardSign);
         gazeFrame.forwardSign = forwardSign;
         gazeFrame.slip = st.grounded ? physics.lastSlip : 0;

@@ -24,8 +24,9 @@ export interface GazeFrame {
 }
 
 /**
- * "Look where you want to go": turns the gap between the gaze and the line of travel into an edge
- * command. Shared by the mouse look on desktop and the head direction in the headset.
+ * The head leads the board: looking about inside a realistic cone is free, looking further than that
+ * pulls the board round until the line of travel is back inside the cone. Shared by the mouse look
+ * on desktop and the head direction in the headset.
  *
  * Steering on the raw gap alone swings past the gaze and weaves: the edge takes a moment to let go,
  * and a skidding board still drags the travel round after it. So the gap is measured against where
@@ -34,9 +35,16 @@ export interface GazeFrame {
  * instead of being flattened into an edge catch.
  */
 export class GazeSteer {
-  /** Gaze gap that asks for a full carve. */
+  /** Gaze angle beyond the free-look cone that asks for a full carve. */
   fullTurn = 40 * DEG;
-  deadband = 1 * DEG;
+  /**
+   * Half-angle of the free-look cone around the line of travel: how far the rider can look about
+   * without steering (Darius, 2026-12-04: look around only within a realistic angle from the board;
+   * looking further drags the board).
+   */
+  freeLook = 20 * DEG;
+  /** Furthest the gaze can get from the line of travel: the cone plus a full-carve pull. */
+  get maxLook(): number { return this.freeLook + this.fullTurn; }
   /** Look-ahead on the current turn rate, s (covers the edge release). */
   lead = 0.34;
   /** Share of the skid angle the travel still swings through once the edge lets go. */
@@ -44,7 +52,7 @@ export class GazeSteer {
   /** Response rate of the command, 1/s. */
   rate = 7;
   /** Uphill edge held while a skid scrubs off: enough to clear an edge catch, too little to keep turning. */
-  guardEdge = 0.12;
+  guardEdge = 0.075;
   /** Smoothed edge command, -1..1 (+ toe). */
   value = 0;
   private prevTravel: number | null = null;
@@ -79,13 +87,16 @@ export class GazeSteer {
     const skid = Math.min(1, Math.max(0, (f.slip - 4 * DEG) / (6 * DEG)));
     const carry = Math.max(-25 * DEG, Math.min(25 * DEG, wrap(f.boardYaw - f.travelYaw))) * this.skidCarry * skid;
     const ahead = Math.max(-30 * DEG, Math.min(30 * DEG, this.turnRate * this.lead + carry));
-    const now = wrap(f.gazeYaw - f.travelYaw);
+    // Inside the free-look cone the head just looks around. Only the part of the turn beyond what a
+    // neck comfortably does from the board drags the board round after it.
+    const gap = wrap(f.gazeYaw - f.travelYaw);
+    const now = Math.sign(gap) * Math.max(0, Math.abs(gap) - this.freeLook);
     let error = now - ahead;
     // The look-ahead only ever eases a turn off early; it never asks for a turn the other way.
-    if (error * now < 0) error = 0;
-    // A degree of dead band swallows head and hand jitter; past it the command builds at once (the
-    // board's own edge bite makes small commands gentle) and rounds off into a full carve.
-    const raw = Math.min(1, Math.max(0, Math.abs(error) - this.deadband) / this.fullTurn);
+    if (error * now <= 0) error = 0;
+    // Past the cone the command builds at once (the board's own edge bite makes small commands
+    // gentle) and rounds off into a full carve.
+    const raw = Math.min(1, Math.abs(error) / this.fullTurn);
     let target = -Math.sign(error) * raw * (1.5 - 0.5 * raw * raw) * fs;
 
     // Sliding sideways, an edge rolled flat or onto the downhill side is an edge catch. Blend toward

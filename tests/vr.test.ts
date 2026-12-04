@@ -114,7 +114,7 @@ describe('body pose mapping (shadow snowboarding)', () => {
     for (let i = 0; i < 30; i++) bi.onFrame(1 / 90, Math.PI / 2);
     expect(bi.latest.edge).toBeCloseTo(0, 3);
 
-    yaw(25 * Math.PI / 180);
+    yaw(45 * Math.PI / 180); // well past the 20 deg free-look cone
     for (let i = 0; i < 60; i++) bi.onFrame(1 / 90, Math.PI / 2);
     expect(bi.latest.edge).toBeLessThan(-0.2); // positive yaw is left; toe/edge sign turns travel left
 

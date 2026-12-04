@@ -35,6 +35,8 @@ export class BodyInput implements InputSource {
   private neutralGazeError = 0;
   /** Gaze gap that requests a full carve. */
   get headFullTurn(): number { return this.gaze.fullTurn; }
+  /** Head turn from the line of travel that is still just looking around. */
+  get headFreeLook(): number { return this.gaze.freeLook; }
   /**
    * Balance assist 0..1 handed to the physics: how much the body finds the balanced lean by itself.
    * A living-room floor can't push back like a carve, so VR gets a gentle helping hand by default

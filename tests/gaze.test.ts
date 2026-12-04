@@ -10,6 +10,7 @@ import { InclinedPlane } from './helpers';
 
 const DEG = Math.PI / 180;
 const toe = new Vector3();
+const FREE = 20; // free-look cone, deg
 
 /** Ride straight down a plane, then look `stepDeg` to one side and hold the gaze there. */
 function gazeStep(surface: SurfaceType, speed: number, stepDeg: number, headset = false) {
@@ -22,7 +23,7 @@ function gazeStep(surface: SurfaceType, speed: number, stepDeg: number, headset 
   const input = createInput();
   const dt = 1 / 120;
   const gaze = stepDeg * DEG;
-  let peak = 0, settled = Infinity, flips = 0, lastSign = 0, maxSlip = 0;
+  let maxEdge = 0, peak = 0, settled = Infinity, flips = 0, lastSign = 0, maxSlip = 0;
   const T = 6; let fin = 0;
   for (let i = 0; i < T * 120 && !physics.state.crashed; i++) {
     const s = physics.state;
@@ -40,21 +41,32 @@ function gazeStep(surface: SurfaceType, speed: number, stepDeg: number, headset 
       pad.setGaze(frame);
       pad.sample(dt, input);
     }
+    maxEdge = Math.max(maxEdge, Math.abs(input.edge));
     physics.step(input, dt);
-    const err = wrapAngle(gaze - yawOf(s.velocity.x, s.velocity.z)) / DEG;
-    // Overshoot: how far the line of travel swings past where the rider is looking.
-    peak = Math.max(peak, -err * Math.sign(stepDeg));
+    // What is left to turn: the gaze angle beyond the free-look cone (inside it nothing steers).
+    const off = wrapAngle(gaze - yawOf(s.velocity.x, s.velocity.z)) / DEG;
+    const err = Math.sign(off) * Math.max(0, Math.abs(off) - FREE);
+    // Overshoot: how far the line of travel swings past where the rider is looking (it should stop inside the cone, short of the gaze).
+    peak = Math.max(peak, -off * Math.sign(stepDeg));
     if (Math.abs(err) > 3) settled = Infinity; else if (settled === Infinity) settled = i * dt;
     const sign = Math.abs(input.edge) > 0.08 ? Math.sign(input.edge) : 0;
     if (sign !== 0 && sign !== lastSign) { if (lastSign !== 0) flips++; lastSign = sign; }
     maxSlip = Math.max(maxSlip, physics.lastSlip / DEG); fin = err;
   }
-  return { v: physics.speed, fin, peak, settled, flips, maxSlip, crashed: physics.state.crashReason };
+  return { maxEdge, v: physics.speed, fin, peak, settled, flips, maxSlip, crashed: physics.state.crashReason };
 }
 
 describe('gaze steering', () => {
+  it('looking around inside the free-look cone does not steer at all', () => {
+    for (const step of [10, -18]) {
+      const r = gazeStep('groomer', 14, step);
+      expect(r.crashed).toBeNull();
+      expect(r.maxEdge).toBe(0);
+    }
+  });
+
   for (const speed of [8, 14, 20]) {
-    for (const step of [15, 40, -40]) {
+    for (const step of [35, 60, -60]) {
       it(`headset, groomer ${speed} m/s: a ${step} deg head turn ends on the line`, () => {
         const r = gazeStep('groomer', speed, step, true);
         console.info(`head ${speed} step=${step}: overshoot=${r.peak.toFixed(1)} settled=${r.settled.toFixed(2)}s flips=${r.flips} fin=${r.fin.toFixed(1)} maxSlip=${r.maxSlip.toFixed(0)} ${r.crashed ?? ''}`);
@@ -68,14 +80,14 @@ describe('gaze steering', () => {
 
   for (const surface of ['groomer', 'powder'] as const) {
     for (const speed of [8, 14, 20]) {
-      for (const step of [15, 40, -40, 90]) {
+      for (const step of [35, 60, -60, 110]) {
         it(`${surface} ${speed} m/s: a ${step} deg look turns onto the line and holds it`, () => {
           const r = gazeStep(surface, speed, step);
           console.info(`gaze ${surface} v=${speed} step=${step}: overshoot=${r.peak.toFixed(1)} settled=${r.settled.toFixed(2)}s flips=${r.flips} fin=${r.fin.toFixed(1)} maxSlip=${r.maxSlip.toFixed(0)} v=${r.v.toFixed(0)} ${r.crashed ?? ''}`);
           expect(r.crashed).toBeNull();
           expect(r.peak).toBeLessThan(4.5); // never swings visibly past the gaze
           // Looking straight across the slope in deep snow is a traverse to a stop, which is fine too.
-          if (r.v > 3) expect(r.settled).toBeLessThan(Math.abs(step) > 45 ? 4.5 : 3);
+          if (r.v > 3) expect(r.settled).toBeLessThan(Math.abs(step) > 65 ? 4.5 : 3);
           expect(r.flips).toBeLessThanOrEqual(1); // one turn, at most one small correction: no weaving
         });
       }

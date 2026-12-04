@@ -66,12 +66,12 @@ describe('keyboard ride feel', () => {
     const kb = keyboard();
     const input = createInput();
     const look = (yaw: number, forwardSign = 1) => ({ gazeYaw: yaw, travelYaw: 0, boardYaw: 0, forwardSign, slip: 0, lateralSpeed: 0, speed: 10 });
-    kb.pad.setGaze(look(-30 * Math.PI / 180)); // right in the world-yaw convention
+    kb.pad.setGaze(look(-50 * Math.PI / 180)); // right in the world-yaw convention
     kb.pad.sample(1 / 30, input);
     expect(input.edge).toBeGreaterThan(0);
     const turnEdge = input.edge;
     const switchKb = keyboard();
-    switchKb.pad.setGaze(look(-30 * Math.PI / 180, -1));
+    switchKb.pad.setGaze(look(-50 * Math.PI / 180, -1));
     switchKb.pad.sample(1 / 30, input);
     expect(input.edge).toBeLessThan(0); // reverse the board edge while the tail leads
     kb.pad.setGaze(look(0));
