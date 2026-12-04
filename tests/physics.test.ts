@@ -166,8 +166,8 @@ describe('forgiving ride feel', () => {
     bus.on('edgeSave', () => saves++);
     const p = new SnowboardPhysics(new InclinedPlane(20), DEFAULT_PHYSICS, bus);
     p.reset(0, 0, 0, -1, 12);
-    // Sliding 4 m/s toward the toes at 12 m/s (slip ~18 deg) on a flat base for a moment...
-    p.state.velocity.x += 4;
+    // Sliding 6 m/s toward the toes at 12 m/s (slip ~27 deg) on a flat base for a moment...
+    p.state.velocity.x += 6;
     const input = createInput();
     for (let i = 0; i < 14; i++) p.step(input, DT);
     expect(p.wobble).toBeGreaterThan(0);

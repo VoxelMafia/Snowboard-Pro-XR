@@ -62,6 +62,10 @@ export interface PhysicsConfig {
   landingAssistWindow: number;
   /** Fraction by which full compression (bent knees) raises the impact a landing can absorb. */
   absorbGain: number;
+  /** How much faster (rad/s) the board may yaw than the travel when a carve washes out. */
+  washYaw: number;
+  /** Max board yaw rate in a skidded turn, rad/s. */
+  skidTurnRate: number;
   /** Arcade flip rate at full fore/aft lean in the air, rad/s (tuck speeds it up). */
   flipRate: number;
   /** |fore/aft| below which the air lean does not start a flip. */
@@ -101,6 +105,8 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   landingAssistRate: 2.6,
   landingAssistWindow: 0.3,
   absorbGain: 0.4,
+  washYaw: 0.5,
+  skidTurnRate: 1.6,
   flipRate: 2 * Math.PI * 0.85,
   flipDeadzone: 0.45,
   flipLandTolerance: 40 * DEG,
@@ -414,7 +420,7 @@ export class SnowboardPhysics {
     // Fully sideways (slip > 25 deg) still catches at once; for the borderline cases a short grace window turns an instant catch into a wobble the rider can still save by
     // setting the uphill edge (or by the skid scrubbing the sideways speed away).
     // Deep snow has no hard edge to trip over: you bog down or wash out instead of catching.
-    const catching = this.sink < 0.05 && Math.abs(vl) > c.catchLateralSpeed && slip > c.carveSlip * 2 && s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance;
+    const catching = this.sink < 0.05 && Math.abs(vl) > c.catchLateralSpeed && slip > 20 * DEG && s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance;
     if (catching) {
       // Chatter: the wrong edge skips across the snow, bleeding sideways speed (and some speed).
       const bleed = Math.min(Math.abs(vl), 0.6 * surf.skid * gn * dt) * Math.sign(vl);
@@ -432,7 +438,7 @@ export class SnowboardPhysics {
       }
       this.wobblePeak = 0;
     }
-    if (catching && (this.catchTimer > c.catchGrace || slip > 25 * DEG)) {
+    if (catching && (this.catchTimer > c.catchGrace || slip > 30 * DEG)) {
       this.evEdge.speed = speed;
       this.evEdge.time = s.time;
       this.bus?.emit('edgeCatch', this.evEdge);
@@ -456,11 +462,25 @@ export class SnowboardPhysics {
       const sidehill = -g * this.toe.y; // gravity component along the toe axis
       const hold = Math.max(-maxLat, Math.min(maxLat, sidehill));
       s.velocity.addScaledVector(this.toe, -hold * dt);
-      s.forward.applyAxisAngle(n, sgn * boardYaw * dt);
+      // Past grip the board only out-turns the carve a little (a smooth, drifting wash-out the rider
+      // can feel and correct) instead of whipping round on its sidecut and spinning out.
+      const yaw = Math.min(boardYaw, velYaw + c.washYaw);
+      s.forward.applyAxisAngle(n, sgn * yaw * dt);
       s.velocity.applyAxisAngle(n, sgn * velYaw * dt);
-      this.lastYawRate = boardYaw;
+      this.lastYawRate = yaw;
       this.lastCarving = velYaw >= boardYaw;
     } else {
+      // Skidded turn: an engaged edge still steers. The board turns at a steady rate and the edge
+      // drags the travel round behind it as far as grip allows, so steering never just cuts out.
+      if (edged && speed > 1) {
+        const sgn = -Math.sign(s.edgeAngle) * Math.sign(vf || 1);
+        // ...easing off as the slip grows, so a hard skid settles at a controllable ~30 deg drift.
+        const want = Math.min(Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle), c.skidTurnRate) * Math.max(0, 1 - slip / (35 * DEG));
+        const maxLat = g * surf.grip * (c.gripBase + Math.tan(Math.abs(s.edgeAngle)));
+        s.forward.applyAxisAngle(n, sgn * want * dt);
+        s.velocity.applyAxisAngle(n, sgn * Math.min(want, (0.8 * maxLat) / speed) * dt);
+        this.lastYawRate = want;
+      }
       // Skid: kinetic friction grows with slip angle...
       decel += surf.skid * gn * Math.sin(slip);
       // ...and the base/edge scrubs cross-board velocity, so a skid straightens out over time.
