@@ -49,7 +49,7 @@ describe('open-world mix: groomer corridor + freeride side by side', () => {
     expect(trees(36)).toBeGreaterThan(trees(2) * 1.5);
     const cliffs = (a: number, b: number) => allFeatures(fp, a, b).filter((f) => f.kind === 'cliff').map((f) => f.height);
     const avg = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
-    expect(avg(cliffs(30, 60))).toBeGreaterThan(avg(cliffs(2, 12)) * 1.4);
+    expect(avg(cliffs(30, 60))).toBeGreaterThan(avg(cliffs(2, 16)) * 1.4);
     const endZone = allFeatures(fp, 24, 60).filter((f) => f.huge);
     expect(endZone.length).toBeGreaterThan(10);
     const booters = endZone.filter((f) => f.kind === 'tabletop' || f.kind === 'stepDown');
@@ -141,5 +141,42 @@ describe('trees as obstacles', () => {
     p.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), 8);
     run(p, createInput(), 120);
     expect(bails).toEqual(['tree']);
+  });
+});
+
+describe('level design: lines, pacing, sightlines', () => {
+  const { fp } = world(7);
+  const BLIND = ['cliff', 'rockBand', 'stepDown', 'windLip'];
+
+  it('freeride features are strung along two lines either side of the groomer', () => {
+    const free = allFeatures(fp, 2, 60).filter((f) => ['cliff', 'pillows', 'spine', 'windLip', 'couloir'].includes(f.kind));
+    const onLine = free.filter((f) => Math.min(Math.abs(f.lateral - fp.laneCenter(f.s, -1)), Math.abs(f.lateral - fp.laneCenter(f.s, 1))) <= 9);
+    expect(onLine.length / free.length).toBeGreaterThan(0.6);
+    for (let s = 300; s < 15000; s += 97) {
+      expect(fp.laneCenter(s, 1)).toBeGreaterThan(fp.corridorCenter(s) + fp.corridorHalf(s));
+      expect(fp.laneCenter(s, -1)).toBeLessThan(fp.corridorCenter(s) - fp.corridorHalf(s));
+    }
+  });
+
+  it('every wave ends in a breather section with no cliffs, bands, couloirs, step-downs or rails', () => {
+    for (let k = 4; k < 60; k++) {
+      if (!fp.isBreather(k)) continue;
+      const kinds = fp.section(k).map((f) => f.kind);
+      expect(kinds.length).toBeLessThanOrEqual(2);
+      for (const x of ['cliff', 'rockBand', 'couloir', 'stepDown', 'rail']) expect(kinds).not.toContain(x);
+    }
+  });
+
+  it('blind drops keep a clear 30 m approach in their line', () => {
+    for (let k = 1; k < 60; k++) {
+      const list = fp.section(k);
+      for (const d of list.filter((f) => BLIND.includes(f.kind))) {
+        for (const u of list) {
+          if (u === d || u.kind === 'glade' || u.s > d.s) continue;
+          const sameLine = Math.abs(u.lateral - d.lateral) < (u.width + d.width) / 2 + 6;
+          if (sameLine) expect(u.s + u.length + 30).toBeLessThanOrEqual(d.s + 1e-6);
+        }
+      }
+    }
   });
 });

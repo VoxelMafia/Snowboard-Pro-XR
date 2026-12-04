@@ -56,6 +56,11 @@ const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 
 const window1 = (u: number, len: number, edge: number): number => smooth(u / edge) * smooth((len - u) / edge);
 
 const PARK: ReadonlySet<FeatureKind> = new Set(['roller', 'whoops', 'bank', 'sideHit', 'tabletop', 'stepDown', 'box', 'rail']);
+/** Features that fall away out of sight: the approach to them must stay clear so the rider can read them. */
+const BLIND: ReadonlySet<FeatureKind> = new Set(['cliff', 'rockBand', 'stepDown', 'windLip']);
+
+/** Sections per pacing wave: build-up, peak, then a breather section before the next wave. */
+export const WAVE = 4;
 
 /**
  * The open-world course designer. One wide descent: a groomed corridor wanders down it with
@@ -134,6 +139,41 @@ export class FeaturePlacer implements RailProvider {
     return (big + mid + small) * off;
   }
 
+  // --- Lines and pacing --------------------------------------------------------------------
+
+  /**
+   * Lateral centre of line `lane` at s. Lane 0 is the groomer (park line); lanes -1 and +1 are
+   * freeride lines either side. Features are strung along a line so it reads as a continuous run
+   * of hits the rider can commit to, while the other lines stay visible side by side.
+   */
+  laneCenter(s: number, lane: number): number {
+    const cc = this.corridorCenter(s);
+    if (lane === 0) return cc;
+    const p = (this.seed % 613) * 0.013 + lane * 1.7;
+    const edge = lane > 0 ? this.rideHalf - 16 : -(this.rideHalf - 16);
+    const gap = this.corridorHalf(s) + 22;
+    const base = lane > 0 ? cc + gap : cc - gap;
+    // Wander between the groomer edge and the valley wall, never crossing either.
+    const t = 0.5 + 0.5 * Math.sin(s / 170 + p);
+    const lo = Math.min(base, edge), hi = Math.max(base, edge);
+    return lo + (hi - lo) * (lane > 0 ? t * 0.8 : 1 - t * 0.8);
+  }
+
+  /** True for the breather section closing each pacing wave: few, small, flowing features. */
+  isBreather(k: number): boolean {
+    return k >= WAVE && k % WAVE === WAVE - 1;
+  }
+
+  /** The section before each breather: the wave's climax, opened by a landmark drop. */
+  isPeak(k: number): boolean {
+    return k >= 2 && k % WAVE === WAVE - 2;
+  }
+
+  /** Pacing within a wave: 0.75 at the start, building to 1 at the peak section. */
+  wavePhase(k: number): number {
+    return this.isBreather(k) ? 0.5 : 0.75 + 0.25 * ((k % WAVE) / (WAVE - 2));
+  }
+
   // --- Features ----------------------------------------------------------------------------
 
   /** Features in section k, cached. More slots and bigger builds as difficulty rises. */
@@ -143,10 +183,13 @@ export class FeaturePlacer implements RailProvider {
     list = [];
     if (k >= 1) {
       const d = this.difficulty(k);
-      const slots = 3 + Math.floor(3 * d);
+      const slots = this.isBreather(k) ? 2 : 3 + Math.floor(3 * d);
       for (let slot = 0; slot < slots; slot++) {
-        const f = this.makeFeature(k, slot, slots);
-        if (f && !list.some((g) => this.overlaps(f, g))) list.push(f);
+        // If the line is taken (or a drop's approach would be blind), try the other line.
+        for (const flip of [false, true]) {
+          const f = this.makeFeature(k, slot, slots, flip);
+          if (f && !list.some((g) => this.overlaps(f, g))) { list.push(f); break; }
+        }
       }
     }
     if (this.cache.size > 64) this.cache.delete(this.cache.keys().next().value!);
@@ -156,16 +199,21 @@ export class FeaturePlacer implements RailProvider {
 
   private overlaps(a: Feature, b: Feature): boolean {
     if (a.kind === 'glade' || b.kind === 'glade') return false; // trees just skip other footprints
-    const sOver = a.s < b.s + b.length + 10 && b.s < a.s + a.length + 10;
+    // Sightlines: a drop you can't see the lip of needs a clean approach, so nothing tall sits in
+    // the 30 m above it in the same line.
+    const [up, down] = a.s <= b.s ? [a, b] : [b, a];
+    const pad = BLIND.has(down.kind) ? 30 : 10;
+    const sOver = down.s < up.s + up.length + pad && up.s < down.s + down.length + 10;
     const lOver = Math.abs(a.lateral - b.lateral) < (a.width + b.width) / 2 + 6;
     return sOver && lOver;
   }
 
-  private makeFeature(k: number, slot: number, slots: number): Feature | null {
+  private makeFeature(k: number, slot: number, slots: number, flip = false): Feature | null {
     const h = hash2(this.seed ^ 0x6b1c, k * 8 + slot);
     const r = (n: number): number => (hash2(h, n) >>> 8) / 16777216;
     const d = this.difficulty(k);
-    const end = d >= 0.75; // end zone: huge park builds mixed into big-mountain freeride
+    const breather = this.isBreather(k);
+    const end = d >= 0.75 && !breather; // end zone: huge park builds mixed into big-mountain freeride
     const weights: [FeatureKind, number][] = [
       ['roller', 2.2 - 1.6 * d],
       ['whoops', k >= 3 ? 0.8 + 1 * d : 0],
@@ -191,9 +239,16 @@ export class FeaturePlacer implements RailProvider {
       if (pick < wt) { kind = kk; break; }
       pick -= wt;
     }
+    // Landmark: the peak of each wave opens with a signature drop in a freeride line, visible
+    // from above so the rider can plan for it (or pick the other line).
+    if (slot === 0 && this.isPeak(k)) kind = d >= 0.5 && r(10) < 0.4 ? 'rockBand' : 'cliff';
     if (!kind) return null;
-    const scale = (1 + d * 1.2) * (end && PARK.has(kind) ? 1.6 : 1);
-    const side = r(4) < 0.5 ? -1 : 1;
+    // Breathers are flow terrain: swap hard hits for rollers, banks, side hits and glades.
+    if (breather && (kind === 'cliff' || kind === 'rockBand' || kind === 'couloir' || kind === 'stepDown' || kind === 'rail')) {
+      kind = (['roller', 'bank', 'sideHit', 'glade', 'pillows'] as const)[Math.floor(r(8) * 5)]!;
+    }
+    const scale = (1 + d * 1.2) * this.wavePhase(k) * (end && PARK.has(kind) ? 1.6 : 1);
+    const side = (r(4) < 0.5 ? -1 : 1) * (flip ? -1 : 1);
     const span = (this.sectionLength - 40) / slots;
     const s = k * this.sectionLength + 20 + slot * span + r(3) * span * 0.3;
     const cc = this.corridorCenter(s);
@@ -201,7 +256,12 @@ export class FeaturePlacer implements RailProvider {
     // freeride features live off the corridor.
     const spread = this.rideHalf - 18;
     const parkLat = cc + (r(5) * 2 - 1) * (22 + 40 * d);
-    const freeLat = (r(5) * 2 - 1) * spread;
+    // Freeride features are strung along one of the two freeride lines (with some jitter), so a
+    // line is a sequence of hits rather than scattered one-offs; a few still land in between.
+    const lane = side;
+    const freeLat = r(9) < 0.75
+      ? Math.max(-spread, Math.min(spread, this.laneCenter(s, lane) + (r(5) * 2 - 1) * 8))
+      : (r(5) * 2 - 1) * spread;
     const f: Feature = {
       kind, id: k * 8 + slot, s, length: 0, lateral: 0, width: 0, height: 0, inRun: 0, deck: 0,
       landing: 0, knuckleHeight: 0, count: 0, side, topStart: 0, topEnd: 0, gapA: 0, gapB: 0, huge: end && PARK.has(kind),
