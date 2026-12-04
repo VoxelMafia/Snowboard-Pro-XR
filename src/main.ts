@@ -347,7 +347,8 @@ function renderFrame(alpha: number): void {
     speedKmh: physics.speed * 3.6,
     flow: tricks.flow,
     carving: physics.lastCarving,
-    ...(tricks.last
+    // A clean screen while riding: trick, air and points callouts only show with ?debug (scoring still runs).
+    ...(tricks.last && params.has('debug')
       ? { trick: tricks.last.trick, verdict: tricks.last.verdict, points: tricks.last.points, calloutAge: s.time - tricks.last.time }
       : {}),
   });
