@@ -16,6 +16,11 @@ export interface GazeFrame {
   /** Signed speed along the toe axis, m/s. */
   lateralSpeed: number;
   speed: number;
+  /**
+   * World yaw of the frame the three yaws above are expressed in. The headset's room follows the
+   * board round, so the turn rate has to be taken in the world; 0 (default) = already world yaws.
+   */
+  frameYaw?: number;
 }
 
 /**
@@ -63,11 +68,12 @@ export class GazeSteer {
   update(dt: number, f: GazeFrame, bodyEdge = 0): number {
     if (dt <= 0) return this.value;
     const fs = f.forwardSign < 0 ? -1 : 1;
+    const travelWorld = f.travelYaw + (f.frameYaw ?? 0);
     if (this.prevTravel !== null && f.speed > 1) {
-      const r = wrap(f.travelYaw - this.prevTravel) / dt;
+      const r = wrap(travelWorld - this.prevTravel) / dt;
       this.turnRate += (r - this.turnRate) * Math.min(1, dt * 12);
     } else this.turnRate = 0;
-    this.prevTravel = f.travelYaw;
+    this.prevTravel = travelWorld;
 
     // Only a real skid carries the travel on; the few degrees of crab angle in a traverse do not.
     const skid = Math.min(1, Math.max(0, (f.slip - 4 * DEG) / (6 * DEG)));

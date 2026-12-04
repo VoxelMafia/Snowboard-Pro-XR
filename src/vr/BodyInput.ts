@@ -57,9 +57,10 @@ export class BodyInput implements InputSource {
 
   /**
    * Call once per XR frame; travelYaw is the board's current direction across the snow, boardYaw
-   * the direction its leading end points (both in the same frame as the tracked head).
+   * the direction its leading end points (both in the same frame as the tracked head, which itself
+   * sits at world yaw frameYaw).
    */
-  onFrame(dt: number, travelYaw = this.stance.toeYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10): void {
+  onFrame(dt: number, travelYaw = this.stance.toeYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10, frameYaw = 0): void {
     this.mapper.map(this.stance, this.body, this.pose);
     this.bio.map(this.pose, Math.max(1e-3, dt), this.latest);
     const h = this.body.head;
@@ -73,6 +74,7 @@ export class BodyInput implements InputSource {
     f.slip = slip;
     f.lateralSpeed = lateralSpeed;
     f.speed = speed;
+    f.frameYaw = frameYaw;
     if (this.freeLook) this.gaze.release(dt);
     else this.latest.edge = Math.max(-1, Math.min(1, this.latest.edge + this.gaze.update(dt, f, this.latest.edge)));
     if (!this.autoGrab) this.latest.grab = 0;
