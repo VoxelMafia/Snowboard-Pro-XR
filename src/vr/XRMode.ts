@@ -127,7 +127,7 @@ export class XRMode {
   }
 
   /** Call every XR frame before the game loop advances. */
-  frame(frame: XRFrame, dt: number, travelYaw = this.input.stance.toeYaw, forwardSign = 1, slip = 0, lateralSpeed = 0): void {
+  frame(frame: XRFrame, dt: number, travelYaw = this.input.stance.toeYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10): void {
     this.fpsFrames++;
     this.fpsTime += dt;
     this.fpsWorst = Math.max(this.fpsWorst, dt);
@@ -190,7 +190,7 @@ export class XRMode {
       this.input.autoGrab = this.manager.status.bothTriggersHeld;
       // Head pose is in the XR room frame; transform the game's world heading back through the
       // player-space dolly before comparing the two directions.
-      this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign, slip, lateralSpeed);
+      this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign, slip, lateralSpeed, boardYaw - this.rig.dolly.rotation.y, speed);
       const s = this.safety.update(this.input.mapper.status.drift, this.input.jumping, h, this.manager.boundary, this.input.seated);
       if (s.level === 'pause') { this.paused = true; this.okTimer = 0; }
       else if (this.paused) { this.okTimer += dt; if (this.okTimer > 1) this.paused = false; }

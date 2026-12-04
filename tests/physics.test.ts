@@ -23,7 +23,8 @@ function carveOnFlat(edgeDeg: number): { radius: number; carving: boolean } {
 
 describe('(a) carve radius vs edge angle', () => {
   it('measured radius decreases monotonically and matches R_sc*cos(theta)', () => {
-    const angles = [10, 20, 30, 40, 50];
+    // From the angle where the sidecut has fully bitten (edgeBite) the arc is the sidecut's own.
+    const angles = [15, 20, 30, 40, 50];
     const radii = angles.map((a) => {
       const r = carveOnFlat(a);
       expect(r.carving).toBe(true);
@@ -33,6 +34,14 @@ describe('(a) carve radius vs edge angle', () => {
       return r.radius;
     });
     for (let i = 1; i < radii.length; i++) expect(radii[i]!).toBeLessThan(radii[i - 1]!);
+  });
+
+  it('a barely tipped board turns gently: the turn builds in progressively up to the bite angle', () => {
+    const radii = [3, 6, 9, 12, 15].map((a) => carveOnFlat(a).radius);
+    for (let i = 1; i < radii.length; i++) expect(radii[i]!).toBeLessThan(radii[i - 1]!);
+    // 3 deg of edge is a long sweeping correction, not the 9 m sidecut arc.
+    expect(radii[0]!).toBeGreaterThan(5 * DEFAULT_PHYSICS.sidecutRadius);
+    expect(radii[2]!).toBeLessThan(2.5 * DEFAULT_PHYSICS.sidecutRadius);
   });
 
   it('toe edge turns toward the toe side, heel edge toward the heel side', () => {

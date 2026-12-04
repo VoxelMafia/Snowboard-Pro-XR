@@ -168,7 +168,9 @@ export class VirtualTestDriver implements InputSource {
 
     this.physics.toeDirection(this.toe);
     const signedLateralSpeed = state.velocity.dot(this.toe);
-    this.controls.onFrame(dt, travelYaw, forwardSign, state.grounded ? this.physics.lastSlip : 0, signedLateralSpeed);
+    const lead = forwardSign < 0 ? -1 : 1;
+    this.controls.onFrame(dt, travelYaw, forwardSign, state.grounded ? this.physics.lastSlip : 0, signedLateralSpeed,
+      Math.atan2(-state.forward.x * lead, -state.forward.z * lead), speed);
     this.controls.sample(dt, out);
     out.windup = 0;
     out.pivot = state.grounded ? this.plan.windup * 0.8 : 0;

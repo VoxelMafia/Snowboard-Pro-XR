@@ -1,4 +1,5 @@
 import { Biomechanics, createInput, type BodyPose, type RiderInputState } from '../physics/Biomechanics';
+import { GazeSteer, type GazeFrame } from '../input/GazeSteer';
 import type { InputSource } from '../input/InputSource';
 import { PoseMapper, emptyBody, type TrackedBody } from './PoseMapper';
 import { defaultStance, wrapAngle, yawOf, type Stance } from './Stance';
@@ -27,11 +28,13 @@ export class BodyInput implements InputSource {
   /** Hand-reach grab activation is enabled only while both controller triggers are held. */
   autoGrab = false;
   private crouchWindow = 0;
-  private headSteer = 0;
+  /** Head direction steers: the gap between the gaze and the line of travel becomes an edge command. */
+  readonly gaze = new GazeSteer();
+  private readonly gazeFrame: GazeFrame = { gazeYaw: 0, travelYaw: 0, boardYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 0 };
   /** Head-to-travel yaw at the end of calibration; removes the sideways snowboard stance offset. */
   private neutralGazeError = 0;
-  /** Desired gaze error that requests a full carve. */
-  headFullTurn = 40 * Math.PI / 180;
+  /** Gaze gap that requests a full carve. */
+  get headFullTurn(): number { return this.gaze.fullTurn; }
   /**
    * Balance assist 0..1 handed to the physics: how much the body finds the balanced lean by itself.
    * A living-room floor can't push back like a carve, so VR gets a gentle helping hand by default
@@ -44,42 +47,34 @@ export class BodyInput implements InputSource {
   /** Sitting down: steer from the head and upper body only (see PoseMapper.seated). */
   get seated(): boolean { return this.mapper.seated; }
   set seated(on: boolean) { this.mapper.seated = on; if (on) this.mapper.useHips = false; }
-  get headSteerAmount(): number { return this.headSteer; }
+  get headSteerAmount(): number { return this.gaze.value; }
 
   /** Retained as a calibration hook for XR setup. */
   calibrateSteering(travelYaw = yawOf(this.body.head.fx, this.body.head.fz)): void {
-    this.headSteer = 0;
+    this.gaze.reset();
     this.neutralGazeError = wrapAngle(yawOf(this.body.head.fx, this.body.head.fz) - travelYaw);
   }
 
-  /** Call once per XR frame; travelYaw is the board's current direction across the snow. */
-  onFrame(dt: number, travelYaw = this.stance.toeYaw, forwardSign = 1, slip = 0, lateralSpeed = 0): void {
+  /**
+   * Call once per XR frame; travelYaw is the board's current direction across the snow, boardYaw
+   * the direction its leading end points (both in the same frame as the tracked head).
+   */
+  onFrame(dt: number, travelYaw = this.stance.toeYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10): void {
     this.mapper.map(this.stance, this.body, this.pose);
     this.bio.map(this.pose, Math.max(1e-3, dt), this.latest);
     const h = this.body.head;
-    const headYaw = yawOf(h.fx, h.fz);
-    // Steer from the gaze error against the *current* travel direction. Comparing with the
-    // calibration heading leaves a permanent edge command after a turn, so the rider keeps
-    // scraping across the slope. Physics turns the travel vector opposite the edge sign; reverse
-    // (switch) riding flips that relationship.
-    const error = wrapAngle(headYaw - travelYaw - this.neutralGazeError);
-    const magnitude = Math.abs(error);
-    const rawDemand = Math.min(1, magnitude / this.headFullTurn);
-    // Ease the first part of the gaze arc into a carve, then build naturally to a full turn.
-    const demand = rawDemand * rawDemand * (3 - 2 * rawDemand);
-    const switchSign = Math.sign(forwardSign || 1);
-    let target = magnitude < 3 * Math.PI / 180 ? 0 : -Math.sign(error) * demand * switchSign;
-    // At high cross-board slip, an edge facing into the slide is an edge catch. Blend the gaze
-    // request toward the uphill edge so a rider can recover without taking their eyes off the line.
-    const risk = Math.min(1, Math.max(0, (slip - 12 * Math.PI / 180) / (12 * Math.PI / 180)) * Math.min(1, Math.abs(lateralSpeed) / 1.2));
-    if (risk > 0) {
-      const desiredTotal = this.latest.edge + target;
-      const uphillEdge = -Math.sign(lateralSpeed) * 0.38 * switchSign;
-      target = uphillEdge * risk + desiredTotal * (1 - risk) - this.latest.edge;
-    }
-    const blend = 1 - Math.exp(-(6 + risk * 12) * Math.max(0, dt));
-    this.headSteer += (target - this.headSteer) * blend;
-    if (!this.freeLook) this.latest.edge = Math.max(-1, Math.min(1, this.latest.edge + this.headSteer));
+    // Steer from the gaze against the *current* travel direction (see GazeSteer): the same law as
+    // the mouse look on desktop, so a turn ends on the line the rider is looking down.
+    const f = this.gazeFrame;
+    f.gazeYaw = wrapAngle(yawOf(h.fx, h.fz) - this.neutralGazeError);
+    f.travelYaw = travelYaw;
+    f.boardYaw = boardYaw;
+    f.forwardSign = forwardSign;
+    f.slip = slip;
+    f.lateralSpeed = lateralSpeed;
+    f.speed = speed;
+    if (this.freeLook) this.gaze.release(dt);
+    else this.latest.edge = Math.max(-1, Math.min(1, this.latest.edge + this.gaze.update(dt, f, this.latest.edge)));
     if (!this.autoGrab) this.latest.grab = 0;
     this.jumping = this.mapper.status.rise > this.jumpCap;
     // Safety: an ollie comes from extending out of a crouch, never from leaving the floor. So a pop

@@ -32,6 +32,7 @@ import { SnowRibbon } from './terrain/SnowRibbon';
 import { Comfort } from './vr/Comfort';
 import { ComfortOverlay } from './vr/ComfortOverlay';
 import { pickQuality } from './vr/QualityProfile';
+import type { GazeFrame } from './input/GazeSteer';
 import { wrapAngle, yawOf } from './vr/Stance';
 import { browserStore, DreamPolicy } from './flow/DreamPolicy';
 import { findDreamSpot } from './flow/DreamSpot';
@@ -212,6 +213,7 @@ let runOver = false;
 let runOverAt = 0;
 const prevPos = new THREE.Vector3();
 const controlToe = new THREE.Vector3();
+const gazeFrame: GazeFrame = { gazeYaw: 0, travelYaw: 0, boardYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 0 };
 const gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 
 // End of run: a calm card that fades in once the rider has slid to a stop.
@@ -308,7 +310,7 @@ document.addEventListener('pointerlockchange', () => {
     desktop.setDropIn(physics.state.holding);
   } else {
     desktop.setDropIn(false);
-    desktop.setGazeError(0);
+    desktop.setGaze(null);
   }
 });
 canvas.addEventListener('mousemove', (e) => {
@@ -339,10 +341,19 @@ const loop = new GameLoop({
     const fallen = physics.state.crashed;
     if (!fallen) {
       if (source === desktop && pointerLocked && view === 'first') {
-        const direction = physics.state.velocity.lengthSq() > 0.25 ? physics.state.velocity : physics.state.forward;
-        const forwardSign = physics.state.velocity.dot(physics.state.forward) < 0 ? -1 : 1;
-        desktop.setGazeError(physics.state.holding ? 0 : wrapAngle(desktopGazeYaw - yawOf(direction.x, direction.z)), forwardSign);
-      } else desktop.setGazeError(0);
+        const st = physics.state;
+        const direction = st.velocity.lengthSq() > 0.25 ? st.velocity : st.forward;
+        const forwardSign = st.velocity.dot(st.forward) < 0 ? -1 : 1;
+        physics.toeDirection(controlToe);
+        gazeFrame.gazeYaw = desktopGazeYaw;
+        gazeFrame.travelYaw = yawOf(direction.x, direction.z);
+        gazeFrame.boardYaw = yawOf(st.forward.x * forwardSign, st.forward.z * forwardSign);
+        gazeFrame.forwardSign = forwardSign;
+        gazeFrame.slip = st.grounded ? physics.lastSlip : 0;
+        gazeFrame.lateralSpeed = st.velocity.dot(controlToe);
+        gazeFrame.speed = physics.speed;
+        desktop.setGaze(st.holding ? null : gazeFrame);
+      } else desktop.setGaze(null);
       source.sample(dt, input);
     }
     physics.step(input, dt);
@@ -636,7 +647,7 @@ renderer.setAnimationLoop((t, frame) => {
     const forwardSign = state.velocity.dot(state.forward) < 0 ? -1 : 1;
     physics.toeDirection(controlToe);
     xr.frame(frame, lastXRT < 0 ? 1 / 90 : Math.min(0.1, (t - lastXRT) / 1000), yawOf(direction.x, direction.z), forwardSign,
-      state.grounded ? physics.lastSlip : 0, state.velocity.dot(controlToe));
+      state.grounded ? physics.lastSlip : 0, state.velocity.dot(controlToe), yawOf(state.forward.x * forwardSign, state.forward.z * forwardSign), physics.speed);
     lastXRT = t;
   }
   loop.frame(t / 1000);

@@ -18,6 +18,8 @@ export interface PhysicsConfig {
   edgeRate: number;
   /** Below this |edge| the board is considered flat-based, rad. */
   flatEdge: number;
+  /** Edge angle by which the sidecut has fully bitten, rad. Below it the turn builds in progressively. */
+  edgeBite: number;
   /** Slip angle (rad) up to which an engaged edge carves cleanly (scaled by surface grip). */
   carveSlip: number;
   /** Lateral grip at zero edge, in g. Max carve acceleration = g * grip * (gripBase + tan(edge)). */
@@ -84,6 +86,7 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   maxEdgeAngle: 60 * DEG,
   edgeRate: 4,
   flatEdge: 2 * DEG,
+  edgeBite: 14 * DEG,
   carveSlip: 6 * DEG,
   gripBase: 0.5,
   drag: 0.003,
@@ -557,6 +560,10 @@ export class SnowboardPhysics {
     }
 
     const edged = Math.abs(s.edgeAngle) > c.flatEdge;
+    // A board only just tipped off its base hardly turns: the sidecut bites in progressively as the
+    // edge angle builds, so a small lean is a small correction and not a full-rate turn.
+    const biteT = Math.min(1, Math.abs(s.edgeAngle) / c.edgeBite);
+    const bite = biteT * biteT * (3 - 2 * biteT);
     let decel = surf.base * gn + c.drag * speed * speed + surf.plough * speed * speed;
     decel += this.deepSnow(lead, speed, dt);
     this.lastCarving = false;
@@ -571,8 +578,8 @@ export class SnowboardPhysics {
       // (a = g * grip * (base + tan(edge))); beyond that the carve washes out into a skid.
       const sgn = -Math.sign(s.edgeAngle) * Math.sign(vf || 1); // toe edge turns toward the toe side
       // Weight on the nose makes it bite and tightens the arc (turn-in); weight back lets it run wider.
-      const boardYaw = (Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle)) * (1 + 0.25 * lead);
-      const maxLat = g * surf.grip * gripLoad * (c.gripBase + Math.tan(Math.abs(s.edgeAngle)));
+      const boardYaw = (Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle)) * (1 + 0.25 * lead) * bite;
+      const maxLat = g * surf.grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle)));
       const velYaw = speed > 0.1 ? Math.min(boardYaw, maxLat / speed) : boardYaw;
       // The engaged edge holds against the sidehill pull of gravity (within grip).
       const sidehill = -g * this.toe.y; // gravity component along the toe axis
@@ -597,8 +604,8 @@ export class SnowboardPhysics {
         const sgn = -Math.sign(s.edgeAngle) * Math.sign(vf || 1);
         // ...easing off as the slip grows, so a hard skid settles at a controllable ~30 deg drift.
         // A weighted nose with a light tail pivots faster; sitting back slows the pivot.
-        const want = Math.min(Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle), c.skidTurnRate) * Math.max(0, 1 - slip / (35 * DEG)) * (1 + 0.4 * lead);
-        const maxLat = g * surf.grip * gripLoad * (c.gripBase + Math.tan(Math.abs(s.edgeAngle)));
+        const want = Math.min(Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle), c.skidTurnRate) * Math.max(0, 1 - slip / (35 * DEG)) * (1 + 0.4 * lead) * bite;
+        const maxLat = g * surf.grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle)));
         const velYaw = Math.min(want, (0.8 * maxLat) / speed);
         yawB = sgn * want;
         yawV = sgn * velYaw;
