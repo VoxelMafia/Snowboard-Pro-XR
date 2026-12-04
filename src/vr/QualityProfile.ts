@@ -44,7 +44,7 @@ export const DESKTOP: QualityProfile = {
 export const QUEST: QualityProfile = {
   name: 'quest', pixelRatioCap: 1, shadowMapSize: 1024, shadowExtent: 25,
   nearAhead: 6, nearCell: 2, nearWidth: 220, nearTrees: 60, nearTileSplit: 1, nearRowsPerTile: 2,
-  farAhead: 14, farCell: 8, farWidth: 380, rangeSegments: 256,
+  farAhead: 14, farCell: 8, farWidth: 380, rangeSegments: 192,
   maxTriangles: 200_000, maxDrawCalls: 90, frameRates: [90, 72], foveation: 1, framebufferScale: 1,
 };
 

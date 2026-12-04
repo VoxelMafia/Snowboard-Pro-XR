@@ -27,6 +27,8 @@ export interface TerrainRendererOptions {
   rowsPerTile?: number;
     /** Whether nearby chunks of this ring cast shadows. */
   shadows?: boolean;
+  /** Whether the ground itself casts (kickers and rollers throwing shadows); trees and rocks follow `shadows`. */
+  groundShadows?: boolean;
   /** Cut-out (see createSnowMaterial): the patch another, finer ring already draws. */
   hole?: THREE.Vector4;
 }
@@ -88,6 +90,7 @@ export class TerrainRenderer {
   private readonly startOffset: number | undefined;
   private readonly yBias: number;
   private readonly shadows: boolean;
+  private readonly groundShadows: boolean;
   private readonly wanted = new Set<number>();
   private readonly inRange = new Set<number>();
   private readonly tileWidth: number;
@@ -115,6 +118,7 @@ export class TerrainRenderer {
     this.startOffset = opts.startOffset;
     this.yBias = opts.yBias ?? 0;
     this.shadows = opts.shadows ?? true;
+    this.groundShadows = opts.groundShadows ?? this.shadows;
     this.cell = opts.cell ?? 2;
     this.visualWidth = opts.visualWidth ?? 380;
     this.treesPerChunk = opts.treesPerChunk ?? 130;
@@ -230,7 +234,7 @@ export class TerrainRenderer {
     for (const k of inRange) wanted.add(k);
     for (const s of this.slots) if (s.index >= 0) wanted.delete(TerrainRenderer.key(s.index, s.li));
     // Only the rows inside the sun's shadow frustum cast (kickers and rollers throw shadows).
-    for (const s of this.slots) s.mesh.castShadow = this.shadows && s.index >= cur && s.index <= cur + 2;
+    for (const s of this.slots) s.mesh.castShadow = this.groundShadows && s.index >= cur && s.index <= cur + 2;
     // Nearest missing tiles first; at most 2 rebuilds per frame to bound frame time.
     const ci = Math.floor(riderL / this.tileWidth);
     let budget = 2;

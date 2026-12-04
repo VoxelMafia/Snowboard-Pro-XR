@@ -95,11 +95,17 @@ let pendingLand = 0;
 const terrainView = new TerrainRenderer(terrain, features, {
   seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees,
   tileSplit: quality.nearTileSplit, rowsPerTile: quality.nearRowsPerTile,
+  // Quest: the ground receives shadows but does not cast them (saves a second pass over ~40k triangles).
+  groundShadows: quality.name === 'desktop',
 });
 scene.add(terrainView.group);
 // Terrain LOD: a coarse far ring tucked just under the fine near ring (Quest profile).
+// The far ring samples the mountain on its own coarse grid. Reading it through the 1 m physics
+// chunks generated (and then evicted) hundreds of them per row: a long stall at start and a hitch
+// every time a far row streamed in.
+const farTerrain = new ChunkGenerator(spline, { seed, cell: quality.farCell, width: 800, decorate: features.decorate });
 const farView = quality.farAhead > 0
-  ? new TerrainRenderer(terrain, features, {
+  ? new TerrainRenderer(farTerrain, features, {
       // Desktop: the wide far ring also runs alongside the near ring (cut out where the near ring draws),
       // so the mountain has no bare strip edges from the summit or the air.
       seed, behind: 0, cell: quality.farCell, visualWidth: quality.farWidth, treesPerChunk: 0, shadows: false, tileSplit: 1, rowsPerTile: 3,
@@ -318,6 +324,7 @@ function renderFrame(alpha: number): void {
   riderS = Math.max(0, loc[0]!);
   riderL = loc[1]!;
   terrain.evictBefore(riderS - 64, riderL);
+  farTerrain.evictBefore(riderS - 96, riderL);
 
   // Floating origin re-centre.
   if (Math.abs(s.position.x - origin.x) > ORIGIN_RADIUS || Math.abs(s.position.z - origin.z) > ORIGIN_RADIUS ||
