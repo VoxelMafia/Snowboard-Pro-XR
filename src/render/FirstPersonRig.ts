@@ -24,6 +24,9 @@ export class FirstPersonRig {
   private readonly hands = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
   private readonly flat = new THREE.Vector3();
   private airS = 0;
+  private readonly armPos = new Float32Array(6);
+  private readonly armVel = new Float32Array(6);
+  private armPrimed = false;
   private time = 0;
   private readonly lookQ = new THREE.Quaternion();
   private readonly tmpM = new THREE.Matrix4();
@@ -160,15 +163,29 @@ export class FirstPersonRig {
     this.flat.normalize();
     const drift = Math.sin(this.time * 1.3) * 0.015, lift = this.airS * 0.16;
     const head = this.head.position, f = this.flat, t = this.toe, sw = this.sway;
-    const set = (h: { x: number; y: number; z: number }, df: number, dtoe: number, dy: number): void => {
-      h.x = head.x + f.x * df + t.x * dtoe;
-      h.y = head.y + dy + t.y * dtoe;
-      h.z = head.z + f.z * df + t.z * dtoe;
+    // Each hand chases its target on a slightly under-damped spring, so the arms carry weight:
+    // they lag into a turn, overshoot a touch, float up off a lip and settle after a landing.
+    const h = Math.min(dt, 1 / 30);
+    let n = 0;
+    const set = (hand: { x: number; y: number; z: number }, tf: number, ttoe: number, ty: number): void => {
+      const o = this.armPos, v = this.armVel;
+      const want = [tf, ttoe, ty];
+      for (let k = 0; k < 3; k++, n++) {
+        if (!this.armPrimed) { o[n] = want[k]!; v[n] = 0; }
+        v[n] = v[n]! + ((want[k]! - o[n]!) * 70 - v[n]! * 10.5) * h;
+        o[n] = o[n]! + v[n]! * h;
+      }
+      const df = o[n - 3]!, dtoe = o[n - 2]!, dy = o[n - 1]!;
+      hand.x = head.x + f.x * df + t.x * dtoe;
+      hand.y = head.y + dy + t.y * dtoe;
+      hand.z = head.z + f.z * df + t.z * dtoe;
     };
+    const breathe = Math.sin(this.time * 0.9) * 0.008;
     // Counter-rotation: on a toe turn the lead hand swings in over the toe edge and the back hand
     // drops; on a heel turn the lead hand opens out and the back hand comes up for balance.
-    set(this.hands[0]!, 0.45 - this.squat * 0.04, -0.08 + sw * 0.18, -0.6 + lift * 1.3 + drift + sw * 0.08 - this.buzz * 1.4);
-    set(this.hands[1]!, 0.1 + this.airS * 0.05 - sw * 0.06, 0.36 + sw * 0.05, -0.52 + lift - drift - sw * 0.14 + this.buzz * 1.2);
+    set(this.hands[0]!, 0.45 - this.squat * 0.06 + Math.abs(sw) * 0.04, -0.08 + sw * 0.26, -0.6 + lift * 1.3 + drift + breathe + sw * 0.1 + this.squat * 0.05 - this.buzz * 1.4);
+    set(this.hands[1]!, 0.1 + this.airS * 0.06 - sw * 0.1, 0.36 + sw * 0.08, -0.52 + lift - drift + breathe - sw * 0.18 + this.squat * 0.05 + this.buzz * 1.2);
+    this.armPrimed = true;
     this.tmpV.set(0, 0, -1).applyQuaternion(this.board.quaternion);
     const feet = this.bindings();
     this.pov.update(head, up, this.tmpV, t, this.flat.multiplyScalar(-1), feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!);

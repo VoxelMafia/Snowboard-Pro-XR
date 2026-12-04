@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { fabric } from './Fabric';
 
 /** A hand in the body's parent space; the orientation is optional (tracked wrists have one). */
 export interface PovHand {
@@ -7,8 +8,8 @@ export interface PovHand {
   orientation?: { x: number; y: number; z: number; w: number } | null;
 }
 
-const RED = 0xd9281b, PANTS = 0x303b49;
-const GLOVE = 0x474b55, PALM = 0x8a6a4a, CUFF = 0x5a606c, COLLAR = 0x2c2f36;
+const RED = 0xd9281b, RED_DARK = 0x9a1b12, PANTS = 0x303b49;
+const GLOVE = 0x474b55, PALM = 0x8a6a4a, CUFF = 0x5a606c, COLLAR = 0x2c2f36, STRAP = 0x191b20;
 
 function tint(g: THREE.BufferGeometry, color: number, m?: THREE.Matrix4): THREE.BufferGeometry {
   if (m) g.applyMatrix4(m);
@@ -34,6 +35,9 @@ function gloveGeometry(side: 1 | -1): THREE.BufferGeometry {
     // Leather palm patch peeking under the edge.
     tint(new THREE.SphereGeometry(0.05, 16, 10), PALM, trs(0, -0.012 * k, -0.03 * k, 0, 0, 0, 0.88 * k, 0.42 * k, 1.5 * k)),
     tint(new THREE.CapsuleGeometry(0.02, 0.045, 6, 12), GLOVE, trs(side * -0.062 * k, -0.008 * k, -0.045 * k, Math.PI / 2, 0, side * 0.6, k, k, k)),
+    // Wrist strap and a padded knuckle panel.
+    tint(new THREE.CylinderGeometry(0.053, 0.053, 0.016, 20), STRAP, trs(0, 0, 0.045 * k, Math.PI / 2, 0, 0, 0.95 * k, k, 0.62 * k)),
+    tint(new THREE.SphereGeometry(0.04, 16, 10), CUFF, trs(0, 0.016 * k, -0.07 * k, 0.32, 0, 0, 0.95 * k, 0.3 * k, 1.1 * k)),
     // Long gauntlet cuff flaring back over the jacket sleeve.
     tint(new THREE.CylinderGeometry(0.05, 0.06, 0.075, 20), CUFF, trs(0, 0, 0.078 * k, Math.PI / 2, 0, 0, k, k, k)),
   ];
@@ -47,9 +51,14 @@ function lathe(points: [number, number][], color: number, flatX = 1): THREE.Buff
 }
 
 /** Limb segment along +y: joint centres at y = 0 (radius r0) and y = len (radius r1), rounded at both. */
-function limb(r0: number, r1: number, len: number, color: number): THREE.BufferGeometry {
+function limb(r0: number, r1: number, len: number, color: number, folds = 0): THREE.BufferGeometry {
   const pts: [number, number][] = [];
   for (let i = 0; i <= 6; i++) { const a = -Math.PI / 2 + (i / 6) * (Math.PI / 2); pts.push([Math.max(1e-4, r0 * Math.cos(a)), r0 * Math.sin(a)]); }
+  // Loose shell cloth stacks into soft rings along the segment, deepest toward the far end.
+  for (let i = 1; folds > 0 && i < 16; i++) {
+    const t = i / 16;
+    pts.push([r0 + (r1 - r0) * t + folds * Math.sin(t * Math.PI * 5.5) * (0.35 + 0.65 * t) * Math.sin(t * Math.PI), len * t]);
+  }
   for (let i = 0; i <= 6; i++) { const a = (i / 6) * (Math.PI / 2); pts.push([Math.max(1e-4, r1 * Math.cos(a)), len + r1 * Math.sin(a)]); }
   return lathe(pts, color);
 }
@@ -61,7 +70,10 @@ function limb(r0: number, r1: number, len: number, color: number): THREE.BufferG
 function jacketGeometry(): THREE.BufferGeometry {
   const body = lathe([[0.25, 0], [0.262, 0.04], [0.255, 0.3], [0.232, 0.55], [0.215, 0.74], [0.207, 0.84], [0.19, 0.9], [0.155, 0.945], [0.11, 0.975], [0.082, 0.99]], RED, 0.66);
   const collar = lathe([[0.084, 0.985], [0.088, 1.02], [0.08, 1.05], [0.066, 1.055]], COLLAR, 0.9);
-  return mergeGeometries([body, collar], false)!;
+  // Storm flap down the chest (the front faces +x) and a turned hem band.
+  const flap = tint(new THREE.BoxGeometry(0.012, 0.86, 0.03), COLLAR, trs(0.148, 0.5, 0, 0, 0, 0.045));
+  const hem = lathe([[0.256, 0], [0.268, 0.012], [0.268, 0.04], [0.258, 0.05]], RED_DARK, 0.66);
+  return mergeGeometries([body, collar, flap, hem], false)!;
 }
 
 /** Arm bones (m) and how far behind the glove's centre the sleeve ends inside the cuff. */
@@ -96,11 +108,11 @@ export class PovBody {
   private readonly m = new THREE.Matrix4();
 
   constructor() {
-    const mat = new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.84, side: THREE.DoubleSide,
-      // Snow bounce: the body is mostly seen against the low sun, and must not go to silhouette.
-      emissive: 0x2b2622,
-    });
+    // The rider's own shell cloth: weave and crease normal map, a soft sheen in the low sun and a
+    // dusting of snow on upward-facing folds.
+    const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: 0xff7a66, repeat: [3, 2], normalScale: 0.35, snow: 0.12, side: THREE.DoubleSide });
+    // Snow bounce: the body is mostly seen against the low sun, and must not go to silhouette.
+    mat.emissive.set(0x1e1512);
     const mesh = (g: THREE.BufferGeometry): THREE.Mesh => {
       const o = new THREE.Mesh(g, mat);
       o.frustumCulled = false; // posed every frame right at the camera
@@ -109,11 +121,11 @@ export class PovBody {
     };
     this.gloves = [mesh(gloveGeometry(-1)), mesh(gloveGeometry(1))];
     // Roomy shell sleeves: upper arm (shoulder to elbow) and forearm (elbow into the cuff).
-    const upper = limb(0.078, 0.07, UPPER, RED);
+    const upper = limb(0.078, 0.07, UPPER, RED, 0.004);
     this.uppers = [mesh(upper), mesh(upper)];
-    const fore = limb(0.07, 0.054, FORE - CUFF_BACK, RED);
+    const fore = limb(0.07, 0.056, FORE - CUFF_BACK, RED, 0.006);
     this.sleeves = [mesh(fore), mesh(fore)];
-    const leg = limb(0.1, 0.125, LEG, PANTS);
+    const leg = limb(0.1, 0.125, LEG, PANTS, 0.007);
     this.legs = [mesh(leg), mesh(leg)];
     this.jacket = mesh(jacketGeometry());
   }
