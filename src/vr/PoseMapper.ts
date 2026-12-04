@@ -8,8 +8,14 @@ export interface TrackedBody {
   hips: { x: number; y: number; z: number; roll: number; fx: number; fz: number } | null;
   /** Quest body tracking: chest facing (for shoulder-vs-hip twist). */
   chest: { fx: number; fz: number } | null;
-  left: { x: number; y: number; z: number } | null;
-  right: { x: number; y: number; z: number } | null;
+  left: TrackedHand | null;
+  right: TrackedHand | null;
+}
+
+/** Tracked wrist/palm pose in room space. */
+export interface TrackedHand {
+  x: number; y: number; z: number;
+  orientation?: { x: number; y: number; z: number; w: number };
 }
 
 export function emptyBody(): TrackedBody {

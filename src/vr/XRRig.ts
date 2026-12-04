@@ -16,6 +16,7 @@ export class XRRig {
   readonly rightGlove = makeGlove(1);
   private readonly axes = { tx: 0, tz: 0, nx: 0, nz: 0 };
   private readonly off = new THREE.Vector3();
+  private readonly handQ = new THREE.Quaternion();
 
   private home: { parent: THREE.Object3D | null; hudParent: THREE.Object3D | null; hudPos: THREE.Vector3; hudRot: THREE.Euler } | null = null;
 
@@ -99,8 +100,15 @@ export class XRRig {
   /** Snap the damped drone height on the next update (run start, view switch). */
   resetDrone(): void { this.droneY = NaN; }
 
-  private place(g: THREE.Object3D, p: { x: number; y: number; z: number } | null): void {
+  private place(g: THREE.Object3D, p: { x: number; y: number; z: number; orientation?: { x: number; y: number; z: number; w: number } } | null): void {
     g.visible = !!p;
-    if (p) g.position.set(p.x, p.y, p.z);
+    if (p) {
+      g.position.set(p.x, p.y, p.z);
+      if (p.orientation) {
+        // Convert the wrist orientation from room space into this board-aligned dolly's space.
+        this.handQ.set(p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w);
+        g.quaternion.copy(this.dolly.quaternion).invert().multiply(this.handQ);
+      }
+    }
   }
 }

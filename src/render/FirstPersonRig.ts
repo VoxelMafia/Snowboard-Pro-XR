@@ -5,7 +5,6 @@ import { HoloHud } from './HoloHud';
 export function makeGlove(side: 1 | -1): THREE.Group {
   const g = new THREE.Group();
   const glove = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.85 });
-  const sleeve = new THREE.MeshStandardMaterial({ color: 0x24504f, roughness: 0.8 });
   // Padded palm: a squashed sphere reads as a glove far better than a box.
   const palm = new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 10), glove);
   palm.scale.set(0.95, 0.42, 1.05);
@@ -27,10 +26,6 @@ export function makeGlove(side: 1 | -1): THREE.Group {
   cuff.rotation.x = Math.PI / 2;
   cuff.position.z = 0.08;
   g.add(cuff);
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.4, 10), sleeve);
-  arm.rotation.x = Math.PI / 2;
-  arm.position.z = 0.3;
-  g.add(arm);
   return g;
 }
 

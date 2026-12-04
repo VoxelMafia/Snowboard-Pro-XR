@@ -167,9 +167,14 @@ export class XRSessionManager {
       try { pose = (wrist ? frame.getJointPose?.(wrist, ref) : frame.getPose(space, ref)) ?? undefined; } catch { pose = undefined; }
       if (!pose) continue;
       kind = wrist ? 'hands' : 'controllers';
-      const p = pose.transform.position;
-      if (src.handedness === 'left') { this.handL.x = p.x; this.handL.y = p.y; this.handL.z = p.z; left = true; }
-      else { this.handR.x = p.x; this.handR.y = p.y; this.handR.z = p.z; right = true; }
+      const p = pose.transform.position, o = pose.transform.orientation;
+      if (src.handedness === 'left') {
+        this.handL.x = p.x; this.handL.y = p.y; this.handL.z = p.z;
+        this.handL.orientation.x = o.x; this.handL.orientation.y = o.y; this.handL.orientation.z = o.z; this.handL.orientation.w = o.w; left = true;
+      } else {
+        this.handR.x = p.x; this.handR.y = p.y; this.handR.z = p.z;
+        this.handR.orientation.x = o.x; this.handR.orientation.y = o.y; this.handR.orientation.z = o.z; this.handR.orientation.w = o.w; right = true;
+      }
     }
     out.left = left ? this.handL : null;
     out.right = right ? this.handR : null;
@@ -178,8 +183,8 @@ export class XRSessionManager {
     return true;
   }
 
-  private readonly handL = { x: 0, y: 0, z: 0 };
-  private readonly handR = { x: 0, y: 0, z: 0 };
+  private readonly handL = { x: 0, y: 0, z: 0, orientation: { x: 0, y: 0, z: 0, w: 1 } };
+  private readonly handR = { x: 0, y: 0, z: 0, orientation: { x: 0, y: 0, z: 0, w: 1 } };
 
   private jointPose(frame: XRFrame, body: XRBodyLike, joint: string, ref: XRReferenceSpace): XRPose | undefined {
     try {

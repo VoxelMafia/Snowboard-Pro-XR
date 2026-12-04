@@ -29,10 +29,10 @@ export class BodyInput implements InputSource {
   private crouchWindow = 0;
   private headSteer = 0;
   private neutralShoulderOffset = 0;
-  /** Head-and-shoulder steering is a light cue layered over physical edge lean. */
-  headSteerStrength = 0.32;
-  headDeadzone = 10 * Math.PI / 180;
-  headFullTurn = 65 * Math.PI / 180;
+  /** Gaze is the primary turn cue; body lean remains available to deepen or soften the carve. */
+  headSteerStrength = 0.8;
+  headDeadzone = 4 * Math.PI / 180;
+  headFullTurn = 38 * Math.PI / 180;
   /**
    * Balance assist 0..1 handed to the physics: how much the body finds the balanced lean by itself.
    * A living-room floor can't push back like a carve, so VR gets a gentle helping hand by default
@@ -73,9 +73,12 @@ export class BodyInput implements InputSource {
       const normalized = Math.min(1, (magnitude - this.headDeadzone) / (this.headFullTurn - this.headDeadzone));
       curved = Math.sign(target) * normalized * normalized;
     }
-    const blend = 1 - Math.exp(-5 * Math.max(0, dt));
+    const blend = 1 - Math.exp(-9 * Math.max(0, dt));
     this.headSteer += (curved - this.headSteer) * blend;
-    const speedFactor = Math.max(0, Math.min(1, (Math.max(0, speed) - 1) / 4));
+    // Keep useful steering authority at drop-in speed. A speed gate made the board ignore gaze
+    // exactly when the rider first started moving, and accumulating on top of body lean made the
+    // mapping feel inconsistent. Gaze now supplies the main edge target; body lean adds to it.
+    const speedFactor = 0.55 + 0.45 * Math.max(0, Math.min(1, Math.max(0, speed) / 6));
     if (!this.freeLook) this.latest.edge = Math.max(-1, Math.min(1, this.latest.edge + this.headSteer * this.headSteerStrength * speedFactor));
     if (!this.autoGrab) this.latest.grab = 0;
     this.jumping = this.mapper.status.rise > this.jumpCap;
