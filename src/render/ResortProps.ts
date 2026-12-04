@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { ChunkGenerator } from '../terrain/ChunkGenerator';
+import type { FeaturePlacer, ResortProp } from '../terrain/FeaturePlacer';
+import type { SlopeSpline } from '../terrain/SlopeSpline';
 
 /**
  * Ski-resort dressing: low-poly props built once and drawn as instanced batches (one draw call per
@@ -125,6 +128,44 @@ export class ResortProps {
         }
       }
     }
+  }
+
+  private streamKey = '';
+  private readonly w = new Float64Array(2);
+  private readonly p = new THREE.Vector3();
+
+  /**
+   * Keep the resort around the rider: sections k-1..k+2 of the bands either side, in render space
+   * (world - origin). Rebuilds only when the rider's section/band or the origin changes.
+   */
+  stream(fp: FeaturePlacer, spline: SlopeSpline, terrain: ChunkGenerator, riderS: number, riderL: number, origin: THREE.Vector3): void {
+    const k0 = Math.floor(Math.max(0, riderS) / fp.sectionLength), b0 = fp.bandOf(riderL);
+    const key = `${k0}|${b0}|${origin.x}|${origin.y}|${origin.z}`;
+    if (key === this.streamKey) return;
+    this.streamKey = key;
+    this.clear();
+    const towers = new Map<number, { seq: number; pos: THREE.Vector3 }[]>();
+    for (let k = Math.max(0, k0 - 1); k <= k0 + 2; k++) {
+      for (let b = b0 - 1; b <= b0 + 1; b++) {
+        for (const r of fp.resort(k, b) as ResortProp[]) {
+          spline.toWorldXZ(r.s, r.l, this.w);
+          this.p.set(this.w[0]! - origin.x, terrain.heightLocal(r.s, r.l) - origin.y, this.w[1]! - origin.z);
+          this.add(r.kind, this.p, Math.PI - spline.heading(r.s) + r.yaw);
+          if (r.kind === 'liftTower') {
+            let list = towers.get(r.lift);
+            if (!list) towers.set(r.lift, (list = []));
+            list.push({ seq: r.seq, pos: this.p.clone() });
+          }
+        }
+      }
+    }
+    for (const list of towers.values()) {
+      list.sort((a, c) => a.seq - c.seq);
+      for (let i = 1; i < list.length; i++) {
+        if (list[i]!.seq === list[i - 1]!.seq + 1) this.cable(list[i - 1]!.pos, list[i]!.pos);
+      }
+    }
+    this.commit();
   }
 
   commit(): void {

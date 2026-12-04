@@ -10,6 +10,7 @@ import { SnowboardPhysics } from './physics/SnowboardPhysics';
 import { Environment } from './render/Environment';
 import { bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap } from './render/TrailMap';
+import { ResortProps } from './render/ResortProps';
 import { Snowfall } from './render/Snowfall';
 import { SnowSpray } from './render/SnowSpray';
 import { FirstPersonRig } from './render/FirstPersonRig';
@@ -69,6 +70,8 @@ setSnowDetail(quality.name === 'desktop');
 // Board tracks cut into the snow (sampled by the snow shader).
 const trailMap = new TrailMap(quality.name === 'desktop' ? 1024 : 512, 64);
 bindTrailMap(trailMap);
+const resort = new ResortProps({}, quality.name === 'desktop');
+scene.add(resort.group);
 const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 5000 : 1200);
 const spray = new SnowSpray(scene, quality.name === 'desktop' ? 700 : 250);
 let pendingLand = 0;
@@ -235,6 +238,7 @@ function renderFrame(alpha: number): void {
     farView?.setOrigin(origin);
     railView.setOrigin(origin);
   }
+  resort.stream(features, spline, terrain, riderS, riderL, origin);
   terrainView.update(riderS, riderL);
   farView?.update(riderS, riderL);
   railView.update(riderS, riderL);
