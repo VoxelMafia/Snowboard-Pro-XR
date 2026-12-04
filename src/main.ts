@@ -7,7 +7,8 @@ import { DesktopController } from './input/DesktopController';
 import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
 import { SnowboardPhysics } from './physics/SnowboardPhysics';
-import { Environment } from './render/Environment';
+import { Environment, SUN_DIR } from './render/Environment';
+import { PostFX } from './render/PostFX';
 import { bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap } from './render/TrailMap';
 import { ResortProps } from './render/ResortProps';
@@ -61,7 +62,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatioCap));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.info.autoReset = true;
@@ -69,7 +70,9 @@ document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(78, innerWidth / innerHeight, 0.05, 6000);
-const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments);
+const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments, quality.name !== 'desktop');
+// Desktop: HDR bloom + grade. XR and the Quest profile render straight to the display.
+const post = quality.name === 'desktop' ? new PostFX(renderer, scene, camera, SUN_DIR) : null;
 setSnowDetail(quality.name === 'desktop');
 setModelDetail(quality.name === 'desktop');
 // Board tracks cut into the snow (sampled by the snow shader).
@@ -200,6 +203,7 @@ bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); trailMap.lift(); 
 bus.on('dropIn', () => riderModel.kick(0.5));
 bus.on('edgeSave', () => riderModel.kick(0.35));
 bus.on('land', (e) => {
+  riderModel.land(e.impactSpeed);
   pendingLand = Math.max(pendingLand, 1 + e.impactSpeed);
   if (xr.active) hapticPulse(renderer.xr.getSession(), Math.min(1, e.impactSpeed / 8), 60 + e.impactSpeed * 15);
 });
@@ -274,6 +278,7 @@ function renderFrame(alpha: number): void {
   overlay.update(comfort.vignette, comfort.fade);
   rig.update(dt, renderPos, s.forward, gs.normal, travel, s.edgeAngle);
   rig.applyFlip(s.flipAngle);
+  if (view === 'third') rig.applyPress(riderModel.press);
   // VR: hold both hands above the head (or press C) to switch views, with a comfort blink.
   if (xr.active && xr.rig.toggleRequested) {
     xr.rig.toggleRequested = false;
@@ -293,6 +298,13 @@ function renderFrame(alpha: number): void {
     riderPose.holding = s.holding;
     riderPose.switchStance = s.switchStance;
     riderPose.sink = physics.sink;
+    riderPose.edgeAngle = s.edgeAngle;
+    riderPose.spinRate = physics.spinRate;
+    riderPose.flipAngle = s.flipAngle;
+    riderPose.rail = s.rail?.style ?? null;
+    riderPose.railLean = s.rail?.lean ?? 0;
+    // Boardslide travel along the toe axis (toe = forward x up): + = toe side leading.
+    riderPose.railDir = s.rail ? Math.sign(s.velocity.z * s.forward.x - s.velocity.x * s.forward.z) : 0;
     riderModel.update(dt, riderPose);
     if (xr.active && physics.wobble > 0.3) hapticPulse(renderer.xr.getSession(), physics.wobble * 0.4, 30);
   }
@@ -356,7 +368,8 @@ function renderFrame(alpha: number): void {
   env.update(camera.getWorldPosition(trailP), focus);
   snowfall.update(trailP, now / 1000);
 
-  renderer.render(scene, camera);
+  if (post && !xr.active) post.render(dt);
+  else renderer.render(scene, camera);
   telemetry.frame(dt);
 
   if (runOver && autopilotMode && now - runOverAt > 1500) startRun();
@@ -402,6 +415,7 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  post?.setSize(innerWidth, innerHeight, renderer.getPixelRatio());
 });
 
 // Debug handle for automated screenshots / soak checks.

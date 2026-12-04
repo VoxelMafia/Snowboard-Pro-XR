@@ -1,0 +1,80 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+/** Final grade in display space: sun veil, split toning, gentle contrast and a soft vignette. */
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uSunUV: { value: new THREE.Vector3(0.5, 0.5, 0) }, // xy = screen uv, z = 1 when the sun is in front
+    uAspect: { value: 1 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec3 uSunUV;
+    uniform float uAspect;
+    varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      // Sun veil: a wide warm glow around the sun, as strong as the sun is visible (read from the image itself).
+      vec2 sv = clamp(uSunUV.xy, 0.0, 1.0);
+      float edge = 1.0 - smoothstep(0.0, 0.35, length(uSunUV.xy - sv));
+      float vis = smoothstep(0.75, 0.98, dot(texture2D(tDiffuse, sv).rgb, vec3(0.333))) * uSunUV.z * edge;
+      vec2 d = (vUv - uSunUV.xy) * vec2(uAspect, 1.0);
+      float r = length(d);
+      float veil = exp(-r * 3.4) * 0.20 + exp(-r * 11.0) * 0.28;
+      c += vec3(1.0, 0.86, 0.66) * veil * vis * (1.0 - c * 0.6);
+      // Split tone: cool shadows, warm highlights.
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c *= mix(vec3(0.95, 0.99, 1.07), vec3(1.035, 1.0, 0.955), smoothstep(0.15, 0.85, l));
+      // Gentle S-curve and a touch of saturation.
+      c = mix(c, c * c * (3.0 - 2.0 * c), 0.28);
+      l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, 1.08);
+      // Vignette.
+      vec2 q = vUv - 0.5;
+      c *= 1.0 - dot(q, q) * 0.42;
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+};
+
+/**
+ * Desktop post chain: HDR scene (MSAA) -> bloom on the brightest highlights (sun, snow glints) ->
+ * tone mapping -> grade. Not used in XR or on the Quest profile, which render straight to the display.
+ */
+export class PostFX {
+  private readonly composer: EffectComposer;
+  private readonly grade: ShaderPass;
+  private readonly sunWorld = new THREE.Vector3();
+  private readonly fwd = new THREE.Vector3();
+
+  constructor(private readonly renderer: THREE.WebGLRenderer, scene: THREE.Scene, private readonly camera: THREE.PerspectiveCamera, private readonly sunDir: THREE.Vector3) {
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    this.composer = new EffectComposer(renderer, target);
+    this.composer.addPass(new RenderPass(scene, camera));
+    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.32, 0.85, 1.7));
+    this.composer.addPass(new OutputPass());
+    this.grade = new ShaderPass(GradeShader);
+    this.composer.addPass(this.grade);
+  }
+
+  setSize(width: number, height: number, pixelRatio: number): void {
+    this.composer.setPixelRatio(pixelRatio);
+    this.composer.setSize(width, height);
+  }
+
+  render(dt: number): void {
+    const u = this.grade.uniforms as typeof GradeShader.uniforms;
+    this.camera.getWorldPosition(this.sunWorld).addScaledVector(this.sunDir, 1000).project(this.camera);
+    u.uSunUV.value.set(this.sunWorld.x * 0.5 + 0.5, this.sunWorld.y * 0.5 + 0.5, this.camera.getWorldDirection(this.fwd).dot(this.sunDir) > 0.05 ? 1 : 0);
+    u.uAspect.value = this.camera.aspect;
+    this.composer.render(dt);
+  }
+}

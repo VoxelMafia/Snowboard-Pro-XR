@@ -71,9 +71,9 @@ const FRAG = /* glsl */ `
     vec3 grad = sign(det) * (dFdx(relief) * r1 + dFdy(relief) * r2);
     vec3 N = normalize(abs(det) * Ng - grad * BUMP);
     // Snow holds on gentle ground and in gullies; steep faces and wind-stripped ribs show granite.
-    float hold = Ng.y * 0.55 + N.y * 0.45 + (flute - 0.5) * 0.34 + (crag - 0.5) * 0.22;
+    float hold = Ng.y + (flute - 0.5) * 0.52 + (crag - 0.5) * 0.46;
     float low = 1.0 - smoothstep(-800.0, -100.0, vP.y);
-    float snow = smoothstep(0.60, 0.70, hold + low * 0.16);
+    float snow = smoothstep(0.64, 0.73, hold + low * 0.16);
     vec3 rock = mix(vec3(0.045, 0.042, 0.045), vec3(0.24, 0.20, 0.17), crag) * (0.55 + 0.9 * strata);
     vec3 albedo = mix(rock, vec3(0.90, 0.93, 0.98), snow);
     // Low sun: summits catch it, the valley sits in the shade of the ranges around it.

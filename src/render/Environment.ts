@@ -4,7 +4,7 @@ import { makeBackdrop } from './Backdrop';
 
 /** Golden-hour palette pulled from the concept art. */
 export const PALETTE = {
-  zenith: new THREE.Color(0x2a68c8),
+  zenith: new THREE.Color(0x2f6fd0),
   horizon: new THREE.Color(0xf7e3c8),
   sun: new THREE.Color(0xffd7a3),
   haze: new THREE.Color(0xc9d6e6),
@@ -14,7 +14,7 @@ export const PALETTE = {
 };
 
 /** Sun direction (toward the sun): low, ahead and to the right of the fall line. */
-export const SUN_DIR = new THREE.Vector3(0.55, 0.16, -0.82).normalize();
+export const SUN_DIR = new THREE.Vector3(0.47, 0.17, -0.86).normalize();
 
 function makeSky(): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
@@ -47,23 +47,26 @@ function makeSky(): THREE.Mesh {
       void main() {
         vec3 d = normalize(vDir);
         float h = clamp(d.y, -0.2, 1.0);
-        // Warm horizon only toward the sun; elsewhere a cool pale-blue band.
-        vec2 dh = normalize(d.xz + 1e-5), sh = normalize(uSunDir.xz);
-        float towardSun = pow(max(dot(dh, sh), 0.0), 3.0);
-        vec3 horizon = mix(vec3(0.80, 0.87, 0.95), uHorizon, towardSun);
-        vec3 col = mix(horizon, uZenith, pow(max(h, 0.0), 0.45));
-        col = mix(col, uHaze, smoothstep(0.08, -0.12, h));
+        // Pale blue dome that warms to cream around the low sun (golden hour, not sunset).
         float sd = max(dot(d, uSunDir), 0.0);
-        // High cirrus / alto streaks projected on a dome: wind-stretched, lit gold toward the sun.
+        vec2 dh = normalize(d.xz + 1e-5), sh = normalize(uSunDir.xz);
+        float towardSun = pow(max(dot(dh, sh), 0.0), 4.0);
+        vec3 horizon = mix(vec3(0.46, 0.66, 1.0), uHorizon, towardSun * 0.8);
+        vec3 col = mix(horizon, uZenith, pow(max(h, 0.0), 0.5));
+        col = mix(col, uHorizon * 1.15, pow(sd, 7.0) * 0.7);
+        col = mix(col, uHaze, smoothstep(0.06, -0.10, h));
+        // High cirrus streaks projected on a dome: wind-stretched, lit cream toward the sun.
         if (d.y > 0.01) {
           vec2 cp = d.xz / (d.y + 0.12) * vec2(0.9, 2.6);
-          float c = smoothstep(0.52, 0.82, fbm(cp * 1.3 + vec2(7.0, 2.0)));
+          float c = smoothstep(0.50, 0.85, fbm(cp * 1.3 + vec2(7.0, 2.0)));
           c *= smoothstep(0.01, 0.12, d.y) * (1.0 - smoothstep(0.5, 0.95, d.y) * 0.6);
-          vec3 cloudCol = mix(vec3(0.86, 0.9, 1.0), vec3(1.25, 1.0, 0.78), pow(max(dot(d, uSunDir), 0.0), 3.0));
-          col = mix(col, cloudCol, c * 0.75);
+          vec3 cloudCol = mix(vec3(0.80, 0.86, 0.98), vec3(1.5, 1.25, 0.95), pow(sd, 2.5));
+          col = mix(col, cloudCol, c * 0.6);
         }
-        col += uSun * (pow(sd, 900.0) * 6.0 + pow(sd, 24.0) * 0.45 + pow(sd, 4.0) * 0.12);
+        // HDR sun: a small hard disc (feeds the bloom) inside wide soft scatter.
+        col += uSun * (smoothstep(0.99955, 0.99985, sd) * 30.0 + pow(sd, 350.0) * 2.5 + pow(sd, 40.0) * 0.55 + pow(sd, 7.0) * 0.22);
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   });
@@ -71,6 +74,30 @@ function makeSky(): THREE.Mesh {
   m.frustumCulled = false;
   m.renderOrder = -10;
   return m;
+}
+
+/**
+ * Distance haze that knows where the sun is: blue away from it, warm and bright toward it. It is
+ * mixed in before tone mapping (stock three.js mixes after), so it grades with the rest of the frame
+ * and looks the same with or without the post chain. Patches the shared shader chunks once.
+ */
+let sunFogInstalled = false;
+function installSunFog(): void {
+  if (sunFogInstalled) return;
+  sunFogInstalled = true;
+  const C = THREE.ShaderChunk;
+  const sun = `vec3(${SUN_DIR.x.toFixed(4)}, ${SUN_DIR.y.toFixed(4)}, ${SUN_DIR.z.toFixed(4)})`;
+  C.fog_pars_vertex = C.fog_pars_vertex.replace('varying float vFogDepth;', 'varying float vFogDepth;\n\tvarying vec3 vFogView;');
+  C.fog_vertex = C.fog_vertex.replace('vFogDepth = - mvPosition.z;', 'vFogDepth = - mvPosition.z;\n\tvFogView = mvPosition.xyz;');
+  C.fog_pars_fragment = C.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth;\n\tvarying vec3 vFogView;');
+  const fog = C.fog_fragment.replace(
+    'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
+    `float fogSun = max(dot(normalize(vFogView), (viewMatrix * vec4(${sun}, 0.0)).xyz), 0.0);
+	vec3 fogTint = mix(fogColor, vec3(1.0, 0.86, 0.66), pow(fogSun, 5.0) * 0.85);
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint, fogFactor );`,
+  );
+  C.tonemapping_fragment = fog + '\n' + C.tonemapping_fragment;
+  C.fog_fragment = '';
 }
 
 function flareTexture(inner: string, outer: string, size = 128): THREE.CanvasTexture {
@@ -95,9 +122,10 @@ export class Environment {
   private readonly ranges = new THREE.Group();
   private readonly flareAnchor: THREE.PointLight;
 
-  constructor(scene: THREE.Scene, seed: number, shadowMapSize = 2048, private readonly shadowExtent = 45, rangeSegments = 512) {
+  constructor(scene: THREE.Scene, seed: number, shadowMapSize = 2048, private readonly shadowExtent = 45, rangeSegments = 512, lensFlare = true) {
     // Exponential haze reads as aerial perspective: near terrain stays crisp, mid-distance softens.
-    scene.fog = new THREE.FogExp2(PALETTE.haze, 0.0011);
+    installSunFog();
+    scene.fog = new THREE.FogExp2(new THREE.Color(0.40, 0.54, 0.80), 0.00085);
     scene.background = PALETTE.haze;
 
     this.sky = makeSky();
@@ -108,15 +136,15 @@ export class Environment {
       sunDir: SUN_DIR,
       sun: new THREE.Color(1.0, 0.86, 0.68),
       sky: new THREE.Color(0.42, 0.56, 0.86),
-      haze: new THREE.Color(0.56, 0.68, 0.86),
+      haze: new THREE.Color(0.40, 0.54, 0.80),
       hazeWarm: new THREE.Color(1.0, 0.86, 0.66),
     }));
     scene.add(this.ranges);
 
     // Cool sky fill from above, warm bounce from the snow: gives long blue shadows.
-    scene.add(new THREE.HemisphereLight(0x9dbcf0, 0xd9d2c8, 1.0));
+    scene.add(new THREE.HemisphereLight(0xa6c3f2, 0xcfd9ea, 0.95));
 
-    this.sun = new THREE.DirectionalLight(PALETTE.sun, 2.8);
+    this.sun = new THREE.DirectionalLight(0xffe6c4, 3.1);
     this.sun.castShadow = true;
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -shadowExtent;
@@ -131,12 +159,12 @@ export class Environment {
     // Lens flare anchored far along the sun direction.
     this.flareAnchor = new THREE.PointLight(0xffffff, 0, 0);
     const flare = new Lensflare();
-    flare.addElement(new LensflareElement(flareTexture('rgba(255,240,215,1)', 'rgba(255,200,140,0)'), 420, 0, PALETTE.sun));
+    flare.addElement(new LensflareElement(flareTexture('rgba(255,240,215,1)', 'rgba(255,200,140,0)'), 230, 0, new THREE.Color(0.55, 0.46, 0.34)));
     const ring = flareTexture('rgba(120,255,240,0.35)', 'rgba(120,200,255,0)', 64);
     flare.addElement(new LensflareElement(ring, 50, 0.45, new THREE.Color(0.35, 0.6, 0.6)));
     flare.addElement(new LensflareElement(ring, 70, 0.7, new THREE.Color(0.5, 0.35, 0.6)));
     flare.addElement(new LensflareElement(ring, 30, 0.95, new THREE.Color(0.35, 0.6, 0.6)));
-    this.flareAnchor.add(flare);
+    if (lensFlare) this.flareAnchor.add(flare);
     scene.add(this.flareAnchor);
   }
 
