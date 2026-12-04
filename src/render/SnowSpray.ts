@@ -1,0 +1,126 @@
+import * as THREE from 'three';
+import { SUN_DIR } from './Environment';
+
+/**
+ * Snow thrown off the board: a fixed pool of soft sprites in one Points draw call, simulated on
+ * the CPU (a few hundred particles). Carves throw a sheet off the edge; landings puff a ring.
+ */
+export class SnowSpray {
+  readonly points: THREE.Points;
+  private readonly pos: Float32Array;
+  private readonly vel: Float32Array;
+  private readonly life: Float32Array;
+  private readonly size: Float32Array;
+  private readonly posAttr: THREE.BufferAttribute;
+  private readonly lifeAttr: THREE.BufferAttribute;
+  private next = 0;
+  private carry = 0;
+
+  constructor(scene: THREE.Scene, private readonly cap: number) {
+    this.pos = new Float32Array(cap * 3);
+    this.vel = new Float32Array(cap * 3);
+    this.life = new Float32Array(cap);
+    this.size = new Float32Array(cap);
+    const g = new THREE.BufferGeometry();
+    this.posAttr = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.lifeAttr = new THREE.BufferAttribute(this.life, 1).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', this.posAttr);
+    g.setAttribute('aLife', this.lifeAttr);
+    g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { uSunDir: { value: SUN_DIR } },
+      vertexShader: /* glsl */ `
+        attribute float aLife, aSize;
+        uniform vec3 uSunDir;
+        varying float vA;
+        varying vec3 vTint;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float grow = 1.0 + (1.0 - aLife) * 2.5;
+          gl_PointSize = aLife > 0.0 ? clamp(aSize * grow * projectionMatrix[1][1] * 300.0 / max(-mv.z, 0.1), 1.0, 64.0) : 0.0;
+          vA = aLife * aLife;
+          float back = pow(max(dot(normalize(position - cameraPosition), uSunDir), 0.0), 4.0);
+          vTint = mix(vec3(0.9, 0.95, 1.05), vec3(1.5, 1.3, 1.05), back);
+        }`,
+      fragmentShader: /* glsl */ `
+        varying float vA;
+        varying vec3 vTint;
+        void main() {
+          float r = length(gl_PointCoord - 0.5);
+          float a = smoothstep(0.5, 0.0, r) * vA * 0.7;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(vTint, a);
+        }`,
+    });
+    this.points = new THREE.Points(g, mat);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 4;
+    scene.add(this.points);
+  }
+
+  private spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number): void {
+    const i = this.next;
+    this.next = (this.next + 1) % this.cap;
+    this.pos.set([x, y, z], i * 3);
+    this.vel.set([vx, vy, vz], i * 3);
+    this.life[i] = 1;
+    this.size[i] = size;
+  }
+
+  /**
+   * Carve spray. `out` points away from the turn (the side the snow is thrown to), `fwd` along
+   * travel; strength 0..1 scales with edge angle and speed.
+   */
+  carve(at: THREE.Vector3, out: THREE.Vector3, fwd: THREE.Vector3, speed: number, strength: number, dt: number): void {
+    this.carry += strength * 260 * dt;
+    while (this.carry >= 1) {
+      this.carry -= 1;
+      const along = (Math.random() - 0.5) * 1.2;
+      const s = 1.5 + Math.random() * 2.5 + speed * 0.12;
+      this.spawn(
+        at.x + fwd.x * along, at.y + 0.05, at.z + fwd.z * along,
+        out.x * s + fwd.x * speed * 0.35, 1.2 + Math.random() * 2.2 * strength, out.z * s + fwd.z * speed * 0.35,
+        0.05 + Math.random() * 0.08,
+      );
+    }
+  }
+
+  /** Landing puff: a ring of snow kicked out from under the board, bigger on harder impacts. */
+  land(at: THREE.Vector3, impact: number): void {
+    const n = Math.min(80, 20 + impact * 8);
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 1 + Math.random() * (1.5 + impact * 0.4);
+      this.spawn(at.x, at.y + 0.05, at.z, Math.cos(a) * s, 0.8 + Math.random() * 1.5, Math.sin(a) * s, 0.08 + Math.random() * 0.1);
+    }
+  }
+
+  /** Floating-origin re-centre. */
+  shift(dx: number, dy: number, dz: number): void {
+    for (let i = 0; i < this.cap; i++) {
+      this.pos[i * 3] = this.pos[i * 3]! - dx;
+      this.pos[i * 3 + 1] = this.pos[i * 3 + 1]! - dy;
+      this.pos[i * 3 + 2] = this.pos[i * 3 + 2]! - dz;
+    }
+  }
+
+  update(dt: number): void {
+    const drag = Math.exp(-2.2 * dt);
+    for (let i = 0; i < this.cap; i++) {
+      if (this.life[i]! <= 0) continue;
+      this.life[i] = Math.max(0, this.life[i]! - dt * 1.4);
+      const k = i * 3;
+      this.vel[k] = this.vel[k]! * drag;
+      this.vel[k + 1] = this.vel[k + 1]! * drag - 6 * dt;
+      this.vel[k + 2] = this.vel[k + 2]! * drag;
+      this.pos[k] = this.pos[k]! + this.vel[k]! * dt;
+      this.pos[k + 1] = this.pos[k + 1]! + this.vel[k + 1]! * dt;
+      this.pos[k + 2] = this.pos[k + 2]! + this.vel[k + 2]! * dt;
+    }
+    this.posAttr.needsUpdate = true;
+    this.lifeAttr.needsUpdate = true;
+  }
+}

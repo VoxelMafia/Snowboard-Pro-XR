@@ -111,6 +111,11 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
           outgoingLight *= mix(vec3(0.84, 0.93, 1.14), vec3(1.0), sunlit);
           float fres = pow(1.0 - max(dot(Nw, V), 0.0), 4.0);
           outgoingLight += vec3(0.05, 0.09, 0.14) * fres * (1.0 - 0.5 * sunlit);
+          // Wind: the prevailing wind blows from +x. Windward faces are scoured to hard, glazed snow
+          // (cooler, a sheen at grazing angles); lee faces hold soft wind-loaded powder.
+          float windward = smoothstep(0.05, 0.35, dot(Nw.xz, vec2(1.0, 0.15))) * (1.0 - vPiste);
+          outgoingLight *= mix(vec3(1.0), vec3(0.93, 0.97, 1.04), windward);
+          outgoingLight += vec3(0.10, 0.12, 0.14) * windward * pow(1.0 - max(dot(Nw, V), 0.0), 3.0) * sunlit;
           // Glints: ~6 cm cells, a few percent hold a randomly tilted ice facet.
           vec3 cell = floor(vSnowWorld * 16.0);
           vec3 h = snowHash3(cell);

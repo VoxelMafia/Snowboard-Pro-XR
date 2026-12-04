@@ -10,6 +10,7 @@ import { SnowboardPhysics } from './physics/SnowboardPhysics';
 import { Environment } from './render/Environment';
 import { setSnowDetail } from './render/SnowMaterial';
 import { Snowfall } from './render/Snowfall';
+import { SnowSpray } from './render/SnowSpray';
 import { FirstPersonRig } from './render/FirstPersonRig';
 import { RailRenderer } from './render/RailRenderer';
 import { TerrainRenderer } from './render/TerrainRenderer';
@@ -61,6 +62,8 @@ const camera = new THREE.PerspectiveCamera(78, innerWidth / innerHeight, 0.05, 6
 const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments);
 setSnowDetail(quality.name === 'desktop');
 const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 5000 : 1200);
+const spray = new SnowSpray(scene, quality.name === 'desktop' ? 700 : 250);
+let pendingLand = 0;
 const terrainView = new TerrainRenderer(terrain, features, {
   seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees,
 });
@@ -142,6 +145,7 @@ function startRun(): void {
 // One life: any bail (caught edge, hard or sideways landing, falling off a rail) ends the run.
 bus.on('bail', () => { comfort.endRun(); loop.endRun('bail'); });
 bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); });
+bus.on('land', (e) => { pendingLand = Math.max(pendingLand, 1 + e.impactSpeed); });
 
 const loop = new GameLoop({
   step: (dt) => {
@@ -190,6 +194,7 @@ function renderFrame(alpha: number): void {
     const nx = Math.round(s.position.x), ny = Math.round(s.position.y), nz = Math.round(s.position.z);
     trailToe.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     trailHeel.shift(nx - origin.x, ny - origin.y, nz - origin.z);
+    spray.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     lastTrail.x -= nx - origin.x; lastTrail.y -= ny - origin.y; lastTrail.z -= nz - origin.z;
     origin.set(nx, ny, nz);
     terrainView.setOrigin(origin);
@@ -230,6 +235,19 @@ function renderFrame(alpha: number): void {
     trailHeel.push(trailP, side, glow, now / 1000);
     lastTrail.copy(renderPos);
   }
+  // Snow spray: a sheet off the edge while carving, a puff on landing.
+  if (s.grounded && !runOver) {
+    const speed = s.velocity.length();
+    const edge = Math.abs(s.edgeAngle);
+    const strength = Math.min(1, Math.max(0, edge - 0.15) * 1.6) * Math.min(1, speed / 12);
+    if (strength > 0.02) {
+      side.crossVectors(s.forward, gs.normal).normalize().multiplyScalar(-Math.sign(s.edgeAngle));
+      spray.carve(renderPos, side, s.forward, speed, strength, dt);
+    }
+    if (pendingLand > 0) spray.land(renderPos, pendingLand);
+  }
+  pendingLand = 0;
+  spray.update(dt);
   trailToe.update(now / 1000);
   trailHeel.update(now / 1000);
 

@@ -38,6 +38,12 @@ function makeSky(): THREE.Mesh {
     fragmentShader: /* glsl */ `
       uniform vec3 uZenith, uHorizon, uHaze, uSunDir, uSun;
       varying vec3 vDir;
+      float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float vn(vec2 x) {
+        vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+      }
+      float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int o = 0; o < 5; o++) { s += vn(p) * a; p = p * 2.07 + 3.1; a *= 0.5; } return s; }
       void main() {
         vec3 d = normalize(vDir);
         float h = clamp(d.y, -0.2, 1.0);
@@ -48,6 +54,14 @@ function makeSky(): THREE.Mesh {
         vec3 col = mix(horizon, uZenith, pow(max(h, 0.0), 0.45));
         col = mix(col, uHaze, smoothstep(0.08, -0.12, h));
         float sd = max(dot(d, uSunDir), 0.0);
+        // High cirrus / alto streaks projected on a dome: wind-stretched, lit gold toward the sun.
+        if (d.y > 0.01) {
+          vec2 cp = d.xz / (d.y + 0.12) * vec2(0.9, 2.6);
+          float c = smoothstep(0.52, 0.82, fbm(cp * 1.3 + vec2(7.0, 2.0)));
+          c *= smoothstep(0.01, 0.12, d.y) * (1.0 - smoothstep(0.5, 0.95, d.y) * 0.6);
+          vec3 cloudCol = mix(vec3(0.86, 0.9, 1.0), vec3(1.25, 1.0, 0.78), pow(max(dot(d, uSunDir), 0.0), 3.0));
+          col = mix(col, cloudCol, c * 0.75);
+        }
         col += uSun * (pow(sd, 900.0) * 6.0 + pow(sd, 24.0) * 0.45 + pow(sd, 4.0) * 0.12);
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
