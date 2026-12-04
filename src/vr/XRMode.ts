@@ -127,7 +127,7 @@ export class XRMode {
   }
 
   /** Call every XR frame before the game loop advances. */
-  frame(frame: XRFrame, dt: number): void {
+  frame(frame: XRFrame, dt: number, speed = 0): void {
     this.fpsFrames++;
     this.fpsTime += dt;
     this.fpsWorst = Math.max(this.fpsWorst, dt);
@@ -162,13 +162,14 @@ export class XRMode {
       this.holdFrames++;
       if (body.hips) this.hipFrames++;
       const st = this.calibrator.push(dt, h.x, h.y, h.z, h.fx, h.fz, this.side, body.hips?.y);
-      this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, 'Stand on your board: feet wide, stand tall,\nlook straight ahead over your toes.\nHold still.', this.calibrator.progress);
+      this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, 'Settle into your riding stance and look\nwhere you want your neutral line to go.\nHold still to calibrate.', this.calibrator.progress);
       if (st) {
         // Decide once which signal steers: tracked hips if the headset really delivered them during
         // the hold, otherwise head and hands. Never switched mid-run (the two read differently).
         this.input.useHips = !FORCE_HEAD && this.hipFrames > this.holdFrames * 0.8;
         if (!this.input.useHips) st.hipHeight = st.headHeight * 0.53;
         this.input.stance = st;
+        this.input.calibrateSteering();
         this.phase = 'riding';
         this.panel.hide();
         this.onReady();
@@ -177,7 +178,9 @@ export class XRMode {
     }
     if (this.phase === 'riding') {
       if (this.holding) this.result = null; // a new run has begun (however it was started)
-      this.input.onFrame(dt);
+      this.input.freeLook = this.manager.status.bothTriggersHeld;
+      this.input.autoGrab = this.manager.status.bothTriggersHeld;
+      this.input.onFrame(dt, speed);
       const s = this.safety.update(this.input.mapper.status.drift, this.input.jumping, h, this.manager.boundary);
       if (s.level === 'pause') { this.paused = true; this.okTimer = 0; }
       else if (this.paused) { this.okTimer += dt; if (this.okTimer > 1) this.paused = false; }
@@ -185,7 +188,7 @@ export class XRMode {
       else if (this.result) this.updateResult(dt, h.y, body.left, body.right);
       else if (this.holding) {
         const lead = this.input.stance.side === 'regular' ? 'LEFT' : 'RIGHT';
-        this.panel.show('Ready to drop in', `Lean onto your ${lead} foot to start.\nThen rock onto toes or heels to turn.\nCrouch, then stand up fast, to ollie.`);
+        this.panel.show('Ready to drop in', `Lean onto your ${lead} foot to start.\nTurn head and shoulders to guide a carve;\nlean toes or heels to deepen it. Crouch + stand to ollie.`);
       } else this.panel.hide();
     }
   }
@@ -246,8 +249,10 @@ export class XRMode {
       `granted: body ${st.bodyTracking ? 'yes' : 'no'}  hands ${st.handTracking ? 'yes' : 'no'}  input ${st.inputKind}`,
       `stance ${s.side}  head ${s.headHeight.toFixed(2)}  hips ${s.hipHeight.toFixed(2)}  yaw ${Math.round((s.toeYaw * 180) / Math.PI)}`,
       `edge ${f(inp.latest.edge)}  fore ${f(inp.latest.foreAft)}  crouch ${inp.latest.compression.toFixed(2)}`,
+      `head lead ${f(inp.headSteerAmount)}  (shoulders blended, speed gated)`,
       `drift ${m.drift.toFixed(2)} m  rise ${f(m.rise)} m  safety ${this.safety.state.level}${st.bounded ? '  guardian' : ''}`,
       `assist ${inp.assist.toFixed(2)}  ${this.profile.name}`,
+      `both triggers ${st.bothTriggersHeld ? 'held: free look + edge grab' : 'released'}`,
     ];
     if (this.diagInfo) lines.push(...this.diagInfo());
     return lines;

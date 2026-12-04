@@ -520,7 +520,7 @@ beginSitting();
 let lastXRT = -1;
 renderer.setAnimationLoop((t, frame) => {
   if (frame && xr.active) {
-    xr.frame(frame, lastXRT < 0 ? 1 / 90 : Math.min(0.1, (t - lastXRT) / 1000));
+    xr.frame(frame, lastXRT < 0 ? 1 / 90 : Math.min(0.1, (t - lastXRT) / 1000), physics.speed);
     lastXRT = t;
   }
   loop.frame(t / 1000);
