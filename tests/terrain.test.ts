@@ -11,9 +11,9 @@ const make = (seed: number) => {
 };
 
 describe('SlopeSpline', () => {
-  it('starts near 8 deg and escalates past 30 deg', () => {
+  it('starts near 20 deg and escalates past 30 deg', () => {
     const { spline } = make(1);
-    expect(spline.pitch(0) / DEG).toBeCloseTo(8, 3);
+    expect(spline.pitch(0) / DEG).toBeCloseTo(20, 3);
     expect(spline.pitch(4000) / DEG).toBeGreaterThan(30);
     for (let s = 0; s < 4000; s += 50) expect(spline.y(s + 50)).toBeLessThan(spline.y(s));
   });

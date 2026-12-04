@@ -195,8 +195,8 @@ export class FeaturePlacer implements RailProvider {
    */
   ridge(s: number, l: number): number {
     const w = this.warp(s, l, this.wp);
-    const a = 1 - Math.abs(valueNoise2(this.seed + 75, w[1]! / 120, w[0]! / 560));
-    const b = 1 - Math.abs(valueNoise2(this.seed + 77, w[1]! / 46, w[0]! / 210));
+    const a = 1 - Math.abs(valueNoise2(this.seed + 75, w[1]! / 120, w[0]! / 900));
+    const b = 1 - Math.abs(valueNoise2(this.seed + 77, w[1]! / 46, w[0]! / 340));
     return Math.min(1, Math.max(0, (a * a * 0.75 + b * b * 0.25 - 0.15) / 0.75));
   }
 
@@ -204,7 +204,7 @@ export class FeaturePlacer implements RailProvider {
   private natural(s: number, l: number): number {
     const b = this.bandOf(l);
     const x = Math.abs(l - this.corridorCenter(s, b)) - this.corridorHalf(s);
-    return 0.3 + 0.7 * smooth(x / 35); // a groomer is cut into the slope, banking out over ~35 m
+    return 0.45 + 0.55 * smooth(x / 35); // a groomer is cut into the slope, banking out over ~35 m
   }
 
   /**
@@ -215,7 +215,8 @@ export class FeaturePlacer implements RailProvider {
   mountainRelief(s: number, l: number): number {
     const d = this.difficultyAt(s);
     const nat = this.natural(s, l);
-    const ridge = (this.ridge(s, l) - 0.45) * (5 + 13 * d);
+    // Scale is big from the first metre (the features, not the mountain, carry the difficulty curve).
+    const ridge = (this.ridge(s, l) - 0.45) * (16 + 14 * d);
     // Benches: a gentle sinusoidal step down the fall line, phase-warped across the face.
     const x = s / 230 + 0.35 * valueNoise2(this.seed + 79, s / 600, l / 200);
     // Momentum: a bench may flatten the slope but never tip it uphill (no basins that strand the
@@ -528,12 +529,12 @@ export class FeaturePlacer implements RailProvider {
     switch (f.kind) {
       case 'windLip':
       case 'spine':
-        f.lateral = clampL(this.snapToLandform(f.s + f.length / 2, f.lateral, 1, 14));
+        f.lateral = clampL(this.snapToLandform(f.s + f.length / 2, f.lateral, 1, 40));
         break;
       case 'glade':
       case 'pillows':
       case 'couloir':
-        f.lateral = clampL(this.snapToLandform(f.s + f.length / 2, f.lateral, -1, 14));
+        f.lateral = clampL(this.snapToLandform(f.s + f.length / 2, f.lateral, -1, 24));
         break;
       case 'cliff':
       case 'rockBand': {
@@ -828,7 +829,7 @@ export class FeaturePlacer implements RailProvider {
           if (tl >= bl0 + BAND || this.groomed(ts, tl) > 0.05 || Math.abs(tl - this.corridorCenter(ts, b)) < this.corridorHalf(ts) + 5) continue;
           if (this.inLiftLine(ts, tl)) continue; // cut lift line
           // Trees cluster where they'd grow: sheltered gullies and lee slopes, thin on wind-blasted crests.
-          const shelter = 1.6 * (1 - this.ridge(ts, tl)) ** 1.5;
+          const shelter = 0.4 + 2.2 * (1 - this.ridge(ts, tl)) ** 2;
           let p = (0.03 + 0.1 * d) * shelter * smooth((valueNoise2(this.seed + 61, ts * 0.02, tl * 0.02) + 0.2) * 2);
           for (const g of glades) {
             if (ts > g.s && ts < g.s + g.length && Math.abs(tl - g.lateral) < g.width / 2) p = 0.45 + 0.3 * d;

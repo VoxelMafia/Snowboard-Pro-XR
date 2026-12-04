@@ -58,8 +58,9 @@ describe('5-minute headless soak', () => {
     expect(hint).toBeGreaterThan(3000);
     expect(lands).toBeGreaterThan(10); // gets real air over rollers, whoops and banks
     // The autopilot is a test driver, not a pro: on the open, feature-dense steeps it still bails
-    // roughly every 250 m. This bound catches regressions without pretending it rides clean.
-    expect(bails.length).toBeLessThanOrEqual(25);
+    // roughly every 160-250 m (the run now starts at 20 degrees on full-size landforms). This bound
+    // catches regressions without pretending it rides clean.
+    expect(bails.length).toBeLessThanOrEqual(30);
     expect(maxLat).toBeLessThan(features.rideHalf + 15); // the autopilot stays on its band's groomer
     expect(maxChunks).toBeLessThan(8);
   });

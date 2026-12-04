@@ -36,7 +36,7 @@ export class SlopeSpline {
   constructor(opts: SlopeSplineOptions) {
     this.ds = opts.ds ?? 1;
     this.rng = new Rng(opts.seed).fork(0x51);
-    this.start = (opts.startPitchDeg ?? 8) * DEG;
+    this.start = (opts.startPitchDeg ?? 20) * DEG; // drop in on a real pitch, not a bunny slope
     this.esc = opts.escalationLength ?? 3000;
     this.max = (opts.maxPitchDeg ?? 34) * DEG;
     const cap = 1024;
