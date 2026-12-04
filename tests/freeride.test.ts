@@ -165,7 +165,7 @@ describe('level design: lines, pacing, sightlines', () => {
       const kinds = fp.section(k).filter((f) => !f.stash).map((f) => f.kind);
       expect(fp.section(k).filter((f) => !f.stash && !f.set).length).toBeLessThanOrEqual(2);
       // The park's breather zone is flow only: rollers, lazy banks and side hits.
-      for (const f of fp.section(k)) if (f.set) expect(['roller', 'berm', 'sideHit']).toContain(f.kind);
+      for (const f of fp.section(k)) if (f.set) expect(['roller', 'berm', 'sideHit', 'box']).toContain(f.kind);
       for (const x of ['cliff', 'rockBand', 'couloir', 'stepDown', 'rail']) expect(kinds).not.toContain(x);
     }
   });

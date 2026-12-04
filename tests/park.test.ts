@@ -178,3 +178,25 @@ describe("if you can't see it, you can't hit it", () => {
     }
   });
 });
+
+describe('second pass: jibs on the piste, natural kickers in the freeride', () => {
+  const { fp } = world(9);
+  it('boxes sit just inside the blue piste edge, rails on the red; kickers ride the freeride lines', () => {
+    let boxes = 0, rails = 0, kickers = 0;
+    for (let k = 3; k < 24; k++) {
+      for (const f of fp.section(k, 0)) {
+        if (!f.set) continue;
+        const cc = fp.corridorCenter(f.s + f.length / 2, 0);
+        if (f.kind === 'box' && Math.abs(f.lateral - cc) < fp.corridorHalf(f.s)) boxes++;
+        if (f.kind === 'roller' && f.width === 6) {
+          kickers++;
+          expect(fp.groomed(f.s + 6, f.lateral)).toBeLessThan(0.5);
+        }
+      }
+      for (const f of fp.section(k, 1)) if (f.set && f.kind === 'rail' && Math.abs(f.lateral - fp.corridorCenter(f.s + f.length / 2, 1)) < fp.corridorHalf(f.s)) rails++;
+    }
+    expect(boxes).toBeGreaterThan(15);
+    expect(rails).toBeGreaterThan(8);
+    expect(kickers).toBeGreaterThan(25);
+  });
+});

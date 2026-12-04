@@ -68,6 +68,30 @@ export function designSection(fp: FeaturePlacer, k: number, b: number): ParkPlan
     f.width = 7;
     f.lateral = fp.corridorCenter(f.s + 8, b) + sd * (fp.corridorHalf(f.s + 8) + 3);
     plan.hits.push(f);
+    // Across the piste from every other hit, a jib just inside the edge: a box on blues and in
+    // breathers, a rail on reds and blacks.
+    if (i % 2 === 0) {
+      const isRail = g > 0 && !breather && k >= 3;
+      const j = mk(isRail ? 'rail' : 'box', f.s + 26, 0);
+      j.length = isRail ? 8 + 3 * g + 4 * d : 8 + 4 * rnd(60 + i);
+      j.width = 1.2;
+      j.topStart = isRail ? 0.4 : 0.3;
+      j.topEnd = isRail ? 0.4 + 0.4 * rnd(70 + i) * g : 0.3;
+      j.lateral = fp.corridorCenter(j.s + j.length / 2, b) - sd * (fp.corridorHalf(j.s) - 1.5);
+      plan.hits.push(j);
+    }
+  }
+  // Natural kickers: snow-covered bumps down both freeride lines, to pop off into the powder.
+  for (const lane of [-1, 1]) {
+    for (let i = 0; i < 2; i++) {
+      const s = s0 + 50 + i * 115 + rnd(80 + lane + i * 3) * 30;
+      if (fp.laneMerge(s, lane, b) > 0.5) continue; // the line has rejoined the piste here
+      const f = mk('roller', s, fp.laneCenter(s + 6, lane, b));
+      f.height = (1.2 + 0.8 * rnd(90 + lane + i * 3)) * (1 + 0.6 * d) * (breather ? 0.7 : 1);
+      f.length = 12;
+      f.width = 6;
+      plan.hits.push(f);
+    }
   }
 
   const zone = zoneOf(fp, k, b);
