@@ -262,8 +262,8 @@ describe('FeaturePlacer layout', () => {
       }
     }
     expect([...kinds].sort()).toEqual([
-      'bank', 'box', 'cliff', 'couloir', 'glade', 'pillows', 'rail', 'rockBand', 'roller', 'sideHit', 'spine',
-      'stepDown', 'tabletop', 'whoops', 'windLip',
+      'bank', 'berm', 'box', 'catTrack', 'cliff', 'couloir', 'glade', 'halfpipe', 'hip', 'pillows', 'quarter', 'rail', 'rockBand',
+      'roller', 'sideHit', 'spine', 'stepDown', 'stepUp', 'tabletop', 'whoops', 'windLip',
     ]);
     const avg = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
     expect(avg(late)).toBeGreaterThan(avg(early) * 1.35);

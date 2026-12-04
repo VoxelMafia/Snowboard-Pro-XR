@@ -39,7 +39,7 @@ export class Autopilot implements InputSource {
     const half = this.features.corridorHalf(look);
     let lane = cc;
     for (const f of this.features.featuresIn(s - 5, s + 70, this.ahead, cc, cc)) {
-      if (f.kind === 'roller' || f.kind === 'whoops' || f.kind === 'bank' || f.kind === 'glade') continue; // ride it
+      if (f.kind === 'roller' || f.kind === 'whoops' || f.kind === 'bank' || f.kind === 'glade' || f.kind === 'catTrack') continue; // ride it
       const gap = f.width / 2 + 4;
       if (Math.abs(f.lateral - cc) < gap + half) {
         // Pass on whichever side of the build leaves more groomer.
@@ -48,6 +48,16 @@ export class Autopilot implements InputSource {
       }
     }
     return lane;
+  }
+
+  /** True if a build sits in the rider's own line (within its width plus a turn's margin) over [s0, s1]. */
+  private inLine(s0: number, s1: number): boolean {
+    if (!this.features) return false;
+    const l = this.loc[1]!;
+    for (const f of this.features.featuresIn(s0, s1, this.ahead, l, l)) {
+      if (f.kind !== 'glade' && Math.abs(f.lateral - l) < f.width / 2 + 12) return true;
+    }
+    return false;
   }
 
   sample(dt: number, out: RiderInputState): void {
@@ -82,9 +92,9 @@ export class Autopilot implements InputSource {
     this.spline.project(s.position.x, s.position.z, this.hint, this.loc);
     this.hint = Math.max(0, this.loc[0]!);
     // (Wind-up released at a take-off becomes a spin, so never pivot-check with terrain just ahead.)
-    const clear = !this.features || this.features.featuresIn(this.hint - 2, this.hint + 22, this.ahead, this.loc[1]!, this.loc[1]!).length === 0;
+    const clear = !this.inLine(this.hint - 2, this.hint + 22);
     // Arrive at features at cruising speed: start checking earlier when one is coming up.
-    const soon = !!this.features && this.features.featuresIn(this.hint + 22, this.hint + 110, this.ahead, this.loc[1]!, this.loc[1]!).length > 0;
+    const soon = this.inLine(this.hint + 22, this.hint + 110);
     if (this.mode === 'carve' && clear && p.speed > this.targetSpeed * (soon ? 1.0 : 1.25)) {
       this.mode = 'check';
       this.modeTime = 0;

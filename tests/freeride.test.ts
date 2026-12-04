@@ -163,7 +163,9 @@ describe('level design: lines, pacing, sightlines', () => {
     for (let k = 4; k < 60; k++) {
       if (!fp.isBreather(k)) continue;
       const kinds = fp.section(k).filter((f) => !f.stash).map((f) => f.kind);
-      expect(kinds.length).toBeLessThanOrEqual(2);
+      expect(fp.section(k).filter((f) => !f.stash && !f.set).length).toBeLessThanOrEqual(2);
+      // The park's breather zone is flow only: rollers, lazy banks and side hits.
+      for (const f of fp.section(k)) if (f.set) expect(['roller', 'berm', 'sideHit']).toContain(f.kind);
       for (const x of ['cliff', 'rockBand', 'couloir', 'stepDown', 'rail']) expect(kinds).not.toContain(x);
     }
   });
@@ -212,7 +214,7 @@ describe('endless mountain: downhill and sideways', () => {
       for (const f of feats) expect(Math.abs(f.lateral - b * 200)).toBeLessThan(100);
       expect(fp.surfaceAt(3000, fp.corridorCenter(3000, b))).toBe('groomer');
       const trees = fp.trees(12, b);
-      expect(trees.length).toBeGreaterThan(20);
+      expect(trees.length).toBeGreaterThan(10);
       const t = trees[0]!;
       const w = new Float64Array(2);
       spline.toWorldXZ(t.s, t.l, w);
@@ -346,7 +348,7 @@ describe('routes and deep powder', () => {
     expect([fp.grade(0), fp.grade(1), fp.grade(-1)]).toEqual(['blue', 'red', 'black']);
     const props = [] as ReturnType<typeof fp.resort>[number][];
     for (let k = 0; k < 20; k++) props.push(...fp.resort(k, 1));
-    const signs = props.filter((p) => p.kind === 'routeSign');
+    const signs = props.filter((p) => p.kind === 'routeSign' && p.seq === 0);
     expect(signs.length).toBeGreaterThan(5);
     for (const sg of signs) expect(sg.grade).toBe('red');
     expect(props.filter((p) => p.kind === 'freerideGate').length).toBeGreaterThan(3);

@@ -43,6 +43,8 @@ interface Slot {
   pos: Float32Array;
   uv: Float32Array;
   piste: Float32Array;
+  /** 0 = snow holds, 1 = bare rock (too steep); the snow shader draws granite there. */
+  rock: Float32Array;
   color: Float32Array;
 }
 
@@ -140,18 +142,19 @@ export class TerrainRenderer {
     const nv = this.ns * this.nl;
     for (let n = 0; n < count; n++) {
       const g = new THREE.BufferGeometry();
-      const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), piste = new Float32Array(nv), color = new Float32Array(nv * 3);
+      const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), piste = new Float32Array(nv), color = new Float32Array(nv * 3), rock = new Float32Array(nv);
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
       g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       g.setAttribute('aPiste', new THREE.BufferAttribute(piste, 1));
+      g.setAttribute('aRock', new THREE.BufferAttribute(rock, 1));
       g.setAttribute('color', new THREE.BufferAttribute(color, 3));
       g.setIndex(index);
       const mesh = new THREE.Mesh(g, mat);
       mesh.receiveShadow = true;
       mesh.visible = false;
       this.group.add(mesh);
-      this.slots.push({ mesh, index: -1, li: 0, pos, uv, piste, color, treeMats: new Float32Array(this.treeCap * 16), treeN: 0, rockMats: new Float32Array(ROCK_CAP * 16), rockN: 0 });
+      this.slots.push({ mesh, index: -1, li: 0, pos, uv, piste, color, rock, treeMats: new Float32Array(this.treeCap * 16), treeN: 0, rockMats: new Float32Array(ROCK_CAP * 16), rockN: 0 });
     }
 
     this.trees = new THREE.InstancedMesh(
@@ -174,7 +177,7 @@ export class TerrainRenderer {
     this.treesFar.frustumCulled = false;
     this.treesFar.count = 0;
     this.group.add(this.treesFar);
-    const rockMat = addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }), 0.2, 'rock');
+    const rockMat = addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }), 0.5, 'rock');
     const rockPool = ROCK_CAP * count;
     this.rocks = new THREE.InstancedMesh(boulderGeometry(3), rockMat, rockPool);
     this.rocksFar = new THREE.InstancedMesh(boulderGeometry(3, 'far'), rockMat, rockPool);
@@ -267,6 +270,13 @@ export class TerrainRenderer {
         slot.color[k * 3] = tint - off * 0.04;
         slot.color[k * 3 + 1] = tint - off * 0.02;
         slot.color[k * 3 + 2] = tint;
+        // Park dye: blue shaper's lines on lips, berm tops and copings.
+        const dye = this.features ? this.features.paintAt(s, l) : 0;
+        if (dye > 0) {
+          slot.color[k * 3] = tint * (1 - 0.88 * dye);
+          slot.color[k * 3 + 1] = tint * (1 - 0.6 * dye);
+          slot.color[k * 3 + 2] = tint * (1 - 0.05 * dye);
+        }
       }
     }
     const g = slot.mesh.geometry;
@@ -285,15 +295,11 @@ export class TerrainRenderer {
       col[k * 3 + 1] = col[k * 3 + 1]! * (0.82 + 0.18 * sm);
       // Snow can't hold on faces steeper than ~40 degrees: cliffs, rock bands and couloir walls show rock.
       const ny = nrm.getY(k);
-      const rock = Math.min(1, Math.max(0, (0.8 - ny) / 0.12));
-      if (rock > 0) {
-        const rk = rock * rock * (3 - 2 * rock);
-        col[k * 3] = col[k * 3]! + (0.27 - col[k * 3]!) * rk;
-        col[k * 3 + 1] = col[k * 3 + 1]! + (0.27 - col[k * 3 + 1]!) * rk;
-        col[k * 3 + 2] = col[k * 3 + 2]! + (0.31 - col[k * 3 + 2]!) * rk;
-      }
+      // (Shaped park snow is packed: berms, pipe walls and lips stay white however steep.)
+      slot.rock[k] = Math.min(1, Math.max(0, (0.84 - ny) / 0.16)) * (1 - slot.piste[k]!);
     }
     g.getAttribute('color').needsUpdate = true;
+    g.getAttribute('aRock').needsUpdate = true;
     g.computeBoundingSphere();
     slot.index = index;
     slot.li = li;

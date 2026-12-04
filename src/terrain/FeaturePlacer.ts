@@ -3,8 +3,10 @@ import { hash2, valueNoise2 } from '../core/Rng';
 import { makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
+import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
 
-export type ParkKind = 'roller' | 'whoops' | 'bank' | 'sideHit' | 'tabletop' | 'stepDown' | 'box' | 'rail';
+export type ParkKind = 'roller' | 'whoops' | 'bank' | 'sideHit' | 'tabletop' | 'stepDown' | 'box' | 'rail'
+  | 'berm' | 'stepUp' | 'hip' | 'quarter' | 'halfpipe' | 'catTrack';
 export type FreerideKind = 'cliff' | 'rockBand' | 'pillows' | 'spine' | 'windLip' | 'couloir' | 'glade';
 export type FeatureKind = ParkKind | FreerideKind;
 
@@ -41,6 +43,8 @@ export interface Feature {
   huge: boolean;
   /** Hidden stash: tucked in a clearing inside a glade, worth double to whoever finds it. */
   stash?: boolean;
+  /** Part of a designed park zone (ParkDesigner), not a scattered one-off. */
+  set?: boolean;
 }
 
 /**
@@ -50,7 +54,7 @@ export interface Feature {
  */
 export interface ResortProp {
   kind: 'liftTower' | 'pisteMarker' | 'fence' | 'hut' | 'routeSign' | 'trailMap' | 'freerideGate';
-  /** Route signs: the piste grade. */
+  /** Route signs: the piste grade (seq 0), or in the park (seq 1) the zone's grade or a jump line's size. */
   grade?: 'blue' | 'red' | 'black';
   s: number;
   l: number;
@@ -93,7 +97,7 @@ const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 
 /** 0 -> 1 -> 0 window over [0, len] with soft shoulders of length `edge`. */
 const window1 = (u: number, len: number, edge: number): number => smooth(u / edge) * smooth((len - u) / edge);
 
-const PARK: ReadonlySet<FeatureKind> = new Set(['roller', 'whoops', 'bank', 'sideHit', 'tabletop', 'stepDown', 'box', 'rail']);
+const PARK: ReadonlySet<FeatureKind> = new Set(['roller', 'whoops', 'bank', 'sideHit', 'tabletop', 'stepDown', 'box', 'rail', 'berm', 'stepUp', 'hip', 'quarter', 'halfpipe', 'catTrack']);
 /** Features that fall away out of sight: the approach to them must stay clear so the rider can read them. */
 const BLIND: ReadonlySet<FeatureKind> = new Set(['cliff', 'rockBand', 'stepDown', 'windLip']);
 
@@ -160,6 +164,43 @@ export class FeaturePlacer implements RailProvider {
     return k * 65536 + (b + 32768);
   }
 
+  /** Deterministic 32-bit hash for band b (for designers that lay out a band's content). */
+  bandRand(b: number, n: number): number {
+    return hash2(this.bandSeed(b) ^ 0x9a4c, n) >>> 0;
+  }
+
+  bandCenter(b: number): number {
+    return b * BAND;
+  }
+
+  /** Base slope pitch at s, radians (a typical 20 degrees before the terrain is attached). */
+  pitchAt(s: number): number {
+    return this.spline ? this.spline.pitch(s) : 0.35;
+  }
+
+  // --- Terrain park ----------------------------------------------------------------------------
+
+  /**
+   * Lateral centre of band b's park lane: a straight groomed run beside the wandering piste, on
+   * the side away from the lift. The piste swings over to touch it and away again, so the park
+   * is always a traverse away and never in the way.
+   */
+  parkLateral(b: number): number {
+    const liftSide = Math.sign(this.liftLateral(b) - b * BAND) || 1;
+    return b * BAND - liftSide * 74;
+  }
+
+  /** 1 on band b's park lane (it opens below the summit face), 0 off it; soft 4 m edge. */
+  parkLane(s: number, l: number, b = this.bandOf(l)): number {
+    const on = smooth((s - (PARK_START_K * this.sectionLength - 30)) / 30);
+    return on <= 0 ? 0 : on * smooth((PARK_HALF + 2 - Math.abs(l - this.parkLateral(b))) / 4);
+  }
+
+  /** The themed park zone of section k in band b (null above the park). */
+  zone(k: number, b = 0): ZoneKind | null {
+    return zoneOf(this, k, b);
+  }
+
   // --- Course shape --------------------------------------------------------------------------
 
   /** Difficulty 0..1 at section k (reaches 1 around 7.8 km). */
@@ -184,7 +225,8 @@ export class FeaturePlacer implements RailProvider {
 
   /** 1 on the groomed corridor, 0 in ungroomed freeride (soft 4 m edge). */
   groomed(s: number, l: number): number {
-    return smooth((this.corridorHalf(s) + 2 - Math.abs(l - this.corridorCenter(s, this.bandOf(l)))) / 4);
+    const b = this.bandOf(l);
+    return Math.max(smooth((this.corridorHalf(s) + 2 - Math.abs(l - this.corridorCenter(s, b))) / 4), this.parkLane(s, l, b));
   }
 
   /**
@@ -197,10 +239,11 @@ export class FeaturePlacer implements RailProvider {
     const r = this.ridge(s, l);
     const n = valueNoise2(this.seed + 41, s * 0.025, l * 0.025);
     const m = valueNoise2(this.seed + 43, s * 0.07, l * 0.07);
-    if (r > 0.82 && n < -0.2 + 0.4 * d) return 'ice'; // scoured crests, more of them higher up the danger scale
-    if (r > 0.7 || m > 0.6) return 'windcrust';
-    if (r < 0.35) return 'powder'; // wind-loaded gullies and lee
-    return n > 0.25 ? 'crud' : 'powder';
+    // Deep winter: powder is the rule. Only the most exposed crests are scoured, and crud is patchy.
+    if (r > 0.88 && n < -0.25 + 0.35 * d) return 'ice';
+    if (r > 0.82 || m > 0.74) return 'windcrust';
+    if (r < 0.55) return 'powder'; // wind-loaded gullies, lee slopes and open faces
+    return n > 0.45 ? 'crud' : 'powder';
   }
 
   /** Piste grade of band b's groomer: blue from the summit, red and black either side, mixed beyond. */
@@ -213,13 +256,14 @@ export class FeaturePlacer implements RailProvider {
 
   /**
    * Loose snow depth in metres. Groomers are packed; off-piste the wind strips crests and loads
-   * gullies and lee slopes, so the deepest powder (up to ~1.8 m) sits in the sheltered ground.
+   * gullies and lee slopes, so the deepest powder (up to ~2.9 m) sits in the sheltered ground.
+   * Mid-winter base: even the crests keep half a metre.
    */
   snowDepth(s: number, l: number): number {
     const g = this.groomed(s, l);
     const r = this.ridge(s, l);
     const drift = 0.5 + 0.5 * valueNoise2(this.seed + 97, s * 0.03, l * 0.03);
-    const off = 0.15 + 1.4 * (1 - r) ** 1.5 + 0.3 * drift;
+    const off = 0.5 + 1.9 * (1 - r) ** 1.3 + 0.5 * drift;
     return g * 0.04 + (1 - g) * off;
   }
 
@@ -248,7 +292,12 @@ export class FeaturePlacer implements RailProvider {
   /** How much of the landform relief survives here: pistes are smoothed, freeride is raw. */
   private natural(s: number, l: number): number {
     const b = this.bandOf(l);
-    const x = Math.abs(l - this.corridorCenter(s, b)) - this.corridorHalf(s);
+    let x = Math.abs(l - this.corridorCenter(s, b)) - this.corridorHalf(s);
+    // The park lane is cut and shaped like a piste (fading in where it opens below the summit face).
+    if (s > PARK_START_K * this.sectionLength - 90) {
+      const px = Math.abs(l - this.parkLateral(b)) - PARK_HALF + 35 * (1 - smooth((s - (PARK_START_K * this.sectionLength - 90)) / 90));
+      if (px < x) x = px;
+    }
     return 0.45 + 0.55 * smooth(x / 35); // a groomer is cut into the slope, banking out over ~35 m
   }
 
@@ -365,9 +414,14 @@ export class FeaturePlacer implements RailProvider {
     let list = this.cache.get(key);
     if (list) return list;
     list = [];
+    // The designed park goes in first (cat track, then the zone down the park lane); scattered
+    // features fill in around it, and piste-edge side hits take whatever room is left.
+    const plan = designSection(this, k, b);
+    list.push(...plan.fixed);
+    for (const f of plan.zone) if (!plan.fixed.some((g) => this.overlaps(f, g))) list.push(f);
     if (k >= 1) {
       const d = this.difficulty(k);
-      const slots = this.isBreather(k) ? 2 : 3 + Math.floor(3 * d);
+      const slots = this.isBreather(k) ? 2 : 4 + Math.floor(3 * d);
       for (let slot = 0; slot < slots; slot++) {
         // If the line is taken (or a drop's approach would be blind), try the other line.
         for (const flip of [false, true]) {
@@ -376,9 +430,10 @@ export class FeaturePlacer implements RailProvider {
         }
       }
     }
-    // Discovery: about half the glades hide a stash in a clearing at their heart.
+    for (const f of plan.hits) if (!list.some((g) => this.overlaps(f, g))) list.push(f);
+    // Discovery: most glades hide a stash in a clearing at their heart.
     for (const g of list.slice()) {
-      if (g.kind !== 'glade' || (hash2(this.bandSeed(b) ^ 0x57a5, g.id) & 255) > 128) continue;
+      if (g.kind !== 'glade' || (hash2(this.bandSeed(b) ^ 0x57a5, g.id) & 255) > 200) continue;
       const stash = this.makeStash(g, k);
       if (!list.some((o) => this.overlaps(stash, o))) list.push(stash);
     }
@@ -414,7 +469,7 @@ export class FeaturePlacer implements RailProvider {
       ['box', 1.4 - 0.8 * d],
       ['rail', k >= 3 ? 0.4 + (end ? 2 : 1.2 * d) : 0],
       ['glade', 1.2 + 1.2 * d],
-      ['pillows', 0.6 + 1.2 * d],
+      ['pillows', 1.2 + 1.4 * d],
       ['windLip', 0.8 + 0.6 * d],
       ['spine', k >= 2 ? 0.3 + 1.2 * d : 0],
       ['cliff', k >= 2 ? 0.3 + 1.8 * d : 0],
@@ -562,6 +617,12 @@ export class FeaturePlacer implements RailProvider {
         f.lateral = freeLat;
         break;
     }
+    if (kind === 'rockBand') {
+      // A rock band stops short of the park lane.
+      const ps = Math.sign(this.parkLateral(b) - bc);
+      const over = ps * (f.lateral - bc) + f.width / 2 - (74 - PARK_HALF - 10);
+      if (over > 0) f.lateral -= ps * over;
+    }
     this.fitToLandform(f, b);
     return f;
   }
@@ -650,6 +711,46 @@ export class FeaturePlacer implements RailProvider {
         const side = this.fade(dl, f.width / 2, 3);
         return side <= 0 ? 0 : this.jumpProfile(f, u) * side;
       }
+      case 'berm': {
+        // Banked turn: the riding line swings out by inRun metres at the apex and the bank wraps
+        // its outside, tallest at the apex.
+        const arc = Math.sin((Math.PI * u) / f.length);
+        const x = dl * f.side - f.inRun * arc; // distance outside the riding line
+        if (x <= 0 || x >= 8.5) return 0;
+        return f.height * Math.min(1, x / 5) ** 1.5 * smooth((8.5 - x) / 3) * arc;
+      }
+      case 'stepUp': {
+        const side = this.fade(dl, f.width / 2, 3);
+        return side <= 0 ? 0 : this.stepUpProfile(f, u) * side;
+      }
+      case 'hip': {
+        // A kicker whose landing is a ridge falling away to both sides: air off the lip, land on a flank.
+        if (u < f.inRun) return f.height * (u / f.inRun) ** 2 * this.fade(dl, 3, 3);
+        const v = u - f.inRun, q = smooth(v / 5);
+        return f.height * (1 - smooth(v / f.landing)) * this.fade(dl, 3 * (1 - q), 3 + 3 * q);
+      }
+      case 'quarter': {
+        // Side wall: a transition of radius inRun curving up from the lane, a deck, then the back.
+        const x = dl * f.side + f.width / 2;
+        if (x <= 0 || x >= f.inRun + 5) return 0;
+        const p = x < f.inRun ? (x / f.inRun) ** 2 : smooth((f.inRun + 5 - x) / 3);
+        return f.height * Math.min(1, p) * window1(u, f.length, 6);
+      }
+      case 'halfpipe': {
+        // Two walls either side of a 7 m flat bottom: 5 m transitions, decks, then the outside.
+        const a = Math.abs(dl) - 3.5;
+        if (a <= 0 || a >= 10.5) return 0;
+        const p = a < 5 ? (a / 5) ** 2 : smooth((10.5 - a) / 3);
+        return f.height * Math.min(1, p) * window1(u, f.length, 14);
+      }
+      case 'catTrack': {
+        // A road benched across the slope: cut on the uphill side, fill on the downhill side.
+        const lat = this.fade(dl, f.width / 2, 14);
+        if (lat <= 0) return 0;
+        const a = f.height;
+        const p = u < 5 ? -a * smooth(u / 5) : u < 12 ? -a + (2 * a * (u - 5)) / 7 : a * (1 - smooth((u - 12) / 5));
+        return p * lat;
+      }
       case 'box':
       case 'rail':
       case 'glade':
@@ -714,6 +815,65 @@ export class FeaturePlacer implements RailProvider {
     return -D * 0.8 * (1 - smooth(u / f.deck)); // runout
   }
 
+  private readonly paintScratch: Feature[] = [];
+
+  /**
+   * Park dye, 0..1: the blue lines a shaper sprays so builds read against white snow. Take-off
+   * lips and knuckles of jumps, the tops of berms, pipe and quarterpipe copings, side-hit lips.
+   */
+  paintAt(s: number, l: number): number {
+    for (const f of this.featuresIn(s - 1, s + 1, this.paintScratch, l, l)) {
+      const u = s - f.s;
+      if (u <= 0 || u >= f.length) continue;
+      const dl = l - f.lateral;
+      switch (f.kind) {
+        case 'tabletop':
+        case 'stepDown':
+        case 'stepUp':
+        case 'hip':
+          if (Math.abs(dl) > f.width / 2 + 0.5) break;
+          if (Math.abs(u - (f.inRun - 1)) < 1.1) return 1;
+          if (f.kind === 'tabletop' && Math.abs(u - f.inRun - f.deck) < 0.8) return 0.6;
+          break;
+        case 'berm': {
+          const arc = Math.sin((Math.PI * u) / f.length);
+          const x = dl * f.side - f.inRun * arc;
+          if (f.set && arc > 0.3 && x > 4.4 && x < 6.4) return 1;
+          break;
+        }
+        case 'halfpipe': {
+          const a = Math.abs(dl) - 3.5;
+          if (a > 4.6 && a < 6.6 && u > 12 && u < f.length - 12) return 1;
+          break;
+        }
+        case 'quarter': {
+          const x = dl * f.side + f.width / 2;
+          if (x > f.inRun - 0.4 && x < f.inRun + 1.6 && u > 5 && u < f.length - 5) return 1;
+          break;
+        }
+        case 'sideHit': {
+          const x = dl * f.side + f.width / 2;
+          if (f.set && x > f.width - 1 && x < f.width + 1 && u > 4 && u < f.length - 4) return 0.8;
+          break;
+        }
+      }
+    }
+    return 0;
+  }
+
+  /** Step-up: a short kicker, a dip, then a face up onto a deck higher than the lip. */
+  stepUpProfile(f: Feature, u: number): number {
+    const lip = f.height * 0.6;
+    if (u < f.inRun) return lip * (u / f.inRun) ** 2;
+    u -= f.inRun;
+    if (u < 2.5) return lip - (lip - f.height * 0.3) * (u / 2.5);
+    u -= 2.5;
+    if (u < 1.5) return f.height * (0.3 + 0.7 * smooth(u / 1.5));
+    u -= 1.5;
+    if (u < f.deck) return f.height;
+    return f.height * (1 - smooth((u - f.deck) / f.landing));
+  }
+
   /** Jump anatomy along the run. */
   jumpProfile(f: Feature, u: number): number {
     if (u < f.inRun) {
@@ -744,6 +904,12 @@ export class FeaturePlacer implements RailProvider {
       if (u < 0.8 + f.landing) return 'sweet';
       return 'flat';
     }
+    if (f.kind === 'stepUp') {
+      if (u < 0) return null;
+      if (u < 4) return 'knuckle'; // came up short into the face
+      return u < 4 + f.deck + f.landing * 0.75 ? 'sweet' : 'flat';
+    }
+    if (f.kind === 'hip') return u < 0 ? null : u < f.landing * 0.8 ? 'sweet' : 'flat';
     if (f.kind !== 'tabletop' && f.kind !== 'stepDown') return null;
     if (u < 0) return null;
     if (f.kind === 'tabletop') {
@@ -886,6 +1052,27 @@ export class FeaturePlacer implements RailProvider {
           }
         }
       }
+      // Park furniture: a start gate on the boardercross, a gate pole at every slalom berm, a
+      // size sign (blue S/M, red L, black XL) at the top of each jump line, and a park sign.
+      const zone = this.zone(k, b);
+      if (zone) {
+        const P = this.parkLateral(b), toPiste = Math.sign(b * BAND - P);
+        list.push({ kind: 'routeSign', grade, s: s0 + 4, l: P + toPiste * (PARK_HALF + 1), yaw: 0, lift: -1, seq: 1, r: 0 });
+        if (zone === 'bx') list.push({ kind: 'freerideGate', s: s0 + 12, l: P, yaw: 0, lift: -1, seq: 0, r: 0 });
+        const seen = new Set<number>();
+        for (const f of this.section(k, b)) {
+          if (!f.set) continue;
+          if (f.kind === 'berm' && zone !== 'flow') {
+            list.push({ kind: 'pisteMarker', s: f.s + f.length / 2, l: f.lateral + f.side * (f.inRun + 6.5), yaw: 0, lift: -1, seq: 0, r: 0 });
+          } else if (zone === 'jumps' && (f.kind === 'tabletop' || f.kind === 'stepUp' || f.kind === 'hip') && !seen.has(f.lateral)) {
+            seen.add(f.lateral);
+            const size = (['blue', 'blue', 'red', 'black'] as const)[Math.min(3, f.count)]!;
+            list.push({ kind: 'routeSign', grade: size, s: f.s - 4, l: f.lateral + Math.sign(f.lateral - P) * 5.5, yaw: 0, lift: -1, seq: 1, r: 0 });
+          } else if (f.kind === 'catTrack') {
+            for (const sd of [-1, 1]) list.push({ kind: 'fence', s: f.s - 1, l: P + sd * (PARK_HALF + 3), yaw: Math.PI / 2, lift: -1, seq: 0, r: 0 });
+          }
+        }
+      }
       // Safety fencing between the piste and any drop within 25 m of its edge.
       for (const f of this.section(k, b)) {
         if (f.kind !== 'cliff' && f.kind !== 'rockBand') continue;
@@ -930,7 +1117,7 @@ export class FeaturePlacer implements RailProvider {
           const h = hash2(this.seed ^ 0x40c7, Math.round(s) * 8191 + Math.round(l + 100000));
           if ((h & 7) !== 0) continue;
           // Pistes are cleared of rock, and builds keep their footprints clean.
-          if (Math.abs(l - this.corridorCenter(s, b)) < this.corridorHalf(s) + 6 || this.inLiftLine(s, l)) continue;
+          if (Math.abs(l - this.corridorCenter(s, b)) < this.corridorHalf(s) + 6 || this.inLiftLine(s, l) || this.parkLane(s, l, b) > 0) continue;
           const ny = t.normalLocal(s, l, this.rn).y;
           if (ny > 0.758) continue; // snow holds: no exposed rock
           const scale = 0.8 + ((h >>> 3) & 255) / 255 * 2.2;
