@@ -179,7 +179,7 @@ export class PovBody {
     // looking down the hill stands (lead shoulder back toward the heels, rear toward the toes).
     this.axis.copy(nose).multiplyScalar(0.88).addScaledVector(facing, -0.47);
     this.axis.addScaledVector(up, -this.axis.dot(up)).normalize();
-    // Jacket: neck down past the hips, almost to the knees.
+    // Jacket: neck down past the hips to the upper thigh.
     this.a.subVectors(this.hip, this.neck);
     const torso = this.a.length();
     this.jacket.visible = torso > 0.25;
@@ -187,7 +187,8 @@ export class PovBody {
     this.chest.copy(facing).addScaledVector(this.axis, -facing.dot(this.axis));
     this.chest.addScaledVector(up, -this.chest.dot(up)).normalize();
     if (this.jacket.visible) {
-      this.hem.copy(this.a).multiplyScalar(0.3 / torso).add(this.hip);
+      // The hem ends on the upper thigh: 20% shorter than the knee-length cut (neck to hip + 0.3 m).
+      this.hem.copy(this.a).multiplyScalar(Math.max(0.05, 0.24 - 0.2 * torso) / torso).add(this.hip);
       this.spine.subVectors(this.neck, this.hem);
       this.torsoLen = this.spine.length();
       this.spine.multiplyScalar(1 / this.torsoLen);
