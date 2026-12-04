@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { ChaseCamera } from '../src/render/ChaseCamera';
+import { RiderModel, solveTwoBone } from '../src/render/RiderModel';
+
+describe('two-bone IK', () => {
+  it('keeps bone lengths and bends toward the hint', () => {
+    const a = new THREE.Vector3(0, 1, 0), t = new THREE.Vector3(0, 0.2, 0.1), k = new THREE.Vector3();
+    solveTwoBone(a, t, 0.46, 0.45, new THREE.Vector3(1, 0, 0), k);
+    expect(k.distanceTo(a)).toBeCloseTo(0.46, 3);
+    expect(k.distanceTo(t)).toBeCloseTo(0.45, 3);
+    expect(k.x).toBeGreaterThan(0);
+  });
+});
+
+describe('rider model', () => {
+  it('poses without NaNs across extreme inputs', () => {
+    const r = new RiderModel();
+    for (const p of [{ edge: 1, foreAft: -1, compression: 1, windup: 1, grab: 1, air: true }, { edge: -1, foreAft: 1, compression: 0, windup: -1, grab: 0, air: false }]) {
+      for (let i = 0; i < 30; i++) r.update(1 / 60, p);
+      r.root.updateMatrixWorld(true);
+      r.root.traverse((o) => { expect(Number.isFinite(o.matrixWorld.elements[13]!)).toBe(true); });
+    }
+  });
+});
+
+describe('chase camera', () => {
+  const cam = new THREE.PerspectiveCamera();
+  it('sits behind the line of travel and ignores board spin', () => {
+    const c = new ChaseCamera();
+    const rider = new THREE.Vector3(0, 0, 0), travel = new THREE.Vector3(0, 0, -1);
+    for (let i = 0; i < 120; i++) c.update(1 / 60, cam, rider, travel, 10, () => -50);
+    expect(cam.position.z).toBeGreaterThan(4);
+    expect(Math.abs(cam.position.x)).toBeLessThan(1e-6);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+    expect(new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion).y).toBeCloseTo(0, 5); // level horizon
+    expect(up.y).toBeGreaterThan(0.9);
+  });
+  it('stays above the snow and lifts over a ridge blocking the view', () => {
+    const c = new ChaseCamera();
+    const rider = new THREE.Vector3(0, 0, 0), travel = new THREE.Vector3(0, 0, -1);
+    // Rider just past a 3 m ridge between them and the camera.
+    const ground = (_x: number, z: number) => (z > 1 && z < 3 ? 3 : -0.2);
+    for (let i = 0; i < 240; i++) c.update(1 / 60, cam, rider, travel, 10, ground);
+    // Sight line from camera to the chest must pass above the ridge at z = 2.
+    const t = (cam.position.z - 2) / cam.position.z;
+    const lineY = cam.position.y + (1.1 - cam.position.y) * t;
+    expect(lineY).toBeGreaterThan(3);
+  });
+});

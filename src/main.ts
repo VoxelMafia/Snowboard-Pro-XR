@@ -13,6 +13,8 @@ import { TrailMap } from './render/TrailMap';
 import { Snowfall } from './render/Snowfall';
 import { SnowSpray } from './render/SnowSpray';
 import { FirstPersonRig } from './render/FirstPersonRig';
+import { ChaseCamera } from './render/ChaseCamera';
+import { poseFromInput, RiderModel, type RiderPose } from './render/RiderModel';
 import { RailRenderer } from './render/RailRenderer';
 import { TerrainRenderer } from './render/TerrainRenderer';
 import { TrickTracker } from './training/TrickTracker';
@@ -88,6 +90,27 @@ const rig = new FirstPersonRig(camera);
 rig.lookPitch = Number(params.get('pitch') ?? rig.lookPitch);
 rig.lookYaw = Number(params.get('yaw') ?? rig.lookYaw);
 scene.add(rig.root);
+// Third-person (default on desktop): a visible procedurally posed rider plus a chase camera.
+// C toggles first/third person. VR always uses the headset camera (first person) for now.
+const riderModel = new RiderModel();
+rig.board.add(riderModel.root);
+const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
+const chase = new ChaseCamera();
+const firstPersonParent = camera.parent!;
+let view: 'first' | 'third' = params.get('view') === 'first' ? 'first' : 'third';
+const camGround: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
+const groundAt = (x: number, z: number): number => terrain.sample(x + origin.x, z + origin.z, camGround).height - origin.y;
+function applyView(): void {
+  if (xr.active) return; // the XR rig owns the camera while in a session
+  if (view === 'third') scene.add(camera);
+  else firstPersonParent.add(camera);
+  chase.reset();
+}
+addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyC' || e.repeat || xr.active) return;
+  view = view === 'third' ? 'first' : 'third';
+  applyView();
+});
 const trailToe = new SnowRibbon();
 const trailHeel = new SnowRibbon();
 scene.add(trailToe.mesh, trailHeel.mesh);
@@ -145,6 +168,7 @@ function startRun(): void {
   trailToe.break();
   trailHeel.break();
   tricks.reset();
+  chase.reset();
   runOver = false;
   banner.style.display = 'none';
   loop.restart();
@@ -203,6 +227,7 @@ function renderFrame(alpha: number): void {
     trailToe.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     trailHeel.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     spray.shift(nx - origin.x, ny - origin.y, nz - origin.z);
+    chase.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     trailMap.shift(nx - origin.x, nz - origin.z);
     lastTrail.x -= nx - origin.x; lastTrail.y -= ny - origin.y; lastTrail.z -= nz - origin.z;
     origin.set(nx, ny, nz);
@@ -222,7 +247,14 @@ function renderFrame(alpha: number): void {
   comfort.update(dt, yawOf(travel.x, travel.z), physics.speed);
   overlay.update(comfort.vignette, comfort.fade);
   rig.update(dt, renderPos, s.forward, gs.normal, travel, s.edgeAngle);
-  rig.leftHand.visible = rig.rightHand.visible = !xr.active;
+  const third = view === 'third' && !xr.active;
+  rig.leftHand.visible = rig.rightHand.visible = !xr.active && !third;
+  riderModel.root.visible = third;
+  rig.bodyShadow.visible = !third;
+  if (third) {
+    riderModel.update(dt, poseFromInput(input, !s.grounded, riderPose));
+    chase.update(dt, camera, renderPos, travel, physics.speed, groundAt);
+  }
   if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body);
   rig.hud.update(dt, {
     edgeDeg: (s.edgeAngle * 180) / Math.PI,
@@ -305,6 +337,7 @@ telemetry.watch('safety', () => xr.safety.state.level);
 telemetry.watch('vignette', () => Math.round(comfort.vignette * 100) / 100);
 telemetry.watch('air', () => (physics.state.rail ? 'rail' : physics.state.grounded ? 'ground' : 'air'));
 
+applyView();
 startRun();
 let lastXRT = -1;
 renderer.setAnimationLoop((t, frame) => {
@@ -321,4 +354,4 @@ addEventListener('resize', () => {
 });
 
 // Debug handle for automated screenshots / soak checks.
-(window as unknown as { __game: unknown }).__game = { physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality };
+(window as unknown as { __game: unknown }).__game = { physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, setView: (v: 'first' | 'third') => { view = v; applyView(); } };

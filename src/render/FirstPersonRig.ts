@@ -104,7 +104,8 @@ export class FirstPersonRig {
   private readonly head = new THREE.Group();
   readonly leftHand = makeGlove(-1);
   readonly rightHand = makeGlove(1);
-  private readonly bodyShadow: THREE.Mesh;
+  /** Invisible stand-in that casts the rider's shadow in first person. */
+  readonly bodyShadow: THREE.Mesh;
   private readonly lookQ = new THREE.Quaternion();
   private readonly tmpM = new THREE.Matrix4();
   private readonly tmpV = new THREE.Vector3();
