@@ -167,7 +167,8 @@ export class Environment {
   private readonly flareAnchor: THREE.PointLight;
 
   constructor(scene: THREE.Scene, seed: number, shadowMapSize = 2048, private readonly shadowExtent = 45, rangeSegments = 512) {
-    scene.fog = new THREE.Fog(PALETTE.haze, 180, 1500);
+    // Exponential haze reads as aerial perspective: near terrain stays crisp, mid-distance softens.
+    scene.fog = new THREE.FogExp2(PALETTE.haze, 0.0011);
     scene.background = PALETTE.haze;
 
     this.sky = makeSky();

@@ -8,6 +8,8 @@ import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
 import { SnowboardPhysics } from './physics/SnowboardPhysics';
 import { Environment } from './render/Environment';
+import { setSnowDetail } from './render/SnowMaterial';
+import { Snowfall } from './render/Snowfall';
 import { FirstPersonRig } from './render/FirstPersonRig';
 import { RailRenderer } from './render/RailRenderer';
 import { TerrainRenderer } from './render/TerrainRenderer';
@@ -57,6 +59,8 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(78, innerWidth / innerHeight, 0.05, 6000);
 const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments);
+setSnowDetail(quality.name === 'desktop');
+const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 5000 : 1200);
 const terrainView = new TerrainRenderer(terrain, features, {
   seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees,
 });
@@ -231,6 +235,7 @@ function renderFrame(alpha: number): void {
 
   focus.copy(renderPos).addScaledVector(travel, 15);
   env.update(camera.getWorldPosition(trailP), focus);
+  snowfall.update(trailP, now / 1000);
 
   renderer.render(scene, camera);
   telemetry.frame(dt);

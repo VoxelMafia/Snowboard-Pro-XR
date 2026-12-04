@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Rng } from '../core/Rng';
+import { SUN_DIR } from './Environment';
 
 /** Corduroy groomer bump texture: fine ridges across the lateral axis plus grain. Generated once. */
 function corduroyTexture(seed: number): THREE.CanvasTexture {
@@ -29,10 +30,32 @@ function corduroyTexture(seed: number): THREE.CanvasTexture {
   return t;
 }
 
+/** Desktop gets per-pixel detail normals on powder; Quest keeps sparkle + tint only. */
+let snowDetail = true;
+export function setSnowDetail(on: boolean): void {
+  snowDetail = on;
+}
+
+const NOISE_GLSL = /* glsl */ `
+  varying float vPiste;
+  varying vec3 vSnowWorld;
+  uniform vec3 uSnowSun;
+  float snowHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  vec3 snowHash3(vec3 p) { return vec3(snowHash(p), snowHash(p + 19.19), snowHash(p + 47.47)); }
+  float snowNoise(vec2 x) {
+    vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    float a = snowHash(vec3(i, 0.0)), b = snowHash(vec3(i + vec2(1, 0), 0.0));
+    float c = snowHash(vec3(i + vec2(0, 1), 0.0)), d = snowHash(vec3(i + vec2(1, 1), 0.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+`;
+
 /**
- * PBR-lite snow: MeshStandardMaterial with a corduroy bump that is masked per vertex
- * (aPiste = 1 on the groomed piste, 0 off-piste) and a slight blue tint in shadowed areas
- * comes from the hemisphere light.
+ * Snow: MeshStandardMaterial plus
+ * - corduroy bump masked per vertex (aPiste = 1 groomed, 0 powder),
+ * - wind-ripple detail normals on powder (desktop only),
+ * - sun glints: sparse micro-facets that flash when they mirror the sun, only in direct light,
+ * - cool blue shade and a faint subsurface lift at grazing angles, so shadows read as snow, not grey.
  */
 export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
@@ -43,15 +66,63 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
     bumpScale: 0.6,
     vertexColors: true,
   });
+  const detail = snowDetail;
+  mat.customProgramCacheKey = () => `snow-${detail ? 1 : 0}`;
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSnowSun = { value: SUN_DIR };
+    if (detail) shader.defines = { ...(shader.defines ?? {}), SNOW_DETAIL: '' };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aPiste;\nvarying float vPiste;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPiste = aPiste;');
+      .replace('#include <common>', '#include <common>\nattribute float aPiste;\nvarying float vPiste;\nvarying vec3 vSnowWorld;')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvPiste = aPiste;\nvSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+      );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vPiste;')
+      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
       .replace(
         '#include <bumpmap_pars_fragment>',
         THREE.ShaderChunk.bumpmap_pars_fragment.replace(/bumpScale \* texture2D/g, 'bumpScale * vPiste * texture2D'),
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        /* glsl */ `#include <normal_fragment_maps>
+        #ifdef SNOW_DETAIL
+        {
+          // Wind ripples + fine grain on powder, faded out with distance to avoid shimmer.
+          vec2 w = vSnowWorld.xz;
+          float fade = (1.0 - vPiste) * (1.0 - smoothstep(15.0, 60.0, length(cameraPosition - vSnowWorld)));
+          float e = 0.05;
+          float r0 = snowNoise(w * vec2(0.9, 3.2)) + 0.35 * snowNoise(w * 9.0);
+          float rx = snowNoise((w + vec2(e, 0.0)) * vec2(0.9, 3.2)) + 0.35 * snowNoise((w + vec2(e, 0.0)) * 9.0);
+          float rz = snowNoise((w + vec2(0.0, e)) * vec2(0.9, 3.2)) + 0.35 * snowNoise((w + vec2(0.0, e)) * 9.0);
+          vec3 gw = vec3(rx - r0, 0.0, rz - r0) / e * 0.06 * fade;
+          normal = normalize(normal - (viewMatrix * vec4(gw, 0.0)).xyz);
+        }
+        #endif`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        /* glsl */ `{
+          vec3 V = normalize(cameraPosition - vSnowWorld);
+          vec3 Nw = inverseTransformDirection(normal, viewMatrix);
+          // How much direct sun reaches this pixel (falls to 0 in cast shadows).
+          float sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)));
+          // Shade: cool the ambient-only areas toward sky blue, lift grazing edges (subsurface-ish).
+          outgoingLight *= mix(vec3(0.84, 0.93, 1.14), vec3(1.0), sunlit);
+          float fres = pow(1.0 - max(dot(Nw, V), 0.0), 4.0);
+          outgoingLight += vec3(0.05, 0.09, 0.14) * fres * (1.0 - 0.5 * sunlit);
+          // Glints: ~6 cm cells, a few percent hold a randomly tilted ice facet.
+          vec3 cell = floor(vSnowWorld * 16.0);
+          vec3 h = snowHash3(cell);
+          float dist = length(cameraPosition - vSnowWorld);
+          float density = mix(0.965, 0.93, 1.0 - vPiste); // powder glitters more than corduroy
+          vec3 facet = normalize(Nw + (h - 0.5) * 0.9);
+          vec3 H = normalize(uSnowSun + V);
+          float g = pow(max(dot(facet, H), 0.0), 600.0) * step(density, snowHash(cell + 7.7));
+          g *= sunlit * (1.0 - smoothstep(10.0, 40.0, dist));
+          outgoingLight += vec3(1.0, 0.95, 0.85) * g * 6.0;
+        }
+        #include <opaque_fragment>`,
       );
   };
   return mat;
