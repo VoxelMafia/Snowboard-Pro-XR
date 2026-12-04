@@ -27,14 +27,15 @@ function trs(px: number, py: number, pz: number, rx: number, ry: number, rz: num
 
 /** Padded snowboard mitten, one draw: fingers along -z, palm facing -y, wrist at +z. */
 function gloveGeometry(side: 1 | -1): THREE.BufferGeometry {
-  const k = 1.12;
+  const k = 1.0;
   const parts = [
     tint(new THREE.SphereGeometry(0.06, 20, 14), GLOVE, trs(0, 0, 0, 0, 0, 0, 0.92 * k, 0.52 * k, 1.05 * k)),
     // Mitten pocket, curled a little.
     tint(new THREE.SphereGeometry(0.056, 20, 14), GLOVE, trs(0, -0.01 * k, -0.075 * k, 0.32, 0, 0, 0.9 * k, 0.5 * k, 1.25 * k)),
     // Leather palm patch peeking under the edge.
     tint(new THREE.SphereGeometry(0.05, 16, 10), PALM, trs(0, -0.012 * k, -0.03 * k, 0, 0, 0, 0.88 * k, 0.42 * k, 1.5 * k)),
-    tint(new THREE.CapsuleGeometry(0.02, 0.045, 6, 12), GLOVE, trs(side * -0.062 * k, -0.008 * k, -0.045 * k, Math.PI / 2, 0, side * 0.6, k, k, k)),
+    // Thumb on the inside of the hand, its tip angled forward and away from the mitten pocket.
+    tint(new THREE.CapsuleGeometry(0.019, 0.05, 6, 12), GLOVE, trs(side * -0.07 * k, -0.008 * k, -0.028 * k, Math.PI / 2, 0, side * -0.45, k, k, k)),
     // Wrist strap and a padded knuckle panel.
     tint(new THREE.CylinderGeometry(0.053, 0.053, 0.016, 20), STRAP, trs(0, 0, 0.045 * k, Math.PI / 2, 0, 0, 0.95 * k, k, 0.62 * k)),
     tint(new THREE.SphereGeometry(0.04, 16, 10), CUFF, trs(0, 0.016 * k, -0.07 * k, 0.32, 0, 0, 0.95 * k, 0.3 * k, 1.1 * k)),
@@ -69,20 +70,24 @@ function limb(r0: number, r1: number, len: number, color: number, folds = 0): TH
  */
 function jacketGeometry(): THREE.BufferGeometry {
   const body = lathe([[0.25, 0], [0.262, 0.04], [0.255, 0.3], [0.232, 0.55], [0.215, 0.74], [0.207, 0.84], [0.19, 0.9], [0.155, 0.945], [0.11, 0.975], [0.082, 0.99]], RED, 0.66);
-  const collar = lathe([[0.084, 0.985], [0.088, 1.02], [0.08, 1.05], [0.066, 1.055]], COLLAR, 0.9);
+  const collar = lathe([[0.084, 0.985], [0.088, 1.02], [0.08, 1.05], [0.066, 1.055]], RED_DARK, 0.9);
+  // Cap closing the collar, so a look straight down never sees into the jacket.
+  const gaiter = lathe([[0.066, 1.05], [0.05, 1.075], [0.02, 1.085], [1e-4, 1.087]], RED_DARK, 0.9);
   // Storm flap down the chest (the front faces +x) and a turned hem band.
   const flap = tint(new THREE.BoxGeometry(0.012, 0.86, 0.03), COLLAR, trs(0.148, 0.5, 0, 0, 0, 0.045));
   const hem = lathe([[0.256, 0], [0.268, 0.012], [0.268, 0.04], [0.258, 0.05]], RED_DARK, 0.66);
-  return mergeGeometries([body, collar, flap, hem], false)!;
+  return mergeGeometries([body, collar, gaiter, flap, hem], false)!;
 }
 
 /** Arm bones (m) and how far behind the glove's centre the sleeve ends inside the cuff. */
-const UPPER = 0.3, FORE = 0.27, CUFF_BACK = 0.085, LEG = 0.8;
-const SHOULDER_HALF = 0.19;
+// Proportions of a 1.8 m rider in a roomy shell: FORE runs from the elbow to the centre of the palm.
+const UPPER = 0.31, FORE = 0.34, CUFF_BACK = 0.085;
+const THIGH = 0.45, SHIN = 0.44, HIP_HALF = 0.1;
+const SHOULDER_HALF = 0.205;
 
 /**
  * What the rider sees of themselves in first person: mittens, red jacket sleeves, the long red
- * jacket below the chin and baggy pant legs running down to the bindings. Nine small draws that
+ * jacket below the chin and baggy pant legs bending down to the bindings. Eleven small draws that
  * share one material. Everything is posed from a head point, two feet and (optionally) two hands,
  * all in the parent's space, so the same body serves the desktop action-cam view (procedural
  * hands) and the headset (tracked head and hands).
@@ -93,6 +98,9 @@ export class PovBody {
   private readonly sleeves: [THREE.Mesh, THREE.Mesh];
   private readonly uppers: [THREE.Mesh, THREE.Mesh];
   private readonly legs: [THREE.Mesh, THREE.Mesh];
+  private readonly thighs: [THREE.Mesh, THREE.Mesh];
+  private readonly knee = new THREE.Vector3();
+  private readonly hint = new THREE.Vector3();
   private readonly jacket: THREE.Mesh;
   private readonly neck = new THREE.Vector3();
   private readonly hip = new THREE.Vector3();
@@ -112,7 +120,7 @@ export class PovBody {
     // dusting of snow on upward-facing folds.
     const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: 0xff7a66, repeat: [3, 2], normalScale: 0.35, snow: 0.12, side: THREE.DoubleSide });
     // Snow bounce: the body is mostly seen against the low sun, and must not go to silhouette.
-    mat.emissive.set(0x1e1512);
+    mat.emissive.set(0x171615);
     const mesh = (g: THREE.BufferGeometry): THREE.Mesh => {
       const o = new THREE.Mesh(g, mat);
       o.frustumCulled = false; // posed every frame right at the camera
@@ -121,12 +129,15 @@ export class PovBody {
     };
     this.gloves = [mesh(gloveGeometry(-1)), mesh(gloveGeometry(1))];
     // Roomy shell sleeves: upper arm (shoulder to elbow) and forearm (elbow into the cuff).
-    const upper = limb(0.078, 0.07, UPPER, RED, 0.004);
+    const upper = limb(0.074, 0.064, UPPER, RED, 0.004);
     this.uppers = [mesh(upper), mesh(upper)];
-    const fore = limb(0.07, 0.056, FORE - CUFF_BACK, RED, 0.006);
+    const fore = limb(0.064, 0.05, FORE - CUFF_BACK, RED, 0.005);
     this.sleeves = [mesh(fore), mesh(fore)];
-    const leg = limb(0.1, 0.125, LEG, PANTS, 0.007);
-    this.legs = [mesh(leg), mesh(leg)];
+    // Baggy pants: thigh (hip to knee) and shin (knee down over the boot top).
+    const thigh = limb(0.115, 0.098, THIGH, PANTS, 0.006);
+    this.thighs = [mesh(thigh), mesh(thigh)];
+    const shin = limb(0.096, 0.105, SHIN, PANTS, 0.008);
+    this.legs = [mesh(shin), mesh(shin)];
     this.jacket = mesh(jacketGeometry());
   }
 
@@ -157,7 +168,7 @@ export class PovBody {
     footA: THREE.Vector3, footB: THREE.Vector3, left: PovHand | null, right: PovHand | null, leftLeads = true,
   ): void {
     // Base of the neck: below and behind the eyes.
-    this.neck.copy(head).addScaledVector(up, -0.26).addScaledVector(back, 0.14);
+    this.neck.copy(head).addScaledVector(up, -0.24).addScaledVector(back, 0.13);
     this.mid.addVectors(footA, footB).multiplyScalar(0.5);
     this.hip.lerpVectors(this.mid, this.neck, 0.6);
     // Shoulder line: along the board, opened a little toward the line of travel the way a rider
@@ -174,15 +185,33 @@ export class PovBody {
     }
     for (let i = 0; i < 2; i++) {
       const foot = i === 0 ? footA : footB;
-      const leg = this.legs[i]!;
-      leg.visible = this.jacket.visible;
+      const leg = this.legs[i]!, thigh = this.thighs[i]!;
+      leg.visible = thigh.visible = this.jacket.visible;
       if (!leg.visible) continue;
-      this.b.subVectors(foot, this.mid).normalize().multiplyScalar(0.1).add(this.hip);
-      this.a.copy(foot).addScaledVector(up, 0.08);
-      this.span(leg, this.a, this.b, facing, LEG);
+      // Hip joint to ankle, the knee driven forward over the toes and a little out along the board.
+      this.c.subVectors(foot, this.mid).normalize();
+      this.b.copy(this.hip).addScaledVector(this.c, HIP_HALF);
+      this.a.copy(foot).addScaledVector(up, 0.1);
+      this.hint.copy(facing).addScaledVector(this.c, 0.35);
+      this.bend(this.b, this.a, THIGH, SHIN, this.hint, this.knee);
+      this.span(thigh, this.b, this.knee, facing, THIGH);
+      this.span(leg, this.knee, this.a, facing, SHIN);
     }
     this.arm(0, left, up, leftLeads ? 1 : -1);
     this.arm(1, right, up, leftLeads ? -1 : 1);
+  }
+
+  /** Two-bone joint: where the middle joint sits between root and end, bending toward `hint`. */
+  private bend(root: THREE.Vector3, end: THREE.Vector3, l1: number, l2: number, hint: THREE.Vector3, out: THREE.Vector3): void {
+    this.y.subVectors(end, root);
+    const reach = this.y.length() || 1e-3;
+    this.y.multiplyScalar(1 / reach);
+    const d = Math.min(reach, l1 + l2 - 0.005);
+    const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+    const off = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+    out.copy(hint).addScaledVector(this.y, -hint.dot(this.y));
+    if (out.lengthSq() < 1e-4) out.set(this.y.y, -this.y.x, 0);
+    out.normalize().multiplyScalar(off).addScaledVector(this.y, along * (reach / d)).add(root);
   }
 
   /** side: +1 = this arm hangs from the nose-side shoulder, -1 = from the tail-side one. */
@@ -193,17 +222,9 @@ export class PovBody {
     glove.position.set(hand.x, hand.y, hand.z);
     // Shoulder joint, tucked into the slope of the jacket.
     this.b.copy(this.neck).addScaledVector(this.axis, side * SHOULDER_HALF).addScaledVector(up, -0.07);
-    // Elbow: two-bone reach from shoulder to wrist; elbows hang out to the side and a little down.
-    this.a.subVectors(glove.position, this.b);
-    const reach = this.a.length() || 1e-3;
-    this.a.multiplyScalar(1 / reach);
-    const d = Math.min(reach, UPPER + FORE - 0.005);
-    const along = (UPPER * UPPER - FORE * FORE + d * d) / (2 * d);
-    const out = Math.sqrt(Math.max(0, UPPER * UPPER - along * along));
-    this.elbow.copy(this.axis).multiplyScalar(side * 0.75).addScaledVector(up, -0.65);
-    this.elbow.addScaledVector(this.a, -this.elbow.dot(this.a));
-    if (this.elbow.lengthSq() < 1e-4) this.elbow.copy(up).multiplyScalar(-1);
-    this.elbow.normalize().multiplyScalar(out).addScaledVector(this.a, along * (reach / d)).add(this.b);
+    // Elbow: hangs out to the side and a little down, as relaxed arms do.
+    this.hint.copy(this.axis).multiplyScalar(side * 0.75).addScaledVector(up, -0.65);
+    this.bend(this.b, glove.position, UPPER, FORE, this.hint, this.elbow);
     if (hand.orientation) glove.quaternion.set(hand.orientation.x, hand.orientation.y, hand.orientation.z, hand.orientation.w);
     else {
       // Fingers follow the forearm, but the wrist levels the mitten out instead of letting it droop.

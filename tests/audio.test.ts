@@ -87,6 +87,6 @@ describe('SoundSystem acoustic mix', () => {
       expect(Number.isFinite(o.matrixWorld.elements[13]!)).toBe(true);
     });
     expect(rig.bodyShadow.children.length).toBeGreaterThanOrEqual(3);
-    expect(rig.pov.group.children.length).toBe(9); // mittens, forearms, upper arms, legs, jacket
+    expect(rig.pov.group.children.length).toBe(11); // mittens, forearms, upper arms, thighs, shins, jacket
   });
 });
