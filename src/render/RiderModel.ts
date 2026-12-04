@@ -240,6 +240,7 @@ export class RiderModel {
   private lookSwitch = 0;
   private kickC = 0;
   private grabKind = '';
+  private grabHint = 0;
   private speed = 0;
   private time = 0;
   private swayX = 0; private swayVX = 0;
@@ -406,7 +407,7 @@ export class RiderModel {
     // forward and twist the reaching shoulder toward the spot.
     const spot = GRAB_SPOTS[this.grabKind] ?? GRAB_SPOTS.Mute!;
     const heelGrab = spot[1] < -0.05 ? 1 : 0;
-    const lean = 0.15 + crouch * 0.35 + sm.grab * (0.95 - heelGrab * 0.55);
+    const lean = 0.15 + crouch * (0.35 - 0.25 * heelGrab * sm.grab) + sm.grab * (0.95 - heelGrab * 0.95);
     const chestYaw = pelvisYaw - sm.windup * 0.75 + sm.grab * (spot[3] < -0.2 ? 0.45 : spot[3] > 0.2 ? -0.45 : 0);
     this.e.set(sm.edge * 0.3 + rock * 0.25 + sm.grab * heelGrab * (spot[0] === 0 ? -0.5 : 0.5), chestYaw + rock * 0.15, -lean - w * 0.1, 'YXZ');
     this.chestQ.setFromEuler(this.e);
@@ -483,9 +484,12 @@ export class RiderModel {
         if (spot[0] === i) {
           this.foot.set(spot[1], spot[2], spot[3]);
           this.hand.lerp(this.foot, sm.grab);
+          // Heel-side grabs reach down behind the legs: elbow goes back, not forward.
+          if (heelGrab) this.grabHint = sm.grab;
         }
       }
-      this.hint.copy(this.front).multiplyScalar(-0.6).addScaledVector(this.up, -0.5).addScaledVector(this.side, sgn * 0.4).normalize();
+      this.hint.copy(this.front).multiplyScalar(-0.6 - this.grabHint * 0.6).addScaledVector(this.up, -0.5 + this.grabHint * 0.4).addScaledVector(this.side, sgn * 0.4).normalize();
+      this.grabHint = 0;
       solveTwoBone(this.sh, this.hand, UPPER_ARM, FOREARM, this.hint, this.elbow);
       this.hand.sub(this.sh);
       this.hand.setLength(Math.min(this.hand.length(), UPPER_ARM + FOREARM - 1e-3)).add(this.sh);
