@@ -18,6 +18,11 @@ export interface RiderInputState {
   windup: number;
   /** 0..1 hand-to-board grab. From tracked hand reaching the board edge. */
   grab: number;
+  /**
+   * 0..1 balance assist: how much the body finds the balanced lean by itself instead of taking it
+   * from `edge` (keyboard/gamepad set 1; tracked hips set little). Absent = 0.
+   */
+  assist?: number;
 }
 
 export function createInput(): RiderInputState {
@@ -31,6 +36,8 @@ export function copyInput(src: RiderInputState, dst: RiderInputState): RiderInpu
   dst.pop = src.pop;
   dst.windup = src.windup;
   dst.grab = src.grab;
+  if (src.assist === undefined) delete dst.assist;
+  else dst.assist = src.assist;
   return dst;
 }
 

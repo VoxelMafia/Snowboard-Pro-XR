@@ -42,6 +42,8 @@ export class BodyInput implements InputSource {
     out.compression = this.latest.compression;
     out.windup = this.latest.windup;
     out.grab = this.latest.grab;
+    // Tracked hips place the weight themselves; a little help because a living-room floor can't push back like a carve.
+    out.assist = 0.3;
     // Deliver a pop exactly once to the physics, even if several physics steps share one frame.
     out.pop = this.pendingPop;
     this.pendingPop = 0;

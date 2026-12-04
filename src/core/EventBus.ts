@@ -1,7 +1,7 @@
 export type RunEndReason = 'crash' | 'edgeCatch' | 'bail' | 'quit';
 
 export type LandingGrade = 'stomp' | 'sketchy' | 'bail';
-export type BailReason = 'edgeCatch' | 'impact' | 'underRotated' | 'overFlipped' | 'grabbing' | 'railBalance' | 'caseKnuckle' | 'tree';
+export type BailReason = 'edgeCatch' | 'impact' | 'underRotated' | 'overFlipped' | 'grabbing' | 'railBalance' | 'balance' | 'caseKnuckle' | 'tree' | 'rock' | 'obstacle';
 
 export type GrabKind = 'Indy' | 'Mute' | 'Method' | 'Melon' | 'Stalefish' | 'Japan' | 'Crail' | 'Roast beef' | 'Nose grab' | 'Tail grab';
 
@@ -29,6 +29,8 @@ export interface LandingEvent {
   x: number;
   z: number;
   time: number;
+  /** Where the weight came down along the board: 0 = centred, + = on the leading end, - = on the trailing end; beyond about 0.5 is off-centre. */
+  weight?: number;
 }
 
 export interface GameEvents {
@@ -38,6 +40,8 @@ export interface GameEvents {
   land: LandingEvent;
   takeoff: { time: number; fromLip: boolean; popped: boolean };
   bail: { reason: BailReason; time: number };
+  /** A hit or mistake the rider is riding out (clipped a tree, landed a little short of the rotation). */
+  stumble: { cause: BailReason; strength: number; time: number };
   railLock: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; time: number };
   railExit: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; distance: number; time: number };
   runEnd: { reason: RunEndReason; time: number };

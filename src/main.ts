@@ -170,11 +170,21 @@ let runOverAt = 0;
 const prevPos = new THREE.Vector3();
 const gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 
+// End of run: a calm card that fades in once the rider has slid to a stop.
 const banner = document.createElement('div');
 Object.assign(banner.style, {
-  position: 'fixed', inset: '0', display: 'none', alignItems: 'center', justifyContent: 'center',
-  font: '600 28px system-ui, sans-serif', color: '#fff', textShadow: '0 0 12px #3ff4ff', pointerEvents: 'none',
+  position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end',
+  paddingBottom: '14vh', gap: '10px', color: '#fff', pointerEvents: 'none', opacity: '0', transition: 'opacity 0.7s ease',
+  font: '500 17px system-ui, sans-serif', textShadow: '0 1px 10px rgba(10,30,60,0.75)',
+  background: 'linear-gradient(to top, rgba(12,26,48,0.55), rgba(12,26,48,0) 45%)',
 });
+const bannerTitle = document.createElement('div');
+bannerTitle.style.font = '600 34px system-ui, sans-serif';
+const bannerStats = document.createElement('div');
+const bannerHint = document.createElement('div');
+bannerHint.style.opacity = '0.75';
+bannerHint.textContent = 'R or Enter to drop in again';
+banner.append(bannerTitle, bannerStats, bannerHint);
 document.body.appendChild(banner);
 
 function startRun(): void {
@@ -195,12 +205,15 @@ function startRun(): void {
   tricks.reset();
   chase.reset();
   runOver = false;
-  banner.style.display = 'none';
+  banner.style.transition = 'none';
+  banner.style.opacity = '0';
   loop.restart();
 }
 
 // One life: any bail (caught edge, hard or sideways landing, falling off a rail) ends the run.
-bus.on('bail', () => { comfort.endRun(); loop.endRun('bail'); });
+// The fall plays out first (the rider slides to a stop), then the run ends. VR fades out at once: no tumbling view.
+bus.on('bail', () => { comfort.endRun(); riderModel.kick(1); });
+bus.on('stumble', (e) => riderModel.kick(e.strength));
 bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); trailMap.lift(); });
 bus.on('dropIn', () => riderModel.kick(0.5));
 bus.on('edgeSave', () => riderModel.kick(0.35));
@@ -215,17 +228,23 @@ const loop = new GameLoop({
     // VR: hold the run while calibrating or while safety has paused it.
     if (xr.active && (!xr.riding || xr.paused)) return;
     prevPos.copy(physics.state.position);
-    source.sample(dt, input);
+    const fallen = physics.state.crashed;
+    if (!fallen) source.sample(dt, input);
     physics.step(input, dt);
     telemetry.step();
-    tricks.update(dt, physics.lastCarving);
+    if (!fallen) tricks.update(dt, physics.lastCarving);
+    // A short beat after coming to rest, then the result.
+    const k = physics.crash;
+    if (fallen && ((k.settled && k.time > 1.2) || k.time > 6)) loop.endRun('bail');
   },
   render: (a) => renderFrame(a),
   onRunEnd: () => {
     runOver = true;
     runOverAt = performance.now();
-    banner.textContent = `${tricks.bailText ?? 'Bail'}. Run over at ${Math.round(riderS)} m, score ${tricks.score}. Press R to drop in again.`;
-    banner.style.display = 'flex';
+    bannerTitle.textContent = tricks.bailText ?? 'Run over';
+    bannerStats.textContent = `${Math.round(riderS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`;
+    banner.style.transition = 'opacity 0.7s ease';
+    banner.style.opacity = '1';
     trailToe.break();
     trailHeel.break();
   },
@@ -332,7 +351,7 @@ function renderFrame(alpha: number): void {
   });
 
   // Twin carve trails from the two edges, glowing brighter on a clean carve.
-  if (s.grounded && !runOver && renderPos.distanceToSquared(lastTrail) > 0.09) {
+  if (s.grounded && !runOver && !s.crashed && renderPos.distanceToSquared(lastTrail) > 0.09) {
     side.crossVectors(s.forward, gs.normal).normalize();
     const glow = physics.lastCarving ? 0.6 + Math.min(0.4, Math.abs(s.edgeAngle)) : 0.25;
     trailP.copy(renderPos).addScaledVector(gs.normal, 0.06);
@@ -342,7 +361,12 @@ function renderFrame(alpha: number): void {
     lastTrail.copy(renderPos);
   }
   // Snow spray: a sheet off the edge while carving, a puff on landing.
-  if (s.grounded && !runOver) {
+  if (s.crashed && s.grounded && physics.crash.slideSpeed > 1) {
+    // The fall: a body ploughing through the snow throws up a cloud until it stops.
+    side.crossVectors(s.forward, gs.normal).normalize();
+    spray.plow(renderPos, travel, side, physics.crash.slideSpeed * 1.5, 0.8, dt);
+    if (physics.crash.time < 0.1) spray.land(renderPos, 2 + physics.crash.speed * 0.5);
+  } else if (s.grounded && !runOver) {
     const speed = s.velocity.length();
     const edge = Math.abs(s.edgeAngle);
     const strength = Math.min(1, Math.max(0, edge - 0.15) * 1.6) * Math.min(1, speed / 12);
@@ -381,9 +405,12 @@ function renderFrame(alpha: number): void {
   telemetry.frame(dt);
 
   if (runOver && autopilotMode && now - runOverAt > 1500) startRun();
-  if (runOver && desktop.isDown('KeyR')) startRun();
+  // Back on the board at once: no need to wait for the slide or the card.
+  if ((runOver || s.crashed) && (desktop.isDown('KeyR') || desktop.isDown('Enter'))) startRun();
 }
 
+// Debug handle for scripted ride checks (?debug only).
+if (params.has('debug')) (window as unknown as { __sim: unknown }).__sim = { physics, input, tricks };
 telemetry.watch('speedKmh', () => Math.round(physics.speed * 3.6));
 telemetry.watch('edgeDeg', () => Math.round((physics.state.edgeAngle * 180) / Math.PI));
 telemetry.watch('slipDeg', () => Math.round((physics.lastSlip * 180) / Math.PI));

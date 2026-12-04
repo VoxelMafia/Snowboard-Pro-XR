@@ -18,8 +18,11 @@ const BAIL_TEXT: Record<BailReason, string> = {
   overFlipped: 'Landed on your head',
   grabbing: 'Still grabbing at touchdown',
   railBalance: 'Fell off the rail',
+  balance: 'Lost balance',
   caseKnuckle: 'Cased the knuckle',
   tree: 'Hit a tree',
+  rock: 'Hit a rock',
+  obstacle: 'Hit an obstacle',
 };
 
 /**

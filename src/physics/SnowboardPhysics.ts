@@ -3,6 +3,7 @@ import type { BailReason, EventBus, GameEvents, GrabKind, LandingEvent } from '.
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { RiderInputState } from './Biomechanics';
 import type { Rail, RailProvider } from './Rails';
+import { RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
 
 const DEG = Math.PI / 180;
@@ -127,6 +128,8 @@ export type RailStyle = 'fiftyFifty' | 'boardslide';
 /** Solid obstacles (tree trunks). */
 export interface ObstacleProvider {
   hitObstacle(x: number, z: number, radius: number): boolean;
+  /** What a disc at (x, z) touches, given the rider's height y (so flying over a rock or a low tree clears it). */
+  obstacleAt?(x: number, z: number, radius: number, y?: number): 'tree' | 'rock' | 'obstacle' | null;
 }
 
 export interface RailContact {
@@ -210,6 +213,20 @@ export class SnowboardPhysics {
   /** Seconds left of the post-landing jolt, and its strength 0..1 (camera shake / rumble hook). */
   jolt = 0;
   joltStrength = 0;
+  /** The rider's centre of mass on spring legs: lean, tip, fore/aft weight, leg load, `body.com` offset. */
+  readonly body = new RiderBody();
+  private lastKappa = 0;
+  /**
+   * The fall after a bail. `throwToe`/`throwNose`: unit direction the body is thrown in the board
+   * frame (+toe side / +nose). `strength` 0..1 from the speed and kind of hit. `tumble`: radians
+   * rolled so far; `slideSpeed` m/s now; `settled` once the rider has come to rest.
+   */
+  readonly crash = {
+    active: false, settled: false, time: 0, reason: null as BailReason | null,
+    speed: 0, strength: 0, throwToe: 0, throwNose: 0, slideSpeed: 0, tumble: 0,
+  };
+  private stumbleCooldown = 0;
+  private readonly evStumble: GameEvents['stumble'] = { cause: 'tree', strength: 0, time: 0 };
   private catchTimer = 0;
   private wobblePeak = 0;
   private readonly evSave = { peak: 0, speed: 0, time: 0 };
@@ -282,6 +299,11 @@ export class SnowboardPhysics {
     this.wobblePeak = 0;
     this.wobble = 0;
     this.jolt = 0;
+    this.body.reset();
+    this.lastKappa = 0;
+    this.crash.active = this.crash.settled = false;
+    this.crash.time = this.crash.tumble = this.crash.slideSpeed = 0;
+    this.stumbleCooldown = 0;
   }
 
   /**
@@ -304,6 +326,7 @@ export class SnowboardPhysics {
   }
 
   private holdYaw = 0;
+  private readonly holdInput: RiderInputState = { edge: -0.5, foreAft: 0, compression: 0, pop: 0, windup: 0, grab: 0 };
   private readonly evDrop = { switchStance: false, time: 0 };
 
   private stepHold(input: RiderInputState, dt: number): void {
@@ -314,6 +337,11 @@ export class SnowboardPhysics {
     s.position.y = this.gs.height;
     s.velocity.set(0, 0, 0);
     s.edgeAngle += (-0.5 - s.edgeAngle) * Math.min(1, dt * 6); // the heel edge holds
+    // Standing on the heel edge: the body sits back over it, balanced against the slope.
+    this.holdInput.foreAft = input.foreAft;
+    this.holdInput.compression = input.compression;
+    this.body.update(this.holdInput, dt, false, 0, 1, 0, c.gravity);
+    this.body.load = 1;
     // Turn the board: weight toward the nose (or a twist) swings the nose downhill, toward the tail swings the tail.
     const turn = Math.max(-1, Math.min(1, input.foreAft + input.windup));
     if (Math.abs(turn) > 0.15) {
@@ -356,10 +384,11 @@ export class SnowboardPhysics {
 
   step(input: RiderInputState, dt: number): void {
     const s = this.state;
-    if (s.crashed) return;
     const c = this.cfg;
     s.time += dt;
     if (this.jolt > 0) this.jolt = Math.max(0, this.jolt - dt);
+    if (this.stumbleCooldown > 0) this.stumbleCooldown -= dt;
+    if (s.crashed) { this.stepCrash(dt); return; }
 
     // Edge angle slews toward rider intent.
     const target = Math.max(-1, Math.min(1, input.edge)) * c.maxEdgeAngle;
@@ -374,7 +403,22 @@ export class SnowboardPhysics {
     if (!s.crashed && !s.rail) this.tryRailLock();
     // Trees: a trunk at board/body height ends the run (skipped while flying well above the snow).
     if (!s.crashed && !s.rail && this.obstacles && (s.grounded || s.position.y - this.gs.height < 4)) {
-      if (this.obstacles.hitObstacle(s.position.x, s.position.z, 0.3)) this.bail('tree');
+      // Height-aware where the provider supports it: you can fly over a boulder or a small tree,
+      // and the bail names what was actually hit (tree, rock or resort furniture).
+      const o = this.obstacles, px = s.position.x, pz = s.position.z, py = s.position.y;
+      const graze = o.obstacleAt ? o.obstacleAt(px, pz, 0.3, py) : o.hitObstacle(px, pz, 0.3) ? 'tree' : null;
+      if (graze) {
+        // Square into the trunk ends the run; clipping it with a shoulder is a stumble to ride out.
+        const square = o.obstacleAt ? o.obstacleAt(px, pz, 0.1, py) : o.hitObstacle(px, pz, 0.1) ? 'tree' : null;
+        if (square) {
+          s.velocity.multiplyScalar(0.3);
+          this.bail(square);
+        } else if (this.stumbleCooldown <= 0) {
+          s.velocity.multiplyScalar(0.75);
+          this.stumble(graze, this.body.lean + this.body.tip >= 0 ? 1 : -1, 0.8);
+          this.stumbleCooldown = 0.8;
+        }
+      }
     }
     this.prevCompression = input.compression;
   }
@@ -417,6 +461,25 @@ export class SnowboardPhysics {
     if (input.windup !== 0) s.forward.applyAxisAngle(n, -input.windup * c.pivotRate * dt);
     this.toe.crossVectors(s.forward, n).normalize();
 
+    // Never stuck: almost stopped on a slope, the rider lets the leading end swing down the fall
+    // line (and on the flat, weight toward the leading end shuffles the board along).
+    const crawl = s.velocity.length();
+    if (crawl < 2) {
+      const ease = 1 - crawl / 2;
+      const lf = s.velocity.dot(s.forward) < -0.2 || (crawl < 0.2 && s.switchStance) ? -1 : 1;
+      this.tmp.set(0, -1, 0);
+      this.projectOnPlane(this.tmp, n); // downhill, length = sin(slope)
+      const steep = this.tmp.length();
+      if (steep > 0.05) {
+        const turn = this.tmp.dot(this.toe) * lf / steep; // sin of the angle from the leading end to the fall line
+        const ahead = this.tmp.dot(s.forward) * lf;
+        s.forward.applyAxisAngle(n, -lf * (ahead < 0 && Math.abs(turn) < 0.2 ? 1 : turn) * 1.6 * ease * dt);
+        this.toe.crossVectors(s.forward, n).normalize();
+      }
+      const push = input.foreAft * lf;
+      if (push > 0.3) s.velocity.addScaledVector(s.forward, lf * push * 2.2 * ease * dt);
+    }
+
     const vf = s.velocity.dot(s.forward);
     const vl = s.velocity.dot(this.toe);
     // Switch is just which end leads: riding tail-first is switch, from a 180, a turn-around or the drop-in.
@@ -430,15 +493,25 @@ export class SnowboardPhysics {
     // Fully sideways (slip > 25 deg) still catches at once; for the borderline cases a short grace window turns an instant catch into a wobble the rider can still save by
     // setting the uphill edge (or by the skid scrubbing the sideways speed away).
     // Deep snow has no hard edge to trip over: you bog down or wash out instead of catching.
+    // Sideways force of the snow on the board (per unit mass, along toe): what the body must balance against.
+    let fToe = 0;
+    const body = this.body;
+    // Weight toward the leading end (+) or the trailing end (-); riding switch flips it by itself.
+    const lead = Math.max(-1, Math.min(1, body.fore / body.cfg.foreRange)) * (vf < 0 ? -1 : 1);
+    // Edge grip follows the load on the board (unweighted over a crest it lets go, pressed into a
+    // trough it bites), eases as the rider tips, and a tail-weighted board holds the end of a turn.
+    const gripLoad = Math.max(0.6, Math.min(1.4, body.load)) * (1 - 0.4 * body.tipping) * (1 + 0.15 * Math.max(0, -lead));
     const catching = this.sink < 0.05 && Math.abs(vl) > c.catchLateralSpeed && slip > 20 * DEG && s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance;
     if (catching) {
       // Chatter: the wrong edge skips across the snow, bleeding sideways speed (and some speed).
       const bleed = Math.min(Math.abs(vl), 0.6 * surf.skid * gn * dt) * Math.sign(vl);
       s.velocity.addScaledVector(this.toe, -bleed);
+      fToe -= bleed / dt;
     }
     this.catchTimer = catching ? this.catchTimer + dt : Math.max(0, this.catchTimer - dt * 2);
-    this.wobble = Math.min(1, this.catchTimer / c.catchGrace);
-    this.wobblePeak = Math.max(this.wobblePeak, this.wobble);
+    const catchWobble = Math.min(1, this.catchTimer / c.catchGrace);
+    this.wobble = Math.max(catchWobble, body.tipping);
+    this.wobblePeak = Math.max(this.wobblePeak, catchWobble);
     if (this.catchTimer === 0 && this.wobblePeak > 0) {
       if (this.wobblePeak > 0.5) {
         this.evSave.peak = this.wobblePeak;
@@ -458,23 +531,25 @@ export class SnowboardPhysics {
 
     const edged = Math.abs(s.edgeAngle) > c.flatEdge;
     let decel = surf.base * gn + c.drag * speed * speed + surf.plough * speed * speed;
-    decel += this.deepSnow(input, speed, dt);
+    decel += this.deepSnow(lead, speed, dt);
     this.lastCarving = false;
     this.lastYawRate = 0;
-    if (edged && slip < c.carveSlip * surf.grip) {
+    if (edged && slip < c.carveSlip * surf.grip * (1 - 0.3 * lead)) {
       // Carve: the board turns on its sidecut. Velocity follows only as far as edge grip allows
       // (a = g * grip * (base + tan(edge))); beyond that the carve washes out into a skid.
       const sgn = -Math.sign(s.edgeAngle) * Math.sign(vf || 1); // toe edge turns toward the toe side
-      const boardYaw = Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle);
-      const maxLat = g * surf.grip * (c.gripBase + Math.tan(Math.abs(s.edgeAngle)));
+      // Weight on the nose makes it bite and tightens the arc (turn-in); weight back lets it run wider.
+      const boardYaw = (Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle)) * (1 + 0.25 * lead);
+      const maxLat = g * surf.grip * gripLoad * (c.gripBase + Math.tan(Math.abs(s.edgeAngle)));
       const velYaw = speed > 0.1 ? Math.min(boardYaw, maxLat / speed) : boardYaw;
       // The engaged edge holds against the sidehill pull of gravity (within grip).
       const sidehill = -g * this.toe.y; // gravity component along the toe axis
       const hold = Math.max(-maxLat, Math.min(maxLat, sidehill));
       s.velocity.addScaledVector(this.toe, -hold * dt);
+      fToe += Math.sign(s.edgeAngle) * velYaw * speed - hold;
       // Past grip the board only out-turns the carve a little (a smooth, drifting wash-out the rider
       // can feel and correct) instead of whipping round on its sidecut and spinning out.
-      const yaw = Math.min(boardYaw, velYaw + c.washYaw);
+      const yaw = Math.min(boardYaw, velYaw + c.washYaw * (1 + 0.8 * lead)); // a light tail steps out further
       s.forward.applyAxisAngle(n, sgn * yaw * dt);
       s.velocity.applyAxisAngle(n, sgn * velYaw * dt);
       this.lastYawRate = yaw;
@@ -485,10 +560,13 @@ export class SnowboardPhysics {
       if (edged && speed > 1) {
         const sgn = -Math.sign(s.edgeAngle) * Math.sign(vf || 1);
         // ...easing off as the slip grows, so a hard skid settles at a controllable ~30 deg drift.
-        const want = Math.min(Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle), c.skidTurnRate) * Math.max(0, 1 - slip / (35 * DEG));
-        const maxLat = g * surf.grip * (c.gripBase + Math.tan(Math.abs(s.edgeAngle)));
+        // A weighted nose with a light tail pivots faster; sitting back slows the pivot.
+        const want = Math.min(Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle), c.skidTurnRate) * Math.max(0, 1 - slip / (35 * DEG)) * (1 + 0.4 * lead);
+        const maxLat = g * surf.grip * gripLoad * (c.gripBase + Math.tan(Math.abs(s.edgeAngle)));
         s.forward.applyAxisAngle(n, sgn * want * dt);
-        s.velocity.applyAxisAngle(n, sgn * Math.min(want, (0.8 * maxLat) / speed) * dt);
+        const velYaw = Math.min(want, (0.8 * maxLat) / speed);
+        s.velocity.applyAxisAngle(n, sgn * velYaw * dt);
+        fToe += Math.sign(s.edgeAngle) * velYaw * speed;
         this.lastYawRate = want;
       }
       // Skid: kinetic friction grows with slip angle...
@@ -496,6 +574,13 @@ export class SnowboardPhysics {
       // ...and the base/edge scrubs cross-board velocity, so a skid straightens out over time.
       const scrub = Math.min(Math.abs(vl), surf.skid * gn * dt) * Math.sign(vl);
       s.velocity.addScaledVector(this.toe, -scrub);
+      fToe -= scrub / dt;
+    }
+
+    // Balance: the centre of mass has to sit on the line of that push, or the rider tips over.
+    if (body.update(input, dt, true, fToe, gn, speed * speed * this.lastKappa, g)) {
+      this.bail('balance');
+      return;
     }
 
     // Pumping: extending through a trough / absorbing over a crest adds speed (v * kappa * leg speed).
@@ -506,6 +591,7 @@ export class SnowboardPhysics {
     this.lastPump = Math.max(-4, Math.min(4, travelSpeed * kappa * legSpeed));
     decel -= this.lastPump;
     this.prevNormal.copy(n);
+    this.lastKappa = kappa;
 
     if (speed > 1e-6) {
       const newSpeed = Math.max(0, speed - decel * dt);
@@ -523,6 +609,8 @@ export class SnowboardPhysics {
     const ledge = gap > 0.3 + speed * dt * 0.5;
     if ((gap > -0.005 && s.velocity.dot(this.gs.normal) > 0.25) || (flyOff && gap > 0) || ledge) {
       this.leaveGround(input, true);
+      // Legs off the lip: extending through it adds pop, sucking the knees up keeps the board low.
+      s.velocity.addScaledVector(this.lastGroundNormal, Math.max(-1, Math.min(1.2, body.legSpeed * 0.5)));
       this.evTake.popped = false;
       this.bus?.emit('takeoff', this.evTake);
       return;
@@ -535,7 +623,7 @@ export class SnowboardPhysics {
    * Deep powder: the board sinks until speed and a back-foot lean make it plane. Sunk, it ploughs
    * (speed bleeds off fast on flats), and weight on the nose submarines it. Returns extra decel.
    */
-  private deepSnow(input: RiderInputState, speed: number, dt: number): number {
+  private deepSnow(lead: number, speed: number, dt: number): number {
     const depth = this.gs.depth ?? (this.gs.surface === 'powder' ? 0.6 : 0);
     if (depth < 0.1) {
       this.sink = Math.max(0, this.sink - dt * 3);
@@ -543,9 +631,9 @@ export class SnowboardPhysics {
     }
     const d = Math.min(1, depth / 0.8);
     // Planing: lift grows with speed^2; leaning back raises the nose and lifts much earlier.
-    const back = Math.max(0, -input.foreAft);
+    const back = Math.max(0, -lead);
     const lift = (speed * speed) / (110 * d) * (1 + 1.5 * back);
-    const target = Math.max(0, Math.min(1, d * (1 - lift) + Math.max(0, input.foreAft) * 0.5 * d));
+    const target = Math.max(0, Math.min(1, d * (1 - lift) + Math.max(0, lead) * 0.5 * d));
     this.sink += (target - this.sink) * Math.min(1, dt * 4);
     return this.sink * (0.5 + 0.018 * speed * speed);
   }
@@ -607,6 +695,8 @@ export class SnowboardPhysics {
     } else s.grabKind = '';
     this.stepFlip(input, dt);
     this.landingAssist(input, dt);
+    this.body.update(input, dt, false, 0, 1, 0, c.gravity);
+    this.wobble = this.body.tipping;
 
     s.velocity.y -= c.gravity * dt;
     s.position.addScaledVector(s.velocity, dt);
@@ -702,7 +792,7 @@ export class SnowboardPhysics {
     s.airTime = 0;
     this.spinRate = 0;
     s.spinMomentum = 0;
-    if (air < c.minAirTime) { s.flipAngle = 0; return; } // micro-hop over a crest: just keep riding
+    if (air < c.minAirTime) { s.flipAngle = 0; this.body.land(-vn * 0.5, input.assist); return; } // micro-hop over a crest: just keep riding
 
     const speed = s.velocity.length();
     const along = speed > 0.5 ? Math.abs(s.forward.dot(s.velocity)) / speed : 1;
@@ -721,7 +811,12 @@ export class SnowboardPhysics {
     e.grabKind = '';
     for (const [k, t] of this.grabTimes) if (t > best) { best = t; e.grabKind = k; }
     e.grabTweak = this.grabTweak;
-    const flipOff = Math.abs(s.flipAngle - Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI);
+    const flipLeft = s.flipAngle - Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI;
+    const flipOff = Math.abs(flipLeft);
+    // Where the weight comes down along the board: the hips' shift plus whatever flip is left over
+    // (short of a backflip = on the tail). In the travel frame: + = on the leading end.
+    const weight = ((this.body.fore / this.body.cfg.foreRange) * 0.6 - Math.sin(flipLeft) * 1.3) * (s.forward.dot(s.velocity) < 0 ? -1 : 1);
+    e.weight = weight;
     s.flipAngle = 0;
     s.grabKind = '';
     e.x = s.position.x;
@@ -732,7 +827,10 @@ export class SnowboardPhysics {
     if (input.grab > 0.5) reason = 'grabbing';
     else if (flipOff > c.flipLandTolerance) reason = 'overFlipped';
     // A short hop that comes down crossed up skids out (sketchy) instead of slamming.
-    else if (misalign > c.bailMisalign && !(air < 0.3 && misalign < 70 * DEG)) reason = 'underRotated';
+    // Well short of the rotation slams; a little short (within 12 deg of the limit) is a stumble to ride out.
+    else if (misalign > c.bailMisalign + 12 * DEG && !(air < 0.3 && misalign < 70 * DEG)) reason = 'underRotated';
+    // Weight right off the end of the board on a real landing: looped out or over the nose.
+    else if (Math.abs(weight) > 1.25 && impact > 2.5 && this.gs.surface !== 'powder') reason = 'balance';
     else if (impact > c.bailImpact * (this.gs.surface === 'powder' ? 1.5 : 1) * (1 + c.absorbGain * Math.max(0, Math.min(1, input.compression)))) reason = 'impact';
     if (reason) {
       e.grade = 'bail';
@@ -740,8 +838,16 @@ export class SnowboardPhysics {
       this.bail(reason);
       return;
     }
-    e.grade = impact > c.stompImpact || misalign > c.stompMisalign ? 'sketchy' : 'stomp';
-    if (e.grade === 'sketchy') s.velocity.multiplyScalar(0.85);
+    const offCentre = Math.abs(weight) > 0.5;
+    e.grade = impact > c.stompImpact || misalign > c.stompMisalign || offCentre ? 'sketchy' : 'stomp';
+    // Sketchy scrubs speed; landing on the tail alone squirts the board out ahead instead.
+    if (e.grade === 'sketchy' && !(offCentre && weight < 0 && impact <= c.stompImpact && misalign <= c.stompMisalign)) s.velocity.multiplyScalar(0.85);
+    this.body.land(impact, input.assist);
+    if (misalign > c.bailMisalign && air >= 0.3) {
+      s.velocity.multiplyScalar(0.8);
+      this.toe.crossVectors(s.forward, n);
+      this.stumble('underRotated', Math.sign(s.velocity.dot(this.toe)) || 1, 0.9);
+    }
     this.joltStrength = Math.min(1, impact / c.bailImpact + (e.grade === 'sketchy' ? 0.25 : 0));
     this.jolt = 0.25 + 0.2 * this.joltStrength;
     // Re-align the board with travel so a clean landing rides away straight.
@@ -841,6 +947,8 @@ export class SnowboardPhysics {
 
     s.position.copy(r.a).addScaledVector(r.dir, rc.along);
     s.velocity.copy(r.dir).multiplyScalar(rc.speed);
+    this.body.update(input, dt, false, 0, 1, 0, c.gravity);
+    this.body.load = 1;
 
     const popOff = input.pop > 0;
     if (rc.along > r.length || rc.along < 0 || popOff) {
@@ -864,8 +972,73 @@ export class SnowboardPhysics {
 
   // ---------------------------------------------------------------------------------------------
 
+  /** A hit or mistake the rider can still ride out: knocks the body off balance (dir: + toe side) and jolts. */
+  private stumble(cause: BailReason, dir: number, strength: number): void {
+    this.body.tipRate += dir * 2 * strength;
+    this.joltStrength = Math.max(this.jolt > 0 ? this.joltStrength : 0, strength);
+    this.jolt = 0.35;
+    this.evStumble.cause = cause;
+    this.evStumble.strength = strength;
+    this.evStumble.time = this.state.time;
+    this.bus?.emit('stumble', this.evStumble);
+  }
+
+  /**
+   * After a bail the run is over but the fall plays out: the rider drops to the snow and slides,
+   * ploughing to a stop. `crash` describes it for the camera, the rider model and the end screen.
+   */
+  private stepCrash(dt: number): void {
+    const s = this.state;
+    const k = this.crash;
+    const g = this.cfg.gravity;
+    k.time += dt;
+    if (k.settled) return;
+    this.ground.sample(s.position.x, s.position.z, this.gs);
+    if (s.position.y > this.gs.height + 0.02) {
+      s.grounded = false;
+      s.velocity.y -= g * dt;
+      s.position.addScaledVector(s.velocity, dt);
+      this.ground.sample(s.position.x, s.position.z, this.gs);
+      if (s.position.y > this.gs.height) return;
+    }
+    const n = this.gs.normal;
+    s.grounded = true;
+    s.velocity.y -= g * dt;
+    this.projectOnPlane(s.velocity, n);
+    // A body sliding and tumbling digs in far harder than a board: it stops in a few metres of
+    // powder, a little further on hardpack.
+    const speed = s.velocity.length();
+    const depth = this.gs.depth ?? (this.gs.surface === 'powder' ? 0.6 : 0);
+    const decel = (0.75 + Math.min(1, depth) * 0.6) * g * n.y + 0.02 * speed * speed;
+    const next = Math.max(0, speed - decel * dt);
+    if (speed > 1e-6) s.velocity.multiplyScalar(next / speed);
+    s.position.addScaledVector(s.velocity, dt);
+    this.ground.sample(s.position.x, s.position.z, this.gs);
+    s.position.y = this.gs.height;
+    k.slideSpeed = next;
+    k.tumble += (next / 0.9) * dt; // rolling without slipping, body radius ~0.45 m
+    this.jolt = 0;
+    if (next < 0.3) { k.settled = true; s.velocity.set(0, 0, 0); k.slideSpeed = 0; }
+  }
+
   private bail(reason: BailReason): void {
     const s = this.state;
+    // Which way the body is thrown, in the board frame: along its travel, or over the side it tipped to.
+    const k = this.crash;
+    const speed = s.velocity.length();
+    this.toe.crossVectors(s.forward, this.gs.normal).normalize();
+    k.throwNose = speed > 0.5 ? s.velocity.dot(s.forward) / speed : 0;
+    k.throwToe = speed > 0.5 ? s.velocity.dot(this.toe) / speed : 0;
+    if (reason === 'balance') k.throwToe = Math.sign(this.body.tip) || 1;
+    else if (reason === 'railBalance' && s.rail) k.throwToe = Math.sign(s.rail.lean) || 1;
+    k.active = true;
+    k.settled = false;
+    k.time = 0;
+    k.tumble = 0;
+    k.reason = reason;
+    k.speed = k.slideSpeed = speed;
+    k.strength = Math.min(1, speed / 18 + (reason === 'impact' || reason === 'tree' ? 0.4 : 0));
+    this.wobble = 0;
     s.crashed = true;
     s.crashReason = reason;
     s.rail = null;

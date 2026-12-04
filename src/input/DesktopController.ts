@@ -19,6 +19,10 @@ export class DesktopController implements InputSource {
   private popQueued = 0;
   /** Edge ramp rate per second (a hip shift takes ~0.3 s). */
   edgeRate = 3.5;
+  /** Seconds a held key takes to sink from a comfortable edge to full edge. */
+  edgeDeepen = 0.9;
+  private edgeHeld = 0;
+  private edgeHeldSign = 0;
   /** Toe-side sign: +1 regular. Flip for goofy stance mapping. */
   toeSign = 1;
 
@@ -56,6 +60,12 @@ export class DesktopController implements InputSource {
       crouchHeld ||= pad.buttons[0]?.pressed ?? false;
     }
 
+    // A key is all-or-nothing, a hip shift is not: a press rolls straight onto a comfortable carving
+    // edge, and holding it keeps sinking deeper into the turn. (A stick is already analogue.)
+    const digital = Math.abs(edgeT) === 1;
+    this.edgeHeld = digital && Math.sign(edgeT) === this.edgeHeldSign ? this.edgeHeld + dt : 0;
+    this.edgeHeldSign = digital ? Math.sign(edgeT) : 0;
+    if (digital) edgeT *= 0.5 + 0.5 * Math.min(1, this.edgeHeld / this.edgeDeepen);
     const step = this.edgeRate * dt;
     this.edge += Math.max(-step, Math.min(step, edgeT * this.toeSign - this.edge));
     this.foreAft += (faT - this.foreAft) * Math.min(1, dt * 8);
@@ -70,6 +80,8 @@ export class DesktopController implements InputSource {
     out.compression = this.crouch;
     out.windup = wind;
     out.grab = this.keys.has("KeyG") || this.keys.has("KeyF") || (pad?.buttons[2]?.pressed ?? false) ? 1 : 0;
+    // Keys and sticks can't feel the turn, so the body balances itself over the edge.
+    out.assist = 1;
     out.pop = this.popQueued;
     this.popQueued = 0;
   }
