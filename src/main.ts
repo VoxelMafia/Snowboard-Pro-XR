@@ -8,7 +8,8 @@ import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
 import { SnowboardPhysics } from './physics/SnowboardPhysics';
 import { Environment } from './render/Environment';
-import { setSnowDetail } from './render/SnowMaterial';
+import { bindTrailMap, setSnowDetail } from './render/SnowMaterial';
+import { TrailMap } from './render/TrailMap';
 import { Snowfall } from './render/Snowfall';
 import { SnowSpray } from './render/SnowSpray';
 import { FirstPersonRig } from './render/FirstPersonRig';
@@ -63,6 +64,9 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(78, innerWidth / innerHeight, 0.05, 6000);
 const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments);
 setSnowDetail(quality.name === 'desktop');
+// Board tracks cut into the snow (sampled by the snow shader).
+const trailMap = new TrailMap(quality.name === 'desktop' ? 1024 : 512, 64);
+bindTrailMap(trailMap);
 const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 5000 : 1200);
 const spray = new SnowSpray(scene, quality.name === 'desktop' ? 700 : 250);
 let pendingLand = 0;
@@ -87,6 +91,8 @@ scene.add(rig.root);
 const trailToe = new SnowRibbon();
 const trailHeel = new SnowRibbon();
 scene.add(trailToe.mesh, trailHeel.mesh);
+// Tracks are now cut into the snow itself; the cyan ribbons stay available as an accent.
+trailToe.mesh.visible = trailHeel.mesh.visible = false;
 const telemetry = new Telemetry(renderer);
 const comfort = new Comfort();
 const overlay = new ComfortOverlay(camera);
@@ -146,7 +152,7 @@ function startRun(): void {
 
 // One life: any bail (caught edge, hard or sideways landing, falling off a rail) ends the run.
 bus.on('bail', () => { comfort.endRun(); loop.endRun('bail'); });
-bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); });
+bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); trailMap.lift(); });
 bus.on('land', (e) => { pendingLand = Math.max(pendingLand, 1 + e.impactSpeed); });
 
 const loop = new GameLoop({
@@ -197,6 +203,7 @@ function renderFrame(alpha: number): void {
     trailToe.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     trailHeel.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     spray.shift(nx - origin.x, ny - origin.y, nz - origin.z);
+    trailMap.shift(nx - origin.x, nz - origin.z);
     lastTrail.x -= nx - origin.x; lastTrail.y -= ny - origin.y; lastTrail.z -= nz - origin.z;
     origin.set(nx, ny, nz);
     terrainView.setOrigin(origin);
@@ -250,6 +257,15 @@ function renderFrame(alpha: number): void {
   }
   pendingLand = 0;
   spray.update(dt);
+  // Cut the board's track: wider when skidding sideways, nothing while airborne.
+  if (s.grounded && !runOver) {
+    const speed = s.velocity.length();
+    side.crossVectors(s.forward, gs.normal).normalize();
+    const slip = speed > 0.5 ? Math.abs(s.velocity.dot(side)) / speed : 0;
+    trailMap.update(renderer, renderPos.x, renderPos.z, s.forward.x, s.forward.z, 1, 0.13 + slip * 0.5);
+  } else {
+    trailMap.lift();
+  }
   trailToe.update(now / 1000);
   trailHeel.update(now / 1000);
 

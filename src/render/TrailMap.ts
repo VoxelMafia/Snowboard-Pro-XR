@@ -1,0 +1,128 @@
+import * as THREE from 'three';
+
+/**
+ * Board tracks cut into the snow. A top-down height map (R = groove depth 0..1, G = berm height 0..1) covering a square
+ * around the rider, in scene (floating-origin) coordinates. Each frame one full-screen pass copies
+ * the previous map (shifted when the window re-centres) and stamps the board's path since the
+ * last frame as a capsule. The snow shader reads it to carve grooves with raised berms.
+ */
+export class TrailMap {
+  /** Shared with every snow material (see SnowMaterial.bindTrailMap). */
+  readonly uniforms = {
+    uTrailMap: { value: null as THREE.Texture | null },
+    uTrailCenter: { value: new THREE.Vector2() },
+    uTrailSize: { value: 64 },
+  };
+  private targets: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
+  private readonly scene = new THREE.Scene();
+  private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly mat: THREE.ShaderMaterial;
+  private readonly center = new THREE.Vector2();
+  private readonly prev = new THREE.Vector2();
+  private hasPrev = false;
+
+  constructor(res: number, private readonly size = 64) {
+    const opts = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+    this.targets = [new THREE.WebGLRenderTarget(res, res, opts), new THREE.WebGLRenderTarget(res, res, opts)];
+    this.uniforms.uTrailSize.value = size;
+    this.mat = new THREE.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        uPrev: { value: null },
+        uShift: { value: new THREE.Vector2() },
+        uA: { value: new THREE.Vector2() },
+        uB: { value: new THREE.Vector2() },
+        uDir: { value: new THREE.Vector2(0, 1) },
+        uHalfW: { value: 0.14 },
+        uHalfL: { value: 0.75 },
+        uDepth: { value: 0 },
+        uCenter: { value: this.center },
+        uSize: { value: size },
+      },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uPrev;
+        uniform vec2 uShift, uA, uB, uDir, uCenter;
+        uniform float uHalfW, uHalfL, uDepth, uSize;
+        varying vec2 vUv;
+        void main() {
+          vec2 suv = vUv + uShift;
+          vec2 old = (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) ? vec2(0.0) : texture2D(uPrev, suv).rg;
+          // Snow settles very slowly so old tracks stay readable down the run.
+          old *= 0.9995;
+          vec2 p = uCenter + (vUv - 0.5) * uSize;
+          // Distance from the board's swept segment, measured in board space (long axis = uDir).
+          vec2 ab = uB - uA;
+          float t = clamp(dot(p - uA, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+          vec2 d = p - (uA + ab * t);
+          vec2 side = vec2(-uDir.y, uDir.x);
+          float across = abs(dot(d, side)) / uHalfW;
+          float along = abs(dot(d, uDir)) / uHalfL;
+          float inLen = 1.0 - smoothstep(0.85, 1.0, along);
+          float groove = (1.0 - smoothstep(0.6, 1.0, across)) * inLen * uDepth;
+          // Displaced snow piles into a berm just outside the cut.
+          float berm = smoothstep(0.75, 1.1, across) * (1.0 - smoothstep(1.2, 2.0, across)) * inLen * uDepth * 0.7;
+          float g = max(old.r, groove);
+          float b = max(old.g, berm) * (1.0 - g);
+          gl_FragColor = vec4(g, b, 0.0, 1.0);
+        }`,
+    });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat);
+    quad.frustumCulled = false;
+    this.scene.add(quad);
+    this.uniforms.uTrailMap.value = this.targets[0].texture;
+  }
+
+  /** Floating-origin re-centre: everything moves by -delta in scene space. */
+  shift(dx: number, dz: number): void {
+    this.center.x -= dx;
+    this.center.y -= dz;
+    this.prev.x -= dx;
+    this.prev.y -= dz;
+    this.uniforms.uTrailCenter.value.copy(this.center);
+  }
+
+  /** Break the track (take-off, respawn) so the next stamp doesn't bridge the gap. */
+  lift(): void {
+    this.hasPrev = false;
+  }
+
+  /**
+   * Stamp the board at `pos` (scene XZ), heading `fwd`. depth 0..1: ~0.25 a thin line on a
+   * groomer, ~1 a deep trench in powder; halfWidth grows when the board is skidded sideways.
+   */
+  update(renderer: THREE.WebGLRenderer, x: number, z: number, fwdX: number, fwdZ: number, depth: number, halfWidth: number): void {
+    const u = this.mat.uniforms as Record<string, THREE.IUniform>;
+    const cur = new THREE.Vector2(x, z);
+    // Keep the rider inside the middle half of the window; shift in whole texels to stay sharp.
+    const texel = this.size / this.targets[0].width;
+    const shift = u['uShift']!.value as THREE.Vector2;
+    shift.set(0, 0);
+    if (Math.abs(x - this.center.x) > this.size * 0.2 || Math.abs(z - this.center.y) > this.size * 0.2) {
+      const nx = Math.round(x / texel) * texel, nz = Math.round(z / texel) * texel;
+      shift.set((nx - this.center.x) / this.size, (nz - this.center.y) / this.size);
+      this.center.set(nx, nz);
+      this.uniforms.uTrailCenter.value.copy(this.center);
+    }
+    (u['uA']!.value as THREE.Vector2).copy(this.hasPrev ? this.prev : cur);
+    (u['uB']!.value as THREE.Vector2).copy(cur);
+    (u['uDir']!.value as THREE.Vector2).set(fwdX, fwdZ).normalize();
+    u['uHalfW']!.value = halfWidth;
+    u['uDepth']!.value = depth;
+    this.prev.copy(cur);
+    this.hasPrev = depth > 0;
+
+    const [src, dst] = this.targets;
+    u['uPrev']!.value = src.texture;
+    const xrOn = renderer.xr.enabled;
+    const prevTarget = renderer.getRenderTarget();
+    renderer.xr.enabled = false; // an offscreen pass must not be redirected to the headset cameras
+    renderer.setRenderTarget(dst);
+    renderer.render(this.scene, this.cam);
+    renderer.setRenderTarget(prevTarget);
+    renderer.xr.enabled = xrOn;
+    this.targets = [dst, src];
+    this.uniforms.uTrailMap.value = dst.texture;
+  }
+}

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Rng } from '../core/Rng';
 import { SUN_DIR } from './Environment';
+import type { TrailMap } from './TrailMap';
 
 /** Corduroy groomer bump texture: fine ridges across the lateral axis plus grain. Generated once. */
 function corduroyTexture(seed: number): THREE.CanvasTexture {
@@ -32,6 +33,12 @@ function corduroyTexture(seed: number): THREE.CanvasTexture {
 
 /** Desktop gets per-pixel detail normals on powder; Quest keeps sparkle + tint only. */
 let snowDetail = true;
+/** Board-track height map shared by every snow material; bind before terrain is built. */
+let trail: TrailMap['uniforms'] | null = null;
+export function bindTrailMap(map: TrailMap): void {
+  trail = map.uniforms;
+}
+
 export function setSnowDetail(on: boolean): void {
   snowDetail = on;
 }
@@ -40,6 +47,17 @@ const NOISE_GLSL = /* glsl */ `
   varying float vPiste;
   varying vec3 vSnowWorld;
   uniform vec3 uSnowSun;
+  #ifdef SNOW_TRAILS
+  uniform sampler2D uTrailMap;
+  uniform vec2 uTrailCenter;
+  uniform float uTrailSize;
+  float trailH(vec2 w) {
+    vec2 uv = (w - uTrailCenter) / uTrailSize + 0.5;
+    vec2 t = texture2D(uTrailMap, uv).rg;
+    float inside = step(0.0, uv.x) * step(0.0, uv.y) * step(uv.x, 1.0) * step(uv.y, 1.0);
+    return (t.g - t.r) * inside;
+  }
+  #endif
   float snowHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
   vec3 snowHash3(vec3 p) { return vec3(snowHash(p), snowHash(p + 19.19), snowHash(p + 47.47)); }
   float snowNoise(vec2 x) {
@@ -67,9 +85,15 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
     vertexColors: true,
   });
   const detail = snowDetail;
-  mat.customProgramCacheKey = () => `snow-${detail ? 1 : 0}`;
+  const trails = trail !== null;
+  mat.customProgramCacheKey = () => `snow-${detail ? 1 : 0}-${trails ? 1 : 0}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnowSun = { value: SUN_DIR };
+    const tr = trail;
+    if (tr) {
+      Object.assign(shader.uniforms, tr);
+      shader.defines = { ...(shader.defines ?? {}), SNOW_TRAILS: '' };
+    }
     if (detail) shader.defines = { ...(shader.defines ?? {}), SNOW_DETAIL: '' };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aPiste;\nvarying float vPiste;\nvarying vec3 vSnowWorld;')
@@ -86,6 +110,20 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>
+        float trailCut = 0.0;
+        #ifdef SNOW_TRAILS
+        {
+          // Board tracks: groove depth up to ~25 cm in powder, a few cm on corduroy.
+          float depthM = mix(0.25, 0.04, vPiste);
+          float e = uTrailSize / 512.0;
+          float h0 = trailH(vSnowWorld.xz);
+          float hx = trailH(vSnowWorld.xz + vec2(e, 0.0));
+          float hz = trailH(vSnowWorld.xz + vec2(0.0, e));
+          vec3 gw = vec3(hx - h0, 0.0, hz - h0) / e * depthM;
+          normal = normalize(normal - (viewMatrix * vec4(gw, 0.0)).xyz);
+          trailCut = max(-h0, 0.0) * mix(1.0, 0.4, vPiste);
+        }
+        #endif
         #ifdef SNOW_DETAIL
         {
           // Wind ripples + fine grain on powder, faded out with distance to avoid shimmer.
@@ -111,6 +149,8 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
           outgoingLight *= mix(vec3(0.84, 0.93, 1.14), vec3(1.0), sunlit);
           float fres = pow(1.0 - max(dot(Nw, V), 0.0), 4.0);
           outgoingLight += vec3(0.05, 0.09, 0.14) * fres * (1.0 - 0.5 * sunlit);
+          // Inside a groove: compacted, slightly shaded snow (sky occluded by the walls).
+          outgoingLight *= mix(vec3(1.0), vec3(0.82, 0.9, 1.02), trailCut);
           // Wind: the prevailing wind blows from +x. Windward faces are scoured to hard, glazed snow
           // (cooler, a sheen at grazing angles); lee faces hold soft wind-loaded powder.
           float windward = smoothstep(0.05, 0.35, dot(Nw.xz, vec2(1.0, 0.15))) * (1.0 - vPiste);
