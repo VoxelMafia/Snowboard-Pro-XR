@@ -292,7 +292,7 @@ describe('freeride bowls and the dream-run start', () => {
 });
 
 describe('freeride zones: the terrain the films are shot on', () => {
-  const { fp, terrain } = world(9);
+  const { fp, terrain, spline } = world(9);
   const b = -1;
   it('the first face runs spine wall, then a packed backcountry course, then a cliff band', () => {
     expect([1, 2, 3, 4, 5, 6].map((k) => fp.freeZone(k, b))).toEqual(['spines', 'course', 'cliffs', 'pillows', 'course', 'gully']);
@@ -338,6 +338,28 @@ describe('freeride zones: the terrain the films are shot on', () => {
       expect(fp.surfaceAt(s, l)).not.toBe('ice');
       expect(fp.snowDepth(s, l)).toBeGreaterThan(1.0);
     }
+  });
+
+  it('every takeoff has a landing that works: flown at 10, 15 and 20 m/s, none comes down harder than powder forgives', () => {
+    const cases: string[] = [];
+    for (let k = 1; k <= 9; k++) for (const f of fp.section(k, b)) {
+      if (!f.natural || !(['cliff', 'tabletop', 'stepDown', 'hip'] as string[]).includes(f.kind)) continue;
+      const l = f.lateral, lipS = f.s + f.inRun - 0.05, cp = Math.cos(spline.pitch(lipS));
+      const h = (s: number) => terrain.heightLocal(s, l);
+      const slope = (s: number) => (h(s + 0.5) - h(s - 0.5)) / cp;
+      for (const v of [10, 15, 20]) {
+        const a = Math.atan(slope(lipS - 0.5));
+        let x = 0, y = h(lipS), s = lipS;
+        const vx = v * Math.cos(a);
+        let vy = v * Math.sin(a);
+        for (let t = 0; t < 8; t += 0.005) { vy -= 9.81 * 0.005; x += vx * 0.005; y += vy * 0.005; s = lipS + x / cp; if (t > 0.1 && y <= h(s)) break; }
+        const gs = slope(s), into = Math.abs((-gs * vx + vy) / Math.hypot(gs, 1));
+        // Physics bails above 9 m/s into the surface, 13.5 in powder, up to 18.9 with knees bent
+        // to absorb: a flat-out 20 m/s approach is allowed to need the knees.
+        if (into > (v === 20 ? 18.9 : 13.5)) cases.push(`k${k} ${f.kind} h=${f.height.toFixed(1)} v=${v}: ${into.toFixed(1)} m/s`);
+      }
+    }
+    expect(cases).toEqual([]);
   });
 
   it('gully zone: twin natural halfpipes, undyed; cliff zone: a band with a way through', () => {

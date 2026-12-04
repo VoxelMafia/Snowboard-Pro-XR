@@ -34,6 +34,8 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   const L = fp.sectionLength, s0 = k * L, bc = fp.bandCenter(b);
   const d = fp.difficulty(k);
   const big = 1 + 0.5 * d;
+  /** Kickers and hips grow more gently than drops, so a line's hits never run into each other. */
+  const pop = 1 + 0.2 * d;
   let n = 0;
   const rnd = (i: number): number => (fp.bandRand(b, k * 257 + i) >>> 8) / 16777216;
   const lat = (line: number): number => bc + FREE_LINES[line]! + (rnd(line) - 0.5) * 10;
@@ -61,8 +63,10 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   /** A natural booter: a wind-built takeoff with a short deck and a long landing. */
   const kicker = (u: number, l: number, h: number): Feature => {
     const f = mk('tabletop', u, l);
+    // A mellow 20 degree lip and a landing long enough for a fast approach (checked by flying
+    // every takeoff at 10, 15 and 20 m/s in tests): steep faces mean speed.
     f.height = h; f.width = 7;
-    f.inRun = h * 3.5; f.deck = 2 + h * 1.5; f.landing = h * 7;
+    f.inRun = h * 5.5; f.deck = 2 + h; f.landing = h * 10;
     f.length = f.inRun + f.deck + f.landing;
     return f;
   };
@@ -77,7 +81,7 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   /** A transfer: a takeoff onto a ridge that falls away to both sides, to land on either flank. */
   const hip = (u: number, l: number, h: number): Feature => {
     const f = mk('hip', u, l);
-    f.height = h; f.width = 12; f.inRun = h * 4; f.landing = h * 7; f.length = f.inRun + f.landing;
+    f.height = h; f.width = 12; f.inRun = h * 7; f.landing = h * 16; f.length = f.inRun + f.landing;
     return f;
   };
   const spine = (u: number, l: number, h: number, len: number): Feature => {
@@ -120,15 +124,15 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
             kicker(226, l, 1.5);
             break;
           case 1: // booter line: two kickers building, a transfer, a gap, a send
-            kicker(12, l, 1.8 * big);
-            kicker(50, l, 2.4 * big);
-            hip(100, l, 2.2 * big);
-            gap(140, l, 2 * big);
-            kicker(200, l, 2.6 * big);
+            kicker(12, l, 1.8 * pop);
+            kicker(48, l, 2.2 * pop);
+            hip(96, l, 1.6 * pop);
+            gap(136, l, 2 * big);
+            kicker(200, l, 2.4 * pop);
             break;
           case 2: // spine and transfer line
             spine(12, l, 3.5 * big, 70);
-            hip(92, l, 2.4 * big);
+            hip(88, l, 1.8 * pop);
             spine(132, l, 4 * big, 60);
             cliff(200, l, 2.5 * big);
             break;
@@ -137,7 +141,7 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
             pillows(24, l, 8, 1.6 * big, 14);
             cliff(76, l, 2.2 * big, 12);
             pillows(132, l, 9, 1.8 * big, 14);
-            kicker(190, l, 1.8 * big);
+            kicker(190, l, 1.8 * pop);
             break;
         }
       }
@@ -176,8 +180,8 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
         lip(40, bc + sd * 78, 1.4 * big, sd);
         lip(150, bc + sd * 80, 1.6 * big, sd);
       }
-      kicker(40, bc, 2 * big);
-      hip(120, bc, 2.4 * big);
+      kicker(40, bc, 2 * pop);
+      hip(120, bc, 2 * pop);
       break;
     }
     case 'glades': {
