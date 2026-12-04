@@ -73,6 +73,8 @@ export interface PhysicsConfig {
   flipDeadzone: number;
   /** Flip angle away from upright (mod 360) that still lands, rad. */
   flipLandTolerance: number;
+  /** How fast a turn can build or fade on the snow, rad/s^2. */
+  yawSlew: number;
 }
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -111,6 +113,7 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   flipRate: 2 * Math.PI * 0.85,
   flipDeadzone: 0.45,
   flipLandTolerance: 40 * DEG,
+  yawSlew: 30,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -226,6 +229,9 @@ export class SnowboardPhysics {
     speed: 0, strength: 0, throwToe: 0, throwNose: 0, slideSpeed: 0, tumble: 0,
   };
   private stumbleCooldown = 0;
+  private skidding = false;
+  private yawBoard = 0;
+  private yawTravel = 0;
   private readonly evStumble: GameEvents['stumble'] = { cause: 'tree', strength: 0, time: 0 };
   private catchTimer = 0;
   private wobblePeak = 0;
@@ -304,6 +310,8 @@ export class SnowboardPhysics {
     this.crash.active = this.crash.settled = false;
     this.crash.time = this.crash.tumble = this.crash.slideSpeed = 0;
     this.stumbleCooldown = 0;
+    this.skidding = false;
+    this.yawBoard = this.yawTravel = 0;
   }
 
   /**
@@ -534,7 +542,11 @@ export class SnowboardPhysics {
     decel += this.deepSnow(lead, speed, dt);
     this.lastCarving = false;
     this.lastYawRate = 0;
-    if (edged && slip < c.carveSlip * surf.grip * (1 - 0.3 * lead)) {
+    // Carve or skid, with hysteresis so a turn riding right at the limit doesn't flicker between the two.
+    const slipLimit = c.carveSlip * surf.grip * (1 - 0.3 * lead);
+    this.skidding = slip > slipLimit * (this.skidding ? 0.9 : 1.1);
+    let yawB = 0, yawV = 0; // signed board and travel turn rates wanted this step
+    if (edged && !this.skidding) {
       // Carve: the board turns on its sidecut. Velocity follows only as far as edge grip allows
       // (a = g * grip * (base + tan(edge))); beyond that the carve washes out into a skid.
       const sgn = -Math.sign(s.edgeAngle) * Math.sign(vf || 1); // toe edge turns toward the toe side
@@ -550,9 +562,8 @@ export class SnowboardPhysics {
       // Past grip the board only out-turns the carve a little (a smooth, drifting wash-out the rider
       // can feel and correct) instead of whipping round on its sidecut and spinning out.
       const yaw = Math.min(boardYaw, velYaw + c.washYaw * (1 + 0.8 * lead)); // a light tail steps out further
-      s.forward.applyAxisAngle(n, sgn * yaw * dt);
-      s.velocity.applyAxisAngle(n, sgn * velYaw * dt);
-      this.lastYawRate = yaw;
+      yawB = sgn * yaw;
+      yawV = sgn * velYaw;
       this.lastCarving = velYaw >= boardYaw;
     } else {
       // Skidded turn: an engaged edge still steers. The board turns at a steady rate and the edge
@@ -563,11 +574,10 @@ export class SnowboardPhysics {
         // A weighted nose with a light tail pivots faster; sitting back slows the pivot.
         const want = Math.min(Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle), c.skidTurnRate) * Math.max(0, 1 - slip / (35 * DEG)) * (1 + 0.4 * lead);
         const maxLat = g * surf.grip * gripLoad * (c.gripBase + Math.tan(Math.abs(s.edgeAngle)));
-        s.forward.applyAxisAngle(n, sgn * want * dt);
         const velYaw = Math.min(want, (0.8 * maxLat) / speed);
-        s.velocity.applyAxisAngle(n, sgn * velYaw * dt);
+        yawB = sgn * want;
+        yawV = sgn * velYaw;
         fToe += Math.sign(s.edgeAngle) * velYaw * speed;
-        this.lastYawRate = want;
       }
       // Skid: kinetic friction grows with slip angle...
       decel += surf.skid * gn * Math.sin(slip);
@@ -576,6 +586,15 @@ export class SnowboardPhysics {
       s.velocity.addScaledVector(this.toe, -scrub);
       fToe -= scrub / dt;
     }
+
+    // The turn builds and fades over a few hundredths of a second instead of switching: no snap as
+    // the edge crosses flat or a carve breaks into a skid.
+    const slew = c.yawSlew * dt;
+    this.yawBoard += Math.max(-slew, Math.min(slew, yawB - this.yawBoard));
+    this.yawTravel += Math.max(-slew, Math.min(slew, yawV - this.yawTravel));
+    s.forward.applyAxisAngle(n, this.yawBoard * dt);
+    s.velocity.applyAxisAngle(n, this.yawTravel * dt);
+    this.lastYawRate = Math.abs(this.yawBoard);
 
     // Balance: the centre of mass has to sit on the line of that push, or the rider tips over.
     if (body.update(input, dt, true, fToe, gn, speed * speed * this.lastKappa, g)) {
@@ -640,6 +659,8 @@ export class SnowboardPhysics {
 
   private leaveGround(input: RiderInputState, fromLip: boolean): void {
     const s = this.state;
+    this.yawBoard = this.yawTravel = 0;
+    this.skidding = false;
     s.grounded = false;
     s.airTime = 0;
     s.spinAngle = 0;

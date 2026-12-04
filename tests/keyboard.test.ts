@@ -8,6 +8,7 @@ import { FeaturePlacer } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
 
 const TRACE = false;
+const TRACE2 = false;
 
 /** A keyboard with no window: keys are pressed by the test. */
 function keyboard() {
@@ -53,6 +54,7 @@ function ride(startS: number, startL: number, seconds: number, period: number) {
     if (physics.wobble > 0.3) wobbleTime += dt;
     maxSpeed = Math.max(maxSpeed, physics.speed);
     if (physics.state.grounded && physics.lastYawRate > 0.2) turning += dt;
+    if (TRACE2 && physics.state.grounded && Math.abs(physics.lastYawRate - prevYaw) > 0.4) console.info(`J ${t.toFixed(2)} dyaw=${(physics.lastYawRate - prevYaw).toFixed(2)} yaw=${physics.lastYawRate.toFixed(2)} v=${physics.speed.toFixed(1)} edge=${physics.state.edgeAngle.toFixed(2)} slip=${physics.lastSlip.toFixed(3)} carv=${physics.lastCarving} air=${physics.state.airTime.toFixed(2)}`);
     jerk = Math.max(jerk, Math.abs(physics.lastYawRate - prevYaw));
     prevYaw = physics.lastYawRate;
   }
