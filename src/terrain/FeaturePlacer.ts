@@ -112,7 +112,7 @@ export const BAND = 200;
 export const SUMMIT_S = 190;
 /** Where the rider spawns: just over the summit's lip, on ~25 degrees, so leaning drops straight in. */
 export const SPAWN_S = SUMMIT_S + 22;
-const SUMMIT_H = 95;
+const SUMMIT_H = 150; // high enough to look down into the valley (the north-star view)
 /** How far a band's features can reach past its centre (lane spread + widest build). */
 const REACH = 165;
 
@@ -280,8 +280,8 @@ export class FeaturePlacer implements RailProvider {
   summit(s: number, l: number): number {
     // Short, steep back side (so it really is a peak, falling away behind you as well), long face ahead.
     // The dome's crest sits 24 m past the spawn so its rise cancels the base pitch there: a level platform.
-    const c = SUMMIT_S + 24;
-    const along = Math.exp(-(((s - c) / (s < c ? 110 : 210)) ** 2));
+    const c = SUMMIT_S + 20;
+    const along = Math.exp(-(((s - c) / (s < c ? 130 : 360)) ** 2));
     const across = Math.exp(-((l / 420) ** 2));
     return SUMMIT_H * along * across;
   }
