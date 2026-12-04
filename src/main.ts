@@ -119,7 +119,8 @@ const farView = quality.farAhead > 0
       seed, behind: 0, cell: quality.farCell, visualWidth: quality.farWidth,
       treesPerChunk: quality.name === 'desktop' ? 40 : 0,
       farLodOnly: true, treeStride: 3,
-      shadows: false, tileSplit: 1, rowsPerTile: 3,
+      // Quest: bigger far tiles (coarse cells, cheap to rebuild) halve the far ring's draw calls.
+      shadows: false, tileSplit: 1, rowsPerTile: quality.name === 'desktop' ? 3 : 5,
       ...(quality.name === 'desktop'
         ? { ahead: quality.nearAhead + quality.farAhead, startOffset: -2, yBias: 0.45, hole: terrainView.covered }
         : { ahead: quality.farAhead, startOffset: quality.nearAhead, yBias: 0.35 }),

@@ -377,7 +377,9 @@ export class SnowboardPhysics {
     this.toe.crossVectors(s.forward, n).normalize();
     const down = this.tmp.set(0, -1, 0);
     this.projectOnPlane(down, n);
-    const noseDown = s.forward.dot(down) >= 0;
+    // Regular unless the tail was deliberately swung downhill: a pop from the square hold has the board
+    // exactly across the fall line, where the sign of this dot product is only terrain noise.
+    const noseDown = this.holdYaw > -25 * DEG || s.forward.dot(down) >= 0;
     s.switchStance = !noseDown;
     // Commit to the drop: swing the leading end to 30 deg off the fall line so the ride starts
     // straight away instead of creeping across the slope.

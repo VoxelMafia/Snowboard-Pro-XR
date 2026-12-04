@@ -4,7 +4,7 @@ import { BodyInput } from './BodyInput';
 import { Panel } from './Panel';
 import type { QualityProfile } from './QualityProfile';
 import { SafetyMonitor } from './Safety';
-import { StanceCalibrator, type StanceSide } from './Stance';
+import { StanceCalibrator, stanceAxes, wrapAngle, yawOf, type StanceSide } from './Stance';
 import { XRRig } from './XRRig';
 import { XRSessionManager } from './XRSessionManager';
 
@@ -46,7 +46,7 @@ export class XRMode {
   holding = false;
   /** Set once when the rider asks for a new run from the result card; the game clears it by calling takeRestart(). */
   private restartRequested = false;
-  private result: { title: string; stats: string; time: number; gesture: number; noHands: number } | null = null;
+  private result: { title: string; stats: string; time: number; gesture: number } | null = null;
   /** On-headset diagnostics panel (?diag, a controller grip squeeze, or arms crossed while standing still). */
   diag = typeof location !== 'undefined' && new URLSearchParams(location.search).has('diag');
   /** Extra lines for the diagnostics panel from the game (render stats, view, quality). */
@@ -101,7 +101,7 @@ export class XRMode {
   private begin(): void {
     this.rig.enter(this.camera, this.hud);
     this.phase = 'hold';
-    this.side = 'regular';
+    this.side = this.manager.side; // picked on the page with the Enter VR button
     this.holdFrames = this.hipFrames = 0;
     this.result = null;
     this.restartRequested = false;
@@ -111,7 +111,7 @@ export class XRMode {
 
   /** The run is over: show the result card in the headset until the rider asks for another run. */
   showResult(title: string, stats: string): void {
-    this.result = { title, stats, time: 0, gesture: 0, noHands: 0 };
+    this.result = { title, stats, time: 0, gesture: 0 };
   }
 
   /** True once after the rider asked for a new run (hand raise, pinch or trigger). */
@@ -120,6 +120,9 @@ export class XRMode {
     this.restartRequested = false;
     this.result = null;
     this.panel.hide();
+    // The next run starts rolling straight down the line: take the gaze now as "straight ahead".
+    const ax = stanceAxes(this.input.stance, this.axes);
+    this.input.calibrateSteering(yawOf(ax.nx, ax.nz));
     return true;
   }
 
@@ -146,12 +149,17 @@ export class XRMode {
       this.holdFrames++;
       if (body.hips) this.hipFrames++;
       const st = this.calibrator.push(dt, h.x, h.y, h.z, h.fx, h.fz, this.side, body.hips?.y);
-      this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, 'Settle into your riding stance and look\nwhere you want your neutral line to go.\nHold still to calibrate.', this.calibrator.progress);
+      this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, `Stand like on your board, ${this.side === 'regular' ? 'LEFT' : 'RIGHT'} foot forward.\nLook over your front shoulder, down the line.\nHold still.`, this.calibrator.progress);
       if (st) {
         // Decide once which signal steers: tracked hips if the headset really delivered them during
         // the hold, otherwise head and hands. Never switched mid-run (the two read differently).
         this.input.useHips = !FORCE_HEAD && this.hipFrames > this.holdFrames * 0.8;
         if (!this.input.useHips) st.hipHeight = st.headHeight * 0.53;
+        // The rider is looking down the line, over the front shoulder: that gaze is the nose of the
+        // board and the way the mountain falls away. The toes are a quarter turn to the right of
+        // it for Regular (left foot forward), to the left for Goofy. Without this the run was laid
+        // out a quarter turn off the gaze and the rider travelled toward a view of the hill behind.
+        st.toeYaw = wrapAngle(st.toeYaw + (this.side === 'regular' ? -Math.PI / 2 : Math.PI / 2));
         this.input.stance = st;
         this.countdown = 3;
         this.phase = 'countdown';
@@ -198,14 +206,14 @@ export class XRMode {
     res.time += dt;
     const armed = res.time > 0.5; // hands are still flailing from the fall
     res.gesture = armed && oneHandUp(headY, l, r) ? res.gesture + dt : 0;
-    res.noHands = !l && !r ? res.noHands + dt : 0;
-    const AUTO = 8;
-    if (res.gesture > 0.7 || res.noHands > AUTO) this.restartRequested = true;
-    const how = res.noHands > 1
-      ? `No hands tracked: next run in ${Math.max(0, Math.ceil(AUTO - res.noHands))} s.`
-      : 'Raise one hand to eye level to ride again.';
-    this.panel.show(res.title, `${res.stats}\n${how}`, res.noHands > 1 ? res.noHands / AUTO : res.gesture / 0.7);
+    // Same way in as the first run: a countdown, nothing to do but look down the line. A raised
+    // hand (or a pinch / trigger, see onSelect) skips the wait.
+    const AUTO = 5;
+    if (res.gesture > 0.7 || res.time > AUTO) this.restartRequested = true;
+    this.panel.show(res.title, `${res.stats}\nNext run in ${Math.max(1, Math.ceil(AUTO - res.time))}\nLook toward the line you want to ride.`, res.time / AUTO);
   }
+
+  private readonly axes = { tx: 0, tz: 0, nx: 0, nz: 0 };
 
   /** Diagnostics: a small panel low and to the side of the view, refreshed four times a second. */
   private updateDiag(dt: number): void {

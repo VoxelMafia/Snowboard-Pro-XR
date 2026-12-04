@@ -36,7 +36,9 @@ export class RailRenderer {
       const metal = new THREE.Mesh(new THREE.BufferGeometry(), steel);
       const pnt = new THREE.Mesh(new THREE.BufferGeometry(), painted);
       for (const m of [metal, pnt]) {
-        m.castShadow = m.receiveShadow = true;
+        // Thin rail shadows are a draw call each: desktop only.
+        m.castShadow = detail;
+        m.receiveShadow = true;
         m.frustumCulled = false;
         g.add(m);
       }

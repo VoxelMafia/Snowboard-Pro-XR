@@ -5,7 +5,7 @@ import { BodyInput } from '../src/vr/BodyInput';
 import { Comfort } from '../src/vr/Comfort';
 import { PoseMapper, emptyBody, type TrackedBody } from '../src/vr/PoseMapper';
 import { QUEST } from '../src/vr/QualityProfile';
-import { defaultStance } from '../src/vr/Stance';
+import { defaultStance, stanceAxes } from '../src/vr/Stance';
 import { XRMode, oneHandUp } from '../src/vr/XRMode';
 
 /** Just enough of a page for the canvas-drawn panels (nothing is rendered in these tests). */
@@ -15,7 +15,7 @@ beforeAll(() => {
 });
 
 /** A headset session without a headset: the test plays the tracked body, frame by frame. */
-function session() {
+function session(side: 'regular' | 'goofy' = 'regular') {
   let ready = 0;
   const xr = new XRMode({} as THREE.WebGLRenderer, new THREE.PerspectiveCamera(), { mesh: new THREE.Object3D() } as never, QUEST, () => { ready++; }, () => {});
   const body: TrackedBody = emptyBody();
@@ -25,6 +25,7 @@ function session() {
     out.hips = body.hips; out.chest = body.chest; out.left = body.left; out.right = body.right;
     return true;
   };
+  xr.manager.side = side;
   (xr as unknown as { begin(): void }).begin();
   const run = (seconds: number) => { for (let i = 0; i < seconds * 90; i++) xr.frame({} as XRFrame, 1 / 90); };
   const text = () => (xr as unknown as { panel: { last: string; mesh: THREE.Mesh } }).panel;
@@ -96,19 +97,24 @@ describe('VR session flow (no headset, no keyboard)', () => {
     expect(s.text().mesh.visible).toBe(false);
   });
 
-  it('after a crash the result card restarts on a raised hand, a pinch or trigger, or by itself with no hands', () => {
+  it('after a crash the result card counts down into the next run; a raised hand, pinch or trigger skips the wait', () => {
     const s = session();
     s.body.left = hand(0.9); s.body.right = hand(0.9);
     s.run(18);
     expect(s.xr.riding).toBe(true);
     s.xr.showResult('Caught an edge', '640 m  ·  1,200 points');
-    s.run(1);
-    expect(s.text().last).toMatch(/Caught an edge\|640 m.*\nRaise one hand/);
+    s.run(1.1);
+    expect(s.text().last).toMatch(/Caught an edge\|640 m.*\nNext run in 4\nLook toward the line/);
     expect(s.xr.takeRestart()).toBe(false);
+    s.run(4.2);
+    expect(s.xr.takeRestart()).toBe(true); // by itself: nothing to do but look down the line
+    expect(s.xr.takeRestart()).toBe(false); // asked once
+
+    s.xr.showResult('Caught an edge', '');
+    s.run(1);
     s.body.left = hand(1.7);
     s.run(1);
     expect(s.xr.takeRestart()).toBe(true);
-    expect(s.xr.takeRestart()).toBe(false); // asked once
     s.body.left = hand(0.9);
 
     s.xr.showResult('Caught an edge', '');
@@ -117,14 +123,24 @@ describe('VR session flow (no headset, no keyboard)', () => {
     expect(s.xr.takeRestart()).toBe(false);
     s.xr.manager.onSelect!();
     expect(s.xr.takeRestart()).toBe(true);
+  });
 
-    s.xr.showResult('Caught an edge', '');
-    s.body.left = s.body.right = null;
-    s.run(5);
-    expect(s.text().last).toMatch(/No hands tracked: next run in \d s/);
-    expect(s.xr.takeRestart()).toBe(false);
-    s.run(3.2);
-    expect(s.xr.takeRestart()).toBe(true);
+  it('the stance comes from the Enter VR button, and the calibration gaze is the nose of the board', () => {
+    // Looking along -Z (yaw 0) over the front shoulder: the nose points along the gaze.
+    const reg = session();
+    reg.run(8);
+    expect(reg.xr.input.stance.side).toBe('regular');
+    const ax = stanceAxes(reg.xr.input.stance, { tx: 0, tz: 0, nx: 0, nz: 0 });
+    expect(ax.nx).toBeCloseTo(0, 6);
+    expect(ax.nz).toBeCloseTo(-1, 6); // nose = where the rider looks = down the hill
+    expect(ax.tx).toBeCloseTo(1, 6); // regular: toes to the right of the line
+
+    const goofy = session('goofy');
+    goofy.run(8);
+    expect(goofy.xr.input.stance.side).toBe('goofy');
+    const gx = stanceAxes(goofy.xr.input.stance, { tx: 0, tz: 0, nx: 0, nz: 0 });
+    expect(gx.nz).toBeCloseTo(-1, 6);
+    expect(gx.tx).toBeCloseTo(-1, 6); // goofy: toes to the left
   });
 
   it('diagnostics toggle: grip squeeze, or arms crossed while standing still (never while riding)', () => {

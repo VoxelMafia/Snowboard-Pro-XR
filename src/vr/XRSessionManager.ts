@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { QualityProfile } from './QualityProfile';
 import type { TrackedBody } from './PoseMapper';
-import { stanceAxes, type Stance } from './Stance';
+import { stanceAxes, type Stance, type StanceSide } from './Stance';
 
 /** Minimal shapes of the WebXR body-tracking extension (Meta), which TypeScript's DOM lib lacks. */
 interface XRBodyLike {
@@ -50,17 +50,37 @@ export class XRSessionManager {
   }
 
   /** A DOM button that enters VR (hidden when WebXR is unavailable). */
-  async makeButton(): Promise<HTMLButtonElement> {
-    const b = document.createElement('button');
-    b.textContent = 'Enter VR';
-    Object.assign(b.style, {
-      position: 'fixed', bottom: '20px', left: '50%', transform: 'translateX(-50%)', padding: '12px 26px',
-      font: '600 16px system-ui, sans-serif', color: '#062a33', background: '#3ff4ff', border: 'none',
-      borderRadius: '24px', cursor: 'pointer', zIndex: '20', boxShadow: '0 0 18px rgba(63,244,255,0.6)',
+  /** Which foot leads, chosen on the page with the button that enters VR. */
+  side: StanceSide = 'regular';
+
+  /**
+   * The page's way into VR (hidden when WebXR is unavailable): one button per stance, so the
+   * rider picks Regular or Goofy before the headset view starts and is never asked inside it.
+   */
+  async makeButton(): Promise<HTMLElement> {
+    const bar = document.createElement('div');
+    Object.assign(bar.style, {
+      position: 'fixed', bottom: '20px', left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: '12px', zIndex: '20',
     });
-    b.hidden = !(await this.supported());
-    b.onclick = () => { void (this.session ? this.session.end() : this.start()); };
-    return b;
+    const make = (side: StanceSide, label: string, primary: boolean): void => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      Object.assign(b.style, {
+        padding: '12px 22px', font: '600 16px system-ui, sans-serif', borderRadius: '24px', cursor: 'pointer', whiteSpace: 'nowrap',
+        color: primary ? '#062a33' : '#d8fbff', background: primary ? '#3ff4ff' : 'rgba(6,42,51,0.75)',
+        border: primary ? 'none' : '2px solid #3ff4ff', boxShadow: primary ? '0 0 18px rgba(63,244,255,0.6)' : 'none',
+      });
+      b.onclick = () => {
+        if (this.session) { void this.session.end(); return; }
+        this.side = side;
+        void this.start();
+      };
+      bar.appendChild(b);
+    };
+    make('regular', 'Enter VR · Regular (left foot forward)', true);
+    make('goofy', 'Enter VR · Goofy (right foot forward)', false);
+    if (!(await this.supported())) bar.style.display = 'none';
+    return bar;
   }
 
   async start(): Promise<void> {
