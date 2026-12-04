@@ -60,3 +60,30 @@ describe('chase camera', () => {
     expect(worst).toBeLessThan(0.02); // rider bounces 16 cm per frame; camera moves < 2 cm
   });
 });
+
+import { XRRig } from '../src/vr/XRRig';
+import { emptyBody } from '../src/vr/PoseMapper';
+import { defaultStance, yawOf } from '../src/vr/Stance';
+
+describe('VR drone view', () => {
+  it('floats behind and above the rider along the line of travel, yaw only', () => {
+    const rig = new XRRig();
+    const st = defaultStance();
+    const body = emptyBody();
+    const board = new THREE.Vector3(10, 5, -20);
+    const travelYaw = yawOf(0, -1); // travelling toward -Z
+    for (let i = 0; i < 200; i++) rig.update(board, travelYaw, st, body, 1 / 72);
+    expect(rig.dolly.position.z).toBeGreaterThan(board.z + 2); // behind = +Z
+    expect(rig.dolly.position.y).toBeCloseTo(board.y + rig.droneUp, 2);
+    expect(rig.dolly.rotation.x).toBe(0);
+    expect(rig.dolly.rotation.z).toBe(0);
+  });
+  it('toggles on both hands held above the head', () => {
+    const rig = new XRRig();
+    const body = emptyBody();
+    body.left = { x: -0.3, y: 2.1, z: 0 };
+    body.right = { x: 0.3, y: 2.1, z: 0 };
+    for (let i = 0; i < 72; i++) rig.update(new THREE.Vector3(), 0, defaultStance(), body, 1 / 72);
+    expect(rig.toggleRequested).toBe(true);
+  });
+});
