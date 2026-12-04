@@ -361,8 +361,8 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /**
-   * Spine wall: in a 'spines' zone the face is fluted into knife-edged ribs about 17 m apart
-   * and up to 5 m high, running down the fall line and wandering a little, the way a steep
+   * Spine wall: in a 'spines' zone the face is fluted into knife-edged ribs about 22 m apart
+   * and up to 7 m high, running down the fall line and wandering a little, the way a steep
    * maritime face sheds its snow.
    */
   private fluting(s: number, l: number, b: number): number {
@@ -370,9 +370,9 @@ export class FeaturePlacer implements RailProvider {
     if (this.freeZone(k, b) !== 'spines') return 0;
     const win = window1(s - k * L, L, 45);
     if (win <= 0) return 0;
-    const ph = (l + 12 * valueNoise2(this.seed + 83, s / 110, l / 240)) / 17;
+    const ph = (l + 14 * valueNoise2(this.seed + 83, s / 110, l / 240)) / 22;
     const crest = 1 - Math.abs(Math.sin(Math.PI * ph));
-    return 5 * win * crest ** 1.4 * (0.7 + 0.3 * valueNoise2(this.seed + 85, s / 60, l / 30));
+    return 7.5 * win * crest ** 1.4 * (0.7 + 0.3 * valueNoise2(this.seed + 85, s / 60, l / 30));
   }
 
   /** Length of one freeride bowl down the fall line: headwall, floor, then the lip into the next. */
@@ -422,8 +422,10 @@ export class FeaturePlacer implements RailProvider {
     // The summit is a ridge: the lift arrives on its shoulder (around lateral 0, where the pistes
     // start), and it climbs 70 m more to the true peak over the freeride face (w = 1). There the
     // face is taller, far longer and breaks away at once: steep within 30 m and for 600 m after.
-    const c = SUMMIT_S + 20;
     const w = smooth((-l - 70) / 130); // (the blue piste wanders to -59 at most: it stays on the shoulder)
+    // On the peak the crest sits 26 m further back, so the spawn stands on the lip itself, on
+    // about 28 degrees, looking straight down the face.
+    const c = SUMMIT_S + 20 - 26 * w;
     const x = Math.abs(s - c) / (s < c ? 130 : 360 + 240 * w);
     const along = Math.exp(-(x ** (s < c ? 2 : 2 - 0.6 * w)));
     const across = Math.exp(-(((l + 100) / 450) ** 4));
@@ -1231,6 +1233,8 @@ export class FeaturePlacer implements RailProvider {
         for (let l = bl0; l < bl0 + BAND; l += cell) {
           const h = hash2(this.seed ^ 0x40c7, Math.round(s) * 8191 + Math.round(l + 100000));
           if ((h & 7) !== 0) continue;
+          // A spine wall is all snow: its ribs are steep but there is nothing to hit on them.
+          if (this.freeZone(Math.floor(s / this.sectionLength), b) === 'spines') continue;
           // Pistes are cleared of rock, and builds keep their footprints clean.
           if (Math.abs(l - this.corridorCenter(s, b)) < this.corridorHalf(s) + 6 || this.inLiftLine(s, l) || this.parkLane(s, l, b) > 0) continue;
           const ny = t.normalLocal(s, l, this.rn).y;
