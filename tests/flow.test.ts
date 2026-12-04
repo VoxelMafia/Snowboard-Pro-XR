@@ -178,9 +178,9 @@ describe('findDreamSpot', () => {
 });
 
 describe('the real run', () => {
-  it('begins where the mountain is easiest, far above the dream terrain', () => {
+  it('begins already extreme (the whole mountain is backcountry), far above the dream terrain', () => {
     const f = new FeaturePlacer(1337);
-    expect(f.difficultyAt(SPAWN_S)).toBeLessThan(0.05);
+    expect(f.difficultyAt(SPAWN_S)).toBeGreaterThan(0.5);
     expect(findDreamSpot(f).s - SPAWN_S).toBeGreaterThan(5000);
   });
   it('the result shows metres ridden, not the position on the mountain', () => {

@@ -20,7 +20,7 @@ export const JUMP_SIZES: readonly number[] = [1.3, 2.1, 3.0, 4.2];
 
 /** Zone of section k in band b: the cycle skips breather sections, which are always flow. */
 export function zoneOf(fp: FeaturePlacer, k: number, b: number): ZoneKind | null {
-  if (k < PARK_START_K) return null;
+  if (k < PARK_START_K || fp.isFreeride(b)) return null;
   if (fp.isBreather(k)) return 'flow';
   const n = k - PARK_START_K - Math.floor((k - PARK_START_K) / 4);
   const off = b === 0 ? 0 : fp.bandRand(b, 0x20e) % CYCLE.length;

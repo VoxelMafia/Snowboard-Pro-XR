@@ -57,7 +57,7 @@ describe('5-minute headless soak', () => {
     });
     loop.advance(120 * 300);
     console.info(`soak: s=${hint.toFixed(0)}m lands=${lands} rails=${rails} bails=${bails.length} [${bails.join(', ')}] maxSpeed=${maxSpeed.toFixed(1)} maxLat=${maxLat.toFixed(1)} chunks<=${maxChunks}`);
-    expect(hint).toBeGreaterThan(3000);
+    expect(hint).toBeGreaterThan(2500);
     expect(lands).toBeGreaterThan(10); // gets real air over rollers, whoops and banks
     // The autopilot is a test driver, not a pro: on the open, feature-dense steeps it still bails
     // roughly every 160-250 m (the run now starts at 20 degrees on full-size landforms). This bound

@@ -154,6 +154,11 @@ export class FeaturePlacer implements RailProvider {
     readonly sectionLength = 260,
     /** Half-width of the rideable descent (beyond it the terrain banks up into the valley walls). */
     readonly rideHalf = 90,
+    /**
+     * false (the game): the whole mountain is backcountry. true: the earlier resort layout, with
+     * pistes, lifts and park lanes on two bands of every three (kept for its tests and for reuse).
+     */
+    readonly resortMode = false,
   ) {}
 
   // --- Bands ---------------------------------------------------------------------------------
@@ -173,12 +178,12 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /**
-   * Every third band (…, -4, -1, 2, 5, …) is a freeride face: 200 m of open powder with no piste,
-   * lift or park, only what the mountain makes (pillows, wind lips, spines, drops, glades). The
-   * first one starts 100 m to the side of the summit, so powder is a traverse away from the start.
+   * The whole mountain is backcountry: every band is a freeride face, 200 m of open powder with
+   * no piste, lift or park, only what the mountain makes (spines, cliffs, pillows, wind lips,
+   * gullies, glades). In resort mode only every third band (…, -4, -1, 2, 5, …) is one.
    */
   isFreeride(b: number): boolean {
-    return (((b % 3) + 3) % 3) === 2;
+    return !this.resortMode || (((b % 3) + 3) % 3) === 2;
   }
 
   /** Deterministic 32-bit hash for band b (for designers that lay out a band's content). */
@@ -223,7 +228,8 @@ export class FeaturePlacer implements RailProvider {
 
   /** Difficulty 0..1 at section k (reaches 1 around 7.8 km). */
   difficulty(k: number): number {
-    return Math.min(1, Math.max(0, k) / 30);
+    // Backcountry is extreme from the first turn and full size by 3.5 km.
+    return Math.min(1, (this.resortMode ? 0 : 0.55) + Math.max(0, k) / 30);
   }
 
   difficultyAt(s: number): number {
@@ -1129,7 +1135,7 @@ export class FeaturePlacer implements RailProvider {
     let list = this.resortCache.get(key);
     if (list) return list;
     list = [];
-    if (k === 0 && b === 0) {
+    if (k === 0 && b === 0 && this.resortMode) {
       // Summit hut beside the drop-in platform, looking down the face.
       list.push({ kind: 'hut', s: SUMMIT_S - 12, l: 20, yaw: 0, lift: -1, seq: -1, r: 3.6 });
     }

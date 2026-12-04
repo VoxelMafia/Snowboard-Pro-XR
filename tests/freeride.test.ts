@@ -10,7 +10,7 @@ import { ProfileGround, run } from './helpers';
 
 const world = (seed: number) => {
   const spline = new SlopeSpline({ seed });
-  const fp = new FeaturePlacer(seed);
+  const fp = new FeaturePlacer(seed, 260, 90, true);
   const terrain = new ChunkGenerator(spline, { seed, decorate: fp.decorate, surfaceAt: (s, l) => fp.surfaceAt(s, l) });
   terrain.getChunk(0); // attaches the spline/terrain to the placer
   return { spline, fp, terrain };
@@ -60,7 +60,7 @@ describe('open-world mix: groomer corridor + freeride side by side', () => {
 });
 
 describe('freeride features', () => {
-  const fp = new FeaturePlacer(1);
+  const fp = new FeaturePlacer(1, 260, 90, true);
   const cliff = (D: number): Feature => {
     const f = allFeatures(fp, 10, 40).find((g) => g.kind === 'cliff')!;
     const c = { ...f, height: D, inRun: 10 + D * 3, landing: 10 + D * 4, deck: 10 + D * 3 };

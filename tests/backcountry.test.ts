@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
+import { FeaturePlacer, SPAWN_L, SPAWN_S } from '../src/terrain/FeaturePlacer';
+import { SlopeSpline } from '../src/terrain/SlopeSpline';
+
+/** The game's world: the whole mountain is backcountry. */
+function world(seed: number) {
+  const spline = new SlopeSpline({ seed });
+  const fp = new FeaturePlacer(seed);
+  const terrain = new ChunkGenerator(spline, { seed, decorate: fp.decorate });
+  terrain.getChunk(0);
+  return { spline, fp, terrain };
+}
+
+describe('the whole mountain is backcountry', () => {
+  const { fp, spline, terrain } = world(1337);
+  const BUILT = ['whoops', 'bank', 'sideHit', 'box', 'rail', 'berm', 'stepUp', 'quarter', 'catTrack'];
+
+  it('no band has a piste, lift, park, hut, sign or fence, from the summit down', () => {
+    for (const b of [-6, -2, -1, 0, 1, 2, 3, 7]) {
+      expect(fp.isFreeride(b)).toBe(true);
+      for (let k = 0; k < 40; k++) {
+        expect(fp.resort(k, b).length).toBe(0);
+        expect(fp.zone(k, b)).toBeNull();
+        for (const f of fp.section(k, b)) expect(BUILT).not.toContain(f.kind);
+      }
+      for (let s = 100; s < 9000; s += 97) for (let l = b * 200 - 100; l < b * 200 + 100; l += 9) {
+        expect(fp.groomed(s, l)).toBe(0);
+        expect(fp.parkLane(s, l)).toBe(0);
+        expect(fp.surfaceAt(s, l)).not.toBe('groomer');
+      }
+    }
+  });
+
+  it('every band cycles the freeride zones; it is extreme from the first section', () => {
+    for (const b of [-3, 0, 1, 4]) {
+      const zones = new Set<string>();
+      for (let k = 1; k < 30; k++) zones.add(fp.freeZone(k, b)!);
+      for (const z of ['spines', 'course', 'cliffs', 'pillows', 'gully', 'glades']) expect(zones.has(z)).toBe(true);
+    }
+    expect(fp.difficultyAt(SPAWN_S)).toBeGreaterThan(0.5);
+    expect(fp.difficultyAt(3600)).toBe(1);
+  });
+
+  it('powder everywhere: over 90 percent of the surface, knee-deep or more on average', () => {
+    let pow = 0, n = 0, depth = 0;
+    for (let s = 300; s < 9000; s += 53) for (let l = -700; l <= 700; l += 23) {
+      n++; depth += fp.snowDepth(s, l);
+      if (fp.surfaceAt(s, l) === 'powder') pow++;
+    }
+    expect(pow / n).toBeGreaterThan(0.9);
+    expect(depth / n).toBeGreaterThan(0.55);
+  });
+
+  it('the terrain is continuous across band edges and never climbs down the open fall line', () => {
+    for (let s = 300; s < 6000; s += 137) for (const e of [-300, -100, 100, 300]) {
+      expect(Math.abs(terrain.heightLocal(s, e - 0.05) - terrain.heightLocal(s, e + 0.05)), `seam s=${s} l=${e}`).toBeLessThan(0.3);
+    }
+    for (const b of [-1, 0]) for (let s = 900; s < 9000; s += 60) {
+      expect(terrain.heightLocal(s + 60, fp.corridorCenter(s + 60, b)), `uphill b=${b} s=${s}`).toBeLessThan(terrain.heightLocal(s, fp.corridorCenter(s, b)));
+    }
+  }, 60000);
+
+  it('the start stands on the peak over a face that breaks away at once', () => {
+    const top = terrain.heightLocal(SPAWN_S, SPAWN_L);
+    expect(terrain.heightLocal(SPAWN_S + 300, SPAWN_L)).toBeLessThan(top - 150);
+    const w = new Float64Array(2);
+    for (let u = 0; u < 80; u += 2) {
+      spline.toWorldXZ(SPAWN_S + u, SPAWN_L, w);
+      expect(fp.obstacleAt(w[0]!, w[1]!, 1)).toBeNull();
+    }
+  });
+
+  it('every takeoff has a landing that works at full size: flown at 10, 15 and 20 m/s', () => {
+    const cases: string[] = [];
+    for (const b of [-1, 0]) for (let k = 1; k <= 20; k++) for (const f of fp.section(k, b)) {
+      if (!f.natural || !(['cliff', 'tabletop', 'stepDown', 'hip'] as string[]).includes(f.kind)) continue;
+      const l = f.lateral, lipS = f.s + f.inRun - 0.05, cp = Math.cos(spline.pitch(lipS));
+      const h = (s: number) => terrain.heightLocal(s, l);
+      const slope = (s: number) => (h(s + 0.5) - h(s - 0.5)) / cp;
+      for (const v of [10, 15, 20]) {
+        const a = Math.atan(slope(lipS - 0.5));
+        let x = 0, y = h(lipS), s = lipS;
+        const vx = v * Math.cos(a);
+        let vy = v * Math.sin(a);
+        for (let t = 0; t < 8; t += 0.005) { vy -= 9.81 * 0.005; x += vx * 0.005; y += vy * 0.005; s = lipS + x / cp; if (t > 0.1 && y <= h(s)) break; }
+        const gs = slope(s), into = Math.abs((-gs * vx + vy) / Math.hypot(gs, 1));
+        if (into > (v === 20 ? 18.9 : 13.5)) cases.push(`b${b} k${k} ${f.kind} h=${f.height.toFixed(1)} v=${v}: ${into.toFixed(1)}`);
+      }
+    }
+    expect(cases).toEqual([]);
+  });
+});

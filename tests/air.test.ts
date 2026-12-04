@@ -21,7 +21,7 @@ function tabletop(height: number, at: number): Feature {
 function kickerWorld(height = 2.5, at = 20) {
   const f = tabletop(height, at);
   f.length = f.inRun + f.deck + f.landing;
-  const placer = new FeaturePlacer(1);
+  const placer = new FeaturePlacer(1, 260, 90, true);
   const ground = new ProfileGround(10, (d) => (d > f.s && d < f.s + f.length ? placer.jumpProfile(f, d - f.s) : 0));
   return { f, placer, ground };
 }
@@ -277,7 +277,7 @@ describe('rails and boxes: snap-lock and balance', () => {
 
 describe('FeaturePlacer layout', () => {
   it('is deterministic, places every feature kind, and escalates with distance', () => {
-    const a = new FeaturePlacer(5), b = new FeaturePlacer(5);
+    const a = new FeaturePlacer(5, 260, 90, true), b = new FeaturePlacer(5, 260, 90, true);
     expect(a.section(12)).toEqual(b.section(12));
     const kinds = new Set<string>();
     const early: number[] = [], late: number[] = [];
@@ -298,7 +298,7 @@ describe('FeaturePlacer layout', () => {
   });
 
   it('jump anatomy: in-run, deck, knuckle, landing; step-down gap', () => {
-    const p = new FeaturePlacer(1);
+    const p = new FeaturePlacer(1, 260, 90, true);
     const t = tabletop(3, 0);
     t.length = t.inRun + t.deck + t.landing;
     expect(p.jumpProfile(t, t.inRun * 0.5)).toBeCloseTo(0.75, 6);

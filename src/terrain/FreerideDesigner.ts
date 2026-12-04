@@ -35,7 +35,7 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   const d = fp.difficulty(k);
   const big = 1 + 0.5 * d;
   /** Kickers and hips grow more gently than drops, so a line's hits never run into each other. */
-  const pop = 1 + 0.2 * d;
+  const pop = 1.05; // (their lengths are fixed by the line's spacing; drops carry the escalation)
   let n = 0;
   const rnd = (i: number): number => (fp.bandRand(b, k * 257 + i) >>> 8) / 16777216;
   const lat = (line: number): number => bc + FREE_LINES[line]! + (rnd(line) - 0.5) * 10;
@@ -51,7 +51,7 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   const cliff = (u: number, l: number, D: number, width = 16): Feature => {
     const f = mk('cliff', u, l);
     f.height = D; f.width = width;
-    f.inRun = 6 + D * 2; f.landing = 10 + D * 4.5; f.deck = 6 + D * 2;
+    f.inRun = 6 + D * 2; f.landing = 10 + D * 5.5; f.deck = 6 + D * 2;
     f.length = f.inRun + 0.8 + f.landing + f.deck;
     return f;
   };
@@ -126,13 +126,13 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
           case 1: // booter line: two kickers building, a transfer, a gap, a send
             kicker(12, l, 1.8 * pop);
             kicker(48, l, 2.2 * pop);
-            hip(96, l, 1.6 * pop);
-            gap(136, l, 2 * big);
+            hip(96, l, 1.4 * pop);
+            gap(136, l, 2 * pop);
             kicker(200, l, 2.4 * pop);
             break;
           case 2: // spine and transfer line
             spine(12, l, 3.5 * big, 70);
-            hip(88, l, 1.8 * pop);
+            hip(88, l, 1.4 * pop);
             spine(132, l, 4 * big, 60);
             cliff(200, l, 2.5 * big);
             break;
@@ -157,7 +157,7 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       const u = 30 + band.length + 34;
       cliff(u, lat(0), 2.5 * big, 20);
       cliff(u + 6, lat(1) + 8, 4 * big, 22);
-      cliff(u, lat(3), 6 * big, 24);
+      cliff(u, lat(3), Math.min(7.5, 6 * big), 24);
       pillows(Math.min(222, u + 70), lat(2), 10, 1.8 * big);
       break;
     }
@@ -181,7 +181,7 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
         lip(150, bc + sd * 80, 1.6 * big, sd);
       }
       kicker(40, bc, 2 * pop);
-      hip(120, bc, 2 * pop);
+      hip(120, bc, 1.4 * pop);
       break;
     }
     case 'glades': {
@@ -190,8 +190,8 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       for (let line = 0; line < 4; line++) {
         const l = lat(line), o = (line & 1) * 40;
         pillows(20 + o, l, 8, 1.4, 14);
-        kicker(100 + o, l, 1.3);
-        pillows(160 + o, l, 8, 1.5, 14);
+        cliff(92 + o, l, 1.5, 12); // a stump-high drop between the trunks
+        pillows(176 + o, l, 8, 1.5, 14);
       }
       break;
     }

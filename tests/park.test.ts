@@ -6,7 +6,7 @@ import { SlopeSpline } from '../src/terrain/SlopeSpline';
 
 const world = (seed: number) => {
   const spline = new SlopeSpline({ seed });
-  const fp = new FeaturePlacer(seed);
+  const fp = new FeaturePlacer(seed, 260, 90, true);
   const terrain = new ChunkGenerator(spline, { seed, decorate: fp.decorate, surfaceAt: (s, l) => fp.surfaceAt(s, l) });
   terrain.getChunk(0);
   return { spline, fp, terrain };
