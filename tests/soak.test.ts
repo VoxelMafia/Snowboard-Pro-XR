@@ -30,8 +30,10 @@ describe('5-minute headless soak', () => {
     const loc = new Float64Array(2);
     let pilot = new Autopilot(physics, spline, features);
     let maxLat = 0, maxChunks = 0, hint = 0, maxSpeed = 0;
-    const dropIn = (s: number) => {
-      spline.toWorldXZ(s, 0, w);
+    // A restart goes back onto the nearest piste (the summit start is at lateral 0), never into
+    // whatever rock field or glade happens to lie on the centreline.
+    const dropIn = (s: number, l = 0) => {
+      spline.toWorldXZ(s, s > SPAWN_S ? features.corridorCenter(s, features.bandOf(l)) : 0, w);
       const h = spline.heading(s);
       physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), 6);
       pilot = new Autopilot(physics, spline, features);
@@ -46,7 +48,7 @@ describe('5-minute headless soak', () => {
         if (!Number.isFinite(st.position.x + st.position.y + st.velocity.length())) throw new Error('non-finite state');
         spline.project(st.position.x, st.position.z, hint, loc);
         hint = Math.max(0, loc[0]!);
-        if (st.crashed) dropIn(hint + 3);
+        if (st.crashed) dropIn(hint + 3, loc[1]!);
         terrain.evictBefore(hint);
         maxLat = Math.max(maxLat, Math.abs(loc[1]!));
         maxSpeed = Math.max(maxSpeed, physics.speed);

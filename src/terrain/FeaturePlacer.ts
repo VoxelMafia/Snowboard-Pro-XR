@@ -1122,7 +1122,9 @@ export class FeaturePlacer implements RailProvider {
           // Pistes are cleared of rock, and builds keep their footprints clean.
           if (Math.abs(l - this.corridorCenter(s, b)) < this.corridorHalf(s) + 6 || this.inLiftLine(s, l) || this.parkLane(s, l, b) > 0) continue;
           const ny = t.normalLocal(s, l, this.rn).y;
-          if (ny > 0.758) continue; // snow holds: no exposed rock
+          // Snow holds on anything short of a real face: 42 degrees, or 16 steeper than the run
+          // itself where the mountain is already steep (deep winter, the open slopes stay white).
+          if (ny > Math.cos(Math.max(0.733, this.pitchAt(s) + 0.28))) continue;
           const scale = 0.8 + ((h >>> 3) & 255) / 255 * 2.2;
           const sx = scale * (0.8 + ((h >>> 11) & 63) / 120), sy = scale * (0.6 + ((h >>> 17) & 63) / 150);
           list.push({ s, l, scale, sx, sy, yaw: ((h >>> 23) & 255) * 0.0246, r: 0.75 * Math.max(sx, scale) });
