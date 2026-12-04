@@ -5,7 +5,7 @@ import { Autopilot } from '../src/input/Autopilot';
 import { createInput } from '../src/physics/Biomechanics';
 import { SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
-import { FeaturePlacer, SUMMIT_S } from '../src/terrain/FeaturePlacer';
+import { FeaturePlacer, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
 
 /**
@@ -37,7 +37,7 @@ describe('5-minute headless soak', () => {
       pilot = new Autopilot(physics, spline, features);
     };
     bus.on('bail', (e) => bails.push(`${e.reason}@${Math.round(hint)}`));
-    dropIn(SUMMIT_S); // the run starts on the summit
+    dropIn(SPAWN_S); // the run starts on the summit lip
     const loop = new GameLoop({
       step: (dt) => {
         pilot.sample(dt, input);

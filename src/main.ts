@@ -21,7 +21,7 @@ import { RailRenderer } from './render/RailRenderer';
 import { TerrainRenderer } from './render/TerrainRenderer';
 import { TrickTracker } from './training/TrickTracker';
 import { ChunkGenerator } from './terrain/ChunkGenerator';
-import { FeaturePlacer, SUMMIT_S } from './terrain/FeaturePlacer';
+import { FeaturePlacer, SPAWN_S } from './terrain/FeaturePlacer';
 import type { GroundSample } from './terrain/Ground';
 import { SlopeSpline } from './terrain/SlopeSpline';
 import { SnowRibbon } from './terrain/SnowRibbon';
@@ -35,7 +35,7 @@ const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
 const autopilotMode = params.has('autopilot');
 /** Start this many metres down the run (default: the summit; e.g. ?start=600 to begin near a kicker). */
-const startS = Number(params.get('start') ?? SUMMIT_S); // the run starts on the summit
+const startS = Number(params.get('start') ?? SPAWN_S); // the run starts on the summit lip
 /** Debug: start this many metres sideways (the mountain is endless across the fall line too). */
 const startL = Number(params.get('lat') ?? 0);
 /** Render budget: ?quality=quest previews the standalone-headset profile on desktop. */

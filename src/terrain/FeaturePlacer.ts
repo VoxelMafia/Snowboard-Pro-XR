@@ -97,6 +97,8 @@ export const BAND = 200;
  * sides. The rider spawns here.
  */
 export const SUMMIT_S = 190;
+/** Where the rider spawns: just over the summit's lip, on ~25 degrees, so leaning drops straight in. */
+export const SPAWN_S = SUMMIT_S + 22;
 const SUMMIT_H = 95;
 /** How far a band's features can reach past its centre (lane spread + widest build). */
 const REACH = 165;
