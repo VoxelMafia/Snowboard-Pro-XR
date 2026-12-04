@@ -47,4 +47,16 @@ describe('chase camera', () => {
     const lineY = cam.position.y + (1.1 - cam.position.y) * t;
     expect(lineY).toBeGreaterThan(3);
   });
+  it('filters chatter on rough snow', () => {
+    const c = new ChaseCamera();
+    const travel = new THREE.Vector3(0, 0, -1);
+    let prevY = NaN, worst = 0;
+    for (let i = 0; i < 300; i++) {
+      const rider = new THREE.Vector3(0, (i % 2 ? 0.08 : -0.08), -i * 0.2);
+      c.update(1 / 60, cam, rider, travel, 12, () => -5);
+      if (i > 60) worst = Math.max(worst, Math.abs(cam.position.y - prevY));
+      prevY = cam.position.y;
+    }
+    expect(worst).toBeLessThan(0.02); // rider bounces 16 cm per frame; camera moves < 2 cm
+  });
 });

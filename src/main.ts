@@ -100,13 +100,18 @@ rig.board.add(riderModel.root);
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
 const chase = new ChaseCamera();
 const firstPersonParent = camera.parent!;
+const FIRST_PERSON_FOV = camera.fov;
 let view: 'first' | 'third' = params.get('view') === 'first' ? 'first' : 'third';
 const camGround: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 const groundAt = (x: number, z: number): number => terrain.sample(x + origin.x, z + origin.z, camGround).height - origin.y;
 function applyView(): void {
   if (xr.active) return; // the XR rig owns the camera while in a session
   if (view === 'third') scene.add(camera);
-  else firstPersonParent.add(camera);
+  else {
+    firstPersonParent.add(camera);
+    camera.fov = FIRST_PERSON_FOV;
+    camera.updateProjectionMatrix();
+  }
   chase.reset();
 }
 addEventListener('keydown', (e) => {
@@ -257,7 +262,7 @@ function renderFrame(alpha: number): void {
   rig.bodyShadow.visible = !third;
   if (third) {
     riderModel.update(dt, poseFromInput(input, !s.grounded, riderPose));
-    chase.update(dt, camera, renderPos, travel, physics.speed, groundAt);
+    chase.update(dt, camera, renderPos, travel, physics.speed, groundAt, !s.grounded && !s.rail);
   }
   if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body);
   rig.hud.update(dt, {

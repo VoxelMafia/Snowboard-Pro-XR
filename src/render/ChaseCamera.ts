@@ -9,14 +9,24 @@ export interface ChaseCameraConfig {
   lookAhead: number;
   /** Minimum clearance above the snow at the camera and along the sight line, m. */
   clearance: number;
-  /** Heading smoothing rate, 1/s (lower = lazier swing through turns). */
+  /** Heading smoothing rate for the camera position, 1/s (lower = lazier swing through turns). */
   headingRate: number;
+  /** Aim heading rate, 1/s: faster than the position so the view leads into turns. */
+  aimRate: number;
   /** Position smoothing rate, 1/s. */
   followRate: number;
+  /** Vertical follow rate for the rider anchor, 1/s (filters bumps and chatter). */
+  verticalRate: number;
+  /** Vertical field of view at rest and the extra degrees at full speed / in the air. */
+  fov: number;
+  fovSpeed: number;
+  fovAir: number;
 }
 
 export const DEFAULT_CHASE: ChaseCameraConfig = {
-  distance: 3.8, height: 1.6, lookAhead: 8, clearance: 0.9, headingRate: 2.2, followRate: 7,
+  distance: 4.2, height: 1.85, lookAhead: 14, clearance: 0.9,
+  headingRate: 2.4, aimRate: 4.5, followRate: 8, verticalRate: 5,
+  fov: 66, fovSpeed: 8, fovAir: 5,
 };
 
 /** Render-space ground height at (x, z). */
@@ -33,45 +43,68 @@ const OCCLUSION_SAMPLES = 6;
 export class ChaseCamera {
   readonly cfg: ChaseCameraConfig;
   private readonly heading = new THREE.Vector3(0, 0, -1);
+  private readonly aim = new THREE.Vector3(0, 0, -1);
+  private readonly anchor = new THREE.Vector3();
   private readonly pos = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
   private readonly want = new THREE.Vector3();
   private readonly tmp = new THREE.Vector3();
   private lift = 0;
+  private airBlend = 0;
+  private speedS = 0;
   private primed = false;
+  /** Field of view this frame, degrees. */
+  fov: number;
 
   constructor(cfg: Partial<ChaseCameraConfig> = {}) {
     this.cfg = { ...DEFAULT_CHASE, ...cfg };
+    this.fov = this.cfg.fov;
   }
 
-  /** Snap on next update (run start, teleport, floating-origin shift). */
+  /** Snap on next update (run start, teleport, view switch). */
   reset(): void { this.primed = false; }
 
   /** Shift the smoothed state with the floating origin. */
   shift(dx: number, dy: number, dz: number): void {
-    this.pos.x -= dx; this.pos.y -= dy; this.pos.z -= dz;
-    this.look.x -= dx; this.look.y -= dy; this.look.z -= dz;
+    for (const v of [this.pos, this.look, this.anchor]) { v.x -= dx; v.y -= dy; v.z -= dz; }
   }
 
   /**
-   * rider: render-space board position; travel: unit velocity direction; speed m/s.
-   * Writes the camera pose.
+   * rider: render-space board position; travel: unit velocity direction; speed m/s; air: airborne.
+   * Writes the camera pose (and fov, if the camera is a PerspectiveCamera).
    */
-  update(dt: number, camera: THREE.Camera, rider: THREE.Vector3, travel: THREE.Vector3, speed: number, ground: HeightFn): void {
+  update(dt: number, camera: THREE.Camera, rider: THREE.Vector3, travel: THREE.Vector3, speed: number, ground: HeightFn, air = false): void {
     const c = this.cfg;
+    const ease = (rate: number) => 1 - Math.exp(-rate * dt);
+    if (!this.primed) { this.anchor.copy(rider); this.speedS = speed; this.airBlend = air ? 1 : 0; }
+    this.speedS += (speed - this.speedS) * ease(2);
+    this.airBlend += ((air ? 1 : 0) - this.airBlend) * ease(air ? 3 : 1.5);
+
+    // Anchor: tight horizontally, damped vertically so bumps and chatter don't shake the view.
+    this.anchor.x = rider.x; this.anchor.z = rider.z;
+    this.anchor.y += (rider.y - this.anchor.y) * ease(c.verticalRate * (1 - 0.5 * this.airBlend));
+    // Never let the lagging anchor drift more than 1.5 m from the rider (big drops, kickers).
+    this.anchor.y = Math.max(rider.y - 1.5, Math.min(rider.y + 1.5, this.anchor.y));
+
     // Horizontal travel heading; keep the old one when nearly stopped or falling straight down.
     this.tmp.set(travel.x, 0, travel.z);
     const hl = this.tmp.length();
     if (hl > 0.2 && speed > 0.5) {
       this.tmp.multiplyScalar(1 / hl);
-      if (!this.primed) this.heading.copy(this.tmp);
-      else this.heading.lerp(this.tmp, 1 - Math.exp(-c.headingRate * dt)).normalize();
+      if (!this.primed) { this.heading.copy(this.tmp); this.aim.copy(this.tmp); }
+      else {
+        this.heading.lerp(this.tmp, ease(c.headingRate)).normalize();
+        // The aim swings ahead of the body into the turn, then the position follows.
+        this.aim.lerp(this.tmp, ease(c.aimRate)).normalize();
+      }
     }
 
-    // Pull back a little more at speed so the upcoming line stays in frame.
-    const dist = c.distance + Math.min(1.8, speed * 0.06);
-    this.want.copy(rider).addScaledVector(this.heading, -dist);
-    this.want.y = rider.y + c.height;
+    // Pull back and up at speed and in the air so more of the line (and the landing) is in frame.
+    const sp = Math.min(1, this.speedS / 20);
+    const dist = c.distance + sp * 1.4 + this.airBlend * 1.2;
+    const height = c.height + sp * 0.35 + this.airBlend * 0.6;
+    this.want.copy(this.anchor).addScaledVector(this.heading, -dist);
+    this.want.y = this.anchor.y + height;
 
     // Terrain: keep clear of the snow under the camera...
     const gy = ground(this.want.x, this.want.z) + c.clearance;
@@ -88,25 +121,36 @@ export class ChaseCamera {
       if (h > lineY) need = Math.max(need, (h - lineY) / (1 - t));
     }
     // Lift rises fast and settles slowly so it doesn't bob over bumps.
-    this.lift += (need - this.lift) * (1 - Math.exp(-(need > this.lift ? 12 : 1.5) * dt));
+    this.lift += (need - this.lift) * ease(need > this.lift ? 12 : 1.5);
     this.want.y += Math.max(this.lift, need);
+
+    // Aim: down the line ahead, following the snow surface there (steeps look down the fall line,
+    // jumps look at the landing), weighted so the rider sits in the lower third of the frame.
+    const ahead = c.lookAhead + sp * 6;
+    this.tmp.copy(this.anchor).addScaledVector(this.aim, ahead);
+    const groundAhead = ground(this.tmp.x, this.tmp.z);
+    const surfaceY = Math.max(this.anchor.y - ahead * 0.7, Math.min(groundAhead + 1.2, this.anchor.y + 3));
+    this.tmp.y = surfaceY * 0.5 + (this.anchor.y + 2.3) * 0.5;
 
     if (!this.primed) {
       this.pos.copy(this.want);
-      this.look.copy(rider);
+      this.look.copy(this.tmp);
       this.primed = true;
     } else {
-      this.pos.lerp(this.want, 1 - Math.exp(-c.followRate * dt));
-      // Hard floor: never inside the snow even while catching up.
-      this.pos.y = Math.max(this.pos.y, ground(this.pos.x, this.pos.z) + c.clearance * 0.6);
+      this.pos.lerp(this.want, ease(c.followRate));
+      this.look.lerp(this.tmp, ease(c.followRate * 0.8));
     }
+    // Hard floor: never inside the snow even while catching up.
+    this.pos.y = Math.max(this.pos.y, ground(this.pos.x, this.pos.z) + c.clearance * 0.6);
 
-    // Aim ahead along the line of travel, slightly below the horizon, centred near the rider.
-    this.tmp.copy(rider).addScaledVector(this.heading, c.lookAhead);
-    this.tmp.y = rider.y + 0.6 + (travel.y * c.lookAhead) * 0.5;
-    this.look.lerp(this.tmp, 1 - Math.exp(-c.followRate * 1.5 * dt));
     camera.position.copy(this.pos);
     camera.up.set(0, 1, 0);
     camera.lookAt(this.look);
+
+    this.fov = c.fov + sp * c.fovSpeed + this.airBlend * c.fovAir;
+    if (camera instanceof THREE.PerspectiveCamera && Math.abs(camera.fov - this.fov) > 0.05) {
+      camera.fov = this.fov;
+      camera.updateProjectionMatrix();
+    }
   }
 }
