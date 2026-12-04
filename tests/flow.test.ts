@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DreamPolicy, type FlagStore } from '../src/flow/DreamPolicy';
 import { coastTime, findDreamSpot } from '../src/flow/DreamSpot';
-import { RunFlow, type FlowSignals } from '../src/flow/RunFlow';
+import { distanceRidden, RunFlow, type FlowSignals } from '../src/flow/RunFlow';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
-import { BAND, FeaturePlacer } from '../src/terrain/FeaturePlacer';
+import { BAND, FeaturePlacer, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
 
 const DT = 1 / 120;
@@ -174,5 +174,18 @@ describe('findDreamSpot', () => {
       expect(f.isFreeride(f.bandOf(spot.l))).toBe(true);
       expect(coastTime(spot, terrain, f, 9)).toBeGreaterThan(5);
     }
+  });
+});
+
+describe('the real run', () => {
+  it('begins where the mountain is easiest, far above the dream terrain', () => {
+    const f = new FeaturePlacer(1337);
+    expect(f.difficultyAt(SPAWN_S)).toBeLessThan(0.05);
+    expect(findDreamSpot(f).s - SPAWN_S).toBeGreaterThan(5000);
+  });
+  it('the result shows metres ridden, not the position on the mountain', () => {
+    expect(distanceRidden(SPAWN_S + 97.4, SPAWN_S)).toBe(97);
+    expect(distanceRidden(8828, 8731)).toBe(97);
+    expect(distanceRidden(SPAWN_S - 3, SPAWN_S)).toBe(0); // slid back over the lip
   });
 });

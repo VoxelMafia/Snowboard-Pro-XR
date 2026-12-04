@@ -36,7 +36,7 @@ import { wrapAngle, yawOf } from './vr/Stance';
 import { browserStore, DreamPolicy } from './flow/DreamPolicy';
 import { findDreamSpot } from './flow/DreamSpot';
 import { DreamVeil } from './flow/DreamVeil';
-import { RunFlow } from './flow/RunFlow';
+import { distanceRidden, RunFlow } from './flow/RunFlow';
 import { XRMode } from './vr/XRMode';
 
 const params = new URLSearchParams(location.search);
@@ -55,12 +55,10 @@ const features = new FeaturePlacer(seed);
 const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate, surfaceAt: (s, l) => features.surfaceAt(s, l),
   depthAt: (s, l) => features.snowDepth(s, l),
 });
-// Ensure the feature placer is attached to the same terrain before selecting the permanent Dream Zone spawn.
-terrain.getChunk(Math.floor(8000 / terrain.chunkLength));
-const dreamZoneStart = features.dreamStart();
-/** Debug override; normal runs and every restart begin on the Dream Zone's open powder headwall. */
-const startS = Number(params.get('start') ?? dreamZoneStart.s);
-const startL = Number(params.get('lat') ?? dreamZoneStart.l);
+/** The real run and every restart begin on the summit, where the mountain is easiest; it gets wilder with distance.
+ * (?start= / ?lat= begin elsewhere for testing. The wild terrain far down belongs to the dream run that opens a visit.) */
+const startS = Number(params.get('start') ?? SPAWN_S);
+const startL = Number(params.get('lat') ?? SPAWN_L);
 const bus = new EventBus();
 const sound = new SoundSystem(bus);
 if (virtualDriverMode) sound.muted = true;
@@ -199,6 +197,8 @@ const ORIGIN_RADIUS = 1000;
 // --- Run state ----------------------------------------------------------------------------
 const loc = new Float64Array(2);
 let riderS = 0;
+/** Where this run began, so the result can show the distance ridden rather than the position on the mountain. */
+let runStartS = 0;
 let riderL = 0;
 /** Mouse gaze target in world yaw coordinates (yawOf convention). */
 let desktopGazeYaw = 0;
@@ -241,7 +241,7 @@ function placeRider(atS: number, atL: number, speed: number): void {
   desktopGazeYaw = yawOf(Math.sin(h), -Math.cos(h));
   if (speed >= 0) physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), speed);
   else physics.resetEdgeHold(w[0]!, w[1]!, Math.sin(h), -Math.cos(h));
-  riderS = atS;
+  riderS = runStartS = atS;
   prevPos.copy(physics.state.position);
   origin.set(Math.round(w[0]!), Math.round(physics.state.position.y), Math.round(w[1]!));
   terrainView.setOrigin(origin);
@@ -282,9 +282,7 @@ const flow = new RunFlow({
 /** Start (or, on entering or leaving VR, re-start) from the top: the dream only ever opens the first run of a visit. */
 function beginSitting(): void {
   flow.begin(dreamPolicy.shouldDream({
-    // The Dream Zone is still the spawn, but desktop begins in the standing start pose.
-    // An explicit ?dream=1 can still request the moving dream sequence.
-    override: xr.active ? dreamOverride : (dreamOverride ?? false),
+    override: dreamOverride,
     tooling: autopilotMode || virtualDriverMode || params.has('start') || params.has('lat'), vr: xr.active, firstRun: sittings++ === 0,
   }));
 }
@@ -294,6 +292,8 @@ function beginSitting(): void {
 const canvas = renderer.domElement;
 canvas.addEventListener('click', () => {
   if (!xr.active && view === 'first' && !pointerLocked) canvas.requestPointerLock();
+  // After a restart the mouse is still captured: the same click drops in again.
+  else if (pointerLocked && physics.state.holding) desktop.setDropIn(true);
 });
 document.addEventListener('pointerlockchange', () => {
   pointerLocked = document.pointerLockElement === canvas;
@@ -357,7 +357,7 @@ const loop = new GameLoop({
     runOver = true;
     runOverAt = performance.now();
     bannerTitle.textContent = tricks.bailText ?? 'Run over';
-    bannerStats.textContent = `${Math.round(riderS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`;
+    bannerStats.textContent = `${distanceRidden(riderS, runStartS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`;
     banner.style.transition = 'opacity 0.7s ease';
     banner.style.opacity = '1';
     // In the headset the page can't be seen: the card floats in front of the rider and the view comes back.

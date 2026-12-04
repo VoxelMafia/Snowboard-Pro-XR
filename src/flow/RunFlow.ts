@@ -138,3 +138,8 @@ export class RunFlow {
     this.time = 0;
   }
 }
+
+/** Metres ridden this run: from where it began to where it ended, never negative. */
+export function distanceRidden(s: number, startS: number): number {
+  return Math.max(0, Math.round(s - startS));
+}
