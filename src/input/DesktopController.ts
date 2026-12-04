@@ -24,6 +24,7 @@ export class DesktopController implements InputSource {
   private edgeHeld = 0;
   private edgeHeldSign = 0;
   private gazeError = 0;
+  private gazeForwardSign = 1;
   private gazeEdge = 0;
   private dropIn = false;
   /** Toe-side sign: +1 regular. Flip for goofy stance mapping. */
@@ -32,7 +33,10 @@ export class DesktopController implements InputSource {
   headFullTurn = 40 * Math.PI / 180;
 
   /** Set the world-space gaze error against the board's current travel direction. */
-  setGazeError(error: number): void { this.gazeError = error; }
+  setGazeError(error: number, forwardSign = 1): void {
+    this.gazeError = error;
+    this.gazeForwardSign = Math.sign(forwardSign) || 1;
+  }
 
   /** Briefly turn the board downhill when pointer lock is acquired from the standing start. */
   setDropIn(on: boolean): void { this.dropIn = on; }
@@ -87,7 +91,7 @@ export class DesktopController implements InputSource {
     const magnitude = Math.abs(this.gazeError);
     const raw = Math.min(1, magnitude / this.headFullTurn);
     const demand = raw * raw * (3 - 2 * raw);
-    const targetGazeEdge = magnitude < 3 * Math.PI / 180 ? 0 : -Math.sign(this.gazeError) * demand;
+    const targetGazeEdge = magnitude < 3 * Math.PI / 180 ? 0 : -Math.sign(this.gazeError) * demand * this.gazeForwardSign;
     this.gazeEdge += (targetGazeEdge - this.gazeEdge) * (1 - Math.exp(-7 * dt));
 
     if (crouchHeld) this.crouch = Math.min(1, this.crouch + dt * 3);

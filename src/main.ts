@@ -334,7 +334,8 @@ const loop = new GameLoop({
     if (!fallen) {
       if (source === desktop && pointerLocked && view === 'first') {
         const direction = physics.state.velocity.lengthSq() > 0.25 ? physics.state.velocity : physics.state.forward;
-        desktop.setGazeError(physics.state.holding ? 0 : wrapAngle(desktopGazeYaw - yawOf(direction.x, direction.z)));
+        const forwardSign = physics.state.velocity.dot(physics.state.forward) < 0 ? -1 : 1;
+        desktop.setGazeError(physics.state.holding ? 0 : wrapAngle(desktopGazeYaw - yawOf(direction.x, direction.z)), forwardSign);
       } else desktop.setGazeError(0);
       source.sample(dt, input);
     }

@@ -69,6 +69,10 @@ describe('keyboard ride feel', () => {
     kb.pad.sample(1 / 30, input);
     expect(input.edge).toBeGreaterThan(0);
     const turnEdge = input.edge;
+    const switchKb = keyboard();
+    switchKb.pad.setGazeError(-30 * Math.PI / 180, -1);
+    switchKb.pad.sample(1 / 30, input);
+    expect(input.edge).toBeLessThan(0); // reverse the board edge while the tail leads
     kb.pad.setGazeError(0);
     for (let i = 0; i < 45; i++) kb.pad.sample(1 / 30, input);
     expect(input.edge).toBeLessThan(turnEdge);
