@@ -47,7 +47,11 @@ const NOISE_GLSL = /* glsl */ `
   varying float vPiste;
   varying float vRock;
   varying vec3 vSnowWorld;
+  varying vec2 vSnowSL;
   uniform vec3 uSnowSun;
+  #ifdef SNOW_HOLE
+  uniform vec4 uSnowHole;
+  #endif
   #ifdef SNOW_TRAILS
   uniform sampler2D uTrailMap;
   uniform vec2 uTrailCenter;
@@ -77,7 +81,8 @@ const NOISE_GLSL = /* glsl */ `
  * - sun glints: sparse micro-facets that flash when they mirror the sun, only in direct light,
  * - cool blue shade and a faint subsurface lift at grazing angles, so shadows read as snow, not grey.
  */
-export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
+/** `hole` (sMin, sMax, lMin, lMax in slope coordinates): pixels inside are not drawn. A coarse far ring uses it to cut out the patch the fine near ring covers. */
+export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.78,
@@ -88,9 +93,13 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
   });
   const detail = snowDetail;
   const trails = trail !== null;
-  mat.customProgramCacheKey = () => `snow-${detail ? 1 : 0}-${trails ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `snow-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? 1 : 0}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnowSun = { value: SUN_DIR };
+    if (hole) {
+      shader.uniforms.uSnowHole = { value: hole };
+      shader.defines = { ...(shader.defines ?? {}), SNOW_HOLE: '' };
+    }
     const tr = trail;
     if (tr) {
       Object.assign(shader.uniforms, tr);
@@ -98,10 +107,10 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
     }
     if (detail) shader.defines = { ...(shader.defines ?? {}), SNOW_DETAIL: '' };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aPiste;\nattribute float aRock;\nvarying float vPiste;\nvarying float vRock;\nvarying vec3 vSnowWorld;')
+      .replace('#include <common>', '#include <common>\nattribute float aPiste;\nattribute float aRock;\nvarying float vPiste;\nvarying float vRock;\nvarying vec3 vSnowWorld;\nvarying vec2 vSnowSL;')
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvPiste = aPiste;\nvRock = aRock;\nvSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+        '#include <begin_vertex>\nvPiste = aPiste;\nvRock = aRock;\nvSnowSL = uv * 4.0;\nvSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
@@ -114,6 +123,9 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
         /* glsl */ `#include <color_fragment>
         // Granite where the face is too steep to hold snow: tilted strata, fractured crags, and a
         // ragged snow line with snow left in the cracks.
+        #ifdef SNOW_HOLE
+        if (vSnowSL.y > uSnowHole.x && vSnowSL.y < uSnowHole.y && vSnowSL.x > uSnowHole.z && vSnowSL.x < uSnowHole.w) discard;
+        #endif
         float rockAmt = 0.0;
         float rockCrag = 0.5;
         if (vRock > 0.001) {

@@ -93,8 +93,12 @@ scene.add(terrainView.group);
 // Terrain LOD: a coarse far ring tucked just under the fine near ring (Quest profile).
 const farView = quality.farAhead > 0
   ? new TerrainRenderer(terrain, features, {
-      seed, ahead: quality.farAhead, behind: 0, startOffset: quality.nearAhead, cell: quality.farCell,
-      visualWidth: quality.farWidth, treesPerChunk: 0, yBias: 0.35, shadows: false, tileSplit: 1, rowsPerTile: 3,
+      // Desktop: the wide far ring also runs alongside the near ring (cut out where the near ring draws),
+      // so the mountain has no bare strip edges from the summit or the air.
+      seed, behind: 0, cell: quality.farCell, visualWidth: quality.farWidth, treesPerChunk: 0, shadows: false, tileSplit: 1, rowsPerTile: 3,
+      ...(quality.name === 'desktop'
+        ? { ahead: quality.nearAhead + quality.farAhead, startOffset: -2, yBias: 0.6, hole: terrainView.covered }
+        : { ahead: quality.farAhead, startOffset: quality.nearAhead, yBias: 0.35 }),
     })
   : null;
 if (farView) scene.add(farView.group);
@@ -147,6 +151,8 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyV') comfort.settings.vig
 // --- VR: session, body input, calibration, safety ------------------------------------------
 const xr = new XRMode(renderer, camera, rig.hud, quality, () => { source = xr.input; startRun(); }, () => { source = flatSource; startRun(); });
 scene.add(xr.rig.dolly);
+// With the post chain the last pass is a full-screen quad; count the whole frame instead.
+if (post) renderer.info.autoReset = false;
 if (params.get('emulate')) {
   // Dev only: emulate a Quest 3 (Meta IWER) so the XR path can be exercised without a headset.
   const { XRDevice, metaQuest3 } = await import('iwer');
@@ -448,6 +454,7 @@ renderer.setAnimationLoop((t, frame) => {
   if (frame && xr.active) {
     xr.frame(frame, lastXRT < 0 ? 1 / 90 : Math.min(0.1, (t - lastXRT) / 1000));
     lastXRT = t;
+  if (post) renderer.info.reset();
   }
   loop.frame(t / 1000);
 });

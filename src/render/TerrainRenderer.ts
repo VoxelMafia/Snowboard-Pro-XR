@@ -27,6 +27,8 @@ export interface TerrainRendererOptions {
   rowsPerTile?: number;
     /** Whether nearby chunks of this ring cast shadows. */
   shadows?: boolean;
+  /** Cut-out (see createSnowMaterial): the patch another, finer ring already draws. */
+  hole?: THREE.Vector4;
 }
 
 interface Slot {
@@ -97,6 +99,8 @@ export class TerrainRenderer {
   private readonly rows: number;
   /** Tile length along the fall line, metres. */
   private readonly tileLength: number;
+  /** Slope-space patch this ring fully covers right now (sMin, sMax, lMin, lMax); zero until every tile is built. */
+  readonly covered = new THREE.Vector4();
   /** Chunk rebuilds performed (diagnostics). */
   rebuilds = 0;
 
@@ -135,7 +139,7 @@ export class TerrainRenderer {
       }
     }
     const index = new THREE.BufferAttribute(idx, 1);
-    const mat = createSnowMaterial(opts.seed);
+    const mat = createSnowMaterial(opts.seed, opts.hole);
     const count = (Math.ceil((this.ahead + this.behind + 1) / this.rows) + 1) * this.cols;
     const nv = this.ns * this.nl;
     // Trees and rocks are obstacles: the buffers hold every one a full ring can carry, so none
@@ -207,12 +211,13 @@ export class TerrainRenderer {
   setOrigin(o: THREE.Vector3): void {
     this.origin.copy(o);
     for (const s of this.slots) s.index = -1;
+    this.covered.set(0, 0, 0, 0);
   }
 
   update(riderS: number, riderL = 0): void {
     // Rider row and ring extent in chunks, then converted to tile rows (rowsPerTile chunks each).
     const curChunk = Math.floor(Math.max(0, riderS) / this.gen.chunkLength);
-    const firstChunk = this.startOffset !== undefined ? curChunk + this.startOffset : Math.max(0, curChunk - this.behind);
+    const firstChunk = Math.max(0, this.startOffset !== undefined ? curChunk + this.startOffset : curChunk - this.behind);
     const lastChunk = this.startOffset !== undefined ? firstChunk + this.ahead + this.behind : curChunk + this.ahead;
     const cur = Math.floor(curChunk / this.rows);
     const first = Math.floor(firstChunk / this.rows), last = Math.floor(lastChunk / this.rows);
@@ -241,6 +246,11 @@ export class TerrainRenderer {
       this.build(slot, bi, bc);
       wanted.delete(best);
       budget--;
+    }
+    // Once every tile in range is built, publish the covered patch, inset so a coarser ring overlaps underneath.
+    if (wanted.size === 0) {
+      const inset = 24;
+      this.covered.set(first * this.tileLength + inset, (last + 1) * this.tileLength - inset, c0 * this.tileWidth + inset, (c1 + 1) * this.tileWidth - inset);
     }
     // Re-split trees into near/far LOD once the rider has moved a few metres.
     this.gen.spline.toWorldXZ(riderS, riderL, this.w);
