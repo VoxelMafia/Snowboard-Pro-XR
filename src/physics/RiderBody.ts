@@ -126,7 +126,8 @@ export class RiderBody {
       this.imbalance = u / g;
       // u along the lean = falling further in (over-leaned); against it = being stood up by the turn.
       const over = u * this.lean > 0 && Math.abs(this.lean) > 0.05;
-      const budget = (over ? c.angulation : c.resist) * g * (1 + assist);
+      // Bent knees give the hips room to work: a low stance takes more imbalance than standing tall.
+      const budget = (over ? c.angulation : c.resist) * g * (1 + assist) * (1 + 0.4 * clamp(input.compression, 0, 1));
       excess = u - clamp(u, -budget, budget);
     } else this.imbalance = 0;
     this.tipRate += (excess / c.comHeight - c.recoverStiffness * this.tip - c.recoverDamping * this.tipRate) * dt;

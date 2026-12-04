@@ -3,6 +3,7 @@ import type { BailReason, EventBus, GameEvents, GrabKind, LandingEvent } from '.
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { RiderInputState } from './Biomechanics';
 import type { Rail, RailProvider } from './Rails';
+import { Effort } from './Effort';
 import { RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
 
@@ -218,6 +219,10 @@ export class SnowboardPhysics {
   joltStrength = 0;
   /** The rider's centre of mass on spring legs: lean, tip, fore/aft weight, leg load, `body.com` offset. */
   readonly body = new RiderBody();
+  /** How hard the rider's legs are working (workout / training read-out). */
+  readonly effort = new Effort();
+  /** 0..1 edge chatter: a hard-loaded edge skipping on ice or crust (sound, rumble and model hook). */
+  chatter = 0;
   private lastKappa = 0;
   /**
    * The fall after a bail. `throwToe`/`throwNose`: unit direction the body is thrown in the board
@@ -306,6 +311,8 @@ export class SnowboardPhysics {
     this.wobble = 0;
     this.jolt = 0;
     this.body.reset();
+    this.effort.reset();
+    this.chatter = 0;
     this.lastKappa = 0;
     this.crash.active = this.crash.settled = false;
     this.crash.time = this.crash.tumble = this.crash.slideSpeed = 0;
@@ -404,6 +411,8 @@ export class SnowboardPhysics {
     s.edgeAngle += Math.max(-maxDelta, Math.min(maxDelta, target - s.edgeAngle));
 
     if (s.holding) { this.stepHold(input, dt); return; }
+    this.effort.update(input, this.body, c.gravity, dt);
+    if (!s.grounded) this.chatter = Math.max(0, this.chatter - dt * 6);
     if (s.rail) this.stepRail(input, dt);
     else if (s.grounded) this.stepGround(input, dt);
     else this.stepAir(input, dt);
@@ -508,7 +517,9 @@ export class SnowboardPhysics {
     const lead = Math.max(-1, Math.min(1, body.fore / body.cfg.foreRange)) * (vf < 0 ? -1 : 1);
     // Edge grip follows the load on the board (unweighted over a crest it lets go, pressed into a
     // trough it bites), eases as the rider tips, and a tail-weighted board holds the end of a turn.
-    const gripLoad = Math.max(0.6, Math.min(1.4, body.load)) * (1 - 0.4 * body.tipping) * (1 + 0.15 * Math.max(0, -lead));
+    // A low stance (knees bent, mass close to the board) holds an edge better than standing tall.
+    const low = Math.max(0, Math.min(1, input.compression));
+    const gripLoad = Math.max(0.6, Math.min(1.4, body.load)) * (1 - 0.4 * body.tipping) * (1 + 0.15 * Math.max(0, -lead)) * (0.94 + 0.16 * low);
     const catching = this.sink < 0.05 && Math.abs(vl) > c.catchLateralSpeed && slip > 20 * DEG && s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance;
     if (catching) {
       // Chatter: the wrong edge skips across the snow, bleeding sideways speed (and some speed).
@@ -546,6 +557,7 @@ export class SnowboardPhysics {
     const slipLimit = c.carveSlip * surf.grip * (1 - 0.3 * lead);
     this.skidding = slip > slipLimit * (this.skidding ? 0.9 : 1.1);
     let yawB = 0, yawV = 0; // signed board and travel turn rates wanted this step
+    let chatterNow = 0;
     if (edged && !this.skidding) {
       // Carve: the board turns on its sidecut. Velocity follows only as far as edge grip allows
       // (a = g * grip * (base + tan(edge))); beyond that the carve washes out into a skid.
@@ -565,6 +577,11 @@ export class SnowboardPhysics {
       yawB = sgn * yaw;
       yawV = sgn * velYaw;
       this.lastCarving = velYaw >= boardYaw;
+      // Asking a hard, slick surface for more than the edge has: it skips and chatters, and each
+      // skip lets go of a little of the turn.
+      const asked = (boardYaw * speed) / Math.max(maxLat, 1e-3);
+      chatterNow = surf.grip < 0.7 ? Math.max(0, Math.min(1, (asked - 1) * 0.8)) * Math.min(1, speed / 8) * (1 - this.sink) : 0;
+      if (chatterNow > 0) yawV *= 1 - 0.12 * chatterNow * (0.5 + 0.5 * Math.sin(s.time * 75));
     } else {
       // Skidded turn: an engaged edge still steers. The board turns at a steady rate and the edge
       // drags the travel round behind it as far as grip allows, so steering never just cuts out.
@@ -589,6 +606,7 @@ export class SnowboardPhysics {
 
     // The turn builds and fades over a few hundredths of a second instead of switching: no snap as
     // the edge crosses flat or a carve breaks into a skid.
+    this.chatter += (chatterNow - this.chatter) * Math.min(1, dt * 10);
     const slew = c.yawSlew * dt;
     this.yawBoard += Math.max(-slew, Math.min(slew, yawB - this.yawBoard));
     this.yawTravel += Math.max(-slew, Math.min(slew, yawV - this.yawTravel));

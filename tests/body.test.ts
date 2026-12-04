@@ -199,3 +199,69 @@ describe('falls and stumbles', () => {
     expect(square.reason).toBe('tree');
   });
 });
+
+describe('workout: effort read-out', () => {
+  function session(crouch: (t: number) => number, edge: (t: number) => number) {
+    const p = new SnowboardPhysics(new InclinedPlane(8));
+    p.reset(0, 0, 0, -1, 8);
+    const input = createInput();
+    input.assist = 1;
+    let t = 0;
+    run(p, input, 120 * 20, () => { t += DT; input.compression = crouch(t); input.edge = edge(t); });
+    expect(p.state.crashed).toBe(false);
+    return p.effort;
+  }
+
+  it('standing tall and riding straight is nearly free; squats, a held low stance and linked turns all cost', () => {
+    const idle = session(() => 0, () => 0);
+    const held = session(() => 0.7, () => 0);
+    const squats = session((t) => 0.5 - 0.5 * Math.cos(t * 2 * Math.PI), () => 0);
+    const turns = session(() => 0.4, (t) => 0.5 * Math.sign(Math.sin((t * 2 * Math.PI) / 2)));
+    expect(idle.intensity).toBeLessThan(0.02);
+    expect(held.power).toBeGreaterThan(1.5);
+    expect(held.squat).toBeGreaterThan(0.5);
+    expect(squats.work).toBeGreaterThan(held.work * 1.5);
+    expect(squats.intensity).toBeGreaterThan(0.5);
+    expect(turns.turns).toBeGreaterThanOrEqual(18);
+    expect(turns.turnsPerMinute).toBeGreaterThan(50);
+    expect(turns.turnsPerMinute).toBeLessThan(70);
+    expect(squats.kcal(75)).toBeGreaterThan(1);
+    expect(squats.kcal(75)).toBeLessThan(15);
+  });
+});
+
+describe('snow type', () => {
+  it('a hard carve on ice chatters and holds a wider line than the same carve on a groomer', () => {
+    const carve = (surface: 'groomer' | 'ice') => {
+      const p = new SnowboardPhysics(new InclinedPlane(6, surface));
+      p.reset(0, 0, 0, -1, 14);
+      const input = createInput();
+      input.edge = 0.6;
+      input.compression = 0.5;
+      input.assist = 1;
+      let chatter = 0;
+      run(p, input, 90, () => { chatter = Math.max(chatter, p.chatter); });
+      return { chatter, turned: Math.abs(Math.atan2(p.state.velocity.x, -p.state.velocity.z)), crashed: p.state.crashed };
+    };
+    const ice = carve('ice'), groomer = carve('groomer');
+    expect(groomer.chatter).toBe(0);
+    expect(ice.chatter).toBeGreaterThan(0.3);
+    expect(ice.turned).toBeLessThan(groomer.turned * 0.8);
+    expect(ice.crashed).toBe(false);
+  });
+
+  it('a low stance holds an edge that standing tall lets go of', () => {
+    const turned = (crouch: number) => {
+      const p = new SnowboardPhysics(new InclinedPlane(6));
+      p.reset(0, 0, 0, -1, 14);
+      const input = createInput();
+      input.edge = 0.6;
+      input.compression = crouch;
+      run(p, input, 30); // let the crouch settle before measuring
+      const h0 = Math.atan2(p.state.velocity.x, -p.state.velocity.z);
+      run(p, input, 90);
+      return Math.abs(Math.atan2(p.state.velocity.x, -p.state.velocity.z) - h0);
+    };
+    expect(turned(0.8)).toBeGreaterThan(turned(0) * 1.05);
+  });
+});

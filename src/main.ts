@@ -413,6 +413,7 @@ function renderFrame(alpha: number): void {
 
 // Debug handle for scripted ride checks (?debug only).
 if (params.has('debug')) (window as unknown as { __sim: unknown }).__sim = { physics, input, tricks };
+telemetry.watch('effort', () => `${physics.effort.power.toFixed(1)} W/kg, squat ${Math.round(physics.effort.squat * 100)}%, ${Math.round(physics.effort.turnsPerMinute)} turns/min, ${physics.effort.kcal(75).toFixed(1)} kcal`);
 telemetry.watch('speedKmh', () => Math.round(physics.speed * 3.6));
 telemetry.watch('edgeDeg', () => Math.round((physics.state.edgeAngle * 180) / Math.PI));
 telemetry.watch('slipDeg', () => Math.round((physics.lastSlip * 180) / Math.PI));
