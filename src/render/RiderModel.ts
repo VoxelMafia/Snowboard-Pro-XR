@@ -150,10 +150,10 @@ const abump = (a: number, c: number, w: number) => { let d = Math.abs(a - c) % T
 
 // Cross-section profiles, keyed on the loft parameter (control points sit at t = 0, .25, .5, .75, 1).
 const LEG_R = [[0, 0.15], [0.25, 0.138], [0.5, 0.122], [0.75, 0.128], [0.9, 0.142], [1, 0.15]] as const;
-const SLEEVE_R = [[0, 0.102], [0.25, 0.106], [0.5, 0.094], [0.72, 0.088], [0.88, 0.094], [1, 0.1]] as const;
+const SLEEVE_R = [[0, 0.106], [0.25, 0.112], [0.5, 0.102], [0.72, 0.094], [0.88, 0.1], [1, 0.106]] as const;
 // Torso control points at t = 0 (hem), .2 (seat), .4 (waist), .6 (chest), .8 (shoulders), 1 (collar).
-const TORSO_D = [[0, 0.25], [0.2, 0.22], [0.4, 0.19], [0.6, 0.185], [0.8, 0.15], [0.9, 0.11], [1, 0.088]] as const;
-const TORSO_W = [[0, 0.3], [0.2, 0.28], [0.4, 0.25], [0.6, 0.248], [0.8, 0.218], [0.9, 0.13], [1, 0.092]] as const;
+const TORSO_D = [[0, 0.265], [0.2, 0.235], [0.4, 0.205], [0.6, 0.195], [0.8, 0.15], [0.9, 0.11], [1, 0.088]] as const;
+const TORSO_W = [[0, 0.315], [0.2, 0.295], [0.4, 0.265], [0.6, 0.258], [0.8, 0.218], [0.9, 0.13], [1, 0.092]] as const;
 
 /** Mitt: padded shell with a separate thumb and a gauntlet cuff, pointing along +z. */
 function makeMitt(side: 1 | -1, mat: THREE.Material, palm: THREE.Material): THREE.Group {
@@ -246,8 +246,8 @@ function limbBend(a: THREE.Vector3, m: THREE.Vector3, b: THREE.Vector3): number 
  * placed from the pose and legs/arms are solved with two-bone IK, so a future full-body retarget
  * only has to supply hip, chest, head and hand targets.
  *
- * Outfit: oversized, dropped-shoulder ochre anorak hanging past the seat with a flared, fluttering
- * hem and a bunched hood; slate baggy pants stacking over the boots; rust slouch beanie, mirrored
+ * Outfit: XXL, dropped-shoulder red anorak hanging past the seat with a flared, fluttering
+ * hem and a bunched hood; slate baggy pants stacking over the boots; charcoal slouch beanie, mirrored
  * goggles, charcoal gaiter and cream gauntlet mitts. All cloth is physically based matte nylon with
  * sheen, a fold normal map and snow dusting.
  */
@@ -307,10 +307,10 @@ export class RiderModel {
   private readonly e = new THREE.Euler();
 
   constructor() {
-    const jacket = fabric({ color: 0xc8892c, sheenColor: 0xffe2a8, repeat: [3, 5], snow: 0.4, side: THREE.DoubleSide });
+    const jacket = fabric({ color: 0xa8231c, sheenColor: 0xffb4a0, repeat: [3, 5], snow: 0.4, side: THREE.DoubleSide });
     const pants = fabric({ color: 0x3a4655, sheenColor: 0xc9d6e6, repeat: [3, 6], snow: 0.3, side: THREE.DoubleSide });
-    const sleeve = fabric({ color: 0xc8892c, sheenColor: 0xffe2a8, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
-    const beanie = fabric({ color: 0x9c3b22, sheenColor: 0xffb08a, repeat: [10, 4], normalScale: 1.1, roughness: 0.95, snow: 0.45 });
+    const sleeve = fabric({ color: 0xa8231c, sheenColor: 0xffb4a0, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
+    const beanie = fabric({ color: 0x2f2c2b, sheenColor: 0xbdb3a8, repeat: [10, 4], normalScale: 1.1, roughness: 0.95, snow: 0.45 });
     const cream = fabric({ color: 0xe8dcc2, sheenColor: 0xffffff, repeat: [3, 3], snow: 0.2 });
     const palm = fabric({ color: 0x5a4636, roughness: 0.65, sheen: 0.2, repeat: [2, 2], snow: 0 });
     const gaiter = fabric({ color: 0x2c5a5e, sheenColor: 0x9fd0cc, repeat: [6, 3], snow: 0.15 });
@@ -518,7 +518,7 @@ export class RiderModel {
 
     // Jacket body: hem hangs below the seat and swings; the shell is cut wide and boxy.
     const tp = this.torso.points;
-    tp[0]!.copy(this.hip).add(this.v.set(-0.02, -0.24, 0).applyQuaternion(this.pelvisQ));
+    tp[0]!.copy(this.hip).add(this.v.set(-0.02, -0.3, 0).applyQuaternion(this.pelvisQ));
     tp[0]!.addScaledVector(this.front, -this.swayZ * 0.22).addScaledVector(this.side, this.swayX * 0.22);
     tp[0]!.y += air * 0.04;
     tp[1]!.copy(this.hip).add(this.v.set(-0.02, -0.03, 0).applyQuaternion(this.pelvisQ));
