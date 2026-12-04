@@ -16,6 +16,8 @@ export interface ChunkOptions {
   decorate?: (chunk: TerrainChunk, gen: ChunkGenerator) => void;
   /** Per-point snow surface (open-world mix); defaults to the chunk's surface. */
   surfaceAt?: (s: number, l: number) => SurfaceType;
+  /** Per-point loose snow depth in metres (deep powder). */
+  depthAt?: (s: number, l: number) => number;
 }
 
 /**
@@ -59,9 +61,11 @@ export class ChunkGenerator implements Ground {
     this.cell = opts.cell ?? 1;
     this.decorate = opts.decorate;
     this.surfaceAt = opts.surfaceAt;
+    this.depthAt = opts.depthAt;
   }
 
   private readonly surfaceAt: ((s: number, l: number) => SurfaceType) | undefined;
+  private readonly depthAt: ((s: number, l: number) => number) | undefined;
 
   private readonly decorate: ((chunk: TerrainChunk, gen: ChunkGenerator) => void) | undefined;
 
@@ -139,6 +143,7 @@ export class ChunkGenerator implements Ground {
     out.height = this.heightLocal(s, l);
     this.normalLocal(s, l, out.normal);
     out.surface = this.surfaceAt ? this.surfaceAt(s, l) : this.getChunk(Math.floor(Math.max(0, s) / this.chunkLength)).surface;
+    if (this.depthAt) out.depth = this.depthAt(s, l);
     return out;
   }
 

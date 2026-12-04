@@ -44,7 +44,9 @@ const quality = pickQuality(params.get('quality'), true);
 // --- Simulation -----------------------------------------------------------------------------
 const spline = new SlopeSpline({ seed });
 const features = new FeaturePlacer(seed);
-const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate, surfaceAt: (s, l) => features.surfaceAt(s, l) });
+const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate, surfaceAt: (s, l) => features.surfaceAt(s, l),
+  depthAt: (s, l) => features.snowDepth(s, l),
+});
 const bus = new EventBus();
 const physics = new SnowboardPhysics(terrain, undefined, bus, features, features);
 const input = createInput();

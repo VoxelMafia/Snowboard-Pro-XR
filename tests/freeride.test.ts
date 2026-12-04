@@ -338,3 +338,26 @@ describe('summit start', () => {
     expect(huts.length).toBeGreaterThan(0);
   });
 });
+
+describe('routes and deep powder', () => {
+  const { fp } = world(12);
+  it('graded pistes with signs, freeride gates and trail maps; powder deepest in gullies', () => {
+    expect([fp.grade(0), fp.grade(1), fp.grade(-1)]).toEqual(['blue', 'red', 'black']);
+    const props = [] as ReturnType<typeof fp.resort>[number][];
+    for (let k = 0; k < 20; k++) props.push(...fp.resort(k, 1));
+    const signs = props.filter((p) => p.kind === 'routeSign');
+    expect(signs.length).toBeGreaterThan(5);
+    for (const sg of signs) expect(sg.grade).toBe('red');
+    expect(props.filter((p) => p.kind === 'freerideGate').length).toBeGreaterThan(3);
+    expect(props.some((p) => p.kind === 'trailMap')).toBe(true);
+    expect(fp.snowDepth(3000, fp.corridorCenter(3000))).toBeLessThan(0.1);
+    let gully = 0, crest = 0, ng = 0, nc = 0;
+    for (let s = 1000; s < 6000; s += 23) for (let l = -90; l <= 90; l += 11) {
+      if (fp.groomed(s, l) > 0) continue;
+      const r = fp.ridge(s, l);
+      if (r < 0.25) { gully += fp.snowDepth(s, l); ng++; } else if (r > 0.75) { crest += fp.snowDepth(s, l); nc++; }
+    }
+    expect(gully / ng).toBeGreaterThan(1.0);
+    expect(gully / ng).toBeGreaterThan((crest / nc) * 2);
+  });
+});

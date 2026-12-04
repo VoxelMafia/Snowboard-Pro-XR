@@ -49,7 +49,9 @@ export interface Feature {
  * `yaw` is relative to the fall line (0 = facing downhill).
  */
 export interface ResortProp {
-  kind: 'liftTower' | 'pisteMarker' | 'fence' | 'hut';
+  kind: 'liftTower' | 'pisteMarker' | 'fence' | 'hut' | 'routeSign' | 'trailMap' | 'freerideGate';
+  /** Route signs: the piste grade. */
+  grade?: 'blue' | 'red' | 'black';
   s: number;
   l: number;
   yaw: number;
@@ -186,6 +188,26 @@ export class FeaturePlacer implements RailProvider {
     return n > 0.25 ? 'crud' : 'powder';
   }
 
+  /** Piste grade of band b's groomer: blue from the summit, red and black either side, mixed beyond. */
+  grade(b: number): 'blue' | 'red' | 'black' {
+    if (b === 0) return 'blue';
+    if (b === 1) return 'red';
+    if (b === -1) return 'black';
+    return (['blue', 'red', 'black'] as const)[hash2(this.bandSeed(b), 0x67ad) % 3]!;
+  }
+
+  /**
+   * Loose snow depth in metres. Groomers are packed; off-piste the wind strips crests and loads
+   * gullies and lee slopes, so the deepest powder (up to ~1.8 m) sits in the sheltered ground.
+   */
+  snowDepth(s: number, l: number): number {
+    const g = this.groomed(s, l);
+    const r = this.ridge(s, l);
+    const drift = 0.5 + 0.5 * valueNoise2(this.seed + 97, s * 0.03, l * 0.03);
+    const off = 0.15 + 1.4 * (1 - r) ** 1.5 + 0.3 * drift;
+    return g * 0.04 + (1 - g) * off;
+  }
+
   // --- Landforms ---------------------------------------------------------------------------
 
   /** Domain warp: bends every landform so ridges and gullies meander like water, never straight. */
@@ -282,6 +304,12 @@ export class FeaturePlacer implements RailProvider {
    * freeride lines either side. Features are strung along a line so it reads as a continuous run
    * of hits the rider can commit to, while the other lines stay visible side by side.
    */
+  /** 1 where freeride line `lane` has merged back into the groomer, 0 where it runs its own way. */
+  laneMerge(s: number, lane: number, b = 0): number {
+    const p = (this.bandSeed(b) % 613) * 0.013 + lane * 1.7;
+    return smooth((Math.cos((2 * Math.PI * s) / 900 + p) - 0.55) / 0.45);
+  }
+
   laneCenter(s: number, lane: number, b = 0): number {
     const cc = this.corridorCenter(s, b);
     if (lane === 0) return cc;
@@ -293,7 +321,7 @@ export class FeaturePlacer implements RailProvider {
     // Lines braid like a river: they peel away from the groomer, run their own way, then merge
     // back to it every ~900 m (a regroup point where the rider can switch lines).
     const t = 0.5 + 0.5 * Math.sin(s / 170 + p);
-    const merge = smooth((Math.cos((2 * Math.PI * s) / 900 + p) - 0.55) / 0.45);
+    const merge = this.laneMerge(s, lane, b);
     const lo = Math.min(base, edge), hi = Math.max(base, edge);
     const away = lane > 0 ? t * 0.8 * (1 - merge) : 1 - t * 0.8 * (1 - merge);
     return lo + (hi - lo) * away;
@@ -825,6 +853,22 @@ export class FeaturePlacer implements RailProvider {
         for (const sd of [-1, 1]) {
           const l = cc + sd * half;
           if (!this.nearFeature(s, l, 2)) list.push({ kind: 'pisteMarker', s, l, yaw: 0, lift: -1, seq: 0, r: 0 });
+        }
+      }
+      // Route signs every 400 m on the groomer's edge (and at its top below the summit), trail-map
+      // boards and freeride entry gates where the freeride lines peel away from the groomer.
+      const grade = this.grade(b);
+      for (let s = Math.ceil((s0 - SUMMIT_S - 30) / 400) * 400 + SUMMIT_S + 30; s < s1; s += 400) {
+        if (s < s0) continue;
+        list.push({ kind: 'routeSign', grade, s, l: this.corridorCenter(s, b) - this.corridorHalf(s) - 3, yaw: 0, lift: -1, seq: 0, r: 0 });
+      }
+      for (let s = Math.ceil(s0 / 30) * 30; s < s1; s += 30) {
+        for (const lane of [-1, 1]) {
+          if (this.laneMerge(s, lane, b) > 0.5 && this.laneMerge(s + 30, lane, b) <= 0.5) {
+            const edge = this.corridorCenter(s, b) + lane * (this.corridorHalf(s) + 4);
+            list.push({ kind: 'freerideGate', s, l: edge, yaw: 0, lift: -1, seq: 0, r: 0 });
+            if (lane === 1) list.push({ kind: 'trailMap', s: s - 8, l: edge - lane * 3, yaw: 0, lift: -1, seq: 0, r: 0 });
+          }
         }
       }
       // Safety fencing between the piste and any drop within 25 m of its edge.
