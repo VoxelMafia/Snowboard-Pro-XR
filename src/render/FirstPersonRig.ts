@@ -88,8 +88,9 @@ export class FirstPersonRig {
     // Board: nose along forward, base on the ground normal, rolled by the edge angle.
     this.toe.crossVectors(forward, normal).normalize();
     this.tmpUp.copy(normal).applyAxisAngle(forward, edge); // + edge tips the base normal toward the toe (into the turn)
-    this.tmpV.copy(pos).sub(forward); // lookAt target behind -> nose (-z) faces forward
-    this.tmpM.lookAt(pos, this.tmpV.copy(pos).addScaledVector(forward, -1), this.tmpUp);
+    // Matrix4.lookAt points local +z from target to eye, so aim at a point ahead: +z then runs
+    // back toward the tail, the nose is -z and +x (up x z) is the toe edge, as RiderModel expects.
+    this.tmpM.lookAt(pos, this.tmpV.copy(pos).add(forward), this.tmpUp);
     this.boardQ.setFromRotationMatrix(this.tmpM);
     this.board.position.copy(pos);
     this.board.quaternion.copy(this.boardQ);
