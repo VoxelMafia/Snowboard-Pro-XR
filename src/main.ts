@@ -16,7 +16,8 @@ import { Snowfall } from './render/Snowfall';
 import { SnowSpray } from './render/SnowSpray';
 import { FirstPersonRig } from './render/FirstPersonRig';
 import { ChaseCamera } from './render/ChaseCamera';
-import { poseFromInput, RiderModel, type RiderPose } from './render/RiderModel';
+import { createRiderTrack, poseFromInput, RiderModel, type RiderPose } from './render/RiderModel';
+import { hapticPulse, trackToBoard } from './vr/AvatarTracking';
 import { RailRenderer } from './render/RailRenderer';
 import { TerrainRenderer } from './render/TerrainRenderer';
 import { TrickTracker } from './training/TrickTracker';
@@ -101,11 +102,12 @@ rig.lookPitch = Number(params.get('pitch') ?? rig.lookPitch);
 rig.lookYaw = Number(params.get('yaw') ?? rig.lookYaw);
 scene.add(rig.root);
 // Third-person (default on desktop): a visible procedurally posed rider plus a chase camera.
-// C toggles first/third person. VR always uses the headset camera (first person) for now.
+// C toggles first/third person. In VR third person is a comfort 'drone' view (see XRRig).
 const riderModel = new RiderModel();
 rig.board.add(riderModel.root);
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
 const chase = new ChaseCamera();
+const riderTrack = createRiderTrack();
 const firstPersonParent = camera.parent!;
 const FIRST_PERSON_FOV = camera.fov;
 let view: 'first' | 'third' = params.get('view') === 'first' ? 'first' : 'third';
@@ -122,8 +124,9 @@ function applyView(): void {
   chase.reset();
 }
 addEventListener('keydown', (e) => {
-  if (e.code !== 'KeyC' || e.repeat || xr.active) return;
+  if (e.code !== 'KeyC' || e.repeat) return;
   view = view === 'third' ? 'first' : 'third';
+  if (xr.active) { comfort.blink(); xr.rig.resetDrone(); }
   applyView();
 });
 const trailToe = new SnowRibbon();
@@ -194,7 +197,12 @@ function startRun(): void {
 // One life: any bail (caught edge, hard or sideways landing, falling off a rail) ends the run.
 bus.on('bail', () => { comfort.endRun(); loop.endRun('bail'); });
 bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); trailMap.lift(); });
-bus.on('land', (e) => { pendingLand = Math.max(pendingLand, 1 + e.impactSpeed); });
+bus.on('dropIn', () => riderModel.kick(0.5));
+bus.on('edgeSave', () => riderModel.kick(0.35));
+bus.on('land', (e) => {
+  pendingLand = Math.max(pendingLand, 1 + e.impactSpeed);
+  if (xr.active) hapticPulse(renderer.xr.getSession(), Math.min(1, e.impactSpeed / 8), 60 + e.impactSpeed * 15);
+});
 
 const loop = new GameLoop({
   step: (dt) => {
@@ -265,15 +273,34 @@ function renderFrame(alpha: number): void {
   comfort.update(dt, yawOf(travel.x, travel.z), physics.speed);
   overlay.update(comfort.vignette, comfort.fade);
   rig.update(dt, renderPos, s.forward, gs.normal, travel, s.edgeAngle);
-  const third = view === 'third' && !xr.active;
+  rig.applyFlip(s.flipAngle);
+  // VR: hold both hands above the head (or press C) to switch views, with a comfort blink.
+  if (xr.active && xr.rig.toggleRequested) {
+    xr.rig.toggleRequested = false;
+    view = view === 'third' ? 'first' : 'third';
+    comfort.blink();
+    xr.rig.resetDrone();
+  }
+  if (xr.active) xr.rig.thirdPerson = view === 'third';
+  const third = view === 'third';
   rig.leftHand.visible = rig.rightHand.visible = !xr.active && !third;
   riderModel.root.visible = third;
   rig.bodyShadow.visible = !third;
   if (third) {
-    riderModel.update(dt, poseFromInput(input, !s.grounded, riderPose));
-    chase.update(dt, camera, renderPos, travel, physics.speed, groundAt, !s.grounded && !s.rail);
+    riderPose.track = xr.active ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;
+    poseFromInput(input, !s.grounded, riderPose, physics.speed, physics.wobble);
+    riderPose.grabKind = s.grabKind;
+    riderPose.holding = s.holding;
+    riderPose.switchStance = s.switchStance;
+    riderPose.sink = physics.sink;
+    riderModel.update(dt, riderPose);
+    if (xr.active && physics.wobble > 0.3) hapticPulse(renderer.xr.getSession(), physics.wobble * 0.4, 30);
   }
-  if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body);
+  if (third && !xr.active) {
+    chase.update(dt, camera, renderPos, travel, physics.speed, groundAt, !s.grounded && !s.rail,
+      physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0);
+  }
+  if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt);
   rig.hud.update(dt, {
     edgeDeg: (s.edgeAngle * 180) / Math.PI,
     speedKmh: physics.speed * 3.6,
