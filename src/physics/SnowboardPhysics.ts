@@ -160,6 +160,8 @@ export interface BoardState {
   grabKind: GrabKind | '';
   /** Riding switch: the board's nose is the rider's tail (toggled by switch landings). */
   switchStance: boolean;
+  /** Start of run: standing on the heel edge across the fall line, not moving, until the rider turns a board end downhill. */
+  holding: boolean;
   rail: RailContact | null;
 }
 
@@ -184,6 +186,7 @@ export class SnowboardPhysics {
     flipAngle: 0,
     grabKind: '',
     switchStance: false,
+    holding: false,
     rail: null,
   };
   /** Diagnostics from the last step. */
@@ -261,6 +264,7 @@ export class SnowboardPhysics {
     s.flipAngle = 0;
     s.grabKind = '';
     s.switchStance = false;
+    s.holding = false;
     s.rail = null;
     this.railContact = null;
     this.prevNormal.copy(this.gs.normal);
@@ -272,6 +276,61 @@ export class SnowboardPhysics {
     this.wobblePeak = 0;
     this.wobble = 0;
     this.jolt = 0;
+  }
+
+  /**
+   * Start the run the way a rider does: standing still on the heel edge, facing down the fall line
+   * with the board across it. Turning the nose downhill (lean forward / W, or twist) drops in
+   * regular; turning the tail downhill drops in switch.
+   */
+  resetEdgeHold(x: number, z: number, fallX: number, fallZ: number): void {
+    this.reset(x, z, 1, 0, 0);
+    const s = this.state;
+    const n = this.gs.normal;
+    // Toe edge faces downhill: forward = up x fall (toe = forward x normal).
+    this.tmp.set(fallX, 0, fallZ).normalize();
+    s.forward.crossVectors(this.up, this.tmp);
+    this.projectOnPlane(s.forward, n).normalize();
+    s.velocity.set(0, 0, 0);
+    s.edgeAngle = -0.5;
+    s.holding = true;
+    this.holdYaw = 0;
+  }
+
+  private holdYaw = 0;
+  private readonly evDrop = { switchStance: false, time: 0 };
+
+  private stepHold(input: RiderInputState, dt: number): void {
+    const s = this.state;
+    const c = this.cfg;
+    this.ground.sample(s.position.x, s.position.z, this.gs);
+    const n = this.gs.normal;
+    s.position.y = this.gs.height;
+    s.velocity.set(0, 0, 0);
+    s.edgeAngle += (-0.5 - s.edgeAngle) * Math.min(1, dt * 6); // the heel edge holds
+    // Turn the board: weight toward the nose (or a twist) swings the nose downhill, toward the tail swings the tail.
+    const turn = Math.max(-1, Math.min(1, input.foreAft + input.windup));
+    if (Math.abs(turn) > 0.15) {
+      // Lean toward the nose swings the nose toward the toe side, i.e. downhill.
+      const a = -turn * c.pivotRate * 0.5 * dt;
+      s.forward.applyAxisAngle(n, a);
+      this.holdYaw -= a;
+    }
+    this.projectOnPlane(s.forward, n).normalize();
+    if (Math.abs(this.holdYaw) < 25 * DEG && !(input.pop > 0)) return;
+    // Drop in down whichever end now points downhill.
+    s.holding = false;
+    this.toe.crossVectors(s.forward, n).normalize();
+    const down = this.tmp.set(0, -1, 0);
+    this.projectOnPlane(down, n);
+    const noseDown = s.forward.dot(down) >= 0;
+    s.switchStance = !noseDown;
+    s.velocity.copy(s.forward).multiplyScalar(noseDown ? 1.5 : -1.5);
+    s.edgeAngle = 0;
+    this.prevNormal.copy(n);
+    this.evDrop.switchStance = s.switchStance;
+    this.evDrop.time = s.time;
+    this.bus?.emit('dropIn', this.evDrop);
   }
 
   /** Floating-origin support: shift everything by -offset (terrain must rebase by the same offset). */
@@ -291,6 +350,7 @@ export class SnowboardPhysics {
     const maxDelta = c.edgeRate * dt;
     s.edgeAngle += Math.max(-maxDelta, Math.min(maxDelta, target - s.edgeAngle));
 
+    if (s.holding) { this.stepHold(input, dt); return; }
     if (s.rail) this.stepRail(input, dt);
     else if (s.grounded) this.stepGround(input, dt);
     else this.stepAir(input, dt);
@@ -343,6 +403,8 @@ export class SnowboardPhysics {
 
     const vf = s.velocity.dot(s.forward);
     const vl = s.velocity.dot(this.toe);
+    // Switch is just which end leads: riding tail-first is switch, from a 180, a turn-around or the drop-in.
+    if (Math.abs(vf) > 1.5) s.switchStance = vf < 0;
     const speed = s.velocity.length();
     const slip = speed > 0.3 ? Math.atan2(Math.abs(vl), Math.abs(vf)) : 0;
     this.lastSlip = slip;
@@ -658,7 +720,6 @@ export class SnowboardPhysics {
       if (s.forward.dot(this.tmp) < 0) this.tmp.negate();
       if (speed > 0.5) s.forward.copy(this.tmp);
     }
-    if (e.switchLanding) s.switchStance = !s.switchStance;
     this.bus?.emit('land', e);
   }
 

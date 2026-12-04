@@ -168,7 +168,9 @@ function startRun(): void {
   const w = new Float64Array(2);
   spline.toWorldXZ(startS, startL, w);
   const h = spline.heading(startS);
-  physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), 6);
+  // Riders start standing on the heel edge across the fall line; the attract-mode autopilot just rolls in.
+  if (autopilotMode) physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), 6);
+  else physics.resetEdgeHold(w[0]!, w[1]!, Math.sin(h), -Math.cos(h));
   prevPos.copy(physics.state.position);
   origin.set(Math.round(w[0]!), Math.round(physics.state.position.y), Math.round(w[1]!));
   terrainView.setOrigin(origin);

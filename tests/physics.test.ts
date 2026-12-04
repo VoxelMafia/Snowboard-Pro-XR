@@ -226,3 +226,33 @@ describe('arcade air', () => {
     expect(r.bail).toBe('overFlipped');
   });
 });
+
+describe('edge-hold start', () => {
+  function start(foreAft: number) {
+    const bus = new EventBus();
+    let dropped: boolean | null = null;
+    bus.on('dropIn', (e) => (dropped = e.switchStance));
+    const p = new SnowboardPhysics(new InclinedPlane(30), DEFAULT_PHYSICS, bus);
+    p.resetEdgeHold(0, 0, 0, -1); // fall line is -z
+    const input = createInput();
+    for (let i = 0; i < 240; i++) p.step(input, DT);
+    const still = p.speed;
+    input.foreAft = foreAft;
+    for (let i = 0; i < 240; i++) p.step(input, DT);
+    return { still, dropped, p };
+  }
+  it('holds still on the heel edge across a steep fall line, then nose-down drops in regular', () => {
+    const r = start(1);
+    expect(r.still).toBe(0);
+    expect(r.dropped).toBe(false);
+    expect(r.p.state.crashed).toBe(false);
+    expect(r.p.state.velocity.z).toBeLessThan(-1);
+    expect(r.p.state.switchStance).toBe(false);
+  });
+  it('tail-down drops in switch and keeps riding switch', () => {
+    const r = start(-1);
+    expect(r.dropped).toBe(true);
+    expect(r.p.state.crashed).toBe(false);
+    expect(r.p.state.switchStance).toBe(true);
+  });
+});

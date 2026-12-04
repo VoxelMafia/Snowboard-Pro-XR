@@ -41,6 +41,8 @@ export interface GameEvents {
   railLock: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; time: number };
   railExit: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; distance: number; time: number };
   runEnd: { reason: RunEndReason; time: number };
+  /** The rider released the start edge-hold and rolled in; switch = tail leading. */
+  dropIn: { switchStance: boolean; time: number };
 }
 
 type Handler<T> = (payload: T) => void;
