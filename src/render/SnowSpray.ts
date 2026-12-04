@@ -16,6 +16,7 @@ export class SnowSpray {
   private next = 0;
   private carry = 0;
   private plowCarry = 0;
+  private bowCarry = 0;
 
   constructor(scene: THREE.Scene, private readonly cap: number) {
     this.pos = new Float32Array(cap * 3);
@@ -114,6 +115,28 @@ export class SnowSpray {
         at.x + fwd.x * along + side.x * sd, at.y + 0.1, at.z + fwd.z * along + side.z * sd,
         fwd.x * back + side.x * out, vy, fwd.z * back + side.z * out,
         0.12 + Math.random() * 0.22,
+      );
+    }
+  }
+
+  /**
+   * Bow wave off a nose planing over powder: two curling sheets peeled out to the sides and a
+   * light plume over the tip, carried along with the board. `at` is the nose at the snow surface.
+   */
+  bow(at: THREE.Vector3, fwd: THREE.Vector3, side: THREE.Vector3, speed: number, powder: number, dt: number): void {
+    if (powder <= 0.01) return;
+    // A small pool (Quest) keeps most of its sprites for the wake and the carve sheets.
+    this.bowCarry += powder * Math.min(1, speed / 9) * (this.cap < 1000 ? 70 : 260) * dt;
+    while (this.bowCarry >= 1) {
+      this.bowCarry -= 1;
+      const sgn = Math.random() < 0.5 ? -1 : 1;
+      const out = sgn * (0.9 + Math.random() * 1.6 + speed * 0.06);
+      const along = Math.random() * 0.25;
+      const carry = speed * (0.72 + Math.random() * 0.2);
+      this.spawn(
+        at.x + fwd.x * along + side.x * sgn * 0.12, at.y + Math.random() * 0.06, at.z + fwd.z * along + side.z * sgn * 0.12,
+        fwd.x * carry + side.x * out, 0.7 + Math.random() * 1.5 + speed * 0.04, fwd.z * carry + side.z * out,
+        0.06 + Math.random() * 0.12,
       );
     }
   }

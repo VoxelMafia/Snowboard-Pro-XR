@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { makeGlove } from '../render/FirstPersonRig';
+import { PovBody, type PovHand } from '../render/PovBody';
 import type { HoloHud } from '../render/HoloHud';
 import type { TrackedBody } from './PoseMapper';
 import { stanceAxes, yawOf, type Stance } from './Stance';
@@ -12,8 +12,16 @@ import { stanceAxes, yawOf, type Stance } from './Stance';
  */
 export class XRRig {
   readonly dolly = new THREE.Group();
-  readonly leftGlove = makeGlove(-1);
-  readonly rightGlove = makeGlove(1);
+  /** The rider's own body in first person: mittens, red sleeves, jacket and legs under the headset. */
+  readonly body = new PovBody();
+  readonly leftGlove = this.body.gloves[0];
+  readonly rightGlove = this.body.gloves[1];
+  private readonly hands: [PovHand, PovHand] = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+  private readonly headV = new THREE.Vector3();
+  private readonly noseV = new THREE.Vector3();
+  private readonly toeV = new THREE.Vector3();
+  private readonly footA = new THREE.Vector3();
+  private readonly footB = new THREE.Vector3();
   private readonly axes = { tx: 0, tz: 0, nx: 0, nz: 0 };
   private readonly off = new THREE.Vector3();
   private readonly handQ = new THREE.Quaternion();
@@ -21,8 +29,8 @@ export class XRRig {
   private home: { parent: THREE.Object3D | null; hudParent: THREE.Object3D | null; hudPos: THREE.Vector3; hudRot: THREE.Euler } | null = null;
 
   constructor() {
-    this.dolly.add(this.leftGlove, this.rightGlove);
-    this.leftGlove.visible = this.rightGlove.visible = false;
+    this.dolly.add(this.body.group);
+    this.body.group.visible = false;
   }
 
   /** Move the camera into player space and the holo HUD onto the tracked left hand. */
@@ -43,7 +51,7 @@ export class XRRig {
     this.home.hudParent?.add(hud.mesh);
     hud.mesh.position.copy(this.home.hudPos);
     hud.mesh.rotation.copy(this.home.hudRot);
-    this.leftGlove.visible = this.rightGlove.visible = false;
+    this.body.group.visible = false;
     this.home = null;
   }
 
@@ -64,7 +72,7 @@ export class XRRig {
   private readonly dir = new THREE.Vector3();
 
   /** boardPos: render-space board contact point. travelYaw: comfort-smoothed yaw of travel. */
-  update(boardPos: THREE.Vector3, travelYaw: number, stance: Stance, body: TrackedBody, dt = 1 / 72): void {
+  update(boardPos: THREE.Vector3, travelYaw: number, stance: Stance, body: TrackedBody, dt = 1 / 72, bindings?: THREE.Vector3[]): void {
     const ax = stanceAxes(stance, this.axes);
     const noseYaw = yawOf(ax.nx, ax.nz);
     const yaw = travelYaw - noseYaw; // room nose axis -> direction of travel
@@ -83,9 +91,24 @@ export class XRRig {
       this.droneY = NaN;
     }
 
-    // Gloves stand in for the hands only in first person; in third person the avatar's mitts do.
-    this.place(this.leftGlove, this.thirdPerson ? null : body.left);
-    this.place(this.rightGlove, this.thirdPerson ? null : body.right);
+    // The first-person body (mittens, sleeves, jacket, legs) hangs under the tracked head and
+    // stands in the virtual bindings; in third person the avatar is the body instead.
+    this.body.group.visible = !this.thirdPerson;
+    if (!this.thirdPerson) {
+      this.noseV.set(ax.nx, 0, ax.nz);
+      this.toeV.set(ax.tx, 0, ax.tz);
+      if (bindings) {
+        this.dolly.updateMatrixWorld(true);
+        this.dolly.worldToLocal(this.footA.copy(bindings[0]!));
+        this.dolly.worldToLocal(this.footB.copy(bindings[1]!));
+      } else {
+        this.footA.set(stance.cx + ax.nx * 0.295, 0.16, stance.cz + ax.nz * 0.295);
+        this.footB.set(stance.cx - ax.nx * 0.295, 0.16, stance.cz - ax.nz * 0.295);
+      }
+      this.headV.set(body.head.x, body.head.y, body.head.z);
+      this.body.update(this.headV, THREE.Object3D.DEFAULT_UP, this.noseV, this.toeV, this.footA, this.footB,
+        this.hand(0, body.left), this.hand(1, body.right));
+    }
 
     // Toggle gesture: both hands held above the head for 0.8 s.
     const h = body.head.y;
@@ -100,15 +123,17 @@ export class XRRig {
   /** Snap the damped drone height on the next update (run start, view switch). */
   resetDrone(): void { this.droneY = NaN; }
 
-  private place(g: THREE.Object3D, p: { x: number; y: number; z: number; orientation?: { x: number; y: number; z: number; w: number } } | null): void {
-    g.visible = !!p;
-    if (p) {
-      g.position.set(p.x, p.y, p.z);
-      if (p.orientation) {
-        // Convert the wrist orientation from room space into this board-aligned dolly's space.
-        this.handQ.set(p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w);
-        g.quaternion.copy(this.dolly.quaternion).invert().multiply(this.handQ);
-      }
-    }
+  private hand(i: 0 | 1, p: { x: number; y: number; z: number; orientation?: { x: number; y: number; z: number; w: number } } | null): PovHand | null {
+    if (!p) return null;
+    const h = this.hands[i];
+    h.x = p.x; h.y = p.y; h.z = p.z;
+    if (p.orientation) {
+      // Convert the wrist orientation from room space into this board-aligned dolly's space.
+      this.handQ.set(p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w);
+      this.handQ.premultiply(this.invQ.copy(this.dolly.quaternion).invert());
+      h.orientation = { x: this.handQ.x, y: this.handQ.y, z: this.handQ.z, w: this.handQ.w };
+    } else h.orientation = null;
+    return h;
   }
+  private readonly invQ = new THREE.Quaternion();
 }

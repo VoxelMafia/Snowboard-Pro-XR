@@ -82,7 +82,8 @@ renderer.info.autoReset = true;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(78, innerWidth / innerHeight, 0.05, 6000);
+// First person is a wide action-cam lens (?fov= to tune); the headset sets its own optics.
+const camera = new THREE.PerspectiveCamera(Number(params.get('fov') ?? 100), innerWidth / innerHeight, 0.05, 6000);
 const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments, quality.name !== 'desktop');
 // Desktop: HDR bloom + grade. XR and the Quest profile render straight to the display.
 const post = quality.name === 'desktop' ? new PostFX(renderer, scene, camera, SUN_DIR) : null;
@@ -98,6 +99,10 @@ const spray = new SnowSpray(scene, quality.name === 'desktop' ? 3200 : 700);
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
 const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
 let pendingLand = 0;
+/** Smoothed nose-up pitch of the board planing in powder, rad. */
+let plane = 0;
+/** Smoothed height the drawn board floats above its physics position while planing on powder, m. */
+let floatUp = 0;
 const terrainView = new TerrainRenderer(terrain, features, {
   seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees,
   tileSplit: quality.nearTileSplit, rowsPerTile: quality.nearRowsPerTile,
@@ -135,8 +140,6 @@ scene.add(rig.root);
 // C toggles first/third person. In VR third person is a comfort 'drone' view (see XRRig).
 const riderModel = new RiderModel(quality.name === 'quest' ? 0.65 : 1);
 rig.board.add(riderModel.root);
-const riderEyePosition = new THREE.Vector3();
-const riderEyeOrientation = new THREE.Quaternion();
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
 const chase = new ChaseCamera();
 const riderTrack = createRiderTrack();
@@ -148,6 +151,8 @@ let wasXR = false;
 let desktopView = view;
 const camGround: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 const groundAt = (x: number, z: number): number => terrain.sample(x + origin.x, z + origin.z, camGround).height - origin.y;
+/** Chase camera: is this render-space point inside a boulder or outcrop? */
+const rockAt = (x: number, y: number, z: number): boolean => features.obstacleAt(x + origin.x, z + origin.z, 0.7, y + origin.y) === 'rock';
 function applyView(): void {
   if (xr.active) return; // the XR rig owns the camera while in a session
   if (view === 'third') scene.add(camera);
@@ -412,6 +417,17 @@ function renderFrame(alpha: number): void {
   terrain.sample(s.position.x, s.position.z, gs);
   if (s.velocity.lengthSq() > 0.25) travel.copy(s.velocity).normalize();
   else travel.copy(s.forward);
+  // Powder surfing: physics rides the board deep inside the loose snow, which would draw it (and
+  // the rider's shins) under the surface. The drawn board planes instead: at speed it floats up to
+  // just under the surface, tail down, nose up over the powder. Standing still it settles in.
+  const loose = s.grounded && !s.crashed ? POWDER[gs.surface] ?? 0 : 0;
+  const buried = loose > 0.3 ? (gs.depth ?? 0.6) * physics.sink : 0;
+  const planing = Math.min(1, Math.max(0, (physics.speed - 1) / 6));
+  const drawnSink = Math.min(buried, 0.2 - 0.14 * planing);
+  const planeWant = buried > 0 ? (0.05 + 0.09 * loose) * planing : 0;
+  plane += (planeWant - plane) * Math.min(1, dt * (planeWant > plane ? 3 : 6));
+  floatUp += (buried - drawnSink - floatUp) * Math.min(1, dt * 8);
+  renderPos.y += floatUp;
 
   const firstPersonDesktop = !xr.active && view === 'first';
   if (firstPersonDesktop) {
@@ -427,7 +443,8 @@ function renderFrame(alpha: number): void {
   overlay.update(comfort.vignette, comfort.fade);
   rig.update(dt, renderPos, s.forward, gs.normal, travel, s.edgeAngle, input.compression, physics.chatter, !s.grounded && !s.rail);
   rig.applyFlip(s.flipAngle);
-  if (view === 'third') rig.applyPress(riderModel.press);
+  // Powder: the tail stays down in the snow and the nose surfs up over the surface.
+  rig.applyPress((view === 'third' ? riderModel.press : 0) - plane);
   // VR: hold both hands above the head (or press C) to switch views, with a comfort blink.
   if (xr.active && xr.rig.toggleRequested) {
     xr.rig.toggleRequested = false;
@@ -443,13 +460,12 @@ function renderFrame(alpha: number): void {
   }
   if (xr.active) xr.rig.thirdPerson = view === 'third';
   const third = view === 'third';
-  // The actual driver's sleeves and mitts replace the old floating VR-style POV gloves.
-  rig.leftHand.visible = rig.rightHand.visible = false;
-  rig.povLegs.visible = false;
-  riderModel.setFirstPersonPartsOnly(firstPersonDesktop);
-  riderModel.root.visible = third || firstPersonDesktop;
+  // First person shows the rider's own mittens, red sleeves, jacket and legs over the board.
+  rig.pov.setVisible(firstPersonDesktop);
+  if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail);
+  riderModel.root.visible = third;
   rig.bodyShadow.visible = !third;
-  if (third || firstPersonDesktop) {
+  if (third) {
     riderPose.track = xr.active ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;
     poseFromInput(input, !s.grounded, riderPose, physics.speed, physics.wobble);
     riderPose.body = physics.body;
@@ -467,17 +483,13 @@ function renderFrame(alpha: number): void {
     // Boardslide travel along the toe axis (toe = forward x up): + = toe side leading.
     riderPose.railDir = s.rail ? Math.sign(s.velocity.z * s.forward.x - s.velocity.x * s.forward.z) : 0;
     riderModel.update(dt, riderPose);
-    if (firstPersonDesktop) {
-      riderModel.getEyePose(riderEyePosition, riderEyeOrientation);
-      rig.anchorToEye(riderEyePosition, riderEyeOrientation);
-    }
     if (xr.active && physics.wobble > 0.3) hapticPulse(renderer.xr.getSession(), physics.wobble * 0.4, 30);
   }
   if (third && !xr.active) {
     chase.update(dt, camera, renderPos, travel, physics.speed, groundAt, !s.grounded && !s.rail,
-      physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0);
+      physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0, rockAt);
   }
-  if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt);
+  if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings());
   xr.holding = s.holding && !s.crashed && !runOver;
   rig.hud.update(dt, {
     edgeDeg: (s.edgeAngle * 180) / Math.PI,
@@ -520,6 +532,10 @@ function renderFrame(alpha: number): void {
     if (deep > 0.3 && speed > 2) {
       side.crossVectors(s.forward, gs.normal).normalize();
       spray.plow(renderPos, s.forward, side, speed, deep, dt);
+      // Bow wave: powder peeling off both sides of the planing nose.
+      trailP.copy(renderPos).addScaledVector(s.forward, 0.62);
+      trailP.y += drawnSink + 0.04;
+      spray.bow(trailP, s.forward, side, speed, deep * Math.min(1, plane / 0.1), dt);
     }
     if (pendingLand > 0) spray.land(renderPos, pendingLand);
   }

@@ -29,6 +29,9 @@ export const DEFAULT_CHASE: ChaseCameraConfig = {
   fov: 66, fovSpeed: 8, fovAir: 5,
 };
 
+/** Is render-space point (x, y, z) inside something solid that isn't the snow (a boulder, an outcrop)? */
+export type BlockedFn = (x: number, y: number, z: number) => boolean;
+
 /** Render-space ground height at (x, z). */
 export type HeightFn = (x: number, z: number) => number;
 
@@ -75,7 +78,7 @@ export class ChaseCamera {
    * rider: render-space board position; travel: unit velocity direction; speed m/s; air: airborne.
    * Writes the camera pose (and fov, if the camera is a PerspectiveCamera).
    */
-  update(dt: number, camera: THREE.Camera, rider: THREE.Vector3, travel: THREE.Vector3, speed: number, ground: HeightFn, air = false, shake = 0): void {
+  update(dt: number, camera: THREE.Camera, rider: THREE.Vector3, travel: THREE.Vector3, speed: number, ground: HeightFn, air = false, shake = 0, blocked?: BlockedFn): void {
     const c = this.cfg;
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     if (!this.primed) { this.anchor.copy(rider); this.speedS = speed; this.airBlend = air ? 1 : 0; }
@@ -121,6 +124,21 @@ export class ChaseCamera {
       const h = ground(x, z) + c.clearance * 0.5;
       // Raising the camera by L raises the line here by L * (1 - t).
       if (h > lineY) need = Math.max(need, (h - lineY) / (1 - t));
+    }
+    // Rocks are not part of the ground height: rise in steps until neither the camera nor the
+    // sight line (up to two thirds of the way to the rider) passes through one.
+    if (blocked) {
+      let extra = 0;
+      for (; extra < 6; extra += 1.2) {
+        const y0 = this.want.y + need + extra;
+        let hit = blocked(this.want.x, y0, this.want.z);
+        for (let i = 1; !hit && i <= 4; i++) {
+          const t = i / OCCLUSION_SAMPLES;
+          hit = blocked(this.want.x + (rider.x - this.want.x) * t, y0 + (chestY - y0) * t, this.want.z + (rider.z - this.want.z) * t);
+        }
+        if (!hit) break;
+      }
+      need += extra;
     }
     // Lift rises fast and settles slowly so it doesn't bob over bumps.
     this.lift += (need - this.lift) * ease(need > this.lift ? 12 : 1.5);

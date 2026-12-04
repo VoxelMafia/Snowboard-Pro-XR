@@ -69,7 +69,7 @@ describe('SoundSystem acoustic mix', () => {
     sound.update(baseState);
   });
 
-  it('poses FirstPersonRig articulated shadow, POV knees, and sleeved gloves without NaNs', () => {
+  it('poses FirstPersonRig articulated shadow, first-person body, and sleeved mittens without NaNs', () => {
     const cam = new THREE.PerspectiveCamera(78, 16 / 9, 0.05, 6000);
     const rig = new FirstPersonRig(cam);
     const pos = new THREE.Vector3(0, 2, -10);
@@ -79,6 +79,7 @@ describe('SoundSystem acoustic mix', () => {
     for (let i = 0; i < 30; i++) {
       rig.update(1 / 60, pos, fwd, nrm, trv, 0.7, 0.65, 0.5, i > 20);
       rig.applyFlip(i > 20 ? 0.4 : 0);
+      rig.updatePov(1 / 60, trv, i > 20);
     }
     rig.root.updateMatrixWorld(true);
     rig.root.traverse((o) => {
@@ -86,6 +87,6 @@ describe('SoundSystem acoustic mix', () => {
       expect(Number.isFinite(o.matrixWorld.elements[13]!)).toBe(true);
     });
     expect(rig.bodyShadow.children.length).toBeGreaterThanOrEqual(3);
-    expect(rig.povLegs.children.length).toBe(2);
+    expect(rig.pov.group.children.length).toBe(9); // mittens, forearms, upper arms, legs, jacket
   });
 });
