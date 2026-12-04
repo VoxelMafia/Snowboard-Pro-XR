@@ -11,6 +11,7 @@ const GradeShader = {
     tDiffuse: { value: null as THREE.Texture | null },
     uSunUV: { value: new THREE.Vector3(0.5, 0.5, 0) }, // xy = screen uv, z = 1 when the sun is in front
     uAspect: { value: 1 },
+    uDream: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -18,7 +19,7 @@ const GradeShader = {
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
     uniform vec3 uSunUV;
-    uniform float uAspect;
+    uniform float uAspect, uDream;
     varying vec2 vUv;
     void main() {
       vec3 c = texture2D(tDiffuse, vUv).rgb;
@@ -39,7 +40,15 @@ const GradeShader = {
       c = mix(vec3(l), c, 1.08);
       // Vignette.
       vec2 q = vUv - 0.5;
-      c *= 1.0 - dot(q, q) * 0.42;
+      c *= 1.0 - dot(q, q) * 0.42 * (1.0 - uDream);
+      // Dream: lifted, milky blacks, a warm wash, and the frame melting to cream at the edges.
+      if (uDream > 0.0) {
+        float dl = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        vec3 dc = mix(c, vec3(dl) * vec3(1.06, 1.0, 0.90), 0.3);
+        dc += (1.0 - dc) * 0.07;
+        dc = mix(dc, vec3(1.0, 0.96, 0.88), smoothstep(0.10, 0.60, dot(q, q)) * 0.5);
+        c = mix(c, dc, uDream);
+      }
       gl_FragColor = vec4(c, 1.0);
     }`,
 };
@@ -51,6 +60,10 @@ const GradeShader = {
 export class PostFX {
   private readonly composer: EffectComposer;
   private readonly grade: ShaderPass;
+  private readonly bloom: UnrealBloomPass;
+  /** 0 = the normal grade, 1 = the dream look (soft, glowing, warm); eased in render(). */
+  dream = 0;
+  private dreamNow = 0;
   private readonly sunWorld = new THREE.Vector3();
   private readonly fwd = new THREE.Vector3();
 
@@ -59,7 +72,8 @@ export class PostFX {
     const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.32, 0.85, 1.7));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.32, 0.85, 1.7);
+    this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
@@ -75,6 +89,10 @@ export class PostFX {
     this.camera.getWorldPosition(this.sunWorld).addScaledVector(this.sunDir, 1000).project(this.camera);
     u.uSunUV.value.set(this.sunWorld.x * 0.5 + 0.5, this.sunWorld.y * 0.5 + 0.5, this.camera.getWorldDirection(this.fwd).dot(this.sunDir) > 0.05 ? 1 : 0);
     u.uAspect.value = this.camera.aspect;
+    this.dreamNow += (this.dream - this.dreamNow) * Math.min(1, dt * 3);
+    u.uDream.value = this.dreamNow < 0.002 ? 0 : this.dreamNow;
+    this.bloom.strength = 0.32 + 0.28 * this.dreamNow;
+    this.bloom.threshold = 1.7 - 0.5 * this.dreamNow;
     this.composer.render(dt);
   }
 }

@@ -234,7 +234,7 @@ export class TerrainRenderer {
     for (const k of inRange) wanted.add(k);
     for (const s of this.slots) if (s.index >= 0) wanted.delete(TerrainRenderer.key(s.index, s.li));
     // Only the rows inside the sun's shadow frustum cast (kickers and rollers throw shadows).
-    for (const s of this.slots) s.mesh.castShadow = this.groundShadows && s.index >= cur && s.index <= cur + 2;
+    for (const s of this.slots) s.mesh.castShadow = this.groundShadows && s.index >= cur - 1 && s.index <= cur + 3;
     // Nearest missing tiles first; at most 2 rebuilds per frame to bound frame time.
     const ci = Math.floor(riderL / this.tileWidth);
     let budget = 2;

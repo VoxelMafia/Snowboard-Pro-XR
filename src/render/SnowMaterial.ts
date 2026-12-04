@@ -144,7 +144,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
         #ifdef SNOW_TRAILS
         {
           // Board tracks: groove depth up to ~45 cm in deep powder, a few cm on corduroy.
-          float depthM = mix(0.75, 0.05, vPiste);
+          float depthM = mix(0.55, 0.05, vPiste);
           float e = uTrailSize / 512.0;
           float h0 = trailH(vSnowWorld.xz);
           float hx = trailH(vSnowWorld.xz + vec2(e, 0.0));
@@ -163,7 +163,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
           float r0 = snowNoise(w * vec2(0.9, 3.2)) + 0.35 * snowNoise(w * 9.0);
           float rx = snowNoise((w + vec2(e, 0.0)) * vec2(0.9, 3.2)) + 0.35 * snowNoise((w + vec2(e, 0.0)) * 9.0);
           float rz = snowNoise((w + vec2(0.0, e)) * vec2(0.9, 3.2)) + 0.35 * snowNoise((w + vec2(0.0, e)) * 9.0);
-          vec3 gw = vec3(rx - r0, 0.0, rz - r0) / e * 0.06 * fade;
+          vec3 gw = vec3(rx - r0, 0.0, rz - r0) / e * 0.10 * fade;
           // Wind drifts: soft dunes a few metres across, laid across the wind. The low sun rakes them.
           float camD = length(cameraPosition - vSnowWorld);
           float e2 = 0.4;
@@ -183,11 +183,17 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
           // How much direct sun reaches this pixel (falls to 0 in cast shadows).
           float sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)));
           // Shade: cool the ambient-only areas toward sky blue, lift grazing edges (subsurface-ish).
-          outgoingLight *= mix(vec3(0.88, 0.94, 1.08), vec3(1.0), sunlit);
+          outgoingLight *= mix(vec3(0.97, 0.98, 1.02), vec3(1.0), sunlit);
           float fres = pow(1.0 - max(dot(Nw, V), 0.0), 4.0);
           outgoingLight += vec3(0.05, 0.09, 0.14) * fres * (1.0 - 0.5 * sunlit);
+          // Fluffy powder: light scatters inside the top layer, so it glows gold when you look toward the
+          // low sun and has a soft velvet sheen at grazing angles (corduroy is packed and does neither).
+          float fluff = (1.0 - vPiste) * (1.0 - rockAmt);
+          float toSun = pow(max(dot(-V, uSnowSun), 0.0), 3.0);
+          outgoingLight += vec3(1.0, 0.74, 0.42) * toSun * sunlit * (0.10 + 0.22 * fluff) * (0.35 + 0.65 * (1.0 - max(dot(Nw, V), 0.0)));
+          outgoingLight += vec3(0.10, 0.11, 0.13) * fluff * pow(1.0 - max(dot(Nw, V), 0.0), 2.0) * sunlit;
           // Inside a groove: compacted, slightly shaded snow (sky occluded by the walls).
-          outgoingLight *= mix(vec3(1.0), vec3(0.72, 0.80, 0.95), trailCut);
+          outgoingLight *= mix(vec3(1.0), vec3(0.82, 0.87, 0.96), trailCut);
           // Wind: the prevailing wind blows from +x. Windward faces are scoured to hard, glazed snow
           // (cooler, a sheen at grazing angles); lee faces hold soft wind-loaded powder.
           float windward = smoothstep(0.05, 0.35, dot(Nw.xz, vec2(1.0, 0.15))) * (1.0 - vPiste);
@@ -197,11 +203,11 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
           vec3 cell = floor(vSnowWorld * 16.0);
           vec3 h = snowHash3(cell);
           float dist = length(cameraPosition - vSnowWorld);
-          float density = mix(0.965, 0.93, 1.0 - vPiste); // powder glitters more than corduroy
+          float density = mix(0.965, 0.90, 1.0 - vPiste); // powder glitters more than corduroy
           vec3 facet = normalize(Nw + (h - 0.5) * 0.9);
           vec3 H = normalize(uSnowSun + V);
           float g = pow(max(dot(facet, H), 0.0), 600.0) * step(density, snowHash(cell + 7.7));
-          g *= sunlit * (1.0 - smoothstep(10.0, 40.0, dist)) * (1.0 - rockAmt);
+          g *= sunlit * (1.0 - smoothstep(14.0, 60.0, dist)) * (1.0 - rockAmt);
           outgoingLight += vec3(1.0, 0.95, 0.85) * g * 6.0;
         }
         #include <opaque_fragment>`,

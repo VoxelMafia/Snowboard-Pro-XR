@@ -142,9 +142,9 @@ export class Environment {
     scene.add(this.ranges);
 
     // Cool sky fill from above, warm bounce from the snow: gives long blue shadows.
-    scene.add(new THREE.HemisphereLight(0xa6c3f2, 0xcfd9ea, 0.95));
+    scene.add(new THREE.HemisphereLight(0xa3bfee, 0xc6d4ec, 0.82));
 
-    this.sun = new THREE.DirectionalLight(0xffe6c4, 3.1);
+    this.sun = new THREE.DirectionalLight(0xffd6a2, 3.7);
     this.sun.castShadow = true;
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -shadowExtent;

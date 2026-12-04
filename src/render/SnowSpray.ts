@@ -40,11 +40,11 @@ export class SnowSpray {
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
-          float grow = 1.0 + (1.0 - aLife) * 2.5;
+          float grow = 1.0 + (1.0 - aLife) * 3.4;
           gl_PointSize = aLife > 0.0 ? clamp(aSize * grow * projectionMatrix[1][1] * 300.0 / max(-mv.z, 0.1), 1.0, 64.0) : 0.0;
           vA = aLife * aLife;
           float back = pow(max(dot(normalize(position - cameraPosition), uSunDir), 0.0), 4.0);
-          vTint = mix(vec3(0.74, 0.82, 0.96), vec3(1.5, 1.3, 1.05), back); // cool shaded puffs read against sunlit snow
+          vTint = mix(vec3(0.78, 0.85, 0.97), vec3(2.3, 1.75, 1.15), back); // backlit clouds glow gold (and feed the bloom) // cool shaded puffs read against sunlit snow
         }`,
       fragmentShader: /* glsl */ `
         varying float vA;
@@ -132,13 +132,13 @@ export class SnowSpray {
   }
 
   update(dt: number): void {
-    const drag = Math.exp(-2.2 * dt);
+    const drag = Math.exp(-2.8 * dt);
     for (let i = 0; i < this.cap; i++) {
       if (this.life[i]! <= 0) continue;
-      this.life[i] = Math.max(0, this.life[i]! - dt * 1.4);
+      this.life[i] = Math.max(0, this.life[i]! - dt * 0.95); // clouds hang in the air
       const k = i * 3;
       this.vel[k] = this.vel[k]! * drag;
-      this.vel[k + 1] = this.vel[k + 1]! * drag - 6 * dt;
+      this.vel[k + 1] = this.vel[k + 1]! * drag - 4 * dt;
       this.vel[k + 2] = this.vel[k + 2]! * drag;
       this.pos[k] = this.pos[k]! + this.vel[k]! * dt;
       this.pos[k + 1] = this.pos[k + 1]! + this.vel[k + 1]! * dt;
