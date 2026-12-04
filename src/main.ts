@@ -322,6 +322,7 @@ function renderFrame(alpha: number): void {
     riderPose.track = xr.active ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;
     poseFromInput(input, !s.grounded, riderPose, physics.speed, physics.wobble);
     riderPose.body = physics.body;
+    riderPose.chatter = physics.chatter;
     riderPose.crash = s.crashed ? physics.crash : null;
     riderPose.grabKind = s.grabKind;
     riderPose.holding = s.holding;

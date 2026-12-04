@@ -1,4 +1,4 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import type { RiderInputState } from '../physics/Biomechanics';
 import { fabric } from './Fabric';
 import { Loft, profile, superellipse } from './Loft';
@@ -43,10 +43,12 @@ export interface RiderPose {
   railLean?: number;
   /** Boardslide travel along the toe axis: +1 toe side leading (open), -1 heel side leading (blind). */
   railDir?: number;
-  /** Physics body (centre of mass on spring legs): weight shift along the board (m, + nose), height above the board (m, 1 = tall), off-balance tip (rad, + toe). */
-  body?: { fore: number; height: number; tip: number } | null;
+  /** Physics body (centre of mass on spring legs): weight shift along the board (m, + nose), height above the board (m, 1 = tall), off-balance tip (rad, + toe), lean of the centre of mass from the slope normal (rad, + toe). */
+  body?: { fore: number; height: number; tip: number; lean?: number } | null;
   /** A fall playing out: thrown toward toe (+) / heel and nose (+) / tail, tumbling, sliding, then lying in the snow. */
   crash?: { time: number; strength: number; throwToe: number; throwNose: number; tumble: number; settled: boolean } | null;
+  /** 0..1 edge chatter on ice or at the limit of grip: the hands buzz and come out for balance. */
+  chatter?: number;
   /** VR: the player's tracked body in board space; when present the avatar mirrors it. */
   track?: RiderTrack | null;
 }
@@ -90,6 +92,7 @@ export function poseFromInput(i: RiderInputState, air: boolean, out: RiderPose, 
   out.railLean = 0;
   out.railDir = 0;
   out.body = null;
+  out.chatter = 0;
   out.crash = null;
   return out;
 }
@@ -162,9 +165,9 @@ const abump = (a: number, c: number, w: number) => { let d = Math.abs(a - c) % T
 const LEG_R = [[0, 0.11], [0.25, 0.124], [0.4, 0.116], [0.5, 0.108], [0.62, 0.106], [0.75, 0.11], [0.9, 0.118], [1, 0.112]] as const;
 // Sleeves: roomy at the dropped shoulder, tapering down the forearm to a gathered cuff.
 const SLEEVE_R = [[0, 0.07], [0.25, 0.08], [0.4, 0.076], [0.5, 0.07], [0.72, 0.063], [0.9, 0.06], [1, 0.05]] as const;
-// Jacket control points at t = 0 (hem), 1/6 (hips), 2/6 (waist), 3/6 (chest), 4/6 (shoulders), 5/6 (shoulder top), 1 (collar).
-const TORSO_D = [[0, 0.158], [0.167, 0.168], [0.333, 0.152], [0.5, 0.152], [0.667, 0.125], [0.75, 0.11], [0.833, 0.086], [1, 0.078]] as const;
-const TORSO_W = [[0, 0.198], [0.167, 0.228], [0.333, 0.214], [0.5, 0.224], [0.667, 0.218], [0.75, 0.196], [0.833, 0.118], [1, 0.074]] as const;
+// Jacket control points at t = 0 (hem, near the knees), 1/7 (mid thigh), 2/7 (hips), 3/7 (waist), 4/7 (chest), 5/7 (shoulders), 6/7 (shoulder top), 1 (collar).
+const TORSO_D = [[0, 0.2], [0.143, 0.19], [0.286, 0.168], [0.429, 0.152], [0.571, 0.152], [0.714, 0.125], [0.786, 0.11], [0.857, 0.086], [1, 0.078]] as const;
+const TORSO_W = [[0, 0.3], [0.143, 0.275], [0.286, 0.23], [0.429, 0.214], [0.571, 0.224], [0.714, 0.218], [0.786, 0.196], [0.857, 0.118], [1, 0.074]] as const;
 /** Soft irregular crease field (roughly -1..1): cloth folds that do not repeat like ribs. */
 const crease = (a: number, t: number, s: number) =>
   Math.sin(a * 2 + t * 5.3 + s + 1.6 * Math.sin(t * 7.1 + a + s * 2)) * 0.6 + Math.sin(a * 5 - t * 9.7 + s * 3 + Math.sin(a * 3 + s)) * 0.4;
@@ -256,7 +259,7 @@ function limbBend(a: THREE.Vector3, m: THREE.Vector3, b: THREE.Vector3): number 
  * placed from the pose and legs/arms are solved with two-bone IK, so a future full-body retarget
  * only has to supply hip, chest, head and hand targets.
  *
- * Outfit: hip-length baggy red shell with square dropped shoulders, a gathered hem and the hood
+ * Outfit: XXL tall baggy red shell reaching almost to the knees, square dropped shoulders, the hood
  * bunched on the upper back; dark slate pants stacking onto the boots; matte helmet,
  * mirrored goggles, gaiter and dark gloves. Proportions follow a real 1.75 m body. All cloth is physically based matte nylon with
  * sheen, a fold normal map and snow dusting.
@@ -290,6 +293,8 @@ export class RiderModel {
   private spinS = 0; private dragS = 0; private pressS = 0;
   private railS = 0; private slideS = 0; private railLeanS = 0; private idleS = 0;
   private readonly knees = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly hipJs = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly seatC = new THREE.Vector3();
   private readonly wq = new THREE.Quaternion();
   private readonly down = new THREE.Vector3();
   private speed = 0;
@@ -340,8 +345,8 @@ export class RiderModel {
       this.mitts.push(mitt);
       this.root.add(leg.mesh, arm.mesh, mitt);
     }
-    this.torso = new Loft(7, 44, 32, jacket, 3).shade((t, a) =>
-      1 - 0.38 * bump(t, 0.5, 0.22) * Math.sin(a) ** 4 - 0.28 * bump(t, 0, 0.07) - 0.12 * bump(t, 0.3, 0.12) - 0.35 * bump(t, 1, 0.08));
+    this.torso = new Loft(8, 52, 32, jacket, 4).shade((t, a) =>
+      1 - 0.38 * bump(t, 0.57, 0.19) * Math.sin(a) ** 4 - 0.3 * bump(t, 0, 0.05) - 0.1 * bump(t, 0.4, 0.1) - 0.35 * bump(t, 1, 0.08));
     this.seat = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 14), pants);
     this.seat.scale.set(0.74, 0.8, 1.22);
     this.seat.castShadow = true;
@@ -375,6 +380,36 @@ export class RiderModel {
     this.batch.mesh.receiveShadow = false; // casts only: low-sun self-shadow streaks read as dirt on cloth
     this.update(0, this.sm); // valid before the first frame
   }
+
+  /**
+   * Keeps the jacket outside the body in every pose: any shell vertex below the chest that falls
+   * inside a thigh (a capsule from hip joint to just past the knee) or the seat is pushed back out
+   * to the cloth's standoff distance, so pants can never show through.
+   */
+  private readonly clearLegs = (pos: Float32Array, k: number, u: number): void => {
+    if (u > 0.5) return;
+    let px = pos[k]!, py = pos[k + 1]!, pz = pos[k + 2]!;
+    for (let i = 0; i < 3; i++) {
+      let cx: number, cy: number, cz: number, R: number;
+      if (i < 2) {
+        const a = this.hipJs[i]!, b = this.knees[i]!;
+        const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        const s = Math.max(0, Math.min(1.12, ((px - a.x) * dx + (py - a.y) * dy + (pz - a.z) * dz) / (dx * dx + dy * dy + dz * dz || 1)));
+        cx = a.x + dx * s; cy = a.y + dy * s; cz = a.z + dz * s;
+        R = 0.15;
+      } else {
+        cx = this.seatC.x; cy = this.seatC.y; cz = this.seatC.z;
+        R = 0.2;
+      }
+      const ex = px - cx, ey = py - cy, ez = pz - cz;
+      const d = Math.hypot(ex, ey, ez);
+      if (d < R && d > 1e-5) {
+        const f = R / d;
+        px = cx + ex * f; py = cy + ey * f; pz = cz + ez * f;
+      }
+    }
+    pos[k] = px; pos[k + 1] = py; pos[k + 2] = pz;
+  };
 
   /** A quick compression bob (drop-in, edge save). */
   kick(strength = 0.6): void {
@@ -473,8 +508,8 @@ export class RiderModel {
 
     // Powder: sit back on the tail with knees up. Holding: sunk into the heels, chest up.
     sm.foreAft -= this.sinkS * 0.5 * k;
-    const crouch = clamp01(0.26 + Math.max(sm.compression, this.bodyC) * 0.55 + this.stumbleC * 0.2 + air * 0.2 + g * 0.85 + this.sinkS * 0.25 + hold * 0.16
-      + this.kickC * 0.5 + this.landC * 0.75 + drag * 0.4 + Math.abs(press) * 0.08 + railW * 0.12
+    const crouch = clamp01(0.35 - idle * 0.1 + Math.abs(sm.edge) * 0.06 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.85 + this.sinkS * 0.25 + hold * 0.1
+      + this.kickC * 0.5 + this.landC * 0.75 + drag * 0.22 + Math.abs(press) * 0.08 + railW * 0.12
       - layout * 0.4 - Math.abs(poke) * 0.2);
     const hipY = ANKLE_Y + (THIGH + SHIN) * (0.96 - crouch * 0.5);
     const w = Math.min(1, this.wobble * (1 - crash) + this.stumbleC * 0.8 + flail), wt = this.time;
@@ -486,6 +521,17 @@ export class RiderModel {
       - hold * 0.06 + this.railLeanS * 0.3 * railW * (1 - Math.abs(slide));
     let hy = hipY - w * 0.04 + Math.abs(poke) * 0.05 + breathe * 0.006;
     let hz = -(body ? body.fore * 0.5 : sm.foreAft * 0.12) * (1 - g) + poke * 0.16 - press * 0.08 + idle * 0.045 + this.railLeanS * 0.3 * railW * Math.abs(slide);
+    // The core sits where the centre of mass really is. Physics gives its lean from the slope normal;
+    // the board (and this frame) is tilted by the edge angle, so relative to the board the hips sit at
+    // the difference. The spine then counter-leans over the edge (angulation) instead of tipping in.
+    const coreLean = body && body.lean !== undefined && !pose.air && !onRail ? body.lean : null;
+    let angulate = 0;
+    if (coreLean !== null) {
+      const rel = Math.max(-0.65, Math.min(0.65, coreLean - edgeA));
+      hx += Math.sin(rel) * hipY - sm.edge * 0.14 - drag * Math.sign(edgeA) * 0.07;
+      hy -= hipY * (1 - Math.cos(rel));
+      angulate = Math.max(-0.75, Math.min(0.75, coreLean * 0.55 - edgeA)) - drag * Math.sign(edgeA) * 0.3;
+    }
     // Down in the snow: thrown toe-side the rider ends on knees and forearms, heel-side sitting back on the hands.
     const toeFall = cr ? (cr.throwToe >= 0 ? 1 : 0) : this.crashToe;
     this.crashToe = toeFall;
@@ -512,6 +558,7 @@ export class RiderModel {
     this.pelvisQ.setFromEuler(this.e);
     this.seat.position.set(0.015, -0.02, 0).applyQuaternion(this.pelvisQ).add(this.hip);
     this.seat.quaternion.copy(this.pelvisQ);
+    this.seatC.copy(this.seat.position);
 
     // Legs: baggy tubes from inside the seat through hip, knee and ankle to a cuff stacked on the boot.
     this.hint.set(1, 0.25, 0); // knees bend toward the toe edge
@@ -521,6 +568,7 @@ export class RiderModel {
       this.foot.set(ANKLE_X, ANKLE_Y, sgn * FOOT_Z);
       solveTwoBone(this.hipJ, this.foot, THIGH, SHIN, this.hint, this.knee);
       this.knees[i]!.copy(this.knee);
+      this.hipJs[i]!.copy(this.hipJ);
       const bend = limbBend(this.hipJ, this.knee, this.foot);
       const p = this.legs[i]!.points;
       p[0]!.set(0, 0.14, sgn * 0.06).applyQuaternion(this.pelvisQ).add(this.hip);
@@ -535,7 +583,8 @@ export class RiderModel {
         // Compression folds behind the knee (a = pi is the back of the leg); the knee front pokes out.
         r += (0.3 + bend) * 0.01 * Math.sin(t * 44 + Math.sin(a + i) * 2) * bump(t, 0.5, 0.13) * abump(a, Math.PI, 1.6);
         r += 0.01 * (0.4 + bend) * bump(t, 0.49, 0.07) * abump(a, 0, 1.0);
-        // Calf fullness at the back, then loose irregular drape.
+        // Thigh fullness at the front, calf at the back, then loose irregular drape.
+        r += 0.01 * bump(t, 0.34, 0.12) * abump(a, 0, 1.2);
         r += 0.012 * bump(t, 0.66, 0.12) * abump(a, Math.PI, 1.3);
         r += 0.006 * crease(a, t * 2, i * 2.3) * (0.4 + 0.6 * bump(t, 0.32, 0.25));
         return r;
@@ -552,6 +601,7 @@ export class RiderModel {
     chestYaw += ((slide > 0 ? 0 : 0.9) - chestYaw) * Math.abs(slide) * railW;
     const roll = sm.edge * 0.3 + rock * 0.25 + g * heelGrab * (spot[0] === 0 ? -0.5 : 0.5) - press * 0.3
       + cork * Math.sign(this.spinS) * 0.45 + this.railLeanS * railW * slide * 0.8;
+    lean += angulate;
     if (crash > 0.001) lean += ((toeFall ? 1.2 : -0.7) - lean) * crash;
     spring3(this.chX, this.chV, roll + tumbleR * 0.6 * crash, chestYaw + tumbleR * 0.5 * crash, -lean - w * 0.1, 16, 0.75, sdt, snap);
     this.e.set(this.chX[0]!, this.chX[1]!, this.chX[2]!, 'YXZ');
@@ -562,35 +612,39 @@ export class RiderModel {
 
     // Jacket body: hem hangs below the seat and swings; the shell is cut wide and boxy.
     const tp = this.torso.points;
-    // The hem rides forward over the thighs as the knees come up, instead of dipping between the legs.
-    tp[0]!.copy(this.hip).add(this.v.set(-0.015 + crouch * 0.12, -0.13 + crouch * 0.03, 0).applyQuaternion(this.pelvisQ));
-    tp[0]!.addScaledVector(this.front, -this.swayZ * 0.1).addScaledVector(this.side, this.swayX * 0.1);
-    tp[0]!.y += air * 0.02;
-    tp[1]!.copy(this.hip).add(this.v.set(-0.01 + crouch * 0.03, 0, 0).applyQuaternion(this.pelvisQ));
-    tp[2]!.copy(this.hip).addScaledVector(this.up, 0.15).addScaledVector(this.front, -0.005);
-    tp[3]!.copy(this.hip).addScaledVector(this.up, 0.33);
-    tp[4]!.copy(this.hip).addScaledVector(this.up, 0.47).addScaledVector(this.front, -0.01);
-    tp[5]!.copy(this.hip).addScaledVector(this.up, 0.535).addScaledVector(this.front, -0.005);
-    tp[6]!.copy(this.hip).addScaledVector(this.up, 0.615).addScaledVector(this.front, 0.012);
-    this.neck.copy(tp[6]!);
+    // XXL tall cut: the long body drapes down the thighs almost to the knees. Its lower half follows
+    // the thighs (toward the midpoint of the knees), so it lies over them in a crouch, grab or tuck
+    // instead of cutting through, and it lags and swings behind changes of lean.
+    this.v.addVectors(this.knees[0]!, this.knees[1]!).multiplyScalar(0.5).sub(this.hip).normalize();
+    tp[0]!.copy(this.hip).addScaledVector(this.v, 0.39);
+    tp[0]!.addScaledVector(this.front, -0.015 - this.swayZ * 0.2).addScaledVector(this.side, this.swayX * 0.2);
+    tp[0]!.y += air * 0.03;
+    tp[1]!.copy(this.hip).addScaledVector(this.v, 0.2);
+    tp[1]!.addScaledVector(this.front, -0.01 - this.swayZ * 0.08).addScaledVector(this.side, this.swayX * 0.08);
+    tp[2]!.copy(this.hip).add(this.v.set(-0.01 + crouch * 0.03, 0, 0).applyQuaternion(this.pelvisQ));
+    tp[3]!.copy(this.hip).addScaledVector(this.up, 0.15).addScaledVector(this.front, -0.005);
+    tp[4]!.copy(this.hip).addScaledVector(this.up, 0.33);
+    tp[5]!.copy(this.hip).addScaledVector(this.up, 0.47).addScaledVector(this.front, -0.01);
+    tp[6]!.copy(this.hip).addScaledVector(this.up, 0.535).addScaledVector(this.front, -0.005);
+    tp[7]!.copy(this.hip).addScaledVector(this.up, 0.615).addScaledVector(this.front, 0.012);
+    this.neck.copy(tp[7]!);
     const flutter = Math.min(1, this.speed / 18) * (0.6 + air);
     const time = this.time;
     this.torso.update(this.front, (t, a) => {
       // Boxy shell: squared off through the body, rounding into the collar.
-      let r = superellipse(profile(TORSO_D, t), profile(TORSO_W, t), a, 2 + 0.9 * bump(t, 0.4, 0.42));
+      let r = superellipse(profile(TORSO_D, t), profile(TORSO_W, t), a, 2 + 0.9 * bump(t, 0.47, 0.42) + 1.2 * bump(t, 0, 0.3));
       // The back is flatter than the chest (a = pi is the back).
-      r -= 0.014 * bump(t, 0.45, 0.3) * abump(a, Math.PI, 0.9);
-      // Loose drape below the chest: irregular folds, deepest where the shell blouses over the hem.
-      const lower = bump(t, 0.12, 0.38);
-      r += 0.011 * lower * crease(a, t * 3, 0.7);
-      r += 0.01 * flutter * bump(t, 0, 0.2) * Math.sin(a * 4 - time * 11 + Math.sin(a * 2) * 2);
-      // Folds pulled from the armpits toward the spine and belly, crumpling when crouched.
-      r += 0.007 * bump(t, 0.5, 0.14) * Math.sin(a * 2) * Math.sin(t * 38 + Math.cos(a) * 3);
-      r += 0.012 * crouch * bump(t, 0.3, 0.1) * Math.sin(t * 60 + Math.sin(a) * 2) * abump(a, 0, 1.6);
-      // Gathered hem: the elastic pulls in under the bloused body.
-      r -= 0.01 * bump(t, 0.02, 0.035);
+      r -= 0.014 * bump(t, 0.53, 0.26) * abump(a, Math.PI, 0.9);
+      // Long loose drape below the chest: irregular folds running down to the hem.
+      const lower = bump(t, 0.12, 0.42);
+      r += 0.013 * lower * crease(a, t * 3, 0.7);
+      // The open hem ripples in the wind.
+      r += 0.016 * flutter * bump(t, 0, 0.28) * Math.sin(a * 4 - time * 11 + Math.sin(a * 2) * 2);
+      // Folds pulled from the armpits toward the spine and belly, crumpling at the waist when crouched.
+      r += 0.007 * bump(t, 0.57, 0.12) * Math.sin(a * 2) * Math.sin(t * 44 + Math.cos(a) * 3);
+      r += 0.012 * crouch * bump(t, 0.4, 0.09) * Math.sin(t * 70 + Math.sin(a) * 2) * abump(a, 0, 1.6);
       return r;
-    });
+    }, this.clearLegs);
     this.hood.position.copy(this.hip).addScaledVector(this.up, 0.545).addScaledVector(this.front, -0.1);
     this.hood.quaternion.copy(this.chestQ);
 
@@ -630,6 +684,28 @@ export class RiderModel {
         .addScaledVector(this.up, -0.44 + air * 0.2 + layout * 0.35 + this.landC * 0.3 - idle * 0.08)
         .addScaledVector(this.side, sgn * spread);
       this.hand.z += sgn * sm.windup * 0.15;
+      // Riding style (no tracked arms): the lead arm points down the line, the back arm trails loose;
+      // the arms counter-swing through each edge change and settle, tilt with the turn like a
+      // tightrope walker, breathe with a lazy swing when cruising, and buzz on chatter.
+      const ride = ground * (1 - idle) * (1 - railW) * (1 - crash) * (1 - g);
+      if (ride > 0.01) {
+        const cruise = ride * smooth01(this.speed / 6);
+        this.hand.z += (i === 0 ? -0.13 : 0.05) * cruise;
+        this.hand.addScaledVector(this.up, (i === 0 ? 0.07 : -0.02) * cruise + sgn * sm.edge * -0.07 * cruise);
+        this.hand.addScaledVector(this.front, -this.swayX * 0.3 * ride + (i === 1 ? sm.edge * 0.1 : -sm.edge * 0.04) * cruise);
+        this.hand.addScaledVector(this.up, sgn * this.swayX * 0.28 * ride);
+        this.hand.addScaledVector(this.side, sgn * Math.abs(this.swayX) * 0.12 * ride);
+        this.hand.addScaledVector(this.up, 0.022 * cruise * Math.sin(wt * 2.3 + i * 1.9));
+        this.hand.addScaledVector(this.side, 0.018 * cruise * Math.sin(wt * 1.4 + i * 2.6));
+        const ch = clamp01(pose.chatter ?? 0) * ride;
+        this.hand.addScaledVector(this.up, ch * (0.1 + 0.03 * Math.sin(wt * 41 + i * 2))).addScaledVector(this.side, sgn * ch * 0.1);
+      }
+      // In the air with free hands: lead hand up and reaching, back hand out and low, both drifting slowly.
+      const fly = air * (1 - g) * (1 - tuck) * (1 - crash);
+      if (fly > 0.01) {
+        this.hand.addScaledVector(this.up, fly * ((i === 0 ? 0.14 : -0.06) + 0.05 * Math.sin(wt * 3.1 + i * Math.PI)));
+        this.hand.addScaledVector(this.front, fly * (i === 0 ? 0.08 : -0.1));
+      }
       if (Math.abs(sweep) > 1e-3) {
         // Wind up against a spin on the ground, lead it in the air: arms swing around the body's axis.
         this.v.subVectors(this.hand, this.hip).applyAxisAngle(WORLD_UP, sweep);

@@ -69,8 +69,9 @@ export class Loft {
   /**
    * Rebuild the surface. refSide: direction that angle 0 of each ring points toward (projected
    * perpendicular to the path), e.g. "front" for a torso so elliptical sections stay oriented.
+   * fix: optional per-vertex correction (position array, offset, path parameter) run before normals are built.
    */
-  update(refSide: THREE.Vector3, radius: RadiusFn): void {
+  update(refSide: THREE.Vector3, radius: RadiusFn, fix?: (pos: Float32Array, k: number, u: number) => void): void {
     const { rings, seg, pos, centers } = this;
     // Ring centres along the curve; tangents by central differences (cheaper than getTangent).
     for (let i = 0; i < rings; i++) {
@@ -101,6 +102,7 @@ export class Loft {
         pos[k] = this.p.x + this.n.x * c + this.b.x * s;
         pos[k + 1] = this.p.y + this.n.y * c + this.b.y * s;
         pos[k + 2] = this.p.z + this.n.z * c + this.b.z * s;
+        if (fix) fix(pos, k, u);
       }
       // Seam vertex duplicates the first (UV wrap).
       const k0 = i * (seg + 1) * 3, ks = k0 + seg * 3;
