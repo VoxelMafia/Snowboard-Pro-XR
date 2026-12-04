@@ -310,11 +310,16 @@ export class FeaturePlacer implements RailProvider {
     let x = Math.abs(l - this.corridorCenter(s, b)) - this.corridorHalf(s);
     // The park lane is cut and shaped like a piste (fading in where it opens below the summit face).
     if (s > PARK_START_K * this.sectionLength - 90) {
-      const px = Math.abs(l - this.parkLateral(b)) - PARK_HALF + 35 * (1 - smooth((s - (PARK_START_K * this.sectionLength - 90)) / 90));
-      if (px < x) x = px;
+      const open = 35 * (1 - smooth((s - (PARK_START_K * this.sectionLength - 90)) / 90));
+      // (A park lane sits near its band's edge, so the neighbours' lanes count too: no seam between bands.)
+      for (let q = b - 1; q <= b + 1; q++) {
+        if (this.isFreeride(q)) continue;
+        const px = Math.abs(l - this.parkLateral(q)) - PARK_HALF + open;
+        if (px < x) x = px;
+      }
     }
     // A freeride face keeps its relief; only its central fall line is eased a little.
-    if (this.isFreeride(b)) return 0.8 + 0.2 * smooth(x / 35);
+    if (this.isFreeride(b)) return Math.min(0.8 + 0.2 * smooth((Math.abs(l - this.corridorCenter(s, b)) - this.corridorHalf(s)) / 35), 0.45 + 0.55 * smooth(x / 35));
     return 0.45 + 0.55 * smooth(x / 35); // a groomer is cut into the slope, banking out over ~35 m
   }
 
@@ -327,7 +332,10 @@ export class FeaturePlacer implements RailProvider {
     const d = this.difficultyAt(s);
     const nat = this.natural(s, l);
     // Scale is big from the first metre (the features, not the mountain, carry the difficulty curve).
-    const ridge = (this.ridge(s, l) - 0.45) * (16 + 14 * d);
+    // Freeride faces are wilder: 0 at the band's edges (so neighbours meet seamlessly), 1 at its heart.
+    const fb = this.bandOf(l);
+    const fw = this.isFreeride(fb) ? Math.cos((Math.PI * (l - fb * BAND)) / BAND) ** 2 : 0;
+    const ridge = (this.ridge(s, l) - 0.45) * (16 + 14 * d) * (1 + 0.3 * fw);
     // Benches: a gentle sinusoidal step down the fall line, phase-warped across the face.
     const x = s / 230 + 0.35 * valueNoise2(this.seed + 79, s / 600, l / 200);
     // Momentum: a bench may flatten the slope but never tip it uphill (no basins that strand the
@@ -336,10 +344,50 @@ export class FeaturePlacer implements RailProvider {
     const amp = Math.min(1.2 + 4.5 * d, (0.5 * Math.tan(pitch) * 230) / (2 * Math.PI));
     const bench = amp * Math.sin(2 * Math.PI * x);
     const off = 1 - this.groomed(s, l);
-    const mid = valueNoise2(this.seed + 53, s * 0.06, l * 0.05) * (0.5 + 1.0 * d);
+    const mid = valueNoise2(this.seed + 53, s * 0.06, l * 0.05) * (0.5 + 1.0 * d) * (1 + 0.8 * fw);
     const small = valueNoise2(this.seed + 57, s * 0.2, l * 0.2) * 0.25;
-    const rest = this.macro(s, l) + ridge * nat + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
+    const rest = this.macro(s, l) + (fw > 0 ? this.bowl(s, fb, fw) : 0) + ridge * nat + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
     return this.summit(s, l) + rest * this.summitFlat(s, l);
+  }
+
+  /** Length of one freeride bowl down the fall line: headwall, floor, then the lip into the next. */
+  static readonly BOWL = 700;
+
+  /** Where band b's bowls start (each band's are offset so neighbouring faces differ). */
+  private bowlPhase(b: number): number {
+    return this.bandSeed(b) % FeaturePlacer.BOWL;
+  }
+
+  /**
+   * Freeride bowls: the face is scooped into a chain of amphitheatres, up to 30 m deep at its
+   * heart with rims along the band's edges. Each bowl opens with a headwall about 7 degrees
+   * steeper than the run and eases onto a floor about 7 degrees flatter (never uphill), then
+   * rolls over the lip into the next one.
+   */
+  private bowl(s: number, b: number, fw: number): number {
+    const along = 0.3 + 0.7 * Math.sin((Math.PI * (s + this.bowlPhase(b))) / FeaturePlacer.BOWL) ** 2;
+    return -30 * fw * along * smooth((s - 350) / 450);
+  }
+
+  /**
+   * A start for the dream run: the top of a bowl headwall on the first freeride face, far down
+   * the mountain where difficulty is at its peak (steepest pitch, biggest drops and spines), on
+   * the face's open fall line (clear of trees and rocks). `heading` is the fall-line heading at s
+   * (travel direction is (sin h, -cos h)); it needs the terrain attached, else it is 0.
+   */
+  dreamStart(minS = 8000): { s: number; l: number; heading: number; band: number } {
+    const band = -1, B = FeaturePlacer.BOWL, ph = this.bowlPhase(band);
+    let s = Math.ceil((minS + ph) / B) * B - ph + 12; // just over the lip, where the headwall starts to fall away
+    // Of the next four bowls, take the one whose headwall drops the most.
+    const t = this.terrain;
+    if (t) {
+      let best = -Infinity;
+      for (let n = 0, c = s; n < 4; n++, c += B) {
+        const drop = t.heightLocal(c, this.corridorCenter(c, band)) - t.heightLocal(c + 150, this.corridorCenter(c + 150, band));
+        if (drop > best) { best = drop; s = c; }
+      }
+    }
+    return { s, l: this.corridorCenter(s, band), heading: this.spline ? this.spline.heading(s) : 0, band };
   }
 
   /** Summit dome: a peak, not an endless wall, so the rest of the range drops away beside it too. */

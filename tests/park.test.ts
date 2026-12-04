@@ -258,3 +258,35 @@ describe('freeride faces: open powder between the pistes', () => {
     void spline; void terrain;
   });
 });
+
+describe('freeride bowls and the dream-run start', () => {
+  const { fp, spline, terrain } = world(9);
+  it('the face is scooped into bowls: heart well below the rims, seamless at the band edges, never uphill', () => {
+    const b = -1, bc = b * 200;
+    let deep = 0;
+    for (let s = 1500; s < 6000; s += 50) deep = Math.max(deep, (terrain.heightLocal(s, bc - 98) + terrain.heightLocal(s, bc + 98)) / 2 - terrain.heightLocal(s, bc));
+    expect(deep).toBeGreaterThan(18);
+    for (let s = 1000; s < 4000; s += 173) for (const e of [bc + 100, bc - 100, 100, 300]) expect(Math.abs(fp.mountainRelief(s, e - 0.01) - fp.mountainRelief(s, e + 0.01))).toBeLessThan(0.05);
+    // Down the open fall line the ground keeps falling over any 60 m.
+    for (let s = 900; s < 9000; s += 60) {
+      expect(terrain.heightLocal(s + 60, fp.corridorCenter(s + 60, b))).toBeLessThan(terrain.heightLocal(s, fp.corridorCenter(s, b)));
+    }
+  });
+
+  it('dreamStart is on the freeride face at full difficulty, on clear snow over a headwall', () => {
+    const d = fp.dreamStart();
+    expect(fp.isFreeride(d.band)).toBe(true);
+    expect(fp.bandOf(d.l)).toBe(d.band);
+    expect(fp.difficultyAt(d.s)).toBe(1);
+    expect(d.heading).toBeCloseTo(spline.heading(d.s), 9);
+    const w = new Float64Array(2);
+    for (let u = 0; u < 60; u += 2) {
+      spline.toWorldXZ(d.s + u, fp.corridorCenter(d.s + u, d.band), w);
+      expect(fp.obstacleAt(w[0]!, w[1]!, 0.5)).toBeNull();
+    }
+    expect(fp.surfaceAt(d.s, d.l)).toBe('powder');
+    // Steeper ahead than the run's own pitch: it is a headwall.
+    const drop = terrain.heightLocal(d.s, d.l) - terrain.heightLocal(d.s + 150, fp.corridorCenter(d.s + 150, d.band));
+    expect(drop / 150).toBeGreaterThan(Math.sin(spline.pitch(d.s + 75)));
+  });
+});
