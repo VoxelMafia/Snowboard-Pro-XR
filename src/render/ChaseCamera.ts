@@ -24,7 +24,7 @@ export interface ChaseCameraConfig {
 }
 
 export const DEFAULT_CHASE: ChaseCameraConfig = {
-  distance: 4.2, height: 1.85, lookAhead: 14, clearance: 0.9,
+  distance: 3.3, height: 1.6, lookAhead: 13, clearance: 0.9,
   headingRate: 2.4, aimRate: 4.5, followRate: 8, verticalRate: 5,
   fov: 66, fovSpeed: 8, fovAir: 5,
 };
@@ -50,6 +50,8 @@ export class ChaseCamera {
   private readonly want = new THREE.Vector3();
   private readonly tmp = new THREE.Vector3();
   private lift = 0;
+  private shakeTime = 0;
+  private readonly side = new THREE.Vector3();
   private airBlend = 0;
   private speedS = 0;
   private primed = false;
@@ -73,7 +75,7 @@ export class ChaseCamera {
    * rider: render-space board position; travel: unit velocity direction; speed m/s; air: airborne.
    * Writes the camera pose (and fov, if the camera is a PerspectiveCamera).
    */
-  update(dt: number, camera: THREE.Camera, rider: THREE.Vector3, travel: THREE.Vector3, speed: number, ground: HeightFn, air = false): void {
+  update(dt: number, camera: THREE.Camera, rider: THREE.Vector3, travel: THREE.Vector3, speed: number, ground: HeightFn, air = false, shake = 0): void {
     const c = this.cfg;
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     if (!this.primed) { this.anchor.copy(rider); this.speedS = speed; this.airBlend = air ? 1 : 0; }
@@ -101,8 +103,8 @@ export class ChaseCamera {
 
     // Pull back and up at speed and in the air so more of the line (and the landing) is in frame.
     const sp = Math.min(1, this.speedS / 20);
-    const dist = c.distance + sp * 1.4 + this.airBlend * 1.2;
-    const height = c.height + sp * 0.35 + this.airBlend * 0.6;
+    const dist = c.distance + sp * 0.9 + this.airBlend * 1.0;
+    const height = c.height + sp * 0.25 + this.airBlend * 0.5;
     this.want.copy(this.anchor).addScaledVector(this.heading, -dist);
     this.want.y = this.anchor.y + height;
 
@@ -145,7 +147,20 @@ export class ChaseCamera {
 
     camera.position.copy(this.pos);
     camera.up.set(0, 1, 0);
-    camera.lookAt(this.look);
+    // Landing shake: a short, mostly vertical thud; the horizon stays level (no roll).
+    this.shakeTime += dt;
+    if (shake > 0.001) {
+      const st = this.shakeTime;
+      const sy = (Math.sin(st * 47) * 0.6 + Math.sin(st * 83 + 1.3) * 0.4) * shake * 0.09;
+      const sx = Math.sin(st * 61 + 0.7) * shake * 0.035;
+      camera.position.y += sy;
+      this.tmp.copy(this.look);
+      this.tmp.y += sy * 0.6;
+      this.tmp.addScaledVector(this.side.set(-this.heading.z, 0, this.heading.x), sx);
+      camera.lookAt(this.tmp);
+    } else {
+      camera.lookAt(this.look);
+    }
 
     this.fov = c.fov + sp * c.fovSpeed + this.airBlend * c.fovAir;
     if (camera instanceof THREE.PerspectiveCamera && Math.abs(camera.fov - this.fov) > 0.05) {

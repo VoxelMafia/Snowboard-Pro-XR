@@ -16,7 +16,7 @@ describe('two-bone IK', () => {
 describe('rider model', () => {
   it('poses without NaNs across extreme inputs', () => {
     const r = new RiderModel();
-    for (const p of [{ edge: 1, foreAft: -1, compression: 1, windup: 1, grab: 1, air: true }, { edge: -1, foreAft: 1, compression: 0, windup: -1, grab: 0, air: false }]) {
+    for (const p of [{ edge: 1, foreAft: -1, compression: 1, windup: 1, grab: 1, air: true }, { edge: -1, foreAft: 1, compression: 0, windup: -1, grab: 0, air: false, wobble: 1, speed: 20 }]) {
       for (let i = 0; i < 30; i++) r.update(1 / 60, p);
       r.root.updateMatrixWorld(true);
       r.root.traverse((o) => { expect(Number.isFinite(o.matrixWorld.elements[13]!)).toBe(true); });
@@ -30,7 +30,7 @@ describe('chase camera', () => {
     const c = new ChaseCamera();
     const rider = new THREE.Vector3(0, 0, 0), travel = new THREE.Vector3(0, 0, -1);
     for (let i = 0; i < 120; i++) c.update(1 / 60, cam, rider, travel, 10, () => -50);
-    expect(cam.position.z).toBeGreaterThan(4);
+    expect(cam.position.z).toBeGreaterThan(3);
     expect(Math.abs(cam.position.x)).toBeLessThan(1e-6);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
     expect(new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion).y).toBeCloseTo(0, 5); // level horizon

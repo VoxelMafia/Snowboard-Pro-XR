@@ -1,64 +1,6 @@
 import * as THREE from 'three';
+import { makeBoardModel } from './BoardModel';
 import { HoloHud } from './HoloHud';
-
-function boardTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
-  const g = c.getContext('2d')!;
-  const grad = g.createLinearGradient(0, 0, 512, 0);
-  grad.addColorStop(0, '#d8c7a8');
-  grad.addColorStop(0.5, '#efe3cc');
-  grad.addColorStop(1, '#cdb894');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 512, 128);
-  g.fillStyle = '#7a4a2a';
-  for (let i = 0; i < 9; i++) g.fillRect(40 + i * 50, 10 + (i % 3) * 30, 18, 60);
-  g.strokeStyle = '#2a2a2a';
-  g.lineWidth = 6;
-  g.strokeRect(3, 3, 506, 122);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-function makeBoard(): THREE.Group {
-  const board = new THREE.Group();
-  const len = 1.55, wid = 0.29;
-  // Rounded-tip outline extruded thin.
-  const shape = new THREE.Shape();
-  const r = wid / 2;
-  shape.moveTo(-len / 2 + r, -r);
-  shape.lineTo(len / 2 - r, -r);
-  shape.absarc(len / 2 - r, 0, r, -Math.PI / 2, Math.PI / 2, false);
-  shape.lineTo(-len / 2 + r, r);
-  shape.absarc(-len / 2 + r, 0, r, Math.PI / 2, Math.PI * 1.5, false);
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.02, bevelEnabled: false });
-  geo.rotateX(-Math.PI / 2); // lie flat: shape x -> board length (x), shape y -> -z
-  geo.rotateY(Math.PI / 2); // length along -z (nose forward)
-  // UVs: map top-face planar.
-  const p = geo.getAttribute('position');
-  const uv = geo.getAttribute('uv');
-  for (let i = 0; i < p.count; i++) uv.setXY(i, 0.5 - p.getZ(i) / len, 0.5 + p.getX(i) / wid);
-  const deck = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: boardTexture(), roughness: 0.5 }));
-  deck.castShadow = true;
-  board.add(deck);
-
-  const dark = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.7 });
-  const teal = new THREE.MeshStandardMaterial({ color: 0x2f6b66, roughness: 0.6 });
-  for (const z of [-0.27, 0.27]) {
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.03, 0.2), dark);
-    base.position.set(0, 0.035, z);
-    const highback = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.18), dark);
-    highback.position.set(-0.11, 0.13, z);
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.12), dark);
-    boot.position.set(0.02, 0.11, z);
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 0.14), teal);
-    strap.position.set(0.06, 0.17, z);
-    for (const m of [base, highback, boot, strap]) { m.castShadow = true; board.add(m); }
-  }
-  return board;
-}
 
 export function makeGlove(side: 1 | -1): THREE.Group {
   const g = new THREE.Group();
@@ -99,7 +41,7 @@ export function makeGlove(side: 1 | -1): THREE.Group {
  */
 export class FirstPersonRig {
   readonly root = new THREE.Group();
-  readonly board = makeBoard();
+  readonly board = makeBoardModel();
   readonly hud = new HoloHud();
   private readonly head = new THREE.Group();
   readonly leftHand = makeGlove(-1);

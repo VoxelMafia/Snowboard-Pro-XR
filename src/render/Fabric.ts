@@ -1,0 +1,113 @@
+import * as THREE from 'three';
+
+/** Canvas helpers run only in the browser; tests (node) get plain materials. */
+const hasDOM = typeof document !== 'undefined';
+
+/**
+ * Tiling fabric normal map: ripstop grid, fine weave noise and soft diagonal crease folds, built from
+ * a height field with a Sobel filter. One texture shared by every garment.
+ */
+let fabricNormal: THREE.Texture | null = null;
+function getFabricNormal(): THREE.Texture | null {
+  if (!hasDOM) return null;
+  if (fabricNormal) return fabricNormal;
+  const N = 256;
+  const h = new Float32Array(N * N);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const noise = new Float32Array(N * N).map(() => rnd());
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const u = x / N, v = y / N;
+      // Soft, irregular micro-crinkle (the big folds are real geometry): smoothed value noise.
+      const f = 0.25 * Math.sin((u * 3 + v * 2) * Math.PI * 2 + Math.sin(v * Math.PI * 4) * 1.5) * Math.sin((u * 2 - v * 3) * Math.PI * 2);
+      // Ripstop grid every 16 px.
+      const gx = x % 16 === 0 ? 0.05 : 0;
+      const gy = y % 16 === 0 ? 0.05 : 0;
+      // Weave noise.
+      h[y * N + x] = f * 0.4 + gx + gy + noise[y * N + x]! * 0.04;
+    }
+  }
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(N, N);
+  const at = (x: number, y: number) => h[((y + N) % N) * N + ((x + N) % N)]!;
+  const strength = 1.4;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const dx = (at(x + 1, y) - at(x - 1, y)) * strength;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * strength;
+      const l = Math.hypot(dx, dy, 1);
+      const k = (y * N + x) * 4;
+      img.data[k] = ((-dx / l) * 0.5 + 0.5) * 255;
+      img.data[k + 1] = ((-dy / l) * 0.5 + 0.5) * 255;
+      img.data[k + 2] = ((1 / l) * 0.5 + 0.5) * 255;
+      img.data[k + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  fabricNormal = new THREE.CanvasTexture(c);
+  fabricNormal.wrapS = fabricNormal.wrapT = THREE.RepeatWrapping;
+  fabricNormal.anisotropy = 4;
+  return fabricNormal;
+}
+
+export interface FabricOptions {
+  color: number;
+  roughness?: number;
+  sheen?: number;
+  sheenColor?: number;
+  /** Normal map tiling (u around the tube, v along it). */
+  repeat?: [number, number];
+  normalScale?: number;
+  /** 0..1 snow dusting on upward-facing cloth. */
+  snow?: number;
+  side?: THREE.Side;
+}
+
+/**
+ * Matte nylon / cotton shell: physically based with a soft sheen lobe for the fabric's grazing
+ * glow in low sun, a fold normal map, and a snow dusting that settles on upward-facing surfaces.
+ */
+export function fabric(o: FabricOptions): THREE.MeshPhysicalMaterial {
+  const m = new THREE.MeshPhysicalMaterial({
+    color: o.color,
+    roughness: o.roughness ?? 0.82,
+    metalness: 0,
+    sheen: o.sheen ?? 0.6,
+    sheenRoughness: 0.55,
+    sheenColor: new THREE.Color(o.sheenColor ?? 0xfff1d6),
+    side: o.side ?? THREE.FrontSide,
+  });
+  // Open cloth tubes are double-sided; casting shadows from back faces avoids self-shadow acne.
+  m.shadowSide = THREE.BackSide;
+  const nm = getFabricNormal();
+  if (nm) {
+    const t = nm.clone();
+    t.repeat.set(...(o.repeat ?? [3, 4]));
+    t.needsUpdate = true;
+    m.normalMap = t;
+    m.normalScale.setScalar(o.normalScale ?? 0.35);
+  }
+  const snow = o.snow ?? 0.35;
+  if (snow > 0) {
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSnowN;\nvarying vec3 vSnowP;')
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvSnowN = normalize(mat3(modelMatrix) * objectNormal);\nvSnowP = (modelMatrix * vec4(position, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSnowN;\nvarying vec3 vSnowP;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    vec3 sp = vSnowP * 23.0;
+    float speck = fract(sin(dot(floor(sp), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    float up = smoothstep(0.35, 0.95, normalize(vSnowN).y);
+    float dust = up * ${snow.toFixed(3)} * (0.55 + 0.45 * speck);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 1.0), clamp(dust, 0.0, 0.8));
+  }`);
+    };
+    m.customProgramCacheKey = () => `fabric-snow-${snow}`;
+  }
+  return m;
+}

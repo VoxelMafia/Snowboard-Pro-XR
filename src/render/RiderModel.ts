@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import type { RiderInputState } from '../physics/Biomechanics';
+import { fabric } from './Fabric';
+import { ellipse, Loft, profile } from './Loft';
+import { mergeByMaterial } from './MergeStatic';
 
 /** Pose drivers, all source-agnostic: the same numbers come from keyboard, autopilot or tracked body. */
 export interface RiderPose {
@@ -15,44 +18,31 @@ export interface RiderPose {
   grab: number;
   /** True while airborne: knees come up, arms spread. */
   air: boolean;
+  /** Ground speed, m/s (drives wind flutter in the cloth). */
+  speed?: number;
+  /** 0..1 how close the rider is to catching an edge: arms flail, hips and chest rock. */
+  wobble?: number;
 }
 
-export function poseFromInput(i: RiderInputState, air: boolean, out: RiderPose): RiderPose {
+export function poseFromInput(i: RiderInputState, air: boolean, out: RiderPose, speed = 0, wobble = 0): RiderPose {
   out.edge = i.edge;
   out.foreAft = i.foreAft;
   out.compression = i.compression;
   out.windup = i.windup;
   out.grab = i.grab;
   out.air = air;
+  out.speed = speed;
+  out.wobble = wobble;
   return out;
 }
 
 const THIGH = 0.46;
 const SHIN = 0.45;
 const UPPER_ARM = 0.3;
-const FOREARM = 0.28;
-const ANKLE_Y = 0.12;
+const FOREARM = 0.27;
+const ANKLE_Y = 0.15;
 const FOOT_Z = 0.27;
-
-const Y = new THREE.Vector3(0, 1, 0);
-
-/** A capsule stretched between two points each frame (cheap procedural "bone"). */
-class Segment {
-  readonly mesh: THREE.Mesh;
-  private readonly d = new THREE.Vector3();
-  constructor(radius: number, mat: THREE.Material) {
-    this.mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, 1, 4, 10), mat);
-    this.mesh.castShadow = true;
-  }
-  set(a: THREE.Vector3, b: THREE.Vector3, r: number): void {
-    this.d.subVectors(b, a);
-    const len = Math.max(1e-3, this.d.length());
-    this.mesh.position.addVectors(a, b).multiplyScalar(0.5);
-    this.mesh.quaternion.setFromUnitVectors(Y, this.d.multiplyScalar(1 / len));
-    // Unit capsule is 1 + 2r long; stretch it so its ends overlap the joints slightly.
-    this.mesh.scale.set(1, (len + r) / (1 + 2 * r), 1);
-  }
-}
+const TAU = Math.PI * 2;
 
 /**
  * Two-bone IK: from root `a` to target `t`, bones l1/l2, knee/elbow bending toward `hint`.
@@ -63,10 +53,8 @@ export function solveTwoBone(a: THREE.Vector3, t: THREE.Vector3, l1: number, l2:
   const dist = Math.min(l1 + l2 - 1e-4, Math.max(Math.abs(l1 - l2) + 1e-4, Math.hypot(dx, dy, dz)));
   const inv = 1 / Math.max(1e-6, Math.hypot(dx, dy, dz));
   const ux = dx * inv, uy = dy * inv, uz = dz * inv;
-  // Distance along a->t to the joint's foot point, and the joint's offset from that axis.
   const along = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist);
   const h = Math.sqrt(Math.max(0, l1 * l1 - along * along));
-  // Bend direction: hint with the axis component removed.
   const hd = hint.x * ux + hint.y * uy + hint.z * uz;
   let bx = hint.x - hd * ux, by = hint.y - hd * uy, bz = hint.z - hd * uz;
   const bl = Math.hypot(bx, by, bz) || 1;
@@ -74,33 +62,136 @@ export function solveTwoBone(a: THREE.Vector3, t: THREE.Vector3, l1: number, l2:
   return out.set(a.x + ux * along + bx * h, a.y + uy * along + by * h, a.z + uz * along + bz * h);
 }
 
+/** Smooth bump of half-width w centred on c. */
+const bump = (x: number, c: number, w: number) => { const d = (x - c) / w; return d * d < 1 ? (1 - d * d) * (1 - d * d) : 0; };
+/** Angular bump around angle c (wraps), half-width w rad. */
+const abump = (a: number, c: number, w: number) => { let d = Math.abs(a - c) % TAU; if (d > Math.PI) d = TAU - d; return bump(d, 0, w); };
+
+// Cross-section profiles, keyed on the loft parameter (control points sit at t = 0, .25, .5, .75, 1).
+const LEG_R = [[0, 0.15], [0.25, 0.138], [0.5, 0.122], [0.75, 0.128], [0.9, 0.142], [1, 0.15]] as const;
+const SLEEVE_R = [[0, 0.112], [0.25, 0.106], [0.5, 0.094], [0.72, 0.088], [0.88, 0.094], [1, 0.1]] as const;
+// Torso control points at t = 0 (hem), .2 (seat), .4 (waist), .6 (chest), .8 (shoulders), 1 (collar).
+const TORSO_D = [[0, 0.25], [0.2, 0.22], [0.4, 0.19], [0.6, 0.185], [0.8, 0.15], [0.9, 0.11], [1, 0.088]] as const;
+const TORSO_W = [[0, 0.3], [0.2, 0.28], [0.4, 0.25], [0.6, 0.26], [0.8, 0.235], [0.9, 0.13], [1, 0.092]] as const;
+
+/** Mitt: padded shell with a separate thumb and a gauntlet cuff, pointing along +z. */
+function makeMitt(side: 1 | -1, mat: THREE.Material, palm: THREE.Material): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.06, 20, 14), mat);
+  body.scale.set(1.0, 0.62, 1.45);
+  body.position.z = 0.06;
+  const pad = new THREE.Mesh(new THREE.SphereGeometry(0.058, 16, 10, 0, TAU, Math.PI * 0.55, Math.PI * 0.45), palm);
+  pad.scale.set(0.98, 0.62, 1.42);
+  pad.position.z = 0.06;
+  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.045, 6, 12), mat);
+  thumb.position.set(side * 0.05, -0.008, 0.035);
+  thumb.rotation.set(Math.PI / 2, 0, side * -0.7);
+  const gauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.072, 0.08, 20, 1, true), mat);
+  gauntlet.rotation.x = Math.PI / 2;
+  gauntlet.position.z = -0.01;
+  for (const m of [body, pad, thumb, gauntlet]) g.add(m);
+  return mergeByMaterial(g);
+}
+
+/** Head kit, facing +z: slouchy rust beanie with rolled cuff and pom, mirrored amber goggles, gaiter. */
+function makeHead(mats: { beanie: THREE.Material; pom: THREE.Material; gaiter: THREE.Material; skin: THREE.Material; strap: THREE.Material }): { head: THREE.Group; pom: THREE.Mesh } {
+  const head = new THREE.Group();
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 20), mats.skin);
+  skull.scale.set(0.9, 1.08, 1.0);
+  // Slouch beanie: lathe profile that rises past the crown and droops back.
+  const pts: THREE.Vector2[] = [];
+  for (let i = 0; i <= 14; i++) {
+    const t = i / 14;
+    const r = 0.112 * Math.sin((1 - t) * Math.PI * 0.5 + 0.08) * (1 + 0.08 * Math.sin(t * Math.PI));
+    pts.push(new THREE.Vector2(Math.max(0.002, r), t * 0.17));
+  }
+  const beanie = new THREE.Mesh(new THREE.LatheGeometry(pts, 32), mats.beanie);
+  beanie.position.set(0, 0.03, -0.012);
+  beanie.rotation.x = -0.28; // slouch toward the back
+  const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.108, 0.022, 10, 32), mats.beanie);
+  cuff.rotation.x = Math.PI / 2 - 0.12;
+  cuff.position.set(0, 0.045, 0);
+  cuff.scale.set(1, 1.04, 1.5);
+  const pom = new THREE.Mesh(new THREE.IcosahedronGeometry(0.045, 3), mats.pom);
+  pom.position.set(0, 0.2, -0.07);
+  // Goggles: a curved frame band and a mirrored lens wrapped around the front of the head.
+  const frame = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.108, 0.062, 32, 1, true, -1.15, 2.3), mats.strap);
+  frame.scale.set(1, 1, 1.12);
+  const lensMat = new THREE.MeshPhysicalMaterial({
+    // No env map in the scene, so a fully metallic mirror would read black: fake the reflection.
+    color: 0xff9a2e, metalness: 0.35, roughness: 0.12, emissive: 0x6a3008, emissiveIntensity: 0.9,
+    iridescence: 1, iridescenceIOR: 1.8, clearcoat: 1, clearcoatRoughness: 0.03,
+  });
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.113, 0.113, 0.05, 32, 1, true, -1.05, 2.1), lensMat);
+  lens.scale.set(1, 1, 1.12);
+  const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.104, 0.104, 0.038, 32, 1, true, 1.1, TAU - 2.2), mats.strap);
+  strap.position.y = 0.002;
+  // Neck gaiter pulled up over the nose, flaring onto the jacket collar.
+  const gPts: THREE.Vector2[] = [];
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    gPts.push(new THREE.Vector2(0.09 + 0.016 * (1 - t) + 0.003 * Math.sin(t * 14), -0.13 + t * 0.09));
+  }
+  const gaiter = new THREE.Mesh(new THREE.LatheGeometry(gPts, 28), mats.gaiter);
+  gaiter.scale.set(1, 1, 1.08);
+  // Everything but the swinging pom is static relative to the head: merge per material.
+  for (const m of [skull, beanie, cuff, frame, lens, strap, gaiter]) head.add(m);
+  const merged = mergeByMaterial(head);
+  pom.castShadow = true;
+  merged.add(pom);
+  return { head: merged, pom };
+}
+
+const lookM = new THREE.Matrix4();
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+/** Point an object's +z at a target given in its parent's space (Object3D.lookAt wants world space). */
+function faceToward(o: THREE.Object3D, target: THREE.Vector3): void {
+  lookM.lookAt(target, o.position, WORLD_UP);
+  o.quaternion.setFromRotationMatrix(lookM);
+}
+
+/** 0 for a straight limb, 1 for fully folded, from the angle at the middle joint. */
+function limbBend(a: THREE.Vector3, m: THREE.Vector3, b: THREE.Vector3): number {
+  const ax = a.x - m.x, ay = a.y - m.y, az = a.z - m.z;
+  const bx = b.x - m.x, by = b.y - m.y, bz = b.z - m.z;
+  const c = (ax * bx + ay * by + az * bz) / (Math.hypot(ax, ay, az) * Math.hypot(bx, by, bz) || 1);
+  return Math.min(1, Math.max(0, (c + 1) / 1.4)); // straight (cos -1) -> 0, ~65 degrees -> 1
+}
+
 /**
- * Visible third-person rider, built from primitives and posed procedurally every frame.
+ * Visible third-person rider: a smooth cloth body swept along a procedural skeleton every frame.
  * Lives in the board's local frame: nose = -z, toe edge = +x, up = +y. The rider stands sideways
  * facing the toe edge (+x), head turned toward the nose. Feet stay locked in the bindings; hips are
  * placed from the pose and legs/arms are solved with two-bone IK, so a future full-body retarget
  * only has to supply hip, chest, head and hand targets.
+ *
+ * Outfit: oversized, dropped-shoulder ochre anorak hanging past the seat with a flared, fluttering
+ * hem and a bunched hood; slate baggy pants stacking over the boots; rust slouch beanie, mirrored
+ * goggles, charcoal gaiter and cream gauntlet mitts. All cloth is physically based matte nylon with
+ * sheen, a fold normal map and snow dusting.
  */
 export class RiderModel {
   readonly root = new THREE.Group();
-  private readonly torso: THREE.Mesh;
-  private readonly pelvis: THREE.Mesh;
+  private readonly legs: Loft[] = [];
+  private readonly sleeves: Loft[] = [];
+  private readonly torso: Loft;
+  private readonly hood: THREE.Mesh;
+  private readonly seat: THREE.Mesh;
   private readonly head: THREE.Group;
-  private readonly segs: Record<string, Segment> = {};
-  private readonly hands: THREE.Mesh[] = [];
+  private readonly pom: THREE.Mesh;
+  private readonly mitts: THREE.Group[] = [];
   private readonly sm: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
   private airBlend = 0;
-  /** Jacket hem: an open, flared, rippled tube that hangs past the hips and swings on a spring. */
-  private readonly hem = new THREE.Group();
-  private readonly cuffs: THREE.Mesh[] = [];
-  private readonly pom: THREE.Mesh;
+  private wobble = 0;
+  private speed = 0;
+  private time = 0;
   private swayX = 0; private swayVX = 0;
   private swayZ = 0; private swayVZ = 0;
+  private pomX = 0; private pomVX = 0;
   private prevEdge = 0; private prevFA = 0;
   // Scratch joints.
   private readonly hip = new THREE.Vector3();
-  private readonly hipL = new THREE.Vector3();
-  private readonly hipR = new THREE.Vector3();
+  private readonly hipJ = new THREE.Vector3();
   private readonly foot = new THREE.Vector3();
   private readonly knee = new THREE.Vector3();
   private readonly neck = new THREE.Vector3();
@@ -108,82 +199,55 @@ export class RiderModel {
   private readonly hand = new THREE.Vector3();
   private readonly elbow = new THREE.Vector3();
   private readonly hint = new THREE.Vector3();
+  private readonly front = new THREE.Vector3();
+  private readonly side = new THREE.Vector3();
+  private readonly up = new THREE.Vector3();
+  private readonly v = new THREE.Vector3();
+  private readonly pelvisQ = new THREE.Quaternion();
   private readonly chestQ = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
 
   constructor() {
-    // Golden-hour colourway: warm mustard shell against cool slate pants, rust beanie, cream mitts.
-    const jacket = new THREE.MeshStandardMaterial({ color: 0xd99a2b, roughness: 0.85 });
-    const jacketIn = new THREE.MeshStandardMaterial({ color: 0xb07a1e, roughness: 0.9, side: THREE.DoubleSide });
-    const pants = new THREE.MeshStandardMaterial({ color: 0x3b4a57, roughness: 0.9 });
-    const beanie = new THREE.MeshStandardMaterial({ color: 0xb4482a, roughness: 0.95 });
-    const mitt = new THREE.MeshStandardMaterial({ color: 0xe6dcc6, roughness: 0.9 });
-    const face = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.8 });
-    const goggle = new THREE.MeshStandardMaterial({ color: 0xffb347, roughness: 0.1, metalness: 0.7, emissive: 0x3a1c05 });
+    const jacket = fabric({ color: 0xc8892c, sheenColor: 0xffe2a8, repeat: [3, 5], snow: 0.4, side: THREE.DoubleSide });
+    const pants = fabric({ color: 0x3a4655, sheenColor: 0xc9d6e6, repeat: [3, 6], snow: 0.3, side: THREE.DoubleSide });
+    const sleeve = fabric({ color: 0xc8892c, sheenColor: 0xffe2a8, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
+    const beanie = fabric({ color: 0x9c3b22, sheenColor: 0xffb08a, repeat: [10, 4], normalScale: 1.1, roughness: 0.95, snow: 0.45 });
+    const cream = fabric({ color: 0xe8dcc2, sheenColor: 0xffffff, repeat: [3, 3], snow: 0.2 });
+    const palm = fabric({ color: 0x5a4636, roughness: 0.65, sheen: 0.2, repeat: [2, 2], snow: 0 });
+    const gaiter = fabric({ color: 0x2c5a5e, sheenColor: 0x9fd0cc, repeat: [6, 3], snow: 0.15 });
+    const strap = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.55 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xc08a6a, roughness: 0.7 });
 
-    // Baggy pants seat and an oversized, boxy shell.
-    this.pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 8), pants);
-    this.pelvis.scale.set(1, 0.85, 1.25);
-    this.torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.3, 4, 12), jacket);
-    this.torso.scale.set(0.9, 1, 1.2);
-    // Hem: flared open tube with radial fold ripples, hanging from the waist to below the seat.
-    const hemGeo = new THREE.CylinderGeometry(0.21, 0.27, 0.34, 18, 2, true);
-    const hp = hemGeo.getAttribute('position');
+    for (let i = 0; i < 2; i++) {
+      const leg = new Loft(5, 40, 18, pants, 3);
+      const arm = new Loft(5, 28, 16, sleeve, 2);
+      this.legs.push(leg);
+      this.sleeves.push(arm);
+      const mitt = makeMitt(i === 0 ? -1 : 1, cream, palm);
+      this.mitts.push(mitt);
+      this.root.add(leg.mesh, arm.mesh, mitt);
+    }
+    this.torso = new Loft(6, 36, 32, jacket, 3);
+    this.seat = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 14), pants);
+    this.seat.scale.set(1.05, 0.8, 1.35);
+    this.seat.castShadow = true;
+    // Bunched hood resting on the upper back.
+    const hoodGeo = new THREE.SphereGeometry(0.15, 24, 16);
+    const hp = hoodGeo.getAttribute('position');
     for (let i = 0; i < hp.count; i++) {
       const x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i);
-      const a = Math.atan2(z, x);
-      const t = 0.5 - y / 0.34; // 0 at the waist, 1 at the hem
-      const f = 1 + t * (0.07 * Math.sin(a * 7) + 0.04 * Math.sin(a * 3 + 1));
-      hp.setXYZ(i, x * f, y, z * f * 1.15);
+      const f = 1 + 0.05 * Math.sin(Math.atan2(z, x) * 5 + y * 30); // soft gathers
+      hp.setXYZ(i, x * f, y, z * f);
     }
-    hemGeo.computeVertexNormals();
-    const hemMesh = new THREE.Mesh(hemGeo, jacketIn);
-    hemMesh.position.y = -0.17;
-    hemMesh.castShadow = true;
-    this.hem.add(hemMesh);
-    // Hood bunched behind the neck.
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 8, 0, Math.PI * 2, 0, Math.PI / 1.6), jacket);
-    hood.scale.set(0.8, 0.7, 1.1);
-    hood.position.set(-0.12, 0.5, 0);
-    hood.rotation.z = 0.6;
-    this.torso.add(hood);
-
-    this.head = new THREE.Group();
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 10), face);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.128, 14, 8, 0, Math.PI * 2, 0, Math.PI / 1.9), beanie);
-    cap.position.y = 0.01;
-    const fold = new THREE.Mesh(new THREE.TorusGeometry(0.122, 0.025, 6, 18), beanie);
-    fold.rotation.x = Math.PI / 2;
-    fold.position.y = 0.01;
-    this.pom = new THREE.Mesh(new THREE.IcosahedronGeometry(0.045, 1), mitt);
-    this.pom.position.y = 0.15;
-    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 6, Math.PI * 0.2, Math.PI * 0.6, Math.PI * 0.36, Math.PI * 0.2), goggle);
-    lens.scale.setScalar(1.05);
-    lens.rotation.y = Math.PI / 2; // goggles face the nose (-z)
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.012, 4, 20), face);
-    strap.rotation.set(Math.PI / 2, 0, 0);
-    strap.position.y = -0.005;
-    this.head.add(skull, cap, fold, this.pom, lens, strap);
-    for (const m of [this.pelvis, this.torso, skull, cap, hood]) m.castShadow = true;
-    this.root.add(this.pelvis, this.torso, this.hem, this.head);
-
-    for (const side of ['L', 'R']) {
-      this.segs['thigh' + side] = new Segment(0.11, pants);
-      this.segs['shin' + side] = new Segment(0.1, pants);
-      this.segs['upper' + side] = new Segment(0.085, jacket);
-      this.segs['fore' + side] = new Segment(0.078, jacket);
-      // Stacked pant cuff spilling over the boot.
-      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.135, 0.13, 12, 1, true), pants);
-      cuff.castShadow = true;
-      this.cuffs.push(cuff);
-      this.root.add(cuff);
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), mitt);
-      hand.scale.set(1, 0.8, 1.15);
-      hand.castShadow = true;
-      this.hands.push(hand);
-      this.root.add(hand);
-    }
-    for (const s of Object.values(this.segs)) this.root.add(s.mesh);
+    hoodGeo.computeVertexNormals();
+    this.hood = new THREE.Mesh(hoodGeo, jacket);
+    this.hood.castShadow = true;
+    const h = makeHead({ beanie, pom: cream, gaiter, skin, strap });
+    this.head = h.head;
+    this.head.scale.setScalar(1.1);
+    this.pom = h.pom;
+    this.root.add(this.torso.mesh, this.seat, this.hood, this.head);
+    this.update(0, this.sm); // valid before the first frame
   }
 
   /** Pose the rider. dt in seconds; pose is the raw intent, smoothed here so the body has weight. */
@@ -196,81 +260,156 @@ export class RiderModel {
     sm.windup += (pose.windup - sm.windup) * k;
     sm.grab += (pose.grab - sm.grab) * Math.min(1, dt * 14);
     this.airBlend += ((pose.air ? 1 : 0) - this.airBlend) * Math.min(1, dt * 6);
+    this.speed += ((pose.speed ?? 0) - this.speed) * Math.min(1, dt * 3);
+    // Wobble rises fast (the save is a reflex) and settles slowly.
+    const wTarget = pose.wobble ?? 0;
+    this.wobble += (wTarget - this.wobble) * Math.min(1, dt * (wTarget > this.wobble ? 14 : 3));
+    this.time += dt;
 
-    // Fabric: a damped spring kicked by changes in lean, so the loose hem lags and swings.
+    // Cloth inertia: damped springs kicked by changes in lean so the long hem lags, swings, settles.
     const idt = dt > 1e-4 ? 1 / dt : 0;
     const dEdge = (sm.edge - this.prevEdge) * idt, dFA = (sm.foreAft - this.prevFA) * idt;
     this.prevEdge = sm.edge; this.prevFA = sm.foreAft;
-    const K = 90, D = 9;
-    this.swayVX += (-K * this.swayX - D * this.swayVX - dEdge * 6) * dt;
-    this.swayVZ += (-K * this.swayZ - D * this.swayVZ + dFA * 6 + this.airBlend * 2) * dt;
-    this.swayX += this.swayVX * dt; this.swayZ += this.swayVZ * dt;
-    this.swayX = Math.max(-0.5, Math.min(0.5, this.swayX));
-    this.swayZ = Math.max(-0.5, Math.min(0.5, this.swayZ));
+    const K = 70, D = 7;
+    this.swayVX += (-K * this.swayX - D * this.swayVX - dEdge * 5) * dt;
+    this.swayVZ += (-K * this.swayZ - D * this.swayVZ + dFA * 5) * dt;
+    this.swayX = Math.max(-0.6, Math.min(0.6, this.swayX + this.swayVX * dt));
+    this.swayZ = Math.max(-0.6, Math.min(0.6, this.swayZ + this.swayVZ * dt));
+    this.pomVX += (-40 * this.pomX - 3 * this.pomVX - dEdge * 3 - dFA * 2) * dt;
+    this.pomX = Math.max(-1, Math.min(1, this.pomX + this.pomVX * dt));
 
     // Hips: lower with compression (and tuck in the air), over the toe/heel edge, toward nose/tail.
-    const crouch = Math.min(1, 0.18 + sm.compression * 0.6 + this.airBlend * 0.25 + sm.grab * 0.3);
-    const hipY = ANKLE_Y + (THIGH + SHIN) * (0.97 - crouch * 0.5);
-    this.hip.set(sm.edge * 0.14 - crouch * 0.05, hipY, -sm.foreAft * 0.12);
-    // Pelvis faces +x; slight yaw toward the nose plus half the wind-up.
-    const pelvisYaw = 0.25 - sm.windup * 0.25;
-    this.pelvis.position.copy(this.hip);
-    this.pelvis.rotation.set(sm.edge * 0.25, pelvisYaw, 0, 'YXZ');
+    const crouch = Math.min(1, 0.2 + sm.compression * 0.6 + this.airBlend * 0.25 + sm.grab * 0.5);
+    const hipY = ANKLE_Y + (THIGH + SHIN) * (0.96 - crouch * 0.5);
+    const w = this.wobble, wt = this.time;
+    const rock = w * (Math.sin(wt * 9.5) * 0.7 + Math.sin(wt * 15.3) * 0.3);
+    this.hip.set(sm.edge * 0.14 - crouch * 0.07 + rock * 0.05, hipY - w * 0.04, -sm.foreAft * 0.12);
+    const pelvisYaw = 0.3 - sm.windup * 0.25;
+    this.e.set(sm.edge * 0.2, pelvisYaw, -0.1 - crouch * 0.2, 'YXZ');
+    this.pelvisQ.setFromEuler(this.e);
+    this.seat.position.set(-0.03, -0.02, 0).applyQuaternion(this.pelvisQ).add(this.hip);
+    this.seat.quaternion.copy(this.pelvisQ);
 
-    // Legs: hip joints either side of the pelvis along the board axis; feet locked in bindings.
-    this.hipL.set(0, 0, -0.1).applyEuler(this.pelvis.rotation).add(this.hip);
-    this.hipR.set(0, 0, 0.1).applyEuler(this.pelvis.rotation).add(this.hip);
-    this.hint.set(1, 0.2, 0); // knees bend toward the toe edge
-    for (const [hipJ, z, side] of [[this.hipL, -FOOT_Z, 'L'], [this.hipR, FOOT_Z, 'R']] as const) {
-      this.foot.set(0.02, ANKLE_Y, z);
-      solveTwoBone(hipJ, this.foot, THIGH, SHIN, this.hint, this.knee);
-      this.segs['thigh' + side]!.set(hipJ, this.knee, 0.11);
-      this.segs['shin' + side]!.set(this.knee, this.foot, 0.1);
-      this.cuffs[side === 'L' ? 0 : 1]!.position.set(this.foot.x, this.foot.y + 0.02, this.foot.z);
+    // Legs: baggy tubes from inside the seat through hip, knee and ankle to a cuff stacked on the boot.
+    this.hint.set(1, 0.25, 0); // knees bend toward the toe edge
+    for (let i = 0; i < 2; i++) {
+      const sgn = i === 0 ? -1 : 1; // 0 = front (nose) leg
+      this.hipJ.set(0, 0, sgn * 0.11).applyQuaternion(this.pelvisQ).add(this.hip);
+      this.foot.set(0.02, ANKLE_Y, sgn * FOOT_Z);
+      solveTwoBone(this.hipJ, this.foot, THIGH, SHIN, this.hint, this.knee);
+      const bend = limbBend(this.hipJ, this.knee, this.foot);
+      const p = this.legs[i]!.points;
+      p[0]!.set(0, 0.14, sgn * 0.06).applyQuaternion(this.pelvisQ).add(this.hip);
+      p[1]!.copy(this.hipJ);
+      p[2]!.copy(this.knee);
+      p[3]!.copy(this.foot);
+      p[4]!.set(this.foot.x + 0.01, 0.04, this.foot.z);
+      this.legs[i]!.update(this.v.set(1, 0, 0), (t, a) => {
+        let r = profile(LEG_R, t);
+        // Stacked folds where the hem piles onto the boot.
+        r += 0.012 * Math.sin((t - 0.7) * 42) * bump(t, 0.88, 0.16);
+        // Compression folds behind the knee (a = pi is the back of the leg); the knee front pokes out.
+        r += bend * 0.014 * Math.sin(t * 44) * bump(t, 0.5, 0.14) * abump(a, Math.PI, 1.6);
+        r += 0.008 * bend * bump(t, 0.5, 0.08) * abump(a, 0, 1.0);
+        // Long, slightly twisting drape folds.
+        r += 0.006 * Math.sin(a * 3 + t * 7 + i) * (0.5 + 0.5 * bump(t, 0.3, 0.3));
+        return r;
+      });
     }
 
     // Chest: leans forward with crouch, into the turn with edge, twisted by wind-up.
-    const lean = 0.12 + crouch * 0.35;
+    const lean = 0.15 + crouch * 0.35 + sm.grab * 0.6;
     const chestYaw = pelvisYaw - sm.windup * 0.75;
-    this.e.set(sm.edge * 0.35, chestYaw, -lean, 'YXZ');
+    this.e.set(sm.edge * 0.3 + rock * 0.25, chestYaw + rock * 0.15, -lean - w * 0.1, 'YXZ');
     this.chestQ.setFromEuler(this.e);
-    this.neck.set(0, 0.52, 0).applyQuaternion(this.chestQ).add(this.hip);
-    this.torso.position.set(0, 0.28, 0).applyQuaternion(this.chestQ).add(this.hip);
-    this.torso.quaternion.copy(this.chestQ);
-    // Hem hangs from the waist with the chest, plus the fabric swing.
-    this.hem.position.set(0, 0.1, 0).applyQuaternion(this.chestQ).add(this.hip);
-    this.hem.quaternion.copy(this.chestQ);
-    this.hem.rotateX(this.swayX);
-    this.hem.rotateZ(this.swayZ);
-    this.pom.position.x = -this.swayZ * 0.08;
-    this.pom.position.z = this.swayX * 0.08;
+    this.front.set(1, 0, 0).applyQuaternion(this.chestQ);
+    this.up.set(0, 1, 0).applyQuaternion(this.chestQ);
+    this.side.set(0, 0, 1).applyQuaternion(this.chestQ);
 
-    // Head: upright-ish, looking over the lead shoulder toward the nose.
-    this.head.position.set(0, 0.16, 0).add(this.neck);
+    // Jacket body: hem hangs below the seat and swings; the shell is cut wide and boxy.
+    const tp = this.torso.points;
+    tp[0]!.copy(this.hip).add(this.v.set(-0.02, -0.24, 0).applyQuaternion(this.pelvisQ));
+    tp[0]!.addScaledVector(this.front, -this.swayZ * 0.22).addScaledVector(this.side, this.swayX * 0.22);
+    tp[0]!.y += this.airBlend * 0.04;
+    tp[1]!.copy(this.hip).add(this.v.set(-0.02, -0.03, 0).applyQuaternion(this.pelvisQ));
+    tp[2]!.copy(this.hip).addScaledVector(this.up, 0.18);
+    tp[3]!.copy(this.hip).addScaledVector(this.up, 0.36);
+    tp[4]!.copy(this.hip).addScaledVector(this.up, 0.5);
+    tp[5]!.copy(this.hip).addScaledVector(this.up, 0.64).addScaledVector(this.front, 0.015);
+    this.neck.copy(tp[5]!);
+    const flutter = Math.min(1, this.speed / 18) * (0.6 + this.airBlend);
+    const time = this.time;
+    this.torso.update(this.front, (t, a) => {
+      let r = ellipse(profile(TORSO_D, t), profile(TORSO_W, t), a);
+      // Long vertical drape folds on the lower half; hem ripples in the wind.
+      const lower = bump(t, 0, 0.55);
+      r += 0.014 * lower * Math.sin(a * 6 + 0.6) + 0.006 * lower * Math.sin(a * 9 + 2.1);
+      r += 0.012 * flutter * bump(t, 0, 0.22) * Math.sin(a * 4 - time * 11 + Math.sin(a * 2) * 2);
+      // Waist cinch with crumple folds when crouched.
+      r -= 0.012 * bump(t, 0.33, 0.07);
+      r += 0.01 * crouch * bump(t, 0.4, 0.1) * Math.sin(t * 60) * abump(a, 0, 1.6);
+      // Kangaroo pocket on the belly and a zip placket ridge.
+      r += 0.014 * bump(t, 0.28, 0.07) * abump(a, 0, 0.75);
+      // Dropped shoulders: extra volume where the sleeves join.
+      r += 0.012 * bump(t, 0.8, 0.09) * (abump(a, Math.PI / 2, 0.7) + abump(a, 1.5 * Math.PI, 0.7));
+      // Hem flare.
+      r *= 1 + 0.12 * bump(t, 0, 0.12);
+      return r;
+    });
+    this.hood.position.copy(this.hip).addScaledVector(this.up, 0.6).addScaledVector(this.front, -0.1);
+    this.hood.quaternion.copy(this.chestQ);
+    this.hood.scale.set(0.62, 0.5, 0.95);
+
+    // Head: on the collar, turned to look over the lead (nose-side) shoulder and down the line.
+    this.head.position.copy(this.neck).addScaledVector(this.up, 0.12).addScaledVector(this.front, 0.025);
+    this.v.set(0.45, -0.25 - crouch * 0.1, -1).normalize().add(this.head.position);
+    faceToward(this.head, this.v);
+    this.pom.position.set(this.pomX * 0.05, 0.2, -0.07 - Math.abs(this.pomX) * 0.02);
 
     // Arms: relaxed, out for balance (wider in the air); the front (nose-side) hand reaches for the
     // toe edge between the feet when grabbing.
     for (let i = 0; i < 2; i++) {
-      const sgn = i === 0 ? -1 : 1; // 0 = nose side (L), 1 = tail side (R)
-      const side = i === 0 ? 'L' : 'R';
-      this.sh.set(0, 0.42, sgn * 0.2).applyQuaternion(this.chestQ).add(this.hip);
-      const spread = 0.35 + this.airBlend * 0.25;
-      this.hand.set(0.15 + sm.edge * 0.1, -0.35 + this.airBlend * 0.15, sgn * spread)
-        .applyQuaternion(this.chestQ).add(this.sh);
-      this.hand.x += sgn * sm.windup * 0.15;
+      const sgn = i === 0 ? -1 : 1; // 0 = nose side
+      this.sh.copy(this.hip).addScaledVector(this.up, 0.47).addScaledVector(this.side, sgn * 0.25);
+      const spread = 0.22 + this.airBlend * 0.25;
+      this.hand.copy(this.sh)
+        .addScaledVector(this.front, 0.24 + sm.edge * 0.08 + (i === 0 ? 0.08 : 0))
+        .addScaledVector(this.up, -0.4 + this.airBlend * 0.2)
+        .addScaledVector(this.side, sgn * spread);
+      this.hand.z += sgn * sm.windup * 0.15;
+      if (w > 0.01) {
+        // Flailing for balance: arms fly up and out, windmilling out of phase.
+        const ph = wt * 11 + i * 2.4;
+        this.hand.addScaledVector(this.up, w * (0.45 + 0.15 * Math.sin(ph)));
+        this.hand.addScaledVector(this.side, sgn * w * 0.18);
+        this.hand.addScaledVector(this.front, w * 0.15 * Math.cos(ph));
+      }
       if (i === 0 && sm.grab > 0.01) {
-        this.foot.set(0.2, ANKLE_Y + 0.05, 0); // toe edge, mid-board
+        this.foot.set(0.2, ANKLE_Y, 0); // toe edge, mid-board
         this.hand.lerp(this.foot, sm.grab);
       }
-      this.hint.set(-0.3, -0.6, sgn).normalize(); // elbows back and down
+      this.hint.copy(this.front).multiplyScalar(-0.6).addScaledVector(this.up, -0.5).addScaledVector(this.side, sgn * 0.4).normalize();
       solveTwoBone(this.sh, this.hand, UPPER_ARM, FOREARM, this.hint, this.elbow);
-      // Hand sits at the IK end (clamped by reach), not at the raw target.
-      this.hand.subVectors(this.hand, this.sh);
-      const reach = Math.min(this.hand.length(), UPPER_ARM + FOREARM - 1e-3);
-      this.hand.setLength(reach).add(this.sh);
-      this.segs['upper' + side]!.set(this.sh, this.elbow, 0.085);
-      this.segs['fore' + side]!.set(this.elbow, this.hand, 0.078);
-      this.hands[i]!.position.copy(this.hand);
+      this.hand.sub(this.sh);
+      this.hand.setLength(Math.min(this.hand.length(), UPPER_ARM + FOREARM - 1e-3)).add(this.sh);
+      const bend = limbBend(this.sh, this.elbow, this.hand);
+      const ap = this.sleeves[i]!.points;
+      ap[0]!.copy(this.sh).addScaledVector(this.side, -sgn * 0.08).addScaledVector(this.up, -0.02);
+      ap[1]!.copy(this.sh);
+      ap[2]!.copy(this.elbow);
+      ap[3]!.copy(this.hand);
+      this.v.subVectors(this.hand, this.elbow).normalize();
+      ap[4]!.copy(this.hand).addScaledVector(this.v, 0.035);
+      this.sleeves[i]!.update(this.up, (t, a) => {
+        let r = profile(SLEEVE_R, t);
+        r += bend * 0.012 * Math.sin(t * 45) * bump(t, 0.5, 0.15);
+        r += 0.005 * Math.sin(a * 3 + t * 8 + i);
+        return r;
+      });
+      const mitt = this.mitts[i]!;
+      mitt.position.copy(this.hand).addScaledVector(this.v, -0.005);
+      faceToward(mitt, this.v.add(mitt.position));
+      mitt.rotateZ(sgn * -1.2);
     }
   }
 }
