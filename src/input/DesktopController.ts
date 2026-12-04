@@ -23,8 +23,19 @@ export class DesktopController implements InputSource {
   edgeDeepen = 0.9;
   private edgeHeld = 0;
   private edgeHeldSign = 0;
+  private gazeError = 0;
+  private gazeEdge = 0;
+  private dropIn = false;
   /** Toe-side sign: +1 regular. Flip for goofy stance mapping. */
   toeSign = 1;
+  /** Full head-turn angle needed for a confident carve. */
+  headFullTurn = 40 * Math.PI / 180;
+
+  /** Set the world-space gaze error against the board's current travel direction. */
+  setGazeError(error: number): void { this.gazeError = error; }
+
+  /** Briefly turn the board downhill when pointer lock is acquired from the standing start. */
+  setDropIn(on: boolean): void { this.dropIn = on; }
 
   private readonly onDown = (e: KeyboardEvent): void => {
     this.keys.add(e.code);
@@ -48,6 +59,7 @@ export class DesktopController implements InputSource {
     let faT = this.axis('KeyS', 'ArrowDown', 'KeyW', 'ArrowUp');
     let wind = this.axis('KeyQ', 'KeyQ', 'KeyE', 'KeyE');
     let crouchHeld = this.keys.has('Space');
+    if (this.dropIn) faT = 1;
 
     const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : null;
     const pad = pads?.[0];
@@ -70,12 +82,20 @@ export class DesktopController implements InputSource {
     this.edge += Math.max(-step, Math.min(step, edgeT * this.toeSign - this.edge));
     this.foreAft += (faT - this.foreAft) * Math.min(1, dt * 8);
 
+    // Desktop mouse look is a world-space gaze target, so the carve eases out as the board
+    // turns toward it. Looking back to neutral releases the edge instead of holding a circle.
+    const magnitude = Math.abs(this.gazeError);
+    const raw = Math.min(1, magnitude / this.headFullTurn);
+    const demand = raw * raw * (3 - 2 * raw);
+    const targetGazeEdge = magnitude < 3 * Math.PI / 180 ? 0 : -Math.sign(this.gazeError) * demand;
+    this.gazeEdge += (targetGazeEdge - this.gazeEdge) * (1 - Math.exp(-7 * dt));
+
     if (crouchHeld) this.crouch = Math.min(1, this.crouch + dt * 3);
     if (this.crouchHeld && !crouchHeld) this.popQueued = 0.35 + 0.65 * this.crouch;
     if (!crouchHeld) this.crouch = Math.max(0, this.crouch - dt * 6);
     this.crouchHeld = crouchHeld;
 
-    out.edge = this.edge;
+    out.edge = Math.max(-1, Math.min(1, this.edge + this.gazeEdge));
     out.foreAft = this.foreAft;
     out.compression = this.crouch;
     out.windup = wind;

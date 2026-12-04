@@ -302,6 +302,8 @@ export class RiderModel {
   private readonly head: THREE.Group;
   private readonly mitts: THREE.Group[] = [];
   private readonly batch: MeshBatch;
+  private readonly povBatch: MeshBatch;
+  private firstPersonPartsOnly = false;
   private readonly sm: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
   private airBlend = 0;
   private wobble = 0;
@@ -354,7 +356,7 @@ export class RiderModel {
     const jacket = fabric({ color: 0xffffff, sheenColor: 0xffb4a0, repeat: [3, 5], snow: 0.4, side: THREE.DoubleSide }); // colours are painted per vertex
     const yoke = fabric({ color: 0x26282d, sheenColor: 0x9aa4b0, repeat: [3, 3], snow: 0.4 });
     const cord = fabric({ color: 0xe9dfc8, sheenColor: 0xffffff, repeat: [1, 1], snow: 0 });
-    const pants = fabric({ color: 0x1f2731, sheenColor: 0xc9d6e6, repeat: [3, 6], snow: 0.3, side: THREE.DoubleSide });
+    const pants = fabric({ color: 0x303b49, sheenColor: 0xd7e2ee, repeat: [3, 6], snow: 0.3, side: THREE.DoubleSide });
     const sleeve = fabric({ color: 0xffffff, sheenColor: 0xffb4a0, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
     const helmet = new THREE.MeshStandardMaterial({ color: 0x24262b, roughness: 0.5 });
     const glove = fabric({ color: 0x1c1e22, sheenColor: 0x9aa4b0, repeat: [3, 3], snow: 0.2 });
@@ -414,7 +416,28 @@ export class RiderModel {
     const cloth = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.15, sheenColor: 0xffe8c0, repeat: [2, 3], normalScale: 0.5, snow: 0.3, side: THREE.DoubleSide });
     this.batch = new MeshBatch(this.root, parts, cloth);
     this.batch.mesh.receiveShadow = false; // casts only: low-sun self-shadow streaks read as dirt on cloth
+    // Let the driver's shell enter the bottom of the POV just like a chest-mounted action camera,
+    // without drawing the helmet/head that would sit directly in front of the virtual lens.
+    const povParts = [this.torso.mesh, ...this.legs.map((leg) => leg.mesh), ...this.sleeves.map((arm) => arm.mesh)];
+    for (const mitt of this.mitts) mitt.traverse((part) => { if (part instanceof THREE.Mesh) povParts.push(part); });
+    this.povBatch = new MeshBatch(this.root, povParts, cloth);
+    this.povBatch.mesh.visible = false;
     this.update(0, this.sm); // valid before the first frame
+  }
+
+  /** Show the driver's headless jacket, articulated pants, sleeves and mitts in the camera. */
+  setFirstPersonPartsOnly(on: boolean): void {
+    this.firstPersonPartsOnly = on;
+    this.batch.mesh.visible = !on;
+    this.povBatch.mesh.visible = on;
+  }
+
+  /** Head pose relative to the snowboard, shared by the body and first-person camera. */
+  getEyePose(position: THREE.Vector3, quaternion: THREE.Quaternion): void {
+    this.root.updateMatrixWorld(true);
+    this.head.getWorldPosition(position);
+    this.head.getWorldQuaternion(quaternion);
+    position.add(this.v.set(0, 0, 0.07).applyQuaternion(quaternion));
   }
 
   /**
@@ -809,6 +832,7 @@ export class RiderModel {
       faceToward(mitt, this.v.add(mitt.position));
       mitt.rotateZ(sgn * -1.2);
     }
-    this.batch?.update();
+    if (this.firstPersonPartsOnly) this.povBatch.update();
+    else this.batch.update();
   }
 }

@@ -62,6 +62,19 @@ function ride(startS: number, startL: number, seconds: number, period: number) {
 }
 
 describe('keyboard ride feel', () => {
+  it('mouse gaze carves toward the looked-at side and smoothly releases to neutral', () => {
+    const kb = keyboard();
+    const input = createInput();
+    kb.pad.setGazeError(-30 * Math.PI / 180); // right in the world-yaw convention
+    kb.pad.sample(1 / 30, input);
+    expect(input.edge).toBeGreaterThan(0);
+    const turnEdge = input.edge;
+    kb.pad.setGazeError(0);
+    for (let i = 0; i < 45; i++) kb.pad.sample(1 / 30, input);
+    expect(input.edge).toBeLessThan(turnEdge);
+    expect(input.edge).toBeCloseTo(0, 1);
+  });
+
   it('drops in and links turns down the boardercross line without falling or wobbling about', () => {
     for (const period of [2.2, 3.2]) {
       const r = ride(800, 74, 40, period);

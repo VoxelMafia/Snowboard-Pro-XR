@@ -32,7 +32,7 @@ import { SnowRibbon } from './terrain/SnowRibbon';
 import { Comfort } from './vr/Comfort';
 import { ComfortOverlay } from './vr/ComfortOverlay';
 import { pickQuality } from './vr/QualityProfile';
-import { yawOf } from './vr/Stance';
+import { wrapAngle, yawOf } from './vr/Stance';
 import { browserStore, DreamPolicy } from './flow/DreamPolicy';
 import { findDreamSpot } from './flow/DreamSpot';
 import { DreamVeil } from './flow/DreamVeil';
@@ -136,12 +136,15 @@ scene.add(rig.root);
 // C toggles first/third person. In VR third person is a comfort 'drone' view (see XRRig).
 const riderModel = new RiderModel(quality.name === 'quest' ? 0.65 : 1);
 rig.board.add(riderModel.root);
+const riderEyePosition = new THREE.Vector3();
+const riderEyeOrientation = new THREE.Quaternion();
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
 const chase = new ChaseCamera();
 const riderTrack = createRiderTrack();
 const firstPersonParent = camera.parent!;
 const FIRST_PERSON_FOV = camera.fov;
-let view: 'first' | 'third' = params.get('view') === 'first' ? 'first' : 'third';
+// First person is the desktop riding view; ?view=third remains available for follow-cam runs.
+let view: 'first' | 'third' = params.get('view') === 'third' ? 'third' : 'first';
 let wasXR = false;
 let desktopView = view;
 const camGround: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
@@ -159,6 +162,7 @@ function applyView(): void {
 addEventListener('keydown', (e) => {
   if (e.code !== 'KeyC' || e.repeat) return;
   view = view === 'third' ? 'first' : 'third';
+  if (view === 'third' && document.pointerLockElement === renderer.domElement) document.exitPointerLock();
   if (xr.active) { comfort.blink(); xr.rig.resetDrone(); }
   applyView();
 });
@@ -195,6 +199,9 @@ const ORIGIN_RADIUS = 1000;
 const loc = new Float64Array(2);
 let riderS = 0;
 let riderL = 0;
+/** Mouse gaze target in world yaw coordinates (yawOf convention). */
+let desktopGazeYaw = 0;
+let pointerLocked = false;
 let runOver = false;
 let runOverAt = 0;
 const prevPos = new THREE.Vector3();
@@ -230,6 +237,7 @@ function placeRider(atS: number, atL: number, speed: number): void {
   const w = new Float64Array(2);
   spline.toWorldXZ(atS, atL, w);
   const h = spline.heading(atS);
+  desktopGazeYaw = yawOf(Math.sin(h), -Math.cos(h));
   if (speed >= 0) physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), speed);
   else physics.resetEdgeHold(w[0]!, w[1]!, Math.sin(h), -Math.cos(h));
   riderS = atS;
@@ -273,9 +281,35 @@ const flow = new RunFlow({
 /** Start (or, on entering or leaving VR, re-start) from the top: the dream only ever opens the first run of a visit. */
 function beginSitting(): void {
   flow.begin(dreamPolicy.shouldDream({
-    override: dreamOverride, tooling: autopilotMode || virtualDriverMode || params.has('start') || params.has('lat'), vr: xr.active, firstRun: sittings++ === 0,
+    // The Dream Zone is still the spawn, but desktop begins in the standing start pose.
+    // An explicit ?dream=1 can still request the moving dream sequence.
+    override: xr.active ? dreamOverride : (dreamOverride ?? false),
+    tooling: autopilotMode || virtualDriverMode || params.has('start') || params.has('lat'), vr: xr.active, firstRun: sittings++ === 0,
   }));
 }
+
+// Desktop POV: click the canvas to capture the mouse; Escape releases it. The first click also
+// swings the board downhill from the standing start. Mouse motion sets gaze in world space.
+const canvas = renderer.domElement;
+canvas.addEventListener('click', () => {
+  if (!xr.active && view === 'first' && !pointerLocked) canvas.requestPointerLock();
+});
+document.addEventListener('pointerlockchange', () => {
+  pointerLocked = document.pointerLockElement === canvas;
+  if (pointerLocked) {
+    const direction = physics.state.velocity.lengthSq() > 0.25 ? physics.state.velocity : physics.state.forward;
+    desktopGazeYaw = wrapAngle(yawOf(direction.x, direction.z) - rig.lookYaw);
+    desktop.setDropIn(physics.state.holding);
+  } else {
+    desktop.setDropIn(false);
+    desktop.setGazeError(0);
+  }
+});
+canvas.addEventListener('mousemove', (e) => {
+  if (!pointerLocked || xr.active) return;
+  desktopGazeYaw = wrapAngle(desktopGazeYaw - e.movementX * 0.0024);
+  rig.lookPitch = Math.max(-0.25, Math.min(1.15, rig.lookPitch + e.movementY * 0.0018));
+});
 
 // One life: any bail (caught edge, hard or sideways landing, falling off a rail) ends the run.
 // The fall plays out first (the rider slides to a stop), then the run ends. VR fades out at once: no tumbling view.
@@ -297,8 +331,15 @@ const loop = new GameLoop({
     if (xr.active && (!xr.riding || xr.paused)) return;
     prevPos.copy(physics.state.position);
     const fallen = physics.state.crashed;
-    if (!fallen) source.sample(dt, input);
+    if (!fallen) {
+      if (source === desktop && pointerLocked && view === 'first') {
+        const direction = physics.state.velocity.lengthSq() > 0.25 ? physics.state.velocity : physics.state.forward;
+        desktop.setGazeError(physics.state.holding ? 0 : wrapAngle(desktopGazeYaw - yawOf(direction.x, direction.z)));
+      } else desktop.setGazeError(0);
+      source.sample(dt, input);
+    }
     physics.step(input, dt);
+    if (!physics.state.holding) desktop.setDropIn(false);
     telemetry.step();
     if (!fallen) tricks.update(dt, physics.lastCarving);
     // Dream -> summit -> run; after a fall, a short beat once the rider has come to rest, then the result.
@@ -370,6 +411,12 @@ function renderFrame(alpha: number): void {
   if (s.velocity.lengthSq() > 0.25) travel.copy(s.velocity).normalize();
   else travel.copy(s.forward);
 
+  const firstPersonDesktop = !xr.active && view === 'first';
+  if (firstPersonDesktop) {
+    // Keep the mouse's world-space gaze fixed while the slope and board turn underneath it.
+    rig.lookYaw = -wrapAngle(desktopGazeYaw - yawOf(travel.x, travel.z));
+  }
+
   comfort.update(dt, yawOf(travel.x, travel.z), physics.speed);
   // The whiteout between dream and summit: a page overlay on desktop, the comfort fade in the headset.
   if (xr.active) comfort.fade = Math.max(comfort.fade, flow.veil);
@@ -394,10 +441,13 @@ function renderFrame(alpha: number): void {
   }
   if (xr.active) xr.rig.thirdPerson = view === 'third';
   const third = view === 'third';
-  rig.leftHand.visible = rig.rightHand.visible = rig.povLegs.visible = !xr.active && !third;
-  riderModel.root.visible = third;
+  // The actual driver's sleeves and mitts replace the old floating VR-style POV gloves.
+  rig.leftHand.visible = rig.rightHand.visible = false;
+  rig.povLegs.visible = false;
+  riderModel.setFirstPersonPartsOnly(firstPersonDesktop);
+  riderModel.root.visible = third || firstPersonDesktop;
   rig.bodyShadow.visible = !third;
-  if (third) {
+  if (third || firstPersonDesktop) {
     riderPose.track = xr.active ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;
     poseFromInput(input, !s.grounded, riderPose, physics.speed, physics.wobble);
     riderPose.body = physics.body;
@@ -415,6 +465,10 @@ function renderFrame(alpha: number): void {
     // Boardslide travel along the toe axis (toe = forward x up): + = toe side leading.
     riderPose.railDir = s.rail ? Math.sign(s.velocity.z * s.forward.x - s.velocity.x * s.forward.z) : 0;
     riderModel.update(dt, riderPose);
+    if (firstPersonDesktop) {
+      riderModel.getEyePose(riderEyePosition, riderEyeOrientation);
+      rig.anchorToEye(riderEyePosition, riderEyeOrientation);
+    }
     if (xr.active && physics.wobble > 0.3) hapticPulse(renderer.xr.getSession(), physics.wobble * 0.4, 30);
   }
   if (third && !xr.active) {

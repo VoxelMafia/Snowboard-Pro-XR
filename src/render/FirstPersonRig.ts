@@ -75,7 +75,8 @@ export class FirstPersonRig {
   private sway = 0;
   private squat = 0;
   private rumblePhase = 0;
-  stanceHeight = 1.15;
+  /** Helmet/eye height above the board. Keep the desktop camera above the jacket collar. */
+  stanceHeight = 1.68;
   /** Head yaw from the line of travel toward the toe side, rad. */
   lookYaw = 0.35;
   /** Head pitch below the horizon, rad. */
@@ -190,6 +191,14 @@ export class FirstPersonRig {
     // Hands counter-balance the lean and subtly absorb chatter.
     this.leftHand.position.y = -0.3 + this.sway * 0.12 - buzz * 1.4;
     this.rightHand.position.y = -0.27 - this.sway * 0.12 + buzz * 1.2;
+  }
+
+  /** Anchor the camera parent to the avatar's animated head/eye pose after the rider is posed. */
+  anchorToEye(position: THREE.Vector3, orientation: THREE.Quaternion): void {
+    this.head.position.copy(position);
+    this.head.quaternion.copy(orientation);
+    this.camera.position.set(0, 0, 0);
+    this.camera.quaternion.copy(orientation).invert().multiply(this.lookQ);
   }
 
   /**
