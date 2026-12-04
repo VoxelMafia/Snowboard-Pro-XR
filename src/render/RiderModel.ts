@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 import type { RiderInputState } from '../physics/Biomechanics';
 import { fabric } from './Fabric';
 import { Loft, profile, superellipse } from './Loft';
@@ -43,6 +43,10 @@ export interface RiderPose {
   railLean?: number;
   /** Boardslide travel along the toe axis: +1 toe side leading (open), -1 heel side leading (blind). */
   railDir?: number;
+  /** Physics body (centre of mass on spring legs): weight shift along the board (m, + nose), height above the board (m, 1 = tall), off-balance tip (rad, + toe). */
+  body?: { fore: number; height: number; tip: number } | null;
+  /** A fall playing out: thrown toward toe (+) / heel and nose (+) / tail, tumbling, sliding, then lying in the snow. */
+  crash?: { time: number; strength: number; throwToe: number; throwNose: number; tumble: number; settled: boolean } | null;
   /** VR: the player's tracked body in board space; when present the avatar mirrors it. */
   track?: RiderTrack | null;
 }
@@ -85,6 +89,8 @@ export function poseFromInput(i: RiderInputState, air: boolean, out: RiderPose, 
   out.rail = null;
   out.railLean = 0;
   out.railDir = 0;
+  out.body = null;
+  out.crash = null;
   return out;
 }
 
@@ -153,7 +159,7 @@ const abump = (a: number, c: number, w: number) => { let d = Math.abs(a - c) % T
 
 // Cross-section profiles, keyed on the loft parameter (control points sit at t = 0, .25, .5, .75, 1).
 // Legs: baggy pants over a real leg (thigh, knee, calf), stacking onto the boot.
-const LEG_R = [[0, 0.1], [0.25, 0.108], [0.4, 0.099], [0.5, 0.09], [0.62, 0.087], [0.75, 0.09], [0.9, 0.099], [1, 0.096]] as const;
+const LEG_R = [[0, 0.11], [0.25, 0.124], [0.4, 0.116], [0.5, 0.108], [0.62, 0.106], [0.75, 0.11], [0.9, 0.118], [1, 0.112]] as const;
 // Sleeves: roomy at the dropped shoulder, tapering down the forearm to a gathered cuff.
 const SLEEVE_R = [[0, 0.07], [0.25, 0.08], [0.4, 0.076], [0.5, 0.07], [0.72, 0.063], [0.9, 0.06], [1, 0.05]] as const;
 // Jacket control points at t = 0 (hem), 1/6 (hips), 2/6 (waist), 3/6 (chest), 4/6 (shoulders), 5/6 (shoulder top), 1 (collar).
@@ -182,27 +188,26 @@ function makeMitt(side: 1 | -1, mat: THREE.Material, palm: THREE.Material): THRE
   return mergeByMaterial(g);
 }
 
-/** Head kit, facing +z: slouchy rust beanie with rolled cuff and pom, mirrored amber goggles, gaiter. */
-function makeHead(mats: { beanie: THREE.Material; pom: THREE.Material; gaiter: THREE.Material; skin: THREE.Material; strap: THREE.Material }): { head: THREE.Group; pom: THREE.Mesh } {
+/** Head kit, facing +z: matte helmet, mirrored amber goggles with the strap over the shell, gaiter. */
+function makeHead(mats: { helmet: THREE.Material; gaiter: THREE.Material; skin: THREE.Material; strap: THREE.Material }): THREE.Group {
   const head = new THREE.Group();
   const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 20), mats.skin);
   skull.scale.set(0.9, 1.08, 1.0);
-  // Slouch beanie: lathe profile that rises past the crown and droops back.
-  const pts: THREE.Vector2[] = [];
-  for (let i = 0; i <= 14; i++) {
-    const t = i / 14;
-    const r = 0.112 * Math.sin((1 - t) * Math.PI * 0.5 + 0.08) * (1 + 0.08 * Math.sin(t * Math.PI));
-    pts.push(new THREE.Vector2(Math.max(0.002, r), t * 0.17));
-  }
-  const beanie = new THREE.Mesh(new THREE.LatheGeometry(pts, 32), mats.beanie);
-  beanie.position.set(0, 0.03, -0.012);
-  beanie.rotation.x = -0.28; // slouch toward the back
-  const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.108, 0.022, 10, 32), mats.beanie);
-  cuff.rotation.x = Math.PI / 2 - 0.12;
-  cuff.position.set(0, 0.045, 0);
-  cuff.scale.set(1, 1.04, 1.5);
-  const pom = new THREE.Mesh(new THREE.IcosahedronGeometry(0.045, 3), mats.pom);
-  pom.position.set(0, 0.2, -0.07);
+  // Helmet: a smooth matte shell sized to the head, tipped back so it covers the nape, with the
+  // back half coming down over the ears.
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(0.119, 32, 16, 0, TAU, 0, Math.PI * 0.56), mats.helmet);
+  shell.scale.set(0.97, 1.0, 1.1);
+  shell.position.set(0, 0.014, -0.004);
+  shell.rotation.x = -0.2;
+  const nape = new THREE.Mesh(new THREE.SphereGeometry(0.119, 24, 8, Math.PI * 0.94, Math.PI * 1.12, Math.PI * 0.54, Math.PI * 0.2), mats.helmet);
+  nape.scale.copy(shell.scale);
+  nape.position.copy(shell.position);
+  nape.rotation.x = -0.2;
+  // Low centre ridge, front to back.
+  const ridge = new THREE.Mesh(new THREE.TorusGeometry(0.117, 0.007, 6, 28, Math.PI * 0.95), mats.helmet);
+  ridge.rotation.set(-0.2 - 0.1, Math.PI / 2, 0, 'XYZ');
+  ridge.scale.set(1.1, 1, 1);
+  ridge.position.copy(shell.position);
   // Goggles: a curved frame band and a mirrored lens wrapped around the front of the head.
   const frame = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.108, 0.062, 32, 1, true, -1.15, 2.3), mats.strap);
   frame.scale.set(1, 1, 1.12);
@@ -213,8 +218,9 @@ function makeHead(mats: { beanie: THREE.Material; pom: THREE.Material; gaiter: T
   });
   const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.113, 0.113, 0.05, 32, 1, true, -1.05, 2.1), lensMat);
   lens.scale.set(1, 1, 1.12);
-  const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.104, 0.104, 0.038, 32, 1, true, 1.1, TAU - 2.2), mats.strap);
-  strap.position.y = 0.002;
+  const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.119, 0.119, 0.034, 32, 1, true, 1.1, TAU - 2.2), mats.strap);
+  strap.position.y = 0.004;
+  strap.scale.set(1, 1, 1.08);
   // Neck gaiter pulled up over the nose, flaring onto the jacket collar.
   const gPts: THREE.Vector2[] = [];
   for (let i = 0; i <= 10; i++) {
@@ -223,12 +229,8 @@ function makeHead(mats: { beanie: THREE.Material; pom: THREE.Material; gaiter: T
   }
   const gaiter = new THREE.Mesh(new THREE.LatheGeometry(gPts, 28), mats.gaiter);
   gaiter.scale.set(1, 1, 1.08);
-  // Everything but the swinging pom is static relative to the head: merge per material.
-  for (const m of [skull, beanie, cuff, frame, lens, strap, gaiter]) head.add(m);
-  const merged = mergeByMaterial(head);
-  pom.castShadow = true;
-  merged.add(pom);
-  return { head: merged, pom };
+  for (const m of [skull, shell, nape, ridge, frame, lens, strap, gaiter]) head.add(m);
+  return mergeByMaterial(head);
 }
 
 const lookM = new THREE.Matrix4();
@@ -255,7 +257,7 @@ function limbBend(a: THREE.Vector3, m: THREE.Vector3, b: THREE.Vector3): number 
  * only has to supply hip, chest, head and hand targets.
  *
  * Outfit: hip-length baggy red shell with square dropped shoulders, a gathered hem and the hood
- * bunched on the upper back; dark slate pants stacking onto the boots; charcoal beanie with a pom,
+ * bunched on the upper back; dark slate pants stacking onto the boots; matte helmet,
  * mirrored goggles, gaiter and dark gloves. Proportions follow a real 1.75 m body. All cloth is physically based matte nylon with
  * sheen, a fold normal map and snow dusting.
  */
@@ -267,7 +269,6 @@ export class RiderModel {
   private readonly hood: THREE.Mesh;
   private readonly seat: THREE.Mesh;
   private readonly head: THREE.Group;
-  private readonly pom: THREE.Mesh;
   private readonly mitts: THREE.Group[] = [];
   private readonly batch: MeshBatch;
   private readonly sm: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
@@ -279,6 +280,7 @@ export class RiderModel {
   private kickC = 0;
   private grabKind = '';
   private grabHint = 0;
+  private crashToe = 0;
   /** Board pitch for presses (rad, + = nose press with the tail lifted); the rig applies it to the board. */
   press = 0;
   private readonly hipX = new Float32Array(3); private readonly hipV = new Float32Array(3);
@@ -294,7 +296,7 @@ export class RiderModel {
   private time = 0;
   private swayX = 0; private swayVX = 0;
   private swayZ = 0; private swayVZ = 0;
-  private pomX = 0; private pomVX = 0;
+  private crashS = 0; private stumbleC = 0; private bodyC = 0;
   private prevEdge = 0; private prevFA = 0;
   // Scratch joints.
   private readonly hip = new THREE.Vector3();
@@ -315,11 +317,10 @@ export class RiderModel {
   private readonly e = new THREE.Euler();
 
   constructor() {
-    const jacket = fabric({ color: 0xb3261d, sheenColor: 0xffb4a0, repeat: [3, 5], snow: 0.4, side: THREE.DoubleSide });
+    const jacket = fabric({ color: 0xd9281b, sheenColor: 0xffb4a0, repeat: [3, 5], snow: 0.4, side: THREE.DoubleSide });
     const pants = fabric({ color: 0x1f2731, sheenColor: 0xc9d6e6, repeat: [3, 6], snow: 0.3, side: THREE.DoubleSide });
-    const sleeve = fabric({ color: 0xb3261d, sheenColor: 0xffb4a0, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
-    const beanie = fabric({ color: 0x2f2c2b, sheenColor: 0xbdb3a8, repeat: [10, 4], normalScale: 1.1, roughness: 0.95, snow: 0.45 });
-    const cream = fabric({ color: 0xe8dcc2, sheenColor: 0xffffff, repeat: [3, 3], snow: 0.2 });
+    const sleeve = fabric({ color: 0xd9281b, sheenColor: 0xffb4a0, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
+    const helmet = new THREE.MeshStandardMaterial({ color: 0x24262b, roughness: 0.5 });
     const glove = fabric({ color: 0x1c1e22, sheenColor: 0x9aa4b0, repeat: [3, 3], snow: 0.2 });
     const palm = fabric({ color: 0x3a3028, roughness: 0.65, sheen: 0.2, repeat: [2, 2], snow: 0 });
     const gaiter = fabric({ color: 0x2c5a5e, sheenColor: 0x9fd0cc, repeat: [6, 3], snow: 0.15 });
@@ -362,16 +363,14 @@ export class RiderModel {
     hoodGeo.computeVertexNormals();
     this.hood = new THREE.Mesh(hoodGeo, jacket);
     this.hood.castShadow = true;
-    const h = makeHead({ beanie, pom: cream, gaiter, skin, strap });
-    this.head = h.head;
+    this.head = makeHead({ helmet, gaiter, skin, strap });
     this.head.scale.setScalar(0.94);
-    this.pom = h.pom;
     this.root.add(this.torso.mesh, this.seat, this.hood, this.head);
     // One draw (and one shadow draw) for the whole rider: every part is baked into a vertex-coloured
     // batch each frame; the parts themselves are only used for posing.
     const parts: THREE.Mesh[] = [];
     this.root.traverse((o) => { if (o instanceof THREE.Mesh) parts.push(o); });
-    const cloth = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.3, sheenColor: 0xffe8c0, repeat: [2, 3], normalScale: 0.5, snow: 0.3, side: THREE.DoubleSide });
+    const cloth = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.15, sheenColor: 0xffe8c0, repeat: [2, 3], normalScale: 0.5, snow: 0.3, side: THREE.DoubleSide });
     this.batch = new MeshBatch(this.root, parts, cloth);
     this.batch.mesh.receiveShadow = false; // casts only: low-sun self-shadow streaks read as dirt on cloth
     this.update(0, this.sm); // valid before the first frame
@@ -380,6 +379,11 @@ export class RiderModel {
   /** A quick compression bob (drop-in, edge save). */
   kick(strength = 0.6): void {
     this.kickC = Math.max(this.kickC, strength);
+  }
+
+  /** Knocked off balance without falling: arms fly out and the body rocks while it recovers. */
+  stumble(strength: number): void {
+    this.stumbleC = Math.max(this.stumbleC, Math.min(1, strength));
   }
 
   /** Touchdown: the knees soak the impact (springing back with a little rebound), arms come up to balance. */
@@ -401,6 +405,14 @@ export class RiderModel {
     // Wobble rises fast (the save is a reflex) and settles slowly.
     const wTarget = pose.wobble ?? 0;
     this.wobble += (wTarget - this.wobble) * Math.min(1, dt * (wTarget > this.wobble ? 14 : 3));
+    this.stumbleC = Math.max(0, this.stumbleC - dt * 1.4);
+    // Crash: flail hard while tumbling, then go limp and stay down.
+    const cr = pose.crash ?? null;
+    this.crashS += ((cr ? 1 : 0) - this.crashS) * Math.min(1, dt * (cr ? 5 : 3));
+    const crash = this.crashS;
+    const flail = cr ? cr.strength * Math.exp(-cr.time * 1.6) * (cr.settled ? 0.3 : 1) : 0;
+    const body = cr ? null : pose.body ?? null;
+    this.bodyC += ((body ? clamp01((1 - body.height) / 0.35) : 0) - this.bodyC) * Math.min(1, dt * 18);
     this.time += dt;
 
     // Cloth inertia: damped springs kicked by changes in lean so the long hem lags, swings, settles.
@@ -412,8 +424,6 @@ export class RiderModel {
     this.swayVZ += (-K * this.swayZ - D * this.swayVZ + dFA * 5) * dt;
     this.swayX = Math.max(-0.6, Math.min(0.6, this.swayX + this.swayVX * dt));
     this.swayZ = Math.max(-0.6, Math.min(0.6, this.swayZ + this.swayVZ * dt));
-    this.pomVX += (-40 * this.pomX - 3 * this.pomVX - dEdge * 3 - dFA * 2) * dt;
-    this.pomX = Math.max(-1, Math.min(1, this.pomX + this.pomVX * dt));
 
     this.holdBlend += ((pose.holding ? 1 : 0) - this.holdBlend) * Math.min(1, dt * 4);
     this.sinkS += ((pose.sink ?? 0) - this.sinkS) * Math.min(1, dt * 4);
@@ -463,18 +473,29 @@ export class RiderModel {
 
     // Powder: sit back on the tail with knees up. Holding: sunk into the heels, chest up.
     sm.foreAft -= this.sinkS * 0.5 * k;
-    const crouch = clamp01(0.26 + sm.compression * 0.55 + air * 0.2 + g * 0.85 + this.sinkS * 0.25 + hold * 0.16
+    const crouch = clamp01(0.26 + Math.max(sm.compression, this.bodyC) * 0.55 + this.stumbleC * 0.2 + air * 0.2 + g * 0.85 + this.sinkS * 0.25 + hold * 0.16
       + this.kickC * 0.5 + this.landC * 0.75 + drag * 0.4 + Math.abs(press) * 0.08 + railW * 0.12
       - layout * 0.4 - Math.abs(poke) * 0.2);
     const hipY = ANKLE_Y + (THIGH + SHIN) * (0.96 - crouch * 0.5);
-    const w = this.wobble, wt = this.time;
+    const w = Math.min(1, this.wobble * (1 - crash) + this.stumbleC * 0.8 + flail), wt = this.time;
+    const tip = body ? Math.max(-0.6, Math.min(0.6, body.tip)) : 0;
     const rock = w * (Math.sin(wt * 9.5) * 0.7 + Math.sin(wt * 15.3) * 0.3);
     const breathe = Math.sin(wt * 1.6) * idle;
     // Hips: lower with crouch, over the working edge, back over the heels in the hold, toward a pressed end.
-    const hx = sm.edge * 0.14 - crouch * 0.07 + rock * 0.05 + drag * Math.sign(edgeA) * 0.07 - arch * grabSide * 0.09
+    let hx = sm.edge * 0.14 + tip * 0.3 - crouch * 0.07 + rock * 0.05 + drag * Math.sign(edgeA) * 0.07 - arch * grabSide * 0.09
       - hold * 0.06 + this.railLeanS * 0.3 * railW * (1 - Math.abs(slide));
-    const hy = hipY - w * 0.04 + Math.abs(poke) * 0.05 + breathe * 0.006;
-    const hz = -sm.foreAft * 0.12 * (1 - g) + poke * 0.16 - press * 0.08 + idle * 0.045 + this.railLeanS * 0.3 * railW * Math.abs(slide);
+    let hy = hipY - w * 0.04 + Math.abs(poke) * 0.05 + breathe * 0.006;
+    let hz = -(body ? body.fore * 0.5 : sm.foreAft * 0.12) * (1 - g) + poke * 0.16 - press * 0.08 + idle * 0.045 + this.railLeanS * 0.3 * railW * Math.abs(slide);
+    // Down in the snow: thrown toe-side the rider ends on knees and forearms, heel-side sitting back on the hands.
+    const toeFall = cr ? (cr.throwToe >= 0 ? 1 : 0) : this.crashToe;
+    this.crashToe = toeFall;
+    const tumbleR = cr && !cr.settled ? Math.sin(cr.tumble) : 0;
+    if (crash > 0.001) {
+      const nz = cr ? -cr.throwNose * 0.12 : 0;
+      hx += ((toeFall ? 0.3 : -0.42) - hx) * crash;
+      hy += ((toeFall ? 0.44 : 0.21) + Math.abs(tumbleR) * 0.08 - hy) * crash;
+      hz += (nz - hz) * crash;
+    }
     // Second-order springs give the body weight: it dips into a landing and rebounds, swings into a carve.
     const sdt = Math.min(dt, 1 / 30), snap = dt === 0;
     spring3(this.hipX, this.hipV, hx, hy, hz, 13, 0.7, sdt, snap);
@@ -524,14 +545,15 @@ export class RiderModel {
     // Chest: upright and relaxed by default, folding forward with crouch, into the turn with edge,
     // twisted by wind-up and leading spins. Grabs fold it over the board (heel-side and tail grabs
     // reach back, so they lean less and twist the reaching shoulder toward the spot).
-    const lean = 0.05 + crouch * (0.32 - 0.25 * heelGrab * g) + g * (0.95 - heelGrab * 0.95) - arch * 0.35
+    let lean = 0.05 + tip * 0.7 + crouch * (0.32 - 0.25 * heelGrab * g) + g * (0.95 - heelGrab * 0.95) - arch * 0.35
       - layout * 0.45 + tuck * 0.3 - hold * 0.08 + drag * Math.sign(edgeA) * 0.3 + breathe * 0.02;
     let chestYaw = pelvisYaw - sm.windup * 0.75 + g * (spot[3] < -0.2 ? 0.45 : spot[3] > 0.2 ? -0.45 : 0) + lead * 0.55 - shifty * 0.4;
     // Boardslide: square to the rail when the toe side leads; twist to look back over the shoulder when blind.
     chestYaw += ((slide > 0 ? 0 : 0.9) - chestYaw) * Math.abs(slide) * railW;
     const roll = sm.edge * 0.3 + rock * 0.25 + g * heelGrab * (spot[0] === 0 ? -0.5 : 0.5) - press * 0.3
       + cork * Math.sign(this.spinS) * 0.45 + this.railLeanS * railW * slide * 0.8;
-    spring3(this.chX, this.chV, roll, chestYaw, -lean - w * 0.1, 16, 0.75, sdt, snap);
+    if (crash > 0.001) lean += ((toeFall ? 1.2 : -0.7) - lean) * crash;
+    spring3(this.chX, this.chV, roll + tumbleR * 0.6 * crash, chestYaw + tumbleR * 0.5 * crash, -lean - w * 0.1, 16, 0.75, sdt, snap);
     this.e.set(this.chX[0]!, this.chX[1]!, this.chX[2]!, 'YXZ');
     this.chestQ.setFromEuler(this.e);
     this.front.set(1, 0, 0).applyQuaternion(this.chestQ);
@@ -595,7 +617,6 @@ export class RiderModel {
       this.v.add(this.head.position);
     }
     faceToward(this.head, this.v);
-    this.pom.position.set(this.pomX * 0.05, 0.2, -0.07 - Math.abs(this.pomX) * 0.02);
 
     // Arms: loose and low when standing, out for balance when riding (wide in the air and on rails),
     // leading spins, hugging the shins in a tuck, trailing in the snow on a deep carve, or grabbing.
@@ -630,6 +651,11 @@ export class RiderModel {
           this.foot.set(s * 0.62, 0.49 * Math.tan(Math.min(1.15, Math.abs(edgeA))) + 0.03, 0.25);
           this.hand.lerp(this.foot, drag);
         } else this.hand.addScaledVector(this.up, drag * 0.25).addScaledVector(this.front, drag * 0.1);
+      }
+      if (crash > 0.001) {
+        // Hands go out to break the fall and end planted on the snow.
+        this.foot.set(toeFall ? 0.78 : -0.8, 0.07 + flail * 0.5 * (0.6 + 0.4 * Math.sin(wt * 13 + i * 2)), sgn * (toeFall ? 0.24 : 0.33) + this.hipX[2]!);
+        this.hand.lerp(this.foot, crash);
       }
       const tracked = track?.hands[i];
       if (tracked) this.hand.copy(tracked);

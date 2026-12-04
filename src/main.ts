@@ -212,8 +212,8 @@ function startRun(): void {
 
 // One life: any bail (caught edge, hard or sideways landing, falling off a rail) ends the run.
 // The fall plays out first (the rider slides to a stop), then the run ends. VR fades out at once: no tumbling view.
-bus.on('bail', () => { comfort.endRun(); riderModel.kick(1); });
-bus.on('stumble', (e) => riderModel.kick(e.strength));
+bus.on('bail', () => { comfort.endRun(); });
+bus.on('stumble', (e) => riderModel.stumble(e.strength));
 bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); trailMap.lift(); });
 bus.on('dropIn', () => riderModel.kick(0.5));
 bus.on('edgeSave', () => riderModel.kick(0.35));
@@ -321,6 +321,8 @@ function renderFrame(alpha: number): void {
   if (third) {
     riderPose.track = xr.active ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;
     poseFromInput(input, !s.grounded, riderPose, physics.speed, physics.wobble);
+    riderPose.body = physics.body;
+    riderPose.crash = s.crashed ? physics.crash : null;
     riderPose.grabKind = s.grabKind;
     riderPose.holding = s.holding;
     riderPose.switchStance = s.switchStance;

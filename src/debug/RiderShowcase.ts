@@ -42,6 +42,9 @@ const POSES: Record<string, Partial<RiderPose>> = {
   boardslide: { rail: 'boardslide', railDir: 1, railLean: 0.1 }, blindslide: { rail: 'boardslide', railDir: -1, railLean: -0.1 },
   poke: { grab: 1, compression: 0.6, air: true, foreAft: 1 }, bone: { grab: 1, compression: 0.6, air: true, edge: 1 },
   shifty: { air: true, windup: 1, compression: 0.3 }, land: {},
+  crashtoe: { speed: 3, crash: { time: 2, strength: 1, throwToe: 1, throwNose: 0.3, tumble: 0, settled: true } },
+  crashheel: { speed: 3, crash: { time: 2, strength: 1, throwToe: -1, throwNose: 0, tumble: 0, settled: true } },
+  tumble: { speed: 8, crash: { time: 0.3, strength: 1, throwToe: -1, throwNose: 0.5, tumble: 1.2, settled: false } },
 };
 const pose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false, speed: 12, wobble: 0 };
 const which = params.get('pose') ?? 'stand';
@@ -63,7 +66,7 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now; t += dt;
   Object.assign(pose, { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false, wobble: 0, speed: 12, holding: false,
-    edgeAngle: undefined, spinRate: 0, flipAngle: 0, rail: null, railLean: 0, railDir: 0 });
+    edgeAngle: undefined, spinRate: 0, flipAngle: 0, rail: null, railLean: 0, railDir: 0, crash: null });
   if (which === 'cycle') { pose.edge = Math.sin(t * 1.3); pose.compression = 0.3 + 0.3 * Math.sin(t * 2.1); }
   else Object.assign(pose, POSES[which] ?? {});
   pose.grabKind = params.get('grab') ?? '';
