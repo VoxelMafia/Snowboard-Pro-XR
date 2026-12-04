@@ -9,7 +9,8 @@ export interface ComfortSettings {
   yawSmoothing: number;
 }
 
-export const DEFAULT_COMFORT: ComfortSettings = { vignette: true, maxYawRate: 1.6, yawSmoothing: 0.35 };
+// No turn vignette: Darius found the mask in fast turns unpleasant and asked for it to go (2026-12-04).
+export const DEFAULT_COMFORT: ComfortSettings = { vignette: false, maxYawRate: 1.6, yawSmoothing: 0.35 };
 
 /**
  * Comfort maths, independent of rendering:

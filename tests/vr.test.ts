@@ -134,8 +134,12 @@ describe('comfort', () => {
     expect(c.yaw).toBeCloseTo(Math.PI / 2, 3);
   });
 
-  it('vignette rises in fast turns, is off when disabled; run end fades instead of tumbling', () => {
+  it('no vignette by default; if enabled it rises in fast turns; run end fades instead of tumbling', () => {
     const c = new Comfort();
+    c.reset(0);
+    for (let i = 0; i < 30; i++) c.update(1 / 90, (i * 0.05) % Math.PI, 15);
+    expect(c.vignette).toBe(0);
+    c.settings.vignette = true;
     c.reset(0);
     for (let i = 0; i < 30; i++) c.update(1 / 90, (i * 0.05) % Math.PI, 15);
     expect(c.vignette).toBeGreaterThan(0.2);
