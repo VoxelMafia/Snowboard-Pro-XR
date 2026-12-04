@@ -100,6 +100,10 @@ export class PovBody {
   private readonly legs: [THREE.Mesh, THREE.Mesh];
   private readonly thighs: [THREE.Mesh, THREE.Mesh];
   private readonly knee = new THREE.Vector3();
+  private readonly chest = new THREE.Vector3();
+  private readonly hem = new THREE.Vector3();
+  private readonly spine = new THREE.Vector3(0, 1, 0);
+  private torsoLen = 1;
   private readonly hint = new THREE.Vector3();
   private readonly jacket: THREE.Mesh;
   private readonly neck = new THREE.Vector3();
@@ -179,9 +183,15 @@ export class PovBody {
     this.a.subVectors(this.hip, this.neck);
     const torso = this.a.length();
     this.jacket.visible = torso > 0.25;
+    // Chest facing: square to the shoulder line, on the toe side.
+    this.chest.copy(facing).addScaledVector(this.axis, -facing.dot(this.axis));
+    this.chest.addScaledVector(up, -this.chest.dot(up)).normalize();
     if (this.jacket.visible) {
-      this.a.multiplyScalar(0.3 / torso).add(this.hip);
-      this.span(this.jacket, this.a, this.neck, this.axis);
+      this.hem.copy(this.a).multiplyScalar(0.3 / torso).add(this.hip);
+      this.spine.subVectors(this.neck, this.hem);
+      this.torsoLen = this.spine.length();
+      this.spine.multiplyScalar(1 / this.torsoLen);
+      this.span(this.jacket, this.hem, this.neck, this.axis);
     }
     for (let i = 0; i < 2; i++) {
       const foot = i === 0 ? footA : footB;
@@ -199,6 +209,24 @@ export class PovBody {
     }
     this.arm(0, left, up, leftLeads ? 1 : -1);
     this.arm(1, right, up, leftLeads ? -1 : 1);
+  }
+
+  /**
+   * Push point p out of the torso: an elliptical column from hem to neck (wide along the shoulder
+   * line, shallower through the chest, tapering upward), padded by the limb's own radius r.
+   */
+  private clear(p: THREE.Vector3, r: number): void {
+    this.x.subVectors(p, this.hem);
+    const t = this.x.dot(this.spine) / this.torsoLen;
+    if (t < -0.05 || t > 0.97) return;
+    const k = Math.min(1, Math.max(0, t));
+    const w = this.x.dot(this.axis), d = this.x.dot(this.chest);
+    const a = 0.26 - 0.05 * k + r, b = 0.175 - 0.035 * k + r;
+    const q = Math.hypot(w / a, d / b);
+    if (q >= 1) return;
+    if (q < 1e-3) { p.addScaledVector(this.chest, b); return; }
+    const push = 1 / q - 1;
+    p.addScaledVector(this.axis, w * push).addScaledVector(this.chest, d * push);
   }
 
   /** Two-bone joint: where the middle joint sits between root and end, bending toward `hint`. */
@@ -222,9 +250,18 @@ export class PovBody {
     glove.position.set(hand.x, hand.y, hand.z);
     // Shoulder joint, tucked into the slope of the jacket.
     this.b.copy(this.neck).addScaledVector(this.axis, side * SHOULDER_HALF).addScaledVector(up, -0.07);
-    // Elbow: hangs out to the side and a little down, as relaxed arms do.
-    this.hint.copy(this.axis).multiplyScalar(side * 0.75).addScaledVector(up, -0.65);
+    // A hand never sits inside the jacket.
+    this.clear(glove.position, 0.065);
+    // Elbow: an arm only folds one way. It hangs down, behind the chest and a little out to the
+    // side; that direction never lines up with a reach in front of the body, so it cannot flip.
+    this.hint.copy(up).multiplyScalar(-0.75).addScaledVector(this.axis, side * 0.35).addScaledVector(this.chest, -0.45);
     this.bend(this.b, glove.position, UPPER, FORE, this.hint, this.elbow);
+    // Neither the elbow nor the middle of the forearm may cut through the torso: swing the elbow out.
+    this.clear(this.elbow, 0.07);
+    this.c.addVectors(this.elbow, glove.position).multiplyScalar(0.5);
+    this.z.copy(this.c);
+    this.clear(this.c, 0.06);
+    this.elbow.addScaledVector(this.c.sub(this.z), 2);
     if (hand.orientation) glove.quaternion.set(hand.orientation.x, hand.orientation.y, hand.orientation.z, hand.orientation.w);
     else {
       // Fingers follow the forearm, but the wrist levels the mitten out instead of letting it droop.
