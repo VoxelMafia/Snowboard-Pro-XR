@@ -31,6 +31,10 @@ import { Comfort } from './vr/Comfort';
 import { ComfortOverlay } from './vr/ComfortOverlay';
 import { pickQuality } from './vr/QualityProfile';
 import { yawOf } from './vr/Stance';
+import { browserStore, DreamPolicy } from './flow/DreamPolicy';
+import { findDreamSpot } from './flow/DreamSpot';
+import { DreamVeil } from './flow/DreamVeil';
+import { RunFlow } from './flow/RunFlow';
 import { XRMode } from './vr/XRMode';
 
 const params = new URLSearchParams(location.search);
@@ -42,6 +46,9 @@ const startS = Number(params.get('start') ?? SPAWN_S); // the run starts on the 
 const startL = Number(params.get('lat') ?? 0);
 /** Render budget: ?quality=quest previews the standalone-headset profile on desktop. */
 const quality = pickQuality(params.get('quality'), true);
+/** The dream run that opens a visit: ?dream=1 forces it, ?dream=0 turns it off. */
+const dreamOverride = params.has('dream') ? params.get('dream') !== '0' : null;
+const dreamPolicy = new DreamPolicy(browserStore());
 
 // --- Simulation -----------------------------------------------------------------------------
 const spline = new SlopeSpline({ seed });
@@ -149,7 +156,7 @@ const overlay = new ComfortOverlay(camera);
 addEventListener('keydown', (e) => { if (e.code === 'KeyV') comfort.settings.vignette = !comfort.settings.vignette; });
 
 // --- VR: session, body input, calibration, safety ------------------------------------------
-const xr = new XRMode(renderer, camera, rig.hud, quality, () => { source = xr.input; startRun(); }, () => { source = flatSource; startRun(); });
+const xr = new XRMode(renderer, camera, rig.hud, quality, () => { source = xr.input; beginSitting(); }, () => { source = flatSource; beginSitting(); });
 scene.add(xr.rig.dolly);
 // With the post chain the last pass is a full-screen quad; count the whole frame instead.
 if (post) renderer.info.autoReset = false;
@@ -193,13 +200,14 @@ bannerHint.textContent = 'R or Enter to drop in again';
 banner.append(bannerTitle, bannerStats, bannerHint);
 document.body.appendChild(banner);
 
-function startRun(): void {
+/** Put the rider at (s, lateral): rolling at `speed` down the fall line, or (speed < 0) standing in the heel-edge hold. */
+function placeRider(atS: number, atL: number, speed: number): void {
   const w = new Float64Array(2);
-  spline.toWorldXZ(startS, startL, w);
-  const h = spline.heading(startS);
-  // Riders start standing on the heel edge across the fall line; the attract-mode autopilot just rolls in.
-  if (autopilotMode) physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), 6);
+  spline.toWorldXZ(atS, atL, w);
+  const h = spline.heading(atS);
+  if (speed >= 0) physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), speed);
   else physics.resetEdgeHold(w[0]!, w[1]!, Math.sin(h), -Math.cos(h));
+  riderS = atS;
   prevPos.copy(physics.state.position);
   origin.set(Math.round(w[0]!), Math.round(physics.state.position.y), Math.round(w[1]!));
   terrainView.setOrigin(origin);
@@ -210,10 +218,38 @@ function startRun(): void {
   trailHeel.break();
   tricks.reset();
   chase.reset();
+  lastTrail.set(Infinity, 0, 0);
   runOver = false;
   banner.style.transition = 'none';
   banner.style.opacity = '0';
   loop.restart();
+}
+
+// The sitting: an optional dream run on the wildest face, waking on the summit for the real one-life run.
+const veil = new DreamVeil();
+let sittings = 0;
+const flow = new RunFlow({
+  startDream: () => {
+    const spot = findDreamSpot(features, terrain);
+    placeRider(spot.s, spot.l, spot.speed);
+    veil.hint(dreamPolicy.canSkip ? 'Enter to wake up' : '');
+  },
+  // Riders start standing on the heel edge across the fall line; the attract-mode autopilot just rolls in.
+  startSummit: () => {
+    if (flow.dreamEnd) dreamPolicy.markSeen();
+    veil.hint('');
+    placeRider(startS, startL, autopilotMode ? 6 : -1);
+  },
+  showResult: () => {
+    if (xr.active) dreamPolicy.markVrRunDone(); // a calibrated VR run completed: the dream may now be offered there
+    loop.endRun('bail');
+  },
+});
+/** Start (or, on entering or leaving VR, re-start) from the top: the dream only ever opens the first run of a visit. */
+function beginSitting(): void {
+  flow.begin(dreamPolicy.shouldDream({
+    override: dreamOverride, tooling: autopilotMode || params.has('start') || params.has('lat'), vr: xr.active, firstRun: sittings++ === 0,
+  }));
 }
 
 // One life: any bail (caught edge, hard or sideways landing, falling off a rail) ends the run.
@@ -229,6 +265,7 @@ bus.on('land', (e) => {
   if (xr.active) hapticPulse(renderer.xr.getSession(), Math.min(1, e.impactSpeed / 8), 60 + e.impactSpeed * 15);
 });
 
+const flowSignals = { crashed: false, settled: false, crashTime: 0, holding: false };
 const loop = new GameLoop({
   step: (dt) => {
     // VR: hold the run while calibrating or while safety has paused it.
@@ -239,9 +276,13 @@ const loop = new GameLoop({
     physics.step(input, dt);
     telemetry.step();
     if (!fallen) tricks.update(dt, physics.lastCarving);
-    // A short beat after coming to rest, then the result.
+    // Dream -> summit -> run; after a fall, a short beat once the rider has come to rest, then the result.
     const k = physics.crash;
-    if (fallen && ((k.settled && k.time > 1.2) || k.time > 6)) loop.endRun('bail');
+    flowSignals.crashed = fallen;
+    flowSignals.settled = k.settled;
+    flowSignals.crashTime = k.time;
+    flowSignals.holding = physics.state.holding;
+    flow.update(dt, flowSignals);
   },
   render: (a) => renderFrame(a),
   onRunEnd: () => {
@@ -304,6 +345,10 @@ function renderFrame(alpha: number): void {
   else travel.copy(s.forward);
 
   comfort.update(dt, yawOf(travel.x, travel.z), physics.speed);
+  // The whiteout between dream and summit: a page overlay on desktop, the comfort fade in the headset.
+  if (xr.active) comfort.fade = Math.max(comfort.fade, flow.veil);
+  else if (flow.dreaming) comfort.fade = 0; // waking is white, never the dark of a real fall
+  veil.update(xr.active ? 0 : flow.veil, flow.state === 'dream' && !xr.active);
   overlay.update(comfort.vignette, comfort.fade);
   rig.update(dt, renderPos, s.forward, gs.normal, travel, s.edgeAngle);
   rig.applyFlip(s.flipAngle);
@@ -417,11 +462,13 @@ function renderFrame(alpha: number): void {
   else renderer.render(scene, camera);
   telemetry.frame(dt);
 
-  if (runOver && autopilotMode && now - runOverAt > 1500) startRun();
+  if (runOver && autopilotMode && now - runOverAt > 1500) flow.restart();
   // Back on the board at once: no need to wait for the slide or the card.
-  if ((runOver || s.crashed) && (desktop.isDown('KeyR') || desktop.isDown('Enter'))) startRun();
+  if ((runOver || s.crashed) && (desktop.isDown('KeyR') || desktop.isDown('Enter'))) flow.restart();
+  // A dream already seen can be left early.
+  if (flow.state === 'dream' && dreamPolicy.canSkip && (desktop.isDown('Enter') || desktop.isDown('Escape'))) flow.skip();
   // No keyboard in the headset: a raised hand, a pinch or a trigger on the result card.
-  if (xr.takeRestart()) { startRun(); comfort.blink(); }
+  if (xr.takeRestart() && flow.restart()) comfort.blink();
 }
 
 // Debug handle for scripted ride checks (?debug only).
@@ -458,7 +505,7 @@ telemetry.watch('vignette', () => Math.round(comfort.vignette * 100) / 100);
 telemetry.watch('air', () => (physics.state.rail ? 'rail' : physics.state.grounded ? 'ground' : 'air'));
 
 applyView();
-startRun();
+beginSitting();
 let lastXRT = -1;
 renderer.setAnimationLoop((t, frame) => {
   if (frame && xr.active) {
@@ -476,4 +523,4 @@ addEventListener('resize', () => {
 });
 
 // Debug handle for automated screenshots / soak checks.
-(window as unknown as { __game: unknown }).__game = { physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
