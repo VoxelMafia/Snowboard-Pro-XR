@@ -13,12 +13,18 @@ export class SnowSpray {
   private readonly size: Float32Array;
   private readonly posAttr: THREE.BufferAttribute;
   private readonly lifeAttr: THREE.BufferAttribute;
+  private readonly sizeAttr: THREE.BufferAttribute;
   private next = 0;
   private carry = 0;
   private plowCarry = 0;
   private bowCarry = 0;
+  /** A small pool (Quest) throws fewer, larger puffs so the wall keeps its size without running out of sprites. */
+  private readonly rate: number;
+  private readonly grain: number;
 
   constructor(scene: THREE.Scene, private readonly cap: number) {
+    this.rate = cap < 1000 ? 0.4 : 1;
+    this.grain = cap < 1000 ? 1.5 : 1;
     this.pos = new Float32Array(cap * 3);
     this.vel = new Float32Array(cap * 3);
     this.life = new Float32Array(cap);
@@ -28,33 +34,42 @@ export class SnowSpray {
     this.lifeAttr = new THREE.BufferAttribute(this.life, 1).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.posAttr);
     g.setAttribute('aLife', this.lifeAttr);
-    g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
+    // Sizes are set at spawn: without re-uploading them every sprite stays at the 1 px minimum.
+    this.sizeAttr = new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('aSize', this.sizeAttr);
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uSunDir: { value: SUN_DIR } },
+      uniforms: { uSunDir: { value: SUN_DIR }, uMaxPx: { value: cap < 1000 ? 84 : 200 } },
       vertexShader: /* glsl */ `
         attribute float aLife, aSize;
         uniform vec3 uSunDir;
+        uniform float uMaxPx;
         varying float vA;
         varying vec3 vTint;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
           float grow = 1.0 + (1.0 - aLife) * 3.4;
-          gl_PointSize = aLife > 0.0 ? clamp(aSize * grow * projectionMatrix[1][1] * 300.0 / max(-mv.z, 0.1), 1.0, 64.0) : 0.0;
-          vA = aLife * aLife;
+          gl_PointSize = aLife > 0.0 ? clamp(aSize * grow * projectionMatrix[1][1] * 300.0 / max(-mv.z, 0.1), 1.0, uMaxPx) : 0.0;
+          // Dense and bright when thrown, thinning out as the cloud hangs and drifts.
+          vA = aLife * (0.35 + 0.65 * aLife);
           float back = pow(max(dot(normalize(position - cameraPosition), uSunDir), 0.0), 4.0);
-          vTint = mix(vec3(0.78, 0.85, 0.97), vec3(2.3, 1.75, 1.15), back); // backlit clouds glow gold (and feed the bloom) // cool shaded puffs read against sunlit snow
+          // Sunlit powder is brilliant white; looking into the sun the cloud glows gold (and feeds the bloom).
+          vTint = mix(vec3(1.0), vec3(2.3, 1.75, 1.15), back);
         }`,
       fragmentShader: /* glsl */ `
         varying float vA;
         varying vec3 vTint;
         void main() {
-          float r = length(gl_PointCoord - 0.5);
-          float a = smoothstep(0.5, 0.05, r) * vA * 0.85;
+          vec2 q = gl_PointCoord - 0.5;
+          float r = length(q);
+          float a = smoothstep(0.5, 0.08, r) * vA * 0.9;
           if (a < 0.01) discard;
-          gl_FragColor = vec4(vTint, a);
+          // Each puff is lit from above and falls into cool blue shade underneath, so a wall of
+          // them reads as a billowing volume against sunlit snow instead of a flat white smear.
+          vec3 shade = mix(vec3(0.66, 0.76, 0.93), vec3(1.0), smoothstep(0.28, -0.22, q.y + r * 0.35));
+          gl_FragColor = vec4(vTint * shade, a);
         }`,
     });
     this.points = new THREE.Points(g, mat);
@@ -80,18 +95,22 @@ export class SnowSpray {
    */
   carve(at: THREE.Vector3, out: THREE.Vector3, fwd: THREE.Vector3, speed: number, strength: number, dt: number, powder = 0, slip = 0): void {
     const skid = Math.min(1, Math.max(0, slip));
-    this.carry += strength * (340 + powder * 620 + skid * 280) * dt;
+    // Deep snow: the edge does not cut a thin sheet, it throws a wall. The whole buried edge lifts
+    // a tall, wide curtain of powder that hangs in the air behind the turn.
+    const wall = Math.max(0, (powder - 0.3) / 0.7) * strength;
+    this.carry += strength * (340 + powder * 620 + skid * 280 + wall * 900) * this.rate * dt;
     while (this.carry >= 1) {
       this.carry -= 1;
-      // Rail carve concentrates behind center (-0.75..-0.15); brake skid spans the full effective edge (-0.65..+0.65).
-      const along = skid > 0.35 ? (Math.random() - 0.5) * 1.3 : -0.76 + Math.random() * 0.65;
-      const s = 1.6 + Math.random() * (2.6 + powder * 2.1 + skid * 1.8) + speed * (0.13 + skid * 0.08);
-      const vy = (1.1 + skid * 0.9) + Math.random() * (2.2 + skid * 1.4) * strength;
+      // Rail carve concentrates behind center (-0.75..-0.15); a brake skid or a powder wall spans the full effective edge.
+      const along = skid > 0.35 || Math.random() < wall ? (Math.random() - 0.5) * 1.4 : -0.76 + Math.random() * 0.65;
+      const big = Math.random() < wall * 0.75;
+      const s = 1.6 + Math.random() * (2.6 + powder * 2.1 + skid * 1.8) + speed * (0.13 + skid * 0.08) + (big ? 1.5 + Math.random() * 3.5 : 0);
+      const vy = (1.1 + skid * 0.9) + Math.random() * (2.2 + skid * 1.4) * strength + (big ? 2.5 + Math.random() * 6.5 + speed * 0.1 : 0);
       const carryFwd = speed * (0.35 - skid * 0.15);
       this.spawn(
         at.x + fwd.x * along, at.y + 0.05, at.z + fwd.z * along,
         out.x * s + fwd.x * carryFwd, vy, out.z * s + fwd.z * carryFwd,
-        0.055 + Math.random() * (0.085 + powder * 0.2 + skid * 0.06),
+        (0.055 + Math.random() * (0.085 + powder * 0.2 + skid * 0.06) + (big ? 0.12 + Math.random() * 0.3 : 0)) * this.grain,
       );
     }
   }
@@ -175,5 +194,6 @@ export class SnowSpray {
     }
     this.posAttr.needsUpdate = true;
     this.lifeAttr.needsUpdate = true;
+    this.sizeAttr.needsUpdate = true;
   }
 }
