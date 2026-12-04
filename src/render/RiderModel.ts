@@ -23,6 +23,14 @@ export interface RiderPose {
   speed?: number;
   /** 0..1 how close the rider is to catching an edge: arms flail, hips and chest rock. */
   wobble?: number;
+  /** Named grab while grabbing (sets which hand goes where on the board). */
+  grabKind?: string;
+  /** Waiting on the start edge before the drop-in. */
+  holding?: boolean;
+  /** Riding switch: the rider looks over the other shoulder, toward the tail. */
+  switchStance?: boolean;
+  /** 0..1 board depth in powder: weight shifts back, knees come up. */
+  sink?: number;
   /** VR: the player's tracked body in board space; when present the avatar mirrors it. */
   track?: RiderTrack | null;
 }
@@ -55,6 +63,10 @@ export function poseFromInput(i: RiderInputState, air: boolean, out: RiderPose, 
   out.air = air;
   out.speed = speed;
   out.wobble = wobble;
+  out.grabKind = '';
+  out.holding = false;
+  out.switchStance = false;
+  out.sink = 0;
   return out;
 }
 
@@ -83,6 +95,23 @@ export function solveTwoBone(a: THREE.Vector3, t: THREE.Vector3, l1: number, l2:
   bx /= bl; by /= bl; bz /= bl;
   return out.set(a.x + ux * along + bx * h, a.y + uy * along + by * h, a.z + uz * along + bz * h);
 }
+
+/**
+ * Where each named grab puts a hand on the board: [arm (0 = nose-side/front hand, 1 = back hand),
+ * x (+toe / -heel edge), y, z (- toward nose)]. Board-frame metres.
+ */
+const GRAB_SPOTS: Record<string, readonly [number, number, number, number]> = {
+  Indy: [1, 0.16, 0.12, 0.06],
+  Mute: [0, 0.16, 0.12, -0.06],
+  Method: [0, -0.16, 0.12, -0.04],
+  Melon: [0, -0.16, 0.12, 0.02],
+  Stalefish: [1, -0.16, 0.12, 0.2],
+  Japan: [0, 0.16, 0.12, -0.36],
+  Crail: [1, 0.16, 0.12, -0.42],
+  'Roast beef': [1, -0.16, 0.12, 0.0],
+  'Nose grab': [0, 0.0, 0.14, -0.7],
+  'Tail grab': [1, 0.0, 0.14, 0.7],
+};
 
 /** Smooth bump of half-width w centred on c. */
 const bump = (x: number, c: number, w: number) => { const d = (x - c) / w; return d * d < 1 ? (1 - d * d) * (1 - d * d) : 0; };
@@ -206,6 +235,11 @@ export class RiderModel {
   private readonly sm: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
   private airBlend = 0;
   private wobble = 0;
+  private holdBlend = 0;
+  private sinkS = 0;
+  private lookSwitch = 0;
+  private kickC = 0;
+  private grabKind = '';
   private speed = 0;
   private time = 0;
   private swayX = 0; private swayVX = 0;
@@ -280,6 +314,11 @@ export class RiderModel {
     this.update(0, this.sm); // valid before the first frame
   }
 
+  /** A quick compression bob (drop-in, edge save). */
+  kick(strength = 0.6): void {
+    this.kickC = Math.max(this.kickC, strength);
+  }
+
   /** Pose the rider. dt in seconds; pose is the raw intent, smoothed here so the body has weight. */
   update(dt: number, pose: RiderPose): void {
     const k = Math.min(1, dt * 10);
@@ -309,7 +348,15 @@ export class RiderModel {
     this.pomX = Math.max(-1, Math.min(1, this.pomX + this.pomVX * dt));
 
     // Hips: lower with compression (and tuck in the air), over the toe/heel edge, toward nose/tail.
-    const crouch = Math.min(1, 0.2 + sm.compression * 0.6 + this.airBlend * 0.25 + sm.grab * 0.5);
+    this.holdBlend += ((pose.holding ? 1 : 0) - this.holdBlend) * Math.min(1, dt * 4);
+    this.sinkS += ((pose.sink ?? 0) - this.sinkS) * Math.min(1, dt * 4);
+    this.lookSwitch += ((pose.switchStance ? 1 : 0) - this.lookSwitch) * Math.min(1, dt * 5);
+    this.kickC = Math.max(0, this.kickC - dt * 2.5);
+    if (pose.grabKind) this.grabKind = pose.grabKind;
+    // Powder: sit back on the tail with knees up. Holding: a relaxed, slightly sunk ready stance.
+    sm.foreAft -= this.sinkS * 0.5 * k;
+    const crouch = Math.min(1, 0.2 + sm.compression * 0.6 + this.airBlend * 0.25 + sm.grab * 0.85
+      + this.sinkS * 0.25 + this.holdBlend * 0.12 + this.kickC * 0.5);
     const hipY = ANKLE_Y + (THIGH + SHIN) * (0.96 - crouch * 0.5);
     const w = this.wobble, wt = this.time;
     const rock = w * (Math.sin(wt * 9.5) * 0.7 + Math.sin(wt * 15.3) * 0.3);
@@ -355,9 +402,13 @@ export class RiderModel {
     }
 
     // Chest: leans forward with crouch, into the turn with edge, twisted by wind-up.
-    const lean = 0.15 + crouch * 0.35 + sm.grab * 0.6;
-    const chestYaw = pelvisYaw - sm.windup * 0.75;
-    this.e.set(sm.edge * 0.3 + rock * 0.25, chestYaw + rock * 0.15, -lean - w * 0.1, 'YXZ');
+    // Grabs fold the chest down over the board; heel-side and tail grabs reach back, so they lean less
+    // forward and twist the reaching shoulder toward the spot.
+    const spot = GRAB_SPOTS[this.grabKind] ?? GRAB_SPOTS.Mute!;
+    const heelGrab = spot[1] < -0.05 ? 1 : 0;
+    const lean = 0.15 + crouch * 0.35 + sm.grab * (0.95 - heelGrab * 0.55);
+    const chestYaw = pelvisYaw - sm.windup * 0.75 + sm.grab * (spot[3] < -0.2 ? 0.45 : spot[3] > 0.2 ? -0.45 : 0);
+    this.e.set(sm.edge * 0.3 + rock * 0.25 + sm.grab * heelGrab * (spot[0] === 0 ? -0.5 : 0.5), chestYaw + rock * 0.15, -lean - w * 0.1, 'YXZ');
     this.chestQ.setFromEuler(this.e);
     this.front.set(1, 0, 0).applyQuaternion(this.chestQ);
     this.up.set(0, 1, 0).applyQuaternion(this.chestQ);
@@ -400,7 +451,11 @@ export class RiderModel {
     // Head: on the collar, turned to look over the lead (nose-side) shoulder and down the line.
     this.head.position.copy(this.neck).addScaledVector(this.up, 0.12).addScaledVector(this.front, 0.025);
     if (track?.hasHead) this.v.copy(track.headDir).add(this.head.position);
-    else this.v.set(0.45, -0.25 - crouch * 0.1, -1).normalize().add(this.head.position);
+    else {
+      // Look down the line of travel: over the lead shoulder, or the other one when riding switch.
+      const lz = -1 + 2 * this.lookSwitch;
+      this.v.set(0.45 + 0.35 * (1 - Math.abs(lz)), -0.25 - crouch * 0.1, lz).normalize().add(this.head.position);
+    }
     faceToward(this.head, this.v);
     this.pom.position.set(this.pomX * 0.05, 0.2, -0.07 - Math.abs(this.pomX) * 0.02);
 
@@ -424,9 +479,11 @@ export class RiderModel {
       }
       const tracked = track?.hands[i];
       if (tracked) this.hand.copy(tracked);
-      else if (i === 0 && sm.grab > 0.01) {
-        this.foot.set(0.2, ANKLE_Y, 0); // toe edge, mid-board
-        this.hand.lerp(this.foot, sm.grab);
+      else if (sm.grab > 0.01) {
+        if (spot[0] === i) {
+          this.foot.set(spot[1], spot[2], spot[3]);
+          this.hand.lerp(this.foot, sm.grab);
+        }
       }
       this.hint.copy(this.front).multiplyScalar(-0.6).addScaledVector(this.up, -0.5).addScaledVector(this.side, sgn * 0.4).normalize();
       solveTwoBone(this.sh, this.hand, UPPER_ARM, FOREARM, this.hint, this.elbow);

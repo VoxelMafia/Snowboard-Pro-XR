@@ -115,4 +115,22 @@ export class FirstPersonRig {
     this.leftHand.position.y = -0.3 + this.sway * 0.12;
     this.rightHand.position.y = -0.27 - this.sway * 0.12;
   }
+
+  /**
+   * Pitch the board (and the rider on it) about the board's toe axis for flips, pivoting at the
+   * rider's centre of mass so a backflip rotates around the hips, not the base. + = backflip.
+   */
+  applyFlip(angle: number, pivotHeight = 0.9): void {
+    if (angle === 0) return;
+    this.flipQ.setFromAxisAngle(this.flipAxis, angle);
+    this.flipP.set(0, pivotHeight, 0).applyQuaternion(this.board.quaternion); // pivot before
+    this.board.position.add(this.flipP);
+    this.board.quaternion.multiply(this.flipQ);
+    this.flipP.set(0, pivotHeight, 0).applyQuaternion(this.board.quaternion); // pivot after
+    this.board.position.sub(this.flipP);
+  }
+
+  private readonly flipQ = new THREE.Quaternion();
+  private readonly flipP = new THREE.Vector3();
+  private readonly flipAxis = new THREE.Vector3(1, 0, 0);
 }

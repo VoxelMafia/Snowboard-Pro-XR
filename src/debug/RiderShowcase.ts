@@ -6,7 +6,7 @@ import { RiderModel, type RiderPose } from '../render/RiderModel';
 
 /**
  * Dev page (rider.html): the third-person rider and board on snow under the game's lighting.
- * ?pose=stand|toe|heel|crouch|grab|air|windup|cycle  ?yaw=rad  ?dist=m  ?board (board only, close)
+ * ?pose=stand|toe|heel|crouch|grab|air|windup|wobble|cycle  &grab=Indy|Method|...  &switch  &sink=0..1  ?yaw=rad  ?dist=m  ?board (board only, close)
  */
 const params = new URLSearchParams(location.search);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -57,6 +57,9 @@ renderer.setAnimationLoop(() => {
   Object.assign(pose, { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false, wobble: 0 });
   if (which === 'cycle') { pose.edge = Math.sin(t * 1.3); pose.compression = 0.3 + 0.3 * Math.sin(t * 2.1); }
   else Object.assign(pose, POSES[which] ?? {});
+  pose.grabKind = params.get('grab') ?? '';
+  pose.switchStance = params.has('switch');
+  pose.sink = Number(params.get('sink') ?? 0);
   rider.update(dt, pose);
   env.update(camera.position, controls.target);
   renderer.render(scene, camera);
