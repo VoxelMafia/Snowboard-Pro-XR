@@ -3,6 +3,7 @@ import type { RiderInputState } from '../physics/Biomechanics';
 import { fabric } from './Fabric';
 import { ellipse, Loft, profile } from './Loft';
 import { mergeByMaterial } from './MergeStatic';
+import { MeshBatch } from './MeshBatch';
 
 /** Pose drivers, all source-agnostic: the same numbers come from keyboard, autopilot or tracked body. */
 export interface RiderPose {
@@ -180,6 +181,7 @@ export class RiderModel {
   private readonly head: THREE.Group;
   private readonly pom: THREE.Mesh;
   private readonly mitts: THREE.Group[] = [];
+  private readonly batch: MeshBatch;
   private readonly sm: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
   private airBlend = 0;
   private wobble = 0;
@@ -247,6 +249,13 @@ export class RiderModel {
     this.head.scale.setScalar(1.1);
     this.pom = h.pom;
     this.root.add(this.torso.mesh, this.seat, this.hood, this.head);
+    // One draw (and one shadow draw) for the whole rider: every part is baked into a vertex-coloured
+    // batch each frame; the parts themselves are only used for posing.
+    const parts: THREE.Mesh[] = [];
+    this.root.traverse((o) => { if (o instanceof THREE.Mesh) parts.push(o); });
+    const cloth = fabric({ color: 0xffffff, vertexColors: true, sheenColor: 0xffe8c0, repeat: [3, 5], snow: 0.35, side: THREE.DoubleSide });
+    this.batch = new MeshBatch(this.root, parts, cloth);
+    this.batch.mesh.receiveShadow = false; // casts only: low-sun self-shadow streaks read as dirt on cloth
     this.update(0, this.sm); // valid before the first frame
   }
 
@@ -411,5 +420,6 @@ export class RiderModel {
       faceToward(mitt, this.v.add(mitt.position));
       mitt.rotateZ(sgn * -1.2);
     }
+    this.batch?.update();
   }
 }

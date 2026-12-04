@@ -64,6 +64,8 @@ export interface FabricOptions {
   /** 0..1 snow dusting on upward-facing cloth. */
   snow?: number;
   side?: THREE.Side;
+  /** Take the base colour from the geometry's vertex colours (batched meshes). */
+  vertexColors?: boolean;
 }
 
 /**
@@ -79,6 +81,7 @@ export function fabric(o: FabricOptions): THREE.MeshPhysicalMaterial {
     sheenRoughness: 0.55,
     sheenColor: new THREE.Color(o.sheenColor ?? 0xfff1d6),
     side: o.side ?? THREE.FrontSide,
+    vertexColors: o.vertexColors ?? false,
   });
   // Open cloth tubes are double-sided; casting shadows from back faces avoids self-shadow acne.
   m.shadowSide = THREE.BackSide;

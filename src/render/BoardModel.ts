@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { fabric } from './Fabric';
 import { ellipse, Loft, profile } from './Loft';
-import { mergeByMaterial } from './MergeStatic';
+import { MeshBatch } from './MeshBatch';
 
 const hasDOM = typeof document !== 'undefined';
 
@@ -79,25 +79,6 @@ function topsheetTexture(): THREE.Texture | null {
   return t;
 }
 
-function baseTexture(): THREE.Texture | null {
-  if (!hasDOM) return null;
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 96;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#101317';
-  g.fillRect(0, 0, 512, 96);
-  // Sintered-base sheen streaks and a die-cut stripe.
-  for (let i = 0; i < 300; i++) {
-    g.fillStyle = `rgba(255,255,255,${0.02 + Math.random() * 0.03})`;
-    g.fillRect(Math.random() * 512, Math.random() * 96, 30 + Math.random() * 80, 1);
-  }
-  g.fillStyle = '#c9772f';
-  g.fillRect(0, 40, 512, 16);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
 /** Outline in (x = along the board, y = across) with a radial sidecut and elliptical tips. */
 function boardShape(): THREE.Shape {
   const half = BOARD_LENGTH / 2;
@@ -121,7 +102,8 @@ function boardShape(): THREE.Shape {
 }
 
 /** Deck lies in board space: length along z (nose = -z), width along x, top at y = THICK. */
-function makeDeck(): THREE.Mesh {
+/** Topsheet (textured, own draw) plus base and edge meshes (batched with the hardware). */
+function makeDeck(): { top: THREE.Mesh; base: THREE.Mesh; edge: THREE.Mesh } {
   const geo = new THREE.ExtrudeGeometry(boardShape(), {
     depth: THICK, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.0025, bevelSegments: 2, curveSegments: 4, steps: 1,
   });
@@ -154,7 +136,6 @@ function makeDeck(): THREE.Mesh {
   const top = new THREE.MeshPhysicalMaterial({ map: topsheetTexture(), roughness: 0.32, clearcoat: 0.7, clearcoatRoughness: 0.2 });
   const side = new THREE.MeshStandardMaterial({ color: 0xbfc4c9, metalness: 0.85, roughness: 0.3 }); // steel edge + sidewall
   // ExtrudeGeometry groups: 0 = caps (top and base), 1 = sides.
-  const deck = new THREE.Mesh(geo, [top, side]);
   // Base gets its own material: split the caps by facing.
   const idx = geo.index!;
   const n = geo.getAttribute('normal');
@@ -166,16 +147,19 @@ function makeDeck(): THREE.Mesh {
   }
   const rest: number[] = [];
   for (const g of geo.groups.slice(1)) for (let i = g.start; i < g.start + g.count; i++) rest.push(idx.getX(i));
-  geo.setIndex([...topIdx, ...baseIdx, ...rest]);
-  geo.clearGroups();
-  geo.addGroup(0, topIdx.length, 0);
-  geo.addGroup(topIdx.length, baseIdx.length, 2);
-  geo.addGroup(topIdx.length + baseIdx.length, rest.length, 1);
-  const base = new THREE.MeshStandardMaterial({ map: baseTexture(), roughness: 0.25, metalness: 0.1 });
-  deck.material = [top, side, base];
-  deck.castShadow = true;
-  deck.receiveShadow = true;
-  return deck;
+  const part = (ids: number[], mat: THREE.Material): THREE.Mesh => {
+    const g = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv']) g.setAttribute(name, geo.getAttribute(name));
+    g.setIndex(ids);
+    const m = new THREE.Mesh(g, mat);
+    m.castShadow = m.receiveShadow = true;
+    return m;
+  };
+  return {
+    top: part(topIdx, top),
+    base: part(baseIdx, new THREE.MeshStandardMaterial({ color: 0x14171b })),
+    edge: part(rest, side),
+  };
 }
 
 // Boot cross-sections along its centre line: shaft top, ankle, instep, toe box, toe tip.
@@ -249,20 +233,29 @@ function makeBinding(mats: { plate: THREE.Material; strap: THREE.Material; buckl
  */
 export function makeBoardModel(): THREE.Group {
   const board = new THREE.Group();
-  board.add(makeDeck());
+  const deck = makeDeck();
+  board.add(deck.top);
+  // Everything except the textured topsheet is baked into one vertex-coloured draw.
+  const hardware = new THREE.Group();
+  hardware.add(deck.base, deck.edge);
   const mats = {
-    plate: new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.45, metalness: 0.1, side: THREE.DoubleSide }),
-    strap: fabric({ color: 0x232830, sheenColor: 0x8a96a8, repeat: [4, 1], snow: 0.3 }),
-    buckle: new THREE.MeshStandardMaterial({ color: 0xc9cdd2, roughness: 0.25, metalness: 0.9 }),
-    boot: fabric({ color: 0x6a4a30, sheenColor: 0xd8b48a, roughness: 0.7, repeat: [2, 2], normalScale: 0.4, snow: 0.35 }),
-    sole: new THREE.MeshStandardMaterial({ color: 0x24211f, roughness: 0.9 }),
-    lace: new THREE.MeshStandardMaterial({ color: 0xd9542c, roughness: 0.8 }),
+    plate: new THREE.MeshStandardMaterial({ color: 0x1a1c20 }),
+    strap: new THREE.MeshStandardMaterial({ color: 0x232830 }),
+    buckle: new THREE.MeshStandardMaterial({ color: 0xc9cdd2 }),
+    boot: new THREE.MeshStandardMaterial({ color: 0x6a4a30 }),
+    sole: new THREE.MeshStandardMaterial({ color: 0x24211f }),
+    lace: new THREE.MeshStandardMaterial({ color: 0xd9542c }),
   };
   for (const [z, ang] of [[-STANCE_HALF, ANGLE_FRONT], [STANCE_HALF, ANGLE_BACK]] as const) {
     const b = makeBinding(mats);
     b.position.set(0, 0, z);
     b.rotation.y = ang;
-    board.add(mergeByMaterial(b));
+    hardware.add(b);
   }
+  board.add(hardware);
+  const meshes: THREE.Mesh[] = [];
+  hardware.traverse((o) => { if (o instanceof THREE.Mesh) meshes.push(o); });
+  const mat = fabric({ color: 0xffffff, vertexColors: true, roughness: 0.6, sheen: 0.25, repeat: [2, 2], normalScale: 0.25, snow: 0.3, side: THREE.DoubleSide });
+  new MeshBatch(hardware, meshes, mat).update();
   return board;
 }
