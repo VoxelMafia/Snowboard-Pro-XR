@@ -285,15 +285,6 @@ export class TerrainRenderer {
       // Snow can't hold on faces steeper than ~40 degrees: cliffs, rock bands and couloir walls show rock.
       const ny = nrm.getY(k);
       const rock = Math.min(1, Math.max(0, (0.8 - ny) / 0.12));
-      // Frost-shattered boulders and outcrops sitting on the rock faces, sunk into the slope.
-      if (rock > 0.35 && slot.rockN < ROCK_CAP && (hash2(index * 7919 + li, k) & 7) === 0) {
-        const h = hash2(k, index ^ 0x5bd1);
-        const sc = 0.8 + ((h & 255) / 255) * 2.2;
-        this.v.set(slot.pos[k * 3]!, slot.pos[k * 3 + 1]! - sc * 0.35, slot.pos[k * 3 + 2]!);
-        this.q.setFromAxisAngle(this.up, ((h >>> 8) & 255) * 0.0246);
-        this.sc.set(sc * (0.8 + ((h >>> 16) & 63) / 120), sc * (0.6 + ((h >>> 22) & 63) / 150), sc);
-        this.m4.compose(this.v, this.q, this.sc).toArray(slot.rockMats, slot.rockN++ * 16);
-      }
       if (rock > 0) {
         const rk = rock * rock * (3 - 2 * rock);
         col[k * 3] = col[k * 3]! + (0.27 - col[k * 3]!) * rk;
@@ -306,8 +297,32 @@ export class TerrainRenderer {
     slot.index = index;
     slot.li = li;
     slot.mesh.visible = true;
+    this.placeRocks(slot, index, l0); // before placeTrees, which packs trees and rocks
     this.placeTrees(this.slots.indexOf(slot), index, l0);
     this.rebuilds++;
+  }
+
+  /** Boulders on this tile's rock faces: the same list physics collides with (FeaturePlacer.rocks). */
+  private placeRocks(slot: Slot, tile: number, l0: number): void {
+    slot.rockN = 0;
+    const fp = this.features;
+    if (!fp) return;
+    const s0 = tile * this.tileLength, s1 = s0 + this.tileLength, l1 = l0 + this.tileWidth;
+    const cl = this.gen.chunkLength;
+    for (let c = Math.floor(s0 / cl); c < Math.ceil(s1 / cl); c++) {
+      for (let b = fp.bandOf(l0); b <= fp.bandOf(l1); b++) {
+        const list = fp.rocks(c, b);
+        for (let i = 0; i < list.length && slot.rockN < ROCK_CAP; i++) {
+          const r = list[i]!;
+          if (r.s < s0 || r.s >= s1 || r.l < l0 || r.l >= l1) continue;
+          this.gen.spline.toWorldXZ(r.s, r.l, this.w);
+          this.v.set(this.w[0]! - this.origin.x, this.visualHeight(r.s, r.l) - r.scale * 0.35 - this.origin.y - this.yBias, this.w[1]! - this.origin.z);
+          this.q.setFromAxisAngle(this.up, r.yaw);
+          this.sc.set(r.sx, r.sy, r.scale);
+          this.m4.compose(this.v, this.q, this.sc).toArray(slot.rockMats, slot.rockN++ * 16);
+        }
+      }
+    }
   }
 
   private placeTrees(slotIdx: number, chunk: number, l0: number): void {

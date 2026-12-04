@@ -66,6 +66,19 @@ const LIFT_PERIOD = 1500;
 const LIFT_SPAN = 1150;
 const TOWER_GAP = 70;
 
+/** A boulder or outcrop on a rock face; solid (the rider can hit it). */
+export interface Rock {
+  s: number;
+  l: number;
+  /** Size, metres (boulder radius ~ scale); `sx`/`sy` stretch it, `yaw` turns it. */
+  scale: number;
+  sx: number;
+  sy: number;
+  yaw: number;
+  /** Collision radius at board height, metres. */
+  r: number;
+}
+
 /** A tree trunk the rider can hit. */
 export interface Tree {
   s: number;
@@ -892,6 +905,45 @@ export class FeaturePlacer implements RailProvider {
     return list;
   }
 
+  // --- Rocks (obstacles) ---------------------------------------------------------------------
+
+  private readonly rockCache = new Map<number, Rock[]>();
+  private readonly rn = new Vector3();
+
+  /**
+   * Boulders and outcrops for terrain row c (one chunk length along the fall line) of band b: frost-shattered rock sits where the slope is
+   * too steep to hold snow (steeper than ~40 degrees: cliff faces, rock bands, couloir walls,
+   * ridge flanks). Shared by the renderer and the collision test, so what you see is what you hit.
+   * Needs the terrain attached (via decorate); returns nothing before that.
+   */
+  rocks(c: number, b = 0): readonly Rock[] {
+    const t = this.terrain;
+    if (!t) return [];
+    const key = FeaturePlacer.key(c, b);
+    let list = this.rockCache.get(key);
+    if (list) return list;
+    list = [];
+    if (c >= 0) {
+      const s0 = c * t.chunkLength, bl0 = b * BAND - BAND / 2, cell = 2;
+      for (let s = s0 + 1; s < s0 + t.chunkLength; s += cell) {
+        for (let l = bl0; l < bl0 + BAND; l += cell) {
+          const h = hash2(this.seed ^ 0x40c7, Math.round(s) * 8191 + Math.round(l + 100000));
+          if ((h & 7) !== 0) continue;
+          // Pistes are cleared of rock, and builds keep their footprints clean.
+          if (Math.abs(l - this.corridorCenter(s, b)) < this.corridorHalf(s) + 6 || this.inLiftLine(s, l)) continue;
+          const ny = t.normalLocal(s, l, this.rn).y;
+          if (ny > 0.758) continue; // snow holds: no exposed rock
+          const scale = 0.8 + ((h >>> 3) & 255) / 255 * 2.2;
+          const sx = scale * (0.8 + ((h >>> 11) & 63) / 120), sy = scale * (0.6 + ((h >>> 17) & 63) / 150);
+          list.push({ s, l, scale, sx, sy, yaw: ((h >>> 23) & 255) * 0.0246, r: 0.75 * Math.max(sx, scale) });
+        }
+      }
+    }
+    if (this.rockCache.size > 512) this.rockCache.delete(this.rockCache.keys().next().value!);
+    this.rockCache.set(key, list);
+    return list;
+  }
+
   // --- Trees (obstacles) ---------------------------------------------------------------------
 
   /** Trees in section k of band b: dense in glades, scattered in freeride, none on the groomer. */
@@ -954,6 +1006,19 @@ export class FeaturePlacer implements RailProvider {
         const p = props[i]!;
         if (p.r === 0) continue;
         const ds = p.s - s, dl = p.l - l, rr = p.r + radius;
+        if (ds * ds + dl * dl < rr * rr) return true;
+      }
+    }
+    // Rocks: rows around the rider only (each row is one terrain chunk long).
+    const cl = this.terrain ? this.terrain.chunkLength : 32;
+    const c = Math.floor(s / cl);
+    for (let q = c - 1; q <= c + 1; q++) for (let b = b0; b <= b1; b++) {
+      const rocks = this.rocks(q, b);
+      for (let i = 0; i < rocks.length; i++) {
+        const r = rocks[i]!;
+        const ds = r.s - s;
+        if (ds > 6 || ds < -6) continue;
+        const dl = r.l - l, rr = r.r + radius;
         if (ds * ds + dl * dl < rr * rr) return true;
       }
     }

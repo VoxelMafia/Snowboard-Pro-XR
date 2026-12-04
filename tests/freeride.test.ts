@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../src/core/EventBus';
 import { createInput } from '../src/physics/Biomechanics';
@@ -359,5 +360,20 @@ describe('routes and deep powder', () => {
     }
     expect(gully / ng).toBeGreaterThan(1.0);
     expect(gully / ng).toBeGreaterThan((crest / nc) * 2);
+  });
+});
+
+describe('rocks are solid', () => {
+  it('boulders sit on faces too steep for snow, and hitting one bails', () => {
+    const { fp, spline, terrain } = world(13);
+    const all = [] as ReturnType<typeof fp.rocks>[number][];
+    for (let c = 10; c < 300 && all.length < 20; c++) for (const b of [-1, 0, 1]) all.push(...fp.rocks(c, b));
+    expect(all.length).toBeGreaterThan(5);
+    const n = new Vector3();
+    for (const r of all.slice(0, 20)) expect(terrain.normalLocal(r.s, r.l, n).y).toBeLessThan(0.76);
+    const r = all[0]!;
+    const w = new Float64Array(2);
+    spline.toWorldXZ(r.s, r.l, w);
+    expect(fp.hitObstacle(w[0]!, w[1]!, 0.3)).toBe(true);
   });
 });

@@ -62,6 +62,6 @@ describe('5-minute headless soak', () => {
     // catches regressions without pretending it rides clean.
     expect(bails.length).toBeLessThanOrEqual(30);
     expect(maxLat).toBeLessThan(400); // the mountain is endless sideways; the autopilot may switch to a neighbouring band's groomer
-    expect(maxChunks).toBeLessThan(8);
+    expect(maxChunks).toBeLessThan(12); // rock collision reads the terrain row ahead and the neighbouring band
   });
 });
