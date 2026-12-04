@@ -100,6 +100,28 @@ describe('body pose mapping (shadow snowboarding)', () => {
     expect(bi.jumping).toBe(true);
     expect(jumpPops).toBe(0);
   });
+
+  it('head steering is neutral after calibration and carves toward the direction the rider looks', () => {
+    const bi = new BodyInput();
+    bi.stance = st;
+    const yaw = (a: number) => {
+      bi.body.head.fx = -Math.sin(a);
+      bi.body.head.fz = -Math.cos(a);
+    };
+    yaw(0);
+    // Board travel is 90 degrees to the calibrated sideways stance; it must still be neutral.
+    bi.calibrateSteering(Math.PI / 2);
+    for (let i = 0; i < 30; i++) bi.onFrame(1 / 90, Math.PI / 2);
+    expect(bi.latest.edge).toBeCloseTo(0, 3);
+
+    yaw(25 * Math.PI / 180);
+    for (let i = 0; i < 60; i++) bi.onFrame(1 / 90, Math.PI / 2);
+    expect(bi.latest.edge).toBeLessThan(-0.2); // positive yaw is left; toe/edge sign turns travel left
+
+    yaw(0);
+    for (let i = 0; i < 90; i++) bi.onFrame(1 / 90, Math.PI / 2);
+    expect(bi.latest.edge).toBeCloseTo(0, 2);
+  });
 });
 
 describe('comfort', () => {

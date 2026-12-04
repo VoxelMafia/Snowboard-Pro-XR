@@ -153,7 +153,6 @@ export class XRMode {
         this.input.useHips = !FORCE_HEAD && this.hipFrames > this.holdFrames * 0.8;
         if (!this.input.useHips) st.hipHeight = st.headHeight * 0.53;
         this.input.stance = st;
-        this.input.calibrateSteering();
         this.countdown = 3;
         this.phase = 'countdown';
         this.panel.show('Starting in 3', 'After the countdown, look toward the line you want to ride.');
@@ -165,6 +164,9 @@ export class XRMode {
       if (this.countdown > 0) {
         this.panel.show(`Starting in ${Math.ceil(this.countdown)}`, 'Look toward the line you want to ride.');
       } else {
+        // The calibrated stance is sideways to the board. Record the actual local travel heading
+        // after the countdown so neutral gaze never starts with a permanent edge command.
+        this.input.calibrateSteering(travelYaw - this.rig.dolly.rotation.y);
         this.phase = 'riding';
         this.panel.hide();
         this.onReady();

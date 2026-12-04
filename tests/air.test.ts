@@ -4,6 +4,7 @@ import { createInput } from '../src/physics/Biomechanics';
 import { makeRail, StaticRails } from '../src/physics/Rails';
 import { DEFAULT_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { FeaturePlacer, type Feature } from '../src/terrain/FeaturePlacer';
+import type { Ground } from '../src/terrain/Ground';
 import { InclinedPlane, ProfileGround, run, v3 } from './helpers';
 
 const DT = 1 / 120;
@@ -25,7 +26,7 @@ function kickerWorld(height = 2.5, at = 20) {
   return { f, placer, ground };
 }
 
-function rider(ground: ProfileGround | InclinedPlane, speed: number) {
+function rider(ground: Ground, speed: number) {
   const bus = new EventBus();
   const lands: LandingEvent[] = [];
   const takeoffs: boolean[] = [];
@@ -39,6 +40,31 @@ function rider(ground: ProfileGround | InclinedPlane, speed: number) {
 }
 
 describe('jumps: lip take-off and landing anatomy', () => {
+  it('knee-deep powder absorbs a slightly crossed-up high-jump landing that hardpack rejects', () => {
+    const lands = (surface: 'powder' | 'groomer') => {
+      const base = new InclinedPlane(0);
+      const ground = {
+        sample(x: number, z: number, out: Parameters<typeof base.sample>[2]) {
+          base.sample(x, z, out);
+          out.surface = surface;
+          out.depth = surface === 'powder' ? 0.65 : 0.04;
+          return out;
+        },
+      };
+      const r = rider(ground, 10);
+      const angle = 56 * DEG;
+      r.p.state.grounded = false;
+      r.p.state.airTime = 0.9;
+      r.p.state.position.y = 0.01;
+      r.p.state.velocity.set(0, -6, -10);
+      r.p.state.forward.set(Math.sin(angle), 0, -Math.cos(angle));
+      run(r.p, r.input, 2);
+      return r.lands[0]?.grade ?? 'no landing';
+    };
+    expect(lands('groomer')).toBe('bail');
+    expect(lands('powder')).toBe('sketchy');
+  });
+
   it('rolling off a tabletop lip launches the rider, who lands cleanly past the knuckle', () => {
     const { f, placer, ground } = kickerWorld();
     const r = rider(ground, 13);

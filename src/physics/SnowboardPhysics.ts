@@ -784,7 +784,9 @@ export class SnowboardPhysics {
     const vy = s.velocity.y;
     // Time to fall h under gravity from vertical speed vy.
     const tHit = (vy + Math.sqrt(vy * vy + 2 * c.gravity * Math.max(0, h))) / c.gravity;
-    if (tHit > c.landingAssistWindow) return;
+    const powderDepth = this.gs.surface === 'powder' ? Math.min(1, (this.gs.depth ?? 0) / 0.65) : 0;
+    const assistWindow = c.landingAssistWindow + powderDepth * 0.12;
+    if (tHit > assistWindow) return;
     const fh = Math.hypot(s.forward.x, s.forward.z);
     if (fh < 1e-3) return;
     const dot = (s.forward.x * s.velocity.x + s.forward.z * s.velocity.z) / (fh * vh);
@@ -796,9 +798,10 @@ export class SnowboardPhysics {
     if (Math.abs(ang) > 55 * DEG) return; // too far round: no rescue
     // Spinning against the correction: stop helping so it can't fight a deliberate rotation mid-spin.
     if (this.spinRate * ang < 0 && Math.abs(this.spinRate) > 3) return;
-    // Keep only a light last-moment correction. Strong auto-squaring feels motorized;
-    // real riders spot the landing and make the rotation themselves.
-    const turn = Math.sign(ang) * Math.min(Math.abs(ang), Math.min(c.landingAssistRate, 1.25) * dt);
+    // Keep correction subtle on hardpack and a little stronger in deep powder, where a slightly
+    // late landing is absorbed. The rider still controls the spin; powder only softens the save.
+    const assistRate = Math.min(c.landingAssistRate, 1.25 + powderDepth * 1.35);
+    const turn = Math.sign(ang) * Math.min(Math.abs(ang), assistRate * dt);
     s.forward.applyAxisAngle(this.up, turn);
     s.spinAngle += turn;
   }
@@ -879,6 +882,7 @@ export class SnowboardPhysics {
     e.grabTweak = this.grabTweak;
     const flipLeft = s.flipAngle - Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI;
     const flipOff = Math.abs(flipLeft);
+    const powderDepth = this.gs.surface === 'powder' ? Math.min(1, (this.gs.depth ?? 0) / 0.65) : 0;
     // Where the weight comes down along the board: the hips' shift plus whatever flip is left over
     // (short of a backflip = on the tail). In the travel frame: + = on the leading end.
     const weight = ((this.body.fore / this.body.cfg.foreRange) * 0.6 - Math.sin(flipLeft) * 1.3) * (s.forward.dot(s.velocity) < 0 ? -1 : 1);
@@ -894,7 +898,7 @@ export class SnowboardPhysics {
     else if (flipOff > c.flipLandTolerance) reason = 'overFlipped';
     // A short hop that comes down crossed up skids out (sketchy) instead of slamming.
     // Well short of the rotation slams; a little short (within 12 deg of the limit) is a stumble to ride out.
-    else if (misalign > c.bailMisalign + 12 * DEG && !(air < 0.3 && misalign < 70 * DEG)) reason = 'underRotated';
+    else if (misalign > c.bailMisalign + (12 + powderDepth * 10) * DEG && !(air < 0.3 && misalign < 70 * DEG)) reason = 'underRotated';
     // Weight right off the end of the board on a real landing: looped out or over the nose.
     else if (Math.abs(weight) > 1.25 && impact > 2.5 && this.gs.surface !== 'powder') reason = 'balance';
     else if (impact > c.bailImpact * (this.gs.surface === 'powder' ? 1.5 : 1) * (1 + c.absorbGain * Math.max(0, Math.min(1, input.compression)))) reason = 'impact';
@@ -905,7 +909,7 @@ export class SnowboardPhysics {
       return;
     }
     const offCentre = Math.abs(weight) > 0.5;
-    e.grade = impact > c.stompImpact || misalign > c.stompMisalign || offCentre ? 'sketchy' : 'stomp';
+    e.grade = impact > c.stompImpact || misalign > c.stompMisalign + powderDepth * 8 * DEG || offCentre ? 'sketchy' : 'stomp';
     // Sketchy scrubs speed; landing on the tail alone squirts the board out ahead instead.
     if (e.grade === 'sketchy' && !(offCentre && weight < 0 && impact <= c.stompImpact && misalign <= c.stompMisalign)) s.velocity.multiplyScalar(0.85);
     this.body.land(impact, input.assist);

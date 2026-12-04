@@ -28,6 +28,8 @@ export class BodyInput implements InputSource {
   autoGrab = false;
   private crouchWindow = 0;
   private headSteer = 0;
+  /** Head-to-travel yaw at the end of calibration; removes the sideways snowboard stance offset. */
+  private neutralGazeError = 0;
   /** Desired gaze error that requests a full carve. */
   headFullTurn = 40 * Math.PI / 180;
   /**
@@ -42,8 +44,9 @@ export class BodyInput implements InputSource {
   get headSteerAmount(): number { return this.headSteer; }
 
   /** Retained as a calibration hook for XR setup. */
-  calibrateSteering(): void {
+  calibrateSteering(travelYaw = yawOf(this.body.head.fx, this.body.head.fz)): void {
     this.headSteer = 0;
+    this.neutralGazeError = wrapAngle(yawOf(this.body.head.fx, this.body.head.fz) - travelYaw);
   }
 
   /** Call once per XR frame; travelYaw is the board's current direction across the snow. */
@@ -56,7 +59,7 @@ export class BodyInput implements InputSource {
     // calibration heading leaves a permanent edge command after a turn, so the rider keeps
     // scraping across the slope. Physics turns the travel vector opposite the edge sign; reverse
     // (switch) riding flips that relationship.
-    const error = wrapAngle(headYaw - travelYaw);
+    const error = wrapAngle(headYaw - travelYaw - this.neutralGazeError);
     const magnitude = Math.abs(error);
     const rawDemand = Math.min(1, magnitude / this.headFullTurn);
     // Ease the first part of the gaze arc into a carve, then build naturally to a full turn.
