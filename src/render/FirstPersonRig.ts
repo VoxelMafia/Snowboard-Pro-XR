@@ -145,7 +145,7 @@ export class FirstPersonRig {
   update(dt: number, pos: THREE.Vector3, forward: THREE.Vector3, normal: THREE.Vector3, travel: THREE.Vector3, edge: number): void {
     // Board: nose along forward, base on the ground normal, rolled by the edge angle.
     this.toe.crossVectors(forward, normal).normalize();
-    this.tmpUp.copy(normal).applyAxisAngle(forward, -edge);
+    this.tmpUp.copy(normal).applyAxisAngle(forward, edge); // + edge tips the base normal toward the toe (into the turn)
     this.tmpV.copy(pos).sub(forward); // lookAt target behind -> nose (-z) faces forward
     this.tmpM.lookAt(pos, this.tmpV.copy(pos).addScaledVector(forward, -1), this.tmpUp);
     this.boardQ.setFromRotationMatrix(this.tmpM);
