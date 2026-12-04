@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { RiderInputState } from '../physics/Biomechanics';
 import { fabric } from './Fabric';
-import { ellipse, Loft, profile } from './Loft';
+import { Loft, profile, superellipse } from './Loft';
 import { mergeByMaterial } from './MergeStatic';
 import { MeshBatch } from './MeshBatch';
 
@@ -92,6 +92,9 @@ const THIGH = 0.46;
 const SHIN = 0.45;
 const UPPER_ARM = 0.3;
 const FOREARM = 0.27;
+const ANKLE_X = -0.03;
+const SHOULDER_Y = 0.44;
+const SHOULDER_Z = 0.185;
 const ANKLE_Y = 0.15;
 const FOOT_Z = 0.27;
 const TAU = Math.PI * 2;
@@ -149,11 +152,16 @@ const bump = (x: number, c: number, w: number) => { const d = (x - c) / w; retur
 const abump = (a: number, c: number, w: number) => { let d = Math.abs(a - c) % TAU; if (d > Math.PI) d = TAU - d; return bump(d, 0, w); };
 
 // Cross-section profiles, keyed on the loft parameter (control points sit at t = 0, .25, .5, .75, 1).
-const LEG_R = [[0, 0.15], [0.25, 0.138], [0.5, 0.122], [0.75, 0.128], [0.9, 0.142], [1, 0.15]] as const;
-const SLEEVE_R = [[0, 0.106], [0.25, 0.112], [0.5, 0.102], [0.72, 0.094], [0.88, 0.1], [1, 0.106]] as const;
-// Torso control points at t = 0 (hem), .2 (seat), .4 (waist), .6 (chest), .8 (shoulders), 1 (collar).
-const TORSO_D = [[0, 0.265], [0.2, 0.235], [0.4, 0.205], [0.6, 0.195], [0.8, 0.15], [0.9, 0.11], [1, 0.088]] as const;
-const TORSO_W = [[0, 0.315], [0.2, 0.295], [0.4, 0.265], [0.6, 0.258], [0.8, 0.218], [0.9, 0.13], [1, 0.092]] as const;
+// Legs: baggy pants over a real leg (thigh, knee, calf), stacking onto the boot.
+const LEG_R = [[0, 0.1], [0.25, 0.108], [0.4, 0.099], [0.5, 0.09], [0.62, 0.087], [0.75, 0.09], [0.9, 0.099], [1, 0.096]] as const;
+// Sleeves: roomy at the dropped shoulder, tapering down the forearm to a gathered cuff.
+const SLEEVE_R = [[0, 0.07], [0.25, 0.08], [0.4, 0.076], [0.5, 0.07], [0.72, 0.063], [0.9, 0.06], [1, 0.05]] as const;
+// Jacket control points at t = 0 (hem), 1/6 (hips), 2/6 (waist), 3/6 (chest), 4/6 (shoulders), 5/6 (shoulder top), 1 (collar).
+const TORSO_D = [[0, 0.158], [0.167, 0.168], [0.333, 0.152], [0.5, 0.152], [0.667, 0.125], [0.75, 0.11], [0.833, 0.086], [1, 0.078]] as const;
+const TORSO_W = [[0, 0.198], [0.167, 0.228], [0.333, 0.214], [0.5, 0.224], [0.667, 0.218], [0.75, 0.196], [0.833, 0.118], [1, 0.074]] as const;
+/** Soft irregular crease field (roughly -1..1): cloth folds that do not repeat like ribs. */
+const crease = (a: number, t: number, s: number) =>
+  Math.sin(a * 2 + t * 5.3 + s + 1.6 * Math.sin(t * 7.1 + a + s * 2)) * 0.6 + Math.sin(a * 5 - t * 9.7 + s * 3 + Math.sin(a * 3 + s)) * 0.4;
 
 /** Mitt: padded shell with a separate thumb and a gauntlet cuff, pointing along +z. */
 function makeMitt(side: 1 | -1, mat: THREE.Material, palm: THREE.Material): THREE.Group {
@@ -246,9 +254,9 @@ function limbBend(a: THREE.Vector3, m: THREE.Vector3, b: THREE.Vector3): number 
  * placed from the pose and legs/arms are solved with two-bone IK, so a future full-body retarget
  * only has to supply hip, chest, head and hand targets.
  *
- * Outfit: XXL, dropped-shoulder red anorak hanging past the seat with a flared, fluttering
- * hem and a bunched hood; slate baggy pants stacking over the boots; charcoal slouch beanie, mirrored
- * goggles, charcoal gaiter and cream gauntlet mitts. All cloth is physically based matte nylon with
+ * Outfit: hip-length baggy red shell with square dropped shoulders, a gathered hem and the hood
+ * bunched on the upper back; dark slate pants stacking onto the boots; charcoal beanie with a pom,
+ * mirrored goggles, gaiter and dark gloves. Proportions follow a real 1.75 m body. All cloth is physically based matte nylon with
  * sheen, a fold normal map and snow dusting.
  */
 export class RiderModel {
@@ -307,50 +315,63 @@ export class RiderModel {
   private readonly e = new THREE.Euler();
 
   constructor() {
-    const jacket = fabric({ color: 0xa8231c, sheenColor: 0xffb4a0, repeat: [3, 5], snow: 0.4, side: THREE.DoubleSide });
-    const pants = fabric({ color: 0x3a4655, sheenColor: 0xc9d6e6, repeat: [3, 6], snow: 0.3, side: THREE.DoubleSide });
-    const sleeve = fabric({ color: 0xa8231c, sheenColor: 0xffb4a0, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
+    const jacket = fabric({ color: 0xb3261d, sheenColor: 0xffb4a0, repeat: [3, 5], snow: 0.4, side: THREE.DoubleSide });
+    const pants = fabric({ color: 0x1f2731, sheenColor: 0xc9d6e6, repeat: [3, 6], snow: 0.3, side: THREE.DoubleSide });
+    const sleeve = fabric({ color: 0xb3261d, sheenColor: 0xffb4a0, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
     const beanie = fabric({ color: 0x2f2c2b, sheenColor: 0xbdb3a8, repeat: [10, 4], normalScale: 1.1, roughness: 0.95, snow: 0.45 });
     const cream = fabric({ color: 0xe8dcc2, sheenColor: 0xffffff, repeat: [3, 3], snow: 0.2 });
-    const palm = fabric({ color: 0x5a4636, roughness: 0.65, sheen: 0.2, repeat: [2, 2], snow: 0 });
+    const glove = fabric({ color: 0x1c1e22, sheenColor: 0x9aa4b0, repeat: [3, 3], snow: 0.2 });
+    const palm = fabric({ color: 0x3a3028, roughness: 0.65, sheen: 0.2, repeat: [2, 2], snow: 0 });
     const gaiter = fabric({ color: 0x2c5a5e, sheenColor: 0x9fd0cc, repeat: [6, 3], snow: 0.15 });
     const strap = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.55 });
     const skin = new THREE.MeshStandardMaterial({ color: 0xc08a6a, roughness: 0.7 });
 
     for (let i = 0; i < 2; i++) {
-      const leg = new Loft(5, 40, 18, pants, 3);
-      const arm = new Loft(5, 28, 16, sleeve, 2);
+      const sgn = i === 0 ? -1 : 1;
+      // Baked shade: dark inner thigh and under the hem, dark inside the cuffs and armpits.
+      const leg = new Loft(5, 40, 18, pants, 3).shade((t, a) =>
+        1 - 0.4 * bump(t, 0.12, 0.3) * Math.max(0, -sgn * Math.sin(a)) ** 2 - 0.3 * bump(t, 0, 0.3) - 0.25 * bump(t, 1, 0.06));
+      const arm = new Loft(5, 28, 16, sleeve, 2).shade((t) => 1 - 0.12 * bump(t, 0.3, 0.2) - 0.3 * bump(t, 1, 0.05));
       this.legs.push(leg);
       this.sleeves.push(arm);
-      const mitt = makeMitt(i === 0 ? -1 : 1, cream, palm);
+      const mitt = makeMitt(i === 0 ? -1 : 1, glove, palm);
+      mitt.scale.setScalar(0.82);
       this.mitts.push(mitt);
       this.root.add(leg.mesh, arm.mesh, mitt);
     }
-    this.torso = new Loft(6, 36, 32, jacket, 3);
-    this.seat = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 14), pants);
-    this.seat.scale.set(1.05, 0.8, 1.35);
+    this.torso = new Loft(7, 44, 32, jacket, 3).shade((t, a) =>
+      1 - 0.38 * bump(t, 0.5, 0.22) * Math.sin(a) ** 4 - 0.28 * bump(t, 0, 0.07) - 0.12 * bump(t, 0.3, 0.12) - 0.35 * bump(t, 1, 0.08));
+    this.seat = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 14), pants);
+    this.seat.scale.set(0.74, 0.8, 1.22);
     this.seat.castShadow = true;
     // Bunched hood resting on the upper back.
-    const hoodGeo = new THREE.SphereGeometry(0.15, 24, 16);
+    // Local frame: x = chest front, y = up, z = across the shoulders. A soft roll that wraps the nape
+    // from shoulder to shoulder and sags into a point between the shoulder blades.
+    const hoodGeo = new THREE.SphereGeometry(1, 28, 18);
     const hp = hoodGeo.getAttribute('position');
+    const hc = new Float32Array(hp.count * 3);
     for (let i = 0; i < hp.count; i++) {
       const x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i);
-      const f = 1 + 0.05 * Math.sin(Math.atan2(z, x) * 5 + y * 30); // soft gathers
-      hp.setXYZ(i, x * f, y, z * f);
+      const f = 1 + 0.07 * Math.sin(z * 9 + y * 4) * Math.sin(y * 6 + x * 3); // soft gathers
+      const sag = Math.max(0, -y) * (1 - z * z) * Math.max(0, 0.4 - x); // lower back droops
+      // The ends wrap forward around the neck onto the collarbones.
+      hp.setXYZ(i, x * f * 0.085 + z * z * 0.075, y * f * 0.07 - sag * 0.09 - z * z * 0.02, z * f * 0.185);
+      hc.fill(0.72 + 0.28 * clamp01(y * 0.8 + 0.6), i * 3, i * 3 + 3);
     }
+    hoodGeo.setAttribute('color', new THREE.BufferAttribute(hc, 3));
     hoodGeo.computeVertexNormals();
     this.hood = new THREE.Mesh(hoodGeo, jacket);
     this.hood.castShadow = true;
     const h = makeHead({ beanie, pom: cream, gaiter, skin, strap });
     this.head = h.head;
-    this.head.scale.setScalar(1.1);
+    this.head.scale.setScalar(0.94);
     this.pom = h.pom;
     this.root.add(this.torso.mesh, this.seat, this.hood, this.head);
     // One draw (and one shadow draw) for the whole rider: every part is baked into a vertex-coloured
     // batch each frame; the parts themselves are only used for posing.
     const parts: THREE.Mesh[] = [];
     this.root.traverse((o) => { if (o instanceof THREE.Mesh) parts.push(o); });
-    const cloth = fabric({ color: 0xffffff, vertexColors: true, sheenColor: 0xffe8c0, repeat: [3, 5], snow: 0.35, side: THREE.DoubleSide });
+    const cloth = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.3, sheenColor: 0xffe8c0, repeat: [2, 3], normalScale: 0.5, snow: 0.3, side: THREE.DoubleSide });
     this.batch = new MeshBatch(this.root, parts, cloth);
     this.batch.mesh.receiveShadow = false; // casts only: low-sun self-shadow streaks read as dirt on cloth
     this.update(0, this.sm); // valid before the first frame
@@ -468,15 +489,15 @@ export class RiderModel {
     const pelvisYaw = 0.3 - sm.windup * 0.25 - shifty * 0.35;
     this.e.set(sm.edge * 0.2, pelvisYaw, -0.06 - crouch * 0.2, 'YXZ');
     this.pelvisQ.setFromEuler(this.e);
-    this.seat.position.set(-0.03, -0.02, 0).applyQuaternion(this.pelvisQ).add(this.hip);
+    this.seat.position.set(0.015, -0.02, 0).applyQuaternion(this.pelvisQ).add(this.hip);
     this.seat.quaternion.copy(this.pelvisQ);
 
     // Legs: baggy tubes from inside the seat through hip, knee and ankle to a cuff stacked on the boot.
     this.hint.set(1, 0.25, 0); // knees bend toward the toe edge
     for (let i = 0; i < 2; i++) {
       const sgn = i === 0 ? -1 : 1; // 0 = front (nose) leg
-      this.hipJ.set(0, 0, sgn * 0.11).applyQuaternion(this.pelvisQ).add(this.hip);
-      this.foot.set(0.02, ANKLE_Y, sgn * FOOT_Z);
+      this.hipJ.set(0, 0, sgn * 0.1).applyQuaternion(this.pelvisQ).add(this.hip);
+      this.foot.set(ANKLE_X, ANKLE_Y, sgn * FOOT_Z);
       solveTwoBone(this.hipJ, this.foot, THIGH, SHIN, this.hint, this.knee);
       this.knees[i]!.copy(this.knee);
       const bend = limbBend(this.hipJ, this.knee, this.foot);
@@ -485,16 +506,17 @@ export class RiderModel {
       p[1]!.copy(this.hipJ);
       p[2]!.copy(this.knee);
       p[3]!.copy(this.foot);
-      p[4]!.set(this.foot.x + 0.01, 0.04, this.foot.z);
+      p[4]!.set(this.foot.x - 0.005, 0.095, this.foot.z);
       this.legs[i]!.update(this.v.set(1, 0, 0), (t, a) => {
         let r = profile(LEG_R, t);
         // Stacked folds where the hem piles onto the boot.
-        r += 0.012 * Math.sin((t - 0.7) * 42) * bump(t, 0.88, 0.16);
+        r += 0.009 * Math.sin((t - 0.7) * 46 + Math.sin(a * 2 + i) * 1.5) * bump(t, 0.9, 0.14);
         // Compression folds behind the knee (a = pi is the back of the leg); the knee front pokes out.
-        r += bend * 0.014 * Math.sin(t * 44) * bump(t, 0.5, 0.14) * abump(a, Math.PI, 1.6);
-        r += 0.008 * bend * bump(t, 0.5, 0.08) * abump(a, 0, 1.0);
-        // Long, slightly twisting drape folds.
-        r += 0.006 * Math.sin(a * 3 + t * 7 + i) * (0.5 + 0.5 * bump(t, 0.3, 0.3));
+        r += (0.3 + bend) * 0.01 * Math.sin(t * 44 + Math.sin(a + i) * 2) * bump(t, 0.5, 0.13) * abump(a, Math.PI, 1.6);
+        r += 0.01 * (0.4 + bend) * bump(t, 0.49, 0.07) * abump(a, 0, 1.0);
+        // Calf fullness at the back, then loose irregular drape.
+        r += 0.012 * bump(t, 0.66, 0.12) * abump(a, Math.PI, 1.3);
+        r += 0.006 * crease(a, t * 2, i * 2.3) * (0.4 + 0.6 * bump(t, 0.32, 0.25));
         return r;
       });
     }
@@ -518,40 +540,40 @@ export class RiderModel {
 
     // Jacket body: hem hangs below the seat and swings; the shell is cut wide and boxy.
     const tp = this.torso.points;
-    tp[0]!.copy(this.hip).add(this.v.set(-0.02, -0.3, 0).applyQuaternion(this.pelvisQ));
-    tp[0]!.addScaledVector(this.front, -this.swayZ * 0.22).addScaledVector(this.side, this.swayX * 0.22);
-    tp[0]!.y += air * 0.04;
-    tp[1]!.copy(this.hip).add(this.v.set(-0.02, -0.03, 0).applyQuaternion(this.pelvisQ));
-    tp[2]!.copy(this.hip).addScaledVector(this.up, 0.18);
-    tp[3]!.copy(this.hip).addScaledVector(this.up, 0.36);
-    tp[4]!.copy(this.hip).addScaledVector(this.up, 0.5);
-    tp[5]!.copy(this.hip).addScaledVector(this.up, 0.64).addScaledVector(this.front, 0.015);
-    this.neck.copy(tp[5]!);
+    // The hem rides forward over the thighs as the knees come up, instead of dipping between the legs.
+    tp[0]!.copy(this.hip).add(this.v.set(-0.015 + crouch * 0.12, -0.13 + crouch * 0.03, 0).applyQuaternion(this.pelvisQ));
+    tp[0]!.addScaledVector(this.front, -this.swayZ * 0.1).addScaledVector(this.side, this.swayX * 0.1);
+    tp[0]!.y += air * 0.02;
+    tp[1]!.copy(this.hip).add(this.v.set(-0.01 + crouch * 0.03, 0, 0).applyQuaternion(this.pelvisQ));
+    tp[2]!.copy(this.hip).addScaledVector(this.up, 0.15).addScaledVector(this.front, -0.005);
+    tp[3]!.copy(this.hip).addScaledVector(this.up, 0.33);
+    tp[4]!.copy(this.hip).addScaledVector(this.up, 0.47).addScaledVector(this.front, -0.01);
+    tp[5]!.copy(this.hip).addScaledVector(this.up, 0.535).addScaledVector(this.front, -0.005);
+    tp[6]!.copy(this.hip).addScaledVector(this.up, 0.615).addScaledVector(this.front, 0.012);
+    this.neck.copy(tp[6]!);
     const flutter = Math.min(1, this.speed / 18) * (0.6 + air);
     const time = this.time;
     this.torso.update(this.front, (t, a) => {
-      let r = ellipse(profile(TORSO_D, t), profile(TORSO_W, t), a);
-      // Long vertical drape folds on the lower half; hem ripples in the wind.
-      const lower = bump(t, 0, 0.55);
-      r += 0.014 * lower * Math.sin(a * 6 + 0.6) + 0.006 * lower * Math.sin(a * 9 + 2.1);
-      r += 0.012 * flutter * bump(t, 0, 0.22) * Math.sin(a * 4 - time * 11 + Math.sin(a * 2) * 2);
-      // Waist cinch with crumple folds when crouched.
-      r -= 0.012 * bump(t, 0.33, 0.07);
-      r += 0.01 * crouch * bump(t, 0.4, 0.1) * Math.sin(t * 60) * abump(a, 0, 1.6);
-      // Kangaroo pocket on the belly and a zip placket ridge.
-      r += 0.014 * bump(t, 0.28, 0.07) * abump(a, 0, 0.75);
-      // Dropped shoulders: a little extra volume where the sleeves join.
-      r += 0.008 * bump(t, 0.78, 0.09) * (abump(a, Math.PI / 2, 0.7) + abump(a, 1.5 * Math.PI, 0.7));
-      // Hem flare.
-      r *= 1 + 0.12 * bump(t, 0, 0.12);
+      // Boxy shell: squared off through the body, rounding into the collar.
+      let r = superellipse(profile(TORSO_D, t), profile(TORSO_W, t), a, 2 + 0.9 * bump(t, 0.4, 0.42));
+      // The back is flatter than the chest (a = pi is the back).
+      r -= 0.014 * bump(t, 0.45, 0.3) * abump(a, Math.PI, 0.9);
+      // Loose drape below the chest: irregular folds, deepest where the shell blouses over the hem.
+      const lower = bump(t, 0.12, 0.38);
+      r += 0.011 * lower * crease(a, t * 3, 0.7);
+      r += 0.01 * flutter * bump(t, 0, 0.2) * Math.sin(a * 4 - time * 11 + Math.sin(a * 2) * 2);
+      // Folds pulled from the armpits toward the spine and belly, crumpling when crouched.
+      r += 0.007 * bump(t, 0.5, 0.14) * Math.sin(a * 2) * Math.sin(t * 38 + Math.cos(a) * 3);
+      r += 0.012 * crouch * bump(t, 0.3, 0.1) * Math.sin(t * 60 + Math.sin(a) * 2) * abump(a, 0, 1.6);
+      // Gathered hem: the elastic pulls in under the bloused body.
+      r -= 0.01 * bump(t, 0.02, 0.035);
       return r;
     });
-    this.hood.position.copy(this.hip).addScaledVector(this.up, 0.58).addScaledVector(this.front, -0.1);
+    this.hood.position.copy(this.hip).addScaledVector(this.up, 0.545).addScaledVector(this.front, -0.1);
     this.hood.quaternion.copy(this.chestQ);
-    this.hood.scale.set(0.6, 0.45, 0.9);
 
     // Head: on a real neck above the collar, looking down the line over the lead shoulder.
-    this.head.position.copy(this.neck).addScaledVector(this.up, 0.15).addScaledVector(this.front, 0.02);
+    this.head.position.copy(this.neck).addScaledVector(this.up, 0.115).addScaledVector(this.front, 0.015);
     if (track?.hasHead) this.v.copy(track.headDir).add(this.head.position);
     else {
       // Over the lead shoulder, or the other one when riding switch.
@@ -580,11 +602,11 @@ export class RiderModel {
     const sweep = lead * 0.9 - sm.windup * 0.35 * ground;
     for (let i = 0; i < 2; i++) {
       const sgn = i === 0 ? -1 : 1; // 0 = nose side
-      this.sh.copy(this.hip).addScaledVector(this.up, 0.43).addScaledVector(this.side, sgn * 0.23);
-      const spread = 0.2 + air * 0.25 + layout * 0.2 + railW * 0.3 - idle * 0.06;
+      this.sh.copy(this.hip).addScaledVector(this.up, SHOULDER_Y).addScaledVector(this.side, sgn * SHOULDER_Z);
+      const spread = 0.2 + air * 0.25 + layout * 0.2 + railW * 0.3 - idle * 0.1;
       this.hand.copy(this.sh)
-        .addScaledVector(this.front, 0.24 + sm.edge * 0.08 + (i === 0 ? 0.08 : 0) - idle * 0.12)
-        .addScaledVector(this.up, -0.42 + air * 0.2 + layout * 0.35 + this.landC * 0.3 - idle * 0.04)
+        .addScaledVector(this.front, 0.24 + sm.edge * 0.08 + (i === 0 ? 0.08 : 0) * (1 - idle) - idle * 0.19)
+        .addScaledVector(this.up, -0.44 + air * 0.2 + layout * 0.35 + this.landC * 0.3 - idle * 0.08)
         .addScaledVector(this.side, sgn * spread);
       this.hand.z += sgn * sm.windup * 0.15;
       if (Math.abs(sweep) > 1e-3) {
@@ -624,7 +646,7 @@ export class RiderModel {
       this.hand.setLength(Math.min(this.hand.length(), UPPER_ARM + FOREARM - 1e-3)).add(this.sh);
       const bend = limbBend(this.sh, this.elbow, this.hand);
       const ap = this.sleeves[i]!.points;
-      ap[0]!.copy(this.sh).addScaledVector(this.side, -sgn * 0.08).addScaledVector(this.up, -0.02);
+      ap[0]!.copy(this.sh).addScaledVector(this.side, -sgn * 0.07).addScaledVector(this.up, 0.025);
       ap[1]!.copy(this.sh);
       ap[2]!.copy(this.elbow);
       ap[3]!.copy(this.hand);
@@ -632,8 +654,9 @@ export class RiderModel {
       ap[4]!.copy(this.hand).addScaledVector(this.v, 0.035);
       this.sleeves[i]!.update(this.up, (t, a) => {
         let r = profile(SLEEVE_R, t);
-        r += bend * 0.012 * Math.sin(t * 45) * bump(t, 0.5, 0.15);
-        r += 0.005 * Math.sin(a * 3 + t * 8 + i);
+        r += (0.25 + bend) * 0.009 * Math.sin(t * 45 + Math.sin(a + i) * 2) * bump(t, 0.5, 0.15);
+        r += 0.006 * Math.sin(t * 60 + Math.sin(a * 2) * 1.5) * bump(t, 0.86, 0.12); // sleeve stacking at the cuff
+        r += 0.005 * crease(a, t * 2, i * 1.9 + 4);
         return r;
       });
       const mitt = this.mitts[i]!;

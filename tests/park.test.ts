@@ -124,3 +124,57 @@ describe('terrain park: a lane of themed zones beside every piste', () => {
     expect(depth / n).toBeGreaterThan(1.2);
   });
 });
+
+describe("if you can't see it, you can't hit it", () => {
+  const { fp, spline, terrain } = world(11);
+  const w = new Float64Array(2);
+
+  it('no terrain row holds more boulders than a renderer tile can draw', async () => {
+    const { ROCKS_PER_ROW } = await import('../src/terrain/FeaturePlacer');
+    for (let c = 20; c < 80; c++) expect(fp.rocks(c, 0).length).toBeLessThanOrEqual(ROCKS_PER_ROW);
+  });
+
+  it('a boulder is a rock (not a tree) and only collides up to its visible top', () => {
+    let rock = null as ReturnType<typeof fp.rocks>[number] | null;
+    for (let c = 20; c < 120 && !rock; c++) rock = fp.rocks(c, 0)[0] ?? null;
+    expect(rock).not.toBeNull();
+    spline.toWorldXZ(rock!.s, rock!.l, w);
+    const base = terrain.heightLocal(rock!.s, rock!.l);
+    expect(fp.obstacleAt(w[0]!, w[1]!, 0.3, base + 0.1)).toBe('rock');
+    expect(fp.obstacleAt(w[0]!, w[1]!, 0.3)).toBe('rock');
+    expect(fp.obstacleAt(w[0]!, w[1]!, 0.3, base + rock!.sy + 1)).toBeNull(); // flying over it
+  });
+
+  it('a tree collides up to its crown and is cleared above it; towers and huts are obstacles', () => {
+    const tree = fp.trees(6)[0]!;
+    spline.toWorldXZ(tree.s, tree.l, w);
+    const base = terrain.heightLocal(tree.s, tree.l);
+    expect(fp.obstacleAt(w[0]!, w[1]!, 0.3, base + 2)).toBe('tree');
+    expect(fp.obstacleAt(w[0]!, w[1]!, 0.3, base + 8 * tree.scale)).toBeNull();
+    const tower = [0, 1, 2, 3, 4, 5].flatMap((k) => [...fp.resort(k)]).find((p) => p.kind === 'liftTower')!;
+    spline.toWorldXZ(tower.s, tower.l, w);
+    expect(fp.obstacleAt(w[0]!, w[1]!, 0.3, terrain.heightLocal(tower.s, tower.l) + 1)).toBe('obstacle');
+  });
+
+  it('the renderer draws every tree and boulder the physics can hit around the rider', async () => {
+    // Headless: the snow material paints a canvas texture, so hand it a canvas that swallows drawing.
+    const ctx: unknown = new Proxy({}, { get: () => () => ({ data: new Uint8ClampedArray(256 * 256 * 4) }), set: () => true });
+    (globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
+    const { TerrainRenderer } = await import('../src/render/TerrainRenderer');
+    for (const riderS of [900, 6000, 9500]) {
+      const view = new TerrainRenderer(terrain, fp, { seed: 11, ahead: 6, behind: 1, visualWidth: 380, treesPerChunk: 130 });
+      for (let i = 0; i < 40; i++) view.update(riderS, 0);
+      const v = view as unknown as { trees: { count: number }; treesFar: { count: number }; rocks: { count: number }; rocksFar: { count: number }; tileWidth: number };
+      const c0 = Math.floor(riderS / 32), s0 = (c0 - 1) * 32, s1 = (c0 + 7) * 32;
+      const li0 = Math.floor(-190 / v.tileWidth), l0 = li0 * v.tileWidth, l1 = l0 + 3 * v.tileWidth;
+      let trees = 0, rocks = 0;
+      for (const b of [-2, -1, 0, 1, 2]) {
+        for (let k = Math.floor(s0 / 260); k <= Math.floor(s1 / 260); k++) trees += fp.trees(k, b).filter((t) => t.s >= s0 && t.s < s1 && t.l >= l0 && t.l < l1).length;
+        for (let c = c0 - 1; c < c0 + 7; c++) rocks += fp.rocks(c, b).filter((r) => r.l >= l0 && r.l < l1).length;
+      }
+      expect(v.trees.count + v.treesFar.count).toBe(trees);
+      expect(v.rocks.count + v.rocksFar.count).toBe(rocks);
+      expect(trees).toBeGreaterThan(0);
+    }
+  });
+});

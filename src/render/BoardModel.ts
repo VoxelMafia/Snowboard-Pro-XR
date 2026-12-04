@@ -192,7 +192,7 @@ function makeBinding(mats: { plate: THREE.Material; strap: THREE.Material; buckl
   hb.rotation.z = -0.22;
   // Boot: lofted shell along its centre line (shaft -> heel -> instep -> toe), on a rubber sole.
   const boot = new Loft(5, 22, 20, mats.boot, 2);
-  boot.points[0]!.set(-0.075, y0 + 0.32, 0);
+  boot.points[0]!.set(-0.06, y0 + 0.26, 0);
   boot.points[1]!.set(-0.05, y0 + 0.16, 0);
   boot.points[2]!.set(0.03, y0 + 0.085, 0);
   boot.points[3]!.set(0.12, y0 + 0.065, 0);
@@ -242,7 +242,7 @@ export function makeBoardModel(): THREE.Group {
     plate: new THREE.MeshStandardMaterial({ color: 0x1a1c20 }),
     strap: new THREE.MeshStandardMaterial({ color: 0x232830 }),
     buckle: new THREE.MeshStandardMaterial({ color: 0xc9cdd2 }),
-    boot: new THREE.MeshStandardMaterial({ color: 0x6a4a30 }),
+    boot: new THREE.MeshStandardMaterial({ color: 0x2b2a2c }),
     sole: new THREE.MeshStandardMaterial({ color: 0x24211f }),
     lace: new THREE.MeshStandardMaterial({ color: 0xd9542c }),
   };

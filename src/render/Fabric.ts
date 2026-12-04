@@ -25,7 +25,12 @@ function getFabricNormal(): THREE.Texture | null {
       const gx = x % 16 === 0 ? 0.05 : 0;
       const gy = y % 16 === 0 ? 0.05 : 0;
       // Weave noise.
-      h[y * N + x] = f * 0.4 + gx + gy + noise[y * N + x]! * 0.04;
+      // Broad soft folds: two wandering ridge families (both tile), the way a loose shell creases.
+      const P = Math.PI;
+      const r1 = 1 - Math.abs(Math.sin(P * (2 * u + 0.3 * Math.sin(2 * P * v) + 0.18 * Math.sin(2 * P * (2 * v + u)))));
+      const r2 = 1 - Math.abs(Math.sin(P * (2 * v + u + 0.35 * Math.sin(2 * P * u + 1.7))));
+      const folds = Math.max(r1 * r1 * (0.6 + 0.4 * Math.sin(2 * P * v + 1)), r2 * r2 * 0.45) * 1.6;
+      h[y * N + x] = f * 0.4 + folds + gx + gy + noise[y * N + x]! * 0.04;
     }
   }
   const c = document.createElement('canvas');

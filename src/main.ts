@@ -114,6 +114,8 @@ const riderTrack = createRiderTrack();
 const firstPersonParent = camera.parent!;
 const FIRST_PERSON_FOV = camera.fov;
 let view: 'first' | 'third' = params.get('view') === 'first' ? 'first' : 'third';
+let wasXR = false;
+let desktopView = view;
 const camGround: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 const groundAt = (x: number, z: number): number => terrain.sample(x + origin.x, z + origin.z, camGround).height - origin.y;
 function applyView(): void {
@@ -285,6 +287,12 @@ function renderFrame(alpha: number): void {
     view = view === 'third' ? 'first' : 'third';
     comfort.blink();
     xr.rig.resetDrone();
+  }
+  // VR starts in first person (body-tracked riding); desktop goes back to its own view afterwards.
+  if (xr.active !== wasXR) {
+    wasXR = xr.active;
+    if (wasXR) { desktopView = view; view = params.get('view') === 'third' ? 'third' : 'first'; }
+    else { view = desktopView; applyView(); }
   }
   if (xr.active) xr.rig.thirdPerson = view === 'third';
   const third = view === 'third';

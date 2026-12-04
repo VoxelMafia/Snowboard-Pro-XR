@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { hash2, valueNoise2 } from '../core/Rng';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
-import type { FeaturePlacer } from '../terrain/FeaturePlacer';
+import { BAND, ROCKS_PER_ROW, type FeaturePlacer } from '../terrain/FeaturePlacer';
 import { SUN_DIR } from './Environment';
 import { createSnowMaterial } from './SnowMaterial';
 import { addSnowCap } from './SnowCap';
@@ -57,7 +57,6 @@ interface Slot {
 /** Trees closer than this (m, horizontal) draw with the full-detail spruce. */
 const TREE_NEAR = 70;
 /** Boulders per terrain tile, at most. */
-const ROCK_CAP = 40;
 
 export class TerrainRenderer {
   readonly group = new THREE.Group();
@@ -93,6 +92,8 @@ export class TerrainRenderer {
   private readonly cols: number;
   private readonly treeCap: number;
   private readonly treePool: number;
+  /** Rocks one tile can hold: every collidable boulder in it. */
+  private readonly rockCap: number;
   private readonly rows: number;
   /** Tile length along the fall line, metres. */
   private readonly tileLength: number;
@@ -119,9 +120,6 @@ export class TerrainRenderer {
     this.cols = Math.ceil(this.visualWidth / this.tileWidth) + 1;
     // Every real tree in a tile must be drawn (they are physics obstacles): 7 m cells, at most one each.
     this.treeCap = this.treesPerChunk > 0 ? Math.ceil((gen.chunkLength * Math.max(1, Math.round(opts.rowsPerTile ?? 1))) / 7 + 1) * Math.ceil(this.tileWidth / 7 + 1) : 0;
-    // Tiles average a couple of trees; the shared buffer holds that with headroom, and only the
-    // packed, live instances are drawn.
-    this.treePool = Math.max(1, this.treesPerChunk * (this.ahead + this.behind + 1));
     this.rows = Math.max(1, Math.round(opts.rowsPerTile ?? 1));
     this.tileLength = gen.chunkLength * this.rows;
     this.ns = Math.round(this.tileLength / this.cell) + 1;
@@ -140,6 +138,11 @@ export class TerrainRenderer {
     const mat = createSnowMaterial(opts.seed);
     const count = (Math.ceil((this.ahead + this.behind + 1) / this.rows) + 1) * this.cols;
     const nv = this.ns * this.nl;
+    // Trees and rocks are obstacles: the buffers hold every one a full ring can carry, so none
+    // is ever dropped from the draw (only the packed, live instances cost anything). A tile
+    // spans `rows` terrain rows and up to two bands (three if it is wider than a band).
+    this.treePool = Math.max(1, this.treeCap * count);
+    const ROCK_CAP = (this.rockCap = ROCKS_PER_ROW * this.rows * (Math.ceil(this.tileWidth / BAND) + 1));
     for (let n = 0; n < count; n++) {
       const g = new THREE.BufferGeometry();
       const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), piste = new Float32Array(nv), color = new Float32Array(nv * 3), rock = new Float32Array(nv);
@@ -319,7 +322,7 @@ export class TerrainRenderer {
     for (let c = Math.floor(s0 / cl); c < Math.ceil(s1 / cl); c++) {
       for (let b = fp.bandOf(l0); b <= fp.bandOf(l1); b++) {
         const list = fp.rocks(c, b);
-        for (let i = 0; i < list.length && slot.rockN < ROCK_CAP; i++) {
+        for (let i = 0; i < list.length && slot.rockN < this.rockCap; i++) {
           const r = list[i]!;
           if (r.s < s0 || r.s >= s1 || r.l < l0 || r.l >= l1) continue;
           this.gen.spline.toWorldXZ(r.s, r.l, this.w);

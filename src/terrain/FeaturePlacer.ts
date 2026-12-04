@@ -83,6 +83,9 @@ export interface Rock {
   r: number;
 }
 
+/** Most boulders one terrain row of one band may hold; renderers size their buffers from it so none goes undrawn. */
+export const ROCKS_PER_ROW = 40;
+
 /** A tree trunk the rider can hit. */
 export interface Tree {
   s: number;
@@ -1126,6 +1129,12 @@ export class FeaturePlacer implements RailProvider {
         }
       }
     }
+    // Never more than a renderer can draw: thin an over-full row evenly rather than cut its end off.
+    if (list.length > ROCKS_PER_ROW) {
+      const all = list, step = all.length / ROCKS_PER_ROW;
+      list = [];
+      for (let i = 0; i < ROCKS_PER_ROW; i++) list.push(all[Math.floor(i * step)]!);
+    }
     if (this.rockCache.size > 512) this.rockCache.delete(this.rockCache.keys().next().value!);
     this.rockCache.set(key, list);
     return list;
@@ -1172,7 +1181,18 @@ export class FeaturePlacer implements RailProvider {
 
   /** Obstacle test for physics: does a disc of `radius` at world (x, z) touch a trunk? */
   hitObstacle(x: number, z: number, radius: number): boolean {
-    if (!this.spline) return false;
+    return this.obstacleAt(x, z, radius) !== null;
+  }
+
+  /**
+   * What a disc of `radius` at world (x, z) touches: a tree trunk, a boulder or resort furniture.
+   * Given the rider's height y, only what actually stands that tall counts: you can fly over a
+   * boulder below a cliff lip or a small tree, and you can't hit what you can't see.
+   */
+  obstacleAt(x: number, z: number, radius: number, y?: number): 'tree' | 'rock' | 'obstacle' | null {
+    if (!this.spline) return null;
+    const ter = this.terrain;
+    const below = (os: number, ol: number, top: number): boolean => y === undefined || !ter || y < ter.heightLocal(os, ol) + top;
     this.spline.project(x, z, this.obstacleHint, this.loc);
     const s = this.loc[0]!, l = this.loc[1]!;
     this.obstacleHint = Math.max(0, s);
@@ -1186,14 +1206,14 @@ export class FeaturePlacer implements RailProvider {
         if (ds > 2 || ds < -2) continue;
         const dl = t.l - l;
         const rr = t.r + radius;
-        if (ds * ds + dl * dl < rr * rr) return true;
+        if (ds * ds + dl * dl < rr * rr && below(t.s, t.l, 7 * t.scale)) return 'tree';
       }
       const props = this.resort(q, b);
       for (let i = 0; i < props.length; i++) {
         const p = props[i]!;
         if (p.r === 0) continue;
         const ds = p.s - s, dl = p.l - l, rr = p.r + radius;
-        if (ds * ds + dl * dl < rr * rr) return true;
+        if (ds * ds + dl * dl < rr * rr && below(p.s, p.l, p.kind === 'hut' ? 4.5 : 12)) return 'obstacle';
       }
     }
     // Rocks: rows around the rider only (each row is one terrain chunk long).
@@ -1206,10 +1226,11 @@ export class FeaturePlacer implements RailProvider {
         const ds = r.s - s;
         if (ds > 6 || ds < -6) continue;
         const dl = r.l - l, rr = r.r + radius;
-        if (ds * ds + dl * dl < rr * rr) return true;
+        // The boulder model stands about sy tall and is sunk 0.35 x scale into the snow.
+        if (ds * ds + dl * dl < rr * rr && below(r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return 'rock';
       }
     }
-    return false;
+    return null;
   }
 
   // --- RailProvider ------------------------------------------------------------------------

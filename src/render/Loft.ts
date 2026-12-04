@@ -52,6 +52,20 @@ export class Loft {
     this.mesh.frustumCulled = false; // vertices move every frame; the rider is always on screen
   }
 
+  /** Bake a static grey multiplier per vertex (fake ambient occlusion); MeshBatch multiplies it into the part colour. */
+  shade(fn: RadiusFn): this {
+    const { rings, seg } = this;
+    const col = new Float32Array(rings * (seg + 1) * 3);
+    for (let i = 0; i < rings; i++) {
+      for (let j = 0; j <= seg; j++) {
+        const s = fn(i / (rings - 1), ((j % seg) / seg) * Math.PI * 2);
+        col.fill(s, (i * (seg + 1) + j) * 3, (i * (seg + 1) + j) * 3 + 3);
+      }
+    }
+    this.geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return this;
+  }
+
   /**
    * Rebuild the surface. refSide: direction that angle 0 of each ring points toward (projected
    * perpendicular to the path), e.g. "front" for a torso so elliptical sections stay oriented.
@@ -132,6 +146,12 @@ export function profile(keys: readonly (readonly [number, number])[], t: number)
 }
 
 /** Ellipse radius at angle a for half-axes rx (angle 0 side) and ry (angle 90 degrees side). */
+/** Superellipse radius: n = 2 is an ellipse, larger n squares the section off (a torso is boxier than a tube). */
+export function superellipse(rx: number, ry: number, a: number, n: number): number {
+  const c = Math.abs(Math.cos(a)) / rx, s = Math.abs(Math.sin(a)) / ry;
+  return Math.pow(Math.pow(c, n) + Math.pow(s, n), -1 / n);
+}
+
 export function ellipse(rx: number, ry: number, a: number): number {
   const c = Math.cos(a) / rx, s = Math.sin(a) / ry;
   return 1 / Math.sqrt(c * c + s * s);
