@@ -23,6 +23,27 @@ export interface RiderPose {
   speed?: number;
   /** 0..1 how close the rider is to catching an edge: arms flail, hips and chest rock. */
   wobble?: number;
+  /** VR: the player's tracked body in board space; when present the avatar mirrors it. */
+  track?: RiderTrack | null;
+}
+
+/** Tracked body parts in the board frame (x toe, y up, z tail). Null parts fall back to the procedural pose. */
+export interface RiderTrack {
+  hip: THREE.Vector3 | null;
+  /** [nose-side hand, tail-side hand]. */
+  hands: [THREE.Vector3 | null, THREE.Vector3 | null];
+  hasHead: boolean;
+  headDir: THREE.Vector3;
+  // Storage reused by the mapper.
+  hipV: THREE.Vector3;
+  handV: [THREE.Vector3, THREE.Vector3];
+}
+
+export function createRiderTrack(): RiderTrack {
+  return {
+    hip: null, hands: [null, null], hasHead: false, headDir: new THREE.Vector3(0, 0, -1),
+    hipV: new THREE.Vector3(), handV: [new THREE.Vector3(), new THREE.Vector3()],
+  };
 }
 
 export function poseFromInput(i: RiderInputState, air: boolean, out: RiderPose, speed = 0, wobble = 0): RiderPose {
@@ -293,6 +314,13 @@ export class RiderModel {
     const w = this.wobble, wt = this.time;
     const rock = w * (Math.sin(wt * 9.5) * 0.7 + Math.sin(wt * 15.3) * 0.3);
     this.hip.set(sm.edge * 0.14 - crouch * 0.07 + rock * 0.05, hipY - w * 0.04, -sm.foreAft * 0.12);
+    const track = pose.track;
+    if (track?.hip) {
+      // Mirror the tracked hips (clamped so the IK legs can still reach the bindings).
+      this.hip.x += (Math.max(-0.3, Math.min(0.3, track.hip.x)) - this.hip.x) * 0.8;
+      this.hip.y += (Math.max(0.55, Math.min(1.08, track.hip.y)) - this.hip.y) * 0.8;
+      this.hip.z += (Math.max(-0.25, Math.min(0.25, track.hip.z)) - this.hip.z) * 0.8;
+    }
     const pelvisYaw = 0.3 - sm.windup * 0.25;
     this.e.set(sm.edge * 0.2, pelvisYaw, -0.1 - crouch * 0.2, 'YXZ');
     this.pelvisQ.setFromEuler(this.e);
@@ -371,7 +399,8 @@ export class RiderModel {
 
     // Head: on the collar, turned to look over the lead (nose-side) shoulder and down the line.
     this.head.position.copy(this.neck).addScaledVector(this.up, 0.12).addScaledVector(this.front, 0.025);
-    this.v.set(0.45, -0.25 - crouch * 0.1, -1).normalize().add(this.head.position);
+    if (track?.hasHead) this.v.copy(track.headDir).add(this.head.position);
+    else this.v.set(0.45, -0.25 - crouch * 0.1, -1).normalize().add(this.head.position);
     faceToward(this.head, this.v);
     this.pom.position.set(this.pomX * 0.05, 0.2, -0.07 - Math.abs(this.pomX) * 0.02);
 
@@ -393,7 +422,9 @@ export class RiderModel {
         this.hand.addScaledVector(this.side, sgn * w * 0.18);
         this.hand.addScaledVector(this.front, w * 0.15 * Math.cos(ph));
       }
-      if (i === 0 && sm.grab > 0.01) {
+      const tracked = track?.hands[i];
+      if (tracked) this.hand.copy(tracked);
+      else if (i === 0 && sm.grab > 0.01) {
         this.foot.set(0.2, ANKLE_Y, 0); // toe edge, mid-board
         this.hand.lerp(this.foot, sm.grab);
       }

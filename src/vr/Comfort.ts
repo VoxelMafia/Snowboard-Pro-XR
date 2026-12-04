@@ -40,6 +40,11 @@ export class Comfort {
     this.lastSpeed = -1;
   }
 
+  /** Comfort blink for a view cut: black now, fading back in over 0.4 s (no camera slide). */
+  blink(): void {
+    this.fade = 1;
+  }
+
   /** Begin the run-end fade (called on bail). */
   endRun(): void {
     this.fading = true;
