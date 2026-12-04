@@ -76,9 +76,10 @@ export class ChaseCamera {
 
   /**
    * rider: render-space board position; travel: unit velocity direction; speed m/s; air: airborne.
+   * facing: which way the rider faces while standing (the start hold), so the camera waits behind their back.
    * Writes the camera pose (and fov, if the camera is a PerspectiveCamera).
    */
-  update(dt: number, camera: THREE.Camera, rider: THREE.Vector3, travel: THREE.Vector3, speed: number, ground: HeightFn, air = false, shake = 0, blocked?: BlockedFn): void {
+  update(dt: number, camera: THREE.Camera, rider: THREE.Vector3, travel: THREE.Vector3, speed: number, ground: HeightFn, air = false, shake = 0, blocked?: BlockedFn, facing?: THREE.Vector3): void {
     const c = this.cfg;
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     if (!this.primed) { this.anchor.copy(rider); this.speedS = speed; this.airBlend = air ? 1 : 0; }
@@ -102,12 +103,22 @@ export class ChaseCamera {
         // The aim swings ahead of the body into the turn, then the position follows.
         this.aim.lerp(this.tmp, ease(c.aimRate)).normalize();
       }
+    } else if (facing && speed <= 0.5) {
+      this.tmp.set(facing.x, 0, facing.z);
+      if (this.tmp.lengthSq() > 0.04) {
+        this.tmp.normalize();
+        if (!this.primed) { this.heading.copy(this.tmp); this.aim.copy(this.tmp); }
+        else { this.heading.lerp(this.tmp, ease(c.headingRate)).normalize(); this.aim.lerp(this.tmp, ease(c.aimRate)).normalize(); }
+      }
     }
 
     // Pull back and up at speed and in the air so more of the line (and the landing) is in frame.
     const sp = Math.min(1, this.speedS / 20);
     const dist = c.distance + sp * 0.9 + this.airBlend * 1.0;
-    const height = c.height + sp * 0.25 + this.airBlend * 0.5;
+    // Standing still the camera drops to just over the rider's shoulder (the snow clearance below
+    // still applies), so the rider, the board and the peaks across the valley all fit the frame.
+    const calm = 1 - Math.min(1, this.speedS / 4);
+    const height = c.height * (1 - 0.5 * calm) + sp * 0.25 + this.airBlend * 0.5;
     this.want.copy(this.anchor).addScaledVector(this.heading, -dist);
     this.want.y = this.anchor.y + height;
 
@@ -151,6 +162,10 @@ export class ChaseCamera {
     const groundAhead = ground(this.tmp.x, this.tmp.z);
     const surfaceY = Math.max(this.anchor.y - ahead * 0.7, Math.min(groundAhead + 1.2, this.anchor.y + 3));
     this.tmp.y = surfaceY * 0.5 + (this.anchor.y + 2.3) * 0.5;
+    // Standing still (the summit before the drop) there is no line to read yet: look out level
+    // across the valley with the rider standing in the foreground, and tip down into the line as the
+    // board picks up speed.
+    this.tmp.y += (this.want.y - ahead * 0.21 - this.tmp.y) * calm;
 
     if (!this.primed) {
       this.pos.copy(this.want);
@@ -180,7 +195,9 @@ export class ChaseCamera {
       camera.lookAt(this.look);
     }
 
-    this.fov = c.fov + sp * c.fovSpeed + this.airBlend * c.fovAir;
+    // A wider lens while standing: on a steep summit the camera sits well above the rider, and
+    // board, rider and skyline only fit together at a wide angle.
+    this.fov = c.fov + sp * c.fovSpeed + this.airBlend * c.fovAir + calm * 12;
     if (camera instanceof THREE.PerspectiveCamera && Math.abs(camera.fov - this.fov) > 0.05) {
       camera.fov = this.fov;
       camera.updateProjectionMatrix();

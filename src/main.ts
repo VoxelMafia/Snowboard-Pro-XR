@@ -452,7 +452,7 @@ function renderFrame(alpha: number): void {
   else if (flow.dreaming) comfort.fade = 0; // waking is white, never the dark of a real fall
   veil.update(xr.active ? 0 : flow.veil, flow.state === 'dream' && !xr.active);
   overlay.update(comfort.vignette, comfort.fade);
-  rig.update(dt, renderPos, s.forward, gs.normal, travel, s.edgeAngle, input.compression, physics.chatter, !s.grounded && !s.rail);
+  rig.update(dt, renderPos, s.forward, gs.normal, travel, s.edgeAngle, input.compression, physics.chatter, !s.grounded && !s.rail, physics.speed);
   rig.applyFlip(s.flipAngle);
   // Powder: the tail stays down in the snow and the nose surfs up over the surface.
   rig.applyPress((view === 'third' ? riderModel.press : 0) - plane);
@@ -498,7 +498,9 @@ function renderFrame(alpha: number): void {
   }
   if (third && !xr.active) {
     chase.update(dt, camera, renderPos, travel, physics.speed, groundAt, !s.grounded && !s.rail,
-      physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0, rockAt);
+      physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0, rockAt,
+      // In the start hold the rider faces down the hill over the toe edge: the camera waits behind their back.
+      s.holding ? physics.toeDirection(controlToe) : undefined);
   }
   if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings());
   xr.holding = s.holding && !s.crashed && !runOver;

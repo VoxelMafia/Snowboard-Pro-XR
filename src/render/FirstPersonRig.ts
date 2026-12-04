@@ -82,7 +82,8 @@ export class FirstPersonRig {
 
   /**
    * pos: board contact point (render space); forward: board nose; normal: ground normal;
-   * travel: velocity direction; edge: radians (+ toe); compression: squat 0..1; chatter: snow vibration 0..1.
+   * travel: velocity direction; edge: radians (+ toe); compression: squat 0..1; chatter: snow vibration 0..1;
+   * speed: m/s (standing still the gaze lifts to the horizon).
    */
   update(
     dt: number,
@@ -94,6 +95,7 @@ export class FirstPersonRig {
     compression = 0,
     chatter = 0,
     airborne = false,
+    speed = 10,
   ): void {
     // Board: nose along forward, base on the ground normal, rolled by the edge angle.
     this.toe.crossVectors(forward, normal).normalize();
@@ -124,13 +126,15 @@ export class FirstPersonRig {
       .addScaledVector(travel, -0.15);
     this.head.position.y += (this.stanceHeight - this.squat * 0.18) * Math.cos(this.sway * 0.7) + buzz;
     // Look along the line of travel but only half-follow the pitch of the slope: the horizon stays
-    // in the upper third instead of the view staring into the snow on steep faces.
+    // in the upper third instead of the view staring into the snow on steep faces. The head turn is
+    // a turn about the vertical (turning the head must not tip the view down the slope beside the
+    // board), and standing still the rider looks up and out across the valley, not at their feet.
+    const calm = 1 - Math.min(1, speed / 4);
     this.tmpV.copy(travel);
-    this.tmpV.y *= 0.5;
-    this.tmpV.normalize();
-    this.target.copy(this.head.position).addScaledVector(this.tmpV, 10 * Math.cos(this.lookYaw));
-    this.target.addScaledVector(this.toe, 10 * Math.sin(this.lookYaw));
-    this.target.y -= 10 * Math.tan(this.lookPitch);
+    this.tmpV.y *= 0.5 * (1 - calm);
+    this.tmpV.normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, -this.lookYaw);
+    this.target.copy(this.head.position).addScaledVector(this.tmpV, 10);
+    this.target.y -= 10 * Math.tan(this.lookPitch * (1 - 0.6 * calm));
     this.tmpUp.set(0, 1, 0).applyAxisAngle(travel, -this.sway * 0.35);
     this.tmpM.lookAt(this.head.position, this.target, this.tmpUp);
     this.lookQ.setFromRotationMatrix(this.tmpM);
