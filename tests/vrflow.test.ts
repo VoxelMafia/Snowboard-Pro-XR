@@ -170,45 +170,6 @@ describe('VR session flow (no headset, no keyboard)', () => {
     expect(seated.xr.safety.state.message).toMatch(/Stay seated/);
   });
 
-  it('rotating the arm line steers: base pose is neutral, the head adds, one hand alone falls back to the head', () => {
-    const s = session();
-    s.body.head.y = 1.15; // seated, looking along -Z
-    // Regular base pose: left hand out in front and a little left, right hand behind it pointing at it.
-    s.body.left = { x: -0.12, y: 0.9, z: -0.55 };
-    s.body.right = { x: 0.05, y: 0.9, z: -0.25 };
-    s.run(8);
-    expect(s.xr.riding).toBe(true);
-    const inp = s.xr.input;
-    expect(Math.abs(inp.headSteerAmount)).toBeLessThan(0.02); // the pose itself asks for nothing
-    // Swing the arm line 30 degrees to the left about the rear hand; the head stays put.
-    const turn = (deg: number) => {
-      const a = (deg * Math.PI) / 180, dx = -0.17, dz = -0.3;
-      s.body.left = { x: 0.05 + dx * Math.cos(a) + dz * Math.sin(a), y: 0.9, z: -0.25 - dx * Math.sin(a) + dz * Math.cos(a) };
-    };
-    turn(30);
-    s.run(1);
-    expect(Math.round((inp.handTurn * 180) / Math.PI)).toBe(30);
-    const left = inp.headSteerAmount;
-    expect(Math.abs(left)).toBeGreaterThan(0.5);
-    turn(-30);
-    s.run(1);
-    expect(Math.sign(inp.headSteerAmount)).toBe(-Math.sign(left)); // the other way carves the other way
-    // Same sign as looking that way, and looking as well asks for more.
-    turn(0);
-    s.body.head.fx = -Math.sin(0.35); s.body.head.fz = -Math.cos(0.35); // look 20 degrees left
-    s.run(1);
-    const gazeOnly = inp.headSteerAmount;
-    expect(Math.sign(gazeOnly)).toBe(Math.sign(left));
-    turn(15);
-    s.run(1);
-    expect(Math.abs(inp.headSteerAmount)).toBeGreaterThan(Math.abs(gazeOnly));
-    // A hand lost: the head alone steers, at full strength.
-    s.body.right = null;
-    s.run(1);
-    expect(inp.handTurn).toBe(0);
-    expect(Math.abs(inp.headSteerAmount)).toBeGreaterThan(Math.abs(gazeOnly));
-  });
-
   it('diagnostics toggle: grip squeeze, or arms crossed while standing still (never while riding)', () => {
     const s = session();
     s.body.left = { x: -0.25, y: 1.0, z: -0.3 }; s.body.right = { x: 0.25, y: 1.0, z: -0.3 };

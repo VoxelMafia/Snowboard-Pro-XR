@@ -30,13 +30,6 @@ export class BodyInput implements InputSource {
   private headSteer = 0;
   /** Head-to-travel yaw at the end of calibration; removes the sideways snowboard stance offset. */
   private neutralGazeError = 0;
-  /** Arm-line yaw against travel in the rider's base pose (captured with the gaze neutral, or when both hands first show). */
-  private neutralHandError = 0;
-  private handNeutralSet = false;
-  /** How far the arm line is rotated out of its base pose, rad (0 when both hands aren't tracked). Read by diagnostics. */
-  handTurn = 0;
-  /** With the hands steering, the head adds this share of its own turn on top. */
-  gazeShareWithHands = 0.5;
   /** Desired gaze error that requests a full carve. */
   headFullTurn = 40 * Math.PI / 180;
   /**
@@ -57,22 +50,6 @@ export class BodyInput implements InputSource {
   calibrateSteering(travelYaw = yawOf(this.body.head.fx, this.body.head.fz)): void {
     this.headSteer = 0;
     this.neutralGazeError = wrapAngle(yawOf(this.body.head.fx, this.body.head.fz) - travelYaw);
-    const arms = this.armLineYaw();
-    this.handNeutralSet = arms !== null;
-    if (arms !== null) this.neutralHandError = wrapAngle(arms - travelYaw);
-  }
-
-  /**
-   * Room yaw of the line from the rear hand to the leading hand (left leads for Regular), or null
-   * unless both hands are tracked and clearly apart. In the riding pose that line lies along the
-   * board like the shoulders do, so rotating it is the upper-body rotation that steers a snowboard.
-   */
-  private armLineYaw(): number | null {
-    const l = this.body.left, r = this.body.right;
-    if (!l || !r) return null;
-    const lead = this.stance.side === 'regular' ? l : r, rear = this.stance.side === 'regular' ? r : l;
-    const dx = lead.x - rear.x, dz = lead.z - rear.z;
-    return Math.hypot(dx, dz) < 0.15 ? null : yawOf(dx, dz);
   }
 
   /** Call once per XR frame; travelYaw is the board's current direction across the snow. */
@@ -85,12 +62,7 @@ export class BodyInput implements InputSource {
     // calibration heading leaves a permanent edge command after a turn, so the rider keeps
     // scraping across the slope. Physics turns the travel vector opposite the edge sign; reverse
     // (switch) riding flips that relationship.
-    const gazeError = wrapAngle(headYaw - travelYaw - this.neutralGazeError);
-    // Hands first: the arm line rotated out of its base pose steers, and the head adds to it.
-    const arms = this.armLineYaw();
-    if (arms !== null && !this.handNeutralSet) { this.neutralHandError = wrapAngle(arms - travelYaw); this.handNeutralSet = true; }
-    this.handTurn = arms === null ? 0 : wrapAngle(arms - travelYaw - this.neutralHandError);
-    const error = arms === null ? gazeError : Math.max(-Math.PI, Math.min(Math.PI, this.handTurn + gazeError * this.gazeShareWithHands));
+    const error = wrapAngle(headYaw - travelYaw - this.neutralGazeError);
     const magnitude = Math.abs(error);
     const rawDemand = Math.min(1, magnitude / this.headFullTurn);
     // Ease the first part of the gaze arc into a carve, then build naturally to a full turn.
