@@ -161,7 +161,7 @@ describe('level design: lines, pacing, sightlines', () => {
   it('every wave ends in a breather section with no cliffs, bands, couloirs, step-downs or rails', () => {
     for (let k = 4; k < 60; k++) {
       if (!fp.isBreather(k)) continue;
-      const kinds = fp.section(k).map((f) => f.kind);
+      const kinds = fp.section(k).filter((f) => !f.stash).map((f) => f.kind);
       expect(kinds.length).toBeLessThanOrEqual(2);
       for (const x of ['cliff', 'rockBand', 'couloir', 'stepDown', 'rail']) expect(kinds).not.toContain(x);
     }
@@ -280,4 +280,43 @@ describe('real mountain: landforms and resort', () => {
       expect(fp.hitObstacle(w[0]!, w[1]!, 0.3)).toBe(true);
     }
   });
+});
+
+describe('lessons from snowboard games: braids, stashes, momentum', () => {
+  const { fp, terrain } = world(10);
+
+  it('freeride lines peel off and merge back to the groomer (regroup points)', () => {
+    let merged = 0, apart = 0;
+    for (let s = 300; s < 9000; s += 25) {
+      const gap = fp.laneCenter(s, 1) - (fp.corridorCenter(s) + fp.corridorHalf(s));
+      if (gap < 28) merged++;
+      if (gap > 40) apart++;
+    }
+    expect(merged).toBeGreaterThan(20);
+    expect(apart).toBeGreaterThan(20);
+  });
+
+  it('glades hide stashes in tree-free clearings', () => {
+    const fs = allFeatures(fp, 2, 60);
+    const stashes = fs.filter((f) => f.stash);
+    expect(stashes.length).toBeGreaterThan(3);
+    for (const st of stashes) {
+      expect(fp.stashAt(st.s + st.length / 2, st.lateral)).toBe(st);
+      const k = Math.floor(st.s / fp.sectionLength);
+      for (const t of [...fp.trees(k), ...fp.trees(k + 1)]) {
+        const inside = t.s > st.s && t.s < st.s + st.length && Math.abs(t.l - st.lateral) < st.width / 2;
+        expect(inside).toBe(false);
+      }
+    }
+  });
+
+  it('momentum: the fall line never tips uphill into a basin', () => {
+    for (let l = -300; l <= 300; l += 150) {
+      for (let s = 200; s < 8000; s += 45) {
+        // Compare 30 m apart, away from built features (jumps legitimately rise).
+        if (fp.nearFeature(s, l, 30) || fp.nearFeature(s + 30, l, 30)) continue;
+        expect(terrain.heightLocal(s + 30, l)).toBeLessThan(terrain.heightLocal(s, l) + 0.5);
+      }
+    }
+  }, 30000);
 });

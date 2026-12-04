@@ -39,6 +39,8 @@ export interface Feature {
   gapB: number;
   /** End-zone build (backcountry scale). */
   huge: boolean;
+  /** Hidden stash: tucked in a clearing inside a glade, worth double to whoever finds it. */
+  stash?: boolean;
 }
 
 /**
@@ -216,7 +218,11 @@ export class FeaturePlacer implements RailProvider {
     const ridge = (this.ridge(s, l) - 0.45) * (5 + 13 * d);
     // Benches: a gentle sinusoidal step down the fall line, phase-warped across the face.
     const x = s / 230 + 0.35 * valueNoise2(this.seed + 79, s / 600, l / 200);
-    const bench = (1.2 + 4.5 * d) * Math.sin(2 * Math.PI * x);
+    // Momentum: a bench may flatten the slope but never tip it uphill (no basins that strand the
+    // rider), so its pitch change stays under half the base pitch.
+    const pitch = this.spline ? this.spline.pitch(s) : 0.14;
+    const amp = Math.min(1.2 + 4.5 * d, (0.5 * Math.tan(pitch) * 230) / (2 * Math.PI));
+    const bench = amp * Math.sin(2 * Math.PI * x);
     const off = 1 - this.groomed(s, l);
     const mid = valueNoise2(this.seed + 53, s * 0.06, l * 0.05) * (0.5 + 1.0 * d);
     const small = valueNoise2(this.seed + 57, s * 0.2, l * 0.2) * 0.25;
@@ -248,9 +254,13 @@ export class FeaturePlacer implements RailProvider {
     const gap = this.corridorHalf(s) + 22;
     const base = lane > 0 ? cc + gap : cc - gap;
     // Wander between the groomer edge and the valley wall, never crossing either.
+    // Lines braid like a river: they peel away from the groomer, run their own way, then merge
+    // back to it every ~900 m (a regroup point where the rider can switch lines).
     const t = 0.5 + 0.5 * Math.sin(s / 170 + p);
+    const merge = smooth((Math.cos((2 * Math.PI * s) / 900 + p) - 0.55) / 0.45);
     const lo = Math.min(base, edge), hi = Math.max(base, edge);
-    return lo + (hi - lo) * (lane > 0 ? t * 0.8 : 1 - t * 0.8);
+    const away = lane > 0 ? t * 0.8 * (1 - merge) : 1 - t * 0.8 * (1 - merge);
+    return lo + (hi - lo) * away;
   }
 
   /** True for the breather section closing each pacing wave: few, small, flowing features. */
@@ -286,6 +296,12 @@ export class FeaturePlacer implements RailProvider {
           if (f && !list.some((g) => this.overlaps(f, g))) { list.push(f); break; }
         }
       }
+    }
+    // Discovery: about half the glades hide a stash in a clearing at their heart.
+    for (const g of list.slice()) {
+      if (g.kind !== 'glade' || (hash2(this.bandSeed(b) ^ 0x57a5, g.id) & 255) > 128) continue;
+      const stash = this.makeStash(g, k);
+      if (!list.some((o) => this.overlaps(stash, o))) list.push(stash);
     }
     if (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
     this.cache.set(key, list);
@@ -469,6 +485,36 @@ export class FeaturePlacer implements RailProvider {
     }
     this.fitToLandform(f, b);
     return f;
+  }
+
+  /** A small natural hit hidden inside glade g: a pillow stack or a wind lip in a clearing. */
+  private makeStash(g: Feature, k: number): Feature {
+    const d = this.difficulty(k);
+    const pillows = (hash2(g.id, 0x51) & 1) === 0;
+    const f: Feature = {
+      kind: pillows ? 'pillows' : 'windLip', id: g.id + 7 * 65536 * 1024, s: g.s + g.length * 0.4, length: 0, lateral: g.lateral,
+      width: 0, height: 0, inRun: 0, deck: 0, landing: 0, knuckleHeight: 0, count: 0, side: g.side, topStart: 0, topEnd: 0,
+      gapA: 0, gapB: 0, huge: false, stash: true,
+    };
+    if (pillows) {
+      f.count = 6 + Math.floor(4 * d);
+      f.height = 1.2 + 1.2 * d;
+      f.length = 20 + f.count * 2;
+      f.width = 14;
+    } else {
+      f.height = 1.0 + 1.2 * d;
+      f.length = 30;
+      f.width = 10;
+    }
+    return f;
+  }
+
+  /** The stash feature covering (s, l), if any. */
+  stashAt(s: number, l: number): Feature | null {
+    for (const f of this.featuresIn(s - 2, s + 2, this.scratch, l, l)) {
+      if (f.stash && s >= f.s && s <= f.s + f.length && Math.abs(l - f.lateral) < f.width / 2 + 3) return f;
+    }
+    return null;
   }
 
   /**

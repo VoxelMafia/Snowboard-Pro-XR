@@ -99,6 +99,7 @@ export class TrickTracker {
     if (zone === 'sweet') { verdict += ' · SWEET SPOT'; points = Math.round(points * 1.5); }
     else if (zone === 'knuckle') verdict += ' · KNUCKLE';
     else if (zone === 'flat') verdict += ' · FLAT';
+    if (this.stashAt(e.x, e.z)) { verdict += ' · STASH'; points *= 2; }
     if (e.switchLanding) parts.push('(switch)');
 
     if (e.grade === 'stomp') this.flow = Math.min(8, this.flow + 0.5);
@@ -107,6 +108,13 @@ export class TrickTracker {
     this.score += points;
     this.tricks++;
     this.last = { trick: parts.join(' '), verdict, points, time: e.time };
+  }
+
+  /** True if (x, z) is on a hidden stash (a reward for exploring the glades). */
+  private stashAt(x: number, z: number): boolean {
+    if (!this.features) return false;
+    this.spline.project(x, z, 0, this.loc);
+    return this.features.stashAt(this.loc[0]!, this.loc[1]!) !== null;
   }
 
   private zoneAt(x: number, z: number): string | null {
