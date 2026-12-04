@@ -41,6 +41,9 @@ export class BodyInput implements InputSource {
   /** Steer from tracked hips (true) or from head and hands (false). Decided at calibration, fixed for the session. */
   get useHips(): boolean { return this.mapper.useHips; }
   set useHips(on: boolean) { this.mapper.useHips = on; }
+  /** Sitting down: steer from the head and upper body only (see PoseMapper.seated). */
+  get seated(): boolean { return this.mapper.seated; }
+  set seated(on: boolean) { this.mapper.seated = on; if (on) this.mapper.useHips = false; }
   get headSteerAmount(): number { return this.headSteer; }
 
   /** Retained as a calibration hook for XR setup. */

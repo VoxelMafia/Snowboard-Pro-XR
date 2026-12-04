@@ -149,11 +149,14 @@ export class XRMode {
       this.holdFrames++;
       if (body.hips) this.hipFrames++;
       const st = this.calibrator.push(dt, h.x, h.y, h.z, h.fx, h.fz, this.side, body.hips?.y);
-      this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, `Stand like on your board, ${this.side === 'regular' ? 'LEFT' : 'RIGHT'} foot forward.\nLook over your front shoulder, down the line.\nHold still.`, this.calibrator.progress);
+      this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, `Sit (or stand) with your ${this.side === 'regular' ? 'LEFT' : 'RIGHT'} hand out in front.\nLook straight down the line you want to ride.\nHold still.`, this.calibrator.progress);
       if (st) {
         // Decide once which signal steers: tracked hips if the headset really delivered them during
         // the hold, otherwise head and hands. Never switched mid-run (the two read differently).
         this.input.useHips = !FORCE_HEAD && this.hipFrames > this.holdFrames * 0.8;
+        // Eyes well below standing height: the rider is sitting. A seated pelvis doesn't move, so
+        // steering comes from the head and upper body whatever the headset reports for the hips.
+        this.input.seated = SEATED ?? st.headHeight < 1.35;
         if (!this.input.useHips) st.hipHeight = st.headHeight * 0.53;
         // The rider is looking down the line, over the front shoulder: that gaze is the nose of the
         // board and the way the mountain falls away. The toes are a quarter turn to the right of
@@ -188,7 +191,7 @@ export class XRMode {
       // Head pose is in the XR room frame; transform the game's world heading back through the
       // player-space dolly before comparing the two directions.
       this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign, slip, lateralSpeed);
-      const s = this.safety.update(this.input.mapper.status.drift, this.input.jumping, h, this.manager.boundary);
+      const s = this.safety.update(this.input.mapper.status.drift, this.input.jumping, h, this.manager.boundary, this.input.seated);
       if (s.level === 'pause') { this.paused = true; this.okTimer = 0; }
       else if (this.paused) { this.okTimer += dt; if (this.okTimer > 1) this.paused = false; }
       if (s.message) this.panel.show(s.level === 'pause' ? 'Paused' : 'Careful', s.message, -1, true);
@@ -257,7 +260,7 @@ export class XRMode {
       `stance ${s.side}  head ${s.headHeight.toFixed(2)}  hips ${s.hipHeight.toFixed(2)}  yaw ${Math.round((s.toeYaw * 180) / Math.PI)}`,
       `edge ${f(inp.latest.edge)}  fore ${f(inp.latest.foreAft)}  crouch ${inp.latest.compression.toFixed(2)}`,
       `gaze carve ${f(inp.headSteerAmount)}  (body lean adds edge)`,
-      `drift ${m.drift.toFixed(2)} m  rise ${f(m.rise)} m  safety ${this.safety.state.level}${st.bounded ? '  guardian' : ''}`,
+      `${inp.seated ? 'SEATED' : 'standing'}  drift ${m.drift.toFixed(2)} m  rise ${f(m.rise)} m  safety ${this.safety.state.level}${st.bounded ? '  guardian' : ''}`,
       `assist ${inp.assist.toFixed(2)}  ${this.profile.name}`,
       `both triggers ${st.bothTriggersHeld ? 'held: free look + edge grab' : 'released'}`,
     ];
@@ -267,6 +270,9 @@ export class XRMode {
 
   private readonly headWorld = new THREE.Vector3();
 }
+
+/** ?seated=1 / ?seated=0 overrides the sitting detection (eye height under 1.35 m at calibration). */
+const SEATED = typeof location === 'undefined' ? null : (() => { const v = new URLSearchParams(location.search).get('seated'); return v === null ? null : v !== '0'; })();
 
 /** ?track=head forces the head-and-hands fallback even when the headset offers body tracking. */
 const FORCE_HEAD = typeof location !== 'undefined' && new URLSearchParams(location.search).get('track') === 'head';

@@ -39,18 +39,18 @@ export class SafetyMonitor {
    * drift: head distance from stance centre; rise: head above standing height; boundary: optional
    * guardian polygon (x/z pairs, room space) with the head position.
    */
-  update(drift: number, jumping: boolean, head?: { x: number; z: number }, boundary?: ArrayLike<number> | null): SafetyState {
+  update(drift: number, jumping: boolean, head?: { x: number; z: number }, boundary?: ArrayLike<number> | null, seated = false): SafetyState {
     const s = this.state;
     s.level = 'ok';
     s.message = null;
     if (head && boundary && boundary.length >= 6) {
       const g = polygonEdgeDistance(head.x, head.z, boundary);
-      if (!g.inside || g.dist < this.pauseBoundary) return this.set('pause', 'Too close to your guardian boundary. Step back to your spot.');
+      if (!g.inside || g.dist < this.pauseBoundary) return this.set('pause', seated ? 'Too close to your guardian boundary. Move your seat back.' : 'Too close to your guardian boundary. Step back to your spot.');
       if (g.dist < this.warnBoundary) this.set('warn', 'Getting close to the guardian boundary.');
     }
-    if (drift > this.pauseDrift) return this.set('pause', 'You moved off your spot. Step back onto the board outline.');
-    if (drift > this.warnDrift && s.level === 'ok') this.set('warn', 'Stay on your spot: lean, don’t step.');
-    if (jumping && s.level === 'ok') this.set('warn', 'Keep your feet on the floor: pop by extending from a crouch.');
+    if (drift > this.pauseDrift) return this.set('pause', seated ? 'You leaned a long way out. Sit back upright.' : 'You moved off your spot. Step back onto the board outline.');
+    if (drift > this.warnDrift && s.level === 'ok') this.set('warn', seated ? 'Easy: small leans are enough.' : 'Stay on your spot: lean, don’t step.');
+    if (jumping && s.level === 'ok') this.set('warn', seated ? 'Stay seated: duck and sit up fast to ollie.' : 'Keep your feet on the floor: pop by extending from a crouch.');
     return s;
   }
 

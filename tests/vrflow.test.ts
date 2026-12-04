@@ -143,6 +143,33 @@ describe('VR session flow (no headset, no keyboard)', () => {
     expect(gx.tx).toBeCloseTo(-1, 6); // goofy: toes to the left
   });
 
+  it('sitting down is detected at calibration: head and upper body steer, a small lean goes further', () => {
+    const lean = (headY: number) => {
+      const s = session();
+      s.body.head.y = headY;
+      s.body.hips = { x: 0, y: headY - 0.6, z: 0, roll: 0, fx: 0, fz: -1 }; // a pelvis that never moves
+      s.run(8);
+      expect(s.xr.riding).toBe(true);
+      s.body.head.x += 0.15; // gaze -Z = nose, so +X is the toe side for Regular
+      s.run(0.3);
+      return s;
+    };
+    const seated = lean(1.15);
+    expect(seated.xr.input.seated).toBe(true);
+    expect(seated.xr.input.useHips).toBe(false);
+    expect(seated.xr.diagLines().join('\n')).toMatch(/SEATED/);
+    const standing = lean(1.7);
+    expect(standing.xr.input.seated).toBe(false);
+    expect(standing.xr.input.useHips).toBe(true);
+    expect(standing.xr.input.latest.edge).toBeCloseTo(0, 6); // tracked hips stayed put
+    expect(seated.xr.input.latest.edge).toBeGreaterThan(0.5); // toe edge from the upper body alone
+    // Standing up from the seat is flagged, with seated wording.
+    seated.body.head.x -= 0.15;
+    seated.body.head.y += 0.3;
+    seated.run(0.2);
+    expect(seated.xr.safety.state.message).toMatch(/Stay seated/);
+  });
+
   it('diagnostics toggle: grip squeeze, or arms crossed while standing still (never while riding)', () => {
     const s = session();
     s.body.left = { x: -0.25, y: 1.0, z: -0.3 }; s.body.right = { x: 0.25, y: 1.0, z: -0.3 };

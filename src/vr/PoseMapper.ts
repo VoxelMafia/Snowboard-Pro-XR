@@ -50,6 +50,11 @@ export class PoseMapper {
   headToHip = 0.6;
   /** Use tracked hips when present. Off = always the head-and-hands fallback (set at calibration). */
   useHips = true;
+  /**
+   * The rider is sitting (decided at calibration). The torso then leans from the seat, about 0.7 m
+   * under the eyes, not from the feet: the same head travel is a much bigger lean.
+   */
+  seated = false;
 
   map(st: Stance, b: TrackedBody, out: BodyPose): BodyPose {
     const p = this.p;
@@ -74,7 +79,7 @@ export class PoseMapper {
       out.hipX = headX * k;
       out.hipZ = headZ * k;
       out.hipY = st.hipHeight - (st.headHeight - headY) * 0.85;
-      out.hipTilt = Math.asin(Math.max(-1, Math.min(1, headX / Math.max(0.5, st.headHeight))));
+      out.hipTilt = Math.asin(Math.max(-1, Math.min(1, headX / (this.seated ? 0.7 : Math.max(0.5, st.headHeight)))));
       out.twist = this.handTwist(st, b, ax);
     }
 
