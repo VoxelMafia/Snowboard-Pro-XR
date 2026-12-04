@@ -15,13 +15,23 @@ export class BodyInput implements InputSource {
   readonly mapper = new PoseMapper();
   readonly bio = new Biomechanics();
   private readonly pose: BodyPose = { hipX: 0, hipY: 0.95, hipZ: 0, hipTilt: 0, twist: 0, standingHipHeight: 0.95, handToBoard: Infinity };
-  private readonly latest: RiderInputState = createInput();
+  /** The latest mapped intent (read by diagnostics). */
+  readonly latest: RiderInputState = createInput();
   private pendingPop = 0;
   /** Physical jump cap: head this far above standing height means the feet left the floor. */
   jumpCap = 0.1;
   /** True while the rider is physically jumping (pop is suppressed and a warning shown). */
   jumping = false;
   private crouchWindow = 0;
+  /**
+   * Balance assist 0..1 handed to the physics: how much the body finds the balanced lean by itself.
+   * A living-room floor can't push back like a carve, so VR gets a gentle helping hand by default
+   * (?assist=0..1 overrides it: 0 = all on the rider, 1 = as forgiving as the keyboard).
+   */
+  assist = defaultAssist();
+  /** Steer from tracked hips (true) or from head and hands (false). Decided at calibration, fixed for the session. */
+  get useHips(): boolean { return this.mapper.useHips; }
+  set useHips(on: boolean) { this.mapper.useHips = on; }
 
   /** Call once per XR frame after `body` has been updated. */
   onFrame(dt: number): void {
@@ -42,10 +52,15 @@ export class BodyInput implements InputSource {
     out.compression = this.latest.compression;
     out.windup = this.latest.windup;
     out.grab = this.latest.grab;
-    // Tracked hips place the weight themselves; a little help because a living-room floor can't push back like a carve.
-    out.assist = 0.3;
+    out.assist = this.assist;
     // Deliver a pop exactly once to the physics, even if several physics steps share one frame.
     out.pop = this.pendingPop;
     this.pendingPop = 0;
   }
+}
+
+function defaultAssist(): number {
+  const p = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('assist') : null;
+  const v = p === null || p === '' ? NaN : Number(p);
+  return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.6;
 }

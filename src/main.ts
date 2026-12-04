@@ -218,7 +218,7 @@ function startRun(): void {
 
 // One life: any bail (caught edge, hard or sideways landing, falling off a rail) ends the run.
 // The fall plays out first (the rider slides to a stop), then the run ends. VR fades out at once: no tumbling view.
-bus.on('bail', () => { comfort.endRun(); });
+bus.on('bail', () => { if (xr.active) comfort.endRun(); });
 bus.on('stumble', (e) => riderModel.stumble(e.strength));
 bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); trailMap.lift(); });
 bus.on('dropIn', () => riderModel.kick(0.5));
@@ -251,6 +251,8 @@ const loop = new GameLoop({
     bannerStats.textContent = `${Math.round(riderS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`;
     banner.style.transition = 'opacity 0.7s ease';
     banner.style.opacity = '1';
+    // In the headset the page can't be seen: the card floats in front of the rider and the view comes back.
+    if (xr.active) { comfort.resume(); xr.showResult(bannerTitle.textContent ?? '', bannerStats.textContent ?? ''); }
     trailToe.break();
     trailHeel.break();
   },
@@ -349,6 +351,7 @@ function renderFrame(alpha: number): void {
       physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0);
   }
   if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt);
+  xr.holding = s.holding && !s.crashed && !runOver;
   rig.hud.update(dt, {
     edgeDeg: (s.edgeAngle * 180) / Math.PI,
     speedKmh: physics.speed * 3.6,
@@ -417,6 +420,8 @@ function renderFrame(alpha: number): void {
   if (runOver && autopilotMode && now - runOverAt > 1500) startRun();
   // Back on the board at once: no need to wait for the slide or the card.
   if ((runOver || s.crashed) && (desktop.isDown('KeyR') || desktop.isDown('Enter'))) startRun();
+  // No keyboard in the headset: a raised hand, a pinch or a trigger on the result card.
+  if (xr.takeRestart()) { startRun(); comfort.blink(); }
 }
 
 // Debug handle for scripted ride checks (?debug only).
@@ -444,6 +449,11 @@ telemetry.watch('budget', () => {
 });
 telemetry.watch('xr', () => (xr.active ? `${xr.riding ? 'riding' : 'calibrating'} ${xr.manager.status.frameRate ?? '?'}Hz body=${xr.manager.status.bodyTracking} hands=${xr.manager.status.handTracking}` : 'off'));
 telemetry.watch('safety', () => xr.safety.state.level);
+// On-headset diagnostics (?diag, grip squeeze, or arms crossed while standing still): what the page overlay can't show in VR.
+xr.diagInfo = () => [
+  `${renderer.info.render.calls} calls  ${Math.round(renderer.info.render.triangles / 1000)}k tris (both eyes + shadows)`,
+  `${view} person  ${Math.round(physics.speed * 3.6)} km/h  ${source.name}`,
+];
 telemetry.watch('vignette', () => Math.round(comfort.vignette * 100) / 100);
 telemetry.watch('air', () => (physics.state.rail ? 'rail' : physics.state.grounded ? 'ground' : 'air'));
 

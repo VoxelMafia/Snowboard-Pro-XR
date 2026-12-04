@@ -50,6 +50,11 @@ export class Comfort {
     this.fading = true;
   }
 
+  /** The fall is over: bring the view back (the result card is read with the mountain around it). */
+  resume(): void {
+    this.fading = false;
+  }
+
   update(dt: number, travelYaw: number, speed: number): void {
     const s = this.settings;
     const err = wrapAngle(travelYaw - this.yaw);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { HoloHud } from '../render/HoloHud';
 import { BodyInput } from './BodyInput';
+import { Panel } from './Panel';
 import type { QualityProfile } from './QualityProfile';
 import { SafetyMonitor } from './Safety';
 import { StanceCalibrator, type StanceSide } from './Stance';
@@ -9,61 +10,21 @@ import { XRSessionManager } from './XRSessionManager';
 
 type Phase = 'off' | 'side' | 'hold' | 'riding';
 
-/** World-locked text panel for calibration and safety prompts. */
-class Panel {
-  readonly mesh: THREE.Mesh;
-  private readonly ctx: CanvasRenderingContext2D;
-  private readonly tex: THREE.CanvasTexture;
-  private last = '';
-  constructor() {
-    const c = document.createElement('canvas');
-    c.width = 1024;
-    c.height = 384;
-    this.ctx = c.getContext('2d')!;
-    this.tex = new THREE.CanvasTexture(c);
-    this.tex.colorSpace = THREE.SRGBColorSpace;
-    this.mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.2, 0.45),
-      new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthTest: false, fog: false, toneMapped: false }),
-    );
-    this.mesh.renderOrder = 50;
-  }
-  show(title: string, body: string, progress = -1, warn = false): void {
-    const key = `${title}|${body}|${progress.toFixed(2)}|${warn}`;
-    this.mesh.visible = true;
-    if (key === this.last) return;
-    this.last = key;
-    const g = this.ctx;
-    const col = warn ? '#ff6b8a' : '#3ff4ff';
-    g.clearRect(0, 0, 1024, 384);
-    g.fillStyle = 'rgba(6,30,45,0.78)';
-    g.fillRect(8, 8, 1008, 368);
-    g.strokeStyle = col;
-    g.lineWidth = 6;
-    g.strokeRect(8, 8, 1008, 368);
-    g.fillStyle = col;
-    g.font = '700 56px system-ui, sans-serif';
-    g.fillText(title, 40, 90);
-    g.fillStyle = '#e8fbff';
-    g.font = '500 38px system-ui, sans-serif';
-    let y = 160;
-    for (const line of body.split('\n')) { g.fillText(line, 40, y); y += 52; }
-    if (progress >= 0) {
-      g.fillStyle = 'rgba(63,244,255,0.25)';
-      g.fillRect(40, 320, 944, 22);
-      g.fillStyle = col;
-      g.fillRect(40, 320, 944 * Math.min(1, progress), 22);
-    }
-    this.tex.needsUpdate = true;
-  }
-  hide(): void {
-    this.mesh.visible = false;
-  }
+/** What a hand-raise gesture needs: one hand up at eye level, the other clearly lower (or not tracked). */
+type Hand = { x: number; y: number; z: number } | null;
+export function oneHandUp(headY: number, l: Hand, r: Hand): 'left' | 'right' | null {
+  // Eye level, not overhead: headset cameras lose a hand held straight above the head.
+  const up = (h: Hand) => !!h && h.y > headY - 0.05;
+  const down = (h: Hand) => !h || h.y < headY - 0.25;
+  if (up(l) && down(r)) return 'left';
+  if (up(r) && down(l)) return 'right';
+  return null;
 }
 
 /**
  * Everything VR-specific in one place: session, body input, stance calibration (Regular/Goofy by
- * raising the front hand, then a still hold), safety checks, and the player-space rig.
+ * raising the front hand, then a still hold), the start hint, the result card with a no-keyboard
+ * restart, safety checks, on-headset diagnostics, and the player-space rig.
  */
 export class XRMode {
   readonly manager: XRSessionManager;
@@ -72,33 +33,60 @@ export class XRMode {
   readonly rig: XRRig;
   private readonly calibrator = new StanceCalibrator();
   private readonly panel = new Panel();
+  private readonly diagPanel = new Panel(0.62, 0.36, 720);
   private phase: Phase = 'off';
   private side: StanceSide = 'regular';
   private sideTimer = 0;
+  private sideTotal = 0;
   private handsSeen = 0;
   private okTimer = 0;
+  private holdFrames = 0;
+  private hipFrames = 0;
   /** True while safety has paused the run. */
   paused = false;
+  /** Set by the game each frame: the rider is standing in the start hold (shows how to drop in). */
+  holding = false;
+  /** Set once when the rider asks for a new run from the result card; the game clears it by calling takeRestart(). */
+  private restartRequested = false;
+  private result: { title: string; stats: string; time: number; gesture: number; noHands: number } | null = null;
+  /** On-headset diagnostics panel (?diag, a controller grip squeeze, or arms crossed while standing still). */
+  diag = typeof location !== 'undefined' && new URLSearchParams(location.search).has('diag');
+  /** Extra lines for the diagnostics panel from the game (render stats, view, quality). */
+  diagInfo: (() => string[]) | null = null;
+  private diagGesture = 0;
+  private diagAcc = 1;
+  private fpsFrames = 0;
+  private fpsTime = 0;
+  private fpsWorst = 0;
+  private fps = 0;
+  private worstMs = 0;
   private readonly panelTarget = new THREE.Vector3();
+  private readonly diagTarget = new THREE.Vector3();
 
   constructor(
     renderer: THREE.WebGLRenderer,
     camera: THREE.Camera,
     hud: HoloHud,
-    profile: QualityProfile,
+    private readonly profile: QualityProfile,
     private readonly onReady: () => void,
     onExit: () => void,
   ) {
     this.manager = new XRSessionManager(renderer, profile, () => this.begin(), () => {
       this.phase = 'off';
+      this.result = null;
+      this.panel.hide();
+      this.diagPanel.hide();
       this.rig.exit(this.camera, this.hud);
       onExit();
     });
+    // A controller trigger or a hand pinch also restarts from the result card; a grip squeeze toggles diagnostics.
+    this.manager.onSelect = () => { if (this.result && this.result.time > 0.5) this.restartRequested = true; };
+    this.manager.onSqueeze = () => { this.diag = !this.diag; };
     this.rig = new XRRig();
     this.camera = camera;
     this.hud = hud;
-    this.rig.dolly.add(this.panel.mesh);
-    this.panel.hide();
+    this.rig.dolly.add(this.panel.mesh, this.diagPanel.mesh);
+    this.diagPanel.mesh.renderOrder = 49;
   }
 
   get active(): boolean {
@@ -115,14 +103,39 @@ export class XRMode {
   private begin(): void {
     this.rig.enter(this.camera, this.hud);
     this.phase = 'side';
-    this.sideTimer = 0;
+    this.sideTimer = this.sideTotal = 0;
     this.handsSeen = 0;
-    this.sideFallback = 0;
+    this.holdFrames = this.hipFrames = 0;
+    this.result = null;
+    this.restartRequested = false;
+    this.paused = false;
     this.calibrator.reset();
+  }
+
+  /** The run is over: show the result card in the headset until the rider asks for another run. */
+  showResult(title: string, stats: string): void {
+    this.result = { title, stats, time: 0, gesture: 0, noHands: 0 };
+  }
+
+  /** True once after the rider asked for a new run (hand raise, pinch or trigger). */
+  takeRestart(): boolean {
+    if (!this.restartRequested) return false;
+    this.restartRequested = false;
+    this.result = null;
+    this.panel.hide();
+    return true;
   }
 
   /** Call every XR frame before the game loop advances. */
   frame(frame: XRFrame, dt: number): void {
+    this.fpsFrames++;
+    this.fpsTime += dt;
+    this.fpsWorst = Math.max(this.fpsWorst, dt);
+    if (this.fpsTime >= 1) {
+      this.fps = this.fpsFrames / this.fpsTime;
+      this.worstMs = this.fpsWorst * 1000;
+      this.fpsFrames = this.fpsTime = this.fpsWorst = 0;
+    }
     const body = this.input.body;
     if (!this.manager.readBody(frame, this.input.stance, body)) return;
     const h = body.head;
@@ -130,27 +143,31 @@ export class XRMode {
     this.panelTarget.set(h.x + h.fx * 1.4, h.y - 0.1, h.z + h.fz * 1.4);
     this.panel.mesh.position.lerp(this.panelTarget, Math.min(1, dt * 3));
     this.panel.mesh.lookAt(this.rig.dolly.localToWorld(this.headWorld.set(h.x, h.y, h.z)));
+    this.updateDiag(dt);
 
     if (this.phase === 'side') {
+      this.sideTotal += dt;
       if (body.left || body.right) this.handsSeen += dt;
-      const lUp = body.left && body.left.y > h.y + 0.1;
-      const rUp = body.right && body.right.y > h.y + 0.1;
-      if (lUp !== rUp && (lUp || rUp)) {
+      const up = oneHandUp(h.y, body.left, body.right);
+      if (up) {
         this.sideTimer += dt;
-        if (this.sideTimer > 0.6) { this.side = lUp ? 'regular' : 'goofy'; this.phase = 'hold'; }
+        if (this.sideTimer > 0.6) { this.side = up === 'left' ? 'regular' : 'goofy'; this.phase = 'hold'; }
       } else this.sideTimer = 0;
-      // No tracked hands after a few seconds: assume Regular (it can be changed in settings later).
-      if (this.handsSeen === 0) {
-        this.sideFallback += dt;
-        if (this.sideFallback > 3) { this.side = 'regular'; this.phase = 'hold'; }
-      }
-      this.panel.show('Which foot leads?', 'Raise your FRONT hand above your head.\nLeft hand = Regular, right hand = Goofy.');
+      // No tracked hands after a few seconds, or no answer for a while: carry on as Regular.
+      if ((this.handsSeen === 0 && this.sideTotal > 3) || this.sideTotal > 15) { this.side = 'regular'; this.phase = 'hold'; }
+      this.panel.show('Which foot leads?', 'Raise your FRONT hand to eye level, like a wave.\nLeft hand = Regular, right hand = Goofy.\n(Regular is picked if you just wait.)');
       return;
     }
     if (this.phase === 'hold') {
+      this.holdFrames++;
+      if (body.hips) this.hipFrames++;
       const st = this.calibrator.push(dt, h.x, h.y, h.z, h.fx, h.fz, this.side, body.hips?.y);
-      this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, 'Stand tall on your spot, face your toes,\nand hold still.', this.calibrator.progress);
+      this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, 'Stand on your board: feet wide, stand tall,\nlook straight ahead over your toes.\nHold still.', this.calibrator.progress);
       if (st) {
+        // Decide once which signal steers: tracked hips if the headset really delivered them during
+        // the hold, otherwise head and hands. Never switched mid-run (the two read differently).
+        this.input.useHips = !FORCE_HEAD && this.hipFrames > this.holdFrames * 0.8;
+        if (!this.input.useHips) st.hipHeight = st.headHeight * 0.53;
         this.input.stance = st;
         this.phase = 'riding';
         this.panel.hide();
@@ -159,15 +176,85 @@ export class XRMode {
       return;
     }
     if (this.phase === 'riding') {
+      if (this.holding) this.result = null; // a new run has begun (however it was started)
       this.input.onFrame(dt);
       const s = this.safety.update(this.input.mapper.status.drift, this.input.jumping, h, this.manager.boundary);
       if (s.level === 'pause') { this.paused = true; this.okTimer = 0; }
       else if (this.paused) { this.okTimer += dt; if (this.okTimer > 1) this.paused = false; }
       if (s.message) this.panel.show(s.level === 'pause' ? 'Paused' : 'Careful', s.message, -1, true);
-      else this.panel.hide();
+      else if (this.result) this.updateResult(dt, h.y, body.left, body.right);
+      else if (this.holding) {
+        const lead = this.input.stance.side === 'regular' ? 'LEFT' : 'RIGHT';
+        this.panel.show('Ready to drop in', `Lean onto your ${lead} foot to start.\nThen rock onto toes or heels to turn.\nCrouch, then stand up fast, to ollie.`);
+      } else this.panel.hide();
     }
   }
 
-  private sideFallback = 0;
+  /** Result card: raise one hand (or pinch / pull a trigger) to ride again; with no hands tracked it restarts by itself. */
+  private updateResult(dt: number, headY: number, l: Hand, r: Hand): void {
+    const res = this.result!;
+    res.time += dt;
+    const armed = res.time > 0.5; // hands are still flailing from the fall
+    res.gesture = armed && oneHandUp(headY, l, r) ? res.gesture + dt : 0;
+    res.noHands = !l && !r ? res.noHands + dt : 0;
+    const AUTO = 8;
+    if (res.gesture > 0.7 || res.noHands > AUTO) this.restartRequested = true;
+    const how = res.noHands > 1
+      ? `No hands tracked: next run in ${Math.max(0, Math.ceil(AUTO - res.noHands))} s.`
+      : 'Raise one hand to eye level to ride again.';
+    this.panel.show(res.title, `${res.stats}\n${how}`, res.noHands > 1 ? res.noHands / AUTO : res.gesture / 0.7);
+  }
+
+  /** Diagnostics: a small panel low and to the side of the view, refreshed four times a second. */
+  private updateDiag(dt: number): void {
+    const b = this.input.body;
+    const h = b.head;
+    // Hidden toggle without controllers: arms crossed (wrists swapped sides) for 1.5 s while standing still.
+    const idle = this.phase !== 'riding' || this.holding || !!this.result;
+    const rx = -h.fz, rz = h.fx; // the head's right
+    const crossed = idle && !!b.left && !!b.right && (b.right.x - b.left.x) * rx + (b.right.z - b.left.z) * rz < -0.1 &&
+      b.left.y < h.y - 0.15 && b.right.y < h.y - 0.15;
+    if (crossed) {
+      this.diagGesture += dt;
+      if (this.diagGesture > 1.5) { this.diag = !this.diag; this.diagGesture = -2; }
+    } else if (this.diagGesture > 0) this.diagGesture = 0;
+    else this.diagGesture = Math.min(0, this.diagGesture + dt);
+
+    if (!this.diag) { this.diagPanel.hide(); return; }
+    // Down and to the left of where the rider looks, so it never covers the line ahead.
+    this.diagTarget.set(h.x + h.fx * 1.1 - rx * 0.55, h.y - 0.45, h.z + h.fz * 1.1 - rz * 0.55);
+    this.diagPanel.mesh.position.lerp(this.diagTarget, Math.min(1, dt * 3));
+    this.diagPanel.mesh.lookAt(this.rig.dolly.localToWorld(this.headWorld.set(h.x, h.y, h.z)));
+    this.diagAcc += dt;
+    if (this.diagAcc < 0.25 && this.diagPanel.mesh.visible) return;
+    this.diagAcc = 0;
+    this.diagPanel.showLines(this.diagLines());
+  }
+
+  /** The diagnostics read-out as text (also used by the desktop telemetry overlay and tests). */
+  diagLines(): string[] {
+    const st = this.manager.status;
+    const inp = this.input;
+    const m = inp.mapper.status;
+    const s = inp.stance;
+    const f = (v: number, d = 2) => (v >= 0 ? '+' : '') + v.toFixed(d);
+    const tracking = this.phase !== 'riding' ? `calibrating (hips ${this.holdFrames ? Math.round((100 * this.hipFrames) / this.holdFrames) : 0}%)`
+      : inp.useHips ? `BODY hips${m.source === 'head' ? ' (dropout)' : ''}` : `HEAD+hands${st.bodyTracking ? ' (hips unusable)' : ''}`;
+    const lines = [
+      `${this.fps.toFixed(0)} fps  worst ${this.worstMs.toFixed(0)} ms  target ${st.frameRate ?? '?'} Hz`,
+      `steer: ${tracking}`,
+      `granted: body ${st.bodyTracking ? 'yes' : 'no'}  hands ${st.handTracking ? 'yes' : 'no'}  input ${st.inputKind}`,
+      `stance ${s.side}  head ${s.headHeight.toFixed(2)}  hips ${s.hipHeight.toFixed(2)}  yaw ${Math.round((s.toeYaw * 180) / Math.PI)}`,
+      `edge ${f(inp.latest.edge)}  fore ${f(inp.latest.foreAft)}  crouch ${inp.latest.compression.toFixed(2)}`,
+      `drift ${m.drift.toFixed(2)} m  rise ${f(m.rise)} m  safety ${this.safety.state.level}${st.bounded ? '  guardian' : ''}`,
+      `assist ${inp.assist.toFixed(2)}  ${this.profile.name}`,
+    ];
+    if (this.diagInfo) lines.push(...this.diagInfo());
+    return lines;
+  }
+
   private readonly headWorld = new THREE.Vector3();
 }
+
+/** ?track=head forces the head-and-hands fallback even when the headset offers body tracking. */
+const FORCE_HEAD = typeof location !== 'undefined' && new URLSearchParams(location.search).get('track') === 'head';

@@ -42,6 +42,8 @@ export class PoseMapper {
   readonly status: MapperStatus = { source: 'head', drift: 0, rise: 0 };
   /** Head-to-hips lever ratio for the fallback (hips move ~0.6x as far as the head). */
   headToHip = 0.6;
+  /** Use tracked hips when present. Off = always the head-and-hands fallback (set at calibration). */
+  useHips = true;
 
   map(st: Stance, b: TrackedBody, out: BodyPose): BodyPose {
     const p = this.p;
@@ -52,7 +54,7 @@ export class PoseMapper {
     this.status.rise = headY - st.headHeight;
     out.standingHipHeight = st.hipHeight;
 
-    if (b.hips) {
+    if (b.hips && this.useHips) {
       this.status.source = 'body';
       toStance(st, b.hips.x, b.hips.y, b.hips.z, p);
       out.hipX = p.x;

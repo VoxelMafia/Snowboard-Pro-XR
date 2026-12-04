@@ -14,6 +14,8 @@ export interface XRStatus {
   bodyTracking: boolean;
   handTracking: boolean;
   bounded: boolean;
+  /** What is delivering hand positions right now. */
+  inputKind: 'hands' | 'controllers' | 'none';
 }
 
 /**
@@ -22,10 +24,13 @@ export interface XRStatus {
  * frame turns the headset, body joints and hands into a TrackedBody in room space.
  */
 export class XRSessionManager {
-  readonly status: XRStatus = { active: false, frameRate: null, bodyTracking: false, handTracking: false, bounded: false };
+  readonly status: XRStatus = { active: false, frameRate: null, bodyTracking: false, handTracking: false, bounded: false, inputKind: 'none' };
   /** Guardian polygon in room space as x/z pairs (bounded-floor), or null. */
   boundary: Float32Array | null = null;
   private session: XRSession | null = null;
+  /** A controller trigger or hand pinch (select), and a controller grip (squeeze). */
+  onSelect: (() => void) | null = null;
+  onSqueeze: (() => void) | null = null;
   private readonly q = new THREE.Quaternion();
   private readonly v = new THREE.Vector3();
   private readonly axes = { tx: 0, tz: 0, nx: 0, nz: 0 };
@@ -75,6 +80,8 @@ export class XRSessionManager {
     this.status.handTracking = (session.enabledFeatures ?? []).includes('hand-tracking');
     await this.pickFrameRate(session);
     await this.readBounds(session);
+    session.addEventListener('select', () => this.onSelect?.());
+    session.addEventListener('squeeze', () => this.onSqueeze?.());
     session.addEventListener('end', () => {
       this.session = null;
       this.status.active = false;
@@ -116,10 +123,11 @@ export class XRSessionManager {
     this.forward(t.orientation, out.head);
 
     // Meta body tracking: frame.body is a map of joint spaces.
+    // Experimental API: any surprise from it (missing joints, a throw) just means "no hips this frame".
     const body = (frame as XRFrame & { body?: XRBodyLike }).body;
-    const hipsSpace = body?.get('hips');
-    const hips = hipsSpace ? frame.getPose(hipsSpace, ref) : undefined;
-    if (hips) {
+    const hips = body ? this.jointPose(frame, body, 'hips', ref) : undefined;
+    // A hips joint at the floor or up by the head is an untracked placeholder, not a pelvis.
+    if (hips && hips.transform.position.y > 0.35 && hips.transform.position.y < t.position.y - 0.25) {
       const ax = stanceAxes(stance, this.axes);
       const o = hips.transform.orientation;
       this.q.set(o.x, o.y, o.z, o.w);
@@ -130,8 +138,7 @@ export class XRSessionManager {
       h.roll = roll;
       this.forward(o, h);
       out.hips = h;
-      const chestSpace = body?.get('chest');
-      const chest = chestSpace ? frame.getPose(chestSpace, ref) : undefined;
+      const chest = this.jointPose(frame, body!, 'chest', ref);
       if (chest) {
         const c = out.chest ?? { fx: 0, fz: -1 };
         this.forward(chest.transform.orientation, c);
@@ -142,18 +149,37 @@ export class XRSessionManager {
       out.chest = null;
     }
 
-    out.left = null;
-    out.right = null;
+    let left = false, right = false;
+    let kind: XRStatus['inputKind'] = 'none';
     for (const src of frame.session.inputSources) {
-      const space = src.hand?.get('wrist') ?? src.gripSpace;
+      if (src.handedness !== 'left' && src.handedness !== 'right') continue;
+      const wrist = src.hand?.get('wrist');
+      const space = wrist ?? src.gripSpace;
       if (!space) continue;
-      const pose = src.hand ? frame.getJointPose?.(src.hand.get('wrist')!, ref) : frame.getPose(space, ref);
+      let pose: XRPose | undefined;
+      try { pose = (wrist ? frame.getJointPose?.(wrist, ref) : frame.getPose(space, ref)) ?? undefined; } catch { pose = undefined; }
       if (!pose) continue;
-      const p = { x: pose.transform.position.x, y: pose.transform.position.y, z: pose.transform.position.z };
-      if (src.handedness === 'left') out.left = p;
-      else if (src.handedness === 'right') out.right = p;
+      kind = wrist ? 'hands' : 'controllers';
+      const p = pose.transform.position;
+      if (src.handedness === 'left') { this.handL.x = p.x; this.handL.y = p.y; this.handL.z = p.z; left = true; }
+      else { this.handR.x = p.x; this.handR.y = p.y; this.handR.z = p.z; right = true; }
     }
+    out.left = left ? this.handL : null;
+    out.right = right ? this.handR : null;
+    this.status.inputKind = kind;
     return true;
+  }
+
+  private readonly handL = { x: 0, y: 0, z: 0 };
+  private readonly handR = { x: 0, y: 0, z: 0 };
+
+  private jointPose(frame: XRFrame, body: XRBodyLike, joint: string, ref: XRReferenceSpace): XRPose | undefined {
+    try {
+      const space = body.get(joint);
+      return space ? frame.getPose(space, ref) ?? undefined : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private forward(o: DOMPointReadOnly, out: { fx: number; fz: number }): void {
