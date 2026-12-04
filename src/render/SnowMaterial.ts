@@ -45,6 +45,7 @@ export function setSnowDetail(on: boolean): void {
 
 const NOISE_GLSL = /* glsl */ `
   varying float vPiste;
+  varying float vRock;
   varying vec3 vSnowWorld;
   uniform vec3 uSnowSun;
   #ifdef SNOW_TRAILS
@@ -97,16 +98,32 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
     }
     if (detail) shader.defines = { ...(shader.defines ?? {}), SNOW_DETAIL: '' };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aPiste;\nvarying float vPiste;\nvarying vec3 vSnowWorld;')
+      .replace('#include <common>', '#include <common>\nattribute float aPiste;\nattribute float aRock;\nvarying float vPiste;\nvarying float vRock;\nvarying vec3 vSnowWorld;')
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvPiste = aPiste;\nvSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+        '#include <begin_vertex>\nvPiste = aPiste;\nvRock = aRock;\nvSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
       .replace(
         '#include <bumpmap_pars_fragment>',
         THREE.ShaderChunk.bumpmap_pars_fragment.replace(/bumpScale \* texture2D/g, 'bumpScale * vPiste * texture2D'),
+      )
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+        // Granite where the face is too steep to hold snow: tilted strata, fractured crags, and a
+        // ragged snow line with snow left in the cracks.
+        float rockAmt = 0.0;
+        float rockCrag = 0.5;
+        if (vRock > 0.001) {
+          vec3 rp = vSnowWorld;
+          float strata = snowNoise(vec2(dot(rp.xz, vec2(0.6, 0.8)) * 0.12 + rp.y * 0.1, rp.y * 0.9 + dot(rp.xz, vec2(-0.8, 0.6)) * 0.2));
+          rockCrag = snowNoise(rp.xz * 0.55 + strata * 1.5) * 0.5 + snowNoise(rp.xz * 2.3 + rp.y * 1.1) * 0.3 + snowNoise(rp.xz * 8.1 + rp.y * 6.3) * 0.2;
+          rockAmt = smoothstep(0.38, 0.62, vRock + (rockCrag - 0.5) * 0.7);
+          vec3 granite = mix(vec3(0.05, 0.047, 0.05), vec3(0.19, 0.175, 0.165), smoothstep(0.2, 0.8, rockCrag)) * (0.45 + 0.9 * strata);
+          diffuseColor.rgb = mix(diffuseColor.rgb, granite, rockAmt);
+        }`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -141,6 +158,8 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
           float d0 = SNOW_DRIFT(w), dx = SNOW_DRIFT(w + vec2(e2, 0.0)), dz = SNOW_DRIFT(w + vec2(0.0, e2));
           gw += vec3(dx - d0, 0.0, dz - d0) / e2 * mix(0.5, 0.07, vPiste) * (1.0 - smoothstep(150.0, 450.0, camD));
           normal = normalize(normal - (viewMatrix * vec4(gw, 0.0)).xyz);
+          // Rock relief: facets follow the crag pattern (screen-space, fades with distance).
+          normal = normalize(normal - vec3(dFdx(rockCrag), dFdy(rockCrag), 0.0) * rockAmt * 3.5 * (1.0 - smoothstep(40.0, 140.0, camD)));
         }
         #endif`,
       )
@@ -170,7 +189,7 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
           vec3 facet = normalize(Nw + (h - 0.5) * 0.9);
           vec3 H = normalize(uSnowSun + V);
           float g = pow(max(dot(facet, H), 0.0), 600.0) * step(density, snowHash(cell + 7.7));
-          g *= sunlit * (1.0 - smoothstep(10.0, 40.0, dist));
+          g *= sunlit * (1.0 - smoothstep(10.0, 40.0, dist)) * (1.0 - rockAmt);
           outgoingLight += vec3(1.0, 0.95, 0.85) * g * 6.0;
         }
         #include <opaque_fragment>`,
