@@ -75,7 +75,9 @@ bindTrailMap(trailMap);
 const resort = new ResortProps({}, quality.name === 'desktop');
 scene.add(resort.group);
 const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 5000 : 1200);
-const spray = new SnowSpray(scene, quality.name === 'desktop' ? 700 : 250);
+const spray = new SnowSpray(scene, quality.name === 'desktop' ? 1600 : 400);
+/** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
+const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
 let pendingLand = 0;
 const terrainView = new TerrainRenderer(terrain, features, {
   seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees,
@@ -297,7 +299,12 @@ function renderFrame(alpha: number): void {
     const strength = Math.min(1, Math.max(0, edge - 0.15) * 1.6) * Math.min(1, speed / 12);
     if (strength > 0.02) {
       side.crossVectors(s.forward, gs.normal).normalize().multiplyScalar(-Math.sign(s.edgeAngle));
-      spray.carve(renderPos, side, s.forward, speed, strength, dt);
+      spray.carve(renderPos, side, s.forward, speed, strength, dt, POWDER[gs.surface] ?? 0);
+    }
+    const deep = POWDER[gs.surface] ?? 0;
+    if (deep > 0.3 && speed > 2) {
+      side.crossVectors(s.forward, gs.normal).normalize();
+      spray.plow(renderPos, s.forward, side, speed, deep, dt);
     }
     if (pendingLand > 0) spray.land(renderPos, pendingLand);
   }
@@ -308,7 +315,8 @@ function renderFrame(alpha: number): void {
     const speed = s.velocity.length();
     side.crossVectors(s.forward, gs.normal).normalize();
     const slip = speed > 0.5 ? Math.abs(s.velocity.dot(side)) / speed : 0;
-    trailMap.update(renderer, renderPos.x, renderPos.z, s.forward.x, s.forward.z, 1, 0.13 + slip * 0.5);
+    const deep = POWDER[gs.surface] ?? 0;
+    trailMap.update(renderer, renderPos.x, renderPos.z, s.forward.x, s.forward.z, 0.35 + 0.65 * deep, 0.13 + slip * 0.5 + deep * 0.08);
   } else {
     trailMap.lift();
   }

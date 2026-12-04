@@ -15,6 +15,7 @@ export class SnowSpray {
   private readonly lifeAttr: THREE.BufferAttribute;
   private next = 0;
   private carry = 0;
+  private plowCarry = 0;
 
   constructor(scene: THREE.Scene, private readonly cap: number) {
     this.pos = new Float32Array(cap * 3);
@@ -43,14 +44,14 @@ export class SnowSpray {
           gl_PointSize = aLife > 0.0 ? clamp(aSize * grow * projectionMatrix[1][1] * 300.0 / max(-mv.z, 0.1), 1.0, 64.0) : 0.0;
           vA = aLife * aLife;
           float back = pow(max(dot(normalize(position - cameraPosition), uSunDir), 0.0), 4.0);
-          vTint = mix(vec3(0.9, 0.95, 1.05), vec3(1.5, 1.3, 1.05), back);
+          vTint = mix(vec3(0.74, 0.82, 0.96), vec3(1.5, 1.3, 1.05), back); // cool shaded puffs read against sunlit snow
         }`,
       fragmentShader: /* glsl */ `
         varying float vA;
         varying vec3 vTint;
         void main() {
           float r = length(gl_PointCoord - 0.5);
-          float a = smoothstep(0.5, 0.0, r) * vA * 0.7;
+          float a = smoothstep(0.5, 0.05, r) * vA * 0.85;
           if (a < 0.01) discard;
           gl_FragColor = vec4(vTint, a);
         }`,
@@ -74,16 +75,39 @@ export class SnowSpray {
    * Carve spray. `out` points away from the turn (the side the snow is thrown to), `fwd` along
    * travel; strength 0..1 scales with edge angle and speed.
    */
-  carve(at: THREE.Vector3, out: THREE.Vector3, fwd: THREE.Vector3, speed: number, strength: number, dt: number): void {
-    this.carry += strength * 260 * dt;
+  carve(at: THREE.Vector3, out: THREE.Vector3, fwd: THREE.Vector3, speed: number, strength: number, dt: number, powder = 0): void {
+    this.carry += strength * (260 + powder * 340) * dt;
     while (this.carry >= 1) {
       this.carry -= 1;
       const along = (Math.random() - 0.5) * 1.2;
-      const s = 1.5 + Math.random() * 2.5 + speed * 0.12;
+      const s = 1.5 + Math.random() * (2.5 + powder * 2) + speed * 0.12;
       this.spawn(
         at.x + fwd.x * along, at.y + 0.05, at.z + fwd.z * along,
         out.x * s + fwd.x * speed * 0.35, 1.2 + Math.random() * 2.2 * strength, out.z * s + fwd.z * speed * 0.35,
-        0.05 + Math.random() * 0.08,
+        0.05 + Math.random() * (0.08 + powder * 0.12),
+      );
+    }
+  }
+
+  /**
+   * Deep-powder wake: snow the board ploughs up and throws behind it even when riding flat. A
+   * low, billowing cloud beside the nose and tail plus a rooster tail lifted off the tail, scaled
+   * by speed and how deep the snow is (powder 0..1).
+   */
+  plow(at: THREE.Vector3, fwd: THREE.Vector3, side: THREE.Vector3, speed: number, powder: number, dt: number): void {
+    this.plowCarry += powder * Math.min(1, speed / 10) * 320 * dt;
+    while (this.plowCarry >= 1) {
+      this.plowCarry -= 1;
+      const rooster = Math.random() < 0.45;
+      const along = rooster ? -0.7 - Math.random() * 0.3 : (Math.random() - 0.3) * 1.4;
+      const sd = (Math.random() - 0.5) * 0.7;
+      const out = (Math.random() - 0.5) * 2.2;
+      const vy = rooster ? 1.5 + Math.random() * 2.5 * powder + speed * 0.12 : 0.4 + Math.random() * 1.2;
+      const back = rooster ? speed * (0.5 + Math.random() * 0.25) : speed * (0.75 + Math.random() * 0.2);
+      this.spawn(
+        at.x + fwd.x * along + side.x * sd, at.y + 0.1, at.z + fwd.z * along + side.z * sd,
+        fwd.x * back + side.x * out, vy, fwd.z * back + side.z * out,
+        0.1 + Math.random() * 0.16,
       );
     }
   }
