@@ -152,11 +152,11 @@ export function createSnowMaterial(seed: number): THREE.MeshStandardMaterial {
           // How much direct sun reaches this pixel (falls to 0 in cast shadows).
           float sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)));
           // Shade: cool the ambient-only areas toward sky blue, lift grazing edges (subsurface-ish).
-          outgoingLight *= mix(vec3(0.84, 0.93, 1.14), vec3(1.0), sunlit);
+          outgoingLight *= mix(vec3(0.88, 0.94, 1.08), vec3(1.0), sunlit);
           float fres = pow(1.0 - max(dot(Nw, V), 0.0), 4.0);
           outgoingLight += vec3(0.05, 0.09, 0.14) * fres * (1.0 - 0.5 * sunlit);
           // Inside a groove: compacted, slightly shaded snow (sky occluded by the walls).
-          outgoingLight *= mix(vec3(1.0), vec3(0.68, 0.80, 1.0), trailCut);
+          outgoingLight *= mix(vec3(1.0), vec3(0.72, 0.80, 0.95), trailCut);
           // Wind: the prevailing wind blows from +x. Windward faces are scoured to hard, glazed snow
           // (cooler, a sheen at grazing angles); lee faces hold soft wind-loaded powder.
           float windward = smoothstep(0.05, 0.35, dot(Nw.xz, vec2(1.0, 0.15))) * (1.0 - vPiste);
