@@ -91,7 +91,8 @@ export class LeanSteer {
 
     const fallback = seated ? DEFAULT_RANGE_SEATED : DEFAULT_RANGE_STANDING;
     const off = this.xf - this.neutral;
-    const range = (off >= 0 ? this.rangeToe : this.rangeHeel) || fallback;
+    // Sitting, a chair lets the body go further forward (toes) than back (heels).
+    const range = (off >= 0 ? this.rangeToe : this.rangeHeel) || (seated && off < 0 ? fallback * 0.65 : fallback);
     const gain = t.sens / range;
     let n = off * gain + (t.tilt * tilt) / TILT_FULL;
     this.raw = clamp(n, -1.5, 1.5);

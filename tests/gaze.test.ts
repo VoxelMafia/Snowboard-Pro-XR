@@ -20,6 +20,10 @@ function gazeStep(surface: SurfaceType, speed: number, stepDeg: number, headset 
   const pad = new DesktopController(target);
   const body = new BodyInput(); // seated in the headset: the head direction steers, nothing else moves
   body.seated = true;
+  // Chest to +X, nose down the hill (-Z); here the head square to the nose counts as straight ahead.
+  body.stance = { ...body.stance, toeYaw: -Math.PI / 2 };
+  body.tune.reset();
+  body.tune.v.look = 90; body.tune.v.over = 1;
   const input = createInput();
   const dt = 1 / 120;
   const gaze = stepDeg * DEG;
@@ -34,6 +38,9 @@ function gazeStep(surface: SurfaceType, speed: number, stepDeg: number, headset 
     if (headset) {
       body.body.head.fx = -Math.sin(gaze);
       body.body.head.fz = -Math.cos(gaze);
+      // The headset swings round the neck as the head turns from the chest (+X) to the line.
+      body.body.head.x = 0.09 * (body.body.head.fx - 1);
+      body.body.head.z = 0.09 * body.body.head.fz;
       // The headset delivers a pose at 90 Hz; the physics runs at 120 Hz in between.
       if (i % 4 !== 3) body.onFrame(1 / 90, frame.travelYaw, fs, frame.slip, frame.lateralSpeed, frame.boardYaw, frame.speed);
       body.sample(dt, input);

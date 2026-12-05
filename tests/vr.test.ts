@@ -104,6 +104,8 @@ describe('body pose mapping (shadow snowboarding)', () => {
   it('head steering is neutral after calibration and carves toward the direction the rider looks', () => {
     const bi = new BodyInput();
     bi.stance = st;
+    // Chest to -Z, nose to the left (yaw 90 deg). For this check "straight" is the head square on.
+    bi.tune.v.look = 0; bi.tune.v.over = 1;
     const yaw = (a: number) => {
       bi.body.head.fx = -Math.sin(a);
       bi.body.head.fz = -Math.cos(a);

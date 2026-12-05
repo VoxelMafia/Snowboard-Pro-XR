@@ -26,6 +26,9 @@ function session(side: 'regular' | 'goofy' = 'regular') {
     return true;
   };
   xr.manager.side = side;
+  // In these flow checks the head square to the chest counts as looking down the line.
+  xr.input.tune.reset();
+  xr.input.tune.v.look = 0; xr.input.tune.v.over = 1;
   (xr as unknown as { begin(): void }).begin();
   const run = (seconds: number) => { for (let i = 0; i < seconds * 90; i++) xr.frame({} as XRFrame, 1 / 90); };
   const text = () => (xr as unknown as { panel: { last: string; mesh: THREE.Mesh } }).panel;
@@ -125,22 +128,21 @@ describe('VR session flow (no headset, no keyboard)', () => {
     expect(s.xr.takeRestart()).toBe(true);
   });
 
-  it('the stance comes from the Enter VR button, and the calibration gaze is the nose of the board', () => {
-    // Looking along -Z (yaw 0) over the front shoulder: the nose points along the gaze.
+  it('the stance comes from the Enter VR button; the rider sits sideways, chest to the toe edge', () => {
+    // Looking along -Z (yaw 0) during the hold: that is the toe side, the nose is over the lead shoulder.
     const reg = session();
     reg.run(8);
     expect(reg.xr.input.stance.side).toBe('regular');
     const ax = stanceAxes(reg.xr.input.stance, { tx: 0, tz: 0, nx: 0, nz: 0 });
-    expect(ax.nx).toBeCloseTo(0, 6);
-    expect(ax.nz).toBeCloseTo(-1, 6); // nose = where the rider looks = down the hill
-    expect(ax.tx).toBeCloseTo(1, 6); // regular: toes to the right of the line
+    expect(ax.tz).toBeCloseTo(-1, 6); // toes = where the chest faces
+    expect(ax.nx).toBeCloseTo(-1, 6); // regular: the nose (and the hill) to the left
 
     const goofy = session('goofy');
     goofy.run(8);
     expect(goofy.xr.input.stance.side).toBe('goofy');
     const gx = stanceAxes(goofy.xr.input.stance, { tx: 0, tz: 0, nx: 0, nz: 0 });
-    expect(gx.nz).toBeCloseTo(-1, 6);
-    expect(gx.tx).toBeCloseTo(-1, 6); // goofy: toes to the left
+    expect(gx.tz).toBeCloseTo(-1, 6);
+    expect(gx.nx).toBeCloseTo(1, 6); // goofy: the nose to the right
   });
 
   it('sitting down is detected at calibration: head and upper body steer, a small lean goes further', () => {
@@ -150,7 +152,7 @@ describe('VR session flow (no headset, no keyboard)', () => {
       s.body.hips = { x: 0, y: headY - 0.6, z: 0, roll: 0, fx: 0, fz: -1 }; // a pelvis that never moves
       s.run(8);
       expect(s.xr.riding).toBe(true);
-      s.body.head.x += 0.15; // gaze -Z = nose, so +X is the toe side for Regular
+      s.body.head.z -= 0.15; // chest faces -Z: that is the toe side
       s.run(0.3);
       return s;
     };
@@ -164,7 +166,7 @@ describe('VR session flow (no headset, no keyboard)', () => {
     expect(standing.xr.input.latest.edge).toBeCloseTo(0, 6); // tracked hips stayed put
     expect(seated.xr.input.latest.edge).toBeGreaterThan(0.5); // toe edge from the upper body alone
     // Standing up from the seat is flagged, with seated wording.
-    seated.body.head.x -= 0.15;
+    seated.body.head.z += 0.15;
     seated.body.head.y += 0.3;
     seated.run(0.2);
     expect(seated.xr.safety.state.message).toMatch(/Stay seated/);

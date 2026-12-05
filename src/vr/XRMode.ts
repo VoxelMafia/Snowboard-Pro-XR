@@ -5,7 +5,7 @@ import { EdgeHaptics } from './Haptics';
 import { Panel } from './Panel';
 import type { QualityProfile } from './QualityProfile';
 import { SafetyMonitor } from './Safety';
-import { StanceCalibrator, stanceAxes, toStance, wrapAngle, yawOf, type StanceSide } from './Stance';
+import { StanceCalibrator, stanceAxes, toStance, yawOf, type StanceSide } from './Stance';
 import { XRRig } from './XRRig';
 import { XRSessionManager } from './XRSessionManager';
 
@@ -133,7 +133,7 @@ export class XRMode {
   }
 
   /** Call every XR frame before the game loop advances. */
-  frame(frame: XRFrame, dt: number, travelYaw = this.input.stance.toeYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10, grounded = true): void {
+  frame(frame: XRFrame, dt: number, travelYaw = this.input.noseYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10, grounded = true): void {
     this.fpsFrames++;
     this.fpsTime += dt;
     this.fpsWorst = Math.max(this.fpsWorst, dt);
@@ -155,7 +155,7 @@ export class XRMode {
       this.holdFrames++;
       if (body.hips) this.hipFrames++;
       const st = this.calibrator.push(dt, h.x, h.y, h.z, h.fx, h.fz, this.side, body.hips?.y);
-      this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, `Sit (or stand) relaxed and upright: this is your neutral position.\nLook straight down the line you want to ride.\nHold still.`, this.calibrator.progress);
+      this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, `Sit sideways like on your board, relaxed and upright.\nLook straight ahead: the slope runs to your ${this.side === 'regular' ? 'LEFT' : 'RIGHT'}.\nHold still.`, this.calibrator.progress);
       if (st) {
         // Decide once which signal steers: tracked hips if the headset really delivered them during
         // the hold, otherwise head and hands. Never switched mid-run (the two read differently).
@@ -164,11 +164,9 @@ export class XRMode {
         // steering comes from the head and upper body whatever the headset reports for the hips.
         this.input.seated = SEATED ?? st.headHeight < 1.35;
         if (!this.input.useHips) st.hipHeight = st.headHeight * 0.53;
-        // The rider is looking down the line, over the front shoulder: that gaze is the nose of the
-        // board and the way the mountain falls away. The toes are a quarter turn to the right of
-        // it for Regular (left foot forward), to the left for Goofy. Without this the run was laid
-        // out a quarter turn off the gaze and the rider travelled toward a view of the hill behind.
-        st.toeYaw = wrapAngle(st.toeYaw + (this.side === 'regular' ? -Math.PI / 2 : Math.PI / 2));
+        // The rider sits sideways on the board like a snowboarder: the chest (the gaze during the
+        // hold) faces the toe edge, the nose of the board and the fall line are over the lead
+        // shoulder. The room is then turned so that the mountain falls away to that side.
         this.input.stance = st;
         this.countdown = 3;
         this.phase = 'countdown';
@@ -213,8 +211,8 @@ export class XRMode {
       else if (this.holding) {
         const lead = this.input.stance.side === 'regular' ? 'LEFT' : 'RIGHT';
         this.panel.show('Ready to drop in', this.input.seated
-          ? 'Lean forward to start.\nLean left or right to carve; look where you want to end up.\nDuck and come up fast to ollie.'
-          : `Lean onto your ${lead} foot to start.\nLean toes or heels to carve; look where you want to end up.\nCrouch + stand to ollie.`);
+          ? `Lean toward your ${lead} side to start.\nFront shoulder down the line = full speed. Look over it to steer;\nlean forward (toes) or back (heels) to carve. Duck + up = ollie.`
+          : `Lean onto your ${lead} foot to start.\nFront shoulder down the line = full speed. Look over it to steer;\nlean toes or heels to carve. Crouch + stand to ollie.`);
       } else this.panel.hide();
     }
   }
@@ -291,6 +289,7 @@ export class XRMode {
       `edge ${f(inp.latest.edge)}  fore ${f(inp.latest.foreAft)}  crouch ${inp.latest.compression.toFixed(2)}`,
       `lean ${f(inp.leanAmount)} (raw ${f(inp.lean.raw)})  gaze ${f(inp.headSteerAmount)}  ${inp.rideSign < 0 ? 'SWITCH' : 'nose first'}`,
       `reach toe ${inp.lean.rangeToe ? inp.lean.rangeToe.toFixed(2) : 'default'}  heel ${inp.lean.rangeHeel ? inp.lean.rangeHeel.toFixed(2) : 'default'}  centre ${f(inp.lean.neutral)} m`,
+      `shoulder ${Math.round(inp.shoulder * 57.3)} deg (trust ${inp.shoulderTrust.toFixed(1)})  open ${inp.open.toFixed(2)}  line ${Math.round(inp.intent * 57.3)} deg`,
       `${inp.tune.line()}  [stick]`,
       `${inp.seated ? 'SEATED' : 'standing'}  drift ${m.drift.toFixed(2)} m  rise ${f(m.rise)} m  safety ${this.safety.state.level}${st.bounded ? '  guardian' : ''}`,
       `assist ${inp.assist.toFixed(2)}  ${this.profile.name}`,
@@ -303,7 +302,7 @@ export class XRMode {
   private readonly headWorld = new THREE.Vector3();
 }
 
-const LEAN_HINT = 'Now lean left and right as far as feels good.\nThen sit centred and look down your line.';
+const LEAN_HINT = 'Now lean forward (toes) and back (heels) as far as feels good.\nThen sit centred, point your front shoulder down the hill\nand look over it.';
 
 /** ?seated=1 / ?seated=0 overrides the sitting detection (eye height under 1.35 m at calibration). */
 const SEATED = typeof location === 'undefined' ? null : (() => { const v = new URLSearchParams(location.search).get('seated'); return v === null ? null : v !== '0'; })();

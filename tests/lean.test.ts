@@ -20,7 +20,7 @@ const toe = new Vector3();
  * (looking straight ahead in the room unless `look(t)` turns it), sampled at 90 Hz against the
  * 120 Hz physics.
  */
-function ride(o: { surface?: SurfaceType; speed: number; seconds: number; lean: (t: number) => number; look?: (t: number) => number; duck?: (t: number) => number; switch?: boolean; pitch?: number }) {
+function ride(o: { surface?: SurfaceType; speed: number; seconds: number; lean: (t: number) => number; look?: (t: number) => number; hands?: (t: number) => number; duck?: (t: number) => number; switch?: boolean; pitch?: number }) {
   const physics = new SnowboardPhysics(new InclinedPlane(o.pitch ?? 16, o.surface ?? 'groomer'));
   physics.reset(0, 0, 0, o.switch ? 1 : -1, 0);
   physics.state.velocity.set(0, 0, -o.speed);
@@ -48,11 +48,24 @@ function ride(o: { surface?: SurfaceType; speed: number; seconds: number; lean: 
     physics.toeDirection(toe);
     if (i % 4 !== 3) {
       // Room right is +X: the toe side for this regular rider.
-      body.body.head.x = o.lean(t);
-      body.body.head.y = 1.2 - (o.duck?.(t) ?? 0);
+      // Sitting sideways: chest to +X (toes), head turned 55 deg toward the nose (-Z) = straight.
       const look = o.look?.(t) ?? 0;
-      body.body.head.fx = -Math.sin(look);
-      body.body.head.fz = -Math.cos(look);
+      const yaw = -90 * DEG + 55 * DEG + (look > 0 ? look / body.tune.v.over : look);
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      body.body.head.fx = fx;
+      body.body.head.fz = fz;
+      // The headset swings round the neck as the head turns.
+      body.body.head.x = o.lean(t) + 0.09 * (fx - 1);
+      body.body.head.z = 0.09 * fz;
+      body.body.head.y = 1.2 - (o.duck?.(t) ?? 0);
+      const hands = o.hands?.(t);
+      if (hands === undefined) body.body.left = body.body.right = null;
+      else {
+        // Shoulder line: rear (right) hand to lead (left) hand, `hands` rad away from the nose (-Z).
+        const dx = -Math.sin(hands) * 0.3, dz = -Math.cos(hands) * 0.3;
+        body.body.left = { x: dx, y: 0.9, z: dz };
+        body.body.right = { x: -dx, y: 0.9, z: -dz };
+      }
       body.onFrame(1 / 90, travel - room, fs, s.grounded ? physics.lastSlip : 0, s.velocity.dot(toe), yawOf(s.forward.x * fs, s.forward.z * fs) - room, physics.speed, room);
     }
     body.sample(dt, input);
@@ -81,7 +94,7 @@ describe('lean steering maths', () => {
     expect(quarter).toBeLessThan(0.2); // fine control near the centre
     expect(half).toBeGreaterThan(quarter * 2); // more than proportional
     expect(full).toBeGreaterThan(0.95);
-    expect(steady(-0.16)).toBeCloseTo(-full, 6);
+    expect(steady(-0.16)).toBeLessThan(-0.95);
   });
 
   it('measures the reach to each side, so a small rider and a big rider get the same control', () => {
@@ -170,7 +183,7 @@ describe('lean steering on snow', () => {
     const r = ride({ speed: 14, seconds: 1.2, lean: (t) => (t < 0.5 ? 0 : Math.min(0.12, (t - 0.5) * 0.8)) });
     // 0.1 s into the lean the head has moved 8 cm of 16: the command is well on its way.
     expect(r.at(0.6).edge).toBeGreaterThan(0.3);
-    expect(r.at(0.5).edge).toBe(0);
+    expect(r.at(0.5).edge).toBeCloseTo(0, 6);
   });
 
   for (const speed of [8, 14, 20]) {
@@ -218,6 +231,27 @@ describe('lean steering on snow', () => {
     const r = ride({ speed: 14, seconds: 3, lean: () => 0, look: (t) => Math.sin(t * 3) * 18 * DEG });
     expect(Math.abs(wrapAngle(r.at(3).yaw)) / DEG).toBeLessThan(2);
   });
+
+  it('sitting sideways: turning the head over the shoulder does not read as a lean', () => {
+    const r = ride({ speed: 12, seconds: 2, lean: () => 0 });
+    expect(Math.abs(r.at(1.5).edge)).toBeLessThan(0.01);
+    expect(Math.abs(r.body.latest.foreAft)).toBeLessThan(0.05);
+  });
+
+  for (const speed of [8, 14, 20]) {
+    it(`${speed} m/s: lead shoulder down the line is the fast stance; opened shoulders turn and cost speed`, () => {
+      const closed = ride({ speed, seconds: 3, lean: () => 0, hands: () => 0 });
+      const left = ride({ speed, seconds: 3, lean: () => 0, hands: (t) => (t > 0.3 ? 60 * DEG : 0) });
+      const right = ride({ speed, seconds: 3, lean: () => 0, hands: (t) => (t > 0.3 ? -60 * DEG : 0) });
+      console.info(`shoulder v=${speed}: closed ${closed.physics.speed.toFixed(1)} m/s yaw ${(closed.at(3).yaw / DEG).toFixed(0)}; open left ${left.physics.speed.toFixed(1)} m/s ${left.turn(0.5, 2.5).toFixed(0)} deg/s; right ${right.physics.speed.toFixed(1)} m/s ${right.turn(0.5, 2.5).toFixed(0)} deg/s ${left.crashed ?? ''} ${right.crashed ?? ''}`);
+      for (const r of [closed, left, right]) expect(r.crashed).toBeNull();
+      expect(Math.abs(closed.at(3).yaw) / DEG).toBeLessThan(2);
+      expect(left.turn(0.5, 2.5)).toBeGreaterThan(4);
+      expect(right.turn(0.5, 2.5)).toBeLessThan(-4);
+      expect(left.physics.speed).toBeLessThan(closed.physics.speed - 0.5);
+      expect(right.physics.speed).toBeLessThan(closed.physics.speed - 0.5);
+    });
+  }
 
   it('seated ollie: duck the head, come up fast, and the board leaves the snow once', () => {
     // Duck 10 cm, hold, come up in 0.15 s.

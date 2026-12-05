@@ -7,6 +7,12 @@ import { defaultStance, toStance, wrapAngle, yawOf, type Stance } from './Stance
 import { Tuning } from './Tuning';
 
 const DEG = Math.PI / 180;
+/** Skid angle held with the shoulders fully open and scrub = 1. */
+const SCRUB_ANGLE = 24 * DEG;
+/** Eyes to neck pivot, metres. */
+const NECK = 0.09;
+/** The speed check only works with some speed under the board. */
+const grip = (speed: number): number => Math.max(0, Math.min(1, (speed - 2) / 4));
 
 /**
  * "Shadow snowboarding" input: the rider's real body drives the board. The XR layer fills `body`
@@ -48,8 +54,18 @@ export class BodyInput implements InputSource {
   /** Head direction steers: the gap between the gaze and the line of travel becomes an edge command. */
   readonly gaze = new GazeSteer();
   private readonly gazeFrame: GazeFrame = { gazeYaw: 0, travelYaw: 0, boardYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 0 };
-  /** Head-to-travel yaw at the end of calibration; removes the sideways snowboard stance offset. */
-  private neutralGazeError = 0;
+  /**
+   * The shoulder line, from the rear hand to the lead hand (controllers or tracked hands), as a
+   * yaw away from the board's nose, rad (+ = opened to the left). Lead shoulder pointing down the
+   * board = 0 = the fast, closed stance.
+   */
+  shoulder = 0;
+  /** 0..1 how far the shoulder line can be trusted right now (both hands tracked and apart). */
+  shoulderTrust = 0;
+  /** 0..1 how far the shoulders are opened away from the line: scrubs speed (see Tuning.scrub). */
+  open = 0;
+  /** Where the rider's head and shoulders point, as a yaw away from the board's nose, rad (+ = left). */
+  intent = 0;
   /** Gaze gap that requests a full carve. */
   get headFullTurn(): number { return this.gaze.fullTurn; }
   /** Head turn from the line of travel that is still just looking around. */
@@ -73,7 +89,7 @@ export class BodyInput implements InputSource {
     this.gaze.reset();
     this.rideSign = 1;
     this.signTimer = 0;
-    this.neutralGazeError = wrapAngle(yawOf(this.body.head.fx, this.body.head.fz) - travelYaw);
+    void travelYaw; // straight ahead is a fixed head turn over the lead shoulder now (Tuning.look)
   }
 
   /**
@@ -81,9 +97,16 @@ export class BodyInput implements InputSource {
    * the direction its leading end points (both in the same frame as the tracked head, which itself
    * sits at world yaw frameYaw).
    */
-  onFrame(dt: number, travelYaw = this.stance.toeYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10, frameYaw = 0): void {
+  onFrame(dt: number, travelYaw = this.noseYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10, frameYaw = 0): void {
     const t = this.tune.v;
     const sdt = Math.max(1e-3, dt);
+    // A turned head swings the headset round the neck (about 9 cm): take that out, or looking over
+    // the shoulder would read as leaning onto the heels and the front foot.
+    const hd = this.body.head;
+    const tAx = this.stanceToe();
+    const rawX = hd.x, rawZ = hd.z;
+    hd.x += NECK * (tAx.tx - hd.fx);
+    hd.z += NECK * (tAx.tz - hd.fz);
     this.mapper.map(this.stance, this.body, this.pose);
     if (this.seated) {
       // Sitting, a crouch is a duck of the head and an ollie is coming back up fast: both are much
@@ -110,6 +133,7 @@ export class BodyInput implements InputSource {
     } else this.signTimer = 0;
     this.latest.edge *= this.rideSign;
     const bodyEdge = this.latest.edge;
+    hd.x = rawX; hd.z = rawZ;
 
     // The head picks the line: the gaze only pulls beyond the free-look cone, with less authority
     // than the lean, and never against it. (In a hard lean turn the room lags the board, so a head
@@ -117,13 +141,48 @@ export class BodyInput implements InputSource {
     this.gaze.freeLook = t.free * DEG;
     this.gaze.fullTurn = t.full * DEG;
     const f = this.gazeFrame;
-    const gazeYaw = wrapAngle(yawOf(h.fx, h.fz) - this.neutralGazeError);
-    let gap = wrapAngle(gazeYaw - travelYaw);
+    // The rider sits sideways on the board, chest to the toe edge, and looks down the line over
+    // the lead shoulder. A head turned `look` degrees toward the nose is "straight ahead"; the neck
+    // has little left beyond that, so turning further counts for more.
+    const side = this.stance.side === 'regular' ? 1 : -1;
+    const noseYaw = this.stance.toeYaw + side * Math.PI / 2;
+    let turn = wrapAngle(yawOf(h.fx, h.fz) - this.stance.toeYaw) * side - t.look * DEG;
+    if (turn > 0) turn *= t.over;
+    const headLine = side * turn;
+    // The shoulder line: rear hand to lead hand. Pointing the lead shoulder down the board is the
+    // closed, fast stance; opening the shoulders leads the board round and scrubs speed.
+    const lead = side > 0 ? this.body.left : this.body.right;
+    const rear = side > 0 ? this.body.right : this.body.left;
+    let trusted = false;
+    if (lead && rear) {
+      const dx = lead.x - rear.x, dz = lead.z - rear.z;
+      if (Math.hypot(dx, dz) > 0.25) {
+        const sh = wrapAngle(yawOf(dx, dz) - noseYaw);
+        // Hands crossed or behind the back are not a shoulder line.
+        if (Math.abs(sh) < 100 * DEG) {
+          trusted = true;
+          this.shoulder += (sh - this.shoulder) * Math.min(1, dt * 30);
+        }
+      }
+    }
+    this.shoulderTrust = Math.max(0, Math.min(1, this.shoulderTrust + (trusted ? dt : -dt) / 0.3));
+    const sw = t.shoulder * this.shoulderTrust;
+    this.intent = Math.max(-110 * DEG, Math.min(110 * DEG, headLine + this.shoulder * sw));
+    const openBy = Math.max(0, Math.abs(this.shoulder) - 25 * DEG) / (40 * DEG);
+    this.open = Math.min(1, openBy) * this.shoulderTrust;
+    let gap = wrapAngle(noseYaw + this.intent - travelYaw);
     const beyond = Math.max(0, Math.abs(gap) - this.gaze.freeLook) * t.gaze;
     const pull = -Math.sign(gap) * this.rideSign; // edge sign the gaze would ask for
     const against = bodyEdge * pull < 0 ? Math.min(1, Math.max(0, (Math.abs(bodyEdge) - 0.08) / 0.17)) : 0;
     gap = Math.sign(gap) * (Math.min(Math.abs(gap), this.gaze.freeLook) + beyond * (1 - against));
     f.gazeYaw = travelYaw + gap;
+    // Opened shoulders hold the board a little across the line (a skid angle, not a spin): the
+    // further open, the more speed it scrubs. Closed shoulders leave the board alone.
+    if (this.open > 0 && slip < 60 * DEG) {
+      const want = Math.sign(this.shoulder) * this.open * t.scrub * SCRUB_ANGLE;
+      const skid = wrapAngle(boardYaw - travelYaw);
+      this.scrubPivot = -Math.max(-1, Math.min(1, (want - skid) / (12 * DEG))) * 0.5 * grip(speed) * Math.min(1, this.open * 4);
+    } else this.scrubPivot = 0;
     f.travelYaw = travelYaw;
     f.boardYaw = boardYaw;
     f.forwardSign = this.rideSign;
@@ -143,6 +202,10 @@ export class BodyInput implements InputSource {
     if (this.latest.pop > 0) this.pendingPop = Math.max(this.pendingPop, this.latest.pop);
   }
 
+  /** Room yaw of the board's nose: a quarter turn from the chest, toward the lead foot. */
+  get noseYaw(): number { return this.stance.toeYaw + (this.stance.side === 'regular' ? 1 : -1) * Math.PI / 2; }
+
+  private scrubPivot = 0;
   private readonly toeAx = { tx: 0, tz: 0 };
   private stanceToe(): { tx: number; tz: number } {
     this.toeAx.tx = -Math.sin(this.stance.toeYaw);
@@ -158,7 +221,8 @@ export class BodyInput implements InputSource {
     out.foreAft = this.latest.foreAft;
     out.compression = this.latest.compression;
     out.windup = this.latest.windup;
-    out.pivot = 0;
+    // Opened shoulders swing the board across the line a little: a speed check. Closed = full speed.
+    out.pivot = this.freeLook ? 0 : this.scrubPivot;
     out.grab = this.autoGrab ? this.latest.grab : 0;
     out.assist = this.assist;
     // Deliver a pop exactly once to the physics, even if several physics steps share one frame.
