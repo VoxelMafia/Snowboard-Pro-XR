@@ -117,7 +117,7 @@ function capsule(px: number, py: number, pz: number, ax: number, ay: number, az:
 }
 
 /** Smooth union: the two shapes run into each other over about k metres instead of meeting in a crease. */
-function smin(a: number, b: number, k: number): number {
+export function smin(a: number, b: number, k: number): number {
   const h = Math.max(0, k - Math.abs(a - b)) / k;
   return Math.min(a, b) - h * h * k * 0.25;
 }
@@ -209,7 +209,7 @@ const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 
  * cell the surface passes through, pulled onto the surface, and a quad across every grid edge
  * that crosses it. No piece of it is separate from any other.
  */
-function skinOf(solid: (x: number, y: number, z: number) => number, min: [number, number, number], max: [number, number, number], h: number): { position: number[]; normal: number[]; index: number[] } {
+export function skinOf(solid: (x: number, y: number, z: number) => number, min: [number, number, number], max: [number, number, number], h: number, newton = false): { position: number[]; normal: number[]; index: number[] } {
   const n = [0, 1, 2].map((i) => Math.ceil((max[i]! - min[i]!) / h) + 1) as [number, number, number];
   const val = new Float32Array(n[0] * n[1] * n[2]);
   for (let k = 0, m = 0; k < n[2]; k++) for (let j = 0; j < n[1]; j++) for (let i = 0; i < n[0]; i++) val[m++] = solid(min[0] + i * h, min[1] + j * h, min[2] + k * h);
@@ -241,7 +241,8 @@ function skinOf(solid: (x: number, y: number, z: number) => number, min: [number
       gx = solid(x + e, y, z) - solid(x - e, y, z); gy = solid(x, y + e, z) - solid(x, y - e, z); gz = solid(x, y, z + e) - solid(x, y, z - e);
       const gl = Math.hypot(gx, gy, gz) || 1;
       gx /= gl; gy /= gl; gz /= gl;
-      if (pass === 0) { const d = Math.max(-h, Math.min(h, solid(x, y, z))); x -= gx * d; y -= gy * d; z -= gz * d; }
+      // newton: the solid is only roughly a distance, so the step is scaled by its real slope.
+      if (pass === 0) { const d = Math.max(-h, Math.min(h, solid(x, y, z) * (newton ? (2 * e) / gl : 1))); x -= gx * d; y -= gy * d; z -= gz * d; }
     }
     cell[m] = position.length / 3;
     position.push(x, y, z);
@@ -300,6 +301,8 @@ export class GloveSkin {
     const rest = chainPoints(t, OPEN, this.rest);
     const solid = (x: number, y: number, z: number): number => gloveSolid(x, y, z, t, rest);
     const lo: [number, number, number] = [t > 0 ? -0.062 : -0.112, -0.05, -0.16], hi: [number, number, number] = [t > 0 ? 0.112 : 0.062, 0.034, 0.066];
+    // The box the skin is meshed in must hold every fingertip whole, or a tip is cut open.
+    for (let i = 0; i < 60; i++) { lo[i % 3] = Math.min(lo[i % 3]!, rest[i]! - 0.024); hi[i % 3] = Math.max(hi[i % 3]!, rest[i]! + 0.024); }
     const s = skinOf(solid, lo, hi, 0.0048);
     const hand = new THREE.BufferGeometry();
     hand.setAttribute('position', new THREE.Float32BufferAttribute(s.position, 3));

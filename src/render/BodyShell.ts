@@ -1,0 +1,411 @@
+import * as THREE from 'three';
+import { fabric } from './Fabric';
+import { skinOf, smin } from './GloveFingers';
+
+const RED = 0xd9281b, RED_DARK = 0x9a1b12, PANTS = 0x303b49, FLAP = 0x2c2f36;
+
+/**
+ * Rest build, metres, of a 1.8 m rider (the bones stretch to whatever lengths the body is posed
+ * at). Jacket frame: hem centre at the origin, +y up the spine, +x out of the chest, z along the
+ * shoulder line. Pants frame: the middle of the hips at the origin, same axes.
+ */
+const L0 = 0.7; // hem to the base of the neck
+const DROP = 0.14; // shoulder joint below the base of the neck
+const SH = 0.19; // shoulder joint out from the spine
+const UPPER = 0.31, FORE = 0.255; // shoulder to elbow, elbow to the sleeve's end inside the glove cuff
+const THIGH = 0.45, SHIN = 0.44, HIP = 0.1;
+/** Chest depth against shoulder width. */
+const FLAT = 0.68;
+/** Rest directions of an arm and a leg on the +z side: a relaxed riding pose, so the skin turns least in the poses seen most. */
+const ARM = norm(0.3, -0.53, 0.8), LEG = norm(0.3, -0.85, 0.4);
+
+function norm(x: number, y: number, z: number): [number, number, number] {
+  const l = Math.hypot(x, y, z);
+  return [x / l, y / l, z / l];
+}
+
+const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+
+/** Half width of the jacket along the shoulder line at each height: wide hem, chest, shoulders sloping to the neck. */
+const PROFILE: [number, number][] = [
+  [0.262, -0.06], [0.262, 0.03], [0.255, 0.21], [0.234, 0.385], [0.22, 0.5], [0.212, 0.56], [0.2, 0.605],
+  [0.176, 0.64], [0.142, 0.664], [0.105, 0.682], [0.06, 0.695], [0, 0.7],
+];
+
+/** Jacket body without sleeves: a flattened solid of revolution. Roughly a distance, never more than one. */
+function torso(x: number, y: number, z: number): number {
+  const q = Math.sqrt((x * x) / (FLAT * FLAT) + z * z);
+  // Distance in the (q, y) plane to the outline: the profile, closed along the hem and the axis.
+  let best = Infinity, inside = y > PROFILE[0]![1] && y < L0;
+  let ar = 0, ay = PROFILE[0]![1];
+  for (let i = 0; i <= PROFILE.length; i++) {
+    const br = i < PROFILE.length ? PROFILE[i]![0] : 0, by = i < PROFILE.length ? PROFILE[i]![1] : PROFILE[0]![1];
+    if (i > 0) {
+      const dr = br - ar, dy = by - ay;
+      const l2 = dr * dr + dy * dy;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((q - ar) * dr + (y - ay) * dy) / l2)) : 0;
+      const er = q - ar - dr * t, ey = y - ay - dy * t, d = er * er + ey * ey;
+      if (d < best) best = d;
+      if (i > 0 && i < PROFILE.length && dy > 0 && y >= ay && y < by && q > ar + (dr * (y - ay)) / dy) inside = false;
+    }
+    ar = br; ay = by;
+  }
+  best = Math.sqrt(best);
+  return (inside ? -best : best) * FLAT;
+}
+
+/** A short stand-up collar that closes over the top, so a look straight down never sees into the jacket. */
+function collar(x: number, y: number, z: number): number {
+  const q = Math.hypot(x / 0.9, z) - 0.068, v = Math.abs(y - 0.7) - 0.03;
+  return (Math.min(Math.max(q, v), 0) + Math.hypot(Math.max(q, 0), Math.max(v, 0)) - 0.02) * 0.9;
+}
+
+/** Along-the-limb distance of the last tube() call's nearest point, metres from its root. */
+let along = 0;
+
+/** A limb as a round tube from (ax, ay, az) along unit (dx, dy, dz): radius r0 at the root, r1 at `mid`, r2 at `len`. */
+function tube(x: number, y: number, z: number, ax: number, ay: number, az: number, dx: number, dy: number, dz: number, mid: number, len: number, r0: number, r1: number, r2: number): number {
+  const t = (x - ax) * dx + (y - ay) * dy + (z - az) * dz;
+  along = t;
+  const c = Math.max(0, Math.min(len, t));
+  const r = c < mid ? r0 + ((r1 - r0) * c) / mid : r1 + ((r2 - r1) * (c - mid)) / (len - mid);
+  const ex = x - ax - dx * c, ey = y - ay - dy * c, ez = z - az - dz * c;
+  return Math.sqrt(ex * ex + ey * ey + ez * ez) - r;
+}
+
+const sleeve = (x: number, y: number, z: number, s: number): number =>
+  tube(x, y, z, 0, L0 - DROP, s * SH, ARM[0], ARM[1], s * ARM[2], UPPER, UPPER + FORE, 0.073, 0.064, 0.05);
+
+/** Jacket, shoulders and both sleeves as one solid: the sleeves grow out of the shoulders, nothing is set on. */
+function jacketSolid(x: number, y: number, z: number): number {
+  const body = smin(torso(x, y, z), collar(x, y, z), 0.025);
+  return smin(body, sleeve(x, y, Math.abs(z), 1), 0.06);
+}
+
+const trouser = (x: number, y: number, z: number, s: number): number =>
+  tube(x, y, z, 0, 0, s * HIP, LEG[0], LEG[1], s * LEG[2], THIGH, THIGH + SHIN, 0.115, 0.098, 0.105);
+
+/** Baggy pants as one solid: the seat and both legs. */
+function pantsSolid(x: number, y: number, z: number): number {
+  const k0 = Math.hypot(x / 0.13, (y + 0.01) / 0.12, z / 0.185), k1 = Math.hypot(x / 0.0169, (y + 0.01) / 0.0144, z / 0.034225);
+  const seat = k1 > 0 ? (k0 * (k0 - 1)) / k1 : -0.12;
+  return smin(seat, trouser(x, y, Math.abs(z), 1), 0.06);
+}
+
+/**
+ * Bones. Jacket: 0 hem (takes the squash of a crouch), 1 chest and shoulders, then for each arm
+ * (the +z one first) shoulder, upper arm, elbow, forearm. Pants: 10 seat, then for each leg hip,
+ * thigh, knee, shin. The shoulder, elbow, hip and knee bones turn half way between their
+ * neighbours, so a bent sleeve or pant leg keeps its girth instead of pinching.
+ */
+const BONES = 19, PELVIS = 10;
+
+/** Share of each bone at a point, across a joint: a -> mid -> b as p runs 0 -> 1. */
+function across(out: Float32Array, a: number, mid: number, b: number, p: number, share: number): void {
+  if (p < 0.5) { out[a] = out[a]! + share * (1 - 2 * p); out[mid] = out[mid]! + share * 2 * p; }
+  else { out[mid] = out[mid]! + share * (2 - 2 * p); out[b] = out[b]! + share * (2 * p - 1); }
+}
+
+function weighJacket(x: number, y: number, z: number, out: Float32Array): void {
+  out.fill(0);
+  const s = z >= 0 ? 1 : -1, first = z >= 0 ? 2 : 6;
+  const body = torso(x, y, z);
+  const arm = sleeve(x, y, z, s), t = along;
+  // How much of this point is sleeve: past the shoulder joint, and nearer the sleeve than the jacket body.
+  const p = smooth((t + 0.06) / 0.2) * smooth((body - arm + 0.05) / 0.1);
+  const chest = smooth((y - 0.2) / 0.28);
+  // Jacket body and sleeve hand over through the shoulder bone.
+  const sleeveShare = p > 0.5 ? 2 * p - 1 : 0, shoulder = p < 0.5 ? 2 * p : 2 - 2 * p, rest = p < 0.5 ? 1 - 2 * p : 0;
+  out[0] = rest * (1 - chest);
+  out[1] = rest * chest;
+  out[first] = shoulder;
+  if (sleeveShare > 0) across(out, first + 1, first + 2, first + 3, smooth((t - (UPPER - 0.065)) / 0.13), sleeveShare);
+}
+
+function weighPants(x: number, y: number, z: number, out: Float32Array): void {
+  out.fill(0);
+  // Both legs have a say between them, so the inseam does not tear when the legs part.
+  for (let s = 1; s >= -1; s -= 2) {
+    const first = PELVIS + (s > 0 ? 1 : 5);
+    const other = trouser(x, y, z, -s), mine = trouser(x, y, z, s), t = along;
+    const share = smooth((other - mine + 0.03) / 0.06), p = smooth(t / 0.17);
+    if (share <= 0) continue;
+    out[PELVIS] = out[PELVIS]! + share * (p < 0.5 ? 1 - 2 * p : 0);
+    out[first] = out[first]! + share * (p < 0.5 ? 2 * p : 2 - 2 * p);
+    if (p > 0.5) across(out, first + 1, first + 2, first + 3, smooth((t - (THIGH - 0.075)) / 0.15), share * (2 * p - 1));
+  }
+}
+
+interface Built { position: number[]; normal: number[]; index: number[]; color: number[]; bone: number[]; weight: number[] }
+
+/** Bone shares of a point as its four strongest, summing to one. */
+function bind(share: Float32Array, b: Built): void {
+  const pick: number[] = [];
+  for (let k = 0; k < 4; k++) {
+    let best = -1;
+    for (let i = 0; i < share.length; i++) if (share[i]! > 0.004 && !pick.includes(i) && (best < 0 || share[i]! > share[best]!)) best = i;
+    if (best < 0) break;
+    pick.push(best);
+  }
+  let total = 0;
+  for (const i of pick) total += share[i]!;
+  for (let k = 0; k < 4; k++) { b.bone.push(pick[k] ?? 0); b.weight.push(k < pick.length ? share[pick[k]!]! / total : 0); }
+}
+
+/** One garment's skin added to the build: meshed from its solid, coloured and bound to its bones. */
+function add(b: Built, solid: (x: number, y: number, z: number) => number, min: [number, number, number], max: [number, number, number], h: number,
+  weigh: (x: number, y: number, z: number, out: Float32Array) => void, colour: (x: number, y: number, z: number, out: THREE.Color) => void, open = false): void {
+  const s = skinOf(solid, min, max, h, true);
+  const base = b.position.length / 3, share = new Float32Array(BONES), c = new THREE.Color();
+  for (let i = 0; i < s.position.length; i += 3) {
+    const x = s.position[i]!, y = s.position[i + 1]!, z = s.position[i + 2]!;
+    b.position.push(x, y, z);
+    b.normal.push(s.normal[i]!, s.normal[i + 1]!, s.normal[i + 2]!);
+    colour(x, y, z, c);
+    b.color.push(c.r, c.g, c.b);
+    weigh(x, y, z, share);
+    bind(share, b);
+  }
+  for (let i = 0; i < s.index.length; i += 3) {
+    const t = [s.index[i]!, s.index[i + 1]!, s.index[i + 2]!];
+    // A jacket is open at the hem: the solid runs on below it, and is cut off there in a clean line.
+    if (open && t.some((v) => s.position[v * 3 + 1]! < -h)) continue;
+    b.index.push(base + t[0]!, base + t[1]!, base + t[2]!);
+  }
+  for (let i = base * 3 + 1; open && i < b.position.length; i += 3) if (b.position[i]! < 0 && b.position[i]! >= -h) b.position[i] = 0;
+}
+
+/** The storm flap down the chest: a dark band lying on the jacket's own surface, bound like the cloth under it. */
+function flap(b: Built): void {
+  const base = b.position.length / 3, share = new Float32Array(BONES), c = new THREE.Color(FLAP);
+  const rows = 22, e = 0.002;
+  for (let j = 0; j <= rows; j++) for (let i = 0; i < 2; i++) {
+    const y = 0.04 + (0.615 * j) / rows, z = (i === 0 ? -1 : 1) * (0.016 - 0.004 * (j / rows));
+    let lo = 0, hi = 0.4;
+    for (let k = 0; k < 22; k++) { const m = (lo + hi) / 2; if (jacketSolid(m, y, z) < 0) lo = m; else hi = m; }
+    const x = lo;
+    const g = norm(jacketSolid(x + e, y, z) - jacketSolid(x - e, y, z), jacketSolid(x, y + e, z) - jacketSolid(x, y - e, z), jacketSolid(x, y, z + e) - jacketSolid(x, y, z - e));
+    b.position.push(x + g[0] * 0.004, y + g[1] * 0.004, z + g[2] * 0.004);
+    b.normal.push(g[0], g[1], g[2]);
+    b.color.push(c.r, c.g, c.b);
+    weighJacket(x, y, z, share);
+    bind(share, b);
+    if (j > 0 && i === 1) { const a = base + j * 2; b.index.push(a - 2, a - 1, a + 1, a - 2, a + 1, a); }
+  }
+}
+
+/**
+ * The rider's own clothes in first person as one skinned mesh and one draw: a long shell jacket
+ * whose shoulders slope down from the collar and run straight on into the sleeves, and baggy
+ * pants whose legs grow out of the seat. No part is a separate piece set against another, so
+ * there are no balls at the shoulders, elbows or knees. PovBody poses it through its joints
+ * (see PovSkin there); the skin is moved on the CPU, in the body's parent space.
+ */
+export class BodyShell {
+  readonly mesh: THREE.Mesh;
+  readonly geometry = new THREE.BufferGeometry();
+  /** The first this-many indices are the jacket with its sleeves; the pants follow, then the chest flap. */
+  readonly jacketIndices: number;
+  readonly pantsIndices: number;
+  private readonly restPos: Float32Array;
+  private readonly restNrm: Float32Array;
+  private readonly boneOf: Uint8Array;
+  private readonly weight: Float32Array;
+  /** Bone matrices: 3x3 (row major) and translation, 12 numbers a bone. */
+  private readonly bone = new Float32Array(BONES * 12);
+  private readonly qt = new THREE.Quaternion();
+  private readonly qp = new THREE.Quaternion();
+  private readonly qa = new THREE.Quaternion();
+  private readonly qb = new THREE.Quaternion();
+  private readonly qc = new THREE.Quaternion();
+  private readonly m = new THREE.Matrix4();
+  private readonly x = new THREE.Vector3();
+  private readonly y = new THREE.Vector3();
+  private readonly z = new THREE.Vector3();
+  private readonly d = new THREE.Vector3();
+  private readonly u = new THREE.Vector3();
+  private readonly r0 = new THREE.Vector3();
+  private readonly r1 = new THREE.Vector3();
+  private readonly p0 = new THREE.Vector3();
+  private readonly p1 = new THREE.Vector3();
+  private readonly p2 = new THREE.Vector3();
+  private readonly neck = new THREE.Vector3();
+  private scale = 1;
+  /** +1 when the jacket's +z is the nose-side shoulder, -1 when it is the tail-side one. */
+  private flip = 1;
+  private legFlip = 1;
+
+  constructor() {
+    const b: Built = { position: [], normal: [], index: [], color: [], bone: [], weight: [] };
+    const red = new THREE.Color(RED), dark = new THREE.Color(RED_DARK), pants = new THREE.Color(PANTS);
+    // Each box holds its limbs whole, rounded ends and all, or an end would be cut open.
+    const armEnd = UPPER + FORE, pad = 0.05 + 0.035;
+    add(b, jacketSolid, [-0.2, -0.11, -(SH + ARM[2] * armEnd + pad)], [Math.max(0.2, ARM[0] * armEnd + pad), 0.78, SH + ARM[2] * armEnd + pad], 0.022, weighJacket,
+      (x, y, z, c) => {
+        // Turned hem band and collar a shade darker.
+        const band = Math.max(1 - smooth((y - 0.03) / 0.014), Math.hypot(x / 0.9, z) < 0.115 ? smooth((y - (L0 - 0.012)) / 0.012) : 0);
+        c.copy(red).lerp(dark, band);
+      }, true);
+    this.jacketIndices = b.index.length;
+    const legEnd = THIGH + SHIN, cuff = 0.105 + 0.04;
+    add(b, pantsSolid, [-0.17, LEG[1] * legEnd - cuff, -(HIP + LEG[2] * legEnd + cuff)], [LEG[0] * legEnd + cuff, 0.15, HIP + LEG[2] * legEnd + cuff], 0.03, weighPants, (_x, _y, _z, c) => { c.copy(pants); });
+    this.pantsIndices = b.index.length - this.jacketIndices;
+    flap(b);
+    this.restPos = Float32Array.from(b.position);
+    this.restNrm = Float32Array.from(b.normal);
+    this.boneOf = Uint8Array.from(b.bone);
+    this.weight = Float32Array.from(b.weight);
+    const dyn = (a: number[]): THREE.BufferAttribute => { const at = new THREE.BufferAttribute(Float32Array.from(a), 3); at.setUsage(THREE.DynamicDrawUsage); return at; };
+    this.geometry.setAttribute('position', dyn(b.position));
+    this.geometry.setAttribute('normal', dyn(b.normal));
+    this.geometry.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(b.color), 3));
+    this.geometry.setIndex(b.index);
+    // Smooth shell cloth with a soft sheen. No snow specks: on a surface this close to the eyes
+    // they read as facets, and the point of the one skin is that it has none.
+    const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: 0xff7a66, snow: 0, side: THREE.DoubleSide });
+    mat.emissive.set(0x171615); // snow bounce: seen against the low sun, the body must not go to silhouette
+    this.mesh = new THREE.Mesh(this.geometry, mat);
+    this.mesh.frustumCulled = false; // posed every frame right at the camera
+  }
+
+  /** Bone b: turn q, girth g across and stretch s along the rest direction d, taking rest point r to posed point p. */
+  private set(b: number, q: THREE.Quaternion, g: number, s: number, d: THREE.Vector3, r: THREE.Vector3, p: THREE.Vector3): void {
+    const B = this.bone, o = b * 12, e = this.m.makeRotationFromQuaternion(q).elements;
+    this.u.copy(d).applyQuaternion(q);
+    const rd = [this.u.x, this.u.y, this.u.z], dd = [d.x, d.y, d.z];
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) B[o + i * 3 + j] = g * e[j * 4 + i]! + (s - g) * rd[i]! * dd[j]!;
+      B[o + 9 + i] = p.getComponent(i) - (B[o + i * 3]! * r.x + B[o + i * 3 + 1]! * r.y + B[o + i * 3 + 2]! * r.z);
+    }
+  }
+
+  /** A frame turned so +y runs along `spine` and +x points as near `front` as that allows. Returns whether +z then runs with `side`. */
+  private frame(q: THREE.Quaternion, spine: THREE.Vector3, front: THREE.Vector3, side: THREE.Vector3): number {
+    this.x.copy(front).addScaledVector(spine, -front.dot(spine));
+    if (this.x.lengthSq() < 1e-6) this.x.set(spine.y, -spine.x, 0);
+    this.x.normalize();
+    this.z.crossVectors(this.x, spine);
+    q.setFromRotationMatrix(this.m.makeBasis(this.x, spine, this.z));
+    return this.z.dot(side) >= 0 ? 1 : -1;
+  }
+
+  /**
+   * Place the jacket body and the seat: hem and base of the neck, the shoulder line (toward the
+   * nose-side shoulder), where the chest faces, the body's scale, the middle of the hips and the
+   * two feet (nose side first).
+   */
+  torso(hem: THREE.Vector3, neck: THREE.Vector3, axis: THREE.Vector3, chest: THREE.Vector3, scale: number, hip: THREE.Vector3, footA: THREE.Vector3, footB: THREE.Vector3): void {
+    const k = this.scale = scale;
+    this.y.subVectors(neck, hem);
+    const len = this.y.length() || 1e-3;
+    this.y.multiplyScalar(1 / len);
+    this.d.copy(this.y); // frame() uses x and z
+    this.flip = this.frame(this.qt, this.d, chest, axis);
+    this.u.set(0, 1, 0);
+    const up = this.p2.copy(this.u);
+    this.set(0, this.qt, k, len / L0, up, this.r0.set(0, 0, 0), hem);
+    this.set(1, this.qt, k, k, up, this.r0.set(0, L0, 0), neck);
+    this.neck.copy(neck);
+    // The hips stand with the board, the chest opens toward the line of travel.
+    this.r1.subVectors(footA, footB);
+    this.legFlip = this.frame(this.qp, this.d, chest, this.r1);
+    this.set(PELVIS, this.qp, k, k, up, this.r0.set(0, 0, 0), hip);
+  }
+
+  /** Where a shoulder joint is once the jacket is placed. side: +1 nose-side shoulder, -1 tail-side. */
+  shoulder(side: number, out: THREE.Vector3): THREE.Vector3 {
+    return out.set(0, -DROP, side * this.flip * SH).multiplyScalar(this.scale).applyQuaternion(this.qt).add(this.neck);
+  }
+
+  /**
+   * A two-bone limb from its placed root through `mid` to `end`: bones first..first+3 (joint,
+   * upper, middle joint, lower), hanging from the frame q. zs: which side of the rest build.
+   */
+  private limb(first: number, q: THREE.Quaternion, dir: readonly [number, number, number], zs: number, rootRest: THREE.Vector3, upper: number, lower: number,
+    root: THREE.Vector3, mid: THREE.Vector3, end: THREE.Vector3, girth: number): void {
+    const d = this.d.set(dir[0], dir[1], dir[2] * zs);
+    // Upper bone: the rest direction swung onto root -> mid, without any twist.
+    this.y.subVectors(mid, root);
+    const lu = this.y.length() || 1e-3;
+    this.y.multiplyScalar(1 / lu).applyQuaternion(this.qc.copy(q).invert());
+    this.qa.setFromUnitVectors(d, this.y);
+    this.qb.identity().slerp(this.qa, 0.5).premultiply(q);
+    const gj = (this.scale + girth) / 2;
+    this.set(first, this.qb, gj, gj, d, rootRest, root);
+    this.qa.premultiply(q);
+    const su = lu / upper;
+    this.set(first + 1, this.qa, girth, su, d, rootRest, root);
+    // Lower bone: swung on from the upper one.
+    this.z.subVectors(end, mid);
+    const ll = this.z.length() || 1e-3;
+    this.z.multiplyScalar(1 / ll).applyQuaternion(this.qc.copy(this.qa).invert());
+    this.qb.setFromUnitVectors(d, this.z);
+    this.qc.identity().slerp(this.qb, 0.5).premultiply(this.qa);
+    this.r1.copy(rootRest).addScaledVector(d, upper);
+    const sl = ll / lower;
+    this.set(first + 2, this.qc, girth, (su + sl) / 2, d, this.r1, mid);
+    this.qb.premultiply(this.qa);
+    this.set(first + 3, this.qb, girth, sl, d, this.r1, mid);
+  }
+
+  /**
+   * A sleeve from its shoulder through the elbow to its end inside the glove cuff. Without an
+   * elbow (the hand is not tracked) the sleeve hangs at the rider's side.
+   */
+  arm(side: number, elbow: THREE.Vector3 | null, end: THREE.Vector3 | null, girth: number): void {
+    const zs = side * this.flip, k = this.scale;
+    this.shoulder(side, this.p0);
+    if (!elbow || !end) {
+      this.p1.set(0.02, -0.97, 0.24 * zs).normalize().multiplyScalar(UPPER * k).applyQuaternion(this.qt).add(this.p0);
+      this.p2.set(0.3, -0.94, 0.16 * zs).normalize().multiplyScalar(FORE * k).applyQuaternion(this.qt).add(this.p1);
+      elbow = this.p1; end = this.p2; girth = k;
+    }
+    this.limb(zs > 0 ? 2 : 6, this.qt, ARM, zs, this.r0.set(0, L0 - DROP, zs * SH), UPPER, FORE, this.p0, elbow, end, girth);
+  }
+
+  /** A pant leg from its hip joint through the knee to the ankle. i: 0 = the nose-side leg. */
+  leg(i: number, hip: THREE.Vector3, knee: THREE.Vector3, ankle: THREE.Vector3, girth: number): void {
+    const zs = (i === 0 ? 1 : -1) * this.legFlip;
+    this.limb(PELVIS + (zs > 0 ? 1 : 5), this.qp, LEG, zs, this.r0.set(0, 0, zs * HIP), THIGH, SHIN, hip, knee, ankle, girth);
+  }
+
+  /** Move the skin to the bones set since the last call. */
+  commit(visible = true): void {
+    this.mesh.visible = visible;
+    if (!visible) return;
+    const pos = this.geometry.getAttribute('position') as THREE.BufferAttribute, nrm = this.geometry.getAttribute('normal') as THREE.BufferAttribute;
+    const P = pos.array as Float32Array, N = nrm.array as Float32Array, P0 = this.restPos, N0 = this.restNrm, I = this.boneOf, W = this.weight, B = this.bone;
+    for (let i = 0, n = P0.length / 3; i < n; i++) {
+      const i3 = i * 3, i4 = i * 4;
+      const x = P0[i3]!, y = P0[i3 + 1]!, z = P0[i3 + 2]!, nx = N0[i3]!, ny = N0[i3 + 1]!, nz = N0[i3 + 2]!;
+      let px = 0, py = 0, pz = 0, qx = 0, qy = 0, qz = 0;
+      if (W[i4]! === 1) {
+        // Most of the skin hangs from one bone.
+        const o = I[i4]! * 12;
+        px = B[o]! * x + B[o + 1]! * y + B[o + 2]! * z + B[o + 9]!;
+        py = B[o + 3]! * x + B[o + 4]! * y + B[o + 5]! * z + B[o + 10]!;
+        pz = B[o + 6]! * x + B[o + 7]! * y + B[o + 8]! * z + B[o + 11]!;
+        qx = B[o]! * nx + B[o + 1]! * ny + B[o + 2]! * nz;
+        qy = B[o + 3]! * nx + B[o + 4]! * ny + B[o + 5]! * nz;
+        qz = B[o + 6]! * nx + B[o + 7]! * ny + B[o + 8]! * nz;
+      } else {
+        for (let k = 0; k < 4; k++) {
+          const w = W[i4 + k]!;
+          if (w === 0) break;
+          const o = I[i4 + k]! * 12;
+          px += w * (B[o]! * x + B[o + 1]! * y + B[o + 2]! * z + B[o + 9]!);
+          py += w * (B[o + 3]! * x + B[o + 4]! * y + B[o + 5]! * z + B[o + 10]!);
+          pz += w * (B[o + 6]! * x + B[o + 7]! * y + B[o + 8]! * z + B[o + 11]!);
+          qx += w * (B[o]! * nx + B[o + 1]! * ny + B[o + 2]! * nz);
+          qy += w * (B[o + 3]! * nx + B[o + 4]! * ny + B[o + 5]! * nz);
+          qz += w * (B[o + 6]! * nx + B[o + 7]! * ny + B[o + 8]! * nz);
+        }
+      }
+      const l = 1 / (Math.sqrt(qx * qx + qy * qy + qz * qz) || 1);
+      P[i3] = px; P[i3 + 1] = py; P[i3 + 2] = pz;
+      N[i3] = qx * l; N[i3 + 1] = qy * l; N[i3 + 2] = qz * l;
+    }
+    pos.needsUpdate = true;
+    nrm.needsUpdate = true;
+  }
+}

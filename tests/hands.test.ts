@@ -277,6 +277,18 @@ describe('grabs with bare hands', () => {
     const pieces = new Set<number>();
     for (let i = 0; i < skin.skinIndices; i++) pieces.add(find(index.getX(i)));
     expect(pieces.size).toBe(1);
+    // Closed all round, on both hands: no edge of the skin is the rim of a hole, so no fingertip
+    // (the thumb reaches furthest out) is cut open.
+    for (const hand of rig.fingers.skins) {
+      const ix = hand.geometry.index!, edges = new Map<number, number>();
+      for (let i = 0; i < hand.skinIndices; i += 3) for (let e = 0; e < 3; e++) {
+        const u = ix.getX(i + e), v = ix.getX(i + ((e + 1) % 3)), key = Math.min(u, v) * 100000 + Math.max(u, v);
+        edges.set(key, (edges.get(key) ?? 0) + 1);
+      }
+      let open = 0;
+      for (const n of edges.values()) if (n === 1) open++;
+      expect(open).toBe(0);
+    }
 
     // It bends without tearing: open, closed on a grip, and on real tracked joints, no triangle of
     // the skin is ever pulled long (the mesh is about 5 mm fine).

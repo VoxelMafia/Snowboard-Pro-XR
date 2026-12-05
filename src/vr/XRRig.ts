@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GloveFingers } from '../render/GloveFingers';
 import { PovBody, type PovHand } from '../render/PovBody';
+import { BodyShell } from '../render/BodyShell';
 import type { HoloHud } from '../render/HoloHud';
 import { usable, type TrackedBody, type TrackedHand } from './PoseMapper';
 import { stanceAxes, yawOf, type Stance } from './Stance';
@@ -61,6 +62,8 @@ export class XRRig {
     this.fingers = new GloveFingers();
     this.leftGlove.geometry = this.fingers.geometry(0);
     this.rightGlove.geometry = this.fingers.geometry(1);
+    // Jacket, shoulders, sleeves and pants are one continuous skin as well.
+    this.body.useSkin(new BodyShell());
   }
 
   /** Move the camera into player space and the holo HUD onto the tracked left hand. */

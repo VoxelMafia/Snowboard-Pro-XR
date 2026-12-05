@@ -8,6 +8,19 @@ export interface PovHand {
   orientation?: { x: number; y: number; z: number; w: number } | null;
 }
 
+/**
+ * The clothes as one skinned piece (see BodyShell), drawn in place of the separate jacket, sleeve
+ * and leg pieces once handed to useSkin(). Sides: +1 = the nose-side shoulder, -1 = the tail-side.
+ */
+export interface PovSkin {
+  readonly mesh: THREE.Mesh;
+  torso(hem: THREE.Vector3, neck: THREE.Vector3, axis: THREE.Vector3, chest: THREE.Vector3, scale: number, hip: THREE.Vector3, footA: THREE.Vector3, footB: THREE.Vector3): void;
+  shoulder(side: number, out: THREE.Vector3): THREE.Vector3;
+  arm(side: number, elbow: THREE.Vector3 | null, end: THREE.Vector3 | null, girth: number): void;
+  leg(i: number, hip: THREE.Vector3, knee: THREE.Vector3, ankle: THREE.Vector3, girth: number): void;
+  commit(visible: boolean): void;
+}
+
 const RED = 0xd9281b, RED_DARK = 0x9a1b12, PANTS = 0x303b49;
 const GLOVE = 0x474b55, PALM = 0x8a6a4a, CUFF = 0x5a606c, COLLAR = 0x2c2f36, STRAP = 0x191b20;
 
@@ -122,6 +135,7 @@ export class PovBody {
   measureArms = false;
   /** 0 = elbows hang down (the posed desktop arms); 1 = carried out to the side, the way a rider holds them with the hands up. */
   elbowOut = 0;
+  private skin: PovSkin | null = null;
   private readonly neck = new THREE.Vector3();
   private readonly hip = new THREE.Vector3();
   private readonly mid = new THREE.Vector3();
@@ -159,6 +173,13 @@ export class PovBody {
     const shin = limb(0.096, 0.105, SHIN, PANTS, 0.008);
     this.legs = [mesh(shin), mesh(shin)];
     this.jacket = mesh(jacketGeometry());
+  }
+
+  /** Draw jacket, sleeves and legs as one skinned piece instead of nine separate ones. */
+  useSkin(skin: PovSkin): void {
+    this.skin = skin;
+    for (const o of [this.jacket, ...this.uppers, ...this.sleeves, ...this.thighs, ...this.legs]) this.group.remove(o);
+    this.group.add(skin.mesh);
   }
 
   /** Pose a +y segment of rest length `rest` from a to b; its local z leans toward `hint`. */
@@ -210,6 +231,7 @@ export class PovBody {
       this.torsoLen = this.spine.length();
       this.spine.multiplyScalar(1 / this.torsoLen);
       this.span(this.jacket, this.hem, this.neck, this.axis, 1, k);
+      this.skin?.torso(this.hem, this.neck, this.axis, this.chest, k, this.hip, footA, footB);
     }
     for (let i = 0; i < 2; i++) {
       const foot = i === 0 ? footA : footB;
@@ -224,9 +246,11 @@ export class PovBody {
       this.bend(this.b, this.a, THIGH * k, SHIN * k, this.hint, this.knee);
       this.span(thigh, this.b, this.knee, facing, THIGH, k);
       this.span(leg, this.knee, this.a, facing, SHIN, k);
+      this.skin?.leg(i, this.b, this.knee, this.a, k);
     }
     this.arm(0, left, up, leftLeads ? 1 : -1);
     this.arm(1, right, up, leftLeads ? -1 : 1);
+    this.skin?.commit(this.jacket.visible);
   }
 
   /**
@@ -264,11 +288,13 @@ export class PovBody {
   private arm(i: number, hand: PovHand | null, up: THREE.Vector3, side: number): void {
     const glove = this.gloves[i]!, sleeve = this.sleeves[i]!, upper = this.uppers[i]!;
     glove.visible = sleeve.visible = upper.visible = !!hand && this.jacket.visible;
-    if (!glove.visible || !hand) return;
+    if (!glove.visible || !hand) { if (this.jacket.visible) this.skin?.arm(side, null, null, this.scale); return; }
     glove.position.set(hand.x, hand.y, hand.z);
     // Shoulder joint, tucked into the slope of the jacket.
     const ks = this.scale;
     this.b.copy(this.neck).addScaledVector(this.axis, side * SHOULDER_HALF * ks).addScaledVector(up, -0.07 * ks);
+    // The one-piece jacket carries its shoulders lower, on its own sloping shoulder line.
+    this.skin?.shoulder(side, this.b);
     // The rider's real reach: the furthest a hand has been from its shoulder (eased in, so one
     // tracking glitch cannot stretch the arms).
     const ARM = UPPER + FORE;
@@ -306,6 +332,7 @@ export class PovBody {
     this.c.set(0, 0, CUFF_BACK).applyQuaternion(glove.quaternion).add(glove.position);
     this.span(upper, this.b, this.elbow, up, UPPER, Math.min(1.1, ka));
     this.span(sleeve, this.elbow, this.c, up, FORE - CUFF_BACK, Math.min(1.1, ka));
+    this.skin?.arm(side, this.elbow, this.c, Math.min(1.1, ka));
   }
 
   /** Show or hide the whole body (third person: the avatar stands in). */
