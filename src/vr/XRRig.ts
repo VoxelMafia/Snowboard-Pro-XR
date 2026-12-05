@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { GloveFingers, palmGeometry } from '../render/GloveFingers';
 import { PovBody, type PovHand } from '../render/PovBody';
 import type { HoloHud } from '../render/HoloHud';
-import type { TrackedBody } from './PoseMapper';
+import type { TrackedBody, TrackedHand } from './PoseMapper';
 import { stanceAxes, yawOf, type Stance } from './Stance';
 
 /**
@@ -19,7 +20,27 @@ export class XRRig {
   readonly body = new PovBody();
   readonly leftGlove = this.body.gloves[0];
   readonly rightGlove = this.body.gloves[1];
+  /** The fingers of both gloves (one draw): tracked joint by joint, or posed when there are no joints. */
+  readonly fingers: GloveFingers;
+  /**
+   * How a glove sits on a hand that holds a controller, radians. A controller reports its grip
+   * pose, not the hand's: tilt turns the glove about the palm toward the thumb (the handle is not
+   * square to the forearm), roll turns it about the forearm, pitch lifts the fingers.
+   */
+  gloveTilt = 20 * Math.PI / 180;
+  gloveRoll = 0;
+  glovePitch = 0;
   private readonly hands: [PovHand, PovHand] = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+  private readonly shown = [new HandState(), new HandState()] as const;
+  private readonly restP = new THREE.Vector3();
+  private readonly restQ = new THREE.Quaternion();
+  private readonly tmpQ = new THREE.Quaternion();
+  private readonly e = new THREE.Euler();
+  private readonly bx = new THREE.Vector3();
+  private readonly by = new THREE.Vector3();
+  private readonly bz = new THREE.Vector3();
+  private readonly bm = new THREE.Matrix4();
+  private readonly shift = new THREE.Vector3();
   private readonly headV = new THREE.Vector3();
   private readonly noseV = new THREE.Vector3();
   private readonly backV = new THREE.Vector3();
@@ -35,6 +56,11 @@ export class XRRig {
   constructor() {
     this.dolly.add(this.body.group);
     this.body.group.visible = false;
+    // In the headset the gloves have real fingers (the desktop view keeps its mittens).
+    this.leftGlove.geometry = palmGeometry(-1);
+    this.rightGlove.geometry = palmGeometry(1);
+    this.fingers = new GloveFingers(this.leftGlove.material as THREE.Material);
+    this.body.group.add(this.fingers.mesh);
   }
 
   /** Move the camera into player space and the holo HUD onto the tracked left hand. */
@@ -117,8 +143,11 @@ export class XRRig {
       this.backV.set(-body.head.fx, 0, -body.head.fz);
       if (this.backV.lengthSq() < 1e-4) this.backV.set(0, 0, 1);
       this.backV.normalize();
-      this.body.update(this.headV, THREE.Object3D.DEFAULT_UP, this.noseV, this.toeV, this.backV, this.footA, this.footB,
-        this.hand(0, body.left), this.hand(1, body.right), stance.side === 'regular');
+      const lead = stance.side === 'regular' ? 0 : 1;
+      const hl = this.hand(0, body.left, dt, stance, lead === 0), hr = this.hand(1, body.right, dt, stance, lead === 1);
+      this.body.update(this.headV, THREE.Object3D.DEFAULT_UP, this.noseV, this.toeV, this.backV, this.footA, this.footB, hl, hr, stance.side === 'regular');
+      this.fingersFor(0, body.left, hl);
+      this.fingersFor(1, body.right, hr);
     }
 
     // Toggle gesture: both hands held above the head for 0.8 s.
@@ -134,17 +163,98 @@ export class XRRig {
   /** Snap the damped drone height on the next update (run start, view switch). */
   resetDrone(): void { this.droneY = NaN; }
 
-  private hand(i: 0 | 1, p: { x: number; y: number; z: number; orientation?: { x: number; y: number; z: number; w: number } } | null): PovHand | null {
-    if (!p) return null;
-    const h = this.hands[i];
-    h.x = p.x; h.y = p.y; h.z = p.z;
-    if (p.orientation) {
-      // Convert the wrist orientation from room space into this board-aligned dolly's space.
-      this.handQ.set(p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w);
-      this.handQ.premultiply(this.invQ.copy(this.dolly.quaternion).invert());
-      h.orientation = { x: this.handQ.x, y: this.handQ.y, z: this.handQ.z, w: this.handQ.w };
-    } else h.orientation = null;
-    return h;
+  /**
+   * The glove for one hand, in this player space (which is the room the hands are tracked in):
+   * where the palm is and how it is turned. A bare hand gives both directly; a controller gives
+   * its grip pose, which is turned into a hand's; a hand that is not tracked right now eases into
+   * a relaxed riding position by the rider's side instead of freezing or vanishing.
+   */
+  private hand(i: 0 | 1, p: TrackedHand | null, dt: number, stance: Stance, leads: boolean): PovHand {
+    const st = this.shown[i];
+    const side = i === 0 ? -1 : 1;
+    if (p) {
+      st.kind = p.kind ?? 'controller';
+      const j = st.kind === 'hand' ? p.joints ?? null : null;
+      if (j) {
+        // Palm frame straight from the joints: wrist to the middle knuckle is "forward", the
+        // knuckle line from little finger to index is "across" (toward the thumb).
+        this.bz.set(j[0]! - j[33]!, j[1]! - j[34]!, j[2]! - j[35]!).normalize(); // model +z: knuckle -> wrist
+        this.bx.set(j[18]! - j[63]!, j[19]! - j[64]!, j[20]! - j[65]!).multiplyScalar(-side); // index - little finger; thumb side is +x on a left hand
+        this.bx.addScaledVector(this.bz, -this.bx.dot(this.bz)).normalize();
+        this.by.crossVectors(this.bz, this.bx);
+        st.q.setFromRotationMatrix(this.bm.makeBasis(this.bx, this.by, this.bz));
+        st.p.set(j[0]! + (j[33]! - j[0]!) * 0.55, j[1]! + (j[34]! - j[1]!) * 0.55, j[2]! + (j[35]! - j[2]!) * 0.55);
+      } else {
+        st.p.set(p.x, p.y, p.z);
+        if (p.orientation) st.q.set(p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w);
+        if (st.kind === 'controller') {
+          if (p.orientation) st.q.multiply(gripToHand(side, this.tmpQ)).multiply(this.tmpQ.setFromEuler(this.e.set(this.glovePitch, side * this.gloveTilt, side * this.gloveRoll, 'YZX')));
+          // The grip pose sits in the middle of the fist; the palm is behind the curled fingers.
+          st.p.add(this.restP.set(0, 0.022, 0.012).applyQuaternion(st.q));
+        } else st.p.add(this.restP.set(0, 0, -0.05).applyQuaternion(st.q)); // wrist joint only: palm ahead of it
+      }
+      st.joints = j;
+      st.seen = true;
+    }
+    // Where the hand rests when it is not tracked: low by the rider's side, lead hand toward the
+    // nose, palms down, fingers relaxed out over the toe edge.
+    const h = this.headV, ax = this.axes, f = leads ? 1 : -1;
+    const drop = 0.26 * stance.headHeight + 0.14;
+    this.restP.set(h.x + ax.nx * 0.3 * f + ax.tx * 0.2, Math.max(0.3, h.y - drop), h.z + ax.nz * 0.3 * f + ax.tz * 0.2);
+    this.bz.set(-(ax.tx + ax.nx * 0.45 * f), 0.22, -(ax.tz + ax.nz * 0.45 * f)).normalize(); // fingers (-z) out and a little down
+    this.bx.crossVectors(THREE.Object3D.DEFAULT_UP, this.bz).normalize();
+    this.by.crossVectors(this.bz, this.bx);
+    this.restQ.setFromRotationMatrix(this.bm.makeBasis(this.bx, this.by, this.bz));
+    if (!st.seen) { st.p.copy(this.restP); st.q.copy(this.restQ); }
+    // Lost: ease over to the rest pose in under half a second. Found again: straight back.
+    st.rest = Math.max(0, Math.min(1, st.rest + (p ? -dt / 0.12 : dt / 0.45)));
+    const w = st.rest * st.rest * (3 - 2 * st.rest);
+    const out = this.hands[i];
+    this.shift.copy(st.p).lerp(this.restP, w);
+    out.x = this.shift.x; out.y = this.shift.y; out.z = this.shift.z;
+    this.tmpQ.copy(st.q).slerp(this.restQ, w);
+    const o = (out.orientation ??= { x: 0, y: 0, z: 0, w: 1 });
+    o.x = this.tmpQ.x; o.y = this.tmpQ.y; o.z = this.tmpQ.z; o.w = this.tmpQ.w;
+    return out;
   }
-  private readonly invQ = new THREE.Quaternion();
+
+  /** Fingers of one glove, after the body has placed the palm (it may nudge a hand out of the jacket). */
+  private fingersFor(i: 0 | 1, p: TrackedHand | null, placed: PovHand): void {
+    const st = this.shown[i];
+    const glove = this.body.gloves[i];
+    if (!glove.visible) { this.fingers.hide(i); return; }
+    if (p && st.joints && st.rest <= 0) {
+      this.fingers.track(i, st.joints, this.shift.set(glove.position.x - placed.x, glove.position.y - placed.y, glove.position.z - placed.z));
+    } else {
+      // Round a controller the fingers are closed on the grip; a resting hand is loosely open.
+      const held = st.kind === 'controller' ? 0.72 : 0.3;
+      const w = st.rest * st.rest * (3 - 2 * st.rest);
+      this.fingers.pose(i, glove, i === 0 ? -1 : 1, held + (0.3 - held) * w);
+    }
+  }
+}
+
+class HandState {
+  readonly p = new THREE.Vector3();
+  readonly q = new THREE.Quaternion();
+  joints: Float32Array | null = null;
+  kind: 'hand' | 'controller' = 'controller';
+  /** 0 = tracked, 1 = fully in the rest pose. */
+  rest = 1;
+  seen = false;
+}
+
+const GRIP_R = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)));
+const GRIP_L = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0)));
+
+/**
+ * Rotation from the hand frame (fingers -z, palm -y, thumb toward -x on a right hand) to the
+ * WebXR grip space of a controller held in that hand. The grip space is defined on the hand, not
+ * on the controller: -Z runs along the handle toward the thumb, X goes through the palm (+X out of
+ * the back of a right hand, -X out of the back of a left hand) and +Y points back along the arm.
+ * So in grip space the fingers reach along -Y, and a glove drawn with the grip orientation as it
+ * comes has its fingers pointing along the handle: straight up when the controller is held upright.
+ */
+export function gripToHand(side: 1 | -1 | number, out: THREE.Quaternion): THREE.Quaternion {
+  return out.copy(side > 0 ? GRIP_R : GRIP_L);
 }

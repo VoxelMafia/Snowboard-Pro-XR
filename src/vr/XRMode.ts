@@ -205,6 +205,11 @@ export class XRMode {
       this.input.autoGrab = this.manager.status.bothTriggersHeld;
       // Head pose is in the XR room frame; transform the game's world heading back through the
       // player-space dolly before comparing the two directions.
+      // How the gloves sit on hands that hold controllers (tunable on the headset).
+      const tv = this.input.tune.v;
+      this.rig.gloveTilt = tv.gloveTilt * (Math.PI / 180);
+      this.rig.gloveRoll = tv.gloveRoll * (Math.PI / 180);
+      this.rig.glovePitch = tv.glovePitch * (Math.PI / 180);
       this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign, slip, lateralSpeed, boardYaw - this.rig.dolly.rotation.y, speed, this.rig.dolly.rotation.y, grounded);
       const live = !this.paused && !this.result && !this.holding;
       if (this.holding && !this.wasHolding) this.recorder.run++;

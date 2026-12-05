@@ -16,11 +16,22 @@ export interface TrackedBody {
   right: TrackedHand | null;
 }
 
-/** Tracked wrist/palm pose in room space. */
+/**
+ * Tracked hand in room space. With hand tracking x/y/z and the orientation are the wrist joint
+ * (fingers along -z, palm facing -y); with a controller they are its grip pose (origin in the fist,
+ * -z along the handle toward the thumb, x through the palm), which is NOT how a hand is oriented.
+ */
 export interface TrackedHand {
   x: number; y: number; z: number;
   orientation?: { x: number; y: number; z: number; w: number };
+  /** Where the pose comes from: the bare hand (cameras) or a held controller. */
+  kind?: 'hand' | 'controller';
+  /** Hand tracking: positions (xyz) of all 25 hand joints in WebXR order, when every joint is tracked. */
+  joints?: Float32Array | null;
 }
+
+/** Joints of a tracked hand (WebXR Hand Input): wrist, thumb (4), then four fingers of 5. */
+export const HAND_JOINTS = 25;
 
 export function emptyBody(): TrackedBody {
   return { head: { x: 0, y: 1.7, z: 0, fx: 0, fz: -1 }, hips: null, chest: null, left: null, right: null };

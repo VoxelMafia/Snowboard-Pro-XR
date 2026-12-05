@@ -255,6 +255,7 @@ export class BodyInput implements InputSource {
   private windTime = 0;
   private landGuard = 0;
   private backTime = 0;
+  private grabHold = 0;
 
   /**
    * Tricks from the body, phase by phase, the way a rider does them:
@@ -289,6 +290,7 @@ export class BodyInput implements InputSource {
     if (grounded) {
       if (k.air > 0.15) this.landGuard = 0.4;
       this.backTime = 0;
+      this.grabHold = 0;
       k.air = 0;
       k.windup = w;
       k.spinDir = Math.abs(w) > 0.05 ? Math.sign(w) : 0;
@@ -314,7 +316,11 @@ export class BodyInput implements InputSource {
     if (Math.abs(flip) > 0.45) k.compression = Math.max(k.compression, 0.7); // tuck: a flip needs the speed
 
     // Grab: a hand reached down beside the board. Only in the air, so it can never trip a turn.
-    if (k.air > 0.08 && (this.reaches(lead, t.grabY) || this.reaches(rear, t.grabY))) k.grab = 1;
+    // Reaching that far down, a bare hand often leaves the headset cameras' sight: a grab that was
+    // on stays on for a moment while its hand is lost, instead of dropping the instant it is.
+    if (k.air > 0.08 && (this.reaches(lead, t.grabY) || this.reaches(rear, t.grabY))) { k.grab = 1; this.grabHold = 0.6; }
+    else if (this.grabHold > 0 && (!lead || !rear)) { k.grab = 1; this.grabHold -= dt; }
+    else this.grabHold = 0;
   }
 
   private reaches(hand: TrackedHand | null, below: number): boolean {

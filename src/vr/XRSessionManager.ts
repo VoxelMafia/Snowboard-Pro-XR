@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { QualityProfile } from './QualityProfile';
-import type { TrackedBody } from './PoseMapper';
+import { HAND_JOINTS, type TrackedBody, type TrackedHand } from './PoseMapper';
 import { stanceAxes, type Stance, type StanceSide } from './Stance';
 
 /** Minimal shapes of the WebXR body-tracking extension (Meta), which TypeScript's DOM lib lacks. */
@@ -202,13 +202,13 @@ export class XRSessionManager {
       if (!pose) continue;
       kind = wrist ? 'hands' : 'controllers';
       const p = pose.transform.position, o = pose.transform.orientation;
-      if (src.handedness === 'left') {
-        this.handL.x = p.x; this.handL.y = p.y; this.handL.z = p.z;
-        this.handL.orientation.x = o.x; this.handL.orientation.y = o.y; this.handL.orientation.z = o.z; this.handL.orientation.w = o.w; left = true;
-      } else {
-        this.handR.x = p.x; this.handR.y = p.y; this.handR.z = p.z;
-        this.handR.orientation.x = o.x; this.handR.orientation.y = o.y; this.handR.orientation.z = o.z; this.handR.orientation.w = o.w; right = true;
-      }
+      const h = src.handedness === 'left' ? this.handL : this.handR;
+      if (src.handedness === 'left') left = true; else right = true;
+      h.x = p.x; h.y = p.y; h.z = p.z;
+      h.orientation.x = o.x; h.orientation.y = o.y; h.orientation.z = o.z; h.orientation.w = o.w;
+      h.kind = wrist ? 'hand' : 'controller';
+      // Bare hands: every finger joint, so the glove can bend like the hand in it.
+      h.joints = wrist && src.hand ? this.readJoints(frame, src.hand, ref, h.buf) : null;
     }
     out.left = left ? this.handL : null;
     out.right = right ? this.handR : null;
@@ -219,8 +219,39 @@ export class XRSessionManager {
     return true;
   }
 
-  private readonly handL = { x: 0, y: 0, z: 0, orientation: { x: 0, y: 0, z: 0, w: 1 } };
-  private readonly handR = { x: 0, y: 0, z: 0, orientation: { x: 0, y: 0, z: 0, w: 1 } };
+  private readonly handL = XRSessionManager.newHand();
+  private readonly handR = XRSessionManager.newHand();
+  private static newHand(): TrackedHand & { orientation: { x: number; y: number; z: number; w: number }; buf: Float32Array } {
+    return { x: 0, y: 0, z: 0, orientation: { x: 0, y: 0, z: 0, w: 1 }, kind: 'controller', joints: null, buf: new Float32Array(HAND_JOINTS * 3) };
+  }
+
+  private readonly jointMats = new Float32Array(HAND_JOINTS * 16);
+  private readonly jointSpaces = new WeakMap<object, XRSpace[]>();
+
+  /**
+   * All joints of a tracked hand in one call (WebXR Hand Input fillPoses). Returns null unless every
+   * joint has a pose this frame: a hand half out of the cameras' sight is drawn posed, not broken.
+   */
+  private readJoints(frame: XRFrame, hand: XRHand, ref: XRReferenceSpace, out: Float32Array): Float32Array | null {
+    const f = frame as XRFrame & { fillPoses?: (spaces: XRSpace[], base: XRSpace, transforms: Float32Array) => boolean };
+    if (typeof f.fillPoses !== 'function') return null;
+    let spaces = this.jointSpaces.get(hand);
+    if (!spaces) {
+      spaces = Array.from(hand.values()).slice(0, HAND_JOINTS);
+      this.jointSpaces.set(hand, spaces);
+    }
+    if (spaces.length < HAND_JOINTS) return null;
+    let ok = false;
+    try { ok = f.fillPoses(spaces, ref, this.jointMats); } catch { ok = false; }
+    if (!ok) return null;
+    const m = this.jointMats;
+    for (let i = 0; i < HAND_JOINTS; i++) {
+      const x = m[i * 16 + 12]!, y = m[i * 16 + 13]!, z = m[i * 16 + 14]!;
+      if (!Number.isFinite(x + y + z)) return null;
+      out[i * 3] = x; out[i * 3 + 1] = y; out[i * 3 + 2] = z;
+    }
+    return out;
+  }
 
   private jointPose(frame: XRFrame, body: XRBodyLike, joint: string, ref: XRReferenceSpace): XRPose | undefined {
     try {
