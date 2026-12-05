@@ -58,6 +58,19 @@ export class Tuning {
     return this.v[key];
   }
 
+  /** Values pushed from outside (live tuning from the PC): unknown keys are ignored. Returns how many changed. */
+  applyRemote(o: Record<string, unknown>): number {
+    let changed = 0;
+    for (const d of TUNE_DEFS) {
+      const x = o[d.key];
+      if (typeof x !== 'number' || !Number.isFinite(x)) continue;
+      const v = clamp(x, d.min, d.max);
+      if (Math.abs(v - this.v[d.key]) > 1e-9) { this.v[d.key] = v; changed++; }
+    }
+    if (changed) this.save();
+    return changed;
+  }
+
   /** Thumbstick: move the selection by `dSel` rows and the selected value by `dVal` steps. */
   nudge(dSel: number, dVal: number): void {
     const n = TUNE_DEFS.length;

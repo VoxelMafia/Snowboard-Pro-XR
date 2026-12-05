@@ -134,6 +134,29 @@ export class RideRecorder {
       .then((r) => { this.uploadState = r.ok ? 'sent' : 'failed'; }, () => { this.uploadState = 'failed'; });
   }
 
+  /** Number of times live values from the PC changed something (diagnostics). */
+  remoteChanges = 0;
+  private pollIn = 1;
+  private polling = false;
+
+  /**
+   * Live tuning: every two seconds ask the receiver for the current values (rides/tune.json on the
+   * PC) and apply them at once, so the steering can be adjusted from outside while the rider rides.
+   */
+  poll(dt: number, input: BodyInput): void {
+    this.pollIn -= dt;
+    if (this.pollIn > 0 || this.polling || typeof fetch === 'undefined') return;
+    this.pollIn = 2;
+    const url = uploadUrl();
+    if (!url) return;
+    this.polling = true;
+    fetch(`${url.replace(/\/$/, '')}/tune`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((o) => { if (o && typeof o === 'object') this.remoteChanges += input.tune.applyRemote(o as Record<string, unknown>); })
+      .catch(() => undefined)
+      .finally(() => { this.polling = false; });
+  }
+
   private label(show = false): void {
     const b = this.button;
     if (!b) return;

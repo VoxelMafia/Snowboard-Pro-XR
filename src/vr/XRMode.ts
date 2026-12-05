@@ -158,6 +158,7 @@ export class XRMode {
     this.panel.mesh.position.lerp(this.panelTarget, Math.min(1, dt * 3));
     this.panel.mesh.lookAt(this.rig.dolly.localToWorld(this.headWorld.set(h.x, h.y, h.z)));
     this.updateDiag(dt);
+    this.recorder.poll(dt, this.input);
 
     if (this.phase === 'hold') {
       this.holdFrames++;
@@ -307,7 +308,7 @@ export class XRMode {
       `reach toe ${inp.lean.rangeToe ? inp.lean.rangeToe.toFixed(2) : 'default'}  heel ${inp.lean.rangeHeel ? inp.lean.rangeHeel.toFixed(2) : 'default'}  centre ${f(inp.lean.neutral)} m`,
       `shoulder ${Math.round(inp.shoulder * 57.3)} deg (trust ${inp.shoulderTrust.toFixed(1)})  open ${inp.open.toFixed(2)}  line ${Math.round(inp.intent * 57.3)} deg`,
       `${inp.tune.line()}  [stick]`,
-      `ride log: ${this.recorder.frames} frames  upload ${this.recorder.uploadState}`,
+      `ride log: ${this.recorder.frames} frames  upload ${this.recorder.uploadState}  live changes ${this.recorder.remoteChanges}`,
       `${inp.seated ? 'SEATED' : 'standing'}  drift ${m.drift.toFixed(2)} m  rise ${f(m.rise)} m  safety ${this.safety.state.level}${st.bounded ? '  guardian' : ''}`,
       `assist ${inp.assist.toFixed(2)}  ${this.profile.name}`,
       `both triggers ${st.bothTriggersHeld ? 'held: free look + edge grab' : 'released'}`,

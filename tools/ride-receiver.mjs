@@ -7,7 +7,7 @@
 // next to this file or on the PATH; no account needed) and prints the address to open on the Quest.
 // Opening that address forwards to the game with the recording address already filled in.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '..', 'rides');
 mkdirSync(out, { recursive: true });
 let publicUrl = '';
+let lastTune = '';
 
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST, OPTIONS' };
 
@@ -38,6 +39,14 @@ createServer((req, res) => {
     });
     return;
   }
+  // Live tuning: the headset asks for the current values every two seconds (rides/tune.json).
+  if (req.method === 'GET' && (req.url ?? '').startsWith('/tune')) {
+    let body = '{}';
+    try { body = JSON.stringify(JSON.parse(readFileSync(join(out, 'tune.json'), 'utf8'))); } catch { /* none yet, or half-written */ }
+    if (body !== lastTune) { lastTune = body; console.log(`tune -> headset: ${body}`); }
+    res.writeHead(200, { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store' }).end(body);
+    return;
+  }
   // Opening the address in the headset: on to the game, with this receiver as the recording address.
   const host = publicUrl || `https://${req.headers.host}`;
   const extra = new URL(req.url ?? '/', 'http://x').search.replace(/^\?/, '');
@@ -52,6 +61,7 @@ const scan = (chunk) => {
   const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(String(chunk));
   if (m && !publicUrl) {
     publicUrl = m[0];
+    writeFileSync(join(out, 'receiver-url.txt'), publicUrl);
     console.log(`\n==============================================================\n  On the Quest, open this address in the browser:\n\n      ${publicUrl.replace('https://', '')}\n\n  It forwards to the game. Every finished run is then sent here.\n==============================================================\n`);
   }
 };

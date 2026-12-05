@@ -3,3 +3,4 @@ dist
 
 # Ride recordings from the headset (personal data)
 rides/
+tools/cloudflared.exe
