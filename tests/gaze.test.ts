@@ -23,7 +23,7 @@ function gazeStep(surface: SurfaceType, speed: number, stepDeg: number, headset 
   // Chest to +X, nose down the hill (-Z); here the head square to the nose counts as straight ahead.
   body.stance = { ...body.stance, toeYaw: -Math.PI / 2 };
   body.tune.reset();
-  body.tune.v.look = 90; body.tune.v.over = 1; body.tune.v.lookAdapt = 0; body.tune.v.free = 20;
+  body.tune.v.look = 90; body.tune.v.lookAdapt = 0; body.tune.v.free = 20;
   const input = createInput();
   const dt = 1 / 120;
   const gaze = stepDeg * DEG;

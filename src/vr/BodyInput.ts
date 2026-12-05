@@ -1,7 +1,7 @@
 import { Biomechanics, DEFAULT_BIOMECH, createInput, type BodyPose, type RiderInputState } from '../physics/Biomechanics';
 import { GazeSteer, type GazeFrame } from '../input/GazeSteer';
 import type { InputSource } from '../input/InputSource';
-import { PoseMapper, emptyBody, type TrackedBody, type TrackedHand } from './PoseMapper';
+import { PoseMapper, emptyBody, usable, type TrackedBody, type TrackedHand } from './PoseMapper';
 import { LeanSteer } from './LeanSteer';
 import { defaultStance, toStance, wrapAngle, yawOf, type Stance } from './Stance';
 import { Tuning } from './Tuning';
@@ -10,7 +10,9 @@ const DEG = Math.PI / 180;
 /** Skid angle held with the shoulders fully open and scrub = 1. */
 const SCRUB_ANGLE = 24 * DEG;
 /** Width of the soft start of the gaze pull beyond the free-look cone. */
-const EASE = 5 * DEG;
+const EASE = 2 * DEG;
+/** How fast the line of travel may move in the room when the rider turns round, rad/s. */
+const LINE_RATE = 150 * DEG;
 /** Eyes to neck pivot, metres. */
 const NECK = 0.09;
 /** The speed check only works with some speed under the board. */
@@ -58,10 +60,33 @@ export class BodyInput implements InputSource {
   private readonly gazeFrame: GazeFrame = { gazeYaw: 0, travelYaw: 0, boardYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 0 };
   /**
    * The shoulder line, from the rear hand to the lead hand (controllers or tracked hands), as a
-   * yaw away from the board's nose, rad (+ = opened to the left). Lead shoulder pointing down the
-   * board = 0 = the fast, closed stance.
+   * yaw away from where this rider usually carries it, rad (+ = opened to the left). 0 = their
+   * own relaxed riding stance, the fast one.
    */
   shoulder = 0;
+  /** The hands line as measured, and the rider's own habit it is read against (NaN until seen). */
+  private shoulderRaw = 0;
+  private shoulderNeutral = NaN;
+  private foreBase = 0;
+  private linePrev = NaN;
+  private headPrev = NaN;
+  private bodyStep = 0;
+  private turnRaw = 0;
+  /**
+   * The air spin is the rider's own turn (Tuning.bodySpin: 1 = when standing, 2 = always, 0 =
+   * never). Otherwise, as for a rider sitting on a chair that does not turn, a wind-up spins.
+   */
+  get ownSpin(): boolean {
+    const m = this.tune.v.bodySpin;
+    return this.mapper.status.source === 'head' && (m >= 1.5 || (m >= 0.5 && !this.seated));
+  }
+  private revTime = 0;
+  private handsSeen = false;
+  /** The rider has turned round: wherever they come down is their new centre. */
+  private resettle = false;
+  /** The rider stands turned round in the room (after a real 180): chest toward the heel side of the calibration. */
+  reversed = false;
+  private edgeOut = 0;
   /** 0..1 how far the shoulder line can be trusted right now (both hands tracked and apart). */
   shoulderTrust = 0;
   /** 0..1 how far the shoulders are opened away from the line: scrubs speed (see Tuning.scrub). */
@@ -86,19 +111,67 @@ export class BodyInput implements InputSource {
   set seated(on: boolean) { this.mapper.seated = on; if (on) this.mapper.useHips = false; }
   get headSteerAmount(): number { return this.gaze.value; }
 
-  /** Retained as a calibration hook for XR setup. */
-  calibrateSteering(travelYaw = yawOf(this.body.head.fx, this.body.head.fz)): void {
+  /**
+   * Room yaw that is "straight ahead" for this rider: where they look when they ride straight
+   * (over the lead shoulder; over the other one when they stand turned round after a 180).
+   */
+  get lineYaw(): number { return Number.isNaN(this.lineNow) ? this.lineTarget() : this.lineNow; }
+
+  /**
+   * Room yaw the line of travel is drawn along (XRRig turns the player space to it). With
+   * Tuning.aim = 1 it is lineYaw, which makes the steering literal: the middle of the view is
+   * where the board is heading. With 0 it is the board's own line under the feet.
+   */
+  get viewYaw(): number {
+    const nose = this.noseYaw;
+    return nose + wrapAngle(this.lineYaw - nose) * this.tune.v.aim;
+  }
+
+  private lineNow = NaN;
+  private lineTarget(): number {
+    const side = this.stance.side === 'regular' ? 1 : -1;
+    const look = Number.isNaN(this.lookNeutral) ? this.tune.v.look * DEG : this.lookNeutral;
+    return this.stance.toeYaw + side * (this.reversed ? Math.PI - look : look);
+  }
+
+  private lookSeen = NaN;
+  /** Call every frame of the countdown: where the rider is looking while waiting to drop in. */
+  observeLook(dt: number): void {
+    const side = this.stance.side === 'regular' ? 1 : -1;
+    const turn = wrapAngle(yawOf(this.body.head.fx, this.body.head.fz) - this.stance.toeYaw) * side;
+    this.lookSeen = Number.isNaN(this.lookSeen) ? turn : this.lookSeen + (turn - this.lookSeen) * Math.min(1, dt / 0.6);
+  }
+
+  /** Start of a run: forget the last one, and take "straight ahead" from where the rider is looking. */
+  calibrateSteering(_travelYaw?: number): void {
+    // Where the line was drawn until now (the countdown shows it at the usual place): it moves
+    // to the newly found one over the first moment of the run instead of jumping there.
+    const before = this.lineYaw;
     this.gaze.reset();
     this.rideSign = 1;
     this.signTimer = 0;
     this.snake = this.snakeEdge = 0;
     this.twistPrev = NaN;
-    void travelYaw;
+    this.shoulderNeutral = NaN;
+    this.shoulderTrust = 0;
+    this.shoulder = this.shoulderRaw = 0;
+    this.foreBase = 0;
+    this.edgeOut = 0;
+    this.reversed = false;
+    this.linePrev = this.headPrev = NaN;
+    this.turnRaw = 0;
+    this.revTime = 0;
+    this.resettle = false;
+    this.lineNow = NaN;
     // "Straight ahead" is wherever this rider holds the head when looking down the line over the
-    // lead shoulder: taken now, if it is a believable over-the-shoulder look, else Tuning.look.
+    // lead shoulder: settled over the countdown when that was watched, else what the last run
+    // found, else right now. Only a believable look down the board counts; else Tuning.look.
     const side = this.stance.side === 'regular' ? 1 : -1;
-    const turn = wrapAngle(yawOf(this.body.head.fx, this.body.head.fz) - this.stance.toeYaw) * side;
-    this.lookNeutral = turn > 20 * DEG && turn < 95 * DEG ? turn : this.tune.v.look * DEG;
+    const now = wrapAngle(yawOf(this.body.head.fx, this.body.head.fz) - this.stance.toeYaw) * side;
+    const turn = !Number.isNaN(this.lookSeen) ? this.lookSeen : !Number.isNaN(this.lookNeutral) ? this.lookNeutral : now;
+    this.lookSeen = NaN;
+    this.lookNeutral = turn > 20 * DEG && turn < 100 * DEG ? turn : this.tune.v.look * DEG;
+    this.lineNow = before;
   }
 
   /**
@@ -106,7 +179,7 @@ export class BodyInput implements InputSource {
    * the direction its leading end points (both in the same frame as the tracked head, which itself
    * sits at world yaw frameYaw).
    */
-  onFrame(dt: number, travelYaw = this.noseYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10, frameYaw = 0, grounded = true): void {
+  onFrame(dt: number, travelYaw = this.viewYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10, frameYaw = 0, grounded = true): void {
     const t = this.tune.v;
     const sdt = Math.max(1e-3, dt);
     // A turned head swings the headset round the neck (about 9 cm): take that out, or looking over
@@ -115,8 +188,10 @@ export class BodyInput implements InputSource {
     const tAx = this.stanceToe();
     const rawX = hd.x, rawZ = hd.z;
     const leanX = this.leanOffset();
-    hd.x += NECK * (tAx.tx - hd.fx);
-    hd.z += NECK * (tAx.tz - hd.fz);
+    // (Turned round in the room after a 180, the chest faces the other way.)
+    const rv = this.reversed ? -1 : 1;
+    hd.x += NECK * (rv * tAx.tx - hd.fx);
+    hd.z += NECK * (rv * tAx.tz - hd.fz);
     this.mapper.map(this.stance, this.body, this.pose);
     if (this.seated) {
       // Sitting, a crouch is a duck of the head and an ollie is coming back up fast: both are much
@@ -132,6 +207,7 @@ export class BodyInput implements InputSource {
       // Lean drives the edge: sideways travel of the head and upper body, plus a share of its tilt.
       const ax = this.stanceToe();
       const tilt = h.ux === undefined || h.uz === undefined ? 0 : Math.asin(Math.max(-1, Math.min(1, h.ux * ax.tx + h.uz * ax.tz)));
+      if (this.resettle && grounded) { this.lean.settle(leanX); this.resettle = false; this.foreBase = this.latest.foreAft * rv; }
       this.latest.edge = this.lean.update(sdt, leanX, tilt, this.tune, this.seated);
     }
     // Which end leads: follow the board once it is running that way with little skid for a moment.
@@ -143,57 +219,105 @@ export class BodyInput implements InputSource {
     // other side of the line, so their lean goes onto the opposite edge: leaning toward the chest
     // then still turns toward the chest, for both stances and for both ends of the board leading.
     this.latest.edge *= this.rideSign * (this.stance.side === 'regular' ? 1 : -1);
-    const leanEdge = this.latest.edge;
+    // The lean is the feel of a turn (its weight), the gaze is the wheel: the lean gets its share.
+    const leanEdge = this.latest.edge * t.leanShare;
     hd.x = rawX; hd.z = rawZ;
+    // Standing in a room nobody stays on the spot: where the rider's weight sits along the board is
+    // read against where it has been lately, so drifting a step toward the nose is not a nose press.
+    if (this.mapper.status.source === 'head') {
+      this.latest.foreAft *= rv;
+      if (grounded && speed > 3 && t.recentre > 0) this.foreBase += (this.latest.foreAft - this.foreBase) * Math.min(1, dt / (t.recentre * 1.5));
+      this.latest.foreAft = Math.max(-1, Math.min(1, this.latest.foreAft - this.foreBase));
+    }
 
-    // The head picks the line: the gaze only pulls beyond the free-look cone, with less authority
-    // than the lean, and never against it. (In a hard lean turn the room lags the board, so a head
-    // held still falls behind the line of travel; that must not read as "steer back".)
+    // Look where you go. The line of travel is drawn where the rider looks when riding straight
+    // (see lineYaw), so the head's direction against it is the steering, read literally: what is in
+    // the middle of the view is where the board heads, a small cone round it is free to look in.
     this.gaze.freeLook = t.free * DEG;
     this.gaze.fullTurn = t.full * DEG;
+    this.gaze.rate = t.gazeRate;
+    this.gaze.lead = t.gazeLead;
     const f = this.gazeFrame;
-    // The rider sits sideways on the board, chest to the toe edge, and looks down the line over
-    // the lead shoulder. A head turned `look` degrees toward the nose is "straight ahead"; the neck
-    // has little left beyond that, so turning further counts for more.
     const side = this.stance.side === 'regular' ? 1 : -1;
     const noseYaw = this.stance.toeYaw + side * Math.PI / 2;
-    const headTurn = wrapAngle(yawOf(h.fx, h.fz) - this.stance.toeYaw) * side;
     if (Number.isNaN(this.lookNeutral)) this.lookNeutral = t.look * DEG;
-    // Everyone carries the head a little differently over the shoulder, and it shifts through a
-    // session. While the board runs roughly straight the "straight ahead" angle follows the rider
-    // slowly, so no habit of posture ever becomes a constant pull to one side.
-    if (t.lookAdapt > 0 && grounded && Math.abs(leanEdge) < 0.2 && speed > 3 && !this.freeLook) {
-      const to = Math.max(20 * DEG, Math.min(95 * DEG, headTurn));
-      this.lookNeutral += (to - this.lookNeutral) * Math.min(1, dt / t.lookAdapt);
+    // The line moves in the room only when the rider turns round (a 180): eased, never a jump.
+    const lineTo = this.lineTarget();
+    if (Number.isNaN(this.lineNow)) this.lineNow = lineTo;
+    else this.lineNow = wrapAngle(this.lineNow + Math.max(-LINE_RATE * dt, Math.min(LINE_RATE * dt, wrapAngle(lineTo - this.lineNow))));
+    const lineYaw = this.lineNow;
+    const headLine = wrapAngle(yawOf(h.fx, h.fz) - lineYaw);
+    // Riding more or less straight, "straight ahead" slowly settles on where this rider really
+    // holds the head (far too slowly to be seen as the world turning).
+    // A head held a few degrees off is a habit and fades; a look further off is steering and stays.
+    const habit = Math.min(1, Math.max(0, (20 * DEG - Math.abs(headLine)) / (14 * DEG)));
+    if (t.lookAdapt > 0 && grounded && speed > 3 && !this.freeLook && habit > 0) {
+      const to = this.lookNeutral + side * (this.reversed ? -1 : 1) * headLine * habit * Math.min(1, dt / t.lookAdapt);
+      this.lookNeutral = Math.max(25 * DEG, Math.min(100 * DEG, to));
     }
-    let turn = headTurn - this.lookNeutral;
-    if (turn > 0) turn *= t.over;
-    const headLine = side * turn;
-    // The shoulder line: rear hand to lead hand. Pointing the lead shoulder down the board is the
-    // closed, fast stance; opening the shoulders leads the board round and scrubs speed.
-    const lead = side > 0 ? this.body.left : this.body.right;
-    const rear = side > 0 ? this.body.right : this.body.left;
+    // The shoulder line: rear hand to lead hand. Everyone carries the hands differently (a rear
+    // hand held in front of the chest reads as 40 degrees "open"), so it counts against the
+    // rider's own habit, which is followed slowly: only a change of the shoulders is a command.
+    const lead = usable(side > 0 ? this.body.left : this.body.right);
+    const rear = usable(side > 0 ? this.body.right : this.body.left);
     let trusted = false;
+    let line = NaN;
     if (lead && rear) {
       const dx = lead.x - rear.x, dz = lead.z - rear.z;
-      if (Math.hypot(dx, dz) > 0.25) {
-        const sh = wrapAngle(yawOf(dx, dz) - noseYaw);
-        // Hands crossed or behind the back are not a shoulder line.
-        if (Math.abs(sh) < 100 * DEG) {
-          trusted = true;
-          // Hands just found: take the line as it is (no swing in from zero).
-          if (this.shoulderTrust <= 0) this.shoulder = sh;
-          else this.shoulder += (sh - this.shoulder) * Math.min(1, dt * 30);
-        }
+      if (Math.hypot(dx, dz) > 0.25) line = yawOf(dx, dz);
+    }
+    // How far the body turned this frame. The head leads a turn and the arms trail it (on a real
+    // ride the head showed 140 degrees where the hands showed 95), so with both seen the body is
+    // taken as half way between; without hands it is the head. In the air this is what turns the
+    // board, see tricks().
+    const headYaw = yawOf(h.fx, h.fz);
+    let step = Number.isNaN(this.headPrev) ? 0 : wrapAngle(headYaw - this.headPrev);
+    if (!Number.isNaN(line) && !Number.isNaN(this.linePrev)) step = (step + wrapAngle(line - this.linePrev)) / 2;
+    this.linePrev = line;
+    this.headPrev = headYaw;
+    this.bodyStep = Math.max(-0.6, Math.min(0.6, step));
+    // No hands to tell: a head turned further from the chest than a neck and a twist of the
+    // trunk go means the rider has turned round (see also the landing in tricks()).
+    this.handsSeen = !Number.isNaN(line);
+    if (Number.isNaN(line)) {
+      const neck = wrapAngle(headYaw - this.stance.toeYaw - (this.reversed ? Math.PI : 0));
+      this.revTime = Math.abs(neck) > 155 * DEG ? this.revTime + dt : 0;
+      if (this.revTime > 0.5) { this.reversed = !this.reversed; this.revTime = 0; this.foreBase = -this.foreBase; this.resettle = true; }
+    } else this.revTime = 0;
+    if (!Number.isNaN(line)) {
+      let sh = wrapAngle(line - noseYaw);
+      // After a real 180 the rider stands the other way round in the room (and rides switch): the
+      // shoulders are then read against the board's other end.
+      const was = this.reversed;
+      if (Math.abs(sh) > 115 * DEG) this.reversed = true;
+      else if (Math.abs(sh) < 65 * DEG) this.reversed = false;
+      if (was !== this.reversed) { this.shoulderTrust = 0; this.foreBase = -this.foreBase; this.resettle = true; }
+      if (this.reversed) sh = wrapAngle(sh - Math.PI);
+      // Hands crossed or behind the back are not a shoulder line.
+      if (Math.abs(sh) < 100 * DEG) {
+        trusted = true;
+        // Hands just found: take the line as it is (no swing in from zero), and as the habit.
+        if (this.shoulderTrust <= 0) {
+          this.shoulderRaw = sh;
+          if (Number.isNaN(this.shoulderNeutral)) this.shoulderNeutral = Math.max(-60 * DEG, Math.min(60 * DEG, sh));
+        } else this.shoulderRaw += wrapAngle(sh - this.shoulderRaw) * Math.min(1, dt * 30);
       }
     }
     this.shoulderTrust = Math.max(0, Math.min(1, this.shoulderTrust + (trusted ? dt : -dt) / 0.3));
+    if (Number.isNaN(this.shoulderNeutral)) this.shoulder = 0;
+    else {
+      if (trusted && grounded && speed > 3 && t.shoulderAdapt > 0) {
+        const to = Math.max(-60 * DEG, Math.min(60 * DEG, this.shoulderRaw));
+        this.shoulderNeutral += (to - this.shoulderNeutral) * Math.min(1, dt / t.shoulderAdapt);
+      }
+      this.shoulder = wrapAngle(this.shoulderRaw - this.shoulderNeutral);
+    }
     // Snake: like a snakeboard, a quick twist of the upper body throws the board onto its edge at
     // once, and twisting back throws it onto the other. Only the fast part of the twist counts
     // (it fades in a third of a second), so rhythm makes short linked turns while slowly opening
     // the shoulders or looking around does nothing here. Shoulders when tracked, else the head.
     const byShoulder = this.shoulderTrust >= 1;
-    const twistNow = byShoulder ? this.shoulder : headLine * 0.35;
+    const twistNow = byShoulder ? this.shoulderRaw : headLine * 0.35;
     // Changing the source (hands found or lost) is not a twist.
     if (Number.isNaN(this.twistPrev) || this.freeLook || byShoulder !== this.twistByShoulder) this.twistPrev = twistNow;
     this.twistByShoulder = byShoulder;
@@ -208,14 +332,17 @@ export class BodyInput implements InputSource {
     // Only shoulders opened on purpose brake: relaxed hands a little off the line never do.
     const openBy = Math.max(0, Math.abs(this.shoulder) - 35 * DEG) / (40 * DEG);
     this.open = Math.min(1, openBy) * this.shoulderTrust;
-    let gap = wrapAngle(noseYaw + this.intent - travelYaw);
     const bodyEdge = Math.max(-1, Math.min(1, leanEdge + this.snakeEdge));
-    // Past the cone the pull eases in over the first few degrees: no step where steering begins.
+    // The view trails the board through a turn (comfort smoothing), so the line of travel runs
+    // ahead of the middle of the view. While the lean is carrying that turn the trailing is not
+    // counted as "looking the other way": a carve on the body alone holds with the head still.
+    const lag = wrapAngle(travelYaw - this.viewYaw);
+    const carried = -Math.sign(lag) * this.rideSign * bodyEdge > 0 ? Math.min(1, Math.max(0, (Math.abs(bodyEdge) - 0.05) / 0.15)) : 0;
+    let gap = wrapAngle(this.intent - lag * (1 - carried));
+    // Past the cone the pull eases in over the first degrees: no step where steering begins.
     const past = Math.max(0, Math.abs(gap) - this.gaze.freeLook);
     const beyond = (past < EASE ? (past * past) / (2 * EASE) : past - EASE / 2) * t.gaze;
-    const pull = -Math.sign(gap) * this.rideSign; // edge sign the gaze would ask for
-    const against = bodyEdge * pull < 0 ? Math.min(1, Math.max(0, (Math.abs(bodyEdge) - 0.08) / 0.17)) : 0;
-    gap = Math.sign(gap) * (Math.min(Math.abs(gap), this.gaze.freeLook) + beyond * (1 - against));
+    gap = Math.sign(gap) * (Math.min(Math.abs(gap), this.gaze.freeLook) + beyond);
     f.gazeYaw = travelYaw + gap;
     // Opened shoulders hold the board a little across the line (a skid angle, not a spin): the
     // further open, the more speed it scrubs. Closed shoulders leave the board alone.
@@ -233,10 +360,19 @@ export class BodyInput implements InputSource {
     f.lateralSpeed = lateralSpeed;
     f.speed = speed;
     f.frameYaw = frameYaw;
-    if (this.freeLook) this.gaze.release(dt);
+    // In the air there is nothing to steer: the look starts afresh when the board is down again.
+    if (this.freeLook || !grounded) this.gaze.release(dt);
     else this.latest.edge = Math.max(-1, Math.min(1, bodyEdge + this.gaze.update(dt, f, bodyEdge)));
+    // Tension: the edge the board gets holds steady through the small stuff (a body is never
+    // still) and still snaps over at once on a real move. In the air the board lies flat and
+    // quiet; the edge comes back in as it touches down.
+    const want = grounded ? this.latest.edge : 0;
+    const move = Math.abs(want - this.edgeOut);
+    const calm = 30 - 26 * t.hold;
+    const rate = grounded ? calm + (34 - calm) * Math.min(1, move / 0.3) : 14;
+    this.edgeOut += (want - this.edgeOut) * Math.min(1, dt * rate);
     if (!this.autoGrab) this.latest.grab = 0;
-    this.tricks(dt, grounded, (headTurn - this.lookNeutral) * side, lead, rear);
+    this.tricks(dt, grounded, headLine, lead, rear);
     this.jumping = this.mapper.status.rise > this.jumpCap;
     // Safety: an ollie comes from extending out of a crouch, never from leaving the floor. So a pop
     // only counts if the rider was crouched a moment ago, and never while the head is above the cap.
@@ -249,7 +385,7 @@ export class BodyInput implements InputSource {
   }
 
   /** What the trick layer hands to the physics this frame (see tricks()). */
-  readonly trick = { windup: 0, foreAft: 0, compression: 0, grab: 0, spot: 0, spinDir: 0, air: 0 };
+  readonly trick = { windup: 0, foreAft: 0, compression: 0, grab: 0, spot: 0, spinDir: 0, air: 0, turn: 0 };
   private readonly grabP = { x: 0, y: 0, z: 0 };
 
   private windTime = 0;
@@ -276,7 +412,10 @@ export class BodyInput implements InputSource {
     const t = this.tune.v, k = this.trick;
     // Wind-up: only a clear twist counts, so steering with the shoulders never loads a spin.
     let w: number;
-    if (this.mapper.status.source === 'head') {
+    // The rider's own turn drives the spin (standing play): no wind-up, no spin that runs by itself.
+    const own = this.ownSpin;
+    if (own) w = 0;
+    else if (this.mapper.status.source === 'head') {
       w = this.shoulderTrust >= 1 ? Math.sign(this.shoulder) * Math.min(1, Math.max(0, Math.abs(this.shoulder) - t.wind * DEG) / (t.windSpan * DEG)) : 0;
       this.windTime = w !== 0 ? this.windTime + dt : 0;
       w *= Math.max(0, Math.min(1, (t.windHold - this.windTime) / 0.3));
@@ -289,30 +428,56 @@ export class BodyInput implements InputSource {
     k.grab = this.autoGrab ? this.latest.grab : 0;
     if (grounded) {
       if (k.air > 0.15) this.landGuard = 0.4;
+      // The board went round with the rider: after an odd number of half turns they stand the
+      // other way round in the room. The hands show that by themselves; without them, this does.
+      if (k.air > 0 && own && !this.handsSeen && Math.abs(Math.round(k.turn / Math.PI)) % 2 === 1) {
+        this.reversed = !this.reversed;
+        this.foreBase = -this.foreBase;
+        this.resettle = true;
+      }
       this.backTime = 0;
       this.grabHold = 0;
       k.air = 0;
       k.windup = w;
       k.spinDir = Math.abs(w) > 0.05 ? Math.sign(w) : 0;
       k.spot = 0;
+      k.turn = 0;
+      // A turn begun on the way up the lip counts: the last moment before take-off is kept.
+      this.turnRaw = (this.turnRaw + this.bodyStep) * Math.exp(-dt / 0.3);
       return;
     }
     k.air += dt;
+    if (own) {
+      // Turn 180 and the board turns 180. A jump turn in a room comes up short of what it felt
+      // like (measured on a real ride: head 140 degrees, hands 95, meant as a 180), and arms and
+      // head move about in any air. So between clean landings (nose or tail down the line, every
+      // half turn) the board does not follow degree for degree: the first part of a half turn
+      // leaves it alone, and once the rider is clearly going round it goes all the way.
+      this.turnRaw += this.bodyStep;
+      const halves = Math.abs(this.turnRaw) / Math.PI, whole = Math.floor(halves), part = halves - whole;
+      const x = Math.max(0, Math.min(1, (part - 0.2) / 0.4));
+      const snapped = x * x * (3 - 2 * x);
+      const to = Math.sign(this.turnRaw) * (whole + part + (snapped - part) * Math.min(1, t.spinSnap)) * Math.PI;
+      k.turn += (to - k.turn) * Math.min(1, dt * 25);
+    }
     // The head leads the rotation (+ = left, like the spin). Without it the rider is looking for
     // the landing: after a moment's commitment the spin is eased off and the board squared up.
-    const into = headOff * k.spinDir > t.headLead * DEG;
+    const into = !own && headOff * k.spinDir > t.headLead * DEG;
     k.windup = into ? k.spinDir : 0;
-    const spotting = k.air > t.spotDelay && !into;
+    const spotting = !own && k.air > t.spotDelay && !into;
     k.spot = Math.max(0, Math.min(1, k.spot + (spotting ? dt : -dt) / 0.25));
 
     // Flips. A lean along the board has to be a real throw (the physics starts a flip at 0.45).
     const fa = this.latest.foreAft, a = Math.abs(fa);
     let flip = Math.sign(fa) * (a > 0.55 ? Math.min(1, 0.45 + ((a - 0.55) / 0.25) * 0.55) : (a * 0.45) / 0.55 * 0.95);
+    // Turning round moves the head about on its own: while the rider spins, a lean is no flip.
+    if (own && Math.abs(this.turnRaw) > 25 * DEG) flip = 0;
     const pitch = Math.asin(Math.max(-1, Math.min(1, this.body.head.fy ?? 0)));
     // Head thrown back: backflip. It has to stay back for a moment, a glance at the sky is not one.
     this.backTime = pitch > t.flipPitch * DEG ? this.backTime + dt : 0;
     if (this.backTime > 0.1) flip = -1;
-    k.foreAft = flip;
+    // Not flipping, the board lies level in the air: weight moving about does not rock it.
+    k.foreAft = Math.abs(flip) > 0.45 ? flip : 0;
     if (Math.abs(flip) > 0.45) k.compression = Math.max(k.compression, 0.7); // tuck: a flip needs the speed
 
     // Grab: a hand reached down beside the board. Only in the air, so it can never trip a turn.
@@ -353,17 +518,20 @@ export class BodyInput implements InputSource {
    * the rider's reach with the same number the steering uses.
    */
   leanOffset(): number {
-    const h = this.body.head, ax = this.stanceToe();
-    const p = toStance(this.stance, h.x + NECK * (ax.tx - h.fx), h.y, h.z + NECK * (ax.tz - h.fz), this.headP);
+    const h = this.body.head, ax = this.stanceToe(), rv = this.reversed ? -1 : 1;
+    const p = toStance(this.stance, h.x + NECK * (rv * ax.tx - h.fx), h.y, h.z + NECK * (rv * ax.tz - h.fz), this.headP);
     return p.x;
   }
+
+  /** The edge the board is given: lean and look together, held steady, flat in the air. */
+  get edgeCommand(): number { return this.edgeOut; }
 
   /** The lean share of the edge command (before the gaze), for diagnostics. */
   get leanAmount(): number { return this.lean.value * this.rideSign * (this.stance.side === 'regular' ? 1 : -1); }
 
   sample(_dt: number, out: RiderInputState): void {
     const k = this.trick;
-    out.edge = this.latest.edge;
+    out.edge = this.edgeOut;
     out.foreAft = k.foreAft;
     out.compression = k.compression;
     out.windup = k.windup;
@@ -371,6 +539,8 @@ export class BodyInput implements InputSource {
     out.pivot = this.freeLook ? 0 : this.scrubPivot;
     out.grab = k.grab;
     out.spot = k.spot;
+    if (this.ownSpin) out.turn = k.turn;
+    else delete out.turn;
     out.assist = this.assist;
     // Deliver a pop exactly once to the physics, even if several physics steps share one frame.
     out.pop = this.pendingPop;

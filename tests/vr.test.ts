@@ -105,23 +105,23 @@ describe('body pose mapping (shadow snowboarding)', () => {
     const bi = new BodyInput();
     bi.stance = st;
     // Chest to -Z, nose to the left (yaw 90 deg). For this check "straight" is the head square on.
-    bi.tune.v.look = 0; bi.tune.v.over = 1;
+    bi.tune.v.look = 0; bi.tune.v.lookAdapt = 0;
     const yaw = (a: number) => {
       bi.body.head.fx = -Math.sin(a);
       bi.body.head.fz = -Math.cos(a);
     };
     yaw(0);
-    // Board travel is 90 degrees to the calibrated sideways stance; it must still be neutral.
-    bi.calibrateSteering(Math.PI / 2);
-    for (let i = 0; i < 30; i++) bi.onFrame(1 / 90, Math.PI / 2);
+    // The line of travel is drawn where the rider looks when riding straight: neutral there.
+    bi.calibrateSteering();
+    for (let i = 0; i < 30; i++) bi.onFrame(1 / 90, bi.viewYaw);
     expect(bi.latest.edge).toBeCloseTo(0, 3);
 
     yaw(45 * Math.PI / 180); // well past the 20 deg free-look cone
-    for (let i = 0; i < 60; i++) bi.onFrame(1 / 90, Math.PI / 2);
+    for (let i = 0; i < 60; i++) bi.onFrame(1 / 90, bi.viewYaw);
     expect(bi.latest.edge).toBeLessThan(-0.2); // positive yaw is left; toe/edge sign turns travel left
 
     yaw(0);
-    for (let i = 0; i < 90; i++) bi.onFrame(1 / 90, Math.PI / 2);
+    for (let i = 0; i < 90; i++) bi.onFrame(1 / 90, bi.viewYaw);
     expect(bi.latest.edge).toBeCloseTo(0, 2);
   });
 });

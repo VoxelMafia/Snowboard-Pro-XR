@@ -139,7 +139,7 @@ export class XRMode {
   }
 
   /** Call every XR frame before the game loop advances. */
-  frame(frame: XRFrame, dt: number, travelYaw = this.input.noseYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10, grounded = true): void {
+  frame(frame: XRFrame, dt: number, travelYaw = this.input.viewYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10, grounded = true): void {
     this.fpsFrames++;
     this.fpsTime += dt;
     this.fpsWorst = Math.max(this.fpsWorst, dt);
@@ -187,9 +187,12 @@ export class XRMode {
       this.countdown = Math.max(0, this.countdown - dt);
       if (this.countdown > 0) {
         this.input.lean.observe(this.input.leanOffset());
+        this.input.observeLook(dt);
+        // The slope is already shown where this rider will look down it.
+        this.rig.lineYaw = this.input.viewYaw;
         this.panel.show(`Starting in ${Math.ceil(this.countdown)}`, LEAN_HINT, 1 - this.countdown / COUNTDOWN);
       } else {
-        this.input.lean.endRange();
+        this.input.lean.endRange(this.input.seated);
         // The calibrated stance is sideways to the board. Record the actual local travel heading
         // after the countdown so neutral gaze never starts with a permanent edge command.
         this.input.calibrateSteering(travelYaw - this.rig.dolly.rotation.y);
@@ -210,6 +213,8 @@ export class XRMode {
       this.rig.gloveTilt = tv.gloveTilt * (Math.PI / 180);
       this.rig.gloveRoll = tv.gloveRoll * (Math.PI / 180);
       this.rig.glovePitch = tv.glovePitch * (Math.PI / 180);
+      this.rig.lineYaw = this.input.viewYaw;
+      this.rig.reversed = this.input.reversed;
       this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign, slip, lateralSpeed, boardYaw - this.rig.dolly.rotation.y, speed, this.rig.dolly.rotation.y, grounded);
       const live = !this.paused && !this.result && !this.holding;
       if (this.holding && !this.wasHolding) this.recorder.run++;
@@ -229,8 +234,8 @@ export class XRMode {
       else if (this.holding) {
         const lead = this.input.stance.side === 'regular' ? 'LEFT' : 'RIGHT';
         this.panel.show('Ready to drop in', this.input.seated
-          ? `Lean toward your ${lead} side to start.\nFront shoulder down the line = full speed. Look over it to steer;\nlean forward (toes) or back (heels) to carve. Duck + up = ollie.`
-          : `Lean onto your ${lead} foot to start.\nFront shoulder down the line = full speed. Look over it to steer;\nlean toes or heels to carve. Crouch + stand to ollie.`);
+          ? `Lean toward your ${lead} side to start.\nLook where you want to go: the board follows your eyes.\nLean forward (toes) or back (heels) to carve harder. Duck + up = ollie.`
+          : `Lean onto your ${lead} foot to start.\nLook where you want to go: the board follows your eyes.\nLean toes or heels to carve harder. Crouch + stand to ollie;\nturn in the air and the board turns with you.`);
       } else this.panel.hide();
     }
   }
@@ -308,7 +313,9 @@ export class XRMode {
       `lean ${f(inp.leanAmount)} (raw ${f(inp.lean.raw)})  gaze ${f(inp.headSteerAmount)}  ${inp.rideSign < 0 ? 'SWITCH' : 'nose first'}`,
       `reach toe ${inp.lean.rangeToe ? inp.lean.rangeToe.toFixed(2) : 'default'}  heel ${inp.lean.rangeHeel ? inp.lean.rangeHeel.toFixed(2) : 'default'}  centre ${f(inp.lean.neutral)} m`,
       `shoulder ${Math.round(inp.shoulder * 57.3)} deg (trust ${inp.shoulderTrust.toFixed(1)})  open ${inp.open.toFixed(2)}  snake ${f(inp.snakeEdge)}  line ${Math.round(inp.intent * 57.3)} deg`,
-      `trick: wind ${f(inp.trick.windup)}  spin ${inp.trick.spinDir > 0 ? 'left' : inp.trick.spinDir < 0 ? 'right' : '-'}  spot ${inp.trick.spot.toFixed(1)}  flip ${f(inp.trick.foreAft)}  grab ${inp.trick.grab}`,
+      inp.ownSpin
+        ? `trick: own turn ${(inp.trick.turn * 180 / Math.PI).toFixed(0)} deg${inp.reversed ? '  (turned round)' : ''}  flip ${f(inp.trick.foreAft)}  grab ${inp.trick.grab}`
+        : `trick: wind ${f(inp.trick.windup)}  spin ${inp.trick.spinDir > 0 ? 'left' : inp.trick.spinDir < 0 ? 'right' : '-'}  spot ${inp.trick.spot.toFixed(1)}  flip ${f(inp.trick.foreAft)}  grab ${inp.trick.grab}`,
       `${inp.tune.line()}  [stick]`,
       `ride log: ${Math.round(this.recorder.duration)} s recorded (Save ride on the page after VR)`,
       `${inp.seated ? 'SEATED' : 'standing'}  drift ${m.drift.toFixed(2)} m  rise ${f(m.rise)} m  safety ${this.safety.state.level}${st.bounded ? '  guardian' : ''}`,
@@ -325,7 +332,7 @@ export class XRMode {
 /** Seconds between the still hold and the start: time to lean both ways and settle over the lead shoulder. */
 const COUNTDOWN = 5;
 
-const LEAN_HINT = 'Now lean forward (toes) and back (heels) as far as feels good.\nThen sit centred, point your front shoulder down the hill\nand look over it.';
+const LEAN_HINT = 'Now lean forward (toes) and back (heels) as far as feels good.\nThen centre yourself, front shoulder down the hill,\nand look over it to where you want to ride: that look is straight ahead.';
 
 /** ?seated=1 / ?seated=0 overrides the sitting detection (eye height under 1.35 m at calibration). */
 const SEATED = typeof location === 'undefined' ? null : (() => { const v = new URLSearchParams(location.search).get('seated'); return v === null ? null : v !== '0'; })();

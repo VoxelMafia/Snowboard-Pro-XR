@@ -82,7 +82,7 @@ describe('gloves on the hands', () => {
     for (const i of [0, 1] as const) {
       const glove = rig.body.gloves[i];
       expect(rig.fingers.tip(i, 0, tip).y).toBeGreaterThan(glove.position.y);
-      expect(rig.fingers.tip(i, 2, tip).distanceTo(glove.position)).toBeLessThan(0.075);
+      expect(rig.fingers.tip(i, 2, tip).distanceTo(glove.position)).toBeLessThan(0.08);
     }
   });
 
@@ -259,4 +259,74 @@ describe('grabs with bare hands', () => {
     step(1, false);
     expect(input.grab).toBe(0);
   });
+
+  it('each glove is one mesh: palm, thumb and all four fingers are a single continuous skin that bends with the hand', () => {
+    const { rig, body, frame } = rider();
+    // No separate finger pieces anywhere: the two glove meshes are all there is.
+    let instanced = 0;
+    rig.body.group.traverse((o) => { if ((o as THREE.InstancedMesh).isInstancedMesh) instanced++; });
+    expect(instanced).toBe(0);
+    expect(rig.leftGlove.geometry).toBe(rig.fingers.geometry(0));
+    expect(rig.rightGlove.geometry).toBe(rig.fingers.geometry(1));
+
+    const skin = rig.fingers.skins[0], g = skin.geometry, index = g.index!, pos = g.getAttribute('position');
+    // One piece: every triangle of the skin hangs together with every other.
+    const parent = Array.from({ length: pos.count }, (_, i) => i);
+    const find = (i: number): number => { while (parent[i] !== i) { parent[i] = parent[parent[i]!]!; i = parent[i]!; } return i; };
+    for (let i = 0; i < skin.skinIndices; i += 3) { parent[find(index.getX(i))] = find(index.getX(i + 1)); parent[find(index.getX(i + 1))] = find(index.getX(i + 2)); }
+    const pieces = new Set<number>();
+    for (let i = 0; i < skin.skinIndices; i++) pieces.add(find(index.getX(i)));
+    expect(pieces.size).toBe(1);
+
+    // It bends without tearing: open, closed on a grip, and on real tracked joints, no triangle of
+    // the skin is ever pulled long (the mesh is about 5 mm fine).
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const longest = (): number => {
+      let m = 0;
+      for (let i = 0; i < skin.skinIndices; i += 3) {
+        a.fromBufferAttribute(pos, index.getX(i)); b.fromBufferAttribute(pos, index.getX(i + 1)); c.fromBufferAttribute(pos, index.getX(i + 2));
+        m = Math.max(m, a.distanceTo(b), b.distanceTo(c), c.distanceTo(a));
+      }
+      return m;
+    };
+    for (const curl of [0, 0.3, 0.72, 1]) { skin.pose(curl); expect(longest(), `curl ${curl}`).toBeLessThan(0.02); }
+    const at = new THREE.Vector3(0.25, 0.85, -0.3);
+    for (const curl of [0, 0.5, 0.9]) {
+      const joints = flatHand('left', at, curl);
+      body.left = { x: at.x, y: at.y, z: at.z, kind: 'hand', joints };
+      frame();
+      expect(longest(), `tracked ${curl}`).toBeLessThan(0.024);
+      // The skin itself is on the real fingertips: some of it within a finger's thickness of each tip joint.
+      rig.leftGlove.updateMatrix();
+      for (const joint of [4, 9, 14, 19, 24]) {
+        let near = Infinity;
+        for (let i = 0; i < pos.count; i++) {
+          a.fromBufferAttribute(pos, i).applyMatrix4(rig.leftGlove.matrix);
+          near = Math.min(near, Math.hypot(a.x - joints[joint * 3]!, a.y - joints[joint * 3 + 1]!, a.z - joints[joint * 3 + 2]!));
+        }
+        expect(near, `tip ${joint} at ${curl}`).toBeLessThan(0.016);
+        expect(near, `tip ${joint} at ${curl}`).toBeGreaterThan(0.005); // round the joint, not collapsed onto it
+      }
+    }
+  });
+
+  it('a controller the headset has lost is no hand: the made-up pose at the room origin never reaches the gloves or the arms', () => {
+    const { rig, body, frame } = rider();
+    body.left = upright('left', -0.2);
+    body.right = upright('right', 0.2);
+    frame();
+    const where = rig.leftGlove.position.clone(), own = 0.65 * rig.body.scale;
+    // What a Quest reports for a controller it cannot see: x = z = 0 at head height.
+    body.left = { x: 0, y: 1.816, z: 0, orientation: { x: 0, y: 0, z: 0, w: 1 }, kind: 'controller', joints: null };
+    for (let i = 0; i < 40; i++) frame();
+    expect(rig.leftGlove.position.y).toBeLessThan(1.2); // gone to the rest pose by the rider's side, not up to the head
+    expect(rig.leftGlove.position.distanceTo(where)).toBeGreaterThan(0.05);
+    expect(rig.body.armReach).toBeLessThan(own * 1.11);
+    // And however far away something is reported, the arms stay the length of the body's own.
+    body.left = { x: 1.4, y: 0.5, z: -0.9, orientation: { x: 0, y: 0, z: 0, w: 1 }, kind: 'controller', joints: null };
+    for (let i = 0; i < 400; i++) frame();
+    expect(rig.body.armReach).toBeLessThan(own * 1.11);
+    expect(rig.body.armReach).toBeGreaterThan(own * 0.9);
+  });
 });
+

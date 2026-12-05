@@ -28,7 +28,7 @@ function session(side: 'regular' | 'goofy' = 'regular') {
   xr.manager.side = side;
   // In these flow checks the head square to the chest counts as looking down the line.
   xr.input.tune.reset();
-  xr.input.tune.v.look = 0; xr.input.tune.v.over = 1; xr.input.tune.v.lookAdapt = 0;
+  xr.input.tune.v.look = 0; xr.input.tune.v.lookAdapt = 0;
   (xr as unknown as { begin(): void }).begin();
   const run = (seconds: number) => { for (let i = 0; i < seconds * 90; i++) xr.frame({} as XRFrame, 1 / 90); };
   const text = () => (xr as unknown as { panel: { last: string; mesh: THREE.Mesh } }).panel;

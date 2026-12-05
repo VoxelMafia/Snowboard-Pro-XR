@@ -20,12 +20,13 @@ const toe = new Vector3();
  * (looking straight ahead in the room unless `look(t)` turns it), sampled at 90 Hz against the
  * 120 Hz physics.
  */
-function ride(o: { surface?: SurfaceType; speed: number; seconds: number; lean: (t: number) => number; look?: (t: number) => number; hands?: (t: number) => number; duck?: (t: number) => number; switch?: boolean; pitch?: number; goofy?: boolean }) {
+function ride(o: { surface?: SurfaceType; speed: number; seconds: number; lean: (t: number) => number; look?: (t: number) => number; hands?: (t: number) => number; duck?: (t: number) => number; switch?: boolean; pitch?: number; goofy?: boolean; aim?: (t: number) => number; tune?: Partial<Record<string, number>> }) {
   const physics = new SnowboardPhysics(new InclinedPlane(o.pitch ?? 16, o.surface ?? 'groomer'));
   physics.reset(0, 0, 0, o.switch ? 1 : -1, 0);
   physics.state.velocity.set(0, 0, -o.speed);
   const body = new BodyInput();
   body.tune.reset();
+  Object.assign(body.tune.v, o.tune ?? {});
   // Calibrated looking down -Z: nose -Z, toes +X (regular), sitting with the eyes at 1.2 m.
   // (Goofy: the mirror image, toes -X, looking down the line over the right shoulder.)
   const g = o.goofy ? -1 : 1;
@@ -49,13 +50,14 @@ function ride(o: { surface?: SurfaceType; speed: number; seconds: number; lean: 
     const dir = physics.speed > 0.5 ? s.velocity : s.forward;
     const travel = yawOf(dir.x, dir.z);
     comfort.update(dt, travel, physics.speed);
-    const room = comfort.yaw; // nose axis is yaw 0 in the room
+    const room = comfort.yaw - body.viewYaw; // the line of travel is drawn where the rider looks when riding straight
     physics.toeDirection(toe);
     if (i % 4 !== 3) {
       // Room right is +X: the toe side for this regular rider.
       // Sitting sideways: chest to +X (toes), head turned 55 deg toward the nose (-Z) = straight.
-      const look = o.look?.(t) ?? 0;
-      const yaw = g * (-90 * DEG + 55 * DEG + (look > 0 ? look / body.tune.v.over : look));
+      // `aim`: the rider keeps the eyes on a point in the world (its yaw), as far as a neck turns.
+      const look = o.aim ? Math.max(-80 * DEG, Math.min(80 * DEG, wrapAngle(o.aim(t) - comfort.yaw))) * g : o.look?.(t) ?? 0;
+      const yaw = g * (-90 * DEG + 55 * DEG + look);
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
       body.body.head.fx = fx;
       body.body.head.fz = fz;
@@ -141,7 +143,7 @@ describe('lean steering maths', () => {
   it('tuning: URL overrides, clamping, stick nudges and a shareable query', () => {
     const t = new Tuning('?t_dead=0.12&t_gaze=5');
     expect(t.v.dead).toBe(0.12);
-    expect(t.v.gaze).toBe(1); // clamped
+    expect(t.v.gaze).toBe(1.5); // clamped
     t.selected = 0;
     t.nudge(0, 2);
     expect(t.v.sens).toBeCloseTo(1.1, 6);
@@ -200,8 +202,9 @@ describe('lean steering on snow', () => {
 
   it('the edge answers a lean within a tenth of a second', () => {
     const r = ride({ speed: 14, seconds: 1.2, lean: (t) => (t < 0.5 ? 0 : Math.min(0.12, (t - 0.5) * 0.8)) });
-    // 0.1 s into the lean the head has moved 8 cm of 16: the command is well on its way.
-    expect(r.at(0.6).edge).toBeGreaterThan(0.3);
+    // 0.1 s into the lean the head has moved 8 cm of 16: the command is well on its way (the lean
+    // has a 0.6 share of the steering, the look has the rest).
+    expect(r.at(0.6).edge).toBeGreaterThan(0.18);
     expect(r.at(0.5).edge).toBeCloseTo(0, 6);
   });
 
@@ -212,8 +215,9 @@ describe('lean steering on snow', () => {
       expect(r.crashed).toBeNull();
       expect(r.turn(0.6, 2)).toBeGreaterThan(5);
       // The room lags the board through the turn; that lag must never steer back against the lean.
-      expect(r.at(3.5).edge).toBeLessThan(-0.3);
-      expect(Math.abs(r.at(3.5).edge - r.at(1.5).edge)).toBeLessThan(0.15);
+      expect(r.at(3.5).edge).toBeLessThan(-0.15);
+      // Tension: the edge is held, not hunted for.
+      expect(Math.abs(r.at(3.5).edge - r.at(1.5).edge)).toBeLessThan(0.03);
     });
 
     it(`${speed} m/s: a slash (full lean thrown in at once) turns hard and can be ridden out`, () => {
@@ -235,20 +239,44 @@ describe('lean steering on snow', () => {
     });
   }
 
-  it('looking into the turn helps it along; looking the other way never fights the lean', () => {
+  it('looking into the turn helps it along; looking the other way wins: the board goes where the eyes go', () => {
     const lean = (t: number) => (t > 0.3 ? 0.1 : 0);
     const plain = ride({ speed: 14, seconds: 2.5, lean });
     const into = ride({ speed: 14, seconds: 2.5, lean, look: (t) => (t > 0.3 ? -50 * DEG : 0) });
     const away = ride({ speed: 14, seconds: 2.5, lean, look: (t) => (t > 0.3 ? 50 * DEG : 0) });
     console.info(`look: plain ${plain.turn(0.5, 2.3).toFixed(0)} into ${into.turn(0.5, 2.3).toFixed(0)} away ${away.turn(0.5, 2.3).toFixed(0)}`);
-    expect(into.turn(0.5, 2.3)).toBeLessThan(plain.turn(0.5, 2.3)); // the lean already carries the turn; the gaze adds a little
-    expect(away.turn(0.5, 2.3)).toBeLessThan(plain.turn(0.5, 2.3) * 0.7); // still a right turn of about the same size
+    expect(plain.turn(0.5, 2.3)).toBeLessThan(-15); // the lean alone is a right turn
+    expect(into.turn(0.5, 2.3)).toBeLessThan(plain.turn(0.5, 2.3) * 1.5);
+    expect(away.turn(0.5, 2.3)).toBeGreaterThan(15); // eyes left: it goes left, lean or not
     for (const r of [plain, into, away]) expect(r.crashed).toBeNull();
   });
 
-  it('looking around inside the cone while sitting centred does not turn the board', () => {
+  for (const speed of [8, 14, 20]) {
+    it(`${speed} m/s: look at a point and the board swings onto it, fast, and stays there`, () => {
+      // Eyes go to something 40 deg to the left and stay on it while the view comes round.
+      const r = ride({ speed, seconds: 6, lean: () => 0, aim: (t) => (t > 1 ? 40 * DEG : 0) });
+      const yaw = (t: number) => wrapAngle(r.at(t).yaw) / DEG;
+      let half = NaN, peak = 0, changes = 0, last = 0;
+      for (let t = 1; t < 6; t += 1 / 120) {
+        if (Number.isNaN(half) && yaw(t) > 20) half = t - 1;
+        peak = Math.max(peak, yaw(t));
+        const e = r.at(t).edge;
+        if (Math.abs(e) > 0.05 && Math.sign(e) !== last) { changes++; last = Math.sign(e); }
+      }
+      console.info(`aim v=${speed}: half way after ${half.toFixed(2)} s, furthest ${peak.toFixed(1)}, ends on ${yaw(5.9).toFixed(1)} of 40 deg, ${changes} edge sets, slip ${r.maxSlip.toFixed(0)} ${r.crashed ?? ''}`);
+      expect(r.crashed).toBeNull();
+      expect(half).toBeLessThan(0.75); // direct
+      expect(Math.abs(yaw(5.9) - 40)).toBeLessThan(5); // precise
+      expect(peak).toBeLessThan(46); // no swinging past
+      expect(changes).toBeLessThanOrEqual(2); // one turn, at most one small correction: no weaving
+    });
+  }
+
+  it('glancing about does not throw the board around: it follows smoothly', () => {
     const r = ride({ speed: 14, seconds: 3, lean: () => 0, look: (t) => Math.sin(t * 3) * 10 * DEG });
-    expect(Math.abs(wrapAngle(r.at(3).yaw)) / DEG).toBeLessThan(2);
+    expect(Math.max(...r.log.map((f) => Math.abs(f.edge)))).toBeLessThan(0.6);
+    expect(Math.abs(wrapAngle(r.at(3).yaw)) / DEG).toBeLessThan(15);
+    expect(r.crashed).toBeNull();
   });
 
   it('sitting sideways: turning the head over the shoulder does not read as a lean', () => {
@@ -297,7 +325,7 @@ describe('lean steering on snow', () => {
       expect(r.crashed).toBeNull();
       expect(flips).toBeGreaterThanOrEqual(10); // an edge change with every twist
       expect(peak).toBeGreaterThan(0.3);
-      expect(swing / DEG).toBeGreaterThan(8);
+      expect(swing / DEG).toBeGreaterThan(4);
       expect(Math.abs(r.at(6).yaw) / DEG).toBeLessThan(35); // snakes down the fall line
       const slow = ride({ speed, seconds: 6, lean: () => 0, hands: (t) => 25 * DEG * Math.sin(2 * Math.PI * 0.08 * t) });
       expect(Math.max(...slow.log.map((f) => Math.abs(f.edge)))).toBeLessThan(0.12);

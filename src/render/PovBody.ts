@@ -120,6 +120,8 @@ export class PovBody {
    */
   armReach = 0;
   measureArms = false;
+  /** 0 = elbows hang down (the posed desktop arms); 1 = carried out to the side, the way a rider holds them with the hands up. */
+  elbowOut = 0;
   private readonly neck = new THREE.Vector3();
   private readonly hip = new THREE.Vector3();
   private readonly mid = new THREE.Vector3();
@@ -270,9 +272,11 @@ export class PovBody {
     // The rider's real reach: the furthest a hand has been from its shoulder (eased in, so one
     // tracking glitch cannot stretch the arms).
     const ARM = UPPER + FORE;
-    if (this.armReach <= 0) this.armReach = this.measureArms ? ARM * 0.88 : ARM * ks;
+    // Arms go with the body's height; a measured reach may only correct that by a little (a
+    // controller lying on a table, or a hand reported at the room's origin, is not a reach).
+    if (this.armReach <= 0) this.armReach = ARM * ks * (this.measureArms ? 0.94 : 1);
     if (this.measureArms) {
-      const d = Math.min(ARM * 1.3, this.b.distanceTo(glove.position));
+      const d = Math.min(ARM * ks * 1.1, this.b.distanceTo(glove.position));
       if (d > this.armReach) this.armReach = Math.min(d, this.armReach + 0.004);
     }
     const ka = this.armReach / ARM;
@@ -280,7 +284,9 @@ export class PovBody {
     this.clear(glove.position, 0.065);
     // Elbow: an arm only folds one way. It hangs down, behind the chest and a little out to the
     // side; that direction never lines up with a reach in front of the body, so it cannot flip.
-    this.hint.copy(up).multiplyScalar(-0.75).addScaledVector(this.axis, side * 0.35).addScaledVector(this.chest, -0.45);
+    // Tracked arms held up for balance carry the elbow higher and further out (elbowOut).
+    const eo = this.elbowOut;
+    this.hint.copy(up).multiplyScalar(-0.75 + 0.4 * eo).addScaledVector(this.axis, side * (0.35 + 0.3 * eo)).addScaledVector(this.chest, -0.45);
     this.bend(this.b, glove.position, UPPER * ka, FORE * ka, this.hint, this.elbow);
     // Neither the elbow nor the middle of the forearm may cut through the torso: swing the elbow out.
     this.clear(this.elbow, 0.07);

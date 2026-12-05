@@ -213,6 +213,8 @@ export class SnowboardPhysics {
   lastPump = 0;
   /** Current spin rate (rad/s). */
   spinRate = 0;
+  /** How much of the rider's own turn (RiderInputState.turn) the board has followed this air. */
+  private turnDone = 0;
   /** 0..1 how close the rider is to catching an edge (for wobble animation, rumble, sound). */
   wobble = 0;
   /** 0..1 how far the board has sunk into deep snow (0 on firm snow / planing on top). */
@@ -743,6 +745,22 @@ export class SnowboardPhysics {
       if (Math.abs(w * c.maxSpinRate) > Math.abs(s.spinMomentum)) s.spinMomentum = w * c.maxSpinRate;
     }
 
+    // A rider tracked in a room turns for real: the board follows that turn one to one (the input
+    // layer has already settled it toward clean landings) and no momentum spin runs beside it.
+    const bodyTurn = input.turn;
+    let bodyStep = 0;
+    if (bodyTurn !== undefined) {
+      if (s.airTime <= dt * 1.01) this.turnDone = 0;
+      const lim = c.maxSpinRate * 3 * dt;
+      bodyStep = Math.max(-lim, Math.min(lim, bodyTurn - this.turnDone));
+      this.turnDone += bodyStep;
+      s.spinMomentum = 0;
+      if (bodyStep !== 0) {
+        s.forward.applyAxisAngle(this.up, bodyStep);
+        s.spinAngle += bodyStep;
+      }
+    }
+
     // Spotting the landing: the rider opens up and looks for the snow, the rotation bleeds off and
     // the board comes round to the nearest clean landing (either end down the line of travel).
     const spot = input.spot ?? 0;
@@ -765,9 +783,9 @@ export class SnowboardPhysics {
 
     // Spin: conserved angular momentum; tucking lowers inertia and speeds the rotation.
     const inertia = 1 - c.tuckInertiaDrop * Math.max(0, Math.min(1, input.compression));
-    this.spinRate = s.spinMomentum / inertia;
+    this.spinRate = bodyTurn !== undefined && dt > 0 ? bodyStep / dt : s.spinMomentum / inertia;
     // Plus a little in-air yaw correction from upper-body counter-rotation (to square up landings).
-    const yaw = this.spinRate + input.windup * c.airYawControl;
+    const yaw = bodyTurn !== undefined ? 0 : this.spinRate + input.windup * c.airYawControl;
     if (yaw !== 0) {
       s.forward.applyAxisAngle(this.up, yaw * dt);
       s.spinAngle += yaw * dt;

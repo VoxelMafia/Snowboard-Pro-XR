@@ -15,6 +15,7 @@ export const RIDE_FIELDS = [
   'lx', 'ly', 'lz', 'rx', 'ry', 'rz', // hands (NaN = not tracked)
   'travelYaw', 'boardYaw', 'frameYaw', 'forwardSign', 'slip', 'lateralSpeed', 'speed', 'grounded',
   'edge', 'lean', 'gaze', 'shoulder', 'open', 'foreAft', 'compression', 'pop', 'run',
+  'hfy', 'viewYaw', 'turn', 'reversed', // head pitch; room yaw the line of travel is drawn along; own air turn; turned round
 ] as const;
 const N = RIDE_FIELDS.length;
 
@@ -58,8 +59,9 @@ export class RideRecorder {
     d[k++] = b.left ? b.left.x : NaN; d[k++] = b.left ? b.left.y : NaN; d[k++] = b.left ? b.left.z : NaN;
     d[k++] = b.right ? b.right.x : NaN; d[k++] = b.right ? b.right.y : NaN; d[k++] = b.right ? b.right.z : NaN;
     d[k++] = s.travelYaw; d[k++] = s.boardYaw; d[k++] = s.frameYaw; d[k++] = s.forwardSign; d[k++] = s.slip; d[k++] = s.lateralSpeed; d[k++] = s.speed; d[k++] = s.grounded ? 1 : 0;
-    d[k++] = input.latest.edge; d[k++] = input.leanAmount; d[k++] = input.headSteerAmount; d[k++] = input.shoulder; d[k++] = input.open;
+    d[k++] = input.edgeCommand; d[k++] = input.leanAmount; d[k++] = input.headSteerAmount; d[k++] = input.shoulder; d[k++] = input.open;
     d[k++] = input.latest.foreAft; d[k++] = input.latest.compression; d[k++] = input.latest.pop; d[k++] = this.run;
+    d[k++] = h.fy ?? 0; d[k++] = input.viewYaw; d[k++] = input.trick.turn; d[k++] = input.reversed ? 1 : 0;
     this.head = (this.head + 1) % this.cap;
     if (this.count < this.cap) this.count++;
     if (this.button && (this.count & 63) === 0) this.label();

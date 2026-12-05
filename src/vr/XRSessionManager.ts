@@ -202,6 +202,9 @@ export class XRSessionManager {
       if (!pose) continue;
       kind = wrist ? 'hands' : 'controllers';
       const p = pose.transform.position, o = pose.transform.orientation;
+      // A controller the headset has lost sight of is still reported, at a made-up place (on a
+      // Quest: the room's origin at head height). That is not where the hand is: no hand.
+      if (pose.emulatedPosition || (p.x === 0 && p.z === 0)) continue;
       const h = src.handedness === 'left' ? this.handL : this.handR;
       if (src.handedness === 'left') left = true; else right = true;
       h.x = p.x; h.y = p.y; h.z = p.z;

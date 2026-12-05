@@ -33,6 +33,14 @@ export interface TrackedHand {
 /** Joints of a tracked hand (WebXR Hand Input): wrist, thumb (4), then four fingers of 5. */
 export const HAND_JOINTS = 25;
 
+/**
+ * A hand that is really tracked. A runtime that has lost a controller can go on reporting it at
+ * the room's origin (seen on a Quest: x = z = 0 at head height): that is no hand.
+ */
+export function usable(h: TrackedHand | null | undefined): TrackedHand | null {
+  return h && !(h.x === 0 && h.z === 0) ? h : null;
+}
+
 export function emptyBody(): TrackedBody {
   return { head: { x: 0, y: 1.7, z: 0, fx: 0, fz: -1 }, hips: null, chest: null, left: null, right: null };
 }

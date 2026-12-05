@@ -16,16 +16,23 @@ export const TUNE_DEFS = [
   { key: 'smooth', label: 'lean filter Hz', def: 6, min: 1.5, max: 20, step: 0.5 },
   { key: 'tilt', label: 'head tilt share', def: 0, min: 0, max: 1, step: 0.05 },
   { key: 'recentre', label: 'auto centre s (0 off)', def: 4, min: 0, max: 30, step: 1 },
-  { key: 'gaze', label: 'gaze pull strength', def: 0.7, min: 0, max: 1, step: 0.05 },
-  { key: 'free', label: 'free look deg', def: 12, min: 5, max: 60, step: 1 },
-  { key: 'full', label: 'gaze full turn deg', def: 40, min: 15, max: 90, step: 1 },
+  { key: 'leanShare', label: 'lean: share of the steering', def: 0.6, min: 0, max: 1, step: 0.05 },
+  { key: 'hold', label: 'edge holds steady (tension)', def: 0.6, min: 0, max: 1, step: 0.05 },
+  { key: 'gaze', label: 'look steers: strength', def: 1, min: 0, max: 1.5, step: 0.05 },
+  { key: 'gazeRate', label: 'look steers: quickness', def: 14, min: 4, max: 25, step: 1 },
+  { key: 'gazeLead', label: 'look steers: eases off early s', def: 0.18, min: 0, max: 0.5, step: 0.02 },
+  { key: 'free', label: 'free look deg', def: 3, min: 0, max: 60, step: 1 },
+  { key: 'full', label: 'look for a full turn deg', def: 24, min: 10, max: 90, step: 1 },
+  { key: 'aim', label: 'view centre = line of travel', def: 1, min: 0, max: 1, step: 0.1 },
   { key: 'look', label: 'head turn = straight deg (start)', def: 55, min: 20, max: 90, step: 1 },
-  { key: 'lookAdapt', label: 'straight-ahead follows s (0 off)', def: 10, min: 0, max: 60, step: 1 },
-  { key: 'over', label: 'over-shoulder gain', def: 1.8, min: 1, max: 3, step: 0.1 },
-  { key: 'shoulder', label: 'shoulder line share', def: 0.5, min: 0, max: 1, step: 0.05 },
+  { key: 'lookAdapt', label: 'straight-ahead follows s (0 off)', def: 6, min: 0, max: 60, step: 1 },
+  { key: 'shoulder', label: 'shoulder line share', def: 0.25, min: 0, max: 1, step: 0.05 },
+  { key: 'shoulderAdapt', label: 'shoulder habit follows s (0 off)', def: 6, min: 0, max: 30, step: 1 },
   { key: 'scrub', label: 'open shoulders brake', def: 0.2, min: 0, max: 1, step: 0.05 },
-  { key: 'snake', label: 'snake: twist-to-edge', def: 0.7, min: 0, max: 1.5, step: 0.05 },
+  { key: 'snake', label: 'snake: twist-to-edge', def: 0.3, min: 0, max: 1.5, step: 0.05 },
   { key: 'snakeDeg', label: 'snake: twist for full edge deg', def: 22, min: 8, max: 60, step: 1 },
+  { key: 'bodySpin', label: 'air spin = your own turn (0 never, 1 standing, 2 always)', def: 1, min: 0, max: 2, step: 1 },
+  { key: 'spinSnap', label: 'air spin settles on clean landings (0 = degree for degree)', def: 1, min: 0, max: 1, step: 0.1 },
   { key: 'wind', label: 'spin wind-up starts deg', def: 45, min: 20, max: 80, step: 1 },
   { key: 'windSpan', label: 'wind-up to full spin deg', def: 10, min: 4, max: 40, step: 1 },
   { key: 'windHold', label: 'wind-up stays loaded s', def: 1.2, min: 0.3, max: 5, step: 0.1 },
@@ -42,7 +49,7 @@ export const TUNE_DEFS = [
 ] as const satisfies readonly TuneDef[];
 
 export type TuneKey = (typeof TUNE_DEFS)[number]['key'];
-const STORE = 'sbxr.tune.v7';
+const STORE = 'sbxr.tune.v8';
 
 export class Tuning {
   /** Current values by key (plain numbers: read every frame). */

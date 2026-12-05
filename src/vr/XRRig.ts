@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { GloveFingers, palmGeometry } from '../render/GloveFingers';
+import { GloveFingers } from '../render/GloveFingers';
 import { PovBody, type PovHand } from '../render/PovBody';
 import type { HoloHud } from '../render/HoloHud';
-import type { TrackedBody, TrackedHand } from './PoseMapper';
+import { usable, type TrackedBody, type TrackedHand } from './PoseMapper';
 import { stanceAxes, yawOf, type Stance } from './Stance';
 
 /**
@@ -57,10 +57,10 @@ export class XRRig {
     this.dolly.add(this.body.group);
     this.body.group.visible = false;
     // In the headset the gloves have real fingers (the desktop view keeps its mittens).
-    this.leftGlove.geometry = palmGeometry(-1);
-    this.rightGlove.geometry = palmGeometry(1);
-    this.fingers = new GloveFingers(this.leftGlove.material as THREE.Material);
-    this.body.group.add(this.fingers.mesh);
+    // One continuous skinned mesh per glove (palm and fingers), drawn as the body's own glove.
+    this.fingers = new GloveFingers();
+    this.leftGlove.geometry = this.fingers.geometry(0);
+    this.rightGlove.geometry = this.fingers.geometry(1);
   }
 
   /** Move the camera into player space and the holo HUD onto the tracked left hand. */
@@ -98,6 +98,10 @@ export class XRRig {
   /** Set when the rider holds both hands above the head (view toggle gesture); consumer clears it. */
   toggleRequested = false;
   private droneY = NaN;
+  /** Room yaw the line of travel is drawn along (set from BodyInput.viewYaw); NaN = along the board's nose. */
+  lineYaw = NaN;
+  /** The rider stands turned round in the room (after a real 180). */
+  reversed = false;
   private gestureTime = 0;
   private readonly dir = new THREE.Vector3();
 
@@ -105,12 +109,15 @@ export class XRRig {
   update(boardPos: THREE.Vector3, travelYaw: number, stance: Stance, body: TrackedBody, dt = 1 / 72, bindings?: THREE.Vector3[]): void {
     const ax = stanceAxes(stance, this.axes);
     const noseYaw = yawOf(ax.nx, ax.nz);
-    const yaw = travelYaw - noseYaw; // room nose axis -> direction of travel
+    // The room direction the line of travel is drawn along: where this rider looks when riding
+    // straight (BodyInput.viewYaw), so what is in the middle of the view is where the board goes.
+    const lineYaw = Number.isNaN(this.lineYaw) ? noseYaw : this.lineYaw;
+    const yaw = travelYaw - lineYaw;
     this.dolly.rotation.set(0, yaw, 0);
     this.off.set(stance.cx, 0, stance.cz).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
     this.dolly.position.copy(boardPos).sub(this.off);
     if (this.thirdPerson) {
-      this.dir.set(ax.nx, 0, ax.nz).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw); // world line of travel
+      this.dir.set(-Math.sin(travelYaw), 0, -Math.cos(travelYaw)); // world line of travel
       this.dolly.position.addScaledVector(this.dir, -this.droneBack);
       const want = boardPos.y + this.droneUp;
       this.droneY = Number.isNaN(this.droneY) ? want : this.droneY + (want - this.droneY) * Math.min(1, dt * 2.5);
@@ -125,8 +132,12 @@ export class XRRig {
     // stands in the virtual bindings; in third person the avatar is the body instead.
     this.body.group.visible = !this.thirdPerson;
     if (!this.thirdPerson) {
-      this.noseV.set(ax.nx, 0, ax.nz);
-      this.toeV.set(ax.tx, 0, ax.tz);
+      // The upper body is the rider's own, as it stands in the room (the other way round once
+      // they have turned a 180), opened half way toward the line the feet and board are drawn on.
+      const rv = this.reversed ? -1 : 1;
+      const turn = (lineYaw - noseYaw) * 0.5;
+      this.noseV.set(ax.nx * rv, 0, ax.nz * rv).applyAxisAngle(THREE.Object3D.DEFAULT_UP, turn);
+      this.toeV.set(ax.tx * rv, 0, ax.tz * rv).applyAxisAngle(THREE.Object3D.DEFAULT_UP, turn);
       if (bindings) {
         this.dolly.updateMatrixWorld(true);
         this.dolly.worldToLocal(this.footA.copy(bindings[0]!));
@@ -139,15 +150,16 @@ export class XRRig {
       // knees whose eyes are exactly where the player's are (seated, short or tall).
       this.body.scale = Math.max(0.55, Math.min(1.2, (stance.headHeight - 0.16) / (POV_EYE - 0.16)));
       this.body.measureArms = true;
+      this.body.elbowOut = 1;
       this.headV.set(body.head.x, body.head.y, body.head.z);
       this.backV.set(-body.head.fx, 0, -body.head.fz);
       if (this.backV.lengthSq() < 1e-4) this.backV.set(0, 0, 1);
       this.backV.normalize();
       const lead = stance.side === 'regular' ? 0 : 1;
-      const hl = this.hand(0, body.left, dt, stance, lead === 0), hr = this.hand(1, body.right, dt, stance, lead === 1);
+      const hl = this.hand(0, usable(body.left), dt, stance, lead === 0), hr = this.hand(1, usable(body.right), dt, stance, lead === 1);
       this.body.update(this.headV, THREE.Object3D.DEFAULT_UP, this.noseV, this.toeV, this.backV, this.footA, this.footB, hl, hr, stance.side === 'regular');
-      this.fingersFor(0, body.left, hl);
-      this.fingersFor(1, body.right, hr);
+      this.fingersFor(0, usable(body.left), hl);
+      this.fingersFor(1, usable(body.right), hr);
     }
 
     // Toggle gesture: both hands held above the head for 0.8 s.
@@ -222,14 +234,14 @@ export class XRRig {
   private fingersFor(i: 0 | 1, p: TrackedHand | null, placed: PovHand): void {
     const st = this.shown[i];
     const glove = this.body.gloves[i];
-    if (!glove.visible) { this.fingers.hide(i); return; }
+    if (!glove.visible) return;
     if (p && st.joints && st.rest <= 0) {
-      this.fingers.track(i, st.joints, glove.quaternion, this.shift.set(glove.position.x - placed.x, glove.position.y - placed.y, glove.position.z - placed.z));
+      this.fingers.track(i, st.joints, glove, this.shift.set(glove.position.x - placed.x, glove.position.y - placed.y, glove.position.z - placed.z));
     } else {
       // Round a controller the fingers are closed on the grip; a resting hand is loosely open.
       const held = st.kind === 'controller' ? 0.72 : 0.3;
       const w = st.rest * st.rest * (3 - 2 * st.rest);
-      this.fingers.pose(i, glove, i === 0 ? -1 : 1, held + (0.3 - held) * w);
+      this.fingers.pose(i, glove, held + (0.3 - held) * w);
     }
   }
 }

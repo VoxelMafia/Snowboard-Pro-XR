@@ -31,6 +31,12 @@ export interface RiderInputState {
    * (nose or tail down the line of travel). Absent = 0: the spin keeps its momentum.
    */
   spot?: number;
+  /**
+   * The rider's own turn about the vertical since take-off, rad (+ = left), when the body is
+   * tracked for real (headset in a room): in the air the board follows it one to one and no
+   * momentum spin runs beside it. Absent = the spin comes from wind-up and momentum.
+   */
+  turn?: number;
 }
 
 export function createInput(): RiderInputState {
@@ -50,6 +56,8 @@ export function copyInput(src: RiderInputState, dst: RiderInputState): RiderInpu
   else dst.assist = src.assist;
   if (src.spot === undefined) delete dst.spot;
   else dst.spot = src.spot;
+  if (src.turn === undefined) delete dst.turn;
+  else dst.turn = src.turn;
   return dst;
 }
 

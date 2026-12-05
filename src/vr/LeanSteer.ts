@@ -5,6 +5,8 @@ const clamp = (x: number, lo: number, hi: number): number => (x < lo ? lo : x > 
 /** Full-lean head travel before the rider's own range has been measured, metres. */
 export const DEFAULT_RANGE_SEATED = 0.16;
 export const DEFAULT_RANGE_STANDING = 0.26;
+/** Standing, a full edge is never closer to the centre than this, m. */
+export const MIN_RANGE_STANDING = 0.13;
 /** Head tilt that counts as a full lean by itself, rad. */
 const TILT_FULL = 0.3;
 
@@ -61,16 +63,27 @@ export class LeanSteer {
    * measured side gives a full edge at 85 % of the reach, so a full carve never needs the last
    * uncomfortable centimetre. Returns true if both sides were measured.
    */
-  endRange(): boolean {
+  endRange(seated = true): boolean {
     if (!this.learning) return this.calibrated;
     this.learning = false;
-    const side = (reach: number): number => (reach >= 0.06 ? clamp(reach * 0.85, 0.07, 0.45) : 0);
+    // Standing, the head is never still (it sways a few centimetres on its own): a full edge is
+    // never closer than a real lean, however little the rider moved while it was measured.
+    const least = seated ? 0.07 : MIN_RANGE_STANDING;
+    const side = (reach: number): number => (reach >= 0.06 ? clamp(reach * 0.85, least, 0.45) : 0);
     this.rangeToe = side(this.learnMax);
     this.rangeHeel = side(-this.learnMin);
     // One side measured: the other is most likely the same body.
     if (this.rangeToe > 0 && this.rangeHeel === 0) this.rangeHeel = this.rangeToe;
     if (this.rangeHeel > 0 && this.rangeToe === 0) this.rangeToe = this.rangeHeel;
     return this.calibrated;
+  }
+
+  /** The rider has moved (turned round on the spot, say): where the head is now is the new centre. */
+  settle(x: number): void {
+    this.neutral = x;
+    this.xf = x;
+    this.vf = 0;
+    this.value = 0;
   }
 
   /**
@@ -100,9 +113,12 @@ export class LeanSteer {
     // Riding near enough straight: let the rest position follow the rider, slowly.
     // A rider slouched a few centimetres into the chair must still be able to point it straight
     // down the hill, so a small steady lean fades out; a real carve (past half reach) is left alone.
-    if (t.recentre > 0 && Math.abs(n) < 0.5) {
-      const share = Math.min(1, (0.5 - Math.abs(n)) / 0.3);
-      this.neutral = clamp(this.neutral + off * share * Math.min(1, dt / t.recentre), -0.12, 0.12);
+    // Standing free in a room the whole body wanders (a step toward the toes over a run is
+    // normal), so there the centre always follows, only slower while a lean is held.
+    if (t.recentre > 0 && (!seated || Math.abs(n) < 0.5)) {
+      const share = Math.max(seated ? 0 : 0.25, Math.min(1, (0.5 - Math.abs(n)) / 0.3));
+      const cap = seated ? 0.12 : 0.35;
+      this.neutral = clamp(this.neutral + off * share * Math.min(1, dt / t.recentre), -cap, cap);
     }
 
     // Anticipation: where the lean will be a moment from now.
