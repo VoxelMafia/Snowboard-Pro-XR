@@ -19,17 +19,27 @@ export const TUNE_DEFS = [
   { key: 'gaze', label: 'gaze pull strength', def: 0.7, min: 0, max: 1, step: 0.05 },
   { key: 'free', label: 'free look deg', def: 12, min: 5, max: 60, step: 1 },
   { key: 'full', label: 'gaze full turn deg', def: 40, min: 15, max: 90, step: 1 },
-  { key: 'look', label: 'head turn = straight deg (fallback)', def: 55, min: 20, max: 90, step: 1 },
+  { key: 'look', label: 'head turn = straight deg (start)', def: 55, min: 20, max: 90, step: 1 },
+  { key: 'lookAdapt', label: 'straight-ahead follows s (0 off)', def: 10, min: 0, max: 60, step: 1 },
   { key: 'over', label: 'over-shoulder gain', def: 1.8, min: 1, max: 3, step: 0.1 },
   { key: 'shoulder', label: 'shoulder line share', def: 0.5, min: 0, max: 1, step: 0.05 },
   { key: 'scrub', label: 'open shoulders brake', def: 0.2, min: 0, max: 1, step: 0.05 },
+  { key: 'snake', label: 'snake: twist-to-edge', def: 0.7, min: 0, max: 1.5, step: 0.05 },
+  { key: 'snakeDeg', label: 'snake: twist for full edge deg', def: 22, min: 8, max: 60, step: 1 },
+  { key: 'wind', label: 'spin wind-up starts deg', def: 45, min: 20, max: 80, step: 1 },
+  { key: 'windSpan', label: 'wind-up to full spin deg', def: 10, min: 4, max: 40, step: 1 },
+  { key: 'windHold', label: 'wind-up stays loaded s', def: 1.2, min: 0.3, max: 5, step: 0.1 },
+  { key: 'headLead', label: 'head leads spin deg', def: 15, min: 5, max: 45, step: 1 },
+  { key: 'spotDelay', label: 'spin commits for s', def: 0.2, min: 0, max: 1, step: 0.05 },
+  { key: 'flipPitch', label: 'head back = backflip deg', def: 25, min: 10, max: 60, step: 1 },
+  { key: 'grabY', label: 'grab: hand below m', def: 0.45, min: 0.15, max: 0.8, step: 0.01 },
   { key: 'crouch', label: 'seated full crouch m', def: 0.14, min: 0.05, max: 0.35, step: 0.01 },
   { key: 'pop', label: 'seated pop speed m/s', def: 0.45, min: 0.2, max: 1.5, step: 0.05 },
   { key: 'rumble', label: 'controller rumble', def: 1, min: 0, max: 2, step: 0.1 },
 ] as const satisfies readonly TuneDef[];
 
 export type TuneKey = (typeof TUNE_DEFS)[number]['key'];
-const STORE = 'sbxr.tune.v4';
+const STORE = 'sbxr.tune.v7';
 
 export class Tuning {
   /** Current values by key (plain numbers: read every frame). */
@@ -56,19 +66,6 @@ export class Tuning {
     this.v[key] = clamp(Math.round(value / d.step) * d.step, d.min, d.max);
     this.save();
     return this.v[key];
-  }
-
-  /** Values pushed from outside (live tuning from the PC): unknown keys are ignored. Returns how many changed. */
-  applyRemote(o: Record<string, unknown>): number {
-    let changed = 0;
-    for (const d of TUNE_DEFS) {
-      const x = o[d.key];
-      if (typeof x !== 'number' || !Number.isFinite(x)) continue;
-      const v = clamp(x, d.min, d.max);
-      if (Math.abs(v - this.v[d.key]) > 1e-9) { this.v[d.key] = v; changed++; }
-    }
-    if (changed) this.save();
-    return changed;
   }
 
   /** Thumbstick: move the selection by `dSel` rows and the selected value by `dVal` steps. */

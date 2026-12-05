@@ -365,7 +365,7 @@ const loop = new GameLoop({
         desktop.setGaze(st.holding ? null : gazeFrame);
       } else desktop.setGaze(null);
       source.sample(dt, input);
-      if (autoPop.cleanAir) autoPop.apply(dt, physics.state, terrain, input, source === xr.input);
+      if (autoPop.cleanAir) autoPop.apply(dt, physics.state, terrain, input);
     }
     physics.step(input, dt);
     if (!physics.state.holding) desktop.setDropIn(false);

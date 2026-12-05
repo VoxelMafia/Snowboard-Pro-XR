@@ -3,8 +3,11 @@ import { stanceAxes, toStance, wrapAngle, yawOf, type Stance } from './Stance';
 
 /** One frame of tracked body data in room (local-floor) space. Missing parts are null. */
 export interface TrackedBody {
-  /** fx/fz: level facing direction. ux/uz: horizontal part of the head's up vector (its tilt), when known. */
-  head: { x: number; y: number; z: number; fx: number; fz: number; ux?: number; uz?: number };
+  /**
+   * fx/fz: level facing direction. ux/uz: horizontal part of the head's up vector (its tilt), when
+   * known. fy: vertical part of the unit look direction (sine of the pitch, + = looking up), when known.
+   */
+  head: { x: number; y: number; z: number; fx: number; fz: number; ux?: number; uz?: number; fy?: number };
   /** Quest body tracking: hips position, sideways roll toward the toes (rad) and facing. */
   hips: { x: number; y: number; z: number; roll: number; fx: number; fz: number } | null;
   /** Quest body tracking: chest facing (for shoulder-vs-hip twist). */

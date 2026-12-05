@@ -23,7 +23,7 @@ function gazeStep(surface: SurfaceType, speed: number, stepDeg: number, headset 
   // Chest to +X, nose down the hill (-Z); here the head square to the nose counts as straight ahead.
   body.stance = { ...body.stance, toeYaw: -Math.PI / 2 };
   body.tune.reset();
-  body.tune.v.look = 90; body.tune.v.over = 1;
+  body.tune.v.look = 90; body.tune.v.over = 1; body.tune.v.lookAdapt = 0; body.tune.v.free = 20;
   const input = createInput();
   const dt = 1 / 120;
   const gaze = stepDeg * DEG;
@@ -55,7 +55,8 @@ function gazeStep(surface: SurfaceType, speed: number, stepDeg: number, headset 
     const err = Math.sign(off) * Math.max(0, Math.abs(off) - FREE);
     // Overshoot: how far the line of travel swings past where the rider is looking (it should stop inside the cone, short of the gaze).
     peak = Math.max(peak, -off * Math.sign(stepDeg));
-    if (Math.abs(err) > 3) settled = Infinity; else if (settled === Infinity) settled = i * dt;
+    // In the headset the pull eases in softly past the cone, so the line stops a degree or so further out.
+    if (Math.abs(err) > (headset ? 4.5 : 3)) settled = Infinity; else if (settled === Infinity) settled = i * dt;
     const sign = Math.abs(input.edge) > 0.08 ? Math.sign(input.edge) : 0;
     if (sign !== 0 && sign !== lastSign) { if (lastSign !== 0) flips++; lastSign = sign; }
     maxSlip = Math.max(maxSlip, physics.lastSlip / DEG); fin = err;

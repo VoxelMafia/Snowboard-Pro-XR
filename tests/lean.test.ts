@@ -20,21 +20,23 @@ const toe = new Vector3();
  * (looking straight ahead in the room unless `look(t)` turns it), sampled at 90 Hz against the
  * 120 Hz physics.
  */
-function ride(o: { surface?: SurfaceType; speed: number; seconds: number; lean: (t: number) => number; look?: (t: number) => number; hands?: (t: number) => number; duck?: (t: number) => number; switch?: boolean; pitch?: number }) {
+function ride(o: { surface?: SurfaceType; speed: number; seconds: number; lean: (t: number) => number; look?: (t: number) => number; hands?: (t: number) => number; duck?: (t: number) => number; switch?: boolean; pitch?: number; goofy?: boolean }) {
   const physics = new SnowboardPhysics(new InclinedPlane(o.pitch ?? 16, o.surface ?? 'groomer'));
   physics.reset(0, 0, 0, o.switch ? 1 : -1, 0);
   physics.state.velocity.set(0, 0, -o.speed);
   const body = new BodyInput();
   body.tune.reset();
   // Calibrated looking down -Z: nose -Z, toes +X (regular), sitting with the eyes at 1.2 m.
-  body.stance = { ...defaultStance(), toeYaw: -Math.PI / 2, headHeight: 1.2, hipHeight: 1.2 * 0.53 };
+  // (Goofy: the mirror image, toes -X, looking down the line over the right shoulder.)
+  const g = o.goofy ? -1 : 1;
+  body.stance = { ...defaultStance(), side: o.goofy ? 'goofy' : 'regular', toeYaw: -g * Math.PI / 2, headHeight: 1.2, hipHeight: 1.2 * 0.53 };
   body.seated = true;
   body.body.head.y = 1.2;
   const comfort = new Comfort();
   comfort.reset(0);
   // Looking down the line over the lead shoulder as the countdown ends: that is straight ahead.
-  body.body.head.fx = -Math.sin(-35 * DEG);
-  body.body.head.fz = -Math.cos(-35 * DEG);
+  body.body.head.fx = -Math.sin(-35 * DEG * g);
+  body.body.head.fz = -Math.cos(-35 * DEG * g);
   body.calibrateSteering(0);
   const input = createInput();
   const dt = 1 / 120;
@@ -53,12 +55,12 @@ function ride(o: { surface?: SurfaceType; speed: number; seconds: number; lean: 
       // Room right is +X: the toe side for this regular rider.
       // Sitting sideways: chest to +X (toes), head turned 55 deg toward the nose (-Z) = straight.
       const look = o.look?.(t) ?? 0;
-      const yaw = -90 * DEG + 55 * DEG + (look > 0 ? look / body.tune.v.over : look);
+      const yaw = g * (-90 * DEG + 55 * DEG + (look > 0 ? look / body.tune.v.over : look));
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
       body.body.head.fx = fx;
       body.body.head.fz = fz;
       // The headset swings round the neck as the head turns.
-      body.body.head.x = o.lean(t) + 0.09 * (fx - 1);
+      body.body.head.x = g * o.lean(t) + 0.09 * (fx - g);
       body.body.head.z = 0.09 * fz;
       body.body.head.y = 1.2 - (o.duck?.(t) ?? 0);
       const hands = o.hands?.(t);
@@ -183,6 +185,19 @@ describe('lean steering on snow', () => {
     }
   }
 
+  it('goofy: leaning toward the toes turns toward the toes, the mirror image of regular', () => {
+    const regular = ride({ speed: 12, seconds: 3, lean: (t) => (t > 0.5 ? 0.12 : 0) });
+    const goofy = ride({ speed: 12, seconds: 3, lean: (t) => (t > 0.5 ? 0.12 : 0), goofy: true });
+    expect(regular.crashed).toBeNull();
+    expect(goofy.crashed).toBeNull();
+    expect(regular.turn(1, 2.5)).toBeLessThan(-8); // toes on the right: turns right
+    expect(goofy.turn(1, 2.5)).toBeGreaterThan(8); // toes on the left: turns left
+    expect(goofy.turn(1, 2.5)).toBeCloseTo(-regular.turn(1, 2.5), 0);
+    // And centred it runs as straight as the regular rider.
+    const straight = ride({ speed: 12, seconds: 4, lean: () => 0, goofy: true });
+    expect(Math.abs(straight.turn(0.5, 4))).toBeLessThan(1);
+  });
+
   it('the edge answers a lean within a tenth of a second', () => {
     const r = ride({ speed: 14, seconds: 1.2, lean: (t) => (t < 0.5 ? 0 : Math.min(0.12, (t - 0.5) * 0.8)) });
     // 0.1 s into the lean the head has moved 8 cm of 16: the command is well on its way.
@@ -232,7 +247,7 @@ describe('lean steering on snow', () => {
   });
 
   it('looking around inside the cone while sitting centred does not turn the board', () => {
-    const r = ride({ speed: 14, seconds: 3, lean: () => 0, look: (t) => Math.sin(t * 3) * 18 * DEG });
+    const r = ride({ speed: 14, seconds: 3, lean: () => 0, look: (t) => Math.sin(t * 3) * 10 * DEG });
     expect(Math.abs(wrapAngle(r.at(3).yaw)) / DEG).toBeLessThan(2);
   });
 
@@ -266,6 +281,28 @@ describe('lean steering on snow', () => {
     expect(sloppy.physics.speed).toBeGreaterThan(clean.physics.speed * 0.93);
     expect(Math.abs(sloppy.at(8).yaw) / DEG).toBeLessThan(12);
   });
+
+  for (const speed of [8, 14, 20]) {
+    it(`${speed} m/s snake: quick shoulder twists make short linked turns, slow ones do nothing`, () => {
+      // Shoulders swung 25 deg each way, 1.25 times a second, sitting centred.
+      const r = ride({ speed, seconds: 6, lean: () => 0, hands: (t) => (t < 1 ? 0 : 25 * DEG * Math.sin(2 * Math.PI * 1.25 * (t - 1))) });
+      let flips = 0, last = 0, peak = 0;
+      for (const f of r.log) {
+        peak = Math.max(peak, Math.abs(f.edge));
+        const s = Math.abs(f.edge) > 0.15 ? Math.sign(f.edge) : 0;
+        if (s !== 0 && s !== last) { if (last !== 0) flips++; last = s; }
+      }
+      const swing = Math.max(...r.log.map((f) => f.yaw)) - Math.min(...r.log.map((f) => f.yaw));
+      console.info(`snake v=${speed}: ${flips} edge changes in 6 s, peak edge ${peak.toFixed(2)}, line swings ${(swing / DEG).toFixed(0)} deg, ends ${(r.at(6).yaw / DEG).toFixed(0)} deg off, ${r.physics.speed.toFixed(1)} m/s ${r.crashed ?? ''}`);
+      expect(r.crashed).toBeNull();
+      expect(flips).toBeGreaterThanOrEqual(10); // an edge change with every twist
+      expect(peak).toBeGreaterThan(0.3);
+      expect(swing / DEG).toBeGreaterThan(8);
+      expect(Math.abs(r.at(6).yaw) / DEG).toBeLessThan(35); // snakes down the fall line
+      const slow = ride({ speed, seconds: 6, lean: () => 0, hands: (t) => 25 * DEG * Math.sin(2 * Math.PI * 0.08 * t) });
+      expect(Math.max(...slow.log.map((f) => Math.abs(f.edge)))).toBeLessThan(0.12);
+    });
+  }
 
   it('seated ollie: duck the head, come up fast, and the board leaves the snow once', () => {
     // Duck 10 cm, hold, come up in 0.15 s.

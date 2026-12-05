@@ -3,7 +3,7 @@ import type { BodyInput } from './BodyInput';
 /**
  * Ride recorder: every headset frame of a VR run, what the body did (head, hands), what the board
  * was doing (line of travel, skid, speed, air) and what the steering made of it. Kept in memory
- * for the last few minutes and saved as one small file, so the steering can be replayed offline
+ * for the last four minutes and saved as one small file by the rider (nothing is sent anywhere), so the steering can be replayed offline
  * against the rider's real movement and tuned on it instead of on guesses.
  *
  * File: one line of JSON (stance, tuning, field names, frame count), a newline, then the frames
@@ -87,9 +87,9 @@ export class RideRecorder {
   }
 
   /**
-   * A "Save ride" button on the page (shown after leaving VR, when there is something to save):
-   * downloads the recording so it can be uploaded to the project chat. With `uploadUrl` set
-   * (?ridelog=https://...) the file is also POSTed there when a session ends.
+   * A "Save ride" button on the page, shown after leaving VR when there is something to save. It
+   * downloads the recording (on the Quest: into Downloads), ready to upload to the project chat.
+   * The recording lives in memory only: save before reloading the page.
    */
   attach(input: BodyInput): void {
     if (typeof document === 'undefined' || !document.body || this.button) return;
@@ -111,50 +111,9 @@ export class RideRecorder {
     this.button = b;
   }
 
-  /** Session over: show the save button and send whatever has not been sent yet. */
-  sessionEnded(input: BodyInput): void {
+  /** Session over: show the save button. */
+  sessionEnded(): void {
     this.label(true);
-    this.send(input);
-  }
-
-  /** 'off' no address given, 'sent', 'failed', or 'sending' (diagnostics). */
-  uploadState: 'off' | 'sending' | 'sent' | 'failed' = uploadUrl() ? 'sending' : 'off';
-
-  /**
-   * Send the frames recorded since the last send to the receiver (?ridelog=https://..., see
-   * tools/ride-receiver.mjs), then start afresh. Called after every run and when the session ends.
-   */
-  send(input: BodyInput, note = ''): void {
-    const url = uploadUrl();
-    if (!url || this.count < 90 || typeof fetch === 'undefined') return;
-    const body = this.encode(input, note);
-    this.head = this.count = 0;
-    this.uploadState = 'sending';
-    fetch(url, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: body as BodyInit })
-      .then((r) => { this.uploadState = r.ok ? 'sent' : 'failed'; }, () => { this.uploadState = 'failed'; });
-  }
-
-  /** Number of times live values from the PC changed something (diagnostics). */
-  remoteChanges = 0;
-  private pollIn = 1;
-  private polling = false;
-
-  /**
-   * Live tuning: every two seconds ask the receiver for the current values (rides/tune.json on the
-   * PC) and apply them at once, so the steering can be adjusted from outside while the rider rides.
-   */
-  poll(dt: number, input: BodyInput): void {
-    this.pollIn -= dt;
-    if (this.pollIn > 0 || this.polling || typeof fetch === 'undefined') return;
-    this.pollIn = 2;
-    const url = uploadUrl();
-    if (!url) return;
-    this.polling = true;
-    fetch(`${url.replace(/\/$/, '')}/tune`, { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((o) => { if (o && typeof o === 'object') this.remoteChanges += input.tune.applyRemote(o as Record<string, unknown>); })
-      .catch(() => undefined)
-      .finally(() => { this.polling = false; });
   }
 
   private label(show = false): void {
@@ -163,18 +122,6 @@ export class RideRecorder {
     if (show) b.style.display = this.count > 0 ? 'block' : 'none';
     b.textContent = `Save ride (${Math.round(this.duration)} s)`;
   }
-}
-
-function uploadUrl(): string | null {
-  if (typeof location === 'undefined') return null;
-  // Given once in the address, remembered on this device (?ridelog=off forgets it).
-  let u = new URLSearchParams(location.search).get('ridelog');
-  try {
-    if (u === 'off') localStorage.removeItem('sbxr.ridelog');
-    else if (u) localStorage.setItem('sbxr.ridelog', u);
-    else u = localStorage.getItem('sbxr.ridelog');
-  } catch { /* no storage: the address only lasts for this page */ }
-  return u && u.startsWith('https://') ? u : null;
 }
 
 /** Read a ride file back (offline replay and tuning). */

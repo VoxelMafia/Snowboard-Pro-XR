@@ -69,13 +69,11 @@ describe('auto jump', () => {
     expect(both.air).toBeGreaterThan(auto.air + 0.03);
   });
 
-  it('an automatic jump flies straight: a lean or twist held into the lip is not a trick', () => {
+  it('an automatic jump does not flip by accident: a lean held into the lip is not a trick', () => {
     for (const profile of [ledge, kicker]) {
       const lean = ride(profile, 12, true, false, { foreAft: 1 });
       expect(lean.crashed).toBeNull();
       expect(lean.flip).toBeLessThan(0.05);
-      const twist = ride(profile, 12, true, false, { windup: 0.3 });
-      expect(twist.spin).toBeLessThan(0.15); // a loaded spin would be most of a rotation
     }
   });
 

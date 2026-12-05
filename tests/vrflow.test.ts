@@ -28,7 +28,7 @@ function session(side: 'regular' | 'goofy' = 'regular') {
   xr.manager.side = side;
   // In these flow checks the head square to the chest counts as looking down the line.
   xr.input.tune.reset();
-  xr.input.tune.v.look = 0; xr.input.tune.v.over = 1;
+  xr.input.tune.v.look = 0; xr.input.tune.v.over = 1; xr.input.tune.v.lookAdapt = 0;
   (xr as unknown as { begin(): void }).begin();
   const run = (seconds: number) => { for (let i = 0; i < seconds * 90; i++) xr.frame({} as XRFrame, 1 / 90); };
   const text = () => (xr as unknown as { panel: { last: string; mesh: THREE.Mesh } }).panel;
@@ -51,8 +51,8 @@ describe('VR session flow (no headset, no keyboard)', () => {
     s.run(1);
     expect(s.text().last).toMatch(/Stance: Regular/);
     s.run(1.1);
-    expect(s.text().last).toMatch(/Starting in 3/);
-    s.run(3.2);
+    expect(s.text().last).toMatch(/Starting in 5/);
+    s.run(5.2);
     expect(s.xr.riding).toBe(true);
     expect(s.ready()).toBe(1);
     expect(s.xr.input.stance.side).toBe('regular');
@@ -61,7 +61,7 @@ describe('VR session flow (no headset, no keyboard)', () => {
 
   it('with no hands tracked, or no answer, it carries on as Regular instead of waiting forever', () => {
     const none = session();
-    none.run(3.2 + 2.2);
+    none.run(5.2 + 2.2);
     expect(none.xr.riding).toBe(true);
     expect(none.xr.input.stance.side).toBe('regular');
     const idle = session();
@@ -73,13 +73,13 @@ describe('VR session flow (no headset, no keyboard)', () => {
   it('steers from tracked hips only if the headset delivered them during calibration', () => {
     const withHips = session();
     withHips.body.hips = { x: 0, y: 0.95, z: 0, roll: 0, fx: 0, fz: -1 };
-    withHips.run(6);
+    withHips.run(9);
     expect(withHips.xr.input.useHips).toBe(true);
     expect(withHips.xr.input.stance.hipHeight).toBeCloseTo(0.95, 6);
     expect(withHips.xr.diagLines().join('\n')).toMatch(/steer: BODY hips/);
 
     const without = session();
-    without.run(6);
+    without.run(9);
     expect(without.xr.input.useHips).toBe(false);
     // Hips turning up later (a flaky experimental API) must not flip the steering source mid-run.
     without.body.hips = { x: 0.3, y: 0.6, z: 0.3, roll: 0.4, fx: 0, fz: -1 };
@@ -91,7 +91,7 @@ describe('VR session flow (no headset, no keyboard)', () => {
 
   it('shows how to drop in while standing in the start hold', () => {
     const s = session();
-    s.run(6);
+    s.run(9);
     s.xr.holding = true;
     s.run(0.1);
     expect(s.text().last).toMatch(/Ready to drop in\|Lean onto your LEFT foot/);

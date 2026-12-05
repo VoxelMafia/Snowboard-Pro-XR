@@ -2,6 +2,8 @@ import { Vector3 } from 'three';
 import type { RiderInputState } from '../physics/Biomechanics';
 import type { Ground, GroundSample } from '../terrain/Ground';
 
+const GRAVITY = 9.81;
+
 /** What the auto jump needs to know about the rider this step. */
 export interface AutoPopRider {
   position: Vector3;
@@ -25,10 +27,11 @@ export interface AutoPopRider {
 export class AutoPop {
   enabled = true;
   /**
-   * Clean airs: a jump the rider did not pop themselves flies straight. Whatever lean or twist was
-   * being held at take-off (weight on the front foot, W held down, shoulders open for a turn) is
-   * not a trick; a flip or spin only starts once that input has been let go and given afresh in
-   * the air. An ollie from the rider is their own jump and is left alone.
+   * Clean airs. A jump the rider did not pop themselves does not flip by accident: a lean that was
+   * already being held at take-off (weight on the front foot, W held down) is not a trick, a flip
+   * only starts once that lean has been let go and given afresh in the air, or thrown the other way. (Spins need a clear
+   * wind-up at the lip and are always the rider's own.) And a grab held a moment too long is let
+   * go just before the snow instead of ending the run.
    */
   cleanAir = true;
   /** Ollie strength of the automatic pop, 0..1. */
@@ -45,7 +48,7 @@ export class AutoPop {
   private riderPop = 0;
   private clean = false;
   private freeFlip = false;
-  private freeSpin = false;
+  private heldSign = 0;
   private readonly g: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
 
   reset(): void {
@@ -54,25 +57,16 @@ export class AutoPop {
   }
 
   /** Call every physics step after the input source has filled `input`. */
-  /** sourcePivot: the input source fills `pivot` itself every step (otherwise it follows the twist, as the physics assumes). */
-  apply(dt: number, rider: AutoPopRider, ground: Ground, input: RiderInputState, sourcePivot = false): void {
-    if (!sourcePivot) input.pivot = input.windup;
+  apply(dt: number, rider: AutoPopRider, ground: Ground, input: RiderInputState): void {
     // The rider's own ollie (now or a moment ago) makes the coming air theirs.
     this.riderPop = input.pop > 0 ? 0.4 : Math.max(0, this.riderPop - dt);
     if (!rider.grounded && !rider.rail && !rider.crashed) {
-      if (this.airTime === 0) { this.clean = this.riderPop <= 0; this.freeFlip = this.freeSpin = false; }
+      if (this.airTime === 0) { this.clean = this.riderPop <= 0; this.freeFlip = false; this.heldSign = Math.sign(input.foreAft); }
       else if (this.riderPop > 0 && this.airTime <= 0.15) this.clean = false;
       if (this.clean && this.cleanAir) {
-        if (Math.abs(input.foreAft) < 0.2) this.freeFlip = true;
-        if (Math.abs(input.windup) < 0.2) this.freeSpin = true;
+        if (Math.abs(input.foreAft) < 0.2 || input.foreAft * this.heldSign < 0) this.freeFlip = true;
         if (!this.freeFlip) input.foreAft = 0;
-        if (!this.freeSpin) input.windup = 0;
       }
-    }
-    // On the snow a twist only pivots the board; it loads a spin for the rider's own ollie alone,
-    // so running off a lip with the shoulders open does not throw a rotation.
-    if (rider.grounded && !rider.rail && !rider.holding && this.cleanAir && !(input.pop > 0) && input.windup !== 0) {
-      input.windup = 0;
     }
     if (rider.rail || rider.crashed) { this.groundTime = this.airTime = 0; this.armed = false; return; }
     const v = rider.velocity;
@@ -99,6 +93,12 @@ export class AutoPop {
       // The board has just run off a lip without a pop (a ramp that throws it early): the physics
       // still takes an ollie for a moment after take-off, so give it now.
       this.airTime += dt;
+      if (this.cleanAir && input.grab > 0 && this.airTime > 0.2 && v.y < 0) {
+        // Time until the board is back on the snow, from the clearance straight below.
+        const clear = Math.max(0, p.y - ground.sample(p.x, p.z, g).height);
+        const fall = -v.y;
+        if ((-fall + Math.sqrt(fall * fall + 2 * GRAVITY * clear)) / GRAVITY < 0.16) input.grab = 0;
+      }
       if (!this.enabled || !this.armed || this.airTime > 0.05 || vh < this.minSpeed) return;
       h0 = p.y;
       slope = v.y / vh;
@@ -107,8 +107,6 @@ export class AutoPop {
     const farGap = h0 + slope * far - ground.sample(p.x + dx * far, p.z + dz * far, g).height;
     if (farGap < Math.max(this.minDrop, far * 0.15)) return;
     input.pop = Math.max(input.pop, this.strength);
-    // No spin loaded from whatever the shoulders were doing on the way in.
-    if (this.cleanAir && this.riderPop <= 0) input.windup = 0;
     this.armed = false;
     this.count++;
   }

@@ -743,6 +743,26 @@ export class SnowboardPhysics {
       if (Math.abs(w * c.maxSpinRate) > Math.abs(s.spinMomentum)) s.spinMomentum = w * c.maxSpinRate;
     }
 
+    // Spotting the landing: the rider opens up and looks for the snow, the rotation bleeds off and
+    // the board comes round to the nearest clean landing (either end down the line of travel).
+    const spot = input.spot ?? 0;
+    if (spot > 0 && s.airTime > c.minAirTime) {
+      s.spinMomentum *= Math.exp(-spot * 7 * dt);
+      const vh = Math.hypot(s.velocity.x, s.velocity.z), fh = Math.hypot(s.forward.x, s.forward.z);
+      if (vh > 2 && fh > 1e-3) {
+        const dot = (s.forward.x * s.velocity.x + s.forward.z * s.velocity.z) / (fh * vh);
+        const cross = (s.forward.z * s.velocity.x - s.forward.x * s.velocity.z) / (fh * vh);
+        let ang = Math.atan2(cross, dot);
+        if (ang > Math.PI / 2) ang -= Math.PI;
+        else if (ang < -Math.PI / 2) ang += Math.PI;
+        // Carried by what is left of the spin first; the squaring-up takes over as it dies away.
+        const calm = Math.max(0, 1 - Math.abs(s.spinMomentum) / 3);
+        const turn = Math.sign(ang) * Math.min(Math.abs(ang), spot * calm * 6 * dt);
+        s.forward.applyAxisAngle(this.up, turn);
+        s.spinAngle += turn;
+      }
+    }
+
     // Spin: conserved angular momentum; tucking lowers inertia and speeds the rotation.
     const inertia = 1 - c.tuckInertiaDrop * Math.max(0, Math.min(1, input.compression));
     this.spinRate = s.spinMomentum / inertia;

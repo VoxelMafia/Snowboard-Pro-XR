@@ -6,7 +6,7 @@ import { Panel } from './Panel';
 import type { QualityProfile } from './QualityProfile';
 import { RideRecorder } from './RideRecorder';
 import { SafetyMonitor } from './Safety';
-import { StanceCalibrator, stanceAxes, toStance, yawOf, type StanceSide } from './Stance';
+import { StanceCalibrator, stanceAxes, yawOf, type StanceSide } from './Stance';
 import { XRRig } from './XRRig';
 import { XRSessionManager } from './XRSessionManager';
 
@@ -39,7 +39,6 @@ export class XRMode {
   private readonly rec = { travelYaw: 0, boardYaw: 0, frameYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 0, grounded: true };
   private stickHeld = 0;
   private wasHolding = false;
-  private readonly leanP = { x: 0, y: 0, z: 0 };
   readonly rig: XRRig;
   private readonly calibrator = new StanceCalibrator();
   private readonly panel = new Panel();
@@ -85,7 +84,7 @@ export class XRMode {
       this.panel.hide();
       this.diagPanel.hide();
       this.rig.exit(this.camera, this.hud);
-      this.recorder.sessionEnded(this.input);
+      this.recorder.sessionEnded();
       onExit();
     });
     // A controller trigger or a hand pinch also restarts from the result card; a grip squeeze toggles diagnostics.
@@ -125,7 +124,6 @@ export class XRMode {
   /** The run is over: show the result card in the headset until the rider asks for another run. */
   showResult(title: string, stats: string): void {
     this.result = { title, stats, time: 0, gesture: 0 };
-    this.recorder.send(this.input, title);
   }
 
   /** True once after the rider asked for a new run (hand raise, pinch or trigger). */
@@ -158,7 +156,6 @@ export class XRMode {
     this.panel.mesh.position.lerp(this.panelTarget, Math.min(1, dt * 3));
     this.panel.mesh.lookAt(this.rig.dolly.localToWorld(this.headWorld.set(h.x, h.y, h.z)));
     this.updateDiag(dt);
-    this.recorder.poll(dt, this.input);
 
     if (this.phase === 'hold') {
       this.holdFrames++;
@@ -177,21 +174,20 @@ export class XRMode {
         // hold) faces the toe edge, the nose of the board and the fall line are over the lead
         // shoulder. The room is then turned so that the mountain falls away to that side.
         this.input.stance = st;
-        this.countdown = 3;
+        this.countdown = COUNTDOWN;
         this.phase = 'countdown';
         // The countdown doubles as the reach measurement: how far this rider leans to each side.
         this.input.lean.reset();
         this.input.lean.beginRange();
-        this.panel.show('Starting in 3', LEAN_HINT);
+        this.panel.show(`Starting in ${COUNTDOWN}`, LEAN_HINT);
       }
       return;
     }
     if (this.phase === 'countdown') {
       this.countdown = Math.max(0, this.countdown - dt);
       if (this.countdown > 0) {
-        const p = toStance(this.input.stance, h.x, h.y, h.z, this.leanP);
-        this.input.lean.observe(p.x);
-        this.panel.show(`Starting in ${Math.ceil(this.countdown)}`, LEAN_HINT, 1 - this.countdown / 3);
+        this.input.lean.observe(this.input.leanOffset());
+        this.panel.show(`Starting in ${Math.ceil(this.countdown)}`, LEAN_HINT, 1 - this.countdown / COUNTDOWN);
       } else {
         this.input.lean.endRange();
         // The calibrated stance is sideways to the board. Record the actual local travel heading
@@ -209,7 +205,7 @@ export class XRMode {
       this.input.autoGrab = this.manager.status.bothTriggersHeld;
       // Head pose is in the XR room frame; transform the game's world heading back through the
       // player-space dolly before comparing the two directions.
-      this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign, slip, lateralSpeed, boardYaw - this.rig.dolly.rotation.y, speed, this.rig.dolly.rotation.y);
+      this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign, slip, lateralSpeed, boardYaw - this.rig.dolly.rotation.y, speed, this.rig.dolly.rotation.y, grounded);
       const live = !this.paused && !this.result && !this.holding;
       if (this.holding && !this.wasHolding) this.recorder.run++;
       this.wasHolding = this.holding;
@@ -306,9 +302,10 @@ export class XRMode {
       `edge ${f(inp.latest.edge)}  fore ${f(inp.latest.foreAft)}  crouch ${inp.latest.compression.toFixed(2)}`,
       `lean ${f(inp.leanAmount)} (raw ${f(inp.lean.raw)})  gaze ${f(inp.headSteerAmount)}  ${inp.rideSign < 0 ? 'SWITCH' : 'nose first'}`,
       `reach toe ${inp.lean.rangeToe ? inp.lean.rangeToe.toFixed(2) : 'default'}  heel ${inp.lean.rangeHeel ? inp.lean.rangeHeel.toFixed(2) : 'default'}  centre ${f(inp.lean.neutral)} m`,
-      `shoulder ${Math.round(inp.shoulder * 57.3)} deg (trust ${inp.shoulderTrust.toFixed(1)})  open ${inp.open.toFixed(2)}  line ${Math.round(inp.intent * 57.3)} deg`,
+      `shoulder ${Math.round(inp.shoulder * 57.3)} deg (trust ${inp.shoulderTrust.toFixed(1)})  open ${inp.open.toFixed(2)}  snake ${f(inp.snakeEdge)}  line ${Math.round(inp.intent * 57.3)} deg`,
+      `trick: wind ${f(inp.trick.windup)}  spin ${inp.trick.spinDir > 0 ? 'left' : inp.trick.spinDir < 0 ? 'right' : '-'}  spot ${inp.trick.spot.toFixed(1)}  flip ${f(inp.trick.foreAft)}  grab ${inp.trick.grab}`,
       `${inp.tune.line()}  [stick]`,
-      `ride log: ${this.recorder.frames} frames  upload ${this.recorder.uploadState}  live changes ${this.recorder.remoteChanges}`,
+      `ride log: ${Math.round(this.recorder.duration)} s recorded (Save ride on the page after VR)`,
       `${inp.seated ? 'SEATED' : 'standing'}  drift ${m.drift.toFixed(2)} m  rise ${f(m.rise)} m  safety ${this.safety.state.level}${st.bounded ? '  guardian' : ''}`,
       `assist ${inp.assist.toFixed(2)}  ${this.profile.name}`,
       `both triggers ${st.bothTriggersHeld ? 'held: free look + edge grab' : 'released'}`,
@@ -319,6 +316,9 @@ export class XRMode {
 
   private readonly headWorld = new THREE.Vector3();
 }
+
+/** Seconds between the still hold and the start: time to lean both ways and settle over the lead shoulder. */
+const COUNTDOWN = 5;
 
 const LEAN_HINT = 'Now lean forward (toes) and back (heels) as far as feels good.\nThen sit centred, point your front shoulder down the hill\nand look over it.';
 

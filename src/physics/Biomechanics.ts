@@ -25,6 +25,12 @@ export interface RiderInputState {
    * from `edge` (keyboard/gamepad set 1; tracked hips set little). Absent = 0.
    */
   assist?: number;
+  /**
+   * 0..1 spotting the landing in the air: the rider has stopped driving the rotation and is
+   * looking for the snow. The spin eases off and the board squares up to the nearest clean landing
+   * (nose or tail down the line of travel). Absent = 0: the spin keeps its momentum.
+   */
+  spot?: number;
 }
 
 export function createInput(): RiderInputState {
@@ -42,6 +48,8 @@ export function copyInput(src: RiderInputState, dst: RiderInputState): RiderInpu
   dst.grab = src.grab;
   if (src.assist === undefined) delete dst.assist;
   else dst.assist = src.assist;
+  if (src.spot === undefined) delete dst.spot;
+  else dst.spot = src.spot;
   return dst;
 }
 
