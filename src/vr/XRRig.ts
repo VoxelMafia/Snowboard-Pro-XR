@@ -10,6 +10,9 @@ import { stanceAxes, yawOf, type Stance } from './Stance';
  * so the horizon never tilts and the world never spins with the board. The calibrated stance spot
  * on the real floor is placed exactly on the virtual board.
  */
+/** Eye height of the unscaled first-person body standing on the board with the knees a little bent, metres. */
+const POV_EYE = 1.88;
+
 export class XRRig {
   readonly dolly = new THREE.Group();
   /** The rider's own body in first person: mittens, red sleeves, jacket and legs under the headset. */
@@ -106,6 +109,10 @@ export class XRRig {
         this.footA.set(stance.cx + ax.nx * 0.295, 0.16, stance.cz + ax.nz * 0.295);
         this.footB.set(stance.cx - ax.nx * 0.295, 0.16, stance.cz - ax.nz * 0.295);
       }
+      // Size the body to the measured floor-to-headset height: a standing rider with slightly bent
+      // knees whose eyes are exactly where the player's are (seated, short or tall).
+      this.body.scale = Math.max(0.55, Math.min(1.2, (stance.headHeight - 0.16) / (POV_EYE - 0.16)));
+      this.body.measureArms = true;
       this.headV.set(body.head.x, body.head.y, body.head.z);
       this.backV.set(-body.head.fx, 0, -body.head.fz);
       if (this.backV.lengthSq() < 1e-4) this.backV.set(0, 0, 1);

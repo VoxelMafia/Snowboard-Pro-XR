@@ -17,19 +17,19 @@ export const TUNE_DEFS = [
   { key: 'tilt', label: 'head tilt share', def: 0, min: 0, max: 1, step: 0.05 },
   { key: 'recentre', label: 'auto centre s (0 off)', def: 8, min: 0, max: 30, step: 1 },
   { key: 'gaze', label: 'gaze pull strength', def: 0.7, min: 0, max: 1, step: 0.05 },
-  { key: 'free', label: 'free look deg', def: 20, min: 5, max: 60, step: 1 },
+  { key: 'free', label: 'free look deg', def: 12, min: 5, max: 60, step: 1 },
   { key: 'full', label: 'gaze full turn deg', def: 40, min: 15, max: 90, step: 1 },
-  { key: 'look', label: 'head turn = straight deg', def: 55, min: 20, max: 90, step: 1 },
+  { key: 'look', label: 'head turn = straight deg (fallback)', def: 55, min: 20, max: 90, step: 1 },
   { key: 'over', label: 'over-shoulder gain', def: 1.8, min: 1, max: 3, step: 0.1 },
   { key: 'shoulder', label: 'shoulder line share', def: 0.5, min: 0, max: 1, step: 0.05 },
-  { key: 'scrub', label: 'open shoulders brake', def: 0.5, min: 0, max: 1, step: 0.05 },
+  { key: 'scrub', label: 'open shoulders brake', def: 0.3, min: 0, max: 1, step: 0.05 },
   { key: 'crouch', label: 'seated full crouch m', def: 0.14, min: 0.05, max: 0.35, step: 0.01 },
   { key: 'pop', label: 'seated pop speed m/s', def: 0.45, min: 0.2, max: 1.5, step: 0.05 },
   { key: 'rumble', label: 'controller rumble', def: 1, min: 0, max: 2, step: 0.1 },
 ] as const satisfies readonly TuneDef[];
 
 export type TuneKey = (typeof TUNE_DEFS)[number]['key'];
-const STORE = 'sbxr.tune.v2';
+const STORE = 'sbxr.tune.v3';
 
 export class Tuning {
   /** Current values by key (plain numbers: read every frame). */

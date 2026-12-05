@@ -9,6 +9,8 @@ import { Tuning } from './Tuning';
 const DEG = Math.PI / 180;
 /** Skid angle held with the shoulders fully open and scrub = 1. */
 const SCRUB_ANGLE = 24 * DEG;
+/** Width of the soft start of the gaze pull beyond the free-look cone. */
+const EASE = 10 * DEG;
 /** Eyes to neck pivot, metres. */
 const NECK = 0.09;
 /** The speed check only works with some speed under the board. */
@@ -89,7 +91,12 @@ export class BodyInput implements InputSource {
     this.gaze.reset();
     this.rideSign = 1;
     this.signTimer = 0;
-    void travelYaw; // straight ahead is a fixed head turn over the lead shoulder now (Tuning.look)
+    void travelYaw;
+    // "Straight ahead" is wherever this rider holds the head when looking down the line over the
+    // lead shoulder: taken now, if it is a believable over-the-shoulder look, else Tuning.look.
+    const side = this.stance.side === 'regular' ? 1 : -1;
+    const turn = wrapAngle(yawOf(this.body.head.fx, this.body.head.fz) - this.stance.toeYaw) * side;
+    this.lookNeutral = turn > 20 * DEG && turn < 95 * DEG ? turn : NaN;
   }
 
   /**
@@ -146,7 +153,7 @@ export class BodyInput implements InputSource {
     // has little left beyond that, so turning further counts for more.
     const side = this.stance.side === 'regular' ? 1 : -1;
     const noseYaw = this.stance.toeYaw + side * Math.PI / 2;
-    let turn = wrapAngle(yawOf(h.fx, h.fz) - this.stance.toeYaw) * side - t.look * DEG;
+    let turn = wrapAngle(yawOf(h.fx, h.fz) - this.stance.toeYaw) * side - (Number.isNaN(this.lookNeutral) ? t.look * DEG : this.lookNeutral);
     if (turn > 0) turn *= t.over;
     const headLine = side * turn;
     // The shoulder line: rear hand to lead hand. Pointing the lead shoulder down the board is the
@@ -171,7 +178,9 @@ export class BodyInput implements InputSource {
     const openBy = Math.max(0, Math.abs(this.shoulder) - 25 * DEG) / (40 * DEG);
     this.open = Math.min(1, openBy) * this.shoulderTrust;
     let gap = wrapAngle(noseYaw + this.intent - travelYaw);
-    const beyond = Math.max(0, Math.abs(gap) - this.gaze.freeLook) * t.gaze;
+    // Past the cone the pull eases in over the first few degrees: no step where steering begins.
+    const past = Math.max(0, Math.abs(gap) - this.gaze.freeLook);
+    const beyond = (past < EASE ? (past * past) / (2 * EASE) : past - EASE / 2) * t.gaze;
     const pull = -Math.sign(gap) * this.rideSign; // edge sign the gaze would ask for
     const against = bodyEdge * pull < 0 ? Math.min(1, Math.max(0, (Math.abs(bodyEdge) - 0.08) / 0.17)) : 0;
     gap = Math.sign(gap) * (Math.min(Math.abs(gap), this.gaze.freeLook) + beyond * (1 - against));
@@ -181,8 +190,9 @@ export class BodyInput implements InputSource {
     if (this.open > 0 && slip < 60 * DEG) {
       const want = Math.sign(this.shoulder) * this.open * t.scrub * SCRUB_ANGLE;
       const skid = wrapAngle(boardYaw - travelYaw);
-      this.scrubPivot = -Math.max(-1, Math.min(1, (want - skid) / (12 * DEG))) * 0.5 * grip(speed) * Math.min(1, this.open * 4);
-    } else this.scrubPivot = 0;
+      const p = -Math.max(-1, Math.min(1, (want - skid) / (12 * DEG))) * 0.5 * grip(speed) * Math.min(1, this.open * 4);
+      this.scrubPivot += (p - this.scrubPivot) * Math.min(1, dt * 6);
+    } else this.scrubPivot *= Math.exp(-dt * 6);
     f.travelYaw = travelYaw;
     f.boardYaw = boardYaw;
     f.forwardSign = this.rideSign;
@@ -205,6 +215,8 @@ export class BodyInput implements InputSource {
   /** Room yaw of the board's nose: a quarter turn from the chest, toward the lead foot. */
   get noseYaw(): number { return this.stance.toeYaw + (this.stance.side === 'regular' ? 1 : -1) * Math.PI / 2; }
 
+  /** Head turn toward the nose that counts as looking straight down the line, rad (NaN = Tuning.look). */
+  lookNeutral = NaN;
   private scrubPivot = 0;
   private readonly toeAx = { tx: 0, tz: 0 };
   private stanceToe(): { tx: number; tz: number } {
@@ -220,7 +232,9 @@ export class BodyInput implements InputSource {
     out.edge = this.latest.edge;
     out.foreAft = this.latest.foreAft;
     out.compression = this.latest.compression;
-    out.windup = this.latest.windup;
+    // Shoulders opened to steer are not a spin wind-up: only a clear twist (about 45 degrees) loads one.
+    const w = this.latest.windup;
+    out.windup = Math.sign(w) * Math.max(0, Math.abs(w) - 0.65) / 0.35;
     // Opened shoulders swing the board across the line a little: a speed check. Closed = full speed.
     out.pivot = this.freeLook ? 0 : this.scrubPivot;
     out.grab = this.autoGrab ? this.latest.grab : 0;

@@ -24,6 +24,13 @@ export interface AutoPopRider {
  */
 export class AutoPop {
   enabled = true;
+  /**
+   * Clean airs: a jump the rider did not pop themselves flies straight. Whatever lean or twist was
+   * being held at take-off (weight on the front foot, W held down, shoulders open for a turn) is
+   * not a trick; a flip or spin only starts once that input has been let go and given afresh in
+   * the air. An ollie from the rider is their own jump and is left alone.
+   */
+  cleanAir = true;
   /** Ollie strength of the automatic pop, 0..1. */
   strength = 0.75;
   /** Slowest speed that still pops, m/s (creeping over an edge just drops). */
@@ -35,6 +42,10 @@ export class AutoPop {
   private armed = false;
   private groundTime = 0;
   private airTime = 0;
+  private riderPop = 0;
+  private clean = false;
+  private freeFlip = false;
+  private freeSpin = false;
   private readonly g: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
 
   reset(): void {
@@ -43,7 +54,26 @@ export class AutoPop {
   }
 
   /** Call every physics step after the input source has filled `input`. */
-  apply(dt: number, rider: AutoPopRider, ground: Ground, input: RiderInputState): void {
+  /** sourcePivot: the input source fills `pivot` itself every step (otherwise it follows the twist, as the physics assumes). */
+  apply(dt: number, rider: AutoPopRider, ground: Ground, input: RiderInputState, sourcePivot = false): void {
+    if (!sourcePivot) input.pivot = input.windup;
+    // The rider's own ollie (now or a moment ago) makes the coming air theirs.
+    this.riderPop = input.pop > 0 ? 0.4 : Math.max(0, this.riderPop - dt);
+    if (!rider.grounded && !rider.rail && !rider.crashed) {
+      if (this.airTime === 0) { this.clean = this.riderPop <= 0; this.freeFlip = this.freeSpin = false; }
+      else if (this.riderPop > 0 && this.airTime <= 0.15) this.clean = false;
+      if (this.clean && this.cleanAir) {
+        if (Math.abs(input.foreAft) < 0.2) this.freeFlip = true;
+        if (Math.abs(input.windup) < 0.2) this.freeSpin = true;
+        if (!this.freeFlip) input.foreAft = 0;
+        if (!this.freeSpin) input.windup = 0;
+      }
+    }
+    // On the snow a twist only pivots the board; it loads a spin for the rider's own ollie alone,
+    // so running off a lip with the shoulders open does not throw a rotation.
+    if (rider.grounded && !rider.rail && !rider.holding && this.cleanAir && !(input.pop > 0) && input.windup !== 0) {
+      input.windup = 0;
+    }
     if (rider.rail || rider.crashed) { this.groundTime = this.airTime = 0; this.armed = false; return; }
     const v = rider.velocity;
     const vh = Math.hypot(v.x, v.z);
@@ -77,6 +107,8 @@ export class AutoPop {
     const farGap = h0 + slope * far - ground.sample(p.x + dx * far, p.z + dz * far, g).height;
     if (farGap < Math.max(this.minDrop, far * 0.15)) return;
     input.pop = Math.max(input.pop, this.strength);
+    // No spin loaded from whatever the shoulders were doing on the way in.
+    if (this.cleanAir && this.riderPop <= 0) input.windup = 0;
     this.armed = false;
     this.count++;
   }

@@ -106,6 +106,20 @@ export class PovBody {
   private torsoLen = 1;
   private readonly hint = new THREE.Vector3();
   private readonly jacket: THREE.Mesh;
+  /**
+   * Body size against the 1.8 m build the meshes are modelled at. The headset sets it from the
+   * rider's measured eye height (floor to headset), so the body between the eyes and the board is
+   * always a standing rider with the knees a little bent: never squashed when the player sits or
+   * is short, never on tiptoe when they are tall.
+   */
+  scale = 1;
+  /**
+   * Shoulder-to-palm length of the drawn arms, metres; 0 = follow `scale`. With measureArms on it
+   * learns the rider's real reach from the furthest the hands have been from the shoulders, so the
+   * sleeves meet the real hands without stretching.
+   */
+  armReach = 0;
+  measureArms = false;
   private readonly neck = new THREE.Vector3();
   private readonly hip = new THREE.Vector3();
   private readonly mid = new THREE.Vector3();
@@ -146,7 +160,7 @@ export class PovBody {
   }
 
   /** Pose a +y segment of rest length `rest` from a to b; its local z leans toward `hint`. */
-  private span(o: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, hint: THREE.Vector3, rest = 1): void {
+  private span(o: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, hint: THREE.Vector3, rest = 1, girth = 1): void {
     this.y.subVectors(b, a);
     const len = this.y.length();
     if (len < 1e-3) { o.visible = false; return; }
@@ -158,7 +172,7 @@ export class PovBody {
     this.m.makeBasis(this.x, this.y, this.z);
     o.quaternion.setFromRotationMatrix(this.m);
     o.position.copy(a);
-    o.scale.set(1, len / rest, 1);
+    o.scale.set(girth, len / rest, girth);
   }
 
   /**
@@ -172,7 +186,8 @@ export class PovBody {
     footA: THREE.Vector3, footB: THREE.Vector3, left: PovHand | null, right: PovHand | null, leftLeads = true,
   ): void {
     // Base of the neck: below and behind the eyes.
-    this.neck.copy(head).addScaledVector(up, -0.24).addScaledVector(back, 0.13);
+    const k = this.scale;
+    this.neck.copy(head).addScaledVector(up, -0.24 * k).addScaledVector(back, 0.13 * k);
     this.mid.addVectors(footA, footB).multiplyScalar(0.5);
     this.hip.lerpVectors(this.mid, this.neck, 0.6);
     // Shoulder line: along the board, opened a little toward the line of travel the way a rider
@@ -182,17 +197,17 @@ export class PovBody {
     // Jacket: neck down past the hips to the upper thigh.
     this.a.subVectors(this.hip, this.neck);
     const torso = this.a.length();
-    this.jacket.visible = torso > 0.25;
+    this.jacket.visible = torso > 0.25 * k;
     // Chest facing: square to the shoulder line, on the toe side.
     this.chest.copy(facing).addScaledVector(this.axis, -facing.dot(this.axis));
     this.chest.addScaledVector(up, -this.chest.dot(up)).normalize();
     if (this.jacket.visible) {
       // The hem ends on the upper thigh: 20% shorter than the knee-length cut (neck to hip + 0.3 m).
-      this.hem.copy(this.a).multiplyScalar(Math.max(0.05, 0.24 - 0.2 * torso) / torso).add(this.hip);
+      this.hem.copy(this.a).multiplyScalar(Math.max(0.05 * k, 0.24 * k - 0.2 * torso) / torso).add(this.hip);
       this.spine.subVectors(this.neck, this.hem);
       this.torsoLen = this.spine.length();
       this.spine.multiplyScalar(1 / this.torsoLen);
-      this.span(this.jacket, this.hem, this.neck, this.axis);
+      this.span(this.jacket, this.hem, this.neck, this.axis, 1, k);
     }
     for (let i = 0; i < 2; i++) {
       const foot = i === 0 ? footA : footB;
@@ -201,12 +216,12 @@ export class PovBody {
       if (!leg.visible) continue;
       // Hip joint to ankle, the knee driven forward over the toes and a little out along the board.
       this.c.subVectors(foot, this.mid).normalize();
-      this.b.copy(this.hip).addScaledVector(this.c, HIP_HALF);
+      this.b.copy(this.hip).addScaledVector(this.c, HIP_HALF * k);
       this.a.copy(foot).addScaledVector(up, 0.1);
       this.hint.copy(facing).addScaledVector(this.c, 0.35);
-      this.bend(this.b, this.a, THIGH, SHIN, this.hint, this.knee);
-      this.span(thigh, this.b, this.knee, facing, THIGH);
-      this.span(leg, this.knee, this.a, facing, SHIN);
+      this.bend(this.b, this.a, THIGH * k, SHIN * k, this.hint, this.knee);
+      this.span(thigh, this.b, this.knee, facing, THIGH, k);
+      this.span(leg, this.knee, this.a, facing, SHIN, k);
     }
     this.arm(0, left, up, leftLeads ? 1 : -1);
     this.arm(1, right, up, leftLeads ? -1 : 1);
@@ -222,7 +237,7 @@ export class PovBody {
     if (t < -0.05 || t > 0.97) return;
     const k = Math.min(1, Math.max(0, t));
     const w = this.x.dot(this.axis), d = this.x.dot(this.chest);
-    const a = 0.26 - 0.05 * k + r, b = 0.175 - 0.035 * k + r;
+    const a = (0.26 - 0.05 * k) * this.scale + r, b = (0.175 - 0.035 * k) * this.scale + r;
     const q = Math.hypot(w / a, d / b);
     if (q >= 1) return;
     if (q < 1e-3) { p.addScaledVector(this.chest, b); return; }
@@ -250,13 +265,23 @@ export class PovBody {
     if (!glove.visible || !hand) return;
     glove.position.set(hand.x, hand.y, hand.z);
     // Shoulder joint, tucked into the slope of the jacket.
-    this.b.copy(this.neck).addScaledVector(this.axis, side * SHOULDER_HALF).addScaledVector(up, -0.07);
+    const ks = this.scale;
+    this.b.copy(this.neck).addScaledVector(this.axis, side * SHOULDER_HALF * ks).addScaledVector(up, -0.07 * ks);
+    // The rider's real reach: the furthest a hand has been from its shoulder (eased in, so one
+    // tracking glitch cannot stretch the arms).
+    const ARM = UPPER + FORE;
+    if (this.armReach <= 0) this.armReach = this.measureArms ? ARM * 0.88 : ARM * ks;
+    if (this.measureArms) {
+      const d = Math.min(ARM * 1.3, this.b.distanceTo(glove.position));
+      if (d > this.armReach) this.armReach = Math.min(d, this.armReach + 0.004);
+    }
+    const ka = this.armReach / ARM;
     // A hand never sits inside the jacket.
     this.clear(glove.position, 0.065);
     // Elbow: an arm only folds one way. It hangs down, behind the chest and a little out to the
     // side; that direction never lines up with a reach in front of the body, so it cannot flip.
     this.hint.copy(up).multiplyScalar(-0.75).addScaledVector(this.axis, side * 0.35).addScaledVector(this.chest, -0.45);
-    this.bend(this.b, glove.position, UPPER, FORE, this.hint, this.elbow);
+    this.bend(this.b, glove.position, UPPER * ka, FORE * ka, this.hint, this.elbow);
     // Neither the elbow nor the middle of the forearm may cut through the torso: swing the elbow out.
     this.clear(this.elbow, 0.07);
     this.c.addVectors(this.elbow, glove.position).multiplyScalar(0.5);
@@ -273,8 +298,8 @@ export class PovBody {
     }
     // Upper arm shoulder to elbow, forearm on into the cuff.
     this.c.set(0, 0, CUFF_BACK).applyQuaternion(glove.quaternion).add(glove.position);
-    this.span(upper, this.b, this.elbow, up, UPPER);
-    this.span(sleeve, this.elbow, this.c, up, FORE - CUFF_BACK);
+    this.span(upper, this.b, this.elbow, up, UPPER, Math.min(1.1, ka));
+    this.span(sleeve, this.elbow, this.c, up, FORE - CUFF_BACK, Math.min(1.1, ka));
   }
 
   /** Show or hide the whole body (third person: the avatar stands in). */

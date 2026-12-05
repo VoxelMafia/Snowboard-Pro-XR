@@ -32,6 +32,9 @@ function ride(o: { surface?: SurfaceType; speed: number; seconds: number; lean: 
   body.body.head.y = 1.2;
   const comfort = new Comfort();
   comfort.reset(0);
+  // Looking down the line over the lead shoulder as the countdown ends: that is straight ahead.
+  body.body.head.fx = -Math.sin(-35 * DEG);
+  body.body.head.fz = -Math.cos(-35 * DEG);
   body.calibrateSteering(0);
   const input = createInput();
   const dt = 1 / 120;
@@ -188,7 +191,7 @@ describe('lean steering on snow', () => {
 
   for (const speed of [8, 14, 20]) {
     it(`${speed} m/s: a long carve holds its edge and keeps turning, head still`, () => {
-      const r = ride({ speed, seconds: 4, lean: (t) => (t > 0.3 ? -0.1 : 0) });
+      const r = ride({ speed, seconds: 4, lean: (t) => (t > 0.3 ? -0.065 : 0) });
       console.info(`carve v=${speed}: ${r.turn(0.6, 2).toFixed(0)} then ${r.turn(2, 3.8).toFixed(0)} deg/s, edge ${r.at(1).edge.toFixed(2)} -> ${r.at(3.5).edge.toFixed(2)} ${r.crashed ?? ''}`);
       expect(r.crashed).toBeNull();
       expect(r.turn(0.6, 2)).toBeGreaterThan(5);
