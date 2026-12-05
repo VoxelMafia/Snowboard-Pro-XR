@@ -4,6 +4,7 @@ import { BodyInput } from './BodyInput';
 import { EdgeHaptics } from './Haptics';
 import { Panel } from './Panel';
 import type { QualityProfile } from './QualityProfile';
+import { RideRecorder } from './RideRecorder';
 import { SafetyMonitor } from './Safety';
 import { StanceCalibrator, stanceAxes, toStance, yawOf, type StanceSide } from './Stance';
 import { XRRig } from './XRRig';
@@ -33,7 +34,11 @@ export class XRMode {
   readonly safety = new SafetyMonitor();
   /** The edge and the slip, felt through the controllers. */
   readonly haptics = new EdgeHaptics();
+  /** The last minutes of riding, frame by frame, for offline replay and tuning (Save ride button after VR). */
+  readonly recorder = new RideRecorder();
+  private readonly rec = { travelYaw: 0, boardYaw: 0, frameYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 0, grounded: true };
   private stickHeld = 0;
+  private wasHolding = false;
   private readonly leanP = { x: 0, y: 0, z: 0 };
   readonly rig: XRRig;
   private readonly calibrator = new StanceCalibrator();
@@ -80,6 +85,7 @@ export class XRMode {
       this.panel.hide();
       this.diagPanel.hide();
       this.rig.exit(this.camera, this.hud);
+      this.recorder.sessionEnded(this.input);
       onExit();
     });
     // A controller trigger or a hand pinch also restarts from the result card; a grip squeeze toggles diagnostics.
@@ -91,6 +97,7 @@ export class XRMode {
     this.rig.dolly.add(this.panel.mesh, this.diagPanel.mesh);
     this.diagPanel.mesh.renderOrder = 49;
     if (typeof window !== 'undefined') (window as unknown as { __tune: unknown }).__tune = this.input.tune;
+    this.recorder.attach(this.input);
   }
 
   get active(): boolean {
@@ -118,6 +125,7 @@ export class XRMode {
   /** The run is over: show the result card in the headset until the rider asks for another run. */
   showResult(title: string, stats: string): void {
     this.result = { title, stats, time: 0, gesture: 0 };
+    this.recorder.send(this.input, title);
   }
 
   /** True once after the rider asked for a new run (hand raise, pinch or trigger). */
@@ -202,6 +210,14 @@ export class XRMode {
       // player-space dolly before comparing the two directions.
       this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign, slip, lateralSpeed, boardYaw - this.rig.dolly.rotation.y, speed, this.rig.dolly.rotation.y);
       const live = !this.paused && !this.result && !this.holding;
+      if (this.holding && !this.wasHolding) this.recorder.run++;
+      this.wasHolding = this.holding;
+      if (!this.paused && !this.result) {
+        const r = this.rec, yaw = this.rig.dolly.rotation.y;
+        r.travelYaw = travelYaw - yaw; r.boardYaw = boardYaw - yaw; r.frameYaw = yaw; r.forwardSign = forwardSign;
+        r.slip = slip; r.lateralSpeed = lateralSpeed; r.speed = speed; r.grounded = grounded;
+        this.recorder.push(dt, this.input, r);
+      }
       this.haptics.update(dt, this.manager.current, live ? this.input.latest.edge : 0, speed, slip, live && grounded, this.input.tune.v.rumble);
       const s = this.safety.update(this.input.mapper.status.drift, this.input.jumping, h, this.manager.boundary, this.input.seated);
       if (s.level === 'pause') { this.paused = true; this.okTimer = 0; }
@@ -291,6 +307,7 @@ export class XRMode {
       `reach toe ${inp.lean.rangeToe ? inp.lean.rangeToe.toFixed(2) : 'default'}  heel ${inp.lean.rangeHeel ? inp.lean.rangeHeel.toFixed(2) : 'default'}  centre ${f(inp.lean.neutral)} m`,
       `shoulder ${Math.round(inp.shoulder * 57.3)} deg (trust ${inp.shoulderTrust.toFixed(1)})  open ${inp.open.toFixed(2)}  line ${Math.round(inp.intent * 57.3)} deg`,
       `${inp.tune.line()}  [stick]`,
+      `ride log: ${this.recorder.frames} frames  upload ${this.recorder.uploadState}`,
       `${inp.seated ? 'SEATED' : 'standing'}  drift ${m.drift.toFixed(2)} m  rise ${f(m.rise)} m  safety ${this.safety.state.level}${st.bounded ? '  guardian' : ''}`,
       `assist ${inp.assist.toFixed(2)}  ${this.profile.name}`,
       `both triggers ${st.bothTriggersHeld ? 'held: free look + edge grab' : 'released'}`,

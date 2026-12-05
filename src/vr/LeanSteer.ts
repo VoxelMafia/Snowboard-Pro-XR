@@ -98,8 +98,11 @@ export class LeanSteer {
     this.raw = clamp(n, -1.5, 1.5);
 
     // Riding near enough straight: let the rest position follow the rider, slowly.
-    if (t.recentre > 0 && Math.abs(n) < 0.2) {
-      this.neutral = clamp(this.neutral + off * Math.min(1, dt / t.recentre), -0.1, 0.1);
+    // A rider slouched a few centimetres into the chair must still be able to point it straight
+    // down the hill, so a small steady lean fades out; a real carve (past half reach) is left alone.
+    if (t.recentre > 0 && Math.abs(n) < 0.5) {
+      const share = Math.min(1, (0.5 - Math.abs(n)) / 0.3);
+      this.neutral = clamp(this.neutral + off * share * Math.min(1, dt / t.recentre), -0.12, 0.12);
     }
 
     // Anticipation: where the lean will be a moment from now.
@@ -108,8 +111,9 @@ export class LeanSteer {
     const a = Math.abs(n);
     // Soft dead zone: nothing near the centre, the full lean beyond it, no step in between.
     const d = t.dead;
-    const s = d > 1e-4 ? a / d : Infinity;
-    const live = Math.min(1, s === Infinity ? a : (a * s * s) / (1 + s * s));
+    // Flat inside d, then easing in over the next d (no step), then one to one up to the full lean.
+    const past = Math.max(0, a - d);
+    const live = Math.min(1, d > 1e-4 ? (past < d ? (past * past) / (2 * d) : past - d / 2) / Math.max(0.2, 1 - 1.5 * d) : a);
     const shaped = live * (1 - t.expo) + live * live * live * t.expo;
     this.value = Math.sign(n) * shaped;
     return this.value;

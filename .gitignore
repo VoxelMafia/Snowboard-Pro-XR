@@ -1,2 +1,5 @@
 node_modules
 dist
+
+# Ride recordings from the headset (personal data)
+rides/

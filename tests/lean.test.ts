@@ -93,9 +93,10 @@ describe('lean steering maths', () => {
     expect(steady(0)).toBe(0);
     expect(Math.abs(steady(0.005))).toBeLessThan(0.01); // half a centimetre off centre: nothing
     const quarter = steady(0.04), half = steady(0.08), full = steady(0.16);
-    expect(quarter).toBeGreaterThan(0.05);
-    expect(quarter).toBeLessThan(0.2); // fine control near the centre
-    expect(half).toBeGreaterThan(quarter * 2); // more than proportional
+    expect(quarter).toBeGreaterThan(0);
+    expect(quarter).toBeLessThan(0.05); // a slouch is not a turn
+    expect(half).toBeGreaterThan(0.15); // fine control in the middle
+    expect(half).toBeLessThan(0.45);
     expect(full).toBeGreaterThan(0.95);
     expect(steady(-0.16)).toBeLessThan(-0.95);
   });
@@ -220,7 +221,7 @@ describe('lean steering on snow', () => {
   }
 
   it('looking into the turn helps it along; looking the other way never fights the lean', () => {
-    const lean = (t: number) => (t > 0.3 ? 0.07 : 0);
+    const lean = (t: number) => (t > 0.3 ? 0.1 : 0);
     const plain = ride({ speed: 14, seconds: 2.5, lean });
     const into = ride({ speed: 14, seconds: 2.5, lean, look: (t) => (t > 0.3 ? -50 * DEG : 0) });
     const away = ride({ speed: 14, seconds: 2.5, lean, look: (t) => (t > 0.3 ? 50 * DEG : 0) });
@@ -244,8 +245,8 @@ describe('lean steering on snow', () => {
   for (const speed of [8, 14, 20]) {
     it(`${speed} m/s: lead shoulder down the line is the fast stance; opened shoulders turn and cost speed`, () => {
       const closed = ride({ speed, seconds: 3, lean: () => 0, hands: () => 0 });
-      const left = ride({ speed, seconds: 3, lean: () => 0, hands: (t) => (t > 0.3 ? 60 * DEG : 0) });
-      const right = ride({ speed, seconds: 3, lean: () => 0, hands: (t) => (t > 0.3 ? -60 * DEG : 0) });
+      const left = ride({ speed, seconds: 3, lean: () => 0, hands: (t) => (t > 0.3 ? 75 * DEG : 0) });
+      const right = ride({ speed, seconds: 3, lean: () => 0, hands: (t) => (t > 0.3 ? -75 * DEG : 0) });
       console.info(`shoulder v=${speed}: closed ${closed.physics.speed.toFixed(1)} m/s yaw ${(closed.at(3).yaw / DEG).toFixed(0)}; open left ${left.physics.speed.toFixed(1)} m/s ${left.turn(0.5, 2.5).toFixed(0)} deg/s; right ${right.physics.speed.toFixed(1)} m/s ${right.turn(0.5, 2.5).toFixed(0)} deg/s ${left.crashed ?? ''} ${right.crashed ?? ''}`);
       for (const r of [closed, left, right]) expect(r.crashed).toBeNull();
       expect(Math.abs(closed.at(3).yaw) / DEG).toBeLessThan(2);
@@ -255,6 +256,16 @@ describe('lean steering on snow', () => {
       expect(right.physics.speed).toBeLessThan(closed.physics.speed - 0.5);
     });
   }
+
+  it('straight-lining: slouched in the seat, hands relaxed and head not quite on the line, the board still runs flat and gains speed', () => {
+    const clean = ride({ speed: 6, seconds: 8, lean: () => 0, hands: () => 0 });
+    // 3 cm back in the chair, hands 20 deg off the board line, head 8 deg off straight.
+    const sloppy = ride({ speed: 6, seconds: 8, lean: () => -0.03, hands: () => 20 * DEG, look: () => -8 * DEG });
+    console.info(`schuss: clean ${clean.physics.speed.toFixed(1)} m/s, sloppy ${sloppy.physics.speed.toFixed(1)} m/s, yaw ${(sloppy.at(8).yaw / DEG).toFixed(0)} deg, edge ${sloppy.at(7).edge.toFixed(2)}`);
+    expect(sloppy.crashed).toBeNull();
+    expect(sloppy.physics.speed).toBeGreaterThan(clean.physics.speed * 0.93);
+    expect(Math.abs(sloppy.at(8).yaw) / DEG).toBeLessThan(12);
+  });
 
   it('seated ollie: duck the head, come up fast, and the board leaves the snow once', () => {
     // Duck 10 cm, hold, come up in 0.15 s.

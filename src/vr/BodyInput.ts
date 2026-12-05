@@ -175,7 +175,8 @@ export class BodyInput implements InputSource {
     this.shoulderTrust = Math.max(0, Math.min(1, this.shoulderTrust + (trusted ? dt : -dt) / 0.3));
     const sw = t.shoulder * this.shoulderTrust;
     this.intent = Math.max(-110 * DEG, Math.min(110 * DEG, headLine + this.shoulder * sw));
-    const openBy = Math.max(0, Math.abs(this.shoulder) - 25 * DEG) / (40 * DEG);
+    // Only shoulders opened on purpose brake: relaxed hands a little off the line never do.
+    const openBy = Math.max(0, Math.abs(this.shoulder) - 35 * DEG) / (40 * DEG);
     this.open = Math.min(1, openBy) * this.shoulderTrust;
     let gap = wrapAngle(noseYaw + this.intent - travelYaw);
     // Past the cone the pull eases in over the first few degrees: no step where steering begins.
