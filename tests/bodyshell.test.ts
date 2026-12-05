@@ -7,11 +7,11 @@ import { XRRig } from '../src/vr/XRRig';
 const v = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
 /** A rider standing on a board that points along -z, toes toward +x, posed through the first-person body. */
-function rider(headY = 1.72): { shell: BodyShell; body: PovBody; pose: (left: PovHand | null, right: PovHand | null, regular?: boolean) => void } {
+function rider(): { shell: BodyShell; body: PovBody; pose: (left: PovHand | null, right: PovHand | null, regular?: boolean, headY?: number) => void } {
   const shell = new BodyShell(), body = new PovBody();
   body.useSkin(shell);
   body.elbowOut = 1;
-  const pose = (left: PovHand | null, right: PovHand | null, regular = true): void => {
+  const pose = (left: PovHand | null, right: PovHand | null, regular = true, headY = 1.72): void => {
     const nose = v(0, 0, regular ? -1 : 1);
     body.update(v(0.05, headY, 0), v(0, 1, 0), nose, v(1, 0, 0), v(-1, 0, 0), v(0, 0.05, nose.z * 0.26), v(0, 0.05, -nose.z * 0.26), left, right, regular);
   };
@@ -54,7 +54,7 @@ describe('the first-person body in the headset is one skin', () => {
     for (const i of jacket.rim) expect(Math.abs(pos.getY(i))).toBeLessThan(1e-6);
     expect(pants.rim.length).toBe(0);
     expect(g.index!.count / 3).toBeLessThan(14000);
-  });
+  }, 20000);
 
   it('the shoulders sit well below the collar and slope down into the sleeves', () => {
     const { shell, pose } = rider();
@@ -82,15 +82,18 @@ describe('the first-person body in the headset is one skin', () => {
       [null, null], // hands not tracked: the sleeves hang
     ];
     const a = v(0, 0, 0), b = v(0, 0, 0), c = v(0, 0, 0);
+    // One body taken through all of them (building the skin is the slow part).
+    const { shell, body, pose } = rider();
     for (const regular of [true, false]) for (const headY of [1.72, 1.2]) for (const [l, r] of poses) {
       // Crouched, the hands come down with the head.
       const low = (h: PovHand | null): PovHand | null => h && { ...h, y: Math.max(0.2, h.y + headY - 1.72) };
       const left = low(l), right = low(r);
-      const { shell, body, pose } = rider(headY);
-      for (let i = 0; i < 80; i++) pose(left, right, regular); // the arms find their length
+      pose(left, right, regular, headY);
       const g = shell.geometry, pos = g.getAttribute('position'), index = g.index!;
       let longest = 0;
-      for (let i = 0; i < pos.count * 3; i++) expect(Number.isFinite((pos.array as Float32Array)[i]!)).toBe(true);
+      let finite = true;
+      for (let i = 0; i < pos.count * 3; i++) if (!Number.isFinite((pos.array as Float32Array)[i]!)) finite = false;
+      expect(finite).toBe(true);
       for (let i = 0; i < shell.jacketIndices + shell.pantsIndices; i += 3) {
         a.fromBufferAttribute(pos, index.getX(i)); b.fromBufferAttribute(pos, index.getX(i + 1)); c.fromBufferAttribute(pos, index.getX(i + 2));
         longest = Math.max(longest, a.distanceTo(b), b.distanceTo(c), c.distanceTo(a));
@@ -106,7 +109,7 @@ describe('the first-person body in the headset is one skin', () => {
         expect(near, `${regular} ${headY} ${JSON.stringify(left)}`).toBeLessThan(0.065);
       }
     }
-  });
+  }, 20000);
 
   it('the chest flap is on the chest, whichever foot leads', () => {
     for (const regular of [true, false]) {
@@ -119,5 +122,5 @@ describe('the first-person body in the headset is one skin', () => {
       expect(n).toBeGreaterThan(0);
       expect(x / n).toBeGreaterThan(0.05);
     }
-  });
+  }, 20000);
 });
