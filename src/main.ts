@@ -654,7 +654,7 @@ renderer.setAnimationLoop((t, frame) => {
     const forwardSign = state.velocity.dot(state.forward) < 0 ? -1 : 1;
     physics.toeDirection(controlToe);
     xr.frame(frame, lastXRT < 0 ? 1 / 90 : Math.min(0.1, (t - lastXRT) / 1000), yawOf(direction.x, direction.z), forwardSign,
-      state.grounded ? physics.lastSlip : 0, state.velocity.dot(controlToe), yawOf(state.forward.x * forwardSign, state.forward.z * forwardSign), physics.speed);
+      state.grounded ? physics.lastSlip : 0, state.velocity.dot(controlToe), yawOf(state.forward.x * forwardSign, state.forward.z * forwardSign), physics.speed, state.grounded && !state.rail);
     lastXRT = t;
   }
   loop.frame(t / 1000);

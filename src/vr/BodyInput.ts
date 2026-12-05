@@ -1,8 +1,12 @@
-import { Biomechanics, createInput, type BodyPose, type RiderInputState } from '../physics/Biomechanics';
+import { Biomechanics, DEFAULT_BIOMECH, createInput, type BodyPose, type RiderInputState } from '../physics/Biomechanics';
 import { GazeSteer, type GazeFrame } from '../input/GazeSteer';
 import type { InputSource } from '../input/InputSource';
 import { PoseMapper, emptyBody, type TrackedBody } from './PoseMapper';
-import { defaultStance, wrapAngle, yawOf, type Stance } from './Stance';
+import { LeanSteer } from './LeanSteer';
+import { defaultStance, toStance, wrapAngle, yawOf, type Stance } from './Stance';
+import { Tuning } from './Tuning';
+
+const DEG = Math.PI / 180;
 
 /**
  * "Shadow snowboarding" input: the rider's real body drives the board. The XR layer fills `body`
@@ -14,7 +18,20 @@ export class BodyInput implements InputSource {
   readonly body: TrackedBody = emptyBody();
   stance: Stance = defaultStance();
   readonly mapper = new PoseMapper();
-  readonly bio = new Biomechanics();
+  readonly bio = new Biomechanics({ ...DEFAULT_BIOMECH });
+  /** Every steering number, adjustable in the headset (see Tuning). */
+  readonly tune = new Tuning();
+  /** Lean drives the edge (head-and-upper-body steering; tracked hips keep their own mapping). */
+  readonly lean = new LeanSteer();
+  private readonly headP = { x: 0, y: 0, z: 0 };
+  /**
+   * +1 nose leading, -1 switch, as the steering sees it. The room always faces down the line of
+   * travel, so "lean right" has to mean "turn right" whichever end of the board leads: the lean is
+   * mirrored onto the other edge when riding switch. It only changes over once the board is really
+   * running the other way, never in the middle of a slash with the board across the hill.
+   */
+  rideSign = 1;
+  private signTimer = 0;
   private readonly pose: BodyPose = { hipX: 0, hipY: 0.95, hipZ: 0, hipTilt: 0, twist: 0, standingHipHeight: 0.95, handToBoard: Infinity };
   /** The latest mapped intent (read by diagnostics). */
   readonly latest: RiderInputState = createInput();
@@ -54,6 +71,8 @@ export class BodyInput implements InputSource {
   /** Retained as a calibration hook for XR setup. */
   calibrateSteering(travelYaw = yawOf(this.body.head.fx, this.body.head.fz)): void {
     this.gaze.reset();
+    this.rideSign = 1;
+    this.signTimer = 0;
     this.neutralGazeError = wrapAngle(yawOf(this.body.head.fx, this.body.head.fz) - travelYaw);
   }
 
@@ -63,22 +82,57 @@ export class BodyInput implements InputSource {
    * sits at world yaw frameYaw).
    */
   onFrame(dt: number, travelYaw = this.stance.toeYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10, frameYaw = 0): void {
+    const t = this.tune.v;
+    const sdt = Math.max(1e-3, dt);
     this.mapper.map(this.stance, this.body, this.pose);
-    this.bio.map(this.pose, Math.max(1e-3, dt), this.latest);
+    if (this.seated) {
+      // Sitting, a crouch is a duck of the head and an ollie is coming back up fast: both are much
+      // smaller movements than standing legs make, so they get their own (tunable) scale.
+      const c = this.bio.cfg;
+      c.compressionDepth = (t.crouch * 0.85) / Math.max(0.3, this.stance.hipHeight);
+      c.popThresholdVelocity = t.pop * 0.85;
+      c.popFullVelocity = t.pop * 0.85 * 2.4;
+    }
+    this.bio.map(this.pose, sdt, this.latest);
     const h = this.body.head;
-    // Steer from the gaze against the *current* travel direction (see GazeSteer): the same law as
-    // the mouse look on desktop, so a turn ends on the line the rider is looking down.
+    if (this.mapper.status.source === 'head') {
+      // Lean drives the edge: sideways travel of the head and upper body, plus a share of its tilt.
+      const p = toStance(this.stance, h.x, h.y, h.z, this.headP);
+      const ax = this.stanceToe();
+      const tilt = h.ux === undefined || h.uz === undefined ? 0 : Math.asin(Math.max(-1, Math.min(1, h.ux * ax.tx + h.uz * ax.tz)));
+      this.lean.observe(p.x);
+      this.latest.edge = this.lean.update(sdt, p.x, tilt, this.tune, this.seated);
+    }
+    // Which end leads: follow the board once it is running that way with little skid for a moment.
+    if (forwardSign * this.rideSign < 0 && slip < 45 * DEG && speed > 1) {
+      this.signTimer += dt;
+      if (this.signTimer > 0.25) { this.rideSign = forwardSign < 0 ? -1 : 1; this.signTimer = 0; }
+    } else this.signTimer = 0;
+    this.latest.edge *= this.rideSign;
+    const bodyEdge = this.latest.edge;
+
+    // The head picks the line: the gaze only pulls beyond the free-look cone, with less authority
+    // than the lean, and never against it. (In a hard lean turn the room lags the board, so a head
+    // held still falls behind the line of travel; that must not read as "steer back".)
+    this.gaze.freeLook = t.free * DEG;
+    this.gaze.fullTurn = t.full * DEG;
     const f = this.gazeFrame;
-    f.gazeYaw = wrapAngle(yawOf(h.fx, h.fz) - this.neutralGazeError);
+    const gazeYaw = wrapAngle(yawOf(h.fx, h.fz) - this.neutralGazeError);
+    let gap = wrapAngle(gazeYaw - travelYaw);
+    const beyond = Math.max(0, Math.abs(gap) - this.gaze.freeLook) * t.gaze;
+    const pull = -Math.sign(gap) * this.rideSign; // edge sign the gaze would ask for
+    const against = bodyEdge * pull < 0 ? Math.min(1, Math.max(0, (Math.abs(bodyEdge) - 0.08) / 0.17)) : 0;
+    gap = Math.sign(gap) * (Math.min(Math.abs(gap), this.gaze.freeLook) + beyond * (1 - against));
+    f.gazeYaw = travelYaw + gap;
     f.travelYaw = travelYaw;
     f.boardYaw = boardYaw;
-    f.forwardSign = forwardSign;
+    f.forwardSign = this.rideSign;
     f.slip = slip;
     f.lateralSpeed = lateralSpeed;
     f.speed = speed;
     f.frameYaw = frameYaw;
     if (this.freeLook) this.gaze.release(dt);
-    else this.latest.edge = Math.max(-1, Math.min(1, this.latest.edge + this.gaze.update(dt, f, this.latest.edge)));
+    else this.latest.edge = Math.max(-1, Math.min(1, bodyEdge + this.gaze.update(dt, f, bodyEdge)));
     if (!this.autoGrab) this.latest.grab = 0;
     this.jumping = this.mapper.status.rise > this.jumpCap;
     // Safety: an ollie comes from extending out of a crouch, never from leaving the floor. So a pop
@@ -88,6 +142,16 @@ export class BodyInput implements InputSource {
     if (this.jumping || this.crouchWindow <= 0) this.latest.pop = 0;
     if (this.latest.pop > 0) this.pendingPop = Math.max(this.pendingPop, this.latest.pop);
   }
+
+  private readonly toeAx = { tx: 0, tz: 0 };
+  private stanceToe(): { tx: number; tz: number } {
+    this.toeAx.tx = -Math.sin(this.stance.toeYaw);
+    this.toeAx.tz = -Math.cos(this.stance.toeYaw);
+    return this.toeAx;
+  }
+
+  /** The lean share of the edge command (before the gaze), for diagnostics. */
+  get leanAmount(): number { return this.lean.value * this.rideSign; }
 
   sample(_dt: number, out: RiderInputState): void {
     out.edge = this.latest.edge;

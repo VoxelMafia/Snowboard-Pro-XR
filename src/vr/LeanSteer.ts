@@ -1,0 +1,121 @@
+import type { Tuning } from './Tuning';
+
+const clamp = (x: number, lo: number, hi: number): number => (x < lo ? lo : x > hi ? hi : x);
+
+/** Full-lean head travel before the rider's own range has been measured, metres. */
+export const DEFAULT_RANGE_SEATED = 0.16;
+export const DEFAULT_RANGE_STANDING = 0.26;
+/** Head tilt that counts as a full lean by itself, rad. */
+const TILT_FULL = 0.3;
+
+/**
+ * Lean drives the edge. Turns the sideways travel of the head and upper body (and a share of the
+ * head's tilt) into an edge command, -1 heel .. +1 toe in the room's toe direction:
+ *   - measured against the rider's own rest position and their own reach to each side;
+ *   - a soft dead zone, so sitting roughly centred holds a straight line without drifting;
+ *   - a response that grows with effort: small leans are fine corrections, big leans sharp turns;
+ *   - a little anticipation from how fast the lean is moving, so a quick edge change bites at once
+ *     instead of after the filter has caught up;
+ *   - a very slow re-centre while riding straight, so shifting in the seat never leaves a bias.
+ * No allocation; one instance per rider.
+ */
+export class LeanSteer {
+  /** Rest position along the toe axis, metres from the calibrated stance centre. */
+  neutral = 0;
+  /** Head travel that gives a full edge, per side, metres. 0 = not measured (defaults apply). */
+  rangeToe = 0;
+  rangeHeel = 0;
+  /** Normalised lean before shaping (-1..1 is the rider's measured reach), for diagnostics. */
+  raw = 0;
+  /** Edge command, -1..1. */
+  value = 0;
+  private xf = NaN;
+  private vf = 0;
+  private learnMin = 0;
+  private learnMax = 0;
+  private learning = false;
+
+  get calibrated(): boolean { return this.rangeToe > 0 && this.rangeHeel > 0; }
+
+  reset(): void {
+    this.xf = NaN;
+    this.vf = 0;
+    this.raw = this.value = 0;
+  }
+
+  /** Start measuring how far the rider leans to each side (call observe() every frame). */
+  beginRange(): void {
+    this.learning = true;
+    this.learnMin = this.learnMax = 0;
+    this.neutral = 0;
+  }
+
+  observe(x: number): void {
+    if (!this.learning) return;
+    if (x < this.learnMin) this.learnMin = x;
+    if (x > this.learnMax) this.learnMax = x;
+  }
+
+  /**
+   * Finish measuring. A side the rider did not really lean to (under 6 cm) keeps the default; a
+   * measured side gives a full edge at 85 % of the reach, so a full carve never needs the last
+   * uncomfortable centimetre. Returns true if both sides were measured.
+   */
+  endRange(): boolean {
+    if (!this.learning) return this.calibrated;
+    this.learning = false;
+    const side = (reach: number): number => (reach >= 0.06 ? clamp(reach * 0.85, 0.07, 0.45) : 0);
+    this.rangeToe = side(this.learnMax);
+    this.rangeHeel = side(-this.learnMin);
+    // One side measured: the other is most likely the same body.
+    if (this.rangeToe > 0 && this.rangeHeel === 0) this.rangeHeel = this.rangeToe;
+    if (this.rangeHeel > 0 && this.rangeToe === 0) this.rangeToe = this.rangeHeel;
+    return this.calibrated;
+  }
+
+  /**
+   * x: head offset along the toe axis from the stance centre, m. tilt: head/torso roll toward the
+   * toes, rad. Returns the edge command.
+   */
+  update(dt: number, x: number, tilt: number, tune: Tuning, seated: boolean): number {
+    if (dt <= 0) return this.value;
+    const t = tune.v;
+    // One-euro filter: calm when the head is still, wide open as soon as it moves.
+    if (Number.isNaN(this.xf)) { this.xf = x; this.vf = 0; }
+    const v = (x - this.xf) / dt;
+    this.vf += (v - this.vf) * alpha(8, dt);
+    const cutoff = t.smooth + 50 * Math.abs(this.vf);
+    const prev = this.xf;
+    this.xf += (x - this.xf) * alpha(cutoff, dt);
+    const speed = (this.xf - prev) / dt;
+
+    const fallback = seated ? DEFAULT_RANGE_SEATED : DEFAULT_RANGE_STANDING;
+    const off = this.xf - this.neutral;
+    const range = (off >= 0 ? this.rangeToe : this.rangeHeel) || fallback;
+    const gain = t.sens / range;
+    let n = off * gain + (t.tilt * tilt) / TILT_FULL;
+    this.raw = clamp(n, -1.5, 1.5);
+
+    // Riding near enough straight: let the rest position follow the rider, slowly.
+    if (t.recentre > 0 && Math.abs(n) < 0.2) {
+      this.neutral = clamp(this.neutral + off * Math.min(1, dt / t.recentre), -0.1, 0.1);
+    }
+
+    // Anticipation: where the lean will be a moment from now.
+    n += clamp(speed * gain * t.lead, -0.35, 0.35);
+
+    const a = Math.abs(n);
+    // Soft dead zone: nothing near the centre, the full lean beyond it, no step in between.
+    const d = t.dead;
+    const s = d > 1e-4 ? a / d : Infinity;
+    const live = Math.min(1, s === Infinity ? a : (a * s * s) / (1 + s * s));
+    const shaped = live * (1 - t.expo) + live * live * live * t.expo;
+    this.value = Math.sign(n) * shaped;
+    return this.value;
+  }
+}
+
+function alpha(cutoffHz: number, dt: number): number {
+  const tau = 1 / (2 * Math.PI * cutoffHz);
+  return dt / (dt + tau);
+}

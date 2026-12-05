@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { HoloHud } from '../render/HoloHud';
 import { BodyInput } from './BodyInput';
+import { EdgeHaptics } from './Haptics';
 import { Panel } from './Panel';
 import type { QualityProfile } from './QualityProfile';
 import { SafetyMonitor } from './Safety';
-import { StanceCalibrator, stanceAxes, wrapAngle, yawOf, type StanceSide } from './Stance';
+import { StanceCalibrator, stanceAxes, toStance, wrapAngle, yawOf, type StanceSide } from './Stance';
 import { XRRig } from './XRRig';
 import { XRSessionManager } from './XRSessionManager';
 
@@ -30,6 +31,10 @@ export class XRMode {
   readonly manager: XRSessionManager;
   readonly input = new BodyInput();
   readonly safety = new SafetyMonitor();
+  /** The edge and the slip, felt through the controllers. */
+  readonly haptics = new EdgeHaptics();
+  private stickHeld = 0;
+  private readonly leanP = { x: 0, y: 0, z: 0 };
   readonly rig: XRRig;
   private readonly calibrator = new StanceCalibrator();
   private readonly panel = new Panel();
@@ -85,6 +90,7 @@ export class XRMode {
     this.hud = hud;
     this.rig.dolly.add(this.panel.mesh, this.diagPanel.mesh);
     this.diagPanel.mesh.renderOrder = 49;
+    if (typeof window !== 'undefined') (window as unknown as { __tune: unknown }).__tune = this.input.tune;
   }
 
   get active(): boolean {
@@ -127,7 +133,7 @@ export class XRMode {
   }
 
   /** Call every XR frame before the game loop advances. */
-  frame(frame: XRFrame, dt: number, travelYaw = this.input.stance.toeYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10): void {
+  frame(frame: XRFrame, dt: number, travelYaw = this.input.stance.toeYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10, grounded = true): void {
     this.fpsFrames++;
     this.fpsTime += dt;
     this.fpsWorst = Math.max(this.fpsWorst, dt);
@@ -149,7 +155,7 @@ export class XRMode {
       this.holdFrames++;
       if (body.hips) this.hipFrames++;
       const st = this.calibrator.push(dt, h.x, h.y, h.z, h.fx, h.fz, this.side, body.hips?.y);
-      this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, `Sit (or stand) with your ${this.side === 'regular' ? 'LEFT' : 'RIGHT'} hand out in front.\nLook straight down the line you want to ride.\nHold still.`, this.calibrator.progress);
+      this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, `Sit (or stand) relaxed and upright: this is your neutral position.\nLook straight down the line you want to ride.\nHold still.`, this.calibrator.progress);
       if (st) {
         // Decide once which signal steers: tracked hips if the headset really delivered them during
         // the hold, otherwise head and hands. Never switched mid-run (the two read differently).
@@ -166,15 +172,21 @@ export class XRMode {
         this.input.stance = st;
         this.countdown = 3;
         this.phase = 'countdown';
-        this.panel.show('Starting in 3', 'After the countdown, look toward the line you want to ride.');
+        // The countdown doubles as the reach measurement: how far this rider leans to each side.
+        this.input.lean.reset();
+        this.input.lean.beginRange();
+        this.panel.show('Starting in 3', LEAN_HINT);
       }
       return;
     }
     if (this.phase === 'countdown') {
       this.countdown = Math.max(0, this.countdown - dt);
       if (this.countdown > 0) {
-        this.panel.show(`Starting in ${Math.ceil(this.countdown)}`, 'Look toward the line you want to ride.');
+        const p = toStance(this.input.stance, h.x, h.y, h.z, this.leanP);
+        this.input.lean.observe(p.x);
+        this.panel.show(`Starting in ${Math.ceil(this.countdown)}`, LEAN_HINT, 1 - this.countdown / 3);
       } else {
+        this.input.lean.endRange();
         // The calibrated stance is sideways to the board. Record the actual local travel heading
         // after the countdown so neutral gaze never starts with a permanent edge command.
         this.input.calibrateSteering(travelYaw - this.rig.dolly.rotation.y);
@@ -191,6 +203,8 @@ export class XRMode {
       // Head pose is in the XR room frame; transform the game's world heading back through the
       // player-space dolly before comparing the two directions.
       this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign, slip, lateralSpeed, boardYaw - this.rig.dolly.rotation.y, speed, this.rig.dolly.rotation.y);
+      const live = !this.paused && !this.result && !this.holding;
+      this.haptics.update(dt, this.manager.current, live ? this.input.latest.edge : 0, speed, slip, live && grounded, this.input.tune.v.rumble);
       const s = this.safety.update(this.input.mapper.status.drift, this.input.jumping, h, this.manager.boundary, this.input.seated);
       if (s.level === 'pause') { this.paused = true; this.okTimer = 0; }
       else if (this.paused) { this.okTimer += dt; if (this.okTimer > 1) this.paused = false; }
@@ -198,7 +212,9 @@ export class XRMode {
       else if (this.result) this.updateResult(dt, h.y, body.left, body.right);
       else if (this.holding) {
         const lead = this.input.stance.side === 'regular' ? 'LEFT' : 'RIGHT';
-        this.panel.show('Ready to drop in', `Lean onto your ${lead} foot to start.\nTurn head and shoulders to guide a carve;\nlean toes or heels to deepen it. Crouch + stand to ollie.`);
+        this.panel.show('Ready to drop in', this.input.seated
+          ? 'Lean forward to start.\nLean left or right to carve; look where you want to end up.\nDuck and come up fast to ollie.'
+          : `Lean onto your ${lead} foot to start.\nLean toes or heels to carve; look where you want to end up.\nCrouch + stand to ollie.`);
       } else this.panel.hide();
     }
   }
@@ -233,7 +249,21 @@ export class XRMode {
     } else if (this.diagGesture > 0) this.diagGesture = 0;
     else this.diagGesture = Math.min(0, this.diagGesture + dt);
 
-    if (!this.diag) { this.diagPanel.hide(); return; }
+    if (!this.diag) { this.diagPanel.hide(); this.stickHeld = 0; return; }
+    // Tuning in the headset: thumbstick up/down picks a value, left/right changes it (with repeat).
+    const st = this.manager.status;
+    const sx = Math.abs(st.stickX) > 0.6 ? Math.sign(st.stickX) : 0;
+    const sy = Math.abs(st.stickY) > 0.6 ? Math.sign(st.stickY) : 0;
+    if (sx === 0 && sy === 0) this.stickHeld = 0;
+    else {
+      if (this.stickHeld === 0 || this.stickHeld > 0.45) {
+        if (sy !== 0 && Math.abs(st.stickY) >= Math.abs(st.stickX)) this.input.tune.nudge(sy, 0);
+        else this.input.tune.nudge(0, sx);
+        this.diagAcc = 1;
+        if (this.stickHeld > 0.45) this.stickHeld = 0.33; // repeat about 8 times a second
+      }
+      this.stickHeld += dt;
+    }
     // Down and to the left of where the rider looks, so it never covers the line ahead.
     this.diagTarget.set(h.x + h.fx * 1.1 - rx * 0.55, h.y - 0.45, h.z + h.fz * 1.1 - rz * 0.55);
     this.diagPanel.mesh.position.lerp(this.diagTarget, Math.min(1, dt * 3));
@@ -259,7 +289,9 @@ export class XRMode {
       `granted: body ${st.bodyTracking ? 'yes' : 'no'}  hands ${st.handTracking ? 'yes' : 'no'}  input ${st.inputKind}`,
       `stance ${s.side}  head ${s.headHeight.toFixed(2)}  hips ${s.hipHeight.toFixed(2)}  yaw ${Math.round((s.toeYaw * 180) / Math.PI)}`,
       `edge ${f(inp.latest.edge)}  fore ${f(inp.latest.foreAft)}  crouch ${inp.latest.compression.toFixed(2)}`,
-      `gaze carve ${f(inp.headSteerAmount)}  (body lean adds edge)`,
+      `lean ${f(inp.leanAmount)} (raw ${f(inp.lean.raw)})  gaze ${f(inp.headSteerAmount)}  ${inp.rideSign < 0 ? 'SWITCH' : 'nose first'}`,
+      `reach toe ${inp.lean.rangeToe ? inp.lean.rangeToe.toFixed(2) : 'default'}  heel ${inp.lean.rangeHeel ? inp.lean.rangeHeel.toFixed(2) : 'default'}  centre ${f(inp.lean.neutral)} m`,
+      `${inp.tune.line()}  [stick]`,
       `${inp.seated ? 'SEATED' : 'standing'}  drift ${m.drift.toFixed(2)} m  rise ${f(m.rise)} m  safety ${this.safety.state.level}${st.bounded ? '  guardian' : ''}`,
       `assist ${inp.assist.toFixed(2)}  ${this.profile.name}`,
       `both triggers ${st.bothTriggersHeld ? 'held: free look + edge grab' : 'released'}`,
@@ -270,6 +302,8 @@ export class XRMode {
 
   private readonly headWorld = new THREE.Vector3();
 }
+
+const LEAN_HINT = 'Now lean left and right as far as feels good.\nThen sit centred and look down your line.';
 
 /** ?seated=1 / ?seated=0 overrides the sitting detection (eye height under 1.35 m at calibration). */
 const SEATED = typeof location === 'undefined' ? null : (() => { const v = new URLSearchParams(location.search).get('seated'); return v === null ? null : v !== '0'; })();

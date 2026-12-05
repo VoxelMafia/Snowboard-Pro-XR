@@ -1,0 +1,104 @@
+/**
+ * Every number that decides how the body steers the board in the headset, in one place, so a first
+ * session on a real Quest can set them without touching code:
+ *   - in the headset: open diagnostics (grip squeeze), then thumbstick up/down picks a value and
+ *     left/right changes it; the change applies at once and is remembered on that device;
+ *   - on the page: ?t_<key>=<value> (e.g. ?t_dead=0.1&t_gaze=0.5), or window.__tune.set('dead', 0.1);
+ *   - ?t_reset drops everything remembered and goes back to the defaults below.
+ */
+export interface TuneDef { key: string; label: string; def: number; min: number; max: number; step: number }
+
+export const TUNE_DEFS = [
+  { key: 'sens', label: 'lean sensitivity', def: 1, min: 0.5, max: 2, step: 0.05 },
+  { key: 'dead', label: 'dead zone', def: 0.07, min: 0, max: 0.25, step: 0.01 },
+  { key: 'expo', label: 'fine control (expo)', def: 0.45, min: 0, max: 0.9, step: 0.05 },
+  { key: 'lead', label: 'lean anticipation s', def: 0.07, min: 0, max: 0.2, step: 0.01 },
+  { key: 'smooth', label: 'lean filter Hz', def: 6, min: 1.5, max: 20, step: 0.5 },
+  { key: 'tilt', label: 'head tilt share', def: 0.25, min: 0, max: 1, step: 0.05 },
+  { key: 'recentre', label: 'auto centre s (0 off)', def: 8, min: 0, max: 30, step: 1 },
+  { key: 'gaze', label: 'gaze pull strength', def: 0.7, min: 0, max: 1, step: 0.05 },
+  { key: 'free', label: 'free look deg', def: 20, min: 5, max: 60, step: 1 },
+  { key: 'full', label: 'gaze full turn deg', def: 40, min: 15, max: 90, step: 1 },
+  { key: 'crouch', label: 'seated full crouch m', def: 0.14, min: 0.05, max: 0.35, step: 0.01 },
+  { key: 'pop', label: 'seated pop speed m/s', def: 0.45, min: 0.2, max: 1.5, step: 0.05 },
+  { key: 'rumble', label: 'controller rumble', def: 1, min: 0, max: 2, step: 0.1 },
+] as const satisfies readonly TuneDef[];
+
+export type TuneKey = (typeof TUNE_DEFS)[number]['key'];
+const STORE = 'sbxr.tune.v1';
+
+export class Tuning {
+  /** Current values by key (plain numbers: read every frame). */
+  readonly v = {} as Record<TuneKey, number>;
+  /** Index of the value the thumbstick is on. */
+  selected = 0;
+
+  constructor(search = typeof location !== 'undefined' ? location.search : '') {
+    for (const d of TUNE_DEFS) this.v[d.key] = d.def;
+    const q = new URLSearchParams(search);
+    if (q.has('t_reset')) this.forget();
+    else this.restore();
+    for (const d of TUNE_DEFS) {
+      const p = q.get(`t_${d.key}`);
+      if (p !== null && p !== '' && Number.isFinite(Number(p))) this.v[d.key] = clamp(Number(p), d.min, d.max);
+    }
+  }
+
+  get defs(): readonly TuneDef[] { return TUNE_DEFS; }
+
+  set(key: TuneKey, value: number): number {
+    const d = TUNE_DEFS.find((x) => x.key === key);
+    if (!d || !Number.isFinite(value)) return NaN;
+    this.v[key] = clamp(Math.round(value / d.step) * d.step, d.min, d.max);
+    this.save();
+    return this.v[key];
+  }
+
+  /** Thumbstick: move the selection by `dSel` rows and the selected value by `dVal` steps. */
+  nudge(dSel: number, dVal: number): void {
+    const n = TUNE_DEFS.length;
+    this.selected = (((this.selected + dSel) % n) + n) % n;
+    const d = TUNE_DEFS[this.selected]!;
+    if (dVal !== 0) this.set(d.key, this.v[d.key] + dVal * d.step);
+  }
+
+  /** One line for the diagnostics panel: the selected value and how to change it. */
+  line(): string {
+    const d = TUNE_DEFS[this.selected]!;
+    const changed = Math.abs(this.v[d.key] - d.def) > 1e-9 ? `  (default ${fmt(d.def)})` : '';
+    return `tune ${this.selected + 1}/${TUNE_DEFS.length}: ${d.label} = ${fmt(this.v[d.key])}${changed}`;
+  }
+
+  /** Everything that differs from the defaults, as a URL query to note down or share. */
+  query(): string {
+    return TUNE_DEFS.filter((d) => Math.abs(this.v[d.key] - d.def) > 1e-9).map((d) => `t_${d.key}=${fmt(this.v[d.key])}`).join('&');
+  }
+
+  reset(): void {
+    for (const d of TUNE_DEFS) this.v[d.key] = d.def;
+    this.forget();
+  }
+
+  private save(): void {
+    try { localStorage.setItem(STORE, JSON.stringify(this.v)); } catch { /* private mode or no storage: values last for the session */ }
+  }
+
+  private restore(): void {
+    try {
+      const raw = localStorage.getItem(STORE);
+      if (!raw) return;
+      const o = JSON.parse(raw) as Record<string, unknown>;
+      for (const d of TUNE_DEFS) {
+        const x = o[d.key];
+        if (typeof x === 'number' && Number.isFinite(x)) this.v[d.key] = clamp(x, d.min, d.max);
+      }
+    } catch { /* nothing remembered */ }
+  }
+
+  private forget(): void {
+    try { localStorage.removeItem(STORE); } catch { /* nothing to forget */ }
+  }
+}
+
+const clamp = (x: number, lo: number, hi: number): number => (x < lo ? lo : x > hi ? hi : x);
+const fmt = (x: number): string => String(Math.round(x * 1000) / 1000);

@@ -1,0 +1,265 @@
+import { Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { createInput } from '../src/physics/Biomechanics';
+import { SnowboardPhysics } from '../src/physics/SnowboardPhysics';
+import type { SurfaceType } from '../src/physics/SurfaceModel';
+import { BodyInput } from '../src/vr/BodyInput';
+import { Comfort } from '../src/vr/Comfort';
+import { EdgeHaptics } from '../src/vr/Haptics';
+import { LeanSteer } from '../src/vr/LeanSteer';
+import { defaultStance, wrapAngle, yawOf } from '../src/vr/Stance';
+import { Tuning } from '../src/vr/Tuning';
+import { InclinedPlane } from './helpers';
+
+const DEG = Math.PI / 180;
+const toe = new Vector3();
+
+/**
+ * A seated rider in the headset on a real slope model. The room follows the line of travel the way
+ * the game does it (comfort-smoothed), the head sits `lean(t)` metres to the right of centre
+ * (looking straight ahead in the room unless `look(t)` turns it), sampled at 90 Hz against the
+ * 120 Hz physics.
+ */
+function ride(o: { surface?: SurfaceType; speed: number; seconds: number; lean: (t: number) => number; look?: (t: number) => number; duck?: (t: number) => number; switch?: boolean; pitch?: number }) {
+  const physics = new SnowboardPhysics(new InclinedPlane(o.pitch ?? 16, o.surface ?? 'groomer'));
+  physics.reset(0, 0, 0, o.switch ? 1 : -1, 0);
+  physics.state.velocity.set(0, 0, -o.speed);
+  const body = new BodyInput();
+  body.tune.reset();
+  // Calibrated looking down -Z: nose -Z, toes +X (regular), sitting with the eyes at 1.2 m.
+  body.stance = { ...defaultStance(), toeYaw: -Math.PI / 2, headHeight: 1.2, hipHeight: 1.2 * 0.53 };
+  body.seated = true;
+  body.body.head.y = 1.2;
+  const comfort = new Comfort();
+  comfort.reset(0);
+  body.calibrateSteering(0);
+  const input = createInput();
+  const dt = 1 / 120;
+  const log: { t: number; yaw: number; edge: number; rate: number; air: boolean }[] = [];
+  let prevYaw = 0, maxSlip = 0, pops = 0, airTime = 0;
+  for (let i = 0; i < o.seconds * 120 && !physics.state.crashed; i++) {
+    const t = i * dt;
+    const s = physics.state;
+    const fs = s.velocity.dot(s.forward) < 0 ? -1 : 1;
+    const dir = physics.speed > 0.5 ? s.velocity : s.forward;
+    const travel = yawOf(dir.x, dir.z);
+    comfort.update(dt, travel, physics.speed);
+    const room = comfort.yaw; // nose axis is yaw 0 in the room
+    physics.toeDirection(toe);
+    if (i % 4 !== 3) {
+      // Room right is +X: the toe side for this regular rider.
+      body.body.head.x = o.lean(t);
+      body.body.head.y = 1.2 - (o.duck?.(t) ?? 0);
+      const look = o.look?.(t) ?? 0;
+      body.body.head.fx = -Math.sin(look);
+      body.body.head.fz = -Math.cos(look);
+      body.onFrame(1 / 90, travel - room, fs, s.grounded ? physics.lastSlip : 0, s.velocity.dot(toe), yawOf(s.forward.x * fs, s.forward.z * fs) - room, physics.speed, room);
+    }
+    body.sample(dt, input);
+    if (input.pop > 0) pops++;
+    physics.step(input, dt);
+    if (!physics.state.grounded) airTime += dt;
+    const yaw = yawOf(physics.state.velocity.x, physics.state.velocity.z);
+    log.push({ t, yaw, edge: input.edge, rate: wrapAngle(yaw - prevYaw) / dt, air: !physics.state.grounded });
+    prevYaw = yaw;
+    maxSlip = Math.max(maxSlip, physics.lastSlip / DEG);
+  }
+  const at = (t: number) => log[Math.min(log.length - 1, Math.round(t * 120))]!;
+  /** Mean turn rate over a window, deg/s: + = turning left, - = turning right. */
+  const turn = (t0: number, t1: number) => (wrapAngle(at(t1).yaw - at(t0).yaw) / (t1 - t0)) / DEG;
+  return { physics, body, log, at, turn, maxSlip, pops, airTime, crashed: physics.state.crashReason };
+}
+
+describe('lean steering maths', () => {
+  it('sitting centred, or nearly, holds a straight line; the response grows with the lean', () => {
+    const tune = new Tuning('');
+    const steady = (x: number) => { const l = new LeanSteer(); let v = 0; for (let i = 0; i < 90; i++) v = l.update(1 / 90, x, 0, tune, true); return v; };
+    expect(steady(0)).toBe(0);
+    expect(Math.abs(steady(0.005))).toBeLessThan(0.01); // half a centimetre off centre: nothing
+    const quarter = steady(0.04), half = steady(0.08), full = steady(0.16);
+    expect(quarter).toBeGreaterThan(0.05);
+    expect(quarter).toBeLessThan(0.2); // fine control near the centre
+    expect(half).toBeGreaterThan(quarter * 2); // more than proportional
+    expect(full).toBeGreaterThan(0.95);
+    expect(steady(-0.16)).toBeCloseTo(-full, 6);
+  });
+
+  it('measures the reach to each side, so a small rider and a big rider get the same control', () => {
+    const tune = new Tuning('');
+    const rider = (reach: number) => {
+      const l = new LeanSteer();
+      l.beginRange();
+      for (let i = 0; i <= 60; i++) l.observe(Math.sin((i / 60) * 2 * Math.PI) * reach);
+      expect(l.endRange()).toBe(true);
+      let v = 0;
+      for (let i = 0; i < 90; i++) v = l.update(1 / 90, reach * 0.5, 0, tune, true);
+      return { v, l };
+    };
+    const small = rider(0.1), big = rider(0.3);
+    expect(small.v).toBeCloseTo(big.v, 2);
+    expect(big.l.rangeToe).toBeCloseTo(0.3 * 0.85, 3);
+    // Nobody leaned: the defaults stay.
+    const l = new LeanSteer();
+    l.beginRange();
+    for (let i = 0; i < 60; i++) l.observe(0.01);
+    expect(l.endRange()).toBe(false);
+  });
+
+  it('a quick lean bites early (anticipation), and a shifted seat re-centres by itself', () => {
+    const tune = new Tuning('');
+    const l = new LeanSteer();
+    for (let i = 0; i < 30; i++) l.update(1 / 90, 0, 0, tune, true);
+    // Head moves 12 cm in 0.15 s.
+    let v = 0;
+    for (let i = 1; i <= 7; i++) v = l.update(1 / 90, (0.12 * i) / 13.5, 0, tune, true);
+    expect(v).toBeGreaterThan(0.25); // halfway through the movement the edge is already clearly set
+    const m = new LeanSteer();
+    for (let i = 0; i < 90 * 40; i++) m.update(1 / 90, 0.025, 0, tune, true);
+    expect(m.neutral).toBeGreaterThan(0.02);
+    expect(Math.abs(m.value)).toBeLessThan(0.01);
+  });
+
+  it('tuning: URL overrides, clamping, stick nudges and a shareable query', () => {
+    const t = new Tuning('?t_dead=0.12&t_gaze=5');
+    expect(t.v.dead).toBe(0.12);
+    expect(t.v.gaze).toBe(1); // clamped
+    t.selected = 0;
+    t.nudge(0, 2);
+    expect(t.v.sens).toBeCloseTo(1.1, 6);
+    t.nudge(-1, 0);
+    expect(t.line()).toMatch(/rumble/);
+    expect(t.query()).toMatch(/t_sens=1\.1/);
+  });
+});
+
+describe('lean steering on snow', () => {
+  for (const surface of ['groomer', 'powder'] as const) {
+    for (const speed of [5, 10, 16, 22]) {
+      it(`${surface} ${speed} m/s: lean right turns right, lean left turns left, centred runs straight`, () => {
+        const straight = ride({ surface, speed, seconds: 3, lean: () => 0.004 });
+        expect(straight.crashed).toBeNull();
+        expect(Math.abs(wrapAngle(straight.at(3).yaw)) / DEG).toBeLessThan(2);
+        const right = ride({ surface, speed, seconds: 2, lean: (t) => (t > 0.3 ? 0.09 : 0) });
+        const left = ride({ surface, speed, seconds: 2, lean: (t) => (t > 0.3 ? -0.09 : 0) });
+        console.info(`lean ${surface} v=${speed}: right ${right.turn(0.5, 1.8).toFixed(0)} deg/s  left ${left.turn(0.5, 1.8).toFixed(0)} deg/s ${right.crashed ?? ''} ${left.crashed ?? ''}`);
+        expect(right.crashed).toBeNull();
+        expect(left.crashed).toBeNull();
+        expect(right.turn(0.5, 1.8)).toBeLessThan(-4);
+        expect(left.turn(0.5, 1.8)).toBeGreaterThan(4);
+      });
+
+      it(`${surface} ${speed} m/s: quick edge changes follow the body without a crash`, () => {
+        // Edge to edge every 0.8 s, each change made in 0.2 s.
+        const period = 1.6;
+        const lean = (t: number) => {
+          const ph = ((t + period / 4) % period) / period; // starts centred, going right
+          const tri = ph < 0.5 ? ph * 4 - 1 : 3 - ph * 4; // -1..1 triangle
+          return 0.12 * Math.max(-1, Math.min(1, tri * 4));
+        };
+        const r = ride({ surface, speed, seconds: 6.4, lean });
+        const rates = [1, 2, 3, 4, 5, 6].map((k) => r.turn(k * 0.8 + 0.05, k * 0.8 + 0.75));
+        console.info(`quick ${surface} v=${speed}: ${rates.map((x) => x.toFixed(0)).join(' ')} maxSlip=${r.maxSlip.toFixed(0)} ${r.crashed ?? ''}`);
+        expect(r.crashed).toBeNull();
+        // Each half-period turns the way the body leans (left, right, left ...).
+        rates.forEach((x, k) => expect(x * (k % 2 === 0 ? 1 : -1)).toBeGreaterThan(3));
+      });
+    }
+  }
+
+  it('the edge answers a lean within a tenth of a second', () => {
+    const r = ride({ speed: 14, seconds: 1.2, lean: (t) => (t < 0.5 ? 0 : Math.min(0.12, (t - 0.5) * 0.8)) });
+    // 0.1 s into the lean the head has moved 8 cm of 16: the command is well on its way.
+    expect(r.at(0.6).edge).toBeGreaterThan(0.3);
+    expect(r.at(0.5).edge).toBe(0);
+  });
+
+  for (const speed of [8, 14, 20]) {
+    it(`${speed} m/s: a long carve holds its edge and keeps turning, head still`, () => {
+      const r = ride({ speed, seconds: 4, lean: (t) => (t > 0.3 ? -0.1 : 0) });
+      console.info(`carve v=${speed}: ${r.turn(0.6, 2).toFixed(0)} then ${r.turn(2, 3.8).toFixed(0)} deg/s, edge ${r.at(1).edge.toFixed(2)} -> ${r.at(3.5).edge.toFixed(2)} ${r.crashed ?? ''}`);
+      expect(r.crashed).toBeNull();
+      expect(r.turn(0.6, 2)).toBeGreaterThan(5);
+      // The room lags the board through the turn; that lag must never steer back against the lean.
+      expect(r.at(3.5).edge).toBeLessThan(-0.3);
+      expect(Math.abs(r.at(3.5).edge - r.at(1.5).edge)).toBeLessThan(0.15);
+    });
+
+    it(`${speed} m/s: a slash (full lean thrown in at once) turns hard and can be ridden out`, () => {
+      const r = ride({ surface: 'powder', speed, seconds: 3, lean: (t) => (t > 0.3 && t < 1.1 ? 0.2 : 0) });
+      console.info(`slash v=${speed}: ${r.turn(0.4, 1.1).toFixed(0)} deg/s maxSlip=${r.maxSlip.toFixed(0)} ${r.crashed ?? ''}`);
+      expect(r.crashed).toBeNull();
+      expect(r.turn(0.4, 1.1)).toBeLessThan(-12);
+    });
+
+    it(`${speed} m/s switch: leaning right still turns right`, () => {
+      const r = ride({ speed, seconds: 2.5, switch: true, lean: (t) => (t > 0.6 ? 0.09 : 0) });
+      const l = ride({ speed, seconds: 2.5, switch: true, lean: (t) => (t > 0.6 ? -0.09 : 0) });
+      console.info(`switch v=${speed}: right ${r.turn(0.9, 2.3).toFixed(0)} left ${l.turn(0.9, 2.3).toFixed(0)} ${r.crashed ?? ''} ${l.crashed ?? ''}`);
+      expect(r.crashed).toBeNull();
+      expect(l.crashed).toBeNull();
+      expect(r.body.rideSign).toBe(-1);
+      expect(r.turn(0.9, 2.3)).toBeLessThan(-4);
+      expect(l.turn(0.9, 2.3)).toBeGreaterThan(4);
+    });
+  }
+
+  it('looking into the turn helps it along; looking the other way never fights the lean', () => {
+    const lean = (t: number) => (t > 0.3 ? 0.07 : 0);
+    const plain = ride({ speed: 14, seconds: 2.5, lean });
+    const into = ride({ speed: 14, seconds: 2.5, lean, look: (t) => (t > 0.3 ? -50 * DEG : 0) });
+    const away = ride({ speed: 14, seconds: 2.5, lean, look: (t) => (t > 0.3 ? 50 * DEG : 0) });
+    console.info(`look: plain ${plain.turn(0.5, 2.3).toFixed(0)} into ${into.turn(0.5, 2.3).toFixed(0)} away ${away.turn(0.5, 2.3).toFixed(0)}`);
+    expect(into.turn(0.5, 2.3)).toBeLessThan(plain.turn(0.5, 2.3)); // the lean already carries the turn; the gaze adds a little
+    expect(away.turn(0.5, 2.3)).toBeLessThan(plain.turn(0.5, 2.3) * 0.7); // still a right turn of about the same size
+    for (const r of [plain, into, away]) expect(r.crashed).toBeNull();
+  });
+
+  it('looking around inside the cone while sitting centred does not turn the board', () => {
+    const r = ride({ speed: 14, seconds: 3, lean: () => 0, look: (t) => Math.sin(t * 3) * 18 * DEG });
+    expect(Math.abs(wrapAngle(r.at(3).yaw)) / DEG).toBeLessThan(2);
+  });
+
+  it('seated ollie: duck the head, come up fast, and the board leaves the snow once', () => {
+    // Duck 10 cm, hold, come up in 0.15 s.
+    const duck = (t: number) => (t < 1 ? 0 : t < 1.3 ? ((t - 1) / 0.3) * 0.1 : t < 1.8 ? 0.1 : Math.max(0, 0.1 - ((t - 1.8) / 0.15) * 0.1));
+    const r = ride({ speed: 12, seconds: 3.5, lean: () => 0, duck });
+    console.info(`seated ollie: pops=${r.pops} air=${r.airTime.toFixed(2)}s`);
+    expect(r.crashed).toBeNull();
+    expect(r.pops).toBe(1);
+    expect(r.airTime).toBeGreaterThan(0.15);
+    // Looking down at the board (a slow nod) is not an ollie.
+    const nod = ride({ speed: 12, seconds: 3, lean: () => 0, duck: (t) => 0.03 * (1 - Math.cos(t * 2)) });
+    expect(nod.pops).toBe(0);
+  });
+});
+
+describe('edge haptics', () => {
+  const session = () => {
+    const pulses: number[] = [];
+    const s = { inputSources: [{ gamepad: { hapticActuators: [{ pulse: (v: number) => { pulses.push(v); return Promise.resolve(true); } }] } }] } as unknown as XRSession;
+    return { s, pulses };
+  };
+  const run = (edge: number, speed: number, slip: number, grounded = true, gain = 1) => {
+    const { s, pulses } = session();
+    const h = new EdgeHaptics();
+    for (let i = 0; i < 90; i++) h.update(1 / 90, s, edge, speed, slip, grounded, gain);
+    return { h, pulses };
+  };
+
+  it('rumbles harder as the edge digs in, not at all riding flat, in the air or switched off', () => {
+    const light = run(0.3, 14, 0), hard = run(1, 14, 0);
+    expect(light.pulses.length).toBeGreaterThan(20);
+    expect(hard.h.strength).toBeGreaterThan(light.h.strength * 2);
+    expect(run(0.05, 14, 0).pulses.length).toBe(0);
+    expect(run(1, 14, 0, false).pulses.length).toBe(0);
+    expect(run(1, 14, 0, true, 0).pulses.length).toBe(0);
+    expect(run(1, 0.5, 0).pulses.length).toBe(0); // standing
+  });
+
+  it('ticks sharply when the board starts to slip', () => {
+    const r = run(0.5, 12, 22 * DEG);
+    expect(r.h.slipping).toBe(true);
+    expect(Math.max(...r.pulses)).toBeGreaterThan(0.7);
+    expect(run(0.5, 12, 6 * DEG).h.slipping).toBe(false);
+  });
+});
