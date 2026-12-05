@@ -224,7 +224,7 @@ export class XRRig {
     const glove = this.body.gloves[i];
     if (!glove.visible) { this.fingers.hide(i); return; }
     if (p && st.joints && st.rest <= 0) {
-      this.fingers.track(i, st.joints, this.shift.set(glove.position.x - placed.x, glove.position.y - placed.y, glove.position.z - placed.z));
+      this.fingers.track(i, st.joints, glove.quaternion, this.shift.set(glove.position.x - placed.x, glove.position.y - placed.y, glove.position.z - placed.z));
     } else {
       // Round a controller the fingers are closed on the grip; a resting hand is loosely open.
       const held = st.kind === 'controller' ? 0.72 : 0.3;
