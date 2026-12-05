@@ -4,6 +4,7 @@ import { EventBus } from './core/EventBus';
 import { GameLoop } from './core/GameLoop';
 import { Telemetry } from './debug/Telemetry';
 import { Autopilot } from './input/Autopilot';
+import { AutoPop } from './input/AutoPop';
 import { DesktopController } from './input/DesktopController';
 import { VirtualTestDriver } from './input/VirtualTestDriver';
 import type { InputSource } from './input/InputSource';
@@ -44,6 +45,9 @@ const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
 const autopilotMode = params.has('autopilot');
 const virtualDriverMode = params.has('virtualDriver');
+// Automatic jump on ledges, cliff lips and kicker take-offs (?autojump=0 turns it off; scripted drivers ride without it).
+const autoPop = new AutoPop();
+autoPop.enabled = params.get('autojump') !== '0' && !autopilotMode && !virtualDriverMode;
 /** Render budget: ?quality=quest previews the standalone-headset profile on desktop. */
 const quality = pickQuality(params.get('quality'), true);
 /** The dream run that opens a visit: ?dream=1 forces it, ?dream=0 turns it off. */
@@ -360,6 +364,7 @@ const loop = new GameLoop({
         desktop.setGaze(st.holding ? null : gazeFrame);
       } else desktop.setGaze(null);
       source.sample(dt, input);
+      autoPop.apply(dt, physics.state, terrain, input);
     }
     physics.step(input, dt);
     if (!physics.state.holding) desktop.setDropIn(false);
