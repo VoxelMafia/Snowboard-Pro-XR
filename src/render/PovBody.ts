@@ -6,6 +6,8 @@ import { fabric } from './Fabric';
 export interface PovHand {
   x: number; y: number; z: number;
   orientation?: { x: number; y: number; z: number; w: number } | null;
+  /** Share of this hand's distance from the shoulder the glove is drawn at (default: the body's reachScale). */
+  reach?: number;
 }
 
 /**
@@ -134,6 +136,13 @@ export class PovBody {
    */
   armReach = 0;
   measureArms = false;
+  /**
+   * How far from its shoulder a glove is drawn, against where the tracked hand really is. A real
+   * arm is longer than the drawn one looks good at from the rider's own eyes, and a drawn hand
+   * held at the real one's full reach pulls the sleeve out into a pole. Under 1 the gloves sit a
+   * little nearer the body, so the arms stay bent and short; nobody feels the few centimetres.
+   */
+  reachScale = 1;
   /** 0 = elbows hang down (the posed desktop arms); 1 = carried out to the side, the way a rider holds them with the hands up. */
   elbowOut = 0;
   private skin: PovSkin | null = null;
@@ -301,6 +310,8 @@ export class PovBody {
     this.b.copy(this.neck).addScaledVector(this.axis, side * SHOULDER_HALF * ks).addScaledVector(up, -0.07 * ks);
     // The one-piece jacket carries its shoulders lower, on its own sloping shoulder line.
     this.skin?.shoulder(side, this.b);
+    const reach = hand.reach ?? this.reachScale;
+    if (reach !== 1) glove.position.sub(this.b).multiplyScalar(reach).add(this.b);
     // The rider's real reach: the furthest a hand has been from its shoulder (eased in, so one
     // tracking glitch cannot stretch the arms).
     const ARM = UPPER + FORE;

@@ -103,6 +103,8 @@ export class XRRig {
   droneUp = 0.75;
   /** How far the elbows are carried out to the side (0 = hanging down, 1 = lifted level with the hands). */
   elbowOut = 0.3;
+  /** Gloves are drawn this share of the real hand's distance from the shoulder (see PovBody.reachScale); controllers only. */
+  reachScale = 0.85;
   /** Set when the rider holds both hands above the head (view toggle gesture); consumer clears it. */
   toggleRequested = false;
   private droneY = NaN;
@@ -267,6 +269,8 @@ export class XRRig {
     this.tmpQ.copy(st.q).slerp(this.restQ, w);
     const o = (out.orientation ??= { x: 0, y: 0, z: 0, w: 1 });
     o.x = this.tmpQ.x; o.y = this.tmpQ.y; o.z = this.tmpQ.z; o.w = this.tmpQ.w;
+    // A hand on a controller is drawn a little nearer the body; bare fingers stay exactly on the real ones.
+    out.reach = st.kind === 'controller' ? 1 + (this.reachScale - 1) * (1 - w) : 1;
     return out;
   }
 

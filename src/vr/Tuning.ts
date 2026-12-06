@@ -24,6 +24,7 @@ export const TUNE_DEFS = [
   { key: 'free', label: 'free look deg', def: 5, min: 0, max: 60, step: 1 },
   { key: 'full', label: 'look for a full turn deg', def: 34, min: 10, max: 90, step: 1 },
   { key: 'aim', label: 'view centre = line of travel', def: 1, min: 0, max: 1, step: 0.1 },
+  { key: 'boardOpen', label: 'board sits diagonal under you deg (0 = straight like skis)', def: 35, min: 0, max: 60, step: 1 },
   { key: 'look', label: 'head turn = straight deg (start)', def: 55, min: 20, max: 90, step: 1 },
   { key: 'lookAdapt', label: 'straight-ahead follows s (0 off)', def: 6, min: 0, max: 60, step: 1 },
   { key: 'shoulder', label: 'shoulder line share', def: 0.25, min: 0, max: 1, step: 0.05 },

@@ -338,6 +338,8 @@ bus.on('land', (e) => {
   if (xr.active) hapticPulse(renderer.xr.getSession(), Math.min(1, e.impactSpeed / 8), 60 + e.impactSpeed * 15);
 });
 
+let boardOpen = 0;
+const boardOpenQ = new THREE.Quaternion();
 const flowSignals = { crashed: false, settled: false, crashTime: 0, holding: false };
 const loop = new GameLoop({
   step: (dt) => {
@@ -465,6 +467,19 @@ function renderFrame(alpha: number): void {
   veil.update(xr.active ? 0 : flow.veil, flow.state === 'dream' && !xr.active);
   overlay.update(comfort.vignette, comfort.fade);
   rig.update(dt, renderPos, s.forward, gs.normal, travel, s.edgeAngle, input.compression, physics.chatter, !s.grounded && !s.rail, physics.speed);
+  // Headset, first person: the rider faces down the line, so a board drawn along it lies under
+  // them like a pair of skis. A snowboarder stands sideways: the drawn board (and the feet and
+  // legs that follow its bindings) is turned diagonal under the body, lead foot ahead, a little
+  // squarer to the line on the heel edge and a little more along it on the toe edge. The other
+  // way round when the tail leads. Only the picture turns: the ride and the snow it marks do not.
+  {
+    const open = xr.active && view === 'first' && !s.crashed ? xr.input.tune.v.boardOpen * (Math.PI / 180) : 0;
+    const lead = (xr.input.stance.side === 'regular' ? 1 : -1) * (s.velocity.dot(s.forward) < 0 ? -1 : 1);
+    const edge = s.grounded ? Math.max(-1, Math.min(1, s.edgeAngle / physics.cfg.maxEdgeAngle)) : 0;
+    const want = open > 0 ? lead * Math.max(0, open - edge * 0.2) : 0;
+    boardOpen += (want - boardOpen) * Math.min(1, dt * 5);
+    if (Math.abs(boardOpen) > 1e-4) rig.board.quaternion.multiply(boardOpenQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, boardOpen));
+  }
   rig.applyFlip(s.flipAngle);
   // Powder: the tail stays down in the snow and the nose surfs up over the surface.
   rig.applyPress((view === 'third' ? riderModel.press : 0) - plane);

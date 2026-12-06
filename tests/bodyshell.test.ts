@@ -146,7 +146,8 @@ describe('the headset body belongs to the rider, not to the board', () => {
       const chest = (rig as unknown as { chestV: THREE.Vector3 }).chestV;
       expect(chest.x * Math.sin(yaw) + chest.z * Math.cos(yaw), `chest at ${yaw}`).toBeGreaterThan(0.97);
       // Both gloves stay where the hands are: the turned jacket never has to push one out of itself.
-      expect(rig.leftGlove.position.distanceTo(v(body.left.x, body.left.y, body.left.z))).toBeLessThan(0.06);
+      // (drawn a little nearer the shoulder than the real hand: reachScale)
+      expect(rig.leftGlove.position.distanceTo(v(body.left.x, body.left.y, body.left.z))).toBeLessThan(0.12);
       // Sleeve length along the skin: no vertex of it further from the glove than a bent arm allows.
       const pos = shell.mesh.geometry.getAttribute('position');
       let far = 0;
