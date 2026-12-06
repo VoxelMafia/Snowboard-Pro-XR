@@ -120,6 +120,24 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   yawSlew: 14,
 };
 
+/**
+ * What the game itself rides on: the same board, with more room for error. Edges catch later and
+ * give longer to save them, landings may come down harder and more crossed-up, and the last moment
+ * of an air squares the board up more firmly. A run ends on a real mistake, not a small one.
+ */
+export const ARCADE_PHYSICS: PhysicsConfig = {
+  ...DEFAULT_PHYSICS,
+  catchLateralSpeed: 1.8,
+  catchGrace: 0.3,
+  // A big drop is the point of a freeride face: only a truly flat, hard slam ends the run.
+  bailImpact: 15,
+  stompImpact: 7,
+  bailMisalign: 50 * DEG,
+  flipLandTolerance: 52 * DEG,
+  landingAssistRate: 3.6,
+  landingAssistWindow: 0.4,
+};
+
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
 export function carveRadius(sidecutRadius: number, edgeAngle: number): number {
   return sidecutRadius * Math.cos(Math.abs(edgeAngle));

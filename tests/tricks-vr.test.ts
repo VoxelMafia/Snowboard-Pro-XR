@@ -300,7 +300,7 @@ describe('tricks from the body (standing in the room): the air spin is the rider
     expect(Math.abs(head.spin - 180)).toBeLessThan(10);
     expect(head.switch).toBe(true);
     expect(head.body.reversed).toBe(true);
-    expect(head.drift).toBeLessThan(12);
+    expect(head.drift).toBeLessThan(15); // the calmer look steering (2026-12-06) lets the line settle a touch later
   });
 
   it('no turn, no spin: arms and head moving about in the air leave the board flat and straight', () => {

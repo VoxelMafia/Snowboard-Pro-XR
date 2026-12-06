@@ -176,6 +176,21 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
         float rockCrevice = 0.0;
         float screeAmt = 0.0;
         float iceGlaze = smoothstep(0.78, 0.98, vRelief.y) * (1.0 - vPiste) * clamp(-vRelief.x * 0.45 + 0.45, 0.0, 1.0);
+        #ifndef SNOW_DETAIL
+        {
+          // The headset has no per-pixel snow relief, and a slope of one flat colour gives the eye
+          // nothing to read speed or steepness from. So the wind's work is painted into the colour:
+          // metre-wide ripples that stream past close by, and broad drifts that shape the face ahead.
+          float dq = length(cameraPosition - vSnowWorld);
+          vec2 wq = mat2(0.94, 0.34, -0.34, 0.94) * vSnowWorld.xz;
+          float ripple = snowNoise(wq * vec2(0.5, 1.8)) - 0.5;
+          float drift = snowNoise(vSnowWorld.xz * 0.12 + 4.3) - 0.5;
+          float shadeQ = ripple * 0.11 * (1.0 - smoothstep(22.0, 65.0, dq)) + drift * 0.10 * (1.0 - smoothstep(140.0, 420.0, dq));
+          shadeQ *= 1.0 - vPiste;
+          diffuseColor.rgb *= 0.9 + shadeQ * 5.0;
+          diffuseColor.b += max(-shadeQ, 0.0) * 0.5; // the hollows lean toward sky blue
+        }
+        #endif
 
         // Frost-shattered scree / talus grit below cliffs and along wind-stripped rocky ribs.
         if (vRock > 0.001 || vRelief.y > 0.72) {

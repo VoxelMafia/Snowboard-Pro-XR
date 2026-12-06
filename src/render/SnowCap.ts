@@ -5,8 +5,13 @@ import type * as THREE from 'three';
  * pillowy settled powder with an organic wind-drifted edge (smooth multi-scale 3D noise instead of
  * blocky cells) and a faint cool shadow along the snow lip. Works with instancing.
  */
-export function addSnowCap<T extends THREE.MeshStandardMaterial>(mat: T, threshold: number, key: string): T {
-  mat.customProgramCacheKey = () => `snowcap-v2-${key}-${threshold}`;
+/**
+ * dome: the snow line follows the rounded overall shape of the object (direction from its middle)
+ * as much as its facets, so a faceted boulder carries one soft pillow of snow instead of a few
+ * white triangles.
+ */
+export function addSnowCap<T extends THREE.MeshStandardMaterial>(mat: T, threshold: number, key: string, dome = false): T {
+  mat.customProgramCacheKey = () => `snowcap-v3-${key}-${threshold}-${dome}`;
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying float vCapUp;\nvarying vec3 vCapPos;')
@@ -21,6 +26,13 @@ export function addSnowCap<T extends THREE.MeshStandardMaterial>(mat: T, thresho
           vCapPos = (modelMatrix * capW).xyz;
           // transformedNormal is in view space; rotate it back to world to find "up".
           vCapUp = normalize((vec4(transformedNormal, 0.0) * viewMatrix).xyz).y;
+          ${dome ? `{
+            vec4 capD = vec4(normalize(position - vec3(0.0, 0.25, 0.0)), 0.0);
+            #ifdef USE_INSTANCING
+            capD = instanceMatrix * capD;
+            #endif
+            vCapUp = mix(vCapUp, normalize((modelMatrix * capD).xyz).y, 0.7);
+          }` : ''}
         }`,
       );
     shader.fragmentShader = shader.fragmentShader

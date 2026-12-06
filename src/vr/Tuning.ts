@@ -19,10 +19,10 @@ export const TUNE_DEFS = [
   { key: 'leanShare', label: 'lean: share of the steering', def: 0.6, min: 0, max: 1, step: 0.05 },
   { key: 'hold', label: 'edge holds steady (tension)', def: 0.6, min: 0, max: 1, step: 0.05 },
   { key: 'gaze', label: 'look steers: strength', def: 1, min: 0, max: 1.5, step: 0.05 },
-  { key: 'gazeRate', label: 'look steers: quickness', def: 14, min: 4, max: 25, step: 1 },
+  { key: 'gazeRate', label: 'look steers: quickness', def: 10, min: 4, max: 25, step: 1 },
   { key: 'gazeLead', label: 'look steers: eases off early s', def: 0.18, min: 0, max: 0.5, step: 0.02 },
-  { key: 'free', label: 'free look deg', def: 3, min: 0, max: 60, step: 1 },
-  { key: 'full', label: 'look for a full turn deg', def: 24, min: 10, max: 90, step: 1 },
+  { key: 'free', label: 'free look deg', def: 5, min: 0, max: 60, step: 1 },
+  { key: 'full', label: 'look for a full turn deg', def: 34, min: 10, max: 90, step: 1 },
   { key: 'aim', label: 'view centre = line of travel', def: 1, min: 0, max: 1, step: 0.1 },
   { key: 'look', label: 'head turn = straight deg (start)', def: 55, min: 20, max: 90, step: 1 },
   { key: 'lookAdapt', label: 'straight-ahead follows s (0 off)', def: 6, min: 0, max: 60, step: 1 },
@@ -49,7 +49,8 @@ export const TUNE_DEFS = [
 ] as const satisfies readonly TuneDef[];
 
 export type TuneKey = (typeof TUNE_DEFS)[number]['key'];
-const STORE = 'sbxr.tune.v8';
+// v9: calmer look steering (wider free look, more head turn for a full carve, softer build-up).
+const STORE = 'sbxr.tune.v9';
 
 export class Tuning {
   /** Current values by key (plain numbers: read every frame). */

@@ -324,7 +324,7 @@ describe('lean steering on snow', () => {
       console.info(`snake v=${speed}: ${flips} edge changes in 6 s, peak edge ${peak.toFixed(2)}, line swings ${(swing / DEG).toFixed(0)} deg, ends ${(r.at(6).yaw / DEG).toFixed(0)} deg off, ${r.physics.speed.toFixed(1)} m/s ${r.crashed ?? ''}`);
       expect(r.crashed).toBeNull();
       expect(flips).toBeGreaterThanOrEqual(10); // an edge change with every twist
-      expect(peak).toBeGreaterThan(0.3);
+      expect(peak).toBeGreaterThan(0.28); // the calmer look steering (2026-12-06) takes a little off the top
       expect(swing / DEG).toBeGreaterThan(4);
       expect(Math.abs(r.at(6).yaw) / DEG).toBeLessThan(35); // snakes down the fall line
       const slow = ride({ speed, seconds: 6, lean: () => 0, hands: (t) => 25 * DEG * Math.sin(2 * Math.PI * 0.08 * t) });

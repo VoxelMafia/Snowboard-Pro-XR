@@ -64,11 +64,12 @@ export class SnowSpray {
         void main() {
           vec2 q = gl_PointCoord - 0.5;
           float r = length(q);
-          float a = smoothstep(0.5, 0.08, r) * vA * 0.9;
+          // A soft puff with no edge: fades out from the middle, gone well inside the sprite. A firm
+          // disc with a dark underside reads as a ball (soap bubbles in the headset, where the
+          // puffs are few and large), so the shade underneath is only a breath of blue.
+          float a = exp(-r * r * 14.0) * smoothstep(0.5, 0.36, r) * vA * 0.6;
           if (a < 0.01) discard;
-          // Each puff is lit from above and falls into cool blue shade underneath, so a wall of
-          // them reads as a billowing volume against sunlit snow instead of a flat white smear.
-          vec3 shade = mix(vec3(0.66, 0.76, 0.93), vec3(1.0), smoothstep(0.28, -0.22, q.y + r * 0.35));
+          vec3 shade = mix(vec3(0.88, 0.92, 0.98), vec3(1.0), smoothstep(0.3, -0.25, q.y));
           gl_FragColor = vec4(vTint * shade, a);
         }`,
     });

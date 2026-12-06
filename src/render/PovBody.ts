@@ -94,7 +94,8 @@ function jacketGeometry(): THREE.BufferGeometry {
 
 /** Arm bones (m) and how far behind the glove's centre the sleeve ends inside the cuff. */
 // Proportions of a 1.8 m rider in a roomy shell: FORE runs from the elbow to the centre of the palm.
-const UPPER = 0.31, FORE = 0.34, CUFF_BACK = 0.085;
+// Seen from the rider's own eyes a true-length forearm reads as too long, so it is cut a little short.
+const UPPER = 0.31, FORE = 0.3, CUFF_BACK = 0.085;
 const THIGH = 0.45, SHIN = 0.44, HIP_HALF = 0.1;
 const SHOULDER_HALF = 0.205;
 
@@ -202,11 +203,14 @@ export class PovBody {
    * head: eye point. up: world up in parent space. nose: board nose direction. facing: chest
    * facing (toe side). back: unit horizontal direction from the eyes to the spine (opposite to
    * where the head looks). feet: binding points on the deck (nose side first). Hands may be null
-   * (not tracked). leftLeads: the left hand is the nose-side hand (regular stance).
+   * (not tracked). leftLeads: the left hand is the nose-side hand (regular stance). chestDir: where
+   * the rider's real chest faces (unit, horizontal), when that is tracked: the jacket, shoulders and
+   * arms then turn with the rider's own upper body while the legs stay with the board.
    */
   update(
     head: THREE.Vector3, up: THREE.Vector3, nose: THREE.Vector3, facing: THREE.Vector3, back: THREE.Vector3,
     footA: THREE.Vector3, footB: THREE.Vector3, left: PovHand | null, right: PovHand | null, leftLeads = true,
+    chestDir?: THREE.Vector3,
   ): void {
     // Base of the neck: below and behind the eyes.
     const k = this.scale;
@@ -217,12 +221,14 @@ export class PovBody {
     // looking down the hill stands (lead shoulder back toward the heels, rear toward the toes).
     this.axis.copy(nose).multiplyScalar(0.88).addScaledVector(facing, -0.47);
     this.axis.addScaledVector(up, -this.axis.dot(up)).normalize();
+    // A tracked chest: the shoulder line is square to it, the leading hand's shoulder first.
+    if (chestDir) this.axis.crossVectors(up, chestDir).multiplyScalar(leftLeads ? 1 : -1).normalize();
     // Jacket: neck down past the hips to the upper thigh.
     this.a.subVectors(this.hip, this.neck);
     const torso = this.a.length();
     this.jacket.visible = torso > 0.25 * k;
     // Chest facing: square to the shoulder line, on the toe side.
-    this.chest.copy(facing).addScaledVector(this.axis, -facing.dot(this.axis));
+    this.chest.copy(chestDir ?? facing).addScaledVector(this.axis, -(chestDir ?? facing).dot(this.axis));
     this.chest.addScaledVector(up, -this.chest.dot(up)).normalize();
     if (this.jacket.visible) {
       // The hem ends on the upper thigh: 20% shorter than the knee-length cut (neck to hip + 0.3 m).
@@ -302,7 +308,7 @@ export class PovBody {
     // controller lying on a table, or a hand reported at the room's origin, is not a reach).
     if (this.armReach <= 0) this.armReach = ARM * ks * (this.measureArms ? 0.94 : 1);
     if (this.measureArms) {
-      const d = Math.min(ARM * ks * 1.1, this.b.distanceTo(glove.position));
+      const d = Math.min(ARM * ks, this.b.distanceTo(glove.position));
       if (d > this.armReach) this.armReach = Math.min(d, this.armReach + 0.004);
     }
     const ka = this.armReach / ARM;
@@ -330,6 +336,13 @@ export class PovBody {
     }
     // Upper arm shoulder to elbow, forearm on into the cuff.
     this.c.set(0, 0, CUFF_BACK).applyQuaternion(glove.quaternion).add(glove.position);
+    // The forearm is the part the rider sees: it keeps its length whatever the reach, the pushes
+    // out of the torso or the bend of the wrist did to the elbow. Any slack goes to the upper arm.
+    this.elbow.sub(this.c);
+    if (this.elbow.lengthSq() < 1e-6) this.elbow.copy(up).multiplyScalar(-1);
+    // Only a hand far beyond the arm's reach (a tracking glitch) lets it give, and then only a little.
+    const over = this.b.distanceTo(glove.position) / (ARM * ka);
+    this.elbow.setLength((FORE - CUFF_BACK) * ka * Math.min(1.2, Math.max(1, Math.sqrt(over)))).add(this.c);
     this.span(upper, this.b, this.elbow, up, UPPER, Math.min(1.1, ka));
     this.span(sleeve, this.elbow, this.c, up, FORE - CUFF_BACK, Math.min(1.1, ka));
     this.skin?.arm(side, this.elbow, this.c, Math.min(1.1, ka));

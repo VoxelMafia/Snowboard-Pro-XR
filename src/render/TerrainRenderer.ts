@@ -214,7 +214,7 @@ export class TerrainRenderer {
     this.treesFar.frustumCulled = false;
     this.treesFar.count = 0;
     this.group.add(this.treesFar);
-    const rockMat = addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, flatShading: true }), 0.52, 'rock');
+    const rockMat = addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, flatShading: true }), 0.3, 'rock', true);
     const rockPool = Math.max(1, ROCK_CAP * count);
     this.rocks = new THREE.InstancedMesh(boulderGeometry(3), rockMat, rockPool);
     this.rocksFar = new THREE.InstancedMesh(boulderGeometry(3, 'far'), rockMat, rockPool);
@@ -421,7 +421,11 @@ export class TerrainRenderer {
           if (r.s < s0 || r.s >= s1 || r.l < l0 || r.l >= l1) continue;
           const h = hash2(this.seed ^ 0x51c3, Math.round(r.s * 10) * 4099 + Math.round(r.l * 10));
           this.gen.spline.toWorldXZ(r.s, r.l, this.w);
-          this.v.set(this.w[0]! - this.origin.x, this.visualHeight(r.s, r.l) - r.scale * 0.35 - this.origin.y - this.yBias, this.w[1]! - this.origin.z);
+          // Bedded in the snow: on a steep face the downhill side of a boulder set at the surface
+          // hangs in the air, so it sinks by half the drop of the ground across its own width.
+          const hr = this.visualHeight(r.s, r.l);
+          const fall = Math.max(Math.abs(this.visualHeight(r.s + r.scale, r.l) - this.visualHeight(r.s - r.scale, r.l)), Math.abs(this.visualHeight(r.s, r.l + r.scale) - this.visualHeight(r.s, r.l - r.scale))) * 0.5;
+          this.v.set(this.w[0]! - this.origin.x, hr - r.scale * Math.min(0.8, 0.35 + 0.5 * fall / Math.max(0.2, r.scale)) - this.origin.y - this.yBias, this.w[1]! - this.origin.z);
           // Varied geological dip & tilt so outcrops cleave at natural bedding angles.
           const rx = (((h >>> 4) & 63) / 63 - 0.5) * 0.24;
           const rz = (((h >>> 10) & 63) / 63 - 0.5) * 0.24;

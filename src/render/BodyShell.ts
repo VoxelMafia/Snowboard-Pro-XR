@@ -10,9 +10,9 @@ const RED = 0xd9281b, RED_DARK = 0x9a1b12, PANTS = 0x303b49, FLAP = 0x2c2f36;
  * shoulder line. Pants frame: the middle of the hips at the origin, same axes.
  */
 const L0 = 0.7; // hem to the base of the neck
-const DROP = 0.14; // shoulder joint below the base of the neck
+const DROP = 0.12; // shoulder joint below the base of the neck
 const SH = 0.19; // shoulder joint out from the spine
-const UPPER = 0.31, FORE = 0.255; // shoulder to elbow, elbow to the sleeve's end inside the glove cuff
+const UPPER = 0.31, FORE = 0.215; // shoulder to elbow, elbow to the sleeve's end inside the glove cuff
 const THIGH = 0.45, SHIN = 0.44, HIP = 0.1;
 /** Chest depth against shoulder width. */
 const FLAT = 0.68;
@@ -28,8 +28,8 @@ const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 
 
 /** Half width of the jacket along the shoulder line at each height: wide hem, chest, shoulders sloping to the neck. */
 const PROFILE: [number, number][] = [
-  [0.262, -0.06], [0.262, 0.03], [0.255, 0.21], [0.234, 0.385], [0.22, 0.5], [0.212, 0.56], [0.2, 0.605],
-  [0.176, 0.64], [0.142, 0.664], [0.105, 0.682], [0.06, 0.695], [0, 0.7],
+  [0.262, -0.06], [0.262, 0.03], [0.255, 0.21], [0.234, 0.385], [0.22, 0.5], [0.212, 0.58], [0.2, 0.625],
+  [0.176, 0.657], [0.142, 0.676], [0.105, 0.688], [0.06, 0.696], [0, 0.7],
 ];
 
 /** Jacket body without sleeves: a flattened solid of revolution. Roughly a distance, never more than one. */

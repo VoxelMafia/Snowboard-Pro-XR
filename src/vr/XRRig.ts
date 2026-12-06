@@ -51,6 +51,9 @@ export class XRRig {
   private readonly axes = { tx: 0, tz: 0, nx: 0, nz: 0 };
   private readonly off = new THREE.Vector3();
   private readonly handQ = new THREE.Quaternion();
+  /** Where the rider's real chest faces in the room, radians about up (atan2(x, z)); NaN = not found yet. */
+  private chestYaw = NaN;
+  private readonly chestV = new THREE.Vector3();
 
   private home: { parent: THREE.Object3D | null; hudParent: THREE.Object3D | null; hudPos: THREE.Vector3; hudRot: THREE.Euler } | null = null;
 
@@ -98,6 +101,8 @@ export class XRRig {
   /** Drone offset: metres behind along the line of travel and metres above the rider's head. */
   droneBack = 2.6;
   droneUp = 0.75;
+  /** How far the elbows are carried out to the side (0 = hanging down, 1 = lifted level with the hands). */
+  elbowOut = 0.3;
   /** Set when the rider holds both hands above the head (view toggle gesture); consumer clears it. */
   toggleRequested = false;
   private droneY = NaN;
@@ -153,14 +158,15 @@ export class XRRig {
       // knees whose eyes are exactly where the player's are (seated, short or tall).
       this.body.scale = Math.max(0.55, Math.min(1.2, (stance.headHeight - 0.16) / (POV_EYE - 0.16)));
       this.body.measureArms = true;
-      this.body.elbowOut = 1;
+      this.body.elbowOut = this.elbowOut;
       this.headV.set(body.head.x, body.head.y, body.head.z);
       this.backV.set(-body.head.fx, 0, -body.head.fz);
       if (this.backV.lengthSq() < 1e-4) this.backV.set(0, 0, 1);
       this.backV.normalize();
       const lead = stance.side === 'regular' ? 0 : 1;
       const hl = this.hand(0, usable(body.left), dt, stance, lead === 0), hr = this.hand(1, usable(body.right), dt, stance, lead === 1);
-      this.body.update(this.headV, THREE.Object3D.DEFAULT_UP, this.noseV, this.toeV, this.backV, this.footA, this.footB, hl, hr, stance.side === 'regular');
+      this.body.update(this.headV, THREE.Object3D.DEFAULT_UP, this.noseV, this.toeV, this.backV, this.footA, this.footB, hl, hr, stance.side === 'regular',
+        this.chest(body, dt));
       this.fingersFor(0, usable(body.left), hl);
       this.fingersFor(1, usable(body.right), hr);
     }
@@ -173,6 +179,37 @@ export class XRRig {
       if (this.gestureTime > 0.8) { this.toggleRequested = true; this.gestureTime = -1.5; }
     } else if (this.gestureTime > 0) this.gestureTime = 0;
     else this.gestureTime = Math.min(0, this.gestureTime + dt);
+  }
+
+  /**
+   * Where the rider's own chest faces, so the drawn jacket, shoulders and arms turn with the real
+   * upper body (through a 180 too) instead of standing with the board. The line between the two
+   * hands gives it (left hand to the left of the chest); the head keeps it honest, because a neck
+   * only turns so far. With no usable hands the chest is carried along by the head.
+   */
+  private chest(body: TrackedBody, dt: number): THREE.Vector3 {
+    const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+    const headYaw = Math.atan2(body.head.fx, body.head.fz);
+    if (Number.isNaN(this.chestYaw)) this.chestYaw = Math.atan2(this.toeV.x, this.toeV.z);
+    let target = this.chestYaw, w = 0;
+    const l = usable(body.left), r = usable(body.right);
+    if (body.chest) { target = Math.atan2(body.chest.fx, body.chest.fz); w = 1; }
+    else if (l && r) {
+      const rx = r.x - l.x, rz = r.z - l.z, sep = Math.hypot(rx, rz);
+      // Forward is square to the hands' line, with the left hand on the left.
+      const yaw = Math.atan2(rz, -rx);
+      // Hands close together say little; hands that put the chest behind the head are crossed or lost.
+      const apart = Math.max(0, Math.min(1, (sep - 0.2) / 0.25));
+      const off = Math.abs(wrap(yaw - headYaw));
+      w = apart * Math.max(0, Math.min(1, (2.3 - off) / 0.5));
+      target = yaw;
+    }
+    this.chestYaw = wrap(this.chestYaw + wrap(target - this.chestYaw) * Math.min(1, dt * 9 * w));
+    // The head turns at most a little past a right angle from the chest: beyond that the chest comes along.
+    const NECK = 1.75;
+    const d = wrap(this.chestYaw - headYaw);
+    if (Math.abs(d) > NECK) this.chestYaw = wrap(headYaw + Math.sign(d) * NECK);
+    return this.chestV.set(Math.sin(this.chestYaw), 0, Math.cos(this.chestYaw));
   }
 
   /** Snap the damped drone height on the next update (run start, view switch). */
