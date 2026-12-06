@@ -163,7 +163,8 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   // Powder that planes: fast on the open face, and its banks hold a carve like a surfed wave.
   powderDrag: 0.01,
   powderGrip: 1.3,
-  carveSlip: 9 * DEG,
+  // The nose stays on the line of travel: even an over-asked carve drifts only a few degrees.
+  carveSlip: 5 * DEG,
   driftHold: 1,
   // The legs soak the small stuff: the board stays on the snow over ripples and only flies off real lips,
   // and a hop shorter than this is ridden through as if it never left.
