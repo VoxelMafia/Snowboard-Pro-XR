@@ -14,7 +14,7 @@ function world(seed: number) {
 
 describe('the whole mountain is backcountry', () => {
   const { fp, spline, terrain } = world(1337);
-  const BUILT = ['whoops', 'bank', 'sideHit', 'box', 'rail', 'berm', 'stepUp', 'quarter', 'catTrack'];
+  const BUILT = ['tabletop', 'hip', 'stepDown', 'whoops', 'bank', 'sideHit', 'box', 'rail', 'berm', 'stepUp', 'quarter', 'catTrack'];
 
   it('no band has a piste, lift, park, hut, sign or fence, from the summit down', () => {
     for (const b of [-6, -2, -1, 0, 1, 2, 3, 7]) {
@@ -41,6 +41,28 @@ describe('the whole mountain is backcountry', () => {
     expect(fp.difficultyAt(SPAWN_S)).toBeGreaterThan(0.5);
     expect(fp.difficultyAt(3600)).toBe(1);
   });
+
+  it('no forced tree section every fourth; the zone order changes from lap to lap; cliffs are bare rock', () => {
+    let glades = 0;
+    for (let k = 3; k < 40; k += 4) if (fp.freeZone(k, -1) === 'glades') glades++;
+    expect(glades).toBeLessThan(5);
+    const lap = (n: number) => [1, 2, 3, 4, 5, 6, 7].map((i) => fp.freeZone(n * 7 + i, -1)).join();
+    expect(new Set([0, 1, 2, 3, 4, 5].map(lap)).size).toBeGreaterThan(2);
+    const c = fp.section(3, -1).find((f) => f.kind === 'cliff')!;
+    expect(fp.rockFaceAt(c.s + c.inRun + 0.5, c.lateral)).toBeGreaterThan(0.5);
+    expect(fp.rockFaceAt(c.s + c.inRun - 8, c.lateral)).toBe(0);
+    expect(fp.rockFaceAt(c.s + c.inRun + c.landing, c.lateral)).toBe(0);
+  });
+
+  it('the long run keeps changing: pitch over 300 m swings by more than 8 degrees between 2 and 10 km', () => {
+    let lo = Infinity, hi = -Infinity;
+    for (let s = 2000; s < 10000; s += 150) {
+      const p = Math.atan((terrain.heightLocal(s, 0) - terrain.heightLocal(s + 300, 0)) / (300 * Math.cos(spline.pitch(s + 150))));
+      lo = Math.min(lo, p); hi = Math.max(hi, p);
+    }
+    expect(((hi - lo) * 180) / Math.PI).toBeGreaterThan(8);
+    expect(lo).toBeGreaterThan(0.2);
+  }, 60000);
 
   it('powder everywhere: over 90 percent of the surface, knee-deep or more on average', () => {
     let pow = 0, n = 0, depth = 0;

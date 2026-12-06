@@ -329,7 +329,8 @@ describe('freeride zones: the terrain the films are shot on', () => {
     }
     expect(recipes.size).toBe(4);
     const kinds = new Set<string>(fs.map((f) => f.kind));
-    for (const x of ['pillows', 'cliff', 'tabletop', 'hip', 'stepDown', 'spine']) expect(kinds.has(x)).toBe(true);
+    for (const x of ['pillows', 'cliff', 'spine']) expect(kinds.has(x)).toBe(true);
+    for (const x of ['tabletop', 'hip', 'stepDown']) expect(kinds.has(x)).toBe(false); // nothing shaped
   });
 
   it('every takeoff comes down into the knee-deep powder layer', () => {

@@ -6,7 +6,7 @@ import type { Feature, FeatureKind, FeaturePlacer } from './FeaturePlacer';
  * picks a way down and every hit leads into the next:
  *
  * - spines:  an Alaska-style fluted wall, knife ridges running down a steep face, drops at its foot.
- * - course:  a backcountry-freestyle face, densely packed: pillow line, booter line, spine and
+ * - course:  a backcountry-freestyle face, densely packed: pillow line, drop line, spine and
  *            transfer line, tree line with stepped drops.
  * - cliffs:  a cliff band across the face with ways through, then drops in three sizes.
  * - pillows: a pillow field, stack after stack with small steps between.
@@ -19,9 +19,14 @@ const CYCLE: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'pillows', 'co
 
 export function freeZoneOf(fp: FeaturePlacer, k: number, b: number): FreeZone | null {
   if (k < 1 || !fp.isFreeride(b)) return null;
-  if (fp.isBreather(k)) return 'glades';
+  // (Only the resort layout paces itself with a forced tree breather every fourth section.)
+  if (fp.resortMode && fp.isBreather(k)) return 'glades';
   const off = b === -1 ? 0 : fp.bandRand(b, 0xf2e) % CYCLE.length;
-  return CYCLE[(k - 1 + off) % CYCLE.length]!;
+  // Each lap of the cycle (1.8 km) starts somewhere else in it, so the order never settles
+  // into a pattern the rider can learn; the first lap from the summit is always the same.
+  const lap = Math.floor((k - 1) / CYCLE.length);
+  const shift = fp.resortMode || lap === 0 ? 0 : fp.bandRand(b, 0x1a9 + lap) % CYCLE.length;
+  return CYCLE[(k - 1 + off + shift) % CYCLE.length]!;
 }
 
 /** Lateral offsets of the four lines from the face's centre. */
@@ -33,7 +38,9 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   if (!zone) return out;
   const L = fp.sectionLength, s0 = k * L, bc = fp.bandCenter(b);
   const d = fp.difficulty(k);
-  const big = 1 + 0.5 * d;
+  // Stages: stretches of about 1.5 km run bigger or smaller than the last.
+  const stage = 0.85 + 0.3 * ((fp.bandRand(b, 0x51 + Math.floor(k / 6)) >>> 8) / 16777216);
+  const big = (1 + 0.5 * d) * (fp.resortMode ? 1 : stage);
   /** Kickers and hips grow more gently than drops, so a line's hits never run into each other. */
   const pop = 1.05; // (their lengths are fixed by the line's spacing; drops carry the escalation)
   let n = 0;
@@ -50,6 +57,7 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   /** A drop with a clean powder landing: short approach, long steep landing. */
   const cliff = (u: number, l: number, D: number, width = 16): Feature => {
     const f = mk('cliff', u, l);
+    D = Math.min(D, 6); // the tallest drop whose landing still works at speed (flown in tests)
     f.height = D; f.width = width;
     f.inRun = 6 + D * 2; f.landing = 10 + D * 5.5; f.deck = 6 + D * 2;
     f.length = f.inRun + 0.8 + f.landing + f.deck;
@@ -60,35 +68,17 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
     f.count = count; f.height = h; f.width = width; f.length = 20 + count * 2;
     return f;
   };
-  /** A natural booter: a wind-built takeoff with a short deck and a long landing. */
-  const kicker = (u: number, l: number, h: number): Feature => {
-    const f = mk('tabletop', u, l);
-    // A mellow 20 degree lip and a landing long enough for a fast approach (checked by flying
-    // every takeoff at 10, 15 and 20 m/s in tests): steep faces mean speed.
-    f.height = h; f.width = 7;
-    f.inRun = h * 5.5; f.deck = 2 + h; f.landing = h * 10;
-    f.length = f.inRun + f.deck + f.landing;
-    return f;
-  };
-  /** A gap: takeoff, a trough to clear, then a landing bank. */
-  const gap = (u: number, l: number, h: number): Feature => {
-    const f = mk('stepDown', u, l);
-    f.height = h; f.width = 9;
-    f.inRun = h * 4; f.deck = 5 + h * 2; f.knuckleHeight = h * 0.55; f.landing = h * 8;
-    f.length = f.inRun + f.deck + 2 + f.landing;
-    return f;
-  };
-  /** A transfer: a takeoff onto a ridge that falls away to both sides, to land on either flank. */
-  const hip = (u: number, l: number, h: number): Feature => {
-    const f = mk('hip', u, l);
-    f.height = h; f.width = 12; f.inRun = h * 7; f.landing = h * 16; f.length = f.inRun + f.landing;
-    return f;
-  };
   const spine = (u: number, l: number, h: number, len: number): Feature => {
     const f = mk('spine', u, l);
     f.height = h; f.length = len; f.width = h * 3.5;
     return f;
   };
+  /** A popper: a snow-loaded rock step, to drop or to pop off. */
+  const kicker = (u: number, l: number, h: number): Feature => cliff(u, l, h * 0.9, 10);
+  /** A gap: a rock step with a trough under it. */
+  const gap = (u: number, l: number, h: number): Feature => cliff(u, l, h * 1.3, 12);
+  /** A transfer: a short spine to cross from one flank to the other. */
+  const hip = (u: number, l: number, h: number): Feature => spine(u, l, h * 1.8, 34);
   const glade = (u: number, l: number, len: number, width: number): Feature => {
     const f = mk('glade', u, l);
     f.length = len; f.width = width; f.count = 1;
@@ -121,13 +111,13 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
             cliff(60, l, 2.5 * big);
             pillows(112, l, 10, 1.9 * big);
             cliff(160, l, 3.5 * big);
-            kicker(226, l, 1.5);
+            kicker(222, l, 1.5);
             break;
-          case 1: // booter line: two kickers building, a transfer, a gap, a send
+          case 1: // drop line: two rock steps building, a transfer spine, a gap, a send
             kicker(12, l, 1.8 * pop);
-            kicker(48, l, 2.2 * pop);
-            hip(96, l, 1.4 * pop);
-            gap(136, l, 2 * pop);
+            kicker(54, l, 2.2 * pop);
+            hip(100, l, 1.4 * pop);
+            gap(138, l, 2 * pop);
             kicker(200, l, 2.4 * pop);
             break;
           case 2: // spine and transfer line

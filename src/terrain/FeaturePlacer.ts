@@ -366,9 +366,46 @@ export class FeaturePlacer implements RailProvider {
     const off = 1 - this.groomed(s, l);
     const mid = valueNoise2(this.seed + 53, s * 0.06, l * 0.05) * (0.5 + 1.0 * d) * (1 + 0.8 * fw);
     const small = valueNoise2(this.seed + 57, s * 0.2, l * 0.2) * 0.25;
-    const rest = this.macro(s, l) + (fw > 0 ? this.bowl(s, fb, fw) + this.fluting(s, l, fb) * fw : 0) + ridge * nat + erosion + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
+    const rest = this.macro(s, l) + this.longWave(s, l) + (fw > 0 ? this.bowl(s, fb, fw) + this.fluting(s, l, fb) * fw : 0) + ridge * nat + erosion + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
     return this.summit(s, l) + rest * this.summitFlat(s, l);
   }
+
+  /**
+   * The long run: past the first kilometre the whole face rolls through stages about a kilometre
+   * long, steep headwalls (up to 8 degrees over the base pitch) easing onto shelves and breaking
+   * away again, each of a different length and strength, so no two kilometres ride alike and
+   * the horizon keeps dropping out of sight. Never enough to tip the fall line uphill.
+   */
+  private longWave(s: number, l: number): number {
+    if (this.resortMode) return 0;
+    const on = smooth((s - 900) / 900);
+    if (on <= 0) return 0;
+    const x = s / 1150 + 0.5 * valueNoise2(this.seed + 131, s / 2900, l / 1400);
+    const strength = 0.55 + 0.45 * valueNoise2(this.seed + 133, s / 4300, l / 2000) + 0.25 * smooth((s - 3500) / 6000);
+    return 34 * on * Math.min(1.15, Math.max(0.35, strength)) * Math.sin(2 * Math.PI * x);
+  }
+
+  /**
+   * Exposed rock, 0..1: the face of a cliff or rock band and the lip above it are bare granite
+   * (wind and gravity strip them); the renderer paints stone there whatever the mesh's slope.
+   */
+  rockFaceAt(s: number, l: number): number {
+    let m = 0;
+    for (const f of this.featuresIn(s - 1, s + 1, this.rockScratch, l, l)) {
+      if (f.kind !== 'cliff' && f.kind !== 'rockBand') continue;
+      const u = s - f.s - f.inRun;
+      const below = 1.6 + f.height * 0.55;
+      if (u < -1.2 || u > below) continue;
+      const dl = l - f.lateral;
+      let lat = f.kind === 'cliff' ? this.fade(dl, f.width / 2 - 1, 3) : this.fade(dl, f.width / 2 - 2, 6);
+      if (f.kind === 'rockBand') lat *= 1 - this.fade(l - f.gapA, 5, 4) - this.fade(l - f.gapB, 6, 4) * 0.999;
+      // Ragged edges, and snow-filled ledges breaking the band up.
+      const rag = 0.9 + 0.25 * valueNoise2(this.seed + 137, s * 0.5, l * 0.22);
+      m = Math.max(m, Math.max(0, lat) * rag * (u < 0 ? 1 + u / 1.2 : 1 - 0.6 * (u / below) ** 2));
+    }
+    return Math.min(1, m);
+  }
+  private readonly rockScratch: Feature[] = [];
 
   /** The freeride zone of section k in band b (null on piste bands). */
   freeZone(k: number, b: number): FreeZone | null {

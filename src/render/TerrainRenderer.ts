@@ -389,6 +389,11 @@ export class TerrainRenderer {
       const rockStart = 0.58 + Math.max(0, -curv) * 0.04 * exp - Math.max(0, curv) * 0.05;
       // (Shaped park snow is packed: berms, pipe walls and lips stay white however steep.)
       slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.16)) * (1 - slot.piste[k]!);
+      // Cliff and rock-band faces are bare granite even where the mesh is too coarse to show them steep.
+      if (this.features) {
+        const cs = slot.uv[k * 2 + 1]! * 4, cl = slot.uv[k * 2]! * 4;
+        slot.rock[k] = Math.max(slot.rock[k]!, this.features.rockFaceAt(cs, cl));
+      }
     }
     g.getAttribute('color').needsUpdate = true;
     g.getAttribute('aRock').needsUpdate = true;

@@ -120,6 +120,8 @@ export class Environment {
   readonly sun: THREE.DirectionalLight;
   private readonly sky: THREE.Mesh;
   private readonly ranges = new THREE.Group();
+  /** Highest point the viewer has been at (the summit): descent is measured from it. */
+  private topY = -Infinity;
   private readonly flareAnchor: THREE.PointLight;
 
   constructor(scene: THREE.Scene, seed: number, shadowMapSize = 2048, private readonly shadowExtent = 45, rangeSegments = 512, lensFlare = true) {
@@ -173,6 +175,13 @@ export class Environment {
   update(viewer: THREE.Vector3, focus: THREE.Vector3): void {
     this.sky.position.copy(viewer);
     this.ranges.position.copy(viewer);
+    // Descent: the far range does not follow the rider down. As altitude is lost the valley
+    // floor comes up and the peaks climb the sky (up to 700 m over about 6 km of vertical),
+    // and the valley slowly turns, so every kilometre looks out on a different horizon.
+    if (viewer.y > this.topY) this.topY = viewer.y;
+    const sunk = 1 - Math.exp(-(this.topY - viewer.y) / 2600);
+    this.ranges.position.y += 700 * sunk;
+    this.ranges.rotation.y = 0.32 * sunk;
     this.flareAnchor.position.copy(viewer).addScaledVector(SUN_DIR, 3000);
     // Shadow camera centred slightly ahead of the rider; texel-snapped to stop shimmering.
     const texel = (2 * this.shadowExtent) / this.sun.shadow.mapSize.x;
