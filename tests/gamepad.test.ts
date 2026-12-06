@@ -1,0 +1,235 @@
+import { describe, expect, it } from 'vitest';
+import { EventBus, type LandingEvent } from '../src/core/EventBus';
+import { DesktopController } from '../src/input/DesktopController';
+import { GamepadPlay, PAD, type PadLike } from '../src/input/GamepadInput';
+import { createInput } from '../src/physics/Biomechanics';
+import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
+import { InclinedPlane } from './helpers';
+
+const DT = 1 / 120;
+const DEG = Math.PI / 180;
+
+/** A pad the test holds: sticks and buttons are plain numbers. */
+function rig(pitch = 14, surface: 'groomer' | 'powder' = 'groomer') {
+  const axes = [0, 0, 0, 0];
+  const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+  const fx: { weak: number; strong: number }[] = [];
+  const pad: PadLike = {
+    axes, buttons, mapping: 'standard', connected: true,
+    vibrationActuator: { playEffect: (_t, p) => { fx.push({ weak: p.weakMagnitude, strong: p.strongMagnitude }); } },
+  };
+  const target = { addEventListener: () => {}, removeEventListener: () => {} } as unknown as Window;
+  const ctl = new DesktopController(target);
+  ctl.pad.source = () => pad;
+  const bus = new EventBus();
+  const lands: LandingEvent[] = [];
+  const bails: string[] = [];
+  bus.on('land', (e) => lands.push({ ...e }));
+  bus.on('bail', (e) => bails.push(e.reason));
+  const physics = new SnowboardPhysics(new InclinedPlane(pitch, surface), ARCADE_PHYSICS, bus);
+  ctl.pad.ride = physics;
+  const input = createInput();
+  const press = (i: number, v = 1) => { buttons[i]!.pressed = v > 0.5; buttons[i]!.value = v; };
+  const step = (seconds: number, each?: () => void) => {
+    for (let i = 0; i < seconds * 120; i++) {
+      if (!physics.state.crashed) ctl.sample(DT, input);
+      physics.step(input, DT);
+      each?.();
+    }
+  };
+  return { axes, press, step, physics, input, lands, bails, ctl, bus, fx, pad };
+}
+/** Heading of travel about +Y, + = left of straight down the hill (-Z). */
+const travelLeft = (p: SnowboardPhysics) => Math.atan2(-p.state.velocity.x, -p.state.velocity.z);
+
+describe('xbox pad', () => {
+  it('ignores a pad nobody touches and stick drift inside the dead zone', () => {
+    const r = rig();
+    r.axes[0] = 0.1; r.axes[1] = -0.08;
+    r.physics.reset(0, 0, 0, -1, 8);
+    r.step(1);
+    expect(r.ctl.pad.engaged).toBe(false);
+    expect(r.input.edge).toBe(0);
+  });
+
+  it('stick forward at the start swings the nose downhill and rides off, like turning into stance', () => {
+    const r = rig();
+    r.physics.resetEdgeHold(0, 0, 0, -1);
+    r.step(0.5);
+    expect(r.physics.state.holding).toBe(true);
+    r.axes[1] = -1;
+    r.step(2);
+    r.axes[1] = 0;
+    expect(r.physics.state.holding).toBe(false);
+    expect(r.physics.state.switchStance).toBe(false);
+    r.step(3);
+    expect(r.physics.speed).toBeGreaterThan(4);
+    expect(r.bails).toEqual([]);
+  });
+
+  it('a tap of RT drops in from the hold too', () => {
+    const r = rig();
+    r.physics.resetEdgeHold(0, 0, 0, -1);
+    r.press(PAD.RT, 1); r.step(0.1); r.press(PAD.RT, 0); r.step(0.5);
+    expect(r.physics.state.holding).toBe(false);
+  });
+
+  it('carves analog: stick right turns right, half stick turns less, and it mirrors riding switch', () => {
+    const turn = (x: number, switchRide = false) => {
+      const r = rig();
+      r.physics.reset(0, 0, 0, switchRide ? 1 : -1, switchRide ? -10 : 10);
+      r.step(0.3);
+      r.axes[0] = x;
+      r.step(1.2);
+      expect(r.bails).toEqual([]);
+      return travelLeft(r.physics);
+    };
+    const full = turn(1), half = turn(0.55), left = turn(-1), sw = turn(1, true);
+    console.info(`pad carve: full right ${(full / DEG).toFixed(0)} half ${(half / DEG).toFixed(0)} left ${(left / DEG).toFixed(0)} switch right ${(sw / DEG).toFixed(0)} deg`);
+    expect(full).toBeLessThan(-15 * DEG);
+    expect(left).toBeGreaterThan(15 * DEG);
+    expect(half).toBeLessThan(-3 * DEG);
+    expect(half).toBeGreaterThan(full * 0.8);
+    expect(sw).toBeLessThan(-10 * DEG);
+  });
+
+  it('links full-stick turns down the hill without wobbling into a fall', () => {
+    const r = rig(16);
+    r.physics.reset(0, 0, 0, -1, 8);
+    let t = 0, wob = 0;
+    r.step(24, () => { t += DT; r.axes[0] = Math.sin(t * 2 * Math.PI / 2.6); wob = Math.max(wob, r.physics.wobble); });
+    console.info(`pad linked turns: speed ${r.physics.speed.toFixed(1)} maxWobble ${wob.toFixed(2)} bails [${r.bails}]`);
+    expect(r.bails).toEqual([]);
+    expect(r.physics.speed).toBeGreaterThan(6);
+  });
+
+  it('a longer crouch pops higher', () => {
+    const hop = (hold: number) => {
+      const r = rig(8);
+      r.physics.reset(0, 0, 0, -1, 9);
+      r.step(0.3);
+      r.press(PAD.RT, 1); r.step(hold); r.press(PAD.RT, 0);
+      r.step(2);
+      expect(r.bails).toEqual([]);
+      return r.lands[0]?.airTime ?? 0;
+    };
+    const tap = hop(0.06), full = hop(0.6);
+    console.info(`pad pop: tap ${tap.toFixed(2)} s, charged ${full.toFixed(2)} s in the air`);
+    expect(tap).toBeGreaterThan(0.2);
+    expect(full).toBeGreaterThan(tap * 1.25);
+  });
+
+  it('crouch + right stick winds a spin the way the stick points; holding it turns a clean 360, letting go lands a 180', () => {
+    const spin = (dir: number, holdAir: number) => {
+      const r = rig(10);
+      r.physics.reset(0, 0, 0, -1, 10);
+      r.step(0.3);
+      r.press(PAD.RT, 1); r.axes[2] = dir; r.step(0.6);
+      r.press(PAD.RT, 0);
+      r.step(holdAir);
+      r.axes[2] = 0;
+      r.step(2.5);
+      return { rot: r.lands[0]?.rotation ?? 0, grade: r.lands[0]?.grade, bails: r.bails, sw: r.lands[0]?.switchLanding };
+    };
+    const right = spin(1, 0.12), left = spin(-1, 0.12), held = spin(1, 0.75);
+    console.info(`pad spin: flick right ${(right.rot / DEG).toFixed(0)} (${right.grade}), flick left ${(left.rot / DEG).toFixed(0)} (${left.grade}), held right ${(held.rot / DEG).toFixed(0)} (${held.grade})`);
+    expect(right.rot).toBeLessThan(-150 * DEG);
+    expect(left.rot).toBeGreaterThan(150 * DEG);
+    expect(right.bails).toEqual([]);
+    expect(left.bails).toEqual([]);
+    expect(Math.abs(held.rot)).toBeGreaterThan(Math.abs(right.rot) + 120 * DEG);
+    expect(held.bails).toEqual([]);
+  });
+
+  it('a straight air stays straight: steering through the take-off does not twist or flip the board', () => {
+    const r = rig(10);
+    r.physics.reset(0, 0, 0, -1, 10);
+    r.axes[0] = 0.9; r.axes[1] = -0.2;
+    r.step(0.3);
+    r.press(PAD.RT, 1); r.step(0.5); r.press(PAD.RT, 0);
+    r.step(2);
+    expect(r.bails).toEqual([]);
+    expect(Math.abs(r.lands[0]!.flip)).toBeLessThan(5 * DEG);
+    expect(r.lands[0]!.grade).not.toBe('bail');
+  });
+
+  it('left stick back in the air throws a backflip, faster in a tuck', () => {
+    const r = rig(18);
+    r.physics.reset(0, 0, 0, -1, 14);
+    r.step(0.2);
+    r.press(PAD.RT, 1); r.step(0.5); r.press(PAD.RT, 0);
+    r.step(0.05);
+    r.axes[1] = 1; r.press(PAD.RT, 1);
+    let done = false;
+    r.step(3, () => { if (!done && r.physics.state.flipAngle > 300 * DEG) { done = true; r.axes[1] = 0; r.press(PAD.RT, 0); } if (r.lands.length) r.axes[1] = 0; });
+    console.info(`pad backflip: flip ${((r.lands[0]?.flip ?? 0) / DEG).toFixed(0)} deg, air ${(r.lands[0]?.airTime ?? 0).toFixed(2)} s, ${r.lands[0]?.grade}, bails [${r.bails}]`);
+    expect(r.lands[0]!.flip).toBeGreaterThan(220 * DEG);
+  });
+
+  it('bumpers grab: RB Indy, LB Method, both tail, and the stick picks the rest', () => {
+    const grab = (set: (r: ReturnType<typeof rig>) => void) => {
+      const r = rig(10);
+      r.physics.reset(0, 0, 0, -1, 10);
+      r.step(0.2);
+      r.press(PAD.RT, 1); r.step(0.5); r.press(PAD.RT, 0);
+      r.step(0.1);
+      set(r);
+      r.step(0.3);
+      const kind = r.physics.state.grabKind;
+      r.press(PAD.LB, 0); r.press(PAD.RB, 0); r.axes[0] = r.axes[1] = 0;
+      r.step(2);
+      expect(r.bails).toEqual([]);
+      expect(r.lands[0]!.grabKind).toBe(kind);
+      return kind;
+    };
+    expect(grab((r) => r.press(PAD.RB))).toBe('Indy');
+    expect(grab((r) => r.press(PAD.LB))).toBe('Method');
+    expect(grab((r) => { r.press(PAD.LB); r.press(PAD.RB); })).toBe('Tail grab');
+    expect(grab((r) => { r.press(PAD.RB); r.axes[1] = -1; })).toBe('Nose grab');
+    expect(grab((r) => { r.press(PAD.RB); r.axes[0] = 1; })).toBe('Mute');
+  });
+
+  it('LT scrubs speed on the heel edge and rides on when released', () => {
+    for (const sw of [false, true]) {
+      const free = rig(14), r = rig(14);
+      for (const k of [free, r]) { k.physics.reset(0, 0, 0, sw ? 1 : -1, sw ? -14 : 14); k.step(0.3); }
+      r.press(PAD.LT, 1);
+      free.step(2.5); r.step(2.5);
+      const braked = r.physics.speed;
+      r.press(PAD.LT, 0);
+      r.step(3);
+      console.info(`pad brake${sw ? ' (switch)' : ''}: ${braked.toFixed(1)} m/s against ${free.physics.speed.toFixed(1)} free, then ${r.physics.speed.toFixed(1)}; bails [${r.bails}]`);
+      expect(r.bails).toEqual([]);
+      expect(braked).toBeLessThan(free.physics.speed * 0.6);
+      expect(r.physics.speed).toBeGreaterThan(braked);
+    }
+  });
+
+  it('rumbles with the carve and thumps on a landing, and stays silent when turned off', () => {
+    const r = rig();
+    const play = new GamepadPlay(r.ctl.pad, r.bus, r.physics);
+    const g = globalThis as unknown as { navigator?: unknown };
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => [r.pad] }, configurable: true });
+    try {
+      r.physics.reset(0, 0, 0, -1, 12);
+      r.axes[0] = 1;
+      r.step(1, () => play.frame(DT));
+      expect(play.weak).toBeGreaterThan(0.1);
+      expect(r.fx.length).toBeGreaterThan(5);
+      r.axes[0] = 0;
+      r.press(PAD.RT, 1); r.step(0.5, () => play.frame(DT)); r.press(PAD.RT, 0);
+      let peak = 0;
+      r.step(2, () => { play.frame(DT); peak = Math.max(peak, play.strong); });
+      expect(peak).toBeGreaterThan(0.3);
+      r.press(PAD.Y); play.frame(DT);
+      expect(play.takeView()).toBe(true);
+      expect(play.takeView()).toBe(false);
+      play.gain = 0; r.fx.length = 0; r.axes[0] = 1;
+      r.step(1, () => play.frame(DT));
+      expect(r.fx.length).toBe(0);
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'navigator', had); else delete g.navigator;
+    }
+  });
+});

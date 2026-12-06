@@ -1,4 +1,5 @@
 import type { RiderInputState } from '../physics/Biomechanics';
+import { GamepadRider } from './GamepadInput';
 import { GazeSteer, type GazeFrame } from './GazeSteer';
 import type { InputSource } from './InputSource';
 
@@ -8,7 +9,7 @@ import type { InputSource } from './InputSource';
  *
  *   A/D or Left/Right : heel / toe edge      W/S or Up/Down : fore / aft
  *   Space (hold, release) : crouch then pop  Q/E : wind-up
- *   Gamepad: left stick X = edge, Y = fore/aft, A = crouch/pop, triggers = wind-up
+ *   Gamepad: see GamepadInput.ts (left stick carves, RT crouch/pop, right stick spins, LT brake, bumpers grab)
  */
 export class DesktopController implements InputSource {
   readonly name = 'desktop';
@@ -28,6 +29,8 @@ export class DesktopController implements InputSource {
   readonly gaze = new GazeSteer();
   private gazeFrame: GazeFrame | null = null;
   private dropIn = false;
+  /** Xbox-style pad: merged over the keys whenever the player is using it. */
+  readonly pad = new GamepadRider();
   /** Toe-side sign: +1 regular. Flip for goofy stance mapping. */
   toeSign = 1;
 
@@ -61,17 +64,6 @@ export class DesktopController implements InputSource {
     let crouchHeld = this.keys.has('Space');
     if (this.dropIn) faT = 1;
 
-    const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : null;
-    const pad = pads?.[0];
-    if (pad) {
-      const dz = (v: number) => (Math.abs(v) < 0.12 ? 0 : v);
-      if (dz(pad.axes[0] ?? 0) !== 0) edgeT = dz(pad.axes[0] ?? 0);
-      if (dz(pad.axes[1] ?? 0) !== 0) faT = -dz(pad.axes[1] ?? 0);
-      const lt = pad.buttons[6]?.value ?? 0, rt = pad.buttons[7]?.value ?? 0;
-      if (lt + rt > 0.05) wind = rt - lt;
-      crouchHeld ||= pad.buttons[0]?.pressed ?? false;
-    }
-
     // A key is all-or-nothing, a hip shift is not: a press rolls straight onto a comfortable carving
     // edge, and holding it keeps sinking deeper into the turn. (A stick is already analogue.)
     const digital = Math.abs(edgeT) === 1;
@@ -95,11 +87,13 @@ export class DesktopController implements InputSource {
     out.foreAft = this.foreAft;
     out.compression = this.crouch;
     out.windup = wind;
-    out.grab = this.keys.has("KeyG") || this.keys.has("KeyF") || (pad?.buttons[2]?.pressed ?? false) ? 1 : 0;
+    out.grab = this.keys.has("KeyG") || this.keys.has("KeyF") ? 1 : 0;
     // Keys and sticks can't feel the turn, so the body balances itself over the edge.
     out.assist = 1;
     out.pop = this.popQueued;
     this.popQueued = 0;
+    this.pad.toeSign = this.toeSign;
+    this.pad.apply(dt, out);
   }
 
   /** True while the given key is down (e.g. 'KeyR' restart). Edge-trigger handled by caller. */

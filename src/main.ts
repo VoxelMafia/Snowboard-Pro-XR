@@ -6,6 +6,7 @@ import { Telemetry } from './debug/Telemetry';
 import { Autopilot } from './input/Autopilot';
 import { AutoPop } from './input/AutoPop';
 import { DesktopController } from './input/DesktopController';
+import { GamepadPlay } from './input/GamepadInput';
 import { VirtualTestDriver } from './input/VirtualTestDriver';
 import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
@@ -170,13 +171,13 @@ function applyView(): void {
   }
   chase.reset();
 }
-addEventListener('keydown', (e) => {
-  if (e.code !== 'KeyC' || e.repeat) return;
+function toggleView(): void {
   view = view === 'third' ? 'first' : 'third';
   if (view === 'third' && document.pointerLockElement === renderer.domElement) document.exitPointerLock();
   if (xr.active) { comfort.blink(); xr.rig.resetDrone(); }
   applyView();
-});
+}
+addEventListener('keydown', (e) => { if (e.code === 'KeyC' && !e.repeat) toggleView(); });
 const trailToe = new SnowRibbon();
 const trailHeel = new SnowRibbon();
 scene.add(trailToe.mesh, trailHeel.mesh);
@@ -338,6 +339,9 @@ bus.on('land', (e) => {
   pendingLand = Math.max(pendingLand, 1 + e.impactSpeed);
   if (xr.active) hapticPulse(renderer.xr.getSession(), Math.min(1, e.impactSpeed / 8), 60 + e.impactSpeed * 15);
 });
+// Xbox pad on the flat screen: menu buttons and rumble (?rumble=0 turns the rumble off).
+const padPlay = new GamepadPlay(desktop.pad, bus, physics);
+padPlay.gain = Number(params.get('rumble') ?? 1);
 
 let boardOpen = 0;
 let wasHolding = false;
@@ -638,11 +642,15 @@ function renderFrame(alpha: number): void {
 
   if (runOver && (autopilotMode || virtualDriverMode) && now - runOverAt > 1500) flow.restart();
   // Back on the board at once: no need to wait for the slide or the card.
-  if ((runOver || s.crashed) && (desktop.isDown('KeyR') || desktop.isDown('Enter'))) flow.restart();
+  // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
+  padPlay.frame(dt, !xr.active && source === desktop);
+  if (padPlay.takeView()) toggleView();
+  if (padPlay.takeFirstUse() && view === 'first' && !params.has('view') && !xr.active) toggleView();
+  if ((runOver || s.crashed) && (desktop.isDown('KeyR') || desktop.isDown('Enter') || padPlay.restart)) flow.restart();
   // No keyboard in the headset: a raised hand, a pinch or a trigger on the result card.
   if (xr.takeRestart() && flow.restart()) comfort.blink();
   // A dream already seen can be left early.
-  if (flow.state === 'dream' && dreamPolicy.canSkip && (desktop.isDown('Enter') || desktop.isDown('Escape'))) flow.skip();
+  if (flow.state === 'dream' && dreamPolicy.canSkip && (desktop.isDown('Enter') || desktop.isDown('Escape') || padPlay.skip)) flow.skip();
 }
 
 // Debug handle for scripted ride checks (?debug only).

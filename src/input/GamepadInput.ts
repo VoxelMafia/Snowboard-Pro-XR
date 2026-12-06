@@ -1,0 +1,312 @@
+import type { EventBus } from '../core/EventBus';
+import type { RiderInputState } from '../physics/Biomechanics';
+
+/**
+ * Xbox-style gamepad for flat-screen play. It writes the same RiderInputState the tracked body
+ * writes in the headset, so the pad rides the very same physics, tricks and start as VR.
+ *
+ *   Left stick X   carve: heel / toe edge, always "stick right = turn right", also riding switch
+ *   Left stick Y   weight to nose / tail; in the air: front / back flip; at the start: forward drops in
+ *   Right stick X  wind up a spin while crouched, keep it turning in the air; on the snow a board pivot
+ *   RT (or A)      hold = crouch and charge, release = pop; in the air = tuck (spins and flips faster)
+ *   LT             on the snow: heel-side speed check; in the air: stop the rotation, spot the landing
+ *   RB / LB / X    grab; the left stick picks which one (LB alone = Method, LB + RB = tail grab)
+ *   Y view   Menu / View (or A after a fall) restart   B skip the dream
+ */
+
+export interface PadButtonLike { readonly pressed: boolean; readonly value: number }
+export interface PadActuatorLike {
+  playEffect?(type: string, params: { startDelay?: number; duration: number; weakMagnitude: number; strongMagnitude: number }): unknown;
+}
+export interface PadLike {
+  readonly axes: ArrayLike<number>;
+  readonly buttons: ArrayLike<PadButtonLike>;
+  readonly mapping?: string;
+  readonly connected?: boolean;
+  readonly vibrationActuator?: PadActuatorLike | null;
+}
+interface Vec3Like { x: number; y: number; z: number }
+/** What the pad needs to see of the board (SnowboardPhysics fits). */
+export interface PadRide {
+  readonly state: { grounded: boolean; holding: boolean; crashed: boolean; switchStance: boolean; forward: Vec3Like; velocity: Vec3Like };
+  readonly speed: number;
+  readonly lastSlip: number;
+  readonly wobble: number;
+}
+
+export const PAD = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, MENU: 9 } as const;
+
+const DEG = Math.PI / 180;
+const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+
+/** The first usable pad the browser reports (standard mapping preferred), or null. */
+export function findPad(): PadLike | null {
+  if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
+  const pads = navigator.getGamepads();
+  let other: PadLike | null = null;
+  for (let i = 0; i < pads.length; i++) {
+    const p = pads[i];
+    if (!p || !p.connected) continue;
+    if (p.mapping === 'standard') return p as unknown as PadLike;
+    // Headset controllers are not a game pad: body steering owns those.
+    if (!other && p.mapping !== 'xr-standard' && p.axes.length >= 4 && p.buttons.length >= 10) other = p as unknown as PadLike;
+  }
+  return other;
+}
+
+export interface PadTuning {
+  /** Radial stick dead zone. */
+  deadzone: number;
+  /** Steering response curve exponent (1 = linear; higher = finer control round the centre). */
+  curve: number;
+  /** How fast the edge follows the stick, per second (the board's own edge rate adds the weight). */
+  edgeRate: number;
+  /** Seconds of crouch for a full-power pop. */
+  chargeTime: number;
+  /** Seconds of held right stick for a full-power spin. */
+  windTime: number;
+  /** Board angle across the line of travel at full brake, rad. */
+  brakeAngle: number;
+  /** Share of the steering edge that reaches the board in the air (it lies flat for the landing). */
+  airEdge: number;
+  /** How strongly the landing is spotted when the spin stick is let go in the air, 0..1. */
+  autoSpot: number;
+}
+export const DEFAULT_PAD: PadTuning = {
+  deadzone: 0.14, curve: 1.6, edgeRate: 9, chargeTime: 0.4, windTime: 0.4, brakeAngle: 55 * DEG, airEdge: 0.35, autoSpot: 0.7,
+};
+
+/** Maps one pad frame onto rider intent. No allocation per sample. */
+export class GamepadRider {
+  readonly tune: PadTuning = { ...DEFAULT_PAD };
+  /** The board the pad is riding; without it the pad still steers, minus brake, switch mirroring and spotting. */
+  ride: PadRide | null = null;
+  /** Injected in tests; the browser's pads otherwise. */
+  source: () => PadLike | null = findPad;
+  /** +1 regular, -1 goofy (set by DesktopController). */
+  toeSign = 1;
+  /** True once the player has touched the pad; stays true while it is connected. */
+  engaged = false;
+  /** Pad seen this sample (may still be untouched). */
+  pad: PadLike | null = null;
+
+  private edge = 0;
+  private foreAft = 0;
+  private crouch = 0;
+  private crouchHeld = false;
+  private wound = 0;
+  private lead = 1;
+  private wasEngaged = false;
+
+  /** The edge the pad is asking for right now, -1..1. */
+  get edgeNow(): number { return this.edge; }
+
+  private stickX = 0;
+  private stickY = 0;
+  /** Radial dead zone with the travel rescaled, so the stick starts at zero right outside it. */
+  private stick(x: number, y: number): void {
+    const dz = this.tune.deadzone, m = Math.hypot(x, y);
+    if (m <= dz) { this.stickX = this.stickY = 0; return; }
+    const k = Math.min(1, (m - dz) / (0.96 - dz)) / m;
+    this.stickX = clamp(x * k, -1, 1);
+    this.stickY = clamp(y * k, -1, 1);
+  }
+
+  /** Merge the pad into `out` (already filled by the keyboard). Returns true when the pad is driving. */
+  apply(dt: number, out: RiderInputState): boolean {
+    const pad = (this.pad = this.source());
+    if (!pad) {
+      if (this.wasEngaged) { out.pivot = 0; out.spot = 0; }
+      this.engaged = this.wasEngaged = false;
+      this.edge = this.foreAft = this.crouch = this.wound = 0;
+      this.crouchHeld = false;
+      return false;
+    }
+    const t = this.tune, b = pad.buttons, ride = this.ride, st = ride?.state;
+    const val = (i: number): number => b[i]?.value ?? 0;
+    const down = (i: number): boolean => b[i]?.pressed ?? false;
+
+    this.stick(pad.axes[0] ?? 0, pad.axes[1] ?? 0);
+    const lx = this.stickX;
+    // Steering sideways must not throw a flip: the fore/aft axis only wakes outside a cone round the X axis.
+    const ly = -Math.sign(this.stickY) * Math.max(0, Math.abs(this.stickY) - 0.3 * Math.abs(lx));
+    this.stick(pad.axes[2] ?? 0, pad.axes[3] ?? 0);
+    const rx = this.stickX;
+    const lt = clamp((val(PAD.LT) - 0.06) / 0.9, 0, 1);
+    const rt = Math.max(clamp((val(PAD.RT) - 0.06) / 0.9, 0, 1), down(PAD.A) ? 1 : 0);
+    const lb = down(PAD.LB), rb = down(PAD.RB) || down(PAD.X);
+    const grab = lb || rb;
+
+    if (!this.engaged && (lx !== 0 || ly !== 0 || rx !== 0 || lt > 0 || rt > 0 || grab)) this.engaged = true;
+    if (!this.engaged) return false;
+    this.wasEngaged = true;
+
+    const air = st ? !st.grounded && !st.holding : false;
+    // Which end leads: steering is mirrored riding switch, so the stick always turns the way it points.
+    if (st && !air) {
+      const f = st.forward, v = st.velocity, sp = Math.hypot(v.x, v.z);
+      if (sp > 1) {
+        const along = (f.x * v.x + f.z * v.z) / sp;
+        if (Math.abs(along) > 0.35) this.lead = along < 0 ? -1 : 1;
+      } else this.lead = st.switchStance ? -1 : 1;
+    }
+
+    // Carve. The curve gives fine control round the centre and the full edge at the rim.
+    let edgeT = Math.sign(lx) * Math.pow(Math.abs(lx), t.curve) * this.toeSign * this.lead;
+    let faT = ly;
+    let pivot = 0;
+    let spot = 0;
+
+    // Crouch and pop: the trigger is the knees. Release fires the stored spring.
+    const held = this.crouchHeld ? rt > 0.25 : rt > 0.35;
+    let pop = 0;
+    if (held) this.crouch = Math.min(1, this.crouch + (dt / t.chargeTime) * Math.max(0.5, rt));
+    else {
+      if (this.crouchHeld) pop = 0.4 + 0.6 * this.crouch;
+      this.crouch = Math.max(0, this.crouch - dt * 6);
+    }
+    this.crouchHeld = held;
+
+    // Spin: the right stick winds the shoulders (+ wind-up spins left, so stick right is negative).
+    // The longer it is held before the pop, the more spin goes into the take-off.
+    const windT = -rx;
+    const k = Math.min(1, dt / t.windTime);
+    this.wound = windT === 0 ? this.wound * Math.max(0, 1 - dt * 10) : clamp(this.wound + Math.sign(windT - this.wound) * Math.min(Math.abs(windT - this.wound), k), -1, 1);
+
+    if (air) {
+      // The board lies flat in the air unless a grab is being tweaked.
+      if (!grab) edgeT *= t.airEdge;
+      // Stick let go = the rider opens up and looks for the snow; LT forces it.
+      spot = Math.max(lt, rx === 0 ? t.autoSpot : 0);
+    } else if (st && !st.holding) {
+      // Right stick on the snow pivots the board (not while crouched: then it only winds up).
+      if (!held) pivot = rx * 0.8;
+      if (lt > 0 && ride.speed > 1.5) {
+        // Speed check: swing the board heel-side across the line of travel and stand on the heel edge.
+        const f = st.forward, v = st.velocity;
+        // Signed angle from travel to the toe side (toe = forward x up), about +Y.
+        const tx = -f.z, tz = f.x;
+        const a = Math.atan2(v.z * tx - v.x * tz, v.x * tx + v.z * tz);
+        const want = (a > 0 ? 1 : -1) * (90 * DEG - t.brakeAngle * lt);
+        pivot = clamp(pivot - clamp((want - a) * 3, -1, 1) * lt, -1, 1);
+        edgeT = edgeT * (1 - lt) - lt;
+      }
+    }
+
+    if (grab) {
+      // A bumper alone still names a grab: LB reaches behind for the Method, both go for the tail.
+      if (lb && rb && Math.abs(faT) < 0.5) faT = -0.8;
+      else if (lb && !rb && Math.abs(lx) < 0.35 && Math.abs(faT) < 0.5) edgeT = -0.6;
+    }
+
+    const step = t.edgeRate * dt;
+    this.edge += clamp(edgeT - this.edge, -step, step);
+    this.foreAft += (faT - this.foreAft) * Math.min(1, dt * 10);
+
+    // Merge: whatever the pad is doing wins over idle keys.
+    if (Math.abs(this.edge) > 0.01 || lx !== 0) out.edge = clamp(this.edge, -1, 1);
+    if (Math.abs(this.foreAft) > 0.01) out.foreAft = this.foreAft;
+    out.compression = Math.max(out.compression, this.crouch);
+    out.pop = Math.max(out.pop, pop);
+    if (Math.abs(this.wound) > 0.01) out.windup = this.wound;
+    out.pivot = pivot;
+    out.spot = spot;
+    if (grab) out.grab = 1;
+    out.assist = 1;
+    return true;
+  }
+}
+
+/**
+ * The pad beyond steering: menu buttons and rumble. One per page; call frame() every rendered frame.
+ * Rumble: the snow under the edge on the light motor, skids, landings and falls on the heavy one.
+ */
+export class GamepadPlay {
+  /** 0 = no rumble, 1 = default. */
+  gain = 1;
+  /** Held this frame. */
+  restart = false;
+  skip = false;
+  private viewWas = false;
+  private aWas = false;
+  private aFresh = false;
+  private viewHit = false;
+  private firstUse = false;
+  private seenEngaged = false;
+  private pulseWeak = 0;
+  private pulseStrong = 0;
+  private pulseLeft = 0;
+  private acc = 0;
+  /** Last continuous output (tests, diagnostics). */
+  weak = 0;
+  strong = 0;
+
+  constructor(private readonly rider: GamepadRider, bus: EventBus, private readonly ride: PadRide) {
+    rider.ride = ride;
+    bus.on('land', (e) => this.pulse(0.25 + e.impactSpeed / 14, 0.35 + e.impactSpeed / 9, 0.12 + e.impactSpeed * 0.012));
+    bus.on('takeoff', (e) => { if (e.popped) this.pulse(0.35, 0.1, 0.05); });
+    bus.on('dropIn', () => this.pulse(0.3, 0.15, 0.08));
+    bus.on('edgeSave', (e) => this.pulse(0.5, 0.3 + 0.3 * e.peak, 0.12));
+    bus.on('stumble', (e) => this.pulse(0.5, 0.4 + 0.5 * e.strength, 0.18));
+    bus.on('railLock', () => this.pulse(0.6, 0.3, 0.08));
+    bus.on('bail', () => this.pulse(0.8, 1, 0.45));
+  }
+
+  /** One-shot thump layered over the carve rumble. */
+  pulse(weak: number, strong: number, seconds: number): void {
+    this.pulseWeak = Math.max(this.pulseLeft > 0 ? this.pulseWeak : 0, Math.min(1, weak));
+    this.pulseStrong = Math.max(this.pulseLeft > 0 ? this.pulseStrong : 0, Math.min(1, strong));
+    this.pulseLeft = Math.max(this.pulseLeft, seconds);
+  }
+
+  /** True once: Y was pressed since the last call. */
+  takeView(): boolean { const h = this.viewHit; this.viewHit = false; return h; }
+  /** True once: the player picked the pad up for the first time. */
+  takeFirstUse(): boolean { const h = this.firstUse; this.firstUse = false; return h; }
+
+  /** `enabled` false (in the headset) silences the pad. */
+  frame(dt: number, enabled = true): void {
+    const pad = enabled ? findPad() : null;
+    this.restart = this.skip = false;
+    if (!pad) { this.viewWas = false; this.pulseLeft = 0; return; }
+    const down = (i: number): boolean => pad.buttons[i]?.pressed ?? false;
+    // A restarts too, but only pressed anew after the fall: a crouch held into the crash must not skip it.
+    const a = down(PAD.A);
+    if (!this.ride.state.crashed) this.aFresh = false;
+    else if (a && !this.aWas) this.aFresh = true;
+    this.aWas = a;
+    this.restart = down(PAD.MENU) || down(PAD.VIEW) || (a && this.aFresh);
+    this.skip = down(PAD.B);
+    const y = down(PAD.Y);
+    if (y && !this.viewWas) this.viewHit = true;
+    this.viewWas = y;
+    if (this.rider.engaged && !this.seenEngaged) this.firstUse = true;
+    this.seenEngaged = this.rider.engaged;
+
+    // Rumble only for a player who is actually holding the pad.
+    const r = this.ride, s = r.state;
+    let weak = 0, strong = 0;
+    if (this.rider.engaged && this.gain > 0) {
+      if (s.grounded && !s.holding && !s.crashed) {
+        const moving = clamp((r.speed - 2) / 14, 0, 1);
+        const lean = clamp((Math.abs(this.rider.edgeNow) - 0.15) / 0.85, 0, 1);
+        const skid = clamp((r.lastSlip - 12 * DEG) / (20 * DEG), 0, 1) * Math.min(1, r.speed / 5);
+        weak = moving * (0.04 + 0.3 * lean * Math.sqrt(lean)) + 0.25 * skid;
+        strong = 0.35 * skid + 0.4 * clamp((r.wobble - 0.3) / 0.7, 0, 1);
+      }
+      if (this.pulseLeft > 0) { weak = Math.max(weak, this.pulseWeak); strong = Math.max(strong, this.pulseStrong); }
+    }
+    this.pulseLeft = Math.max(0, this.pulseLeft - dt);
+    this.weak = Math.min(1, weak * this.gain);
+    this.strong = Math.min(1, strong * this.gain);
+    // Overlapping short effects 20 times a second make one continuous, instantly adjustable rumble.
+    this.acc -= dt;
+    if (this.acc > 0) return;
+    this.acc = 0.05;
+    if (this.weak < 0.02 && this.strong < 0.02) return;
+    try {
+      const fx = pad.vibrationActuator?.playEffect?.('dual-rumble', { startDelay: 0, duration: 90, weakMagnitude: this.weak, strongMagnitude: this.strong });
+      if (fx && typeof (fx as Promise<unknown>).catch === 'function') (fx as Promise<unknown>).catch(() => {});
+    } catch { /* no actuator on this pad or browser */ }
+  }
+}
