@@ -121,7 +121,10 @@ describe('the first-person body in the headset is one skin', () => {
       let x = 0, n = 0;
       for (let i = shell.jacketIndices + shell.pantsIndices; i < index.count; i++) { x += pos.getX(index.getX(i)); n++; }
       expect(n).toBeGreaterThan(0);
-      expect(x / n).toBeGreaterThan(0.05);
+      // The body sits back from the eyes, so the flap is measured against the jacket it is sewn on.
+      let jx = 0;
+      for (let i = 0; i < shell.jacketIndices; i++) jx += pos.getX(index.getX(i));
+      expect(x / n - jx / shell.jacketIndices).toBeGreaterThan(0.05);
     }
   }, 20000);
 });

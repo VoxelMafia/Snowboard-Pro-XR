@@ -143,6 +143,8 @@ export class PovBody {
    * little nearer the body, so the arms stay bent and short; nobody feels the few centimetres.
    */
   reachScale = 1;
+  /** How far behind the eyes the base of the neck sits, metres at scale 1. */
+  setBack = 0.24;
   /** 0 = elbows hang down (the posed desktop arms); 1 = carried out to the side, the way a rider holds them with the hands up. */
   elbowOut = 0;
   private skin: PovSkin | null = null;
@@ -223,12 +225,16 @@ export class PovBody {
   ): void {
     // Base of the neck: below and behind the eyes.
     const k = this.scale;
-    this.neck.copy(head).addScaledVector(up, -0.24 * k).addScaledVector(back, 0.13 * k);
+    // Further behind the eyes than anatomy has it: with the shoulders along the board the jacket's
+    // whole width lies down the line of sight, and at the true distance its front and hem cover the
+    // board, both legs and the boots. Set back, the view down the line opens on the board running
+    // out ahead with the front knee and boot across it.
+    this.neck.copy(head).addScaledVector(up, -0.26 * k).addScaledVector(back, this.setBack * k);
     this.mid.addVectors(footA, footB).multiplyScalar(0.5);
     this.hip.lerpVectors(this.mid, this.neck, 0.6);
     // Shoulder line: along the board, opened a little toward the line of travel the way a rider
     // looking down the hill stands (lead shoulder back toward the heels, rear toward the toes).
-    this.axis.copy(nose).multiplyScalar(0.88).addScaledVector(facing, -0.47);
+    this.axis.copy(nose).multiplyScalar(0.74).addScaledVector(facing, -0.67);
     this.axis.addScaledVector(up, -this.axis.dot(up)).normalize();
     // A tracked chest: the shoulder line is square to it, the leading hand's shoulder first.
     if (chestDir) this.axis.crossVectors(up, chestDir).multiplyScalar(leftLeads ? 1 : -1).normalize();

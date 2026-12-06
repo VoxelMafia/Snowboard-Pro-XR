@@ -104,7 +104,7 @@ export class XRRig {
   /** How far the elbows are carried out to the side (0 = hanging down, 1 = lifted level with the hands). */
   elbowOut = 0.3;
   /** Furthest the drawn chest turns away from the hips (which face the board's toe side), radians. */
-  maxTwist = 40 * Math.PI / 180;
+  maxTwist = 50 * Math.PI / 180;
   /** Gloves are drawn this share of the real hand's distance from the shoulder (see PovBody.reachScale). */
   reachScale = 0.85;
   /** Set when the rider holds both hands above the head (view toggle gesture); consumer clears it. */
