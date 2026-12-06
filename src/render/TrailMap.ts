@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 
 /**
- * Board tracks cut into the snow. A top-down height map (R = groove depth 0..1, G = berm height 0..1) covering a square
+ * Board tracks cut into the snow. A top-down height map (R = groove depth 0..1, G = berm height 0..1,
+ * B = sluff: rough thrown snow lying beside the track) covering a square
  * around the rider, in scene (floating-origin) coordinates. Each frame one full-screen pass copies
  * the previous map (shifted when the window re-centres) and stamps the board's path since the
  * last frame as a capsule. The snow shader reads it to carve grooves with raised berms.
@@ -45,21 +46,23 @@ export class TrailMap {
         uTexel: { value: 1 / res },
         uOoze: { value: 0 },
         uCrater: { value: new THREE.Vector4() },
+        uBank: { value: 0 },
+        uSluff: { value: 0 },
       },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: /* glsl */ `
         uniform sampler2D uPrev;
         uniform vec2 uShift, uA, uB, uDir, uCenter;
-        uniform float uHalfW, uHalfL, uDepth, uSize, uTexel, uOoze;
+        uniform float uHalfW, uHalfL, uDepth, uSize, uTexel, uOoze, uBank, uSluff;
         uniform vec4 uCrater;
         varying vec2 vUv;
         void main() {
           vec2 suv = vUv + uShift;
-          vec2 old = (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) ? vec2(0.0) : texture2D(uPrev, suv).rg;
+          vec3 old = (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) ? vec3(0.0) : texture2D(uPrev, suv).rgb;
           // "Ooze": loose snow slumps, so every frame the map diffuses a little and cut walls
           // round off over the seconds after the board has passed.
-          vec2 around = texture2D(uPrev, suv + vec2(uTexel, 0.0)).rg + texture2D(uPrev, suv - vec2(uTexel, 0.0)).rg
-            + texture2D(uPrev, suv + vec2(0.0, uTexel)).rg + texture2D(uPrev, suv - vec2(0.0, uTexel)).rg;
+          vec3 around = texture2D(uPrev, suv + vec2(uTexel, 0.0)).rgb + texture2D(uPrev, suv - vec2(uTexel, 0.0)).rgb
+            + texture2D(uPrev, suv + vec2(0.0, uTexel)).rgb + texture2D(uPrev, suv - vec2(0.0, uTexel)).rgb;
           old = mix(old, around * 0.25, uOoze);
           // Snow settles very slowly so old tracks stay readable down the run.
           old *= 0.9995;
@@ -69,14 +72,24 @@ export class TrailMap {
           float t = clamp(dot(p - uA, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
           vec2 d = p - (uA + ab * t);
           vec2 side = vec2(-uDir.y, uDir.x);
-          float across = abs(dot(d, side)) / uHalfW;
+          float sAcross = dot(d, side) / uHalfW;
+          float across = abs(sAcross);
+          // Which side of the board this texel lies on, seen from the turn: +1 outside, -1 inside.
+          float outer = sAcross * sign(uBank);
+          float lean = abs(uBank);
           float along = abs(dot(d, uDir)) / uHalfL;
           float inLen = 1.0 - smoothstep(0.85, 1.0, along);
-          // A board presses one rounded trough, deepest under its centre line. (A flat floor between
-          // two steep walls shades as a pair of dark lines: ski tracks, not a snowboard's.)
-          float groove = clamp(1.0 - across * across, 0.0, 1.0) * inLen * uDepth;
-          // Displaced snow piles into a low berm just outside the cut.
-          float berm = smoothstep(0.9, 1.15, across) * (1.0 - smoothstep(1.2, 1.9, across)) * inLen * uDepth * 0.22;
+          // A board planes a smooth, almost flat floor with rounded shoulders. In a turn the floor
+          // tilts: the edge that carries the rider digs deeper on the outside of the arc.
+          float a2 = across * across;
+          float groove = clamp(1.0 - a2 * a2, 0.0, 1.0) * (1.0 + 0.3 * lean * clamp(outer, -1.0, 1.0)) / 1.3 * inLen * uDepth;
+          // Displaced snow piles into a rim beside the cut: a low lip inside the turn, a banked
+          // wall outside it, where the board pushes the snow.
+          float rim = mix(0.2, 0.08 + 0.42 * max(sign(outer), 0.0), lean);
+          float berm = smoothstep(0.9, 1.12, across) * (1.0 - smoothstep(1.15, 1.7 + 0.5 * lean * max(sign(outer), 0.0), across)) * inLen * uDepth * rim;
+          // Sluff: the sheet of snow a turn throws lands as a rough, clumpy fan outside the track.
+          float fan = 2.6 / uHalfW;
+          float sluff = smoothstep(1.2, 2.2, outer) * (1.0 - smoothstep(fan * 0.35, fan, outer)) * inLen * uSluff;
           // A landing or a fall punches a bowl with a thrown-up rim (xy centre, z radius, w depth).
           if (uCrater.w > 0.0) {
             float cr = length(p - uCrater.xy) / uCrater.z;
@@ -85,7 +98,7 @@ export class TrailMap {
           }
           float g = max(old.r, groove);
           float b = max(old.g, berm) * (1.0 - g);
-          gl_FragColor = vec4(g, b, 0.0, 1.0);
+          gl_FragColor = vec4(g, b, max(old.b, sluff) * (1.0 - g), 1.0);
         }`,
     });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat);
@@ -119,8 +132,10 @@ export class TrailMap {
    * Stamp the board at `pos` (scene XZ), heading `fwd`. depth 0..1: ~0.25 a thin line on a
    * groomer, ~1 a deep trench in powder; halfWidth grows when the board is skidded sideways.
    * halfLength is the stamp's half extent along `fwd`; dt (s) drives how fast the snow slumps.
+   * bank -1..1 leans the cut into a turn (sign = the side of `fwd` x up the snow is pushed to, size =
+   * how hard); sluff 0..1 is how much thrown snow lands in a rough fan on that side.
    */
-  update(renderer: THREE.WebGLRenderer, x: number, z: number, fwdX: number, fwdZ: number, depth: number, halfWidth: number, halfLength = 0.75, dt = 1 / 72): void {
+  update(renderer: THREE.WebGLRenderer, x: number, z: number, fwdX: number, fwdZ: number, depth: number, halfWidth: number, halfLength = 0.75, dt = 1 / 72, bank = 0, sluff = 0): void {
     const u = this.mat.uniforms as Record<string, THREE.IUniform>;
     const cur = new THREE.Vector2(x, z);
     // Keep the rider inside the middle half of the window; shift in whole texels to stay sharp.
@@ -138,6 +153,8 @@ export class TrailMap {
     (u['uDir']!.value as THREE.Vector2).set(fwdX, fwdZ).normalize();
     u['uHalfW']!.value = halfWidth;
     u['uHalfL']!.value = halfLength;
+    u['uBank']!.value = bank;
+    u['uSluff']!.value = sluff;
     u['uDepth']!.value = depth;
     // Walls soften by about 8 cm over ten seconds, whatever the map's resolution or the frame rate.
     u['uOoze']!.value = Math.min(0.2, (0.00128 * dt) / (texel * texel));

@@ -623,9 +623,13 @@ function renderFrame(alpha: number): void {
     // deeper, a sliding body ploughs a wide one.
     const onEdge = Math.min(1, Math.abs(s.edgeAngle) / 0.6) * (1 - slip);
     const back = speed > 0.5 ? 0.2 + 0.35 * (1 - slip) : 0;
-    const halfW = s.crashed ? 0.42 : (0.13 + slip * 0.5 + deep * 0.08) * (1 - 0.35 * onEdge);
+    const halfW = s.crashed ? 0.42 : (0.18 + slip * 0.5 + deep * 0.13) * (1 - 0.2 * onEdge);
+    // Banked to the outside of the turn, where the spray goes; a hard turn leaves a fan of sluff there.
+    const lean = Math.min(1, Math.abs(s.edgeAngle) / 0.5);
+    const bank = s.crashed ? 0 : -Math.sign(s.edgeAngle) * lean;
+    const thrown = Math.min(1, Math.max(Math.max(0, Math.abs(s.edgeAngle) - 0.14) * 1.6, slip * 1.15)) * Math.min(1, speed / 11) * deep;
     trailMap.update(renderer, renderPos.x - travel.x * back, renderPos.z - travel.z * back, s.forward.x, s.forward.z,
-      Math.min(1, 0.35 + 0.65 * deep + 0.15 * onEdge * deep), halfW, s.crashed ? 0.5 : 0.45, dt);
+      Math.min(1, 0.35 + 0.65 * deep + 0.15 * onEdge * deep), halfW, s.crashed ? 0.5 : 0.45, dt, bank, s.crashed ? 0 : thrown);
   } else {
     trailMap.lift();
   }
