@@ -76,7 +76,8 @@ export class DesktopController implements InputSource {
 
     // Desktop mouse look is a world-space gaze target, so the carve eases out as the board
     // turns toward it. Looking back to neutral releases the edge instead of holding a circle.
-    const gazeEdge = this.gazeFrame ? this.gaze.update(dt, this.gazeFrame, this.edge) : this.gaze.release(dt);
+    // With the pad in the hands only the left stick steers: the mouse look is let go.
+    const gazeEdge = this.gazeFrame && !this.pad.engaged ? this.gaze.update(dt, this.gazeFrame, this.edge) : this.gaze.release(dt);
 
     if (crouchHeld) this.crouch = Math.min(1, this.crouch + dt * 3);
     if (this.crouchHeld && !crouchHeld) this.popQueued = 0.35 + 0.65 * this.crouch;

@@ -224,6 +224,17 @@ describe('xbox pad', () => {
     }
   });
 
+  it('with the pad in the hands only the left stick steers on snow: no mouse look, no right stick, also crouched', () => {
+    const r = rig();
+    r.physics.reset(0, 0, 0, -1, 12);
+    r.axes[0] = 0.5; r.step(0.1); r.axes[0] = 0; r.step(0.6);
+    r.ctl.setGaze({ gazeYaw: -50 * DEG, travelYaw: 0, boardYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 12 });
+    r.axes[2] = 1; r.press(PAD.RT, 1);
+    const before = travelLeft(r.physics);
+    r.step(0.3, () => { expect(r.input.edge).toBeCloseTo(0, 2); expect(r.input.pivot).toBe(0); });
+    expect(Math.abs(travelLeft(r.physics) - before)).toBeLessThan(1 * DEG);
+  });
+
   it('bumpers grab: RB Indy, LB Method, both tail, and the stick picks the rest', () => {
     const grab = (set: (r: ReturnType<typeof rig>) => void) => {
       const r = rig(10);
