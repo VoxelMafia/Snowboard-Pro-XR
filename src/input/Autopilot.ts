@@ -161,6 +161,8 @@ export class Autopilot implements InputSource {
     out.pop = 0;
     out.windup = 0;
     out.grab = 0;
+    // Stopped on its edge (a speed check that ran out of speed): drop in again.
+    if (s.holding) { out.edge = 0; out.compression = 0; out.pop = 1; return; }
 
     if (s.rail) {
       out.edge = Math.max(-1, Math.min(1, s.rail.lean * 1.6 + s.rail.leanRate * 0.5));

@@ -98,6 +98,11 @@ export interface PhysicsConfig {
   speedShape: number;
   /** Share of the sidecut radius taken off when nearly stopped, fading out by 10 m/s: tight turns when slow. */
   slowTighten: number;
+  /**
+   * Seconds a deliberate board pivot (slash, butter) keeps the edges from catching, and in which the
+   * board swings back onto the line of travel by itself once the pivot is let go (0 = off).
+   */
+  slideGrace: number;
 }
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -146,6 +151,7 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   hopFollow: 0,
   speedShape: 0,
   slowTighten: 0,
+  slideGrace: 0,
 };
 
 /**
@@ -185,6 +191,8 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   // Turn shape follows speed: a small command is a wide fast arc at speed and a tight turn when slow.
   speedShape: 1,
   slowTighten: 0.45,
+  // Slashes and butters: throw the board across the line on purpose and it slides, sprays and comes back.
+  slideGrace: 0.6,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -310,6 +318,9 @@ export class SnowboardPhysics {
     speed: 0, strength: 0, throwToe: 0, throwNose: 0, slideSpeed: 0, tumble: 0,
   };
   private stumbleCooldown = 0;
+  /** Seconds left of a deliberate slide (slash or butter), and 0..1 how much of it is a butter (pressed on one end). */
+  sliding = 0;
+  butter = 0;
   private skidding = false;
   private yawBoard = 0;
   private yawTravel = 0;
@@ -376,6 +387,7 @@ export class SnowboardPhysics {
     s.grabKind = '';
     s.switchStance = false;
     s.holding = false;
+    this.dropTime = -10;
     s.rail = null;
     this.railContact = null;
     this.prevNormal.copy(this.gs.normal);
@@ -394,6 +406,7 @@ export class SnowboardPhysics {
     this.crash.active = this.crash.settled = false;
     this.crash.time = this.crash.tumble = this.crash.slideSpeed = 0;
     this.stumbleCooldown = 0;
+    this.sliding = this.butter = 0;
     this.skidding = false;
     this.yawBoard = this.yawTravel = 0;
   }
@@ -420,6 +433,9 @@ export class SnowboardPhysics {
   private holdYaw = 0;
   private readonly holdInput: RiderInputState = { edge: -0.5, foreAft: 0, compression: 0, pop: 0, windup: 0, grab: 0 };
   private readonly evDrop = { switchStance: false, time: 0 };
+  /** When the board last came to a full stop on its edge (state.time). */
+  readonly evStop = { time: -1 };
+  private dropTime = -10;
 
   private stepHold(input: RiderInputState, dt: number): void {
     const s = this.state;
@@ -466,6 +482,7 @@ export class SnowboardPhysics {
     s.velocity.copy(s.forward).multiplyScalar(noseDown ? 3 : -3);
     s.edgeAngle = 0;
     this.prevNormal.copy(n);
+    this.dropTime = s.time;
     this.evDrop.switchStance = s.switchStance;
     this.evDrop.time = s.time;
     this.bus?.emit('dropIn', this.evDrop);
@@ -556,13 +573,46 @@ export class SnowboardPhysics {
 
     // Pivot: upper-body counter-rotation twists the board on the snow (how riders speed-check).
     const pivot = input.pivot ?? input.windup;
-    if (pivot !== 0) s.forward.applyAxisAngle(n, -pivot * c.pivotRate * dt);
+    // Pressed onto the nose or the tail the board spins freely on that end: a butter.
+    const pressed = Math.min(1, Math.max(0, (Math.abs(this.body.fore / this.body.cfg.foreRange) - 0.5) / 0.3));
+    if (pivot !== 0) s.forward.applyAxisAngle(n, -pivot * c.pivotRate * (1 + (c.slideGrace > 0 ? pressed : 0)) * dt);
+    // A slide thrown on purpose: the edges do not catch, and once it is let go the nearer end of the
+    // board swings back down the line of travel.
+    this.sliding = c.slideGrace > 0 && Math.abs(pivot) > 0.3 ? c.slideGrace : Math.max(0, this.sliding - dt);
+    this.butter = this.sliding > 0 ? pressed : 0;
+    if (this.sliding > 0 && Math.abs(pivot) <= 0.3) {
+      const sp = s.velocity.length();
+      if (sp > 1.5) {
+        this.toe.crossVectors(s.forward, n).normalize();
+        const along = s.velocity.dot(s.forward) / sp, across = s.velocity.dot(this.toe) / sp;
+        // Signed angle from the nearer board end to the travel direction, about the normal.
+        const ang = Math.atan2(across * Math.sign(along || 1), Math.abs(along));
+        s.forward.applyAxisAngle(n, -Math.sign(ang) * Math.min(Math.abs(ang), 5 * dt));
+      }
+    }
     this.toe.crossVectors(s.forward, n).normalize();
 
     // Never stuck: almost stopped on a slope, the rider lets the leading end swing down the fall
     // line (and on the flat, weight toward the leading end shuffles the board along).
     const crawl = s.velocity.length();
-    if (crawl < 2) {
+    // Full stop: a board braked sideways on its edge, or ridden round until it points up the hill,
+    // comes to rest and stays there on that edge (the start hold) until the rider drops in again.
+    if (c.slideGrace > 0 && crawl < (this.sliding > 0 ? 1.8 : 0.6) && s.time - this.dropTime > 1.5 && Math.abs(s.edgeAngle) > c.flatEdge) {
+      this.tmp.set(0, -1, 0);
+      this.projectOnPlane(this.tmp, n);
+      const braking = this.sliding > 0 && (Math.abs(pivot) > 0.3 || Math.abs(input.edge) > 0.6);
+      const uphill = crawl < 0.6 && Math.abs(input.edge) > 0.3 && this.tmp.length() > 0.05 && s.velocity.dot(this.tmp) <= 0;
+      if (braking || uphill) {
+        s.velocity.set(0, 0, 0);
+        s.holding = true;
+        this.holdYaw = 0;
+        this.sliding = this.butter = 0;
+        this.yawBoard = this.yawTravel = 0;
+        this.evStop.time = s.time;
+        return;
+      }
+    }
+    if (crawl < 2 && !(this.sliding > 0 && Math.abs(pivot) > 0.3)) {
       const ease = 1 - crawl / 2;
       const lf = s.velocity.dot(s.forward) < -0.2 || (crawl < 0.2 && s.switchStance) ? -1 : 1;
       this.tmp.set(0, -1, 0);
@@ -601,7 +651,7 @@ export class SnowboardPhysics {
     // A low stance (knees bent, mass close to the board) holds an edge better than standing tall.
     const low = Math.max(0, Math.min(1, input.compression));
     const gripLoad = Math.max(0.6, Math.min(1.4, body.load)) * (1 - 0.4 * body.tipping) * (1 + 0.15 * Math.max(0, -lead)) * (0.82 + 0.4 * low);
-    const catching = this.sink < 0.05 && Math.abs(vl) > c.catchLateralSpeed && slip > 20 * DEG && s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance;
+    const catching = this.sliding <= 0 && this.sink < 0.05 && Math.abs(vl) > c.catchLateralSpeed && slip > 20 * DEG && s.edgeAngle * Math.sign(vl) > -c.catchEdgeTolerance;
     if (catching) {
       // Chatter: the wrong edge skips across the snow, bleeding sideways speed (and some speed).
       const bleed = Math.min(Math.abs(vl), 0.6 * surf.skid * gn * dt) * Math.sign(vl);
@@ -688,7 +738,9 @@ export class SnowboardPhysics {
         fToe += Math.sign(s.edgeAngle) * velYaw * speed;
       }
       // Skid: kinetic friction grows with slip angle...
-      decel += surf.skid * gn * Math.sin(slip);
+      // A thrown slide with the edge dug in is a brake (a hockey stop); pressed flat on one end it is a butter and runs free.
+      const dig = this.sliding > 0 ? 0.9 * Math.min(1, Math.abs(s.edgeAngle) / (c.maxEdgeAngle * 0.6)) * (1 - this.butter) : 0;
+      decel += surf.skid * gn * Math.sin(slip) * (1 - 0.65 * this.butter) * (1 + dig);
       // ...and the base/edge scrubs cross-board velocity, so a skid straightens out over time.
       const scrub = Math.min(Math.abs(vl), surf.skid * gn * dt) * Math.sign(vl);
       s.velocity.addScaledVector(this.toe, -scrub);

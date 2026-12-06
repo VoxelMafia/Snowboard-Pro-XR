@@ -263,7 +263,8 @@ describe('xbox pad', () => {
       const free = rig(14), r = rig(14);
       for (const k of [free, r]) { k.physics.reset(0, 0, 0, sw ? 1 : -1, sw ? -14 : 14); k.step(0.3); }
       r.press(PAD.LT, 1);
-      free.step(2.5); r.step(2.5);
+      // A short squeeze is a speed check; held, LT brakes to a full stop (next test).
+      free.step(1.3); r.step(1.3);
       const braked = r.physics.speed;
       r.press(PAD.LT, 0);
       r.step(3);
@@ -272,6 +273,24 @@ describe('xbox pad', () => {
       expect(braked).toBeLessThan(free.physics.speed * 0.6);
       expect(r.physics.speed).toBeGreaterThan(2);
     }
+  });
+
+  it('LT held is the full brake: the board stops on its edge, stays put, and stick forward drops in again', () => {
+    const r = rig(14);
+    r.physics.reset(0, 0, 0, -1, 14);
+    r.step(0.3);
+    r.press(PAD.LT, 1);
+    r.step(3);
+    expect(r.bails).toEqual([]);
+    expect(r.physics.state.holding).toBe(true);
+    expect(r.physics.speed).toBe(0);
+    r.press(PAD.LT, 0);
+    r.step(1);
+    expect(r.physics.state.holding).toBe(true);
+    r.axes[1] = -1;
+    r.step(1.5);
+    expect(r.physics.state.holding).toBe(false);
+    expect(r.physics.speed).toBeGreaterThan(2);
   });
 
   it('rumbles with the carve and thumps on a landing, and stays silent when turned off', () => {

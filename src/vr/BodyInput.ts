@@ -9,6 +9,12 @@ import { Tuning } from './Tuning';
 const DEG = Math.PI / 180;
 /** Skid angle held with the shoulders fully open and scrub = 1. */
 const SCRUB_ANGLE = 24 * DEG;
+/** Board angle across the line of travel in the full brake (hockey stop). */
+const BRAKE_ANGLE = 72 * DEG;
+/** Fast shoulder twist (the part that fades in a third of a second) that throws a slash. */
+const SLASH_TWIST = 32 * DEG;
+/** Look this far off the line of travel starts the full brake; it is full on 20 degrees further. */
+const BRAKE_LOOK = 70 * DEG;
 /** Width of the soft start of the gaze pull beyond the free-look cone. */
 const EASE = 2 * DEG;
 /** How fast the line of travel may move in the room when the rider turns round, rad/s. */
@@ -360,13 +366,45 @@ export class BodyInput implements InputSource {
     f.gazeYaw = travelYaw + gap;
     // Opened shoulders hold the board a little across the line (a skid angle, not a spin): the
     // further open, the more speed it scrubs. Closed shoulders leave the board alone.
-    if (this.open > 0 && slip < 60 * DEG) {
+    // Opened hard (well past a speed check) it is the full brake: the board swings right across the
+    // line onto its uphill edge, a hockey stop, and the physics holds it still once it has stopped.
+    // Full brake (standing): look right across the slope, far past any steering look, and keep
+    // looking. The board swings across the line onto its uphill edge, a hockey stop, and the
+    // physics holds it still once it has stopped. A glance does nothing.
+    const style = !this.seated && grounded && !this.freeLook;
+    const across = style && this.lookAhead >= 1 ? Math.min(1, Math.max(0, (Math.abs(gap) - (this.braking > 0 ? BRAKE_LOOK - 20 * DEG : BRAKE_LOOK)) / (20 * DEG))) : 0;
+    this.brakeTime = across > 0 ? this.brakeTime + dt : 0;
+    const hard = this.brakeTime > 0.25 ? Math.max(across, this.braking > 0 ? 0.5 : 0) : 0;
+    this.braking = hard;
+    if (hard > 0) {
+      const want = Math.sign(gap) * BRAKE_ANGLE;
+      const skid = wrapAngle(boardYaw - travelYaw);
+      let p = -Math.max(-1, Math.min(1, (want - skid) / (12 * DEG)));
+      // Held across the line the board must keep being pushed there, or the slide ends by itself.
+      if (Math.abs(p) < 0.35) p = 0.35 * Math.sign(p || -gap);
+      this.scrubPivot += (p - this.scrubPivot) * Math.min(1, dt * 8);
+    } else if (this.open > 0 && slip < 60 * DEG) {
       const want = Math.sign(this.shoulder) * this.open * t.scrub * SCRUB_ANGLE;
       const skid = wrapAngle(boardYaw - travelYaw);
       const p = -Math.max(-1, Math.min(1, (want - skid) / (12 * DEG))) * 0.5 * grip(speed) * Math.min(1, this.open * 4);
       // Builds over half a second: a quick wind-up before a lip does not skid the board, braking does.
       this.scrubPivot += (p - this.scrubPivot) * Math.min(1, dt * 2);
     } else this.scrubPivot *= Math.exp(-dt * 6);
+    // Slash: in a turn, the shoulders thrown fast further into it kick the tail out into a short slide; the
+    // physics brings it back onto the line. Butter: pressed over the nose or the tail, a twist of
+    // the shoulders spins the board on that end.
+    if (style && hard <= 0 && this.shoulderTrust >= 1 && Math.abs(this.snake) > SLASH_TWIST && this.carveTime > 0.4 && gap * this.snake > 0 && this.slashTime <= 0 && this.slashRest <= 0) {
+      this.slashTime = 0.28;
+      this.slashRest = 0.9;
+      this.slashDir = Math.sign(this.snake);
+    }
+    // Only out of a turn already being ridden: a twist that starts the turn (or winds up for a lip) is no slash.
+    this.carveTime = grounded && Math.abs(this.edgeOut) > 0.3 ? this.carveTime + dt : 0;
+    this.slashTime = Math.max(0, this.slashTime - dt);
+    this.slashRest = Math.max(0, this.slashRest - dt);
+    const pressedEnd = style && Math.abs(this.latest.foreAft) > 0.6 && this.shoulderTrust >= 1;
+    const butterTwist = pressedEnd ? Math.sign(this.shoulder) * Math.min(1, Math.max(0, Math.abs(this.shoulder) - 15 * DEG) / (30 * DEG)) : 0;
+    this.stylePivot = this.slashTime > 0 ? -this.slashDir * 0.9 : -butterTwist;
     f.travelYaw = travelYaw;
     f.boardYaw = boardYaw;
     f.forwardSign = this.rideSign;
@@ -376,7 +414,11 @@ export class BodyInput implements InputSource {
     f.frameYaw = frameYaw;
     // In the air there is nothing to steer: the look starts afresh when the board is down again.
     if (this.freeLook || !grounded) this.gaze.release(dt);
-    else this.latest.edge = Math.max(-1, Math.min(1, bodyEdge + this.gaze.update(dt, f, bodyEdge)));
+    else {
+      this.latest.edge = Math.max(-1, Math.min(1, bodyEdge + this.gaze.update(dt, f, bodyEdge)));
+      // Full brake: the uphill edge, whichever way the board was swung.
+      if (hard > 0 && Math.abs(lateralSpeed) > 0.4) this.latest.edge += (-Math.sign(lateralSpeed) * 0.9 - this.latest.edge) * hard;
+    }
     // Tension: the edge the board gets holds steady through the small stuff (a body is never
     // still) and still snaps over at once on a real move. In the air the board lies flat and
     // quiet; the edge comes back in as it touches down.
@@ -406,6 +448,14 @@ export class BodyInput implements InputSource {
   private landGuard = 0;
   private backTime = 0;
   private headStep = 0;
+  /** 0..1 full brake asked for (shoulders opened hard). */
+  braking = 0;
+  private brakeTime = 0;
+  private carveTime = 0;
+  private slashTime = 0;
+  private slashRest = 0;
+  private slashDir = 0;
+  private stylePivot = 0;
   /** Head turn the steering goes by (held while the rider looks down at the board), and 0..1 how much the look counts. */
   private steerLine = NaN;
   lookAhead = 1;
@@ -567,7 +617,7 @@ export class BodyInput implements InputSource {
     out.compression = k.compression;
     out.windup = k.windup;
     // Opened shoulders swing the board across the line a little: a speed check. Closed = full speed.
-    out.pivot = this.freeLook ? 0 : this.scrubPivot;
+    out.pivot = this.freeLook ? 0 : Math.max(-1, Math.min(1, this.scrubPivot + this.stylePivot));
     out.grab = k.grab;
     out.spot = k.spot;
     if (this.ownSpin) out.turn = k.turn;
