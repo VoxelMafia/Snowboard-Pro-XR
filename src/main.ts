@@ -285,7 +285,8 @@ const flow = new RunFlow({
   startSummit: () => {
     if (flow.dreamEnd) dreamPolicy.markSeen();
     veil.hint('');
-    placeRider(startS, startL, autopilotMode || virtualDriverMode || xr.active ? 6 : -1);
+    // In the headset too: stopped across the fall line, facing down it, until the rider steps into their stance.
+    placeRider(startS, startL, autopilotMode || virtualDriverMode ? 6 : -1);
   },
   showResult: () => {
     if (xr.active) dreamPolicy.markVrRunDone(); // a calibrated VR run completed: the dream may now be offered there
@@ -339,6 +340,8 @@ bus.on('land', (e) => {
 });
 
 let boardOpen = 0;
+let wasHolding = false;
+const holdDown = new THREE.Vector3(0, 0, -1);
 const boardOpenQ = new THREE.Quaternion();
 const flowSignals = { crashed: false, settled: false, crashTime: 0, holding: false };
 const loop = new GameLoop({
@@ -368,6 +371,8 @@ const loop = new GameLoop({
         desktop.setGaze(st.holding ? null : gazeFrame);
       } else desktop.setGaze(null);
       source.sample(dt, input);
+      // Headset start: stepping the lead foot forward into the riding stance drops in.
+      if (xr.active && physics.state.holding && xr.takeDrop()) input.pop = 1;
       if (autoPop.cleanAir) autoPop.apply(dt, physics.state, terrain, input);
     }
     physics.step(input, dt);
@@ -460,24 +465,33 @@ function renderFrame(alpha: number): void {
     rig.lookYaw = -wrapAngle(desktopGazeYaw - yawOf(travel.x, travel.z));
   }
 
-  comfort.update(dt, yawOf(travel.x, travel.z), physics.speed);
+  // Standing in the start hold the board lies across the hill; the rider (and the headset's view)
+  // faces down the fall line, over the toes.
+  if (s.holding) holdDown.crossVectors(s.forward, gs.normal).setY(0).normalize();
+  const viewDir = s.holding && xr.active ? holdDown : travel;
+  comfort.update(dt, yawOf(viewDir.x, viewDir.z), physics.speed);
   // The whiteout between dream and summit: a page overlay on desktop, the comfort fade in the headset.
   if (xr.active) comfort.fade = Math.max(comfort.fade, flow.veil);
   else if (flow.dreaming) comfort.fade = 0; // waking is white, never the dark of a real fall
   veil.update(xr.active ? 0 : flow.veil, flow.state === 'dream' && !xr.active);
   overlay.update(comfort.vignette, comfort.fade);
   rig.update(dt, renderPos, s.forward, gs.normal, travel, s.edgeAngle, input.compression, physics.chatter, !s.grounded && !s.rail, physics.speed);
-  // Headset, first person: the rider faces down the line, so a board drawn along it lies under
+  // First person: the rider faces down the line, so a board drawn along it lies under
   // them like a pair of skis. A snowboarder stands sideways: the drawn board (and the feet and
   // legs that follow its bindings) is turned diagonal under the body, lead foot ahead, a little
   // squarer to the line on the heel edge and a little more along it on the toe edge. The other
   // way round when the tail leads. Only the picture turns: the ride and the snow it marks do not.
   {
-    const open = xr.active && view === 'first' && !s.crashed ? xr.input.tune.v.boardOpen * (Math.PI / 180) : 0;
+    // The same on the desktop's first-person view: one game, whichever way it is played.
+    const open = view === 'first' && !s.crashed ? xr.input.tune.v.boardOpen * (Math.PI / 180) : 0;
     const lead = (xr.input.stance.side === 'regular' ? 1 : -1) * (s.velocity.dot(s.forward) < 0 ? -1 : 1);
     const edge = s.grounded ? Math.max(-1, Math.min(1, s.edgeAngle / physics.cfg.maxEdgeAngle)) : 0;
-    const want = open > 0 ? lead * Math.max(0, open - edge * 0.2) : 0;
-    boardOpen += (want - boardOpen) * Math.min(1, dt * 5);
+    // In the hold the board really is across the hill. Dropping in, physics swings it to 30 degrees
+    // off the fall line at once: the drawn board starts from where it lay and turns in smoothly.
+    const want = open > 0 && !s.holding ? lead * Math.max(0, open - edge * 0.2) : 0;
+    if (wasHolding && !s.holding && open > 0) boardOpen = lead * (Math.PI / 3);
+    wasHolding = s.holding;
+    boardOpen += (want - boardOpen) * Math.min(1, dt * (s.holding ? 8 : 2.5 + 2.5 * Math.min(1, physics.speed / 8)));
     if (Math.abs(boardOpen) > 1e-4) rig.board.quaternion.multiply(boardOpenQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, boardOpen));
   }
   rig.applyFlip(s.flipAngle);
@@ -672,7 +686,7 @@ let lastXRT = -1;
 renderer.setAnimationLoop((t, frame) => {
   if (frame && xr.active) {
     const state = physics.state;
-    const direction = physics.speed > 0.5 ? state.velocity : state.forward;
+    const direction = state.holding ? holdDown : physics.speed > 0.5 ? state.velocity : state.forward;
     const forwardSign = state.velocity.dot(state.forward) < 0 ? -1 : 1;
     physics.toeDirection(controlToe);
     xr.frame(frame, lastXRT < 0 ? 1 / 90 : Math.min(0.1, (t - lastXRT) / 1000), yawOf(direction.x, direction.z), forwardSign,

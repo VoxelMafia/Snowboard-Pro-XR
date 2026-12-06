@@ -94,7 +94,18 @@ describe('VR session flow (no headset, no keyboard)', () => {
     s.run(9);
     s.xr.holding = true;
     s.run(0.1);
-    expect(s.text().last).toMatch(/Ready to drop in\|Lean onto your LEFT foot/);
+    expect(s.text().last).toMatch(/Ready to drop in\|Face down the hill. Step your LEFT foot forward/);
+    // Standing there, shuffling a few centimetres and looking about is not a start.
+    s.run(3);
+    s.body.head.x += 0.04; s.body.head.fx = 0.5; s.body.head.fz = -0.87;
+    s.run(1);
+    expect(s.xr.takeDrop()).toBe(false);
+    // The lead foot goes forward down the line and the head comes with it: that is the drop.
+    const line = s.xr.input.viewYaw;
+    s.body.head.x += -Math.sin(line) * 0.2; s.body.head.z += -Math.cos(line) * 0.2;
+    s.run(0.4);
+    expect(s.xr.takeDrop()).toBe(true);
+    expect(s.xr.takeDrop()).toBe(false);
     s.xr.holding = false;
     s.run(0.1);
     expect(s.text().mesh.visible).toBe(false);

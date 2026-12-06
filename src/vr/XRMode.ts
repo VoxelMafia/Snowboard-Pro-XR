@@ -6,7 +6,8 @@ import { Panel } from './Panel';
 import type { QualityProfile } from './QualityProfile';
 import { RideRecorder } from './RideRecorder';
 import { SafetyMonitor } from './Safety';
-import { StanceCalibrator, stanceAxes, yawOf, type StanceSide } from './Stance';
+import { StanceCalibrator, stanceAxes, wrapAngle, yawOf, type StanceSide } from './Stance';
+import { usable, type TrackedHand } from './PoseMapper';
 import { XRRig } from './XRRig';
 import { XRSessionManager } from './XRSessionManager';
 
@@ -39,6 +40,12 @@ export class XRMode {
   private readonly rec = { travelYaw: 0, boardYaw: 0, frameYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 0, grounded: true };
   private stickHeld = 0;
   private wasHolding = false;
+  private holdTime = 0;
+  private stepTime = 0;
+  private turnTime = 0;
+  private holdX = 0;
+  private holdZ = 0;
+  private dropRequested = false;
   readonly rig: XRRig;
   private readonly calibrator = new StanceCalibrator();
   private readonly panel = new Panel();
@@ -218,6 +225,7 @@ export class XRMode {
       this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign, slip, lateralSpeed, boardYaw - this.rig.dolly.rotation.y, speed, this.rig.dolly.rotation.y, grounded);
       const live = !this.paused && !this.result && !this.holding;
       if (this.holding && !this.wasHolding) this.recorder.run++;
+      this.watchStart(dt, h, body.left, body.right);
       this.wasHolding = this.holding;
       if (!this.paused && !this.result) {
         const r = this.rec, yaw = this.rig.dolly.rotation.y;
@@ -235,9 +243,45 @@ export class XRMode {
         const lead = this.input.stance.side === 'regular' ? 'LEFT' : 'RIGHT';
         this.panel.show('Ready to drop in', this.input.seated
           ? `Lean toward your ${lead} side to start.\nLook where you want to go: the board follows your eyes.\nLean forward (toes) or back (heels) to carve harder. Duck + up = ollie.`
-          : `Lean onto your ${lead} foot to start.\nLook where you want to go: the board follows your eyes.\nLean toes or heels to carve harder. Crouch + stand to ollie;\nturn in the air and the board turns with you.`);
+          : `Face down the hill. Step your ${lead} foot forward\ninto your riding stance to start.\nLook where you want to go: the board follows your eyes.`);
       } else this.panel.hide();
     }
+  }
+
+  /** True once when the rider has stepped out of the start hold into their riding stance. */
+  takeDrop(): boolean {
+    const d = this.dropRequested;
+    this.dropRequested = false;
+    return d;
+  }
+
+  /**
+   * The start: the rider stands stopped, square to the fall line (which is drawn where they look),
+   * the board across it under them. Putting the lead foot forward into the riding stance starts the
+   * run. The headset sees no feet, so the step is read from what it does to the rest of the body:
+   * the head comes forward down the line with the step, and the shoulders turn from square to the
+   * line toward the toe side. Either, held for a moment, is the step; standing and looking about is not.
+   */
+  private watchStart(dt: number, h: { x: number; z: number }, l: TrackedHand | null, r: TrackedHand | null): void {
+    if (!this.holding || this.paused || this.result) { this.holdTime = 0; this.stepTime = this.turnTime = 0; this.dropRequested = false; return; }
+    this.holdTime += dt;
+    // Where they stand: taken at the start, then following slowly so a drift on the spot is not a step.
+    const k = this.holdTime < 0.8 ? 1 : Math.min(1, dt / 5);
+    this.holdX += (h.x - this.holdX) * k;
+    this.holdZ += (h.z - this.holdZ) * k;
+    if (this.holdTime < 1) return;
+    const line = this.input.viewYaw, side = this.input.stance.side === 'regular' ? 1 : -1;
+    const ahead = (h.x - this.holdX) * -Math.sin(line) + (h.z - this.holdZ) * -Math.cos(line);
+    this.stepTime = ahead > 0.13 ? this.stepTime + dt : 0;
+    let turned = false;
+    const a = usable(l), b = usable(r);
+    if (a && b && Math.hypot(b.x - a.x, b.z - a.z) > 0.3) {
+      // The chest faces square off the line between the hands; in the stance it has turned to the toe side.
+      const chest = yawOf(b.z - a.z, -(b.x - a.x));
+      turned = -side * wrapAngle(chest - line) > 32 * (Math.PI / 180);
+    }
+    this.turnTime = turned ? this.turnTime + dt : 0;
+    if (this.stepTime > 0.15 || this.turnTime > 0.35) { this.dropRequested = true; this.holdTime = 0; this.stepTime = this.turnTime = 0; }
   }
 
   /** Result card: raise one hand (or pinch / pull a trigger) to ride again; with no hands tracked it restarts by itself. */
