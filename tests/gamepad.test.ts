@@ -235,6 +235,31 @@ describe('xbox pad', () => {
     expect(Math.abs(travelLeft(r.physics) - before)).toBeLessThan(1 * DEG);
   });
 
+  it('a bumper held on the snow opens slashes and butters, and is not a grab afterwards', () => {
+    const r = rig();
+    r.physics.reset(0, 0, 0, -1, 12);
+    r.step(0.3);
+    r.press(PAD.RB);
+    r.axes[2] = 1;
+    let slid = 0;
+    r.step(0.4, () => { slid = Math.max(slid, r.physics.sliding); expect(r.input.grab).toBe(0); });
+    expect(r.input.pivot).toBeGreaterThan(0.9);
+    expect(slid).toBeGreaterThan(0);
+    r.axes[2] = 0;
+    r.step(1.5);
+    expect(r.bails).toEqual([]);
+    // Pressed on the tail with a twist: a butter.
+    r.axes[1] = 1; r.axes[2] = -1;
+    let butter = 0;
+    r.step(0.5, () => { butter = Math.max(butter, r.physics.butter); });
+    expect(r.input.foreAft).toBeLessThan(-0.8);
+    expect(butter).toBeGreaterThan(0.3);
+    r.axes[1] = 0; r.axes[2] = 0; r.press(PAD.RB, 0);
+    r.step(1.5);
+    console.info(`pad play: slide ${slid.toFixed(2)} s, butter ${butter.toFixed(2)}, bails [${r.bails}]`);
+    expect(r.bails).toEqual([]);
+  });
+
   it('bumpers grab: RB Indy, LB Method, both tail, and the stick picks the rest', () => {
     const grab = (set: (r: ReturnType<typeof rig>) => void) => {
       const r = rig(10);

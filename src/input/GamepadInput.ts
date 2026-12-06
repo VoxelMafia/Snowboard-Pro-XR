@@ -10,7 +10,9 @@ import type { RiderInputState } from '../physics/Biomechanics';
  *   Right stick X  wind up a spin while crouched, keep it turning in the air; does nothing else on the snow
  *   RT (or A)      hold = crouch and charge, release = pop; in the air = tuck (spins and flips faster)
  *   LT             on the snow: heel-side speed check; in the air: stop the rotation, spot the landing
- *   RB / LB / X    grab; the left stick picks which one (LB alone = Method, LB + RB = tail grab)
+ *   RB / LB / X    in the air: grab; the left stick picks which one (LB alone = Method, LB + RB = tail grab)
+ *   RB / LB        held on the snow = play: right stick throws the board across (slash), left stick up / down
+ *                  presses the nose / tail, both together butter. Without a bumper only the left stick steers.
  *   Y view   Menu / View (or A after a fall) restart   B skip the dream
  */
 
@@ -106,6 +108,7 @@ export class GamepadRider {
   private wound = 0;
   private lead = 1;
   private sx = 0;
+  private playHeld = false;
   private wasEngaged = false;
 
   /** The edge the pad is asking for right now, -1..1. */
@@ -148,7 +151,13 @@ export class GamepadRider {
     const lt = clamp((val(PAD.LT) - 0.06) / 0.9, 0, 1);
     const rt = Math.max(clamp((val(PAD.RT) - 0.06) / 0.9, 0, 1), down(PAD.A) ? 1 : 0);
     const lb = down(PAD.LB), rb = down(PAD.RB) || down(PAD.X);
-    const grab = lb || rb;
+    const bumper = lb || rb;
+    const snow = st ? st.grounded && !st.holding : false;
+    // A bumper held on the snow is for slashes and butters; it only becomes a grab when pressed anew in the air.
+    if (!bumper) this.playHeld = false;
+    else if (snow && (down(PAD.LB) || down(PAD.RB))) this.playHeld = true;
+    const play = snow && this.playHeld;
+    const grab = bumper && !this.playHeld;
 
     if (!this.engaged && (lx !== 0 || ly !== 0 || rx !== 0 || lt > 0 || rt > 0 || grab)) this.engaged = true;
     if (!this.engaged) return false;
@@ -197,11 +206,13 @@ export class GamepadRider {
       if (!held && !grab) faT = clamp(faT, -0.4, 0.4);
     } else if (st && !st.holding) {
       // On the snow the stick only shifts a little weight; the board stays calm under it.
-      faT *= t.press;
+      if (!play) faT *= t.press;
       // The spin stick winds up only in the crouch; touched by accident it does nothing.
       if (!held && pop === 0) this.wound = 0;
       // The instant answer: the feet turn the board a little the moment the stick moves; the edge then carries the turn.
       pivot = Math.sign(lx) * Math.pow(Math.abs(lx), t.curve) * t.steer;
+      // Play: the right stick throws the board round under the feet (stick right = nose right).
+      if (play) pivot = clamp(pivot + rx, -1, 1);
       if (lt > 0 && ride.speed > 1.5) {
         // Speed check: swing the board heel-side across the line of travel and stand on the heel edge.
         const f = st.forward, v = st.velocity;
