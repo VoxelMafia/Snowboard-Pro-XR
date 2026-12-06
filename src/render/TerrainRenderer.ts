@@ -119,6 +119,8 @@ export class TerrainRenderer {
   readonly covered = new THREE.Vector4();
   /** Chunk rebuilds performed (diagnostics). */
   rebuilds = 0;
+  /** The snow material every tile of this ring draws with (PowderPatch stencils itself out of it). */
+  readonly material: THREE.MeshStandardMaterial;
 
   constructor(
     private readonly gen: ChunkGenerator,
@@ -161,6 +163,7 @@ export class TerrainRenderer {
     }
     const index = new THREE.BufferAttribute(idx, 1);
     const mat = createSnowMaterial(opts.seed, opts.hole);
+    this.material = mat;
     const count = (Math.ceil((this.ahead + this.behind + 1) / this.rows) + 1) * this.cols;
     const nv = this.ns * this.nl;
     // Trees and rocks are obstacles: the buffers hold every one a full ring can carry, so none
@@ -227,6 +230,17 @@ export class TerrainRenderer {
       m.visible = this.treeCap > 0 && ROCK_CAP > 0;
       this.group.add(m);
     }
+  }
+
+  /** Tile grid: cell size (m), vertices along and across a tile, tile length and width (m). */
+  get grid(): { cell: number; ns: number; nl: number; tileLength: number; tileWidth: number } {
+    return { cell: this.cell, ns: this.ns, nl: this.nl, tileLength: this.tileLength, tileWidth: this.tileWidth };
+  }
+
+  /** The built tile mesh with row `index` and column `li`, or null (PowderPatch lays a finer mesh over its triangles). */
+  tileMesh(index: number, li: number): THREE.Mesh | null {
+    for (const slot of this.slots) if (slot.index === index && slot.li === li) return slot.mesh;
+    return null;
   }
 
   /** Height used for visuals: the physics heightfield (the mountain has no edges). */

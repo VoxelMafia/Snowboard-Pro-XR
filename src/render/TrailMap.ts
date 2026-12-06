@@ -12,7 +12,10 @@ export class TrailMap {
     uTrailMap: { value: null as THREE.Texture | null },
     uTrailCenter: { value: new THREE.Vector2() },
     uTrailSize: { value: 64 },
+    /** Real trench geometry (PowderPatch): rider x, z, then the radii the displacement fades between. Zero = off. */
+    uTrailPatch: { value: new THREE.Vector4(0, 0, 0, 0) },
   };
+  private readonly craterAt = new THREE.Vector4();
   private targets: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
   private readonly scene = new THREE.Scene();
   private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -39,16 +42,25 @@ export class TrailMap {
         uDepth: { value: 0 },
         uCenter: { value: this.center },
         uSize: { value: size },
+        uTexel: { value: 1 / res },
+        uOoze: { value: 0 },
+        uCrater: { value: new THREE.Vector4() },
       },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: /* glsl */ `
         uniform sampler2D uPrev;
         uniform vec2 uShift, uA, uB, uDir, uCenter;
-        uniform float uHalfW, uHalfL, uDepth, uSize;
+        uniform float uHalfW, uHalfL, uDepth, uSize, uTexel, uOoze;
+        uniform vec4 uCrater;
         varying vec2 vUv;
         void main() {
           vec2 suv = vUv + uShift;
           vec2 old = (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) ? vec2(0.0) : texture2D(uPrev, suv).rg;
+          // "Ooze": loose snow slumps, so every frame the map diffuses a little and cut walls
+          // round off over the seconds after the board has passed.
+          vec2 around = texture2D(uPrev, suv + vec2(uTexel, 0.0)).rg + texture2D(uPrev, suv - vec2(uTexel, 0.0)).rg
+            + texture2D(uPrev, suv + vec2(0.0, uTexel)).rg + texture2D(uPrev, suv - vec2(0.0, uTexel)).rg;
+          old = mix(old, around * 0.25, uOoze);
           // Snow settles very slowly so old tracks stay readable down the run.
           old *= 0.9995;
           vec2 p = uCenter + (vUv - 0.5) * uSize;
@@ -64,7 +76,13 @@ export class TrailMap {
           // two steep walls shades as a pair of dark lines: ski tracks, not a snowboard's.)
           float groove = clamp(1.0 - across * across, 0.0, 1.0) * inLen * uDepth;
           // Displaced snow piles into a low berm just outside the cut.
-          float berm = smoothstep(0.9, 1.15, across) * (1.0 - smoothstep(1.2, 1.7, across)) * inLen * uDepth * 0.12;
+          float berm = smoothstep(0.9, 1.15, across) * (1.0 - smoothstep(1.2, 1.9, across)) * inLen * uDepth * 0.22;
+          // A landing or a fall punches a bowl with a thrown-up rim (xy centre, z radius, w depth).
+          if (uCrater.w > 0.0) {
+            float cr = length(p - uCrater.xy) / uCrater.z;
+            groove = max(groove, clamp(1.0 - cr * cr, 0.0, 1.0) * uCrater.w);
+            berm = max(berm, smoothstep(0.9, 1.15, cr) * (1.0 - smoothstep(1.2, 1.8, cr)) * uCrater.w * 0.3);
+          }
           float g = max(old.r, groove);
           float b = max(old.g, berm) * (1.0 - g);
           gl_FragColor = vec4(g, b, 0.0, 1.0);
@@ -82,6 +100,8 @@ export class TrailMap {
     this.center.y -= dz;
     this.prev.x -= dx;
     this.prev.y -= dz;
+    this.craterAt.x -= dx;
+    this.craterAt.y -= dz;
     this.uniforms.uTrailCenter.value.copy(this.center);
   }
 
@@ -90,11 +110,17 @@ export class TrailMap {
     this.hasPrev = false;
   }
 
+  /** Punch a bowl `radius` metres wide at scene (x, z) with the next update; depth 0..1 like a stamp. */
+  crater(x: number, z: number, radius: number, depth: number): void {
+    if (depth >= this.craterAt.w) this.craterAt.set(x, z, radius, depth);
+  }
+
   /**
    * Stamp the board at `pos` (scene XZ), heading `fwd`. depth 0..1: ~0.25 a thin line on a
    * groomer, ~1 a deep trench in powder; halfWidth grows when the board is skidded sideways.
+   * halfLength is the stamp's half extent along `fwd`; dt (s) drives how fast the snow slumps.
    */
-  update(renderer: THREE.WebGLRenderer, x: number, z: number, fwdX: number, fwdZ: number, depth: number, halfWidth: number): void {
+  update(renderer: THREE.WebGLRenderer, x: number, z: number, fwdX: number, fwdZ: number, depth: number, halfWidth: number, halfLength = 0.75, dt = 1 / 72): void {
     const u = this.mat.uniforms as Record<string, THREE.IUniform>;
     const cur = new THREE.Vector2(x, z);
     // Keep the rider inside the middle half of the window; shift in whole texels to stay sharp.
@@ -111,7 +137,12 @@ export class TrailMap {
     (u['uB']!.value as THREE.Vector2).copy(cur);
     (u['uDir']!.value as THREE.Vector2).set(fwdX, fwdZ).normalize();
     u['uHalfW']!.value = halfWidth;
+    u['uHalfL']!.value = halfLength;
     u['uDepth']!.value = depth;
+    // Walls soften by about 8 cm over ten seconds, whatever the map's resolution or the frame rate.
+    u['uOoze']!.value = Math.min(0.2, (0.00128 * dt) / (texel * texel));
+    (u['uCrater']!.value as THREE.Vector4).copy(this.craterAt);
+    this.craterAt.set(0, 0, 0, 0);
     this.prev.copy(cur);
     this.hasPrev = depth > 0;
 

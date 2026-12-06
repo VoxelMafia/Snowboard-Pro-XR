@@ -15,6 +15,7 @@ import { Environment, SUN_DIR } from './render/Environment';
 import { PostFX } from './render/PostFX';
 import { bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap } from './render/TrailMap';
+import { PowderPatch } from './render/PowderPatch';
 import { ResortProps } from './render/ResortProps';
 import { setModelDetail } from './render/Models';
 import { Snowfall } from './render/Snowfall';
@@ -78,7 +79,7 @@ let source: InputSource = flatSource;
 const tricks = new TrickTracker(bus, spline, features);
 
 // --- Renderer ---------------------------------------------------------------------------------
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', stencil: true }); // stencil: PowderPatch
 renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatioCap));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -118,6 +119,11 @@ const terrainView = new TerrainRenderer(terrain, features, {
   groundShadows: quality.name === 'desktop',
 });
 scene.add(terrainView.group);
+// Real trench geometry under the rider (?trench=0 falls back to the shaded flat track).
+const powderPatch = params.get('trench') === '0' ? null
+  : quality.name === 'desktop' ? new PowderPatch(terrainView, trailMap, seed, 14, 16) : new PowderPatch(terrainView, trailMap, seed, 8, 12);
+if (powderPatch) scene.add(powderPatch.mesh);
+const eyePos = new THREE.Vector3();
 // Terrain LOD: a coarse far ring tucked just under the fine near ring (Quest profile).
 // The far ring samples the mountain on its own coarse grid. Reading it through the 1 m physics
 // chunks generated (and then evicted) hundreds of them per row: a long stall at start and a hitch
@@ -575,7 +581,10 @@ function renderFrame(alpha: number): void {
     // The fall: a body ploughing through the snow throws up a cloud until it stops.
     side.crossVectors(s.forward, gs.normal).normalize();
     spray.plow(renderPos, travel, side, physics.crash.slideSpeed * 1.5, 0.8, dt);
-    if (physics.crash.time < 0.1) spray.land(renderPos, 2 + physics.crash.speed * 0.5);
+    if (physics.crash.time < 0.1) {
+      spray.land(renderPos, 2 + physics.crash.speed * 0.5);
+      trailMap.crater(renderPos.x, renderPos.z, 0.8, 0.9);
+    }
   } else if (s.grounded && !runOver) {
     const speed = s.velocity.length();
     const edge = Math.abs(s.edgeAngle);
@@ -595,7 +604,11 @@ function renderFrame(alpha: number): void {
       trailP.y += drawnSink + 0.04;
       spray.bow(trailP, s.forward, side, speed, deep * Math.min(1, plane / 0.1), dt);
     }
-    if (pendingLand > 0) spray.land(renderPos, pendingLand);
+    if (pendingLand > 0) {
+      spray.land(renderPos, pendingLand);
+      // A landing punches a bowl into loose snow, wider and deeper the harder it hits.
+      if (deep > 0.3) trailMap.crater(renderPos.x, renderPos.z, 0.5 + Math.min(0.5, pendingLand * 0.05), Math.min(1, 0.4 + pendingLand * 0.06));
+    }
   }
   pendingLand = 0;
   spray.update(dt);
@@ -605,9 +618,20 @@ function renderFrame(alpha: number): void {
     side.crossVectors(s.forward, gs.normal).normalize();
     const slip = speed > 0.5 ? Math.abs(s.velocity.dot(side)) / speed : 0;
     const deep = POWDER[gs.surface] ?? 0;
-    trailMap.update(renderer, renderPos.x, renderPos.z, s.forward.x, s.forward.z, 0.35 + 0.65 * deep, 0.13 + slip * 0.5 + deep * 0.08);
+    // The trench is real geometry near the rider, so it opens behind the board: under the board
+    // the snow stays up and the board keeps planing through it. On edge the cut is narrower and
+    // deeper, a sliding body ploughs a wide one.
+    const onEdge = Math.min(1, Math.abs(s.edgeAngle) / 0.6) * (1 - slip);
+    const back = speed > 0.5 ? 0.2 + 0.35 * (1 - slip) : 0;
+    const halfW = s.crashed ? 0.42 : (0.13 + slip * 0.5 + deep * 0.08) * (1 - 0.35 * onEdge);
+    trailMap.update(renderer, renderPos.x - travel.x * back, renderPos.z - travel.z * back, s.forward.x, s.forward.z,
+      Math.min(1, 0.35 + 0.65 * deep + 0.15 * onEdge * deep), halfW, s.crashed ? 0.5 : 0.45, dt);
   } else {
     trailMap.lift();
+  }
+  if (powderPatch) {
+    camera.getWorldPosition(eyePos);
+    powderPatch.update(riderS, riderL, renderPos.x, renderPos.z, origin, eyePos);
   }
   trailToe.update(now / 1000);
   trailHeel.update(now / 1000);

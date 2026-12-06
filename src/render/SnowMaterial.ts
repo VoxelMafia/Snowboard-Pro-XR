@@ -61,6 +61,7 @@ const NOISE_GLSL = /* glsl */ `
   uniform sampler2D uTrailMap;
   uniform vec2 uTrailCenter;
   uniform float uTrailSize;
+  uniform vec4 uTrailPatch;
   float trailH(vec2 w) {
     vec2 uv = (w - uTrailCenter) / uTrailSize + 0.5;
     vec2 t = texture2D(uTrailMap, uv).rg;
@@ -125,7 +126,24 @@ const NOISE_GLSL = /* glsl */ `
  * - dual-tier crystal sun glints.
  */
 /** `hole` (sMin, sMax, lMin, lMax in slope coordinates): pixels inside are not drawn. A coarse far ring uses it to cut out the patch the fine near ring covers. */
-export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.MeshStandardMaterial {
+/** Vertex-stage copy of the trail lookup: the powder patch sinks its vertices into the cut track. */
+const TRAIL_VERTEX_GLSL = /* glsl */ `
+  uniform sampler2D uTrailMap;
+  uniform vec2 uTrailCenter;
+  uniform float uTrailSize;
+  uniform vec4 uTrailPatch;
+  float trailHV(vec2 w) {
+    vec2 uv = (w - uTrailCenter) / uTrailSize + 0.5;
+    vec2 t = texture2D(uTrailMap, uv).rg;
+    float inside = step(0.0, uv.x) * step(0.0, uv.y) * step(uv.x, 1.0) * step(uv.y, 1.0);
+    return (t.g - t.r) * inside;
+  }`;
+
+/**
+ * `patch`: the dense mesh PowderPatch lays over the terrain around the rider. It shades exactly
+ * like the terrain but its vertices really sink into the board's track.
+ */
+export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = false): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.78,
@@ -136,7 +154,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
   });
   const detail = snowDetail;
   const trails = trail !== null;
-  mat.customProgramCacheKey = () => `snow-v2-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `snow-v3-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? 1 : 0}-${patch ? 1 : 0}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnowSun = { value: SUN_DIR };
     if (hole) {
@@ -149,15 +167,29 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
       shader.defines = { ...(shader.defines ?? {}), SNOW_TRAILS: '' };
     }
     if (detail) shader.defines = { ...(shader.defines ?? {}), SNOW_DETAIL: '' };
+    const sink = patch && tr !== null;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\nvarying float vPiste;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;',
+        '#include <common>\nattribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\nvarying float vPiste;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;' + (sink ? TRAIL_VERTEX_GLSL : ''),
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvPiste = aPiste;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\nvSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldGeoN = normalize(mat3(modelMatrix) * objectNormal);',
+        '#include <begin_vertex>\nvPiste = aPiste;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
+          (sink
+            ? // The trench is real here: full depth around the rider, fading out before the patch ends.
+              'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailHV(sinkXZ) * mix(0.3, 0.05, aPiste) * (1.0 - clamp(aRock * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
+            : '') +
+          'vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldGeoN = normalize(mat3(modelMatrix) * objectNormal);',
       );
+    // The terrain above casts into the sun's shadow map, so a floor sunk below it would read as
+    // fully shadowed. Shadows are looked up at the old surface; the trench shades itself (trailShade).
+    if (sink) {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\n#ifdef USE_SHADOWMAP\nworldPosition.y -= sinkY;\n#endif',
+      );
+    }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
       .replace(
@@ -245,6 +277,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>
         float trailCut = 0.0;
+        float trailShade = 0.0;
         #ifdef SNOW_TRAILS
         {
           // Board tracks: a soft trough up to ~30 cm deep in powder, a few cm on corduroy.
@@ -256,6 +289,12 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
           vec3 gw = vec3(hx - h0, 0.0, hz - h0) / e * depthM;
           normal = normalize(normal - (viewMatrix * vec4(gw, 0.0)).xyz);
           trailCut = max(-h0, 0.0) * mix(1.0, 0.4, vPiste) * (1.0 - rockAmt);
+          // The low sun cannot reach the trench floor behind its sunward wall: one more read toward
+          // the sun tells whether the snow there stands above the ray.
+          vec2 sunXZ = uSnowSun.xz / max(length(uSnowSun.xz), 1e-3);
+          float sunRise = uSnowSun.y / max(length(uSnowSun.xz), 1e-3) * 0.3;
+          float hs = trailH(vSnowWorld.xz + sunXZ * 0.3);
+          trailShade = smoothstep(-0.02, 0.14, (hs - h0) * depthM - sunRise);
         }
         #endif
         #ifdef SNOW_DETAIL
@@ -349,6 +388,9 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
           outgoingLight += vec3(0.09, 0.105, 0.13) * fluff * pow(1.0 - ndv, 2.0) * sunlit;
           // Inside a board track groove: compacted, sky-occluded cool snow.
           outgoingLight *= mix(vec3(1.0), vec3(0.80, 0.86, 0.96), trailCut);
+          outgoingLight *= mix(vec3(1.0), vec3(0.74, 0.81, 0.95), trailShade * sunlit);
+          // ...but a snow trench is never dark: the sunlit wall opposite throws warm light back into the shade.
+          outgoingLight += reflectedLight.indirectDiffuse * vec3(1.0, 0.76, 0.5) * trailCut * (1.0 - sunlit * (1.0 - trailShade));
           // Prevailing wind & exposed crests: hard wind-glazed snow / alpine ice catches a crisp specular rim.
           float windward = max(iceGlaze, smoothstep(0.05, 0.35, dot(Nw.xz, vec2(1.0, 0.15))) * (1.0 - vPiste)) * (1.0 - rockAmt);
           outgoingLight *= mix(vec3(1.0), vec3(0.93, 0.97, 1.04), windward * 0.85);
@@ -362,7 +404,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4): THREE.Me
           float density = mix(0.98, 0.97, 1.0 - vPiste);
           vec3 facet = normalize(Nw + (h - 0.5) * 0.9);
           float gNear = pow(max(dot(facet, H), 0.0), 320.0) * step(density, snowHash(cell + 7.7));
-          gNear *= sunlit * (1.0 - smoothstep(14.0, 58.0, dist)) * (1.0 - rockAmt);
+          gNear *= sunlit * (1.0 - smoothstep(14.0, 58.0, dist)) * (1.0 - rockAmt) * (1.0 - 0.7 * trailCut) * (1.0 - trailShade);
 
           vec3 coarseCell = floor(vSnowWorld * 3.5);
           vec3 hc = snowHash3(coarseCell);
