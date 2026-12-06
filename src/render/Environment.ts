@@ -121,7 +121,7 @@ export class Environment {
   private readonly sky: THREE.Mesh;
   private readonly ranges = new THREE.Group();
   /** Highest point the viewer has been at (the summit): descent is measured from it. */
-  private topY = -Infinity;
+  topY = -Infinity;
   private readonly flareAnchor: THREE.PointLight;
 
   constructor(scene: THREE.Scene, seed: number, shadowMapSize = 2048, private readonly shadowExtent = 45, rangeSegments = 512, lensFlare = true) {

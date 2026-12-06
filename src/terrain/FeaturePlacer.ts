@@ -394,14 +394,14 @@ export class FeaturePlacer implements RailProvider {
     for (const f of this.featuresIn(s - 1, s + 1, this.rockScratch, l, l)) {
       if (f.kind !== 'cliff' && f.kind !== 'rockBand') continue;
       const u = s - f.s - f.inRun;
-      const below = 1.6 + f.height * 0.55;
-      if (u < -1.2 || u > below) continue;
+      const below = 3 + f.height * 1.1; // (the drawn mesh smears the face over a few metres)
+      if (u < -2 || u > below) continue;
       const dl = l - f.lateral;
       let lat = f.kind === 'cliff' ? this.fade(dl, f.width / 2 - 1, 3) : this.fade(dl, f.width / 2 - 2, 6);
       if (f.kind === 'rockBand') lat *= 1 - this.fade(l - f.gapA, 5, 4) - this.fade(l - f.gapB, 6, 4) * 0.999;
       // Ragged edges, and snow-filled ledges breaking the band up.
       const rag = 0.9 + 0.25 * valueNoise2(this.seed + 137, s * 0.5, l * 0.22);
-      m = Math.max(m, Math.max(0, lat) * rag * (u < 0 ? 1 + u / 1.2 : 1 - 0.6 * (u / below) ** 2));
+      m = Math.max(m, Math.max(0, lat) * rag * (u < 0 ? 1 + u / 2 : 1 - (u / below) ** 3));
     }
     return Math.min(1, m);
   }
