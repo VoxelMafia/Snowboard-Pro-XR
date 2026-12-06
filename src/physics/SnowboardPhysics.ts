@@ -90,6 +90,14 @@ export interface PhysicsConfig {
   driftHold: number;
   /** Seconds of flight the legs simply follow: a crest whose air would be shorter than this is ridden over, board on the snow (0 = off). */
   hopFollow: number;
+  /**
+   * 1 = the turn's shape follows the speed: the board never asks for more turn than its edge can hold,
+   * so the same command is a wide clean arc when fast (constant side force, radius grows with speed squared)
+   * and the nose stays on the line of travel. 0 = the sidecut radius is asked for at any speed.
+   */
+  speedShape: number;
+  /** Share of the sidecut radius taken off when nearly stopped, fading out by 10 m/s: tight turns when slow. */
+  slowTighten: number;
 }
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -136,6 +144,8 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   ledgeDrop: 0.45,
   driftHold: 0,
   hopFollow: 0,
+  speedShape: 0,
+  slowTighten: 0,
 };
 
 /**
@@ -172,6 +182,9 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   ledgeDrop: 0.8,
   minAirTime: 0.24,
   hopFollow: 0.3,
+  // Turn shape follows speed: a small command is a wide fast arc at speed and a tight turn when slow.
+  speedShape: 1,
+  slowTighten: 0.45,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -635,8 +648,11 @@ export class SnowboardPhysics {
       // (a = g * grip * (base + tan(edge))); beyond that the carve washes out into a skid.
       const sgn = -Math.sign(s.edgeAngle) * Math.sign(vf || 1); // toe edge turns toward the toe side
       // Weight on the nose makes it bite and tightens the arc (turn-in); weight back lets it run wider.
-      const boardYaw = (Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle)) * (1 + 0.25 * lead) * bite;
+      const tight = 1 - c.slowTighten * Math.max(0, 1 - speed / 10);
+      let boardYaw = (Math.abs(vf) / (carveRadius(c.sidecutRadius, s.edgeAngle) * tight)) * (1 + 0.25 * lead) * bite;
       const maxLat = g * grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle)));
+      // Speed-shaped: at speed the board asks only for the arc its edge holds, so it carves clean instead of drifting.
+      if (c.speedShape > 0 && speed > 0.1) boardYaw = Math.min(boardYaw, (maxLat / speed) * (1 + (1 - c.speedShape) * 4));
       const velYaw = speed > 0.1 ? Math.min(boardYaw, maxLat / speed) : boardYaw;
       // The engaged edge holds against the sidehill pull of gravity (within grip).
       const sidehill = -g * this.toe.y; // gravity component along the toe axis

@@ -148,6 +148,7 @@ export class BodyInput implements InputSource {
     // to the newly found one over the first moment of the run instead of jumping there.
     const before = this.lineYaw;
     this.gaze.reset();
+    this.steerLine = NaN;
     this.rideSign = 1;
     this.signTimer = 0;
     this.snake = this.snakeEdge = 0;
@@ -331,7 +332,14 @@ export class BodyInput implements InputSource {
     // Left twist = left turn: the same edge the gaze would ask for.
     this.snakeEdge = -sn * Math.abs(sn) * t.snake * this.rideSign * grip(speed + 2);
     const sw = t.shoulder * this.shoulderTrust;
-    this.intent = Math.max(-110 * DEG, Math.min(110 * DEG, headLine + this.shoulder * sw));
+    // Look ahead, not at your feet: the look steers by where it meets the snow down the line. Tipped
+    // steeply down (at the board and the boots, 55 to 70 degrees under the horizon on any slope) it
+    // stops counting, and the steering stays where it was until the eyes come back up.
+    const downLook = -Math.asin(Math.max(-1, Math.min(1, h.fy ?? 0)));
+    this.lookAhead = Math.max(0, Math.min(1, (70 * DEG - downLook) / (15 * DEG)));
+    if (Number.isNaN(this.steerLine) || this.lookAhead >= 1) this.steerLine = headLine;
+    else this.steerLine += wrapAngle(headLine - this.steerLine) * this.lookAhead * Math.min(1, dt * 8);
+    this.intent = Math.max(-110 * DEG, Math.min(110 * DEG, this.steerLine + this.shoulder * sw));
     // Only shoulders opened on purpose brake: relaxed hands a little off the line never do.
     // Shoulders that turn with the look are the turn itself, never a brake: only what they open
     // beyond where the head is looking counts (a big look drags the whole upper body round with it).
@@ -398,6 +406,9 @@ export class BodyInput implements InputSource {
   private landGuard = 0;
   private backTime = 0;
   private headStep = 0;
+  /** Head turn the steering goes by (held while the rider looks down at the board), and 0..1 how much the look counts. */
+  private steerLine = NaN;
+  lookAhead = 1;
   private lineStep = NaN;
   private headTurn = 0;
   private handTurn = 0;
