@@ -140,9 +140,13 @@ describe('the headset body belongs to the rider, not to the board', () => {
     rig.thirdPerson = false;
     const shell = (rig.body as unknown as { skin: { mesh: THREE.Mesh } }).skin;
     const spans: number[] = [];
+    rig.update(v(0, 0, 0), 0, stance, tracked(0) as never, 1 / 72);
     for (const yaw of [0, 0.8, 1.6, 2.4, Math.PI, -2.2]) {
       const body = tracked(yaw);
-      for (let i = 0; i < 60; i++) rig.update(v(0, 0, 0), 0, stance, body as never, 1 / 72);
+      // The board turns with the rider (a real 180 spins it too): nose to the left of a regular rider's chest.
+      rig.dolly.updateMatrixWorld(true);
+      const feet = [1, -1].map((s) => rig.dolly.localToWorld(v(Math.cos(yaw) * 0.28 * s, 0.16, -Math.sin(yaw) * 0.28 * s)));
+      for (let i = 0; i < 60; i++) rig.update(v(0, 0, 0), 0, stance, body as never, 1 / 72, feet);
       const chest = (rig as unknown as { chestV: THREE.Vector3 }).chestV;
       expect(chest.x * Math.sin(yaw) + chest.z * Math.cos(yaw), `chest at ${yaw}`).toBeGreaterThan(0.97);
       // Both gloves stay where the hands are: the turned jacket never has to push one out of itself.

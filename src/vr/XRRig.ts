@@ -103,7 +103,9 @@ export class XRRig {
   droneUp = 0.75;
   /** How far the elbows are carried out to the side (0 = hanging down, 1 = lifted level with the hands). */
   elbowOut = 0.3;
-  /** Gloves are drawn this share of the real hand's distance from the shoulder (see PovBody.reachScale); controllers only. */
+  /** Furthest the drawn chest turns away from the hips (which face the board's toe side), radians. */
+  maxTwist = 40 * Math.PI / 180;
+  /** Gloves are drawn this share of the real hand's distance from the shoulder (see PovBody.reachScale). */
   reachScale = 0.85;
   /** Set when the rider holds both hands above the head (view toggle gesture); consumer clears it. */
   toggleRequested = false;
@@ -152,6 +154,10 @@ export class XRRig {
         this.dolly.updateMatrixWorld(true);
         this.dolly.worldToLocal(this.footA.copy(bindings[0]!));
         this.dolly.worldToLocal(this.footB.copy(bindings[1]!));
+        // The hips and knees belong to the board as it is drawn: toes to the right of the nose
+        // for a regular rider, to the left for a goofy one.
+        const nx = this.footA.x - this.footB.x, nz = this.footA.z - this.footB.z, nl = Math.hypot(nx, nz);
+        if (nl > 1e-3) this.toeV.set(-nz / nl, 0, nx / nl).multiplyScalar(stance.side === 'regular' ? 1 : -1);
       } else {
         this.footA.set(stance.cx + ax.nx * 0.295, 0.16, stance.cz + ax.nz * 0.295);
         this.footB.set(stance.cx - ax.nx * 0.295, 0.16, stance.cz - ax.nz * 0.295);
@@ -208,10 +214,16 @@ export class XRRig {
     }
     this.chestYaw = wrap(this.chestYaw + wrap(target - this.chestYaw) * Math.min(1, dt * 9 * w));
     // The head turns at most a little past a right angle from the chest: beyond that the chest comes along.
-    const NECK = 1.75;
+    // A rider's arms often point along the board (lead hand ahead, rear hand behind), which says
+    // nothing about the chest, so the head has the last word: the chest is within half a right angle of it.
+    const NECK = 0.8;
     const d = wrap(this.chestYaw - headYaw);
     if (Math.abs(d) > NECK) this.chestYaw = wrap(headYaw + Math.sign(d) * NECK);
-    return this.chestV.set(Math.sin(this.chestYaw), 0, Math.cos(this.chestYaw));
+    // A spine only twists so far: the drawn chest stays within reach of the hips, which stand on
+    // the board. Facing down the line over a sideways board is an open upper body, not a wrung one.
+    const hipYaw = Math.atan2(this.toeV.x, this.toeV.z);
+    const twist = Math.max(-this.maxTwist, Math.min(this.maxTwist, wrap(this.chestYaw - hipYaw)));
+    return this.chestV.set(Math.sin(hipYaw + twist), 0, Math.cos(hipYaw + twist));
   }
 
   /** Snap the damped drone height on the next update (run start, view switch). */
@@ -269,8 +281,8 @@ export class XRRig {
     this.tmpQ.copy(st.q).slerp(this.restQ, w);
     const o = (out.orientation ??= { x: 0, y: 0, z: 0, w: 1 });
     o.x = this.tmpQ.x; o.y = this.tmpQ.y; o.z = this.tmpQ.z; o.w = this.tmpQ.w;
-    // A hand on a controller is drawn a little nearer the body; bare fingers stay exactly on the real ones.
-    out.reach = st.kind === 'controller' ? 1 + (this.reachScale - 1) * (1 - w) : 1;
+    // A tracked hand is drawn a little nearer the body (the fingers move with the glove).
+    out.reach = 1 + (this.reachScale - 1) * (1 - w);
     return out;
   }
 

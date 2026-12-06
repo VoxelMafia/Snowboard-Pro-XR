@@ -294,7 +294,7 @@ export class BodyShell {
    * nose-side shoulder), where the chest faces, the body's scale, the middle of the hips and the
    * two feet (nose side first).
    */
-  torso(hem: THREE.Vector3, neck: THREE.Vector3, axis: THREE.Vector3, chest: THREE.Vector3, scale: number, hip: THREE.Vector3, footA: THREE.Vector3, footB: THREE.Vector3): void {
+  torso(hem: THREE.Vector3, neck: THREE.Vector3, axis: THREE.Vector3, chest: THREE.Vector3, scale: number, hip: THREE.Vector3, footA: THREE.Vector3, footB: THREE.Vector3, hipFront?: THREE.Vector3): void {
     const k = this.scale = scale;
     this.y.subVectors(neck, hem);
     const len = this.y.length() || 1e-3;
@@ -308,7 +308,7 @@ export class BodyShell {
     this.neck.copy(neck);
     // The hips stand with the board, the chest opens toward the line of travel.
     this.r1.subVectors(footA, footB);
-    this.legFlip = this.frame(this.qp, this.d, chest, this.r1);
+    this.legFlip = this.frame(this.qp, this.d, hipFront ?? chest, this.r1);
     this.set(PELVIS, this.qp, k, k, up, this.r0.set(0, 0, 0), hip);
   }
 

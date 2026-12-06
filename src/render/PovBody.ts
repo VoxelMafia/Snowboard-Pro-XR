@@ -16,7 +16,7 @@ export interface PovHand {
  */
 export interface PovSkin {
   readonly mesh: THREE.Mesh;
-  torso(hem: THREE.Vector3, neck: THREE.Vector3, axis: THREE.Vector3, chest: THREE.Vector3, scale: number, hip: THREE.Vector3, footA: THREE.Vector3, footB: THREE.Vector3): void;
+  torso(hem: THREE.Vector3, neck: THREE.Vector3, axis: THREE.Vector3, chest: THREE.Vector3, scale: number, hip: THREE.Vector3, footA: THREE.Vector3, footB: THREE.Vector3, hipFront?: THREE.Vector3): void;
   shoulder(side: number, out: THREE.Vector3): THREE.Vector3;
   arm(side: number, elbow: THREE.Vector3 | null, end: THREE.Vector3 | null, girth: number): void;
   leg(i: number, hip: THREE.Vector3, knee: THREE.Vector3, ankle: THREE.Vector3, girth: number): void;
@@ -246,7 +246,7 @@ export class PovBody {
       this.torsoLen = this.spine.length();
       this.spine.multiplyScalar(1 / this.torsoLen);
       this.span(this.jacket, this.hem, this.neck, this.axis, 1, k);
-      this.skin?.torso(this.hem, this.neck, this.axis, this.chest, k, this.hip, footA, footB);
+      this.skin?.torso(this.hem, this.neck, this.axis, this.chest, k, this.hip, footA, footB, chestDir ? facing : undefined);
     }
     for (let i = 0; i < 2; i++) {
       const foot = i === 0 ? footA : footB;

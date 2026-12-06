@@ -43,6 +43,7 @@ function flatHand(side: 'left' | 'right', at: THREE.Vector3, curl = 0): Float32A
 
 function rider(): { rig: XRRig; body: TrackedBody; frame: (travelYaw?: number, dt?: number, n?: number) => void } {
   const rig = new XRRig();
+  rig.reachScale = 1; // these tests pin each glove to the tracked joints; the game draws it a little nearer the shoulder
   rig.thirdPerson = false;
   const body = emptyBody();
   const stance = { ...defaultStance(), toeYaw: -Math.PI / 2, headHeight: 1.2 }; // seated, chest to +X, nose -Z
