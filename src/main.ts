@@ -382,7 +382,7 @@ const loop = new GameLoop({
       } else desktop.setGaze(null);
       source.sample(dt, input);
       // Headset start: stepping the lead foot forward into the riding stance drops in.
-      if (xr.active && physics.state.holding && xr.takeDrop()) input.pop = 1;
+      if (xr.active && physics.state.holding) xr.holdInput(input);
       if (autoPop.cleanAir) autoPop.apply(dt, physics.state, terrain, input);
     }
     physics.step(input, dt);
@@ -463,7 +463,11 @@ function renderFrame(alpha: number): void {
   const loose = s.grounded && !s.crashed ? POWDER[gs.surface] ?? 0 : 0;
   const buried = loose > 0.3 ? (gs.depth ?? 0.6) * physics.sink : 0;
   const planing = Math.min(1, Math.max(0, (physics.speed - 1) / 6));
-  const drawnSink = Math.min(buried, 0.2 - 0.14 * planing);
+  // From the rider's own eyes (headset, desktop first person) the board has to be seen: it rides on
+  // top of the snow there, only settling in a little when standing. (Drawn 6 to 20 cm under the
+  // surface it was hidden but for the tip of the nose: "is the board so small?")
+  const ownEyes = xr.active || view === 'first';
+  const drawnSink = Math.min(buried, ownEyes ? 0.03 * (1 - planing) : 0.2 - 0.14 * planing);
   const planeWant = buried > 0 ? (0.05 + 0.09 * loose) * planing : 0;
   plane += (planeWant - plane) * Math.min(1, dt * (planeWant > plane ? 3 : 6));
   floatUp += (buried - drawnSink - floatUp) * Math.min(1, dt * 8);

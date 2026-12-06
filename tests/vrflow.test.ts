@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createInput } from '../src/physics/Biomechanics';
+import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { BodyInput } from '../src/vr/BodyInput';
 import { Comfort } from '../src/vr/Comfort';
 import { PoseMapper, emptyBody, type TrackedBody } from '../src/vr/PoseMapper';
 import { QUEST } from '../src/vr/QualityProfile';
 import { defaultStance, stanceAxes } from '../src/vr/Stance';
 import { XRMode, oneHandUp } from '../src/vr/XRMode';
+import { InclinedPlane } from './helpers';
 
 /** Just enough of a page for the canvas-drawn panels (nothing is rendered in these tests). */
 beforeAll(() => {
@@ -109,6 +111,64 @@ describe('VR session flow (no headset, no keyboard)', () => {
     s.xr.holding = false;
     s.run(0.1);
     expect(s.text().mesh.visible).toBe(false);
+  });
+
+  it('standing in the hold and facing down the hill never swings the tail downhill: the step drops in regular', () => {
+    const s = session();
+    s.xr.input.tune.reset(); // the real look angle: the line is 55 degrees off the calibrated chest
+    s.run(9);
+    s.xr.holding = true;
+    const physics = new SnowboardPhysics(new InclinedPlane(20, 'powder'), ARCADE_PHYSICS);
+    physics.resetEdgeHold(0, 0, 0, -1);
+    const input = createInput();
+    // They turn to face down the line and wait there, weight a little toward the back foot.
+    const line = s.xr.input.viewYaw, nose = s.xr.input.noseYaw;
+    s.body.head.fx = -Math.sin(line); s.body.head.fz = -Math.cos(line);
+    s.body.head.x += Math.sin(nose) * 0.1; s.body.head.z += Math.cos(nose) * 0.1;
+    for (let i = 0; i < 4 * 90; i++) {
+      s.run(1 / 90);
+      s.xr.input.sample(1 / 90, input);
+      expect(input.foreAft).not.toBe(0);
+      s.xr.holdInput(input);
+      expect(input.foreAft).toBe(0);
+      physics.step(input, 1 / 90);
+    }
+    expect(physics.state.holding).toBe(true);
+    s.body.head.x += -Math.sin(line) * 0.25; s.body.head.z += -Math.cos(line) * 0.25;
+    s.run(0.4);
+    s.xr.input.sample(1 / 90, input);
+    s.xr.holdInput(input);
+    expect(input.pop).toBe(1);
+    physics.step(input, 1 / 90);
+    expect(physics.state.holding).toBe(false);
+    expect(physics.state.switchStance).toBe(false);
+    expect(physics.state.velocity.dot(physics.state.forward)).toBeGreaterThan(0);
+    expect(physics.state.velocity.z).toBeLessThan(0); // down the hill
+    // Riding on from where the step left them, eyes on the line: the board runs down the hill.
+    // (The step used to read as a lasting lean, which turned the board round until it faced uphill.)
+    s.xr.holding = false;
+    const comfort = new Comfort(), toe = new THREE.Vector3();
+    comfort.reset(0);
+    let worst = 0;
+    for (let i = 0; i < 8 * 90; i++) {
+      const st = physics.state, fs = st.velocity.dot(st.forward) < 0 ? -1 : 1;
+      const dir = physics.speed > 0.5 ? st.velocity : st.forward;
+      const travel = Math.atan2(-dir.x, -dir.z);
+      comfort.update(1 / 90, travel, physics.speed);
+      s.xr.rig.update(st.position, comfort.yaw, s.xr.input.stance, s.xr.input.body, 1 / 90);
+      physics.toeDirection(toe);
+      s.xr.frame({} as XRFrame, 1 / 90, travel, fs, st.grounded ? physics.lastSlip : 0, st.velocity.dot(toe), Math.atan2(-st.forward.x * fs, -st.forward.z * fs), physics.speed, st.grounded);
+      s.xr.input.sample(1 / 90, input);
+      physics.step(input, 1 / 90);
+      if (i > 90) worst = Math.max(worst, Math.abs(Math.atan2(-st.velocity.x, -st.velocity.z)));
+    }
+    expect(worst).toBeLessThan(50 * Math.PI / 180);
+    expect(physics.speed).toBeGreaterThan(6);
+    // Seated riders still start by leaning toward the lead side.
+    s.xr.input.seated = true;
+    input.foreAft = 0.6;
+    s.xr.holdInput(input);
+    expect(input.foreAft).toBe(0.6);
   });
 
   it('after a crash the result card counts down into the next run; a raised hand, pinch or trigger skips the wait', () => {

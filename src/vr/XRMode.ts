@@ -222,6 +222,13 @@ export class XRMode {
       this.rig.glovePitch = tv.glovePitch * (Math.PI / 180);
       this.rig.lineYaw = this.input.viewYaw;
       this.rig.reversed = this.input.reversed;
+      if (this.settleTime > 0 && !this.holding) {
+        // The board is under the rider where they now stand, and standing there is not a lean.
+        this.settleTime -= dt;
+        const st = this.input.stance, k = Math.min(1, dt * 8);
+        st.cx += (h.x - st.cx) * k;
+        st.cz += (h.z - st.cz) * k;
+      }
       this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign, slip, lateralSpeed, boardYaw - this.rig.dolly.rotation.y, speed, this.rig.dolly.rotation.y, grounded);
       const live = !this.paused && !this.result && !this.holding;
       if (this.holding && !this.wasHolding) this.recorder.run++;
@@ -243,15 +250,28 @@ export class XRMode {
         const lead = this.input.stance.side === 'regular' ? 'LEFT' : 'RIGHT';
         this.panel.show('Ready to drop in', this.input.seated
           ? `Lean toward your ${lead} side to start.\nLook where you want to go: the board follows your eyes.\nLean forward (toes) or back (heels) to carve harder. Duck + up = ollie.`
-          : `Face down the hill. Step your ${lead} foot forward\ninto your riding stance to start.\nLook where you want to go: the board follows your eyes.`);
+          : `Face down the hill. Step your ${lead} foot forward\ninto your riding stance to start.\nLook where you want to go: the board follows your eyes.`, this.input.seated ? -1 : Math.min(1, this.holdTime));
       } else this.panel.hide();
     }
   }
 
   /** True once when the rider has stepped out of the start hold into their riding stance. */
+  private settleTime = 0;
+  /**
+   * The start hold in the headset, for the physics input: a standing rider's weight along the board
+   * and a twist of the body do not swing the board (facing down the hill reads as weight on the
+   * tail, which used to turn the tail downhill and drop them in switch before they had stepped);
+   * the step into the stance is the drop. Seated riders still lean toward the lead side.
+   */
+  holdInput(input: { foreAft: number; windup: number; pop: number }): void {
+    if (!this.input.seated) input.foreAft = input.windup = 0;
+    if (this.takeDrop()) input.pop = 1;
+  }
   takeDrop(): boolean {
     const d = this.dropRequested;
     this.dropRequested = false;
+    // The step has moved them off the calibrated spot: for a moment, where they come to rest is the new centre.
+    if (d) this.settleTime = 0.8;
     return d;
   }
 
@@ -265,10 +285,14 @@ export class XRMode {
   private watchStart(dt: number, h: { x: number; z: number }, l: TrackedHand | null, r: TrackedHand | null): void {
     if (!this.holding || this.paused || this.result) { this.holdTime = 0; this.stepTime = this.turnTime = 0; this.dropRequested = false; return; }
     this.holdTime += dt;
+    // Where they look while they stand facing down the hill is "straight ahead" for the ride.
+    this.input.observeLook(dt);
     // Where they stand: taken at the start, then following slowly so a drift on the spot is not a step.
     const k = this.holdTime < 0.8 ? 1 : Math.min(1, dt / 5);
     this.holdX += (h.x - this.holdX) * k;
     this.holdZ += (h.z - this.holdZ) * k;
+    // The board lies under the rider where they really stand, not where they stood at calibration.
+    if (!this.input.seated) { this.input.stance.cx = this.holdX; this.input.stance.cz = this.holdZ; }
     if (this.holdTime < 1) return;
     const line = this.input.viewYaw, side = this.input.stance.side === 'regular' ? 1 : -1;
     const ahead = (h.x - this.holdX) * -Math.sin(line) + (h.z - this.holdZ) * -Math.cos(line);
@@ -281,7 +305,7 @@ export class XRMode {
       turned = -side * wrapAngle(chest - line) > 32 * (Math.PI / 180);
     }
     this.turnTime = turned ? this.turnTime + dt : 0;
-    if (this.stepTime > 0.15 || this.turnTime > 0.35) { this.dropRequested = true; this.holdTime = 0; this.stepTime = this.turnTime = 0; }
+    if (this.stepTime > 0.15 || this.turnTime > 0.35) { this.input.calibrateSteering(); this.dropRequested = true; this.holdTime = 0; this.stepTime = this.turnTime = 0; }
   }
 
   /** Result card: raise one hand (or pinch / pull a trigger) to ride again; with no hands tracked it restarts by itself. */
