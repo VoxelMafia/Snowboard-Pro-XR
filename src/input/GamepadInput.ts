@@ -317,13 +317,14 @@ export class GamepadPlay {
       if (this.pulseLeft > 0) { weak = Math.max(weak, this.pulseWeak); strong = Math.max(strong, this.pulseStrong); }
     }
     this.pulseLeft = Math.max(0, this.pulseLeft - dt);
-    this.weak = Math.min(1, weak * this.gain);
-    this.strong = Math.min(1, strong * this.gain);
+    // Anything too faint to feel is truly off: riding straight is silent.
+    this.weak = weak * this.gain < 0.02 ? 0 : Math.min(1, weak * this.gain);
+    this.strong = strong * this.gain < 0.02 ? 0 : Math.min(1, strong * this.gain);
     // Overlapping effects make one even rumble; restarting them too often is itself felt as a stutter.
     this.acc -= dt;
     if (this.acc > 0) return;
     this.acc = 0.1;
-    if (this.weak < 0.02 && this.strong < 0.02) return;
+    if (this.weak === 0 && this.strong === 0) return;
     try {
       const fx = pad.vibrationActuator?.playEffect?.('dual-rumble', { startDelay: 0, duration: 220, weakMagnitude: this.weak, strongMagnitude: this.strong });
       if (fx && typeof (fx as Promise<unknown>).catch === 'function') (fx as Promise<unknown>).catch(() => {});

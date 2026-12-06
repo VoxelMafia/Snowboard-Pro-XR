@@ -330,7 +330,10 @@ export class BodyInput implements InputSource {
     const sw = t.shoulder * this.shoulderTrust;
     this.intent = Math.max(-110 * DEG, Math.min(110 * DEG, headLine + this.shoulder * sw));
     // Only shoulders opened on purpose brake: relaxed hands a little off the line never do.
-    const openBy = Math.max(0, Math.abs(this.shoulder) - 35 * DEG) / (40 * DEG);
+    // Shoulders that turn with the look are the turn itself, never a brake: only what they open
+    // beyond where the head is looking counts (a big look drags the whole upper body round with it).
+    const withLook = Math.max(0, headLine * Math.sign(this.shoulder));
+    const openBy = Math.max(0, Math.abs(this.shoulder) - withLook - 35 * DEG) / (40 * DEG);
     this.open = Math.min(1, openBy) * this.shoulderTrust;
     const bodyEdge = Math.max(-1, Math.min(1, leanEdge + this.snakeEdge));
     // The view trails the board through a turn (comfort smoothing), so the line of travel runs

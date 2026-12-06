@@ -78,6 +78,18 @@ export interface PhysicsConfig {
   flipLandTolerance: number;
   /** How fast a turn can build or fade on the snow, rad/s^2. */
   yawSlew: number;
+  /** Speed-squared drag of a board sunk in deep snow, 1/m at full sink (what makes powder slow). */
+  powderDrag: number;
+  /** Edge hold in deep snow relative to the surface table (1 = as tabled; higher = powder banks hold a carve). */
+  powderGrip: number;
+  /** How many times its own weight the board stays sucked to rough snow over a crest before it flies (legs soaking the bump). */
+  crestHold: number;
+  /** Drop (m) below the board's path that still counts as snow to ride down, not a ledge to fly off. */
+  ledgeDrop: number;
+  /** 1 = a carve asked past its grip settles into a steady drift at the slip limit instead of breaking into a skid and back. */
+  driftHold: number;
+  /** Seconds of flight the legs simply follow: a crest whose air would be shorter than this is ridden over, board on the snow (0 = off). */
+  hopFollow: number;
 }
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -118,6 +130,12 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   flipDeadzone: 0.45,
   flipLandTolerance: 40 * DEG,
   yawSlew: 14,
+  powderDrag: 0.018,
+  powderGrip: 1,
+  crestHold: 1.35,
+  ledgeDrop: 0.45,
+  driftHold: 0,
+  hopFollow: 0,
 };
 
 /**
@@ -131,11 +149,28 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   catchGrace: 0.3,
   // A big drop is the point of a freeride face: only a truly flat, hard slam ends the run.
   bailImpact: 15,
-  stompImpact: 7,
+  stompImpact: 9,
+  stompMisalign: 20 * DEG,
   bailMisalign: 50 * DEG,
   flipLandTolerance: 52 * DEG,
   landingAssistRate: 3.6,
   landingAssistWindow: 0.4,
+  // Flow: the board answers at once, holds the turn it is given and keeps its speed.
+  // Edge to edge in a quarter of a second instead of half, and the turn bites from a small lean.
+  edgeRate: 7.5,
+  edgeBite: 10 * DEG,
+  yawSlew: 24,
+  // Powder that planes: fast on the open face, and its banks hold a carve like a surfed wave.
+  powderDrag: 0.01,
+  powderGrip: 1.3,
+  carveSlip: 9 * DEG,
+  driftHold: 1,
+  // The legs soak the small stuff: the board stays on the snow over ripples and only flies off real lips,
+  // and a hop shorter than this is ridden through as if it never left.
+  crestHold: 2.3,
+  ledgeDrop: 0.8,
+  minAirTime: 0.24,
+  hopFollow: 0.3,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -481,6 +516,7 @@ export class SnowboardPhysics {
     this.ground.sample(s.position.x, s.position.z, this.gs);
     const n = this.gs.normal;
     const surf = SURFACES[this.gs.surface];
+    const grip = this.gs.surface === 'powder' ? Math.min(1, surf.grip * c.powderGrip) : surf.grip;
     this.lastGroundNormal.copy(n);
     // Only wind-up held while on the snow loads a spin (in-air squaring input must not carry over).
     this.groundWindup = input.windup;
@@ -589,7 +625,7 @@ export class SnowboardPhysics {
     this.lastCarving = false;
     this.lastYawRate = 0;
     // Carve or skid, with hysteresis so a turn riding right at the limit doesn't flicker between the two.
-    const slipLimit = c.carveSlip * surf.grip * (1 - 0.3 * lead);
+    const slipLimit = c.carveSlip * grip * (1 - 0.3 * lead);
     this.skidding = slip > slipLimit * (this.skidding ? 0.9 : 1.1);
     let yawB = 0, yawV = 0; // signed board and travel turn rates wanted this step
     let chatterNow = 0;
@@ -599,7 +635,7 @@ export class SnowboardPhysics {
       const sgn = -Math.sign(s.edgeAngle) * Math.sign(vf || 1); // toe edge turns toward the toe side
       // Weight on the nose makes it bite and tightens the arc (turn-in); weight back lets it run wider.
       const boardYaw = (Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle)) * (1 + 0.25 * lead) * bite;
-      const maxLat = g * surf.grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle)));
+      const maxLat = g * grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle)));
       const velYaw = speed > 0.1 ? Math.min(boardYaw, maxLat / speed) : boardYaw;
       // The engaged edge holds against the sidehill pull of gravity (within grip).
       const sidehill = -g * this.toe.y; // gravity component along the toe axis
@@ -608,14 +644,17 @@ export class SnowboardPhysics {
       fToe += Math.sign(s.edgeAngle) * velYaw * speed - hold;
       // Past grip the board only out-turns the carve a little (a smooth, drifting wash-out the rider
       // can feel and correct) instead of whipping round on its sidecut and spinning out.
-      const yaw = Math.min(boardYaw, velYaw + c.washYaw * (1 + 0.8 * lead)); // a light tail steps out further
+      // With driftHold the wash fades as the slip nears its limit, so an over-asked carve settles into a
+      // steady drift there instead of breaking into a skid and catching again several times a second.
+      const room = c.driftHold > 0 ? Math.max(0, 1 - (slip / Math.max(slipLimit, 1e-3)) * c.driftHold) : 1;
+      const yaw = Math.min(boardYaw, velYaw + c.washYaw * (1 + 0.8 * lead) * room); // a light tail steps out further
       yawB = sgn * yaw;
       yawV = sgn * velYaw;
       this.lastCarving = velYaw >= boardYaw;
       // Asking a hard, slick surface for more than the edge has: it skips and chatters, and each
       // skip lets go of a little of the turn.
       const asked = (boardYaw * speed) / Math.max(maxLat, 1e-3);
-      chatterNow = surf.grip < 0.7 ? Math.max(0, Math.min(1, (asked - 1) * 0.8)) * Math.min(1, speed / 8) * (1 - this.sink) : 0;
+      chatterNow = grip < 0.7 ? Math.max(0, Math.min(1, (asked - 1) * 0.8)) * Math.min(1, speed / 8) * (1 - this.sink) : 0;
       if (chatterNow > 0) yawV *= 1 - 0.12 * chatterNow * (0.5 + 0.5 * Math.sin(s.time * 75));
     } else {
       // Skidded turn: an engaged edge still steers. The board turns at a steady rate and the edge
@@ -625,7 +664,7 @@ export class SnowboardPhysics {
         // ...easing off as the slip grows, so a hard skid settles at a controllable ~30 deg drift.
         // A weighted nose with a light tail pivots faster; sitting back slows the pivot.
         const want = Math.min(Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle), c.skidTurnRate) * Math.max(0, 1 - slip / (35 * DEG)) * (1 + 0.4 * lead) * bite;
-        const maxLat = g * surf.grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle)));
+        const maxLat = g * grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle)));
         const velYaw = Math.min(want, (0.8 * maxLat) / speed);
         yawB = sgn * want;
         yawV = sgn * velYaw;
@@ -681,10 +720,12 @@ export class SnowboardPhysics {
     // Let the legs and flex soak ordinary groomer ripple; release only on a real lip or a
     // genuinely sharp convex transition, instead of hopping at every sampled normal change.
     const groomer = this.gs.surface === 'groomer';
-    const flyOff = -kappa * speed * speed > gn * (groomer ? 3 : 1.35) && speed > 4;
+    const flyOff = -kappa * speed * speed > gn * (groomer ? Math.max(3, c.crestHold) : c.crestHold) && speed > 4;
     // A ledge whose drop exceeds what one step of travel could follow always launches.
-    const ledge = gap > (groomer ? 1.6 : 0.45) + speed * dt * 0.7;
-    if ((gap > -0.005 && s.velocity.dot(this.gs.normal) > 0.25) || (flyOff && gap > 0) || ledge) {
+    const ledge = gap > (groomer ? 1.6 : c.ledgeDrop) + speed * dt * 0.7;
+    let fly = (gap > -0.005 && s.velocity.dot(this.gs.normal) > 0.25) || (flyOff && gap > 0) || ledge;
+    if (fly && c.hopFollow > 0 && !ledge && this.followsHop(c.hopFollow)) fly = false;
+    if (fly) {
       this.leaveGround(input, true);
       // Legs off the lip: extending through it adds pop, sucking the knees up keeps the board low.
       s.velocity.addScaledVector(this.lastGroundNormal, Math.max(-1, Math.min(1.2, body.legSpeed * 0.5)));
@@ -714,7 +755,24 @@ export class SnowboardPhysics {
     // hovering exactly on its surface. Slow turns and nose-heavy landings bury it further.
     const target = Math.max(0.65, Math.min(1, d * (1 - lift) + Math.max(0, lead) * 0.5 * d));
     this.sink += (target - this.sink) * Math.min(1, dt * 4);
-    return this.sink * (0.5 + 0.018 * speed * speed);
+    return this.sink * (0.5 + this.cfg.powderDrag * speed * speed);
+  }
+
+  /**
+   * Would flying from here be back on the snow within `t` seconds? Then it is a ripple, not a jump:
+   * the legs reach down and the board stays on the snow (no lost steering, no landing thump).
+   */
+  private followsHop(t: number): boolean {
+    const s = this.state, g = this.cfg.gravity;
+    const h = 0.5 * t;
+    for (let i = 1; i <= 2; i++) {
+      const tt = h * i;
+      this.ground.sample(s.position.x + s.velocity.x * tt, s.position.z + s.velocity.z * tt, this.gsAhead);
+      const y = s.position.y + this.sinkDistance() + s.velocity.y * tt - 0.5 * g * tt * tt;
+      // Still clear of the snow by more than the legs can reach at either point: a real air.
+      if (y - this.gsAhead.height > (i === 2 ? 0.05 : 0.35)) return false;
+    }
+    return true;
   }
 
   private leaveGround(input: RiderInputState, fromLip: boolean): void {
@@ -723,7 +781,7 @@ export class SnowboardPhysics {
     // Restore the compressed powder surface before the impulse, then let the deck plane again on landing.
     s.position.y += this.sinkDistance();
     this.sink = 0;
-    this.yawBoard = this.yawTravel = 0;
+    // The turn rate is kept: a hop over a ripple comes back down still turning (cleared on a real landing).
     this.skidding = false;
     s.grounded = false;
     s.airTime = 0;
@@ -927,6 +985,7 @@ export class SnowboardPhysics {
     this.spinRate = 0;
     s.spinMomentum = 0;
     if (air < c.minAirTime) { s.flipAngle = 0; this.body.land(-vn * 0.5, input.assist); return; } // micro-hop over a crest: just keep riding
+    this.yawBoard = this.yawTravel = 0;
 
     const speed = s.velocity.length();
     const along = speed > 0.5 ? Math.abs(s.forward.dot(s.velocity)) / speed : 1;
