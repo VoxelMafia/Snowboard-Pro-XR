@@ -272,6 +272,9 @@ export class BodyInput implements InputSource {
     // board, see tricks().
     const headYaw = yawOf(h.fx, h.fz);
     let step = Number.isNaN(this.headPrev) ? 0 : wrapAngle(headYaw - this.headPrev);
+    // In the air the head alone leads (Darius: "in the air the board always follows the movement from the head").
+    this.headStep = Math.max(-0.6, Math.min(0.6, step));
+    this.lineStep = !Number.isNaN(line) && !Number.isNaN(this.linePrev) ? Math.max(-0.6, Math.min(0.6, wrapAngle(line - this.linePrev))) : NaN;
     if (!Number.isNaN(line) && !Number.isNaN(this.linePrev)) step = (step + wrapAngle(line - this.linePrev)) / 2;
     this.linePrev = line;
     this.headPrev = headYaw;
@@ -394,6 +397,10 @@ export class BodyInput implements InputSource {
   private windTime = 0;
   private landGuard = 0;
   private backTime = 0;
+  private headStep = 0;
+  private lineStep = NaN;
+  private headTurn = 0;
+  private handTurn = 0;
   private grabHold = 0;
 
   /**
@@ -456,7 +463,12 @@ export class BodyInput implements InputSource {
       // head move about in any air. So between clean landings (nose or tail down the line, every
       // half turn) the board does not follow degree for degree: the first part of a half turn
       // leaves it alone, and once the rider is clearly going round it goes all the way.
-      this.turnRaw += this.bodyStep;
+      // The head leads and the board goes with it. When the head stops early to spot the landing
+      // while the body keeps turning, the body (the hands' line) carries the rest: whichever is further round.
+      if (k.air <= dt * 1.5) this.headTurn = this.handTurn = this.turnRaw;
+      this.headTurn += this.headStep;
+      this.handTurn += Number.isNaN(this.lineStep) ? this.headStep : this.lineStep;
+      this.turnRaw = Math.abs(this.headTurn) >= Math.abs(this.handTurn) ? this.headTurn : this.handTurn;
       const halves = Math.abs(this.turnRaw) / Math.PI, whole = Math.floor(halves), part = halves - whole;
       const x = Math.max(0, Math.min(1, (part - 0.2) / 0.4));
       const snapped = x * x * (3 - 2 * x);
@@ -477,8 +489,13 @@ export class BodyInput implements InputSource {
     if (own && Math.abs(this.turnRaw) > 25 * DEG) flip = 0;
     const pitch = Math.asin(Math.max(-1, Math.min(1, this.body.head.fy ?? 0)));
     // Head thrown back: backflip. It has to stay back for a moment, a glance at the sky is not one.
-    this.backTime = pitch > t.flipPitch * DEG ? this.backTime + dt : 0;
-    if (this.backTime > 0.1) flip = -1;
+    // The flip follows the head: the further back it goes the faster the board comes over, and
+    // looking forward again stops driving it, so the board settles level for the landing.
+    // Not on a ripple hop, and not while the rider is turning round (that moves the head about too).
+    const back = (pitch / DEG - t.flipPitch) / 10;
+    const mayFlip = k.air > 0.08 && !(own && Math.abs(this.turnRaw) > 25 * DEG);
+    this.backTime = back > 0 && mayFlip ? this.backTime + dt : 0;
+    if (this.backTime > 0.1) flip = -(0.6 + 0.4 * Math.min(1, back));
     // Not flipping, the board lies level in the air: weight moving about does not rock it.
     k.foreAft = Math.abs(flip) > 0.45 ? flip : 0;
     if (Math.abs(flip) > 0.45) k.compression = Math.max(k.compression, 0.7); // tuck: a flip needs the speed

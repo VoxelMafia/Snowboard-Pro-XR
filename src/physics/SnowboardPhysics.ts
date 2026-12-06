@@ -966,7 +966,7 @@ export class SnowboardPhysics {
       // No lean: settle toward the nearest whole rotation so a finished flip stays put.
       const target = Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI;
       const d = target - s.flipAngle;
-      s.flipAngle += Math.sign(d) * Math.min(Math.abs(d), c.flipRate * 0.6 * dt);
+      s.flipAngle += Math.sign(d) * Math.min(Math.abs(d), c.flipRate * dt);
     }
   }
 
