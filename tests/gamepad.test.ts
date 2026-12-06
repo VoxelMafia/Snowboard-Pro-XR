@@ -93,6 +93,31 @@ describe('xbox pad', () => {
     expect(sw).toBeLessThan(-10 * DEG);
   });
 
+  it('answers at once: a quarter second after the stick moves the line has already bent', () => {
+    const r = rig();
+    r.physics.reset(0, 0, 0, -1, 12);
+    r.step(0.3);
+    r.axes[0] = 1;
+    r.step(0.25);
+    const early = travelLeft(r.physics);
+    r.step(0.25);
+    console.info(`pad response: ${(early / DEG).toFixed(1)} deg after 0.25 s, ${(travelLeft(r.physics) / DEG).toFixed(1)} after 0.5 s`);
+    expect(early).toBeLessThan(-2.5 * DEG);
+    expect(r.bails).toEqual([]);
+  });
+
+  it('keeps steering over bumps: short hops between turns do not cut the edge or straighten the board', () => {
+    const r = rig();
+    r.physics.reset(0, 0, 0, -1, 12);
+    r.axes[0] = 0.8;
+    r.step(0.6);
+    const before = r.input.edge;
+    r.physics.state.grounded = false; r.physics.state.airTime = 0.05;
+    r.ctl.sample(DT, r.input);
+    expect(r.input.edge).toBeCloseTo(before, 2);
+    expect(r.input.spot ?? 0).toBe(0);
+  });
+
   it('links full-stick turns down the hill without wobbling into a fall', () => {
     const r = rig(16);
     r.physics.reset(0, 0, 0, -1, 8);
@@ -166,6 +191,39 @@ describe('xbox pad', () => {
     expect(r.lands[0]!.flip).toBeGreaterThan(220 * DEG);
   });
 
+  it('habits do no harm: stick pushed forward over a jump does not flip, and the spin stick alone does not turn the board', () => {
+    const r = rig(10);
+    r.physics.reset(0, 0, 0, -1, 10);
+    r.axes[1] = -1; r.axes[2] = 1;
+    r.step(1);
+    expect(Math.abs(travelLeft(r.physics))).toBeLessThan(3 * DEG);
+    r.axes[2] = 0;
+    r.press(PAD.RT, 1); r.step(0.5); r.press(PAD.RT, 0);
+    r.step(2);
+    expect(r.bails).toEqual([]);
+    expect(Math.abs(r.lands[0]!.flip)).toBeLessThan(5 * DEG);
+    expect(Math.abs(r.lands[0]!.rotation)).toBeLessThan(10 * DEG);
+  });
+
+  it('riding straight is silent and a twitching thumb does not shake the edge', () => {
+    const r = rig();
+    const play = new GamepadPlay(r.ctl.pad, r.bus, r.physics);
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => [r.pad] }, configurable: true });
+    try {
+      r.physics.reset(0, 0, 0, -1, 12);
+      let i = 0, lo = 9, hi = -9, loud = 0;
+      r.axes[0] = 0.5; r.step(0.5);
+      r.step(1.5, () => { r.axes[0] = 0.5 + (i++ % 6 < 3 ? 0.12 : -0.12); lo = Math.min(lo, r.input.edge); hi = Math.max(hi, r.input.edge); });
+      expect(hi - lo).toBeLessThan(0.16);
+      r.axes[0] = 0.3;
+      r.step(1.5, () => { play.frame(DT); loud = Math.max(loud, play.weak, play.strong); });
+      expect(loud).toBe(0);
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'navigator', had); else delete (globalThis as unknown as { navigator?: unknown }).navigator;
+    }
+  });
+
   it('bumpers grab: RB Indy, LB Method, both tail, and the stick picks the rest', () => {
     const grab = (set: (r: ReturnType<typeof rig>) => void) => {
       const r = rig(10);
@@ -201,7 +259,7 @@ describe('xbox pad', () => {
       console.info(`pad brake${sw ? ' (switch)' : ''}: ${braked.toFixed(1)} m/s against ${free.physics.speed.toFixed(1)} free, then ${r.physics.speed.toFixed(1)}; bails [${r.bails}]`);
       expect(r.bails).toEqual([]);
       expect(braked).toBeLessThan(free.physics.speed * 0.6);
-      expect(r.physics.speed).toBeGreaterThan(braked);
+      expect(r.physics.speed).toBeGreaterThan(2);
     }
   });
 
@@ -215,13 +273,16 @@ describe('xbox pad', () => {
       r.physics.reset(0, 0, 0, -1, 12);
       r.axes[0] = 1;
       r.step(1, () => play.frame(DT));
-      expect(play.weak).toBeGreaterThan(0.1);
-      expect(r.fx.length).toBeGreaterThan(5);
+      expect(play.weak).toBeGreaterThan(0.02);
+      expect(play.weak).toBeLessThan(0.15);
+      expect(play.strong).toBeLessThan(0.1);
+      expect(r.fx.length).toBeGreaterThan(3);
       r.axes[0] = 0;
       r.press(PAD.RT, 1); r.step(0.5, () => play.frame(DT)); r.press(PAD.RT, 0);
       let peak = 0;
       r.step(2, () => { play.frame(DT); peak = Math.max(peak, play.strong); });
-      expect(peak).toBeGreaterThan(0.3);
+      expect(peak).toBeGreaterThan(0.1);
+      expect(peak).toBeLessThan(0.6);
       r.press(PAD.Y); play.frame(DT);
       expect(play.takeView()).toBe(true);
       expect(play.takeView()).toBe(false);

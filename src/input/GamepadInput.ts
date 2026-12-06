@@ -6,8 +6,8 @@ import type { RiderInputState } from '../physics/Biomechanics';
  * writes in the headset, so the pad rides the very same physics, tricks and start as VR.
  *
  *   Left stick X   carve: heel / toe edge, always "stick right = turn right", also riding switch
- *   Left stick Y   weight to nose / tail; in the air: front / back flip; at the start: forward drops in
- *   Right stick X  wind up a spin while crouched, keep it turning in the air; on the snow a board pivot
+ *   Left stick Y   a little weight to nose / tail; in the air WITH RT held: front / back flip; at the start: forward drops in
+ *   Right stick X  wind up a spin while crouched, keep it turning in the air; does nothing else on the snow
  *   RT (or A)      hold = crouch and charge, release = pop; in the air = tuck (spins and flips faster)
  *   LT             on the snow: heel-side speed check; in the air: stop the rotation, spot the landing
  *   RB / LB / X    grab; the left stick picks which one (LB alone = Method, LB + RB = tail grab)
@@ -28,7 +28,7 @@ export interface PadLike {
 interface Vec3Like { x: number; y: number; z: number }
 /** What the pad needs to see of the board (SnowboardPhysics fits). */
 export interface PadRide {
-  readonly state: { grounded: boolean; holding: boolean; crashed: boolean; switchStance: boolean; forward: Vec3Like; velocity: Vec3Like };
+  readonly state: { grounded: boolean; holding: boolean; crashed: boolean; switchStance: boolean; airTime: number; forward: Vec3Like; velocity: Vec3Like };
   readonly speed: number;
   readonly lastSlip: number;
   readonly wobble: number;
@@ -71,9 +71,18 @@ export interface PadTuning {
   airEdge: number;
   /** How strongly the landing is spotted when the spin stick is let go in the air, 0..1. */
   autoSpot: number;
+  /** Deepest edge the stick alone asks for, 0..1 (the last bit is left to the physics and the brake). */
+  maxEdge: number;
+  /** Seconds the stick is smoothed over, so a nervous thumb does not shake the board. */
+  smooth: number;
+  /** Nose / tail weight the stick gives on the snow, 0..1. */
+  press: number;
+  /** How much the board is turned straight by the stick, beside the carve: the instant answer, 0..1. */
+  steer: number;
 }
 export const DEFAULT_PAD: PadTuning = {
-  deadzone: 0.14, curve: 1.6, edgeRate: 9, chargeTime: 0.4, windTime: 0.4, brakeAngle: 55 * DEG, airEdge: 0.35, autoSpot: 0.7,
+  deadzone: 0.16, curve: 1.8, edgeRate: 8, chargeTime: 0.4, windTime: 0.4, brakeAngle: 45 * DEG, airEdge: 0.3, autoSpot: 0.7,
+  maxEdge: 0.85, smooth: 0.03, press: 0.4, steer: 0.3,
 };
 
 /** Maps one pad frame onto rider intent. No allocation per sample. */
@@ -96,6 +105,7 @@ export class GamepadRider {
   private crouchHeld = false;
   private wound = 0;
   private lead = 1;
+  private sx = 0;
   private wasEngaged = false;
 
   /** The edge the pad is asking for right now, -1..1. */
@@ -127,7 +137,10 @@ export class GamepadRider {
     const down = (i: number): boolean => b[i]?.pressed ?? false;
 
     this.stick(pad.axes[0] ?? 0, pad.axes[1] ?? 0);
-    const lx = this.stickX;
+    // A short low-pass takes thumb tremor and stick snap-back out of the steering.
+    this.sx += (this.stickX - this.sx) * Math.min(1, dt / Math.max(1e-3, t.smooth));
+    if (this.stickX === 0 && Math.abs(this.sx) < 0.01) this.sx = 0;
+    const lx = this.sx;
     // Steering sideways must not throw a flip: the fore/aft axis only wakes outside a cone round the X axis.
     const ly = -Math.sign(this.stickY) * Math.max(0, Math.abs(this.stickY) - 0.3 * Math.abs(lx));
     this.stick(pad.axes[2] ?? 0, pad.axes[3] ?? 0);
@@ -152,7 +165,7 @@ export class GamepadRider {
     }
 
     // Carve. The curve gives fine control round the centre and the full edge at the rim.
-    let edgeT = Math.sign(lx) * Math.pow(Math.abs(lx), t.curve) * this.toeSign * this.lead;
+    let edgeT = Math.sign(lx) * Math.pow(Math.abs(lx), t.curve) * t.maxEdge * this.toeSign * this.lead;
     let faT = ly;
     let pivot = 0;
     let spot = 0;
@@ -175,12 +188,20 @@ export class GamepadRider {
 
     if (air) {
       // The board lies flat in the air unless a grab is being tweaked.
-      if (!grab) edgeT *= t.airEdge;
+      // Only in a real air: the board skips over bumps all the time, and steering must not cut out there.
+      const real = clamp((st!.airTime - 0.18) / 0.15, 0, 1);
+      if (!grab) edgeT *= 1 - (1 - t.airEdge) * real;
       // Stick let go = the rider opens up and looks for the snow; LT forces it.
-      spot = Math.max(lt, rx === 0 ? t.autoSpot : 0);
+      spot = Math.max(lt, rx === 0 ? t.autoSpot * real : 0);
+      // A flip is a decision: only with the tuck (RT) held. A stick pushed forward out of habit stays a lean.
+      if (!held && !grab) faT = clamp(faT, -0.4, 0.4);
     } else if (st && !st.holding) {
-      // Right stick on the snow pivots the board (not while crouched: then it only winds up).
-      if (!held) pivot = rx * 0.8;
+      // On the snow the stick only shifts a little weight; the board stays calm under it.
+      faT *= t.press;
+      // The spin stick winds up only in the crouch; touched by accident it does nothing.
+      if (!held && pop === 0) this.wound = 0;
+      // The instant answer: the feet turn the board a little the moment the stick moves; the edge then carries the turn.
+      pivot = Math.sign(lx) * Math.pow(Math.abs(lx), t.curve) * t.steer;
       if (lt > 0 && ride.speed > 1.5) {
         // Speed check: swing the board heel-side across the line of travel and stand on the heel edge.
         const f = st.forward, v = st.velocity;
@@ -188,7 +209,7 @@ export class GamepadRider {
         const tx = -f.z, tz = f.x;
         const a = Math.atan2(v.z * tx - v.x * tz, v.x * tx + v.z * tz);
         const want = (a > 0 ? 1 : -1) * (90 * DEG - t.brakeAngle * lt);
-        pivot = clamp(pivot - clamp((want - a) * 3, -1, 1) * lt, -1, 1);
+        pivot = pivot * (1 - lt) - clamp((want - a) * 2, -1, 1) * lt * 0.7;
         edgeT = edgeT * (1 - lt) - lt;
       }
     }
@@ -219,7 +240,7 @@ export class GamepadRider {
 
 /**
  * The pad beyond steering: menu buttons and rumble. One per page; call frame() every rendered frame.
- * Rumble: the snow under the edge on the light motor, skids, landings and falls on the heavy one.
+ * Rumble is sparse on purpose: silent riding straight, a faint grain deep in a carve, short soft thumps for landings and falls.
  */
 export class GamepadPlay {
   /** 0 = no rumble, 1 = default. */
@@ -243,13 +264,11 @@ export class GamepadPlay {
 
   constructor(private readonly rider: GamepadRider, bus: EventBus, private readonly ride: PadRide) {
     rider.ride = ride;
-    bus.on('land', (e) => this.pulse(0.25 + e.impactSpeed / 14, 0.35 + e.impactSpeed / 9, 0.12 + e.impactSpeed * 0.012));
-    bus.on('takeoff', (e) => { if (e.popped) this.pulse(0.35, 0.1, 0.05); });
-    bus.on('dropIn', () => this.pulse(0.3, 0.15, 0.08));
-    bus.on('edgeSave', (e) => this.pulse(0.5, 0.3 + 0.3 * e.peak, 0.12));
-    bus.on('stumble', (e) => this.pulse(0.5, 0.4 + 0.5 * e.strength, 0.18));
-    bus.on('railLock', () => this.pulse(0.6, 0.3, 0.08));
-    bus.on('bail', () => this.pulse(0.8, 1, 0.45));
+    bus.on('land', (e) => { if (e.impactSpeed > 2.5) this.pulse(0.1 + e.impactSpeed / 30, 0.12 + e.impactSpeed / 22, 0.08 + e.impactSpeed * 0.006); });
+    bus.on('takeoff', (e) => { if (e.popped) this.pulse(0.15, 0, 0.04); });
+    bus.on('edgeSave', (e) => this.pulse(0.2, 0.15 * e.peak, 0.08));
+    bus.on('stumble', (e) => this.pulse(0.25, 0.2 + 0.25 * e.strength, 0.12));
+    bus.on('bail', () => this.pulse(0.4, 0.6, 0.25));
   }
 
   /** One-shot thump layered over the carve rumble. */
@@ -288,24 +307,25 @@ export class GamepadPlay {
     let weak = 0, strong = 0;
     if (this.rider.engaged && this.gain > 0) {
       if (s.grounded && !s.holding && !s.crashed) {
-        const moving = clamp((r.speed - 2) / 14, 0, 1);
-        const lean = clamp((Math.abs(this.rider.edgeNow) - 0.15) / 0.85, 0, 1);
-        const skid = clamp((r.lastSlip - 12 * DEG) / (20 * DEG), 0, 1) * Math.min(1, r.speed / 5);
-        weak = moving * (0.04 + 0.3 * lean * Math.sqrt(lean)) + 0.25 * skid;
-        strong = 0.35 * skid + 0.4 * clamp((r.wobble - 0.3) / 0.7, 0, 1);
+        // Quiet by default: nothing riding straight, a faint grain only deep in a fast carve, a soft buzz in a real skid.
+        const moving = clamp((r.speed - 6) / 14, 0, 1);
+        const lean = clamp((Math.abs(this.rider.edgeNow) - 0.55) / 0.45, 0, 1);
+        const skid = clamp((r.lastSlip - 18 * DEG) / (25 * DEG), 0, 1) * clamp((r.speed - 3) / 6, 0, 1);
+        weak = 0.1 * moving * lean + 0.12 * skid;
+        strong = 0.08 * skid;
       }
       if (this.pulseLeft > 0) { weak = Math.max(weak, this.pulseWeak); strong = Math.max(strong, this.pulseStrong); }
     }
     this.pulseLeft = Math.max(0, this.pulseLeft - dt);
     this.weak = Math.min(1, weak * this.gain);
     this.strong = Math.min(1, strong * this.gain);
-    // Overlapping short effects 20 times a second make one continuous, instantly adjustable rumble.
+    // Overlapping effects make one even rumble; restarting them too often is itself felt as a stutter.
     this.acc -= dt;
     if (this.acc > 0) return;
-    this.acc = 0.05;
+    this.acc = 0.1;
     if (this.weak < 0.02 && this.strong < 0.02) return;
     try {
-      const fx = pad.vibrationActuator?.playEffect?.('dual-rumble', { startDelay: 0, duration: 90, weakMagnitude: this.weak, strongMagnitude: this.strong });
+      const fx = pad.vibrationActuator?.playEffect?.('dual-rumble', { startDelay: 0, duration: 220, weakMagnitude: this.weak, strongMagnitude: this.strong });
       if (fx && typeof (fx as Promise<unknown>).catch === 'function') (fx as Promise<unknown>).catch(() => {});
     } catch { /* no actuator on this pad or browser */ }
   }
