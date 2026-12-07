@@ -203,6 +203,41 @@ describe('the whole mountain is backcountry', () => {
     expect(fields).toBeGreaterThan(3);
   }, 120000);
 
+  it('an icefall stays inside the Quest budget: few triangles drawn, a small instance pool', async () => {
+    const ctx: unknown = new Proxy({}, { get: () => () => ({ data: new Uint8ClampedArray(256 * 256 * 4) }), set: () => true });
+    (globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
+    const { TerrainRenderer } = await import('../src/render/TerrainRenderer');
+    const { QUEST } = await import('../src/vr/QualityProfile');
+    const { setModelDetail } = await import('../src/render/Models');
+    setModelDetail(false); // (as the Quest build does)
+    type Inst = { count: number; instanceMatrix: { count: number }; geometry: { getAttribute(n: string): { count: number }; index: { count: number } | null } };
+    const tris = (m: Inst) => m.count * ((m.geometry.index?.count ?? m.geometry.getAttribute('position').count) / 3);
+    let worst = 0, iceWorst = 0, shots = 0;
+    for (let k = 1; k < 60 && shots < 4; k++) {
+      if (fp.freeZone(k, 0) !== 'glacier') continue;
+      shots++;
+      const view = new TerrainRenderer(terrain, fp, {
+        seed: 11, ahead: QUEST.nearAhead, cell: QUEST.nearCell, visualWidth: QUEST.nearWidth, treesPerChunk: QUEST.nearTrees,
+        tileSplit: QUEST.nearTileSplit, rowsPerTile: QUEST.nearRowsPerTile, groundShadows: false,
+      });
+      // Ride the whole field, down the middle where the blocks heap thickest either side.
+      for (let s = k * 260; s < (k + 1) * 260; s += 16) {
+        for (let i = 0; i < 6; i++) view.update(s, 0);
+        const v = view as unknown as Record<'rocks' | 'rocksFar' | 'iceBlocks' | 'iceBlocksFar', Inst>;
+        const drawn = tris(v.rocks) + tris(v.rocksFar) + tris(v.iceBlocks) + tris(v.iceBlocksFar);
+        expect(v.iceBlocks.count + v.iceBlocksFar.count).toBeGreaterThan(0);
+        worst = Math.max(worst, drawn);
+        iceWorst = Math.max(iceWorst, tris(v.iceBlocks) + tris(v.iceBlocksFar));
+        // Every boulder pool together: well under a megabyte of instance data (matrix + colour).
+        expect(4 * v.rocks.instanceMatrix.count * (16 + 3) * 4).toBeLessThan(1_000_000);
+      }
+    }
+    setModelDetail(true);
+    expect(shots).toBeGreaterThan(1);
+    expect(iceWorst, 'ice triangles at the busiest point').toBeLessThan(QUEST.maxTriangles * 0.025);
+    expect(worst, 'boulder + ice triangles at the busiest point').toBeLessThan(QUEST.maxTriangles * 0.05);
+  }, 120000);
+
   it('the shredverse: booters, kickers, a hip, a pond skim and a wall-ride corridor of snow walls you really ride', () => {
     let ks = 0;
     for (let k = 6; k < 60 && !ks; k++) if (fp.freeZone(k, -1) === 'shredverse') ks = k;
