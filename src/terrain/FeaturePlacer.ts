@@ -403,7 +403,8 @@ export class FeaturePlacer implements RailProvider {
         }
         continue;
       }
-      if (f.kind !== 'cliff' && f.kind !== 'rockBand') continue;
+      // (Steps under 2.5 m are buried: pillows and poppers stay white.)
+      if ((f.kind !== 'cliff' && f.kind !== 'rockBand') || f.height < 2.5) continue;
       const u = s - f.s - f.inRun;
       const below = 3 + f.height * 1.1; // (the drawn mesh smears the face over a few metres)
       if (u < -2 || u > below) continue;
