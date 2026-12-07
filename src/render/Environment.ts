@@ -5,16 +5,19 @@ import { makeBackdrop } from './Backdrop';
 /** Golden-hour palette pulled from the concept art. */
 export const PALETTE = {
   zenith: new THREE.Color(0x2f6fd0),
-  horizon: new THREE.Color(0xf7e3c8),
-  sun: new THREE.Color(0xffd7a3),
+  horizon: new THREE.Color(0xffd9a8),
+  sun: new THREE.Color(0xffcf94),
   haze: new THREE.Color(0xc9d6e6),
   shadow: new THREE.Color(0x6f8fc4),
   rock: new THREE.Color(0x2d3340),
   snow: new THREE.Color(0xf2f5fa),
 };
 
-/** Sun direction (toward the sun): low, ahead and to the right of the fall line. */
-export const SUN_DIR = new THREE.Vector3(0.47, 0.17, -0.86).normalize();
+/**
+ * Sun direction (toward the sun): about 14 degrees up, ahead and to the right of the fall line,
+ * so from the summit it hangs just clear of the far massif, as in the north-star photo.
+ */
+export const SUN_DIR = new THREE.Vector3(0.6, 0.25, -0.76).normalize();
 
 function makeSky(): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
@@ -54,6 +57,8 @@ function makeSky(): THREE.Mesh {
         vec3 horizon = mix(vec3(0.46, 0.66, 1.0), uHorizon, towardSun * 0.8);
         vec3 col = mix(horizon, uZenith, pow(max(h, 0.0), 0.5));
         col = mix(col, uHorizon * 1.15, pow(sd, 7.0) * 0.7);
+        // Golden glow: the low sun turns the air around it amber, strongest down near the horizon.
+        col += vec3(1.0, 0.62, 0.30) * (pow(sd, 12.0) * 0.32 + pow(sd, 3.0) * 0.10 * (1.0 - smoothstep(0.0, 0.5, h)));
         col = mix(col, uHaze, smoothstep(0.06, -0.10, h));
         // High cirrus streaks projected on a dome: wind-stretched, lit cream toward the sun.
         if (d.y > 0.01) {
@@ -93,7 +98,7 @@ function installSunFog(): void {
   const fog = C.fog_fragment.replace(
     'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
     `float fogSun = max(dot(normalize(vFogView), (viewMatrix * vec4(${sun}, 0.0)).xyz), 0.0);
-	vec3 fogTint = mix(fogColor, vec3(1.0, 0.86, 0.66), pow(fogSun, 5.0) * 0.85);
+	vec3 fogTint = mix(fogColor, vec3(1.0, 0.80, 0.56), pow(fogSun, 4.0) * 0.9);
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint, fogFactor );`,
   );
   C.tonemapping_fragment = fog + '\n' + C.tonemapping_fragment;
@@ -136,17 +141,17 @@ export class Environment {
     // The far massif: granite needles above snowfields, lit by the low sun and sunk in valley haze.
     this.ranges.add(makeBackdrop(seed + 1, rangeSegments, {
       sunDir: SUN_DIR,
-      sun: new THREE.Color(1.0, 0.86, 0.68),
+      sun: new THREE.Color(1.0, 0.80, 0.58),
       sky: new THREE.Color(0.42, 0.56, 0.86),
       haze: new THREE.Color(0.40, 0.54, 0.80),
-      hazeWarm: new THREE.Color(1.0, 0.86, 0.66),
+      hazeWarm: new THREE.Color(1.0, 0.80, 0.56),
     }));
     scene.add(this.ranges);
 
-    // Cool sky fill from above, warm bounce from the snow: gives long blue shadows.
-    scene.add(new THREE.HemisphereLight(0xa3bfee, 0xc6d4ec, 0.82));
+    // Cool sky fill from above, cool bounce from the snow: long blue shadows against the amber sun.
+    scene.add(new THREE.HemisphereLight(0x94b4ee, 0xbccae4, 0.7));
 
-    this.sun = new THREE.DirectionalLight(0xffd6a2, 3.7);
+    this.sun = new THREE.DirectionalLight(0xffc68c, 4.0);
     this.sun.castShadow = true;
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -shadowExtent;
