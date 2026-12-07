@@ -378,11 +378,27 @@ export class FeaturePlacer implements RailProvider {
    * away again, each of a different length and strength, so no two kilometres ride alike and
    * the horizon keeps dropping out of sight. Never enough to tip the fall line uphill.
    */
+  private stageX(s: number, l: number): number {
+    return s / 1150 + 0.5 * valueNoise2(this.seed + 131, s / 2900, l / 1400);
+  }
+
+  /**
+   * Where a point sits on its stage of the mountain: 'steep' on the headwall, 'mellow' on the
+   * shelf below it, 'mid' on the rollovers between (null above 1.3 km, before the stages begin).
+   * The worlds follow it the way they do on a real mountain: spines, couloirs and cliffs on the
+   * headwalls, bowls and ridges on the rollovers, pillows and tree powder on the shelves.
+   */
+  stageAt(s: number, l: number): 'steep' | 'mid' | 'mellow' | null {
+    if (this.resortMode || s < 1300) return null;
+    const c = Math.cos(2 * Math.PI * this.stageX(s, l)); // slope of the stage wave: negative = falling away
+    return c < -0.45 ? 'steep' : c > 0.45 ? 'mellow' : 'mid';
+  }
+
   private longWave(s: number, l: number): number {
     if (this.resortMode) return 0;
     const on = smooth((s - 900) / 900);
     if (on <= 0) return 0;
-    const x = s / 1150 + 0.5 * valueNoise2(this.seed + 131, s / 2900, l / 1400);
+    const x = this.stageX(s, l);
     const strength = 0.55 + 0.45 * valueNoise2(this.seed + 133, s / 4300, l / 2000) + 0.25 * smooth((s - 3500) / 6000);
     return 34 * on * Math.min(1.15, Math.max(0.35, strength)) * Math.sin(2 * Math.PI * x);
   }
@@ -436,7 +452,11 @@ export class FeaturePlacer implements RailProvider {
     if (win <= 0) return 0;
     const ph = (l + 14 * valueNoise2(this.seed + 83, s / 110, l / 240)) / 22;
     const crest = 1 - Math.abs(Math.sin(Math.PI * ph));
-    return 7.5 * win * crest ** 1.4 * (0.7 + 0.3 * valueNoise2(this.seed + 85, s / 60, l / 30));
+    // The wall itself: a rollover at the top, then about 6 degrees steeper than the face around
+    // it for 160 m, flutes up to 11 m deep (backcountry only; never enough to tip it uphill).
+    const u = s - k * L;
+    const wall = this.resortMode ? 0 : 26 * (u < 100 ? smooth(u / 100) : 1 - smooth((u - 100) / 160));
+    return wall + (this.resortMode ? 7.5 : 11) * win * crest ** 1.4 * (0.7 + 0.3 * valueNoise2(this.seed + 85, s / 60, l / 30));
   }
 
   /** Length of one freeride bowl down the fall line: headwall, floor, then the lip into the next. */

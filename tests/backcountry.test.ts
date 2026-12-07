@@ -35,7 +35,7 @@ describe('the whole mountain is backcountry', () => {
   it('every band cycles the freeride zones; it is extreme from the first section', () => {
     for (const b of [-3, 0, 1, 4]) {
       const zones = new Set<string>();
-      for (let k = 1; k < 30; k++) zones.add(fp.freeZone(k, b)!);
+      for (let k = 1; k < 40; k++) zones.add(fp.freeZone(k, b)!);
       for (const z of ['spines', 'course', 'cliffs', 'pillows', 'gully', 'glades']) expect(zones.has(z)).toBe(true);
     }
     expect(fp.difficultyAt(SPAWN_S)).toBeGreaterThan(0.5);
@@ -64,20 +64,39 @@ describe('the whole mountain is backcountry', () => {
     expect(lo).toBeGreaterThan(0.2);
   }, 60000);
 
-  it('ten worlds rotate: all appear within 3 km on every face, never the same one twice running', () => {
+  it('ten worlds: all come round on every face within 10 km, never the same one twice running', () => {
     for (const b of [-3, -1, 0, 2]) {
       const seen = new Set<string>();
-      for (let k = 1; k < 60; k++) {
+      for (let k = 1; k < 40; k++) {
         const z = fp.freeZone(k, b)!;
-        if (k <= 12) seen.add(z);
+        seen.add(z);
         expect(z, `b=${b} k=${k}`).not.toBe(fp.freeZone(k + 1, b));
       }
-      expect(seen.size).toBe(10);
+      expect(seen.size, `b=${b}`).toBe(10);
     }
   });
 
+  it('the mountain decides the world: steep worlds on headwalls, tree and pillow worlds on shelves', () => {
+    const STEEP = ['spines', 'couloirs', 'cliffs', 'course'], MELLOW = ['pillows', 'japan', 'glades'];
+    let checked = 0;
+    for (const b of [-1, 0, 3]) for (let k = 6; k < 40; k++) {
+      const st = fp.stageAt(k * 260 + 130, b * 200), z = fp.freeZone(k, b)!;
+      if (st === 'steep') { expect(STEEP, `b=${b} k=${k}`).toContain(z); checked++; }
+      if (st === 'mellow') { expect(MELLOW, `b=${b} k=${k}`).toContain(z); checked++; }
+    }
+    expect(checked).toBeGreaterThan(30);
+    // Headwalls really are steeper than shelves.
+    let steep = 0, ns = 0, mellow = 0, nm = 0;
+    for (let s = 1500; s < 10000; s += 40) {
+      const g = (terrain.heightLocal(s, -200) - terrain.heightLocal(s + 40, -200)) / 40;
+      const st = fp.stageAt(s + 20, -200);
+      if (st === 'steep') { steep += g; ns++; } else if (st === 'mellow') { mellow += g; nm++; }
+    }
+    expect(steep / ns).toBeGreaterThan((mellow / nm) * 1.15);
+  }, 60000);
+
   it('couloirs have granite walls; tree powder is deepest, wooded and rock-free; bowls and ridges are treeless', () => {
-    const find = (z: string) => { for (let k = 1; k < 40; k++) if (fp.freeZone(k, -1) === z) return k; throw new Error(z); };
+    const find = (z: string) => { for (let k = 1; k < 60; k++) if (fp.freeZone(k, -1) === z) return k; throw new Error(z); };
     const kc = find('couloirs'), c = fp.section(kc, -1).find((f) => f.kind === 'couloir')!;
     expect(fp.heightAt(c, 70, c.lateral)).toBe(0);
     expect(fp.heightAt(c, 70, c.lateral + c.width / 2 + 8)).toBeGreaterThan(6);

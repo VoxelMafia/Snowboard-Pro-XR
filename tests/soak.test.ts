@@ -48,7 +48,7 @@ describe('5-minute headless soak', () => {
         if (!Number.isFinite(st.position.x + st.position.y + st.velocity.length())) throw new Error('non-finite state');
         spline.project(st.position.x, st.position.z, hint, loc);
         hint = Math.max(0, loc[0]!);
-        if (st.crashed) dropIn(hint + 3, loc[1]!);
+        if (st.crashed) dropIn(hint + 12, loc[1]!) // (clear of the lip it fell at: a restart on a drop face just falls again);
         terrain.evictBefore(hint);
         maxLat = Math.max(maxLat, Math.abs(loc[1]!));
         maxSpeed = Math.max(maxSpeed, physics.speed);

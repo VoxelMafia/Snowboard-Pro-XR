@@ -38,10 +38,51 @@ export function freeZoneOf(fp: FeaturePlacer, k: number, b: number): FreeZone | 
     const shift = fp.resortMode || lap === 0 ? 0 : fp.bandRand(b, 0x1a9 + lap) % CYCLE.length;
     return CYCLE[(j - 1 + off + shift) % CYCLE.length]!;
   };
+  // Below the first 1.3 km the mountain decides: each stage's headwall, rollover and shelf
+  // draw from their own worlds.
+  const stage = fp.stageAt(k * fp.sectionLength + 130, fp.bandCenter(b));
+  if (stage) {
+    // Each stage type steps through its own worlds in turn (so every one comes round), starting
+    // somewhere different on every face; a world never follows itself.
+    return stagedZone(fp, b, k, at);
+  }
   const z = at(k);
   // Never the same world twice running (a reshuffled lap can start where the last one ended).
   if (!fp.resortMode && k > 1 && at(k - 1) === z) return CYCLE[(CYCLE.indexOf(z) + 2) % CYCLE.length]!;
   return z;
+}
+
+const STAGE_WORLDS: Record<'steep' | 'mid' | 'mellow', readonly FreeZone[]> = {
+  steep: ['spines', 'couloirs', 'cliffs', 'course'],
+  mid: ['bowl', 'ridge', 'gully', 'course'],
+  mellow: ['pillows', 'japan', 'glades'],
+};
+
+interface StageSeq { zones: FreeZone[]; count: Record<'steep' | 'mid' | 'mellow', number> }
+const stageCache = new WeakMap<FeaturePlacer, Map<number, StageSeq>>();
+
+/** World of section k on band b's staged mountain, built in order and cached per face. */
+function stagedZone(fp: FeaturePlacer, b: number, k: number, early: (j: number) => FreeZone): FreeZone {
+  let faces = stageCache.get(fp);
+  if (!faces) { faces = new Map(); stageCache.set(fp, faces); }
+  let seq = faces.get(b);
+  if (!seq) {
+    seq = { zones: [], count: { steep: fp.bandRand(b, 0x3c1) % 4, mid: fp.bandRand(b, 0x3c2) % 4, mellow: fp.bandRand(b, 0x3c3) % 3 } };
+    faces.set(b, seq);
+  }
+  while (seq.zones.length <= k) {
+    const j = seq.zones.length;
+    const st = j >= 1 ? fp.stageAt(j * fp.sectionLength + 130, fp.bandCenter(b)) : null;
+    let z: FreeZone;
+    if (!st) z = early(Math.max(1, j));
+    else {
+      const pool = STAGE_WORLDS[st];
+      z = pool[seq.count[st]++ % pool.length]!;
+      if (z === seq.zones[j - 1]) z = pool[seq.count[st]++ % pool.length]!;
+    }
+    seq.zones.push(z);
+  }
+  return seq.zones[k]!;
 }
 
 /** Lateral offsets of the four lines from the face's centre. */
