@@ -9,6 +9,7 @@ import { FeaturePlacer, SPAWN_L, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import { freeZoneOf } from '../src/terrain/FreerideDesigner';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
 import { createInput } from '../src/physics/Biomechanics';
+import { resultRestarts } from '../src/vr/XRMode';
 
 function mountain(seed: number): { world: SlopeWorld; fp: FeaturePlacer } {
   const spline = new SlopeSpline({ seed });
@@ -182,7 +183,7 @@ describe('guided flow', () => {
       const cam = new THREE.PerspectiveCamera(90, 1, 0.05, 100);
       cam.position.set(w[0]!, 0, w[1]!);
       const n = sd.lines.length;
-      const p = { mouse: null as { x: number; y: number } | null, stickX: 0, pad: mode === 'pad', vr: mode === 'vr', commit: false };
+      const p = { mouse: null as { x: number; y: number } | null, stickX: 0, pad: mode === 'pad', vr: mode === 'vr', commit: false, held: false };
       const aim = (i: number): void => {
         if (mode === 'pad') {
           // Push the stick toward the line until it is under the pointer, then let go.
@@ -214,11 +215,51 @@ describe('guided flow', () => {
         sd.gateInput(input);
         expect(input.pop).toBe(0);
         line = sd.frame(0.05, cam, p);
-      } else { p.commit = true; line = sd.frame(0.05, cam, p); }
+      } else if (mode === 'pad') { p.held = true; line = sd.frame(0.05, cam, p); } else { p.commit = true; line = sd.frame(0.05, cam, p); }
       expect(line, mode).toBe(sd.lines[best]);
       expect(sd.active).toBe(false);
       expect(sd.last?.call).toBe('right');
       expect(sd.debriefText()).toContain('Lesson');
     }
+  });
+
+  it('never commits on a press carried over from the heli launch, nor a VR step taken before the boards showed', async () => {
+    const THREE = await import('three');
+    const { world, fp } = mountain(1337);
+    const w = new Float64Array(2);
+    world.toWorldXZ(SPAWN_S, SPAWN_L, w);
+    const sd = new SummitDecision(world, 1337, { update: () => {}, hide: () => {} });
+    // A step into stance before any board is drawn is dropped.
+    const input = createInput();
+    sd.begin(4, SPAWN_S, SPAWN_L, fp.bandCenter(fp.bandOf(SPAWN_L)), w[0]!, w[1]!);
+    input.pop = 1;
+    sd.gateInput(input);
+    const cam = new THREE.PerspectiveCamera(90, 1, 0.05, 100);
+    cam.position.set(w[0]!, 0, w[1]!);
+    const p = { mouse: null, stickX: 0, pad: true, vr: false, commit: false, held: true };
+    // Enter / A still held from the launch through the whole guide: never a commit.
+    for (let t = 0; t < 4; t += 0.05) sd.frame(0.05, cam, p);
+    for (let i = 0; i < sd.lines.length; i++) {
+      for (let k = 0; k < 200 && sd.guide!.hover !== i; k++) {
+        p.stickX = sd.guide!.hover !== null && sd.lineBearings[i]! > sd.lineBearings[sd.guide!.hover]! ? -0.8 : 0.8;
+        if (sd.frame(0.02, cam, p)) throw new Error('held button committed');
+      }
+      p.stickX = 0;
+      for (let t = 0; t < 1; t += 0.05) expect(sd.frame(0.05, cam, p)).toBe(null);
+    }
+    expect(sd.guide!.step).toBe('decide');
+    expect(sd.frame(0.05, cam, p)).toBe(null);
+    // Released, then pressed anew: that commits.
+    p.held = false;
+    expect(sd.frame(0.05, cam, p)).toBe(null);
+    p.held = true;
+    expect(sd.frame(0.05, cam, p)).not.toBe(null);
+  });
+
+  it('does not auto-restart the VR result while the heli peak pick is up', () => {
+    expect(resultRestarts(30, 0, true)).toBe(false);
+    expect(resultRestarts(30, 2, true)).toBe(false);
+    expect(resultRestarts(6, 0, false)).toBe(true);
+    expect(resultRestarts(2, 0, false)).toBe(false);
   });
 });

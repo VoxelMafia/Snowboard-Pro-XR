@@ -308,6 +308,9 @@ export class XRMode {
     if (this.stepTime > 0.15 || this.turnTime > 0.35) { this.input.calibrateSteering(); this.dropRequested = true; this.holdTime = 0; this.stepTime = this.turnTime = 0; }
   }
 
+  /** True while another card (the car save's heli peak pick) owns the result: no auto-restart. */
+  holdResult = false;
+
   /** Result card: raise one hand (or pinch / pull a trigger) to ride again; with no hands tracked it restarts by itself. */
   private updateResult(dt: number, headY: number, l: Hand, r: Hand): void {
     const res = this.result!;
@@ -317,7 +320,9 @@ export class XRMode {
     // Same way in as the first run: a countdown, nothing to do but look down the line. A raised
     // hand (or a pinch / trigger, see onSelect) skips the wait.
     const AUTO = 5;
-    if (res.gesture > 0.7 || res.time > AUTO) this.restartRequested = true;
+    // The save card's heli peak pick owns the restart (it flies the rider): no countdown under it.
+    if (this.holdResult) { res.time = 0; this.panel.hide(); return; }
+    if (resultRestarts(res.time, res.gesture, this.holdResult, AUTO)) this.restartRequested = true;
     this.panel.show(res.title, `${res.stats}\nNext run in ${Math.max(1, Math.ceil(AUTO - res.time))}\nLook toward the line you want to ride.`, res.time / AUTO);
   }
 
@@ -407,3 +412,8 @@ const SEATED = typeof location === 'undefined' ? null : (() => { const v = new U
 
 /** ?track=head forces the head-and-hands fallback even when the headset offers body tracking. */
 const FORCE_HEAD = typeof location !== 'undefined' && new URLSearchParams(location.search).get('track') === 'head';
+
+/** Result card: restart on a held raised hand or after `auto` seconds, never while the result is held. */
+export function resultRestarts(time: number, gesture: number, held: boolean, auto = 5): boolean {
+  return !held && (gesture > 0.7 || time > auto);
+}

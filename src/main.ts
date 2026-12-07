@@ -299,8 +299,7 @@ const summit = new SummitDecision({
 scene.add(avyUi.group);
 /** The committed line's start: drop in on the next physics step. */
 let dropNext = false;
-const summitPointer = { mouse: null as { x: number; y: number } | null, stickX: 0, pad: false, vr: false, commit: false };
-let padAWas = false, enterWas = false;
+const summitPointer = { mouse: null as { x: number; y: number } | null, stickX: 0, pad: false, vr: false, commit: false, held: false };
 let sittings = 0;
 const flow = new RunFlow({
   startDream: () => {
@@ -791,9 +790,7 @@ function updateSummit(dt: number): void {
   const enter = desktop.isDown('Enter');
   summitPointer.stickX = summitPointer.pad ? stickX : 0;
   summitPointer.vr = xr.active;
-  summitPointer.commit ||= (a && !padAWas) || (enter && !enterWas);
-  padAWas = a;
-  enterWas = enter;
+  summitPointer.held = a || enter;
   const line = summit.frame(dt, camera, summitPointer);
   summitPointer.commit = false;
   if (!line) return;
