@@ -546,8 +546,11 @@ export class TerrainRenderer {
             const leanX = (((h >>> 3) & 31) / 31 - 0.5) * 0.06;
             const leanZ = (((h >>> 8) & 31) / 31 - 0.5) * 0.06;
             this.q.setFromEuler(this.eul.set(leanX, tr.s * 1.7 + (h & 7) * 0.4, leanZ));
-            const widthVar = 0.84 + ((h >>> 13) & 63) / 63 * 0.30;
-            const heightVar = 0.98 + ((h >>> 19) & 63) / 63 * 0.28;
+            // Half the conifers are subalpine firs: narrow spires, taller for their girth, the
+            // way they stand in an interior BC timber line (the rest broad, snow-heavy spruces).
+            const fir = !tr.birch && h >>> 31 === 1;
+            const widthVar = fir ? 0.5 + ((h >>> 13) & 63) / 63 * 0.16 : 0.84 + ((h >>> 13) & 63) / 63 * 0.30;
+            const heightVar = fir ? 1.12 + ((h >>> 19) & 63) / 63 * 0.3 : 0.98 + ((h >>> 19) & 63) / 63 * 0.28;
             this.sc.set(tr.scale * widthVar, tr.scale * heightVar, tr.scale * widthVar);
             const n = slot.treeN++;
             this.m4.compose(this.v, this.q, this.sc).toArray(slot.treeMats, n * 16);

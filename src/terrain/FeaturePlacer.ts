@@ -1622,12 +1622,19 @@ export class FeaturePlacer implements RailProvider {
           // A freeride face is open: half the scattered trees, and glades spaced to flow through.
           const open = this.isFreeride(b);
           if (open) p *= treeless ? 0 : 0.5; // (bowls, couloirs, ridge crests and spine walls stand above the trees)
+          let oldGrowth = false;
           for (const g of glades) {
-            if (!treeless && ts > g.s && ts < g.s + g.length && Math.abs(tl - g.lateral) < g.width / 2) p = open ? 0.22 + 0.1 * d : 0.45 + 0.3 * d;
+            if (!treeless && ts > g.s && ts < g.s + g.length && Math.abs(tl - g.lateral) < g.width / 2) {
+              p = open ? 0.22 + 0.1 * d : 0.45 + 0.3 * d;
+              // The pillow world's timber is old growth: close-set, tall firs (pillows stack between them).
+              if (tz === 'pillows') { p = 0.55; oldGrowth = true; }
+            }
           }
-          if (rnd(3) > p) continue;
+          // Out in the open between the pillow lines, young firs poke a metre or two out of the snow.
+          const sapling = rnd(3) > p;
+          if (sapling && !(tz === 'pillows' && rnd(6) < 0.06)) continue;
           if (this.nearFeature(ts, tl, 5) || snags.some((f) => Math.hypot(f.s + 2 - ts, f.l - tl) < 8)) continue;
-          const scale = 0.7 + rnd(4) * 0.9;
+          const scale = sapling ? 0.24 + rnd(4) * 0.26 : oldGrowth ? 1.1 + rnd(4) * 1.0 : 0.7 + rnd(4) * 0.9;
           // Japanese tree powder is birch wood, bare and white, with a dark spruce here and there.
           if (tz === 'japan' && rnd(5) < 0.85) {
             const bs = 0.8 + rnd(4) * 0.6;

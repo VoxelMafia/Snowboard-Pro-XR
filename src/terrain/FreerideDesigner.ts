@@ -313,7 +313,10 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       break;
     }
     case 'pillows': {
+      // Old-growth timber down both edges (the pillows stack up between the trunks), an open
+      // slope between them dotted with young firs.
       glade(8, bc - 50, 240, 70);
+      glade(8, bc + 70, 240, 44);
       for (let line = 0; line < 4; line++) {
         const l = lat(line), o = (line & 1) * 14;
         pillows(10 + o, l, 12, 1.8 * big, 22);

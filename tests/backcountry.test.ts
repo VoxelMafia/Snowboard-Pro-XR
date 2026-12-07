@@ -269,6 +269,43 @@ describe('the whole mountain is backcountry', () => {
     setModelDetail(true);
   }, 60000);
 
+  it('the pillow world: old-growth timber down both edges, young firs out in the open, and every forest inside the Quest budget', async () => {
+    let kp = 0;
+    for (let k = 3; k < 60 && !kp; k++) if (fp.freeZone(k, 0) === 'pillows') kp = k;
+    expect(kp).toBeGreaterThan(0);
+    const wood = fp.trees(kp, 0), glades = fp.section(kp, 0).filter((f) => f.kind === 'glade');
+    expect(glades.length).toBe(2);
+    const inTimber = (t: { s: number; l: number }) => glades.some((g) => t.s > g.s && t.s < g.s + g.length && Math.abs(t.l - g.lateral) < g.width / 2);
+    const timber = wood.filter(inTimber), open = wood.filter((t) => !inTimber(t));
+    expect(timber.length).toBeGreaterThan(60);
+    expect(timber.filter((t) => t.scale >= 0.55).every((t) => t.scale >= 1.1)).toBe(true); // (old growth stands tall over its saplings)
+    expect(open.filter((t) => t.scale < 0.55).length).toBeGreaterThan(8); // saplings a metre or two out of the snow
+    // Quest: no world's forest draws more than a quarter of the triangle budget, wherever you ride.
+    const ctx: unknown = new Proxy({}, { get: () => () => ({ data: new Uint8ClampedArray(256 * 256 * 4) }), set: () => true });
+    (globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
+    const { TerrainRenderer } = await import('../src/render/TerrainRenderer');
+    const { QUEST } = await import('../src/vr/QualityProfile');
+    const { setModelDetail } = await import('../src/render/Models');
+    setModelDetail(false);
+    type Inst = { count: number; geometry: { getAttribute(n: string): { count: number }; index: { count: number } | null } };
+    const tris = (m: Inst) => m.count * ((m.geometry.index?.count ?? m.geometry.getAttribute('position').count) / 3);
+    for (const zone of ['pillows', 'glades', 'japan']) {
+      let k = 3;
+      while (fp.freeZone(k, 0) !== zone) k++;
+      const view = new TerrainRenderer(terrain, fp, {
+        seed: 11, ahead: QUEST.nearAhead, cell: QUEST.nearCell, visualWidth: QUEST.nearWidth, treesPerChunk: QUEST.nearTrees,
+        tileSplit: QUEST.nearTileSplit, rowsPerTile: QUEST.nearRowsPerTile, groundShadows: false,
+      });
+      for (let s = k * 260; s < (k + 1) * 260; s += 20) for (const l of [-60, 0, 60]) {
+        for (let i = 0; i < 6; i++) view.update(s, l);
+        const v = view as unknown as Record<'trees' | 'treesFar' | 'birches' | 'birchesFar', Inst>;
+        const drawn = tris(v.trees) + tris(v.treesFar) + tris(v.birches) + tris(v.birchesFar);
+        expect(drawn, `${zone} s=${s} l=${l}`).toBeLessThan(QUEST.maxTriangles * 0.25);
+      }
+    }
+    setModelDetail(true);
+  }, 300000);
+
   it('the shredverse: booters, kickers, a hip, a pond skim and a wall-ride corridor of snow walls you really ride', () => {
     let ks = 0;
     for (let k = 6; k < 60 && !ks; k++) if (fp.freeZone(k, -1) === 'shredverse') ks = k;
