@@ -76,25 +76,35 @@ describe('the whole mountain is backcountry', () => {
     expect(lo).toBeGreaterThan(0.2);
   }, 60000);
 
-  it('twelve worlds: all come round on every face within 10 km, never the same one twice running', () => {
+  it('twelve worlds: all come round on every face within 5 km and keep coming round evenly, never one twice running', () => {
     for (const b of [-3, -1, 0, 2]) {
       const seen = new Set<string>();
-      for (let k = 1; k < 40; k++) {
+      for (let k = 1; k * 260 < 5000; k++) seen.add(fp.freeZone(k, b)!); // (it took up to 9 km)
+      expect(seen.size, `b=${b} first 5 km`).toBe(12);
+      // Over 50 km every world gets its share, and each comes back every 3 to 4 km on average, and
+      // never more than 10 km away (glacier and shredverse need a rollover, so they can wait longest).
+      const count = new Map<string, number>(), last = new Map<string, number>();
+      for (let k = 1; k < 200; k++) {
         const z = fp.freeZone(k, b)!;
-        seen.add(z);
         expect(z, `b=${b} k=${k}`).not.toBe(fp.freeZone(k + 1, b));
+        if (last.has(z)) expect((k - last.get(z)!) * 260, `b=${b} ${z} gap`).toBeLessThan(10000);
+        last.set(z, k);
+        count.set(z, (count.get(z) ?? 0) + 1);
       }
-      expect(seen.size, `b=${b}`).toBe(12);
+      expect(Math.min(...count.values()) / Math.max(...count.values()), `b=${b}`).toBeGreaterThan(0.6); // (it was 0.3)
     }
   });
 
   it('the mountain decides the world: steep worlds on headwalls, tree and pillow worlds on shelves', () => {
-    const STEEP = ['spines', 'couloirs', 'cliffs', 'course'], MELLOW = ['pillows', 'japan', 'glades'];
+    const STEEP = ['spines', 'couloirs', 'cliffs', 'course', 'ridge'], MELLOW = ['pillows', 'japan', 'glades', 'bowl', 'gully'];
     let checked = 0;
     for (const b of [-1, 0, 3]) for (let k = 6; k < 40; k++) {
       const st = fp.stageAt(k * 260 + 130, b * 200), z = fp.freeZone(k, b)!;
       if (st === 'steep') { expect(STEEP, `b=${b} k=${k}`).toContain(z); checked++; }
       if (st === 'mellow') { expect(MELLOW, `b=${b} k=${k}`).toContain(z); checked++; }
+      // Headwall-only worlds never sit on a shelf, tree worlds never on a headwall.
+      if (st === 'mellow') expect(['spines', 'couloirs'], `b=${b} k=${k}`).not.toContain(z);
+      if (st === 'steep') expect(['japan', 'glades', 'pillows'], `b=${b} k=${k}`).not.toContain(z);
     }
     expect(checked).toBeGreaterThan(30);
     // Headwalls really are steeper than shelves.
@@ -220,19 +230,26 @@ describe('the whole mountain is backcountry', () => {
   }, 60000);
 
   it('open water: a level pond in the glades, glacier and shredverse; skim it at speed, sink if too slow', () => {
-    const ponds: { f: ReturnType<typeof fp.section>[number]; z: string }[] = [];
+    const ponds: { f: ReturnType<typeof fp.section>[number]; z: string; b: number }[] = [];
+    let steep = 0;
     for (const z of ['glades', 'glacier', 'shredverse']) {
-      let k = 0;
-      for (let kk = 6; kk < 80 && !k; kk++) if (fp.freeZone(kk, -1) === z) k = kk;
-      expect(k, z).toBeGreaterThan(0);
-      const f = fp.section(k, -1).find((g) => g.kind === 'pond')!;
-      expect(f, z).toBeTruthy();
-      ponds.push({ f, z });
+      let found: (typeof ponds)[number] | undefined;
+      for (const b of [-1, 0, 1]) for (let kk = 6; kk < 120 && !found; kk++) {
+        if (fp.freeZone(kk, b) !== z) continue;
+        const p = fp.section(kk, b).find((g) => g.kind === 'pond')!;
+        expect(p, z).toBeTruthy();
+        // Water only where the ground can hold it: on a steep face the snow carries straight on.
+        if (fp.pondFits(p, terrain)) found = { f: p, z, b };
+        else { steep++; expect(fp.waterAt(p.s + p.inRun + p.deck / 2, p.lateral), `${z} on a steep face`).toBe(0); }
+      }
+      expect(found, z).toBeTruthy();
+      ponds.push(found!);
     }
+    expect(steep).toBeGreaterThan(0);
     // The game's ground: snow depth on top of the heightfield, and the surface at every point.
     const wet = new ChunkGenerator(spline, { seed: 1337, decorate: fp.decorate, surfaceAt: (s, l) => fp.surfaceAt(s, l), depthAt: (s, l) => fp.snowDepth(s, l) });
     const w = new Float64Array(2);
-    for (const { f, z } of ponds) {
+    for (const { f, z, b } of ponds) {
       const sc = f.s + f.inRun + f.deck / 2;
       // Flat as a mirror across the water, no snow on it, and it really is water.
       const h0 = wet.heightLocal(sc, f.lateral);
@@ -242,7 +259,7 @@ describe('the whole mountain is backcountry', () => {
       expect(fp.surfaceAt(sc, f.lateral)).toBe('water');
       expect(fp.snowDepth(sc, f.lateral)).toBe(0);
       expect(fp.waterAt(f.s - 1, f.lateral)).toBe(0);
-      expect(fp.trees(Math.floor(sc / 260), -1).every((tr) => Math.hypot(tr.s - sc, tr.l - f.lateral) > Math.min(f.deck, f.width) / 2)).toBe(true);
+      expect(fp.trees(Math.floor(sc / 260), b).every((tr) => Math.hypot(tr.s - sc, tr.l - f.lateral) > Math.min(f.deck, f.width) / 2)).toBe(true);
       // Skim: run in from the bank at speed and plane right across.
       const go = (speed: number) => {
         const physics = new SnowboardPhysics(wet, undefined, new EventBus(), fp, fp);
@@ -255,7 +272,7 @@ describe('the whole mountain is backcountry', () => {
         for (let i = 0; i < 120 * 4 && !physics.state.crashed && !past; i++) {
           physics.step(input, 1 / 120);
           spline.project(physics.state.position.x, physics.state.position.z, f.s, loc);
-          past = loc[0]! > f.s + f.inRun + f.deck + 2;
+          past = loc[0]! > f.s + f.length + 10; // (across the water and down off its far bank)
         }
         return { past, reason: physics.state.crashReason };
       };

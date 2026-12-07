@@ -479,7 +479,7 @@ export class FeaturePlacer implements RailProvider {
     const u = s - f.s, dl = Math.abs(l - f.lateral);
     const PB = 10; // lateral bank
     const w = f.width / 2;
-    if (u <= 0 || u >= f.length || dl >= w + PB) return { blend: 0, water: 0 };
+    if (u <= 0 || u >= f.length || dl >= w + PB || !this.terrain || !this.pondFits(f, this.terrain)) return { blend: 0, water: 0 };
     const along = u < f.inRun ? smooth(u / f.inRun) : u > f.inRun + f.deck ? smooth((f.length - u) / f.landing) : 1;
     const blend = along * (dl < w ? 1 : smooth(1 - (dl - w) / PB));
     // The shoreline: a rounded square, a little ragged, always inside the levelled flat.
@@ -505,6 +505,22 @@ export class FeaturePlacer implements RailProvider {
     return m;
   }
   private readonly pondScratch: Feature[] = [];
+  private readonly pondFit = new Map<number, boolean>();
+
+  /**
+   * Water only lies where the ground can hold it: about 23 degrees or gentler across the pond's
+   * footprint. On a steeper face levelling it would dig a pit with a wall above and a dam below,
+   * so there the snow simply carries on (the designers place ponds on every face they suit).
+   */
+  pondFits(f: Feature, gen: ChunkGenerator): boolean {
+    let ok = this.pondFit.get(f.id);
+    if (ok !== undefined) return ok;
+    const H = (s: number) => gen.spline.y(s) + gen.baseOffset(s, f.lateral) + this.mountainRelief(s, f.lateral);
+    ok = H(f.s) - H(f.s + f.length) <= 0.42 * f.length;
+    if (this.pondFit.size > 512) this.pondFit.clear();
+    this.pondFit.set(f.id, ok);
+    return ok;
+  }
 
   /**
    * True on the shredverse's snow-shaped hits (kickers, booters, hips and wall-ride walls): packed
@@ -1302,7 +1318,7 @@ export class FeaturePlacer implements RailProvider {
     // Ponds last: level the ground under the water to one flat sheet (the face's own height at
     // its centre, the same on every chunk and level of detail) and ease the banks into it.
     for (const f of this.featuresIn(s0, s1, this.scratch, l0, l1)) {
-      if (f.kind !== 'pond') continue;
+      if (f.kind !== 'pond' || !this.pondFits(f, gen)) continue;
       const sc = f.s + f.inRun + f.deck / 2;
       const level = gen.spline.y(sc) + gen.baseOffset(sc, f.lateral) + this.mountainRelief(sc, f.lateral);
       for (let i = 0; i < chunk.ns; i++) {

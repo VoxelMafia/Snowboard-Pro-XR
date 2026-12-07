@@ -24,20 +24,23 @@ import type { Feature, FeatureKind, FeaturePlacer } from './FeaturePlacer';
  *            transfer, all shaped from snow (no dye, no rails) in the deepest, whitest powder.
  *
  * Tree worlds carry fallen trunks to ride like rails; the glacier has a meltwater pool, the
- * glades a tarn and the shredverse a pond skim: open water to plane across at speed.
+ * glades a tarn and the shredverse a pond skim: open water to plane across at speed, wherever
+ * the ground there is gentle enough to hold it.
  */
 export type FreeZone = 'spines' | 'course' | 'cliffs' | 'pillows' | 'gully' | 'glades' | 'couloirs' | 'japan' | 'bowl' | 'ridge' | 'glacier' | 'shredverse';
 
 /** The resort layout's faces keep the original rotation. */
 const RESORT_CYCLE: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'pillows', 'course', 'gully', 'glades'];
-/** Backcountry: twelve worlds, steep and mellow alternating so the feel changes every stretch. */
-const WORLDS: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'glades', 'course'];
+/** Backcountry: the twelve worlds. */
+const WORLDS: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'glades'];
+/** The first 1.3 km from the summit, above the stages: a fixed opening order (rotated per face). */
+const OPENING: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'glades', 'course'];
 
 export function freeZoneOf(fp: FeaturePlacer, k: number, b: number): FreeZone | null {
   if (k < 1 || !fp.isFreeride(b)) return null;
   // (Only the resort layout paces itself with a forced tree breather every fourth section.)
   if (fp.resortMode && fp.isBreather(k)) return 'glades';
-  const CYCLE = fp.resortMode ? RESORT_CYCLE : WORLDS;
+  const CYCLE = fp.resortMode ? RESORT_CYCLE : OPENING;
   const off = b === -1 ? 0 : fp.bandRand(b, 0xf2e) % CYCLE.length;
   // Each lap of the cycle starts somewhere else in it, so the order never settles into a
   // pattern the rider can learn; the first lap from the summit is always the same.
@@ -46,48 +49,53 @@ export function freeZoneOf(fp: FeaturePlacer, k: number, b: number): FreeZone | 
     const shift = fp.resortMode || lap === 0 ? 0 : fp.bandRand(b, 0x1a9 + lap) % CYCLE.length;
     return CYCLE[(j - 1 + off + shift) % CYCLE.length]!;
   };
-  // Below the first 1.3 km the mountain decides: each stage's headwall, rollover and shelf
-  // draw from their own worlds.
-  const stage = fp.stageAt(k * fp.sectionLength + 130, fp.bandCenter(b));
-  if (stage) {
-    // Each stage type steps through its own worlds in turn (so every one comes round), starting
-    // somewhere different on every face; a world never follows itself.
-    return stagedZone(fp, b, k, at);
-  }
-  const z = at(k);
-  // Never the same world twice running (a reshuffled lap can start where the last one ended).
-  if (!fp.resortMode && k > 1 && at(k - 1) === z) return CYCLE[(CYCLE.indexOf(z) + 2) % CYCLE.length]!;
-  return z;
+  if (fp.resortMode) return at(k);
+  // Backcountry: the opening order from the summit, then the mountain decides and every world
+  // comes round as soon as its terrain does.
+  return stagedZone(fp, b, k, (j) => {
+    const z = at(j);
+    // (never the same world twice running: a reshuffled lap can start where the last one ended)
+    return j > 1 && at(j - 1) === z ? CYCLE[(CYCLE.indexOf(z) + 2) % CYCLE.length]! : z;
+  });
 }
 
+/**
+ * Which worlds each stage of the mountain can carry, the way a real mountain does: spines,
+ * couloirs and cliffs on headwalls, bowls, ridges and gullies on the rollovers, pillows and tree
+ * powder on the shelves. Most worlds fit more than one stage, so none waits long for its terrain.
+ */
 const STAGE_WORLDS: Record<'steep' | 'mid' | 'mellow', readonly FreeZone[]> = {
-  steep: ['spines', 'couloirs', 'cliffs', 'course'],
-  mid: ['bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'course'],
-  mellow: ['pillows', 'japan', 'glades'],
+  steep: ['spines', 'couloirs', 'cliffs', 'course', 'ridge'],
+  mid: ['bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'course', 'pillows'],
+  mellow: ['pillows', 'japan', 'glades', 'bowl', 'gully'],
 };
 
-interface StageSeq { zones: FreeZone[]; count: Record<'steep' | 'mid' | 'mellow', number> }
+interface StageSeq { zones: (FreeZone | null)[]; last: Map<FreeZone, number> }
 const stageCache = new WeakMap<FeaturePlacer, Map<number, StageSeq>>();
 
-/** World of section k on band b's staged mountain, built in order and cached per face. */
-function stagedZone(fp: FeaturePlacer, b: number, k: number, early: (j: number) => FreeZone): FreeZone {
+/**
+ * World of section k on band b, built in order and cached per face. Each section takes, of the
+ * worlds its stage can carry, the one the face has gone longest without (never the one just
+ * ridden), so all twelve come round within the first few kilometres and keep coming round. The
+ * first 1.3 km, above the stages, keeps its opening order. Each face queues unseen worlds in its own order.
+ */
+function stagedZone(fp: FeaturePlacer, b: number, k: number, opening: (j: number) => FreeZone): FreeZone {
   let faces = stageCache.get(fp);
   if (!faces) { faces = new Map(); stageCache.set(fp, faces); }
   let seq = faces.get(b);
   if (!seq) {
-    seq = { zones: [], count: { steep: fp.bandRand(b, 0x3c1) % 4, mid: fp.bandRand(b, 0x3c2) % 6, mellow: fp.bandRand(b, 0x3c3) % 3 } };
+    // Never-ridden worlds queue in a face-specific shuffle (all before any ridden one).
+    const order = WORLDS.map((z, i) => ({ z, r: fp.bandRand(b, 0x700 + i) }));
+    order.sort((a, c) => a.r - c.r);
+    seq = { zones: [null], last: new Map(order.map((o, i) => [o.z, -1000 + i])) };
     faces.set(b, seq);
   }
   while (seq.zones.length <= k) {
     const j = seq.zones.length;
-    const st = j >= 1 ? fp.stageAt(j * fp.sectionLength + 130, fp.bandCenter(b)) : null;
-    let z: FreeZone;
-    if (!st) z = early(Math.max(1, j));
-    else {
-      const pool = STAGE_WORLDS[st];
-      z = pool[seq.count[st]++ % pool.length]!;
-      if (z === seq.zones[j - 1]) z = pool[seq.count[st]++ % pool.length]!;
-    }
+    const st = fp.stageAt(j * fp.sectionLength + 130, fp.bandCenter(b));
+    let z: FreeZone | null = st ? null : opening(j);
+    if (st) for (const c of STAGE_WORLDS[st]) if (c !== seq.zones[j - 1] && (z === null || seq.last.get(c)! < seq.last.get(z)!)) z = c;
+    seq.last.set(z!, j);
     seq.zones.push(z);
   }
   return seq.zones[k]!;
@@ -370,8 +378,9 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       for (let line = 0; line < 4; line++) {
         const l = lat(line), gap = 2.5 + rnd(line + 8) * 2;
         if (line % 2 === 0) {
-          crevasse(108, l, 2 + rnd(line + 12), gap, 30);
-          serac(158, l, 3.5 * big);
+          // (the serac's approach starts clear of the crevasse's landing and run-out)
+          crevasse(100, l, 2 + rnd(line + 12), gap, 30);
+          serac(170, l, Math.min(5, 3.5 * big)); // (the lower step: its landing runs out near the section's end)
         } else {
           serac(100, l, 3 * big);
           crevasse(196, l, 2 + rnd(line + 12), gap, 30);
