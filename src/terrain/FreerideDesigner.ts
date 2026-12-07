@@ -22,6 +22,9 @@ import type { Feature, FeatureKind, FeaturePlacer } from './FeaturePlacer';
  * - shredverse: the dream booter zone of the big snowboard films: a line of big backcountry
  *            booters, a kicker line, a corridor of snow walls to wall-ride, hips and a spine
  *            transfer, all shaped from snow (no dye, no rails) in the deepest, whitest powder.
+ *
+ * Tree worlds carry fallen trunks to ride like rails; the glacier has a meltwater pool, the
+ * glades a tarn and the shredverse a pond skim: open water to plane across at speed.
  */
 export type FreeZone = 'spines' | 'course' | 'cliffs' | 'pillows' | 'gully' | 'glades' | 'couloirs' | 'japan' | 'bowl' | 'ridge' | 'glacier' | 'shredverse';
 
@@ -202,6 +205,25 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
     f.length = f.inRun + f.landing;
     return f;
   };
+  /**
+   * A fallen tree lying down the fall line, its trunk top `top` metres above the snow at the
+   * root end and `end` at the tip: ride it like a rail, or bonk it.
+   */
+  const log = (u: number, l: number, len: number, top: number, end = top): Feature => {
+    const f = mk('rail', u, l);
+    f.length = len; f.width = 1.2; f.topStart = top; f.topEnd = end;
+    return f;
+  };
+  /**
+   * Open water to skim: a flat sheet `len` long and `width` wide, the ground levelled under it
+   * with banks easing in above (bank metres) and out below.
+   */
+  const pond = (u: number, l: number, len: number, width: number, bank = 12): Feature => {
+    const f = mk('pond', u, l);
+    f.inRun = bank; f.deck = len; f.landing = bank; f.width = width;
+    f.length = bank + len + bank;
+    return f;
+  };
   const lip = (u: number, l: number, h: number, side: number): Feature => {
     const f = mk('windLip', u, l);
     f.height = h; f.length = 36; f.width = 10; f.side = side;
@@ -313,6 +335,8 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
         cliff(66 + o, l, 1.3, 10);
         pillows(120 + o, l, 8, 1.4, 12);
         cliff(180 + o, l, 1.6, 10);
+        log(40 + o, l + 11, 9, 0.55, 0.45); // fallen trunks between the lines
+        log(150 + o, l + 11, 11, 0.5, 0.8);
       }
       break;
     }
@@ -342,6 +366,7 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       // across the face and a bridge always leads round a slot.
       crevasse(12, bc - 52, 3 * big, 4, 80);
       crevasse(22, bc + 60, 2.5 * big, 3.5, 64);
+      pond(40, bc + 8, 14, 14, 10); // a meltwater pool on the snow bridge between the tears
       for (let line = 0; line < 4; line++) {
         const l = lat(line), gap = 2.5 + rnd(line + 8) * 2;
         if (line % 2 === 0) {
@@ -355,14 +380,14 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       break;
     }
     case 'shredverse': {
-      // Four lines of snow-shaped hits: kickers left, big booters, a wall-ride corridor, and a
-      // spine transfer into a hip on the right. Sizes grow with the run, capped where the
+      // Four lines of snow-shaped hits: kickers into a pond skim on the left, big booters, a
+      // wall-ride corridor, and a spine transfer into a hip on the right. Sizes grow with the run, capped where the
       // landings still work at every speed.
       const H = Math.min(3.4, 2.4 * big);
       snowKicker(10, lat(0), Math.min(2.8, 1.3 * big));
       snowKicker(70, lat(0), Math.min(2.8, 1.6 * big));
       snowKicker(130, lat(0), Math.min(2.8, 1.9 * big));
-      snowHip(195, lat(0), Math.min(2.2, 1.6 * big));
+      pond(192, lat(0) + 6, 18, 24, 10); // the pond skim at the bottom of the kicker line
       booter(12, lat(1), H * 0.85);
       booter(95, lat(1), H);
       booter(178, lat(1), H * 0.9);
@@ -381,9 +406,13 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       for (let line = 0; line < 4; line++) {
         const l = lat(line), o = (line & 1) * 40;
         pillows(20 + o, l, 8, 1.4, 14);
-        cliff(92 + o, l, 1.5, 12); // a stump-high drop between the trunks
+        // A stump-high drop between the trunks (the middle lines skirt the tarn instead).
+        if (line === 0 || line === 3) cliff(92 + o, l, 1.5, 12);
         pillows(176 + o, l, 8, 1.5, 14);
+        log(60, l + 11, 10, 0.55, 0.5);
+        log(200, l + 11, 9, 0.5, 0.7);
       }
+      pond(100, bc, 26, 50, 14); // a tarn in the clearing between the two woods
       break;
     }
   }

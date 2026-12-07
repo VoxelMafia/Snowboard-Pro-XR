@@ -9,6 +9,9 @@ import { SURFACES } from './SurfaceModel';
 
 const DEG = Math.PI / 180;
 
+/** Slowest a board planes across open water, m/s (pond-skim riders hit it far faster). */
+const SKIM_SPEED = 6;
+
 export interface PhysicsConfig {
   gravity: number;
   /** Board sidecut radius, metres (typical 7-8 m). */
@@ -318,6 +321,8 @@ export class SnowboardPhysics {
     speed: 0, strength: 0, throwToe: 0, throwNose: 0, slideSpeed: 0, tumble: 0,
   };
   private stumbleCooldown = 0;
+  /** Seconds spent too slow on open water (a skim that stalls sinks). */
+  private waterStall = 0;
   /** Seconds left of a deliberate slide (slash or butter), and 0..1 how much of it is a butter (pressed on one end). */
   sliding = 0;
   butter = 0;
@@ -406,6 +411,7 @@ export class SnowboardPhysics {
     this.crash.active = this.crash.settled = false;
     this.crash.time = this.crash.tumble = this.crash.slideSpeed = 0;
     this.stumbleCooldown = 0;
+    this.waterStall = 0;
     this.sliding = this.butter = 0;
     this.skidding = false;
     this.yawBoard = this.yawTravel = 0;
@@ -533,6 +539,12 @@ export class SnowboardPhysics {
         }
       }
     }
+    // Open water holds a board only while it planes: below skimming speed it sinks.
+    if (!s.crashed && s.grounded && !s.rail && this.gs.surface === 'water') {
+      const planing = Math.hypot(s.velocity.x, s.velocity.z) > SKIM_SPEED;
+      this.waterStall = planing ? 0 : this.waterStall + dt;
+      if (this.waterStall > 0.35) { s.velocity.multiplyScalar(0.2); this.bail('sink'); }
+    } else this.waterStall = 0;
     this.prevCompression = input.compression;
   }
 

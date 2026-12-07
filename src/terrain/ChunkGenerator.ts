@@ -70,7 +70,8 @@ export class ChunkGenerator implements Ground {
   private readonly decorate: ((chunk: TerrainChunk, gen: ChunkGenerator) => void) | undefined;
 
   /** Base relief: low-amplitude rolling noise, unbounded in both directions. Deterministic per seed. */
-  private baseOffset(s: number, l: number): number {
+  /** The bare snowfield's offset from the spline before any relief or feature (ponds level to it). */
+  baseOffset(s: number, l: number): number {
     return valueNoise2(this.seed, s * 0.02, l * 0.02) * 1.2 + valueNoise2(this.seed + 7, s * 0.08, l * 0.08) * 0.25;
   }
 

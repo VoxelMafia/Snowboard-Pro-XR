@@ -14,11 +14,14 @@ interface Slot {
 }
 
 const SNOW = 0xf2f5fa, SKID = 0x262a31, DECK = 0xe9eef2, SKIRT = 0x1d3550, STRIPE = 0x3fd6e0;
+const BARK = 0x66503d, HEARTWOOD = 0xc4a47a, ROOT = 0x35271c;
 
 /**
  * Park rails and boxes built like real terrain-park features: a round-bar rail on vertical posts
  * with base skids, or a box with a white HDPE deck, steel coping and painted skirts down to the
  * snow. Geometry is rebuilt for a pooled slot only when a new feature streams into range.
+ * A natural rail is a fallen tree: a tapered barked trunk whose top is the rail line, a snow
+ * cap along its back, branch stubs, a sawn-pale broken tip and the root plate torn up at its base.
  */
 export class RailRenderer {
   readonly group = new THREE.Group();
@@ -88,9 +91,53 @@ export class RailRenderer {
     return paint(g, hex);
   }
 
+  /** A fallen trunk from root end a to tip b (render space; a and b on its top line). */
+  private log(a: THREE.Vector3, b: THREE.Vector3, dir: THREE.Vector3): THREE.BufferGeometry[] {
+    const out: THREE.BufferGeometry[] = [];
+    const r0 = 0.27, r1 = 0.17; // root end, tip
+    const ca = a.clone().setY(a.y - r0), cb = b.clone().setY(b.y - r1);
+    const d = new THREE.Vector3().subVectors(cb, ca);
+    const seg = this.detail ? 12 : 7;
+    const q = new THREE.Quaternion().setFromUnitVectors(this.up, d.clone().normalize());
+    const trunk = new THREE.CylinderGeometry(r1, r0, d.length(), seg, 1, true).applyQuaternion(q);
+    trunk.translate((ca.x + cb.x) / 2, (ca.y + cb.y) / 2, (ca.z + cb.z) / 2);
+    out.push(paint(trunk.toNonIndexed(), BARK));
+    // Snow lying along its back.
+    const cap = new THREE.CylinderGeometry(r1 * 0.85, r0 * 0.85, d.length() * 0.96, seg, 1, true, -Math.PI / 2, Math.PI)
+      .scale(1, 1, 0.7).applyQuaternion(q);
+    cap.translate((ca.x + cb.x) / 2, (ca.y + cb.y) / 2 + (r0 + r1) * 0.3, (ca.z + cb.z) / 2);
+    out.push(paint(cap.toNonIndexed(), SNOW));
+    // The broken tip, pale heartwood.
+    out.push(paint(new THREE.CircleGeometry(r1, seg).applyQuaternion(q).translate(cb.x, cb.y, cb.z).toNonIndexed(), HEARTWOOD));
+    // Root plate torn out of the ground at the base, half buried.
+    const plate = new THREE.CylinderGeometry(0.95, 1.05, 0.35, this.detail ? 10 : 6).applyQuaternion(q);
+    const pc = ca.clone().addScaledVector(dir, -0.15);
+    plate.translate(pc.x, pc.y + 0.15, pc.z);
+    out.push(paint(plate.toNonIndexed(), ROOT));
+    out.push(paint(new THREE.SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.9, 0.35, 0.9).translate(pc.x, pc.y + 0.62, pc.z).toNonIndexed(), SNOW));
+    // Branch stubs sticking out sideways (never up into the slide line).
+    const side = new THREE.Vector3().crossVectors(dir, this.up).normalize();
+    for (const [t, sd] of [[0.35, 1], [0.55, -1], [0.78, 1]] as const) {
+      const p = ca.clone().lerp(cb, t);
+      const rr = r0 + (r1 - r0) * t;
+      const tipP = p.clone().addScaledVector(side, sd * (rr + 0.5)).addScaledVector(dir, 0.25).setY(p.y - 0.05);
+      out.push(paint(this.rod(p, tipP, 0.045, 5), BARK));
+    }
+    return out;
+  }
+
   private build(slot: Slot, r: Rail, f: Feature): void {
     const o = this.origin;
     const a = r.a.clone().sub(o), b = r.b.clone().sub(o);
+    if (f.natural) {
+      slot.metal.geometry.dispose();
+      slot.paint.geometry.dispose();
+      slot.metal.geometry = new THREE.BufferGeometry();
+      slot.paint.geometry = mergeGeometries(this.log(a, b, r.dir).map((g) => { g.deleteAttribute('uv'); return g; }))!;
+      slot.paint.geometry.computeVertexNormals();
+      slot.group.visible = true;
+      return;
+    }
     const dir = r.dir;
     const isBox = r.kind === 'box';
     const snowA = a.y - f.topStart, snowB = b.y - f.topEnd;

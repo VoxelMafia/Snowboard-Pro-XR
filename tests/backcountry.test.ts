@@ -17,7 +17,7 @@ function world(seed: number) {
 
 describe('the whole mountain is backcountry', () => {
   const { fp, spline, terrain } = world(1337);
-  const BUILT = ['whoops', 'bank', 'sideHit', 'box', 'rail', 'berm', 'stepUp', 'catTrack'];
+  const BUILT = ['whoops', 'bank', 'sideHit', 'box', 'berm', 'stepUp', 'catTrack'];
   /** Snow-shaped hits: only the shredverse has them, and only shaped from snow (no dye). */
   const SNOW_SHAPED = ['tabletop', 'hip', 'stepDown', 'quarter'];
 
@@ -29,6 +29,7 @@ describe('the whole mountain is backcountry', () => {
         expect(fp.zone(k, b)).toBeNull();
         for (const f of fp.section(k, b)) {
           expect(BUILT).not.toContain(f.kind);
+          if (f.kind === 'rail') expect(f.natural, 'a rail out here is a fallen tree').toBe(true);
           if (SNOW_SHAPED.includes(f.kind)) {
             expect(f.natural, `${f.kind} b=${b} k=${k}`).toBe(true);
             expect(fp.freeZone(k, b)).toBe('shredverse');
@@ -150,14 +151,15 @@ describe('the whole mountain is backcountry', () => {
     expect(fp.iceAt(kg * 260 - 40, -200)).toBe(0); // only glaciers carry ice
   }, 60000);
 
-  it('the shredverse: booters, kickers, hips and a wall-ride corridor of snow walls you really ride', () => {
+  it('the shredverse: booters, kickers, a hip, a pond skim and a wall-ride corridor of snow walls you really ride', () => {
     let ks = 0;
     for (let k = 6; k < 60 && !ks; k++) if (fp.freeZone(k, -1) === 'shredverse') ks = k;
     expect(ks).toBeGreaterThan(0);
     const fs = fp.section(ks, -1), count = (kind: string) => fs.filter((f) => f.kind === kind).length;
     expect(count('stepDown')).toBe(3); // booters
     expect(count('tabletop')).toBe(4); // kickers
-    expect(count('hip')).toBe(2);
+    expect(count('hip')).toBe(1);
+    expect(count('pond')).toBe(1); // the pond skim
     expect(count('quarter')).toBe(5); // walls
     for (const f of fs) expect(fp.paintAt(f.s + f.inRun - 1, f.lateral)).toBe(0); // snow, never dye
     expect(Math.max(...fs.filter((f) => f.kind === 'stepDown').map((f) => f.height))).toBeGreaterThan(2.5);
@@ -188,6 +190,102 @@ describe('the whole mountain is backcountry', () => {
       expect(physics.state.crashed, `${at}: ${physics.state.crashReason}`).toBe(false);
       expect(up, at).toBeGreaterThan(f.inRun);
     }
+  }, 60000);
+
+  it('fallen trees ride like rails: the board locks onto the trunk and slides it', () => {
+    let kj = 0;
+    for (let k = 1; k < 60 && !kj; k++) if (fp.freeZone(k, -1) === 'japan') kj = k;
+    const logs = fp.section(kj, -1).filter((f) => f.kind === 'rail');
+    expect(logs.length).toBeGreaterThanOrEqual(6);
+    const bus = new EventBus();
+    let locks = 0;
+    bus.on('railLock', () => locks++);
+    const physics = new SnowboardPhysics(terrain, undefined, bus, fp, fp);
+    const w = new Float64Array(2);
+    let slid = 0;
+    for (const f of logs) {
+      const before = locks;
+      const r = fp.railFor(f)!;
+      expect(r).not.toBeNull();
+      // Ollie onto the trunk just above its root end, riding along it (stop once off its tip).
+      spline.toWorldXZ(f.s - 1, f.lateral, w);
+      physics.reset(w[0]!, w[1]!, r.dir.x, r.dir.z, 7);
+      physics.state.position.y = r.a.y + 0.3;
+      physics.state.grounded = false;
+      const input = createInput();
+      for (let i = 0; i < 120 * 1.2 && !physics.state.crashed; i++) physics.step(input, 1 / 120);
+      if (locks > before) slid++;
+    }
+    expect(slid).toBeGreaterThanOrEqual(logs.length / 2);
+  }, 60000);
+
+  it('open water: a level pond in the glades, glacier and shredverse; skim it at speed, sink if too slow', () => {
+    const ponds: { f: ReturnType<typeof fp.section>[number]; z: string }[] = [];
+    for (const z of ['glades', 'glacier', 'shredverse']) {
+      let k = 0;
+      for (let kk = 6; kk < 80 && !k; kk++) if (fp.freeZone(kk, -1) === z) k = kk;
+      expect(k, z).toBeGreaterThan(0);
+      const f = fp.section(k, -1).find((g) => g.kind === 'pond')!;
+      expect(f, z).toBeTruthy();
+      ponds.push({ f, z });
+    }
+    // The game's ground: snow depth on top of the heightfield, and the surface at every point.
+    const wet = new ChunkGenerator(spline, { seed: 1337, decorate: fp.decorate, surfaceAt: (s, l) => fp.surfaceAt(s, l), depthAt: (s, l) => fp.snowDepth(s, l) });
+    const w = new Float64Array(2);
+    for (const { f, z } of ponds) {
+      const sc = f.s + f.inRun + f.deck / 2;
+      // Flat as a mirror across the water, no snow on it, and it really is water.
+      const h0 = wet.heightLocal(sc, f.lateral);
+      for (const [du, dl] of [[-f.deck * 0.35, 0], [f.deck * 0.35, 0], [0, -f.width * 0.35], [0, f.width * 0.35]] as const) {
+        expect(Math.abs(wet.heightLocal(sc + du, f.lateral + dl) - h0), `${z} level`).toBeLessThan(0.05);
+      }
+      expect(fp.surfaceAt(sc, f.lateral)).toBe('water');
+      expect(fp.snowDepth(sc, f.lateral)).toBe(0);
+      expect(fp.waterAt(f.s - 1, f.lateral)).toBe(0);
+      expect(fp.trees(Math.floor(sc / 260), -1).every((tr) => Math.hypot(tr.s - sc, tr.l - f.lateral) > Math.min(f.deck, f.width) / 2)).toBe(true);
+      // Skim: run in from the bank at speed and plane right across.
+      const go = (speed: number) => {
+        const physics = new SnowboardPhysics(wet, undefined, new EventBus(), fp, fp);
+        spline.toWorldXZ(f.s + f.inRun - 3, f.lateral, w);
+        const h = spline.heading(f.s + f.inRun);
+        physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), speed);
+        const input = createInput();
+        const loc = new Float64Array(2);
+        let past = false;
+        for (let i = 0; i < 120 * 4 && !physics.state.crashed && !past; i++) {
+          physics.step(input, 1 / 120);
+          spline.project(physics.state.position.x, physics.state.position.z, f.s, loc);
+          past = loc[0]! > f.s + f.inRun + f.deck + 2;
+        }
+        return { past, reason: physics.state.crashReason };
+      };
+      expect(go(16), `${z} skim`).toEqual({ past: true, reason: null });
+      expect(go(3).reason, `${z} stall`).toBe('sink');
+    }
+  }, 60000);
+
+  it('kept-out ground (the pass roads) gets no features, trees or rocks', () => {
+    // A wavy 20 m stripe across the face every kilometre, standing in for the roads' onRoad test.
+    const road = (s: number, l: number, m: number) => {
+      const u = s - (Math.round(s / 1000) * 1000 + 30 * Math.sin(l / 200));
+      return Math.round(s / 1000) >= 1 && Math.abs(u) < 10 + m;
+    };
+    const w = world(1337);
+    w.fp.setKeepOut(road);
+    w.terrain.getChunk(0);
+    let feats = 0, trees = 0, rocks = 0;
+    for (let k = 3; k < 40; k++) for (let b = -2; b <= 2; b++) {
+      for (const f of w.fp.section(k, b)) {
+        if (f.kind === 'glade') continue;
+        feats++;
+        for (let u = 0; u <= f.length; u += 2) expect(road(f.s + u, f.lateral, 0), `${f.kind}@${f.s.toFixed(0)}`).toBe(false);
+      }
+      for (const t of w.fp.trees(k, b)) { trees++; expect(road(t.s, t.l, 0), `tree@${t.s.toFixed(0)}`).toBe(false); }
+    }
+    for (let c = 0; c < 10000 / w.terrain.chunkLength; c++) for (const r of w.fp.rocks(c, 0)) { rocks++; expect(road(r.s, r.l, 0)).toBe(false); }
+    expect(feats).toBeGreaterThan(100); // (the rest of the face is as full as ever)
+    expect(trees).toBeGreaterThan(1000);
+    expect(rocks).toBeGreaterThan(20);
   }, 60000);
 
   it('powder everywhere: over 90 percent of the surface, knee-deep or more on average', () => {

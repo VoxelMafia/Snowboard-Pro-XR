@@ -230,7 +230,7 @@ describe('freeride faces: open powder between the pistes', () => {
       for (let k = 1; k < 30; k++) {
         expect(fp.resort(k, b).length).toBe(0);
         for (const f of fp.section(k, b)) if (!(f.set && f.kind === 'roller') && !f.natural) kinds.add(f.kind); // natural kickers stay
-        for (const f of fp.section(k, b)) if (f.natural) { if (f.kind !== 'quarter') kinds.add(f.kind); expect(fp.paintAt(f.s + f.inRun - 1, f.lateral)).toBe(0); } // (natural snow walls are the shredverse's wall rides)
+        for (const f of fp.section(k, b)) if (f.natural) { if (f.kind !== 'quarter' && f.kind !== 'rail') kinds.add(f.kind); expect(fp.paintAt(f.s + f.inRun - 1, f.lateral)).toBe(0); } // (natural snow walls are wall rides, natural rails fallen trees)
       }
       for (const x of ['roller', 'whoops', 'bank', 'sideHit', 'box', 'rail', 'berm', 'stepUp', 'quarter', 'catTrack']) expect(kinds.has(x)).toBe(false);
       for (const x of ['pillows', 'windLip', 'spine', 'cliff', 'glade']) expect(kinds.has(x)).toBe(true);

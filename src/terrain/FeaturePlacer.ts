@@ -8,7 +8,7 @@ import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from '.
 
 export type ParkKind = 'roller' | 'whoops' | 'bank' | 'sideHit' | 'tabletop' | 'stepDown' | 'box' | 'rail'
   | 'berm' | 'stepUp' | 'hip' | 'quarter' | 'halfpipe' | 'catTrack';
-export type FreerideKind = 'cliff' | 'rockBand' | 'pillows' | 'spine' | 'windLip' | 'couloir' | 'glade' | 'crevasse';
+export type FreerideKind = 'cliff' | 'rockBand' | 'pillows' | 'spine' | 'windLip' | 'couloir' | 'glade' | 'crevasse' | 'pond';
 export type FeatureKind = ParkKind | FreerideKind;
 
 /**
@@ -165,6 +165,33 @@ export class FeaturePlacer implements RailProvider {
     readonly resortMode = false,
   ) {}
 
+  /** Ground that must stay clear (the pass roads): no features, trees or rocks are placed on it. */
+  private keepOut: ((s: number, l: number, margin: number) => boolean) | null = null;
+
+  /**
+   * Keep features, trees and rocks off some ground (the pass roads: `roads.onRoad`). The test
+   * must depend only on the seed, never on terrain heights. Drops whatever was already placed.
+   */
+  setKeepOut(test: ((s: number, l: number, margin: number) => boolean) | null): void {
+    this.keepOut = test;
+    this.cache.clear();
+    this.treeCache.clear();
+    this.rockCache.clear();
+    this.railCache.clear();
+  }
+
+  /** True if a feature's footprint (run-in to landing, plus a margin) touches kept-out ground. */
+  private blocked(f: Feature, margin = 6): boolean {
+    const keep = this.keepOut;
+    if (!keep || f.kind === 'glade') return false; // (a glade's trees are checked one by one)
+    const half = f.width / 2;
+    const end = f.length + 10;
+    for (let u = -10; ; u = Math.min(u + 4, end)) {
+      for (const dl of [-half, 0, half]) if (keep(f.s + u, f.lateral + dl, margin)) return true;
+      if (u === end) return false;
+    }
+  }
+
   // --- Bands ---------------------------------------------------------------------------------
 
   /** Band index containing lateral l (band 0 is centred on l = 0). */
@@ -264,6 +291,7 @@ export class FeaturePlacer implements RailProvider {
    */
   surfaceAt(s: number, l: number): SurfaceType {
     if (this.groomed(s, l) > 0.5) return 'groomer';
+    if (this.waterAt(s, l) > 0.5) return 'water';
     const d = this.difficultyAt(s);
     const r = this.ridge(s, l);
     const n = valueNoise2(this.seed + 41, s * 0.025, l * 0.025);
@@ -295,7 +323,9 @@ export class FeaturePlacer implements RailProvider {
     const fz = this.resortMode ? null : this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l));
     const deep = fz === 'japan' ? 0.3 : fz === 'shredverse' ? 0.35 : 0;
     const offPiste = 0.55 + pillow * 0.2 + deep;
-    return g * 0.04 + (1 - g) * offPiste;
+    // Open water carries no snow; its banks thicken back to the full pack.
+    const wet = fz === 'glacier' || fz === 'shredverse' || fz === 'glades' ? this.pondBlendAt(s, l) : 0;
+    return (g * 0.04 + (1 - g) * offPiste) * (1 - wet);
   }
 
   // --- Landforms ---------------------------------------------------------------------------
@@ -439,6 +469,42 @@ export class FeaturePlacer implements RailProvider {
     return Math.min(1, m);
   }
   private readonly rockScratch: Feature[] = [];
+
+  /**
+   * Ponds and lakes: a flat sheet of open water (the feature's deck, between an upstream and a
+   * downstream bank of inRun and landing metres). The water itself is a rounded square inside
+   * the flat; the decorate pass levels the ground under it and blends the banks back into the face.
+   */
+  private pondShape(f: Feature, s: number, l: number): { blend: number; water: number } {
+    const u = s - f.s, dl = Math.abs(l - f.lateral);
+    const PB = 10; // lateral bank
+    const w = f.width / 2;
+    if (u <= 0 || u >= f.length || dl >= w + PB) return { blend: 0, water: 0 };
+    const along = u < f.inRun ? smooth(u / f.inRun) : u > f.inRun + f.deck ? smooth((f.length - u) / f.landing) : 1;
+    const blend = along * (dl < w ? 1 : smooth(1 - (dl - w) / PB));
+    // The shoreline: a rounded square, a little ragged, always inside the levelled flat.
+    const x = Math.abs((u - f.inRun) / f.deck * 2 - 1), y = dl / w;
+    const wob = 0.06 * valueNoise2(this.seed + 151, s * 0.2, l * 0.2);
+    const q = Math.pow(x ** 4 + y ** 4, 0.25) + wob;
+    const water = u < f.inRun || u > f.inRun + f.deck ? 0 : Math.min(1, Math.max(0, (0.94 - q) / 0.06));
+    return { blend, water };
+  }
+
+  /** Open water, 0..1 (1 on the water, 0 on its banks and everywhere else). */
+  waterAt(s: number, l: number): number {
+    if (this.resortMode) return 0;
+    let m = 0;
+    for (const f of this.featuresIn(s - 1, s + 1, this.pondScratch, l, l)) if (f.kind === 'pond') m = Math.max(m, this.pondShape(f, s, l).water);
+    return m;
+  }
+
+  /** How far the ground at (s, l) is levelled toward a pond's water, 0..1. */
+  pondBlendAt(s: number, l: number): number {
+    let m = 0;
+    for (const f of this.featuresIn(s - 1, s + 1, this.pondScratch, l, l)) if (f.kind === 'pond') m = Math.max(m, this.pondShape(f, s, l).blend);
+    return m;
+  }
+  private readonly pondScratch: Feature[] = [];
 
   /**
    * True on the shredverse's snow-shaped hits (kickers, booters, hips and wall-ride walls): packed
@@ -670,6 +736,7 @@ export class FeaturePlacer implements RailProvider {
       const stash = this.makeStash(g, k);
       if (!list.some((o) => this.overlaps(stash, o))) list.push(stash);
     }
+    if (this.keepOut) list = list.filter((f) => !this.blocked(f));
     if (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
     this.cache.set(key, list);
     return list;
@@ -1026,6 +1093,8 @@ export class FeaturePlacer implements RailProvider {
         if (f.kind === 'rockBand') lat *= 1 - this.fade(l - f.gapA, 5, 4) - this.fade(l - f.gapB, 6, 4) * 0.999;
         return lat <= 0 ? 0 : this.dropProfile(f, u) * Math.max(0, lat);
       }
+      case 'pond':
+        return 0; // (levelled by the decorate pass)
       case 'crevasse': {
         const lat = this.fade(dl, f.width / 2, 6);
         return lat <= 0 ? 0 : this.crevasseProfile(f, u, dl) * lat;
@@ -1230,6 +1299,24 @@ export class FeaturePlacer implements RailProvider {
         }
       }
     }
+    // Ponds last: level the ground under the water to one flat sheet (the face's own height at
+    // its centre, the same on every chunk and level of detail) and ease the banks into it.
+    for (const f of this.featuresIn(s0, s1, this.scratch, l0, l1)) {
+      if (f.kind !== 'pond') continue;
+      const sc = f.s + f.inRun + f.deck / 2;
+      const level = gen.spline.y(sc) + gen.baseOffset(sc, f.lateral) + this.mountainRelief(sc, f.lateral);
+      for (let i = 0; i < chunk.ns; i++) {
+        const s = s0 + i * gen.cell;
+        if (s <= f.s || s >= f.s + f.length) continue;
+        const target = level - gen.spline.y(s);
+        for (let j = 0; j < chunk.nl; j++) {
+          const m = this.pondShape(f, s, l0 + j * gen.cell).blend;
+          if (m <= 0) continue;
+          const k = i * chunk.nl + j;
+          chunk.heights[k] = chunk.heights[k]! + (target - chunk.heights[k]!) * m;
+        }
+      }
+    }
   };
 
   /** True if (s, l) is on or near a feature footprint (keeps trees/clutter off builds). */
@@ -1393,6 +1480,7 @@ export class FeaturePlacer implements RailProvider {
           if (fz === 'spines' || fz === 'japan' || fz === 'bowl' || fz === 'glacier' || fz === 'shredverse') continue; // (and tree powder, open bowls, glaciers and the shredverse are rock-free)
           // Pistes are cleared of rock, and builds keep their footprints clean.
           if (Math.abs(l - this.corridorCenter(s, b)) < this.corridorHalf(s) + 6 || this.inLiftLine(s, l) || this.parkLane(s, l, b) > 0) continue;
+          if (this.keepOut?.(s, l, 2)) continue; // (roads are ploughed clear)
           const ny = t.normalLocal(s, l, this.rn).y;
           // Snow holds on anything short of a real face: 42 degrees, or 16 steeper than the run
           // itself where the mountain is already steep (deep winter, the open slopes stay white).
@@ -1437,6 +1525,7 @@ export class FeaturePlacer implements RailProvider {
           const ts = s + rnd(1) * cell, tl = l + rnd(2) * cell;
           if (tl >= bl0 + BAND || this.groomed(ts, tl) > 0.05 || Math.abs(tl - this.corridorCenter(ts, b)) < this.corridorHalf(ts) + 5) continue;
           if (this.inLiftLine(ts, tl)) continue; // cut lift line
+          if (this.keepOut?.(ts, tl, 3)) continue; // (and nothing grows on a road)
           // Trees cluster where they'd grow: sheltered gullies and lee slopes, thin on wind-blasted crests.
           const shelter = 0.4 + 2.2 * (1 - this.ridge(ts, tl)) ** 2;
           let p = (0.03 + 0.1 * d) * shelter * smooth((valueNoise2(this.seed + 61, ts * 0.02, tl * 0.02) + 0.2) * 2);

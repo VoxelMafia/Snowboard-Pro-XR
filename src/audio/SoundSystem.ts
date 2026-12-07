@@ -65,6 +65,7 @@ const SURFACE_HARDNESS: Readonly<Record<SurfaceType, number>> = {
   groomer: 0.62,
   crud: 0.42,
   powder: 0.08,
+  water: 0.3,
 };
 
 const SURFACE_POWDER: Readonly<Record<SurfaceType, number>> = {
@@ -73,6 +74,7 @@ const SURFACE_POWDER: Readonly<Record<SurfaceType, number>> = {
   windcrust: 0.14,
   groomer: 0.0,
   ice: 0.0,
+  water: 0.0,
 };
 
 function clamp(v: number, lo: number, hi: number): number {

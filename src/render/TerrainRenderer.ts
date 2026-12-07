@@ -54,7 +54,7 @@ interface Slot {
   pos: Float32Array;
   uv: Float32Array;
   piste: Float32Array;
-  /** 0 = snow holds, 1 = bare rock (too steep), negative = glacier ice; the snow shader draws granite or blue ice there. */
+  /** 0 = snow holds, 1 = bare rock (too steep), -1..0 = glacier ice, -2..-1 = open water; the snow shader draws granite, blue ice or water there. */
   rock: Float32Array;
   /** (concavity curvature, wind/ridge exposure) per vertex for 3D snow & rock shading. */
   relief: Float32Array;
@@ -86,6 +86,8 @@ export class TerrainRenderer {
   private readonly cell: number;
   /** Glacier ice per vertex of the tile being built (FeaturePlacer.iceAt). */
   private ice = new Float32Array(0);
+  /** Open water per vertex of the tile being built (FeaturePlacer.waterAt). */
+  private water = new Float32Array(0);
   private readonly visualWidth: number;
   private readonly treesPerChunk: number;
   private readonly ns: number;
@@ -154,6 +156,7 @@ export class TerrainRenderer {
     this.ns = Math.round(this.tileLength / this.cell) + 1;
     this.nl = Math.round(this.tileWidth / this.cell) + 1;
     this.ice = new Float32Array(this.ns * this.nl);
+    this.water = new Float32Array(this.ns * this.nl);
 
     const idx = new Uint32Array((this.ns - 1) * (this.nl - 1) * 6);
     let k = 0;
@@ -368,6 +371,7 @@ export class TerrainRenderer {
         // Glacier ice: serac faces and crevasse walls (blue in the snow shader; a cool cast here too).
         const ice = this.features ? this.features.iceAt(s, l) : 0;
         this.ice[k] = ice;
+        this.water[k] = this.features ? this.features.waterAt(s, l) : 0;
         if (ice > 0) {
           slot.color[k * 3] = slot.color[k * 3]! * (1 - 0.3 * ice);
           slot.color[k * 3 + 1] = slot.color[k * 3 + 1]! * (1 - 0.1 * ice);
@@ -421,6 +425,8 @@ export class TerrainRenderer {
         if (slot.rock[k]! > 0 && this.features.snowShapedAt(cs, cl)) slot.rock[k] = 0;
         // Glacier ice rides the same channel, negative: the snow shader draws banded blue ice there.
         if (this.ice[k]! > 0.05) slot.rock[k] = -this.ice[k]!;
+        // Open water below that again: -1 to -2 (a vertex between water and snow reads as an icy rim).
+        if (this.water[k]! > 0) slot.rock[k] = -1 - this.water[k]!;
       }
     }
     g.getAttribute('color').needsUpdate = true;

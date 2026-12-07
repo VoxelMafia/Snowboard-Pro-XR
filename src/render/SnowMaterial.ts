@@ -266,14 +266,19 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
           diffuseColor.rgb = mix(diffuseColor.rgb, granite * 0.92, screeAmt * 0.82);
           diffuseColor.rgb = mix(diffuseColor.rgb, granite, rockAmt);
         }
-        // Glacier ice (aRock < 0): serac faces and crevasse walls, banded blue ice, glossy.
+        // Glacier ice (aRock -1..0): serac faces and crevasse walls, banded blue ice, glossy.
+        // Open water (aRock -2..-1): a dark mountain pond mirroring the sky, rimmed with ice.
+        float waterAmt = smoothstep(1.25, 1.75, -vRock);
         if (vRock < -0.001) {
-          float iceAmt = smoothstep(0.1, 0.55, -vRock);
+          float iceAmt = smoothstep(0.1, 0.55, -vRock) * (1.0 - waterAmt);
           vec3 ip = vSnowWorld;
           float bands = snowNoise(vec2(ip.y * 1.4 + snowNoise(ip.xz * 0.12) * 2.2, dot(ip.xz, vec2(0.6, 0.8)) * 0.07));
           vec3 iceCol = mix(vec3(0.20, 0.50, 0.66), vec3(0.58, 0.84, 0.94), bands);
           diffuseColor.rgb = mix(diffuseColor.rgb, iceCol, iceAmt);
-          iceGlaze = max(iceGlaze, iceAmt);
+          float ripple = snowNoise(ip.xz * 0.9 + vec2(ip.x * 0.13, 0.0)) * 0.5 + snowNoise(ip.xz * 2.7) * 0.5;
+          vec3 waterCol = mix(vec3(0.03, 0.10, 0.13), vec3(0.08, 0.22, 0.27), ripple);
+          diffuseColor.rgb = mix(diffuseColor.rgb, waterCol, waterAmt);
+          iceGlaze = max(iceGlaze, max(iceAmt, waterAmt));
         }
         // Wind-glazed alpine crust / blue ice tint on exposed ridges.
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.89, 0.95, 1.03), iceGlaze * (1.0 - rockAmt) * 0.55);`,
@@ -287,6 +292,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
           snowRough = mix(snowRough, 0.34, iceGlaze);
           float rockRough = mix(0.58, 0.93, rockCrevice * 0.65 + (1.0 - rockCrag) * 0.35);
           roughnessFactor = mix(snowRough, rockRough, max(rockAmt, screeAmt * 0.6));
+          roughnessFactor = mix(roughnessFactor, 0.08, waterAmt); // still water: a mirror
         }`,
       )
       .replace(
@@ -405,6 +411,8 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
           outgoingLight *= mix(vec3(0.94, 0.97, 1.04), vec3(1.0), sunlit);
           float fres = pow(1.0 - ndv, 4.0);
           outgoingLight += vec3(0.045, 0.085, 0.145) * fres * (1.0 - 0.5 * sunlit) * (1.0 - rockAmt * 0.7);
+          // Open water mirrors the sky, more so the flatter you look across it (Fresnel).
+          outgoingLight = mix(outgoingLight, vec3(0.46, 0.62, 0.78), waterAmt * (0.1 + 0.65 * pow(1.0 - ndv, 3.0)));
           // Fluffy powder: light scatters inside the top layer, glowing warm gold toward the low sun
           // with a soft velvet rim at grazing angles (corduroy and bare rock stay crisp).
           float fluff = (1.0 - vPiste) * (1.0 - rockAmt) * (1.0 - iceGlaze * 0.65);
