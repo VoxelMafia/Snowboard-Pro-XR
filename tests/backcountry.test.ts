@@ -158,9 +158,50 @@ describe('the whole mountain is backcountry', () => {
       expect(fp.rockFaceAt(f.s + f.inRun + 1, f.lateral)).toBe(0); // ice, not granite
     }
     expect(fp.trees(kg, -1).length).toBe(0);
-    for (let c = Math.ceil((kg * 260) / 32); c < Math.floor(((kg + 1) * 260) / 32); c++) expect(fp.rocks(c, -1).length).toBe(0);
+    // No granite: what lies about on a glacier is ice.
+    for (let c = Math.ceil((kg * 260) / 32); c < Math.floor(((kg + 1) * 260) / 32); c++) for (const r of fp.rocks(c, -1)) expect(r.ice).toBe(true);
     expect(fp.iceAt(kg * 260 - 40, -200)).toBe(0); // only glaciers carry ice
   }, 60000);
+
+  it('an icefall: tumbled serac blocks heaped between the lines, every line and landing left clear', () => {
+    const at = new Float64Array(2);
+    const xz = (s: number, l: number): [number, number] => (spline.toWorldXZ(s, l, at), [at[0]!, at[1]!]);
+    let fields = 0;
+    for (const b of [-1, 0, 1]) {
+      for (let k = 1; k < 60; k++) {
+        if (fp.freeZone(k, b) !== 'glacier') continue;
+        fields++;
+        const blocks = [];
+        for (let c = Math.ceil((k * 260) / 32); c < Math.floor(((k + 1) * 260) / 32); c++) blocks.push(...fp.rocks(c, b));
+        expect(blocks.length, `glacier b=${b} k=${k}`).toBeGreaterThan(20);
+        expect(blocks.some((r) => r.scale > 2.5), 'some house-sized blocks').toBe(true);
+        expect(blocks.filter((r) => r.scale < 1.5).length).toBeGreaterThan(blocks.length / 3); // mostly knee to shoulder high
+        for (const r of blocks) {
+          expect(r.ice).toBe(true);
+          // Solid where it stands, and over a small one you can jump.
+          expect(fp.obstacleAt(...xz(r.s, r.l), 0.3)).toBe('rock');
+          // (over the highest block close by, in this band or the next: they heap up)
+          let top = -Infinity;
+          for (let c = Math.floor(r.s / 32) - 1; c <= Math.floor(r.s / 32) + 1; c++) for (let bb = b - 1; bb <= b + 1; bb++) {
+            for (const o of fp.rocks(c, bb)) if (Math.hypot(o.s - r.s, o.l - r.l) < 9) top = Math.max(top, terrain.heightLocal(o.s, o.l) + o.sy);
+          }
+          expect(fp.obstacleAt(...xz(r.s, r.l), 0.3, top + 1)).toBeNull();
+        }
+        // Ride straight down every line of the section: nothing to hit.
+        for (const f of fp.section(k, b)) {
+          if (f.width > 40) continue;
+          for (let s = k * 260 + 2; s < (k + 1) * 260 - 2; s += 1.5) expect(fp.obstacleAt(...xz(s, f.lateral), 0.4), `line l=${f.lateral.toFixed(0)} s=${s}`).toBeNull();
+        }
+        // And every feature keeps its footprint (takeoff, landing, pool) clear.
+        for (const f of fp.section(k, b)) {
+          for (let s = f.s; s < f.s + f.length; s += 2) for (const dl of [-1, 0, 1]) {
+            expect(fp.obstacleAt(...xz(s, f.lateral + dl * (f.width / 2)), 0.4)).toBeNull();
+          }
+        }
+      }
+    }
+    expect(fields).toBeGreaterThan(3);
+  }, 120000);
 
   it('the shredverse: booters, kickers, a hip, a pond skim and a wall-ride corridor of snow walls you really ride', () => {
     let ks = 0;

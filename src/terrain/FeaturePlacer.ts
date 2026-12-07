@@ -96,10 +96,14 @@ export interface Rock {
   yaw: number;
   /** Collision radius at board height, metres. */
   r: number;
+  /** A tumbled serac block of glacier ice rather than granite (drawn blue, hit the same). */
+  ice?: boolean;
 }
 
 /** Most boulders one terrain row of one band may hold; renderers size their buffers from it so none goes undrawn. */
-export const ROCKS_PER_ROW = 8;
+export const ROCKS_PER_ROW = 24;
+/** Granite stays as sparse as ever; the rest of a row's budget is for icefall blocks. */
+const GRANITE_PER_ROW = 8;
 
 /** A tree trunk the rider can hit. */
 export interface Tree {
@@ -1516,12 +1520,16 @@ export class FeaturePlacer implements RailProvider {
     if (c >= 0) {
       const s0 = c * t.chunkLength, bl0 = b * BAND - BAND / 2, cell = 2;
       for (let s = s0 + 1; s < s0 + t.chunkLength; s += cell) {
+        const k = Math.floor(s / this.sectionLength), fz = this.freeZone(k, b);
+        if (fz === 'glacier') {
+          this.icefall(s, bl0, k, b, list);
+          continue;
+        }
         for (let l = bl0; l < bl0 + BAND; l += cell) {
           const h = hash2(this.seed ^ 0x40c7, Math.round(s) * 8191 + Math.round(l + 100000));
           if ((h & 63) !== 0) continue;
           // A spine wall is all snow: its ribs are steep but there is nothing to hit on them.
-          const fz = this.freeZone(Math.floor(s / this.sectionLength), b);
-          if (fz === 'spines' || fz === 'japan' || fz === 'bowl' || fz === 'glacier' || fz === 'shredverse') continue; // (and tree powder, open bowls, glaciers and the shredverse are rock-free)
+          if (fz === 'spines' || fz === 'japan' || fz === 'bowl' || fz === 'shredverse') continue; // (and tree powder, open bowls and the shredverse are rock-free)
           // Pistes are cleared of rock, and builds keep their footprints clean.
           if (Math.abs(l - this.corridorCenter(s, b)) < this.corridorHalf(s) + 6 || this.inLiftLine(s, l) || this.parkLane(s, l, b) > 0) continue;
           if (this.keepOut?.(s, l, 2)) continue; // (roads are ploughed clear)
@@ -1536,14 +1544,48 @@ export class FeaturePlacer implements RailProvider {
       }
     }
     // Never more than a renderer can draw: thin an over-full row evenly rather than cut its end off.
-    if (list.length > ROCKS_PER_ROW) {
-      const all = list, step = all.length / ROCKS_PER_ROW;
+    // (Granite stays as sparse as it always was; only an icefall fills a row.)
+    const cap = list.some((r) => r.ice) ? ROCKS_PER_ROW : GRANITE_PER_ROW;
+    if (list.length > cap) {
+      const all = list, step = all.length / cap;
       list = [];
-      for (let i = 0; i < ROCKS_PER_ROW; i++) list.push(all[Math.floor(i * step)]!);
+      for (let i = 0; i < cap; i++) list.push(all[Math.floor(i * step)]!);
     }
     if (this.rockCache.size > 512) this.rockCache.delete(this.rockCache.keys().next().value!);
     this.rockCache.set(key, list);
     return list;
+  }
+
+  /**
+   * One cross-slope strip (at s) of a glacier icefall: tumbled serac blocks, mostly knee to
+   * shoulder high with the odd house-sized one, heaped in clusters over the snow. Every line
+   * the designer cut through the field stays a clean channel, and each takeoff, landing and
+   * pool keeps its footprint, so the ice crowds the lines without ever standing in one.
+   */
+  private icefall(s: number, bl0: number, k: number, b: number, out: Rock[]): void {
+    const t = this.terrain!;
+    const feats = this.section(k, b);
+    for (let l = bl0 + 1; l < bl0 + BAND; l += 2) {
+      const h = hash2(this.seed ^ 0x1ce5, Math.round(s) * 8191 + Math.round(l + 100000));
+      // Clusters: the ice comes down in tongues, thick in places and bare snow between.
+      const heap = valueNoise2(this.seed + 0x1ce, s / 30, l / 18) + 0.35 * valueNoise2(this.seed + 0x1cf, s / 9, l / 7);
+      if ((h & 1023) / 1024 >= 0.2 * smooth((heap + 0.05) / 0.45)) continue;
+      if (this.keepOut?.(s, l, 3)) continue;
+      let clear = true;
+      for (const f of feats) {
+        const dl = Math.abs(l - f.lateral);
+        // A line (anything narrower than the bergschrund) is a channel the whole way down.
+        if (f.width <= 40 && dl < Math.min(f.width / 2, 8) + 7) { clear = false; break; }
+        if (s > f.s - 16 && s < f.s + f.length + 12 && dl < f.width / 2 + 7) { clear = false; break; }
+      }
+      if (!clear) continue;
+      // Stood on its foot: a block on a steep face would roll, so the field thins out there.
+      if (t.normalLocal(s, l, this.rn).y < 0.72) continue;
+      const u = ((h >>> 10) & 255) / 255;
+      const scale = 0.55 + u * u * 3.3;
+      const sx = scale * (0.8 + ((h >>> 18) & 31) / 52), sy = scale * (0.75 + ((h >>> 23) & 31) / 50);
+      out.push({ s, l, scale, sx, sy, yaw: ((h >>> 3) & 127) * 0.0495, r: 0.85 * Math.max(sx, scale), ice: true }); // (a block's square corners reach further than a boulder's)
+    }
   }
 
   // --- Trees (obstacles) ---------------------------------------------------------------------

@@ -125,6 +125,66 @@ export function spruceGeometry(seed = 7, lod: 'near' | 'far' = 'near'): THREE.Bu
 }
 
 /**
+ * A tumbled serac block of glacier ice: ice breaks along the glacier's layering into rough
+ * cuboids, so the shape is a box sliced flat on every side with a corner or two snapped off,
+ * not a rounded boulder. Same footprint and height as boulderGeometry (it shares its sizing and
+ * collision), unit radius, standing from about -0.3 to 0.96.
+ */
+export function seracBlockGeometry(seed = 11, lod: 'near' | 'far' = 'near'): THREE.BufferGeometry {
+  const rng = new Rng(seed);
+  const n = lod === 'far' ? 1 : modelDetail ? 3 : 2;
+  const g = new THREE.BoxGeometry(2, 2, 2, n, n, n).toNonIndexed();
+  const p = g.getAttribute('position');
+  const v = new THREE.Vector3();
+  // A slanted top and three snapped-off corners, each a clean fracture plane.
+  const planes: { nx: number; ny: number; nz: number; d: number }[] = [
+    { nx: (rng.next() - 0.5) * 0.5, ny: 1, nz: (rng.next() - 0.5) * 0.5, d: 0.82 },
+  ];
+  for (let i = 0; i < 3; i++) {
+    const sx = rng.next() < 0.5 ? -1 : 1, sz = rng.next() < 0.5 ? -1 : 1, sy = i === 2 ? -1 : 1;
+    planes.push({ nx: sx * (0.7 + rng.next() * 0.6), ny: sy * (0.6 + rng.next() * 0.6), nz: sz * (0.7 + rng.next() * 0.6), d: 1.25 + rng.next() * 0.25 });
+  }
+  for (const pl of planes) {
+    const len = Math.hypot(pl.nx, pl.ny, pl.nz);
+    pl.nx /= len; pl.ny /= len; pl.nz /= len;
+  }
+  const cache = new Map<string, [number, number, number]>();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const key = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`;
+    let out = cache.get(key);
+    if (!out) {
+      // Rough breaks: the faces are not quite flat.
+      const j = lod === 'far' ? 0.08 : 0.2;
+      v.x += (rng.next() - 0.5) * j; v.y += (rng.next() - 0.5) * j; v.z += (rng.next() - 0.5) * j;
+      for (const pl of planes) {
+        const dot = v.x * pl.nx + v.y * pl.ny + v.z * pl.nz;
+        if (dot > pl.d) { v.x -= pl.nx * (dot - pl.d); v.y -= pl.ny * (dot - pl.d); v.z -= pl.nz * (dot - pl.d); }
+      }
+      out = [v.x * 0.95, v.y * 0.62 + 0.34, v.z * 0.8];
+      cache.set(key, out);
+    }
+    p.setXYZ(i, out[0], out[1], out[2]);
+  }
+  g.computeVertexNormals();
+  // Each facet its own shade, the old ice darker toward the foot, and the glacier's annual
+  // layers as faint bands across the sides (multiplied by each block's own tint).
+  const col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i += 3) {
+    const ym = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3, xm = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3;
+    const band = 0.5 + 0.5 * Math.sin((ym * 7 + xm * 1.3) * Math.PI);
+    const k = (0.8 + rng.next() * 0.22) * (0.82 + 0.18 * Math.min(1, Math.max(0, ym))) * (0.94 + 0.06 * band);
+    for (let c = 0; c < 3; c++) {
+      col[(i + c) * 3] = k * (0.96 + 0.04 * band);
+      col[(i + c) * 3 + 1] = k;
+      col[(i + c) * 3 + 2] = Math.min(1, k * 1.04);
+    }
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
+/**
  * Angular, frost-riven alpine granite boulder / outcrop: cleaved along geological fracture planes
  * with stepped strata ledges, crystalline mineral facets, and settled snow on upper shelves.
  */
