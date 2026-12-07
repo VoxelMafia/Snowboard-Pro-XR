@@ -23,7 +23,8 @@ import type { Feature, FeatureKind, FeaturePlacer } from './FeaturePlacer';
  *            booters, a kicker line, a corridor of snow walls to wall-ride, hips and a spine
  *            transfer, all shaped from snow (no dye, no rails) in the deepest, whitest powder.
  *
- * Tree worlds carry fallen trunks to ride like rails; the glacier has a meltwater pool, the
+ * Tree worlds carry fallen trunks to ride like rails and snag kickers (a dead tree leaning out of
+ * a powder kicker); the glacier has a meltwater pool, the
  * glades a tarn and the shredverse a pond skim: open water to plane across at speed, wherever
  * the ground there is gentle enough to hold it.
  */
@@ -198,6 +199,18 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
     f.length = f.inRun + f.deck + f.landing;
     return f;
   };
+  /**
+   * A snag kicker: powder drifted up against a dead tree into a kicker, the bleached snag leaning
+   * out beside it (side: which side it stands), to boost past it the way the tree-run films do.
+   */
+  const snagKicker = (u: number, l: number, H: number, side: number): Feature => {
+    const f = snowKicker(u, l, H);
+    f.snag = side;
+    // (tree runs are mellow: a long powder landing catches the rider who hits it fast)
+    f.landing = 26;
+    f.length = f.inRun + f.deck + f.landing;
+    return f;
+  };
   /** A wind-built snow wall beside the line, steep enough to wall-ride (side: which way it rises). */
   const wall = (u: number, l: number, side: number, H: number): Feature => {
     const f = mk('quarter', u, l + side * 8);
@@ -342,7 +355,9 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
         pillows(10 + o, l, 7, 1.2, 12);
         cliff(66 + o, l, 1.3, 10);
         pillows(120 + o, l, 8, 1.4, 12);
-        cliff(180 + o, l, 1.6, 10);
+        // The middle lines finish over a snag kicker; the outer ones over a stump-high drop.
+        if (line === 1 || line === 2) snagKicker(180 + o, l, 1.5, -1);
+        else cliff(180 + o, l, 1.6, 10);
         log(40 + o, l + 11, 9, 0.55, 0.45); // fallen trunks between the lines
         log(150 + o, l + 11, 11, 0.5, 0.8);
       }

@@ -420,6 +420,9 @@ export class TerrainRenderer {
       // Cliff and rock-band faces are bare granite even where the mesh is too coarse to show them steep.
       if (this.features) {
         const cs = slot.uv[k * 2 + 1]! * 4, cl = slot.uv[k * 2]! * 4;
+        // An Alaska spine wall is plastered white to about 65 degrees: only its cliffs show stone.
+        const plaster = this.features.plasteredAt(cs, cl);
+        if (plaster > 0) slot.rock[k] = slot.rock[k]! * (1 - plaster) + Math.min(1, Math.max(0, (0.42 - ny) / 0.12)) * plaster;
         slot.rock[k] = Math.max(slot.rock[k]!, this.features.rockFaceAt(cs, cl));
         // The shredverse's kickers and wall-ride walls are shaped snow: white however steep.
         if (slot.rock[k]! > 0 && this.features.snowShapedAt(cs, cl)) slot.rock[k] = 0;

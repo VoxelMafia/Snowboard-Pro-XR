@@ -32,7 +32,8 @@ describe('the whole mountain is backcountry', () => {
           if (f.kind === 'rail') expect(f.natural, 'a rail out here is a fallen tree').toBe(true);
           if (SNOW_SHAPED.includes(f.kind)) {
             expect(f.natural, `${f.kind} b=${b} k=${k}`).toBe(true);
-            expect(fp.freeZone(k, b)).toBe('shredverse');
+            // (a snag kicker is powder drifted against a dead tree: the tree powder world has those)
+            expect(fp.freeZone(k, b)).toBe(f.snag ? 'japan' : 'shredverse');
           }
         }
       }
@@ -228,6 +229,25 @@ describe('the whole mountain is backcountry', () => {
     }
     expect(slid).toBeGreaterThanOrEqual(logs.length / 2);
   }, 60000);
+
+  it('snag kickers: a dead tree leans out beside a powder kicker in the tree powder; you hit its trunk, not the air over the kicker', () => {
+    let k = 1;
+    while (fp.freeZone(k, 0) !== 'japan') k++;
+    const snags = fp.section(k, 0).filter((f) => f.snag);
+    expect(snags.length).toBe(2);
+    const w = new Float64Array(2);
+    for (const f of snags) {
+      const sn = fp.snagFor(f)!, foot = fp.snagFoot(f);
+      // It stands out of the snow beside the kicker, clear of the line, leaning away from it.
+      expect(Math.abs(foot.l - f.lateral)).toBeGreaterThan(f.width / 2 + 1);
+      expect(sn.tip.y - sn.base.y).toBeGreaterThan(5);
+      spline.toWorldXZ(foot.s, foot.l, w);
+      expect(fp.obstacleAt(w[0]!, w[1]!, 0.3, terrain.heightLocal(foot.s, foot.l) + 0.5)).toBe('tree');
+      // The kicker's own line is open.
+      spline.toWorldXZ(foot.s, f.lateral, w);
+      expect(fp.obstacleAt(w[0]!, w[1]!, 0.3, terrain.heightLocal(foot.s, f.lateral) + 0.5)).toBeNull();
+    }
+  });
 
   it('open water: a level pond in the glades, glacier and shredverse; skim it at speed, sink if too slow', () => {
     const ponds: { f: ReturnType<typeof fp.section>[number]; z: string; b: number }[] = [];

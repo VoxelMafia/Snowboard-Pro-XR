@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Rail } from '../physics/Rails';
-import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
+import type { Feature, FeaturePlacer, Snag } from '../terrain/FeaturePlacer';
 import { paint } from './Models';
 
 interface Slot {
@@ -15,6 +15,8 @@ interface Slot {
 
 const SNOW = 0xf2f5fa, SKID = 0x262a31, DECK = 0xe9eef2, SKIRT = 0x1d3550, STRIPE = 0x3fd6e0;
 const BARK = 0x66503d, HEARTWOOD = 0xc4a47a, ROOT = 0x35271c;
+/** Sun-bleached deadwood, silver-grey, a little warmer where the bark has gone. */
+const DEADWOOD = 0xb3aa9c, DEADWOOD_DARK = 0x857c70;
 
 /**
  * Park rails and boxes built like real terrain-park features: a round-bar rail on vertical posts
@@ -22,6 +24,7 @@ const BARK = 0x66503d, HEARTWOOD = 0xc4a47a, ROOT = 0x35271c;
  * snow. Geometry is rebuilt for a pooled slot only when a new feature streams into range.
  * A natural rail is a fallen tree: a tapered barked trunk whose top is the rail line, a snow
  * cap along its back, branch stubs, a sawn-pale broken tip and the root plate torn up at its base.
+ * A snag kicker's dead tree is drawn here too: a bleached, leaning trunk with broken limbs.
  */
 export class RailRenderer {
   readonly group = new THREE.Group();
@@ -60,15 +63,25 @@ export class RailRenderer {
     const live = this.live;
     live.clear();
     const list = this.features.featuresIn(riderS - 40, riderS + 350, this.scratch, riderL - 250, riderL + 250);
-    for (const f of list) if (f.kind === 'box' || f.kind === 'rail') live.add(f.id);
+    const drawn = (f: Feature) => f.kind === 'box' || f.kind === 'rail' || !!f.snag;
+    // The nearest ones get the pooled slots: whatever the rider can reach is always drawn.
+    const far = (f: Feature) => Math.abs(f.s + f.length / 2 - riderS) + 0.5 * Math.abs(f.lateral - riderL);
+    const near = list.filter(drawn).sort((p, q) => far(p) - far(q)).slice(0, this.slots.length);
+    for (const f of near) live.add(f.id);
     for (const s of this.slots) if (s.id >= 0 && !live.has(s.id)) { s.id = -1; s.group.visible = false; }
-    for (const f of list) {
-      if (f.kind !== 'box' && f.kind !== 'rail') continue;
+    for (const f of near) {
       if (this.slots.some((s) => s.id === f.id)) continue;
       const slot = this.slots.find((s) => s.id === -1);
-      const rail = this.features.railFor(f);
-      if (!slot || !rail) break;
-      this.build(slot, rail, f);
+      if (!slot) break;
+      if (f.snag) {
+        const snag = this.features.snagFor(f);
+        if (!snag) continue;
+        this.buildSnag(slot, snag);
+      } else {
+        const rail = this.features.railFor(f);
+        if (!rail) continue;
+        this.build(slot, rail, f);
+      }
       slot.id = f.id;
     }
   }
@@ -124,6 +137,36 @@ export class RailRenderer {
       out.push(paint(this.rod(p, tipP, 0.045, 5), BARK));
     }
     return out;
+  }
+
+  /** A dead snag: a bleached trunk leaning from its foot to a broken top, limbs snapped short. */
+  private buildSnag(slot: Slot, snag: Snag): void {
+    const o = this.origin;
+    const a = snag.base.clone().sub(o), b = snag.tip.clone().sub(o);
+    const d = new THREE.Vector3().subVectors(b, a);
+    const len = d.length(), dir = d.clone().normalize();
+    const seg = this.detail ? 9 : 6;
+    const parts: THREE.BufferGeometry[] = [];
+    const trunk = new THREE.CylinderGeometry(0.09, 0.32, len, seg, 3, false)
+      .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(this.up, dir))
+      .translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    parts.push(paint(trunk.toNonIndexed(), DEADWOOD));
+    // Snow lying along the top of the lean, and drifted round the foot.
+    parts.push(paint(this.rod(a.clone().lerp(b, 0.12).add(new THREE.Vector3(0, 0.16, 0)), a.clone().lerp(b, 0.62).add(new THREE.Vector3(0, 0.1, 0)), 0.1, 5), SNOW));
+    parts.push(paint(new THREE.SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.1, 0.6, 1.1).translate(a.x, a.y + 0.35, a.z).toNonIndexed(), SNOW));
+    // Snapped limbs: short, stiff, pointing up and out, alternating round the trunk.
+    const side = new THREE.Vector3().crossVectors(dir, this.up).normalize();
+    for (const [t, sd, l] of [[0.3, 1, 1.5], [0.42, -1, 1.2], [0.55, 1, 1.9], [0.68, -1, 1.1], [0.8, 1, 0.8], [0.9, -1, 0.6]] as const) {
+      const p = a.clone().lerp(b, t);
+      const tipP = p.clone().addScaledVector(side, sd * l).addScaledVector(this.up, l * 0.55).addScaledVector(dir, l * 0.2);
+      parts.push(paint(this.rod(p, tipP, 0.045 + 0.04 * (1 - t), 4), t > 0.6 ? DEADWOOD : DEADWOOD_DARK));
+    }
+    slot.metal.geometry.dispose();
+    slot.paint.geometry.dispose();
+    slot.metal.geometry = new THREE.BufferGeometry();
+    slot.paint.geometry = mergeGeometries(parts.map((g) => { g.deleteAttribute('uv'); return g; }))!;
+    slot.paint.geometry.computeVertexNormals();
+    slot.group.visible = true;
   }
 
   private build(slot: Slot, r: Rail, f: Feature): void {

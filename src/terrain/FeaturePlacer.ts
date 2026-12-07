@@ -52,6 +52,14 @@ export interface Feature {
   ice?: boolean;
   /** Crevasse: width of the open slot to clear, metres. */
   slot?: number;
+  /** Snag kicker: a dead tree leans out of the snow beside the kicker, on this side (+1 / -1). */
+  snag?: number;
+}
+
+/** A dead snag beside a kicker: where its trunk leaves the snow and where its broken top ends. */
+export interface Snag {
+  base: Vector3;
+  tip: Vector3;
 }
 
 /**
@@ -573,6 +581,17 @@ export class FeaturePlacer implements RailProvider {
    * and up to 7 m high, running down the fall line and wandering a little, the way a steep
    * maritime face sheds its snow.
    */
+  /**
+   * 1 on an Alaska spine wall, where wet maritime snow plasters faces far steeper than anywhere
+   * else holds it (the flanks stay white to about 65 degrees), 0 elsewhere.
+   */
+  plasteredAt(s: number, l: number): number {
+    if (this.resortMode) return 0;
+    const L = this.sectionLength, k = Math.floor(s / L);
+    if (this.freeZone(k, this.bandOf(l)) !== 'spines') return 0;
+    return window1(s - k * L, L, 45);
+  }
+
   private fluting(s: number, l: number, b: number): number {
     const L = this.sectionLength, k = Math.floor(s / L);
     if (this.freeZone(k, b) !== 'spines') return 0;
@@ -584,7 +603,16 @@ export class FeaturePlacer implements RailProvider {
     // it for 130 m, flutes up to 14 m deep (backcountry only; never enough to tip it uphill).
     const u = s - k * L;
     const wall = this.resortMode ? 0 : 34 * (u < 130 ? smooth(u / 130) : 1 - smooth((u - 130) / 130));
-    return wall + (this.resortMode ? 7.5 : 14) * win * crest ** 1.4 * (0.7 + 0.3 * valueNoise2(this.seed + 85, s / 60, l / 30));
+    const flutes = (this.resortMode ? 7.5 : 14) * win * crest ** 1.4 * (0.7 + 0.3 * valueNoise2(this.seed + 85, s / 60, l / 30));
+    if (this.resortMode) return wall + flutes;
+    // Sluff runnels: every sluff that pours off the crests cuts a groove down the flank, so each
+    // spine's sides are ribbed with sharp little flutes about 4.5 m apart (the Alaska look). They
+    // follow the fall line, run deepest just under the crest and fade out in the trough below,
+    // where the sluff piles up smooth.
+    const flank = Math.abs(Math.cos(Math.PI * ph));
+    const rp = (l + 3 * valueNoise2(this.seed + 87, s / 38, l / 16)) / 4.5;
+    const runnel = (1 - Math.abs(Math.sin(Math.PI * rp))) ** 2;
+    return wall + flutes + 2.2 * win * flank * flank * runnel;
   }
 
   /** Length of one freeride bowl down the fall line: headwall, floor, then the lip into the next. */
@@ -1530,10 +1558,12 @@ export class FeaturePlacer implements RailProvider {
       const d = this.difficulty(k);
       const s0 = k * this.sectionLength;
       const glades = this.section(k, b).filter((f) => f.kind === 'glade');
+      // A snag stands alone against the sky: the living trees keep their distance.
+      const snags = this.section(k, b).filter((f) => f.snag).map((f) => this.snagFoot(f));
       const cell = 7;
       const bl0 = b * BAND - BAND / 2;
       const tz = this.freeZone(k, b);
-      const treeless = tz === 'bowl' || tz === 'couloirs' || tz === 'ridge' || tz === 'glacier' || tz === 'shredverse';
+      const treeless = tz === 'bowl' || tz === 'couloirs' || tz === 'ridge' || tz === 'glacier' || tz === 'shredverse' || tz === 'spines';
       for (let s = s0; s < s0 + this.sectionLength; s += cell) {
         for (let l = bl0; l < bl0 + BAND; l += cell) {
           const hh = hash2(this.seed ^ 0x7ee5, Math.round(s) * 4099 + Math.round(l + 1000));
@@ -1547,12 +1577,12 @@ export class FeaturePlacer implements RailProvider {
           let p = (0.03 + 0.1 * d) * shelter * smooth((valueNoise2(this.seed + 61, ts * 0.02, tl * 0.02) + 0.2) * 2);
           // A freeride face is open: half the scattered trees, and glades spaced to flow through.
           const open = this.isFreeride(b);
-          if (open) p *= treeless ? 0 : 0.5; // (bowls, couloirs and ridge crests stand above the trees)
+          if (open) p *= treeless ? 0 : 0.5; // (bowls, couloirs, ridge crests and spine walls stand above the trees)
           for (const g of glades) {
             if (!treeless && ts > g.s && ts < g.s + g.length && Math.abs(tl - g.lateral) < g.width / 2) p = open ? 0.22 + 0.1 * d : 0.45 + 0.3 * d;
           }
           if (rnd(3) > p) continue;
-          if (this.nearFeature(ts, tl, 5)) continue;
+          if (this.nearFeature(ts, tl, 5) || snags.some((f) => Math.hypot(f.s + 2 - ts, f.l - tl) < 8)) continue;
           const scale = 0.7 + rnd(4) * 0.9;
           list.push({ s: ts, l: tl, r: 0.35 * scale, scale });
         }
@@ -1573,6 +1603,34 @@ export class FeaturePlacer implements RailProvider {
    * Given the rider's height y, only what actually stands that tall counts: you can fly over a
    * boulder below a cliff lip or a small tree, and you can't hit what you can't see.
    */
+  private readonly snagCache = new Map<number, Snag>();
+
+  /** Where a snag's trunk stands (s, lateral): beside the kicker's deck, clear of its line. */
+  snagFoot(f: Feature): { s: number; l: number } {
+    return { s: f.s + f.inRun + f.deck * 0.5, l: f.lateral + f.snag! * (f.width / 2 + 2.5) };
+  }
+
+  /**
+   * A snag kicker's dead tree in world space: it leaves the snow beside the deck and leans out
+   * and down the hill about 40 degrees, its bleached top some 6 m up, framing the air.
+   */
+  snagFor(f: Feature): Snag | null {
+    if (!f.snag) return null;
+    const cached = this.snagCache.get(f.id);
+    if (cached) return cached;
+    const t = this.terrain, sp = this.spline;
+    if (!t || !sp) return null;
+    const foot = this.snagFoot(f);
+    sp.toWorldXZ(foot.s, foot.l, this.w);
+    const base = new Vector3(this.w[0]!, t.heightLocal(foot.s, foot.l) - 0.5, this.w[1]!);
+    sp.toWorldXZ(foot.s + 3, foot.l + f.snag * 3.5, this.w);
+    const tip = new Vector3(this.w[0]!, base.y + 7, this.w[1]!);
+    const snag = { base, tip };
+    if (this.snagCache.size > 32) this.snagCache.delete(this.snagCache.keys().next().value!);
+    this.snagCache.set(f.id, snag);
+    return snag;
+  }
+
   obstacleAt(x: number, z: number, radius: number, y?: number): 'tree' | 'rock' | 'obstacle' | null {
     if (!this.spline) return null;
     const ter = this.terrain;
@@ -1598,6 +1656,13 @@ export class FeaturePlacer implements RailProvider {
         if (p.r === 0) continue;
         const ds = p.s - s, dl = p.l - l, rr = p.r + radius;
         if (ds * ds + dl * dl < rr * rr && below(p.s, p.l, p.kind === 'hut' ? 4.5 : 12)) return 'obstacle';
+      }
+      // A snag kicker's dead tree is a tree where it leaves the snow.
+      for (const f of this.section(q, b)) {
+        if (!f.snag) continue;
+        const foot = this.snagFoot(f);
+        const ds = foot.s - s, dl = foot.l - l, rr = 0.3 + radius;
+        if (ds * ds + dl * dl < rr * rr && below(foot.s, foot.l, 2.5)) return 'tree';
       }
     }
     // Rocks: rows around the rider only (each row is one terrain chunk long).
