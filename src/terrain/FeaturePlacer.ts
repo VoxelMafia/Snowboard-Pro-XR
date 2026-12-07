@@ -8,7 +8,7 @@ import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from '.
 
 export type ParkKind = 'roller' | 'whoops' | 'bank' | 'sideHit' | 'tabletop' | 'stepDown' | 'box' | 'rail'
   | 'berm' | 'stepUp' | 'hip' | 'quarter' | 'halfpipe' | 'catTrack';
-export type FreerideKind = 'cliff' | 'rockBand' | 'pillows' | 'spine' | 'windLip' | 'couloir' | 'glade';
+export type FreerideKind = 'cliff' | 'rockBand' | 'pillows' | 'spine' | 'windLip' | 'couloir' | 'glade' | 'crevasse';
 export type FeatureKind = ParkKind | FreerideKind;
 
 /**
@@ -48,6 +48,10 @@ export interface Feature {
   set?: boolean;
   /** Laid by the freeride designer: wind and snow built it, nobody shaped or dyed it. */
   natural?: boolean;
+  /** Glacier ice: a serac (an ice cliff) whose face is blue ice rather than granite. */
+  ice?: boolean;
+  /** Crevasse: width of the open slot to clear, metres. */
+  slot?: number;
 }
 
 /**
@@ -420,7 +424,7 @@ export class FeaturePlacer implements RailProvider {
         continue;
       }
       // (Steps under 2.5 m are buried: pillows and poppers stay white.)
-      if ((f.kind !== 'cliff' && f.kind !== 'rockBand') || f.height < 2.5) continue;
+      if ((f.kind !== 'cliff' && f.kind !== 'rockBand') || f.height < 2.5 || f.ice) continue;
       const u = s - f.s - f.inRun;
       const below = 3 + f.height * 1.1; // (the drawn mesh smears the face over a few metres)
       if (u < -2 || u > below) continue;
@@ -434,6 +438,29 @@ export class FeaturePlacer implements RailProvider {
     return Math.min(1, m);
   }
   private readonly rockScratch: Feature[] = [];
+
+  /**
+   * Glacier ice, 0..1: serac faces and the walls of crevasse slots show blue ice; the renderer
+   * tints the snow there (only glacier worlds have any).
+   */
+  iceAt(s: number, l: number): number {
+    if (this.resortMode || this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l)) !== 'glacier') return 0;
+    let m = 0;
+    for (const f of this.featuresIn(s - 1, s + 1, this.rockScratch, l, l)) {
+      const u = s - f.s - f.inRun, dl = l - f.lateral;
+      if (f.kind === 'cliff' && f.ice) {
+        // The face only (and the cell the mesh smears it over): its landing is snow.
+        if (u < -1.5 || u > 3.5) continue;
+        const rag = 0.85 + 0.3 * valueNoise2(this.seed + 141, s * 0.4, l * 0.3);
+        m = Math.max(m, this.fade(dl, f.width / 2 - 1, 3) * rag * (u < 0 ? 1 + u / 1.5 : 1 - smooth((u - 1.5) / 2)));
+      } else if (f.kind === 'crevasse') {
+        const g = f.slot ?? 3;
+        if (u < -1.5 || u > g + 1.5) continue;
+        m = Math.max(m, this.fade(dl, f.width / 2 - 4, 4) * (u < 0 ? 1 + u / 1.5 : u > g ? 1 - (u - g) / 1.5 : 1));
+      }
+    }
+    return Math.min(1, m);
+  }
 
   /** The freeride zone of section k in band b (null on piste bands). */
   freeZone(k: number, b: number): FreeZone | null {
@@ -452,11 +479,11 @@ export class FeaturePlacer implements RailProvider {
     if (win <= 0) return 0;
     const ph = (l + 14 * valueNoise2(this.seed + 83, s / 110, l / 240)) / 22;
     const crest = 1 - Math.abs(Math.sin(Math.PI * ph));
-    // The wall itself: a rollover at the top, then about 6 degrees steeper than the face around
-    // it for 160 m, flutes up to 11 m deep (backcountry only; never enough to tip it uphill).
+    // The wall itself: a rollover at the top, then as much as 15 degrees steeper than the face around
+    // it for 130 m, flutes up to 14 m deep (backcountry only; never enough to tip it uphill).
     const u = s - k * L;
-    const wall = this.resortMode ? 0 : 26 * (u < 100 ? smooth(u / 100) : 1 - smooth((u - 100) / 160));
-    return wall + (this.resortMode ? 7.5 : 11) * win * crest ** 1.4 * (0.7 + 0.3 * valueNoise2(this.seed + 85, s / 60, l / 30));
+    const wall = this.resortMode ? 0 : 34 * (u < 130 ? smooth(u / 130) : 1 - smooth((u - 130) / 130));
+    return wall + (this.resortMode ? 7.5 : 14) * win * crest ** 1.4 * (0.7 + 0.3 * valueNoise2(this.seed + 85, s / 60, l / 30));
   }
 
   /** Length of one freeride bowl down the fall line: headwall, floor, then the lip into the next. */
@@ -980,6 +1007,10 @@ export class FeaturePlacer implements RailProvider {
         if (f.kind === 'rockBand') lat *= 1 - this.fade(l - f.gapA, 5, 4) - this.fade(l - f.gapB, 6, 4) * 0.999;
         return lat <= 0 ? 0 : this.dropProfile(f, u) * Math.max(0, lat);
       }
+      case 'crevasse': {
+        const lat = this.fade(dl, f.width / 2, 6);
+        return lat <= 0 ? 0 : this.crevasseProfile(f, u, dl) * lat;
+      }
       case 'couloir': {
         const a = Math.abs(dl) - f.width / 2;
         if (a <= 0) return 0;
@@ -1008,6 +1039,20 @@ export class FeaturePlacer implements RailProvider {
     if (u < f.landing) return D * 0.1 - D * 0.9 * smooth(u / f.landing); // steep landing
     u -= f.landing;
     return -D * 0.8 * (1 - smooth(u / f.deck)); // runout
+  }
+
+  /**
+   * Crevasse: a drop whose face is an open slot. The upper lip is built up like a cliff's, then
+   * the slot (9 m deep, pinching shut toward its ends where the snow bridges it), then the far
+   * lip `height` lower with a steep landing and runout. A bergschrund is a tall one.
+   */
+  crevasseProfile(f: Feature, u: number, dl: number): number {
+    const g = f.slot ?? 3, v = u - f.inRun;
+    if (v < 0) return this.dropProfile(f, u);
+    if (v >= g) return this.dropProfile(f, u - g + 0.8);
+    const bridged = f.height * (1 - 0.9 * smooth(v / g)); // where the slot is closed
+    const open = this.fade(dl, f.width / 2 - 4, 4);
+    return bridged + (f.height * 0.1 - 10 - bridged) * open; // 10 m under the far lip
   }
 
   private readonly paintScratch: Feature[] = [];
@@ -1103,6 +1148,10 @@ export class FeaturePlacer implements RailProvider {
       if (u < 0) return null;
       if (u < 4) return 'knuckle'; // came up short into the face
       return u < 4 + f.deck + f.landing * 0.75 ? 'sweet' : 'flat';
+    }
+    if (f.kind === 'crevasse') {
+      const g = f.slot ?? 3;
+      return u < 0 ? null : u < g ? 'gap' : u < g + f.landing ? 'sweet' : 'flat';
     }
     if (f.kind === 'hip') return u < 0 ? null : u < f.landing * 0.8 ? 'sweet' : 'flat';
     if (f.kind !== 'tabletop' && f.kind !== 'stepDown') return null;
@@ -1322,7 +1371,7 @@ export class FeaturePlacer implements RailProvider {
           if ((h & 63) !== 0) continue;
           // A spine wall is all snow: its ribs are steep but there is nothing to hit on them.
           const fz = this.freeZone(Math.floor(s / this.sectionLength), b);
-          if (fz === 'spines' || fz === 'japan' || fz === 'bowl') continue; // (and tree powder and open bowls are rock-free)
+          if (fz === 'spines' || fz === 'japan' || fz === 'bowl' || fz === 'glacier') continue; // (and tree powder, open bowls and glaciers are rock-free)
           // Pistes are cleared of rock, and builds keep their footprints clean.
           if (Math.abs(l - this.corridorCenter(s, b)) < this.corridorHalf(s) + 6 || this.inLiftLine(s, l) || this.parkLane(s, l, b) > 0) continue;
           const ny = t.normalLocal(s, l, this.rn).y;
@@ -1361,7 +1410,7 @@ export class FeaturePlacer implements RailProvider {
       const cell = 7;
       const bl0 = b * BAND - BAND / 2;
       const tz = this.freeZone(k, b);
-      const treeless = tz === 'bowl' || tz === 'couloirs' || tz === 'ridge';
+      const treeless = tz === 'bowl' || tz === 'couloirs' || tz === 'ridge' || tz === 'glacier';
       for (let s = s0; s < s0 + this.sectionLength; s += cell) {
         for (let l = bl0; l < bl0 + BAND; l += cell) {
           const hh = hash2(this.seed ^ 0x7ee5, Math.round(s) * 4099 + Math.round(l + 1000));

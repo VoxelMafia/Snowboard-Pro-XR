@@ -266,6 +266,15 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
           diffuseColor.rgb = mix(diffuseColor.rgb, granite * 0.92, screeAmt * 0.82);
           diffuseColor.rgb = mix(diffuseColor.rgb, granite, rockAmt);
         }
+        // Glacier ice (aRock < 0): serac faces and crevasse walls, banded blue ice, glossy.
+        if (vRock < -0.001) {
+          float iceAmt = smoothstep(0.1, 0.55, -vRock);
+          vec3 ip = vSnowWorld;
+          float bands = snowNoise(vec2(ip.y * 1.4 + snowNoise(ip.xz * 0.12) * 2.2, dot(ip.xz, vec2(0.6, 0.8)) * 0.07));
+          vec3 iceCol = mix(vec3(0.20, 0.50, 0.66), vec3(0.58, 0.84, 0.94), bands);
+          diffuseColor.rgb = mix(diffuseColor.rgb, iceCol, iceAmt);
+          iceGlaze = max(iceGlaze, iceAmt);
+        }
         // Wind-glazed alpine crust / blue ice tint on exposed ridges.
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.89, 0.95, 1.03), iceGlaze * (1.0 - rockAmt) * 0.55);`,
       )

@@ -54,7 +54,7 @@ interface Slot {
   pos: Float32Array;
   uv: Float32Array;
   piste: Float32Array;
-  /** 0 = snow holds, 1 = bare rock (too steep); the snow shader draws granite there. */
+  /** 0 = snow holds, 1 = bare rock (too steep), negative = glacier ice; the snow shader draws granite or blue ice there. */
   rock: Float32Array;
   /** (concavity curvature, wind/ridge exposure) per vertex for 3D snow & rock shading. */
   relief: Float32Array;
@@ -84,6 +84,8 @@ export class TerrainRenderer {
   private readonly ahead: number;
   private readonly behind: number;
   private readonly cell: number;
+  /** Glacier ice per vertex of the tile being built (FeaturePlacer.iceAt). */
+  private ice = new Float32Array(0);
   private readonly visualWidth: number;
   private readonly treesPerChunk: number;
   private readonly ns: number;
@@ -151,6 +153,7 @@ export class TerrainRenderer {
     this.tileLength = gen.chunkLength * this.rows;
     this.ns = Math.round(this.tileLength / this.cell) + 1;
     this.nl = Math.round(this.tileWidth / this.cell) + 1;
+    this.ice = new Float32Array(this.ns * this.nl);
 
     const idx = new Uint32Array((this.ns - 1) * (this.nl - 1) * 6);
     let k = 0;
@@ -362,6 +365,13 @@ export class TerrainRenderer {
           slot.color[k * 3 + 1] = tint * (1 - 0.6 * dye);
           slot.color[k * 3 + 2] = tint * (1 - 0.05 * dye);
         }
+        // Glacier ice: serac faces and crevasse walls (blue in the snow shader; a cool cast here too).
+        const ice = this.features ? this.features.iceAt(s, l) : 0;
+        this.ice[k] = ice;
+        if (ice > 0) {
+          slot.color[k * 3] = slot.color[k * 3]! * (1 - 0.3 * ice);
+          slot.color[k * 3 + 1] = slot.color[k * 3 + 1]! * (1 - 0.1 * ice);
+        }
       }
     }
     // Topographic curvature (+ in concave couloirs/gullies/transitions, - on convex ridge crests/lips).
@@ -407,6 +417,8 @@ export class TerrainRenderer {
       if (this.features) {
         const cs = slot.uv[k * 2 + 1]! * 4, cl = slot.uv[k * 2]! * 4;
         slot.rock[k] = Math.max(slot.rock[k]!, this.features.rockFaceAt(cs, cl));
+        // Glacier ice rides the same channel, negative: the snow shader draws banded blue ice there.
+        if (this.ice[k]! > 0.05) slot.rock[k] = -this.ice[k]!;
       }
     }
     g.getAttribute('color').needsUpdate = true;

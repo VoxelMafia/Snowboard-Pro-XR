@@ -17,13 +17,15 @@ import type { Feature, FeatureKind, FeaturePlacer } from './FeaturePlacer';
  *            pillows and poppers everywhere, no rock.
  * - bowl:    a wide treeless amphitheatre, wind lips along both rims, one long open pitch.
  * - ridge:   a crest to ride with corniced edges, dropping off either side onto steep flanks.
+ * - glacier: a glacier tongue: the bergschrund to jump at the top, a crevasse field with snow
+ *            bridges, blue serac drops; no trees, no rock.
  */
-export type FreeZone = 'spines' | 'course' | 'cliffs' | 'pillows' | 'gully' | 'glades' | 'couloirs' | 'japan' | 'bowl' | 'ridge';
+export type FreeZone = 'spines' | 'course' | 'cliffs' | 'pillows' | 'gully' | 'glades' | 'couloirs' | 'japan' | 'bowl' | 'ridge' | 'glacier';
 
 /** The resort layout's faces keep the original rotation. */
 const RESORT_CYCLE: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'pillows', 'course', 'gully', 'glades'];
-/** Backcountry: ten worlds, steep and mellow alternating so the feel changes every stretch. */
-const WORLDS: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'ridge', 'gully', 'glades', 'course'];
+/** Backcountry: eleven worlds, steep and mellow alternating so the feel changes every stretch. */
+const WORLDS: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'ridge', 'glacier', 'gully', 'glades', 'course'];
 
 export function freeZoneOf(fp: FeaturePlacer, k: number, b: number): FreeZone | null {
   if (k < 1 || !fp.isFreeride(b)) return null;
@@ -54,7 +56,7 @@ export function freeZoneOf(fp: FeaturePlacer, k: number, b: number): FreeZone | 
 
 const STAGE_WORLDS: Record<'steep' | 'mid' | 'mellow', readonly FreeZone[]> = {
   steep: ['spines', 'couloirs', 'cliffs', 'course'],
-  mid: ['bowl', 'ridge', 'gully', 'course'],
+  mid: ['bowl', 'ridge', 'glacier', 'gully', 'course'],
   mellow: ['pillows', 'japan', 'glades'],
 };
 
@@ -67,7 +69,7 @@ function stagedZone(fp: FeaturePlacer, b: number, k: number, early: (j: number) 
   if (!faces) { faces = new Map(); stageCache.set(fp, faces); }
   let seq = faces.get(b);
   if (!seq) {
-    seq = { zones: [], count: { steep: fp.bandRand(b, 0x3c1) % 4, mid: fp.bandRand(b, 0x3c2) % 4, mellow: fp.bandRand(b, 0x3c3) % 3 } };
+    seq = { zones: [], count: { steep: fp.bandRand(b, 0x3c1) % 4, mid: fp.bandRand(b, 0x3c2) % 5, mellow: fp.bandRand(b, 0x3c3) % 3 } };
     faces.set(b, seq);
   }
   while (seq.zones.length <= k) {
@@ -113,7 +115,13 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   /** A drop with a clean powder landing: short approach, long steep landing. */
   const cliff = (u: number, l: number, D: number, width = 16): Feature => {
     const f = mk('cliff', u, l);
-    D = Math.min(D, 5.5); // the tallest drop whose landing still works at speed (flown in tests)
+    // Bigger drops where the mountain can land them: up to 9 m on steep headwalls, 6.5 m on
+    // rollovers, 5.5 m on flatter shelves. The packed course lines grow less, so one drop's
+    // landing never runs into the next hit (every drop is flown at 10, 15 and 20 m/s in tests).
+    const st = fp.stageAt(s0 + u, l);
+    const grow = zone === 'course' ? 0.6 : 1;
+    D *= 1 + grow * (st === 'steep' ? 0.4 : st === 'mid' ? 0.15 : 0);
+    D = Math.min(D, st === 'steep' ? 9 : st === 'mid' ? 6.5 : 5.5);
     f.height = D; f.width = width;
     f.inRun = 6 + D * 2; f.landing = 10 + D * 5.5; f.deck = 6 + D * 2;
     f.length = f.inRun + 0.8 + f.landing + f.deck;
@@ -138,6 +146,26 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   const glade = (u: number, l: number, len: number, width: number): Feature => {
     const f = mk('glade', u, l);
     f.length = len; f.width = width; f.count = 1;
+    return f;
+  };
+  /**
+   * A crevasse across the line: a built-up upper lip, an open slot to clear, and the far lip D
+   * lower onto a steep landing. The bergschrund (where the glacier tears from the wall) is a big one.
+   */
+  const crevasse = (u: number, l: number, D: number, slot: number, width: number): Feature => {
+    const f = mk('crevasse', u, l);
+    // (The far lip sits at least 1.8 m under the near one, so a rider at any speed clears the slot.)
+    D = Math.min(Math.max(D, 2), 6);
+    f.height = D; f.width = width; f.slot = slot;
+    // (Its landing runs longer than a cliff's: slots open on rollovers, where riders fly further.)
+    f.inRun = 6 + D * 2; f.landing = 12 + D * 7; f.deck = 6 + D * 2;
+    f.length = f.inRun + slot + f.landing + f.deck;
+    return f;
+  };
+  /** A serac: an ice cliff where the glacier breaks over a step, its face blue. */
+  const serac = (u: number, l: number, D: number): Feature => {
+    const f = cliff(u, l, D, 22);
+    f.ice = true;
     return f;
   };
   const lip = (u: number, l: number, h: number, side: number): Feature => {
@@ -271,6 +299,24 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
         lip(140, bc + sd * 30, 1.8 * big, sd);
         cliff(70, bc + sd * 66, 3 * big, 20);
         cliff(156, bc + sd * 70, 3.2 * big, 20);
+      }
+      break;
+    }
+    case 'glacier': {
+      // The bergschrund across the top in two long tears with a snow bridge between, then each
+      // line through the crevasse field and over a serac step, staggered so no two hits line up
+      // across the face and a bridge always leads round a slot.
+      crevasse(12, bc - 52, 3 * big, 4, 80);
+      crevasse(22, bc + 60, 2.5 * big, 3.5, 64);
+      for (let line = 0; line < 4; line++) {
+        const l = lat(line), gap = 2.5 + rnd(line + 8) * 2;
+        if (line % 2 === 0) {
+          crevasse(108, l, 2 + rnd(line + 12), gap, 30);
+          serac(158, l, 3.5 * big);
+        } else {
+          serac(100, l, 3 * big);
+          crevasse(196, l, 2 + rnd(line + 12), gap, 30);
+        }
       }
       break;
     }

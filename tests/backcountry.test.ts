@@ -64,7 +64,7 @@ describe('the whole mountain is backcountry', () => {
     expect(lo).toBeGreaterThan(0.2);
   }, 60000);
 
-  it('ten worlds: all come round on every face within 10 km, never the same one twice running', () => {
+  it('eleven worlds: all come round on every face within 10 km, never the same one twice running', () => {
     for (const b of [-3, -1, 0, 2]) {
       const seen = new Set<string>();
       for (let k = 1; k < 40; k++) {
@@ -72,7 +72,7 @@ describe('the whole mountain is backcountry', () => {
         seen.add(z);
         expect(z, `b=${b} k=${k}`).not.toBe(fp.freeZone(k + 1, b));
       }
-      expect(seen.size, `b=${b}`).toBe(10);
+      expect(seen.size, `b=${b}`).toBe(11);
     }
   });
 
@@ -113,6 +113,32 @@ describe('the whole mountain is backcountry', () => {
     expect(fp.heightAt(ridge, 120, ridge.lateral)).toBeGreaterThan(8);
   }, 60000);
 
+  it('a glacier: the bergschrund and crevasses are open slots with snow bridges, seracs are blue ice, no trees or rock', () => {
+    let kg = 0;
+    for (let k = 1; k < 60 && !kg; k++) if (fp.freeZone(k, -1) === 'glacier') kg = k;
+    expect(kg).toBeGreaterThan(0);
+    const fs = fp.section(kg, -1), cr = fs.filter((f) => f.kind === 'crevasse'), sr = fs.filter((f) => f.ice);
+    expect(cr.length).toBeGreaterThanOrEqual(6);
+    expect(sr.length).toBe(4);
+    const berg = cr.reduce((a, f) => (f.height > a.height ? f : a));
+    expect(berg.height).toBeGreaterThan(3); // the bergschrund steps down onto the glacier
+    for (const f of cr) {
+      const lip = terrain.heightLocal(f.s + f.inRun - 1.5, f.lateral), far = terrain.heightLocal(f.s + f.inRun + f.slot! + 1.5, f.lateral);
+      expect(terrain.heightLocal(f.s + f.inRun + f.slot! / 2, f.lateral)).toBeLessThan(Math.min(lip, far) - 6); // a real slot
+      expect(fp.iceAt(f.s + f.inRun + f.slot! / 2, f.lateral)).toBeGreaterThan(0.9);
+      // Its ends pinch shut: a snow bridge beyond them, no hole.
+      expect(fp.heightAt(f, f.inRun + f.slot! / 2, f.lateral + f.width / 2 + 1)).toBeGreaterThan(-1);
+      expect(fp.landingZone(f, f.s + f.inRun + f.slot! / 2)).toBe('gap');
+    }
+    for (const f of sr) {
+      expect(fp.iceAt(f.s + f.inRun + 1, f.lateral)).toBeGreaterThan(0.6);
+      expect(fp.rockFaceAt(f.s + f.inRun + 1, f.lateral)).toBe(0); // ice, not granite
+    }
+    expect(fp.trees(kg, -1).length).toBe(0);
+    for (let c = Math.ceil((kg * 260) / 32); c < Math.floor(((kg + 1) * 260) / 32); c++) expect(fp.rocks(c, -1).length).toBe(0);
+    expect(fp.iceAt(kg * 260 - 40, -200)).toBe(0); // only glaciers carry ice
+  }, 60000);
+
   it('powder everywhere: over 90 percent of the surface, knee-deep or more on average', () => {
     let pow = 0, n = 0, depth = 0;
     for (let s = 300; s < 9000; s += 53) for (let l = -700; l <= 700; l += 23) {
@@ -145,8 +171,10 @@ describe('the whole mountain is backcountry', () => {
   it('every takeoff has a landing that works at full size: flown at 10, 15 and 20 m/s', () => {
     const cases: string[] = [];
     for (const b of [-1, 0]) for (let k = 1; k <= 20; k++) for (const f of fp.section(k, b)) {
-      if (!f.natural || !(['cliff', 'tabletop', 'stepDown', 'hip'] as string[]).includes(f.kind)) continue;
-      const l = f.lateral, lipS = f.s + f.inRun - 0.05, cp = Math.cos(spline.pitch(lipS));
+      if (!f.natural || !(['cliff', 'tabletop', 'stepDown', 'hip', 'crevasse'] as string[]).includes(f.kind)) continue;
+      // (A crevasse's near wall is sheer and the 1 m heightfield smears it over a cell, so the
+      // rider leaves from the snow lip a metre above it.)
+      const l = f.lateral, lipS = f.s + f.inRun - (f.kind === 'crevasse' ? 1 : 0.05), cp = Math.cos(spline.pitch(lipS));
       const h = (s: number) => terrain.heightLocal(s, l);
       const slope = (s: number) => (h(s + 0.5) - h(s - 0.5)) / cp;
       for (const v of [10, 15, 20]) {
