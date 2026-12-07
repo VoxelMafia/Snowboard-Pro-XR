@@ -12,21 +12,36 @@ import type { Feature, FeatureKind, FeaturePlacer } from './FeaturePlacer';
  * - pillows: a pillow field, stack after stack with small steps between.
  * - gully:   twin natural halfpipes with wind-lip rims.
  * - glades:  deep-snow trees spaced to flow through, with pillows and poppers (also the breather).
+ * - couloirs: alpine chutes between granite walls, a drop-in at the top, a powder apron below.
+ * - japan:   tree powder: the deepest snow, evenly spaced trees right across the face, small
+ *            pillows and poppers everywhere, no rock.
+ * - bowl:    a wide treeless amphitheatre, wind lips along both rims, one long open pitch.
+ * - ridge:   a crest to ride with corniced edges, dropping off either side onto steep flanks.
  */
-export type FreeZone = 'spines' | 'course' | 'cliffs' | 'pillows' | 'gully' | 'glades';
+export type FreeZone = 'spines' | 'course' | 'cliffs' | 'pillows' | 'gully' | 'glades' | 'couloirs' | 'japan' | 'bowl' | 'ridge';
 
-const CYCLE: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'pillows', 'course', 'gully', 'glades'];
+/** The resort layout's faces keep the original rotation. */
+const RESORT_CYCLE: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'pillows', 'course', 'gully', 'glades'];
+/** Backcountry: ten worlds, steep and mellow alternating so the feel changes every stretch. */
+const WORLDS: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'ridge', 'gully', 'glades', 'course'];
 
 export function freeZoneOf(fp: FeaturePlacer, k: number, b: number): FreeZone | null {
   if (k < 1 || !fp.isFreeride(b)) return null;
   // (Only the resort layout paces itself with a forced tree breather every fourth section.)
   if (fp.resortMode && fp.isBreather(k)) return 'glades';
+  const CYCLE = fp.resortMode ? RESORT_CYCLE : WORLDS;
   const off = b === -1 ? 0 : fp.bandRand(b, 0xf2e) % CYCLE.length;
-  // Each lap of the cycle (1.8 km) starts somewhere else in it, so the order never settles
-  // into a pattern the rider can learn; the first lap from the summit is always the same.
-  const lap = Math.floor((k - 1) / CYCLE.length);
-  const shift = fp.resortMode || lap === 0 ? 0 : fp.bandRand(b, 0x1a9 + lap) % CYCLE.length;
-  return CYCLE[(k - 1 + off + shift) % CYCLE.length]!;
+  // Each lap of the cycle starts somewhere else in it, so the order never settles into a
+  // pattern the rider can learn; the first lap from the summit is always the same.
+  const at = (j: number): FreeZone => {
+    const lap = Math.floor((j - 1) / CYCLE.length);
+    const shift = fp.resortMode || lap === 0 ? 0 : fp.bandRand(b, 0x1a9 + lap) % CYCLE.length;
+    return CYCLE[(j - 1 + off + shift) % CYCLE.length]!;
+  };
+  const z = at(k);
+  // Never the same world twice running (a reshuffled lap can start where the last one ended).
+  if (!fp.resortMode && k > 1 && at(k - 1) === z) return CYCLE[(CYCLE.indexOf(z) + 2) % CYCLE.length]!;
+  return z;
 }
 
 /** Lateral offsets of the four lines from the face's centre. */
@@ -57,7 +72,7 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   /** A drop with a clean powder landing: short approach, long steep landing. */
   const cliff = (u: number, l: number, D: number, width = 16): Feature => {
     const f = mk('cliff', u, l);
-    D = Math.min(D, 6); // the tallest drop whose landing still works at speed (flown in tests)
+    D = Math.min(D, 5.5); // the tallest drop whose landing still works at speed (flown in tests)
     f.height = D; f.width = width;
     f.inRun = 6 + D * 2; f.landing = 10 + D * 5.5; f.deck = 6 + D * 2;
     f.length = f.inRun + 0.8 + f.landing + f.deck;
@@ -172,6 +187,50 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       }
       kicker(40, bc, 2 * pop);
       hip(120, bc, 1.4 * pop);
+      break;
+    }
+    case 'couloirs': {
+      // Three chutes side by side, each tighter and deeper-walled than the last, entered over a
+      // small drop and let out onto a pillowed apron.
+      for (let i = 0; i < 3; i++) {
+        const l = bc + (i - 1) * 64 + (rnd(20 + i) - 0.5) * 8;
+        cliff(4, l, 1.6 + 0.6 * i, 10);
+        const c = mk('couloir', 44, l);
+        c.height = (8 + 3 * i) * big; c.width = 13 - 2.5 * i; c.length = 150;
+        pillows(204, l, 10, 1.6 * big, 22);
+      }
+      break;
+    }
+    case 'japan': {
+      // One wood right across the face; between the trunks, small soft hits everywhere.
+      glade(4, bc, 252, 192);
+      for (let line = 0; line < 4; line++) {
+        const l = lat(line), o = (line & 1) * 26;
+        pillows(10 + o, l, 7, 1.2, 12);
+        cliff(66 + o, l, 1.3, 10);
+        pillows(120 + o, l, 8, 1.4, 12);
+        cliff(180 + o, l, 1.6, 10);
+      }
+      break;
+    }
+    case 'bowl': {
+      // Nothing in the middle but snow: the rims carry the hits.
+      for (const sd of [-1, 1]) {
+        lip(20, bc + sd * 84, 1.6 * big, sd);
+        lip(100, bc + sd * 80, 2 * big, sd);
+        lip(180, bc + sd * 86, 1.8 * big, sd);
+      }
+      break;
+    }
+    case 'ridge': {
+      // A crest down the middle of the face, corniced on both edges, with drops off its flanks.
+      spine(10, bc, 8 * big, 236).width = 44;
+      for (const sd of [-1, 1]) {
+        lip(40, bc + sd * 30, 1.5 * big, sd);
+        lip(140, bc + sd * 30, 1.8 * big, sd);
+        cliff(70, bc + sd * 66, 3 * big, 20);
+        cliff(156, bc + sd * 70, 3.2 * big, 20);
+      }
       break;
     }
     case 'glades': {

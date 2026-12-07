@@ -287,7 +287,9 @@ export class FeaturePlacer implements RailProvider {
   snowDepth(s: number, l: number): number {
     const g = this.groomed(s, l);
     const pillow = 0.5 + valueNoise2(this.seed + 97, s * 0.07, l * 0.07) * 0.375 + valueNoise2(this.seed + 101, s * 0.15, l * 0.12) * 0.125;
-    const offPiste = 0.55 + pillow * 0.2;
+    // Tree powder is the deepest snow on the mountain.
+    const deep = !this.resortMode && this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l)) === 'japan' ? 0.3 : 0;
+    const offPiste = 0.55 + pillow * 0.2 + deep;
     return g * 0.04 + (1 - g) * offPiste;
   }
 
@@ -392,6 +394,15 @@ export class FeaturePlacer implements RailProvider {
   rockFaceAt(s: number, l: number): number {
     let m = 0;
     for (const f of this.featuresIn(s - 1, s + 1, this.rockScratch, l, l)) {
+      if (f.kind === 'couloir') {
+        // Couloir walls are granite where they stand steepest, snow at their foot and on top.
+        const a = Math.abs(l - f.lateral) - f.width / 2, us = s - f.s;
+        if (a > 0.5 && a < 9 && us > 10 && us < f.length - 10) {
+          const rag = 0.85 + 0.3 * valueNoise2(this.seed + 139, s * 0.3, l * 0.5);
+          m = Math.max(m, rag * Math.sin((Math.PI * (a - 0.5)) / 8.5) ** 0.6);
+        }
+        continue;
+      }
       if (f.kind !== 'cliff' && f.kind !== 'rockBand') continue;
       const u = s - f.s - f.inRun;
       const below = 3 + f.height * 1.1; // (the drawn mesh smears the face over a few metres)
@@ -1289,7 +1300,8 @@ export class FeaturePlacer implements RailProvider {
           const h = hash2(this.seed ^ 0x40c7, Math.round(s) * 8191 + Math.round(l + 100000));
           if ((h & 63) !== 0) continue;
           // A spine wall is all snow: its ribs are steep but there is nothing to hit on them.
-          if (this.freeZone(Math.floor(s / this.sectionLength), b) === 'spines') continue;
+          const fz = this.freeZone(Math.floor(s / this.sectionLength), b);
+          if (fz === 'spines' || fz === 'japan' || fz === 'bowl') continue; // (and tree powder and open bowls are rock-free)
           // Pistes are cleared of rock, and builds keep their footprints clean.
           if (Math.abs(l - this.corridorCenter(s, b)) < this.corridorHalf(s) + 6 || this.inLiftLine(s, l) || this.parkLane(s, l, b) > 0) continue;
           const ny = t.normalLocal(s, l, this.rn).y;
@@ -1327,6 +1339,8 @@ export class FeaturePlacer implements RailProvider {
       const glades = this.section(k, b).filter((f) => f.kind === 'glade');
       const cell = 7;
       const bl0 = b * BAND - BAND / 2;
+      const tz = this.freeZone(k, b);
+      const treeless = tz === 'bowl' || tz === 'couloirs' || tz === 'ridge';
       for (let s = s0; s < s0 + this.sectionLength; s += cell) {
         for (let l = bl0; l < bl0 + BAND; l += cell) {
           const hh = hash2(this.seed ^ 0x7ee5, Math.round(s) * 4099 + Math.round(l + 1000));
@@ -1339,9 +1353,9 @@ export class FeaturePlacer implements RailProvider {
           let p = (0.03 + 0.1 * d) * shelter * smooth((valueNoise2(this.seed + 61, ts * 0.02, tl * 0.02) + 0.2) * 2);
           // A freeride face is open: half the scattered trees, and glades spaced to flow through.
           const open = this.isFreeride(b);
-          if (open) p *= 0.5;
+          if (open) p *= treeless ? 0 : 0.5; // (bowls, couloirs and ridge crests stand above the trees)
           for (const g of glades) {
-            if (ts > g.s && ts < g.s + g.length && Math.abs(tl - g.lateral) < g.width / 2) p = open ? 0.22 + 0.1 * d : 0.45 + 0.3 * d;
+            if (!treeless && ts > g.s && ts < g.s + g.length && Math.abs(tl - g.lateral) < g.width / 2) p = open ? 0.22 + 0.1 * d : 0.45 + 0.3 * d;
           }
           if (rnd(3) > p) continue;
           if (this.nearFeature(ts, tl, 5)) continue;

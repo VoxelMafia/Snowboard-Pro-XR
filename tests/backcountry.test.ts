@@ -64,6 +64,36 @@ describe('the whole mountain is backcountry', () => {
     expect(lo).toBeGreaterThan(0.2);
   }, 60000);
 
+  it('ten worlds rotate: all appear within 3 km on every face, never the same one twice running', () => {
+    for (const b of [-3, -1, 0, 2]) {
+      const seen = new Set<string>();
+      for (let k = 1; k < 60; k++) {
+        const z = fp.freeZone(k, b)!;
+        if (k <= 12) seen.add(z);
+        expect(z, `b=${b} k=${k}`).not.toBe(fp.freeZone(k + 1, b));
+      }
+      expect(seen.size).toBe(10);
+    }
+  });
+
+  it('couloirs have granite walls; tree powder is deepest, wooded and rock-free; bowls and ridges are treeless', () => {
+    const find = (z: string) => { for (let k = 1; k < 40; k++) if (fp.freeZone(k, -1) === z) return k; throw new Error(z); };
+    const kc = find('couloirs'), c = fp.section(kc, -1).find((f) => f.kind === 'couloir')!;
+    expect(fp.heightAt(c, 70, c.lateral)).toBe(0);
+    expect(fp.heightAt(c, 70, c.lateral + c.width / 2 + 8)).toBeGreaterThan(6);
+    expect(fp.rockFaceAt(c.s + 70, c.lateral + c.width / 2 + 4)).toBeGreaterThan(0.5);
+    expect(fp.rockFaceAt(c.s + 70, c.lateral)).toBe(0);
+    const kj = find('japan'), kb = find('bowl'), kr = find('ridge'), kg = find('gully');
+    const depth = (k: number) => { let d = 0, n = 0; for (let s = k * 260 + 10; s < k * 260 + 250; s += 17) for (let l = -290; l < -110; l += 13) { d += fp.snowDepth(s, l); n++; } return d / n; };
+    expect(depth(kj)).toBeGreaterThan(depth(kg) + 0.2);
+    expect(fp.trees(kj, -1).length).toBeGreaterThan(60);
+    expect(fp.trees(kb, -1).length).toBe(0);
+    expect(fp.trees(kr, -1).length).toBe(0);
+    for (let c2 = Math.ceil((kj * 260) / 32); c2 < Math.floor(((kj + 1) * 260) / 32); c2++) expect(fp.rocks(c2, -1).length).toBe(0);
+    const ridge = fp.section(kr, -1).find((f) => f.kind === 'spine')!;
+    expect(fp.heightAt(ridge, 120, ridge.lateral)).toBeGreaterThan(8);
+  }, 60000);
+
   it('powder everywhere: over 90 percent of the surface, knee-deep or more on average', () => {
     let pow = 0, n = 0, depth = 0;
     for (let s = 300; s < 9000; s += 53) for (let l = -700; l <= 700; l += 23) {
