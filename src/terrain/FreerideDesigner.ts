@@ -19,13 +19,16 @@ import type { Feature, FeatureKind, FeaturePlacer } from './FeaturePlacer';
  * - ridge:   a crest to ride with corniced edges, dropping off either side onto steep flanks.
  * - glacier: a glacier tongue: the bergschrund to jump at the top, a crevasse field with snow
  *            bridges, blue serac drops; no trees, no rock.
+ * - shredverse: the dream booter zone of the big snowboard films: a line of big backcountry
+ *            booters, a kicker line, a corridor of snow walls to wall-ride, hips and a spine
+ *            transfer, all shaped from snow (no dye, no rails) in the deepest, whitest powder.
  */
-export type FreeZone = 'spines' | 'course' | 'cliffs' | 'pillows' | 'gully' | 'glades' | 'couloirs' | 'japan' | 'bowl' | 'ridge' | 'glacier';
+export type FreeZone = 'spines' | 'course' | 'cliffs' | 'pillows' | 'gully' | 'glades' | 'couloirs' | 'japan' | 'bowl' | 'ridge' | 'glacier' | 'shredverse';
 
 /** The resort layout's faces keep the original rotation. */
 const RESORT_CYCLE: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'pillows', 'course', 'gully', 'glades'];
-/** Backcountry: eleven worlds, steep and mellow alternating so the feel changes every stretch. */
-const WORLDS: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'ridge', 'glacier', 'gully', 'glades', 'course'];
+/** Backcountry: twelve worlds, steep and mellow alternating so the feel changes every stretch. */
+const WORLDS: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'glades', 'course'];
 
 export function freeZoneOf(fp: FeaturePlacer, k: number, b: number): FreeZone | null {
   if (k < 1 || !fp.isFreeride(b)) return null;
@@ -56,7 +59,7 @@ export function freeZoneOf(fp: FeaturePlacer, k: number, b: number): FreeZone | 
 
 const STAGE_WORLDS: Record<'steep' | 'mid' | 'mellow', readonly FreeZone[]> = {
   steep: ['spines', 'couloirs', 'cliffs', 'course'],
-  mid: ['bowl', 'ridge', 'glacier', 'gully', 'course'],
+  mid: ['bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'course'],
   mellow: ['pillows', 'japan', 'glades'],
 };
 
@@ -69,7 +72,7 @@ function stagedZone(fp: FeaturePlacer, b: number, k: number, early: (j: number) 
   if (!faces) { faces = new Map(); stageCache.set(fp, faces); }
   let seq = faces.get(b);
   if (!seq) {
-    seq = { zones: [], count: { steep: fp.bandRand(b, 0x3c1) % 4, mid: fp.bandRand(b, 0x3c2) % 5, mellow: fp.bandRand(b, 0x3c3) % 3 } };
+    seq = { zones: [], count: { steep: fp.bandRand(b, 0x3c1) % 4, mid: fp.bandRand(b, 0x3c2) % 6, mellow: fp.bandRand(b, 0x3c3) % 3 } };
     faces.set(b, seq);
   }
   while (seq.zones.length <= k) {
@@ -166,6 +169,37 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   const serac = (u: number, l: number, D: number): Feature => {
     const f = cliff(u, l, D, 22);
     f.ice = true;
+    return f;
+  };
+  /** A backcountry booter: a snow kicker lip H high over a gap onto a steep powder landing. */
+  const booter = (u: number, l: number, H: number): Feature => {
+    const f = mk('stepDown', u, l);
+    f.height = H; f.width = 9;
+    f.inRun = H * 4.5; f.deck = 8 + H * 2.5; f.knuckleHeight = H * 0.5; f.landing = H * 9;
+    f.length = f.inRun + f.deck + 2 + f.landing;
+    return f;
+  };
+  /** A snow kicker: a rounded table of powder to boost off and land on its far side. */
+  const snowKicker = (u: number, l: number, H: number): Feature => {
+    const f = mk('tabletop', u, l);
+    f.height = H; f.width = 8;
+    f.inRun = H * 4.2; f.deck = 4 + H * 2.6; f.landing = H * 6;
+    f.length = f.inRun + f.deck + f.landing;
+    return f;
+  };
+  /** A wind-built snow wall beside the line, steep enough to wall-ride (side: which way it rises). */
+  const wall = (u: number, l: number, side: number, H: number): Feature => {
+    const f = mk('quarter', u, l + side * 8);
+    f.side = side; f.length = 34; f.width = 10; f.height = H;
+    f.inRun = 3.5; // a short transition: a wall to ride, not a ramp
+    return f;
+  };
+  /** A natural hip: a kicker whose landing falls away to both sides. */
+  const snowHip = (u: number, l: number, H: number): Feature => {
+    const f = mk('hip', u, l);
+    f.height = H; f.width = 12;
+    f.inRun = H * 4; f.landing = H * 7;
+    f.length = f.inRun + f.landing;
     return f;
   };
   const lip = (u: number, l: number, h: number, side: number): Feature => {
@@ -318,6 +352,27 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
           crevasse(196, l, 2 + rnd(line + 12), gap, 30);
         }
       }
+      break;
+    }
+    case 'shredverse': {
+      // Four lines of snow-shaped hits: kickers left, big booters, a wall-ride corridor, and a
+      // spine transfer into a hip on the right. Sizes grow with the run, capped where the
+      // landings still work at every speed.
+      const H = Math.min(3.4, 2.4 * big);
+      snowKicker(10, lat(0), Math.min(2.8, 1.3 * big));
+      snowKicker(70, lat(0), Math.min(2.8, 1.6 * big));
+      snowKicker(130, lat(0), Math.min(2.8, 1.9 * big));
+      snowHip(195, lat(0), Math.min(2.2, 1.6 * big));
+      booter(12, lat(1), H * 0.85);
+      booter(95, lat(1), H);
+      booter(178, lat(1), H * 0.9);
+      const wl = lat(2), wh = Math.min(5, 3.4 * big);
+      for (let i = 0; i < 4; i++) wall(8 + i * 44, wl, i % 2 === 0 ? 1 : -1, wh);
+      snowKicker(190, wl, Math.min(2.8, 1.7 * big));
+      spine(10, lat(3), Math.min(6, 4 * big), 70);
+      snowHip(100, lat(3), Math.min(2.2, 1.8 * big));
+      wall(140, lat(3), 1, wh);
+      pillows(200, lat(3), 10, 1.8, 20);
       break;
     }
     case 'glades': {

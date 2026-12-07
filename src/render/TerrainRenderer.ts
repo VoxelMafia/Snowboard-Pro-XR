@@ -417,6 +417,8 @@ export class TerrainRenderer {
       if (this.features) {
         const cs = slot.uv[k * 2 + 1]! * 4, cl = slot.uv[k * 2]! * 4;
         slot.rock[k] = Math.max(slot.rock[k]!, this.features.rockFaceAt(cs, cl));
+        // The shredverse's kickers and wall-ride walls are shaped snow: white however steep.
+        if (slot.rock[k]! > 0 && this.features.snowShapedAt(cs, cl)) slot.rock[k] = 0;
         // Glacier ice rides the same channel, negative: the snow shader draws banded blue ice there.
         if (this.ice[k]! > 0.05) slot.rock[k] = -this.ice[k]!;
       }

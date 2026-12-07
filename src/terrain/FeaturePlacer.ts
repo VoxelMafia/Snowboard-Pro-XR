@@ -291,8 +291,9 @@ export class FeaturePlacer implements RailProvider {
   snowDepth(s: number, l: number): number {
     const g = this.groomed(s, l);
     const pillow = 0.5 + valueNoise2(this.seed + 97, s * 0.07, l * 0.07) * 0.375 + valueNoise2(this.seed + 101, s * 0.15, l * 0.12) * 0.125;
-    // Tree powder is the deepest snow on the mountain.
-    const deep = !this.resortMode && this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l)) === 'japan' ? 0.3 : 0;
+    // Tree powder and the shredverse carry the deepest snow on the mountain.
+    const fz = this.resortMode ? null : this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l));
+    const deep = fz === 'japan' ? 0.3 : fz === 'shredverse' ? 0.35 : 0;
     const offPiste = 0.55 + pillow * 0.2 + deep;
     return g * 0.04 + (1 - g) * offPiste;
   }
@@ -438,6 +439,24 @@ export class FeaturePlacer implements RailProvider {
     return Math.min(1, m);
   }
   private readonly rockScratch: Feature[] = [];
+
+  /**
+   * True on the shredverse's snow-shaped hits (kickers, booters, hips and wall-ride walls): packed
+   * snow that stays white however steep, where the renderer would otherwise show bare rock.
+   */
+  snowShapedAt(s: number, l: number): boolean {
+    if (this.resortMode || this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l)) !== 'shredverse') return false;
+    for (const f of this.featuresIn(s - 1, s + 1, this.rockScratch, l, l)) {
+      if (!f.natural) continue;
+      const u = s - f.s, dl = l - f.lateral;
+      if (u < -1 || u > f.length + 1) continue;
+      if (f.kind === 'quarter') {
+        const x = dl * f.side + f.width / 2;
+        if (x > -1 && x < f.inRun + 9) return true;
+      } else if ((f.kind === 'tabletop' || f.kind === 'stepDown' || f.kind === 'hip') && Math.abs(dl) < f.width / 2 + 4) return true;
+    }
+    return false;
+  }
 
   /**
    * Glacier ice, 0..1: serac faces and the walls of crevasse slots show blue ice; the renderer
@@ -1371,7 +1390,7 @@ export class FeaturePlacer implements RailProvider {
           if ((h & 63) !== 0) continue;
           // A spine wall is all snow: its ribs are steep but there is nothing to hit on them.
           const fz = this.freeZone(Math.floor(s / this.sectionLength), b);
-          if (fz === 'spines' || fz === 'japan' || fz === 'bowl' || fz === 'glacier') continue; // (and tree powder, open bowls and glaciers are rock-free)
+          if (fz === 'spines' || fz === 'japan' || fz === 'bowl' || fz === 'glacier' || fz === 'shredverse') continue; // (and tree powder, open bowls, glaciers and the shredverse are rock-free)
           // Pistes are cleared of rock, and builds keep their footprints clean.
           if (Math.abs(l - this.corridorCenter(s, b)) < this.corridorHalf(s) + 6 || this.inLiftLine(s, l) || this.parkLane(s, l, b) > 0) continue;
           const ny = t.normalLocal(s, l, this.rn).y;
@@ -1410,7 +1429,7 @@ export class FeaturePlacer implements RailProvider {
       const cell = 7;
       const bl0 = b * BAND - BAND / 2;
       const tz = this.freeZone(k, b);
-      const treeless = tz === 'bowl' || tz === 'couloirs' || tz === 'ridge' || tz === 'glacier';
+      const treeless = tz === 'bowl' || tz === 'couloirs' || tz === 'ridge' || tz === 'glacier' || tz === 'shredverse';
       for (let s = s0; s < s0 + this.sectionLength; s += cell) {
         for (let l = bl0; l < bl0 + BAND; l += cell) {
           const hh = hash2(this.seed ^ 0x7ee5, Math.round(s) * 4099 + Math.round(l + 1000));

@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { EventBus } from '../src/core/EventBus';
+import { createInput } from '../src/physics/Biomechanics';
+import { SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer, SPAWN_L, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
@@ -14,7 +17,9 @@ function world(seed: number) {
 
 describe('the whole mountain is backcountry', () => {
   const { fp, spline, terrain } = world(1337);
-  const BUILT = ['tabletop', 'hip', 'stepDown', 'whoops', 'bank', 'sideHit', 'box', 'rail', 'berm', 'stepUp', 'quarter', 'catTrack'];
+  const BUILT = ['whoops', 'bank', 'sideHit', 'box', 'rail', 'berm', 'stepUp', 'catTrack'];
+  /** Snow-shaped hits: only the shredverse has them, and only shaped from snow (no dye). */
+  const SNOW_SHAPED = ['tabletop', 'hip', 'stepDown', 'quarter'];
 
   it('no band has a piste, lift, park, hut, sign or fence, from the summit down', () => {
     for (const b of [-6, -2, -1, 0, 1, 2, 3, 7]) {
@@ -22,7 +27,13 @@ describe('the whole mountain is backcountry', () => {
       for (let k = 0; k < 40; k++) {
         expect(fp.resort(k, b).length).toBe(0);
         expect(fp.zone(k, b)).toBeNull();
-        for (const f of fp.section(k, b)) expect(BUILT).not.toContain(f.kind);
+        for (const f of fp.section(k, b)) {
+          expect(BUILT).not.toContain(f.kind);
+          if (SNOW_SHAPED.includes(f.kind)) {
+            expect(f.natural, `${f.kind} b=${b} k=${k}`).toBe(true);
+            expect(fp.freeZone(k, b)).toBe('shredverse');
+          }
+        }
       }
       for (let s = 100; s < 9000; s += 97) for (let l = b * 200 - 100; l < b * 200 + 100; l += 9) {
         expect(fp.groomed(s, l)).toBe(0);
@@ -64,7 +75,7 @@ describe('the whole mountain is backcountry', () => {
     expect(lo).toBeGreaterThan(0.2);
   }, 60000);
 
-  it('eleven worlds: all come round on every face within 10 km, never the same one twice running', () => {
+  it('twelve worlds: all come round on every face within 10 km, never the same one twice running', () => {
     for (const b of [-3, -1, 0, 2]) {
       const seen = new Set<string>();
       for (let k = 1; k < 40; k++) {
@@ -72,7 +83,7 @@ describe('the whole mountain is backcountry', () => {
         seen.add(z);
         expect(z, `b=${b} k=${k}`).not.toBe(fp.freeZone(k + 1, b));
       }
-      expect(seen.size, `b=${b}`).toBe(11);
+      expect(seen.size, `b=${b}`).toBe(12);
     }
   });
 
@@ -137,6 +148,46 @@ describe('the whole mountain is backcountry', () => {
     expect(fp.trees(kg, -1).length).toBe(0);
     for (let c = Math.ceil((kg * 260) / 32); c < Math.floor(((kg + 1) * 260) / 32); c++) expect(fp.rocks(c, -1).length).toBe(0);
     expect(fp.iceAt(kg * 260 - 40, -200)).toBe(0); // only glaciers carry ice
+  }, 60000);
+
+  it('the shredverse: booters, kickers, hips and a wall-ride corridor of snow walls you really ride', () => {
+    let ks = 0;
+    for (let k = 6; k < 60 && !ks; k++) if (fp.freeZone(k, -1) === 'shredverse') ks = k;
+    expect(ks).toBeGreaterThan(0);
+    const fs = fp.section(ks, -1), count = (kind: string) => fs.filter((f) => f.kind === kind).length;
+    expect(count('stepDown')).toBe(3); // booters
+    expect(count('tabletop')).toBe(4); // kickers
+    expect(count('hip')).toBe(2);
+    expect(count('quarter')).toBe(5); // walls
+    for (const f of fs) expect(fp.paintAt(f.s + f.inRun - 1, f.lateral)).toBe(0); // snow, never dye
+    expect(Math.max(...fs.filter((f) => f.kind === 'stepDown').map((f) => f.height))).toBeGreaterThan(2.5);
+    expect(fp.trees(ks, -1).length).toBe(0);
+    // The deepest snow on the mountain.
+    expect(fp.snowDepth(ks * 260 + 130, -200)).toBeGreaterThan(fp.snowDepth((ks - 1) * 260 + 130, -200) + 0.2);
+    // Carve into each wall at an angle: the rider rides up onto its steep face and away again
+    // without a fall (straight and flat-based into a 70-degree wall still catches an edge).
+    const physics = new SnowboardPhysics(terrain, undefined, new EventBus(), fp, fp);
+    for (const f of fs.filter((g) => g.kind === 'quarter')) {
+      const s = f.s + 4, line = f.lateral - f.side * 8;
+      const a = new Float64Array(2), c = new Float64Array(2), loc = new Float64Array(2);
+      spline.toWorldXZ(s, line, a);
+      spline.toWorldXZ(s, line + f.side, c);
+      const h = spline.heading(s), dx = Math.sin(h), dz = -Math.cos(h), lx = c[0]! - a[0]!, lz = c[1]! - a[1]!;
+      const ang = 0.45; // about 25 degrees off the fall line, toward the wall
+      physics.reset(a[0]!, a[1]!, dx * Math.cos(ang) + lx * Math.sin(ang), dz * Math.cos(ang) + lz * Math.sin(ang), 13);
+      const input = createInput();
+      input.edge = 0.4 * f.side; // carving toward the wall
+      let up = 0; // how far onto the wall (0 at its foot, the steep face ends at f.inRun)
+      for (let i = 0; i < 120 * 2.5 && !physics.state.crashed; i++) {
+        physics.step(input, 1 / 120);
+        const p = physics.state.position;
+        spline.project(p.x, p.z, s, loc);
+        up = Math.max(up, (loc[1]! - f.lateral) * f.side + f.width / 2);
+      }
+      const at = `wall at u=${Math.round(f.s - ks * 260)}`;
+      expect(physics.state.crashed, `${at}: ${physics.state.crashReason}`).toBe(false);
+      expect(up, at).toBeGreaterThan(f.inRun);
+    }
   }, 60000);
 
   it('powder everywhere: over 90 percent of the surface, knee-deep or more on average', () => {
