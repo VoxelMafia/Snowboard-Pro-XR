@@ -42,6 +42,10 @@ import { findDreamSpot } from './flow/DreamSpot';
 import { DreamVeil } from './flow/DreamVeil';
 import { distanceRidden, RunFlow } from './flow/RunFlow';
 import { XRMode } from './vr/XRMode';
+import { SummitDecision } from './avalanche/SummitDecision';
+import { AvalancheUi } from './avalanche/AvalancheUi';
+import { freeZoneOf } from './terrain/FreerideDesigner';
+import { findPad } from './input/GamepadInput';
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
@@ -243,7 +247,10 @@ const bannerStats = document.createElement('div');
 const bannerHint = document.createElement('div');
 bannerHint.style.opacity = '0.75';
 bannerHint.textContent = 'R or Enter to drop in again';
-banner.append(bannerTitle, bannerStats, bannerHint);
+// The avalanche debrief: was the call right, and the one lesson of this run.
+const bannerDebrief = document.createElement('div');
+Object.assign(bannerDebrief.style, { whiteSpace: 'pre-line', textAlign: 'center', maxWidth: '760px', color: '#bff8ff' });
+banner.append(bannerTitle, bannerStats, bannerDebrief, bannerHint);
 document.body.appendChild(banner);
 if (virtualDriverMode) {
   banner.style.display = 'none';
@@ -281,6 +288,19 @@ function placeRider(atS: number, atL: number, speed: number): void {
 
 // The sitting: an optional dream run on the wildest face, waking on the summit for the real one-life run.
 const veil = new DreamVeil();
+// Avalanche stage 1: the summit bulletin, the guided line choice and the debrief (?avy=0 turns it off).
+const avalanche = !(autopilotMode || virtualDriverMode || params.has('start') || params.has('lat') || params.get('avy') === '0');
+const avyUi = new AvalancheUi();
+const summit = new SummitDecision({
+  toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out),
+  ground: terrain,
+  zoneAt: (s, l) => freeZoneOf(features, Math.floor(s / features.sectionLength), features.bandOf(l)),
+}, seed, avyUi);
+scene.add(avyUi.group);
+/** The committed line's start: drop in on the next physics step. */
+let dropNext = false;
+const summitPointer = { mouse: null as { x: number; y: number } | null, stickX: 0, pad: false, vr: false, commit: false };
+let padAWas = false, enterWas = false;
 let sittings = 0;
 const flow = new RunFlow({
   startDream: () => {
@@ -294,6 +314,13 @@ const flow = new RunFlow({
     veil.hint('');
     // In the headset too: stopped across the fall line, facing down it, until the rider steps into their stance.
     placeRider(startS, startL, autopilotMode || virtualDriverMode ? 6 : -1);
+    // The go/no-go: read the day's snowpack and pick a line before dropping in.
+    if (avalanche) {
+      let day = 0;
+      try { day = Number(localStorage.getItem('avy.day') ?? 0) || 0; localStorage.setItem('avy.day', String(day + 1)); } catch { day = sittings; }
+      const p = physics.state.position;
+      summit.begin(day, startS, startL, features.bandCenter(features.bandOf(startL)), p.x, p.z);
+    }
   },
   showResult: () => {
     if (xr.active) dreamPolicy.markVrRunDone(); // a calibrated VR run completed: the dream may now be offered there
@@ -312,6 +339,7 @@ function beginSitting(): void {
 // swings the board downhill from the standing start. Mouse motion sets gaze in world space.
 const canvas = renderer.domElement;
 canvas.addEventListener('click', () => {
+  if (summit.active) summitPointer.commit = true;
   if (!xr.active && view === 'first' && !pointerLocked) canvas.requestPointerLock();
   // After a restart the mouse is still captured: the same click drops in again.
   else if (pointerLocked && physics.state.holding) desktop.setDropIn(true);
@@ -328,6 +356,8 @@ document.addEventListener('pointerlockchange', () => {
   }
 });
 canvas.addEventListener('mousemove', (e) => {
+  summitPointer.mouse = pointerLocked ? null : { x: (e.clientX / innerWidth) * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 };
+  summitPointer.pad = false;
   if (!pointerLocked || xr.active) return;
   desktopGazeYaw = wrapAngle(desktopGazeYaw - e.movementX * 0.0024);
   rig.lookPitch = Math.max(-0.25, Math.min(1.15, rig.lookPitch + e.movementY * 0.0018));
@@ -383,6 +413,10 @@ const loop = new GameLoop({
       source.sample(dt, input);
       // Headset start: stepping the lead foot forward into the riding stance drops in.
       if (xr.active && physics.state.holding) xr.holdInput(input);
+      // Choosing a line: no drop-in until one is committed (a drop-in attempt is the commit).
+      summit.gateInput(input);
+      if (dropNext && physics.state.holding) input.pop = 1;
+      dropNext = false;
       if (autoPop.cleanAir) autoPop.apply(dt, physics.state, terrain, input);
     }
     physics.step(input, dt);
@@ -402,11 +436,12 @@ const loop = new GameLoop({
     runOver = true;
     runOverAt = performance.now();
     bannerTitle.textContent = tricks.bailText ?? 'Run over';
+    bannerDebrief.textContent = summit.debriefText();
     bannerStats.textContent = `${distanceRidden(riderS, runStartS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`;
     banner.style.transition = 'opacity 0.7s ease';
     banner.style.opacity = '1';
     // In the headset the page can't be seen: the card floats in front of the rider and the view comes back.
-    if (xr.active) { comfort.resume(); xr.showResult(bannerTitle.textContent ?? '', bannerStats.textContent ?? ''); }
+    if (xr.active) { comfort.resume(); xr.showResult(bannerTitle.textContent ?? '', [bannerStats.textContent, summit.debriefText()].filter(Boolean).join('\n')); }
     trailToe.break();
     trailHeel.break();
   },
@@ -673,6 +708,7 @@ function renderFrame(alpha: number): void {
   telemetry.frame(dt);
 
   if (runOver && (autopilotMode || virtualDriverMode) && now - runOverAt > 1500) flow.restart();
+  updateSummit(dt);
   // Back on the board at once: no need to wait for the slide or the card.
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
   padPlay.frame(dt, !xr.active && source === desktop);
@@ -744,3 +780,25 @@ addEventListener('resize', () => {
 
 // Debug handle for automated screenshots / soak checks.
 (window as unknown as { __game: unknown }).__game = { physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+
+/** The summit go/no-go per frame: hover from gaze / mouse / stick, commit, then drop in on the chosen line. */
+function updateSummit(dt: number): void {
+  if (flow.state !== 'hold' || !summit.active) { summit.ui.hide(); return; }
+  const pad = xr.active ? null : findPad();
+  const a = pad?.buttons[0]?.pressed ?? false;
+  const stickX = pad?.axes[0] ?? 0;
+  if (a || Math.abs(stickX) > 0.35) summitPointer.pad = true;
+  const enter = desktop.isDown('Enter');
+  summitPointer.stickX = summitPointer.pad ? stickX : 0;
+  summitPointer.vr = xr.active;
+  summitPointer.commit ||= (a && !padAWas) || (enter && !enterWas);
+  padAWas = a;
+  enterWas = enter;
+  const line = summit.frame(dt, camera, summitPointer);
+  summitPointer.commit = false;
+  if (!line) return;
+  // Onto the chosen line's start, and straight in.
+  placeRider(startS, line.lateral, -1);
+  dropNext = true;
+  if (xr.active) comfort.blink();
+}

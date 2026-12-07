@@ -67,6 +67,16 @@ export class Panel {
     this.tex.needsUpdate = true;
   }
 
+  /** Custom drawing on the framed panel; `key` must change whenever the content does. */
+  paint(key: string, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, border = '#3ff4ff'): void {
+    this.mesh.visible = true;
+    if (key === this.last) return;
+    this.last = key;
+    this.frame(border);
+    draw(this.ctx, this.ctx.canvas.width, this.ctx.canvas.height);
+    this.tex.needsUpdate = true;
+  }
+
   hide(): void {
     this.mesh.visible = false;
   }
