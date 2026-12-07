@@ -5,7 +5,7 @@ import { BAND, ROCKS_PER_ROW, type FeaturePlacer } from '../terrain/FeaturePlace
 import { SUN_DIR } from './Environment';
 import { createSnowMaterial } from './SnowMaterial';
 import { addSnowCap } from './SnowCap';
-import { boulderGeometry, isModelDetail, seracBlockGeometry, spruceGeometry } from './Models';
+import { boulderGeometry, birchGeometry, isModelDetail, seracBlockGeometry, spruceGeometry } from './Models';
 
 export interface TerrainRendererOptions {
   seed: number;
@@ -46,6 +46,8 @@ interface Slot {
   treeMats: Float32Array;
   treeCols: Float32Array;
   treeSL: Float32Array;
+  /** 1 where the tree is a bare birch (drawn by the birch meshes), 0 for a spruce. */
+  treeBirch: Uint8Array;
   treeN: number;
   /** Boulders/outcrops sitting on this tile's rock faces. */
   rockMats: Float32Array;
@@ -79,6 +81,9 @@ export class TerrainRenderer {
   private readonly trees: THREE.InstancedMesh;
   /** Far LOD: trees beyond TREE_NEAR metres draw with a ~50-triangle spruce. */
   private readonly treesFar: THREE.InstancedMesh;
+  /** Bare white mountain birches (the tree powder world): the same tree list, its own model. */
+  private readonly birches: THREE.InstancedMesh;
+  private readonly birchesFar: THREE.InstancedMesh;
   private readonly rocks: THREE.InstancedMesh;
   private readonly rocksFar: THREE.InstancedMesh;
   /** Tumbled serac blocks of an icefall: the same boulder list, drawn as blue glacier ice. */
@@ -199,7 +204,7 @@ export class TerrainRenderer {
       this.group.add(mesh);
       this.slots.push({
         mesh, index: -1, li: 0, pos, uv, piste, color, rock, relief,
-        treeMats: new Float32Array(this.treeCap * 16), treeCols: new Float32Array(this.treeCap * 3), treeSL: new Float32Array(this.treeCap * 2), treeN: 0,
+        treeMats: new Float32Array(this.treeCap * 16), treeCols: new Float32Array(this.treeCap * 3), treeSL: new Float32Array(this.treeCap * 2), treeBirch: new Uint8Array(this.treeCap), treeN: 0,
         rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockIce: new Uint8Array(ROCK_CAP), rockN: 0,
       });
     }
@@ -228,6 +233,18 @@ export class TerrainRenderer {
     this.treesFar.frustumCulled = false;
     this.treesFar.count = 0;
     this.group.add(this.treesFar);
+    // (White bark in the snow's bounce light never goes dark, even against the sun.)
+    const birchMat = addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, emissive: 0x3a3c44, emissiveIntensity: 1 }), 0.55, 'birch');
+    this.birches = new THREE.InstancedMesh(birchGeometry(), birchMat, this.treePool);
+    this.birchesFar = new THREE.InstancedMesh(birchGeometry(5, 'far'), birchMat, this.treePool);
+    for (const m of [this.birches, this.birchesFar]) {
+      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.treePool * 3).fill(1), 3);
+      m.castShadow = m === this.birches && this.shadows;
+      m.frustumCulled = false;
+      m.count = 0;
+      m.visible = false;
+      this.group.add(m);
+    }
     const rockMat = addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, flatShading: true }), 0.3, 'rock', true);
     const rockPool = Math.max(1, ROCK_CAP * count);
     this.rocks = new THREE.InstancedMesh(boulderGeometry(3), rockMat, rockPool);
@@ -536,6 +553,12 @@ export class TerrainRenderer {
             this.m4.compose(this.v, this.q, this.sc).toArray(slot.treeMats, n * 16);
             slot.treeSL[n * 2] = tr.s;
             slot.treeSL[n * 2 + 1] = tr.l;
+            slot.treeBirch[n] = tr.birch ? 1 : 0;
+            if (tr.birch) {
+              const shade = 0.9 + ((h >>> 25) & 31) / 31 * 0.14;
+              slot.treeCols[n * 3] = slot.treeCols[n * 3 + 1] = slot.treeCols[n * 3 + 2] = shade;
+              continue;
+            }
             const shade = 0.86 + ((h >>> 25) & 31) / 31 * 0.24;
             const spruceBlue = ((h & 15) / 15 - 0.5) * 0.07;
             slot.treeCols[n * 3] = shade - spruceBlue;
@@ -554,58 +577,57 @@ export class TerrainRenderer {
     */
   private packTrees(): void {
     this.packAt.copy(this.riderPos);
-    const near = this.trees.instanceMatrix.array as Float32Array;
-    const far = this.treesFar.instanceMatrix.array as Float32Array;
-    const nearCol = this.trees.instanceColor!.array as Float32Array;
-    const farCol = this.treesFar.instanceColor!.array as Float32Array;
     const near2 = isModelDetail() ? TREE_NEAR : TREE_NEAR * 0.6;
     const r2 = this.farLodOnly ? -1 : near2 * near2;
     const hole = this.hole;
     const hasHole = hole !== undefined && hole.y > hole.x;
-    let nn = 0, nf = 0;
+    // Spruces and birches share the tree list; each goes to its own near or far mesh.
+    const meshes = [this.trees, this.treesFar, this.birches, this.birchesFar];
+    const counts = [0, 0, 0, 0];
+    let total = 0;
     for (const s of this.slots) {
       if (s.index < 0 || s.treeN === 0) continue;
       const m = s.treeMats, c = s.treeCols, sl = s.treeSL;
-      for (let i = 0; i < s.treeN && nn + nf < this.treePool; i++) {
+      for (let i = 0; i < s.treeN && total < this.treePool; i++) {
         if (hasHole) {
           const ts = sl[i * 2]!, tl = sl[i * 2 + 1]!;
           if (ts > hole.x && ts < hole.y && tl > hole.z && tl < hole.w) continue;
         }
         const dx = m[i * 16 + 12]! - this.riderPos.x, dz = m[i * 16 + 14]! - this.riderPos.z;
-        if (dx * dx + dz * dz < r2) {
-          near.set(m.subarray(i * 16, i * 16 + 16), nn * 16);
-          nearCol.set(c.subarray(i * 3, i * 3 + 3), nn * 3);
-          nn++;
-        } else {
-          far.set(m.subarray(i * 16, i * 16 + 16), nf * 16);
-          farCol.set(c.subarray(i * 3, i * 3 + 3), nf * 3);
-          nf++;
-        }
+        const j = (s.treeBirch[i] ? 2 : 0) + (dx * dx + dz * dz < r2 ? 0 : 1);
+        const mesh = meshes[j]!, n = counts[j]!++;
+        (mesh.instanceMatrix.array as Float32Array).set(m.subarray(i * 16, i * 16 + 16), n * 16);
+        (mesh.instanceColor!.array as Float32Array).set(c.subarray(i * 3, i * 3 + 3), n * 3);
+        total++;
       }
     }
-    this.trees.count = nn;
-    this.treesFar.count = nf;
-    this.trees.instanceMatrix.needsUpdate = this.trees.instanceColor!.needsUpdate = true;
-    this.treesFar.instanceMatrix.needsUpdate = this.treesFar.instanceColor!.needsUpdate = true;
+    for (let j = 0; j < 4; j++) {
+      const mesh = meshes[j]!;
+      mesh.count = counts[j]!;
+      mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
+    }
+    // (a birch mesh with nothing in it costs no draw call; the spruces keep their own switch)
+    this.birches.visible = this.birches.count > 0 && !this.farLodOnly;
+    this.birchesFar.visible = this.birchesFar.count > 0;
     if (this.rockCap <= 0) return;
     // Granite and glacier ice share the boulder list; each goes to its own near or far mesh.
-    const meshes = [this.rocks, this.rocksFar, this.iceBlocks, this.iceBlocksFar];
-    const counts = [0, 0, 0, 0];
+    const rockMeshes = [this.rocks, this.rocksFar, this.iceBlocks, this.iceBlocksFar];
+    const rockCounts = [0, 0, 0, 0];
     for (const s of this.slots) {
       if (s.index < 0) continue;
       const m = s.rockMats, c = s.rockCols;
       for (let i = 0; i < s.rockN; i++) {
         const dx = m[i * 16 + 12]! - this.riderPos.x, dz = m[i * 16 + 14]! - this.riderPos.z;
         const j = (s.rockIce[i] ? 2 : 0) + (dx * dx + dz * dz < r2 ? 0 : 1);
-        const mesh = meshes[j]!, n = counts[j]!++;
+        const mesh = rockMeshes[j]!, n = rockCounts[j]!++;
         (mesh.instanceMatrix.array as Float32Array).set(m.subarray(i * 16, i * 16 + 16), n * 16);
         (mesh.instanceColor!.array as Float32Array).set(c.subarray(i * 3, i * 3 + 3), n * 3);
       }
     }
     for (let j = 0; j < 4; j++) {
-      const mesh = meshes[j]!;
-      mesh.count = counts[j]!;
-      mesh.visible = this.treeCap > 0 && counts[j]! > 0; // (an empty one costs no draw call)
+      const mesh = rockMeshes[j]!;
+      mesh.count = rockCounts[j]!;
+      mesh.visible = this.treeCap > 0 && rockCounts[j]! > 0; // (an empty one costs no draw call)
       mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
     }
   }

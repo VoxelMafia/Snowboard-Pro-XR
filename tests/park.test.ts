@@ -165,7 +165,7 @@ describe("if you can't see it, you can't hit it", () => {
     for (const riderS of [900, 6000, 9500]) {
       const view = new TerrainRenderer(terrain, fp, { seed: 11, ahead: 6, behind: 1, visualWidth: 380, treesPerChunk: 130 });
       for (let i = 0; i < 40; i++) view.update(riderS, 0);
-      const v = view as unknown as { trees: { count: number }; treesFar: { count: number }; rocks: { count: number }; rocksFar: { count: number }; iceBlocks: { count: number }; iceBlocksFar: { count: number }; tileWidth: number };
+      const v = view as unknown as { trees: { count: number }; treesFar: { count: number }; birches: { count: number }; birchesFar: { count: number }; rocks: { count: number }; rocksFar: { count: number }; iceBlocks: { count: number }; iceBlocksFar: { count: number }; tileWidth: number };
       const c0 = Math.floor(riderS / 32), s0 = (c0 - 1) * 32, s1 = (c0 + 7) * 32;
       const li0 = Math.floor(-190 / v.tileWidth), l0 = li0 * v.tileWidth, l1 = l0 + 3 * v.tileWidth;
       let trees = 0, rocks = 0;
@@ -173,7 +173,7 @@ describe("if you can't see it, you can't hit it", () => {
         for (let k = Math.floor(s0 / 260); k <= Math.floor(s1 / 260); k++) trees += fp.trees(k, b).filter((t) => t.s >= s0 && t.s < s1 && t.l >= l0 && t.l < l1).length;
         for (let c = c0 - 1; c < c0 + 7; c++) rocks += fp.rocks(c, b).filter((r) => r.l >= l0 && r.l < l1).length;
       }
-      expect(v.trees.count + v.treesFar.count).toBe(trees);
+      expect(v.trees.count + v.treesFar.count + v.birches.count + v.birchesFar.count).toBe(trees); // (spruce and birch)
       expect(v.rocks.count + v.rocksFar.count + v.iceBlocks.count + v.iceBlocksFar.count).toBe(rocks); // (granite and glacier ice)
       expect(trees).toBeGreaterThan(0);
     }

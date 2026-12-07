@@ -113,6 +113,8 @@ export interface Tree {
   r: number;
   /** Visual scale. */
   scale: number;
+  /** A bare white mountain birch (the tree powder world) rather than a spruce. */
+  birch?: boolean;
 }
 
 const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -1626,7 +1628,11 @@ export class FeaturePlacer implements RailProvider {
           if (rnd(3) > p) continue;
           if (this.nearFeature(ts, tl, 5) || snags.some((f) => Math.hypot(f.s + 2 - ts, f.l - tl) < 8)) continue;
           const scale = 0.7 + rnd(4) * 0.9;
-          list.push({ s: ts, l: tl, r: 0.35 * scale, scale });
+          // Japanese tree powder is birch wood, bare and white, with a dark spruce here and there.
+          if (tz === 'japan' && rnd(5) < 0.85) {
+            const bs = 0.8 + rnd(4) * 0.6;
+            list.push({ s: ts, l: tl, r: 0.3 * bs, scale: bs, birch: true }); // (its stems spread from one root)
+          } else list.push({ s: ts, l: tl, r: 0.35 * scale, scale });
         }
       }
     }

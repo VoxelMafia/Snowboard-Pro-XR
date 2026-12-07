@@ -125,6 +125,93 @@ export function spruceGeometry(seed = 7, lod: 'near' | 'far' = 'near'): THREE.Bu
 }
 
 /**
+ * A Hokkaido mountain birch (dake-kanba), ~9 m, bare in winter: two or three chalk-white stems
+ * from one root, leaning apart and kinked where they grew round the snow load, banded with
+ * dark lenticels and scars; grey limbs climb steeply into a fine purple-brown twig crown (the snow
+ * cap shader lays snow along their tops). Base at y = 0, like the spruce. Far LOD: one stem and
+ * a few twiggy limbs (it reads as a white trunk across the valley, which is what a birch wood is).
+ */
+export function birchGeometry(seed = 5, lod: 'near' | 'far' = 'near'): THREE.BufferGeometry {
+  const rng = new Rng(seed);
+  const far = lod === 'far';
+  const stems = far ? 1 : modelDetail ? 3 : 2;
+  const sides = far ? 4 : modelDetail ? 7 : 5;
+  const limbsPerStem = far ? 4 : modelDetail ? 7 : 5;
+  const twigsPerLimb = far ? 1 : modelDetail ? 4 : 2;
+  const white = new THREE.Color(0xeeebe3), cream = new THREE.Color(0xd9d2c4), mark = new THREE.Color(0x2c2622);
+  const limbGrey = new THREE.Color(0x8c8178), twig = new THREE.Color(0x5a3f38);
+  const parts: THREE.BufferGeometry[] = [];
+  const up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
+  /** A tapered rod from a to b, coloured by `shade(t along 0..1, angle round it)`. */
+  const rod = (a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, n: number, segs: number, shade: (t: number, ang: number, c: THREE.Color) => void) => {
+    const len = a.distanceTo(b);
+    const g = new THREE.CylinderGeometry(r1, r0, len, n, segs, true).toNonIndexed();
+    const p = g.getAttribute('position');
+    const col = new Float32Array(p.count * 3), c = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      shade(p.getY(i) / len + 0.5, Math.atan2(p.getZ(i), p.getX(i)), c);
+      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.deleteAttribute('uv');
+    g.deleteAttribute('normal');
+    g.translate(0, len / 2, 0);
+    q.setFromUnitVectors(up, dir.subVectors(b, a).normalize());
+    g.applyMatrix4(m.compose(a, q, one));
+    parts.push(g);
+  };
+  const lean0 = rng.next() * Math.PI * 2;
+  for (let si = 0; si < stems; si++) {
+    // Stems fan out from one root; each kinks once, part way up.
+    const az = lean0 + (si / stems) * Math.PI * 2 + (rng.next() - 0.5) * 0.8;
+    const lean = (far ? 0.05 : 0.08 + rng.next() * 0.16) * (si === 0 ? 0.6 : 1);
+    const h = (si === 0 ? 9 : 6.8 + rng.next() * 1.8);
+    const r0 = (si === 0 ? 0.17 : 0.12) * (0.9 + rng.next() * 0.2);
+    const base = new THREE.Vector3(Math.cos(az) * 0.12 * (si > 0 ? 1 : 0), 0, Math.sin(az) * 0.12 * (si > 0 ? 1 : 0));
+    const kinkAt = 0.35 + rng.next() * 0.2;
+    const kink = base.clone().add(new THREE.Vector3(Math.cos(az) * lean * h * kinkAt * 1.3, h * kinkAt, Math.sin(az) * lean * h * kinkAt * 1.3));
+    const top = kink.clone().add(new THREE.Vector3(Math.cos(az + 0.6) * lean * h * 0.5, h * (1 - kinkAt), Math.sin(az + 0.6) * lean * h * 0.5));
+    // Chalk-white bark, creamier low down, with dark horizontal lenticel bands and branch scars.
+    const bandSeed = rng.next() * 1000;
+    const bark = (y0: number, y1: number) => (t: number, ang: number, c: THREE.Color) => {
+      const y = y0 + (y1 - y0) * t;
+      c.copy(cream).lerp(white, Math.min(1, y / 3));
+      const band = Math.sin(y * 9.3 + bandSeed) * Math.sin(y * 3.1 + bandSeed * 0.7);
+      const patch = Math.sin(ang * 2 + y * 1.7 + bandSeed);
+      if (band > 0.55 && patch > -0.2) c.lerp(mark, 0.75);
+      else if (y < 0.6) c.lerp(mark, 0.35 * (1 - y / 0.6)); // (the old rough bark at the foot)
+    };
+    const segs = far ? 2 : modelDetail ? 10 : 6;
+    const rk = r0 * (1 - kinkAt * 0.7);
+    rod(base, kink, r0, rk, sides, Math.max(1, Math.round(segs * kinkAt)), bark(0, kink.y));
+    rod(kink, top, rk, 0.03, sides, Math.max(1, Math.round(segs * (1 - kinkAt))), bark(kink.y, top.y));
+    // Limbs climb steeply out of the upper two thirds, longest in the middle of the crown.
+    const ls = new THREE.Vector3(), le = new THREE.Vector3(), tw = new THREE.Vector3(), mid = new THREE.Vector3();
+    for (let li = 0; li < limbsPerStem; li++) {
+      const f = 0.35 + (li / Math.max(1, limbsPerStem - 1)) * 0.58;
+      const onUpper = f > kinkAt;
+      if (onUpper) ls.lerpVectors(kink, top, (f - kinkAt) / (1 - kinkAt));
+      else ls.lerpVectors(base, kink, f / kinkAt);
+      const la = az + li * 2.4 + rng.next() * 0.8;
+      const rise = 0.55 + rng.next() * 0.45; // 30-55 degrees above the horizontal
+      const reach = (1.1 + 1.9 * Math.sin(Math.PI * Math.min(1, f + 0.1))) * (0.8 + rng.next() * 0.4);
+      le.set(ls.x + Math.cos(la) * reach, ls.y + reach * rise, ls.z + Math.sin(la) * reach);
+      const lr = r0 * (0.32 - f * 0.12);
+      rod(ls, le, lr, lr * 0.3, far ? 3 : 4, 1, (t, _a, c) => c.copy(limbGrey).lerp(twig, t));
+      // A fan of fine twigs from the limb's tip and from half way along it: the crown's haze.
+      for (let ti = 0; ti < twigsPerLimb; ti++) {
+        const from = ti < 2 ? le : mid.lerpVectors(ls, le, 0.55);
+        const ta = la + (ti % 2 === 0 ? 0.7 : -0.7) + (rng.next() - 0.5) * 0.5;
+        const tl = (ti < 2 ? 0.9 : 0.7) + rng.next() * 0.8;
+        tw.set(from.x + Math.cos(ta) * tl, from.y + tl * (0.5 + rng.next() * 0.6), from.z + Math.sin(ta) * tl);
+        rod(from, tw, lr * (ti < 2 ? 0.3 : 0.45), 0.006, 3, 1, (_t, _a, c) => c.copy(twig));
+      }
+    }
+  }
+  return merge(parts);
+}
+
+/**
  * A tumbled serac block of glacier ice: ice breaks along the glacier's layering into rough
  * cuboids, so the shape is a box sliced flat on every side with a corner or two snapped off,
  * not a rounded boulder. Same footprint and height as boulderGeometry (it shares its sizing and

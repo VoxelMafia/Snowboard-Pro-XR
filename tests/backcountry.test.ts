@@ -238,6 +238,37 @@ describe('the whole mountain is backcountry', () => {
     expect(worst, 'boulder + ice triangles at the busiest point').toBeLessThan(QUEST.maxTriangles * 0.05);
   }, 120000);
 
+  it('Japanese tree powder is a bare white birch wood: solid trunks, every one drawn, lighter than a spruce on Quest', async () => {
+    const at = new Float64Array(2);
+    let kj = 0;
+    for (let k = 6; k < 60 && !kj; k++) if (fp.freeZone(k, 0) === 'japan') kj = k;
+    expect(kj).toBeGreaterThan(0);
+    const wood = fp.trees(kj, 0), birches = wood.filter((t) => t.birch);
+    expect(birches.length).toBeGreaterThan(wood.length * 0.7); // (a dark spruce here and there)
+    expect(birches.length).toBeLessThan(wood.length);
+    for (const t of birches.slice(0, 20)) {
+      spline.toWorldXZ(t.s, t.l, at);
+      expect(fp.obstacleAt(at[0]!, at[1]!, 0.3, terrain.heightLocal(t.s, t.l) + 1.5)).toBe('tree');
+    }
+    // Other worlds keep their spruces.
+    for (let k = 6; k < 40; k++) if (fp.freeZone(k, 0) !== 'japan') for (const t of fp.trees(k, 0)) expect(t.birch).toBeFalsy();
+    const ctx: unknown = new Proxy({}, { get: () => () => ({ data: new Uint8ClampedArray(256 * 256 * 4) }), set: () => true });
+    (globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
+    const { TerrainRenderer } = await import('../src/render/TerrainRenderer');
+    const { birchGeometry, setModelDetail, spruceGeometry } = await import('../src/render/Models');
+    const view = new TerrainRenderer(terrain, fp, { seed: 11, ahead: 6, behind: 1, visualWidth: 380, treesPerChunk: 130 });
+    const riderS = kj * 260 + 100;
+    for (let i = 0; i < 40; i++) view.update(riderS, 0);
+    const v = view as unknown as Record<'birches' | 'birchesFar' | 'trees' | 'treesFar', { count: number }>;
+    expect(v.birches.count + v.birchesFar.count).toBeGreaterThan(0);
+    // On Quest a birch costs fewer triangles than the spruce it replaces, near and far.
+    setModelDetail(false);
+    const tri = (g: { getAttribute(n: string): { count: number }; index: { count: number } | null }) => (g.index?.count ?? g.getAttribute('position').count) / 3;
+    expect(tri(birchGeometry())).toBeLessThan(tri(spruceGeometry()));
+    expect(tri(birchGeometry(5, 'far'))).toBeLessThan(tri(spruceGeometry(7, 'far')));
+    setModelDetail(true);
+  }, 60000);
+
   it('the shredverse: booters, kickers, a hip, a pond skim and a wall-ride corridor of snow walls you really ride', () => {
     let ks = 0;
     for (let k = 6; k < 60 && !ks; k++) if (fp.freeZone(k, -1) === 'shredverse') ks = k;

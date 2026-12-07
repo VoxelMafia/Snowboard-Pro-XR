@@ -17,6 +17,8 @@ const SNOW = 0xf2f5fa, SKID = 0x262a31, DECK = 0xe9eef2, SKIRT = 0x1d3550, STRIP
 const BARK = 0x66503d, HEARTWOOD = 0xc4a47a, ROOT = 0x35271c;
 /** Sun-bleached deadwood, silver-grey, a little warmer where the bark has gone. */
 const DEADWOOD = 0xb3aa9c, DEADWOOD_DARK = 0x857c70;
+/** A dead birch keeps its bark: chalk white, banded with dark lenticels. */
+const BIRCH_WHITE = new THREE.Color(0xe8e4da), BIRCH_MARK = new THREE.Color(0x2e2823);
 
 /**
  * Park rails and boxes built like real terrain-park features: a round-bar rail on vertical posts
@@ -147,10 +149,19 @@ export class RailRenderer {
     const len = d.length(), dir = d.clone().normalize();
     const seg = this.detail ? 9 : 6;
     const parts: THREE.BufferGeometry[] = [];
-    const trunk = new THREE.CylinderGeometry(0.09, 0.32, len, seg, 3, false)
-      .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(this.up, dir))
-      .translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
-    parts.push(paint(trunk.toNonIndexed(), DEADWOOD));
+    // The snag is a dead birch (the tree powder world is birch wood): white bark in dark bands.
+    const trunk = new THREE.CylinderGeometry(0.09, 0.32, len, seg, this.detail ? 12 : 7, false).toNonIndexed();
+    const tp = trunk.getAttribute('position'), tc = new Float32Array(tp.count * 3), c = new THREE.Color();
+    for (let i = 0; i < tp.count; i++) {
+      const y = tp.getY(i) + len / 2, ang = Math.atan2(tp.getZ(i), tp.getX(i));
+      c.copy(BIRCH_WHITE);
+      if (Math.sin(y * 8.7) * Math.sin(y * 2.9 + 1.3) > 0.5 && Math.sin(ang * 2 + y) > -0.3) c.lerp(BIRCH_MARK, 0.75);
+      tc.set([c.r, c.g, c.b], i * 3);
+    }
+    trunk.setAttribute('color', new THREE.BufferAttribute(tc, 3));
+    trunk.deleteAttribute('normal');
+    trunk.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(this.up, dir)).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    parts.push(trunk);
     // Snow lying along the top of the lean, and drifted round the foot.
     parts.push(paint(this.rod(a.clone().lerp(b, 0.12).add(new THREE.Vector3(0, 0.16, 0)), a.clone().lerp(b, 0.62).add(new THREE.Vector3(0, 0.1, 0)), 0.1, 5), SNOW));
     parts.push(paint(new THREE.SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.1, 0.6, 1.1).translate(a.x, a.y + 0.35, a.z).toNonIndexed(), SNOW));
