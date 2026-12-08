@@ -36,6 +36,8 @@ export class SummitDecision {
   guide: SummitGuide | null = null;
   /** Result of the last committed run, for the result card. */
   last: Debrief | null = null;
+  /** The line committed to this run (null before the call, or with the guide off). */
+  chosen: Line | null = null;
   private readonly bearings: number[] = [];
   private fallYaw = 0;
   /** The pad's pointer yaw over the lines. */
@@ -59,6 +61,7 @@ export class SummitDecision {
     this.lines = chooseLines(this.world, this.snowpack, s0, lateral, band, this.seed);
     this.guide = new SummitGuide(this.lines.length);
     this.last = null;
+    this.chosen = null;
     this.armed = false;
     this.heldWas = true;
     this.shown = false;
@@ -121,6 +124,7 @@ export class SummitDecision {
       this.ui.hide();
       const line = this.lines[chosen]!;
       this.last = debrief(line, this.lines);
+      this.chosen = line;
       return line;
     }
     this.shown = true;

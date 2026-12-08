@@ -1,7 +1,7 @@
 export type RunEndReason = 'crash' | 'edgeCatch' | 'bail' | 'quit';
 
 export type LandingGrade = 'stomp' | 'sketchy' | 'bail';
-export type BailReason = 'edgeCatch' | 'impact' | 'underRotated' | 'overFlipped' | 'grabbing' | 'railBalance' | 'balance' | 'caseKnuckle' | 'tree' | 'rock' | 'obstacle' | 'sink';
+export type BailReason = 'edgeCatch' | 'impact' | 'underRotated' | 'overFlipped' | 'grabbing' | 'railBalance' | 'balance' | 'caseKnuckle' | 'tree' | 'rock' | 'obstacle' | 'sink' | 'avalanche';
 
 export type GrabKind = 'Indy' | 'Mute' | 'Method' | 'Melon' | 'Stalefish' | 'Japan' | 'Crail' | 'Roast beef' | 'Nose grab' | 'Tail grab';
 
@@ -47,6 +47,10 @@ export interface GameEvents {
   runEnd: { reason: RunEndReason; time: number };
   /** The rider released the start edge-hold and rolled in; switch = tail leading. */
   dropIn: { switchStance: boolean; time: number };
+  /** Avalanche: the snowpack collapsed under the rider (the low thump; sound hooks in here). */
+  whumpf: { strength: number };
+  /** Avalanche: the slab broke loose above the rider. */
+  slabRelease: { width: number };
 }
 
 type Handler<T> = (payload: T) => void;

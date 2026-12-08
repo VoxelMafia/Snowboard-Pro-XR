@@ -44,6 +44,10 @@ import { distanceRidden, RunFlow } from './flow/RunFlow';
 import { XRMode } from './vr/XRMode';
 import { SummitDecision } from './avalanche/SummitDecision';
 import { AvalancheUi } from './avalanche/AvalancheUi';
+import { SlabRelease, SwimMeter } from './avalanche/SlabRelease';
+import { AvalancheFx } from './avalanche/AvalancheFx';
+import { lineAt } from './avalanche/LineChoice';
+import { makeSnowpack } from './avalanche/Snowpack';
 import { freeZoneOf } from './terrain/FreerideDesigner';
 import { findPad } from './input/GamepadInput';
 
@@ -428,19 +432,20 @@ const loop = new GameLoop({
     flowSignals.settled = k.settled;
     flowSignals.crashTime = k.time;
     flowSignals.holding = physics.state.holding;
-    flow.update(dt, flowSignals);
+    // Caught in a slide: the run waits for the swim (on top, ride on; buried, the fall plays out).
+    if (!slide.swimming) flow.update(dt, flowSignals);
   },
   render: (a) => renderFrame(a),
   onRunEnd: () => {
     runOver = true;
     runOverAt = performance.now();
     bannerTitle.textContent = tricks.bailText ?? 'Run over';
-    bannerDebrief.textContent = summit.debriefText();
+    bannerDebrief.textContent = avyDebrief();
     bannerStats.textContent = `${distanceRidden(riderS, runStartS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`;
     banner.style.transition = 'opacity 0.7s ease';
     banner.style.opacity = '1';
     // In the headset the page can't be seen: the card floats in front of the rider and the view comes back.
-    if (xr.active) { comfort.resume(); xr.showResult(bannerTitle.textContent ?? '', [bannerStats.textContent, summit.debriefText()].filter(Boolean).join('\n')); }
+    if (xr.active) { comfort.resume(); xr.showResult(bannerTitle.textContent ?? '', [bannerStats.textContent, avyDebrief()].filter(Boolean).join('\n')); }
     trailToe.break();
     trailHeel.break();
   },
@@ -708,6 +713,7 @@ function renderFrame(alpha: number): void {
 
   if (runOver && (autopilotMode || virtualDriverMode) && now - runOverAt > 1500) flow.restart();
   updateSummit(dt);
+  updateSlide(dt);
   // Back on the board at once: no need to wait for the slide or the card.
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
   padPlay.frame(dt, !xr.active && source === desktop);
@@ -799,3 +805,66 @@ function updateSummit(dt: number): void {
   dropNext = true;
   if (xr.active) comfort.blink();
 }
+
+// --- Avalanche stage 2: the slab the rider can trigger, the chase and the swim ------------------
+const slide = new SlabRelease();
+const swim = new SwimMeter();
+const slopeWorld = {
+  toWorldXZ: (a: number, l: number, out: Float64Array) => spline.toWorldXZ(a, l, out),
+  ground: terrain,
+  zoneAt: (a: number, l: number) => freeZoneOf(features, Math.floor(a / features.sectionLength), features.bandOf(l)),
+};
+const avyFx = new AvalancheFx(slopeWorld, quality.name === 'desktop' ? 260 : 110);
+scene.add(avyFx.group);
+/** ?slide=1: a slab breaks ~25 m after every drop-in (testing and screenshots). */
+const forceSlide = params.get('slide') === '1';
+const evWhumpf = { strength: 1 };
+const evSlab = { width: 0 };
+/** At the drop-in (the flow entering 'run'): will this line slide today? */
+let slideFlowWas = '';
+function armSlide(): void {
+  const line = summit.chosen;
+  if (!line && !forceSlide) { slide.reset(); return; }
+  const sp = summit.snowpack ?? makeSnowpack(seed, 0);
+  slide.arm(line ?? lineAt(slopeWorld, sp, riderS, riderL), sp, seed, riderS, forceSlide);
+}
+
+/** Result card text: the go/no-go call and, if the slope went, what happened in the slide. */
+function avyDebrief(): string {
+  const d = slide.debrief();
+  return [summit.debriefText(), d ? `${d.text} Lesson: ${d.concept}.` : ''].filter(Boolean).join('\n');
+}
+
+/** Rumble on the pad and pulse the headset controllers together. */
+function avyBuzz(strength: number, seconds: number): void {
+  if (xr.active) hapticPulse(renderer.xr.getSession(), strength, seconds * 1000);
+  else padPlay.pulse(strength * 0.7, strength, seconds);
+}
+
+function updateSlide(dt: number): void {
+  if (flow.state === 'hold' && slide.phase !== 'none') slide.reset();
+  if (flow.state === 'run' && slideFlowWas !== 'run') armSlide();
+  slideFlowWas = flow.state;
+  if (slide.phase === 'none') { avyFx.update(dt, slide, origin, spray); return; }
+  let effort = 0;
+  if (slide.swimming) {
+    if (xr.active) effort = swim.hands(dt, xr.input.body.left, xr.input.body.right);
+    else if (summitPointer.pad) effort = swim.stick(dt, findPad()?.axes[0] ?? 0);
+    else effort = swim.keys(dt, desktop.isDown('KeyA') || desktop.isDown('ArrowLeft') ? -1 : desktop.isDown('KeyD') || desktop.isDown('ArrowRight') ? 1 : 0);
+  }
+  slide.update(dt, riderS, riderL, effort);
+  if (slide.whumpf) { bus.emit('whumpf', evWhumpf); avyBuzz(0.9, 0.35); }
+  if (slide.released) { evSlab.width = slide.halfWidth * 2; bus.emit('slabRelease', evSlab); avyBuzz(1, 0.6); }
+  if (slide.phase === 'sliding' && slide.gap < 25) avyBuzz(Math.max(0.2, 1 - slide.gap / 25) * 0.6, 0.1);
+  if (slide.caught) { swim.reset(); physics.knockDown('avalanche'); }
+  if (slide.swimming) avyBuzz(0.3 + 0.5 * slide.depth, 0.1);
+  if (slide.out && slide.phase === 'surfaced') {
+    // On top: back on the board where the debris let go, rolling down the fall line.
+    const p = physics.state.position, h = spline.heading(riderS);
+    physics.reset(p.x, p.z, Math.sin(h), -Math.cos(h), 6);
+    tricks.bailText = null;
+    if (xr.active) comfort.resume();
+  }
+  avyFx.update(dt, slide, origin, spray);
+}
+if (params.has('debug') || forceSlide) (window as unknown as { __avy: unknown }).__avy = { slide, avyFx, swim };

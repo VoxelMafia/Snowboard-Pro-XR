@@ -24,6 +24,7 @@ const BAIL_TEXT: Record<BailReason, string> = {
   rock: 'Hit a rock',
   obstacle: 'Hit an obstacle',
   sink: 'Sank in the water',
+  avalanche: 'Buried by the avalanche',
 };
 
 /**

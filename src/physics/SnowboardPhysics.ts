@@ -1296,6 +1296,11 @@ export class SnowboardPhysics {
     if (next < 0.3) { k.settled = true; s.velocity.set(0, 0, 0); k.slideSpeed = 0; }
   }
 
+  /** Knocked off the board by something outside the rider (an avalanche): the normal fall plays out. */
+  knockDown(reason: BailReason): void {
+    if (!this.state.crashed) this.bail(reason);
+  }
+
   private bail(reason: BailReason): void {
     const s = this.state;
     // Which way the body is thrown, in the board frame: along its travel, or over the side it tipped to.

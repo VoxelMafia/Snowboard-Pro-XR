@@ -133,3 +133,9 @@ export function debrief(chosen: Line, offered: readonly Line[]): Debrief {
   }
   return { call: 'wrong', headline: `Wrong call: ${chosen.name} was a NO-GO today`, concept, lesson: LESSONS[concept] };
 }
+
+/** A line measured where the rider stands (when no summit call was made, e.g. ?slide=1 with tooling). */
+export function lineAt(world: SlopeWorld, sp: Snowpack, s: number, lateral: number): Line {
+  const profile = surveySlope(world, s, lateral);
+  return { name: 'This slope', lateral, profile, hazard: rateSlope(sp, profile) };
+}
