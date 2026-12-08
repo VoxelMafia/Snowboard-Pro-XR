@@ -212,6 +212,42 @@ export function birchGeometry(seed = 5, lod: 'near' | 'far' = 'near'): THREE.Buf
 }
 
 /**
+ * A cut stump in an old burn, capped with a mushroom of snow: a charred, weathered trunk 1 unit
+ * tall (base buried to -0.3) under a rounded snow cap that overhangs it, top at 1. Scaled by the
+ * stump's height in y, its girth in x/z. The cap's top is a rail (FeaturePlacer: `stump`).
+ */
+export function stumpGeometry(lod: 'near' | 'far' = 'near'): THREE.BufferGeometry {
+  const far = lod === 'far';
+  const n = far ? 5 : modelDetail ? 9 : 7;
+  const trunk = new THREE.CylinderGeometry(0.3, 0.36, 1.15, n, far ? 1 : 3, true).translate(0, 0.27, 0).toNonIndexed();
+  const tp = trunk.getAttribute('position'), tc = new Float32Array(tp.count * 3);
+  const wood = new THREE.Color(0x6b5442), char = new THREE.Color(0x231c17), c = new THREE.Color();
+  for (let i = 0; i < tp.count; i++) {
+    // Burnt black low down and in streaks, silvered wood above.
+    const y = tp.getY(i), ang = Math.atan2(tp.getZ(i), tp.getX(i));
+    c.copy(wood).lerp(char, Math.min(1, Math.max(0, 0.7 - y * 0.6 + 0.35 * Math.sin(ang * 3 + y * 4))));
+    tc.set([c.r, c.g, c.b], i * 3);
+  }
+  trunk.setAttribute('color', new THREE.BufferAttribute(tc, 3));
+  trunk.deleteAttribute('uv');
+  trunk.deleteAttribute('normal');
+  // The cap: a dome of snow wider than the trunk, its underside sagging round the cut.
+  const cap = new THREE.SphereGeometry(1, far ? 6 : modelDetail ? 12 : 9, far ? 3 : 5);
+  const cp = cap.getAttribute('position');
+  for (let i = 0; i < cp.count; i++) {
+    const y = cp.getY(i);
+    const r = Math.hypot(cp.getX(i), cp.getZ(i));
+    // (a puffy marshmallow, the top two fifths of the stump's height, rounded over the cut)
+    cp.setXYZ(i, cp.getX(i) * 0.8, y > 0 ? 0.7 + y * 0.3 : 0.7 + y * 0.12 - (1 - r) * 0.02, cp.getZ(i) * 0.8);
+  }
+  // White on top, the blue of shaded snow under the rim where it overhangs the cut.
+  const snowCap = paint(cap, SNOW);
+  const sp = snowCap.getAttribute('position'), sc = snowCap.getAttribute('color');
+  for (let i = 0; i < sp.count; i++) if (sp.getY(i) < 0.7) sc.setXYZ(i, SNOW_SHADE.r, SNOW_SHADE.g, SNOW_SHADE.b);
+  return merge([trunk, snowCap]);
+}
+
+/**
  * A tumbled serac block of glacier ice: ice breaks along the glacier's layering into rough
  * cuboids, so the shape is a box sliced flat on every side with a corner or two snapped off,
  * not a rounded boulder. Same footprint and height as boulderGeometry (it shares its sizing and

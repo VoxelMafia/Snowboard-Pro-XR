@@ -347,6 +347,63 @@ describe('the whole mountain is backcountry', () => {
     }
   }, 60000);
 
+  it('burn stumps between the course lines: ollie onto the snow cap and stall, ride into the trunk and crash, every one drawn', async () => {
+    const { fp, spline, terrain } = world(1337); // (its own mountain: no caches or hints left by other tests)
+    let kc = 0;
+    for (let k = 3; k < 60 && !kc; k++) if (fp.freeZone(k, -1) === 'course') kc = k;
+    expect(kc).toBeGreaterThan(0);
+    const stumps = fp.section(kc, -1).filter((f) => f.stump);
+    expect(stumps.length).toBeGreaterThanOrEqual(8);
+    const bus = new EventBus();
+    let locks = 0, crashes = 0, knocks = 0;
+    bus.on('railLock', () => locks++);
+    bus.on('stumble', () => knocks++);
+    bus.on('bail', () => knocks++);
+    const physics = new SnowboardPhysics(terrain, undefined, bus, fp, fp);
+    const w = new Float64Array(2);
+    let stalled = 0, hit = 0;
+    for (const f of stumps) {
+      expect(f.kind).toBe('rail');
+      expect(f.natural).toBe(true);
+      // A stump stands in the open, never in a line's takeoff or landing.
+      for (const o of fp.section(kc, -1)) {
+        if (o === f || o.kind === 'glade' || o.stump) continue;
+        const inside = f.s + f.length > o.s - 4 && f.s < o.s + o.length + 4 && Math.abs(f.lateral - o.lateral) < o.width / 2 + 3;
+        expect(inside, `stump at ${f.s.toFixed(0)},${f.lateral.toFixed(0)} in a ${o.kind}`).toBe(false);
+      }
+      const r = fp.railFor(f)!;
+      // Ollie onto the cap, travelling down the fall line.
+      let before = locks;
+      spline.toWorldXZ(f.s - 0.6, f.lateral, w);
+      physics.reset(w[0]!, w[1]!, r.dir.x, r.dir.z, 5);
+      physics.state.position.y = r.a.y + 0.25;
+      physics.state.grounded = false;
+      const input = createInput();
+      for (let i = 0; i < 60 && !physics.state.crashed; i++) physics.step(input, 1 / 120);
+      if (locks > before) stalled++;
+      // Ride straight into the trunk on the snow: a crash. (Its cap, above, is clear to fly over.)
+      spline.toWorldXZ(f.s + 0.8, f.lateral, w);
+      const ground = terrain.heightLocal(f.s + 0.8, f.lateral);
+      expect(fp.obstacleAt(w[0]!, w[1]!, 0.3, ground + 0.5)).toBe('rock');
+      expect(fp.obstacleAt(w[0]!, w[1]!, 0.3, ground + f.stump! + 0.6)).toBeNull();
+      // (Square on, the run ends; clip it with a shoulder and you stumble.)
+      const k0 = knocks;
+      spline.toWorldXZ(f.s - 2.5, f.lateral, w);
+      physics.reset(w[0]!, w[1]!, r.dir.x, r.dir.z, 6);
+      for (let i = 0; i < 120 && !physics.state.crashed; i++) physics.step(input, 1 / 120);
+      if (knocks > k0) hit++;
+      if (physics.state.crashed) crashes++;
+    }
+    expect(stalled).toBeGreaterThanOrEqual(stumps.length * 0.75);
+    expect(hit).toBeGreaterThanOrEqual(stumps.length * 0.75); // (the rest slide past on the cross slope)
+    expect(crashes).toBeGreaterThan(0);
+    // Drawn: each stump's trunk is in the boulder list the renderer draws.
+    for (const f of stumps) {
+      const c = Math.floor(f.s / 32);
+      expect(fp.rocks(c, -1).some((r) => r.stump && Math.abs(r.l - f.lateral) < 0.01)).toBe(true);
+    }
+  }, 60000);
+
   it('fallen trees ride like rails: the board locks onto the trunk and slides it', () => {
     let kj = 0;
     for (let k = 1; k < 60 && !kj; k++) if (fp.freeZone(k, -1) === 'japan') kj = k;

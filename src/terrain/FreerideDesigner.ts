@@ -211,6 +211,15 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
     f.length = f.inRun + f.deck + f.landing;
     return f;
   };
+  /**
+   * A cut stump under a mushroom of snow, H metres to the top of its cap: a short rail along the
+   * fall line across the cap, so an ollie onto it stalls there; its trunk is solid below.
+   */
+  const stump = (u: number, l: number, H: number): Feature => {
+    const f = mk('rail', u, l);
+    f.length = 1.6; f.width = 1.8; f.topStart = f.topEnd = H; f.stump = H;
+    return f;
+  };
   /** A wind-built snow wall beside the line, steep enough to wall-ride (side: which way it rises). */
   const wall = (u: number, l: number, side: number, H: number): Feature => {
     const f = mk('quarter', u, l + side * 8);
@@ -294,6 +303,16 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
             pillows(132, l, 9, 1.8 * big, 14);
             kicker(190, l, 1.8 * pop);
             break;
+        }
+      }
+      // Between the outer lines an old burn's stumps stand capped in snow: ollie, stall and drop
+      // off them (the central fall line stays open). Laid after the lines, so those keep their ids.
+      for (const m of [-51, 51]) {
+        for (let i = 0; i < 7; i++) {
+          const j = (m + 60) * 7 + i;
+          const u = 22 + i * 33 + (rnd(j) - 0.5) * 14, l = bc + m + (rnd(j + 40) - 0.5) * 12;
+          if (Math.abs(l - fp.corridorCenter(s0 + u, b)) < fp.corridorHalf(s0 + u) + 6) continue;
+          stump(u, l, 0.9 + rnd(j + 80) * 0.9);
         }
       }
       break;

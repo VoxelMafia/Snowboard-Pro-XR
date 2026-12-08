@@ -5,7 +5,7 @@ import { BAND, ROCKS_PER_ROW, type FeaturePlacer } from '../terrain/FeaturePlace
 import { SUN_DIR } from './Environment';
 import { createSnowMaterial } from './SnowMaterial';
 import { addSnowCap } from './SnowCap';
-import { boulderGeometry, birchGeometry, isModelDetail, seracBlockGeometry, spruceGeometry } from './Models';
+import { birchGeometry, boulderGeometry, isModelDetail, seracBlockGeometry, spruceGeometry, stumpGeometry } from './Models';
 
 export interface TerrainRendererOptions {
   seed: number;
@@ -52,8 +52,8 @@ interface Slot {
   /** Boulders/outcrops sitting on this tile's rock faces. */
   rockMats: Float32Array;
   rockCols: Float32Array;
-  /** 1 where the block is glacier ice (drawn by the ice meshes), 0 for granite. */
-  rockIce: Uint8Array;
+  /** What each boulder slot holds: 0 granite, 1 glacier ice, 2 a snow-capped stump (each its own meshes). */
+  rockKind: Uint8Array;
   rockN: number;
   pos: Float32Array;
   uv: Float32Array;
@@ -89,6 +89,9 @@ export class TerrainRenderer {
   /** Tumbled serac blocks of an icefall: the same boulder list, drawn as blue glacier ice. */
   private readonly iceBlocks: THREE.InstancedMesh;
   private readonly iceBlocksFar: THREE.InstancedMesh;
+  /** Snow-capped burn stumps (the course world): drawn from the same list, so every one you can hit shows. */
+  private readonly stumps: THREE.InstancedMesh;
+  private readonly stumpsFar: THREE.InstancedMesh;
   private readonly packAt = new THREE.Vector3(Infinity, 0, 0);
   private readonly riderPos = new THREE.Vector3();
   private readonly ahead: number;
@@ -205,7 +208,7 @@ export class TerrainRenderer {
       this.slots.push({
         mesh, index: -1, li: 0, pos, uv, piste, color, rock, relief,
         treeMats: new Float32Array(this.treeCap * 16), treeCols: new Float32Array(this.treeCap * 3), treeSL: new Float32Array(this.treeCap * 2), treeBirch: new Uint8Array(this.treeCap), treeN: 0,
-        rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockIce: new Uint8Array(ROCK_CAP), rockN: 0,
+        rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockKind: new Uint8Array(ROCK_CAP), rockN: 0,
       });
     }
 
@@ -257,9 +260,12 @@ export class TerrainRenderer {
     );
     this.iceBlocks = new THREE.InstancedMesh(seracBlockGeometry(11), iceMat, rockPool);
     this.iceBlocksFar = new THREE.InstancedMesh(seracBlockGeometry(11, 'far'), iceMat, rockPool);
-    for (const m of [this.rocks, this.rocksFar, this.iceBlocks, this.iceBlocksFar]) {
+    const stumpMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+    this.stumps = new THREE.InstancedMesh(stumpGeometry(), stumpMat, rockPool);
+    this.stumpsFar = new THREE.InstancedMesh(stumpGeometry('far'), stumpMat, rockPool);
+    for (const m of [this.rocks, this.rocksFar, this.iceBlocks, this.iceBlocksFar, this.stumps, this.stumpsFar]) {
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(rockPool * 3).fill(1), 3);
-      m.castShadow = (m === this.rocks || m === this.iceBlocks) && this.shadows;
+      m.castShadow = (m === this.rocks || m === this.iceBlocks || m === this.stumps) && this.shadows;
       m.receiveShadow = true;
       m.frustumCulled = false;
       m.count = 0;
@@ -488,6 +494,18 @@ export class TerrainRenderer {
           if (r.s < s0 || r.s >= s1 || r.l < l0 || r.l >= l1) continue;
           const h = hash2(this.seed ^ 0x51c3, Math.round(r.s * 10) * 4099 + Math.round(r.l * 10));
           this.gen.spline.toWorldXZ(r.s, r.l, this.w);
+          if (r.stump) {
+            // Stood upright on the snow, as tall as the feature says, a little thicker or thinner.
+            this.v.set(this.w[0]! - this.origin.x, this.visualHeight(r.s, r.l) - this.origin.y - this.yBias, this.w[1]! - this.origin.z);
+            this.q.setFromEuler(this.eul.set(0, r.yaw, 0));
+            const girth = 1.3 + ((h >>> 8) & 31) / 31 * 0.35;
+            this.sc.set(girth, r.scale, girth);
+            const n = slot.rockN++;
+            this.m4.compose(this.v, this.q, this.sc).toArray(slot.rockMats, n * 16);
+            slot.rockKind[n] = 2;
+            slot.rockCols[n * 3] = slot.rockCols[n * 3 + 1] = slot.rockCols[n * 3 + 2] = 0.94 + ((h >>> 16) & 15) / 15 * 0.08;
+            continue;
+          }
           // Bedded in the snow: on a steep face the downhill side of a boulder set at the surface
           // hangs in the air, so it sinks by half the drop of the ground across its own width.
           const hr = this.visualHeight(r.s, r.l);
@@ -502,7 +520,7 @@ export class TerrainRenderer {
           this.sc.set(r.sx, r.sy, r.scale);
           const n = slot.rockN++;
           this.m4.compose(this.v, this.q, this.sc).toArray(slot.rockMats, n * 16);
-          slot.rockIce[n] = r.ice ? 1 : 0;
+          slot.rockKind[n] = r.ice ? 1 : 0;
           if (r.ice) {
             // Old ice is deep blue, fresh breaks bleach toward white, and one block in eight
             // still carries the moraine grit it scraped off the bed.
@@ -613,21 +631,21 @@ export class TerrainRenderer {
     this.birches.visible = this.birches.count > 0 && !this.farLodOnly;
     this.birchesFar.visible = this.birchesFar.count > 0;
     if (this.rockCap <= 0) return;
-    // Granite and glacier ice share the boulder list; each goes to its own near or far mesh.
-    const rockMeshes = [this.rocks, this.rocksFar, this.iceBlocks, this.iceBlocksFar];
-    const rockCounts = [0, 0, 0, 0];
+    // Granite, glacier ice and stumps share the boulder list; each goes to its own near or far mesh.
+    const rockMeshes = [this.rocks, this.rocksFar, this.iceBlocks, this.iceBlocksFar, this.stumps, this.stumpsFar];
+    const rockCounts = [0, 0, 0, 0, 0, 0];
     for (const s of this.slots) {
       if (s.index < 0) continue;
       const m = s.rockMats, c = s.rockCols;
       for (let i = 0; i < s.rockN; i++) {
         const dx = m[i * 16 + 12]! - this.riderPos.x, dz = m[i * 16 + 14]! - this.riderPos.z;
-        const j = (s.rockIce[i] ? 2 : 0) + (dx * dx + dz * dz < r2 ? 0 : 1);
+        const j = s.rockKind[i]! * 2 + (dx * dx + dz * dz < r2 ? 0 : 1);
         const mesh = rockMeshes[j]!, n = rockCounts[j]!++;
         (mesh.instanceMatrix.array as Float32Array).set(m.subarray(i * 16, i * 16 + 16), n * 16);
         (mesh.instanceColor!.array as Float32Array).set(c.subarray(i * 3, i * 3 + 3), n * 3);
       }
     }
-    for (let j = 0; j < 4; j++) {
+    for (let j = 0; j < rockMeshes.length; j++) {
       const mesh = rockMeshes[j]!;
       mesh.count = rockCounts[j]!;
       mesh.visible = this.treeCap > 0 && rockCounts[j]! > 0; // (an empty one costs no draw call)

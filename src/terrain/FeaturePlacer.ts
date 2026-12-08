@@ -54,6 +54,11 @@ export interface Feature {
   slot?: number;
   /** Snag kicker: a dead tree leans out of the snow beside the kicker, on this side (+1 / -1). */
   snag?: number;
+  /**
+   * A snow-capped stump (a 'rail' with no length to speak of): a cut trunk standing this many
+   * metres out of the snow under a mushroom of snow. Ollie onto its cap and stall, or ride round it.
+   */
+  stump?: number;
 }
 
 /** A dead snag beside a kicker: where its trunk leaves the snow and where its broken top ends. */
@@ -98,6 +103,8 @@ export interface Rock {
   r: number;
   /** A tumbled serac block of glacier ice rather than granite (drawn blue, hit the same). */
   ice?: boolean;
+  /** A stump feature's trunk (FeatureKind 'rail' with `stump`): solid up to `sy`, its cap is a rail. */
+  stump?: boolean;
 }
 
 /** Most boulders one terrain row of one band may hold; renderers size their buffers from it so none goes undrawn. */
@@ -1327,7 +1334,11 @@ export class FeaturePlacer implements RailProvider {
   /** Decorate hook for ChunkGenerator: freeride relief plus every feature's heightfield edit. */
   readonly decorate = (chunk: TerrainChunk, gen: ChunkGenerator): void => {
     this.spline = gen.spline;
-    if (!this.terrain || gen.cell <= this.terrain.cell) this.terrain = gen;
+    if (!this.terrain || gen.cell <= this.terrain.cell) {
+      // Rows are cut by the attached terrain's chunk length: a new terrain re-cuts them.
+      if (this.terrain && this.terrain.chunkLength !== gen.chunkLength) this.rockCache.clear();
+      this.terrain = gen;
+    }
     const s0 = chunk.s0, s1 = chunk.s0 + gen.chunkLength;
     const l0 = chunk.l0, l1 = chunk.l0 + gen.width;
     for (let i = 0; i < chunk.ns; i++) {
@@ -1513,6 +1524,24 @@ export class FeaturePlacer implements RailProvider {
    * Needs the terrain attached (via decorate); returns nothing before that.
    */
   rocks(c: number, b = 0): readonly Rock[] {
+    const granite = this.granite(c, b);
+    const t = this.terrain;
+    if (!t || c < 0) return granite;
+    // Burn stump trunks, drawn like boulders (never cached: a row can be asked for while its
+    // section is still being laid out, and must not freeze without them).
+    let list: Rock[] | null = null;
+    const s0 = c * t.chunkLength, s1 = s0 + t.chunkLength;
+    for (let k = Math.floor(s0 / this.sectionLength); k <= Math.floor(s1 / this.sectionLength); k++) {
+      for (const f of this.section(k, b)) {
+        if (!f.stump || f.s < s0 || f.s >= s1) continue;
+        (list ??= granite.slice()).push({ s: f.s + f.length / 2, l: f.lateral, scale: f.stump, sx: 1, sy: f.stump * 0.58, yaw: (f.id % 628) / 100, r: 0.45, stump: true });
+      }
+    }
+    return list ?? granite;
+  }
+
+  /** The rock (and ice) of a row, cached: what rocks() draws besides stumps, and what obstacleAt hits. */
+  private granite(c: number, b: number): readonly Rock[] {
     const t = this.terrain;
     if (!t) return [];
     const key = FeaturePlacer.key(c, b);
@@ -1719,18 +1748,25 @@ export class FeaturePlacer implements RailProvider {
         const ds = foot.s - s, dl = foot.l - l, rr = 0.3 + radius;
         if (ds * ds + dl * dl < rr * rr && below(foot.s, foot.l, 2.5)) return 'tree';
       }
+      // A burn stump's trunk is solid up to the underside of its snow cap (the cap is a rail).
+      for (const f of this.section(q, b)) {
+        if (!f.stump) continue;
+        const ds = f.s + f.length / 2 - s, dl = f.lateral - l, rr = 0.45 + radius;
+        if (ds * ds + dl * dl < rr * rr && below(f.s + f.length / 2, f.lateral, f.stump * 0.58)) return 'rock';
+      }
     }
     // Rocks: rows around the rider only (each row is one terrain chunk long).
     const cl = this.terrain ? this.terrain.chunkLength : 32;
     const c = Math.floor(s / cl);
     for (let q = c - 1; q <= c + 1; q++) for (let b = b0; b <= b1; b++) {
-      const rocks = this.rocks(q, b);
+      const rocks = this.granite(q, b);
       for (let i = 0; i < rocks.length; i++) {
         const r = rocks[i]!;
         const ds = r.s - s;
         if (ds > 6 || ds < -6) continue;
         const dl = r.l - l, rr = r.r + radius;
-        // The boulder model stands about sy tall and is sunk 0.35 x scale into the snow.
+        // The boulder model stands about sy tall and is sunk 0.35 x scale into the snow (stumps are
+        // tested above, straight from their features).
         if (ds * ds + dl * dl < rr * rr && below(r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return 'rock';
       }
     }

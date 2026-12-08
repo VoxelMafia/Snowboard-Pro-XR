@@ -65,7 +65,7 @@ export class RailRenderer {
     const live = this.live;
     live.clear();
     const list = this.features.featuresIn(riderS - 40, riderS + 350, this.scratch, riderL - 250, riderL + 250);
-    const drawn = (f: Feature) => f.kind === 'box' || f.kind === 'rail' || !!f.snag;
+    const drawn = (f: Feature) => (f.kind === 'box' || f.kind === 'rail' || !!f.snag) && !f.stump; // (stumps are instanced by the terrain)
     // The nearest ones get the pooled slots: whatever the rider can reach is always drawn.
     const far = (f: Feature) => Math.abs(f.s + f.length / 2 - riderS) + 0.5 * Math.abs(f.lateral - riderL);
     const near = list.filter(drawn).sort((p, q) => far(p) - far(q)).slice(0, this.slots.length);
