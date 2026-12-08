@@ -72,6 +72,8 @@ export class AvalancheFx {
   private readonly bz: Float32Array;
   private readonly bw: Float32Array;
   private readonly bp: Float32Array;
+  /** Per chunk shape: 0 lump, 1-2 slab plate. */
+  private readonly bk: Float32Array;
   private readonly a = new Float64Array(3);
   private readonly b = new Float64Array(3);
   private readonly dummy = new THREE.Object3D();
@@ -118,8 +120,21 @@ export class AvalancheFx {
     this.crownGeo.setIndex(crIdx);
     this.crownGeo.setAttribute('position', new THREE.BufferAttribute(this.crownPos, 3).setUsage(THREE.DynamicDrawUsage));
     this.crownGeo.setAttribute('color', new THREE.BufferAttribute(crownCol, 3));
+    const row = new Float32Array(CROWN_COLS * CROWN_ROWS);
+    for (let i = 0; i < row.length; i++) row[i] = i % CROWN_ROWS;
+    this.crownGeo.setAttribute('row', new THREE.BufferAttribute(row, 1));
     this.crownGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(CROWN_COLS * CROWN_ROWS * 3), 3));
-    this.crown = new THREE.Mesh(this.crownGeo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    const crownMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    // Far away the face grows (top edge pushed up, capped) so the crown still reads from 60-150 m.
+    crownMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>
+attribute float row;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          float far = clamp((length((modelViewMatrix * vec4(position, 1.0)).xyz) - 30.0) / 120.0, 0.0, 1.0);
+          transformed.y += step(2.5, row) * far * 1.6 - step(row, 0.5) * far * 0.3;`);
+    };
+    this.crown = new THREE.Mesh(this.crownGeo, crownMat);
 
     // Debris sheet: a grid from the tail to the front, rebuilt in place each frame.
     // The first BED_ROWS rows are the smooth sliding layer laid bare below the crown.
@@ -146,11 +161,26 @@ export class AvalancheFx {
       vertexColors: true, transparent: true, side: THREE.DoubleSide, normalMap: this.flow, normalScale: new THREE.Vector2(1.4, 1.4),
     }));
     this.sheet.renderOrder = 2;
+    (this.sheet.material as THREE.Material).onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>
+varying float vBed;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+vBed = step(uv.x, ${(FLAT / NOISE).toFixed(4)});`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+varying float vBed;`)
+        .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+          // The bare bed keeps its own blue-grey whatever the low sun does; far off the debris greys a little.
+          float farT = smoothstep(40.0, 140.0, length(vViewPosition));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vColor.rgb * 0.8, vBed * 0.7);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.6, 0.68, 0.8), farT * 0.35 * (1.0 - vBed) + farT * 0.15 * vBed);`);
+    };
 
     // Chunks: one lumpy rounded rock of snow, shaded darker underneath.
     // Chunks: rounded lumps and sharp broken slab plates in one draw (a per-instance variant picks the shape).
     const chunkGeo = chunkGeometry();
-    const variant = new Float32Array(q.chunks);
+    const variant = (this.bk = new Float32Array(q.chunks));
     for (let i = 0; i < q.chunks; i++) { const h = hash2(i, 8) / 4294967296; variant[i] = h < 0.6 ? 0 : h < 0.8 ? 1 : 2; }
     chunkGeo.setAttribute('aVariant', new THREE.InstancedBufferAttribute(variant, 1));
     const chunkMat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -329,7 +359,7 @@ export class AvalancheFx {
         // A cauliflower lobe: a few small billows clustered round one centre, rising together.
         const r = Math.random();
         const l0 = slide.centreL + (Math.random() * 2 - 1) * slide.halfWidth * 0.95;
-        const s0 = front - Math.random() * 12;
+        const s0 = front - Math.random() * 4;
         for (let c = 0; c < 4; c++) {
           const s = s0 + (Math.random() - 0.5) * 6, l = l0 + (Math.random() - 0.5) * 6;
           this.world.toWorldXZ(s, l, this.w);
@@ -390,7 +420,8 @@ export class AvalancheFx {
           h = u > 0.985 ? 0 : Math.max(0, edge * (body + lumps * (1 - this.settle * 0.7))) - 0.1;
           // White snow, blue where it sits low (troughs between the rolls).
           const ao = Math.min(1, Math.max(0, 0.5 + lumps * 1.4));
-          r = 0.72 + 0.26 * ao; g = 0.8 + 0.19 * ao; b = 0.94 + 0.06 * ao;
+          const snout = 1 - 0.3 * Math.min(1, Math.max(0, (u - 0.8) / 0.15));
+          r = (0.72 + 0.26 * ao) * snout; g = (0.8 + 0.19 * ao) * snout; b = (0.94 + 0.06 * ao) * (0.5 + 0.5 * snout);
           // Soft into the terrain at the sides and the snout.
           al = Math.min(1, (1 - Math.abs(v) ** 3) * 2.2) * Math.min(1, (1 - u) * 12);
           uv[ku++] = (FLAT + 1) / NOISE + (v + 1) * 0.9; uv[ku++] = s / 9;
@@ -422,9 +453,14 @@ export class AvalancheFx {
       const body = (0.35 + 1.1 * Math.sin(Math.min(1, u * 1.08) * Math.PI * 0.92)) * (1 + 0.6 * this.settle * u);
       // Half sunk: the centre sits a little below the churning surface, bobbing as it rolls.
       const bob = 0.25 * Math.sin(t * this.bw[i]! + this.bp[i]!) * (1 - this.settle);
-      this.dummy.position.set(this.a[0]!, this.a[1]! + edge * body - size * 0.08 + bob, this.a[2]!);
+      const plate = this.bk[i]! > 0;
+      this.dummy.position.set(this.a[0]!, this.a[1]! + edge * body - size * (plate ? 0.3 : 0.08) + bob, this.a[2]!);
       const spin = t * this.bw[i]! * 0.6 + this.bp[i]!;
-      this.dummy.rotation.set(spin, this.bp[i]! * 2, spin * 0.7);
+      if (plate) {
+        // Plates never lie flat: tipped 25-60 degrees, rocking as they tumble, half buried.
+        const tilt = (0.45 + 0.6 * ((this.bp[i]! * 0.37) % 1)) * (i % 2 ? 1 : -1) + 0.15 * Math.sin(spin);
+        this.dummy.rotation.set(tilt, this.bp[i]! * 2 + spin * 0.3, 0.2 * Math.cos(spin));
+      } else this.dummy.rotation.set(spin, this.bp[i]! * 2, spin * 0.7);
       this.dummy.scale.set(size * this.bx[i]!, size * 0.7, size * this.bz[i]!);
       this.dummy.updateMatrix();
       this.chunks.setMatrixAt(i, this.dummy.matrix);

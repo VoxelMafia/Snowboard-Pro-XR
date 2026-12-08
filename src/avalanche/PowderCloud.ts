@@ -128,7 +128,7 @@ export class PowderCloud {
     this.vel[k + 2] = dz * speed * (0.55 + 0.35 * r) + (0.5 - r) * 4;
     this.age[i] = 0;
     this.life[i] = 8 + r * 5;
-    this.grow[i] = 9 + r * 12;
+    this.grow[i] = 11 + r * 14;
     this.size[i] = 4;
     this.core[i] = r < 0.35 ? 1 : 0;
   }
@@ -150,7 +150,7 @@ export class PowderCloud {
       this.center[k + 1] = this.center[k + 1]! + this.vel[k + 1]! * dt;
       this.center[k + 2] = this.center[k + 2]! + this.vel[k + 2]! * dt;
       // Billows out fast, then hangs and thins.
-      this.size[i] = 4 + this.grow[i]! * Math.min(1, u * 1.8);
+      this.size[i] = 4 + this.grow[i]! * Math.min(1, u * 4);
       this.alpha[i] = Math.min(1, u * 5) * (1 - u) * (1 - u) * 0.9;
     }
     this.live = live;
