@@ -171,15 +171,6 @@ export class SnowSpray {
     }
   }
 
-  /** A billowing powder cloud (an avalanche front): `n` big, slow puffs drifting downhill along (dx, dz). */
-  cloud(at: THREE.Vector3, dx: number, dz: number, speed: number, n: number, size: number): void {
-    for (let k = 0; k < n; k++) {
-      const a = Math.random() * Math.PI * 2, r = Math.random() * 2.5;
-      this.spawn(at.x + Math.cos(a) * r, at.y + 0.3, at.z + Math.sin(a) * r,
-        dx * speed * (0.5 + Math.random() * 0.6) + Math.cos(a), 1.5 + Math.random() * 3, dz * speed * (0.5 + Math.random() * 0.6) + Math.sin(a), size * (0.6 + Math.random() * 0.8));
-    }
-  }
-
   /** Floating-origin re-centre. */
   shift(dx: number, dy: number, dz: number): void {
     for (let i = 0; i < this.cap; i++) {

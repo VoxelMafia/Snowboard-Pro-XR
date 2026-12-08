@@ -814,7 +814,7 @@ const slopeWorld = {
   ground: terrain,
   zoneAt: (a: number, l: number) => freeZoneOf(features, Math.floor(a / features.sectionLength), features.bandOf(l)),
 };
-const avyFx = new AvalancheFx(slopeWorld, quality.name === 'desktop' ? 260 : 110);
+const avyFx = new AvalancheFx(slopeWorld, quality.name === 'desktop' ? 260 : 110, quality.name === 'desktop' ? 64 : 28);
 scene.add(avyFx.group);
 /** ?slide=1: a slab breaks ~25 m after every drop-in (testing and screenshots). */
 const forceSlide = params.get('slide') === '1';
@@ -845,7 +845,7 @@ function updateSlide(dt: number): void {
   if (flow.state === 'hold' && slide.phase !== 'none') slide.reset();
   if (flow.state === 'run' && slideFlowWas !== 'run') armSlide();
   slideFlowWas = flow.state;
-  if (slide.phase === 'none') { avyFx.update(dt, slide, origin, spray); return; }
+  if (slide.phase === 'none') { avyFx.update(dt, slide, origin); return; }
   let effort = 0;
   if (slide.swimming) {
     if (xr.active) effort = swim.hands(dt, xr.input.body.left, xr.input.body.right);
@@ -865,6 +865,6 @@ function updateSlide(dt: number): void {
     tricks.bailText = null;
     if (xr.active) comfort.resume();
   }
-  avyFx.update(dt, slide, origin, spray);
+  avyFx.update(dt, slide, origin);
 }
 if (params.has('debug') || forceSlide) (window as unknown as { __avy: unknown }).__avy = { slide, avyFx, swim };

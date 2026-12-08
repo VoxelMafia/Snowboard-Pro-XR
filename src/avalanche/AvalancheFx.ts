@@ -1,23 +1,28 @@
 import * as THREE from 'three';
 import type { GroundSample } from '../terrain/Ground';
-import type { SnowSpray } from '../render/SnowSpray';
+import { PowderCloud } from './PowderCloud';
 import type { SlopeWorld } from './SlopeHazard';
 import type { SlabRelease } from './SlabRelease';
 
 /**
- * What the slide looks like, cheaply: shooting cracks racing across the snow (one LineSegments),
+ * What the slide looks like, cheaply: shooting cracks racing across the snow (dark ribbons a few
+ * centimetres wide with a lighter rim, flat on the snow: one mesh),
  * the crown fracture wall above (one strip mesh), the slab broken into tumbling blocks (one
- * InstancedMesh) and a powder cloud off the front from the shared SnowSpray pool. Three draw
- * calls, buffers allocated once; positions are kept in world space under a group that sits at
+ * InstancedMesh) and the powder cloud boiling off the front (one instanced billboard draw).
+ * Four draw calls, buffers allocated once; positions are kept in world space under a group that sits at
  * -origin, so the floating-origin re-centre needs nothing from here.
  */
 const CRACKS = 18, CRACK_SEGS = 7, CROWN_COLS = 40;
 
 export class AvalancheFx {
   readonly group = new THREE.Group();
-  private readonly crackPos = new Float32Array(CRACKS * CRACK_SEGS * 2 * 3);
+  /** Per crack segment two flat quads (rim under, dark core over): 8 vertices, 12 indices. */
+  private readonly crackPos = new Float32Array(CRACKS * CRACK_SEGS * 8 * 3);
   private readonly crackGeo = new THREE.BufferGeometry();
-  private readonly cracks: THREE.LineSegments;
+  private readonly cracks: THREE.Mesh;
+  readonly cloud: PowderCloud;
+  private readonly a = new Float64Array(3);
+  private readonly b = new Float64Array(3);
   private readonly crownPos = new Float32Array(CROWN_COLS * 2 * 3);
   private readonly crownGeo = new THREE.BufferGeometry();
   private readonly crown: THREE.Mesh;
@@ -31,16 +36,28 @@ export class AvalancheFx {
   private readonly dummy = new THREE.Object3D();
   private readonly w = new Float64Array(2);
   private readonly gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'powder' };
-  private readonly at = new THREE.Vector3();
   private crackGrow = 0;
   private crownBuilt = false;
   private cloudCarry = 0;
   private time = 0;
 
-  constructor(private readonly world: SlopeWorld, readonly blockCount: number) {
+  constructor(private readonly world: SlopeWorld, readonly blockCount: number, cloudCount = 48) {
+    const nSeg = CRACKS * CRACK_SEGS;
+    const col = new Float32Array(nSeg * 8 * 3), cIdx: number[] = [];
+    for (let i = 0; i < nSeg; i++) {
+      for (let v = 0; v < 8; v++) {
+        // Rim: sunlit broken edge, pale blue; core: the dark gap.
+        const c = v < 4 ? [0.97, 0.98, 1] : [0.04, 0.06, 0.09];
+        col.set(c, (i * 8 + v) * 3);
+      }
+      for (const q of [0, 4]) { const o = i * 8 + q; cIdx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+    }
+    this.crackGeo.setIndex(cIdx);
     this.crackGeo.setAttribute('position', new THREE.BufferAttribute(this.crackPos, 3).setUsage(THREE.DynamicDrawUsage));
-    this.cracks = new THREE.LineSegments(this.crackGeo, new THREE.LineBasicMaterial({ color: 0x24384a, transparent: true, opacity: 0.85 }));
+    this.crackGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    this.cracks = new THREE.Mesh(this.crackGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false }));
     this.cracks.frustumCulled = false;
+    this.cloud = new PowderCloud(cloudCount);
     const idx: number[] = [];
     for (let i = 0; i < CROWN_COLS - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     this.crownGeo.setIndex(idx);
@@ -61,7 +78,7 @@ export class AvalancheFx {
       this.bw[i] = 1 + ((i * 0.3247) % 1) * 4;
       this.bp[i] = i * 1.7;
     }
-    this.group.add(this.cracks, this.crown, this.blocks);
+    this.group.add(this.cracks, this.crown, this.blocks, this.cloud.mesh);
     this.hide();
   }
 
@@ -70,11 +87,11 @@ export class AvalancheFx {
     this.cracks.visible = this.crown.visible = this.blocks.visible = false;
     this.crackGrow = 0;
     this.crownBuilt = false;
+    this.cloud.clear();
   }
 
   /** Shooting cracks from the rider's feet, jagged lines racing out across the slope. */
   private buildCracks(slide: SlabRelease): void {
-    const p = this.crackPos;
     let k = 0;
     for (let c = 0; c < CRACKS; c++) {
       // Mostly across the slope (that's how a slab fails), a few up and down it.
@@ -85,12 +102,37 @@ export class AvalancheFx {
       for (let j = 0; j < CRACK_SEGS; j++) {
         const s2 = s + Math.cos(ang) * len / CRACK_SEGS + Math.sin(c * 7 + j * 3.1) * 0.5;
         const l2 = l + Math.sin(ang) * len / CRACK_SEGS + Math.cos(c * 5 + j * 2.3) * 0.5;
-        k = this.put(p, k, s, l, 0.04);
-        k = this.put(p, k, s2, l2, 0.04);
+        // Wide at the rider, tapering out: 6 cm core with a 12 cm rim, down to half.
+        const w = 1 - 0.5 * (j / CRACK_SEGS);
+        k = this.ribbon(k, s, l, s2, l2, 0.06 * w, 0.03 * w);
         s = s2; l = l2;
       }
     }
     this.crackGeo.attributes.position!.needsUpdate = true;
+  }
+
+  /** Two flat quads from (s, l) to (s2, l2): rim (half-width `rim`) then the dark core (`core`). */
+  private ribbon(k: number, s: number, l: number, s2: number, l2: number, rim: number, core: number): number {
+    const a = this.a, b = this.b, p = this.crackPos;
+    this.ground(s, l, a);
+    this.ground(s2, l2, b);
+    let px = -(b[2]! - a[2]!), pz = b[0]! - a[0]!;
+    const n = Math.hypot(px, pz) || 1;
+    px /= n; pz /= n;
+    for (const [half, up] of [[rim, 0.02], [core, 0.03]] as const) {
+      p[k++] = a[0]! + px * half; p[k++] = a[1]! + up; p[k++] = a[2]! + pz * half;
+      p[k++] = a[0]! - px * half; p[k++] = a[1]! + up; p[k++] = a[2]! - pz * half;
+      p[k++] = b[0]! + px * half; p[k++] = b[1]! + up; p[k++] = b[2]! + pz * half;
+      p[k++] = b[0]! - px * half; p[k++] = b[1]! + up; p[k++] = b[2]! - pz * half;
+    }
+    return k;
+  }
+
+  /** World (x, ground height, z) of (s, l). */
+  private ground(s: number, l: number, out: Float64Array): void {
+    this.world.toWorldXZ(s, l, this.w);
+    out[0] = this.w[0]!; out[2] = this.w[1]!;
+    out[1] = this.world.ground.sample(out[0], out[2], this.gs).height;
   }
 
   private buildCrown(slide: SlabRelease): void {
@@ -116,8 +158,8 @@ export class AvalancheFx {
     return k + 3;
   }
 
-  /** Per frame. `origin` is the render origin; the cloud goes into the shared spray pool. */
-  update(dt: number, slide: SlabRelease, origin: THREE.Vector3, spray: SnowSpray | null): void {
+  /** Per frame. `origin` is the render origin. */
+  update(dt: number, slide: SlabRelease, origin: THREE.Vector3): void {
     const ph = slide.phase;
     if (ph === 'none' || ph === 'armed') { if (this.group.visible) this.hide(); return; }
     this.time += dt;
@@ -128,7 +170,7 @@ export class AvalancheFx {
     if (this.crackGrow > 0) {
       this.crackGrow = Math.min(1, this.crackGrow + dt * 3);
       this.cracks.visible = ph === 'warning' || (ph === 'sliding' && slide.time < 2);
-      this.crackGeo.setDrawRange(0, Math.floor(CRACKS * CRACK_SEGS * 2 * this.crackGrow));
+      this.crackGeo.setDrawRange(0, Math.floor(CRACKS * CRACK_SEGS * this.crackGrow) * 12);
     }
     if (ph === 'warning') return;
     if (!this.crownBuilt) { this.buildCrown(slide); this.crownBuilt = true; }
@@ -154,20 +196,20 @@ export class AvalancheFx {
       this.blocks.setMatrixAt(i, this.dummy.matrix);
     }
     this.blocks.instanceMatrix.needsUpdate = true;
-    // The powder cloud boiling off the front while it runs.
+    // The powder cloud: a wall of billows off the front while it runs, hanging after it stops.
     const running = front < slide.crownS + slide.tuning.runout;
-    if (spray && running) {
-      this.cloudCarry += dt * 22;
+    if (running) {
+      this.cloudCarry += dt * (this.cloud.cap / 4); // the pool turns over every ~4 s
       while (this.cloudCarry >= 1) {
         this.cloudCarry -= 1;
-        const l = slide.centreL + (Math.random() * 2 - 1) * slide.halfWidth * 0.8;
+        const r = Math.random();
+        const l = slide.centreL + (r * 2 - 1) * slide.halfWidth * 0.85;
         this.world.toWorldXZ(front, l, this.w);
         const x = this.w[0]!, z = this.w[1]!;
         this.world.toWorldXZ(front + 1, l, this.w);
-        const dx = this.w[0]! - x, dz = this.w[1]! - z;
-        this.at.set(x - origin.x, this.world.ground.sample(x, z, this.gs).height - origin.y, z - origin.z);
-        spray.cloud(this.at, dx, dz, slide.frontV, 4, 4.5);
+        this.cloud.puff(x, this.world.ground.sample(x, z, this.gs).height, z, this.w[0]! - x, this.w[1]! - z, slide.frontV, Math.random());
       }
     }
+    this.cloud.update(dt);
   }
 }
