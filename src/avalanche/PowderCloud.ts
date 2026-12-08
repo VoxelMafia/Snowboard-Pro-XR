@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { SUN_DIR } from '../render/Environment';
 
 /**
- * The powder cloud of a running slide: a wall of big soft puffs boiling up 10-20 m off the debris
- * front and drifting down the slope. A fixed pool of camera-facing billboards on one instanced
- * draw; the billboarding is done in the vertex shader, so nothing is rebuilt per frame except
- * three small attribute arrays. World-space positions (put it under the fx group at -origin).
+ * The powder cloud of a running slide: a boiling wall of cauliflower billows 30-60 m tall rolling
+ * off the debris front and drifting down the slope. A fixed pool of camera-facing billboards on
+ * one instanced draw; billboarding and the sun lighting happen in the shaders (each puff is lit
+ * as a ball: bright and warm on the low sun's side, blue-grey in its own shadow), so per frame
+ * only three small attribute arrays change. World-space positions (under the fx group at -origin).
  */
 export class PowderCloud {
   readonly mesh: THREE.Mesh;
@@ -44,16 +46,20 @@ export class PowderCloud {
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      uniforms: { uSun: { value: SUN_DIR } },
       vertexShader: /* glsl */ `
         attribute vec3 aCenter;
         attribute float aSize, aAlpha;
+        uniform vec3 uSun;
         varying vec2 vUv;
         varying float vA;
-        varying float vLow;
+        varying vec3 vSun;
+        varying float vSeed;
         void main() {
           vUv = uv;
           vA = aAlpha;
-          vLow = uv.y;
+          vSeed = fract(aCenter.x * 0.137 + aCenter.z * 0.071);
+          vSun = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
           vec4 mv = modelViewMatrix * vec4(aCenter, 1.0);
           mv.xy += position.xy * aSize;
           gl_Position = aAlpha > 0.0 ? projectionMatrix * mv : vec4(0.0, 0.0, 2.0, 1.0);
@@ -61,18 +67,23 @@ export class PowderCloud {
       fragmentShader: /* glsl */ `
         varying vec2 vUv;
         varying float vA;
-        varying float vLow;
+        varying vec3 vSun;
+        varying float vSeed;
         void main() {
-          vec2 q = vUv - 0.5;
-          float r = length(q);
-          // Soft cauliflower edge: a falloff wobbled by angle so puffs don't read as discs.
-          float a = atan(q.y, q.x);
-          float edge = 0.46 + 0.015 * sin(a * 5.0 + vA * 3.0) + 0.01 * sin(a * 9.0 + 1.3);
-          float m = exp(-r * r * 9.0) * smoothstep(edge, edge * 0.5, r) * vA;
+          vec2 q = (vUv - 0.5) * 2.0;
+          // Cauliflower outline: a few lobes, different per puff.
+          float ang = atan(q.y, q.x);
+          float lobes = 0.86 + 0.06 * sin(ang * 4.0 + vSeed * 20.0) + 0.04 * sin(ang * 7.0 + vSeed * 9.0);
+          float r = length(q) / lobes;
+          if (r > 1.0) discard;
+          // Lit as a ball by the low sun: warm and bright on its side, blue-grey in the shadow.
+          vec3 n = vec3(q / lobes, sqrt(max(0.0, 1.0 - r * r)));
+          float lit = clamp(dot(n, vSun) * 0.6 + 0.45, 0.0, 1.0);
+          vec3 col = mix(vec3(0.56, 0.62, 0.74), vec3(1.08, 0.98, 0.86), lit);
+          // Denser in the middle and in the lower half (the base of the cloud carries the most snow).
+          float m = (1.0 - r * r) * (1.0 - r * r) * vA * (0.75 + 0.25 * smoothstep(0.6, -0.6, q.y));
           if (m < 0.01) discard;
-          // Sunlit tops, a touch of blue shade underneath.
-          vec3 col = mix(vec3(0.84, 0.89, 0.96), vec3(1.0), smoothstep(0.2, 0.8, vLow));
-          gl_FragColor = vec4(col, m * 0.85);
+          gl_FragColor = vec4(col, m);
         }`,
     });
     this.mesh = new THREE.Mesh(g, mat);
@@ -89,23 +100,25 @@ export class PowderCloud {
     this.aAlpha.needsUpdate = true;
   }
 
-  /** One puff at world (x, y, z), thrown along (dx, dz) at `speed`, rising. */
+  /** One billow at world (x, y, z), thrown along (dx, dz) at `speed`, boiling upward. `r` 0..1 varies it. */
   puff(x: number, y: number, z: number, dx: number, dz: number, speed: number, r: number): void {
     const i = this.next;
     this.next = (this.next + 1) % this.cap;
     const k = i * 3;
-    this.center[k] = x; this.center[k + 1] = y + 1; this.center[k + 2] = z;
-    this.vel[k] = dx * speed * (0.45 + 0.3 * r) + (r - 0.5) * 3;
-    this.vel[k + 1] = 4.5 + r * 4; // with the drag this lifts it 10-20 m
-    this.vel[k + 2] = dz * speed * (0.45 + 0.3 * r) + (0.5 - r) * 3;
+    this.center[k] = x; this.center[k + 1] = y + 3; this.center[k + 2] = z;
+    this.vel[k] = dx * speed * (0.55 + 0.35 * r) + (r - 0.5) * 4;
+    // With the drag below the tall half climbs 25-50 m before it hangs.
+    // Half hug the snout as a dense rolling base, half boil up into the tall column.
+    this.vel[k + 1] = r < 0.5 ? 1.5 + r * 8 : 8 + (r - 0.5) * 18;
+    this.vel[k + 2] = dz * speed * (0.55 + 0.35 * r) + (0.5 - r) * 4;
     this.age[i] = 0;
-    this.life[i] = 6 + r * 4;
-    this.grow[i] = 9 + r * 9;
-    this.size[i] = 4;
+    this.life[i] = 8 + r * 5;
+    this.grow[i] = 18 + r * 24;
+    this.size[i] = 8;
   }
 
   update(dt: number): void {
-    const drag = Math.exp(-0.45 * dt);
+    const drag = Math.exp(-0.32 * dt);
     let live = 0;
     for (let i = 0; i < this.cap; i++) {
       if (this.life[i]! <= 0) { this.alpha[i] = 0; continue; }
@@ -121,12 +134,26 @@ export class PowderCloud {
       this.center[k + 1] = this.center[k + 1]! + this.vel[k + 1]! * dt;
       this.center[k + 2] = this.center[k + 2]! + this.vel[k + 2]! * dt;
       // Billows out fast, then hangs and thins.
-      this.size[i] = 4 + this.grow[i]! * Math.min(1, u * 2.2);
-      this.alpha[i] = Math.min(1, u * 6) * (1 - u) * (1 - u);
+      this.size[i] = 8 + this.grow[i]! * Math.min(1, u * 1.8);
+      this.alpha[i] = Math.min(1, u * 5) * (1 - u) * (1 - u) * 0.9;
     }
     this.live = live;
     this.aCenter.needsUpdate = true;
     this.aSize.needsUpdate = true;
     this.aAlpha.needsUpdate = true;
+  }
+
+  /** 0..1 how deep the world point is inside the cloud (to whiten the view when it overtakes). */
+  density(x: number, y: number, z: number): number {
+    let d = 0;
+    for (let i = 0; i < this.cap; i++) {
+      const al = this.alpha[i]!;
+      if (al <= 0) continue;
+      const k = i * 3, r = this.size[i]! * 0.42;
+      const dx = x - this.center[k]!, dy = y - this.center[k + 1]!, dz = z - this.center[k + 2]!;
+      const q = (dx * dx + dy * dy + dz * dz) / (r * r);
+      if (q < 1) d += al * (1 - q);
+    }
+    return Math.min(1, d * 0.8);
   }
 }

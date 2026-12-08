@@ -45,7 +45,7 @@ import { XRMode } from './vr/XRMode';
 import { SummitDecision } from './avalanche/SummitDecision';
 import { AvalancheUi } from './avalanche/AvalancheUi';
 import { SlabRelease, SwimMeter } from './avalanche/SlabRelease';
-import { AvalancheFx } from './avalanche/AvalancheFx';
+import { AvalancheFx, FX_DESKTOP, FX_QUEST } from './avalanche/AvalancheFx';
 import { lineAt } from './avalanche/LineChoice';
 import { makeSnowpack } from './avalanche/Snowpack';
 import { freeZoneOf } from './terrain/FreerideDesigner';
@@ -814,7 +814,9 @@ const slopeWorld = {
   ground: terrain,
   zoneAt: (a: number, l: number) => freeZoneOf(features, Math.floor(a / features.sectionLength), features.bandOf(l)),
 };
-const avyFx = new AvalancheFx(slopeWorld, quality.name === 'desktop' ? 260 : 110, quality.name === 'desktop' ? 64 : 28);
+const avyFx = new AvalancheFx(slopeWorld, quality.name === 'desktop' ? FX_DESKTOP : FX_QUEST);
+avyFx.attachVeil(camera);
+const avyEye = new THREE.Vector3();
 scene.add(avyFx.group);
 /** ?slide=1: a slab breaks ~25 m after every drop-in (testing and screenshots). */
 const forceSlide = params.get('slide') === '1';
@@ -845,7 +847,7 @@ function updateSlide(dt: number): void {
   if (flow.state === 'hold' && slide.phase !== 'none') slide.reset();
   if (flow.state === 'run' && slideFlowWas !== 'run') armSlide();
   slideFlowWas = flow.state;
-  if (slide.phase === 'none') { avyFx.update(dt, slide, origin); return; }
+  if (slide.phase === 'none') { avyFx.update(dt, slide, origin, camera.getWorldPosition(avyEye)); return; }
   let effort = 0;
   if (slide.swimming) {
     if (xr.active) effort = swim.hands(dt, xr.input.body.left, xr.input.body.right);
@@ -865,6 +867,6 @@ function updateSlide(dt: number): void {
     tricks.bailText = null;
     if (xr.active) comfort.resume();
   }
-  avyFx.update(dt, slide, origin);
+  avyFx.update(dt, slide, origin, camera.getWorldPosition(avyEye));
 }
 if (params.has('debug') || forceSlide) (window as unknown as { __avy: unknown }).__avy = { slide, avyFx, swim };
