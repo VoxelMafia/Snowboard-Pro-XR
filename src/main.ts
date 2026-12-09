@@ -42,6 +42,7 @@ import { findDreamSpot } from './flow/DreamSpot';
 import { DreamVeil } from './flow/DreamVeil';
 import { distanceRidden, RunFlow } from './flow/RunFlow';
 import { XRMode } from './vr/XRMode';
+import { CarSave } from './progress/CarSave';
 import { SummitDecision } from './avalanche/SummitDecision';
 import { AvalancheUi } from './avalanche/AvalancheUi';
 import { SlabRelease, SwimMeter } from './avalanche/SlabRelease';
@@ -68,13 +69,18 @@ const dreamPolicy = new DreamPolicy(browserStore());
 // --- Simulation -----------------------------------------------------------------------------
 const spline = new SlopeSpline({ seed });
 const features = new FeaturePlacer(seed);
-const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate, surfaceAt: (s, l) => features.surfaceAt(s, l),
+// Pass roads with road gaps, the wandering car that saves the run, and heli-drop peaks (src/progress).
+const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S, SPAWN_L);
+const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); };
+const terrain = new ChunkGenerator(spline, { seed, decorate, surfaceAt: (s, l) => features.surfaceAt(s, l),
   depthAt: (s, l) => features.snowDepth(s, l),
 });
 /** The real run and every restart begin on the summit, where the mountain is easiest; it gets wilder with distance.
  * (?start= / ?lat= begin elsewhere for testing. The wild terrain far down belongs to the dream run that opens a visit.) */
 const startS = Number(params.get('start') ?? SPAWN_S);
 const startL = Number(params.get('lat') ?? SPAWN_L);
+/** Where the current run began: the home summit, a heli peak, or a tool's ?start / ?lat. */
+let runStart = { s: startS, l: startL };
 const bus = new EventBus();
 const sound = new SoundSystem(bus);
 if (virtualDriverMode) sound.muted = true;
@@ -136,7 +142,7 @@ const eyePos = new THREE.Vector3();
 // The far ring samples the mountain on its own coarse grid. Reading it through the 1 m physics
 // chunks generated (and then evicted) hundreds of them per row: a long stall at start and a hitch
 // every time a far row streamed in.
-const farTerrain = new ChunkGenerator(spline, { seed, cell: quality.farCell, width: 800, decorate: features.decorate });
+const farTerrain = new ChunkGenerator(spline, { seed, cell: quality.farCell, width: 800, decorate });
 const farView = quality.farAhead > 0
   ? new TerrainRenderer(farTerrain, features, {
       // Desktop: the wide far ring runs alongside the near ring (cut out where the near ring draws)
@@ -153,6 +159,8 @@ const farView = quality.farAhead > 0
   : null;
 if (farView) scene.add(farView.group);
 const railView = new RailRenderer(features, 10, quality.name === 'desktop');
+carSave.attach(scene, terrain, quality.name === 'desktop');
+carSave.bindHeadset(renderer, camera);
 scene.add(railView.group);
 const rig = new FirstPersonRig(camera);
 rig.lookPitch = Number(params.get('pitch') ?? rig.lookPitch);
@@ -308,6 +316,7 @@ let sittings = 0;
 const flow = new RunFlow({
   startDream: () => {
     const spot = findDreamSpot(features, terrain);
+    carSave.idle();
     placeRider(spot.s, spot.l, spot.speed);
     veil.hint(dreamPolicy.canSkip ? 'Enter to wake up' : '');
   },
@@ -316,13 +325,19 @@ const flow = new RunFlow({
     if (flow.dreamEnd) dreamPolicy.markSeen();
     veil.hint('');
     // In the headset too: stopped across the fall line, facing down it, until the rider steps into their stance.
-    placeRider(startS, startL, autopilotMode || virtualDriverMode ? 6 : -1);
+    // The run starts on the peak picked at the car (the helicopter), else the home summit.
+    // Tools (?start / ?lat, autopilot, virtual driver) start where they ask, with no car unless ?car.
+    const placed = params.has('start') || params.has('lat');
+    const at = placed || autopilotMode || virtualDriverMode ? { s: startS, l: startL } : carSave.startPoint();
+    runStart = at;
+    placeRider(at.s, at.l, autopilotMode || virtualDriverMode ? 6 : -1);
+    if ((placed || autopilotMode || virtualDriverMode) && !params.has('car')) carSave.idle(); else carSave.beginRun(at.s, at.l);
     // The go/no-go: read the day's snowpack and pick a line before dropping in.
     if (avalanche) {
       let day = 0;
       try { day = Number(localStorage.getItem('avy.day') ?? 0) || 0; localStorage.setItem('avy.day', String(day + 1)); } catch { day = sittings; }
       const p = physics.state.position;
-      summit.begin(day, startS, startL, features.bandCenter(features.bandOf(startL)), p.x, p.z);
+      summit.begin(day, at.s, at.l, features.bandCenter(features.bandOf(at.l)), p.x, p.z);
     }
   },
   showResult: () => {
@@ -426,6 +441,8 @@ const loop = new GameLoop({
     if (!physics.state.holding) desktop.setDropIn(false);
     telemetry.step();
     if (!fallen) tricks.update(dt, physics.lastCarving);
+    // Pulled in and stopped at the car: the run is saved (and ends without a fall).
+    if (flow.state === 'run' && carSave.step(dt, riderS, riderL, physics.speed, physics.state.grounded, fallen)) loop.endRun('quit');
     // Dream -> summit -> run; after a fall, a short beat once the rider has come to rest, then the result.
     const k = physics.crash;
     flowSignals.crashed = fallen;
@@ -439,6 +456,11 @@ const loop = new GameLoop({
   onRunEnd: () => {
     runOver = true;
     runOverAt = performance.now();
+    if (carSave.runEnded(xr.active)) {
+      // Saved at the car: its own card (stoked ladder, heli peaks) replaces the result line.
+      if (xr.active) { comfort.resume(); xr.showResult('Run saved', 'Look at a peak, raise a hand to fly'); }
+      return;
+    }
     bannerTitle.textContent = tricks.bailText ?? 'Run over';
     bannerDebrief.textContent = avyDebrief();
     bannerStats.textContent = `${distanceRidden(riderS, runStartS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`;
@@ -491,6 +513,7 @@ function renderFrame(alpha: number): void {
   terrainView.update(riderS, riderL);
   farView?.update(riderS, riderL);
   railView.update(riderS, riderL);
+  carSave.frame(dt, riderS, riderL, origin, xr.active);
 
   renderPos.lerpVectors(prevPos, s.position, alpha).sub(origin);
   terrain.sample(s.position.x, s.position.z, gs);
@@ -714,6 +737,7 @@ function renderFrame(alpha: number): void {
   if (runOver && (autopilotMode || virtualDriverMode) && now - runOverAt > 1500) flow.restart();
   updateSummit(dt);
   updateSlide(dt);
+  xr.holdResult = carSave.card.visible;
   // Back on the board at once: no need to wait for the slide or the card.
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
   padPlay.frame(dt, !xr.active && source === desktop);
@@ -741,6 +765,7 @@ telemetry.watch('rebuilds', () => terrainView.rebuilds);
 telemetry.watch('input', () => source.name);
 if (virtualDriver) telemetry.watch('gazeErrorDeg', () => Math.round(virtualDriver.gazeErrorDeg));
 telemetry.watch('score', () => tricks.score);
+telemetry.watch('car', () => carSave.describe(riderS, riderL));
 telemetry.watch('flow', () => Math.round(tricks.flow * 10) / 10);
 telemetry.watch('lastTrick', () => (tricks.last ? `${tricks.last.trick} ${tricks.last.verdict}` : '-'));
 telemetry.watch('quality', () => quality.name);
@@ -784,7 +809,8 @@ addEventListener('resize', () => {
 });
 
 // Debug handle for automated screenshots / soak checks.
-(window as unknown as { __game: unknown }).__game = { physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
+(window as unknown as { __game: unknown }).__game = { carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 /** The summit go/no-go per frame: hover from gaze / mouse / stick, commit, then drop in on the chosen line. */
 function updateSummit(dt: number): void {
@@ -800,8 +826,8 @@ function updateSummit(dt: number): void {
   const line = summit.frame(dt, camera, summitPointer);
   summitPointer.commit = false;
   if (!line) return;
-  // Onto the chosen line's start, and straight in.
-  placeRider(startS, line.lateral, -1);
+  // Onto the chosen line's start (on whichever peak this run began), and straight in.
+  placeRider(runStart.s, line.lateral, -1);
   dropNext = true;
   if (xr.active) comfort.blink();
 }
