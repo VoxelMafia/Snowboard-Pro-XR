@@ -111,6 +111,10 @@ export interface PhysicsConfig {
   snowDrag: number;
   /** 0..1 how much a light lean is carried into a committed carve (full lean is unchanged): the board sets its own edge. */
   carveAssist: number;
+  /** How quickly the board rolls onto its edge, 1/s: the edge eases in and settles like a body leaning over, never faster than edgeRate (0 = straight slew at edgeRate). */
+  edgeEase: number;
+  /** How firmly a board that is not being slid on purpose swings its nose back onto the line of travel, 1/s (0 = off). */
+  noseFollow: number;
 }
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -162,6 +166,8 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   slideGrace: 0,
   snowDrag: 1,
   carveAssist: 0,
+  edgeEase: 0,
+  noseFollow: 0,
 };
 
 /**
@@ -194,19 +200,23 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   driftHold: 1,
   // The legs soak the small stuff: the board stays on the snow over ripples and only flies off real lips,
   // and a hop shorter than this is ridden through as if it never left.
-  crestHold: 2.3,
+  crestHold: 3.2,
   ledgeDrop: 0.8,
   minAirTime: 0.24,
-  hopFollow: 0.3,
+  hopFollow: 0.55,
   // Turn shape follows speed: a small command is a wide fast arc at speed and a tight turn when slow.
   speedShape: 1,
   slowTighten: 0.45,
   // Slashes and butters: throw the board across the line on purpose and it slides, sprays and comes back.
   slideGrace: 0.6,
   // Glide: the snow lets the board run, so the mountain streams past and a cruise stays fast.
-  snowDrag: 0.55,
+  snowDrag: 0.6,
   // Auto carve: a light lean already sets a real edge, so linked carves need little input.
-  carveAssist: 0.6,
+  carveAssist: 0.3,
+  // The board rolls over like a rider leaning in: it eases onto the edge and settles there.
+  edgeEase: 11,
+  // Left alone the nose comes back onto the line of travel, so a turn never ends in a sideways scrub.
+  noseFollow: 7,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -335,6 +345,7 @@ export class SnowboardPhysics {
   readonly ragdoll = new Ragdoll();
   private readonly ragThrow = { spin: 0, brake: 0, trip: false, push: 0, lean: 0, fore: 0, height: 1 };
   private stumbleCooldown = 0;
+  private edgeVel = 0;
   /** Seconds spent too slow on open water (a skim that stalls sinks). */
   private waterStall = 0;
   /** Seconds left of a deliberate slide (slash or butter), and 0..1 how much of it is a butter (pressed on one end). */
@@ -394,6 +405,7 @@ export class SnowboardPhysics {
     this.projectOnPlane(s.forward, this.gs.normal).normalize();
     s.velocity.copy(s.forward).multiplyScalar(speed);
     s.edgeAngle = 0;
+    this.edgeVel = 0;
     s.grounded = true;
     s.crashed = false;
     s.crashReason = null;
@@ -525,8 +537,16 @@ export class SnowboardPhysics {
     // Edge angle slews toward rider intent.
     const lean = Math.max(-1, Math.min(1, input.edge));
     const target = lean * (1 + c.carveAssist * (1 - Math.abs(lean))) * c.maxEdgeAngle;
-    const maxDelta = c.edgeRate * dt;
-    s.edgeAngle += Math.max(-maxDelta, Math.min(maxDelta, target - s.edgeAngle));
+    if (c.edgeEase > 0) {
+      // A critically damped roll: no instant start, no hard stop at the commanded angle.
+      const w = c.edgeEase;
+      this.edgeVel += (w * w * (target - s.edgeAngle) - 2 * w * this.edgeVel) * dt;
+      this.edgeVel = Math.max(-c.edgeRate, Math.min(c.edgeRate, this.edgeVel));
+      s.edgeAngle = Math.max(-c.maxEdgeAngle, Math.min(c.maxEdgeAngle, s.edgeAngle + this.edgeVel * dt));
+    } else {
+      const maxDelta = c.edgeRate * dt;
+      s.edgeAngle += Math.max(-maxDelta, Math.min(maxDelta, target - s.edgeAngle));
+    }
 
     if (s.holding) { this.stepHold(input, dt); return; }
     this.effort.update(input, this.body, c.gravity, dt);
@@ -760,14 +780,25 @@ export class SnowboardPhysics {
         const want = Math.min(Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle), c.skidTurnRate) * Math.max(0, 1 - slip / (35 * DEG)) * (1 + 0.4 * lead) * bite;
         const maxLat = g * grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle)));
         const velYaw = Math.min(want, (0.8 * maxLat) / speed);
-        yawB = sgn * want;
+        // (With the nose following the travel, the board does not out-turn it here either.)
+        yawB = sgn * (c.noseFollow > 0 && this.sliding <= 0 ? velYaw : want);
         yawV = sgn * velYaw;
         fToe += Math.sign(s.edgeAngle) * velYaw * speed;
+      }
+      // Not thrown sideways on purpose, the board weathervanes: its leading end swings back onto the
+      // line of travel, so letting a turn go (or a sidehill pulling the travel away) never leaves it
+      // scrubbing sideways.
+      let scrubbed = slip;
+      if (c.noseFollow > 0 && this.sliding <= 0 && speed > 2) {
+        const ang = Math.atan2((vl / speed) * Math.sign(vf || 1), Math.abs(vf) / speed);
+        yawB -= Math.max(-3, Math.min(3, ang * c.noseFollow));
+        // A board coming back into line runs on its base, not across it.
+        scrubbed = Math.max(0, slip - slipLimit) * 0.5;
       }
       // Skid: kinetic friction grows with slip angle...
       // A thrown slide with the edge dug in is a brake (a hockey stop); pressed flat on one end it is a butter and runs free.
       const dig = this.sliding > 0 ? 0.9 * Math.min(1, Math.abs(s.edgeAngle) / (c.maxEdgeAngle * 0.6)) * (1 - this.butter) : 0;
-      decel += surf.skid * gn * Math.sin(slip) * (1 - 0.65 * this.butter) * (1 + dig);
+      decel += surf.skid * gn * Math.sin(scrubbed) * (1 - 0.65 * this.butter) * (1 + dig);
       // ...and the base/edge scrubs cross-board velocity, so a skid straightens out over time.
       const scrub = Math.min(Math.abs(vl), surf.skid * gn * dt) * Math.sign(vl);
       s.velocity.addScaledVector(this.toe, -scrub);

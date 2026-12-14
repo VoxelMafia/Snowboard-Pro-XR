@@ -226,7 +226,7 @@ export class Ragdoll {
     const idt = 1 / dt;
     let contact = false, fastest = 0;
     // Lying in the snow the body stops rolling: after the first seconds everything touching it bleeds speed.
-    const rest = this.time > 2.5 ? 1 / (1 + dt * (this.time - 2.5) * 2) : 1;
+    const rest = this.time > 2 ? 1 / (1 + dt * (this.time - 2) * 3) : 1;
     for (let i = 0; i < N; i++) {
       const k = i * 3;
       let vx = (p[k]! - q[k]!) * idt, vy = (p[k + 1]! - q[k + 1]!) * idt, vz = (p[k + 2]! - q[k + 2]!) * idt;
