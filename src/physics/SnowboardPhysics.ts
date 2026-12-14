@@ -106,6 +106,10 @@ export interface PhysicsConfig {
    * board swings back onto the line of travel by itself once the pivot is let go (0 = off).
    */
   slideGrace: number;
+  /** Share of the snow's running drag that is left (base friction, ploughing, powder sink): below 1 the board glides and holds speed. */
+  snowDrag: number;
+  /** 0..1 how much a light lean is carried into a committed carve (full lean is unchanged): the board sets its own edge. */
+  carveAssist: number;
 }
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -155,6 +159,8 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   speedShape: 0,
   slowTighten: 0,
   slideGrace: 0,
+  snowDrag: 1,
+  carveAssist: 0,
 };
 
 /**
@@ -196,6 +202,10 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   slowTighten: 0.45,
   // Slashes and butters: throw the board across the line on purpose and it slides, sprays and comes back.
   slideGrace: 0.6,
+  // Glide: the snow lets the board run, so the mountain streams past and a cruise stays fast.
+  snowDrag: 0.55,
+  // Auto carve: a light lean already sets a real edge, so linked carves need little input.
+  carveAssist: 0.6,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -508,7 +518,8 @@ export class SnowboardPhysics {
     if (s.crashed) { this.stepCrash(dt); return; }
 
     // Edge angle slews toward rider intent.
-    const target = Math.max(-1, Math.min(1, input.edge)) * c.maxEdgeAngle;
+    const lean = Math.max(-1, Math.min(1, input.edge));
+    const target = lean * (1 + c.carveAssist * (1 - Math.abs(lean))) * c.maxEdgeAngle;
     const maxDelta = c.edgeRate * dt;
     s.edgeAngle += Math.max(-maxDelta, Math.min(maxDelta, target - s.edgeAngle));
 
@@ -696,8 +707,7 @@ export class SnowboardPhysics {
     // edge angle builds, so a small lean is a small correction and not a full-rate turn.
     const biteT = Math.min(1, Math.abs(s.edgeAngle) / c.edgeBite);
     const bite = biteT * biteT * (3 - 2 * biteT);
-    let decel = surf.base * gn + c.drag * speed * speed + surf.plough * speed * speed;
-    decel += this.deepSnow(lead, speed, dt);
+    let decel = (surf.base * gn + surf.plough * speed * speed + this.deepSnow(lead, speed, dt)) * c.snowDrag + c.drag * speed * speed;
     this.lastCarving = false;
     this.lastYawRate = 0;
     // Carve or skid, with hysteresis so a turn riding right at the limit doesn't flicker between the two.
