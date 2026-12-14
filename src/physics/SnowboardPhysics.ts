@@ -115,6 +115,11 @@ export interface PhysicsConfig {
   edgeEase: number;
   /** How firmly a board that is not being slid on purpose swings its nose back onto the line of travel, 1/s (0 = off). */
   noseFollow: number;
+  /**
+   * Glued to the snow: the board leaves it only over a real lip, where the ground falls this far (m)
+   * below its line within 2.5 m, or by a pop. Rollers and ripples are ridden at any speed (0 = off).
+   */
+  glue: number;
 }
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -168,6 +173,7 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   carveAssist: 0,
   edgeEase: 0,
   noseFollow: 0,
+  glue: 0,
 };
 
 /**
@@ -200,10 +206,10 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   driftHold: 1,
   // The legs soak the small stuff: the board stays on the snow over ripples and only flies off real lips,
   // and a hop shorter than this is ridden through as if it never left.
-  crestHold: 3.2,
+  crestHold: 2.3,
   ledgeDrop: 0.8,
   minAirTime: 0.24,
-  hopFollow: 0.55,
+  hopFollow: 0.3,
   // Turn shape follows speed: a small command is a wide fast arc at speed and a tight turn when slow.
   speedShape: 1,
   slowTighten: 0.45,
@@ -217,6 +223,8 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   edgeEase: 11,
   // Left alone the nose comes back onto the line of travel, so a turn never ends in a sideways scrub.
   noseFollow: 7,
+  // Glued to the snow: rollers and ripples are ridden, only a real drop, a kicker or a pop is an air.
+  glue: 1,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -852,6 +860,7 @@ export class SnowboardPhysics {
     const ledge = gap > (groomer ? 1.6 : c.ledgeDrop) + speed * dt * 0.7;
     let fly = (gap > -0.005 && s.velocity.dot(this.gs.normal) > 0.25) || (flyOff && gap > 0) || ledge;
     if (fly && c.hopFollow > 0 && !ledge && this.followsHop(c.hopFollow)) fly = false;
+    if (fly && c.glue > 0 && !ledge && !this.lipAhead(c.glue)) fly = false;
     if (fly) {
       this.leaveGround(input, true);
       // Legs off the lip: extending through it adds pop, sucking the knees up keeps the board low.
@@ -900,6 +909,25 @@ export class SnowboardPhysics {
       if (y - this.gsAhead.height > (i === 2 ? 0.05 : 0.35)) return false;
     }
     return true;
+  }
+
+  /**
+   * Is the snow ahead a lip (a kicker's end, a ledge, a cliff edge) and not just a roller? Judged by
+   * shape alone, whatever the speed: how far the ground falls below the board's line a few metres on.
+   * `sharp` is the fall at 2.5 m that counts as a lip; at 5 m it must be three times that.
+   */
+  private lipAhead(sharp: number): boolean {
+    const s = this.state;
+    const vh = Math.hypot(s.velocity.x, s.velocity.z);
+    if (vh < 1) return false;
+    const dx = s.velocity.x / vh, dz = s.velocity.z / vh, rise = s.velocity.y / vh;
+    const y = s.position.y + this.sinkDistance();
+    for (let i = 1; i <= 2; i++) {
+      const d = 2.5 * i;
+      this.ground.sample(s.position.x + dx * d, s.position.z + dz * d, this.gsAhead);
+      if (y + rise * d - this.gsAhead.height > sharp * (i === 1 ? 1 : 3)) return true;
+    }
+    return false;
   }
 
   private leaveGround(input: RiderInputState, fromLip: boolean): void {

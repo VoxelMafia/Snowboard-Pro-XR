@@ -554,7 +554,7 @@ function renderFrame(alpha: number): void {
   overlay.update(comfort.vignette, comfort.fade);
   // The legs soak the small stuff: the drawn board follows the snow's tilt a beat behind instead of
   // snapping to every ripple (the ride itself still feels each one).
-  rideNormal.lerp(gs.normal, Math.min(1, dt * (s.holding ? 60 : 12))).normalize();
+  rideNormal.lerp(gs.normal, Math.min(1, dt * (s.holding ? 60 : 28))).normalize();
   rig.update(dt, renderPos, s.forward, rideNormal, travel, s.edgeAngle, input.compression, physics.chatter, !s.grounded && !s.rail, physics.speed);
   // First person: the rider faces down the line, so a board drawn along it lies under
   // them like a pair of skis. A snowboarder stands sideways: the drawn board (and the feet and
