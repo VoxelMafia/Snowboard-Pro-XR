@@ -52,7 +52,8 @@ const which = params.get('pose') ?? 'stand';
 const controls = new OrbitControls(camera, renderer.domElement);
 const yaw = Number(params.get('yaw') ?? 0.9);
 const dist = Number(params.get('dist') ?? (params.has('board') ? 2 : 3.4));
-const ty = params.has('board') ? 0.1 : 0.85;
+const lifted = !!POSES[which]?.air && !['tuck', 'layout', 'cork'].includes(which);
+const ty = params.has('board') ? 0.1 : 0.85 + (lifted ? 0.75 : 0);
 controls.target.set(0, ty, 0);
 camera.position.set(Math.sin(yaw) * dist, ty + dist * 0.25, Math.cos(yaw) * dist);
 controls.update();
@@ -83,6 +84,8 @@ renderer.setAnimationLoop(() => {
   const pz = flips ? 0 : -Math.sign(rider.press) * 0.62, py = flips ? 0.9 : 0;
   pivot.set(0, py, pz);
   board.position.copy(pivot).sub(pivot.clone().applyQuaternion(board.quaternion)).setY(board.position.y + 0.002);
+  if (lifted) board.position.y += 0.75; // air poses hang above the snow so a tweaked board is clear of it
+  rider.tweakBoard(board);
   env.update(camera.position, controls.target);
   renderer.render(scene, camera);
   info.textContent = `pose ${which} | rider+board ${Math.round(tris)} tris | calls ${renderer.info.render.calls}`;

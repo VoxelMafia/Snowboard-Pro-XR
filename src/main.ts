@@ -573,6 +573,8 @@ function renderFrame(alpha: number): void {
   rig.applyFlip(s.flipAngle);
   // Powder: the tail stays down in the snow and the nose surfs up over the surface.
   rig.applyPress((view === 'third' ? riderModel.press : 0) - plane);
+  // Grab tweak: the drawn board turns against the rider (boned legs, a method kicked up behind the back).
+  if (view === 'third') riderModel.tweakBoard(rig.board);
   // VR: hold both hands above the head (or press C) to switch views, with a comfort blink.
   if (xr.active && xr.rig.toggleRequested) {
     xr.rig.toggleRequested = false;
@@ -592,6 +594,8 @@ function renderFrame(alpha: number): void {
   rig.pov.setVisible(firstPersonDesktop);
   if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail);
   riderModel.root.visible = third;
+  // Following behind, the camera flies through the snow the board has just thrown: thin it out near the lens.
+  if (third) spray.setNearFade(1.6, 4.6); else spray.setNearFade(0.3, 1.0);
   rig.bodyShadow.visible = !third;
   if (third) {
     riderPose.track = xr.active ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;

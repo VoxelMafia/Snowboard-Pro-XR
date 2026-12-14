@@ -21,6 +21,7 @@ export class SnowSpray {
   /** A small pool (Quest) throws fewer, larger puffs so the wall keeps its size without running out of sprites. */
   private readonly rate: number;
   private readonly grain: number;
+  private readonly near = new THREE.Vector2(0.3, 1.0);
 
   constructor(scene: THREE.Scene, private readonly cap: number) {
     this.rate = cap < 1000 ? 0.4 : 1;
@@ -40,11 +41,12 @@ export class SnowSpray {
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uSunDir: { value: SUN_DIR }, uMaxPx: { value: cap < 1000 ? 84 : 200 } },
+      uniforms: { uSunDir: { value: SUN_DIR }, uMaxPx: { value: cap < 1000 ? 84 : 200 }, uNear: { value: this.near } },
       vertexShader: /* glsl */ `
         attribute float aLife, aSize;
         uniform vec3 uSunDir;
         uniform float uMaxPx;
+        uniform vec2 uNear;
         varying float vA;
         varying vec3 vTint;
         void main() {
@@ -53,7 +55,8 @@ export class SnowSpray {
           float grow = 1.0 + (1.0 - aLife) * 3.4;
           gl_PointSize = aLife > 0.0 ? clamp(aSize * grow * projectionMatrix[1][1] * 300.0 / max(-mv.z, 0.1), 1.0, uMaxPx) : 0.0;
           // Dense and bright when thrown, thinning out as the cloud hangs and drifts.
-          vA = aLife * (0.35 + 0.65 * aLife);
+          // Snow hanging right in front of the lens thins to nothing, so the view never whites out.
+          vA = aLife * (0.35 + 0.65 * aLife) * smoothstep(uNear.x, uNear.y, -mv.z);
           float back = pow(max(dot(normalize(position - cameraPosition), uSunDir), 0.0), 4.0);
           // Sunlit powder is brilliant white; looking into the sun the cloud glows gold (and feeds the bloom).
           vTint = mix(vec3(1.0), vec3(2.3, 1.75, 1.15), back);
@@ -169,6 +172,14 @@ export class SnowSpray {
       const s = 1 + Math.random() * (1.5 + impact * 0.4);
       this.spawn(at.x, at.y + 0.05, at.z, Math.cos(a) * s, 0.8 + Math.random() * 1.5, Math.sin(a) * s, 0.08 + Math.random() * 0.1);
     }
+  }
+
+  /**
+   * Distance from the eye over which the spray fades in, m. A camera that follows the rider flies
+   * through the cloud the board has just thrown, so it needs a longer fade than the rider's own eyes.
+   */
+  setNearFade(from: number, to: number): void {
+    this.near.set(from, to);
   }
 
   /** Floating-origin re-centre. */
