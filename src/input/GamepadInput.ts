@@ -5,14 +5,17 @@ import type { RiderInputState } from '../physics/Biomechanics';
  * Xbox-style gamepad for flat-screen play. It writes the same RiderInputState the tracked body
  * writes in the headset, so the pad rides the very same physics, tricks and start as VR.
  *
- *   Left stick X   carve: heel / toe edge, always "stick right = turn right", also riding switch
- *   Left stick Y   a little weight to nose / tail; in the air WITH RT held: front / back flip; at the start: forward drops in
- *   Right stick X  wind up a spin while crouched, keep it turning in the air; does nothing else on the snow
- *   RT (or A)      hold = crouch and charge, release = pop; in the air = tuck (spins and flips faster)
- *   LT             on the snow: heel-side speed check; in the air: stop the rotation, spot the landing
- *   RB / LB / X    in the air: grab; the left stick picks which one (LB alone = Method, LB + RB = tail grab)
- *   RB / LB        held on the snow = play: right stick throws the board across (slash), left stick up / down
- *                  presses the nose / tail, both together butter. Without a bumper only the left stick steers.
+ * One job per control, and nothing changes meaning with another button held:
+ *
+ *   Left stick     the board: left / right steers (always "stick right = turn right", also riding switch),
+ *                  forward drops in at the start; in the air it picks the grab.
+ *                  Butters come by themselves: lean the stick hard onto the nose or the tail and steer,
+ *                  and the board presses that end and spins round on it
+ *   Right stick    tricks: left / right spins, forward / back flips. Riding, it does nothing;
+ *                  held sideways in the crouch it winds the spin for the take-off
+ *   A (or RT)      hold = crouch and charge, release = jump; held in the air = tuck (turns faster)
+ *   X (or RB)      grab
+ *   LT             brake (in the air: stop the rotation, spot the landing)
  *   Y view   Menu / View (or A after a fall) restart   B skip the dream
  */
 
@@ -81,10 +84,12 @@ export interface PadTuning {
   press: number;
   /** How much the board is turned straight by the stick, beside the carve: the instant answer, 0..1. */
   steer: number;
+  /** Left stick forward / back travel where the press for a butter begins, 0..1 (full a quarter further). */
+  butterAt: number;
 }
 export const DEFAULT_PAD: PadTuning = {
   deadzone: 0.16, curve: 1.8, edgeRate: 8, chargeTime: 0.4, windTime: 0.4, brakeAngle: 45 * DEG, airEdge: 0.3, autoSpot: 0.7,
-  maxEdge: 0.85, smooth: 0.03, press: 0.4, steer: 0.3,
+  maxEdge: 0.85, smooth: 0.03, press: 0.4, steer: 0.3, butterAt: 0.6,
 };
 
 /** Maps one pad frame onto rider intent. No allocation per sample. */
@@ -108,7 +113,6 @@ export class GamepadRider {
   private wound = 0;
   private lead = 1;
   private sx = 0;
-  private playHeld = false;
   private wasEngaged = false;
 
   /** The edge the pad is asking for right now, -1..1. */
@@ -146,20 +150,17 @@ export class GamepadRider {
     const lx = this.sx;
     // Steering sideways must not throw a flip: the fore/aft axis only wakes outside a cone round the X axis.
     const ly = -Math.sign(this.stickY) * Math.max(0, Math.abs(this.stickY) - 0.3 * Math.abs(lx));
+    // Auto butter: the stick leaned hard forward or back is a full press on that end, 0..1.
+    const lean = clamp((Math.abs(this.stickY) - t.butterAt) / 0.25, 0, 1);
     this.stick(pad.axes[2] ?? 0, pad.axes[3] ?? 0);
     const rx = this.stickX;
+    // Same cone for the trick stick: a spin pushed sideways must not tip into a flip.
+    const ry = -Math.sign(this.stickY) * Math.max(0, Math.abs(this.stickY) - 0.3 * Math.abs(rx));
     const lt = clamp((val(PAD.LT) - 0.06) / 0.9, 0, 1);
     const rt = Math.max(clamp((val(PAD.RT) - 0.06) / 0.9, 0, 1), down(PAD.A) ? 1 : 0);
-    const lb = down(PAD.LB), rb = down(PAD.RB) || down(PAD.X);
-    const bumper = lb || rb;
-    const snow = st ? st.grounded && !st.holding : false;
-    // A bumper held on the snow is for slashes and butters; it only becomes a grab when pressed anew in the air.
-    if (!bumper) this.playHeld = false;
-    else if (snow && (down(PAD.LB) || down(PAD.RB))) this.playHeld = true;
-    const play = snow && this.playHeld;
-    const grab = bumper && !this.playHeld;
+    const grab = down(PAD.X) || down(PAD.RB);
 
-    if (!this.engaged && (lx !== 0 || ly !== 0 || rx !== 0 || lt > 0 || rt > 0 || grab)) this.engaged = true;
+    if (!this.engaged && (lx !== 0 || ly !== 0 || rx !== 0 || ry !== 0 || lt > 0 || rt > 0 || grab)) this.engaged = true;
     if (!this.engaged) return false;
     this.wasEngaged = true;
 
@@ -202,17 +203,21 @@ export class GamepadRider {
       if (!grab) edgeT *= 1 - (1 - t.airEdge) * real;
       // Stick let go = the rider opens up and looks for the snow; LT forces it.
       spot = Math.max(lt, rx === 0 ? t.autoSpot * real : 0);
-      // A flip is a decision: only with the tuck (RT) held. A stick pushed forward out of habit stays a lean.
-      if (!held && !grab) faT = clamp(faT, -0.4, 0.4);
+      // A flip is a decision: only the trick stick throws one. The steering stick pushed forward out of habit
+      // stays a lean, and with a grab it reaches for the nose or the tail.
+      if (ry !== 0) faT = ry;
+      else if (!grab) faT = clamp(faT, -0.4, 0.4);
     } else if (st && !st.holding) {
       // On the snow the stick only shifts a little weight; the board stays calm under it.
-      if (!play) faT *= t.press;
+      // Leaned hard, it is a full press on the nose or the tail.
+      faT = Math.sign(faT) * (Math.abs(faT) * t.press * (1 - lean) + lean);
       // The spin stick winds up only in the crouch; touched by accident it does nothing.
       if (!held && pop === 0) this.wound = 0;
       // The instant answer: the feet turn the board a little the moment the stick moves; the edge then carries the turn.
       pivot = Math.sign(lx) * Math.pow(Math.abs(lx), t.curve) * t.steer;
-      // Play: the right stick throws the board round under the feet (stick right = nose right).
-      if (play) pivot = clamp(pivot + rx, -1, 1);
+      // Pressed on one end, steering swings the flat board round on it instead of carving: a butter.
+      pivot += (lx - pivot) * lean;
+      edgeT *= 1 - lean;
       if (lt > 0 && ride.speed > 1.5) {
         // Speed check: swing the board heel-side across the line of travel and stand on the heel edge.
         const f = st.forward, v = st.velocity;
@@ -223,12 +228,6 @@ export class GamepadRider {
         pivot = pivot * (1 - lt) - clamp((want - a) * 2, -1, 1) * lt * 0.7;
         edgeT = edgeT * (1 - lt) - lt;
       }
-    }
-
-    if (grab) {
-      // A bumper alone still names a grab: LB reaches behind for the Method, both go for the tail.
-      if (lb && rb && Math.abs(faT) < 0.5) faT = -0.8;
-      else if (lb && !rb && Math.abs(lx) < 0.35 && Math.abs(faT) < 0.5) edgeT = -0.6;
     }
 
     const step = t.edgeRate * dt;
