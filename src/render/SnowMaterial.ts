@@ -259,7 +259,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
         float crustLit = 0.0;
         {
           float dc = length(cameraPosition - vSnowWorld);
-          float fadeC = (1.0 - vPiste) * (1.0 - clamp(abs(vRock) * 3.0, 0.0, 1.0)) * (1.0 - smoothstep(35.0, 90.0, dc));
+          float fadeC = (1.0 - vPiste) * (1.0 - clamp(abs(vRock) * 3.0, 0.0, 1.0)) * (1.0 - smoothstep(28.0, 75.0, dc));
           if (fadeC > 0.01) {
             // The step grows with distance so the shadow never gets thinner than a pixel.
             float stepM = 0.16 + dc * 0.006;
@@ -465,7 +465,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
           // Wind crust and old tracks: the lee of every scarp is a small cast shadow (blue, and none
           // of the sun's glow or glitter below reaches it); faces turned to the sun get a warm lift.
           float crustS = crustShade * (1.0 - min(1.0, trailCut * 3.0)) * (1.0 - rockAmt);
-          outgoingLight *= mix(vec3(1.0), vec3(0.40, 0.53, 0.90), crustS * sunlit);
+          outgoingLight *= mix(vec3(1.0), vec3(0.40, 0.53, 0.90), crustS * sunlit * 0.85);
           outgoingLight *= 1.0 + vec3(0.30, 0.24, 0.15) * crustLit * sunlit * (1.0 - rockAmt);
           sunlit *= 1.0 - crustS;
           // Shade: cool the ambient-only snow toward crisp alpine sky blue, lift grazing edges (subsurface).
