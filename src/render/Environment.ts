@@ -161,7 +161,7 @@ export class Environment {
     this.sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
     this.sun.shadow.radius = shadowMapSize >= 2048 ? 3.5 : 1.5; // wider penumbra on desktop
     this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.6;
+    this.sun.shadow.normalBias = 0.12;
     scene.add(this.sun, this.sun.target);
 
     // Lens flare anchored far along the sun direction.

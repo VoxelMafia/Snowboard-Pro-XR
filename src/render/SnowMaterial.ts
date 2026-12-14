@@ -107,6 +107,30 @@ const NOISE_GLSL = /* glsl */ `
     float grooves = max(g1, max(g2 * 0.85, g3 * 0.7));
     return -grooves * 0.55 + grooves * smoothstep(0.58, 0.88, clods) * 0.38 + (clods - 0.5) * 0.16;
   }
+  // Old tracks: lines other riders left before the last snowfall, half filled in. One wandering
+  // line per lane of the slope, present on about half of the lanes, starting and ending softly.
+  // sl = (lateral, downhill) in metres. Returns 0..1 inside the trough.
+  float oldTrack(vec2 sl, float lane, float wave, float key) {
+    float i = floor(sl.x / lane);
+    float along = sl.y / 190.0 + snowHash(vec3(i, key, 3.0));
+    float pick = snowHash(vec3(i, floor(along), key));
+    float amp = lane * 0.34;
+    float ph = sl.y * wave + pick * 40.0;
+    float d = abs(sl.x - (i + 0.5) * lane - amp * sin(ph)) / sqrt(1.0 + pow(amp * wave * cos(ph), 2.0));
+    float f = fract(along);
+    return (1.0 - smoothstep(0.05, 0.21, d)) * smoothstep(0.0, 0.1, f) * (1.0 - smoothstep(0.9, 1.0, f)) * step(pick, 0.5);
+  }
+  // Wind crust: the surface height in metres, in slope coordinates so it never moves under the rider.
+  // Wind-packed plates with a crisp downwind scarp, broken chunks between them, and the old tracks.
+  // fine (0..1) adds the fist-sized chunks, only worth their cost close to the eye.
+  float crustField(vec2 sl, float fine) {
+    vec2 q = mat2(0.94, 0.34, -0.34, 0.94) * sl;
+    float n = snowNoise(q * vec2(0.85, 1.75));
+    float h = smoothstep(0.45, 0.53, n) * 0.075 + n * 0.008;
+    if (fine > 0.0) h += (snowNoise(q * vec2(3.1, 5.3) + 7.3) - 0.5) * 0.09 * fine * smoothstep(0.3, 0.55, n);
+    float t = max(oldTrack(sl, 15.0, 0.21, 1.0), oldTrack(sl + vec2(6.3, 0.0), 23.0, 0.13, 2.0));
+    return h * (1.0 - t) - t * 0.085;
+  }
   // True 3D stratified alpine rock relief (no vertical cliff stretching).
   float rockRelief3D(vec3 rp) {
     float dip = dot(rp.xz, vec2(0.62, 0.78)) * 0.34 + rp.y;
@@ -156,7 +180,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
   });
   const detail = snowDetail;
   const trails = trail !== null;
-  mat.customProgramCacheKey = () => `snow-v3-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? 1 : 0}-${patch ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `snow-v4-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? 1 : 0}-${patch ? 1 : 0}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnowSun = { value: SUN_DIR };
     if (hole) {
@@ -220,16 +244,47 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
           vec2 wq = mat2(0.94, 0.34, -0.34, 0.94) * vSnowWorld.xz;
           float ripple = snowNoise(wq * vec2(0.5, 1.8)) - 0.5;
           float drift = snowNoise(vSnowWorld.xz * 0.12 + 4.3) - 0.5;
-          float shadeQ = ripple * 0.11 * (1.0 - smoothstep(22.0, 65.0, dq)) + drift * 0.10 * (1.0 - smoothstep(140.0, 420.0, dq));
+          float shadeQ = ripple * 0.06 * (1.0 - smoothstep(22.0, 65.0, dq)) + drift * 0.10 * (1.0 - smoothstep(140.0, 420.0, dq));
           shadeQ *= 1.0 - vPiste;
           diffuseColor.rgb *= 0.9 + shadeQ * 5.0;
-          // The same ripples as real relief, so the low sun rakes across them (lit crests, blue
-          // lees), plus a fine wind-packed grain underfoot.
-          float grainQ = snowNoise(wq * vec2(3.1, 7.3)) - 0.5;
-          snowRelief = (ripple * 0.05 * (1.0 - smoothstep(18.0, 45.0, dq)) + grainQ * 0.006 * (1.0 - smoothstep(4.0, 12.0, dq))) * (1.0 - vPiste);
           diffuseColor.b += max(-shadeQ, 0.0) * 0.5; // the hollows lean toward sky blue
         }
         #endif
+        // Wind crust and old tracks, lit by the low sun: the surface is read once here and once a
+        // hand's width toward the sun. Where the snow rises toward the sun this pixel turns away
+        // from it and falls into shade (blue); where it drops away, this pixel faces the sun (warm).
+        // A sun this low makes a few centimetres of relief read from across the slope.
+        // Same code on desktop and headset, so both show the same snow.
+        float crustShade = 0.0;
+        float crustLit = 0.0;
+        {
+          float dc = length(cameraPosition - vSnowWorld);
+          float fadeC = (1.0 - vPiste) * (1.0 - clamp(abs(vRock) * 3.0, 0.0, 1.0)) * (1.0 - smoothstep(35.0, 90.0, dc));
+          if (fadeC > 0.01) {
+            // The step grows with distance so the shadow never gets thinner than a pixel.
+            float stepM = 0.16 + dc * 0.006;
+            vec2 dW = normalize(uSnowSun.xz) * stepM;
+            // The same step in slope coordinates, from how both coordinates change across the screen.
+            vec2 wx = dFdx(vSnowWorld.xz), wy = dFdy(vSnowWorld.xz);
+            float det = wx.x * wy.y - wx.y * wy.x;
+            vec2 dS = dW;
+            if (abs(det) > 1e-12) {
+              vec2 ab = vec2(dW.x * wy.y - dW.y * wy.x, wx.x * dW.y - wx.y * dW.x) / det;
+              dS = ab.x * dFdx(vSnowSL) + ab.y * dFdy(vSnowSL);
+              dS *= stepM / max(length(dS), 1e-5);
+            }
+            float fine = 1.0 - smoothstep(14.0, 30.0, dc);
+            float h0 = crustField(vSnowSL, fine);
+            float h1 = crustField(vSnowSL + dS, fine);
+            // How far the sun's ray climbs over one step, on this slope (a face turned to the sun has short shadows).
+            float ndl = clamp(dot(normalize(vWorldGeoN), uSnowSun), 0.13, 0.9);
+            float rise = stepM * ndl / sqrt(1.0 - ndl * ndl);
+            // Sunlight on the tilted surface relative to the smooth slope: 0 in the lee, 1 unchanged, above 1 facing the sun.
+            float rel = 1.0 - (h1 - h0) / rise;
+            crustShade = smoothstep(0.0, 0.6, 1.0 - rel) * fadeC;
+            crustLit = clamp((rel - 1.0) * 2.0, 0.0, 1.0) * fadeC;
+          }
+        }
 
         // Frost-shattered scree / talus grit below cliffs and along wind-stripped rocky ribs.
         if (vRock > 0.001 || vRelief.y > 0.72) {
@@ -407,6 +462,12 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
           float ndv = max(dot(Nw, V), 0.0);
           // How much direct sun reaches this pixel (falls to 0 in cast shadows).
           float sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)));
+          // Wind crust and old tracks: the lee of every scarp is a small cast shadow (blue, and none
+          // of the sun's glow or glitter below reaches it); faces turned to the sun get a warm lift.
+          float crustS = crustShade * (1.0 - min(1.0, trailCut * 3.0)) * (1.0 - rockAmt);
+          outgoingLight *= mix(vec3(1.0), vec3(0.40, 0.53, 0.90), crustS * sunlit);
+          outgoingLight *= 1.0 + vec3(0.30, 0.24, 0.15) * crustLit * sunlit * (1.0 - rockAmt);
+          sunlit *= 1.0 - crustS;
           // Shade: cool the ambient-only snow toward crisp alpine sky blue, lift grazing edges (subsurface).
           outgoingLight *= mix(vec3(0.94, 0.97, 1.04), vec3(1.0), sunlit);
           float fres = pow(1.0 - ndv, 4.0);
@@ -434,7 +495,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
           vec3 H = normalize(uSnowSun + V);
           vec3 cell = floor(vSnowWorld * 30.0);
           vec3 h = snowHash3(cell);
-          float density = mix(0.98, 0.97, 1.0 - vPiste);
+          float density = mix(0.98, 0.955, 1.0 - vPiste);
           vec3 facet = normalize(Nw + (h - 0.5) * 0.9);
           float gNear = pow(max(dot(facet, H), 0.0), 320.0) * step(density, snowHash(cell + 7.7));
           gNear *= sunlit * (1.0 - smoothstep(14.0, 58.0, dist)) * (1.0 - rockAmt) * (1.0 - 0.7 * trailCut) * (1.0 - trailShade);
@@ -445,7 +506,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
           float gMid = pow(max(dot(coarseFacet, H), 0.0), 220.0) * step(0.93, snowHash(coarseCell + 3.1));
           gMid *= sunlit * smoothstep(10.0, 28.0, dist) * (1.0 - smoothstep(55.0, 145.0, dist)) * (1.0 - rockAmt);
 
-          outgoingLight += vec3(1.0, 0.97, 0.92) * (gNear * 1.6 + gMid * 1.2);
+          outgoingLight += vec3(1.0, 0.97, 0.92) * (gNear * 2.4 + gMid * 1.5);
         }
         #include <opaque_fragment>`,
       );
