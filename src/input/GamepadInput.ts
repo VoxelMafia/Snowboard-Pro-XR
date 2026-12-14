@@ -82,7 +82,7 @@ export interface PadTuning {
   smooth: number;
   /** Nose / tail weight the stick gives on the snow, 0..1. */
   press: number;
-  /** How much the board is turned straight by the stick, beside the carve: the instant answer, 0..1. */
+  /** How much the feet twist the board straight with the stick at low speed (fades out by 8 m/s), 0..1. */
   steer: number;
   /** Left stick forward / back travel where the press for a butter begins, 0..1 (full a quarter further). */
   butterAt: number;
@@ -214,7 +214,9 @@ export class GamepadRider {
       // The spin stick winds up only in the crouch; touched by accident it does nothing.
       if (!held && pop === 0) this.wound = 0;
       // The instant answer: the feet turn the board a little the moment the stick moves; the edge then carries the turn.
-      pivot = Math.sign(lx) * Math.pow(Math.abs(lx), t.curve) * t.steer;
+      // Only when slow, where the edge alone turns lazily. At cruising speed the carve answers by itself and a
+      // twisted board just skids sideways, so the twist fades out there.
+      pivot = Math.sign(lx) * Math.pow(Math.abs(lx), t.curve) * t.steer * (1 - clamp((ride.speed - 3) / 5, 0, 1));
       // Pressed on one end, steering swings the flat board round on it instead of carving: a butter.
       pivot += (lx - pivot) * lean;
       edgeT *= 1 - lean;
