@@ -172,6 +172,8 @@ const riderModel = new RiderModel(quality.name === 'quest' ? 0.65 : 1);
 rig.board.add(riderModel.root);
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
 const chase = new ChaseCamera();
+const trickSide = new THREE.Vector3();
+const HEEL_GRABS = new Set(['Method', 'Melon', 'Stalefish', 'Roast beef']);
 const riderTrack = createRiderTrack();
 const firstPersonParent = camera.parent!;
 const FIRST_PERSON_FOV = camera.fov;
@@ -629,10 +631,13 @@ function renderFrame(alpha: number): void {
     if (xr.active && physics.wobble > 0.3) hapticPulse(renderer.xr.getSession(), physics.wobble * 0.4, 30);
   }
   if (third && !xr.active) {
+    chase.flat = xr.active; // a headset keeps its horizon level and its height steady
     chase.update(dt, camera, renderPos, travel, physics.speed, groundAt, !s.grounded && !s.rail,
       physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0, rockAt,
       // In the start hold the rider faces down the hill over the toe edge: the camera waits behind their back.
-      s.holding ? physics.toeDirection(controlToe) : undefined);
+      s.holding ? physics.toeDirection(controlToe) : undefined,
+      // A held grab swings the camera round to the side it shows best from: heel-edge grabs from behind the back.
+      s.grabKind ? input.grab : 0, trickSide.crossVectors(s.forward, THREE.Object3D.DEFAULT_UP).multiplyScalar(HEEL_GRABS.has(s.grabKind) ? -1 : 1));
   }
   if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings());
   xr.holding = s.holding && !s.crashed && !runOver;

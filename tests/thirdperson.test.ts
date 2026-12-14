@@ -71,6 +71,51 @@ describe('chase camera', () => {
     const lineY = cam.position.y + (1.1 - cam.position.y) * t;
     expect(lineY).toBeGreaterThan(3);
   });
+  it('banks into a carve on the snow, stays level in the air and in a headset', () => {
+    const run = (air: boolean, flat: boolean) => {
+      const c = new ChaseCamera();
+      c.flat = flat;
+      const rider = new THREE.Vector3(), travel = new THREE.Vector3();
+      let a = 0;
+      for (let i = 0; i < 180; i++) {
+        if (i > 60) a += 0.9 / 60; // a steady right-hand turn at 15 m/s (about 1.4 g)
+        travel.set(Math.sin(a), 0, -Math.cos(a));
+        rider.addScaledVector(travel, 15 / 60);
+        c.update(1 / 60, cam, rider, travel, 15, () => -50, air);
+      }
+      // Height of the camera's right-hand side: below zero when it leans right.
+      return new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion).y;
+    };
+    const lean = run(false, false);
+    expect(lean).toBeLessThan(-0.05);
+    expect(lean).toBeGreaterThan(-0.2); // never more than a few degrees
+    expect(Math.abs(run(true, false))).toBeLessThan(0.01);
+    expect(Math.abs(run(false, true))).toBeLessThan(1e-6);
+  });
+
+  it('pulls back with speed and drops with a hard landing', () => {
+    const behind = (speed: number) => {
+      const c = new ChaseCamera();
+      const rider = new THREE.Vector3(), travel = new THREE.Vector3(0, 0, -1);
+      for (let i = 0; i < 240; i++) c.update(1 / 60, cam, rider, travel, speed, () => -50);
+      return cam.position.z;
+    };
+    expect(behind(22) - behind(6)).toBeGreaterThan(0.8);
+
+    const c = new ChaseCamera();
+    const rider = new THREE.Vector3(0, 6, 0), travel = new THREE.Vector3(0, 0, -1);
+    for (let i = 0; i < 60; i++) c.update(1 / 60, cam, rider, travel, 12, () => -50, true);
+    for (let i = 0; i < 60; i++) { rider.y -= 0.1; c.update(1 / 60, cam, rider, travel, 12, () => -50, true); } // falling at 6 m/s
+    let lowest = Infinity, settled = 0;
+    for (let i = 0; i < 240; i++) {
+      c.update(1 / 60, cam, rider, travel, 12, () => -50, false);
+      lowest = Math.min(lowest, cam.position.y - rider.y);
+      settled = cam.position.y - rider.y;
+    }
+    expect(settled - lowest).toBeGreaterThan(0.08); // it dipped...
+    expect(settled).toBeGreaterThan(1.2); // ...and came back up
+  });
+
   it('filters chatter on rough snow', () => {
     const c = new ChaseCamera();
     const travel = new THREE.Vector3(0, 0, -1);
