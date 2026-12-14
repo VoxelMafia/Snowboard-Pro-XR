@@ -570,11 +570,17 @@ function renderFrame(alpha: number): void {
     boardOpen += (want - boardOpen) * Math.min(1, dt * (s.holding ? 8 : 2.5 + 2.5 * Math.min(1, physics.speed / 8)));
     if (Math.abs(boardOpen) > 1e-4) rig.board.quaternion.multiply(boardOpenQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, boardOpen));
   }
-  rig.applyFlip(s.flipAngle);
+  if (!s.crashed) rig.applyFlip(s.flipAngle);
   // Powder: the tail stays down in the snow and the nose surfs up over the surface.
   rig.applyPress((view === 'third' ? riderModel.press : 0) - plane);
   // Grab tweak: the drawn board turns against the rider (boned legs, a method kicked up behind the back).
   if (view === 'third') riderModel.tweakBoard(rig.board);
+  // A fall: the board goes wherever the tumbling body takes it. The view stays on the eased point
+  // under the body, so it follows the fall without being thrown around by it.
+  if (s.crashed) {
+    rig.board.position.copy(renderPos).add(physics.ragdoll.boardPos).sub(s.position);
+    rig.board.quaternion.copy(physics.ragdoll.boardQ);
+  }
   // VR: hold both hands above the head (or press C) to switch views, with a comfort blink.
   if (xr.active && xr.rig.toggleRequested) {
     xr.rig.toggleRequested = false;
@@ -603,6 +609,7 @@ function renderFrame(alpha: number): void {
     riderPose.body = physics.body;
     riderPose.chatter = physics.chatter;
     riderPose.crash = s.crashed ? physics.crash : null;
+    riderPose.rag = s.crashed ? physics.ragdoll : null;
     riderPose.grabKind = s.grabKind;
     riderPose.holding = s.holding;
     riderPose.switchStance = s.switchStance;

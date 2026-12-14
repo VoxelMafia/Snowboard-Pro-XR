@@ -48,6 +48,8 @@ export interface RiderPose {
   body?: { fore: number; height: number; tip: number; lean?: number } | null;
   /** A fall playing out: thrown toward toe (+) / heel and nose (+) / tail, tumbling, sliding, then lying in the snow. */
   crash?: { time: number; strength: number; throwToe: number; throwNose: number; tumble: number; settled: boolean } | null;
+  /** The fall as a simulated body, in the board frame: pelvis, pelvis and chest orientation, [nose-side, tail-side] hand. Replaces the canned fall pose. */
+  rag?: { hip: THREE.Vector3; pelvisQ: THREE.Quaternion; chestQ: THREE.Quaternion; hands: [THREE.Vector3, THREE.Vector3] } | null;
   /** 0..1 edge chatter on ice or at the limit of grip: the hands buzz and come out for balance. */
   chatter?: number;
   /** VR: the player's tracked body in board space; when present the avatar mirrors it. */
@@ -710,6 +712,8 @@ export class RiderModel {
     // Second-order springs give the body weight: it dips into a landing and rebounds, swings into a carve.
     spring3(this.hipX, this.hipV, hx, hy, hz, 13, 0.7, sdt, snap);
     this.hip.set(this.hipX[0]!, this.hipX[1]!, this.hipX[2]!);
+    const rag = cr ? pose.rag ?? null : null;
+    if (rag) this.hip.lerp(rag.hip, crash);
     const track = pose.track;
     if (track?.hip) {
       // Mirror the tracked hips (clamped so the IK legs can still reach the bindings).
@@ -720,6 +724,7 @@ export class RiderModel {
     const pelvisYaw = 0.3 - sm.windup * 0.25 - shifty * 0.35;
     this.e.set(sm.edge * 0.2, pelvisYaw, -0.06 - crouch * 0.2, 'YXZ');
     this.pelvisQ.setFromEuler(this.e);
+    if (rag) this.pelvisQ.slerp(rag.pelvisQ, crash);
     // Everything above was worked out against the untweaked board; the drawn board has moved under
     // the body, so carry the hips into its frame. The pelvis goes halfway with the legs.
     if (this.tweaked) {
@@ -778,6 +783,7 @@ export class RiderModel {
     spring3(this.chX, this.chV, roll + tumbleR * 0.6 * crash, chestYaw + tumbleR * 0.5 * crash, -lean - w * 0.1, 16, 0.75, sdt, snap);
     this.e.set(this.chX[0]!, this.chX[1]!, this.chX[2]!, 'YXZ');
     this.chestQ.setFromEuler(this.e);
+    if (rag) this.chestQ.slerp(rag.chestQ, crash);
     if (this.tweaked) this.chestQ.premultiply(this.tweakInv);
     this.front.set(1, 0, 0).applyQuaternion(this.chestQ);
     this.up.set(0, 1, 0).applyQuaternion(this.chestQ);
@@ -913,7 +919,7 @@ export class RiderModel {
       if (crash > 0.001) {
         // Hands go out to break the fall and end planted on the snow.
         this.foot.set(toeFall ? 0.78 : -0.8, 0.07 + flail * 0.5 * (0.6 + 0.4 * Math.sin(wt * 13 + i * 2)), sgn * (toeFall ? 0.24 : 0.33) + this.hipX[2]!);
-        this.hand.lerp(this.foot, crash);
+        this.hand.lerp(rag ? rag.hands[i]! : this.foot, crash);
       }
       const tracked = track?.hands[i];
       if (tracked) this.hand.copy(tracked);

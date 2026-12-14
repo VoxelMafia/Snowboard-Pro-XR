@@ -4,6 +4,7 @@ import type { Ground, GroundSample } from '../terrain/Ground';
 import type { RiderInputState } from './Biomechanics';
 import type { Rail, RailProvider } from './Rails';
 import { Effort } from './Effort';
+import { Ragdoll } from './Ragdoll';
 import { RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
 
@@ -330,6 +331,9 @@ export class SnowboardPhysics {
     active: false, settled: false, time: 0, reason: null as BailReason | null,
     speed: 0, strength: 0, throwToe: 0, throwNose: 0, slideSpeed: 0, tumble: 0,
   };
+  /** The falling body itself (board, torso, head, hands), simulated while `crash.active`. */
+  readonly ragdoll = new Ragdoll();
+  private readonly ragThrow = { spin: 0, brake: 0, trip: false, push: 0, lean: 0, fore: 0, height: 1 };
   private stumbleCooldown = 0;
   /** Seconds spent too slow on open water (a skim that stalls sinks). */
   private waterStall = 0;
@@ -507,6 +511,7 @@ export class SnowboardPhysics {
   /** Floating-origin support: shift everything by -offset (terrain must rebase by the same offset). */
   rebase(offset: Vector3): void {
     this.state.position.sub(offset);
+    if (this.crash.active) this.ragdoll.rebase(offset);
   }
 
   step(input: RiderInputState, dt: number): void {
@@ -1275,35 +1280,22 @@ export class SnowboardPhysics {
   private stepCrash(dt: number): void {
     const s = this.state;
     const k = this.crash;
-    const g = this.cfg.gravity;
     k.time += dt;
     if (k.settled) return;
-    this.ground.sample(s.position.x, s.position.z, this.gs);
-    if (s.position.y > this.gs.height + 0.02) {
-      s.grounded = false;
-      s.velocity.y -= g * dt;
-      s.position.addScaledVector(s.velocity, dt);
-      this.ground.sample(s.position.x, s.position.z, this.gs);
-      if (s.position.y > this.gs.height) return;
-    }
-    const n = this.gs.normal;
-    s.grounded = true;
-    s.velocity.y -= g * dt;
-    this.projectOnPlane(s.velocity, n);
-    // A body sliding and tumbling digs in far harder than a board: it stops in a few metres of
-    // powder, a little further on hardpack.
-    const speed = s.velocity.length();
-    const depth = this.gs.depth ?? (this.gs.surface === 'powder' ? 0.6 : 0);
-    const decel = (0.75 + Math.min(1, depth) * 0.6) * g * n.y + 0.02 * speed * speed;
-    const next = Math.max(0, speed - decel * dt);
-    if (speed > 1e-6) s.velocity.multiplyScalar(next / speed);
-    s.position.addScaledVector(s.velocity, dt);
-    this.ground.sample(s.position.x, s.position.z, this.gs);
-    s.position.y = this.gs.height - Math.max(0, this.gs.depth ?? 0) * 0.78;
-    k.slideSpeed = next;
-    k.tumble += (next / 0.9) * dt; // rolling without slipping, body radius ~0.45 m
+    const r = this.ragdoll;
+    r.step(dt, this.ground, this.cfg.gravity);
+    // The rest of the game follows the body: a point under its centre of mass (eased, so the view
+    // never takes the tumbling), its velocity, and the board's nose wherever the fall has put it.
+    s.grounded = r.contact;
+    s.velocity.copy(r.comVel);
+    this.tmp.copy(r.com);
+    this.tmp.y -= 0.4;
+    s.position.lerp(this.tmp, Math.min(1, dt * 12));
+    s.forward.copy(r.forward);
+    k.slideSpeed = r.comVel.length();
+    k.tumble = r.tumble;
     this.jolt = 0;
-    if (next < 0.3) { k.settled = true; s.velocity.set(0, 0, 0); k.slideSpeed = 0; }
+    if (r.settled) { k.settled = true; s.velocity.set(0, 0, 0); k.slideSpeed = 0; }
   }
 
   /** Knocked off the board by something outside the rider (an avalanche): the normal fall plays out. */
@@ -1329,6 +1321,19 @@ export class SnowboardPhysics {
     k.speed = k.slideSpeed = speed;
     k.strength = Math.min(1, speed / 18 + (reason === 'impact' || reason === 'tree' ? 0.4 : 0));
     this.wobble = 0;
+    // Hand the rider over to the ragdoll with everything they had: speed, spin, lean, and what stopped them.
+    const th = this.ragThrow;
+    const hit = reason === 'impact' || reason === 'tree' || reason === 'rock' || reason === 'obstacle';
+    th.spin = s.grounded ? this.yawBoard : this.spinRate;
+    th.brake = hit ? 0.8 : reason === 'edgeCatch' || reason === 'balance' || reason === 'railBalance' || reason === 'avalanche' ? 0.1 : 0.45;
+    th.trip = reason === 'edgeCatch';
+    th.push = reason === 'balance' || reason === 'railBalance' ? k.throwToe * 2.5 : 0;
+    th.lean = this.body.lean + this.body.tip;
+    th.fore = this.body.fore;
+    th.height = this.body.height;
+    this.tmp2.copy(s.forward);
+    this.projectOnPlane(this.tmp2, this.gs.normal).normalize();
+    this.ragdoll.start(s.position, this.tmp2, this.gs.normal, s.velocity, th);
     s.crashed = true;
     s.crashReason = reason;
     s.rail = null;
