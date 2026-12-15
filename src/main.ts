@@ -606,8 +606,8 @@ function renderFrame(alpha: number): void {
   rig.pov.setVisible(firstPersonDesktop);
   if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail);
   riderModel.root.visible = third;
-  // Following behind, the camera flies through the snow the board has just thrown: thin it out near the lens.
-  if (third) spray.setNearFade(1.6, 4.6); else spray.setNearFade(0.3, 1.0);
+  // Following behind, the camera flies through the snow the board has just thrown: thin it out near the lens and over the rider.
+  spray.setChaseView(third ? renderPos : null);
   rig.bodyShadow.visible = !third;
   if (third) {
     riderPose.track = xr.active ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;

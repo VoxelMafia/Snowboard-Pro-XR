@@ -624,7 +624,8 @@ export class RiderModel {
     const onRail = !!pose.rail;
     // Deep, fast carve: the trailing hand drags on the snow.
     const dragT = pose.air || onRail ? 0 : smooth01((Math.abs(edgeA) - 0.55) / 0.3) * smooth01((this.speed - 5) / 5) * (1 - g);
-    this.dragS += (dragT - this.dragS) * sk;
+    // Signed by the edge: the hand comes up off one side before it goes down on the other.
+    this.dragS += (dragT * Math.sign(edgeA) - this.dragS) * Math.min(1, dt * 4);
     // Hard fore-aft lean on a flat base presses the board: nose or tail stays down, the other end lifts.
     const pressT = pose.air || onRail || pose.holding ? 0
       : Math.sign(pose.foreAft) * smooth01((Math.abs(pose.foreAft) - 0.55) / 0.35) * (1 - smooth01(Math.abs(pose.edge) / 0.45)) * (1 - this.sinkS);
@@ -636,7 +637,7 @@ export class RiderModel {
     // Standing around (start hold, or barely moving): relaxed, weight on the back leg, breathing, looking about.
     const idleT = pose.air || onRail ? 0 : Math.max(pose.holding ? 1 : 0, 1 - smooth01((this.speed - 0.4) / 2.5));
     this.idleS += (idleT - this.idleS) * Math.min(1, dt * 3);
-    const idle = this.idleS, drag = this.dragS, press = this.pressS, railW = this.railS, slide = this.slideS, hold = this.holdBlend;
+    const idle = this.idleS, drag = Math.abs(this.dragS), dragSide = Math.sign(this.dragS), press = this.pressS, railW = this.railS, slide = this.slideS, hold = this.holdBlend;
     const lead = Math.max(-1, Math.min(1, this.spinS / 6)) * air; // shoulders and eyes lead the spin
     const flipping = smooth01((Math.abs(this.flipRate) - 1) / 2) * air;
     const tuck = flipping * smooth01((sm.compression - 0.2) / 0.5); // knees to chest
@@ -675,7 +676,12 @@ export class RiderModel {
 
     // Powder: sit back on the tail with knees up. Holding: sunk into the heels, chest up.
     sm.foreAft -= this.sinkS * 0.5 * k;
-    const crouch = clamp01(0.35 - idle * 0.1 + Math.abs(sm.edge) * 0.06 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * style.tuck + this.sinkS * 0.25 + hold * 0.1
+    // Riding like a pro: an athletic stance that sinks into each carve and comes up through the edge
+    // change. Heelside sits low as if into a chair; toeside drives the knees toward the snow.
+    const moving = ground * (1 - idle) * (1 - railW) * (1 - crash);
+    const carve = smooth01(Math.abs(edgeA) / 0.85) * moving;
+    const heelC = edgeA < 0 ? carve : 0, toeC = carve - heelC;
+    const crouch = clamp01(0.35 + moving * 0.07 - idle * 0.1 + heelC * 0.3 + toeC * 0.22 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * style.tuck + this.sinkS * 0.25 + hold * 0.1
       + this.kickC * 0.5 + this.landC * 0.75 + drag * 0.22 + Math.abs(press) * 0.08 + railW * 0.12
       - layout * 0.4);
     const hipY = ANKLE_Y + (THIGH + SHIN) * (0.96 - crouch * 0.5);
@@ -684,7 +690,7 @@ export class RiderModel {
     const rock = w * (Math.sin(wt * 9.5) * 0.7 + Math.sin(wt * 15.3) * 0.3);
     const breathe = Math.sin(wt * 1.6) * idle;
     // Hips: lower with crouch, over the working edge, back over the heels in the hold, toward a pressed end.
-    let hx = sm.edge * 0.14 + tip * 0.3 - crouch * 0.07 + rock * 0.05 + drag * Math.sign(edgeA) * 0.07
+    let hx = sm.edge * 0.14 + tip * 0.3 - crouch * 0.07 + rock * 0.05 + drag * dragSide * 0.07
       - hold * 0.06 + this.railLeanS * 0.3 * railW * (1 - Math.abs(slide));
     let hy = hipY - w * 0.04 - g * air * 0.08 + breathe * 0.006;
     let hz = -(body ? body.fore * 0.5 : sm.foreAft * 0.12) * (1 - g) - press * 0.08 + idle * 0.045 + this.railLeanS * 0.3 * railW * Math.abs(slide);
@@ -695,9 +701,9 @@ export class RiderModel {
     let angulate = 0;
     if (coreLean !== null) {
       const rel = Math.max(-0.65, Math.min(0.65, coreLean - edgeA));
-      hx += Math.sin(rel) * hipY - sm.edge * 0.14 - drag * Math.sign(edgeA) * 0.07;
+      hx += Math.sin(rel) * hipY - sm.edge * 0.14 - drag * dragSide * 0.07;
       hy -= hipY * (1 - Math.cos(rel));
-      angulate = Math.max(-0.75, Math.min(0.75, coreLean * 0.55 - edgeA)) - drag * Math.sign(edgeA) * 0.3;
+      angulate = Math.max(-0.75, Math.min(0.75, coreLean * 0.55 - edgeA)) - drag * dragSide * 0.3;
     }
     // Down in the snow: thrown toe-side the rider ends on knees and forearms, heel-side sitting back on the hands.
     const toeFall = cr ? (cr.throwToe >= 0 ? 1 : 0) : this.crashToe;
@@ -721,7 +727,9 @@ export class RiderModel {
       this.hip.y += (Math.max(0.55, Math.min(1.08, track.hip.y)) - this.hip.y) * 0.8;
       this.hip.z += (Math.max(-0.25, Math.min(0.25, track.hip.z)) - this.hip.z) * 0.8;
     }
-    const pelvisYaw = 0.3 - sm.windup * 0.25 - shifty * 0.35;
+    // The hips steer: they turn into the carve ahead of the board (the intent leads the edge).
+    const steer = sm.edge * moving;
+    const pelvisYaw = 0.3 - sm.windup * 0.25 - shifty * 0.35 - steer * 0.1;
     this.e.set(sm.edge * 0.2, pelvisYaw, -0.06 - crouch * 0.2, 'YXZ');
     this.pelvisQ.setFromEuler(this.e);
     if (rag) this.pelvisQ.slerp(rag.pelvisQ, crash);
@@ -736,10 +744,11 @@ export class RiderModel {
     this.seatC.copy(this.seat.position);
 
     // Legs: baggy tubes from inside the seat through hip, knee and ankle to a cuff stacked on the boot.
-    this.hint.set(1, 0.25, 0); // knees bend toward the toe edge
-    if (this.tweaked) this.hint.applyQuaternion(this.tweakInv);
     for (let i = 0; i < 2; i++) {
       const sgn = i === 0 ? -1 : 1; // 0 = front (nose) leg
+      // Knees track out over the toes, a little apart, and the front knee drives into the turn.
+      this.hint.set(1, 0.25, sgn * (0.22 + carve * 0.1) - steer * 0.12);
+      if (this.tweaked) this.hint.applyQuaternion(this.tweakInv);
       this.hipJ.set(0, 0, sgn * 0.1).applyQuaternion(this.pelvisQ).add(this.hip);
       this.foot.set(ANKLE_X, ANKLE_Y, sgn * FOOT_Z);
       this.feet[i]!.copy(this.foot);
@@ -772,11 +781,12 @@ export class RiderModel {
     // twisted by wind-up and leading spins. Grabs fold it over the board (heel-side and tail grabs
     // reach back, so they lean less and twist the reaching shoulder toward the spot).
     let lean = 0.05 + tip * 0.7 + crouch * 0.32 * (1 - g) + g * style.lean
-      - layout * 0.45 + tuck * 0.3 - hold * 0.08 + drag * Math.sign(edgeA) * 0.3 + breathe * 0.02;
-    let chestYaw = pelvisYaw - sm.windup * 0.75 * (1 - g * 0.6) + g * style.yaw + lead * 0.55 - shifty * 0.4;
+      - layout * 0.45 + tuck * 0.3 - hold * 0.08 + drag * dragSide * 0.3 + breathe * 0.02;
+    let chestYaw = pelvisYaw - steer * 0.14 - sm.windup * 0.75 * (1 - g * 0.6) + g * style.yaw + lead * 0.55 - shifty * 0.4;
     // Boardslide: square to the rail when the toe side leads; twist to look back over the shoulder when blind.
     chestYaw += ((slide > 0 ? 0 : 0.9) - chestYaw) * Math.abs(slide) * railW;
-    const roll = sm.edge * 0.3 + rock * 0.25 + g * style.roll - press * 0.3
+    const roll = sm.edge * 0.3 * (1 - heelC * 0.65) + // heelside the shoulders stay level, toeside the back one drops toward the snow
+       rock * 0.25 + g * style.roll - press * 0.3
       + cork * Math.sign(this.spinS) * 0.45 + this.railLeanS * railW * slide * 0.8;
     lean += angulate;
     if (crash > 0.001) lean += ((toeFall ? 1.2 : -0.7) - lean) * crash;
@@ -842,8 +852,8 @@ export class RiderModel {
       // Over the lead shoulder, or the other one when riding switch.
       const lz = -1 + 2 * this.lookSwitch;
       this.v.set(0.45 + 0.35 * (1 - Math.abs(lz)), -0.25 - crouch * 0.1 + idle * 0.12, lz).normalize();
-      // Standing: glance around. Spinning: the eyes lead the rotation.
-      this.v.applyAxisAngle(WORLD_UP, Math.sin(wt * 0.37) * 0.45 * idle + lead * 0.9);
+      // Standing: glance around. Spinning: the eyes lead the rotation. Carving: they look through the turn.
+      this.v.applyAxisAngle(WORLD_UP, Math.sin(wt * 0.37) * 0.45 * idle + lead * 0.9 - steer * 0.3);
       // Boardslide: look down the rail.
       if (railW * Math.abs(slide) > 0.01) this.v.lerp(this.down.set(Math.sign(slide), -0.35, 0).normalize(), Math.abs(slide) * railW).normalize();
       // Flips: once the board goes past vertical, the eyes find the ground to spot the landing.
@@ -866,10 +876,10 @@ export class RiderModel {
     for (let i = 0; i < 2; i++) {
       const sgn = i === 0 ? -1 : 1; // 0 = nose side
       this.sh.copy(this.hip).addScaledVector(this.up, SHOULDER_Y).addScaledVector(this.side, sgn * SHOULDER_Z);
-      const spread = 0.2 + air * 0.25 + layout * 0.2 + railW * 0.3 - idle * 0.1;
+      const spread = 0.2 + moving * 0.1 + air * 0.25 + layout * 0.2 + railW * 0.3 - idle * 0.1;
       this.hand.copy(this.sh)
-        .addScaledVector(this.front, 0.24 + sm.edge * 0.08 + (i === 0 ? 0.08 : 0) * (1 - idle) - idle * 0.19)
-        .addScaledVector(this.up, -0.44 + air * 0.2 + layout * 0.35 + this.landC * 0.3 - idle * 0.08)
+        .addScaledVector(this.front, 0.24 + moving * 0.06 + heelC * 0.14 + sm.edge * 0.08 + (i === 0 ? 0.08 : 0) * (1 - idle) - idle * 0.19)
+        .addScaledVector(this.up, -0.44 + moving * 0.12 + heelC * (i === 0 ? 0.12 : 0) - toeC * (i === 1 ? 0.12 : 0) + air * 0.2 + layout * 0.35 + this.landC * 0.3 - idle * 0.08)
         .addScaledVector(this.side, sgn * spread);
       this.hand.z += sgn * sm.windup * 0.15;
       // Riding style (no tracked arms): the lead arm points down the line, the back arm trails loose;
@@ -879,10 +889,10 @@ export class RiderModel {
       if (ride > 0.01) {
         const cruise = ride * smooth01(this.speed / 6);
         this.hand.z += (i === 0 ? -0.13 : 0.05) * cruise;
-        this.hand.addScaledVector(this.up, (i === 0 ? 0.07 : -0.02) * cruise + sgn * sm.edge * -0.07 * cruise);
-        this.hand.addScaledVector(this.front, -this.swayX * 0.3 * ride + (i === 1 ? sm.edge * 0.1 : -sm.edge * 0.04) * cruise);
-        this.hand.addScaledVector(this.up, sgn * this.swayX * 0.28 * ride);
-        this.hand.addScaledVector(this.side, sgn * Math.abs(this.swayX) * 0.12 * ride);
+        this.hand.addScaledVector(this.up, (i === 0 ? 0.07 : -0.02) * cruise + sgn * sm.edge * -0.04 * cruise);
+        this.hand.addScaledVector(this.front, -this.swayX * 0.14 * ride + (i === 1 ? sm.edge * 0.1 : -sm.edge * 0.04) * cruise);
+        this.hand.addScaledVector(this.up, sgn * this.swayX * 0.12 * ride);
+        this.hand.addScaledVector(this.side, sgn * Math.abs(this.swayX) * 0.06 * ride);
         this.hand.addScaledVector(this.up, 0.022 * cruise * Math.sin(wt * 2.3 + i * 1.9));
         this.hand.addScaledVector(this.side, 0.018 * cruise * Math.sin(wt * 1.4 + i * 2.6));
         const ch = clamp01(pose.chatter ?? 0) * ride;
@@ -911,7 +921,7 @@ export class RiderModel {
       if (drag > 0.01) {
         if (i === 1) {
           // Trailing hand on the snow: the surface rises toward the dug-in edge by tan(edge angle).
-          const s = Math.sign(edgeA);
+          const s = dragSide;
           this.foot.set(s * 0.62, 0.49 * Math.tan(Math.min(1.15, Math.abs(edgeA))) + 0.03, 0.25);
           this.hand.lerp(this.foot, drag);
         } else this.hand.addScaledVector(this.up, drag * 0.25).addScaledVector(this.front, drag * 0.1);

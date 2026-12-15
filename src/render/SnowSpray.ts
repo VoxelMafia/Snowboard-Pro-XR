@@ -22,6 +22,7 @@ export class SnowSpray {
   private readonly rate: number;
   private readonly grain: number;
   private readonly near = new THREE.Vector2(0.3, 1.0);
+  private readonly subject = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, private readonly cap: number) {
     this.rate = cap < 1000 ? 0.4 : 1;
@@ -41,12 +42,14 @@ export class SnowSpray {
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uSunDir: { value: SUN_DIR }, uMaxPx: { value: cap < 1000 ? 84 : 200 }, uNear: { value: this.near } },
+      uniforms: { uSunDir: { value: SUN_DIR }, uMaxPx: { value: cap < 1000 ? 84 : 200 }, uNear: { value: this.near }, uRider: { value: this.subject }, uCover: { value: 0 } },
       vertexShader: /* glsl */ `
         attribute float aLife, aSize;
         uniform vec3 uSunDir;
         uniform float uMaxPx;
         uniform vec2 uNear;
+        uniform vec3 uRider;
+        uniform float uCover;
         varying float vA;
         varying vec3 vTint;
         void main() {
@@ -57,6 +60,12 @@ export class SnowSpray {
           // Dense and bright when thrown, thinning out as the cloud hangs and drifts.
           // Snow hanging right in front of the lens thins to nothing, so the view never whites out.
           vA = aLife * (0.35 + 0.65 * aLife) * smoothstep(uNear.x, uNear.y, -mv.z);
+          // Seen from behind, snow thrown up between the lens and the rider would veil them: it thins out
+          // over the rider's silhouette and stays whole beside, under and beyond them.
+          vec4 rv = viewMatrix * vec4(uRider, 1.0);
+          vec2 off = (mv.xy * (rv.z / min(mv.z, -0.1)) - rv.xy);
+          off.y *= off.y < 0.0 ? 1.1 : 0.7; // the sheet coming off the board keeps its root
+          vA *= 1.0 - uCover * (1.0 - smoothstep(0.6, 1.6, length(off))) * smoothstep(-0.7, 0.0, mv.z - rv.z);
           float back = pow(max(dot(normalize(position - cameraPosition), uSunDir), 0.0), 4.0);
           // Sunlit powder is brilliant white; looking into the sun the cloud glows gold (and feeds the bloom).
           vTint = mix(vec3(1.0), vec3(2.3, 1.75, 1.15), back);
@@ -175,11 +184,21 @@ export class SnowSpray {
   }
 
   /**
-   * Distance from the eye over which the spray fades in, m. A camera that follows the rider flies
-   * through the cloud the board has just thrown, so it needs a longer fade than the rider's own eyes.
+   * Following view: pass the rider's board position (render space) each frame, or null for the
+   * rider's own eyes. A camera that follows the rider flies through the cloud the board has just
+   * thrown and looks at the rider through it, so the spray fades in further from the lens and
+   * thins out over the rider.
    */
-  setNearFade(from: number, to: number): void {
-    this.near.set(from, to);
+  setChaseView(rider: THREE.Vector3 | null): void {
+    const u = (this.points.material as THREE.ShaderMaterial).uniforms;
+    if (rider) {
+      this.near.set(1.6, 4.6);
+      this.subject.set(rider.x, rider.y + 0.9, rider.z);
+      u.uCover!.value = 0.92;
+    } else {
+      this.near.set(0.3, 1.0);
+      u.uCover!.value = 0;
+    }
   }
 
   /** Floating-origin re-centre. */
