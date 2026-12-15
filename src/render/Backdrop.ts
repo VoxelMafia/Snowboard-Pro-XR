@@ -163,7 +163,11 @@ const FRAG = /* glsl */ `
     float ledge = (strataFine - 0.5) * 0.13 * (1.0 - Ng.y);
     float lowApron = 1.0 - smoothstep(-760.0, -320.0, vP.y);
     float hold = Ng.y + gentle + couloir * 0.36 + ledge + (crag - 0.5) * 0.12 * (1.0 - lowApron) + lowApron * 0.10;
-    float snow = smoothstep(0.60, 0.70, hold);
+    // Break the rock/snow line into ribs, ledges and gullies at the pixel level: a mesh-smooth
+    // threshold reads as a soft smear of paint from far away instead of broken stone.
+    float edge = ridged(vec2(across * 0.06, vP.y * 0.05) + crag * 1.3) - 0.5;
+    hold += edge * 0.16 * (1.0 - smoothstep(0.86, 0.95, Ng.y));
+    float snow = smoothstep(0.635, 0.665, hold);
 
     // Bump normal from blended rock/snow relief (faded slightly at extreme distance to prevent aliasing).
     float relief = mix(rockRelief, snowRelief, snow * 0.84);
