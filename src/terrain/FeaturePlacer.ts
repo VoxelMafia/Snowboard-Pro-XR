@@ -1660,9 +1660,17 @@ export class FeaturePlacer implements RailProvider {
   /** Trees in section k of band b: dense in glades, scattered in freeride, none on the groomer. */
   trees(k: number, b = 0): readonly Tree[] {
     const key = FeaturePlacer.key(k, b);
-    let list = this.treeCache.get(key);
-    if (list) return list;
-    list = [];
+    const planted = this.treeCache.get(key);
+    if (planted) return planted;
+    for (const _ of this.plant(k, b)) void _;
+    return this.treeCache.get(key)!;
+  }
+
+  /** Plant section k of band b (what trees() returns), a few rows per step so a renderer can spread it over frames. */
+  *plant(k: number, b = 0): Generator<void> {
+    const key = FeaturePlacer.key(k, b);
+    if (this.treeCache.has(key)) return;
+    const list: Tree[] = [];
     if (k >= 1) {
       const d = this.difficulty(k);
       const s0 = k * this.sectionLength;
@@ -1674,6 +1682,7 @@ export class FeaturePlacer implements RailProvider {
       const tz = this.freeZone(k, b);
       const treeless = tz === 'bowl' || tz === 'couloirs' || tz === 'ridge' || tz === 'glacier' || tz === 'shredverse' || tz === 'spines';
       for (let s = s0; s < s0 + this.sectionLength; s += cell) {
+        yield;
         for (let l = bl0; l < bl0 + BAND; l += cell) {
           const hh = hash2(this.seed ^ 0x7ee5, Math.round(s) * 4099 + Math.round(l + 1000));
           const rnd = (n: number) => ((hash2(hh, n) >>> 8) / 16777216);
@@ -1711,7 +1720,6 @@ export class FeaturePlacer implements RailProvider {
     // (More than the widest far ring shows at once, about 90: a smaller cache is planted over and over.)
     if (this.treeCache.size > 256) this.treeCache.delete(this.treeCache.keys().next().value!);
     this.treeCache.set(key, list);
-    return list;
   }
 
   /** Obstacle test for physics: does a disc of `radius` at world (x, z) touch a trunk? */

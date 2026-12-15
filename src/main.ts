@@ -563,8 +563,10 @@ function renderFrame(alpha: number): void {
   riderL = loc[1]!;
   if (!runOver && (flow.state === 'run' || flow.state === 'crash')) bestRun.record(riderS, riderL, s.grounded && !s.rail && !s.crashed);
   bestTrack.update(riderS);
-  terrain.evictBefore(riderS - 64, riderL);
-  farTerrain.evictBefore(riderS - 96, riderL);
+  // Well behind what anything still asks about (an avalanche's crown, zones just ridden through): a
+  // chunk dropped too early is generated again on every frame that samples it.
+  terrain.evictBefore(riderS - 640, riderL, 2400);
+  farTerrain.evictBefore(riderS - 640, riderL, 3200);
 
   // Floating origin re-centre.
   if (Math.abs(s.position.x - origin.x) > ORIGIN_RADIUS || Math.abs(s.position.z - origin.z) > ORIGIN_RADIUS ||
@@ -888,7 +890,7 @@ telemetry.watch('audio', () => sound.state);
 applyView();
 beginSitting();
 let lastXRT = -1;
-renderer.setAnimationLoop((t, frame) => {
+const animate = (t: number, frame?: XRFrame): void => {
   if (frame && xr.active) {
     const state = physics.state;
     const direction = state.holding ? holdDown : physics.speed > 0.5 ? state.velocity : state.forward;
@@ -900,7 +902,13 @@ renderer.setAnimationLoop((t, frame) => {
     lastXRT = t;
   }
   loop.frame(t / 1000);
-});
+};
+// Shaders first: a material compiled when it first comes into view (the first birch, the first
+// boulder) freezes the ride for a tenth of a second or more. The browser compiles them side by side
+// here; if a driver is slow about it the game starts anyway. The mountain is built in the meantime.
+const prebuild = setInterval(() => { terrainView.update(riderS, riderL); farView?.update(riderS, riderL); }, 0);
+void Promise.race([post ? post.warm() : renderer.compileAsync(scene, camera), new Promise((r) => setTimeout(r, 6000))])
+  .catch(() => undefined).then(() => { clearInterval(prebuild); renderer.setAnimationLoop(animate); });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();

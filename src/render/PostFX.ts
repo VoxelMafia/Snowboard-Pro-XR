@@ -69,7 +69,7 @@ export class PostFX {
   private readonly sunWorld = new THREE.Vector3();
   private readonly fwd = new THREE.Vector3();
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, scene: THREE.Scene, private readonly camera: THREE.PerspectiveCamera, private readonly sunDir: THREE.Vector3) {
+  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene, private readonly camera: THREE.PerspectiveCamera, private readonly sunDir: THREE.Vector3) {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     // Only the colour leaves this target. Resolving the multisampled stencil too is done on the CPU by
     // Chrome on Windows (the GPU waits for a read-back): it cost 30 ms a frame, so it is switched off.
@@ -83,6 +83,14 @@ export class PostFX {
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
+  }
+
+  /** Compile every material in the scene for this chain's target (a shader differs per output), hidden ones included. */
+  async warm(): Promise<void> {
+    this.renderer.setRenderTarget(this.composer.readBuffer);
+    const ready = this.renderer.compileAsync(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    await ready;
   }
 
   setSize(width: number, height: number, pixelRatio: number): void {

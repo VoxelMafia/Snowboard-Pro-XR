@@ -134,12 +134,13 @@ export class ChunkGenerator implements Ground {
     return new TerrainChunk(index, li, l0, s0, ns, nl, hts, 'groomer');
   }
 
-  /** Drop chunks well behind the rider, and (given the rider's lateral) columns far to the side. */
-  evictBefore(s: number, l?: number): void {
+  /** Drop chunks before s, (given the rider's lateral) columns far to the side, and rows more than `span` metres past s (left over from a run that ended further down). */
+  evictBefore(s: number, l?: number, span = Infinity): void {
     const keep = Math.floor(s / this.chunkLength) - 1;
+    const last = (s + span) / this.chunkLength;
     const li = l === undefined ? 0 : this.lateralIndex(l);
     for (const [key, c] of this.chunks) {
-      if (c.index < keep || (l !== undefined && Math.abs(c.li - li) > 2)) this.chunks.delete(key);
+      if (c.index < keep || c.index > last || (l !== undefined && Math.abs(c.li - li) > 2)) this.chunks.delete(key);
     }
   }
 

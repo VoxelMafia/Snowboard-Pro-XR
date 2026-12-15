@@ -545,7 +545,7 @@ export class TerrainRenderer {
       // Plant the sections this tile shows one at a time (the first visit to each is the slow one).
       const fp = this.features;
       for (let k = Math.floor(s0 / fp.sectionLength); k <= Math.floor((s0 + this.tileLength) / fp.sectionLength); k++) {
-        for (let b = fp.bandOf(l0); b <= fp.bandOf(l0 + this.tileWidth); b++) { fp.trees(k, b); yield; }
+        for (let b = fp.bandOf(l0); b <= fp.bandOf(l0 + this.tileWidth); b++) yield* fp.plant(k, b);
       }
     }
     slot.index = index;
