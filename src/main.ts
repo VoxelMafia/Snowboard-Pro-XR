@@ -16,6 +16,7 @@ import { PostFX } from './render/PostFX';
 import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap } from './render/TrailMap';
 import { BestTrack } from './render/BestTrack';
+import { GhostRiders } from './render/GhostRiders';
 import { BestRun } from './progress/BestRun';
 import { PowderPatch } from './render/PowderPatch';
 import { ResortProps } from './render/ResortProps';
@@ -128,6 +129,11 @@ bindTrailMap(trailMap);
 const bestTrack = new BestTrack();
 bindBestTrack(bestTrack);
 const bestRun = new BestRun(browserStore());
+/** The best three ride along as ghosts, waiting with the rider at the start. */
+const ghosts = new GhostRiders(spline, terrain);
+scene.add(ghosts.mesh);
+const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0 };
+let rideTime = 0;
 const keepBest = (): void => { if (!autopilotMode && !virtualDriverMode) bestRun.keep(tricks.score); };
 // Closing the page or taking the headset off mid-run must not lose it.
 addEventListener('pagehide', keepBest);
@@ -332,7 +338,7 @@ function placeRider(atS: number, atL: number, speed: number): void {
 const veil = new DreamVeil();
 // Avalanche stage 1: the summit bulletin, the guided line choice and the debrief (?avy=0 turns it off).
 const briefing = avalancheModes(params).briefing;
-let avyDay = 0;
+const avyDay = 0;
 let zoneWas = -1;
 /** Risk flags on the zones (created with the slope world below; the first sitting may run before it). */
 let zoneRisk: ZoneRisk | null = null;
@@ -371,14 +377,14 @@ const flow = new RunFlow({
     const at = placed || autopilotMode || virtualDriverMode ? { s: startS, l: startL } : carSave.startPoint();
     runStart = at;
     keepBest(); // the run left behind, before its score is cleared
-    bestTrack.show(bestRun.begin(`${seed}.${Math.round(at.s)}.${Math.round(at.l)}`));
+    const toBeat = bestRun.begin(`${seed}.${Math.round(at.s)}.${Math.round(at.l)}`);
+    bestTrack.show(toBeat[0] ?? null);
+    ghosts.show(toBeat, at.s, at.l);
     placeRider(at.s, at.l, autopilotMode || virtualDriverMode ? 6 : -1);
     if ((placed || autopilotMode || virtualDriverMode) && !params.has('car')) carSave.idle(); else carSave.beginRun(at.s, at.l);
-    // A new day on the mountain: its snowpack sets the risk flags on every zone.
+    // Always the same day on the mountain: every run from a peak meets the same snow and the same slides.
     if (avalanche) {
-      let day = 0;
-      try { day = Number(localStorage.getItem('avy.day') ?? 0) || 0; localStorage.setItem('avy.day', String(day + 1)); } catch { day = sittings; }
-      avyDay = day;
+      const day = avyDay;
       zoneRisk?.setDay(makeSnowpack(seed, day));
       // The guided go/no-go briefing only with ?brief=1: freeride play just drops in.
       const p = physics.state.position;
@@ -561,7 +567,20 @@ function renderFrame(alpha: number): void {
   spline.project(s.position.x, s.position.z, riderS, loc);
   riderS = Math.max(0, loc[0]!);
   riderL = loc[1]!;
-  if (!runOver && (flow.state === 'run' || flow.state === 'crash')) bestRun.record(riderS, riderL, s.grounded && !s.rail && !s.crashed);
+  const underWay = !runOver && (flow.state === 'run' || flow.state === 'crash');
+  const rideDt = Math.max(0, s.time - rideTime);
+  rideTime = s.time;
+  if (underWay) {
+    rideSample.s = riderS;
+    rideSample.l = riderL;
+    rideSample.down = s.grounded && !s.rail && !s.crashed;
+    rideSample.time = s.time;
+    rideSample.y = s.position.y + physics.sinkDistance - spline.y(riderS);
+    rideSample.yaw = Math.atan2(s.forward.x, -s.forward.z);
+    rideSample.flip = s.flipAngle;
+    rideSample.edge = s.edgeAngle;
+    bestRun.record(rideSample);
+  }
   bestTrack.update(riderS);
   // Well behind what anything still asks about (an avalanche's crown, zones just ridden through): a
   // chunk dropped too early is generated again on every frame that samples it.
@@ -583,6 +602,7 @@ function renderFrame(alpha: number): void {
     farView?.setOrigin(origin);
     railView.setOrigin(origin);
   }
+  ghosts.update(dt, underWay ? rideDt : 0, riderS, origin, underWay || (flow.state === 'hold' && !runOver), underWay);
   resort.stream(features, spline, terrain, riderS, riderL, origin);
   terrainView.update(riderS, riderL);
   farView?.update(riderS, riderL);
@@ -918,7 +938,7 @@ addEventListener('resize', () => {
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { bestTrack, carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 /** The summit go/no-go per frame: hover from gaze / mouse / stick, commit, then drop in on the chosen line. */
 function updateSummit(dt: number): void {

@@ -1,3 +1,4 @@
+import { hash2 } from '../core/Rng';
 import * as THREE from 'three';
 import type { FlagStore } from '../flow/DreamPolicy';
 import { ChunkGenerator, type TerrainChunk } from '../terrain/ChunkGenerator';
@@ -45,7 +46,6 @@ export class CarSave {
   active = false;
   /** Called when the rider picks a peak by clicking it on the card (the game restarts the run). */
   onLaunch: (() => void) | null = null;
-  private runs = 0;
   private padPrev = 0;
   private padA = true;
   private readonly fwd = new THREE.Vector3();
@@ -103,13 +103,12 @@ export class CarSave {
     return { s: p.s, l: p.l };
   }
 
-  /** A real run starts at (s, l): the car waits somewhere new. */
+  /** A real run starts at (s, l). The car's place is drawn from the start, so it is the same on every run from a peak. */
   beginRun(s: number, l: number): void {
     this.active = true;
     this.result = null;
     this.card.hide();
-    this.runs++;
-    this.run.begin(s, l, (Date.now() ^ (this.runs * 0x9e3779b1)) >>> 0);
+    this.run.begin(s, l, hash2(Math.round(s), Math.round(l)));
   }
 
   /** No car (the dream, tooling). */

@@ -1,115 +1,205 @@
 import type { FlagStore } from '../flow/DreamPolicy';
 
 /** Metres of fall line between two stored points. */
-const STEP = 2;
-/** Laterals are stored in whole units of this many metres. */
-const UNIT = 0.05;
+export const STEP = 2;
+/** Longest line kept: 15 km. Recording uses this one buffer, so riding never allocates. */
+const MAX = 7500;
+/** Runs kept per start. */
+const TOP = 3;
 /** A sideways jump between two samples no board makes (put back on the snow elsewhere): the track breaks. */
 const JUMP = 4;
+/** Longest wait kept between two points, s: ghosts don't sit out a fall or a rest. */
+const MAX_WAIT = 1;
 const KEY = 'sbx.best.v1.';
 
+/** What is stored at every point, and the unit it is rounded to. */
+const CHANNELS = {
+  /** Lateral, metres. */
+  l: 0.05,
+  /** 1 on the snow, 0 in the air, on a rail or fallen. */
+  down: 1,
+  /** Seconds since the drop. */
+  t: 0.01,
+  /** Height of the drawn board above the fall line's own profile, metres. */
+  y: 0.02,
+  /** Board heading, rad, running on through spins. */
+  yaw: 0.02,
+  /** Flip rotation, rad, running on from jump to jump. */
+  flip: 0.02,
+  /** Edge angle, rad, + toe side. */
+  edge: 0.02,
+} as const;
+type Channel = keyof typeof CHANNELS;
+const NAMES = Object.keys(CHANNELS) as Channel[];
+
 /**
- * A ridden line in slope coordinates: where the board was across the slope every STEP metres down
- * it, and whether it was on the snow there. A run only ever goes down, so one lateral per point is
- * the whole line (about 1.5 kB stored per kilometre).
+ * A ridden line in slope coordinates: the rider at every STEP metres down the slope. A run only
+ * ever goes down, so one value per point is the whole line (about 7 kB stored per kilometre).
  */
-export interface RunLine {
+export interface RunLine extends Readonly<Record<Channel, Float32Array>> {
   score: number;
   /** Fall-line position of the first point, metres. */
   s0: number;
-  /** Lateral of each point, metres. */
-  l: number[];
-  /** 1 on the snow, 0 in the air, on a rail or fallen. */
-  down: number[];
+  /** Points. */
+  n: number;
+  /** False for a line from before timing was kept: it has a track but no ghost. */
+  timed: boolean;
 }
 
+/** One moment of the ride (reused by the caller). */
+export interface RideSample { s: number; l: number; down: boolean; time: number; y: number; yaw: number; flip: number; edge: number }
+
+const blank = (n: number): RunLine => ({
+  score: 0, s0: 0, n: 0, timed: true, l: new Float32Array(n), down: new Float32Array(n), t: new Float32Array(n),
+  y: new Float32Array(n), yaw: new Float32Array(n), flip: new Float32Array(n), edge: new Float32Array(n),
+});
+const TAU = Math.PI * 2;
+/** The shortest way round from one angle to another. */
+export const turn = (from: number, to: number): number => { const d = (to - from) % TAU; return d > Math.PI ? d - TAU : d < -Math.PI ? d + TAU : d; };
+
 /**
- * Records the run being ridden and keeps the highest-scoring one per start (peak and world seed).
- * One run is everything from a drop to the next drop, falls included: a fall loses the tricks not
- * yet banked but neither the score nor the line.
+ * Records the run being ridden and keeps the three highest-scoring ones per start (peak and world
+ * seed). One run is everything from a drop to the next drop, falls included: a fall loses the
+ * tricks not yet banked but neither the score nor the line.
  */
 export class BestRun {
   private key = '';
-  private line: RunLine | null = null;
-  private s = 0;
-  private l = 0;
+  /** Best first. */
+  private top: RunLine[] = [];
+  private readonly rec = blank(MAX);
+  private started = false;
+  private readonly at = { s: 0, l: 0, t: 0, y: 0, yaw: 0, flip: 0, edge: 0, time: 0 };
   /** The board has marked the snow without a break since the last stored point. */
   private marking = false;
-  /** This run is already the stored best: it replaces itself as it goes on. */
-  private mine = false;
+  /** This run's place among the kept ones: it replaces itself as it goes on. */
+  private mine: RunLine | null = null;
 
   constructor(private readonly store: FlagStore) {}
 
-  /** A new drop from `key`. Returns the line to beat there, or null. */
-  begin(key: string): RunLine | null {
+  /** A new drop from `key`. Returns the runs to beat there, best first. */
+  begin(key: string): readonly RunLine[] {
     this.key = KEY + key;
-    this.line = null;
-    this.mine = false;
-    return decode(this.store.get(this.key));
+    this.started = false;
+    this.mine = null;
+    this.top = decode(this.store.get(this.key));
+    return this.top.slice();
   }
 
-  /** The rider is at (s, l); `down` = the board is marking the snow. Call every frame of the run. */
-  record(s: number, l: number, down: boolean): void {
-    let line = this.line;
-    if (!line) {
-      line = this.line = { score: 0, s0: Math.ceil(s / STEP) * STEP, l: [], down: [] };
-    } else if (s > this.s) {
-      this.marking &&= down && Math.abs(l - this.l) < JUMP;
-      for (let at = line.s0 + line.l.length * STEP; at <= s; at += STEP) {
-        line.l.push(this.l + ((l - this.l) * (at - this.s)) / (s - this.s));
-        line.down.push(this.marking ? 1 : 0);
-        this.marking = down;
+  /** Where the rider is now. Call every frame of the run. */
+  record(p: RideSample): void {
+    const { rec, at } = this;
+    if (!this.started) {
+      this.started = true;
+      rec.s0 = Math.ceil(p.s / STEP) * STEP;
+      rec.n = 0;
+      at.t = 0;
+      at.yaw = p.yaw;
+      at.flip = p.flip;
+      this.marking = p.down;
+    } else if (p.s > at.s) {
+      const t = at.t + Math.min(MAX_WAIT, Math.max(0, p.time - at.time));
+      const yaw = at.yaw + turn(at.yaw, p.yaw), flip = at.flip + turn(at.flip, p.flip);
+      this.marking &&= p.down && Math.abs(p.l - at.l) < JUMP;
+      for (let s = rec.s0 + rec.n * STEP; s <= p.s && rec.n < MAX; s += STEP) {
+        const i = rec.n++, f = (s - at.s) / (p.s - at.s);
+        rec.l[i] = at.l + (p.l - at.l) * f;
+        rec.t[i] = at.t + (t - at.t) * f;
+        rec.y[i] = at.y + (p.y - at.y) * f;
+        rec.yaw[i] = at.yaw + (yaw - at.yaw) * f;
+        rec.flip[i] = at.flip + (flip - at.flip) * f;
+        rec.edge[i] = at.edge + (p.edge - at.edge) * f;
+        rec.down[i] = this.marking ? 1 : 0;
+        this.marking = p.down;
       }
+      at.t = t;
+      at.yaw = yaw;
+      at.flip = flip;
     } else return; // across or back up the hill: the line goes on once the rider is below it again
-    this.s = s;
-    this.l = l;
+    at.s = p.s;
+    at.l = p.l;
+    at.y = p.y;
+    at.edge = p.edge;
+    at.time = p.time;
   }
 
-  /** Keep the run so far if it is the best from this start. Safe to call at any time, any number of times. */
+  /** Keep the run so far if it is one of the best from this start. Safe to call at any time, any number of times. */
   keep(score: number): boolean {
-    const line = this.line;
-    if (!line || line.l.length < 2 || score <= 0) return false;
-    if (!this.mine && score <= (decode(this.store.get(this.key))?.score ?? 0)) return false;
-    line.score = score;
-    this.store.set(this.key, encode(line));
-    this.mine = true;
+    const { rec, top } = this;
+    if (!this.started || rec.n < 2 || score <= 0) return false;
+    if (!this.mine && top.length >= TOP && score <= top[TOP - 1]!.score) return false;
+    const n = rec.n, run: RunLine = { ...rec, score };
+    for (const c of NAMES) (run as Record<Channel, Float32Array>)[c] = rec[c].slice(0, n);
+    if (this.mine) top.splice(top.indexOf(this.mine), 1);
+    // Behind an equal score: the older run stays the one to beat.
+    const i = top.findIndex((r) => r.score < score);
+    top.splice(i < 0 ? top.length : i, 0, run);
+    top.length = Math.min(top.length, TOP);
+    this.mine = run;
+    this.store.set(this.key, encode(top));
     return true;
   }
 }
 
-/** Laterals as steps from point to point, the snow contact as alternating run lengths (on the snow first). */
-export function encode(line: RunLine): string {
-  const d: number[] = [], c: number[] = [];
-  let was = 0, on = 1, n = 0;
-  for (let i = 0; i < line.l.length; i++) {
-    const q = Math.round(line.l[i]! / UNIT);
-    d.push(q - was);
-    was = q;
-    if (line.down[i] !== on) { c.push(n); on = 1 - on; n = 0; }
-    n++;
-  }
-  c.push(n);
-  return JSON.stringify({ score: line.score, s0: line.s0, d, c });
+/**
+ * Each channel is a string with one character per point: the rounded step from the point before,
+ * offset into a range of plain characters (localStorage counts characters, whatever they are).
+ */
+const ZERO = 0x4000, REACH = 0x3f00;
+export function encode(runs: readonly RunLine[]): string {
+  return JSON.stringify(runs.map((r) => {
+    const o: Record<string, unknown> = { score: r.score, s0: r.s0, timed: r.timed };
+    for (const c of NAMES) {
+      let was = 0, str = '';
+      for (let i = 0; i < r.n; i++) {
+        const d = Math.max(-REACH, Math.min(REACH, Math.round(r[c][i]! / CHANNELS[c]) - was));
+        was += d;
+        str += String.fromCharCode(ZERO + d);
+      }
+      o[c] = str;
+    }
+    return o;
+  }));
 }
 
-export function decode(raw: string | null): RunLine | null {
-  if (!raw) return null;
+export function decode(raw: string | null): RunLine[] {
+  if (!raw) return [];
   try {
-    const o = JSON.parse(raw) as { score: number; s0: number; d: number[]; c: number[] };
-    if (!Number.isFinite(o.score) || !Number.isFinite(o.s0) || !o.d.every(Number.isFinite)) return null;
-    const l: number[] = [], down: number[] = [];
-    let q = 0;
-    for (const x of o.d) l.push((q += x) * UNIT);
-    o.c.forEach((n, i) => { for (let k = 0; k < n && down.length < l.length; k++) down.push(1 - (i % 2)); });
-    return down.length === l.length ? { score: o.score, s0: o.s0, l, down } : null;
-  } catch { return null; }
+    const o = JSON.parse(raw) as unknown;
+    if (!Array.isArray(o)) return first(o as { score: number; s0: number; d: number[]; c: number[] });
+    return (o as Record<string, unknown>[]).map((e) => {
+      const n = (e['l'] as string).length, r = blank(n);
+      for (const c of NAMES) {
+        const str = e[c] as string;
+        if (str.length !== n) throw new Error('length');
+        for (let i = 0, q = 0; i < n; i++) r[c][i] = (q += str.charCodeAt(i) - ZERO) * CHANNELS[c];
+      }
+      if (!Number.isFinite(e['score']) || !Number.isFinite(e['s0']) || n < 2) throw new Error('head');
+      return Object.assign(r, { score: e['score'] as number, s0: e['s0'] as number, n, timed: e['timed'] === true });
+    });
+  } catch { return []; }
 }
 
-/** The line at fall-line position s: out[0] = lateral (a smooth curve through the points), out[1] = 1 on the snow, 0 not. */
+/** The single best line as first stored: lateral steps of 5 cm and run lengths of snow contact, no timing. */
+function first(o: { score: number; s0: number; d: number[]; c: number[] }): RunLine[] {
+  const n = o.d.length;
+  if (!Number.isFinite(o.score) || !Number.isFinite(o.s0) || n < 2 || !o.d.every(Number.isFinite)) return [];
+  const r = Object.assign(blank(n), { score: o.score, s0: o.s0, n, timed: false });
+  for (let i = 0, q = 0; i < n; i++) r.l[i] = (q += o.d[i]!) * 0.05;
+  let i = 0;
+  o.c.forEach((k, j) => { for (; k > 0 && i < n; k--) r.down[i++] = 1 - (j % 2); });
+  return [r];
+}
+
+/** A channel at point i + t (0..1), as a smooth curve through the points. */
+export function smoothAt(v: Float32Array, n: number, i: number, t: number): number {
+  const b = v[i]!, c = v[i + 1]!, a = i > 0 ? v[i - 1]! : b, d = i + 2 < n ? v[i + 2]! : c;
+  return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+}
+
+/** The line at fall-line position s: out[0] = lateral, out[1] = 1 on the snow, 0 not. */
 export function lineAt(line: RunLine, s: number, out: Float32Array, o = 0): void {
-  const f = (s - line.s0) / STEP, i = Math.floor(f), n = line.l.length, t = f - i;
+  const f = (s - line.s0) / STEP, i = Math.floor(f), n = line.n;
   if (i < 0 || i + 1 >= n) { out[o] = line.l[i < 0 ? 0 : n - 1]!; out[o + 1] = 0; return; }
-  const b = line.l[i]!, c = line.l[i + 1]!, a = line.l[i - 1] ?? b, d = line.l[i + 2] ?? c;
-  out[o] = b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
-  out[o + 1] = line.down[i]! && line.down[i + 1]! ? 1 : 0;
+  out[o] = smoothAt(line.l, n, i, f - i);
+  out[o + 1] = line.down[i]! > 0.5 && line.down[i + 1]! > 0.5 ? 1 : 0;
 }
