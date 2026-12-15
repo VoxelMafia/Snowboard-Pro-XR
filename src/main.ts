@@ -13,8 +13,10 @@ import { createInput } from './physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from './physics/SnowboardPhysics';
 import { Environment, SUN_DIR } from './render/Environment';
 import { PostFX } from './render/PostFX';
-import { bindTrailMap, setSnowDetail } from './render/SnowMaterial';
+import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap } from './render/TrailMap';
+import { BestTrack } from './render/BestTrack';
+import { BestRun } from './progress/BestRun';
 import { PowderPatch } from './render/PowderPatch';
 import { ResortProps } from './render/ResortProps';
 import { setModelDetail } from './render/Models';
@@ -122,6 +124,14 @@ setModelDetail(quality.name === 'desktop');
 // Board tracks cut into the snow (sampled by the snow shader).
 const trailMap = new TrailMap(quality.name === 'desktop' ? 1024 : 512, 64);
 bindTrailMap(trailMap);
+// The highest-scoring run from this start stays in the snow as an older, half-filled track.
+const bestTrack = new BestTrack();
+bindBestTrack(bestTrack);
+const bestRun = new BestRun(browserStore());
+const keepBest = (): void => { if (!autopilotMode && !virtualDriverMode) bestRun.keep(tricks.score); };
+// Closing the page or taking the headset off mid-run must not lose it.
+addEventListener('pagehide', keepBest);
+document.addEventListener('visibilitychange', () => { if (document.hidden) keepBest(); });
 const resort = new ResortProps({}, quality.name === 'desktop');
 scene.add(resort.group);
 const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : 2400);
@@ -358,6 +368,8 @@ const flow = new RunFlow({
     const placed = params.has('start') || params.has('lat');
     const at = placed || autopilotMode || virtualDriverMode ? { s: startS, l: startL } : carSave.startPoint();
     runStart = at;
+    keepBest(); // the run left behind, before its score is cleared
+    bestTrack.show(bestRun.begin(`${seed}.${Math.round(at.s)}.${Math.round(at.l)}`));
     placeRider(at.s, at.l, autopilotMode || virtualDriverMode ? 6 : -1);
     if ((placed || autopilotMode || virtualDriverMode) && !params.has('car')) carSave.idle(); else carSave.beginRun(at.s, at.l);
     // A new day on the mountain: its snowpack sets the risk flags on every zone.
@@ -505,6 +517,7 @@ const loop = new GameLoop({
   render: (a) => renderFrame(a),
   onRunEnd: () => {
     runOver = true;
+    keepBest();
     runOverAt = performance.now();
     if (carSave.runEnded(xr.active)) {
       // Saved at the car: its own card (stoked ladder, heli peaks) replaces the result line.
@@ -541,6 +554,8 @@ function renderFrame(alpha: number): void {
   spline.project(s.position.x, s.position.z, riderS, loc);
   riderS = Math.max(0, loc[0]!);
   riderL = loc[1]!;
+  if (!runOver && (flow.state === 'run' || flow.state === 'crash')) bestRun.record(riderS, riderL, s.grounded && !s.rail && !s.crashed);
+  bestTrack.update(riderS);
   terrain.evictBefore(riderS - 64, riderL);
   farTerrain.evictBefore(riderS - 96, riderL);
 
@@ -888,7 +903,7 @@ addEventListener('resize', () => {
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { bestTrack, carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 /** The summit go/no-go per frame: hover from gaze / mouse / stick, commit, then drop in on the chosen line. */
 function updateSummit(dt: number): void {

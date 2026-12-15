@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Rng } from '../core/Rng';
 import { SUN_DIR } from './Environment';
 import type { TrailMap } from './TrailMap';
+import type { BestTrack } from './BestTrack';
 
 /** Corduroy groomer bump texture: fine ridges across the lateral axis plus micro-grain. Generated once. */
 function corduroyTexture(seed: number): THREE.CanvasTexture {
@@ -42,6 +43,12 @@ export function bindTrailMap(map: TrailMap): void {
   trail = map.uniforms;
 }
 
+/** The best run's old track (BestTrack); bind before terrain is built. */
+let best: BestTrack['uniforms'] | null = null;
+export function bindBestTrack(track: BestTrack): void {
+  best = track.uniforms;
+}
+
 export function setSnowDetail(on: boolean): void {
   snowDetail = on;
 }
@@ -70,6 +77,25 @@ const NOISE_GLSL = /* glsl */ `
     return vec2(t.g - t.r, t.b) * inside;
   }
   float trailH(vec2 w) { return trailT(w).x; }
+  #endif
+  #ifdef SNOW_BEST
+  uniform highp sampler2D uBestLine;
+  uniform vec3 uBestWin;
+  // The best run's line at slope position sl: x = signed metres across from its middle, y = how far
+  // the line runs sideways per metre down, z = 1 where it lies in the snow (0 in its jumps), w = 1 where there is a line at all.
+  vec4 bestLine(vec2 sl) {
+    float f = (sl.y - uBestWin.x) * uBestWin.y;
+    if (f < 0.0 || f >= uBestWin.z - 1.0) return vec4(0.0);
+    int i = int(f);
+    vec2 a = texelFetch(uBestLine, ivec2(i, 0), 0).xy, b = texelFetch(uBestLine, ivec2(i + 1, 0), 0).xy;
+    float m = (b.x - a.x) * uBestWin.y;
+    return vec4((sl.x - mix(a.x, b.x, fract(f))) / sqrt(1.0 + m * m), m, mix(a.y, b.y, fract(f)), 1.0);
+  }
+  // Cross-section of a half-filled board track: a round trough with low, slumped rims. x in half widths.
+  float bestProfile(float x) {
+    x = abs(x);
+    return 0.28 * smoothstep(0.75, 1.15, x) * (1.0 - smoothstep(1.2, 1.9, x)) - (1.0 - smoothstep(0.35, 1.0, x));
+  }
   #endif
   float snowHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
   vec3 snowHash3(vec3 p) { return vec3(snowHash(p), snowHash(p + 19.19), snowHash(p + 47.47)); }
@@ -123,12 +149,13 @@ const NOISE_GLSL = /* glsl */ `
   // Wind crust: the surface height in metres, in slope coordinates so it never moves under the rider.
   // Wind-packed plates with a crisp downwind scarp, broken chunks between them, and the old tracks.
   // fine (0..1) adds the fist-sized chunks, only worth their cost close to the eye.
-  float crustField(vec2 sl, float fine) {
+  // oldAmt (0..1) lets the old tracks go near the best run's own line, so that one is never mistaken.
+  float crustField(vec2 sl, float fine, float oldAmt) {
     vec2 q = mat2(0.94, 0.34, -0.34, 0.94) * sl;
     float n = snowNoise(q * vec2(0.85, 1.75));
     float h = smoothstep(0.45, 0.53, n) * 0.075 + n * 0.008;
     if (fine > 0.0) h += (snowNoise(q * vec2(3.1, 5.3) + 7.3) - 0.5) * 0.09 * fine * smoothstep(0.3, 0.55, n);
-    float t = max(oldTrack(sl, 15.0, 0.21, 1.0), oldTrack(sl + vec2(6.3, 0.0), 23.0, 0.13, 2.0));
+    float t = max(oldTrack(sl, 15.0, 0.21, 1.0), oldTrack(sl + vec2(6.3, 0.0), 23.0, 0.13, 2.0)) * oldAmt;
     return h * (1.0 - t) - t * 0.085;
   }
   // True 3D stratified alpine rock relief (no vertical cliff stretching).
@@ -180,7 +207,8 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
   });
   const detail = snowDetail;
   const trails = trail !== null;
-  mat.customProgramCacheKey = () => `snow-v4-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? 1 : 0}-${patch ? 1 : 0}`;
+  const old = best;
+  mat.customProgramCacheKey = () => `snow-v4-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? 1 : 0}-${patch ? 1 : 0}-${old ? 1 : 0}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnowSun = { value: SUN_DIR };
     if (hole) {
@@ -191,6 +219,10 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
     if (tr) {
       Object.assign(shader.uniforms, tr);
       shader.defines = { ...(shader.defines ?? {}), SNOW_TRAILS: '' };
+    }
+    if (old) {
+      Object.assign(shader.uniforms, old);
+      shader.defines = { ...(shader.defines ?? {}), SNOW_BEST: '' };
     }
     if (detail) shader.defines = { ...(shader.defines ?? {}), SNOW_DETAIL: '' };
     const sink = patch && tr !== null;
@@ -256,6 +288,9 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
         // A sun this low makes a few centimetres of relief read from across the slope.
         // Same code on desktop and headset, so both show the same snow.
         float crustShade = 0.0;
+        #ifdef SNOW_BEST
+        vec4 bl = bestLine(vSnowSL);
+        #endif
         float crustLit = 0.0;
         {
           float dc = length(cameraPosition - vSnowWorld);
@@ -274,8 +309,12 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
               dS *= stepM / max(length(dS), 1e-5);
             }
             float fine = 1.0 - smoothstep(14.0, 30.0, dc);
-            float h0 = crustField(vSnowSL, fine);
-            float h1 = crustField(vSnowSL + dS, fine);
+            float oldAmt = 1.0;
+            #ifdef SNOW_BEST
+            if (bl.w > 0.5) oldAmt = smoothstep(12.0, 30.0, abs(bl.x));
+            #endif
+            float h0 = crustField(vSnowSL, fine, oldAmt);
+            float h1 = crustField(vSnowSL + dS, fine, oldAmt);
             // How far the sun's ray climbs over one step, on this slope (a face turned to the sun has short shadows).
             float ndl = clamp(dot(normalize(vWorldGeoN), uSnowSun), 0.13, 0.9);
             float rise = stepM * ndl / sqrt(1.0 - ndl * ndl);
@@ -285,6 +324,32 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
             crustLit = clamp((rel - 1.0) * 2.0, 0.0, 1.0) * fadeC;
           }
         }
+
+        float bestCut = 0.0;
+        #ifdef SNOW_BEST
+        {
+          // The best run's track, lit the same way but readable much further down the hill: past
+          // the distance where it would be thinner than a pixel or two it is drawn wider, softly.
+          float db = length(cameraPosition - vSnowWorld);
+          float hw = max(0.28, db * 0.0032);
+          float fadeB = bl.z * (1.0 - clamp(abs(vRock) * 3.0, 0.0, 1.0)) * (1.0 - smoothstep(220.0, 420.0, db));
+          if (fadeB > 0.01 && abs(bl.x) < hw * 3.0) {
+            // Blown-in snow fills it unevenly.
+            fadeB *= 0.8 + 0.2 * smoothstep(0.25, 0.6, snowNoise(vec2(vSnowSL.y * 0.3, 7.0)));
+            float stepB = hw * 0.7;
+            // The fall line runs straight down -z with lateral +x, so this is the way across the track.
+            float toward = dot(normalize(vec2(1.0, bl.y)), normalize(uSnowSun.xz));
+            float x0 = bl.x / hw, x1 = x0 + toward * 0.7;
+            float ndl = clamp(dot(normalize(vWorldGeoN), uSnowSun), 0.13, 0.9);
+            float rise = stepB * ndl / sqrt(1.0 - ndl * ndl);
+            float relB = 1.0 - (bestProfile(x1) - bestProfile(x0)) * hw * mix(0.8, 0.45, vPiste) / rise;
+            crustShade = max(crustShade, smoothstep(0.0, 0.6, 1.0 - relB) * fadeB);
+            bestCut = max(-bestProfile(x0), 0.0) * fadeB;
+            // Only the rims catch the sun: the packed floor has to stay darker than the snow from every side.
+            crustLit = max(crustLit, clamp((relB - 1.0) * 2.0, 0.0, 1.0) * fadeB) * (1.0 - bestCut);
+          }
+        }
+        #endif
 
         // Frost-shattered scree / talus grit below cliffs and along wind-stripped rocky ribs.
         if (vRock > 0.001 || vRelief.y > 0.72) {
@@ -480,6 +545,8 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
           float toSun = pow(max(dot(-V, uSnowSun), 0.0), 3.0);
           outgoingLight += vec3(1.0, 0.74, 0.42) * toSun * sunlit * (0.09 + 0.23 * fluff) * (0.35 + 0.65 * (1.0 - ndv));
           outgoingLight += vec3(0.09, 0.105, 0.13) * fluff * pow(1.0 - ndv, 2.0) * sunlit;
+          // The floor of the best run's old track: packed, a little bluer, so it also reads in shade.
+          outgoingLight *= mix(vec3(1.0), vec3(0.20, 0.35, 0.74), bestCut * (1.0 - rockAmt));
           // Inside a board track groove: compacted, sky-occluded cool snow.
           outgoingLight *= mix(vec3(1.0), vec3(0.80, 0.86, 0.96), trailCut);
           outgoingLight *= mix(vec3(1.0), vec3(0.74, 0.81, 0.95), trailShade * sunlit);
