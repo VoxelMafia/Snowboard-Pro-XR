@@ -1246,6 +1246,15 @@ export class FeaturePlacer implements RailProvider {
     return 0;
   }
 
+  /** The last and first steps around the lip of a jump placed to be flown (cliffs, pillows and rollers are terrain, not jumps). */
+  lipAt(s: number, l: number): boolean {
+    for (const f of this.featuresIn(s - 1, s + 1, this.paintScratch, l, l)) {
+      if (f.kind !== 'tabletop' && f.kind !== 'stepDown' && f.kind !== 'stepUp' && f.kind !== 'hip') continue;
+      if (Math.abs(l - f.lateral) < f.width / 2 + 0.5 && Math.abs(s - f.s - f.inRun) < 1.5) return true;
+    }
+    return false;
+  }
+
   /** Step-up: a short kicker, a dip, then a face up onto a deck higher than the lip. */
   stepUpProfile(f: Feature, u: number): number {
     const lip = f.height * 0.6;

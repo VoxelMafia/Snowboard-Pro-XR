@@ -120,6 +120,17 @@ export interface PhysicsConfig {
    * below its line within 2.5 m, or by a pop. Rollers and ripples are ridden at any speed (0 = off).
    */
   glue: number;
+  /**
+   * Metres of travel over which the board takes on a change in the slope under it (0 = at once).
+   * A board is a metre and a half of flexing wood under bent knees: it bridges the snow's small
+   * facets, so neither the ride nor the picture shakes with them.
+   */
+  soak: number;
+  /**
+   * How heavy the rider flies (times gravity) off a lip they did not jump from: they stay low and get
+   * back to the snow (fading out over a real drop, 2 to 5 m up). Their own ollie, a grab, a spin or a flip floats as always (1 = no difference).
+   */
+  airHold: number;
 }
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -174,6 +185,8 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   edgeEase: 0,
   noseFollow: 0,
   glue: 0,
+  soak: 0,
+  airHold: 1,
 };
 
 /**
@@ -224,7 +237,9 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   // Left alone the nose comes back onto the line of travel, so a turn never ends in a sideways scrub.
   noseFollow: 7,
   // Glued to the snow: rollers and ripples are ridden, only a real drop, a kicker or a pop is an air.
-  glue: 1,
+  glue: 3,
+  soak: 1.2,
+  airHold: 2,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -327,7 +342,8 @@ export class SnowboardPhysics {
   /** 0..1 how far the board has sunk into deep snow (0 on firm snow / planing on top). */
   sink = 0;
   /** Metres the deck sits below the snow surface (the sink solver stores a 0..1 fraction). */
-  private sinkDistance(): number {
+  /** How far under the snow surface the board is riding, metres. */
+  get sinkDistance(): number {
     return Math.max(0, this.gs.depth ?? 0) * Math.max(0, Math.min(1, this.sink));
   }
   /** Seconds left of the post-landing jolt, and its strength 0..1 (camera shake / rumble hook). */
@@ -354,6 +370,10 @@ export class SnowboardPhysics {
   private readonly ragThrow = { spin: 0, brake: 0, trip: false, push: 0, lean: 0, fore: 0, height: 1 };
   private stumbleCooldown = 0;
   private edgeVel = 0;
+  /** The slope as the board feels it (cfg.soak): two easing passes over the snow's own normal. */
+  private readonly soakA = new Vector3(0, 1, 0);
+  private readonly soakB = new Vector3(0, 1, 0);
+  private soaking = false;
   /** Seconds spent too slow on open water (a skim that stalls sinks). */
   private waterStall = 0;
   /** Seconds left of a deliberate slide (slash or butter), and 0..1 how much of it is a butter (pressed on one end). */
@@ -379,6 +399,8 @@ export class SnowboardPhysics {
   private readonly takeoffForward = new Vector3();
   private prevCompression = 0;
   private popUsed = false;
+  /** This air is the rider's own: jumped, or used for a trick. */
+  private ownAir = false;
   private groundWindup = 0;
   private railContact: RailContact | null = null;
   private readonly evEdge = { speed: 0, time: 0 };
@@ -414,6 +436,7 @@ export class SnowboardPhysics {
     s.velocity.copy(s.forward).multiplyScalar(speed);
     s.edgeAngle = 0;
     this.edgeVel = 0;
+    this.soaking = false;
     s.grounded = true;
     s.crashed = false;
     s.crashReason = null;
@@ -556,6 +579,7 @@ export class SnowboardPhysics {
       s.edgeAngle += Math.max(-maxDelta, Math.min(maxDelta, target - s.edgeAngle));
     }
 
+    if (s.holding || s.rail || !s.grounded) this.soaking = false;
     if (s.holding) { this.stepHold(input, dt); return; }
     this.effort.update(input, this.body, c.gravity, dt);
     if (!s.grounded) this.chatter = Math.max(0, this.chatter - dt * 6);
@@ -601,6 +625,10 @@ export class SnowboardPhysics {
     const c = this.cfg;
     const g = c.gravity;
     this.ground.sample(s.position.x, s.position.z, this.gs);
+    if (c.soak > 0) {
+      if (this.soaking) this.gs.normal.copy(this.soakB);
+      else { this.soakA.copy(this.gs.normal); this.soakB.copy(this.gs.normal); this.soaking = true; }
+    }
     const n = this.gs.normal;
     const surf = SURFACES[this.gs.surface];
     const grip = this.gs.surface === 'powder' ? Math.min(1, surf.grip * c.powderGrip) : surf.grip;
@@ -849,7 +877,7 @@ export class SnowboardPhysics {
     this.ground.sample(s.position.x, s.position.z, this.gs);
     // Compare the deck's unsunk snow-surface height for lip detection, while its visible position
     // stays submerged by the amount computed from the powder's depth and planing speed.
-    const gap = s.position.y + this.sinkDistance() - this.gs.height;
+    const gap = s.position.y + this.sinkDistance - this.gs.height;
     // Leave the snow when the surface curves away faster than gravity can hold us (v^2 * kappa > g_n),
     // or at a sharp lip where the new surface drops below our path.
     // Let the legs and flex soak ordinary groomer ripple; release only on a real lip or a
@@ -869,9 +897,17 @@ export class SnowboardPhysics {
       this.bus?.emit('takeoff', this.evTake);
       return;
     }
-    s.position.y = this.gs.height - this.sinkDistance();
+    s.position.y = this.gs.height - this.sinkDistance;
+    if (c.soak > 0) {
+      const k = 1 - Math.exp(-Math.max(speed, 2) * dt / c.soak);
+      this.soakA.lerp(this.gs.normal, k).normalize();
+      this.gs.normal.copy(this.soakB.lerp(this.soakA, k).normalize());
+    }
     this.projectOnPlane(s.velocity, this.gs.normal);
   }
+
+  /** The slope under the board as it is being ridden (see cfg.soak): what the drawn board lies on. */
+  get rideNormal(): Vector3 { return this.gs.normal; }
 
   /**
    * Deep powder: the board sinks until speed and a back-foot lean make it plane. Sunk, it ploughs
@@ -904,7 +940,7 @@ export class SnowboardPhysics {
     for (let i = 1; i <= 2; i++) {
       const tt = h * i;
       this.ground.sample(s.position.x + s.velocity.x * tt, s.position.z + s.velocity.z * tt, this.gsAhead);
-      const y = s.position.y + this.sinkDistance() + s.velocity.y * tt - 0.5 * g * tt * tt;
+      const y = s.position.y + this.sinkDistance + s.velocity.y * tt - 0.5 * g * tt * tt;
       // Still clear of the snow by more than the legs can reach at either point: a real air.
       if (y - this.gsAhead.height > (i === 2 ? 0.05 : 0.35)) return false;
     }
@@ -917,11 +953,16 @@ export class SnowboardPhysics {
    * `sharp` is the fall at 2.5 m that counts as a lip; at 5 m it must be three times that.
    */
   private lipAhead(sharp: number): boolean {
+    // (A ramp or wind lip that throws upward counts at half the fall: it was built to fly off.)
     const s = this.state;
     const vh = Math.hypot(s.velocity.x, s.velocity.z);
     if (vh < 1) return false;
+    if (this.ground.builtLip?.(s.position.x, s.position.z)) return true;
     const dx = s.velocity.x / vh, dz = s.velocity.z / vh, rise = s.velocity.y / vh;
-    const y = s.position.y + this.sinkDistance();
+    const y = s.position.y + this.sinkDistance;
+    const h14 = this.ground.sample(s.position.x - dx * 14, s.position.z - dz * 14, this.gsAhead).height;
+    const h8 = this.ground.sample(s.position.x - dx * 8, s.position.z - dz * 8, this.gsAhead).height;
+    if (rise > 0 || rise - (h8 - h14) / 6 > 0.3) sharp *= 0.5;
     for (let i = 1; i <= 2; i++) {
       const d = 2.5 * i;
       this.ground.sample(s.position.x + dx * d, s.position.z + dz * d, this.gsAhead);
@@ -934,7 +975,7 @@ export class SnowboardPhysics {
     const s = this.state;
     // Take-off starts at the top of the snow layer, not from the board's submerged resting point.
     // Restore the compressed powder surface before the impulse, then let the deck plane again on landing.
-    s.position.y += this.sinkDistance();
+    s.position.y += this.sinkDistance;
     this.sink = 0;
     // The turn rate is kept: a hop over a ripple comes back down still turning (cleared on a real landing).
     this.skidding = false;
@@ -948,6 +989,7 @@ export class SnowboardPhysics {
     this.grabTweak = 0;
     this.takeoffSwitch = s.switchStance;
     this.popUsed = false;
+    this.ownAir = (input.pop > 0 && !input.autoPop) || Math.abs(input.windup) > 0.3;
     // Wind-up released at take-off becomes spin momentum. Rolling off a lip without popping only
     // carries a little of it (a speed-check pivot shouldn't launch an accidental 180); popping
     // (here or in coyote time) commits the full spin.
@@ -972,6 +1014,7 @@ export class SnowboardPhysics {
       const boost = popVelocity(c.gravity, c.ollieHeight * Math.min(1, input.pop));
       s.velocity.addScaledVector(this.lastGroundNormal, Math.max(0, boost - Math.max(0, vn) * 0.5));
       this.popUsed = true;
+      if (!input.autoPop) this.ownAir = true;
       const w = input.windup !== 0 ? input.windup : this.groundWindup;
       if (Math.abs(w * c.maxSpinRate) > Math.abs(s.spinMomentum)) s.spinMomentum = w * c.maxSpinRate;
     }
@@ -1032,7 +1075,10 @@ export class SnowboardPhysics {
     this.body.update(input, dt, false, 0, 1, 0, c.gravity);
     this.wobble = this.body.tipping;
 
-    s.velocity.y -= c.gravity * dt;
+    if (input.grab > 0.5 || Math.abs(this.spinRate) > 1.5 || Math.abs(s.flipAngle) > 0.3) this.ownAir = true;
+    // Staying low only helps near the snow: over a real drop the fall is the mountain's, no harder than it is.
+    const near = Math.max(0, Math.min(1, (5 - (s.position.y - this.gs.height)) / 3));
+    s.velocity.y -= c.gravity * (this.ownAir ? 1 : 1 + (c.airHold - 1) * near) * dt;
     // A compact tuck has lower drag, but the rider and board still lose speed to air. Without
     // this term repeated terrain hops become gravity-only free-fall and reach impossible speeds.
     const airSpeed = s.velocity.length();
@@ -1129,7 +1175,7 @@ export class SnowboardPhysics {
     const s = this.state;
     const c = this.cfg;
     const n = this.gs.normal;
-    s.position.y = this.gs.height - this.sinkDistance();
+    s.position.y = this.gs.height - this.sinkDistance;
     const vn = s.velocity.dot(n);
     s.velocity.addScaledVector(n, -vn);
     s.grounded = true;
@@ -1177,7 +1223,8 @@ export class SnowboardPhysics {
     else if (flipOff > c.flipLandTolerance) reason = 'overFlipped';
     // A short hop that comes down crossed up skids out (sketchy) instead of slamming.
     // Well short of the rotation slams; a little short (within 12 deg of the limit) is a stumble to ride out.
-    else if (misalign > c.bailMisalign + (12 + powderDepth * 10) * DEG && !(air < 0.3 && misalign < 70 * DEG)) reason = 'underRotated';
+    // Without a spin there is nothing to under-rotate: a drop that bends the line is ridden out.
+    else if (misalign > c.bailMisalign + (12 + powderDepth * 10) * DEG && !(air < 0.3 && misalign < 70 * DEG) && !(c.airHold > 1 && Math.abs(s.spinAngle) < 0.5)) reason = 'underRotated';
     // Weight right off the end of the board on a real landing: looped out or over the nose.
     else if (Math.abs(weight) > 1.25 && impact > 2.5 && this.gs.surface !== 'powder') reason = 'balance';
     else if (impact > c.bailImpact * (this.gs.surface === 'powder' ? 1.5 : 1) * (1 + c.absorbGain * Math.max(0, Math.min(1, input.compression)))) reason = 'impact';
@@ -1200,7 +1247,7 @@ export class SnowboardPhysics {
     this.joltStrength = Math.min(1, impact / c.bailImpact + (e.grade === 'sketchy' ? 0.25 : 0));
     this.jolt = 0.25 + 0.2 * this.joltStrength;
     // Re-align the board with travel so a clean landing rides away straight.
-    if (misalign < 70 * DEG) {
+    if (misalign < 70 * DEG || (c.airHold > 1 && Math.abs(e.rotation) < 0.5)) {
       this.tmp.copy(s.velocity).normalize();
       if (s.forward.dot(this.tmp) < 0) this.tmp.negate();
       if (speed > 0.5) s.forward.copy(this.tmp);

@@ -14,6 +14,8 @@ export interface RiderInputState {
   compression: number;
   /** Ollie strength 0..1 this step (rising-edge event; 0 when not popping). From leg extension velocity. */
   pop: number;
+  /** The pop is the automatic jump's, not the rider's own. */
+  autoPop?: boolean;
   /** -1..1 shoulder-vs-hip twist (pre-rotation wind-up for spins). */
   windup: number;
   /** Ground-only board pivot for a controlled speed check; never transfers into air spin. */
@@ -48,6 +50,8 @@ export function copyInput(src: RiderInputState, dst: RiderInputState): RiderInpu
   dst.foreAft = src.foreAft;
   dst.compression = src.compression;
   dst.pop = src.pop;
+  if (src.autoPop) dst.autoPop = true;
+  else delete dst.autoPop;
   dst.windup = src.windup;
   if (src.pivot === undefined) delete dst.pivot;
   else dst.pivot = src.pivot;

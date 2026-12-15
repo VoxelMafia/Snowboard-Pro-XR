@@ -14,4 +14,6 @@ export interface GroundSample {
 export interface Ground {
   /** Sample at world (x, z). Must not allocate. */
   sample(x: number, z: number, out: GroundSample): GroundSample;
+  /** Is (x, z) on the take-off of a jump placed to be flown? (Any other edge of the same shape may be ridden down.) */
+  builtLip?(x: number, z: number): boolean;
 }

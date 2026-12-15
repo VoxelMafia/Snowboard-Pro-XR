@@ -75,7 +75,7 @@ const features = new FeaturePlacer(seed);
 // Pass roads with road gaps, the wandering car that saves the run, and heli-drop peaks (src/progress).
 const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S, SPAWN_L);
 const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); };
-const terrain = new ChunkGenerator(spline, { seed, decorate, surfaceAt: (s, l) => features.surfaceAt(s, l),
+const terrain = new ChunkGenerator(spline, { seed, decorate, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l),
   depthAt: (s, l) => features.snowDepth(s, l),
 });
 /** The real run and every restart begin on the summit, where the mountain is easiest; it gets wilder with distance.
@@ -127,8 +127,8 @@ const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15,
 let pendingLand = 0;
 /** Smoothed nose-up pitch of the board planing in powder, rad. */
 let plane = 0;
-/** Smoothed height the drawn board floats above its physics position while planing on powder, m. */
-let floatUp = 0;
+/** How far the drawn board is raised from its buried physics position to the snow surface, and how deep it is then drawn (eased), m. */
+let lifted = 0, drawnDepth = 0;
 const terrainView = new TerrainRenderer(terrain, features, {
   seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees,
   tileSplit: quality.nearTileSplit, rowsPerTile: quality.nearRowsPerTile,
@@ -246,6 +246,16 @@ let pointerLocked = false;
 let runOver = false;
 let runOverAt = 0;
 const prevPos = new THREE.Vector3();
+// The board as of the previous physics step: the picture is drawn between two steps, so its heading,
+// edge and depth in the snow have to be blended like its position, or it judders against the body.
+const prevForward = new THREE.Vector3(0, 0, -1), drawnForward = new THREE.Vector3(0, 0, -1);
+let prevEdge = 0, prevBuried = 0;
+function markStep(): void {
+  prevPos.copy(physics.state.position);
+  prevForward.copy(physics.state.forward);
+  prevEdge = physics.state.edgeAngle;
+  prevBuried = physics.sinkDistance;
+}
 const controlToe = new THREE.Vector3();
 const gazeFrame: GazeFrame = { gazeYaw: 0, travelYaw: 0, boardYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 0 };
 const gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
@@ -286,7 +296,7 @@ function placeRider(atS: number, atL: number, speed: number): void {
   if (speed >= 0) physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), speed);
   else physics.resetEdgeHold(w[0]!, w[1]!, Math.sin(h), -Math.cos(h));
   riderS = runStartS = atS;
-  prevPos.copy(physics.state.position);
+  markStep();
   origin.set(Math.round(w[0]!), Math.round(physics.state.position.y), Math.round(w[1]!));
   terrainView.setOrigin(origin);
   farView?.setOrigin(origin);
@@ -412,7 +422,7 @@ const loop = new GameLoop({
   step: (dt) => {
     // VR: hold the run while calibrating or while safety has paused it.
     if (xr.active && (!xr.riding || xr.paused)) return;
-    prevPos.copy(physics.state.position);
+    markStep();
     // On foot in a rescue: the board is off, the walker is moved per frame (updateRescue).
     if (rescueHeld()) return;
     const fallen = physics.state.crashed;
@@ -531,7 +541,7 @@ function renderFrame(alpha: number): void {
   // the rider's shins) under the surface. The drawn board planes instead: at speed it floats up to
   // just under the surface, tail down, nose up over the powder. Standing still it settles in.
   const loose = s.grounded && !s.crashed ? POWDER[gs.surface] ?? 0 : 0;
-  const buried = loose > 0.3 ? (gs.depth ?? 0.6) * physics.sink : 0;
+  const buried = physics.sinkDistance;
   const planing = Math.min(1, Math.max(0, (physics.speed - 1) / 6));
   // From the rider's own eyes (headset, desktop first person) the board has to be seen: it rides on
   // top of the snow there, only settling in a little when standing. (Drawn 6 to 20 cm under the
@@ -540,8 +550,12 @@ function renderFrame(alpha: number): void {
   const drawnSink = Math.min(buried, ownEyes ? 0.03 * (1 - planing) : 0.2 - 0.14 * planing);
   const planeWant = buried > 0 ? (0.05 + 0.09 * loose) * planing : 0;
   plane += (planeWant - plane) * Math.min(1, dt * (planeWant > plane ? 3 : 6));
-  floatUp += (buried - drawnSink - floatUp) * Math.min(1, dt * 8);
-  renderPos.y += floatUp;
+  drawnDepth += ((loose > 0.3 ? drawnSink : 0) - drawnDepth) * Math.min(1, dt * 8);
+  // Back up to the surface by exactly what physics sank it, then down by the eased drawn depth: the
+  // board leaves and meets the snow without a jump.
+  // (A fall is drawn where the body lies.)
+  lifted = s.crashed ? lifted * Math.max(0, 1 - dt * 8) : prevBuried + (buried - prevBuried) * alpha;
+  renderPos.y += lifted - drawnDepth;
 
   const firstPersonDesktop = !xr.active && view === 'first';
   if (firstPersonDesktop) {
@@ -560,9 +574,12 @@ function renderFrame(alpha: number): void {
   veil.update(xr.active ? 0 : flow.veil, flow.state === 'dream' && !xr.active);
   overlay.update(comfort.vignette, comfort.fade);
   // The legs soak the small stuff: the drawn board follows the snow's tilt a beat behind instead of
-  // snapping to every ripple (the ride itself still feels each one).
-  rideNormal.lerp(gs.normal, Math.min(1, dt * (s.holding ? 60 : 28))).normalize();
-  rig.update(dt, renderPos, s.forward, rideNormal, travel, s.edgeAngle, input.compression, physics.chatter, !s.grounded && !s.rail, physics.speed);
+  // snapping to every ripple. It lies on the same eased slope the physics rides; in the air it only
+  // turns gently to meet the landing, not to every shape passing far below.
+  const riding = s.grounded && !s.rail && !s.holding;
+  rideNormal.lerp(riding ? physics.rideNormal : gs.normal, Math.min(1, dt * (s.holding ? 60 : riding || s.rail ? 28 : 5))).normalize();
+  drawnForward.lerpVectors(prevForward, s.forward, alpha).normalize();
+  rig.update(dt, renderPos, drawnForward, rideNormal, travel, prevEdge + (s.edgeAngle - prevEdge) * alpha, input.compression, physics.chatter, !s.grounded && !s.rail, physics.speed);
   // First person: the rider faces down the line, so a board drawn along it lies under
   // them like a pair of skis. A snowboarder stands sideways: the drawn board (and the feet and
   // legs that follow its bindings) is turned diagonal under the body, lead foot ahead, a little
@@ -983,7 +1000,7 @@ function beginRescue(): void {
   spline.toWorldXZ(plan.seenS + 6, slide.centreL + side * (slide.halfWidth + 4), walkerXZ);
   const h = spline.heading(plan.seenS);
   physics.reset(walkerXZ[0]!, walkerXZ[1]!, Math.sin(h), -Math.cos(h), 0);
-  prevPos.copy(physics.state.position);
+  markStep();
   rescueYaw = desktopGazeYaw = yawOf(Math.sin(h), -Math.cos(h));
   rescueSwim.reset();
   pressWas = true;
@@ -1038,7 +1055,7 @@ function updateRescue(dt: number): void {
     const nz = st.position.z + (fz * fwd + fx * strafe) * speed * dt;
     physics.reset(nx, nz, fx, fz, 0);
   } else physics.reset(st.position.x, st.position.z, -Math.sin(rescueYaw), -Math.cos(rescueYaw), 0);
-  prevPos.copy(st.position);
+  markStep();
   spline.project(st.position.x, st.position.z, riderS, rescueLoc);
   // The dig: the same metered work from every input.
   let effort = 0;

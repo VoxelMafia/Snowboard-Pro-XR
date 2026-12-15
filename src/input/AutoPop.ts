@@ -40,6 +40,14 @@ export class AutoPop {
   minSpeed = 4;
   /** How far the snow must fall away below the line of the slope, metres, to count as a lip. */
   minDrop = 0.5;
+  /** ...and how sharply it must break, as a share of the distance looked ahead (0.3 = about 17 degrees): less is a roll to ride down. */
+  minBreak = 0.3;
+  /**
+   * Seconds in the air without any pop from which a drop needs none: a fast rider is left to ride it
+   * down, or to fly it if it is a real edge. A ramp or wind lip that throws upward, and a rider set
+   * for a trick (wound up, crouched, reaching for the board), still get the pop.
+   */
+  longAir = 1;
   /** Number of automatic pops so far (diagnostics, tests). */
   count = 0;
   private armed = false;
@@ -56,8 +64,23 @@ export class AutoPop {
     this.groundTime = this.airTime = 0;
   }
 
+  /** A ramp or wind lip: the take-off stands clearly proud of the line the run-in was on. */
+  private kicks(p: Vector3, dx: number, dz: number, h0: number, ground: Ground): boolean {
+    const a = ground.sample(p.x - dx * 14, p.z - dz * 14, this.g).height, b = ground.sample(p.x - dx * 8, p.z - dz * 8, this.g).height;
+    return h0 - (b + ((b - a) / 6) * 8) > 0.8;
+  }
+
+  /** Seconds in the air if the board just ran off here (looks 1.2 s ahead at most). */
+  private flight(p: Vector3, vy: number, vh: number, dx: number, dz: number, h0: number, ground: Ground): number {
+    for (let t = 0.15; t < 1.25; t += 0.15) {
+      if (h0 + vy * t - 0.5 * GRAVITY * t * t <= ground.sample(p.x + dx * vh * t, p.z + dz * vh * t, this.g).height) return t;
+    }
+    return 1.25;
+  }
+
   /** Call every physics step after the input source has filled `input`. */
   apply(dt: number, rider: AutoPopRider, ground: Ground, input: RiderInputState): void {
+    input.autoPop = false;
     // The rider's own ollie (now or a moment ago) makes the coming air theirs.
     this.riderPop = input.pop > 0 ? 0.4 : Math.max(0, this.riderPop - dt);
     if (!rider.grounded && !rider.rail && !rider.crashed) {
@@ -89,6 +112,8 @@ export class AutoPop {
       const near = Math.max(0.35, vh * 0.03);
       const nearGap = h0 + slope * near - ground.sample(p.x + dx * near, p.z + dz * near, g).height;
       if (nearGap < 0.1) return;
+      // The line into the lip, over a board length: one small facet of snow under the bindings is not a ramp.
+      slope = (h0 - ground.sample(p.x - dx * 1.5, p.z - dz * 1.5, g).height) / 1.5;
     } else {
       // The board has just run off a lip without a pop (a ramp that throws it early): the physics
       // still takes an ollie for a moment after take-off, so give it now.
@@ -105,7 +130,11 @@ export class AutoPop {
     }
     const dx = v.x / vh, dz = v.z / vh;
     const farGap = h0 + slope * far - ground.sample(p.x + dx * far, p.z + dz * far, g).height;
-    if (farGap < Math.max(this.minDrop, far * 0.15)) return;
+    const built = ground.builtLip?.(p.x, p.z) ?? false; // shaped to be flown: always
+    if (farGap < (built ? 0.2 : Math.max(this.minDrop, far * this.minBreak))) return;
+    const set = Math.abs(input.windup) > 0.3 || input.compression > 0.5 || input.grab > 0;
+    if (this.longAir > 0 && !built && !set && !this.kicks(p, dx, dz, h0, ground) && this.flight(p, slope * vh, vh, dx, dz, h0, ground) > this.longAir) return;
+    input.autoPop = input.pop <= 0 && this.riderPop <= 0;
     input.pop = Math.max(input.pop, this.strength);
     this.armed = false;
     this.count++;
