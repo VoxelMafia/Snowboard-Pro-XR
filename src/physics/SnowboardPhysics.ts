@@ -426,7 +426,7 @@ export class SnowboardPhysics {
   ) {}
 
   /** Place the board on the ground at (x, z) with a horizontal heading and speed along it. */
-  reset(x: number, z: number, forwardX: number, forwardZ: number, speed: number): void {
+  reset(x: number, z: number, forwardX: number, forwardZ: number, speed: number, fresh = true): void {
     const s = this.state;
     this.ground.sample(x, z, this.gs);
     s.position.set(x, this.gs.height, z);
@@ -462,7 +462,7 @@ export class SnowboardPhysics {
     this.wobble = 0;
     this.jolt = 0;
     this.body.reset();
-    this.effort.reset();
+    if (fresh) this.effort.reset();
     this.chatter = 0;
     this.lastKappa = 0;
     this.crash.active = this.crash.settled = false;
@@ -472,6 +472,13 @@ export class SnowboardPhysics {
     this.sliding = this.butter = 0;
     this.skidding = false;
     this.yawBoard = this.yawTravel = 0;
+  }
+
+  /** Back on the board after a fall, rolling: the run (its clock and the work done) goes on. */
+  getUp(x: number, z: number, forwardX: number, forwardZ: number, speed: number): void {
+    const time = this.state.time;
+    this.reset(x, z, forwardX, forwardZ, speed, false);
+    this.state.time = time;
   }
 
   /**

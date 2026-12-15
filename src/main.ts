@@ -40,6 +40,7 @@ import { wrapAngle, yawOf } from './vr/Stance';
 import { browserStore, DreamPolicy } from './flow/DreamPolicy';
 import { findDreamSpot } from './flow/DreamSpot';
 import { DreamVeil } from './flow/DreamVeil';
+import { getUpSpot, type GetUpWorld } from './flow/GetUp';
 import { distanceRidden, RunFlow } from './flow/RunFlow';
 import { XRMode } from './vr/XRMode';
 import { CarSave } from './progress/CarSave';
@@ -328,6 +329,9 @@ scene.add(avyUi.group);
 let dropNext = false;
 const summitPointer = { mouse: null as { x: number; y: number } | null, stickX: 0, pad: false, vr: false, commit: false, held: false };
 let sittings = 0;
+const getUpWorld: GetUpWorld = { toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out), obstacleAt: (x, z, r) => features.obstacleAt(x, z, r), ground: terrain };
+const getUpAt = new Float64Array(2), getUpXZ = new Float64Array(2);
+const getUpGs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 const flow = new RunFlow({
   startDream: () => {
     const spot = findDreamSpot(features, terrain);
@@ -354,6 +358,21 @@ const flow = new RunFlow({
       const p = physics.state.position;
       summit.begin(day, at.s, at.l, features.bandCenter(features.bandOf(at.l)), p.x, p.z);
     }
+  },
+  getUp: () => {
+    const at = getUpSpot(getUpWorld, riderS, riderL, getUpGs, getUpAt);
+    const moved = Math.abs(at[1]! - riderL) > 4, h = spline.heading(at[0]!);
+    spline.toWorldXZ(at[0]!, at[1]!, getUpXZ);
+    physics.getUp(getUpXZ[0]!, getUpXZ[1]!, Math.sin(h), -Math.cos(h), Math.max(6, Math.min(10, physics.crash.speed * 0.5)));
+    markStep();
+    tricks.bailText = null;
+    desktopGazeYaw = yawOf(Math.sin(h), -Math.cos(h));
+    trailToe.break();
+    trailHeel.break();
+    lastTrail.set(Infinity, 0, 0);
+    if (moved) chase.reset();
+    // Headset: the view went dark on the fall and opens again looking down the hill.
+    if (xr.active) { dreamPolicy.markVrRunDone(); comfort.reset(desktopGazeYaw); comfort.blink(); }
   },
   showResult: () => {
     if (xr.active) dreamPolicy.markVrRunDone(); // a calibrated VR run completed: the dream may now be offered there
@@ -396,8 +415,8 @@ canvas.addEventListener('mousemove', (e) => {
   rig.lookPitch = Math.max(-0.25, Math.min(1.15, rig.lookPitch + e.movementY * 0.0018));
 });
 
-// One life: any bail (caught edge, hard or sideways landing, falling off a rail) ends the run.
-// The fall plays out first (the rider slides to a stop), then the run ends. VR fades out at once: no tumbling view.
+// A fall costs a second: the body tumbles, then the rider is back on the board and the run goes on
+// (the unbanked tricks are lost). Only an avalanche burial ends it. VR fades out at once: no tumbling view.
 bus.on('bail', () => { if (xr.active) comfort.endRun(); });
 bus.on('stumble', (e) => riderModel.stumble(e.strength));
 bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); trailMap.lift(); });
@@ -417,7 +436,7 @@ let wasHolding = false;
 const holdDown = new THREE.Vector3(0, 0, -1);
 const rideNormal = new THREE.Vector3(0, 1, 0);
 const boardOpenQ = new THREE.Quaternion();
-const flowSignals = { crashed: false, settled: false, crashTime: 0, holding: false };
+const flowSignals = { crashed: false, settled: false, crashTime: 0, holding: false, fatal: false };
 const loop = new GameLoop({
   step: (dt) => {
     // VR: hold the run while calibrating or while safety has paused it.
@@ -467,6 +486,7 @@ const loop = new GameLoop({
     flowSignals.settled = k.settled;
     flowSignals.crashTime = k.time;
     flowSignals.holding = physics.state.holding;
+    flowSignals.fatal = k.reason === 'avalanche' || virtualDriverMode;
     // Caught in a slide: the run waits for the swim (on top, ride on; buried, the fall plays out).
     if (!slide.swimming) flow.update(dt, flowSignals);
   },
@@ -781,12 +801,14 @@ function renderFrame(alpha: number): void {
   updateSlide(dt);
   updateRescue(dt);
   xr.holdResult = carSave.card.visible;
-  // Back on the board at once: no need to wait for the slide or the card.
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
   padPlay.frame(dt, !xr.active && source === desktop);
   if (padPlay.takeView()) toggleView();
   if (padPlay.takeFirstUse() && view === 'first' && !params.has('view') && !xr.active) toggleView();
-  if ((runOver || s.crashed) && (desktop.isDown('KeyR') || desktop.isDown('Enter') || padPlay.restart)) flow.restart();
+  const pressUp = desktop.isDown('Enter') || padPlay.up;
+  if (s.crashed && (pressUp || desktop.isDown('Space'))) flow.askUp();
+  // R / Menu: a new run from the summit, at any time.
+  if (runOver ? desktop.isDown('KeyR') || pressUp || padPlay.restart : flow.state !== 'hold' && !rescueHeld() && (desktop.isDown('KeyR') || padPlay.restart)) flow.restart();
   // No keyboard in the headset: a raised hand, a pinch or a trigger on the result card.
   if (xr.takeRestart() && flow.restart()) comfort.blink();
   // A dream already seen can be left early.
@@ -914,7 +936,7 @@ function avyBuzz(strength: number, seconds: number): void {
 
 function updateSlide(dt: number): void {
   if (flow.state === 'hold' && slide.phase !== 'none') slide.reset();
-  if (flow.state === 'run' && slideFlowWas !== 'run') armSlide();
+  if (flow.state === 'run' && slideFlowWas !== 'run' && slideFlowWas !== 'crash') armSlide(); // (getting up from a fall is the same run)
   slideFlowWas = flow.state;
   if (slide.phase === 'none') { avyFx.update(dt, slide, origin, camera.getWorldPosition(avyEye)); return; }
   let effort = 0;

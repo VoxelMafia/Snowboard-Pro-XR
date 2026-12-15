@@ -1,4 +1,6 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { getUpSpot, openRun } from '../src/flow/GetUp';
 import { DreamPolicy, type FlagStore } from '../src/flow/DreamPolicy';
 import { coastTime, findDreamSpot } from '../src/flow/DreamSpot';
 import { distanceRidden, RunFlow, type FlowSignals } from '../src/flow/RunFlow';
@@ -13,6 +15,7 @@ function harness() {
   const flow = new RunFlow({
     startDream: () => { calls.push('dream'); sig.crashed = false; sig.holding = false; },
     startSummit: () => { calls.push('summit'); sig.crashed = sig.settled = false; sig.crashTime = 0; sig.holding = true; },
+    getUp: () => { calls.push('up'); sig.crashed = sig.settled = false; sig.crashTime = 0; },
     showResult: () => calls.push('result'),
   });
   const run = (seconds: number): void => {
@@ -72,7 +75,7 @@ describe('RunFlow', () => {
     expect(flow.dreamEnd).toBe('skip');
   });
 
-  it('the real run: hold, drop in, crash plays out, result, restart to the summit', () => {
+  it('the real run: hold, drop in, burial plays out, result, restart to the summit', () => {
     const { flow, sig, calls, run } = harness();
     flow.begin(false);
     expect(flow.state).toBe('hold');
@@ -82,7 +85,7 @@ describe('RunFlow', () => {
     sig.holding = false;
     run(0.1);
     expect(flow.state).toBe('run');
-    sig.crashed = true;
+    sig.crashed = sig.fatal = true;
     run(0.5);
     expect(flow.state).toBe('crash');
     run(2); // still sliding
@@ -98,11 +101,11 @@ describe('RunFlow', () => {
     expect(calls).toEqual(['summit', 'result', 'summit']);
   });
 
-  it('a rider who never stops sliding still gets the result, and can restart mid-fall', () => {
+  it('a rider who never stops sliding still gets the result of a fatal fall, and can restart mid-fall', () => {
     const { flow, sig, run } = harness();
     flow.begin(false);
     sig.holding = false;
-    sig.crashed = true;
+    sig.crashed = sig.fatal = true;
     run(3);
     expect(flow.state).toBe('crash');
     run(3.5);
@@ -113,6 +116,50 @@ describe('RunFlow', () => {
     expect(flow.restart()).toBe(true);
     expect(flow.state).toBe('hold');
   });
+});
+
+describe('getting up after a fall', () => {
+  it('takes about a second, with no card, and the run goes on', () => {
+    const { flow, sig, calls, run } = harness();
+    flow.begin(false);
+    sig.holding = false;
+    run(1);
+    sig.crashed = true;
+    run(0.5);
+    expect(flow.state).toBe('crash');
+    run(0.5);
+    expect(flow.state).toBe('run');
+    expect(calls).toEqual(['summit', 'up']);
+  });
+  it('a button gets the rider up at once, and only for that fall', () => {
+    const { flow, sig, calls, run } = harness();
+    flow.begin(false);
+    sig.holding = false;
+    run(1);
+    flow.askUp(); // not fallen: nothing to ask for
+    sig.crashed = true;
+    run(0.1);
+    flow.askUp();
+    run(0.2);
+    expect(calls).toEqual(['summit', 'up']);
+    sig.crashed = true;
+    run(0.5);
+    expect(flow.state).toBe('crash');
+  });
+  it('rolls on over open snow, wherever on the mountain the rider fell', () => {
+    const f = new FeaturePlacer(1337), spline = new SlopeSpline({ seed: 1337 });
+    const ground = new ChunkGenerator(spline, { seed: 1337, decorate: f.decorate, surfaceAt: (s, l) => f.surfaceAt(s, l), depthAt: (s, l) => f.snowDepth(s, l) });
+    const w = { toWorldXZ: (s: number, l: number, o: Float64Array) => spline.toWorldXZ(s, l, o), obstacleAt: (x: number, z: number, r: number) => f.obstacleAt(x, z, r), ground };
+    const g = { height: 0, normal: new Vector3(), surface: 'groomer' as const }, at = new Float64Array(2);
+    let shut = 0, n = 0;
+    for (let s = 300; s < 6000; s += 285) for (const l of [-180, -60, 0, 75, 190]) {
+      getUpSpot(w, s, l, g, at);
+      expect(Math.abs(at[1]! - l)).toBeLessThanOrEqual(30);
+      n++;
+      if (openRun(w, at[0]!, at[1]!, g) < 9) shut++;
+    }
+    expect(shut / n).toBeLessThan(0.02);
+  }, 30_000);
 });
 
 describe('DreamPolicy', () => {

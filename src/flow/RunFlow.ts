@@ -1,7 +1,7 @@
 /**
  * The shape of one sitting: an optional "dream run" on the wildest terrain, a whiteout as the rider
- * wakes on the summit, the heel-edge hold, the real one-life run, the played-out crash and the
- * result card. Pure state and timing: the host (main.ts) feeds it what physics is doing and reacts
+ * wakes on the summit, the heel-edge hold, the real run, where a fall costs a second
+ * and the rider is back on the board, and the result card when the run really ends. Pure state and timing: the host (main.ts) feeds it what physics is doing and reacts
  * to its hooks, so the whole flow runs headless in tests.
  */
 export type FlowState = 'idle' | 'dream' | 'transition' | 'hold' | 'run' | 'crash' | 'result';
@@ -13,6 +13,8 @@ export interface FlowSignals {
   settled: boolean;
   /** physics.crash.time: seconds since the fall began. */
   crashTime: number;
+  /** This fall ends the run (buried by an avalanche); any other, the rider gets straight up again. */
+  fatal?: boolean;
   /** physics.state.holding: still standing on the start edge. */
   holding: boolean;
 }
@@ -22,6 +24,8 @@ export interface FlowHooks {
   startDream(): void;
   /** Put the rider on the summit in the heel-edge hold (fresh run: score, trails, camera). */
   startSummit(): void;
+  /** The rider is back on the board where they fell, rolling. */
+  getUp(): void;
   /** The real run is over: show the result. */
   showResult(): void;
 }
@@ -35,13 +39,17 @@ export interface FlowTiming {
   skipFadeOut: number;
   /** White clearing to reveal the summit (and the dream's own opening), seconds. */
   fadeIn: number;
+  /** A fallen rider is riding again this long after the fall began, seconds. */
+  getUp: number;
+  /** ...and may ask for it by a button from here on (long enough to see what happened). */
+  getUpAsked: number;
   /** Beat between the fallen rider coming to rest and the result card, seconds. */
   restBeat: number;
   /** The result shows after this long even if the rider is still sliding, seconds. */
   maxCrash: number;
 }
 
-export const DEFAULT_TIMING: FlowTiming = { dreamSeconds: 60, fadeOut: 0.9, skipFadeOut: 0.35, fadeIn: 1.6, restBeat: 1.2, maxCrash: 6 };
+export const DEFAULT_TIMING: FlowTiming = { dreamSeconds: 60, fadeOut: 0.9, skipFadeOut: 0.35, fadeIn: 1.6, getUp: 0.9, getUpAsked: 0.25, restBeat: 1.2, maxCrash: 6 };
 
 export class RunFlow {
   state: FlowState = 'idle';
@@ -52,6 +60,7 @@ export class RunFlow {
   /** Why the last dream ended (null until one has). */
   dreamEnd: 'crash' | 'time' | 'skip' | null = null;
   private fade = 0;
+  private asked = false;
 
   constructor(private readonly hooks: FlowHooks, readonly timing: FlowTiming = DEFAULT_TIMING) {}
 
@@ -80,6 +89,11 @@ export class RunFlow {
     this.enter('hold');
     this.hooks.startSummit();
     return true;
+  }
+
+  /** The rider wants back on the board now (any button during a fall). */
+  askUp(): void {
+    if (this.state === 'crash') this.asked = true;
   }
 
   /** Leave the dream early. */
@@ -117,7 +131,12 @@ export class RunFlow {
         break;
       case 'crash':
         this.veil = 0;
-        if ((sig.settled && sig.crashTime > t.restBeat) || sig.crashTime > t.maxCrash) {
+        if (!sig.fatal) {
+          if (sig.crashTime >= (this.asked ? t.getUpAsked : t.getUp)) {
+            this.enter('run');
+            this.hooks.getUp();
+          }
+        } else if ((sig.settled && sig.crashTime > t.restBeat) || sig.crashTime > t.maxCrash) {
           this.enter('result');
           this.hooks.showResult();
         }
@@ -135,6 +154,7 @@ export class RunFlow {
 
   private enter(s: FlowState): void {
     this.state = s;
+    this.asked = false;
     this.time = 0;
   }
 }

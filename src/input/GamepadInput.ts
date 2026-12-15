@@ -16,7 +16,7 @@ import type { RiderInputState } from '../physics/Biomechanics';
  *   A (or RT)      hold = crouch and charge, release = jump; held in the air = tuck (turns faster)
  *   X (or RB)      grab
  *   LT             brake (in the air: stop the rotation, spot the landing)
- *   Y view   Menu / View (or A after a fall) restart   B skip the dream
+ *   Y view   Menu / View restart   A after a fall: up at once   B skip the dream
  */
 
 export interface PadButtonLike { readonly pressed: boolean; readonly value: number }
@@ -259,6 +259,8 @@ export class GamepadPlay {
   gain = 1;
   /** Held this frame. */
   restart = false;
+  /** A pressed anew after a fall: get up now (or, with the run over, ride again). */
+  up = false;
   skip = false;
   private viewWas = false;
   private aWas = false;
@@ -298,15 +300,16 @@ export class GamepadPlay {
   /** `enabled` false (in the headset) silences the pad. */
   frame(dt: number, enabled = true): void {
     const pad = enabled ? findPad() : null;
-    this.restart = this.skip = false;
+    this.restart = this.up = this.skip = false;
     if (!pad) { this.viewWas = false; this.pulseLeft = 0; return; }
     const down = (i: number): boolean => pad.buttons[i]?.pressed ?? false;
-    // A restarts too, but only pressed anew after the fall: a crouch held into the crash must not skip it.
+    // Only pressed anew after the fall: a crouch held into the crash must not skip it.
     const a = down(PAD.A);
     if (!this.ride.state.crashed) this.aFresh = false;
     else if (a && !this.aWas) this.aFresh = true;
     this.aWas = a;
-    this.restart = down(PAD.MENU) || down(PAD.VIEW) || (a && this.aFresh);
+    this.restart = down(PAD.MENU) || down(PAD.VIEW);
+    this.up = a && this.aFresh;
     this.skip = down(PAD.B);
     const y = down(PAD.Y);
     if (y && !this.viewWas) this.viewHit = true;
