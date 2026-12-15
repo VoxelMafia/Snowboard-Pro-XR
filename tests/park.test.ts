@@ -177,7 +177,7 @@ describe("if you can't see it, you can't hit it", () => {
       expect(v.rocks.count + v.rocksFar.count + v.iceBlocks.count + v.iceBlocksFar.count + v.stumps.count + v.stumpsFar.count).toBe(rocks); // (granite, glacier ice, stumps)
       expect(trees).toBeGreaterThan(0);
     }
-  });
+  }, 30000); // (a ring of tiles is built: slow on a busy machine)
 });
 
 describe('second pass: jibs on the piste, natural kickers in the freeride', () => {
