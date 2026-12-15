@@ -35,6 +35,8 @@ export interface TerrainRendererOptions {
   farLodOnly?: boolean;
   /** Keep every Nth tree on coarse distant rings (default 1 = every obstacle tree). */
   treeStride?: number;
+  /** Spread tile builds over frames (the game). Off, each update finishes up to two whole tiles (tools, tests). */
+  spread?: boolean;
 }
 
 interface Slot {
@@ -74,6 +76,17 @@ interface Slot {
 /** Trees closer than this (m, horizontal) draw with the full-detail spruce. */
 const TREE_NEAR = 70;
 /** Boulders per terrain tile, at most. */
+
+/** Upload only the first n instances: the pools are sized for the worst case, many times what is drawn. */
+function uploadInstances(mesh: THREE.InstancedMesh, n: number): void {
+  mesh.count = n;
+  if (n === 0) return;
+  for (const a of [mesh.instanceMatrix, mesh.instanceColor!]) {
+    a.clearUpdateRanges();
+    a.addUpdateRange(0, n * a.itemSize);
+    a.needsUpdate = true;
+  }
+}
 
 export class TerrainRenderer {
   readonly group = new THREE.Group();
@@ -121,6 +134,9 @@ export class TerrainRenderer {
   private readonly hole: THREE.Vector4 | undefined;
   private readonly farLodOnly: boolean;
   private readonly treeStride: number;
+  private readonly spread: boolean;
+  /** The tile being built, a few rows per frame. */
+  private job: { slot: Slot; key: number; steps: Generator<void> } | null = null;
   private readonly wanted = new Set<number>();
   private readonly inRange = new Set<number>();
   private readonly tileWidth: number;
@@ -154,6 +170,7 @@ export class TerrainRenderer {
     this.hole = opts.hole;
     this.farLodOnly = opts.farLodOnly ?? false;
     this.treeStride = Math.max(1, Math.round(opts.treeStride ?? 1));
+    this.spread = opts.spread ?? false;
     this.cell = opts.cell ?? 2;
     this.visualWidth = opts.visualWidth ?? 380;
     this.treesPerChunk = opts.treesPerChunk ?? 130;
@@ -321,6 +338,7 @@ export class TerrainRenderer {
       }
     }
     this.origin.copy(o);
+    this.job = null; // a half-built tile was laid out for the old origin: start it again
     this.packTrees();
   }
 
@@ -341,10 +359,29 @@ export class TerrainRenderer {
     for (const s of this.slots) if (s.index >= 0) wanted.delete(TerrainRenderer.key(s.index, s.li));
     // Only the rows inside the sun's shadow frustum cast (kickers and rollers throw shadows).
     for (const s of this.slots) s.mesh.castShadow = this.groundShadows && s.index >= cur - 1 && s.index <= cur + 3;
-    // Nearest missing tiles first; at most 2 rebuilds per frame to bound frame time.
+    if (this.job && !wanted.has(this.job.key)) this.job = null; // out of range again (a restart elsewhere)
+    // Rows and columns about to be recycled leave the covered patch now, so the coarser ring fills in under them.
+    if (wanted.size > 0) {
+      const c = this.covered, [sMin, sMax, lMin, lMax] = this.extent(first, last, c0, c1);
+      c.set(Math.max(c.x, sMin), Math.min(c.y, sMax), Math.max(c.z, lMin), Math.min(c.w, lMax));
+    }
+    // Nearest missing tiles first; at most 2 rebuilds per frame, and (spread) only a slice of one
+    // while it is still far off, so a new row of mountain never holds up a frame.
     const ci = Math.floor(riderL / this.tileWidth);
+    const limit = this.spread ? this.buildTime(riderS, riderL, (lastChunk + 1 - curChunk) * this.gen.chunkLength) : Infinity;
+    const started = performance.now();
     let budget = 2;
     while (budget > 0 && wanted.size > 0) {
+      if (this.job) {
+        const { slot, key, steps } = this.job;
+        let done = false;
+        do done = steps.next().done === true; while (!done && performance.now() - started < limit);
+        if (!done) break;
+        this.job = null;
+        wanted.delete(key);
+        budget--;
+        continue;
+      }
       let best = -1, bi = 0, bc = 0, bd = Infinity;
       for (const k of wanted) {
         const i = Math.floor(k / 65536), c = (k % 65536) - 32768;
@@ -353,14 +390,14 @@ export class TerrainRenderer {
       }
       const slot = this.slots.find((s) => s.index === -1 || !inRange.has(TerrainRenderer.key(s.index, s.li)));
       if (!slot) break;
-      this.build(slot, bi, bc);
-      wanted.delete(best);
-      budget--;
+      slot.index = -1;
+      slot.mesh.visible = false;
+      slot.treeN = slot.rockN = 0;
+      this.job = { slot, key: best, steps: this.build(slot, bi, bc) };
     }
     // Once every tile in range is built, publish the covered patch, inset so a coarser ring overlaps underneath.
     if (wanted.size === 0) {
-      const inset = 24;
-      this.covered.set(first * this.tileLength + inset, (last + 1) * this.tileLength - inset, c0 * this.tileWidth + inset, (c1 + 1) * this.tileWidth - inset);
+      this.covered.set(...this.extent(first, last, c0, c1));
     }
     // Re-split trees into near/far LOD once the rider has moved a few metres.
     this.gen.spline.toWorldXZ(riderS, riderL, this.w);
@@ -368,7 +405,31 @@ export class TerrainRenderer {
     if (this.riderPos.distanceToSquared(this.packAt) > 64) this.packTrees();
   }
 
-  private build(slot: Slot, index: number, li: number): void {
+  /** Slope-space rectangle of a block of tiles, inset so a coarser ring overlaps underneath. */
+  private extent(first: number, last: number, c0: number, c1: number): [number, number, number, number] {
+    const inset = 24;
+    return [first * this.tileLength + inset, (last + 1) * this.tileLength - inset, c0 * this.tileWidth + inset, (c1 + 1) * this.tileWidth - inset];
+  }
+
+  /**
+   * Milliseconds this frame may spend on tiles. A tile streams in at the edge of the ring, seconds
+   * before the rider gets there, so a sliver per frame is enough; the closer the nearest gap, the
+   * more it gets, down to a hole right by the rider, which is filled at once.
+   */
+  private buildTime(riderS: number, riderL: number, reach: number): number {
+    if (this.wanted.size * 2 > this.inRange.size) return 24; // a new place: the whole mountain is missing
+    let near = 1;
+    for (const k of this.wanted) {
+      const s0 = Math.floor(k / 65536) * this.tileLength, l0 = ((k % 65536) - 32768) * this.tileWidth;
+      const ds = Math.max(0, s0 - riderS, riderS - s0 - this.tileLength);
+      const dl = Math.max(0, l0 - riderL, riderL - l0 - this.tileWidth);
+      near = Math.min(near, Math.max(ds / reach, dl / (this.visualWidth / 2)));
+    }
+    return near > 0.6 ? 2 : near > 0.4 ? 4 : near > 0.2 ? 8 : Infinity;
+  }
+
+  /** Build one tile, yielding every few rows. The tile shows (and counts as built) only at the end. */
+  private *build(slot: Slot, index: number, li: number): Generator<void> {
     // A recycled tile is authored relative to the current floating origin.
     slot.mesh.position.set(0, 0, 0);
     const gen = this.gen;
@@ -376,7 +437,12 @@ export class TerrainRenderer {
     const s0 = index * this.tileLength;
     const l0 = li * this.tileWidth;
     const o = this.origin;
+    // The heightfield under the tile first (its last row reads the next chunk down).
+    for (let c = Math.floor(s0 / gen.chunkLength); c <= Math.floor((s0 + this.tileLength) / gen.chunkLength); c++) {
+      for (let q = gen.lateralIndex(l0); q <= gen.lateralIndex(l0 + this.tileWidth); q++) yield* gen.prepare(c, q);
+    }
     for (let i = 0; i < this.ns; i++) {
+      yield;
       const s = i === this.ns - 1 ? s0 + this.tileLength : s0 + i * this.cell;
       for (let j = 0; j < this.nl; j++) {
         const l = j === this.nl - 1 ? l0 + this.tileWidth : l0 + j * this.cell;
@@ -428,15 +494,18 @@ export class TerrainRenderer {
         rel[(i * nl + j) * 2] = Math.max(-1.2, Math.min(1.2, (d2s + d2l) * invScale));
       }
     }
+    yield;
     const g = slot.mesh.geometry;
     for (const name of ['position', 'uv', 'aPiste', 'aRelief', 'color'] as const) g.getAttribute(name).needsUpdate = true;
     g.computeVertexNormals();
+    yield;
     // Bake a cool tint into faces turned away from the low sun + ambient sky occlusion in concave gullies,
     // couloirs and pillow pockets so landforms read with crisp 3D depth near and far.
     const nrm = g.getAttribute('normal');
     const col = slot.color;
     slot.rockN = 0;
     for (let k = 0; k < ns * nl; k++) {
+      if (k % (nl * 4) === 0) yield;
       const ndl = nrm.getX(k) * SUN_DIR.x + nrm.getY(k) * SUN_DIR.y + nrm.getZ(k) * SUN_DIR.z;
       const lit = Math.min(1, Math.max(0, (ndl + 0.22) / 0.36));
       const sm = lit * lit * (3 - 2 * lit);
@@ -471,6 +540,14 @@ export class TerrainRenderer {
     g.getAttribute('color').needsUpdate = true;
     g.getAttribute('aRock').needsUpdate = true;
     g.computeBoundingSphere();
+    yield;
+    if (this.features && this.treeCap > 0) {
+      // Plant the sections this tile shows one at a time (the first visit to each is the slow one).
+      const fp = this.features;
+      for (let k = Math.floor(s0 / fp.sectionLength); k <= Math.floor((s0 + this.tileLength) / fp.sectionLength); k++) {
+        for (let b = fp.bandOf(l0); b <= fp.bandOf(l0 + this.tileWidth); b++) { fp.trees(k, b); yield; }
+      }
+    }
     slot.index = index;
     slot.li = li;
     slot.mesh.visible = true;
@@ -623,9 +700,7 @@ export class TerrainRenderer {
       }
     }
     for (let j = 0; j < 4; j++) {
-      const mesh = meshes[j]!;
-      mesh.count = counts[j]!;
-      mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
+      uploadInstances(meshes[j]!, counts[j]!);
     }
     // (a birch mesh with nothing in it costs no draw call; the spruces keep their own switch)
     this.birches.visible = this.birches.count > 0 && !this.farLodOnly;
@@ -647,9 +722,8 @@ export class TerrainRenderer {
     }
     for (let j = 0; j < rockMeshes.length; j++) {
       const mesh = rockMeshes[j]!;
-      mesh.count = rockCounts[j]!;
       mesh.visible = this.treeCap > 0 && rockCounts[j]! > 0; // (an empty one costs no draw call)
-      mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
+      uploadInstances(mesh, rockCounts[j]!);
     }
   }
 }

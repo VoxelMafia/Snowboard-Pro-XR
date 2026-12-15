@@ -78,7 +78,8 @@ const features = new FeaturePlacer(seed);
 // Pass roads with road gaps, the wandering car that saves the run, and heli-drop peaks (src/progress).
 const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S, SPAWN_L);
 const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); };
-const terrain = new ChunkGenerator(spline, { seed, decorate, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l),
+const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); carSave.decorate(c, g); };
+const terrain = new ChunkGenerator(spline, { seed, decorate, decorateSteps, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l),
   depthAt: (s, l) => features.snowDepth(s, l),
 });
 /** The real run and every restart begin on the summit, where the mountain is easiest; it gets wilder with distance.
@@ -137,6 +138,7 @@ const terrainView = new TerrainRenderer(terrain, features, {
   tileSplit: quality.nearTileSplit, rowsPerTile: quality.nearRowsPerTile,
   // Quest: the ground receives shadows but does not cast them (saves a second pass over ~40k triangles).
   groundShadows: quality.name === 'desktop',
+  spread: true,
 });
 scene.add(terrainView.group);
 // Real trench geometry under the rider (?trench=0 falls back to the shaded flat track).
@@ -148,14 +150,14 @@ const eyePos = new THREE.Vector3();
 // The far ring samples the mountain on its own coarse grid. Reading it through the 1 m physics
 // chunks generated (and then evicted) hundreds of them per row: a long stall at start and a hitch
 // every time a far row streamed in.
-const farTerrain = new ChunkGenerator(spline, { seed, cell: quality.farCell, width: 800, decorate });
+const farTerrain = new ChunkGenerator(spline, { seed, cell: quality.farCell, width: 800, decorate, decorateSteps });
 const farView = quality.farAhead > 0
   ? new TerrainRenderer(farTerrain, features, {
       // Desktop: the wide far ring runs alongside the near ring (cut out where the near ring draws)
       // and carries thinned distant forests in a single far-LOD instanced draw call across the valley.
       seed, behind: 0, cell: quality.farCell, visualWidth: quality.farWidth,
       treesPerChunk: quality.name === 'desktop' ? 40 : 0,
-      farLodOnly: true, treeStride: 3,
+      farLodOnly: true, treeStride: 3, spread: true,
       // Quest: bigger far tiles (coarse cells, cheap to rebuild) halve the far ring's draw calls.
       shadows: false, tileSplit: 1, rowsPerTile: quality.name === 'desktop' ? 3 : 5,
       ...(quality.name === 'desktop'

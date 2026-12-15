@@ -14,6 +14,8 @@ export interface ChunkOptions {
   cell?: number;
   /** Called once per freshly generated chunk so features can edit its heightfield. */
   decorate?: (chunk: TerrainChunk, gen: ChunkGenerator) => void;
+  /** The same edit as `decorate`, cut into small steps for prepare(). */
+  decorateSteps?: (chunk: TerrainChunk, gen: ChunkGenerator) => Iterable<void>;
   /** Per-point snow surface (open-world mix); defaults to the chunk's surface. */
   surfaceAt?: (s: number, l: number) => SurfaceType;
   /** Per-point loose snow depth in metres (deep powder). */
@@ -62,6 +64,7 @@ export class ChunkGenerator implements Ground {
     this.width = opts.width ?? 200;
     this.cell = opts.cell ?? 1;
     this.decorate = opts.decorate;
+    this.decorateSteps = opts.decorateSteps;
     this.surfaceAt = opts.surfaceAt;
     this.depthAt = opts.depthAt;
     this.lipAt = opts.lipAt;
@@ -72,6 +75,7 @@ export class ChunkGenerator implements Ground {
   private readonly lipAt: ((s: number, l: number) => boolean) | undefined;
 
   private readonly decorate: ((chunk: TerrainChunk, gen: ChunkGenerator) => void) | undefined;
+  private readonly decorateSteps: ((chunk: TerrainChunk, gen: ChunkGenerator) => Iterable<void>) | undefined;
 
   /** Base relief: low-amplitude rolling noise, unbounded in both directions. Deterministic per seed. */
   /** The bare snowfield's offset from the spline before any relief or feature (ponds level to it). */
@@ -90,8 +94,33 @@ export class ChunkGenerator implements Ground {
 
   getChunk(index: number, li = 0): TerrainChunk {
     const key = ChunkGenerator.key(index, li);
-    let c = this.chunks.get(key);
-    if (c) return c;
+    const cached = this.chunks.get(key);
+    if (cached) return cached;
+    const c = this.blank(index, li);
+    this.chunks.set(key, c);
+    this.decorate?.(c, this);
+    this.version++;
+    return c;
+  }
+
+  /**
+   * Generate a chunk a few rows at a time, so a renderer can spread the work over many frames.
+   * getChunk stays the way to read it: a chunk needed before its last step is made whole at once.
+   */
+  *prepare(index: number, li = 0): Generator<void> {
+    const key = ChunkGenerator.key(index, li);
+    if (this.chunks.has(key)) return;
+    const c = this.blank(index, li);
+    yield;
+    if (this.decorateSteps) yield* this.decorateSteps(c, this);
+    else this.decorate?.(c, this);
+    if (this.chunks.has(key)) return;
+    this.chunks.set(key, c);
+    this.version++;
+  }
+
+  /** A chunk with only the base snowfield in it. */
+  private blank(index: number, li: number): TerrainChunk {
     const ns = Math.round(this.chunkLength / this.cell) + 1; // shared edge rows -> seamless
     const nl = Math.round(this.width / this.cell) + 1;
     const hts = new Float32Array(ns * nl);
@@ -102,11 +131,7 @@ export class ChunkGenerator implements Ground {
         hts[i * nl + j] = this.baseOffset(s0 + i * this.cell, l0 + j * this.cell);
       }
     }
-    c = new TerrainChunk(index, li, l0, s0, ns, nl, hts, 'groomer');
-    this.chunks.set(key, c);
-    this.decorate?.(c, this);
-    this.version++;
-    return c;
+    return new TerrainChunk(index, li, l0, s0, ns, nl, hts, 'groomer');
   }
 
   /** Drop chunks well behind the rider, and (given the rider's lateral) columns far to the side. */

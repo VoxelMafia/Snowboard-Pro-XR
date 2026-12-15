@@ -86,7 +86,7 @@ export class MeshBatch {
         let nx = ne[0]! * a + ne[3]! * b + ne[6]! * c;
         let ny = ne[1]! * a + ne[4]! * b + ne[7]! * c;
         let nz = ne[2]! * a + ne[5]! * b + ne[8]! * c;
-        const l = Math.hypot(nx, ny, nz) || 1;
+        const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
         nx /= l; ny /= l; nz /= l;
         nrm[o] = nx; nrm[o + 1] = ny; nrm[o + 2] = nz;
       }

@@ -199,6 +199,7 @@ export class FeaturePlacer implements RailProvider {
     this.treeCache.clear();
     this.rockCache.clear();
     this.railCache.clear();
+    this.atS = NaN;
   }
 
   /** True if a feature's footprint (run-in to landing, plus a margin) touches kept-out ground. */
@@ -465,7 +466,7 @@ export class FeaturePlacer implements RailProvider {
    */
   rockFaceAt(s: number, l: number): number {
     let m = 0;
-    for (const f of this.featuresIn(s - 1, s + 1, this.rockScratch, l, l)) {
+    for (const f of this.featuresAt(s, l)) {
       if (f.kind === 'couloir') {
         // Couloir walls are granite where they stand steepest, snow at their foot and on top.
         const a = Math.abs(l - f.lateral) - f.width / 2, us = s - f.s;
@@ -489,7 +490,6 @@ export class FeaturePlacer implements RailProvider {
     }
     return Math.min(1, m);
   }
-  private readonly rockScratch: Feature[] = [];
 
   /**
    * Ponds and lakes: a flat sheet of open water (the feature's deck, between an upstream and a
@@ -515,17 +515,16 @@ export class FeaturePlacer implements RailProvider {
   waterAt(s: number, l: number): number {
     if (this.resortMode) return 0;
     let m = 0;
-    for (const f of this.featuresIn(s - 1, s + 1, this.pondScratch, l, l)) if (f.kind === 'pond') m = Math.max(m, this.pondShape(f, s, l).water);
+    for (const f of this.featuresAt(s, l)) if (f.kind === 'pond') m = Math.max(m, this.pondShape(f, s, l).water);
     return m;
   }
 
   /** How far the ground at (s, l) is levelled toward a pond's water, 0..1. */
   pondBlendAt(s: number, l: number): number {
     let m = 0;
-    for (const f of this.featuresIn(s - 1, s + 1, this.pondScratch, l, l)) if (f.kind === 'pond') m = Math.max(m, this.pondShape(f, s, l).blend);
+    for (const f of this.featuresAt(s, l)) if (f.kind === 'pond') m = Math.max(m, this.pondShape(f, s, l).blend);
     return m;
   }
-  private readonly pondScratch: Feature[] = [];
   private readonly pondFit = new Map<number, boolean>();
 
   /**
@@ -549,7 +548,7 @@ export class FeaturePlacer implements RailProvider {
    */
   snowShapedAt(s: number, l: number): boolean {
     if (this.resortMode || this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l)) !== 'shredverse') return false;
-    for (const f of this.featuresIn(s - 1, s + 1, this.rockScratch, l, l)) {
+    for (const f of this.featuresAt(s, l)) {
       if (!f.natural) continue;
       const u = s - f.s, dl = l - f.lateral;
       if (u < -1 || u > f.length + 1) continue;
@@ -568,7 +567,7 @@ export class FeaturePlacer implements RailProvider {
   iceAt(s: number, l: number): number {
     if (this.resortMode || this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l)) !== 'glacier') return 0;
     let m = 0;
-    for (const f of this.featuresIn(s - 1, s + 1, this.rockScratch, l, l)) {
+    for (const f of this.featuresAt(s, l)) {
       const u = s - f.s - f.inRun, dl = l - f.lateral;
       if (f.kind === 'cliff' && f.ice) {
         // The face only (and the cell the mesh smears it over): its landing is snow.
@@ -1200,14 +1199,13 @@ export class FeaturePlacer implements RailProvider {
     return bridged + (f.height * 0.1 - 10 - bridged) * open; // 10 m under the far lip
   }
 
-  private readonly paintScratch: Feature[] = [];
 
   /**
    * Park dye, 0..1: the blue lines a shaper sprays so builds read against white snow. Take-off
    * lips and knuckles of jumps, the tops of berms, pipe and quarterpipe copings, side-hit lips.
    */
   paintAt(s: number, l: number): number {
-    for (const f of this.featuresIn(s - 1, s + 1, this.paintScratch, l, l)) {
+    for (const f of this.featuresAt(s, l)) {
       const u = s - f.s;
       if (u <= 0 || u >= f.length || f.natural) continue;
       const dl = l - f.lateral;
@@ -1248,7 +1246,7 @@ export class FeaturePlacer implements RailProvider {
 
   /** The last and first steps around the lip of a jump placed to be flown (cliffs, pillows and rollers are terrain, not jumps). */
   lipAt(s: number, l: number): boolean {
-    for (const f of this.featuresIn(s - 1, s + 1, this.paintScratch, l, l)) {
+    for (const f of this.featuresAt(s, l)) {
       if (f.kind !== 'tabletop' && f.kind !== 'stepDown' && f.kind !== 'stepUp' && f.kind !== 'hip') continue;
       if (Math.abs(l - f.lateral) < f.width / 2 + 0.5 && Math.abs(s - f.s - f.inRun) < 1.5) return true;
     }
@@ -1340,8 +1338,31 @@ export class FeaturePlacer implements RailProvider {
     return out;
   }
 
+  /**
+   * Features within a metre of s that can reach lateral l. Renderers and physics ask several
+   * questions about one point, and a terrain row asks them for hundreds of points at the same s,
+   * so the last answer is kept (it depends on s and the bands in reach, not on l itself).
+   */
+  private featuresAt(s: number, l: number): readonly Feature[] {
+    const b0 = Math.ceil((l - REACH) / BAND), b1 = Math.floor((l + REACH) / BAND);
+    if (s !== this.atS || b0 !== this.atB0 || b1 !== this.atB1) {
+      this.featuresIn(s - 1, s + 1, this.atList, l, l);
+      this.atS = s; this.atB0 = b0; this.atB1 = b1;
+    }
+    return this.atList;
+  }
+  private readonly atList: Feature[] = [];
+  private atS = NaN;
+  private atB0 = 0;
+  private atB1 = 0;
+
   /** Decorate hook for ChunkGenerator: freeride relief plus every feature's heightfield edit. */
   readonly decorate = (chunk: TerrainChunk, gen: ChunkGenerator): void => {
+    for (const _ of this.decorateSteps(chunk, gen)) void _;
+  };
+
+  /** The same work a row at a time (ChunkGenerator.prepare). */
+  *decorateSteps(chunk: TerrainChunk, gen: ChunkGenerator): Generator<void> {
     this.spline = gen.spline;
     if (!this.terrain || gen.cell <= this.terrain.cell) {
       // Rows are cut by the attached terrain's chunk length: a new terrain re-cuts them.
@@ -1356,8 +1377,12 @@ export class FeaturePlacer implements RailProvider {
         const l = l0 + j * gen.cell;
         chunk.heights[i * chunk.nl + j] = chunk.heights[i * chunk.nl + j]! + this.mountainRelief(s, l);
       }
+      yield;
     }
-    for (const f of this.featuresIn(s0, s1, this.scratch, l0, l1)) {
+    // (Its own list: the shared scratch may be refilled between two steps.)
+    const inside = this.featuresIn(s0, s1, [], l0, l1);
+    yield;
+    for (const f of inside) {
       if (f.kind === 'box' || f.kind === 'rail' || f.kind === 'glade') continue;
       if (f.lateral + f.width / 2 + 40 < l0 || f.lateral - f.width / 2 - 40 > l1) continue;
       for (let i = 0; i < chunk.ns; i++) {
@@ -1368,10 +1393,11 @@ export class FeaturePlacer implements RailProvider {
           if (add !== 0) chunk.heights[i * chunk.nl + j] = chunk.heights[i * chunk.nl + j]! + add;
         }
       }
+      yield;
     }
     // Ponds last: level the ground under the water to one flat sheet (the face's own height at
     // its centre, the same on every chunk and level of detail) and ease the banks into it.
-    for (const f of this.featuresIn(s0, s1, this.scratch, l0, l1)) {
+    for (const f of inside) {
       if (f.kind !== 'pond' || !this.pondFits(f, gen)) continue;
       const sc = f.s + f.inRun + f.deck / 2;
       const level = gen.spline.y(sc) + gen.baseOffset(sc, f.lateral) + this.mountainRelief(sc, f.lateral);
@@ -1386,8 +1412,9 @@ export class FeaturePlacer implements RailProvider {
           chunk.heights[k] = chunk.heights[k]! + (target - chunk.heights[k]!) * m;
         }
       }
+      yield;
     }
-  };
+  }
 
   /** True if (s, l) is on or near a feature footprint (keeps trees/clutter off builds). */
   nearFeature(s: number, l: number, margin: number): boolean {
@@ -1681,7 +1708,8 @@ export class FeaturePlacer implements RailProvider {
         }
       }
     }
-    if (this.treeCache.size > 64) this.treeCache.delete(this.treeCache.keys().next().value!);
+    // (More than the widest far ring shows at once, about 90: a smaller cache is planted over and over.)
+    if (this.treeCache.size > 256) this.treeCache.delete(this.treeCache.keys().next().value!);
     this.treeCache.set(key, list);
     return list;
   }

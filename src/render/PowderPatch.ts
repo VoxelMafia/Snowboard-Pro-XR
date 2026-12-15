@@ -28,7 +28,6 @@ export class PowderPatch {
   private readonly src: Float32Array[] = [];
   private builtI = NaN;
   private builtJ = NaN;
-  private builtRebuilds = -1;
   private readonly builtOrigin = new THREE.Vector3(NaN, 0, 0);
   /** Distance from the rider the patch is guaranteed to reach, metres. */
   readonly reach: number;
@@ -85,12 +84,11 @@ export class PowderPatch {
     const { cell } = this.terrain.grid;
     const ci = Math.floor(riderS / cell), cj = Math.floor(riderL / cell);
     const stale = Number.isNaN(this.builtI) || Math.abs(ci - this.builtI) > 1 || Math.abs(cj - this.builtJ) > 1 ||
-      this.terrain.rebuilds !== this.builtRebuilds || !origin.equals(this.builtOrigin);
+      !origin.equals(this.builtOrigin); // (a tile under the patch is never rewritten while it is in range)
     if (stale) {
       this.mesh.visible = this.build(ci, cj);
       this.builtI = this.mesh.visible ? ci : NaN;
       this.builtJ = cj;
-      this.builtRebuilds = this.terrain.rebuilds;
       this.builtOrigin.copy(origin);
     }
     // A camera well outside the patch could see it through a ridge in front (the stencil mark has
