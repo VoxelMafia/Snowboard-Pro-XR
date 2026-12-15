@@ -49,6 +49,8 @@ export class ChunkGenerator implements Ground {
   private readonly chunks = new Map<number, TerrainChunk>();
   private readonly seed: number;
   private hintS = 0;
+  private evictedAt = NaN;
+  private evictedSize = -1;
   /** Bumps whenever a chunk is generated (renderers use it to notice new data). */
   version = 0;
 
@@ -137,11 +139,16 @@ export class ChunkGenerator implements Ground {
   /** Drop chunks before s, (given the rider's lateral) columns far to the side, and rows more than `span` metres past s (left over from a run that ended further down). */
   evictBefore(s: number, l?: number, span = Infinity): void {
     const keep = Math.floor(s / this.chunkLength) - 1;
+    // Nothing to look for until the rider has crossed into another chunk (this is called every frame).
+    const at = keep * 64 + (l === undefined ? 0 : this.lateralIndex(l));
+    if (at === this.evictedAt && this.chunks.size === this.evictedSize) return;
     const last = (s + span) / this.chunkLength;
     const li = l === undefined ? 0 : this.lateralIndex(l);
     for (const [key, c] of this.chunks) {
       if (c.index < keep || c.index > last || (l !== undefined && Math.abs(c.li - li) > 2)) this.chunks.delete(key);
     }
+    this.evictedAt = at;
+    this.evictedSize = this.chunks.size;
   }
 
   /** Heightfield offset at local (s, l), bilinear. Unbounded laterally. */

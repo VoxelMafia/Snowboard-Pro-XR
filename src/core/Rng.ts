@@ -22,12 +22,23 @@ export function hash2(a: number, b: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
+/** Lattice value in [-1, 1): hash2(seed ^ hash2(i, j), 0x9e3779b9), kept in 32-bit integers so nothing is boxed. */
+function lattice(seed: number, i: number, j: number): number {
+  let h = Math.imul(i, 0x27d4eb2d) ^ Math.imul(j, 0x165667b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  h = Math.imul(seed ^ h ^ (h >>> 16), 0x27d4eb2d) ^ LATTICE_SALT;
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296 * 2 - 1;
+}
+const LATTICE_SALT = Math.imul(0x9e3779b9, 0x165667b1);
+
 /** Smooth 2D value noise in roughly [-1, 1]. */
 export function valueNoise2(seed: number, x: number, y: number): number {
   const xi = Math.floor(x), yi = Math.floor(y);
   const xf = x - xi, yf = y - yi;
   const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-  const c = (i: number, j: number) => (hash2(seed ^ hash2(i, j), 0x9e3779b9) / 4294967296) * 2 - 1;
-  const a = c(xi, yi), b = c(xi + 1, yi), d = c(xi, yi + 1), e = c(xi + 1, yi + 1);
+  const a = lattice(seed, xi, yi), b = lattice(seed, xi + 1, yi), d = lattice(seed, xi, yi + 1), e = lattice(seed, xi + 1, yi + 1);
   return a + (b - a) * u + (d - a) * v + (a - b - d + e) * u * v;
 }
