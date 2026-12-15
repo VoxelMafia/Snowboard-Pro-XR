@@ -90,6 +90,15 @@ export class SlabRelease {
     else this.triggerS = Infinity;
   }
 
+  /** Arm for a release at a set distance down the line (the zone the rider rides into decided it). */
+  armAt(line: Line, sp: Snowpack, triggerS: number): void {
+    this.reset();
+    this.line = line;
+    this.sp = sp;
+    this.phase = 'armed';
+    this.triggerS = triggerS;
+  }
+
   reset(): void {
     this.phase = 'none';
     this.time = 0;

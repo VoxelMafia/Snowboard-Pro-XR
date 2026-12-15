@@ -53,6 +53,8 @@ import { Rng } from './core/Rng';
 import { AvalancheFx, FX_DESKTOP, FX_QUEST } from './avalanche/AvalancheFx';
 import { lineAt } from './avalanche/LineChoice';
 import { makeSnowpack } from './avalanche/Snowpack';
+import { ZoneRisk, zoneTrigger, avalancheModes, SECTION, BAND_W } from './avalanche/ZoneRisk';
+import { triggerChance } from './avalanche/SlabRelease';
 import { freeZoneOf } from './terrain/FreerideDesigner';
 import { findPad } from './input/GamepadInput';
 
@@ -317,7 +319,12 @@ function placeRider(atS: number, atL: number, speed: number): void {
 // The sitting: an optional dream run on the wildest face, waking on the summit for the real one-life run.
 const veil = new DreamVeil();
 // Avalanche stage 1: the summit bulletin, the guided line choice and the debrief (?avy=0 turns it off).
-const avalanche = !(autopilotMode || virtualDriverMode || params.has('start') || params.has('lat') || params.get('avy') === '0');
+const briefing = avalancheModes(params).briefing;
+let avyDay = 0;
+let zoneWas = -1;
+/** Risk flags on the zones (created with the slope world below; the first sitting may run before it). */
+let zoneRisk: ZoneRisk | null = null;
+const avalanche = params.get('avy') === '1' || !(autopilotMode || virtualDriverMode || params.has('start') || params.has('lat') || params.get('avy') === '0');
 const avyUi = new AvalancheUi();
 const summit = new SummitDecision({
   toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out),
@@ -351,12 +358,15 @@ const flow = new RunFlow({
     runStart = at;
     placeRider(at.s, at.l, autopilotMode || virtualDriverMode ? 6 : -1);
     if ((placed || autopilotMode || virtualDriverMode) && !params.has('car')) carSave.idle(); else carSave.beginRun(at.s, at.l);
-    // The go/no-go: read the day's snowpack and pick a line before dropping in.
+    // A new day on the mountain: its snowpack sets the risk flags on every zone.
     if (avalanche) {
       let day = 0;
       try { day = Number(localStorage.getItem('avy.day') ?? 0) || 0; localStorage.setItem('avy.day', String(day + 1)); } catch { day = sittings; }
+      avyDay = day;
+      zoneRisk?.setDay(makeSnowpack(seed, day));
+      // The guided go/no-go briefing only with ?brief=1: freeride play just drops in.
       const p = physics.state.position;
-      summit.begin(day, at.s, at.l, features.bandCenter(features.bandOf(at.l)), p.x, p.z);
+      if (briefing) summit.begin(day, at.s, at.l, features.bandCenter(features.bandOf(at.l)), p.x, p.z);
     }
   },
   getUp: () => {
@@ -905,6 +915,9 @@ const slopeWorld = {
   ground: terrain,
   zoneAt: (a: number, l: number) => freeZoneOf(features, Math.floor(a / features.sectionLength), features.bandOf(l)),
 };
+zoneRisk = new ZoneRisk(slopeWorld, (b) => features.isFreeride(b));
+zoneRisk.setDay(makeSnowpack(seed, avyDay));
+scene.add(zoneRisk.mesh);
 const avyFx = new AvalancheFx(slopeWorld, quality.name === 'desktop' ? FX_DESKTOP : FX_QUEST);
 avyFx.attachVeil(camera);
 const avyEye = new THREE.Vector3();
@@ -916,6 +929,8 @@ const evSlab = { width: 0 };
 /** At the drop-in (the flow entering 'run'): will this line slide today? */
 let slideFlowWas = '';
 function armSlide(): void {
+  zoneWas = -1;
+  if (!briefing && !forceSlide) { slide.reset(); return; }
   const line = summit.chosen;
   if (!line && !forceSlide) { slide.reset(); return; }
   const sp = summit.snowpack ?? makeSnowpack(seed, 0);
@@ -924,6 +939,8 @@ function armSlide(): void {
 
 /** Result card text: the go/no-go call and, if the slope went, what happened in the slide. */
 function avyDebrief(): string {
+  // Freeride: no lesson card (the briefing and its debrief only with ?brief=1).
+  if (!briefing) return rescue.debrief();
   const d = slide.debrief();
   return [summit.debriefText(), d ? `${d.text} Lesson: ${d.concept}.` : '', rescue.debrief()].filter(Boolean).join('\n');
 }
@@ -937,6 +954,17 @@ function avyBuzz(strength: number, seconds: number): void {
 function updateSlide(dt: number): void {
   if (flow.state === 'hold' && slide.phase !== 'none') slide.reset();
   if (flow.state === 'run' && slideFlowWas !== 'run' && slideFlowWas !== 'crash') armSlide(); // (getting up from a fall is the same run)
+  // Freeride: riding into a zone rolls its release from the zone's risk and the slope under the board.
+  if (flow.state === 'run' && !briefing && !forceSlide && zoneRisk?.snowpack && (slide.phase === 'none' || (slide.phase === 'armed' && slide.triggerS === Infinity))) {
+    const k = Math.floor(riderS / SECTION), b = Math.round(riderL / BAND_W), key = k * 4096 + b;
+    if (key !== zoneWas && features.isFreeride(b)) {
+      zoneWas = key;
+      const line = zoneRisk.lineHere(riderS, riderL);
+      const at = zoneTrigger(line, zoneRisk.level(k, b), seed, avyDay, k, b, riderS, triggerChance);
+      if (at < Infinity) slide.armAt(line, zoneRisk.snowpack, at);
+    }
+  }
+  if (zoneRisk && (avalanche || forceSlide)) zoneRisk.update(riderS, riderL, origin);
   slideFlowWas = flow.state;
   if (slide.phase === 'none') { avyFx.update(dt, slide, origin, camera.getWorldPosition(avyEye)); return; }
   let effort = 0;
@@ -974,7 +1002,8 @@ const rescueView = new RescueView();
 scene.add(rescueView.group);
 rescueView.attachScreen(camera);
 const rescueDebug = params.get('rescue') === '1';
-const partnerRides = (avalanche || forceSlide) && params.get('partner') !== '0';
+// Off in freeride play: only ?rescue=1 (or ?partner=1) brings the partner and the rescue.
+const partnerRides = avalancheModes(params).partner;
 let rescuePending = false;
 /** Seconds the outcome stays up before the result card. */
 let rescueOutro = -1;
