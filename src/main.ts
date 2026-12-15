@@ -349,7 +349,9 @@ let dropNext = false;
 const summitPointer = { mouse: null as { x: number; y: number } | null, stickX: 0, pad: false, vr: false, commit: false, held: false };
 let sittings = 0;
 const getUpWorld: GetUpWorld = { toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out), obstacleAt: (x, z, r) => features.obstacleAt(x, z, r), ground: terrain };
-const getUpAt = new Float64Array(2), getUpXZ = new Float64Array(2);
+/** Which way the rider was going when they fell, yaw. */
+let fallYaw = 0;
+const getUpAt = new Float64Array(3), getUpXZ = new Float64Array(2);
 const getUpGs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 const flow = new RunFlow({
   startDream: () => {
@@ -384,8 +386,8 @@ const flow = new RunFlow({
     }
   },
   getUp: () => {
-    const at = getUpSpot(getUpWorld, riderS, riderL, getUpGs, getUpAt);
-    const moved = Math.abs(at[1]! - riderL) > 4, h = spline.heading(at[0]!);
+    const at = getUpSpot(getUpWorld, riderS, riderL, wrapAngle(spline.heading(riderS) + fallYaw) * -1, getUpGs, getUpAt);
+    const h = spline.heading(at[0]!) + at[2]!;
     spline.toWorldXZ(at[0]!, at[1]!, getUpXZ);
     physics.getUp(getUpXZ[0]!, getUpXZ[1]!, Math.sin(h), -Math.cos(h), Math.max(6, Math.min(10, physics.crash.speed * 0.5)));
     markStep();
@@ -394,7 +396,8 @@ const flow = new RunFlow({
     trailToe.break();
     trailHeel.break();
     lastTrail.set(Infinity, 0, 0);
-    if (moved) chase.reset();
+    // Dug out of the debris: that slide is over.
+    if (slide.phase === 'buried') slide.reset();
     // Headset: the view went dark on the fall and opens again looking down the hill.
     if (xr.active) { dreamPolicy.markVrRunDone(); comfort.reset(desktopGazeYaw); comfort.blink(); }
   },
@@ -440,8 +443,12 @@ canvas.addEventListener('mousemove', (e) => {
 });
 
 // A fall costs a second: the body tumbles, then the rider is back on the board and the run goes on
-// (the unbanked tricks are lost). Only an avalanche burial ends it. VR fades out at once: no tumbling view.
-bus.on('bail', () => { if (xr.active) comfort.endRun(); });
+// (the unbanked tricks are lost), after an avalanche too. Only the guided avalanche mode ends it there. VR fades out at once: no tumbling view.
+bus.on('bail', () => {
+  const v = physics.state.velocity, f = physics.state.forward;
+  fallYaw = v.x * v.x + v.z * v.z > 1 ? yawOf(v.x, v.z) : yawOf(f.x, f.z);
+  if (xr.active) comfort.endRun();
+});
 bus.on('stumble', (e) => riderModel.stumble(e.strength));
 bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); trailMap.lift(); });
 bus.on('dropIn', () => riderModel.kick(0.5));
@@ -510,7 +517,7 @@ const loop = new GameLoop({
     flowSignals.settled = k.settled;
     flowSignals.crashTime = k.time;
     flowSignals.holding = physics.state.holding;
-    flowSignals.fatal = k.reason === 'avalanche' || virtualDriverMode;
+    flowSignals.fatal = (briefing && k.reason === 'avalanche') || virtualDriverMode;
     // Caught in a slide: the run waits for the swim (on top, ride on; buried, the fall plays out).
     if (!slide.swimming) flow.update(dt, flowSignals);
   },

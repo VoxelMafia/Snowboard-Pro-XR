@@ -150,15 +150,21 @@ describe('getting up after a fall', () => {
     const f = new FeaturePlacer(1337), spline = new SlopeSpline({ seed: 1337 });
     const ground = new ChunkGenerator(spline, { seed: 1337, decorate: f.decorate, surfaceAt: (s, l) => f.surfaceAt(s, l), depthAt: (s, l) => f.snowDepth(s, l) });
     const w = { toWorldXZ: (s: number, l: number, o: Float64Array) => spline.toWorldXZ(s, l, o), obstacleAt: (x: number, z: number, r: number) => f.obstacleAt(x, z, r), ground };
-    const g = { height: 0, normal: new Vector3(), surface: 'groomer' as const }, at = new Float64Array(2);
-    let shut = 0, n = 0;
+    const g = { height: 0, normal: new Vector3(), surface: 'groomer' as const }, at = new Float64Array(3);
+    let shut = 0, n = 0, moved = 0;
     for (let s = 300; s < 6000; s += 285) for (const l of [-180, -60, 0, 75, 190]) {
-      getUpSpot(w, s, l, g, at);
-      expect(Math.abs(at[1]! - l)).toBeLessThanOrEqual(30);
+      for (const going of [-1.5, 0, 0.7]) {
+      getUpSpot(w, s, l, going, g, at);
+      // Never far from the fall, never turned the other way.
+      expect(Math.abs(at[1]! - l)).toBeLessThanOrEqual(10);
+      expect(at[2]! * going).toBeGreaterThanOrEqual(0);
+      if (at[1] !== l) moved++;
       n++;
-      if (openRun(w, at[0]!, at[1]!, g) < 9) shut++;
+      if (openRun(w, at[0]!, at[1]!, at[2]!, g) < 9) shut++;
+      }
     }
-    expect(shut / n).toBeLessThan(0.02);
+    expect(shut / n).toBeLessThan(0.05);
+    expect(moved / n).toBeLessThan(0.1); // nearly always right where they fell
   }, 30_000);
 });
 

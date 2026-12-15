@@ -13,7 +13,7 @@ export interface FlowSignals {
   settled: boolean;
   /** physics.crash.time: seconds since the fall began. */
   crashTime: number;
-  /** This fall ends the run (buried by an avalanche); any other, the rider gets straight up again. */
+  /** This fall ends the run (an avalanche burial in the guided mode); any other, the rider gets straight up again. */
   fatal?: boolean;
   /** physics.state.holding: still standing on the start edge. */
   holding: boolean;
