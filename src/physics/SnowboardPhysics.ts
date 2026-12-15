@@ -1142,6 +1142,12 @@ export class SnowboardPhysics {
       this.squareLeft -= a;
     }
 
+    // Asked for in mid-air: arms and shoulders throw the board round, less than a wound-up take-off gives.
+    if (input.spin && bodyTurn === undefined) {
+      const want = input.spin * c.maxSpinRate * 0.75;
+      if (s.spinMomentum * Math.sign(want) < Math.abs(want)) s.spinMomentum += Math.sign(want) * Math.min(12 * dt, Math.abs(want - s.spinMomentum));
+    }
+
     // Spin: conserved angular momentum; tucking lowers inertia and speeds the rotation.
     const inertia = this.inertia(input);
     this.spinRate = bodyTurn !== undefined && dt > 0 ? bodyStep / dt : s.spinMomentum / inertia;

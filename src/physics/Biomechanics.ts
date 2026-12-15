@@ -24,6 +24,8 @@ export interface RiderInputState {
    * flip comes from leaning along the board (`foreAft`).
    */
   flip?: number;
+  /** -1..1 spin asked for in the air, + = left, like `windup`: builds up even if nothing was wound up at the take-off. Absent = none. */
+  spin?: number;
   /** Ground-only board pivot for a controlled speed check; never transfers into air spin. */
   pivot?: number;
   /** 0..1 hand-to-board grab. From tracked hand reaching the board edge. */
@@ -61,6 +63,8 @@ export function copyInput(src: RiderInputState, dst: RiderInputState): RiderInpu
   dst.windup = src.windup;
   if (src.flip === undefined) delete dst.flip;
   else dst.flip = src.flip;
+  if (src.spin === undefined) delete dst.spin;
+  else dst.spin = src.spin;
   if (src.pivot === undefined) delete dst.pivot;
   else dst.pivot = src.pivot;
   dst.grab = src.grab;

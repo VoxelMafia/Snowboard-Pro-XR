@@ -58,7 +58,7 @@ function rig(o: { log?: boolean; rock?: RockBody; pitch?: number; kicker?: boole
 }
 
 describe('logs', () => {
-  /** Ride at the log from `x` beside it; ollie with the trick stick at `wind`, then `slide` works the sticks on it. */
+  /** Ride at the log from `x` beside it; ollie with the left stick at `wind`, then `slide` works the sticks on it. */
   function log(x: number, wind: number | null, slide?: (r: ReturnType<typeof rig>, t: number, left: number) => void) {
     const r = rig({ log: true });
     r.physics.reset(x, 0, 0, -1, 10);
@@ -71,8 +71,8 @@ describe('logs', () => {
         slide?.(r, t, (r.st.rail.rail.length - r.st.rail.along) / r.st.rail.speed);
       } else if (t > 0) { if (r.st.airTime > 0.1) { r.axes.fill(0); r.press(PAD.A, false); } }
       else if (wind !== null) {
-        if (d > 10 && d < 18.5) { r.press(PAD.A, true); r.axes[2] = wind; }
-        else if (d >= 18.5) { r.press(PAD.A, false); if (r.st.airTime > 0.1) r.axes[2] = 0; }
+        if (d > 10 && d < 18.5) { r.press(PAD.A, true); r.axes[0] = wind; }
+        else if (d >= 18.5) { r.press(PAD.A, false); if (r.st.airTime > 0.1) r.axes[0] = 0; }
       }
     });
     return { name: r.tricks.last?.trick ?? '', all: r.lands, bails: r.bails, slid: t };
@@ -88,20 +88,20 @@ describe('logs', () => {
   });
 
   it('a flick turns the board across, the left stick puts the weight on an end', () => {
-    expect(log(0, null, (r, t) => { r.axes[2] = t > 0.1 && t < 0.25 ? -1 : 0; }).name).toBe('50-50 to Boardslide rail');
+    expect(log(0, null, (r, t) => { r.axes[0] = t > 0.1 && t < 0.25 ? -1 : 0; }).name).toBe('50-50 to Boardslide rail');
     expect(log(0, null, (r, t) => { r.axes[1] = t > 0.1 && t < 0.8 ? -1 : 0; }).name).toBe('50-50 to Nosepress rail');
     expect(log(0, null, (r, t) => { r.axes[1] = t > 0.1 && t < 0.8 ? 1 : 0; }).name).toBe('50-50 to Tailpress rail');
   });
 
   it('which end goes over the log decides boardslide or lipslide', () => {
-    const names = [-0.6, 0.6].map((x) => log(x, -0.6).name);
+    const names = [-0.6, 0.6].map((x) => log(x, -0.75).name);
     expect(names[0]).toContain('Lipslide');
     expect(names[1]).toContain('Boardslide');
   });
 
   it('wound up in the crouch at the end, the board spins off a slide: 270 out', () => {
     const r = log(0, null, (g, t, left) => {
-      g.axes[2] = (t > 0.1 && t < 0.25) || left < 0.45 ? -1 : 0;
+      g.axes[0] = (t > 0.1 && t < 0.25) || left < 0.45 ? -1 : 0;
       g.press(PAD.A, left < 0.45);
     });
     expect(r.name).toMatch(/Boardslide rail BS (270|450) out/);
@@ -167,25 +167,27 @@ describe('landings', () => {
 });
 
 describe('corks', () => {
-  function cork(flips: number, grab: boolean) {
+  /** `two`: spin on the left stick and flip on the right, else both on the right stick's diagonal. */
+  function cork(flips: number, grab: boolean, two = true) {
     const r = rig({ kicker: true });
     r.physics.reset(0, -20, 0, -1, 13);
     let round = NaN;
     r.ride(6, () => {
       if (r.lands.length) { r.press(PAD.A, false); return; }
       if (-r.st.position.z < 30) return;
-      if (Number.isNaN(round)) { r.press(PAD.A, true); r.axes[2] = -0.7; r.axes[3] = 0.7; }
+      if (Number.isNaN(round)) { r.press(PAD.A, true); r.axes[0] = two ? -1 : 0; r.axes[2] = two ? 0 : -0.7; r.axes[3] = two ? 1 : 0.7; }
       r.press(PAD.X, grab && r.st.airTime > 0.2 && Number.isNaN(round));
-      if (r.st.flipAngle > flips * 2 * Math.PI - 0.4 && Number.isNaN(round)) { round = r.st.airTime; r.axes[2] = r.axes[3] = 0; r.press(PAD.A, false); }
+      if (r.st.flipAngle > flips * 2 * Math.PI - 0.4 && Number.isNaN(round)) { round = r.st.airTime; r.axes.fill(0); r.press(PAD.A, false); }
     });
     return { round, land: r.lands[0]!, name: r.tricks.last?.trick ?? '' };
   }
-  it('stick on the diagonal, wound up in the crouch: a double is round well inside two seconds, a triple in about two', () => {
+  it('left stick sideways and right stick back, wound up in the crouch: a double is round well inside two seconds, a triple in about two', () => {
     const two = cork(2, false), three = cork(3, false);
     expect(two.round).toBeLessThan(1.7);
     expect(three.round).toBeLessThan(2.3);
     expect(two.name).toMatch(/BS Double Cork (900|1080)/);
     expect(three.name).toMatch(/BS Triple Cork (1260|1440)/);
+    expect(cork(2, false, false).name).toMatch(/BS Double Cork (900|1080)/);
   });
   it('a grab folds the rider up and keeps the flip going', () => {
     const r = cork(2, true);
@@ -194,15 +196,41 @@ describe('corks', () => {
   });
 });
 
+describe('spins', () => {
+  it('pushed sideways in the air the left stick spins the board, wound up or not, and the board rides off straight', () => {
+    for (const dir of [-1, 1]) {
+      const r = rig({ kicker: true });
+      r.physics.reset(0, -20, 0, -1, 13);
+      r.ride(7, () => {
+        const a = r.st.airTime;
+        r.axes[0] = !r.lands.length && a > 0.2 && Math.abs(r.st.spinAngle) < 5.5 ? dir : 0;
+      });
+      expect(r.bails).toEqual([]);
+      expect(Math.round(r.lands[0]!.rotation / Math.PI)).toBe(-2 * dir);
+      expect(Math.abs(r.st.velocity.x)).toBeLessThan(1.5);
+    }
+  });
+  it('a spin still held at the landing does not throw the board into a turn', () => {
+    const r = rig({ kicker: true });
+    r.physics.reset(0, -20, 0, -1, 13);
+    r.ride(7, () => {
+      const land = r.lands[0];
+      if (!land) r.axes[0] = r.st.airTime > 0.2 && Math.abs(r.st.spinAngle) < 5.5 ? 1 : r.st.velocity.y < -8 ? 1 : 0;
+      else { r.axes[0] = 1; if (r.st.grounded && r.physics.speed > 1 && r.input.edge !== 0) expect(r.bails).toEqual([]); }
+    });
+    expect(r.lands.length).toBeGreaterThan(0);
+  });
+});
+
 describe('grab names', () => {
-  /** Grab in a big air with the left stick at (x, y) for a regular rider; spin = trick stick. */
+  /** Grab in a big air with the right stick at (x, y) for a regular rider; spin = left stick. */
   function grab(x: number, y: number, spin = 0) {
     const r = rig({ kicker: true });
     r.physics.reset(0, -20, 0, -1, 13);
     let kind = '';
     r.ride(4, () => {
-      if (spin && -r.st.position.z > 30) { r.press(PAD.A, r.st.grounded); r.axes[2] = spin; }
-      if (r.st.airTime > 0.25) { r.press(PAD.X, true); r.axes[0] = x; r.axes[1] = y; }
+      if (spin && -r.st.position.z > 30) { r.press(PAD.A, r.st.grounded); r.axes[0] = spin; }
+      if (r.st.airTime > 0.25) { r.press(PAD.X, true); r.axes[2] = x; r.axes[3] = y; }
       if (r.st.airTime > 0.8) kind ||= r.st.grabKind;
     });
     return kind;
