@@ -933,9 +933,10 @@ const slopeWorld = {
   ground: terrain,
   zoneAt: (a: number, l: number) => freeZoneOf(features, Math.floor(a / features.sectionLength), features.bandOf(l)),
 };
-zoneRisk = new ZoneRisk(slopeWorld, (b) => features.isFreeride(b));
+// No markers on the mountain in play (?flags=1 shows the debug flag poles).
+zoneRisk = new ZoneRisk(slopeWorld, (b) => features.isFreeride(b), params.get('flags') === '1');
 zoneRisk.setDay(makeSnowpack(seed, avyDay));
-scene.add(zoneRisk.mesh);
+if (zoneRisk.mesh) scene.add(zoneRisk.mesh);
 const avyFx = new AvalancheFx(slopeWorld, quality.name === 'desktop' ? FX_DESKTOP : FX_QUEST);
 avyFx.attachVeil(camera);
 const avyEye = new THREE.Vector3();
@@ -982,7 +983,8 @@ function updateSlide(dt: number): void {
       if (at < Infinity) slide.armAt(line, zoneRisk.snowpack, at);
     }
   }
-  if (zoneRisk && (avalanche || forceSlide)) zoneRisk.update(riderS, riderL, origin);
+  if (zoneRisk?.mesh && (avalanche || forceSlide)) zoneRisk.update(riderS, riderL, origin);
+  else if (zoneRisk && flow.state === 'run' && avalanche && !briefing && !forceSlide) zoneRisk.prefetch(riderS, riderL);
   slideFlowWas = flow.state;
   if (slide.phase === 'none') { avyFx.update(dt, slide, origin, camera.getWorldPosition(avyEye)); return; }
   let effort = 0;

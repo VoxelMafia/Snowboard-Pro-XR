@@ -5,10 +5,10 @@ import { lineAt, type Line } from './LineChoice';
 import type { Snowpack } from './Snowpack';
 
 /**
- * Avalanche risk shown on the mountain itself, no briefing and no text: every freeride zone (one
+ * Avalanche risk per zone, no briefing, no text and no markers in play: every freeride zone (one
  * 260 m section of one 200 m band) gets a 4-level rating from the day's snowpack and the slope's
- * own shape (SlopeHazard), and coloured flag poles at its entry, across the band, in the European
- * danger colours. Read at speed in the headset and on the screen alike: one instanced draw.
+ * own shape (SlopeHazard). The rating is felt, not shown: it drives where slabs go. With ?flags=1
+ * (debug) coloured flag poles mark each zone's entry in the European danger colours.
  *
  * Releases come from where the rider actually is: entering a zone rolls the chance from the zone's
  * level and the slope under the board (steep, loaded, convex), seeded so the same day and line ride
@@ -80,7 +80,8 @@ const POLES_PER_ZONE = 6;
 const MAX_ZONES = (AHEAD + BEHIND + 1) * (2 * SIDE + 1);
 
 export class ZoneRisk {
-  readonly mesh: THREE.InstancedMesh;
+  /** The flag poles: only built with ?flags=1 (debug); in play the ratings stay invisible. */
+  readonly mesh: THREE.InstancedMesh | null;
   private readonly cache = new Map<number, RiskLevel>();
   private readonly raw = new Map<number, number>();
   private sp: Snowpack | null = null;
@@ -94,10 +95,21 @@ export class ZoneRisk {
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly gs = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'powder' as const };
 
-  constructor(private readonly world: SlopeWorld, private readonly freeride: (b: number) => boolean) {
-    this.mesh = new THREE.InstancedMesh(poleGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true }), MAX_ZONES * POLES_PER_ZONE);
-    this.mesh.count = 0;
-    this.mesh.frustumCulled = false;
+  constructor(private readonly world: SlopeWorld, private readonly freeride: (b: number) => boolean, flags = false) {
+    this.mesh = flags ? new THREE.InstancedMesh(poleGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true }), MAX_ZONES * POLES_PER_ZONE) : null;
+    if (this.mesh) { this.mesh.count = 0; this.mesh.frustumCulled = false; }
+  }
+
+  /**
+   * Without flags: rate the zone ahead a little at a time (one line survey per call at most) so
+   * riding into it never stalls a frame. Nothing to do once it is rated.
+   */
+  prefetch(s: number, l: number): void {
+    if (!this.sp) return;
+    const k = Math.floor(s / SECTION) + 1, b = Math.round(l / BAND_W);
+    if (!this.freeride(b) || this.cache.has(k * 4096 + (b + 2048))) return;
+    for (const kk of [k - 1, k, k + 1]) if (!this.raw.has(kk * 4096 + (b + 2048))) { this.rawScore(kk, b); return; }
+    this.level(k, b);
   }
 
   /** Today's snowpack (a new day re-rates every zone). */
@@ -145,6 +157,7 @@ export class ZoneRisk {
    * zones are rated this frame (each survey samples the ground a few hundred times).
    */
   update(s: number, l: number, origin: THREE.Vector3, budget = 2): void {
+    if (!this.mesh) return;
     if (!this.sp) { this.mesh.count = 0; return; }
     const k0 = Math.floor(s / SECTION), b0 = Math.round(l / BAND_W);
     let n = 0;

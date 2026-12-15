@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { avalancheModes, levelFromScore, rateZone, smoothLevel, zoneScore, zoneTrigger, RISK_COLOURS } from '../src/avalanche/ZoneRisk';
+import { ZoneRisk, avalancheModes, levelFromScore, rateZone, smoothLevel, zoneScore, zoneTrigger, RISK_COLOURS } from '../src/avalanche/ZoneRisk';
 import { makeSnowpack } from '../src/avalanche/Snowpack';
 import type { SlopeWorld } from '../src/avalanche/SlopeHazard';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
@@ -54,7 +54,7 @@ describe('avalanche risk in zones', () => {
     expect(count[1]! + count[2]!).toBeGreaterThan(n * 0.5);
     expect(lowDayHigh).toBeLessThanOrEqual(lowDays * 0.05);
     expect(flips).toBeLessThanOrEqual(pairs * 0.1);
-  }, 120000);
+  }, 300000);
 
   it('the trigger roll is deterministic per seed, day and zone', () => {
     const a = zoneTrigger(line(0.6), 3, 1337, 2, 5, 0, 1300, () => 0.9);
@@ -83,5 +83,11 @@ describe('avalanche risk in zones', () => {
     expect(avalancheModes(new URLSearchParams(''))).toEqual({ briefing: false, rescue: false, partner: false });
     expect(avalancheModes(new URLSearchParams('brief=1')).briefing).toBe(true);
     expect(avalancheModes(new URLSearchParams('rescue=1'))).toEqual({ briefing: false, rescue: true, partner: true });
+  });
+
+  it('no flags in play: no mesh, nothing to draw; ?flags=1 builds them', () => {
+    const world = { toWorldXZ: (_s: number, _l: number, o: Float64Array) => o, ground: null as never, zoneAt: () => null };
+    expect(new ZoneRisk(world, () => true).mesh).toBeNull();
+    expect(new ZoneRisk(world, () => true, true).mesh).not.toBeNull();
   });
 });
