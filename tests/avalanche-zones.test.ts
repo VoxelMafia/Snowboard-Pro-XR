@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { avalancheModes, levelOf, zoneTrigger, RISK_COLOURS } from '../src/avalanche/ZoneRisk';
+import { avalancheModes, levelFromScore, rateZone, smoothLevel, zoneScore, zoneTrigger, RISK_COLOURS } from '../src/avalanche/ZoneRisk';
+import { makeSnowpack } from '../src/avalanche/Snowpack';
+import type { SlopeWorld } from '../src/avalanche/SlopeHazard';
+import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
+import { FeaturePlacer } from '../src/terrain/FeaturePlacer';
+import { freeZoneOf } from '../src/terrain/FreerideDesigner';
+import { SlopeSpline } from '../src/terrain/SlopeSpline';
 import type { Line } from '../src/avalanche/LineChoice';
 
 const line = (hazard: number): Line => ({
@@ -9,14 +15,46 @@ const line = (hazard: number): Line => ({
 });
 
 describe('avalanche risk in zones', () => {
-  it('levels rise with hazard and never exceed the day\'s danger', () => {
-    expect(levelOf(0.05, 4)).toBe(0);
-    expect(levelOf(0.2, 4)).toBe(1);
-    expect(levelOf(0.35, 4)).toBe(2);
-    expect(levelOf(0.8, 4)).toBe(3);
-    expect(levelOf(0.8, 2)).toBe(1);
+  it('the day sets the base, the terrain moves it', () => {
+    // Same terrain share of the day's base: a higher danger day rates higher.
+    expect(zoneScore(0.18 * 0.5, 1)).toBeLessThan(zoneScore(0.62 * 0.5, 3));
+    // Same day: steeper, loaded terrain rates higher.
+    expect(zoneScore(0.36 * 0.9, 2)).toBeGreaterThan(zoneScore(0.36 * 0.2, 2));
+    expect(levelFromScore(-1)).toBe(0);
+    expect(levelFromScore(9)).toBe(3);
+    expect(smoothLevel(0, 3, 0)).toBe(2);
     expect(RISK_COLOURS).toHaveLength(4);
   });
+
+  it('over the first 10 km: all four levels, moderate and considerable most common, high rare on low days, no wild flips', () => {
+    const count = [0, 0, 0, 0];
+    let lowDays = 0, lowDayHigh = 0, flips = 0, pairs = 0;
+    for (const seed of [1337, 4242, 7]) {
+      const spline = new SlopeSpline({ seed }), fp = new FeaturePlacer(seed);
+      const terrain = new ChunkGenerator(spline, { seed, decorate: fp.decorate, surfaceAt: (s, l) => fp.surfaceAt(s, l) });
+      const world: SlopeWorld = { toWorldXZ: (s, l, o) => spline.toWorldXZ(s, l, o), ground: terrain, zoneAt: (s, l) => freeZoneOf(fp, Math.floor(s / fp.sectionLength), fp.bandOf(l)) };
+      for (const day of [0, 3, 6]) {
+        const sp = makeSnowpack(seed, day);
+        for (const b of [-1, 0, 1]) {
+          const raw = Array.from({ length: 40 }, (_, k) => rateZone(world, sp, k, b));
+          let was = -1;
+          for (let k = 1; k < 39; k++) {
+            const lv = smoothLevel(raw[k - 1]!, raw[k]!, raw[k + 1]!);
+            count[lv]!++;
+            if (sp.danger === 1) { lowDays++; if (lv === 3) lowDayHigh++; }
+            if (was >= 0) { pairs++; if (Math.abs(lv - was) >= 2) flips++; }
+            was = lv;
+          }
+        }
+      }
+    }
+    const n = count.reduce((a, c) => a + c, 0);
+    console.log('zone spread low/moderate/considerable/high', count.map((c) => `${Math.round((100 * c) / n)}%`).join(' '), `flips ${flips}/${pairs}`, `high on danger-1 days ${lowDayHigh}/${lowDays}`);
+    for (const c of count) expect(c).toBeGreaterThan(0);
+    expect(count[1]! + count[2]!).toBeGreaterThan(n * 0.5);
+    expect(lowDayHigh).toBeLessThanOrEqual(lowDays * 0.05);
+    expect(flips).toBeLessThanOrEqual(pairs * 0.1);
+  }, 120000);
 
   it('the trigger roll is deterministic per seed, day and zone', () => {
     const a = zoneTrigger(line(0.6), 3, 1337, 2, 5, 0, 1300, () => 0.9);

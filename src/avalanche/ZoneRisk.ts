@@ -23,17 +23,40 @@ export const RISK_COLOURS: readonly number[] = [0x5fd94a, 0xffe617, 0xff8c00, 0x
 export const SECTION = 260;
 export const BAND_W = 200;
 
-/** Hazard score (0..1, SlopeHazard) to a level, never above the day's danger. */
-export function levelOf(hazard: number, danger: number): RiskLevel {
-  const l = hazard < 0.12 ? 0 : hazard < 0.26 ? 1 : hazard < 0.45 ? 2 : 3;
-  return Math.min(l, Math.max(0, Math.min(3, danger - 1))) as RiskLevel;
+/** SlopeHazard's base likelihood per danger level (to split the day from the terrain). */
+const DANGER_BASE = [0, 0.18, 0.36, 0.62, 0.85, 1];
+/** Where each bulletin level puts a typical slope on the 0..3 zone scale (very high days read as high). */
+const DAY_BASE = [0, 0.8, 1.2, 1.9, 2.4, 2.7];
+/**
+ * The typical slope's terrain share per danger level (median over the first 10 km, measured on
+ * several worlds): a zone steeper / more loaded than that rates above the day's base, flatter below.
+ */
+const DAY_MEDIAN = [0, 0.55, 0.22, 0.6, 0.8, 0.69];
+
+/**
+ * A zone's score on the 0..3 scale: the day's danger sets the base, the terrain moves it (steep,
+ * loaded, convex, trapped slopes up a level or two; low-angle, unloaded ones down), the way a
+ * bulletin's level reads on real slopes. `hazard` is the zone's worst SlopeHazard score.
+ */
+export function zoneScore(hazard: number, danger: number): number {
+  const terrain = hazard / DANGER_BASE[danger]!;
+  return DAY_BASE[danger]! + 3 * (terrain - DAY_MEDIAN[danger]!);
 }
 
-/** A zone's rating: the worst of three lines surveyed down it (left, middle, right of the band). */
-export function rateZone(world: SlopeWorld, sp: Snowpack, k: number, b: number): RiskLevel {
+export function levelFromScore(score: number): RiskLevel {
+  return Math.max(0, Math.min(3, Math.round(score))) as RiskLevel;
+}
+
+/** A zone's raw score: the worst of three lines surveyed down it (left, middle, right of the band). */
+export function rateZone(world: SlopeWorld, sp: Snowpack, k: number, b: number): number {
   let worst = 0;
   for (const off of [-60, 0, 60]) worst = Math.max(worst, rateSlope(sp, surveySlope(world, k * SECTION + 20, b * BAND_W + off, 200)).hazard);
-  return levelOf(worst, sp.danger);
+  return zoneScore(worst, sp.danger);
+}
+
+/** Smoothed with the zones above and below, so the flags don't flip wildly from one zone to the next. */
+export function smoothLevel(prev: number, own: number, next: number): RiskLevel {
+  return levelFromScore(0.5 * own + 0.25 * (prev + next));
 }
 
 /** Share of the slope's trigger chance a zone of each level passes on per entry. */
@@ -59,6 +82,7 @@ const MAX_ZONES = (AHEAD + BEHIND + 1) * (2 * SIDE + 1);
 export class ZoneRisk {
   readonly mesh: THREE.InstancedMesh;
   private readonly cache = new Map<number, RiskLevel>();
+  private readonly raw = new Map<number, number>();
   private sp: Snowpack | null = null;
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -81,6 +105,7 @@ export class ZoneRisk {
     if (this.sp && this.sp.day === sp.day && this.sp.danger === sp.danger) return;
     this.sp = sp;
     this.cache.clear();
+    this.raw.clear();
   }
 
   get snowpack(): Snowpack | null {
@@ -92,9 +117,20 @@ export class ZoneRisk {
     const key = k * 4096 + (b + 2048);
     let v = this.cache.get(key);
     if (v === undefined) {
-      v = this.sp ? rateZone(this.world, this.sp, k, b) : 0;
+      v = this.sp ? smoothLevel(this.rawScore(k - 1, b), this.rawScore(k, b), this.rawScore(k + 1, b)) : 0;
       this.cache.set(key, v);
       if (this.cache.size > 400) this.cache.delete(this.cache.keys().next().value!);
+    }
+    return v;
+  }
+
+  private rawScore(k: number, b: number): number {
+    const key = k * 4096 + (b + 2048);
+    let v = this.raw.get(key);
+    if (v === undefined) {
+      v = rateZone(this.world, this.sp!, Math.max(0, k), b);
+      this.raw.set(key, v);
+      if (this.raw.size > 600) this.raw.delete(this.raw.keys().next().value!);
     }
     return v;
   }
