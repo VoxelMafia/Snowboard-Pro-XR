@@ -51,6 +51,14 @@ export interface GameEvents {
   whumpf: { strength: number };
   /** Avalanche: the slab broke loose above the rider. */
   slabRelease: { width: number };
+  /** Rescue: the beacon beeped; `distance` (m) on its display, so the beep rate can rise as you close in. */
+  beaconBeep: { distance: number };
+  /** Rescue: the probe struck the buried partner (soft, giving); `depth` m. */
+  probeStrike: { depth: number };
+  /** Rescue: one shovel load moved; `effort` 0..1. */
+  shovelDig: { effort: number };
+  /** Rescue: the airway is clear (or too late); `minutes` on the game clock. */
+  partnerFound: { outcome: 'saved' | 'injured' | 'lost'; minutes: number };
 }
 
 type Handler<T> = (payload: T) => void;
