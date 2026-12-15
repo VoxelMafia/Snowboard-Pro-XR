@@ -5,6 +5,7 @@ import type { RiderInputState } from './Biomechanics';
 import type { Rail, RailProvider } from './Rails';
 import { Effort } from './Effort';
 import { Ragdoll } from './Ragdoll';
+import { railTrickName, type RailPose } from './RailTricks';
 import { RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
 
@@ -131,6 +132,16 @@ export interface PhysicsConfig {
    * back to the snow (fading out over a real drop, 2 to 5 m up). Their own ollie, a grab, a spin or a flip floats as always (1 = no difference).
    */
   airHold: number;
+  /**
+   * Strength of the legs, m/s^2: the deceleration they hold while bending. Open legs that start to
+   * bend as the snow arrives work over their whole travel, and deep snow gives way under the board,
+   * so the same drop lands softer. Adds to what `stompImpact` takes by itself (0 = off).
+   */
+  legWork: number;
+  /** Gentle help onto rails and logs, metres: how far beside one the board still finds it and is eased onto its line (0 = only what it really touches). */
+  railAssist: number;
+  /** Speed square into a rock face that the rider still rides out, m/s; harder is a crash. */
+  rockImpact: number;
 }
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -187,6 +198,9 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   glue: 0,
   soak: 0,
   airHold: 1,
+  legWork: 0,
+  railAssist: 0,
+  rockImpact: 6,
 };
 
 /**
@@ -240,6 +254,11 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   glue: 3,
   soak: 1.2,
   airHold: 2,
+  // A physical rider with a little help: knees bent into the landing soak it up, a log ahead draws the board
+  // onto its line, and rock is there to be tapped and slid, not to end the run at a touch.
+  legWork: 75,
+  railAssist: 0.35,
+  rockImpact: 8,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -259,7 +278,12 @@ export interface ObstacleProvider {
   hitObstacle(x: number, z: number, radius: number): boolean;
   /** What a disc at (x, z) touches, given the rider's height y (so flying over a rock or a low tree clears it). */
   obstacleAt?(x: number, z: number, radius: number, y?: number): 'tree' | 'rock' | 'obstacle' | null;
+  /** The rock behind obstacleAt's last 'rock'. With it rocks are solid bodies to ride over, not a wall. */
+  readonly touchedRock?: RockBody;
 }
+
+/** A rock as the board meets it: a dome of `radius` round (x, z) that tops out at height `top` (world). */
+export interface RockBody { x: number; z: number; radius: number; top: number }
 
 export interface RailContact {
   rail: Rail;
@@ -272,6 +296,19 @@ export interface RailContact {
   lean: number;
   leanRate: number;
   entryAlong: number;
+  /** Board turned from the rail's direction, rad (+ = left), and the quarter turn it is settling into. */
+  yaw: number;
+  yawTo: number;
+  /** Where the rail touches the board, metres from its centre (+ = toward the nose). */
+  touch: number;
+  /** Still easing onto the line: offset to the side (+ = right of the rail) and above it, metres. */
+  side: number;
+  above: number;
+  /** See RailPose. */
+  leadOver: boolean;
+  crossed: boolean;
+  /** What the board is doing on it now ("Lipslide"). */
+  trick: string;
 }
 
 export interface BoardState {
@@ -335,6 +372,28 @@ export class SnowboardPhysics {
   lastPump = 0;
   /** Current spin rate (rad/s). */
   spinRate = 0;
+  /** Flip angular momentum per unit inertia at full extension (rad/s, + = backflip), and what the crouch has stored of it. */
+  private flipMomentum = 0;
+  private groundFlip = 0;
+  /** Knees bending for the landing: seconds that still counts, how bent they were when it began, how far they have gone. */
+  private bendTime = 0;
+  private bendFrom = 0;
+  private bendNow = 0;
+  /** Where the board left the snow (which side of a log the rider came from). */
+  private readonly takeoffPos = new Vector3();
+  /** Board still swinging back from across a rail to the line of travel, rad. */
+  private squareLeft = 0;
+  private swivelReady = false;
+  private trickTime = 0;
+  private leftRail = -1;
+  /** The rail being lined up with, and the side the rider came at it from, before any help. */
+  private easeRail = -1;
+  private easeSide = 0;
+  private leftRailTime = 0;
+  private rockRest = 0;
+  private readonly railPose: RailPose = { across: false, touch: 0, leadOver: true, crossed: true };
+  private readonly evRock: GameEvents['rockTouch'] = { strength: 0, speed: 0, time: 0 };
+  private readonly evRailTrick: GameEvents['railTrick'] = { trick: '', time: 0 };
   /** How much of the rider's own turn (RiderInputState.turn) the board has followed this air. */
   private turnDone = 0;
   /** 0..1 how close the rider is to catching an edge (for wobble animation, rumble, sound). */
@@ -472,6 +531,9 @@ export class SnowboardPhysics {
     this.sliding = this.butter = 0;
     this.skidding = false;
     this.yawBoard = this.yawTravel = 0;
+    this.flipMomentum = this.groundFlip = this.squareLeft = this.turnDone = 0;
+    this.bendTime = this.bendFrom = this.bendNow = 0;
+    this.leftRailTime = this.rockRest = 0;
   }
 
   /** Back on the board after a fall, rolling: the run (its clock and the work done) goes on. */
@@ -561,6 +623,7 @@ export class SnowboardPhysics {
   /** Floating-origin support: shift everything by -offset (terrain must rebase by the same offset). */
   rebase(offset: Vector3): void {
     this.state.position.sub(offset);
+    this.takeoffPos.sub(offset);
     if (this.crash.active) this.ragdoll.rebase(offset);
   }
 
@@ -570,6 +633,8 @@ export class SnowboardPhysics {
     s.time += dt;
     if (this.jolt > 0) this.jolt = Math.max(0, this.jolt - dt);
     if (this.stumbleCooldown > 0) this.stumbleCooldown -= dt;
+    if (this.leftRailTime > 0) this.leftRailTime -= dt;
+    if (this.rockRest > 0) this.rockRest -= dt;
     if (s.crashed) { this.stepCrash(dt); return; }
 
     // Edge angle slews toward rider intent.
@@ -594,14 +659,15 @@ export class SnowboardPhysics {
     else if (s.grounded) this.stepGround(input, dt);
     else this.stepAir(input, dt);
 
-    if (!s.crashed && !s.rail) this.tryRailLock();
+    if (!s.crashed && !s.rail) this.tryRailLock(input, dt);
     // Trees: a trunk at board/body height ends the run (skipped while flying well above the snow).
     if (!s.crashed && !s.rail && this.obstacles && (s.grounded || s.position.y - this.gs.height < 4)) {
       // Height-aware where the provider supports it: you can fly over a boulder or a small tree,
       // and the bail names what was actually hit (tree, rock or resort furniture).
       const o = this.obstacles, px = s.position.x, pz = s.position.z, py = s.position.y;
       const graze = o.obstacleAt ? o.obstacleAt(px, pz, 0.3, py) : o.hitObstacle(px, pz, 0.3) ? 'tree' : null;
-      if (graze) {
+      if (graze === 'rock' && o.touchedRock) this.touchRock(o.touchedRock, input, dt);
+      else if (graze) {
         // Square into the trunk ends the run; clipping it with a shoulder is a stumble to ride out.
         const square = o.obstacleAt ? o.obstacleAt(px, pz, 0.1, py) : o.hitObstacle(px, pz, 0.1) ? 'tree' : null;
         if (square) {
@@ -642,6 +708,7 @@ export class SnowboardPhysics {
     this.lastGroundNormal.copy(n);
     // Only wind-up held while on the snow loads a spin (in-air squaring input must not carry over).
     this.groundWindup = input.windup;
+    this.groundFlip = input.flip ?? 0;
 
     this.projectOnPlane(s.forward, n).normalize();
     this.toe.crossVectors(s.forward, n).normalize();
@@ -1001,6 +1068,11 @@ export class SnowboardPhysics {
     // carries a little of it (a speed-check pivot shouldn't launch an accidental 180); popping
     // (here or in coyote time) commits the full spin.
     s.spinMomentum = this.groundWindup * this.cfg.maxSpinRate * (fromLip ? 0.3 : 1);
+    this.flipMomentum = this.groundFlip * this.cfg.flipRate * (fromLip ? 0.3 : 1);
+    this.squareLeft = 0;
+    this.turnDone = 0;
+    this.bendTime = this.bendNow = 0;
+    this.takeoffPos.copy(s.position);
     this.takeoffForward.copy(s.forward);
     this.evTake.time = s.time;
     this.evTake.fromLip = fromLip;
@@ -1024,6 +1096,8 @@ export class SnowboardPhysics {
       if (!input.autoPop) this.ownAir = true;
       const w = input.windup !== 0 ? input.windup : this.groundWindup;
       if (Math.abs(w * c.maxSpinRate) > Math.abs(s.spinMomentum)) s.spinMomentum = w * c.maxSpinRate;
+      const f = input.flip || this.groundFlip;
+      if (Math.abs(f * c.flipRate) > Math.abs(this.flipMomentum)) this.flipMomentum = f * c.flipRate;
     }
 
     // A rider tracked in a room turns for real: the board follows that turn one to one (the input
@@ -1031,7 +1105,6 @@ export class SnowboardPhysics {
     const bodyTurn = input.turn;
     let bodyStep = 0;
     if (bodyTurn !== undefined) {
-      if (s.airTime <= dt * 1.01) this.turnDone = 0;
       const lim = c.maxSpinRate * 3 * dt;
       bodyStep = Math.max(-lim, Math.min(lim, bodyTurn - this.turnDone));
       this.turnDone += bodyStep;
@@ -1062,8 +1135,15 @@ export class SnowboardPhysics {
       }
     }
 
+    // Off a rail with the board across it: it swings back onto the line of travel.
+    if (this.squareLeft !== 0) {
+      const a = Math.sign(this.squareLeft) * Math.min(Math.abs(this.squareLeft), 7 * dt);
+      s.forward.applyAxisAngle(this.up, a);
+      this.squareLeft -= a;
+    }
+
     // Spin: conserved angular momentum; tucking lowers inertia and speeds the rotation.
-    const inertia = 1 - c.tuckInertiaDrop * Math.max(0, Math.min(1, input.compression));
+    const inertia = this.inertia(input);
     this.spinRate = bodyTurn !== undefined && dt > 0 ? bodyStep / dt : s.spinMomentum / inertia;
     // Plus a little in-air yaw correction from upper-body counter-rotation (to square up landings).
     const yaw = bodyTurn !== undefined ? 0 : this.spinRate + input.windup * c.airYawControl;
@@ -1073,12 +1153,13 @@ export class SnowboardPhysics {
     }
     if (input.grab > 0.5) {
       s.grabTime += dt;
-      s.grabKind = SnowboardPhysics.grabKindFor(input, s.switchStance);
+      s.grabKind = SnowboardPhysics.grabKindFor(input, s.switchStance, Math.abs(this.spinRate) > 4);
       this.grabTimes.set(s.grabKind, (this.grabTimes.get(s.grabKind) ?? 0) + dt);
       if (s.grabTime > 0.15) this.grabTweak = Math.max(this.grabTweak, Math.abs(input.edge), Math.abs(input.foreAft), Math.abs(input.windup));
     } else s.grabKind = '';
     this.stepFlip(input, dt);
     this.landingAssist(input, dt);
+    this.readyLegs(input, dt);
     this.body.update(input, dt, false, 0, 1, 0, c.gravity);
     this.wobble = this.body.tipping;
 
@@ -1140,40 +1221,70 @@ export class SnowboardPhysics {
   /**
    * Which grab the hands are on, from where the rider leans while grabbing (body: where the hips
    * and shoulders go as the hand reaches; keys/stick: direction held with grab).
-   *   centre: Indy         toe lean: Mute      heel lean: Method
-   *   heel + twist back: Melon    toe + twist: Roast beef
+   *   centre: Indy         toe lean: Mute      heel lean: Melon
+   *   heel lean all the way, not spinning: Method (the melon pulled up behind the back)
+   *   toe + twist: Roast beef
    *   nose lean: Nose grab, + toe: Japan, + heel: Crail
    *   tail lean: Tail grab, + heel: Stalefish
    */
-  static grabKindFor(input: RiderInputState, switchStance = false): GrabKind {
+  static grabKindFor(input: RiderInputState, switchStance = false, spinning = false): GrabKind {
     const fa = switchStance ? -input.foreAft : input.foreAft;
     const toe = input.edge > 0.35, heel = input.edge < -0.35;
     if (fa > 0.5) return toe ? 'Japan' : heel ? 'Crail' : 'Nose grab';
     if (fa < -0.5) return heel ? 'Stalefish' : 'Tail grab';
-    if (heel) return input.windup < -0.4 ? 'Melon' : 'Method';
+    if (heel) return spinning || input.edge > -0.75 ? 'Melon' : 'Method';
     if (toe) return input.windup > 0.4 ? 'Roast beef' : 'Mute';
     return 'Indy';
   }
 
+  /** Moment of inertia against the open body: knees pulled up, or folded over a grab, the rider is small and turns faster. */
+  private inertia(input: RiderInputState): number {
+    const tuck = Math.max(0, Math.min(1, Math.max(input.compression, input.grab > 0.5 ? 0.8 : 0)));
+    return 1 - this.cfg.tuckInertiaDrop * tuck;
+  }
+
+  /** Legs opened for the snow and bent as it arrives: remembered for the landing. Knees already pulled up have little travel left to give. */
+  private readyLegs(input: RiderInputState, dt: number): void {
+    const k = Math.max(0, Math.min(1, input.compression));
+    const rate = (k - this.prevCompression) / dt;
+    this.bendTime = Math.max(0, this.bendTime - dt);
+    if (rate > 0.8) {
+      if (this.bendTime <= 0) this.bendFrom = this.prevCompression;
+      this.bendNow = k - this.bendFrom;
+      this.bendTime = 0.35;
+    } else if (rate < -0.8) this.bendTime = 0;
+  }
+
+  /** Impact (m/s) that still stomps here: the standing legs, plus the work of knees bending into it and of the snow giving way. */
+  private stompLimit(): number {
+    const c = this.cfg;
+    const legs = this.bendTime > 0 && this.bendNow > 0.1 ? (1 - this.bendFrom) * (this.body.cfg.legTravel + 0.1) : 0;
+    const snow = this.gs.surface === 'powder' ? Math.min(0.5, (this.gs.depth ?? 0) * 0.6) : 0;
+    return Math.sqrt(c.stompImpact * c.stompImpact + 2 * c.legWork * (legs + snow));
+  }
+
   /**
-   * Arcade flips: leaning back (or forward) in the air rotates the board end over end, faster when
-   * tucked. Release the lean to stop; near the snow the flip eases to the nearest upright.
-   * In VR this is throwing the hips back/forward over the feet; on a keyboard, S/W in the air.
+   * Flips are angular momentum like the spin: asked for by `flip` (stored in the crouch, kept going
+   * in the air) or by leaning back or forward along the board, faster when tucked or grabbing.
+   * Let go and the rider opens up, and the flip eases to the nearest upright.
+   * In VR this is the head thrown back or the hips over the feet; on a keyboard, S/W in the air.
    */
   private stepFlip(input: RiderInputState, dt: number): void {
     const s = this.state;
     const c = this.cfg;
-    if (s.airTime < 0.1) return;
-    // While grabbing, lean picks the grab instead of flipping.
-    const fa = input.grab > 0.5 ? 0 : input.foreAft;
-    if (Math.abs(fa) > c.flipDeadzone) {
-      const lean = (Math.abs(fa) - c.flipDeadzone) / (1 - c.flipDeadzone);
-      const tuck = 1 + 0.6 * Math.max(0, Math.min(1, input.compression));
-      s.flipAngle -= Math.sign(fa) * lean * c.flipRate * tuck * dt; // lean back (fa < 0) = backflip (+)
-    } else {
-      // No lean: settle toward the nearest whole rotation so a finished flip stays put.
-      const target = Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI;
-      const d = target - s.flipAngle;
+    if (s.airTime < 0.1 && this.flipMomentum === 0) return;
+    // Without a flip input of its own the lean flips (back = backflip, +), except while it picks the grab.
+    const own = input.flip !== undefined;
+    const ask = own ? input.flip! : input.grab > 0.5 ? 0 : -input.foreAft;
+    const dead = own ? 0.15 : c.flipDeadzone;
+    if (Math.abs(ask) > dead) {
+      const want = Math.sign(ask) * Math.min(1, (Math.abs(ask) - dead) / (1 - dead)) * c.flipRate;
+      this.flipMomentum += (want - this.flipMomentum) * Math.min(1, dt * 20);
+    } else if (own || input.grab <= 0.5) this.flipMomentum = 0;
+    if (this.flipMomentum !== 0) s.flipAngle += (this.flipMomentum / this.inertia(input)) * dt;
+    else {
+      // Opened up: settle to the nearest whole rotation so a finished flip stays put.
+      const d = Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI - s.flipAngle;
       s.flipAngle += Math.sign(d) * Math.min(Math.abs(d), c.flipRate * dt);
     }
   }
@@ -1242,9 +1353,10 @@ export class SnowboardPhysics {
       return;
     }
     const offCentre = Math.abs(weight) > 0.5;
-    e.grade = impact > c.stompImpact || misalign > c.stompMisalign + powderDepth * 8 * DEG || offCentre ? 'sketchy' : 'stomp';
+    const hard = impact > this.stompLimit();
+    e.grade = hard || misalign > c.stompMisalign + powderDepth * 8 * DEG || offCentre ? 'sketchy' : 'stomp';
     // Sketchy scrubs speed; landing on the tail alone squirts the board out ahead instead.
-    if (e.grade === 'sketchy' && !(offCentre && weight < 0 && impact <= c.stompImpact && misalign <= c.stompMisalign)) s.velocity.multiplyScalar(0.85);
+    if (e.grade === 'sketchy' && !(offCentre && weight < 0 && !hard && misalign <= c.stompMisalign)) s.velocity.multiplyScalar(0.85);
     this.body.land(impact, input.assist);
     if (misalign > c.bailMisalign && air >= 0.3) {
       s.velocity.multiplyScalar(0.8);
@@ -1266,66 +1378,124 @@ export class SnowboardPhysics {
   // Rails & boxes
   // ---------------------------------------------------------------------------------------------
 
-  private tryRailLock(): void {
+  private tryRailLock(input: RiderInputState, dt: number): void {
     if (!this.rails) return;
-    const s = this.state;
+    const s = this.state, help = this.cfg.railAssist;
     const list = this.rails.near(s.position.x, s.position.z);
     for (let i = 0; i < list.length; i++) {
       const r = list[i]!;
-      // Closest point on the rail top line.
-      this.tmp.subVectors(s.position, r.a);
-      const along = this.tmp.dot(r.dir);
-      if (along < 0.2 || along > r.length - 0.3) continue;
-      this.tmp2.copy(r.a).addScaledVector(r.dir, along);
-      const dy = s.position.y - this.tmp2.y;
-      if (dy < -0.45 || dy > 0.35) continue;
-      const dx = s.position.x - this.tmp2.x, dz = s.position.z - this.tmp2.z;
-      if (dx * dx + dz * dz > r.capture * r.capture) continue;
+      if (this.leftRailTime > 0 && r.id === this.leftRail) continue; // just left it
       // Must be travelling along the rail.
       const vh = Math.hypot(s.velocity.x, s.velocity.z);
       if (vh < 1) continue;
       const dirH = Math.hypot(r.dir.x, r.dir.z);
-      const cosTravel = (s.velocity.x * r.dir.x + s.velocity.z * r.dir.z) / (vh * dirH);
+      const dx = r.dir.x / dirH, dz = r.dir.z / dirH;
+      const cosTravel = (s.velocity.x * dx + s.velocity.z * dz) / vh;
       if (Math.abs(cosTravel) < Math.cos(40 * DEG)) continue;
-      this.lockRail(r, along, Math.sqrt(dx * dx + dz * dz) * Math.sign(dx * r.dir.z - dz * r.dir.x));
+      // How far along the rail, and how far beside its line (+ = right of it).
+      const px = s.position.x - r.a.x, pz = s.position.z - r.a.z;
+      const along = (px * dx + pz * dz) / dirH;
+      const side = -px * dz + pz * dx;
+      if (help > 0 && cosTravel > 0.9) this.easeToRail(r, along, side, dx, dz, vh, input, dt);
+      if (along < 0.2 || along > r.length - 0.3) continue;
+      // (In deep snow the board rides below the surface; it comes up onto the rail from the snow's level.)
+      const dy = s.position.y + (s.grounded ? this.sinkDistance : 0) - (r.a.y + r.dir.y * along);
+      if (dy < -0.45 || dy > 0.35) continue;
+      // The board reaches as far to the side as it lies across: its edges when straight, nose and tail when turned.
+      const across = Math.abs(-s.forward.x * dz + s.forward.z * dx);
+      if (Math.abs(side) > Math.max(r.capture, 0.6 * across) + help) continue;
+      this.lockRail(r, along, side, dx, dz);
       return;
     }
   }
 
-  private lockRail(r: Rail, along: number, offset: number): void {
+  /** Lined up with a rail just ahead, the rider drifts onto its line by themself, unless they steer. */
+  private easeToRail(r: Rail, along: number, side: number, dx: number, dz: number, vh: number, input: RiderInputState, dt: number): void {
     const s = this.state;
-    const style: RailStyle = Math.abs(s.forward.dot(r.dir)) > Math.cos(45 * DEG) ? 'fiftyFifty' : 'boardslide';
-    const contact: RailContact = this.railContact ?? {
-      rail: r, along: 0, speed: 0, style, lean: 0, leanRate: 0, entryAlong: 0,
+    if (this.easeRail !== r.id) { this.easeRail = r.id; this.easeSide = side; }
+    const ahead = -along;
+    if (ahead > Math.min(14, 2 + vh * 0.8) || along > r.length - 1 || s.position.y < r.a.y + r.dir.y * Math.max(0, along) - 1.5) return;
+    if (Math.abs(side) > 1.2 + this.cfg.railAssist || (s.grounded && Math.abs(input.edge) > 0.4)) return;
+    // Sideways speed that closes the gap in the time that is left, and how fast the rider may change it.
+    const t = Math.max(0.2, ahead / vh);
+    const vSide = -s.velocity.x * dz + s.velocity.z * dx;
+    const want = Math.max(-2.5, Math.min(2.5, -side / t));
+    const dv = Math.max(-8 * dt, Math.min(8 * dt, want - vSide));
+    s.velocity.x -= dz * dv;
+    s.velocity.z += dx * dv;
+    if (s.grounded) s.forward.applyAxisAngle(this.gs.normal, -dv / vh);
+  }
+
+  private lockRail(r: Rail, along: number, side: number, dx: number, dz: number): void {
+    const s = this.state;
+    const rc: RailContact = this.railContact ?? {
+      rail: r, along: 0, speed: 0, style: 'fiftyFifty', lean: 0, leanRate: 0, entryAlong: 0,
+      yaw: 0, yawTo: 0, touch: 0, side: 0, above: 0, leadOver: true, crossed: true, trick: '',
     };
-    contact.rail = r;
-    contact.along = along;
-    contact.entryAlong = along;
-    contact.speed = s.velocity.dot(r.dir);
-    contact.style = style;
+    this.railContact = rc;
+    rc.rail = r;
+    rc.along = rc.entryAlong = along;
+    rc.speed = s.velocity.dot(r.dir);
+    // How far the board is turned from the rail's direction (+ = left): it settles into the nearest quarter turn.
+    rc.yaw = Math.atan2(s.forward.x * dz - s.forward.z * dx, s.forward.x * dx + s.forward.z * dz);
+    // A spin still turning carries on a little.
+    rc.yawTo = Math.round((rc.yaw + this.spinRate * 0.1) / (Math.PI / 2)) * (Math.PI / 2);
+    const across = Math.abs(Math.sin(rc.yawTo)) > 0.5;
+    rc.style = across ? 'boardslide' : 'fiftyFifty';
     // Entering off-centre starts you leaning; the rider has to catch it.
-    contact.lean = Math.max(-0.3, Math.min(0.3, offset * 0.6));
-    contact.leanRate = 0;
-    this.railContact = contact;
-    this.groundWindup = 0;
-    s.rail = contact;
+    rc.lean = Math.max(-0.3, Math.min(0.3, side * 0.6));
+    rc.leanRate = 0;
+    // The side the rider came from decides which end went over: the one now pointing away from it.
+    const from = this.easeRail === r.id && Math.abs(this.easeSide) > 0.12 ? this.easeSide : s.grounded ? side : -(this.takeoffPos.x - r.a.x) * dz + (this.takeoffPos.z - r.a.z) * dx;
+    const leadRight = -Math.sin(rc.yaw) * (s.switchStance ? -1 : 1);
+    rc.leadOver = Math.abs(from) < 0.12 || leadRight * from < 0;
+    this.easeRail = -1;
+    rc.touch = across ? Math.max(-0.5, Math.min(0.5, side * Math.sin(rc.yaw))) : 0;
+    rc.crossed = Math.abs(rc.touch) < 0.3;
+    rc.side = side - rc.touch * Math.sin(rc.yaw);
+    rc.above = s.position.y - (r.a.y + r.dir.y * along);
+    rc.trick = this.railName(rc);
+    if (s.grounded) { this.turnDone = 0; s.spinAngle = 0; }
+    this.evRailLock.spinOn = s.spinAngle;
+    s.position.y += this.sinkDistance;
+    this.sink = 0;
+    this.groundWindup = this.groundFlip = 0;
+    this.trickTime = 0;
+    this.swivelReady = false;
+    s.rail = rc;
     s.grounded = false;
     s.airTime = 0;
-    s.spinMomentum = 0;
+    s.spinMomentum = this.flipMomentum = 0;
+    s.flipAngle = 0;
+    s.grabKind = '';
     this.spinRate = 0;
-    // Lock the board: along the rail (50-50) or across it (boardslide).
-    if (style === 'fiftyFifty') {
-      s.forward.copy(r.dir);
-      if (this.takeoffForward.dot(r.dir) < 0 && s.forward.dot(s.velocity) < 0) s.forward.negate();
-    } else {
-      s.forward.crossVectors(r.dir, this.up).normalize();
-    }
-    s.position.copy(r.a).addScaledVector(r.dir, along);
-    s.velocity.copy(r.dir).multiplyScalar(contact.speed);
+    this.placeOnRail(rc);
+    s.velocity.copy(r.dir).multiplyScalar(rc.speed);
     this.evRailLock.kind = r.kind;
-    this.evRailLock.style = style;
+    this.evRailLock.style = rc.style;
+    this.evRailLock.trick = rc.trick;
     this.evRailLock.time = s.time;
     this.bus?.emit('railLock', this.evRailLock);
+  }
+
+  private railName(rc: RailContact): string {
+    const p = this.railPose;
+    p.across = rc.style === 'boardslide';
+    p.touch = rc.touch * (this.state.switchStance ? -1 : 1);
+    p.leadOver = rc.leadOver;
+    p.crossed = rc.crossed;
+    return railTrickName(p);
+  }
+
+  /** Put the board where the contact has it: the rail under the touching point, the rest of the board hanging over. */
+  private placeOnRail(rc: RailContact): void {
+    const s = this.state, d = rc.rail.dir, h = Math.hypot(d.x, d.z);
+    s.forward.copy(d).applyAxisAngle(this.up, rc.yaw).normalize();
+    const off = rc.side + rc.touch * Math.sin(rc.yaw);
+    s.position.copy(rc.rail.a).addScaledVector(d, rc.along);
+    s.position.x -= (d.z / h) * off;
+    s.position.z += (d.x / h) * off;
+    s.position.y += rc.above;
   }
 
   private stepRail(input: RiderInputState, dt: number): void {
@@ -1333,14 +1503,18 @@ export class SnowboardPhysics {
     const c = this.cfg;
     const rc = s.rail!;
     const r = rc.rail;
+    const quarter = Math.PI / 2;
     // Slide: gravity along the rail minus kinetic friction (normal load ~ g * cos).
     const gAlong = -c.gravity * r.dir.y;
     const fric = r.friction * c.gravity * Math.sqrt(1 - r.dir.y * r.dir.y);
     rc.speed += (gAlong - Math.sign(rc.speed) * fric - c.drag * rc.speed * Math.abs(rc.speed)) * dt;
     rc.along += rc.speed * dt;
 
-    // Balance: unstable inverted pendulum, corrected by hip tilt (edge input).
-    const acc = c.railStiffness * Math.sin(rc.lean) - c.railControl * input.edge - c.railDamping * rc.leanRate;
+    // Balance: unstable inverted pendulum, corrected by hip tilt (edge input). With assist the body
+    // finds most of it by itself, and the rider only has to not throw it away.
+    const helped = input.assist !== undefined;
+    const self = helped ? (0.6 + 0.4 * Math.max(0, Math.min(1, input.assist!))) * (rc.lean * 1.2 + rc.leanRate * 0.35) : 0;
+    const acc = c.railStiffness * Math.sin(rc.lean) - c.railControl * (input.edge * (helped ? 0.35 : 1) + self) - c.railDamping * rc.leanRate;
     rc.leanRate += acc * dt;
     rc.lean += rc.leanRate * dt;
     if (Math.abs(rc.lean) > c.railFallAngle) {
@@ -1348,7 +1522,50 @@ export class SnowboardPhysics {
       return;
     }
 
-    s.position.copy(r.a).addScaledVector(r.dir, rc.along);
+    // The board turns on the rail. A twist swings it a quarter turn (in the crouch it is being wound up
+    // for the way off instead), and a tracked rider's own turn takes it along.
+    if (Math.abs(input.windup) < 0.3) this.swivelReady = true; // one push, one quarter turn
+    let turning = false;
+    if (input.turn !== undefined) {
+      turning = Math.abs(input.turn - this.turnDone) > 0.5 * dt;
+      rc.yaw += input.turn - this.turnDone;
+      this.turnDone = input.turn;
+      if (Math.abs(rc.yaw - rc.yawTo) > 50 * DEG) rc.yawTo = Math.round(rc.yaw / quarter) * quarter;
+    } else if (input.compression < 0.3 && Math.abs(input.windup) > 0.5 && this.swivelReady) {
+      rc.yawTo += Math.sign(input.windup) * quarter;
+      rc.leadOver = rc.crossed = true;
+      this.swivelReady = false;
+    }
+    // Coming to the end with nothing wound up, the rider brings the board round to ride away straight.
+    const toEnd = (rc.speed > 0 ? r.length - rc.along : rc.along) / Math.max(1, Math.abs(rc.speed));
+    const leaving = toEnd < 0.22;
+    // A twist still held from turning the board across is spent; a new one, or one held in the crouch, goes into the way off.
+    const wound = this.swivelReady || input.compression >= 0.3 ? input.windup : 0;
+    if (leaving && input.turn === undefined && Math.abs(wound) < 0.25 && Math.abs(Math.sin(rc.yawTo)) > 0.5) rc.yawTo = this.straightFrom(rc.yaw, rc.speed);
+    if (!turning) rc.yaw += (rc.yawTo - rc.yaw) * Math.min(1, dt * 12);
+
+    // Weight toward an end moves the board until that end carries it: a press along the rail, a nose or tail slide across it.
+    const across = Math.abs(Math.sin(rc.yawTo)) > 0.5;
+    const rest = across && !rc.crossed ? Math.sign(rc.touch) * 0.42 : 0;
+    const touchTo = Math.abs(input.foreAft) > 0.45 ? Math.sign(input.foreAft) * 0.5 : rest;
+    rc.touch += (touchTo - rc.touch) * Math.min(1, dt * 8);
+    rc.side *= Math.exp(-dt * 14);
+    rc.above *= Math.exp(-dt * 18);
+    if (!leaving) {
+      rc.style = across ? 'boardslide' : 'fiftyFifty';
+      const name = this.railName(rc);
+      // Held for a moment it is a trick of its own, not the board passing through on its way.
+      this.trickTime = name !== rc.trick ? this.trickTime + dt : 0;
+      if (this.trickTime > 0.12) {
+        rc.trick = name;
+        this.trickTime = 0;
+        this.evRailTrick.trick = name;
+        this.evRailTrick.time = s.time;
+        this.bus?.emit('railTrick', this.evRailTrick);
+      }
+    }
+
+    this.placeOnRail(rc);
     s.velocity.copy(r.dir).multiplyScalar(rc.speed);
     this.body.update(input, dt, false, 0, 1, 0, c.gravity);
     this.body.load = 1;
@@ -1356,21 +1573,104 @@ export class SnowboardPhysics {
     const popOff = input.pop > 0;
     if (rc.along > r.length || rc.along < 0 || popOff) {
       this.evRailExit.kind = r.kind;
-      this.evRailExit.style = rc.style;
+      this.evRailExit.style = Math.abs(Math.sin(rc.yaw)) > 0.7 ? 'boardslide' : 'fiftyFifty';
       this.evRailExit.distance = Math.abs(rc.along - rc.entryAlong);
       this.evRailExit.time = s.time;
       s.rail = null;
-      // Leave into the air; board straightens out for a 50-50 exit.
+      this.leftRail = r.id;
+      this.leftRailTime = 0.35;
+      // Off into the air with whatever is wound up.
+      this.groundWindup = helped && input.turn === undefined ? wound : 0;
+      this.groundFlip = input.flip ?? 0;
+      const turned = this.turnDone;
       this.leaveGround(input, false);
+      this.turnDone = turned; // a tracked turn carries on from here
       this.lastGroundNormal.set(0, 1, 0);
       if (popOff) {
         s.velocity.y += popVelocity(c.gravity, c.ollieHeight * Math.min(1, input.pop) * 0.7);
         this.popUsed = true;
       }
-      if (rc.style === 'boardslide') s.forward.copy(r.dir).multiplyScalar(Math.sign(rc.speed) || 1);
-      this.takeoffForward.copy(s.forward);
+      const straight = this.straightFrom(rc.yaw, rc.speed);
+      if (input.turn === undefined && Math.abs(s.spinMomentum) < 1.5) this.squareLeft = straight - rc.yaw;
+      this.takeoffForward.copy(r.dir).applyAxisAngle(this.up, straight);
       this.bus?.emit('railExit', this.evRailExit);
     }
+  }
+
+  /** The yaw that puts the board along the rail again: the nearest, and from square across it the one with the rider's own end leading. */
+  private straightFrom(yaw: number, speed: number): number {
+    const half = yaw / Math.PI, near = Math.round(half);
+    if (Math.abs(half - near) < 0.38) return near * Math.PI;
+    const odd = (speed < 0) !== this.state.switchStance; // an odd half turn puts the tail along the rail
+    const lo = Math.floor(half);
+    return ((Math.abs(lo) % 2 === 1) === odd ? lo : lo + 1) * Math.PI;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Rocks
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * A rock is a solid dome, not a wall: the board climbs what is below the knees, slides over the top,
+   * or is turned along the flank. Only speed straight into it that legs and body cannot take is a crash.
+   */
+  private touchRock(k: RockBody, input: RiderInputState, dt: number): void {
+    const s = this.state, c = this.cfg;
+    const reach = k.radius + 0.3;
+    const vh = Math.hypot(s.velocity.x, s.velocity.z);
+    let nx = s.position.x - k.x, nz = s.position.z - k.z;
+    const d = Math.hypot(nx, nz);
+    if (d > 1e-3) { nx /= d; nz /= d; }
+    else { nx = -s.velocity.x / Math.max(vh, 0.1); nz = -s.velocity.z / Math.max(vh, 0.1); }
+    const y = s.position.y + (s.grounded ? this.sinkDistance : 0);
+    const tall = Math.max(0.05, k.top - this.gs.height);
+    const x = Math.min(1, d / reach), root = Math.sqrt(Math.max(0.02, 1 - x * x));
+    const dome = this.gs.height + tall * root;
+    if (y > dome + 0.05) return; // flying over it
+    const climb = Math.max(0, Math.min(1, (1.3 - (k.top - y)) / 0.7));
+    const ny = Math.max(1 / Math.hypot(1, (tall * x) / (reach * root)), 0.9 * climb);
+    const nh = Math.sqrt(Math.max(0, 1 - ny * ny));
+    const into = -(s.velocity.x * nx * nh + s.velocity.z * nz * nh + s.velocity.y * ny);
+    // Legs take a push from below far better than the body takes one from the front.
+    const limit = c.rockImpact * (1 + 0.8 * ny * ny + 0.25 * Math.max(0, Math.min(1, input.compression)));
+    if (into > limit) {
+      s.velocity.multiplyScalar(0.3);
+      this.bail('rock');
+      return;
+    }
+    const over = ny > 0.35;
+    if (over && s.grounded) { this.leaveGround(input, true); s.spinMomentum = this.flipMomentum = 0; }
+    if (into > 0) {
+      const was = Math.atan2(s.velocity.x, s.velocity.z);
+      s.velocity.x += nx * nh * into;
+      s.velocity.z += nz * nh * into;
+      // The edge runs along the stone, so the board comes round with the line it is turned onto.
+      if (s.grounded) s.forward.applyAxisAngle(this.gs.normal, Math.atan2(s.velocity.x, s.velocity.z) - was);
+      if (!s.grounded) s.velocity.y += ny * into;
+      // Base and edges on stone: it scrapes off some speed, more the harder it is hit.
+      const scrape = Math.max(0.5, 1 - 0.6 * dt - 0.015 * Math.max(0, into - 0.3));
+      s.velocity.x *= scrape;
+      s.velocity.z *= scrape;
+    }
+    // Out of the stone: up onto it where it can be ridden, sideways off a face.
+    if (over) s.position.y += (dome - s.position.y) * Math.min(1, dt * 30);
+    else { s.position.x += nx * (reach - d); s.position.z += nz * (reach - d); }
+    if (this.rockRest <= 0) {
+      const e = this.evRock;
+      e.strength = Math.max(0.15, Math.min(1, into / limit));
+      e.speed = vh;
+      e.time = s.time;
+      this.bus?.emit('rockTouch', e);
+      this.joltStrength = Math.max(this.jolt > 0 ? this.joltStrength : 0, 0.5 * e.strength);
+      this.jolt = 0.25;
+      // A hard one knocks the rider about, to be ridden out.
+      if (into > 0.6 * limit && this.stumbleCooldown <= 0) {
+        this.toe.crossVectors(s.forward, this.gs.normal).normalize();
+        this.stumble('rock', Math.sign(nx * this.toe.x + nz * this.toe.z) || 1, 0.6);
+        this.stumbleCooldown = 0.8;
+      }
+    }
+    this.rockRest = 0.3;
   }
 
   // ---------------------------------------------------------------------------------------------

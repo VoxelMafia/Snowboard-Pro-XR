@@ -347,7 +347,7 @@ describe('the whole mountain is backcountry', () => {
     }
   }, 60000);
 
-  it('burn stumps between the course lines: ollie onto the snow cap and stall, ride into the trunk and crash, every one drawn', async () => {
+  it('burn stumps between the course lines: ollie onto the snow cap and stall, scrape past the trunk slowly, crash into it fast, every one drawn', async () => {
     const { fp, spline, terrain } = world(1337); // (its own mountain: no caches or hints left by other tests)
     let kc = 0;
     for (let k = 3; k < 60 && !kc; k++) if (fp.freeZone(k, -1) === 'course') kc = k;
@@ -355,13 +355,13 @@ describe('the whole mountain is backcountry', () => {
     const stumps = fp.section(kc, -1).filter((f) => f.stump);
     expect(stumps.length).toBeGreaterThanOrEqual(8);
     const bus = new EventBus();
-    let locks = 0, crashes = 0, knocks = 0;
+    let locks = 0, crashes = 0, touches = 0;
     bus.on('railLock', () => locks++);
-    bus.on('stumble', () => knocks++);
-    bus.on('bail', () => knocks++);
+    bus.on('rockTouch', () => touches++);
+    bus.on('bail', (e) => { if (e.reason === 'rock') touches++; });
     const physics = new SnowboardPhysics(terrain, undefined, bus, fp, fp);
     const w = new Float64Array(2);
-    let stalled = 0, hit = 0;
+    let stalled = 0, hit = 0, slowCrashes = 0;
     for (const f of stumps) {
       expect(f.kind).toBe('rail');
       expect(f.natural).toBe(true);
@@ -381,21 +381,23 @@ describe('the whole mountain is backcountry', () => {
       const input = createInput();
       for (let i = 0; i < 60 && !physics.state.crashed; i++) physics.step(input, 1 / 120);
       if (locks > before) stalled++;
-      // Ride straight into the trunk on the snow: a crash. (Its cap, above, is clear to fly over.)
+      // Ride straight into the trunk on the snow: slowly the board scrapes round or over it, fast is a crash. (Its cap, above, is clear to fly over.)
       spline.toWorldXZ(f.s + 0.8, f.lateral, w);
       const ground = terrain.heightLocal(f.s + 0.8, f.lateral);
       expect(fp.obstacleAt(w[0]!, w[1]!, 0.3, ground + 0.5)).toBe('rock');
       expect(fp.obstacleAt(w[0]!, w[1]!, 0.3, ground + f.stump! + 0.6)).toBeNull();
-      // (Square on, the run ends; clip it with a shoulder and you stumble.)
-      const k0 = knocks;
-      spline.toWorldXZ(f.s - 2.5, f.lateral, w);
-      physics.reset(w[0]!, w[1]!, r.dir.x, r.dir.z, 6);
-      for (let i = 0; i < 120 && !physics.state.crashed; i++) physics.step(input, 1 / 120);
-      if (knocks > k0) hit++;
-      if (physics.state.crashed) crashes++;
+      for (const v of [4, 16]) {
+        const k0 = touches;
+        spline.toWorldXZ(f.s - 1.5, f.lateral, w);
+        physics.reset(w[0]!, w[1]!, r.dir.x, r.dir.z, v);
+        for (let i = 0; i < 120 && !physics.state.crashed; i++) physics.step(input, 1 / 120);
+        if (v === 4) { if (touches > k0) hit++; if (physics.state.crashed) slowCrashes++; }
+        else if (physics.state.crashed) crashes++;
+      }
     }
     expect(stalled).toBeGreaterThanOrEqual(stumps.length * 0.75);
     expect(hit).toBeGreaterThanOrEqual(stumps.length * 0.75); // (the rest slide past on the cross slope)
+    expect(slowCrashes).toBe(0);
     expect(crashes).toBeGreaterThan(0);
     // Drawn: each stump's trunk is in the boulder list the renderer draws.
     for (const f of stumps) {

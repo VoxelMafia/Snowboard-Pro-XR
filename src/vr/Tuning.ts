@@ -33,6 +33,7 @@ export const TUNE_DEFS = [
   { key: 'snake', label: 'snake: twist-to-edge', def: 0.3, min: 0, max: 1.5, step: 0.05 },
   { key: 'snakeDeg', label: 'snake: twist for full edge deg', def: 22, min: 8, max: 60, step: 1 },
   { key: 'bodySpin', label: 'air spin = your own turn (0 never, 1 standing, 2 always)', def: 1, min: 0, max: 2, step: 1 },
+  { key: 'tuckSpin', label: 'air spin: extra turns when tucked or grabbing (0 = only your own)', def: 2, min: 0, max: 4, step: 0.5 },
   { key: 'spinSnap', label: 'air spin settles on clean landings (0 = degree for degree)', def: 1, min: 0, max: 1, step: 0.1 },
   { key: 'wind', label: 'spin wind-up starts deg', def: 45, min: 20, max: 80, step: 1 },
   { key: 'windSpan', label: 'wind-up to full spin deg', def: 10, min: 4, max: 40, step: 1 },

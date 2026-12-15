@@ -19,6 +19,8 @@ export class DesktopController implements InputSource {
   private crouch = 0;
   private crouchHeld = false;
   private popQueued = 0;
+  private bentInAir = false;
+  private snowTime = 0;
   /** Edge ramp rate per second (a hip shift takes ~0.3 s). */
   edgeRate = 3.5;
   /** Seconds a held key takes to sink from a comfortable edge to full edge. */
@@ -80,7 +82,12 @@ export class DesktopController implements InputSource {
     const gazeEdge = this.gazeFrame && !this.pad.engaged ? this.gaze.update(dt, this.gazeFrame, this.edge) : this.gaze.release(dt);
 
     if (crouchHeld) this.crouch = Math.min(1, this.crouch + dt * 3);
-    if (this.crouchHeld && !crouchHeld) this.popQueued = 0.35 + 0.65 * this.crouch;
+    const st = this.pad.ride?.state;
+    const air = !!st && !st.grounded && !st.holding;
+    this.snowTime = air ? 0 : this.snowTime + dt;
+    if (crouchHeld && !this.crouchHeld) this.bentInAir = air && !st!.rail;
+    // (Knees bent in the air for the landing: coming back up out of that is not a jump.)
+    if (this.crouchHeld && !crouchHeld && !(this.bentInAir && !air && this.snowTime < 0.5)) this.popQueued = 0.35 + 0.65 * this.crouch;
     if (!crouchHeld) this.crouch = Math.max(0, this.crouch - dt * 6);
     this.crouchHeld = crouchHeld;
 

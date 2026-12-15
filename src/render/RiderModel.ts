@@ -627,7 +627,7 @@ export class RiderModel {
     // Signed by the edge: the hand comes up off one side before it goes down on the other.
     this.dragS += (dragT * Math.sign(edgeA) - this.dragS) * Math.min(1, dt * 4);
     // Hard fore-aft lean on a flat base presses the board: nose or tail stays down, the other end lifts.
-    const pressT = pose.air || onRail || pose.holding ? 0
+    const pressT = pose.air || pose.rail === 'boardslide' || pose.holding ? 0
       : Math.sign(pose.foreAft) * smooth01((Math.abs(pose.foreAft) - 0.55) / 0.35) * (1 - smooth01(Math.abs(pose.edge) / 0.45)) * (1 - this.sinkS);
     this.pressS += (pressT - this.pressS) * sk;
     this.press = this.pressS * 0.17;

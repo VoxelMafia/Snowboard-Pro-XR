@@ -267,7 +267,7 @@ describe('forgiving ride feel', () => {
 });
 
 describe('arcade air', () => {
-  function bigAir(foreAft: number, releaseAt: number) {
+  function bigAir(foreAft: number, releaseAt: number, up = 7) {
     const bus = new EventBus();
     const lands: { grade: string; flip: number }[] = [];
     let bail = '';
@@ -277,7 +277,7 @@ describe('arcade air', () => {
     p.reset(0, 0, 0, -1, 12);
     p.state.position.y += 0.01;
     p.state.grounded = false;
-    p.state.velocity.y += 7; // a big kicker's worth of air (~1.6 s)
+    p.state.velocity.y += up; // a big kicker's worth of air (~1.4 s)
     const input = createInput();
     for (let i = 0; i < 600 && !lands.length; i++) {
       input.foreAft = p.state.airTime < releaseAt ? foreAft : 0;
@@ -292,7 +292,7 @@ describe('arcade air', () => {
     expect(Math.round(r.lands[0]!.flip / (2 * Math.PI))).toBe(1);
   });
   it('still mid-flip at touchdown lands on your head', () => {
-    const r = bigAir(-1, 5);
+    const r = bigAir(-1, 5, 8);
     expect(r.bail).toBe('overFlipped');
   });
 });

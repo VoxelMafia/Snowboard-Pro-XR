@@ -42,7 +42,12 @@ export interface GameEvents {
   bail: { reason: BailReason; time: number };
   /** A hit or mistake the rider is riding out (clipped a tree, landed a little short of the rotation). */
   stumble: { cause: BailReason; strength: number; time: number };
-  railLock: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; time: number };
+  /** The board locked onto a rail or log. `trick`: what it is doing there ("Lipslide"); `spinOn`: rad turned on the way on (+ = left). */
+  railLock: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; time: number; trick?: string; spinOn?: number };
+  /** Moved into another slide or press while still on the rail. */
+  railTrick: { trick: string; time: number };
+  /** The board touched rock and rode on: tapped, slashed or slid over it. `strength` 0..1 from the speed into it. */
+  rockTouch: { strength: number; speed: number; time: number };
   railExit: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; distance: number; time: number };
   runEnd: { reason: RunEndReason; time: number };
   /** The rider released the start edge-hold and rolled in; switch = tail leading. */

@@ -1,0 +1,226 @@
+// The physical rider on the pad: legs that take a landing, tucked corks, the board's own contact with logs and rock.
+import { Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { EventBus, type LandingEvent } from '../src/core/EventBus';
+import { AutoPop } from '../src/input/AutoPop';
+import { DesktopController } from '../src/input/DesktopController';
+import { PAD, type PadLike } from '../src/input/GamepadInput';
+import { createInput } from '../src/physics/Biomechanics';
+import { makeRail, StaticRails } from '../src/physics/Rails';
+import { ARCADE_PHYSICS, SnowboardPhysics, type ObstacleProvider, type RockBody } from '../src/physics/SnowboardPhysics';
+import { SlopeSpline } from '../src/terrain/SlopeSpline';
+import { TrickTracker } from '../src/training/TrickTracker';
+import { InclinedPlane, ProfileGround } from './helpers';
+
+const DT = 1 / 120;
+const tan14 = Math.tan((14 * Math.PI) / 180);
+const on = (d: number, up = 0) => new Vector3(0, -tan14 * d + up, -d);
+
+/** A big kicker: lip 1.6 m up at 40 m, a long steep landing behind it. */
+const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const kicker = (d: number): number => (d < 30 ? 0 : d <= 40 ? 1.6 * ((d - 30) / 10) ** 2 : 1.6 - 2 * smooth((d - 40) / 0.5) - 26 * smooth((d - 41) / 60));
+
+function rig(o: { log?: boolean; rock?: RockBody; pitch?: number; kicker?: boolean } = {}) {
+  const axes = [0, 0, 0, 0];
+  const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+  const pad: PadLike = { axes, buttons, mapping: 'standard', connected: true };
+  const ctl = new DesktopController({ addEventListener: () => {}, removeEventListener: () => {} } as unknown as Window);
+  ctl.pad.source = () => pad;
+  const bus = new EventBus();
+  const lands: LandingEvent[] = [], bails: string[] = [];
+  let touches = 0;
+  bus.on('land', (e) => lands.push({ ...e }));
+  bus.on('bail', (e) => bails.push(e.reason));
+  bus.on('rockTouch', () => touches++);
+  const k = o.rock;
+  const rocks: ObstacleProvider | undefined = k && {
+    hitObstacle: () => false,
+    obstacleAt: (x, z, r, y = -Infinity) => (Math.hypot(x - k.x, z - k.z) < k.radius + r && y < k.top + 0.5 ? 'rock' : null),
+    touchedRock: k,
+  };
+  // The log: its end in the snow at 20 m, lifting to 0.6 m over 10 m.
+  const rails = o.log ? new StaticRails([makeRail(3, 'rail', on(20, 0.1), on(30, 0.6))]) : undefined;
+  const ground = o.kicker ? new ProfileGround(14, kicker) : new InclinedPlane(o.pitch ?? 14);
+  const physics = new SnowboardPhysics(ground, ARCADE_PHYSICS, bus, rails, rocks);
+  const tricks = new TrickTracker(bus, new SlopeSpline({ seed: 1 }), null);
+  ctl.pad.ride = physics;
+  const input = createInput(), pop = new AutoPop();
+  const press = (i: number, down: boolean) => { buttons[i]!.pressed = down; buttons[i]!.value = down ? 1 : 0; };
+  const ride = (seconds: number, each?: (t: number) => void) => {
+    for (let i = 0; i < seconds * 120 && !physics.state.crashed; i++) {
+      each?.(i * DT);
+      ctl.sample(DT, input);
+      pop.apply(DT, physics.state, ground, input);
+      physics.step(input, DT);
+    }
+  };
+  return { axes, press, ride, physics, st: physics.state, input, lands, bails, tricks, touches: () => touches };
+}
+
+describe('logs', () => {
+  /** Ride at the log from `x` beside it; ollie with the trick stick at `wind`, then `slide` works the sticks on it. */
+  function log(x: number, wind: number | null, slide?: (r: ReturnType<typeof rig>, t: number, left: number) => void) {
+    const r = rig({ log: true });
+    r.physics.reset(x, 0, 0, -1, 10);
+    let t = 0;
+    r.ride(5, () => {
+      const d = -r.st.position.z;
+      if (r.st.rail) {
+        if (t === 0) { r.axes.fill(0); r.press(PAD.A, false); }
+        t += DT;
+        slide?.(r, t, (r.st.rail.rail.length - r.st.rail.along) / r.st.rail.speed);
+      } else if (t > 0) { if (r.st.airTime > 0.1) { r.axes.fill(0); r.press(PAD.A, false); } }
+      else if (wind !== null) {
+        if (d > 10 && d < 18.5) { r.press(PAD.A, true); r.axes[2] = wind; }
+        else if (d >= 18.5) { r.press(PAD.A, false); if (r.st.airTime > 0.1) r.axes[2] = 0; }
+      }
+    });
+    return { name: r.tricks.last?.trick ?? '', all: r.lands, bails: r.bails, slid: t };
+  }
+
+  it('ridden straight at, the buried end carries the board up and along it', () => {
+    for (const x of [0, 0.3, -0.5]) {
+      const r = log(x, null);
+      expect(r.bails).toEqual([]);
+      expect(r.slid).toBeGreaterThan(0.7);
+      expect(r.name).toContain('50-50');
+    }
+  });
+
+  it('a flick turns the board across, the left stick puts the weight on an end', () => {
+    expect(log(0, null, (r, t) => { r.axes[2] = t > 0.1 && t < 0.25 ? -1 : 0; }).name).toBe('50-50 to Boardslide rail');
+    expect(log(0, null, (r, t) => { r.axes[1] = t > 0.1 && t < 0.8 ? -1 : 0; }).name).toBe('50-50 to Nosepress rail');
+    expect(log(0, null, (r, t) => { r.axes[1] = t > 0.1 && t < 0.8 ? 1 : 0; }).name).toBe('50-50 to Tailpress rail');
+  });
+
+  it('which end goes over the log decides boardslide or lipslide', () => {
+    const names = [-0.6, 0.6].map((x) => log(x, -0.6).name);
+    expect(names[0]).toContain('Lipslide');
+    expect(names[1]).toContain('Boardslide');
+  });
+
+  it('wound up in the crouch at the end, the board spins off a slide: 270 out', () => {
+    const r = log(0, null, (g, t, left) => {
+      g.axes[2] = (t > 0.1 && t < 0.25) || left < 0.45 ? -1 : 0;
+      g.press(PAD.A, left < 0.45);
+    });
+    expect(r.name).toMatch(/Boardslide rail BS (270|450) out/);
+  });
+});
+
+describe('rock', () => {
+  const rock = (x: number, top: number): RockBody => ({ x, z: -12, radius: 1, top: -tan14 * 12 + top });
+  const hit = (k: RockBody, v: number) => {
+    const r = rig({ rock: k });
+    r.physics.reset(0, 0, 0, -1, v);
+    let high = 0;
+    r.ride(2.5, () => { high = Math.max(high, r.st.position.y + tan14 * -r.st.position.z); });
+    return { r, high };
+  };
+  it('a low rock is slid over, at any speed', () => {
+    for (const v of [6, 12, 18]) {
+      const { r, high } = hit(rock(0.2, 0.45), v);
+      expect(r.bails).toEqual([]);
+      expect(r.touches()).toBeGreaterThan(0);
+      expect(high).toBeGreaterThan(0.3);
+    }
+  });
+  it('the flank of a tall one is slashed: it turns the rider off, with a scrape', () => {
+    const { r } = hit(rock(1.1, 2.5), 10);
+    expect(r.bails).toEqual([]);
+    expect(r.touches()).toBeGreaterThan(0);
+    expect(r.st.position.x).toBeLessThan(-0.1);
+    expect(r.physics.speed).toBeGreaterThan(5);
+  });
+  it('fast and square into a tall face is still a crash', () => {
+    expect(hit(rock(0, 2.5), 15).r.bails).toEqual(['rock']);
+  });
+});
+
+describe('landings', () => {
+  /** Dropped onto the slope at `vy`, with or without the knees bending as the snow arrives. */
+  function drop(absorb: boolean, bentAllAlong = false) {
+    const r = rig({ pitch: 25 });
+    r.physics.reset(0, 0, 0, -1, 12);
+    r.st.position.y += 5;
+    r.st.grounded = false;
+    let pops = 0;
+    r.ride(3, () => {
+      const h = r.st.position.y + Math.tan((25 * Math.PI) / 180) * -r.st.position.z;
+      const landed = r.lands.length > 0;
+      r.press(PAD.A, !landed && (bentAllAlong || (absorb && h < 1.8)));
+      if (landed && !r.st.grounded) pops++;
+    });
+    return { land: r.lands[0]!, pops, bails: r.bails };
+  }
+  it('bending the knees as the snow arrives turns a hard landing into a stomp, and is not a jump', () => {
+    const stiff = drop(false), soft = drop(true);
+    expect(stiff.land.impactSpeed).toBeGreaterThan(9);
+    expect(stiff.land.grade).not.toBe('stomp');
+    expect(soft.land.impactSpeed).toBeCloseTo(stiff.land.impactSpeed, 0);
+    expect(soft.land.grade).toBe('stomp');
+    expect(soft.pops).toBe(0);
+  });
+  it('knees already pulled up have nothing left to give', () => {
+    expect(drop(false, true).land.grade).not.toBe('stomp');
+  });
+});
+
+describe('corks', () => {
+  function cork(flips: number, grab: boolean) {
+    const r = rig({ kicker: true });
+    r.physics.reset(0, -20, 0, -1, 13);
+    let round = NaN;
+    r.ride(6, () => {
+      if (r.lands.length) { r.press(PAD.A, false); return; }
+      if (-r.st.position.z < 30) return;
+      if (Number.isNaN(round)) { r.press(PAD.A, true); r.axes[2] = -0.7; r.axes[3] = 0.7; }
+      r.press(PAD.X, grab && r.st.airTime > 0.2 && Number.isNaN(round));
+      if (r.st.flipAngle > flips * 2 * Math.PI - 0.4 && Number.isNaN(round)) { round = r.st.airTime; r.axes[2] = r.axes[3] = 0; r.press(PAD.A, false); }
+    });
+    return { round, land: r.lands[0]!, name: r.tricks.last?.trick ?? '' };
+  }
+  it('stick on the diagonal, wound up in the crouch: a double is round well inside two seconds, a triple in about two', () => {
+    const two = cork(2, false), three = cork(3, false);
+    expect(two.round).toBeLessThan(1.7);
+    expect(three.round).toBeLessThan(2.3);
+    expect(two.name).toMatch(/BS Double Cork (900|1080)/);
+    expect(three.name).toMatch(/BS Triple Cork (1260|1440)/);
+  });
+  it('a grab folds the rider up and keeps the flip going', () => {
+    const r = cork(2, true);
+    expect(r.round).toBeLessThan(1.7);
+    expect(r.name).toMatch(/Double Cork .*Indy/);
+  });
+});
+
+describe('grab names', () => {
+  /** Grab in a big air with the left stick at (x, y) for a regular rider; spin = trick stick. */
+  function grab(x: number, y: number, spin = 0) {
+    const r = rig({ kicker: true });
+    r.physics.reset(0, -20, 0, -1, 13);
+    let kind = '';
+    r.ride(4, () => {
+      if (spin && -r.st.position.z > 30) { r.press(PAD.A, r.st.grounded); r.axes[2] = spin; }
+      if (r.st.airTime > 0.25) { r.press(PAD.X, true); r.axes[0] = x; r.axes[1] = y; }
+      if (r.st.airTime > 0.8) kind ||= r.st.grabKind;
+    });
+    return kind;
+  }
+  const heel = -1; // a regular rider's heels are on the left going down the hill
+  it('eight even directions round the stick, melon and method apart', () => {
+    expect(grab(0, 0)).toBe('Indy');
+    expect(grab(heel * 0.7, 0)).toBe('Melon');
+    expect(grab(heel, 0)).toBe('Method');
+    expect(grab(heel, 0, -1)).toBe('Melon'); // spinning, nobody pulls a method
+    expect(grab(-heel * 0.7, 0)).toBe('Mute');
+    for (const a of [30, 45, 60]) {
+      const c = Math.cos((a * Math.PI) / 180), s = Math.sin((a * Math.PI) / 180);
+      expect(grab(heel * c, s), `${a} deg`).toBe('Stalefish');
+      expect(grab(heel * c, -s), `${a} deg`).toBe('Crail');
+      expect(grab(-heel * c, -s), `${a} deg`).toBe('Japan');
+    }
+    expect(grab(0, -1)).toBe('Nose grab');
+    expect(grab(0, 1)).toBe('Tail grab');
+  });
+});

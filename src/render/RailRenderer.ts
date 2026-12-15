@@ -14,7 +14,7 @@ interface Slot {
 }
 
 const SNOW = 0xf2f5fa, SKID = 0x262a31, DECK = 0xe9eef2, SKIRT = 0x1d3550, STRIPE = 0x3fd6e0;
-const BARK = 0x66503d, HEARTWOOD = 0xc4a47a, ROOT = 0x35271c;
+const BARK = 0x66503d, HEARTWOOD = 0xc4a47a;
 /** Sun-bleached deadwood, silver-grey, a little warmer where the bark has gone. */
 const DEADWOOD = 0xb3aa9c, DEADWOOD_DARK = 0x857c70;
 /** A dead birch keeps its bark: chalk white, banded with dark lenticels. */
@@ -25,7 +25,8 @@ const BIRCH_WHITE = new THREE.Color(0xe8e4da), BIRCH_MARK = new THREE.Color(0x2e
  * with base skids, or a box with a white HDPE deck, steel coping and painted skirts down to the
  * snow. Geometry is rebuilt for a pooled slot only when a new feature streams into range.
  * A natural rail is a fallen tree: a tapered barked trunk whose top is the rail line, a snow
- * cap along its back, branch stubs, a sawn-pale broken tip and the root plate torn up at its base.
+ * cap along its back, branch stubs and a sawn-pale broken tip; its uphill end lies drifted in, so
+ * the snow runs level onto it.
  * A snag kicker's dead tree is drawn here too: a bleached, leaning trunk with broken limbs.
  */
 export class RailRenderer {
@@ -124,12 +125,10 @@ export class RailRenderer {
     out.push(paint(cap.toNonIndexed(), SNOW));
     // The broken tip, pale heartwood.
     out.push(paint(new THREE.CircleGeometry(r1, seg).applyQuaternion(q).translate(cb.x, cb.y, cb.z).toNonIndexed(), HEARTWOOD));
-    // Root plate torn out of the ground at the base, half buried.
-    const plate = new THREE.CylinderGeometry(0.95, 1.05, 0.35, this.detail ? 10 : 6).applyQuaternion(q);
-    const pc = ca.clone().addScaledVector(dir, -0.15);
-    plate.translate(pc.x, pc.y + 0.15, pc.z);
-    out.push(paint(plate.toNonIndexed(), ROOT));
-    out.push(paint(new THREE.SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.9, 0.35, 0.9).translate(pc.x, pc.y + 0.62, pc.z).toNonIndexed(), SNOW));
+    // The drift it disappears into at the uphill end, no higher than the trunk.
+    const drift = new THREE.SphereGeometry(1, this.detail ? 12 : 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.75, 0.2, 1.3);
+    drift.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(dir.x, 0, dir.z).normalize()));
+    out.push(paint(drift.translate(a.x, a.y - 0.17, a.z).toNonIndexed(), SNOW));
     // Branch stubs sticking out sideways (never up into the slide line).
     const side = new THREE.Vector3().crossVectors(dir, this.up).normalize();
     for (const [t, sd] of [[0.35, 1], [0.55, -1], [0.78, 1]] as const) {

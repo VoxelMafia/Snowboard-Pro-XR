@@ -18,6 +18,12 @@ export interface RiderInputState {
   autoPop?: boolean;
   /** -1..1 shoulder-vs-hip twist (pre-rotation wind-up for spins). */
   windup: number;
+  /**
+   * -1..1 the rotation end over end the rider asks for, + = backflip: wound up in the crouch it is
+   * stored for the take-off, held in the air it keeps the flip going, grab or no grab. Absent = a
+   * flip comes from leaning along the board (`foreAft`).
+   */
+  flip?: number;
   /** Ground-only board pivot for a controlled speed check; never transfers into air spin. */
   pivot?: number;
   /** 0..1 hand-to-board grab. From tracked hand reaching the board edge. */
@@ -53,6 +59,8 @@ export function copyInput(src: RiderInputState, dst: RiderInputState): RiderInpu
   if (src.autoPop) dst.autoPop = true;
   else delete dst.autoPop;
   dst.windup = src.windup;
+  if (src.flip === undefined) delete dst.flip;
+  else dst.flip = src.flip;
   if (src.pivot === undefined) delete dst.pivot;
   else dst.pivot = src.pivot;
   dst.grab = src.grab;

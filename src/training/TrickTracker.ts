@@ -47,8 +47,12 @@ export class TrickTracker {
   bailText: string | null = null;
   private readonly scratch: Feature[] = [];
   private readonly loc = new Float64Array(2);
-  private railLabel = '';
-  private pendingRail = '';
+  /** Rail tricks since the last landing, in order: a chain of them (and a hop to the next log) is one line. */
+  private readonly railParts: string[] = [];
+  private railKind = '';
+  /** Turn made getting on, rad, and whether the board left the rail lying across it. */
+  private railOn = 0;
+  private railAcross = false;
 
   constructor(
     bus: EventBus<GameEvents>,
@@ -57,12 +61,23 @@ export class TrickTracker {
   ) {
     bus.on('land', (e) => this.onLand(e));
     bus.on('railLock', (e) => {
-      this.railLabel = `${e.style === 'fiftyFifty' ? '50-50' : 'Boardslide'} ${e.kind}`;
+      const name = e.trick ?? (e.style === 'fiftyFifty' ? '50-50' : 'Boardslide');
+      // Square onto a slide is the trick itself; three quarters and more (or a half onto a 50-50) is a spin on.
+      const turn = e.spinOn ?? 0, quarters = Math.round(Math.abs(turn) / (Math.PI / 2));
+      const spun = quarters >= (e.style === 'boardslide' ? 3 : 2);
+      this.railParts.push(spun ? `${turn > 0 ? 'BS' : 'FS'} ${quarters * 90} on ${name}` : name);
+      this.railKind = e.kind;
+      this.railOn = turn;
+      this.railPoints += 50 + (spun ? quarters * 100 : 0) + (name === '50-50' ? 0 : 75);
     });
+    bus.on('railTrick', (e) => {
+      this.railParts.push(e.trick);
+      this.railPoints += 100;
+    });
+    // Scored on the landing that follows (a rail you fall off doesn't count).
     bus.on('railExit', (e) => {
-      // Scored on the landing that follows (a rail you fall off doesn't count).
-      this.pendingRail = `${this.railLabel}`;
-      this.railPoints = Math.round(50 + e.distance * 25);
+      this.railAcross = e.style === 'boardslide';
+      this.railPoints += Math.round(e.distance * 25);
     });
     bus.on('edgeSave', (e) => {
       // Pulling a wobble back from the brink is worth a little, and keeps a chain alive.
@@ -76,11 +91,17 @@ export class TrickTracker {
       this.combo = 0; // a bail loses the unbanked chain
       this.comboPoints = 0;
       this.comboTimer = 0;
+      this.clearRail();
       this.last = { trick: BAIL_TEXT[e.reason], verdict: 'BAIL', points: 0, time: e.time };
     });
   }
 
   private railPoints = 0;
+  private clearRail(): void {
+    this.railParts.length = 0;
+    this.railPoints = 0;
+    this.railAcross = false;
+  }
 
   /** Call on every frame (or step) to decay flow while not carving cleanly. */
   update(dt: number, carving: boolean): void {
@@ -116,7 +137,7 @@ export class TrickTracker {
     this.tricks = 0;
     this.last = null;
     this.bailText = null;
-    this.pendingRail = '';
+    this.clearRail();
     this.combo = 0;
     this.comboPoints = 0;
     this.comboTimer = 0;
@@ -124,7 +145,7 @@ export class TrickTracker {
 
   /**
    * Name the rotation: spins in 180s, flips by direction, and the classic off-axis combos
-   * (backflip + spin = Cork, or Rodeo on the odd 180s; frontflip + spin = Misty).
+   * (backflip + spin = Cork, the single 540 a Rodeo; frontflip + spin = Misty).
    */
   static rotationName(spin: number, flip: number): string {
     const halves = Math.round(Math.abs(spin) / Math.PI);
@@ -133,7 +154,7 @@ export class TrickTracker {
     const mult = flips === 1 ? '' : flips === 2 ? 'Double ' : flips === 3 ? 'Triple ' : `${flips}x `;
     const back = flip > 0;
     if (halves < 2) return flips === 1 ? (back ? 'Backflip' : 'Frontflip') : `${mult}${back ? 'backflip' : 'frontflip'}`;
-    const name = back ? (halves % 2 ? 'Rodeo' : 'Cork') : 'Misty';
+    const name = back ? (flips === 1 && halves === 3 ? 'Rodeo' : 'Cork') : 'Misty';
     return `${spin > 0 ? 'BS' : 'FS'} ${mult}${name} ${halves * 180}`;
   }
 
@@ -148,13 +169,19 @@ export class TrickTracker {
     if (e.grade === 'bail') return;
     const parts: string[] = [];
     let points = 0;
-    if (this.pendingRail) {
-      parts.push(this.pendingRail);
-      points += this.railPoints;
-      this.pendingRail = '';
-    }
     const flip = e.flip ?? 0;
-    const rot = TrickTracker.rotationName(e.rotation, flip);
+    let rot = TrickTracker.rotationName(e.rotation, flip);
+    if (this.railParts.length) {
+      parts.push(`${this.railParts.join(' to ')} ${this.railKind}`);
+      points += this.railPoints;
+      // Off a slide the board has a quarter turn to make up: 270 and 450 out. Against the way it came on: a pretzel.
+      if (this.railAcross && Math.abs(flip) < Math.PI) {
+        const quarters = Math.round((Math.abs(e.rotation) / (Math.PI / 2) - 1) / 2) * 2 + 1;
+        const pretzel = Math.abs(this.railOn) > 0.8 && this.railOn * e.rotation < 0;
+        rot = quarters < 3 ? '' : `${pretzel ? 'Pretzel ' : ''}${e.rotation > 0 ? 'BS' : 'FS'} ${quarters * 90} out`;
+      }
+      this.clearRail();
+    }
     if (rot) {
       parts.push(rot);
       points += Math.round(Math.abs(e.rotation) / Math.PI) * 200 + Math.round(Math.abs(flip) / (2 * Math.PI)) * 500;
@@ -166,7 +193,12 @@ export class TrickTracker {
       points += Math.round((100 + e.grabTime * 200) * (1 + tweak));
     }
     if (!parts.length) parts.push(e.airTime > 1 ? 'Big air' : 'Air');
-    if (e.switchTakeoff) { parts.unshift('Switch'); points = Math.round(points * 1.25); }
+    if (e.switchTakeoff) {
+      // A frontside spin from switch has its own name: a Cab.
+      if (parts[0]!.startsWith('FS ') && parts[0] === rot) parts[0] = `Cab ${rot.slice(3)}`;
+      else parts.unshift('Switch');
+      points = Math.round(points * 1.25);
+    }
     points += Math.round(e.airTime * 120);
 
     let verdict = e.grade === 'stomp' ? 'STOMP' : 'SKETCHY';

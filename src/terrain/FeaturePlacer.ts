@@ -1789,7 +1789,7 @@ export class FeaturePlacer implements RailProvider {
       for (const f of this.section(q, b)) {
         if (!f.stump) continue;
         const ds = f.s + f.length / 2 - s, dl = f.lateral - l, rr = 0.45 + radius;
-        if (ds * ds + dl * dl < rr * rr && below(f.s + f.length / 2, f.lateral, f.stump * 0.58)) return 'rock';
+        if (ds * ds + dl * dl < rr * rr && below(f.s + f.length / 2, f.lateral, f.stump * 0.58)) return this.touch(f.s + f.length / 2, f.lateral, 0.45, f.stump * 0.58);
       }
     }
     // Rocks: rows around the rider only (each row is one terrain chunk long).
@@ -1804,10 +1804,23 @@ export class FeaturePlacer implements RailProvider {
         const dl = r.l - l, rr = r.r + radius;
         // The boulder model stands about sy tall and is sunk 0.35 x scale into the snow (stumps are
         // tested above, straight from their features).
-        if (ds * ds + dl * dl < rr * rr && below(r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return 'rock';
+        if (ds * ds + dl * dl < rr * rr && below(r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return this.touch(r.s, r.l, r.r, r.sy - 0.35 * r.scale);
       }
     }
     return null;
+  }
+
+  /** The rock obstacleAt last found, as a body to ride over (world space; reused). */
+  readonly touchedRock = { x: 0, z: 0, radius: 0, top: 0 };
+  private touch(s: number, l: number, radius: number, height: number): 'rock' {
+    const k = this.touchedRock;
+    if (this.spline && this.terrain) {
+      this.spline.toWorldXZ(s, l, this.w);
+      k.x = this.w[0]!; k.z = this.w[1]!;
+      k.top = this.terrain.heightLocal(s, l) + height;
+    }
+    k.radius = radius;
+    return 'rock';
   }
 
   // --- RailProvider ------------------------------------------------------------------------
@@ -1823,6 +1836,18 @@ export class FeaturePlacer implements RailProvider {
     const a = new Vector3(this.w[0]!, t.heightLocal(f.s, f.lateral) + f.topStart, this.w[1]!);
     sp.toWorldXZ(f.s + f.length, f.lateral, this.w);
     const b = new Vector3(this.w[0]!, t.heightLocal(f.s + f.length, f.lateral) + f.topEnd, this.w[1]!);
+    // A fallen tree lies drifted in at its uphill end: the snow runs level onto the trunk, so it can be
+    // ridden straight onto. It stays clear of the snow the rest of the way.
+    if (f.natural && !f.stump) {
+      let up = 0;
+      a.y -= f.topStart - 0.1;
+      for (let i = 1; i < 8; i++) {
+        const u = i / 8;
+        sp.toWorldXZ(f.s + f.length * u, f.lateral, this.w);
+        up = Math.max(up, (t.heightLocal(f.s + f.length * u, f.lateral) + 0.1 - (a.y + (b.y - a.y) * u)) / (1 - u * 0.5));
+      }
+      a.y += up; b.y += up * 0.5;
+    }
     const rail = makeRail(f.id, f.kind, a, b);
     if (this.railCache.size > 32) this.railCache.delete(this.railCache.keys().next().value!);
     this.railCache.set(f.id, rail);
@@ -1835,7 +1860,7 @@ export class FeaturePlacer implements RailProvider {
     if (!this.spline) return list;
     this.spline.project(x, z, this.hintS, this.loc);
     this.hintS = Math.max(0, this.loc[0]!);
-    const fs = this.featuresIn(this.hintS - 60, this.hintS + 5, this.scratch, this.loc[1]!, this.loc[1]!);
+    const fs = this.featuresIn(this.hintS - 60, this.hintS + 16, this.scratch, this.loc[1]!, this.loc[1]!);
     for (let i = 0; i < fs.length; i++) {
       const r = this.railFor(fs[i]!);
       if (r) list.push(r);

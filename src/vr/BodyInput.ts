@@ -444,6 +444,13 @@ export class BodyInput implements InputSource {
   readonly trick = { windup: 0, foreAft: 0, compression: 0, grab: 0, spot: 0, spinDir: 0, air: 0, turn: 0 };
   private readonly grabP = { x: 0, y: 0, z: 0 };
 
+  /** On a rail or a log: the shoulders turn the board on it, the weight along the board presses nose or tail. */
+  onRail = false;
+  /** Whole turns the board makes beyond the rider's own, rad: turning round while tucked, the same momentum spins it faster. */
+  private extraTurn = 0;
+  private ownTurn = 0;
+  /** This air began on a rail. */
+  private offRail = false;
   private windTime = 0;
   private landGuard = 0;
   private backTime = 0;
@@ -476,7 +483,7 @@ export class BodyInput implements InputSource {
    *   spot      head back on the line (looking for the landing): the spin eases off and the
    *             board squares up to the nearest clean landing. A wind-up without a head lead is
    *             therefore a 180;
-   *   absorb    ducking at touchdown is the crouch the physics already rewards.
+   *   absorb    standing up for the snow and ducking as it arrives: the legs soak the landing up.
    * headOff: head yaw away from "straight down the line", rad, + = left.
    */
   private tricks(dt: number, grounded: boolean, headOff: number, lead: TrackedHand | null, rear: TrackedHand | null): void {
@@ -513,6 +520,8 @@ export class BodyInput implements InputSource {
       k.spinDir = Math.abs(w) > 0.05 ? Math.sign(w) : 0;
       k.spot = 0;
       k.turn = 0;
+      this.extraTurn = 0;
+      this.offRail = false;
       // A turn begun on the way up the lip counts: the last moment before take-off is kept.
       this.turnRaw = (this.turnRaw + this.bodyStep) * Math.exp(-dt / 0.3);
       return;
@@ -526,15 +535,38 @@ export class BodyInput implements InputSource {
       // leaves it alone, and once the rider is clearly going round it goes all the way.
       // The head leads and the board goes with it. When the head stops early to spot the landing
       // while the body keeps turning, the body (the hands' line) carries the rest: whichever is further round.
-      if (k.air <= dt * 1.5) this.headTurn = this.handTurn = this.turnRaw;
+      if (k.air <= dt * 1.5) { this.headTurn = this.handTurn = this.turnRaw; this.ownTurn = 0; }
+      const was = this.turnRaw;
       this.headTurn += this.headStep;
       this.handTurn += Number.isNaN(this.lineStep) ? this.headStep : this.lineStep;
       this.turnRaw = Math.abs(this.headTurn) >= Math.abs(this.handTurn) ? this.headTurn : this.handTurn;
-      const halves = Math.abs(this.turnRaw) / Math.PI, whole = Math.floor(halves), part = halves - whole;
-      const x = Math.max(0, Math.min(1, (part - 0.2) / 0.4));
+      // On a rail every quarter turn is a place to be. Off one, standing across it still, the board comes back straight.
+      if (this.onRail) this.offRail = true;
+      const unit = this.onRail ? Math.PI / 2 : Math.PI;
+      const halves = Math.abs(this.turnRaw) / unit, whole = Math.floor(halves), part = halves - whole;
+      const x = Math.max(0, Math.min(1, this.offRail && !this.onRail ? (part - 0.55) / 0.3 : (part - 0.2) / 0.4));
       const snapped = x * x * (3 - 2 * x);
-      const to = Math.sign(this.turnRaw) * (whole + part + (snapped - part) * Math.min(1, t.spinSnap)) * Math.PI;
-      k.turn += (to - k.turn) * Math.min(1, dt * 25);
+      const to = Math.sign(this.turnRaw) * (whole + part + (snapped - part) * Math.min(1, t.spinSnap)) * unit;
+      // Small is fast: knees pulled up or a hand on the board while going round, and the board gets ahead
+      // of the body by whole turns (a real 360 tucked is a 1080). Opened up, it settles on the next whole
+      // one, so it always comes down the way the rider stands in the room.
+      const step = (this.turnRaw - was) / Math.max(1e-3, dt);
+      const small = Math.max(k.grab, (this.latest.compression - 0.45) / 0.35);
+      if (small > 0 && Math.abs(step) > 90 * DEG && Math.abs(this.turnRaw) > 40 * DEG && !this.onRail) this.extraTurn += step * dt * t.tuckSpin * Math.min(1, small);
+      else {
+        const d = Math.round(this.extraTurn / (2 * Math.PI)) * 2 * Math.PI - this.extraTurn;
+        this.extraTurn += Math.sign(d) * Math.min(Math.abs(d), 7 * dt);
+      }
+      this.ownTurn += (to - this.ownTurn) * Math.min(1, dt * 25);
+      k.turn = this.ownTurn + this.extraTurn;
+    }
+    if (this.onRail) {
+      k.windup = w;
+      k.spinDir = Math.abs(w) > 0.05 ? Math.sign(w) : 0;
+      k.spot = 0;
+      k.foreAft = this.latest.foreAft;
+      this.backTime = 0;
+      return;
     }
     // The head leads the rotation (+ = left, like the spin). Without it the rider is looking for
     // the landing: after a moment's commitment the spin is eased off and the board squared up.
