@@ -54,6 +54,7 @@ export class XRRig {
   /** Where the rider's real chest faces in the room, radians about up (atan2(x, z)); NaN = not found yet. */
   private chestYaw = NaN;
   private readonly chestV = new THREE.Vector3();
+  private readonly hipV = new THREE.Vector3();
 
   private home: { parent: THREE.Object3D | null; hudParent: THREE.Object3D | null; hudPos: THREE.Vector3; hudRot: THREE.Euler } | null = null;
 
@@ -103,7 +104,7 @@ export class XRRig {
   droneUp = 0.75;
   /** How far the elbows are carried out to the side (0 = hanging down, 1 = lifted level with the hands). */
   elbowOut = 0.3;
-  /** Furthest the drawn chest turns away from the hips (which face the board's toe side), radians. */
+  /** Furthest the drawn hips turn away from the chest toward the board's toe (or heel) side, radians. */
   maxTwist = 50 * Math.PI / 180;
   /** Gloves are drawn this share of the real hand's distance from the shoulder (see PovBody.reachScale). */
   reachScale = 0.85;
@@ -171,10 +172,9 @@ export class XRRig {
       this.backV.set(-body.head.fx, 0, -body.head.fz);
       if (this.backV.lengthSq() < 1e-4) this.backV.set(0, 0, 1);
       this.backV.normalize();
-      const lead = stance.side === 'regular' ? 0 : 1;
-      const hl = this.hand(0, usable(body.left), dt, stance, lead === 0), hr = this.hand(1, usable(body.right), dt, stance, lead === 1);
-      this.body.update(this.headV, THREE.Object3D.DEFAULT_UP, this.noseV, this.toeV, this.backV, this.footA, this.footB, hl, hr, stance.side === 'regular',
-        this.chest(body, dt));
+      const chest = this.chest(body, dt);
+      const hl = this.hand(0, usable(body.left), dt, stance), hr = this.hand(1, usable(body.right), dt, stance);
+      this.body.update(this.headV, THREE.Object3D.DEFAULT_UP, this.noseV, this.hips(), this.backV, this.footA, this.footB, hl, hr, stance.side === 'regular', chest);
       this.fingersFor(0, usable(body.left), hl);
       this.fingersFor(1, usable(body.right), hr);
     }
@@ -196,9 +196,8 @@ export class XRRig {
    * only turns so far. With no usable hands the chest is carried along by the head.
    */
   private chest(body: TrackedBody, dt: number): THREE.Vector3 {
-    const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
     const headYaw = Math.atan2(body.head.fx, body.head.fz);
-    if (Number.isNaN(this.chestYaw)) this.chestYaw = Math.atan2(this.toeV.x, this.toeV.z);
+    if (Number.isNaN(this.chestYaw)) this.chestYaw = Math.atan2(this.axes.tx, this.axes.tz);
     let target = this.chestYaw, w = 0;
     const l = usable(body.left), r = usable(body.right);
     if (body.chest) { target = Math.atan2(body.chest.fx, body.chest.fz); w = 1; }
@@ -219,11 +218,21 @@ export class XRRig {
     const NECK = 0.8;
     const d = wrap(this.chestYaw - headYaw);
     if (Math.abs(d) > NECK) this.chestYaw = wrap(headYaw + Math.sign(d) * NECK);
-    // A spine only twists so far: the drawn chest stays within reach of the hips, which stand on
-    // the board. Facing down the line over a sideways board is an open upper body, not a wrung one.
-    const hipYaw = Math.atan2(this.toeV.x, this.toeV.z);
-    const twist = Math.max(-this.maxTwist, Math.min(this.maxTwist, wrap(this.chestYaw - hipYaw)));
-    return this.chestV.set(Math.sin(hipYaw + twist), 0, Math.cos(hipYaw + twist));
+    return this.chestV.set(Math.sin(this.chestYaw), 0, Math.cos(this.chestYaw));
+  }
+
+  /**
+   * Where the drawn hips face. A spine only twists so far, but the board may turn right round under
+   * a rider who does not (a spin, riding switch). The shoulders must stay with the real arms, so it
+   * is the hips that give: they stand square to the board as far as the spine lets them, come back
+   * under the chest as the board turns across, and face its other edge once it has gone round.
+   */
+  private hips(): THREE.Vector3 {
+    let d = wrap(Math.atan2(this.toeV.x, this.toeV.z) - this.chestYaw);
+    if (Math.abs(d) > Math.PI / 2) d -= Math.sign(d) * Math.PI;
+    const a = Math.abs(d), max = this.maxTwist;
+    const yaw = this.chestYaw + Math.sign(d) * (a < max ? a : max * (Math.PI / 2 - a) / (Math.PI / 2 - max));
+    return this.hipV.set(Math.sin(yaw), 0, Math.cos(yaw));
   }
 
   /** Snap the damped drone height on the next update (run start, view switch). */
@@ -235,7 +244,7 @@ export class XRRig {
    * its grip pose, which is turned into a hand's; a hand that is not tracked right now eases into
    * a relaxed riding position by the rider's side instead of freezing or vanishing.
    */
-  private hand(i: 0 | 1, p: TrackedHand | null, dt: number, stance: Stance, leads: boolean): PovHand {
+  private hand(i: 0 | 1, p: TrackedHand | null, dt: number, stance: Stance): PovHand {
     const st = this.shown[i];
     const side = i === 0 ? -1 : 1;
     if (p) {
@@ -262,12 +271,13 @@ export class XRRig {
       st.joints = j;
       st.seen = true;
     }
-    // Where the hand rests when it is not tracked: low by the rider's side, lead hand toward the
-    // nose, palms down, fingers relaxed out over the toe edge.
-    const h = this.headV, ax = this.axes, f = leads ? 1 : -1;
+    // Where the hand rests when it is not tracked: low on its own side of the chest, however the
+    // rider has turned, palm down, fingers relaxed out ahead.
+    const h = this.headV, c = this.chestV;
+    const sx = -side * c.z, sz = side * c.x; // from the spine out to this hand's side
     const drop = 0.26 * stance.headHeight + 0.14;
-    this.restP.set(h.x + ax.nx * 0.3 * f + ax.tx * 0.2, Math.max(0.3, h.y - drop), h.z + ax.nz * 0.3 * f + ax.tz * 0.2);
-    this.bz.set(-(ax.tx + ax.nx * 0.45 * f), 0.22, -(ax.tz + ax.nz * 0.45 * f)).normalize(); // fingers (-z) out and a little down
+    this.restP.set(h.x + sx * 0.3 + c.x * 0.2, Math.max(0.3, h.y - drop), h.z + sz * 0.3 + c.z * 0.2);
+    this.bz.set(-(c.x + sx * 0.45), 0.22, -(c.z + sz * 0.45)).normalize(); // fingers (-z) out and a little down
     this.bx.crossVectors(THREE.Object3D.DEFAULT_UP, this.bz).normalize();
     this.by.crossVectors(this.bz, this.bx);
     this.restQ.setFromRotationMatrix(this.bm.makeBasis(this.bx, this.by, this.bz));
@@ -301,6 +311,8 @@ export class XRRig {
     }
   }
 }
+
+const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 class HandState {
   readonly p = new THREE.Vector3();

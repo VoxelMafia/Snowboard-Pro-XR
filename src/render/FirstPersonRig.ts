@@ -23,9 +23,14 @@ export class FirstPersonRig {
   private readonly feet = [new THREE.Vector3(), new THREE.Vector3()];
   private readonly hands = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
   private readonly flat = new THREE.Vector3();
+  /** Level direction of the board's nose side, and of the chest. */
+  private readonly ahead = new THREE.Vector3();
+  private readonly chest = new THREE.Vector3();
+  /** Where the drawn board's nose points before a flip turns it over. */
+  private readonly heading = new THREE.Vector3(0, 0, -1);
   private airS = 0;
-  private readonly armPos = new Float32Array(6);
-  private readonly armVel = new Float32Array(6);
+  private readonly armPos = new Float32Array(7);
+  private readonly armVel = new Float32Array(7);
   private armPrimed = false;
   private time = 0;
   private readonly lookQ = new THREE.Quaternion();
@@ -155,8 +160,8 @@ export class FirstPersonRig {
 
   /**
    * Desktop: pose the visible body under the camera, after flips and presses have moved the board.
-   * The lead hand reaches down the line, the back hand rides out over the toe edge; both counter
-   * the lean, lift in the air and shake with the snow.
+   * The leading hand reaches down the line, the other rides out over the toe edge; both counter
+   * the lean, lift in the air and shake with the snow. Each glove stays on its own side of the body.
    */
   updatePov(dt: number, travel: THREE.Vector3, airborne: boolean): void {
     this.time += dt;
@@ -166,35 +171,59 @@ export class FirstPersonRig {
     if (this.flat.lengthSq() < 1e-4) this.flat.set(0, 0, -1);
     this.flat.normalize();
     const drift = Math.sin(this.time * 1.3) * 0.015, lift = this.airS * 0.16;
-    const head = this.head.position, f = this.flat, t = this.toe, sw = this.sway;
-    // Each hand chases its target on a slightly under-damped spring, so the arms carry weight:
-    // they lag into a turn, overshoot a touch, float up off a lip and settle after a landing.
-    const h = Math.min(dt, 1 / 30);
-    let n = 0;
-    const set = (hand: { x: number; y: number; z: number }, tf: number, ttoe: number, ty: number): void => {
-      const o = this.armPos, v = this.armVel;
-      const want = [tf, ttoe, ty];
-      for (let k = 0; k < 3; k++, n++) {
-        if (!this.armPrimed) { o[n] = want[k]!; v[n] = 0; }
-        v[n] = v[n]! + ((want[k]! - o[n]!) * 70 - v[n]! * 10.5) * h;
-        o[n] = o[n]! + v[n]! * h;
-      }
-      const df = o[n - 3]!, dtoe = o[n - 2]!, dy = o[n - 1]!;
-      hand.x = head.x + f.x * df + t.x * dtoe;
-      hand.y = head.y + dy + t.y * dtoe;
-      hand.z = head.z + f.z * df + t.z * dtoe;
-    };
-    const breathe = Math.sin(this.time * 0.9) * 0.008;
+    const t = this.toe, sw = this.sway;
+    // The body's own frame: the nose side (the left hand's) and the toe side, level. Arms, shoulders
+    // and chest are all posed in it, so they go round together in a spin; posed along the line of
+    // travel instead, the left hand stayed in front while its shoulder went round to the back.
+    this.ahead.crossVectors(up, t).normalize();
+    // Which end leads: 1 = the nose, -1 = the tail (switch), in between while the board comes round.
+    const lead = this.ahead.dot(this.flat);
+    const h = Math.min(dt, 1 / 30), breathe = Math.sin(this.time * 0.9) * 0.008;
     // Counter-rotation: on a toe turn the lead hand swings in over the toe edge and the back hand
     // drops; on a heel turn the lead hand opens out and the back hand comes up for balance.
     // The lead hand points down the line, low and just to the heel side so the board's nose shows
-    // beside it; the rear hand trails behind the shoulder, out over the toe edge.
-    set(this.hands[0]!, 0.42 - this.squat * 0.06 + Math.abs(sw) * 0.04, -0.2 + sw * 0.26, -0.68 + lift * 1.3 + drift + breathe + sw * 0.1 + this.squat * 0.05 - this.buzz * 1.4);
-    set(this.hands[1]!, -0.04 + this.airS * 0.06 - sw * 0.1, 0.5 + sw * 0.08, -0.66 + lift - drift + breathe - sw * 0.18 + this.squat * 0.05 + this.buzz * 1.2);
+    // beside it; the rear hand rides beside the hip, out over the toe edge. Riding switch the right
+    // hand leads and the left one trails.
+    const low = this.squat * 0.05;
+    const leadY = -0.68 + lift * 1.3 + drift + breathe + sw * 0.1 + low - this.buzz * 1.4;
+    const rearY = -0.66 + lift - drift + breathe - sw * 0.18 + low + this.buzz * 1.2;
+    const leadOut = 0.66 - this.squat * 0.06 + Math.abs(sw) * 0.04, rearOut = -0.2 - this.airS * 0.06 + sw * 0.1;
+    const leadToe = -0.2 + sw * 0.26, rearToe = 0.5 + sw * 0.08;
+    // Board across the line, neither hand leads: both ride out to their own side, a little ahead.
+    const wide = 0.15 * (1 - lead * lead);
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? 1 : -1, w = (1 + side * lead) / 2;
+      const out = this.spring(i * 3, rearOut + (leadOut - rearOut) * w + wide, h);
+      const toe = this.spring(i * 3 + 1, rearToe + (leadToe - rearToe) * w + wide * 0.5, h);
+      const y = this.spring(i * 3 + 2, rearY + (leadY - rearY) * w, h);
+      // From the base of the neck, which hangs behind the eyes along the line of travel.
+      this.tmpV.copy(this.head.position).addScaledVector(this.flat, -this.pov.setBack)
+        .addScaledVector(this.ahead, side * out).addScaledVector(t, toe);
+      const hand = this.hands[i]!;
+      hand.x = this.tmpV.x; hand.y = this.tmpV.y + y; hand.z = this.tmpV.z;
+    }
+    // The shoulders open with the same give as the arms, so they stay together.
+    const opened = this.spring(6, lead, h);
     this.armPrimed = true;
-    this.tmpV.set(0, 0, -1).applyQuaternion(this.board.quaternion);
+    // Shoulder line: along the board, the leading shoulder back toward the heels, so the chest opens
+    // down the line whichever end leads. The board's heading is the one before a flip turned it over.
+    this.tmpV.copy(this.heading).multiplyScalar(0.74).addScaledVector(t, -0.67 * opened);
+    this.tmpV.y = 0;
+    if (this.tmpV.dot(this.ahead) < 0.05) this.tmpV.addScaledVector(this.ahead, 0.05 - this.tmpV.dot(this.ahead));
+    this.chest.crossVectors(this.tmpV, up).normalize();
     const feet = this.bindings();
-    this.pov.update(head, up, this.tmpV, t, this.flat.multiplyScalar(-1), feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!);
+    this.pov.update(this.head.position, up, this.ahead, t, this.flat.multiplyScalar(-1), feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!, true, this.chest);
+  }
+
+  /**
+   * Each hand chases its target on a slightly under-damped spring, so the arms carry weight: they
+   * lag into a turn, overshoot a touch, float up off a lip and settle after a landing.
+   */
+  private spring(n: number, want: number, h: number): number {
+    const o = this.armPos, v = this.armVel;
+    if (!this.armPrimed) { o[n] = want; v[n] = 0; }
+    v[n] = v[n]! + ((want - o[n]!) * 70 - v[n]! * 10.5) * h;
+    return (o[n] = o[n]! + v[n]! * h);
   }
 
   /**
@@ -203,6 +232,7 @@ export class FirstPersonRig {
    * the board's own toe axis). + = backflip.
    */
   applyFlip(angle: number, pivotHeight = 0.9, axis?: THREE.Vector3): void {
+    this.heading.set(0, 0, -1).applyQuaternion(this.board.quaternion);
     if (angle === 0) return;
     this.flipQ.setFromAxisAngle(axis ?? this.flipAxis, angle);
     this.flipP.set(0, pivotHeight, 0).applyQuaternion(this.board.quaternion); // pivot before
