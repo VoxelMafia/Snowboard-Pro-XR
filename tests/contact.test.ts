@@ -167,27 +167,41 @@ describe('landings', () => {
 });
 
 describe('corks', () => {
-  /** `two`: spin on the left stick and flip on the right, else both on the right stick's diagonal. */
-  function cork(flips: number, grab: boolean, two = true) {
+  /** Thrown with the left stick's diagonal, the right stick's, or one axis on each. */
+  function cork(flips: number, grab: boolean, sticks: 'left' | 'right' | 'both' = 'left') {
     const r = rig({ kicker: true });
     r.physics.reset(0, -20, 0, -1, 13);
     let round = NaN;
     r.ride(6, () => {
       if (r.lands.length) { r.press(PAD.A, false); return; }
       if (-r.st.position.z < 30) return;
-      if (Number.isNaN(round)) { r.press(PAD.A, true); r.axes[0] = two ? -1 : 0; r.axes[2] = two ? 0 : -0.7; r.axes[3] = two ? 1 : 0.7; }
+      if (Number.isNaN(round)) { r.press(PAD.A, true); r.axes.splice(0, 4, ...(sticks === 'left' ? [-0.7, 0.7, 0, 0] : sticks === 'right' ? [0, 0, -0.7, 0.7] : [-1, 0, 0, 1])); }
       r.press(PAD.X, grab && r.st.airTime > 0.2 && Number.isNaN(round));
       if (r.st.flipAngle > flips * 2 * Math.PI - 0.4 && Number.isNaN(round)) { round = r.st.airTime; r.axes.fill(0); r.press(PAD.A, false); }
     });
     return { round, land: r.lands[0]!, name: r.tricks.last?.trick ?? '' };
   }
-  it('left stick sideways and right stick back, wound up in the crouch: a double is round well inside two seconds, a triple in about two', () => {
+  it('left stick on the diagonal, wound up in the crouch: a double is round well inside two seconds, a triple in about two', () => {
     const two = cork(2, false), three = cork(3, false);
     expect(two.round).toBeLessThan(1.7);
     expect(three.round).toBeLessThan(2.3);
     expect(two.name).toMatch(/BS Double Cork (900|1080)/);
     expect(three.name).toMatch(/BS Triple Cork (1260|1440)/);
-    expect(cork(2, false, false).name).toMatch(/BS Double Cork (900|1080)/);
+    for (const s of ['right', 'both'] as const) expect(cork(2, false, s).name).toMatch(/BS Double Cork (900|1080)/);
+  });
+  it('one flip on the diagonal is a cork; rolled on to the side a little longer it is a rodeo', () => {
+    expect(cork(1, false).name).toMatch(/BS Cork 360/);
+    const r = rig({ kicker: true });
+    r.physics.reset(0, -20, 0, -1, 13);
+    r.ride(7, () => {
+      const on = !r.lands.length && -r.st.position.z > 30, flipped = r.st.flipAngle > 2 * Math.PI - 0.4;
+      r.press(PAD.A, on && !flipped);
+      const spin = on && Math.abs(r.st.spinAngle) < 7;
+      r.axes[0] = spin ? (flipped ? -1 : -0.7) : 0;
+      r.axes[1] = on && !flipped ? 0.7 : 0;
+    });
+    expect(r.bails).toEqual([]);
+    expect(r.tricks.last?.trick).toMatch(/BS Rodeo 540/);
   });
   it('a grab folds the rider up and keeps the flip going', () => {
     const r = cork(2, true);
@@ -219,6 +233,36 @@ describe('spins', () => {
       else { r.axes[0] = 1; if (r.st.grounded && r.physics.speed > 1 && r.input.edge !== 0) expect(r.bails).toEqual([]); }
     });
     expect(r.lands.length).toBeGreaterThan(0);
+  });
+});
+
+describe('flips on the left stick', () => {
+  /** Over the kicker with the left stick pushed fore/aft by `y(air time, flip so far)`. */
+  function flip(y: (air: number, turned: number, d: number) => number, crouch = false) {
+    const r = rig({ kicker: true });
+    r.physics.reset(0, -20, 0, -1, 13);
+    r.ride(7, () => {
+      const d = -r.st.position.z;
+      r.press(PAD.A, crouch && !r.lands.length && r.st.grounded && d > 30);
+      r.axes[1] = r.lands.length ? 0 : y(r.st.airTime, Math.abs(r.st.flipAngle), d);
+    });
+    return { turns: r.lands[0]!.flip / (2 * Math.PI), bails: r.bails };
+  }
+  it('back is a backflip, forward a frontflip, pushed in the air or wound up in the crouch', () => {
+    for (const dir of [1, -1]) {
+      const air = flip((a, f) => (a > 0.2 && f < 5.4 ? dir : 0));
+      expect(air.bails).toEqual([]);
+      expect(air.turns).toBeCloseTo(dir, 1);
+      const wound = flip((a, f, d) => (d > 32 && f < 5.4 ? dir : 0), true);
+      expect(wound.bails).toEqual([]);
+      expect(wound.turns).toBeCloseTo(dir, 1);
+    }
+  });
+  it('a lean already held before the crouch or the edge never flips, however long the air', () => {
+    for (const dir of [1, -1]) for (const crouch of [false, true]) {
+      const r = flip(() => dir, crouch);
+      expect(Math.abs(r.turns)).toBeLessThan(0.02);
+    }
   });
 });
 
