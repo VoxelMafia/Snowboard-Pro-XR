@@ -14,7 +14,8 @@ import { ARCADE_PHYSICS, SnowboardPhysics } from './physics/SnowboardPhysics';
 import { Environment, SUN_DIR } from './render/Environment';
 import { PostFX } from './render/PostFX';
 import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
-import { TrailMap } from './render/TrailMap';
+import { TrailMap, boardCut } from './render/TrailMap';
+import { RiderTracks } from './render/RiderTracks';
 import { BestTrack } from './render/BestTrack';
 import { GhostRiders } from './render/GhostRiders';
 import { BestRun } from './progress/BestRun';
@@ -303,6 +304,15 @@ const ORIGIN_RADIUS = 1000;
 // --- Run state ----------------------------------------------------------------------------
 const loc = new Float64Array(2);
 let riderS = 0;
+const ownCut = { depth: 0, halfWidth: 0, bank: 0, sluff: 0 };
+/** Everyone else's tracks in the snow: slots 0..2 the ghosts, from FRIEND_TRACKS on the friends in the room. */
+const FRIEND_TRACKS = 3, trackAt = new Float64Array(2);
+const riderTracks = new RiderTracks((x, z) => {
+  spline.project(x, z, riderS, trackAt);
+  return POWDER[features.surfaceAt(trackAt[0]!, trackAt[1]!)] ?? 0;
+}, origin, FRIEND_TRACKS + 7);
+trailMap.carry(riderTracks);
+ghosts.tracks = riderTracks;
 /** Where this run began, so the result can show the distance ridden rather than the position on the mountain. */
 let runStartS = 0;
 let riderL = 0;
@@ -865,19 +875,14 @@ function renderFrame(alpha: number): void {
     const slip = speed > 0.5 ? Math.abs(s.velocity.dot(side)) / speed : 0;
     const deep = POWDER[gs.surface] ?? 0;
     // The trench is real geometry near the rider, so it opens behind the board: under the board
-    // the snow stays up and the board keeps planing through it. On edge the cut is narrower and
-    // deeper, a sliding body ploughs a wide one.
-    const onEdge = Math.min(1, Math.abs(s.edgeAngle) / 0.6) * (1 - slip);
+    // the snow stays up and the board keeps planing through it.
     const back = speed > 0.5 ? 0.2 + 0.35 * (1 - slip) : 0;
-    const halfW = s.crashed ? 0.42 : (0.18 + slip * 0.5 + deep * 0.13) * (1 - 0.2 * onEdge);
-    // Banked to the outside of the turn, where the spray goes; a hard turn leaves a fan of sluff there.
-    const lean = Math.min(1, Math.abs(s.edgeAngle) / 0.5);
-    const bank = s.crashed ? 0 : -Math.sign(s.edgeAngle) * lean;
-    const thrown = Math.min(1, Math.max(Math.max(0, Math.abs(s.edgeAngle) - 0.14) * 1.6, slip * 1.15)) * Math.min(1, speed / 11) * deep;
+    boardCut(ownCut, s.edgeAngle, slip, speed, deep, s.crashed);
     trailMap.update(renderer, renderPos.x - travel.x * back, renderPos.z - travel.z * back, s.forward.x, s.forward.z,
-      Math.min(1, 0.35 + 0.65 * deep + 0.15 * onEdge * deep), halfW, s.crashed ? 0.5 : 0.45, dt, bank, s.crashed ? 0 : thrown);
+      ownCut.depth, ownCut.halfWidth, s.crashed ? 0.5 : 0.45, dt, ownCut.bank, ownCut.sluff);
   } else {
     trailMap.lift();
+    trailMap.update(renderer, renderPos.x, renderPos.z, s.forward.x, s.forward.z, 0, 0.18, 0.45, dt);
   }
   if (powderPatch) {
     camera.getWorldPosition(eyePos);

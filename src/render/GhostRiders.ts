@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { STEP, smoothAt, turn, type RunLine } from '../progress/BestRun';
 import { POSE_COUNT, bakeCrew, blendPoses, crewMaterial, crewShadowMaterial, crewUniforms, drawOutfits, poseIndex } from './CrewModel';
+import type { RiderTracks } from './RiderTracks';
 import type { GroundSample } from '../terrain/Ground';
 
 const COUNT = 3;
@@ -38,6 +39,8 @@ const ACROSS = -Math.PI / 2;
  */
 export class GhostRiders {
   readonly mesh: THREE.InstancedMesh;
+  /** Where they leave their tracks: ghost k rides in slot k. */
+  tracks: Pick<RiderTracks, 'ride' | 'lift'> | null = null;
   /** Their clothes and the baked body (FriendRiders borrows the body once `dressed`). */
   readonly look = crewUniforms(COUNT);
   dressed = false;
@@ -49,6 +52,9 @@ export class GhostRiders {
   /** Share of every pose for every ghost, eased, and where it is heading (one ghost at a time). */
   private readonly share = new Float32Array(COUNT * POSE_COUNT);
   private readonly want = new Float32Array(POSE_COUNT);
+  /** Of the one just placed: its board lies on the snow, on this edge. */
+  private cuts = false;
+  private edge = 0;
   /** Seconds since each one left the snow. */
   private readonly flown = new Float32Array(COUNT);
   private readonly runs: (RunLine | null)[] = [null, null, null];
@@ -135,7 +141,7 @@ export class GhostRiders {
     if (dropped) this.ride += dt;
     for (let k = 0; k < COUNT; k++) {
       const run = this.runs[k];
-      if (!run || !on) continue;
+      if (!run || !on) { this.tracks?.lift(k); continue; }
       const { t, n } = run;
       let i = this.point[k]!;
       const lead = run.s0 + i * STEP - riderS;
@@ -159,6 +165,8 @@ export class GhostRiders {
       const alpha = Math.abs(want - near) < 0.02 ? want : near;
       this.place(k, run, i, f, frame, riding);
       this.fade.setX(k, alpha);
+      if (this.cuts && alpha > 0.5 && this.dressed) this.tracks?.ride(k, this.pos.x, this.pos.z, this.fwd.x, this.fwd.z, this.edge);
+      else this.tracks?.lift(k);
       any ||= alpha > 0.01;
     }
     this.mesh.visible = any &&= this.dressed;
@@ -252,6 +260,8 @@ export class GhostRiders {
     blendPoses(this.share, k, pose, this.fade.getX(k) < 0.05 ? 1 : Math.min(1, dt * 8), this.pose, this.weight);
     fwd.set(Math.sin(yaw), 0, -Math.cos(yaw));
     fwd.addScaledVector(up, -fwd.dot(up)).normalize();
+    this.cuts = h >= 1 && !air;
+    this.edge = edge;
     // On edge the whole rider leans into the turn: + puts the toe side down.
     up.applyAxisAngle(fwd, edge * 0.8);
     toe.crossVectors(fwd, up);
