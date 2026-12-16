@@ -19,7 +19,7 @@ export interface Choices {
   /** Open a visit with the dream run. */
   dream: boolean;
 }
-export const DEFAULTS: Readonly<Choices> = { view: 'first', sound: 1, mouse: 1, fov: 100, autoJump: true, rumble: 1, graphics: 'auto', dream: true };
+export const DEFAULTS: Readonly<Choices> = { view: 'first', sound: 1, mouse: 1, fov: 100, autoJump: true, rumble: 1, graphics: 'auto', dream: false };
 export const LIMITS = { sound: [0, 1], mouse: [0.4, 2.4], fov: [80, 115], rumble: [0, 1] } as const;
 const WORDS: { readonly [K in 'view' | 'graphics']: readonly Choices[K][] } = { view: ['first', 'third'], graphics: ['auto', 'desktop', 'quest'] };
 

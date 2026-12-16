@@ -241,7 +241,10 @@ describe('guided flow', () => {
     for (let t = 0; t < 4; t += 0.05) sd.frame(0.05, cam, p);
     for (let i = 0; i < sd.lines.length; i++) {
       for (let k = 0; k < 200 && sd.guide!.hover !== i; k++) {
-        p.stickX = sd.guide!.hover !== null && sd.lineBearings[i]! > sd.lineBearings[sd.guide!.hover]! ? -0.8 : 0.8;
+        // (Between two lines that lie far apart: on the way it was going.)
+        const on = sd.guide!.hover;
+        if (on !== null) p.stickX = sd.lineBearings[i]! > sd.lineBearings[on]! ? -0.8 : 0.8;
+        else if (!p.stickX) p.stickX = 0.8;
         if (sd.frame(0.02, cam, p)) throw new Error('held button committed');
       }
       p.stickX = 0;

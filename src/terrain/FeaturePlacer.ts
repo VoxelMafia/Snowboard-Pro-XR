@@ -151,6 +151,16 @@ export const SUMMIT_S = 190;
 export const SPAWN_S = SUMMIT_S + 22;
 /** Lateral of the spawn: the true peak, on top of the first freeride face (the lift arrives on its shoulder at 0). */
 export const SPAWN_L = -200;
+/**
+ * The shelf the riders stand on: a wide, gentle field of powder cut into the crest behind the spawn,
+ * its front edge square to the fall line, so a whole crew looks down the face side by side.
+ * Along the spawn line it reaches SHELF_HALF to either side and SHELF_BACK up the hill.
+ */
+const SHELF_HALF = 46, SHELF_BACK = 52;
+/** Its slope (about 4 degrees), and the slope the edge rolls over into (about 28). */
+const SHELF_TILT = 0.07, SHELF_DROP = 0.53;
+/** The roll from one to the other, metres down the hill from the spawn: the riders stand on the edge itself. */
+const ROLL_FROM = -7, ROLL_TO = 10;
 const SUMMIT_H = 150; // high enough to look down into the valley (the north-star view)
 /** How far a band's features can reach past its centre (lane spread + widest build). */
 const REACH = 165;
@@ -1429,7 +1439,36 @@ export class FeaturePlacer implements RailProvider {
       }
       yield;
     }
+    // The shelf on the summit, levelled the same way to the height of the spawn.
+    if (s0 < SPAWN_S + 38 && s1 > SPAWN_S - SHELF_BACK - 22 && l0 < SPAWN_L + 80 && l1 > SPAWN_L - 80) {
+      const level = gen.spline.y(SPAWN_S) + gen.baseOffset(SPAWN_S, SPAWN_L) + this.mountainRelief(SPAWN_S, SPAWN_L);
+      for (let i = 0; i < chunk.ns; i++) {
+        const s = s0 + i * gen.cell, down = level - gen.spline.y(s);
+        for (let j = 0; j < chunk.nl; j++) {
+          const h = this.shelf(s - SPAWN_S, l0 + j * gen.cell - SPAWN_L), k = i * chunk.nl + j;
+          chunk.heights[k] = chunk.heights[k]! + (down + h - chunk.heights[k]!) * this.shelfBlend;
+        }
+      }
+    }
   }
+
+  /**
+   * The summit shelf at u metres down the hill from the spawn and v across it: its height over the
+   * spawn, and in `shelfBlend` how much of the ground it is there (0 = the mountain as it was).
+   */
+  private shelf(u: number, v: number): number {
+    const a = Math.abs(v);
+    this.shelfBlend = smooth((80 - a) / (80 - SHELF_HALF)) * smooth((u + SHELF_BACK + 22) / 22) * smooth((38 - u) / 30);
+    if (this.shelfBlend <= 0) return 0;
+    const roll = (x: number): number => {
+      const t = Math.max(0, Math.min(ROLL_TO, x) - ROLL_FROM), w = ROLL_TO - ROLL_FROM;
+      return -SHELF_TILT * x - (SHELF_DROP - SHELF_TILT) * ((t * t) / (2 * w) + Math.max(0, x - ROLL_TO));
+    };
+    // Either side of the line-up the wind has built the edge up into a lip.
+    const lip = 1.1 * smooth((a - 17) / 9) * smooth((SHELF_HALF + 12 - a) / 14) * Math.exp(-(((u + 1) / 3.2) ** 2));
+    return roll(u) - roll(0) + lip;
+  }
+  private shelfBlend = 0;
 
   /** True if (s, l) is on or near a feature footprint (keeps trees/clutter off builds). */
   nearFeature(s: number, l: number, margin: number): boolean {
