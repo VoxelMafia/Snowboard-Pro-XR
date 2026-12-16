@@ -67,6 +67,11 @@ interface Slot {
   color: Float32Array;
 }
 
+/** Copies item i of `from` to place n of `to` (no subarray: this runs thousands of times while riding). */
+function copyItem(to: Float32Array, n: number, from: Float32Array, i: number, size: number): void {
+  for (let k = 0; k < size; k++) to[n * size + k] = from[i * size + k]!;
+}
+
 /**
  * Streams pooled terrain tiles around the rider: rows down the fall line, columns across it, so
  * the mountain draws endlessly downhill and sideways. Slots are recycled: a tile that falls out
@@ -76,7 +81,6 @@ interface Slot {
 /** Trees closer than this (m, horizontal) draw with the full-detail spruce. */
 const TREE_NEAR = 70;
 /** Boulders per terrain tile, at most. */
-
 /** Upload only the first n instances: the pools are sized for the worst case, many times what is drawn. */
 function uploadInstances(mesh: THREE.InstancedMesh, n: number): void {
   mesh.count = n;
@@ -551,6 +555,11 @@ export class TerrainRenderer {
     slot.index = index;
     slot.li = li;
     slot.mesh.visible = true;
+    if (this.features && this.rockCap > 0) {
+      for (let c = Math.floor(s0 / gen.chunkLength); c < Math.ceil((s0 + this.tileLength) / gen.chunkLength); c++) {
+        for (let b = this.features.bandOf(l0); b <= this.features.bandOf(l0 + this.tileWidth); b++) yield* this.features.layRocks(c, b);
+      }
+    }
     this.placeRocks(slot, index, l0); // before placeTrees, which packs trees and rocks
     this.placeTrees(this.slots.indexOf(slot), index, l0);
     this.rebuilds++;
@@ -694,8 +703,8 @@ export class TerrainRenderer {
         const dx = m[i * 16 + 12]! - this.riderPos.x, dz = m[i * 16 + 14]! - this.riderPos.z;
         const j = (s.treeBirch[i] ? 2 : 0) + (dx * dx + dz * dz < r2 ? 0 : 1);
         const mesh = meshes[j]!, n = counts[j]!++;
-        (mesh.instanceMatrix.array as Float32Array).set(m.subarray(i * 16, i * 16 + 16), n * 16);
-        (mesh.instanceColor!.array as Float32Array).set(c.subarray(i * 3, i * 3 + 3), n * 3);
+        copyItem(mesh.instanceMatrix.array as Float32Array, n, m, i, 16);
+        copyItem(mesh.instanceColor!.array as Float32Array, n, c, i, 3);
         total++;
       }
     }
@@ -716,8 +725,8 @@ export class TerrainRenderer {
         const dx = m[i * 16 + 12]! - this.riderPos.x, dz = m[i * 16 + 14]! - this.riderPos.z;
         const j = s.rockKind[i]! * 2 + (dx * dx + dz * dz < r2 ? 0 : 1);
         const mesh = rockMeshes[j]!, n = rockCounts[j]!++;
-        (mesh.instanceMatrix.array as Float32Array).set(m.subarray(i * 16, i * 16 + 16), n * 16);
-        (mesh.instanceColor!.array as Float32Array).set(c.subarray(i * 3, i * 3 + 3), n * 3);
+        copyItem(mesh.instanceMatrix.array as Float32Array, n, m, i, 16);
+        copyItem(mesh.instanceColor!.array as Float32Array, n, c, i, 3);
       }
     }
     for (let j = 0; j < rockMeshes.length; j++) {

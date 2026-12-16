@@ -7,6 +7,8 @@ import { LOT_DEPTH, ROAD_HALF, type PassRoads } from './Roads';
 
 /** World lookups the view needs (all in world space; the view subtracts the floating origin). */
 export interface CarWorld {
+  /** Work still to do before height(s, l) is cheap, in small steps; null when there is none. */
+  prepare?: (s: number, l: number) => Iterable<void> | null;
   /** World (x, z) of local (s, l). */
   toWorld(s: number, l: number, out: Float64Array): Float64Array;
   /** Snow surface height at local (s, l). */
@@ -147,7 +149,11 @@ export class CarView {
   private readonly v = new THREE.Vector3();
   private readonly sc = new THREE.Vector3(1, 1, 1);
   private lastLot = '';
-  private poleKey = '';
+  private poleKey = NaN;
+  private poleJob: Generator<void> | null = null;
+  private readonly poleMats = new Float32Array(POLES * 16);
+  private readonly poleOrigin = new THREE.Vector3();
+  private readonly poleNext = new THREE.Vector3();
 
   constructor(private readonly roads: PassRoads, private readonly world: CarWorld, detail = true) {
     const car = buildCar();
@@ -337,23 +343,40 @@ export class CarView {
   private updatePoles(riderS: number, riderL: number, origin: THREE.Vector3): void {
     const n0 = Math.max(1, this.roads.nearestRoad(riderS + 300));
     const lc = Math.round(riderL / POLE_SPACING);
-    const key = `${n0}:${lc}:${origin.x},${origin.y},${origin.z}`;
-    if (key === this.poleKey) return;
-    this.poleKey = key;
+    this.poles.position.copy(this.poleOrigin).sub(origin);
+    const key = n0 * 65536 + lc;
+    if (key !== this.poleKey) {
+      this.poleKey = key;
+      this.poleJob = this.placePoles(n0, lc, riderS, riderL);
+    }
+    // A road can lie 1.6 km ahead, where no snow has been built yet: a sliver of it per frame.
+    const until = performance.now() + 1;
+    while (this.poleJob && performance.now() < until) if (this.poleJob.next().done) this.poleJob = null;
+  }
+
+  private *placePoles(n0: number, lc: number, riderS: number, riderL: number): Generator<void> {
+    // Laid out around the first pole; the old ones stand until the new set is complete.
     let k = 0;
+    const o = this.poleNext, at = this.poleMats;
     for (let n = n0; n <= n0 + 1 && k < POLES; n++) {
       if (Math.abs(this.roads.roadS(n, riderL) - riderS) > 1600) continue;
       for (let i = lc - Math.floor(POLE_REACH / POLE_SPACING); i <= lc + Math.floor(POLE_REACH / POLE_SPACING) && k < POLES; i++) {
         const l = i * POLE_SPACING;
         const s = this.roads.roadS(n, l) + ROAD_HALF + LOT_DEPTH * this.roads.lotWidth(n, l) + 0.6;
+        const steps = this.world.prepare?.(s, l);
+        if (steps) yield* steps;
+        yield;
         this.world.toWorld(s, l, this.w);
+        if (k === 0) o.set(Math.round(this.w[0]!), Math.round(this.world.height(s, l)), Math.round(this.w[1]!));
         // Buried to the knees in the new snow: a little over a metre still shows.
-        this.v.set(this.w[0]! - origin.x, this.world.height(s, l) - origin.y - 0.55, this.w[1]! - origin.z);
+        this.v.set(this.w[0]! - o.x, this.world.height(s, l) - o.y - 0.55, this.w[1]! - o.z);
         this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -this.world.heading(s) + (i % 2) * 0.4);
         this.m.compose(this.v, this.q, this.sc);
-        this.poles.setMatrixAt(k++, this.m);
+        this.m.toArray(at, 16 * k++);
       }
     }
+    (this.poles.instanceMatrix.array as Float32Array).set(at);
+    this.poleOrigin.copy(o);
     this.poles.count = k;
     this.poles.instanceMatrix.needsUpdate = true;
   }

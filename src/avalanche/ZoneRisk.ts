@@ -50,8 +50,14 @@ export function levelFromScore(score: number): RiskLevel {
 /** A zone's raw score: the worst of three lines surveyed down it (left, middle, right of the band). */
 export function rateZone(world: SlopeWorld, sp: Snowpack, k: number, b: number): number {
   let worst = 0;
-  for (const off of [-60, 0, 60]) worst = Math.max(worst, rateSlope(sp, surveySlope(world, k * SECTION + 20, b * BAND_W + off, 200)).hazard);
+  for (let i = 0; i < ZONE_LINES; i++) worst = Math.max(worst, rateZoneLine(world, sp, k, b, i));
   return zoneScore(worst, sp.danger);
+}
+
+const ZONE_LINES = 3;
+/** Hazard of one of the zone's three lines, 60 m apart. */
+function rateZoneLine(world: SlopeWorld, sp: Snowpack, k: number, b: number, i: number): number {
+  return rateSlope(sp, surveySlope(world, k * SECTION + 20, b * BAND_W + (i - 1) * 60, 200)).hazard;
 }
 
 /** Smoothed with the zones above and below, so the flags don't flip wildly from one zone to the next. */
@@ -100,6 +106,12 @@ export class ZoneRisk {
     if (this.mesh) { this.mesh.count = 0; this.mesh.frustumCulled = false; }
   }
 
+  /** The zone prefetch() is in the middle of rating. */
+  private partKey = NaN;
+  private partLine = 0;
+  private partWorst = 0;
+  private groundJob: Iterator<void> | null = null;
+
   /**
    * Without flags: rate the zone ahead a little at a time (one line survey per call at most) so
    * riding into it never stalls a frame. Nothing to do once it is rated.
@@ -108,8 +120,27 @@ export class ZoneRisk {
     if (!this.sp) return;
     const k = Math.floor(s / SECTION) + 1, b = Math.round(l / BAND_W);
     if (!this.freeride(b) || this.cache.has(k * 4096 + (b + 2048))) return;
-    for (const kk of [k - 1, k, k + 1]) if (!this.raw.has(kk * 4096 + (b + 2048))) { this.rawScore(kk, b); return; }
+    for (let kk = k - 1; kk <= k + 1; kk++) {
+      const key = kk * 4096 + (b + 2048);
+      if (this.raw.has(key)) continue;
+      if (!this.groundUnder(Math.max(0, kk), b)) return;
+      if (this.partKey !== key) { this.partKey = key; this.partLine = 0; this.partWorst = 0; }
+      this.partWorst = Math.max(this.partWorst, rateZoneLine(this.world, this.sp, Math.max(0, kk), b, this.partLine++));
+      if (this.partLine === ZONE_LINES) { this.raw.set(key, zoneScore(this.partWorst, this.sp.danger)); this.partKey = NaN; }
+      return;
+    }
     this.level(k, b);
+  }
+
+  /** Makes the snow under a zone's lines, a millisecond per call; true once it is all there. */
+  private groundUnder(k: number, b: number): boolean {
+    const until = performance.now() + 1;
+    while (performance.now() < until) {
+      if (this.groundJob) { if (this.groundJob.next().done) this.groundJob = null; continue; }
+      for (let d = 0; d <= SECTION && !this.groundJob; d += 10) this.groundJob = this.world.prepare?.(k * SECTION + d, b * BAND_W) ?? null;
+      if (!this.groundJob) return true;
+    }
+    return false;
   }
 
   /** Today's snowpack (a new day re-rates every zone). */
@@ -118,6 +149,7 @@ export class ZoneRisk {
     this.sp = sp;
     this.cache.clear();
     this.raw.clear();
+    this.partKey = NaN;
   }
 
   get snowpack(): Snowpack | null {

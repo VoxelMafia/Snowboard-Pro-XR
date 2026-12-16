@@ -105,6 +105,17 @@ export class ChunkGenerator implements Ground {
     return c;
   }
 
+  /** The chunk that holds point (s, l) is already there. */
+  ready(s: number, l: number): boolean {
+    return this.chunks.has(ChunkGenerator.key(Math.floor(Math.max(0, s) / this.chunkLength), this.lateralIndex(l)));
+  }
+
+  /** prepare() for the chunk that holds point (s, l); null when it is already there (the usual case, and free). */
+  prepareAt(s: number, l: number): Generator<void> | null {
+    const index = Math.floor(Math.max(0, s) / this.chunkLength), li = this.lateralIndex(l);
+    return this.chunks.has(ChunkGenerator.key(index, li)) ? null : this.prepare(index, li);
+  }
+
   /**
    * Generate a chunk a few rows at a time, so a renderer can spread the work over many frames.
    * getChunk stays the way to read it: a chunk needed before its last step is made whole at once.

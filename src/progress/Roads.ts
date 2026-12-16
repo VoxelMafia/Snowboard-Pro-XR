@@ -49,6 +49,8 @@ const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 
 
 /** What the roads need from the rest of the terrain. */
 export interface RoadTerrain {
+  /** Work still to do before natural(s, l) is cheap, in small steps; null when there is none. */
+  prepare?: (s: number, l: number) => Iterable<void> | null;
   /** Absolute height of the mountain without any road (relief, features, peaks; no loose snow). */
   natural(s: number, l: number): number;
   /** Centreline height of the slope at s: SlopeSpline.y. */
@@ -222,6 +224,11 @@ export class PassRoads {
 
   /** Decorate hook: runs after the terrain's own decorate on every freshly generated chunk. */
   readonly decorate = (chunk: TerrainChunk, gen: ChunkGenerator): void => {
+    for (const _ of this.decorateSteps(chunk, gen)) void _;
+  };
+
+  /** The same work in small steps (ChunkGenerator.prepare): first the mountain under the road, then the road. */
+  *decorateSteps(chunk: TerrainChunk, gen: ChunkGenerator): Generator<void> {
     const s0 = chunk.s0, s1 = s0 + gen.chunkLength;
     // Quick reject: no road band touches this chunk's rows.
     const n0 = this.nearestRoad(s0), n1 = this.nearestRoad(s1);
@@ -232,14 +239,28 @@ export class PassRoads {
       if (s1 > c - 30 - 60 - KICK_LEN - BANK && s0 < c + 30 + 60 + LOT_DEPTH + FILL) near = true;
     }
     if (!near) return;
+    for (let n = n0; n <= n1; n++) {
+      if (!this.built(n)) continue;
+      for (let l = Math.floor(chunk.l0); l <= chunk.l0 + gen.width + 1; l++) {
+        const rs = this.roadS(n, l);
+        if (s1 < rs - ROAD_HALF - KICK_LEN - BANK - 3 || s0 > rs + ROAD_HALF + LOT_DEPTH + FILL + 3) continue;
+        for (let k = -2; k <= 2; k++) {
+          const steps = this.terrain.prepare?.(this.roadS(n, l + k * 2), l + k * 2);
+          if (steps) yield* steps;
+        }
+        this.centerHeightAt(n, l);
+        if ((l & 15) === 0) yield;
+      }
+    }
     for (let i = 0; i < chunk.ns; i++) {
       const s = s0 + i * gen.cell;
       for (let j = 0; j < chunk.nl; j++) {
         const idx = i * chunk.nl + j;
         chunk.heights[idx] = this.shape(s, chunk.l0 + j * gen.cell, chunk.heights[idx]!);
       }
+      yield;
     }
-  };
+  }
 
   /** True if (s, l) is on a road shelf, bank, fill or kicker (for keeping trees and rocks off it). */
   onRoad(s: number, l: number, margin = 0): boolean {

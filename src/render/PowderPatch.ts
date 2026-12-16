@@ -8,6 +8,23 @@ const ATTRS = [
 ] as const;
 
 /**
+ * One number over one terrain cell, along its two triangles (a, b, d) and (b, e, d). A function of
+ * its own so the compiler has it fast after a few cells: inlined in build() the first patch of a
+ * run took almost half a second.
+ */
+function fillCell(to: Float32Array, at: number, step: number, rowStep: number, sub: number, A: number, B: number, D: number, E: number): void {
+  for (let vi = 0; vi <= sub; vi++) {
+    const v = vi / sub;
+    let o = at + vi * rowStep;
+    let p = A + (D - A) * v, du = (B - A) / sub;
+    const split = sub - vi;
+    for (let vj = 0; vj <= split; vj++, o += step) to[o] = p + du * vj;
+    p = E + (B - E) * (1 - v); du = (D - E) / sub;
+    for (let vj = split + 1; vj <= sub; vj++, o += step) to[o] = p + du * (sub - vj);
+  }
+}
+
+/**
  * Real depth for the board's track. The terrain mesh is far too coarse (2 m cells) to sink a
  * 30 cm trench into, and WebGL has no tessellation, so one dense grid rides along under the
  * rider: every terrain cell around them split `sub` times, each fine vertex laid exactly on the
@@ -124,20 +141,10 @@ export class PowderPatch {
         const off = tile!.position;
         for (let q = 0; q < ATTRS.length; q++) {
           const size = ATTRS[q]![1], from = src[q]!, to = arrays[q]!;
+          const at = (a * sub * n + b * sub) * size;
           for (let c = 0; c < size; c++) {
-            const A = from[va * size + c]!, B = from[vb * size + c]!, D = from[vd * size + c]!, E = from[ve * size + c]!;
             const add = q === 0 ? (c === 0 ? off.x : c === 1 ? off.y : off.z) : 0;
-            for (let vi = 0; vi <= sub; vi++) {
-              const v = vi / sub;
-              const row = ((a * sub + vi) * n + b * sub) * size + c;
-              for (let vj = 0; vj <= sub; vj++) {
-                const u = vj / sub;
-                // The terrain cell's two triangles: (a, b, d) and (b, e, d).
-                to[row + vj * size] = add + (u + v <= 1
-                  ? A + (B - A) * u + (D - A) * v
-                  : E + (D - E) * (1 - u) + (B - E) * (1 - v));
-              }
-            }
+            fillCell(to, at + c, size, n * size, sub, add + from[va * size + c]!, add + from[vb * size + c]!, add + from[vd * size + c]!, add + from[ve * size + c]!);
           }
         }
       }

@@ -19,8 +19,9 @@ import { SaveCard } from './SaveCard';
 export function makeRoads(seed: number, spline: SlopeSpline, features: FeaturePlacer, peaks: readonly HeliPeak[], spawnS: number): { roads: PassRoads; pads: HeliPads; reference: ChunkGenerator } {
   const pads = new HeliPads(peaks);
   // (Its cell is a hair over 1 m so FeaturePlacer keeps the game's own terrain as the one it reads.)
-  const reference = new ChunkGenerator(spline, { seed, cell: 1.0001, decorate: (c, g) => { features.decorate(c, g); pads.decorate(c, g); } });
-  const roads = new PassRoads(seed, { natural: (s, l) => reference.heightLocal(s, l), centerY: (s) => spline.y(s) }, spawnS);
+  const reference = new ChunkGenerator(spline, { seed, cell: 1.0001, decorate: (c, g) => { features.decorate(c, g); pads.decorate(c, g); },
+    decorateSteps: function* (c, g) { yield* features.decorateSteps(c, g); pads.decorate(c, g); } });
+  const roads = new PassRoads(seed, { natural: (s, l) => reference.heightLocal(s, l), prepare: (s, l) => reference.prepareAt(s, l), centerY: (s) => spline.y(s) }, spawnS);
   // Keep trees, rocks and features off the pass roads (FeaturePlacer keep-out hook, terrain commit 190b3f0).
   features.setKeepOut((s, l, m) => roads.onRoad(s, l, m));
   return { roads, pads, reference };
@@ -85,12 +86,18 @@ export class CarSave {
     this.pads.decorate(chunk, gen);
     this.roads.decorate(chunk, gen);
   };
+  /** The same in small steps (ChunkGenerator.prepare). */
+  *decorateSteps(chunk: TerrainChunk, gen: ChunkGenerator): Generator<void> {
+    this.pads.decorate(chunk, gen);
+    yield* this.roads.decorateSteps(chunk, gen);
+  }
 
   /** Build the view (needs the physics terrain for heights). */
   attach(scene: THREE.Scene, terrain: ChunkGenerator, detail: boolean): void {
     this.view = new CarView(this.roads, {
       toWorld: (s, l, out) => this.spline.toWorldXZ(s, l, out),
       height: (s, l) => terrain.heightLocal(s, l),
+      prepare: (s, l) => terrain.prepareAt(s, l),
       heading: (s) => this.spline.heading(s),
     }, detail);
     scene.add(this.view.group);
@@ -181,8 +188,9 @@ export class CarSave {
 
   /** Every rendered frame. */
   frame(dt: number, riderS: number, riderL: number, origin: THREE.Vector3, vr: boolean): void {
-    // The reference terrain only needs the roads ahead: drop what is behind or far to the side.
-    if (this.reference.cachedChunks > 160) this.reference.evictBefore(riderS - 100, riderL);
+    // The reference terrain only needs the roads ahead: drop what is behind. (Not what is far to the
+    // side: the far ring still levels the roads there.)
+    if (this.reference.cachedChunks > 160) this.reference.evictBefore(riderS - 100);
     this.view?.update(dt, this.active ? this.run.current : null, riderS, riderL, origin, this.saved);
     if (!this.card.visible) return;
     this.card.update(dt);

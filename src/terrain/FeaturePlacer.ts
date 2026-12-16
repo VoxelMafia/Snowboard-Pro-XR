@@ -1576,6 +1576,19 @@ export class FeaturePlacer implements RailProvider {
     return list ?? granite;
   }
 
+  /** Lays the rocks of a row in small steps: first the snow they lie on, so rocks(c, b) is cheap afterwards. */
+  *layRocks(c: number, b: number): Generator<void> {
+    const t = this.terrain;
+    if (!t || c < 0 || this.rockCache.has(FeaturePlacer.key(c, b))) return;
+    const mid = (c + 0.5) * t.chunkLength;
+    for (let q = t.lateralIndex(b * BAND - BAND / 2); q <= t.lateralIndex(b * BAND + BAND / 2 - 1); q++) {
+      const steps = t.prepareAt(mid, q * t.width);
+      if (steps) yield* steps;
+    }
+    this.granite(c, b);
+    yield;
+  }
+
   /** The rock (and ice) of a row, cached: what rocks() draws besides stumps, and what obstacleAt hits. */
   private granite(c: number, b: number): readonly Rock[] {
     const t = this.terrain;
@@ -1832,6 +1845,12 @@ export class FeaturePlacer implements RailProvider {
   }
 
   // --- RailProvider ------------------------------------------------------------------------
+
+  /** The terrain under a feature already exists (so asking for its rail or snag generates nothing). */
+  groundReady(f: Feature): boolean {
+    const t = this.terrain;
+    return !t || (t.ready(f.s, f.lateral) && t.ready(f.s + f.length, f.lateral));
+  }
 
   /** World-space rail for a box/rail feature (cached; needs a terrain attached via decorate). */
   railFor(f: Feature): Rail | null {

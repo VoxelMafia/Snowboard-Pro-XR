@@ -20,6 +20,11 @@ const DEADWOOD = 0xb3aa9c, DEADWOOD_DARK = 0x857c70;
 /** A dead birch keeps its bark: chalk white, banded with dark lenticels. */
 const BIRCH_WHITE = new THREE.Color(0xe8e4da), BIRCH_MARK = new THREE.Color(0x2e2823);
 
+const has = (list: readonly Feature[], id: number): boolean => {
+  for (let i = 0; i < list.length; i++) if (list[i]!.id === id) return true;
+  return false;
+};
+
 /**
  * Park rails and boxes built like real terrain-park features: a round-bar rail on vertical posts
  * with base skids, or a box with a white HDPE deck, steel coping and painted skirts down to the
@@ -34,7 +39,8 @@ export class RailRenderer {
   private readonly slots: Slot[] = [];
   private readonly scratch: Feature[] = [];
   private readonly origin = new THREE.Vector3();
-  private readonly live = new Set<number>();
+  private readonly near: Feature[] = [];
+  private readonly nearD: number[] = [];
   private readonly up = new THREE.Vector3(0, 1, 0);
 
   constructor(private readonly features: FeaturePlacer, count = 10, private readonly detail = true) {
@@ -58,24 +64,38 @@ export class RailRenderer {
   }
 
   setOrigin(o: THREE.Vector3): void {
+    // The built ones move with the origin instead of being built again.
+    for (const s of this.slots) s.group.position.add(this.origin).sub(o);
     this.origin.copy(o);
-    for (const s of this.slots) { s.id = -1; s.group.visible = false; }
   }
 
   update(riderS: number, riderL = 0): void {
-    const live = this.live;
-    live.clear();
     const list = this.features.featuresIn(riderS - 40, riderS + 350, this.scratch, riderL - 250, riderL + 250);
-    const drawn = (f: Feature) => (f.kind === 'box' || f.kind === 'rail' || !!f.snag) && !f.stump; // (stumps are instanced by the terrain)
     // The nearest ones get the pooled slots: whatever the rider can reach is always drawn.
-    const far = (f: Feature) => Math.abs(f.s + f.length / 2 - riderS) + 0.5 * Math.abs(f.lateral - riderL);
-    const near = list.filter(drawn).sort((p, q) => far(p) - far(q)).slice(0, this.slots.length);
-    for (const f of near) live.add(f.id);
-    for (const s of this.slots) if (s.id >= 0 && !live.has(s.id)) { s.id = -1; s.group.visible = false; }
-    for (const f of near) {
-      if (this.slots.some((s) => s.id === f.id)) continue;
-      const slot = this.slots.find((s) => s.id === -1);
+    const near = this.near, nearD = this.nearD;
+    near.length = nearD.length = 0;
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i]!;
+      if ((f.kind !== 'box' && f.kind !== 'rail' && !f.snag) || f.stump) continue; // (stumps are instanced by the terrain)
+      const d = Math.abs(f.s + f.length / 2 - riderS) + 0.5 * Math.abs(f.lateral - riderL);
+      let j = Math.min(near.length, this.slots.length - 1);
+      if (near.length === this.slots.length && d >= nearD[j]!) continue;
+      for (; j > 0 && nearD[j - 1]! > d; j--) { near[j] = near[j - 1]!; nearD[j] = nearD[j - 1]!; }
+      near[j] = f;
+      nearD[j] = d;
+    }
+    for (let i = 0; i < this.slots.length; i++) {
+      const s = this.slots[i]!;
+      if (s.id >= 0 && !has(near, s.id)) { s.id = -1; s.group.visible = false; }
+    }
+    for (let i = 0; i < near.length; i++) {
+      const f = near[i]!;
+      if (this.slotOf(f.id)) continue;
+      const slot = this.slotOf(-1);
       if (!slot) break;
+      const soon = !(nearD[i]! >= 120);
+      // Far ahead it can wait until the snow under it has been made.
+      if (!soon && !this.features.groundReady(f)) continue;
       if (f.snag) {
         const snag = this.features.snagFor(f);
         if (!snag) continue;
@@ -85,8 +105,15 @@ export class RailRenderer {
         if (!rail) continue;
         this.build(slot, rail, f);
       }
+      slot.group.position.set(0, 0, 0);
       slot.id = f.id;
+      if (!soon) break; // one a frame is plenty this far out
     }
+  }
+
+  private slotOf(id: number): Slot | null {
+    for (let i = 0; i < this.slots.length; i++) if (this.slots[i]!.id === id) return this.slots[i]!;
+    return null;
   }
 
   /** A cylinder from p to q (render space). */

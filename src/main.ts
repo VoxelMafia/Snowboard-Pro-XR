@@ -82,7 +82,7 @@ const features = new FeaturePlacer(seed);
 // Pass roads with road gaps, the wandering car that saves the run, and heli-drop peaks (src/progress).
 const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S, SPAWN_L);
 const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); };
-const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); carSave.decorate(c, g); };
+const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); yield* carSave.decorateSteps(c, g); };
 const terrain = new ChunkGenerator(spline, { seed, decorate, decorateSteps, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l),
   depthAt: (s, l) => features.snowDepth(s, l),
 });
@@ -928,6 +928,16 @@ const animate = (t: number, frame?: XRFrame): void => {
   }
   loop.frame(t / 1000);
 };
+// Every shadow caster without a depth material of its own shares one inside three, which then looks up
+// another shader each time the caster changes between plain, instanced and skinned: many times a frame.
+const depthMats = new Map<string, THREE.MeshDepthMaterial>();
+scene.traverse((o) => {
+  const m = o as THREE.InstancedMesh;
+  const kind = m.isInstancedMesh ? (m.instanceColor ? 'instanced, coloured' : 'instanced') : (o as THREE.SkinnedMesh).isSkinnedMesh ? 'skinned' : '';
+  if (!kind || !m.castShadow || m.customDepthMaterial) return;
+  if (!depthMats.has(kind)) depthMats.set(kind, new THREE.MeshDepthMaterial());
+  m.customDepthMaterial = depthMats.get(kind)!;
+});
 // Shaders first: a material compiled when it first comes into view (the first birch, the first
 // boulder) freezes the ride for a tenth of a second or more. The browser compiles them side by side
 // here; if a driver is slow about it the game starts anyway. The mountain is built in the meantime.
@@ -971,6 +981,7 @@ const swim = new SwimMeter();
 const slopeWorld = {
   toWorldXZ: (a: number, l: number, out: Float64Array) => spline.toWorldXZ(a, l, out),
   ground: terrain,
+  prepare: (a: number, l: number) => terrain.prepareAt(a, l),
   zoneAt: (a: number, l: number) => freeZoneOf(features, Math.floor(a / features.sectionLength), features.bandOf(l)),
 };
 // No markers on the mountain in play (?flags=1 shows the debug flag poles).

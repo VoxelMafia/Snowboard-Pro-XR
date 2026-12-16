@@ -86,6 +86,8 @@ export interface SlopeWorld {
   /** World (x, z) of (s, lateral) on the fall line. */
   toWorldXZ(s: number, lateral: number, out: Float64Array): Float64Array;
   ground: Ground;
+  /** Work still to do before the ground at (s, lateral) is cheap to read, in small steps; null when there is none. */
+  prepare?(s: number, lateral: number): Iterator<void> | null;
   /** Freeride world at (s, lateral), or null off the freeride faces. */
   zoneAt(s: number, lateral: number): FreeZone | null;
 }
