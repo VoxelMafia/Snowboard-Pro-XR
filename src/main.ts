@@ -18,6 +18,14 @@ import { TrailMap } from './render/TrailMap';
 import { BestTrack } from './render/BestTrack';
 import { GhostRiders } from './render/GhostRiders';
 import { BestRun } from './progress/BestRun';
+import { arrival, besideFriend, bump, standBeside, startSpot, type CrewWorld } from './net/Crew';
+import { Doing, still } from './net/Motion';
+import { PeerNetwork } from './net/PeerNetwork';
+import { Room } from './net/Room';
+import { cleanCode } from './net/RoomCode';
+import { GameMenu } from './menu/GameMenu';
+import { Settings } from './menu/Settings';
+import { FriendRiders } from './render/FriendRiders';
 import { QuietThree } from './render/QuietThree';
 import { PowderPatch } from './render/PowderPatch';
 import { ResortProps } from './render/ResortProps';
@@ -59,7 +67,6 @@ import { Rng } from './core/Rng';
 import { AvalancheFx, FX_DESKTOP, FX_QUEST } from './avalanche/AvalancheFx';
 import { lineAt } from './avalanche/LineChoice';
 import { makeSnowpack } from './avalanche/Snowpack';
-import { ZoneBadge } from './avalanche/ZoneBadge';
 import { ZoneRisk, zoneTrigger, avalancheModes, SECTION, BAND_W } from './avalanche/ZoneRisk';
 import { triggerChance } from './avalanche/SlabRelease';
 import { freeZoneOf } from './terrain/FreerideDesigner';
@@ -69,14 +76,20 @@ const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
 const autopilotMode = params.has('autopilot');
 const virtualDriverMode = params.has('virtualDriver');
+/** Opened by a tool, at a place or in a mode of its own: no menu, no dream. */
+const tooling = autopilotMode || virtualDriverMode || params.has('start') || params.has('lat');
+/** The menu comes first (?menu=0 and tools go straight to the snow). */
+const useMenu = !tooling && params.get('menu') !== '0';
+const settings = new Settings(browserStore());
 // Automatic jump on ledges, cliff lips and kicker take-offs (?autojump=0 turns it off; scripted drivers ride without it).
 const autoPop = new AutoPop();
 autoPop.cleanAir = !autopilotMode && !virtualDriverMode;
-autoPop.enabled = autoPop.cleanAir && params.get('autojump') !== '0';
+const setAutoPop = (): void => { autoPop.enabled = autoPop.cleanAir && (params.has('autojump') ? params.get('autojump') !== '0' : settings.now.autoJump); };
+setAutoPop();
 /** Render budget: ?quality=quest previews the standalone-headset profile on desktop. */
-const quality = pickQuality(params.get('quality'), true);
-/** The dream run that opens a visit: ?dream=1 forces it, ?dream=0 turns it off. */
-const dreamOverride = params.has('dream') ? params.get('dream') !== '0' : null;
+const quality = pickQuality(params.get('quality') ?? settings.now.graphics, true);
+/** The dream run that opens a visit: ?dream=1 forces it, ?dream=0 turns it off. It is ridden alone: never from a room. */
+const dreamOverride = (): boolean | null => (room.state !== 'off' ? false : params.has('dream') ? params.get('dream') !== '0' : settings.now.dream ? null : false);
 const dreamPolicy = new DreamPolicy(browserStore());
 
 // --- Simulation -----------------------------------------------------------------------------
@@ -98,6 +111,7 @@ let runStart = { s: startS, l: startL };
 const bus = new EventBus();
 const sound = new SoundSystem(bus);
 if (virtualDriverMode) sound.muted = true;
+sound.volume = settings.now.sound;
 const physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, bus, features, features);
 const input = createInput();
 const desktop = new DesktopController();
@@ -120,7 +134,7 @@ document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 // First person is a wide action-cam lens (?fov= to tune); the headset sets its own optics.
-const camera = new THREE.PerspectiveCamera(Number(params.get('fov') ?? 100), innerWidth / innerHeight, 0.05, 6000);
+const camera = new THREE.PerspectiveCamera(Number(params.get('fov') ?? settings.now.fov), innerWidth / innerHeight, 0.05, 6000);
 const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments, quality.name !== 'desktop');
 env.topY = terrain.heightLocal(SPAWN_S, SPAWN_L) + 2; // descent is measured from the peak, wherever the ride starts
 // Desktop: HDR bloom + grade. XR and the Quest profile render straight to the display.
@@ -139,9 +153,17 @@ const ghosts = new GhostRiders(spline, terrain, quality.name === 'desktop');
 // The headset's crew is a lighter cut of the same body: buckles, laces and folds nobody sees at their distance.
 void (quality.name === 'desktop' ? ghosts.dress(1, 0.02, 0.025) : ghosts.dress(0.65, 0.09, 0.1));
 scene.add(ghosts.mesh);
+// Riding with friends (src/net): up to eight in a room, joined by a code or ?room=CODE.
+const room = new Room(new PeerNetwork(), seed);
+const friends = new FriendRiders(ghosts, quality.name === 'desktop');
+scene.add(friends.group);
+room.onOtherMountain = (other, code) => { location.search = `?seed=${other}&room=${code}`; };
+addEventListener('pagehide', () => room.leave());
 const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0 };
 let rideTime = 0;
-const keepBest = (): void => { if (!autopilotMode && !virtualDriverMode) bestRun.keep(tricks.score); };
+/** This run jumped to a friend: not one line down the mountain any more, so it can't be the best one. */
+let runJumped = false;
+const keepBest = (): void => { if (!runJumped && !autopilotMode && !virtualDriverMode) bestRun.keep(tricks.score); };
 // Closing the page or taking the headset off mid-run must not lose it.
 addEventListener('pagehide', keepBest);
 document.addEventListener('visibilitychange', () => { if (document.hidden) keepBest(); });
@@ -216,9 +238,11 @@ const trickSide = new THREE.Vector3();
 const HEEL_GRABS = new Set(['Method', 'Melon', 'Stalefish', 'Roast beef']);
 const riderTrack = createRiderTrack();
 const firstPersonParent = camera.parent!;
-const FIRST_PERSON_FOV = camera.fov;
+let firstPersonFov = camera.fov;
 // First person is the desktop riding view; ?view=third remains available for follow-cam runs.
-let view: 'first' | 'third' = params.get('view') === 'third' ? 'third' : 'first';
+let view: 'first' | 'third' = (params.get('view') ?? settings.now.view) === 'third' ? 'third' : 'first';
+/** The view to ride in once the menu closes. */
+let playView = view;
 let wasXR = false;
 let desktopView = view;
 const camGround: GroundSample = { heightOnly: true, height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
@@ -230,12 +254,13 @@ function applyView(): void {
   if (view === 'third') scene.add(camera);
   else {
     firstPersonParent.add(camera);
-    camera.fov = FIRST_PERSON_FOV;
+    camera.fov = firstPersonFov;
     camera.updateProjectionMatrix();
   }
   chase.reset();
 }
 function toggleView(): void {
+  if (menu.open) return;
   view = view === 'third' ? 'first' : 'third';
   if (view === 'third' && document.pointerLockElement === renderer.domElement) document.exitPointerLock();
   if (xr.active) { comfort.blink(); xr.rig.resetDrone(); }
@@ -255,7 +280,10 @@ const overlay = new ComfortOverlay(camera);
 addEventListener('keydown', (e) => { if (e.code === 'KeyV') comfort.settings.vignette = !comfort.settings.vignette; });
 
 // --- VR: session, body input, calibration, safety ------------------------------------------
-const xr = new XRMode(renderer, camera, rig.hud, quality, () => { sound.wake(); source = xr.input; beginSitting(); }, () => { source = flatSource; beginSitting(); });
+const xr = new XRMode(renderer, camera, rig.hud, quality, () => { sound.wake(); source = xr.input; beginSitting(); }, () => {
+  source = flatSource;
+  if (useMenu) { flow.begin(false); openMenu(); } else beginSitting();
+});
 scene.add(xr.rig.dolly);
 if (params.get('emulate')) {
   // Dev only: emulate a Quest 3 (Meta IWER) so the XR path can be exercised without a headset.
@@ -265,7 +293,8 @@ if (params.get('emulate')) {
   (window as unknown as { __xrdevice: unknown }).__xrdevice = device;
 }
 const vrButton = await xr.manager.makeButton();
-document.body.appendChild(vrButton);
+const menu = new GameMenu(room, settings, browserStore(), vrButton);
+if (!useMenu) { document.body.appendChild(vrButton); Object.assign(vrButton.style, { position: 'fixed', bottom: '20px', left: '20px', zIndex: '20' }); }
 
 // --- Floating origin: render space = world - origin, re-centred every 1 km. ---------------
 const origin = new THREE.Vector3();
@@ -375,6 +404,8 @@ let sittings = 0;
 const getUpWorld: GetUpWorld = { toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out), obstacleAt: (x, z, r) => features.obstacleAt(x, z, r), ground: terrain };
 /** Which way the rider was going when they fell, yaw. */
 let fallYaw = 0;
+/** The start spot last stood on (Room.spot). */
+let placedSpot = 0;
 const getUpAt = new Float64Array(3), getUpXZ = new Float64Array(2);
 const getUpGs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 const flow = new RunFlow({
@@ -395,10 +426,13 @@ const flow = new RunFlow({
     const at = placed || autopilotMode || virtualDriverMode ? { s: startS, l: startL } : carSave.startPoint();
     runStart = at;
     keepBest(); // the run left behind, before its score is cleared
+    runJumped = false;
     const toBeat = bestRun.begin(`${seed}.${Math.round(at.s)}.${Math.round(at.l)}`);
     bestTrack.show(toBeat[0] ?? null);
     ghosts.show(toBeat, at.s, at.l);
-    placeRider(at.s, at.l, autopilotMode || virtualDriverMode ? 6 : -1);
+    // In a room every rider has a start spot of their own, side by side across the hill.
+    placedSpot = room.spot;
+    placeRider(at.s, startSpot(getUpWorld, at.s, at.l, room.spot, getUpGs), autopilotMode || virtualDriverMode ? 6 : -1);
     if ((placed || autopilotMode || virtualDriverMode) && !params.has('car')) carSave.idle(); else carSave.beginRun(at.s, at.l);
     // Always the same day on the mountain: every run from a peak meets the same snow and the same slides.
     if (avalanche) {
@@ -433,8 +467,7 @@ const flow = new RunFlow({
 /** Start (or, on entering or leaving VR, re-start) from the top: the dream only ever opens the first run of a visit. */
 function beginSitting(): void {
   flow.begin(dreamPolicy.shouldDream({
-    override: dreamOverride,
-    tooling: autopilotMode || virtualDriverMode || params.has('start') || params.has('lat'), vr: xr.active, firstRun: sittings++ === 0,
+    override: dreamOverride(), tooling, vr: xr.active, firstRun: sittings++ === 0,
   }));
 }
 
@@ -456,14 +489,16 @@ document.addEventListener('pointerlockchange', () => {
   } else {
     desktop.setDropIn(false);
     desktop.setGaze(null);
+    // Esc lets the mouse go: that calls the menu. (The switch to the chase camera lets it go too.)
+    if (view === 'first') callMenu();
   }
 });
 canvas.addEventListener('mousemove', (e) => {
   summitPointer.mouse = pointerLocked ? null : { x: (e.clientX / innerWidth) * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 };
   summitPointer.pad = false;
   if (!pointerLocked || xr.active) return;
-  desktopGazeYaw = wrapAngle(desktopGazeYaw - e.movementX * 0.0024);
-  rig.lookPitch = Math.max(-0.25, Math.min(1.15, rig.lookPitch + e.movementY * 0.0018));
+  desktopGazeYaw = wrapAngle(desktopGazeYaw - e.movementX * 0.0024 * settings.now.mouse);
+  rig.lookPitch = Math.max(-0.25, Math.min(1.15, rig.lookPitch + e.movementY * 0.0018 * settings.now.mouse));
 });
 
 // A fall costs a second: the body tumbles, then the rider is back on the board and the run goes on
@@ -484,7 +519,7 @@ bus.on('land', (e) => {
 });
 // Xbox pad on the flat screen: menu buttons and rumble (?rumble=0 turns the rumble off).
 const padPlay = new GamepadPlay(desktop.pad, bus, physics);
-padPlay.gain = Number(params.get('rumble') ?? 1);
+padPlay.gain = Number(params.get('rumble') ?? settings.now.rumble);
 
 let boardOpen = 0;
 let wasHolding = false;
@@ -496,6 +531,8 @@ const loop = new GameLoop({
   step: (dt) => {
     // VR: hold the run while calibrating or while safety has paused it.
     if (xr.active && (!xr.riding || xr.paused)) return;
+    // Behind the menu the rider waits: standing always, riding only when alone (friends ride on, and so do you).
+    if (menu.open && (room.count === 0 || physics.state.holding)) return;
     markStep();
     // On foot in a rescue: the board is off, the walker is moved per frame (updateRescue).
     if (rescueHeld()) return;
@@ -521,6 +558,7 @@ const loop = new GameLoop({
         desktop.setGaze(st.holding ? null : gazeFrame);
       } else desktop.setGaze(null);
       source.sample(dt, input);
+      if (menu.open) input.edge = input.foreAft = input.pop = input.windup = input.grab = input.compression = 0;
       // Headset start: stepping the lead foot forward into the riding stance drops in.
       if (xr.active && physics.state.holding) xr.holdInput(input);
       // Choosing a line: no drop-in until one is committed (a drop-in attempt is the commit).
@@ -530,6 +568,7 @@ const loop = new GameLoop({
       if (autoPop.cleanAir) autoPop.apply(dt, physics.state, terrain, input);
     }
     physics.step(input, dt);
+    touchFriends(dt);
     if (!physics.state.holding) desktop.setDropIn(false);
     telemetry.step();
     if (!fallen) tricks.update(dt, physics.lastCarving);
@@ -597,7 +636,7 @@ function renderFrame(alpha: number): void {
     rideSample.yaw = Math.atan2(s.forward.x, -s.forward.z);
     rideSample.flip = s.flipAngle;
     rideSample.edge = s.edgeAngle;
-    bestRun.record(rideSample);
+    if (!runJumped) bestRun.record(rideSample);
   }
   bestTrack.update(riderS);
   // Well behind what anything still asks about (an avalanche's crown, zones just ridden through): a
@@ -620,7 +659,7 @@ function renderFrame(alpha: number): void {
     farView?.setOrigin(origin);
     railView.setOrigin(origin);
   }
-  ghosts.update(dt, underWay ? rideDt : 0, riderS, origin, underWay || (flow.state === 'hold' && !runOver), underWay);
+  ghosts.update(dt, underWay ? rideDt : 0, riderS, origin, room.count === 0 && (underWay || (flow.state === 'hold' && !runOver)), underWay);
   resort.stream(features, spline, terrain, riderS, riderL, origin);
   for (let i = 0; i < mountains.length; i++) mountains[i]!.follow(riderS, riderL);
   terrain.prefetch(riderS, riderL);
@@ -697,6 +736,7 @@ function renderFrame(alpha: number): void {
     if (Math.abs(boardOpen) > 1e-4) rig.board.quaternion.multiply(boardOpenQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, boardOpen));
   }
   if (!s.crashed) rig.applyFlip(attitude.flip, 0.9, attitude.axis);
+  updateRoom(dt, now);
   // Powder: the tail stays down in the snow and the nose surfs up over the surface.
   rig.applyPress((view === 'third' ? riderModel.press : 0) - plane);
   // Grab tweak: the drawn board turns against the rider (boned legs, a method kicked up behind the back).
@@ -717,7 +757,7 @@ function renderFrame(alpha: number): void {
   // VR starts in first person (body-tracked riding); desktop goes back to its own view afterwards.
   if (xr.active !== wasXR) {
     wasXR = xr.active;
-    if (wasXR) { desktopView = view; view = params.get('view') === 'third' ? 'third' : 'first'; }
+    if (wasXR) { menu.hide(); desktopView = view; view = params.get('view') === 'third' ? 'third' : 'first'; }
     else { view = desktopView; applyView(); }
   }
   if (xr.active) xr.rig.thirdPerson = view === 'third';
@@ -882,6 +922,11 @@ function renderFrame(alpha: number): void {
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
   padPlay.frame(dt, !xr.active && source === desktop);
   if (padPlay.takeView()) toggleView();
+  const jump = padPlay.takeFriend(), hail = xr.takeHail();
+  if (jump || hail) jumpAsked = true;
+  if (jumpAsked) jumpToFriend();
+  if (menu.open) { menu.pad(); return; }
+  if (s.holding && padPlay.skip) callMenu();
   if (padPlay.takeFirstUse() && view === 'first' && !params.has('view') && !xr.active) toggleView();
   const pressUp = desktop.isDown('Enter') || padPlay.up;
   if (s.crashed && (pressUp || desktop.isDown('Space'))) flow.askUp();
@@ -930,7 +975,8 @@ telemetry.watch('air', () => (physics.state.rail ? 'rail' : physics.state.ground
 telemetry.watch('audio', () => sound.state);
 
 applyView();
-beginSitting();
+// The menu stands over the summit, where the rider waits; Play begins the visit.
+if (useMenu) { flow.begin(false); openMenu(); } else beginSitting();
 let lastXRT = -1;
 const animate = (t: number, frame?: XRFrame): void => {
   if (frame && xr.active) {
@@ -971,7 +1017,137 @@ addEventListener('resize', () => {
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { room, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+
+// --- Friends in the room -----------------------------------------------------------------------
+const mine = still();
+const mineQ = new THREE.Quaternion();
+const GRAB_LOOKS: Readonly<Record<string, 1 | 2 | 3>> = { Method: 1, Melon: 1, Stalefish: 1, 'Roast beef': 1, Indy: 2, Mute: 2, 'Tail grab': 2, 'Nose grab': 3, Japan: 3, Crail: 3 };
+const crewWorld: CrewWorld = { ...getUpWorld, heading: (s) => spline.heading(s), project: (x, z, hint, out) => spline.project(x, z, hint, out) };
+const landing = arrival();
+let jumpAsked = false;
+/** The friend jumped to last (slot), so that the next press goes to the next one. */
+let jumpedTo = -1;
+let bumpQuiet = 0;
+const evBump = { cause: 'tree' as const, strength: 0, time: 0 };
+addEventListener('keydown', (e) => { if (e.code === 'Escape' && !e.repeat && !pointerLocked && !(flow.state === 'dream' && dreamPolicy.canSkip)) callMenu(); });
+addEventListener('keydown', (e) => { if (e.code === 'KeyJ' && !e.repeat) jumpAsked = true; });
+
+/** Tell the friends where the board is (as drawn, before anything only this view adds) and draw them. */
+function updateRoom(dt: number, now: number): void {
+  friends.update(dt, now, room.friends, physics.state.position, origin);
+  // A start spot given (or given back): over to it, as long as you still stand at the start.
+  if (flow.state === 'hold' && placedSpot !== room.spot) flow.restart();
+  if (room.state !== 'in') { xr.crewLine = ''; return; }
+  const s = physics.state, pace = physics.speed > 0.5 ? physics.pace / physics.speed : 1;
+  if (s.crashed) {
+    trailP.copy(renderPos).add(physics.ragdoll.boardPos).sub(s.position);
+    mineQ.copy(physics.ragdoll.boardQ);
+  } else {
+    trailP.copy(rig.board.position);
+    // The own-eyes view opens the board under the rider: not how it rides.
+    mineQ.copy(rig.board.quaternion).multiply(boardOpenQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -boardOpen));
+  }
+  mine.x = trailP.x + origin.x; mine.y = trailP.y + origin.y; mine.z = trailP.z + origin.z;
+  mine.qx = mineQ.x; mine.qy = mineQ.y; mine.qz = mineQ.z; mine.qw = mineQ.w;
+  mine.vx = s.velocity.x * pace; mine.vy = s.velocity.y * (s.grounded ? pace : 1); mine.vz = s.velocity.z * pace;
+  mine.rush = pace;
+  mine.edge = s.edgeAngle / physics.cfg.maxEdgeAngle;
+  mine.crouch = input.compression;
+  mine.doing = s.crashed ? Doing.Fallen : s.holding ? Doing.Standing : s.rail ? Doing.Rail : s.grounded ? Doing.Riding : Doing.Air;
+  mine.grab = s.grabKind ? GRAB_LOOKS[s.grabKind] ?? 2 : 0;
+  room.score = tricks.score;
+  if (s.holding) xr.crewLine = room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`;
+  // The dream is ridden alone, somewhere else.
+  if (!flow.dreaming) room.send(mine);
+  else if (flow.state === 'dream') flow.skip();
+}
+
+/** Riders are solid to each other: a soft shove, never a fall. */
+function touchFriends(dt: number): void {
+  bumpQuiet = Math.max(0, bumpQuiet - dt);
+  const s = physics.state;
+  if (room.count === 0 || s.holding || s.crashed || s.rail || flow.state !== 'run') return;
+  for (let k = 0; k < room.friends.length; k++) {
+    if (!room.friends[k] || friends.shown(k) < 0.5) continue;
+    const hit = bump(s, friends.at[k]!, dt);
+    if (hit < 0.5 || bumpQuiet > 0) continue;
+    bumpQuiet = 0.6;
+    evBump.strength = Math.min(1, hit / 8);
+    evBump.time = s.time;
+    bus.emit('stumble', evBump);
+    if (xr.active) hapticPulse(renderer.xr.getSession(), 0.3 + evBump.strength * 0.5, 80);
+  }
+}
+
+/** J, Select or a raised hand: to the next friend, on the diagonal behind them, at their speed. */
+function jumpToFriend(): void {
+  const to = room.after(jumpedTo);
+  if (!to || menu.open || flow.dreaming || runOver || slide.swimming || rescueHeld() || (xr.active && !xr.riding)) { jumpAsked = false; return; }
+  // Fallen: on your feet first.
+  if (flow.state === 'crash') { flow.askUp(); return; }
+  jumpAsked = false;
+  jumpedTo = to.slot;
+  keepBest();
+  runJumped = true;
+  const f = friends.at[to.slot]!, from = riderS, others = friends.at.filter((_, k) => k !== to.slot && room.friends[k]);
+  if (f.doing === Doing.Standing) {
+    // Waiting at their start: stand beside them.
+    const time = physics.state.time, at = standBeside(crewWorld, f, others, riderS, getUpGs, landing);
+    physics.resetEdgeHold(at.x, at.z, at.dirX, at.dirZ);
+    physics.state.time = time;
+  } else {
+    const at = besideFriend(crewWorld, f, others, riderS, getUpGs, landing);
+    physics.getUp(at.x, at.z, at.dirX, at.dirZ, at.speed, f.rush);
+  }
+  riderS = landing.s;
+  riderL = landing.l;
+  desktopGazeYaw = yawOf(landing.dirX, landing.dirZ);
+  // Ridden metres only: the leap itself doesn't count.
+  runStartS += riderS - from;
+  if (slide.phase !== 'none') slide.reset();
+  markStep();
+  tricks.bailText = null;
+  trailToe.break();
+  trailHeel.break();
+  trailMap.lift();
+  lastTrail.set(Infinity, 0, 0);
+  chase.reset();
+  comfort.reset(desktopGazeYaw);
+  if (xr.active) comfort.blink();
+}
+
+// --- The menu -----------------------------------------------------------------------------------
+/** The menu called back while riding or waiting (Esc, the mouse let go, B on the pad at the start). */
+function callMenu(): void {
+  if (!useMenu || menu.open || xr.active) return;
+  playView = view;
+  openMenu();
+}
+/** Up over the live mountain, the rider seen from behind. */
+function openMenu(): void {
+  view = 'third';
+  applyView();
+  menu.show(room.state === 'in' ? 'friends' : 'main');
+}
+menu.onPlay = () => {
+  sound.wake();
+  view = playView;
+  applyView();
+  // The visit's first Play, where the dream run may come first. After that the menu only covers a ride going on.
+  if (sittings === 0) beginSitting();
+  // (Refused right after Esc let the mouse go: a click on the snow takes it.)
+  if (view === 'first') void Promise.resolve(canvas.requestPointerLock()).catch(() => undefined);
+  if (physics.state.holding) desktop.setDropIn(true);
+};
+settings.onChange = (what) => {
+  if (what === 'view') playView = settings.now.view;
+  else if (what === 'sound') sound.volume = settings.now.sound;
+  else if (what === 'fov' && !params.has('fov')) firstPersonFov = settings.now.fov;
+  else if (what === 'autoJump') setAutoPop();
+  else if (what === 'rumble' && !params.has('rumble')) padPlay.gain = settings.now.rumble;
+};
+if (useMenu && cleanCode(params.get('room'))) menu.join(params.get('room')!);
 
 /** The summit go/no-go per frame: hover from gaze / mouse / stick, commit, then drop in on the chosen line. */
 function updateSummit(dt: number): void {
@@ -1006,10 +1182,6 @@ const slopeWorld = {
 zoneRisk = new ZoneRisk(slopeWorld, (b) => features.isFreeride(b), params.get('flags') === '1');
 zoneRisk.setDay(makeSnowpack(seed, avyDay));
 if (zoneRisk.mesh) scene.add(zoneRisk.mesh);
-// The zone's risk as a badge: flies in fast, hangs in slow motion, flies out fast (no flags, no text while riding).
-const zoneBadge = new ZoneBadge();
-scene.add(zoneBadge.mesh);
-if (params.has('debug')) (window as unknown as { __badge: unknown }).__badge = zoneBadge;
 const avyFx = new AvalancheFx(slopeWorld, quality.name === 'desktop' ? FX_DESKTOP : FX_QUEST);
 avyFx.attachVeil(camera);
 const avyEye = new THREE.Vector3();
@@ -1057,15 +1229,7 @@ function updateSlide(dt: number): void {
     }
   }
   if (zoneRisk?.mesh && (avalanche || forceSlide)) zoneRisk.update(riderS, riderL, origin);
-  else if (zoneRisk && flow.state === 'run' && avalanche && !briefing && !forceSlide) {
-    const k = Math.floor(riderS / SECTION), b = Math.round(riderL / BAND_W);
-    const here = features.isFreeride(b) ? zoneRisk.peek(k, b) : undefined;
-    // Rate the zone you are in first (the drop-in badge), then the one ahead, a slice per frame.
-    zoneRisk.prefetch(here === undefined ? riderS - SECTION : riderS, riderL);
-    zoneBadge.update(dt, here ?? null, physics.state.grounded || !!physics.state.rail, camera);
-  }
-  if (flow.state !== 'run' && zoneBadge.mesh.visible) zoneBadge.hide();
-  if (flow.state === 'hold') zoneBadge.trigger.reset();
+  else if (zoneRisk && flow.state === 'run' && avalanche && !briefing && !forceSlide) zoneRisk.prefetch(riderS, riderL);
   slideFlowWas = flow.state;
   if (slide.phase === 'none') { avyFx.update(dt, slide, origin, camera.getWorldPosition(avyEye)); return; }
   let effort = 0;

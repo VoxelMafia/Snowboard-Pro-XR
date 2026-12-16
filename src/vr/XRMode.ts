@@ -63,6 +63,11 @@ export class XRMode {
   /** Set once when the rider asks for a new run from the result card; the game clears it by calling takeRestart(). */
   private restartRequested = false;
   private result: { title: string; stats: string; time: number; gesture: number } | null = null;
+  /** Shown under the start hint: the room you are in ('' when riding alone). */
+  crewLine = '';
+  /** One hand held up while riding or waiting at the start (the jump to a friend), seconds; -1 = done, until it comes down. */
+  private hail = 0;
+  private hailed = false;
   /** On-headset diagnostics panel (?diag, a controller grip squeeze, or arms crossed while standing still). */
   diag = typeof location !== 'undefined' && new URLSearchParams(location.search).has('diag');
   /** Extra lines for the diagnostics panel from the game (render stats, view, quality). */
@@ -144,6 +149,9 @@ export class XRMode {
     this.input.calibrateSteering(yawOf(ax.nx, ax.nz));
     return true;
   }
+
+  /** True once after the rider raised one hand and held it up for a second. */
+  takeHail(): boolean { const h = this.hailed; this.hailed = false; return h; }
 
   /** Call every XR frame before the game loop advances. */
   frame(frame: XRFrame, dt: number, travelYaw = this.input.viewYaw, forwardSign = 1, slip = 0, lateralSpeed = 0, boardYaw = travelYaw, speed = 10, grounded = true): void {
@@ -234,6 +242,8 @@ export class XRMode {
       if (this.holding && !this.wasHolding) this.recorder.run++;
       this.watchStart(dt, h, body.left, body.right);
       this.wasHolding = this.holding;
+      if (this.paused || this.result || !oneHandUp(h.y, body.left, body.right)) this.hail = 0;
+      else if (this.hail >= 0 && (this.hail += dt) > 1) { this.hail = -1; this.hailed = true; }
       if (!this.paused && !this.result) {
         const r = this.rec, yaw = this.rig.dolly.rotation.y;
         r.travelYaw = travelYaw - yaw; r.boardYaw = boardYaw - yaw; r.frameYaw = yaw; r.forwardSign = forwardSign;
@@ -249,8 +259,8 @@ export class XRMode {
       else if (this.holding) {
         const lead = this.input.stance.side === 'regular' ? 'LEFT' : 'RIGHT';
         this.panel.show('Ready to drop in', this.input.seated
-          ? `Lean toward your ${lead} side to start.\nLook where you want to go: the board follows your eyes.\nLean forward (toes) or back (heels) to carve harder. Duck + up = ollie.`
-          : `Face down the hill. Step your ${lead} foot forward\ninto your riding stance to start.\nLook where you want to go: the board follows your eyes.`, this.input.seated ? -1 : Math.min(1, this.holdTime));
+          ? `Lean toward your ${lead} side to start.\nLook where you want to go: the board follows your eyes.\nLean forward (toes) or back (heels) to carve harder.\nDuck + up = ollie.${this.crewLine}`
+          : `Face down the hill. Step your ${lead} foot forward\ninto your riding stance to start.\nLook where you want to go: the board follows your eyes.${this.crewLine}`, this.input.seated ? -1 : Math.min(1, this.holdTime));
       } else this.panel.hide();
     }
   }

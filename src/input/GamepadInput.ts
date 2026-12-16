@@ -20,7 +20,7 @@ import type { RiderInputState } from '../physics/Biomechanics';
  *                  pressed as the snow arrives = bend into the landing and soak it up
  *   X (or RB)      an Indy without the stick (a grab folds the rider up too: turns faster)
  *   LT             brake (in the air: stop the rotation, spot the landing)
- *   Y view   Menu / View restart   A after a fall: up at once   B skip the dream
+ *   Y view   Menu restart   View next friend (in a room)   A after a fall: up at once   B skip the dream
  */
 
 export interface PadButtonLike { readonly pressed: boolean; readonly value: number }
@@ -350,6 +350,8 @@ export class GamepadPlay {
   up = false;
   skip = false;
   private viewWas = false;
+  private friendWas = false;
+  private friendHit = false;
   private aWas = false;
   private aFresh = false;
   private viewHit = false;
@@ -382,6 +384,8 @@ export class GamepadPlay {
 
   /** True once: Y was pressed since the last call. */
   takeView(): boolean { const h = this.viewHit; this.viewHit = false; return h; }
+  /** True once: View (Select) was pressed since the last call. */
+  takeFriend(): boolean { const h = this.friendHit; this.friendHit = false; return h; }
   /** True once: the player picked the pad up for the first time. */
   takeFirstUse(): boolean { const h = this.firstUse; this.firstUse = false; return h; }
 
@@ -389,14 +393,17 @@ export class GamepadPlay {
   frame(dt: number, enabled = true): void {
     const pad = enabled ? findPad() : null;
     this.restart = this.up = this.skip = false;
-    if (!pad) { this.viewWas = false; this.pulseLeft = 0; return; }
+    if (!pad) { this.viewWas = this.friendWas = false; this.pulseLeft = 0; return; }
     const down = (i: number): boolean => pad.buttons[i]?.pressed ?? false;
     // Only pressed anew after the fall: a crouch held into the crash must not skip it.
     const a = down(PAD.A);
     if (!this.ride.state.crashed) this.aFresh = false;
     else if (a && !this.aWas) this.aFresh = true;
     this.aWas = a;
-    this.restart = down(PAD.MENU) || down(PAD.VIEW);
+    this.restart = down(PAD.MENU);
+    const friend = down(PAD.VIEW);
+    if (friend && !this.friendWas) this.friendHit = true;
+    this.friendWas = friend;
     this.up = a && this.aFresh;
     this.skip = down(PAD.B);
     const y = down(PAD.Y);

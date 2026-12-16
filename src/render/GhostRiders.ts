@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { STEP, smoothAt, turn, type RunLine } from '../progress/BestRun';
-import { POSE_COUNT, bakeCrew, crewMaterial, crewShadowMaterial, crewUniforms, drawOutfits, poseIndex } from './CrewModel';
+import { POSE_COUNT, bakeCrew, blendPoses, crewMaterial, crewShadowMaterial, crewUniforms, drawOutfits, poseIndex } from './CrewModel';
 import type { GroundSample } from '../terrain/Ground';
 
 const COUNT = 3;
@@ -9,8 +9,8 @@ const RIDE = poseIndex('ride'), TOE = poseIndex('toe'), HEEL = poseIndex('heel')
 /** The grab each one holds through its jumps. */
 const GRAB = [poseIndex('method'), poseIndex('indy'), poseIndex('nose')];
 
-/** Where each ghost waits at the start, metres (down the hill, across it) from the rider. */
-const WAIT: readonly (readonly [number, number])[] = [[3.5, -4.2], [3.2, 4.4], [6.5, 8.4]];
+/** Where each ghost waits at the start, metres (down the hill, across it) from the rider: side by side, everyone on a spot of their own. */
+const WAIT: readonly (readonly [number, number])[] = [[0.3, -3], [0.2, 3], [0.4, 6]];
 /**
  * How each one drops in: seconds after the rider, the length and height of the hop off the start
  * edge, full turns spun in it, and how far the knees come up. One after another, each their own way.
@@ -38,8 +38,9 @@ const ACROSS = -Math.PI / 2;
  */
 export class GhostRiders {
   readonly mesh: THREE.InstancedMesh;
-  private readonly look = crewUniforms(COUNT);
-  private dressed = false;
+  /** Their clothes and the baked body (FriendRiders borrows the body once `dressed`). */
+  readonly look = crewUniforms(COUNT);
+  dressed = false;
   /** How far each one has faded in, 0..1. */
   private readonly fade: THREE.InstancedBufferAttribute;
   /** The four strongest poses of each and their shares: what the shader blends. */
@@ -248,7 +249,7 @@ export class GhostRiders {
       pose[edge > 0 ? TOE : HEEL] = (1 - soak) * turned;
       pose[RIDE] = (1 - soak) * (1 - turned);
     }
-    this.blend(k, dt);
+    blendPoses(this.share, k, pose, this.fade.getX(k) < 0.05 ? 1 : Math.min(1, dt * 8), this.pose, this.weight);
     fwd.set(Math.sin(yaw), 0, -Math.cos(yaw));
     fwd.addScaledVector(up, -fwd.dot(up)).normalize();
     // On edge the whole rider leans into the turn: + puts the toe side down.
@@ -265,25 +266,6 @@ export class GhostRiders {
       this.m.premultiply(FLIP.makeTranslation(-hx, -hy, -hz)).premultiply(FLIP.makeRotationAxis(FLIP_AXIS, flip)).premultiply(FLIP.makeTranslation(hx, hy, hz));
     }
     this.mesh.setMatrixAt(k, this.m);
-  }
-
-  /** Ease ghost k's poses toward `want` and hand the strongest four to the shader. */
-  private blend(k: number, dt: number): void {
-    const { share, want, pose, weight } = this, o = k * POSE_COUNT, P = pose.array, W = weight.array;
-    let total = 0, kept = 0;
-    for (let p = 0; p < POSE_COUNT; p++) total += want[p]!;
-    const ease = this.fade.getX(k) < 0.05 ? 1 : Math.min(1, dt * 8);
-    for (let p = 0; p < POSE_COUNT; p++) share[o + p]! += (want[p]! / total - share[o + p]!) * ease;
-    for (let j = 0; j < 4; j++) {
-      let best = 0, w = -1;
-      for (let p = 0; p < POSE_COUNT; p++) {
-        if (share[o + p]! > w && !(j > 0 && P[k * 4] === p) && !(j > 1 && P[k * 4 + 1] === p) && !(j > 2 && P[k * 4 + 2] === p)) { best = p; w = share[o + p]!; }
-      }
-      P[k * 4 + j] = best;
-      W[k * 4 + j] = w = w < 0.004 ? 0 : w;
-      kept += w;
-    }
-    for (let j = 0; j < 4; j++) W[k * 4 + j]! /= kept;
   }
 }
 const TAU = Math.PI * 2;

@@ -41,8 +41,13 @@ export class Panel {
     g.fillText(title, 40, 90);
     g.fillStyle = '#e8fbff';
     g.font = '500 38px system-ui, sans-serif';
-    let y = 160;
-    for (const line of body.split('\n')) { g.fillText(line, 40, y); y += 52; }
+    // Long texts are written smaller, so that every line stays on the panel (and above the bar).
+    const lines = body.split('\n');
+    let fit = Math.min(1, ((progress >= 0 ? h - 76 : h - 28) - 122) / (lines.length * 52));
+    for (const line of lines) fit = Math.min(fit, (w - 80) / g.measureText(line).width);
+    g.font = `500 ${Math.floor(38 * fit)}px system-ui, sans-serif`;
+    let y = 122 + 38 * fit;
+    for (const line of lines) { g.fillText(line, 40, y); y += 52 * fit; }
     if (progress >= 0) {
       g.fillStyle = 'rgba(63,244,255,0.25)';
       g.fillRect(40, h - 64, w - 80, 22);

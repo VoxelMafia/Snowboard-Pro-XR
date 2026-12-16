@@ -382,6 +382,15 @@ describe('xbox pad', () => {
       r.press(PAD.Y); play.frame(DT);
       expect(play.takeView()).toBe(true);
       expect(play.takeView()).toBe(false);
+      // Select is the jump to a friend, once per press; only Start restarts.
+      r.press(PAD.VIEW); play.frame(DT); play.frame(DT);
+      expect(play.restart).toBe(false);
+      expect(play.takeFriend()).toBe(true);
+      play.frame(DT);
+      expect(play.takeFriend()).toBe(false);
+      r.press(PAD.VIEW, 0); r.press(PAD.MENU); play.frame(DT);
+      expect(play.restart).toBe(true);
+      r.press(PAD.MENU, 0);
       play.gain = 0; r.fx.length = 0; r.axes[0] = 1;
       r.step(1, () => play.frame(DT));
       expect(r.fx.length).toBe(0);

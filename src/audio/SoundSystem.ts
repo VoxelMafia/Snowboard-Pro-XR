@@ -214,6 +214,7 @@ export class SoundSystem {
   private loading = false;
   private loaded = false;
   private _muted = false;
+  private _volume = 1;
   private lastShotAt = 0;
 
   constructor(bus: EventBus, baseUrl = import.meta.env.BASE_URL ?? '/') {
@@ -266,9 +267,17 @@ export class SoundSystem {
 
   set muted(m: boolean) {
     this._muted = m;
-    if (this.ctx && this.master) {
-      this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.04);
-    }
+    this.level();
+  }
+
+  /** 0 .. 1, the player's own setting. */
+  set volume(v: number) {
+    this._volume = v;
+    this.level();
+  }
+
+  private level(): void {
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(this._muted ? 0 : 0.9 * this._volume, this.ctx.currentTime, 0.04);
   }
 
   get state(): string {
@@ -298,7 +307,7 @@ export class SoundSystem {
       comp.release.value = 0.16;
 
       this.master = this.ctx.createGain();
-      this.master.gain.value = this._muted ? 0 : 0.9;
+      this.master.gain.value = this._muted ? 0 : 0.9 * this._volume;
       comp.connect(this.master);
       this.master.connect(this.ctx.destination);
 

@@ -1,0 +1,48 @@
+import type { FlagStore } from '../flow/DreamPolicy';
+
+const KEY = 'sbx.settings';
+
+/** The player's own choices, remembered on this device. An address like ?view= or ?quality= still wins over them. */
+export interface Choices {
+  view: 'first' | 'third';
+  /** 0 .. 1. */
+  sound: number;
+  /** Mouse speed, 1 = as built. */
+  mouse: number;
+  /** First-person field of view, degrees. */
+  fov: number;
+  autoJump: boolean;
+  /** Pad rumble, 0 .. 1. */
+  rumble: number;
+  /** Read once, when the page opens. */
+  graphics: 'auto' | 'desktop' | 'quest';
+  /** Open a visit with the dream run. */
+  dream: boolean;
+}
+export const DEFAULTS: Readonly<Choices> = { view: 'first', sound: 1, mouse: 1, fov: 100, autoJump: true, rumble: 1, graphics: 'auto', dream: true };
+export const LIMITS = { sound: [0, 1], mouse: [0.4, 2.4], fov: [80, 115], rumble: [0, 1] } as const;
+const WORDS: { readonly [K in 'view' | 'graphics']: readonly Choices[K][] } = { view: ['first', 'third'], graphics: ['auto', 'desktop', 'quest'] };
+
+export class Settings {
+  readonly now: Choices = { ...DEFAULTS };
+  onChange: ((what: keyof Choices) => void) | null = null;
+
+  constructor(private readonly store: FlagStore) {
+    let saved: Partial<Record<keyof Choices, unknown>> = {};
+    try { saved = (JSON.parse(store.get(KEY) ?? '{}') ?? {}) as typeof saved; } catch { /* damaged: the defaults */ }
+    for (const k of Object.keys(DEFAULTS) as (keyof Choices)[]) if (valid(k, saved[k])) (this.now as unknown as Record<string, unknown>)[k] = saved[k];
+  }
+
+  set<K extends keyof Choices>(what: K, value: Choices[K]): void {
+    if (!valid(what, value) || this.now[what] === value) return;
+    this.now[what] = value;
+    this.store.set(KEY, JSON.stringify(this.now));
+    this.onChange?.(what);
+  }
+}
+
+function valid(what: keyof Choices, v: unknown): boolean {
+  if (what === 'view' || what === 'graphics') return (WORDS[what] as readonly unknown[]).includes(v);
+  if (what === 'autoJump' || what === 'dream') return typeof v === 'boolean';
+  return typeof v === 'number' && v >= LIMITS[what][0] && v <= LIMITS[what][1];
+}

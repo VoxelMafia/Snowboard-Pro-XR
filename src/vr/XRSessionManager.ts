@@ -64,16 +64,13 @@ export class XRSessionManager {
    */
   async makeButton(): Promise<HTMLElement> {
     const bar = document.createElement('div');
-    Object.assign(bar.style, {
-      position: 'fixed', bottom: '20px', left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: '12px', zIndex: '20',
-    });
+    Object.assign(bar.style, { display: 'flex', flexDirection: 'column', gap: '10px' });
     const make = (side: StanceSide, label: string, primary: boolean): void => {
       const b = document.createElement('button');
       b.textContent = label;
       Object.assign(b.style, {
-        padding: '12px 22px', font: '600 16px system-ui, sans-serif', borderRadius: '24px', cursor: 'pointer', whiteSpace: 'nowrap',
-        color: primary ? '#062a33' : '#d8fbff', background: primary ? '#3ff4ff' : 'rgba(6,42,51,0.75)',
-        border: primary ? 'none' : '2px solid #3ff4ff', boxShadow: primary ? '0 0 18px rgba(63,244,255,0.6)' : 'none',
+        padding: '11px 18px', font: '600 16px system-ui, sans-serif', borderRadius: '10px', cursor: 'pointer', textAlign: 'left',
+        color: '#fff', background: primary ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.35)',
       });
       b.onclick = () => {
         if (this.session) { void this.session.end(); return; }
@@ -82,8 +79,8 @@ export class XRSessionManager {
       };
       bar.appendChild(b);
     };
-    make('regular', 'Enter VR · Regular (left foot forward)', true);
-    make('goofy', 'Enter VR · Goofy (right foot forward)', false);
+    make('regular', 'Enter VR, left foot forward', true);
+    make('goofy', 'Enter VR, right foot forward', false);
     if (!(await this.supported())) bar.style.display = 'none';
     return bar;
   }

@@ -565,9 +565,10 @@ export class SnowboardPhysics {
   }
 
   /** Back on the board after a fall, rolling: the run (its clock and the work done) goes on. */
-  getUp(x: number, z: number, forwardX: number, forwardZ: number, speed: number): void {
+  getUp(x: number, z: number, forwardX: number, forwardZ: number, speed: number, rush = 1): void {
     const time = this.state.time;
     this.reset(x, z, forwardX, forwardZ, speed, false);
+    this.rush = rush;
     this.state.time = time;
   }
 

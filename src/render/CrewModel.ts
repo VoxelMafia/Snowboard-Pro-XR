@@ -130,6 +130,27 @@ const VERTEX_PARS = /* glsl */ `
 /** A crisp dissolve instead of see-through limbs. */
 const FADE = /* glsl */ `if (vFade < 0.995 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= vFade) discard;`;
 
+/**
+ * Ease rider k's share of every pose (`share`, POSE_COUNT per rider) toward `want` and hand the
+ * strongest four to the shader, as instance `at` of the attributes.
+ */
+export function blendPoses(share: Float32Array, k: number, want: Float32Array, ease: number, pose: THREE.InstancedBufferAttribute, weight: THREE.InstancedBufferAttribute, at = k): void {
+  const o = k * POSE_COUNT, i = at * 4, P = pose.array, W = weight.array;
+  let total = 0, kept = 0;
+  for (let p = 0; p < POSE_COUNT; p++) total += want[p]!;
+  for (let p = 0; p < POSE_COUNT; p++) share[o + p]! += (want[p]! / total - share[o + p]!) * ease;
+  for (let j = 0; j < 4; j++) {
+    let best = 0, w = -1;
+    for (let p = 0; p < POSE_COUNT; p++) {
+      if (share[o + p]! > w && !(j > 0 && P[i] === p) && !(j > 1 && P[i + 1] === p) && !(j > 2 && P[i + 2] === p)) { best = p; w = share[o + p]!; }
+    }
+    P[i + j] = best;
+    W[i + j] = w = w < 0.004 ? 0 : w;
+    kept += w;
+  }
+  for (let j = 0; j < 4; j++) W[i + j]! /= kept;
+}
+
 /** The cloth of the main rider, posed and coloured per instance. */
 export function crewMaterial(u: CrewUniforms): THREE.Material {
   const m = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.15, sheenColor: 0xffe8c0, repeat: [4, 5], normalScale: 0.45, snow: 0.15, side: THREE.DoubleSide });
@@ -161,7 +182,7 @@ export function crewMaterial(u: CrewUniforms): THREE.Material {
           diffuseColor.rgb = mix(print, vDeck.rgb * min(1.0, hi * 1.3), smoothstep(0.08, 0.3, hi - lo));
         }`);
   };
-  m.customProgramCacheKey = () => 'crew';
+  m.customProgramCacheKey = () => `crew ${u.uPalette.value.length}`;
   return m;
 }
 

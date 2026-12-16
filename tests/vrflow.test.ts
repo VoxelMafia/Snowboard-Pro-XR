@@ -12,7 +12,7 @@ import { InclinedPlane } from './helpers';
 
 /** Just enough of a page for the canvas-drawn panels (nothing is rendered in these tests). */
 beforeAll(() => {
-  const ctx = new Proxy({ canvas: { width: 1024, height: 384 } }, { get: (t, k) => (k in t ? (t as never)[k] : () => undefined), set: () => true });
+  const ctx = new Proxy({ canvas: { width: 1024, height: 384 }, measureText: () => ({ width: 800 }) }, { get: (t, k) => (k in t ? (t as never)[k] : () => undefined), set: () => true });
   (globalThis as unknown as { document: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
 });
 

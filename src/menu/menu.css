@@ -1,0 +1,33 @@
+.menu {
+  position: fixed; inset: 0; z-index: 20; box-sizing: border-box; overflow-y: auto;
+  padding: 5vh 24px 5vh max(24px, 7vw);
+  color: #fff; font: 500 16px/1.4 system-ui, sans-serif;
+  background: linear-gradient(90deg, rgba(14, 26, 46, .8), rgba(14, 26, 46, .55) 30%, rgba(14, 26, 46, 0) 62%);
+}
+.menu[hidden], .menu [hidden] { display: none !important; }
+.menu .column { min-height: 100%; width: min(360px, 100%); display: flex; flex-direction: column; justify-content: center; gap: 24px; }
+.menu h1 { margin: 0; font-size: clamp(36px, 5vw, 60px); line-height: 1; font-weight: 800; letter-spacing: -.03em; }
+.menu h2 { margin: 0; font-size: 24px; font-weight: 700; }
+.menu p { margin: 0; color: #dbe6f2; }
+.menu section { display: flex; flex-direction: column; gap: 12px; }
+.menu button, .menu input, .menu select { font: inherit; color: #fff; box-sizing: border-box; }
+.menu button, .menu a {
+  display: block; box-sizing: border-box; padding: 11px 18px; font-weight: 600; text-align: left; text-decoration: none; color: #fff;
+  border-radius: 10px; border: 1px solid rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .1); cursor: pointer;
+}
+.menu button:hover, .menu a:hover { background: rgba(255, 255, 255, .24); }
+.menu button.main { font-size: 22px; font-weight: 700; padding: 14px 20px; color: #10213a; background: #fff; border-color: #fff; }
+.menu button.main:hover { background: #ffe9c4; }
+.menu :focus-visible { outline: 3px solid #ffb84d; outline-offset: 3px; }
+.menu input[type=text] { min-width: 0; width: 100%; padding: 11px 14px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .45); background: rgba(10, 20, 36, .6); }
+.menu input::placeholder { color: #a9b8ca; }
+.menu .code { text-transform: uppercase; letter-spacing: .2em; font-weight: 700; }
+.menu .code::placeholder { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.menu .join, .menu .row { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
+.menu .room { font-size: 56px; line-height: 1; font-weight: 800; letter-spacing: .12em; user-select: all; }
+.menu label { display: grid; grid-template-columns: 1fr 150px; gap: 12px; align-items: center; min-height: 34px; }
+.menu label.field { grid-template-columns: 1fr; gap: 6px; }
+.menu select { width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .45); background: #1b2c46; }
+.menu input[type=range] { width: 100%; accent-color: #ffb84d; }
+.menu input[type=checkbox] { width: 22px; height: 22px; margin: 0; accent-color: #ffb84d; justify-self: start; }
+@media (max-width: 700px) { .menu { background: rgba(14, 26, 46, .6); } }

@@ -1,0 +1,260 @@
+import { Quaternion, Vector3 } from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { arrival, besideFriend, bump, standBeside, startSpot, type CrewWorld } from '../src/net/Crew';
+import { Doing, MotionTrack, PACKET, pack, still, unpack, type Motion } from '../src/net/Motion';
+import { NetworkError, type Network, type Station, type Wire } from '../src/net/Network';
+import { ROOM_SIZE, Room, cleanName } from '../src/net/Room';
+import { cleanCode, makeCode, roomLink } from '../src/net/RoomCode';
+import { Settings, DEFAULTS } from '../src/menu/Settings';
+import type { GroundSample } from '../src/terrain/Ground';
+import { InclinedPlane } from './helpers';
+
+/** Players in one process: messages arrive a moment later, as over a real line. */
+class Air implements Network {
+  readonly stations = new Map<string, AirStation>();
+  private n = 0;
+  async open(address = `rider-${this.n++}`): Promise<Station> {
+    await Promise.resolve();
+    if (this.stations.has(address)) throw new NetworkError('taken');
+    const s = new AirStation(this, address);
+    this.stations.set(address, s);
+    return s;
+  }
+}
+class AirStation implements Station {
+  onWire: Station['onWire'] = null;
+  onLost: Station['onLost'] = null;
+  readonly wires: AirWire[] = [];
+  constructor(private readonly air: Air, readonly address: string) {}
+  async connect(address: string, hello: string): Promise<Wire> {
+    await Promise.resolve();
+    const to = this.air.stations.get(address);
+    if (!to) throw new NetworkError('missing');
+    const a = new AirWire(address), b = new AirWire(this.address);
+    a.other = b; b.other = a;
+    this.wires.push(a); to.wires.push(b);
+    to.onWire?.(b, hello);
+    return a;
+  }
+  close(): void { this.air.stations.delete(this.address); for (const w of this.wires) w.close(); }
+}
+class AirWire implements Wire {
+  onMessage: Wire['onMessage'] = null;
+  onClose: Wire['onClose'] = null;
+  other!: AirWire;
+  private closed = false;
+  constructor(readonly peer: string) {}
+  send(d: string | Uint8Array<ArrayBuffer>): void {
+    if (this.closed) return;
+    const m = typeof d === 'string' ? d : d.slice().buffer;
+    setTimeout(() => this.other.onMessage?.(m), 5);
+  }
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    const o = this.other;
+    setTimeout(() => { if (!o.closed) { o.closed = true; o.onClose?.(); } }, 5);
+  }
+}
+
+async function room(riders: number): Promise<{ air: Air; all: Room[] }> {
+  const air = new Air(), all: Room[] = [];
+  for (let i = 0; i < riders; i++) {
+    const r = new Room(air, 1337, () => Date.now());
+    r.name = `R${i}`;
+    const going = i === 0 ? r.create() : r.join(all[0]!.code);
+    await vi.advanceTimersByTimeAsync(200);
+    await going;
+    all.push(r);
+  }
+  await vi.advanceTimersByTimeAsync(1500);
+  return { air, all };
+}
+const names = (r: Room): string[] => r.friends.filter((f) => f).map((f) => f!.name).sort();
+
+describe('a room', () => {
+  it('joins everybody to everybody, each on a start spot of their own', async () => {
+    vi.useFakeTimers();
+    const { all } = await room(ROOM_SIZE);
+    all.forEach((r, i) => {
+      expect(r.state).toBe('in');
+      expect(names(r)).toEqual(all.map((o) => o.name).filter((n) => n !== `R${i}`));
+    });
+    expect(new Set(all.map((r) => r.spot)).size).toBe(ROOM_SIZE);
+    all.forEach((r) => r.leave());
+    vi.useRealTimers();
+  });
+
+  it('turns away a wrong code and one rider too many', async () => {
+    vi.useFakeTimers();
+    const { air, all } = await room(ROOM_SIZE);
+    const extra = new Room(air, 1337, () => Date.now());
+    void extra.join(all[0]!.code);
+    await vi.advanceTimersByTimeAsync(200);
+    expect([extra.state, extra.problem]).toEqual(['off', 'full']);
+    void extra.join('ZZZZ' === all[0]!.code ? 'YYYY' : 'ZZZZ');
+    await vi.advanceTimersByTimeAsync(200);
+    expect([extra.state, extra.problem]).toEqual(['off', 'noRoom']);
+    all.forEach((r) => r.leave());
+    vi.useRealTimers();
+  });
+
+  it('stays open when the one who made it leaves: the code still lets people in', async () => {
+    vi.useFakeTimers();
+    const { air, all } = await room(3);
+    const code = all[0]!.code;
+    all[0]!.leave();
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(names(all[1]!)).toEqual(['R2']);
+    const late = new Room(air, 1337, () => Date.now());
+    late.name = 'Late';
+    void late.join(code);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(names(late)).toEqual(['R1', 'R2']);
+    expect(new Set([late, all[1]!, all[2]!].map((r) => r.spot)).size).toBe(3);
+    [late, all[1]!, all[2]!].forEach((r) => r.leave());
+    vi.useRealTimers();
+  });
+
+  it('sends a newcomer on to the mountain the room is on', async () => {
+    vi.useFakeTimers();
+    const { air, all } = await room(1);
+    const other = new Room(air, 7, () => Date.now());
+    const moved = vi.fn();
+    other.onOtherMountain = moved;
+    void other.join(all[0]!.code);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(moved).toHaveBeenCalledWith(1337, all[0]!.code);
+    all[0]!.leave(); other.leave();
+    vi.useRealTimers();
+  });
+
+  it('carries the ride across, and the jump goes round the friends in turn', async () => {
+    vi.useFakeTimers();
+    const { all } = await room(3);
+    const me = still();
+    for (let i = 0; i < 30; i++) {
+      for (const [k, r] of all.entries()) { me.x = k * 10 + i * 0.5; me.vx = 15; me.doing = Doing.Riding; r.send(me); }
+      await vi.advanceTimersByTimeAsync(34);
+    }
+    const a = all[0]!, first = a.after(-1)!, second = a.after(first.slot)!;
+    expect(second.id).not.toBe(first.id);
+    expect(a.after(second.slot)!.id).toBe(first.id);
+    const seen = still();
+    expect(first.track.read(Date.now(), seen)).toBe(true);
+    expect(seen.x).toBeGreaterThan(first.track.latest!.x - 2.5);
+    expect(seen.x).toBeLessThanOrEqual(first.track.latest!.x);
+    // Nobody heard from: nobody to jump to.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(a.after(-1)).toBeNull();
+    all.forEach((r) => r.leave());
+    vi.useRealTimers();
+  });
+});
+
+describe('positions on the wire', () => {
+  const view = (): DataView => new DataView(new ArrayBuffer(PACKET));
+  const riding = (x: number): Motion => ({ ...still(), x, y: -1200, z: -8000, vx: 20, edge: -0.6, crouch: 0.4, rush: 1.25, doing: Doing.Air, grab: 2 });
+
+  it('come back as they went out', () => {
+    const q = new Quaternion().setFromAxisAngle(new Vector3(1, 2, 3).normalize(), 2.2);
+    const m = { ...riding(312.345), qx: q.x, qy: q.y, qz: q.z, qw: q.w }, v = view(), out = still();
+    pack(m, 123456, v);
+    expect(unpack(v, out)).toBe(123456);
+    for (const k of Object.keys(m) as (keyof Motion)[]) expect(out[k]).toBeCloseTo(m[k], 1.9);
+  });
+
+  it('are refused when they make no sense', () => {
+    const v = view(), m = riding(0), track = new MotionTrack();
+    pack(m, 10, v);
+    v.setFloat32(8, NaN);
+    expect(track.push(v, 0)).toBe(false);
+    expect(track.push(new DataView(new ArrayBuffer(3)), 0)).toBe(false);
+    pack(m, 10, v);
+    expect(track.push(v, 0)).toBe(true);
+    pack(m, 9, v);
+    expect(track.push(v, 0)).toBe(false);
+  });
+
+  it('are drawn evenly although they arrive unevenly and some are lost', () => {
+    const track = new MotionTrack(), v = view(), out = still();
+    const due: [number, number][] = [];
+    for (let i = 0; i < 90; i++) if (i % 7 !== 3) due.push([i * 33, i * 33 + 5000 + 40 + ((i * 37) % 30)]);
+    due.sort((a, b) => a[1] - b[1]);
+    let was = NaN, worst = 0;
+    for (let now = 5400; now < 7900; now += 11) {
+      while (due.length && due[0]![1] <= now) { const [t, came] = due.shift()!; pack(riding((t / 1000) * 20), t, v); track.push(v, came); }
+      track.read(now, out);
+      if (!Number.isNaN(was)) worst = Math.max(worst, Math.abs(out.x - was - 0.22));
+      was = out.x;
+    }
+    expect(worst).toBeLessThan(0.1);
+  });
+});
+
+describe('riding as a crew', () => {
+  const plane = new InclinedPlane(20);
+  const world = (blocked: (x: number, z: number) => boolean = () => false): CrewWorld => ({
+    toWorldXZ: (s, l, out) => { out[0] = l; out[1] = -s; return out; },
+    project: (x, z, _h, out) => { out[0] = -z; out[1] = x; return out; },
+    heading: () => 0, obstacleAt: (x, z) => blocked(x, z), ground: plane,
+  });
+  const g: GroundSample = { height: 0, normal: new Vector3(), surface: 'groomer' };
+  const friend: Motion = { ...still(), x: 4, z: -500, vx: 5, vz: -15, vy: -5, rush: 1.25, doing: Doing.Riding };
+
+  it('arrives two to three metres off on the diagonal, at the same speed and heading', () => {
+    const a = besideFriend(world(), friend, [], 0, g, arrival());
+    const dx = a.x - friend.x, dz = a.z - friend.z, along = dx * a.dirX + dz * a.dirZ;
+    expect(Math.hypot(dx, dz)).toBeGreaterThan(2);
+    expect(Math.hypot(dx, dz)).toBeLessThan(3);
+    expect(along).toBeLessThan(-1.5);
+    expect(a.speed * 1.25).toBeCloseTo(Math.hypot(5, 15, 5), 3);
+    expect(a.dirX / -a.dirZ).toBeCloseTo(5 / 15, 5);
+  });
+
+  it('takes the other side when a tree or another friend is there', () => {
+    const a = { ...besideFriend(world(), friend, [], 0, g, arrival()) };
+    const b = { ...besideFriend(world(), friend, [{ ...still(), x: a.x, z: a.z }], 0, g, arrival()) };
+    const c = { ...besideFriend(world((x, z) => Math.hypot(x - a.x, z - a.z) < 1), friend, [], 0, g, arrival()) };
+    for (const o of [b, c]) expect(Math.hypot(o.x - a.x, o.z - a.z)).toBeGreaterThan(1.6);
+  });
+
+  it('stands beside a friend who waits, and lines the room up at the start', () => {
+    const at = standBeside(world(), { ...friend, vx: 0, vz: 0, doing: Doing.Standing }, [], 0, g, arrival());
+    expect(Math.hypot(at.x - friend.x, at.z - friend.z)).toBeCloseTo(2.4, 5);
+    const l = Array.from({ length: ROOM_SIZE }, (_, i) => startSpot(world(), 200, -200, i, g)).sort((a, b) => a - b);
+    for (let i = 1; i < l.length; i++) expect(l[i]! - l[i - 1]!).toBeGreaterThan(1.5);
+  });
+
+  it('pushes riders apart softly and leaves others alone', () => {
+    const me = { position: { x: 4.5, y: 0, z: -500 }, velocity: { x: -3, y: -5, z: -15 } }, f = { ...friend, y: 0 };
+    const hit = bump(me, f, 1 / 120);
+    expect(hit).toBeCloseTo(8, 5);
+    expect(me.velocity.x).toBeGreaterThan(0);
+    expect(me.position.x).toBeGreaterThan(4.5);
+    expect(me.velocity.z).toBe(-15);
+    expect(bump({ position: { x: 6, y: 0, z: -500 }, velocity: { x: 0, y: 0, z: 0 } }, f, 1 / 120)).toBe(0);
+    expect(bump({ position: { x: 4.2, y: 3, z: -500 }, velocity: { x: 0, y: 0, z: 0 } }, f, 1 / 120)).toBe(0);
+  });
+});
+
+describe('what people type', () => {
+  it('room codes, links and names', () => {
+    for (let i = 0; i < 50; i++) { const c = makeCode(); expect(cleanCode(c.toLowerCase())).toBe(c); }
+    expect(cleanCode(' kr-tb ')).toBe('KRTB');
+    expect(cleanCode('KRT')).toBe('');
+    expect(cleanCode(null)).toBe('');
+    expect(roomLink('https://a.io/game/?seed=3&debug#x', 'KRTB')).toBe('https://a.io/game/?room=KRTB');
+    expect(cleanName('  Da\nri\u0007us   the very long name ')).toBe('Da ri us the ver');
+  });
+
+  it('settings are remembered, and damaged ones fall back', () => {
+    const m = new Map<string, string>(), store = { get: (k: string) => m.get(k) ?? null, set: (k: string, v: string) => { m.set(k, v); } };
+    const a = new Settings(store);
+    a.set('sound', 0.5);
+    a.set('fov', 500);
+    expect(new Settings(store).now).toEqual({ ...DEFAULTS, sound: 0.5 });
+    m.set('sbx.settings', '{"sound":"loud","view":"third"');
+    expect(new Settings(store).now).toEqual(DEFAULTS);
+  });
+});
