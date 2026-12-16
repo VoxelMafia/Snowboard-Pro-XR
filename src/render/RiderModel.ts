@@ -278,6 +278,7 @@ function makeHead(mats: { helmet: THREE.Material; gaiter: THREE.Material; skin: 
     color: 0xff9a2e, metalness: 0.35, roughness: 0.12, emissive: 0x6a3008, emissiveIntensity: 0.9,
     iridescence: 1, iridescenceIOR: 1.8, clearcoat: 1, clearcoatRoughness: 0.03,
   });
+  lensMat.name = 'lens';
   const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.113, 0.113, 0.05, 32, 1, true, -1.05, 2.1), lensMat);
   lens.scale.set(1, 1, 1.12);
   const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.119, 0.119, 0.034, 32, 1, true, 1.1, TAU - 2.2), mats.strap);
@@ -338,6 +339,8 @@ export class RiderModel {
   private povBatch: MeshBatch;
   /** Clothes on a real skeleton (models/rider.glb); until it loads, and if it is missing, the built-in lofted body is drawn. */
   private skin: RiderSkin | null = null;
+  /** Settles once the clothes are on (or the built-in body stays). */
+  readonly ready: Promise<void> = Promise.resolve();
   private readonly feet = [new THREE.Vector3(), new THREE.Vector3()];
   private readonly elbows = [new THREE.Vector3(), new THREE.Vector3()];
   private readonly hands = [new THREE.Vector3(), new THREE.Vector3()];
@@ -416,6 +419,9 @@ export class RiderModel {
     const strap = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.55 });
     const skin = new THREE.MeshStandardMaterial({ color: 0xc08a6a, roughness: 0.7 });
 
+    // Named so that the crew can wear the same kit in other colours (CrewModel).
+    for (const [name, m] of Object.entries({ helmet, gaiter, glove, cord, hood: yoke })) m.name = name;
+
     for (let i = 0; i < 2; i++) {
       const sgn = i === 0 ? -1 : 1;
       // Baked shade: dark inner thigh and under the hem, dark inside the cuffs and armpits.
@@ -475,9 +481,14 @@ export class RiderModel {
     this.povBatch.mesh.visible = false;
     this.update(0, this.sm); // valid before the first frame
     if (typeof document !== 'undefined' && !new URLSearchParams(location.search).has('classicRider')) {
-      void import('./RiderSkin').then((m) => m.loadRiderSkin()).then((skin) => this.attachSkin(skin))
+      this.ready = import('./RiderSkin').then((m) => m.loadRiderSkin()).then((skin) => this.attachSkin(skin))
         .catch((e) => console.warn('Rider model not loaded, using the built-in body:', e));
     }
+  }
+
+  /** Outfit panel and baked shade of every vertex of the clothes, once they are on. */
+  get skinPanels(): Pick<RiderSkin, 'panel' | 'shade'> | null {
+    return this.skin;
   }
 
   /** Swap the lofted jacket, sleeves and pants for the skinned clothes; head kit, hood, cords and mitts stay. */

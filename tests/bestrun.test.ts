@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { BestRun, decode, encode, lineAt } from '../src/progress/BestRun';
+import { crewUniforms, drawOutfits } from '../src/render/CrewModel';
 import { GhostRiders } from '../src/render/GhostRiders';
 
 function memory() {
@@ -98,12 +99,26 @@ describe('ghost riders', () => {
   it('waits at the start, then rides its line in its own time', () => {
     const g = crew();
     for (let i = 0; i < 120; i++) g.update(1 / 60, 0, 0, origin, true, false);
-    expect(g.mesh.visible).toBe(true);
+    expect(g.mesh.visible).toBe(false); // nothing to show before their bodies are built
+    expect(g.mesh.geometry.getAttribute('aFade').getX(0)).toBe(1);
     expect(g.at(0)).toBe(0);
     for (let i = 0; i < 660; i++) g.update(1 / 60, 1 / 60, i / 6, origin, true, true);
     expect(g.at(0)).toBeGreaterThan(108); // 11 s at 10 m/s, and a little ahead of the rider
     expect(g.at(0)).toBeLessThan(120);
     expect([...g.mesh.instanceMatrix.array.slice(0, 16)].every(Number.isFinite)).toBe(true);
+    const w = g.mesh.geometry.getAttribute('aWeight');
+    expect(w.getX(0) + w.getY(0) + w.getZ(0) + w.getW(0)).toBeCloseTo(1, 5);
+  });
+
+  it('dresses every rider differently, and not alike each drop', () => {
+    const u = crewUniforms(3), shells = () => [0, 1, 2].map((k) => u.uPalette.value[(k * u.uPalette.value.length) / 3]!.getHex());
+    const seen = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      drawOutfits(u);
+      expect(new Set(shells()).size).toBe(3);
+      seen.add(shells().join());
+    }
+    expect(seen.size).toBeGreaterThan(5);
   });
 
   it('waits for a slow rider and catches up with a fast one', () => {

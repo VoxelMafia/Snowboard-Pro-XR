@@ -1,14 +1,16 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { STEP, smoothAt, turn, type RunLine } from '../progress/BestRun';
+import { POSE_COUNT, bakeCrew, crewMaterial, crewShadowMaterial, crewUniforms, drawOutfits, poseIndex } from './CrewModel';
 import type { GroundSample } from '../terrain/Ground';
 
 const COUNT = 3;
-/** Best, second, third: gold, ice blue, copper. Deep enough to read against sunlit snow. */
-const TINTS = [0xd98a00, 0x1f6fd0, 0xa8431c];
+const STAND = poseIndex('stand'), LOOK = poseIndex('look'), STRAP = poseIndex('strap'), CROUCH = poseIndex('crouch');
+const RIDE = poseIndex('ride'), TOE = poseIndex('toe'), HEEL = poseIndex('heel'), AIR = poseIndex('air');
+/** The grab each one holds through its jumps. */
+const GRAB = [poseIndex('method'), poseIndex('indy'), poseIndex('nose')];
 
 /** Where each ghost waits at the start, metres (down the hill, across it) from the rider. */
-const WAIT: readonly (readonly [number, number])[] = [[3.5, -4.2], [3.2, 4.4], [6.5, 7.2]];
+const WAIT: readonly (readonly [number, number])[] = [[3.5, -4.2], [3.2, 4.4], [6.5, 8.4]];
 /**
  * How each one drops in: seconds after the rider, the length and height of the hop off the start
  * edge, full turns spun in it, and how far the knees come up. One after another, each their own way.
@@ -23,63 +25,10 @@ const JOIN = 4;
 /** Standing across the hill, toes down it. */
 const ACROSS = -Math.PI / 2;
 
-type V3 = readonly [number, number, number];
-/** Board frame as in RiderModel: x toe side, y up, z tail. Pairs are [nose side, tail side]. */
-interface Figure { hip: V3; chest: V3; head: V3; knees: [V3, V3]; elbows: [V3, V3]; hands: [V3, V3] }
-const RIDE: Figure = {
-  hip: [-0.12, 0.66, 0.03], chest: [0.02, 1.1, -0.03], head: [0.06, 1.38, -0.07],
-  knees: [[0.13, 0.43, -0.28], [0.13, 0.43, 0.27]],
-  elbows: [[0.06, 0.93, -0.42], [-0.02, 0.92, 0.36]], hands: [[0.16, 0.86, -0.66], [0.12, 0.8, 0.56]],
-};
-/** Knees up, trailing hand on the board: every jump is grabbed. */
-const TUCK: Figure = {
-  hip: [-0.16, 0.46, 0.04], chest: [0.08, 0.83, 0.0], head: [0.16, 1.1, -0.06],
-  knees: [[0.2, 0.46, -0.31], [0.2, 0.46, 0.3]],
-  elbows: [[0.1, 0.86, -0.42], [0.22, 0.5, 0.2]], hands: [[0.08, 1.05, -0.64], [0.17, 0.12, 0.1]],
-};
-
-function build(f: Figure): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
-  /** A limb from p to r, tapering from r0 to r1. */
-  const limb = (p: V3, r: V3, r0: number, r1: number, flat = 1): void => {
-    a.set(...p); b.set(...r).sub(a);
-    const len = b.length(), g = new THREE.CapsuleGeometry(1, 1, 3, 8), at = g.getAttribute('position');
-    for (let i = 0; i < at.count; i++) {
-      const y = at.getY(i), k = Math.max(0, Math.min(1, y + 0.5)), rad = r0 + (r1 - r0) * k;
-      at.setXYZ(i, at.getX(i) * rad * flat, k * len + (y - (k - 0.5)) * rad, at.getZ(i) * rad);
-    }
-    g.computeVertexNormals();
-    parts.push(g.applyQuaternion(q.setFromUnitVectors(up, b.normalize())).translate(a.x, a.y, a.z));
-  };
-  limb(f.hip, f.chest, 0.16, 0.19, 0.78);
-  limb(f.chest, f.head, 0.09, 0.07);
-  parts.push(new THREE.SphereGeometry(0.135, 12, 8).translate(...f.head));
-  for (let k = 0; k < 2; k++) {
-    const z = k ? 1 : -1;
-    limb([f.hip[0], f.hip[1], f.hip[2] + z * 0.09], f.knees[k]!, 0.115, 0.085);
-    limb(f.knees[k]!, [-0.02, 0.13, z * 0.28], 0.085, 0.07);
-    limb([-0.08, 0.08, z * 0.28], [0.12, 0.07, z * 0.29], 0.065, 0.055);
-    limb([f.chest[0], f.chest[1] + 0.06, f.chest[2] + z * 0.18], f.elbows[k]!, 0.075, 0.058);
-    limb(f.elbows[k]!, f.hands[k]!, 0.055, 0.06);
-  }
-  // The board: a flat plank with rounded, lifted ends.
-  const board = new THREE.BoxGeometry(0.29, 0.02, 1.6, 2, 1, 14), at = board.getAttribute('position');
-  for (let i = 0; i < at.count; i++) {
-    const z = at.getZ(i), e = Math.max(0, Math.abs(z) - 0.6) / 0.2;
-    at.setXYZ(i, at.getX(i) * Math.sqrt(Math.max(0.04, 1 - e * e * 0.92)), at.getY(i) + 0.02 + e * e * 0.07, z);
-  }
-  board.computeVertexNormals();
-  parts.push(board);
-  const g = mergeGeometries(parts)!;
-  g.deleteAttribute('uv');
-  return g;
-}
-
 /**
- * Ghosts of the best runs, riding their lines again beside the player. One instanced mesh of three
- * small figures for all of them, drawn twice (depth first, so that no limb shows through another), no shadows, nothing allocated per
- * frame. The height of the ride is stored with the line, so only the first seconds ask the terrain.
+ * Ghosts of the best runs, riding their lines again beside the player. The main rider's own
+ * body, board and poses in outfits drawn fresh for every drop (CrewModel), one draw for all three,
+ * nothing allocated per frame. The height of the ride is stored with the line, so only the first seconds ask the terrain.
  *
  * At the start they are the rider's crew: they wait beside them on the edge, bounce on their legs,
  * bend down to the bindings in turn, and drop in one after another as the rider goes.
@@ -89,9 +38,18 @@ function build(f: Figure): THREE.BufferGeometry {
  */
 export class GhostRiders {
   readonly mesh: THREE.InstancedMesh;
-  /** rgb and opacity, one per ghost. */
-  private readonly tint: THREE.InstancedBufferAttribute;
-  private readonly tuck: THREE.InstancedBufferAttribute;
+  private readonly look = crewUniforms(COUNT);
+  private dressed = false;
+  /** How far each one has faded in, 0..1. */
+  private readonly fade: THREE.InstancedBufferAttribute;
+  /** The four strongest poses of each and their shares: what the shader blends. */
+  private readonly pose: THREE.InstancedBufferAttribute;
+  private readonly weight: THREE.InstancedBufferAttribute;
+  /** Share of every pose for every ghost, eased, and where it is heading (one ghost at a time). */
+  private readonly share = new Float32Array(COUNT * POSE_COUNT);
+  private readonly want = new Float32Array(POSE_COUNT);
+  /** Seconds since each one left the snow. */
+  private readonly flown = new Float32Array(COUNT);
   private readonly runs: (RunLine | null)[] = [null, null, null];
   /** Each ghost's own clock (s into its run) and the point it has reached. */
   private readonly clock = new Float64Array(COUNT);
@@ -118,59 +76,33 @@ export class GhostRiders {
   constructor(
     private readonly spline: { toWorldXZ(s: number, l: number, out: Float64Array): Float64Array; y(s: number): number },
     private readonly ground: { sample(x: number, z: number, out: GroundSample): unknown },
+    shadows = true,
   ) {
-    const g = build(RIDE), t = build(TUCK);
-    g.setAttribute('aTuckPos', t.getAttribute('position'));
-    g.setAttribute('aTuckNormal', t.getAttribute('normal'));
-    this.tint = new THREE.InstancedBufferAttribute(new Float32Array(COUNT * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.tuck = new THREE.InstancedBufferAttribute(new Float32Array(COUNT), 1).setUsage(THREE.DynamicDrawUsage);
-    g.setAttribute('aTint', this.tint);
-    g.setAttribute('aTuck', this.tuck);
-    const mat = new THREE.ShaderMaterial({
-      transparent: true,
-      vertexShader: /* glsl */ `
-        attribute vec3 aTuckPos, aTuckNormal;
-        attribute vec4 aTint;
-        attribute float aTuck;
-        varying vec4 vTint;
-        varying vec3 vN, vV;
-        void main() {
-          vTint = aTint;
-          vec4 mv = modelViewMatrix * instanceMatrix * vec4(mix(position, aTuckPos, aTuck), 1.0);
-          vN = normalMatrix * mat3(instanceMatrix) * mix(normal, aTuckNormal, aTuck);
-          vV = -mv.xyz;
-          // Never in the rider's face: a ghost right in front of the eye melts away.
-          vTint.a *= smoothstep(1.2, 2.8, length(mv.xyz));
-          gl_Position = projectionMatrix * mv;
-        }`,
-      fragmentShader: /* glsl */ `
-        varying vec4 vTint;
-        varying vec3 vN, vV;
-        void main() {
-          if (vTint.a < 0.02) discard;
-          float rim = 1.0 - abs(dot(normalize(vN), normalize(vV)));
-          gl_FragColor = vec4(vTint.rgb * (0.32 + 0.25 * normalize(vN).y + 1.3 * rim * rim), vTint.a * (0.74 + 0.22 * rim));
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    });
-    this.mesh = new THREE.InstancedMesh(g, mat, COUNT);
+    const dyn = (size: number): THREE.InstancedBufferAttribute => new THREE.InstancedBufferAttribute(new Float32Array(COUNT * size), size).setUsage(THREE.DynamicDrawUsage);
+    this.fade = dyn(1);
+    this.pose = dyn(4);
+    this.weight = dyn(4);
+    this.mesh = new THREE.InstancedMesh(this.attach(new THREE.BufferGeometry()), crewMaterial(this.look), COUNT);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
-    this.mesh.renderOrder = 1;
-    const depthMat = mat.clone();
-    depthMat.colorWrite = false;
-    const depth = new THREE.InstancedMesh(g, depthMat, COUNT);
-    depth.instanceMatrix = this.mesh.instanceMatrix;
-    depth.frustumCulled = false;
-    this.mesh.add(depth); // drawn just before it
-    const c = new THREE.Color();
-    TINTS.forEach((hex, k) => { c.set(hex); this.tint.setXYZW(k, c.r, c.g, c.b, 0); });
+    this.mesh.castShadow = shadows;
+    this.mesh.customDepthMaterial = crewShadowMaterial(this.look);
+  }
+
+  private attach(g: THREE.BufferGeometry): THREE.BufferGeometry {
+    return g.setAttribute('aFade', this.fade).setAttribute('aPose', this.pose).setAttribute('aWeight', this.weight);
+  }
+
+  /** Build their bodies from the main rider's own model (detail as for RiderModel, welds see bakeCrew). Until then they stay out of sight. */
+  async dress(detail = 1, weld = 0.004, clothWeld = 0): Promise<void> {
+    this.mesh.geometry = this.attach(await bakeCrew(this.look, detail, weld, clothWeld));
+    this.dressed = true;
   }
 
   /** A new drop at (s, l): these runs (best first) wait there and ride along. */
   show(runs: readonly RunLine[], s: number, l: number): void {
+    drawOutfits(this.look);
     this.ride = 0;
     this.idle = 0;
     this.startS = s;
@@ -180,8 +112,9 @@ export class GhostRiders {
       this.runs[k] = r?.timed ? r : null;
       this.clock[k] = 0;
       this.point[k] = 0;
-      this.tint.setW(k, 0);
+      this.fade.setX(k, 0);
     }
+    this.share.fill(0);
     this.mesh.visible = false;
   }
 
@@ -213,7 +146,7 @@ export class GhostRiders {
       if (lead < -150) {
         i = Math.min(n - 2, Math.max(0, Math.floor((riderS - 60 - run.s0) / STEP)));
         T = t[i]!;
-        this.tint.setW(k, 0);
+        this.fade.setX(k, 0);
       }
       while (i < n - 2 && t[i + 1]! <= T) i++;
       this.clock[k] = T;
@@ -221,17 +154,19 @@ export class GhostRiders {
       const f = Math.min(1, Math.max(0, (T - t[i]!) / Math.max(1e-3, t[i + 1]! - t[i]!)));
       // It fades in at the drop and fades out where its run ended.
       const want = i >= n - 2 && f >= 1 ? 0 : 1;
-      const alpha = this.tint.getW(k) + (want - this.tint.getW(k)) * Math.min(1, frame * 2.5);
+      const was = this.fade.getX(k), near = was + (want - was) * Math.min(1, frame * 2.5);
+      const alpha = Math.abs(want - near) < 0.02 ? want : near;
       this.place(k, run, i, f, frame, riding);
-      this.tint.setW(k, alpha);
+      this.fade.setX(k, alpha);
       any ||= alpha > 0.01;
     }
-    this.mesh.visible = any;
+    this.mesh.visible = any &&= this.dressed;
     if (!any) return;
     this.mesh.position.set(-origin.x, -origin.y, -origin.z);
     this.mesh.instanceMatrix.needsUpdate = true;
-    this.tint.needsUpdate = true;
-    this.tuck.needsUpdate = true;
+    this.fade.needsUpdate = true;
+    this.pose.needsUpdate = true;
+    this.weight.needsUpdate = true;
   }
 
   private place(k: number, r: RunLine, i: number, f: number, dt: number, riding: number): void {
@@ -265,32 +200,55 @@ export class GhostRiders {
     ux /= ul; uy /= ul; uz /= ul;
     if (away > 0) { ux += (this.gs.normal.x - ux) * away; uy += (this.gs.normal.y - uy) * away; uz += (this.gs.normal.z - uz) * away; }
     const e = k * 3;
-    if (this.tint.getW(k) < 0.05) { this.ups[e] = ux; this.ups[e + 1] = uy; this.ups[e + 2] = uz; }
+    if (this.fade.getX(k) < 0.05) { this.ups[e] = ux; this.ups[e + 1] = uy; this.ups[e + 2] = uz; }
     this.ups[e]! += (ux - this.ups[e]!) * ease;
     this.ups[e + 1]! += (uy - this.ups[e + 1]!) * ease;
     this.ups[e + 2]! += (uz - this.ups[e + 2]!) * ease;
     up.set(this.ups[e]!, this.ups[e + 1]!, this.ups[e + 2]!).normalize();
-    let yaw = mixAt(r.yaw), edge = mixAt(r.edge), tuck = air ? 1 : 0;
+    let yaw = mixAt(r.yaw), edge = mixAt(r.edge);
+    const pose = this.want.fill(0);
     const en = ENTRY[k]!, h = riding / en.hop;
     if (h < 1) {
       if (h < 0) {
         // Waiting: a loose bounce, a look round, and every few seconds down to the bindings.
         const t = this.idle + k * 2.1, c = (t % 6.3) / 6.3;
         const bend = c < 0.3 ? Math.sin((c / 0.3) * Math.PI) : 0;
-        tuck = 0.07 + 0.05 * Math.sin(t * 2.3) + 0.85 * Math.sqrt(Math.max(0, bend));
+        const down = Math.sqrt(Math.max(0, bend)), bounce = 0.08 + 0.07 * Math.sin(t * 2.3), side = 0.5 + 0.5 * Math.sin(t * 0.55);
+        pose[STRAP] = down;
+        pose[CROUCH] = (1 - down) * bounce;
+        pose[LOOK] = (1 - down) * (1 - bounce) * side;
+        pose[STAND] = (1 - down) * (1 - bounce) * (1 - side);
         // The last beat before the drop: down into the legs.
-        if (this.ride > 0 && riding > -0.35) tuck = Math.max(tuck, 0.6 * (1 + riding / 0.35));
+        if (this.ride > 0 && riding > -0.35) pose[CROUCH]! += 3 * (1 + riding / 0.35);
         yaw = ACROSS + 0.07 * Math.sin(t * 0.8);
       } else {
         // The hop off the edge, turning the nose down the hill (and round once more).
         const turnIn = h * h * (3 - 2 * h);
         yaw = ACROSS + (turn(ACROSS, yaw) + en.spin * TAU) * turnIn;
         pos.y += en.height * 4 * h * (1 - h);
-        tuck = en.tuck * Math.sin(h * Math.PI);
+        const tuck = en.tuck * Math.sin(h * Math.PI);
+        pose[CROUCH] = tuck * 0.5;
+        pose[AIR] = tuck * 0.5;
+        pose[RIDE] = 1 - tuck;
       }
       // Standing on the heel edge.
       edge = -0.25 * (1 - Math.max(0, h));
+      this.flown[k] = 0;
+    } else if (air) {
+      // Off the lip, then the grab once there is time for one, and the hand off the board before the landing.
+      const up = (this.flown[k]! += dt), landing = r.down[Math.min(n - 1, i + 4)]! > 0.5;
+      const g = up > 0.2 && !landing ? 1 : 0;
+      pose[GRAB[k]!] = g;
+      pose[AIR] = 1 - g;
+    } else {
+      // Landed: down into the legs for a moment. Else into the turn with the edge.
+      const soak = this.flown[k]! > 0.3 ? 0.8 : 0, turned = Math.min(1, Math.abs(edge) / 0.6);
+      this.flown[k] = Math.max(0, Math.min(0.6, this.flown[k]!) - dt);
+      pose[CROUCH] = soak;
+      pose[edge > 0 ? TOE : HEEL] = (1 - soak) * turned;
+      pose[RIDE] = (1 - soak) * (1 - turned);
     }
+    this.blend(k, dt);
     fwd.set(Math.sin(yaw), 0, -Math.cos(yaw));
     fwd.addScaledVector(up, -fwd.dot(up)).normalize();
     // On edge the whole rider leans into the turn: + puts the toe side down.
@@ -299,7 +257,7 @@ export class GhostRiders {
     this.m.makeBasis(toe, up, back.copy(fwd).negate()).setPosition(pos);
     // The flip turns about the line across the take-off, however far the spin has gone.
     const flip = mixAt(r.flip);
-    if (!air || this.tint.getW(k) < 0.05) this.leftYaw[k] = yaw;
+    if (!air || this.fade.getX(k) < 0.05) this.leftYaw[k] = yaw;
     const a = this.leftYaw[k]!;
     FLIP_AXIS.set(Math.sin(a), 0, -Math.cos(a)).cross(up).normalize();
     if (Math.abs(flip % TAU) > 1e-3) {
@@ -307,8 +265,25 @@ export class GhostRiders {
       this.m.premultiply(FLIP.makeTranslation(-hx, -hy, -hz)).premultiply(FLIP.makeRotationAxis(FLIP_AXIS, flip)).premultiply(FLIP.makeTranslation(hx, hy, hz));
     }
     this.mesh.setMatrixAt(k, this.m);
-    const tucked = this.tuck.getX(k);
-    this.tuck.setX(k, tucked + (tuck - tucked) * Math.min(1, dt * 8));
+  }
+
+  /** Ease ghost k's poses toward `want` and hand the strongest four to the shader. */
+  private blend(k: number, dt: number): void {
+    const { share, want, pose, weight } = this, o = k * POSE_COUNT, P = pose.array, W = weight.array;
+    let total = 0, kept = 0;
+    for (let p = 0; p < POSE_COUNT; p++) total += want[p]!;
+    const ease = this.fade.getX(k) < 0.05 ? 1 : Math.min(1, dt * 8);
+    for (let p = 0; p < POSE_COUNT; p++) share[o + p]! += (want[p]! / total - share[o + p]!) * ease;
+    for (let j = 0; j < 4; j++) {
+      let best = 0, w = -1;
+      for (let p = 0; p < POSE_COUNT; p++) {
+        if (share[o + p]! > w && !(j > 0 && P[k * 4] === p) && !(j > 1 && P[k * 4 + 1] === p) && !(j > 2 && P[k * 4 + 2] === p)) { best = p; w = share[o + p]!; }
+      }
+      P[k * 4 + j] = best;
+      W[k * 4 + j] = w = w < 0.004 ? 0 : w;
+      kept += w;
+    }
+    for (let j = 0; j < 4; j++) W[k * 4 + j]! /= kept;
   }
 }
 const TAU = Math.PI * 2;

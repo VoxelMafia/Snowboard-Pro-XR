@@ -280,6 +280,7 @@ export function makeBoardModel(): THREE.Group {
     sole: new THREE.MeshStandardMaterial({ color: 0x24211f }),
     lace: new THREE.MeshStandardMaterial({ color: 0xd9542c }),
   };
+  mats.lace.name = 'lace'; // the crew's laces match their boards
   for (const [z, ang] of [[-STANCE_HALF, ANGLE_FRONT], [STANCE_HALF, ANGLE_BACK]] as const) {
     const b = makeBinding(mats);
     b.position.set(0, 0, z);

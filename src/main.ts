@@ -131,7 +131,9 @@ const bestTrack = new BestTrack();
 bindBestTrack(bestTrack);
 const bestRun = new BestRun(browserStore());
 /** The best three ride along as ghosts, waiting with the rider at the start. */
-const ghosts = new GhostRiders(spline, terrain);
+const ghosts = new GhostRiders(spline, terrain, quality.name === 'desktop');
+// The headset's crew is a lighter cut of the same body: buckles, laces and folds nobody sees at their distance.
+void (quality.name === 'desktop' ? ghosts.dress(1, 0.02, 0.025) : ghosts.dress(0.65, 0.09, 0.1));
 scene.add(ghosts.mesh);
 const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0 };
 let rideTime = 0;

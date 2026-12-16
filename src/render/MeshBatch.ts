@@ -62,7 +62,15 @@ export class MeshBatch {
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
+    this.mesh.userData['batch'] = this;
     root.add(this.mesh);
+  }
+
+  /** The material vertex v came from. */
+  materialAt(v: number): THREE.Material {
+    let i = this.sources.length - 1;
+    while (i > 0 && this.sources[i]!.base > v) i--;
+    return this.sources[i]!.mesh.material as THREE.Material;
   }
 
   /** Rebake every source's vertices into the batch (call after posing). */

@@ -31,6 +31,9 @@ interface Joint { bone: THREE.Bone; rest: THREE.Matrix4; at: THREE.Vector3 }
 export class RiderSkin {
   readonly object = new THREE.Group();
   readonly mesh: THREE.SkinnedMesh;
+  /** Which panel of the outfit each vertex belongs to (index into PANELS), and its baked shade. */
+  readonly panel: Uint8Array;
+  readonly shade: Float32Array;
   private readonly joints = new Map<string, Joint>();
   private readonly hip0 = new THREE.Vector3();
   private readonly dPelvis = new THREE.Matrix4();
@@ -56,9 +59,11 @@ export class RiderSkin {
     geo.applyMatrix4(align);
     const mask = geo.getAttribute('color');
     const col = new Float32Array(mask.count * 3);
+    this.panel = new Uint8Array(mask.count);
+    this.shade = new Float32Array(mask.count);
     for (let i = 0; i < mask.count; i++) {
-      const c = PANELS[Math.max(0, Math.min(PANELS.length - 1, Math.round(mask.getY(i) * 5)))]!;
-      const s = mask.getX(i);
+      const k = this.panel[i] = Math.max(0, Math.min(PANELS.length - 1, Math.round(mask.getY(i) * 5)));
+      const c = PANELS[k]!, s = this.shade[i] = mask.getX(i);
       col.set([c.r * s, c.g * s, c.b * s], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
