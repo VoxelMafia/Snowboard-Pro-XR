@@ -135,6 +135,8 @@ const BLIND: ReadonlySet<FeatureKind> = new Set(['cliff', 'rockBand', 'stepDown'
 /** Sections per pacing wave: build-up, peak, then a breather section before the next wave. */
 export const WAVE = 4;
 
+const NONE: readonly Feature[] = [];
+
 /** Lateral width of one band of mountain. The mountain repeats sideways band after band, each
  * one its own groomer, lines and features, so the face is endless in every direction. */
 export const BAND = 200;
@@ -496,33 +498,38 @@ export class FeaturePlacer implements RailProvider {
    * downstream bank of inRun and landing metres). The water itself is a rounded square inside
    * the flat; the decorate pass levels the ground under it and blends the banks back into the face.
    */
+  private readonly pond = { blend: 0.5, water: 0.5 }; // (reused: read it before the next call)
   private pondShape(f: Feature, s: number, l: number): { blend: number; water: number } {
+    const out = this.pond;
+    out.blend = out.water = 0;
     const u = s - f.s, dl = Math.abs(l - f.lateral);
     const PB = 10; // lateral bank
     const w = f.width / 2;
-    if (u <= 0 || u >= f.length || dl >= w + PB || !this.terrain || !this.pondFits(f, this.terrain)) return { blend: 0, water: 0 };
+    if (u <= 0 || u >= f.length || dl >= w + PB || !this.terrain || !this.pondFits(f, this.terrain)) return out;
     const along = u < f.inRun ? smooth(u / f.inRun) : u > f.inRun + f.deck ? smooth((f.length - u) / f.landing) : 1;
-    const blend = along * (dl < w ? 1 : smooth(1 - (dl - w) / PB));
+    out.blend = along * (dl < w ? 1 : smooth(1 - (dl - w) / PB));
     // The shoreline: a rounded square, a little ragged, always inside the levelled flat.
     const x = Math.abs((u - f.inRun) / f.deck * 2 - 1), y = dl / w;
     const wob = 0.06 * valueNoise2(this.seed + 151, s * 0.2, l * 0.2);
     const q = Math.pow(x ** 4 + y ** 4, 0.25) + wob;
-    const water = u < f.inRun || u > f.inRun + f.deck ? 0 : Math.min(1, Math.max(0, (0.94 - q) / 0.06));
-    return { blend, water };
+    out.water = u < f.inRun || u > f.inRun + f.deck ? 0 : Math.min(1, Math.max(0, (0.94 - q) / 0.06));
+    return out;
   }
 
   /** Open water, 0..1 (1 on the water, 0 on its banks and everywhere else). */
   waterAt(s: number, l: number): number {
     if (this.resortMode) return 0;
     let m = 0;
-    for (const f of this.featuresAt(s, l)) if (f.kind === 'pond') m = Math.max(m, this.pondShape(f, s, l).water);
+    const list = this.featuresAt(s, l);
+    for (let i = 0; i < list.length; i++) if (list[i]!.kind === 'pond') m = Math.max(m, this.pondShape(list[i]!, s, l).water);
     return m;
   }
 
   /** How far the ground at (s, l) is levelled toward a pond's water, 0..1. */
   pondBlendAt(s: number, l: number): number {
     let m = 0;
-    for (const f of this.featuresAt(s, l)) if (f.kind === 'pond') m = Math.max(m, this.pondShape(f, s, l).blend);
+    const list = this.featuresAt(s, l);
+    for (let i = 0; i < list.length; i++) if (list[i]!.kind === 'pond') m = Math.max(m, this.pondShape(list[i]!, s, l).blend);
     return m;
   }
   private readonly pondFit = new Map<number, boolean>();
@@ -1323,8 +1330,9 @@ export class FeaturePlacer implements RailProvider {
    * Features overlapping [s0, s1] from every band that can reach lateral [l0, l1] (default: the
    * centre band's neighbourhood). Writes into `out` (cleared first).
    */
-  featuresIn(s0: number, s1: number, out: Feature[], l0 = 0, l1 = l0): Feature[] {
-    out.length = 0;
+  /** Features touching s0..s1 within reach of l0..l1. Read the returned list: `out` is only the memory it may use. */
+  featuresIn(s0: number, s1: number, out: Feature[], l0 = 0, l1 = l0): readonly Feature[] {
+    let n = 0; // (emptying the array first would throw its memory away each time)
     const k0 = Math.floor(s0 / this.sectionLength) - 1;
     const k1 = Math.floor(s1 / this.sectionLength);
     const b0 = Math.ceil((l0 - REACH) / BAND), b1 = Math.floor((l1 + REACH) / BAND);
@@ -1332,9 +1340,11 @@ export class FeaturePlacer implements RailProvider {
       const list = this.section(k, b);
       for (let i = 0; i < list.length; i++) {
         const f = list[i]!;
-        if (f.s < s1 && f.s + f.length > s0) out.push(f);
+        if (f.s < s1 && f.s + f.length > s0) out[n++] = f;
       }
     }
+    if (n === 0) return NONE; // (emptying `out` would throw its memory away)
+    if (out.length !== n) out.length = n;
     return out;
   }
 
@@ -1346,12 +1356,13 @@ export class FeaturePlacer implements RailProvider {
   private featuresAt(s: number, l: number): readonly Feature[] {
     const b0 = Math.ceil((l - REACH) / BAND), b1 = Math.floor((l + REACH) / BAND);
     if (s !== this.atS || b0 !== this.atB0 || b1 !== this.atB1) {
-      this.featuresIn(s - 1, s + 1, this.atList, l, l);
+      this.atNow = this.featuresIn(s - 1, s + 1, this.atList, l, l);
       this.atS = s; this.atB0 = b0; this.atB1 = b1;
     }
-    return this.atList;
+    return this.atNow;
   }
   private readonly atList: Feature[] = [];
+  private atNow: readonly Feature[] = [];
   private atS = NaN;
   private atB0 = 0;
   private atB1 = 0;
@@ -1361,14 +1372,18 @@ export class FeaturePlacer implements RailProvider {
     for (const _ of this.decorateSteps(chunk, gen)) void _;
   };
 
+  /** Read the ground from `gen` from now on, unless a finer one is attached already (decorating does this too). */
+  attach(gen: ChunkGenerator): void {
+    this.spline = gen.spline;
+    if (this.terrain && gen.cell > this.terrain.cell) return;
+    // Rows are cut by the attached terrain's chunk length: a new terrain re-cuts them.
+    if (this.terrain && this.terrain.chunkLength !== gen.chunkLength) this.rockCache.clear();
+    this.terrain = gen;
+  }
+
   /** The same work a row at a time (ChunkGenerator.prepare). */
   *decorateSteps(chunk: TerrainChunk, gen: ChunkGenerator): Generator<void> {
-    this.spline = gen.spline;
-    if (!this.terrain || gen.cell <= this.terrain.cell) {
-      // Rows are cut by the attached terrain's chunk length: a new terrain re-cuts them.
-      if (this.terrain && this.terrain.chunkLength !== gen.chunkLength) this.rockCache.clear();
-      this.terrain = gen;
-    }
+    this.attach(gen);
     const s0 = chunk.s0, s1 = chunk.s0 + gen.chunkLength;
     const l0 = chunk.l0, l1 = chunk.l0 + gen.width;
     for (let i = 0; i < chunk.ns; i++) {
@@ -1773,10 +1788,9 @@ export class FeaturePlacer implements RailProvider {
     return snag;
   }
 
-  obstacleAt(x: number, z: number, radius: number, y?: number): 'tree' | 'rock' | 'obstacle' | null {
+  obstacleAt(x: number, z: number, radius: number, at?: number): 'tree' | 'rock' | 'obstacle' | null {
     if (!this.spline) return null;
-    const ter = this.terrain;
-    const below = (os: number, ol: number, top: number): boolean => y === undefined || !ter || y < ter.heightLocal(os, ol) + top;
+    const y = at === undefined ? -Infinity : at;
     this.spline.project(x, z, this.obstacleHint, this.loc);
     const s = this.loc[0]!, l = this.loc[1]!;
     this.obstacleHint = Math.max(0, s);
@@ -1790,27 +1804,29 @@ export class FeaturePlacer implements RailProvider {
         if (ds > 2 || ds < -2) continue;
         const dl = t.l - l;
         const rr = t.r + radius;
-        if (ds * ds + dl * dl < rr * rr && below(t.s, t.l, 7 * t.scale)) return 'tree';
+        if (ds * ds + dl * dl < rr * rr && this.below(y, t.s, t.l, 7 * t.scale)) return 'tree';
       }
-      const props = this.resort(q, b);
+      const props = this.resort(q, b), built = this.section(q, b);
       for (let i = 0; i < props.length; i++) {
         const p = props[i]!;
         if (p.r === 0) continue;
         const ds = p.s - s, dl = p.l - l, rr = p.r + radius;
-        if (ds * ds + dl * dl < rr * rr && below(p.s, p.l, p.kind === 'hut' ? 4.5 : 12)) return 'obstacle';
+        if (ds * ds + dl * dl < rr * rr && this.below(y, p.s, p.l, p.kind === 'hut' ? 4.5 : 12)) return 'obstacle';
       }
       // A snag kicker's dead tree is a tree where it leaves the snow.
-      for (const f of this.section(q, b)) {
+      for (let i = 0; i < built.length; i++) {
+        const f = built[i]!;
         if (!f.snag) continue;
         const foot = this.snagFoot(f);
         const ds = foot.s - s, dl = foot.l - l, rr = 0.3 + radius;
-        if (ds * ds + dl * dl < rr * rr && below(foot.s, foot.l, 2.5)) return 'tree';
+        if (ds * ds + dl * dl < rr * rr && this.below(y, foot.s, foot.l, 2.5)) return 'tree';
       }
       // A burn stump's trunk is solid up to the underside of its snow cap (the cap is a rail).
-      for (const f of this.section(q, b)) {
+      for (let i = 0; i < built.length; i++) {
+        const f = built[i]!;
         if (!f.stump) continue;
         const ds = f.s + f.length / 2 - s, dl = f.lateral - l, rr = 0.45 + radius;
-        if (ds * ds + dl * dl < rr * rr && below(f.s + f.length / 2, f.lateral, f.stump * 0.58)) return this.touch(f.s + f.length / 2, f.lateral, 0.45, f.stump * 0.58);
+        if (ds * ds + dl * dl < rr * rr && this.below(y, f.s + f.length / 2, f.lateral, f.stump * 0.58)) return this.touch(f.s + f.length / 2, f.lateral, 0.45, f.stump * 0.58);
       }
     }
     // Rocks: rows around the rider only (each row is one terrain chunk long).
@@ -1825,10 +1841,15 @@ export class FeaturePlacer implements RailProvider {
         const dl = r.l - l, rr = r.r + radius;
         // The boulder model stands about sy tall and is sunk 0.35 x scale into the snow (stumps are
         // tested above, straight from their features).
-        if (ds * ds + dl * dl < rr * rr && below(r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return this.touch(r.s, r.l, r.r, r.sy - 0.35 * r.scale);
+        if (ds * ds + dl * dl < rr * rr && this.below(y, r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return this.touch(r.s, r.l, r.r, r.sy - 0.35 * r.scale);
       }
     }
     return null;
+  }
+
+  /** Is height y under the top of something `top` metres tall standing at (s, l)? */
+  private below(y: number, s: number, l: number, top: number): boolean {
+    return y === -Infinity || !this.terrain || y < this.terrain.heightLocal(s, l) + top;
   }
 
   /** The rock obstacleAt last found, as a body to ride over (world space; reused). */
@@ -1846,10 +1867,10 @@ export class FeaturePlacer implements RailProvider {
 
   // --- RailProvider ------------------------------------------------------------------------
 
-  /** The terrain under a feature already exists (so asking for its rail or snag generates nothing). */
+  /** The terrain under a feature already exists (so asking for its rail or snag generates nothing); if not, it is on its way. */
   groundReady(f: Feature): boolean {
     const t = this.terrain;
-    return !t || (t.ready(f.s, f.lateral) && t.ready(f.s + f.length, f.lateral));
+    return !t || (t.ask(f.s, f.lateral) && t.ask(f.s + f.length, f.lateral));
   }
 
   /** World-space rail for a box/rail feature (cached; needs a terrain attached via decorate). */

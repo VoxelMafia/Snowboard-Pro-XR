@@ -78,7 +78,7 @@ export class AvalancheFx {
   private readonly b = new Float64Array(3);
   private readonly dummy = new THREE.Object3D();
   private readonly w = new Float64Array(2);
-  private readonly gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'powder' };
+  private readonly gs: GroundSample = { heightOnly: true, height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'powder' };
   private crackGrow = 0;
   private crownBuilt = false;
   private cloudCarry = 0;

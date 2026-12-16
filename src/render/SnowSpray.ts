@@ -94,8 +94,8 @@ export class SnowSpray {
   private spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number): void {
     const i = this.next;
     this.next = (this.next + 1) % this.cap;
-    this.pos.set([x, y, z], i * 3);
-    this.vel.set([vx, vy, vz], i * 3);
+    this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
+    this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.life[i] = 1;
     this.size[i] = size;
   }

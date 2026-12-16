@@ -99,7 +99,7 @@ export class ZoneRisk {
   private readonly w = new Float64Array(2);
   private readonly w2 = new Float64Array(2);
   private readonly up = new THREE.Vector3(0, 1, 0);
-  private readonly gs = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'powder' as const };
+  private readonly gs = { heightOnly: true, height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'powder' as const };
 
   constructor(private readonly world: SlopeWorld, private readonly freeride: (b: number) => boolean, flags = false) {
     this.mesh = flags ? new THREE.InstancedMesh(poleGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true }), MAX_ZONES * POLES_PER_ZONE) : null;
@@ -110,7 +110,6 @@ export class ZoneRisk {
   private partKey = NaN;
   private partLine = 0;
   private partWorst = 0;
-  private groundJob: Iterator<void> | null = null;
 
   /**
    * Without flags: rate the zone ahead a little at a time (one line survey per call at most) so
@@ -132,15 +131,10 @@ export class ZoneRisk {
     this.level(k, b);
   }
 
-  /** Makes the snow under a zone's lines, a millisecond per call; true once it is all there. */
+  /** The snow under a zone's lines is there to read. */
   private groundUnder(k: number, b: number): boolean {
-    const until = performance.now() + 1;
-    while (performance.now() < until) {
-      if (this.groundJob) { if (this.groundJob.next().done) this.groundJob = null; continue; }
-      for (let d = 0; d <= SECTION && !this.groundJob; d += 10) this.groundJob = this.world.prepare?.(k * SECTION + d, b * BAND_W) ?? null;
-      if (!this.groundJob) return true;
-    }
-    return false;
+    if (this.world.ask) for (let d = 0; d <= SECTION; d += 10) if (!this.world.ask(k * SECTION + d, b * BAND_W)) return false;
+    return true;
   }
 
   /** Today's snowpack (a new day re-rates every zone). */

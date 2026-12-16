@@ -1,0 +1,44 @@
+import { heliPeaks } from '../progress/Progress';
+import { makeRoads } from '../progress/RoadWorld';
+import { ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
+import { FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
+import type { MountainConfig, MountainMessage } from './MountainClient';
+import { SlopeSpline } from './SlopeSpline';
+import { TileBaker } from './TileBaker';
+
+/**
+ * The mountain thread: the same mountain as the game's, from the same seed, baked into the buffers
+ * the riding thread sends and sent straight back. The riding thread only copies the result.
+ */
+let chunk: (index: number, li: number, out: Float32Array) => void;
+let tile: (index: number, li: number, out: Float32Array) => void;
+let follow: (s: number, l: number) => void;
+
+function start({ seed, cell, width, loose, grid }: MountainConfig): void {
+  const spline = new SlopeSpline({ seed });
+  const features = new FeaturePlacer(seed);
+  const { roads, pads, reference } = makeRoads(seed, spline, features, heliPeaks(SPAWN_S, SPAWN_L), SPAWN_S);
+  const decorate = (c: TerrainChunk, g: ChunkGenerator): void => { features.decorate(c, g); pads.decorate(c, g); roads.decorate(c, g); };
+  const depthAt = (s: number, l: number): number => features.snowDepth(s, l);
+  // Features and rocks read the 1 m ground, whichever ring is being baked (as in the game).
+  const ground = new ChunkGenerator(spline, { seed, decorate, depthAt });
+  features.attach(ground);
+  const gen = loose ? ground : new ChunkGenerator(spline, { seed, cell, width, decorate });
+  const baker = new TileBaker(gen, features, grid);
+  chunk = (index, li, out) => { out.set(ground.getChunk(index, li).heights); };
+  tile = (index, li, out) => { for (const _ of baker.bake(out, index, li)) void _; };
+  follow = (s, l) => {
+    gen.evictBefore(s - 640, l, loose ? 2400 : 3200);
+    if (gen !== ground) ground.evictBefore(s - 640, l, 3200);
+    if (reference.cachedChunks > 160) reference.evictBefore(s - 100);
+  };
+}
+
+const port = self as unknown as { onmessage: (e: MessageEvent<MountainConfig | MountainMessage>) => void; postMessage(m: unknown, t?: Transferable[]): void };
+port.onmessage = ({ data: m }) => {
+  if ('seed' in m) { start(m); return; }
+  const out = new Float32Array(m.buffer);
+  (m.tile ? tile : chunk)(m.index, m.li, out);
+  port.postMessage(m, [m.buffer]);
+  follow(m.s, m.l);
+};

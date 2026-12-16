@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { hash2, valueNoise2 } from '../core/Rng';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import { BAND, ROCKS_PER_ROW, type FeaturePlacer } from '../terrain/FeaturePlacer';
-import { SUN_DIR } from './Environment';
+import type { TileSource } from '../terrain/MountainClient';
+import { TILE, TileBaker, tileLayout, type TileGrid, type TileLayout } from '../terrain/TileBaker';
 import { createSnowMaterial } from './SnowMaterial';
 import { addSnowCap } from './SnowCap';
 import { birchGeometry, boulderGeometry, isModelDetail, seracBlockGeometry, spruceGeometry, stumpGeometry } from './Models';
@@ -49,22 +49,16 @@ interface Slot {
   treeCols: Float32Array;
   treeSL: Float32Array;
   /** 1 where the tree is a bare birch (drawn by the birch meshes), 0 for a spruce. */
-  treeBirch: Uint8Array;
+  treeBirch: Float32Array;
   treeN: number;
   /** Boulders/outcrops sitting on this tile's rock faces. */
   rockMats: Float32Array;
   rockCols: Float32Array;
   /** What each boulder slot holds: 0 granite, 1 glacier ice, 2 a snow-capped stump (each its own meshes). */
-  rockKind: Uint8Array;
+  rockKind: Float32Array;
   rockN: number;
-  pos: Float32Array;
-  uv: Float32Array;
-  piste: Float32Array;
-  /** 0 = snow holds, 1 = bare rock (too steep), -1..0 = glacier ice, -2..-1 = open water; the snow shader draws granite, blue ice or water there. */
-  rock: Float32Array;
-  /** (concavity curvature, wind/ridge exposure) per vertex for 3D snow & rock shading. */
-  relief: Float32Array;
-  color: Float32Array;
+  /** The tile's vertex attributes, in the order of `attrsAt`. */
+  attrs: THREE.BufferAttribute[];
 }
 
 /** Copies item i of `from` to place n of `to` (no subarray: this runs thousands of times while riding). */
@@ -81,6 +75,15 @@ function copyItem(to: Float32Array, n: number, from: Float32Array, i: number, si
 /** Trees closer than this (m, horizontal) draw with the full-detail spruce. */
 const TREE_NEAR = 70;
 /** Boulders per terrain tile, at most. */
+function copyFloats(to: Float32Array, from: Float32Array, at: number, n: number): void {
+  for (let k = 0; k < n; k++) to[k] = from[at + k]!;
+}
+
+/** Shift n instance matrices. */
+function moveItems(mats: Float32Array, n: number, dx: number, dy: number, dz: number): void {
+  for (let k = 12; k < n * 16; k += 16) { mats[k]! += dx; mats[k + 1]! += dy; mats[k + 2]! += dz; }
+}
+
 /** Upload only the first n instances: the pools are sized for the worst case, many times what is drawn. */
 function uploadInstances(mesh: THREE.InstancedMesh, n: number): void {
   mesh.count = n;
@@ -114,22 +117,12 @@ export class TerrainRenderer {
   private readonly ahead: number;
   private readonly behind: number;
   private readonly cell: number;
-  /** Glacier ice per vertex of the tile being built (FeaturePlacer.iceAt). */
-  private ice = new Float32Array(0);
-  /** Open water per vertex of the tile being built (FeaturePlacer.waterAt). */
-  private water = new Float32Array(0);
   private readonly visualWidth: number;
   private readonly treesPerChunk: number;
   private readonly ns: number;
   private readonly nl: number;
   private readonly origin = new THREE.Vector3();
   private readonly w = new Float64Array(2);
-  private readonly m4 = new THREE.Matrix4();
-  private readonly q = new THREE.Quaternion();
-  private readonly eul = new THREE.Euler();
-  private readonly v = new THREE.Vector3();
-  private readonly sc = new THREE.Vector3();
-  private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly seed: number;
   private readonly startOffset: number | undefined;
   private readonly yBias: number;
@@ -140,7 +133,20 @@ export class TerrainRenderer {
   private readonly treeStride: number;
   private readonly spread: boolean;
   /** The tile being built, a few rows per frame. */
-  private job: { slot: Slot; key: number; steps: Generator<void> } | null = null;
+  private job: { key: number; steps: Generator<void> } | null = null;
+  private baker: TileBaker | null = null;
+  private baked: Float32Array | null = null;
+  /** The mountain thread that bakes this ring's tiles; without one they are baked here. */
+  source: TileSource | null = null;
+  /** Tiles asked of it and not back yet. */
+  private readonly pending = new Set<number>();
+  private readonly ext = new THREE.Vector4();
+  /** Tile rows and columns in range at the last update. */
+  private readonly ring = new THREE.Vector4(NaN, NaN, NaN, NaN);
+  readonly grid: TileGrid;
+  private readonly layout: TileLayout;
+  /** Where each of a slot's attributes lies in a baked tile. */
+  private readonly attrsAt: readonly number[];
   private readonly wanted = new Set<number>();
   private readonly inRange = new Set<number>();
   private readonly tileWidth: number;
@@ -189,8 +195,6 @@ export class TerrainRenderer {
     this.tileLength = gen.chunkLength * this.rows;
     this.ns = Math.round(this.tileLength / this.cell) + 1;
     this.nl = Math.round(this.tileWidth / this.cell) + 1;
-    this.ice = new Float32Array(this.ns * this.nl);
-    this.water = new Float32Array(this.ns * this.nl);
 
     const idx = new Uint32Array((this.ns - 1) * (this.nl - 1) * 6);
     let k = 0;
@@ -211,6 +215,12 @@ export class TerrainRenderer {
     // spans `rows` terrain rows and up to two bands (three if it is wider than a band).
     this.treePool = Math.max(1, this.treeCap * count);
     const ROCK_CAP = (this.rockCap = this.farLodOnly ? 0 : ROCKS_PER_ROW * this.rows * (Math.ceil(this.tileWidth / BAND) + 1));
+    this.grid = {
+      seed: opts.seed, cell: this.cell, ns: this.ns, nl: this.nl, tileLength: this.tileLength, tileWidth: this.tileWidth,
+      yBias: this.yBias, treeCap: this.treeCap, treeStride: this.treeStride, rockCap: ROCK_CAP,
+    };
+    const at = (this.layout = tileLayout(this.grid));
+    this.attrsAt = [at.position, at.normal, at.uv, at.piste, at.rock, at.relief, at.color];
     for (let n = 0; n < count; n++) {
       const g = new THREE.BufferGeometry();
       const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), piste = new Float32Array(nv), color = new Float32Array(nv * 3), rock = new Float32Array(nv), relief = new Float32Array(nv * 2);
@@ -227,9 +237,9 @@ export class TerrainRenderer {
       mesh.visible = false;
       this.group.add(mesh);
       this.slots.push({
-        mesh, index: -1, li: 0, pos, uv, piste, color, rock, relief,
-        treeMats: new Float32Array(this.treeCap * 16), treeCols: new Float32Array(this.treeCap * 3), treeSL: new Float32Array(this.treeCap * 2), treeBirch: new Uint8Array(this.treeCap), treeN: 0,
-        rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockKind: new Uint8Array(ROCK_CAP), rockN: 0,
+        mesh, index: -1, li: 0, attrs: ['position', 'normal', 'uv', 'aPiste', 'aRock', 'aRelief', 'color'].map((name) => g.getAttribute(name) as THREE.BufferAttribute),
+        treeMats: new Float32Array(this.treeCap * 16), treeCols: new Float32Array(this.treeCap * 3), treeSL: new Float32Array(this.treeCap * 2), treeBirch: new Float32Array(this.treeCap), treeN: 0,
+        rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockKind: new Float32Array(ROCK_CAP), rockN: 0,
       });
     }
 
@@ -295,20 +305,10 @@ export class TerrainRenderer {
     }
   }
 
-  /** Tile grid: cell size (m), vertices along and across a tile, tile length and width (m). */
-  get grid(): { cell: number; ns: number; nl: number; tileLength: number; tileWidth: number } {
-    return { cell: this.cell, ns: this.ns, nl: this.nl, tileLength: this.tileLength, tileWidth: this.tileWidth };
-  }
-
   /** The built tile mesh with row `index` and column `li`, or null (PowderPatch lays a finer mesh over its triangles). */
   tileMesh(index: number, li: number): THREE.Mesh | null {
     for (const slot of this.slots) if (slot.index === index && slot.li === li) return slot.mesh;
     return null;
-  }
-
-  /** Height used for visuals: the physics heightfield (the mountain has no edges). */
-  visualHeight(s: number, l: number): number {
-    return this.gen.heightLocal(s, l);
   }
 
   private static key(index: number, li: number): number {
@@ -328,21 +328,10 @@ export class TerrainRenderer {
       slot.mesh.position.x += dx;
       slot.mesh.position.y += dy;
       slot.mesh.position.z += dz;
-      for (let i = 0; i < slot.treeN; i++) {
-        const k = i * 16;
-        slot.treeMats[k + 12] = slot.treeMats[k + 12]! + dx;
-        slot.treeMats[k + 13] = slot.treeMats[k + 13]! + dy;
-        slot.treeMats[k + 14] = slot.treeMats[k + 14]! + dz;
-      }
-      for (let i = 0; i < slot.rockN; i++) {
-        const k = i * 16;
-        slot.rockMats[k + 12] = slot.rockMats[k + 12]! + dx;
-        slot.rockMats[k + 13] = slot.rockMats[k + 13]! + dy;
-        slot.rockMats[k + 14] = slot.rockMats[k + 14]! + dz;
-      }
+      moveItems(slot.treeMats, slot.treeN, dx, dy, dz);
+      moveItems(slot.rockMats, slot.rockN, dx, dy, dz);
     }
     this.origin.copy(o);
-    this.job = null; // a half-built tile was laid out for the old origin: start it again
     this.packTrees();
   }
 
@@ -356,63 +345,90 @@ export class TerrainRenderer {
     const c0 = Math.floor((riderL - this.visualWidth / 2) / this.tileWidth);
     const c1 = c0 + this.cols - 1;
     const inRange = this.inRange, wanted = this.wanted;
-    inRange.clear();
-    for (let i = first; i <= last; i++) for (let c = c0; c <= c1; c++) inRange.add(TerrainRenderer.key(i, c));
-    wanted.clear();
-    for (const k of inRange) wanted.add(k);
-    for (const s of this.slots) if (s.index >= 0) wanted.delete(TerrainRenderer.key(s.index, s.li));
+    // What is in range, and missing, only changes when the rider crosses into another tile.
+    if (first !== this.ring.x || last !== this.ring.y || c0 !== this.ring.z || c1 !== this.ring.w) {
+      this.ring.set(first, last, c0, c1);
+      inRange.clear();
+      for (let i = first; i <= last; i++) for (let c = c0; c <= c1; c++) inRange.add(TerrainRenderer.key(i, c));
+      wanted.clear();
+      for (const k of inRange) wanted.add(k);
+      for (const s of this.slots) if (s.index >= 0) wanted.delete(TerrainRenderer.key(s.index, s.li));
+    }
     // Only the rows inside the sun's shadow frustum cast (kickers and rollers throw shadows).
     for (const s of this.slots) s.mesh.castShadow = this.groundShadows && s.index >= cur - 1 && s.index <= cur + 3;
     if (this.job && !wanted.has(this.job.key)) this.job = null; // out of range again (a restart elsewhere)
     // Rows and columns about to be recycled leave the covered patch now, so the coarser ring fills in under them.
     if (wanted.size > 0) {
-      const c = this.covered, [sMin, sMax, lMin, lMax] = this.extent(first, last, c0, c1);
-      c.set(Math.max(c.x, sMin), Math.min(c.y, sMax), Math.max(c.z, lMin), Math.min(c.w, lMax));
+      const c = this.covered, e = this.extent(this.ext, first, last, c0, c1);
+      c.set(Math.max(c.x, e.x), Math.min(c.y, e.y), Math.max(c.z, e.z), Math.min(c.w, e.w));
     }
-    // Nearest missing tiles first; at most 2 rebuilds per frame, and (spread) only a slice of one
-    // while it is still far off, so a new row of mountain never holds up a frame.
-    const ci = Math.floor(riderL / this.tileWidth);
-    const limit = this.spread ? this.buildTime(riderS, riderL, (lastChunk + 1 - curChunk) * this.gen.chunkLength) : Infinity;
-    const started = performance.now();
-    let budget = 2;
-    while (budget > 0 && wanted.size > 0) {
-      if (this.job) {
-        const { slot, key, steps } = this.job;
-        let done = false;
-        do done = steps.next().done === true; while (!done && performance.now() - started < limit);
-        if (!done) break;
-        this.job = null;
-        wanted.delete(key);
-        budget--;
-        continue;
-      }
-      let best = -1, bi = 0, bc = 0, bd = Infinity;
-      for (const k of wanted) {
-        const i = Math.floor(k / 65536), c = (k % 65536) - 32768;
-        const d = Math.abs(i - cur) * 2 + Math.abs(c - ci);
-        if (d < bd) { bd = d; best = k; bi = i; bc = c; }
-      }
-      const slot = this.slots.find((s) => s.index === -1 || !inRange.has(TerrainRenderer.key(s.index, s.li)));
-      if (!slot) break;
-      slot.index = -1;
-      slot.mesh.visible = false;
-      slot.treeN = slot.rockN = 0;
-      this.job = { slot, key: best, steps: this.build(slot, bi, bc) };
-    }
+    const before = this.rebuilds;
+    if (this.source && !this.source.failed) this.collect(this.source, cur, riderL);
+    else this.bakeHere(cur, riderS, riderL, (lastChunk + 1 - curChunk) * this.gen.chunkLength);
     // Once every tile in range is built, publish the covered patch, inset so a coarser ring overlaps underneath.
-    if (wanted.size === 0) {
-      this.covered.set(...this.extent(first, last, c0, c1));
-    }
+    if (wanted.size === 0) this.extent(this.covered, first, last, c0, c1);
     // Re-split trees into near/far LOD once the rider has moved a few metres.
     this.gen.spline.toWorldXZ(riderS, riderL, this.w);
     this.riderPos.set(this.w[0]! - this.origin.x, 0, this.w[1]! - this.origin.z);
-    if (this.riderPos.distanceToSquared(this.packAt) > 64) this.packTrees();
+    if (this.rebuilds !== before || this.riderPos.distanceToSquared(this.packAt) > 64) this.packTrees();
+  }
+
+  /** Nearest tile still missing and not already asked for, as its key; -1 when there is none. */
+  private nearest(cur: number, riderL: number): number {
+    const ci = Math.floor(riderL / this.tileWidth);
+    let best = -1, bd = Infinity;
+    for (const k of this.wanted) {
+      if (this.pending.has(k)) continue;
+      const d = Math.abs(Math.floor(k / 65536) - cur) * 2 + Math.abs((k % 65536) - 32768 - ci);
+      if (d < bd) { bd = d; best = k; }
+    }
+    return best;
+  }
+
+  /** Put up what the mountain thread has finished and ask it for the nearest missing tiles. */
+  private collect(source: TileSource, cur: number, riderL: number): void {
+    for (let d = source.take(); d; d = source.take()) {
+      const key = TerrainRenderer.key(d[TILE.index]!, d[TILE.li]!);
+      this.pending.delete(key);
+      if (this.wanted.has(key) && this.apply(d)) this.wanted.delete(key);
+      source.release(d);
+    }
+    for (;;) {
+      const k = this.nearest(cur, riderL);
+      if (k < 0 || !source.want(Math.floor(k / 65536), (k % 65536) - 32768)) return;
+      this.pending.add(k);
+    }
+  }
+
+  /**
+   * Bake on this thread. Nearest missing tiles first; at most 2 per frame, and (spread) only a slice
+   * of one while it is still far off, so a new row of mountain never holds up a frame.
+   */
+  private bakeHere(cur: number, riderS: number, riderL: number, reach: number): void {
+    this.pending.clear();
+    const wanted = this.wanted;
+    const limit = this.spread ? this.buildTime(riderS, riderL, reach) : Infinity;
+    const started = performance.now();
+    for (let budget = 2; budget > 0 && wanted.size > 0; ) {
+      if (!this.job) {
+        const key = this.nearest(cur, riderL);
+        this.baker ??= new TileBaker(this.gen, this.features, this.grid);
+        this.baked ??= new Float32Array(this.layout.size);
+        this.job = { key, steps: this.baker.bake(this.baked, Math.floor(key / 65536), (key % 65536) - 32768) };
+      }
+      let done = false;
+      do done = this.job.steps.next().done === true; while (!done && performance.now() - started < limit);
+      if (!done) break;
+      if (this.apply(this.baked!)) wanted.delete(this.job.key);
+      this.job = null;
+      budget--;
+    }
   }
 
   /** Slope-space rectangle of a block of tiles, inset so a coarser ring overlaps underneath. */
-  private extent(first: number, last: number, c0: number, c1: number): [number, number, number, number] {
+  private extent(out: THREE.Vector4, first: number, last: number, c0: number, c1: number): THREE.Vector4 {
     const inset = 24;
-    return [first * this.tileLength + inset, (last + 1) * this.tileLength - inset, c0 * this.tileWidth + inset, (c1 + 1) * this.tileWidth - inset];
+    return out.set(first * this.tileLength + inset, (last + 1) * this.tileLength - inset, c0 * this.tileWidth + inset, (c1 + 1) * this.tileWidth - inset);
   }
 
   /**
@@ -432,250 +448,38 @@ export class TerrainRenderer {
     return near > 0.6 ? 2 : near > 0.4 ? 4 : near > 0.2 ? 8 : Infinity;
   }
 
-  /** Build one tile, yielding every few rows. The tile shows (and counts as built) only at the end. */
-  private *build(slot: Slot, index: number, li: number): Generator<void> {
-    // A recycled tile is authored relative to the current floating origin.
-    slot.mesh.position.set(0, 0, 0);
-    const gen = this.gen;
-    const sp = gen.spline;
-    const s0 = index * this.tileLength;
-    const l0 = li * this.tileWidth;
-    const o = this.origin;
-    // The heightfield under the tile first (its last row reads the next chunk down).
-    for (let c = Math.floor(s0 / gen.chunkLength); c <= Math.floor((s0 + this.tileLength) / gen.chunkLength); c++) {
-      for (let q = gen.lateralIndex(l0); q <= gen.lateralIndex(l0 + this.tileWidth); q++) yield* gen.prepare(c, q);
-    }
-    for (let i = 0; i < this.ns; i++) {
-      yield;
-      const s = i === this.ns - 1 ? s0 + this.tileLength : s0 + i * this.cell;
-      for (let j = 0; j < this.nl; j++) {
-        const l = j === this.nl - 1 ? l0 + this.tileWidth : l0 + j * this.cell;
-        sp.toWorldXZ(s, l, this.w);
-        const k = i * this.nl + j;
-        slot.pos[k * 3] = this.w[0]! - o.x;
-        slot.pos[k * 3 + 1] = this.visualHeight(s, l) - o.y - this.yBias;
-        slot.pos[k * 3 + 2] = this.w[1]! - o.z;
-        slot.uv[k * 2] = l / 4;
-        slot.uv[k * 2 + 1] = s / 4;
-        const p = this.features ? this.features.groomed(s, l) : 0;
-        slot.piste[k] = p;
-        const off = 1 - p;
-        slot.relief[k * 2] = 0;
-        slot.relief[k * 2 + 1] = this.features ? this.features.ridge(s, l) * off : 0;
-        // Off-piste: wind-blown, slightly cooler and patchier.
-        const tint = 0.94 + 0.06 * valueNoise2(this.seed + 5, s * 0.1, l * 0.1);
-        slot.color[k * 3] = tint - off * 0.04;
-        slot.color[k * 3 + 1] = tint - off * 0.02;
-        slot.color[k * 3 + 2] = tint;
-        // Park dye: blue shaper's lines on lips, berm tops and copings.
-        const dye = this.features ? this.features.paintAt(s, l) : 0;
-        if (dye > 0) {
-          slot.color[k * 3] = tint * (1 - 0.88 * dye);
-          slot.color[k * 3 + 1] = tint * (1 - 0.6 * dye);
-          slot.color[k * 3 + 2] = tint * (1 - 0.05 * dye);
-        }
-        // Glacier ice: serac faces and crevasse walls (blue in the snow shader; a cool cast here too).
-        const ice = this.features ? this.features.iceAt(s, l) : 0;
-        this.ice[k] = ice;
-        this.water[k] = this.features ? this.features.waterAt(s, l) : 0;
-        if (ice > 0) {
-          slot.color[k * 3] = slot.color[k * 3]! * (1 - 0.3 * ice);
-          slot.color[k * 3 + 1] = slot.color[k * 3 + 1]! * (1 - 0.1 * ice);
-        }
-      }
-    }
-    // Topographic curvature (+ in concave couloirs/gullies/transitions, - on convex ridge crests/lips).
-    const pos = slot.pos, rel = slot.relief, ns = this.ns, nl = this.nl;
-    const invScale = 1 / Math.max(2.5, this.cell * 1.45);
-    for (let i = 0; i < ns; i++) {
-      const ci = Math.min(ns - 2, Math.max(1, i));
-      for (let j = 0; j < nl; j++) {
-        const cj = Math.min(nl - 2, Math.max(1, j));
-        const ck = ci * nl + cj;
-        const h0 = pos[ck * 3 + 1]!;
-        const d2s = pos[(ck - nl) * 3 + 1]! + pos[(ck + nl) * 3 + 1]! - 2 * h0;
-        const d2l = pos[(ck - 1) * 3 + 1]! + pos[(ck + 1) * 3 + 1]! - 2 * h0;
-        rel[(i * nl + j) * 2] = Math.max(-1.2, Math.min(1.2, (d2s + d2l) * invScale));
-      }
-    }
-    yield;
+  /** Put a baked tile (TileBaker) into a slot whose own tile is out of range. */
+  private apply(d: Float32Array): boolean {
+    const index = d[TILE.index]!, li = d[TILE.li]!, at = this.layout;
+    let slot: Slot | null = null;
+    for (const s of this.slots) if (s.index === -1 || !this.inRange.has(TerrainRenderer.key(s.index, s.li))) { slot = s; break; }
+    if (!slot) return false;
+    const dx = d[TILE.x]! - this.origin.x, dy = d[TILE.y]! - this.origin.y, dz = d[TILE.z]! - this.origin.z;
     const g = slot.mesh.geometry;
-    for (const name of ['position', 'uv', 'aPiste', 'aRelief', 'color'] as const) g.getAttribute(name).needsUpdate = true;
-    g.computeVertexNormals();
-    yield;
-    // Bake a cool tint into faces turned away from the low sun + ambient sky occlusion in concave gullies,
-    // couloirs and pillow pockets so landforms read with crisp 3D depth near and far.
-    const nrm = g.getAttribute('normal');
-    const col = slot.color;
-    slot.rockN = 0;
-    for (let k = 0; k < ns * nl; k++) {
-      if (k % (nl * 4) === 0) yield;
-      const ndl = nrm.getX(k) * SUN_DIR.x + nrm.getY(k) * SUN_DIR.y + nrm.getZ(k) * SUN_DIR.z;
-      const lit = Math.min(1, Math.max(0, (ndl + 0.22) / 0.36));
-      const sm = lit * lit * (3 - 2 * lit);
-      const curv = rel[k * 2]!;
-      const exp = rel[k * 2 + 1]!;
-      const pocketAO = Math.min(0.20, Math.max(0, curv * 0.22));
-      col[k * 3] = col[k * 3]! * (0.73 + 0.27 * sm) * (1 - pocketAO * 0.85);
-      col[k * 3 + 1] = col[k * 3 + 1]! * (0.81 + 0.19 * sm) * (1 - pocketAO * 0.55);
-      col[k * 3 + 2] = col[k * 3 + 2]! * (1 - pocketAO * 0.22);
-      // Snow sheds earlier off convex wind-scoured crests/noses and holds deeper in concave couloirs.
-      const ny = nrm.getY(k);
-      // Deep mid-winter cover: only very steep convex faces shed to stone. This keeps
-      // rideable 30–40° powder slopes white instead of turning them into noisy blue rock.
-      const rockStart = 0.58 + Math.max(0, -curv) * 0.04 * exp - Math.max(0, curv) * 0.05;
-      // (Shaped park snow is packed: berms, pipe walls and lips stay white however steep.)
-      slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.16)) * (1 - slot.piste[k]!);
-      // Cliff and rock-band faces are bare granite even where the mesh is too coarse to show them steep.
-      if (this.features) {
-        const cs = slot.uv[k * 2 + 1]! * 4, cl = slot.uv[k * 2]! * 4;
-        // An Alaska spine wall is plastered white to about 65 degrees: only its cliffs show stone.
-        const plaster = this.features.plasteredAt(cs, cl);
-        if (plaster > 0) slot.rock[k] = slot.rock[k]! * (1 - plaster) + Math.min(1, Math.max(0, (0.42 - ny) / 0.12)) * plaster;
-        slot.rock[k] = Math.max(slot.rock[k]!, this.features.rockFaceAt(cs, cl));
-        // The shredverse's kickers and wall-ride walls are shaped snow: white however steep.
-        if (slot.rock[k]! > 0 && this.features.snowShapedAt(cs, cl)) slot.rock[k] = 0;
-        // Glacier ice rides the same channel, negative: the snow shader draws banded blue ice there.
-        if (this.ice[k]! > 0.05) slot.rock[k] = -this.ice[k]!;
-        // Open water below that again: -1 to -2 (a vertex between water and snow reads as an icy rim).
-        if (this.water[k]! > 0) slot.rock[k] = -1 - this.water[k]!;
-      }
+    slot.mesh.position.set(dx, dy, dz);
+    for (let i = 0; i < slot.attrs.length; i++) {
+      const a = slot.attrs[i]!;
+      copyFloats(a.array as Float32Array, d, this.attrsAt[i]!, a.array.length);
+      a.needsUpdate = true;
     }
-    g.getAttribute('color').needsUpdate = true;
-    g.getAttribute('aRock').needsUpdate = true;
-    g.computeBoundingSphere();
-    yield;
-    if (this.features && this.treeCap > 0) {
-      // Plant the sections this tile shows one at a time (the first visit to each is the slow one).
-      const fp = this.features;
-      for (let k = Math.floor(s0 / fp.sectionLength); k <= Math.floor((s0 + this.tileLength) / fp.sectionLength); k++) {
-        for (let b = fp.bandOf(l0); b <= fp.bandOf(l0 + this.tileWidth); b++) yield* fp.plant(k, b);
-      }
-    }
+    (g.boundingSphere ??= new THREE.Sphere()).center.set(d[TILE.sphere]!, d[TILE.sphere + 1]!, d[TILE.sphere + 2]!);
+    g.boundingSphere.radius = d[TILE.sphere + 3]!;
     slot.index = index;
     slot.li = li;
+    slot.treeN = d[TILE.trees]!;
+    slot.rockN = d[TILE.rocks]!;
+    copyFloats(slot.treeMats, d, at.treeMats, slot.treeN * 16);
+    copyFloats(slot.treeCols, d, at.treeCols, slot.treeN * 3);
+    copyFloats(slot.treeSL, d, at.treeSL, slot.treeN * 2);
+    copyFloats(slot.treeBirch, d, at.treeBirch, slot.treeN);
+    copyFloats(slot.rockMats, d, at.rockMats, slot.rockN * 16);
+    copyFloats(slot.rockCols, d, at.rockCols, slot.rockN * 3);
+    copyFloats(slot.rockKind, d, at.rockKind, slot.rockN);
+    moveItems(slot.treeMats, slot.treeN, dx, dy, dz);
+    moveItems(slot.rockMats, slot.rockN, dx, dy, dz);
     slot.mesh.visible = true;
-    if (this.features && this.rockCap > 0) {
-      for (let c = Math.floor(s0 / gen.chunkLength); c < Math.ceil((s0 + this.tileLength) / gen.chunkLength); c++) {
-        for (let b = this.features.bandOf(l0); b <= this.features.bandOf(l0 + this.tileWidth); b++) yield* this.features.layRocks(c, b);
-      }
-    }
-    this.placeRocks(slot, index, l0); // before placeTrees, which packs trees and rocks
-    this.placeTrees(this.slots.indexOf(slot), index, l0);
     this.rebuilds++;
-  }
-
-  /** Boulders on this tile's rock faces: the same list physics collides with (FeaturePlacer.rocks). */
-  private placeRocks(slot: Slot, tile: number, l0: number): void {
-    slot.rockN = 0;
-    const fp = this.features;
-    if (!fp || this.rockCap <= 0) return;
-    const s0 = tile * this.tileLength, s1 = s0 + this.tileLength, l1 = l0 + this.tileWidth;
-    const cl = this.gen.chunkLength;
-    for (let c = Math.floor(s0 / cl); c < Math.ceil(s1 / cl); c++) {
-      for (let b = fp.bandOf(l0); b <= fp.bandOf(l1); b++) {
-        const list = fp.rocks(c, b);
-        for (let i = 0; i < list.length && slot.rockN < this.rockCap; i++) {
-          const r = list[i]!;
-          if (r.s < s0 || r.s >= s1 || r.l < l0 || r.l >= l1) continue;
-          const h = hash2(this.seed ^ 0x51c3, Math.round(r.s * 10) * 4099 + Math.round(r.l * 10));
-          this.gen.spline.toWorldXZ(r.s, r.l, this.w);
-          if (r.stump) {
-            // Stood upright on the snow, as tall as the feature says, a little thicker or thinner.
-            this.v.set(this.w[0]! - this.origin.x, this.visualHeight(r.s, r.l) - this.origin.y - this.yBias, this.w[1]! - this.origin.z);
-            this.q.setFromEuler(this.eul.set(0, r.yaw, 0));
-            const girth = 1.3 + ((h >>> 8) & 31) / 31 * 0.35;
-            this.sc.set(girth, r.scale, girth);
-            const n = slot.rockN++;
-            this.m4.compose(this.v, this.q, this.sc).toArray(slot.rockMats, n * 16);
-            slot.rockKind[n] = 2;
-            slot.rockCols[n * 3] = slot.rockCols[n * 3 + 1] = slot.rockCols[n * 3 + 2] = 0.94 + ((h >>> 16) & 15) / 15 * 0.08;
-            continue;
-          }
-          // Bedded in the snow: on a steep face the downhill side of a boulder set at the surface
-          // hangs in the air, so it sinks by half the drop of the ground across its own width.
-          const hr = this.visualHeight(r.s, r.l);
-          const fall = Math.max(Math.abs(this.visualHeight(r.s + r.scale, r.l) - this.visualHeight(r.s - r.scale, r.l)), Math.abs(this.visualHeight(r.s, r.l + r.scale) - this.visualHeight(r.s, r.l - r.scale))) * 0.5;
-          this.v.set(this.w[0]! - this.origin.x, hr - r.scale * Math.min(0.8, 0.35 + 0.5 * fall / Math.max(0.2, r.scale)) - this.origin.y - this.yBias, this.w[1]! - this.origin.z);
-          // Varied geological dip & tilt so outcrops cleave at natural bedding angles.
-          // (Ice blocks tumbled down the icefall, so they lie further askew.)
-          const tip = r.ice ? 0.6 : 0.24;
-          const rx = (((h >>> 4) & 63) / 63 - 0.5) * tip;
-          const rz = (((h >>> 10) & 63) / 63 - 0.5) * tip;
-          this.q.setFromEuler(this.eul.set(rx, r.yaw, rz));
-          this.sc.set(r.sx, r.sy, r.scale);
-          const n = slot.rockN++;
-          this.m4.compose(this.v, this.q, this.sc).toArray(slot.rockMats, n * 16);
-          slot.rockKind[n] = r.ice ? 1 : 0;
-          if (r.ice) {
-            // Old ice is deep blue, fresh breaks bleach toward white, and one block in eight
-            // still carries the moraine grit it scraped off the bed.
-            const fresh = ((h >>> 16) & 63) / 63, grit = ((h >>> 22) & 7) === 0 ? 0.55 : 0;
-            const ir = 0.22 + 0.5 * fresh, ig = 0.52 + 0.36 * fresh, ib = 0.84 + 0.14 * fresh;
-            slot.rockCols[n * 3] = ir + (0.5 - ir) * grit;
-            slot.rockCols[n * 3 + 1] = ig + (0.46 - ig) * grit;
-            slot.rockCols[n * 3 + 2] = ib + (0.42 - ib) * grit;
-            continue;
-          }
-          const tone = 0.84 + ((h >>> 16) & 63) / 63 * 0.30;
-          const warm = (((h >>> 22) & 31) / 31 - 0.5) * 0.08;
-          slot.rockCols[n * 3] = tone + warm;
-          slot.rockCols[n * 3 + 1] = tone;
-          slot.rockCols[n * 3 + 2] = tone - warm * 0.8;
-        }
-      }
-    }
-  }
-
-  private placeTrees(slotIdx: number, chunk: number, l0: number): void {
-    const slot = this.slots[slotIdx]!;
-    slot.treeN = 0;
-    const cap = this.treeCap;
-    if (cap > 0 && this.features) {
-      // Trees are real obstacles (shared with physics): draw every one in this tile (or thinned on farView).
-      const fp = this.features;
-      const s0 = chunk * this.tileLength, s1 = s0 + this.tileLength;
-      const l1 = l0 + this.tileWidth;
-      const sec = fp.sectionLength;
-      for (let k = Math.floor(s0 / sec); k <= Math.floor(s1 / sec); k++) {
-        for (let b = fp.bandOf(l0); b <= fp.bandOf(l1); b++) {
-          const list = fp.trees(k, b);
-          for (let i = 0; i < list.length && slot.treeN < cap; i += this.treeStride) {
-            const tr = list[i]!;
-            if (tr.s < s0 || tr.s >= s1 || tr.l < l0 || tr.l >= l1) continue;
-            const h = hash2(this.seed ^ 0x3f89, Math.round(tr.s * 10) * 2053 + Math.round(tr.l * 10));
-            this.gen.spline.toWorldXZ(tr.s, tr.l, this.w);
-            this.v.set(this.w[0]! - this.origin.x, this.visualHeight(tr.s, tr.l) - 0.3 - this.origin.y - this.yBias, this.w[1]! - this.origin.z);
-            // Natural crown habit variation (slender spire firs vs broader spruces) + subtle wind lean.
-            const leanX = (((h >>> 3) & 31) / 31 - 0.5) * 0.06;
-            const leanZ = (((h >>> 8) & 31) / 31 - 0.5) * 0.06;
-            this.q.setFromEuler(this.eul.set(leanX, tr.s * 1.7 + (h & 7) * 0.4, leanZ));
-            // Half the conifers are subalpine firs: narrow spires, taller for their girth, the
-            // way they stand in an interior BC timber line (the rest broad, snow-heavy spruces).
-            const fir = !tr.birch && h >>> 31 === 1;
-            const widthVar = fir ? 0.5 + ((h >>> 13) & 63) / 63 * 0.16 : 0.84 + ((h >>> 13) & 63) / 63 * 0.30;
-            const heightVar = fir ? 1.12 + ((h >>> 19) & 63) / 63 * 0.3 : 0.98 + ((h >>> 19) & 63) / 63 * 0.28;
-            this.sc.set(tr.scale * widthVar, tr.scale * heightVar, tr.scale * widthVar);
-            const n = slot.treeN++;
-            this.m4.compose(this.v, this.q, this.sc).toArray(slot.treeMats, n * 16);
-            slot.treeSL[n * 2] = tr.s;
-            slot.treeSL[n * 2 + 1] = tr.l;
-            slot.treeBirch[n] = tr.birch ? 1 : 0;
-            if (tr.birch) {
-              const shade = 0.9 + ((h >>> 25) & 31) / 31 * 0.14;
-              slot.treeCols[n * 3] = slot.treeCols[n * 3 + 1] = slot.treeCols[n * 3 + 2] = shade;
-              continue;
-            }
-            const shade = 0.86 + ((h >>> 25) & 31) / 31 * 0.24;
-            const spruceBlue = ((h & 15) / 15 - 0.5) * 0.07;
-            slot.treeCols[n * 3] = shade - spruceBlue;
-            slot.treeCols[n * 3 + 1] = shade;
-            slot.treeCols[n * 3 + 2] = shade + spruceBlue * 1.1;
-          }
-        }
-      }
-    }
-    this.packTrees();
+    return true;
   }
 
   /**

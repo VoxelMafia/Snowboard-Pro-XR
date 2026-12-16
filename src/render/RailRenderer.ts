@@ -20,8 +20,8 @@ const DEADWOOD = 0xb3aa9c, DEADWOOD_DARK = 0x857c70;
 /** A dead birch keeps its bark: chalk white, banded with dark lenticels. */
 const BIRCH_WHITE = new THREE.Color(0xe8e4da), BIRCH_MARK = new THREE.Color(0x2e2823);
 
-const has = (list: readonly Feature[], id: number): boolean => {
-  for (let i = 0; i < list.length; i++) if (list[i]!.id === id) return true;
+const has = (list: readonly Feature[], n: number, id: number): boolean => {
+  for (let i = 0; i < n; i++) if (list[i]!.id === id) return true;
   return false;
 };
 
@@ -39,13 +39,19 @@ export class RailRenderer {
   private readonly slots: Slot[] = [];
   private readonly scratch: Feature[] = [];
   private readonly origin = new THREE.Vector3();
+  /** The nearest drawn features, closest first (the first few of the array), and how far off they are. */
   private readonly near: Feature[] = [];
-  private readonly nearD: number[] = [];
+  private readonly nearD: Float64Array;
+  /** Where the rider was at the last look, and whether something was still to be built then. */
+  private atS = NaN;
+  private atL = NaN;
+  private waiting = true;
   private readonly up = new THREE.Vector3(0, 1, 0);
 
   constructor(private readonly features: FeaturePlacer, count = 10, private readonly detail = true) {
     const steel = new THREE.MeshStandardMaterial({ color: 0xc9d1d9, metalness: 0.55, roughness: 0.32 }) // no env map: keep it readable;
     const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
+    this.nearD = new Float64Array(count);
     for (let i = 0; i < count; i++) {
       const g = new THREE.Group();
       const metal = new THREE.Mesh(new THREE.BufferGeometry(), steel);
@@ -70,32 +76,37 @@ export class RailRenderer {
   }
 
   update(riderS: number, riderL = 0): void {
-    const list = this.features.featuresIn(riderS - 40, riderS + 350, this.scratch, riderL - 250, riderL + 250);
     // The nearest ones get the pooled slots: whatever the rider can reach is always drawn.
     const near = this.near, nearD = this.nearD;
-    near.length = nearD.length = 0;
+    // What is in range hardly changes within a few metres.
+    if (!this.waiting && Math.abs(riderS - this.atS) < 3 && Math.abs(riderL - this.atL) < 3) return;
+    this.atS = riderS;
+    this.atL = riderL;
+    this.waiting = false;
+    const list = this.features.featuresIn(riderS - 40, riderS + 350, this.scratch, riderL - 250, riderL + 250);
+    let n = 0;
     for (let i = 0; i < list.length; i++) {
       const f = list[i]!;
       if ((f.kind !== 'box' && f.kind !== 'rail' && !f.snag) || f.stump) continue; // (stumps are instanced by the terrain)
       const d = Math.abs(f.s + f.length / 2 - riderS) + 0.5 * Math.abs(f.lateral - riderL);
-      let j = Math.min(near.length, this.slots.length - 1);
-      if (near.length === this.slots.length && d >= nearD[j]!) continue;
+      if (n === nearD.length && d >= nearD[n - 1]!) continue;
+      let j = n < nearD.length ? n++ : n - 1;
       for (; j > 0 && nearD[j - 1]! > d; j--) { near[j] = near[j - 1]!; nearD[j] = nearD[j - 1]!; }
       near[j] = f;
       nearD[j] = d;
     }
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i]!;
-      if (s.id >= 0 && !has(near, s.id)) { s.id = -1; s.group.visible = false; }
+      if (s.id >= 0 && !has(near, n, s.id)) { s.id = -1; s.group.visible = false; }
     }
-    for (let i = 0; i < near.length; i++) {
+    for (let i = 0; i < n; i++) {
       const f = near[i]!;
       if (this.slotOf(f.id)) continue;
       const slot = this.slotOf(-1);
       if (!slot) break;
       const soon = !(nearD[i]! >= 120);
       // Far ahead it can wait until the snow under it has been made.
-      if (!soon && !this.features.groundReady(f)) continue;
+      if (!soon && !this.features.groundReady(f)) { this.waiting = true; continue; }
       if (f.snag) {
         const snag = this.features.snagFor(f);
         if (!snag) continue;
@@ -107,6 +118,7 @@ export class RailRenderer {
       }
       slot.group.position.set(0, 0, 0);
       slot.id = f.id;
+      this.waiting = true;
       if (!soon) break; // one a frame is plenty this far out
     }
   }

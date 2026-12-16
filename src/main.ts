@@ -18,6 +18,7 @@ import { TrailMap } from './render/TrailMap';
 import { BestTrack } from './render/BestTrack';
 import { GhostRiders } from './render/GhostRiders';
 import { BestRun } from './progress/BestRun';
+import { QuietThree } from './render/QuietThree';
 import { PowderPatch } from './render/PowderPatch';
 import { ResortProps } from './render/ResortProps';
 import { setModelDetail } from './render/Models';
@@ -34,6 +35,7 @@ import { TrickTracker } from './training/TrickTracker';
 import { ChunkGenerator } from './terrain/ChunkGenerator';
 import { FeaturePlacer, SPAWN_L, SPAWN_S } from './terrain/FeaturePlacer';
 import type { GroundSample } from './terrain/Ground';
+import { MountainClient } from './terrain/MountainClient';
 import { SlopeSpline } from './terrain/SlopeSpline';
 import { SnowRibbon } from './terrain/SnowRibbon';
 import { Comfort } from './vr/Comfort';
@@ -112,6 +114,7 @@ renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.info.autoReset = true;
+const quiet = new QuietThree(renderer);
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -185,6 +188,15 @@ const farView = quality.farAhead > 0
     })
   : null;
 if (farView) scene.add(farView.group);
+// The mountain is built on threads of its own, one per ring, and the near one also makes the ground
+// physics rides on. (?threads=0: all of it on the riding thread, as in browsers without workers.)
+features.attach(terrain);
+const mountains = params.get('threads') === '0' || typeof Worker === 'undefined' ? [] : [new MountainClient({ seed, cell: 1, width: 200, loose: true, grid: terrainView.grid })];
+if (mountains[0]) {
+  mountains[0].serve(terrain);
+  terrainView.source = mountains[0];
+  if (farView) mountains.push(farView.source = new MountainClient({ seed, cell: quality.farCell, width: 800, loose: false, grid: farView.grid }));
+}
 const railView = new RailRenderer(features, 10, quality.name === 'desktop');
 carSave.attach(scene, terrain, quality.name === 'desktop');
 carSave.bindHeadset(renderer, camera);
@@ -208,7 +220,7 @@ const FIRST_PERSON_FOV = camera.fov;
 let view: 'first' | 'third' = params.get('view') === 'third' ? 'third' : 'first';
 let wasXR = false;
 let desktopView = view;
-const camGround: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
+const camGround: GroundSample = { heightOnly: true, height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 const groundAt = (x: number, z: number): number => terrain.sample(x + origin.x, z + origin.z, camGround).height - origin.y;
 /** Chase camera: is this render-space point inside a boulder or outcrop? */
 const rockAt = (x: number, y: number, z: number): boolean => features.obstacleAt(x + origin.x, z + origin.z, 0.7, y + origin.y) === 'rock';
@@ -609,6 +621,8 @@ function renderFrame(alpha: number): void {
   }
   ghosts.update(dt, underWay ? rideDt : 0, riderS, origin, underWay || (flow.state === 'hold' && !runOver), underWay);
   resort.stream(features, spline, terrain, riderS, riderL, origin);
+  for (let i = 0; i < mountains.length; i++) mountains[i]!.follow(riderS, riderL);
+  terrain.prefetch(riderS, riderL);
   terrainView.update(riderS, riderL);
   farView?.update(riderS, riderL);
   railView.update(riderS, riderL);
@@ -928,6 +942,7 @@ const animate = (t: number, frame?: XRFrame): void => {
       state.grounded ? physics.lastSlip : 0, state.velocity.dot(controlToe), yawOf(state.forward.x * forwardSign, state.forward.z * forwardSign), physics.speed, state.grounded && !state.rail);
     lastXRT = t;
   }
+  quiet.update();
   loop.frame(t / 1000);
 };
 // Every shadow caster without a depth material of its own shares one inside three, which then looks up
@@ -943,7 +958,7 @@ scene.traverse((o) => {
 // Shaders first: a material compiled when it first comes into view (the first birch, the first
 // boulder) freezes the ride for a tenth of a second or more. The browser compiles them side by side
 // here; if a driver is slow about it the game starts anyway. The mountain is built in the meantime.
-const prebuild = setInterval(() => { terrainView.update(riderS, riderL); farView?.update(riderS, riderL); }, 0);
+const prebuild = setInterval(() => { terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); }, 0);
 void Promise.race([post ? post.warm() : renderer.compileAsync(scene, camera), new Promise((r) => setTimeout(r, 6000))])
   .catch(() => undefined).then(() => { clearInterval(prebuild); renderer.setAnimationLoop(animate); });
 addEventListener('resize', () => {
@@ -983,7 +998,7 @@ const swim = new SwimMeter();
 const slopeWorld = {
   toWorldXZ: (a: number, l: number, out: Float64Array) => spline.toWorldXZ(a, l, out),
   ground: terrain,
-  prepare: (a: number, l: number) => terrain.prepareAt(a, l),
+  ask: (a: number, l: number) => terrain.ask(a, l),
   zoneAt: (a: number, l: number) => freeZoneOf(features, Math.floor(a / features.sectionLength), features.bandOf(l)),
 };
 // No markers on the mountain in play (?flags=1 shows the debug flag poles).

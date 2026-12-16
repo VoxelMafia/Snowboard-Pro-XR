@@ -9,6 +9,8 @@ export interface GroundSample {
   surface: SurfaceType;
   /** Loose snow depth over the base, metres (optional; powder defaults to deep when absent). */
   depth?: number;
+  /** The caller only reads the height: normal, surface and depth may be left as they were (far cheaper). */
+  heightOnly?: boolean;
 }
 
 export interface Ground {

@@ -42,6 +42,14 @@ export class TerrainChunk {
   ) {}
 }
 
+/** Makes chunks somewhere else and hands them to ChunkGenerator.deliver. */
+export interface ChunkSource {
+  readonly failed: boolean;
+  wantChunk(index: number, li: number): void;
+  /** A dropped chunk's heights, to be used again. */
+  recycle(heights: Float32Array): void;
+}
+
 export class ChunkGenerator implements Ground {
   readonly chunkLength: number;
   readonly width: number;
@@ -105,9 +113,53 @@ export class ChunkGenerator implements Ground {
     return c;
   }
 
-  /** The chunk that holds point (s, l) is already there. */
-  ready(s: number, l: number): boolean {
-    return this.chunks.has(ChunkGenerator.key(Math.floor(Math.max(0, s) / this.chunkLength), this.lateralIndex(l)));
+  /** A thread that makes this ground's chunks (MountainClient). Without one they are made here. */
+  source: ChunkSource | null = null;
+  /** The chunk ask() is making here, when there is no source. */
+  private asked: Generator<void> | null = null;
+
+  /** Numbers in one chunk's heightfield. */
+  get chunkFloats(): number {
+    return (Math.round(this.chunkLength / this.cell) + 1) * (Math.round(this.width / this.cell) + 1);
+  }
+
+  /**
+   * Is the ground at (s, l) there to read? If not it is on its way: ask again next frame. The way to
+   * read ground far from the rider, where heightLocal might have to make a whole chunk on the spot.
+   */
+  ask(s: number, l: number): boolean {
+    return this.askChunk(Math.floor(Math.max(0, s) / this.chunkLength), this.lateralIndex(l));
+  }
+
+  private askChunk(index: number, li: number): boolean {
+    const key = ChunkGenerator.key(index, li);
+    if (this.chunks.has(key)) return true;
+    if (this.source && !this.source.failed) { this.source.wantChunk(index, li); return false; }
+    const until = performance.now() + 1;
+    this.asked ??= this.prepare(index, li);
+    while (performance.now() < until) if (this.asked.next().done) { this.asked = null; break; }
+    return this.chunks.has(key);
+  }
+
+  /** Have the ground round the rider made in good time, nearest rows first (only with a source). */
+  prefetch(s: number, l: number): void {
+    if (!this.source || this.source.failed) return;
+    const row = Math.floor(Math.max(0, s) / this.chunkLength), li = this.lateralIndex(l);
+    // (Two columns either side: the boulders along a column's edge read the ground just past it.)
+    for (let i = row > 0 ? -1 : 0; i < 14; i++) {
+      this.askChunk(row + i, li);
+      for (let c = 1; c <= 2; c++) { this.askChunk(row + i, li - c); this.askChunk(row + i, li + c); }
+    }
+  }
+
+  /** A chunk from the source. False when it was made here in the meantime. */
+  deliver(index: number, li: number, heights: Float32Array): boolean {
+    const key = ChunkGenerator.key(index, li);
+    if (this.chunks.has(key)) return false;
+    this.chunks.set(key, new TerrainChunk(index, li, li * this.width - this.width / 2, index * this.chunkLength,
+      Math.round(this.chunkLength / this.cell) + 1, Math.round(this.width / this.cell) + 1, heights, 'groomer'));
+    this.version++;
+    return true;
   }
 
   /** prepare() for the chunk that holds point (s, l); null when it is already there (the usual case, and free). */
@@ -156,7 +208,10 @@ export class ChunkGenerator implements Ground {
     const last = (s + span) / this.chunkLength;
     const li = l === undefined ? 0 : this.lateralIndex(l);
     for (const [key, c] of this.chunks) {
-      if (c.index < keep || c.index > last || (l !== undefined && Math.abs(c.li - li) > 2)) this.chunks.delete(key);
+      if (c.index < keep || c.index > last || (l !== undefined && Math.abs(c.li - li) > 2)) {
+        this.chunks.delete(key);
+        this.source?.recycle(c.heights);
+      }
     }
     this.evictedAt = at;
     this.evictedSize = this.chunks.size;
@@ -194,6 +249,7 @@ export class ChunkGenerator implements Ground {
     const l = loc[1]!;
     this.hintS = Math.max(0, s);
     out.height = this.heightLocal(s, l);
+    if (out.heightOnly) return out;
     this.normalLocal(s, l, out.normal);
     out.surface = this.surfaceAt ? this.surfaceAt(s, l) : this.getChunk(Math.floor(Math.max(0, s) / this.chunkLength)).surface;
     if (this.depthAt) out.depth = this.depthAt(s, l);

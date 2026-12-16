@@ -86,13 +86,13 @@ export interface SlopeWorld {
   /** World (x, z) of (s, lateral) on the fall line. */
   toWorldXZ(s: number, lateral: number, out: Float64Array): Float64Array;
   ground: Ground;
-  /** Work still to do before the ground at (s, lateral) is cheap to read, in small steps; null when there is none. */
-  prepare?(s: number, lateral: number): Iterator<void> | null;
+  /** Is the ground at (s, lateral) there to read? If not it is on its way. */
+  ask?(s: number, lateral: number): boolean;
   /** Freeride world at (s, lateral), or null off the freeride faces. */
   zoneAt(s: number, lateral: number): FreeZone | null;
 }
 
-const gs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'powder' };
+const gs: GroundSample = { heightOnly: true, height: 0, normal: new Vector3(0, 1, 0), surface: 'powder' };
 const w = new Float64Array(2);
 const DEG = 180 / Math.PI;
 

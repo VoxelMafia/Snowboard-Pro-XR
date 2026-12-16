@@ -473,7 +473,7 @@ export class SnowboardPhysics {
   private readonly evSave = { peak: 0, speed: 0, time: 0 };
 
   private readonly gs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
-  private readonly gsAhead: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
+  private readonly gsAhead: GroundSample = { heightOnly: true, height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
   private readonly toe = new Vector3();
   private readonly prevNormal = new Vector3(0, 1, 0);
   /** Normal of the last surface we were on (lip normal for coyote pops). */

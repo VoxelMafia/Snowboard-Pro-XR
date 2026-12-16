@@ -1,3 +1,4 @@
+import { SUN_DIR } from './Sun';
 import * as THREE from 'three';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 import { makeBackdrop } from './Backdrop';
@@ -17,7 +18,7 @@ export const PALETTE = {
  * Sun direction (toward the sun): about 14 degrees up, ahead and to the right of the fall line,
  * so from the summit it hangs just clear of the far massif, as in the north-star photo.
  */
-export const SUN_DIR = new THREE.Vector3(0.6, 0.25, -0.76).normalize();
+export { SUN_DIR };
 
 function makeSky(): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({

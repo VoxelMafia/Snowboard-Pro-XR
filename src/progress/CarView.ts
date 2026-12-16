@@ -7,8 +7,8 @@ import { LOT_DEPTH, ROAD_HALF, type PassRoads } from './Roads';
 
 /** World lookups the view needs (all in world space; the view subtracts the floating origin). */
 export interface CarWorld {
-  /** Work still to do before height(s, l) is cheap, in small steps; null when there is none. */
-  prepare?: (s: number, l: number) => Iterable<void> | null;
+  /** Is the ground at (s, l) there to read? If not it is on its way. */
+  ask?: (s: number, l: number) => boolean;
   /** World (x, z) of local (s, l). */
   toWorld(s: number, l: number, out: Float64Array): Float64Array;
   /** Snow surface height at local (s, l). */
@@ -349,9 +349,8 @@ export class CarView {
       this.poleKey = key;
       this.poleJob = this.placePoles(n0, lc, riderS, riderL);
     }
-    // A road can lie 1.6 km ahead, where no snow has been built yet: a sliver of it per frame.
-    const until = performance.now() + 1;
-    while (this.poleJob && performance.now() < until) if (this.poleJob.next().done) this.poleJob = null;
+    // A road can lie 1.6 km ahead, where no snow has been built yet: a pole per frame.
+    if (this.poleJob?.next().done) this.poleJob = null;
   }
 
   private *placePoles(n0: number, lc: number, riderS: number, riderL: number): Generator<void> {
@@ -363,9 +362,8 @@ export class CarView {
       for (let i = lc - Math.floor(POLE_REACH / POLE_SPACING); i <= lc + Math.floor(POLE_REACH / POLE_SPACING) && k < POLES; i++) {
         const l = i * POLE_SPACING;
         const s = this.roads.roadS(n, l) + ROAD_HALF + LOT_DEPTH * this.roads.lotWidth(n, l) + 0.6;
-        const steps = this.world.prepare?.(s, l);
-        if (steps) yield* steps;
         yield;
+        while (this.world.ask && !this.world.ask(s, l)) yield;
         this.world.toWorld(s, l, this.w);
         if (k === 0) o.set(Math.round(this.w[0]!), Math.round(this.world.height(s, l)), Math.round(this.w[1]!));
         // Buried to the knees in the new snow: a little over a metre still shows.

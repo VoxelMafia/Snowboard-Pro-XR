@@ -57,6 +57,8 @@ export class AutoPop {
   private clean = false;
   private freeFlip = false;
   private heldSign = 0;
+  /** For the points where only the height counts. */
+  private readonly far: GroundSample = { heightOnly: true, height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
   private readonly g: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
 
   reset(): void {
@@ -66,14 +68,14 @@ export class AutoPop {
 
   /** A ramp or wind lip: the take-off stands clearly proud of the line the run-in was on. */
   private kicks(p: Vector3, dx: number, dz: number, h0: number, ground: Ground): boolean {
-    const a = ground.sample(p.x - dx * 14, p.z - dz * 14, this.g).height, b = ground.sample(p.x - dx * 8, p.z - dz * 8, this.g).height;
+    const a = ground.sample(p.x - dx * 14, p.z - dz * 14, this.far).height, b = ground.sample(p.x - dx * 8, p.z - dz * 8, this.far).height;
     return h0 - (b + ((b - a) / 6) * 8) > 0.8;
   }
 
   /** Seconds in the air if the board just ran off here (looks 1.2 s ahead at most). */
   private flight(p: Vector3, vy: number, vh: number, dx: number, dz: number, h0: number, ground: Ground): number {
     for (let t = 0.15; t < 1.25; t += 0.15) {
-      if (h0 + vy * t - 0.5 * GRAVITY * t * t <= ground.sample(p.x + dx * vh * t, p.z + dz * vh * t, this.g).height) return t;
+      if (h0 + vy * t - 0.5 * GRAVITY * t * t <= ground.sample(p.x + dx * vh * t, p.z + dz * vh * t, this.far).height) return t;
     }
     return 1.25;
   }
@@ -110,17 +112,17 @@ export class AutoPop {
       slope = -(g.normal.x * dx + g.normal.z * dz) / Math.max(0.2, g.normal.y);
       // Near: a step or two ahead, where the lip has to be for the pop to land on it.
       const near = Math.max(0.35, vh * 0.03);
-      const nearGap = h0 + slope * near - ground.sample(p.x + dx * near, p.z + dz * near, g).height;
+      const nearGap = h0 + slope * near - ground.sample(p.x + dx * near, p.z + dz * near, this.far).height;
       if (nearGap < 0.1) return;
       // The line into the lip, over a board length: one small facet of snow under the bindings is not a ramp.
-      slope = (h0 - ground.sample(p.x - dx * 1.5, p.z - dz * 1.5, g).height) / 1.5;
+      slope = (h0 - ground.sample(p.x - dx * 1.5, p.z - dz * 1.5, this.far).height) / 1.5;
     } else {
       // The board has just run off a lip without a pop (a ramp that throws it early): the physics
       // still takes an ollie for a moment after take-off, so give it now.
       this.airTime += dt;
       if (this.cleanAir && input.grab > 0 && this.airTime > 0.2 && v.y < 0) {
         // Time until the board is back on the snow, from the clearance straight below.
-        const clear = Math.max(0, p.y - ground.sample(p.x, p.z, g).height);
+        const clear = Math.max(0, p.y - ground.sample(p.x, p.z, this.far).height);
         const fall = -v.y;
         if ((-fall + Math.sqrt(fall * fall + 2 * GRAVITY * clear)) / GRAVITY < 0.16) input.grab = 0;
       }
@@ -129,7 +131,7 @@ export class AutoPop {
       slope = v.y / vh;
     }
     const dx = v.x / vh, dz = v.z / vh;
-    const farGap = h0 + slope * far - ground.sample(p.x + dx * far, p.z + dz * far, g).height;
+    const farGap = h0 + slope * far - ground.sample(p.x + dx * far, p.z + dz * far, this.far).height;
     const built = ground.builtLip?.(p.x, p.z) ?? false; // shaped to be flown: always
     if (farGap < (built ? 0.2 : Math.max(this.minDrop, far * this.minBreak))) return;
     const set = Math.abs(input.windup) > 0.3 || input.compression > 0.5 || input.grab > 0;
