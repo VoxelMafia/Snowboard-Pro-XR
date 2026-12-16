@@ -142,6 +142,12 @@ export interface PhysicsConfig {
   railAssist: number;
   /** Speed square into a rock face that the rider still rides out, m/s; harder is a crash. */
   rockImpact: number;
+  /**
+   * How much faster than the forces say the snow runs by under a cruising board, 0 = not at all. The
+   * balance, the turns and above all the take-off speed stay what they are, so every jump keeps its
+   * height, length and landing while the riding between them is quicker.
+   */
+  rush: number;
 }
 
 export const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -201,6 +207,7 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   legWork: 0,
   railAssist: 0,
   rockImpact: 6,
+  rush: 0,
 };
 
 /**
@@ -259,6 +266,7 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   legWork: 75,
   railAssist: 0.35,
   rockImpact: 8,
+  rush: 0.35,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -391,6 +399,8 @@ export class SnowboardPhysics {
   private flipSpeed = 0;
   private tuck = 0;
   timeToLand = 1;
+  /** Pace over the snow now against `speed` (see cfg.rush), eased. */
+  private rush = 1;
   /** Knees bending for the landing: seconds that still counts, how bent they were when it began, how far they have gone. */
   private bendTime = 0;
   private bendFrom = 0;
@@ -524,6 +534,7 @@ export class SnowboardPhysics {
     s.flipAngle = 0;
     s.grabKind = '';
     s.switchStance = false;
+    this.rush = 1;
     s.holding = false;
     this.dropTime = -10;
     s.rail = null;
@@ -951,7 +962,7 @@ export class SnowboardPhysics {
     // Pumping: extending through a trough / absorbing over a crest adds speed (v * kappa * leg speed).
     const travelSpeed = Math.max(speed, 0.5);
     this.tmp.copy(s.velocity).divideScalar(travelSpeed);
-    const kappa = -this.tmp2.subVectors(n, this.prevNormal).dot(this.tmp) / (travelSpeed * dt); // + concave
+    const kappa = -this.tmp2.subVectors(n, this.prevNormal).dot(this.tmp) / (travelSpeed * this.rush * dt); // + concave
     const legSpeed = -((input.compression - this.prevCompression) / dt) * c.legRange; // + extending
     this.lastPump = Math.max(-4, Math.min(4, travelSpeed * kappa * legSpeed));
     decel -= this.lastPump;
@@ -964,7 +975,13 @@ export class SnowboardPhysics {
     }
 
     // Integrate along the old tangent plane, then see whether the ground fell away (lip / crest).
-    s.position.addScaledVector(s.velocity, dt);
+    if (c.rush > 0) {
+      // Full by about 35 km/h; less on top at the speeds a steep face gives anyway.
+      const x = Math.max(0, Math.min(1, (speed - 3) / 7));
+      const want = 1 + c.rush * x * x * (3 - 2 * x) * (1 - 0.5 * Math.max(0, Math.min(1, (speed - 18) / 12)));
+      this.rush += (want - this.rush) * Math.min(1, dt * 2.5);
+    }
+    s.position.addScaledVector(s.velocity, dt * this.rush);
     this.ground.sample(s.position.x, s.position.z, this.gs);
     // Compare the deck's unsunk snow-surface height for lip detection, while its visible position
     // stays submerged by the amount computed from the powder's depth and planing speed.
@@ -976,7 +993,7 @@ export class SnowboardPhysics {
     const groomer = this.gs.surface === 'groomer';
     const flyOff = -kappa * speed * speed > gn * (groomer ? Math.max(3, c.crestHold) : c.crestHold) && speed > 4;
     // A ledge whose drop exceeds what one step of travel could follow always launches.
-    const ledge = gap > (groomer ? 1.6 : c.ledgeDrop) + speed * dt * 0.7;
+    const ledge = gap > (groomer ? 1.6 : c.ledgeDrop) + speed * this.rush * dt * 0.7;
     let fly = (gap > -0.005 && s.velocity.dot(this.gs.normal) > 0.25) || (flyOff && gap > 0) || ledge;
     if (fly && c.hopFollow > 0 && !ledge && this.followsHop(c.hopFollow)) fly = false;
     if (fly && c.glue > 0 && !ledge && !this.lipAhead(c.glue)) fly = false;
@@ -1189,6 +1206,12 @@ export class SnowboardPhysics {
     if (s.airTime > dt * 1.1 && airSpeed > 0 && airDrag > 0)
       s.velocity.multiplyScalar(Math.max(0, 1 - airDrag * dt / airSpeed));
     s.position.addScaledVector(s.velocity, dt);
+    if (this.rush > 1.001) {
+      // The extra pace runs out over the lip instead of stopping at it.
+      this.rush += (1 - this.rush) * Math.min(1, dt * 8);
+      s.position.x += s.velocity.x * (this.rush - 1) * dt;
+      s.position.z += s.velocity.z * (this.rush - 1) * dt;
+    }
     this.ground.sample(s.position.x, s.position.z, this.gs);
     if (s.position.y <= this.gs.height) this.touchDown(input);
   }
@@ -1804,7 +1827,12 @@ export class SnowboardPhysics {
     return v.addScaledVector(n, -v.dot(n));
   }
 
-  /** Speed (m/s). */
+  /** How fast the world goes by, m/s: what the eye, the camera and the speedometer see. */
+  get pace(): number {
+    return this.speed * this.rush;
+  }
+
+  /** Speed the forces work with (m/s). */
   get speed(): number {
     return this.state.velocity.length();
   }

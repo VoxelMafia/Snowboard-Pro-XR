@@ -646,7 +646,7 @@ function renderFrame(alpha: number): void {
   // faces down the fall line, over the toes.
   if (s.holding) holdDown.crossVectors(s.forward, gs.normal).setY(0).normalize();
   const viewDir = s.holding && xr.active ? holdDown : travel;
-  comfort.update(dt, yawOf(viewDir.x, viewDir.z), physics.speed);
+  comfort.update(dt, yawOf(viewDir.x, viewDir.z), physics.pace);
   // The whiteout between dream and summit: a page overlay on desktop, the comfort fade in the headset.
   if (xr.active) comfort.fade = Math.max(comfort.fade, flow.veil);
   else if (flow.dreaming) comfort.fade = 0; // waking is white, never the dark of a real fall
@@ -735,7 +735,7 @@ function renderFrame(alpha: number): void {
   }
   if (third && !xr.active) {
     chase.flat = xr.active; // a headset keeps its horizon level and its height steady
-    chase.update(dt, camera, renderPos, travel, physics.speed, groundAt, !s.grounded && !s.rail,
+    chase.update(dt, camera, renderPos, travel, physics.pace, groundAt, !s.grounded && !s.rail,
       physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0, rockAt,
       // In the start hold the rider faces down the hill over the toe edge: the camera waits behind their back.
       s.holding ? physics.toeDirection(controlToe) : undefined,
@@ -746,7 +746,7 @@ function renderFrame(alpha: number): void {
   xr.holding = s.holding && !s.crashed && !runOver;
   rig.hud.update(dt, {
     edgeDeg: (s.edgeAngle * 180) / Math.PI,
-    speedKmh: physics.speed * 3.6,
+    speedKmh: physics.pace * 3.6,
     flow: tricks.flow,
     carving: physics.lastCarving,
     // A clean screen while riding: trick, air and points callouts only show with ?debug (scoring still runs).
@@ -833,7 +833,7 @@ function renderFrame(alpha: number): void {
   env.update(camera.getWorldPosition(trailP), focus);
   snowfall.update(trailP, now / 1000);
   sound.update({
-    speed: physics.speed,
+    speed: physics.pace,
     grounded: s.grounded,
     holding: s.holding,
     crashed: s.crashed,
@@ -879,7 +879,7 @@ function renderFrame(alpha: number): void {
 // Debug handle for scripted ride checks (?debug only).
 if (params.has('debug')) (window as unknown as { __sim: unknown }).__sim = { physics, input, tricks, virtualDriver };
 telemetry.watch('effort', () => `${physics.effort.power.toFixed(1)} W/kg, squat ${Math.round(physics.effort.squat * 100)}%, ${Math.round(physics.effort.turnsPerMinute)} turns/min, ${physics.effort.kcal(75).toFixed(1)} kcal`);
-telemetry.watch('speedKmh', () => Math.round(physics.speed * 3.6));
+telemetry.watch('speedKmh', () => Math.round(physics.pace * 3.6));
 telemetry.watch('edgeDeg', () => Math.round((physics.state.edgeAngle * 180) / Math.PI));
 telemetry.watch('slipDeg', () => Math.round((physics.lastSlip * 180) / Math.PI));
 telemetry.watch('carving', () => physics.lastCarving);
@@ -906,7 +906,7 @@ telemetry.watch('safety', () => xr.safety.state.level);
 // On-headset diagnostics (?diag, grip squeeze, or arms crossed while standing still): what the page overlay can't show in VR.
 xr.diagInfo = () => [
   `${renderer.info.render.calls} calls  ${Math.round(renderer.info.render.triangles / 1000)}k tris (both eyes + shadows)`,
-  `${view} person  ${Math.round(physics.speed * 3.6)} km/h  ${source.name}`,
+  `${view} person  ${Math.round(physics.pace * 3.6)} km/h  ${source.name}`,
 ];
 telemetry.watch('vignette', () => Math.round(comfort.vignette * 100) / 100);
 telemetry.watch('air', () => (physics.state.rail ? 'rail' : physics.state.grounded ? 'ground' : 'air'));

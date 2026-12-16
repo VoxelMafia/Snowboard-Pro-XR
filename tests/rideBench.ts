@@ -120,7 +120,7 @@ export function rideBench(o: RideOptions): RideReport {
       if (physics.lastSlip * DEG > 8) skid++;
     }
     n0.copy(ridden.normal); yaw0 = physics.lastYawRate;
-    dist += physics.speed * DT; max = Math.max(max, physics.speed); if (t > 4) min = Math.min(min, physics.speed);
+    dist += physics.pace * DT; max = Math.max(max, physics.pace); if (t > 4) min = Math.min(min, physics.pace);
     if (o.trace && steps % 12 === 0) { hint = Math.max(0, spline.project(st.position.x, st.position.z, hint, loc)[0]!); o.trace.push(`${t.toFixed(1)} s=${hint.toFixed(0)} l=${loc[1]!.toFixed(1)} v=${(physics.speed * 3.6).toFixed(0)} gr=${st.grounded ? 1 : 0} edge=${(st.edgeAngle * DEG).toFixed(0)} slip=${(physics.lastSlip * DEG).toFixed(1)} yaw=${physics.lastYawRate.toFixed(2)} pitch=${(Math.acos(ridden.normal.y) * DEG).toFixed(0)} sink=${physics.sink.toFixed(2)}`); }
   }
   return { time: t, air: air / t, airs, pops: pop.count, hops, longest, mean: (dist / t) * 3.6, max: max * 3.6, min: min * 3.6,

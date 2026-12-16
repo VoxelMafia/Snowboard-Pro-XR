@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EventBus, type LandingEvent } from '../src/core/EventBus';
 import { createInput } from '../src/physics/Biomechanics';
 import { makeRail, StaticRails } from '../src/physics/Rails';
-import { DEFAULT_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
+import { ARCADE_PHYSICS, DEFAULT_PHYSICS, SnowboardPhysics, type PhysicsConfig } from '../src/physics/SnowboardPhysics';
 import { FeaturePlacer, type Feature } from '../src/terrain/FeaturePlacer';
 import type { Ground } from '../src/terrain/Ground';
 import { InclinedPlane, ProfileGround, run, v3 } from './helpers';
@@ -26,7 +26,7 @@ function kickerWorld(height = 2.5, at = 20) {
   return { f, placer, ground };
 }
 
-function rider(ground: Ground, speed: number) {
+function rider(ground: Ground, speed: number, cfg: PhysicsConfig = DEFAULT_PHYSICS) {
   const bus = new EventBus();
   const lands: LandingEvent[] = [];
   const takeoffs: boolean[] = [];
@@ -34,7 +34,7 @@ function rider(ground: Ground, speed: number) {
   bus.on('land', (e) => lands.push({ ...e }));
   bus.on('takeoff', (e) => takeoffs.push(e.fromLip));
   bus.on('bail', (e) => bails.push(e.reason));
-  const p = new SnowboardPhysics(ground, DEFAULT_PHYSICS, bus);
+  const p = new SnowboardPhysics(ground, cfg, bus);
   p.reset(0, 0, 0, -1, speed);
   return { p, bus, lands, takeoffs, bails, input: createInput() };
 }
@@ -312,5 +312,26 @@ describe('FeaturePlacer layout', () => {
     expect(p.jumpProfile(sd, sd.inRun + 8 + 2)).toBeCloseTo(1.6, 6); // knuckle
     expect(p.landingZone(sd, sd.inRun + 4)).toBe('gap');
     expect(p.landingZone(sd, sd.inRun + 8 + 2 + 6)).toBe('sweet');
+  });
+});
+
+describe('pace', () => {
+  it('a cruising board covers more ground than the forces say, and a jump stays the jump it was', () => {
+    const ride = (rush: number) => {
+      const r = rider(new InclinedPlane(0), 14, { ...ARCADE_PHYSICS, rush });
+      run(r.p, r.input, 120);
+      const z = r.p.state.position.z, v = r.p.speed;
+      run(r.p, r.input, 60);
+      const ground = z - r.p.state.position.z;
+      r.input.pop = 1; r.p.step(r.input, DT); r.input.pop = 0;
+      const from = r.p.state.position.z; let top = 0;
+      run(r.p, r.input, 240, () => { top = Math.max(top, r.p.state.position.y); }, () => r.p.state.grounded);
+      return { v, ground, top, jump: from - r.p.state.position.z };
+    };
+    const plain = ride(0), quick = ride(0.35);
+    expect(quick.v).toBeCloseTo(plain.v, 1);
+    expect(quick.ground / plain.ground).toBeGreaterThan(1.25);
+    expect(quick.top).toBeCloseTo(plain.top, 2);
+    expect(quick.jump / plain.jump).toBeLessThan(1.1);
   });
 });

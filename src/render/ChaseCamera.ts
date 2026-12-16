@@ -33,7 +33,7 @@ export interface ChaseCameraConfig {
 export const DEFAULT_CHASE: ChaseCameraConfig = {
   distance: 3.3, height: 1.6, lookAhead: 13, clearance: 0.9,
   headingRate: 2.4, aimRate: 4.5, followRate: 8, verticalRate: 5,
-  fov: 66, fovSpeed: 8, fovAir: 5,
+  fov: 66, fovSpeed: 13, fovAir: 5,
   speedPull: 1.5, lean: 0.11, leanDrop: 0.3, landDrop: 0.8,
 };
 
@@ -160,7 +160,7 @@ export class ChaseCamera {
     }
 
     // Pull back and up at speed and in the air so more of the line (and the landing) is in frame.
-    const sp = Math.min(1, this.speedS / 20);
+    const sp = Math.min(1, this.speedS / 25);
     // Trick shot: the side is picked as the grab starts and held, so a spin can't flip the camera across.
     if (trick > 0.5 && this.trickS < 0.02 && trickSide) this.orbitSide = trickSide.z * this.heading.x - trickSide.x * this.heading.z >= 0 ? 1 : -1;
     this.trickS += ((air ? Math.min(1, trick) : 0) - this.trickS) * ease(trick > this.trickS && air ? 3.5 : 2);
@@ -173,7 +173,7 @@ export class ChaseCamera {
     // Standing still the camera drops to just over the rider's shoulder (the snow clearance below
     // still applies), so the rider, the board and the peaks across the valley all fit the frame.
     const calm = 1 - Math.min(1, this.speedS / 4);
-    const height = c.height * (1 - 0.5 * calm) + sp * 0.25 + this.airBlend * 0.5 - this.trickS * 0.9
+    const height = c.height * (1 - 0.5 * calm) + sp * -0.1 + this.airBlend * 0.5 - this.trickS * 0.9
       - Math.abs(this.leanS) * c.leanDrop - landed * c.landDrop;
     this.back.copy(this.heading).applyAxisAngle(UP, this.orbit);
     this.want.copy(this.anchor).addScaledVector(this.back, -dist);
