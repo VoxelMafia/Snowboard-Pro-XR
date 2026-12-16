@@ -169,7 +169,8 @@ export class TrickTracker {
     if (e.grade === 'bail') return;
     const parts: string[] = [];
     let points = 0;
-    const flip = e.flip ?? 0;
+    // Back or front goes by the line of travel; physics counts it against the board's nose, which trails riding switch.
+    const flip = (e.flip ?? 0) * (e.switchTakeoff ? -1 : 1);
     let rot = TrickTracker.rotationName(e.rotation, flip);
     if (this.railParts.length) {
       parts.push(`${this.railParts.join(' to ')} ${this.railKind}`);

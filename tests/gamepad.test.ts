@@ -183,13 +183,13 @@ describe('xbox pad', () => {
     expect(r.physics.state.grounded).toBe(true);
   });
 
-  it('right stick back in the air throws a backflip, faster in a tuck', () => {
+  it('right stick forward in the air throws a backflip, faster in a tuck', () => {
     const r = rig(18);
     r.physics.reset(0, 0, 0, -1, 14);
     r.step(0.2);
     r.press(PAD.RT, 1); r.step(0.5); r.press(PAD.RT, 0);
     r.step(0.05);
-    r.axes[3] = 1; r.press(PAD.A);
+    r.axes[3] = -1; r.press(PAD.A);
     let done = false;
     r.step(3, () => { if (!done && r.physics.state.flipAngle > 300 * DEG) { done = true; r.axes[3] = 0; r.press(PAD.A, 0); } if (r.lands.length) r.axes[3] = 0; });
     console.info(`pad backflip: flip ${((r.lands[0]?.flip ?? 0) / DEG).toFixed(0)} deg, air ${(r.lands[0]?.airTime ?? 0).toFixed(2)} s, ${r.lands[0]?.grade}, bails [${r.bails}]`);

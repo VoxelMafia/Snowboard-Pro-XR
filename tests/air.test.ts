@@ -163,7 +163,10 @@ describe('spins', () => {
     const open = spin(0), tucked = spin(1);
     const air = (2 * Math.sqrt(2 * 9.81 * DEFAULT_PHYSICS.ollieHeight)) / 9.81;
     expect(open).toBeCloseTo(DEFAULT_PHYSICS.maxSpinRate * air, 0);
-    expect(tucked / open).toBeCloseTo(1 / (1 - DEFAULT_PHYSICS.tuckInertiaDrop), 1);
+    // Nearly the whole gain: pulling the knees up takes a moment.
+    const full = 1 / (1 - DEFAULT_PHYSICS.tuckInertiaDrop);
+    expect(tucked / open).toBeGreaterThan(1 + (full - 1) * 0.65);
+    expect(tucked / open).toBeLessThan(full);
   });
 });
 

@@ -102,6 +102,8 @@ export class GhostRiders {
   private readonly fwd = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly toe = new THREE.Vector3();
+  /** Which way each one's board pointed leaving the snow. */
+  private readonly leftYaw = new Float32Array(COUNT);
   private readonly back = new THREE.Vector3();
 
   /** Seconds since the rider dropped in, and since the ghosts took their places. */
@@ -295,12 +297,19 @@ export class GhostRiders {
     up.applyAxisAngle(fwd, edge * 0.8);
     toe.crossVectors(fwd, up);
     this.m.makeBasis(toe, up, back.copy(fwd).negate()).setPosition(pos);
+    // The flip turns about the line across the take-off, however far the spin has gone.
     const flip = mixAt(r.flip);
-    if (Math.abs(flip % TAU) > 1e-3) this.m.multiply(FLIP.makeTranslation(0, 0.9, 0)).multiply(FLIP.makeRotationX(flip)).multiply(FLIP.makeTranslation(0, -0.9, 0));
+    if (!air || this.tint.getW(k) < 0.05) this.leftYaw[k] = yaw;
+    const a = this.leftYaw[k]!;
+    FLIP_AXIS.set(Math.sin(a), 0, -Math.cos(a)).cross(up).normalize();
+    if (Math.abs(flip % TAU) > 1e-3) {
+      const hx = pos.x + up.x * 0.9, hy = pos.y + up.y * 0.9, hz = pos.z + up.z * 0.9;
+      this.m.premultiply(FLIP.makeTranslation(-hx, -hy, -hz)).premultiply(FLIP.makeRotationAxis(FLIP_AXIS, flip)).premultiply(FLIP.makeTranslation(hx, hy, hz));
+    }
     this.mesh.setMatrixAt(k, this.m);
     const tucked = this.tuck.getX(k);
     this.tuck.setX(k, tucked + (tuck - tucked) * Math.min(1, dt * 8));
   }
 }
 const TAU = Math.PI * 2;
-const FLIP = new THREE.Matrix4();
+const FLIP = new THREE.Matrix4(), FLIP_AXIS = new THREE.Vector3();

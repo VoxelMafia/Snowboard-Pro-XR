@@ -175,7 +175,7 @@ describe('corks', () => {
     r.ride(6, () => {
       if (r.lands.length) { r.press(PAD.A, false); return; }
       if (-r.st.position.z < 30) return;
-      if (Number.isNaN(round)) { r.press(PAD.A, true); r.axes.splice(0, 4, ...(sticks === 'left' ? [-0.7, 0.7, 0, 0] : sticks === 'right' ? [0, 0, -0.7, 0.7] : [-1, 0, 0, 1])); }
+      if (Number.isNaN(round)) { r.press(PAD.A, true); r.axes.splice(0, 4, ...(sticks === 'left' ? [-0.7, -0.7, 0, 0] : sticks === 'right' ? [0, 0, -0.7, -0.7] : [-1, 0, 0, -1])); }
       r.press(PAD.X, grab && r.st.airTime > 0.2 && Number.isNaN(round));
       if (r.st.flipAngle > flips * 2 * Math.PI - 0.4 && Number.isNaN(round)) { round = r.st.airTime; r.axes.fill(0); r.press(PAD.A, false); }
     });
@@ -196,9 +196,9 @@ describe('corks', () => {
     r.ride(7, () => {
       const on = !r.lands.length && -r.st.position.z > 30, flipped = r.st.flipAngle > 2 * Math.PI - 0.4;
       r.press(PAD.A, on && !flipped);
-      const spin = on && Math.abs(r.st.spinAngle) < 7;
+      const spin = on && Math.abs(r.st.spinAngle) < 7.8;
       r.axes[0] = spin ? (flipped ? -1 : -0.7) : 0;
-      r.axes[1] = on && !flipped ? 0.7 : 0;
+      r.axes[1] = on && !flipped ? -0.7 : 0;
     });
     expect(r.bails).toEqual([]);
     expect(r.tricks.last?.trick).toMatch(/BS Rodeo 540/);
@@ -238,24 +238,33 @@ describe('spins', () => {
 
 describe('flips on the left stick', () => {
   /** Over the kicker with the left stick pushed fore/aft by `y(air time, flip so far)`. */
-  function flip(y: (air: number, turned: number, d: number) => number, crouch = false) {
+  function flip(y: (air: number, turned: number, d: number) => number, crouch = false, nose = 1) {
     const r = rig({ kicker: true });
-    r.physics.reset(0, -20, 0, -1, 13);
+    r.physics.reset(0, -20, 0, -nose, 13 * nose);
     r.ride(7, () => {
       const d = -r.st.position.z;
       r.press(PAD.A, crouch && !r.lands.length && r.st.grounded && d > 30);
       r.axes[1] = r.lands.length ? 0 : y(r.st.airTime, Math.abs(r.st.flipAngle), d);
     });
-    return { turns: r.lands[0]!.flip / (2 * Math.PI), bails: r.bails };
+    return { turns: r.lands[0]!.flip / (2 * Math.PI), bails: r.bails, name: r.tricks.last?.trick ?? '' };
   }
-  it('back is a backflip, forward a frontflip, pushed in the air or wound up in the crouch', () => {
+  it('forward is a backflip, back a frontflip, pushed in the air or wound up in the crouch', () => {
     for (const dir of [1, -1]) {
       const air = flip((a, f) => (a > 0.2 && f < 5.4 ? dir : 0));
       expect(air.bails).toEqual([]);
-      expect(air.turns).toBeCloseTo(dir, 1);
+      expect(air.turns).toBeCloseTo(-dir, 1);
       const wound = flip((a, f, d) => (d > 32 && f < 5.4 ? dir : 0), true);
       expect(wound.bails).toEqual([]);
-      expect(wound.turns).toBeCloseTo(dir, 1);
+      expect(wound.turns).toBeCloseTo(-dir, 1);
+    }
+  });
+  it('riding switch the stick flips the same way down the hill, and the name says so', () => {
+    for (const [dir, name] of [[-1, 'Backflip'], [1, 'Frontflip']] as const) {
+      const r = flip((a, f) => (a > 0.2 && f < 5.4 ? dir : 0), false, -1);
+      expect(r.bails).toEqual([]);
+      expect(r.turns).toBeCloseTo(dir, 1); // against the board's nose, which points back up the hill
+      expect(r.name).toContain(name);
+      expect(r.name).toContain('Switch');
     }
   });
   it('a lean already held before the crouch or the edge never flips, however long the air', () => {

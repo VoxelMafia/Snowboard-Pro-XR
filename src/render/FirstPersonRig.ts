@@ -198,15 +198,17 @@ export class FirstPersonRig {
   }
 
   /**
-   * Pitch the board (and the rider on it) about the board's toe axis for flips, pivoting at the
-   * rider's centre of mass so a backflip rotates around the hips, not the base. + = backflip.
+   * Turn the board (and the rider on it) over for flips, pivoting at the rider's centre of mass so a
+   * backflip rotates around the hips, not the base. axis: the line in space it turns about (left out:
+   * the board's own toe axis). + = backflip.
    */
-  applyFlip(angle: number, pivotHeight = 0.9): void {
+  applyFlip(angle: number, pivotHeight = 0.9, axis?: THREE.Vector3): void {
     if (angle === 0) return;
-    this.flipQ.setFromAxisAngle(this.flipAxis, angle);
+    this.flipQ.setFromAxisAngle(axis ?? this.flipAxis, angle);
     this.flipP.set(0, pivotHeight, 0).applyQuaternion(this.board.quaternion); // pivot before
     this.board.position.add(this.flipP);
-    this.board.quaternion.multiply(this.flipQ);
+    if (axis) this.board.quaternion.premultiply(this.flipQ);
+    else this.board.quaternion.multiply(this.flipQ);
     this.flipP.set(0, pivotHeight, 0).applyQuaternion(this.board.quaternion); // pivot after
     this.board.position.sub(this.flipP);
   }

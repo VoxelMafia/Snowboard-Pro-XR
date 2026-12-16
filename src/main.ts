@@ -23,6 +23,7 @@ import { ResortProps } from './render/ResortProps';
 import { setModelDetail } from './render/Models';
 import { Snowfall } from './render/Snowfall';
 import { SnowSpray } from './render/SnowSpray';
+import { AirAttitude } from './render/AirAttitude';
 import { FirstPersonRig } from './render/FirstPersonRig';
 import { ChaseCamera } from './render/ChaseCamera';
 import { createRiderTrack, poseFromInput, RiderModel, type RiderPose } from './render/RiderModel';
@@ -270,11 +271,13 @@ const prevPos = new THREE.Vector3();
 // The board as of the previous physics step: the picture is drawn between two steps, so its heading,
 // edge and depth in the snow have to be blended like its position, or it judders against the body.
 const prevForward = new THREE.Vector3(0, 0, -1), drawnForward = new THREE.Vector3(0, 0, -1);
-let prevEdge = 0, prevBuried = 0;
+let prevEdge = 0, prevBuried = 0, prevFlip = 0;
+const attitude = new AirAttitude();
 function markStep(): void {
   prevPos.copy(physics.state.position);
   prevForward.copy(physics.state.forward);
   prevEdge = physics.state.edgeAngle;
+  prevFlip = physics.state.flipAngle;
   prevBuried = physics.sinkDistance;
 }
 const controlToe = new THREE.Vector3();
@@ -651,11 +654,13 @@ function renderFrame(alpha: number): void {
   overlay.update(comfort.vignette, comfort.fade);
   // The legs soak the small stuff: the drawn board follows the snow's tilt a beat behind instead of
   // snapping to every ripple. It lies on the same eased slope the physics rides; in the air it only
-  // turns gently to meet the landing, not to every shape passing far below.
+  // turns over to meet the landing, spread over the time that is left, not to every shape passing far below.
   const riding = s.grounded && !s.rail && !s.holding;
-  rideNormal.lerp(riding ? physics.rideNormal : gs.normal, Math.min(1, dt * (s.holding ? 60 : riding || s.rail ? 28 : 5))).normalize();
+  rideNormal.lerp(riding ? physics.rideNormal : gs.normal, Math.min(1, dt * (s.holding ? 60 : riding || s.rail ? 28 : Math.min(8, Math.max(0.7, 1.5 / Math.max(0.05, physics.timeToLand)))))).normalize();
   drawnForward.lerpVectors(prevForward, s.forward, alpha).normalize();
-  rig.update(dt, renderPos, drawnForward, rideNormal, travel, prevEdge + (s.edgeAngle - prevEdge) * alpha, input.compression, physics.chatter, !s.grounded && !s.rail, physics.speed);
+  attitude.update(dt, !s.grounded && !s.rail && !s.crashed, drawnForward, rideNormal, physics.takeoffForward, prevFlip + (s.flipAngle - prevFlip) * alpha, physics.spinRate);
+  const drawnEdge = (prevEdge + (s.edgeAngle - prevEdge) * alpha) * attitude.edge;
+  rig.update(dt, renderPos, attitude.forward, rideNormal, travel, drawnEdge, input.compression, physics.chatter, !s.grounded && !s.rail, physics.speed);
   // First person: the rider faces down the line, so a board drawn along it lies under
   // them like a pair of skis. A snowboarder stands sideways: the drawn board (and the feet and
   // legs that follow its bindings) is turned diagonal under the body, lead foot ahead, a little
@@ -674,7 +679,7 @@ function renderFrame(alpha: number): void {
     boardOpen += (want - boardOpen) * Math.min(1, dt * (s.holding ? 8 : 2.5 + 2.5 * Math.min(1, physics.speed / 8)));
     if (Math.abs(boardOpen) > 1e-4) rig.board.quaternion.multiply(boardOpenQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, boardOpen));
   }
-  if (!s.crashed) rig.applyFlip(s.flipAngle);
+  if (!s.crashed) rig.applyFlip(attitude.flip, 0.9, attitude.axis);
   // Powder: the tail stays down in the snow and the nose surfs up over the surface.
   rig.applyPress((view === 'third' ? riderModel.press : 0) - plane);
   // Grab tweak: the drawn board turns against the rider (boned legs, a method kicked up behind the back).
@@ -718,9 +723,9 @@ function renderFrame(alpha: number): void {
     riderPose.holding = s.holding;
     riderPose.switchStance = s.switchStance;
     riderPose.sink = physics.sink;
-    riderPose.edgeAngle = s.edgeAngle;
+    riderPose.edgeAngle = drawnEdge;
     riderPose.spinRate = physics.spinRate;
-    riderPose.flipAngle = s.flipAngle;
+    riderPose.flipAngle = attitude.flip;
     riderPose.rail = s.rail?.style ?? null;
     riderPose.railLean = s.rail?.lean ?? 0;
     // Boardslide travel along the toe axis (toe = forward x up): + = toe side leading.

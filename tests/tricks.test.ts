@@ -50,7 +50,7 @@ describe('TrickTracker', () => {
   it('chains tricks into a combo that banks with a multiplier, and a bail loses it', () => {
     const bus = new EventBus();
     const t = new TrickTracker(bus, new SlopeSpline({ seed: 1 }), null);
-    bus.emit('land', land({ switchTakeoff: true, flip: 2 * Math.PI, grabTime: 0.6, grabKind: 'Method', grabTweak: 0.9 }));
+    bus.emit('land', land({ switchTakeoff: true, flip: -2 * Math.PI, /* against the trailing nose */ grabTime: 0.6, grabKind: 'Method', grabTweak: 0.9 }));
     expect(t.last!.trick).toBe('Switch Backflip Tweaked Method');
     bus.emit('land', land({ time: 2 }));
     expect(t.combo).toBe(2);

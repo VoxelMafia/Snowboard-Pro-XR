@@ -9,7 +9,7 @@ import type { RiderInputState } from '../physics/Biomechanics';
  *
  *   Left stick     the board: left / right steers (always "stick right = turn right", also riding switch),
  *                  forward drops in at the start. In the air it is all the rotation: sideways spins,
- *                  back / forward flips, a diagonal is both at once (cork, rodeo, misty). Pushed right over in
+ *                  forward = backflip, back = frontflip (Darius's way round; the same on screen riding switch), a diagonal is both at once (cork, rodeo, misty). Pushed right over in
  *                  the crouch it winds that up for the take-off (half way still steers). Let go to spot the landing.
  *                  On a log, sideways turns the board across, forward / back presses the nose or the tail.
  *                  Butters come by themselves: lean the stick hard onto the nose or the tail and steer,
@@ -193,6 +193,14 @@ export class GamepadRider {
     const rt = Math.max(clamp((val(PAD.RT) - 0.06) / 0.9, 0, 1), down(PAD.A) ? 1 : 0);
     const grab = down(PAD.X) || down(PAD.RB);
 
+    // Which end leads: steering is mirrored riding switch, so the stick always turns the way it points.
+    if (st && (st.grounded || st.holding)) {
+      const f = st.forward, v = st.velocity, sp = Math.hypot(v.x, v.z);
+      if (sp > 1) {
+        const along = (f.x * v.x + f.z * v.z) / sp;
+        if (Math.abs(along) > 0.35) this.lead = along < 0 ? -1 : 1;
+      } else this.lead = st.switchStance ? -1 : 1;
+    }
     if (!this.engaged && (lx !== 0 || ly !== 0 || rx !== 0 || ry !== 0 || lt > 0 || rt > 0 || grab)) this.engaged = true;
     if (!this.engaged) return false;
     this.wasEngaged = true;
@@ -218,14 +226,6 @@ export class GamepadRider {
     }
     this.grabWas = grabbing;
     this.flipWas = ry;
-    // Which end leads: steering is mirrored riding switch, so the stick always turns the way it points.
-    if (st && !air) {
-      const f = st.forward, v = st.velocity, sp = Math.hypot(v.x, v.z);
-      if (sp > 1) {
-        const along = (f.x * v.x + f.z * v.z) / sp;
-        if (Math.abs(along) > 0.35) this.lead = along < 0 ? -1 : 1;
-      } else this.lead = st.switchStance ? -1 : 1;
-    }
 
     // Carve. The curve gives fine control round the centre and the full edge at the rim.
     let edgeT = Math.sign(lx) * Math.pow(Math.abs(lx), t.curve) * t.maxEdge * this.toeSign * this.lead;
@@ -332,7 +332,8 @@ export class GamepadRider {
     out.pop = Math.max(out.pop, pop);
     if (Math.abs(this.wound) > 0.01) out.windup = this.wound;
     out.spin = air && !railed ? windT : 0;
-    out.flip = Math.abs(flip) > 0.01 ? flip : 0;
+    // Stick forward = backflip. Seen down the line of travel: riding switch the board's own nose points back up the hill.
+    out.flip = Math.abs(flip) > 0.01 ? -flip * this.lead : 0;
     out.pivot = pivot;
     out.spot = spot;
     if (grab) out.grab = 1;
