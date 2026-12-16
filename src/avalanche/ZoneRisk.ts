@@ -150,6 +150,11 @@ export class ZoneRisk {
     return this.sp;
   }
 
+  /** The zone's level if it is rated already (never rates: nothing heavy per frame). */
+  peek(k: number, b: number): RiskLevel | undefined {
+    return this.cache.get(k * 4096 + (b + 2048));
+  }
+
   /** The zone's level (rated once, then cached). */
   level(k: number, b: number): RiskLevel {
     const key = k * 4096 + (b + 2048);
