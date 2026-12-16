@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { Doing, still, type Motion } from '../net/Motion';
+import { ARCADE_PHYSICS } from '../physics/SnowboardPhysics';
 import { ROOM_SIZE, type Friend } from '../net/Room';
 import { POSE_COUNT, bakeCrew, blendPoses, crewMaterial, crewShadowMaterial, crewUniforms, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
 import type { GhostRiders } from './GhostRiders';
 import { NameTags } from './NameTags';
+import type { RiderTracks } from './RiderTracks';
 
 const MAX = ROOM_SIZE - 1;
 const STAND = poseIndex('stand'), LOOK = poseIndex('look'), CROUCH = poseIndex('crouch');
@@ -100,8 +102,12 @@ export class FriendRiders {
   private readonly m = new THREE.Matrix4();
   private readonly pos = new THREE.Vector3();
   private readonly q = new THREE.Quaternion();
+  private readonly nose = new THREE.Vector3();
   private readonly one = new THREE.Vector3(1, 1, 1);
 
+  /** Where they leave their tracks: friend k rides in slot `firstTrack` + k. */
+  tracks: Pick<RiderTracks, 'ride' | 'lift'> | null = null;
+  firstTrack = 0;
   /** How many friends get the detailed body. */
   private readonly close: number;
 
@@ -125,13 +131,14 @@ export class FriendRiders {
     for (let k = 0; k < MAX; k++) {
       const f = friends[k] ?? null;
       if (f !== this.who[k]) { this.who[k] = f; this.fade[k] = 0; if (f) this.dress(k, f.id); }
-      if (!f) continue;
+      if (!f) { this.tracks?.lift(this.firstTrack + k); continue; }
       some++;
       if (f.name !== this.names[k]) { this.names[k] = f.name; this.tags.write(k, f.name); }
       const there = f.track.read(now, this.at[k]!), p = this.at[k]!;
       this.dist[k] = Math.hypot(p.x - rider.x, p.y - rider.y, p.z - rider.z);
       const want = there && f.track.silence(now) < SILENT && this.dist[k]! < FAR ? 1 : 0;
       this.fade[k]! += Math.max(-dt * 2.5, Math.min(dt * 2.5, want - this.fade[k]!));
+      this.track(k);
     }
     this.near.n = this.far.n = this.tags.n = 0;
     if (some > 0) {
@@ -142,6 +149,15 @@ export class FriendRiders {
     this.near.flush();
     this.far.flush();
     this.tags.flush();
+  }
+
+  /** Their board cuts the snow while it lies on it and they can be seen. */
+  private track(k: number): void {
+    const p = this.at[k]!;
+    if (p.doing === Doing.Riding && this.fade[k]! > 0.5 && this.near.dressed) {
+      this.nose.set(0, 0, -1).applyQuaternion(this.q.set(p.qx, p.qy, p.qz, p.qw));
+      this.tracks?.ride(this.firstTrack + k, p.x, p.z, this.nose.x, this.nose.z, p.edge * ARCADE_PHYSICS.maxEdgeAngle);
+    } else this.tracks?.lift(this.firstTrack + k);
   }
 
   private draw(k: number, dt: number): void {
