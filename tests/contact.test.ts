@@ -91,6 +91,8 @@ describe('logs', () => {
     expect(log(0, null, (r, t) => { r.axes[0] = t > 0.1 && t < 0.25 ? -1 : 0; }).name).toBe('50-50 to Boardslide rail');
     expect(log(0, null, (r, t) => { r.axes[1] = t > 0.1 && t < 0.8 ? -1 : 0; }).name).toBe('50-50 to Nosepress rail');
     expect(log(0, null, (r, t) => { r.axes[1] = t > 0.1 && t < 0.8 ? 1 : 0; }).name).toBe('50-50 to Tailpress rail');
+    expect(log(0, null, (r, t) => { r.axes[3] = t > 0.1 && t < 0.8 ? -1 : 0; }).name).toBe('50-50 to Nosepress rail');
+    expect(log(0, null, (r, t) => { r.axes[2] = t > 0.1 && t < 0.25 ? -1 : 0; }).name).toBe('50-50 to Boardslide rail');
   });
 
   it('which end goes over the log decides boardslide or lipslide', () => {
@@ -167,15 +169,15 @@ describe('landings', () => {
 });
 
 describe('corks', () => {
-  /** Thrown with the left stick's diagonal, the right stick's, or one axis on each. */
-  function cork(flips: number, grab: boolean, sticks: 'left' | 'right' | 'both' = 'left') {
+  /** Thrown with the left stick's diagonal. */
+  function cork(flips: number, grab: boolean) {
     const r = rig({ kicker: true });
     r.physics.reset(0, -20, 0, -1, 13);
     let round = NaN;
     r.ride(6, () => {
       if (r.lands.length) { r.press(PAD.A, false); return; }
       if (-r.st.position.z < 30) return;
-      if (Number.isNaN(round)) { r.press(PAD.A, true); r.axes.splice(0, 4, ...(sticks === 'left' ? [-0.7, 0.7, 0, 0] : sticks === 'right' ? [0, 0, -0.7, 0.7] : [-1, 0, 0, 1])); }
+      if (Number.isNaN(round)) { r.press(PAD.A, true); r.axes[0] = -0.7; r.axes[1] = 0.7; }
       r.press(PAD.X, grab && r.st.airTime > 0.2 && Number.isNaN(round));
       if (r.st.flipAngle > flips * 2 * Math.PI - 0.4 && Number.isNaN(round)) { round = r.st.airTime; r.axes.fill(0); r.press(PAD.A, false); }
     });
@@ -187,7 +189,6 @@ describe('corks', () => {
     expect(three.round).toBeLessThan(2.3);
     expect(two.name).toMatch(/BS Double Cork (900|1080)/);
     expect(three.name).toMatch(/BS Triple Cork (1260|1440)/);
-    for (const s of ['right', 'both'] as const) expect(cork(2, false, s).name).toMatch(/BS Double Cork (900|1080)/);
   });
   it('one flip on the diagonal is a cork; rolled on to the side a little longer it is a rodeo', () => {
     expect(cork(1, false).name).toMatch(/BS Cork 360/);
@@ -283,7 +284,7 @@ describe('grab names', () => {
     let kind = '';
     r.ride(4, () => {
       if (spin && -r.st.position.z > 30) { r.press(PAD.A, r.st.grounded); r.axes[0] = spin; }
-      if (r.st.airTime > 0.25) { r.press(PAD.X, true); r.axes[2] = x; r.axes[3] = y; }
+      if (r.st.airTime > 0.25) { r.press(PAD.X, x === 0 && y === 0); r.axes[2] = x; r.axes[3] = y; }
       if (r.st.airTime > 0.8) kind ||= r.st.grabKind;
     });
     return kind;

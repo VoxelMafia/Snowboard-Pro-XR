@@ -183,26 +183,25 @@ describe('xbox pad', () => {
     expect(r.physics.state.grounded).toBe(true);
   });
 
-  it('right stick down in the air throws a backflip, faster in a tuck', () => {
+  it('left stick down in the air throws a backflip, faster in a tuck', () => {
     const r = rig(18);
     r.physics.reset(0, 0, 0, -1, 14);
     r.step(0.2);
     r.press(PAD.RT, 1); r.step(0.5); r.press(PAD.RT, 0);
     r.step(0.05);
-    r.axes[3] = 1; r.press(PAD.A);
+    r.axes[1] = 1; r.press(PAD.A);
     let done = false;
-    r.step(3, () => { if (!done && r.physics.state.flipAngle > 300 * DEG) { done = true; r.axes[3] = 0; r.press(PAD.A, 0); } if (r.lands.length) r.axes[3] = 0; });
+    r.step(3, () => { if (!done && r.physics.state.flipAngle > 300 * DEG) { done = true; r.axes[1] = 0; r.press(PAD.A, 0); } if (r.lands.length) r.axes[1] = 0; });
     console.info(`pad backflip: flip ${((r.lands[0]?.flip ?? 0) / DEG).toFixed(0)} deg, air ${(r.lands[0]?.airTime ?? 0).toFixed(2)} s, ${r.lands[0]?.grade}, bails [${r.bails}]`);
     expect(r.lands[0]!.flip).toBeGreaterThan(220 * DEG);
   });
 
-  it('habits do no harm: left stick pushed forward over a jump does not flip, even tucked, and the trick stick alone does not turn the board', () => {
+  it('habits do no harm: left stick pushed forward over a jump does not flip, even tucked', () => {
     const r = rig(10);
     r.physics.reset(0, 0, 0, -1, 10);
-    r.axes[1] = -1; r.axes[2] = 1;
+    r.axes[1] = -1;
     r.step(1);
     expect(Math.abs(travelLeft(r.physics))).toBeLessThan(3 * DEG);
-    r.axes[2] = 0;
     r.press(PAD.RT, 1); r.step(0.5); r.press(PAD.RT, 0);
     r.step(0.05); r.press(PAD.A);
     r.step(2, () => { if (r.lands.length) r.press(PAD.A, 0); });
@@ -230,23 +229,22 @@ describe('xbox pad', () => {
     }
   });
 
-  it('with the pad in the hands only the left stick steers on snow: no mouse look, no right stick, also crouched', () => {
+  it('with the pad in the hands only the stick steers on snow: no mouse look, also crouched', () => {
     const r = rig();
     r.physics.reset(0, 0, 0, -1, 12);
     r.axes[0] = 0.5; r.step(0.1); r.axes[0] = 0; r.step(0.6);
     r.ctl.setGaze({ gazeYaw: -50 * DEG, travelYaw: 0, boardYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 12 });
-    r.axes[2] = 1; r.press(PAD.RT, 1);
+    r.press(PAD.RT, 1);
     const before = travelLeft(r.physics);
     r.step(0.3, () => { expect(r.input.edge).toBeCloseTo(0, 2); expect(r.input.pivot).toBe(0); });
     expect(Math.abs(travelLeft(r.physics) - before)).toBeLessThan(1 * DEG);
   });
 
-  it('no button changes what the sticks do: bumpers held on the snow leave the right stick dead and the left stick steering', () => {
+  it('no button changes what the sticks do: bumpers held on the snow leave the left stick steering', () => {
     const r = rig();
     r.physics.reset(0, 0, 0, -1, 12);
     r.step(0.3);
     r.press(PAD.LB); r.press(PAD.RB);
-    r.axes[2] = 1; r.axes[3] = 1;
     r.step(0.5, () => { expect(r.input.pivot).toBe(0); expect(r.input.windup ?? 0).toBe(0); });
     expect(Math.abs(travelLeft(r.physics))).toBeLessThan(3 * DEG);
     r.axes[0] = 1;
@@ -255,23 +253,54 @@ describe('xbox pad', () => {
     expect(r.bails).toEqual([]);
   });
 
-  it('butters come by themselves: the left stick leaned back and to the side presses the tail and spins the board, then rides on', () => {
+  it('right stick on the snow butters: down and to the side presses the tail and spins the board, then rides on', () => {
     const r = rig();
     r.physics.reset(0, 0, 0, -1, 12);
     r.step(0.3);
-    r.axes[1] = 0.9; r.axes[0] = -0.45;
+    r.axes[3] = 0.8; r.axes[2] = -0.5;
     let butter = 0;
     r.step(0.6, () => { butter = Math.max(butter, r.physics.butter); expect(r.input.grab).toBe(0); });
     expect(r.input.foreAft).toBeLessThan(-0.8);
     expect(butter).toBeGreaterThan(0.3);
-    r.axes[1] = 0; r.axes[0] = 0;
+    r.axes[3] = 0; r.axes[2] = 0;
     r.step(1.5);
-    console.info(`pad auto butter: ${butter.toFixed(2)}, speed ${r.physics.speed.toFixed(1)}, bails [${r.bails}]`);
+    console.info(`pad butter: ${butter.toFixed(2)}, speed ${r.physics.speed.toFixed(1)}, bails [${r.bails}]`);
     expect(r.bails).toEqual([]);
     expect(r.physics.speed).toBeGreaterThan(6);
   });
 
-  it('one grab button: X alone is an Indy and the right stick picks the rest', () => {
+  it('right stick up presses the leading end, down the trailing one, regular and switch; the left stick leaned hard presses nothing', () => {
+    for (const sw of [1, -1]) for (const y of [-1, 1]) {
+      const r = rig();
+      r.physics.reset(0, 0, 0, -sw, 12 * sw);
+      r.step(0.3);
+      r.axes[3] = y; r.step(0.5);
+      expect(Math.sign(r.input.foreAft)).toBe(-y * sw);
+      expect(Math.abs(r.input.foreAft)).toBeGreaterThan(0.8);
+      r.axes[3] = 0; r.axes[1] = y; r.step(0.6);
+      expect(Math.abs(r.input.foreAft)).toBeLessThan(0.5);
+      r.axes[1] = 0; r.step(1);
+      expect(r.bails).toEqual([]);
+    }
+  });
+
+  it('a butter held over the lip is no grab on a hop, and a grab held to the snow lets go in time and is no butter', () => {
+    const r = rig(10);
+    r.physics.reset(0, 0, 0, -1, 10);
+    r.axes[3] = 1;
+    r.step(0.3);
+    r.press(PAD.RT, 1); r.step(0.4); r.press(PAD.RT, 0);
+    r.step(0.35, () => { if (r.physics.state.airTime < 0.4) expect(r.input.grab).toBe(0); });
+    r.axes[3] = 0; r.step(0.03); r.axes[3] = 1;
+    let grabbed = false, after = 0;
+    r.step(2, () => { if (r.input.grab) grabbed = true; if (r.lands.length) after = Math.max(after, Math.abs(r.input.foreAft)); });
+    expect(grabbed).toBe(true);
+    expect(r.bails).toEqual([]);
+    expect(after).toBeLessThan(1);
+    expect(Math.abs(r.input.foreAft)).toBeLessThan(0.1);
+  });
+
+  it('the right stick alone grabs, and X alone is an Indy', () => {
     const grab = (set: (r: ReturnType<typeof rig>) => void) => {
       const r = rig(10);
       r.physics.reset(0, 0, 0, -1, 10);
@@ -289,9 +318,9 @@ describe('xbox pad', () => {
     };
     expect(grab((r) => r.press(PAD.X))).toBe('Indy');
     expect(grab((r) => r.press(PAD.RB))).toBe('Indy');
-    expect(grab((r) => { r.press(PAD.X); r.axes[2] = -1; })).toBe('Method');
-    expect(grab((r) => { r.press(PAD.X); r.axes[3] = 1; })).toBe('Tail grab');
-    expect(grab((r) => { r.press(PAD.X); r.axes[3] = -1; })).toBe('Nose grab');
+    expect(grab((r) => { r.axes[2] = -1; })).toBe('Method');
+    expect(grab((r) => { r.axes[3] = 1; })).toBe('Tail grab');
+    expect(grab((r) => { r.axes[3] = -1; })).toBe('Nose grab');
     expect(grab((r) => { r.press(PAD.X); r.axes[2] = 1; })).toBe('Mute');
   });
 

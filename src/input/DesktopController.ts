@@ -9,7 +9,7 @@ import type { InputSource } from './InputSource';
  *
  *   A/D or Left/Right : heel / toe edge      W/S or Up/Down : fore / aft
  *   Space (hold, release) : crouch then pop  Q/E : wind-up
- *   Gamepad: see GamepadInput.ts (left stick steers, right stick spins and flips, A jump, X grab, LT brake)
+ *   Gamepad: see GamepadInput.ts (left stick steers, spins and flips, right stick grabs and butters, A jump, LT brake)
  */
 export class DesktopController implements InputSource {
   readonly name = 'desktop';
