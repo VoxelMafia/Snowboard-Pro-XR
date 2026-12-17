@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BOARD_CUT_GLSL, boardCut, type BoardCut, type TrailWindow } from './TrailMap';
+import { BOARD_CUT_GLSL, boardCut, skidSweep, type BoardCut, type TrailWindow } from './TrailMap';
 
 /** Stretches of track remembered (shared by all riders, oldest overwritten) and how long each is, metres. */
 const PAST = 1536, STEP = 0.4;
@@ -127,7 +127,7 @@ export class RiderTracks {
     this.moved[k] = 1;
     const dx = x - at[o]!, dz = z - at[o + 1]!, d = Math.hypot(dx, dz);
     // Laid along the way ridden, pointing as the nose does: a board held across it makes a wider
-    // track (boardCut), and the walls stay straight however far apart the stretches are cut.
+    // track (skidSweep), and the walls stay straight however far apart the stretches are cut.
     if (d > 0.1) {
       const way = dx * fwdX + dz * fwdZ < 0 ? -1 / d : 1 / d;
       at[o + 4] = dx * way;
@@ -139,7 +139,7 @@ export class RiderTracks {
     const to = boardCut(this.next, edge, slip, d / Math.max(1e-3, this.time - at[o + 6]!), this.looseAt(x, z), false);
     // Eased from stretch to stretch, so the walls have no steps.
     cut.depth += (to.depth - cut.depth) * 0.3;
-    cut.halfWidth += (to.halfWidth - cut.halfWidth) * 0.3;
+    cut.halfWidth += (to.halfWidth + skidSweep(slip, HALF_LENGTH) - cut.halfWidth) * 0.3;
     cut.bank += (to.bank - cut.bank) * 0.3;
     cut.sluff += (to.sluff - cut.sluff) * 0.3;
     this.write(this.past.geometry, this.head, k, this.time);

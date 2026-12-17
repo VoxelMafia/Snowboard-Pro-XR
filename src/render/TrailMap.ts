@@ -26,7 +26,7 @@ vec3 boardCut(vec2 p, vec2 a, vec2 b, vec2 dir, float halfW, float halfL, float 
   // Displaced snow piles into a rim beside the cut: a low lip inside the turn, a banked
   // wall outside it, where the board pushes the snow.
   float rim = mix(0.2, 0.08 + 0.42 * max(sign(outer), 0.0), lean);
-  float berm = smoothstep(0.9, 1.12, across) * (1.0 - smoothstep(1.15, 1.7 + 0.5 * lean * max(sign(outer), 0.0), across)) * inLen * depth * rim;
+  float berm = smoothstep(0.9, 1.12, across) * (1.0 - smoothstep(1.15, 1.4 + 0.25 * lean * max(sign(outer), 0.0), across)) * inLen * depth * rim;
   // Sluff: the sheet of snow a turn throws lands as a rough, clumpy fan outside the track.
   float fan = 2.6 / halfW;
   float sluff = smoothstep(1.2, 2.2, outer) * (1.0 - smoothstep(fan * 0.35, fan, outer)) * inLen * thrown;
@@ -38,16 +38,25 @@ export interface BoardCut { depth: number; halfWidth: number; bank: number; sluf
 
 /**
  * The cut of a board on `edge` (radians), sliding sideways by `slip` (0..1 of its speed, m/s), in
- * snow `deep` (0 packed .. 1 powder). On edge it is narrower and deeper, a sliding body ploughs a wide
- * one; it leans to the outside of the turn, where the spray goes, and a hard turn leaves sluff there.
+ * snow `deep` (0 packed .. 1 powder). Only a little wider than the board itself (27 to 32 cm), on edge
+ * narrower and deeper. What a board held across its way sweeps comes on top (skidSweep). It leans to the outside of the turn, where the spray goes, and a hard turn leaves sluff there.
  */
 export function boardCut(out: BoardCut, edge: number, slip: number, speed: number, deep: number, crashed: boolean): BoardCut {
   const tilt = Math.abs(edge), onEdge = Math.min(1, tilt / 0.6) * (1 - slip);
   out.depth = Math.min(1, 0.35 + 0.65 * deep + 0.15 * onEdge * deep);
-  out.halfWidth = crashed ? 0.42 : (0.18 + slip * 0.5 + deep * 0.13) * (1 - 0.2 * onEdge);
+  out.halfWidth = crashed ? 0.42 : (0.152 + deep * 0.01) * (1 - 0.1 * onEdge);
   out.bank = crashed ? 0 : -Math.sign(edge) * Math.min(1, tilt / 0.5);
   out.sluff = crashed ? 0 : Math.min(1, Math.max(Math.max(0, tilt - 0.14) * 1.6, slip * 1.15)) * Math.min(1, speed / 11) * deep;
   return out;
+}
+
+/**
+ * Half the width a board of half length `halfLength` sweeps by being held across its way (`slip`
+ * 0..1 = sine of the angle). The small angles of a normal turn stay a narrow line, a full slide is
+ * as wide as the board is long.
+ */
+export function skidSweep(slip: number, halfLength: number): number {
+  return slip * slip * halfLength;
 }
 
 /** The square of snow the map covers (scene XZ, metres) and how far it just moved, in its own sizes. */
@@ -175,7 +184,7 @@ export class TrailMap implements TrailWindow {
   /**
    * Once per frame, also with nothing to cut (depth 0: the snow settles, the others ride on).
    * Stamp the board at `pos` (scene XZ), heading `fwd`. depth 0..1: ~0.25 a thin line on a
-   * groomer, ~1 a deep trench in powder; halfWidth grows when the board is skidded sideways.
+   * groomer, ~1 a deep trench in powder; held across its way the board sweeps wider (skidSweep).
    * halfLength is the stamp's half extent along `fwd`; dt (s) drives how fast the snow slumps.
    * bank -1..1 leans the cut into a turn (sign = the side of `fwd` x up the snow is pushed to, size =
    * how hard); sluff 0..1 is how much thrown snow lands in a rough fan on that side.
@@ -195,9 +204,12 @@ export class TrailMap implements TrailWindow {
     }
     (u['uA']!.value as THREE.Vector2).copy(this.hasPrev ? this.prev : cur);
     (u['uB']!.value as THREE.Vector2).copy(cur);
-    (u['uDir']!.value as THREE.Vector2).set(fwdX, fwdZ).normalize();
+    const dir = (u['uDir']!.value as THREE.Vector2).set(fwdX, fwdZ).normalize();
+    // Moving, the stamp is swept along the way, so its length only has to give the width of a skid.
+    const mx = cur.x - this.prev.x, mz = cur.y - this.prev.y, moved = this.hasPrev ? Math.hypot(mx, mz) : 0;
+    const slip = moved > 0.01 ? Math.min(1, Math.abs(mx * dir.y - mz * dir.x) / moved) : 1;
     u['uHalfW']!.value = halfWidth;
-    u['uHalfL']!.value = halfLength;
+    u['uHalfL']!.value = Math.max(0.15, slip > 0 ? skidSweep(slip, halfLength) / slip : 0);
     u['uBank']!.value = bank;
     u['uSluff']!.value = sluff;
     u['uDepth']!.value = depth;

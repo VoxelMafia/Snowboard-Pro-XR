@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Vector2, type InstancedBufferGeometry, type Mesh } from 'three';
+import { BOARD_TIP_WIDTH, BOARD_WAIST } from '../src/render/BoardModel';
 import { RiderTracks } from '../src/render/RiderTracks';
-import { boardCut } from '../src/render/TrailMap';
+import { boardCut, skidSweep } from '../src/render/TrailMap';
 
 const blank = () => ({ depth: 0, halfWidth: 0, bank: 0, sluff: 0 });
 const still = { center: new Vector2(), step: new Vector2(), size: 64 };
@@ -64,7 +65,13 @@ describe('tracks of the other riders', () => {
   it('is shaped by the snow and the riding', () => {
     const packed = boardCut(blank(), 0, 0, 10, 0, false), powder = boardCut(blank(), 0, 0, 10, 1, false);
     expect(powder.depth).toBeGreaterThan(packed.depth * 2);
-    expect(boardCut(blank(), 0, 1, 10, 1, false).halfWidth).toBeGreaterThan(powder.halfWidth * 2);
+    // A little wider than the board, never a ditch; only a real slide sweeps wide.
+    for (const cut of [packed, powder, boardCut(blank(), 0.6, 0, 20, 1, false)]) {
+      expect(cut.halfWidth * 2).toBeGreaterThan(BOARD_WAIST);
+      expect(cut.halfWidth * 2).toBeLessThan(BOARD_TIP_WIDTH * 1.2);
+    }
+    expect(skidSweep(0.25, 0.45)).toBeLessThan(0.04);
+    expect(skidSweep(1, 0.45)).toBeCloseTo(0.45);
     expect(Math.sign(boardCut(blank(), 0.5, 0, 10, 1, false).bank)).toBe(-Math.sign(boardCut(blank(), -0.5, 0, 10, 1, false).bank));
   });
 });

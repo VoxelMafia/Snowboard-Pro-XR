@@ -326,7 +326,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
           // The best run's track, lit the same way but readable much further down the hill: past
           // the distance where it would be thinner than a pixel or two it is drawn wider, softly.
           float db = length(cameraPosition - vSnowWorld);
-          float hw = max(0.28, db * 0.0032);
+          float hw = max(0.2, db * 0.0032);
           float fadeB = bl.z * (1.0 - clamp(abs(vRock) * 3.0, 0.0, 1.0)) * (1.0 - smoothstep(220.0, 420.0, db));
           if (fadeB > 0.01 && abs(bl.x) < hw * 3.0) {
             // Blown-in snow fills it unevenly.
