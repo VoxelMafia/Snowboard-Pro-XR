@@ -379,6 +379,17 @@ describe('xbox pad', () => {
       r.step(2, () => { play.frame(DT); peak = Math.max(peak, play.strong); });
       expect(peak).toBeGreaterThan(0.1);
       expect(peak).toBeLessThan(0.6);
+      // Any button counts once per press, Menu never.
+      for (const b of [PAD.X, PAD.B, PAD.LB, PAD.RT]) {
+        r.press(b, 1); play.frame(DT);
+        expect(play.pressed).toBe(true);
+        play.frame(DT);
+        expect(play.pressed).toBe(false);
+        r.press(b, 0); play.frame(DT);
+      }
+      r.press(PAD.MENU, 1); play.frame(DT);
+      expect(play.pressed).toBe(false);
+      r.press(PAD.MENU, 0); play.frame(DT);
       r.press(PAD.Y); play.frame(DT);
       expect(play.takeView()).toBe(true);
       expect(play.takeView()).toBe(false);

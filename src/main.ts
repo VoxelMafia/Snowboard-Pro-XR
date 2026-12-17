@@ -546,8 +546,8 @@ const toeAxis = new THREE.Vector3();
 const boardOpenQ = new THREE.Quaternion();
 /** Headset drone view: metres behind the rider in a fall and while riding, and above the rider's head. */
 const FALL_BACK = 4.5, RIDE_BACK = xr.rig.droneBack, RIDE_UP = xr.rig.droneUp;
-/** A get-up button was down last frame. */
-let upHeld = false;
+/** Controller buttons down last frame (XRStatus.buttons). */
+let xrButtonsWas = 0;
 const flowSignals = { crashed: false, settled: false, lying: false, crashTime: 0, holding: false, fatal: false };
 const loop = new GameLoop({
   step: (dt) => {
@@ -958,10 +958,10 @@ function renderFrame(alpha: number): void {
   if (s.holding && padPlay.skip) callMenu();
   if (padPlay.takeFirstUse() && view === 'first' && !params.has('view') && !xr.active) toggleView();
   const pressUp = desktop.isDown('Enter') || padPlay.up;
-  // Up from a fall: a button pressed anew, not one still held from the ride.
-  const upDown = desktop.isDown('Enter') || desktop.isDown('Space') || xr.active && xr.manager.status.triggerHeld;
-  if (s.crashed && (padPlay.up || upDown && !upHeld)) flow.askUp();
-  upHeld = upDown;
+  // Up from a fall: any pad or controller button pressed anew, not one still held from the ride (keys and clicks: see getUpKey).
+  const xrButtons = xr.active ? xr.manager.status.buttons : 0;
+  if (padPlay.pressed || (xrButtons & ~xrButtonsWas) !== 0) flow.askUp();
+  xrButtonsWas = xrButtons;
   // R / Menu: a new run from the summit, at any time.
   if (runOver ? desktop.isDown('KeyR') || pressUp || padPlay.restart : flow.state !== 'hold' && !rescueHeld() && (desktop.isDown('KeyR') || padPlay.restart)) flow.restart();
   // No keyboard in the headset: a raised hand, a pinch or a trigger on the result card.
@@ -1063,6 +1063,12 @@ let jumpedTo = -1;
 let bumpQuiet = 0;
 const evBump = { cause: 'tree' as const, strength: 0, time: 0 };
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && !e.repeat && !pointerLocked && !(flow.state === 'dream' && dreamPolicy.canSkip)) callMenu(); });
+/** Up from a fall: any key pressed anew, but for the menu (Esc) and a new run (R), or a click. */
+function getUpKey(e: KeyboardEvent): void {
+  if (!e.repeat && !menu.open && e.code !== 'Escape' && e.code !== 'KeyR') flow.askUp();
+}
+addEventListener('keydown', getUpKey);
+canvas.addEventListener('mousedown', () => flow.askUp());
 addEventListener('keydown', (e) => { if (e.code === 'KeyJ' && !e.repeat) jumpAsked = true; });
 
 /** Tell the friends where the board is (as drawn, before anything only this view adds) and draw them. */

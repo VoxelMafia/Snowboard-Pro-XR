@@ -41,9 +41,7 @@ export interface FlowTiming {
   skipFadeOut: number;
   /** White clearing to reveal the summit (and the dream's own opening), seconds. */
   fadeIn: number;
-  /** A fall still going after this long no longer holds up the rider, seconds. */
-  maxTumble: number;
-  /** From lying still (or maxTumble) to riding again, seconds. */
+  /** From lying still to riding again, seconds. */
   getUp: number;
   /** A button gets the rider up at once from here on, seconds since the fall began. */
   getUpAsked: number;
@@ -53,7 +51,7 @@ export interface FlowTiming {
   maxCrash: number;
 }
 
-export const DEFAULT_TIMING: FlowTiming = { dreamSeconds: 60, fadeOut: 0.9, skipFadeOut: 0.35, fadeIn: 1.6, maxTumble: 3, getUp: 0.9, getUpAsked: 0.25, restBeat: 1.2, maxCrash: 6 };
+export const DEFAULT_TIMING: FlowTiming = { dreamSeconds: 60, fadeOut: 0.9, skipFadeOut: 0.35, fadeIn: 1.6, getUp: 0.9, getUpAsked: 0.25, restBeat: 1.2, maxCrash: 6 };
 
 export class RunFlow {
   state: FlowState = 'idle';
@@ -144,7 +142,7 @@ export class RunFlow {
         this.veil = 0;
         if (!sig.fatal) {
           // Once down, a last twitch of the body does not start the wait again.
-          if (this.rising > 0 || sig.lying || sig.settled || sig.crashTime >= t.maxTumble) this.rising += dt;
+          if (this.rising > 0 || sig.lying || sig.settled) this.rising += dt;
           if (this.rising >= t.getUp || (this.asked && sig.crashTime >= t.getUpAsked)) {
             this.enter('run');
             this.hooks.getUp();

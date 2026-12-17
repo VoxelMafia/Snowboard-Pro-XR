@@ -15,8 +15,8 @@ export interface XRStatus {
   handTracking: boolean;
   /** Both Quest controller index triggers are held past the activation threshold. */
   bothTriggersHeld: boolean;
-  /** Either trigger is held. */
-  triggerHeld: boolean;
+  /** Every controller button (or pinch) held now, one bit each: left hand from bit 0, right hand from bit 8. */
+  buttons: number;
   bounded: boolean;
   /** What is delivering hand positions right now. */
   inputKind: 'hands' | 'controllers' | 'none';
@@ -31,7 +31,7 @@ export interface XRStatus {
  * frame turns the headset, body joints and hands into a TrackedBody in room space.
  */
 export class XRSessionManager {
-  readonly status: XRStatus = { active: false, frameRate: null, bodyTracking: false, handTracking: false, bothTriggersHeld: false, triggerHeld: false, bounded: false, inputKind: 'none', stickX: 0, stickY: 0 };
+  readonly status: XRStatus = { active: false, frameRate: null, bodyTracking: false, handTracking: false, bothTriggersHeld: false, buttons: 0, bounded: false, inputKind: 'none', stickX: 0, stickY: 0 };
   /** Guardian polygon in room space as x/z pairs (bounded-floor), or null. */
   boundary: Float32Array | null = null;
   private session: XRSession | null = null;
@@ -111,7 +111,8 @@ export class XRSessionManager {
     session.addEventListener('end', () => {
       this.session = null;
       this.status.active = false;
-      this.status.bothTriggersHeld = this.status.triggerHeld = false;
+      this.status.bothTriggersHeld = false;
+      this.status.buttons = 0;
       this.onEnd();
     });
     this.onStart();
@@ -182,13 +183,15 @@ export class XRSessionManager {
     let left = false, right = false;
     let leftTrigger = false, rightTrigger = false;
     let kind: XRStatus['inputKind'] = 'none';
-    let stickX = 0, stickY = 0;
+    let stickX = 0, stickY = 0, buttons = 0;
     for (const src of frame.session.inputSources) {
       const axes = src.gamepad?.axes;
       if (axes && axes.length >= 4) {
         if (Math.abs(axes[2]!) > Math.abs(stickX)) stickX = axes[2]!;
         if (Math.abs(axes[3]!) > Math.abs(stickY)) stickY = axes[3]!;
       }
+      const pressed = src.gamepad?.buttons, shift = src.handedness === 'right' ? 8 : 0;
+      if (pressed) for (let i = 0; i < pressed.length && i < 8; i++) if (pressed[i]!.pressed) buttons |= 1 << (i + shift);
       const trigger = src.gamepad?.buttons[0];
       if (trigger && trigger.value >= 0.8 && src.handedness === 'left') leftTrigger = true;
       if (trigger && trigger.value >= 0.8 && src.handedness === 'right') rightTrigger = true;
@@ -218,7 +221,7 @@ export class XRSessionManager {
     this.status.stickX = stickX;
     this.status.stickY = stickY;
     this.status.bothTriggersHeld = leftTrigger && rightTrigger;
-    this.status.triggerHeld = leftTrigger || rightTrigger;
+    this.status.buttons = buttons;
     return true;
   }
 

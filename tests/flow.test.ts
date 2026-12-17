@@ -137,15 +137,16 @@ describe('getting up after a fall', () => {
     expect(flow.state).toBe('run');
     expect(calls).toEqual(['summit', 'up']);
   });
-  it('a fall that never stops sliding gets up too, under four seconds', () => {
+  it('however long the fall goes on, the rider stays down until the body lies still', () => {
     const { flow, sig, calls, run } = harness();
     flow.begin(false);
     sig.holding = false;
     run(1);
     sig.crashed = true;
-    run(3.7);
+    run(8);
     expect(flow.state).toBe('crash');
-    run(0.3);
+    sig.settled = true;
+    run(1);
     expect(calls).toEqual(['summit', 'up']);
   });
   it('a button gets the rider up at once, and only for that fall', () => {

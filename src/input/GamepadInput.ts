@@ -349,6 +349,10 @@ export class GamepadPlay {
   /** A pressed anew after a fall: get up now (or, with the run over, ride again). */
   up = false;
   skip = false;
+  /** Any button but Menu was pressed anew this frame. */
+  pressed = false;
+  /** Buttons down last frame, one bit each. */
+  private buttonsWas = 0;
   private viewWas = false;
   private friendWas = false;
   private friendHit = false;
@@ -392,9 +396,13 @@ export class GamepadPlay {
   /** `enabled` false (in the headset) silences the pad. */
   frame(dt: number, enabled = true): void {
     const pad = enabled ? findPad() : null;
-    this.restart = this.up = this.skip = false;
-    if (!pad) { this.viewWas = this.friendWas = false; this.pulseLeft = 0; return; }
+    this.restart = this.up = this.skip = this.pressed = false;
+    if (!pad) { this.buttonsWas = 0; this.viewWas = this.friendWas = false; this.pulseLeft = 0; return; }
     const down = (i: number): boolean => pad.buttons[i]?.pressed ?? false;
+    let buttons = 0;
+    for (let i = 0; i < pad.buttons.length; i++) if (i !== PAD.MENU && down(i)) buttons |= 1 << i;
+    this.pressed = (buttons & ~this.buttonsWas) !== 0;
+    this.buttonsWas = buttons;
     // Only pressed anew after the fall: a crouch held into the crash must not skip it.
     const a = down(PAD.A);
     if (!this.ride.state.crashed) this.aFresh = false;
