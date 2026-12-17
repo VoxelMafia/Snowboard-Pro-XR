@@ -149,41 +149,42 @@ export function solveTwoBone(a: THREE.Vector3, t: THREE.Vector3, l1: number, l2:
 interface GrabStyle {
   /** Grabbing arm: 0 = nose-side (front) hand, 1 = back hand. */
   arm: 0 | 1;
-  /** Where the hand holds the board: x (+toe / -heel edge), y, z. */
+  /** The point of the board's rim the glove closes round: x (+toe / -heel edge), y, z. */
   spot: readonly [number, number, number];
   /** Board against the body: pitch (+ nose up), roll (+ toe edge up, board swung out in front; - board up behind the back), yaw (+ nose toward the heel side). */
   tweak: readonly [number, number, number];
-  /** Bone: the hips sit over one foot so the other leg pokes straight (+ over the back foot: front leg boned). */
-  bone: number;
-  /** Knees to chest, 0..1. */
-  tuck: number;
-  /** Chest: fold over the toes (- arches back), extra turn toward the nose, roll (+ back shoulder down). */
+  /** Where the hips hang over the tweaked board. Out past one foot, that knee folds and the other leg is boned straight; out over the toes, the board is kicked up behind. */
+  hip: readonly [number, number, number];
+  /** Chest: fold over the toes (- arches back), extra turn toward the nose, roll (+ back shoulder down). It folds further by itself as far as the hand needs to reach. */
   lean: number; yaw: number; roll: number;
   /** The free hand, from its shoulder: forward, up, out to its side. */
   free: readonly [number, number, number];
 }
+const TOE = 0.136, HEEL = -0.136;
 const GRABS: Record<string, GrabStyle> = {
-  // Back hand on the toe edge between the feet, nose boned, front arm thrown out over the nose.
-  Indy: { arm: 1, spot: [0.16, 0.12, 0.04], tweak: [-0.3, 0.32, 0.22], bone: 0.8, tuck: 0.85, lean: 0.52, yaw: -0.1, roll: 0.35, free: [0.12, 0.22, 0.44] },
-  // Front hand on the toe edge between the feet, tail boned, back arm trailing high.
-  Mute: { arm: 0, spot: [0.16, 0.12, -0.04], tweak: [0.28, 0.32, -0.25], bone: -0.8, tuck: 0.85, lean: 0.62, yaw: 0.15, roll: -0.35, free: [-0.05, 0.26, 0.44] },
-  // Front hand on the heel edge, board kicked up behind the back, back arched, back arm to the sky.
-  Method: { arm: 0, spot: [-0.16, 0.12, -0.05], tweak: [0.14, -0.85, -0.28], bone: 0, tuck: 0.6, lean: -0.22, yaw: 0.2, roll: -0.42, free: [0.06, 0.52, 0.22] },
-  // Front hand on the heel edge between the feet, nose poked straight out.
-  Melon: { arm: 0, spot: [-0.16, 0.12, 0.0], tweak: [-0.34, -0.3, 0.26], bone: 0.9, tuck: 0.7, lean: 0.2, yaw: 0, roll: -0.5, free: [0.02, 0.2, 0.46] },
-  // Back hand on the heel edge behind the back leg, nose boned, front arm out over the nose.
-  Stalefish: { arm: 1, spot: [-0.16, 0.12, 0.14], tweak: [-0.32, -0.32, 0.22], bone: 0.9, tuck: 0.7, lean: 0.16, yaw: -0.2, roll: 0.5, free: [0.18, 0.3, 0.38] },
+  // Back hand on the toe edge between the feet, front leg boned, front arm low and open over the nose.
+  Indy: { arm: 1, spot: [TOE, 0.01, 0.14], tweak: [-0.12, 0.35, 0.22], hip: [0.0, 0.52, 0.5], lean: 0.25, yaw: 0.5, roll: 0.1, free: [0.16, 0.06, 0.44] },
+  // Front hand on the toe edge between the feet, front leg boned, back arm trailing behind.
+  Mute: { arm: 0, spot: [TOE, 0.01, -0.08], tweak: [-0.1, 0.35, -0.22], hip: [-0.02, 0.5, 0.52], lean: 0.3, yaw: 0.0, roll: -0.35, free: [-0.18, 0.1, 0.42] },
+  // Front hand on the heel edge, board kicked up behind the back with the hips pushed through, back arm thrown up and back.
+  Method: { arm: 0, spot: [HEEL, 0.01, -0.06], tweak: [0.12, -1.1, -0.45], hip: [0.4, 0.58, 0.02], lean: -0.25, yaw: 0.3, roll: -0.3, free: [-0.12, 0.3, 0.4] },
+  // Front hand on the heel edge between the feet, front leg poked straight out, a little backside shifty.
+  Melon: { arm: 0, spot: [HEEL, 0.01, -0.02], tweak: [-0.06, -0.35, -0.2], hip: [0.06, 0.54, 0.54], lean: 0.1, yaw: 0.1, roll: -0.35, free: [0.1, 0.02, 0.48] },
+  // Back hand on the heel edge behind the back knee, back leg boned, frontside shifty, front arm ahead.
+  Stalefish: { arm: 1, spot: [HEEL, 0.01, 0.02], tweak: [0.14, -0.35, 0.32], hip: [0.06, 0.5, -0.54], lean: 0.12, yaw: -0.2, roll: 0.5, free: [0.3, 0.12, 0.34] },
   // Front hand on the toe edge by the front foot, knees dropped and the board pulled up behind.
-  Japan: { arm: 0, spot: [0.16, 0.12, -0.3], tweak: [0.22, -0.5, -0.22], bone: -0.3, tuck: 0.75, lean: 0.3, yaw: 0.35, roll: -0.42, free: [0.0, 0.48, 0.3] },
+  Japan: { arm: 0, spot: [TOE, 0.01, -0.1], tweak: [0.3, -0.85, -0.4], hip: [0.36, 0.5, 0.1], lean: -0.05, yaw: 0.3, roll: -0.3, free: [-0.05, 0.22, 0.42] },
   // Back hand across the body to the toe edge at the nose, back leg boned.
-  Crail: { arm: 1, spot: [0.15, 0.12, -0.44], tweak: [0.34, 0.2, -0.3], bone: -0.9, tuck: 0.8, lean: 0.6, yaw: 0.6, roll: 0.3, free: [-0.1, 0.28, 0.42] },
-  // Back hand through the legs to the heel edge, tail boned.
-  'Roast beef': { arm: 1, spot: [-0.16, 0.12, 0.0], tweak: [0.3, -0.34, -0.2], bone: -0.8, tuck: 0.8, lean: 0.45, yaw: 0, roll: 0.45, free: [0.2, 0.26, 0.4] },
-  // Front hand on the nose, nose pulled up to it and the tail boned down.
-  'Nose grab': { arm: 0, spot: [0.0, 0.14, -0.7], tweak: [0.52, 0.12, 0], bone: -1, tuck: 0.75, lean: 0.42, yaw: 0.5, roll: -0.32, free: [-0.1, 0.32, 0.42] },
-  // Back hand on the tail, tail pulled up and the nose poked out.
-  'Tail grab': { arm: 1, spot: [0.0, 0.14, 0.7], tweak: [-0.52, 0.12, 0], bone: 1, tuck: 0.75, lean: 0.42, yaw: -0.6, roll: 0.32, free: [0.2, 0.32, 0.42] },
+  Crail: { arm: 1, spot: [TOE, 0.01, -0.46], tweak: [0.32, 0.2, -0.25], hip: [-0.04, 0.52, -0.55], lean: 0.45, yaw: 0.5, roll: 0.2, free: [-0.22, 0.16, 0.36] },
+  // Back hand through the legs to the heel edge, back leg boned.
+  'Roast beef': { arm: 1, spot: [HEEL, 0.01, -0.06], tweak: [0.2, -0.2, -0.2], hip: [0.0, 0.52, -0.46], lean: 0.3, yaw: -0.2, roll: 0.5, free: [0.2, 0.1, 0.42] },
+  // Front hand on the nose, nose pulled up to it and the back leg boned down.
+  'Nose grab': { arm: 0, spot: [0, 0.06, -0.8], tweak: [0.5, 0.12, 0], hip: [-0.06, 0.58, -0.52], lean: 0.3, yaw: 0.3, roll: -0.2, free: [-0.16, 0.14, 0.44] },
+  // Back hand on the tail, tail pulled up and the front leg poked out.
+  'Tail grab': { arm: 1, spot: [0, 0.06, 0.8], tweak: [-0.5, 0.12, 0], hip: [-0.06, 0.58, 0.52], lean: 0.3, yaw: -0.4, roll: 0.2, free: [0.24, 0.16, 0.4] },
 };
+/** Seconds for the hand to travel to the board, and to let go of it. */
+const REACH = 0.3, LET_GO = 0.16;
 /** The body pivots about this height (roughly the hips in a grab) when the board is tweaked. */
 const TWEAK_PIVOT = 0.55;
 
@@ -300,8 +301,8 @@ const lookM = new THREE.Matrix4();
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 /** Point an object's +z at a target given in its parent's space (Object3D.lookAt wants world space). */
-function faceToward(o: THREE.Object3D, target: THREE.Vector3): void {
-  lookM.lookAt(target, o.position, WORLD_UP);
+function faceToward(o: THREE.Object3D, target: THREE.Vector3, up = WORLD_UP): void {
+  lookM.lookAt(target, o.position, up);
   o.quaternion.setFromRotationMatrix(lookM);
 }
 
@@ -357,9 +358,14 @@ export class RiderModel {
   /** Grab tweak: the board's pose against the body (board frame = body frame * tweak). */
   private readonly twX = new Float32Array(3); private readonly twV = new Float32Array(3);
   private readonly boneX = new Float32Array(3); private readonly boneV = new Float32Array(3);
+  private reachS = 0;
+  private readonly sky = new THREE.Vector3();
+  private heldT = 0;
+  private readonly grip = new THREE.Vector3();
+  private readonly wrist = new THREE.Vector3();
+  private readonly foldQ = new THREE.Quaternion();
   private readonly tweakQ = new THREE.Quaternion();
   private readonly tweakInv = new THREE.Quaternion();
-  private readonly tweakO = new THREE.Vector3();
   private readonly halfInv = new THREE.Quaternion();
   private readonly boardQ = new THREE.Quaternion();
   private readonly boardO = new THREE.Vector3();
@@ -590,7 +596,10 @@ export class RiderModel {
     sm.foreAft += (pose.foreAft - sm.foreAft) * k;
     sm.compression += (pose.compression - sm.compression) * k;
     sm.windup += (pose.windup - sm.windup) * k;
-    sm.grab += (pose.grab - sm.grab) * Math.min(1, dt * 14);
+    // The knees come up first and the hand follows; on the way out the hand lets go before the body opens.
+    sm.grab += (pose.grab - sm.grab) * Math.min(1, dt * (pose.grab > sm.grab ? 14 : 8));
+    this.reachS = clamp01(this.reachS + (dt === 0 ? pose.grab * 2 - 1 : pose.grab > 0.5 ? dt / REACH : -dt / LET_GO));
+    this.heldT = this.reachS === 1 ? this.heldT + dt : 0;
     this.airBlend += ((pose.air ? 1 : 0) - this.airBlend) * Math.min(1, dt * 6);
     this.speed += ((pose.speed ?? 0) - this.speed) * Math.min(1, dt * 3);
     // Wobble rises fast (the save is a reflex) and settles slowly.
@@ -658,32 +667,18 @@ export class RiderModel {
     const style = GRABS[this.grabKind] ?? GRABS.Mute!;
     const spot = style.spot;
     const heelGrab = spot[0] < -0.05 ? 1 : 0;
-    // The tweak comes on once the hand has the board: reach, grab, then bone it out and hold. A
-    // light spring lets it snap out and settle. Wind-up while holding twists the board further.
+    // The tweak comes on once the hand has the board: reach, grab, then bone it out, and deeper the
+    // longer it is held. A light spring lets it snap out and settle. Wind-up twists the board further.
     const sdt = Math.min(dt, 1 / 30), snap = dt === 0;
-    const tw = smooth01((g - 0.55) / 0.4) * air * (1 - crash);
-    spring3(this.twX, this.twV, style.tweak[0] * tw, style.tweak[1] * tw, (style.tweak[2] + sm.windup * 0.3) * tw, 11, 0.62, sdt, snap);
-    spring3(this.boneX, this.boneV, style.bone * 0.26 * tw, 0, 0, 11, 0.7, sdt, snap);
+    const reach = smooth01(this.reachS);
+    const tw = smooth01((this.reachS - 0.6) / 0.4) * (pose.air ? air : 0) * (1 - crash) * (0.84 + 0.16 * smooth01(this.heldT / 0.8));
+    const whip = pose.air ? 11 : 22; // touching down, the board is back under the feet at once
+    const sway = 0.025 * Math.sin(this.time * 3.3) * tw;
+    spring3(this.twX, this.twV, style.tweak[0] * tw + sway, style.tweak[1] * tw, (style.tweak[2] + sm.windup * 0.3) * tw - sway, whip, 0.62, sdt, snap);
     // Leaning picks the grab, and the lean rolls the board in the air. Holding the grab, the body
     // comes most of the way back upright over it, so a method is laid out, not lying down.
     const unroll = (pose.edgeAngle ?? 0) * 0.75 * tw;
     this.unrollS += (unroll - this.unrollS) * (snap ? 1 : Math.min(1, dt * 8));
-    this.tweaked = Math.abs(this.twX[0]!) + Math.abs(this.twX[1]!) + Math.abs(this.twX[2]!) + Math.abs(this.boneX[0]!) + Math.abs(this.unrollS) > 1e-4;
-    if (this.tweaked) {
-      this.e.set(this.twX[0]!, this.twX[2]!, this.twX[1]!, 'YXZ');
-      this.tweakQ.setFromEuler(this.e);
-      this.tweakInv.copy(this.tweakQ).invert();
-      // The board point under the hips stays on the body's pivot.
-      this.tweakO.set(0, TWEAK_PIVOT, this.boneX[0]!).applyQuaternion(this.tweakQ).negate();
-      this.tweakO.y += TWEAK_PIVOT;
-      this.halfInv.identity().slerp(this.tweakInv, 0.5);
-      // What the rig does to the board: stand the body up about the pivot, then the tweak.
-      this.unrollQ.setFromAxisAngle(Z_AXIS, this.unrollS);
-      this.boardQ.multiplyQuaternions(this.unrollQ, this.tweakQ);
-      this.boardO.copy(this.tweakO).applyQuaternion(this.unrollQ);
-      this.boardO.add(this.v.set(0, -TWEAK_PIVOT, 0).applyQuaternion(this.unrollQ));
-      this.boardO.y += TWEAK_PIVOT;
-    }
 
     // Powder: sit back on the tail with knees up. Holding: sunk into the heels, chest up.
     sm.foreAft -= this.sinkS * 0.5 * k;
@@ -692,7 +687,7 @@ export class RiderModel {
     const moving = ground * (1 - idle) * (1 - railW) * (1 - crash);
     const carve = smooth01(Math.abs(edgeA) / 0.85) * moving;
     const heelC = edgeA < 0 ? carve : 0, toeC = carve - heelC;
-    const crouch = clamp01(0.35 + moving * 0.07 - idle * 0.1 + heelC * 0.3 + toeC * 0.22 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * style.tuck + this.sinkS * 0.25 + hold * 0.1
+    const crouch = clamp01(0.35 + moving * 0.07 - idle * 0.1 + heelC * 0.3 + toeC * 0.22 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.25 + hold * 0.1
       + this.kickC * 0.5 + this.landC * 0.75 + drag * 0.22 + Math.abs(press) * 0.08 + railW * 0.12
       - layout * 0.4);
     const hipY = ANKLE_Y + (THIGH + SHIN) * (0.96 - crouch * 0.5);
@@ -708,13 +703,18 @@ export class RiderModel {
     // The core sits where the centre of mass really is. Physics gives its lean from the slope normal;
     // the board (and this frame) is tilted by the edge angle, so relative to the board the hips sit at
     // the difference. The spine then counter-leans over the edge (angulation) instead of tipping in.
+    // Straight up, seen from the board.
+    this.sky.set(0, 1, 0).applyQuaternion(this.root.getWorldQuaternion(this.wq).invert());
     const coreLean = body && body.lean !== undefined && !pose.air && !onRail ? body.lean : null;
     let angulate = 0;
     if (coreLean !== null) {
       const rel = Math.max(-0.65, Math.min(0.65, coreLean - edgeA));
       hx += Math.sin(rel) * hipY - sm.edge * 0.14 - drag * dragSide * 0.07;
       hy -= hipY * (1 - Math.cos(rel));
-      angulate = Math.max(-0.75, Math.min(0.75, coreLean * 0.55 - edgeA)) - drag * dragSide * 0.3;
+      // On a steep face the legs lean far out with the board; the spine keeps coming back toward
+      // upright over them, chest up, instead of lying flat over the drop.
+      const slope = Math.max(-0.7, Math.min(0.7, Math.atan2(this.sky.x, Math.max(0.2, this.sky.y)) + edgeA));
+      angulate = Math.max(-0.85, Math.min(0.85, coreLean * 0.55 - edgeA + slope * 0.6 * moving)) - drag * dragSide * 0.3;
     }
     // Down in the snow: thrown toe-side the rider ends on knees and forearms, heel-side sitting back on the hands.
     const toeFall = cr ? (cr.throwToe >= 0 ? 1 : 0) : this.crashToe;
@@ -746,9 +746,28 @@ export class RiderModel {
     if (rag) this.pelvisQ.slerp(rag.pelvisQ, crash);
     // Everything above was worked out against the untweaked board; the drawn board has moved under
     // the body, so carry the hips into its frame. The pelvis goes halfway with the legs.
+    this.e.set(this.twX[0]!, this.twX[2]!, this.twX[1]!, 'YXZ');
+    this.tweakQ.setFromEuler(this.e);
+    this.tweakInv.copy(this.tweakQ).invert();
+    this.seatC.copy(this.hip); // where the body is; from here on this.hip is in the board's frame
+    this.seatC.y -= TWEAK_PIVOT;
+    this.v.copy(this.seatC).applyQuaternion(this.tweakInv);
+    this.v.y += TWEAK_PIVOT;
+    const hp = style.hip;
+    spring3(this.boneX, this.boneV, (hp[0] - this.v.x) * tw, (hp[1] - this.v.y) * tw, (hp[2] - this.v.z) * tw, whip, 0.75, sdt, snap);
+    this.tweaked = Math.abs(this.twX[0]!) + Math.abs(this.twX[1]!) + Math.abs(this.twX[2]!) + Math.abs(this.boneX[0]!) + Math.abs(this.boneX[1]!) + Math.abs(this.boneX[2]!) + Math.abs(this.unrollS) > 1e-4;
     if (this.tweaked) {
-      this.hip.sub(this.tweakO).applyQuaternion(this.tweakInv);
+      this.v.x += this.boneX[0]!; this.v.y += this.boneX[1]!; this.v.z += this.boneX[2]!;
+      // The board hangs from the hips: it goes where the hips end up at their place over it.
+      this.boardO.copy(this.v).applyQuaternion(this.tweakQ).negate().add(this.seatC);
+      this.hip.copy(this.v);
+      this.halfInv.identity().slerp(this.tweakInv, 0.5);
       this.pelvisQ.premultiply(this.halfInv);
+      // What the rig does to the board: stand the body up about the pivot, then the tweak.
+      this.unrollQ.setFromAxisAngle(Z_AXIS, this.unrollS);
+      this.boardQ.multiplyQuaternions(this.unrollQ, this.tweakQ);
+      this.boardO.applyQuaternion(this.unrollQ);
+      this.boardO.y += TWEAK_PIVOT;
     }
     this.seat.position.set(0.015, -0.02, 0).applyQuaternion(this.pelvisQ).add(this.hip);
     this.seat.quaternion.copy(this.pelvisQ);
@@ -806,6 +825,19 @@ export class RiderModel {
     this.chestQ.setFromEuler(this.e);
     if (rag) this.chestQ.slerp(rag.chestQ, crash);
     if (this.tweaked) this.chestQ.premultiply(this.tweakInv);
+    // Where the wrist goes: just outside the rim, the glove closing round it from above.
+    if (reach > 0) {
+      const end = Math.abs(spot[0]) < 0.05;
+      this.grip.set(spot[0], spot[1], spot[2]);
+      this.wrist.set(end ? 0 : Math.sign(spot[0]) * 0.05, 0.075, end ? Math.sign(spot[2]) * 0.05 : 0).add(this.grip);
+      // Fold the upper body about the hips exactly as far as the arm is short of it.
+      const sgn = style.arm === 0 ? -1 : 1;
+      this.sh.set(0, SHOULDER_Y, sgn * SHOULDER_Z).applyQuaternion(this.chestQ);
+      this.v.subVectors(this.wrist, this.hip);
+      const R = this.sh.length(), D = this.v.length(), L = (UPPER_ARM + FOREARM) * 0.97;
+      const short = this.sh.angleTo(this.v) - Math.acos(Math.max(-1, Math.min(1, (R * R + D * D - L * L) / (2 * R * D))));
+      if (short > 0) this.chestQ.premultiply(this.foldQ.setFromAxisAngle(this.v.crossVectors(this.sh, this.v).normalize(), short * reach * (1 - crash)));
+    }
     this.front.set(1, 0, 0).applyQuaternion(this.chestQ);
     this.up.set(0, 1, 0).applyQuaternion(this.chestQ);
     this.side.set(0, 0, 1).applyQuaternion(this.chestQ);
@@ -869,8 +901,7 @@ export class RiderModel {
       if (railW * Math.abs(slide) > 0.01) this.v.lerp(this.down.set(Math.sign(slide), -0.35, 0).normalize(), Math.abs(slide) * railW).normalize();
       // Flips: once the board goes past vertical, the eyes find the ground to spot the landing.
       if (flipping > 0.01) {
-        this.root.getWorldQuaternion(this.wq).invert();
-        this.down.set(0, -1, 0).applyQuaternion(this.wq);
+        this.down.copy(this.sky).negate();
         this.v.lerp(this.down, clamp01(1 + this.down.y) * flipping).normalize();
       }
       // The neck only turns so far: keep the gaze in front of the chest.
@@ -879,7 +910,12 @@ export class RiderModel {
       if (d < -0.15) this.v.addScaledVector(this.front, -0.15 - d).normalize();
       this.v.add(this.head.position);
     }
-    faceToward(this.head, this.v);
+    // The eyes stay near level with the horizon however far the body leans, as far as the neck bends.
+    // In the air "level" goes with the body, so it turns over in a flip.
+    this.foot.copy(WORLD_UP).lerp(this.sky, ground);
+    if (this.tweaked) this.foot.applyQuaternion(this.tweakInv);
+    this.foot.lerp(this.up, 1 - 0.65 * smooth01(this.foot.dot(this.up))).normalize();
+    faceToward(this.head, this.v, this.foot);
 
     // Arms: loose and low when standing, out for balance when riding (wide in the air and on rails),
     // leading spins, hugging the shins in a tuck, trailing in the snow on a deep carve, or grabbing.
@@ -944,12 +980,11 @@ export class RiderModel {
       }
       const tracked = track?.hands[i];
       if (tracked) this.hand.copy(tracked);
-      else if (g > 0.01 && style.arm === i) {
-        this.foot.set(spot[0], spot[1], spot[2]);
-        this.hand.lerp(this.foot, g);
+      if (reach > 0 && style.arm === i) { // in VR too: once the grab counts, the glove is on the board
+        this.hand.lerp(this.wrist, reach);
         // Heel-side grabs reach down behind the legs: elbow goes back, not forward.
-        if (heelGrab) this.grabHint = g;
-      } else if (g > 0.01 && air > 0.01) {
+        if (heelGrab) this.grabHint = reach;
+      } else if (!tracked && g > 0.01 && air > 0.01) {
         // The free arm is the style: thrown out and up, drifting a little while the grab is held.
         const f = style.free, life = 0.03 * Math.sin(wt * 2.7 + i);
         this.foot.copy(this.sh).addScaledVector(this.front, f[0]).addScaledVector(this.up, f[1] + life).addScaledVector(this.side, sgn * f[2]);
@@ -979,6 +1014,7 @@ export class RiderModel {
       });
       const mitt = this.mitts[i]!;
       mitt.position.copy(this.hand).addScaledVector(this.v, -0.005);
+      if (reach > 0 && style.arm === i) this.v.lerp(this.foot.subVectors(this.grip, this.wrist).normalize(), reach);
       faceToward(mitt, this.v.add(mitt.position));
       mitt.rotateZ(sgn * -1.2);
     }

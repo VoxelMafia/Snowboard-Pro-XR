@@ -6,7 +6,7 @@ import { RiderModel, type RiderPose } from '../render/RiderModel';
 
 /**
  * Dev page (rider.html): the third-person rider and board on snow under the game's lighting.
- * ?pose=stand|toe|heel|crouch|grab|air|windup|wobble|cycle|hold|idle|carve|heelcarve|nosepress|tailpress|spin|tuck|layout|cork|rail|boardslide|blindslide|poke|bone|shifty|land  &grab=Indy|Method|...  &switch  &sink=0..1  ?yaw=rad  ?dist=m  ?board (board only, close)
+ * ?pose=stand|toe|heel|crouch|grab|air|windup|wobble|cycle|hold|idle|carve|heelcarve|nosepress|tailpress|spin|tuck|layout|cork|rail|boardslide|blindslide|poke|bone|shifty|land  &grab=Indy|Method|... &take (reach, hold, let go in a loop)  &switch  &sink=0..1  ?yaw=rad  ?dist=m  ?board (board only, close)
  */
 const params = new URLSearchParams(location.search);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -70,6 +70,7 @@ renderer.setAnimationLoop(() => {
     edgeAngle: undefined, spinRate: 0, flipAngle: 0, rail: null, railLean: 0, railDir: 0, crash: null });
   if (which === 'cycle') { pose.edge = Math.sin(t * 1.3); pose.compression = 0.3 + 0.3 * Math.sin(t * 2.1); }
   else Object.assign(pose, POSES[which] ?? {});
+  if (params.has('take')) pose.grab = t % 2.4 > 0.4 && t % 2.4 < 1.7 ? 1 : 0; // the whole grab over and over: reach, hold, let go
   pose.grabKind = params.get('grab') ?? '';
   pose.switchStance = params.has('switch');
   pose.sink = Number(params.get('sink') ?? 0);
