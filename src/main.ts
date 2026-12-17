@@ -471,7 +471,7 @@ const flow = new RunFlow({
     lastTrail.set(Infinity, 0, 0);
     // Dug out of the debris: that slide is over.
     if (slide.phase === 'buried') slide.reset();
-    // Headset: the view went dark on the fall and opens again looking down the hill.
+    // Headset: the view went dark as the rider got up and opens again looking down the hill.
     if (xr.active) { dreamPolicy.markVrRunDone(); comfort.reset(desktopGazeYaw); comfort.blink(); }
   },
   showResult: () => {
@@ -516,12 +516,13 @@ canvas.addEventListener('mousemove', (e) => {
   rig.lookPitch = Math.max(-0.25, Math.min(1.15, rig.lookPitch + e.movementY * 0.0018 * settings.now.mouse));
 });
 
-// A fall costs a second: the body tumbles, then the rider is back on the board and the run goes on
-// (the unbanked tricks are lost), after an avalanche too. Only the guided avalanche mode ends it there. VR fades out at once: no tumbling view.
+// A fall plays out until the body lies still, then the rider is quickly back on the board and the run goes on
+// (the unbanked tricks are lost), after an avalanche too. Only the guided avalanche mode ends it there.
+// VR blinks over to the level drone view and watches the fall from there: no tumbling view.
 bus.on('bail', () => {
   const v = physics.state.velocity, f = physics.state.forward;
   fallYaw = v.x * v.x + v.z * v.z > 1 ? yawOf(v.x, v.z) : yawOf(f.x, f.z);
-  if (xr.active) comfort.endRun();
+  if (xr.active) { comfort.blink(); xr.rig.resetDrone(); }
 });
 bus.on('stumble', (e) => riderModel.stumble(e.strength));
 bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); trailMap.lift(); });
@@ -541,7 +542,11 @@ let wasHolding = false;
 const holdDown = new THREE.Vector3(0, 0, -1);
 const rideNormal = new THREE.Vector3(0, 1, 0);
 const boardOpenQ = new THREE.Quaternion();
-const flowSignals = { crashed: false, settled: false, crashTime: 0, holding: false, fatal: false };
+/** Headset drone view: metres behind the rider in a fall and while riding, and above the rider's head. */
+const FALL_BACK = 4.5, RIDE_BACK = xr.rig.droneBack, RIDE_UP = xr.rig.droneUp;
+/** A get-up button was down last frame. */
+let upHeld = false;
+const flowSignals = { crashed: false, settled: false, lying: false, crashTime: 0, holding: false, fatal: false };
 const loop = new GameLoop({
   step: (dt) => {
     // VR: hold the run while calibrating or while safety has paused it.
@@ -593,6 +598,7 @@ const loop = new GameLoop({
     const k = physics.crash;
     flowSignals.crashed = fallen;
     flowSignals.settled = k.settled;
+    flowSignals.lying = physics.state.grounded && k.slideSpeed < 1;
     flowSignals.crashTime = k.time;
     flowSignals.holding = physics.state.holding;
     flowSignals.fatal = (briefing && k.reason === 'avalanche') || virtualDriverMode;
@@ -686,7 +692,7 @@ function renderFrame(alpha: number): void {
   renderPos.lerpVectors(prevPos, s.position, alpha).sub(origin);
   terrain.sample(s.position.x, s.position.z, gs);
   if (s.velocity.lengthSq() > 0.25) travel.copy(s.velocity).normalize();
-  else travel.copy(s.forward);
+  else if (!s.crashed) travel.copy(s.forward); // (a fallen board points anywhere: keep looking the way the fall went)
   // Powder surfing: physics rides the board deep inside the loose snow, which would draw it (and
   // the rider's shins) under the surface. The drawn board planes instead: at speed it floats up to
   // just under the surface, tail down, nose up over the powder. Standing still it settles in.
@@ -717,7 +723,9 @@ function renderFrame(alpha: number): void {
   // faces down the fall line, over the toes.
   if (s.holding) holdDown.crossVectors(s.forward, gs.normal).setY(0).normalize();
   const viewDir = s.holding && xr.active ? holdDown : travel;
-  comfort.update(dt, yawOf(viewDir.x, viewDir.z), physics.pace);
+  // The headset's view holds still through a fall, and goes dark just before the rider is up again.
+  if (xr.active && s.crashed && flow.upIn < 0.5) comfort.endRun();
+  comfort.update(dt, s.crashed ? comfort.yaw : yawOf(viewDir.x, viewDir.z), physics.pace);
   // The whiteout between dream and summit: a page overlay on desktop, the comfort fade in the headset.
   if (xr.active) comfort.fade = Math.max(comfort.fade, flow.veil);
   else if (flow.dreaming) comfort.fade = 0; // waking is white, never the dark of a real fall
@@ -775,8 +783,15 @@ function renderFrame(alpha: number): void {
     if (wasXR) { menu.hide(); desktopView = view; view = params.get('view') === 'third' ? 'third' : 'first'; }
     else { view = desktopView; applyView(); }
   }
-  if (xr.active) xr.rig.thirdPerson = view === 'third';
-  const third = view === 'third';
+  const third = view === 'third' || (xr.active && s.crashed);
+  if (xr.active) {
+    xr.rig.thirdPerson = third;
+    // A fall is watched from further back, so the body is in view, and from above the slope behind it.
+    xr.rig.droneBack = s.crashed ? FALL_BACK : RIDE_BACK;
+    xr.rig.droneUp = s.crashed
+      ? Math.max(RIDE_UP, groundAt(renderPos.x + Math.sin(comfort.yaw) * FALL_BACK, renderPos.z + Math.cos(comfort.yaw) * FALL_BACK) - renderPos.y)
+      : RIDE_UP;
+  }
   // First person shows the rider's own mittens, red sleeves, jacket and legs over the board.
   rig.pov.setVisible(firstPersonDesktop);
   if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail);
@@ -785,7 +800,7 @@ function renderFrame(alpha: number): void {
   spray.setChaseView(third ? renderPos : null);
   rig.bodyShadow.visible = !third;
   if (third) {
-    riderPose.track = xr.active ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;
+    riderPose.track = xr.active && !s.crashed ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;
     poseFromInput(input, !s.grounded, riderPose, physics.speed, physics.wobble);
     riderPose.body = physics.body;
     riderPose.chatter = physics.chatter;
@@ -939,7 +954,10 @@ function renderFrame(alpha: number): void {
   if (s.holding && padPlay.skip) callMenu();
   if (padPlay.takeFirstUse() && view === 'first' && !params.has('view') && !xr.active) toggleView();
   const pressUp = desktop.isDown('Enter') || padPlay.up;
-  if (s.crashed && (pressUp || desktop.isDown('Space'))) flow.askUp();
+  // Up from a fall: a button pressed anew, not one still held from the ride.
+  const upDown = desktop.isDown('Enter') || desktop.isDown('Space') || xr.active && xr.manager.status.triggerHeld;
+  if (s.crashed && (padPlay.up || upDown && !upHeld)) flow.askUp();
+  upHeld = upDown;
   // R / Menu: a new run from the summit, at any time.
   if (runOver ? desktop.isDown('KeyR') || pressUp || padPlay.restart : flow.state !== 'hold' && !rescueHeld() && (desktop.isDown('KeyR') || padPlay.restart)) flow.restart();
   // No keyboard in the headset: a raised hand, a pinch or a trigger on the result card.

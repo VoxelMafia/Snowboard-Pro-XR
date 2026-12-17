@@ -119,16 +119,33 @@ describe('RunFlow', () => {
 });
 
 describe('getting up after a fall', () => {
-  it('takes about a second, with no card, and the run goes on', () => {
+  it('waits for the body to lie still, then takes about a second, with no card, and the run goes on', () => {
     const { flow, sig, calls, run } = harness();
     flow.begin(false);
     sig.holding = false;
     run(1);
     sig.crashed = true;
+    run(2);
+    expect(flow.state).toBe('crash');
+    expect(flow.upIn).toBe(Infinity);
+    sig.lying = true;
+    run(0.2);
+    sig.lying = false; // a last twitch does not start the wait again
     run(0.5);
     expect(flow.state).toBe('crash');
-    run(0.5);
+    run(0.3);
     expect(flow.state).toBe('run');
+    expect(calls).toEqual(['summit', 'up']);
+  });
+  it('a fall that never stops sliding gets up too, under four seconds', () => {
+    const { flow, sig, calls, run } = harness();
+    flow.begin(false);
+    sig.holding = false;
+    run(1);
+    sig.crashed = true;
+    run(3.7);
+    expect(flow.state).toBe('crash');
+    run(0.3);
     expect(calls).toEqual(['summit', 'up']);
   });
   it('a button gets the rider up at once, and only for that fall', () => {
