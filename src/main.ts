@@ -71,7 +71,7 @@ import { AvalancheFx, FX_DESKTOP, FX_QUEST } from './avalanche/AvalancheFx';
 import { lineAt } from './avalanche/LineChoice';
 import { makeSnowpack } from './avalanche/Snowpack';
 import { ZoneBadge } from './avalanche/ZoneBadge';
-import { ZoneRisk, zoneTrigger, avalancheModes, SECTION, BAND_W } from './avalanche/ZoneRisk';
+import { ZoneRisk, slideEndsRun, zoneTrigger, avalancheModes, SECTION, BAND_W } from './avalanche/ZoneRisk';
 import { triggerChance } from './avalanche/SlabRelease';
 import { freeZoneOf } from './terrain/FreerideDesigner';
 import { findPad } from './input/GamepadInput';
@@ -470,8 +470,6 @@ const flow = new RunFlow({
     trailToe.break();
     trailHeel.break();
     lastTrail.set(Infinity, 0, 0);
-    // Dug out of the debris: that slide is over.
-    if (slide.phase === 'buried') slide.reset();
     // Headset: the view went dark as the rider got up and opens again looking down the hill.
     if (xr.active) { dreamPolicy.markVrRunDone(); comfort.reset(desktopGazeYaw); comfort.blink(); }
   },
@@ -518,7 +516,7 @@ canvas.addEventListener('mousemove', (e) => {
 });
 
 // A fall plays out until the body lies still, then the rider is quickly back on the board and the run goes on
-// (the unbanked tricks are lost), after an avalanche too. Only the guided avalanche mode ends it there.
+// (the unbanked tricks are lost). Only an avalanche burial ends the run (slideEndsRun), in every mode.
 // VR blinks over to the level drone view and watches the fall from there: no tumbling view.
 bus.on('bail', () => {
   const v = physics.state.velocity, f = physics.state.forward;
@@ -603,7 +601,7 @@ const loop = new GameLoop({
     flowSignals.lying = physics.state.grounded && k.slideSpeed < 1;
     flowSignals.crashTime = k.time;
     flowSignals.holding = physics.state.holding;
-    flowSignals.fatal = (briefing && k.reason === 'avalanche') || virtualDriverMode;
+    flowSignals.fatal = slideEndsRun(slide.phase) || virtualDriverMode;
     // Caught in a slide: the run waits for the swim (on top, ride on; buried, the fall plays out).
     if (!slide.swimming) flow.update(dt, flowSignals);
   },
@@ -1246,7 +1244,11 @@ function armSlide(): void {
 /** Result card text: the go/no-go call and, if the slope went, what happened in the slide. */
 function avyDebrief(): string {
   // Freeride: no lesson card (the briefing and its debrief only with ?brief=1).
-  if (!briefing) return rescue.debrief();
+  if (!briefing) {
+    // Buried: the card says what happened; no lesson outside the guided mode.
+    const d = slideEndsRun(slide.phase) ? slide.debrief() : null;
+    return [d?.text ?? '', rescue.debrief()].filter(Boolean).join('\n');
+  }
   const d = slide.debrief();
   return [summit.debriefText(), d ? `${d.text} Lesson: ${d.concept}.` : '', rescue.debrief()].filter(Boolean).join('\n');
 }

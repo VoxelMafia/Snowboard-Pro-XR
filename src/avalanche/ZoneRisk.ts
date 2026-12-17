@@ -249,3 +249,11 @@ export function avalancheModes(params: URLSearchParams): { briefing: boolean; re
   const rescue = params.get('rescue') === '1';
   return { briefing: params.get('brief') === '1', rescue, partner: rescue || params.get('partner') === '1' };
 }
+
+/**
+ * Darius's rule (2026-12-15): a fall means getting up and riding on; only being buried by an
+ * avalanche ends the run, in every mode and on every input. Caught but swum to the top rides on.
+ */
+export function slideEndsRun(phase: string): boolean {
+  return phase === 'buried';
+}
