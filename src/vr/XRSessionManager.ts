@@ -104,6 +104,7 @@ export class XRSessionManager {
     this.status.active = true;
     this.status.bodyTracking = (session.enabledFeatures ?? []).includes('body-tracking');
     this.status.handTracking = (session.enabledFeatures ?? []).includes('hand-tracking');
+    this.viewportScale = 1;
     await this.pickFrameRate(session);
     await this.readBounds(session);
     session.addEventListener('select', () => this.onSelect?.());
@@ -126,6 +127,24 @@ export class XRSessionManager {
     this.status.frameRate = s.frameRate ?? want ?? null;
   }
 
+  /** Share of the full render size per axis that the headset is asked to draw (FramePacer); 1 = full. */
+  viewportScale = 1;
+  /** Whether the browser takes the request: null until the first frame, then yes or no (read-out). */
+  viewportScaling: boolean | null = null;
+
+  /** Step down to the next lower refresh rate the profile allows (90 -> 72). Returns false when there is none. */
+  lowerFrameRate(): boolean {
+    const s = this.session as (XRSession & { supportedFrameRates?: Float32Array; updateTargetFrameRate?: (r: number) => Promise<void> }) | null;
+    const now = this.status.frameRate;
+    if (!s || !now || !s.supportedFrameRates || !s.updateTargetFrameRate) return false;
+    let want = 0;
+    for (const r of this.profile.frameRates) if (r < now && r > want && s.supportedFrameRates.includes(r)) want = r;
+    if (!want) return false;
+    this.status.frameRate = want;
+    void s.updateTargetFrameRate(want).catch(() => undefined);
+    return true;
+  }
+
   private async readBounds(session: XRSession): Promise<void> {
     try {
       const space = (await session.requestReferenceSpace('bounded-floor')) as XRBoundedReferenceSpace;
@@ -146,6 +165,17 @@ export class XRSessionManager {
     if (!ref) return false;
     const viewer = frame.getViewerPose(ref);
     if (!viewer) return false;
+    // Dynamic resolution: the browser draws each eye into a smaller part of the same buffer from the next frame on.
+    if (this.viewportScaling !== false && (this.viewportScale < 1 || this.viewportScaling === null || this.scaleSent !== 1)) {
+      const views = viewer.views as readonly (XRView & { requestViewportScale?: (scale: number | null) => void })[] | undefined;
+      for (let i = 0; views && i < views.length; i++) {
+        const v = views[i]!;
+        if (!v.requestViewportScale) { this.viewportScaling = false; break; }
+        v.requestViewportScale(this.viewportScale);
+        this.viewportScaling = true;
+      }
+      this.scaleSent = this.viewportScale;
+    }
     const t = viewer.transform;
     out.head.x = t.position.x; out.head.y = t.position.y; out.head.z = t.position.z;
     this.forward(t.orientation, out.head);
@@ -225,6 +255,7 @@ export class XRSessionManager {
     return true;
   }
 
+  private scaleSent = 1;
   private readonly handL = XRSessionManager.newHand();
   private readonly handR = XRSessionManager.newHand();
   private static newHand(): TrackedHand & { orientation: { x: number; y: number; z: number; w: number }; buf: Float32Array } {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { HoloHud } from '../render/HoloHud';
 import { BodyInput } from './BodyInput';
 import { EdgeHaptics } from './Haptics';
+import { FramePacer } from './FramePacer';
 import { Panel } from './Panel';
 import type { QualityProfile } from './QualityProfile';
 import { RideRecorder } from './RideRecorder';
@@ -74,6 +75,11 @@ export class XRMode {
   diagInfo: (() => string[]) | null = null;
   private diagGesture = 0;
   private diagAcc = 1;
+  /** Late frames, hitches and the render size that holds the refresh rate (headset profile only). */
+  readonly pacer = new FramePacer();
+  private pacedHz = 0;
+  /** Automatic render size on the headset; ?autores=0 switches it off (full size always). */
+  autoRes = typeof location === 'undefined' || new URLSearchParams(location.search).get('autores') !== '0';
   private fpsFrames = 0;
   private fpsTime = 0;
   private fpsWorst = 0;
@@ -162,6 +168,17 @@ export class XRMode {
       this.fps = this.fpsFrames / this.fpsTime;
       this.worstMs = this.fpsWorst * 1000;
       this.fpsFrames = this.fpsTime = this.fpsWorst = 0;
+    }
+    const hz = this.manager.status.frameRate ?? 90;
+    if (hz !== this.pacedHz) { this.pacer.reset(hz, this.pacedHz > hz); this.pacedHz = hz; }
+    // Calibration and prompts stand still: only frames of the ride are judged.
+    if (this.phase === 'riding' && !this.paused) {
+      this.pacer.update(dt);
+      if (this.profile.name === 'quest' && this.autoRes) {
+        this.manager.viewportScale = this.pacer.scale;
+        if (this.pacer.wantsLowerRate) { this.pacer.wantsLowerRate = false; this.manager.lowerFrameRate(); }
+      } else this.manager.viewportScale = 1;
+      this.recorder.renderScale = this.manager.viewportScale;
     }
     const body = this.input.body;
     if (!this.manager.readBody(frame, this.input.stance, body)) return;
@@ -389,6 +406,7 @@ export class XRMode {
       : inp.useHips ? `BODY hips${m.source === 'head' ? ' (dropout)' : ''}` : `HEAD+hands${st.bodyTracking ? ' (hips unusable)' : ''}`;
     const lines = [
       `${this.fps.toFixed(0)} fps  worst ${this.worstMs.toFixed(0)} ms  target ${st.frameRate ?? '?'} Hz`,
+      `late ${this.pacer.droppedLastSecond}/s  total ${this.pacer.dropped}  hitches ${this.pacer.hitches}  size ${Math.round(this.manager.viewportScale * 100)}%${this.manager.viewportScaling === false ? ' (fixed: no scaling here)' : ''}`,
       `steer: ${tracking}`,
       `granted: body ${st.bodyTracking ? 'yes' : 'no'}  hands ${st.handTracking ? 'yes' : 'no'}  input ${st.inputKind}`,
       `stance ${s.side}  head ${s.headHeight.toFixed(2)}  hips ${s.hipHeight.toFixed(2)}  yaw ${Math.round((s.toeYaw * 180) / Math.PI)}`,

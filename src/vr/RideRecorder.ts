@@ -16,6 +16,7 @@ export const RIDE_FIELDS = [
   'travelYaw', 'boardYaw', 'frameYaw', 'forwardSign', 'slip', 'lateralSpeed', 'speed', 'grounded',
   'edge', 'lean', 'gaze', 'shoulder', 'open', 'foreAft', 'compression', 'pop', 'run',
   'hfy', 'viewYaw', 'turn', 'reversed', // head pitch; room yaw the line of travel is drawn along; own air turn; turned round
+  'renderScale', // share of the full render size this frame (FramePacer); 'dt' is the frame time
 ] as const;
 const N = RIDE_FIELDS.length;
 
@@ -33,6 +34,8 @@ export class RideRecorder {
   private t = 0;
   /** Counts up with every new run, so runs can be told apart in one file. */
   run = 0;
+  /** Set by the headset mode each frame: share of the full render size being drawn. */
+  renderScale = 1;
   private button: HTMLButtonElement | null = null;
 
   constructor(seconds = 240, rate = 90) {
@@ -62,6 +65,7 @@ export class RideRecorder {
     d[k++] = input.edgeCommand; d[k++] = input.leanAmount; d[k++] = input.headSteerAmount; d[k++] = input.shoulder; d[k++] = input.open;
     d[k++] = input.latest.foreAft; d[k++] = input.latest.compression; d[k++] = input.latest.pop; d[k++] = this.run;
     d[k++] = h.fy ?? 0; d[k++] = input.viewYaw; d[k++] = input.trick.turn; d[k++] = input.reversed ? 1 : 0;
+    d[k++] = this.renderScale;
     this.head = (this.head + 1) % this.cap;
     if (this.count < this.cap) this.count++;
     if (this.button && (this.count & 63) === 0) this.label();
