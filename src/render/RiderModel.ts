@@ -162,27 +162,28 @@ interface GrabStyle {
   free: readonly [number, number, number];
 }
 const TOE = 0.136, HEEL = -0.136;
+// Set against photos of each grab: the board comes up to the hand, and the free arm is thrown high or stretched out, never idle.
 const GRABS: Record<string, GrabStyle> = {
-  // Back hand on the toe edge between the feet, front leg boned, front arm low and open over the nose.
-  Indy: { arm: 1, spot: [TOE, 0.01, 0.14], tweak: [-0.12, 0.35, 0.22], hip: [0.0, 0.52, 0.5], lean: 0.25, yaw: 0.5, roll: 0.1, free: [0.16, 0.06, 0.44] },
-  // Front hand on the toe edge between the feet, front leg boned, back arm trailing behind.
-  Mute: { arm: 0, spot: [TOE, 0.01, -0.08], tweak: [-0.1, 0.35, -0.22], hip: [-0.02, 0.5, 0.52], lean: 0.3, yaw: 0.0, roll: -0.35, free: [-0.18, 0.1, 0.42] },
-  // Front hand on the heel edge, board kicked up behind the back with the hips pushed through, back arm thrown up and back.
-  Method: { arm: 0, spot: [HEEL, 0.01, -0.06], tweak: [0.12, -1.1, -0.45], hip: [0.4, 0.58, 0.02], lean: -0.25, yaw: 0.3, roll: -0.3, free: [-0.12, 0.3, 0.4] },
-  // Front hand on the heel edge between the feet, front leg poked straight out, a little backside shifty.
-  Melon: { arm: 0, spot: [HEEL, 0.01, -0.02], tweak: [-0.06, -0.35, -0.2], hip: [0.06, 0.54, 0.54], lean: 0.1, yaw: 0.1, roll: -0.35, free: [0.1, 0.02, 0.48] },
-  // Back hand on the heel edge behind the back knee, back leg boned, frontside shifty, front arm ahead.
-  Stalefish: { arm: 1, spot: [HEEL, 0.01, 0.02], tweak: [0.14, -0.35, 0.32], hip: [0.06, 0.5, -0.54], lean: 0.12, yaw: -0.2, roll: 0.5, free: [0.3, 0.12, 0.34] },
-  // Front hand on the toe edge by the front foot, knees dropped and the board pulled up behind.
-  Japan: { arm: 0, spot: [TOE, 0.01, -0.1], tweak: [0.3, -0.85, -0.4], hip: [0.36, 0.5, 0.1], lean: -0.05, yaw: 0.3, roll: -0.3, free: [-0.05, 0.22, 0.42] },
-  // Back hand across the body to the toe edge at the nose, back leg boned.
-  Crail: { arm: 1, spot: [TOE, 0.01, -0.46], tweak: [0.32, 0.2, -0.25], hip: [-0.04, 0.52, -0.55], lean: 0.45, yaw: 0.5, roll: 0.2, free: [-0.22, 0.16, 0.36] },
-  // Back hand through the legs to the heel edge, back leg boned.
-  'Roast beef': { arm: 1, spot: [HEEL, 0.01, -0.06], tweak: [0.2, -0.2, -0.2], hip: [0.0, 0.52, -0.46], lean: 0.3, yaw: -0.2, roll: 0.5, free: [0.2, 0.1, 0.42] },
-  // Front hand on the nose, nose pulled up to it and the back leg boned down.
-  'Nose grab': { arm: 0, spot: [0, 0.06, -0.8], tweak: [0.5, 0.12, 0], hip: [-0.06, 0.58, -0.52], lean: 0.3, yaw: 0.3, roll: -0.2, free: [-0.16, 0.14, 0.44] },
-  // Back hand on the tail, tail pulled up and the front leg poked out.
-  'Tail grab': { arm: 1, spot: [0, 0.06, 0.8], tweak: [-0.5, 0.12, 0], hip: [-0.06, 0.58, 0.52], lean: 0.3, yaw: -0.4, roll: 0.2, free: [0.24, 0.16, 0.4] },
+  // Back hand on the toe edge just inside the back foot, knees to the chest, front arm thrown up and ahead.
+  Indy: { arm: 1, spot: [TOE, 0.01, 0.17], tweak: [-0.1, 0.15, 0.1], hip: [-0.12, 0.42, 0.2], lean: 0.35, yaw: 0.4, roll: 0.25, free: [0.1, 0.5, 0.2] },
+  // Front hand on the toe edge just inside the front foot, the deepest tuck of all, back arm trailing.
+  Mute: { arm: 0, spot: [TOE, 0.01, -0.17], tweak: [-0.08, 0.12, -0.1], hip: [-0.16, 0.4, 0.1], lean: 0.5, yaw: 0, roll: -0.2, free: [-0.32, -0.28, 0.28] },
+  // Front hand on the heel edge by the front foot, hips pushed through, shins and board kicked up flat behind the back, back arm to the sky.
+  Method: { arm: 0, spot: [HEEL, 0.01, -0.15], tweak: [0.1, -1.4, -0.4], hip: [-0.3, 0.58, 0], lean: -0.25, yaw: 0.25, roll: -0.2, free: [-0.12, 0.52, 0.18] },
+  // Front hand on the heel edge by the front foot, medium tuck over a level board, back arm stretched out behind.
+  Melon: { arm: 0, spot: [HEEL, 0.01, -0.14], tweak: [0, -0.15, -0.15], hip: [-0.1, 0.46, 0.3], lean: 0.35, yaw: 0.3, roll: -0.3, free: [-0.05, -0.18, 0.52] },
+  // Back hand on the heel edge behind the back knee, sitting back over a level board, front arm raised ahead.
+  Stalefish: { arm: 1, spot: [HEEL, 0.01, 0.15], tweak: [0.05, -0.12, 0.2], hip: [-0.2, 0.42, -0.1], lean: 0.2, yaw: -0.1, roll: 0.4, free: [0.35, 0.32, 0.2] },
+  // Front hand on the toe edge by the front foot, kneeling in the air with the board near upright behind, back arm out level.
+  Japan: { arm: 0, spot: [TOE, 0.01, -0.17], tweak: [0.95, -1.2, -0.2], hip: [-0.3, 0.58, 0.1], lean: -0.15, yaw: 0.2, roll: -0.2, free: [-0.12, 0.05, 0.54] },
+  // Back hand across the body to the toe edge at the nose, nose pulled up, back leg straight, front arm thrown up and back.
+  Crail: { arm: 1, spot: [0.13, 0.03, -0.66], tweak: [1.05, 0.15, -0.3], hip: [0.02, 0.68, -0.45], lean: 0.05, yaw: 0.6, roll: -0.15, free: [-0.2, 0.5, 0.15] },
+  // Back hand on the heel edge between the feet, sitting back, front arm straight up.
+  'Roast beef': { arm: 1, spot: [HEEL, 0.01, 0.08], tweak: [0.06, 0.1, 0], hip: [-0.2, 0.42, -0.14], lean: 0.2, yaw: 0, roll: 0.5, free: [0.05, 0.4, 0.38] },
+  // Front hand on the nose, board near upright, front knee at the chest, back leg long, back arm level behind.
+  'Nose grab': { arm: 0, spot: [0, 0.06, -0.8], tweak: [1.1, 0.1, 0], hip: [-0.05, 0.66, -0.48], lean: 0.15, yaw: 0.2, roll: -0.1, free: [-0.05, 0.02, 0.55] },
+  // Back hand on the tail, board near upright, back knee folded, front leg long, front arm reaching ahead and down.
+  'Tail grab': { arm: 1, spot: [0, 0.06, 0.8], tweak: [-1.1, 0.1, 0], hip: [-0.05, 0.66, 0.48], lean: 0.5, yaw: -0.5, roll: 0.2, free: [0.35, -0.25, 0.3] },
 };
 /** Seconds for the hand to travel to the board, and to let go of it. */
 const REACH = 0.3, LET_GO = 0.16;
@@ -673,7 +674,7 @@ export class RiderModel {
     const sdt = Math.min(dt, 1 / 30), snap = dt === 0;
     const reach = smooth01(this.reachS);
     const tw = smooth01((this.reachS - 0.6) / 0.4) * (pose.air ? air : 0) * (1 - crash) * (0.84 + 0.16 * smooth01(this.heldT / 0.8));
-    const whip = pose.air ? 11 : 22; // touching down, the board is back under the feet at once
+    const whip = pose.air ? 9 : 22; // touching down, the board is back under the feet at once
     const sway = 0.025 * Math.sin(this.time * 3.3) * tw;
     spring3(this.twX, this.twV, style.tweak[0] * tw + sway, style.tweak[1] * tw, (style.tweak[2] + sm.windup * 0.3) * tw - sway, whip, 0.62, sdt, snap);
     // Leaning picks the grab, and the lean rolls the board in the air. Holding the grab, the body

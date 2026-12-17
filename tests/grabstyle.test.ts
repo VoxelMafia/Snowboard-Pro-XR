@@ -30,10 +30,10 @@ describe('grab style', () => {
     for (const kind of KINDS) {
       const r = new RiderModel(0.3);
       const board = hold(r, { ...base, air: true, grab: 1, grabKind: kind }, 1);
-      expect(angle(board), kind).toBeGreaterThan(0.25);
-      expect(angle(board), kind).toBeLessThan(1.25);
+      expect(angle(board), kind).toBeGreaterThan(0.1);
+      expect(angle(board), kind).toBeLessThan(1.7);
       // The body pivots about the hips: the board never swings far from under the rider.
-      expect(board.position.length(), kind).toBeLessThan(1);
+      expect(board.position.length(), kind).toBeLessThan(1.1);
       if (!seen.some((q) => q.angleTo(board.quaternion) < 0.1)) seen.push(board.quaternion.clone());
       const after = hold(r, { ...base, air: true }, 1);
       expect(angle(after), kind).toBeLessThan(0.02);
@@ -60,7 +60,7 @@ describe('grab style', () => {
   });
 
   it('really holds the board: the glove is on its rim, and one leg is boned out', () => {
-    const rim: Record<string, [number, number]> = { Indy: [0.19, 0.14], Mute: [0.19, -0.08], Method: [-0.19, -0.06], Melon: [-0.19, -0.02], Stalefish: [-0.19, 0.02], Japan: [0.19, -0.1], Crail: [0.19, -0.46], 'Roast beef': [-0.19, -0.06], 'Nose grab': [0, -0.85], 'Tail grab': [0, 0.85] };
+    const rim: Record<string, [number, number]> = { Indy: [0.19, 0.17], Mute: [0.19, -0.17], Method: [-0.19, -0.15], Melon: [-0.19, -0.14], Stalefish: [-0.19, 0.15], Japan: [0.19, -0.17], Crail: [0.18, -0.66], 'Roast beef': [-0.19, 0.08], 'Nose grab': [0, -0.85], 'Tail grab': [0, 0.85] };
     for (const kind of KINDS) {
       const r = new RiderModel(0.3);
       const j = (r as unknown as { skinJoints: { hands: THREE.Vector3[] } }).skinJoints;
@@ -76,10 +76,11 @@ describe('grab style', () => {
       }
       expect(j.hands[arm]!.y, kind).toBeLessThan(0.15);
       expect(worst.jump, kind).toBeLessThan(0.16); // the hand travels to the board, it does not jump there
-      if (kind === 'Method' || kind === 'Japan') continue; // both legs kicked back
       const leg = [0, 1].map((i) => kneeAngle(r, i));
-      expect(Math.max(...leg), kind).toBeGreaterThan(105);
-      expect(Math.max(...leg) - Math.min(...leg), kind).toBeGreaterThan(30);
+      if (['Crail', 'Nose grab', 'Tail grab'].includes(kind)) { // one leg long, the other folded
+        expect(Math.max(...leg), kind).toBeGreaterThan(125);
+        expect(Math.min(...leg), kind).toBeLessThan(95);
+      } else expect(Math.max(...leg), kind).toBeLessThan(95); // tucked up to the hand
     }
   });
 
@@ -97,7 +98,7 @@ describe('grab style', () => {
     const track = { hip: null, hands, headDir: new THREE.Vector3(0, 0, -1), hasHead: true } as unknown as NonNullable<RiderPose['track']>;
     hold(r, { ...base, air: true, grab: 1, grabKind: 'Melon', track }, 1);
     const j = (r as unknown as { skinJoints: { hands: THREE.Vector3[]; hip: THREE.Vector3 } }).skinJoints;
-    expect(j.hands[0]!.distanceTo(new THREE.Vector3(-0.186, 0.085, -0.02))).toBeLessThan(0.02);
+    expect(j.hands[0]!.distanceTo(new THREE.Vector3(-0.186, 0.085, -0.14))).toBeLessThan(0.02);
     expect(j.hands[1]!.y).toBeGreaterThan(0.4);
   });
 
