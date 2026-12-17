@@ -189,11 +189,50 @@ const TRAIL_VERTEX_GLSL = /* glsl */ `
     return (t.g - t.r) * inside;
   }`;
 
+/** What PowderPatch gives its material: the terrain vertices under the patch, and how finely to split their cells. */
+export interface PatchTable { table: THREE.DataTexture; cells: number; sub: number }
+
+/**
+ * The patch has no vertices of its own: each one is worked out here from the terrain triangle it
+ * lies on, (a, b, d) or (b, e, d) of a cell, straight from the table. The names the rest of the
+ * shader reads as attributes then mean these values.
+ */
+const patchVertexGlsl = ({ cells, sub }: PatchTable): string => /* glsl */ `
+  uniform highp sampler2D uPatchTable;
+  vec3 pPosition, pNormal, pColor;
+  vec2 pUv, pRelief;
+  float pPiste, pRock;
+  vec4 patchMix(int k, ivec2 cell, vec2 f) {
+    ivec2 at = ivec2(cell.x * 4 + k, cell.y);
+    vec4 B = texelFetch(uPatchTable, at + ivec2(4, 0), 0), D = texelFetch(uPatchTable, at + ivec2(0, 1), 0);
+    bool first = f.x + f.y <= 1.0;
+    vec4 C = texelFetch(uPatchTable, first ? at : at + ivec2(4, 1), 0);
+    return first ? C + (D - C) * f.y + (B - C) * f.x : C + (B - C) * (1.0 - f.y) + (D - C) * (1.0 - f.x);
+  }
+  void patchVertex() {
+    ivec2 g = ivec2(gl_VertexID % ${cells * sub + 1}, gl_VertexID / ${cells * sub + 1});
+    ivec2 cell = min(g / ${sub}, ivec2(${cells - 1}));
+    vec2 f = vec2(g - cell * ${sub}) / ${sub}.0;
+    vec4 p = patchMix(0, cell, f), n = patchMix(1, cell, f), c = patchMix(2, cell, f), r = patchMix(3, cell, f);
+    pPosition = p.xyz; pPiste = p.w;
+    pNormal = n.xyz; pRock = n.w;
+    pColor = c.xyz;
+    pUv = r.xy; pRelief = r.zw;
+  }
+  #define position pPosition
+  #define normal pNormal
+  #define color pColor
+  #define uv pUv
+  #define aPiste pPiste
+  #define aRock pRock
+  #define aRelief pRelief
+`;
+
 /**
  * `patch`: the dense mesh PowderPatch lays over the terrain around the rider. It shades exactly
  * like the terrain but its vertices really sink into the board's track.
  */
-export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = false): THREE.MeshStandardMaterial {
+export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: PatchTable): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.78,
@@ -205,7 +244,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v5-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? 1 : 0}-${patch ? 1 : 0}-${old ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `snow-v5-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? 1 : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnowSun = { value: SUN_DIR };
     if (hole) {
@@ -222,11 +261,12 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
       shader.defines = { ...(shader.defines ?? {}), SNOW_BEST: '' };
     }
     if (detail) shader.defines = { ...(shader.defines ?? {}), SNOW_DETAIL: '' };
-    const sink = patch && tr !== null;
+    const sink = patch !== undefined && tr !== null;
+    if (patch) shader.uniforms.uPatchTable = { value: patch.table };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\nvarying float vPiste;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;' + (sink ? TRAIL_VERTEX_GLSL : ''),
+        (patch ? patchVertexGlsl(patch) : '') + '#include <common>\n' + (patch ? '' : 'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n') + 'varying float vPiste;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;' + (sink ? TRAIL_VERTEX_GLSL : ''),
       )
       .replace(
         '#include <begin_vertex>',
@@ -237,6 +277,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch = f
             : '') +
           'vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldGeoN = normalize(mat3(modelMatrix) * objectNormal);',
       );
+    if (patch) shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', 'patchVertex();\n#include <uv_vertex>');
     // The terrain above casts into the sun's shadow map, so a floor sunk below it would read as
     // fully shadowed. Shadows are looked up at the old surface; the trench shades itself (trailShade).
     if (sink) {

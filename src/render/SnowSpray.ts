@@ -2,18 +2,21 @@ import * as THREE from 'three';
 import { SUN_DIR } from './Environment';
 
 /**
- * Snow thrown off the board: a fixed pool of soft sprites in one Points draw call, simulated on
- * the CPU (a few hundred particles). Carves throw a sheet off the edge; landings puff a ring.
+ * Snow thrown off the board: a fixed pool of soft sprites in one Points draw call. A sprite is sent
+ * to the graphics card once, when it is thrown; where it has drifted to since is worked out there. Carves throw a sheet off the edge; landings puff a ring.
  */
 export class SnowSpray {
   readonly points: THREE.Points;
-  private readonly pos: Float32Array;
-  private readonly vel: Float32Array;
-  private readonly life: Float32Array;
-  private readonly size: Float32Array;
-  private readonly posAttr: THREE.BufferAttribute;
-  private readonly lifeAttr: THREE.BufferAttribute;
-  private readonly sizeAttr: THREE.BufferAttribute;
+  /** Per sprite: where it started (xyz) and when (s on `clock`). */
+  private readonly start: Float32Array;
+  /** Per sprite: how it was thrown (m/s) and its size. */
+  private readonly thrown: Float32Array;
+  private readonly startAttr: THREE.BufferAttribute;
+  private readonly thrownAttr: THREE.BufferAttribute;
+  private readonly clock = { value: 0 };
+  /** Sprites thrown since the last update (they follow each other in the ring). */
+  private fresh = 0;
+  private readonly ranges = [{ start: 0, count: 0 }, { start: 0, count: 0 }, { start: 0, count: 0 }, { start: 0, count: 0 }];
   private next = 0;
   private carry = 0;
   private plowCarry = 0;
@@ -27,24 +30,22 @@ export class SnowSpray {
   constructor(scene: THREE.Scene, private readonly cap: number) {
     this.rate = cap < 1000 ? 0.4 : 1;
     this.grain = cap < 1000 ? 1.5 : 1;
-    this.pos = new Float32Array(cap * 3);
-    this.vel = new Float32Array(cap * 3);
-    this.life = new Float32Array(cap);
-    this.size = new Float32Array(cap);
+    this.start = new Float32Array(cap * 4);
+    for (let i = 0; i < cap; i++) this.start[i * 4 + 3] = -1e3; // melted long ago
+    this.thrown = new Float32Array(cap * 4);
     const g = new THREE.BufferGeometry();
-    this.posAttr = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
-    this.lifeAttr = new THREE.BufferAttribute(this.life, 1).setUsage(THREE.DynamicDrawUsage);
-    g.setAttribute('position', this.posAttr);
-    g.setAttribute('aLife', this.lifeAttr);
-    // Sizes are set at spawn: without re-uploading them every sprite stays at the 1 px minimum.
-    this.sizeAttr = new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage);
-    g.setAttribute('aSize', this.sizeAttr);
+    this.startAttr = new THREE.BufferAttribute(this.start, 4).setUsage(THREE.DynamicDrawUsage);
+    this.thrownAttr = new THREE.BufferAttribute(this.thrown, 4).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('aStart', this.startAttr);
+    g.setAttribute('aThrown', this.thrownAttr);
+    g.setDrawRange(0, cap);
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uSunDir: { value: SUN_DIR }, uMaxPx: { value: cap < 1000 ? 84 : 200 }, uNear: { value: this.near }, uRider: { value: this.subject }, uCover: { value: 0 } },
+      uniforms: { uClock: this.clock, uSunDir: { value: SUN_DIR }, uMaxPx: { value: cap < 1000 ? 84 : 200 }, uNear: { value: this.near }, uRider: { value: this.subject }, uCover: { value: 0 } },
       vertexShader: /* glsl */ `
-        attribute float aLife, aSize;
+        attribute vec4 aStart, aThrown;
+        uniform float uClock;
         uniform vec3 uSunDir;
         uniform float uMaxPx;
         uniform vec2 uNear;
@@ -53,7 +54,13 @@ export class SnowSpray {
         varying float vA;
         varying vec3 vTint;
         void main() {
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          // Thrown, then slowed by the air (drag 2.8 /s) while it sinks (4 m/s2); clouds hang for about a second.
+          float age = max(uClock - aStart.w, 0.0), aSize = aThrown.w;
+          float aLife = max(0.0, 1.0 - age * 0.95);
+          float glide = (1.0 - exp(-2.8 * age)) / 2.8;
+          vec3 at = aStart.xyz + aThrown.xyz * glide;
+          at.y -= 4.0 / 2.8 * (age - glide);
+          vec4 mv = modelViewMatrix * vec4(at, 1.0);
           gl_Position = projectionMatrix * mv;
           float grow = 1.0 + (1.0 - aLife) * 3.4;
           gl_PointSize = aLife > 0.0 ? clamp(aSize * grow * projectionMatrix[1][1] * 300.0 / max(-mv.z, 0.1), 1.0, uMaxPx) : 0.0;
@@ -66,7 +73,7 @@ export class SnowSpray {
           vec2 off = (mv.xy * (rv.z / min(mv.z, -0.1)) - rv.xy);
           off.y *= off.y < 0.0 ? 1.1 : 0.7; // the sheet coming off the board keeps its root
           vA *= 1.0 - uCover * (1.0 - smoothstep(0.6, 1.6, length(off))) * smoothstep(-0.7, 0.0, mv.z - rv.z);
-          float back = pow(max(dot(normalize(position - cameraPosition), uSunDir), 0.0), 4.0);
+          float back = pow(max(dot(normalize(at - cameraPosition), uSunDir), 0.0), 4.0);
           // Sunlit powder is brilliant white; looking into the sun the cloud glows gold (and feeds the bloom).
           vTint = mix(vec3(1.0), vec3(2.3, 1.75, 1.15), back);
         }`,
@@ -94,10 +101,10 @@ export class SnowSpray {
   private spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number): void {
     const i = this.next;
     this.next = (this.next + 1) % this.cap;
-    this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
-    this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
-    this.life[i] = 1;
-    this.size[i] = size;
+    this.fresh++;
+    const k = i * 4;
+    this.start[k] = x; this.start[k + 1] = y; this.start[k + 2] = z; this.start[k + 3] = this.clock.value;
+    this.thrown[k] = vx; this.thrown[k + 1] = vy; this.thrown[k + 2] = vz; this.thrown[k + 3] = size;
   }
 
   /**
@@ -203,28 +210,28 @@ export class SnowSpray {
 
   /** Floating-origin re-centre. */
   shift(dx: number, dy: number, dz: number): void {
-    for (let i = 0; i < this.cap; i++) {
-      this.pos[i * 3] = this.pos[i * 3]! - dx;
-      this.pos[i * 3 + 1] = this.pos[i * 3 + 1]! - dy;
-      this.pos[i * 3 + 2] = this.pos[i * 3 + 2]! - dz;
-    }
+    const p = this.start;
+    for (let k = 0; k < p.length; k += 4) { p[k] = p[k]! - dx; p[k + 1] = p[k + 1]! - dy; p[k + 2] = p[k + 2]! - dz; }
+    this.fresh = this.cap; // all of them moved
   }
 
   update(dt: number): void {
-    const drag = Math.exp(-2.8 * dt);
-    for (let i = 0; i < this.cap; i++) {
-      if (this.life[i]! <= 0) continue;
-      this.life[i] = Math.max(0, this.life[i]! - dt * 0.95); // clouds hang in the air
-      const k = i * 3;
-      this.vel[k] = this.vel[k]! * drag;
-      this.vel[k + 1] = this.vel[k + 1]! * drag - 4 * dt;
-      this.vel[k + 2] = this.vel[k + 2]! * drag;
-      this.pos[k] = this.pos[k]! + this.vel[k]! * dt;
-      this.pos[k + 1] = this.pos[k + 1]! + this.vel[k + 1]! * dt;
-      this.pos[k + 2] = this.pos[k + 2]! + this.vel[k + 2]! * dt;
-    }
-    this.posAttr.needsUpdate = true;
-    this.lifeAttr.needsUpdate = true;
-    this.sizeAttr.needsUpdate = true;
+    this.clock.value += dt;
+    const n = Math.min(this.fresh, this.cap);
+    this.fresh = 0;
+    if (n === 0) return;
+    // The new ones end just before `next`; when they run over the end of the ring they are two pieces.
+    const from = (this.next - n + this.cap) % this.cap, head = Math.min(n, this.cap - from);
+    this.send(this.startAttr, 0, from, head, n - head);
+    this.send(this.thrownAttr, 2, from, head, n - head);
+  }
+
+  private send(a: THREE.BufferAttribute, r: number, from: number, head: number, wrapped: number): void {
+    const one = this.ranges[r]!, two = this.ranges[r + 1]!;
+    a.clearUpdateRanges();
+    one.start = from * 4; one.count = head * 4;
+    a.updateRanges.push(one);
+    if (wrapped > 0) { two.start = 0; two.count = wrapped * 4; a.updateRanges.push(two); }
+    a.needsUpdate = true;
   }
 }

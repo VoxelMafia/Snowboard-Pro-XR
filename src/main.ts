@@ -548,6 +548,8 @@ const FALL_BACK = 4.5, RIDE_BACK = xr.rig.droneBack, RIDE_UP = xr.rig.droneUp;
 let xrButtonsWas = 0;
 const flowSignals = { crashed: false, settled: false, lying: false, crashTime: 0, holding: false, fatal: false };
 const loop = new GameLoop({
+  // After a hitch at most 6 steps are caught up: 30 at once made the next frame late as well.
+  maxFrameTime: 0.05,
   step: (dt) => {
     // VR: hold the run while calibrating or while safety has paused it.
     if (xr.active && (!xr.riding || xr.paused)) return;

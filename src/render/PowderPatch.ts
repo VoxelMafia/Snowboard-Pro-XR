@@ -3,26 +3,11 @@ import { createSnowMaterial } from './SnowMaterial';
 import type { TerrainRenderer } from './TerrainRenderer';
 import type { TrailMap } from './TrailMap';
 
-const ATTRS = [
-  ['position', 3], ['normal', 3], ['uv', 2], ['aPiste', 1], ['aRock', 1], ['aRelief', 2], ['color', 3],
+/** Where each terrain attribute goes in the table: four texels of four numbers per terrain vertex (see patchVertexGlsl). */
+const FIELDS = [
+  ['position', 3, 0], ['aPiste', 1, 3], ['normal', 3, 4], ['aRock', 1, 7], ['color', 3, 8], ['uv', 2, 12], ['aRelief', 2, 14],
 ] as const;
-
-/**
- * One number over one terrain cell, along its two triangles (a, b, d) and (b, e, d). A function of
- * its own so the compiler has it fast after a few cells: inlined in build() the first patch of a
- * run took almost half a second.
- */
-function fillCell(to: Float32Array, at: number, step: number, rowStep: number, sub: number, A: number, B: number, D: number, E: number): void {
-  for (let vi = 0; vi <= sub; vi++) {
-    const v = vi / sub;
-    let o = at + vi * rowStep;
-    let p = A + (D - A) * v, du = (B - A) / sub;
-    const split = sub - vi;
-    for (let vj = 0; vj <= split; vj++, o += step) to[o] = p + du * vj;
-    p = E + (B - E) * (1 - v); du = (D - E) / sub;
-    for (let vj = split + 1; vj <= sub; vj++, o += step) to[o] = p + du * (sub - vj);
-  }
-}
+const STRIDE = 16;
 
 /**
  * Real depth for the board's track. The terrain mesh is far too coarse (2 m cells) to sink a
@@ -32,6 +17,10 @@ function fillCell(to: Float32Array, at: number, step: number, rowStep: number, s
  * attributes. Undisturbed it is pixel-identical to the terrain; where the trail map is cut its
  * vertex shader pushes the snow down (see SnowMaterial `patch`).
  *
+ * The fine vertices exist only on the graphics card: it is sent the few hundred terrain vertices
+ * under the patch (some 15 KB when the patch moves on) and splits their cells itself. Sending the
+ * finished grid took 2.4 MB every few metres.
+ *
  * The patch draws first and marks its pixels in the stencil buffer; the terrain skips those, so
  * the old flat surface never covers the trench and the seam cannot crack. One draw call.
  * The vertices are fixed on the slope (the patch re-centres in whole terrain cells), so the
@@ -39,9 +28,8 @@ function fillCell(to: Float32Array, at: number, step: number, rowStep: number, s
  */
 export class PowderPatch {
   readonly mesh: THREE.Mesh;
-  private readonly n: number;
-  private readonly arrays: Float32Array[];
-  private readonly attrs: THREE.BufferAttribute[];
+  private readonly data: Float32Array;
+  private readonly table: THREE.DataTexture;
   private readonly src: Float32Array[] = [];
   private builtI = NaN;
   private builtJ = NaN;
@@ -53,15 +41,13 @@ export class PowderPatch {
    * @param cells terrain cells across the patch (even)
    * @param sub fine cells per terrain cell
    */
-  constructor(private readonly terrain: TerrainRenderer, private readonly trail: TrailMap, seed: number, private readonly cells: number, private readonly sub: number) {
-    const n = (this.n = cells * sub + 1);
+  constructor(private readonly terrain: TerrainRenderer, private readonly trail: TrailMap, seed: number, private readonly cells: number, sub: number) {
+    const n = cells * sub + 1;
     const g = new THREE.BufferGeometry();
-    this.arrays = ATTRS.map(([, size]) => new Float32Array(n * n * size));
-    this.attrs = ATTRS.map(([name, size], a) => {
-      const attr = new THREE.BufferAttribute(this.arrays[a]!, size).setUsage(THREE.DynamicDrawUsage);
-      g.setAttribute(name, attr);
-      return attr;
-    });
+    // Never read (the shader makes its own): without a normal three would shade every triangle flat.
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(3), 3));
+    this.data = new Float32Array((cells + 1) * (cells + 1) * STRIDE);
+    this.table = new THREE.DataTexture(this.data, (cells + 1) * STRIDE / 4, cells + 1, THREE.RGBAFormat, THREE.FloatType);
     const idx = new Uint32Array((n - 1) * (n - 1) * 6);
     let k = 0;
     // Same winding and diagonal as the terrain tiles.
@@ -73,7 +59,7 @@ export class PowderPatch {
       }
     }
     g.setIndex(new THREE.BufferAttribute(idx, 1));
-    const mat = createSnowMaterial(seed, undefined, true);
+    const mat = createSnowMaterial(seed, undefined, { table: this.table, cells, sub });
     mat.stencilWrite = true;
     mat.stencilRef = 1;
     mat.stencilFunc = THREE.AlwaysStencilFunc;
@@ -116,40 +102,35 @@ export class PowderPatch {
     this.trail.uniforms.uTrailPatch.value.set(x, z, on ? this.reach - 2.5 : 0, on ? this.reach - 0.5 : 0);
   }
 
-  /** Lay the fine grid over the terrain cells around cell (ci, cj). False when a tile under it is not built yet. */
+  /** Fill the table with the corners of the terrain cells around cell (ci, cj). False when a tile under it is not built yet. */
   private build(ci: number, cj: number): boolean {
     const { ns, nl } = this.terrain.grid;
-    const { cells, sub, n, arrays, src } = this;
+    const { cells, data, src } = this;
     const i0 = ci - cells / 2, j0 = cj - cells / 2;
     if (i0 < 0) return false;
     let tile: THREE.Mesh | null = null, ti = NaN, tj = NaN;
-    for (let a = 0; a < cells; a++) {
-      const gi = i0 + a;
-      const index = Math.floor(gi / (ns - 1));
-      const li0 = gi - index * (ns - 1);
-      for (let b = 0; b < cells; b++) {
-        const gj = j0 + b;
-        const li = Math.floor(gj / (nl - 1));
+    for (let a = 0; a <= cells; a++) {
+      // The far edge is the last row (column) of the tile the cells before it lie on.
+      const gi = i0 + Math.min(a, cells - 1), index = Math.floor(gi / (ns - 1));
+      const row = i0 + a - index * (ns - 1);
+      for (let b = 0; b <= cells; b++) {
+        const gj = j0 + Math.min(b, cells - 1), li = Math.floor(gj / (nl - 1));
         if (index !== ti || li !== tj) {
           tile = this.terrain.tileMesh(index, li);
           if (!tile) return false;
           ti = index; tj = li;
-          for (let q = 0; q < ATTRS.length; q++) src[q] = tile.geometry.getAttribute(ATTRS[q]![0]).array as Float32Array;
+          for (let q = 0; q < FIELDS.length; q++) src[q] = tile.geometry.getAttribute(FIELDS[q]![0]).array as Float32Array;
         }
-        const lj0 = gj - li * (nl - 1);
-        const va = li0 * nl + lj0, vb = va + 1, vd = va + nl, ve = vd + 1;
+        const v = row * nl + j0 + b - li * (nl - 1), to = (a * (cells + 1) + b) * STRIDE;
+        for (let q = 0; q < FIELDS.length; q++) {
+          const size = FIELDS[q]![1], at = to + FIELDS[q]![2], from = src[q]!;
+          for (let c = 0; c < size; c++) data[at + c] = from[v * size + c]!;
+        }
         const off = tile!.position;
-        for (let q = 0; q < ATTRS.length; q++) {
-          const size = ATTRS[q]![1], from = src[q]!, to = arrays[q]!;
-          const at = (a * sub * n + b * sub) * size;
-          for (let c = 0; c < size; c++) {
-            const add = q === 0 ? (c === 0 ? off.x : c === 1 ? off.y : off.z) : 0;
-            fillCell(to, at + c, size, n * size, sub, add + from[va * size + c]!, add + from[vb * size + c]!, add + from[vd * size + c]!, add + from[ve * size + c]!);
-          }
-        }
+        data[to] = data[to]! + off.x; data[to + 1] = data[to + 1]! + off.y; data[to + 2] = data[to + 2]! + off.z;
       }
     }
-    for (const attr of this.attrs) attr.needsUpdate = true;
+    this.table.needsUpdate = true;
     return true;
   }
 }
