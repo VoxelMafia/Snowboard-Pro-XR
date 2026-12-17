@@ -8,7 +8,7 @@ const HALF_LENGTH = 0.45;
 /** A rider further than this from where they were a frame ago was moved, not ridden. */
 const LEAP = 6;
 
-/** One track per instance: from, to (world XZ) | direction, half width, depth | bank, sluff, when it was cut (-1 = now). */
+/** One track per instance: from, to (world XZ) | direction (its length = half the cut's length over HALF_LENGTH), half width, depth | bank, sluff, when it was cut (-1 = now). */
 function strokes(count: number, material: THREE.Material, order: number): THREE.Mesh<THREE.InstancedBufferGeometry> {
   const g = new THREE.InstancedBufferGeometry(), quad = new THREE.PlaneGeometry(2, 2);
   g.setAttribute('position', quad.getAttribute('position')).setIndex(quad.index);
@@ -45,6 +45,8 @@ export class RiderTracks {
   private head = 0;
   private count = 0;
   private time = 0;
+  /** Marks were put down since the last frame. */
+  private marked = false;
   private readonly on: Uint8Array;
   private readonly moved: Uint8Array;
   /** Per rider: start of the open stretch (x, z), where they are (x, z), direction (x, z), time at its start. */
@@ -73,16 +75,18 @@ export class RiderTracks {
         uniform float uSize, uTime;
         varying vec2 vP, vA, vB, vDir;
         varying vec4 vCut;
-        varying float vPast;
+        varying float vPast, vHalf;
         void main() {
           vA = aSeg.xy - uCenter;
           vB = aSeg.zw - uCenter;
-          vDir = aCut.xy;
+          float stretch = max(length(aCut.xy), 1e-4);
+          vDir = aCut.xy / stretch;
+          vHalf = ${HALF_LENGTH} * stretch;
           vPast = step(0.0, aMore.z);
           // Old tracks have settled a little, as they do in the map.
           vCut = vec4(aCut.z, aCut.w * mix(1.0, exp(-0.03 * (uTime - aMore.z)), vPast), aMore.xy);
           vec2 mid = (vA + vB) * 0.5;
-          vec2 reach = abs(vB - vA) * 0.5 + ${HALF_LENGTH} + max(aCut.z * 2.3, aMore.y > 0.01 ? 2.6 : 0.0);
+          vec2 reach = abs(vB - vA) * 0.5 + vHalf + max(aCut.z * 2.3, aMore.y > 0.01 ? 2.6 : 0.0);
           vP = mid + position.xy * reach;
           gl_Position = vec4(vP / uSize * 2.0, 0.0, 1.0);
           // A remembered one that lies wholly on ground the map already had is in it already.
@@ -93,11 +97,11 @@ export class RiderTracks {
         uniform float uSize;
         varying vec2 vP, vA, vB, vDir;
         varying vec4 vCut;
-        varying float vPast;
+        varying float vPast, vHalf;
         ${BOARD_CUT_GLSL}
         void main() {
           if (vPast > 0.5 && all(lessThan(abs(vP / uSize + uShift), vec2(0.5)))) discard;
-          gl_FragColor = vec4(boardCut(vP, vA, vB, vDir, vCut.x, ${HALF_LENGTH}, vCut.y, vCut.z, vCut.w), 1.0);
+          gl_FragColor = vec4(boardCut(vP, vA, vB, vDir, vCut.x, vHalf, vCut.y, vCut.z, vCut.w), 1.0);
         }`,
     });
     this.now = strokes(riders, material, 1);
@@ -149,6 +153,17 @@ export class RiderTracks {
     this.moved[k] = 2;
   }
 
+  /** A mark that is there already (a boot, an old track), from world (x0, z0) to (x1, z1). `half` = half its length beyond the ends. */
+  mark(x0: number, z0: number, x1: number, z1: number, halfWidth: number, depth: number, half = HALF_LENGTH): void {
+    const g = this.past.geometry, i = this.head, f = half / HALF_LENGTH / (Math.hypot(x1 - x0, z1 - z0) || 1);
+    g.getAttribute('aSeg').setXYZW(i, x0, z0, x1, z1);
+    g.getAttribute('aCut').setXYZW(i, (x1 - x0) * f, (z1 - z0) * f, halfWidth, depth);
+    g.getAttribute('aMore').setXYZ(i, 0, 0, this.time);
+    this.marked = true;
+    this.head = (i + 1) % PAST;
+    this.count = Math.min(PAST, this.count + 1);
+  }
+
   /** Rider k's board left the snow, or they are gone. */
   lift(k: number): void {
     this.on[k] = 0;
@@ -161,6 +176,8 @@ export class RiderTracks {
     u.uTime.value = this.time;
     u.uSize.value = map.size;
     u.uShift.value.copy(map.step);
+    // New marks: all of the map's ground counts as new once, so they are cut wherever they lie.
+    if (this.marked) u.uShift.value.set(9, 9);
     u.uCenter.value.set(map.center.x + this.origin.x, map.center.y + this.origin.z);
     let any = false;
     for (let k = 0; k < this.riders; k++) {
@@ -173,7 +190,8 @@ export class RiderTracks {
     this.now.visible = any;
     g.instanceCount = this.riders;
     if (any) upload(g);
-    this.past.visible = this.count > 0 && (map.step.x !== 0 || map.step.y !== 0);
+    this.past.visible = this.count > 0 && (this.marked || map.step.x !== 0 || map.step.y !== 0);
+    this.marked = false;
     this.past.geometry.instanceCount = this.count;
     if (this.past.visible) upload(this.past.geometry);
   }

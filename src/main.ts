@@ -16,6 +16,7 @@ import { PostFX } from './render/PostFX';
 import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap, boardCut } from './render/TrailMap';
 import { RiderTracks } from './render/RiderTracks';
+import { markSummit } from './render/SummitMarks';
 import { BestTrack } from './render/BestTrack';
 import { GhostRiders } from './render/GhostRiders';
 import { BestRun } from './progress/BestRun';
@@ -445,6 +446,7 @@ const flow = new RunFlow({
     ghosts.show(toBeat, at.s, at.l);
     // In a room every rider has a start spot of their own, side by side across the hill.
     placedSpot = room.spot;
+    if (at.s === SPAWN_S && at.l === SPAWN_L) markSummit(riderTracks, (s, l, out) => spline.toWorldXZ(s, l, out), at.s, at.l);
     placeRider(at.s, startSpot(getUpWorld, at.s, at.l, room.spot, getUpGs), autopilotMode || virtualDriverMode ? 6 : -1);
     if ((placed || autopilotMode || virtualDriverMode) && !params.has('car')) carSave.idle(); else carSave.beginRun(at.s, at.l);
     // Always the same day on the mountain: every run from a peak meets the same snow and the same slides.
