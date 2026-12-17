@@ -5,6 +5,7 @@ import { Loft, profile, superellipse } from './Loft';
 import { mergeByMaterial } from './MergeStatic';
 import { MeshBatch } from './MeshBatch';
 import type { RiderSkin } from './RiderSkin';
+import { easeLean } from './RidingLean';
 
 /** Pose drivers, all source-agnostic: the same numbers come from keyboard, autopilot or tracked body. */
 export interface RiderPose {
@@ -705,7 +706,8 @@ export class RiderModel {
     // the difference. The spine then counter-leans over the edge (angulation) instead of tipping in.
     // Straight up, seen from the board.
     this.sky.set(0, 1, 0).applyQuaternion(this.root.getWorldQuaternion(this.wq).invert());
-    const coreLean = body && body.lean !== undefined && !pose.air && !onRail ? body.lean : null;
+    const slope = Math.max(-0.8, Math.min(0.8, Math.atan2(this.sky.x, Math.max(0.2, this.sky.y)) + edgeA)); // the hill's own tilt, + = toes uphill
+    const coreLean = body && body.lean !== undefined && !pose.air && !onRail ? easeLean(body.lean, -slope) : null;
     let angulate = 0;
     if (coreLean !== null) {
       const rel = Math.max(-0.65, Math.min(0.65, coreLean - edgeA));
@@ -713,7 +715,6 @@ export class RiderModel {
       hy -= hipY * (1 - Math.cos(rel));
       // On a steep face the legs lean far out with the board; the spine keeps coming back toward
       // upright over them, chest up, instead of lying flat over the drop.
-      const slope = Math.max(-0.7, Math.min(0.7, Math.atan2(this.sky.x, Math.max(0.2, this.sky.y)) + edgeA));
       angulate = Math.max(-0.85, Math.min(0.85, coreLean * 0.55 - edgeA + slope * 0.6 * moving)) - drag * dragSide * 0.3;
     }
     // Down in the snow: thrown toe-side the rider ends on knees and forearms, heel-side sitting back on the hands.

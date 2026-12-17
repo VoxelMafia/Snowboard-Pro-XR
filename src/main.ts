@@ -38,6 +38,7 @@ import { AirAttitude } from './render/AirAttitude';
 import { FirstPersonRig } from './render/FirstPersonRig';
 import { ChaseCamera } from './render/ChaseCamera';
 import { createRiderTrack, poseFromInput, RiderModel, type RiderPose } from './render/RiderModel';
+import { easeLean } from './render/RidingLean';
 import { hapticPulse, trackToBoard } from './vr/AvatarTracking';
 import { RailRenderer } from './render/RailRenderer';
 import { TerrainRenderer } from './render/TerrainRenderer';
@@ -541,6 +542,7 @@ let boardOpen = 0;
 let wasHolding = false;
 const holdDown = new THREE.Vector3(0, 0, -1);
 const rideNormal = new THREE.Vector3(0, 1, 0);
+const toeAxis = new THREE.Vector3();
 const boardOpenQ = new THREE.Quaternion();
 /** Headset drone view: metres behind the rider in a fall and while riding, and above the rider's head. */
 const FALL_BACK = 4.5, RIDE_BACK = xr.rig.droneBack, RIDE_UP = xr.rig.droneUp;
@@ -738,7 +740,9 @@ function renderFrame(alpha: number): void {
   rideNormal.lerp(riding ? physics.rideNormal : gs.normal, Math.min(1, dt * (s.holding ? 60 : riding || s.rail ? 28 : Math.min(8, Math.max(0.7, 1.5 / Math.max(0.05, physics.timeToLand)))))).normalize();
   drawnForward.lerpVectors(prevForward, s.forward, alpha).normalize();
   attitude.update(dt, !s.grounded && !s.rail && !s.crashed, drawnForward, rideNormal, physics.takeoffForward, prevFlip + (s.flipAngle - prevFlip) * alpha, physics.spinRate);
-  const drawnEdge = (prevEdge + (s.edgeAngle - prevEdge) * alpha) * attitude.edge;
+  // How far the slope itself tips the rider toward the toes: on a steep face the drawn lean eases off.
+  toeAxis.crossVectors(attitude.forward, rideNormal);
+  const drawnEdge = easeLean((prevEdge + (s.edgeAngle - prevEdge) * alpha) * attitude.edge, -Math.atan2(toeAxis.y, Math.max(0.2, rideNormal.y)));
   rig.update(dt, renderPos, attitude.forward, rideNormal, travel, drawnEdge, input.compression, physics.chatter, !s.grounded && !s.rail, physics.speed);
   // First person: the rider faces down the line, so a board drawn along it lies under
   // them like a pair of skis. A snowboarder stands sideways: the drawn board (and the feet and
