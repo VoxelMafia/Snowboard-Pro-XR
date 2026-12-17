@@ -60,7 +60,7 @@ describe('grab style', () => {
   });
 
   it('really holds the board: the glove is on its rim, and one leg is boned out', () => {
-    const rim: Record<string, [number, number]> = { Indy: [0.19, 0.17], Mute: [0.19, -0.17], Method: [-0.19, -0.15], Melon: [-0.19, -0.14], Stalefish: [-0.19, 0.15], Japan: [0.19, -0.17], Crail: [0.18, -0.66], 'Roast beef': [-0.19, 0.08], 'Nose grab': [0, -0.85], 'Tail grab': [0, 0.85] };
+    const rim: Record<string, [number, number]> = { Indy: [0.19, 0.17], Mute: [0.19, -0.17], Method: [-0.19, -0.15], Melon: [-0.19, -0.14], Stalefish: [-0.19, 0.15], Japan: [0.19, -0.17], Crail: [0.18, -0.66], 'Roast beef': [-0.19, 0.03], 'Nose grab': [0, -0.85], 'Tail grab': [0, 0.85] };
     for (const kind of KINDS) {
       const r = new RiderModel(0.3);
       const j = (r as unknown as { skinJoints: { hands: THREE.Vector3[] } }).skinJoints;

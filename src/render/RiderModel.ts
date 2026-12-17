@@ -178,8 +178,8 @@ const GRABS: Record<string, GrabStyle> = {
   Japan: { arm: 0, spot: [TOE, 0.01, -0.17], tweak: [0.95, -1.2, -0.2], hip: [-0.3, 0.58, 0.1], lean: -0.15, yaw: 0.2, roll: -0.2, free: [-0.12, 0.05, 0.54] },
   // Back hand across the body to the toe edge at the nose, nose pulled up, back leg straight, front arm thrown up and back.
   Crail: { arm: 1, spot: [0.13, 0.03, -0.66], tweak: [1.05, 0.15, -0.3], hip: [0.02, 0.68, -0.45], lean: 0.05, yaw: 0.6, roll: -0.15, free: [-0.2, 0.5, 0.15] },
-  // Back hand on the heel edge between the feet, sitting back, front arm straight up.
-  'Roast beef': { arm: 1, spot: [HEEL, 0.01, 0.08], tweak: [0.06, 0.1, 0], hip: [-0.2, 0.42, -0.14], lean: 0.2, yaw: 0, roll: 0.5, free: [0.05, 0.4, 0.38] },
+  // Back hand down between the legs to the heel edge, folded low over the knees, front arm straight up.
+  'Roast beef': { arm: 1, spot: [HEEL, 0.01, 0.03], tweak: [0.06, 0.1, 0], hip: [-0.28, 0.44, -0.1], lean: 0.6, yaw: 0, roll: 0.45, free: [-0.3, 0.42, 0.2] },
   // Front hand on the nose, board near upright, front knee at the chest, back leg long, back arm level behind.
   'Nose grab': { arm: 0, spot: [0, 0.06, -0.8], tweak: [1.1, 0.1, 0], hip: [-0.05, 0.66, -0.48], lean: 0.15, yaw: 0.2, roll: -0.1, free: [-0.05, 0.02, 0.55] },
   // Back hand on the tail, board near upright, back knee folded, front leg long, front arm reaching ahead and down.
