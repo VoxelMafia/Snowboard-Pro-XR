@@ -510,9 +510,10 @@ export class RiderModel {
     const parts: THREE.Mesh[] = [], povParts: THREE.Mesh[] = [];
     this.root.traverse((o) => { if (o instanceof THREE.Mesh && !body.has(o)) parts.push(o); });
     for (const mitt of this.mitts) mitt.traverse((part) => { if (part instanceof THREE.Mesh) povParts.push(part); });
-    this.batch = new MeshBatch(this.root, parts, cloth);
+    // What is left is hard kit that only moves as whole pieces.
+    this.batch = new MeshBatch(this.root, parts, cloth, true);
     this.batch.mesh.receiveShadow = false;
-    this.povBatch = new MeshBatch(this.root, povParts, cloth);
+    this.povBatch = new MeshBatch(this.root, povParts, cloth, true);
     this.skin = skin;
     this.root.add(skin.object);
     this.setFirstPersonPartsOnly(this.firstPersonPartsOnly);

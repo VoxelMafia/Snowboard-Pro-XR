@@ -203,7 +203,7 @@ export function crewShadowMaterial(u: CrewUniforms): THREE.MeshDepthMaterial {
 }
 
 /** Vertices, all in the board's frame, gathered from the model's meshes. */
-interface Source { mesh: THREE.Mesh; slot: (v: number) => number; shade: ((v: number, out: THREE.Color) => void); weld: number }
+interface Source { mesh: THREE.Mesh; cloth?: boolean; slot: (v: number) => number; shade: ((v: number, out: THREE.Color) => void); weld: number }
 
 const pause = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
@@ -227,8 +227,8 @@ export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, cl
     const g = mesh.geometry, mat = mesh.material as THREE.MeshStandardMaterial, batch = mesh.userData['batch'] as MeshBatch | undefined;
     const colour = g.getAttribute('color') as THREE.BufferAttribute | undefined;
     const skin = rider.skinPanels;
-    if ((mesh as THREE.SkinnedMesh).isSkinnedMesh && skin) {
-      sources.push({ mesh, weld: clothWeld, slot: (v) => SLOTS.indexOf(PANEL_SLOTS[skin.panel[v]!]!), shade: (v, out) => { out.setScalar(skin.shade[v]!); } });
+    if (!batch && (mesh as THREE.SkinnedMesh).isSkinnedMesh && skin) {
+      sources.push({ mesh, cloth: true, weld: clothWeld, slot: (v) => SLOTS.indexOf(PANEL_SLOTS[skin.panel[v]!]!), shade: (v, out) => { out.setScalar(skin.shade[v]!); } });
     } else if (batch) {
       const slotOf = (v: number): number => { const s = PART_SLOTS[batch.materialAt(v).name]; return s ? SLOTS.indexOf(s) : OWN; };
       sources.push({
@@ -253,10 +253,11 @@ export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, cl
   const p = new THREE.Vector3(), n = new THREE.Vector3();
   for (const s of sources) {
     const g = s.mesh.geometry, pos = g.getAttribute('position'), nor = g.getAttribute('normal'), idx = g.index!;
+    const part = s.cloth ? undefined : g.getAttribute('skinIndex'); // hard parts lie each in its own frame: left and right glove never merge
     const seen = new Map<string | number, number>();
     // Where two colours of cloth meet, every vertex stays: the panels keep their crisp edges.
     const edge = new Set<number>();
-    if (s.weld > 0 && (s.mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+    if (s.weld > 0 && s.cloth) {
       for (let i = 0; i < idx.count; i += 3) {
         const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
         if (s.slot(a) !== s.slot(b) || s.slot(b) !== s.slot(c)) edge.add(a).add(b).add(c);
@@ -267,7 +268,7 @@ export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, cl
       if (s.weld > 0 && !edge.has(v)) {
         p.fromBufferAttribute(pos, v).divideScalar(s.weld).round();
         n.fromBufferAttribute(nor, v).multiplyScalar(1.4).round();
-        key = `${p.x},${p.y},${p.z},${n.x},${n.y},${n.z},${s.slot(v)}`;
+        key = `${p.x},${p.y},${p.z},${n.x},${n.y},${n.z},${s.slot(v)},${part ? part.getX(v) : 0}`;
       }
       let at = seen.get(key);
       if (at === undefined) { at = from.length; seen.set(key, at); from.push([s, v]); }
