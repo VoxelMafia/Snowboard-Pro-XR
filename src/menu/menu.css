@@ -9,6 +9,8 @@
 .menu h1 { margin: 0; font-size: clamp(36px, 5vw, 60px); line-height: 1; font-weight: 800; letter-spacing: -.03em; }
 .menu h2 { margin: 0; font-size: 24px; font-weight: 700; }
 .menu p { margin: 0; color: #dbe6f2; }
+.menu p.small { font-size: 13px; }
+.menu a.inline { display: inline; padding: 0; border: 0; background: none; text-decoration: underline; }
 .menu section { display: flex; flex-direction: column; gap: 12px; }
 .menu button, .menu input, .menu select { font: inherit; color: #fff; box-sizing: border-box; }
 .menu button, .menu a {

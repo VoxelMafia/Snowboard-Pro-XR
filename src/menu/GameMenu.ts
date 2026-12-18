@@ -1,4 +1,5 @@
 import './menu.css';
+import { STATIONS, STATION_HOME, stationAfter, stationIndex } from '../audio/Radio';
 import type { FlagStore } from '../flow/DreamPolicy';
 import { PAD, findPad } from '../input/GamepadInput';
 import { ROOM_SIZE, cleanName, type Room, type RoomProblem } from '../net/Room';
@@ -47,6 +48,9 @@ export class GameMenu {
   private readonly note = el('p');
   private readonly share = el('button', { className: 'main', textContent: 'Share invite' });
   private readonly copy = el('button', { textContent: 'Copy link' });
+  private readonly radio = el('button');
+  private readonly radioOn = el('input', { type: 'checkbox' });
+  private readonly station = el('select', {}, ...STATIONS.map((s) => el('option', { value: s.id, textContent: s.name })));
   /** Pad buttons down last frame: each press counts once, and one held while the menu opens not at all. */
   private readonly was = { up: true, down: true, left: true, right: true, a: true, b: true };
 
@@ -61,11 +65,14 @@ export class GameMenu {
     this.note.setAttribute('role', 'status');
     this.share.onclick = () => void this.invite(this.share);
     this.copy.onclick = () => void this.invite(this.copy);
+    this.radio.onclick = () => { settings.set('radio', !settings.now.radio); this.draw(); };
+    this.radioOn.onchange = () => { settings.set('radio', this.radioOn.checked); this.draw(); };
+    this.station.onchange = () => { settings.set('station', this.station.value); this.draw(); };
     this.outside = el('section', {}, button('Host a room', () => void room.create(), 'main'), el('div', { className: 'join' }, this.code, button('Join', () => this.join())));
     this.inside = el('section', {}, this.big, this.who, this.share, el('div', { className: 'row' }, this.copy, button('Leave room', () => room.leave())));
     const discord = el('a', { href: DISCORD, target: '_blank', rel: 'noopener', textContent: 'Join the Discord' });
     this.screens = {
-      main: el('section', {}, button('Play', () => this.play(), 'main'), this.friends, button('Settings', () => this.show('settings')), discord, vr),
+      main: el('section', {}, button('Play', () => this.play(), 'main'), this.friends, this.radio, button('Settings', () => this.show('settings')), discord, vr),
       friends: el('section', {}, el('h2', { textContent: 'Ride with friends' }), el('label', { className: 'field' }, 'Your name', this.name), this.outside, this.inside, this.note, back()),
       settings: el('section', {}, el('h2', { textContent: 'Settings' }), ...this.choices(), back()),
     };
@@ -114,6 +121,7 @@ export class GameMenu {
     const a = hit('a', b(PAD.A)), back = hit('b', b(PAD.B)), at = document.activeElement as HTMLElement | null;
     if (up || down) this.step(down ? 1 : -1);
     else if (at === this.code && (left || right || a || back)) this.spell(left, right, a);
+    else if ((left || right) && at === this.radio) { this.settings.set('station', stationAfter(this.settings.now.station, right ? 1 : -1)); this.draw(); }
     else if (left || right) nudge(at, right ? 1 : -1);
     else if (a) at?.click();
     else if (back) this.show();
@@ -172,6 +180,10 @@ export class GameMenu {
     this.note.textContent = room.problem ? PROBLEMS[room.problem] : room.state === 'busy' ? 'Connecting…'
       : room.state === 'in' ? 'While riding, J, Select on the pad or one raised hand in VR jumps to the next friend.' : '';
     this.note.hidden = !this.note.textContent;
+    const tuned = this.settings.now;
+    this.radio.textContent = tuned.radio ? `Radio: ${STATIONS[Math.max(0, stationIndex(tuned.station))]!.name}` : 'Radio: off';
+    this.radioOn.checked = tuned.radio;
+    this.station.value = tuned.station;
     // The button just pressed is gone (Host, Join, Leave): the keyboard and the pad go on from the first one.
     if (this.open && (document.activeElement as HTMLElement | null)?.offsetParent === null) this.stops().find((e) => e instanceof HTMLButtonElement)?.focus({ preventScroll: true });
   }
@@ -198,6 +210,8 @@ export class GameMenu {
     return [
       pick('Camera', 'view', [['first', 'Own eyes'], ['third', 'Behind the rider']]),
       range('Field of view', 'fov'), range('Mouse speed', 'mouse'), range('Sound', 'sound'), range('Pad rumble', 'rumble'),
+      el('label', {}, 'Synthwave radio', this.radioOn), el('label', {}, 'Station', this.station), range('Music', 'music'),
+      el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', className: 'inline', textContent: 'Nightride FM' }), '. Needs internet. While riding: N or D-pad right changes the station, B or D-pad up turns it on and off.'),
       tick('Jump by itself at lips and ledges', 'autoJump'), tick('Start with the dream run', 'dream'),
       pick('Graphics (from next visit)', 'graphics', [['auto', 'Automatic'], ['desktop', 'Full'], ['quest', 'Light']]),
     ];

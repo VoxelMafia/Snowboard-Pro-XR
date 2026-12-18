@@ -1,5 +1,6 @@
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
 import * as THREE from 'three';
+import { Radio, stationAfter } from './audio/Radio';
 import { SoundSystem } from './audio/SoundSystem';
 import { EventBus } from './core/EventBus';
 import { GameLoop } from './core/GameLoop';
@@ -119,6 +120,16 @@ const bus = new EventBus();
 const sound = new SoundSystem(bus);
 if (virtualDriverMode) sound.muted = true;
 sound.volume = settings.now.sound;
+// Synthwave radio: a live stream beside the game's own sound (off in tools). M mutes both.
+const radio = new Radio();
+const setRadio = (): void => { radio.volume = settings.now.music; radio.tune(settings.now.radio && !tooling, settings.now.station); };
+setRadio();
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  if (e.code === 'KeyM') radio.muted = sound.muted;
+  else if (e.code === 'KeyN') settings.set('station', stationAfter(settings.now.station, 1));
+  else if (e.code === 'KeyB') settings.set('radio', !settings.now.radio);
+});
 const physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, bus, features, features);
 const input = createInput();
 const desktop = new DesktopController();
@@ -293,7 +304,7 @@ const overlay = new ComfortOverlay(camera);
 addEventListener('keydown', (e) => { if (e.code === 'KeyV') comfort.settings.vignette = !comfort.settings.vignette; });
 
 // --- VR: session, body input, calibration, safety ------------------------------------------
-const xr = new XRMode(renderer, camera, rig.hud, quality, () => { sound.wake(); source = xr.input; beginSitting(); }, () => {
+const xr = new XRMode(renderer, camera, rig.hud, quality, () => { sound.wake(); radio.wake(); source = xr.input; beginSitting(); }, () => {
   source = flatSource;
   if (useMenu) { flow.begin(false); openMenu(); } else beginSitting();
 });
@@ -1017,6 +1028,9 @@ function renderFrame(alpha: number): void {
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
   padPlay.frame(dt, !xr.active && source === desktop);
   if (padPlay.takeView()) toggleView();
+  // D-pad: the radio dial (in the menu the D-pad moves between the buttons).
+  const dial = padPlay.takeRadio();
+  if (dial !== 0 && !menu.open) { if (dial === 2) settings.set('radio', !settings.now.radio); else settings.set('station', stationAfter(settings.now.station, dial)); }
   const jump = padPlay.takeFriend(), hail = xr.takeHail();
   if (jump || hail) jumpAsked = true;
   if (jumpAsked) jumpToFriend();
@@ -1071,6 +1085,7 @@ xr.diagInfo = () => [
 telemetry.watch('vignette', () => Math.round(comfort.vignette * 100) / 100);
 telemetry.watch('air', () => (physics.state.rail ? 'rail' : physics.state.grounded ? 'ground' : 'air'));
 telemetry.watch('audio', () => sound.state);
+telemetry.watch('radio', () => radio.state);
 
 applyView();
 // The menu stands over the summit, where the rider waits; Play begins the visit.
@@ -1241,6 +1256,7 @@ function openMenu(): void {
 }
 menu.onPlay = () => {
   sound.wake();
+  radio.wake();
   view = playView;
   applyView();
   // The visit's first Play, where the dream run may come first. After that the menu only covers a ride going on.
@@ -1252,6 +1268,7 @@ menu.onPlay = () => {
 settings.onChange = (what) => {
   if (what === 'view') playView = settings.now.view;
   else if (what === 'sound') sound.volume = settings.now.sound;
+  else if (what === 'radio' || what === 'station' || what === 'music') setRadio();
   else if (what === 'fov' && !params.has('fov')) firstPersonFov = settings.now.fov;
   else if (what === 'autoJump') setAutoPop();
   else if (what === 'rumble' && !params.has('rumble')) padPlay.gain = settings.now.rumble;

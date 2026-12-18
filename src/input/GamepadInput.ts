@@ -358,6 +358,8 @@ export class GamepadPlay {
   private viewWas = false;
   private friendWas = false;
   private friendHit = false;
+  private dialWas = 0;
+  private dialHit = 0;
   private aWas = false;
   private aFresh = false;
   private viewHit = false;
@@ -392,6 +394,8 @@ export class GamepadPlay {
   takeView(): boolean { const h = this.viewHit; this.viewHit = false; return h; }
   /** True once: View (Select) was pressed since the last call. */
   takeFriend(): boolean { const h = this.friendHit; this.friendHit = false; return h; }
+  /** Once per press of the D-pad: 1 = next radio station (right), -1 = the one before (left), 2 = radio on / off (up), else 0. */
+  takeRadio(): number { const h = this.dialHit; this.dialHit = 0; return h; }
   /** True once: the player picked the pad up for the first time. */
   takeFirstUse(): boolean { const h = this.firstUse; this.firstUse = false; return h; }
 
@@ -399,7 +403,7 @@ export class GamepadPlay {
   frame(dt: number, enabled = true): void {
     const pad = enabled ? findPad() : null;
     this.restart = this.up = this.skip = this.pressed = false;
-    if (!pad) { this.buttonsWas = 0; this.viewWas = this.friendWas = false; this.pulseLeft = 0; return; }
+    if (!pad) { this.buttonsWas = 0; this.viewWas = this.friendWas = false; this.dialWas = 0; this.pulseLeft = 0; return; }
     const down = (i: number): boolean => pad.buttons[i]?.pressed ?? false;
     let buttons = 0;
     for (let i = 0; i < pad.buttons.length; i++) if (i !== PAD.MENU && down(i)) buttons |= 1 << i;
@@ -414,6 +418,9 @@ export class GamepadPlay {
     const friend = down(PAD.VIEW);
     if (friend && !this.friendWas) this.friendHit = true;
     this.friendWas = friend;
+    const dial = down(15) ? 1 : down(14) ? -1 : down(12) ? 2 : 0;
+    if (dial !== 0 && this.dialWas === 0) this.dialHit = dial;
+    this.dialWas = dial;
     this.up = a && this.aFresh;
     this.skip = down(PAD.B);
     const y = down(PAD.Y);
