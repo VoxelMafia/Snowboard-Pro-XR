@@ -51,9 +51,13 @@ export const PAD = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8
 const DEG = Math.PI / 180;
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
-/** The first usable pad the browser reports (standard mapping preferred), or null. */
+let standIn: PadLike | null = null;
+/** A pad drawn on a touch screen (TouchControls): used when no real pad is connected. */
+export function setStandInPad(pad: PadLike | null): void { standIn = pad; }
+
+/** The first usable pad the browser reports (standard mapping preferred), else the touch screen's stand-in, or null. */
 export function findPad(): PadLike | null {
-  if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
+  if (typeof navigator === 'undefined' || !navigator.getGamepads) return standIn;
   const pads = navigator.getGamepads();
   let other: PadLike | null = null;
   for (let i = 0; i < pads.length; i++) {
@@ -63,7 +67,7 @@ export function findPad(): PadLike | null {
     // Headset controllers are not a game pad: body steering owns those.
     if (!other && p.mapping !== 'xr-standard' && p.axes.length >= 4 && p.buttons.length >= 10) other = p as unknown as PadLike;
   }
-  return other;
+  return other ?? standIn;
 }
 
 /** Which of the eight even directions a stick points in, folded to a quarter: 0 sideways, 1 diagonal, 2 up or down. */

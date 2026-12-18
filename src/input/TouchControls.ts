@@ -1,0 +1,255 @@
+import './touch.css';
+import { PAD, setStandInPad, type PadLike } from './GamepadInput';
+
+/**
+ * Touch controls for phones and tablets. They are a pad drawn on the glass: two thumb sticks and a
+ * few buttons that fill in the very same sticks and buttons an Xbox pad reports, so the phone rides
+ * the same mapping, physics, tricks, menu and start as the pad on the desktop (see GamepadInput.ts).
+ *
+ *   Left half      the left stick, under the thumb wherever it lands: steer; in the air spin and flip
+ *   Right half     the right stick: grabs in the air, butters on the snow
+ *   JUMP           hold = crouch, let go = jump (A). At the start it drops in; after a fall it gets up
+ *   BRAKE          the heel-side speed check (LT)          GRAB   an Indy without the stick (X)
+ *   Top right      menu, view, next friend (in a room)     Top left   hold for a new run
+ *
+ * Nothing here allocates while riding: the pad object, its buttons and the styles are made once.
+ */
+
+const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+/** A phone or a tablet: a touch screen as the main pointer, not a headset and not a console. */
+export function isTouchDevice(): boolean {
+  if (typeof navigator === 'undefined' || typeof matchMedia === 'undefined') return false;
+  if (/OculusBrowser|Quest|Xbox|PlayStation/i.test(ua)) return false;
+  return (navigator.maxTouchPoints ?? 0) > 0 && matchMedia('(pointer: coarse)').matches;
+}
+/** ?touch=1 shows the controls anywhere, ?touch=0 never. */
+export function wantsTouch(params: URLSearchParams): boolean {
+  return params.has('touch') ? params.get('touch') !== '0' : isTouchDevice();
+}
+
+const TRAVEL = 52; // px from the centre of a stick to its rim
+const HOLD_AGAIN = 0.5; // s the new-run button is held before it counts
+interface Key { readonly el: HTMLElement; readonly index: number; readonly reach: number; x: number; y: number; id: number }
+interface Stick { readonly ring: HTMLElement; readonly knob: HTMLElement; readonly axis: number; id: number; cx: number; cy: number; x: number; y: number; homeX: number; homeY: number; drawn: number }
+interface TypedMove { readonly x: { value: number }; readonly y: { value: number }; readonly value: unknown }
+type StyleMap = { set(name: string, value: unknown): void };
+
+export class TouchControls {
+  /** The pad the glass stands in for. */
+  readonly pad: PadLike & { readonly axes: Float32Array; readonly buttons: { pressed: boolean; value: number }[] };
+  /** The menu button was tapped. */
+  onMenu: (() => void) | null = null;
+  /** A finger came down anywhere on the controls (up from a fall, wake the sound). */
+  onTouch: (() => void) | null = null;
+  private readonly root = document.createElement('div');
+  private readonly keys: Key[] = [];
+  private readonly sticks: Stick[] = [];
+  private readonly friend: HTMLElement;
+  private readonly moves: (TypedMove | null)[] = [];
+  private againId = -1;
+  private againTime = 0;
+  private againEl: HTMLElement;
+  private shown = false;
+  private inRoom = false;
+  /** Buttons let go again on the next frame (a tap must be seen by one frame at least). */
+  private tapped = 0;
+  private taps = 0;
+
+  constructor() {
+    const buttons: { pressed: boolean; value: number }[] = [];
+    for (let i = 0; i < 17; i++) buttons.push({ pressed: false, value: 0 });
+    const shake = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+    this.pad = {
+      axes: new Float32Array(4), buttons, mapping: 'standard', connected: true,
+      // A phone's own buzz for the real thumps (landings, falls, rocks); the faint carve grain is left out.
+      vibrationActuator: shake ? { playEffect: (_type, p) => { if (p.strongMagnitude >= 0.2) navigator.vibrate(Math.round(12 + 40 * p.strongMagnitude)); return undefined; } } : null,
+    };
+    const root = this.root;
+    root.className = 'touchpad';
+    root.hidden = true;
+    const add = (cls: string, text = ''): HTMLElement => { const e = document.createElement('div'); e.className = cls; e.textContent = text; root.appendChild(e); return e; };
+    for (let i = 0; i < 2; i++) {
+      this.sticks.push({ ring: add('ring'), knob: add('knob'), axis: i * 2, id: -1, cx: 0, cy: 0, x: 0, y: 0, homeX: 0, homeY: 0, drawn: -1 });
+    }
+    const key = (cls: string, text: string, index: number, reach: number): HTMLElement => { const el = add(`key ${cls}`, text); this.keys.push({ el, index, reach, x: 0, y: 0, id: -1 }); return el; };
+    key('jump', 'JUMP', PAD.A, 62);
+    key('brake', 'BRAKE', PAD.LT, 46);
+    key('grab', 'GRAB', PAD.X, 46);
+    key('small menu-key', '\u2261', -1, 30);
+    key('small view-key', '\u25C9', PAD.Y, 30);
+    this.friend = key('small friend-key', '\u21E5', PAD.VIEW, 30);
+    this.friend.hidden = true;
+    this.againEl = key('small again-key', '\u21BA', -2, 30);
+    const turn = document.createElement('div');
+    turn.className = 'turn-phone';
+    turn.innerHTML = '<span>\u{1F4F1}</span>Turn your phone sideways to ride';
+    document.documentElement.classList.add('touch');
+    document.body.append(root, turn);
+
+    // Moving the sticks without making strings: the typed style values are made once and only their numbers change.
+    const css = (globalThis as unknown as { CSS?: { px?: (n: number) => { value: number } } }).CSS;
+    const T = globalThis as unknown as { CSSTranslate?: new (x: unknown, y: unknown) => unknown; CSSTransformValue?: new (parts: unknown[]) => unknown };
+    for (let i = 0; i < 4; i++) {
+      const el = i < 2 ? this.sticks[i]!.ring : this.sticks[i - 2]!.knob;
+      if (css?.px && T.CSSTranslate && T.CSSTransformValue && 'attributeStyleMap' in el) {
+        const x = css.px(0), y = css.px(0);
+        this.moves.push({ x, y, value: new T.CSSTransformValue([new T.CSSTranslate(x, y)]) });
+      } else this.moves.push(null);
+    }
+
+    root.addEventListener('pointerdown', this.down);
+    root.addEventListener('pointermove', this.move);
+    root.addEventListener('pointerup', this.up);
+    root.addEventListener('pointercancel', this.up);
+    root.addEventListener('contextmenu', (e) => e.preventDefault());
+    addEventListener('resize', this.measure);
+    addEventListener('blur', this.letGo);
+    document.addEventListener('visibilitychange', this.letGo);
+    setStandInPad(this.pad);
+  }
+
+  /** Where the buttons are on the glass (only when the screen changes). */
+  private readonly measure = (): void => {
+    for (let i = 0; i < this.keys.length; i++) {
+      const k = this.keys[i]!, r = k.el.getBoundingClientRect();
+      k.x = r.left + r.width / 2;
+      k.y = r.top + r.height / 2;
+    }
+    const w = innerWidth, h = innerHeight;
+    this.sticks[0]!.homeX = Math.max(110, w * 0.15); this.sticks[0]!.homeY = h - Math.min(120, h * 0.34);
+    this.sticks[1]!.homeX = w - Math.max(250, w * 0.3); this.sticks[1]!.homeY = h - Math.min(190, h * 0.56);
+    for (let i = 0; i < 2; i++) this.sticks[i]!.drawn = -1;
+  };
+
+  private readonly down = (e: PointerEvent): void => {
+    e.preventDefault();
+    this.onTouch?.();
+    const x = e.clientX, y = e.clientY;
+    // A button under the finger first (the nearest one within reach), else the stick of that half.
+    let best: Key | null = null, bestD = 1e9;
+    for (let i = 0; i < this.keys.length; i++) {
+      const k = this.keys[i]!;
+      if (k.el.hidden) continue;
+      const d = Math.hypot(x - k.x, y - k.y) - k.reach;
+      if (d < 0 && d < bestD) { best = k; bestD = d; }
+    }
+    if (best) {
+      if (best.id !== -1) return;
+      best.id = e.pointerId;
+      best.el.classList.add('on');
+      if (best.index === -1) this.onMenu?.();
+      else if (best.index === -2) { this.againId = e.pointerId; this.againTime = 0; }
+      else this.press(best.index, true);
+      return;
+    }
+    const s = this.sticks[x < innerWidth / 2 ? 0 : 1]!;
+    if (s.id !== -1) return;
+    s.id = e.pointerId;
+    s.cx = x; s.cy = y; s.x = s.y = 0;
+    s.drawn = -1;
+    try { this.root.setPointerCapture(e.pointerId); } catch { /* the finger is already gone */ }
+  };
+
+  private readonly move = (e: PointerEvent): void => {
+    for (let i = 0; i < 2; i++) {
+      const s = this.sticks[i]!;
+      if (s.id !== e.pointerId) continue;
+      let dx = e.clientX - s.cx, dy = e.clientY - s.cy;
+      const m = Math.hypot(dx, dy);
+      if (m > TRAVEL) {
+        // Past the rim the stick comes along under the thumb, so it never runs away from it.
+        const over = (m - TRAVEL) / m;
+        s.cx += dx * over; s.cy += dy * over;
+        dx -= dx * over; dy -= dy * over;
+      }
+      s.x = dx / TRAVEL; s.y = dy / TRAVEL;
+      s.drawn = -1;
+      return;
+    }
+  };
+
+  private readonly up = (e: PointerEvent): void => {
+    const id = e.pointerId;
+    for (let i = 0; i < 2; i++) {
+      const s = this.sticks[i]!;
+      if (s.id === id) { s.id = -1; s.x = s.y = 0; s.drawn = -1; }
+    }
+    for (let i = 0; i < this.keys.length; i++) {
+      const k = this.keys[i]!;
+      if (k.id !== id) continue;
+      k.id = -1;
+      k.el.classList.remove('on');
+      if (k.index === -2) this.againId = -1;
+      // A tap shorter than a frame still has to be seen once: it is let go on the next frame instead.
+      else if (k.index >= 0) this.tapped |= 1 << k.index;
+    }
+  };
+
+  private press(index: number, on: boolean): void {
+    const b = this.pad.buttons[index]!;
+    b.pressed = on;
+    b.value = on ? 1 : 0;
+    if (on) { this.taps &= ~(1 << index); this.tapped &= ~(1 << index); }
+  }
+
+  /** Every finger off (the menu came up, the page lost the screen). */
+  private readonly letGo = (): void => {
+    for (let i = 0; i < 2; i++) { const s = this.sticks[i]!; s.id = -1; s.x = s.y = 0; s.drawn = -1; }
+    for (let i = 0; i < this.keys.length; i++) { const k = this.keys[i]!; if (k.id !== -1) { k.id = -1; k.el.classList.remove('on'); } }
+    for (let i = 0; i < this.pad.buttons.length; i++) this.press(i, false);
+    this.pad.axes.fill(0);
+    this.againId = -1;
+    this.tapped = this.taps = 0;
+  };
+
+  /** Full screen and sideways, where the phone allows it. Call from a tap (Play). */
+  goFull(): void {
+    const root = document.documentElement;
+    const lock = (): void => { try { void (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => undefined); } catch { /* not on this phone */ } };
+    try {
+      if (!document.fullscreenElement && root.requestFullscreen) void root.requestFullscreen({ navigationUI: 'hide' }).then(lock, () => undefined);
+      else lock();
+    } catch { /* an iPhone has no full screen for pages */ }
+  }
+
+  /** Once per rendered frame. `show` false hides the controls (menu up, headset on) and lets every finger go. */
+  frame(dt: number, show: boolean, inRoom: boolean): void {
+    if (show !== this.shown) {
+      this.shown = show;
+      this.root.hidden = !show;
+      if (show) this.measure(); else this.letGo();
+    }
+    if (!show) return;
+    if (inRoom !== this.inRoom) { this.inRoom = inRoom; this.friend.hidden = !inRoom; this.measure(); }
+    // Taps let go since the last frame: seen pressed for this one frame, released on the next.
+    const b = this.pad.buttons;
+    for (let i = 0; i < b.length; i++) {
+      const bit = 1 << i;
+      if (this.taps & bit) { this.taps &= ~bit; if (b[i]!.pressed) { b[i]!.pressed = false; b[i]!.value = 0; } }
+      if (this.tapped & bit) { this.tapped &= ~bit; this.taps |= bit; }
+    }
+    // A new run takes a held button: a stray thumb must not end a good run.
+    let again = false;
+    if (this.againId !== -1) { this.againTime += dt; again = this.againTime >= HOLD_AGAIN; }
+    b[PAD.MENU]!.pressed = again;
+    b[PAD.MENU]!.value = again ? 1 : 0;
+
+    const axes = this.pad.axes;
+    for (let i = 0; i < 2; i++) {
+      const s = this.sticks[i]!;
+      axes[s.axis] = s.x; axes[s.axis + 1] = s.y;
+      if (s.drawn === 1) continue;
+      s.drawn = 1;
+      const held = s.id !== -1, cx = held ? s.cx : s.homeX, cy = held ? s.cy : s.homeY;
+      this.place(s.ring, this.moves[i]!, cx, cy);
+      this.place(s.knob, this.moves[i + 2]!, cx + s.x * TRAVEL, cy + s.y * TRAVEL);
+      s.ring.classList.toggle('on', held);
+      s.knob.classList.toggle('on', held);
+    }
+  }
+
+  private place(el: HTMLElement, m: TypedMove | null, x: number, y: number): void {
+    if (m) { m.x.value = x; m.y.value = y; (el as unknown as { attributeStyleMap: StyleMap }).attributeStyleMap.set('transform', m.value); }
+    else el.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
+  }
+}

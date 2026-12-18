@@ -47,6 +47,9 @@ export const QUEST: QualityProfile = {
   maxTriangles: 200_000, maxDrawCalls: 90, frameRates: [90, 72], foveation: 1, framebufferScale: 1,
 };
 
+/** Phones and tablets: the light profile, a little sharper (their screens are small and dense). */
+export const PHONE: QualityProfile = { ...QUEST, pixelRatioCap: 1.5 };
+
 export function pickQuality(param: string | null, isXR: boolean): QualityProfile {
   if (param === 'quest') return QUEST;
   if (param === 'desktop') return DESKTOP;
@@ -55,7 +58,10 @@ export function pickQuality(param: string | null, isXR: boolean): QualityProfile
   // A console's browser runs beside the system with a reduced graphics budget and little memory:
   // it gets the light profile too (no HDR bloom chain, smaller shadow map, fewer trees).
   if (/Xbox|PlayStation/i.test(ua)) return QUEST;
-  return isXR && /OculusBrowser|Quest/i.test(ua) ? QUEST : DESKTOP;
+  if (isXR && /OculusBrowser|Quest/i.test(ua)) return QUEST;
+  const touch = typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 1;
+  if (/Android|iPhone|iPad|iPod/i.test(ua) || (touch && /Macintosh/i.test(ua))) return PHONE;
+  return DESKTOP;
 }
 
 /** Triangles one terrain ring draws (terrain only, one pass). */

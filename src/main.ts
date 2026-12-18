@@ -9,6 +9,7 @@ import { Autopilot } from './input/Autopilot';
 import { AutoPop } from './input/AutoPop';
 import { DesktopController } from './input/DesktopController';
 import { GamepadPlay } from './input/GamepadInput';
+import { TouchControls, wantsTouch } from './input/TouchControls';
 import { VirtualTestDriver } from './input/VirtualTestDriver';
 import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
@@ -133,6 +134,8 @@ addEventListener('keydown', (e) => {
 const physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, bus, features, features);
 const input = createInput();
 const desktop = new DesktopController();
+/** Phones and tablets: a pad drawn on the glass, read as the pad (?touch=1 shows it anywhere). */
+const touch = !tooling && wantsTouch(params) ? new TouchControls() : null;
 const virtualDriver = virtualDriverMode ? new VirtualTestDriver(physics, spline, features, bus, terrain) : null;
 const flatSource: InputSource = virtualDriver ?? (autopilotMode ? new Autopilot(physics, spline, features) : desktop);
 let source: InputSource = flatSource;
@@ -1026,6 +1029,7 @@ function renderFrame(alpha: number): void {
   updateRescue(dt);
   xr.holdResult = carSave.card.visible;
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
+  touch?.frame(dt, !menu.open && !xr.active && source === desktop, room.state === 'in');
   padPlay.frame(dt, !xr.active && source === desktop);
   if (padPlay.takeView()) toggleView();
   // D-pad: the radio dial (in the menu the D-pad moves between the buttons).
@@ -1155,6 +1159,10 @@ function getUpKey(e: KeyboardEvent): void {
 }
 addEventListener('keydown', getUpKey);
 canvas.addEventListener('mousedown', () => flow.askUp());
+if (touch) {
+  touch.onTouch = () => flow.askUp();
+  touch.onMenu = () => { if (flow.state === 'dream' && dreamPolicy.canSkip) flow.skip(); else callMenu(); };
+}
 addEventListener('keydown', (e) => { if (e.code === 'KeyJ' && !e.repeat) jumpAsked = true; });
 
 /** Tell the friends where the board is (as drawn, before anything only this view adds) and draw them. */
@@ -1255,6 +1263,7 @@ function openMenu(): void {
   menu.show(room.state === 'in' ? 'friends' : 'main');
 }
 menu.onPlay = () => {
+  touch?.goFull();
   sound.wake();
   radio.wake();
   view = playView;
