@@ -80,8 +80,10 @@ function sector(x: number, y: number): 0 | 1 | 2 {
 export interface PadTuning {
   /** Radial stick dead zone. */
   deadzone: number;
-  /** Steering response curve exponent (1 = linear; higher = finer control round the centre). */
+  /** Steering response curve exponent for the share that is not `even` (higher = more of it kept for the rim). */
   curve: number;
+  /** Share of the steering that follows the stick evenly, 0..1 (0 = all on the curve: nothing happens near the centre). */
+  even: number;
   /** How fast the edge follows the stick, per second (the board's own edge rate adds the weight). */
   edgeRate: number;
   /** Seconds of crouch for a full-power pop. */
@@ -108,7 +110,7 @@ export interface PadTuning {
   butterAt: number;
 }
 export const DEFAULT_PAD: PadTuning = {
-  deadzone: 0.16, curve: 1.8, edgeRate: 8, chargeTime: 0.4, windTime: 0.4, corkSpin: 0.8, brakeAngle: 45 * DEG, airEdge: 0.3, autoSpot: 0.7,
+  deadzone: 0.16, curve: 3, even: 0.5, edgeRate: 8, chargeTime: 0.4, windTime: 0.4, corkSpin: 0.8, brakeAngle: 45 * DEG, airEdge: 0.3, autoSpot: 0.7,
   maxEdge: 0.85, smooth: 0.03, press: 0.4, steer: 0.3, butterAt: 0.35,
 };
 
@@ -229,7 +231,10 @@ export class GamepadRider {
     const swing = sector(gx, gy) < 2 ? gx : 0;
 
     // Carve. The curve gives fine control round the centre and the full edge at the rim.
-    let edgeT = Math.sign(lx) * Math.pow(Math.abs(lx), t.curve) * t.maxEdge * this.toeSign * this.lead;
+    // Half of it follows the stick evenly, so a small push is already a small correction and the same push is always
+    // the same turn; the rest comes in toward the rim, where the deep carves are.
+    const ax = Math.abs(lx);
+    let edgeT = Math.sign(lx) * (t.even * ax + (1 - t.even) * Math.pow(ax, t.curve)) * t.maxEdge * this.toeSign * this.lead;
     let faT = ly;
     let pivot = 0;
     let spot = 0;

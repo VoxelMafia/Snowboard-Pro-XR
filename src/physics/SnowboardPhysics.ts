@@ -264,8 +264,9 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   leanGlide: 0.35,
   // Auto carve: a light lean already sets a real edge, so linked carves need little input.
   carveAssist: 0.3,
-  // The board rolls over like a rider leaning in: it eases onto the edge and settles there.
-  edgeEase: 11,
+  // The board rolls over like a rider leaning in: it eases onto the edge and settles there
+  // (in about a third of a second; at 11 it took 0.4 s and a correction always came late).
+  edgeEase: 14,
   // Left alone the nose comes back onto the line of travel, so a turn never ends in a sideways scrub.
   noseFollow: 7,
   // Glued to the snow: rollers and ripples are ridden, only a real drop, a kicker or a pop is an air.

@@ -182,6 +182,31 @@ describe('xbox pad', () => {
     expect(held.bails).toEqual([]);
   });
 
+  it('a small push is a small turn, twice the push about twice the turn, and the board is on its edge in a third of a second', () => {
+    const turn = (x: number) => {
+      const r = rig(14);
+      r.physics.reset(0, 0, 0, -1, 16);
+      r.step(1);
+      const yaw = () => Math.atan2(-r.physics.state.velocity.x, -r.physics.state.velocity.z);
+      let t90 = NaN, t = 0;
+      r.axes[0] = x;
+      r.step(1, () => { t += DT; if (Number.isNaN(t90) && Math.abs(r.physics.state.edgeAngle) > 0.9 * Math.abs(final(x))) t90 = t; });
+      const a = yaw();
+      r.step(0.5);
+      return { rate: Math.abs(yaw() - a) / 0.5, t90 };
+    };
+    const final = (x: number): number => { const r = rig(14); r.physics.reset(0, 0, 0, -1, 16); r.step(1); r.axes[0] = x; r.step(1.5); return r.physics.state.edgeAngle; };
+    const third = turn(0.3), mid = turn(0.6), full = turn(1);
+    console.info(`pad carve: stick 0.3 ${(third.rate / DEG).toFixed(0)} deg/s, 0.6 ${(mid.rate / DEG).toFixed(0)}, 1.0 ${(full.rate / DEG).toFixed(0)}; on the edge in ${full.t90.toFixed(2)} s`);
+    // The first third of the stick used to give a sixth of what the middle gives: nothing to correct a line with.
+    expect(third.rate / mid.rate).toBeGreaterThan(0.33);
+    expect(third.rate / mid.rate).toBeLessThan(0.6);
+    expect(mid.rate / full.rate).toBeGreaterThan(0.4);
+    expect(full.t90).toBeLessThan(0.36);
+    // No sharper at the rim than it was.
+    expect(full.rate).toBeLessThan(50 * DEG);
+  });
+
   it('a straight air stays straight: steering through the take-off does not twist or flip the board', () => {
     const r = rig(10);
     r.physics.reset(0, 0, 0, -1, 10);
