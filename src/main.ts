@@ -222,8 +222,8 @@ addEventListener('pagehide', keepBest);
 document.addEventListener('visibilitychange', () => { if (document.hidden) keepBest(); });
 const resort = new ResortProps({}, quality.name === 'desktop');
 scene.add(resort.group);
-const spray = new SnowSpray(scene, quality.name === 'desktop' ? 3200 : 700);
 const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : phone ? 900 : 2400);
+const spray = new SnowSpray(scene, quality.name === 'desktop' ? 5000 : 700);
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
 const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
 let pendingLand = 0;
@@ -967,7 +967,7 @@ function renderFrame(alpha: number): void {
     side.crossVectors(s.forward, gs.normal).normalize();
     spray.plow(renderPos, travel, side, physics.crash.slideSpeed * 1.5, 0.8, dt);
     if (physics.crash.time < 0.1) {
-      spray.land(renderPos, 2 + physics.crash.speed * 0.5);
+      spray.land(renderPos, 2 + physics.crash.speed * 0.5, POWDER[gs.surface] ?? 0);
       trailMap.crater(renderPos.x, renderPos.z, 0.8, 0.9);
     }
   } else if (s.grounded && !runOver) {
@@ -990,7 +990,7 @@ function renderFrame(alpha: number): void {
       spray.bow(trailP, s.forward, side, speed, deep * Math.min(1, plane / 0.1), dt);
     }
     if (pendingLand > 0) {
-      spray.land(renderPos, pendingLand);
+      spray.land(renderPos, pendingLand, deep > 0.3 ? deep : 0);
       // A landing punches a bowl into loose snow, wider and deeper the harder it hits.
       if (deep > 0.3) trailMap.crater(renderPos.x, renderPos.z, 0.5 + Math.min(0.5, pendingLand * 0.05), Math.min(1, 0.4 + pendingLand * 0.06));
     }
@@ -1201,7 +1201,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, s
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { room, competition, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
