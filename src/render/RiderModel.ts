@@ -672,6 +672,8 @@ export class RiderModel {
     this.idleS += (idleT - this.idleS) * Math.min(1, dt * 3);
     const idle = this.idleS, drag = Math.abs(this.dragS), dragSide = Math.sign(this.dragS), press = this.pressS, railW = this.railS, slide = this.slideS, hold = this.holdBlend;
     const lead = Math.max(-1, Math.min(1, this.spinS / 6)) * air; // shoulders and eyes lead the spin
+    // A real spin is pulled in tight: arms wrapped to the body, knees up. Spread wide it turns like a statue on a turntable.
+    const spinF = smooth01((Math.abs(this.spinS) - 2) / 4) * air * (1 - g) * (1 - crash), spinD = Math.sign(this.spinS);
     const flipping = smooth01((Math.abs(this.flipRate) - 1) / 2) * air;
     const tuck = flipping * smooth01((sm.compression - 0.2) / 0.5); // knees to chest
     const layout = flipping - tuck; // stretched out, arms wide
@@ -705,7 +707,7 @@ export class RiderModel {
     // Legs loaded for a pop, or soaking up a landing: folded over the knees, hands low in front.
     const load = Math.max(sm.compression, this.landC) * ground * (1 - idle) * (1 - crash);
     const powder = this.sinkS * moving;
-    const crouch = clamp01(0.14 - idle * 0.02 + heelC * 0.2 + toeC * 0.3 + air * 0.08 - pop * 0.4 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.3 + hold * 0.22
+    const crouch = clamp01(0.14 - idle * 0.02 + heelC * 0.2 + toeC * 0.3 + air * 0.08 + spinF * 0.2 - pop * 0.4 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.3 + hold * 0.22
       + this.kickC * 0.5 + this.landC * 0.75 + drag * 0.1 + Math.abs(press) * 0.2 + railW * 0.3
       - layout * 0.4);
     const hipY = ANKLE_Y + (THIGH + SHIN) * (0.96 - crouch * 0.5);
@@ -770,7 +772,7 @@ export class RiderModel {
     // The head is the quietest part: the eyes hold the line while the board comes round under them.
     this.headLag = Math.max(-0.8, Math.min(0.8, (this.headLag + dYaw * ground * (1 - crash)) * Math.exp(-sdt * 3)));
     const lag = this.yawLag * (1 - g) * (1 - railW);
-    const pelvisYaw = 0.3 - sm.windup * 0.25 - shifty * 0.35 - steer * 0.1 - lag * 0.35;
+    const pelvisYaw = 0.3 - sm.windup * 0.25 - shifty * 0.35 - steer * 0.1 - lag * 0.35 + lead * 0.2; // the turn runs up the body: hips, then chest, then head
     this.e.set(sm.edge * 0.2, pelvisYaw, -0.06 - crouch * 0.2, 'YXZ');
     this.pelvisQ.setFromEuler(this.e);
     if (rag) this.pelvisQ.slerp(rag.pelvisQ, crash);
@@ -842,13 +844,13 @@ export class RiderModel {
     // reach back, so they lean less and twist the reaching shoulder toward the spot).
     let lean = 0.08 + tip * 0.7 + crouch * 0.32 * (1 - g) + load * 0.35 + g * style.lean
       - layout * 0.45 + tuck * 0.3 - hold * 0.08 + drag * dragSide * 0.3 + breathe * 0.02;
-    let chestYaw = pelvisYaw + lag * 0.35 - steer * 0.14 - sm.windup * 0.75 * (1 - g * 0.6) + g * style.yaw + lead * 0.55 - shifty * 0.4;
+    let chestYaw = pelvisYaw + lag * 0.35 - steer * 0.14 - sm.windup * 0.75 * (1 - g * 0.6) + g * style.yaw + lead * 0.45 - shifty * 0.4;
     // Boardslide: square to the rail when the toe side leads; twist to look back over the shoulder when blind.
     chestYaw += ((slide > 0 ? 0 : 0.9) - chestYaw) * Math.abs(slide) * railW;
     const roll = sm.edge * 0.3 * (1 - heelC * 0.65) + // heelside the shoulders stay level, toeside the back one drops toward the snow
        rock * 0.25 + g * style.roll - press * 0.3
       + cork * Math.sign(this.spinS) * 0.45 + this.railLeanS * railW * slide * 0.8;
-    lean += angulate;
+    lean += angulate + spinF * 0.14;
     if (crash > 0.001) lean += ((toeFall ? 1.2 : -0.7) - lean) * crash;
     spring3(this.chX, this.chV, roll + tumbleR * 0.6 * crash, chestYaw + tumbleR * 0.5 * crash, -lean - w * 0.1, 11, 0.9, sdt, snap);
     this.e.set(this.chX[0]!, this.chX[1]! - lag * 0.8, this.chX[2]!, 'YXZ'); // past the spring: the lag is already the body's own weight
@@ -993,6 +995,12 @@ export class RiderModel {
         this.hand.addScaledVector(this.up, w * (0.45 + 0.15 * Math.sin(ph)));
         this.hand.addScaledVector(this.side, sgn * w * 0.18);
         this.hand.addScaledVector(this.front, w * 0.15 * Math.cos(ph));
+      }
+      if (spinF > 0.01) {
+        // The arm swinging forward wraps across the chest, the other tucks in behind the hip.
+        const across = sgn * spinD > 0;
+        this.foot.copy(this.hip).addScaledVector(this.up, across ? 0.3 : 0.1).addScaledVector(this.front, across ? 0.27 : -0.17).addScaledVector(this.side, sgn * (across ? 0.03 : 0.2));
+        this.hand.lerp(this.foot, spinF * 0.8);
       }
       if (tuck > 0.01) this.hand.lerp(this.foot.copy(this.knees[i]!).addScaledVector(this.front, 0.1), tuck * 0.85);
       if (drag > 0.01) {
