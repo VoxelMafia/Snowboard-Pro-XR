@@ -52,6 +52,9 @@ export function pickQuality(param: string | null, isXR: boolean): QualityProfile
   if (param === 'desktop') return DESKTOP;
   // Standalone headsets report themselves as mobile Android browsers.
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  // A console's browser runs beside the system with a reduced graphics budget and little memory:
+  // it gets the light profile too (no HDR bloom chain, smaller shadow map, fewer trees).
+  if (/Xbox|PlayStation/i.test(ua)) return QUEST;
   return isXR && /OculusBrowser|Quest/i.test(ua) ? QUEST : DESKTOP;
 }
 

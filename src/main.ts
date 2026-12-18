@@ -1,3 +1,4 @@
+import './core/ConsoleBoot';
 import * as THREE from 'three';
 import { SoundSystem } from './audio/SoundSystem';
 import { EventBus } from './core/EventBus';
