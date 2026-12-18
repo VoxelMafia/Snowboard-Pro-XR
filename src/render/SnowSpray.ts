@@ -36,12 +36,16 @@ export class SnowSpray {
   private readonly grain: number;
   private readonly near = new THREE.Vector2(0.3, 1.0);
   private readonly subject = new THREE.Vector3();
+  /** Pixels a puff one metre wide covers one metre away, for a square view (see onBeforeRender). */
+  private readonly px = { value: 300 };
+  private readonly viewport = new THREE.Vector4();
 
   constructor(scene: THREE.Scene, private readonly cap: number) {
     this.rate = cap < 1000 ? 0.4 : 1.5;
     this.clouds = cap < 1000 ? 64 : 360;
     this.ring = cap - this.clouds;
     this.grain = cap < 1000 ? 1.5 : 1;
+    const light = cap < 1000;
     this.start = new Float32Array(cap * 4);
     for (let i = 0; i < cap; i++) this.start[i * 4 + 3] = -1e3; // melted long ago
     this.thrown = new Float32Array(cap * 4);
@@ -53,20 +57,25 @@ export class SnowSpray {
     g.setDrawRange(0, cap);
     const mat = new THREE.ShaderMaterial({
       transparent: true,
+      premultipliedAlpha: true,
       depthWrite: false,
-      uniforms: { uClock: this.clock, uSunDir: { value: SUN_DIR }, uGold: { value: cap < 1000 ? new THREE.Vector3(1.0, 0.93, 0.74) : new THREE.Vector3(2.7, 1.95, 1.15) }, uMaxPx: { value: cap < 1000 ? 84 : 200 }, uNear: { value: this.near }, uRider: { value: this.subject }, uCover: { value: 0 },
+      uniforms: { uClock: this.clock, uSunDir: { value: SUN_DIR }, uGold: { value: cap < 1000 ? new THREE.Vector3(1.0, 0.93, 0.74) : new THREE.Vector3(2.7, 1.95, 1.15) }, uMaxPx: { value: light ? 130 : 200 }, uPx: this.px, uNear: { value: this.near }, uRider: { value: this.subject }, uCover: { value: 0 },
         // Without bloom (headset, phone) white snow in front of white snow shows only by its shaded underside.
-        uShade: { value: cap < 1000 ? new THREE.Vector3(0.8, 0.87, 0.98) : new THREE.Vector3(0.88, 0.92, 0.98) } },
+        uShade: { value: light ? new THREE.Vector3(0.75, 0.83, 0.97) : new THREE.Vector3(0.88, 0.92, 0.98) },
+        // There each puff is lit from the sun's side, glows at its rim against the sun and adds a little light of
+        // its own, so a cloud has a body in front of the slope and shines in front of sky and rock.
+        uLit: { value: light ? 1 : 0 }, uGlow: { value: light ? new THREE.Vector3(0.95, 0.66, 0.32) : new THREE.Vector3(0, 0, 0) }, uDense: { value: light ? 0.8 : 0.6 } },
       vertexShader: /* glsl */ `
         attribute vec4 aStart, aThrown;
         uniform float uClock;
         uniform vec3 uSunDir, uGold;
-        uniform float uMaxPx;
+        uniform float uMaxPx, uPx;
         uniform vec2 uNear;
         uniform vec3 uRider;
         uniform float uCover;
-        varying float vA;
+        varying float vA, vBack, vSeed;
         varying vec3 vTint;
+        varying vec2 vSun;
         void main() {
           // Thrown, then slowed by the air (drag 2.8 /s) while it sinks (4 m/s2); clouds hang for about a second.
           // A cloud (size below zero) is so fine it hardly sinks: it hangs for three seconds and drifts on the wind.
@@ -79,7 +88,7 @@ export class SnowSpray {
           vec4 mv = modelViewMatrix * vec4(at, 1.0);
           gl_Position = projectionMatrix * mv;
           float grow = 1.0 + (1.0 - aLife) * mix(3.4, 6.0, cloud);
-          gl_PointSize = aLife > 0.0 ? clamp(aSize * grow * projectionMatrix[1][1] * 300.0 / max(-mv.z, 0.1), 1.0, uMaxPx * (1.0 + 1.2 * cloud)) : 0.0;
+          gl_PointSize = aLife > 0.0 ? clamp(aSize * grow * projectionMatrix[1][1] * uPx / max(-mv.z, 0.1), 1.0, uMaxPx * (1.0 + 1.2 * cloud)) : 0.0;
           // Dense and bright when thrown, thinning out as the cloud hangs and drifts.
           // Snow hanging right in front of the lens thins to nothing, so the view never whites out.
           vA = mix(aLife * (0.35 + 0.65 * aLife), 0.6 * aLife * smoothstep(0.0, 0.07, 1.0 - aLife), cloud) * smoothstep(uNear.x, uNear.y, -mv.z);
@@ -93,26 +102,44 @@ export class SnowSpray {
           // Sunlit powder is brilliant white; towards the low sun the whole cloud warms, and looking
           // into it the snow glows gold (and feeds the bloom where there is one).
           vTint = mix(vec3(1.0), uGold, min(1.0, 0.25 * s2 + 0.85 * s2 * s2 * s2));
+          vBack = s2 * s2;
+          vSeed = fract(aStart.w * 7.31 + aStart.x * 3.7) * 6.2832;
+          vec2 sunS = (viewMatrix * vec4(uSunDir, 0.0)).xy;
+          vSun = sunS / max(length(sunS), 1e-3);
         }`,
       fragmentShader: /* glsl */ `
-        varying float vA;
+        varying float vA, vBack, vSeed;
         varying vec3 vTint;
-        uniform vec3 uShade;
+        varying vec2 vSun;
+        uniform vec3 uShade, uGlow;
+        uniform float uLit, uDense;
         void main() {
           vec2 q = gl_PointCoord - 0.5;
-          float r = length(q);
+          // (There the puffs are few and large: an uneven outline keeps them from reading as balls.)
+          float r = length(q) * (1.0 + uLit * 0.24 * sin(q.x * 11.0 + vSeed) * sin(q.y * 9.0 + vSeed * 1.7));
           // A soft puff with no edge: fades out from the middle, gone well inside the sprite. A firm
           // disc with a dark underside reads as a ball (soap bubbles in the headset, where the
           // puffs are few and large), so the shade underneath is only a breath of blue.
-          float a = exp(-r * r * 14.0) * smoothstep(0.5, 0.36, r) * vA * 0.6;
+          float a = exp(-r * r * 14.0) * smoothstep(0.5, 0.36, r) * vA * uDense;
           if (a < 0.01) discard;
-          vec3 shade = mix(uShade, vec3(1.0), smoothstep(0.3, -0.25, q.y));
-          gl_FragColor = vec4(vTint * shade, a);
+          float lit = dot(vec2(q.x, -q.y), vSun) * 2.0;
+          vec3 shade = mix(uShade, vec3(1.0), mix(smoothstep(0.3, -0.25, q.y), smoothstep(-0.45, 0.3, lit), uLit));
+          vec3 glow = uGlow * vBack * (0.35 + 0.9 * smoothstep(0.1, 0.3, r));
+          gl_FragColor = vec4((vTint * shade + glow) * a, a);
         }`,
     });
     this.points = new THREE.Points(g, mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = 4;
+    // Sizes were tuned on a screen some 600 pixels high. A headset eye is three times that, where
+    // the same puffs were a third as large to look at: there they follow the height of the view.
+    if (light) {
+      this.points.onBeforeRender = (renderer) => {
+        renderer.getCurrentViewport(this.viewport);
+        this.px.value = Math.max(300, Math.min(660, this.viewport.w * 0.5));
+        mat.uniformsNeedUpdate = true;
+      };
+    }
     scene.add(this.points);
   }
 
@@ -216,7 +243,7 @@ export class SnowSpray {
   bow(at: THREE.Vector3, fwd: THREE.Vector3, side: THREE.Vector3, speed: number, powder: number, dt: number): void {
     if (powder <= 0.01) return;
     // A small pool (Quest) keeps most of its sprites for the wake and the carve sheets.
-    this.bowCarry += powder * Math.min(1, speed / 9) * (this.cap < 1000 ? 110 : 400) * dt;
+    this.bowCarry += powder * Math.min(1, speed / 9) * (this.cap < 1000 ? 150 : 400) * dt;
     while (this.bowCarry >= 1) {
       this.bowCarry -= 1;
       const sgn = Math.random() < 0.5 ? -1 : 1;
