@@ -49,6 +49,8 @@ export interface PhysicsConfig {
   airYawControl: number;
   /** Fraction of moment of inertia removed at full tuck. */
   tuckInertiaDrop: number;
+  /** Fraction of moment of inertia added laid out long (input.style -1): turns that much slower. */
+  layInertia: number;
   /** Airtime below which touchdown is treated as continuous ground contact, s. */
   minAirTime: number;
   /** Impact speed into the surface that always bails, m/s. */
@@ -173,6 +175,7 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   pivotRate: 2.2,
   maxSpinRate: 2 * Math.PI * 1.1,
   tuckInertiaDrop: 0.45,
+  layInertia: 0.6,
   airYawControl: 1.5,
   minAirTime: 0.15,
   bailImpact: 9,
@@ -357,15 +360,36 @@ export interface BoardState {
 }
 
 /**
- * The turn rate (rad/s) that lets a rotation run out evenly on a resting angle: those lie `every` rad
- * apart, the nearest one `off` ahead. The one nearest to where the turn would `coast` to is taken.
+ * Which resting angle a turn is brought to, as the angle still to go (signed like the turn). They lie
+ * `every` rad apart, the nearest `off` ahead. It is the one nearest to where the turn would be at the
+ * snow (`ttl` s away) or would come to rest before it, slowed at `soft` rad/s^2 (opening up does no
+ * more); `keep` = not slowed at all. `v` is the rate now, `u` the rate thrown, `held` the one picked before (NaN = none).
+ * One too close to stop on without a jolt (`hard`) is passed for the next, if the air lasts; one out of reach is given up for the one before.
  */
-function settle(turned: number, rate: number, off: number, every: number, coast: number, k: number, most: number, dt: number): number {
-  const left = off + every * Math.round((coast - off) / every);
-  // A little past it the board only drifts back; it never springs.
-  const lim = left * turned < 0 ? 1.3 : most;
-  const want = Math.max(-lim, Math.min(lim, left * k)), step = 90 * dt;
-  return rate + Math.max(-step, Math.min(step, (want - rate) * Math.min(1, dt * 25)));
+function restAhead(off: number, every: number, dir: number, v: number, u: number, ttl: number, soft: number, hard: number, keep: boolean, held: number): number {
+  let left = held === held
+    ? off + every * Math.round((held - off) / every)
+    : off + every * Math.round((dir * (keep ? u * ttl : u > soft * ttl ? u * ttl - 0.5 * soft * ttl * ttl : (u * u) / (2 * soft)) - off) / every);
+  const d = left * dir;
+  const lo = v > hard * ttl ? v * ttl - 0.5 * hard * ttl * ttl : (v * v) / (2 * hard), hi = Math.max(v, u * 0.8) * ttl + 7.5 * ttl * ttl;
+  if (d >= 0 && d < lo - 0.45 && d + every <= v * ttl + 0.25) left += dir * every;
+  else if (d > hi + 0.25 && d - every >= lo - 0.6) left -= dir * every;
+  return left;
+}
+
+/**
+ * How the turn rate has to change (rad/s^2) to run out on a resting angle `left` ahead: slowed evenly so
+ * that it comes to rest there, or meets the snow on it still turning if that comes first. Close to it the
+ * turn is eased on; a little past it the board only drifts back, it never springs. `calm` = only squaring up.
+ */
+function easeOnto(left: number, rate: number, ttl: number, hard: number, calm: boolean): number {
+  const dir = Math.sign(rate) || Math.sign(left) || 1, v = Math.abs(rate), d = left * dir;
+  if (d < 0.1 || v < 0.8) {
+    const lim = d < 0 || calm ? 1.3 : Math.max(3, v);
+    return Math.max(-hard, Math.min(hard, (Math.max(-lim, Math.min(lim, left * 6)) - rate) * 9));
+  }
+  const T = Math.max(0.06, Math.min(ttl * 0.9, (2 * d) / v));
+  return dir * Math.max(-hard, Math.min(15, (2 * (d - v * T)) / (T * T)));
 }
 
 /**
@@ -400,12 +424,31 @@ export class SnowboardPhysics {
   lastPump = 0;
   /** Current spin rate (rad/s). */
   spinRate = 0;
+  /** How fast the spin rate itself is changing (rad/s^2). A turn is taken up and let go, never switched on or off. */
+  private spinPull = 0;
+  /** The landing the rider has picked out, as a spin angle (NaN = not looking for one). */
+  private spotAim = NaN;
+  /** The same for the flip: how fast its rate is changing, and the upright it is running out on. */
+  private flipPull = 0;
+  private flipAim = NaN;
+  /** The turn rate that had been thrown when the landing was picked: a spin let go early still gets going first. */
+  private spotRate = 0;
+  /** A rail or log is close by (as of the last step). */
+  private railBy = false;
+  /**
+   * Drawn only (rad about the snow's normal): the board comes down turned as it was and skids onto its
+   * line, carrying on a moment if it was still turning. The board the forces see is on its line at once.
+   */
+  skew = 0;
+  private skewRate = 0;
   /** Flip angular momentum per unit inertia at full extension (rad/s, + = backflip), and what the crouch has stored of it. */
   private flipMomentum = 0;
   private groundFlip = 0;
   /** How fast the flip is turning now, rad/s; how small the body is folded, 0..1 (eased); seconds until the snow. */
   private flipSpeed = 0;
   private tuck = 0;
+  /** How far the body is laid out long, 0..1, eased like the tuck. */
+  private lay = 0;
   timeToLand = 1;
   /** Pace over the snow now against `speed` (see cfg.rush), eased. */
   private rush = 1;
@@ -551,7 +594,8 @@ export class SnowboardPhysics {
     this.lastGroundNormal.copy(this.gs.normal);
     this.prevCompression = 0;
     this.popUsed = false;
-    this.spinRate = 0;
+    this.spinRate = this.spinPull = this.flipPull = this.skew = this.skewRate = 0;
+    this.spotAim = this.flipAim = NaN;
     this.catchTimer = 0;
     this.wobblePeak = 0;
     this.wobble = 0;
@@ -672,6 +716,12 @@ export class SnowboardPhysics {
     if (this.stumbleCooldown > 0) this.stumbleCooldown -= dt;
     if (this.leftRailTime > 0) this.leftRailTime -= dt;
     if (this.rockRest > 0) this.rockRest -= dt;
+    if (this.skew !== 0 || this.skewRate !== 0) {
+      const w = 12;
+      this.skewRate += (-2 * w * this.skewRate - w * w * this.skew) * dt;
+      this.skew += this.skewRate * dt;
+      if (s.crashed || !s.grounded || (Math.abs(this.skew) < 1e-3 && Math.abs(this.skewRate) < 0.02)) this.skew = this.skewRate = 0;
+    }
     if (s.crashed) { this.stepCrash(dt); return; }
 
     // Edge angle slews toward rider intent.
@@ -1115,8 +1165,10 @@ export class SnowboardPhysics {
     s.spinMomentum = this.groundWindup * this.cfg.maxSpinRate * (fromLip ? 0.3 : 1);
     this.flipMomentum = this.groundFlip * this.cfg.flipRate * (fromLip ? 0.3 : 1);
     this.squareLeft = 0;
-    this.spinRate = this.flipSpeed = 0;
+    this.spinRate = this.flipSpeed = this.spinPull = this.flipPull = 0;
+    this.spotAim = this.flipAim = NaN;
     this.tuck = this.tuckOf(input);
+    this.lay = 0;
     this.turnDone = 0;
     this.bendTime = this.bendNow = 0;
     this.takeoffPos.copy(s.position);
@@ -1178,14 +1230,17 @@ export class SnowboardPhysics {
     // Spin: conserved angular momentum; tucking lowers inertia and speeds the rotation.
     // The arms and legs take a moment to fold in or open out, so the turn speeds up and slows down smoothly.
     this.tuck += (this.tuckOf(input) - this.tuck) * Math.min(1, dt * 9);
-    const inertia = 1 - c.tuckInertiaDrop * this.tuck;
+    this.lay += (Math.max(0, Math.min(1, -(input.style ?? 0))) - this.lay) * Math.min(1, dt * 6);
+    const inertia = this.inertia();
     this.timeToLand = this.fallTime();
     if (bodyTurn !== undefined) this.spinRate = dt > 0 ? bodyStep / dt : 0;
     else {
       if (!this.spotLanding(input.spot ?? 0, inertia, dt)) {
         // The shoulders start the turn and the board follows; plus a little counter-rotation to square up.
+        // It is taken up over about a third of a second, gently at first, and overshoots a touch as the board whips round.
         const want = s.spinMomentum / inertia + input.windup * c.airYawControl;
-        this.spinRate += (want - this.spinRate) * Math.min(1, dt * 16);
+        this.spotAim = NaN;
+        this.pullSpin(Math.max(-70, Math.min(70, (want - this.spinRate) * 9)), dt);
       }
       if (this.spinRate !== 0) {
         s.forward.applyAxisAngle(this.up, this.spinRate * dt);
@@ -1227,16 +1282,28 @@ export class SnowboardPhysics {
     if (s.position.y <= this.gs.height) this.touchDown(input);
   }
 
-  /** How quickly a rotation runs out, 1/s: slowly while there is air left, so it floats round to the landing, quickly near the snow. */
-  private runOut(): number {
-    return Math.max(3, 2.5 / Math.max(0.05, this.timeToLand));
-  }
-
-  /** Seconds until the board meets the snow below. */
+  /**
+   * Seconds until the board meets the snow: where it is flying to, not where it is. A steep face falls
+   * away under a flight (the snow straight below says "a third of a second" all the way down), a bank
+   * comes up to meet one.
+   */
   private fallTime(): number {
     const s = this.state, g = this.cfg.gravity, vy = s.velocity.y;
-    this.ground.sample(s.position.x, s.position.z, this.gsAhead);
-    return (vy + Math.sqrt(vy * vy + 2 * g * Math.max(0, s.position.y - this.gsAhead.height))) / g;
+    const h0 = Math.max(0, s.position.y - this.ground.sample(s.position.x, s.position.z, this.gsAhead).height);
+    let t = (vy + Math.sqrt(vy * vy + 2 * g * h0)) / g;
+    for (let i = 0; i < 2 && t > 0.05; i++) {
+      const clear = s.position.y + (vy - 0.5 * g * t) * t - this.ground.sample(s.position.x + s.velocity.x * t, s.position.z + s.velocity.z * t, this.gsAhead).height;
+      if (clear > 0.02) { const v = vy - g * t; t += (v + Math.sqrt(v * v + 2 * g * clear)) / g; }
+      else if (clear < -0.02) t *= h0 / (h0 - clear);
+      else break;
+    }
+    return t;
+  }
+
+  /** The spin rate changes by `pull` (rad/s^2), which itself comes on and goes off over a few hundredths. */
+  private pullSpin(pull: number, dt: number): void {
+    this.spinPull += (pull - this.spinPull) * Math.min(1, dt * 22);
+    this.spinRate += this.spinPull * dt;
   }
 
   /**
@@ -1246,14 +1313,32 @@ export class SnowboardPhysics {
    */
   private spotLanding(spot: number, inertia: number, dt: number): boolean {
     const s = this.state;
+    const ttl = this.timeToLand, v = Math.abs(this.spinRate);
+    // With the snow close every rider looks for the landing, whatever the hands are still asking for
+    // (Not beside a log or rail: there a board thrown a quarter round is on its way onto it.)
+    const keep = spot <= 0;
+    if (keep && ttl < this.cfg.landingAssistWindow * 1.1 && v > 1.5 && (!this.railBy || Math.abs(s.spinAngle) > 1.9)) spot = 1;
     if (spot <= 0 || s.airTime <= this.cfg.minAirTime) return false;
-    const vh = Math.hypot(s.velocity.x, s.velocity.z), fh = Math.hypot(s.forward.x, s.forward.z);
-    if (vh <= 2 || fh < 1e-3) { s.spinMomentum *= Math.exp(-spot * 7 * dt); return false; }
-    const ang = Math.atan2((s.forward.z * s.velocity.x - s.forward.x * s.velocity.z) / (fh * vh), (s.forward.x * s.velocity.x + s.forward.z * s.velocity.z) / (fh * vh));
-    // Fully opened the rider holds the turn back, so it stops about where it was let go; half opened it carries on further.
-    const carry = 1 - 0.6 * Math.min(1, spot);
-    const k = Math.min(12, Math.max(2.5 + 4.5 * spot, 2.5 / Math.max(0.05, this.timeToLand)));
-    this.spinRate = settle(s.spinAngle, this.spinRate, ang, Math.PI, (this.spinRate * inertia * carry) / k, Math.min(k, this.runOut()), Math.max(4, Math.abs(this.spinRate)), dt);
+    const fh = Math.hypot(s.forward.x, s.forward.z);
+    // The line to land on is the one the board will run along once the slope has taken the fall out of it.
+    const n = this.gsAhead.normal, vy = s.velocity.y - this.cfg.gravity * ttl, vn = s.velocity.x * n.x + vy * n.y + s.velocity.z * n.z;
+    const vx = s.velocity.x - vn * n.x, vz = s.velocity.z - vn * n.z, vh = Math.hypot(vx, vz);
+    if (vh <= 2 || fh < 1e-3 || Math.hypot(s.velocity.x, s.velocity.z) <= 2) { s.spinMomentum *= Math.exp(-spot * 7 * dt); return false; }
+    const ang = Math.atan2((s.forward.z * vx - s.forward.x * vz) / (fh * vh), (s.forward.x * vx + s.forward.z * vz) / (fh * vh));
+    const dir = Math.sign(this.spinRate) || Math.sign(ang) || 1;
+    // Opening up slows a turn only so fast (`soft`, more the wider the rider opens); `hard` is fighting it.
+    const soft = 14 + 26 * Math.min(1, spot), hard = 90;
+    if (this.spotAim !== this.spotAim) this.spotRate = Math.max(v, this.spinRate * s.spinMomentum >= 0 ? Math.abs(s.spinMomentum / inertia) : 0);
+    const u = this.spotRate;
+    const left = restAhead(ang, Math.PI, dir, v, u, ttl, soft, hard, keep, this.spotAim - s.spinAngle);
+    this.spotAim = s.spinAngle + left;
+    if (v < 0.9 * u && left * dir > (u * u) / (2 * soft) + 0.3) {
+      // Let go early: what was thrown is still taken up before it is slowed.
+      this.pullSpin(Math.max(-70, Math.min(70, (dir * u - this.spinRate) * 9)), dt);
+      return true;
+    }
+    // (A board that was never spun is only squared up, slowly: that is no trick.)
+    this.pullSpin(easeOnto(left, this.spinRate, ttl, hard, Math.abs(s.spinAngle) < 0.6 && v < 1.4), dt);
     s.spinMomentum = this.spinRate * inertia;
     return true;
   }
@@ -1266,7 +1351,7 @@ export class SnowboardPhysics {
   private landingAssist(input: RiderInputState, dt: number): void {
     const s = this.state;
     const c = this.cfg;
-    if (s.airTime < c.minAirTime || input.grab > 0.5 || (input.turn === undefined && (input.spot ?? 0) > 0)) return; // (spotting already brings it round)
+    if (s.airTime < c.minAirTime || input.grab > 0.5 || (input.turn === undefined && this.spotAim === this.spotAim)) return; // (spotting already brings it round)
     const vh = Math.hypot(s.velocity.x, s.velocity.z);
     if (vh < 2) return;
     const tHit = this.timeToLand;
@@ -1313,7 +1398,18 @@ export class SnowboardPhysics {
 
   /** How small the rider makes themself, 0..1: knees pulled up, or folded over a grab, they turn faster. */
   private tuckOf(input: RiderInputState): number {
-    return Math.max(0, Math.min(1, Math.max(input.compression, input.grab > 0.5 ? 0.8 : 0)));
+    return Math.max(0, Math.min(1, Math.max(input.compression, input.style ?? 0, input.grab > 0.5 ? 0.8 : 0)));
+  }
+
+  /** How hard the body is to turn against standing neutral: tucked up small it is less, laid out long more. */
+  private inertia(): number {
+    return (1 - this.cfg.tuckInertiaDrop * this.tuck * (1 - this.lay)) * (1 + this.cfg.layInertia * this.lay);
+  }
+
+  /** The body's shape in the air for the picture, -1 = laid out long .. +1 = tucked up small (eased). 0 on the snow. */
+  get airStyle(): number {
+    const s = this.state;
+    return s.grounded || s.rail || s.crashed ? 0 : this.tuck * (1 - this.lay) - this.lay;
   }
 
   /** Legs opened for the snow and bent as it arrives: remembered for the landing. Knees already pulled up have little travel left to give. */
@@ -1354,12 +1450,21 @@ export class SnowboardPhysics {
       const want = Math.sign(ask) * Math.min(1, (Math.abs(ask) - dead) / (1 - dead)) * c.flipRate;
       this.flipMomentum += (want - this.flipMomentum) * Math.min(1, dt * 20);
     } else if (own || input.grab <= 0.5) this.flipMomentum = 0;
+    let pull: number;
     if (this.flipMomentum !== 0) {
-      this.flipSpeed += (this.flipMomentum / (1 - c.tuckInertiaDrop * this.tuck) - this.flipSpeed) * Math.min(1, dt * 14);
+      // Taken up like a spin: gently at first, round in about a third of a second.
+      this.flipAim = NaN;
+      pull = Math.max(-60, Math.min(60, (this.flipMomentum / this.inertia() - this.flipSpeed) * 9));
     } else {
       // Opened up: what is left of the flip carries on to the next upright and runs out there.
-      const k = Math.min(12, Math.max(6, 2.5 / Math.max(0.05, this.timeToLand)));
-      this.flipSpeed = settle(s.flipAngle, this.flipSpeed, -s.flipAngle, 2 * Math.PI, this.flipSpeed / k, Math.min(k, this.runOut()), Math.max(c.flipRate, Math.abs(this.flipSpeed)), dt);
+      const v = Math.abs(this.flipSpeed), ttl = this.timeToLand;
+      const left = restAhead(-s.flipAngle, 2 * Math.PI, Math.sign(this.flipSpeed) || 1, v, v, ttl, 40, 90, false, this.flipAim - s.flipAngle);
+      this.flipAim = s.flipAngle + left;
+      pull = easeOnto(left, this.flipSpeed, ttl, 90, false);
+    }
+    this.flipPull += (pull - this.flipPull) * Math.min(1, dt * 22);
+    this.flipSpeed += this.flipPull * dt;
+    if (this.flipMomentum === 0) {
       if (Math.abs(this.flipSpeed) < 0.02 && Math.abs(s.flipAngle - Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI) < 0.005) {
         this.flipSpeed = 0;
         s.flipAngle = Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI;
@@ -1377,10 +1482,15 @@ export class SnowboardPhysics {
     s.velocity.addScaledVector(n, -vn);
     s.grounded = true;
     this.prevNormal.copy(n);
-    this.projectOnPlane(s.forward, n).normalize();
-    const air = s.airTime;
+    // A board that was spun keeps the heading it was turned to and lies down on the slope along it.
+    // (Dropped straight onto the slope, one turned half round comes out pointing somewhere else on a face ridden across.)
+    if (Math.abs(s.spinAngle) > 0.6 && n.y > 0.2) s.forward.y = -(n.x * s.forward.x + n.z * s.forward.z) / n.y;
+    else this.projectOnPlane(s.forward, n);
+    s.forward.normalize();
+    const air = s.airTime, turning = this.spinRate;
     s.airTime = 0;
-    this.spinRate = 0;
+    this.spinRate = this.spinPull = this.flipPull = 0;
+    this.spotAim = this.flipAim = NaN;
     s.spinMomentum = 0;
     if (air < c.minAirTime) { s.flipAngle = 0; this.body.land(-vn * 0.5, input.assist); return; } // micro-hop over a crest: just keep riding
     this.yawBoard = this.yawTravel = 0;
@@ -1445,10 +1555,14 @@ export class SnowboardPhysics {
     this.joltStrength = Math.min(1, impact / c.bailImpact + (e.grade === 'sketchy' ? 0.25 : 0));
     this.jolt = 0.25 + 0.2 * this.joltStrength;
     // Re-align the board with travel so a clean landing rides away straight.
+    this.skewRate = Math.max(-7, Math.min(7, turning));
     if (misalign < 70 * DEG || (c.airHold > 1 && Math.abs(e.rotation) < 0.5)) {
       this.tmp.copy(s.velocity).normalize();
       if (s.forward.dot(this.tmp) < 0) this.tmp.negate();
-      if (speed > 0.5) s.forward.copy(this.tmp);
+      if (speed > 0.5) {
+        this.skew = Math.atan2(this.tmp.z * s.forward.x - this.tmp.x * s.forward.z, this.tmp.x * s.forward.x + this.tmp.z * s.forward.z);
+        s.forward.copy(this.tmp);
+      }
     }
     this.bus?.emit('land', e);
   }
@@ -1461,6 +1575,7 @@ export class SnowboardPhysics {
     if (!this.rails) return;
     const s = this.state, help = this.cfg.railAssist;
     const list = this.rails.near(s.position.x, s.position.z);
+    this.railBy = list.length > 0;
     for (let i = 0; i < list.length; i++) {
       const r = list[i]!;
       if (this.leftRailTime > 0 && r.id === this.leftRail) continue; // just left it
@@ -1518,7 +1633,9 @@ export class SnowboardPhysics {
     // How far the board is turned from the rail's direction (+ = left): it settles into the nearest quarter turn.
     rc.yaw = Math.atan2(s.forward.x * dz - s.forward.z * dx, s.forward.x * dx + s.forward.z * dz);
     // A spin still turning carries on a little.
-    rc.yawTo = Math.round((rc.yaw + this.spinRate * 0.1) / (Math.PI / 2)) * (Math.PI / 2);
+    // (What was thrown counts, also where the board has not taken all of it up yet.)
+    const thrown = s.spinMomentum / this.inertia();
+    rc.yawTo = Math.round((rc.yaw + (Math.abs(thrown) > Math.abs(this.spinRate) ? thrown : this.spinRate) * 0.1) / (Math.PI / 2)) * (Math.PI / 2);
     const across = Math.abs(Math.sin(rc.yawTo)) > 0.5;
     rc.style = across ? 'boardslide' : 'fiftyFifty';
     // Entering off-centre starts you leaning; the rider has to catch it.
@@ -1547,7 +1664,8 @@ export class SnowboardPhysics {
     s.spinMomentum = this.flipMomentum = 0;
     s.flipAngle = 0;
     s.grabKind = '';
-    this.spinRate = 0;
+    this.spinRate = this.spinPull = 0;
+    this.spotAim = NaN;
     this.placeOnRail(rc);
     s.velocity.copy(r.dir).multiplyScalar(rc.speed);
     this.evRailLock.kind = r.kind;

@@ -148,7 +148,8 @@ describe('carve wash-out', () => {
 
 describe('spins', () => {
   const spin = (tuck: number): number => {
-    const r = rider(new InclinedPlane(0), 5);
+    // (No help near the snow here: the bare rotation is measured.)
+    const r = rider(new InclinedPlane(0), 5, { ...DEFAULT_PHYSICS, landingAssistWindow: 0 });
     r.input.windup = 1;
     r.input.pop = 1;
     r.p.step(r.input, DT);
@@ -162,7 +163,8 @@ describe('spins', () => {
   it('wind-up released at take-off becomes rotation; tucking spins faster', () => {
     const open = spin(0), tucked = spin(1);
     const air = (2 * Math.sqrt(2 * 9.81 * DEFAULT_PHYSICS.ollieHeight)) / 9.81;
-    expect(open).toBeCloseTo(DEFAULT_PHYSICS.maxSpinRate * air, 0);
+    // The board takes the turn up over a third of a second: about a tenth of a second's worth is not turned.
+    expect(open).toBeCloseTo(DEFAULT_PHYSICS.maxSpinRate * (air - 0.11), 0);
     // Nearly the whole gain: pulling the knees up takes a moment.
     const full = 1 / (1 - DEFAULT_PHYSICS.tuckInertiaDrop);
     expect(tucked / open).toBeGreaterThan(1 + (full - 1) * 0.65);
@@ -333,5 +335,61 @@ describe('pace', () => {
     expect(quick.ground / plain.ground).toBeGreaterThan(1.25);
     expect(quick.top).toBeCloseTo(plain.top, 2);
     expect(quick.jump / plain.jump).toBeLessThan(1.1);
+  });
+});
+
+describe('natural rotation', () => {
+  /** Wound up and popped off the flat; `each` sees every step in the air. */
+  const thrown = (cfg: PhysicsConfig, set: (i: ReturnType<typeof createInput>) => void, each: (p: SnowboardPhysics, i: ReturnType<typeof createInput>, t: number) => void) => {
+    const r = rider(new InclinedPlane(0), 5, cfg);
+    set(r.input);
+    r.input.pop = 1;
+    r.p.step(r.input, DT);
+    r.input.pop = 0;
+    r.input.windup = 0;
+    for (let t = DT; t < 3 && !r.p.state.grounded; t += DT) { each(r.p, r.input, t); r.p.step(r.input, DT); }
+    return r;
+  };
+  const bare = { ...DEFAULT_PHYSICS, landingAssistWindow: 0, ollieHeight: 1.6 };
+
+  it('a spin is taken up over a third of a second, never switched on; laid out it floats, tucked it whips', () => {
+    let jolt = 0, prev = 0, early = 0, full = 0, laid = 0, tucked = 0;
+    thrown(bare, (i) => { i.windup = 1; }, (p, i, t) => {
+      jolt = Math.max(jolt, Math.abs(p.spinRate - prev) / DT); prev = p.spinRate;
+      if (Math.abs(t - 0.05) < DT / 2) early = p.spinRate;
+      if (Math.abs(t - 0.45) < DT / 2) { full = p.spinRate; i.style = -1; }
+      if (Math.abs(t - 0.75) < DT / 2) { laid = p.spinRate; i.style = 1; }
+      if (Math.abs(t - 1.05) < DT / 2) tucked = p.spinRate;
+    });
+    expect(full).toBeCloseTo(DEFAULT_PHYSICS.maxSpinRate, 0);
+    expect(early).toBeLessThan(full * 0.25);
+    expect(jolt).toBeLessThan(100); // rad/s^2: it used to be over 200
+    expect(laid / full).toBeLessThan(0.75);
+    expect(tucked / full).toBeGreaterThan(1.15); // (still pulling in after 0.3 s)
+  });
+
+  it('a flip builds the same way and runs out on upright without a dead stop', () => {
+    let jolt = 0, prev = 0, rate = 0, last = 0;
+    const r = thrown({ ...bare, ollieHeight: 3 }, (i) => { i.flip = 1; }, (p, i, t) => {
+      rate = (p.state.flipAngle - last) / DT; last = p.state.flipAngle;
+      if (t > 2 * DT) jolt = Math.max(jolt, Math.abs(rate - prev) / DT);
+      prev = rate;
+      i.flip = p.state.flipAngle < 2 * Math.PI - 1.3 ? 1 : 0; // let go a good quarter turn early, as a rider opens up
+    });
+    expect(jolt).toBeLessThan(100);
+    expect(r.bails).toEqual([]);
+    expect(Math.round(r.lands[0]!.flip / (2 * Math.PI))).toBe(1);
+    expect(Math.abs(r.lands[0]!.flip - 2 * Math.PI)).toBeLessThan(0.15);
+  });
+
+  it('held to the snow a spin is brought onto the line still turning, and the board skids the last of it out', () => {
+    const r = thrown({ ...ARCADE_PHYSICS, ollieHeight: 1.6 }, (i) => { i.windup = 1; }, () => {});
+    expect(r.bails).toEqual([]);
+    expect(r.lands[0]!.misalignment).toBeLessThan(0.2);
+    let most = 0;
+    for (let i = 0; i < 100; i++) { r.p.step(r.input, DT); most = Math.max(most, Math.abs(r.p.skew)); }
+    expect(most).toBeGreaterThan(0.01);
+    expect(most).toBeLessThan(0.5);
+    expect(r.p.skew).toBe(0);
   });
 });

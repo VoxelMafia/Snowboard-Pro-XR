@@ -369,13 +369,14 @@ const prevPos = new THREE.Vector3();
 // The board as of the previous physics step: the picture is drawn between two steps, so its heading,
 // edge and depth in the snow have to be blended like its position, or it judders against the body.
 const prevForward = new THREE.Vector3(0, 0, -1), drawnForward = new THREE.Vector3(0, 0, -1);
-let prevEdge = 0, prevBuried = 0, prevFlip = 0;
+let prevEdge = 0, prevBuried = 0, prevFlip = 0, prevSkew = 0;
 const attitude = new AirAttitude();
 function markStep(): void {
   prevPos.copy(physics.state.position);
   prevForward.copy(physics.state.forward);
   prevEdge = physics.state.edgeAngle;
   prevFlip = physics.state.flipAngle;
+  prevSkew = physics.skew;
   prevBuried = physics.sinkDistance;
 }
 const controlToe = new THREE.Vector3();
@@ -793,6 +794,8 @@ function renderFrame(alpha: number): void {
   const riding = s.grounded && !s.rail && !s.holding;
   rideNormal.lerp(riding ? physics.rideNormal : gs.normal, Math.min(1, dt * (s.holding ? 60 : riding || s.rail ? 28 : Math.min(8, Math.max(0.7, 1.5 / Math.max(0.05, physics.timeToLand)))))).normalize();
   drawnForward.lerpVectors(prevForward, s.forward, alpha).normalize();
+  // A board that came down turned skids onto its line over a few tenths (drawn only, see physics.skew).
+  if (prevSkew !== 0 || physics.skew !== 0) drawnForward.applyAxisAngle(rideNormal, prevSkew + (physics.skew - prevSkew) * alpha);
   attitude.update(dt, !s.grounded && !s.rail && !s.crashed, drawnForward, rideNormal, physics.takeoffForward, prevFlip + (s.flipAngle - prevFlip) * alpha, physics.spinRate);
   // How far the slope itself tips the rider toward the toes: on a steep face the drawn lean eases off.
   toeAxis.crossVectors(attitude.forward, rideNormal);

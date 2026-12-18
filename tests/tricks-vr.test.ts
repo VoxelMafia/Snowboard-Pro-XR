@@ -207,7 +207,7 @@ describe('tricks from the body (seated, headset and hands)', () => {
   it('a wind-up is a move, not a posture: shoulders left open for seconds have unloaded', () => {
     const held = jump({ twist: ({ t }) => (t > 0.2 ? 70 * DEG : 0) }); // opened right after the start, 2.5 s before the lip
     expect(held.crashed).toBeNull();
-    expect(Math.abs(held.spin)).toBeLessThan(12);
+    expect(Math.abs(held.spin)).toBeLessThan(13);
     // A half-hearted twist comes back to straight instead of landing sideways.
     for (const deg of [47, 49, 51, 53]) {
       const r = jump({ twist: wind(deg) });

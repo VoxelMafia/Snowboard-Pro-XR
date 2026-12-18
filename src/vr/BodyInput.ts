@@ -653,6 +653,8 @@ export class BodyInput implements InputSource {
     out.pivot = this.freeLook ? 0 : Math.max(-1, Math.min(1, this.scrubPivot + this.stylePivot));
     out.grab = k.grab;
     out.spot = k.spot;
+    // Stretched out tall = laid out in the air (crouched = tucked, through the compression).
+    out.style = this.latest.style ?? 0;
     if (this.ownSpin) out.turn = k.turn;
     else delete out.turn;
     out.assist = this.assist;

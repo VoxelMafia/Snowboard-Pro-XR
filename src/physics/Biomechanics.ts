@@ -47,6 +47,12 @@ export interface RiderInputState {
    * momentum spin runs beside it. Absent = the spin comes from wind-up and momentum.
    */
   turn?: number;
+  /**
+   * Style in the air, -1 = laid out long (turns slower, floats round) .. +1 = tucked up small (turns
+   * faster). Absent or 0 = only `compression` tucks. A tracked body gives it by how tall it stands,
+   * the pad by its triggers.
+   */
+  style?: number;
 }
 
 export function createInput(): RiderInputState {
@@ -68,6 +74,8 @@ export function copyInput(src: RiderInputState, dst: RiderInputState): RiderInpu
   if (src.pivot === undefined) delete dst.pivot;
   else dst.pivot = src.pivot;
   dst.grab = src.grab;
+  if (src.style === undefined) delete dst.style;
+  else dst.style = src.style;
   if (src.assist === undefined) delete dst.assist;
   else dst.assist = src.assist;
   if (src.spot === undefined) delete dst.spot;
@@ -135,6 +143,8 @@ export class Biomechanics {
     out.foreAft = clamp(pose.hipZ / c.foreAftFull, -1, 1);
     const drop = (pose.standingHipHeight - pose.hipY) / (pose.standingHipHeight * c.compressionDepth);
     out.compression = clamp(drop, 0, 1);
+    // Standing taller than the calibrated stance: stretched out. (Crouching tucks through `compression`.)
+    out.style = -clamp((-drop - 0.1) / 0.35, 0, 1);
     out.windup = clamp(pose.twist / c.twistFull, -1, 1);
     out.grab = clamp((0.25 - pose.handToBoard) / 0.12, 0, 1);
 

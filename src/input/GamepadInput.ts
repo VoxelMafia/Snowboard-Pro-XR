@@ -20,7 +20,8 @@ import type { RiderInputState } from '../physics/Biomechanics';
  *   A (or RT)      the knees. Hold = crouch and charge, release = jump; held in the air = tuck (turns faster);
  *                  pressed as the snow arrives = bend into the landing and soak it up
  *   X (or RB)      an Indy without the stick (a grab folds the rider up too: turns faster)
- *   LT             brake (in the air: stop the rotation, spot the landing)
+ *   LT             brake. In the air it brakes the rotation: the body lays out long and floats round slower
+ *                  (with the stick let go it opens right up for the landing)
  *   Y view   Menu restart   View next friend (in a room)   A after a fall: up at once   B skip the dream
  */
 
@@ -288,7 +289,7 @@ export class GamepadRider {
         faT = far === 0 || part === 0 ? 0 : Math.sign(gy) * (0.7 + 0.3 * far);
       }
       // Stick let go = the rider opens up and looks for the snow; LT forces it.
-      spot = Math.max(lt, spinX === 0 && ry === 0 ? t.autoSpot * real : 0);
+      spot = spinX === 0 && ry === 0 ? Math.max(lt, t.autoSpot) * real : 0;
       // A flip is a decision: a stick already forward out of habit at the take-off stays a lean (flipOpen).
       flip = -ry;
       if (!grab) faT = clamp(faT, -0.4, 0.4);
@@ -337,6 +338,8 @@ export class GamepadRider {
     out.flip = Math.abs(flip) > 0.01 ? flip * this.lead : 0;
     out.pivot = pivot;
     out.spot = spot;
+    // LT in the air lays the body out long: the rotation floats round slower (A / RT tucks it up: faster).
+    out.style = air && !railed ? -lt : 0;
     if (grab) out.grab = 1;
     out.assist = 1;
     return true;
