@@ -35,10 +35,18 @@ if (typeof window !== 'undefined') {
   // Three.js needs WebGL 2. Edge on Xbox One only offers WebGL 1 (the browser gets a reduced
   // graphics level there); Series X|S offer WebGL 2. Say so instead of dying on a blank page.
   const probe = document.createElement('canvas');
+  let why = '';
+  probe.addEventListener('webglcontextcreationerror', (e) => { why = (e as WebGLContextEvent).statusMessage || why; });
   if (!probe.getContext('webgl2')) {
-    sayOnScreen(probe.getContext('webgl')
+    // A fresh canvas for the second question: the answer must not depend on the first.
+    const old = document.createElement('canvas');
+    old.addEventListener('webglcontextcreationerror', (e) => { why = (e as WebGLContextEvent).statusMessage || why; });
+    sayOnScreen((old.getContext('webgl')
       ? 'This browser only offers WebGL 1, and the game needs WebGL 2.\nEdge on Xbox One is limited to WebGL 1. Xbox Series X|S, a PC or a Quest headset can run the game.'
-      : 'This browser offers no WebGL, which the game needs to draw the mountain.');
+      : 'This browser is giving out no WebGL right now, which the game needs to draw the mountain.\n'
+        + 'On an Xbox the browser switches WebGL off after its graphics process has crashed, until it is restarted:\n'
+        + 'quit any running game, then quit Edge completely (Menu button on its tile, Quit) or restart the console, and open the game again.')
+      + (why ? `\n\nBrowser says: ${why}` : '') + `\n\n${ua}`);
   }
 }
 
