@@ -362,6 +362,10 @@ export class RiderModel {
   private readonly boneX = new Float32Array(3); private readonly boneV = new Float32Array(3);
   private reachS = 0;
   private popC = 0;
+  /** How far the board has turned ahead of the upper body (rad), and its heading last frame. */
+  private yawLag = 0;
+  private lastYaw: number | null = null;
+  private headLag = 0;
   private wasAir = false;
   private readonly sky = new THREE.Vector3();
   private heldT = 0;
@@ -728,7 +732,7 @@ export class RiderModel {
       hy -= hipY * (1 - Math.cos(rel));
       // On a steep face the legs lean far out with the board; the spine keeps coming back toward
       // upright over them, chest up, instead of lying flat over the drop.
-      angulate = Math.max(-0.85, Math.min(0.85, coreLean * 0.55 - edgeA + slope * (edgeA < 0 ? 0.6 : 0.6 - 0.5 * toeC) * moving)) - drag * dragSide * 0.3;
+      angulate = Math.max(-0.6, Math.min(0.6, coreLean * 0.55 - edgeA + slope * (edgeA < 0 ? 0.6 : 0.6 - 0.5 * toeC) * moving)) - drag * dragSide * 0.3;
     }
     // Down in the snow: thrown toe-side the rider ends on knees and forearms, heel-side sitting back on the hands.
     const toeFall = cr ? (cr.throwToe >= 0 ? 1 : 0) : this.crashToe;
@@ -754,7 +758,19 @@ export class RiderModel {
     }
     // The hips steer: they turn into the carve ahead of the board (the intent leads the edge).
     const steer = sm.edge * moving;
-    const pelvisYaw = 0.3 - sm.windup * 0.25 - shifty * 0.35 - steer * 0.1;
+    // The board can whip round in an instant; a body has weight. Hips, chest and head take up the
+    // turn one after the other instead of swinging round with the board as one stiff piece.
+    this.v.set(0, 0, -1).applyQuaternion(this.wq.invert()); // wq held the inverse: back to the world heading
+    const yawNow = Math.atan2(-this.v.x, -this.v.z);
+    let dYaw = this.lastYaw === null || snap ? 0 : yawNow - this.lastYaw;
+    dYaw -= Math.round(dYaw / (Math.PI * 2)) * Math.PI * 2;
+    this.lastYaw = yawNow;
+    if (Math.abs(dYaw) > 0.6 || snap) { dYaw = 0; this.yawLag = 0; this.headLag = 0; } // set down somewhere else
+    this.yawLag = Math.max(-0.6, Math.min(0.6, (this.yawLag + dYaw * ground * (1 - crash)) * Math.exp(-sdt * 5)));
+    // The head is the quietest part: the eyes hold the line while the board comes round under them.
+    this.headLag = Math.max(-0.8, Math.min(0.8, (this.headLag + dYaw * ground * (1 - crash)) * Math.exp(-sdt * 3)));
+    const lag = this.yawLag * (1 - g) * (1 - railW);
+    const pelvisYaw = 0.3 - sm.windup * 0.25 - shifty * 0.35 - steer * 0.1 - lag * 0.35;
     this.e.set(sm.edge * 0.2, pelvisYaw, -0.06 - crouch * 0.2, 'YXZ');
     this.pelvisQ.setFromEuler(this.e);
     if (rag) this.pelvisQ.slerp(rag.pelvisQ, crash);
@@ -826,7 +842,7 @@ export class RiderModel {
     // reach back, so they lean less and twist the reaching shoulder toward the spot).
     let lean = 0.08 + tip * 0.7 + crouch * 0.32 * (1 - g) + load * 0.35 + g * style.lean
       - layout * 0.45 + tuck * 0.3 - hold * 0.08 + drag * dragSide * 0.3 + breathe * 0.02;
-    let chestYaw = pelvisYaw - steer * 0.14 - sm.windup * 0.75 * (1 - g * 0.6) + g * style.yaw + lead * 0.55 - shifty * 0.4;
+    let chestYaw = pelvisYaw + lag * 0.35 - steer * 0.14 - sm.windup * 0.75 * (1 - g * 0.6) + g * style.yaw + lead * 0.55 - shifty * 0.4;
     // Boardslide: square to the rail when the toe side leads; twist to look back over the shoulder when blind.
     chestYaw += ((slide > 0 ? 0 : 0.9) - chestYaw) * Math.abs(slide) * railW;
     const roll = sm.edge * 0.3 * (1 - heelC * 0.65) + // heelside the shoulders stay level, toeside the back one drops toward the snow
@@ -834,8 +850,8 @@ export class RiderModel {
       + cork * Math.sign(this.spinS) * 0.45 + this.railLeanS * railW * slide * 0.8;
     lean += angulate;
     if (crash > 0.001) lean += ((toeFall ? 1.2 : -0.7) - lean) * crash;
-    spring3(this.chX, this.chV, roll + tumbleR * 0.6 * crash, chestYaw + tumbleR * 0.5 * crash, -lean - w * 0.1, 16, 0.75, sdt, snap);
-    this.e.set(this.chX[0]!, this.chX[1]!, this.chX[2]!, 'YXZ');
+    spring3(this.chX, this.chV, roll + tumbleR * 0.6 * crash, chestYaw + tumbleR * 0.5 * crash, -lean - w * 0.1, 11, 0.9, sdt, snap);
+    this.e.set(this.chX[0]!, this.chX[1]! - lag * 0.8, this.chX[2]!, 'YXZ'); // past the spring: the lag is already the body's own weight
     this.chestQ.setFromEuler(this.e);
     if (rag) this.chestQ.slerp(rag.chestQ, crash);
     if (this.tweaked) this.chestQ.premultiply(this.tweakInv);
@@ -910,7 +926,7 @@ export class RiderModel {
       const lz = -1 + 2 * this.lookSwitch;
       this.v.set(0.45 + 0.35 * (1 - Math.abs(lz)), -0.25 - crouch * 0.1 + idle * 0.12, lz).normalize();
       // Standing: glance around. Spinning: the eyes lead the rotation. Carving: they look through the turn.
-      this.v.applyAxisAngle(WORLD_UP, Math.sin(wt * 0.37) * 0.45 * idle + lead * 0.9 - steer * 0.3);
+      this.v.applyAxisAngle(WORLD_UP, Math.sin(wt * 0.37) * 0.45 * idle + lead * 0.9 - steer * 0.3 - this.headLag * (1 - g) * (1 - railW));
       // Boardslide: look down the rail.
       if (railW * Math.abs(slide) > 0.01) this.v.lerp(this.down.set(Math.sign(slide), -0.35, 0).normalize(), Math.abs(slide) * railW).normalize();
       // Flips: once the board goes past vertical, the eyes find the ground to spot the landing.

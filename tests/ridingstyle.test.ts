@@ -73,4 +73,23 @@ describe('riding style', () => {
     expect(knee(j, 0)).toBeLessThan(tall - 10); // the knees come back up for the flight
     expect(worst).toBeLessThan(0.05);
   });
+
+  it('takes up a sudden turn of the board through hips, chest and head instead of swinging round as one piece', () => {
+    const r = new RiderModel(0.3), j = joints(r) as Joints & { pelvisQ: THREE.Quaternion; chestQ: THREE.Quaternion };
+    const head = (r as unknown as { head: THREE.Object3D }).head, q = new THREE.Quaternion(), f = new THREE.Vector3();
+    const yaw = (local: THREE.Quaternion) => { f.set(1, 0, 0).applyQuaternion(q.copy(r.root.quaternion).multiply(local)); return Math.atan2(-f.z, f.x); };
+    for (let i = 0; i < 120; i++) r.update(1 / 60, riding(0));
+    r.root.updateMatrixWorld(true);
+    const was = [yaw(j.pelvisQ), yaw(j.chestQ), yaw(head.quaternion)];
+    // The board whips 0.5 rad round in a tenth of a second.
+    for (let i = 0; i < 6; i++) { r.root.rotation.y += 0.5 / 6; r.root.updateMatrixWorld(true); r.update(1 / 60, riding(0)); }
+    const turned = [yaw(j.pelvisQ), yaw(j.chestQ), yaw(head.quaternion)].map((a, i) => { const d = a - was[i]!; return d - Math.round(d / (Math.PI * 2)) * Math.PI * 2; });
+    expect(turned[0]!).toBeGreaterThan(0.2);
+    expect(turned[0]!).toBeLessThan(0.45); // the hips go first
+    expect(turned[1]!).toBeLessThan(turned[0]! - 0.03); // then the chest
+    expect(turned[2]!).toBeLessThan(turned[1]!); // the head last
+    for (let i = 0; i < 120; i++) r.update(1 / 60, riding(0));
+    const end = [yaw(j.pelvisQ), yaw(j.chestQ), yaw(head.quaternion)].map((a, i) => { const d = a - was[i]!; return d - Math.round(d / (Math.PI * 2)) * Math.PI * 2; });
+    for (const a of end) expect(a).toBeCloseTo(0.5, 1); // and all of them arrive
+  });
 });
