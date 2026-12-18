@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { valueNoise2 } from '../core/Rng';
+import { buildCrags } from './RockCrags';
 
 /** Inner / outer radius of the backdrop annulus around the viewer, metres. */
 const R0 = 1500;
@@ -340,14 +341,44 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
       idx[n++] = b; idx[n++] = d; idx[n++] = e;
     }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('aShade', new THREE.BufferAttribute(shade, 3));
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
-  g.computeVertexNormals();
+  const g0 = new THREE.BufferGeometry();
+  g0.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g0.setIndex(new THREE.BufferAttribute(idx, 1));
+  g0.computeVertexNormals();
   // Make sure normals point up (winding depends on the ring direction).
-  const nrm = g.getAttribute('normal') as THREE.BufferAttribute;
+  const nrm = g0.getAttribute('normal') as THREE.BufferAttribute;
   if (nrm.getY(0) < 0) for (let v = 0; v < nv; v++) nrm.setXYZ(v, -nrm.getX(v), -nrm.getY(v), -nrm.getZ(v));
+
+  // Real rock: faceted granite towers and buttresses standing on the crests and steep faces. They
+  // are appended to this same geometry, so the whole range stays one draw call with one material.
+  const sampleVis = (qx: number, qz: number): number => {
+    const qr = Math.hypot(qx, qz);
+    if (qr <= R0 || qr >= R1) return 1;
+    const fj = (Math.log(qr / R0) / logRatio) * rings;
+    let fa = (Math.atan2(qz, qx) / TAU) * segments;
+    if (fa < 0) fa += segments;
+    const j0 = Math.min(rings, Math.max(0, Math.round(fj)));
+    const i0 = Math.min(segments, Math.max(0, Math.round(fa)));
+    return shade[(j0 * stride + i0) * 3]!;
+  };
+  const crags = buildCrags(seed + 7, { height: sampleGrid, vis: sampleVis, r0: R0, r1: R1, floor: FLOOR }, detail ? 48000 : 9000, detail);
+  const cv = crags.verts;
+  const posAll = new Float32Array((nv + cv) * 3), nrmAll = new Float32Array((nv + cv) * 3), shadeAll = new Float32Array((nv + cv) * 3);
+  posAll.set(pos);
+  posAll.set(crags.pos.subarray(0, cv * 3), nv * 3);
+  nrmAll.set(nrm.array as Float32Array);
+  nrmAll.set(crags.nrm.subarray(0, cv * 3), nv * 3);
+  shadeAll.set(shade);
+  shadeAll.set(crags.shade.subarray(0, cv * 3), nv * 3);
+  const idxAll = new Uint32Array(idx.length + cv);
+  idxAll.set(idx);
+  for (let c = 0; c < cv; c++) idxAll[idx.length + c] = nv + c;
+  g0.dispose();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(posAll, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nrmAll, 3));
+  g.setAttribute('aShade', new THREE.BufferAttribute(shadeAll, 3));
+  g.setIndex(new THREE.BufferAttribute(idxAll, 1));
 
   const mat = new THREE.ShaderMaterial({
     vertexShader: VERT,
