@@ -88,6 +88,8 @@ export class ChaseCamera {
   flat = false;
   /** Field of view this frame, degrees. */
   fov: number;
+  /** Swing the camera round the rider by this much, rad (the dream line's side and quarter shots). */
+  orbitBias = 0;
 
   constructor(cfg: Partial<ChaseCameraConfig> = {}) {
     this.cfg = { ...DEFAULT_CHASE, ...cfg };
@@ -164,7 +166,7 @@ export class ChaseCamera {
     // Trick shot: the side is picked as the grab starts and held, so a spin can't flip the camera across.
     if (trick > 0.5 && this.trickS < 0.02 && trickSide) this.orbitSide = trickSide.z * this.heading.x - trickSide.x * this.heading.z >= 0 ? 1 : -1;
     this.trickS += ((air ? Math.min(1, trick) : 0) - this.trickS) * ease(trick > this.trickS && air ? 3.5 : 2);
-    this.orbit = this.orbitSide * this.trickS * 0.6;
+    this.orbit = this.orbitSide * this.trickS * 0.6 + this.orbitBias;
     // Carve lean: the sideways pull of the turn (speed x turn rate, in g) banks the camera into it
     // and sinks it toward the snow, like the rider. None in the air, where the line is a straight arc.
     const pull = air || this.flat ? 0 : Math.max(-1, Math.min(1, this.turnS * this.speedS / 9.81 / 0.9));

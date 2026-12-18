@@ -31,6 +31,8 @@ import { PeerNetwork } from './net/PeerNetwork';
 import { Room } from './net/Room';
 import { cleanCode } from './net/RoomCode';
 import { GameMenu } from './menu/GameMenu';
+import { DreamCamera, SaverPage, Screensaver, watchInput } from './flow/Screensaver';
+import './flow/screensaver.css';
 import { Competition } from './score/Competition';
 import { ScoreHud } from './score/ScoreHud';
 import { uiAfterPress, viewAfterPress } from './score/ViewCycle';
@@ -143,6 +145,14 @@ const touch = !tooling && wantsTouch(params) ? new TouchControls() : null;
 const virtualDriver = virtualDriverMode ? new VirtualTestDriver(physics, spline, features, bus, terrain) : null;
 const flatSource: InputSource = virtualDriver ?? (autopilotMode ? new Autopilot(physics, spline, features) : desktop);
 let source: InputSource = flatSource;
+/** The dream line: left alone at the start, the game rides by itself until anything is touched (?screensaver=<seconds>, 0 = never). */
+const saver = new Screensaver(Math.max(0, Number(params.get('screensaver') ?? 25) || 0));
+const saverCam = new DreamCamera();
+const saverPage = new SaverPage();
+let saverPilot: Autopilot | null = null;
+let saverStuck = 0;
+let saverLines = 0;
+watchInput(saver);
 const tricks = new TrickTracker(bus, spline, features);
 // Every ride is a competition: points from the first drop-in to the end of the visit, alone or in a room.
 const competition = new Competition(tricks, browserStore());
@@ -634,7 +644,7 @@ const loop = new GameLoop({
     // VR: hold the run while calibrating or while safety has paused it.
     if (xr.active && (!xr.riding || xr.paused)) return;
     // Behind the menu the rider waits: standing always, riding only when alone (friends ride on, and so do you).
-    if (menu.open && (room.count === 0 || physics.state.holding)) return;
+    if (menu.open && !saver.on && (room.count === 0 || physics.state.holding)) return;
     markStep();
     // On foot in a rescue: the board is off, the walker is moved per frame (updateRescue).
     if (rescueHeld()) return;
@@ -660,7 +670,7 @@ const loop = new GameLoop({
         desktop.setGaze(st.holding ? null : gazeFrame);
       } else desktop.setGaze(null);
       source.sample(dt, input);
-      if (menu.open) input.edge = input.foreAft = input.pop = input.windup = input.grab = input.compression = 0;
+      if (menu.open && !saver.on) input.edge = input.foreAft = input.pop = input.windup = input.grab = input.compression = 0;
       // Headset start: stepping the lead foot forward into the riding stance drops in.
       if (xr.active && physics.state.holding) xr.holdInput(input);
       // Choosing a line: no drop-in until one is committed (a drop-in attempt is the commit).
@@ -1078,7 +1088,8 @@ function renderFrame(alpha: number): void {
   const jump = padPlay.takeFriend(), hail = xr.takeHail();
   if (jump || hail) jumpAsked = true;
   if (jumpAsked) jumpToFriend();
-  if (menu.open) { menu.pad(); return; }
+  updateSaver(dt, now);
+  if (menu.open) { if (!saver.on && !saver.padQuiet) menu.pad(); return; }
   if (s.holding && padPlay.skip) callMenu();
   if (padPlay.takeFirstUse() && view === 'first' && !params.has('view') && !xr.active) toggleView();
   const pressUp = desktop.isDown('Enter') || padPlay.up;
@@ -1290,6 +1301,66 @@ function jumpToFriend(): void {
   if (xr.active) comfort.blink();
 }
 
+// --- The dream line ------------------------------------------------------------------------------
+/** The scripted rider takes the board: nothing it rides is scored, kept or saved at the car. */
+function saverRide(): void {
+  runJumped = true;
+  competition.paused = true;
+  carSave.idle();
+  saverPilot = new Autopilot(physics, spline, features);
+  saverPilot.stylish = true;
+  // Each line is ridden a little differently: another turn rhythm, the tricks in another order.
+  saverPilot.targetSpeed = 16;
+  saverPilot.period = 2.6 + ((saverLines % 3) - 1) * 0.3;
+  saverPilot.trickN = saverLines * 3;
+  saverLines++;
+  source = saverPilot;
+  saverStuck = 0;
+}
+/** Once a frame: begin the dream line when the game is left alone at the start, film it, and give the board back at the first touch. */
+function updateSaver(dt: number, now: number): void {
+  const s = physics.state, pad = findPad();
+  let busy = false;
+  if (pad) {
+    for (let i = 0; i < pad.buttons.length && !busy; i++) busy = pad.buttons[i]?.pressed ?? false;
+    for (let i = 0; i < pad.axes.length && !busy; i++) busy = Math.abs(pad.axes[i] ?? 0) > 0.35;
+  }
+  saver.pad(busy);
+  const waiting = flow.state === 'hold' && s.holding && !runOver && !summit.active;
+  // Left standing at the start after Play: the menu comes back, and the dream line with it.
+  if (saver.due && waiting && useMenu && !menu.open && !xr.active && room.state === 'off') {
+    if (pointerLocked) document.exitPointerLock();
+    callMenu();
+  }
+  const can = useMenu && menu.open && !xr.active && room.state === 'off';
+  const change = saver.update(dt, saver.on ? can : can && waiting);
+  if (change === 'start') {
+    saverRide();
+    saverCam.begin(chase);
+    saverPage.show();
+  } else if (change === 'stop') {
+    if (source === saverPilot) source = flatSource;
+    saverPilot = null;
+    saverCam.end(chase);
+    saverPage.hide();
+    competition.paused = false;
+    delete input.flip;
+    delete input.spin;
+    input.spot = 0;
+    // Back on the summit, standing, as the game was left. (Into the headset: that start has already placed the rider.)
+    if (!xr.active) flow.restart();
+  }
+  if (!saver.on) return;
+  saverCam.update(dt, chase, !s.grounded && !s.rail);
+  // A line that has ended (buried, or stopped dead somewhere) or run long begins again from the top.
+  saverStuck = !s.crashed && !s.holding && physics.speed < 0.6 ? saverStuck + dt : 0;
+  if ((runOver && now - runOverAt > 1500) || saverStuck > 5 || saver.time > SAVER_LINE) {
+    if (flow.restart()) { saverRide(); saver.time = 0; }
+  }
+}
+/** Seconds one dream line runs before the next begins from the summit. */
+const SAVER_LINE = 150;
+
 // --- The menu -----------------------------------------------------------------------------------
 /** The menu called back while riding or waiting (Esc, the mouse let go, B on the pad at the start). */
 function callMenu(): void {
@@ -1421,7 +1492,7 @@ function updateSlide(dt: number): void {
     zoneRisk.prefetch(here === undefined ? riderS - SECTION : riderS, riderL);
     zoneBadge.update(dt, here ?? null, physics.state.grounded || !!physics.state.rail, camera);
   }
-  if (flow.state !== 'run' && zoneBadge.mesh.visible) zoneBadge.hide();
+  if ((flow.state !== 'run' || saver.on) && zoneBadge.mesh.visible) zoneBadge.hide();
   if (flow.state === 'hold') zoneBadge.trigger.reset();
   slideFlowWas = flow.state;
   if (slide.phase === 'none') { avyFx.update(dt, slide, origin, camera.getWorldPosition(avyEye)); return; }

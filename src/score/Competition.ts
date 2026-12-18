@@ -129,7 +129,11 @@ export class Competition {
     return lines.join('\n');
   }
 
+  /** Nothing counts (the dream line rides by itself). */
+  paused = false;
+
   private onTrick(c: Callout): void {
+    if (this.paused) return;
     this.trickText = c.trick;
     this.trickPoints = c.points > 0 ? `+${points(c.points)}` : '';
     this.trickSeq++;
@@ -140,6 +144,7 @@ export class Competition {
   }
 
   private onBank(banked: number): void {
+    if (this.paused) return;
     this.score += banked;
     if (banked > this.combo) this.combo = banked;
     this.pointsText = points(this.score);

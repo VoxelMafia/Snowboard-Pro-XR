@@ -5,6 +5,12 @@ import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
 import type { InputSource } from './InputSource';
 
+/** Dream line grabs in turn, as [edge, foreAft]: Indy, Method, Mute, Tail grab, Melon, Nose grab, Stalefish. */
+const GRABS = [[0, 0], [-1, 0], [0.6, 0], [0, -0.8], [-0.55, 0], [0, 0.8], [-0.6, -0.8]];
+
+/** Dream line: metres looked down the hill for trees and rocks, and the room it likes to either side of one. */
+const FREE_LOOK = 70, FREE_ROOM = 6;
+
 /**
  * Scripted rider for soak/perf tests and attract mode: rhythmic S-turns that steer into a lane
  * clear of jumps and rails, speed-check by turning harder when too fast, balance rails if it
@@ -34,6 +40,18 @@ export class Autopilot implements InputSource {
   /** Cruising speed, m/s. */
   targetSpeed = 14;
   period: number;
+  /**
+   * Dream line: a freeride rider. Finds its own line between the trees and rocks (no piste), keeps its balance
+   * like a pad rider, spins and grabs the airs big enough for it, and spots the landing in good time.
+   */
+  stylish = false;
+  /** Which grab and which way round comes next; set it to begin a line with another trick. */
+  trickN = 0;
+  private airBig = 0;
+  private spinFor = 0;
+  /** Where the dream line began across the hill: it stays near it. */
+  private home = NaN;
+  private wasAir = false;
   get steeringMode(): string { return this.mode; }
   get laneTargetNow(): number { return this.cachedLane; }
 
@@ -44,8 +62,45 @@ export class Autopilot implements InputSource {
     period = 2.6,
   ) { this.period = period; }
 
+  /**
+   * Freeride line: no piste to keep to, so look down the hill from where the rider is and take the
+   * clearest of nine lines, close to straight on and not far from where the run began.
+   */
+  private freeLane(s: number, l: number): number {
+    const f = this.features!;
+    if (this.home !== this.home) this.home = l;
+    const k0 = Math.max(0, Math.floor((s - 2) / f.sectionLength)), k1 = Math.floor((s + FREE_LOOK) / f.sectionLength);
+    const c0 = Math.max(0, Math.floor((s - 2) / 32)), c1 = Math.floor((s + FREE_LOOK) / 32);
+    const b0 = f.bandOf(l - 40), b1 = f.bandOf(l + 40);
+    let best = l, bestCost = Infinity;
+    for (let i = -4; i <= 4; i++) {
+      const lane = l + i * 7;
+      // Straight on is cheapest; the line already chosen is kept unless another is clearly better.
+      let cost = Math.abs(i) * 0.35 + Math.abs(lane - this.home) * 0.012 - (Math.abs(lane - this.cachedLane) < 4 ? 0.6 : 0);
+      for (let b = b0; b <= b1; b++) {
+        for (let k = k0; k <= k1; k++) {
+          const trees = f.trees(k, b);
+          for (let j = 0; j < trees.length; j++) {
+            const t = trees[j]!, ds = t.s - s, d = Math.abs(t.l - lane) - t.r;
+            if (ds > -2 && ds < FREE_LOOK && d < FREE_ROOM) cost += (1 - Math.max(0, d) / FREE_ROOM) * (1.2 - ds / FREE_LOOK) * 3;
+          }
+        }
+        for (let c = c0; c <= c1; c++) {
+          const rocks = f.rocks(c, b);
+          for (let j = 0; j < rocks.length; j++) {
+            const t = rocks[j]!, ds = t.s - s, d = Math.abs(t.l - lane) - t.r;
+            if (t.r > 0 && ds > -2 && ds < FREE_LOOK && d < FREE_ROOM) cost += (1 - Math.max(0, d) / FREE_ROOM) * (1.2 - ds / FREE_LOOK) * 3;
+          }
+        }
+      }
+      if (cost < bestCost) { bestCost = cost; best = lane; }
+    }
+    return best;
+  }
+
   private laneTarget(s: number, l: number): number {
     if (!this.features) return 0;
+    if (this.stylish) return this.freeLane(s, l);
     this.preferredBand ??= this.features.bandOf(l);
     // Cruise the nearest band's groomed corridor (kept clear of trees), dodging builds on it.
     const look = s + 40;
@@ -133,7 +188,7 @@ export class Autopilot implements InputSource {
       } else {
         // A newly detected jump or hazard must not teleport the target line across the piste.
         // Slew it at a rider-manageable traverse rate so the carve can set up progressively.
-        const maxShift = Math.max(0.35, Math.max(0, this.t - this.laneScanAt) * 3.5);
+        const maxShift = this.stylish ? 60 : Math.max(0.35, Math.max(0, this.t - this.laneScanAt) * 3.5);
         this.cachedLane += Math.max(-maxShift, Math.min(maxShift, desired - this.cachedLane));
       }
       this.laneScanAt = this.t;
@@ -153,6 +208,26 @@ export class Autopilot implements InputSource {
     return false;
   }
 
+  /** A grab on every real air, a spin with it when there is room, and eyes on the landing before the snow comes up. */
+  private airStyle(out: RiderInputState): void {
+    const s = this.physics.state, ttl = this.physics.timeToLand;
+    // How big the air is, read once just after the lip: 0 = a hop, 1 = room for a grab, 2 = room for a spin too.
+    if (!this.wasAir) { this.wasAir = true; this.airBig = -1; }
+    if (this.airBig < 0 && s.airTime > 0.12) { this.airBig = ttl > 0.95 ? 2 : ttl > 0.5 ? 1 : 0; this.spinFor = ttl > 1.7 ? 4 * Math.PI : 2 * Math.PI; }
+    if (this.airBig < 1) return;
+    const n = this.trickN;
+    if (this.airBig === 2) {
+      // Thrown round until the turn asked for is nearly there, then the eyes find the landing and the board runs out onto it.
+      if (ttl > 0.6 && Math.abs(s.spinAngle) < this.spinFor - 1.4) { out.spin = n % 2 === 0 ? 1 : -1; out.windup = 0; } else out.spot = 1;
+    }
+    if (ttl > 0.28) {
+      const g = GRABS[n % GRABS.length]!;
+      out.grab = 1;
+      out.edge = g[0]!;
+      out.foreAft = g[1]!;
+    }
+  }
+
   sample(dt: number, out: RiderInputState): void {
     this.t += dt;
     const p = this.physics;
@@ -161,6 +236,7 @@ export class Autopilot implements InputSource {
     out.pop = 0;
     out.windup = 0;
     out.grab = 0;
+    if (this.stylish) { out.assist = 1; out.spin = 0; out.spot = 0; out.flip = 0; if (s.grounded && this.wasAir) { this.wasAir = false; this.trickN++; } }
     // Stopped on its edge (a speed check that ran out of speed): drop in again.
     if (s.holding) { out.edge = 0; out.compression = 0; out.pop = 1; return; }
 
@@ -179,6 +255,7 @@ export class Autopilot implements InputSource {
       const dot = s.forward.x * s.velocity.x + s.forward.z * s.velocity.z;
       const vh = Math.hypot(s.velocity.x, s.velocity.z) || 1;
       out.windup = Math.max(-1, Math.min(1, ((dot >= 0 ? 1 : -1) * cr / vh) * 4));
+      if (this.stylish) this.airStyle(out);
       return;
     }
 
