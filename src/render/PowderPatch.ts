@@ -59,7 +59,7 @@ export class PowderPatch {
       }
     }
     g.setIndex(new THREE.BufferAttribute(idx, 1));
-    const mat = createSnowMaterial(seed, undefined, { table: this.table, cells, sub });
+    const mat = createSnowMaterial(seed, undefined, { table: this.table, cells, sub, step: terrain.grid.cell / sub });
     mat.stencilWrite = true;
     mat.stencilRef = 1;
     mat.stencilFunc = THREE.AlwaysStencilFunc;

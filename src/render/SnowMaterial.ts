@@ -176,6 +176,9 @@ const NOISE_GLSL = /* glsl */ `
  * - dual-tier crystal sun glints.
  */
 /** `hole` (sMin, sMax, lMin, lMax in slope coordinates): pixels inside are not drawn. A coarse far ring uses it to cut out the patch the fine near ring covers. */
+/** How deep a full cut of the trail map is in bottomless powder, metres (GLSL float). Darius, 2026-12-18: three times the old 0.3. */
+const TRENCH_POWDER = '0.9';
+
 /** Vertex-stage copy of the trail lookup: the powder patch sinks its vertices into the cut track. */
 const TRAIL_VERTEX_GLSL = /* glsl */ `
   uniform sampler2D uTrailMap;
@@ -187,10 +190,16 @@ const TRAIL_VERTEX_GLSL = /* glsl */ `
     vec2 t = texture2D(uTrailMap, uv).rg;
     float inside = step(0.0, uv.x) * step(0.0, uv.y) * step(uv.x, 1.0) * step(uv.y, 1.0);
     return (t.g - t.r) * inside;
+  }
+  // The trench is far deeper than the mesh is fine, so a cut read at one point would stand its
+  // walls on single triangles (a row of teeth). Read over the neighbouring vertices too, the walls
+  // slump over two of them: a deep trough with soft shoulders.
+  float trailSink(vec2 w, float d) {
+    return trailHV(w) * 0.4 + (trailHV(w + vec2(d, 0.0)) + trailHV(w - vec2(d, 0.0)) + trailHV(w + vec2(0.0, d)) + trailHV(w - vec2(0.0, d))) * 0.15;
   }`;
 
 /** What PowderPatch gives its material: the terrain vertices under the patch, and how finely to split their cells. */
-export interface PatchTable { table: THREE.DataTexture; cells: number; sub: number }
+export interface PatchTable { table: THREE.DataTexture; cells: number; sub: number; /** Metres between two fine vertices. */ step: number }
 
 /**
  * The patch has no vertices of its own: each one is worked out here from the terrain triangle it
@@ -273,7 +282,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
         '#include <begin_vertex>\nvPiste = aPiste;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
           (sink
             ? // The trench is real here: full depth around the rider, fading out before the patch ends.
-              'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailHV(sinkXZ) * mix(0.3, 0.05, aPiste) * (1.0 - clamp(aRock * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
+              'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSink(sinkXZ, ' + patch!.step.toFixed(3) + ') * mix(' + TRENCH_POWDER + ', 0.05, aPiste) * (1.0 - clamp(aRock * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
             : '') +
           'vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldGeoN = normalize(mat3(modelMatrix) * objectNormal);',
       );
@@ -458,8 +467,8 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
         float trailShade = 0.0;
         #ifdef SNOW_TRAILS
         {
-          // Board tracks: a soft trough up to ~30 cm deep in powder, a few cm on corduroy.
-          float depthM = mix(0.3, 0.05, vPiste) * (1.0 - rockAmt);
+          // Board tracks: a trough up to ~90 cm deep in powder, a few cm on corduroy.
+          float depthM = mix(${TRENCH_POWDER}, 0.05, vPiste) * (1.0 - rockAmt);
           float e = uTrailSize / 512.0;
           vec2 t0 = trailT(vSnowWorld.xz);
           float h0 = t0.x;

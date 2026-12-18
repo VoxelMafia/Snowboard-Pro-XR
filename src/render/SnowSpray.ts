@@ -125,12 +125,12 @@ export class SnowSpray {
       const along = skid > 0.35 || Math.random() < wall ? (Math.random() - 0.5) * 1.4 : -0.76 + Math.random() * 0.65;
       const big = Math.random() < wall * 0.75;
       const s = 1.6 + Math.random() * (2.6 + powder * 2.1 + skid * 1.8) + speed * (0.13 + skid * 0.08) + (big ? 1.5 + Math.random() * 3.5 : 0);
-      const vy = (1.1 + skid * 0.9) + Math.random() * (2.2 + skid * 1.4) * strength + (big ? 2.5 + Math.random() * 6.5 + speed * 0.1 : 0);
+      const vy = (1.1 + skid * 0.9) + Math.random() * (2.2 + skid * 1.4) * strength + (big ? 3.5 + Math.random() * 8.5 + speed * 0.1 : 0);
       const carryFwd = speed * (0.35 - skid * 0.15);
       this.spawn(
         at.x + fwd.x * along, at.y + 0.05, at.z + fwd.z * along,
         out.x * s + fwd.x * carryFwd, vy, out.z * s + fwd.z * carryFwd,
-        (0.055 + Math.random() * (0.085 + powder * 0.2 + skid * 0.06) + (big ? 0.12 + Math.random() * 0.3 : 0)) * this.grain,
+        (0.055 + Math.random() * (0.085 + powder * 0.2 + skid * 0.06) + (big ? 0.16 + Math.random() * 0.4 : 0)) * this.grain,
       );
     }
   }
@@ -148,12 +148,12 @@ export class SnowSpray {
       const along = rooster ? -0.7 - Math.random() * 0.3 : (Math.random() - 0.3) * 1.4;
       const sd = (Math.random() - 0.5) * 0.7;
       const out = (Math.random() - 0.5) * 2.2;
-      const vy = rooster ? 1.5 + Math.random() * 2.5 * powder + speed * 0.12 : 0.4 + Math.random() * 1.2;
+      const vy = rooster ? 2.2 + Math.random() * 3.8 * powder + speed * 0.14 : 0.4 + Math.random() * 1.2;
       const back = rooster ? speed * (0.5 + Math.random() * 0.25) : speed * (0.75 + Math.random() * 0.2);
       this.spawn(
         at.x + fwd.x * along + side.x * sd, at.y + 0.1, at.z + fwd.z * along + side.z * sd,
         fwd.x * back + side.x * out, vy, fwd.z * back + side.z * out,
-        0.12 + Math.random() * 0.22,
+        0.16 + Math.random() * 0.3,
       );
     }
   }
@@ -174,8 +174,8 @@ export class SnowSpray {
       const carry = speed * (0.72 + Math.random() * 0.2);
       this.spawn(
         at.x + fwd.x * along + side.x * sgn * 0.12, at.y + Math.random() * 0.06, at.z + fwd.z * along + side.z * sgn * 0.12,
-        fwd.x * carry + side.x * out, 0.7 + Math.random() * 1.5 + speed * 0.04, fwd.z * carry + side.z * out,
-        0.06 + Math.random() * 0.12,
+        fwd.x * carry + side.x * out, 1.0 + Math.random() * 2.1 + speed * 0.05, fwd.z * carry + side.z * out,
+        0.08 + Math.random() * 0.16,
       );
     }
   }
