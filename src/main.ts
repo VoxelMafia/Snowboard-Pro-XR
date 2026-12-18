@@ -1155,6 +1155,8 @@ telemetry.watch('radio', () => radio.state);
 applyView();
 // The menu stands over the summit, where the rider waits; Play begins the visit.
 if (useMenu) { flow.begin(false); openMenu(); } else beginSitting();
+// The visit opens on the dream line: it rides behind the menu from the first frame, until anything is touched.
+saver.idle = saver.delay;
 let lastXRT = -1;
 let cpuMs = 0;
 const animate = (t: number, frame?: XRFrame): void => {
