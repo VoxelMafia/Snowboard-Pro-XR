@@ -59,7 +59,8 @@ import { SlopeSpline } from './terrain/SlopeSpline';
 import { SnowRibbon } from './terrain/SnowRibbon';
 import { Comfort } from './vr/Comfort';
 import { ComfortOverlay } from './vr/ComfortOverlay';
-import { pickQuality } from './vr/QualityProfile';
+import { PHONE, pickQuality } from './vr/QualityProfile';
+import { FramePace } from './render/FramePace';
 import type { GazeFrame } from './input/GazeSteer';
 import { wrapAngle, yawOf } from './vr/Stance';
 import { browserStore, DreamPolicy } from './flow/DreamPolicy';
@@ -1057,6 +1058,7 @@ function renderFrame(alpha: number): void {
   if (post && !xr.active) post.render(dt);
   else renderer.render(scene, camera);
   telemetry.frame(dt);
+  pace?.frame(now, !xr.active);
 
   if (runOver && (autopilotMode || virtualDriverMode) && now - runOverAt > 1500) flow.restart();
   updateSummit(dt);
@@ -1171,6 +1173,8 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
   post?.setSize(innerWidth, innerHeight, renderer.getPixelRatio());
 });
+/** Phones: the resolution gives way to keep the frame rate, and with it the answer to the thumbs (?pace=0..4). */
+const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, scene, () => renderer.setSize(innerWidth, innerHeight), params.get('pace')) : null;
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };

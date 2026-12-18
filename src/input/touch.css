@@ -22,5 +22,6 @@ html.touch canvas { touch-action: none; }
 .turn-phone { display: none; }
 @media (orientation: portrait) {
   html.touch .turn-phone { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; color: #fff; background: rgba(10, 20, 36, .93); font: 600 20px/1.35 system-ui, sans-serif; }
+  html.touch .turn-phone small { font-size: 14px; font-weight: 500; opacity: .75; }
   html.touch .turn-phone span { font-size: 54px; transform: rotate(90deg); }
 }

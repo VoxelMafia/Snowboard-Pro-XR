@@ -27,10 +27,12 @@ export function wantsTouch(params: URLSearchParams): boolean {
   return params.has('touch') ? params.get('touch') !== '0' : isTouchDevice();
 }
 
-const TRAVEL = 52; // px from the centre of a stick to its rim
+const TRAVEL = 44; // px from the centre of a stick to its rim
+/** A thumb on glass moves less and feels no spring: the stick answers sooner than a real one (the pad's own curve comes on top). */
+const SHAPE = 0.62;
 const HOLD_AGAIN = 0.5; // s the new-run button is held before it counts
 interface Key { readonly el: HTMLElement; readonly index: number; readonly reach: number; x: number; y: number; id: number }
-interface Stick { readonly ring: HTMLElement; readonly knob: HTMLElement; readonly axis: number; id: number; cx: number; cy: number; x: number; y: number; homeX: number; homeY: number; drawn: number }
+interface Stick { readonly ring: HTMLElement; readonly knob: HTMLElement; readonly axis: number; id: number; cx: number; cy: number; x: number; y: number; kx: number; ky: number; homeX: number; homeY: number; drawn: number }
 interface TypedMove { readonly x: { value: number }; readonly y: { value: number }; readonly value: unknown }
 type StyleMap = { set(name: string, value: unknown): void };
 
@@ -69,7 +71,7 @@ export class TouchControls {
     root.hidden = true;
     const add = (cls: string, text = ''): HTMLElement => { const e = document.createElement('div'); e.className = cls; e.textContent = text; root.appendChild(e); return e; };
     for (let i = 0; i < 2; i++) {
-      this.sticks.push({ ring: add('ring'), knob: add('knob'), axis: i * 2, id: -1, cx: 0, cy: 0, x: 0, y: 0, homeX: 0, homeY: 0, drawn: -1 });
+      this.sticks.push({ ring: add('ring'), knob: add('knob'), axis: i * 2, id: -1, cx: 0, cy: 0, x: 0, y: 0, kx: 0, ky: 0, homeX: 0, homeY: 0, drawn: -1 });
     }
     const key = (cls: string, text: string, index: number, reach: number): HTMLElement => { const el = add(`key ${cls}`, text); this.keys.push({ el, index, reach, x: 0, y: 0, id: -1 }); return el; };
     key('jump', 'JUMP', PAD.A, 62);
@@ -82,7 +84,8 @@ export class TouchControls {
     this.againEl = key('small again-key', '\u21BA', -2, 30);
     const turn = document.createElement('div');
     turn.className = 'turn-phone';
-    turn.innerHTML = '<span>\u{1F4F1}</span>Turn your phone sideways to ride';
+    turn.innerHTML = '<span>\u{1F4F1}</span>Turn your phone sideways to ride<small>Tap to play upright</small>';
+    turn.addEventListener('click', () => turn.remove());
     document.documentElement.classList.add('touch');
     document.body.append(root, turn);
 
@@ -145,7 +148,7 @@ export class TouchControls {
     const s = this.sticks[x < innerWidth / 2 ? 0 : 1]!;
     if (s.id !== -1) return;
     s.id = e.pointerId;
-    s.cx = x; s.cy = y; s.x = s.y = 0;
+    s.cx = x; s.cy = y; s.x = s.y = s.kx = s.ky = 0;
     s.drawn = -1;
     try { this.root.setPointerCapture(e.pointerId); } catch { /* the finger is already gone */ }
   };
@@ -162,7 +165,10 @@ export class TouchControls {
         s.cx += dx * over; s.cy += dy * over;
         dx -= dx * over; dy -= dy * over;
       }
-      s.x = dx / TRAVEL; s.y = dy / TRAVEL;
+      // Shaped along the push, so the direction stays the thumb's.
+      const r = Math.min(1, Math.hypot(dx, dy) / TRAVEL), k = r > 1e-3 ? Math.pow(r, SHAPE) / r : 0;
+      s.x = (dx / TRAVEL) * k; s.y = (dy / TRAVEL) * k;
+      s.kx = dx; s.ky = dy;
       s.drawn = -1;
       return;
     }
@@ -242,7 +248,7 @@ export class TouchControls {
       s.drawn = 1;
       const held = s.id !== -1, cx = held ? s.cx : s.homeX, cy = held ? s.cy : s.homeY;
       this.place(s.ring, this.moves[i]!, cx, cy);
-      this.place(s.knob, this.moves[i + 2]!, cx + s.x * TRAVEL, cy + s.y * TRAVEL);
+      this.place(s.knob, this.moves[i + 2]!, cx + (held ? s.kx : 0), cy + (held ? s.ky : 0));
       s.ring.classList.toggle('on', held);
       s.knob.classList.toggle('on', held);
     }

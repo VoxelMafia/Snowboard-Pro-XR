@@ -47,8 +47,8 @@ export const QUEST: QualityProfile = {
   maxTriangles: 200_000, maxDrawCalls: 90, frameRates: [90, 72], foveation: 1, framebufferScale: 1,
 };
 
-/** Phones and tablets: the light profile, a little sharper (their screens are small and dense). */
-export const PHONE: QualityProfile = { ...QUEST, pixelRatioCap: 1.5 };
+/** Phones and tablets: the light profile; FramePace lowers the resolution further where the frames run slow. */
+export const PHONE: QualityProfile = { ...QUEST };
 
 export function pickQuality(param: string | null, isXR: boolean): QualityProfile {
   if (param === 'quest') return QUEST;
