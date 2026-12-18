@@ -784,10 +784,10 @@ function renderFrame(alpha: number): void {
   const buried = physics.sinkDistance;
   const planing = Math.min(1, Math.max(0, (physics.speed - 1) / 6));
   // From the rider's own eyes (headset, desktop first person) the board has to be seen: it rides on
-  // top of the snow there, only settling in a little when standing. (Drawn 6 to 20 cm under the
+  // top of the snow there, only settling in a little when standing. (Drawn 6 cm and more under the
   // surface it was hidden but for the tip of the nose: "is the board so small?")
   const ownEyes = xr.active || view === 'first';
-  const drawnSink = Math.min(buried, ownEyes ? 0.03 * (1 - planing) : 0.2 - 0.14 * planing);
+  const drawnSink = Math.min(buried, ownEyes ? 0.09 * (1 - planing) : 0.6 - 0.42 * planing);
   const planeWant = buried > 0 ? (0.05 + 0.09 * loose) * planing : 0;
   plane += (planeWant - plane) * Math.min(1, dt * (planeWant > plane ? 3 : 6));
   drawnDepth += ((loose > 0.3 ? drawnSink : 0) - drawnDepth) * Math.min(1, dt * 8);
