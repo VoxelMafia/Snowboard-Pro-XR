@@ -783,14 +783,16 @@ function renderFrame(alpha: number): void {
   const loose = s.grounded && !s.crashed ? POWDER[gs.surface] ?? 0 : 0;
   const buried = physics.sinkDistance;
   const planing = Math.min(1, Math.max(0, (physics.speed - 1) / 6));
-  // From the rider's own eyes (headset, desktop first person) the board has to be seen: it rides on
-  // top of the snow there, only settling in a little when standing. (Drawn 6 cm and more under the
-  // surface it was hidden but for the tip of the nose: "is the board so small?")
+  // From the rider's own eyes (headset, desktop first person) the board has to be seen, and so has
+  // how deep the snow is: there the track is cut around the board itself (see the trail cut below)
+  // and the board rides down in that trough, the snow standing shin high beside it. (Sunk into
+  // uncut snow it was hidden but for the tip of the nose: "is the board so small?")
   const ownEyes = xr.active || view === 'first';
-  const drawnSink = Math.min(buried, ownEyes ? 0.09 * (1 - planing) : 0.6 - 0.42 * planing);
+  const drawnSink = Math.min(buried, ownEyes ? 0.3 - 0.08 * planing : 0.6 - 0.42 * planing);
   const planeWant = buried > 0 ? (0.05 + 0.09 * loose) * planing : 0;
   plane += (planeWant - plane) * Math.min(1, dt * (planeWant > plane ? 3 : 6));
-  drawnDepth += ((loose > 0.3 ? drawnSink : 0) - drawnDepth) * Math.min(1, dt * 8);
+  // (Own eyes: the view goes down with the board, so it settles in gently.)
+  drawnDepth += ((loose > 0.3 ? drawnSink : 0) - drawnDepth) * Math.min(1, dt * (ownEyes ? 3 : 8));
   // Back up to the surface by exactly what physics sank it, then down by the eased drawn depth: the
   // board leaves and meets the snow without a jump.
   // (A fall is drawn where the body lies.)
@@ -1014,8 +1016,9 @@ function renderFrame(alpha: number): void {
     const slip = speed > 0.5 ? Math.abs(s.velocity.dot(side)) / speed : 0;
     const deep = POWDER[gs.surface] ?? 0;
     // The trench is real geometry near the rider, so it opens behind the board: under the board
-    // the snow stays up and the board keeps planing through it.
-    const back = speed > 0.5 ? 0.2 + 0.35 * (1 - slip) : 0;
+    // the snow stays up and the board keeps planing through it. From the rider's own eyes it opens
+    // just ahead of the nose instead, and the board is seen riding down in it.
+    const back = speed <= 0.5 ? 0 : ownEyes && deep > 0.3 ? -0.8 * (1 - slip) : 0.2 + 0.35 * (1 - slip);
     boardCut(ownCut, s.edgeAngle, slip, speed, deep, s.crashed);
     trailMap.update(renderer, renderPos.x - travel.x * back, renderPos.z - travel.z * back, s.forward.x, s.forward.z,
       ownCut.depth, ownCut.halfWidth, s.crashed ? 0.5 : 0.45, dt, ownCut.bank, ownCut.sluff);
