@@ -873,6 +873,7 @@ function renderFrame(alpha: number): void {
     riderPose.sink = physics.sink;
     riderPose.edgeAngle = drawnEdge;
     riderPose.spinRate = physics.spinRate;
+    riderPose.airStyle = physics.airStyle;
     riderPose.flipAngle = attitude.flip;
     riderPose.rail = s.rail?.style ?? null;
     riderPose.railLean = s.rail?.lean ?? 0;

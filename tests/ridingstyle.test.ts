@@ -92,4 +92,25 @@ describe('riding style', () => {
     const end = [yaw(j.pelvisQ), yaw(j.chestQ), yaw(head.quaternion)].map((a, i) => { const d = a - was[i]!; return d - Math.round(d / (Math.PI * 2)) * Math.PI * 2; });
     for (const a of end) expect(a).toBeCloseTo(0.5, 1); // and all of them arrive
   });
+
+  it('styles an air from laid out (long body, arms wide) to pulled in tight, blending without a snap', () => {
+    const air = (airStyle: number): RiderPose => ({ ...base, air: true, spinRate: 7, airStyle });
+    const span = (j: Joints) => j.hands[0]!.distanceTo(j.hands[1]!);
+    const long = settle(air(-1)), mid = settle(air(0)), tight = settle(air(1));
+    expect(knee(long, 0)).toBeGreaterThan(knee(mid, 0) + 10);
+    expect(knee(tight, 0)).toBeLessThan(knee(mid, 0) + 1);
+    expect(span(long)).toBeGreaterThan(span(tight) + 0.5);
+    expect(span(long)).toBeGreaterThan(1.1);
+    // No spin needed: the stick alone pulls a straight air in.
+    expect(span(settle({ ...base, air: true, airStyle: 1 }))).toBeLessThan(span(settle({ ...base, air: true })) - 0.2);
+    // Flicked from one end to the other, the body takes its time.
+    const r = new RiderModel(0.3), j = joints(r), prev = new THREE.Vector3();
+    for (let i = 0; i < 90; i++) r.update(1 / 60, air(1));
+    let worst = 0;
+    for (let i = 0; i < 60; i++) { prev.copy(j.hands[0]!); r.update(1 / 60, air(-1)); worst = Math.max(worst, prev.distanceTo(j.hands[0]!)); }
+    expect(worst).toBeLessThan(0.09);
+    // On the snow it does nothing.
+    const a = settle({ ...riding(0), airStyle: -1 }), b = settle(riding(0));
+    expect(a.hands[0]!.distanceTo(b.hands[0]!)).toBeLessThan(1e-6);
+  });
 });

@@ -42,6 +42,7 @@ const POSES: Record<string, Partial<RiderPose>> = {
   boardslide: { rail: 'boardslide', railDir: 1, railLean: 0.1 }, blindslide: { rail: 'boardslide', railDir: -1, railLean: -0.1 },
   poke: { grab: 1, compression: 0.6, air: true, foreAft: 1 }, bone: { grab: 1, compression: 0.6, air: true, edge: 1 },
   shifty: { air: true, windup: 1, compression: 0.3 }, land: {},
+  longspin: { air: true, spinRate: 7, airStyle: -1 }, tightspin: { air: true, spinRate: 7, airStyle: 1 }, longair: { air: true, airStyle: -1 }, tightair: { air: true, airStyle: 1 },
   crashtoe: { speed: 3, crash: { time: 2, strength: 1, throwToe: 1, throwNose: 0.3, tumble: 0, settled: true } },
   crashheel: { speed: 3, crash: { time: 2, strength: 1, throwToe: -1, throwNose: 0, tumble: 0, settled: true } },
   tumble: { speed: 8, crash: { time: 0.3, strength: 1, throwToe: -1, throwNose: 0.5, tumble: 1.2, settled: false } },

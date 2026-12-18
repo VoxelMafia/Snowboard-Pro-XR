@@ -37,6 +37,8 @@ export interface RiderPose {
   edgeAngle?: number;
   /** Air spin rate (rad/s, + counter-clockwise from above): shoulders, arms and eyes lead the spin. */
   spinRate?: number;
+  /** How the air is styled, -1 laid out (long body, hips forward, back arched, arms wide) to +1 pulled in tight; 0 leaves it to the trick. */
+  airStyle?: number;
   /** Flip rotation so far this air (rad): tuck or layout shape, cork shoulder drop, spotting. */
   flipAngle?: number;
   /** On a rail or box: the slide style, else null. */
@@ -91,6 +93,7 @@ export function poseFromInput(i: RiderInputState, air: boolean, out: RiderPose, 
   out.sink = 0;
   out.edgeAngle = i.edge * 0.9;
   out.spinRate = 0;
+  out.airStyle = 0;
   out.flipAngle = 0;
   out.rail = null;
   out.railLean = 0;
@@ -362,6 +365,7 @@ export class RiderModel {
   private readonly boneX = new Float32Array(3); private readonly boneV = new Float32Array(3);
   private reachS = 0;
   private popC = 0;
+  private styleS = 0;
   /** How far the board has turned ahead of the upper body (rad), and its heading last frame. */
   private yawLag = 0;
   private lastYaw: number | null = null;
@@ -673,10 +677,14 @@ export class RiderModel {
     const idle = this.idleS, drag = Math.abs(this.dragS), dragSide = Math.sign(this.dragS), press = this.pressS, railW = this.railS, slide = this.slideS, hold = this.holdBlend;
     const lead = Math.max(-1, Math.min(1, this.spinS / 6)) * air; // shoulders and eyes lead the spin
     // A real spin is pulled in tight: arms wrapped to the body, knees up. Spread wide it turns like a statue on a turntable.
-    const spinF = smooth01((Math.abs(this.spinS) - 2) / 4) * air * (1 - g) * (1 - crash), spinD = Math.sign(this.spinS);
+    // The rider styles it: laid out long with the arms wide, or pulled in tight. Eased, so the body opens and folds, never snaps.
+    this.styleS += (Math.max(-1, Math.min(1, pose.air ? pose.airStyle ?? 0 : 0)) - this.styleS) * (dt === 0 ? 1 : Math.min(1, Math.min(dt, 1 / 30) * 7));
+    const free = air * (1 - g) * (1 - crash), long = Math.max(0, -this.styleS) * free, tight = Math.max(0, this.styleS) * free;
+    const spinD = Math.sign(this.spinS) || 1;
+    const spinF = Math.max(smooth01((Math.abs(this.spinS) - 2) / 4) * free * (1 - long), tight);
     const flipping = smooth01((Math.abs(this.flipRate) - 1) / 2) * air;
     const tuck = flipping * smooth01((sm.compression - 0.2) / 0.5); // knees to chest
-    const layout = flipping - tuck; // stretched out, arms wide
+    const layout = Math.max((flipping - tuck) * (1 - tight), long); // stretched out, arms wide
     const cork = flipping * smooth01((Math.abs(this.spinS) - 1.5) / 2.5); // off axis: lead shoulder drops
     const shifty = sm.windup * air * (1 - g * 0.5); // hips and board twisted against the shoulders
     const style = GRABS[this.grabKind] ?? GRABS.Mute!;
@@ -707,7 +715,7 @@ export class RiderModel {
     // Legs loaded for a pop, or soaking up a landing: folded over the knees, hands low in front.
     const load = Math.max(sm.compression, this.landC) * ground * (1 - idle) * (1 - crash);
     const powder = this.sinkS * moving;
-    const crouch = clamp01(0.14 - idle * 0.02 + heelC * 0.2 + toeC * 0.3 + air * 0.08 + spinF * 0.2 - pop * 0.4 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.3 + hold * 0.22
+    const crouch = clamp01(0.14 - idle * 0.02 + heelC * 0.2 + toeC * 0.3 + air * 0.08 + spinF * 0.2 + tight * 0.14 - pop * 0.4 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.3 + hold * 0.22
       + this.kickC * 0.5 + this.landC * 0.75 + drag * 0.1 + Math.abs(press) * 0.2 + railW * 0.3
       - layout * 0.4);
     const hipY = ANKLE_Y + (THIGH + SHIN) * (0.96 - crouch * 0.5);
@@ -716,7 +724,7 @@ export class RiderModel {
     const rock = w * (Math.sin(wt * 9.5) * 0.7 + Math.sin(wt * 15.3) * 0.3);
     const breathe = Math.sin(wt * 1.6) * idle;
     // Hips: lower with crouch, over the working edge, back over the heels in the hold, toward a pressed end.
-    let hx = sm.edge * 0.14 + tip * 0.3 - crouch * 0.07 + rock * 0.05 + drag * dragSide * 0.07 + toeC * 0.07
+    let hx = long * 0.07 + sm.edge * 0.14 + tip * 0.3 - crouch * 0.07 + rock * 0.05 + drag * dragSide * 0.07 + toeC * 0.07
       - hold * 0.06 + this.railLeanS * 0.3 * railW * (1 - Math.abs(slide));
     let hy = hipY - w * 0.04 - g * air * 0.08 + breathe * 0.006;
     let hz = -(body ? body.fore * 0.5 : sm.foreAft * 0.12) * (1 - g) - press * 0.08 + idle * 0.045 + powder * 0.1 + this.railLeanS * 0.3 * railW * Math.abs(slide);
@@ -850,7 +858,7 @@ export class RiderModel {
     const roll = sm.edge * 0.3 * (1 - heelC * 0.65) + // heelside the shoulders stay level, toeside the back one drops toward the snow
        rock * 0.25 + g * style.roll - press * 0.3
       + cork * Math.sign(this.spinS) * 0.45 + this.railLeanS * railW * slide * 0.8;
-    lean += angulate + spinF * 0.14;
+    lean += angulate + spinF * 0.14 + tight * 0.12;
     if (crash > 0.001) lean += ((toeFall ? 1.2 : -0.7) - lean) * crash;
     spring3(this.chX, this.chV, roll + tumbleR * 0.6 * crash, chestYaw + tumbleR * 0.5 * crash, -lean - w * 0.1, 11, 0.9, sdt, snap);
     this.e.set(this.chX[0]!, this.chX[1]! - lag * 0.8, this.chX[2]!, 'YXZ'); // past the spring: the lag is already the body's own weight
