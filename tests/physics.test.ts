@@ -167,12 +167,12 @@ describe('powder immersion', () => {
     p.reset(0, 0, 0, -1, 2);
     const input = createInput();
     for (let i = 0; i < 240; i++) p.step(input, DT);
-    expect(p.sink).toBeGreaterThan(0.64);
-    expect(p.state.position.y).toBeLessThan(0.18);
+    expect(p.sink).toBeGreaterThan(0.6);
+    expect(p.state.position.y).toBeLessThan(0.2);
     expect(p.state.position.y).toBeGreaterThanOrEqual(0);
   });
 
-  it('fast board still cuts into powder instead of floating above it', () => {
+  it('fast board planes just under the surface: still in the powder, never hovering on it', () => {
     const ground: Ground = {
       sample(_x, _z, out) {
         out.height = 0.5;
@@ -186,8 +186,9 @@ describe('powder immersion', () => {
     p.reset(0, 0, 0, -1, 18);
     const input = createInput();
     for (let i = 0; i < 120; i++) p.step(input, DT);
-    expect(p.sink).toBeGreaterThan(0.6);
-    expect(p.state.position.y).toBeLessThan(0.2);
+    expect(p.sink).toBeGreaterThan(0.15);
+    expect(p.sink).toBeLessThan(0.4);
+    expect(p.state.position.y).toBeLessThan(0.45);
   });
 
   it('pops upward from the powder surface after first sinking into it', () => {

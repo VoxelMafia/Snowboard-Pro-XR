@@ -803,8 +803,12 @@ function renderFrame(alpha: number): void {
   // and the board rides down in that trough, the snow standing shin high beside it. (Sunk into
   // uncut snow it was hidden but for the tip of the nose: "is the board so small?")
   const ownEyes = xr.active || view === 'first';
-  const drawnSink = Math.min(buried, ownEyes ? 0.3 - 0.08 * planing : 0.6 - 0.42 * planing);
-  const planeWant = buried > 0 ? (0.05 + 0.09 * loose) * planing : 0;
+  // How deep it rides is the physics' own float now: up with speed and with the weight back, down
+  // into it when slow, nose-heavy or thrown across in a slash (then back up like a cork).
+  const drawnSink = Math.min(buried, ownEyes ? 0.3 - 0.08 * planing : 0.6 - 0.42 * planing + 0.3 * physics.slash);
+  // The nose lifts as it planes, further with the weight on the back foot.
+  const backFoot = s.grounded ? Math.max(0, -input.foreAft * (s.velocity.dot(s.forward) < 0 ? -1 : 1)) : 0;
+  const planeWant = buried > 0 ? (0.05 + 0.09 * loose) * planing + 0.12 * loose * backFoot * Math.min(1, physics.speed / 5) : 0;
   plane += (planeWant - plane) * Math.min(1, dt * (planeWant > plane ? 3 : 6));
   // (Own eyes: the view goes down with the board, so it settles in gently.)
   drawnDepth += ((loose > 0.3 ? drawnSink : 0) - drawnDepth) * Math.min(1, dt * (ownEyes ? 3 : 8));
@@ -978,7 +982,8 @@ function renderFrame(alpha: number): void {
     const speed = s.velocity.length();
     const edge = Math.abs(s.edgeAngle);
     const skid = Math.abs(Math.sin(physics.lastSlip));
-    const strength = Math.min(1, Math.max(Math.max(0, edge - 0.14) * 1.6, skid * 1.15)) * Math.min(1, speed / 11);
+    // (A slash in deep snow throws its wall of snow whatever the speed.)
+    const strength = Math.max(Math.min(1, Math.max(Math.max(0, edge - 0.14) * 1.6, skid * 1.15)) * Math.min(1, speed / 11), physics.slash);
     if (strength > 0.02) {
       const spraySign = Math.abs(s.edgeAngle) > 0.06 ? -Math.sign(s.edgeAngle) : 1;
       side.crossVectors(s.forward, gs.normal).normalize().multiplyScalar(spraySign);

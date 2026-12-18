@@ -487,6 +487,9 @@ export class SnowboardPhysics {
   wobble = 0;
   /** 0..1 how far the board has sunk into deep snow (0 on firm snow / planing on top). */
   sink = 0;
+  /** Deep snow: 0..1 how hard the board is being slashed across its line (for the spray), and 0..1 how far it is up and planing. */
+  slash = 0;
+  float = 0;
   /** Metres the deck sits below the snow surface (the sink solver stores a 0..1 fraction). */
   /** How far under the snow surface the board is riding, metres. */
   get sinkDistance(): number {
@@ -939,7 +942,7 @@ export class SnowboardPhysics {
     // edge angle builds, so a small lean is a small correction and not a full-rate turn.
     const biteT = Math.min(1, Math.abs(s.edgeAngle) / c.edgeBite);
     const bite = biteT * biteT * (3 - 2 * biteT);
-    let decel = (surf.base * gn + surf.plough * speed * speed + this.deepSnow(lead, speed, dt)) * c.snowDrag + c.drag * speed * speed;
+    let decel = (surf.base * gn + surf.plough * speed * speed + this.deepSnow(lead, speed, dt, slip)) * c.snowDrag + c.drag * speed * speed;
     // Charging: weight toward the leading end, low over the nose, lets the board run.
     decel *= 1 - c.leanGlide * Math.max(0, Math.min(1, lead / 0.4));
     this.lastCarving = false;
@@ -1092,21 +1095,31 @@ export class SnowboardPhysics {
    * Deep powder: the board sinks until speed and a back-foot lean make it plane. Sunk, it ploughs
    * (speed bleeds off fast on flats), and weight on the nose submarines it. Returns extra decel.
    */
-  private deepSnow(lead: number, speed: number, dt: number): number {
+  private deepSnow(lead: number, speed: number, dt: number, slip: number): number {
     const depth = this.gs.depth ?? (this.gs.surface === 'powder' ? 0.6 : 0);
     if (depth < 0.1) {
       this.sink = Math.max(0, this.sink - dt * 3);
+      this.slash = this.float = 0;
       return 0;
     }
     const d = Math.min(1, depth / 0.8);
     // Planing: lift grows with speed^2; leaning back raises the nose and lifts much earlier.
     const back = Math.max(0, -lead);
-    const lift = (speed * speed) / (110 * d) * (1 + 1.5 * back);
-    // Even while planing at speed, keep the deck a little inside the powder instead of
-    // hovering exactly on its surface. Slow turns and nose-heavy landings bury it further.
-    const target = Math.max(0.65, Math.min(1, d * (1 - lift) + Math.max(0, lead) * 0.5 * d));
-    this.sink += (target - this.sink) * Math.min(1, dt * 4);
-    return this.sink * (0.5 + this.cfg.powderDrag * speed * speed);
+    const lift = Math.min(1, (speed * speed) / (110 * d) * (1 + 1.5 * back));
+    // A slash: the board thrown across its line digs its rail in and throws the snow up, the more the
+    // further across it is, and comes back up as it is let run again.
+    // (A carve's few degrees of drift are not a slash and cost nothing.)
+    const across = Math.max(0, Math.min(1, (Math.sin(Math.min(Math.PI / 2, slip)) - 0.2) * 1.7)) * Math.min(1, speed / 6);
+    this.slash += (across - this.slash) * Math.min(1, dt * (across > this.slash ? 10 : 3));
+    this.float += (lift * (1 - 0.6 * this.slash) - this.float) * Math.min(1, dt * 3);
+    // Standing it settles right in; at speed it floats up until only a hand of snow is over the deck
+    // (never hovering on top). Weight on the nose buries it, a slash drops the rail into the snow.
+    const target = Math.max(0.2, Math.min(1, d * (1 - 0.8 * lift) + Math.max(0, lead) * 0.5 * d + 0.4 * d * this.slash));
+    // (Down into it at once, back up out of it like a cork: slower.)
+    this.sink += (target - this.sink) * Math.min(1, dt * (target > this.sink ? 7 : 2.5));
+    // Sunk and slow it ploughs; floating it runs free; across its line the snow piles up against it.
+    // (Up and planing it costs what it always did: the float is not a speed boost, only the bog is new.)
+    return Math.max(0.325, this.sink * (0.35 + 0.5 * this.sink)) + this.cfg.powderDrag * speed * speed * Math.max(0.65, this.sink) + this.slash * d * Math.min(speed, 20) * 0.22;
   }
 
   /**
