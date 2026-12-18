@@ -8,7 +8,8 @@ import type { RiderInputState } from '../physics/Biomechanics';
  * One job per control, and nothing changes meaning with another button held:
  *
  *   Left stick     the board and the rotation. Left / right steers (always "stick right = turn right", also riding
- *                  switch), forward drops in at the start. In the air sideways spins, down = backflip,
+ *                  switch), forward drops in at the start and, riding, leans onto the leading end: faster.
+ *                  In the air sideways spins, down = backflip,
  *                  up = frontflip (the same on screen riding switch), a diagonal is both at once (cork, rodeo,
  *                  misty). Pushed right over in the crouch it winds that up for the take-off (half way still
  *                  steers). Let go to spot the landing.
@@ -290,7 +291,8 @@ export class GamepadRider {
     } else if (st && !st.holding) {
       // On the snow the stick only shifts a little weight; the board stays calm under it.
       // The right stick is a full press on one end (pushed straight to the side, on the leading one).
-      faT *= t.press * (1 - lean) * this.steerIn;
+      // Forward is always toward the end that leads (also riding switch): the charge, which rides faster.
+      faT *= t.press * (1 - lean) * this.steerIn * this.lead;
       faT += (gy < -0.2 ? -1 : 1) * lean * this.lead;
       if (!held && pop === 0) this.wound = this.woundFlip = 0;
       flip = this.woundFlip;

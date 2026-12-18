@@ -110,6 +110,11 @@ export interface PhysicsConfig {
   slideGrace: number;
   /** Share of the snow's running drag that is left (base friction, ploughing, powder sink): below 1 the board glides and holds speed. */
   snowDrag: number;
+  /**
+   * Charging: share of all drag (snow and air) that weight toward the leading end takes away, so leaning
+   * forward rides faster. Full from 40 % of the lean, the same for the stick and the body (0 = off).
+   */
+  leanGlide: number;
   /** 0..1 how much a light lean is carried into a committed carve (full lean is unchanged): the board sets its own edge. */
   carveAssist: number;
   /** How quickly the board rolls onto its edge, 1/s: the edge eases in and settles like a body leaning over, never faster than edgeRate (0 = straight slew at edgeRate). */
@@ -198,6 +203,7 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   slowTighten: 0,
   slideGrace: 0,
   snowDrag: 1,
+  leanGlide: 0,
   carveAssist: 0,
   edgeEase: 0,
   noseFollow: 0,
@@ -251,6 +257,8 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   slideGrace: 0.6,
   // Glide: the snow lets the board run, so the mountain streams past and a cruise stays fast.
   snowDrag: 0.6,
+  // Lean forward to charge: about a fifth more top speed with the weight toward the nose.
+  leanGlide: 0.35,
   // Auto carve: a light lean already sets a real edge, so linked carves need little input.
   carveAssist: 0.3,
   // The board rolls over like a rider leaning in: it eases onto the edge and settles there.
@@ -872,6 +880,8 @@ export class SnowboardPhysics {
     const biteT = Math.min(1, Math.abs(s.edgeAngle) / c.edgeBite);
     const bite = biteT * biteT * (3 - 2 * biteT);
     let decel = (surf.base * gn + surf.plough * speed * speed + this.deepSnow(lead, speed, dt)) * c.snowDrag + c.drag * speed * speed;
+    // Charging: weight toward the leading end, low over the nose, lets the board run.
+    decel *= 1 - c.leanGlide * Math.max(0, Math.min(1, lead / 0.4));
     this.lastCarving = false;
     this.lastYawRate = 0;
     // Carve or skid, with hysteresis so a turn riding right at the limit doesn't flicker between the two.

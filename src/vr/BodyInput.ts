@@ -233,7 +233,8 @@ export class BodyInput implements InputSource {
     // read against where it has been lately, so drifting a step toward the nose is not a nose press.
     if (this.mapper.status.source === 'head') {
       this.latest.foreAft *= rv;
-      if (grounded && speed > 3 && t.recentre > 0) this.foreBase += (this.latest.foreAft - this.foreBase) * Math.min(1, dt / (t.recentre * 1.5));
+      // Sitting, nobody drifts along the board: a clear lean toward the nose is meant (the charge) and is held.
+      if (grounded && speed > 3 && t.recentre > 0 && (!this.seated || Math.abs(this.latest.foreAft - this.foreBase) < 0.25)) this.foreBase += (this.latest.foreAft - this.foreBase) * Math.min(1, dt / (t.recentre * 1.5));
       this.latest.foreAft = Math.max(-1, Math.min(1, this.latest.foreAft - this.foreBase));
     }
 

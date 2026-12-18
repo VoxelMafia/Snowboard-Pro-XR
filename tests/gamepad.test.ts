@@ -43,6 +43,22 @@ function rig(pitch = 14, surface: 'groomer' | 'powder' = 'groomer') {
 const travelLeft = (p: SnowboardPhysics) => Math.atan2(-p.state.velocity.x, -p.state.velocity.z);
 
 describe('xbox pad', () => {
+  it('left stick forward leans onto the leading end and rides faster, regular and switch, on piste and in powder', () => {
+    for (const surface of ['groomer', 'powder'] as const) for (const sw of [false, true]) {
+      const run = (y: number) => {
+        const r = rig(14, surface);
+        r.physics.reset(0, 0, 0, sw ? 1 : -1, sw ? -10 : 10);
+        r.axes[1] = y;
+        r.step(12);
+        expect(r.bails).toEqual([]);
+        return r.physics.speed;
+      };
+      const calm = run(0), charge = run(-1);
+      console.info(`pad charge ${surface}${sw ? ' switch' : ''}: ${(calm * 3.6).toFixed(0)} km/h upright, ${(charge * 3.6).toFixed(0)} km/h leaning forward`);
+      expect(charge).toBeGreaterThan(calm * 1.08);
+    }
+  });
+
   it('ignores a pad nobody touches and stick drift inside the dead zone', () => {
     const r = rig();
     r.axes[0] = 0.1; r.axes[1] = -0.08;
