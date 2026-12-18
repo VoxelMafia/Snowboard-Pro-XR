@@ -283,3 +283,20 @@ describe('competition', () => {
     expect(c.version).toBe(w);
   });
 });
+
+describe('the view button', () => {
+  it('steps: own eyes clear, own eyes with points, behind clear, behind with points, and round again', async () => {
+    const { uiAfterPress, viewAfterPress } = await import('../src/score/ViewCycle');
+    let view: 'first' | 'third' = 'first', ui = false;
+    const seen: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      seen.push(`${view} ${ui ? 'ui' : 'clear'}`);
+      const next = viewAfterPress(view, ui);
+      ui = uiAfterPress(ui);
+      view = next;
+    }
+    expect(seen).toEqual(['first clear', 'first ui', 'third clear', 'third ui', 'first clear']);
+    // Started the usual way (from behind, points on): the next press is own eyes with a clear screen.
+    expect([viewAfterPress('third', true), uiAfterPress(true)]).toEqual(['first', false]);
+  });
+});

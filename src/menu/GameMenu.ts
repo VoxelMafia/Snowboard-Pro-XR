@@ -53,6 +53,8 @@ export class GameMenu {
   private readonly copy = el('button', { textContent: 'Copy link' });
   private readonly radio = el('button');
   private readonly radioOn = el('input', { type: 'checkbox' });
+  /** Also turned on and off by the view button while riding. */
+  private readonly scoresOn = el('input', { type: 'checkbox' });
   private readonly station = el('select', {}, ...STATIONS.map((s) => el('option', { value: s.id, textContent: s.name })));
   /** Pad buttons down last frame: each press counts once, and one held while the menu opens not at all. */
   private readonly was = { up: true, down: true, left: true, right: true, a: true, b: true };
@@ -70,6 +72,7 @@ export class GameMenu {
     this.copy.onclick = () => void this.invite(this.copy);
     this.radio.onclick = () => { settings.set('radio', !settings.now.radio); this.draw(); };
     this.radioOn.onchange = () => { settings.set('radio', this.radioOn.checked); this.draw(); };
+    this.scoresOn.onchange = () => settings.set('scores', this.scoresOn.checked);
     this.station.onchange = () => { settings.set('station', this.station.value); this.draw(); };
     this.outside = el('section', {}, button('Host a room', () => void room.create(), 'main'), el('div', { className: 'join' }, this.code, button('Join', () => this.join())));
     this.inside = el('section', {}, this.big, this.who, this.share, el('div', { className: 'row' }, this.copy, button('Leave room', () => room.leave())));
@@ -189,6 +192,7 @@ export class GameMenu {
     const tuned = this.settings.now;
     this.radio.textContent = tuned.radio ? `Radio: ${STATIONS[Math.max(0, stationIndex(tuned.station))]!.name}` : 'Radio: off';
     this.radioOn.checked = tuned.radio;
+    this.scoresOn.checked = tuned.scores;
     this.station.value = tuned.station;
     if (this.open && this.screen === 'scores') this.drawScores();
     // The button just pressed is gone (Host, Join, Leave): the keyboard and the pad go on from the first one.
@@ -216,7 +220,7 @@ export class GameMenu {
       i.oninput = () => settings.set(what, Number(i.value));
       return el('label', {}, text, i);
     };
-    const tick = (text: string, what: 'autoJump' | 'dream' | 'scores'): HTMLElement => {
+    const tick = (text: string, what: 'autoJump' | 'dream'): HTMLElement => {
       const i = el('input', { type: 'checkbox', checked: now[what] });
       i.onchange = () => settings.set(what, i.checked);
       return el('label', {}, text, i);
@@ -232,7 +236,7 @@ export class GameMenu {
       range('Field of view', 'fov'), range('Mouse speed', 'mouse'), range('Sound', 'sound'), range('Pad rumble', 'rumble'),
       el('label', {}, 'Synthwave radio', this.radioOn), el('label', {}, 'Station', this.station), range('Music', 'music'),
       el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', className: 'inline', textContent: 'Nightride FM' }), '. Needs internet. While riding: N or D-pad right changes the station, B or D-pad up turns it on and off.'),
-      tick('Jump by itself at lips and ledges', 'autoJump'), tick('Start with the dream run', 'dream'), tick('Points and trick names while riding', 'scores'),
+      tick('Jump by itself at lips and ledges', 'autoJump'), tick('Start with the dream run', 'dream'), el('label', {}, 'Points and trick names while riding', this.scoresOn),
       pick('Graphics (from next visit)', 'graphics', [['auto', 'Automatic'], ['desktop', 'Full'], ['quest', 'Light']]),
     ];
   }

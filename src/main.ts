@@ -33,6 +33,7 @@ import { cleanCode } from './net/RoomCode';
 import { GameMenu } from './menu/GameMenu';
 import { Competition } from './score/Competition';
 import { ScoreHud } from './score/ScoreHud';
+import { uiAfterPress, viewAfterPress } from './score/ViewCycle';
 import { Settings } from './menu/Settings';
 import { FriendRiders } from './render/FriendRiders';
 import { QuietThree } from './render/QuietThree';
@@ -146,6 +147,8 @@ const tricks = new TrickTracker(bus, spline, features);
 const competition = new Competition(tricks, browserStore());
 /** Points, trick names and the leaderboard on screen: ?score=0 or 1 wins over the setting. */
 const scoreParam = params.has('score') ? params.get('score') !== '0' : null;
+/** Shown right now: starts as the address or the setting says, and the view button turns it on and off while riding. */
+let scoreOn = scoreParam ?? settings.now.scores;
 const scoreHud = virtualDriverMode ? null : new ScoreHud(competition);
 /** ?scorequads=1 shows the headset's quads on the flat screen too (for checking them without a headset). */
 const scoreQuads = params.get('scorequads') === '1';
@@ -266,7 +269,8 @@ rig.lookPitch = Number(params.get('pitch') ?? rig.lookPitch);
 rig.lookYaw = Number(params.get('yaw') ?? rig.lookYaw);
 scene.add(rig.root);
 // Third-person (default on desktop): a visible procedurally posed rider plus a chase camera.
-// C toggles first/third person. In VR third person is a comfort 'drone' view (see XRRig).
+// C steps through own eyes and from behind, each first with a clear screen and then with the points (ViewCycle).
+// In VR third person is a comfort 'drone' view (see XRRig).
 const riderModel = new RiderModel(quality.name === 'quest' ? 0.65 : 1);
 rig.board.add(riderModel.root);
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
@@ -303,7 +307,14 @@ function toggleView(): void {
   if (xr.active) { comfort.blink(); xr.rig.resetDrone(); }
   applyView();
 }
-addEventListener('keydown', (e) => { if (e.code === 'KeyC' && !e.repeat) toggleView(); });
+/** The view button: C, Y on the pad, the view key on a phone. */
+function pressView(): void {
+  if (menu.open) return;
+  if (viewAfterPress(view, scoreOn) !== view) toggleView();
+  scoreOn = uiAfterPress(scoreOn);
+  settings.set('scores', scoreOn); // remembered for the next visit
+}
+addEventListener('keydown', (e) => { if (e.code === 'KeyC' && !e.repeat) pressView(); });
 const trailToe = new SnowRibbon();
 const trailHeel = new SnowRibbon();
 scene.add(trailToe.mesh, trailHeel.mesh);
@@ -838,7 +849,7 @@ function renderFrame(alpha: number): void {
   updateRoom(dt, now);
   competition.update(room, dt);
   if (scoreHud) {
-    const on = (scoreParam ?? settings.now.scores) && !menu.open && !flow.dreaming;
+    const on = scoreOn && !menu.open && !flow.dreaming;
     scoreHud.update(now / 1000, on && !xr.active, on && (xr.active || scoreQuads));
   }
   // Powder: the tail stays down in the snow and the nose surfs up over the surface.
@@ -1055,7 +1066,7 @@ function renderFrame(alpha: number): void {
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
   touch?.frame(dt, !menu.open && !xr.active && source === desktop, room.state === 'in');
   padPlay.frame(dt, !xr.active && source === desktop);
-  if (padPlay.takeView()) toggleView();
+  if (padPlay.takeView()) pressView();
   // D-pad: the radio dial (in the menu the D-pad moves between the buttons).
   const dial = padPlay.takeRadio();
   if (dial !== 0 && !menu.open) { if (dial === 2) settings.set('radio', !settings.now.radio); else settings.set('station', stationAfter(settings.now.station, dial)); }
@@ -1299,6 +1310,7 @@ menu.onPlay = () => {
 };
 settings.onChange = (what) => {
   if (what === 'view') playView = settings.now.view;
+  else if (what === 'scores') scoreOn = settings.now.scores;
   else if (what === 'sound') sound.volume = settings.now.sound;
   else if (what === 'radio' || what === 'station' || what === 'music') setRadio();
   else if (what === 'fov' && !params.has('fov')) firstPersonFov = settings.now.fov;
