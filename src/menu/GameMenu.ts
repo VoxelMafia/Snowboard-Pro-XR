@@ -4,6 +4,7 @@ import type { FlagStore } from '../flow/DreamPolicy';
 import { PAD, findPad } from '../input/GamepadInput';
 import { ROOM_SIZE, cleanName, type Room, type RoomProblem } from '../net/Room';
 import { CODE_LENGTH, LETTERS, cleanCode, roomLink } from '../net/RoomCode';
+import { points, type Competition } from '../score/Competition';
 import { LIMITS, type Choices, type Settings } from './Settings';
 
 const NAME = 'sbx.name';
@@ -19,7 +20,7 @@ const PROBLEMS: Record<RoomProblem, string> = {
   offline: 'The service that connects players can\'t be reached. Try again in a minute.',
   taken: 'The room could not be opened. Try again.',
 };
-type Screen = 'main' | 'friends' | 'settings';
+type Screen = 'main' | 'friends' | 'settings' | 'scores';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = Object.assign(document.createElement(tag), props);
@@ -46,6 +47,8 @@ export class GameMenu {
   private readonly big = el('div', { className: 'room' });
   private readonly who = el('p');
   private readonly note = el('p');
+  private readonly scoreNote = el('p');
+  private readonly scoreRows = el('tbody');
   private readonly share = el('button', { className: 'main', textContent: 'Share invite' });
   private readonly copy = el('button', { textContent: 'Copy link' });
   private readonly radio = el('button');
@@ -54,7 +57,7 @@ export class GameMenu {
   /** Pad buttons down last frame: each press counts once, and one held while the menu opens not at all. */
   private readonly was = { up: true, down: true, left: true, right: true, a: true, b: true };
 
-  constructor(private readonly room: Room, private readonly settings: Settings, store: FlagStore, vr: HTMLElement) {
+  constructor(private readonly room: Room, private readonly settings: Settings, store: FlagStore, vr: HTMLElement, private readonly scores: Competition | null = null) {
     const button = (textContent: string, onclick: () => void, className = ''): HTMLButtonElement => el('button', { textContent, onclick, className });
     const back = (): HTMLButtonElement => button('Back', () => this.show());
     this.friends.onclick = () => this.show('friends');
@@ -72,11 +75,14 @@ export class GameMenu {
     this.inside = el('section', {}, this.big, this.who, this.share, el('div', { className: 'row' }, this.copy, button('Leave room', () => room.leave())));
     const discord = el('a', { href: DISCORD, target: '_blank', rel: 'noopener', textContent: 'Join the Discord' });
     this.screens = {
-      main: el('section', {}, button('Play', () => this.play(), 'main'), this.friends, this.radio, button('Settings', () => this.show('settings')), discord, vr),
+      main: el('section', {}, button('Play', () => this.play(), 'main'), this.friends, button('Scores', () => this.show('scores')), this.radio, button('Settings', () => this.show('settings')), discord, vr),
       friends: el('section', {}, el('h2', { textContent: 'Ride with friends' }), el('label', { className: 'field' }, 'Your name', this.name), this.outside, this.inside, this.note, back()),
       settings: el('section', {}, el('h2', { textContent: 'Settings' }), ...this.choices(), back()),
+      scores: el('section', {}, el('h2', { textContent: 'Scores' }), this.scoreNote,
+        el('table', { className: 'scores' }, el('thead', {}, el('tr', {}, el('th', { textContent: '#' }), el('th', { textContent: 'Rider' }), el('th', { className: 'n', textContent: 'Points' }), el('th', { textContent: 'Best trick' }), el('th', { className: 'n', textContent: 'Best combo' }))), this.scoreRows),
+        back()),
     };
-    this.root.append(el('div', { className: 'column' }, el('h1', { textContent: 'Snowboard Pro XR' }), this.screens.main, this.screens.friends, this.screens.settings));
+    this.root.append(el('div', { className: 'column' }, el('h1', { textContent: 'Snowboard Pro XR' }), this.screens.main, this.screens.friends, this.screens.settings, this.screens.scores));
     // Keys in here are for the menu, not for the rider behind it.
     this.root.addEventListener('keydown', (e) => { this.key(e); e.stopPropagation(); });
     this.root.addEventListener('keyup', (e) => e.stopPropagation());
@@ -184,8 +190,22 @@ export class GameMenu {
     this.radio.textContent = tuned.radio ? `Radio: ${STATIONS[Math.max(0, stationIndex(tuned.station))]!.name}` : 'Radio: off';
     this.radioOn.checked = tuned.radio;
     this.station.value = tuned.station;
+    if (this.open && this.screen === 'scores') this.drawScores();
     // The button just pressed is gone (Host, Join, Leave): the keyboard and the pad go on from the first one.
     if (this.open && (document.activeElement as HTMLElement | null)?.offsetParent === null) this.stops().find((e) => e instanceof HTMLButtonElement)?.focus({ preventScroll: true });
+  }
+
+  /** The whole board: everybody in the room (alone: you), with best trick and best combo, and this device's best below. */
+  private drawScores(): void {
+    const c = this.scores;
+    if (!c) return;
+    c.update(this.room, 1); // the menu may be up with the game standing still
+    const cell = (textContent: string, className = ''): HTMLElement => el('td', { textContent, className });
+    this.scoreRows.replaceChildren(...c.board.rows.slice(0, c.board.count).map((r, i) => el('tr', { className: r.me ? 'me' : '' },
+      cell(String(i + 1)), cell(r.name), cell(points(r.score), 'n'), cell(r.best ? `${r.trick} ${points(r.best)}` : '-'), cell(r.combo ? points(r.combo) : '-', 'n'))));
+    const p = c.personal;
+    this.scoreNote.textContent = `${c.online ? `Competition in room ${this.room.code}: points count from joining until you leave.` : 'Riding alone: points count for this visit.'}`
+      + (p.score ? ` Your best: ${points(p.score)} points${p.best ? `, best trick ${p.trick} ${points(p.best)}` : ''}${p.combo ? `, best combo ${points(p.combo)}` : ''}.` : '');
   }
 
   private choices(): HTMLElement[] {
@@ -196,7 +216,7 @@ export class GameMenu {
       i.oninput = () => settings.set(what, Number(i.value));
       return el('label', {}, text, i);
     };
-    const tick = (text: string, what: 'autoJump' | 'dream'): HTMLElement => {
+    const tick = (text: string, what: 'autoJump' | 'dream' | 'scores'): HTMLElement => {
       const i = el('input', { type: 'checkbox', checked: now[what] });
       i.onchange = () => settings.set(what, i.checked);
       return el('label', {}, text, i);
@@ -212,7 +232,7 @@ export class GameMenu {
       range('Field of view', 'fov'), range('Mouse speed', 'mouse'), range('Sound', 'sound'), range('Pad rumble', 'rumble'),
       el('label', {}, 'Synthwave radio', this.radioOn), el('label', {}, 'Station', this.station), range('Music', 'music'),
       el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', className: 'inline', textContent: 'Nightride FM' }), '. Needs internet. While riding: N or D-pad right changes the station, B or D-pad up turns it on and off.'),
-      tick('Jump by itself at lips and ledges', 'autoJump'), tick('Start with the dream run', 'dream'),
+      tick('Jump by itself at lips and ledges', 'autoJump'), tick('Start with the dream run', 'dream'), tick('Points and trick names while riding', 'scores'),
       pick('Graphics (from next visit)', 'graphics', [['auto', 'Automatic'], ['desktop', 'Full'], ['quest', 'Light']]),
     ];
   }

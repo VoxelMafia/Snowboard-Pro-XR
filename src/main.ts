@@ -31,6 +31,8 @@ import { PeerNetwork } from './net/PeerNetwork';
 import { Room } from './net/Room';
 import { cleanCode } from './net/RoomCode';
 import { GameMenu } from './menu/GameMenu';
+import { Competition } from './score/Competition';
+import { ScoreHud } from './score/ScoreHud';
 import { Settings } from './menu/Settings';
 import { FriendRiders } from './render/FriendRiders';
 import { QuietThree } from './render/QuietThree';
@@ -140,6 +142,13 @@ const virtualDriver = virtualDriverMode ? new VirtualTestDriver(physics, spline,
 const flatSource: InputSource = virtualDriver ?? (autopilotMode ? new Autopilot(physics, spline, features) : desktop);
 let source: InputSource = flatSource;
 const tricks = new TrickTracker(bus, spline, features);
+// Every ride is a competition: points from the first drop-in to the end of the visit, alone or in a room.
+const competition = new Competition(tricks, browserStore());
+/** Points, trick names and the leaderboard on screen: ?score=0 or 1 wins over the setting. */
+const scoreParam = params.has('score') ? params.get('score') !== '0' : null;
+const scoreHud = virtualDriverMode ? null : new ScoreHud(competition);
+/** ?scorequads=1 shows the headset's quads on the flat screen too (for checking them without a headset). */
+const scoreQuads = params.get('scorequads') === '1';
 
 // --- Renderer ---------------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: safeLevel < 1, powerPreference: 'high-performance', stencil: true }); // stencil: PowderPatch
@@ -158,6 +167,7 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 // First person is a wide action-cam lens (?fov= to tune); the headset sets its own optics.
 const camera = new THREE.PerspectiveCamera(Number(params.get('fov') ?? settings.now.fov), innerWidth / innerHeight, 0.05, 6000);
+if (scoreHud) camera.add(scoreHud.group);
 const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments, quality.name !== 'desktop');
 env.topY = terrain.heightLocal(SPAWN_S, SPAWN_L) + 2; // descent is measured from the peak, wherever the ride starts
 // One day per 24 km of mountain, morning to morning, always perfect weather (?day=0 keeps golden hour, ?time=0..1 holds an hour).
@@ -320,7 +330,7 @@ if (params.get('emulate')) {
   (window as unknown as { __xrdevice: unknown }).__xrdevice = device;
 }
 const vrButton = await xr.manager.makeButton();
-const menu = new GameMenu(room, settings, browserStore(), vrButton);
+const menu = new GameMenu(room, settings, browserStore(), vrButton, competition);
 if (!useMenu) { document.body.appendChild(vrButton); Object.assign(vrButton.style, { position: 'fixed', bottom: '20px', left: '20px', zIndex: '20' }); }
 
 // --- Floating origin: render space = world - origin, re-centred every 1 km. ---------------
@@ -400,7 +410,10 @@ bannerHint.textContent = 'R or Enter to drop in again';
 // The avalanche debrief: was the call right, and the one lesson of this run.
 const bannerDebrief = document.createElement('div');
 Object.assign(bannerDebrief.style, { whiteSpace: 'pre-line', textAlign: 'center', maxWidth: '760px', color: '#bff8ff' });
-banner.append(bannerTitle, bannerStats, bannerDebrief, bannerHint);
+// The session so far, and in a room the whole leaderboard.
+const bannerBoard = document.createElement('div');
+Object.assign(bannerBoard.style, { whiteSpace: 'pre-line', textAlign: 'center', fontVariantNumeric: 'tabular-nums' });
+banner.append(bannerTitle, bannerStats, bannerBoard, bannerDebrief, bannerHint);
 document.body.appendChild(banner);
 if (virtualDriverMode) {
   banner.style.display = 'none';
@@ -648,7 +661,7 @@ const loop = new GameLoop({
     touchFriends(dt);
     if (!physics.state.holding) desktop.setDropIn(false);
     telemetry.step();
-    if (!fallen) tricks.update(dt, physics.lastCarving);
+    if (!fallen) tricks.update(dt, physics.lastCarving, physics.butter);
     // Pulled in and stopped at the car: the run is saved (and ends without a fall).
     if (flow.state === 'run' && carSave.step(dt, riderS, riderL, physics.speed, physics.state.grounded, fallen)) loop.endRun('quit');
     // Dream -> summit -> run; after a fall, a short beat once the rider has come to rest, then the result.
@@ -674,11 +687,13 @@ const loop = new GameLoop({
     }
     bannerTitle.textContent = tricks.bailText ?? 'Run over';
     bannerDebrief.textContent = avyDebrief();
+    competition.update(room, 1);
     bannerStats.textContent = `${distanceRidden(riderS, runStartS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`;
+    bannerBoard.textContent = competition.summary();
     banner.style.transition = 'opacity 0.7s ease';
     banner.style.opacity = '1';
     // In the headset the page can't be seen: the card floats in front of the rider and the view comes back.
-    if (xr.active) { comfort.resume(); xr.showResult(bannerTitle.textContent ?? '', [bannerStats.textContent, avyDebrief()].filter(Boolean).join('\n')); }
+    if (xr.active) { comfort.resume(); xr.showResult(bannerTitle.textContent ?? '', [bannerStats.textContent, bannerBoard.textContent, avyDebrief()].filter(Boolean).join('\n')); }
     trailToe.break();
     trailHeel.break();
   },
@@ -757,10 +772,10 @@ function renderFrame(alpha: number): void {
   const buried = physics.sinkDistance;
   const planing = Math.min(1, Math.max(0, (physics.speed - 1) / 6));
   // From the rider's own eyes (headset, desktop first person) the board has to be seen: it rides on
-  // top of the snow there, only settling in a little when standing. (Drawn 6 cm and more under the
+  // top of the snow there, only settling in a little when standing. (Drawn 6 to 20 cm under the
   // surface it was hidden but for the tip of the nose: "is the board so small?")
   const ownEyes = xr.active || view === 'first';
-  const drawnSink = Math.min(buried, ownEyes ? 0.09 * (1 - planing) : 0.6 - 0.42 * planing);
+  const drawnSink = Math.min(buried, ownEyes ? 0.03 * (1 - planing) : 0.2 - 0.14 * planing);
   const planeWant = buried > 0 ? (0.05 + 0.09 * loose) * planing : 0;
   plane += (planeWant - plane) * Math.min(1, dt * (planeWant > plane ? 3 : 6));
   drawnDepth += ((loose > 0.3 ? drawnSink : 0) - drawnDepth) * Math.min(1, dt * 8);
@@ -821,6 +836,11 @@ function renderFrame(alpha: number): void {
   }
   if (!s.crashed) rig.applyFlip(attitude.flip, 0.9, attitude.axis);
   updateRoom(dt, now);
+  competition.update(room, dt);
+  if (scoreHud) {
+    const on = (scoreParam ?? settings.now.scores) && !menu.open && !flow.dreaming;
+    scoreHud.update(now / 1000, on && !xr.active, on && (xr.active || scoreQuads));
+  }
   // Powder: the tail stays down in the snow and the nose surfs up over the surface.
   rig.applyPress((view === 'third' ? riderModel.press : 0) - plane);
   // Grab tweak: the drawn board turns against the rider (boned legs, a method kicked up behind the back).
@@ -1143,7 +1163,7 @@ addEventListener('resize', () => {
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { room, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { room, competition, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
@@ -1192,7 +1212,6 @@ function updateRoom(dt: number, now: number): void {
   mine.crouch = input.compression;
   mine.doing = s.crashed ? Doing.Fallen : s.holding ? Doing.Standing : s.rail ? Doing.Rail : s.grounded ? Doing.Riding : Doing.Air;
   mine.grab = s.grabKind ? GRAB_LOOKS[s.grabKind] ?? 2 : 0;
-  room.score = tricks.score;
   if (s.holding) xr.crewLine = room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`;
   // The dream is ridden alone, somewhere else.
   if (!flow.dreaming) room.send(mine);

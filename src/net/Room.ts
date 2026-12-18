@@ -10,6 +10,8 @@ const DOOR = 'snowboard-pro-xr-1-';
 const SEND_EVERY = 33, TICK = 1000;
 /** A place at the door is held this long for somebody on the way in, ms. */
 const ARRIVAL = 20000;
+/** After a change to your score the others are told at once, but no more often than this, ms. */
+const TELL_EVERY = 500;
 /** How long the door may go unminded before another rider takes it over, ms. */
 const DOOR_GRACE = 6000;
 
@@ -18,7 +20,11 @@ export interface Friend {
   /** Place among the friends (0 .. ROOM_SIZE - 2), kept while they stay. */
   readonly slot: number;
   name: string;
+  /** Competition: their points this session, their best single trick (points and name) and their best combo. */
   score: number;
+  best: number;
+  trick: string;
+  combo: number;
   /** Their place in the line-up at the start. */
   spot: number;
   readonly track: MotionTrack;
@@ -41,7 +47,11 @@ export class Room {
   /** Friends connected, by slot. */
   readonly friends: (Friend | null)[] = new Array<Friend | null>(ROOM_SIZE - 1).fill(null);
   name = '';
+  /** Yours, for the others' leaderboards: see Friend. */
   score = 0;
+  best = 0;
+  trick = '';
+  combo = 0;
   /** Your place in the line-up at the start: nobody else in the room has it. */
   spot = 0;
   /** Something the room panel shows has changed. */
@@ -57,6 +67,7 @@ export class Room {
   private doorSeen = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   private sent = -Infinity;
+  private told = -Infinity;
   private readonly bytes = new Uint8Array(PACKET);
   private readonly view = new DataView(this.bytes.buffer);
   /** Counts visits: whatever an earlier one was still waiting for is dropped. */
@@ -133,6 +144,15 @@ export class Room {
     for (const f of this.friends) f?.wire.send(this.bytes, false);
   }
 
+  /** Your score has changed: tell the others now rather than at the next look after the room (at most twice a second). */
+  tell(): void {
+    const now = this.now();
+    if (this.count === 0 || now - this.told < TELL_EVERY) return;
+    this.told = now;
+    const about = this.about();
+    for (const f of this.friends) f?.wire.send(about, false);
+  }
+
   /** The friend to jump to after `last` (a slot, -1 = none yet): each in turn, skipping whoever isn't being heard from. */
   after(last: number): Friend | null {
     const n = this.friends.length, now = this.now();
@@ -198,7 +218,7 @@ export class Room {
     this.arriving.delete(wire.peer);
     const slot = this.friends.indexOf(null);
     if (slot < 0 || this.friends.some((f) => f?.id === wire.peer)) { wire.close(); return; }
-    const f: Friend = { id: wire.peer, slot, name: 'Rider', score: 0, spot: held?.spot ?? -1, track: new MotionTrack(), wire, minds: false };
+    const f: Friend = { id: wire.peer, slot, name: 'Rider', score: 0, best: 0, trick: '', combo: 0, spot: held?.spot ?? -1, track: new MotionTrack(), wire, minds: false };
     this.friends[slot] = f;
     wire.onMessage = (d) => {
       if (typeof d !== 'string') { f.track.push(new DataView(d), this.now()); return; }
@@ -210,23 +230,27 @@ export class Room {
   }
 
   private about(): string {
-    return JSON.stringify({ name: this.name, score: this.score, spot: this.spot, door: this.door !== null });
+    return JSON.stringify({ name: this.name, score: this.score, best: this.best, trick: this.trick, combo: this.combo, spot: this.spot, door: this.door !== null });
   }
 
   private hear(f: Friend, text: string): void {
     if (text.length > 500) return;
-    let o: { name?: unknown; score?: unknown; spot?: unknown; door?: unknown };
+    let o: { name?: unknown; score?: unknown; best?: unknown; trick?: unknown; combo?: unknown; spot?: unknown; door?: unknown };
     try { o = JSON.parse(text) as typeof o; } catch { return; }
     if (typeof o !== 'object' || o === null) return;
     const name = typeof o.name === 'string' ? cleanName(o.name) || 'Rider' : f.name;
-    const score = Number.isFinite(o.score) ? Math.round(o.score as number) : f.score;
+    const score = points(o.score, f.score), best = points(o.best, f.best), combo = points(o.combo, f.combo);
+    const trick = typeof o.trick === 'string' ? cleanLine(o.trick, 40) : f.trick;
     f.minds = o.door === true;
     if (Number.isInteger(o.spot) && (o.spot as number) >= 0 && (o.spot as number) < ROOM_SIZE) f.spot = o.spot as number;
     // Given the same spot twice (two doors for a moment): one of the two moves over.
     if (f.spot === this.spot && this.me && f.id < this.me.address) this.spot = this.freeSpot();
-    if (name === f.name && score === f.score) return;
+    if (name === f.name && score === f.score && best === f.best && combo === f.combo && trick === f.trick) return;
     f.name = name;
     f.score = score;
+    f.best = best;
+    f.trick = trick;
+    f.combo = combo;
     this.onChange?.();
   }
 
@@ -260,5 +284,14 @@ function readAnswer(d: string | ArrayBuffer): Answer | null {
 
 /** A name as it is shown to others: one short line. */
 export function cleanName(text: string): string {
-  return text.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 16);
+  return cleanLine(text, 16);
+}
+
+function cleanLine(text: string, max: number): string {
+  return text.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, max);
+}
+
+/** Points from another rider: a whole number from 0 up, or what was known before. */
+function points(v: unknown, before: number): number {
+  return Number.isFinite(v) ? Math.max(0, Math.round(v as number)) : before;
 }

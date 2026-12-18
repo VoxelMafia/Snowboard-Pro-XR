@@ -85,6 +85,45 @@ describe('a room', () => {
     vi.useRealTimers();
   });
 
+  it('carries the competition: points, best trick and best combo reach the others at once, and a latecomer and a leaver are handled', async () => {
+    vi.useFakeTimers();
+    const { air, all } = await room(3);
+    const [a, b, c] = all as [Room, Room, Room];
+    const seen = (r: Room, name: string): unknown[] => { const f = r.friends.find((x) => x?.name === name)!; return [f.score, f.best, f.trick, f.combo]; };
+    Object.assign(a, { score: 4200, best: 1350, trick: 'BS Double Cork 1080 \u0007Indy', combo: 3100 });
+    a.tell();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(seen(b, 'R0')).toEqual([4200, 1350, 'BS Double Cork 1080 Indy', 3100]);
+    expect(seen(c, 'R0')).toEqual([4200, 1350, 'BS Double Cork 1080 Indy', 3100]);
+    // Told again straight away: held back (the look after the room carries it within a second).
+    a.score = 5000;
+    a.tell();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(seen(b, 'R0')[0]).toBe(4200);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(seen(b, 'R0')[0]).toBe(5000);
+    // Nonsense from the line is not taken.
+    b.friends.find((x) => x?.name === 'R0')!.wire.onMessage!(JSON.stringify({ score: 'lots', best: -4, combo: 1e999 }));
+    expect(seen(b, 'R0')).toEqual([5000, 0, 'BS Double Cork 1080 Indy', 3100]);
+    // A latecomer hears the standing as they come in.
+    const d = new Room(air, 1337, () => Date.now());
+    d.name = 'Late';
+    void d.join(a.code);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(seen(d, 'R0')[0]).toBe(5000);
+    // The rider minding the door leaves: gone from the others' rooms, who go on telling each other.
+    a.leave();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(names(b)).toEqual(['Late', 'R2']);
+    c.score = 77;
+    c.tell();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(seen(b, 'R2')[0]).toBe(77);
+    expect(seen(d, 'R2')[0]).toBe(77);
+    [b, c, d].forEach((r) => r.leave());
+    vi.useRealTimers();
+  });
+
   it('turns away a wrong code and one rider too many', async () => {
     vi.useFakeTimers();
     const { air, all } = await room(ROOM_SIZE);

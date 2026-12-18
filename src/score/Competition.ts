@@ -1,0 +1,157 @@
+import type { FlagStore } from '../flow/DreamPolicy';
+import { ROOM_SIZE, type Room } from '../net/Room';
+import type { Callout, TrickTracker } from '../training/TrickTracker';
+import { Leaderboard } from './Leaderboard';
+
+const KEY = 'sbx.scoreBest';
+/** Lines of the leaderboard shown while riding. */
+export const LIST = 5;
+/** Seconds between two looks at the room for the leaderboard. */
+const LOOK = 0.25;
+
+export const points = (n: number): string => Math.round(n).toLocaleString('en-US');
+
+export interface Best { score: number; best: number; trick: string; combo: number }
+
+/**
+ * The competition every ride is: points from the first drop-in to the end of the session, counted
+ * the same alone and in a room. In a room each rider tells the others their own numbers (Room
+ * carries them) and every screen sorts the same board; there is no referee to lose when somebody
+ * leaves. Entering a room starts everybody's session from zero.
+ *
+ * It also holds the words the display shows. They are built here when something happens (a trick,
+ * a bank, a change on the board), never per frame: update() only compares numbers.
+ */
+export class Competition {
+  readonly board = new Leaderboard(ROOM_SIZE);
+  /** This session: points banked, best single trick (and its name), best combo. */
+  score = 0;
+  best = 0;
+  trick = '';
+  combo = 0;
+  /** The best this device has seen, over all sessions. */
+  readonly personal: Best = { score: 0, best: 0, trick: '', combo: 0 };
+  online = false;
+
+  /** The words on screen. `version` moves when any but the trick line changes; `trickSeq` with each new trick line. */
+  version = 0;
+  pointsText = '0';
+  /** The chain being built, e.g. "x3  1,240"; '' when there is none. */
+  comboText = '';
+  /** Alone: the personal best to beat; '' in a room. */
+  bestText = '';
+  trickSeq = 0;
+  trickText = '';
+  trickPoints = '';
+  /** The short leaderboard: `listCount` lines, the local rider's at `listMine` (-1: none). */
+  listCount = 0;
+  listMine = -1;
+  readonly listRank: string[] = new Array<string>(LIST).fill('');
+  readonly listName: string[] = new Array<string>(LIST).fill('');
+  readonly listPoints: string[] = new Array<string>(LIST).fill('');
+
+  private code = '';
+  private soloBest = '';
+  private acc = LOOK;
+  /** Your numbers changed: the room is told at the next update. */
+  private news = true;
+  private readonly places = new Int8Array(LIST);
+
+  constructor(private readonly tracker: TrickTracker, private readonly store: FlagStore) {
+    try {
+      const o = JSON.parse(store.get(KEY) ?? '{}') as Partial<Record<keyof Best, unknown>> | null;
+      const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+      if (o && typeof o === 'object') Object.assign(this.personal, { score: n(o.score), best: n(o.best), combo: n(o.combo), trick: typeof o.trick === 'string' ? o.trick.slice(0, 40) : '' });
+    } catch { /* damaged: no best yet */ }
+    if (this.personal.score > 0) this.soloBest = `Best ${points(this.personal.score)}`;
+    tracker.onTrick = (c) => this.onTrick(c);
+    tracker.onBank = (p) => this.onBank(p);
+    tracker.onDrop = () => { this.comboText = ''; this.version++; };
+  }
+
+  /** Once a frame. Allocates nothing unless the board or the room changed. */
+  update(room: Room, dt: number): void {
+    const online = room.state === 'in';
+    if (online !== this.online || (online && room.code !== this.code)) {
+      this.online = online;
+      this.code = room.code;
+      if (online) this.restart();
+      this.news = true;
+    }
+    this.acc += dt;
+    if (this.acc < LOOK && !this.news) return;
+    this.acc = 0;
+    if (online) {
+      room.score = this.score; room.best = this.best; room.trick = this.trick; room.combo = this.combo;
+      if (this.news) room.tell();
+    }
+    this.news = false;
+    const b = this.board;
+    b.begin();
+    b.put('', room.name || 'You', this.score, this.best, this.trick, this.combo, true);
+    if (online) for (let i = 0; i < room.friends.length; i++) {
+      const f = room.friends[i];
+      if (f) b.put(f.id, f.name, f.score, f.best, f.trick, f.combo, false);
+    }
+    const best = online ? '' : this.soloBest;
+    if (!b.end() && best === this.bestText) return;
+    this.bestText = best;
+    // Alone the points say it all: the list is for a room.
+    const n = online ? b.shortList(LIST, this.places) : 0;
+    this.listCount = n;
+    this.listMine = -1;
+    for (let i = 0; i < n; i++) {
+      const place = this.places[i]!, r = b.rows[place]!;
+      this.listRank[i] = String(place + 1);
+      this.listName[i] = r.name;
+      this.listPoints[i] = points(r.score);
+      if (r.me) this.listMine = i;
+    }
+    this.version++;
+  }
+
+  /** A new session from zero (on entering a room). The personal best stays. */
+  restart(): void {
+    this.score = this.best = this.combo = 0;
+    this.trick = '';
+    this.pointsText = '0';
+    this.comboText = '';
+    this.news = true;
+    this.version++;
+  }
+
+  /** The whole board as lines of text: the result card between runs. */
+  summary(): string {
+    const b = this.board, lines: string[] = [];
+    lines.push(`Session ${points(this.score)} points${this.best ? `  ·  best trick ${this.trick} ${points(this.best)}` : ''}${this.combo ? `  ·  best combo ${points(this.combo)}` : ''}`);
+    if (this.online && b.count > 1) for (let i = 0; i < b.count; i++) lines.push(`${i + 1}. ${b.rows[i]!.name}  ${points(b.rows[i]!.score)}`);
+    else if (this.personal.score > 0) lines.push(`Personal best ${points(this.personal.score)}`);
+    return lines.join('\n');
+  }
+
+  private onTrick(c: Callout): void {
+    this.trickText = c.trick;
+    this.trickPoints = c.points > 0 ? `+${points(c.points)}` : '';
+    this.trickSeq++;
+    if (c.points > this.best) { this.best = c.points; this.trick = c.trick.slice(0, 40); this.news = true; }
+    const chain = this.tracker.chain;
+    const combo = chain.links > 1 ? `x${chain.multiplier}  ${points(chain.value)}` : '';
+    if (combo !== this.comboText) { this.comboText = combo; this.version++; }
+  }
+
+  private onBank(banked: number): void {
+    this.score += banked;
+    if (banked > this.combo) this.combo = banked;
+    this.pointsText = points(this.score);
+    this.comboText = '';
+    this.news = true;
+    this.version++;
+    const p = this.personal;
+    if (this.score <= p.score && this.best <= p.best && this.combo <= p.combo) return;
+    if (this.best > p.best) { p.best = this.best; p.trick = this.trick; }
+    p.score = Math.max(p.score, this.score);
+    p.combo = Math.max(p.combo, this.combo);
+    this.soloBest = `Best ${points(p.score)}`;
+    this.store.set(KEY, JSON.stringify(p));
+  }
+}

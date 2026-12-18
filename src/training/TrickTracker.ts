@@ -1,6 +1,7 @@
 import type { BailReason, EventBus, GameEvents, LandingEvent } from '../core/EventBus';
 import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
+import { COMBO, Combo, POINTS, butterPoints, trickPoints, type TrickFacts } from '../score/Scoring';
 
 export interface Callout {
   /** e.g. "BS 360 Indy", "50-50 box", "Big air". */
@@ -34,14 +35,26 @@ const BAIL_TEXT: Record<BailReason, string> = {
 export class TrickTracker {
   /** Banked score. Tricks first build a combo; it banks when the chain ends, and a bail loses it. */
   score = 0;
-  /** Tricks in the current chain, and their points so far (before the chain multiplier). */
-  combo = 0;
-  comboPoints = 0;
-  /** Seconds left to land the next trick before the chain banks. */
-  comboTimer = 0;
-  /** Seconds on the snow allowed between tricks to keep a chain alive. */
-  comboWindow = 3;
+  /** The chain being built: its tricks, their points before the multiplier, and the seconds left on the snow before it banks. */
+  readonly chain = new Combo();
+  get combo(): number { return this.chain.links; }
+  get comboPoints(): number { return this.chain.points; }
+  get comboTimer(): number { return this.chain.timer; }
+  /** Seconds on the snow allowed between a landing and the next take-off to keep a chain alive. */
+  readonly comboWindow = COMBO.window;
+  /** How cleanly the rider has been riding (carving and stomps raise it). Shown in the debug panel; the points don't depend on it. */
   flow = 1;
+  /** A trick was named and counted (`last`); a chain was banked for `points`; a chain was lost in a crash. */
+  onTrick: ((c: Callout) => void) | null = null;
+  onBank: ((points: number, links: number) => void) | null = null;
+  onDrop: (() => void) | null = null;
+  /** In the air, on a rail, seconds into a butter: the chain's clock stands still. */
+  private inAir = false;
+  private onRail = false;
+  private butterTime = 0;
+  /** Game time as far as this listener knows it: the last event's, carried on by update(). */
+  private clock = 0;
+  private readonly facts: TrickFacts = { halves: 0, flips: 0, grabTime: 0, tweak: 0, airTime: 0, switchTakeoff: false, switchLanding: false, rail: 0, stomped: true, sweetSpot: false, stash: false };
   tricks = 0;
   last: Callout | null = null;
   bailText: string | null = null;
@@ -59,8 +72,11 @@ export class TrickTracker {
     private readonly spline: SlopeSpline,
     private readonly features: FeaturePlacer | null,
   ) {
-    bus.on('land', (e) => this.onLand(e));
+    bus.on('land', (e) => { this.inAir = this.onRail = false; this.clock = e.time; this.onLand(e); });
+    bus.on('takeoff', (e) => { this.inAir = true; this.clock = e.time; });
     bus.on('railLock', (e) => {
+      this.onRail = true;
+      this.inAir = false;
       const name = e.trick ?? (e.style === 'fiftyFifty' ? '50-50' : 'Boardslide');
       // Square onto a slide is the trick itself; three quarters and more (or a half onto a 50-50) is a spin on.
       const turn = e.spinOn ?? 0, quarters = Math.round(Math.abs(turn) / (Math.PI / 2));
@@ -68,31 +84,35 @@ export class TrickTracker {
       this.railParts.push(spun ? `${turn > 0 ? 'BS' : 'FS'} ${quarters * 90} on ${name}` : name);
       this.railKind = e.kind;
       this.railOn = turn;
-      this.railPoints += 50 + (spun ? quarters * 100 : 0) + (name === '50-50' ? 0 : 75);
+      this.railPoints += POINTS.railOn + (spun ? quarters * POINTS.railSpinQuarter : 0) + (name === '50-50' ? 0 : POINTS.railAcross);
     });
     bus.on('railTrick', (e) => {
       this.railParts.push(e.trick);
-      this.railPoints += 100;
+      this.railPoints += POINTS.railChange;
     });
     // Scored on the landing that follows (a rail you fall off doesn't count).
     bus.on('railExit', (e) => {
       this.railAcross = e.style === 'boardslide';
-      this.railPoints += Math.round(e.distance * 25);
+      this.onRail = false;
+      this.inAir = true; // until the landing that follows
+      this.railPoints += Math.round(e.distance * POINTS.railMetre);
     });
     bus.on('edgeSave', (e) => {
       // Pulling a wobble back from the brink is worth a little, and keeps a chain alive.
-      const points = Math.round((40 + 60 * e.peak) * this.flow);
-      this.addToCombo(points);
+      const points = this.chain.add('Edge save', Math.round(POINTS.edgeSave + POINTS.edgeSaveClose * e.peak));
       if (this.last && e.time - this.last.time < 1.2) return; // don't stomp on a fresh trick callout
-      this.last = { trick: 'Edge save', verdict: e.peak > 0.85 ? 'CLUTCH' : 'SAVED', points, time: e.time };
+      this.say('Edge save', e.peak > 0.85 ? 'CLUTCH' : 'SAVED', points, e.time);
     });
     bus.on('bail', (e) => {
       this.bailText = BAIL_TEXT[e.reason];
-      this.combo = 0; // a bail loses the unbanked chain
-      this.comboPoints = 0;
-      this.comboTimer = 0;
+      const had = this.chain.links > 0;
+      this.chain.drop(); // a bail loses the unbanked chain
+      this.inAir = this.onRail = false;
+      this.butterTime = 0;
+      this.clock = e.time;
       this.clearRail();
-      this.last = { trick: BAIL_TEXT[e.reason], verdict: 'BAIL', points: 0, time: e.time };
+      this.say(BAIL_TEXT[e.reason], 'BAIL', 0, e.time);
+      if (had) this.onDrop?.();
     });
   }
 
@@ -103,32 +123,42 @@ export class TrickTracker {
     this.railAcross = false;
   }
 
-  /** Call on every frame (or step) to decay flow while not carving cleanly. */
-  update(dt: number, carving: boolean): void {
+  /**
+   * Call on every step while the rider is up. `butter`: 0..1 how much the board is pressed onto one
+   * end in a thrown slide (SnowboardPhysics.butter). Nothing is allocated here unless a trick ends.
+   */
+  update(dt: number, carving: boolean, butter = 0): void {
+    this.clock += dt;
     if (carving) this.flow = Math.min(8, this.flow + dt * 0.05);
-    if (this.combo > 0) {
-      this.comboTimer -= dt;
-      if (this.comboTimer <= 0) this.bank();
+    if (butter > 0.5 && !this.inAir && !this.onRail) this.butterTime += dt;
+    else if (this.butterTime > 0) {
+      const points = butterPoints(this.butterTime);
+      this.butterTime = 0;
+      if (points > 0) {
+        this.tricks++;
+        this.say('Butter', '', this.chain.add('Butter', points), this.clock);
+      }
     }
+    if (this.chain.tick(dt, this.inAir || this.onRail || this.butterTime > 0)) this.bank();
   }
 
-  /** Chain multiplier: x1, x2, x3 ... capped at x10. */
+  /** Chain multiplier: the number of different tricks in the chain, capped at x10. */
   get comboMultiplier(): number {
-    return Math.min(10, Math.max(1, this.combo));
+    return this.chain.multiplier;
   }
 
-  /** Bank the running chain into the score now (also called at run end). */
+  /** Bank the running chain into the score now. */
   bank(): void {
-    this.score += this.comboPoints * this.comboMultiplier;
-    this.combo = 0;
-    this.comboPoints = 0;
-    this.comboTimer = 0;
+    const links = this.chain.links;
+    if (links === 0) return;
+    const points = this.chain.bank();
+    this.score += points;
+    this.onBank?.(points, links);
   }
 
-  private addToCombo(points: number): void {
-    this.combo++;
-    this.comboPoints += points;
-    this.comboTimer = this.comboWindow;
+  private say(trick: string, verdict: string, points: number, time: number): void {
+    this.last = { trick, verdict, points, time };
+    this.onTrick?.(this.last);
   }
 
   reset(): void {
@@ -138,9 +168,9 @@ export class TrickTracker {
     this.last = null;
     this.bailText = null;
     this.clearRail();
-    this.combo = 0;
-    this.comboPoints = 0;
-    this.comboTimer = 0;
+    this.chain.reset();
+    this.inAir = this.onRail = false;
+    this.butterTime = 0;
   }
 
   /**
@@ -168,55 +198,60 @@ export class TrickTracker {
   private onLand(e: LandingEvent): void {
     if (e.grade === 'bail') return;
     const parts: string[] = [];
-    let points = 0;
-    // Back or front goes by the line of travel; physics counts it against the board's nose, which trails riding switch.
-    const flip = (e.flip ?? 0) * (e.switchTakeoff ? -1 : 1);
-    let rot = TrickTracker.rotationName(e.rotation, flip);
+    // Back or front (flip) and frontside or backside (spin) go by the line of travel; physics counts both
+    // against the board's nose, which trails riding switch.
+    const way = e.switchTakeoff ? -1 : 1;
+    const flip = (e.flip ?? 0) * way, spin = e.rotation * way;
+    let rot = TrickTracker.rotationName(spin, flip);
+    const f = this.facts;
+    f.rail = 0;
     if (this.railParts.length) {
       parts.push(`${this.railParts.join(' to ')} ${this.railKind}`);
-      points += this.railPoints;
+      f.rail = this.railPoints;
       // Off a slide the board has a quarter turn to make up: 270 and 450 out. Against the way it came on: a pretzel.
       if (this.railAcross && Math.abs(flip) < Math.PI) {
         const quarters = Math.round((Math.abs(e.rotation) / (Math.PI / 2) - 1) / 2) * 2 + 1;
         const pretzel = Math.abs(this.railOn) > 0.8 && this.railOn * e.rotation < 0;
-        rot = quarters < 3 ? '' : `${pretzel ? 'Pretzel ' : ''}${e.rotation > 0 ? 'BS' : 'FS'} ${quarters * 90} out`;
+        rot = quarters < 3 ? '' : `${pretzel ? 'Pretzel ' : ''}${spin > 0 ? 'BS' : 'FS'} ${quarters * 90} out`;
       }
       this.clearRail();
     }
-    if (rot) {
-      parts.push(rot);
-      points += Math.round(Math.abs(e.rotation) / Math.PI) * 200 + Math.round(Math.abs(flip) / (2 * Math.PI)) * 500;
-    }
+    f.halves = rot ? Math.round(Math.abs(e.rotation) / Math.PI) : 0;
+    f.flips = rot ? Math.round(Math.abs(flip) / (2 * Math.PI)) : 0;
+    // A frontside spin from switch has its own name: a Cab. Everything else from switch says so.
+    const cab = e.switchTakeoff && rot.startsWith('FS ');
+    if (rot) parts.push(cab ? `Cab ${rot.slice(3)}` : rot);
+    f.grabTime = 0;
+    f.tweak = e.grabTweak ?? 0;
     if (e.grabTime > 0.2) {
       // Held longer and tweaked harder (leaning right into it) both pay.
-      const tweak = e.grabTweak ?? 0;
-      parts.push(`${tweak > 0.8 ? 'Tweaked ' : ''}${e.grabKind || 'Indy'}`);
-      points += Math.round((100 + e.grabTime * 200) * (1 + tweak));
+      parts.push(`${f.tweak > 0.8 ? 'Tweaked ' : ''}${e.grabKind || 'Indy'}`);
+      f.grabTime = e.grabTime;
     }
     if (!parts.length) parts.push(e.airTime > 1 ? 'Big air' : 'Air');
-    if (e.switchTakeoff) {
-      // A frontside spin from switch has its own name: a Cab.
-      if (parts[0]!.startsWith('FS ') && parts[0] === rot) parts[0] = `Cab ${rot.slice(3)}`;
-      else parts.unshift('Switch');
-      points = Math.round(points * 1.25);
-    }
-    points += Math.round(e.airTime * 120);
+    if (e.switchTakeoff && !cab) parts.unshift('Switch');
+    f.airTime = e.airTime;
+    f.switchTakeoff = e.switchTakeoff;
+    f.switchLanding = e.switchLanding;
+    f.stomped = e.grade === 'stomp';
 
-    let verdict = e.grade === 'stomp' ? 'STOMP' : 'SKETCHY';
+    let verdict = f.stomped ? 'STOMP' : 'SKETCHY';
     const zone = this.zoneAt(e.x, e.z);
-    if (zone === 'sweet') { verdict += ' · SWEET SPOT'; points = Math.round(points * 1.5); }
+    f.sweetSpot = zone === 'sweet';
+    if (zone === 'sweet') verdict += ' · SWEET SPOT';
     else if (zone === 'knuckle') verdict += ' · KNUCKLE';
     else if (zone === 'flat') verdict += ' · FLAT';
-    if (this.stashAt(e.x, e.z)) { verdict += ' · STASH'; points *= 2; }
+    f.stash = this.stashAt(e.x, e.z);
+    if (f.stash) verdict += ' · STASH';
     if (e.switchLanding) parts.push('(switch)');
 
-    if (e.grade === 'stomp') this.flow = Math.min(8, this.flow + 0.5);
-    else { this.flow = Math.max(1, this.flow - 1); points = Math.round(points * 0.5); }
-    points = Math.round(points * this.flow);
-    this.addToCombo(points);
+    this.flow = f.stomped ? Math.min(8, this.flow + 0.5) : Math.max(1, this.flow - 1);
+    const trick = parts.join(' ');
+    // Done again and again a trick is worth less: what it counted for is what is shown.
+    const points = this.chain.add(trick, trickPoints(f));
     this.tricks++;
-    if (this.combo > 1) verdict += ` · x${this.comboMultiplier} COMBO`;
-    this.last = { trick: parts.join(' '), verdict, points, time: e.time };
+    if (this.chain.multiplier > 1) verdict += ` · x${this.chain.multiplier} COMBO`;
+    this.say(trick, verdict, points, e.time);
   }
 
   /** True if (x, z) is on a hidden stash (a reward for exploring the glades). */
