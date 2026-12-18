@@ -3,6 +3,7 @@ import { hash2, valueNoise2 } from '../core/Rng';
 import { SUN_DIR } from '../render/Sun';
 import type { ChunkGenerator } from './ChunkGenerator';
 import type { FeaturePlacer } from './FeaturePlacer';
+import { cliffCrags } from './CliffCrags';
 
 /** The shape of one ring's tiles. Plain numbers, so it can be sent to the mountain thread. */
 export interface TileGrid {
@@ -17,6 +18,8 @@ export interface TileGrid {
   treeCap: number;
   treeStride: number;
   rockCap: number;
+  /** Spare vertices after the grid's, for the rock blocks of cliffs (CliffCrags). 0: none. */
+  cragCap?: number;
 }
 
 /** Where things lie in a baked tile: one Float32Array, so it crosses threads (and comes back) as one buffer. */
@@ -28,10 +31,10 @@ export interface TileLayout {
 }
 
 /** Head of a baked tile. Everything in it is placed relative to the anchor, a whole-metre world point. */
-export const TILE = { index: 0, li: 1, x: 2, y: 3, z: 4, trees: 5, rocks: 6, sphere: 7, head: 11 } as const;
+export const TILE = { index: 0, li: 1, x: 2, y: 3, z: 4, trees: 5, rocks: 6, sphere: 7, crags: 11, head: 12 } as const;
 
 export function tileLayout(g: TileGrid): TileLayout {
-  const nv = g.ns * g.nl;
+  const nv = g.ns * g.nl + (g.cragCap ?? 0);
   let at = TILE.head;
   const take = (n: number): number => { const o = at; at += n; return o; };
   return {
@@ -195,7 +198,6 @@ export class TileBaker {
         if (this.water[k]! > 0) slot.rock[k] = -1 - this.water[k]!;
       }
     }
-    tileSphere(pos, data, TILE.sphere);
     yield;
     if (this.features && this.grid.treeCap > 0) {
       // Plant the sections this tile shows one at a time (the first visit to each is the slow one).
@@ -209,6 +211,16 @@ export class TileBaker {
         for (let b = this.features.bandOf(l0); b <= this.features.bandOf(l0 + this.grid.tileWidth); b++) yield* this.features.layRocks(c, b);
       }
     }
+    // Cliff walls: real rock blocks in the spare vertices behind the grid's.
+    const cragCap = grid.cragCap ?? 0;
+    const cragN = this.features && cragCap > 0
+      ? cliffCrags(this.features, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out), {
+        seed: grid.seed, cell: grid.cell, s0, l0, tileLength: grid.tileLength, tileWidth: grid.tileWidth,
+        ox: o.x, oy: o.y, oz: o.z, yBias: grid.yBias, base: ns * nl, cap: cragCap,
+      }, slot)
+      : 0;
+    data[TILE.crags] = cragN;
+    tileSphere(pos.subarray(0, (ns * nl + cragN) * 3), data, TILE.sphere);
     this.placeRocks(slot, index, l0);
     this.placeTrees(slot, index, l0);
     data[TILE.index] = index; data[TILE.li] = li;

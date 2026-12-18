@@ -155,6 +155,8 @@ export class TerrainRenderer {
   private readonly treePool: number;
   /** Rocks one tile can hold: every collidable boulder in it. */
   private readonly rockCap: number;
+  /** Indices of a tile's snow grid; its cliff blocks follow them. */
+  private readonly gridIndices: number;
   private readonly rows: number;
   /** Tile length along the fall line, metres. */
   private readonly tileLength: number;
@@ -196,7 +198,12 @@ export class TerrainRenderer {
     this.ns = Math.round(this.tileLength / this.cell) + 1;
     this.nl = Math.round(this.tileWidth / this.cell) + 1;
 
-    const idx = new Uint32Array((this.ns - 1) * (this.nl - 1) * 6);
+    // Spare vertices behind the grid hold the rock blocks of this tile's cliffs (CliffCrags):
+    // drawn by the same call as the snow, only as many as the tile has (draw range).
+    const cragCap = this.farLodOnly ? 0 : this.cell < 1.9 ? 1512 : 960;
+    this.gridIndices = (this.ns - 1) * (this.nl - 1) * 6;
+    const idx = new Uint32Array(this.gridIndices + cragCap);
+    for (let c = 0; c < cragCap; c++) idx[this.gridIndices + c] = this.ns * this.nl + c;
     let k = 0;
     for (let i = 0; i < this.ns - 1; i++) {
       for (let j = 0; j < this.nl - 1; j++) {
@@ -209,7 +216,7 @@ export class TerrainRenderer {
     const mat = createSnowMaterial(opts.seed, opts.hole);
     this.material = mat;
     const count = (Math.ceil((this.ahead + this.behind + 1) / this.rows) + 1) * this.cols;
-    const nv = this.ns * this.nl;
+    const nv = this.ns * this.nl + cragCap;
     // Trees and rocks are obstacles: the buffers hold every one a full ring can carry, so none
     // is ever dropped from the draw (only the packed, live instances cost anything). A tile
     // spans `rows` terrain rows and up to two bands (three if it is wider than a band).
@@ -217,7 +224,7 @@ export class TerrainRenderer {
     const ROCK_CAP = (this.rockCap = this.farLodOnly ? 0 : ROCKS_PER_ROW * this.rows * (Math.ceil(this.tileWidth / BAND) + 1));
     this.grid = {
       seed: opts.seed, cell: this.cell, ns: this.ns, nl: this.nl, tileLength: this.tileLength, tileWidth: this.tileWidth,
-      yBias: this.yBias, treeCap: this.treeCap, treeStride: this.treeStride, rockCap: ROCK_CAP,
+      yBias: this.yBias, treeCap: this.treeCap, treeStride: this.treeStride, rockCap: ROCK_CAP, cragCap,
     };
     const at = (this.layout = tileLayout(this.grid));
     this.attrsAt = [at.position, at.normal, at.uv, at.piste, at.rock, at.relief, at.color];
@@ -232,6 +239,7 @@ export class TerrainRenderer {
       g.setAttribute('aRelief', new THREE.BufferAttribute(relief, 2));
       g.setAttribute('color', new THREE.BufferAttribute(color, 3));
       g.setIndex(index);
+      g.setDrawRange(0, this.gridIndices);
       const mesh = new THREE.Mesh(g, mat);
       mesh.receiveShadow = true;
       mesh.visible = false;
@@ -464,6 +472,7 @@ export class TerrainRenderer {
     }
     (g.boundingSphere ??= new THREE.Sphere()).center.set(d[TILE.sphere]!, d[TILE.sphere + 1]!, d[TILE.sphere + 2]!);
     g.boundingSphere.radius = d[TILE.sphere + 3]!;
+    g.setDrawRange(0, this.gridIndices + d[TILE.crags]!);
     slot.index = index;
     slot.li = li;
     slot.treeN = d[TILE.trees]!;
