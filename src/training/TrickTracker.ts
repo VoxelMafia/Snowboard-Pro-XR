@@ -81,7 +81,7 @@ export class TrickTracker {
       // Square onto a slide is the trick itself; three quarters and more (or a half onto a 50-50) is a spin on.
       const turn = e.spinOn ?? 0, quarters = Math.round(Math.abs(turn) / (Math.PI / 2));
       const spun = quarters >= (e.style === 'boardslide' ? 3 : 2);
-      this.railParts.push(spun ? `${turn > 0 ? 'BS' : 'FS'} ${quarters * 90} on ${name}` : name);
+      this.railParts.push(spun ? `${turn * TrickTracker.stance > 0 ? 'FS' : 'BS'} ${quarters * 90} on ${name}` : name);
       this.railKind = e.kind;
       this.railOn = turn;
       this.railPoints += POINTS.railOn + (spun ? quarters * POINTS.railSpinQuarter : 0) + (name === '50-50' ? 0 : POINTS.railAcross);
@@ -185,14 +185,21 @@ export class TrickTracker {
     const back = flip > 0;
     if (halves < 2) return flips === 1 ? (back ? 'Backflip' : 'Frontflip') : `${mult}${back ? 'backflip' : 'frontflip'}`;
     const name = back ? (flips === 1 && halves === 3 ? 'Rodeo' : 'Cork') : 'Misty';
-    return `${spin > 0 ? 'BS' : 'FS'} ${mult}${name} ${halves * 180}`;
+    return `${spin * TrickTracker.stance > 0 ? 'FS' : 'BS'} ${mult}${name} ${halves * 180}`;
   }
 
-  /** Spin name in 180s, e.g. 'BS 360'. Positive (counter-clockwise from above) = backside for regular. */
+  /** +1 regular (left foot leads, chest to the right of the nose), -1 goofy. Decides which way round is frontside. */
+  static stance = 1;
+
+  /**
+   * Spin name in 180s, e.g. 'FS 360'. Frontside is the way that turns the chest down the hill first:
+   * for a regular rider counter-clockwise seen from above (positive, a turn to the left), for a goofy
+   * rider clockwise. Riding switch it is the other way round (the caller mirrors the angle).
+   */
   static spinName(rotation: number): string {
     const halves = Math.round(Math.abs(rotation) / Math.PI);
     if (halves === 0) return '';
-    return `${rotation > 0 ? 'BS' : 'FS'} ${halves * 180}`;
+    return `${rotation * TrickTracker.stance > 0 ? 'FS' : 'BS'} ${halves * 180}`;
   }
 
   private onLand(e: LandingEvent): void {
@@ -212,7 +219,7 @@ export class TrickTracker {
       if (this.railAcross && Math.abs(flip) < Math.PI) {
         const quarters = Math.round((Math.abs(e.rotation) / (Math.PI / 2) - 1) / 2) * 2 + 1;
         const pretzel = Math.abs(this.railOn) > 0.8 && this.railOn * e.rotation < 0;
-        rot = quarters < 3 ? '' : `${pretzel ? 'Pretzel ' : ''}${spin > 0 ? 'BS' : 'FS'} ${quarters * 90} out`;
+        rot = quarters < 3 ? '' : `${pretzel ? 'Pretzel ' : ''}${spin * TrickTracker.stance > 0 ? 'FS' : 'BS'} ${quarters * 90} out`;
       }
       this.clearRail();
     }

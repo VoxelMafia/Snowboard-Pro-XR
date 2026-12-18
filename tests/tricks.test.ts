@@ -11,15 +11,15 @@ const land = (over: Partial<LandingEvent>): LandingEvent => ({
 describe('TrickTracker', () => {
   it('names spins in 180s with direction', () => {
     expect(TrickTracker.spinName(0.2)).toBe('');
-    expect(TrickTracker.spinName(Math.PI * 2.05)).toBe('BS 360');
-    expect(TrickTracker.spinName(-Math.PI * 0.95)).toBe('FS 180');
+    expect(TrickTracker.spinName(Math.PI * 2.05)).toBe('FS 360');
+    expect(TrickTracker.spinName(-Math.PI * 0.95)).toBe('BS 180');
   });
 
   it('scores spin + grab, builds flow on stomps, halves sketchy, records bails', () => {
     const bus = new EventBus();
     const t = new TrickTracker(bus, new SlopeSpline({ seed: 1 }), null);
     bus.emit('land', land({ rotation: Math.PI * 2, grabTime: 0.5 }));
-    expect(t.last!.trick).toBe('BS 360 Indy');
+    expect(t.last!.trick).toBe('FS 360 Indy');
     expect(t.last!.verdict).toBe('STOMP');
     const first = t.last!.points;
     expect(t.flow).toBe(1.5);
@@ -41,10 +41,10 @@ describe('TrickTracker', () => {
     expect(TrickTracker.rotationName(0, 2 * P)).toBe('Backflip');
     expect(TrickTracker.rotationName(0, -2 * P)).toBe('Frontflip');
     expect(TrickTracker.rotationName(0, 4 * P)).toBe('Double backflip');
-    expect(TrickTracker.rotationName(4 * P, 2 * P)).toBe('BS Cork 720');
-    expect(TrickTracker.rotationName(-3 * P, 2 * P)).toBe('FS Rodeo 540');
-    expect(TrickTracker.rotationName(3 * P, -2 * P)).toBe('BS Misty 540');
-    expect(TrickTracker.rotationName(6 * P, 4 * P)).toBe('BS Double Cork 1080');
+    expect(TrickTracker.rotationName(4 * P, 2 * P)).toBe('FS Cork 720');
+    expect(TrickTracker.rotationName(-3 * P, 2 * P)).toBe('BS Rodeo 540');
+    expect(TrickTracker.rotationName(3 * P, -2 * P)).toBe('FS Misty 540');
+    expect(TrickTracker.rotationName(6 * P, 4 * P)).toBe('FS Double Cork 1080');
   });
 
   it('chains tricks into a combo that banks with a multiplier, and a bail loses it', () => {

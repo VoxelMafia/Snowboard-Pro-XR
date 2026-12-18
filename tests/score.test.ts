@@ -31,20 +31,21 @@ describe('trick names', () => {
     return t.last!.trick;
   };
   it('spins, flips, corks and grabs', () => {
-    expect(name({ rotation: 2 * P })).toBe('BS 360');
-    expect(name({ rotation: -3 * P })).toBe('FS 540');
+    expect(name({ rotation: 2 * P })).toBe('FS 360');
+    expect(name({ rotation: -3 * P })).toBe('BS 540');
     expect(name({ flip: 2 * P })).toBe('Backflip');
-    expect(name({ rotation: 4 * P, flip: 2 * P })).toBe('BS Cork 720');
-    expect(name({ rotation: 6 * P, flip: 4 * P, grabTime: 0.5, grabKind: 'Mute' })).toBe('BS Double Cork 1080 Mute');
-    expect(name({ rotation: -2 * P, grabTime: 0.6, grabKind: 'Method', grabTweak: 0.9 })).toBe('FS 360 Tweaked Method');
+    expect(name({ rotation: 4 * P, flip: 2 * P })).toBe('FS Cork 720');
+    expect(name({ rotation: 6 * P, flip: 4 * P, grabTime: 0.5, grabKind: 'Mute' })).toBe('FS Double Cork 1080 Mute');
+    expect(name({ rotation: -2 * P, grabTime: 0.6, grabKind: 'Method', grabTweak: 0.9 })).toBe('BS 360 Tweaked Method');
     expect(name({ airTime: 1.4 })).toBe('Big air');
-    expect(name({ rotation: P, switchLanding: true })).toBe('BS 180 (switch)');
+    expect(name({ rotation: P, switchLanding: true })).toBe('FS 180 (switch)');
   });
   it('from switch, frontside and backside go by the line of travel: a switch frontside spin is a Cab', () => {
-    // The board's nose trails, so what turns backside against the nose is frontside down the hill.
-    expect(name({ switchTakeoff: true, rotation: 2 * P })).toBe('Cab 360');
-    expect(name({ switchTakeoff: true, rotation: 3 * P, grabTime: 0.5 })).toBe('Cab 540 Indy');
-    expect(name({ switchTakeoff: true, rotation: -2 * P })).toBe('Switch BS 360');
+    // The board's nose trails, so what turns backside against the nose is frontside down the hill:
+    // a regular rider's Cab turns clockwise seen from above (negative), the way their backside spin turns riding forward.
+    expect(name({ switchTakeoff: true, rotation: -2 * P })).toBe('Cab 360');
+    expect(name({ switchTakeoff: true, rotation: -3 * P, grabTime: 0.5 })).toBe('Cab 540 Indy');
+    expect(name({ switchTakeoff: true, rotation: 2 * P })).toBe('Switch BS 360');
     expect(name({ switchTakeoff: true })).toBe('Switch Air');
     expect(name({ switchTakeoff: true, flip: -2 * P })).toBe('Switch Backflip');
   });
@@ -106,7 +107,7 @@ describe('points', () => {
 describe('combo', () => {
   it('multiplies by the number of different tricks, and banks after the window', () => {
     const c = new Combo();
-    c.add('BS 360', 300);
+    c.add('FS 360', 300);
     expect(c.multiplier).toBe(1);
     c.add('Indy', 200);
     c.add('Backflip', 600);
@@ -118,15 +119,15 @@ describe('combo', () => {
   });
   it('the same trick again is worth less each time and adds nothing to the multiplier', () => {
     const c = new Combo();
-    expect([c.add('BS 360', 1000), c.add('BS 360', 1000), c.add('BS 360', 1000), c.add('BS 360', 1000), c.add('BS 360', 1000)]).toEqual([1000, 600, 350, 200, 200]);
+    expect([c.add('FS 360', 1000), c.add('FS 360', 1000), c.add('FS 360', 1000), c.add('FS 360', 1000), c.add('FS 360', 1000)]).toEqual([1000, 600, 350, 200, 200]);
     expect(c.multiplier).toBe(1);
     // Variety pays: two different tricks beat the same one twice.
     const d = new Combo();
-    d.add('BS 360', 1000); d.add('FS 360', 1000);
+    d.add('FS 360', 1000); d.add('BS 360', 1000);
     expect(d.value).toBe(4000);
     // The memory is short: after enough other tricks it is fresh again.
     for (let i = 0; i < COMBO.memory; i++) c.add(`other ${i}`, 1);
-    expect(c.add('BS 360', 1000)).toBe(1000);
+    expect(c.add('FS 360', 1000)).toBe(1000);
   });
   it('the multiplier is capped', () => {
     const c = new Combo();
@@ -223,7 +224,7 @@ describe('competition', () => {
     c.update(room, 0.016);
     expect([c.pointsText, c.listCount, c.bestText]).toEqual(['0', 0, '']);
     bus.emit('land', land({ rotation: 2 * P }));
-    expect(c.trickText).toBe('BS 360');
+    expect(c.trickText).toBe('FS 360');
     expect(c.trickPoints).toBe(`+${t.last!.points}`);
     expect(c.comboText).toBe('');
     bus.emit('land', land({ rotation: -2 * P, time: 2 }));
@@ -268,7 +269,7 @@ describe('competition', () => {
     t.update(3.1, false);
     c.update(room as unknown as Room, 0.016);
     expect(room.score).toBe(c.score);
-    expect(room.trick).toBe('BS Double Cork 1080 Indy');
+    expect(room.trick).toBe('FS Double Cork 1080 Indy');
     expect(told).toBe(2);
     expect(c.listMine).toBeLessThan(4);
     // A friend leaves: gone from the board.

@@ -173,8 +173,9 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   coyoteTime: 0.12,
   legRange: 0.35,
   pivotRate: 2.2,
-  maxSpinRate: 2 * Math.PI * 1.1,
-  tuckInertiaDrop: 0.45,
+  // (430 deg/s standing open, 615 tucked right up: a 1440 wants about two and a half seconds of air, as it does for the pros.)
+  maxSpinRate: 2 * Math.PI * 1.2,
+  tuckInertiaDrop: 0.3,
   layInertia: 0.6,
   airYawControl: 1.5,
   minAirTime: 0.15,
@@ -370,10 +371,14 @@ export interface BoardState {
 function restAhead(off: number, every: number, dir: number, v: number, u: number, ttl: number, soft: number, hard: number, keep: boolean, held: number): number {
   let left = held === held
     ? off + every * Math.round((held - off) / every)
-    : off + every * Math.round((dir * (keep ? u * ttl : u > soft * ttl ? u * ttl - 0.5 * soft * ttl * ttl : (u * u) / (2 * soft)) - off) / every);
+    : keep
+      // (Kept going to the snow, it is only ever slowed onto the last landing it reaches, never hurried to the next.)
+      ? dir * (dir * off + every * Math.floor((u * ttl + 0.15 - dir * off) / every))
+      : off + every * Math.round((dir * (u > soft * ttl ? u * ttl - 0.5 * soft * ttl * ttl : (u * u) / (2 * soft)) - off) / every);
   const d = left * dir;
   const lo = v > hard * ttl ? v * ttl - 0.5 * hard * ttl * ttl : (v * v) / (2 * hard), hi = Math.max(v, u * 0.8) * ttl + 7.5 * ttl * ttl;
-  if (d >= 0 && d < lo - 0.45 && d + every <= v * ttl + 0.25) left += dir * every;
+  // (A whole turn more is never added: a flip let go late is stopped as hard as it takes.)
+  if (every < 4 && d >= 0 && d < (v * v) / 110 && d + every <= v * ttl + 0.25) left += dir * every;
   else if (d > hi + 0.25 && d - every >= lo - 0.6) left -= dir * every;
   return left;
 }
@@ -383,14 +388,18 @@ function restAhead(off: number, every: number, dir: number, v: number, u: number
  * that it comes to rest there, or meets the snow on it still turning if that comes first. Close to it the
  * turn is eased on; a little past it the board only drifts back, it never springs. `calm` = only squaring up.
  */
-function easeOnto(left: number, rate: number, ttl: number, hard: number, calm: boolean): number {
+function easeOnto(left: number, rate: number, ttl: number, hard: number, calm: boolean, fill: number): number {
   const dir = Math.sign(rate) || Math.sign(left) || 1, v = Math.abs(rate), d = left * dir;
   if (d < 0.1 || v < 0.8) {
     const lim = d < 0 || calm ? 1.3 : Math.max(3, v);
     return Math.max(-hard, Math.min(hard, (Math.max(-lim, Math.min(lim, left * 6)) - rate) * 9));
   }
-  const T = Math.max(0.06, Math.min(ttl * 0.9, (2 * d) / v));
-  return dir * Math.max(-hard, Math.min(15, (2 * (d - v * T)) / (T * T)));
+  // Paced to fill what is left of the flight, the way a rider opens up and floats the rest round: it
+  // meets the snow just as it comes onto the line, instead of whipping there and hanging straight.
+  // (Too close to float onto: braked as hard as it takes.)
+  // (`fill` = the share of the time left that it takes: a flip has to be round with room to spare.)
+  const T = Math.max(0.08, ttl * fill), w = d / T;
+  return dir * Math.max(-Math.min(hard, Math.max(40, (1.5 * (v - w)) / T)), Math.min(8, (w - v) * 6));
 }
 
 /**
@@ -1166,10 +1175,13 @@ export class SnowboardPhysics {
     s.spinMomentum = this.groundWindup * this.cfg.maxSpinRate * (fromLip ? 0.3 : 1);
     this.flipMomentum = this.groundFlip * this.cfg.flipRate * (fromLip ? 0.3 : 1);
     this.squareLeft = 0;
-    this.spinRate = this.flipSpeed = this.spinPull = this.flipPull = 0;
+    this.spinPull = this.flipPull = 0;
     this.spotAim = this.flipAim = NaN;
     this.tuck = this.tuckOf(input);
     this.lay = 0;
+    // A rotation is set on the lip: the board leaves it already turning, a quarter of the way to its speed.
+    this.spinRate = (0.25 * s.spinMomentum) / this.inertia();
+    this.flipSpeed = (0.25 * this.flipMomentum) / this.inertia();
     this.turnDone = 0;
     this.bendTime = this.bendNow = 0;
     this.takeoffPos.copy(s.position);
@@ -1230,7 +1242,7 @@ export class SnowboardPhysics {
 
     // Spin: conserved angular momentum; tucking lowers inertia and speeds the rotation.
     // The arms and legs take a moment to fold in or open out, so the turn speeds up and slows down smoothly.
-    this.tuck += (this.tuckOf(input) - this.tuck) * Math.min(1, dt * 9);
+    this.tuck += (this.tuckOf(input) - this.tuck) * Math.min(1, dt * 4.5);
     this.lay += (Math.max(0, Math.min(1, -(input.style ?? 0))) - this.lay) * Math.min(1, dt * 6);
     const inertia = this.inertia();
     this.timeToLand = this.fallTime();
@@ -1339,7 +1351,7 @@ export class SnowboardPhysics {
       return true;
     }
     // (A board that was never spun is only squared up, slowly: that is no trick.)
-    this.pullSpin(easeOnto(left, this.spinRate, ttl, hard, Math.abs(s.spinAngle) < 0.6 && v < 1.4), dt);
+    this.pullSpin(easeOnto(left, this.spinRate, ttl, hard, Math.abs(s.spinAngle) < 0.6 && v < 1.4, keep ? 0.92 : 0.75), dt);
     s.spinMomentum = this.spinRate * inertia;
     return true;
   }
@@ -1459,9 +1471,15 @@ export class SnowboardPhysics {
     } else {
       // Opened up: what is left of the flip carries on to the next upright and runs out there.
       const v = Math.abs(this.flipSpeed), ttl = this.timeToLand;
-      const left = restAhead(-s.flipAngle, 2 * Math.PI, Math.sign(this.flipSpeed) || 1, v, v, ttl, 40, 90, false, this.flipAim - s.flipAngle);
+      const dir = Math.sign(this.flipSpeed) || 1;
+      if (this.flipAim !== this.flipAim) {
+        // Past a good quarter of the way over there is no coming back: it goes on round to upright.
+        const done = (((s.flipAngle * dir) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        if (done > 1.75) this.flipAim = s.flipAngle + dir * (2 * Math.PI - done);
+      }
+      const left = restAhead(-s.flipAngle, 2 * Math.PI, dir, v, v, ttl, 40, 90, false, this.flipAim - s.flipAngle);
       this.flipAim = s.flipAngle + left;
-      pull = easeOnto(left, this.flipSpeed, ttl, 90, false);
+      pull = easeOnto(left, this.flipSpeed, ttl, 90, false, 0.6);
     }
     this.flipPull += (pull - this.flipPull) * Math.min(1, dt * 22);
     this.flipSpeed += this.flipPull * dt;
