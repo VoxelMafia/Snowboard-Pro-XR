@@ -11,7 +11,9 @@ import { VirtualTestDriver } from './input/VirtualTestDriver';
 import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from './physics/SnowboardPhysics';
-import { Environment, SUN_DIR } from './render/Environment';
+import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
+import { DayCycle } from './living/DayCycle';
+import { LivingWorld } from './living/LivingWorld';
 import { PostFX } from './render/PostFX';
 import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap, boardCut } from './render/TrailMap';
@@ -141,6 +143,10 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(Number(params.get('fov') ?? settings.now.fov), innerWidth / innerHeight, 0.05, 6000);
 const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments, quality.name !== 'desktop');
 env.topY = terrain.heightLocal(SPAWN_S, SPAWN_L) + 2; // descent is measured from the peak, wherever the ride starts
+// One day per 24 km of mountain, morning to morning, always perfect weather (?day=0 keeps golden hour, ?time=0..1 holds an hour).
+const day = params.get('day') === '0' ? null
+  : new DayCycle({ sunDir: SUN_DIR, sun: env.sun, fill: env.fill, fog: (scene.fog as THREE.FogExp2).color, palette: PALETTE, sky: SKY_LOOK, range: env.range });
+const dayHeld = params.has('time') ? Number(params.get('time')) : -1;
 // Desktop: HDR bloom + grade. XR and the Quest profile render straight to the display.
 const post = quality.name === 'desktop' ? new PostFX(renderer, scene, camera, SUN_DIR) : null;
 setSnowDetail(quality.name === 'desktop');
@@ -167,7 +173,7 @@ const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, ed
 let rideTime = 0;
 /** This run jumped to a friend: not one line down the mountain any more, so it can't be the best one. */
 let runJumped = false;
-const keepBest = (): void => { if (!runJumped && !autopilotMode && !virtualDriverMode) bestRun.keep(tricks.score); };
+const keepBest = (): void => { if (!runJumped && !autopilotMode && !virtualDriverMode) bestRun.keep(tricks.score); if (!runJumped && rememberRide) living?.memory?.keep(); };
 // Closing the page or taking the headset off mid-run must not lose it.
 addEventListener('pagehide', keepBest);
 document.addEventListener('visibilitychange', () => { if (document.hidden) keepBest(); });
@@ -318,6 +324,22 @@ trailMap.carry(riderTracks);
 ghosts.tracks = riderTracks;
 friends.tracks = riderTracks;
 friends.firstTrack = FRIEND_TRACKS;
+// The living mountain: sluff the rider's turns set running, trees and lips that answer, tracks of earlier runs
+// (?living=0 all off; ?sluff=0, ?react=0, ?remember=0 one part off; ?remember=1 also remembers tool rides).
+const living = params.get('living') === '0' ? null : new LivingWorld({
+  ground: terrain, world: { toWorldXZ: (a, l, out) => spline.toWorldXZ(a, l, out), ground: terrain, features },
+  sunDir: SUN_DIR, light: quality.name !== 'desktop', store: browserStore(),
+  mark: (x0, z0, x1, z1, half, depth) => riderTracks.mark(x0, z0, x1, z1, half, depth),
+  sluff: params.get('sluff') !== '0', reactions: params.get('react') !== '0', memory: params.get('remember') !== '0',
+});
+if (living) scene.add(living.group);
+if (params.has('debug')) (window as unknown as { __living: unknown }).__living = living;
+const livingRider = { x: 0, y: 0, z: 0, vx: 0, vz: 0, s: 0, l: 0, riding: false, flying: false, turn: 0, nx: 0, ny: 1, nz: 0 };
+const rememberRide = params.get('remember') === '1' || !(autopilotMode || virtualDriverMode);
+const evTreeDump = { strength: 0 }, evLipBreak = { time: 0 };
+let sluffBuzz = 0;
+const livingDemo = params.get('livingdemo') === '1';
+let livingDemoIn = 0;
 /** Where this run began, so the result can show the distance ridden rather than the position on the mountain. */
 let runStartS = 0;
 let riderL = 0;
@@ -443,6 +465,7 @@ const flow = new RunFlow({
     keepBest(); // the run left behind, before its score is cleared
     runJumped = false;
     const toBeat = bestRun.begin(`${seed}.${Math.round(at.s)}.${Math.round(at.l)}`);
+    living?.begin(`${seed}.${Math.round(at.s)}.${Math.round(at.l)}`);
     bestTrack.show(toBeat[0] ?? null);
     ghosts.show(toBeat, at.s, at.l);
     // In a room every rider has a start spot of their own, side by side across the hill.
@@ -524,12 +547,26 @@ bus.on('bail', () => {
   if (xr.active) { comfort.blink(); xr.rig.resetDrone(); }
 });
 bus.on('stumble', (e) => riderModel.stumble(e.strength));
-bus.on('takeoff', () => { trailToe.break(); trailHeel.break(); trailMap.lift(); });
+bus.on('takeoff', (e) => {
+  trailToe.break(); trailHeel.break(); trailMap.lift();
+  // Off a lip at speed: a piece of it breaks away and falls with the rider.
+  const st = physics.state;
+  if (living?.reactions && e.fromLip && physics.speed > 6) {
+    living.reactions.lip(st.position.x, st.position.y, st.position.z, st.velocity.x, st.velocity.z);
+    evLipBreak.time = e.time;
+    bus.emit('lipBreak', evLipBreak);
+  }
+});
+bus.on('rockTouch', (e) => {
+  const st = physics.state;
+  living?.reactions?.rock(st.position.x, st.position.y, st.position.z, st.velocity.x, st.velocity.z, e.strength);
+});
 bus.on('dropIn', () => riderModel.kick(0.5));
 bus.on('edgeSave', () => riderModel.kick(0.35));
 bus.on('land', (e) => {
   riderModel.land(e.impactSpeed);
   pendingLand = Math.max(pendingLand, 1 + e.impactSpeed);
+  living?.reactions?.land(riderS, riderL, e.impactSpeed, physics.state.velocity.x, physics.state.velocity.z);
   if (xr.active) hapticPulse(renderer.xr.getSession(), Math.min(1, e.impactSpeed / 8), 60 + e.impactSpeed * 15);
 });
 // Xbox pad on the flat screen: menu buttons and rumble (?rumble=0 turns the rumble off).
@@ -892,6 +929,31 @@ function renderFrame(alpha: number): void {
   }
   pendingLand = 0;
   spray.update(dt);
+  if (living) {
+    const lr = livingRider, onRun = flow.state === 'run' || flow.state === 'dream';
+    lr.x = s.position.x; lr.y = s.position.y; lr.z = s.position.z; lr.vx = s.velocity.x; lr.vz = s.velocity.z;
+    lr.s = riderS; lr.l = riderL;
+    lr.riding = s.grounded && !s.rail && !s.crashed && !s.holding && !runOver && onRun;
+    lr.flying = !s.grounded && !s.crashed && onRun;
+    lr.turn = ownCut.sluff; // (as the board cut the snow a frame ago)
+    lr.nx = gs.normal.x; lr.ny = gs.normal.y; lr.nz = gs.normal.z;
+    if (day) living.lightFrom(day);
+    // ?livingdemo=1 (screenshots): snow set running just ahead of the rider and a tree letting go beside the line.
+    if (livingDemo && lr.riding) {
+      living.sluff?.feed(dt * 3, lr.x + travel.x * 16 + travel.z * 5, lr.z + travel.z * 16 - travel.x * 5, lr.vx, lr.vz, 1, lr.nx, Math.min(lr.ny, 0.8), lr.nz);
+      if ((livingDemoIn -= dt) <= 0) { livingDemoIn = 1.2; living.reactions?.dump(riderS + 20, riderL - 4, 1, false, 1); }
+    }
+    living.frame(dt, lr, origin, underWay && rememberRide && !runJumped);
+    // Running snow that catches a slow rider shoves them along, and is felt before it is seen.
+    const sl = living.sluff;
+    if (sl) {
+      if (lr.riding && sl.push.lengthSq() > 0) s.velocity.addScaledVector(sl.push, dt);
+      sluffBuzz -= dt;
+      if (sl.chasing > 0.08 && sluffBuzz <= 0) { sluffBuzz = 0.1; avyBuzz(0.12 + 0.5 * sl.chasing, 0.1); }
+    }
+    const tr = living.reactions;
+    if (tr && tr.dumped > 0) { evTreeDump.strength = tr.dumped; bus.emit('treeDump', evTreeDump); avyBuzz(0.15 + 0.3 * tr.dumped, 0.08); }
+  }
   // Cut the board's track: wider when skidding sideways, nothing while airborne.
   if (s.grounded && !runOver) {
     const speed = s.velocity.length();
@@ -916,6 +978,7 @@ function renderFrame(alpha: number): void {
   trailHeel.update(now / 1000);
 
   focus.copy(renderPos).addScaledVector(travel, 15);
+  if (day) { if (dayHeld >= 0) day.set(dayHeld % 1); else day.ride(Math.max(0, riderS - SPAWN_S)); }
   env.update(camera.getWorldPosition(trailP), focus);
   snowfall.update(trailP, now / 1000);
   sound.update({

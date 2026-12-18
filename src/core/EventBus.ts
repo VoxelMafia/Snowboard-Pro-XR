@@ -56,6 +56,10 @@ export interface GameEvents {
   whumpf: { strength: number };
   /** Avalanche: the slab broke loose above the rider. */
   slabRelease: { width: number };
+  /** Living mountain: the snow on a tree came down beside the rider (`strength` 0..1). Sound hooks in here. */
+  treeDump: { strength: number };
+  /** Living mountain: a piece of the lip broke away under the rider at take-off. */
+  lipBreak: { time: number };
   /** Rescue: the beacon beeped; `distance` (m) on its display, so the beep rate can rise as you close in. */
   beaconBeep: { distance: number };
   /** Rescue: the probe struck the buried partner (soft, giving); `depth` m. */

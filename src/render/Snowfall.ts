@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SUN_DIR } from './Environment';
+import { SKY_LOOK, SUN_DIR } from './Environment';
 
 /**
  * Light ambient snowfall in a box that wraps around the viewer: one Points draw call, all motion
@@ -19,9 +19,9 @@ export class Snowfall {
       transparent: true,
       depthWrite: false,
       fog: false,
-      uniforms: { ...this.uniforms, uBox: { value: box }, uSunDir: { value: SUN_DIR }, uPx: { value: 1 } },
+      uniforms: { ...this.uniforms, uBox: { value: box }, uSunDir: { value: SUN_DIR }, uPx: { value: 1 }, uNight: SKY_LOOK.night },
       vertexShader: /* glsl */ `
-        uniform float uTime, uBox;
+        uniform float uTime, uBox, uNight;
         uniform vec3 uOrigin, uSunDir;
         varying float vAlpha;
         varying vec3 vTint;
@@ -46,6 +46,15 @@ export class Snowfall {
           float glint = step(0.72, fract(sin(s.x * 91.7 + uTime * (1.8 + s.y * 2.4)) * 43758.5));
           vAlpha = smoothstep(0.4, 1.8, d) * (1.0 - smoothstep(uBox * 0.28, uBox * 0.5, d)) * (0.28 + 0.55 * back + 0.32 * glint);
           vTint = mix(vec3(0.88, 0.93, 1.0), vec3(1.65, 1.35, 1.0), back);
+          // Night: the flakes are the glow: tiny cool lights, each breathing at its own pace like glow-worms.
+          if (uNight > 0.0) {
+            float breath = 0.5 + 0.5 * sin(uTime * (0.5 + s.x * 1.3) + s.z * 50.0);
+            float lit = smoothstep(0.05, 0.8, breath);
+            float fadeD = smoothstep(0.4, 1.8, d) * (1.0 - smoothstep(uBox * 0.3, uBox * 0.5, d));
+            vAlpha = mix(vAlpha, fadeD * (0.3 + 0.95 * lit), uNight);
+            vTint = mix(vTint, mix(vec3(0.25, 1.9, 1.5), vec3(0.45, 1.3, 2.2), s.y) * (0.6 + 1.6 * lit), uNight);
+            gl_PointSize = max(gl_PointSize * (1.0 + 0.5 * uNight), 1.7 * uNight);
+          }
         }`,
       fragmentShader: /* glsl */ `
         varying float vAlpha;

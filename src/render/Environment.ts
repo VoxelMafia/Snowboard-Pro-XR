@@ -20,6 +20,14 @@ export const PALETTE = {
  */
 export { SUN_DIR };
 
+/** Sky values the time of day drives (living/DayCycle writes them; the defaults are golden hour). */
+export const SKY_LOOK = {
+  cool: new THREE.Color(0.46, 0.66, 1.0),
+  glow: new THREE.Color(1.0, 0.62, 0.30),
+  dim: { value: 1 },
+  night: { value: 0 },
+};
+
 function makeSky(): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -31,6 +39,11 @@ function makeSky(): THREE.Mesh {
       uHaze: { value: PALETTE.haze },
       uSunDir: { value: SUN_DIR },
       uSun: { value: PALETTE.sun },
+      // Time of day (living/DayCycle): the horizon away from the sun, the glow around it, cloud brightness, stars.
+      uCool: { value: SKY_LOOK.cool },
+      uGlow: { value: SKY_LOOK.glow },
+      uDim: SKY_LOOK.dim,
+      uNight: SKY_LOOK.night,
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -40,7 +53,8 @@ function makeSky(): THREE.Mesh {
         gl_Position = p.xyww; // always at the far plane
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uZenith, uHorizon, uHaze, uSunDir, uSun;
+      uniform vec3 uZenith, uHorizon, uHaze, uSunDir, uSun, uCool, uGlow;
+      uniform float uDim, uNight;
       varying vec3 vDir;
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float vn(vec2 x) {
@@ -55,18 +69,27 @@ function makeSky(): THREE.Mesh {
         float sd = max(dot(d, uSunDir), 0.0);
         vec2 dh = normalize(d.xz + 1e-5), sh = normalize(uSunDir.xz);
         float towardSun = pow(max(dot(dh, sh), 0.0), 4.0);
-        vec3 horizon = mix(vec3(0.46, 0.66, 1.0), uHorizon, towardSun * 0.8);
+        vec3 horizon = mix(uCool, uHorizon, towardSun * 0.8);
         vec3 col = mix(horizon, uZenith, pow(max(h, 0.0), 0.5));
         col = mix(col, uHorizon * 1.15, pow(sd, 7.0) * 0.7);
         // Golden glow: the low sun turns the air around it amber, strongest down near the horizon.
-        col += vec3(1.0, 0.62, 0.30) * (pow(sd, 12.0) * 0.32 + pow(sd, 3.0) * 0.10 * (1.0 - smoothstep(0.0, 0.5, h)));
+        col += uGlow * (pow(sd, 12.0) * 0.32 + pow(sd, 3.0) * 0.10 * (1.0 - smoothstep(0.0, 0.5, h)));
         col = mix(col, uHaze, smoothstep(0.06, -0.10, h));
+        // Night: a field of small sharp stars, thinning toward the horizon and around the moon.
+        if (uNight > 0.01 && d.y > 0.0) {
+          vec2 sp = d.xz / (d.y + 0.35) * 150.0;
+          vec2 cell = floor(sp), f = fract(sp) - 0.5;
+          float rnd = h21(cell);
+          vec2 off = (vec2(h21(cell + 7.3), h21(cell + 3.1)) - 0.5) * 0.6;
+          float star = step(0.93, rnd) * smoothstep(0.16, 0.0, length(f - off)) * (0.4 + 6.0 * fract(rnd * 57.0) * fract(rnd * 57.0));
+          col += vec3(0.8, 0.9, 1.0) * star * uNight * smoothstep(0.02, 0.3, d.y) * (1.0 - pow(sd, 6.0));
+        }
         // High cirrus streaks projected on a dome: wind-stretched, lit cream toward the sun.
         if (d.y > 0.01) {
           vec2 cp = d.xz / (d.y + 0.12) * vec2(0.9, 2.6);
           float c = smoothstep(0.50, 0.85, fbm(cp * 1.3 + vec2(7.0, 2.0)));
           c *= smoothstep(0.01, 0.12, d.y) * (1.0 - smoothstep(0.5, 0.95, d.y) * 0.6);
-          vec3 cloudCol = mix(vec3(0.80, 0.86, 0.98), vec3(1.5, 1.25, 0.95), pow(sd, 2.5));
+          vec3 cloudCol = mix(vec3(0.80, 0.86, 0.98), vec3(1.5, 1.25, 0.95), pow(sd, 2.5)) * uDim;
           col = mix(col, cloudCol, c * 0.6);
         }
         // HDR sun: a small hard disc (feeds the bloom) inside wide soft scatter.
@@ -99,7 +122,7 @@ function installSunFog(): void {
   const fog = C.fog_fragment.replace(
     'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
     `float fogSun = max(dot(normalize(vFogView), (viewMatrix * vec4(${sun}, 0.0)).xyz), 0.0);
-	vec3 fogTint = mix(fogColor, vec3(1.0, 0.80, 0.56), pow(fogSun, 4.0) * 0.9);
+	vec3 fogTint = mix(fogColor, fogColor * vec3(2.5, 1.48, 0.7), pow(fogSun, 4.0) * 0.9);
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint, fogFactor );`,
   );
   C.tonemapping_fragment = fog + '\n' + C.tonemapping_fragment;
@@ -129,6 +152,14 @@ export class Environment {
   /** Highest point the viewer has been at (the summit): descent is measured from it. */
   topY = -Infinity;
   private readonly flareAnchor: THREE.PointLight;
+  /** Sky fill light and the far range's colours: the time of day drives them (living/DayCycle). */
+  readonly fill = new THREE.HemisphereLight(0x8fb2f2, 0xc4d4ee, 0.85);
+  readonly range = {
+    sun: new THREE.Color(1.0, 0.80, 0.58),
+    sky: new THREE.Color(0.42, 0.56, 0.86),
+    haze: new THREE.Color(0.40, 0.54, 0.80),
+    hazeWarm: new THREE.Color(1.0, 0.80, 0.56),
+  };
 
   constructor(scene: THREE.Scene, seed: number, shadowMapSize = 2048, private readonly shadowExtent = 45, rangeSegments = 512, lensFlare = true) {
     // Exponential haze reads as aerial perspective: near terrain stays crisp, mid-distance softens.
@@ -140,17 +171,11 @@ export class Environment {
     scene.add(this.sky);
 
     // The far massif: granite needles above snowfields, lit by the low sun and sunk in valley haze.
-    this.ranges.add(makeBackdrop(seed + 1, rangeSegments, {
-      sunDir: SUN_DIR,
-      sun: new THREE.Color(1.0, 0.80, 0.58),
-      sky: new THREE.Color(0.42, 0.56, 0.86),
-      haze: new THREE.Color(0.40, 0.54, 0.80),
-      hazeWarm: new THREE.Color(1.0, 0.80, 0.56),
-    }));
+    this.ranges.add(makeBackdrop(seed + 1, rangeSegments, { sunDir: SUN_DIR, ...this.range }));
     scene.add(this.ranges);
 
     // Cool sky fill from above, cool bounce from the snow: long blue shadows against the amber sun.
-    scene.add(new THREE.HemisphereLight(0x8fb2f2, 0xc4d4ee, 0.85));
+    scene.add(this.fill);
 
     this.sun = new THREE.DirectionalLight(0xffe4c8, 3.6);
     this.sun.castShadow = true;
