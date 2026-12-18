@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Doing, still, type Motion } from '../net/Motion';
 import { ARCADE_PHYSICS } from '../physics/SnowboardPhysics';
 import { ROOM_SIZE, type Friend } from '../net/Room';
-import { POSE_COUNT, bakeCrew, blendPoses, crewMaterial, crewShadowMaterial, crewUniforms, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
+import { POSE_COUNT, bakeCrew, blendPoses, wrapForSpin, crewMaterial, crewShadowMaterial, crewUniforms, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
 import type { GhostRiders } from './GhostRiders';
 import { NameTags } from './NameTags';
 import type { RiderTracks } from './RiderTracks';
@@ -97,6 +97,9 @@ export class FriendRiders {
   private readonly want = new Float32Array(POSE_COUNT);
   /** Seconds each has been in the air, and is still soaking up the landing. */
   private readonly flown = new Float32Array(MAX);
+  /** The way each one's nose pointed a frame ago, and how fast they are turning (rad/s, + counter-clockwise from above). */
+  private readonly lastYaw = new Float32Array(MAX);
+  private readonly spin = new Float32Array(MAX);
   private time = 0;
   private baking = false;
   private readonly m = new THREE.Matrix4();
@@ -177,6 +180,11 @@ export class FriendRiders {
 
   private pose(k: number, p: Motion, dt: number): void {
     const w = this.want.fill(0);
+    this.nose.set(0, 0, -1).applyQuaternion(this.q);
+    const yaw = Math.atan2(this.nose.x, -this.nose.z), was = this.lastYaw[k]!, fresh = this.fade[k]! < 0.05;
+    this.lastYaw[k] = yaw;
+    const swung = fresh || dt <= 0 ? 0 : -Math.atan2(Math.sin(yaw - was), Math.cos(yaw - was)) / dt;
+    this.spin[k] = fresh ? 0 : this.spin[k]! + (swung - this.spin[k]!) * Math.min(1, dt * 10);
     if (p.doing === Doing.Standing) {
       const t = this.time + k * 2.1, look = 0.5 + 0.5 * Math.sin(t * 0.55), bend = Math.max(p.crouch, 0.08 + 0.07 * Math.sin(t * 2.3));
       w[CROUCH] = bend;
@@ -189,6 +197,8 @@ export class FriendRiders {
       this.flown[k] = Math.min(0.6, this.flown[k]! + dt);
       w[CROUCH] = p.grab ? 0 : p.crouch * 0.7;
       w[GRABS[p.grab]!] = 1 - w[CROUCH]!;
+      // Spinning with no grab they pull in tight, as they see themselves do.
+      if (!p.grab) wrapForSpin(w, this.spin[k]!);
       return;
     }
     const soak = Math.max(p.crouch, this.flown[k]! > 0.3 ? 0.8 : 0), turned = p.doing === Doing.Rail ? 0 : Math.min(1, Math.abs(p.edge));

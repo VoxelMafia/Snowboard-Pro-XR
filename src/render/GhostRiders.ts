@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { STEP, smoothAt, turn, type RunLine } from '../progress/BestRun';
-import { POSE_COUNT, bakeCrew, blendPoses, crewMaterial, crewShadowMaterial, crewUniforms, drawOutfits, poseIndex } from './CrewModel';
+import { POSE_COUNT, bakeCrew, blendPoses, wrapForSpin, crewMaterial, crewShadowMaterial, crewUniforms, drawOutfits, poseIndex } from './CrewModel';
 import type { RiderTracks } from './RiderTracks';
 import type { GroundSample } from '../terrain/Ground';
 
@@ -69,6 +69,9 @@ export class GhostRiders {
   private readonly toe = new THREE.Vector3();
   /** Which way each one's board pointed leaving the snow. */
   private readonly leftYaw = new Float32Array(COUNT);
+  /** The way each one faced a frame ago, and how fast they are turning (rad/s, + counter-clockwise from above). */
+  private readonly lastYaw = new Float32Array(COUNT);
+  private readonly spin = new Float32Array(COUNT);
   private readonly back = new THREE.Vector3();
 
   /** Seconds since the rider dropped in, and since the ghosts took their places. */
@@ -217,6 +220,7 @@ export class GhostRiders {
     let yaw = mixAt(r.yaw), edge = mixAt(r.edge);
     const pose = this.want.fill(0);
     const en = ENTRY[k]!, h = riding / en.hop;
+    let spun = false;
     if (h < 1) {
       if (h < 0) {
         // Waiting: a loose bounce, a look round, and every few seconds down to the bindings.
@@ -239,6 +243,7 @@ export class GhostRiders {
         pose[CROUCH] = tuck * 0.5;
         pose[AIR] = tuck * 0.5;
         pose[RIDE] = 1 - tuck;
+        spun = true;
       }
       // Standing on the heel edge.
       edge = -0.25 * (1 - Math.max(0, h));
@@ -249,6 +254,7 @@ export class GhostRiders {
       const g = up > 0.2 && !landing ? 1 : 0;
       pose[GRAB[k]!] = g;
       pose[AIR] = 1 - g;
+      spun = true;
     } else {
       // Landed: down into the legs for a moment. Else into the turn with the edge.
       const soak = this.flown[k]! > 0.3 ? 0.8 : 0, turned = Math.min(1, Math.abs(edge) / 0.6);
@@ -257,6 +263,11 @@ export class GhostRiders {
       pose[edge > 0 ? TOE : HEEL] = (1 - soak) * turned;
       pose[RIDE] = (1 - soak) * (1 - turned);
     }
+    // Turning in the air they pull in tight, as the rider does: no stiff figure on a turntable.
+    const fresh = this.fade.getX(k) < 0.05, turned = fresh || dt <= 0 ? 0 : -turn(this.lastYaw[k]!, yaw) / dt;
+    this.lastYaw[k] = yaw;
+    this.spin[k] = fresh ? 0 : this.spin[k]! + (turned - this.spin[k]!) * Math.min(1, dt * 10);
+    if (spun) wrapForSpin(pose, this.spin[k]!);
     blendPoses(this.share, k, pose, this.fade.getX(k) < 0.05 ? 1 : Math.min(1, dt * 8), this.pose, this.weight);
     fwd.set(Math.sin(yaw), 0, -Math.cos(yaw));
     fwd.addScaledVector(up, -fwd.dot(up)).normalize();

@@ -24,11 +24,26 @@ const POSES = {
   method: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Method' },
   indy: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Indy' },
   nose: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Nose grab' },
+  /** Spinning, pulled in tight: arms wrapped to the body, knees up, the twist running up from the hips. One for each way round. */
+  spinLeft: { speed: 12, air: true, compression: 0.3, spinRate: 8 },
+  spinRight: { speed: 12, air: true, compression: 0.3, spinRate: -8 },
 } satisfies Record<string, Partial<RiderPose>>;
 export type CrewPose = keyof typeof POSES;
 const POSE_NAMES = Object.keys(POSES) as CrewPose[];
 export const POSE_COUNT = POSE_NAMES.length;
 export const poseIndex = (p: CrewPose): number => POSE_NAMES.indexOf(p);
+
+const SPIN_LEFT = poseIndex('spinLeft'), SPIN_RIGHT = poseIndex('spinRight');
+/**
+ * Pull a rider in for a spin: of the poses wanted in `want`, as much goes to the spin pose as the
+ * main rider wraps up at this rate (rad/s, + counter-clockwise from above, as physics has it).
+ */
+export function wrapForSpin(want: Float32Array, rate: number): void {
+  const x = Math.min(1, Math.max(0, (Math.abs(rate) - 2) / 4)), f = x * x * (3 - 2 * x);
+  if (f <= 0) return;
+  for (let p = 0; p < POSE_COUNT; p++) want[p]! *= 1 - f;
+  want[rate > 0 ? SPIN_LEFT : SPIN_RIGHT]! += f;
+}
 
 /** Parts of the outfit that change colour from rider to rider. */
 const SLOTS = ['shell', 'yoke', 'trim', 'shade', 'rib', 'pants', 'helmet', 'gaiter', 'lens', 'glove', 'deck'] as const;

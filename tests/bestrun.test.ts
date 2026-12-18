@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { BestRun, decode, encode, lineAt } from '../src/progress/BestRun';
-import { crewUniforms, drawOutfits } from '../src/render/CrewModel';
+import { POSE_COUNT, crewUniforms, drawOutfits, poseIndex, wrapForSpin } from '../src/render/CrewModel';
 import { GhostRiders } from '../src/render/GhostRiders';
 
 function memory() {
@@ -127,5 +127,20 @@ describe('ghost riders', () => {
     expect(g.at(0)).toBeLessThan(155);
     g.update(1 / 60, 1 / 60, 1500, origin, true, true);
     expect(g.at(0)).toBeGreaterThan(1400);
+  });
+
+  it('pulls in for a spin, the way round it turns, and leaves a slow turn alone', () => {
+    const air = poseIndex('air'), want = () => { const w = new Float32Array(POSE_COUNT); w[air] = 1; return w; };
+    const slow = want(), left = want(), right = want(), half = want();
+    wrapForSpin(slow, 1.5);
+    expect(slow[air]).toBe(1);
+    wrapForSpin(left, 8);
+    expect(left[poseIndex('spinLeft')]).toBe(1);
+    expect(left[air]).toBe(0);
+    wrapForSpin(right, -8);
+    expect(right[poseIndex('spinRight')]).toBe(1);
+    wrapForSpin(half, 4);
+    expect(half[poseIndex('spinLeft')]! + half[air]!).toBeCloseTo(1, 6);
+    expect(half[air]).toBeCloseTo(0.5, 6);
   });
 });
