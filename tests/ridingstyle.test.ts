@@ -52,4 +52,25 @@ describe('riding style', () => {
     expect(mid).toBeGreaterThan(low + 0.08);
     expect(worst).toBeLessThan(0.06); // metres a frame against the board
   });
+
+  it('stands tall on a flat board, loads to about a right angle and shoots straight off the lip', () => {
+    const flat = settle(riding(0)), load = settle({ ...riding(0), compression: 1 });
+    for (const i of [0, 1]) {
+      expect(knee(flat, i)).toBeGreaterThan(115);
+      expect(knee(load, i)).toBeLessThan(105);
+      expect(flat.hands[i]!.y).toBeLessThan(flat.hip.y + 0.2); // hands low and loose
+    }
+    const r = new RiderModel(0.3), j = joints(r), prev = new THREE.Vector3();
+    let tall = 0, worst = 0;
+    for (let i = 0; i < 120; i++) r.update(1 / 60, { ...riding(0), compression: 1 });
+    for (let i = 0; i < 60; i++) {
+      prev.copy(j.hip);
+      r.update(1 / 60, { ...base, air: true });
+      worst = Math.max(worst, prev.distanceTo(j.hip));
+      if (i < 25) tall = Math.max(tall, knee(j, 0));
+    }
+    expect(tall).toBeGreaterThan(knee(load, 0) + 35);
+    expect(knee(j, 0)).toBeLessThan(tall - 10); // the knees come back up for the flight
+    expect(worst).toBeLessThan(0.05);
+  });
 });
