@@ -840,7 +840,7 @@ function renderFrame(alpha: number): void {
   drawnForward.lerpVectors(prevForward, s.forward, alpha).normalize();
   // A board that came down turned skids onto its line over a few tenths (drawn only, see physics.skew).
   if (prevSkew !== 0 || physics.skew !== 0) drawnForward.applyAxisAngle(rideNormal, prevSkew + (physics.skew - prevSkew) * alpha);
-  attitude.update(dt, !s.grounded && !s.rail && !s.crashed, drawnForward, rideNormal, physics.takeoffForward, prevFlip + (s.flipAngle - prevFlip) * alpha, physics.spinRate);
+  attitude.update(dt, !s.grounded && !s.rail && !s.crashed, drawnForward, rideNormal, physics.takeoffForward, prevFlip + (s.flipAngle - prevFlip) * alpha, physics.spinRate, physics.timeToLand);
   // How far the slope itself tips the rider toward the toes: on a steep face the drawn lean eases off.
   toeAxis.crossVectors(attitude.forward, rideNormal);
   const drawnEdge = easeLean((prevEdge + (s.edgeAngle - prevEdge) * alpha) * attitude.edge, -Math.atan2(toeAxis.y, Math.max(0.2, rideNormal.y)));
