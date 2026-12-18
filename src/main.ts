@@ -165,14 +165,16 @@ const scoreHud = virtualDriverMode ? null : new ScoreHud(competition);
 const scoreQuads = params.get('scorequads') === '1';
 
 // --- Renderer ---------------------------------------------------------------------------------
-const renderer = new THREE.WebGLRenderer({ antialias: safeLevel < 1, powerPreference: 'high-performance', stencil: true }); // stencil: PowderPatch
+/** A phone's graphics chip is a fraction of a headset's: no shadow pass, no edge smoothing, smaller snow-track map, lighter snowfall. */
+const phone = quality === PHONE;
+const renderer = new THREE.WebGLRenderer({ antialias: safeLevel < 1 && !phone, powerPreference: 'high-performance', stencil: true }); // stencil: PowderPatch
 renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatioCap) * [1, 0.75, 0.75, 0.5][safeLevel]!);
 watchCanvas(renderer.domElement);
 markStage('making the renderer');
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
-renderer.shadowMap.enabled = safeLevel < 1;
+renderer.shadowMap.enabled = safeLevel < 1 && !phone;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.info.autoReset = true;
 const quiet = new QuietThree(renderer);
@@ -193,7 +195,7 @@ const post = quality.name === 'desktop' ? new PostFX(renderer, scene, camera, SU
 setSnowDetail(quality.name === 'desktop');
 setModelDetail(quality.name === 'desktop');
 // Board tracks cut into the snow (sampled by the snow shader).
-const trailMap = new TrailMap(quality.name === 'desktop' ? 1024 : 512, 64);
+const trailMap = new TrailMap(quality.name === 'desktop' ? 1024 : phone ? 256 : 512, 64);
 bindTrailMap(trailMap);
 // The highest-scoring run from this start stays in the snow as an older, half-filled track.
 const bestTrack = new BestTrack();
@@ -220,8 +222,8 @@ addEventListener('pagehide', keepBest);
 document.addEventListener('visibilitychange', () => { if (document.hidden) keepBest(); });
 const resort = new ResortProps({}, quality.name === 'desktop');
 scene.add(resort.group);
-const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : 2400);
 const spray = new SnowSpray(scene, quality.name === 'desktop' ? 3200 : 700);
+const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : phone ? 900 : 2400);
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
 const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
 let pendingLand = 0;
@@ -639,7 +641,8 @@ let xrButtonsWas = 0;
 const flowSignals = { crashed: false, settled: false, lying: false, crashTime: 0, holding: false, fatal: false };
 const loop = new GameLoop({
   // After a hitch at most 6 steps are caught up: 30 at once made the next frame late as well.
-  maxFrameTime: 0.05,
+  // A phone that draws slowly must still ride in real time (below 20 frames a second the ride ran in slow motion): it catches up to 15.
+  maxFrameTime: phone ? 0.125 : 0.05,
   step: (dt) => {
     // VR: hold the run while calibrating or while safety has paused it.
     if (xr.active && (!xr.riding || xr.paused)) return;
@@ -1123,7 +1126,10 @@ telemetry.watch('score', () => tricks.score);
 telemetry.watch('car', () => carSave.describe(riderS, riderL));
 telemetry.watch('flow', () => Math.round(tricks.flow * 10) / 10);
 telemetry.watch('lastTrick', () => (tricks.last ? `${tricks.last.trick} ${tricks.last.verdict}` : '-'));
-telemetry.watch('quality', () => quality.name);
+telemetry.watch('quality', () => (phone ? 'phone' : quality.name));
+// Phones (?debug shows these): the resolution step, and how much of each frame is the page's own work, ms (the rest is the graphics chip).
+telemetry.watch('pace', () => (pace ? `${pace.level} (${Math.round(pace.fps)} fps)` : '-'));
+telemetry.watch('cpuMs', () => Math.round(cpuMs * 10) / 10);
 // Budgets are per eye: without multiview, renderer.info sums both XR views.
 telemetry.watch('budget', () => {
   const views = xr.active ? 2 : 1;
@@ -1146,6 +1152,7 @@ applyView();
 // The menu stands over the summit, where the rider waits; Play begins the visit.
 if (useMenu) { flow.begin(false); openMenu(); } else beginSitting();
 let lastXRT = -1;
+let cpuMs = 0;
 const animate = (t: number, frame?: XRFrame): void => {
   if (frame && xr.active) {
     const state = physics.state;
@@ -1158,7 +1165,9 @@ const animate = (t: number, frame?: XRFrame): void => {
     lastXRT = t;
   }
   quiet.update();
+  const c0 = performance.now();
   loop.frame(t / 1000);
+  cpuMs += (performance.now() - c0 - cpuMs) * 0.05;
 };
 // Every shadow caster without a depth material of its own shares one inside three, which then looks up
 // another shader each time the caster changes between plain, instanced and skinned: many times a frame.
