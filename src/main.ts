@@ -1,4 +1,4 @@
-import './core/ConsoleBoot';
+import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
 import * as THREE from 'three';
 import { SoundSystem } from './audio/SoundSystem';
 import { EventBus } from './core/EventBus';
@@ -128,12 +128,14 @@ let source: InputSource = flatSource;
 const tricks = new TrickTracker(bus, spline, features);
 
 // --- Renderer ---------------------------------------------------------------------------------
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', stencil: true }); // stencil: PowderPatch
-renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatioCap));
+const renderer = new THREE.WebGLRenderer({ antialias: safeLevel < 1, powerPreference: 'high-performance', stencil: true }); // stencil: PowderPatch
+renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatioCap) * [1, 0.75, 0.75, 0.5][safeLevel]!);
+watchCanvas(renderer.domElement);
+markStage('making the renderer');
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = safeLevel < 1;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.info.autoReset = true;
 const quiet = new QuietThree(renderer);
@@ -207,7 +209,7 @@ const eyePos = new THREE.Vector3();
 // chunks generated (and then evicted) hundreds of them per row: a long stall at start and a hitch
 // every time a far row streamed in.
 const farTerrain = new ChunkGenerator(spline, { seed, cell: quality.farCell, width: 800, decorate, decorateSteps });
-const farView = quality.farAhead > 0
+const farView = quality.farAhead > 0 && safeLevel < 2
   ? new TerrainRenderer(farTerrain, features, {
       // Desktop: the wide far ring runs alongside the near ring (cut out where the near ring draws)
       // and carries thinned distant forests in a single far-LOD instanced draw call across the valley.
@@ -1101,9 +1103,14 @@ scene.traverse((o) => {
 // Shaders first: a material compiled when it first comes into view (the first birch, the first
 // boulder) freezes the ride for a tenth of a second or more. The browser compiles them side by side
 // here; if a driver is slow about it the game starts anyway. The mountain is built in the meantime.
+markStage('building the mountain and its shaders');
 const prebuild = setInterval(() => { terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); }, 0);
 void Promise.race([post ? post.warm() : renderer.compileAsync(scene, camera), new Promise((r) => setTimeout(r, 6000))])
-  .catch(() => undefined).then(() => { clearInterval(prebuild); renderer.setAnimationLoop(animate); });
+  .catch(() => undefined).then(() => {
+    clearInterval(prebuild); renderer.setAnimationLoop(animate);
+    markStage('the first frames');
+    setTimeout(() => markStage('ok'), 20000);
+  });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();

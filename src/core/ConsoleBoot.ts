@@ -72,3 +72,47 @@ if (typeof window !== 'undefined' && (isConsole || new URLSearchParams(location.
   };
   requestAnimationFrame(watch);
 }
+
+/**
+ * Stepping down after a graphics crash. A console's browser kills the page's 3D canvas (the sad face)
+ * when the scene is more than its reduced graphics budget takes, and raises no error for it. So each
+ * start leaves a note of how far it got; a start that finds the last one unfinished loads lighter:
+ * 1 = no shadows or edge smoothing, 3/4 resolution; 2 = also no far terrain ring; 3 = half resolution.
+ * ?safe=0..3 picks a level by hand.
+ */
+const STAGE = 'console.stage', SAFE = 'console.safe';
+const read = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
+const write = (k: string, v: string): void => { try { localStorage.setItem(k, v); } catch { /* not remembered */ } };
+const asked = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('safe') : null;
+const before = isConsole ? read(STAGE) : null;
+let level = asked !== null ? Number(asked) || 0 : isConsole ? Number(read(SAFE)) || 0 : 0;
+if (asked === null && before && before !== 'ok' && before !== 'boot') {
+  level += 1;
+  sayOnScreen(`Last time the browser's graphics stopped at: ${before}.\nStarting with lighter graphics (level ${Math.min(3, level)} of 3).`);
+  setTimeout(() => { if (box) box.style.display = 'none'; }, 9000);
+}
+/** 0 = the profile as it is, 1..3 = lighter after graphics crashes on a console. */
+export const safeLevel = Math.max(0, Math.min(3, level));
+if (isConsole) { write(SAFE, String(safeLevel)); write(STAGE, 'boot'); }
+
+/** Note how far the start got (kept for the next visit). */
+export function markStage(stage: string): void { if (isConsole) write(STAGE, stage); }
+
+/** Tell the player when the browser takes the 3D canvas away, and start again one level lighter. */
+export function watchCanvas(canvas: HTMLCanvasElement): void {
+  canvas.addEventListener('webglcontextlost', () => {
+    if (!isConsole && !speak) return;
+    if (read(STAGE) === 'ok') markStage('riding');
+    if (box) box.style.display = '';
+    const more = isConsole && safeLevel < 3;
+    sayOnScreen(`The browser stopped the game's graphics (level ${safeLevel} of 3).` + (more ? '\nStarting again with lighter graphics...' : '\nThis is already the lightest setting.'));
+    if (more) setTimeout(() => location.reload(), 2500);
+  });
+}
+
+// Leaving or reloading the page on purpose is not a crash.
+let lost = false;
+if (typeof window !== 'undefined' && isConsole) {
+  addEventListener('webglcontextlost', () => { lost = true; }, true);
+  addEventListener('pagehide', () => { if (!lost) write(STAGE, 'ok'); });
+}
