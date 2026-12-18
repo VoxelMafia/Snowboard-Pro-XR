@@ -39,6 +39,9 @@ export interface RiderPose {
   spinRate?: number;
   /** How the air is styled, -1 laid out (long body, hips forward, back arched, arms wide) to +1 pulled in tight; 0 leaves it to the trick. */
   airStyle?: number;
+  /** Seconds until the board meets the snow again, and where the landing lies seen from the nose (rad, + counter-clockwise from above): the head finds it, the body opens. */
+  landIn?: number;
+  landYaw?: number;
   /** Flip rotation so far this air (rad): tuck or layout shape, cork shoulder drop, spotting. */
   flipAngle?: number;
   /** On a rail or box: the slide style, else null. */
@@ -94,6 +97,8 @@ export function poseFromInput(i: RiderInputState, air: boolean, out: RiderPose, 
   out.edgeAngle = i.edge * 0.9;
   out.spinRate = 0;
   out.airStyle = 0;
+  out.landIn = 1;
+  out.landYaw = 0;
   out.flipAngle = 0;
   out.rail = null;
   out.railLean = 0;
@@ -366,6 +371,8 @@ export class RiderModel {
   private reachS = 0;
   private popC = 0;
   private styleS = 0;
+  /** The spin of this air at its fastest (rad/s, signed), how far the rider has opened up for the landing, and the turn still in the body once the board is down. */
+  private spinPeak = 0; private spotS = 0; private unwindC = 0;
   /** How far the board has turned ahead of the upper body (rad), and its heading last frame. */
   private yawLag = 0;
   private lastYaw: number | null = null;
@@ -644,7 +651,14 @@ export class RiderModel {
     this.kickC = Math.max(0, this.kickC - dt * 2.5);
     this.landC = Math.max(0, this.landC - dt * 2.4);
     // Off the lip the legs shoot straight and the arms fly up, then the knees come up for the flight.
-    if (pose.air && !this.wasAir && dt > 0) this.popC = 1;
+    if (pose.air && !this.wasAir && dt > 0) { this.popC = 1; this.spinPeak = 0; }
+    // Down again: the board has stopped turning, the shoulders and arms have not quite.
+    if (!pose.air && this.wasAir && dt > 0) this.unwindC = Math.max(-1, Math.min(1, this.spinPeak / 6));
+    this.unwindC *= Math.exp(-dt * 3.5);
+    if (pose.air && Math.abs(pose.spinRate ?? 0) > Math.abs(this.spinPeak)) this.spinPeak = pose.spinRate ?? 0;
+    // With the snow coming up a spinning rider finds the landing with the eyes and opens up: arms out, legs reaching.
+    const spotT = pose.air && Math.abs(this.spinPeak) > 2 ? smooth01((0.55 - (pose.landIn ?? 1)) / 0.35) : 0;
+    this.spotS += (spotT - this.spotS) * (dt === 0 ? 1 : Math.min(1, dt * (pose.air ? 9 : 5)));
     this.wasAir = pose.air;
     this.popC = pose.air ? Math.max(0, this.popC - dt * 2) : 0;
     if (pose.grabKind) this.grabKind = pose.grabKind;
@@ -675,13 +689,15 @@ export class RiderModel {
     const idleT = pose.air || onRail ? 0 : Math.max(pose.holding ? 1 : 0, 1 - smooth01((this.speed - 0.4) / 2.5));
     this.idleS += (idleT - this.idleS) * Math.min(1, dt * 3);
     const idle = this.idleS, drag = Math.abs(this.dragS), dragSide = Math.sign(this.dragS), press = this.pressS, railW = this.railS, slide = this.slideS, hold = this.holdBlend;
-    const lead = Math.max(-1, Math.min(1, this.spinS / 6)) * air; // shoulders and eyes lead the spin
+    const opened = this.spotS * (1 - g) * (1 - crash), unwind = this.unwindC * ground * (1 - crash);
+    // Shoulders and eyes lead the spin, thrown hardest off the lip; opening for the landing they hold back and let the board come round.
+    const lead = Math.max(-1, Math.min(1, this.spinS / 6)) * air * (1 + 0.5 * smooth01(this.popC) - 1.7 * opened);
     // A real spin is pulled in tight: arms wrapped to the body, knees up. Spread wide it turns like a statue on a turntable.
     // The rider styles it: laid out long with the arms wide, or pulled in tight. Eased, so the body opens and folds, never snaps.
     this.styleS += (Math.max(-1, Math.min(1, pose.air ? pose.airStyle ?? 0 : 0)) - this.styleS) * (dt === 0 ? 1 : Math.min(1, Math.min(dt, 1 / 30) * 7));
     const free = air * (1 - g) * (1 - crash), long = Math.max(0, -this.styleS) * free, tight = Math.max(0, this.styleS) * free;
     const spinD = Math.sign(this.spinS) || 1;
-    const spinF = Math.max(smooth01((Math.abs(this.spinS) - 2) / 4) * free * (1 - long), tight);
+    const spinF = Math.max(smooth01((Math.abs(this.spinS) - 2) / 4) * free * (1 - long), tight) * (1 - opened);
     const flipping = smooth01((Math.abs(this.flipRate) - 1) / 2) * air;
     const tuck = flipping * smooth01((sm.compression - 0.2) / 0.5); // knees to chest
     const layout = Math.max((flipping - tuck) * (1 - tight), long); // stretched out, arms wide
@@ -715,7 +731,7 @@ export class RiderModel {
     // Legs loaded for a pop, or soaking up a landing: folded over the knees, hands low in front.
     const load = Math.max(sm.compression, this.landC) * ground * (1 - idle) * (1 - crash);
     const powder = this.sinkS * moving;
-    const crouch = clamp01(0.14 - idle * 0.02 + heelC * 0.2 + toeC * 0.3 + air * 0.08 + spinF * 0.2 + tight * 0.14 - pop * 0.4 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.3 + hold * 0.22
+    const crouch = clamp01(0.14 - idle * 0.02 + heelC * 0.2 + toeC * 0.3 + air * 0.08 + spinF * 0.2 + tight * 0.14 - opened * 0.08 - pop * 0.4 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.3 + hold * 0.22
       + this.kickC * 0.5 + this.landC * 0.75 + drag * 0.1 + Math.abs(press) * 0.2 + railW * 0.3
       - layout * 0.4);
     const hipY = ANKLE_Y + (THIGH + SHIN) * (0.96 - crouch * 0.5);
@@ -852,7 +868,7 @@ export class RiderModel {
     // reach back, so they lean less and twist the reaching shoulder toward the spot).
     let lean = 0.08 + tip * 0.7 + crouch * 0.32 * (1 - g) + load * 0.35 + g * style.lean
       - layout * 0.45 + tuck * 0.3 - hold * 0.08 + drag * dragSide * 0.3 + breathe * 0.02;
-    let chestYaw = pelvisYaw + lag * 0.35 - steer * 0.14 - sm.windup * 0.75 * (1 - g * 0.6) + g * style.yaw + lead * 0.45 - shifty * 0.4;
+    let chestYaw = pelvisYaw + lag * 0.35 - steer * 0.14 - sm.windup * 0.75 * (1 - g * 0.6) + g * style.yaw + lead * 0.45 + unwind * 0.3 - shifty * 0.4;
     // Boardslide: square to the rail when the toe side leads; twist to look back over the shoulder when blind.
     chestYaw += ((slide > 0 ? 0 : 0.9) - chestYaw) * Math.abs(slide) * railW;
     const roll = sm.edge * 0.3 * (1 - heelC * 0.65) + // heelside the shoulders stay level, toeside the back one drops toward the snow
@@ -937,6 +953,11 @@ export class RiderModel {
       this.v.set(0.45 + 0.35 * (1 - Math.abs(lz)), -0.25 - crouch * 0.1 + idle * 0.12, lz).normalize();
       // Standing: glance around. Spinning: the eyes lead the rotation. Carving: they look through the turn.
       this.v.applyAxisAngle(WORLD_UP, Math.sin(wt * 0.37) * 0.45 * idle + lead * 0.9 - steer * 0.3 - this.headLag * (1 - g) * (1 - railW));
+      // Spotting: the eyes go to where the board will come down and stay there while the body comes round.
+      if (opened > 0.01) {
+        const a = pose.landYaw ?? 0;
+        this.v.lerp(this.down.set(-Math.sin(a), -0.5, -Math.cos(a)).normalize(), opened).normalize();
+      }
       // Boardslide: look down the rail.
       if (railW * Math.abs(slide) > 0.01) this.v.lerp(this.down.set(Math.sign(slide), -0.35, 0).normalize(), Math.abs(slide) * railW).normalize();
       // Flips: once the board goes past vertical, the eyes find the ground to spot the landing.
@@ -959,14 +980,17 @@ export class RiderModel {
 
     // Arms: loose and low when standing, out for balance when riding (wide in the air and on rails),
     // leading spins, hugging the shins in a tuck, trailing in the snow on a deep carve, or grabbing.
-    const sweep = lead * 0.9 - sm.windup * 0.35 * ground;
+    // Off the lip into a spin the arms are thrown round the body, not flung up and out.
+    const thrown = Math.max(spinF, smooth01((Math.abs(pose.spinRate ?? 0) - 1) / 3) * air, Math.min(1, Math.abs(sm.windup)));
+    // Wound back against the spin before the lip, thrown round with it, and carried on a little after the landing.
+    const sweep = lead * 0.9 - sm.windup * 0.7 * ground + unwind * 0.45;
     for (let i = 0; i < 2; i++) {
       const sgn = i === 0 ? -1 : 1; // 0 = nose side
       this.sh.copy(this.hip).addScaledVector(this.up, SHOULDER_Y).addScaledVector(this.side, sgn * SHOULDER_Z);
-      const spread = 0.2 + moving * 0.03 + load * 0.08 + pop * 0.12 + air * 0.25 + layout * 0.2 + railW * 0.3 - idle * 0.1;
+      const spread = 0.2 + moving * 0.03 + load * 0.08 + pop * 0.12 * (1 - thrown) + opened * 0.14 + air * 0.25 + layout * 0.2 + railW * 0.3 - idle * 0.1;
       this.hand.copy(this.sh)
         .addScaledVector(this.front, 0.22 + heelC * 0.04 + load * 0.16 + sm.edge * 0.08 + (i === 0 ? 0.08 : 0) * (1 - idle) - idle * 0.19)
-        .addScaledVector(this.up, -0.46 + moving * 0.03 + powder * (i === 0 ? 0.42 : 0.1) + pop * 0.22 - toeC * (i === 1 ? 0.12 : 0) + air * 0.2 + layout * 0.35 - idle * 0.06)
+        .addScaledVector(this.up, -0.46 + moving * 0.03 + powder * (i === 0 ? 0.42 : 0.1) + pop * 0.22 * (1 - thrown) - opened * 0.1 - toeC * (i === 1 ? 0.12 : 0) + air * 0.2 + layout * 0.35 - idle * 0.06)
         .addScaledVector(this.side, sgn * spread);
       this.hand.z += sgn * sm.windup * 0.15;
       // Riding style (no tracked arms): the lead arm points down the line, the back arm trails loose;

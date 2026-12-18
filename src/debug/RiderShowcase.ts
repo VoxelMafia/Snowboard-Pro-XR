@@ -41,7 +41,7 @@ const POSES: Record<string, Partial<RiderPose>> = {
   cork: { air: true, compression: 0.5, spinRate: 6 }, rail: { rail: 'fiftyFifty', railLean: 0.15 },
   boardslide: { rail: 'boardslide', railDir: 1, railLean: 0.1 }, blindslide: { rail: 'boardslide', railDir: -1, railLean: -0.1 },
   poke: { grab: 1, compression: 0.6, air: true, foreAft: 1 }, bone: { grab: 1, compression: 0.6, air: true, edge: 1 },
-  shifty: { air: true, windup: 1, compression: 0.3 }, land: {},
+  shifty: { air: true, windup: 1, compression: 0.3 }, land: {}, spin360: {},
   longspin: { air: true, spinRate: 7, airStyle: -1 }, tightspin: { air: true, spinRate: 7, airStyle: 1 }, longair: { air: true, airStyle: -1 }, tightair: { air: true, airStyle: 1 },
   crashtoe: { speed: 3, crash: { time: 2, strength: 1, throwToe: 1, throwNose: 0.3, tumble: 0, settled: true } },
   crashheel: { speed: 3, crash: { time: 2, strength: 1, throwToe: -1, throwNose: 0, tumble: 0, settled: true } },
@@ -61,14 +61,15 @@ controls.update();
 const info = document.createElement('div');
 info.style.cssText = 'position:fixed;left:8px;top:8px;color:#fff;font:12px monospace;text-shadow:0 0 3px #000';
 document.body.appendChild(info);
-let last = performance.now(), t = 0;
+let last = performance.now(), t = 0, spun = 0, wasUp = false;
+const Y_AXIS = new THREE.Vector3(0, 1, 0), spinQ = new THREE.Quaternion();
 const X_AXIS = new THREE.Vector3(1, 0, 0), Z_AXIS = new THREE.Vector3(0, 0, 1), pivot = new THREE.Vector3(), edgeQ = new THREE.Quaternion();
 renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now; t += dt;
   Object.assign(pose, { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false, wobble: 0, speed: 12, holding: false,
-    edgeAngle: undefined, spinRate: 0, flipAngle: 0, rail: null, railLean: 0, railDir: 0, crash: null });
+    edgeAngle: undefined, spinRate: 0, flipAngle: 0, landIn: 1, landYaw: 0, airStyle: 0, rail: null, railLean: 0, railDir: 0, crash: null });
   if (which === 'cycle') { pose.edge = Math.sin(t * 1.3); pose.compression = 0.3 + 0.3 * Math.sin(t * 2.1); }
   else Object.assign(pose, POSES[which] ?? {});
   if (params.has('take')) pose.grab = t % 2.4 > 0.4 && t % 2.4 < 1.7 ? 1 : 0; // the whole grab over and over: reach, hold, let go
@@ -79,6 +80,25 @@ renderer.setAnimationLoop(() => {
   const flips = which === 'tuck' || which === 'layout' || which === 'cork';
   if (flips) pose.flipAngle = t * 3;
   if (which === 'land' && (t % 1.6) < dt) rider.land(7);
+  // A whole 360 over and over: wind up in the crouch, off the lip, round once, open for the landing, ride out.
+  let hop = 0;
+  if (which === 'spin360') {
+    const T = t % 3.6, AIR = 1.2, u = T - 0.9, up = u >= 0 && u < AIR;
+    if (T < dt) spun = 0;
+    if (T > 0.3 && u < 0) { pose.compression = 0.8; pose.windup = 1; }
+    if (up) {
+      // The rate a rider's spin has: there by a fifth of a second, running out over the last third.
+      pose.air = true;
+      pose.spinRate = 6.59 * Math.min(1, u / 0.2) * Math.min(1, 0.12 + (AIR - u) / 0.38);
+      spun += pose.spinRate * dt;
+      pose.landIn = AIR - u;
+      pose.landYaw = -spun;
+      pose.compression = 0.3;
+      hop = 3.2 * u * (AIR - u);
+    }
+    if (wasUp && !up) rider.land(5);
+    wasUp = up;
+  }
   rider.update(dt, pose);
   // &at=rad freezes the shown flip rotation (the pose still flips, so the shape stays on).
   board.quaternion.setFromAxisAngle(X_AXIS, flips ? (params.has('at') ? Number(params.get('at')) : pose.flipAngle!) : -rider.press);
@@ -86,10 +106,11 @@ renderer.setAnimationLoop(() => {
   const pz = flips ? 0 : -Math.sign(rider.press) * 0.62, py = flips ? 0.9 : 0;
   pivot.set(0, py, pz);
   board.position.copy(pivot).sub(pivot.clone().applyQuaternion(board.quaternion)).setY(board.position.y + 0.002);
+  if (which === 'spin360') { board.quaternion.premultiply(spinQ.setFromAxisAngle(Y_AXIS, spun)); board.position.y += hop; }
   if (lifted) board.position.y += 0.75; // air poses hang above the snow so a tweaked board is clear of it
   rider.tweakBoard(board);
   env.update(camera.position, controls.target);
   renderer.render(scene, camera);
   info.textContent = `pose ${which} | rider+board ${Math.round(tris)} tris | calls ${renderer.info.render.calls}`;
 });
-(window as unknown as { __rider: unknown }).__rider = { rider, board, camera, controls };
+(window as unknown as { __rider: unknown }).__rider = { rider, board, camera, controls, get t() { return t; } };

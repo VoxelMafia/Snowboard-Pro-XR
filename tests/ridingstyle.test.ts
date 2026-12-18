@@ -113,4 +113,39 @@ describe('riding style', () => {
     const a = settle({ ...riding(0), airStyle: -1 }), b = settle(riding(0));
     expect(a.hands[0]!.distanceTo(b.hands[0]!)).toBeLessThan(1e-6);
   });
+
+  it('times a spin like a rider: thrown off the lip, tight in the middle, eyes on the landing and open before the snow, unwinding after', () => {
+    const r = new RiderModel(0.3), j = joints(r), head = (r as unknown as { head: THREE.Object3D }).head;
+    const span = () => j.hands[0]!.distanceTo(j.hands[1]!), gaze = new THREE.Vector3();
+    const step = (pose: RiderPose, n: number) => { for (let i = 0; i < n; i++) r.update(1 / 60, pose); };
+    const spin = (landIn: number, landYaw: number, spinRate = 6.5): RiderPose => ({ ...base, air: true, spinRate, landIn, landYaw });
+    step({ ...riding(0), compression: 0.8, windup: 1 }, 60);
+    // Off the lip: the arms never fly up and out as they do on a straight jump.
+    let high = -9;
+    for (let i = 0; i < 15; i++) { r.update(1 / 60, spin(1.1, 0)); high = Math.max(high, j.hands[0]!.y - j.hip.y, j.hands[1]!.y - j.hip.y); }
+    const straight = new RiderModel(0.3), sj = joints(straight);
+    for (let i = 0; i < 60; i++) straight.update(1 / 60, { ...riding(0), compression: 0.8 });
+    let highStraight = -9;
+    for (let i = 0; i < 15; i++) { straight.update(1 / 60, { ...base, air: true }); highStraight = Math.max(highStraight, sj.hands[0]!.y - sj.hip.y, sj.hands[1]!.y - sj.hip.y); }
+    expect(high).toBeLessThan(highStraight - 0.08);
+    step(spin(0.9, 2), 30);
+    const tight = span();
+    // The landing lies off to one side of the nose: the eyes go there while the body is still turning.
+    step(spin(0.12, 1.2, 4), 18);
+    expect(span()).toBeGreaterThan(tight + 0.35);
+    gaze.set(0, 0, 1).applyQuaternion(head.quaternion).setY(0).normalize();
+    const landing = new THREE.Vector3(-Math.sin(1.2), 0, -Math.cos(1.2));
+    const nose = new THREE.Vector3(0, 0, -1);
+    expect(gaze.dot(landing)).toBeGreaterThan(gaze.dot(nose) + 0.1);
+    // Down: the shoulders carry on a little with the spin, then settle square; nothing jumps.
+    const chestYaw = () => gaze.set(1, 0, 0).applyQuaternion((j as unknown as { chestQ: THREE.Quaternion }).chestQ) && Math.atan2(-gaze.z, gaze.x);
+    const calm = new RiderModel(0.3);
+    for (let i = 0; i < 180; i++) calm.update(1 / 60, riding(0));
+    const rest = (() => { gaze.set(1, 0, 0).applyQuaternion((joints(calm) as unknown as { chestQ: THREE.Quaternion }).chestQ); return Math.atan2(-gaze.z, gaze.x); })();
+    let worst = 0, prev = chestYaw() as number, through = -9;
+    for (let i = 0; i < 150; i++) { r.update(1 / 60, riding(0)); const a = chestYaw() as number; worst = Math.max(worst, Math.abs(a - prev)); prev = a; if (i < 40) through = Math.max(through, a - rest); }
+    expect(worst).toBeLessThan(0.06);
+    expect(through).toBeGreaterThan(0.05);
+    expect(prev).toBeCloseTo(rest, 1);
+  });
 });

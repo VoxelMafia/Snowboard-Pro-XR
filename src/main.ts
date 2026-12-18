@@ -923,6 +923,8 @@ function renderFrame(alpha: number): void {
     riderPose.edgeAngle = drawnEdge;
     riderPose.spinRate = physics.spinRate;
     riderPose.airStyle = physics.airStyle;
+    riderPose.landIn = physics.timeToLand;
+    riderPose.landYaw = Math.atan2(drawnForward.z * s.velocity.x - drawnForward.x * s.velocity.z, drawnForward.x * s.velocity.x + drawnForward.z * s.velocity.z);
     riderPose.flipAngle = attitude.flip;
     riderPose.rail = s.rail?.style ?? null;
     riderPose.railLean = s.rail?.lean ?? 0;
