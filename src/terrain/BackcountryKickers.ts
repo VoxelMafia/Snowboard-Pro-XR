@@ -41,7 +41,7 @@ const TOP_CLEAR = 14, END_CLEAR = 6;
 /** How much the slope must steepen across the lip (rise per metre) to be worth a kicker. */
 const MIN_BREAK = 0.015;
 /** The smallest wedge worth shovelling, metres. */
-const MIN_H = 1.8;
+const MIN_H = 2.4;
 /**
  * Sidehill limits, rise per metre across. This mountain is ridged from top to bottom, so hardly
  * any ground lies level: under the take-off the crew digs it level (see FeaturePlacer.kickerHeight),
@@ -152,7 +152,7 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
     /** Gives f a wedge H high whose ramp is `per` metres long per metre of height; true if its ground is free. */
     const shape = (H: number, per: number, landing: number): boolean => {
       const track = 8 + 1.5 * H, ramp = per * H;
-      f.height = H; f.width = 7 + 1.5 * H; f.runIn = track; f.inRun = track + ramp; f.landing = landing;
+      f.height = H; f.width = 8 + 1.8 * H; f.runIn = track; f.inRun = track + ramp; f.landing = landing;
       f.s = lip - track - ramp; f.length = track + ramp + 1 + landing;
       // Its ground runs from the top of the run-in to past where the fastest rider comes down, all inside the section.
       return f.s >= s0 + TOP_CLEAR && f.s + f.length <= s0 + L - END_CLEAR && free(f);
@@ -166,8 +166,8 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
     // Size follows the landing: the harder the slope breaks away, the bigger the wedge it carries.
     const st = fp.stageAt(lip, l);
     // (big enough to read from a distance: a wedge a rider sees from the top of the pitch)
-    const cap = st === 'steep' ? 4 : st === 'mellow' ? 2.6 : 3.3;
-    const full = Math.min(cap, Math.max(MIN_H, (1.6 + 10 * brk + 3 * Math.max(0, below)) * (0.9 + 0.2 * rnd(c.q + 3072))));
+    const cap = st === 'steep' ? 5.5 : st === 'mellow' ? 3.6 : 4.5;
+    const full = Math.min(cap, Math.max(MIN_H, (2.6 + 14 * brk + 4 * Math.max(0, below)) * (0.9 + 0.2 * rnd(c.q + 3072))));
     // Fly it before building it: slow, fast and flat out, the snow has to take the rider. Where
     // the full-size wedge would throw him too far or too hard, the crew builds a mellower lip,
     // then a smaller wedge.

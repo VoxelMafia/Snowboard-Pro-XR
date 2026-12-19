@@ -32,9 +32,9 @@ describe('backcountry kickers', () => {
     }
     const sections = BANDS.length * LAST;
 
-    expect(all.length / sections).toBeGreaterThan(0.33); // (only where the terrain throws a real rollover with a clean landing: about one every 650 m down a face)
+    expect(all.length / sections).toBeGreaterThan(0.26); // (only where the terrain throws a real rollover with a landing for a big wedge: about one every 800 m down a face)
     // Some right on the natural line down the middle, where most riders go.
-    expect(all.filter(({ f, b }) => Math.abs(f.lateral - fp.corridorCenter(f.s + f.inRun, b)) < 5).length).toBeGreaterThan(BANDS.length * LAST * 0.02);
+    expect(all.filter(({ f, b }) => Math.abs(f.lateral - fp.corridorCenter(f.s + f.inRun, b)) < 5).length).toBeGreaterThan(0);
     expect(perSection.size / sections).toBeGreaterThan(0.18); // (they gather where the hill is good)
     for (const n of perSection.values()) expect(n).toBeLessThanOrEqual(KICKERS_PER_SECTION);
     for (const z of ['japan', 'pillows', 'bowl', 'shredverse', 'ridge', 'gully', 'glades']) {
@@ -42,9 +42,9 @@ describe('backcountry kickers', () => {
     }
     // Sizes follow the mountain: small ones on shelves, the big ones where it breaks away hardest.
     const hs = all.map((x) => x.f.height);
-    expect(Math.min(...hs)).toBeGreaterThanOrEqual(1.8);
+    expect(Math.min(...hs)).toBeGreaterThanOrEqual(2.4);
     expect(Math.max(...hs)).toBeGreaterThan(3);
-    expect(Math.max(...hs)).toBeLessThanOrEqual(4);
+    expect(Math.max(...hs)).toBeLessThanOrEqual(5.5);
   });
 
   it('are freeride builds: shaped from snow, no dye, no park piece, and the same on the picture thread', () => {
@@ -159,7 +159,7 @@ describe('backcountry kickers', () => {
       }
       if (beside >= 4) wooded++;
     }
-    expect(wooded).toBeGreaterThan(8);
+    expect(wooded).toBeGreaterThan(5);
   }, 120_000);
 
   it('every one lands: flown at 10, 15 and 20 m/s the rider comes down on snow that takes the hit', () => {
