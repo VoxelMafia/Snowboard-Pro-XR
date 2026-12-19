@@ -27,7 +27,7 @@ export function dreamCandidates(features: FeaturePlacer): DreamSpot[] {
   const found: { spot: DreamSpot; score: number }[] = [];
   for (const b of [-1, 2, -4, 5]) {
     if (!features.isFreeride(b)) continue;
-    for (let k = 30; k < 40; k++) {
+    for (let k = 30; k < 48; k++) {
       if (features.isBreather(k) || features.isBreather(k + 1)) continue;
       const here = features.section(k, b), below = features.section(k + 1, b);
       for (const drop of here) {

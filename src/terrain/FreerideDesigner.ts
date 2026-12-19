@@ -22,18 +22,21 @@ import type { Feature, FeatureKind, FeaturePlacer, LineLook } from './FeaturePla
  * - shredverse: the dream booter zone of the big snowboard films: a line of big backcountry
  *            booters, a kicker line, a corridor of snow walls to wall-ride, hips and a spine
  *            transfer, all shaped from snow (no dye, no rails) in the deepest, whitest powder.
+ * - railyard: crazy rails: four long combo lanes of orange and purple steel tubes down the face,
+ *            each a chain of S-curves, rainbows, down-flat-downs and kinks with short gaps to
+ *            transfer across, one rail after another from the top of the section to the bottom.
  *
  * Tree worlds carry fallen trunks to ride like rails and snag kickers (a dead tree leaning out of
  * a powder kicker); the glacier has a meltwater pool, the
  * glades a tarn and the shredverse a pond skim: open water to plane across at speed, wherever
  * the ground there is gentle enough to hold it.
  */
-export type FreeZone = 'spines' | 'course' | 'cliffs' | 'pillows' | 'gully' | 'glades' | 'couloirs' | 'japan' | 'bowl' | 'ridge' | 'glacier' | 'shredverse';
+export type FreeZone = 'spines' | 'course' | 'cliffs' | 'pillows' | 'gully' | 'glades' | 'couloirs' | 'japan' | 'bowl' | 'ridge' | 'glacier' | 'shredverse' | 'railyard';
 
 /** The resort layout's faces keep the original rotation. */
 const RESORT_CYCLE: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'pillows', 'course', 'gully', 'glades'];
 /** Backcountry: the twelve worlds. */
-const WORLDS: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'glades'];
+const WORLDS: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'glades', 'railyard'];
 /** The first 1.3 km from the summit, above the stages: a fixed opening order (rotated per face). */
 const OPENING: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'glades', 'course'];
 
@@ -67,8 +70,8 @@ export function freeZoneOf(fp: FeaturePlacer, k: number, b: number): FreeZone | 
  */
 const STAGE_WORLDS: Record<'steep' | 'mid' | 'mellow', readonly FreeZone[]> = {
   steep: ['spines', 'couloirs', 'cliffs', 'course', 'ridge'],
-  mid: ['bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'course', 'pillows'],
-  mellow: ['pillows', 'japan', 'glades', 'bowl', 'gully'],
+  mid: ['bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'course', 'pillows', 'railyard'],
+  mellow: ['pillows', 'japan', 'glades', 'bowl', 'gully', 'railyard'],
 };
 
 interface StageSeq { zones: (FreeZone | null)[]; last: Map<FreeZone, number> }
@@ -299,7 +302,7 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   /** An old pasture fence down a ridge back: 7 to 12 bays of 10 m, its top rail 1 m up, wandering a little. */
   const pasture = (u: number, l: number, i: number): void => {
     const bays = 7 + Math.floor(rnd(100 + i) * 6);
-    strung('pasture', u, l, bays, 10, (j) => (rnd(110 + i * 16 + j) - 0.5) * 1.6, (j) => (j === bays - 1 ? 0.6 : 1));
+    strung('pasture', u, l, bays, 10, (j) => (rnd(110 + i * 16 + j) - 0.5) * 1.6, (j) => (j === bays - 1 ? 0.6 : j === 0 ? 0.55 : 1)); // (the top bay drifted in: ridden on from the snow)
   };
   /**
    * The cable of an abandoned material ropeway, 192 m down the face: anchored low at the ruins of
@@ -310,6 +313,42 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
     const spans = 12;
     strung('cable', u, l, spans, 16, () => 0, (j) => (j === 0 ? 2.5 : j === spans - 1 ? 2.5 : j % 2 === 1 ? 6 : 4.5));
   };
+  /**
+   * A crazy-rail lane: steel tube segments one after another down the face from (u, l), each a
+   * shape sampled every `step` m (lateral offset, height above the snow), with a short gap between
+   * segments to hop across. One line: ride it all for the line bonus. The first piece starts
+   * low (0.3 m) so the lane is ollied onto from the snow.
+   */
+  const tubeLane = (look: LineLook, u: number, l: number, shapes: readonly (readonly (readonly [number, number])[])[], step: number): void => {
+    let at = u, line = 0, j = 0, carry = 0.3, off = 0;
+    const total = shapes.reduce((n, sh) => n + sh.length - 1, 0);
+    for (let g = 0; g < shapes.length; g++) {
+      const sh = shapes[g]!;
+      // (each segment starts no higher than the last one ended, so the hop across is down onto it)
+      const shift = Math.min(0, carry - sh[0]![1]);
+      for (let i = 0; i + 1 < sh.length; i++) {
+        const [l0, t0] = sh[i]!, [l1, t1] = sh[i + 1]!;
+        const f = mk('rail', at, l + off + (l0 + l1) / 2);
+        if (j === 0) line = f.id;
+        f.length = step; f.skew = l1 - l0; f.width = 1.2 + Math.abs(f.skew);
+        f.topStart = Math.max(0.25, t0 + shift); f.topEnd = Math.max(0.25, t1 + shift);
+        f.line = line; f.piece = j++; f.pieces = total; f.look = look;
+        at += step;
+        carry = f.topEnd;
+      }
+      // (the next segment carries on from where this one ended across the face)
+      off += sh[sh.length - 1]![0] - sh[0]![0];
+      at += 1.8 + rnd(300 + g) * 0.6;
+    }
+  };
+  /** Crazy-rail shapes, sampled every 3 m: [lateral offset, height above the snow]. */
+  const S = 3;
+  // (an S that leaves the way it came in: straight on at both ends, so a transfer off it flies true)
+  const sCurve = (n: number, amp: number, h: number): [number, number][] => Array.from({ length: n + 1 }, (_, i) => [1.25 * amp * Math.sin((2 * Math.PI * i) / n) * Math.sin((Math.PI * i) / n), h]);
+  const rainbow = (n: number, h: number, rise: number): [number, number][] => Array.from({ length: n + 1 }, (_, i) => [0, h + rise * Math.sin((Math.PI * i) / n)]);
+  // Down, flat, down: the flat holds its height while the snow falls away under it.
+  const downFlatDown = (h: number): [number, number][] => [[0, h], [0, h - 0.2], [0, h - 0.35], [0, h - 0.2], [0, h + 0.05], [0, h + 0.3], [0, h + 0.5], [0, h + 0.35], [0, h + 0.1], [0, h - 0.15]];
+  const kink = (side: number, h: number): [number, number][] => [[0, h], [0, h], [0, h], [side * 0.7, h], [side * 1.6, h], [side * 2.1, h], [side * 2.1, h]];
   /**
    * Open water to skim: a flat sheet `len` long and `width` wide, the ground levelled under it
    * with banks easing in above (bank metres) and out below.
@@ -394,7 +433,7 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       // An old pasture fence runs down the deck to the very lip of the band, on the side away
       // from the chute: grind it to the edge and fly off its end over the drop.
       const edge = band.s - s0 + band.inRun - 1, fl = Math.abs(lat(1) - band.gapB) > Math.abs(lat(2) - band.gapB) ? lat(1) : lat(2);
-      strung('pasture', 4, fl, 4, (edge - 4) / 4, (j) => (rnd(120 + j) - 0.5) * 1.2, () => 1);
+      strung('pasture', 4, fl, 4, (edge - 4) / 4, (j) => (rnd(120 + j) - 0.5) * 1.2, (j) => (j === 0 ? 0.55 : 1));
       cliff(u, lat(0), 2.5 * big, 20);
       cliff(u + 6, lat(1) + 8, 4 * big, 22);
       cliff(u, lat(3), Math.min(7.5, 6 * big), 24);
@@ -475,8 +514,9 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
     case 'ridge': {
       // A crest down the middle of the face, corniced on both edges, with drops off its flanks.
       spine(10, bc, 8 * big, 236).width = 44;
-      // An old pasture fence along the back of the crest, beside its very top.
-      pasture(16, bc + 9, 0);
+      // An old pasture fence along the back of the crest, beside its very top (not where the
+      // crest falls as steep as a headwall: nobody fenced that, and no board would hold it).
+      if (fp.stageAt(s0 + 130, bc) !== 'steep') pasture(16, bc + 9, 0);
       for (const sd of [-1, 1]) {
         lip(40, bc + sd * 30, 1.5 * big, sd);
         lip(140, bc + sd * 30, 1.8 * big, sd);
@@ -524,6 +564,27 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       snowHip(100, lat(3), Math.min(2.2, 1.8 * big));
       wall(140, lat(3), 1, wh);
       pillows(200, lat(3), 10, 1.8, 20);
+      break;
+    }
+    case 'railyard': {
+      // Four long lanes of crazy rails from the top of the section to the bottom, each its own
+      // order of shapes, orange and purple turn about. A lane is ollied onto at its top.
+      for (let line = 0; line < 4; line++) {
+        const r = (i: number): number => rnd(400 + line * 16 + i);
+        const sd = r(0) < 0.5 ? -1 : 1;
+        const kit = [
+          sCurve(16, 2 + r(1), 0.7),
+          rainbow(8, 0.5, 0.9 + r(2) * 0.5),
+          downFlatDown(1.1),
+          kink(sd, 0.7),
+          sCurve(12, -(1.5 + r(3)), 0.8),
+          rainbow(6, 0.6, 0.7),
+          kink(-sd, 0.8),
+        ];
+        // (a lane's own order: rotate the kit by its line)
+        const order = kit.map((_, i) => kit[(i + line * 2) % kit.length]!);
+        tubeLane(line % 2 === 0 ? 'tubeOrange' : 'tubePurple', 12 + r(4) * 8, lat(line), order, S);
+      }
       break;
     }
     case 'glades': {
