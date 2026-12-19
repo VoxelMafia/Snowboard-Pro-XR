@@ -284,7 +284,7 @@ if (mountains[0]) {
   terrainView.source = mountains[0];
   if (farView) mountains.push(farView.source = new MountainClient({ seed, cell: quality.farCell, width: 800, loose: false, grid: farView.grid }));
 }
-const railView = new RailRenderer(features, 10, quality.name === 'desktop');
+const railView = new RailRenderer(features, quality.name === 'desktop' ? 16 : 12, quality.name === 'desktop');
 carSave.attach(scene, terrain, quality.name === 'desktop');
 carSave.bindHeadset(renderer, camera);
 scene.add(railView.group);
