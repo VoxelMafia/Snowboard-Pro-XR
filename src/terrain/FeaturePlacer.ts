@@ -2260,6 +2260,8 @@ export class FeaturePlacer implements RailProvider {
       if (i > 0 && joined(i - 1)) a.copy(ends[i * 2 - 1]!);
       ps[i]!.lift = lift[i * 2]!;
       const rail = makeRail(ps[i]!.id, 'rail', a, b);
+      const look = ps[i]!.look ?? 'trunk';
+      rail.surface = look === 'trunk' || look === 'pasture' ? 'wood' : 'metal';
       rails.push(rail);
       if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
       this.railCache.set(rail.id, rail);
@@ -2295,6 +2297,7 @@ export class FeaturePlacer implements RailProvider {
       a.y += up; b.y += up * 0.5;
     }
     const rail = makeRail(f.id, f.kind, a, b);
+    if (f.natural) rail.surface = 'wood'; // (a fallen tree; park rails and boxes are steel)
     if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
     this.railCache.set(f.id, rail);
     return rail;

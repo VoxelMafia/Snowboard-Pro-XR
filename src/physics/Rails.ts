@@ -23,7 +23,11 @@ export interface Rail {
   /** The piece that carries straight on where this one ends (its `a` meets this `b`), and the one before. Null at a gap or at the line's end. */
   next: Rail | null;
   prev: Rail | null;
+  /** What the board slides on: steel throws sparks and rings, wood and bark scrape snow and splinters. */
+  surface: RailSurface;
 }
+
+export type RailSurface = 'metal' | 'wood';
 
 /** On a line the balance is easier than on one piece: the pendulum tips this much slower, and the rider may lean this much further before falling. */
 export const LINE_STIFFNESS = 0.6, LINE_FALL = 1.3;
@@ -46,7 +50,7 @@ export function makeRail(id: number, kind: 'rail' | 'box', a: Vector3, b: Vector
     length,
     friction: kind === 'box' ? 0.07 : 0.045,
     capture: kind === 'box' ? 0.4 : 0.28,
-    line: 0, piece: 0, pieces: 1, next: null, prev: null,
+    line: 0, piece: 0, pieces: 1, next: null, prev: null, surface: 'metal',
   };
 }
 
