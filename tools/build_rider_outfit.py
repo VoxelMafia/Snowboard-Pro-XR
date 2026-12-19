@@ -171,7 +171,7 @@ def bake(o, base_panel):
         if s < 0.3:
             # Grey islands are the lining, seen only inside the cuffs and hem; near-black is zip and cuff bands.
             pid, shade = (ZIP, 0.8) if l < 0.03 else (base_panel, 0.9)
-        shade *= 0.35 + 0.65 * occ[i]  # the outfit's own baked occlusion carries its folds and seams
+        shade *= 0.6 + 0.4 * occ[i]  # the outfit's own baked occlusion carries its folds and seams
         attr.data[i].color = (max(0.3, min(1.0, shade)), pid, 0, 1)
     me.color_attributes.active_color = attr
     print('bake', o.name, 'ref', round(ref, 3), 'sat quartiles', np.percentile(sat, [5, 25, 50]).round(2), 'lum', np.percentile(lum, [5, 50, 95]).round(3), 'ao', np.percentile(occ, [5, 50, 95]).round(2))
@@ -218,7 +218,7 @@ bmesh.ops.triangulate(nb, faces=nb.faces[:])
 nme = bpy.data.meshes.new('neck'); nb.to_mesh(nme); nb.free()
 neck = bpy.data.objects.new('neck', nme); bpy.context.scene.collection.objects.link(neck)
 ca = nme.color_attributes.new('Color', 'FLOAT_COLOR', 'POINT')
-for i, v in enumerate(nme.vertices): ca.data[i].color = (0.5 + 0.5 * smooth(1.42, 1.6, v.co.z), YOKE, 0, 1)
+for i, v in enumerate(nme.vertices): ca.data[i].color = (0.7 + 0.25 * smooth(1.45, 1.6, v.co.z), RED, 0, 1)
 
 # ---------------------------------------------------------------- the long jacket
 def sleeve_t(c):
@@ -243,6 +243,10 @@ for v, sl in zip(jacket.data.vertices, is_sleeve):
     g = 1 + FLARE * f * f
     v.co = (x * g, cy + (y - cy) * g, z)
 print('jacket hem', round(hem0, 3), '->', HEM_Z, 'stretch', round(k, 2))
+
+# XXL fit: the body of the shell is let out about the spine (a uniform scale keeps pockets and zips flat).
+for v, sl in zip(jacket.data.vertices, is_sleeve):
+    if not sl: v.co = (v.co.x * 1.07, cy + (v.co.y - cy) * 1.07, v.co.z)
 
 # The long jacket stays outside the pants: anything below the chest that falls inside them, or
 # closer than the standoff, is pushed out along the pants' surface normal.
@@ -308,8 +312,16 @@ for v in me.vertices:
         t = sleeve_t(c) or 1.0
         keep = {n: x for n, x in w.items() if n.endswith('_' + s) and (n in ARM or n.startswith('clavicle'))} or {'upperarm_' + s: 1.0}
         # Near the shoulder seam the sleeve blends into the body's weights, so the seam never creases.
-        k_ = max(0.0, min(1.0, (t - 0.08) / 0.25))
+        k_ = (lambda u: u * u * (3 - 2 * u))(max(0.0, min(1.0, t / 0.55)))
         w = {n: (1 - k_) * w.get(n, 0) + k_ * keep.get(n, 0) for n in set(w) | set(keep)}
+    elif isj[v.index].value > 0.5 and c.z > 1.2 and abs(c.x) > 0.1:
+        # Body just inside the shoulder seam: lifts a little with the arm, so the seam rolls instead of folding.
+        s = 'l' if c.x < 0 else 'r'
+        d = (c - B['upperarm_' + s][0]).length
+        a_ = 0.35 * max(0.0, 1 - d / 0.14)
+        if a_ > 0:
+            w = {n: x * (1 - a_) for n, x in w.items()}
+            w['upperarm_' + s] = w.get('upperarm_' + s, 0) + a_
     elif isj[v.index].value > 0.5 and c.z < HIP_Z + 0.06:
         # Below the hip the jacket hangs from the pelvis and is carried by the thighs, more at the front and the hem.
         f = max(0.0, min(1.0, (HIP_Z - c.z) / (HIP_Z - HEM_Z)))
@@ -415,4 +427,7 @@ want = dict(filepath=out, export_format='GLB', use_selection=True, export_skins=
             export_yup=True, export_normals=True, export_texcoords=True, export_apply=False, export_morph=False,
             export_vertex_color='ACTIVE', export_active_vertex_color_when_no_material=True, export_all_vertex_colors=False)
 bpy.ops.export_scene.gltf(**{k: v for k, v in want.items() if k == 'filepath' or k in props})
+hz = arm.data.bones['thigh_l'].head_local.z
+fr = [v.co for v in me.vertices if abs(v.co.x) < 0.06 and v.co.z > hz + 0.4]
+print('NECK collar front top above hip', round(max((c.z for c in fr if c.y > 0), default=0) - hz, 3), 'Head bone above hip', round(arm.data.bones['Head'].head_local.z - hz, 3), 'hip z', round(hz, 3))
 print('BUILT verts', len(me.vertices), 'tris', len(me.polygons), 'bones', len(arm.data.bones), 'uv scale', round(scale, 2))

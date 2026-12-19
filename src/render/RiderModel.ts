@@ -113,6 +113,8 @@ export function poseFromInput(i: RiderInputState, air: boolean, out: RiderPose, 
 const LEG_S = 0.88;
 const TORSO_S = 1.1;
 const ARM_S = 0.9;
+/** Neck base above the hips: the gaiter sits down on the outfit's collar. */
+const NECK_Y = 0.52;
 const THIGH = 0.46 * LEG_S;
 const SHIN = 0.45 * LEG_S;
 const UPPER_ARM = 0.3 * ARM_S;
@@ -918,7 +920,7 @@ export class RiderModel {
     tp[4]!.copy(this.hip).addScaledVector(this.up, 0.33 * TORSO_S);
     tp[5]!.copy(this.hip).addScaledVector(this.up, 0.47 * TORSO_S).addScaledVector(this.front, -0.01);
     tp[6]!.copy(this.hip).addScaledVector(this.up, 0.535 * TORSO_S).addScaledVector(this.front, -0.005);
-    tp[7]!.copy(this.hip).addScaledVector(this.up, 0.615 * TORSO_S).addScaledVector(this.front, 0.012);
+    tp[7]!.copy(this.hip).addScaledVector(this.up, NECK_Y * TORSO_S).addScaledVector(this.front, 0.012);
     this.neck.copy(tp[7]!);
     const flutter = Math.min(1, this.speed / 18) * (0.6 + air);
     const time = this.time;
