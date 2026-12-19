@@ -55,6 +55,7 @@ import { TerrainRenderer } from './render/TerrainRenderer';
 import { TrickTracker } from './training/TrickTracker';
 import { ChunkGenerator } from './terrain/ChunkGenerator';
 import { FeaturePlacer, SPAWN_L, SPAWN_S } from './terrain/FeaturePlacer';
+import { TreeCrowns } from './terrain/TreeCrowns';
 import type { GroundSample } from './terrain/Ground';
 import { MountainClient } from './terrain/MountainClient';
 import { SlopeSpline } from './terrain/SlopeSpline';
@@ -309,6 +310,8 @@ const camGround: GroundSample = { heightOnly: true, height: 0, normal: new THREE
 const groundAt = (x: number, z: number): number => terrain.sample(x + origin.x, z + origin.z, camGround).height - origin.y;
 /** Chase camera: is this render-space point inside a boulder or outcrop? */
 const rockAt = (x: number, y: number, z: number): boolean => features.obstacleAt(x + origin.x, z + origin.z, 0.7, y + origin.y) === 'rock';
+const crowns = new TreeCrowns({ project: (x, z, h, out) => spline.project(x, z, h, out), heightAt: (s, l) => terrain.heightLocal(s, l), features });
+chase.crowns = (x, y, z) => crowns.inside(x + origin.x, y + origin.y, z + origin.z);
 function applyView(): void {
   if (xr.active) return; // the XR rig owns the camera while in a session
   if (view === 'third') scene.add(camera);
