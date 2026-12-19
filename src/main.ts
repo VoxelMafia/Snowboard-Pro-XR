@@ -86,6 +86,7 @@ import { ZoneRisk, slideEndsRun, zoneTrigger, avalancheModes, SECTION, BAND_W } 
 import { triggerChance } from './avalanche/SlabRelease';
 import { freeZoneOf } from './terrain/FreerideDesigner';
 import { findPad } from './input/GamepadInput';
+import { OnFoot } from './foot/OnFoot';
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
@@ -365,6 +366,46 @@ if (!useMenu) { document.body.appendChild(vrButton); Object.assign(vrButton.styl
 const origin = new THREE.Vector3();
 const ORIGIN_RADIUS = 1000;
 
+// --- Off the board: walking and snowballs (src/foot) -------------------------------------------
+const foot = new OnFoot({
+  ground: terrain, world: { ground: terrain, obstacleAt: (x, z, r, at) => features.obstacleAt(x, z, r, at) }, room, friendAt: friends.at, friendShown: (k) => friends.shown(k),
+  splash: (at, size) => spray.land(at, size, 0.6), isDown: (code) => desktop.isDown(code),
+});
+scene.add(foot.mesh, foot.body);
+foot.onHit = (vx, vy, vz) => {
+  const s = physics.state;
+  if (s.crashed || runOver || menu.open || flow.dreaming || rescueHeld() || (flow.state !== 'run' && flow.state !== 'hold')) return;
+  if (foot.active) {
+    // Down where you walked: the fall begins from the snow under your feet.
+    const w = foot.walker;
+    physics.reset(w.x, w.z, w.fz, -w.fx, 0);
+    foot.end();
+    markStep();
+  }
+  // Knocked over the way the ball flew.
+  const m = Math.hypot(vx, vz) || 1;
+  s.velocity.x += (vx / m) * 3; s.velocity.z += (vz / m) * 3; s.velocity.y += 1;
+  physics.knockDown('impact');
+  tricks.bailText = 'Hit by a snowball';
+};
+/** U, D-pad down, the boot key, a hand at the bindings: off the board when standing still, and on again anywhere. */
+function toggleFoot(): void {
+  const s = physics.state;
+  if (foot.active) {
+    const w = foot.walker, h = spline.heading(riderS);
+    physics.resetEdgeHold(w.x, w.z, Math.sin(h), -Math.cos(h));
+    physics.state.time = rideTime;
+    foot.end();
+    markStep();
+    desktop.setDropIn(false);
+    if (xr.active) comfort.blink();
+    return;
+  }
+  if (s.crashed || s.rail || !s.grounded || physics.speed > 1.5 || runOver || flow.dreaming || rescueHeld() || saver.on || (flow.state !== 'run' && flow.state !== 'hold')) return;
+  foot.unstrap(rig.board, riderModel.root, s.position, xr.active ? yawOf(travel.x, travel.z) : desktopGazeYaw);
+  if (xr.active) comfort.blink();
+}
+
 // --- Run state ----------------------------------------------------------------------------
 const loc = new Float64Array(2);
 let riderS = 0;
@@ -453,6 +494,7 @@ if (virtualDriverMode) {
 
 /** Put the rider at (s, lateral): rolling at `speed` down the fall line, or (speed < 0) standing in the heel-edge hold. */
 function placeRider(atS: number, atL: number, speed: number): void {
+  foot.end();
   const w = new Float64Array(2);
   spline.toWorldXZ(atS, atL, w);
   const h = spline.heading(atS);
@@ -543,6 +585,7 @@ const flow = new RunFlow({
     }
   },
   getUp: () => {
+    foot.end();
     const at = getUpSpot(getUpWorld, riderS, riderL, wrapAngle(spline.heading(riderS) + fallYaw) * -1, getUpGs, getUpAt);
     const h = spline.heading(at[0]!) + at[2]!;
     spline.toWorldXZ(at[0]!, at[1]!, getUpXZ);
@@ -574,8 +617,8 @@ const canvas = renderer.domElement;
 canvas.addEventListener('click', () => {
   if (summit.active) summitPointer.commit = true;
   if (!xr.active && view === 'first' && !pointerLocked) canvas.requestPointerLock();
-  // After a restart the mouse is still captured: the same click drops in again.
-  else if (pointerLocked && physics.state.holding) desktop.setDropIn(true);
+  // After a restart the mouse is still captured: the same click drops in again (not while walking: it throws).
+  else if (pointerLocked && physics.state.holding && !foot.active) desktop.setDropIn(true);
 });
 document.addEventListener('pointerlockchange', () => {
   pointerLocked = document.pointerLockElement === canvas;
@@ -656,8 +699,8 @@ const loop = new GameLoop({
     // Behind the menu the rider waits: standing always, riding only when alone (friends ride on, and so do you).
     if (menu.open && !saver.on && (room.count === 0 || physics.state.holding)) return;
     markStep();
-    // On foot in a rescue: the board is off, the walker is moved per frame (updateRescue).
-    if (rescueHeld()) return;
+    // On foot in a rescue, or walking about: the board is off, the walker is moved per frame.
+    if (rescueHeld() || foot.active) return;
     const fallen = physics.state.crashed;
     if (!fallen) {
       if (source === desktop && pointerLocked && view === 'first') {
@@ -826,6 +869,8 @@ function renderFrame(alpha: number): void {
   // (A fall is drawn where the body lies.)
   lifted = s.crashed ? lifted * Math.max(0, 1 - dt * 8) : prevBuried + (buried - prevBuried) * alpha;
   renderPos.y += lifted - drawnDepth;
+  // Walking: everything that follows the rider follows the walker (the board is laid back where it was left, see park).
+  if (foot.active) foot.place(renderPos, xr.active ? null : travel, origin);
 
   const firstPersonDesktop = !xr.active && view === 'first';
   if (firstPersonDesktop) {
@@ -869,7 +914,7 @@ function renderFrame(alpha: number): void {
   // How far the slope itself tips the rider toward the toes: on a steep face the drawn lean eases off.
   toeAxis.crossVectors(attitude.forward, rideNormal);
   const drawnEdge = easeLean((prevEdge + (s.edgeAngle - prevEdge) * alpha) * attitude.edge, -Math.atan2(toeAxis.y, Math.max(0.2, rideNormal.y)));
-  rig.update(dt, renderPos, attitude.forward, rideNormal, travel, drawnEdge, input.compression, physics.chatter, !s.grounded && !s.rail, physics.speed);
+  rig.update(dt, renderPos, foot.active ? foot.nose : attitude.forward, rideNormal, travel, foot.active ? 0 : drawnEdge, input.compression, physics.chatter, !s.grounded && !s.rail, physics.speed);
   // First person: the rider faces down the line, so a board drawn along it lies under
   // them like a pair of skis. A snowboarder stands sideways: the drawn board (and the feet and
   // legs that follow its bindings) is turned diagonal under the body, lead foot ahead, a little
@@ -949,6 +994,7 @@ function renderFrame(alpha: number): void {
     riderPose.spinRate = physics.spinRate;
     riderPose.airStyle = physics.airStyle;
     riderPose.landIn = physics.timeToLand;
+    if (foot.active) { riderPose.holding = false; riderPose.edgeAngle = riderPose.edge = riderPose.foreAft = riderPose.windup = riderPose.grab = 0; riderPose.sink = 0; riderPose.air = false; riderPose.speed = 0; riderPose.compression = foot.walker.bob; }
     riderPose.landYaw = Math.atan2(drawnForward.z * s.velocity.x - drawnForward.x * s.velocity.z, drawnForward.x * s.velocity.x + drawnForward.z * s.velocity.z);
     riderPose.flipAngle = attitude.flip;
     riderPose.rail = s.rail?.style ?? null;
@@ -1107,6 +1153,10 @@ function renderFrame(alpha: number): void {
     veil: flow.veil,
   });
 
+  // Snowballs fly in every game in the room; the board lies where it was left.
+  foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);
+  foot.frame(dt, origin);
+  if (foot.active) foot.park(rig.board, origin);
   if (post) {
     renderer.info.reset();
     post.dream = flow.state === 'dream' ? 1 : 0;
@@ -1134,6 +1184,13 @@ function renderFrame(alpha: number): void {
   if (jumpAsked) jumpToFriend();
   updateSaver(dt, now);
   if (menu.open) { if (!saver.on && !saver.padQuiet) menu.pad(); return; }
+  if (foot.takeToggle(dt, xr.active ? xr.input.body : null)) toggleFoot();
+  if (foot.active) {
+    if (xr.active) {
+      camera.getWorldDirection(trailP);
+      foot.walkHeadset(dt, xr.input.body, yawOf(trailP.x, trailP.z), xr.manager.status.stickX, xr.manager.status.stickY, xr.rig.dolly);
+    } else desktopGazeYaw = foot.walkFlat(dt, desktopGazeYaw, pointerLocked);
+  }
   if (s.holding && padPlay.skip) callMenu();
   if (padPlay.takeFirstUse() && view === 'first' && !params.has('view') && !xr.active) toggleView();
   const pressUp = desktop.isDown('Enter') || padPlay.up;
@@ -1244,7 +1301,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, s
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
@@ -1263,7 +1320,7 @@ function getUpKey(e: KeyboardEvent): void {
   if (!e.repeat && !menu.open && e.code !== 'Escape' && e.code !== 'KeyR') flow.askUp();
 }
 addEventListener('keydown', getUpKey);
-canvas.addEventListener('mousedown', () => flow.askUp());
+canvas.addEventListener('mousedown', () => { flow.askUp(); foot.click(); });
 if (touch) {
   touch.onTouch = () => flow.askUp();
   touch.onMenu = () => { if (flow.state === 'dream' && dreamPolicy.canSkip) flow.skip(); else callMenu(); };
@@ -1295,6 +1352,7 @@ function updateRoom(dt: number, now: number): void {
   mine.grab = s.grabKind ? GRAB_LOOKS[s.grabKind] ?? 2 : 0;
   if (s.holding) xr.crewLine = room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`;
   // The dream is ridden alone, somewhere else.
+  if (foot.active) foot.fillMotion(mine);
   if (!flow.dreaming) room.send(mine);
   else if (flow.state === 'dream') flow.skip();
 }
@@ -1323,6 +1381,7 @@ function jumpToFriend(): void {
   if (flow.state === 'crash') { flow.askUp(); return; }
   jumpAsked = false;
   jumpedTo = to.slot;
+  foot.end();
   keepBest();
   runJumped = true;
   const f = friends.at[to.slot]!, from = riderS, others = friends.at.filter((_, k) => k !== to.slot && room.friends[k]);
@@ -1377,7 +1436,7 @@ function updateSaver(dt: number, now: number): void {
     for (let i = 0; i < pad.axes.length && !busy; i++) busy = Math.abs(pad.axes[i] ?? 0) > 0.35;
   }
   saver.pad(busy);
-  const waiting = flow.state === 'hold' && s.holding && !runOver && !summit.active;
+  const waiting = flow.state === 'hold' && s.holding && !runOver && !summit.active && !foot.active;
   // Left standing at the start after Play: the menu comes back, and the dream line with it.
   if (saver.due && waiting && useMenu && !menu.open && !xr.active && room.state === 'off') {
     if (pointerLocked) document.exitPointerLock();

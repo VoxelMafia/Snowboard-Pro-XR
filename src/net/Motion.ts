@@ -1,5 +1,5 @@
 /** What a rider is doing, as far as drawing them goes. */
-export const enum Doing { Standing, Riding, Air, Rail, Fallen }
+export const enum Doing { Standing, Riding, Air, Rail, Fallen, Walking }
 export type GrabLook = 0 | 1 | 2 | 3; // none, method, indy, nose
 
 /** A rider as the others see them, in world space. */
@@ -41,7 +41,7 @@ export function unpack(v: DataView, m: Motion): number {
   m.x = v.getFloat32(8); m.y = v.getFloat32(12); m.z = v.getFloat32(16);
   m.qx = v.getInt16(20) / Q; m.qy = v.getInt16(22) / Q; m.qz = v.getInt16(24) / Q; m.qw = v.getInt16(26) / Q;
   const len = Math.hypot(m.qx, m.qy, m.qz, m.qw);
-  if (doing > Doing.Fallen || grab > 3 || !(Math.abs(m.x) + Math.abs(m.y) + Math.abs(m.z) < 1e6) || len < 0.9 || len > 1.1) return NaN;
+  if (doing > Doing.Walking || grab > 3 || !(Math.abs(m.x) + Math.abs(m.y) + Math.abs(m.z) < 1e6) || len < 0.9 || len > 1.1) return NaN;
   m.qx /= len; m.qy /= len; m.qz /= len; m.qw /= len;
   m.vx = v.getInt16(28) / V; m.vy = v.getInt16(30) / V; m.vz = v.getInt16(32) / V;
   m.rush = 1 + v.getUint8(34) / 255;

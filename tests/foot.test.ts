@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three';
+import { HandThrow, BindingReach } from '../src/foot/HandThrow';
+import { BallTargets, BALLS, ME, MISS, Snowballs, aimAt, arcTo } from '../src/foot/Snowballs';
+import { Walker, type WalkWorld } from '../src/foot/Walker';
+import type { GroundSample } from '../src/terrain/Ground';
+
+const flat = (tilt = 0): WalkWorld => ({
+  ground: { sample: (x: number, z: number, out: GroundSample) => { out.height = -z * tilt; out.normal = out.normal ?? new Vector3(0, 1, 0); return out; } },
+  obstacleAt: () => null,
+});
+
+describe('snowballs', () => {
+  it('a ball thrown at a friend hits them, not the thrower', () => {
+    const b = new Snowballs(), t = new BallTargets(4), ends: number[][] = [];
+    t.add(ME, 0, 0, 0, 0, 0, 0);
+    t.add(3, 0, 0, -12, 0, 0, 0);
+    const v = new Float64Array([0, 0, -18]);
+    expect(aimAt(v, 0, 1.6, 0, t, 0.3)).toBe(true);
+    b.throw(ME, 0, 1.6, 0, v[0]!, v[1]!, v[2]!);
+    for (let i = 0; i < 200 && b.count; i++) b.step(1 / 60, () => 0, t, (o, who) => ends.push([o, who]));
+    expect(ends).toEqual([[ME, 3]]);
+  });
+
+  it('a ball thrown off to the side lands in the snow', () => {
+    const b = new Snowballs(), t = new BallTargets(4), ends: number[] = [];
+    t.add(2, 0, 0, -12, 0, 0, 0);
+    b.throw(ME, 0, 1.6, 0, 10, 4, 0);
+    for (let i = 0; i < 400 && b.count; i++) b.step(1 / 60, () => 0, t, (_o, who) => ends.push(who));
+    expect(ends).toEqual([MISS]);
+  });
+
+  it('a friend running across is led', () => {
+    const t = new BallTargets(2);
+    t.add(1, 0, 0, -20, 6, 0, 0);
+    const v = new Float64Array([0, 0, -19]);
+    aimAt(v, 0, 1.6, 0, t, 0.3);
+    expect(v[0]).toBeGreaterThan(1);
+    const b = new Snowballs(), ends: number[] = [];
+    const at = { x: 0 };
+    for (let i = 0; i < 300; i++) {
+      if (i === 0) b.throw(ME, 0, 1.6, 0, v[0]!, v[1]!, v[2]!);
+      at.x += 6 / 60; t.x[0] = at.x;
+      b.step(1 / 60, () => 0, t, (_o, who) => ends.push(who));
+      if (!b.count) break;
+    }
+    expect(ends).toEqual([1]);
+  });
+
+  it('the pool never grows: the oldest ball makes room', () => {
+    const b = new Snowballs();
+    for (let i = 0; i < BALLS + 10; i++) b.throw(ME, 0, 100, 0, 0, 0, 0);
+    expect(b.count).toBe(BALLS);
+  });
+
+  it('out of reach is out of reach', () => {
+    expect(arcTo(10, 200, 0)).toBeNaN();
+    expect(arcTo(19, 20, 0)).toBeGreaterThan(0);
+  });
+});
+
+describe('throwing with the hand', () => {
+  const run = (path: (t: number) => [number, number, number]): boolean => {
+    const h = new HandThrow();
+    let thrown = false;
+    for (let i = 0; i <= 60; i++) { const [x, y, z] = path(i / 90); if (h.update(1 / 90, { x, y, z }, 0, -1)) thrown = true; }
+    return thrown;
+  };
+  it('an overarm swing forward throws', () => {
+    // Back by the ear, then forward and up past the face, and the arm stops.
+    expect(run((t) => { const k = Math.min(1, t / 0.25), e = k * k * (3 - 2 * k); return [0.2, 1.4 + 0.2 * e, 0.3 - 0.9 * e]; })).toBe(true);
+  });
+  it('drawing the arm back does not', () => {
+    expect(run((t) => { const k = Math.min(1, t / 0.25); return [0.2, 1.4, -0.3 + 0.8 * k]; })).toBe(false);
+  });
+  it('a slow reach does not', () => {
+    expect(run((t) => [0.2, 1.3, -0.5 * Math.min(1, t)])).toBe(false);
+  });
+  it('a hand down at the bindings for a second unstraps once', () => {
+    const r = new BindingReach();
+    let n = 0;
+    for (let i = 0; i < 300; i++) if (r.update(1 / 90, -0.8, 1.2, 0.5, 0.5)) n++;
+    expect(n).toBe(1);
+  });
+});
+
+describe('walking', () => {
+  it('walks where it faces, slower uphill', () => {
+    const w = new Walker(), down = flat(0.3);
+    w.begin(0, 0, 0, down);
+    for (let i = 0; i < 60; i++) w.step(1 / 60, 1, 0, 0, down); // yaw 0 faces -z, which is uphill here
+    const up = -w.z;
+    w.begin(0, 0, Math.PI, down);
+    for (let i = 0; i < 60; i++) w.step(1 / 60, 1, 0, Math.PI, down);
+    expect(up).toBeGreaterThan(1);
+    expect(w.z).toBeGreaterThan(up);
+  });
+  it('a tree stops it', () => {
+    const w = new Walker(), wood: WalkWorld = { ...flat(), obstacleAt: (_x, z) => (z < -2 ? 'tree' : null) };
+    w.begin(0, 0, 0, wood);
+    for (let i = 0; i < 300; i++) w.step(1 / 60, 1, 0, 0, wood);
+    expect(w.z).toBeGreaterThan(-2.01);
+  });
+});

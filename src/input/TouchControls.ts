@@ -10,7 +10,10 @@ import { PAD, setStandInPad, type PadLike } from './GamepadInput';
  *   Right half     the right stick: grabs in the air, butters on the snow
  *   JUMP           hold = crouch, let go = jump (A). At the start it drops in; after a fall it gets up
  *   BRAKE          the heel-side speed check (LT)          GRAB   an Indy without the stick (X)
- *   Top right      menu, view, next friend (in a room)     Top left   hold for a new run
+ *   Top right      menu, view, next friend (in a room)     Top left   hold for a new run, the boot: off the board
+ *   On foot        left stick walks, right stick turns, JUMP throws a snowball
+ *
+ * A stick is only drawn while a thumb is on it: at rest nothing covers the view but the small buttons.
  *
  * Nothing here allocates while riding: the pad object, its buttons and the styles are made once.
  */
@@ -82,6 +85,7 @@ export class TouchControls {
     this.friend = key('small friend-key', '\u21E5', PAD.VIEW, 30);
     this.friend.hidden = true;
     this.againEl = key('small again-key', '\u21BA', -2, 30);
+    key('small foot-key', '\u{1F97E}', 13, 30); // off the board and on again (the pad's D-pad down)
     const turn = document.createElement('div');
     turn.className = 'turn-phone';
     turn.innerHTML = '<span>\u{1F4F1}</span>Turn your phone sideways to ride<small>Tap to play upright</small>';

@@ -1,0 +1,80 @@
+import { Vector3 } from 'three';
+import type { Ground, GroundSample } from '../terrain/Ground';
+
+/** What a rider on foot needs from the mountain. */
+export interface WalkWorld {
+  ground: Ground;
+  /** Something solid (tree, rock) within `radius` of (x, z) at height `at`. */
+  obstacleAt(x: number, z: number, radius: number, at?: number): unknown;
+}
+
+/** Boots in snow, m/s on the level, and the share of it going backwards. */
+const SPEED = 3.4, BACK = 0.6;
+/** Half a body, metres: how close a tree or a rock lets you. */
+const BODY = 0.35;
+/** A face steeper than this (rise over run) is not walked up. */
+const WALL = 1.3;
+
+/**
+ * The rider off the board: walking over the snow, round trees and rocks, slower up a slope and
+ * quicker down it. Pure state; nothing is allocated after construction.
+ */
+export class Walker {
+  active = false;
+  x = 0; y = 0; z = 0;
+  /** Facing, as a yaw (Stance.yawOf) and as a level unit vector. */
+  yaw = 0;
+  fx = 0; fz = -1;
+  /** Speed over the snow now, m/s. */
+  speed = 0;
+  /** How far through the current pair of steps, radians. */
+  stride = 0;
+  private readonly gs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer', heightOnly: true };
+
+  /** Off the board at (x, z), facing `yaw`. */
+  begin(x: number, z: number, yaw: number, world: WalkWorld): void {
+    this.active = true;
+    this.x = x; this.z = z;
+    this.y = world.ground.sample(x, z, this.gs).height;
+    this.speed = this.stride = 0;
+    this.face(yaw);
+  }
+
+  face(yaw: number): void {
+    this.yaw = yaw;
+    this.fx = -Math.sin(yaw);
+    this.fz = -Math.cos(yaw);
+  }
+
+  /** One step of time: `fwd` and `strafe` are -1..1 (strafe + = to the right), `yaw` where the walker faces. */
+  step(dt: number, fwd: number, strafe: number, yaw: number, world: WalkWorld): void {
+    this.face(yaw);
+    const m = Math.hypot(fwd, strafe);
+    if (m < 0.05 || dt <= 0) { this.speed += (0 - this.speed) * Math.min(1, dt * 10); return; }
+    const k = m > 1 ? 1 / m : 1;
+    let dx = (this.fx * fwd - this.fz * strafe) * k, dz = (this.fz * fwd + this.fx * strafe) * k;
+    const push = Math.hypot(dx, dz);
+    dx /= push; dz /= push;
+    let pace = SPEED * push * (fwd < 0 ? BACK + (1 - BACK) * Math.min(1, Math.abs(strafe)) : 1);
+    // The slope just ahead: slower up it, a little quicker down, and no walking up a wall.
+    const rise = (world.ground.sample(this.x + dx * 0.5, this.z + dz * 0.5, this.gs).height - this.y) / 0.5;
+    if (rise > WALL) { this.speed += (0 - this.speed) * Math.min(1, dt * 10); return; }
+    pace *= rise > 0 ? Math.max(0.3, 1 - rise * 1.1) : Math.min(1.25, 1 - rise * 0.4);
+    const nx = this.x + dx * pace * dt, nz = this.z + dz * pace * dt;
+    // Round what stands in the way: along whichever side is free.
+    let tx = this.x, tz = this.z;
+    if (!world.obstacleAt(nx, nz, BODY, this.y + 0.9)) { tx = nx; tz = nz; }
+    else if (!world.obstacleAt(nx, this.z, BODY, this.y + 0.9)) tx = nx;
+    else if (!world.obstacleAt(this.x, nz, BODY, this.y + 0.9)) tz = nz;
+    const went = Math.hypot(tx - this.x, tz - this.z);
+    this.x = tx; this.z = tz;
+    this.y = world.ground.sample(tx, tz, this.gs).height;
+    this.speed += (went / dt - this.speed) * Math.min(1, dt * 10);
+    this.stride += went * 4.2;
+  }
+
+  /** The knees giving with every step, 0..1 (for the drawn body). */
+  get bob(): number {
+    return Math.min(1, this.speed / 2) * 0.16 * Math.abs(Math.sin(this.stride));
+  }
+}

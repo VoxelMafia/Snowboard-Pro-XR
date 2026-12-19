@@ -19,6 +19,7 @@ html.touch canvas { touch-action: none; }
 .touchpad .view-key { right: calc(64px + env(safe-area-inset-right)); }
 .touchpad .friend-key { right: calc(116px + env(safe-area-inset-right)); }
 .touchpad .again-key { left: calc(12px + env(safe-area-inset-left)); }
+.touchpad .foot-key { left: calc(64px + env(safe-area-inset-left)); }
 .touchpad .friend-key[hidden] { display: none; }
 /* Riding needs the wide picture: upright, the phone asks to be turned. */
 .turn-phone { display: none; }
