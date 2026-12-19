@@ -6,6 +6,7 @@ import { RiderModel, type RiderPose } from '../render/RiderModel';
 
 /**
  * Dev page (rider.html): the third-person rider and board on snow under the game's lighting.
+ * &feet=front|back|both (super moves: feet out of the bindings) &look=One-foot|Can-can|No-foot|Superman  &boardoff (the board up in the hands)
  * ?pose=stand|toe|heel|crouch|grab|air|windup|wobble|cycle|hold|idle|carve|heelcarve|nosepress|tailpress|spin|tuck|layout|cork|rail|boardslide|blindslide|poke|bone|shifty|land  &grab=Indy|Method|... &take (reach, hold, let go in a loop)  &switch  &sink=0..1  ?yaw=rad  ?dist=m  ?board (board only, close)
  */
 const params = new URLSearchParams(location.search);
@@ -47,6 +48,7 @@ const POSES: Record<string, Partial<RiderPose>> = {
   crashheel: { speed: 3, crash: { time: 2, strength: 1, throwToe: -1, throwNose: 0, tumble: 0, settled: true } },
   tumble: { speed: 8, crash: { time: 0.3, strength: 1, throwToe: -1, throwNose: 0.5, tumble: 1.2, settled: false } },
 };
+const showFeet: [number, number] = [0, 0];
 const pose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false, speed: 12, wobble: 0 };
 const which = params.get('pose') ?? 'stand';
 
@@ -74,6 +76,16 @@ renderer.setAnimationLoop(() => {
   else Object.assign(pose, POSES[which] ?? {});
   if (params.has('take')) pose.grab = t % 2.4 > 0.4 && t % 2.4 < 1.7 ? 1 : 0; // the whole grab over and over: reach, hold, let go
   pose.grabKind = params.get('grab') ?? '';
+  const feet = params.get('feet');
+  if (feet || params.has('boardoff')) {
+    // Out and back in, over and over, so the ease can be judged; &hold keeps it out.
+    const k = params.has('hold') ? 1 : Math.min(1, Math.max(0, Math.min((t % 3) / 0.3, (2.6 - (t % 3)) / 0.3)));
+    showFeet[0] = feet === 'front' || feet === 'both' || params.has('boardoff') ? k : 0;
+    showFeet[1] = feet === 'back' || feet === 'both' || params.has('boardoff') ? k : 0;
+    pose.feetOut = showFeet;
+    pose.boardOff = params.has('boardoff') ? k : 0;
+    pose.superLook = (params.get('look') ?? (params.has('boardoff') ? 'Board-off' : feet === 'both' ? 'No-foot' : 'One-foot')) as RiderPose['superLook'] & string;
+  }
   pose.switchStance = params.has('switch');
   pose.sink = Number(params.get('sink') ?? 0);
   // Flips turn the board about the hips (3 rad/s) so the shape and spotting can be judged mid-rotation.

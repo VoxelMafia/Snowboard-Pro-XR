@@ -30,7 +30,7 @@ export const POINTS = {
    * Super moves (feet out of the bindings in the air): this for the move, this for each second held
    * (up to superHoldMax s). With a spin or flip in the same air the whole rotation counts superSpin more.
    */
-  oneFoot: 300, oneFootPerSecond: 200, noFoot: 600, noFootPerSecond: 300, boardOff: 1000, boardOffPerSecond: 400, superHoldMax: 2, superSpin: 1.3,
+  oneFoot: 300, oneFootPerSecond: 200, canCan: 450, canCanPerSecond: 250, noFoot: 600, noFootPerSecond: 300, superman: 850, supermanPerSecond: 350, boardOff: 1000, boardOffPerSecond: 400, superHoldMax: 2, superSpin: 1.3,
   /** An edge catch pulled back: edgeSave + edgeSaveClose x how close it was (0..1). */
   edgeSave: 40, edgeSaveClose: 60,
 } as const;
@@ -68,7 +68,9 @@ export function superPoints(kind: SuperKind | '' | undefined, held: number): num
   if (!kind || held <= 0) return 0;
   const h = Math.min(POINTS.superHoldMax, held);
   if (kind === 'One-foot') return Math.round(POINTS.oneFoot + POINTS.oneFootPerSecond * h);
+  if (kind === 'Can-can') return Math.round(POINTS.canCan + POINTS.canCanPerSecond * h);
   if (kind === 'No-foot') return Math.round(POINTS.noFoot + POINTS.noFootPerSecond * h);
+  if (kind === 'Superman') return Math.round(POINTS.superman + POINTS.supermanPerSecond * h);
   return Math.round(POINTS.boardOff + POINTS.boardOffPerSecond * h);
 }
 

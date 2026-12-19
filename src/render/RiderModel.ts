@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { SuperKind } from '../physics/Bindings';
 import type { RiderInputState } from '../physics/Biomechanics';
 import { fabric } from './Fabric';
 import { Loft, profile, superellipse } from './Loft';
@@ -63,6 +64,8 @@ export interface RiderPose {
   /** Super moves: 0..1 how far each foot is out of its binding [leading, trailing], and 0..1 the board up in the hands. */
   feetOut?: readonly [number, number];
   boardOff?: number;
+  /** Which super move shape the body is in or easing out of (Bindings.look). */
+  superLook?: SuperKind;
 }
 
 /** Tracked body parts in the board frame (x toe, y up, z tail). Null parts fall back to the procedural pose. */
@@ -124,6 +127,29 @@ const FOOT_Z = 0.27;
 const TAU = Math.PI * 2;
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const smooth01 = (x: number) => { const t = clamp01(x); return t * t * (3 - 2 * t); };
+/**
+ * Super-move leg lines, from the hip, in the board frame (x toe side = in front of the rider, y up,
+ * z toward the tail), [leading leg, trailing leg]. A leg still strapped in ignores its entry.
+ */
+const SUPER_LEGS: Record<'one' | 'oneBone' | 'canCan' | 'split' | 'superman' | 'boardOff', readonly [readonly [number, number, number], readonly [number, number, number]]> = {
+  // One foot off: the leading leg kicked out long past the nose, the trailing one back past the tail.
+  one: [[0.5, -0.3, -0.8], [0.45, -0.3, 0.84]],
+  // One foot off with a grab: the trailing leg boned out long and nearly level in front of the body.
+  oneBone: [[0.5, -0.3, -0.8], [0.97, 0.04, -0.22]],
+  // Can-can: the leading leg kicked high across over the board to the heel side.
+  canCan: [[-0.62, 0.05, 0.62], [0.45, -0.3, 0.84]],
+  // Both off with a hand on the board: a wide scissor split, the leading leg out in front, the trailing one back behind.
+  split: [[0.7, -0.18, -0.66], [-0.58, -0.2, 0.76]],
+  // Superman: legs straight on down the body (which lies flat behind the board), a little apart.
+  superman: [[-0.04, -1, -0.12], [-0.04, -1, 0.12]],
+  // The board up overhead: legs long under the body, a little apart, toes trailing.
+  boardOff: [[-0.05, -1, -0.28], [-0.12, -1, 0.3]],
+};
+/** Superman: how the body lies over the board (body up = toward the nose, chest = down), and where its hips go, board frame. */
+const SUPERMAN_Q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0)));
+const SUPERMAN_HIP = new THREE.Vector3(0, 0.5, 0.38);
+/** Board-off: where the drawn board goes (board frame, from its own place) and the hands that hold it up there. */
+const BOARD_UP = new THREE.Vector3(0.2, 1.65, 0);
 /** Damped spring toward (a, b, c): angular frequency w rad/s, damping ratio z. Snap jumps straight there. */
 function spring3(x: Float32Array, v: Float32Array, a: number, b: number, c: number, w: number, z: number, dt: number, snap: boolean): void {
   const t = [a, b, c];
@@ -595,16 +621,21 @@ export class RiderModel {
       board.position.add(this.v.copy(this.boardO).applyQuaternion(board.quaternion));
       board.quaternion.multiply(this.boardQ);
     }
-    // Board-off: the board comes up off the feet into the hands, held out in front of the chest and
-    // turned up on edge, the base to the camera.
+    // Board-off: the board comes up off the feet into the hands, held high overhead, tipped a little
+    // toward the camera so its base shows.
     const up = this.boardUp;
     if (up > 0) {
-      board.position.add(this.v.set(0.38 * up, 0.95 * up, 0).applyQuaternion(board.quaternion));
-      board.quaternion.multiply(this.boardUpQ.setFromAxisAngle(Z_AXIS, 1.2 * up));
+      board.position.add(this.v.copy(BOARD_UP).multiplyScalar(up).applyQuaternion(board.quaternion));
+      board.quaternion.multiply(this.boardUpQ.setFromAxisAngle(Z_AXIS, 0.35 * up));
     }
   }
   /** 0..1 board up in the hands (board-off), as last posed. */
   private boardUp = 0;
+  /** Superman: 0..1 laid out flat, whether the root is still turned, and its inverse turn. */
+  private fly = 0;
+  private flown = false;
+  private lifted = false;
+  private readonly rootInv = new THREE.Quaternion();
   private readonly boardUpQ = new THREE.Quaternion();
 
   /** A quick compression bob (drop-in, edge save). */
@@ -625,6 +656,24 @@ export class RiderModel {
   /** Pose the rider. dt in seconds; pose is the raw intent, smoothed here so the body has weight. */
   update(dt: number, pose: RiderPose): void {
     this.boardUp = pose.boardOff ?? 0;
+    // Superman: the whole body lies out flat behind the board, hands on its nose, eased in and out.
+    const fly = pose.superLook === 'Superman' ? smooth01(Math.min(pose.feetOut?.[0] ?? 0, pose.feetOut?.[1] ?? 0)) : 0;
+    this.fly = fly;
+    if (fly > 0 || this.flown) {
+      this.root.quaternion.identity().slerp(SUPERMAN_Q, fly);
+      // (hips from where they stand to over the tail half of the board)
+      this.v.set(0, 0.9, 0).applyQuaternion(this.root.quaternion);
+      this.root.position.set(0, 0.9, 0).lerp(SUPERMAN_HIP, fly).sub(this.v);
+      this.rootInv.copy(this.root.quaternion).invert();
+      this.flown = fly > 0;
+    } else if (this.boardUp > 0 || this.lifted) {
+      // Board-off: tweakBoard lifts the drawn board (and the body hanging from it) overhead; the
+      // body is set back down where it was, so only the board goes up into the hands.
+      const up = this.boardUp;
+      this.root.quaternion.setFromAxisAngle(Z_AXIS, -0.35 * up);
+      this.root.position.copy(BOARD_UP).multiplyScalar(-up).applyQuaternion(this.root.quaternion);
+      this.lifted = up > 0;
+    }
     const k = Math.min(1, dt * 10);
     const sm = this.sm;
     sm.edge += (pose.edge - sm.edge) * k;
@@ -725,7 +774,7 @@ export class RiderModel {
     // longer it is held. A light spring lets it snap out and settle. Wind-up twists the board further.
     const sdt = Math.min(dt, 1 / 30), snap = dt === 0;
     const reach = smooth01(this.reachS);
-    const tw = smooth01((this.reachS - 0.6) / 0.4) * (pose.air ? air : 0) * (1 - crash) * (0.84 + 0.16 * smooth01(this.heldT / 0.8));
+    const tw = smooth01((this.reachS - 0.6) / 0.4) * (pose.air ? air : 0) * (1 - crash) * (1 - this.fly) * (1 - smooth01(this.boardUp)) * (0.84 + 0.16 * smooth01(this.heldT / 0.8));
     const whip = pose.air ? 9 : 22; // touching down, the board is back under the feet at once
     const sway = 0.025 * Math.sin(this.time * 3.3) * tw;
     spring3(this.twX, this.twV, style.tweak[0] * tw + sway, style.tweak[1] * tw, (style.tweak[2] + sm.windup * 0.3) * tw - sway, whip, 0.62, sdt, snap);
@@ -852,15 +901,26 @@ export class RiderModel {
       if (this.tweaked) this.hint.applyQuaternion(this.tweakInv);
       this.hipJ.set(0, 0, sgn * 0.1).applyQuaternion(this.pelvisQ).add(this.hip);
       this.foot.set(ANKLE_X, ANKLE_Y, sgn * FOOT_Z);
-      // A foot out of its binding is kicked off the board: the leading one out past the nose, the
-      // trailing one back past the tail, both a little toward the toe side and up. With the board up
-      // in the hands, both legs hang long under the body.
-      const out = Math.max(pose.feetOut?.[i] ?? 0, pose.boardOff ?? 0);
-      if (out > 0) {
-        const hang = pose.boardOff ?? 0;
-        this.foot.x += (0.22 - 0.3 * hang) * out;
-        this.foot.y += (0.18 - 0.55 * hang) * out;
-        this.foot.z += sgn * (0.32 - 0.2 * hang) * out;
+      // Super moves: a foot out of its binding is a shape, not a dangle. The free leg is boned out
+      // nearly straight along a styled line from the hip (SUPER_LEGS), eased in and out, so it reads
+      // from the chase camera: back foot off = that leg stretched long out in front; front foot off =
+      // kicked out past the nose; both off = a wide split over the board; board-off = both legs long
+      // under the body. The knee then points up, not out.
+      const kick = smooth01(Math.max(pose.feetOut?.[i] ?? 0, pose.boardOff ?? 0));
+      if (kick > 0) {
+        const look = pose.superLook ?? '';
+        const set = look === 'Board-off' || (pose.boardOff ?? 0) > 0.5 ? SUPER_LEGS.boardOff
+          : look === 'Superman' ? SUPER_LEGS.superman
+          : look === 'No-foot' ? SUPER_LEGS.split
+          : look === 'Can-can' ? SUPER_LEGS.canCan
+          : pose.grab > 0.5 ? SUPER_LEGS.oneBone : SUPER_LEGS.one;
+        const d = set[i]!;
+        this.v.set(d[0], d[1], d[2]).normalize();
+        if (this.tweaked) this.v.applyQuaternion(this.tweakInv);
+        // (a little life in it: the boned leg is held, not frozen)
+        this.v.y += 0.025 * Math.sin(this.time * 2.3 + i);
+        this.foot.lerp(this.v.multiplyScalar((THIGH + SHIN) * 0.97).add(this.hipJ), kick);
+        this.hint.lerp(this.v.set(0.35, 1, 0), kick).normalize();
       }
       this.feet[i]!.copy(this.foot);
       solveTwoBone(this.hipJ, this.foot, THIGH, SHIN, this.hint, this.knee);
@@ -1072,6 +1132,22 @@ export class RiderModel {
         // Hands go out to break the fall and end planted on the snow.
         this.foot.set(toeFall ? 0.78 : -0.8, 0.07 + flail * 0.5 * (0.6 + 0.4 * Math.sin(wt * 13 + i * 2)), sgn * (toeFall ? 0.24 : 0.33) + this.hipX[2]!);
         this.hand.lerp(rag ? rag.hands[i]! : this.foot, crash);
+      }
+      // Super moves: Superman's hands on the nose of the board, board-off's holding it overhead; in a
+      // one-foot, can-can or split the free arm is thrown high and wide against the kicked leg.
+      const look = pose.superLook ?? '';
+      if (look && !track) {
+        if (this.fly > 0.01) {
+          this.foot.set(0.06, 0.07, -0.52 + i * 0.12).sub(this.root.position).applyQuaternion(this.rootInv);
+          this.hand.lerp(this.foot, this.fly);
+        } else if (this.boardUp > 0.01) {
+          this.foot.set(0.2, 1.65 + 0.03, i === 0 ? -0.36 : 0.36);
+          this.hand.lerp(this.foot, smooth01(this.boardUp));
+        } else if (!(reach > 0 && style.arm === i)) {
+          const kick = smooth01(Math.max(pose.feetOut?.[0] ?? 0, pose.feetOut?.[1] ?? 0));
+          this.foot.copy(this.sh).addScaledVector(this.up, 0.48).addScaledVector(this.side, sgn * 0.42).addScaledVector(this.front, -0.12);
+          this.hand.lerp(this.foot, kick * air);
+        }
       }
       const tracked = track?.hands[i];
       if (tracked) this.hand.copy(tracked);

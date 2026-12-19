@@ -23,7 +23,8 @@ import { STOP_ACROSS, stopThrow } from './StopLaw';
  *                  pressed as the snow arrives = bend into the landing and soak it up
  *   X              an Indy without the stick (a grab folds the rider up too: turns faster)
  *   LB / RB        super moves, in the air: hold LB = the leading foot out of its binding, RB = the trailing one;
- *                  both with a grab = no-footer, both without = the board up into the hands. Let go to strap back in
+ *                  LB with a grab = can-can; both with a grab = no-footer, with the right stick up (the nose) = Superman;
+ *                  both without a grab = the board up overhead. Let go to strap back in
  *                  (near the snow the feet strap in by themselves)
  *   LT             brake. In the air it brakes the rotation: the body lays out long and floats round slower
  *                  (with the stick let go it opens right up for the landing)

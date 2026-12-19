@@ -995,6 +995,7 @@ function renderFrame(alpha: number): void {
     feetOut[0] = physics.bindings.front; feetOut[1] = physics.bindings.back;
     riderPose.feetOut = feetOut;
     riderPose.boardOff = physics.bindings.board;
+    riderPose.superLook = physics.bindings.look;
     riderPose.holding = s.holding;
     riderPose.switchStance = s.switchStance;
     riderPose.sink = physics.sink;
