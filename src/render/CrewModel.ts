@@ -244,7 +244,7 @@ export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, cl
     const g = mesh.geometry, mat = mesh.material as THREE.MeshStandardMaterial, batch = mesh.userData['batch'] as MeshBatch | undefined;
     const colour = g.getAttribute('color') as THREE.BufferAttribute | undefined;
     const skin = rider.skinPanels;
-    if (!batch && (mesh as THREE.SkinnedMesh).isSkinnedMesh && skin) {
+    if (!batch && ((mesh as THREE.SkinnedMesh).isSkinnedMesh || mesh.userData.shellSkin) && skin) {
       sources.push({ mesh, cloth: true, weld: clothWeld, slot: (v) => SLOTS.indexOf(PANEL_SLOTS[skin.panel[v]!]!), shade: (v, out) => { out.setScalar(skin.shade[v]!); } });
     } else if (batch) {
       const slotOf = (v: number): number => { const s = PART_SLOTS[batch.materialAt(v).name]; return s ? SLOTS.indexOf(s) : OWN; };

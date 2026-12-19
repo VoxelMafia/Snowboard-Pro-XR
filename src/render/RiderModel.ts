@@ -5,6 +5,10 @@ import { Loft, profile, superellipse } from './Loft';
 import { mergeByMaterial } from './MergeStatic';
 import { MeshBatch } from './MeshBatch';
 import type { RiderSkin } from './RiderSkin';
+import type { RiderShell } from './RiderShell';
+
+/** What dresses the rider: the shell built like the first-person body, or the glb outfit. */
+type ClothesSkin = RiderSkin | RiderShell;
 import { easeLean } from './RidingLean';
 
 /** Pose drivers, all source-agnostic: the same numbers come from keyboard, autopilot or tracked body. */
@@ -270,6 +274,8 @@ function makeMitt(side: 1 | -1, mat: THREE.Material, palm: THREE.Material): THRE
   return mergeByMaterial(g);
 }
 
+const Y_UP = new THREE.Vector3(0, 1, 0), Q_ID = new THREE.Quaternion();
+
 /** Head kit, facing +z: matte helmet, mirrored amber goggles with the strap over the shell, gaiter. */
 function makeHead(mats: { helmet: THREE.Material; gaiter: THREE.Material; skin: THREE.Material; strap: THREE.Material }): THREE.Group {
   const head = new THREE.Group();
@@ -358,7 +364,7 @@ export class RiderModel {
   private batch: MeshBatch;
   private povBatch: MeshBatch;
   /** Clothes on a real skeleton (models/rider.glb); until it loads, and if it is missing, the built-in lofted body is drawn. */
-  private skin: RiderSkin | null = null;
+  private skin: ClothesSkin | null = null;
   /** Settles once the clothes are on (or the built-in body stays). */
   readonly ready: Promise<void> = Promise.resolve();
   private readonly feet = [new THREE.Vector3(), new THREE.Vector3()];
@@ -411,6 +417,10 @@ export class RiderModel {
   private railS = 0; private slideS = 0; private railLeanS = 0; private idleS = 0;
   private readonly knees = [new THREE.Vector3(), new THREE.Vector3()];
   private readonly hipJs = [new THREE.Vector3(), new THREE.Vector3()];
+  /** 0..1 how far each foot is out of its binding this frame (its boot then turns with the shin). */
+  private readonly outs = [0, 0];
+  private readonly bootQ = new THREE.Quaternion();
+  private readonly bootUp = new THREE.Vector3();
   private readonly seatC = new THREE.Vector3();
   private readonly wq = new THREE.Quaternion();
   private readonly down = new THREE.Vector3();
@@ -437,7 +447,7 @@ export class RiderModel {
   private readonly pelvisQ = new THREE.Quaternion();
   private readonly chestQ = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
-  private readonly skinJoints = { hip: this.hip, pelvisQ: this.pelvisQ, chestQ: this.chestQ, knees: this.knees, feet: this.feet, elbows: this.elbows, hands: this.hands };
+  private readonly skinJoints = { hip: this.hip, pelvisQ: this.pelvisQ, chestQ: this.chestQ, knees: this.knees, feet: this.feet, elbows: this.elbows, hands: this.hands, neck: this.neck, hipJs: this.hipJs };
 
   /** detail: 1 = full mesh (desktop), lower = fewer rings and segments (Quest). */
   constructor(detail = 1) {
@@ -515,18 +525,21 @@ export class RiderModel {
     this.povBatch.mesh.visible = false;
     this.update(0, this.sm); // valid before the first frame
     if (typeof document !== 'undefined' && !new URLSearchParams(location.search).has('classicRider')) {
-      this.ready = import('./RiderSkin').then((m) => m.loadRiderSkin()).then((skin) => this.attachSkin(skin))
+      // The clothes are built the way the first-person body is (RiderShell); ?glbRider wears models/rider.glb.
+      this.ready = (new URLSearchParams(location.search).has('glbRider')
+        ? import('./RiderSkin').then((m) => m.loadRiderSkin())
+        : import('./RiderShell').then((m) => new m.RiderShell())).then((skin) => this.attachSkin(skin))
         .catch((e) => console.warn('Rider model not loaded, using the built-in body:', e));
     }
   }
 
   /** Outfit panel and baked shade of every vertex of the clothes, once they are on. */
-  get skinPanels(): Pick<RiderSkin, 'panel' | 'shade'> | null {
+  get skinPanels(): Pick<ClothesSkin, 'panel' | 'shade'> | null {
     return this.skin;
   }
 
   /** Swap the lofted jacket, sleeves and pants for the skinned clothes (which bring their own hood); head kit and mitts stay. */
-  attachSkin(skin: RiderSkin): void {
+  attachSkin(skin: ClothesSkin): void {
     const cloth = this.batch.mesh.material as THREE.Material;
     for (const b of [this.batch, this.povBatch]) {
       this.root.remove(b.mesh);
@@ -566,7 +579,14 @@ export class RiderModel {
       const sgn = i === 0 ? -1 : 1;
       board.worldToLocal(this.root.localToWorld(this.v.copy(this.feet[i]!)));
       board.worldToLocal(this.root.localToWorld(this.sh.set(ANKLE_X, ANKLE_Y, sgn * FOOT_Z)));
-      boot.position.copy(rest).add(this.v).sub(this.sh);
+      // Out of the binding the boot turns with the shin, about the ankle: its shaft runs up toward the knee.
+      board.worldToLocal(this.root.localToWorld(this.bootUp.copy(this.knees[i]!))).sub(this.v).normalize();
+      this.bootQ.setFromUnitVectors(Y_UP, this.bootUp);
+      this.bootQ.slerpQuaternions(Q_ID, this.bootQ, this.outs[i]!);
+      const restQ = boot.userData.restQ as THREE.Quaternion | undefined;
+      if (restQ) boot.quaternion.copy(restQ).premultiply(this.bootQ);
+      // Ankle stays on the foot: position = foot - turn * (rest ankle - rest origin).
+      boot.position.copy(this.sh).sub(rest).applyQuaternion(this.bootQ).negate().add(this.v);
     }
   }
 
@@ -879,6 +899,7 @@ export class RiderModel {
       // trailing one back past the tail, both a little toward the toe side and up. With the board up
       // in the hands, both legs hang long under the body.
       const out = Math.max(pose.feetOut?.[i] ?? 0, pose.boardOff ?? 0);
+      this.outs[i] = out;
       if (out > 0) {
         const hang = pose.boardOff ?? 0;
         this.foot.x += (0.22 - 0.3 * hang) * out;

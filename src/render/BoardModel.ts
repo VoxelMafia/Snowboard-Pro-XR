@@ -299,6 +299,7 @@ export function makeBoardModel(): THREE.Group {
     boot.position.set(0, 0, z);
     boot.rotation.y = ang;
     boot.userData.rest = boot.position.clone();
+    boot.userData.restQ = boot.quaternion.clone();
     boots.push(boot);
   }
   board.add(hardware);

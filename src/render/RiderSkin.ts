@@ -12,6 +12,9 @@ export interface SkinJoints {
   feet: THREE.Vector3[];
   elbows: THREE.Vector3[];
   hands: THREE.Vector3[];
+  /** Base of the neck and the two hip joints (read by RiderShell). */
+  neck?: THREE.Vector3;
+  hipJs?: THREE.Vector3[];
 }
 
 // Panel ids painted by tools/build_rider_outfit.py (vertex colour g = id / 5, r = baked shade). Panel 5: the pants, deep red.
