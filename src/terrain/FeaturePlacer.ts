@@ -459,7 +459,7 @@ export class FeaturePlacer implements RailProvider {
     const dl = l - f.lateral, half = f.width / 2, ad = Math.abs(dl);
     if (ad >= half + 4) return 0;
     // (straight-cut side walls, the way a crew shapes it: they throw a hard shadow line on the snow)
-    let h = kickerProfile(f, u) * this.fade(dl, half, 0.8);
+    let h = kickerProfile(f, u) * this.fade(dl, half, 1.8);
     const m = this.kickerWorked(f, u, dl, 2.5);
     if (m > 0) h += (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * m;
     // The snow dug out of the track is thrown up either side: two low berms line the run-in and
@@ -953,6 +953,8 @@ export class FeaturePlacer implements RailProvider {
         for (const g of laid) {
           if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false; // (a narrow wedge: it fits the open ground between two lines)
           if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < 30 && g.s < f.s + f.length + 20 && f.s < g.s + g.length + 20) return false;
+          // A kicker never throws a rider straight at a drop: its run-out stays clear of cliffs below.
+          if ((g.kind === 'cliff' || g.kind === 'rockBand') && g.s > f.s + f.inRun && g.s < f.s + f.length + 70 && Math.abs(g.lateral - f.lateral) < g.width / 2 + 30) return false;
         }
         if (f.lateral > b * BAND + 80) for (const g of (next ??= this.section(k, b + 1))) if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false;
         return true;

@@ -562,7 +562,8 @@ describe('the whole mountain is backcountry', () => {
   it('every takeoff has a landing that works at full size: flown at 10, 15 and 20 m/s', () => {
     const cases: string[] = [];
     for (const b of [-1, 0]) for (let k = 1; k <= 20; k++) for (const f of fp.section(k, b)) {
-      if (!f.natural || !(['cliff', 'tabletop', 'stepDown', 'hip', 'crevasse'] as string[]).includes(f.kind)) continue;
+      // (backcountry kickers are flown in tests/kickers.test.ts)
+      if (!f.natural || f.runIn !== undefined || !(['cliff', 'tabletop', 'stepDown', 'hip', 'crevasse'] as string[]).includes(f.kind)) continue;
       // (A crevasse's near wall is sheer and the 1 m heightfield smears it over a cell, so the
       // rider leaves from the snow lip a metre above it.)
       const l = f.lateral, lipS = f.s + f.inRun - (f.kind === 'crevasse' ? 1 : 0.05), cp = Math.cos(spline.pitch(lipS));

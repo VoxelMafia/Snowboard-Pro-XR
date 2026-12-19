@@ -23,7 +23,7 @@ import type { Feature, FeaturePlacer } from './FeaturePlacer';
 export const KICKERS_PER_SECTION = 5;
 
 /** Candidate rows down each corridor of a section. */
-const ROWS = 8;
+const ROWS = 14;
 /**
  * The open ground between a face's four lines (FREE_LINES), from its centre: the two gaps inside
  * the face, its middle, and the seam it shares with the next face; and how far a spot may wander.
@@ -32,11 +32,11 @@ const CORRIDORS: readonly number[] = [-51, 0, 51, 100], WANDER: readonly number[
 /** How far past its own face a seam kicker's snow can reach (FeaturePlacer looks there too). */
 export const SEAM_REACH = 16;
 /** Lip positions within a section (the run-in above and the landing below stay inside it). */
-const LIP_FROM = 76, LIP_TO = 222;
+const LIP_FROM = 50, LIP_TO = 222;
 /** A footprint starts clear of the last section's run-outs and ends clear of the next one's hits. */
-const TOP_CLEAR = 56, END_CLEAR = 6;
+const TOP_CLEAR = 14, END_CLEAR = 6;
 /** How much the slope must steepen across the lip (rise per metre) to be worth a kicker. */
-const MIN_BREAK = 0.012;
+const MIN_BREAK = -0.03;
 /** The smallest wedge worth shovelling, metres. */
 const MIN_H = 1.8;
 /**
@@ -45,14 +45,21 @@ const MIN_H = 1.8;
  * and the landing may lean as far as a rider can still take it square.
  */
 const MAX_TILT = 0.45, MAX_LANDING_TILT = 0.35;
-/** The steepest approach a booter is built on (rise per metre, about 24 degrees): its lip then points up. */
-const MAX_APPROACH = 0.6;
+/** The steepest approach a booter is built on (rise per metre, about 44 degrees). */
+const MAX_APPROACH = 0.95;
 
 /**
  * The wedge: ramp length per metre of lip height, steepest first. A lip about 27 degrees over
  * the slope where the landing can take it, 22 or 17 where the ground below is mellower.
  */
 export const RAMPS: readonly number[] = [3, 4, 5.5];
+/**
+ * How far the lip points up out of the horizon (rise per metre), steepest first: the way a crew
+ * builds on a steep face, a short steep wedge so the take-off still kicks the rider up into the sky.
+ */
+const LIP_UP: readonly number[] = [0.05, -0.05, -0.15];
+/** Ramp length per metre of height that makes the lip point `up` on an approach of `grade`. */
+const rampFor = (grade: number, up: number): number => Math.max(2, Math.min(6.5, 2 / (grade + up)));
 
 /** The ground under the flight is read every STEP metres, FAR metres out from the lip. */
 const STEP = 2, FAR = 96;
@@ -139,7 +146,8 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
       return f.s >= s0 + TOP_CLEAR && f.s + f.length <= s0 + L - END_CLEAR && free(f);
     };
     // Room next: even the smallest kicker has to fit between what is there.
-    if (!shape(MIN_H, RAMPS[0]!, MIN_LANDING)) continue;
+    const grade = Math.tan(fp.pitchAt(lip)) + (R(lip - 16, l) - R(lip, l)) / 16;
+    if (!shape(MIN_H, rampFor(grade, LIP_UP[0]!), MIN_LANDING)) continue;
     const here = R(lip, l), above = (R(lip - 16, l) - here) / 16;
     for (let i = 0; i < under.length; i++) under[i] = i === 0 ? 0 : R(lip + i * STEP, l) - here;
     const below = -under[24 / STEP]! / 24, brk = below - above;
@@ -153,9 +161,9 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
     // then a smaller wedge.
     const pitch = fp.pitchAt(lip), sp = Math.sin(pitch), cp = Math.cos(pitch);
     let built = false;
-    for (let t = 0; t < RAMPS.length * 2 && !built; t++) {
-      const per = RAMPS[t % RAMPS.length]!, H = t < RAMPS.length ? full : MIN_H;
-      if (t >= RAMPS.length && full < MIN_H + 0.3) break; // (already the small one)
+    for (let t = 0; t < LIP_UP.length * 2 && !built; t++) {
+      const per = rampFor(grade, LIP_UP[t % LIP_UP.length]!), H = t < LIP_UP.length ? full : MIN_H;
+      if (t >= LIP_UP.length && full < MIN_H + 0.3) break; // (already the small one)
       let lands = true, reach = 0;
       for (let i = 0; i < SPEEDS.length && lands; i++) {
         lands = flight(SPEEDS[i]!, 2 / per - sp - above, H, sp, cp) <= INTO[i]!;
