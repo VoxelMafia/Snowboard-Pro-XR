@@ -15,8 +15,13 @@ interface Slot {
 
 const SNOW = 0xf2f5fa, SKID = 0x262a31, DECK = 0xe9eef2, SKIRT = 0x1d3550, STRIPE = 0x3fd6e0;
 const BARK = 0x66503d, HEARTWOOD = 0xc4a47a, GRANITE = 0x70747a;
-/** Deadfall lines drawn at once: each is one mesh, and a headset has few draw calls to spare. */
-export const LINES_IN_VIEW = 2;
+/**
+ * Lines (deadfall, fences, cable) drawn at once on desktop: each is one mesh. A bowl alone holds a
+ * cable and six fence rows, so two were far too few and lines blinked out while still in sight.
+ */
+export const LINES_IN_VIEW = 8;
+/** The same on a headset or phone, which have fewer draw calls to spare. */
+export const LINES_IN_VIEW_LOW = 5;
 /** Sun-bleached deadwood, silver-grey, a little warmer where the bark has gone. */
 const DEADWOOD = 0xb3aa9c, DEADWOOD_DARK = 0x857c70;
 /** A dead birch keeps its bark: chalk white, banded with dark lenticels. */
@@ -36,7 +41,7 @@ const has = (list: readonly Feature[], n: number, id: number): boolean => {
  * the snow runs level onto it.
  * A snag kicker's dead tree is drawn here too: a bleached, leaning trunk with broken limbs.
  * A deadfall line (fallen trunks end to end) is one merged mesh in one slot, held by its first
- * trunk; only the nearest LINES_IN_VIEW lines are drawn.
+ * trunk; only the nearest few lines are drawn (LINES_IN_VIEW).
  */
 export class RailRenderer {
   readonly group = new THREE.Group();
@@ -53,7 +58,7 @@ export class RailRenderer {
   private waiting = true;
   private readonly up = new THREE.Vector3(0, 1, 0);
 
-  constructor(private readonly features: FeaturePlacer, count = 10, private readonly detail = true) {
+  constructor(private readonly features: FeaturePlacer, count = 10, private readonly detail = true, private readonly linesInView = detail ? LINES_IN_VIEW : LINES_IN_VIEW_LOW) {
     const steel = new THREE.MeshStandardMaterial({ color: 0xc9d1d9, metalness: 0.55, roughness: 0.32 }) // no env map: keep it readable;
     const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
     this.nearD = new Float64Array(count);
@@ -88,8 +93,9 @@ export class RailRenderer {
     this.atS = riderS;
     this.atL = riderL;
     this.waiting = false;
-    // (from further back than the rest: a line's first trunk holds the whole line, 80 m of it)
-    const list = this.features.featuresIn(riderS - 130, riderS + 350, this.scratch, riderL - 250, riderL + 250);
+    // (from further back than the rest: a line's first piece holds the whole line, up to the
+    // ropeway cable's 192 m, so a long line never vanishes under the rider partway down it)
+    const list = this.features.featuresIn(riderS - 220, riderS + 350, this.scratch, riderL - 250, riderL + 250);
     let n = 0;
     for (let i = 0; i < list.length; i++) {
       const f = list[i]!;
@@ -107,7 +113,7 @@ export class RailRenderer {
     // Only the nearest few lines: the ones further off drop out of the list.
     let lines = 0, kept = 0;
     for (let i = 0; i < n; i++) {
-      if (near[i]!.line && ++lines > LINES_IN_VIEW) continue;
+      if (near[i]!.line && ++lines > this.linesInView) continue;
       near[kept] = near[i]!;
       nearD[kept++] = nearD[i]!;
     }

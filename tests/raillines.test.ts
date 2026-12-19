@@ -302,7 +302,7 @@ describe('deadfall lines in the tree worlds', () => {
 
   for (const seed of [1337, 7, 20261219]) {
     const { fp, terrain, spline } = world(seed);
-    for (const zone of ['japan', 'glades']) {
+    for (const zone of ['japan', 'glades', 'gully']) {
       it(`seed ${seed}, ${zone}: two lines a section, 3 to 6 trunks, 30 to 80 m, one kink over a boulder, a gap to hop, clear of every hit and landing`, () => {
         const found = linesOf(fp, zone);
         expect(found.length).toBeGreaterThan(0);
@@ -330,7 +330,7 @@ describe('deadfall lines in the tree worlds', () => {
               }
               // Never in a hit's run-in, take-off or landing (trees just stand back from it).
               for (const o of all) {
-                if (o.line === p.line || o.kind === 'glade') continue;
+                if (o.line === p.line || o.kind === 'glade' || o.kind === 'halfpipe') continue; // (a gully's line lies along its floor)
                 const inside = p.s + p.length > o.s - 4 && p.s < o.s + o.length + 4 && Math.abs(p.lateral - o.lateral) < (o.width + p.width) / 2 + 3;
                 expect(inside, `trunk at ${p.s.toFixed(0)},${p.lateral.toFixed(0)} in a ${o.kind} at ${o.s.toFixed(0)},${o.lateral.toFixed(0)}`).toBe(false);
               }
