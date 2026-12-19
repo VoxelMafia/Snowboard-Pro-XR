@@ -293,8 +293,13 @@ function makeBinding(mats: { plate: THREE.Material; strap: THREE.Material; buckl
   boot.update(new THREE.Vector3(0, 0, 1), (t, a) => ellipse(profile(BOOT_W, t), profile(BOOT_H, t), a) * (1 + 0.04 * Math.sin(a * 2) * (t < 0.5 ? 1 : 0)));
   boot.mesh.frustumCulled = true;
   boot.geo.computeBoundingSphere();
-  const sole = new THREE.Mesh(new RoundedBoxGeometry(0.31, 0.03, 0.118, 3, 0.012), mats.sole);
-  sole.position.set(0.035, y0 + 0.032, 0);
+  // Outsole: the boot's own footprint, a little inside the baseplate, so strapped in it reads as one
+  // boot in one binding (no second plate), and out of the binding it goes with the boot.
+  const soleGeo = new THREE.ExtrudeGeometry(footShape, { depth: 0.016, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2, curveSegments: 16 });
+  soleGeo.rotateX(Math.PI / 2);
+  soleGeo.scale(0.9, 1, 0.86);
+  const sole = new THREE.Mesh(soleGeo, mats.sole);
+  sole.position.set(0.012, y0 + 0.045, 0);
   // Laces over the instep.
   for (let i = 0; i < 5; i++) {
     const lace = new THREE.Mesh(new THREE.CapsuleGeometry(0.004, 0.06, 2, 6), mats.lace);
