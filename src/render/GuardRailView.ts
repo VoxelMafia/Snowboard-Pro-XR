@@ -5,7 +5,7 @@ import { GUARD_HEIGHT } from '../progress/GuardRails';
 import { paint } from './Models';
 
 /** Guardrail stretches drawn at once (one mesh each). */
-export const GUARDS_IN_VIEW = 2;
+export const GUARDS_IN_VIEW = 4;
 const STEEL = 0x9aa3ab, STEEL_DARK = 0x5c636b, SNOW = 0xf2f5fa;
 
 interface Slot { mesh: THREE.Mesh; key: number }
@@ -36,6 +36,10 @@ export class GuardRailView {
     }
   }
 
+  /** Nearest stretch first: how far its nearer end is from the rider across the face. */
+  private readonly byNear = (a: GuardStretch, b: GuardStretch): number => this.off(a) - this.off(b);
+  private off(g: GuardStretch): number { return Math.max(0, g.l0 - this.atL, this.atL - g.l1); }
+
   private keyOf(g: GuardStretch): number { return g.road * 65536 + g.index; }
 
   update(riderS: number, riderL: number, origin: THREE.Vector3): void {
@@ -47,8 +51,9 @@ export class GuardRailView {
     this.atS = riderS;
     this.atL = riderL;
     // Only in reach of a road: the nearest stretches along it.
-    const list = this.guard.stretchesNear(riderS, riderL, 160, this.found);
-    list.sort((a, b) => Math.abs((a.l0 + a.l1) / 2 - riderL) - Math.abs((b.l0 + b.l1) / 2 - riderL));
+    // (wide: a road runs across the face, and its rails are seen from far along it)
+    const list = this.guard.stretchesNear(riderS, riderL, 320, this.found);
+    list.sort(this.byNear);
     if (list.length > GUARDS_IN_VIEW) list.length = GUARDS_IN_VIEW;
     for (const s of this.slots) if (!Number.isNaN(s.key) && !list.some((g) => this.keyOf(g) === s.key)) { s.key = NaN; s.mesh.visible = false; }
     for (const g of list) {

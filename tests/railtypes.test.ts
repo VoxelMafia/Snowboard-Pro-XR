@@ -5,7 +5,7 @@ import { linkRails, makeRail, StaticRails } from '../src/physics/Rails';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { GUARD_HEIGHT, GUARD_MIN, GuardRails } from '../src/progress/GuardRails';
 import { makeRoads } from '../src/progress/RoadWorld';
-import { GuardRailView } from '../src/render/GuardRailView';
+import { GUARDS_IN_VIEW, GuardRailView } from '../src/render/GuardRailView';
 import { RailRenderer } from '../src/render/RailRenderer';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer, SPAWN_S, type Feature, type LineLook } from '../src/terrain/FeaturePlacer';
@@ -75,6 +75,7 @@ describe('more rail lines: avalanche fences, pasture fence, ropeway cable', () =
       ['bowl', 'avyFence', 6, 3, 5, 24],
       ['bowl', 'cable', 1, 12, 12, 192],
       ['ridge', 'pasture', 1, 7, 12, 70],
+      ['cliffs', 'pasture', 1, 4, 4, 38],
     ];
     for (const [zone, look, count, pmin, pmax, span] of cases) {
       it(`seed ${seed}, ${zone}: ${look} lines are there, clear of every hit, above the snow, and ride end to end`, () => {
@@ -92,8 +93,8 @@ describe('more rail lines: avalanche fences, pasture fence, ropeway cable', () =
             expect(last.s + last.length - first.s).toBeGreaterThanOrEqual(span);
             expect(Math.floor(first.s / 260)).toBe(Math.floor((last.s + last.length - 0.01) / 260));
             for (const p of ps) for (const o of all) {
-              // (the pasture fence runs along the ridge's crest on purpose; lines never cross other lines or any hit)
-              if (o.line === p.line || o.kind === 'glade' || (look === 'pasture' && o.kind === 'spine')) continue;
+              // (the pasture fence runs along the ridge's crest and down a cliff band's deck to its lip on purpose; lines never cross other lines or any hit)
+              if (o.line === p.line || o.kind === 'glade' || (look === 'pasture' && (o.kind === 'spine' || o.kind === 'rockBand'))) continue;
               const inside = p.s + p.length > o.s - 4 && p.s < o.s + o.length + 4 && Math.abs(p.lateral - o.lateral) < (o.width + p.width) / 2 + 2;
               expect(inside, `${look} at ${p.s.toFixed(0)},${p.lateral.toFixed(0)} in a ${o.kind}${o.look ? ' ' + o.look : ''} at ${o.s.toFixed(0)},${o.lateral.toFixed(0)}`).toBe(false);
             }
@@ -218,7 +219,7 @@ describe('guardrails along the pass roads', () => {
       for (let k = 0; k < 6; k++) view.update(roads.roadS(n, at) + k * 0.001, at + k * 5, new THREE.Vector3());
       const shown = view.group.children.filter((c) => c.visible);
       expect(shown.length).toBeGreaterThan(0);
-      expect(shown.length).toBeLessThanOrEqual(2);
+      expect(shown.length).toBeLessThanOrEqual(GUARDS_IN_VIEW);
     }, 180000);
   }
 });
