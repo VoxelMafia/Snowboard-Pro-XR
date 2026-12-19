@@ -94,17 +94,20 @@ export class TrickTracker {
       const line = e.line ?? 0, piece = e.piece ?? 0;
       // The next piece of the same line (after a hop over a gap) carries the same trick on: it is not named again.
       const carriesOn = line !== 0 && line === this.line && !spun && this.railParts.length > 0 && this.railParts[this.railParts.length - 1] === name;
-      if (!carriesOn) this.railParts.push(spun ? `${turn * TrickTracker.stance > 0 ? 'FS' : 'BS'} ${quarters * 90} on ${name}` : name);
+      // Flipped on the way onto it (a hop from rail to rail): named in front of what it came down in.
+      const flips = e.flips ?? 0;
+      const flipName = flips === 0 ? '' : `${Math.abs(flips) > 1 ? (Math.abs(flips) === 2 ? 'Double ' : 'Triple ') : ''}${flips > 0 ? 'Backflip' : 'Frontflip'} `;
+      if (!carriesOn || flips !== 0) this.railParts.push(flipName + (spun ? `${turn * TrickTracker.stance > 0 ? 'FS' : 'BS'} ${quarters * 90} on ${name}` : flips !== 0 ? `to ${name}` : name));
       if (line !== this.line) {
         // Onto another line with no snow touched since the last one: a transfer.
         if (line !== 0 && this.line !== 0) this.lineTransfers++;
         this.line = line;
         this.lineClean = piece === 0;
-      } else if (line !== 0 && piece !== this.linePiece + 1) this.lineClean = false; // a piece was missed
+      } else if (line !== 0 && piece !== this.linePiece + 1 && piece !== this.linePiece) this.lineClean = false; // a piece was missed (hopped off and back onto the same one is no miss)
       this.linePiece = piece;
       this.railKind = e.kind;
       this.railOn = turn;
-      this.railPoints += POINTS.railOn + (spun ? quarters * POINTS.railSpinQuarter : 0) + (name === '50-50' ? 0 : POINTS.railAcross);
+      this.railPoints += POINTS.railOn + (spun ? quarters * POINTS.railSpinQuarter : 0) + (name === '50-50' ? 0 : POINTS.railAcross) + Math.abs(flips) * POINTS.railFlip;
     });
     bus.on('railTrick', (e) => {
       this.railParts.push(e.trick);
