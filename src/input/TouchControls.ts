@@ -63,8 +63,8 @@ export class TouchControls {
     const shake = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
     this.pad = {
       axes: new Float32Array(4), buttons, mapping: 'standard', connected: true,
-      // A phone's own buzz for the real thumps (landings, falls, rocks); the faint carve grain is left out.
-      vibrationActuator: shake ? { playEffect: (_type, p) => { if (p.strongMagnitude >= 0.2) navigator.vibrate(Math.round(12 + 40 * p.strongMagnitude)); return undefined; } } : null,
+      // A phone's own buzz: a blip for each half spin, a longer one for a warning or a fall; the fine edge grain is too faint for it.
+      vibrationActuator: shake ? { playEffect: (_type, p) => { if (p.strongMagnitude >= 0.2) navigator.vibrate(Math.round(12 + 40 * p.strongMagnitude)); else if (p.weakMagnitude >= 0.25) navigator.vibrate(8); return undefined; } } : null,
     };
     const root = this.root;
     root.className = 'touchpad';

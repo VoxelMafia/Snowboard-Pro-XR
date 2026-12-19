@@ -1,5 +1,6 @@
 import type { EventBus } from '../core/EventBus';
 import type { RiderInputState } from '../physics/Biomechanics';
+import { FEEL, SpinTicks, gripGrain, warnLevel } from './RideHaptics';
 
 /**
  * Xbox-style gamepad for flat-screen play. It writes the same RiderInputState the tracked body
@@ -39,7 +40,7 @@ export interface PadLike {
 interface Vec3Like { x: number; y: number; z: number }
 /** What the pad needs to see of the board (SnowboardPhysics fits). */
 export interface PadRide {
-  readonly state: { grounded: boolean; holding: boolean; crashed: boolean; switchStance: boolean; airTime: number; rail?: unknown; forward: Vec3Like; velocity: Vec3Like };
+  readonly state: { grounded: boolean; holding: boolean; crashed: boolean; switchStance: boolean; airTime: number; spinAngle?: number; rail?: unknown; forward: Vec3Like; velocity: Vec3Like };
   readonly speed: number;
   readonly lastSlip: number;
   readonly wobble: number;
@@ -353,7 +354,8 @@ export class GamepadRider {
 
 /**
  * The pad beyond steering: menu buttons and rumble. One per page; call frame() every rendered frame.
- * Rumble is sparse on purpose: silent riding straight, a faint grain deep in a carve, short soft thumps for landings and falls.
+ * Rumble is sparse on purpose (see RideHaptics): the edge gripping, a tick each half spin, a deep warning, one hit for a fall.
+ * Nothing on a landing.
  */
 export class GamepadPlay {
   /** 0 = no rumble, 1 = default. */
@@ -381,25 +383,29 @@ export class GamepadPlay {
   private pulseStrong = 0;
   private pulseLeft = 0;
   private acc = 0;
+  private readonly spins = new SpinTicks();
   /** Last continuous output (tests, diagnostics). */
   weak = 0;
   strong = 0;
+  /** Spin ticks played so far (tests, diagnostics). */
+  ticks = 0;
 
   constructor(private readonly rider: GamepadRider, bus: EventBus, private readonly ride: PadRide) {
     rider.ride = ride;
-    bus.on('land', (e) => { if (e.impactSpeed > 2.5) this.pulse(0.1 + e.impactSpeed / 30, 0.12 + e.impactSpeed / 22, 0.08 + e.impactSpeed * 0.006); });
-    bus.on('takeoff', (e) => { if (e.popped) this.pulse(0.15, 0, 0.04); });
-    bus.on('edgeSave', (e) => this.pulse(0.2, 0.15 * e.peak, 0.08));
-    bus.on('stumble', (e) => this.pulse(0.25, 0.2 + 0.25 * e.strength, 0.12));
-    bus.on('rockTouch', (e) => this.pulse(0.2 + 0.3 * e.strength, 0.15 + 0.45 * e.strength, 0.08));
-    bus.on('bail', () => this.pulse(0.4, 0.6, 0.25));
+    bus.on('rockTouch', (e) => this.warn(e.strength, 0.15));
+    bus.on('bail', () => this.pulse(FEEL.hitWeak, FEEL.hitStrong, FEEL.hitTime));
   }
 
-  /** One-shot thump layered over the carve rumble. */
+  /** One-shot thump layered over the grain: the fall. */
   pulse(weak: number, strong: number, seconds: number): void {
     this.pulseWeak = Math.max(this.pulseLeft > 0 ? this.pulseWeak : 0, Math.min(1, weak));
     this.pulseStrong = Math.max(this.pulseLeft > 0 ? this.pulseStrong : 0, Math.min(1, strong));
     this.pulseLeft = Math.max(this.pulseLeft, seconds);
+  }
+
+  /** Danger close by (running snow, rock): a deep, soft rumble on the heavy motor alone. strength 0..1. */
+  warn(strength: number, seconds: number): void {
+    this.pulse(0, warnLevel(strength), seconds);
   }
 
   /** True once: Y was pressed since the last call. */
@@ -445,28 +451,33 @@ export class GamepadPlay {
     const r = this.ride, s = r.state;
     let weak = 0, strong = 0;
     if (this.rider.engaged && this.gain > 0) {
-      if (s.grounded && !s.holding && !s.crashed) {
-        // Quiet by default: nothing riding straight, a faint grain only deep in a fast carve, a soft buzz in a real skid.
-        const moving = clamp((r.speed - 6) / 14, 0, 1);
-        const lean = clamp((Math.abs(this.rider.edgeNow) - 0.55) / 0.45, 0, 1);
-        const skid = clamp((r.lastSlip - 18 * DEG) / (25 * DEG), 0, 1) * clamp((r.speed - 3) / 6, 0, 1);
-        weak = 0.1 * moving * lean + 0.12 * skid;
-        strong = 0.08 * skid;
-      }
+      // Quiet by default: nothing riding straight, a fine grain that grows with the edge and the speed.
+      if (s.grounded && !s.holding && !s.crashed) weak = FEEL.grainPad * gripGrain(this.rider.edgeNow, r.speed, r.lastSlip);
       if (this.pulseLeft > 0) { weak = Math.max(weak, this.pulseWeak); strong = Math.max(strong, this.pulseStrong); }
     }
     this.pulseLeft = Math.max(0, this.pulseLeft - dt);
+    const tick = this.spins.step(!s.grounded && !s.crashed && !s.rail, s.spinAngle ?? 0) && this.rider.engaged && this.gain > 0;
     // Anything too faint to feel is truly off: riding straight is silent.
     this.weak = weak * this.gain < 0.02 ? 0 : Math.min(1, weak * this.gain);
     this.strong = strong * this.gain < 0.02 ? 0 : Math.min(1, strong * this.gain);
     // Overlapping effects make one even rumble; restarting them too often is itself felt as a stutter.
     this.acc -= dt;
-    if (this.acc > 0) return;
-    this.acc = 0.1;
-    if (this.weak === 0 && this.strong === 0) return;
+    if (tick) this.ticks++;
+    else if (this.acc > 0) return;
+    // A tick is its own short effect on the light motor; the even rumble picks up again right after it.
+    this.acc = tick ? FEEL.tickMs / 1000 : 0.1;
+    if (!tick && this.weak === 0 && this.strong === 0) return;
     try {
-      const fx = pad.vibrationActuator?.playEffect?.('dual-rumble', { startDelay: 0, duration: 220, weakMagnitude: this.weak, strongMagnitude: this.strong });
+      const fx = pad.vibrationActuator?.playEffect?.('dual-rumble', tick ? this.tickFx(Math.max(this.weak, Math.min(1, FEEL.tick * this.gain)), this.strong) : this.evenFx(this.weak, this.strong));
       if (fx && typeof (fx as Promise<unknown>).catch === 'function') (fx as Promise<unknown>).catch(() => {});
     } catch { /* no actuator on this pad or browser */ }
   }
+
+  // Reused effect records: nothing is allocated while riding.
+  private readonly even = { startDelay: 0, duration: 220, weakMagnitude: 0, strongMagnitude: 0 };
+  private readonly short = { startDelay: 0, duration: FEEL.tickMs, weakMagnitude: 0, strongMagnitude: 0 };
+  private evenFx(weak: number, strong: number): PadEffect { this.even.weakMagnitude = weak; this.even.strongMagnitude = strong; return this.even; }
+  private tickFx(weak: number, strong: number): PadEffect { this.short.weakMagnitude = weak; this.short.strongMagnitude = strong; return this.short; }
 }
+
+type PadEffect = { startDelay?: number; duration: number; weakMagnitude: number; strongMagnitude: number };

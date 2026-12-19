@@ -400,7 +400,7 @@ describe('xbox pad', () => {
     expect(r.physics.speed).toBeGreaterThan(2);
   });
 
-  it('rumbles with the carve and thumps on a landing, and stays silent when turned off', () => {
+  it('rumbles with the carve, never on a landing, hits on a fall, and stays silent when turned off', () => {
     const r = rig();
     const play = new GamepadPlay(r.ctl.pad, r.bus, r.physics);
     const g = globalThis as unknown as { navigator?: unknown };
@@ -411,15 +411,26 @@ describe('xbox pad', () => {
       r.axes[0] = 1;
       r.step(1, () => play.frame(DT));
       expect(play.weak).toBeGreaterThan(0.02);
-      expect(play.weak).toBeLessThan(0.15);
-      expect(play.strong).toBeLessThan(0.1);
+      expect(play.weak).toBeLessThan(0.17);
+      expect(play.strong).toBe(0);
       expect(r.fx.length).toBeGreaterThan(3);
       r.axes[0] = 0;
       r.press(PAD.RT, 1); r.step(0.5, () => play.frame(DT)); r.press(PAD.RT, 0);
       let peak = 0;
       r.step(2, () => { play.frame(DT); peak = Math.max(peak, play.strong); });
-      expect(peak).toBeGreaterThan(0.1);
-      expect(peak).toBeLessThan(0.6);
+      expect(r.physics.state.crashed).toBe(false);
+      expect(peak).toBe(0); // a clean landing is not felt
+      // A warning is deep and soft, a fall is the one hard hit.
+      play.warn(1, 0.1); play.frame(DT);
+      expect(play.strong).toBeGreaterThan(0.2);
+      expect(play.strong).toBeLessThan(0.45);
+      expect(play.weak).toBeLessThan(0.17);
+      r.step(0.3, () => play.frame(DT));
+      r.bus.emit('bail', { reason: 'crash', time: 0 } as never);
+      play.frame(DT);
+      expect(play.strong).toBeGreaterThan(0.8);
+      r.step(0.4, () => play.frame(DT));
+      expect(play.strong).toBe(0);
       // Any button counts once per press, Menu never.
       for (const b of [PAD.X, PAD.B, PAD.LB, PAD.RT]) {
         r.press(b, 1); play.frame(DT);
@@ -443,6 +454,18 @@ describe('xbox pad', () => {
       r.press(PAD.VIEW, 0); r.press(PAD.MENU); play.frame(DT);
       expect(play.restart).toBe(true);
       r.press(PAD.MENU, 0);
+      // A tiny tick on the light motor as each half turn of a spin completes.
+      const st = r.physics.state, before = r.fx.length;
+      st.grounded = false; st.spinAngle = 1; play.frame(DT);
+      expect(play.ticks).toBe(0);
+      st.spinAngle = 3.2; play.frame(DT);
+      expect(play.ticks).toBe(1);
+      expect(r.fx.length).toBe(before + 1);
+      expect(r.fx[before]!.weak).toBeCloseTo(0.3, 2);
+      expect(r.fx[before]!.strong).toBe(0);
+      st.spinAngle = 5; play.frame(DT); st.spinAngle = 6.3; play.frame(DT);
+      expect(play.ticks).toBe(2);
+      st.grounded = true; st.spinAngle = 0;
       play.gain = 0; r.fx.length = 0; r.axes[0] = 1;
       r.step(1, () => play.frame(DT));
       expect(r.fx.length).toBe(0);

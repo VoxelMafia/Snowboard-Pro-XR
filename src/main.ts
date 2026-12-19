@@ -49,7 +49,7 @@ import { FirstPersonRig } from './render/FirstPersonRig';
 import { ChaseCamera } from './render/ChaseCamera';
 import { createRiderTrack, poseFromInput, RiderModel, type RiderPose } from './render/RiderModel';
 import { easeLean } from './render/RidingLean';
-import { hapticPulse, trackToBoard } from './vr/AvatarTracking';
+import { trackToBoard } from './vr/AvatarTracking';
 import { RailRenderer } from './render/RailRenderer';
 import { TerrainRenderer } from './render/TerrainRenderer';
 import { TrickTracker } from './training/TrickTracker';
@@ -625,8 +625,10 @@ bus.on('land', (e) => {
   riderModel.land(e.impactSpeed);
   pendingLand = Math.max(pendingLand, 1 + e.impactSpeed);
   living?.reactions?.land(riderS, riderL, e.impactSpeed, physics.state.velocity.x, physics.state.velocity.z);
-  if (xr.active) hapticPulse(renderer.xr.getSession(), Math.min(1, e.impactSpeed / 8), 60 + e.impactSpeed * 15);
 });
+// The headset controllers feel what the pad feels (RideHaptics): no landing thump, one hit for a real fall.
+bus.on('bail', () => { if (xr.active) xr.haptics.hit(renderer.xr.getSession()); });
+bus.on('rockTouch', (e) => { if (xr.active) xr.haptics.warn(renderer.xr.getSession(), e.strength, 0.15); });
 // Xbox pad on the flat screen: menu buttons and rumble (?rumble=0 turns the rumble off).
 const padPlay = new GamepadPlay(desktop.pad, bus, physics);
 padPlay.gain = Number(params.get('rumble') ?? settings.now.rumble);
@@ -952,7 +954,7 @@ function renderFrame(alpha: number): void {
     // Boardslide travel along the toe axis (toe = forward x up): + = toe side leading.
     riderPose.railDir = s.rail ? Math.sign(s.velocity.z * s.forward.x - s.velocity.x * s.forward.z) : 0;
     riderModel.update(dt, riderPose);
-    if (xr.active && physics.wobble > 0.3) hapticPulse(renderer.xr.getSession(), physics.wobble * 0.4, 30);
+    if (xr.active) xr.haptics.air(renderer.xr.getSession(), !s.grounded && !s.crashed && !s.rail, s.spinAngle);
   }
   if (third && !xr.active) {
     chase.flat = xr.active; // a headset keeps its horizon level and its height steady
@@ -1111,6 +1113,7 @@ function renderFrame(alpha: number): void {
   if (runOver && (autopilotMode || virtualDriverMode) && now - runOverAt > 1500) flow.restart();
   updateSummit(dt);
   updateSlide(dt);
+  watchRocks(dt);
   updateRescue(dt);
   xr.holdResult = carSave.card.visible;
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
@@ -1303,7 +1306,6 @@ function touchFriends(dt: number): void {
     evBump.strength = Math.min(1, hit / 8);
     evBump.time = s.time;
     bus.emit('stumble', evBump);
-    if (xr.active) hapticPulse(renderer.xr.getSession(), 0.3 + evBump.strength * 0.5, 80);
   }
 }
 
@@ -1508,10 +1510,21 @@ function avyDebrief(): string {
   return [summit.debriefText(), d ? `${d.text} Lesson: ${d.concept}.` : '', rescue.debrief()].filter(Boolean).join('\n');
 }
 
-/** Rumble on the pad and pulse the headset controllers together. */
+/** Danger close by: the same deep, soft rumble on the pad and on the headset controllers. */
 function avyBuzz(strength: number, seconds: number): void {
-  if (xr.active) hapticPulse(renderer.xr.getSession(), strength, seconds * 1000);
-  else padPlay.pulse(strength * 0.7, strength, seconds);
+  if (xr.active) xr.haptics.warn(renderer.xr.getSession(), strength, seconds);
+  else padPlay.warn(strength, seconds);
+}
+
+/** Rocks in the line ahead are felt before they are hit: looked for a few times a second, half a second down the line. */
+let rockWatch = 0;
+function watchRocks(dt: number): void {
+  if ((rockWatch -= dt) > 0) return;
+  rockWatch = 0.12;
+  const s = physics.state;
+  if (!s.grounded || s.holding || s.crashed || physics.speed < 5 || flow.state !== 'run') return;
+  const x = s.position.x + s.velocity.x * 0.5, z = s.position.z + s.velocity.z * 0.5;
+  if (features.obstacleAt(x + origin.x, z + origin.z, 2.5, s.position.y + s.velocity.y * 0.5 + origin.y) === 'rock') avyBuzz(0.3, 0.15);
 }
 
 function updateSlide(dt: number): void {

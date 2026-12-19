@@ -369,10 +369,29 @@ describe('edge haptics', () => {
     expect(run(1, 0.5, 0).pulses.length).toBe(0); // standing
   });
 
-  it('ticks sharply when the board starts to slip', () => {
-    const r = run(0.5, 12, 22 * DEG);
-    expect(r.h.slipping).toBe(true);
-    expect(Math.max(...r.pulses)).toBeGreaterThan(0.7);
-    expect(run(0.5, 12, 6 * DEG).h.slipping).toBe(false);
+  it('stays subtle, and the grain goes away as the board slips', () => {
+    expect(Math.max(...run(1, 30, 0).pulses)).toBeLessThanOrEqual(0.3);
+    expect(run(0.8, 12, 20 * DEG).h.strength).toBeLessThan(run(0.8, 12, 6 * DEG).h.strength * 0.6);
+    expect(run(0.8, 12, 30 * DEG).pulses.length).toBe(0);
+  });
+
+  it('ticks once for each half turn of a spin, and hits once for a fall', () => {
+    const { s, pulses } = session();
+    const h = new EdgeHaptics();
+    h.air(s, false, 0);
+    for (let a = 0; a <= 3 * Math.PI + 0.1; a += 0.05) h.air(s, true, -a); // a 540 the other way round
+    expect(h.ticks).toBe(3);
+    expect(pulses.length).toBe(3);
+    expect(Math.max(...pulses)).toBeLessThan(0.35);
+    h.air(s, false, 0);
+    h.air(s, true, 2); // short of a half turn
+    expect(h.ticks).toBe(3);
+    h.warn(s, 1, 0.2);
+    expect(pulses[3]!).toBeLessThan(0.45);
+    h.hit(s);
+    expect(pulses[4]!).toBeGreaterThan(0.8);
+    h.update(1 / 90, s, 0, 10, 0, true, 0); // switched off
+    h.hit(s); h.warn(s, 1, 0.2); h.air(s, false, 0); h.air(s, true, 4);
+    expect(pulses.length).toBe(5);
   });
 });
