@@ -24,10 +24,10 @@ from mathutils import Vector, Matrix
 fbx, blend, out = sys.argv[sys.argv.index('--') + 1:][:3]
 TARGET_TRIS = int(dict(a.split('=') for a in sys.argv if a.startswith('TRIS=')).get('TRIS', 20000))
 REST = dict(a.split('=') for a in sys.argv if a.startswith('REST=')).get('REST', 'A')
-HEM_Z = 0.62        # jacket hem: just above the knee (knee joint at 0.54)
+HEM_Z = 0.8         # jacket hem: mid-thigh
 STRETCH_TOP = 1.22  # the jacket body is stretched below this height
 HIP_Z = 0.95
-FLARE = 0.16
+FLARE = 0.08
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.fbx(filepath=fbx)
@@ -196,7 +196,7 @@ for v in pants.data.vertices:
     side = 1 if x >= 0 else -1
     xc = side * abs(B['calf_r'][0].x)
     yc = interp([(0.1, B['calf_r'][1].y), (0.54, B['calf_r'][0].y), (0.95, B['thigh_r'][0].y)], z)
-    R = interp([(0.08, 0.112), (0.3, 0.118), (0.54, 0.12), (0.85, 0.13)], z)
+    R = interp([(0.08, 0.1), (0.3, 0.104), (0.54, 0.108), (0.85, 0.12)], z)
     r = math.hypot(x - xc, y - yc)
     t = max(r, R + 0.25 * (r - R)) if r < R else r + 0.012
     k_ = 1 + (t / max(r, 0.01) - 1) * w
