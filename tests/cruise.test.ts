@@ -24,8 +24,9 @@ describe('cruising', () => {
 
   it('still flies off a jump it is ridden over', () => {
     const jumps = new FeaturePlacer(1337).featuresIn(300, 3000, [], -300, 300)
-      // (backcountry kickers are ridden from the top of their run-in in tests/kickers.test.ts)
-      .filter((f) => (f.kind === 'tabletop' || f.kind === 'stepDown' || f.kind === 'hip') && f.runIn === undefined).slice(0, 10);
+      // (backcountry kickers are ridden from the top of their run-in in tests/kickers.test.ts, the wild
+      // layer's tables and hips on the mountain as the game lays it in tests/wild.test.ts)
+      .filter((f) => (f.kind === 'tabletop' || f.kind === 'stepDown' || f.kind === 'hip') && f.runIn === undefined && !f.wild).slice(0, 10);
     expect(jumps.length).toBeGreaterThan(5);
     const flat = jumps.filter((f) => {
       const airLog: string[] = [];

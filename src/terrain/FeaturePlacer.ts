@@ -6,6 +6,7 @@ import { designKickers, designMonster, kickerProfile, M_EDGE, M_LAND, M_WEDGE, m
 import { baseOffsetOf, type ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
+import { designWild, TRAIL_CLEAR, TRAIL_LINING, TRAIL_LINING_P, trailAt, type Trail } from './WildLines';
 
 export type ParkKind = 'roller' | 'whoops' | 'bank' | 'sideHit' | 'tabletop' | 'stepDown' | 'box' | 'rail'
   | 'berm' | 'stepUp' | 'hip' | 'quarter' | 'halfpipe' | 'catTrack';
@@ -91,6 +92,10 @@ export interface Feature {
   sculpt?: Float32Array;
   /** A backcountry kicker at the head of a freeride line: the line's own hits follow below it (FreerideDesigner). */
   head?: boolean;
+  /** Laid by the wild layer (WildLines): the Natural Selection hits, jibs and trails on the ground left between the lines. */
+  wild?: boolean;
+  /** A glade that is a winding tree trail: its cut stays clear, close timber lines it (WildLines). */
+  trail?: Trail;
 }
 
 export type LineLook = 'trunk' | 'avyFence' | 'pasture' | 'cable' | 'tubeOrange' | 'tubePurple';
@@ -1026,6 +1031,21 @@ export class FeaturePlacer implements RailProvider {
         return true;
       }, (f) => laid.push(f));
       this.railsBelowKickers(k, b, laid);
+      // The wild layer last (a Natural Selection face): hits, jibs and a tree trail on whatever
+      // ground is still open. Nothing laid before it moves.
+      designWild(this, k, b, laid, (f) => {
+        for (const g of laid) {
+          if (g.kind === 'glade') continue;
+          if (this.overlaps(f, g, 4) || this.shapes(g, f) || this.shapes(f, g)) return false;
+          if (g.sculpt && Math.abs(g.lateral - f.lateral) < f.width / 2 + M_LAND + M_EDGE + 8 && g.s < f.s + f.length && f.s < g.s + g.length) return false;
+          if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < (g.width + f.width) / 2 + 8 && g.s < f.s + f.length + 10 && f.s < g.s + g.length + 10) return false;
+          // (never in the flight or run-out of a drop above it)
+          if ((g.kind === 'cliff' || g.kind === 'rockBand' || g.kind === 'crevasse') && f.s >= g.s && f.s < g.s + g.length + 25 && Math.abs(g.lateral - f.lateral) < (g.width + f.width) / 2 + 6) return false;
+          // (nor up against a rail line: its riders hop off to either side)
+          if (g.line !== undefined && Math.abs(g.lateral - f.lateral) < (g.width + f.width) / 2 + 6 && g.s < f.s + f.length + 6 && f.s < g.s + g.length + 6) return false;
+        }
+        return true;
+      }, (f) => laid.push(f));
     }
     if (this.keepOut) {
       const all = list;
@@ -2086,13 +2106,22 @@ export class FeaturePlacer implements RailProvider {
           const open = this.isFreeride(b);
           if (open) p *= treeless ? 0 : 0.5; // (bowls, couloirs, ridge crests and spine walls stand above the trees)
           let oldGrowth = false;
+          let cut = false;
           for (const g of glades) {
+            if (!treeless && g.trail && ts > g.s && ts < g.s + g.length) {
+              // A tree trail: its cut stays clear, close timber stands right at its edges.
+              const d = Math.abs(tl - trailAt(g.trail, ts - g.s));
+              if (d < TRAIL_CLEAR) cut = true;
+              else if (d < TRAIL_LINING) p = Math.max(p, TRAIL_LINING_P);
+              continue;
+            }
             if (!treeless && ts > g.s && ts < g.s + g.length && Math.abs(tl - g.lateral) < g.width / 2) {
               p = open ? 0.22 + 0.1 * d : 0.45 + 0.3 * d;
               // The pillow world's timber is old growth: close-set, tall firs (pillows stack between them).
               if (tz === 'pillows') { p = 0.55; oldGrowth = true; }
             }
           }
+          if (cut) continue;
           // Out in the open between the pillow lines, young firs poke a metre or two out of the snow.
           const sapling = rnd(3) > p;
           if (sapling && !(tz === 'pillows' && rnd(6) < 0.06)) continue;
