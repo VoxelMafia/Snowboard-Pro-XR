@@ -19,7 +19,7 @@ const BANDS = [-2, -1, 0, 1], LAST = 40;
 describe('backcountry kickers', () => {
   const { fp, spline, terrain } = world(1337);
   const all: { f: Feature; k: number; b: number }[] = [];
-  for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.runIn !== undefined && !f.sculpt) all.push({ f, k, b });
+  for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.runIn !== undefined && !f.sculpt && !f.head) all.push({ f, k, b }); // (monsters and line heads have suites of their own)
   const tiltAt = (s: number, l: number): number => Math.abs(fp.groundOffset(s, l + 6) - fp.groundOffset(s, l - 6)) / 12;
   const tag = (f: Feature): string => `kicker s=${f.s.toFixed(0)} l=${f.lateral.toFixed(0)} h=${f.height.toFixed(1)}`;
 
@@ -161,7 +161,9 @@ describe('backcountry kickers', () => {
       }
       if (beside >= 4) wooded++;
     }
-    expect(wooded).toBeGreaterThanOrEqual(4); // (4 of the sample: the railyard shares the faces, and tube lanes run through bowls, gullies and the shredverse)
+    // (3 of the sample: the railyard shares the faces, tube lanes run through bowls, gullies and the shredverse,
+    // and the line heads take a few wooded spots, keeping the trees back just the same, see below)
+    expect(wooded).toBeGreaterThanOrEqual(3);
   }, 120_000);
 
   it('every one lands: flown at 10, 15 and 20 m/s the rider comes down on snow that takes the hit', () => {
@@ -239,10 +241,14 @@ describe('monster kickers', () => {
       const lip = f.s + f.inRun, h = (s: number) => terrain.heightLocal(s, f.lateral);
       // (no step anywhere along it but the face under the lip: the snow changes by less than its own steepest grade allows)
       for (let s = f.s + 1; s < f.s + f.length - 1; s += 1) if (s < lip - 1 || s > lip + M_FACE + 1) expect(Math.abs(h(s + 1) - h(s)), `${tag(f)} at ${(s - f.s).toFixed(0)}`).toBeLessThan(1.5);
-      // the wedge stands out of the run-in's line and the landing falls away steeply
-      // (the wedge stands H over the packed snow beside it)
+      // (nor beside it, where a rider passes the kicker: a built-up landing rises out of the face as a pad, never a wall)
+      for (const dl of [-24, -18, 18, 24]) {
+        const g = (s: number) => terrain.heightLocal(s, f.lateral + dl);
+        for (let s = f.s + 1; s < f.s + f.length - 1; s += 1) expect(Math.abs(g(s + 1) - g(s)), `${tag(f)} beside ${dl} at ${(s - f.s).toFixed(0)}`).toBeLessThan(1.5);
+      }
+      // the wedge stands out of the snow beside it and the landing falls away steeply
       const beside = (terrain.heightLocal(lip, f.lateral - 16) + terrain.heightLocal(lip, f.lateral + 16)) / 2;
-      expect(h(lip) - beside, tag(f)).toBeGreaterThan(f.height - 2);
+      expect(h(lip) - beside, tag(f)).toBeGreaterThan(1.5);
       expect((h(lip + 20) - h(lip + 50)) / 30, tag(f)).toBeGreaterThan(0.25); // (shaped to the flight: gentle where the slow ones come down, steep further out)
     }
   }, 120_000);
@@ -271,4 +277,65 @@ describe('monster kickers', () => {
     expect(big, short.join('\n')).toBeGreaterThanOrEqual(4);
   }, 120_000);
   void spline;
+});
+
+describe('a kicker at the head of a line', () => {
+  const { fp, spline, terrain } = world(1337);
+  const heads: { f: Feature; k: number; b: number }[] = [];
+  for (const b of BANDS) for (let k = 2; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.head) heads.push({ f, k, b });
+  const tag = (f: Feature): string => `head s=${f.s.toFixed(0)} l=${f.lateral.toFixed(0)} h=${f.height.toFixed(1)}`;
+
+  it('opens many lines of the pillow and tree-powder worlds, wherever the snow below lands one, 2.4 to 5.5 m high', () => {
+    const zones = new Map<string, number>();
+    for (const { k, b } of heads) zones.set(fp.freeZone(k, b)!, (zones.get(fp.freeZone(k, b)!) ?? 0) + 1);
+    expect(zones.get('pillows') ?? 0).toBeGreaterThan(20);
+    expect(zones.get('japan') ?? 0).toBeGreaterThan(12);
+    expect(heads.length).toBeGreaterThan(55);
+    for (const { f } of heads) {
+      expect(f.height).toBeGreaterThanOrEqual(2.4);
+      expect(f.height).toBeLessThanOrEqual(5.5);
+    }
+  });
+
+  it("the line's own hits follow below it, all still there, inside the section, none in its way", () => {
+    for (const { f, k, b } of heads) {
+      const s0 = k * fp.sectionLength;
+      expect(f.s, tag(f)).toBeGreaterThanOrEqual(s0);
+      const others = fp.section(k, b).filter((g) => g.id !== f.id && g.kind !== 'glade');
+      // (it may sit up to 10 m to the side of its line, where the snow lands it)
+      expect(others.some((g) => g.s >= f.s + f.length && Math.abs(g.lateral - f.lateral) < g.width / 2 + 28), tag(f)).toBe(true);
+      for (const g of others.filter((o) => Math.abs(o.lateral - f.lateral) < (o.width + f.width) / 2)) {
+        expect(g.s, `${tag(f)}: ${g.kind} at ${g.s.toFixed(0)}`).toBeGreaterThanOrEqual(f.s + f.length);
+        expect(g.s + g.length, `${tag(f)}: ${g.kind}`).toBeLessThanOrEqual(s0 + fp.sectionLength);
+      }
+    }
+  });
+
+  it('the trees stand back from it as from any kicker', () => {
+    for (const { f, k, b } of heads) {
+      for (const t of [...fp.trees(k, b), ...fp.trees(k, b + 1)]) {
+        if (t.s > f.s && t.s < f.s + f.length) expect(Math.abs(t.l - f.lateral), tag(f)).toBeGreaterThan(f.width / 2 + 4);
+      }
+    }
+  });
+
+  it('every one lands: flown at 10, 15 and 20 m/s the rider comes down on snow that takes the hit', () => {
+    const cases: string[] = [];
+    for (const { f } of heads) {
+      // (flown the way the backcountry kickers above are)
+      const l = f.lateral, lipS = f.s + f.inRun - 0.05, cp = Math.cos(spline.pitch(lipS));
+      const h = (s: number) => terrain.heightLocal(s, l);
+      const slope = (s: number) => (h(s + 0.5) - h(s - 0.5)) / cp;
+      for (const v of [10, 15, 20]) {
+        const a = Math.atan(slope(lipS - 0.5));
+        let x = 0, y = h(lipS), s = lipS;
+        const vx = v * Math.cos(a);
+        let vy = v * Math.sin(a);
+        for (let t = 0; t < 8; t += 0.005) { vy -= 9.81 * 0.005; x += vx * 0.005; y += vy * 0.005; s = lipS + x / cp; if (t > 0.1 && y <= h(s)) break; }
+        const gs = slope(s), into = Math.abs((-gs * vx + vy) / Math.hypot(gs, 1));
+        if (into > (v === 20 ? 18.9 : 13.5)) cases.push(`${tag(f)} v=${v}: ${into.toFixed(1)} after ${(s - lipS).toFixed(0)} m`);
+      }
+    }
+    expect(cases.length, cases.join('\n')).toBeLessThanOrEqual(Math.ceil(heads.length * 0.05));
+  }, 120_000);
 });

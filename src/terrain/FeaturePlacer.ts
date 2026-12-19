@@ -89,6 +89,8 @@ export interface Feature {
    * surface itself along its middle, absolute height every metre from `s` (BackcountryKickers).
    */
   sculpt?: Float32Array;
+  /** A backcountry kicker at the head of a freeride line: the line's own hits follow below it (FreerideDesigner). */
+  head?: boolean;
 }
 
 export type LineLook = 'trunk' | 'avyFence' | 'pasture' | 'cable' | 'tubeOrange' | 'tubePurple';

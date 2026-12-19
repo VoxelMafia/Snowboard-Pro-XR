@@ -1,3 +1,4 @@
+import { designLineKicker } from './BackcountryKickers';
 import type { Feature, FeatureKind, FeaturePlacer, LineLook } from './FeaturePlacer';
 
 /**
@@ -622,5 +623,69 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       break;
     }
   }
+  if (HEADED.has(zone) && !fp.resortMode) for (let line = 0; line < 4; line++) headLine(fp, k, b, lat(line), line, out);
   return out;
+}
+
+/** The worlds whose lines open with a big kicker (the others are built round a landform or a park of their own). */
+const HEADED: ReadonlySet<FreeZone> = new Set<FreeZone>(['course', 'pillows', 'japan', 'glades', 'glacier', 'ridge', 'gully', 'cliffs']);
+/** Where a line's head kicker starts its run-in, and where the line has to end, metres into the section; the gap left between two hits. */
+const HEAD_TOP = 4, LINE_END = 248, HEAD_GAP = 2, HEAD_SEEK = 60;
+
+/**
+ * Opens the line down lateral l with a big kicker, the way a film crew's line map starts every
+ * line: the line's own hits (and a fallen trunk or a fence lying beside it, whole) move down only
+ * as far as they must to make room, in their order, and none leaves the section; nothing is taken
+ * away. Where even a small kicker leaves no room, or a hit of another line stands in the way, the
+ * line stays as it was.
+ */
+function headLine(fp: FeaturePlacer, k: number, b: number, l: number, line: number, out: Feature[]): void {
+  const s0 = k * fp.sectionLength;
+  const near = (f: Feature): boolean => f.kind !== 'glade' && Math.abs(f.lateral - l) < f.width / 2 + 18;
+  // (a rail line moves as one: every piece of it, if any piece lies on this line)
+  const lines = new Set<number>();
+  for (const f of out) if (near(f) && f.line !== undefined) lines.add(f.line);
+  const mine = out.filter((f) => (f.line !== undefined ? lines.has(f.line) : near(f)));
+  // (too wide to move with one line: a tarn, a band across the face)
+  if (mine.some((f) => f.width > 30)) return;
+  const blocks = new Map<number, Feature[]>();
+  for (const f of mine) {
+    const key = f.line ?? f.id, g = blocks.get(key);
+    if (g) g.push(f); else blocks.set(key, [f]);
+  }
+  // (a drop's flat run-out below its landing is where the next hit's approach may begin: a line packed tight runs drop into hit)
+  const tail = (f: Feature): number => (f.kind === 'cliff' ? f.deck : 0);
+  const order = [...blocks.values()].map((ps) => {
+    const last = ps.reduce((a, f) => (f.s + f.length > a.s + a.length ? f : a));
+    return { ps, s: Math.min(...ps.map((f) => f.s)), e: last.s + last.length, t: tail(last) };
+  }).sort((a, c) => a.s - c.s);
+  const used = order.reduce((n, o) => n + o.e - o.s - o.t + HEAD_GAP, 0);
+  // (the first spot from the top where the snow below lands it: a knoll the line rolls over)
+  let kick: Feature | null = null;
+  // (or a step to the side of the line, where the fall line rolls over better)
+  for (let top = HEAD_TOP; !kick && top <= HEAD_TOP + HEAD_SEEK; top += 10) {
+    const room = LINE_END - top - HEAD_GAP - used;
+    if (room < 40) break;
+    for (const dl of [0, 6, -6]) if (!kick) kick = designLineKicker(fp, k, b, top, l + dl, room);
+  }
+  if (!kick) return;
+  // Pack: each hit where it was, or just below the one above it.
+  const shift = new Map<Feature[], number>();
+  let cursor = kick.s + kick.length + HEAD_GAP;
+  for (const o of order) {
+    const d = Math.max(0, cursor - o.s);
+    shift.set(o.ps, d);
+    cursor = o.e + d - o.t + HEAD_GAP;
+  }
+  const last = order.at(-1);
+  if (last && last.e + shift.get(last.ps)! > s0 + LINE_END) return;
+  // Nothing of another line may stand where the kicker or a moved hit now lies.
+  const moved = new Set(mine);
+  const clash = (a: { s: number; length: number; lateral: number; width: number }, by: number): boolean => out.some((g) => !moved.has(g) && g.kind !== 'glade'
+    && Math.abs(g.lateral - a.lateral) < (g.width + a.width) / 2 + 3 && g.s < a.s + by + a.length + 3 && a.s + by < g.s + g.length + 3);
+  if (clash(kick, 0)) return;
+  for (const [ps, d] of shift) if (d > 0 && ps.some((f) => clash(f, d))) return;
+  for (const [ps, d] of shift) for (const f of ps) f.s += d;
+  kick.id = 2 ** 42 + (k * 8 + line) * 65536 + (b + 32768);
+  out.push(kick);
 }
