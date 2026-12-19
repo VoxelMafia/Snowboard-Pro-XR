@@ -231,6 +231,7 @@ let pendingLand = 0;
 /** A slash throws one face shot, and the next only after the board has run straight again. */
 let slashReady = true;
 /** Smoothed nose-up pitch of the board planing in powder, rad. */
+let sprayHeld = false;
 let plane = 0;
 /** How far the drawn board is raised from its buried physics position to the snow surface, and how deep it is then drawn (eased), m. */
 let lifted = 0, drawnDepth = 0;
@@ -998,12 +999,12 @@ function renderFrame(alpha: number): void {
       spray.land(renderPos, 2 + physics.crash.speed * 0.5, POWDER[gs.surface] ?? 0);
       trailMap.crater(renderPos.x, renderPos.z, 0.8, 0.9);
     }
-  } else if (s.grounded && !runOver) {
+  } else if (s.grounded && !runOver && !s.holding) {
     const speed = s.velocity.length();
     const edge = Math.abs(s.edgeAngle);
     const skid = Math.abs(Math.sin(physics.lastSlip));
     // (A slash in deep snow throws its wall of snow whatever the speed.)
-    const strength = Math.max(Math.min(1, Math.max(Math.max(0, edge - 0.14) * 1.6, skid * 1.15)) * Math.min(1, speed / 11), physics.slash);
+    const strength = Math.max(Math.min(1, Math.max(Math.max(0, edge - 0.14) * 1.6, skid * 1.15)) * Math.min(1, speed / 11), speed > 1 ? physics.slash : 0);
     if (strength > 0.02) {
       const spraySign = Math.abs(s.edgeAngle) > 0.06 ? -Math.sign(s.edgeAngle) : 1;
       side.crossVectors(s.forward, gs.normal).normalize().multiplyScalar(spraySign);
@@ -1075,6 +1076,10 @@ function renderFrame(alpha: number): void {
     trailMap.update(renderer, renderPos.x, renderPos.z, s.forward.x, s.forward.z, 0, 0.18, 0.45, dt);
   }
   if (powderPatch) {
+  // Standing (at the start, or up again after a fall) the board throws nothing, and the cloud the
+  // ride or the fall left in the air is gone: it hung in front of a rider standing still.
+  if (s.holding && !sprayHeld) spray.clear();
+  sprayHeld = s.holding;
     camera.getWorldPosition(eyePos);
     powderPatch.update(riderS, riderL, renderPos.x, renderPos.z, origin, eyePos);
   }
