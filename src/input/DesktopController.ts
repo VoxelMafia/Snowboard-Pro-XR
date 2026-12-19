@@ -96,6 +96,8 @@ export class DesktopController implements InputSource {
     out.compression = this.crouch;
     out.windup = wind;
     out.grab = this.keys.has("KeyG") || this.keys.has("KeyF") ? 1 : 0;
+    // Super moves: Z = the leading foot out of its binding, X = the trailing one (the physics only lets them out in the air).
+    out.feet = (this.keys.has('KeyZ') ? 1 : 0) | (this.keys.has('KeyX') ? 2 : 0);
     // Keys and sticks can't feel the turn, so the body balances itself over the edge.
     out.assist = 1;
     out.pop = this.popQueued;

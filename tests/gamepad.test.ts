@@ -358,7 +358,7 @@ describe('xbox pad', () => {
       return kind;
     };
     expect(grab((r) => r.press(PAD.X))).toBe('Indy');
-    expect(grab((r) => r.press(PAD.RB))).toBe('Indy');
+    expect(grab((r) => r.press(PAD.RB))).toBe(''); // (RB is the trailing foot now: super moves, tests/supermoves.test.ts)
     expect(grab((r) => { r.axes[2] = -1; })).toBe('Method');
     expect(grab((r) => { r.axes[3] = 1; })).toBe('Tail grab');
     expect(grab((r) => { r.axes[3] = -1; })).toBe('Nose grab');

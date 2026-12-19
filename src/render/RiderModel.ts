@@ -60,6 +60,9 @@ export interface RiderPose {
   chatter?: number;
   /** VR: the player's tracked body in board space; when present the avatar mirrors it. */
   track?: RiderTrack | null;
+  /** Super moves: 0..1 how far each foot is out of its binding [leading, trailing], and 0..1 the board up in the hands. */
+  feetOut?: readonly [number, number];
+  boardOff?: number;
 }
 
 /** Tracked body parts in the board frame (x toe, y up, z tail). Null parts fall back to the procedural pose. */
@@ -588,10 +591,21 @@ export class RiderModel {
    * Call after the board has been placed for the frame.
    */
   tweakBoard(board: THREE.Object3D): void {
-    if (!this.tweaked) return;
-    board.position.add(this.v.copy(this.boardO).applyQuaternion(board.quaternion));
-    board.quaternion.multiply(this.boardQ);
+    if (this.tweaked) {
+      board.position.add(this.v.copy(this.boardO).applyQuaternion(board.quaternion));
+      board.quaternion.multiply(this.boardQ);
+    }
+    // Board-off: the board comes up off the feet into the hands, held out in front of the chest and
+    // turned up on edge, the base to the camera.
+    const up = this.boardUp;
+    if (up > 0) {
+      board.position.add(this.v.set(0.38 * up, 0.95 * up, 0).applyQuaternion(board.quaternion));
+      board.quaternion.multiply(this.boardUpQ.setFromAxisAngle(Z_AXIS, 1.2 * up));
+    }
   }
+  /** 0..1 board up in the hands (board-off), as last posed. */
+  private boardUp = 0;
+  private readonly boardUpQ = new THREE.Quaternion();
 
   /** A quick compression bob (drop-in, edge save). */
   kick(strength = 0.6): void {
@@ -610,6 +624,7 @@ export class RiderModel {
 
   /** Pose the rider. dt in seconds; pose is the raw intent, smoothed here so the body has weight. */
   update(dt: number, pose: RiderPose): void {
+    this.boardUp = pose.boardOff ?? 0;
     const k = Math.min(1, dt * 10);
     const sm = this.sm;
     sm.edge += (pose.edge - sm.edge) * k;
@@ -837,6 +852,16 @@ export class RiderModel {
       if (this.tweaked) this.hint.applyQuaternion(this.tweakInv);
       this.hipJ.set(0, 0, sgn * 0.1).applyQuaternion(this.pelvisQ).add(this.hip);
       this.foot.set(ANKLE_X, ANKLE_Y, sgn * FOOT_Z);
+      // A foot out of its binding is kicked off the board: the leading one out past the nose, the
+      // trailing one back past the tail, both a little toward the toe side and up. With the board up
+      // in the hands, both legs hang long under the body.
+      const out = Math.max(pose.feetOut?.[i] ?? 0, pose.boardOff ?? 0);
+      if (out > 0) {
+        const hang = pose.boardOff ?? 0;
+        this.foot.x += (0.22 - 0.3 * hang) * out;
+        this.foot.y += (0.18 - 0.55 * hang) * out;
+        this.foot.z += sgn * (0.32 - 0.2 * hang) * out;
+      }
       this.feet[i]!.copy(this.foot);
       solveTwoBone(this.hipJ, this.foot, THIGH, SHIN, this.hint, this.knee);
       this.knees[i]!.copy(this.knee);

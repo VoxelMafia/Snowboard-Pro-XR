@@ -1,7 +1,8 @@
+import type { SuperKind } from '../physics/Bindings';
 export type RunEndReason = 'crash' | 'edgeCatch' | 'bail' | 'quit';
 
 export type LandingGrade = 'stomp' | 'sketchy' | 'bail';
-export type BailReason = 'edgeCatch' | 'impact' | 'underRotated' | 'overFlipped' | 'grabbing' | 'railBalance' | 'balance' | 'caseKnuckle' | 'tree' | 'rock' | 'obstacle' | 'sink' | 'avalanche';
+export type BailReason = 'edgeCatch' | 'impact' | 'underRotated' | 'overFlipped' | 'grabbing' | 'railBalance' | 'balance' | 'caseKnuckle' | 'tree' | 'rock' | 'obstacle' | 'sink' | 'avalanche' | 'boardOff';
 
 export type GrabKind = 'Indy' | 'Mute' | 'Method' | 'Melon' | 'Stalefish' | 'Japan' | 'Crail' | 'Roast beef' | 'Nose grab' | 'Tail grab';
 
@@ -29,6 +30,9 @@ export interface LandingEvent {
   x: number;
   z: number;
   time: number;
+  /** Super move held longest-ranked this air (feet out of the bindings), and for how long, s. */
+  superKind?: SuperKind;
+  superTime?: number;
   /** Where the weight came down along the board: 0 = centred, + = on the leading end, - = on the trailing end; beyond about 0.5 is off-centre. */
   weight?: number;
 }

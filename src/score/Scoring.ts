@@ -1,3 +1,4 @@
+import type { SuperKind } from '../physics/Bindings';
 /**
  * What a trick is worth, and how tricks link into a combo. Pure numbers in, numbers out: no clock,
  * no randomness, nothing of the game. TrickTracker feeds it from the physics events.
@@ -25,6 +26,11 @@ export const POINTS = {
   railLine: 500, railTransfer: 400,
   /** A butter: this for the press, this for each second held (up to butterMax s). Shorter than butterMin s is no butter. */
   butter: 60, butterPerSecond: 150, butterMax: 2, butterMin: 0.4,
+  /**
+   * Super moves (feet out of the bindings in the air): this for the move, this for each second held
+   * (up to superHoldMax s). With a spin or flip in the same air the whole rotation counts superSpin more.
+   */
+  oneFoot: 300, oneFootPerSecond: 200, noFoot: 600, noFootPerSecond: 300, boardOff: 1000, boardOffPerSecond: 400, superHoldMax: 2, superSpin: 1.3,
   /** An edge catch pulled back: edgeSave + edgeSaveClose x how close it was (0..1). */
   edgeSave: 40, edgeSaveClose: 60,
 } as const;
@@ -57,6 +63,15 @@ export function linePoints(whole: number, transfers: number): number {
   return POINTS.railLine * whole + POINTS.railTransfer * transfers;
 }
 
+/** What a super move is worth: `kind` held for `held` s. */
+export function superPoints(kind: SuperKind | '' | undefined, held: number): number {
+  if (!kind || held <= 0) return 0;
+  const h = Math.min(POINTS.superHoldMax, held);
+  if (kind === 'One-foot') return Math.round(POINTS.oneFoot + POINTS.oneFootPerSecond * h);
+  if (kind === 'No-foot') return Math.round(POINTS.noFoot + POINTS.noFootPerSecond * h);
+  return Math.round(POINTS.boardOff + POINTS.boardOffPerSecond * h);
+}
+
 export function butterPoints(held: number): number {
   return held < POINTS.butterMin ? 0 : Math.round(POINTS.butter + POINTS.butterPerSecond * Math.min(POINTS.butterMax, held));
 }
@@ -77,12 +92,16 @@ export interface TrickFacts {
   stomped: boolean;
   sweetSpot: boolean;
   stash: boolean;
+  /** Super move held this air ('' = none) and for how long, s. Absent = none. */
+  superKind?: SuperKind | '';
+  superTime?: number;
 }
 
 export function trickPoints(f: TrickFacts): number {
   let rotation = spinPoints(f.halves) + flipPoints(f.flips);
   if (f.flips > 0 && f.halves >= 2) rotation *= POINTS.offAxis;
-  let p = rotation + grabPoints(f.grabTime, f.tweak);
+  if (f.superKind) rotation *= POINTS.superSpin;
+  let p = rotation + grabPoints(f.grabTime, f.tweak) + superPoints(f.superKind, f.superTime ?? 0);
   if (f.switchTakeoff) p *= POINTS.switchTakeoff;
   p += f.rail + f.airTime * POINTS.airPerSecond;
   if (f.switchLanding) p *= POINTS.switchLanding;

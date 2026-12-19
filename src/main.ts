@@ -289,6 +289,7 @@ scene.add(rig.root);
 const riderModel = new RiderModel(quality.name === 'quest' ? 0.65 : 1);
 rig.board.add(riderModel.root);
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
+const feetOut: [number, number] = [0, 0];
 const chase = new ChaseCamera();
 const trickSide = new THREE.Vector3();
 const HEEL_GRABS = new Set(['Method', 'Melon', 'Stalefish', 'Roast beef']);
@@ -940,6 +941,10 @@ function renderFrame(alpha: number): void {
     riderPose.crash = s.crashed ? physics.crash : null;
     riderPose.rag = s.crashed ? physics.ragdoll : null;
     riderPose.grabKind = s.grabKind;
+    // Super moves: which feet are out of their bindings, and the board up in the hands.
+    feetOut[0] = physics.bindings.front; feetOut[1] = physics.bindings.back;
+    riderPose.feetOut = feetOut;
+    riderPose.boardOff = physics.bindings.board;
     riderPose.holding = s.holding;
     riderPose.switchStance = s.switchStance;
     riderPose.sink = physics.sink;
@@ -1117,7 +1122,7 @@ function renderFrame(alpha: number): void {
   updateRescue(dt);
   xr.holdResult = carSave.card.visible;
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
-  touch?.frame(dt, !menu.open && !xr.active && source === desktop, room.state === 'in');
+  touch?.frame(dt, !menu.open && !xr.active && source === desktop, room.state === 'in', !physics.state.grounded && !physics.state.rail && !physics.state.holding);
   padPlay.frame(dt, !xr.active && source === desktop);
   if (padPlay.takeView()) pressView();
   // D-pad: the radio dial (in the menu the D-pad moves between the buttons).
