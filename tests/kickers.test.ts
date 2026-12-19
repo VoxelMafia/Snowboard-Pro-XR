@@ -161,7 +161,7 @@ describe('backcountry kickers', () => {
       }
       if (beside >= 4) wooded++;
     }
-    expect(wooded).toBeGreaterThanOrEqual(5); // (5 of the sample: a thirteenth world, the railyard, now shares the faces)
+    expect(wooded).toBeGreaterThanOrEqual(4); // (4 of the sample: the railyard shares the faces, and tube lanes run through bowls, gullies and the shredverse)
   }, 120_000);
 
   it('every one lands: flown at 10, 15 and 20 m/s the rider comes down on snow that takes the hit', () => {

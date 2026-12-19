@@ -302,3 +302,35 @@ describe('railyard: long combo lanes of crazy tube rails', () => {
     }, 300000);
   }
 });
+
+describe('tube lanes across the mountain: bowls, gullies, the shredverse', () => {
+  for (const seed of SEEDS) {
+    it(`seed ${seed}: lanes stand high enough in places to cruise under, turn smoothly and are ridden end to end`, () => {
+      const { fp, terrain, spline } = world(seed);
+      const loc = new Float64Array(2);
+      let lanes = 0, whole = 0;
+      for (const zone of ['bowl', 'gully', 'shredverse']) {
+        const found = [...linesOf(fp, zone, 'tubeOrange'), ...linesOf(fp, zone, 'tubePurple')];
+        expect(found.length, zone).toBeGreaterThan(0);
+        for (const { lines } of found) for (const ps of lines) {
+          lanes++;
+          const rs = ps.map((p) => fp.railFor(p)!);
+          let high = 0, turn = 0;
+          rs.forEach((r, i) => {
+            expect(r.dir.y).toBeLessThan(0.35);
+            if (r.prev) turn = Math.max(turn, Math.acos(Math.min(1, r.dir.dot(r.prev.dir))));
+            spline.project(r.b.x, r.b.z, ps[i]!.s, loc);
+            const above = r.b.y - terrain.heightLocal(loc[0]!, loc[1]!);
+            expect(above).toBeGreaterThan(0.05);
+            high = Math.max(high, above);
+          });
+          expect(high, `${zone}: high enough to cruise under somewhere`).toBeGreaterThan(2.4);
+          expect(turn, zone).toBeLessThan(0.44);
+          const r = rideLine(fp, terrain, spline, ps, 10, rs[0]!.dir.y > -0.05);
+          if (r.done && r.bails === 0) whole++;
+        }
+      }
+      expect(whole, `${whole} of ${lanes} lanes ridden whole, hands off`).toBeGreaterThanOrEqual(Math.ceil(lanes * 0.75));
+    }, 300000);
+  }
+});
