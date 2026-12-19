@@ -210,7 +210,11 @@ export class RailRenderer {
       const p = ps[i]!, r = this.features.railFor(p);
       if (!r) return false;
       const a = r.a.clone().sub(o), b = r.b.clone().sub(o);
-      this.log(a, b, r.dir, !r.prev, parts);
+      const look = p.look ?? 'trunk';
+      if (look === 'avyFence') this.fenceBay(a, b, r.dir, p.topStart, p.topEnd, i === ps.length - 1, parts);
+      else if (look === 'pasture') this.pastureBay(a, b, r.dir, p.topStart, p.topEnd, i === ps.length - 1, parts);
+      else if (look === 'cable') this.cableSpan(a, b, p.topStart, p.topEnd, i === 0, i === ps.length - 1, parts);
+      else this.log(a, b, r.dir, !r.prev, parts);
       if (p.prop) {
         // (as wide as what the board hits, its top just under the trunk)
         const seg = this.detail ? 10 : 7, foot = a.y - p.topStart;
@@ -225,6 +229,68 @@ export class RailRenderer {
     slot.paint.geometry.computeVertexNormals();
     slot.group.visible = true;
     return true;
+  }
+
+  /** An upright post from a point on a line down into the snow, `h` m below it (and a little further in). */
+  private post(top: THREE.Vector3, h: number, w: number, dir: THREE.Vector3, hex: number, out: THREE.BufferGeometry[]): void {
+    out.push(this.slab(new THREE.Vector3(top.x, top.y - (h + 0.4) / 2 + 0.04, top.z), w, h + 0.4 + 0.08, w, dir, false, hex));
+  }
+
+  /**
+   * One bay of an old wooden avalanche fence: weathered posts at both ends, four horizontal boards
+   * below the top one the board grinds on, a crust of snow along that top board.
+   */
+  private fenceBay(a: THREE.Vector3, b: THREE.Vector3, dir: THREE.Vector3, ha: number, hb: number, last: boolean, out: THREE.BufferGeometry[]): void {
+    this.post(a, ha, 0.16, dir, DEADWOOD_DARK, out);
+    if (last) this.post(b, hb, 0.16, dir, DEADWOOD_DARK, out);
+    const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5), len = a.distanceTo(b);
+    const h = Math.min(ha, hb);
+    for (let k = 0; k < 5; k++) {
+      const drop = 0.07 + k * 0.2;
+      if (drop > h - 0.05) break;
+      out.push(this.slab(mid.clone().setY(mid.y - drop), 0.05, 0.13, len, dir, true, k === 0 ? DEADWOOD : k % 2 ? DEADWOOD_DARK : DEADWOOD));
+    }
+    out.push(this.slab(mid.clone().setY(mid.y + 0.02), 0.09, 0.05, len, dir, true, SNOW));
+  }
+
+  /** One bay of a pasture fence: round posts, a split-rail top the board slides on, a lower rail, wire between. */
+  private pastureBay(a: THREE.Vector3, b: THREE.Vector3, dir: THREE.Vector3, ha: number, hb: number, last: boolean, out: THREE.BufferGeometry[]): void {
+    const seg = this.detail ? 7 : 5, down = new THREE.Vector3(0, 1, 0);
+    out.push(paint(this.rod(a.clone().addScaledVector(down, -ha - 0.4), a.clone().addScaledVector(down, 0.05), 0.09, seg), BARK));
+    if (last) out.push(paint(this.rod(b.clone().addScaledVector(down, -hb - 0.4), b.clone().addScaledVector(down, 0.05), 0.09, seg), BARK));
+    out.push(paint(this.rod(a.clone().setY(a.y - 0.07), b.clone().setY(b.y - 0.07), 0.07, seg), DEADWOOD));
+    if (Math.min(ha, hb) > 0.6) out.push(paint(this.rod(a.clone().setY(a.y - 0.5), b.clone().setY(b.y - 0.5), 0.05, seg), DEADWOOD_DARK));
+    out.push(paint(this.rod(a.clone().setY(a.y + 0.01), b.clone().setY(b.y + 0.01), 0.075, 4), SNOW));
+  }
+
+  /**
+   * One span of the ropeway cable: a thin steel rope, rime white on its back. Where it hangs
+   * highest a timber pylon stands under it (two legs splayed across the cable, a cross beam, the
+   * saddle); at the top a low ruined station holds its anchor, at the foot a post holds its end.
+   */
+  private cableSpan(a: THREE.Vector3, b: THREE.Vector3, ha: number, hb: number, first: boolean, last: boolean, out: THREE.BufferGeometry[]): void {
+    const seg = this.detail ? 6 : 4;
+    out.push(paint(this.rod(a, b, 0.035, seg), 0x3a3d42));
+    out.push(paint(this.rod(a.clone().setY(a.y + 0.03), b.clone().setY(b.y + 0.03), 0.02, 3), SNOW));
+    const d = new THREE.Vector3().subVectors(b, a).setY(0).normalize();
+    const across = new THREE.Vector3(-d.z, 0, d.x);
+    const pylon = (p: THREE.Vector3, h: number): void => {
+      const saddle = p.clone().setY(p.y - 0.06);
+      for (const sd of [-1, 1]) {
+        const foot = saddle.clone().addScaledVector(across, sd * h * 0.28).setY(saddle.y - h - 0.6);
+        out.push(paint(this.rod(foot, saddle.clone().addScaledVector(across, sd * 0.25), 0.11, seg), DEADWOOD_DARK));
+      }
+      out.push(paint(this.rod(saddle.clone().addScaledVector(across, -0.9).setY(saddle.y - 0.15), saddle.clone().addScaledVector(across, 0.9).setY(saddle.y - 0.15), 0.08, seg), DEADWOOD));
+      out.push(paint(this.rod(saddle.clone().addScaledVector(across, -h * 0.17).setY(saddle.y - h * 0.45), saddle.clone().addScaledVector(across, h * 0.17).setY(saddle.y - h * 0.45), 0.06, seg), DEADWOOD));
+    };
+    if (hb > 5) pylon(b, hb);
+    if (first) {
+      // The ruined top station: a low timber crib, half drifted in, beside the cable's anchor.
+      const c = a.clone().addScaledVector(across, 2.4).setY(a.y - ha + 0.35); // (beside the anchor, never in the way onto it)
+      out.push(this.slab(c, 2.6, 1.5, 2.2, d, false, DEADWOOD_DARK));
+      out.push(this.slab(c.clone().setY(c.y + 0.85), 2.9, 0.3, 2.5, d, false, SNOW));
+    }
+    if (last) this.post(b, hb, 0.22, d, DEADWOOD_DARK, out);
   }
 
   /** A dead snag: a bleached trunk leaning from its foot to a broken top, limbs snapped short. */

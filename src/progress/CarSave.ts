@@ -9,6 +9,8 @@ import { CarView } from './CarView';
 import type { HeliPads } from './HeliPads';
 import { heliPeaks, Progress, type SaveResult } from './Progress';
 import type { PassRoads } from './Roads';
+import { GuardRailView } from '../render/GuardRailView';
+import { GuardRails } from './GuardRails';
 import { makeRoads } from './RoadWorld';
 import { SaveCard } from './SaveCard';
 
@@ -19,6 +21,9 @@ import { SaveCard } from './SaveCard';
  */
 export class CarSave {
   readonly roads: PassRoads;
+  /** Steel guardrails along the roads' downhill edges: rail lines, handed to the physics with the features' rails. */
+  readonly guard: GuardRails;
+  private guardView: GuardRailView | null = null;
   /** The mountain without roads, which the roads are levelled against. */
   private readonly reference: ChunkGenerator;
   readonly pads: HeliPads;
@@ -45,6 +50,8 @@ export class CarSave {
     this.pads = built.pads;
     this.roads = built.roads;
     this.reference = built.reference;
+    this.guard = new GuardRails(seed, this.roads, spline);
+    features.setExtraRails(this.guard);
     this.progress = new Progress(store, peaks);
     this.run = new CarRun(this.roads);
     this.card = new SaveCard(this.progress);
@@ -86,6 +93,8 @@ export class CarSave {
       heading: (s) => this.spline.heading(s),
     }, detail);
     scene.add(this.view.group);
+    this.guardView = new GuardRailView(this.guard, detail);
+    scene.add(this.guardView.group);
     if (this.card.mesh) scene.add(this.card.mesh);
   }
 
@@ -176,6 +185,7 @@ export class CarSave {
     // The reference terrain only needs the roads ahead: drop what is behind. (Not what is far to the
     // side: the far ring still levels the roads there.)
     if (this.reference.cachedChunks > 160) this.reference.evictBefore(riderS - 100);
+    this.guardView?.update(riderS, riderL, origin);
     this.view?.update(dt, this.active ? this.run.current : null, riderS, riderL, origin, this.saved);
     if (!this.card.visible) return;
     this.card.update(dt);

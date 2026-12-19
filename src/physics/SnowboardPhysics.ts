@@ -151,6 +151,8 @@ export interface PhysicsConfig {
   railLineAssist: number;
   /** On a line the board never slides slower than it got on; where the line runs downhill it gains this much besides, m/s^2. */
   railLineGain: number;
+  /** A line carries the rider no faster than this, m/s (unless they got on faster): off its end on a steep glade they leave at a speed they can still steer through the trees. */
+  railLineMax: number;
   /** Speed square into a rock face that the rider still rides out, m/s; harder is a crash. */
   rockImpact: number;
   /**
@@ -222,6 +224,7 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   railAssist: 0,
   railLineAssist: 0,
   railLineGain: 0.6,
+  railLineMax: 16,
   rockImpact: 6,
   rush: 0,
 };
@@ -1772,6 +1775,8 @@ export class SnowboardPhysics {
       // A line carries the rider: never slower than they got on, and a little quicker where it runs downhill.
       if (r.dir.y * way < 0) rc.speed += way * c.railLineGain * dt;
       if (Math.abs(rc.speed) < rc.entrySpeed) rc.speed = way * rc.entrySpeed;
+      const cap = Math.max(c.railLineMax, rc.entrySpeed);
+      if (Math.abs(rc.speed) > cap) rc.speed = way * cap;
     }
     rc.along += rc.speed * dt;
     // Over the end of a piece onto the one that carries on from it (a bend, a kink): the grind goes on.
