@@ -31,17 +31,18 @@ export function dreamCandidates(features: FeaturePlacer): DreamSpot[] {
       if (features.isBreather(k) || features.isBreather(k + 1)) continue;
       const here = features.section(k, b), below = features.section(k + 1, b);
       for (const drop of here) {
-        if (drop.kind !== 'cliff') continue;
+        if (drop.kind !== 'cliff' || drop.wild) continue; // (a real cliff: the wild layer's poppers are hits along the way)
         const s = drop.s - RUN_UP, l = drop.lateral;
         if (Math.abs(l - b * BAND) > BAND / 2 - 20) continue; // keep the line well inside the face
         // The run-up has to be open snow: no trees or another build in the way.
-        const blocked = here.concat(features.section(k - 1, b)).some((f) => f !== drop &&
+        // (The wild layer's small hits are part of the ride, not a block: the coast test below rides them.)
+        const blocked = here.concat(features.section(k - 1, b)).some((f) => f !== drop && !f.wild &&
           f.s < drop.s && f.s + f.length > s - 20 && Math.abs(f.lateral - l) < f.width / 2 + 10);
         if (blocked) continue;
         let score = 0;
         for (const f of here.concat(below)) {
           const ahead = f.s - drop.s;
-          if (ahead < 0 || ahead > 700) continue;
+          if (ahead < 0 || ahead > 700 || f.wild) continue; // (ranked by the face's own landforms)
           // What lies near the line counts most.
           score += (WEIGHT[f.kind] ?? 0) / (1 + Math.abs(f.lateral - l) / 60);
         }
