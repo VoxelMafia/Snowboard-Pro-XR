@@ -140,7 +140,7 @@ const NOISE_GLSL = /* glsl */ `
     float pick = snowHash(vec3(i, floor(along), key));
     float amp = lane * 0.34;
     float ph = sl.y * wave + pick * 40.0;
-    float d = abs(sl.x - (i + 0.5) * lane - amp * sin(ph)) / sqrt(1.0 + pow(amp * wave * cos(ph), 2.0));
+    float d = abs(sl.x - (i + 0.5) * lane - amp * sin(ph)) / sqrt(1.0 + (amp * wave * cos(ph)) * (amp * wave * cos(ph)));
     float f = fract(along);
     return (1.0 - smoothstep(0.0, 0.55, d)) * smoothstep(0.0, 0.1, f) * (1.0 - smoothstep(0.9, 1.0, f)) * step(pick, 0.25);
   }
@@ -339,18 +339,22 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
         float softLit = 0.0;
         {
           float dc = length(cameraPosition - vSnowWorld);
+          // Screen derivatives are read here, outside the branch below: inside it they are undefined
+          // at its edge (neighbouring pixels take the other way) and gave a NaN pixel now and then,
+          // which the bloom spread into a black frame.
+          vec2 wx = dFdx(vSnowWorld.xz), wy = dFdy(vSnowWorld.xz);
+          vec2 slx = dFdx(vSnowSL), sly = dFdy(vSnowSL);
           float fadeC = (1.0 - vPiste) * (1.0 - clamp(abs(vRock) * 3.0, 0.0, 1.0)) * (1.0 - smoothstep(60.0, 190.0, dc));
           if (fadeC > 0.01) {
             // The step grows with distance so the shadow never gets thinner than a pixel.
             float stepM = 0.35 + dc * 0.006;
             vec2 dW = normalize(uSnowSun.xz) * stepM;
             // The same step in slope coordinates, from how both coordinates change across the screen.
-            vec2 wx = dFdx(vSnowWorld.xz), wy = dFdy(vSnowWorld.xz);
             float det = wx.x * wy.y - wx.y * wy.x;
             vec2 dS = dW;
             if (abs(det) > 1e-12) {
               vec2 ab = vec2(dW.x * wy.y - dW.y * wy.x, wx.x * dW.y - wx.y * dW.x) / det;
-              dS = ab.x * dFdx(vSnowSL) + ab.y * dFdy(vSnowSL);
+              dS = ab.x * slx + ab.y * sly;
               dS *= stepM / max(length(dS), 1e-5);
             }
             float fine = 1.0 - smoothstep(16.0, 42.0, dc);
@@ -568,7 +572,9 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
         /* glsl */ `{
           vec3 V = normalize(cameraPosition - vSnowWorld);
           vec3 Nw = inverseTransformDirection(normal, viewMatrix);
-          float ndv = max(dot(Nw, V), 0.0);
+          // Clamped at 1 too: looking straight along the normal the dot comes out a hair above 1, and
+          // pow(1.0 - ndv, 3.2) of that tiny negative number is NaN (one pixel, then a black frame).
+          float ndv = clamp(dot(Nw, V), 0.0, 1.0);
           // How much direct sun reaches this pixel (falls to 0 in cast shadows).
           float sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)));
           // Powder pillows and old tracks: the side away from the sun goes softly blue (and loses
