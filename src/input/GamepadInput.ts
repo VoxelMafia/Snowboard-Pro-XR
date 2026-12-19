@@ -1,6 +1,7 @@
 import type { EventBus } from '../core/EventBus';
 import type { RiderInputState } from '../physics/Biomechanics';
 import { FEEL, SpinTicks, gripGrain, warnLevel } from './RideHaptics';
+import { STOP_ACROSS, stopThrow } from './StopLaw';
 
 /**
  * Xbox-style gamepad for flat-screen play. It writes the same RiderInputState the tracked body
@@ -20,7 +21,10 @@ import { FEEL, SpinTicks, gripGrain, warnLevel } from './RideHaptics';
  *                  leading end, down the trailing one, and sideways swings the board round on it
  *   A (or RT)      the knees. Hold = crouch and charge, release = jump; held in the air = tuck (turns faster);
  *                  pressed as the snow arrives = bend into the landing and soak it up
- *   X (or RB)      an Indy without the stick (a grab folds the rider up too: turns faster)
+ *   X              an Indy without the stick (a grab folds the rider up too: turns faster)
+ *   LB / RB        super moves, in the air: hold LB = the leading foot out of its binding, RB = the trailing one;
+ *                  both with a grab = no-footer, both without = the board up into the hands. Let go to strap back in
+ *                  (near the snow the feet strap in by themselves)
  *   LT             brake. In the air it brakes the rotation: the body lays out long and floats round slower
  *                  (with the stick let go it opens right up for the landing)
  *   Y view   Menu restart   View next friend (in a room)   A after a fall: up at once   B skip the dream
@@ -111,7 +115,7 @@ export interface PadTuning {
   butterAt: number;
 }
 export const DEFAULT_PAD: PadTuning = {
-  deadzone: 0.16, curve: 3, even: 0.5, edgeRate: 8, chargeTime: 0.4, windTime: 0.4, corkSpin: 0.8, brakeAngle: 45 * DEG, airEdge: 0.3, autoSpot: 0.7,
+  deadzone: 0.16, curve: 3, even: 0.5, edgeRate: 8, chargeTime: 0.4, windTime: 0.4, corkSpin: 0.8, brakeAngle: STOP_ACROSS, airEdge: 0.3, autoSpot: 0.7,
   maxEdge: 0.85, smooth: 0.03, press: 0.4, steer: 0.3, butterAt: 0.35,
 };
 
@@ -194,7 +198,7 @@ export class GamepadRider {
     const gx = this.stickX, gy = -this.stickY, push = Math.min(1, Math.hypot(gx, gy));
     const lt = clamp((val(PAD.LT) - 0.06) / 0.9, 0, 1);
     const rt = Math.max(clamp((val(PAD.RT) - 0.06) / 0.9, 0, 1), down(PAD.A) ? 1 : 0);
-    const button = down(PAD.X) || down(PAD.RB);
+    const button = down(PAD.X);
 
     // Which end leads: steering is mirrored riding switch, so the stick always turns the way it points.
     if (st && (st.grounded || st.holding)) {
@@ -204,7 +208,7 @@ export class GamepadRider {
         if (Math.abs(along) > 0.35) this.lead = along < 0 ? -1 : 1;
       } else this.lead = st.switchStance ? -1 : 1;
     }
-    if (!this.engaged && (lx !== 0 || ly !== 0 || push > 0 || lt > 0 || rt > 0 || button)) this.engaged = true;
+    if (!this.engaged && (lx !== 0 || ly !== 0 || push > 0 || lt > 0 || rt > 0 || button || down(PAD.LB) || down(PAD.RB))) this.engaged = true;
     if (!this.engaged) return false;
     this.wasEngaged = true;
 
@@ -318,14 +322,16 @@ export class GamepadRider {
       // Pushed right over in the crouch the stick winds the spin, and the board runs straight at the lip.
       if (held) { edgeT *= 1 - turnL; pivot *= 1 - turnL; faT *= 1 - Math.abs(flipL); }
       if (lt > 0 && ride.speed > 1.5) {
-        // Speed check: swing the board heel-side across the line of travel and stand on the heel edge.
+        // Brake: swing the board heel-side across the line of travel and stand on the heel edge.
         const f = st.forward, v = st.velocity;
         // Signed angle from travel to the toe side (toe = forward x up), about +Y.
         const tx = -f.z, tz = f.x;
         const a = Math.atan2(v.z * tx - v.x * tz, v.x * tx + v.z * tz);
+        // A light squeeze holds a small skid angle; pulled through, the board is thrown right across: the stop.
         const want = (a > 0 ? 1 : -1) * (90 * DEG - t.brakeAngle * lt);
-        pivot = pivot * (1 - lt) - clamp((want - a) * 2, -1, 1) * lt * 0.7;
-        edgeT = edgeT * (1 - lt) - lt;
+        const on = Math.min(1, lt * 3);
+        pivot = pivot * (1 - on) - stopThrow(want - a) * on;
+        edgeT = edgeT * (1 - on) - Math.max(lt, on * 0.6);
       }
     }
 
@@ -347,6 +353,8 @@ export class GamepadRider {
     // LT in the air lays the body out long: the rotation floats round slower (A / RT tucks it up: faster).
     out.style = air && !railed ? -lt : 0;
     if (grab) out.grab = 1;
+    // Super moves: the bumpers are the feet, only in the air.
+    out.feet = air && !railed ? (out.feet ?? 0) | (down(PAD.LB) ? 1 : 0) | (down(PAD.RB) ? 2 : 0) : 0;
     out.assist = 1;
     return true;
   }

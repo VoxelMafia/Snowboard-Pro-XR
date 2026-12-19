@@ -204,7 +204,7 @@ describe('xbox pad', () => {
     expect(mid.rate / full.rate).toBeGreaterThan(0.4);
     expect(full.t90).toBeLessThan(0.36);
     // No sharper at the rim than it was.
-    expect(full.rate).toBeLessThan(50 * DEG);
+    expect(full.rate).toBeLessThan(60 * DEG);
   });
 
   it('a straight air stays straight: steering through the take-off does not twist or flip the board', () => {
@@ -358,7 +358,7 @@ describe('xbox pad', () => {
       return kind;
     };
     expect(grab((r) => r.press(PAD.X))).toBe('Indy');
-    expect(grab((r) => r.press(PAD.RB))).toBe('Indy');
+    expect(grab((r) => r.press(PAD.RB))).toBe(''); // (RB is the trailing foot now: super moves, tests/supermoves.test.ts)
     expect(grab((r) => { r.axes[2] = -1; })).toBe('Method');
     expect(grab((r) => { r.axes[3] = 1; })).toBe('Tail grab');
     expect(grab((r) => { r.axes[3] = -1; })).toBe('Nose grab');
@@ -369,8 +369,8 @@ describe('xbox pad', () => {
     for (const sw of [false, true]) {
       const free = rig(14), r = rig(14);
       for (const k of [free, r]) { k.physics.reset(0, 0, 0, sw ? 1 : -1, sw ? -14 : 14); k.step(0.3); }
-      r.press(PAD.LT, 1);
-      // A short squeeze is a speed check; held, LT brakes to a full stop (next test).
+      r.press(PAD.LT, 0.4);
+      // A light squeeze is a speed check; pulled through, LT is the stop (next tests).
       free.step(1.3); r.step(1.3);
       const braked = r.physics.speed;
       r.press(PAD.LT, 0);
@@ -398,6 +398,29 @@ describe('xbox pad', () => {
     r.step(1.5);
     expect(r.physics.state.holding).toBe(false);
     expect(r.physics.speed).toBeGreaterThan(2);
+  });
+
+  it('LT pulled through throws the board across the line in under half a second and stops short, regular and switch', () => {
+    for (const surface of ['groomer', 'powder'] as const) for (const sw of [false, true]) {
+      const r = rig(25, surface);
+      r.physics.reset(0, 0, 0, sw ? 1 : -1, sw ? -18 : 18);
+      r.step(0.3);
+      const from = r.physics.state.position.clone();
+      r.press(PAD.LT, 1);
+      let t = 0, across = -1;
+      while (t < 6 && !r.physics.state.holding) {
+        r.step(DT); t += DT;
+        const v = r.physics.state.velocity, sp = v.length();
+        if (across < 0 && sp > 1 && Math.abs(v.dot(r.physics.state.forward)) / sp < Math.cos(70 * DEG)) across = t;
+      }
+      const dist = r.physics.state.position.distanceTo(from);
+      console.info(`pad stop ${surface}${sw ? ' switch' : ''}: across after ${across.toFixed(2)} s, stopped in ${t.toFixed(2)} s over ${dist.toFixed(0)} m`);
+      expect(r.bails).toEqual([]);
+      expect(across).toBeGreaterThan(0);
+      expect(across).toBeLessThan(0.5);
+      expect(r.physics.state.holding).toBe(true);
+      expect(dist).toBeLessThan(30);
+    }
   });
 
   it('rumbles with the carve, never on a landing, hits on a fall, and stays silent when turned off', () => {

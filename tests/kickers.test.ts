@@ -1,0 +1,211 @@
+import { describe, expect, it } from 'vitest';
+import { KICKERS_PER_SECTION, RAMPS } from '../src/terrain/BackcountryKickers';
+import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
+import { FeaturePlacer, type Feature } from '../src/terrain/FeaturePlacer';
+import { SlopeSpline } from '../src/terrain/SlopeSpline';
+import { rideBench } from './rideBench';
+
+/** The game's world, with the snowpack on top of the ground as the rider and the picture get it. */
+function world(seed: number) {
+  const spline = new SlopeSpline({ seed });
+  const fp = new FeaturePlacer(seed);
+  const terrain = new ChunkGenerator(spline, { seed, decorate: fp.decorate, depthAt: (s, l) => fp.snowDepth(s, l) });
+  terrain.getChunk(0);
+  return { spline, fp, terrain };
+}
+
+const BANDS = [-2, -1, 0, 1], LAST = 40;
+
+describe('backcountry kickers', () => {
+  const { fp, spline, terrain } = world(1337);
+  const all: { f: Feature; k: number; b: number }[] = [];
+  for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.runIn !== undefined) all.push({ f, k, b });
+  const tiltAt = (s: number, l: number): number => Math.abs(fp.groundOffset(s, l + 6) - fp.groundOffset(s, l - 6)) / 12;
+  const tag = (f: Feature): string => `kicker s=${f.s.toFixed(0)} l=${f.lateral.toFixed(0)} h=${f.height.toFixed(1)}`;
+
+  it('stand all over the mountain: in every world, on every face, most sections, never crowded', () => {
+    const perSection = new Map<string, number>(), worlds = new Map<string, number>();
+    for (const { k, b } of all) {
+      perSection.set(`${b}/${k}`, (perSection.get(`${b}/${k}`) ?? 0) + 1);
+      const z = fp.freeZone(k, b)!;
+      worlds.set(z, (worlds.get(z) ?? 0) + 1);
+    }
+    const sections = BANDS.length * LAST;
+
+    expect(all.length / sections).toBeGreaterThan(0.8); // about one every 300 m down every face
+    // Some right on the natural line down the middle, where most riders go.
+    expect(all.filter(({ f, b }) => Math.abs(f.lateral - fp.corridorCenter(f.s + f.inRun, b)) < 5).length).toBeGreaterThan(BANDS.length * LAST * 0.06);
+    expect(perSection.size / sections).toBeGreaterThan(0.55); // more than half the sections have one
+    for (const n of perSection.values()) expect(n).toBeLessThanOrEqual(KICKERS_PER_SECTION);
+    for (const z of ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'glades']) {
+      expect(worlds.get(z) ?? 0, z).toBeGreaterThan(0);
+    }
+    // Sizes follow the mountain: small ones on shelves, the big ones where it breaks away hardest.
+    const hs = all.map((x) => x.f.height);
+    expect(Math.min(...hs)).toBeGreaterThanOrEqual(1.8);
+    expect(Math.max(...hs)).toBeGreaterThan(3);
+    expect(Math.max(...hs)).toBeLessThanOrEqual(4);
+  });
+
+  it('are freeride builds: shaped from snow, no dye, no park piece, and the same on the picture thread', () => {
+    for (const { f } of all) {
+      expect(f.kind).toBe('stepDown');
+      expect(f.natural).toBe(true);
+      expect(f.knuckleHeight).toBe(0); // no built landing hill
+      for (let u = 0; u < f.length; u += 1.5) expect(fp.paintAt(f.s + u, f.lateral)).toBe(0);
+      // The wedge stays white however steep its back is.
+      expect(fp.snowShapedAt(f.s + f.inRun, f.lateral), tag(f)).toBe(true);
+    }
+    // Another thread's world of the same seed lays the same ones, even if it was asked before it knew the run.
+    const other = new FeaturePlacer(1337);
+    other.section(9, 0);
+    other.attach(terrain);
+    for (const b of BANDS) for (const k of [3, 9, 17, 33]) {
+      expect(other.section(k, b).filter((f) => f.runIn !== undefined)).toEqual(fp.section(k, b).filter((f) => f.runIn !== undefined));
+    }
+    // The resort layout (kept for its tests) has none.
+    const resort = new FeaturePlacer(1337, 260, 90, true);
+    for (let k = 1; k < 30; k++) for (const b of [-1, 0, 2]) expect(resort.section(k, b).some((f) => f.runIn !== undefined)).toBe(false);
+  });
+
+  it('sit where the mountain throws you: on a rollover, square to the fall line, clear of every other hit', () => {
+    let steeper = 0;
+    for (const { f, k, b } of all) {
+      const lip = f.s + f.inRun, l = f.lateral, R = (s: number, x = l): number => fp.groundOffset(s, x);
+      // The slope breaks away under the lip: it falls faster below than on the approach.
+      const above = (R(lip - 16) - R(lip)) / 16, below = (R(lip) - R(lip + 24)) / 24;
+      expect(below - above, tag(f)).toBeGreaterThan(0);
+      if (below - above > 0.04) steeper++;
+      // Never on a real sidehill; and whatever lean the face has, the crew has dug the run-in
+      // and the take-off level across.
+      expect(tiltAt(lip - 2, l), tag(f)).toBeLessThan(0.451);
+      expect(tiltAt(lip + 22, l), tag(f)).toBeLessThan(0.351);
+      for (const s of [f.s + f.runIn! * 0.6, lip - 1]) {
+        expect(Math.abs(terrain.heightLocal(s, l + 1) - terrain.heightLocal(s, l - 1)), tag(f)).toBeLessThan(0.2);
+      }
+      // Its footprint lies inside its own section, between the face's lines (or on the seam to
+      // the next face), on ground no other feature shapes.
+      expect(f.s).toBeGreaterThan(k * 260);
+      expect(f.s + f.length).toBeLessThan((k + 1) * 260);
+      expect(Math.min(Math.abs(l - fp.corridorCenter(lip, b)), ...[-51, 0, 51, 100].map((c) => Math.abs(l - b * 200 - c)))).toBeLessThanOrEqual(7);
+      for (const g of [...fp.section(k, b), ...fp.section(k, b + 1), ...fp.section(k - 1, b), ...fp.section(k + 1, b)]) {
+        if (g.id === f.id || g.kind === 'glade') continue;
+        const apart = g.s >= f.s + f.length || f.s >= g.s + g.length || Math.abs(g.lateral - l) >= (g.width + f.width) / 2;
+        expect(apart, `${tag(f)} on ${g.kind} s=${g.s.toFixed(0)} l=${g.lateral.toFixed(0)}`).toBe(true);
+      }
+    }
+    expect(steeper / all.length).toBeGreaterThan(0.6);
+  }, 60_000);
+
+  it('have a packed run-in cut into the powder, a real wedge, and the deepest snow to land in', () => {
+    for (const { f } of all) {
+      const l = f.lateral, lip = f.s + f.inRun, track = f.runIn!;
+      expect(track).toBeGreaterThan(14);
+      // Run-in: a firm trench, lower than the untouched snow either side of it.
+      const mid = f.s + track * 0.6;
+      expect(fp.snowDepth(mid, l), tag(f)).toBeLessThan(0.25);
+      expect(fp.snowDepth(mid, l + 6)).toBeGreaterThan(0.5);
+      // Wedge: the lip stands its full height over the line of the run-in, about 24 degrees over the slope.
+      expect(fp.heightAt(f, f.inRun, l)).toBeCloseTo(f.height, 5);
+      expect(RAMPS.some((per) => Math.abs(f.inRun - track - per * f.height) < 1e-6), tag(f)).toBe(true);
+      expect(Math.abs(lip - Math.round(lip)), 'the lip sits on a terrain vertex').toBeLessThan(1e-9);
+      expect(fp.lipAt(lip, l)).toBe(true);
+      // Behind it the wedge is cut off: nothing built under the flight.
+      for (let v = 2; v < f.landing; v += 3) expect(fp.heightAt(f, f.inRun + v, l)).toBe(0);
+      // Landing: deeper than the untouched slope beside it, and scored as a clean landing.
+      const land = lip + f.landing * 0.5;
+      // (against the side that lies in the same world: a seam kicker has another face beside it)
+      const beside = Math.min(fp.snowDepth(land, l + f.width / 2 + 12), fp.snowDepth(land, l - f.width / 2 - 12));
+      expect(fp.snowDepth(land, l), tag(f)).toBeGreaterThan(beside + 0.2);
+      expect(fp.landingZone(f, land)).toBe('sweet');
+      expect(fp.landingZone(f, lip - 3)).toBeNull();
+    }
+  });
+
+  it('the snow changes without a step: no kink where the track, the wedge or the landing begin', () => {
+    for (const { f } of all.slice(0, 60)) {
+      for (const dl of [0, 1.5, f.width / 2, f.width / 2 + 4]) {
+        let last = fp.snowDepth(f.s - 2, f.lateral + dl);
+        for (let u = -2 + 0.25; u < f.length + 2; u += 0.25) {
+          const d = fp.snowDepth(f.s + u, f.lateral + dl);
+          expect(Math.abs(d - last), `${tag(f)} u=${u} dl=${dl}`).toBeLessThan(0.16);
+          last = d;
+        }
+      }
+    }
+  });
+
+  it('nothing stands in the line: no tree and no rock from the top of the run-in to the end of the landing', () => {
+    const w = new Float64Array(2);
+    for (const { f, k, b } of all.filter((_, i) => i % 3 === 0)) {
+      fp.trees(k, b);
+      for (let u = 0; u < f.length; u += 1) for (const dl of [-f.width / 2, 0, f.width / 2]) {
+        spline.toWorldXZ(f.s + u, f.lateral + dl, w);
+        expect(fp.obstacleAt(w[0]!, w[1]!, 1), `${tag(f)} u=${u}`).toBeNull();
+      }
+    }
+  }, 120_000);
+
+  it('in a wood the trees stand back: a run-in lane and a landing clearing between the trunks', () => {
+    let wooded = 0;
+    for (const { f, k, b } of all) {
+      let beside = 0;
+      for (const t of [...fp.trees(k, b), ...fp.trees(k, b + 1)]) {
+        if (t.s <= f.s || t.s >= f.s + f.length) continue;
+        expect(Math.abs(t.l - f.lateral), tag(f)).toBeGreaterThan(f.width / 2 + 4);
+        if (Math.abs(t.l - f.lateral) < 20) beside++;
+      }
+      if (beside >= 4) wooded++;
+    }
+    expect(wooded).toBeGreaterThan(8);
+  }, 120_000);
+
+  it('every one lands: flown at 10, 15 and 20 m/s the rider comes down on snow that takes the hit', () => {
+    const cases: string[] = [];
+    for (const { f } of all) {
+      const l = f.lateral, lipS = f.s + f.inRun - 0.05, cp = Math.cos(spline.pitch(lipS));
+      const h = (s: number) => terrain.heightLocal(s, l);
+      const slope = (s: number) => (h(s + 0.5) - h(s - 0.5)) / cp;
+      for (const v of [10, 15, 20]) {
+        const a = Math.atan(slope(lipS - 0.5));
+        let x = 0, y = h(lipS), s = lipS;
+        const vx = v * Math.cos(a);
+        let vy = v * Math.sin(a);
+        for (let t = 0; t < 8; t += 0.005) { vy -= 9.81 * 0.005; x += vx * 0.005; y += vy * 0.005; s = lipS + x / cp; if (t > 0.1 && y <= h(s)) break; }
+        const gs = slope(s), into = Math.abs((-gs * vx + vy) / Math.hypot(gs, 1));
+        if (into > (v === 20 ? 18.9 : 13.5)) cases.push(`${tag(f)} v=${v}: ${into.toFixed(1)} after ${(s - lipS).toFixed(0)} m`);
+      }
+    }
+    // (the designer flies each kicker over the bare landforms; one seam of features it cannot see yet may leave a single one a little hard at 20 m/s)
+    expect(cases.length, cases.join('\n')).toBeLessThanOrEqual(1);
+  }, 120_000);
+
+  it('ridden straight down the run-in the board leaves the lip, flies and rides away', () => {
+    // (on ground that lies level; where the face leans the rider has to hold the line himself)
+    const picks = all.filter(({ f }) => tiltAt(f.s + f.inRun - 2, f.lateral) < 0.12 && tiltAt(f.s + 6, f.lateral) < 0.12).filter((_, i) => i % 5 === 0).slice(0, 14);
+    expect(picks.length).toBeGreaterThan(5);
+    const bad: string[] = [];
+    let flown = 0;
+    for (const { f } of picks) {
+      const airLog: string[] = [];
+      const r = rideBench({ s: f.s + 1, l: f.lateral, amp: 0, seconds: 9, airLog });
+      const off = airLog.some((a) => Math.abs(Number(/^s=(\d+)/.exec(a)?.[1] ?? 0) - f.s - f.inRun) < 5);
+      if (off) flown++;
+      if (!off || r.bail) bad.push(`${tag(f)}: ${off ? '' : 'no air '}${r.bail} ${airLog.join(' | ')}`);
+    }
+    expect(bad).toEqual([]);
+    expect(flown).toBe(picks.length);
+  }, 120_000);
+
+  it('asking about the snow costs next to nothing and makes no garbage on the ride', () => {
+    // (the physics asks many times a step: one short list per section, no searching, no new objects)
+    const f = all[10]!.f;
+    for (let i = 0; i < 2000; i++) fp.snowDepth(f.s + (i % 80), f.lateral + (i % 7) - 3);
+    const t0 = performance.now();
+    let sum = 0;
+    for (let i = 0; i < 200000; i++) sum += fp.snowDepth(f.s + (i % 80) + 0.37, f.lateral + (i % 7) - 3);
+    const us = ((performance.now() - t0) / 200000) * 1000;
+    expect(sum).toBeGreaterThan(0);
+    expect(us).toBeLessThan(5); // (whole suite in parallel on the PC: about 1 to 3.5)
+  });
+});

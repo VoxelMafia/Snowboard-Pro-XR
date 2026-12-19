@@ -44,6 +44,8 @@ export type BlockedFn = (x: number, y: number, z: number) => boolean;
 export type HeightFn = (x: number, z: number) => number;
 
 const OCCLUSION_SAMPLES = 6;
+/** Points tested for tree crowns between the rider's chest and the camera. */
+const TREE_SAMPLES = 6;
 const UP = new THREE.Vector3(0, 1, 0);
 
 /**
@@ -90,6 +92,12 @@ export class ChaseCamera {
   fov: number;
   /** Swing the camera round the rider by this much, rad (the dream line's side and quarter shots). */
   orbitBias = 0;
+  /**
+   * Inside a tree's crown? (render space) The camera comes in along the sight line to stay in front
+   * of the first crown between it and the rider, instead of flying through the branches.
+   */
+  crowns: BlockedFn | null = null;
+  private closeS = 1;
 
   constructor(cfg: Partial<ChaseCameraConfig> = {}) {
     this.cfg = { ...DEFAULT_CHASE, ...cfg };
@@ -238,6 +246,23 @@ export class ChaseCamera {
     }
     this.pos.addVectors(this.anchor, this.rel);
     this.look.addVectors(this.anchor, this.lookRel);
+    // Trees: come in along the line to the rider's chest until no crown is in the way. In
+    // at once (a branch in the lens is never right), out again slowly once the trees are passed.
+    if (this.crowns) {
+      const cy = rider.y + 1.1;
+      let close = 1;
+      // (Not right around the rider: riding under a skirt of branches, coming in would not help.)
+      const reach = this.pos.distanceTo(this.tmp.set(rider.x, cy, rider.z));
+      for (let i = TREE_SAMPLES; i >= 1; i--) {
+        const t = i / TREE_SAMPLES;
+        if (t * reach < 1.6) break;
+        if (this.crowns(rider.x + (this.pos.x - rider.x) * t, cy + (this.pos.y - cy) * t, rider.z + (this.pos.z - rider.z) * t)) close = (i - 1) / TREE_SAMPLES;
+      }
+      const near = 1.3 / Math.max(1.3, reach);
+      close = Math.max(near, close);
+      this.closeS = close < this.closeS ? close : this.closeS + (close - this.closeS) * ease(1.2);
+      if (this.closeS < 0.999) this.pos.sub(this.tmp).multiplyScalar(this.closeS).add(this.tmp);
+    } else this.closeS = 1;
     // Hard floor: never inside the snow even while catching up.
     this.pos.y = Math.max(this.pos.y, ground(this.pos.x, this.pos.z) + c.clearance * 0.6);
 

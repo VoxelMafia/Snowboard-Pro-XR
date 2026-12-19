@@ -10,7 +10,10 @@ import { PAD, setStandInPad, type PadLike } from './GamepadInput';
  *   Right half     the right stick: grabs in the air, butters on the snow
  *   JUMP           hold = crouch, let go = jump (A). At the start it drops in; after a fall it gets up
  *   BRAKE          the heel-side speed check (LT)          GRAB   an Indy without the stick (X)
- *   Top right      menu, view, next friend (in a room)     Top left   hold for a new run
+ *   Top right      menu, view, next friend (in a room)     Top left   hold for a new run, the boot: off the board
+ *   On foot        left stick walks, right stick turns, JUMP throws a snowball
+ *
+ * A stick is only drawn while a thumb is on it: at rest nothing covers the view but the small buttons.
  *
  * Nothing here allocates while riding: the pad object, its buttons and the styles are made once.
  */
@@ -77,11 +80,15 @@ export class TouchControls {
     key('jump', 'JUMP', PAD.A, 62);
     key('brake', 'BRAKE', PAD.LT, 46);
     key('grab', 'GRAB', PAD.X, 46);
+    // Super moves: the feet out of the bindings (the pad's LB / RB). They only do anything in the air, and only light up there.
+    key('foot foot-l', 'L FOOT', PAD.LB, 34);
+    key('foot foot-r', 'R FOOT', PAD.RB, 34);
     key('small menu-key', '\u2261', -1, 30);
     key('small view-key', '\u25C9', PAD.Y, 30);
     this.friend = key('small friend-key', '\u21E5', PAD.VIEW, 30);
     this.friend.hidden = true;
     this.againEl = key('small again-key', '\u21BA', -2, 30);
+    key('small foot-key', '\u{1F97E}', 13, 30); // off the board and on again (the pad's D-pad down)
     const turn = document.createElement('div');
     turn.className = 'turn-phone';
     turn.innerHTML = '<span>\u{1F4F1}</span>Turn your phone sideways to ride<small>Tap to play upright</small>';
@@ -218,14 +225,17 @@ export class TouchControls {
     } catch { /* an iPhone has no full screen for pages */ }
   }
 
-  /** Once per rendered frame. `show` false hides the controls (menu up, headset on) and lets every finger go. */
-  frame(dt: number, show: boolean, inRoom: boolean): void {
+  private air = false;
+
+  /** Once per rendered frame. `show` false hides the controls (menu up, headset on) and lets every finger go; `air`: the rider is in the air (the foot keys light up). */
+  frame(dt: number, show: boolean, inRoom: boolean, air = false): void {
     if (show !== this.shown) {
       this.shown = show;
       this.root.hidden = !show;
       if (show) this.measure(); else this.letGo();
     }
     if (!show) return;
+    if (air !== this.air) { this.air = air; this.root.classList.toggle('air', air); }
     if (inRoom !== this.inRoom) { this.inRoom = inRoom; this.friend.hidden = !inRoom; this.measure(); }
     // Taps let go since the last frame: seen pressed for this one frame, released on the next.
     const b = this.pad.buttons;

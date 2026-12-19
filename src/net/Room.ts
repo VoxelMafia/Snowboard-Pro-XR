@@ -56,6 +56,8 @@ export class Room {
   spot = 0;
   /** Something the room panel shows has changed. */
   onChange: (() => void) | null = null;
+  /** Any other binary message from a friend (snowballs: src/foot/OnFoot). */
+  onData: ((f: Friend, data: DataView) => void) | null = null;
   /** The room is on another mountain (world seed): the host page moves there. */
   onOtherMountain: ((seed: number, code: string) => void) | null = null;
 
@@ -144,6 +146,11 @@ export class Room {
     for (const f of this.friends) f?.wire.send(this.bytes, false);
   }
 
+  /** Something every friend must get (not dropped when the line is busy). */
+  broadcast(bytes: Uint8Array<ArrayBuffer>): void {
+    for (const f of this.friends) f?.wire.send(bytes, true);
+  }
+
   /** Your score has changed: tell the others now rather than at the next look after the room (at most twice a second). */
   tell(): void {
     const now = this.now();
@@ -221,7 +228,11 @@ export class Room {
     const f: Friend = { id: wire.peer, slot, name: 'Rider', score: 0, best: 0, trick: '', combo: 0, spot: held?.spot ?? -1, track: new MotionTrack(), wire, minds: false };
     this.friends[slot] = f;
     wire.onMessage = (d) => {
-      if (typeof d !== 'string') { f.track.push(new DataView(d), this.now()); return; }
+      if (typeof d !== 'string') {
+        const v = new DataView(d);
+        if (v.byteLength > 0 && v.getUint8(0) !== 1) this.onData?.(f, v); else f.track.push(v, this.now());
+        return;
+      }
       this.hear(f, d);
     };
     wire.onClose = () => { if (this.friends[slot] === f) { this.friends[slot] = null; this.onChange?.(); } };

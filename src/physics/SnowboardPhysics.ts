@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import type { BailReason, EventBus, GameEvents, GrabKind, LandingEvent } from '../core/EventBus';
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { RiderInputState } from './Biomechanics';
+import { Bindings } from './Bindings';
 import { LINE_FALL, LINE_STIFFNESS, type Rail, type RailProvider } from './Rails';
 import { Effort } from './Effort';
 import { Ragdoll } from './Ragdoll';
@@ -151,6 +152,8 @@ export interface PhysicsConfig {
   railLineAssist: number;
   /** On a line the board never slides slower than it got on; where the line runs downhill it gains this much besides, m/s^2. */
   railLineGain: number;
+  /** A line carries the rider no faster than this, m/s (unless they got on faster): off its end on a steep glade they leave at a speed they can still steer through the trees. */
+  railLineMax: number;
   /** Speed square into a rock face that the rider still rides out, m/s; harder is a crash. */
   rockImpact: number;
   /**
@@ -222,6 +225,7 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   railAssist: 0,
   railLineAssist: 0,
   railLineGain: 0.6,
+  railLineMax: 16,
   rockImpact: 6,
   rush: 0,
 };
@@ -245,7 +249,8 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   landingAssistWindow: 0.4,
   // Flow: the board answers at once, holds the turn it is given and keeps its speed.
   // Edge to edge in a quarter of a second instead of half, and the turn bites from a small lean.
-  edgeRate: 7.5,
+  // Snappier still: edge to edge in about a fifth of a second for quick short turns.
+  edgeRate: 10,
   edgeBite: 10 * DEG,
   yawSlew: 24,
   // Powder that planes: fast on the open face, and its banks hold a carve like a surfed wave.
@@ -262,7 +267,9 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   hopFollow: 0.3,
   // Turn shape follows speed: a small command is a wide fast arc at speed and a tight turn when slow.
   speedShape: 1,
-  slowTighten: 0.45,
+  // Full stick carves tighter: a deeper edge, and a slow turn closes up much more.
+  maxEdgeAngle: 66 * DEG,
+  slowTighten: 0.6,
   // Slashes and butters: throw the board across the line on purpose and it slides, sprays and comes back.
   slideGrace: 0.6,
   // Glide: the snow lets the board run, so the mountain streams past and a cruise stays fast.
@@ -273,7 +280,7 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   carveAssist: 0.3,
   // The board rolls over like a rider leaning in: it eases onto the edge and settles there
   // (in about a third of a second; at 11 it took 0.4 s and a correction always came late).
-  edgeEase: 14,
+  edgeEase: 18,
   // Left alone the nose comes back onto the line of travel, so a turn never ends in a sideways scrub.
   noseFollow: 7,
   // Glued to the snow: rollers and ripples are ridden, only a real drop, a kicker or a pop is an air.
@@ -578,6 +585,8 @@ export class SnowboardPhysics {
   private takeoffSwitch = false;
   /** Seconds held per grab kind this air. */
   private readonly grabTimes = new Map<GrabKind, number>();
+  /** Super moves: the feet out of the bindings in the air (and the board up in the hands). */
+  readonly bindings = new Bindings();
   private grabTweak = 0;
   private readonly evTake = { time: 0, fromLip: false, popped: false };
   private readonly evBail: { reason: BailReason; time: number } = { reason: 'impact', time: 0 };
@@ -595,6 +604,7 @@ export class SnowboardPhysics {
   /** Place the board on the ground at (x, z) with a horizontal heading and speed along it. */
   reset(x: number, z: number, forwardX: number, forwardZ: number, speed: number, fresh = true): void {
     const s = this.state;
+    this.bindings.reset();
     this.ground.sample(x, z, this.gs);
     s.position.set(x, this.gs.height, z);
     this.sink = 0;
@@ -1296,6 +1306,7 @@ export class SnowboardPhysics {
       this.grabTimes.set(s.grabKind, (this.grabTimes.get(s.grabKind) ?? 0) + dt);
       if (s.grabTime > 0.15) this.grabTweak = Math.max(this.grabTweak, Math.abs(input.edge), Math.abs(input.foreAft), Math.abs(input.windup));
     } else s.grabKind = '';
+    this.bindings.step(input.feet ?? 0, input.grab > 0.5, s.airTime, this.timeToLand, dt);
     this.stepFlip(input, dt);
     this.landingAssist(input, dt);
     this.readyLegs(input, dt);
@@ -1563,6 +1574,10 @@ export class SnowboardPhysics {
     e.grabKind = '';
     for (const [k, t] of this.grabTimes) if (t > best) { best = t; e.grabKind = k; }
     e.grabTweak = this.grabTweak;
+    // Feet still out of the bindings: late on one foot rides away sketchy, a board still in the hands falls.
+    const strap = this.bindings.touchdown();
+    this.bindings.bestInto(e);
+    this.bindings.ground();
     const flipLeft = s.flipAngle - Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI;
     const flipOff = Math.abs(flipLeft);
     const powderDepth = this.gs.surface === 'powder' ? Math.min(1, (this.gs.depth ?? 0) / 0.65) : 0;
@@ -1580,7 +1595,8 @@ export class SnowboardPhysics {
     e.time = s.time;
 
     let reason: BailReason | null = null;
-    if (input.grab > 0.5) reason = 'grabbing';
+    if (strap === 'fall') reason = 'boardOff';
+    else if (input.grab > 0.5) reason = 'grabbing';
     else if (flipOff > c.flipLandTolerance) reason = 'overFlipped';
     // A short hop that comes down crossed up skids out (sketchy) instead of slamming.
     // Well short of the rotation slams; a little short (within 12 deg of the limit) is a stumble to ride out.
@@ -1597,7 +1613,7 @@ export class SnowboardPhysics {
     }
     const offCentre = Math.abs(weight) > 0.5;
     const hard = impact > this.stompLimit();
-    e.grade = hard || misalign > c.stompMisalign + powderDepth * 8 * DEG || offCentre ? 'sketchy' : 'stomp';
+    e.grade = hard || misalign > c.stompMisalign + powderDepth * 8 * DEG || offCentre || strap === 'late' ? 'sketchy' : 'stomp';
     // Sketchy scrubs speed; landing on the tail alone squirts the board out ahead instead.
     if (e.grade === 'sketchy' && !(offCentre && weight < 0 && !hard && misalign <= c.stompMisalign)) s.velocity.multiplyScalar(0.85);
     this.body.land(impact, input.assist);
@@ -1717,6 +1733,7 @@ export class SnowboardPhysics {
     this.trickTime = 0;
     this.swivelReady = false;
     s.rail = rc;
+    this.bindings.ground(); // (a rail is ridden strapped in)
     s.grounded = false;
     s.airTime = 0;
     s.spinMomentum = this.flipMomentum = 0;
@@ -1772,6 +1789,8 @@ export class SnowboardPhysics {
       // A line carries the rider: never slower than they got on, and a little quicker where it runs downhill.
       if (r.dir.y * way < 0) rc.speed += way * c.railLineGain * dt;
       if (Math.abs(rc.speed) < rc.entrySpeed) rc.speed = way * rc.entrySpeed;
+      const cap = Math.max(c.railLineMax, rc.entrySpeed);
+      if (Math.abs(rc.speed) > cap) rc.speed = way * cap;
     }
     rc.along += rc.speed * dt;
     // Over the end of a piece onto the one that carries on from it (a bend, a kink): the grind goes on.
@@ -2018,6 +2037,7 @@ export class SnowboardPhysics {
 
   private bail(reason: BailReason): void {
     const s = this.state;
+    this.bindings.reset(); // (the board is back under the feet for the get-up)
     // Which way the body is thrown, in the board frame: along its travel, or over the side it tipped to.
     const k = this.crash;
     const speed = s.velocity.length();

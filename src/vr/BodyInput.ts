@@ -1,6 +1,7 @@
 import { Biomechanics, DEFAULT_BIOMECH, createInput, type BodyPose, type RiderInputState } from '../physics/Biomechanics';
 import { GazeSteer, type GazeFrame } from '../input/GazeSteer';
 import type { InputSource } from '../input/InputSource';
+import { STOP_ACROSS, stopThrow } from '../input/StopLaw';
 import { PoseMapper, emptyBody, usable, type TrackedBody, type TrackedHand } from './PoseMapper';
 import { LeanSteer } from './LeanSteer';
 import { defaultStance, toStance, wrapAngle, yawOf, type Stance } from './Stance';
@@ -9,8 +10,6 @@ import { Tuning } from './Tuning';
 const DEG = Math.PI / 180;
 /** Skid angle held with the shoulders fully open and scrub = 1. */
 const SCRUB_ANGLE = 24 * DEG;
-/** Board angle across the line of travel in the full brake (hockey stop). */
-const BRAKE_ANGLE = 72 * DEG;
 /** Fast shoulder twist (the part that fades in a third of a second) that throws a slash. */
 const SLASH_TWIST = 32 * DEG;
 /** Look this far off the line of travel starts the full brake; it is full on 20 degrees further. */
@@ -369,21 +368,19 @@ export class BodyInput implements InputSource {
     // further open, the more speed it scrubs. Closed shoulders leave the board alone.
     // Opened hard (well past a speed check) it is the full brake: the board swings right across the
     // line onto its uphill edge, a hockey stop, and the physics holds it still once it has stopped.
-    // Full brake (standing): look right across the slope, far past any steering look, and keep
-    // looking. The board swings across the line onto its uphill edge, a hockey stop, and the
+    // Full brake (standing or seated): look right across the slope, far past any steering look, and
+    // keep looking. The board is thrown across the line onto its uphill edge, a hockey stop, and the
     // physics holds it still once it has stopped. A glance does nothing.
     const style = !this.seated && grounded && !this.freeLook;
-    const across = style && this.lookAhead >= 1 ? Math.min(1, Math.max(0, (Math.abs(gap) - (this.braking > 0 ? BRAKE_LOOK - 20 * DEG : BRAKE_LOOK)) / (20 * DEG))) : 0;
+    const across = grounded && !this.freeLook && this.lookAhead >= 1 ? Math.min(1, Math.max(0, (Math.abs(gap) - (this.braking > 0 ? BRAKE_LOOK - 20 * DEG : BRAKE_LOOK)) / (20 * DEG))) : 0;
     this.brakeTime = across > 0 ? this.brakeTime + dt : 0;
     const hard = this.brakeTime > 0.25 ? Math.max(across, this.braking > 0 ? 0.5 : 0) : 0;
     this.braking = hard;
     if (hard > 0) {
-      const want = Math.sign(gap) * BRAKE_ANGLE;
+      const want = Math.sign(gap) * STOP_ACROSS;
       const skid = wrapAngle(boardYaw - travelYaw);
-      let p = -Math.max(-1, Math.min(1, (want - skid) / (12 * DEG)));
-      // Held across the line the board must keep being pushed there, or the slide ends by itself.
-      if (Math.abs(p) < 0.35) p = 0.35 * Math.sign(p || -gap);
-      this.scrubPivot += (p - this.scrubPivot) * Math.min(1, dt * 8);
+      // Thrown across fast and kept pushed there, or the slide ends by itself (the shared stop law).
+      this.scrubPivot += (-stopThrow(want - skid) - this.scrubPivot) * Math.min(1, dt * 14);
     } else if (this.open > 0 && slip < 60 * DEG) {
       const want = Math.sign(this.shoulder) * this.open * t.scrub * SCRUB_ANGLE;
       const skid = wrapAngle(boardYaw - travelYaw);
@@ -442,7 +439,10 @@ export class BodyInput implements InputSource {
   }
 
   /** What the trick layer hands to the physics this frame (see tricks()). */
-  readonly trick = { windup: 0, foreAft: 0, compression: 0, grab: 0, spot: 0, spinDir: 0, air: 0, turn: 0 };
+  readonly trick = { windup: 0, foreAft: 0, compression: 0, grab: 0, spot: 0, spinDir: 0, air: 0, turn: 0, feet: 0 };
+  /** This air a hand has had the board (lead, rear): pulled back up, it takes that foot out of its binding. */
+  private hadLead = false;
+  private hadRear = false;
   private readonly grabP = { x: 0, y: 0, z: 0 };
 
   /** On a rail or a log: the shoulders turn the board on it, the weight along the board presses nose or tail. */
@@ -516,6 +516,8 @@ export class BodyInput implements InputSource {
       }
       this.backTime = 0;
       this.grabHold = 0;
+      this.hadLead = this.hadRear = false;
+      k.feet = 0;
       k.air = 0;
       k.windup = w;
       k.spinDir = Math.abs(w) > 0.05 ? Math.sign(w) : 0;
@@ -600,6 +602,19 @@ export class BodyInput implements InputSource {
     if (k.air > 0.08 && (this.reaches(lead, t.grabY) || this.reaches(rear, t.grabY))) { k.grab = 1; this.grabHold = 0.6; }
     else if (this.grabHold > 0 && (!lead || !rear)) { k.grab = 1; this.grabHold -= dt; }
     else this.grabHold = 0;
+
+    // Super moves: grab the board, then pull that hand back up past the knees and the foot on that
+    // side comes out of its binding (lead hand = leading foot). One hand up and the other still on
+    // the board: both feet out, the board held under you (no-footer). Both hands up: the board comes
+    // up with them (board-off). Back down to the board, or near the snow, the feet strap in.
+    const downL = k.air > 0.08 && this.reaches(lead, t.grabY), downR = k.air > 0.08 && this.reaches(rear, t.grabY);
+    if (downL) this.hadLead = true;
+    if (downR) this.hadRear = true;
+    const lift = t.grabY + t.superLift;
+    const upL = this.hadLead && !!lead && lead.y > lift, upR = this.hadRear && !!rear && rear.y > lift;
+    k.feet = upL && upR ? 3 : (upL && downR) || (upR && downL) ? 3 : upL ? 1 : upR ? 2 : 0;
+    // (A hand lifted with the board in it is not grabbing it at the board any more.)
+    if (upL && upR) k.grab = 0;
   }
 
   private reaches(hand: TrackedHand | null, below: number): boolean {
@@ -650,8 +665,9 @@ export class BodyInput implements InputSource {
     out.compression = k.compression;
     out.windup = k.windup;
     // Opened shoulders swing the board across the line a little: a speed check. Closed = full speed.
-    out.pivot = this.freeLook ? 0 : Math.max(-1, Math.min(1, this.scrubPivot + this.stylePivot));
+    out.pivot = this.freeLook ? 0 : Math.max(-2, Math.min(2, this.scrubPivot + this.stylePivot));
     out.grab = k.grab;
+    out.feet = k.feet;
     out.spot = k.spot;
     // Stretched out tall = laid out in the air (crouched = tucked, through the compression).
     out.style = this.latest.style ?? 0;

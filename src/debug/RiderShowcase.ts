@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Environment } from '../render/Environment';
-import { makeBoardModel } from '../render/BoardModel';
+import { bootsOf, makeBoardModel } from '../render/BoardModel';
 import { RiderModel, type RiderPose } from '../render/RiderModel';
 
 /**
@@ -99,7 +99,9 @@ renderer.setAnimationLoop(() => {
     if (wasUp && !up) rider.land(5);
     wasUp = up;
   }
+  if (params.has('feet')) { const f = params.get('feet')!.split(',').map(Number); pose.feetOut = [f[0] ?? 0, f[1] ?? 0]; pose.boardOff = f[2] ?? 0; pose.air = true; }
   rider.update(dt, pose);
+  rider.placeBoots(board, bootsOf(board));
   // &at=rad freezes the shown flip rotation (the pose still flips, so the shape stays on).
   board.quaternion.setFromAxisAngle(X_AXIS, flips ? (params.has('at') ? Number(params.get('at')) : pose.flipAngle!) : -rider.press);
   if (pose.edgeAngle) board.quaternion.multiply(edgeQ.setFromAxisAngle(Z_AXIS, -pose.edgeAngle)); // carve: roll onto the edge
