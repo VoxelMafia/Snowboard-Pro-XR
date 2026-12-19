@@ -475,6 +475,7 @@ if (vehicles) scene.add(vehicles.group);
 const liftRuins = params.get('lifts') === '0' ? null
   : new LiftRuins(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop', params.get('vehicledemo') === '1');
 if (liftRuins) scene.add(liftRuins.group);
+if (params.has('debug')) Object.assign(window, { __lifts: liftRuins });
 // Coloured smoke flares on spots beside the line (?flares=0 off) and northern lights after dark (?aurora=0 off).
 const flares = params.get('flares') === '0' ? null
   : new Flares(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop' ? 96 : 240, params.get('vehicledemo') === '1');
@@ -487,6 +488,7 @@ const auroraAt = new THREE.Vector3();
 const landmarks = params.get('landmarks') === '0' ? null
   : new Landmarks(terrain, spline, (s) => features.corridorCenter(s), params.get('vehicledemo') === '1');
 if (landmarks) scene.add(landmarks.group);
+if (params.has('debug')) Object.assign(window, { __landmarks: landmarks });
 // Glitter left hanging after a long air, shooting stars after dark (?moments=0 off).
 const moments = params.get('moments') === '0' ? null : new DreamMoments(quality.name !== 'desktop' ? 160 : 320);
 if (moments) scene.add(moments.group);
@@ -1180,6 +1182,7 @@ function renderFrame(alpha: number): void {
   // Sliding a rail: sparks off steel, snow and bark dust off wood, from under the board.
   if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);
   grindFx.update(dt);
+  vehicles?.setNight(day ? day.night : 0);
   vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001);
   liftRuins?.frame(dt, riderS, riderL, origin);
   if (flares) {
