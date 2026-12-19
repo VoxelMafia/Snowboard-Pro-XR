@@ -19,6 +19,9 @@ import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
 import { DayCycle } from './living/DayCycle';
 import { LivingWorld } from './living/LivingWorld';
 import { Vehicles } from './living/Vehicles';
+import { LiftRuins } from './living/LiftRuins';
+import { Flares } from './living/Flares';
+import { Aurora } from './render/Aurora';
 import { PostFX } from './render/PostFX';
 import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap, boardCut } from './render/TrailMap';
@@ -466,6 +469,18 @@ if (living) scene.add(living.group);
 const vehicles = params.get('vehicles') === '0' ? null
   : new Vehicles(terrain, spline, (s) => features.corridorCenter(s), living ? living.puffs : null, quality.name !== 'desktop', params.get('vehicledemo') === '1');
 if (vehicles) scene.add(vehicles.group);
+// An old chairlift line rusting on a far face and a gondola still crossing the valley (?lifts=0 off).
+const liftRuins = params.get('lifts') === '0' ? null
+  : new LiftRuins(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop', params.get('vehicledemo') === '1');
+if (liftRuins) scene.add(liftRuins.group);
+// Coloured smoke flares on spots beside the line (?flares=0 off) and northern lights after dark (?aurora=0 off).
+const flares = params.get('flares') === '0' ? null
+  : new Flares(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop' ? 96 : 240, params.get('vehicledemo') === '1');
+if (flares) scene.add(flares.group);
+const aurora = params.get('aurora') === '0' ? null : new Aurora(SUN_DIR);
+if (aurora) scene.add(aurora.mesh);
+if (params.has('debug')) (window as unknown as { __aurora: unknown }).__aurora = aurora;
+const auroraAt = new THREE.Vector3();
 if (params.has('debug')) (window as unknown as { __vehicles: unknown }).__vehicles = vehicles;
 if (params.has('debug')) (window as unknown as { __living: unknown }).__living = living;
 const livingRider = { x: 0, y: 0, z: 0, vx: 0, vz: 0, s: 0, l: 0, riding: false, flying: false, turn: 0, nx: 0, ny: 1, nz: 0 };
@@ -1156,6 +1171,12 @@ function renderFrame(alpha: number): void {
   if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);
   grindFx.update(dt);
   vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001);
+  liftRuins?.frame(dt, riderS, riderL, origin);
+  if (flares) {
+    flares.setView(renderer.getContext().drawingBufferHeight, camera.fov);
+    flares.frame(dt, riderS, riderL, origin);
+  }
+  if (aurora && day) aurora.frame(now * 0.001, day.night, camera.getWorldPosition(auroraAt));
   if (living) {
     const lr = livingRider, onRun = flow.state === 'run' || flow.state === 'dream';
     lr.x = s.position.x; lr.y = s.position.y; lr.z = s.position.z; lr.vx = s.velocity.x; lr.vz = s.velocity.z;
