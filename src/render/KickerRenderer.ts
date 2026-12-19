@@ -7,8 +7,10 @@ import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
 const PAINT = 0x1f5fe0;
 /** Paint stations across the lip, and how far the band reaches back onto the ramp and over the edge, m. */
 const ACROSS = 6, BACK = 0.6, OVER = 0.5;
-/** Floats per kicker in the merged buffers (non-indexed triangles, xyz). */
-const PAINT_FLOATS = 2 * (ACROSS - 1) * 6 * 3;
+/** Stations along each side edge, painted back up the ramp from the lip over this share of it. */
+const SIDE = 4, SIDE_BACK = 0.6;
+/** Floats per kicker in the merged buffers (non-indexed triangles, xyz): the lip band, then both side edges. */
+const PAINT_FLOATS = (2 * (ACROSS - 1) + 2 * (SIDE - 1)) * 6 * 3;
 /** Far wedge: 4 ramp quads x 2 across on top, 4 quads down each side, 2 down the cut face. */
 const WEDGE_FLOATS = (4 * 2 + 4 * 2 + 2) * 6 * 3;
 /** Kickers looked at per update are those whose section is ready; at most this many sections laid out per update. */
@@ -44,6 +46,8 @@ export class KickerRenderer {
   private readonly dist: Float64Array;
   private readonly origin = new THREE.Vector3();
   private readonly w = new Float64Array(2);
+  /** Scratch points for a kicker's shapes. */
+  private readonly grid = new Float64Array(3 * ACROSS * 3);
   private readonly a = new THREE.Vector3();
   private readonly b = new THREE.Vector3();
   private readonly c = new THREE.Vector3();
@@ -205,24 +209,36 @@ export class KickerRenderer {
   }
 
   /**
-   * The blue band along the lip: from BACK metres up the ramp to OVER metres over the edge,
-   * across the wedge. On the near ring it follows the drawn triangles; afar it sits on the wedge.
+   * The blue paint: a band along the lip, from BACK metres up the ramp to OVER metres over the
+   * edge, and a line down each side edge of the wedge back up the ramp, the way a crew marks a
+   * take-off so it reads from the top of the line. On the near ring it follows the drawn
+   * triangles; afar it sits on the wedge.
    */
   private buildPaint(f: Feature, near: boolean): Float64Array {
-    const lip = f.s + f.inRun, hw = f.width / 2 - 0.3;
+    const lip = f.s + f.inRun, hw = f.width / 2 - 0.3, ramp = f.inRun - f.runIn!;
+    const y = (s: number, l: number): number => near ? this.drawn(s, l) + 0.05 : this.terrain.heightLocal(s, l) + 0.06;
+    const out = new Float64Array(PAINT_FLOATS);
+    // (afar the last row folds onto the wedge's top edge: the lip band is the top strip only)
     const rows = near ? [lip - BACK, lip, lip + OVER] : [lip - BACK, lip, lip];
-    const v = new Float64Array(3 * ACROSS * 3);
+    const v = this.grid;
     for (let r = 0; r < 3; r++) for (let j = 0; j < ACROSS; j++) {
       const l = f.lateral - hw + (2 * hw * j) / (ACROSS - 1), s = rows[r]!;
-      // (afar the last row folds onto the wedge's top edge: the band is the top strip only)
-      const y = near ? this.drawn(s, l) + 0.05 : this.terrain.heightLocal(s, l) + 0.06;
-      this.put(v, (r * ACROSS + j) * 3, s, l, y);
+      this.put(v, (r * ACROSS + j) * 3, s, l, y(s, l));
     }
-    const out = new Float64Array(PAINT_FLOATS);
     let i = 0;
     for (let r = 0; r < 2; r++) for (let j = 0; j < ACROSS - 1; j++) {
       const p = r * ACROSS + j;
       i = this.quad(out, i, v, p, p + 1, p + ACROSS, p + ACROSS + 1);
+    }
+    for (const side of [-1, 1]) {
+      for (let r = 0; r < SIDE; r++) {
+        const s = lip - BACK - (ramp * SIDE_BACK - BACK) * (1 - r / (SIDE - 1));
+        for (let j = 0; j < 2; j++) {
+          const l = f.lateral + side * (hw - 0.45 * j);
+          this.put(v, (r * 2 + j) * 3, s, l, y(s, l));
+        }
+      }
+      for (let r = 0; r < SIDE - 1; r++) i = this.quad(out, i, v, r * 2, r * 2 + 1, r * 2 + 2, r * 2 + 3);
     }
     return out;
   }

@@ -152,7 +152,7 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
     /** Gives f a wedge H high whose ramp is `per` metres long per metre of height; true if its ground is free. */
     const shape = (H: number, per: number, landing: number): boolean => {
       const track = 8 + 1.5 * H, ramp = per * H;
-      f.height = H; f.width = 6 + H; f.runIn = track; f.inRun = track + ramp; f.landing = landing;
+      f.height = H; f.width = 7 + 1.5 * H; f.runIn = track; f.inRun = track + ramp; f.landing = landing;
       f.s = lip - track - ramp; f.length = track + ramp + 1 + landing;
       // Its ground runs from the top of the run-in to past where the fastest rider comes down, all inside the section.
       return f.s >= s0 + TOP_CLEAR && f.s + f.length <= s0 + L - END_CLEAR && free(f);
