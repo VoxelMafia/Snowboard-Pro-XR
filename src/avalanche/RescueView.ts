@@ -64,13 +64,13 @@ export class RescueView {
   attachHand(parent: THREE.Object3D, left: { x: number; y: number; z: number } | null, head: { x: number; y: number; z: number }): void {
     if (this.beacon.mesh.parent !== parent) parent.add(this.beacon.mesh, this.guide.mesh);
     // A hand that is not tracked: hold them low in front of the face.
-    const h = left ?? { x: head.x - 0.15, y: head.y - 0.35, z: head.z - 0.4 };
-    this.beacon.mesh.position.set(h.x, h.y + 0.06, h.z);
-    this.guide.mesh.position.set(h.x + 0.08, h.y + 0.26, h.z - 0.05);
+    const hx = left ? left.x : head.x - 0.15, hy = left ? left.y : head.y - 0.35, hz = left ? left.z : head.z - 0.4;
+    this.beacon.mesh.position.set(hx, hy + 0.06, hz);
+    this.guide.mesh.position.set(hx + 0.08, hy + 0.26, hz - 0.05);
     this.guide.mesh.scale.setScalar(0.6);
-    this.q.set(head.x, head.y, head.z);
-    this.beacon.mesh.lookAt(parent.localToWorld(this.q.clone()));
-    this.guide.mesh.lookAt(parent.localToWorld(this.q.clone()));
+    parent.localToWorld(this.q.set(head.x, head.y, head.z));
+    this.beacon.mesh.lookAt(this.q);
+    this.guide.mesh.lookAt(this.q);
   }
 
   /**

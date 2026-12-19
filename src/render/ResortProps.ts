@@ -110,7 +110,7 @@ export class ResortProps {
     }
   }
 
-  private streamKey = '';
+  private readonly streamKey = [NaN, NaN, NaN, NaN, NaN];
   private readonly w = new Float64Array(2);
   private readonly p = new THREE.Vector3();
 
@@ -120,9 +120,9 @@ export class ResortProps {
    */
   stream(fp: FeaturePlacer, spline: SlopeSpline, terrain: ChunkGenerator, riderS: number, riderL: number, origin: THREE.Vector3): void {
     const k0 = Math.floor(Math.max(0, riderS) / fp.sectionLength), b0 = fp.bandOf(riderL);
-    const key = `${k0}|${b0}|${origin.x}|${origin.y}|${origin.z}`;
-    if (key === this.streamKey) return;
-    this.streamKey = key;
+    const sk = this.streamKey;
+    if (sk[0] === k0 && sk[1] === b0 && sk[2] === origin.x && sk[3] === origin.y && sk[4] === origin.z) return;
+    sk[0] = k0; sk[1] = b0; sk[2] = origin.x; sk[3] = origin.y; sk[4] = origin.z;
     this.clear();
     const towers = new Map<number, { seq: number; pos: THREE.Vector3 }[]>();
     // Quest keeps only the rider's band and the next section ahead.

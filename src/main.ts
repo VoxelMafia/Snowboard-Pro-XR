@@ -157,6 +157,10 @@ let saverPilot: Autopilot | null = null;
 let saverStuck = 0;
 let saverLines = 0;
 watchInput(saver);
+/** Filled in place every frame for the HUD and the sound mix: the ride loop allocates nothing. */
+const hudData = { edgeDeg: 0, speedKmh: 0, flow: 0, carving: false } as Parameters<typeof rig.hud.update>[1];
+const audioState = {} as Parameters<typeof sound.update>[0];
+const debugCallouts = params.has('debug');
 const tricks = new TrickTracker(bus, spline, features);
 // Every ride is a competition: points from the first drop-in to the end of the visit, alone or in a room.
 const competition = new Competition(tricks, browserStore());
@@ -1025,16 +1029,17 @@ function renderFrame(alpha: number): void {
   }
   if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings());
   xr.holding = s.holding && !s.crashed && !runOver;
-  rig.hud.update(dt, {
-    edgeDeg: (s.edgeAngle * 180) / Math.PI,
-    speedKmh: physics.pace * 3.6,
-    flow: tricks.flow,
-    carving: physics.lastCarving,
-    // A clean screen while riding: trick, air and points callouts only show with ?debug (scoring still runs).
-    ...(tricks.last && params.has('debug')
-      ? { trick: tricks.last.trick, verdict: tricks.last.verdict, points: tricks.last.points, calloutAge: s.time - tricks.last.time }
-      : {}),
-  });
+  hudData.edgeDeg = (s.edgeAngle * 180) / Math.PI;
+  hudData.speedKmh = physics.pace * 3.6;
+  hudData.flow = tricks.flow;
+  hudData.carving = physics.lastCarving;
+  // A clean screen while riding: trick, air and points callouts only show with ?debug (scoring still runs).
+  const callout = debugCallouts ? tricks.last : null;
+  hudData.trick = callout ? callout.trick : undefined;
+  hudData.verdict = callout ? callout.verdict : undefined;
+  hudData.points = callout ? callout.points : undefined;
+  hudData.calloutAge = callout ? s.time - callout.time : undefined;
+  rig.hud.update(dt, hudData);
 
   // Twin carve trails from the two edges, glowing brighter on a clean carve.
   if (s.grounded && !runOver && !s.crashed && renderPos.distanceToSquared(lastTrail) > 0.09) {
@@ -1147,22 +1152,12 @@ function renderFrame(alpha: number): void {
   if (day) { if (dayHeld >= 0) day.set(dayHeld % 1); else day.ride(Math.max(0, riderS - SPAWN_S)); }
   env.update(camera.getWorldPosition(trailP), focus);
   snowfall.update(trailP, now / 1000);
-  sound.update({
-    speed: physics.pace,
-    grounded: s.grounded,
-    holding: s.holding,
-    crashed: s.crashed,
-    crashSlideSpeed: physics.crash.slideSpeed,
-    runOver,
-    edgeAngle: s.edgeAngle,
-    slipAngle: physics.lastSlip,
-    carving: physics.lastCarving,
-    surface: gs.surface,
-    chatter: physics.chatter,
-    wobble: physics.wobble,
-    rail: s.rail ? s.rail.rail.kind : null,
-    veil: flow.veil,
-  });
+  const a = audioState;
+  a.speed = physics.pace; a.grounded = s.grounded; a.holding = s.holding; a.crashed = s.crashed;
+  a.crashSlideSpeed = physics.crash.slideSpeed; a.runOver = runOver; a.edgeAngle = s.edgeAngle;
+  a.slipAngle = physics.lastSlip; a.carving = physics.lastCarving; a.surface = gs.surface;
+  a.chatter = physics.chatter; a.wobble = physics.wobble; a.rail = s.rail ? s.rail.rail.kind : null; a.veil = flow.veil;
+  sound.update(a);
 
   // Snowballs fly in every game in the room; the board lies where it was left.
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);

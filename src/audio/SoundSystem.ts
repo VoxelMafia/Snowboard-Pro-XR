@@ -94,16 +94,9 @@ function smoothstep(e0: number, e1: number, x: number): number {
  * - Chopped crud chatter (`crud_chatter`) tracks surface roughness (`crud`/`windcrust`/`ice`), board `chatter`, and `wobble`.
  * - Alpine wind (`wind_rush`) swells nonlinearly with speed and opens up cleanly while airborne when snow goes silent.
  */
-export function computeSoundMix(s: RideAudioState): SoundMixTargets {
+export function computeSoundMix(s: RideAudioState, out?: SoundMixTargets): SoundMixTargets {
   if (s.runOver) {
-    return {
-      glideGain: 0, glideRate: 0.85, glideCutoff: 1200,
-      carveGain: 0, carveRate: 0.9, carveCutoff: 1800, carvePan: 0,
-      powderGain: 0, powderRate: 0.9, powderCutoff: 1600,
-      crudGain: 0, crudRate: 0.9,
-      windGain: 0.02, windRate: 0.8, windCutoff: 450,
-      railGain: 0, railPitch: 1,
-    };
+    return out ? Object.assign(out, RUN_OVER) : { ...RUN_OVER };
   }
 
   const activeSpeed = s.crashed ? s.crashSlideSpeed : s.holding ? 0 : s.speed;
@@ -163,15 +156,25 @@ export function computeSoundMix(s: RideAudioState): SoundMixTargets {
   const railGain = s.rail && !s.crashed ? smoothstep(1.0, 6.0, activeSpeed) * 0.36 * veilDuck : 0;
   const railPitch = clamp(0.85 + speedNorm * 0.45, 0.8, 1.5);
 
-  return {
-    glideGain, glideRate, glideCutoff,
-    carveGain, carveRate, carveCutoff, carvePan,
-    powderGain, powderRate, powderCutoff,
-    crudGain, crudRate,
-    windGain, windRate, windCutoff,
-    railGain, railPitch,
-  };
+  if (!out) return { glideGain, glideRate, glideCutoff, carveGain, carveRate, carveCutoff, carvePan, powderGain, powderRate, powderCutoff, crudGain, crudRate, windGain, windRate, windCutoff, railGain, railPitch };
+  out.glideGain = glideGain; out.glideRate = glideRate; out.glideCutoff = glideCutoff;
+  out.carveGain = carveGain; out.carveRate = carveRate; out.carveCutoff = carveCutoff; out.carvePan = carvePan;
+  out.powderGain = powderGain; out.powderRate = powderRate; out.powderCutoff = powderCutoff;
+  out.crudGain = crudGain; out.crudRate = crudRate;
+  out.windGain = windGain; out.windRate = windRate; out.windCutoff = windCutoff;
+  out.railGain = railGain; out.railPitch = railPitch;
+  return out;
 }
+
+/** The mix once the run is over: copied, never handed out, so callers may change theirs. */
+const RUN_OVER: Readonly<SoundMixTargets> = {
+  glideGain: 0, glideRate: 0.85, glideCutoff: 1200,
+  carveGain: 0, carveRate: 0.9, carveCutoff: 1800, carvePan: 0,
+  powderGain: 0, powderRate: 0.9, powderCutoff: 1600,
+  crudGain: 0, crudRate: 0.9,
+  windGain: 0.02, windRate: 0.8, windCutoff: 450,
+  railGain: 0, railPitch: 1,
+};
 
 type LoopId = 'glide' | 'carve' | 'powder' | 'crud' | 'wind';
 type ShotId = 'dropIn' | 'takeoff' | 'landStomp' | 'landHeavy';
@@ -451,27 +454,30 @@ export class SoundSystem {
     osc.stop(now + 0.15);
   }
 
+  /** Reused every frame by update(). */
+  private readonly mix = {} as SoundMixTargets;
+
+  private apply(id: LoopId, t: number, gain: number, rate: number, cutoff: number, pan = 0): void {
+    const ch = this.loops.get(id);
+    if (!ch) return;
+    const tau = 0.045;
+    ch.gain.gain.setTargetAtTime(gain, t, tau);
+    ch.filter.frequency.setTargetAtTime(clamp(cutoff, 200, 14000), t, tau);
+    if (ch.source) ch.source.playbackRate.setTargetAtTime(rate, t, 0.06);
+    if (ch.panner) ch.panner.pan.setTargetAtTime(pan, t, 0.06);
+  }
+
   /** Update continuous audio stems each render frame. */
   update(state: RideAudioState): void {
     if (!this.ctx || this.ctx.state !== 'running') return;
-    const mix = computeSoundMix(state);
+    const mix = computeSoundMix(state, this.mix);
     const t = this.ctx.currentTime;
-    const tau = 0.045;
 
-    const apply = (id: LoopId, gain: number, rate: number, cutoff: number, pan = 0): void => {
-      const ch = this.loops.get(id);
-      if (!ch) return;
-      ch.gain.gain.setTargetAtTime(gain, t, tau);
-      ch.filter.frequency.setTargetAtTime(clamp(cutoff, 200, 14000), t, tau);
-      if (ch.source) ch.source.playbackRate.setTargetAtTime(rate, t, 0.06);
-      if (ch.panner) ch.panner.pan.setTargetAtTime(pan, t, 0.06);
-    };
-
-    apply('glide', mix.glideGain, mix.glideRate, mix.glideCutoff);
-    apply('carve', mix.carveGain, mix.carveRate, mix.carveCutoff, mix.carvePan);
-    apply('powder', mix.powderGain, mix.powderRate, mix.powderCutoff);
-    apply('crud', mix.crudGain, mix.crudRate, 4600);
-    apply('wind', mix.windGain, mix.windRate, mix.windCutoff);
+    this.apply('glide', t, mix.glideGain, mix.glideRate, mix.glideCutoff);
+    this.apply('carve', t, mix.carveGain, mix.carveRate, mix.carveCutoff, mix.carvePan);
+    this.apply('powder', t, mix.powderGain, mix.powderRate, mix.powderCutoff);
+    this.apply('crud', t, mix.crudGain, mix.crudRate, 4600);
+    this.apply('wind', t, mix.windGain, mix.windRate, mix.windCutoff);
 
     if (this.railGainNode && this.railFilter && this.railOscA && this.railOscB) {
       const isRail = state.rail === 'rail';

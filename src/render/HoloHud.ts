@@ -6,10 +6,10 @@ export interface HudData {
   flow: number;
   carving: boolean;
   /** Latest trick callout (shown for a few seconds). */
-  trick?: string;
-  verdict?: string;
-  points?: number;
-  calloutAge?: number;
+  trick?: string | undefined;
+  verdict?: string | undefined;
+  points?: number | undefined;
+  calloutAge?: number | undefined;
 }
 
 /**
@@ -75,20 +75,22 @@ export class HoloHud {
   private readonly ctx2: CanvasRenderingContext2D | null;
   private readonly tex2: THREE.CanvasTexture | null;
   private readonly callout: THREE.Mesh;
-  private lastCallout = '';
+  private lastTrick: string | undefined = '';
+  private lastVerdict: unknown = undefined;
+  private lastPoints: unknown = undefined;
 
   private drawCallout(d: HudData): void {
     const age = d.calloutAge ?? 99;
     const show = d.trick !== undefined && age < 2.2;
-    const key = show ? `${d.trick}|${d.verdict}|${d.points}` : '';
     this.callout.visible = show;
     const m = this.callout.material as THREE.MeshBasicMaterial;
     // Pop in (slight overshoot), hold, then fade out.
     m.opacity = show ? Math.min(1, (2.2 - age) / 0.6) : 0;
     const pop = age < 0.25 ? 1 + 0.25 * Math.sin((age / 0.25) * Math.PI) : 1;
     this.callout.scale.setScalar(pop);
-    if (key === this.lastCallout) return;
-    this.lastCallout = key;
+    const trick = show ? d.trick : '', verdict = show ? d.verdict : undefined, points = show ? d.points : undefined;
+    if (trick === this.lastTrick && verdict === this.lastVerdict && points === this.lastPoints) return;
+    this.lastTrick = trick; this.lastVerdict = verdict; this.lastPoints = points;
     if (!show || !this.ctx2 || !this.tex2) return;
     const g = this.ctx2;
     g.clearRect(0, 0, 512, 128);
