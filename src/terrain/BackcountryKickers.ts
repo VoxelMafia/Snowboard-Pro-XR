@@ -190,6 +190,55 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
   }
 }
 
+/**
+ * The big kicker at the head of a line (the way a film crew's line map starts every line, and a
+ * contest venue opens with its jump at the top of the ridge): its run-in starts `top` metres into
+ * the section at lateral l, and the whole of it (run-in, wedge and landing) fits in `room` metres.
+ * As big as the snow below lands at 10, 15 and 20 m/s, 2.4 to 5.5 m; null where even the smallest
+ * would not land or fit. The caller gives it its id.
+ */
+/** The shortest landing a line's head kicker keeps to itself, metres past the lip (the line's next hit starts just below). */
+const HEAD_LANDING = 20;
+/** The ground down a line, a metre at a time from the head kicker's run-in (designLineKicker). */
+const lineG = new Float64Array(150);
+export function designLineKicker(fp: FeaturePlacer, k: number, b: number, top: number, l: number, room: number): Feature | null {
+  // (the ground down the line read once a metre: every size and lip is flown over the same snow)
+  const s0 = k * fp.sectionLength, from = s0 + top;
+  for (let m = 0; m < lineG.length; m++) lineG[m] = fp.groundOffset(from + m, l);
+  const R = (s: number, _x: number): number => {
+    const x = Math.max(0, Math.min(lineG.length - 1.001, s - from)), i = Math.floor(x);
+    return lineG[i]! + (lineG[i + 1]! - lineG[i]!) * (x - i);
+  };
+  const f: Feature = {
+    kind: 'stepDown', id: 0, s: s0 + top, lateral: l, length: 0, width: 0, height: 0, inRun: 0, deck: 1, landing: 0, knuckleHeight: 0,
+    count: 0, side: 1, topStart: 0, topEnd: 0, gapA: 0, gapB: 0, huge: false, natural: true, runIn: 0, head: true,
+  };
+  const pitch = fp.pitchAt(s0 + top + 40), sp = Math.sin(pitch), cp = Math.cos(pitch);
+  const cap = Math.min(5.5, Math.max(MIN_H, fp.stageAt(s0 + top + 40, l) === 'steep' ? 5.5 : fp.stageAt(s0 + top + 40, l) === 'mellow' ? 3.8 : 4.8));
+  for (const H of [cap, (cap + MIN_H) / 2, MIN_H]) for (const up of LIP_UP) {
+    // (a short track: the rider drops in from the line above, already moving)
+    const track = 6 + H, lip = Math.round(s0 + top + track + 3 * H);
+    const above = (R(lip - 16, l) - R(lip, l)) / 16, grade = Math.tan(pitch) + above, per = rampFor(grade, up);
+    const ramp = per * H;
+    if (track + ramp + 1 + HEAD_LANDING > room) continue;
+    const at = s0 + top + track + ramp, here = R(at, l);
+    for (let i = 0; i < under.length; i++) under[i] = i === 0 ? 0 : R(at + i * STEP, l) - here;
+    // (its landing is kept to itself as far as a rider dropping in from the line above flies, 15 m/s;
+    // a faster one still comes down soft, further on the line's own snow)
+    let lands = true, reach = 0;
+    for (let i = 0; i < SPEEDS.length && lands; i++) {
+      lands = flight(SPEEDS[i]!, 2 / per - sp - above, H, sp, cp) <= INTO[i]!;
+      if (i === 1) reach = cameDown;
+    }
+    const landing = Math.max(HEAD_LANDING, reach + 6);
+    if (!lands || track + ramp + 1 + landing > room) continue;
+    f.height = H; f.width = 8 + 1.8 * H; f.runIn = track; f.inRun = track + ramp; f.landing = landing;
+    f.length = track + ramp + 1 + landing;
+    return f;
+  }
+  return null;
+}
+
 /** The wedge along the run: 0 on the run-in track, curving up to the lip, cut off behind it. */
 export function kickerProfile(f: Feature, u: number): number {
   const r = u - f.runIn!, ramp = f.inRun - f.runIn!;
@@ -393,12 +442,15 @@ export function designMonster(fp: FeaturePlacer, k: number, b: number, cost: (l:
     monsterProfile(ground, gA, H, up, E, lift);
     const ll = mLand;
     // Stored as the shaped ground (the run-in line carried on under the wedge) and, after it, the
-    // wedge standing on it: the ground runs out wide into the face, the wedge has cut walls.
+    // wedge standing on it: the ground runs out wide into the face, the wedge has cut walls. Where
+    // the landing is built up (lift), the ground beside the wedge rises to it along the transition,
+    // a pad either side of the ramp: never a wall across the face for a rider passing beside it.
     const rs = M_LIP - transition(H, up, gA) - M_STRAIGHT, sculpt = new Float32Array(2 * (M_LEN + 1));
+    const land0 = M_LIP + M_FACE, pad = mT[land0]! - mB[land0]!;
     for (let u = 0; u <= M_LEN; u++) {
-      const wedge = u > rs && u <= M_LIP + M_FACE ? Math.max(0, mT[u]! - mB[u]!) : 0;
-      sculpt[u] = mT[u]! - wedge;
-      sculpt[M_LEN + 1 + u] = wedge;
+      const under = u > rs && u <= land0 ? Math.min(mT[u]!, mB[u]! + pad * smooth01((u - rs) / (land0 - rs))) : mT[u]!;
+      sculpt[u] = under;
+      sculpt[M_LEN + 1 + u] = mT[u]! - under;
     }
     return {
       kind: 'stepDown', id: 2 ** 43 - 1 - (k * 65536 + (b + 32768)), s: fs, lateral: lc, length: M_LEN, width: 2 * M_LAND, height: H,
@@ -412,7 +464,9 @@ export function designMonster(fp: FeaturePlacer, k: number, b: number, cost: (l:
 /** How much of the ground at (u along, dl across) the monster shapes, 0..1: its track, the ground under its wedge, its landing, running out into the face. */
 export function monsterBlend(f: Feature, u: number, dl: number): number {
   if (u <= 0 || u >= f.length) return 0;
-  const half = u < f.runIn! ? M_TRACK : u < f.inRun + M_FACE ? M_WEDGE + 4 : M_LAND + (u < f.inRun + 14 ? (M_WEDGE + 4 - M_LAND) * (1 - (u - f.inRun - M_FACE) / 11) : 0);
+  // (widening from the track to the wedge over the 12 m before the transition, and on to the landing past the face: no seam across the face)
+  const half = u < f.runIn! - 12 ? M_TRACK : u < f.runIn! ? M_TRACK + (M_WEDGE + 4 - M_TRACK) * smooth01(1 - (f.runIn! - u) / 12)
+    : u < f.inRun + M_FACE ? M_WEDGE + 4 : M_LAND + (u < f.inRun + 14 ? (M_WEDGE + 4 - M_LAND) * (1 - (u - f.inRun - M_FACE) / 11) : 0);
   const ad = Math.abs(dl);
   return ad <= half ? 1 : ad >= half + M_EDGE ? 0 : smooth01(1 - (ad - half) / M_EDGE);
 }

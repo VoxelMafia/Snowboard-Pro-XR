@@ -94,6 +94,8 @@ export interface Feature {
   wild?: boolean;
   /** A glade that is a winding tree trail: its cut stays clear, close timber lines it (WildLines). */
   trail?: Trail;
+  /** A backcountry kicker at the head of a freeride line: the line's own hits follow below it (FreerideDesigner). */
+  head?: boolean;
 }
 
 export type LineLook = 'trunk' | 'avyFence' | 'pasture' | 'cable' | 'tubeOrange' | 'tubePurple';
