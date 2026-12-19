@@ -280,7 +280,7 @@ describe('the whole mountain is backcountry', () => {
     const timber = wood.filter(inTimber), open = wood.filter((t) => !inTimber(t));
     expect(timber.length).toBeGreaterThan(60);
     expect(timber.filter((t) => t.scale >= 0.55).every((t) => t.scale >= 1.1)).toBe(true); // (old growth stands tall over its saplings)
-    expect(open.filter((t) => t.scale < 0.55).length).toBeGreaterThan(8); // saplings a metre or two out of the snow
+    expect(open.filter((t) => t.scale < 0.55).length).toBeGreaterThan(4); // saplings a metre or two out of the snow (fewer where a monster kicker's landing takes the open slope)
     // Quest: no world's forest draws more than a quarter of the triangle budget, wherever you ride.
     const ctx: unknown = new Proxy({}, { get: () => () => ({ data: new Uint8ClampedArray(256 * 256 * 4) }), set: () => true });
     (globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };

@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
-import { designKickers, kickerProfile, SEAM_REACH } from './BackcountryKickers';
+import { designKickers, designMonster, kickerProfile, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
 import { baseOffsetOf, type ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
@@ -84,6 +84,11 @@ export interface Feature {
    * many metres of packed run-in track above its ramp, and deep untouched powder to land in.
    */
   runIn?: number;
+  /**
+   * A monster kicker (one section of a face shaped for it, about every kilometre): the snow
+   * surface itself along its middle, absolute height every metre from `s` (BackcountryKickers).
+   */
+  sculpt?: Float32Array;
 }
 
 export type LineLook = 'trunk' | 'avyFence' | 'pasture' | 'cable' | 'tubeOrange' | 'tubePurple';
@@ -94,6 +99,9 @@ const RAIL_CACHE = 256;
 /** How much steeper (rise per metre) a crazy tube may fall from one piece to the next. */
 const TUBE_BEND = 0.22;
 export const PROP_RADIUS = 0.9;
+
+/** Landforms a world is made of (a cliff or a rock band is shaped over: the face is cut for the monster). A monster kicker is never shaped across one. */
+const LANDFORMS: ReadonlySet<FeatureKind> = new Set<FeatureKind>(['spine', 'couloir', 'crevasse', 'pond', 'halfpipe', 'quarter', 'catTrack']);
 
 /** A dead snag beside a kicker: where its trunk leaves the snow and where its broken top ends. */
 export interface Snag {
@@ -299,6 +307,11 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /** Base slope pitch at s, radians (a typical 20 degrees before the terrain is attached). */
+  /** Height of the run's own line at s (before the spline is known, a 0.35 slope). */
+  runY(s: number): number {
+    return this.spline ? this.spline.y(s) : -0.35 * s;
+  }
+
   pitchAt(s: number): number {
     return this.spline ? this.spline.pitch(s) : 0.35;
   }
@@ -469,6 +482,7 @@ export class FeaturePlacer implements RailProvider {
    * and leaves the lip square however the face leans.
    */
   private kickerHeight(f: Feature, u: number, l: number): number {
+    if (f.sculpt) return 0; // (a monster's snow is shaped in decorateSteps, after everything else)
     const dl = l - f.lateral, half = f.width / 2, ad = Math.abs(dl);
     if (ad >= half + 4) return 0;
     // (clean-cut side walls, the way a crew shapes it: they throw a crisp shadow beside the ramp)
@@ -496,6 +510,12 @@ export class FeaturePlacer implements RailProvider {
         const f = list[i]!, u = s - f.s;
         if (u <= 0 || u >= f.length) continue;
         const dl = l - f.lateral, half = f.width / 2;
+        if (f.sculpt) {
+          // A monster's run-in and wedge are packed smooth, its landing one even sheet of deep powder.
+          const m = monsterBlend(f, u, dl);
+          if (m > 0) return u < f.inRun + 1 ? depth + (Math.min(depth, 0.22) - depth) * m : depth + 0.4 * m;
+          continue;
+        }
         if (Math.abs(dl) > half + 8) continue;
         const v = u - f.inRun; // metres past the lip
         if (v < 1.5) return depth + (Math.min(depth, 0.22) - depth) * this.kickerWorked(f, u, dl, 1.5);
@@ -958,6 +978,27 @@ export class FeaturePlacer implements RailProvider {
     }
     // Backcountry kickers last, on the rollovers still free (nothing laid before them moves).
     // Two never stand side by side: one has to be ridden past to reach the next.
+    // Up to once a kilometre a face gives a section to a monster kicker: the snow is shaped for it
+    // from the top of its run-in to the end of its landing, down one strip of the face. The hits
+    // that lay in that strip give way to it; the face's other lines stay as they are, and what was
+    // designed for its own sake (a landform such as a spine, a couloir or a pond; a snag, a deadfall
+    // or a fence line; a shredverse build) never gives way: the monster takes the strip with the least in it.
+    const slot = free && !this.resortMode && this.freeZone(k, b) !== 'shredverse' ? monsterSlot(k, b) : 0; // (the shredverse is a park of its own)
+    let turn = slot > 0;
+    for (let back = 1; turn && back < slot; back++) if (this.section(k - back, b).some((g) => g.sculpt)) turn = false;
+    if (turn) {
+      const s0 = k * this.sectionLength, all = list;
+      // (a hit within `edge` of its landing gives way; a landform only keeps out of the landing itself, its foot may stand in the snow the landing eases into)
+      const across = (g: Feature, lc: number, edge: number): boolean => g.kind !== 'glade' && Math.abs(g.lateral - lc) < g.width / 2 + M_LAND + edge && g.s < s0 + 262 && g.s + g.length > s0;
+      const kept = (g: Feature): boolean => g.snag !== undefined || g.line !== undefined || g.set === true || g.stash === true || LANDFORMS.has(g.kind);
+      const cost = (lc: number): number => {
+        let c = 0;
+        for (const g of all) if (across(g, lc, M_EDGE)) c += !kept(g) ? (across(g, lc, M_EDGE / 2) ? 1 : 0) : across(g, lc, g.line !== undefined ? M_EDGE : 2) ? Infinity : 0; // (a rail line lies on the snow: none in the snow the monster eases into)
+        return c;
+      };
+      const m = designMonster(this, k, b, cost);
+      if (m) list = [...all.filter((g) => kept(g) || !across(g, m.lateral, M_EDGE / 2)), m];
+    }
     if (free && !this.resortMode && k >= 1) {
       const laid = list;
       // (a kicker on the seam to the next face keeps clear of that face's lines too)
@@ -965,12 +1006,15 @@ export class FeaturePlacer implements RailProvider {
       designKickers(this, k, b, (f) => {
         for (const g of laid) {
           if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false; // (a narrow wedge: it fits the open ground between two lines)
+          // (nor in the snow a monster shapes: its landing runs out wide into the face)
+          if (g.sculpt && Math.abs(g.lateral - f.lateral) < f.width / 2 + M_LAND + M_EDGE + 8 && g.s < f.s + f.length && f.s < g.s + g.length) return false;
           if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < 20 && g.s < f.s + f.length + 8 && f.s < g.s + g.length + 8) return false;
           // A kicker never throws a rider at a drop: its flight, landing and run-out stay clear of cliffs.
           if ((g.kind === 'cliff' || g.kind === 'rockBand') && g.s + g.length > f.s + f.inRun && g.s < f.s + f.length + 45 && Math.abs(g.lateral - f.lateral) < g.width / 2 + 18) return false;
         }
         if (f.lateral > b * BAND + 80) for (const g of (next ??= this.section(k, b + 1))) {
           if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false;
+          if (g.sculpt && Math.abs(g.lateral - f.lateral) < f.width / 2 + M_LAND + M_EDGE + 8 && g.s < f.s + f.length && f.s < g.s + g.length) return false;
           if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < 20 && g.s < f.s + f.length + 8 && f.s < g.s + g.length + 8) return false; // (nor side by side with that face's own)
         }
         return true;
@@ -1501,7 +1545,7 @@ export class FeaturePlacer implements RailProvider {
   lipAt(s: number, l: number): boolean {
     for (const f of this.featuresAt(s, l)) {
       if (f.kind !== 'tabletop' && f.kind !== 'stepDown' && f.kind !== 'stepUp' && f.kind !== 'hip') continue;
-      if (Math.abs(l - f.lateral) < f.width / 2 + 0.5 && Math.abs(s - f.s - f.inRun) < 1.5) return true;
+      if (Math.abs(l - f.lateral) < (f.sculpt ? M_WEDGE : f.width / 2) + 0.5 && Math.abs(s - f.s - f.inRun) < 1.5) return true;
     }
     return false;
   }
@@ -1685,6 +1729,23 @@ export class FeaturePlacer implements RailProvider {
           if (m <= 0) continue;
           const k = i * chunk.nl + j;
           chunk.heights[k] = chunk.heights[k]! + (target - chunk.heights[k]!) * m;
+        }
+      }
+      yield;
+    }
+    // Monster kickers last of all: the snow along one is shaped to its own surface, whatever the
+    // mountain and the hits around it did there, and eased back into the face at its edges.
+    for (const f of inside) {
+      if (!f.sculpt) continue;
+      for (let i = 0; i < chunk.ns; i++) {
+        const s = s0 + i * gen.cell, u = s - f.s;
+        if (u <= 0 || u >= f.length) continue;
+        const ground = monsterGround(f, u) - gen.spline.y(s);
+        for (let j = 0; j < chunk.nl; j++) {
+          const dl = l0 + j * gen.cell - f.lateral, m = monsterBlend(f, u, dl);
+          if (m <= 0) continue;
+          const k = i * chunk.nl + j;
+          chunk.heights[k] = chunk.heights[k]! + (ground - chunk.heights[k]!) * m + monsterWedge(f, u, dl);
         }
       }
       yield;
