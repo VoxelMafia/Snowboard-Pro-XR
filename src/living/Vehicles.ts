@@ -107,7 +107,8 @@ export class Vehicles {
     this.cat = new THREE.Mesh(catGeometry(), mat);
     this.heli = new THREE.Mesh(heliGeometry(), mat);
     this.rotor = new THREE.Mesh(rotorGeometry(), mat);
-    for (const m of [this.cat, this.heli, this.rotor]) { m.matrixAutoUpdate = false; m.frustumCulled = false; }
+    // (single meshes keep frustum culling: their bounds follow the matrix; the instanced sleds move too far for theirs)
+    for (const m of [this.cat, this.heli, this.rotor]) m.matrixAutoUpdate = false;
     this.group.add(this.sleds, this.cat, this.heli, this.rotor);
     for (let i = 0; i < n; i++) this.sledState.push({ s: -1e9, l: 0, dir: 1, speed: 0, phase: 0, x: 0, y: 0, z: 0, yaw: 0 });
     this.catState = { s: -1e9, l: 0, dir: -1, speed: 3, phase: 0, x: 0, y: 0, z: 0, yaw: 0 };

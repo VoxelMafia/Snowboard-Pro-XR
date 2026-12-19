@@ -23,6 +23,7 @@ import { LiftRuins } from './living/LiftRuins';
 import { Flares } from './living/Flares';
 import { Aurora } from './render/Aurora';
 import { Landmarks } from './living/Landmarks';
+import { DreamMoments } from './living/DreamMoments';
 import { PostFX } from './render/PostFX';
 import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap, boardCut } from './render/TrailMap';
@@ -486,6 +487,10 @@ const auroraAt = new THREE.Vector3();
 const landmarks = params.get('landmarks') === '0' ? null
   : new Landmarks(terrain, spline, (s) => features.corridorCenter(s), params.get('vehicledemo') === '1');
 if (landmarks) scene.add(landmarks.group);
+// Glitter left hanging after a long air, shooting stars after dark (?moments=0 off).
+const moments = params.get('moments') === '0' ? null : new DreamMoments(quality.name !== 'desktop' ? 160 : 320);
+if (moments) scene.add(moments.group);
+if (params.has('debug')) (window as unknown as { __moments: unknown }).__moments = moments;
 if (params.has('debug')) (window as unknown as { __vehicles: unknown }).__vehicles = vehicles;
 if (params.has('debug')) (window as unknown as { __living: unknown }).__living = living;
 const livingRider = { x: 0, y: 0, z: 0, vx: 0, vz: 0, s: 0, l: 0, riding: false, flying: false, turn: 0, nx: 0, ny: 1, nz: 0 };
@@ -1182,7 +1187,13 @@ function renderFrame(alpha: number): void {
     flares.frame(dt, riderS, riderL, origin);
   }
   landmarks?.frame(riderS, riderL, origin, day ? day.night : 0);
-  if (aurora && day) aurora.frame(now * 0.001, day.night, camera.getWorldPosition(auroraAt));
+  camera.getWorldPosition(auroraAt);
+  if (aurora && day) aurora.frame(now * 0.001, day.night, auroraAt);
+  if (moments) {
+    moments.setView(renderer.getContext().drawingBufferHeight, camera.fov);
+    const fly = !s.grounded && !s.crashed && !s.rail && (flow.state === 'run' || flow.state === 'dream');
+    moments.frame(dt, s.position.x - origin.x, s.position.y - origin.y, s.position.z - origin.z, s.velocity.x, s.velocity.z, fly, day ? day.night : 0, auroraAt.x, auroraAt.y, auroraAt.z);
+  }
   if (living) {
     const lr = livingRider, onRun = flow.state === 'run' || flow.state === 'dream';
     lr.x = s.position.x; lr.y = s.position.y; lr.z = s.position.z; lr.vx = s.velocity.x; lr.vz = s.velocity.z;
