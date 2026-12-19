@@ -112,10 +112,11 @@ export function poseFromInput(i: RiderInputState, air: boolean, out: RiderPose, 
 /** Proportions: a short-legged, big-torsoed snowboarder. tools/build_rider_outfit.py builds the skinned clothes to the same factors. */
 const LEG_S = 0.88;
 const TORSO_S = 1.1;
+const ARM_S = 0.9;
 const THIGH = 0.46 * LEG_S;
 const SHIN = 0.45 * LEG_S;
-const UPPER_ARM = 0.3 * TORSO_S;
-const FOREARM = 0.27 * TORSO_S;
+const UPPER_ARM = 0.3 * ARM_S;
+const FOREARM = 0.27 * ARM_S;
 const ANKLE_X = -0.03;
 const SHOULDER_Y = 0.44 * TORSO_S;
 const SHOULDER_Z = 0.185 * TORSO_S;

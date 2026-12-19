@@ -380,6 +380,22 @@ bpy.ops.object.mode_set(mode='EDIT')
 for eb in arm.data.edit_bones:
     eb.head, eb.tail = prop(eb.head), prop(eb.tail)
 bpy.ops.object.mode_set(mode='OBJECT')
+# Arms: shorter than the torso's growth would make them (ARM_S in RiderModel.ts), shrunk toward
+# their shoulder joints; a cloth vertex follows by how much of it hangs on that arm.
+ARM_S = 0.9
+a_k = ARM_S / TORSO_S
+SH = {s: arm.data.bones['upperarm_' + s].head_local.copy() for s in 'lr'}
+ARMB = {s: {n + '_' + s for n in ('upperarm', 'lowerarm', 'hand')} for s in 'lr'}
+for v in cloth.data.vertices:
+    for s in 'lr':
+        w = sum(g.weight for g in v.groups if cloth.vertex_groups[g.group].name in ARMB[s])
+        if w > 0: v.co = v.co + ((SH[s] + (v.co - SH[s]) * a_k) - v.co) * w
+bpy.ops.object.mode_set(mode='EDIT')
+for eb in arm.data.edit_bones:
+    for s in 'lr':
+        if eb.name in ARMB[s]:
+            eb.head, eb.tail = SH[s] + (eb.head - SH[s]) * a_k, SH[s] + (eb.tail - SH[s]) * a_k
+bpy.ops.object.mode_set(mode='OBJECT')
 bpy.context.view_layer.update()
 am = cloth.modifiers.new('Armature', 'ARMATURE'); am.object = arm
 bpy.ops.object.select_all(action='DESELECT')
