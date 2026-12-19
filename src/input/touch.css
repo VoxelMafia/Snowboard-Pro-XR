@@ -4,6 +4,8 @@ html.touch canvas { touch-action: none; }
 .touchpad { position: fixed; inset: 0; z-index: 10; touch-action: none; color: #fff; font: 700 12px/1 system-ui, sans-serif; letter-spacing: .08em; }
 .touchpad[hidden] { display: none; }
 .touchpad div { position: absolute; box-sizing: border-box; pointer-events: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.touchpad .ring, .touchpad .knob { visibility: hidden; }
+.touchpad .ring.on, .touchpad .knob.on { visibility: visible; }
 .touchpad .ring { left: 0; top: 0; width: 132px; height: 132px; margin: -66px 0 0 -66px; border: 2px solid rgba(255, 255, 255, .28); background: rgba(10, 20, 36, .1); opacity: .55; will-change: transform; }
 .touchpad .knob { left: 0; top: 0; width: 60px; height: 60px; margin: -30px 0 0 -30px; background: rgba(255, 255, 255, .34); border: 2px solid rgba(255, 255, 255, .55); opacity: .55; will-change: transform; }
 .touchpad .on { opacity: 1; }
