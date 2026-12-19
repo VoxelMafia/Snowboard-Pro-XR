@@ -70,6 +70,18 @@ export class Autopilot implements InputSource {
     const k0 = Math.max(0, Math.floor((s - 2) / f.sectionLength)), k1 = Math.floor((s + FREE_LOOK) / f.sectionLength);
     const c0 = Math.max(0, Math.floor((s - 2) / 32)), c1 = Math.floor((s + FREE_LOOK) / 32);
     const b0 = f.bandOf(l - 40), b1 = f.bandOf(l + 40);
+    // A backcountry kicker ahead is what the line is for: the rider lines up on its run-in and
+    // rides it square, straight over the lip (its landing is kept clear of trees and rock).
+    let kick = NaN;
+    for (let b = b0; b <= b1 && kick !== kick; b++) for (let k = k0; k <= k1; k++) {
+      const list = f.kickers(k, b);
+      for (let j = 0; j < list.length; j++) {
+        const g = list[j]!, ds = g.s - s;
+        // (from 60 m above its run-in until the lip; reachable without a hard traverse)
+        if (ds < FREE_LOOK && s < g.s + g.inRun - 2 && Math.abs(g.lateral - l) < Math.max(6, 0.6 * (ds + 20))) { kick = g.lateral; break; }
+      }
+    }
+    if (kick === kick) { this.home = kick; return kick; }
     let best = l, bestCost = Infinity;
     for (let i = -4; i <= 4; i++) {
       const lane = l + i * 7;
