@@ -15,10 +15,11 @@ import { STOP_ACROSS, stopThrow } from './StopLaw';
  *                  up = frontflip (the same on screen riding switch), a diagonal is both at once (cork, rodeo,
  *                  misty). Pushed right over in the crouch it winds that up for the take-off (half way still
  *                  steers). Let go to spot the landing.
- *                  On a log, sideways turns the board across, forward / back presses the nose or the tail
+ *                  On a log, sideways turns the board across a quarter, forward / back presses the nose or the tail
  *   Right stick    style. In the air it grabs, and the direction picks which grab, in eight even sectors; let go
  *                  to let go (near the snow the hand comes off by itself). On the snow it butters: up presses the
- *                  leading end, down the trailing one, and sideways swings the board round on it
+ *                  leading end, down the trailing one, and sideways swings the board round on it. On a rail the same:
+ *                  a rail butter, the board spun round smoothly as far as the stick is held
  *   A (or RT)      the knees. Hold = crouch and charge, release = jump; held in the air = tuck (turns faster);
  *                  pressed as the snow arrives = bend into the landing and soak it up
  *   X              an Indy without the stick (a grab folds the rider up too: turns faster)
@@ -268,7 +269,7 @@ export class GamepadRider {
     const ry = flipL;
     const side = tiltL < 2 ? Math.sign(lxNow) * wide : 0;
     let spinX = 0;
-    if (railed) spinX = Math.abs(lx) > 0.4 ? lx : Math.abs(swing) * lean > 0.4 ? swing : 0;
+    if (railed) spinX = Math.abs(lx) > 0.4 ? lx : 0; // (the right stick butters the board round instead, below)
     else if (air) spinX = this.spinOpen ? side : 0;
     else if (held) spinX = side;
     const turnL = Math.max(Math.abs(spinX), Math.abs(flipL));
@@ -285,7 +286,10 @@ export class GamepadRider {
       // On a log the left stick balances and presses the nose or the tail, and sideways it turns the board; the right stick does the same.
       spot = 0;
       if (spinX !== 0) edgeT = 0;
-      if (lean > 0 && swing === 0) faT = Math.sign(gy) * lean;
+      // The right stick butters on the rail as on the snow: up / down presses the nose or the tail,
+      // sideways spins the board round on it, smoothly, as far and as fast as it is pushed.
+      if (lean > 0 && Math.abs(gy) > 0.35) faT = Math.sign(gy) * lean;
+      pivot = lean > 0 && Math.abs(gx) > 0.25 ? Math.sign(gx) * clamp((Math.abs(gx) - 0.25) / 0.6, 0, 1) : 0;
       if (!held) this.wound = windT; // turning the board is a flick, nothing to wind up
       flip = held ? this.woundFlip : 0;
     } else if (air) {

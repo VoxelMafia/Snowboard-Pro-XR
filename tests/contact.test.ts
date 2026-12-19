@@ -307,3 +307,42 @@ describe('grab names', () => {
     expect(grab(0, 1)).toBe('Tail grab');
   });
 });
+
+describe('rail butter', () => {
+  it('the right stick held sideways spins the board round on a rail smoothly, called out from 360; let go it settles on a quarter', () => {
+    const axes = [0, 0, 0, 0];
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+    const pad: PadLike = { axes, buttons, mapping: 'standard', connected: true };
+    const ctl = new DesktopController({ addEventListener: () => {}, removeEventListener: () => {} } as unknown as Window);
+    ctl.pad.source = () => pad;
+    const bus = new EventBus();
+    const bails: string[] = [], called: string[] = [];
+    bus.on('bail', (e) => bails.push(e.reason));
+    bus.on('railTrick', (e) => called.push(e.trick));
+    const ground = new InclinedPlane(14);
+    const physics = new SnowboardPhysics(ground, ARCADE_PHYSICS, bus, new StaticRails([makeRail(3, 'rail', on(20, 0.1), on(70, 0.6))]), undefined);
+    ctl.pad.ride = physics;
+    const input = createInput();
+    physics.reset(0, 0, 0, -1, 10);
+    let t = 0, maxStep = 0, lastYaw = NaN;
+    for (let i = 0; i < 6 * 120 && !physics.state.crashed; i++) {
+      const rc = physics.state.rail;
+      if (rc) {
+        t += DT;
+        axes[2] = t > 0.1 && t < 1.25 ? -1 : 0;
+        if (!Number.isNaN(lastYaw)) maxStep = Math.max(maxStep, Math.abs(rc.yaw - lastYaw));
+        lastYaw = rc.yaw;
+        if (t > 1.8) break;
+      }
+      ctl.sample(DT, input);
+      physics.step(input, DT);
+    }
+    const rc = physics.state.rail!;
+    expect(bails).toEqual([]);
+    expect(rc, 'still on the rail').toBeTruthy();
+    expect(called).toContain('Rail Butter 360');
+    expect(maxStep, 'smooth: no snap').toBeLessThan(0.08);
+    const q = rc.yaw / (Math.PI / 2);
+    expect(Math.abs(q - Math.round(q)), 'settled on a quarter').toBeLessThan(0.05);
+  });
+});
