@@ -114,6 +114,7 @@ renderer.setAnimationLoop(() => {
   if (params.has('feet')) { const f = params.get('feet')!.split(',').map(Number); pose.feetOut = [f[0] ?? 0, f[1] ?? 0]; pose.boardOff = f[2] ?? 0; pose.air = true; }
   rider.update(dt, pose);
   rider.placeBoots(board, bootsOf(board));
+  if (params.has('noboots')) for (const b of bootsOf(board)) b.visible = false;
   // &at=rad freezes the shown flip rotation (the pose still flips, so the shape stays on).
   board.quaternion.setFromAxisAngle(X_AXIS, flips ? (params.has('at') ? Number(params.get('at')) : pose.flipAngle!) : -rider.press);
   if (pose.edgeAngle) board.quaternion.multiply(edgeQ.setFromAxisAngle(Z_AXIS, -pose.edgeAngle)); // carve: roll onto the edge

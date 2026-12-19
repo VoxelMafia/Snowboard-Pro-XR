@@ -206,26 +206,83 @@ function makeBinding(mats: { plate: THREE.Material; strap: THREE.Material; buckl
   // The boot, sole and laces are the rider's: their own group, so a foot can leave the binding with its boot on.
   const bootG = new THREE.Group();
   const y0 = THICK + 0.006;
-  // Disc and baseplate with a raised rim.
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.066, 0.008, 32), mats.buckle);
-  disc.position.y = y0 + 0.004;
-  const plate = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.012, 0.15, 3, 0.005), mats.plate);
-  plate.position.set(-0.005, y0 + 0.012, 0);
-  // Heel cup: a rail wrapping around the back of the heel.
-  const heelcup = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.01, 8, 28, Math.PI), mats.plate);
-  heelcup.rotation.set(Math.PI / 2, -Math.PI / 2, 0, 'YXZ');
-  heelcup.position.set(-0.085, y0 + 0.05, 0);
-  heelcup.scale.set(1, 1.0, 1);
-  // Sidewalls rising from the plate to the heel cup.
-  for (const sz of [-1, 1]) {
-    const wall = new THREE.Mesh(new RoundedBoxGeometry(0.16, 0.05, 0.012, 2, 0.005), mats.plate);
-    wall.position.set(-0.05, y0 + 0.035, sz * 0.074);
-    g.add(wall);
+  // Baseplate: a low foot-shaped plate (rounded heel, wider toe), on a round disc with its four screws.
+  const footShape = new THREE.Shape();
+  footShape.moveTo(-0.11, -0.058);
+  footShape.lineTo(0.1, -0.066);
+  footShape.quadraticCurveTo(0.15, -0.066, 0.15, 0);
+  footShape.quadraticCurveTo(0.15, 0.066, 0.1, 0.066);
+  footShape.lineTo(-0.11, 0.058);
+  footShape.absarc(-0.11, 0, 0.058, Math.PI / 2, (3 * Math.PI) / 2, false);
+  const plateGeo = new THREE.ExtrudeGeometry(footShape, { depth: 0.01, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.004, bevelSegments: 2, curveSegments: 16 });
+  plateGeo.rotateX(Math.PI / 2);
+  const plate = new THREE.Mesh(plateGeo, mats.plate);
+  plate.position.y = y0 + 0.016;
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.06, 0.006, 32), mats.buckle);
+  disc.position.y = y0 + 0.019;
+  const screws: THREE.Mesh[] = [];
+  for (let k = 0; k < 4; k++) {
+    const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.004, 10), mats.strap);
+    const a = Math.PI / 4 + (k * Math.PI) / 2;
+    sc.position.set(Math.cos(a) * 0.034, y0 + 0.023, Math.sin(a) * 0.034);
+    screws.push(sc);
   }
-  // Highback: tapered curved shell behind the calf, leaned forward toward the toe edge.
-  const hb = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.08, 0.2, 24, 4, true, -Math.PI / 2 - 0.95, 1.9), mats.plate);
-  hb.position.set(-0.05, y0 + 0.15, 0);
-  hb.rotation.z = -0.22;
+  // Heelcup and sidewalls in one piece: a U of plastic round the heel, its arms running forward
+  // along both sides of the foot and dropping toward the toe.
+  const uOut = new THREE.Shape(), r0 = 0.07, r1 = 0.061, armX = 0.07;
+  uOut.moveTo(armX, -r0);
+  uOut.lineTo(-0.075, -r0);
+  uOut.absarc(-0.075, 0, r0, -Math.PI / 2, -1.5 * Math.PI, true);
+  uOut.lineTo(armX, r0);
+  uOut.lineTo(armX, r1);
+  uOut.lineTo(-0.075, r1);
+  uOut.absarc(-0.075, 0, r1, Math.PI / 2, 1.5 * Math.PI, false);
+  uOut.lineTo(armX, -r1);
+  uOut.closePath();
+  const cupGeo = new THREE.ExtrudeGeometry(uOut, { depth: 0.075, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.002, bevelSegments: 1, curveSegments: 20, steps: 1 });
+  cupGeo.rotateX(-Math.PI / 2); // extruded up
+  const cp = cupGeo.getAttribute('position') as THREE.BufferAttribute;
+  for (let k = 0; k < cp.count; k++) {
+    // The walls fall away from full height behind the ankle to a low lip at the toe end.
+    const x = cp.getX(k), y = cp.getY(k), f = Math.min(1, Math.max(0, (x + 0.03) / (armX + 0.03)));
+    cp.setY(k, y * (1 - 0.7 * f));
+  }
+  cupGeo.computeVertexNormals();
+  const heelcup = new THREE.Mesh(cupGeo, mats.plate);
+  heelcup.position.y = y0 + 0.016;
+  // Highback: a curved shell rising from the heelcup behind the calf, leaned forward, with a thick rim.
+  const hbGeo = new THREE.CylinderGeometry(0.07, 0.068, 0.21, 28, 6, true, 1.5 * Math.PI - (Math.PI - 0.5) / 2, Math.PI - 0.5); // centred behind the heel (-x)
+  const hp = hbGeo.getAttribute('position') as THREE.BufferAttribute;
+  for (let k = 0; k < hp.count; k++) {
+    // Narrower and rounded at the top, like a real highback.
+    const y = hp.getY(k), z = hp.getZ(k), t = (y + 0.1) / 0.2;
+    hp.setZ(k, z * (1 - 0.22 * t * t));
+  }
+  hbGeo.computeVertexNormals();
+  const hb = new THREE.Mesh(hbGeo, mats.plate);
+  hb.position.set(-0.062, y0 + 0.165, 0);
+  hb.rotation.z = -0.24;
+  const hbIn = new THREE.Mesh(hbGeo, mats.strap); // the padded inside face
+  hbIn.position.copy(hb.position).add(new THREE.Vector3(0.006, 0, 0));
+  hbIn.rotation.z = hb.rotation.z;
+  hbIn.scale.set(0.93, 0.97, 0.93);
+  // Straps: wide padded bands lying on the boot, each from a ladder on one sidewall over the top to
+  // its ratchet on the outside.
+  const band = (pts: [number, number, number][], w: number, th: number): THREE.Mesh => {
+    const path = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y0 + y, z)));
+    const sec = new THREE.Shape();
+    sec.moveTo(-th / 2, -w / 2); sec.lineTo(th / 2, -w / 2); sec.lineTo(th / 2, w / 2); sec.lineTo(-th / 2, w / 2); sec.closePath();
+    return new THREE.Mesh(new THREE.ExtrudeGeometry(sec, { steps: 28, bevelEnabled: false, extrudePath: path }), mats.strap);
+  };
+  const ankle = band([[-0.03, 0.035, -0.075], [-0.012, 0.1, -0.072], [0.012, 0.15, -0.035], [0.02, 0.162, 0], [0.012, 0.15, 0.035], [-0.012, 0.1, 0.072], [-0.03, 0.035, 0.075]], 0.05, 0.014);
+  const toe = band([[0.075, 0.025, -0.07], [0.13, 0.06, -0.06], [0.165, 0.085, -0.03], [0.175, 0.092, 0], [0.165, 0.085, 0.03], [0.13, 0.06, 0.06], [0.075, 0.025, 0.07]], 0.03, 0.01);
+  const ratchets: THREE.Mesh[] = [];
+  for (const [x, y, ry] of [[-0.016, 0.115, 0.5], [0.135, 0.065, -0.4]] as const) {
+    const r = new THREE.Mesh(new RoundedBoxGeometry(0.045, 0.012, 0.02, 2, 0.004), mats.buckle);
+    r.position.set(x, y0 + y, 0.078);
+    r.rotation.set(-0.35, 0, ry);
+    ratchets.push(r);
+  }
   // Boot: lofted shell along its centre line (shaft -> heel -> instep -> toe), on a rubber sole.
   const boot = new Loft(5, 22, 20, mats.boot, 2);
   boot.points[0]!.set(-0.06, y0 + 0.26, 0);
@@ -247,19 +304,7 @@ function makeBinding(mats: { plate: THREE.Material; strap: THREE.Material; buckl
     lace.castShadow = true;
     bootG.add(lace);
   }
-  // Ankle and toe straps: padded arcs over the boot, leaning toward the toe, with ratchets.
-  const ankle = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.017, 10, 26, Math.PI), mats.strap);
-  ankle.rotation.set(0, Math.PI / 2, -0.55, 'ZYX');
-  ankle.scale.set(1, 1.35, 1);
-  ankle.position.set(-0.01, y0 + 0.03, 0);
-  const toe = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.011, 8, 22, Math.PI), mats.strap);
-  toe.rotation.set(0, Math.PI / 2, 0.35, 'ZYX');
-  toe.scale.set(1, 0.85, 1);
-  toe.position.set(0.14, y0 + 0.025, 0);
-  const ratchet = new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.012, 0.024, 2, 0.004), mats.buckle);
-  ratchet.position.set(0.05, y0 + 0.11, -0.068);
-  ratchet.rotation.set(0.9, 0, -0.6);
-  for (const m of [disc, plate, heelcup, hb, ankle, toe, ratchet]) { m.castShadow = true; g.add(m); }
+  for (const m of [plate, disc, ...screws, heelcup, hb, hbIn, ankle, toe, ...ratchets]) { m.castShadow = true; g.add(m); }
   for (const m of [boot.mesh, sole]) { m.castShadow = true; bootG.add(m); }
   return { g, boot: bootG };
 }
@@ -305,7 +350,7 @@ export function makeBoardModel(): THREE.Group {
   board.add(hardware);
   const meshes: THREE.Mesh[] = [];
   hardware.traverse((o) => { if (o instanceof THREE.Mesh) meshes.push(o); });
-  const mat = fabric({ color: 0xffffff, vertexColors: true, roughness: 0.6, sheen: 0.25, repeat: [2, 2], normalScale: 0.25, snow: 0.3, side: THREE.DoubleSide });
+  const mat = fabric({ color: 0xffffff, vertexColors: true, roughness: 0.6, sheen: 0.25, sheenColor: 0x8a8f96, repeat: [2, 2], normalScale: 0.25, snow: 0.3, side: THREE.DoubleSide });
   new MeshBatch(hardware, meshes, mat).update();
   for (const boot of boots) {
     const bm: THREE.Mesh[] = [];
