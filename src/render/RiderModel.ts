@@ -350,10 +350,14 @@ function makeMitt(side: 1 | -1, mat: THREE.Material, palm: THREE.Material): THRE
   const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.045, 6, 12), mat);
   thumb.position.set(side * 0.05, -0.008, 0.035);
   thumb.rotation.set(Math.PI / 2, 0, side * -0.7);
-  const gauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.072, 0.08, 20, 1, true), mat);
+  // Closed gauntlet: capped, so no view into a hollow tube past the sleeve, with a rolled lip where the
+  // sleeve tucks in, and a little longer so it still covers the wrist when the arm reaches.
+  const gauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.074, 0.1, 20, 1, false), mat);
   gauntlet.rotation.x = Math.PI / 2;
-  gauntlet.position.z = -0.01;
-  for (const m of [body, pad, thumb, gauntlet]) g.add(m);
+  gauntlet.position.z = -0.02;
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(0.071, 0.008, 6, 20), mat);
+  lip.position.z = -0.07;
+  for (const m of [body, pad, thumb, gauntlet, lip]) g.add(m);
   return mergeByMaterial(g);
 }
 
@@ -397,7 +401,8 @@ function makeHead(mats: { helmet: THREE.Material; gaiter: THREE.Material; skin: 
   const gPts: THREE.Vector2[] = [];
   for (let i = 0; i <= 10; i++) {
     const t = i / 10;
-    gPts.push(new THREE.Vector2(0.09 + 0.016 * (1 - t) + 0.003 * Math.sin(t * 14), -0.13 + t * 0.09));
+    // From well down inside the collar (so no neck shows however the head turns) up under the goggles.
+    gPts.push(new THREE.Vector2(0.092 + 0.02 * (1 - t) + 0.003 * Math.sin(t * 14), -0.16 + t * 0.148));
   }
   const gaiter = new THREE.Mesh(new THREE.LatheGeometry(gPts, 28), mats.gaiter);
   gaiter.scale.set(1, 1, 1.08);
@@ -496,6 +501,13 @@ export class RiderModel {
   private readonly hipX = new Float32Array(3); private readonly hipV = new Float32Array(3);
   private readonly chX = new Float32Array(3); private readonly chV = new Float32Array(3);
   private landC = 0;
+  /** Legs as suspension: the body's centre rides a soft spring behind the board's height, so a bump or a landing folds the knees and hips instead of lifting the whole rider. */
+  private comY = 0;
+  private comV = 0;
+  private boardVS = 0;
+  private boardY = NaN;
+  private absorbY = 0;
+  private readonly boardW = new THREE.Vector3();
   private flipPrev = 0; private flipRate = 0;
   private spinS = 0; private dragS = 0; private pressS = 0;
   private railS = 0; private slideS = 0; private railLeanS = 0; private idleS = 0;
@@ -804,7 +816,9 @@ export class RiderModel {
     sm.windup += (pose.windup - sm.windup) * k;
     // The knees come up first and the hand follows; on the way out the hand lets go before the body opens.
     sm.grab += (pose.grab - sm.grab) * Math.min(1, dt * (pose.grab > sm.grab ? 14 : 8));
-    this.reachS = clamp01(this.reachS + (dt === 0 ? pose.grab * 2 - 1 : pose.grab > 0.5 ? dt / REACH : -dt / LET_GO));
+    const snapNow = dt === 0;
+    const swapping = !!pose.grabKind && pose.grabKind !== this.grabKind && this.grabKind !== '';
+    this.reachS = clamp01(this.reachS + (snapNow ? pose.grab * 2 - 1 : pose.grab > 0.5 && !swapping ? dt / REACH : -dt / LET_GO));
     this.heldT = this.reachS === 1 ? this.heldT + dt : 0;
     this.airBlend += ((pose.air ? 1 : 0) - this.airBlend) * Math.min(1, dt * 6);
     this.speed += ((pose.speed ?? 0) - this.speed) * Math.min(1, dt * 3);
@@ -847,7 +861,8 @@ export class RiderModel {
     this.spotS += (spotT - this.spotS) * (dt === 0 ? 1 : Math.min(1, dt * (pose.air ? 9 : 5)));
     this.wasAir = pose.air;
     this.popC = pose.air ? Math.max(0, this.popC - dt * 2) : 0;
-    if (pose.grabKind) this.grabKind = pose.grabKind;
+    // Changing grab mid-air: the hand lets go of the old spot and reaches for the new one, never jumps there.
+    if (pose.grabKind && pose.grabKind !== this.grabKind && (this.reachS < 0.08 || snapNow || this.grabKind === '')) this.grabKind = pose.grabKind;
 
     // Style layers, each eased so the body flows from one shape into the next instead of snapping.
     const sk = Math.min(1, dt * 6);
@@ -918,17 +933,41 @@ export class RiderModel {
     const load = Math.max(sm.compression, this.landC) * ground * (1 - idle) * (1 - crash);
     const powder = this.sinkS * moving;
     const crouch = clamp01(0.14 - idle * 0.02 + heelC * 0.2 + toeC * 0.3 + air * 0.08 + spinF * 0.2 + tight * 0.14 - opened * 0.08 - pop * 0.4 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.3 + hold * 0.22
-      + this.kickC * 0.5 + this.landC * 0.75 + drag * 0.1 + Math.abs(press) * 0.2 + railW * 0.3
+      + this.kickC * 0.5 + this.landC * 0.4 + drag * 0.1 + Math.abs(press) * 0.2 + railW * 0.3
       - layout * 0.4);
     const hipY = ANKLE_Y + (THIGH + SHIN) * (0.96 - crouch * 0.5);
+    // Suspension (drawn only, physics untouched): the centre of mass follows the board's height through a
+    // soft, well-damped spring. Rising into a bump or stopping hard on a landing, the board comes up under
+    // the body and the legs fold; dropping off a roller they reach. Big hits fold deep, small ones barely.
+    const par = this.root.parent;
+    if (par && dt > 0) {
+      const by = par.getWorldPosition(this.boardW).y;
+      if (!(Math.abs(by - this.boardY) < 1) || crash > 0.5 || pose.walk) { this.comY = by; this.comV = 0; this.boardVS = 0; }
+      // In the air the body flies with the board; touching down it carries that fall speed into the legs.
+      else if (pose.air) { this.comV = Math.max(-12, Math.min(12, (by - this.boardY) / dt)); this.comY = by; this.boardVS = this.comV; }
+      else {
+        const wn = 2 * Math.PI * 1.8, zeta = 0.8;
+        // Damped against the board's own vertical speed, so riding down a steady slope there is no lag at all:
+        // only changes in the board's height (bumps, landings, rollers) reach the legs.
+        const bv = (by - this.boardY) / dt;
+        // (the board's speed averaged over a quarter second: a slope's steady fall, not a bump's kick)
+        this.boardVS += (bv - this.boardVS) * Math.min(1, sdt * 4);
+        this.comY += this.comV * sdt;
+        this.comV += (wn * wn * (by - this.comY) + 2 * zeta * wn * (this.boardVS - this.comV)) * sdt;
+      }
+      this.boardY = by;
+    }
+    const absorbT = (this.boardY === this.boardY ? Math.max(-0.26, Math.min(0.06, this.comY - this.boardY)) : 0) * ground * (1 - crash) * (1 - idle * 0.5);
+    this.absorbY += (absorbT - this.absorbY) * (snap ? 1 : Math.min(1, dt * 25));
+    const soak = Math.max(0, -this.absorbY) / 0.26; // 0..1, how deep the legs are folded by the terrain
     const w = Math.min(1, this.wobble * (1 - crash) + this.stumbleC * 0.8 + flail), wt = this.time;
     const tip = body ? Math.max(-0.6, Math.min(0.6, body.tip)) : 0;
     const rock = w * (Math.sin(wt * 9.5) * 0.7 + Math.sin(wt * 15.3) * 0.3);
     const breathe = Math.sin(wt * 1.6) * idle;
     // Hips: lower with crouch, over the working edge, back over the heels in the hold, toward a pressed end.
-    let hx = long * 0.07 + sm.edge * 0.14 + tip * 0.3 - crouch * 0.07 + rock * 0.05 + drag * dragSide * 0.07 + toeC * 0.07
+    let hx = -soak * 0.04 + long * 0.07 + sm.edge * 0.14 + tip * 0.3 - crouch * 0.07 + rock * 0.05 + drag * dragSide * 0.07 + toeC * 0.07
       - hold * 0.06 + this.railLeanS * 0.3 * railW * (1 - Math.abs(slide));
-    let hy = hipY - w * 0.04 - g * air * 0.08 + breathe * 0.006;
+    let hy = Math.max(ANKLE_Y + (THIGH + SHIN) * 0.5, hipY + this.absorbY) - w * 0.04 - g * air * 0.08 + breathe * 0.006;
     let hz = -(body ? body.fore * 0.5 : sm.foreAft * 0.12) * (1 - g) - press * 0.08 + idle * 0.045 + powder * 0.1 + this.railLeanS * 0.3 * railW * Math.abs(slide);
     // The core sits where the centre of mass really is. Physics gives its lean from the slope normal;
     // the board (and this frame) is tilted by the edge angle, so relative to the board the hips sit at

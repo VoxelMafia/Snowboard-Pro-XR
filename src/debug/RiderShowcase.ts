@@ -56,7 +56,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 const yaw = Number(params.get('yaw') ?? 0.9);
 const dist = Number(params.get('dist') ?? (params.has('board') ? 2 : 3.4));
 const lifted = !!POSES[which]?.air && !['tuck', 'layout', 'cork'].includes(which);
-const ty = params.has('board') ? 0.1 : 0.85 + (lifted ? 0.75 : 0);
+const ty = params.has('ty') ? Number(params.get('ty')) : params.has('board') ? 0.1 : 0.85 + (lifted ? 0.75 : 0);
 controls.target.set(0, ty, 0);
 camera.position.set(Math.sin(yaw) * dist, ty + dist * 0.25, Math.cos(yaw) * dist);
 controls.update();
