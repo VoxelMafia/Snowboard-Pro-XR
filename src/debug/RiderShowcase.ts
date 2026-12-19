@@ -111,7 +111,6 @@ renderer.setAnimationLoop(() => {
     if (wasUp && !up) rider.land(5);
     wasUp = up;
   }
-  if (params.has('feet')) { const f = params.get('feet')!.split(',').map(Number); pose.feetOut = [f[0] ?? 0, f[1] ?? 0]; pose.boardOff = f[2] ?? 0; pose.air = true; }
   rider.update(dt, pose);
   rider.placeBoots(board, bootsOf(board));
   if (params.has('noboots')) for (const b of bootsOf(board)) b.visible = false;

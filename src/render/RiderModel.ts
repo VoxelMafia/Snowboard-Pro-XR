@@ -621,7 +621,9 @@ export class RiderModel {
       if (!rest) continue;
       const sgn = i === 0 ? -1 : 1;
       board.worldToLocal(this.root.localToWorld(this.v.copy(this.feet[i]!)));
-      board.worldToLocal(this.root.localToWorld(this.sh.set(ANKLE_X, ANKLE_Y, sgn * FOOT_Z)));
+      // The strapped-in ankle is fixed on the board: board space, whatever the body's root is doing
+      // (Superman lays it out flat behind the board, board-off lifts the board).
+      this.sh.set(ANKLE_X, ANKLE_Y, sgn * FOOT_Z);
       // Out of the binding the boot turns with the shin, about the ankle: its shaft runs up toward the knee.
       board.worldToLocal(this.root.localToWorld(this.bootUp.copy(this.knees[i]!))).sub(this.v).normalize();
       this.bootQ.setFromUnitVectors(Y_UP, this.bootUp);
