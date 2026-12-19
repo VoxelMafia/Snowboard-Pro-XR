@@ -97,7 +97,7 @@ export class OnFoot {
 
   constructor(private readonly host: FootHost) {
     const ball = new THREE.SphereGeometry(0.09, 10, 8);
-    this.mesh = new THREE.InstancedMesh(ball, new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.85 }), BALLS);
+    this.mesh = new THREE.InstancedMesh(ball, new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.85, emissive: 0x8a96a8 }), BALLS);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;

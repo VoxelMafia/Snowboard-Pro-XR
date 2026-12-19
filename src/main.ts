@@ -1003,7 +1003,7 @@ function renderFrame(alpha: number): void {
     riderPose.spinRate = physics.spinRate;
     riderPose.airStyle = physics.airStyle;
     riderPose.landIn = physics.timeToLand;
-    if (foot.active) { riderPose.holding = false; riderPose.edgeAngle = riderPose.edge = riderPose.foreAft = riderPose.windup = riderPose.grab = 0; riderPose.sink = 0; riderPose.air = false; riderPose.speed = 0; riderPose.compression = foot.walker.bob; }
+    if (foot.active) { riderPose.holding = false; riderPose.edgeAngle = riderPose.edge = riderPose.foreAft = riderPose.windup = riderPose.grab = 0; riderPose.sink = 0; riderPose.air = false; riderPose.speed = 0; riderPose.compression = foot.walker.bob; riderPose.body = null; riderPose.boardOff = 0; }
     riderPose.landYaw = Math.atan2(drawnForward.z * s.velocity.x - drawnForward.x * s.velocity.z, drawnForward.x * s.velocity.x + drawnForward.z * s.velocity.z);
     riderPose.flipAngle = attitude.flip;
     riderPose.rail = s.rail?.style ?? null;
@@ -1055,7 +1055,7 @@ function renderFrame(alpha: number): void {
       spray.land(renderPos, 2 + physics.crash.speed * 0.5, POWDER[gs.surface] ?? 0);
       trailMap.crater(renderPos.x, renderPos.z, 0.8, 0.9);
     }
-  } else if (s.grounded && !runOver && !s.holding) {
+  } else if (s.grounded && !runOver && !s.holding && !foot.active) {
     const speed = s.velocity.length();
     const edge = Math.abs(s.edgeAngle);
     const skid = Math.abs(Math.sin(physics.lastSlip));
@@ -1115,7 +1115,8 @@ function renderFrame(alpha: number): void {
     if (tr && tr.dumped > 0) { evTreeDump.strength = tr.dumped; bus.emit('treeDump', evTreeDump); avyBuzz(0.15 + 0.3 * tr.dumped, 0.08); }
   }
   // Cut the board's track: wider when skidding sideways, nothing while airborne.
-  if (s.grounded && !runOver) {
+  // (Walking: the walker is no board, and cuts no trench.)
+  if (s.grounded && !runOver && !foot.active) {
     const speed = s.velocity.length();
     side.crossVectors(s.forward, gs.normal).normalize();
     const slip = speed > 0.5 ? Math.abs(s.velocity.dot(side)) / speed : 0;

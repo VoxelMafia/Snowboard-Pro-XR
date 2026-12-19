@@ -25,12 +25,15 @@ class Cut {
   readonly pose: THREE.InstancedBufferAttribute;
   readonly weight: THREE.InstancedBufferAttribute;
   private readonly fade: THREE.InstancedBufferAttribute;
+  /** 1 = walking, off the board (CrewModel hides the board). */
+  private readonly walk: THREE.InstancedBufferAttribute;
   dressed = false;
   n = 0;
 
   constructor(readonly max: number, shadows: boolean) {
     const dyn = (size: number): THREE.InstancedBufferAttribute => new THREE.InstancedBufferAttribute(new Float32Array(max * size), size).setUsage(THREE.DynamicDrawUsage);
     this.fade = dyn(1);
+    this.walk = dyn(1);
     this.pose = dyn(4);
     this.weight = dyn(4);
     this.look = crewUniforms(max);
@@ -57,12 +60,13 @@ class Cut {
   }
 
   private attach(g: THREE.BufferGeometry): THREE.BufferGeometry {
-    return g.setAttribute('aFade', this.fade).setAttribute('aPose', this.pose).setAttribute('aWeight', this.weight);
+    return g.setAttribute('aFade', this.fade).setAttribute('aWalk', this.walk).setAttribute('aPose', this.pose).setAttribute('aWeight', this.weight);
   }
 
   /** Add a rider; their poses are written by the caller at the index returned. */
-  add(m: THREE.Matrix4, fade: number, outfit: readonly THREE.Color[]): number {
+  add(m: THREE.Matrix4, fade: number, outfit: readonly THREE.Color[], walking = false): number {
     const i = this.n++;
+    this.walk.setX(i, walking ? 1 : 0);
     this.mesh.setMatrixAt(i, m);
     this.fade.setX(i, fade);
     for (let c = 0; c < outfit.length; c++) this.look.uPalette.value[i * outfit.length + c]!.copy(outfit[c]!);
@@ -73,7 +77,7 @@ class Cut {
     this.mesh.count = this.n;
     this.mesh.visible = this.n > 0;
     if (this.n === 0) return;
-    this.mesh.instanceMatrix.needsUpdate = this.fade.needsUpdate = this.pose.needsUpdate = this.weight.needsUpdate = true;
+    this.mesh.instanceMatrix.needsUpdate = this.fade.needsUpdate = this.walk.needsUpdate = this.pose.needsUpdate = this.weight.needsUpdate = true;
   }
 }
 
@@ -171,7 +175,7 @@ export class FriendRiders {
     for (let o = 0; o < MAX; o++) if (o !== k && this.who[o] && this.fade[o]! > 0.01 && (this.dist[o]! < this.dist[k]! || (this.dist[o] === this.dist[k] && o < k))) nearer++;
     const cut = nearer >= this.close ? this.far : this.near;
     if (cut.dressed && cut.n < cut.max) {
-      const i = cut.add(this.m.compose(pos, q, this.one), this.fade[k]!, this.outfits[k]!.uPalette.value);
+      const i = cut.add(this.m.compose(pos, q, this.one), this.fade[k]!, this.outfits[k]!.uPalette.value, p.doing === Doing.Walking);
       this.pose(k, p, dt);
       blendPoses(this.share, k, this.want, fresh ? 1 : Math.min(1, dt * 9), cut.pose, cut.weight, i);
     }

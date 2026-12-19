@@ -116,7 +116,7 @@ export function drawOutfits(u: CrewUniforms, random: () => number = Math.random)
 
 const VERTEX_PARS = /* glsl */ `
   attribute vec4 aPose, aWeight;
-  attribute float aFade, aSlot;
+  attribute float aFade, aSlot, aWalk;
   uniform highp sampler2D uPoses;
   uniform vec2 uPoseSize;
   varying float vFade;
@@ -139,6 +139,8 @@ const VERTEX_PARS = /* glsl */ `
       n.y += n.y >= 0.0 ? -f : f;
       crewN += w * normalize(n);
     }
+    // Walking (off the board): no board under the feet. The deck, its base and edges fold away to nothing.
+    if (aWalk > 0.5 && (aSlot > ${OWN}.5 || crewP.y < 0.05)) crewP = vec3(0.0);
     // Never in the rider's face: one right in front of the eye melts away.
     vFade = aFade;
   }`;
