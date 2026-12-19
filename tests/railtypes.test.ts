@@ -236,7 +236,7 @@ describe('rails below kicker landings (the line map: kicker, landing, then a rai
         if (!fp.freeZone(k, b)) continue;
         const all = fp.section(k, b);
         kickers += all.filter((f) => f.runIn !== undefined && f.id >= 2 ** 43 && f.id < 2 ** 44).length;
-        const ids = [...new Set(all.filter((f) => f.line && f.id >= 2 ** 44).map((f) => f.line!))];
+        const ids = [...new Set(all.filter((f) => f.line && f.id >= 2 ** 44 && f.id < 2 ** 45).map((f) => f.line!))]; // (from 2 ** 45: the wild layer's lines)
         for (const id of ids) {
           const ps = all.filter((f) => f.line === id);
           lines++;

@@ -31,7 +31,8 @@ describe('the whole mountain is backcountry', () => {
           expect(BUILT).not.toContain(f.kind);
           if (f.kind === 'rail') expect(f.natural, 'a rail out here is a fallen tree').toBe(true);
           // (a backcountry kicker is shovelled from snow on any face: tests/kickers.test.ts)
-          if (SNOW_SHAPED.includes(f.kind) && f.runIn === undefined) {
+          // (and the wild layer's snow tables and hips: tests/wild.test.ts)
+          if (SNOW_SHAPED.includes(f.kind) && f.runIn === undefined && !f.wild) {
             expect(f.natural, `${f.kind} b=${b} k=${k}`).toBe(true);
             // (a snag kicker is powder drifted against a dead tree: the tree powder world has those)
             expect(fp.freeZone(k, b)).toBe(f.snag ? 'japan' : 'shredverse');
@@ -274,7 +275,7 @@ describe('the whole mountain is backcountry', () => {
     let kp = 0;
     for (let k = 3; k < 60 && !kp; k++) if (fp.freeZone(k, 0) === 'pillows') kp = k;
     expect(kp).toBeGreaterThan(0);
-    const wood = fp.trees(kp, 0), glades = fp.section(kp, 0).filter((f) => f.kind === 'glade');
+    const wood = fp.trees(kp, 0), glades = fp.section(kp, 0).filter((f) => f.kind === 'glade' && !f.trail); // (a tree trail is the wild layer's)
     expect(glades.length).toBe(2);
     const inTimber = (t: { s: number; l: number }) => glades.some((g) => t.s > g.s && t.s < g.s + g.length && Math.abs(t.l - g.lateral) < g.width / 2);
     const timber = wood.filter(inTimber), open = wood.filter((t) => !inTimber(t));
