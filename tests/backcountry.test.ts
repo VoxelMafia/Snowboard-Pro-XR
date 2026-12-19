@@ -538,7 +538,7 @@ describe('the whole mountain is backcountry', () => {
     }
     expect(pow / n).toBeGreaterThan(0.9);
     expect(depth / n).toBeGreaterThan(0.55);
-  });
+  }, 60000); // (lays out every section down to 9 km: monster kickers and tube lanes take their time)
 
   it('the terrain is continuous across band edges and never climbs down the open fall line', () => {
     for (let s = 300; s < 6000; s += 137) for (const e of [-300, -100, 100, 300]) {

@@ -503,6 +503,7 @@ export class FeaturePlacer implements RailProvider {
    */
   private kickerSnow(s: number, l: number, depth: number): number {
     const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
+    let add = 0, pack = 0;
     for (let near = 0; near < 2; near++) {
       if (near === 1 && l - b * BAND >= SEAM_REACH - BAND / 2) break; // (see kickerAt)
       const list = this.kickers(k, b - near);
@@ -513,16 +514,19 @@ export class FeaturePlacer implements RailProvider {
         if (f.sculpt) {
           // A monster's run-in and wedge are packed smooth, its landing one even sheet of deep powder.
           const m = monsterBlend(f, u, dl);
-          if (m > 0) return u < f.inRun + 1 ? depth + (Math.min(depth, 0.22) - depth) * m : depth + 0.4 * m;
+          if (m > 0) { if (u < f.inRun + 1) pack = Math.max(pack, m); else add = Math.max(add, 0.4 * m); }
           continue;
         }
         if (Math.abs(dl) > half + 8) continue;
         const v = u - f.inRun; // metres past the lip
-        if (v < 1.5) return depth + (Math.min(depth, 0.22) - depth) * this.kickerWorked(f, u, dl, 1.5);
-        return depth + 0.4 * smooth((v - 1.5) / 8) * smooth((f.length - u) / 10) * this.fade(dl, half + 2, 6);
+        if (v < 1.5) { pack = Math.max(pack, this.kickerWorked(f, u, dl, 1.5)); continue; }
+        add = Math.max(add, 0.4 * smooth((v - 1.5) / 8) * smooth((f.length - u) / 10) * this.fade(dl, half + 2, 6));
       }
     }
-    return depth;
+    // Where kickers overlap, every one counts: the most packed track and the deepest landing sheet.
+    // (Taking the first kicker found, the snow stepped wherever its footprint ended inside another's.)
+    const d = depth + add;
+    return d + (Math.min(d, 0.22) - d) * pack;
   }
 
   // --- Landforms ---------------------------------------------------------------------------
