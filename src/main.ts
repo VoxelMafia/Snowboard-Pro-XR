@@ -102,7 +102,8 @@ autoPop.cleanAir = !autopilotMode && !virtualDriverMode;
 const setAutoPop = (): void => { autoPop.enabled = autoPop.cleanAir && (params.has('autojump') ? params.get('autojump') !== '0' : settings.now.autoJump); };
 setAutoPop();
 /** Render budget: ?quality=quest previews the standalone-headset profile on desktop. */
-const quality = pickQuality(params.get('quality') ?? settings.now.graphics, true);
+// ?emulate=1 stands in for a Quest 3, so it gets the Quest picture too (a desktop browser would otherwise pick the desktop one).
+const quality = pickQuality(params.get('quality') ?? (params.get('emulate') ? 'quest' : settings.now.graphics), true);
 /** The dream run that opens a visit: ?dream=1 forces it, ?dream=0 turns it off. It is ridden alone: never from a room. */
 const dreamOverride = (): boolean | null => (room.state !== 'off' ? false : params.has('dream') ? params.get('dream') !== '0' : settings.now.dream ? null : false);
 const dreamPolicy = new DreamPolicy(browserStore());
