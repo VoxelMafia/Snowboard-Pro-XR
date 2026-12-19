@@ -365,6 +365,7 @@ function makeHead(mats: { helmet: THREE.Material; gaiter: THREE.Material; skin: 
 const lookM = new THREE.Matrix4();
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const X_AXIS = new THREE.Vector3(1, 0, 0);
 /** Point an object's +z at a target given in its parent's space (Object3D.lookAt wants world space). */
 function faceToward(o: THREE.Object3D, target: THREE.Vector3, up = WORLD_UP): void {
   lookM.lookAt(target, o.position, up);
@@ -693,6 +694,10 @@ export class RiderModel {
   /** Superman: 0..1 laid out flat, whether the root is still turned, and its inverse turn. */
   private fly = 0;
   private flown = false;
+  /** Superman: seconds laid out, for the pull-out and the floating legs. */
+  private flyT = 0;
+  private readonly archQ = new THREE.Quaternion();
+  private readonly flyPivot = new THREE.Vector3();
   private lifted = false;
   private readonly rootInv = new THREE.Quaternion();
   private readonly boardUpQ = new THREE.Quaternion();
@@ -723,6 +728,19 @@ export class RiderModel {
       // (hips from where they stand to over the tail half of the board)
       this.v.set(0, 0.9, 0).applyQuaternion(this.root.quaternion);
       this.root.position.set(0, 0.9, 0).lerp(SUPERMAN_HIP, fly).sub(this.v);
+      // Not a plank: the body pulls out long with a whip past flat, then floats. The legs ride up
+      // behind the board and the body rocks slowly about the hands, the way a motocross rider
+      // hangs off the bars.
+      this.flyT = fly > 0 ? this.flyT + dt : 0;
+      const t = this.flyT;
+      const arch = fly * (0.07 + 0.08 * Math.sin(Math.min(t / 0.55, 1) * Math.PI) + 0.04 * Math.sin(t * 2.3));
+      this.archQ.setFromAxisAngle(X_AXIS, -arch);
+      this.flyPivot.set(0, 0.1, -0.5); // about the hands on the nose
+      this.root.position.sub(this.flyPivot).applyQuaternion(this.archQ).add(this.flyPivot);
+      this.root.quaternion.premultiply(this.archQ);
+      this.archQ.setFromAxisAngle(Z_AXIS, fly * 0.08 * Math.sin(t * 1.6 + 0.8));
+      this.root.position.applyQuaternion(this.archQ);
+      this.root.quaternion.premultiply(this.archQ);
       this.rootInv.copy(this.root.quaternion).invert();
       this.flown = fly > 0;
     } else if (this.boardUp > 0 || this.lifted) {
@@ -990,11 +1008,23 @@ export class RiderModel {
           : pose.grab > 0.5 ? SUPER_LEGS.oneBone : SUPER_LEGS.one;
         const d = set[i]!;
         this.v.set(d[0], d[1], d[2]).normalize();
-        if (this.tweaked) this.v.applyQuaternion(this.tweakInv);
-        // (a little life in it: the boned leg is held, not frozen)
-        this.v.y += 0.025 * Math.sin(this.time * 2.3 + i);
-        this.foot.lerp(this.v.multiplyScalar((THIGH + SHIN) * 0.97).add(this.hipJ), kick);
-        this.hint.lerp(this.v.set(0.35, 1, 0), kick).normalize();
+        let reachL = 0.97;
+        if (this.fly > 0.01) {
+          // Superman: the legs float up off the board line and flutter out of step, one knee giving
+          // a little while the other stretches, toes pointed back.
+          const ph = this.time * 3.1 + i * Math.PI;
+          this.v.set(-0.07 + 0.14 * Math.sin(ph), -1, sgn * (0.13 + 0.05 * Math.sin(this.time * 1.3)));
+          this.v.normalize();
+          reachL = 0.9 - 0.08 * Math.max(0, Math.sin(ph + 1.2));
+        } else {
+          this.v.set(d[0], d[1], d[2]).normalize();
+          if (this.tweaked) this.v.applyQuaternion(this.tweakInv);
+          // (a little life in it: the boned leg is held, not frozen)
+          this.v.y += 0.025 * Math.sin(this.time * 2.3 + i);
+        }
+        this.foot.lerp(this.v.multiplyScalar((THIGH + SHIN) * reachL).add(this.hipJ), kick);
+        if (this.fly > 0.01) this.hint.lerp(this.v.set(1, 0.15, 0), kick).normalize(); // knees bend toward the board
+        else this.hint.lerp(this.v.set(0.35, 1, 0), kick).normalize();
       }
       this.feet[i]!.copy(this.foot);
       solveTwoBone(this.hipJ, this.foot, THIGH, SHIN, this.hint, this.knee);
@@ -1124,6 +1154,8 @@ export class RiderModel {
         this.down.copy(this.sky).negate();
         this.v.lerp(this.down, clamp01(1 + this.down.y) * flipping).normalize();
       }
+      // Superman: chin up, eyes out past the nose of the board, not down at the snow.
+      if (this.fly > 0.01) this.v.lerp(this.down.set(-0.35, 1, -0.1 * (1 - 2 * this.lookSwitch)).normalize(), this.fly).normalize();
       // The neck only turns so far: keep the gaze in front of the chest.
       if (this.tweaked) this.v.applyQuaternion(this.tweakInv);
       const d = this.v.dot(this.front);
