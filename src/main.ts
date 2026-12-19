@@ -663,7 +663,8 @@ canvas.addEventListener('mousemove', (e) => {
   summitPointer.pad = false;
   if (!pointerLocked || xr.active) return;
   desktopGazeYaw = wrapAngle(desktopGazeYaw - e.movementX * 0.0024 * settings.now.mouse);
-  rig.lookPitch = Math.max(-0.25, Math.min(1.15, rig.lookPitch + e.movementY * 0.0018 * settings.now.mouse));
+  if (foot.active) foot.tilt(-e.movementY * 0.0018 * settings.now.mouse);
+  else rig.lookPitch = Math.max(-0.25, Math.min(1.15, rig.lookPitch + e.movementY * 0.0018 * settings.now.mouse));
 });
 
 // A fall plays out until the body lies still, then the rider is quickly back on the board and the run goes on

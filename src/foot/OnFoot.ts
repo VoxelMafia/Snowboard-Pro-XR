@@ -14,7 +14,9 @@ import { Walker, type WalkWorld } from './Walker';
 /** A tap throws soft and short; held, the throw winds up to the hard long one over CHARGE seconds. m/s and rad. */
 const THROW_SOFT = 13, THROW_HARD = 27, UP_SOFT = 0.14, UP_HARD = 0.3, CHARGE = 0.7;
 /** Dots in the aim arc shown while winding up, and seconds of flight they cover. */
-const ARC = 22, ARC_TIME = 1.4;
+const ARC = 40, ARC_TIME = 3.5;
+/** How far the aim goes up and down, rad. */
+const PITCH_DOWN = -0.25, PITCH_UP = 0.6;
 /** Seconds between two balls from the flat screen. */
 const RELOAD = 0.45;
 /** How far a throw is helped onto somebody: flat screen and headset, rad. */
@@ -78,6 +80,8 @@ export class OnFoot {
   private mouseHeld = false;
   /** The aim arc's dots. */
   readonly arc: THREE.InstancedMesh;
+  /** Where the aimed ball comes down. */
+  readonly ring: THREE.Mesh;
   private toggleWas = true;
   private toggleKey = false;
   private throwKey = false;
@@ -122,6 +126,10 @@ export class OnFoot {
     this.arc.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.arc.frustumCulled = false;
     this.arc.count = 0;
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.5, 24), new THREE.MeshBasicMaterial({ color: 0x5fd8ff, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
+    this.ring.matrixAutoUpdate = false;
+    this.ring.visible = false;
+    this.arc.add(this.ring);
     addEventListener('mouseup', () => { this.mouseHeld = false; });
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
@@ -199,6 +207,8 @@ export class OnFoot {
       if (push > 0.2) { fwd = -ly; strafe = lx; }
       if (push > 0.95 || (pad.buttons[PAD.LB]?.pressed ?? false)) run = true;
       if (Math.abs(rx) > 0.2) turn = -rx * Math.min(1, Math.abs(rx) * 1.3);
+      const ry = pad.axes[3] ?? 0;
+      if (Math.abs(ry) > 0.2) this.tilt(-ry * 1.2 * dt);
       const b = pad.buttons;
       fire ||= (b[PAD.A]?.pressed ?? false) || (b[PAD.X]?.pressed ?? false) || (b[PAD.RT]?.value ?? 0) > 0.5 || (b[PAD.RB]?.pressed ?? false);
     }
@@ -238,9 +248,14 @@ export class OnFoot {
     this.launch(this.at.x, this.at.y, this.at.z);
   }
 
+  /** Aim higher (+) or lower, rad. */
+  tilt(by: number): void {
+    this.pitch = Math.max(PITCH_DOWN, Math.min(PITCH_UP, this.pitch + by));
+  }
+
   /** The flat-screen throw at wind-up `k` (0..1): its start in `at` (world) and its velocity in `v`, helped onto a friend. */
   private aim(k: number): void {
-    const w = this.walker, speed = THROW_SOFT + (THROW_HARD - THROW_SOFT) * k, up = UP_SOFT + (UP_HARD - UP_SOFT) * k, c = Math.cos(up);
+    const w = this.walker, speed = THROW_SOFT + (THROW_HARD - THROW_SOFT) * k, up = UP_SOFT + (UP_HARD - UP_SOFT) * k + this.pitch, c = Math.cos(up);
     this.v[0] = w.fx * speed * c; this.v[1] = speed * Math.sin(up); this.v[2] = w.fz * speed * c;
     // Over the right shoulder, from head height.
     this.at.set(w.x - w.fz * 0.25, w.y + 1.6, w.z + w.fx * 0.25);
@@ -255,6 +270,7 @@ export class OnFoot {
   }
 
   private launch(x: number, y: number, z: number): void {
+    this.since = 0;
     const v = this.v;
     this.host.feel('throw', this.tmp.set(x - this.origin.x, y - this.origin.y, z - this.origin.z), Math.min(1, Math.hypot(v[0]!, v[1]!, v[2]!) / THROW_HARD));
     this.balls.throw(ME, x, y, z, v[0]!, v[1]!, v[2]!);
@@ -312,14 +328,24 @@ export class OnFoot {
     if (n > 0) this.mesh.instanceMatrix.needsUpdate = true;
     // Winding up: where the ball will go, as a line of dots (stops at the snow).
     let dots = 0;
+    this.ring.visible = false;
     if (this.active && this.charge >= 0) {
       this.aim(this.charge);
       const v = this.v;
       for (let i = 1; i <= ARC; i++) {
-        const t = (i / ARC) * ARC_TIME * (0.4 + 0.6 * this.charge);
+        const t = (i / ARC) * ARC_TIME;
         const x = this.at.x + v[0]! * t, y = this.at.y + v[1]! * t - 4.905 * t * t, z = this.at.z + v[2]! * t;
-        if (y < this.heightAt(x, z)) break;
-        this.m.makeTranslation(x - origin.x, y - origin.y, z - origin.z);
+        const g = this.heightAt(x, z);
+        if (y < g) {
+          // Where it comes down: a ring flat on the snow.
+          this.m.makeRotationX(-Math.PI / 2).setPosition(x - origin.x, g - origin.y + 0.04, z - origin.z);
+          this.ring.matrix.copy(this.m);
+          this.ring.visible = true;
+          break;
+        }
+        // Dots shrink a little with distance from the hand, so the near ones don't hide the target.
+        const r = 1 - 0.5 * (i / ARC);
+        this.m.makeScale(r, r, r).setPosition(x - origin.x, y - origin.y, z - origin.z);
         this.arc.setMatrixAt(dots++, this.m);
       }
     }
@@ -346,7 +372,10 @@ export class OnFoot {
   }
 
   /** The walking gait for the drawn body (RiderModel walk), refreshed by gait(). */
-  readonly pose: WalkPose = { phase: 0, amount: 0, footY: [0, 0], sink: 0 };
+  readonly pose: WalkPose = { phase: 0, amount: 0, footY: [0, 0], sink: 0, windup: -1, release: 9, pitch: 0 };
+  /** Aim above level, rad (mouse up and down, right stick up and down). */
+  pitch = 0;
+  private since = 9;
   private readonly feet: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
   private sinkS = 0;
 
@@ -357,6 +386,8 @@ export class OnFoot {
   gait(dt: number): WalkPose {
     const w = this.walker, p = this.pose, g = this.host.ground;
     p.phase = w.stride;
+    this.since += dt;
+    p.windup = this.charge; p.release = this.since; p.pitch = this.pitch;
     // A smooth start and stop, and the stride grows into a run.
     const want = Math.min(1, w.speed / 1.6) + (w.running ? Math.max(0, (w.speed - 3.5) / 2.5) : 0);
     p.amount += (Math.min(2, want) - p.amount) * Math.min(1, dt * 8);
@@ -387,7 +418,7 @@ export class OnFoot {
     if (this.camAt.x !== this.camAt.x || this.camAt.distanceToSquared(this.tmp) > 100) this.camAt.copy(this.tmp);
     else this.camAt.lerp(this.tmp, Math.min(1, dt * 10));
     camera.position.copy(this.camAt);
-    camera.lookAt(this.look.set(renderPos.x + w.fx * 6, renderPos.y + 1.2, renderPos.z + w.fz * 6));
+    camera.lookAt(this.look.set(renderPos.x + w.fx * 6, renderPos.y + 1.2 + Math.tan(this.pitch) * 6 * 0.6, renderPos.z + w.fz * 6));
   }
 
   /** The board lies where it was left. Call after everything else has posed it. */

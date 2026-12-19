@@ -84,6 +84,49 @@ export interface WalkPose {
   footY: [number, number];
   /** How deep the boots go into loose snow, m. */
   sink: number;
+  /** A snowball wound up, 0..1 (-1: none in the hand), seconds since the last one left the hand, and the aim above level (rad). */
+  windup: number;
+  release: number;
+  pitch: number;
+}
+
+/**
+ * The throwing arm (the right one; the nose side in the walking frame) at a moment of the throw, as an offset from its shoulder
+ * in the walking frame (x where the walker faces, y up, z to the right), and how much it holds the arm.
+ * Wind-up: the hand goes back and up behind the head, elbow high; release in front of the face; then
+ * the follow-through carries it down across the body to the left hip, and it eases back to the stride.
+ */
+export function throwArm(windup: number, release: number, pitch: number, out: THREE.Vector3): number {
+  if (windup >= 0) {
+    const k = smooth01(Math.min(1, 0.35 + windup));
+    out.set(-0.22 - 0.2 * k, 0.12 + 0.14 * k + pitch * 0.1, 0.2 + 0.04 * k);
+    return smooth01(Math.min(1, 0.6 + windup * 2));
+  }
+  if (release > 0.75) return 0;
+  // Whipped through in a tenth of a second, then down and across, then let go.
+  const u1 = smooth01(release / 0.08), u2 = smooth01((release - 0.08) / 0.22);
+  out.set(-0.42 + 0.95 * u1 - 0.2 * u2, 0.26 - 0.1 * u1 + pitch * 0.35 * u1 * (1 - u2) - 0.62 * u2, 0.24 - 0.1 * u1 - 0.5 * u2);
+  return 1 - smooth01((release - 0.4) / 0.35);
+}
+
+/** The chest turning with a throw (rad, + to the left): wound back right, then through past square. */
+export function walkTwist(walk: WalkPose): number {
+  if (walk.windup >= 0) return -0.55 * smooth01(Math.min(1, 0.35 + walk.windup));
+  if (walk.release > 0.8) return 0;
+  const u1 = smooth01(walk.release / 0.1);
+  return (-0.55 + 0.95 * u1) * (1 - smooth01((walk.release - 0.3) / 0.5));
+}
+
+/** The other arm: points at the target while winding up (it aims), and pulls in to the chest as the throw goes. */
+export function aimArm(windup: number, release: number, pitch: number, out: THREE.Vector3): number {
+  if (windup >= 0) {
+    out.set(0.52, 0.06 + pitch * 0.45, 0.1);
+    return smooth01(Math.min(1, 0.4 + windup * 2.5));
+  }
+  if (release > 0.7) return 0;
+  const u = smooth01(release / 0.16);
+  out.set(0.52 - 0.4 * u, 0.06 - 0.3 * u, 0.1 + 0.08 * u);
+  return 1 - smooth01((release - 0.3) / 0.4);
 }
 
 /** Tracked body parts in the board frame (x toe, y up, z tail). Null parts fall back to the procedural pose. */
@@ -1060,6 +1103,7 @@ export class RiderModel {
     let lean = 0.08 + tip * 0.7 + crouch * 0.32 * (1 - g) + load * 0.35 + g * style.lean
       - layout * 0.45 + tuck * 0.3 - hold * 0.08 + drag * dragSide * 0.3 + breathe * 0.02;
     let chestYaw = pelvisYaw + lag * 0.35 - steer * 0.14 - sm.windup * 0.75 * (1 - g * 0.6) + g * style.yaw + lead * 0.45 + unwind * 0.3 - shifty * 0.4;
+    if (walk) chestYaw += walkTwist(walk);
     // Boardslide: square to the rail when the toe side leads; twist to look back over the shoulder when blind.
     chestYaw += ((slide > 0 ? 0 : 0.9) - chestYaw) * Math.abs(slide) * railW;
     const roll = sm.edge * 0.3 * (1 - heelC * 0.65) + // heelside the shoulders stay level, toeside the back one drops toward the snow
@@ -1192,6 +1236,13 @@ export class RiderModel {
         this.hand.x += sw * (0.16 + 0.14 * run) * a + 0.05 * run;
         this.hand.y += (0.05 + 0.1 * run) * a * Math.max(0, sw) + 0.08 * run;
         this.hand.z = this.hand.z * 0.6;
+        // A snowball: the right arm throws, the left one aims.
+        const held = i === 0 ? throwArm(walk.windup, walk.release, walk.pitch, this.v) : aimArm(walk.windup, walk.release, walk.pitch, this.v);
+        if (held > 0) {
+          // (offsets are given to the right, which is the nose side, -z, here)
+          this.v.z = -this.v.z;
+          this.hand.lerp(this.v.add(this.sh), held);
+        }
       }
       // Riding style (no tracked arms): the lead arm points down the line, the back arm trails loose;
       // the arms counter-swing through each edge change and settle, tilt with the turn like a
