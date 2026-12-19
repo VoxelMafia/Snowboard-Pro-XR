@@ -98,17 +98,24 @@ export class SnowSpray {
           at += vec3(0.6, 0.3, 0.25) * (age * cloud);
           vec4 mv = modelViewMatrix * vec4(at, 1.0);
           gl_Position = projectionMatrix * mv;
-          float grow = mix(1.0 + (1.0 - aLife) * mix(3.0, 6.0, cloud), 1.0, chunk);
-          gl_PointSize = aLife > 0.0 ? clamp(aSize * grow * projectionMatrix[1][1] * uPx / max(-mv.z, 0.1), 1.0, uMaxPx * (1.0 + 1.2 * cloud)) : 0.0;
+          float grow = mix(1.0 + (1.0 - aLife) * mix(3.0, 4.5, cloud), 1.0, chunk);
+          float rawPx = aSize * grow * projectionMatrix[1][1] * uPx / max(-mv.z, 0.1), capPx = uMaxPx * (1.0 + 0.6 * cloud);
+          gl_PointSize = aLife > 0.0 ? clamp(rawPx, 1.0, capPx) : 0.0;
+          // Never a white-out: a puff that would be drawn bigger than the cap is close to the lens.
+          // It is drawn at the cap but its snow is spread thin (no more white than a capped puff has),
+          // so a cloud ridden through, or blown back over the camera, veils the view and never hides it.
+          float thin = min(1.0, capPx / max(rawPx, 1.0));
           // Dense and bright when thrown, thinning out as the cloud hangs and drifts.
           // Snow hanging right in front of the lens thins to nothing, so the view never whites out.
-          vA = mix(mix(aLife * (0.35 + 0.65 * aLife), 0.6 * aLife * smoothstep(0.0, 0.07, 1.0 - aLife), cloud), 1.3 * smoothstep(0.0, 0.15, aLife), chunk) * smoothstep(uNear.x, uNear.y, -mv.z);
+          vA = mix(mix(aLife * (0.35 + 0.65 * aLife), 0.36 * aLife * smoothstep(0.0, 0.07, 1.0 - aLife), cloud), 1.3 * smoothstep(0.0, 0.15, aLife), chunk) * smoothstep(uNear.x, uNear.y, -mv.z) * thin * thin;
           // Seen from behind, snow thrown up between the lens and the rider would veil them: it thins out
           // over the rider's silhouette and stays whole beside, under and beyond them.
           vec4 rv = viewMatrix * vec4(uRider, 1.0);
           vec2 off = (mv.xy * (rv.z / min(mv.z, -0.1)) - rv.xy);
           off.y *= off.y < 0.0 ? 1.1 : 0.7; // the sheet coming off the board keeps its root
-          vA *= 1.0 - uCover * (1.0 - smoothstep(0.6, 1.6, length(off))) * smoothstep(-0.7, 0.0, mv.z - rv.z);
+          // (Measured from the puff's edge, not its centre: a big puff beside the rider still reaches over them.)
+          float reach = aSize * grow * (rv.z / min(mv.z, -0.1));
+          vA *= 1.0 - uCover * (1.0 - smoothstep(0.9, 2.2, length(off) - reach)) * smoothstep(-1.5, -0.3, mv.z - rv.z);
           float toSun = max(dot(normalize(at - cameraPosition), uSunDir), 0.0), s2 = toSun * toSun;
           // Sunlit powder is brilliant white; towards the low sun the whole cloud warms, and looking
           // into it the snow glows gold (and feeds the bloom where there is one).
@@ -340,9 +347,9 @@ export class SnowSpray {
     if (rider) {
       this.near.set(1.6, 4.6);
       this.subject.set(rider.x, rider.y + 0.9, rider.z);
-      u.uCover!.value = 0.92;
+      u.uCover!.value = 1; // (all of it: dozens of thinned layers still add up to a veil)
     } else {
-      this.near.set(0.3, 1.0);
+      this.near.set(0.6, 2.4); // (from the eyes, snow within reach of the hands thins: it veils, never blinds)
       u.uCover!.value = 0;
     }
   }
