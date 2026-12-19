@@ -1555,10 +1555,15 @@ function updateSlide(dt: number): void {
   let effort = 0;
   if (slide.swimming) {
     if (xr.active) effort = swim.hands(dt, xr.input.body.left, xr.input.body.right);
-    else if (summitPointer.pad) effort = swim.stick(dt, findPad()?.axes[0] ?? 0);
-    else effort = swim.keys(dt, desktop.isDown('KeyA') || desktop.isDown('ArrowLeft') ? -1 : desktop.isDown('KeyD') || desktop.isDown('ArrowRight') ? 1 : 0);
+    else {
+      // Keys, else the pad or the touch stick (the same pad stand-in): fast side to side is a stroke.
+      const key = desktop.isDown('KeyA') || desktop.isDown('ArrowLeft') ? -1 : desktop.isDown('KeyD') || desktop.isDown('ArrowRight') ? 1 : 0;
+      effort = swim.stick(dt, key !== 0 ? key : findPad()?.axes[0] ?? 0);
+    }
   }
   slide.update(dt, riderS, riderL, effort);
+  // Out of it and the debris long stopped: over, so the next risky zone can go too (not just one slide a run).
+  if (slide.settled && !briefing && !forceSlide && !partnerRides) { slide.reset(); return; }
   if (slide.whumpf) { bus.emit('whumpf', evWhumpf); avyBuzz(0.9, 0.35); }
   if (slide.released) { evSlab.width = slide.halfWidth * 2; bus.emit('slabRelease', evSlab); avyBuzz(1, 0.6); }
   if (slide.phase === 'sliding' && slide.gap < 25) avyBuzz(Math.max(0.2, 1 - slide.gap / 25) * 0.6, 0.1);

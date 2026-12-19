@@ -347,6 +347,14 @@ export class SnowSpray {
     }
   }
 
+  /** Everything in the air is gone at once (the rider stands: at the start, or up again after a fall). */
+  clear(): void {
+    const p = this.start;
+    for (let k = 3; k < p.length; k += 4) p[k] = -1e3;
+    this.fresh = this.ring; this.cloudFresh = this.clouds;
+    this.carry = this.plowCarry = this.bowCarry = this.cloudCarry = 0;
+  }
+
   /** Floating-origin re-centre. */
   shift(dx: number, dy: number, dz: number): void {
     const p = this.start;

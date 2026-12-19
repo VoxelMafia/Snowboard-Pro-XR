@@ -34,7 +34,12 @@ export interface SlideTuning {
   swimSeconds: number;
 }
 
-export const DEFAULT_SLIDE: SlideTuning = { warning: 0.9, crownAbove: 18, v0: 4, accel: 5, vMax: 28, runout: 320, margin: 4, swimSeconds: 3.2 };
+// The debris is faster than a rider straight down the fall line (~25-30 m/s): only cutting out to
+// the flank gets you clear. Real slab debris runs at 30-60 m/s.
+export const DEFAULT_SLIDE: SlideTuning = { warning: 0.9, crownAbove: 18, v0: 12, accel: 14, vMax: 45, runout: 520, margin: 4, swimSeconds: 3.2 };
+
+/** Seconds after the rider is out (escaped, surfaced) before the slide is over and the next zone can go. */
+export const SLIDE_SETTLE = 20;
 
 /** Chance this line releases under a rider today: steep, loaded, convex and signs make it likely. */
 export function triggerChance(line: Line): number {
@@ -113,6 +118,11 @@ export class SlabRelease {
     return this.phase === 'warning' || this.phase === 'sliding' || this.phase === 'caught';
   }
 
+  /** The rider got out a while ago and the debris has stopped: the slide is over (the next zone may go). */
+  get settled(): boolean {
+    return (this.phase === 'escaped' || this.phase === 'surfaced') && this.time >= SLIDE_SETTLE;
+  }
+
   /** Swimming: the rider is in the debris and the run is not decided yet. */
   get swimming(): boolean {
     return this.phase === 'caught';
@@ -157,8 +167,8 @@ export class SlabRelease {
         if (this.frontS < this.crownS + t.runout) { this.frontV = Math.min(t.vMax, this.frontV + t.accel * dt); this.frontS += this.frontV * dt; }
         break;
       case 'caught': {
-        // The flow drags the rider under; strong strokes keep them up.
-        this.depth = Math.max(0, Math.min(1, this.depth + (0.32 - 0.62 * Math.max(0, Math.min(1, effort))) * dt));
+        // The flow drags the rider under; only hard, sustained strokes keep them up (break-even ~0.57).
+        this.depth = Math.max(0, Math.min(1, this.depth + (0.4 - 0.7 * Math.max(0, Math.min(1, effort))) * dt));
         if (this.time >= t.swimSeconds) {
           if (this.depth < 0.5) { this.escape = 'surfaced'; this.enter('surfaced'); }
           else { this.escape = 'buried'; this.enter('buried'); this.onBuried?.(s, l); }

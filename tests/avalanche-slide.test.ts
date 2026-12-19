@@ -80,7 +80,8 @@ describe('slab release: escape and burial', () => {
 
   it('straight down at moderate speed gets caught; cutting out ~45 degrees at speed escapes to the flank', () => {
     expect(ride(forced(), 12, 0).phase).toBe('buried');
-    const out = ride(forced(), 14, Math.PI / 4);
+    // The debris now runs at up to 45 m/s: only a fast cut gets out of it.
+    const out = ride(forced(), 25, Math.PI / 4);
     expect(out.phase).toBe('escaped');
     expect(out.escape).toBe('flank');
     expect(out.debrief()!.concept).toBe('escape routes');
