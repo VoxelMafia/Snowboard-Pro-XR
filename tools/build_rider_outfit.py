@@ -22,7 +22,8 @@ import numpy as np
 from mathutils import Vector, Matrix
 
 fbx, blend, out = sys.argv[sys.argv.index('--') + 1:][:3]
-TARGET_TRIS = 9000
+TARGET_TRIS = int(dict(a.split('=') for a in sys.argv if a.startswith('TRIS=')).get('TRIS', 20000))
+REST = dict(a.split('=') for a in sys.argv if a.startswith('REST=')).get('REST', 'A')
 HEM_Z = 0.62        # jacket hem: just above the knee (knee joint at 0.54)
 STRETCH_TOP = 1.22  # the jacket body is stretched below this height
 HIP_Z = 0.95
@@ -67,8 +68,15 @@ for o in dst.objects:
     o.data = o.data.copy()
     o.matrix_world = Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Scale(0.01, 4) @ o.matrix_world
     o.data.transform(o.matrix_world); o.matrix_world = Matrix.Identity(4)
+    # The bought mesh is cut into hundreds of pieces at its UV seams: weld them, so every later step
+    # (weights, stretching, push-out, smoothing) moves one connected surface and no seam can open.
+    wb = bmesh.new(); wb.from_mesh(o.data)
+    n0 = len(wb.verts)
+    bmesh.ops.remove_doubles(wb, verts=wb.verts[:], dist=0.0005)
+    wb.to_mesh(o.data); wb.free()
     zs = [v.co.z for v in o.data.vertices]
     parts['jacket' if min(zs) > 0.5 else 'pants'] = o
+    print('welded', o.name, n0, '->', len(o.data.vertices))
 jacket, pants = parts['jacket'], parts['pants']
 
 # Images of each part's material, read small (a vertex colour per vertex needs no more).
@@ -201,8 +209,8 @@ for v in pants.data.vertices:
 # the jacket's opening up into the helmet's gaiter.
 nb = bmesh.new()
 nc = (B['neck_01'][0] + B['neck_01'][1]) / 2
-bmesh.ops.create_cone(nb, cap_ends=False, segments=16, radius1=0.12, radius2=0.07, depth=0.2)
-bmesh.ops.translate(nb, verts=nb.verts, vec=Vector((0, nc.y + 0.015, 1.51)))
+bmesh.ops.create_cone(nb, cap_ends=False, segments=16, radius1=0.068, radius2=0.058, depth=0.16)
+bmesh.ops.translate(nb, verts=nb.verts, vec=Vector((0, nc.y + 0.005, 1.52)))
 nuv = nb.loops.layers.uv.new('UVMap')
 for f in nb.faces:
     for l in f.loops: l[nuv].uv = (math.atan2(l.vert.co.x, l.vert.co.y) / math.tau + 0.5, l.vert.co.z)
@@ -252,7 +260,8 @@ for _ in range(3):
 pbm.free()
 jb = bmesh.new(); jb.from_mesh(jacket.data)
 low = [v for v, sl in zip(jb.verts, is_sleeve) if not sl and v.co.z < 1.1]
-bmesh.ops.smooth_vert(jb, verts=low, factor=0.4, use_axis_x=True, use_axis_y=True, use_axis_z=False)
+for _ in range(4):
+    bmesh.ops.smooth_vert(jb, verts=low, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
 jb.to_mesh(jacket.data); jb.free()
 
 # ---------------------------------------------------------------- one mesh, fewer triangles
@@ -296,14 +305,17 @@ for v in me.vertices:
     if isj[v.index].value > 0.5 and sleeve[v.index].value > 0.5:
         # A sleeve moves with its arm only: no rib or hip weight tearing it at the armpit.
         s = 'l' if c.x < 0 else 'r'
-        w = {n: x for n, x in w.items() if n.endswith('_' + s) and (n in ARM or n.startswith('clavicle'))}
-        if not w: w = {'upperarm_' + s: 1.0}
+        t = sleeve_t(c) or 1.0
+        keep = {n: x for n, x in w.items() if n.endswith('_' + s) and (n in ARM or n.startswith('clavicle'))} or {'upperarm_' + s: 1.0}
+        # Near the shoulder seam the sleeve blends into the body's weights, so the seam never creases.
+        k_ = max(0.0, min(1.0, (t - 0.08) / 0.25))
+        w = {n: (1 - k_) * w.get(n, 0) + k_ * keep.get(n, 0) for n in set(w) | set(keep)}
     elif isj[v.index].value > 0.5 and c.z < HIP_Z + 0.06:
         # Below the hip the jacket hangs from the pelvis and is carried by the thighs, more at the front and the hem.
         f = max(0.0, min(1.0, (HIP_Z - c.z) / (HIP_Z - HEM_Z)))
         front = max(0.0, min(1.0, (c.y - cy) / 0.12 * 0.5 + 0.5))
-        T = 0.9 * min(1.0, f / (0.75 - 0.5 * front)) ** 0.7 * (0.45 + 0.55 * front)
-        L = 1 - (lambda t: t * t * (3 - 2 * t))(max(0.0, min(1.0, (c.x + 0.2) / 0.4)))
+        T = min(1.0, f / (0.6 - 0.45 * front)) ** 0.6 * (0.55 + 0.45 * front)
+        L = 1 - (lambda t: t * t * (3 - 2 * t))(max(0.0, min(1.0, (c.x + 0.07 + 0.13 * (1 - front)) / (0.14 + 0.26 * (1 - front)))))
         skirt = {'pelvis': 1 - T}
         if T * L > 0: skirt['thigh_l'] = T * L
         if T * (1 - L) > 0: skirt['thigh_r'] = T * (1 - L)
@@ -332,14 +344,22 @@ me.color_attributes.render_color_index = me.color_attributes.find('Color')
 
 bpy.data.objects.remove(body, do_unlink=True)
 cloth.parent = arm
-# Carry the clothes from the A-pose back to the skeleton's T-pose rest.
-for n, q in APOSE.items(): arm.pose.bones[n].rotation_quaternion = q.inverted()
-am = cloth.modifiers.new('Armature', 'ARMATURE'); am.object = arm
-bpy.context.view_layer.update()
-bpy.ops.object.select_all(action='DESELECT')
-bpy.context.view_layer.objects.active = cloth
-bpy.ops.object.modifier_apply(modifier='Armature')
-for pb in arm.pose.bones: pb.rotation_quaternion = (1, 0, 0, 0); pb.rotation_euler = (0, 0, 0)
+if REST == 'T':
+    # Carry the clothes from the A-pose back to the skeleton's T-pose rest.
+    for n, q in APOSE.items(): arm.pose.bones[n].rotation_quaternion = q.inverted()
+    am = cloth.modifiers.new('Armature', 'ARMATURE'); am.object = arm
+    bpy.context.view_layer.update()
+    bpy.ops.object.select_all(action='DESELECT')
+    bpy.context.view_layer.objects.active = cloth
+    bpy.ops.object.modifier_apply(modifier='Armature')
+    for pb in arm.pose.bones: pb.rotation_quaternion = (1, 0, 0, 0); pb.rotation_euler = (0, 0, 0)
+else:
+    # The outfit's A-pose becomes the skeleton's rest: no re-posing of the cloth at all.
+    bpy.ops.object.select_all(action='DESELECT')
+    bpy.context.view_layer.objects.active = arm; arm.select_set(True)
+    bpy.ops.object.mode_set(mode='POSE')
+    bpy.ops.pose.armature_apply(selected=False)
+    bpy.ops.object.mode_set(mode='OBJECT')
 bpy.context.view_layer.update()
 am = cloth.modifiers.new('Armature', 'ARMATURE'); am.object = arm
 bpy.ops.object.select_all(action='DESELECT')

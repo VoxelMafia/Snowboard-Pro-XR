@@ -13,5 +13,5 @@ skeleton of **Superhero Male** from **Universal Base Characters** by **Quaterniu
   attribution is required; it is given here anyway.
 - Changes: `tools/build_rider_outfit.py` turns the outfit to the skeleton, lengthens the jacket to the
   knee, widens the pants, adds a neck collar, transfers skin weights from the base body, samples the
-  textures into vertex colours (the game paints the colours) and reduces it to 9,000 triangles.
+  textures into vertex colours (the game paints the colours) and keeps its 12,500 triangles.
   `tools/build_rider.py` is the older all-CC0 rider built from the base body alone.
