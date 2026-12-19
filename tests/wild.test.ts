@@ -22,7 +22,7 @@ describe('the wild layer: a Natural Selection face everywhere', () => {
   for (const b of BANDS) for (let k = 1; k <= LAST; k++) sections.push({ k, b, all: fp.section(k, b) });
   const wild = (all: readonly Feature[]) => all.filter((f) => f.wild);
 
-  it('fills every world but the two parks: jibs, jumps and tree trails, about a Natural Selection course of hits a section', () => {
+  it('fills every world but the two parks and the steep spine and couloir faces: jibs, jumps and tree trails, about a Natural Selection course of hits a section', () => {
     const per = new Map<string, { n: number; hits: number; rails: number; jumps: number; trails: number }>();
     for (const { k, b, all } of sections) {
       const z = fp.freeZone(k, b)!;
@@ -37,10 +37,11 @@ describe('the wild layer: a Natural Selection face everywhere', () => {
         else if (f.kind !== 'roller') e.jumps++;
       }
     }
-    for (const z of ['shredverse', 'railyard']) expect(per.get(z)?.hits ?? 0, z).toBe(0);
+    const LEFT = ['shredverse', 'railyard', 'spines', 'couloirs'];
+    for (const z of LEFT) expect(per.get(z)?.hits ?? 0, z).toBe(0);
     let all = 0, n = 0;
     for (const [z, e] of per) {
-      if (z === 'shredverse' || z === 'railyard') continue;
+      if (LEFT.includes(z)) continue;
       expect(e.hits, z).toBeGreaterThan(0);
       expect(e.jumps, z).toBeGreaterThan(0);
       all += e.hits; n += e.n;
@@ -49,8 +50,8 @@ describe('the wild layer: a Natural Selection face everywhere', () => {
     // Rails in the timber and on the open slopes; a trail in most tree sections.
     for (const z of ['japan', 'glades', 'pillows', 'cliffs', 'bowl', 'ridge']) expect(per.get(z)!.rails, z).toBeGreaterThan(0);
     for (const z of ['japan', 'glades', 'pillows', 'cliffs']) expect(per.get(z)!.trails / per.get(z)!.n, z).toBeGreaterThan(0.5);
-    // No rails where the face is too steep to fence or the ice too bare for a tree.
-    for (const z of ['spines', 'couloirs', 'glacier']) expect(per.get(z)!.rails, z).toBe(0);
+    // No rails where the ice is too bare for a tree.
+    expect(per.get('glacier')!.rails).toBe(0);
   });
 
   it('only adds: every hit on ground no other feature uses, inside its face, the open fall line left open', () => {

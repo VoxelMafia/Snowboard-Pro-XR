@@ -56,16 +56,19 @@ export function trailAt(t: Trail, u: number): number {
 const REACHES = new Set(['spine', 'couloir', 'halfpipe', 'windLip', 'quarter', 'rockBand', 'crevasse', 'cliff']);
 /** Worlds whose timber can carry a trail. */
 const FOREST = new Set(['japan', 'glades', 'pillows', 'course', 'cliffs', 'gully']);
-/** Parks of their own: the layer leaves them as built. */
-const SKIP = new Set(['shredverse', 'railyard']);
+/**
+ * Left as they are: the two parks, and the steep spine and couloir faces, which are a course of
+ * their own walls and drops already (a hit dropped onto a 40 degree face only throws a fast
+ * rider into a long air: "I always fly down").
+ */
+const SKIP = new Set(['shredverse', 'railyard', 'spines', 'couloirs']);
 
 /** What a gap line may be built of: a hit's maker and how often it is picked. */
-type Item = 'log' | 'deadfall' | 'stumps' | 'fence' | 'popper' | 'table' | 'hip' | 'roller' | 'lip' | 'spine';
-const PALETTE: Record<'forest' | 'timber' | 'open' | 'steep' | 'ice', readonly (readonly [Item, number])[]> = {
+type Item = 'log' | 'deadfall' | 'stumps' | 'fence' | 'popper' | 'table' | 'hip' | 'roller' | 'lip';
+const PALETTE: Record<'forest' | 'timber' | 'open' | 'ice', readonly (readonly [Item, number])[]> = {
   timber: [['log', 0.06], ['stumps', 0.08], ['popper', 0.2], ['table', 0.22], ['hip', 0.14], ['roller', 0.18], ['lip', 0.12]],
   forest: [['log', 0.2], ['deadfall', 0.1], ['stumps', 0.1], ['popper', 0.15], ['table', 0.15], ['hip', 0.1], ['roller', 0.1], ['lip', 0.1]],
   open: [['lip', 0.26], ['hip', 0.18], ['popper', 0.14], ['table', 0.14], ['fence', 0.16], ['roller', 0.12]],
-  steep: [['lip', 0.4], ['spine', 0.3], ['popper', 0.3]],
   ice: [['lip', 0.3], ['popper', 0.3], ['hip', 0.2], ['table', 0.2]],
 };
 /** Gap columns across a face, from its centre (the four lines sit near ±28 and ±74). */
@@ -79,8 +82,11 @@ const TOP = 10, END = 252;
 /** Most snow-capped stumps the layer adds to a section (they share the boulder budget of a row). */
 const MAX_STUMPS = 6;
 
-/** The least a table's or a hip's lip must point up out of the horizon, radians. */
-const LIP_UP = 0.06;
+/** Room kept open either side of a face's open fall line for the turns of a cruising rider, metres. */
+const CRUISE_ROOM = 12;
+
+/** The least a table's or a hip's lip must point up out of the horizon over a board's length, radians. */
+const LIP_UP = 0.18;
 /** Flight check: the snow must take a straight take-off at each speed within these limits (m/s into the slope). */
 const SPEEDS: readonly number[] = [10, 15, 20], INTO: readonly number[] = [12, 12, 16.5];
 
@@ -101,11 +107,14 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
     landing: 0, knuckleHeight: 0, count: 0, side: 1, topStart: 0, topEnd: 0, gapA: 0, gapB: 0, huge: false, natural: true, wild: true,
   });
   const inside = (f: Feature): boolean => f.s >= s0 + TOP && f.s + f.length <= s0 + END && Math.abs(f.lateral - bc) + f.width / 2 <= FACE_HALF;
-  /** The open fall line down the middle of the face stays open. */
+  /**
+   * The open fall line down the middle of the face stays open, with room either side for the turns
+   * of a rider cruising it (one swinging a few metres out of it is not thrown off a hip).
+   */
   const offCorridor = (f: Feature): boolean => {
     for (let u = 0; u <= f.length; u += 6) {
       const s = f.s + Math.min(u, f.length);
-      if (Math.abs(f.lateral - fp.corridorCenter(s, b)) < fp.corridorHalf(s) + f.width / 2 + 4) return false;
+      if (Math.abs(f.lateral - fp.corridorCenter(s, b)) < fp.corridorHalf(s) + f.width / 2 + CRUISE_ROOM) return false;
     }
     return true;
   };
@@ -130,7 +139,8 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
     const a = Math.atan(slope(lipS - 0.5));
     // A snow table or a hip only throws a rider where its lip points up into the sky: on a steep
     // face it is a bump that powder rolls over (cliffs and poppers do the work there).
-    if (f.kind !== 'cliff' && a < LIP_UP) return NaN;
+    // (over a board's length: a kink in its last metre is soaked up by the legs, nobody leaves the snow)
+    if (f.kind !== 'cliff' && Math.atan((h(lipS) - h(lipS - 1.6)) / 1.6 / cp) < LIP_UP) return NaN;
     let far = lipS;
     for (let i = 0; i < SPEEDS.length; i++) {
       const v = SPEEDS[i]!, vx = v * Math.cos(a);
@@ -171,7 +181,7 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
    */
   const ramp = (s: number, l: number): number => {
     const grade = Math.tan(fp.pitchAt(s)) + (fp.groundOffset(s - 8, l) - fp.groundOffset(s, l)) / 8;
-    return Math.max(2.2, Math.min(4.2, 2 / (grade + 0.14)));
+    return Math.max(2.2, Math.min(4.2, 2 / (grade + 0.3)));
   };
   const table = (s: number, l: number, H: number, w = 8): Feature[] => {
     const f = mk('tabletop', s, l);
@@ -198,12 +208,6 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
     const across = fp.groundOffset(s + 15, l - 8) - fp.groundOffset(s + 15, l + 8);
     f.side = across >= 0 ? 1 : -1;
     f.height = H; f.length = 30; f.width = 10;
-    return [f];
-  };
-  /** A short spine to slash or hip off: a snow ridge down the fall line. */
-  const spine = (s: number, l: number, H: number): Feature[] => {
-    const f = mk('spine', s, l);
-    f.height = H; f.length = 36; f.width = H * 3.5;
     return [f];
   };
   /** A fallen trunk down the fall line, drifted in at its root end. */
@@ -261,7 +265,6 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
       case 'roller': return roller(s, l, 0.8 + r(1) * 0.6);
       // (a wind lip forms on the lee of a crest: out at the edges of the face, not in its middle)
       case 'lip': return Math.abs(l - bc) < 80 ? null : lip(s, l, 1 + r(1) * 0.4);
-      case 'spine': return spine(s, l, 2.2 + r(1) * 1.2);
     }
   };
   /** Lays a hit if every piece of it fits (and every take-off lands); true if it did. */
@@ -288,7 +291,7 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
 
   // --- Gap lines ------------------------------------------------------------------------------
   // (the birch wood and the glades already lie full of fallen trunks: their gaps get the jumps)
-  const pal = zone === 'glacier' ? PALETTE.ice : zone === 'spines' || zone === 'couloirs' ? PALETTE.steep : zone === 'japan' || zone === 'glades' ? PALETTE.timber : FOREST.has(zone) ? PALETTE.forest : PALETTE.open;
+  const pal = zone === 'glacier' ? PALETTE.ice : zone === 'japan' || zone === 'glades' ? PALETTE.timber : FOREST.has(zone) ? PALETTE.forest : PALETTE.open;
   const total = pal.reduce((a, [, w]) => a + w, 0);
   const pick = (x: number): Item => {
     let acc = 0;
@@ -336,7 +339,7 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
           if (g.kind === 'glade' || s < g.s - 3 || s > g.s + g.length + 3) continue;
           if (Math.abs(l - g.lateral) < g.width / 2 + TRAIL_CLEAR + 1.5) clear = false;
           // (a landform reaches past its width: a gully rim, a spine flank, a couloir wall)
-          else if (REACHES.has(g.kind) && Math.abs(l - g.lateral) < g.width / 2 + 40 && Math.abs(fp.heightAt(g, s - g.s, l - TRAIL_CLEAR)) > 0.5 || Math.abs(fp.heightAt(g, s - g.s, l + TRAIL_CLEAR)) > 0.5) clear = false;
+          else if (REACHES.has(g.kind) && Math.abs(l - g.lateral) < g.width / 2 + 40 && (Math.abs(fp.heightAt(g, s - g.s, l - TRAIL_CLEAR)) > 0.5 || Math.abs(fp.heightAt(g, s - g.s, l + TRAIL_CLEAR)) > 0.5)) clear = false;
         }
         if (clear && runFrom < 0) runFrom = u;
         if ((!clear || u + 3 > END) && runFrom >= 0) {
