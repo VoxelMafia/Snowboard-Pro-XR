@@ -37,6 +37,8 @@ const LIP_FROM = 76, LIP_TO = 222;
 const TOP_CLEAR = 56, END_CLEAR = 6;
 /** How much the slope must steepen across the lip (rise per metre) to be worth a kicker. */
 const MIN_BREAK = 0.012;
+/** The smallest wedge worth shovelling, metres. */
+const MIN_H = 1.8;
 /**
  * Sidehill limits, rise per metre across. This mountain is ridged from top to bottom, so hardly
  * any ground lies level: under the take-off the crew digs it level (see FeaturePlacer.kickerHeight),
@@ -45,13 +47,13 @@ const MIN_BREAK = 0.012;
 const MAX_TILT = 0.45, MAX_LANDING_TILT = 0.35;
 
 /**
- * The wedge: ramp length per metre of lip height, steepest first. A lip about 22 degrees over
- * the slope where the landing can take it, 17 or 13 where the ground below is mellower.
+ * The wedge: ramp length per metre of lip height, steepest first. A lip about 27 degrees over
+ * the slope where the landing can take it, 22 or 17 where the ground below is mellower.
  */
-export const RAMPS: readonly number[] = [5, 6.5, 9];
+export const RAMPS: readonly number[] = [4, 5, 6.5];
 
 /** The ground under the flight is read every STEP metres, FAR metres out from the lip. */
-const STEP = 8, FAR = 96;
+const STEP = 2, FAR = 96;
 /** Flown at these speeds (m/s) before it is built; the snow must take each within these limits (m/s into the slope). */
 const SPEEDS: readonly number[] = [10, 15, 20], INTO: readonly number[] = [10, 10.5, 12.5];
 const G = 9.81, DT = 0.02;
@@ -96,17 +98,19 @@ interface Spot { lip: number; l: number; score: number; q: number }
 export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f: Feature) => boolean, take: (f: Feature) => void): void {
   const L = fp.sectionLength, s0 = k * L, bc = fp.bandCenter(b);
   const rnd = (i: number): number => (fp.bandRand(b, 0x400000 + k * 512 + i) >>> 8) / 16777216;
-  const R = (s: number, l: number): number => fp.mountainRelief(s, l);
+  const R = (s: number, l: number): number => fp.groundOffset(s, l);
   const tilt = (s: number, l: number): number => Math.abs(R(s, l + 6) - R(s, l - 6)) / 12;
   const spots: Spot[] = [];
-  for (let i = 0; i < ROWS; i++) for (let j = 0; j < CORRIDORS.length; j++) {
-    const q = i * CORRIDORS.length + j;
+  for (let i = 0; i < ROWS; i++) for (let j = 0; j <= CORRIDORS.length; j++) {
+    const q = i * (CORRIDORS.length + 1) + j;
     // (the lip stands on a whole metre: a terrain vertex carries its full height)
     const lip = Math.round(s0 + LIP_FROM + (i + rnd(q)) * ((LIP_TO - LIP_FROM) / ROWS));
-    const l = bc + CORRIDORS[j]! + (2 * rnd(q + 64) - 1) * WANDER[j]!;
+    // (the last column is the natural line down the face, the open fall line most riders take)
+    const l = j === CORRIDORS.length ? fp.corridorCenter(lip, b) + (2 * rnd(q + 64) - 1) * 4 : bc + CORRIDORS[j]! + (2 * rnd(q + 64) - 1) * WANDER[j]!;
     // How much faster the ground falls under the flight than on the approach.
     const here = R(lip, l), brk = (here - R(lip + 24, l)) / 24 - (R(lip - 16, l) - here) / 16;
-    if (brk >= MIN_BREAK) spots.push({ lip, l, score: brk + 0.03 * rnd(q + 128), q });
+    // (the natural line goes first: most riders come down it, and it should never be empty)
+    if (brk >= MIN_BREAK) spots.push({ lip, l, score: brk + 0.03 * rnd(q + 128) + (j === CORRIDORS.length ? 0.1 : 0), q });
   }
   spots.sort((a, c) => c.score - a.score);
   let placed = 0;
@@ -122,35 +126,35 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
     /** Gives f a wedge H high whose ramp is `per` metres long per metre of height; true if its ground is free. */
     const shape = (H: number, per: number, landing: number): boolean => {
       const track = 12 + 2.5 * H, ramp = per * H;
-      f.height = H; f.width = 5 + H; f.runIn = track; f.inRun = track + ramp; f.landing = landing;
+      f.height = H; f.width = 6 + H; f.runIn = track; f.inRun = track + ramp; f.landing = landing;
       f.s = lip - track - ramp; f.length = track + ramp + 1 + landing;
       // Its ground runs from the top of the run-in to past where the fastest rider comes down, all inside the section.
       return f.s >= s0 + TOP_CLEAR && f.s + f.length <= s0 + L - END_CLEAR && free(f);
     };
     // Room next: even the smallest kicker has to fit between what is there.
-    if (!shape(1, RAMPS[0]!, MIN_LANDING)) continue;
+    if (!shape(MIN_H, RAMPS[0]!, MIN_LANDING)) continue;
     const here = R(lip, l), above = (R(lip - 16, l) - here) / 16;
     for (let i = 0; i < under.length; i++) under[i] = i === 0 ? 0 : R(lip + i * STEP, l) - here;
-    const below = -under[3]! / 24, brk = below - above;
+    const below = -under[24 / STEP]! / 24, brk = below - above;
     // Size follows the landing: the harder the slope breaks away, the bigger the wedge it carries.
     const st = fp.stageAt(lip, l);
-    const cap = st === 'steep' ? 3 : st === 'mellow' ? 1.7 : 2.4;
-    const full = Math.min(cap, Math.max(1, (1 + 8 * brk + 2.5 * Math.max(0, below)) * (0.9 + 0.2 * rnd(c.q + 192))));
+    // (big enough to read from a distance: a wedge a rider sees from the top of the pitch)
+    const cap = st === 'steep' ? 4 : st === 'mellow' ? 2.6 : 3.3;
+    const full = Math.min(cap, Math.max(MIN_H, (1.6 + 10 * brk + 3 * Math.max(0, below)) * (0.9 + 0.2 * rnd(c.q + 192))));
     // Fly it before building it: slow, fast and flat out, the snow has to take the rider. Where
     // the full-size wedge would throw him too far or too hard, the crew builds a mellower lip,
     // then a smaller wedge.
     const pitch = fp.pitchAt(lip), sp = Math.sin(pitch), cp = Math.cos(pitch);
     let built = false;
     for (let t = 0; t < RAMPS.length * 2 && !built; t++) {
-      const per = RAMPS[t % RAMPS.length]!, H = t < RAMPS.length ? full : 1;
-      if (t >= RAMPS.length && full < 1.3) break; // (already the small one)
-      if (per > RAMPS[0]! && H < 1.3) continue; // (a low lip that mellow throws nobody into the air)
+      const per = RAMPS[t % RAMPS.length]!, H = t < RAMPS.length ? full : MIN_H;
+      if (t >= RAMPS.length && full < MIN_H + 0.3) break; // (already the small one)
       let lands = true, reach = 0;
       for (let i = 0; i < SPEEDS.length && lands; i++) {
         lands = flight(SPEEDS[i]!, 2 / per - sp - above, H, sp, cp) <= INTO[i]!;
         reach = cameDown;
       }
-      built = lands && shape(H, per, Math.max(MIN_LANDING, reach + 6));
+      built = lands && shape(H, per, Math.max(MIN_LANDING, reach * 1.15 + 8));
     }
     if (!built) continue;
     f.id = 2 ** 43 + (k * 64 + placed) * 65536 + (b + 32768);

@@ -90,7 +90,7 @@ export class ChunkGenerator implements Ground {
   /** Base relief: low-amplitude rolling noise, unbounded in both directions. Deterministic per seed. */
   /** The bare snowfield's offset from the spline before any relief or feature (ponds level to it). */
   baseOffset(s: number, l: number): number {
-    return valueNoise2(this.seed, s * 0.02, l * 0.02) * 1.2 + valueNoise2(this.seed + 7, s * 0.08, l * 0.08) * 0.25;
+    return baseOffsetOf(this.seed, s, l);
   }
 
   /** Lateral chunk column containing l. */
@@ -278,4 +278,9 @@ export class ChunkGenerator implements Ground {
     const nz = rx * dhdx - dhdl * tx;
     return out.set(nx, ny, nz).normalize();
   }
+}
+
+/** The bare snowfield's offset from the spline for a seed (ChunkGenerator.baseOffset; FeaturePlacer reads it to judge ground before any chunk exists). */
+export function baseOffsetOf(seed: number, s: number, l: number): number {
+  return valueNoise2(seed, s * 0.02, l * 0.02) * 1.2 + valueNoise2(seed + 7, s * 0.08, l * 0.08) * 0.25;
 }

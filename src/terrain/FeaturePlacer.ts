@@ -3,7 +3,7 @@ import { hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
 import { designKickers, kickerProfile, SEAM_REACH } from './BackcountryKickers';
-import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
+import { baseOffsetOf, type ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
 
@@ -395,6 +395,11 @@ export class FeaturePlacer implements RailProvider {
 
   // --- Backcountry kickers -----------------------------------------------------------------
 
+  /** The bare ground's offset from the spline before any feature: the snowfield plus the landforms (seed only). */
+  groundOffset(s: number, l: number): number {
+    return baseOffsetOf(this.seed, s, l) + this.mountainRelief(s, l);
+  }
+
   private readonly kickCache = new Map<number, readonly Feature[]>();
   private kickKey = NaN;
   private kickNow: readonly Feature[] = NONE;
@@ -451,11 +456,15 @@ export class FeaturePlacer implements RailProvider {
    * and leaves the lip square however the face leans.
    */
   private kickerHeight(f: Feature, u: number, l: number): number {
-    const dl = l - f.lateral, half = f.width / 2;
-    if (Math.abs(dl) >= half + 3) return 0;
+    const dl = l - f.lateral, half = f.width / 2, ad = Math.abs(dl);
+    if (ad >= half + 4) return 0;
     let h = kickerProfile(f, u) * this.fade(dl, half, 3);
     const m = this.kickerWorked(f, u, dl, 2.5);
     if (m > 0) h += (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * m;
+    // The snow dug out of the track is thrown up either side: two low berms line the run-in and
+    // the wedge, so the build reads from the top of the pitch, a line drawn on the white.
+    const x = ad - Math.max(1.5, half * Math.min(1, Math.max(0, (u - f.runIn!) / (f.inRun - f.runIn!)))) - 1.4;
+    if (u > 0 && u < f.inRun + 0.5 && x > -1.2 && x < 1.2) h += 0.55 * (1 - Math.abs(x) / 1.2) ** 1.5 * smooth(u / 6) * smooth((f.inRun + 0.5 - u) / 2);
     return h;
   }
 
@@ -944,9 +953,7 @@ export class FeaturePlacer implements RailProvider {
           if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false; // (a narrow wedge: it fits the open ground between two lines)
           if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < 30 && g.s < f.s + f.length + 20 && f.s < g.s + g.length + 20) return false;
         }
-        // The open fall line down the middle of a face stays a clean way down (cruising never meets one by surprise).
-        for (let s = f.s; s < f.s + f.length; s += 10) if (Math.abs(f.lateral - this.corridorCenter(s, b)) < this.corridorHalf(s) + f.width / 2 + 4) return false;
-        if (f.lateral > b * BAND + 80) for (const g of (next ??= designFreeride(this, k, b + 1))) if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false;
+        if (f.lateral > b * BAND + 80) for (const g of (next ??= this.section(k, b + 1))) if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false;
         return true;
       }, (f) => laid.push(f));
     }
