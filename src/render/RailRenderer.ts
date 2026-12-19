@@ -24,6 +24,10 @@ export const LINES_IN_VIEW = 8;
 export const LINES_IN_VIEW_LOW = 5;
 /** Sun-bleached deadwood, silver-grey, a little warmer where the bark has gone. */
 const DEADWOOD = 0xb3aa9c, DEADWOOD_DARK = 0x857c70;
+/** Old snow-bridge steel, rusted through to brown. */
+const RUST = 0x7a4a2c, RUST_DARK = 0x52301d;
+/** Ropeway steel: weathered grey with rust coming through. */
+const PYLON = 0x5e5650;
 /** A dead birch keeps its bark: chalk white, banded with dark lenticels. */
 const BIRCH_WHITE = new THREE.Color(0xe8e4da), BIRCH_MARK = new THREE.Color(0x2e2823);
 
@@ -247,16 +251,28 @@ export class RailRenderer {
    * below the top one the board grinds on, a crust of snow along that top board.
    */
   private fenceBay(a: THREE.Vector3, b: THREE.Vector3, dir: THREE.Vector3, ha: number, hb: number, last: boolean, out: THREE.BufferGeometry[]): void {
-    this.post(a, ha, 0.16, dir, DEADWOOD_DARK, out);
-    if (last) this.post(b, hb, 0.16, dir, DEADWOOD_DARK, out);
+    // A rusted steel snow bridge: a grate of flat beams leaning back on its posts, each post
+    // propped by a strut down to a footing behind, the top beam the rail the board slides on.
+    const seg = this.detail ? 6 : 4;
+    const across = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+    const frame = (p: THREE.Vector3, h: number): void => {
+      const foot = p.clone().addScaledVector(across, -0.45 * h).setY(p.y - h - 0.35);
+      out.push(paint(this.rod(foot, p.clone().setY(p.y - 0.02), 0.06, seg), RUST_DARK)); // the leaning post
+      const mid = foot.clone().lerp(p, 0.62);
+      const back = foot.clone().addScaledVector(across, 0.85 * h + 0.3); // (behind the grate, the strut's footing)
+      out.push(paint(this.rod(back, mid, 0.045, seg), RUST_DARK));
+    };
+    frame(a, ha);
+    if (last) frame(b, hb);
     const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5), len = a.distanceTo(b);
     const h = Math.min(ha, hb);
     for (let k = 0; k < 5; k++) {
-      const drop = 0.07 + k * 0.2;
+      const drop = 0.06 + k * 0.19;
       if (drop > h - 0.05) break;
-      out.push(this.slab(mid.clone().setY(mid.y - drop), 0.05, 0.13, len, dir, true, k === 0 ? DEADWOOD : k % 2 ? DEADWOOD_DARK : DEADWOOD));
+      const c = mid.clone().setY(mid.y - drop).addScaledVector(across, -0.45 * drop);
+      out.push(this.slab(c, 0.06, 0.12, len, dir, true, k === 0 ? RUST : k % 2 ? RUST_DARK : RUST));
     }
-    out.push(this.slab(mid.clone().setY(mid.y + 0.02), 0.09, 0.05, len, dir, true, SNOW));
+    out.push(this.slab(mid.clone().setY(mid.y + 0.02), 0.08, 0.04, len, dir, true, SNOW));
   }
 
   /** One bay of a pasture fence: round posts, a split-rail top the board slides on, a lower rail, wire between. */
@@ -281,13 +297,27 @@ export class RailRenderer {
     const d = new THREE.Vector3().subVectors(b, a).setY(0).normalize();
     const across = new THREE.Vector3(-d.z, 0, d.x);
     const pylon = (p: THREE.Vector3, h: number): void => {
-      const saddle = p.clone().setY(p.y - 0.06);
-      for (const sd of [-1, 1]) {
-        const foot = saddle.clone().addScaledVector(across, sd * h * 0.28).setY(saddle.y - h - 0.6);
-        out.push(paint(this.rod(foot, saddle.clone().addScaledVector(across, sd * 0.25), 0.11, seg), DEADWOOD_DARK));
+      // A steel lattice tower: four legs tapering to the head, braced in rings and crosses, a
+      // cross arm on top with the saddle the cable rests in.
+      const head = p.clone().setY(p.y - 0.3), base = head.y - h - 0.6, w0 = 0.35 + h * 0.12, w1 = 0.3;
+      const corner = (t: number, i: number, out3: THREE.Vector3): THREE.Vector3 => {
+        const w = w0 + (w1 - w0) * t;
+        return out3.copy(head).setY(base + (head.y - base) * t).addScaledVector(across, (i & 1 ? 1 : -1) * w).addScaledVector(d, (i & 2 ? 1 : -1) * w);
+      };
+      const p0 = new THREE.Vector3(), p1 = new THREE.Vector3(), q0 = new THREE.Vector3(), q1 = new THREE.Vector3();
+      for (let i = 0; i < 4; i++) out.push(paint(this.rod(corner(0, i, p0), corner(1, i, p1), 0.06, 4), PYLON));
+      const rings = Math.max(2, Math.round(h / 1.5));
+      const order = [0, 1, 3, 2, 0];
+      for (let r = 0; r < rings; r++) {
+        const t0 = r / rings, t1 = (r + 1) / rings;
+        for (let e = 0; e < 4; e++) {
+          const i = order[e]!, j = order[e + 1]!;
+          out.push(paint(this.rod(corner(t1, i, p0), corner(t1, j, p1), 0.03, 3), PYLON));
+          out.push(paint(this.rod(corner(t0, i, q0), corner(t1, j, q1), 0.025, 3), PYLON));
+        }
       }
-      out.push(paint(this.rod(saddle.clone().addScaledVector(across, -0.9).setY(saddle.y - 0.15), saddle.clone().addScaledVector(across, 0.9).setY(saddle.y - 0.15), 0.08, seg), DEADWOOD));
-      out.push(paint(this.rod(saddle.clone().addScaledVector(across, -h * 0.17).setY(saddle.y - h * 0.45), saddle.clone().addScaledVector(across, h * 0.17).setY(saddle.y - h * 0.45), 0.06, seg), DEADWOOD));
+      out.push(paint(this.rod(head.clone().addScaledVector(across, -1.1), head.clone().addScaledVector(across, 1.1), 0.07, 4), PYLON));
+      out.push(paint(this.rod(head, p.clone().setY(p.y - 0.04), 0.09, 5), RUST_DARK)); // the saddle
     };
     if (hb > 5) pylon(b, hb);
     if (first) {

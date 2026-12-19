@@ -262,7 +262,7 @@ describe('deadfall lines in the tree worlds', () => {
     for (const b of [-1, 0, 1]) {
       for (let k = 1; k < 80; k++) {
         if (fp.freeZone(k, b) !== zone) continue;
-        const all = fp.section(k, b), ids = [...new Set(all.filter((f) => f.line).map((f) => f.line!))];
+        const all = fp.section(k, b), ids = [...new Set(all.filter((f) => f.line && f.line < 2 ** 44).map((f) => f.line!))]; // (not the rails below kickers: railtypes.test.ts)
         out.push({ all, lines: ids.map((id) => all.filter((f) => f.line === id)) });
         break;
       }
