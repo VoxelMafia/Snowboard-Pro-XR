@@ -5,6 +5,7 @@ import { ROOM_SIZE, type Friend, type Room } from '../net/Room';
 import type { Ground, GroundSample } from '../terrain/Ground';
 import { yawOf, wrapAngle } from '../vr/Stance';
 import type { TrackedBody, TrackedHand } from '../vr/PoseMapper';
+import type { WalkPose } from '../render/RiderModel';
 import { BindingReach, HandThrow } from './HandThrow';
 import { BallTargets, Snowballs, BALLS, ME, MISS, aimAt } from './Snowballs';
 import { Walker, type WalkWorld } from './Walker';
@@ -335,13 +336,42 @@ export class OnFoot {
   /** Render space: where the walker stands, and (flat screen only) where they look; the board's nose for the rig. */
   place(renderPos: THREE.Vector3, travel: THREE.Vector3 | null, origin: THREE.Vector3): void {
     const w = this.walker;
-    renderPos.set(w.x - origin.x, w.y - origin.y - w.bob, w.z - origin.z);
+    renderPos.set(w.x - origin.x, w.y - origin.y, w.z - origin.z);
     travel?.set(w.fx, 0, w.fz);
     this.nose.set(w.fz, 0, -w.fx);
     // The body stands sideways on a board: its toes face where the walker looks.
     this.body.position.copy(renderPos);
     this.body.position.y -= 0.12; // no boots and no board under them: the soles stand in the snow
     this.body.quaternion.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan2(-w.fz, w.fx));
+  }
+
+  /** The walking gait for the drawn body (RiderModel walk), refreshed by gait(). */
+  readonly pose: WalkPose = { phase: 0, amount: 0, footY: [0, 0], sink: 0 };
+  private readonly feet: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
+  private sinkS = 0;
+
+  /**
+   * The gait as drawn: stride from the speed, each foot put down on the snow under it (slope), and
+   * the boots sunk into loose snow, at most to the knees.
+   */
+  gait(dt: number): WalkPose {
+    const w = this.walker, p = this.pose, g = this.host.ground;
+    p.phase = w.stride;
+    // A smooth start and stop, and the stride grows into a run.
+    const want = Math.min(1, w.speed / 1.6) + (w.running ? Math.max(0, (w.speed - 3.5) / 2.5) : 0);
+    p.amount += (Math.min(2, want) - p.amount) * Math.min(1, dt * 8);
+    let deep = 0;
+    for (let i = 0; i < 2; i++) {
+      // The board frame on the walker: +x where it faces, +z = (-fz, fx); the nose-side foot is at -z.
+      const z = i === 0 ? -0.12 : 0.12, x = Math.sin(p.phase + i * Math.PI) * 0.26 * Math.min(1, p.amount);
+      const s = g.sample(w.x + w.fx * x - w.fz * z, w.z + w.fz * x + w.fx * z, this.feet);
+      p.footY[i] = Math.max(-0.4, Math.min(0.4, s.height - w.y));
+      if (s.surface === 'powder') deep += Math.min(1, s.depth ?? 1) * 0.5;
+      else if (s.surface === 'crud') deep += 0.2;
+    }
+    this.sinkS += (deep * 0.38 - this.sinkS) * Math.min(1, dt * 4);
+    p.sink = this.sinkS;
+    return p;
   }
 
   private readonly camAt = new THREE.Vector3(NaN, 0, 0);

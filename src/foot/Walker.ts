@@ -79,9 +79,10 @@ export class Walker {
     this.x = tx; this.z = tz;
     this.y = world.ground.sample(tx, tz, this.gs).height;
     this.speed += (went / dt - this.speed) * Math.min(1, dt * 10);
-    const half = Math.floor(this.stride / Math.PI);
-    this.stride += went * (this.running ? 3.4 : 4.2);
-    if (Math.floor(this.stride / Math.PI) !== half) this.footfall = half % 2 === 0 ? 1 : -1;
+    // A boot comes down as its leg is furthest forward (RiderModel walk: the nose-side foot at pi/2).
+    const half = Math.floor((this.stride - Math.PI / 2) / Math.PI);
+    this.stride += went * (this.running ? 3.4 : 6); // (a foot on the snow goes back as fast as the body goes on: no skating)
+    if (Math.floor((this.stride - Math.PI / 2) / Math.PI) !== half) this.footfall = half % 2 === 0 ? -1 : 1;
   }
 
   /** The knees giving with every step, 0..1 (for the drawn body). */

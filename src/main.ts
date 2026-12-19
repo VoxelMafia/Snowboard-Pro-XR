@@ -1024,13 +1024,14 @@ function renderFrame(alpha: number): void {
     riderPose.spinRate = physics.spinRate;
     riderPose.airStyle = physics.airStyle;
     riderPose.landIn = physics.timeToLand;
-    if (foot.active) { riderPose.holding = false; riderPose.edgeAngle = riderPose.edge = riderPose.foreAft = riderPose.windup = riderPose.grab = 0; riderPose.sink = 0; riderPose.air = false; riderPose.speed = 0; riderPose.compression = foot.walker.bob; riderPose.body = null; riderPose.boardOff = 0; }
+    if (foot.active) { riderPose.holding = false; riderPose.edgeAngle = riderPose.edge = riderPose.foreAft = riderPose.windup = riderPose.grab = 0; riderPose.sink = 0; riderPose.air = false; riderPose.speed = 0; riderPose.compression = 0; riderPose.body = null; riderPose.boardOff = 0; }
     riderPose.landYaw = Math.atan2(drawnForward.z * s.velocity.x - drawnForward.x * s.velocity.z, drawnForward.x * s.velocity.x + drawnForward.z * s.velocity.z);
     riderPose.flipAngle = attitude.flip;
     riderPose.rail = s.rail?.style ?? null;
     riderPose.railLean = s.rail?.lean ?? 0;
     // Boardslide travel along the toe axis (toe = forward x up): + = toe side leading.
     riderPose.railDir = s.rail ? Math.sign(s.velocity.z * s.forward.x - s.velocity.x * s.forward.z) : 0;
+    riderPose.walk = foot.active ? foot.gait(dt) : null;
     riderModel.update(dt, riderPose);
     riderModel.placeBoots(rig.board, bootsOf(rig.board));
     if (xr.active) xr.haptics.air(renderer.xr.getSession(), !s.grounded && !s.crashed && !s.rail, s.spinAngle);

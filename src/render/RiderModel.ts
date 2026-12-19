@@ -68,8 +68,22 @@ export interface RiderPose {
   /** Super moves: 0..1 how far each foot is out of its binding [leading, trailing], and 0..1 the board up in the hands. */
   feetOut?: readonly [number, number];
   boardOff?: number;
+  /** Off the board, walking (src/foot): the body faces its toe side (+x) and steps that way. */
+  walk?: WalkPose | null;
   /** Which super move shape the body is in or easing out of (Bindings.look). */
   superLook?: SuperKind;
+}
+
+/** A walking gait, in the board frame (x = where the walker goes, y up). */
+export interface WalkPose {
+  /** Through the stride, rad: the leading (nose-side) foot is furthest forward at pi/2. */
+  phase: number;
+  /** 0 standing .. 1 a full walking stride; above 1 running. */
+  amount: number;
+  /** Snow under each foot [nose side, tail side] against under the body, m (the slope). */
+  footY: [number, number];
+  /** How deep the boots go into loose snow, m. */
+  sink: number;
 }
 
 /** Tracked body parts in the board frame (x toe, y up, z tail). Null parts fall back to the procedural pose. */
@@ -884,6 +898,14 @@ export class RiderModel {
     this.hip.set(this.hipX[0]!, this.hipX[1]!, this.hipX[2]!);
     const rag = cr ? pose.rag ?? null : null;
     if (rag) this.hip.lerp(rag.hip, crash);
+    const walk = pose.walk;
+    if (walk) {
+      // Walking: hips over the feet, a little forward and lower the faster it goes, bobbing twice a stride,
+      // down into the snow with the boots, and a sprint leans the body into it.
+      const a = Math.min(1, walk.amount), run = clamp01(walk.amount - 1);
+      const low = Math.min(walk.footY[0], walk.footY[1]);
+      this.hip.set(0.03 + 0.06 * a + 0.12 * run, ANKLE_Y + (THIGH + SHIN) * (0.95 - 0.04 * a - 0.06 * run) - walk.sink + low * 0.8 - Math.abs(Math.cos(walk.phase)) * (0.025 + 0.03 * run) * a, 0);
+    }
     const track = pose.track;
     if (track?.hip) {
       // Mirror the tracked hips (clamped so the IK legs can still reach the bindings).
@@ -946,6 +968,11 @@ export class RiderModel {
       if (this.tweaked) this.hint.applyQuaternion(this.tweakInv);
       this.hipJ.set(0, 0, sgn * 0.1).applyQuaternion(this.pelvisQ).add(this.hip);
       this.foot.set(ANKLE_X, ANKLE_Y, sgn * FOOT_Z);
+      if (walk) {
+        // A step: the foot swings forward lifted and comes down on the slope under it, then pushes back flat.
+        const a = Math.min(1, walk.amount), run = clamp01(walk.amount - 1), ph = walk.phase + i * Math.PI;
+        this.foot.set(ANKLE_X + Math.sin(ph) * (0.26 + 0.2 * run) * a, ANKLE_Y + walk.footY[i]! - walk.sink + Math.max(0, Math.cos(ph)) * (0.1 + 0.12 * run + walk.sink * 0.5) * a, sgn * 0.12);
+      }
       // Super moves: a foot out of its binding is a shape, not a dangle. The free leg is boned out
       // nearly straight along a styled line from the hip (SUPER_LEGS), eased in and out, so it reads
       // from the chase camera: back foot off = that leg stretched long out in front; front foot off =
@@ -1125,6 +1152,13 @@ export class RiderModel {
         .addScaledVector(this.up, -0.46 + moving * 0.03 + powder * (i === 0 ? 0.42 : 0.1) + pop * 0.22 * (1 - thrown) - opened * 0.1 - toeC * (i === 1 ? 0.12 : 0) + air * 0.2 + layout * 0.35 - idle * 0.06)
         .addScaledVector(this.side, sgn * spread);
       this.hand.z += sgn * sm.windup * 0.15;
+      // Walking: the arms swing against the legs, bent and pumping when running.
+      if (walk) {
+        const a = Math.min(1, walk.amount), run = clamp01(walk.amount - 1), sw = -Math.sin(walk.phase + i * Math.PI);
+        this.hand.x += sw * (0.16 + 0.14 * run) * a + 0.05 * run;
+        this.hand.y += (0.05 + 0.1 * run) * a * Math.max(0, sw) + 0.08 * run;
+        this.hand.z = this.hand.z * 0.6;
+      }
       // Riding style (no tracked arms): the lead arm points down the line, the back arm trails loose;
       // the arms counter-swing through each edge change and settle, tilt with the turn like a
       // tightrope walker, breathe with a lazy swing when cruising, and buzz on chatter.
