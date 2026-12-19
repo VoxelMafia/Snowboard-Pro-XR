@@ -101,8 +101,12 @@ export interface Feature {
 export type LineLook = 'trunk' | 'avyFence' | 'pasture' | 'cable' | 'tubeOrange' | 'tubePurple';
 
 /** Collision (and drawn) radius of the boulder under a deadfall line's kink, metres. */
-/** Rails kept built: enough for the longest line (a railyard lane is some 50 pieces) and those around it. */
-const RAIL_CACHE = 256;
+/**
+ * Rails kept built: enough for the longest line (a railyard lane is some 50 pieces) and all those
+ * around the rider, the wild layer's lines included (fewer and the cache throws out lines still
+ * in reach, rebuilding them every step).
+ */
+const RAIL_CACHE = 1024;
 /** How much steeper (rise per metre) a crazy tube may fall from one piece to the next. */
 const TUBE_BEND = 0.22;
 export const PROP_RADIUS = 0.9;
