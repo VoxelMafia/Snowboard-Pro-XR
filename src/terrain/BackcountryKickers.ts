@@ -40,7 +40,7 @@ const TOP_CLEAR = 14, END_CLEAR = 6;
 /** How much the slope must steepen across the lip (rise per metre) to be worth a kicker. */
 const MIN_BREAK = -0.03;
 /** The smallest wedge worth shovelling, metres. */
-const MIN_H = 1.5;
+const MIN_H = 1.8;
 /**
  * Sidehill limits, rise per metre across. This mountain is ridged from top to bottom, so hardly
  * any ground lies level: under the take-off the crew digs it level (see FeaturePlacer.kickerHeight),

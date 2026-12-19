@@ -32,7 +32,7 @@ describe('backcountry kickers', () => {
     }
     const sections = BANDS.length * LAST;
 
-    expect(all.length / sections).toBeGreaterThan(1.1); // (more than one a section down every face)
+    expect(all.length / sections).toBeGreaterThan(1); // (about one a section down every face)
     // Some right on the natural line down the middle, where most riders go.
     expect(all.filter(({ f, b }) => Math.abs(f.lateral - fp.corridorCenter(f.s + f.inRun, b)) < 5).length).toBeGreaterThan(BANDS.length * LAST * 0.02);
     expect(perSection.size / sections).toBeGreaterThan(0.55);
@@ -42,7 +42,7 @@ describe('backcountry kickers', () => {
     }
     // Sizes follow the mountain: small ones on shelves, the big ones where it breaks away hardest.
     const hs = all.map((x) => x.f.height);
-    expect(Math.min(...hs)).toBeGreaterThanOrEqual(1.5);
+    expect(Math.min(...hs)).toBeGreaterThanOrEqual(1.8);
     expect(Math.max(...hs)).toBeGreaterThan(3);
     expect(Math.max(...hs)).toBeLessThanOrEqual(4);
   });
