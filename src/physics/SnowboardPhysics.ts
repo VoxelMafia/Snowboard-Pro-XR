@@ -1306,7 +1306,7 @@ export class SnowboardPhysics {
       this.grabTimes.set(s.grabKind, (this.grabTimes.get(s.grabKind) ?? 0) + dt);
       if (s.grabTime > 0.15) this.grabTweak = Math.max(this.grabTweak, Math.abs(input.edge), Math.abs(input.foreAft), Math.abs(input.windup));
     } else s.grabKind = '';
-    this.bindings.step(input.feet ?? 0, input.grab > 0.5, s.airTime, this.timeToLand, dt);
+    this.bindings.step(input.feet ?? 0, input.grab > 0.5, s.airTime, this.timeToLand, dt, s.grabKind === 'Nose grab');
     this.stepFlip(input, dt);
     this.landingAssist(input, dt);
     this.readyLegs(input, dt);

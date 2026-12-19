@@ -60,6 +60,28 @@ describe('bindings', () => {
     expect(out.superKind).toBe('');
   });
 
+  it('the family: leading foot off with a grab is a can-can, both off on the nose a Superman', () => {
+    const can = new Bindings();
+    for (let t = 0.2; t < 0.7; t += DT) can.step(FRONT_FOOT, true, t, 2, DT);
+    expect(can.kind).toBe('Can-can');
+    expect(can.look).toBe('Can-can');
+    const back = new Bindings();
+    for (let t = 0.2; t < 0.7; t += DT) back.step(BACK_FOOT, true, t, 2, DT);
+    expect(back.kind).toBe('One-foot');
+    const sup = new Bindings();
+    for (let t = 0.2; t < 0.7; t += DT) sup.step(FRONT_FOOT | BACK_FOOT, true, t, 2, DT, true);
+    expect(sup.kind).toBe('Superman');
+    // Easing back in, the body keeps the Superman shape until strapped in.
+    for (let i = 0; i < 5; i++) sup.step(0, true, 0.71, 2, DT, true);
+    expect(sup.kind).toBe('');
+    expect(sup.look).toBe('Superman');
+    for (let i = 0; i < 60; i++) sup.step(0, false, 0.8, 2, DT);
+    expect(sup.look).toBe('');
+    const out: { superKind?: SuperKind; superTime?: number } = {};
+    sup.bestInto(out);
+    expect(out.superKind).toBe('Superman');
+  });
+
   it('touchdown: a foot still coming in is sketchy, the board still up is a fall', () => {
     const late = new Bindings();
     // An air too short to strap in from: the foot is still out at the snow.
@@ -88,6 +110,7 @@ describe('super moves on the pad, in the physics, in the points', () => {
     ctl.pad.ride = physics;
     const input = createInput();
     const press = (i: number, on: boolean) => { buttons[i]!.pressed = on; buttons[i]!.value = on ? 1 : 0; };
+    const stick = (x: number, y: number) => { axes[2] = x; axes[3] = y; };
     /** Launched off a big hit: 14 m up, 12 m/s down the hill (about 1.7 s of air). */
     const launch = () => {
       physics.reset(0, 0, 0, -1, 12);
@@ -103,7 +126,7 @@ describe('super moves on the pad, in the physics, in the points', () => {
         if (until()) break;
       }
     };
-    return { press, launch, fly, physics, input, lands, bails, ctl, bus };
+    return { press, stick, launch, fly, physics, input, lands, bails, ctl, bus };
   }
 
   it('LB is the leading foot, RB the trailing one, only in the air; RB no longer grabs', () => {
@@ -125,14 +148,16 @@ describe('super moves on the pad, in the physics, in the points', () => {
     ['one-footer', [PAD.LB], false, 'One-foot'],
     ['no-footer', [PAD.LB, PAD.RB], true, 'No-foot'],
     ['board-off', [PAD.LB, PAD.RB], false, 'Board-off'],
+    ['superman (both feet, right stick up to the nose)', [PAD.LB, PAD.RB], 'nose', 'Superman'],
+    ['can-can (leading foot, grab)', [PAD.LB], true, 'Can-can'],
   ] as const) {
     it(`a ${name} held through a big air is landed clean, named and paid`, () => {
       const r = rig();
       const tricks = new TrickTracker(r.bus, new SlopeSpline({ seed: 1 }), null);
       r.launch();
       for (const b of buttons) r.press(b, true);
-      r.press(PAD.X, grab);
-      r.fly(() => r.lands.length > 0, () => { if (r.physics.timeToLand < 0.5) r.press(PAD.X, false); });
+      if (grab === 'nose') r.stick(0, -1); else r.press(PAD.X, grab);
+      r.fly(() => r.lands.length > 0, () => { if (r.physics.timeToLand < 0.5) { r.press(PAD.X, false); r.stick(0, 0); } });
       expect(r.bails).toEqual([]);
       expect(r.lands[0]!.superKind, `air ${r.lands[0]!.airTime.toFixed(2)} s, held ${r.lands[0]!.superTime}`).toBe(kind);
       expect(r.lands[0]!.superTime!).toBeGreaterThan(0.35);
@@ -164,8 +189,10 @@ describe('super moves on the pad, in the physics, in the points', () => {
 
   it('points: each move is worth more than the last, and lifts a spin or flip in the same air', () => {
     expect(superPoints('One-foot', 1)).toBe(POINTS.oneFoot + POINTS.oneFootPerSecond);
-    expect(superPoints('No-foot', 1)).toBeGreaterThan(superPoints('One-foot', 1));
-    expect(superPoints('Board-off', 1)).toBeGreaterThan(superPoints('No-foot', 1));
+    expect(superPoints('Can-can', 1)).toBeGreaterThan(superPoints('One-foot', 1));
+    expect(superPoints('No-foot', 1)).toBeGreaterThan(superPoints('Can-can', 1));
+    expect(superPoints('Superman', 1)).toBeGreaterThan(superPoints('No-foot', 1));
+    expect(superPoints('Board-off', 1)).toBeGreaterThan(superPoints('Superman', 1));
     expect(superPoints('Board-off', 10)).toBe(superPoints('Board-off', POINTS.superHoldMax));
     expect(superPoints('', 1)).toBe(0);
     const base: TrickFacts = { halves: 2, flips: 0, grabTime: 0, tweak: 0, airTime: 0, switchTakeoff: false, switchLanding: false, rail: 0, stomped: true, sweetSpot: false, stash: false };
