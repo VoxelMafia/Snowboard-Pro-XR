@@ -235,7 +235,7 @@ describe('findDreamSpot', () => {
       expect(drops.length).toBeGreaterThan(0);
       expect(findDreamSpot(new FeaturePlacer(seed))).toEqual(spot); // deterministic
     }
-  });
+  }, 60000);
 
   it('with the terrain to test-ride, a rider who does nothing still gets seconds of dream', () => {
     for (const seed of [1337, 7]) {

@@ -24,6 +24,8 @@ export const LINES_IN_VIEW = 8;
 export const LINES_IN_VIEW_LOW = 5;
 /** Sun-bleached deadwood, silver-grey, a little warmer where the bark has gone. */
 const DEADWOOD = 0xb3aa9c, DEADWOOD_DARK = 0x857c70;
+/** Crazy rails: powder-coated steel tube, 15 cm across (the 6 in of a big park rail), on dark legs. */
+const TUBE_ORANGE = 0xff5a0a, TUBE_PURPLE = 0x8b2cff, LEG = 0x2a2d33, TUBE_R = 0.075;
 /** Old snow-bridge steel, rusted through to brown. */
 const RUST = 0x7a4a2c, RUST_DARK = 0x52301d;
 /** Ropeway steel: weathered grey with rust coming through. */
@@ -216,7 +218,9 @@ export class RailRenderer {
   private buildLine(slot: Slot, f: Feature): boolean {
     const o = this.origin, parts: THREE.BufferGeometry[] = [];
     const ps = this.features.linePieces(f, this.pieces);
-    for (let i = 0; i < ps.length; i++) {
+    if (ps[0]?.look === 'tubeOrange' || ps[0]?.look === 'tubePurple') {
+      if (!this.tubeLane(ps, parts)) return false;
+    } else for (let i = 0; i < ps.length; i++) {
       const p = ps[i]!, r = this.features.railFor(p);
       if (!r) return false;
       const a = r.a.clone().sub(o), b = r.b.clone().sub(o);
@@ -238,6 +242,45 @@ export class RailRenderer {
     slot.paint.geometry = mergeGeometries(parts.map((g) => { g.deleteAttribute('uv'); return g; }))!;
     slot.paint.geometry.computeVertexNormals();
     slot.group.visible = true;
+    return true;
+  }
+
+  /**
+   * A crazy-rail lane: each run of joined pieces is one smooth powder-coated steel tube through
+   * the piece ends (the ends bent down into the snow the way park rails are, so nothing snags the
+   * board), on dark steel legs with base plates every other joint. Orange or purple.
+   */
+  private tubeLane(ps: readonly Feature[], out: THREE.BufferGeometry[]): boolean {
+    const o = this.origin, color = ps[0]!.look === 'tubePurple' ? TUBE_PURPLE : TUBE_ORANGE;
+    const radial = this.detail ? 10 : 6, seg = this.detail ? 6 : 4;
+    let pts: THREE.Vector3[] = [];
+    const flush = (dir: THREE.Vector3): void => {
+      if (pts.length < 2) { pts = []; return; }
+      // (bent down at both ends: 40 cm out and 25 cm down)
+      const a = pts[0]!, b = pts[pts.length - 1]!;
+      const d0 = new THREE.Vector3().subVectors(pts[1]!, a).setY(0).normalize();
+      const d1 = dir.clone().setY(0).normalize();
+      pts.unshift(a.clone().addScaledVector(d0, -0.4).setY(a.y - 0.28), a.clone().addScaledVector(d0, -0.22).setY(a.y - 0.05));
+      pts.push(b.clone().addScaledVector(d1, 0.22).setY(b.y - 0.05), b.clone().addScaledVector(d1, 0.4).setY(b.y - 0.28));
+      const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+      out.push(paint(new THREE.TubeGeometry(curve, pts.length * 5, TUBE_R, radial, false).toNonIndexed(), color));
+      pts = [];
+    };
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i]!, r = this.features.railFor(p);
+      if (!r) return false;
+      const a = r.a.clone().sub(o), b = r.b.clone().sub(o);
+      // (the tube's centre sits its radius under the grind line)
+      a.y -= TUBE_R; b.y -= TUBE_R;
+      if (!r.prev) pts.push(a);
+      pts.push(b);
+      if ((p.piece ?? i) % 2 === 0) {
+        const h = p.topStart + (p.lift ?? 0) + 0.5;
+        out.push(paint(this.rod(a.clone().setY(a.y - h), a.clone().setY(a.y - TUBE_R), 0.035, seg), LEG));
+        out.push(paint(new THREE.CylinderGeometry(0.16, 0.18, 0.05, seg).translate(a.x, a.y - p.topStart - (p.lift ?? 0) + 0.02, a.z).toNonIndexed(), LEG));
+      }
+      if (!r.next) flush(r.dir);
+    }
     return true;
   }
 
