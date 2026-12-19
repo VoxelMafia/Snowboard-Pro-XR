@@ -29,7 +29,8 @@ function linesOf(fp: FeaturePlacer, zone: string, look: LineLook) {
     for (let k = 1; k < 120; k++) {
       if (fp.freeZone(k, b) !== zone) continue;
       const all = fp.section(k, b);
-      const ids = [...new Set(all.filter((f) => f.line && f.look === look).map((f) => f.line!))];
+      const ids = [...new Set(all.filter((f) => f.line && f.line < 2 ** 44 && f.look === look).map((f) => f.line!))]; // (rails below kickers have their own test)
+      if (ids.length === 0) continue; // (a ridge on a headwall has no fence)
       out.push({ all, lines: ids.map((id) => all.filter((f) => f.line === id)) });
       break;
     }
@@ -43,7 +44,7 @@ function rideLine(fp: FeaturePlacer, terrain: ChunkGenerator, spline: SlopeSplin
   const bus = new EventBus<GameEvents>();
   const physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, bus, fp, fp);
   const w = new Float64Array(2), r0 = rs[0]!;
-  const back = ps[0]!.look === 'avyFence' ? 3 : 6, sk0 = ps[0]!.skew ?? 0;
+  const back = ps[0]!.look === 'avyFence' || ps[0]!.look === 'pasture' ? 3 : 6, sk0 = ps[0]!.skew ?? 0;
   spline.toWorldXZ(ps[0]!.s - back, ps[0]!.lateral - sk0 / 2 - sk0 * back / ps[0]!.length, w);
   physics.reset(w[0]!, w[1]!, r0.dir.x, r0.dir.z, speed);
   if (ollie) {
@@ -114,10 +115,11 @@ describe('more rail lines: avalanche fences, pasture fence, ropeway cable', () =
               spline.project(rs[1]!.b.x, rs[1]!.b.z, ps[1]!.s, loc);
               expect(rs[1]!.b.y - terrain.heightLocal(loc[0]!, loc[1]!)).toBeGreaterThan(5.5);
             }
-            const rises = fp.railFor(ps[0]!)!.dir.y > -0.05;
+            // (a first bay that starts up a rise, or stands lifted clear of a bulge in the snow, is ollied onto)
+            const rises = fp.railFor(ps[0]!)!.dir.y > -0.05 || (ps[0]!.lift ?? 0) > 0.3;
             const r = rideLine(fp, terrain, spline, ps, 9, rises);
             if (r.first === 0 && r.done && r.bails === 0) whole++;
-            if (!rises) expect(r.first, 'ridden straight on from the snow').toBe(0);
+            if (!rises) expect(r.first, `ridden straight on from the snow (k=${Math.floor(ps[0]!.s / 260)} l=${ps[0]!.lateral.toFixed(0)} dy=${fp.railFor(ps[0]!)!.dir.y.toFixed(2)} bails=${r.bails})`).toBe(0);
             expect(r.top).toBeLessThanOrEqual(Math.max(ARCADE_PHYSICS.railLineMax, 9) + 0.01);
           }
         }
@@ -221,5 +223,82 @@ describe('guardrails along the pass roads', () => {
       expect(shown.length).toBeGreaterThan(0);
       expect(shown.length).toBeLessThanOrEqual(GUARDS_IN_VIEW);
     }, 180000);
+  }
+});
+
+describe('rails below kicker landings (the line map: kicker, landing, then a rail in the same line)', () => {
+  for (const seed of SEEDS) {
+    it(`seed ${seed}: many kickers feed a trunk or fence, clear of every hit, above the snow, ridden end to end`, () => {
+      const { fp, terrain, spline } = world(seed);
+      const loc = new Float64Array(2);
+      let kickers = 0, lines = 0, whole = 0;
+      for (const b of [-1, 0, 1]) for (let k = 1; k < 14; k++) {
+        if (!fp.freeZone(k, b)) continue;
+        const all = fp.section(k, b);
+        kickers += all.filter((f) => f.runIn !== undefined && f.id >= 2 ** 43 && f.id < 2 ** 44).length;
+        const ids = [...new Set(all.filter((f) => f.line && f.id >= 2 ** 44).map((f) => f.line!))];
+        for (const id of ids) {
+          const ps = all.filter((f) => f.line === id);
+          lines++;
+          const first = ps[0]!, last = ps[ps.length - 1]!;
+          // Fed by a kicker: one ends just above it, in the same line.
+          expect(all.some((g) => g.runIn !== undefined && Math.abs(g.s + g.length + 3 - first.s) < 0.01 && Math.abs(g.lateral - first.lateral) < 3)).toBe(true);
+          expect(Math.floor(first.s / 260)).toBe(Math.floor((last.s + last.length) / 260));
+          for (const p of ps) for (const o of all) {
+            if (o.line === p.line || o.kind === 'glade' || o.runIn !== undefined && Math.abs(o.s + o.length + 3 - first.s) < 0.01) continue;
+            const inside = p.s + p.length > o.s - 3 && p.s < o.s + o.length + 3 && Math.abs(p.lateral - o.lateral) < (o.width + p.width) / 2 + 1;
+            expect(inside, `rail at ${p.s.toFixed(0)},${p.lateral.toFixed(0)} in a ${o.kind} at ${o.s.toFixed(0)},${o.lateral.toFixed(0)}`).toBe(false);
+          }
+          const rs = ps.map((p) => fp.railFor(p)!);
+          rs.forEach((r, i) => {
+            for (let j = 0; j <= 8; j++) {
+              const u = j / 8, x = r.a.x + (r.b.x - r.a.x) * u, z = r.a.z + (r.b.z - r.a.z) * u;
+              spline.project(x, z, ps[i]!.s, loc);
+              expect(r.a.y + (r.b.y - r.a.y) * u - terrain.heightLocal(loc[0]!, loc[1]!)).toBeGreaterThan(0.05);
+            }
+          });
+          const r = rideLine(fp, terrain, spline, ps, 9, rs[0]!.dir.y > -0.05);
+          if (r.done && r.bails === 0) whole++;
+        }
+      }
+      expect(lines, `${kickers} kickers, ${lines} rails below them`).toBeGreaterThanOrEqual(Math.floor(kickers * 0.2));
+      expect(whole).toBeGreaterThanOrEqual(Math.ceil(lines * 0.8));
+    }, 300000);
+  }
+});
+
+describe('railyard: long combo lanes of crazy tube rails', () => {
+  for (const seed of SEEDS) {
+    it(`seed ${seed}: four lanes of shaped tube rails with gaps to transfer, above the snow, ridden end to end`, () => {
+      const { fp, terrain, spline } = world(seed);
+      const loc = new Float64Array(2);
+      const found = [...linesOf(fp, 'railyard', 'tubeOrange'), ...linesOf(fp, 'railyard', 'tubePurple')];
+      expect(found.length).toBeGreaterThan(0);
+      let lanes = 0, whole = 0;
+      for (const { lines } of found) for (const ps of lines) {
+        lanes++;
+        const first = ps[0]!, last = ps[ps.length - 1]!;
+        expect(last.s + last.length - first.s, 'a long lane').toBeGreaterThan(120);
+        expect(Math.floor(first.s / 260)).toBe(Math.floor((last.s + last.length - 0.01) / 260));
+        const rs = ps.map((p) => fp.railFor(p)!);
+        let gaps = 0, turn = 0, worst = '';
+        rs.forEach((r, i) => {
+          expect(r.dir.y, 'a rainbow climbs, never steeply').toBeLessThan(0.35);
+          if (i > 0 && !r.prev) gaps++;
+          if (r.prev) { const t = Math.acos(Math.min(1, r.dir.dot(r.prev.dir))); if (t > turn) { turn = t; worst = `piece ${i} of ${rs.length}, dy ${r.prev.dir.y.toFixed(2)} -> ${r.dir.y.toFixed(2)}`; } }
+          for (let j = 0; j <= 8; j++) {
+            const u = j / 8, x = r.a.x + (r.b.x - r.a.x) * u, z = r.a.z + (r.b.z - r.a.z) * u;
+            spline.project(x, z, ps[i]!.s, loc);
+            expect(r.a.y + (r.b.y - r.a.y) * u - terrain.heightLocal(loc[0]!, loc[1]!)).toBeGreaterThan(0.05);
+          }
+        });
+        expect(gaps, 'transfers').toBeGreaterThanOrEqual(5);
+        expect(turn, `no joint sharper than 25 degrees (${worst})`).toBeLessThan(0.44);
+        const r = rideLine(fp, terrain, spline, ps, 10, rs[0]!.dir.y > -0.05);
+        if (r.done && r.bails === 0) whole++;
+      }
+      expect(lanes).toBeGreaterThanOrEqual(4);
+      expect(whole, `${whole} of ${lanes} lanes ridden whole, hands off`).toBeGreaterThanOrEqual(Math.ceil(lanes * 0.75));
+    }, 300000);
   }
 });

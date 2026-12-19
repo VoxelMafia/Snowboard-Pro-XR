@@ -1666,7 +1666,10 @@ export class SnowboardPhysics {
       if (along < 0.2 || along > r.length - 0.3) continue;
       // (In deep snow the board rides below the surface; it comes up onto the rail from the snow's level.)
       const dy = s.position.y + (s.grounded ? this.sinkDistance : 0) - (r.a.y + r.dir.y * along);
-      if (dy < -0.45 || dy > 0.35) continue;
+      // (from the air a line is found from further below and above too: a transfer across a gap
+      // comes in on the last rail's line, which the next one need not continue exactly)
+      const air = r.line !== 0 && !s.grounded;
+      if (dy < (air ? -0.7 : -0.45) || dy > (air ? 0.6 : 0.35)) continue;
       // The board reaches as far to the side as it lies across: its edges when straight, nose and tail when turned.
       const across = Math.abs(-s.forward.x * dz + s.forward.z * dx);
       if (Math.abs(side) > Math.max(r.capture, 0.6 * across) + reach) continue;
@@ -1744,6 +1747,7 @@ export class SnowboardPhysics {
     this.placeOnRail(rc);
     s.velocity.copy(r.dir).multiplyScalar(rc.speed);
     this.evRailLock.kind = r.kind;
+    this.evRailLock.surface = r.surface;
     this.evRailLock.style = rc.style;
     this.evRailLock.trick = rc.trick;
     this.evRailLock.time = s.time;

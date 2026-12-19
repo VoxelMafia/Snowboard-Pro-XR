@@ -45,6 +45,7 @@ import { ResortProps } from './render/ResortProps';
 import { setModelDetail } from './render/Models';
 import { Snowfall } from './render/Snowfall';
 import { SnowSpray } from './render/SnowSpray';
+import { GrindFx } from './render/GrindFx';
 import { AirAttitude } from './render/AirAttitude';
 import { FirstPersonRig } from './render/FirstPersonRig';
 import { ChaseCamera } from './render/ChaseCamera';
@@ -233,6 +234,7 @@ const resort = new ResortProps({}, quality.name === 'desktop');
 scene.add(resort.group);
 const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : phone ? 900 : 2400);
 const spray = new SnowSpray(scene, quality.name === 'desktop' ? 5000 : 700);
+const grindFx = new GrindFx(scene, quality.name === 'desktop' ? 160 : 80);
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
 const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
 let pendingLand = 0;
@@ -855,6 +857,7 @@ function renderFrame(alpha: number): void {
     trailToe.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     trailHeel.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     spray.shift(nx - origin.x, ny - origin.y, nz - origin.z);
+    grindFx.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     chase.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     trailMap.shift(nx - origin.x, nz - origin.z);
     lastTrail.x -= nx - origin.x; lastTrail.y -= ny - origin.y; lastTrail.z -= nz - origin.z;
@@ -1126,6 +1129,9 @@ function renderFrame(alpha: number): void {
   sprayHeld = s.holding;
   pendingLand = 0;
   spray.update(dt);
+  // Sliding a rail: sparks off steel, snow and bark dust off wood, from under the board.
+  if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);
+  grindFx.update(dt);
   if (living) {
     const lr = livingRider, onRun = flow.state === 'run' || flow.state === 'dream';
     lr.x = s.position.x; lr.y = s.position.y; lr.z = s.position.z; lr.vx = s.velocity.x; lr.vz = s.velocity.z;

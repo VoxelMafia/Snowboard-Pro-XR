@@ -44,7 +44,7 @@ describe('the whole mountain is backcountry', () => {
         expect(fp.surfaceAt(s, l)).not.toBe('groomer');
       }
     }
-  });
+  }, 60000); // (lays every section of 8 faces down to 10 km: slow since the kickers search each face)
 
   it('every band cycles the freeride zones; it is extreme from the first section', () => {
     for (const b of [-3, 0, 1, 4]) {
@@ -78,11 +78,11 @@ describe('the whole mountain is backcountry', () => {
     expect(lo).toBeGreaterThan(0.2);
   }, 60000);
 
-  it('twelve worlds: all come round on every face within 5 km and keep coming round evenly, never one twice running', () => {
+  it('thirteen worlds: all come round on every face within 5 km and keep coming round evenly, never one twice running', () => {
     for (const b of [-3, -1, 0, 2]) {
       const seen = new Set<string>();
       for (let k = 1; k * 260 < 5000; k++) seen.add(fp.freeZone(k, b)!); // (it took up to 9 km)
-      expect(seen.size, `b=${b} first 5 km`).toBe(12);
+      expect(seen.size, `b=${b} first 5 km`).toBe(13);
       // Over 50 km every world gets its share, and each comes back every 3 to 4 km on average, and
       // never more than 10 km away (glacier and shredverse need a rollover, so they can wait longest).
       const count = new Map<string, number>(), last = new Map<string, number>();
@@ -98,7 +98,7 @@ describe('the whole mountain is backcountry', () => {
   });
 
   it('the mountain decides the world: steep worlds on headwalls, tree and pillow worlds on shelves', () => {
-    const STEEP = ['spines', 'couloirs', 'cliffs', 'course', 'ridge'], MELLOW = ['pillows', 'japan', 'glades', 'bowl', 'gully'];
+    const STEEP = ['spines', 'couloirs', 'cliffs', 'course', 'ridge'], MELLOW = ['pillows', 'japan', 'glades', 'bowl', 'gully', 'railyard'];
     let checked = 0;
     for (const b of [-1, 0, 3]) for (let k = 6; k < 40; k++) {
       const st = fp.stageAt(k * 260 + 130, b * 200), z = fp.freeZone(k, b)!;

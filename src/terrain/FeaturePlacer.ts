@@ -66,6 +66,8 @@ export interface Feature {
    * ridge; or the steel cable of an abandoned material ropeway, hung from wooden pylons.
    */
   look?: LineLook;
+  /** How far a line piece's start was raised off its planned height when built (tall legs over a knuckle), metres. */
+  lift?: number;
   /** Glacier ice: a serac (an ice cliff) whose face is blue ice rather than granite. */
   ice?: boolean;
   /** Crevasse: width of the open slot to clear, metres. */
@@ -89,9 +91,13 @@ export interface Feature {
   sculpt?: Float32Array;
 }
 
-export type LineLook = 'trunk' | 'avyFence' | 'pasture' | 'cable';
+export type LineLook = 'trunk' | 'avyFence' | 'pasture' | 'cable' | 'tubeOrange' | 'tubePurple';
 
 /** Collision (and drawn) radius of the boulder under a deadfall line's kink, metres. */
+/** Rails kept built: enough for the longest line (a railyard lane is some 50 pieces) and those around it. */
+const RAIL_CACHE = 256;
+/** How much steeper (rise per metre) a crazy tube may fall from one piece to the next. */
+const TUBE_BEND = 0.22;
 export const PROP_RADIUS = 0.9;
 
 /** Landforms a world is made of (a cliff or a rock band is shaped over: the face is cut for the monster). A monster kicker is never shaped across one. */
@@ -1013,6 +1019,7 @@ export class FeaturePlacer implements RailProvider {
         }
         return true;
       }, (f) => laid.push(f));
+      this.railsBelowKickers(k, b, laid);
     }
     if (this.keepOut) {
       const all = list;
@@ -1044,6 +1051,47 @@ export class FeaturePlacer implements RailProvider {
       for (let dl = -reach; dl <= reach; dl += reach) if (this.heightAt(g, s - g.s, f.lateral + dl) !== 0) return true;
     }
     return false;
+  }
+
+  /**
+   * The way a film crew's line map reads: a kicker, its landing, and right below it in the same
+   * line a rail to carry the speed on (a fallen trunk lying down the fall line, or an old fence
+   * running down it), before the line goes on. Most kickers get one where the
+   * ground below its landing is free; the rail starts drifted in, 3 m past the end of the landing.
+   */
+  private railsBelowKickers(k: number, b: number, laid: Feature[]): void {
+    const s0 = k * this.sectionLength, end = s0 + this.sectionLength - 6;
+    let n = 0;
+    for (const f of laid.slice()) {
+      if (f.runIn === undefined || f.id < 2 ** 43 || f.id >= 2 ** 44) continue; // (backcountry kickers only)
+      const h = hash2(this.bandSeed(b) ^ 0x2a11, f.id % 1048576);
+      const r = (i: number): number => (hash2(h, i) >>> 8) / 16777216;
+      if (r(0) > 0.75) continue;
+      const fence = r(1) < 0.4, len = fence ? 9 : 10 + r(3) * 2;
+      const start = f.s + f.length + 3, l = f.lateral + (r(4) - 0.5) * 3;
+      // As long as the ground below allows: three or four pieces, at least two.
+      let count = fence ? 3 : 2 + Math.floor(r(2) * 3);
+      const free = (c: number): boolean => {
+        if (start + c * len > end) return false;
+        const probe = { ...f, kind: 'rail' as const, s: start, length: c * len, width: 3, lateral: l };
+        return !laid.some((g) => g !== f && (this.overlaps(probe, g, 3) || (g.line !== undefined && Math.abs(g.lateral - l) < 12 && g.s < start + c * len + 10 && start < g.s + g.length + 10)));
+      };
+      while (count >= 2 && !free(count)) count--;
+      if (count < 2) continue;
+      let at = start, lat = l, top = 0.15, line = 0;
+      for (let j = 0; j < count; j++) {
+        const sk = (r(10 + j) - 0.5) * (fence ? 1 : 1.6);
+        const id = 2 ** 44 + (k * 64 + n++) * 65536 + (b + 32768);
+        if (j === 0) line = id;
+        const topEnd = fence ? (j === count - 1 ? 0.6 : 0.9) : j === count - 1 ? 0.45 : 0.5;
+        laid.push({
+          kind: 'rail', id, s: at, lateral: lat + sk / 2, length: len, width: 1.2 + Math.abs(sk), height: 0, inRun: 0, deck: 0,
+          landing: 0, knuckleHeight: 0, count: 0, side: 1, topStart: top, topEnd, gapA: 0, gapB: 0, huge: false, natural: true,
+          skew: sk, line, piece: j, pieces: count, ...(fence ? { look: 'pasture' as const } : {}),
+        });
+        at += len; lat += sk; top = topEnd;
+      }
+    }
   }
 
   private overlaps(a: Feature, b: Feature, beside = 6): boolean {
@@ -1929,7 +1977,7 @@ export class FeaturePlacer implements RailProvider {
           const h = hash2(this.seed ^ 0x40c7, Math.round(s) * 8191 + Math.round(l + 100000));
           if ((h & 63) !== 0) continue;
           // A spine wall is all snow: its ribs are steep but there is nothing to hit on them.
-          if (fz === 'spines' || fz === 'japan' || fz === 'bowl' || fz === 'shredverse') continue; // (and tree powder, open bowls and the shredverse are rock-free)
+          if (fz === 'spines' || fz === 'japan' || fz === 'bowl' || fz === 'shredverse' || fz === 'railyard') continue; // (and tree powder, open bowls and the shredverse are rock-free)
           // Pistes are cleared of rock, and builds keep their footprints clean.
           if (Math.abs(l - this.corridorCenter(s, b)) < this.corridorHalf(s) + 6 || this.inLiftLine(s, l) || this.parkLane(s, l, b) > 0) continue;
           if (this.keepOut?.(s, l, 2)) continue; // (roads are ploughed clear)
@@ -2015,7 +2063,7 @@ export class FeaturePlacer implements RailProvider {
       const cell = 7;
       const bl0 = b * BAND - BAND / 2;
       const tz = this.freeZone(k, b);
-      const treeless = tz === 'bowl' || tz === 'couloirs' || tz === 'ridge' || tz === 'glacier' || tz === 'shredverse' || tz === 'spines';
+      const treeless = tz === 'bowl' || tz === 'couloirs' || tz === 'ridge' || tz === 'glacier' || tz === 'shredverse' || tz === 'spines' || tz === 'railyard';
       for (let s = s0; s < s0 + this.sectionLength; s += cell) {
         yield;
         for (let l = bl0; l < bl0 + BAND; l += cell) {
@@ -2234,14 +2282,49 @@ export class FeaturePlacer implements RailProvider {
     const joined = (i: number): boolean => i + 1 < n && Math.abs(ps[i + 1]!.s - ps[i]!.s - ps[i]!.length) < 0.05;
     // (twice: a joint raised for one trunk lifts its neighbour's end too)
     for (let pass = 0; pass < 2; pass++) for (let i = 0; i < n; i++) if (joined(i)) lift[i * 2 + 1] = lift[i * 2 + 2] = Math.max(lift[i * 2 + 1]!, lift[i * 2 + 2]!);
+    // A steel tube is stiff: where the snow rolls over a knuckle it runs on straight, on taller
+    // legs, instead of bending down with the snow. Going down the lane, a piece may fall at most
+    // TUBE_BEND (rise per metre) steeper than the one before it.
+    if (ps[0]!.look === 'tubeOrange' || ps[0]!.look === 'tubePurple') {
+      const y = (k: number): number => ends[k]!.y + lift[k]!;
+      // (the least each end may be raised: only as far as it takes to clear the snow)
+      const clear = lift.slice();
+      // (in a dip the joint comes up instead, splitting the turn between the two pieces)
+      for (let pass = 0; pass < 20; pass++) for (let i = 0; i + 1 < n; i++) {
+        if (!joined(i)) continue;
+        const l0 = ps[i]!.length, l1 = ps[i + 1]!.length;
+        const s0 = (y(i * 2 + 1) - y(i * 2)) / l0, s1 = (y(i * 2 + 3) - y(i * 2 + 2)) / l1;
+        if (s1 - s0 > TUBE_BEND) lift[i * 2 + 1] = lift[i * 2 + 2] = lift[i * 2 + 1]! + (s1 - s0 - TUBE_BEND) / (1 / l0 + 1 / l1) + 0.01;
+      }
+      for (let i = 0; i + 1 < n; i++) {
+        if (!joined(i)) {
+          // Across a gap the next tube starts just under the line the rider flies off this one on,
+          // so a transfer lands on it at any speed instead of sailing over its start.
+          const l0 = ps[i]!.length, gap = ps[i + 1]!.s - ps[i]!.s - l0, slope0 = (y(i * 2 + 1) - y(i * 2)) / l0;
+          // (lowered too, where the shape would start it higher: never into the snow, though)
+          const fly = y(i * 2 + 1) + slope0 * gap - 0.12;
+          lift[i * 2 + 2] = Math.max(clear[i * 2 + 2]!, fly - ends[i * 2 + 2]!.y);
+          continue;
+        }
+        const l0 = ps[i]!.length, l1 = ps[i + 1]!.length;
+        const slope0 = (y(i * 2 + 1) - y(i * 2)) / l0, floor = y(i * 2 + 1) + (slope0 - TUBE_BEND) * l1;
+        if (y(i * 2 + 3) < floor) {
+          lift[i * 2 + 3] = floor - ends[i * 2 + 3]!.y;
+          if (joined(i + 1)) lift[i * 2 + 4] = lift[i * 2 + 3]!;
+        }
+      }
+    }
     const rails: Rail[] = [];
     for (let i = 0; i < n; i++) {
       const a = ends[i * 2]!, b = ends[i * 2 + 1]!;
       a.y += lift[i * 2]!; b.y += lift[i * 2 + 1]!;
       if (i > 0 && joined(i - 1)) a.copy(ends[i * 2 - 1]!);
+      ps[i]!.lift = lift[i * 2]!;
       const rail = makeRail(ps[i]!.id, 'rail', a, b);
+      const look = ps[i]!.look ?? 'trunk';
+      rail.surface = look === 'trunk' || look === 'pasture' ? 'wood' : 'metal';
       rails.push(rail);
-      if (this.railCache.size > 32) this.railCache.delete(this.railCache.keys().next().value!);
+      if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
       this.railCache.set(rail.id, rail);
     }
     linkRails(f.line!, rails);
@@ -2275,7 +2358,8 @@ export class FeaturePlacer implements RailProvider {
       a.y += up; b.y += up * 0.5;
     }
     const rail = makeRail(f.id, f.kind, a, b);
-    if (this.railCache.size > 32) this.railCache.delete(this.railCache.keys().next().value!);
+    if (f.natural) rail.surface = 'wood'; // (a fallen tree; park rails and boxes are steel)
+    if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
     this.railCache.set(f.id, rail);
     return rail;
   }
