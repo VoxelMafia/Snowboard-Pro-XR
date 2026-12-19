@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { BodyShell } from './BodyShell';
 import type { SkinJoints } from './RiderSkin';
 
-/** How far the third-person jacket runs on below the hips: to mid-thigh. */
-const SKIRT = 0.26;
+/** How far the third-person jacket runs on below the hips: just past the seat. */
+const SKIRT = 0.1;
 
 /**
  * The third-person rider dressed the way the first-person body is: one smooth skinned surface for
@@ -12,7 +12,7 @@ const SKIRT = 0.26;
  */
 export class RiderShell {
   readonly object = new THREE.Group();
-  readonly shell = new BodyShell(SKIRT, 0x5c1712); // deep red pants under the red jacket
+  readonly shell = new BodyShell(SKIRT, 0x74202a); // burgundy pants under the red jacket
   /** Outfit panel (0 jacket, 4 storm flap, 5 pants) and baked shade of every vertex, for the crew bake. */
   readonly panel: Uint8Array;
   readonly shade: Float32Array;
@@ -51,7 +51,8 @@ export class RiderShell {
       // The sleeve ends inside the mitt's cuff, a little short of the hand.
       this.end.lerpVectors(j.hands[i]!, j.elbows[i]!, 0.1);
       s.arm(i === 0 ? 1 : -1, j.elbows[i]!, this.end, 1);
-      s.leg(i, j.hipJs![i]!, j.knees[i]!, j.feet[i]!, 1);
+      // The hem stacks on the boot's collar: the boot shows below it.
+      s.leg(i, j.hipJs![i]!, j.knees[i]!, this.t.lerpVectors(j.feet[i]!, j.knees[i]!, 0.24), 1);
     }
     s.commit(true);
   }

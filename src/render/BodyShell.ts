@@ -88,13 +88,23 @@ const sleeve = (x: number, y: number, z: number, s: number): number =>
   tube(x, y, z, 0, L0 - DROP, s * SH, ARM[0], ARM[1], s * ARM[2], UPPER, UPPER + FORE, 0.073, 0.064, 0.05);
 
 /** Jacket, shoulders and both sleeves as one solid: the sleeves grow out of the shoulders, nothing is set on. */
+/** The hood lying down on the upper back behind the collar (third person's cut only). */
+function hood(x: number, y: number, z: number): number {
+  const ex = (x + 0.085) / 0.085, ey = (y - (L0 - 0.02)) / 0.095, ez = z / 0.125;
+  const k0 = Math.sqrt(ex * ex + ey * ey + ez * ez);
+  return (k0 - 1) * 0.085;
+}
+
 function jacketSolid(x: number, y: number, z: number): number {
-  const body = smin(torso(x, y, z), collar(x, y, z), 0.025);
+  let body = smin(torso(x, y, z), collar(x, y, z), 0.025);
+  if (SKIRT > 0) body = smin(body, hood(x, y, z), 0.03);
   return smin(body, sleeve(x, y, Math.abs(z), 1), 0.06);
 }
 
+/** Pant leg girth: 1 for the first-person pants, more for third person's baggy cut. */
+let BAGGY = 1;
 const trouser = (x: number, y: number, z: number, s: number): number =>
-  tube(x, y, z, 0, 0, s * HIP, LEG[0], LEG[1], s * LEG[2], THIGH, THIGH + SHIN, 0.115, 0.098, 0.105);
+  tube(x, y, z, 0, 0, s * HIP, LEG[0], LEG[1], s * LEG[2], THIGH, THIGH + SHIN, 0.115 * BAGGY, 0.098 * BAGGY * BAGGY, 0.105 * BAGGY * BAGGY);
 
 /** Baggy pants as one solid: the seat and both legs. */
 function pantsSolid(x: number, y: number, z: number): number {
@@ -262,7 +272,7 @@ export class BodyShell {
 
   /** skirt: metres the jacket runs on below the hips (third person's long cut); 0 = the short VR jacket. pantsColour: their colour. */
   constructor(skirt = 0, pantsColour = PANTS) {
-    SKIRT = skirt; PROFILE = profileFor(skirt);
+    SKIRT = skirt; PROFILE = profileFor(skirt); BAGGY = skirt > 0 ? 1.1 : 1;
     const b: Built = { position: [], normal: [], index: [], color: [], bone: [], weight: [] };
     const red = new THREE.Color(RED), dark = new THREE.Color(RED_DARK), pants = new THREE.Color(pantsColour);
     // Each box holds its limbs whole, rounded ends and all, or an end would be cut open.
@@ -271,14 +281,26 @@ export class BodyShell {
       (x, y, z, c) => {
         // Turned hem band and collar a shade darker.
         const band = Math.max(1 - smooth((y + skirt - 0.03) / 0.014), Math.hypot(x / 0.9, z) < 0.115 ? smooth((y - (L0 - 0.012)) / 0.012) : 0);
-        c.copy(red).lerp(dark, band);
+        let seam = 0;
+        if (skirt > 0) {
+          // Long cut's details: cuffs, a chest pocket, hand pocket flaps, the hood's rim and a back yoke.
+          sleeve(x, y, Math.abs(z), 1);
+          const cuff = smooth((along - (UPPER + FORE - 0.05)) / 0.01);
+          const line = (d: number, w = 0.006): number => 1 - smooth(Math.abs(d) / w);
+          const pocket = x > 0.05 && Math.abs(z) > 0.04 && Math.abs(z) < 0.14 && y > 0.42 && y < 0.52 ? Math.max(line(y - 0.52), line(Math.abs(z) - 0.14), line(Math.abs(z) - 0.04)) : 0;
+          const flap = x > 0.08 && Math.abs(z) > 0.06 && Math.abs(z) < 0.2 ? line(y - (0.2 + 0.25 * (Math.abs(z) - 0.06)) + skirt * 0, 0.008) : 0;
+          const rim = Math.abs(Math.hypot((x + 0.085) / 0.085, (y - (L0 - 0.02)) / 0.095, z / 0.125) - 1) < 0.08 && x < -0.05 ? 1 : 0;
+          const yoke = x < -0.05 ? line(y - 0.5) : 0;
+          seam = Math.min(1, 1.4 * Math.max(cuff, pocket, flap, rim * 0.8, yoke * 0.7));
+        }
+        c.copy(red).lerp(dark, Math.max(band, seam));
       }, true);
     this.jacketIndices = b.index.length;
     const legEnd = THIGH + SHIN, cuff = 0.105 + 0.04;
     add(b, pantsSolid, [-0.17, LEG[1] * legEnd - cuff, -(HIP + LEG[2] * legEnd + cuff)], [LEG[0] * legEnd + cuff, 0.15, HIP + LEG[2] * legEnd + cuff], 0.03, weighPants, (_x, _y, _z, c) => { c.copy(pants); });
     this.pantsIndices = b.index.length - this.jacketIndices;
     flap(b);
-    SKIRT = 0; PROFILE = SHORT;
+    SKIRT = 0; PROFILE = SHORT; BAGGY = 1;
     this.restPos = Float32Array.from(b.position);
     this.restNrm = Float32Array.from(b.normal);
     this.boneOf = Uint8Array.from(b.bone);

@@ -456,8 +456,8 @@ export class RiderModel {
     const cord = fabric({ color: 0xe9dfc8, sheenColor: 0xffffff, repeat: [1, 1], snow: 0 });
     const pants = fabric({ color: 0x303b49, sheenColor: 0xd7e2ee, repeat: [3, 6], snow: 0.3, side: THREE.DoubleSide });
     const sleeve = fabric({ color: 0xffffff, sheenColor: 0xffb4a0, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
-    const helmet = new THREE.MeshStandardMaterial({ color: 0x24262b, roughness: 0.5 });
-    const glove = fabric({ color: 0x1c1e22, sheenColor: 0x9aa4b0, repeat: [3, 3], snow: 0.2 });
+    const helmet = new THREE.MeshStandardMaterial({ color: 0x51555b, roughness: 0.55 });
+    const glove = fabric({ color: 0x16171a, sheenColor: 0x4a5058, repeat: [3, 3], snow: 0 });
     const palm = fabric({ color: 0x3a3028, roughness: 0.65, sheen: 0.2, repeat: [2, 2], snow: 0 });
     const gaiter = fabric({ color: 0x2c5a5e, sheenColor: 0x9fd0cc, repeat: [6, 3], snow: 0.15 });
     const strap = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.55 });
@@ -540,7 +540,9 @@ export class RiderModel {
 
   /** Swap the lofted jacket, sleeves and pants for the skinned clothes (which bring their own hood); head kit and mitts stay. */
   attachSkin(skin: ClothesSkin): void {
-    const cloth = this.batch.mesh.material as THREE.Material;
+    // The hard kit left (helmet, mitts, gaiter) is dark: without the jacket's warm sheen on it, mitts read black, not grey.
+    const cloth = (this.batch.mesh.material as THREE.Material).clone();
+    if (cloth instanceof THREE.MeshPhysicalMaterial) { cloth.sheenColor.set(0x3a3d42); cloth.sheen = 0.5; }
     for (const b of [this.batch, this.povBatch]) {
       this.root.remove(b.mesh);
       b.mesh.geometry.dispose();
