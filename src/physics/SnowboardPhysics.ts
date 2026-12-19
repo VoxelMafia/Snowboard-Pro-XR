@@ -249,7 +249,8 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   landingAssistWindow: 0.4,
   // Flow: the board answers at once, holds the turn it is given and keeps its speed.
   // Edge to edge in a quarter of a second instead of half, and the turn bites from a small lean.
-  edgeRate: 7.5,
+  // Snappier still: edge to edge in about a fifth of a second for quick short turns.
+  edgeRate: 10,
   edgeBite: 10 * DEG,
   yawSlew: 24,
   // Powder that planes: fast on the open face, and its banks hold a carve like a surfed wave.
@@ -266,7 +267,9 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   hopFollow: 0.3,
   // Turn shape follows speed: a small command is a wide fast arc at speed and a tight turn when slow.
   speedShape: 1,
-  slowTighten: 0.45,
+  // Full stick carves tighter: a deeper edge, and a slow turn closes up much more.
+  maxEdgeAngle: 66 * DEG,
+  slowTighten: 0.6,
   // Slashes and butters: throw the board across the line on purpose and it slides, sprays and comes back.
   slideGrace: 0.6,
   // Glide: the snow lets the board run, so the mountain streams past and a cruise stays fast.
@@ -277,7 +280,7 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   carveAssist: 0.3,
   // The board rolls over like a rider leaning in: it eases onto the edge and settles there
   // (in about a third of a second; at 11 it took 0.4 s and a correction always came late).
-  edgeEase: 14,
+  edgeEase: 18,
   // Left alone the nose comes back onto the line of travel, so a turn never ends in a sideways scrub.
   noseFollow: 7,
   // Glued to the snow: rollers and ripples are ridden, only a real drop, a kicker or a pop is an air.

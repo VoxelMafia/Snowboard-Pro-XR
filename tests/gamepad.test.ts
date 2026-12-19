@@ -204,7 +204,7 @@ describe('xbox pad', () => {
     expect(mid.rate / full.rate).toBeGreaterThan(0.4);
     expect(full.t90).toBeLessThan(0.36);
     // No sharper at the rim than it was.
-    expect(full.rate).toBeLessThan(50 * DEG);
+    expect(full.rate).toBeLessThan(60 * DEG);
   });
 
   it('a straight air stays straight: steering through the take-off does not twist or flip the board', () => {
