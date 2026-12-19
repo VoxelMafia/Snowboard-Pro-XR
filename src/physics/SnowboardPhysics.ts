@@ -13,6 +13,13 @@ import { SURFACES } from './SurfaceModel';
 /** Crazy tubes are solid from just above the ground lock window up to the rider's head (top above the board base, m); beside one the rider is eased out within BUMP_SOFT and held BUMP_HARD clear. */
 /** Rail butter: full stick spins the board round on the rail at this rate (rad/s, a 360 in a second); below RAIL_BUTTER_DEAD the stick does nothing. */
 const RAIL_BUTTER_RATE = 2 * Math.PI, RAIL_BUTTER_DEAD = 0.2;
+/**
+ * Rail hops (from Darius: jump up off a rail and land on it again, like on waves, with flips):
+ * the most a pop off a rail lifts (m, full charge; a tap ~40 %), how long the rail just left stays out
+ * of reach while the rider rises (s, of leftRailTime's 0.35), and how far from right way up (rad) a flip
+ * may still land on a rail.
+ */
+const RAIL_HOP = 1.8, RAIL_HOP_BLOCK = 0.3, RAIL_FLIP_SLOP = (50 * Math.PI) / 180;
 const TUBE_POP = 0.75, BUMP_LOW = 0.36, BUMP_HIGH = 1.9, BUMP_SOFT = 0.9, BUMP_HARD = 0.4;
 const DEG = Math.PI / 180;
 
@@ -1664,7 +1671,14 @@ export class SnowboardPhysics {
     this.railBy = list.length > 0;
     for (let i = 0; i < list.length; i++) {
       const r = list[i]!;
-      if (this.leftRailTime > 0 && r.id === this.leftRail) continue; // just left it
+      if (this.leftRailTime > 0 && r.id === this.leftRail) {
+        // Just left it: not back onto it on the way up, but hopped off it, the board comes down on it again.
+        const dh = Math.hypot(r.dir.x, r.dir.z) || 1;
+        const vRel = s.velocity.y - (r.dir.y / dh) * ((s.velocity.x * r.dir.x + s.velocity.z * r.dir.z) / dh);
+        if (this.leftRailTime > RAIL_HOP_BLOCK || vRel > -0.3) continue;
+      }
+      // Halfway through a flip there is no landing on a rail: the board comes down on it only right way up.
+      if (!s.grounded && Math.abs(s.flipAngle - Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI) > RAIL_FLIP_SLOP) continue;
       // Must be travelling along the rail.
       const vh = Math.hypot(s.velocity.x, s.velocity.z);
       if (vh < 1) continue;
@@ -1788,6 +1802,7 @@ export class SnowboardPhysics {
     rc.trick = this.railName(rc);
     if (s.grounded) { this.turnDone = 0; s.spinAngle = 0; }
     this.evRailLock.spinOn = s.spinAngle;
+    this.evRailLock.flips = s.grounded ? 0 : Math.round(s.flipAngle / (2 * Math.PI));
     s.position.y += this.sinkDistance;
     this.sink = 0;
     this.groundWindup = this.groundFlip = 0;
@@ -1962,7 +1977,8 @@ export class SnowboardPhysics {
       this.turnDone = turned; // a tracked turn carries on from here
       this.lastGroundNormal.set(0, 1, 0);
       if (popOff) {
-        s.velocity.y += popVelocity(c.gravity, c.ollieHeight * Math.min(1, input.pop) * 0.7);
+        // A hop off the rail: a tap clears it, a full charge flies high enough for a flip and back down onto it.
+        s.velocity.y += popVelocity(c.gravity, RAIL_HOP * Math.min(1, input.pop));
         this.popUsed = true;
       }
       const straight = this.straightFrom(rc.yaw, rc.speed);
