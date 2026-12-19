@@ -10,6 +10,8 @@ export interface WalkWorld {
 
 /** Boots in snow, m/s on the level, and the share of it going backwards. */
 const SPEED = 3.4, BACK = 0.6;
+/** Sprinting, times the walk. */
+const RUN = 1.7;
 /** Half a body, metres: how close a tree or a rock lets you. */
 const BODY = 0.35;
 /** A face steeper than this (rise over run) is not walked up. */
@@ -29,6 +31,10 @@ export class Walker {
   speed = 0;
   /** How far through the current pair of steps, radians. */
   stride = 0;
+  /** A boot came down this step: -1 left, 1 right, 0 none. */
+  footfall = 0;
+  /** Sprinting (stick pushed right out, or Shift): a heavier, faster stride. */
+  running = false;
   private readonly gs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer', heightOnly: true };
 
   /** Off the board at (x, z), facing `yaw`. */
@@ -47,8 +53,10 @@ export class Walker {
   }
 
   /** One step of time: `fwd` and `strafe` are -1..1 (strafe + = to the right), `yaw` where the walker faces. */
-  step(dt: number, fwd: number, strafe: number, yaw: number, world: WalkWorld): void {
+  step(dt: number, fwd: number, strafe: number, yaw: number, world: WalkWorld, run = false): void {
     this.face(yaw);
+    this.footfall = 0;
+    this.running = run && fwd > 0.5;
     const m = Math.hypot(fwd, strafe);
     if (m < 0.05 || dt <= 0) { this.speed += (0 - this.speed) * Math.min(1, dt * 10); return; }
     const k = m > 1 ? 1 / m : 1;
@@ -59,6 +67,7 @@ export class Walker {
     // The slope just ahead: slower up it, a little quicker down, and no walking up a wall.
     const rise = (world.ground.sample(this.x + dx * 0.5, this.z + dz * 0.5, this.gs).height - this.y) / 0.5;
     if (rise > WALL) { this.speed += (0 - this.speed) * Math.min(1, dt * 10); return; }
+    if (this.running) pace *= RUN;
     pace *= rise > 0 ? Math.max(0.3, 1 - rise * 1.1) : Math.min(1.25, 1 - rise * 0.4);
     const nx = this.x + dx * pace * dt, nz = this.z + dz * pace * dt;
     // Round what stands in the way: along whichever side is free.
@@ -70,7 +79,9 @@ export class Walker {
     this.x = tx; this.z = tz;
     this.y = world.ground.sample(tx, tz, this.gs).height;
     this.speed += (went / dt - this.speed) * Math.min(1, dt * 10);
-    this.stride += went * 4.2;
+    const half = Math.floor(this.stride / Math.PI);
+    this.stride += went * (this.running ? 3.4 : 4.2);
+    if (Math.floor(this.stride / Math.PI) !== half) this.footfall = half % 2 === 0 ? 1 : -1;
   }
 
   /** The knees giving with every step, 0..1 (for the drawn body). */

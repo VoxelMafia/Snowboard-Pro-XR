@@ -10,7 +10,10 @@ import { BallTargets, Snowballs, BALLS, ME, MISS, aimAt } from './Snowballs';
 import { Walker, type WalkWorld } from './Walker';
 
 /** Ball leaving a hand on the flat screen (pad, keys, phone), m/s, and how far above the level it goes, rad. */
-const THROW_SPEED = 19, THROW_UP = 0.2;
+/** A tap throws soft and short; held, the throw winds up to the hard long one over CHARGE seconds. m/s and rad. */
+const THROW_SOFT = 13, THROW_HARD = 27, UP_SOFT = 0.14, UP_HARD = 0.3, CHARGE = 0.7;
+/** Dots in the aim arc shown while winding up, and seconds of flight they cover. */
+const ARC = 22, ARC_TIME = 1.4;
 /** Seconds between two balls from the flat screen. */
 const RELOAD = 0.45;
 /** How far a throw is helped onto somebody: flat screen and headset, rad. */
@@ -34,6 +37,10 @@ export interface FootHost {
   /** Snow thrown up where a ball ends, render space. */
   splash(at: THREE.Vector3, size: number): void;
   isDown(code: string): boolean;
+  /** Feedback: 'throw' as a ball leaves, 'hit' as one of yours lands on a friend, 'splash' in the snow, 'step' a boot coming down; render space. */
+  feel(kind: 'throw' | 'hit' | 'splash' | 'step', at: THREE.Vector3, strength: number): void;
+  /** One of your balls hit friend `slot`. */
+  scored(slot: number): void;
 }
 
 /**
@@ -65,6 +72,11 @@ export class OnFoot {
   private bodyPart: THREE.Object3D | null = null;
   private reload = 0;
   private throwWas = true;
+  /** Wind-up of the throw being held, 0..1; -1 = not holding one. */
+  charge = -1;
+  private mouseHeld = false;
+  /** The aim arc's dots. */
+  readonly arc: THREE.InstancedMesh;
   private toggleWas = true;
   private toggleKey = false;
   private throwKey = false;
@@ -83,9 +95,11 @@ export class OnFoot {
   private origin = new THREE.Vector3();
   private readonly heightAt = (x: number, z: number): number => this.host.ground.sample(x, z, this.gs).height;
   private readonly ended = (owner: number, who: number, x: number, y: number, z: number, vx: number, vy: number, vz: number): void => {
-    this.host.splash(this.at.set(x - this.origin.x, y - this.origin.y, z - this.origin.z), who === MISS ? 1.2 : 2.5);
+    this.host.splash(this.at.set(x - this.origin.x, y - this.origin.y, z - this.origin.z), who === MISS ? 1.6 : 3);
+    this.host.feel(who === MISS ? 'splash' : 'hit', this.at, owner === ME ? 1 : 0.4);
     // The thrower's game decides: a ball of mine on a friend tells them.
     if (owner !== ME || who < 0) return;
+    this.host.scored(who);
     const f = this.host.room.friends[who];
     if (!f) return;
     this.hits++;
@@ -103,6 +117,11 @@ export class OnFoot {
     this.mesh.castShadow = true;
     this.mesh.count = 0;
     host.room.onData = (f, d) => this.hear(f, d);
+    this.arc = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0x5fd8ff, transparent: true, opacity: 0.85, depthWrite: false }), ARC);
+    this.arc.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.arc.frustumCulled = false;
+    this.arc.count = 0;
+    addEventListener('mouseup', () => { this.mouseHeld = false; });
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
       if (e.code === 'KeyU') this.toggleKey = true;
@@ -112,7 +131,7 @@ export class OnFoot {
   get active(): boolean { return this.walker.active; }
 
   /** A click on the snow while walking throws (the game passes it on). */
-  click(): void { if (this.active) this.throwKey = true; }
+  click(): void { if (this.active) { this.throwKey = true; this.mouseHeld = true; } }
 
   /**
    * Off the board where it lies: the body is moved from the board (`board`, which holds `part`) to
@@ -132,6 +151,8 @@ export class OnFoot {
 
   /** Back on the board (strapped in, restarted, fallen, jumped to a friend): the body goes home. */
   end(): void {
+    this.charge = -1;
+    this.camAt.x = NaN;
     if (!this.active) return;
     this.walker.active = false;
     if (this.bodyHome && this.bodyPart) this.bodyHome.add(this.bodyPart);
@@ -167,27 +188,35 @@ export class OnFoot {
     if (mouseLook) strafe += right - left; else turn += left - right;
     if (d.isDown('ArrowLeft')) turn += 1;
     if (d.isDown('ArrowRight')) turn -= 1;
-    let fire = d.isDown('Space') || d.isDown('KeyF') || this.throwKey;
+    let fire = d.isDown('Space') || d.isDown('KeyF') || this.throwKey || this.mouseHeld;
+    let run = d.isDown('ShiftLeft') || d.isDown('ShiftRight');
     this.throwKey = false;
     const pad = findPad();
     if (pad) {
       const lx = pad.axes[0] ?? 0, ly = pad.axes[1] ?? 0, rx = pad.axes[2] ?? 0;
-      if (Math.hypot(lx, ly) > 0.2) { fwd = -ly; strafe = lx; }
+      const push = Math.hypot(lx, ly);
+      if (push > 0.2) { fwd = -ly; strafe = lx; }
+      if (push > 0.95 || (pad.buttons[PAD.LB]?.pressed ?? false)) run = true;
       if (Math.abs(rx) > 0.2) turn = -rx * Math.min(1, Math.abs(rx) * 1.3);
       const b = pad.buttons;
       fire ||= (b[PAD.A]?.pressed ?? false) || (b[PAD.X]?.pressed ?? false) || (b[PAD.RT]?.value ?? 0) > 0.5 || (b[PAD.RB]?.pressed ?? false);
     }
     yaw = wrapAngle(yaw + turn * 2.4 * dt);
-    this.walker.step(dt, fwd, strafe, yaw, d.world);
+    this.walker.step(dt, fwd, strafe, yaw, d.world, run);
     this.reload = Math.max(0, this.reload - dt);
-    if (fire && !this.throwWas && this.reload <= 0) this.throwFlat();
+    // Press to wind up (a ball has to be in the hand), let go to throw: a tap is a quick lob, held it goes hard and far.
+    if (fire && !this.throwWas && this.reload <= 0) this.charge = 0;
+    if (this.charge >= 0) {
+      if (fire) this.charge = Math.min(1, this.charge + dt / CHARGE);
+      else { this.throwFlat(this.charge); this.charge = -1; }
+    }
     this.throwWas = fire;
     return yaw;
   }
 
-  /** The walker in the headset: the thumbstick walks where the head looks, the arms throw. `dolly` = the room in the world. */
+  /** The walker in the headset (thumbstick click or pushed right out: sprint): the thumbstick walks where the head looks, the arms throw. `dolly` = the room in the world. */
   walkHeadset(dt: number, body: TrackedBody, headYaw: number, stickX: number, stickY: number, dolly: THREE.Object3D): void {
-    this.walker.step(dt, Math.abs(stickY) > 0.2 ? -stickY : 0, Math.abs(stickX) > 0.2 ? stickX : 0, headYaw, this.host.world);
+    this.walker.step(dt, Math.abs(stickY) > 0.2 ? -stickY : 0, Math.abs(stickX) > 0.2 ? stickX : 0, headYaw, this.host.world, Math.hypot(stickX, stickY) > 0.95);
     this.throwHand(dt, 0, body.left, body, dolly);
     this.throwHand(dt, 1, body.right, body, dolly);
   }
@@ -208,20 +237,25 @@ export class OnFoot {
     this.launch(this.at.x, this.at.y, this.at.z);
   }
 
-  private throwFlat(): void {
-    const w = this.walker;
-    this.reload = RELOAD;
-    const c = Math.cos(THROW_UP);
-    this.v[0] = w.fx * THROW_SPEED * c; this.v[1] = THROW_SPEED * Math.sin(THROW_UP); this.v[2] = w.fz * THROW_SPEED * c;
+  /** The flat-screen throw at wind-up `k` (0..1): its start in `at` (world) and its velocity in `v`, helped onto a friend. */
+  private aim(k: number): void {
+    const w = this.walker, speed = THROW_SOFT + (THROW_HARD - THROW_SOFT) * k, up = UP_SOFT + (UP_HARD - UP_SOFT) * k, c = Math.cos(up);
+    this.v[0] = w.fx * speed * c; this.v[1] = speed * Math.sin(up); this.v[2] = w.fz * speed * c;
     // Over the right shoulder, from head height.
-    const x = w.x - w.fz * 0.25, y = w.y + 1.6, z = w.z + w.fx * 0.25;
+    this.at.set(w.x - w.fz * 0.25, w.y + 1.6, w.z + w.fx * 0.25);
     this.fill();
-    aimAt(this.v, x, y, z, this.targets, CONE_FLAT);
-    this.launch(x, y, z);
+    aimAt(this.v, this.at.x, this.at.y, this.at.z, this.targets, CONE_FLAT);
+  }
+
+  private throwFlat(k: number): void {
+    this.reload = RELOAD;
+    this.aim(k);
+    this.launch(this.at.x, this.at.y, this.at.z);
   }
 
   private launch(x: number, y: number, z: number): void {
     const v = this.v;
+    this.host.feel('throw', this.tmp.set(x - this.origin.x, y - this.origin.y, z - this.origin.z), Math.min(1, Math.hypot(v[0]!, v[1]!, v[2]!) / THROW_HARD));
     this.balls.throw(ME, x, y, z, v[0]!, v[1]!, v[2]!);
     this.thrown++;
     const p = this.view;
@@ -275,6 +309,27 @@ export class OnFoot {
     }
     this.mesh.count = n;
     if (n > 0) this.mesh.instanceMatrix.needsUpdate = true;
+    // Winding up: where the ball will go, as a line of dots (stops at the snow).
+    let dots = 0;
+    if (this.active && this.charge >= 0) {
+      this.aim(this.charge);
+      const v = this.v;
+      for (let i = 1; i <= ARC; i++) {
+        const t = (i / ARC) * ARC_TIME * (0.4 + 0.6 * this.charge);
+        const x = this.at.x + v[0]! * t, y = this.at.y + v[1]! * t - 4.905 * t * t, z = this.at.z + v[2]! * t;
+        if (y < this.heightAt(x, z)) break;
+        this.m.makeTranslation(x - origin.x, y - origin.y, z - origin.z);
+        this.arc.setMatrixAt(dots++, this.m);
+      }
+    }
+    this.arc.count = dots;
+    if (dots > 0) this.arc.instanceMatrix.needsUpdate = true;
+    // Boots in the snow: a print for every step, and a crunch.
+    const w = this.walker;
+    if (this.active && w.footfall !== 0) {
+      this.tmp.set(w.x - origin.x - w.fz * 0.12 * w.footfall, w.y - origin.y, w.z - origin.z + w.fx * 0.12 * w.footfall);
+      this.host.feel('step', this.tmp, w.running ? 1 : 0.6);
+    }
   }
 
   /** Render space: where the walker stands, and (flat screen only) where they look; the board's nose for the rig. */
@@ -287,6 +342,22 @@ export class OnFoot {
     this.body.position.copy(renderPos);
     this.body.position.y -= 0.12; // no boots and no board under them: the soles stand in the snow
     this.body.quaternion.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan2(-w.fz, w.fx));
+  }
+
+  private readonly camAt = new THREE.Vector3(NaN, 0, 0);
+  private readonly look = new THREE.Vector3();
+  /**
+   * The camera on foot, from behind: over the right shoulder, a little above, looking where the walker
+   * looks (so the throw goes where the picture points). `groundAt` keeps it out of the snow. Render space.
+   */
+  follow(camera: THREE.Camera, renderPos: THREE.Vector3, dt: number, groundAt: (x: number, z: number) => number): void {
+    const w = this.walker, back = 3.6, side = 0.7;
+    this.tmp.set(renderPos.x - w.fx * back - w.fz * side, 0, renderPos.z - w.fz * back + w.fx * side);
+    this.tmp.y = Math.max(renderPos.y + 2.1, groundAt(this.tmp.x, this.tmp.z) + 0.8);
+    if (this.camAt.x !== this.camAt.x || this.camAt.distanceToSquared(this.tmp) > 100) this.camAt.copy(this.tmp);
+    else this.camAt.lerp(this.tmp, Math.min(1, dt * 10));
+    camera.position.copy(this.camAt);
+    camera.lookAt(this.look.set(renderPos.x + w.fx * 6, renderPos.y + 1.2, renderPos.z + w.fz * 6));
   }
 
   /** The board lies where it was left. Call after everything else has posed it. */

@@ -379,8 +379,24 @@ const ORIGIN_RADIUS = 1000;
 const foot = new OnFoot({
   ground: terrain, world: { ground: terrain, obstacleAt: (x, z, r, at) => features.obstacleAt(x, z, r, at) }, room, friendAt: friends.at, friendShown: (k) => friends.shown(k),
   splash: (at, size) => spray.land(at, size, 0.6), isDown: (code) => desktop.isDown(code),
+  feel: (kind, at, k) => {
+    if (kind === 'step') { trailMap.crater(at.x, at.z, 0.14, 0.3 + 0.2 * k); sound.playOneShot('landStomp', 0.05 + 0.05 * k, 1.7, 1400); return; }
+    if (kind === 'splash') { trailMap.crater(at.x, at.z, 0.3, 0.5); sound.playOneShot('landStomp', 0.12 * k + 0.04, 1.5, 2200); return; }
+    if (kind === 'hit') { sound.playOneShot('landStomp', 0.25 + 0.35 * k, 1.15, 3000); return; }
+    // The throw: a whoosh, and the arm's effort in the hands.
+    sound.playOneShot('takeoff', 0.18 + 0.22 * k, 1.35 + 0.2 * k, 4200);
+    if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.2 + 0.3 * k, 0.05); else padPlay.pulse(0.25 + 0.35 * k, 0, 0.06);
+  },
+  scored: (slot) => {
+    // A hit: called out like a trick, and felt.
+    hitCall.trick = `Hit ${room.friends[slot]?.name ?? 'a friend'}!`;
+    hitCall.time = physics.state.time;
+    tricks.onTrick?.(hitCall);
+    if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.7, 0.12); else padPlay.pulse(0.6, 0.35, 0.12);
+  },
 });
-scene.add(foot.mesh, foot.body);
+const hitCall = { trick: '', verdict: 'HIT', points: 0, time: 0 };
+scene.add(foot.mesh, foot.body, foot.arc);
 foot.onHit = (vx, vy, vz) => {
   const s = physics.state;
   if (s.crashed || runOver || menu.open || flow.dreaming || rescueHeld() || (flow.state !== 'run' && flow.state !== 'hold')) return;
@@ -1024,10 +1040,11 @@ function renderFrame(alpha: number): void {
     chase.update(dt, camera, renderPos, travel, physics.pace, groundAt, !s.grounded && !s.rail,
       physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0, rockAt,
       // In the start hold the rider faces down the hill over the toe edge: the camera waits behind their back.
-      s.holding ? physics.toeDirection(controlToe) : undefined,
+      s.holding && !foot.active ? physics.toeDirection(controlToe) : undefined,
       // A held grab swings the camera round to the side it shows best from: heel-edge grabs from behind the back.
       s.grabKind ? input.grab : 0, trickSide.crossVectors(s.forward, THREE.Object3D.DEFAULT_UP).multiplyScalar(HEEL_GRABS.has(s.grabKind) ? -1 : 1));
   }
+  if (third && !xr.active && foot.active) foot.follow(camera, renderPos, dt, groundAt);
   if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings());
   xr.holding = s.holding && !s.crashed && !runOver;
   hudData.edgeDeg = (s.edgeAngle * 180) / Math.PI;

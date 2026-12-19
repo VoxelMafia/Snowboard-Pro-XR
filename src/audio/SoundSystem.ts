@@ -177,7 +177,7 @@ const RUN_OVER: Readonly<SoundMixTargets> = {
 };
 
 type LoopId = 'glide' | 'carve' | 'powder' | 'crud' | 'wind';
-type ShotId = 'dropIn' | 'takeoff' | 'landStomp' | 'landHeavy';
+export type ShotId = 'dropIn' | 'takeoff' | 'landStomp' | 'landHeavy';
 
 const LOOP_FILES: Record<LoopId, string> = {
   glide: 'audio/glide_groomer.mp3',
@@ -412,7 +412,7 @@ export class SoundSystem {
     }
   }
 
-  private playOneShot(id: ShotId, volume: number, rate: number, cutoffHz: number): void {
+  playOneShot(id: ShotId, volume: number, rate: number, cutoffHz: number): void {
     if (!this.ctx || this.ctx.state !== 'running' || this._muted) return;
     const now = this.ctx.currentTime;
     if (now - this.lastShotAt < 0.035) return;
