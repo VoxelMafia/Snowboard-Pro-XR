@@ -2323,6 +2323,7 @@ export class FeaturePlacer implements RailProvider {
       const rail = makeRail(ps[i]!.id, 'rail', a, b);
       const look = ps[i]!.look ?? 'trunk';
       rail.surface = look === 'trunk' || look === 'pasture' ? 'wood' : 'metal';
+      rail.solid = look === 'tubeOrange' || look === 'tubePurple';
       rails.push(rail);
       if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
       this.railCache.set(rail.id, rail);

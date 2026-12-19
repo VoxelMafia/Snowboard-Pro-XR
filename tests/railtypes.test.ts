@@ -334,3 +334,46 @@ describe('tube lanes across the mountain: bowls, gullies, the shredverse', () =>
     }, 300000);
   }
 });
+
+describe('a tube is solid at body height', () => {
+  it('a rider riding along under a tube at chest height is turned aside, never through it; under a high one they cruise straight on', () => {
+    const { fp, terrain, spline } = world(1337);
+    const loc = new Float64Array(2), w = new Float64Array(2);
+    const found = [...linesOf(fp, 'bowl', 'tubeOrange'), ...linesOf(fp, 'bowl', 'tubePurple')];
+    // (the lower of the piece's two ends above the snow)
+    const above = (p: Feature): number => {
+      const r = fp.railFor(p)!;
+      spline.project(r.a.x, r.a.z, p.s, loc);
+      const ha = r.a.y - terrain.heightLocal(loc[0]!, loc[1]!);
+      spline.project(r.b.x, r.b.z, p.s, loc);
+      return Math.min(ha, r.b.y - terrain.heightLocal(loc[0]!, loc[1]!));
+    };
+    const pieces = found.flatMap((f) => f.lines.flat());
+    const ride = (p: Feature): { closest: number; drift: number } => {
+      const r = fp.railFor(p)!;
+      const physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, new EventBus<GameEvents>(), fp, fp);
+      spline.toWorldXZ(p.s + 0.2, p.lateral - (p.skew ?? 0) / 2, w); // (already under it: from further back the lane's lower pieces would be ridden onto)
+      physics.reset(w[0]!, w[1]!, r.dir.x, r.dir.z, 8);
+      const input = createInput();
+      const dh = Math.hypot(r.dir.x, r.dir.z), dx = r.dir.x / dh, dz = r.dir.z / dh;
+      let closest = 9, drift = 0;
+      for (let i = 0; i < 240 && !physics.state.crashed; i++) {
+        physics.step(input, 1 / 120);
+        const s = physics.state, px = s.position.x - r.a.x, pz = s.position.z - r.a.z;
+        const along = px * dx + pz * dz, side = Math.abs(-px * dz + pz * dx);
+        if (along > 0.3 && along < r.length * dh - 0.3) {
+          const h = r.a.y + r.dir.y * (along / dh) - s.position.y;
+          if (h > 0.6 && h < 1.8) closest = Math.min(closest, side);
+          drift = Math.max(drift, side);
+        }
+      }
+      return { closest, drift };
+    };
+    const mid = pieces.find((p) => { const a = above(p); return a > 0.9 && a < 1.4; })!;
+    expect(mid, 'a piece at chest height').toBeDefined();
+    const rm = ride(mid);
+    expect(rm.closest).toBeGreaterThan(0.38);
+    const high = pieces.find((p) => above(p) > 2.6);
+    if (high) expect(ride(high).drift, 'cruised straight under').toBeLessThan(0.6);
+  }, 120000);
+});

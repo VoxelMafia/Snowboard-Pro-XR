@@ -10,6 +10,8 @@ import { railTrickName, type RailPose } from './RailTricks';
 import { RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
 
+/** Crazy tubes are solid from just above the ground lock window up to the rider's head (top above the board base, m); beside one the rider is eased out within BUMP_SOFT and held BUMP_HARD clear. */
+const TUBE_POP = 0.75, BUMP_LOW = 0.36, BUMP_HIGH = 1.9, BUMP_SOFT = 0.9, BUMP_HARD = 0.4;
 const DEG = Math.PI / 180;
 
 /** Slowest a board planes across open water, m/s (pond-skim riders hit it far faster). */
@@ -787,6 +789,7 @@ export class SnowboardPhysics {
     else this.stepAir(input, dt);
 
     if (!s.crashed && !s.rail) this.tryRailLock(input, dt);
+    if (!s.crashed && !s.rail) this.bumpTubes(dt);
     // Trees: a trunk at board/body height ends the run (skipped while flying well above the snow).
     if (!s.crashed && !s.rail && this.obstacles && (s.grounded || s.position.y - this.gs.height < 4)) {
       // Height-aware where the provider supports it: you can fly over a boulder or a small tree,
@@ -1669,7 +1672,9 @@ export class SnowboardPhysics {
       // (from the air a line is found from further below and above too: a transfer across a gap
       // comes in on the last rail's line, which the next one need not continue exactly)
       const air = r.line !== 0 && !s.grounded;
-      if (dy < (air ? -0.7 : -0.45) || dy > (air ? 0.6 : 0.35)) continue;
+      // (a tube a little above the board pops the rider up onto it: under it at knee height, the
+      // board takes it instead of the shins going through it)
+      if (dy < (air ? -0.7 : r.solid ? -TUBE_POP : -0.45) || dy > (air ? 0.6 : 0.35)) continue;
       // The board reaches as far to the side as it lies across: its edges when straight, nose and tail when turned.
       const across = Math.abs(-s.forward.x * dz + s.forward.z * dx);
       if (Math.abs(side) > Math.max(r.capture, 0.6 * across) + reach) continue;
@@ -1678,12 +1683,52 @@ export class SnowboardPhysics {
     }
   }
 
+  /**
+   * A crazy tube is solid steel: a rider passing under it at body height (its top between the knees
+   * and the head) is turned aside around it, never drawn riding through it. Within 0.9 m of its line
+   * the rider is eased out sideways, and held at least 0.4 m clear. Higher up the rider cruises under
+   * it; lower down the board meets it (a lock, or an ollie over).
+   */
+  private bumpTubes(dt: number): void {
+    if (!this.rails) return;
+    const s = this.state;
+    const list = this.rails.near(s.position.x, s.position.z);
+    const base = s.position.y + (s.grounded ? this.sinkDistance : 0);
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i]!;
+      if (!r.solid) continue;
+      const dirH = Math.hypot(r.dir.x, r.dir.z);
+      if (dirH < 1e-6) continue;
+      const dx = r.dir.x / dirH, dz = r.dir.z / dirH;
+      const px = s.position.x - r.a.x, pz = s.position.z - r.a.z;
+      const alongH = px * dx + pz * dz, lenH = r.length * dirH;
+      if (alongH < -0.15 || alongH > lenH + 0.15) continue;
+      const h = r.a.y + r.dir.y * Math.max(0, Math.min(r.length, alongH / dirH)) - base;
+      if (h < BUMP_LOW || h > BUMP_HIGH) continue;
+      const side = -px * dz + pz * dx, d = Math.abs(side);
+      if (d >= BUMP_SOFT) continue;
+      // (dead on its line: out to the side the rider is already heading for)
+      const vSide = -s.velocity.x * dz + s.velocity.z * dx;
+      const sgn = d > 0.01 ? Math.sign(side) : vSide !== 0 ? Math.sign(vSide) : 1;
+      // Turned aside: the sideways speed builds the deeper in, and never toward the tube.
+      const want = sgn * (BUMP_SOFT - d) * 6;
+      const dv = sgn > 0 ? Math.max(0, Math.min(want - vSide, 40 * dt)) : Math.min(0, Math.max(want - vSide, -40 * dt));
+      s.velocity.x -= dz * dv;
+      s.velocity.z += dx * dv;
+      if (d < BUMP_HARD) {
+        const corr = sgn * BUMP_HARD - side;
+        s.position.x -= dz * corr;
+        s.position.z += dx * corr;
+      }
+    }
+  }
+
   /** Lined up with a rail just ahead, the rider drifts onto its line by themself, unless they steer. */
   private easeToRail(r: Rail, along: number, side: number, dx: number, dz: number, vh: number, input: RiderInputState, dt: number): void {
     const s = this.state;
     if (this.easeRail !== r.id) { this.easeRail = r.id; this.easeSide = side; }
     const ahead = -along;
-    if (ahead > Math.min(14, 2 + vh * 0.8) || along > r.length - 1 || s.position.y < r.a.y + r.dir.y * Math.max(0, along) - 1.5) return;
+    if (ahead > Math.min(14, 2 + vh * 0.8) || along > r.length - 1 || s.position.y < r.a.y + r.dir.y * Math.max(0, along) - (r.solid ? TUBE_POP : 1.5)) return; // (never drawn in under a tube at body height)
     if (Math.abs(side) > 1.2 + this.cfg.railAssist || (s.grounded && Math.abs(input.edge) > 0.4)) return;
     // Sideways speed that closes the gap in the time that is left, and how fast the rider may change it.
     const t = Math.max(0.2, ahead / vh);
