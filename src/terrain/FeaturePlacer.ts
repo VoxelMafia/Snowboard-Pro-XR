@@ -458,7 +458,8 @@ export class FeaturePlacer implements RailProvider {
   private kickerHeight(f: Feature, u: number, l: number): number {
     const dl = l - f.lateral, half = f.width / 2, ad = Math.abs(dl);
     if (ad >= half + 4) return 0;
-    let h = kickerProfile(f, u) * this.fade(dl, half, 3);
+    // (straight-cut side walls, the way a crew shapes it: they throw a hard shadow line on the snow)
+    let h = kickerProfile(f, u) * this.fade(dl, half, 0.8);
     const m = this.kickerWorked(f, u, dl, 2.5);
     if (m > 0) h += (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * m;
     // The snow dug out of the track is thrown up either side: two low berms line the run-in and

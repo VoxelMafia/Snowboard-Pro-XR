@@ -45,12 +45,14 @@ const MIN_H = 1.8;
  * and the landing may lean as far as a rider can still take it square.
  */
 const MAX_TILT = 0.45, MAX_LANDING_TILT = 0.35;
+/** The steepest approach a booter is built on (rise per metre, about 24 degrees): its lip then points up. */
+const MAX_APPROACH = 0.6;
 
 /**
  * The wedge: ramp length per metre of lip height, steepest first. A lip about 27 degrees over
  * the slope where the landing can take it, 22 or 17 where the ground below is mellower.
  */
-export const RAMPS: readonly number[] = [4, 5, 6.5];
+export const RAMPS: readonly number[] = [3, 4, 5.5];
 
 /** The ground under the flight is read every STEP metres, FAR metres out from the lip. */
 const STEP = 2, FAR = 96;
@@ -108,9 +110,14 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
     // (the last column is the natural line down the face, the open fall line most riders take)
     const l = j === CORRIDORS.length ? fp.corridorCenter(lip, b) + (2 * rnd(q + 64) - 1) * 4 : bc + CORRIDORS[j]! + (2 * rnd(q + 64) - 1) * WANDER[j]!;
     // How much faster the ground falls under the flight than on the approach.
-    const here = R(lip, l), brk = (here - R(lip + 24, l)) / 24 - (R(lip - 16, l) - here) / 16;
+    const here = R(lip, l), above = (R(lip - 16, l) - here) / 16, brk = (here - R(lip + 24, l)) / 24 - above;
+    // A booter is built where the approach is gentle enough for its lip to point up into the sky
+    // (on a 35-degree face a wedge is only a bump nobody sees): the fall of the approach, run and
+    // landforms together, rise per metre.
+    const grade = Math.tan(fp.pitchAt(lip)) + above;
+    if (grade > MAX_APPROACH) continue;
     // (the natural line goes first: most riders come down it, and it should never be empty)
-    if (brk >= MIN_BREAK) spots.push({ lip, l, score: brk + 0.03 * rnd(q + 128) + (j === CORRIDORS.length ? 0.1 : 0), q });
+    if (brk >= MIN_BREAK) spots.push({ lip, l, score: brk - 0.3 * grade + 0.03 * rnd(q + 128) + (j === CORRIDORS.length ? 0.1 : 0), q });
   }
   spots.sort((a, c) => c.score - a.score);
   let placed = 0;
