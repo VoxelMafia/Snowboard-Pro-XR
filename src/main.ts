@@ -237,8 +237,8 @@ const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15,
 let pendingLand = 0;
 /** A slash throws one face shot, and the next only after the board has run straight again. */
 let slashReady = true;
-/** Smoothed nose-up pitch of the board planing in powder, rad. */
 let sprayHeld = false;
+/** Smoothed nose-up pitch of the board planing in powder, rad. */
 let plane = 0;
 /** How far the drawn board is raised from its buried physics position to the snow surface, and how deep it is then drawn (eased), m. */
 let lifted = 0, drawnDepth = 0;
@@ -1093,6 +1093,10 @@ function renderFrame(alpha: number): void {
     }
   }
   if (physics.slash < 0.4) slashReady = true;
+  // Standing (at the start, or up again after a fall) the board throws nothing, and the cloud the
+  // ride or the fall left in the air is gone: it hung in front of a rider standing still.
+  if (s.holding && !sprayHeld) spray.clear();
+  sprayHeld = s.holding;
   pendingLand = 0;
   spray.update(dt);
   if (living) {
@@ -1139,10 +1143,6 @@ function renderFrame(alpha: number): void {
     trailMap.update(renderer, renderPos.x, renderPos.z, s.forward.x, s.forward.z, 0, 0.18, 0.45, dt);
   }
   if (powderPatch) {
-  // Standing (at the start, or up again after a fall) the board throws nothing, and the cloud the
-  // ride or the fall left in the air is gone: it hung in front of a rider standing still.
-  if (s.holding && !sprayHeld) spray.clear();
-  sprayHeld = s.holding;
     camera.getWorldPosition(eyePos);
     powderPatch.update(riderS, riderL, renderPos.x, renderPos.z, origin, eyePos);
   }
