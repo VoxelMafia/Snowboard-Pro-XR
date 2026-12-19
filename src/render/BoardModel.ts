@@ -201,8 +201,10 @@ const BOOT_W = [[0, 0.066], [0.25, 0.062], [0.5, 0.058], [0.75, 0.056], [0.92, 0
 const BOOT_H = [[0, 0.07], [0.25, 0.078], [0.5, 0.052], [0.75, 0.04], [0.92, 0.034], [1, 0.01]] as const;
 
 /** One binding + boot, built along +x (toe) with the foot centred at the origin, sitting on the deck. */
-function makeBinding(mats: { plate: THREE.Material; strap: THREE.Material; buckle: THREE.Material; boot: THREE.Material; sole: THREE.Material; lace: THREE.Material }): THREE.Group {
+function makeBinding(mats: { plate: THREE.Material; strap: THREE.Material; buckle: THREE.Material; boot: THREE.Material; sole: THREE.Material; lace: THREE.Material }): { g: THREE.Group; boot: THREE.Group } {
   const g = new THREE.Group();
+  // The boot, sole and laces are the rider's: their own group, so a foot can leave the binding with its boot on.
+  const bootG = new THREE.Group();
   const y0 = THICK + 0.006;
   // Disc and baseplate with a raised rim.
   const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.066, 0.008, 32), mats.buckle);
@@ -242,7 +244,8 @@ function makeBinding(mats: { plate: THREE.Material; strap: THREE.Material; buckl
     const x = 0.09 - i * 0.03;
     lace.position.set(x, y0 + 0.1 + i * i * 0.004 + i * 0.008, 0);
     lace.rotation.set(Math.PI / 2, 0, 0);
-    g.add(lace);
+    lace.castShadow = true;
+    bootG.add(lace);
   }
   // Ankle and toe straps: padded arcs over the boot, leaning toward the toe, with ratchets.
   const ankle = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.017, 10, 26, Math.PI), mats.strap);
@@ -256,8 +259,14 @@ function makeBinding(mats: { plate: THREE.Material; strap: THREE.Material; buckl
   const ratchet = new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.012, 0.024, 2, 0.004), mats.buckle);
   ratchet.position.set(0.05, y0 + 0.11, -0.068);
   ratchet.rotation.set(0.9, 0, -0.6);
-  for (const m of [disc, plate, heelcup, hb, boot.mesh, sole, ankle, toe, ratchet]) { m.castShadow = true; g.add(m); }
-  return g;
+  for (const m of [disc, plate, heelcup, hb, ankle, toe, ratchet]) { m.castShadow = true; g.add(m); }
+  for (const m of [boot.mesh, sole]) { m.castShadow = true; bootG.add(m); }
+  return { g, boot: bootG };
+}
+
+/** The two boots of a board model [leading, trailing], at their bindings; see placeBoots. */
+export function bootsOf(board: THREE.Object3D): readonly THREE.Group[] {
+  return (board.userData.boots as THREE.Group[] | undefined) ?? [];
 }
 
 /**
@@ -281,16 +290,28 @@ export function makeBoardModel(): THREE.Group {
     lace: new THREE.MeshStandardMaterial({ color: 0xd9542c }),
   };
   mats.lace.name = 'lace'; // the crew's laces match their boards
+  const boots: THREE.Group[] = [];
   for (const [z, ang] of [[-STANCE_HALF, ANGLE_FRONT], [STANCE_HALF, ANGLE_BACK]] as const) {
-    const b = makeBinding(mats);
+    const { g: b, boot } = makeBinding(mats);
     b.position.set(0, 0, z);
     b.rotation.y = ang;
     hardware.add(b);
+    boot.position.set(0, 0, z);
+    boot.rotation.y = ang;
+    boot.userData.rest = boot.position.clone();
+    boots.push(boot);
   }
   board.add(hardware);
   const meshes: THREE.Mesh[] = [];
   hardware.traverse((o) => { if (o instanceof THREE.Mesh) meshes.push(o); });
   const mat = fabric({ color: 0xffffff, vertexColors: true, roughness: 0.6, sheen: 0.25, repeat: [2, 2], normalScale: 0.25, snow: 0.3, side: THREE.DoubleSide });
   new MeshBatch(hardware, meshes, mat).update();
+  for (const boot of boots) {
+    const bm: THREE.Mesh[] = [];
+    boot.traverse((o) => { if (o instanceof THREE.Mesh) bm.push(o); });
+    board.add(boot);
+    new MeshBatch(boot, bm, mat).update();
+  }
+  board.userData.boots = boots;
   return board;
 }

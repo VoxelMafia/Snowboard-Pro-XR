@@ -1,3 +1,4 @@
+import { bootsOf } from './render/BoardModel';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
 import * as THREE from 'three';
 import { Radio, stationAfter } from './audio/Radio';
@@ -1010,6 +1011,7 @@ function renderFrame(alpha: number): void {
     // Boardslide travel along the toe axis (toe = forward x up): + = toe side leading.
     riderPose.railDir = s.rail ? Math.sign(s.velocity.z * s.forward.x - s.velocity.x * s.forward.z) : 0;
     riderModel.update(dt, riderPose);
+    riderModel.placeBoots(rig.board, bootsOf(rig.board));
     if (xr.active) xr.haptics.air(renderer.xr.getSession(), !s.grounded && !s.crashed && !s.rail, s.spinAngle);
   }
   if (third && !xr.active) {

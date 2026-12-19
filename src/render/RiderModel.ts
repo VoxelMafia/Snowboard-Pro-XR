@@ -547,6 +547,23 @@ export class RiderModel {
     this.povBatch.mesh.visible = on;
   }
 
+  /**
+   * Boots go with the feet: a foot out of its binding (super moves) carries its boot off the board;
+   * strapped in, each boot sits exactly in its binding. Board space, no allocation.
+   */
+  placeBoots(board: THREE.Object3D, boots: readonly THREE.Object3D[]): void {
+    this.root.updateMatrixWorld(true);
+    board.updateMatrixWorld(true);
+    for (let i = 0; i < boots.length && i < 2; i++) {
+      const boot = boots[i]!, rest = boot.userData.rest as THREE.Vector3 | undefined;
+      if (!rest) continue;
+      const sgn = i === 0 ? -1 : 1;
+      board.worldToLocal(this.root.localToWorld(this.v.copy(this.feet[i]!)));
+      board.worldToLocal(this.root.localToWorld(this.sh.set(ANKLE_X, ANKLE_Y, sgn * FOOT_Z)));
+      boot.position.copy(rest).add(this.v).sub(this.sh);
+    }
+  }
+
   /** Head pose relative to the snowboard, shared by the body and first-person camera. */
   getEyePose(position: THREE.Vector3, quaternion: THREE.Quaternion): void {
     this.root.updateMatrixWorld(true);
