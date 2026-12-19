@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
 import { EventBus } from '../src/core/EventBus';
 import { createInput } from '../src/physics/Biomechanics';
 import { DEFAULT_BODY } from '../src/physics/RiderBody';

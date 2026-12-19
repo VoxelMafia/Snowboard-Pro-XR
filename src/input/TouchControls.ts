@@ -53,7 +53,6 @@ export class TouchControls {
   private readonly moves: (TypedMove | null)[] = [];
   private againId = -1;
   private againTime = 0;
-  private againEl: HTMLElement;
   private shown = false;
   private inRoom = false;
   /** Buttons let go again on the next frame (a tap must be seen by one frame at least). */
@@ -87,7 +86,7 @@ export class TouchControls {
     key('small view-key', '\u25C9', PAD.Y, 30);
     this.friend = key('small friend-key', '\u21E5', PAD.VIEW, 30);
     this.friend.hidden = true;
-    this.againEl = key('small again-key', '\u21BA', -2, 30);
+    key('small again-key', '\u21BA', -2, 30);
     key('small foot-key', '\u{1F97E}', 13, 30); // off the board and on again (the pad's D-pad down)
     const turn = document.createElement('div');
     turn.className = 'turn-phone';

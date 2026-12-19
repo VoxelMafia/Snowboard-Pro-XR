@@ -31,8 +31,6 @@ export class Autopilot implements InputSource {
   /** Keep one piste band as the home line for a run; following the current lateral band causes runaway drift. */
   private preferredBand: number | null = null;
   private mode: 'carve' | 'check' | 'recover' = 'carve';
-  private checkSign = -1;
-  private modeTime = 0;
   private readonly toeV = new Vector3();
   /** Smooth steering and give a line more room after a near miss or fall. */
   steerRate = 2.5;
@@ -196,16 +194,6 @@ export class Autopilot implements InputSource {
       this.laneScanL = l;
     }
     return this.cachedLane;
-  }
-
-  /** True if a build sits in the rider's own line (within its width plus a turn's margin) over [s0, s1]. */
-  private inLine(s0: number, s1: number): boolean {
-    if (!this.features) return false;
-    const l = this.loc[1]!;
-    for (const f of this.features.featuresIn(s0, s1, this.ahead, l, l)) {
-      if (!['glade', 'roller', 'whoops', 'bank', 'catTrack', 'sideHit', 'tabletop', 'stepDown', 'hip', 'windLip', 'spine'].includes(f.kind) && Math.abs(f.lateral - l) < f.width / 2 + this.avoidanceMargin) return true;
-    }
-    return false;
   }
 
   /** A grab on every real air, a spin with it when there is room, and eyes on the landing before the snow comes up. */

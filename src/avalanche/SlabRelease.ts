@@ -75,7 +75,6 @@ export class SlabRelease {
   private line: Line | null = null;
   private sp: Snowpack | null = null;
   private riderS = 0;
-  private riderL = 0;
 
   constructor(readonly tuning: SlideTuning = DEFAULT_SLIDE) {}
 
@@ -135,7 +134,6 @@ export class SlabRelease {
   update(dt: number, s: number, l: number, effort = 0): void {
     this.whumpf = this.released = this.caught = this.out = false;
     this.riderS = s;
-    this.riderL = l;
     this.time += dt;
     const t = this.tuning;
     switch (this.phase) {

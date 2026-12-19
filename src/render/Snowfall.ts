@@ -9,7 +9,7 @@ export class Snowfall {
   readonly points: THREE.Points;
   private readonly uniforms: { uTime: { value: number }; uOrigin: { value: THREE.Vector3 } };
 
-  constructor(scene: THREE.Scene, count: number, private readonly box = 36) {
+  constructor(scene: THREE.Scene, count: number, box = 36) {
     const seeds = new Float32Array(count * 3);
     for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
     const g = new THREE.BufferGeometry();

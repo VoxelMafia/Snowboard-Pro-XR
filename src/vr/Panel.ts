@@ -11,7 +11,7 @@ export class Panel {
   private last = '';
 
   /** width/height in metres; the canvas is `px` wide with the same aspect. */
-  constructor(readonly width = 1.2, readonly height = 0.45, private readonly px = 1024) {
+  constructor(readonly width = 1.2, readonly height = 0.45, px = 1024) {
     const c = document.createElement('canvas');
     c.width = px;
     c.height = Math.round((px * height) / width);

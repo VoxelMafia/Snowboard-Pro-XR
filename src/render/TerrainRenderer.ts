@@ -123,7 +123,6 @@ export class TerrainRenderer {
   private readonly nl: number;
   private readonly origin = new THREE.Vector3();
   private readonly w = new Float64Array(2);
-  private readonly seed: number;
   private readonly startOffset: number | undefined;
   private readonly yBias: number;
   private readonly shadows: boolean;
@@ -172,7 +171,6 @@ export class TerrainRenderer {
     private readonly features: FeaturePlacer | null,
     opts: TerrainRendererOptions,
   ) {
-    this.seed = opts.seed;
     this.ahead = opts.ahead ?? 22;
     this.behind = opts.behind ?? 2;
     this.startOffset = opts.startOffset;

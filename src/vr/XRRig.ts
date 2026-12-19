@@ -50,7 +50,6 @@ export class XRRig {
   private readonly footB = new THREE.Vector3();
   private readonly axes = { tx: 0, tz: 0, nx: 0, nz: 0 };
   private readonly off = new THREE.Vector3();
-  private readonly handQ = new THREE.Quaternion();
   /** Where the rider's real chest faces in the room, radians about up (atan2(x, z)); NaN = not found yet. */
   private chestYaw = NaN;
   private readonly chestV = new THREE.Vector3();
