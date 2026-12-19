@@ -29,7 +29,7 @@ function linesOf(fp: FeaturePlacer, zone: string, look: LineLook) {
     for (let k = 1; k < 120; k++) {
       if (fp.freeZone(k, b) !== zone) continue;
       const all = fp.section(k, b);
-      const ids = [...new Set(all.filter((f) => f.line && f.look === look).map((f) => f.line!))];
+      const ids = [...new Set(all.filter((f) => f.line && f.line < 2 ** 44 && f.look === look).map((f) => f.line!))]; // (rails below kickers have their own test)
       out.push({ all, lines: ids.map((id) => all.filter((f) => f.line === id)) });
       break;
     }
@@ -221,5 +221,46 @@ describe('guardrails along the pass roads', () => {
       expect(shown.length).toBeGreaterThan(0);
       expect(shown.length).toBeLessThanOrEqual(GUARDS_IN_VIEW);
     }, 180000);
+  }
+});
+
+describe('rails below kicker landings (the line map: kicker, landing, then a rail in the same line)', () => {
+  for (const seed of SEEDS) {
+    it(`seed ${seed}: many kickers feed a trunk or fence, clear of every hit, above the snow, ridden end to end`, () => {
+      const { fp, terrain, spline } = world(seed);
+      const loc = new Float64Array(2);
+      let kickers = 0, lines = 0, whole = 0;
+      for (const b of [-1, 0, 1]) for (let k = 1; k < 14; k++) {
+        if (!fp.freeZone(k, b)) continue;
+        const all = fp.section(k, b);
+        kickers += all.filter((f) => f.runIn !== undefined && f.id >= 2 ** 43 && f.id < 2 ** 44).length;
+        const ids = [...new Set(all.filter((f) => f.line && f.id >= 2 ** 44).map((f) => f.line!))];
+        for (const id of ids) {
+          const ps = all.filter((f) => f.line === id);
+          lines++;
+          const first = ps[0]!, last = ps[ps.length - 1]!;
+          // Fed by a kicker: one ends just above it, in the same line.
+          expect(all.some((g) => g.runIn !== undefined && Math.abs(g.s + g.length + 3 - first.s) < 0.01 && Math.abs(g.lateral - first.lateral) < 3)).toBe(true);
+          expect(Math.floor(first.s / 260)).toBe(Math.floor((last.s + last.length) / 260));
+          for (const p of ps) for (const o of all) {
+            if (o.line === p.line || o.kind === 'glade' || o.runIn !== undefined && Math.abs(o.s + o.length + 3 - first.s) < 0.01) continue;
+            const inside = p.s + p.length > o.s - 3 && p.s < o.s + o.length + 3 && Math.abs(p.lateral - o.lateral) < (o.width + p.width) / 2 + 1;
+            expect(inside, `rail at ${p.s.toFixed(0)},${p.lateral.toFixed(0)} in a ${o.kind} at ${o.s.toFixed(0)},${o.lateral.toFixed(0)}`).toBe(false);
+          }
+          const rs = ps.map((p) => fp.railFor(p)!);
+          rs.forEach((r, i) => {
+            for (let j = 0; j <= 8; j++) {
+              const u = j / 8, x = r.a.x + (r.b.x - r.a.x) * u, z = r.a.z + (r.b.z - r.a.z) * u;
+              spline.project(x, z, ps[i]!.s, loc);
+              expect(r.a.y + (r.b.y - r.a.y) * u - terrain.heightLocal(loc[0]!, loc[1]!)).toBeGreaterThan(0.05);
+            }
+          });
+          const r = rideLine(fp, terrain, spline, ps, 9, rs[0]!.dir.y > -0.05);
+          if (r.done && r.bails === 0) whole++;
+        }
+      }
+      expect(lines, `${kickers} kickers, ${lines} rails below them`).toBeGreaterThanOrEqual(Math.floor(kickers * 0.2));
+      expect(whole).toBeGreaterThanOrEqual(Math.ceil(lines * 0.8));
+    }, 300000);
   }
 });

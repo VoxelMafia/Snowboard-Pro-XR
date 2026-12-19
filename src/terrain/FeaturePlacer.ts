@@ -969,6 +969,7 @@ export class FeaturePlacer implements RailProvider {
         }
         return true;
       }, (f) => laid.push(f));
+      this.railsBelowKickers(k, b, laid);
     }
     if (this.keepOut) {
       const all = list;
@@ -1000,6 +1001,47 @@ export class FeaturePlacer implements RailProvider {
       for (let dl = -reach; dl <= reach; dl += reach) if (this.heightAt(g, s - g.s, f.lateral + dl) !== 0) return true;
     }
     return false;
+  }
+
+  /**
+   * The way a film crew's line map reads: a kicker, its landing, and right below it in the same
+   * line a rail to carry the speed on (a fallen trunk lying down the fall line, or an old fence
+   * running down it), before the line goes on. Most kickers get one where the
+   * ground below its landing is free; the rail starts drifted in, 3 m past the end of the landing.
+   */
+  private railsBelowKickers(k: number, b: number, laid: Feature[]): void {
+    const s0 = k * this.sectionLength, end = s0 + this.sectionLength - 6;
+    let n = 0;
+    for (const f of laid.slice()) {
+      if (f.runIn === undefined || f.id < 2 ** 43 || f.id >= 2 ** 44) continue; // (backcountry kickers only)
+      const h = hash2(this.bandSeed(b) ^ 0x2a11, f.id % 1048576);
+      const r = (i: number): number => (hash2(h, i) >>> 8) / 16777216;
+      if (r(0) > 0.75) continue;
+      const fence = r(1) < 0.4, len = fence ? 9 : 10 + r(3) * 2;
+      const start = f.s + f.length + 3, l = f.lateral + (r(4) - 0.5) * 3;
+      // As long as the ground below allows: three or four pieces, at least two.
+      let count = fence ? 3 : 2 + Math.floor(r(2) * 3);
+      const free = (c: number): boolean => {
+        if (start + c * len > end) return false;
+        const probe = { ...f, kind: 'rail' as const, s: start, length: c * len, width: 3, lateral: l };
+        return !laid.some((g) => g !== f && (this.overlaps(probe, g, 3) || (g.line !== undefined && Math.abs(g.lateral - l) < 12 && g.s < start + c * len + 10 && start < g.s + g.length + 10)));
+      };
+      while (count >= 2 && !free(count)) count--;
+      if (count < 2) continue;
+      let at = start, lat = l, top = 0.15, line = 0;
+      for (let j = 0; j < count; j++) {
+        const sk = (r(10 + j) - 0.5) * (fence ? 1 : 1.6);
+        const id = 2 ** 44 + (k * 64 + n++) * 65536 + (b + 32768);
+        if (j === 0) line = id;
+        const topEnd = fence ? (j === count - 1 ? 0.6 : 0.9) : j === count - 1 ? 0.45 : 0.5;
+        laid.push({
+          kind: 'rail', id, s: at, lateral: lat + sk / 2, length: len, width: 1.2 + Math.abs(sk), height: 0, inRun: 0, deck: 0,
+          landing: 0, knuckleHeight: 0, count: 0, side: 1, topStart: top, topEnd, gapA: 0, gapB: 0, huge: false, natural: true,
+          skew: sk, line, piece: j, pieces: count, ...(fence ? { look: 'pasture' as const } : {}),
+        });
+        at += len; lat += sk; top = topEnd;
+      }
+    }
   }
 
   private overlaps(a: Feature, b: Feature, beside = 6): boolean {
