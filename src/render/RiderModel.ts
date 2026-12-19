@@ -109,13 +109,16 @@ export function poseFromInput(i: RiderInputState, air: boolean, out: RiderPose, 
   return out;
 }
 
-const THIGH = 0.46;
-const SHIN = 0.45;
-const UPPER_ARM = 0.3;
-const FOREARM = 0.27;
+/** Proportions: a short-legged, big-torsoed snowboarder. tools/build_rider_outfit.py builds the skinned clothes to the same factors. */
+const LEG_S = 0.88;
+const TORSO_S = 1.1;
+const THIGH = 0.46 * LEG_S;
+const SHIN = 0.45 * LEG_S;
+const UPPER_ARM = 0.3 * TORSO_S;
+const FOREARM = 0.27 * TORSO_S;
 const ANKLE_X = -0.03;
-const SHOULDER_Y = 0.44;
-const SHOULDER_Z = 0.185;
+const SHOULDER_Y = 0.44 * TORSO_S;
+const SHOULDER_Z = 0.185 * TORSO_S;
 const ANKLE_Y = 0.15;
 const FOOT_Z = 0.27;
 const TAU = Math.PI * 2;
@@ -810,7 +813,7 @@ export class RiderModel {
     this.v.copy(this.seatC).applyQuaternion(this.tweakInv);
     this.v.y += TWEAK_PIVOT;
     const hp = style.hip;
-    spring3(this.boneX, this.boneV, (hp[0] - this.v.x) * tw, (hp[1] - this.v.y) * tw, (hp[2] - this.v.z) * tw, whip, 0.75, sdt, snap);
+    spring3(this.boneX, this.boneV, (hp[0] - this.v.x) * tw, (ANKLE_Y + (hp[1] - ANKLE_Y) * LEG_S - this.v.y) * tw, (hp[2] - this.v.z) * tw, whip, 0.75, sdt, snap);
     this.tweaked = Math.abs(this.twX[0]!) + Math.abs(this.twX[1]!) + Math.abs(this.twX[2]!) + Math.abs(this.boneX[0]!) + Math.abs(this.boneX[1]!) + Math.abs(this.boneX[2]!) + Math.abs(this.unrollS) > 1e-4;
     if (this.tweaked) {
       this.v.x += this.boneX[0]!; this.v.y += this.boneX[1]!; this.v.z += this.boneX[2]!;
@@ -904,17 +907,17 @@ export class RiderModel {
     // the thighs (toward the midpoint of the knees), so it lies over them in a crouch, grab or tuck
     // instead of cutting through, and it lags and swings behind changes of lean.
     this.v.addVectors(this.knees[0]!, this.knees[1]!).multiplyScalar(0.5).sub(this.hip).normalize();
-    tp[0]!.copy(this.hip).addScaledVector(this.v, 0.39);
+    tp[0]!.copy(this.hip).addScaledVector(this.v, 0.39 * LEG_S);
     tp[0]!.addScaledVector(this.front, -0.015 - this.swayZ * 0.2).addScaledVector(this.side, this.swayX * 0.2);
     tp[0]!.y += air * 0.03;
-    tp[1]!.copy(this.hip).addScaledVector(this.v, 0.2);
+    tp[1]!.copy(this.hip).addScaledVector(this.v, 0.2 * LEG_S);
     tp[1]!.addScaledVector(this.front, -0.01 - this.swayZ * 0.08).addScaledVector(this.side, this.swayX * 0.08);
     tp[2]!.copy(this.hip).add(this.v.set(-0.01 + crouch * 0.03, 0, 0).applyQuaternion(this.pelvisQ));
-    tp[3]!.copy(this.hip).addScaledVector(this.up, 0.15).addScaledVector(this.front, -0.005);
-    tp[4]!.copy(this.hip).addScaledVector(this.up, 0.33);
-    tp[5]!.copy(this.hip).addScaledVector(this.up, 0.47).addScaledVector(this.front, -0.01);
-    tp[6]!.copy(this.hip).addScaledVector(this.up, 0.535).addScaledVector(this.front, -0.005);
-    tp[7]!.copy(this.hip).addScaledVector(this.up, 0.615).addScaledVector(this.front, 0.012);
+    tp[3]!.copy(this.hip).addScaledVector(this.up, 0.15 * TORSO_S).addScaledVector(this.front, -0.005);
+    tp[4]!.copy(this.hip).addScaledVector(this.up, 0.33 * TORSO_S);
+    tp[5]!.copy(this.hip).addScaledVector(this.up, 0.47 * TORSO_S).addScaledVector(this.front, -0.01);
+    tp[6]!.copy(this.hip).addScaledVector(this.up, 0.535 * TORSO_S).addScaledVector(this.front, -0.005);
+    tp[7]!.copy(this.hip).addScaledVector(this.up, 0.615 * TORSO_S).addScaledVector(this.front, 0.012);
     this.neck.copy(tp[7]!);
     const flutter = Math.min(1, this.speed / 18) * (0.6 + air);
     const time = this.time;

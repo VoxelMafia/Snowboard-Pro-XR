@@ -361,6 +361,26 @@ else:
     bpy.ops.pose.armature_apply(selected=False)
     bpy.ops.object.mode_set(mode='OBJECT')
 bpy.context.view_layer.update()
+
+# ---------------------------------------------------------------- proportions
+# Short legs, big torso (LEG_S and TORSO_S in src/render/RiderModel.ts): everything below the hip
+# joints is squashed toward the ground, everything above grows about the hips. Weights are kept.
+LEG_S, TORSO_S = 0.88, 1.1
+HJ = arm.data.bones['thigh_l'].head_local.z
+YC0 = arm.data.bones['pelvis'].head_local.y
+def prop(p):
+    x, y, z = p
+    if z <= HJ: return Vector((x, y, z * LEG_S))
+    k = 1 + (TORSO_S - 1) * min(1.0, (z - HJ) / 0.12)  # widths grow in over the belly: no step at the hips
+    return Vector((x * k, YC0 + (y - YC0) * k, HJ * LEG_S + (z - HJ) * TORSO_S))
+for v in cloth.data.vertices: v.co = prop(v.co)
+bpy.ops.object.select_all(action='DESELECT')
+bpy.context.view_layer.objects.active = arm; arm.select_set(True)
+bpy.ops.object.mode_set(mode='EDIT')
+for eb in arm.data.edit_bones:
+    eb.head, eb.tail = prop(eb.head), prop(eb.tail)
+bpy.ops.object.mode_set(mode='OBJECT')
+bpy.context.view_layer.update()
 am = cloth.modifiers.new('Armature', 'ARMATURE'); am.object = arm
 bpy.ops.object.select_all(action='DESELECT')
 bpy.context.view_layer.objects.active = arm
