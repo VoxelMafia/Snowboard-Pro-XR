@@ -37,8 +37,8 @@ describe('backcountry kickers', () => {
     expect(all.filter(({ f, b }) => Math.abs(f.lateral - fp.corridorCenter(f.s + f.inRun, b)) < 5).length).toBeGreaterThan(BANDS.length * LAST * 0.02);
     expect(perSection.size / sections).toBeGreaterThan(0.18); // (they gather where the hill is good)
     for (const n of perSection.values()) expect(n).toBeLessThanOrEqual(KICKERS_PER_SECTION);
-    for (const z of ['cliffs', 'japan', 'pillows', 'bowl', 'shredverse', 'ridge', 'gully', 'glades']) {
-      expect(worlds.get(z) ?? 0, z).toBeGreaterThan(0);
+    for (const z of ['japan', 'pillows', 'bowl', 'shredverse', 'ridge', 'gully', 'glades']) {
+      expect(worlds.get(z) ?? 0, z).toBeGreaterThan(0); // (not in the cliffs world: every rollover there drops off a cliff)
     }
     // Sizes follow the mountain: small ones on shelves, the big ones where it breaks away hardest.
     const hs = all.map((x) => x.f.height);
