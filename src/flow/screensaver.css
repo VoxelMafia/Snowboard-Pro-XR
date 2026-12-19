@@ -1,6 +1,5 @@
 .menu { transition: opacity .25s ease; }
 body.dreamline .menu { opacity: 0; pointer-events: none; transition: opacity 1.6s ease; }
-body.dreamline-wake .menu { pointer-events: none; }
 body.dreamline { cursor: none; }
 .dreamline-hint {
   position: fixed; left: 0; right: 0; bottom: max(22px, env(safe-area-inset-bottom)); z-index: 21; text-align: center; pointer-events: none;

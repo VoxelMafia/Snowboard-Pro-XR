@@ -130,21 +130,43 @@ export class DreamCamera {
 
 /**
  * Tell the screensaver about every key, click, mouse move, wheel and touch on the page. The one
- * that ends the dream line is swallowed: it wakes the game and does nothing else.
+ * that ends the dream line wakes the game; a press on a menu button (hidden while the line rides,
+ * so the press lands on the canvas) also presses that button, so one click on Play starts the ride.
  */
-export function watchInput(saver: Screensaver, target: Pick<Window, 'addEventListener'> = window): void {
+export function watchInput(saver: Screensaver, target: Pick<Window, 'addEventListener'> = window, buttons = '.menu button'): void {
+  let wokeX = 0, wokeY = 0, woke = false;
   const hit = (e: Event): void => {
     if (!saver.input()) return;
     e.stopPropagation();
     if (e.type === 'keydown') e.preventDefault();
+    if (e.type === 'keydown' || e.type === 'wheel') return;
+    const p = e as Partial<MouseEvent> & Partial<TouchEvent>;
+    const t = p.touches?.[0];
+    if (t) { wokeX = t.clientX; wokeY = t.clientY; woke = true; } else if (typeof p.clientX === 'number') { wokeX = p.clientX; wokeY = p.clientY ?? 0; woke = true; }
   };
   const move = (e: Event): void => {
     const m = e as MouseEvent;
     // A page that changes under a still mouse sends moves of nothing: those are not the player.
     if (m.movementX !== 0 || m.movementY !== 0) saver.input();
   };
+  // The click that follows the waking press: hand it to the menu button under the press, if any.
+  const click = (e: Event): void => {
+    if (!woke) return;
+    woke = false;
+    const list = document.querySelectorAll<HTMLElement>(buttons);
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i]!, r = b.getBoundingClientRect();
+      if (r.width > 0 && wokeX >= r.left && wokeX <= r.right && wokeY >= r.top && wokeY <= r.bottom) {
+        if (e.target === b) return; // already on the button: let it through
+        e.stopPropagation();
+        b.click();
+        return;
+      }
+    }
+  };
   for (const type of ['keydown', 'mousedown', 'pointerdown', 'touchstart', 'wheel'] as const) target.addEventListener(type, hit, { capture: true, passive: type !== 'keydown' });
   target.addEventListener('mousemove', move, { capture: true, passive: true });
+  target.addEventListener('click', click, { capture: true });
 }
 
 /** The page side of the dream line: the menu fades away, a small line says how to ride. */
@@ -165,7 +187,7 @@ export class SaverPage {
     document.body.classList.add('dreamline');
   }
 
-  /** The menu is back at once, but takes no click for a moment: the tap that woke the game must not press Play. */
+  /** The menu is back at once and takes clicks at once: the tap that woke the game may press Play. */
   hide(): void {
     document.body.classList.remove('dreamline');
     document.body.classList.add('dreamline-wake');
