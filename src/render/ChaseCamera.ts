@@ -97,11 +97,43 @@ export class ChaseCamera {
    * of the first crown between it and the rider, instead of flying through the branches.
    */
   crowns: BlockedFn | null = null;
-  private closeS = 1;
+  private readonly dodge = new THREE.Vector3();
+  private readonly chest = new THREE.Vector3();
+  private readonly probe = new THREE.Vector3();
 
   constructor(cfg: Partial<ChaseCameraConfig> = {}) {
     this.cfg = { ...DEFAULT_CHASE, ...cfg };
     this.fov = this.cfg.fov;
+  }
+
+  /** Camera spot p clear of tree crowns, and the sight line from it to the rider's chest too? */
+  private clear(p: THREE.Vector3): boolean {
+    const f = this.crowns!, c = this.chest;
+    const reach = p.distanceTo(c);
+    for (let i = TREE_SAMPLES; i >= 1; i--) {
+      const t = i / TREE_SAMPLES;
+      if (t * reach < 0.9 && i < TREE_SAMPLES) break; // (the rider's own skirt of branches, right at them)
+      if (f(c.x + (p.x - c.x) * t, c.y + (p.y - c.y) * t, c.z + (p.z - c.z) * t)) return false;
+    }
+    return true;
+  }
+
+  /** The first clear camera spot: as wanted, then nearer the rider, then higher. Written to probe. */
+  private pick(): THREE.Vector3 {
+    const q = this.probe, c = this.chest;
+    if (this.clear(q.copy(this.pos))) return q;
+    for (let k = 1; k <= 4; k++) {
+      const t = 1 - k * 0.18;
+      q.copy(this.pos).sub(c).multiplyScalar(t).add(c);
+      if (q.distanceTo(c) >= 1.6 && this.clear(q)) return q;
+    }
+    for (let up = 1.5; up <= 9; up += 1.5) {
+      // Up and a little in, so the rider stays in frame looking down past the branches.
+      q.copy(this.pos).sub(c).multiplyScalar(0.8).add(c);
+      q.y += up;
+      if (this.clear(q)) return q;
+    }
+    return q; // high over the crowns: the best there is
   }
 
   /** Snap on next update (run start, teleport, view switch). */
@@ -246,23 +278,23 @@ export class ChaseCamera {
     }
     this.pos.addVectors(this.anchor, this.rel);
     this.look.addVectors(this.anchor, this.lookRel);
-    // Trees: come in along the line to the rider's chest until no crown is in the way. In
-    // at once (a branch in the lens is never right), out again slowly once the trees are passed.
+    // Trees: the camera must never be inside a tree, nor look at the rider through one. It tries,
+    // in order, where it is, closer in along the sight line, and higher up looking down over the
+    // crowns, and takes the first spot that is clear. It jumps there at once (branches in the lens
+    // are never right) and eases back once the trees are passed.
     if (this.crowns) {
       const cy = rider.y + 1.1;
-      let close = 1;
-      // (Not right around the rider: riding under a skirt of branches, coming in would not help.)
-      const reach = this.pos.distanceTo(this.tmp.set(rider.x, cy, rider.z));
-      for (let i = TREE_SAMPLES; i >= 1; i--) {
-        const t = i / TREE_SAMPLES;
-        if (t * reach < 1.6) break;
-        if (this.crowns(rider.x + (this.pos.x - rider.x) * t, cy + (this.pos.y - cy) * t, rider.z + (this.pos.z - rider.z) * t)) close = (i - 1) / TREE_SAMPLES;
+      this.chest.set(rider.x, cy, rider.z);
+      if (!this.clear(this.tmp.copy(this.pos).add(this.dodge))) {
+        this.dodge.copy(this.pick()).sub(this.pos);
+      } else {
+        this.want.copy(this.pick()).sub(this.pos);
+        this.dodge.lerp(this.want, ease(1.2));
+        // (easing back must not walk into a tree on the way)
+        if (!this.clear(this.tmp.copy(this.pos).add(this.dodge))) this.dodge.copy(this.want);
       }
-      const near = 1.3 / Math.max(1.3, reach);
-      close = Math.max(near, close);
-      this.closeS = close < this.closeS ? close : this.closeS + (close - this.closeS) * ease(1.2);
-      if (this.closeS < 0.999) this.pos.sub(this.tmp).multiplyScalar(this.closeS).add(this.tmp);
-    } else this.closeS = 1;
+      this.pos.add(this.dodge);
+    } else this.dodge.set(0, 0, 0);
     // Hard floor: never inside the snow even while catching up.
     this.pos.y = Math.max(this.pos.y, ground(this.pos.x, this.pos.z) + c.clearance * 0.6);
 

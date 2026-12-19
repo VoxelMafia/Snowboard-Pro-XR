@@ -38,4 +38,20 @@ describe('chase camera and trees', () => {
     expect(r.inside).toBe(0);
     expect(r.minDist).toBeGreaterThan(1.2); // never into the rider's back
   });
+
+  it('riding close past trees, even brushing them, the camera is never inside one', () => {
+    for (const side of [0.6, 1.5, 2.5, 3.5]) {
+      const chase = new ChaseCamera();
+      const cam = new THREE.PerspectiveCamera();
+      const trees = [crown(side, 0), crown(-side, -9), crown(side * 0.5, -18)];
+      const any = (x: number, y: number, z: number) => trees.some((t) => t(x, y, z));
+      chase.crowns = any;
+      const rider = new THREE.Vector3(0, 0, 25), travel = new THREE.Vector3(0, 0, -1);
+      for (let f = 0; f < 300; f++) {
+        rider.z -= 10 / 60;
+        chase.update(1 / 60, cam, rider, travel, 10, () => 0);
+        if (f > 20) expect(any(cam.position.x, cam.position.y, cam.position.z), `side ${side}, frame ${f}`).toBe(false);
+      }
+    }
+  });
 });
