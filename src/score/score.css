@@ -1,3 +1,5 @@
+@font-face { font-family: 'Anton'; src: url('./fonts/anton-latin.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+
 /* Points, trick names and the leaderboard while riding: small glowing white type, no panels. The
    faint blue under-glow is what keeps white readable against snow and sky. */
 .score-hud, .score-trick {
@@ -9,15 +11,22 @@
 /* A phone's menu keys sit in that corner. */
 body:has(.touchpad) .score-hud { top: calc(60px + env(safe-area-inset-top)); }
 .score-hud [hidden] { display: none; }
-.score-hud .pts { font-size: 26px; font-weight: 700; line-height: 1.1; }
-.score-hud .sub { min-height: 18px; opacity: .92; }
+.score-hud .pts, .score-hud .sub, .score-trick {
+  font-family: Anton, Impact, system-ui, sans-serif; font-weight: 400; letter-spacing: .04em;
+  -webkit-text-stroke: .13em #0b1a2e; paint-order: stroke fill;
+  text-shadow: 0 .09em .12em rgba(0, 0, 0, .7), 0 0 6px rgba(255, 255, 255, .85), 0 0 16px rgba(70, 140, 215, .8), 0 0 30px rgba(70, 140, 215, .4);
+}
+.score-hud .pts { font-size: 36px; line-height: 1.1; }
+.score-hud .sub { min-height: 22px; font-size: 19px; opacity: .95; -webkit-text-stroke-width: .16em; }
 .score-hud .list { margin-top: 6px; font-size: 13px; }
 .score-hud .row { display: grid; grid-template-columns: 1.4em minmax(0, 9.5em) 4.6em; gap: 0 .5em; opacity: .72; }
 .score-hud .row.me { opacity: 1; font-weight: 700; }
 .score-hud .row span:nth-child(2) { text-align: left; overflow: hidden; white-space: nowrap; }
-.score-trick { left: 50%; top: 13%; transform: translateX(-50%); font-size: 17px; white-space: nowrap; opacity: 0; transition: opacity .6s ease; }
+.score-trick { left: 50%; top: 11%; transform: translateX(-50%); font-size: clamp(30px, 4.6vw, 52px); line-height: 1.1; white-space: nowrap; text-transform: uppercase; opacity: 0; transition: opacity .6s ease; }
 .score-trick.on { opacity: 1; transition: opacity .12s ease; }
-.score-trick .plus { margin-left: .7em; font-weight: 700; }
+.score-trick.pop.on { animation: score-pop .28s cubic-bezier(.2, 1.6, .4, 1) both; }
+.score-trick .plus { margin-left: .5em; font-size: .72em; color: #ffe9a8; }
+@keyframes score-pop { from { transform: translateX(-50%) scale(1.25); } to { transform: translateX(-50%) scale(1); } }
 
 /* The full board in the menu and on the result card. */
 .scores { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }

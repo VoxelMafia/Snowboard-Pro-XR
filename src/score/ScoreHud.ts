@@ -6,8 +6,10 @@ import { LIST, type Competition } from './Competition';
 const SHOW = 2, FADE = 0.6;
 /** Where the headset's two quads float, metres from the eyes (camera space): the points up and to the right, the trick name up in the middle. */
 const DEPTH = 1.7;
-const BOARD_W = 640, BOARD_H = 352, TRICK_W = 1024, TRICK_H = 112;
-const FONT = 'system-ui, sans-serif';
+const BOARD_W = 640, BOARD_H = 352, TRICK_W = 1536, TRICK_H = 224;
+/** Anton (SIL OFL, bundled in ./fonts): heavy condensed sports type for points and trick names. */
+const FONT = 'Anton, Impact, system-ui, sans-serif';
+const LIST_FONT = 'system-ui, sans-serif';
 
 function el(tag: string, className: string, parent: HTMLElement): HTMLElement {
   const e = document.createElement(tag);
@@ -66,6 +68,8 @@ export class ScoreHud {
     this.trickName = el('span', '', this.trick);
     this.trickPlus = el('span', 'plus', this.trick);
     this.seq = this.pageSeq = this.quadSeq = c.trickSeq;
+    // The headset's canvases are drawn once per change: draw them again when the display font arrives.
+    void document.fonts.load(`64px ${FONT}`).then(() => { this.quadVersion = -1; this.quadSeq = -1; });
 
     const quad = (w: number, h: number, width: number): { g: CanvasRenderingContext2D; tex: THREE.CanvasTexture; mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial } => {
       const canvas = document.createElement('canvas');
@@ -79,7 +83,7 @@ export class ScoreHud {
       this.group.add(mesh);
       return { g: canvas.getContext('2d')!, tex, mesh, mat };
     };
-    const board = quad(BOARD_W, BOARD_H, 0.64), trick = quad(TRICK_W, TRICK_H, 0.9);
+    const board = quad(BOARD_W, BOARD_H, 0.64), trick = quad(TRICK_W, TRICK_H, 1.15);
     // About 18 degrees right and 10 up; and 13 degrees above the line of sight, clear of the slope ahead.
     board.mesh.position.set(0.56, 0.3, -DEPTH);
     trick.mesh.position.set(0, 0.4, -DEPTH);
@@ -105,6 +109,10 @@ export class ScoreHud {
         this.pageSeq = this.seq;
         this.trickName.textContent = c.trickText;
         this.trickPlus.textContent = c.trickPoints;
+        // Restart the pop: drop the class, force a style flush, put it back.
+        this.trick.classList.remove('pop');
+        void this.trick.offsetWidth;
+        this.trick.classList.add('pop');
       }
       const lit = age < SHOW;
       if (lit !== this.lit) { this.lit = lit; this.trick.classList.toggle('on', lit); }
@@ -131,11 +139,21 @@ export class ScoreHud {
     }
   }
 
-  /** White type with a soft white glow, over a faint blue one that keeps it readable against snow. */
-  private glow(g: CanvasRenderingContext2D, text: string, x: number, y: number): void {
+  /** White type: drop shadow and blue under-glow, a thick dark outline, then the white face with its own glow. */
+  private glow(g: CanvasRenderingContext2D, text: string, x: number, y: number, line = 0): void {
     g.shadowColor = 'rgba(30, 95, 180, 0.9)';
     g.shadowBlur = 18;
     g.fillText(text, x, y);
+    if (line > 0) {
+      g.lineJoin = 'round';
+      g.lineWidth = line;
+      g.strokeStyle = '#0b1a2e';
+      g.shadowColor = 'rgba(0, 0, 0, 0.75)';
+      g.shadowBlur = line;
+      g.shadowOffsetY = line * 0.6;
+      g.strokeText(text, x, y);
+      g.shadowOffsetY = 0;
+    }
     g.shadowColor = 'rgba(255, 255, 255, 0.9)';
     g.shadowBlur = 7;
     g.fillText(text, x, y);
@@ -147,14 +165,14 @@ export class ScoreHud {
     g.fillStyle = '#fff';
     g.globalAlpha = 1;
     g.textAlign = 'right';
-    g.font = `700 58px ${FONT}`;
-    this.glow(g, c.pointsText, right, 66);
-    g.font = `600 30px ${FONT}`;
-    this.glow(g, c.comboText || c.bestText, right, 108);
+    g.font = `400 66px ${FONT}`;
+    this.glow(g, c.pointsText, right, 72, 9);
+    g.font = `400 36px ${FONT}`;
+    this.glow(g, c.comboText || c.bestText, right, 116, 6);
     for (let i = 0; i < c.listCount; i++) {
       const y = 160 + i * 40, me = i === c.listMine;
       g.globalAlpha = me ? 1 : 0.75;
-      g.font = `${me ? 700 : 600} 30px ${FONT}`;
+      g.font = `${me ? 700 : 600} 30px ${LIST_FONT}`;
       g.textAlign = 'right';
       this.glow(g, c.listPoints[i]!, right, y);
       this.glow(g, c.listRank[i]!, 196, y);
@@ -167,13 +185,23 @@ export class ScoreHud {
   private paintTrick(): void {
     const c = this.c, g = this.trickG;
     g.clearRect(0, 0, TRICK_W, TRICK_H);
+    g.textAlign = 'left';
+    const name = c.trickText.toUpperCase(), plus = c.trickPoints, gap = plus ? 40 : 0;
+    let px = 140;
+    g.font = `400 ${px}px ${FONT}`;
+    let nameW = g.measureText(name).width, plusW = 0;
+    if (plus) { g.font = `400 ${px * 0.72}px ${FONT}`; plusW = g.measureText(plus).width; }
+    const wide = nameW + gap + plusW;
+    if (wide > TRICK_W - 80) { const k = (TRICK_W - 80) / wide; px = Math.floor(px * k); nameW *= k; plusW *= k; }
+    const x = (TRICK_W - (nameW + gap * (px / 140) + plusW)) / 2, line = Math.max(8, px * 0.13);
+    g.font = `400 ${px}px ${FONT}`;
     g.fillStyle = '#fff';
-    g.textAlign = 'center';
-    const text = c.trickPoints ? `${c.trickText}   ${c.trickPoints}` : c.trickText;
-    g.font = `600 50px ${FONT}`;
-    const wide = g.measureText(text).width;
-    if (wide > TRICK_W - 60) g.font = `600 ${Math.floor((50 * (TRICK_W - 60)) / wide)}px ${FONT}`;
-    this.glow(g, text, TRICK_W / 2, 72);
+    this.glow(g, name, x, 168, line);
+    if (plus) {
+      g.font = `400 ${px * 0.72}px ${FONT}`;
+      g.fillStyle = '#ffe9a8';
+      this.glow(g, plus, x + nameW + gap * (px / 140), 168, line * 0.8);
+    }
     this.trickTex.needsUpdate = true;
   }
 }
