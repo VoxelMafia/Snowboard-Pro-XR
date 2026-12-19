@@ -487,6 +487,10 @@ export class SnowboardPhysics {
   wobble = 0;
   /** 0..1 how far the board has sunk into deep snow (0 on firm snow / planing on top). */
   sink = 0;
+  /** The flip as it met the snow (angle, rate), for a fall that starts from it. */
+  private landFlip = 0;
+  private landFlipRate = 0;
+  private landFlipAt = -1;
   /** Deep snow: 0..1 how hard the board is being slashed across its line (for the spray), and 0..1 how far it is up and planing. */
   slash = 0;
   float = 0;
@@ -1551,6 +1555,9 @@ export class SnowboardPhysics {
     // (short of a backflip = on the tail). In the travel frame: + = on the leading end.
     const weight = (this.body.fore / this.body.cfg.foreRange) * 0.6 * (s.forward.dot(s.velocity) < 0 ? -1 : 1) - Math.sin(flipLeft) * 1.3 * (this.takeoffForward.dot(s.velocity) < 0 ? -1 : 1);
     e.weight = weight;
+    this.landFlip = s.flipAngle;
+    this.landFlipRate = this.flipSpeed;
+    this.landFlipAt = s.time;
     s.flipAngle = 0;
     s.grabKind = '';
     e.x = s.position.x;
@@ -1975,7 +1982,13 @@ export class SnowboardPhysics {
     th.height = this.body.height;
     this.tmp2.copy(s.forward);
     this.projectOnPlane(this.tmp2, this.gs.normal).normalize();
-    this.ragdoll.start(s.position, this.tmp2, this.gs.normal, s.velocity, th);
+    // Caught part way round a flip (on the snow or in a tree): the fall starts from there, still turning.
+    const landing = s.time === this.landFlipAt;
+    const flip = s.flipAngle !== 0 ? s.flipAngle : landing ? this.landFlip : 0;
+    this.tmp.crossVectors(this.takeoffForward, this.up);
+    const turned = Math.abs(flip) > 0.05 && this.tmp.lengthSq() > 1e-6;
+    if (turned) this.tmp.normalize();
+    this.ragdoll.start(s.position, this.tmp2, this.gs.normal, s.velocity, th, turned ? this.tmp : null, flip - Math.round(flip / (2 * Math.PI)) * 2 * Math.PI, s.flipAngle !== 0 ? this.flipSpeed : landing ? this.landFlipRate : 0);
     s.crashed = true;
     s.crashReason = reason;
     s.rail = null;

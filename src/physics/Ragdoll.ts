@@ -128,7 +128,14 @@ export class Ragdoll {
    * Begin a fall. pos: board contact point; forward / normal: board nose and base normal (unit,
    * perpendicular); vel: the rider's velocity.
    */
-  start(pos: Vector3, forward: Vector3, normal: Vector3, vel: Vector3, th: RagdollThrow): void {
+  /**
+   * flipAxis, flipAngle, flipRate: a rider caught part way round a flip starts the fall as they were,
+   * turned that far about that line (through a point 0.9 m above the board, as the flip is drawn) and
+   * still turning, instead of being stood upright on the snow first.
+   */
+  start(pos: Vector3, forward: Vector3, normal: Vector3, vel: Vector3, th: RagdollThrow, flipAxis: Vector3 | null = null, flipAngle = 0, flipRate = 0): void {
+    const fa = flipAxis !== null && (Math.abs(flipAngle) > 0.05 || Math.abs(flipRate) > 0.5) ? flipAxis : null;
+    const fc = Math.cos(flipAngle), fs = Math.sin(flipAngle);
     const x = this.ax.crossVectors(forward, normal).normalize();
     const y = normal, z = this.az.copy(forward).negate();
     const lean = Math.max(-1, Math.min(1, th.lean));
@@ -145,7 +152,17 @@ export class Ragdoll {
         const tx = lx * cs + ly * sn; ly = -lx * sn + ly * cs; lx = tx;
       }
       const k = i * 3;
-      const rx = x.x * lx + y.x * ly + z.x * lz, ry = x.y * lx + y.y * ly + z.y * lz, rz = x.z * lx + y.z * ly + z.z * lz;
+      let rx = x.x * lx + y.x * ly + z.x * lz, ry = x.y * lx + y.y * ly + z.y * lz, rz = x.z * lx + y.z * ly + z.z * lz;
+      let wx = 0, wy = 0, wz = 0;
+      if (fa !== null) {
+        // Turned about the flip's line through the pivot (Rodrigues), and carried on round it.
+        const qx = rx - y.x * 0.9, qy = ry - y.y * 0.9, qz = rz - y.z * 0.9;
+        const dot = (fa.x * qx + fa.y * qy + fa.z * qz) * (1 - fc);
+        const cx = fa.y * qz - fa.z * qy, cy = fa.z * qx - fa.x * qz, cz = fa.x * qy - fa.y * qx;
+        const tx = qx * fc + cx * fs + fa.x * dot, ty = qy * fc + cy * fs + fa.y * dot, tz = qz * fc + cz * fs + fa.z * dot;
+        wx = flipRate * (fa.y * tz - fa.z * ty); wy = flipRate * (fa.z * tx - fa.x * tz); wz = flipRate * (fa.x * ty - fa.y * tx);
+        rx = tx + y.x * 0.9; ry = ty + y.y * 0.9; rz = tz + y.z * 0.9;
+      }
       this.p[k] = pos.x + rx; this.p[k + 1] = pos.y + ry; this.p[k + 2] = pos.z + rz;
       // Carried rotation: v = w x r about the slope normal.
       let vx = vel.x + th.spin * (y.y * rz - y.z * ry);
@@ -158,7 +175,7 @@ export class Ragdoll {
       } else if (i >= SH_F) {
         vx += x.x * th.push; vy += x.y * th.push; vz += x.z * th.push;
       }
-      this.v[k] = vx; this.v[k + 1] = vy; this.v[k + 2] = vz;
+      this.v[k] = vx + wx; this.v[k + 1] = vy + wy; this.v[k + 2] = vz + wz;
       this.gx[i] = Infinity;
     }
     // Hands go out toward the fall for the first moment, then the arms go loose.

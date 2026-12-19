@@ -524,6 +524,7 @@ const flow = new RunFlow({
     const toBeat = bestRun.begin(`${seed}.${Math.round(at.s)}.${Math.round(at.l)}`);
     living?.begin(`${seed}.${Math.round(at.s)}.${Math.round(at.l)}`);
     bestTrack.show(toBeat[0] ?? null);
+    trailMap.clear(); // fresh snow: no track of the last run lies ahead of anyone
     ghosts.show(toBeat, at.s, at.l);
     // In a room every rider has a start spot of their own, side by side across the hill.
     placedSpot = room.spot;
@@ -633,7 +634,7 @@ padPlay.gain = Number(params.get('rumble') ?? settings.now.rumble);
 let boardOpen = 0;
 let wasHolding = false;
 const holdDown = new THREE.Vector3(0, 0, -1);
-const rideNormal = new THREE.Vector3(0, 1, 0);
+const rideNormal = new THREE.Vector3(0, 1, 0), airUp = new THREE.Vector3(0, 1, 0);
 const toeAxis = new THREE.Vector3();
 const boardOpenQ = new THREE.Quaternion();
 /** Headset drone view: metres behind the rider in a fall and while riding, and above the rider's head. */
@@ -760,7 +761,9 @@ function renderFrame(alpha: number): void {
     rideSample.edge = s.edgeAngle;
     if (!runJumped) bestRun.record(rideSample);
   }
-  bestTrack.update(riderS);
+  // The best line lies behind the ghost that rides it, not ahead of it.
+  const bestGhost = room.count === 0 ? ghosts.at(0) : NaN;
+  bestTrack.update(riderS, bestGhost === bestGhost ? bestGhost - 1 : Infinity);
   // Well behind what anything still asks about (an avalanche's crown, zones just ridden through): a
   // chunk dropped too early is generated again on every frame that samples it.
   terrain.evictBefore(riderS - 640, riderL, 2400);
@@ -842,11 +845,23 @@ function renderFrame(alpha: number): void {
   // snapping to every ripple. It lies on the same eased slope the physics rides; in the air it only
   // turns over to meet the landing, spread over the time that is left, not to every shape passing far below.
   const riding = s.grounded && !s.rail && !s.holding;
-  rideNormal.lerp(riding ? physics.rideNormal : gs.normal, Math.min(1, dt * (s.holding ? 60 : riding || s.rail ? 28 : Math.min(8, Math.max(0.7, 1.5 / Math.max(0.05, physics.timeToLand)))))).normalize();
+  const flying = !s.grounded && !s.rail && !s.crashed;
+  if (flying) {
+    // A rider in the air stands up against gravity, not against the hill passing below: off a steep
+    // face a spin turned about the slope's own normal looked tipped half over, like a cork nobody
+    // threw. The body's axis comes upright over the first moments of the flight and leans back onto
+    // the landing only as the snow comes up.
+    const ttl = physics.timeToLand, k = Math.max(0, Math.min(1, 1 - (ttl - 0.12) / 0.45)), meet = 0.25 + 0.75 * k * k * (3 - 2 * k);
+    airUp.set(gs.normal.x * meet, 1 - meet + gs.normal.y * meet, gs.normal.z * meet).normalize();
+    rideNormal.lerp(airUp, Math.min(1, dt * Math.min(9, Math.max(3, 1.6 / Math.max(0.05, ttl))))).normalize();
+  } else rideNormal.lerp(riding ? physics.rideNormal : gs.normal, Math.min(1, dt * (s.holding ? 60 : riding || s.rail ? 28 : Math.min(8, Math.max(0.7, 1.5 / Math.max(0.05, physics.timeToLand)))))).normalize();
   drawnForward.lerpVectors(prevForward, s.forward, alpha).normalize();
   // A board that came down turned skids onto its line over a few tenths (drawn only, see physics.skew).
   if (prevSkew !== 0 || physics.skew !== 0) drawnForward.applyAxisAngle(rideNormal, prevSkew + (physics.skew - prevSkew) * alpha);
-  attitude.update(dt, !s.grounded && !s.rail && !s.crashed, drawnForward, rideNormal, physics.takeoffForward, prevFlip + (s.flipAngle - prevFlip) * alpha, physics.spinRate, physics.timeToLand);
+  // (The flip count starts again from nothing on the snow: between the last step in the air and the
+  // first on the ground that is no turn at all, not a whole flip run backwards in one frame.)
+  const flipStep = s.flipAngle - prevFlip;
+  attitude.update(dt, flying, drawnForward, rideNormal, physics.takeoffForward, prevFlip + (flipStep - Math.round(flipStep / (2 * Math.PI)) * 2 * Math.PI) * alpha, physics.spinRate, physics.timeToLand);
   // How far the slope itself tips the rider toward the toes: on a steep face the drawn lean eases off.
   toeAxis.crossVectors(attitude.forward, rideNormal);
   const drawnEdge = easeLean((prevEdge + (s.edgeAngle - prevEdge) * alpha) * attitude.edge, -Math.atan2(toeAxis.y, Math.max(0.2, rideNormal.y)));
