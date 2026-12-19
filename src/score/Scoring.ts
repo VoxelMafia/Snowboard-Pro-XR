@@ -21,6 +21,8 @@ export const POINTS = {
   sweetSpot: 1.5, stash: 2,
   /** Rails, boxes and logs: getting on, each metre slid, each quarter turn spun on, each change of slide, and lying across (anything but a 50-50). */
   railOn: 50, railMetre: 25, railSpinQuarter: 100, railChange: 100, railAcross: 75,
+  /** A line of pieces ridden whole, first piece to the far end of the last, without touching snow; going from one line onto another without touching snow. */
+  railLine: 500, railTransfer: 400,
   /** A butter: this for the press, this for each second held (up to butterMax s). Shorter than butterMin s is no butter. */
   butter: 60, butterPerSecond: 150, butterMax: 2, butterMin: 0.4,
   /** An edge catch pulled back: edgeSave + edgeSaveClose x how close it was (0..1). */
@@ -48,6 +50,11 @@ export function flipPoints(flips: number): number {
 export function grabPoints(held: number, tweak: number): number {
   if (held <= 0) return 0;
   return (POINTS.grab + POINTS.grabPerSecond * Math.min(POINTS.grabHoldMax, held)) * (1 + Math.max(0, Math.min(1, tweak)));
+}
+
+/** What riding lines is worth on top of the sliding itself: `whole` lines ridden end to end, `transfers` from one line to another without touching snow. */
+export function linePoints(whole: number, transfers: number): number {
+  return POINTS.railLine * whole + POINTS.railTransfer * transfers;
 }
 
 export function butterPoints(held: number): number {

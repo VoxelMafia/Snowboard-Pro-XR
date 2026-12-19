@@ -245,6 +245,32 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
     return f;
   };
   /**
+   * A deadfall line: three to six storm-felled trunks lying end to end down the fall line from
+   * (u, l), 30 to 80 m in all, ridden as one line. The first lies drifted in, to ride straight
+   * onto. Where trunks meet, the line bends a little or kinks up over a boulder; twice at most
+   * the next trunk lies a short hop further on. `i` picks this line's own random numbers.
+   */
+  const deadfall = (u: number, l: number, i: number): void => {
+    const count = 3 + Math.floor(rnd(40 + i) * 4);
+    let at = u, lat = l, top = 0.12, line = 0, propped = false;
+    for (let j = 0; j < count; j++) {
+      const len = 10 + rnd(48 + i * 8 + j) * 2.5;
+      // What follows this trunk: the end, a kink, a gap or a bend (every line has one kink and one gap).
+      const joint = j === count - 1 ? 'end' : count === 3 ? (j === 0 ? 'kink' : 'gap') : j === 1 ? 'kink' : j % 2 === 0 && j > 0 ? 'gap' : 'bend';
+      const skew = j === 0 ? 0 : (rnd(56 + i * 8 + j) - 0.5) * 2.4;
+      const f = mk('rail', at, lat + skew / 2);
+      if (j === 0) line = f.id;
+      f.length = len; f.width = 1.2 + Math.abs(skew); f.skew = skew;
+      f.topStart = top; f.topEnd = joint === 'kink' ? 1.35 : joint === 'gap' ? 0.55 : joint === 'end' ? 0.45 : 0.5;
+      f.line = line; f.piece = j; f.pieces = count;
+      if (propped) f.prop = 0.85;
+      propped = joint === 'kink';
+      at += len; lat += skew; top = f.topEnd;
+      // Over a gap the next trunk starts low, so the board drops onto it.
+      if (joint === 'gap') { at += 1.4 + rnd(64 + i * 8 + j) * 0.6; top = 0.15; }
+    }
+  };
+  /**
    * Open water to skim: a flat sheet `len` long and `width` wide, the ground levelled under it
    * with banks easing in above (bank metres) and out below.
    */
@@ -382,6 +408,8 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
         else cliff(180 + o, l, 1.6, 10);
         log(40 + o, l + 11, 9, 0.55, 0.45); // fallen trunks between the lines
         log(150 + o, l + 11, 11, 0.5, 0.8);
+        // Two deadfall lines on the floor of the wood, beside the outer left and inner right lines' hits (never in a landing).
+        if (line % 2 === 0) deadfall(30 + rnd(30 + line) * 20, l - 14, line);
       }
       break;
     }
@@ -457,6 +485,9 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
         pillows(176 + o, l, 8, 1.5, 14);
         log(60, l + 11, 10, 0.55, 0.5);
         log(200, l + 11, 9, 0.5, 0.7);
+        // A deadfall line through each wood: high in the left one, below the stash clearing in the right one.
+        if (line === 0) deadfall(30 + rnd(30) * 20, l - 14, 0);
+        if (line === 3) deadfall(162 + rnd(33) * 6, l - 14, 3);
       }
       pond(100, bc, 26, 50, 14); // a tarn in the clearing between the two woods
       break;

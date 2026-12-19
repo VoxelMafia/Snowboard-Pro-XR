@@ -13,7 +13,20 @@ export interface Rail {
   friction: number;
   /** Horizontal snap-lock radius, metres. */
   capture: number;
+  /**
+   * A line: straight pieces laid end to end (bends, kinks, small gaps to hop). `line` is the line's
+   * id (0 = a piece on its own), `piece` this one's place in it and `pieces` how many there are.
+   */
+  line: number;
+  piece: number;
+  pieces: number;
+  /** The piece that carries straight on where this one ends (its `a` meets this `b`), and the one before. Null at a gap or at the line's end. */
+  next: Rail | null;
+  prev: Rail | null;
 }
+
+/** On a line the balance is easier than on one piece: the pendulum tips this much slower, and the rider may lean this much further before falling. */
+export const LINE_STIFFNESS = 0.6, LINE_FALL = 1.3;
 
 export interface RailProvider {
   /** Rails near world (x, z). The returned array may be reused between calls; do not hold it. */
@@ -33,7 +46,27 @@ export function makeRail(id: number, kind: 'rail' | 'box', a: Vector3, b: Vector
     length,
     friction: kind === 'box' ? 0.07 : 0.045,
     capture: kind === 'box' ? 0.4 : 0.28,
+    line: 0, piece: 0, pieces: 1, next: null, prev: null,
   };
+}
+
+/** Ends closer than this (m) carry straight on; further apart is a gap to hop. */
+export const JOIN_GAP = 0.35;
+
+/**
+ * Make one line of the pieces, given in riding order: each knows its place, and where one ends
+ * on the start of the next the board is handed over without leaving the grind.
+ */
+export function linkRails(line: number, pieces: readonly Rail[]): void {
+  for (let i = 0; i < pieces.length; i++) {
+    const r = pieces[i]!;
+    r.line = line; r.piece = i; r.pieces = pieces.length;
+    r.prev = r.next = null;
+  }
+  for (let i = 1; i < pieces.length; i++) {
+    const p = pieces[i - 1]!, r = pieces[i]!;
+    if (p.b.distanceTo(r.a) < JOIN_GAP) { p.next = r; r.prev = p; }
+  }
 }
 
 /** Static list provider (tests, small scenes). */

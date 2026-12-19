@@ -1,7 +1,7 @@
 import type { BailReason, EventBus, GameEvents, LandingEvent } from '../core/EventBus';
 import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
-import { COMBO, Combo, POINTS, butterPoints, trickPoints, type TrickFacts } from '../score/Scoring';
+import { COMBO, Combo, POINTS, butterPoints, linePoints, trickPoints, type TrickFacts } from '../score/Scoring';
 
 export interface Callout {
   /** e.g. "BS 360 Indy", "50-50 box", "Big air". */
@@ -66,6 +66,15 @@ export class TrickTracker {
   /** Turn made getting on, rad, and whether the board left the rail lying across it. */
   private railOn = 0;
   private railAcross = false;
+  /**
+   * Lines of pieces since the last landing: the line being ridden (0 = none), the piece last left,
+   * whether it has been ridden from its first piece without a miss, and what that has earned so far.
+   */
+  private line = 0;
+  private linePiece = -1;
+  private lineClean = false;
+  private linesWhole = 0;
+  private lineTransfers = 0;
 
   constructor(
     bus: EventBus<GameEvents>,
@@ -81,7 +90,17 @@ export class TrickTracker {
       // Square onto a slide is the trick itself; three quarters and more (or a half onto a 50-50) is a spin on.
       const turn = e.spinOn ?? 0, quarters = Math.round(Math.abs(turn) / (Math.PI / 2));
       const spun = quarters >= (e.style === 'boardslide' ? 3 : 2);
-      this.railParts.push(spun ? `${turn * TrickTracker.stance > 0 ? 'FS' : 'BS'} ${quarters * 90} on ${name}` : name);
+      const line = e.line ?? 0, piece = e.piece ?? 0;
+      // The next piece of the same line (after a hop over a gap) carries the same trick on: it is not named again.
+      const carriesOn = line !== 0 && line === this.line && !spun && this.railParts.length > 0 && this.railParts[this.railParts.length - 1] === name;
+      if (!carriesOn) this.railParts.push(spun ? `${turn * TrickTracker.stance > 0 ? 'FS' : 'BS'} ${quarters * 90} on ${name}` : name);
+      if (line !== this.line) {
+        // Onto another line with no snow touched since the last one: a transfer.
+        if (line !== 0 && this.line !== 0) this.lineTransfers++;
+        this.line = line;
+        this.lineClean = piece === 0;
+      } else if (line !== 0 && piece !== this.linePiece + 1) this.lineClean = false; // a piece was missed
+      this.linePiece = piece;
       this.railKind = e.kind;
       this.railOn = turn;
       this.railPoints += POINTS.railOn + (spun ? quarters * POINTS.railSpinQuarter : 0) + (name === '50-50' ? 0 : POINTS.railAcross);
@@ -96,6 +115,12 @@ export class TrickTracker {
       this.onRail = false;
       this.inAir = true; // until the landing that follows
       this.railPoints += Math.round(e.distance * POINTS.railMetre);
+      if (e.line && e.line === this.line) {
+        this.linePiece = e.piece ?? 0;
+        // Off the far end of the last piece, every piece ridden: the whole line.
+        if (this.lineClean && e.end && this.linePiece === (e.pieces ?? 1) - 1) this.linesWhole++;
+        if (!e.end) this.lineClean = false; // hopped off early: the rest of this piece was not ridden
+      }
     });
     bus.on('edgeSave', (e) => {
       // Pulling a wobble back from the brink is worth a little, and keeps a chain alive.
@@ -121,6 +146,10 @@ export class TrickTracker {
     this.railParts.length = 0;
     this.railPoints = 0;
     this.railAcross = false;
+    this.line = 0;
+    this.linePiece = -1;
+    this.lineClean = false;
+    this.linesWhole = this.lineTransfers = 0;
   }
 
   /**
@@ -214,7 +243,9 @@ export class TrickTracker {
     f.rail = 0;
     if (this.railParts.length) {
       parts.push(`${this.railParts.join(' to ')} ${this.railKind}`);
-      f.rail = this.railPoints;
+      if (this.linesWhole > 0) parts.push(this.lineTransfers > 0 ? 'full line transfer' : 'full line');
+      else if (this.lineTransfers > 0) parts.push('line transfer');
+      f.rail = this.railPoints + linePoints(this.linesWhole, this.lineTransfers);
       // Off a slide the board has a quarter turn to make up: 270 and 450 out. Against the way it came on: a pretzel.
       if (this.railAcross && Math.abs(flip) < Math.PI) {
         const quarters = Math.round((Math.abs(e.rotation) / (Math.PI / 2) - 1) / 2) * 2 + 1;

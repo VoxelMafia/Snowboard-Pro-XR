@@ -15,3 +15,18 @@
 - Jumps big enough for a double cork: 102 -> 270 of 291; triple cork 1440: 50 -> 156
 - Logs: straight line, no steering: at most 10 -> 28 to 38 of 78; a player who steers at them: 53 to 72 of 78
 - Physics step cost unchanged (about 43 us)
+
+## Rail lines v2, round 1 (2026-12-19)
+
+- [x] `Rail` knows its line and neighbours (`linkRails`); `stepRail` hands the board over at bends and kinks
+- [x] On a line: speed never under entry speed, `railLineGain` downhill, lock-on from the air `railLineAssist` 0.8 m, easier balance
+- [x] Points: `railLine` (whole line) and `railTransfer` (line to line without snow)
+- [x] Deadfall lines in the japan and glades worlds, one merged mesh per line, two lines drawn at most
+- [x] Tests: `tests/raillines.test.ts`
+
+### Review
+
+- Checked on HEAD plus this change only (other sessions had unfinished edits in the tree): tsc clean, 199 tests in 12 files pass.
+- Every deadfall line on three seeds is ridden end to end by a hands-off pad rider.
+- Not checked: the look in a browser or headset, pad feel. On a 30 degree glade a line is left at 20 to 25 m/s (gravity, as on single logs before).
+- Next rounds: the other rail types, then super moves.

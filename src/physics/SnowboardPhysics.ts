@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import type { BailReason, EventBus, GameEvents, GrabKind, LandingEvent } from '../core/EventBus';
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { RiderInputState } from './Biomechanics';
-import type { Rail, RailProvider } from './Rails';
+import { LINE_FALL, LINE_STIFFNESS, type Rail, type RailProvider } from './Rails';
 import { Effort } from './Effort';
 import { Ragdoll } from './Ragdoll';
 import { railTrickName, type RailPose } from './RailTricks';
@@ -147,6 +147,10 @@ export interface PhysicsConfig {
   legWork: number;
   /** Gentle help onto rails and logs, metres: how far beside one the board still finds it and is eased onto its line (0 = only what it really touches). */
   railAssist: number;
+  /** The same help onto a line of pieces (Rail.line) when coming down out of the air, metres. A piece on its own keeps `railAssist`. */
+  railLineAssist: number;
+  /** On a line the board never slides slower than it got on; where the line runs downhill it gains this much besides, m/s^2. */
+  railLineGain: number;
   /** Speed square into a rock face that the rider still rides out, m/s; harder is a crash. */
   rockImpact: number;
   /**
@@ -216,6 +220,8 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   airHold: 1,
   legWork: 0,
   railAssist: 0,
+  railLineAssist: 0,
+  railLineGain: 0.6,
   rockImpact: 6,
   rush: 0,
 };
@@ -278,6 +284,7 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   // onto its line, and rock is there to be tapped and slid, not to end the run at a touch.
   legWork: 75,
   railAssist: 0.35,
+  railLineAssist: 0.8,
   rockImpact: 8,
   rush: 0.35,
 };
@@ -317,6 +324,9 @@ export interface RailContact {
   lean: number;
   leanRate: number;
   entryAlong: number;
+  /** Speed the board got on with, m/s (a line never slides slower), and metres slid on the pieces before this one. */
+  entrySpeed: number;
+  carried: number;
   /** Board turned from the rail's direction, rad (+ = left), and the quarter turn it is settling into. */
   yaw: number;
   yawTo: number;
@@ -1629,6 +1639,8 @@ export class SnowboardPhysics {
       const px = s.position.x - r.a.x, pz = s.position.z - r.a.z;
       const along = (px * dx + pz * dz) / dirH;
       const side = -px * dz + pz * dx;
+      // A line is a bigger target from the air than one trunk: the board finds it from further to the side.
+      const reach = r.line !== 0 && !s.grounded ? Math.max(help, this.cfg.railLineAssist) : help;
       if (help > 0 && cosTravel > 0.9) this.easeToRail(r, along, side, dx, dz, vh, input, dt);
       if (along < 0.2 || along > r.length - 0.3) continue;
       // (In deep snow the board rides below the surface; it comes up onto the rail from the snow's level.)
@@ -1636,7 +1648,7 @@ export class SnowboardPhysics {
       if (dy < -0.45 || dy > 0.35) continue;
       // The board reaches as far to the side as it lies across: its edges when straight, nose and tail when turned.
       const across = Math.abs(-s.forward.x * dz + s.forward.z * dx);
-      if (Math.abs(side) > Math.max(r.capture, 0.6 * across) + help) continue;
+      if (Math.abs(side) > Math.max(r.capture, 0.6 * across) + reach) continue;
       this.lockRail(r, along, side, dx, dz);
       return;
     }
@@ -1662,13 +1674,15 @@ export class SnowboardPhysics {
   private lockRail(r: Rail, along: number, side: number, dx: number, dz: number): void {
     const s = this.state;
     const rc: RailContact = this.railContact ?? {
-      rail: r, along: 0, speed: 0, style: 'fiftyFifty', lean: 0, leanRate: 0, entryAlong: 0,
+      rail: r, along: 0, speed: 0, style: 'fiftyFifty', lean: 0, leanRate: 0, entryAlong: 0, entrySpeed: 0, carried: 0,
       yaw: 0, yawTo: 0, touch: 0, side: 0, above: 0, leadOver: true, crossed: true, trick: '',
     };
     this.railContact = rc;
     rc.rail = r;
     rc.along = rc.entryAlong = along;
     rc.speed = s.velocity.dot(r.dir);
+    rc.entrySpeed = Math.abs(rc.speed);
+    rc.carried = 0;
     // How far the board is turned from the rail's direction (+ = left): it settles into the nearest quarter turn.
     rc.yaw = Math.atan2(s.forward.x * dz - s.forward.z * dx, s.forward.x * dx + s.forward.z * dz);
     // A spin still turning carries on a little.
@@ -1711,6 +1725,9 @@ export class SnowboardPhysics {
     this.evRailLock.style = rc.style;
     this.evRailLock.trick = rc.trick;
     this.evRailLock.time = s.time;
+    this.evRailLock.line = r.line;
+    this.evRailLock.piece = r.piece;
+    this.evRailLock.pieces = r.pieces;
     this.bus?.emit('railLock', this.evRailLock);
   }
 
@@ -1738,22 +1755,36 @@ export class SnowboardPhysics {
     const s = this.state;
     const c = this.cfg;
     const rc = s.rail!;
-    const r = rc.rail;
+    let r = rc.rail;
     const quarter = Math.PI / 2;
+    const onLine = r.line !== 0;
     // Slide: gravity along the rail minus kinetic friction (normal load ~ g * cos).
     const gAlong = -c.gravity * r.dir.y;
     const fric = r.friction * c.gravity * Math.sqrt(1 - r.dir.y * r.dir.y);
+    const way = rc.speed < 0 ? -1 : 1;
     rc.speed += (gAlong - Math.sign(rc.speed) * fric - c.drag * rc.speed * Math.abs(rc.speed)) * dt;
+    if (onLine) {
+      // A line carries the rider: never slower than they got on, and a little quicker where it runs downhill.
+      if (r.dir.y * way < 0) rc.speed += way * c.railLineGain * dt;
+      if (Math.abs(rc.speed) < rc.entrySpeed) rc.speed = way * rc.entrySpeed;
+    }
     rc.along += rc.speed * dt;
+    // Over the end of a piece onto the one that carries on from it (a bend, a kink): the grind goes on.
+    if (input.pop <= 0) {
+      for (let n = rc.along > r.length ? r.next : rc.along < 0 ? r.prev : null; n; n = rc.along > r.length ? r.next : rc.along < 0 ? r.prev : null) {
+        this.handOver(rc, n);
+        r = n;
+      }
+    }
 
     // Balance: unstable inverted pendulum, corrected by hip tilt (edge input). With assist the body
     // finds most of it by itself, and the rider only has to not throw it away.
     const helped = input.assist !== undefined;
     const self = helped ? (0.6 + 0.4 * Math.max(0, Math.min(1, input.assist!))) * (rc.lean * 1.2 + rc.leanRate * 0.35) : 0;
-    const acc = c.railStiffness * Math.sin(rc.lean) - c.railControl * (input.edge * (helped ? 0.35 : 1) + self) - c.railDamping * rc.leanRate;
+    const acc = c.railStiffness * (onLine ? LINE_STIFFNESS : 1) * Math.sin(rc.lean) - c.railControl * (input.edge * (helped ? 0.35 : 1) + self) - c.railDamping * rc.leanRate;
     rc.leanRate += acc * dt;
     rc.lean += rc.leanRate * dt;
-    if (Math.abs(rc.lean) > c.railFallAngle) {
+    if (Math.abs(rc.lean) > c.railFallAngle * (onLine ? LINE_FALL : 1)) {
       this.bail('railBalance');
       return;
     }
@@ -1773,8 +1804,9 @@ export class SnowboardPhysics {
       this.swivelReady = false;
     }
     // Coming to the end with nothing wound up, the rider brings the board round to ride away straight.
+    // (Only where the line itself ends: a piece that carries on into the next is not a way off.)
     const toEnd = (rc.speed > 0 ? r.length - rc.along : rc.along) / Math.max(1, Math.abs(rc.speed));
-    const leaving = toEnd < 0.22;
+    const leaving = toEnd < 0.22 && !(rc.speed > 0 ? r.next : r.prev);
     // A twist still held from turning the board across is spent; a new one, or one held in the crouch, goes into the way off.
     const wound = this.swivelReady || input.compression >= 0.3 ? input.windup : 0;
     if (leaving && input.turn === undefined && Math.abs(wound) < 0.25 && Math.abs(Math.sin(rc.yawTo)) > 0.5) rc.yawTo = this.straightFrom(rc.yaw, rc.speed);
@@ -1810,8 +1842,12 @@ export class SnowboardPhysics {
     if (rc.along > r.length || rc.along < 0 || popOff) {
       this.evRailExit.kind = r.kind;
       this.evRailExit.style = Math.abs(Math.sin(rc.yaw)) > 0.7 ? 'boardslide' : 'fiftyFifty';
-      this.evRailExit.distance = Math.abs(rc.along - rc.entryAlong);
+      this.evRailExit.distance = rc.carried + Math.abs(rc.along - rc.entryAlong);
       this.evRailExit.time = s.time;
+      this.evRailExit.line = r.line;
+      this.evRailExit.piece = r.piece;
+      this.evRailExit.pieces = r.pieces;
+      this.evRailExit.end = rc.along > r.length || rc.along < 0;
       s.rail = null;
       this.leftRail = r.id;
       this.leftRailTime = 0.35;
@@ -1831,6 +1867,29 @@ export class SnowboardPhysics {
       this.takeoffForward.copy(r.dir).applyAxisAngle(this.up, straight);
       this.bus?.emit('railExit', this.evRailExit);
     }
+  }
+
+  /**
+   * The board passes from the piece it is on to the next of its line. Style, balance, speed and the
+   * distance slid all carry on; what the two pieces differ by at the joint is eased out, not jumped.
+   */
+  private handOver(rc: RailContact, n: Rail): void {
+    const r = rc.rail, fwd = n === r.next;
+    const over = fwd ? rc.along - r.length : -rc.along;
+    // Where the board is on the old piece and where the new one has it, in the new piece's frame.
+    const na = fwd ? over : n.length - over;
+    const ex = r.a.x + r.dir.x * rc.along - (n.a.x + n.dir.x * na);
+    const ey = r.a.y + r.dir.y * rc.along - (n.a.y + n.dir.y * na);
+    const ez = r.a.z + r.dir.z * rc.along - (n.a.z + n.dir.z * na);
+    const h = Math.hypot(n.dir.x, n.dir.z);
+    rc.side += (-ex * n.dir.z + ez * n.dir.x) / h;
+    rc.above += ey;
+    // The board keeps its heading over a bend and comes round onto the new piece (no snap).
+    rc.yaw += Math.atan2(r.dir.x * n.dir.z - r.dir.z * n.dir.x, r.dir.x * n.dir.x + r.dir.z * n.dir.z);
+    rc.carried += Math.abs((fwd ? r.length : 0) - rc.entryAlong);
+    rc.entryAlong = fwd ? 0 : n.length;
+    rc.along = na;
+    rc.rail = n;
   }
 
   /** The yaw that puts the board along the rail again: the nearest, and from square across it the one with the rider's own end leading. */

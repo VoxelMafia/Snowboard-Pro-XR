@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Rail } from '../physics/Rails';
-import type { Feature, FeaturePlacer, Snag } from '../terrain/FeaturePlacer';
+import { PROP_RADIUS, type Feature, type FeaturePlacer, type Snag } from '../terrain/FeaturePlacer';
 import { paint } from './Models';
 
 interface Slot {
@@ -14,7 +14,9 @@ interface Slot {
 }
 
 const SNOW = 0xf2f5fa, SKID = 0x262a31, DECK = 0xe9eef2, SKIRT = 0x1d3550, STRIPE = 0x3fd6e0;
-const BARK = 0x66503d, HEARTWOOD = 0xc4a47a;
+const BARK = 0x66503d, HEARTWOOD = 0xc4a47a, GRANITE = 0x70747a;
+/** Deadfall lines drawn at once: each is one mesh, and a headset has few draw calls to spare. */
+export const LINES_IN_VIEW = 2;
 /** Sun-bleached deadwood, silver-grey, a little warmer where the bark has gone. */
 const DEADWOOD = 0xb3aa9c, DEADWOOD_DARK = 0x857c70;
 /** A dead birch keeps its bark: chalk white, banded with dark lenticels. */
@@ -33,11 +35,14 @@ const has = (list: readonly Feature[], n: number, id: number): boolean => {
  * cap along its back, branch stubs and a sawn-pale broken tip; its uphill end lies drifted in, so
  * the snow runs level onto it.
  * A snag kicker's dead tree is drawn here too: a bleached, leaning trunk with broken limbs.
+ * A deadfall line (fallen trunks end to end) is one merged mesh in one slot, held by its first
+ * trunk; only the nearest LINES_IN_VIEW lines are drawn.
  */
 export class RailRenderer {
   readonly group = new THREE.Group();
   private readonly slots: Slot[] = [];
   private readonly scratch: Feature[] = [];
+  private readonly pieces: Feature[] = [];
   private readonly origin = new THREE.Vector3();
   /** The nearest drawn features, closest first (the first few of the array), and how far off they are. */
   private readonly near: Feature[] = [];
@@ -83,18 +88,30 @@ export class RailRenderer {
     this.atS = riderS;
     this.atL = riderL;
     this.waiting = false;
-    const list = this.features.featuresIn(riderS - 40, riderS + 350, this.scratch, riderL - 250, riderL + 250);
+    // (from further back than the rest: a line's first trunk holds the whole line, 80 m of it)
+    const list = this.features.featuresIn(riderS - 130, riderS + 350, this.scratch, riderL - 250, riderL + 250);
     let n = 0;
     for (let i = 0; i < list.length; i++) {
       const f = list[i]!;
       if ((f.kind !== 'box' && f.kind !== 'rail' && !f.snag) || f.stump) continue; // (stumps are instanced by the terrain)
-      const d = Math.abs(f.s + f.length / 2 - riderS) + 0.5 * Math.abs(f.lateral - riderL);
+      if (f.line ? f.piece !== 0 : f.s + f.length <= riderS - 40) continue; // (a line is drawn whole, with its first trunk)
+      // (a line counts from wherever the rider is along it)
+      const along = f.line ? Math.max(0, Math.min(1, (riderS - f.s) / (f.length * f.pieces!))) * f.length * f.pieces! : f.length / 2;
+      const d = Math.abs(f.s + along - riderS) + 0.5 * Math.abs(f.lateral - riderL);
       if (n === nearD.length && d >= nearD[n - 1]!) continue;
       let j = n < nearD.length ? n++ : n - 1;
       for (; j > 0 && nearD[j - 1]! > d; j--) { near[j] = near[j - 1]!; nearD[j] = nearD[j - 1]!; }
       near[j] = f;
       nearD[j] = d;
     }
+    // Only the nearest few lines: the ones further off drop out of the list.
+    let lines = 0, kept = 0;
+    for (let i = 0; i < n; i++) {
+      if (near[i]!.line && ++lines > LINES_IN_VIEW) continue;
+      near[kept] = near[i]!;
+      nearD[kept++] = nearD[i]!;
+    }
+    n = kept;
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i]!;
       if (s.id >= 0 && !has(near, n, s.id)) { s.id = -1; s.group.visible = false; }
@@ -111,6 +128,8 @@ export class RailRenderer {
         const snag = this.features.snagFor(f);
         if (!snag) continue;
         this.buildSnag(slot, snag);
+      } else if (f.line) {
+        if (!this.buildLine(slot, f)) continue;
       } else {
         const rail = this.features.railFor(f);
         if (!rail) continue;
@@ -147,8 +166,7 @@ export class RailRenderer {
   }
 
   /** A fallen trunk from root end a to tip b (render space; a and b on its top line). */
-  private log(a: THREE.Vector3, b: THREE.Vector3, dir: THREE.Vector3): THREE.BufferGeometry[] {
-    const out: THREE.BufferGeometry[] = [];
+  private log(a: THREE.Vector3, b: THREE.Vector3, dir: THREE.Vector3, drifted = true, out: THREE.BufferGeometry[] = []): THREE.BufferGeometry[] {
     const r0 = 0.27, r1 = 0.17; // root end, tip
     const ca = a.clone().setY(a.y - r0), cb = b.clone().setY(b.y - r1);
     const d = new THREE.Vector3().subVectors(cb, ca);
@@ -165,9 +183,11 @@ export class RailRenderer {
     // The broken tip, pale heartwood.
     out.push(paint(new THREE.CircleGeometry(r1, seg).applyQuaternion(q).translate(cb.x, cb.y, cb.z).toNonIndexed(), HEARTWOOD));
     // The drift it disappears into at the uphill end, no higher than the trunk.
-    const drift = new THREE.SphereGeometry(1, this.detail ? 12 : 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.75, 0.2, 1.3);
-    drift.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(dir.x, 0, dir.z).normalize()));
-    out.push(paint(drift.translate(a.x, a.y - 0.17, a.z).toNonIndexed(), SNOW));
+    if (drifted) {
+      const drift = new THREE.SphereGeometry(1, this.detail ? 12 : 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.75, 0.2, 1.3);
+      drift.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(dir.x, 0, dir.z).normalize()));
+      out.push(paint(drift.translate(a.x, a.y - 0.17, a.z).toNonIndexed(), SNOW));
+    }
     // Branch stubs sticking out sideways (never up into the slide line).
     const side = new THREE.Vector3().crossVectors(dir, this.up).normalize();
     for (const [t, sd] of [[0.35, 1], [0.55, -1], [0.78, 1]] as const) {
@@ -177,6 +197,34 @@ export class RailRenderer {
       out.push(paint(this.rod(p, tipP, 0.045, 5), BARK));
     }
     return out;
+  }
+
+  /**
+   * A deadfall line: every trunk of it in one mesh. A trunk that starts the line or lies beyond a
+   * gap is drifted in at its root end; one that kinks up rests on a snow-capped boulder.
+   */
+  private buildLine(slot: Slot, f: Feature): boolean {
+    const o = this.origin, parts: THREE.BufferGeometry[] = [];
+    const ps = this.features.linePieces(f, this.pieces);
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i]!, r = this.features.railFor(p);
+      if (!r) return false;
+      const a = r.a.clone().sub(o), b = r.b.clone().sub(o);
+      this.log(a, b, r.dir, !r.prev, parts);
+      if (p.prop) {
+        // (as wide as what the board hits, its top just under the trunk)
+        const seg = this.detail ? 10 : 7, foot = a.y - p.topStart;
+        parts.push(paint(new THREE.SphereGeometry(1, seg, 5).scale(PROP_RADIUS, p.prop + 0.3, PROP_RADIUS * 1.15).translate(a.x, foot - 0.3, a.z).toNonIndexed(), GRANITE));
+        parts.push(paint(new THREE.SphereGeometry(1, seg, 3, 0, Math.PI * 2, 0, Math.PI * 0.42).scale(PROP_RADIUS * 0.92, p.prop + 0.36, PROP_RADIUS * 1.06).translate(a.x, foot - 0.3, a.z).toNonIndexed(), SNOW));
+      }
+    }
+    slot.metal.geometry.dispose();
+    slot.paint.geometry.dispose();
+    slot.metal.geometry = new THREE.BufferGeometry();
+    slot.paint.geometry = mergeGeometries(parts.map((g) => { g.deleteAttribute('uv'); return g; }))!;
+    slot.paint.geometry.computeVertexNormals();
+    slot.group.visible = true;
+    return true;
   }
 
   /** A dead snag: a bleached trunk leaning from its foot to a broken top, limbs snapped short. */

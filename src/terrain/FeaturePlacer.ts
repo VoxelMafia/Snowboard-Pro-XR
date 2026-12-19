@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { hash2, valueNoise2 } from '../core/Rng';
-import { makeRail, type Rail, type RailProvider } from '../physics/Rails';
+import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
@@ -48,6 +48,17 @@ export interface Feature {
   set?: boolean;
   /** Laid by the freeride designer: wind and snow built it, nobody shaped or dyed it. */
   natural?: boolean;
+  /**
+   * A deadfall line: storm-felled trunks lying end to end down the fall line, ridden as one line
+   * (Rail.line). `line` is the line's id, `piece` this trunk's place in it, `pieces` how many.
+   */
+  line?: number;
+  piece?: number;
+  pieces?: number;
+  /** A line's trunk lies a little across the fall line: its tip is this far to the side of its root end, metres (`lateral` is its middle). */
+  skew?: number;
+  /** A line's trunk whose root end rests on a boulder this many metres high (a kink in the line). */
+  prop?: number;
   /** Glacier ice: a serac (an ice cliff) whose face is blue ice rather than granite. */
   ice?: boolean;
   /** Crevasse: width of the open slot to clear, metres. */
@@ -60,6 +71,9 @@ export interface Feature {
    */
   stump?: number;
 }
+
+/** Collision (and drawn) radius of the boulder under a deadfall line's kink, metres. */
+export const PROP_RADIUS = 0.9;
 
 /** A dead snag beside a kicker: where its trunk leaves the snow and where its broken top ends. */
 export interface Snag {
@@ -809,7 +823,12 @@ export class FeaturePlacer implements RailProvider {
       const stash = this.makeStash(g, k);
       if (!list.some((o) => this.overlaps(stash, o))) list.push(stash);
     }
-    if (this.keepOut) list = list.filter((f) => !this.blocked(f));
+    if (this.keepOut) {
+      const all = list;
+      list = all.filter((f) => !this.blocked(f));
+      // A deadfall line with a trunk missing is no line: the rest of it goes too.
+      if (list.length !== all.length) list = list.filter((f) => !f.line || all.every((g) => g.line !== f.line || list!.includes(g)));
+    }
     if (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
     this.cache.set(key, list);
     return list;
@@ -1860,6 +1879,13 @@ export class FeaturePlacer implements RailProvider {
         const ds = foot.s - s, dl = foot.l - l, rr = 0.3 + radius;
         if (ds * ds + dl * dl < rr * rr && this.below(y, foot.s, foot.l, 2.5)) return 'tree';
       }
+      // The boulder a deadfall line kinks over, under the root end of its trunk.
+      for (let i = 0; i < built.length; i++) {
+        const f = built[i]!;
+        if (!f.prop) continue;
+        const pl = f.lateral - (f.skew ?? 0) / 2, ds = f.s - s, dl = pl - l, rr = PROP_RADIUS + radius;
+        if (ds * ds + dl * dl < rr * rr && this.below(y, f.s, pl, f.prop)) return this.touch(f.s, pl, PROP_RADIUS, f.prop);
+      }
       // A burn stump's trunk is solid up to the underside of its snow cap (the cap is a rail).
       for (let i = 0; i < built.length; i++) {
         const f = built[i]!;
@@ -1909,7 +1935,67 @@ export class FeaturePlacer implements RailProvider {
   /** The terrain under a feature already exists (so asking for its rail or snag generates nothing); if not, it is on its way. */
   groundReady(f: Feature): boolean {
     const t = this.terrain;
-    return !t || (t.ask(f.s, f.lateral) && t.ask(f.s + f.length, f.lateral));
+    if (!t) return true;
+    if (f.line) {
+      // (a line is built whole: the snow under every trunk of it)
+      const ps = this.linePieces(f, this.lineScratch);
+      let ready = true;
+      for (let i = 0; i < ps.length; i++) ready = t.ask(ps[i]!.s, ps[i]!.lateral) && t.ask(ps[i]!.s + ps[i]!.length, ps[i]!.lateral) && ready;
+      return ready;
+    }
+    return t.ask(f.s, f.lateral) && t.ask(f.s + f.length, f.lateral);
+  }
+
+  private readonly lineScratch: Feature[] = [];
+
+  /** The trunks of the deadfall line f belongs to, in riding order (into `out`). */
+  linePieces(f: Feature, out: Feature[]): readonly Feature[] {
+    let n = 0;
+    // (a line never leaves the section and band its designer laid it in; the id says which)
+    const list = this.section(Math.floor(f.s / this.sectionLength), (f.id % 65536) - 32768);
+    for (let i = 0; i < list.length; i++) if (list[i]!.line === f.line) out[n++] = list[i]!;
+    out.length = n;
+    return out;
+  }
+
+  /**
+   * A deadfall line's rails, built together: trunks that meet share the joint exactly, so the
+   * board passes from one to the next, and where the snow bulges up under a trunk the joints
+   * either side are raised until it lies clear.
+   */
+  private buildLine(f: Feature): void {
+    const t = this.terrain!, sp = this.spline!;
+    const ps = this.linePieces(f, this.lineScratch), n = ps.length;
+    const lift = new Float64Array(n * 2);
+    const ends: Vector3[] = [];
+    for (let i = 0; i < n; i++) {
+      const p = ps[i]!, sk = p.skew ?? 0;
+      sp.toWorldXZ(p.s, p.lateral - sk / 2, this.w);
+      const a = new Vector3(this.w[0]!, t.heightLocal(p.s, p.lateral - sk / 2) + p.topStart, this.w[1]!);
+      sp.toWorldXZ(p.s + p.length, p.lateral + sk / 2, this.w);
+      const b = new Vector3(this.w[0]!, t.heightLocal(p.s + p.length, p.lateral + sk / 2) + p.topEnd, this.w[1]!);
+      let up = 0;
+      for (let j = 1; j < 8; j++) {
+        const u = j / 8;
+        up = Math.max(up, t.heightLocal(p.s + p.length * u, p.lateral + sk * (u - 0.5)) + 0.12 - (a.y + (b.y - a.y) * u));
+      }
+      lift[i * 2] = lift[i * 2 + 1] = up;
+      ends.push(a, b);
+    }
+    const joined = (i: number): boolean => i + 1 < n && Math.abs(ps[i + 1]!.s - ps[i]!.s - ps[i]!.length) < 0.05;
+    // (twice: a joint raised for one trunk lifts its neighbour's end too)
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < n; i++) if (joined(i)) lift[i * 2 + 1] = lift[i * 2 + 2] = Math.max(lift[i * 2 + 1]!, lift[i * 2 + 2]!);
+    const rails: Rail[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = ends[i * 2]!, b = ends[i * 2 + 1]!;
+      a.y += lift[i * 2]!; b.y += lift[i * 2 + 1]!;
+      if (i > 0 && joined(i - 1)) a.copy(ends[i * 2 - 1]!);
+      const rail = makeRail(ps[i]!.id, 'rail', a, b);
+      rails.push(rail);
+      if (this.railCache.size > 32) this.railCache.delete(this.railCache.keys().next().value!);
+      this.railCache.set(rail.id, rail);
+    }
+    linkRails(f.line!, rails);
   }
 
   /** World-space rail for a box/rail feature (cached; needs a terrain attached via decorate). */
@@ -1919,6 +2005,10 @@ export class FeaturePlacer implements RailProvider {
     if (cached) return cached;
     const t = this.terrain, sp = this.spline;
     if (!t || !sp) return null;
+    if (f.line) {
+      this.buildLine(f);
+      return this.railCache.get(f.id) ?? null;
+    }
     sp.toWorldXZ(f.s, f.lateral, this.w);
     const a = new Vector3(this.w[0]!, t.heightLocal(f.s, f.lateral) + f.topStart, this.w[1]!);
     sp.toWorldXZ(f.s + f.length, f.lateral, this.w);
