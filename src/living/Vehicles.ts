@@ -1,0 +1,219 @@
+import * as THREE from 'three';
+import { merge, paint } from '../render/Models';
+import type { Ground, GroundSample } from '../terrain/Ground';
+import type { SnowPuffs } from './SnowPuffs';
+
+/**
+ * Things that move on the mountain far from the rider's line: snowmobiles that carve the open faces
+ * and throw a rooster tail, a snowcat crawling up a far ridge, and a helicopter that circles a ridge
+ * ahead the way a heli drop comes in (see knowledge-dream-world.md). Pure scenery: nothing here can be
+ * hit, and nothing sits on the groomed corridors where the rail lines run.
+ *
+ * Cost: one draw call per kind (snowmobiles instanced, snowcat, heli body, heli rotor), nothing
+ * allocated per frame. The headset gets fewer snowmobiles.
+ */
+
+type Slope = { toWorldXZ(s: number, l: number, out: Float64Array): Float64Array };
+
+interface Mover { s: number; l: number; dir: number; speed: number; phase: number; x: number; y: number; z: number; yaw: number }
+
+const CLEAR_OF_CORRIDOR = 45;
+
+function box(w: number, h: number, d: number, x: number, y: number, z: number, hex: number, rx = 0): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(w, h, d);
+  if (rx) g.rotateX(rx);
+  g.translate(x, y, z);
+  return paint(g, hex);
+}
+
+/** Snowmobile, ~3 m long, +z forward. Bright hood so it reads from a long way off. */
+function sledGeometry(): THREE.BufferGeometry {
+  return merge([
+    box(1.1, 0.5, 2.4, 0, 0.55, 0, 0xe8e8ee),
+    box(1.0, 0.45, 1.1, 0, 0.75, 0.75, 0xff2a6d, -0.35), // hood (hot pink)
+    box(0.5, 0.35, 0.9, 0, 0.95, -0.5, 0x1a1a22), // seat
+    box(0.9, 0.35, 2.2, 0, 0.2, -0.3, 0x2a2a30), // track
+    box(0.12, 0.08, 1.4, -0.55, 0.05, 1.0, 0x222228), box(0.12, 0.08, 1.4, 0.55, 0.05, 1.0, 0x222228), // skis
+    box(0.45, 0.9, 0.35, 0, 1.35, -0.45, 0x14c8ff), // rider jacket
+    box(0.32, 0.32, 0.32, 0, 1.95, -0.4, 0xffd23a), // helmet
+  ]);
+}
+
+/** Snowcat, ~7 m long: red cab, wide dark tracks, front blade, light bar. */
+function catGeometry(): THREE.BufferGeometry {
+  return merge([
+    box(1.2, 1.1, 6.4, -1.9, 0.55, 0, 0x26262c), box(1.2, 1.1, 6.4, 1.9, 0.55, 0, 0x26262c),
+    box(3.0, 1.2, 5.6, 0, 1.5, -0.2, 0xd8261c),
+    box(2.6, 1.5, 2.2, 0, 2.85, 0.9, 0xd8261c),
+    box(2.4, 0.9, 0.1, 0, 2.95, 2.02, 0x8fc4e8), // windscreen
+    box(5.4, 1.2, 0.3, 0, 0.8, 3.7, 0x9aa0a8), // blade
+    box(2.4, 0.15, 0.25, 0, 3.7, 1.0, 0xffcc33), // light bar
+    box(4.2, 0.3, 1.6, 0, 0.25, -4.0, 0x5a5a62), // tiller
+  ]);
+}
+
+/** Helicopter, ~12 m with tail: red and white, skids. Rotor drawn separately so it can spin. */
+function heliGeometry(): THREE.BufferGeometry {
+  return merge([
+    box(2.2, 2.2, 4.2, 0, 2.1, 0, 0xe0201c),
+    box(1.9, 1.3, 1.4, 0, 2.4, 2.4, 0x9cd2f0), // canopy
+    box(0.5, 0.6, 6.0, 0, 2.6, -4.8, 0xf2f2f2), // tail boom
+    box(0.15, 1.6, 1.0, 0, 3.3, -7.6, 0xe0201c), // fin
+    box(0.12, 0.12, 4.4, -1.1, 0.2, 0.2, 0x333338), box(0.12, 0.12, 4.4, 1.1, 0.2, 0.2, 0x333338), // skids
+    box(0.1, 0.9, 0.1, -1.1, 0.6, 1.2, 0x333338), box(0.1, 0.9, 0.1, 1.1, 0.6, 1.2, 0x333338),
+    box(0.1, 0.9, 0.1, -1.1, 0.6, -0.8, 0x333338), box(0.1, 0.9, 0.1, 1.1, 0.6, -0.8, 0x333338),
+    box(0.6, 0.5, 0.6, 0, 3.45, 0.2, 0x333338), // mast
+  ]);
+}
+
+function rotorGeometry(): THREE.BufferGeometry {
+  return merge([box(11, 0.06, 0.35, 0, 0, 0, 0x2a2a2e), box(0.35, 0.06, 11, 0, 0, 0, 0x2a2a2e)]);
+}
+
+export class Vehicles {
+  readonly group = new THREE.Group();
+  private readonly sleds: THREE.InstancedMesh;
+  private readonly cat: THREE.Mesh;
+  private readonly heli: THREE.Mesh;
+  private readonly rotor: THREE.Mesh;
+  private readonly sledState: Mover[] = [];
+  private readonly catState: Mover;
+  private heliT = 0;
+  private heliS = 0;
+  private heliL = 0;
+  private readonly gs: GroundSample = { height: 0, normal: new THREE.Vector3(), surface: 'powder' as GroundSample['surface'], heightOnly: true };
+  private readonly xz = new Float64Array(2);
+  private readonly m4 = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly e = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly p = new THREE.Vector3();
+  private readonly one = new THREE.Vector3(1, 1, 1);
+  private seed = 1;
+
+  constructor(
+    private readonly ground: Ground,
+    private readonly slope: Slope,
+    /** Lateral centre of the groomed corridor at s (where the rail lines are): vehicles keep clear of it. */
+    private readonly corridor: (s: number) => number,
+    private readonly puffs: SnowPuffs | null,
+    light: boolean,
+    /** Screenshots: everything spawns close to the rider. */
+    private readonly demo = false,
+  ) {
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 });
+    const n = light ? 2 : 4;
+    this.sleds = new THREE.InstancedMesh(sledGeometry(), mat, n);
+    this.sleds.frustumCulled = false;
+    this.cat = new THREE.Mesh(catGeometry(), mat);
+    this.heli = new THREE.Mesh(heliGeometry(), mat);
+    this.rotor = new THREE.Mesh(rotorGeometry(), mat);
+    for (const m of [this.cat, this.heli, this.rotor]) { m.matrixAutoUpdate = false; m.frustumCulled = false; }
+    this.group.add(this.sleds, this.cat, this.heli, this.rotor);
+    for (let i = 0; i < n; i++) this.sledState.push({ s: -1e9, l: 0, dir: 1, speed: 0, phase: 0, x: 0, y: 0, z: 0, yaw: 0 });
+    this.catState = { s: -1e9, l: 0, dir: -1, speed: 3, phase: 0, x: 0, y: 0, z: 0, yaw: 0 };
+  }
+
+  private rnd(): number {
+    this.seed = (this.seed * 16807) % 2147483647;
+    return (this.seed - 1) / 2147483646;
+  }
+
+  /** A lateral spot well off the corridor, `min`..`max` m to one side. */
+  private lane(s: number, min: number, max: number): number {
+    const c = this.corridor(s);
+    const side = this.rnd() < 0.5 ? -1 : 1;
+    return c + side * Math.max(CLEAR_OF_CORRIDOR, min + this.rnd() * (max - min));
+  }
+
+  private height(x: number, z: number): number {
+    return this.ground.sample(x, z, this.gs).height;
+  }
+
+  /** Place a ground vehicle at (s, l) facing along its travel, pitched and rolled to the snow. */
+  private onGround(v: Mover, len: number, wid: number): void {
+    const s = v.s, l = v.l + Math.sin(v.phase) * 18;
+    this.slope.toWorldXZ(s, l, this.xz);
+    const x = this.xz[0]!, z = this.xz[1]!;
+    const dx = x - v.x, dz = z - v.z;
+    if (dx * dx + dz * dz > 1e-4) v.yaw = Math.atan2(dx, dz);
+    v.x = x; v.z = z;
+    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+    const hf = this.height(x + fx * len, z + fz * len), hb = this.height(x - fx * len, z - fz * len);
+    const hr = this.height(x + fz * wid, z - fx * wid), hl = this.height(x - fz * wid, z + fx * wid);
+    v.y = (hf + hb + hr + hl) * 0.25;
+    this.e.set(-Math.atan2(hf - hb, 2 * len), v.yaw, Math.atan2(hr - hl, 2 * wid) * -1);
+    this.q.setFromEuler(this.e);
+    this.p.set(x, v.y, z);
+    this.m4.compose(this.p, this.q, this.one);
+  }
+
+  /** Once per frame. `s` is the rider's distance down the fall line; positions are world space. */
+  frame(dt: number, riderS: number, riderL: number, origin: THREE.Vector3, time: number): void {
+    this.group.position.set(-origin.x, -origin.y, -origin.z);
+    // Snowmobiles: carve down (or climb) the open faces off to the sides, weaving, throwing snow.
+    for (let i = 0; i < this.sledState.length; i++) {
+      const v = this.sledState[i]!;
+      if (v.s < riderS - (this.demo ? 20 : 200) || v.s > riderS + 700) {
+        v.dir = this.demo || this.rnd() < 0.6 ? 1 : -1;
+        v.s = riderS + (this.demo ? 40 + this.rnd() * 50 : 250 + this.rnd() * 350);
+        v.l = this.demo ? riderL + (i % 2 ? 1 : -1) * (22 + i * 8) : this.lane(v.s, 60, 160);
+        v.speed = 10 + this.rnd() * 8;
+        v.phase = this.rnd() * 6.28;
+        v.x = 1e9;
+      }
+      const first = v.x === 1e9;
+      v.s += v.dir * v.speed * dt;
+      v.phase += dt * 0.9;
+      this.onGround(v, 1.2, 0.6);
+      if (first) this.onGround(v, 1.2, 0.6);
+      this.sleds.setMatrixAt(i, this.m4);
+      if (this.puffs && this.rnd() < dt * 14) {
+        const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+        this.puffs.puff(v.x - fx * 1.6, v.y + 0.3, v.z - fz * 1.6, -fx * 3, 2.5, -fz * 3, 0.8, 2.2, 1.2);
+      }
+    }
+    this.sleds.instanceMatrix.needsUpdate = true;
+    // Snowcat: crawls up a far face, light bar on.
+    const c = this.catState;
+    if (c.s < riderS - 300 || c.s > riderS + 900) {
+      c.s = riderS + (this.demo ? 120 : 500 + this.rnd() * 250);
+      c.l = this.demo ? riderL + 50 : this.lane(c.s, 120, 220);
+      c.x = 1e9;
+      this.onGround(c, 3, 2);
+    }
+    c.s += c.dir * c.speed * dt;
+    c.phase += dt * 0.05;
+    this.onGround(c, 3, 2);
+    this.cat.matrix.copy(this.m4);
+    // Helicopter: circles a ridge ahead and comes down to it, like a drop.
+    this.heliT += dt;
+    if (this.heliS < riderS + (this.demo ? 60 : 150) || this.heliS > riderS + 1200) {
+      this.heliS = riderS + (this.demo ? 110 : 450 + this.rnd() * 250);
+      this.heliL = this.demo ? riderL : this.lane(this.heliS, 80, 180);
+      this.heliT = 0;
+    }
+    const a = this.heliT * 0.22, r = this.demo ? 60 : 120;
+    const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
+    this.slope.toWorldXZ(this.heliS + cz, this.heliL + cx, this.xz);
+    const hx = this.xz[0]!, hz = this.xz[1]!;
+    // Low pass every lap: 25 m over the snow at its lowest, 85 at its highest.
+    const alt = 55 + 30 * Math.cos(a * 1 + 1.2);
+    const hy = this.height(hx, hz) + alt;
+    this.slope.toWorldXZ(this.heliS + Math.sin(a + 0.05) * r, this.heliL + Math.cos(a + 0.05) * r, this.xz);
+    const yaw = Math.atan2(this.xz[0]! - hx, this.xz[1]! - hz);
+    this.e.set(0.12, yaw, -0.3);
+    this.q.setFromEuler(this.e);
+    this.p.set(hx, hy, hz);
+    this.m4.compose(this.p, this.q, this.one);
+    this.heli.matrix.copy(this.m4);
+    this.e.set(0, time * 28, 0);
+    this.q.setFromEuler(this.e);
+    this.p.set(0, 3.75, 0.2).applyMatrix4(this.heli.matrix);
+    this.m4.compose(this.p, this.q, this.one);
+    this.rotor.matrix.copy(this.m4);
+    if (this.puffs && alt < 32 && this.rnd() < dt * 10) {
+      const g = this.height(hx, hz);
+      this.puffs.puff(hx + (this.rnd() - 0.5) * 10, g + 0.5, hz + (this.rnd() - 0.5) * 10, (this.rnd() - 0.5) * 8, 1, (this.rnd() - 0.5) * 8, 2, 5, 2);
+    }
+  }
+}
