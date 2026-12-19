@@ -32,10 +32,10 @@ describe('backcountry kickers', () => {
     }
     const sections = BANDS.length * LAST;
 
-    expect(all.length / sections).toBeGreaterThan(1); // (about one a section down every face)
+    expect(all.length / sections).toBeGreaterThan(0.33); // (only where the terrain throws a real rollover with a clean landing: about one every 650 m down a face)
     // Some right on the natural line down the middle, where most riders go.
     expect(all.filter(({ f, b }) => Math.abs(f.lateral - fp.corridorCenter(f.s + f.inRun, b)) < 5).length).toBeGreaterThan(BANDS.length * LAST * 0.02);
-    expect(perSection.size / sections).toBeGreaterThan(0.55);
+    expect(perSection.size / sections).toBeGreaterThan(0.18); // (they gather where the hill is good)
     for (const n of perSection.values()) expect(n).toBeLessThanOrEqual(KICKERS_PER_SECTION);
     for (const z of ['cliffs', 'japan', 'pillows', 'bowl', 'shredverse', 'ridge', 'gully', 'glades']) {
       expect(worlds.get(z) ?? 0, z).toBeGreaterThan(0);
@@ -73,8 +73,9 @@ describe('backcountry kickers', () => {
     for (const { f, k, b } of all) {
       const lip = f.s + f.inRun, l = f.lateral, R = (s: number, x = l): number => fp.groundOffset(s, x);
       // The slope breaks away under the lip: it falls faster below than on the approach.
-      const above = (R(lip - 16) - R(lip)) / 16, below = (R(lip) - R(lip + 24)) / 24;
-      expect(below - above, tag(f)).toBeGreaterThan(-0.031); // (on an even pitch too, where the landing below is steep enough)
+      // (a real rollover, read on the scale of the hill: the approach above it and 30 m of landing)
+      const above = Math.max((R(lip - 16) - R(lip)) / 16, (R(lip - 32) - R(lip)) / 32), below = (R(lip) - R(lip + 30)) / 30;
+      expect(below - above, tag(f)).toBeGreaterThan(0.014);
       if (below - above > 0.04) steeper++;
       // Never on a real sidehill; and whatever lean the face has, the crew has dug the run-in
       // and the take-off level across.
@@ -183,7 +184,7 @@ describe('backcountry kickers', () => {
 
   it('ridden straight down the run-in the board leaves the lip, flies and rides away', () => {
     // (on ground that lies level; where the face leans the rider has to hold the line himself)
-    const picks = all.filter(({ f }) => tiltAt(f.s + f.inRun - 2, f.lateral) < 0.12 && tiltAt(f.s + 6, f.lateral) < 0.12).filter((_, i) => i % 5 === 0).slice(0, 14);
+    const picks = all.filter(({ f }) => tiltAt(f.s + f.inRun - 2, f.lateral) < 0.12 && tiltAt(f.s + 6, f.lateral) < 0.12).filter((_, i) => i % 3 === 0).slice(0, 14);
     expect(picks.length).toBeGreaterThan(3);
     const bad: string[] = [];
     let flown = 0;

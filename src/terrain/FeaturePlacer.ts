@@ -955,8 +955,8 @@ export class FeaturePlacer implements RailProvider {
         for (const g of laid) {
           if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false; // (a narrow wedge: it fits the open ground between two lines)
           if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < 20 && g.s < f.s + f.length + 8 && f.s < g.s + g.length + 8) return false;
-          // A kicker never throws a rider straight at a drop: its run-out stays clear of cliffs below.
-          if ((g.kind === 'cliff' || g.kind === 'rockBand') && g.s > f.s + f.inRun && g.s < f.s + f.length + 45 && Math.abs(g.lateral - f.lateral) < g.width / 2 + 15) return false;
+          // A kicker never throws a rider at a drop: its flight, landing and run-out stay clear of cliffs.
+          if ((g.kind === 'cliff' || g.kind === 'rockBand') && g.s + g.length > f.s + f.inRun && g.s < f.s + f.length + 45 && Math.abs(g.lateral - f.lateral) < g.width / 2 + 22) return false;
         }
         if (f.lateral > b * BAND + 80) for (const g of (next ??= this.section(k, b + 1))) {
           if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false;

@@ -1,4 +1,5 @@
 import type { Feature, FeaturePlacer } from './FeaturePlacer';
+import { FREE_LINES } from './FreerideDesigner';
 
 /**
  * Backcountry kickers: the jumps a crew shovels for a film day. A packed run-in track cut into
@@ -23,7 +24,7 @@ import type { Feature, FeaturePlacer } from './FeaturePlacer';
 export const KICKERS_PER_SECTION = 5;
 
 /** Candidate rows down each corridor of a section. */
-const ROWS = 14;
+const ROWS = 28;
 /**
  * Where a crew may look for a spot, across a face from its centre: every 8 m from just inside one edge to the
  * seam with the next face (a spot wanders a little). Whatever open ground is left between the
@@ -38,7 +39,7 @@ const LIP_FROM = 50, LIP_TO = 222;
 /** A footprint starts clear of the last section's run-outs and ends clear of the next one's hits. */
 const TOP_CLEAR = 14, END_CLEAR = 6;
 /** How much the slope must steepen across the lip (rise per metre) to be worth a kicker. */
-const MIN_BREAK = -0.03;
+const MIN_BREAK = 0.015;
 /** The smallest wedge worth shovelling, metres. */
 const MIN_H = 1.8;
 /**
@@ -118,15 +119,24 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
     const lip = Math.round(s0 + LIP_FROM + (i + rnd(q)) * ((LIP_TO - LIP_FROM) / ROWS));
     // (the last column is the natural line down the face, the open fall line most riders take)
     const l = j === COLUMNS.length ? fp.corridorCenter(lip, b) + (2 * rnd(q + 1024) - 1) * 4 : bc + COLUMNS[j]! + (2 * rnd(q + 1024) - 1) * WANDER;
-    // How much faster the ground falls under the flight than on the approach.
-    const here = R(lip, l), above = (R(lip - 16, l) - here) / 16, brk = (here - R(lip + 24, l)) / 24 - above;
+    // A dream spot is read off the terrain and the way riders flow down it, not off the gaps:
+    // - a real rollover: the snow falls away under the flight much faster than on the approach,
+    // - a landing that keeps falling long after the knuckle (no flat bottom to slam into),
+    // - fed by the flow: on or right beside a line riders take, or the face's natural fall line.
+    const here = R(lip, l), above = (R(lip - 16, l) - here) / 16, far = (R(lip - 32, l) - here) / 32;
+    const below = (here - R(lip + 30, l)) / 30, on = (R(lip + 30, l) - R(lip + 60, l)) / 30;
+    const brk = below - Math.max(above, far);
     // A booter is built where the approach is gentle enough for its lip to point up into the sky
     // (on a 35-degree face a wedge is only a bump nobody sees): the fall of the approach, run and
     // landforms together, rise per metre.
     const grade = Math.tan(fp.pitchAt(lip)) + above;
-    if (grade > MAX_APPROACH) continue;
-    // (the natural line goes first: most riders come down it, and it should never be empty)
-    if (brk >= MIN_BREAK) spots.push({ lip, l, score: brk - 0.3 * grade + 0.03 * rnd(q + 2048) + (j === COLUMNS.length ? 0.1 : 0), q });
+    if (grade > MAX_APPROACH || brk < MIN_BREAK) continue;
+    const runout = Math.min(1, on / Math.max(0.05, 0.7 * below));
+    if (runout < 0.2) continue;
+    let line = Math.abs(l - fp.corridorCenter(lip, b));
+    for (const x of FREE_LINES) line = Math.min(line, Math.abs(l - bc - x));
+    const flow = Math.max(0, 1 - line / 24);
+    spots.push({ lip, l, score: brk * runout + 0.05 * flow + 0.01 * rnd(q + 2048), q });
   }
   spots.sort((a, c) => c.score - a.score);
   let placed = 0;
