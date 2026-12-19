@@ -47,7 +47,7 @@ export interface GameEvents {
   /** A hit or mistake the rider is riding out (clipped a tree, landed a little short of the rotation). */
   stumble: { cause: BailReason; strength: number; time: number };
   /** The board locked onto a rail or log. `trick`: what it is doing there ("Lipslide"); `spinOn`: rad turned on the way on (+ = left). */
-  railLock: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; time: number; trick?: string; spinOn?: number; /** On a line of pieces: its id, the piece got on and how many it has. */ line?: number; piece?: number; pieces?: number };
+  railLock: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; time: number; trick?: string; spinOn?: number; /** What it is: steel or wood (for the sound of it). */ surface?: 'metal' | 'wood'; /** On a line of pieces: its id, the piece got on and how many it has. */ line?: number; piece?: number; pieces?: number };
   /** Moved into another slide or press while still on the rail. */
   railTrick: { trick: string; time: number };
   /** The board touched rock and rode on: tapped, slashed or slid over it. `strength` 0..1 from the speed into it. */

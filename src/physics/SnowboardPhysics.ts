@@ -1747,6 +1747,7 @@ export class SnowboardPhysics {
     this.placeOnRail(rc);
     s.velocity.copy(r.dir).multiplyScalar(rc.speed);
     this.evRailLock.kind = r.kind;
+    this.evRailLock.surface = r.surface;
     this.evRailLock.style = rc.style;
     this.evRailLock.trick = rc.trick;
     this.evRailLock.time = s.time;
