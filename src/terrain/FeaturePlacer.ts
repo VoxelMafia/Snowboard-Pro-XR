@@ -135,6 +135,8 @@ export interface Rock {
   stump?: boolean;
 }
 
+/** Loose boulders scattered over the open slopes (off: the faces are clean snow, see granite()). */
+const LOOSE_ROCK = false;
 /** Most boulders one terrain row of one band may hold; renderers size their buffers from it so none goes undrawn. */
 export const ROCKS_PER_ROW = 24;
 /** Granite stays as sparse as ever; the rest of a row's budget is for icefall blocks. */
@@ -952,11 +954,14 @@ export class FeaturePlacer implements RailProvider {
       designKickers(this, k, b, (f) => {
         for (const g of laid) {
           if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false; // (a narrow wedge: it fits the open ground between two lines)
-          if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < 30 && g.s < f.s + f.length + 20 && f.s < g.s + g.length + 20) return false;
+          if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < 20 && g.s < f.s + f.length + 8 && f.s < g.s + g.length + 8) return false;
           // A kicker never throws a rider straight at a drop: its run-out stays clear of cliffs below.
-          if ((g.kind === 'cliff' || g.kind === 'rockBand') && g.s > f.s + f.inRun && g.s < f.s + f.length + 70 && Math.abs(g.lateral - f.lateral) < g.width / 2 + 30) return false;
+          if ((g.kind === 'cliff' || g.kind === 'rockBand') && g.s > f.s + f.inRun && g.s < f.s + f.length + 45 && Math.abs(g.lateral - f.lateral) < g.width / 2 + 15) return false;
         }
-        if (f.lateral > b * BAND + 80) for (const g of (next ??= this.section(k, b + 1))) if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false;
+        if (f.lateral > b * BAND + 80) for (const g of (next ??= this.section(k, b + 1))) {
+          if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false;
+          if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < 20 && g.s < f.s + f.length + 8 && f.s < g.s + g.length + 8) return false; // (nor side by side with that face's own)
+        }
         return true;
       }, (f) => laid.push(f));
     }
@@ -1851,6 +1856,9 @@ export class FeaturePlacer implements RailProvider {
           this.icefall(s, bl0, k, b, list);
           continue;
         }
+        // No loose boulders lie about the open slopes any more (Darius, 2026-12-19): a face is
+        // clean snow, rock is in its cliffs and crags. Only a glacier keeps its ice blocks.
+        if (!LOOSE_ROCK) continue;
         for (let l = bl0; l < bl0 + BAND; l += cell) {
           const h = hash2(this.seed ^ 0x40c7, Math.round(s) * 8191 + Math.round(l + 100000));
           if ((h & 63) !== 0) continue;

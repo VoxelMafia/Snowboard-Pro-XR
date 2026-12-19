@@ -14,9 +14,9 @@ describe('cruising', () => {
       air += r.air; tilt += r.tilt; speed += r.mean; hops += r.hops; n++;
     }
     const all = lines.join('\n');
-    // (0.15 before the backcountry kickers: one bench line now rides straight over one and flies,
-    // which is the kicker doing its job; everything else is unchanged)
-    expect(air / n, all).toBeLessThan(0.17);
+    // (0.15 before the backcountry kickers: the bench lines now ride straight over a few and fly,
+    // which is the kickers doing their job; no bail, everything else is unchanged)
+    expect(air / n, all).toBeLessThan(0.2);
     expect(tilt / n, all).toBeLessThan(55);
     expect(speed / n, all).toBeGreaterThan(60);
     expect(hops, all).toBeLessThanOrEqual(4);

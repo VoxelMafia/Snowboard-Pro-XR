@@ -373,13 +373,13 @@ describe('routes and deep powder', () => {
 });
 
 describe('rocks are solid', () => {
-  it('boulders sit on faces too steep for snow, and hitting one bails', () => {
-    const { fp, spline, terrain } = world(13);
+  it('no loose boulders lie on the open slopes (only glacier ice and burnt stumps), and hitting what is there bails', () => {
+    const { fp, spline } = world(13);
     const all = [] as ReturnType<typeof fp.rocks>[number][];
     for (let c = 10; c < 300 && all.length < 20; c++) for (const b of [-1, 0, 1]) all.push(...fp.rocks(c, b));
     expect(all.length).toBeGreaterThan(5);
-    const n = new Vector3();
-    for (const r of all.slice(0, 20)) expect(terrain.normalLocal(r.s, r.l, n).y).toBeLessThan(0.76);
+    // (what lies about is glacier ice, or a burnt stump: never a granite boulder)
+    for (const r of all) expect(r.ice === true || r.stump !== undefined, JSON.stringify(r)).toBe(true);
     const r = all[0]!;
     const w = new Float64Array(2);
     spline.toWorldXZ(r.s, r.l, w);

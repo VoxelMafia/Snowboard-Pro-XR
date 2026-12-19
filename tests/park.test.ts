@@ -136,14 +136,22 @@ describe("if you can't see it, you can't hit it", () => {
   });
 
   it('a boulder is a rock (not a tree) and only collides up to its visible top', () => {
+    // (the open slopes have no loose boulders any more: a glacier's ice block is what lies about)
+    const seed = 1337, sp = new SlopeSpline({ seed }), ice = new FeaturePlacer(seed);
+    const ground = new ChunkGenerator(sp, { seed, decorate: ice.decorate });
+    ground.getChunk(0);
     let rock = null as ReturnType<typeof fp.rocks>[number] | null;
-    for (let c = 20; c < 120 && !rock; c++) rock = fp.rocks(c, 0)[0] ?? null;
+    // (one standing on its own, so flying over it clears no taller neighbour)
+    for (let c = 20; c < 400 && !rock; c++) for (let b = -3; b <= 3 && !rock; b++) {
+      const row = ice.rocks(c, b);
+      rock = row.find((r) => !r.stump && row.every((o) => o === r || Math.hypot(o.s - r.s, o.l - r.l) > o.r + r.r + 3)) ?? null;
+    }
     expect(rock).not.toBeNull();
-    spline.toWorldXZ(rock!.s, rock!.l, w);
-    const base = terrain.heightLocal(rock!.s, rock!.l);
-    expect(fp.obstacleAt(w[0]!, w[1]!, 0.3, base + 0.1)).toBe('rock');
-    expect(fp.obstacleAt(w[0]!, w[1]!, 0.3)).toBe('rock');
-    expect(fp.obstacleAt(w[0]!, w[1]!, 0.3, base + rock!.sy + 1)).toBeNull(); // flying over it
+    sp.toWorldXZ(rock!.s, rock!.l, w);
+    const base = ground.heightLocal(rock!.s, rock!.l);
+    expect(ice.obstacleAt(w[0]!, w[1]!, 0.3, base + 0.1)).toBe('rock');
+    expect(ice.obstacleAt(w[0]!, w[1]!, 0.3)).toBe('rock');
+    expect(ice.obstacleAt(w[0]!, w[1]!, 0.3, base + rock!.sy + 1)).toBeNull(); // flying over it
   });
 
   it('a tree collides up to its crown and is cleared above it; towers and huts are obstacles', () => {

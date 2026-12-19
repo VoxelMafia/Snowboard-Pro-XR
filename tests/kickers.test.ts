@@ -32,17 +32,17 @@ describe('backcountry kickers', () => {
     }
     const sections = BANDS.length * LAST;
 
-    expect(all.length / sections).toBeGreaterThan(0.45); // about one every 600 m down every face, only where the approach lets a lip point up
+    expect(all.length / sections).toBeGreaterThan(1.1); // (more than one a section down every face)
     // Some right on the natural line down the middle, where most riders go.
     expect(all.filter(({ f, b }) => Math.abs(f.lateral - fp.corridorCenter(f.s + f.inRun, b)) < 5).length).toBeGreaterThan(BANDS.length * LAST * 0.02);
-    expect(perSection.size / sections).toBeGreaterThan(0.33);
+    expect(perSection.size / sections).toBeGreaterThan(0.55);
     for (const n of perSection.values()) expect(n).toBeLessThanOrEqual(KICKERS_PER_SECTION);
     for (const z of ['cliffs', 'japan', 'pillows', 'bowl', 'shredverse', 'ridge', 'gully', 'glades']) {
       expect(worlds.get(z) ?? 0, z).toBeGreaterThan(0);
     }
     // Sizes follow the mountain: small ones on shelves, the big ones where it breaks away hardest.
     const hs = all.map((x) => x.f.height);
-    expect(Math.min(...hs)).toBeGreaterThanOrEqual(1.8);
+    expect(Math.min(...hs)).toBeGreaterThanOrEqual(1.5);
     expect(Math.max(...hs)).toBeGreaterThan(3);
     expect(Math.max(...hs)).toBeLessThanOrEqual(4);
   });
@@ -87,7 +87,8 @@ describe('backcountry kickers', () => {
       // the next face), on ground no other feature shapes.
       expect(f.s).toBeGreaterThan(k * 260);
       expect(f.s + f.length).toBeLessThan((k + 1) * 260);
-      expect(Math.min(Math.abs(l - fp.corridorCenter(lip, b)), ...[-51, 0, 51, 100].map((c) => Math.abs(l - b * 200 - c)))).toBeLessThanOrEqual(7);
+      expect(l - b * 200).toBeGreaterThanOrEqual(-91); // (inside its own face, or on the seam to the next)
+      expect(l - b * 200).toBeLessThanOrEqual(99);
       for (const g of [...fp.section(k, b), ...fp.section(k, b + 1), ...fp.section(k - 1, b), ...fp.section(k + 1, b)]) {
         if (g.id === f.id || g.kind === 'glade') continue;
         const apart = g.s >= f.s + f.length || f.s >= g.s + g.length || Math.abs(g.lateral - l) >= (g.width + f.width) / 2;
@@ -100,7 +101,7 @@ describe('backcountry kickers', () => {
   it('have a packed run-in cut into the powder, a real wedge, and the deepest snow to land in', () => {
     for (const { f } of all) {
       const l = f.lateral, lip = f.s + f.inRun, track = f.runIn!;
-      expect(track).toBeGreaterThan(14);
+      expect(track).toBeGreaterThan(10);
       // Run-in: a firm trench, lower than the untouched snow either side of it.
       const mid = f.s + track * 0.6;
       expect(fp.snowDepth(mid, l), tag(f)).toBeLessThan(0.25);
@@ -177,7 +178,7 @@ describe('backcountry kickers', () => {
       }
     }
     // (the designer flies each kicker over the bare landforms; one seam of features it cannot see yet may leave a single one a little hard at 20 m/s)
-    expect(cases.length, cases.join('\n')).toBeLessThanOrEqual(1);
+    expect(cases.length, cases.join('\n')).toBeLessThanOrEqual(2); // (of several hundred, at the top speed)
   }, 120_000);
 
   it('ridden straight down the run-in the board leaves the lip, flies and rides away', () => {

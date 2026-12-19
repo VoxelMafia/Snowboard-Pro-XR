@@ -25,10 +25,12 @@ export const KICKERS_PER_SECTION = 5;
 /** Candidate rows down each corridor of a section. */
 const ROWS = 14;
 /**
- * The open ground between a face's four lines (FREE_LINES), from its centre: the two gaps inside
- * the face, its middle, and the seam it shares with the next face; and how far a spot may wander.
+ * Where a crew may look for a spot, across a face from its centre: every 8 m from just inside one edge to the
+ * seam with the next face (a spot wanders a little). Whatever open ground is left between the
+ * lines, their hits, trees and drops, a kicker can stand in it; nothing already there moves.
  */
-const CORRIDORS: readonly number[] = [-51, 0, 51, 100], WANDER: readonly number[] = [3, 7, 3, 3];
+export const COLUMNS: readonly number[] = Array.from({ length: 24 }, (_, i) => -88 + 8 * i);
+const WANDER = 2.5;
 /** How far past its own face a seam kicker's snow can reach (FeaturePlacer looks there too). */
 export const SEAM_REACH = 16;
 /** Lip positions within a section (the run-in above and the landing below stay inside it). */
@@ -38,7 +40,7 @@ const TOP_CLEAR = 14, END_CLEAR = 6;
 /** How much the slope must steepen across the lip (rise per metre) to be worth a kicker. */
 const MIN_BREAK = -0.03;
 /** The smallest wedge worth shovelling, metres. */
-const MIN_H = 1.8;
+const MIN_H = 1.5;
 /**
  * Sidehill limits, rise per metre across. This mountain is ridged from top to bottom, so hardly
  * any ground lies level: under the take-off the crew digs it level (see FeaturePlacer.kickerHeight),
@@ -106,16 +108,16 @@ interface Spot { lip: number; l: number; score: number; q: number }
  */
 export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f: Feature) => boolean, take: (f: Feature) => void): void {
   const L = fp.sectionLength, s0 = k * L, bc = fp.bandCenter(b);
-  const rnd = (i: number): number => (fp.bandRand(b, 0x400000 + k * 512 + i) >>> 8) / 16777216;
+  const rnd = (i: number): number => (fp.bandRand(b, 0x400000 + k * 4096 + i) >>> 8) / 16777216;
   const R = (s: number, l: number): number => fp.groundOffset(s, l);
   const tilt = (s: number, l: number): number => Math.abs(R(s, l + 6) - R(s, l - 6)) / 12;
   const spots: Spot[] = [];
-  for (let i = 0; i < ROWS; i++) for (let j = 0; j <= CORRIDORS.length; j++) {
-    const q = i * (CORRIDORS.length + 1) + j;
+  for (let i = 0; i < ROWS; i++) for (let j = 0; j <= COLUMNS.length; j++) {
+    const q = i * (COLUMNS.length + 1) + j;
     // (the lip stands on a whole metre: a terrain vertex carries its full height)
     const lip = Math.round(s0 + LIP_FROM + (i + rnd(q)) * ((LIP_TO - LIP_FROM) / ROWS));
     // (the last column is the natural line down the face, the open fall line most riders take)
-    const l = j === CORRIDORS.length ? fp.corridorCenter(lip, b) + (2 * rnd(q + 64) - 1) * 4 : bc + CORRIDORS[j]! + (2 * rnd(q + 64) - 1) * WANDER[j]!;
+    const l = j === COLUMNS.length ? fp.corridorCenter(lip, b) + (2 * rnd(q + 1024) - 1) * 4 : bc + COLUMNS[j]! + (2 * rnd(q + 1024) - 1) * WANDER;
     // How much faster the ground falls under the flight than on the approach.
     const here = R(lip, l), above = (R(lip - 16, l) - here) / 16, brk = (here - R(lip + 24, l)) / 24 - above;
     // A booter is built where the approach is gentle enough for its lip to point up into the sky
@@ -124,7 +126,7 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
     const grade = Math.tan(fp.pitchAt(lip)) + above;
     if (grade > MAX_APPROACH) continue;
     // (the natural line goes first: most riders come down it, and it should never be empty)
-    if (brk >= MIN_BREAK) spots.push({ lip, l, score: brk - 0.3 * grade + 0.03 * rnd(q + 128) + (j === CORRIDORS.length ? 0.1 : 0), q });
+    if (brk >= MIN_BREAK) spots.push({ lip, l, score: brk - 0.3 * grade + 0.03 * rnd(q + 2048) + (j === COLUMNS.length ? 0.1 : 0), q });
   }
   spots.sort((a, c) => c.score - a.score);
   let placed = 0;
@@ -139,7 +141,7 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
     };
     /** Gives f a wedge H high whose ramp is `per` metres long per metre of height; true if its ground is free. */
     const shape = (H: number, per: number, landing: number): boolean => {
-      const track = 12 + 2.5 * H, ramp = per * H;
+      const track = 8 + 1.5 * H, ramp = per * H;
       f.height = H; f.width = 6 + H; f.runIn = track; f.inRun = track + ramp; f.landing = landing;
       f.s = lip - track - ramp; f.length = track + ramp + 1 + landing;
       // Its ground runs from the top of the run-in to past where the fastest rider comes down, all inside the section.
@@ -155,7 +157,7 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
     const st = fp.stageAt(lip, l);
     // (big enough to read from a distance: a wedge a rider sees from the top of the pitch)
     const cap = st === 'steep' ? 4 : st === 'mellow' ? 2.6 : 3.3;
-    const full = Math.min(cap, Math.max(MIN_H, (1.6 + 10 * brk + 3 * Math.max(0, below)) * (0.9 + 0.2 * rnd(c.q + 192))));
+    const full = Math.min(cap, Math.max(MIN_H, (1.6 + 10 * brk + 3 * Math.max(0, below)) * (0.9 + 0.2 * rnd(c.q + 3072))));
     // Fly it before building it: slow, fast and flat out, the snow has to take the rider. Where
     // the full-size wedge would throw him too far or too hard, the crew builds a mellower lip,
     // then a smaller wedge.
