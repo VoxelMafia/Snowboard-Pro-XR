@@ -489,7 +489,7 @@ const landmarks = params.get('landmarks') === '0' ? null
   : new Landmarks(terrain, spline, (s) => features.corridorCenter(s), params.get('vehicledemo') === '1');
 if (landmarks) scene.add(landmarks.group);
 if (params.has('debug')) Object.assign(window, { __landmarks: landmarks });
-// Glitter left hanging after a long air, shooting stars after dark (?moments=0 off).
+// Shooting stars after dark (?moments=0 off). The glitter after a long air is off: Darius took it out.
 const moments = params.get('moments') === '0' ? null : new DreamMoments(quality.name !== 'desktop' ? 160 : 320);
 if (moments) scene.add(moments.group);
 if (params.has('debug')) (window as unknown as { __moments: unknown }).__moments = moments;
@@ -1194,7 +1194,7 @@ function renderFrame(alpha: number): void {
   if (aurora && day) aurora.frame(now * 0.001, day.night, auroraAt);
   if (moments) {
     moments.setView(renderer.getContext().drawingBufferHeight, camera.fov);
-    const fly = !s.grounded && !s.crashed && !s.rail && (flow.state === 'run' || flow.state === 'dream');
+    const fly = false;
     moments.frame(dt, s.position.x - origin.x, s.position.y - origin.y, s.position.z - origin.z, s.velocity.x, s.velocity.z, fly, day ? day.night : 0, auroraAt.x, auroraAt.y, auroraAt.z);
   }
   if (living) {
