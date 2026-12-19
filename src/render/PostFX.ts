@@ -79,6 +79,15 @@ export class PostFX {
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.32, 0.85, 1.7);
+    // One NaN or infinite pixel in the HDR scene (a half-float highlight that overflows, a 0/0 in some
+    // shader) would be smeared by the blur chain over the whole screen and the frame would go black.
+    // The bloom reads its input through this gate: such a pixel adds no glow instead.
+    const hp = this.bloom.materialHighPassFilter;
+    hp.fragmentShader = hp.fragmentShader.replace(
+      'vec4 texel = texture2D( tDiffuse, vUv );',
+      'vec4 texel = texture2D( tDiffuse, vUv );\n\t\t\tif ( !( all( greaterThanEqual( texel.rgb, vec3( 0.0 ) ) ) && all( lessThan( texel.rgb, vec3( 60000.0 ) ) ) ) ) texel = vec4( 0.0 );',
+    );
+    hp.needsUpdate = true;
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);
