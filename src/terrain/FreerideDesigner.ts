@@ -391,6 +391,10 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       band.length = band.inRun + 0.8 + band.landing + band.deck;
       band.gapA = lat(k & 1 ? 0 : 3); band.gapB = fp.corridorCenter(band.s + band.inRun, b);
       const u = 30 + band.length + 34;
+      // An old pasture fence runs down the deck to the very lip of the band, on the side away
+      // from the chute: grind it to the edge and fly off its end over the drop.
+      const edge = band.s - s0 + band.inRun - 1, fl = Math.abs(lat(1) - band.gapB) > Math.abs(lat(2) - band.gapB) ? lat(1) : lat(2);
+      strung('pasture', 4, fl, 4, (edge - 4) / 4, (j) => (rnd(120 + j) - 0.5) * 1.2, () => 1);
       cliff(u, lat(0), 2.5 * big, 20);
       cliff(u + 6, lat(1) + 8, 4 * big, 22);
       cliff(u, lat(3), Math.min(7.5, 6 * big), 24);
@@ -421,6 +425,9 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       }
       kicker(40, bc, 2 * pop);
       hip(120, bc, 1.4 * pop);
+      // A storm-felled line down each gully's floor: grind it between the wall rides.
+      deadfall(158 + rnd(70) * 10, bc - 46, 5);
+      deadfall(162 + rnd(71) * 10, bc + 46, 6);
       break;
     }
     case 'couloirs': {
