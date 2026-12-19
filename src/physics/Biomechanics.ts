@@ -65,32 +65,6 @@ export function createInput(): RiderInputState {
   return { edge: 0, foreAft: 0, compression: 0, pop: 0, windup: 0, pivot: 0, grab: 0 };
 }
 
-export function copyInput(src: RiderInputState, dst: RiderInputState): RiderInputState {
-  dst.edge = src.edge;
-  dst.foreAft = src.foreAft;
-  dst.compression = src.compression;
-  dst.pop = src.pop;
-  if (src.autoPop) dst.autoPop = true;
-  else delete dst.autoPop;
-  dst.windup = src.windup;
-  if (src.flip === undefined) delete dst.flip;
-  else dst.flip = src.flip;
-  if (src.spin === undefined) delete dst.spin;
-  else dst.spin = src.spin;
-  if (src.pivot === undefined) delete dst.pivot;
-  else dst.pivot = src.pivot;
-  dst.grab = src.grab;
-  if (src.style === undefined) delete dst.style;
-  else dst.style = src.style;
-  if (src.assist === undefined) delete dst.assist;
-  else dst.assist = src.assist;
-  if (src.spot === undefined) delete dst.spot;
-  else dst.spot = src.spot;
-  if (src.turn === undefined) delete dst.turn;
-  else dst.turn = src.turn;
-  return dst;
-}
-
 /** Minimal tracked body pose in the rider's stance frame (x = toe direction, z = nose direction, y up), metres / radians. */
 export interface BodyPose {
   /** Hip centre offset from the midpoint between the feet. */

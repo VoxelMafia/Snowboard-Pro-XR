@@ -141,15 +141,6 @@ export function surveySlope(world: SlopeWorld, s0: number, lateral: number, leng
   return { steepestDeg: steepest, aspect, convexity, trap, escape };
 }
 
-export function trapOf(zone: FreeZone | null): TerrainTrap {
-  switch (zone) {
-    case 'gully': case 'couloirs': return 'gully';
-    case 'cliffs': case 'spines': case 'glacier': case 'ridge': return 'cliff';
-    case 'glades': case 'japan': return 'trees';
-    default: return 'none';
-  }
-}
-
 export const TRAP_TEXT: Record<TerrainTrap, string> = {
   none: 'open run-out',
   gully: 'gully below: debris piles deep',
