@@ -715,7 +715,7 @@ padPlay.gain = Number(params.get('rumble') ?? settings.now.rumble);
 let boardOpen = 0;
 let wasHolding = false;
 const holdDown = new THREE.Vector3(0, 0, -1);
-const rideNormal = new THREE.Vector3(0, 1, 0), airUp = new THREE.Vector3(0, 1, 0);
+const rideNormal = new THREE.Vector3(0, 1, 0), airUp = new THREE.Vector3(0, 1, 0), railUp = new THREE.Vector3(0, 1, 0);
 const toeAxis = new THREE.Vector3();
 const boardOpenQ = new THREE.Quaternion();
 /** Headset drone view: metres behind the rider in a fall and while riding, and above the rider's head. */
@@ -900,7 +900,9 @@ function renderFrame(alpha: number): void {
   const planeWant = buried > 0 ? (0.05 + 0.09 * loose) * planing + 0.12 * loose * backFoot * Math.min(1, physics.speed / 5) : 0;
   plane += (planeWant - plane) * Math.min(1, dt * (planeWant > plane ? 3 : 6));
   // (Own eyes: the view goes down with the board, so it settles in gently.)
-  drawnDepth += ((loose > 0.3 ? drawnSink : 0) - drawnDepth) * Math.min(1, dt * (ownEyes ? 3 : 8));
+  // (On a rail the board stands on the rail's top at once: eased out of the powder over half a
+  // second it was drawn sunk through the rail for the first part of the grind.)
+  drawnDepth += ((loose > 0.3 ? drawnSink : 0) - drawnDepth) * Math.min(1, dt * (s.rail ? 30 : ownEyes ? 3 : 8));
   // Back up to the surface by exactly what physics sank it, then down by the eased drawn depth: the
   // board leaves and meets the snow without a jump.
   // (A fall is drawn where the body lies.)
@@ -940,8 +942,23 @@ function renderFrame(alpha: number): void {
     const ttl = physics.timeToLand, k = Math.max(0, Math.min(1, 1 - (ttl - 0.12) / 0.45)), meet = 0.25 + 0.75 * k * k * (3 - 2 * k);
     airUp.set(gs.normal.x * meet, 1 - meet + gs.normal.y * meet, gs.normal.z * meet).normalize();
     rideNormal.lerp(airUp, Math.min(1, dt * Math.min(9, Math.max(3, 1.6 / Math.max(0.05, ttl))))).normalize();
+  } else if (s.rail) {
+    // On a rail the board stands on the rail, not on the snow under it: its base faces straight up
+    // off the rail's own slope (no roll from the hill's side tilt) and it lies along or square across
+    // the rail in that plane. (Turned about the world's vertical, a boardslide on a steep rail kept
+    // the rail's pitch along the board, nose dipping through the rail; and the snow's tilt rolled it.)
+    const d = s.rail.rail.dir;
+    railUp.set(-d.x * d.y, 1 - d.y * d.y, -d.z * d.y).normalize();
+    rideNormal.lerp(railUp, Math.min(1, dt * 28)).normalize();
   } else rideNormal.lerp(riding ? physics.rideNormal : gs.normal, Math.min(1, dt * (s.holding ? 60 : riding || s.rail ? 28 : Math.min(8, Math.max(0.7, 1.5 / Math.max(0.05, physics.timeToLand)))))).normalize();
   drawnForward.lerpVectors(prevForward, s.forward, alpha).normalize();
+  if (s.rail) {
+    // Along the rail (d) or square across it (level, perpendicular), by its heading seen from above:
+    // no part of the board dips into the rail.
+    const d = s.rail.rail.dir, dh = Math.hypot(d.x, d.z) || 1;
+    const along = (drawnForward.x * d.x + drawnForward.z * d.z) / dh, across = (drawnForward.x * d.z - drawnForward.z * d.x) / dh;
+    drawnForward.set(along * d.x + across * d.z / dh, along * d.y, along * d.z - across * d.x / dh).normalize();
+  }
   // A board that came down turned skids onto its line over a few tenths (drawn only, see physics.skew).
   if (prevSkew !== 0 || physics.skew !== 0) drawnForward.applyAxisAngle(rideNormal, prevSkew + (physics.skew - prevSkew) * alpha);
   // (The flip count starts again from nothing on the snow: between the last step in the air and the
@@ -950,7 +967,7 @@ function renderFrame(alpha: number): void {
   attitude.update(dt, flying, drawnForward, rideNormal, physics.takeoffForward, prevFlip + (flipStep - Math.round(flipStep / (2 * Math.PI)) * 2 * Math.PI) * alpha, physics.spinRate, physics.timeToLand);
   // How far the slope itself tips the rider toward the toes: on a steep face the drawn lean eases off.
   toeAxis.crossVectors(attitude.forward, rideNormal);
-  const drawnEdge = easeLean((prevEdge + (s.edgeAngle - prevEdge) * alpha) * attitude.edge, -Math.atan2(toeAxis.y, Math.max(0.2, rideNormal.y)));
+  const drawnEdge = s.rail ? 0 : easeLean((prevEdge + (s.edgeAngle - prevEdge) * alpha) * attitude.edge, -Math.atan2(toeAxis.y, Math.max(0.2, rideNormal.y)));
   rig.update(dt, renderPos, foot.active ? foot.nose : attitude.forward, rideNormal, travel, foot.active ? 0 : drawnEdge, input.compression, physics.chatter, !s.grounded && !s.rail, physics.speed);
   // First person: the rider faces down the line, so a board drawn along it lies under
   // them like a pair of skis. A snowboarder stands sideways: the drawn board (and the feet and
