@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import './score.css';
 import { LIST, type Competition } from './Competition';
+import { TrickText3D } from './TrickText3D';
 
 /** Seconds a trick's name stays, and the seconds it then takes to fade. */
 const SHOW = 2, FADE = 0.6;
 /** Where the headset's two quads float, metres from the eyes (camera space): the points up and to the right, the trick name up in the middle. */
 const DEPTH = 1.7;
-const BOARD_W = 640, BOARD_H = 352, TRICK_W = 1536, TRICK_H = 224;
+const BOARD_W = 640, BOARD_H = 352;
 /** Anton (SIL OFL, bundled in ./fonts): heavy condensed sports type for points and trick names. */
 const FONT = 'Anton, Impact, system-ui, sans-serif';
 const LIST_FONT = 'system-ui, sans-serif';
@@ -33,23 +34,18 @@ export class ScoreHud {
   private readonly sub: HTMLElement;
   private readonly rows: HTMLElement[] = [];
   private readonly cells: HTMLElement[] = [];
-  private readonly trick: HTMLElement;
-  private readonly trickName: HTMLElement;
-  private readonly trickPlus: HTMLElement;
   private readonly boardG: CanvasRenderingContext2D;
-  private readonly trickG: CanvasRenderingContext2D;
   private readonly boardTex: THREE.CanvasTexture;
-  private readonly trickTex: THREE.CanvasTexture;
-  private readonly trickMat: THREE.MeshBasicMaterial;
+  private readonly boardMesh: THREE.Mesh;
+  /** The trick name as extruded 3D type, on the page and in the headset alike. */
+  private readonly trick3d = new TrickText3D();
   /** What each of the two has drawn last. */
   private pageVersion = -1;
-  private pageSeq = 0;
   private quadVersion = -1;
-  private quadSeq = 0;
+  private trickSeqShown = 0;
   private seq = 0;
   private trickAt = -Infinity;
   private pageOn = false;
-  private lit = false;
 
   constructor(private readonly c: Competition) {
     this.root = el('div', 'score-hud', document.body);
@@ -63,13 +59,9 @@ export class ScoreHud {
       this.rows.push(row);
       for (let k = 0; k < 3; k++) this.cells.push(el('span', '', row));
     }
-    this.trick = el('div', 'score-trick', document.body);
-    this.trick.hidden = true;
-    this.trickName = el('span', '', this.trick);
-    this.trickPlus = el('span', 'plus', this.trick);
-    this.seq = this.pageSeq = this.quadSeq = c.trickSeq;
+    this.seq = this.trickSeqShown = c.trickSeq;
     // The headset's canvases are drawn once per change: draw them again when the display font arrives.
-    void document.fonts.load(`64px ${FONT}`).then(() => { this.quadVersion = -1; this.quadSeq = -1; });
+    void document.fonts.load(`64px ${FONT}`).then(() => { this.quadVersion = -1; });
 
     const quad = (w: number, h: number, width: number): { g: CanvasRenderingContext2D; tex: THREE.CanvasTexture; mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial } => {
       const canvas = document.createElement('canvas');
@@ -83,13 +75,12 @@ export class ScoreHud {
       this.group.add(mesh);
       return { g: canvas.getContext('2d')!, tex, mesh, mat };
     };
-    const board = quad(BOARD_W, BOARD_H, 0.64), trick = quad(TRICK_W, TRICK_H, 1.15);
+    const board = quad(BOARD_W, BOARD_H, 0.64);
     // About 18 degrees right and 10 up; and 13 degrees above the line of sight, clear of the slope ahead.
     board.mesh.position.set(0.56, 0.3, -DEPTH);
-    trick.mesh.position.set(0, 0.4, -DEPTH);
-    this.boardG = board.g; this.boardTex = board.tex;
-    this.trickG = trick.g; this.trickTex = trick.tex; this.trickMat = trick.mat;
-    this.trickMat.opacity = 0;
+    this.trick3d.group.position.set(0, 0.4, -DEPTH);
+    this.group.add(this.trick3d.group);
+    this.boardG = board.g; this.boardTex = board.tex; this.boardMesh = board.mesh;
     this.group.visible = false;
   }
 
@@ -100,27 +91,21 @@ export class ScoreHud {
     const age = time - this.trickAt;
     if (page !== this.pageOn) {
       this.pageOn = page;
-      this.root.hidden = this.trick.hidden = !page;
+      this.root.hidden = !page;
     }
-    this.group.visible = quads;
+    this.group.visible = page || quads;
+    this.boardMesh.visible = quads;
     if (page) {
       if (this.pageVersion !== c.version) { this.pageVersion = c.version; this.writePage(); }
-      if (this.pageSeq !== this.seq) {
-        this.pageSeq = this.seq;
-        this.trickName.textContent = c.trickText;
-        this.trickPlus.textContent = c.trickPoints;
-        // Restart the pop: drop the class, force a style flush, put it back.
-        this.trick.classList.remove('pop');
-        void this.trick.offsetWidth;
-        this.trick.classList.add('pop');
-      }
-      const lit = age < SHOW;
-      if (lit !== this.lit) { this.lit = lit; this.trick.classList.toggle('on', lit); }
+    }
+    if (page || quads) {
+      if (this.trickSeqShown !== this.seq) { this.trickSeqShown = this.seq; this.trick3d.set(c.trickText, c.trickPoints); }
+      this.trick3d.size = quads ? 1 : 1.7;
+      this.trick3d.group.position.y = quads ? 0.4 : 0.52;
+      this.trick3d.update(age, SHOW, FADE);
     }
     if (quads) {
       if (this.quadVersion !== c.version) { this.quadVersion = c.version; this.paintBoard(); }
-      if (this.quadSeq !== this.seq) { this.quadSeq = this.seq; this.paintTrick(); }
-      this.trickMat.opacity = age < SHOW ? 1 : Math.max(0, 1 - (age - SHOW) / FADE);
     }
   }
 
@@ -180,28 +165,5 @@ export class ScoreHud {
       this.glow(g, c.listName[i]!, 212, y);
     }
     this.boardTex.needsUpdate = true;
-  }
-
-  private paintTrick(): void {
-    const c = this.c, g = this.trickG;
-    g.clearRect(0, 0, TRICK_W, TRICK_H);
-    g.textAlign = 'left';
-    const name = c.trickText.toUpperCase(), plus = c.trickPoints, gap = plus ? 40 : 0;
-    let px = 140;
-    g.font = `400 ${px}px ${FONT}`;
-    let nameW = g.measureText(name).width, plusW = 0;
-    if (plus) { g.font = `400 ${px * 0.72}px ${FONT}`; plusW = g.measureText(plus).width; }
-    const wide = nameW + gap + plusW;
-    if (wide > TRICK_W - 80) { const k = (TRICK_W - 80) / wide; px = Math.floor(px * k); nameW *= k; plusW *= k; }
-    const x = (TRICK_W - (nameW + gap * (px / 140) + plusW)) / 2, line = Math.max(8, px * 0.13);
-    g.font = `400 ${px}px ${FONT}`;
-    g.fillStyle = '#fff';
-    this.glow(g, name, x, 168, line);
-    if (plus) {
-      g.font = `400 ${px * 0.72}px ${FONT}`;
-      g.fillStyle = '#ffe9a8';
-      this.glow(g, plus, x + nameW + gap * (px / 140), 168, line * 0.8);
-    }
-    this.trickTex.needsUpdate = true;
   }
 }
