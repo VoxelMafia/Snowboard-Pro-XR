@@ -227,7 +227,7 @@ describe('monster kickers', () => {
       expect(f.height).toBeGreaterThanOrEqual(5);
       expect(f.landing).toBeGreaterThanOrEqual(50);
       for (const g of fp.section(k, b)) {
-        if (g === f || g.kind === 'glade') continue;
+        if (g.id === f.id || g.kind === 'glade') continue;
         const crosses = Math.abs(g.lateral - f.lateral) < g.width / 2 + 16 && g.s < f.s + f.length && g.s + g.length > f.s;
         expect(crosses, `${tag(f)}: ${g.kind} at ${g.s.toFixed(0)}/${g.lateral.toFixed(0)}`).toBe(false);
       }
