@@ -31,6 +31,12 @@ export interface RiderInputState {
   /** 0..1 hand-to-board grab. From tracked hand reaching the board edge. */
   grab: number;
   /**
+   * Super moves: the feet asked out of their bindings in the air (Bindings.ts), bits 1 = the
+   * leading foot, 2 = the trailing foot. Both with no grab brings the board up into the hands.
+   * Absent or 0 = both strapped in.
+   */
+  feet?: number;
+  /**
    * 0..1 balance assist: how much the body finds the balanced lean by itself instead of taking it
    * from `edge` (keyboard/gamepad set 1; tracked hips set little). Absent = 0.
    */

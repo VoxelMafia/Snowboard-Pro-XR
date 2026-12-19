@@ -28,3 +28,8 @@ html.touch canvas { touch-action: none; }
   html.touch .turn-phone small { font-size: 14px; font-weight: 500; opacity: .75; }
   html.touch .turn-phone span { font-size: 54px; transform: rotate(90deg); }
 }
+/* Super moves: the feet out of the bindings, above GRAB; dim on the snow, lit in the air. */
+.touchpad .foot { width: 58px; height: 40px; bottom: calc(216px + env(safe-area-inset-bottom)); font-size: 11px; opacity: 0.35; transition: opacity 0.15s; }
+.touchpad .foot-l { right: calc(94px + env(safe-area-inset-right)); }
+.touchpad .foot-r { right: calc(26px + env(safe-area-inset-right)); }
+.touchpad.air .foot { opacity: 1; }

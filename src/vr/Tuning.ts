@@ -42,6 +42,7 @@ export const TUNE_DEFS = [
   { key: 'spotDelay', label: 'spin commits for s', def: 0.2, min: 0, max: 1, step: 0.05 },
   { key: 'flipPitch', label: 'head back = backflip deg', def: 25, min: 10, max: 60, step: 1 },
   { key: 'grabY', label: 'grab: hand below m', def: 0.45, min: 0.15, max: 0.8, step: 0.01 },
+  { key: 'superLift', label: 'super move: grab hand pulled up m', def: 0.4, min: 0.2, max: 0.8, step: 0.02 },
   { key: 'gloveTilt', label: 'glove on controller: tilt deg', def: 20, min: -60, max: 60, step: 2 },
   { key: 'gloveRoll', label: 'glove on controller: roll deg', def: 0, min: -90, max: 90, step: 2 },
   { key: 'glovePitch', label: 'glove on controller: pitch deg', def: 0, min: -60, max: 60, step: 2 },

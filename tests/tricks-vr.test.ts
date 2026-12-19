@@ -47,8 +47,10 @@ function jump(o: { rise?: number; drop?: number; speed?: number; auto?: boolean;
   const bus = new EventBus(), slides: string[] = [];
   bus.on('railLock', (e) => slides.push(e.trick ?? e.style));
   bus.on('railTrick', (e) => slides.push(e.trick));
+  let superKind = '', grade = '';
+  bus.on('land', (e) => { if (!superKind) { superKind = e.superKind ?? ''; grade = e.grade; } });
   const trunk = (d: number, up: number) => new Vector3(0, ground.height(d) + up, -d);
-  const physics = o.log ? new SnowboardPhysics(ground, ARCADE_PHYSICS, bus, new StaticRails([makeRail(1, 'rail', trunk(30, 0.1), trunk(42, 0.6))])) : new SnowboardPhysics(ground);
+  const physics = o.log ? new SnowboardPhysics(ground, ARCADE_PHYSICS, bus, new StaticRails([makeRail(1, 'rail', trunk(30, 0.1), trunk(42, 0.6))])) : new SnowboardPhysics(ground, undefined, bus);
   const speed = o.speed ?? 13;
   physics.reset(0, 0, 0, -1, speed);
   physics.state.velocity.set(0, -speed * Math.sin(14 * DEG), -speed * Math.cos(14 * DEG));
@@ -135,7 +137,7 @@ function jump(o: { rise?: number; drop?: number; speed?: number; auto?: boolean;
     if (landed && i * dt - landAt > 0.3 && i * dt - landAt < 2.3) drift = Math.max(drift, Math.abs(wrapAngle(yawOf(st.velocity.x, st.velocity.z) - landTravel)) / DEG);
   }
   const s = physics.state;
-  return { slides, logTime, drift, maxAirEdge, air, spin: spin / DEG, flip: flip / DEG, grab, kind, maxSpot, landYaw, offLine, landedSwitch, switch: s.velocity.dot(s.forward) < 0, crashed: s.crashReason, pops: pop.count, body };
+  return { superKind, grade, slides, logTime, drift, maxAirEdge, air, spin: spin / DEG, flip: flip / DEG, grab, kind, maxSpot, landYaw, offLine, landedSwitch, switch: s.velocity.dot(s.forward) < 0, crashed: s.crashReason, pops: pop.count, body };
 }
 
 /** Shoulders wound `deg` round over the last metres before the lip, and held. */
@@ -234,6 +236,17 @@ describe('tricks from the body (seated, headset and hands)', () => {
     show('front flip by lean', thrown);
     expect(thrown.crashed).toBeNull();
     expect(thrown.flip).toBeGreaterThan(330);
+  });
+
+  it('super moves by hand: grab the board, pull that hand back up and the foot comes out; lands strapped in', () => {
+    // The lead hand grabs, then comes up to the chest and stays there: the feet strap in by themselves for the snow.
+    const one = jump({ twist: () => 0, reach: ({ air }) => (air > 0.15 && air < 0.4 ? 0.3 : air >= 0.4 ? 1.05 : 0.9) });
+    expect(one.crashed).toBeNull();
+    expect(one.superKind).toBe('One-foot');
+    expect(one.grade).not.toBe('bail');
+    // A hand that never had the board, up at the chest, is nothing.
+    const none = jump({ twist: () => 0, reach: () => 1.05 });
+    expect(none.superKind).toBe('');
   });
 
   it('reaching a hand down to the board is a grab, in the air only, and it lets go before the snow', () => {

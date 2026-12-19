@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import type { BailReason, EventBus, GameEvents, GrabKind, LandingEvent } from '../core/EventBus';
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { RiderInputState } from './Biomechanics';
+import { Bindings } from './Bindings';
 import { LINE_FALL, LINE_STIFFNESS, type Rail, type RailProvider } from './Rails';
 import { Effort } from './Effort';
 import { Ragdoll } from './Ragdoll';
@@ -581,6 +582,8 @@ export class SnowboardPhysics {
   private takeoffSwitch = false;
   /** Seconds held per grab kind this air. */
   private readonly grabTimes = new Map<GrabKind, number>();
+  /** Super moves: the feet out of the bindings in the air (and the board up in the hands). */
+  readonly bindings = new Bindings();
   private grabTweak = 0;
   private readonly evTake = { time: 0, fromLip: false, popped: false };
   private readonly evBail: { reason: BailReason; time: number } = { reason: 'impact', time: 0 };
@@ -598,6 +601,7 @@ export class SnowboardPhysics {
   /** Place the board on the ground at (x, z) with a horizontal heading and speed along it. */
   reset(x: number, z: number, forwardX: number, forwardZ: number, speed: number, fresh = true): void {
     const s = this.state;
+    this.bindings.reset();
     this.ground.sample(x, z, this.gs);
     s.position.set(x, this.gs.height, z);
     this.sink = 0;
@@ -1299,6 +1303,7 @@ export class SnowboardPhysics {
       this.grabTimes.set(s.grabKind, (this.grabTimes.get(s.grabKind) ?? 0) + dt);
       if (s.grabTime > 0.15) this.grabTweak = Math.max(this.grabTweak, Math.abs(input.edge), Math.abs(input.foreAft), Math.abs(input.windup));
     } else s.grabKind = '';
+    this.bindings.step(input.feet ?? 0, input.grab > 0.5, s.airTime, this.timeToLand, dt);
     this.stepFlip(input, dt);
     this.landingAssist(input, dt);
     this.readyLegs(input, dt);
@@ -1566,6 +1571,10 @@ export class SnowboardPhysics {
     e.grabKind = '';
     for (const [k, t] of this.grabTimes) if (t > best) { best = t; e.grabKind = k; }
     e.grabTweak = this.grabTweak;
+    // Feet still out of the bindings: late on one foot rides away sketchy, a board still in the hands falls.
+    const strap = this.bindings.touchdown();
+    this.bindings.bestInto(e);
+    this.bindings.ground();
     const flipLeft = s.flipAngle - Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI;
     const flipOff = Math.abs(flipLeft);
     const powderDepth = this.gs.surface === 'powder' ? Math.min(1, (this.gs.depth ?? 0) / 0.65) : 0;
@@ -1583,7 +1592,8 @@ export class SnowboardPhysics {
     e.time = s.time;
 
     let reason: BailReason | null = null;
-    if (input.grab > 0.5) reason = 'grabbing';
+    if (strap === 'fall') reason = 'boardOff';
+    else if (input.grab > 0.5) reason = 'grabbing';
     else if (flipOff > c.flipLandTolerance) reason = 'overFlipped';
     // A short hop that comes down crossed up skids out (sketchy) instead of slamming.
     // Well short of the rotation slams; a little short (within 12 deg of the limit) is a stumble to ride out.
@@ -1600,7 +1610,7 @@ export class SnowboardPhysics {
     }
     const offCentre = Math.abs(weight) > 0.5;
     const hard = impact > this.stompLimit();
-    e.grade = hard || misalign > c.stompMisalign + powderDepth * 8 * DEG || offCentre ? 'sketchy' : 'stomp';
+    e.grade = hard || misalign > c.stompMisalign + powderDepth * 8 * DEG || offCentre || strap === 'late' ? 'sketchy' : 'stomp';
     // Sketchy scrubs speed; landing on the tail alone squirts the board out ahead instead.
     if (e.grade === 'sketchy' && !(offCentre && weight < 0 && !hard && misalign <= c.stompMisalign)) s.velocity.multiplyScalar(0.85);
     this.body.land(impact, input.assist);
@@ -1720,6 +1730,7 @@ export class SnowboardPhysics {
     this.trickTime = 0;
     this.swivelReady = false;
     s.rail = rc;
+    this.bindings.ground(); // (a rail is ridden strapped in)
     s.grounded = false;
     s.airTime = 0;
     s.spinMomentum = this.flipMomentum = 0;
@@ -2023,6 +2034,7 @@ export class SnowboardPhysics {
 
   private bail(reason: BailReason): void {
     const s = this.state;
+    this.bindings.reset(); // (the board is back under the feet for the get-up)
     // Which way the body is thrown, in the board frame: along its travel, or over the side it tipped to.
     const k = this.crash;
     const speed = s.velocity.length();

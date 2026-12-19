@@ -26,6 +26,7 @@ const BAIL_TEXT: Record<BailReason, string> = {
   obstacle: 'Hit an obstacle',
   sink: 'Sank in the water',
   avalanche: 'Buried by the avalanche',
+  boardOff: 'Board still in your hands at touchdown',
 };
 
 /**
@@ -266,7 +267,12 @@ export class TrickTracker {
       parts.push(`${f.tweak > 0.8 ? 'Tweaked ' : ''}${e.grabKind || 'Indy'}`);
       f.grabTime = e.grabTime;
     }
+    // Feet out of the bindings: named first, "One-foot BS 360 Indy", "Board-off Backflip".
+    f.superKind = e.superKind ?? '';
+    f.superTime = e.superTime ?? 0;
+    if (f.superKind) parts.unshift(f.superKind);
     if (!parts.length) parts.push(e.airTime > 1 ? 'Big air' : 'Air');
+    else if (parts.length === 1 && f.superKind) parts.push(e.airTime > 1 ? 'Big air' : 'Air');
     if (e.switchTakeoff && !cab) parts.unshift('Switch');
     f.airTime = e.airTime;
     f.switchTakeoff = e.switchTakeoff;
