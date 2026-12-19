@@ -1,6 +1,7 @@
 import { Biomechanics, DEFAULT_BIOMECH, createInput, type BodyPose, type RiderInputState } from '../physics/Biomechanics';
 import { GazeSteer, type GazeFrame } from '../input/GazeSteer';
 import type { InputSource } from '../input/InputSource';
+import { STOP_ACROSS, stopThrow } from '../input/StopLaw';
 import { PoseMapper, emptyBody, usable, type TrackedBody, type TrackedHand } from './PoseMapper';
 import { LeanSteer } from './LeanSteer';
 import { defaultStance, toStance, wrapAngle, yawOf, type Stance } from './Stance';
@@ -9,8 +10,6 @@ import { Tuning } from './Tuning';
 const DEG = Math.PI / 180;
 /** Skid angle held with the shoulders fully open and scrub = 1. */
 const SCRUB_ANGLE = 24 * DEG;
-/** Board angle across the line of travel in the full brake (hockey stop). */
-const BRAKE_ANGLE = 72 * DEG;
 /** Fast shoulder twist (the part that fades in a third of a second) that throws a slash. */
 const SLASH_TWIST = 32 * DEG;
 /** Look this far off the line of travel starts the full brake; it is full on 20 degrees further. */
@@ -369,21 +368,19 @@ export class BodyInput implements InputSource {
     // further open, the more speed it scrubs. Closed shoulders leave the board alone.
     // Opened hard (well past a speed check) it is the full brake: the board swings right across the
     // line onto its uphill edge, a hockey stop, and the physics holds it still once it has stopped.
-    // Full brake (standing): look right across the slope, far past any steering look, and keep
-    // looking. The board swings across the line onto its uphill edge, a hockey stop, and the
+    // Full brake (standing or seated): look right across the slope, far past any steering look, and
+    // keep looking. The board is thrown across the line onto its uphill edge, a hockey stop, and the
     // physics holds it still once it has stopped. A glance does nothing.
     const style = !this.seated && grounded && !this.freeLook;
-    const across = style && this.lookAhead >= 1 ? Math.min(1, Math.max(0, (Math.abs(gap) - (this.braking > 0 ? BRAKE_LOOK - 20 * DEG : BRAKE_LOOK)) / (20 * DEG))) : 0;
+    const across = grounded && !this.freeLook && this.lookAhead >= 1 ? Math.min(1, Math.max(0, (Math.abs(gap) - (this.braking > 0 ? BRAKE_LOOK - 20 * DEG : BRAKE_LOOK)) / (20 * DEG))) : 0;
     this.brakeTime = across > 0 ? this.brakeTime + dt : 0;
     const hard = this.brakeTime > 0.25 ? Math.max(across, this.braking > 0 ? 0.5 : 0) : 0;
     this.braking = hard;
     if (hard > 0) {
-      const want = Math.sign(gap) * BRAKE_ANGLE;
+      const want = Math.sign(gap) * STOP_ACROSS;
       const skid = wrapAngle(boardYaw - travelYaw);
-      let p = -Math.max(-1, Math.min(1, (want - skid) / (12 * DEG)));
-      // Held across the line the board must keep being pushed there, or the slide ends by itself.
-      if (Math.abs(p) < 0.35) p = 0.35 * Math.sign(p || -gap);
-      this.scrubPivot += (p - this.scrubPivot) * Math.min(1, dt * 8);
+      // Thrown across fast and kept pushed there, or the slide ends by itself (the shared stop law).
+      this.scrubPivot += (-stopThrow(want - skid) - this.scrubPivot) * Math.min(1, dt * 14);
     } else if (this.open > 0 && slip < 60 * DEG) {
       const want = Math.sign(this.shoulder) * this.open * t.scrub * SCRUB_ANGLE;
       const skid = wrapAngle(boardYaw - travelYaw);
@@ -650,7 +647,7 @@ export class BodyInput implements InputSource {
     out.compression = k.compression;
     out.windup = k.windup;
     // Opened shoulders swing the board across the line a little: a speed check. Closed = full speed.
-    out.pivot = this.freeLook ? 0 : Math.max(-1, Math.min(1, this.scrubPivot + this.stylePivot));
+    out.pivot = this.freeLook ? 0 : Math.max(-2, Math.min(2, this.scrubPivot + this.stylePivot));
     out.grab = k.grab;
     out.spot = k.spot;
     // Stretched out tall = laid out in the air (crouched = tucked, through the compression).

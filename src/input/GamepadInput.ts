@@ -1,6 +1,7 @@
 import type { EventBus } from '../core/EventBus';
 import type { RiderInputState } from '../physics/Biomechanics';
 import { FEEL, SpinTicks, gripGrain, warnLevel } from './RideHaptics';
+import { STOP_ACROSS, stopThrow } from './StopLaw';
 
 /**
  * Xbox-style gamepad for flat-screen play. It writes the same RiderInputState the tracked body
@@ -111,7 +112,7 @@ export interface PadTuning {
   butterAt: number;
 }
 export const DEFAULT_PAD: PadTuning = {
-  deadzone: 0.16, curve: 3, even: 0.5, edgeRate: 8, chargeTime: 0.4, windTime: 0.4, corkSpin: 0.8, brakeAngle: 45 * DEG, airEdge: 0.3, autoSpot: 0.7,
+  deadzone: 0.16, curve: 3, even: 0.5, edgeRate: 8, chargeTime: 0.4, windTime: 0.4, corkSpin: 0.8, brakeAngle: STOP_ACROSS, airEdge: 0.3, autoSpot: 0.7,
   maxEdge: 0.85, smooth: 0.03, press: 0.4, steer: 0.3, butterAt: 0.35,
 };
 
@@ -318,14 +319,16 @@ export class GamepadRider {
       // Pushed right over in the crouch the stick winds the spin, and the board runs straight at the lip.
       if (held) { edgeT *= 1 - turnL; pivot *= 1 - turnL; faT *= 1 - Math.abs(flipL); }
       if (lt > 0 && ride.speed > 1.5) {
-        // Speed check: swing the board heel-side across the line of travel and stand on the heel edge.
+        // Brake: swing the board heel-side across the line of travel and stand on the heel edge.
         const f = st.forward, v = st.velocity;
         // Signed angle from travel to the toe side (toe = forward x up), about +Y.
         const tx = -f.z, tz = f.x;
         const a = Math.atan2(v.z * tx - v.x * tz, v.x * tx + v.z * tz);
+        // A light squeeze holds a small skid angle; pulled through, the board is thrown right across: the stop.
         const want = (a > 0 ? 1 : -1) * (90 * DEG - t.brakeAngle * lt);
-        pivot = pivot * (1 - lt) - clamp((want - a) * 2, -1, 1) * lt * 0.7;
-        edgeT = edgeT * (1 - lt) - lt;
+        const on = Math.min(1, lt * 3);
+        pivot = pivot * (1 - on) - stopThrow(want - a) * on;
+        edgeT = edgeT * (1 - on) - Math.max(lt, on * 0.6);
       }
     }
 
