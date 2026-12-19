@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { kickerProfile } from '../terrain/BackcountryKickers';
+import { wedgeHalf, wedgeRise } from '../terrain/BackcountryKickers';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
 
@@ -129,7 +129,7 @@ export class KickerRenderer {
     let pf = 0, sf = 0;
     for (let i = 0; i < n; i++) {
       const e = shown[i]!, f = e.f;
-      const lip = f.s + f.inRun, hw = f.width / 2;
+      const lip = f.s + f.inRun, hw = wedgeHalf(f);
       e.near = cv.y > cv.x && lip - 2 >= cv.x && lip + 2 <= cv.y && f.lateral - hw - 2 >= cv.z && f.lateral + hw + 2 <= cv.w;
       if (e.near) {
         e.paintNear ??= this.buildPaint(f, true);
@@ -215,7 +215,7 @@ export class KickerRenderer {
    * triangles; afar it sits on the wedge.
    */
   private buildPaint(f: Feature, near: boolean): Float64Array {
-    const lip = f.s + f.inRun, hw = f.width / 2 - 0.3, ramp = f.inRun - f.runIn!;
+    const lip = f.s + f.inRun, hw = wedgeHalf(f) - 0.3, ramp = f.inRun - f.runIn!;
     const y = (s: number, l: number): number => near ? this.drawn(s, l) + 0.05 : this.terrain.heightLocal(s, l) + 0.06;
     const out = new Float64Array(PAINT_FLOATS);
     // (afar the last row folds onto the wedge's top edge: the lip band is the top strip only)
@@ -248,11 +248,11 @@ export class KickerRenderer {
    * side walls and the cut face going down into the coarse snow below.
    */
   private buildWedge(f: Feature): Float64Array {
-    const t = this.terrain, hw = f.width / 2, lip = f.s + f.inRun, ramp = f.inRun - f.runIn!;
+    const t = this.terrain, hw = wedgeHalf(f), lip = f.s + f.inRun, ramp = f.inRun - f.runIn!;
     // Points: top 5 stations x 3 across (0..14), side bases 5 x 2 (15..24), face base 3 (25..27).
     const v = new Float64Array(28 * 3);
     for (let r = 0; r < 5; r++) {
-      const u = f.runIn! + (ramp * r) / 4, s = f.s + u, sink = kickerProfile(f, u) + 1.2;
+      const u = f.runIn! + (ramp * r) / 4, s = f.s + u, sink = wedgeRise(f, u) + 1.2;
       for (let j = 0; j < 3; j++) {
         const l = f.lateral - hw + hw * j;
         const y = t.heightLocal(s, l);

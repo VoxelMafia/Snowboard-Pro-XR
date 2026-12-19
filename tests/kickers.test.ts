@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KICKERS_PER_SECTION, RAMPS } from '../src/terrain/BackcountryKickers';
+import { KICKERS_PER_SECTION, M_FACE, RAMPS } from '../src/terrain/BackcountryKickers';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer, type Feature } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
@@ -19,14 +19,16 @@ const BANDS = [-2, -1, 0, 1], LAST = 40;
 describe('backcountry kickers', () => {
   const { fp, spline, terrain } = world(1337);
   const all: { f: Feature; k: number; b: number }[] = [];
-  for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.runIn !== undefined) all.push({ f, k, b });
+  for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.runIn !== undefined && !f.sculpt) all.push({ f, k, b });
   const tiltAt = (s: number, l: number): number => Math.abs(fp.groundOffset(s, l + 6) - fp.groundOffset(s, l - 6)) / 12;
   const tag = (f: Feature): string => `kicker s=${f.s.toFixed(0)} l=${f.lateral.toFixed(0)} h=${f.height.toFixed(1)}`;
 
   it('stand all over the mountain: in every world, on every face, most sections, never crowded', () => {
     const perSection = new Map<string, number>(), worlds = new Map<string, number>();
-    for (const { k, b } of all) {
-      perSection.set(`${b}/${k}`, (perSection.get(`${b}/${k}`) ?? 0) + 1);
+    for (const { k, b } of all) perSection.set(`${b}/${k}`, (perSection.get(`${b}/${k}`) ?? 0) + 1);
+    // (a world counts a monster kicker as one of its kickers)
+    for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) {
+      if (f.runIn === undefined) continue;
       const z = fp.freeZone(k, b)!;
       worlds.set(z, (worlds.get(z) ?? 0) + 1);
     }
@@ -210,4 +212,63 @@ describe('backcountry kickers', () => {
     expect(sum).toBeGreaterThan(0);
     expect(us).toBeLessThan(5); // (whole suite in parallel on the PC: about 1 to 3.5)
   });
+});
+
+describe('monster kickers', () => {
+  const { fp, spline, terrain } = world(1337);
+  const monsters: { f: Feature; k: number; b: number }[] = [];
+  for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.sculpt) monsters.push({ f, k, b });
+  const tag = (f: Feature): string => `monster s=${f.s.toFixed(0)} l=${f.lateral.toFixed(0)}`;
+
+  it('every kilometre or two down every face, each in a section of its own, nothing designed moved for it', () => {
+    expect(monsters.length).toBeGreaterThan(BANDS.length * 5); // (one every 1.5 to 2 km down a face over 40 sections: a mellow or leaning stretch has none)
+    for (const b of BANDS) expect(monsters.filter((m) => m.b === b).length).toBeGreaterThan(3);
+    for (const { f, k, b } of monsters) {
+      expect(f.height).toBeGreaterThanOrEqual(5);
+      expect(f.landing).toBeGreaterThanOrEqual(50);
+      for (const g of fp.section(k, b)) {
+        if (g === f || g.kind === 'glade') continue;
+        const crosses = Math.abs(g.lateral - f.lateral) < g.width / 2 + 16 && g.s < f.s + f.length && g.s + g.length > f.s;
+        expect(crosses, `${tag(f)}: ${g.kind} at ${g.s.toFixed(0)}/${g.lateral.toFixed(0)}`).toBe(false);
+      }
+    }
+  });
+
+  it('the snow is shaped for it: a smooth run-in, a lip H metres over it, a face down from the lip and a long steep landing', () => {
+    for (const { f } of monsters) {
+      const lip = f.s + f.inRun, h = (s: number) => terrain.heightLocal(s, f.lateral);
+      // (no step anywhere along it but the face under the lip: the snow changes by less than its own steepest grade allows)
+      for (let s = f.s + 1; s < f.s + f.length - 1; s += 1) if (s < lip - 1 || s > lip + M_FACE + 1) expect(Math.abs(h(s + 1) - h(s)), `${tag(f)} at ${(s - f.s).toFixed(0)}`).toBeLessThan(1.5);
+      // the wedge stands out of the run-in's line and the landing falls away steeply
+      // (the wedge stands H over the packed snow beside it)
+      const beside = (terrain.heightLocal(lip, f.lateral - 16) + terrain.heightLocal(lip, f.lateral + 16)) / 2;
+      expect(h(lip) - beside, tag(f)).toBeGreaterThan(f.height - 2);
+      expect((h(lip + 20) - h(lip + 50)) / 30, tag(f)).toBeGreaterThan(0.25); // (shaped to the flight: gentle where the slow ones come down, steep further out)
+    }
+  }, 120_000);
+
+  it('no tree stands on it', () => {
+    for (const { f, k, b } of monsters) for (const t of [...fp.trees(k, b), ...fp.trees(k, b + 1)]) {
+      if (t.s <= f.s || t.s >= f.s + f.length) continue;
+      expect(Math.abs(t.l - f.lateral), tag(f)).toBeGreaterThan(10);
+    }
+  });
+
+  it('ridden straight down the run-in the rider flies far and rides the landing away', () => {
+    const bad: string[] = [], short: string[] = [];
+    let big = 0;
+    for (const { f } of monsters.slice(0, 6)) {
+      const airLog: string[] = [];
+      const r = rideBench({ s: f.s + 3, l: f.lateral, amp: 0, seconds: 14, airLog });
+      const at = airLog.findIndex((a) => Math.abs(Number(/^s=(\d+)/.exec(a)?.[1] ?? 0) - f.s - f.inRun) < 6), off = airLog[at];
+      const t = Number(/(\d+\.\d)s/.exec(airLog[at + 1] ?? '')?.[1] ?? 0); // (each flight is logged as where it left, then how long it flew)
+      if (r.bail) bad.push(`${tag(f)}: ${r.bail} ${airLog.join(' | ')}`);
+      else if (off && t >= 1.8) big++;
+      else short.push(`${tag(f)}: ${airLog.join(' | ')}`);
+    }
+    expect(bad).toEqual([]);
+    // (dropped in from a standstill at the top of the run-in; a rider coming down the face brings more)
+    expect(big, short.join('\n')).toBeGreaterThanOrEqual(4);
+  }, 120_000);
+  void spline;
 });
