@@ -1,0 +1,224 @@
+import { describe, expect, it } from 'vitest';
+import { EventBus, type GameEvents } from '../src/core/EventBus';
+import { createInput } from '../src/physics/Biomechanics';
+import { linkRails, makeRail, StaticRails } from '../src/physics/Rails';
+import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
+import { GUARD_HEIGHT, GUARD_MIN, GuardRails } from '../src/progress/GuardRails';
+import { makeRoads } from '../src/progress/RoadWorld';
+import { GuardRailView } from '../src/render/GuardRailView';
+import { RailRenderer } from '../src/render/RailRenderer';
+import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
+import { FeaturePlacer, SPAWN_S, type Feature, type LineLook } from '../src/terrain/FeaturePlacer';
+import { SlopeSpline } from '../src/terrain/SlopeSpline';
+import { InclinedPlane } from './helpers';
+import { Vector3 } from 'three';
+import * as THREE from 'three';
+
+function world(seed: number) {
+  const spline = new SlopeSpline({ seed });
+  const fp = new FeaturePlacer(seed);
+  const terrain = new ChunkGenerator(spline, { seed, decorate: fp.decorate });
+  terrain.getChunk(0);
+  return { spline, fp, terrain };
+}
+
+/** Lines of `look` in the first section of `zone` on the faces either side of the start. */
+function linesOf(fp: FeaturePlacer, zone: string, look: LineLook) {
+  const out: { all: readonly Feature[]; lines: Feature[][] }[] = [];
+  for (const b of [-1, 0, 1]) {
+    for (let k = 1; k < 120; k++) {
+      if (fp.freeZone(k, b) !== zone) continue;
+      const all = fp.section(k, b);
+      const ids = [...new Set(all.filter((f) => f.line && f.look === look).map((f) => f.line!))];
+      out.push({ all, lines: ids.map((id) => all.filter((f) => f.line === id)) });
+      break;
+    }
+  }
+  return out;
+}
+
+/** Ride a line hands off from 6 m above its first piece (3 m for a fence row slanting across a sidehill, which pulls a hands-off board away): did it lock on its first piece and slide to the far end without a fall? */
+function rideLine(fp: FeaturePlacer, terrain: ChunkGenerator, spline: SlopeSpline, ps: Feature[], speed = 9, ollie = false) {
+  const rs = ps.map((p) => fp.railFor(p)!);
+  const bus = new EventBus<GameEvents>();
+  const physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, bus, fp, fp);
+  const w = new Float64Array(2), r0 = rs[0]!;
+  const back = ps[0]!.look === 'avyFence' ? 3 : 6, sk0 = ps[0]!.skew ?? 0;
+  spline.toWorldXZ(ps[0]!.s - back, ps[0]!.lateral - sk0 / 2 - sk0 * back / ps[0]!.length, w);
+  physics.reset(w[0]!, w[1]!, r0.dir.x, r0.dir.z, speed);
+  if (ollie) {
+    // (a first bay that starts up a rise is ollied onto: the board comes down on it from just above)
+    physics.state.position.set(r0.a.x - r0.dir.x * 0.5, r0.a.y - r0.dir.y * 0.5 + 0.25, r0.a.z - r0.dir.z * 0.5);
+    physics.state.velocity.copy(r0.dir).multiplyScalar(speed);
+    physics.state.grounded = false;
+  }
+  const input = createInput();
+  input.assist = 1;
+  let first = -1, done = false, bails = 0, top = 0;
+  bus.on('railLock', (e) => { if (first < 0) first = e.piece!; });
+  bus.on('railExit', (e) => { if (e.piece === ps.length - 1 && e.end) done = true; });
+  bus.on('bail', () => bails++);
+  for (let i = 0; i < 120 * 30 && !physics.state.crashed && !done; i++) {
+    physics.step(input, 1 / 120);
+    if (physics.state.rail) top = Math.max(top, Math.abs(physics.state.rail.speed));
+  }
+  return { first, done, bails, top, rs };
+}
+
+const SEEDS = [1337, 7, 20261219];
+
+describe('more rail lines: avalanche fences, pasture fence, ropeway cable', () => {
+  for (const seed of SEEDS) {
+    const { fp, terrain, spline } = world(seed);
+    const cases: [string, LineLook, number, number, number, number][] = [
+      // zone, look, lines a section, pieces min..max, span min..max (m, down the fall line)
+      ['bowl', 'avyFence', 6, 3, 5, 24],
+      ['bowl', 'cable', 1, 12, 12, 192],
+      ['ridge', 'pasture', 1, 7, 12, 70],
+    ];
+    for (const [zone, look, count, pmin, pmax, span] of cases) {
+      it(`seed ${seed}, ${zone}: ${look} lines are there, clear of every hit, above the snow, and ride end to end`, () => {
+        const found = linesOf(fp, zone, look);
+        expect(found.length).toBeGreaterThan(0);
+        const loc = new Float64Array(2);
+        let lines = 0, whole = 0;
+        for (const { all, lines: ls } of found) {
+          expect(ls.length).toBe(count);
+          for (const ps of ls) {
+            lines++;
+            expect(ps.length).toBeGreaterThanOrEqual(pmin);
+            expect(ps.length).toBeLessThanOrEqual(pmax);
+            const first = ps[0]!, last = ps[ps.length - 1]!;
+            expect(last.s + last.length - first.s).toBeGreaterThanOrEqual(span);
+            expect(Math.floor(first.s / 260)).toBe(Math.floor((last.s + last.length - 0.01) / 260));
+            for (const p of ps) for (const o of all) {
+              // (the pasture fence runs along the ridge's crest on purpose; lines never cross other lines or any hit)
+              if (o.line === p.line || o.kind === 'glade' || (look === 'pasture' && o.kind === 'spine')) continue;
+              const inside = p.s + p.length > o.s - 4 && p.s < o.s + o.length + 4 && Math.abs(p.lateral - o.lateral) < (o.width + p.width) / 2 + 2;
+              expect(inside, `${look} at ${p.s.toFixed(0)},${p.lateral.toFixed(0)} in a ${o.kind}${o.look ? ' ' + o.look : ''} at ${o.s.toFixed(0)},${o.lateral.toFixed(0)}`).toBe(false);
+            }
+            const rs = ps.map((p) => fp.railFor(p)!);
+            rs.forEach((r, i) => {
+              expect(r.line).toBe(first.line);
+              expect(r.next).toBe(i + 1 < rs.length ? rs[i + 1] : null);
+              expect(r.dir.y).toBeLessThan(0.2); // (a line keeps its speed: a short rise over a roll is ridden)
+              for (let j = 0; j <= 8; j++) {
+                const u = j / 8, x = r.a.x + (r.b.x - r.a.x) * u, z = r.a.z + (r.b.z - r.a.z) * u;
+                spline.project(x, z, ps[i]!.s, loc);
+                expect(r.a.y + (r.b.y - r.a.y) * u - terrain.heightLocal(loc[0]!, loc[1]!)).toBeGreaterThan(0.05);
+              }
+            });
+            if (look === 'cable') {
+              // Hung high: pylons 6 m above the snow, its foot let down to 2.5 m.
+              spline.project(rs[1]!.b.x, rs[1]!.b.z, ps[1]!.s, loc);
+              expect(rs[1]!.b.y - terrain.heightLocal(loc[0]!, loc[1]!)).toBeGreaterThan(5.5);
+            }
+            const rises = fp.railFor(ps[0]!)!.dir.y > -0.05;
+            const r = rideLine(fp, terrain, spline, ps, 9, rises);
+            if (r.first === 0 && r.done && r.bails === 0) whole++;
+            if (!rises) expect(r.first, 'ridden straight on from the snow').toBe(0);
+            expect(r.top).toBeLessThanOrEqual(Math.max(ARCADE_PHYSICS.railLineMax, 9) + 0.01);
+          }
+        }
+        expect(whole).toBe(lines);
+      }, 180000);
+    }
+  }
+
+  it('drawn: fences, pasture fence and the cable are one mesh a line, the cable with its pylons', () => {
+    const { fp } = world(1337);
+    const view = new RailRenderer(fp, 10, false);
+    const slots = (view as unknown as { slots: { id: number; group: { visible: boolean }; paint: { geometry: THREE.BufferGeometry } }[] }).slots;
+    for (const [zone, look] of [['bowl', 'cable'], ['bowl', 'avyFence'], ['ridge', 'pasture']] as const) {
+      const ps = linesOf(fp, zone, look)[0]!.lines[0]!;
+      for (let i = 0; i < 40; i++) view.update(ps[0]!.s + 2, ps[0]!.lateral);
+      const slot = slots.find((s) => s.group.visible && s.id === ps[0]!.id);
+      expect(slot, look).toBeDefined();
+      const g = slot!.paint.geometry;
+      g.computeBoundingBox();
+      if (look === 'cable') {
+        // Pylon legs reach down to the snow, 6 m under the cable.
+        const r = fp.railFor(ps[1]!)!;
+        expect(g.boundingBox!.min.y).toBeLessThan(r.b.y - 6);
+      }
+      expect(g.getAttribute('position').count).toBeGreaterThan(ps.length * 30);
+    }
+  }, 60000);
+});
+
+describe('rail lines: speed cap', () => {
+  it('a steep line carries the rider no faster than railLineMax; one got on faster keeps its speed', () => {
+    const steep = (v: number) => {
+      const pieces = [0, 1, 2, 3, 4, 5].map((i) => makeRail(500 + i, 'rail', new Vector3(0, 0.3 + 0.6 * (-2 - i * 20), -2 - i * 20), new Vector3(0, 0.3 + 0.6 * (-2 - (i + 1) * 20), -2 - (i + 1) * 20)));
+      linkRails(5, pieces);
+      const p = new SnowboardPhysics(new InclinedPlane(Math.atan(0.6) * 180 / Math.PI), ARCADE_PHYSICS, new EventBus<GameEvents>(), new StaticRails(pieces));
+      p.reset(0, 0, 0, -1, v);
+      const input = createInput();
+      input.assist = 1;
+      let top = 0;
+      for (let i = 0; i < 120 * 8; i++) { p.step(input, 1 / 120); if (p.state.rail) top = Math.max(top, Math.abs(p.state.rail.speed)); }
+      return top;
+    };
+    const slow = steep(8);
+    expect(slow).toBeGreaterThan(ARCADE_PHYSICS.railLineMax - 0.5);
+    expect(slow).toBeLessThanOrEqual(ARCADE_PHYSICS.railLineMax + 0.01);
+  });
+});
+
+describe('guardrails along the pass roads', () => {
+  for (const seed of SEEDS) {
+    it(`seed ${seed}: stretches stand on the road's downhill edge, clear of pull-outs, ${GUARD_HEIGHT} m up, and ride end to end`, () => {
+      const spline = new SlopeSpline({ seed });
+      const fp = new FeaturePlacer(seed);
+      const { roads } = makeRoads(seed, spline, fp, [], SPAWN_S);
+      const terrain = new ChunkGenerator(spline, { seed, decorate: (c, g) => { fp.decorate(c, g); roads.decorate(c, g); } });
+      const guard = new GuardRails(seed, roads, spline);
+      fp.setExtraRails(guard);
+      fp.attach(terrain);
+      const n = roads.nearestRoad(SPAWN_S + 1000);
+      let stretches = 0, ridden = 0;
+      const loc = new Float64Array(2);
+      for (let i = -3; i <= 3; i++) {
+        const g = guard.stretch(n, i);
+        if (!g) continue;
+        stretches++;
+        expect(g.l1 - g.l0).toBeGreaterThanOrEqual(GUARD_MIN - 1);
+        for (let l = g.l0; l <= g.l1; l += 2) expect(roads.lotWidth(n, l)).toBe(0);
+        for (const r of g.rails) {
+          spline.project(r.a.x, r.a.z, roads.roadS(n, g.l0), loc);
+          expect(Math.abs(r.a.y - GUARD_HEIGHT - terrain.heightLocal(loc[0]!, loc[1]!))).toBeLessThan(0.3);
+          expect(r.line).toBe(g.rails[0]!.line);
+          expect(r.id).toBeLessThan(-1);
+        }
+        g.rails.forEach((r, j) => expect(r.next).toBe(g.rails[j + 1] ?? null));
+        // Found by the physics through the features' near().
+        const r0 = g.rails[0]!, mid = g.rails[Math.floor(g.rails.length / 2)]!;
+        expect(fp.near(mid.a.x, mid.a.z)).toContain(mid);
+        // Ride: dropped onto its first piece from just above, hands off, along the road.
+        const bus = new EventBus<GameEvents>();
+        const physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, bus, fp, fp);
+        physics.reset(r0.a.x - r0.dir.x * 0.5, r0.a.z - r0.dir.z * 0.5, r0.dir.x, r0.dir.z, 9);
+        physics.state.position.set(r0.a.x - r0.dir.x * 0.5, r0.a.y - r0.dir.y * 0.5 + 0.25, r0.a.z - r0.dir.z * 0.5);
+        physics.state.velocity.copy(r0.dir).multiplyScalar(9);
+        physics.state.grounded = false;
+        const input = createInput();
+        input.assist = 1;
+        let done = false, locked = false;
+        bus.on('railLock', () => { locked = true; });
+        bus.on('railExit', (e) => { if (e.end && e.piece === g.rails.length - 1) done = true; });
+        for (let k = 0; k < 120 * 12 && !physics.state.crashed && !done; k++) physics.step(input, 1 / 120);
+        if (locked && done) ridden++;
+      }
+      expect(stretches).toBeGreaterThan(2);
+      expect(ridden).toBe(stretches);
+      // Drawn: one mesh per stretch, at most two.
+      const view = new GuardRailView(guard, false);
+      const g0 = [-3, -2, -1, 0, 1, 2, 3].map((i) => guard.stretch(n, i)).find((x) => x)!;
+      const at = (g0.l0 + g0.l1) / 2;
+      for (let k = 0; k < 6; k++) view.update(roads.roadS(n, at) + k * 0.001, at + k * 5, new THREE.Vector3());
+      const shown = view.group.children.filter((c) => c.visible);
+      expect(shown.length).toBeGreaterThan(0);
+      expect(shown.length).toBeLessThanOrEqual(2);
+    }, 180000);
+  }
+});

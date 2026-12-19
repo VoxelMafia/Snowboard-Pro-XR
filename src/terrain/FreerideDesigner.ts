@@ -1,4 +1,4 @@
-import type { Feature, FeatureKind, FeaturePlacer } from './FeaturePlacer';
+import type { Feature, FeatureKind, FeaturePlacer, LineLook } from './FeaturePlacer';
 
 /**
  * Freeride faces cycle through the kinds of terrain the big backcountry films and events are
@@ -271,6 +271,46 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
     }
   };
   /**
+   * A line of `count` straight pieces of `len` m from (u, l), each drifting `skew` m to the side
+   * along its length, and `tops(j)` m above the snow at the end of piece j. The first piece starts
+   * drifted in (0.15 m) so it is ridden straight onto from the snow. One line id, joined end to end.
+   */
+  const strung = (look: LineLook, u: number, l: number, count: number, len: number, skew: (j: number) => number, tops: (j: number) => number): void => {
+    let at = u, lat = l, top = 0.15, line = 0;
+    for (let j = 0; j < count; j++) {
+      const sk = skew(j);
+      const f = mk('rail', at, lat + sk / 2);
+      if (j === 0) line = f.id;
+      f.length = len; f.width = 1.2 + Math.abs(sk); f.skew = sk;
+      f.topStart = top; f.topEnd = tops(j);
+      f.line = line; f.piece = j; f.pieces = count; f.look = look;
+      at += len; lat += sk; top = f.topEnd;
+    }
+  };
+  /**
+   * A row of old wooden avalanche fences: 3 to 5 bays of 8 m set slanting across an open face
+   * (about 20 degrees off the fall line, toward `side`), boards 0.9 m above the snow, the top bay
+   * drifted in. Rows lie staggered, so the end of one throws the rider at the start of the next.
+   */
+  const avyFence = (u: number, l: number, side: number, i: number): void => {
+    const bays = 3 + Math.floor(rnd(90 + i) * 3);
+    strung('avyFence', u, l, bays, 8, () => side * 2.9, (j) => (j === bays - 1 ? 0.55 : 0.9));
+  };
+  /** An old pasture fence down a ridge back: 7 to 12 bays of 10 m, its top rail 1 m up, wandering a little. */
+  const pasture = (u: number, l: number, i: number): void => {
+    const bays = 7 + Math.floor(rnd(100 + i) * 6);
+    strung('pasture', u, l, bays, 10, (j) => (rnd(110 + i * 16 + j) - 0.5) * 1.6, (j) => (j === bays - 1 ? 0.6 : 1));
+  };
+  /**
+   * The cable of an abandoned material ropeway, 192 m down the face: anchored low at the ruins of
+   * its top station, then hung from wooden pylons every 32 m (6 m up), sagging to 4.5 m between,
+   * and let down to 2.5 m over deep powder at its foot, where the rider drops off into the snow.
+   */
+  const cable = (u: number, l: number): void => {
+    const spans = 12;
+    strung('cable', u, l, spans, 16, () => 0, (j) => (j === 0 ? 2.5 : j === spans - 1 ? 2.5 : j % 2 === 1 ? 6 : 4.5));
+  };
+  /**
    * Open water to skim: a flat sheet `len` long and `width` wide, the ground levelled under it
    * with banks easing in above (bank metres) and out below.
    */
@@ -414,17 +454,22 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       break;
     }
     case 'bowl': {
-      // Nothing in the middle but snow: the rims carry the hits.
+      // Nothing in the middle but snow and the old ropeway's cable: the rims carry the hits.
       for (const sd of [-1, 1]) {
         lip(20, bc + sd * 84, 1.6 * big, sd);
         lip(100, bc + sd * 80, 2 * big, sd);
         lip(180, bc + sd * 86, 1.8 * big, sd);
       }
+      cable(14, bc + (rnd(80) - 0.5) * 8);
+      // Avalanche fences across the open slopes either side of it, three staggered rows a side.
+      for (const sd of [-1, 1]) for (let r = 0; r < 3; r++) avyFence(30 + r * 52, bc + sd * (34 + (r % 2) * 8), -sd, r + (sd > 0 ? 3 : 0));
       break;
     }
     case 'ridge': {
       // A crest down the middle of the face, corniced on both edges, with drops off its flanks.
       spine(10, bc, 8 * big, 236).width = 44;
+      // An old pasture fence along the back of the crest, beside its very top.
+      pasture(16, bc + 9, 0);
       for (const sd of [-1, 1]) {
         lip(40, bc + sd * 30, 1.5 * big, sd);
         lip(140, bc + sd * 30, 1.8 * big, sd);

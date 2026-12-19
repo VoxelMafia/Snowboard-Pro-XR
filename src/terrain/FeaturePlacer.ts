@@ -60,6 +60,12 @@ export interface Feature {
   skew?: number;
   /** A line's trunk whose root end rests on a boulder this many metres high (a kink in the line). */
   prop?: number;
+  /**
+   * What a line is made of (absent = 'trunk'): fallen trunks; an old wooden avalanche fence
+   * (snow-fence boards on posts) set across an open face; a pasture fence with a top rail down a
+   * ridge; or the steel cable of an abandoned material ropeway, hung from wooden pylons.
+   */
+  look?: LineLook;
   /** Glacier ice: a serac (an ice cliff) whose face is blue ice rather than granite. */
   ice?: boolean;
   /** Crevasse: width of the open slot to clear, metres. */
@@ -77,6 +83,8 @@ export interface Feature {
    */
   runIn?: number;
 }
+
+export type LineLook = 'trunk' | 'avyFence' | 'pasture' | 'cable';
 
 /** Collision (and drawn) radius of the boulder under a deadfall line's kink, metres. */
 export const PROP_RADIUS = 0.9;
@@ -2188,9 +2196,17 @@ export class FeaturePlacer implements RailProvider {
     return rail;
   }
 
+  private extraRails: RailProvider | null = null;
+  /** Rails that are not features (the pass roads' guardrails): handed out by near() with the features' own. */
+  setExtraRails(p: RailProvider | null): void { this.extraRails = p; }
+
   near(x: number, z: number): readonly Rail[] {
     const list = this.nearList;
     list.length = 0;
+    if (this.extraRails) {
+      const more = this.extraRails.near(x, z);
+      for (let i = 0; i < more.length; i++) list.push(more[i]!);
+    }
     if (!this.spline) return list;
     this.spline.project(x, z, this.hintS, this.loc);
     this.hintS = Math.max(0, this.loc[0]!);
