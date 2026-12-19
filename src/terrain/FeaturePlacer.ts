@@ -410,6 +410,11 @@ export class FeaturePlacer implements RailProvider {
    * The backcountry kickers of section k on face b. Each lies wholly inside its own section and
    * face, so one short list answers every question about a point (asked many times a physics step).
    */
+  /** True once section (k, b) has been laid out (asking for it then costs nothing). */
+  sectionReady(k: number, b: number): boolean {
+    return this.cache.has(FeaturePlacer.key(k, b));
+  }
+
   kickers(k: number, b: number): readonly Feature[] {
     if (k < 1 || this.resortMode) return NONE;
     const key = FeaturePlacer.key(k, b);
@@ -460,8 +465,8 @@ export class FeaturePlacer implements RailProvider {
   private kickerHeight(f: Feature, u: number, l: number): number {
     const dl = l - f.lateral, half = f.width / 2, ad = Math.abs(dl);
     if (ad >= half + 4) return 0;
-    // (straight-cut side walls, the way a crew shapes it: they throw a hard shadow line on the snow)
-    let h = kickerProfile(f, u) * this.fade(dl, half, 1.8);
+    // (shoulders that run out into the slope over a few metres: the kicker grows out of the hill, it is not set on it)
+    let h = kickerProfile(f, u) * this.fade(dl, half, 3.5);
     const m = this.kickerWorked(f, u, dl, 2.5);
     if (m > 0) h += (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * m;
     // The snow dug out of the track is thrown up either side: two low berms line the run-in and

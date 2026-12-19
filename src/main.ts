@@ -52,6 +52,7 @@ import { createRiderTrack, poseFromInput, RiderModel, type RiderPose } from './r
 import { easeLean } from './render/RidingLean';
 import { trackToBoard } from './vr/AvatarTracking';
 import { RailRenderer } from './render/RailRenderer';
+import { KickerRenderer } from './render/KickerRenderer';
 import { TerrainRenderer } from './render/TerrainRenderer';
 import { TrickTracker } from './training/TrickTracker';
 import { ChunkGenerator } from './terrain/ChunkGenerator';
@@ -288,6 +289,10 @@ const railView = new RailRenderer(features, quality.name === 'desktop' ? 16 : 12
 carSave.attach(scene, terrain, quality.name === 'desktop');
 carSave.bindHeadset(renderer, camera);
 scene.add(railView.group);
+// Backcountry kickers: blue paint on every lip, and a snow wedge where the coarse far ring would lose one.
+const kickerView = new KickerRenderer(features, terrain, quality.nearCell, terrainView.covered,
+  (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength, quality.name === 'desktop' ? 800 : 400, quality.name === 'desktop' ? 24 : 12);
+scene.add(kickerView.group);
 const rig = new FirstPersonRig(camera);
 rig.lookPitch = Number(params.get('pitch') ?? rig.lookPitch);
 rig.lookYaw = Number(params.get('yaw') ?? rig.lookYaw);
@@ -532,6 +537,7 @@ function placeRider(atS: number, atL: number, speed: number): void {
   terrainView.setOrigin(origin);
   farView?.setOrigin(origin);
   railView.setOrigin(origin);
+  kickerView.setOrigin(origin);
   comfort.reset(yawOf(Math.sin(h), -Math.cos(h)));
   trailToe.break();
   trailHeel.break();
@@ -856,6 +862,7 @@ function renderFrame(alpha: number): void {
     terrainView.setOrigin(origin);
     farView?.setOrigin(origin);
     railView.setOrigin(origin);
+    kickerView.setOrigin(origin);
   }
   ghosts.update(dt, underWay ? rideDt : 0, riderS, origin, room.count === 0 && (underWay || (flow.state === 'hold' && !runOver)), underWay);
   resort.stream(features, spline, terrain, riderS, riderL, origin);
@@ -864,6 +871,7 @@ function renderFrame(alpha: number): void {
   terrainView.update(riderS, riderL);
   farView?.update(riderS, riderL);
   railView.update(riderS, riderL);
+  kickerView.update(riderS, riderL);
   carSave.frame(dt, riderS, riderL, origin, xr.active);
 
   renderPos.lerpVectors(prevPos, s.position, alpha).sub(origin);
@@ -1327,7 +1335,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, s
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
