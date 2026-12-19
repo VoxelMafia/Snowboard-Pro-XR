@@ -14,8 +14,8 @@ export interface SkinJoints {
   hands: THREE.Vector3[];
 }
 
-// Panel ids painted by tools/build_rider.py (vertex colour g = id / 5, r = baked shade).
-const PANELS = [0xd9281b, 0x26282d, 0xe9dfc8, 0x9a1b12, 0x141518, 0x303b49].map((c) => new THREE.Color(c));
+// Panel ids painted by tools/build_rider_outfit.py (vertex colour g = id / 5, r = baked shade). Panel 5: the pants, deep red.
+const PANELS = [0xd9281b, 0x26282d, 0xe9dfc8, 0x9a1b12, 0x141518, 0x5c1712].map((c) => new THREE.Color(c));
 const SIDES = ['l', 'r'] as const; // the rider's left foot leads (index 0)
 
 interface Joint { bone: THREE.Bone; rest: THREE.Matrix4; at: THREE.Vector3 }

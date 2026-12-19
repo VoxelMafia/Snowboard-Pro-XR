@@ -516,14 +516,14 @@ export class RiderModel {
     return this.skin;
   }
 
-  /** Swap the lofted jacket, sleeves and pants for the skinned clothes; head kit, hood, cords and mitts stay. */
+  /** Swap the lofted jacket, sleeves and pants for the skinned clothes (which bring their own hood); head kit and mitts stay. */
   attachSkin(skin: RiderSkin): void {
     const cloth = this.batch.mesh.material as THREE.Material;
     for (const b of [this.batch, this.povBatch]) {
       this.root.remove(b.mesh);
       b.mesh.geometry.dispose();
     }
-    const body = new Set<THREE.Object3D>([this.torso.mesh, this.seat, ...this.legs.map((l) => l.mesh), ...this.sleeves.map((a) => a.mesh)]);
+    const body = new Set<THREE.Object3D>([this.torso.mesh, this.seat, this.hood, ...this.cords, ...this.legs.map((l) => l.mesh), ...this.sleeves.map((a) => a.mesh)]);
     const parts: THREE.Mesh[] = [], povParts: THREE.Mesh[] = [];
     this.root.traverse((o) => { if (o instanceof THREE.Mesh && !body.has(o)) parts.push(o); });
     for (const mitt of this.mitts) mitt.traverse((part) => { if (part instanceof THREE.Mesh) povParts.push(part); });
