@@ -89,6 +89,11 @@ export class Vehicles {
   private readonly p = new THREE.Vector3();
   private readonly one = new THREE.Vector3(1, 1, 1);
   private seed = 1;
+  /** Lamps: sled headlights, the snowcat's light bar, the heli's red beacon. One batch, lit after dark. */
+  private readonly lamps: THREE.InstancedMesh;
+  private readonly lampColor = new THREE.Color();
+  private readonly lampLocal = new THREE.Matrix4();
+  private night = 0;
 
   constructor(
     private readonly ground: Ground,
@@ -110,6 +115,9 @@ export class Vehicles {
     // (single meshes keep frustum culling: their bounds follow the matrix; the instanced sleds move too far for theirs)
     for (const m of [this.cat, this.heli, this.rotor]) m.matrixAutoUpdate = false;
     this.group.add(this.sleds, this.cat, this.heli, this.rotor);
+    this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.3, 0.12), new THREE.MeshBasicMaterial({ toneMapped: false }), n + 3);
+    this.lamps.frustumCulled = false;
+    this.group.add(this.lamps);
     for (let i = 0; i < n; i++) this.sledState.push({ s: -1e9, l: 0, dir: 1, speed: 0, phase: 0, x: 0, y: 0, z: 0, yaw: 0 });
     this.catState = { s: -1e9, l: 0, dir: -1, speed: 3, phase: 0, x: 0, y: 0, z: 0, yaw: 0 };
   }
@@ -149,6 +157,22 @@ export class Vehicles {
   }
 
   /** Once per frame. `s` is the rider's distance down the fall line; positions are world space. */
+  /** Lamp i at `local` offset (m, in the vehicle's frame) of the vehicle matrix in m4, coloured hex at `k` 0..1 brightness. */
+  private lamp(i: number, lx: number, ly: number, lz: number, sx: number, hex: number, k: number): void {
+    this.lampLocal.makeScale(sx, 1, 1).setPosition(lx, ly, lz);
+    this.lampLocal.premultiply(this.m4);
+    this.lamps.setMatrixAt(i, this.lampLocal);
+    // Dull glass by day; past 1 at night so the bloom catches it.
+    const b = 0.25 + k * 3.5 * this.night;
+    this.lampColor.setHex(hex).multiplyScalar(b);
+    this.lamps.setColorAt(i, this.lampColor);
+  }
+
+  /** 0 day .. 1 night: how strongly the lamps burn. */
+  setNight(night: number): void {
+    this.night = night;
+  }
+
   frame(dt: number, riderS: number, riderL: number, origin: THREE.Vector3, time: number): void {
     this.group.position.set(-origin.x, -origin.y, -origin.z);
     // Snowmobiles: carve down (or climb) the open faces off to the sides, weaving, throwing snow.
@@ -168,6 +192,7 @@ export class Vehicles {
       this.onGround(v, 1.2, 0.6);
       if (first) this.onGround(v, 1.2, 0.6);
       this.sleds.setMatrixAt(i, this.m4);
+      this.lamp(i, 0, 0.85, 1.35, 1, 0xfff2d0, 1);
       if (this.puffs && this.rnd() < dt * 14) {
         const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
         this.puffs.puff(v.x - fx * 1.6, v.y + 0.3, v.z - fz * 1.6, -fx * 3, 2.5, -fz * 3, 0.8, 2.2, 1.2);
@@ -186,6 +211,7 @@ export class Vehicles {
     c.phase += dt * 0.05;
     this.onGround(c, 3, 2);
     this.cat.matrix.copy(this.m4);
+    this.lamp(this.sledState.length, 0, 3.85, 1.0, 4.6, 0xffc640, 1);
     // Helicopter: circles a ridge ahead and comes down to it, like a drop.
     this.heliT += dt;
     if (this.heliS < riderS + (this.demo ? 60 : 150) || this.heliS > riderS + 1200) {
@@ -207,6 +233,11 @@ export class Vehicles {
     this.p.set(hx, hy, hz);
     this.m4.compose(this.p, this.q, this.one);
     this.heli.matrix.copy(this.m4);
+    // Red anti-collision beacon on the tail fin, a flash a second; a white landing light under the nose.
+    this.lamp(this.sledState.length + 1, 0, 4.2, -7.6, 0.6, 0xff2020, Math.sin(time * 6.3) > 0.6 ? 1 : 0.1);
+    this.lamp(this.sledState.length + 2, 0, 1.0, 2.4, 1, 0xffffff, 1);
+    this.lamps.instanceMatrix.needsUpdate = true;
+    if (this.lamps.instanceColor) this.lamps.instanceColor.needsUpdate = true;
     this.e.set(0, time * 28, 0);
     this.q.setFromEuler(this.e);
     this.p.set(0, 3.75, 0.2).applyMatrix4(this.heli.matrix);

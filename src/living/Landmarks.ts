@@ -83,6 +83,10 @@ export class Landmarks {
   private readonly dark = new THREE.Color(0x2a3442);
   private readonly warm = new THREE.Color(0xffb54a);
   private seed = 23;
+  private lo = 0;
+  private hi = 0;
+  private readonly scale = new THREE.Vector3();
+  private readonly base: THREE.Mesh;
 
   constructor(
     private readonly ground: Ground,
@@ -102,6 +106,12 @@ export class Landmarks {
     this.windows = new THREE.Mesh(windowGeometry(), this.windowMat);
     this.windows.matrixAutoUpdate = false;
     this.group.add(this.windows);
+    // Dry-stone base under the hut: 1 m tall, hanging down from the floor, stretched to the slope.
+    const stone = new THREE.BoxGeometry(6.4, 1, 5.4);
+    stone.translate(0, -0.5, 0);
+    this.base = new THREE.Mesh(merge([paint(stone, 0x6d6a66)]), mat);
+    this.base.matrixAutoUpdate = false;
+    this.group.add(this.base);
   }
 
   private rnd(): number {
@@ -109,23 +119,53 @@ export class Landmarks {
     return (this.seed - 1) / 2147483646;
   }
 
+  /** Height spread under a 9 m square at (x, z), and the lowest and highest corner. */
+  private spread(x: number, z: number): number {
+    let lo = 1e9, hi = -1e9;
+    for (let i = 0; i < 4; i++) {
+      const h = this.ground.sample(x + (i & 1 ? 4.5 : -4.5), z + (i & 2 ? 4.5 : -4.5), this.gs).height;
+      lo = Math.min(lo, h); hi = Math.max(hi, h);
+    }
+    this.lo = lo; this.hi = hi;
+    return hi - lo;
+  }
+
+  /**
+   * Set landmark k out ahead. Huts, flags and arches look for the flattest of a few spots (a hut
+   * stands on a bench, not a 35 degree face); the ice fall looks for the steepest, and turns its back
+   * to the slope so the ice hangs down the rise behind it.
+   */
   private place(k: number, riderS: number, riderL: number): void {
-    const s = riderS + (this.demo ? 45 + k * 35 : 300 + this.rnd() * 900);
-    const side = this.rnd() < 0.5 ? -1 : 1;
-    const l = this.demo ? riderL + side * 22 : this.corridor(s) + side * (40 + this.rnd() * 70);
-    this.slope.toWorldXZ(s, l, this.xz);
+    const steep = k === 2;
+    const s0 = riderS + (this.demo ? 45 + k * 35 : 300 + this.rnd() * 900);
+    let best = steep ? -1 : 1e9, bs = s0, bl = 0, bside = 1;
+    for (let c = 0; c < 8; c++) {
+      const s = s0 + c * 9;
+      const side = this.rnd() < 0.5 ? -1 : 1;
+      const l = this.demo ? riderL + side * (20 + c * 3) : this.corridor(s) + side * (40 + this.rnd() * 70);
+      this.slope.toWorldXZ(s, l, this.xz);
+      const d = this.spread(this.xz[0]!, this.xz[1]!);
+      if (steep ? d > best : d < best) { best = d; bs = s; bl = l; bside = side; }
+    }
+    this.slope.toWorldXZ(bs, bl, this.xz);
     const x = this.xz[0]!, z = this.xz[1]!;
-    // Every one faces the line it stands beside.
-    this.slope.toWorldXZ(s, l - side * 10, this.xz);
+    this.spread(x, z);
+    // Facing: the line it stands beside; the ice fall faces down the mountain.
+    if (steep) this.slope.toWorldXZ(bs + 10, bl, this.xz);
+    else this.slope.toWorldXZ(bs, bl - bside * 10, this.xz);
     const yaw = Math.atan2(this.xz[0]! - x, this.xz[1]! - z);
-    // Sit on the lowest corner so nothing floats on a slope.
-    let y = 1e9;
-    for (let i = 0; i < 4; i++) y = Math.min(y, this.ground.sample(x + (i & 1 ? 4 : -4), z + (i & 2 ? 4 : -4), this.gs).height);
     const m = this.meshes[k]!;
     this.e.set(0, yaw, 0);
-    m.matrix.makeRotationFromEuler(this.e).setPosition(x, y - 0.3, z);
-    if (k === 0) this.windows.matrix.copy(m.matrix);
-    this.at[k] = s;
+    // The hut sits on its uphill corner on a stone base down to the lowest; the rest sink in a little.
+    const y = k === 0 ? this.hi - 0.15 : steep ? this.lo - 0.5 : this.lo - 0.3;
+    m.matrix.makeRotationFromEuler(this.e).setPosition(x, y, z);
+    if (k === 0) {
+      this.windows.matrix.copy(m.matrix);
+      const h = Math.max(0.2, this.hi - this.lo + 0.4);
+      this.scale.set(1, h, 1);
+      this.base.matrix.makeRotationFromEuler(this.e).scale(this.scale).setPosition(x, y, z);
+    }
+    this.at[k] = bs;
   }
 
   /** `night` 0 day .. 1 night: the hut's windows light up as it gets dark. */
