@@ -261,10 +261,12 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   driftHold: 1,
   // The legs soak the small stuff: the board stays on the snow over ripples and only flies off real lips,
   // and a hop shorter than this is ridden through as if it never left.
-  crestHold: 2.3,
-  ledgeDrop: 0.8,
+  // Real lift-off is v^2*kappa > g: the legs soak a little more (about half a g), no more, so a fast
+  // roller throws you like it would on a real slope. Hops under 0.2 s are still ridden through.
+  crestHold: 1.5,
+  ledgeDrop: 0.6,
   minAirTime: 0.24,
-  hopFollow: 0.3,
+  hopFollow: 0.2,
   // Turn shape follows speed: a small command is a wide fast arc at speed and a tight turn when slow.
   speedShape: 1,
   // Full stick carves tighter: a deeper edge, and a slow turn closes up much more.
@@ -283,8 +285,9 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   edgeEase: 18,
   // Left alone the nose comes back onto the line of travel, so a turn never ends in a sideways scrub.
   noseFollow: 7,
-  // Glued to the snow: rollers and ripples are ridden, only a real drop, a kicker or a pop is an air.
-  glue: 3,
+  // Legs' reach (m): snow that falls away faster than a free fall from the board's line, by more than
+  // this, is an air (a roller at speed, a lip, a drop). Ripples stay ridden. (Was 3 m: rollers never flew.)
+  glue: 0.45,
   soak: 1.2,
   airHold: 2,
   // A physical rider with a little help: knees bent into the landing soak it up, a log ahead draws the board
@@ -1092,7 +1095,7 @@ export class SnowboardPhysics {
     // Let the legs and flex soak ordinary groomer ripple; release only on a real lip or a
     // genuinely sharp convex transition, instead of hopping at every sampled normal change.
     const groomer = this.gs.surface === 'groomer';
-    const flyOff = -kappa * speed * speed > gn * (groomer ? Math.max(3, c.crestHold) : c.crestHold) && speed > 4;
+    const flyOff = -kappa * speed * speed > gn * (groomer ? Math.max(1.8, c.crestHold) : c.crestHold) && speed > 4;
     // A ledge whose drop exceeds what one step of travel could follow always launches.
     const ledge = gap > (groomer ? 1.6 : c.ledgeDrop) + speed * this.rush * dt * 0.7;
     let fly = (gap > -0.005 && s.velocity.dot(this.gs.normal) > 0.25) || (flyOff && gap > 0) || ledge;
@@ -1169,7 +1172,7 @@ export class SnowboardPhysics {
   /**
    * Is the snow ahead a lip (a kicker's end, a ledge, a cliff edge) and not just a roller? Judged by
    * shape alone, whatever the speed: how far the ground falls below the board's line a few metres on.
-   * `sharp` is the fall at 2.5 m that counts as a lip; at 5 m it must be three times that.
+   * `sharp` is the legs' reach: the fall below the free-fall path at 2.5 m that counts (at 5 m, 1.5 times that).
    */
   private lipAhead(sharp: number): boolean {
     // (A ramp or wind lip that throws upward counts at half the fall: it was built to fly off.)
@@ -1182,10 +1185,15 @@ export class SnowboardPhysics {
     const h14 = this.ground.sample(s.position.x - dx * 14, s.position.z - dz * 14, this.gsAhead).height;
     const h8 = this.ground.sample(s.position.x - dx * 8, s.position.z - dz * 8, this.gsAhead).height;
     if (rise > 0 || rise - (h8 - h14) / 6 > 0.3) sharp *= 0.5;
+    const reach = sharp * (1 + (vh / 10) * (vh / 10));
     for (let i = 1; i <= 2; i++) {
       const d = 2.5 * i;
       this.ground.sample(s.position.x + dx * d, s.position.z + dz * d, this.gsAhead);
-      if (y + rise * d - this.gsAhead.height > sharp * (i === 1 ? 1 : 3)) return true;
+      // The ground must fall away faster than the rider would fall anyway (a free fall of d / vh seconds):
+      // that is when a real rider leaves the snow, so a fast roller throws and a slow one is ridden.
+      const t = d / vh;
+      // (Fast, a rider sucks the knees up over a knuckle like a pro absorbs a roller: the reach grows with speed.)
+      if (y + rise * d - this.gsAhead.height > reach * (i === 1 ? 1 : 1.5) + 0.5 * this.cfg.gravity * t * t) return true;
     }
     return false;
   }
