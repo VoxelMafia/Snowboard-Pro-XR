@@ -385,6 +385,9 @@ function restAhead(off: number, every: number, dir: number, v: number, u: number
       // (Kept going to the snow, it is only ever slowed onto the last landing it reaches, never hurried to the next.)
       ? dir * (dir * off + every * Math.floor((u * ttl + 0.15 - dir * off) / every))
       : off + every * Math.round((dir * (u > soft * ttl ? u * ttl - 0.5 * soft * ttl * ttl : (u * u) / (2 * soft)) - off) / every);
+  // A turn is not wound back to a landing it has passed while it is still going fast enough to come
+  // round to the next by itself: it goes on. Only a little past, or too slow for the next, it comes back.
+  if (!keep && left * dir < -0.35 && left * dir + every <= v * ttl * 1.1) left += dir * every;
   const d = left * dir;
   const lo = v > hard * ttl ? v * ttl - 0.5 * hard * ttl * ttl : (v * v) / (2 * hard), hi = Math.max(v, u * 0.8) * ttl + 7.5 * ttl * ttl;
   // (A whole turn more is never added: a flip let go late is stopped as hard as it takes.)
@@ -409,7 +412,7 @@ function easeOnto(left: number, rate: number, ttl: number, hard: number, calm: b
   // (Too close to float onto: braked as hard as it takes.)
   // (`fill` = the share of the time left that it takes: a flip has to be round with room to spare.)
   const T = Math.max(0.08, ttl * fill), w = d / T;
-  return dir * Math.max(-Math.min(hard, Math.max(40, (1.5 * (v - w)) / T)), Math.min(8, (w - v) * 6));
+  return dir * Math.max(-Math.min(hard, Math.max(40, (1.5 * (v - w)) / T)), Math.min(25, (w - v) * 6));
 }
 
 /**
@@ -1372,13 +1375,15 @@ export class SnowboardPhysics {
     const u = this.spotRate;
     const left = restAhead(ang, Math.PI, dir, v, u, ttl, soft, hard, keep, this.spotAim - s.spinAngle);
     this.spotAim = s.spinAngle + left;
-    if (v < 0.9 * u && left * dir > (u * u) / (2 * soft) + 0.3) {
-      // Let go early: what was thrown is still taken up before it is slowed.
+    // (A board that was never spun is only squared up, slowly: that is no trick.)
+    if (v < 0.9 * u && v < (left * dir) / Math.max(0.08, ttl * 0.9) && left * dir > (u * u) / (2 * soft) + 0.3) {
+      // Let go early: what was thrown is still taken up, as far as the turn needs it to come round.
       this.pullSpin(Math.max(-70, Math.min(70, (dir * u - this.spinRate) * 9)), dt);
       return true;
     }
-    // (A board that was never spun is only squared up, slowly: that is no trick.)
-    this.pullSpin(easeOnto(left, this.spinRate, ttl, hard, Math.abs(s.spinAngle) < 0.6 && v < 1.4, keep ? 0.92 : 0.75), dt);
+    // Let go, the turn is not run up to full speed, stopped at the next half and left to hang: it goes
+    // on round at the one even pace that brings it onto the landing as the snow arrives.
+    this.pullSpin(easeOnto(left, this.spinRate, ttl, hard, Math.abs(s.spinAngle) < 0.6 && v < 1.4, keep ? 0.92 : 0.9), dt);
     s.spinMomentum = this.spinRate * inertia;
     return true;
   }
