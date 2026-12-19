@@ -11,6 +11,8 @@ import { RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
 
 /** Crazy tubes are solid from just above the ground lock window up to the rider's head (top above the board base, m); beside one the rider is eased out within BUMP_SOFT and held BUMP_HARD clear. */
+/** Rail butter: full stick spins the board round on the rail at this rate (rad/s, a 360 in a second); below RAIL_BUTTER_DEAD the stick does nothing. */
+const RAIL_BUTTER_RATE = 2 * Math.PI, RAIL_BUTTER_DEAD = 0.2;
 const TUBE_POP = 0.75, BUMP_LOW = 0.36, BUMP_HIGH = 1.9, BUMP_SOFT = 0.9, BUMP_HARD = 0.4;
 const DEG = Math.PI / 180;
 
@@ -554,6 +556,9 @@ export class SnowboardPhysics {
   private soaking = false;
   /** Seconds spent too slow on open water (a skim that stalls sinks). */
   private waterStall = 0;
+  /** A rail butter going on: how far round it has spun (rad), and the last 180 called out. */
+  private railButter = 0;
+  private railButterSaid = 0;
   /** Seconds left of a deliberate slide (slash or butter), and 0..1 how much of it is a butter (pressed on one end). */
   sliding = 0;
   butter = 0;
@@ -1873,12 +1878,29 @@ export class SnowboardPhysics {
     // The board turns on the rail. A twist swings it a quarter turn (in the crouch it is being wound up
     // for the way off instead), and a tracked rider's own turn takes it along.
     if (Math.abs(input.windup) < 0.3) this.swivelReady = true; // one push, one quarter turn
+    if (Math.abs(input.pivot ?? 0) <= RAIL_BUTTER_DEAD) this.railButter = this.railButterSaid = 0; // (a butter is counted from where it starts)
     let turning = false;
     if (input.turn !== undefined) {
       turning = Math.abs(input.turn - this.turnDone) > 0.5 * dt;
       rc.yaw += input.turn - this.turnDone;
       this.turnDone = input.turn;
       if (Math.abs(rc.yaw - rc.yawTo) > 50 * DEG) rc.yawTo = Math.round(rc.yaw / quarter) * quarter;
+    } else if (Math.abs(input.pivot ?? 0) > RAIL_BUTTER_DEAD) {
+      // A rail butter: pressed on the rail, the board spins round freely as far as it is held (the
+      // right stick, like a butter on the snow), and settles on the nearest quarter when let go.
+      const step = -(input.pivot ?? 0) * RAIL_BUTTER_RATE * dt;
+      rc.yaw += step;
+      rc.yawTo = Math.round(rc.yaw / quarter) * quarter;
+      rc.leadOver = rc.crossed = true;
+      turning = true;
+      this.railButter += Math.abs(step);
+      const done = Math.floor(this.railButter / Math.PI) * 180;
+      if (done >= 360 && done > this.railButterSaid) {
+        this.railButterSaid = done;
+        this.evRailTrick.trick = `Rail Butter ${done}`;
+        this.evRailTrick.time = s.time;
+        this.bus?.emit('railTrick', this.evRailTrick);
+      }
     } else if (input.compression < 0.3 && Math.abs(input.windup) > 0.5 && this.swivelReady) {
       rc.yawTo += Math.sign(input.windup) * quarter;
       rc.leadOver = rc.crossed = true;
