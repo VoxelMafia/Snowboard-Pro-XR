@@ -18,19 +18,26 @@ export class BestTrack {
   /** Shared with every snow material. uBestWin: fall-line position of the first texel, texels per metre, texel count (0 = no track). */
   readonly uniforms = { uBestLine: { value: this.tex as THREE.Texture }, uBestWin: { value: new THREE.Vector3(0, 1 / STEP, 0) } };
   private line: RunLine | null = null;
+  private count = 0;
 
   show(line: RunLine | null): void {
     this.line = line;
-    this.uniforms.uBestWin.value.z = 0;
+    this.uniforms.uBestWin.value.z = this.count = 0;
   }
 
-  update(riderS: number): void {
+  /** `until` = fall-line position the track ends at: a ghost riding this line leaves it behind them, it does not lie ahead of them. */
+  update(riderS: number, until = Infinity): void {
     const w = this.uniforms.uBestWin.value;
-    if (!this.line || (w.z > 0 && riderS > w.x + BEHIND / 2 && riderS < w.x + N * STEP - AHEAD)) return;
+    if (!this.line) return;
+    if (this.count > 0 && riderS > w.x + BEHIND / 2 && riderS < w.x + N * STEP - AHEAD) {
+      w.z = Math.max(0, Math.min(this.count, (until - w.x) / STEP));
+      return;
+    }
     const s0 = Math.floor(riderS) - BEHIND;
     for (let i = 0; i < N; i++) lineAt(this.line, s0 + i * STEP, this.data, i * 2);
     this.tex.needsUpdate = true;
     w.x = s0;
-    w.z = N;
+    this.count = N;
+    w.z = Math.max(0, Math.min(N, (until - s0) / STEP));
   }
 }

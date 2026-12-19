@@ -48,6 +48,8 @@ export class RiderTracks {
   /** Marks were put down since the last frame. */
   private marked = false;
   private readonly on: Uint8Array;
+  /** Whose each remembered stretch is (255 = a mark, nobody's). */
+  private readonly owner = new Uint8Array(PAST).fill(255);
   private readonly moved: Uint8Array;
   /** Per rider: start of the open stretch (x, z), where they are (x, z), direction (x, z), time at its start. */
   private readonly at: Float64Array;
@@ -143,6 +145,7 @@ export class RiderTracks {
     cut.bank += (to.bank - cut.bank) * 0.3;
     cut.sluff += (to.sluff - cut.sluff) * 0.3;
     this.write(this.past.geometry, this.head, k, this.time);
+    this.owner[this.head] = k;
     this.head = (this.head + 1) % PAST;
     this.count = Math.min(PAST, this.count + 1);
     // Cut now, up to here; the next one starts where this ends.
@@ -159,9 +162,17 @@ export class RiderTracks {
     g.getAttribute('aSeg').setXYZW(i, x0, z0, x1, z1);
     g.getAttribute('aCut').setXYZW(i, (x1 - x0) * f, (z1 - z0) * f, halfWidth, depth);
     g.getAttribute('aMore').setXYZ(i, 0, 0, this.time);
+    this.owner[i] = 255;
     this.marked = true;
     this.head = (i + 1) % PAST;
     this.count = Math.min(PAST, this.count + 1);
+  }
+
+  /** Rider k starts over (a ghost at a new drop): what they rode before is not laid into the snow again. */
+  forget(k: number): void {
+    const cut = this.past.geometry.getAttribute('aCut');
+    for (let i = 0; i < this.count; i++) if (this.owner[i] === k) { cut.setW(i, 0); this.owner[i] = 255; }
+    this.on[k] = 0;
   }
 
   /** Rider k's board left the snow, or they are gone. */

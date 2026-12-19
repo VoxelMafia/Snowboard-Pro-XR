@@ -74,4 +74,19 @@ describe('tracks of the other riders', () => {
     expect(skidSweep(1, 0.45)).toBeCloseTo(0.45);
     expect(Math.sign(boardCut(blank(), 0.5, 0, 10, 1, false).bank)).toBe(-Math.sign(boardCut(blank(), -0.5, 0, 10, 1, false).bank));
   });
+
+  it('forgets a rider who starts over, and keeps everyone else', () => {
+    const { t, past, ride } = tracks();
+    ride(0, 0, 20);
+    ride(1, 0, 20);
+    t.forget(0);
+    t.prepare(moved, 1 / 60);
+    const seg = past.geometry.getAttribute('aSeg'), cut = past.geometry.getAttribute('aCut');
+    let kept = 0;
+    for (let i = 0; i < past.geometry.instanceCount; i++) {
+      if (seg.getX(i) === 0) expect(cut.getW(i)).toBe(0);
+      else { expect(cut.getW(i)).toBeGreaterThan(0.5); kept++; }
+    }
+    expect(kept).toBeGreaterThan(5);
+  });
 });

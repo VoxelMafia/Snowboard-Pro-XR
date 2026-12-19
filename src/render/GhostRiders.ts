@@ -40,7 +40,7 @@ const ACROSS = -Math.PI / 2;
 export class GhostRiders {
   readonly mesh: THREE.InstancedMesh;
   /** Where they leave their tracks: ghost k rides in slot k. */
-  tracks: Pick<RiderTracks, 'ride' | 'lift'> | null = null;
+  tracks: Pick<RiderTracks, 'ride' | 'lift' | 'forget'> | null = null;
   /** Their clothes and the baked body (FriendRiders borrows the body once `dressed`). */
   readonly look = crewUniforms(COUNT);
   dressed = false;
@@ -123,6 +123,7 @@ export class GhostRiders {
       this.clock[k] = 0;
       this.point[k] = 0;
       this.fade.setX(k, 0);
+      this.tracks?.forget(k);
     }
     this.share.fill(0);
     this.mesh.visible = false;

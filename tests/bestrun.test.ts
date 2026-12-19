@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { BestRun, decode, encode, lineAt } from '../src/progress/BestRun';
 import { POSE_COUNT, crewUniforms, drawOutfits, poseIndex, wrapForSpin } from '../src/render/CrewModel';
+import { BestTrack } from '../src/render/BestTrack';
 import { GhostRiders } from '../src/render/GhostRiders';
 
 function memory() {
@@ -142,5 +143,21 @@ describe('ghost riders', () => {
     wrapForSpin(half, 4);
     expect(half[poseIndex('spinLeft')]! + half[air]!).toBeCloseTo(1, 6);
     expect(half[air]).toBeCloseTo(0.5, 6);
+  });
+
+  it('shows the best line only up to the ghost that rides it', () => {
+    const r = new BestRun(memory());
+    r.begin('a'); ride(r, 0, 3000); r.keep(5);
+    const track = new BestTrack(), win = track.uniforms.uBestWin.value;
+    track.show(r.begin('a')[0]!);
+    track.update(300);
+    const all = win.z;
+    expect(all).toBeGreaterThan(1000);
+    track.update(300, 320);
+    expect(win.x + win.z / win.y).toBeCloseTo(320, 0);
+    track.update(300, 100); // the ghost is still behind where the strip begins: no line at all
+    expect(win.z).toBe(0);
+    track.update(300);
+    expect(win.z).toBe(all);
   });
 });

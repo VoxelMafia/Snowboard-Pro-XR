@@ -91,6 +91,7 @@ export class TrailMap implements TrailWindow {
   private readonly cur = new THREE.Vector2();
   private tracks: RiderTracks | null = null;
   private hasPrev = false;
+  private wiped = false;
 
   constructor(res: number, readonly size = 64) {
     const opts = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
@@ -171,6 +172,12 @@ export class TrailMap implements TrailWindow {
     this.uniforms.uTrailCenter.value.copy(this.center);
   }
 
+  /** Fresh snow at a new drop: every track is gone with the next update (marks and riders still out there are laid in again). */
+  clear(): void {
+    this.wiped = true;
+    this.hasPrev = false;
+  }
+
   /** Break the track (take-off, respawn) so the next stamp doesn't bridge the gap. */
   lift(): void {
     this.hasPrev = false;
@@ -202,6 +209,9 @@ export class TrailMap implements TrailWindow {
       this.center.set(nx, nz);
       this.uniforms.uTrailCenter.value.copy(this.center);
     }
+    // Wiped: as if the map had moved onto all new ground.
+    if (this.wiped) shift.set(9, 9);
+    this.wiped = false;
     (u['uA']!.value as THREE.Vector2).copy(this.hasPrev ? this.prev : cur);
     (u['uB']!.value as THREE.Vector2).copy(cur);
     const dir = (u['uDir']!.value as THREE.Vector2).set(fwdX, fwdZ).normalize();
