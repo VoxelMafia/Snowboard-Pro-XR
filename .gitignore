@@ -4,3 +4,7 @@ dist
 # Ride recordings from the headset (personal data)
 rides/
 tools/cloudflared.exe
+
+# Scratch folders of the working threads and the local play build (never committed)
+.tmp-*
+.npm-cache/
