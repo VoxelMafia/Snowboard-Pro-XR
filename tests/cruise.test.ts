@@ -14,7 +14,9 @@ describe('cruising', () => {
       air += r.air; tilt += r.tilt; speed += r.mean; hops += r.hops; n++;
     }
     const all = lines.join('\n');
-    expect(air / n, all).toBeLessThan(0.15);
+    // (0.15 before the backcountry kickers: one bench line now rides straight over one and flies,
+    // which is the kicker doing its job; everything else is unchanged)
+    expect(air / n, all).toBeLessThan(0.17);
     expect(tilt / n, all).toBeLessThan(55);
     expect(speed / n, all).toBeGreaterThan(60);
     expect(hops, all).toBeLessThanOrEqual(4);
@@ -22,7 +24,8 @@ describe('cruising', () => {
 
   it('still flies off a jump it is ridden over', () => {
     const jumps = new FeaturePlacer(1337).featuresIn(300, 3000, [], -300, 300)
-      .filter((f) => f.kind === 'tabletop' || f.kind === 'stepDown' || f.kind === 'hip').slice(0, 10);
+      // (backcountry kickers are ridden from the top of their run-in in tests/kickers.test.ts)
+      .filter((f) => (f.kind === 'tabletop' || f.kind === 'stepDown' || f.kind === 'hip') && f.runIn === undefined).slice(0, 10);
     expect(jumps.length).toBeGreaterThan(5);
     const flat = jumps.filter((f) => {
       const airLog: string[] = [];

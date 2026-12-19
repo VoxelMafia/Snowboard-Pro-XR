@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
+import { designKickers, kickerProfile, SEAM_REACH } from './BackcountryKickers';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
@@ -70,6 +71,11 @@ export interface Feature {
    * metres out of the snow under a mushroom of snow. Ollie onto its cap and stall, or ride round it.
    */
   stump?: number;
+  /**
+   * Backcountry kicker (a 'stepDown' with no built landing): a shovelled wedge of snow with this
+   * many metres of packed run-in track above its ramp, and deep untouched powder to land in.
+   */
+  runIn?: number;
 }
 
 /** Collision (and drawn) radius of the boulder under a deadfall line's kink, metres. */
@@ -225,6 +231,8 @@ export class FeaturePlacer implements RailProvider {
     this.treeCache.clear();
     this.rockCache.clear();
     this.railCache.clear();
+    this.kickCache.clear();
+    this.kickKey = NaN;
     this.atS = NaN;
   }
 
@@ -373,7 +381,97 @@ export class FeaturePlacer implements RailProvider {
     const offPiste = 0.55 + pillow * 0.2 + deep;
     // Open water carries no snow; its banks thicken back to the full pack.
     const wet = fz === 'glacier' || fz === 'shredverse' || fz === 'glades' ? this.pondBlendAt(s, l) : 0;
-    return (g * 0.04 + (1 - g) * offPiste) * (1 - wet);
+    const depth = (g * 0.04 + (1 - g) * offPiste) * (1 - wet);
+    return this.resortMode ? depth : this.kickerSnow(s, l, depth);
+  }
+
+  // --- Backcountry kickers -----------------------------------------------------------------
+
+  private readonly kickCache = new Map<number, readonly Feature[]>();
+  private kickKey = NaN;
+  private kickNow: readonly Feature[] = NONE;
+
+  /**
+   * The backcountry kickers of section k on face b. Each lies wholly inside its own section and
+   * face, so one short list answers every question about a point (asked many times a physics step).
+   */
+  kickers(k: number, b: number): readonly Feature[] {
+    if (k < 1 || this.resortMode) return NONE;
+    const key = FeaturePlacer.key(k, b);
+    if (key === this.kickKey) return this.kickNow;
+    let list = this.kickCache.get(key);
+    if (!list) {
+      this.section(k, b);
+      list = this.kickCache.get(key) ?? NONE;
+    }
+    this.kickKey = key;
+    this.kickNow = list;
+    return list;
+  }
+
+  /** The backcountry kicker whose footprint (run-in to the end of the landing, plus a margin) holds (s, l). */
+  kickerAt(s: number, l: number, margin = 0): Feature | null {
+    const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
+    // (a kicker on the seam between two faces belongs to the lower-numbered one and reaches a little into the next)
+    for (let near = 0; near < 2; near++) {
+      if (near === 1 && l - b * BAND >= SEAM_REACH - BAND / 2) break;
+      const list = this.kickers(k, b - near);
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i]!, u = s - f.s;
+        if (u > -margin && u < f.length + margin && Math.abs(l - f.lateral) < f.width / 2 + margin) return f;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * 0..1 on the snow a crew has worked: the run-in track (3 m wide), widening onto the wedge and
+   * ending just behind the lip; `edge` is how far it fades out to the sides.
+   */
+  private kickerWorked(f: Feature, u: number, dl: number, edge: number): number {
+    const v = u - f.inRun;
+    if (u <= 0 || v >= 1.5) return 0;
+    const track = f.runIn!;
+    const w = u < track ? 1.5 : 1.5 + (f.width / 2 - 1.5) * smooth((u - track) / (f.inRun - track));
+    return smooth(u / 6) * (v < 0 ? 1 : 1 - v / 1.5) * this.fade(dl, w, edge);
+  }
+
+  /**
+   * What a backcountry kicker adds to the ground: the wedge, and under run-in and wedge the hill
+   * dug level across. Hardly any of this mountain lies level, so the crew cuts the track into
+   * the slope on its high side and builds it up on the low one: the rider comes in flat-based
+   * and leaves the lip square however the face leans.
+   */
+  private kickerHeight(f: Feature, u: number, l: number): number {
+    const dl = l - f.lateral, half = f.width / 2;
+    if (Math.abs(dl) >= half + 3) return 0;
+    let h = kickerProfile(f, u) * this.fade(dl, half, 3);
+    const m = this.kickerWorked(f, u, dl, 2.5);
+    if (m > 0) h += (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * m;
+    return h;
+  }
+
+  /**
+   * The snow around a backcountry kicker: its run-in and wedge are boot-packed and shovelled
+   * (a firm track sunk into the powder, widening onto the ramp), and its landing is the deepest
+   * untouched snow on the slope.
+   */
+  private kickerSnow(s: number, l: number, depth: number): number {
+    const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
+    for (let near = 0; near < 2; near++) {
+      if (near === 1 && l - b * BAND >= SEAM_REACH - BAND / 2) break; // (see kickerAt)
+      const list = this.kickers(k, b - near);
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i]!, u = s - f.s;
+        if (u <= 0 || u >= f.length) continue;
+        const dl = l - f.lateral, half = f.width / 2;
+        if (Math.abs(dl) > half + 8) continue;
+        const v = u - f.inRun; // metres past the lip
+        if (v < 1.5) return depth + (Math.min(depth, 0.22) - depth) * this.kickerWorked(f, u, dl, 1.5);
+        return depth + 0.4 * smooth((v - 1.5) / 8) * smooth((f.length - u) / 10) * this.fade(dl, half + 2, 6);
+      }
+    }
+    return depth;
   }
 
   // --- Landforms ---------------------------------------------------------------------------
@@ -578,7 +676,11 @@ export class FeaturePlacer implements RailProvider {
    * snow that stays white however steep, where the renderer would otherwise show bare rock.
    */
   snowShapedAt(s: number, l: number): boolean {
-    if (this.resortMode || this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l)) !== 'shredverse') return false;
+    if (this.resortMode) return false;
+    // A backcountry kicker's wedge is packed snow in every world.
+    const kick = this.kickerAt(s, l, 4);
+    if (kick && s < kick.s + kick.inRun + 3) return true; // (the dug track's banks and the wedge)
+    if (this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l)) !== 'shredverse') return false;
     for (const f of this.featuresAt(s, l)) {
       if (!f.natural) continue;
       const u = s - f.s, dl = l - f.lateral;
@@ -823,25 +925,63 @@ export class FeaturePlacer implements RailProvider {
       const stash = this.makeStash(g, k);
       if (!list.some((o) => this.overlaps(stash, o))) list.push(stash);
     }
+    // Backcountry kickers last, on the rollovers still free (nothing laid before them moves).
+    // Two never stand side by side: one has to be ridden past to reach the next.
+    if (free && !this.resortMode && k >= 1) {
+      const laid = list;
+      // (a kicker on the seam to the next face keeps clear of that face's lines too)
+      let next: readonly Feature[] | null = null;
+      designKickers(this, k, b, (f) => {
+        for (const g of laid) {
+          if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false; // (a narrow wedge: it fits the open ground between two lines)
+          if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < 30 && g.s < f.s + f.length + 20 && f.s < g.s + g.length + 20) return false;
+        }
+        // The open fall line down the middle of a face stays a clean way down (cruising never meets one by surprise).
+        for (let s = f.s; s < f.s + f.length; s += 10) if (Math.abs(f.lateral - this.corridorCenter(s, b)) < this.corridorHalf(s) + f.width / 2 + 4) return false;
+        if (f.lateral > b * BAND + 80) for (const g of (next ??= designFreeride(this, k, b + 1))) if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false;
+        return true;
+      }, (f) => laid.push(f));
+    }
     if (this.keepOut) {
       const all = list;
       list = all.filter((f) => !this.blocked(f));
       // A deadfall line with a trunk missing is no line: the rest of it goes too.
       if (list.length !== all.length) list = list.filter((f) => !f.line || all.every((g) => g.line !== f.line || list!.includes(g)));
     }
-    if (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
+    if (this.cache.size > 256) {
+      const old = this.cache.keys().next().value!;
+      this.cache.delete(old);
+      this.kickCache.delete(old);
+    }
     this.cache.set(key, list);
+    const kicks = list.filter((f) => f.runIn !== undefined);
+    this.kickCache.set(key, kicks.length ? kicks : NONE);
     return list;
   }
 
-  private overlaps(a: Feature, b: Feature): boolean {
+  /**
+   * True if g shapes any of the ground under f's footprint, whatever g is: a couloir's walls, a
+   * gully's rims and a spine's flanks reach well past the width they are laid out by.
+   */
+  private shapes(g: Feature, f: Feature): boolean {
+    // (pillows, ponds and logs keep to their width, which overlaps() has already asked about)
+    if (g.kind === 'glade' || g.kind === 'rail' || g.kind === 'box' || g.kind === 'pillows' || g.kind === 'pond' || g.runIn !== undefined) return false;
+    const from = Math.max(f.s, g.s), to = Math.min(f.s + f.length, g.s + g.length), reach = f.width / 2 + 3;
+    if (from >= to || Math.abs(g.lateral - f.lateral) > g.width / 2 + reach + 30) return false;
+    for (let s = from + 0.5; s < to; s += 6) {
+      for (let dl = -reach; dl <= reach; dl += reach) if (this.heightAt(g, s - g.s, f.lateral + dl) !== 0) return true;
+    }
+    return false;
+  }
+
+  private overlaps(a: Feature, b: Feature, beside = 6): boolean {
     if (a.kind === 'glade' || b.kind === 'glade') return false; // trees just skip other footprints
     // Sightlines: a drop you can't see the lip of needs a clean approach, so nothing tall sits in
     // the 30 m above it in the same line.
     const [up, down] = a.s <= b.s ? [a, b] : [b, a];
     const pad = BLIND.has(down.kind) ? 30 : 10;
     const sOver = down.s < up.s + up.length + pad && up.s < down.s + down.length + 10;
-    const lOver = Math.abs(a.lateral - b.lateral) < (a.width + b.width) / 2 + 6;
+    const lOver = Math.abs(a.lateral - b.lateral) < (a.width + b.width) / 2 + beside;
     return sOver && lOver;
   }
 
@@ -1102,6 +1242,7 @@ export class FeaturePlacer implements RailProvider {
       }
       case 'tabletop':
       case 'stepDown': {
+        if (f.runIn !== undefined) return this.kickerHeight(f, u, l);
         const side = this.fade(dl, f.width / 2, 3);
         return side <= 0 ? 0 : this.jumpProfile(f, u) * side;
       }
@@ -1327,6 +1468,10 @@ export class FeaturePlacer implements RailProvider {
    */
   landingZone(f: Feature, s: number): 'sweet' | 'knuckle' | 'flat' | 'gap' | null {
     const u = s - f.s - f.inRun;
+    if (f.runIn !== undefined) {
+      // A backcountry kicker has no table and no knuckle: clear the wedge and it is all powder.
+      return u < 0 ? null : u < 3 ? 'knuckle' : u < 1 + f.landing ? 'sweet' : 'flat';
+    }
     if (f.kind === 'cliff' || f.kind === 'rockBand') {
       if (u < 0.8) return null;
       if (u < 0.8 + f.landing) return 'sweet';
@@ -1403,6 +1548,16 @@ export class FeaturePlacer implements RailProvider {
 
   /** Read the ground from `gen` from now on, unless a finer one is attached already (decorating does this too). */
   attach(gen: ChunkGenerator): void {
+    // (The landforms take their bench size from the run's pitch: whatever was laid out before the
+    // run was known, kickers above all, is laid again so every thread ends with the same mountain.)
+    if (!this.spline) {
+      this.cache.clear();
+      this.treeCache.clear();
+      this.railCache.clear();
+      this.kickCache.clear();
+      this.kickKey = NaN;
+      this.atS = NaN;
+    }
     this.spline = gen.spline;
     if (this.terrain && gen.cell > this.terrain.cell) return;
     // Rows are cut by the attached terrain's chunk length: a new terrain re-cuts them.
@@ -1686,6 +1841,7 @@ export class FeaturePlacer implements RailProvider {
           // Pistes are cleared of rock, and builds keep their footprints clean.
           if (Math.abs(l - this.corridorCenter(s, b)) < this.corridorHalf(s) + 6 || this.inLiftLine(s, l) || this.parkLane(s, l, b) > 0) continue;
           if (this.keepOut?.(s, l, 2)) continue; // (roads are ploughed clear)
+          if (this.kickerAt(s, l, 4)) continue; // (and nobody builds a kicker onto rock: run-in, wedge and landing are snow)
           const ny = t.normalLocal(s, l, this.rn).y;
           // Snow holds on anything short of a real face: 42 degrees, or 16 steeper than the run
           // itself where the mountain is already steep (deep winter, the open slopes stay white).
@@ -1724,6 +1880,7 @@ export class FeaturePlacer implements RailProvider {
       const heap = valueNoise2(this.seed + 0x1ce, s / 30, l / 18) + 0.35 * valueNoise2(this.seed + 0x1cf, s / 9, l / 7);
       if ((h & 1023) / 1024 >= 0.2 * smooth((heap + 0.05) / 0.45)) continue;
       if (this.keepOut?.(s, l, 3)) continue;
+      if (this.kickerAt(s, l, 7)) continue; // (a kicker on the seam from the face beside this one)
       let clear = true;
       for (const f of feats) {
         const dl = Math.abs(l - f.lateral);

@@ -1,0 +1,168 @@
+import type { Feature, FeaturePlacer } from './FeaturePlacer';
+
+/**
+ * Backcountry kickers: the jumps a crew shovels for a film day. A packed run-in track cut into
+ * the powder, a wedge of snow at its end, and nothing behind it but the mountain falling away
+ * into untouched deep snow.
+ *
+ * Nobody builds one on a flat: they stand where the ground already wants to throw you, on a
+ * rollover where the slope breaks away below the lip (under a bench, below a crest, at the top
+ * of a steeper pitch), and as square to the fall line as the face allows. The faces are already
+ * laid out in four lines of natural hits, so the kickers go on the open ground between those
+ * lines: each section is searched there for the spots where the slope steepens most, and the
+ * best few that are free get a kicker, sized by how steep the landing under it is. Where the
+ * ground leans across, the crew has dug the run-in into the hill and built the take-off level.
+ * In a wood the trees keep off its footprint, which leaves a run-in lane and a landing clearing
+ * between the trunks.
+ *
+ * Everything here reads only the seed-made landforms (never baked heights), so the picture
+ * thread and the game lay the very same kickers.
+ */
+
+/** At most this many in one 260 m section of one face. */
+export const KICKERS_PER_SECTION = 5;
+
+/** Candidate rows down each corridor of a section. */
+const ROWS = 8;
+/**
+ * The open ground between a face's four lines (FREE_LINES), from its centre: the two gaps inside
+ * the face, its middle, and the seam it shares with the next face; and how far a spot may wander.
+ */
+const CORRIDORS: readonly number[] = [-51, 0, 51, 100], WANDER: readonly number[] = [3, 7, 3, 3];
+/** How far past its own face a seam kicker's snow can reach (FeaturePlacer looks there too). */
+export const SEAM_REACH = 16;
+/** Lip positions within a section (the run-in above and the landing below stay inside it). */
+const LIP_FROM = 76, LIP_TO = 222;
+/** A footprint starts clear of the last section's run-outs and ends clear of the next one's hits. */
+const TOP_CLEAR = 56, END_CLEAR = 6;
+/** How much the slope must steepen across the lip (rise per metre) to be worth a kicker. */
+const MIN_BREAK = 0.012;
+/**
+ * Sidehill limits, rise per metre across. This mountain is ridged from top to bottom, so hardly
+ * any ground lies level: under the take-off the crew digs it level (see FeaturePlacer.kickerHeight),
+ * and the landing may lean as far as a rider can still take it square.
+ */
+const MAX_TILT = 0.45, MAX_LANDING_TILT = 0.35;
+
+/**
+ * The wedge: ramp length per metre of lip height, steepest first. A lip about 22 degrees over
+ * the slope where the landing can take it, 17 or 13 where the ground below is mellower.
+ */
+export const RAMPS: readonly number[] = [5, 6.5, 9];
+
+/** The ground under the flight is read every STEP metres, FAR metres out from the lip. */
+const STEP = 8, FAR = 96;
+/** Flown at these speeds (m/s) before it is built; the snow must take each within these limits (m/s into the slope). */
+const SPEEDS: readonly number[] = [10, 15, 20], INTO: readonly number[] = [10, 10.5, 12.5];
+const G = 9.81, DT = 0.02;
+/** The shortest landing a kicker keeps to itself, metres past the lip. */
+const MIN_LANDING = 26;
+
+/** Relief under the flight line, relative to the lip (scratch, refilled per spot). */
+const under = new Float64Array(FAR / STEP + 1);
+/** Where the last flight() came down, metres along the run from the lip. */
+let cameDown = 0;
+
+/**
+ * Flies the rider off the lip at v and returns how hard the snow is hit (speed into the slope,
+ * m/s; Infinity if the flight outruns the ground that was read). `rise` is the lip's own slope
+ * along the run, sp and cp the run's pitch.
+ */
+function flight(v: number, rise: number, H: number, sp: number, cp: number): number {
+  const a = Math.atan(rise / cp), vx = v * Math.cos(a);
+  let vy = v * Math.sin(a), x = 0, y = H;
+  for (let t = 0; t < 8; t += DT) {
+    vy -= G * DT; x += vx * DT; y += vy * DT;
+    const ds = x / cp, i = ds / STEP, i0 = Math.floor(i);
+    if (i0 >= under.length - 1) return Infinity;
+    const fall = under[i0 + 1]! - under[i0]!;
+    if (ds > 1 && y <= -ds * sp + under[i0]! + fall * (i - i0)) {
+      // (a little further and he would meet the next stretch of ground: the flatter of the two counts)
+      const next = i0 + 2 < under.length ? under[i0 + 2]! - under[i0 + 1]! : fall;
+      const gs = (Math.max(fall, next) - STEP * sp) / (STEP * cp);
+      cameDown = ds;
+      return Math.abs((-gs * vx + vy) / Math.hypot(gs, 1));
+    }
+  }
+  return Infinity;
+}
+
+interface Spot { lip: number; l: number; score: number; q: number }
+
+/**
+ * Lays section k of face b its kickers, best spot first. `free` answers whether a footprint is
+ * clear of everything laid so far; a kicker that passes is handed to `take`.
+ */
+export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f: Feature) => boolean, take: (f: Feature) => void): void {
+  const L = fp.sectionLength, s0 = k * L, bc = fp.bandCenter(b);
+  const rnd = (i: number): number => (fp.bandRand(b, 0x400000 + k * 512 + i) >>> 8) / 16777216;
+  const R = (s: number, l: number): number => fp.mountainRelief(s, l);
+  const tilt = (s: number, l: number): number => Math.abs(R(s, l + 6) - R(s, l - 6)) / 12;
+  const spots: Spot[] = [];
+  for (let i = 0; i < ROWS; i++) for (let j = 0; j < CORRIDORS.length; j++) {
+    const q = i * CORRIDORS.length + j;
+    // (the lip stands on a whole metre: a terrain vertex carries its full height)
+    const lip = Math.round(s0 + LIP_FROM + (i + rnd(q)) * ((LIP_TO - LIP_FROM) / ROWS));
+    const l = bc + CORRIDORS[j]! + (2 * rnd(q + 64) - 1) * WANDER[j]!;
+    // How much faster the ground falls under the flight than on the approach.
+    const here = R(lip, l), brk = (here - R(lip + 24, l)) / 24 - (R(lip - 16, l) - here) / 16;
+    if (brk >= MIN_BREAK) spots.push({ lip, l, score: brk + 0.03 * rnd(q + 128), q });
+  }
+  spots.sort((a, c) => c.score - a.score);
+  let placed = 0;
+  for (const c of spots) {
+    if (placed >= KICKERS_PER_SECTION) break;
+    const l = c.l, lip = c.lip;
+    // Not on a real sidehill, at the take-off or where the flight comes down.
+    if (tilt(lip - 2, l) > MAX_TILT || tilt(lip + 22, l) > MAX_LANDING_TILT) continue;
+    const f: Feature = {
+      kind: 'stepDown', id: 0, s: 0, lateral: l, length: 0, width: 0, height: 0, inRun: 0, deck: 1, landing: 0, knuckleHeight: 0,
+      count: 0, side: 1, topStart: 0, topEnd: 0, gapA: 0, gapB: 0, huge: false, natural: true, runIn: 0,
+    };
+    /** Gives f a wedge H high whose ramp is `per` metres long per metre of height; true if its ground is free. */
+    const shape = (H: number, per: number, landing: number): boolean => {
+      const track = 12 + 2.5 * H, ramp = per * H;
+      f.height = H; f.width = 5 + H; f.runIn = track; f.inRun = track + ramp; f.landing = landing;
+      f.s = lip - track - ramp; f.length = track + ramp + 1 + landing;
+      // Its ground runs from the top of the run-in to past where the fastest rider comes down, all inside the section.
+      return f.s >= s0 + TOP_CLEAR && f.s + f.length <= s0 + L - END_CLEAR && free(f);
+    };
+    // Room next: even the smallest kicker has to fit between what is there.
+    if (!shape(1, RAMPS[0]!, MIN_LANDING)) continue;
+    const here = R(lip, l), above = (R(lip - 16, l) - here) / 16;
+    for (let i = 0; i < under.length; i++) under[i] = i === 0 ? 0 : R(lip + i * STEP, l) - here;
+    const below = -under[3]! / 24, brk = below - above;
+    // Size follows the landing: the harder the slope breaks away, the bigger the wedge it carries.
+    const st = fp.stageAt(lip, l);
+    const cap = st === 'steep' ? 3 : st === 'mellow' ? 1.7 : 2.4;
+    const full = Math.min(cap, Math.max(1, (1 + 8 * brk + 2.5 * Math.max(0, below)) * (0.9 + 0.2 * rnd(c.q + 192))));
+    // Fly it before building it: slow, fast and flat out, the snow has to take the rider. Where
+    // the full-size wedge would throw him too far or too hard, the crew builds a mellower lip,
+    // then a smaller wedge.
+    const pitch = fp.pitchAt(lip), sp = Math.sin(pitch), cp = Math.cos(pitch);
+    let built = false;
+    for (let t = 0; t < RAMPS.length * 2 && !built; t++) {
+      const per = RAMPS[t % RAMPS.length]!, H = t < RAMPS.length ? full : 1;
+      if (t >= RAMPS.length && full < 1.3) break; // (already the small one)
+      if (per > RAMPS[0]! && H < 1.3) continue; // (a low lip that mellow throws nobody into the air)
+      let lands = true, reach = 0;
+      for (let i = 0; i < SPEEDS.length && lands; i++) {
+        lands = flight(SPEEDS[i]!, 2 / per - sp - above, H, sp, cp) <= INTO[i]!;
+        reach = cameDown;
+      }
+      built = lands && shape(H, per, Math.max(MIN_LANDING, reach + 6));
+    }
+    if (!built) continue;
+    f.id = 2 ** 43 + (k * 64 + placed) * 65536 + (b + 32768);
+    take(f);
+    placed++;
+  }
+}
+
+/** The wedge along the run: 0 on the run-in track, curving up to the lip, cut off behind it. */
+export function kickerProfile(f: Feature, u: number): number {
+  const r = u - f.runIn!, ramp = f.inRun - f.runIn!;
+  if (r <= 0) return 0;
+  if (r < ramp) return f.height * (r / ramp) ** 2;
+  return r < ramp + 0.8 ? f.height * (1 - (r - ramp) / 0.8) : 0;
+}

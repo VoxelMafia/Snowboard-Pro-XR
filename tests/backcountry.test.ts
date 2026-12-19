@@ -30,7 +30,8 @@ describe('the whole mountain is backcountry', () => {
         for (const f of fp.section(k, b)) {
           expect(BUILT).not.toContain(f.kind);
           if (f.kind === 'rail') expect(f.natural, 'a rail out here is a fallen tree').toBe(true);
-          if (SNOW_SHAPED.includes(f.kind)) {
+          // (a backcountry kicker is shovelled from snow on any face: tests/kickers.test.ts)
+          if (SNOW_SHAPED.includes(f.kind) && f.runIn === undefined) {
             expect(f.natural, `${f.kind} b=${b} k=${k}`).toBe(true);
             // (a snag kicker is powder drifted against a dead tree: the tree powder world has those)
             expect(fp.freeZone(k, b)).toBe(f.snag ? 'japan' : 'shredverse');
@@ -189,7 +190,7 @@ describe('the whole mountain is backcountry', () => {
         }
         // Ride straight down every line of the section: nothing to hit.
         for (const f of fp.section(k, b)) {
-          if (f.width > 40) continue;
+          if (f.width > 40 || f.runIn !== undefined) continue; // (a kicker is no line: its footprint is checked below)
           for (let s = k * 260 + 2; s < (k + 1) * 260 - 2; s += 1.5) expect(fp.obstacleAt(...xz(s, f.lateral), 0.4), `line l=${f.lateral.toFixed(0)} s=${s}`).toBeNull();
         }
         // And every feature keeps its footprint (takeoff, landing, pool) clear.
@@ -310,7 +311,8 @@ describe('the whole mountain is backcountry', () => {
     let ks = 0;
     for (let k = 6; k < 60 && !ks; k++) if (fp.freeZone(k, -1) === 'shredverse') ks = k;
     expect(ks).toBeGreaterThan(0);
-    const fs = fp.section(ks, -1), count = (kind: string) => fs.filter((f) => f.kind === kind).length;
+    // (the world's own hits: backcountry kickers come on top, tests/kickers.test.ts)
+    const fs = fp.section(ks, -1).filter((f) => f.runIn === undefined), count = (kind: string) => fs.filter((f) => f.kind === kind).length;
     expect(count('stepDown')).toBe(3); // booters
     expect(count('tabletop')).toBe(4); // kickers
     expect(count('hip')).toBe(1);

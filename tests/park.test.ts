@@ -273,7 +273,7 @@ describe('freeride bowls and the dream-run start', () => {
     for (let s = 900; s < 9000; s += 60) {
       expect(terrain.heightLocal(s + 60, fp.corridorCenter(s + 60, b))).toBeLessThan(terrain.heightLocal(s, fp.corridorCenter(s, b)));
     }
-  });
+  }, 20_000); // (builds 9 km of mountain: 2.5 to 5 s on a busy PC)
 
   it('dreamStart is on the freeride face at full difficulty, on clear snow over a headwall', () => {
     const d = fp.dreamStart();
