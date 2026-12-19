@@ -227,6 +227,8 @@ const spray = new SnowSpray(scene, quality.name === 'desktop' ? 5000 : 700);
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
 const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
 let pendingLand = 0;
+/** A slash throws one face shot, and the next only after the board has run straight again. */
+let slashReady = true;
 /** Smoothed nose-up pitch of the board planing in powder, rad. */
 let plane = 0;
 /** How far the drawn board is raised from its buried physics position to the snow surface, and how deep it is then drawn (eased), m. */
@@ -988,6 +990,11 @@ function renderFrame(alpha: number): void {
       const spraySign = Math.abs(s.edgeAngle) > 0.06 ? -Math.sign(s.edgeAngle) : 1;
       side.crossVectors(s.forward, gs.normal).normalize().multiplyScalar(spraySign);
       spray.carve(renderPos, side, s.forward, speed, strength, dt, POWDER[gs.surface] ?? 0, skid);
+      // Face shot: once per slash, as it bites.
+      if (physics.slash > 0.6 && slashReady && (POWDER[gs.surface] ?? 0) > 0.3) {
+        slashReady = false;
+        spray.faceShot(renderPos, s.velocity, side, physics.slash);
+      }
     }
     const deep = POWDER[gs.surface] ?? 0;
     if (deep > 0.3 && speed > 2) {
@@ -1004,6 +1011,7 @@ function renderFrame(alpha: number): void {
       if (deep > 0.3) trailMap.crater(renderPos.x, renderPos.z, 0.5 + Math.min(0.5, pendingLand * 0.05), Math.min(1, 0.4 + pendingLand * 0.06));
     }
   }
+  if (physics.slash < 0.4) slashReady = true;
   pendingLand = 0;
   spray.update(dt);
   if (living) {

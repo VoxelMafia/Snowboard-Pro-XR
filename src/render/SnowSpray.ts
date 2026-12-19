@@ -261,6 +261,30 @@ export class SnowSpray {
   }
 
   /**
+   * Face shot: a slash in deep snow throws a burst forward and up, faster than the rider. It stands
+   * a metre or two ahead at head height for half a second, until the air has slowed it and the rider
+   * goes through it. `vel` is the rider's velocity, `out` the side the snow is thrown to, `amount`
+   * 0..1. Right at the lens it thins to nothing (uNear), so the view is never blind.
+   */
+  faceShot(at: THREE.Vector3, vel: THREE.Vector3, out: THREE.Vector3, amount: number): void {
+    const speed = Math.hypot(vel.x, vel.z), fx = speed > 0.1 ? vel.x / speed : 0, fz = speed > 0.1 ? vel.z / speed : 0;
+    const n = (this.cap < 1000 ? 60 : 140) * amount;
+    for (let k = 0; k < n; k++) {
+      const ahead = 0.3 + Math.random() * 0.7, wide = (Math.random() - 0.35) * 1.1, carry = 1.6 + Math.random() * 0.8;
+      this.spawn(
+        at.x + fx * ahead + out.x * wide, at.y + 0.1 + Math.random() * 0.3, at.z + fz * ahead + out.z * wide,
+        vel.x * carry - out.x * wide * 1.2, vel.y * carry + 3 + Math.random() * 3.5, vel.z * carry - out.z * wide * 1.2, // (down the slope with the rider, and up from it)
+        (0.18 + Math.random() * 0.28) * this.grain,
+      );
+    }
+    // What stays hanging where it happened: seen from behind, and by whoever rides after.
+    const puffs = (this.cap < 1000 ? 3 : 10) * amount;
+    for (let k = 0; k < puffs; k++) {
+      this.spawnCloud(at.x + fx * 0.8, at.y + 0.5, at.z + fz * 0.8, vel.x * 0.4 + out.x * (Math.random() * 3 - 1), vel.y * 0.4 + 3 + Math.random() * 3, vel.z * 0.4 + out.z * (Math.random() * 3 - 1), 0.5 + Math.random() * 0.5);
+    }
+  }
+
+  /**
    * Landing puff: a ring of snow kicked out from under the board, bigger on harder impacts. In loose
    * snow (`powder` 0..1) the landing explodes: a crown thrown high and wide, and a cloud left standing over the hole.
    */
