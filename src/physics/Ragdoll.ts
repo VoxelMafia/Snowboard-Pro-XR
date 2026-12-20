@@ -213,6 +213,9 @@ export class Ragdoll {
       const k = i * 3;
       // Ground under each part: half the body is sampled afresh each step, the rest rides its last plane.
       if (((i + this.frame) & 1) === 0 || this.gx[i] === Infinity) {
+        // Probed from just above the part, so inside a tunnel its floor holds the body, not the
+        // snow up on the roof (that would fling the body through the roof at hundreds of m/s).
+        this.gs.probeY = p[k + 1]! + 1;
         const s = ground.sample(p[k]!, p[k + 2]!, this.gs);
         const depth = Math.min(MAX_SINK, Math.max(0, s.depth ?? (s.surface === 'powder' ? 0.6 : 0)));
         this.gx[i] = p[k]!; this.gz[i] = p[k + 2]!;
