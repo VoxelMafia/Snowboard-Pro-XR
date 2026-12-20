@@ -95,7 +95,7 @@ function topsheetTexture(): THREE.Texture | null {
 }
 
 /**
- * Neon sidewall, one material for every board in the world. By day it is plain neon-yellow paint; it
+ * Neon sidewall, one material for every board in the world. By day it is plain neon-green paint; it
  * glows only in the dark, building up through sundown and fading again at sunrise (setBoardGlow).
  */
 const SIDEWALL = new THREE.MeshStandardMaterial({ color: OUTFIT.boardEdge, emissive: OUTFIT.boardEdge, emissiveIntensity: 0, metalness: 0.2, roughness: 0.35 });
@@ -103,7 +103,7 @@ const SIDEWALL = new THREE.MeshStandardMaterial({ color: OUTFIT.boardEdge, emiss
 /** Night amount from the day cycle (0 day .. 1 night): the edge glow follows it, eased so dusk builds it up. */
 export function setBoardGlow(night: number): void {
   const n = Math.max(0, Math.min(1, night));
-  SIDEWALL.emissiveIntensity = 1.6 * n * n * (3 - 2 * n);
+  SIDEWALL.emissiveIntensity = 4 * n * n * (3 - 2 * n); // extreme neon in full dark
 }
 
 /** Outline in (x = along the board, y = across) with a radial sidecut and elliptical tips. */
