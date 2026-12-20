@@ -117,7 +117,7 @@ function chairGeometry(): THREE.BufferGeometry {
 }
 
 export class ChairLift {
-  private readonly way: Ropeway;
+  readonly way: Ropeway;
   readonly group: THREE.Group;
 
   constructor(ground: Ground, slope: { toWorldXZ(s: number, l: number, out: Float64Array): Float64Array }, corridor: (s: number) => number, light: boolean, demo = false) {
@@ -130,6 +130,7 @@ export class ChairLift {
       tower: liftTowerGeometry(), carrier: chairGeometry(),
       colors: [0xffb000, 0x19c3ff, 0xff3b6b, 0x2fe07a, 0x8a4dff, 0xff6a1a],
       trackTop: [16, 0.5], trackBottom: [-8, -6],
+      copings: [[-(HALF + 0.85), GRIP + 2.03, -8, 5], [HALF + 0.85, GRIP + 2.03, -8, 5]],
       lane: [130, 210],
     };
     this.way = new Ropeway(spec, ground, slope, corridor, light, demo, 77);
