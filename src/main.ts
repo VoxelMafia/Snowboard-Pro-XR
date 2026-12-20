@@ -34,7 +34,7 @@ import { TrailMap, boardCut } from './render/TrailMap';
 import { RiderTracks } from './render/RiderTracks';
 import { markSummit } from './render/SummitMarks';
 import { BestTrack } from './render/BestTrack';
-import { GhostRiders } from './render/GhostRiders';
+import { GHOSTS, GhostRiders } from './render/GhostRiders';
 import { BestRun } from './progress/BestRun';
 import { arrival, besideFriend, bump, standBeside, startSpot, type CrewWorld } from './net/Crew';
 import { Doing, still } from './net/Motion';
@@ -231,18 +231,19 @@ bindTrailMap(trailMap);
 const bestTrack = new BestTrack();
 bindBestTrack(bestTrack);
 const bestRun = new BestRun(browserStore());
-/** The best three ride along as ghosts, waiting with the rider at the start. */
+/** Every kept best run rides along as a ghost, waiting with the rider at the start; the few nearest in sight are drawn. */
 const ghosts = new GhostRiders(spline, terrain, quality.name === 'desktop');
 // The headset's crew is a lighter cut of the same body: buckles, laces and folds nobody sees at their distance.
-void (quality.name === 'desktop' ? ghosts.dress(1, 0.02, 0.025) : ghosts.dress(0.65, 0.09, 0.1));
-scene.add(ghosts.mesh);
+void ghosts.dress();
+ghosts.view = camera;
+scene.add(ghosts.group);
 // Riding with friends (src/net): up to eight in a room, joined by a code or ?room=CODE.
 const room = new Room(new PeerNetwork(), seed);
 const friends = new FriendRiders(ghosts, quality.name === 'desktop');
 scene.add(friends.group);
 room.onOtherMountain = (other, code) => { location.search = `?seed=${other}&room=${code}`; };
 addEventListener('pagehide', () => room.leave());
-const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0 };
+const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0 };
 let rideTime = 0;
 /** This run jumped to a friend: not one line down the mountain any more, so it can't be the best one. */
 let runJumped = false;
@@ -510,8 +511,8 @@ function toggleFoot(): void {
 const loc = new Float64Array(2);
 let riderS = 0;
 const ownCut = { depth: 0, halfWidth: 0, bank: 0, sluff: 0 };
-/** Everyone else's tracks in the snow: slots 0..2 the ghosts, from FRIEND_TRACKS on the friends in the room. */
-const FRIEND_TRACKS = 3, trackAt = new Float64Array(2);
+/** Everyone else's tracks in the snow: slot k ghost k, from FRIEND_TRACKS on the friends in the room. */
+const FRIEND_TRACKS = GHOSTS, trackAt = new Float64Array(2);
 const riderTracks = new RiderTracks((x, z) => {
   spline.project(x, z, riderS, trackAt);
   return POWDER[features.surfaceAt(trackAt[0]!, trackAt[1]!)] ?? 0;
@@ -972,11 +973,11 @@ function renderFrame(alpha: number): void {
     rideSample.yaw = Math.atan2(s.forward.x, -s.forward.z);
     rideSample.flip = s.flipAngle;
     rideSample.edge = s.edgeAngle;
+    rideSample.rail = s.rail ? (s.rail.style === 'boardslide' ? 2 : 1) : 0;
     if (!runJumped) bestRun.record(rideSample);
   }
-  // The best line lies behind the ghost that rides it, not ahead of it.
-  const bestGhost = room.count === 0 ? ghosts.at(0) : NaN;
-  bestTrack.update(riderS, bestGhost === bestGhost ? bestGhost - 1 : Infinity);
+  // The best line lies behind the best ghost as it rides it, and nowhere without one (in a room, or a line kept untimed).
+  bestTrack.update(riderS, room.count === 0 ? ghosts.lineEnd() : -Infinity);
   // Well behind what anything still asks about (an avalanche's crown, zones just ridden through): a
   // chunk dropped too early is generated again on every frame that samples it.
   terrain.evictBefore(riderS - 640, riderL, 2400);
