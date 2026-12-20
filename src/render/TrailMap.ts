@@ -155,6 +155,15 @@ export class TrailMap implements TrailWindow {
     this.uniforms.uTrailMap.value = this.targets[0].texture;
   }
 
+  /** Compile the map's own shaders (its pass and the tracks it carries) before the first frame needs them. */
+  warm(renderer: THREE.WebGLRenderer): Promise<unknown> {
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.targets[0]);
+    const ready = renderer.compileAsync(this.scene, this.cam);
+    renderer.setRenderTarget(prev);
+    return ready;
+  }
+
   /** Everyone else's tracks, cut into this map with every update. */
   carry(tracks: RiderTracks): void {
     this.tracks = tracks;

@@ -94,12 +94,34 @@ export class PostFX {
     this.composer.addPass(this.grade);
   }
 
-  /** Compile every material in the scene for this chain's target (a shader differs per output), hidden ones included. */
+  /**
+   * Compile every material in the scene for this chain's target (a shader differs per output), hidden ones
+   * included, and the chain's own full-screen materials (bloom's blurs, the grade): else these link one
+   * after the other in the first frame.
+   */
   async warm(): Promise<void> {
-    this.renderer.setRenderTarget(this.composer.readBuffer);
-    const ready = this.renderer.compileAsync(this.scene, this.camera);
-    this.renderer.setRenderTarget(null);
-    await ready;
+    const r = this.renderer, passes = this.composer.passes;
+    r.setRenderTarget(this.composer.readBuffer);
+    const ready = [r.compileAsync(this.scene, this.camera)];
+    // (a quad like the passes' own: position and uv only, as normals would make another shader)
+    const quad = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal'), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    for (let i = 0; i < passes.length; i++) {
+      const pass = passes[i]!;
+      // (the output pass sets its defines from the renderer as it first draws: compiled now, it would be compiled again)
+      if (pass instanceof RenderPass || pass instanceof OutputPass) continue;
+      const mats = new THREE.Scene();
+      for (const v of Object.values(pass) as unknown[]) {
+        for (const m of Array.isArray(v) ? (v as unknown[]) : [v]) {
+          if ((m as THREE.Material | null)?.isMaterial) mats.add(new THREE.Mesh(quad, m as THREE.Material));
+        }
+      }
+      // (the last pass draws to the screen, whose output differs from an offscreen buffer's)
+      r.setRenderTarget(i === passes.length - 1 ? null : this.composer.readBuffer);
+      ready.push(r.compileAsync(mats, cam));
+    }
+    r.setRenderTarget(null);
+    await Promise.all(ready);
+    quad.dispose();
   }
 
   setSize(width: number, height: number, pixelRatio: number): void {
