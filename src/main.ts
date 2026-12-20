@@ -1519,7 +1519,15 @@ scene.traverse((o) => {
 markStage('building the mountain and its shaders');
 const prebuild = setInterval(() => { terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); }, 0);
 void Promise.race([post ? post.warm() : renderer.compileAsync(scene, camera), new Promise((r) => setTimeout(r, 6000))])
-  .catch(() => undefined).then(() => {
+  .catch(() => undefined)
+  // (and the near snow round the rider: else the first frames show the coarse ring, the kickers soft
+  // mounds without their walls and lines, and the rider sunk into it, until the near tiles land)
+  .then(() => new Promise<void>((done) => {
+    const until = performance.now() + 8000;
+    const wait = (): void => { const c = terrainView.covered; if (c.y > c.x || performance.now() > until) done(); else setTimeout(wait, 50); };
+    wait();
+  }))
+  .then(() => {
     clearInterval(prebuild); renderer.setAnimationLoop(animate);
     markStage('the first frames');
     setTimeout(() => markStage('ok'), 20000);
