@@ -21,7 +21,7 @@ import { DayCycle } from './living/DayCycle';
 import { Weather } from './living/Weather';
 import { LivingWorld } from './living/LivingWorld';
 import { Vehicles } from './living/Vehicles';
-import { LiftRuins } from './living/LiftRuins';
+import { ChairLift } from './living/ChairLift';
 import { Gondola } from './living/Gondola';
 import { Aurora } from './render/Aurora';
 import { Landmarks } from './living/Landmarks';
@@ -506,15 +506,15 @@ function nextJump(fromS: number, toS: number, l: number, out: { lipS: number; pa
 const vehicles = params.get('vehicles') === '0' ? null
   : new Vehicles(terrain, spline, (s) => features.corridorCenter(s), living ? living.puffs : null, quality.name !== 'desktop', params.get('vehicledemo') === '1', nextJump);
 if (vehicles) scene.add(vehicles.group);
-// An old chairlift line rusting on a far face (?lifts=0 off), and a gondola that runs up the fall line
+// A working chairlift up the fall line (?lifts=0 off), and a gondola that runs up the fall line
 // beside the rider's line between a valley and a summit station (?gondola=0 off).
-const liftRuins = params.get('lifts') === '0' ? null
-  : new LiftRuins(terrain, spline, (s) => features.corridorCenter(s), params.get('vehicledemo') === '1');
-if (liftRuins) scene.add(liftRuins.group);
+const chairLift = params.get('lifts') === '0' ? null
+  : new ChairLift(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop', params.get('vehicledemo') === '1');
+if (chairLift) scene.add(chairLift.group);
 const gondola = params.get('gondola') === '0' ? null
   : new Gondola(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop', params.get('vehicledemo') === '1');
 if (gondola) scene.add(gondola.group);
-if (params.has('debug')) Object.assign(window, { __lifts: liftRuins, __gondola: gondola });
+if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: gondola });
 // Northern lights after dark (?aurora=0 off).
 const aurora = params.get('aurora') === '0' ? null : new Aurora(SUN_DIR);
 if (aurora) scene.add(aurora.mesh);
@@ -1247,7 +1247,7 @@ function renderFrame(alpha: number): void {
   headlamp.update(lampAt, lampQ, view === 'third' ? 1 : -1, day ? day.night : 0);
   vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001,
     !s.grounded && !s.crashed && !s.rail, Math.hypot(s.velocity.x, s.velocity.z));
-  liftRuins?.frame(riderS, riderL, origin);
+  chairLift?.frame(dt, riderS, riderL, origin);
   gondola?.frame(dt, riderS, riderL, origin);
   landmarks?.frame(riderS, riderL, origin);
   camera.getWorldPosition(auroraAt);
