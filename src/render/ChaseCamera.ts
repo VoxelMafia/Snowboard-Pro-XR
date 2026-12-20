@@ -47,6 +47,8 @@ const OCCLUSION_SAMPLES = 6;
 /** Points tested for tree crowns between the rider's chest and the camera. */
 const TREE_SAMPLES = 6;
 const UP = new THREE.Vector3(0, 1, 0);
+/** Hard limit of the framing: the board stays above, the head below, this fraction of the half frame. */
+const FRAME_EDGE = 0.8;
 
 /**
  * Third-person chase camera. Follows the horizontal direction of travel (velocity), never the board
@@ -352,6 +354,11 @@ export class ChaseCamera {
     this.floorLift += (under - this.floorLift) * ease(under > this.floorLift ? 20 : 2);
     this.pos.y += Math.max(under, this.floorLift);
 
+    // A wider lens while standing: on a steep summit the camera sits well above the rider, and
+    // board, rider and skyline only fit together at a wide angle.
+    this.fov = c.fov + sp * c.fovSpeed + this.airBlend * c.fovAir + calm * 12 + landed * 3;
+    this.keepInFrame(rider, this.fov);
+
     camera.position.copy(this.pos);
     // The horizon banks into the carve (the up vector tips toward the inside of the turn).
     const bank = this.leanS * c.lean;
@@ -373,12 +380,52 @@ export class ChaseCamera {
       camera.lookAt(this.look);
     }
 
-    // A wider lens while standing: on a steep summit the camera sits well above the rider, and
-    // board, rider and skyline only fit together at a wide angle.
-    this.fov = c.fov + sp * c.fovSpeed + this.airBlend * c.fovAir + calm * 12 + landed * 3;
     if (camera instanceof THREE.PerspectiveCamera && Math.abs(camera.fov - this.fov) > 0.05) {
       camera.fov = this.fov;
       camera.updateProjectionMatrix();
     }
   }
+
+  /**
+   * Hard limit, as in a camera composer: the rider never leaves the picture. On a steep face, off a
+   * drop or in a crash the aim down the line runs ahead of where the rider is, and the rider sank
+   * below the bottom edge (about one moment in ten on steep runs). The aim now tips just enough to
+   * keep the board above the bottom edge and the head below the top; inside those limits the
+   * framing is untouched. `rider` is the board, in render space.
+   */
+  private keepInFrame(rider: THREE.Vector3, fovDeg: number): void {
+    const f = this.fwd.subVectors(this.look, this.pos);
+    const len = f.length();
+    if (len < 1e-6) return;
+    f.divideScalar(len);
+    const right = this.right.crossVectors(f, UP);
+    if (right.lengthSq() < 1e-8) return;
+    right.normalize();
+    const up = this.upV.crossVectors(right, f);
+    const lim = Math.atan(FRAME_EDGE * Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2));
+    // Angles of the board and the head above the line of sight (negative = below).
+    let vx = rider.x - this.pos.x, vy = rider.y - this.pos.y, vz = rider.z - this.pos.z;
+    let z = vx * f.x + vy * f.y + vz * f.z;
+    if (z <= 0.1) return;
+    const feet = Math.atan2(vx * up.x + vy * up.y + vz * up.z, z);
+    vy += 1.8;
+    z = vx * f.x + vy * f.y + vz * f.z;
+    if (z <= 0.1) return;
+    const head = Math.atan2(vx * up.x + vy * up.y + vz * up.z, z);
+    let turn = 0;
+    if (feet < -lim) turn = feet + lim;
+    else if (head > lim) turn = head - lim;
+    else return;
+    // (too close to fit both: the rider in the middle)
+    if (head - turn > lim || feet - turn < -lim) turn = (feet + head) * 0.5;
+    const cs = Math.cos(turn), sn = Math.sin(turn);
+    this.look.set(
+      this.pos.x + (f.x * cs + up.x * sn) * len,
+      this.pos.y + (f.y * cs + up.y * sn) * len,
+      this.pos.z + (f.z * cs + up.z * sn) * len,
+    );
+  }
+  private readonly fwd = new THREE.Vector3();
+  private readonly right = new THREE.Vector3();
+  private readonly upV = new THREE.Vector3();
 }
