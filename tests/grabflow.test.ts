@@ -57,3 +57,16 @@ describe('grab transitions flow', () => {
     expect(w.bp).toBeLessThan(name.includes('landing') ? 0.08 : BP_MAX);
   });
 });
+
+describe('inertial blend stays bounded', () => {
+  it('keeps every arm inside its reach at slow, uneven frame times and through teleports', () => {
+    const r = new RiderModel(0.3), j = r as unknown as J & { sh?: THREE.Vector3 };
+    const poses: RiderPose[] = [air({ grab: 1, grabKind: 'Crail' }), base, air({ superLook: 'Superman', feetOut: [1, 1] }), { ...base, crash: { strength: 1, time: 0, settled: false, throwToe: 1, throwNose: 0, tumble: 1 } } as RiderPose, air({ grab: 1, grabKind: 'Method', spinRate: 9 })];
+    for (let i = 0; i < 600; i++) {
+      const dt = [1 / 60, 1 / 10, 1 / 15, 0.2, 1 / 90][i % 5]!;
+      r.update(dt, poses[Math.floor(i / 7) % poses.length]!);
+      for (const h of j.hands) { expect(Number.isFinite(h.x + h.y + h.z)).toBe(true); expect(h.length()).toBeLessThan(2.5); }
+      for (let k = 0; k < 2; k++) expect(j.hands[k]!.distanceTo(j.elbows[k]!)).toBeLessThan(0.6);
+    }
+  });
+});

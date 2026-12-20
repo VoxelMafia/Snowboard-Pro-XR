@@ -254,13 +254,17 @@ function inertialize(v: THREE.Vector3, st: Float32Array, dt: number, vmax: numbe
     st[3] = st[3]! - dx * k; st[4] = st[4]! - dy * k; st[5] = st[5]! - dz * k;
   }
   st[0] = v.x; st[1] = v.y; st[2] = v.z;
-  // Critically damped decay of the offset: starts gently, lands without overshoot.
-  const w = settle, h = Math.min(dt, 1 / 30);
+  // Critically damped decay of the offset, solved exactly (stable at any frame time and settle rate:
+  // a plain Euler step blew up when settle * dt passed 1, stretching an arm without end).
+  const w = settle, h = Math.min(dt, 0.1), e = Math.exp(-w * h);
   for (let a = 0; a < 3; a++) {
-    const o = st[3 + a]!, ov = st[6 + a]!;
-    const nv = ov + (-w * w * o - 2 * w * ov) * h;
-    st[6 + a] = nv; st[3 + a] = o + nv * h;
+    const o = st[3 + a]!, ov = st[6 + a]!, j = ov + w * o;
+    st[3 + a] = (o + j * h) * e; st[6 + a] = (ov - j * w * h) * e;
   }
+  // Never more than a body length of left-over jump, and never anything not finite.
+  const om = Math.hypot(st[3]!, st[4]!, st[5]!);
+  if (!(om < 1e3)) st.fill(0, 3, 9);
+  else if (om > 1.5) { const k = 1.5 / om; st[3] = st[3]! * k; st[4] = st[4]! * k; st[5] = st[5]! * k; }
   v.x += st[3]!; v.y += st[4]!; v.z += st[5]!;
 }
 
@@ -1436,6 +1440,8 @@ export class RiderModel {
       if (tracked) this.handIn[i]![9] = 0; // a real hand is never smoothed: it re-primes from where it is
       // Once the glove holds the board it must stay on the rim: any left-over offset clears fast.
       else inertialize(this.hand, this.handIn[i]!, dt, 3.4 + 1.6 * opened, 9 + (style.arm === i ? 30 * smooth01(this.heldT / 0.15) : 0));
+      // The blend may move the glove, never stretch the arm: back inside its reach from the shoulder.
+      this.hand.sub(this.sh); this.hand.setLength(Math.min(this.hand.length(), UPPER_ARM + FOREARM - 1e-3)).add(this.sh);
       const bend = limbBend(this.sh, this.elbow, this.hand);
       this.elbows[i]!.copy(this.elbow);
       this.hands[i]!.copy(this.hand);
