@@ -165,7 +165,9 @@ export class Vehicles {
   ) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 });
     const n = light ? 2 : 4;
-    this.sleds = new THREE.InstancedMesh(sledGeometry(), mat, n);
+    // (one material per kind of draw: three.js rebuilds a shared material's shader setup each time it
+    // switches between plain, instanced and instance-coloured meshes, several times a frame)
+    this.sleds = new THREE.InstancedMesh(sledGeometry(), mat.clone(), n);
     this.sleds.frustumCulled = false;
     this.cat = new THREE.Mesh(catGeometry(), mat);
     this.heli = new THREE.Mesh(heliGeometry(), mat);
@@ -204,10 +206,7 @@ export class Vehicles {
   private onGround(v: Mover, len: number, wid: number): boolean {
     const s = v.s, l = v.l + Math.sin(v.phase) * 18;
     // Have the snow 40 m round it made in good time, wherever it heads next.
-    for (let k = 0; k < 4; k++) {
-      this.slope.toWorldXZ(s + (k === 0 ? 40 : k === 1 ? -40 : 0), l + (k === 2 ? 40 : k === 3 ? -40 : 0), this.xz);
-      this.height(this.xz[0]!, this.xz[1]!);
-    }
+    for (let k = 0; k < 4; k++) this.ground.ask?.(s + (k === 0 ? 40 : k === 1 ? -40 : 0), l + (k === 2 ? 40 : k === 3 ? -40 : 0));
     this.slope.toWorldXZ(s, l, this.xz);
     const x = this.xz[0]!, z = this.xz[1]!;
     const dx = x - v.x, dz = z - v.z;

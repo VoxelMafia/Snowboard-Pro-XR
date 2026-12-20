@@ -28,4 +28,6 @@ export interface Ground {
   sample(x: number, z: number, out: GroundSample): GroundSample;
   /** Is (x, z) on the take-off of a jump placed to be flown? (Any other edge of the same shape may be ridden down.) */
   builtLip?(x: number, z: number): boolean;
+  /** Is the snow at slope (s, l) made yet? If not, it is asked for in the background. Cheap. */
+  ask?(s: number, l: number): boolean;
 }
