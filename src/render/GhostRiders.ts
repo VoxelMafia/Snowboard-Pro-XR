@@ -94,6 +94,7 @@ export class GhostRiders {
     this.weight = dyn(4);
     this.mesh = new THREE.InstancedMesh(this.attach(new THREE.BufferGeometry()), crewMaterial(this.look), COUNT);
     this.mesh.add(crewGroundGlow(this.look, this.mesh)); // neon pool under each board at night
+    this.mesh.add(crewGroundGlow(this.look, this.mesh, true)); // and the underglow riding with it
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
