@@ -7,29 +7,33 @@ import { SKY_LOOK, SUN_DIR } from './Environment';
  */
 export class Snowfall {
   readonly points: THREE.Points;
-  private readonly uniforms: { uTime: { value: number }; uOrigin: { value: THREE.Vector3 } };
+  private readonly uniforms: { uTime: { value: number }; uOrigin: { value: THREE.Vector3 }; uSnow: { value: number } };
 
   constructor(scene: THREE.Scene, count: number, box = 36) {
     const seeds = new Float32Array(count * 3);
     for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
-    this.uniforms = { uTime: { value: 0 }, uOrigin: { value: new THREE.Vector3() } };
+    this.uniforms = { uTime: { value: 0 }, uOrigin: { value: new THREE.Vector3() }, uSnow: { value: 0.15 } };
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       fog: false,
       uniforms: { ...this.uniforms, uBox: { value: box }, uSunDir: { value: SUN_DIR }, uPx: { value: 1 }, uNight: SKY_LOOK.night },
       vertexShader: /* glsl */ `
-        uniform float uTime, uBox, uNight;
+        uniform float uTime, uBox, uNight, uSnow;
         uniform vec3 uOrigin, uSunDir;
         varying float vAlpha;
         varying vec3 vTint;
         void main() {
           vec3 s = position;
+          // How hard it snows (living/Weather): only the first uSnow share of the flakes fall at all, and
+          // heavier snow falls a little faster in bigger, softer flakes. Idle flakes cost no pixels.
+          float rank = fract(s.x * 7.13 + s.y * 3.71 + s.z * 1.93);
+          if (rank > 0.06 + 0.94 * uSnow) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vAlpha = 0.0; vTint = vec3(0.0); return; }
           // Bluebird alpine diamond dust & wind-whipped ridge spindrift (Reels 04, 08, 14):
           // fine ice crystals drift laterally on mountain gusts rather than heavy vertical snowballs.
-          float fall = 0.28 + s.y * 0.36;
+          float fall = (0.28 + s.y * 0.36) * (1.0 + 1.6 * uSnow);
           float gust = 1.35 + s.z * 1.15;
           vec3 p = s * uBox;
           p.y -= uTime * fall + cos(uTime * 0.9 + s.x * 31.0) * 0.18;
@@ -40,11 +44,11 @@ export class Snowfall {
           vec4 mv = viewMatrix * vec4(p, 1.0);
           float d = -mv.z;
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = clamp((0.018 + s.z * 0.022) * projectionMatrix[1][1] * 380.0 / max(d, 0.1), 0.9, 4.5);
+          gl_PointSize = clamp((0.018 + s.z * 0.022) * (1.0 + 1.4 * uSnow * s.y) * projectionMatrix[1][1] * 380.0 / max(d, 0.1), 0.9, 4.5 + 2.5 * uSnow);
           vec3 viewDir = normalize(p - cameraPosition);
           float back = pow(max(dot(viewDir, uSunDir), 0.0), 5.0);
           float glint = step(0.72, fract(sin(s.x * 91.7 + uTime * (1.8 + s.y * 2.4)) * 43758.5));
-          vAlpha = smoothstep(0.4, 1.8, d) * (1.0 - smoothstep(uBox * 0.28, uBox * 0.5, d)) * (0.28 + 0.55 * back + 0.32 * glint);
+          vAlpha = smoothstep(0.4, 1.8, d) * (1.0 - smoothstep(uBox * 0.28, uBox * 0.5, d)) * (0.28 + 0.55 * back + 0.32 * glint) * (1.0 + 1.3 * uSnow);
           vTint = mix(vec3(0.88, 0.93, 1.0), vec3(1.65, 1.35, 1.0), back);
           // Night: the flakes are the glow: tiny cool lights, each breathing at its own pace like glow-worms.
           if (uNight > 0.0) {
@@ -71,6 +75,9 @@ export class Snowfall {
     this.points.renderOrder = 5;
     scene.add(this.points);
   }
+
+  /** How hard it snows, 0 (a few drifting crystals) .. 1 (a thick, quiet powder dump). */
+  set snow(v: number) { this.uniforms.uSnow.value = v; }
 
   update(viewer: THREE.Vector3, time: number): void {
     this.uniforms.uTime.value = time;

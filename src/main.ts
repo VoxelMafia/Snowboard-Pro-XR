@@ -18,6 +18,7 @@ import { createInput } from './physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from './physics/SnowboardPhysics';
 import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
 import { DayCycle } from './living/DayCycle';
+import { Weather } from './living/Weather';
 import { LivingWorld } from './living/LivingWorld';
 import { Vehicles } from './living/Vehicles';
 import { LiftRuins } from './living/LiftRuins';
@@ -243,6 +244,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) keepB
 const resort = new ResortProps({}, quality.name === 'desktop');
 scene.add(resort.group);
 const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : phone ? 900 : 2400);
+// Bluebird most of the time, a snow shower every few minutes, clear at sunset (?weather=0 off, ?storm=0..1 holds it).
+const weather = params.get('weather') === '0' ? null
+  : new Weather({ sky: SKY_LOOK, fog: scene.fog as THREE.FogExp2, sun: env.sun, fill: env.fill, snowfall }, seed, params.has('storm') ? Number(params.get('storm')) : -1);
 const spray = new SnowSpray(scene, quality.name === 'desktop' ? 5000 : 700);
 const grindFx = new GrindFx(scene, quality.name === 'desktop' ? 160 : 80);
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
@@ -1294,6 +1298,7 @@ function renderFrame(alpha: number): void {
   focus.copy(renderPos).addScaledVector(travel, 15);
   if (day) { if (dayHeld >= 0) day.set(dayHeld % 1); else day.ride(Math.max(0, riderS - SPAWN_S)); }
   env.update(camera.getWorldPosition(trailP), focus);
+  weather?.update(now / 1000, day ? day.phase : -1, day ? day.get('sunI') : 3.6, day ? day.get('fillI') : 0.85);
   snowfall.update(trailP, now / 1000);
   const a = audioState;
   a.speed = physics.pace; a.grounded = s.grounded; a.holding = s.holding; a.crashed = s.crashed;
