@@ -24,7 +24,7 @@ import { LivingWorld } from './living/LivingWorld';
 import { Vehicles } from './living/Vehicles';
 import { ChairLift } from './living/ChairLift';
 import { Gondola } from './living/Gondola';
-import { LiftRails, type LiftRailSource } from './living/LiftRails';
+import { DeckGround, LiftRails, type LiftRailSource } from './living/LiftRails';
 import { Aurora } from './render/Aurora';
 import { DreamMoments } from './living/DreamMoments';
 import { PostFX } from './render/PostFX';
@@ -155,7 +155,9 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyN') settings.set('station', stationAfter(settings.now.station, 1));
   else if (e.code === 'KeyB') settings.set('radio', !settings.now.radio);
 });
-const physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, bus, features, features);
+/** The snow, with the lift terminals' decks to ride on laid over it (sources set once the lifts exist). */
+const rideGround = new DeckGround(terrain);
+const physics = new SnowboardPhysics(rideGround, ARCADE_PHYSICS, bus, features, features);
 const input = createInput();
 const desktop = new DesktopController();
 /** Phones and tablets: a pad drawn on the glass, read as the pad (?touch=1 shows it anywhere). */
@@ -513,6 +515,7 @@ if (gondola) scene.add(gondola.group);
   if (chairLift) lifts.push(chairLift.way);
   if (gondola) lifts.push(gondola);
   if (lifts.length > 0) features.setExtraRails(new LiftRails(features.extraRailProvider, lifts));
+  rideGround.sources = [...(chairLift ? [chairLift.way] : []), ...(gondola ? [gondola] : [])];
 }
 if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: gondola, __vehicles: vehicles });
 // Northern lights after dark (?aurora=0 off).
@@ -836,6 +839,8 @@ const loop = new GameLoop({
       if (autoPop.cleanAir) autoPop.apply(dt, physics.state, terrain, input);
     }
     physics.step(input, dt);
+    // Sleds, the snowcat and the set-down heli are solid: put back outside, carried along if they move into you.
+    if (vehicles && !physics.state.crashed && !physics.state.rail) vehicles.pushRider(physics.state.position, physics.state.velocity);
     touchFriends(dt);
     if (!physics.state.holding) desktop.setDropIn(false);
     telemetry.step();

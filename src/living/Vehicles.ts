@@ -12,7 +12,9 @@ import type { SnowPuffs } from './SnowPuffs';
  * - Snowmobiles climb a face and run back down.
  * - The snowcat grooms a far face by day; at dusk it crosses under the jumps on the rider's line,
  *   lights on, just as the rider flies over.
- * Pure scenery: nothing here can be hit, and nothing sits on the groomed corridors.
+ * Solid (pushRider): a rider who meets a sled, the cat or the set-down heli is put back outside its
+ * body and carried along at its speed if it is moving into them, never stopped dead or killed.
+ * Nothing sits on the groomed corridors.
  *
  * Cost: one draw call per kind (snowmobiles instanced, snowcat, heli body, heli rotor), nothing
  * allocated per frame. The headset gets fewer snowmobiles.
@@ -81,7 +83,36 @@ function rotorGeometry(): THREE.BufferGeometry {
   return merge([box(11, 0.06, 0.35, 0, 0, 0, 0x2a2a2e), box(0.35, 0.06, 11, 0, 0, 0, 0x2a2a2e)]);
 }
 
+/** The rider's reach round a body: half a board's width. */
+const RIDER_R = 0.35;
+
+/**
+ * A rider at pos inside the box round (x, z) facing yaw (half width hw across, half length hd along)
+ * is put back out through the nearer side (so a moving body shoves them along), and their speed
+ * into it is taken off. True if they were inside.
+ */
+export function pushOut(pos: THREE.Vector3, vel: THREE.Vector3, x: number, z: number, yaw: number, hw: number, hd: number, bvx: number, bvz: number): boolean {
+  const c = Math.cos(yaw), s = Math.sin(yaw), dx = pos.x - x, dz = pos.z - z;
+  // local: u across (cos, -sin), v along (sin, cos)
+  const u = dx * c - dz * s, v = dx * s + dz * c;
+  const eu = hw + RIDER_R - Math.abs(u), ev = hd + RIDER_R - Math.abs(v);
+  if (eu <= 0 || ev <= 0) return false;
+  let nx: number, nz: number, depth: number;
+  if (eu < ev) { const g = u >= 0 ? 1 : -1; nx = g * c; nz = -g * s; depth = eu; } else { const g = v >= 0 ? 1 : -1; nx = g * s; nz = g * c; depth = ev; }
+  pos.x += nx * depth; pos.z += nz * depth;
+  const vn = vel.x * nx + vel.z * nz, bn = bvx * nx + bvz * nz;
+  // (only the speed into it is taken off: given the body's whole speed sideways, the board would catch an edge)
+  const keep = Math.min(0, bn);
+  if (vn < keep) { vel.x += nx * (keep - vn); vel.z += nz * (keep - vn); }
+  return true;
+}
+
 export class Vehicles {
+  /** Solid bodies this frame: x, z, yaw, half width, half length, base y, top y, velocity x, z (world). */
+  private readonly bodies: Float64Array;
+  private nBodies = 0;
+  private catPrevX = NaN;
+  private catPrevZ = NaN;
   readonly group = new THREE.Group();
   private readonly sleds: THREE.InstancedMesh;
   private readonly cat: THREE.Mesh;
@@ -146,6 +177,7 @@ export class Vehicles {
     this.lamps.frustumCulled = false;
     this.group.add(this.lamps);
     for (let i = 0; i < n; i++) this.sledState.push({ s: -1e9, l: 0, dir: 1, speed: 0, phase: 0, x: 0, y: 0, z: 0, yaw: 0 });
+    this.bodies = new Float64Array((n + 2) * 9);
     this.catState = { s: -1e9, l: 0, dir: -1, speed: 3, phase: 0, x: 0, y: 0, z: 0, yaw: 0 };
   }
 
@@ -314,6 +346,25 @@ export class Vehicles {
     }
   }
 
+  private body(x: number, z: number, yaw: number, hw: number, hd: number, y0: number, y1: number, vx: number, vz: number): void {
+    const o = this.nBodies * 9;
+    if (o + 9 > this.bodies.length) return;
+    const b = this.bodies;
+    b[o] = x; b[o + 1] = z; b[o + 2] = yaw; b[o + 3] = hw; b[o + 4] = hd; b[o + 5] = y0; b[o + 6] = y1; b[o + 7] = vx; b[o + 8] = vz;
+    this.nBodies++;
+  }
+
+  /** Put a rider at `pos` (world) who is inside a vehicle's body back outside it; returns true on a hit. */
+  pushRider(pos: THREE.Vector3, vel: THREE.Vector3): boolean {
+    let hit = false;
+    for (let k = 0; k < this.nBodies; k++) {
+      const b = this.bodies, o = k * 9;
+      if (pos.y < b[o + 5]! - 0.5 || pos.y > b[o + 6]!) continue;
+      if (pushOut(pos, vel, b[o]!, b[o + 1]!, b[o + 2]!, b[o + 3]!, b[o + 4]!, b[o + 7]!, b[o + 8]!)) hit = true;
+    }
+    return hit;
+  }
+
   /** 0 day .. 1 night: how strongly the lamps burn. */
   setNight(night: number): void {
     this.night = night;
@@ -323,6 +374,7 @@ export class Vehicles {
    * `flying`: the rider is in the air on a run; `vs`: the rider's speed down the fall line, m/s.
    */
   frame(dt: number, riderS: number, riderL: number, origin: THREE.Vector3, time: number, flying = false, vs = 10): void {
+    this.nBodies = 0;
     this.group.position.set(-origin.x, -origin.y, -origin.z);
     // Snowmobiles: carve down (or climb) the open faces off to the sides, weaving, throwing snow.
     for (let i = 0; i < this.sledState.length; i++) {
@@ -343,6 +395,7 @@ export class Vehicles {
       this.onGround(v, 1.2, 0.6);
       if (first) this.onGround(v, 1.2, 0.6);
       this.sleds.setMatrixAt(i, this.m4);
+      this.body(v.x, v.z, v.yaw, 0.7, 1.5, v.y, v.y + 1.4, Math.sin(v.yaw) * v.speed, Math.cos(v.yaw) * v.speed);
       this.lamp(i, 0, 0.85, 1.35, 1, 0xfff2d0, 1);
       if (this.puffs && this.rnd() < dt * 14) {
         const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
@@ -387,6 +440,9 @@ export class Vehicles {
     }
     this.onGround(c, 3, 2);
     this.cat.matrix.copy(this.m4);
+    const cvx = dt > 0 && this.catPrevX === this.catPrevX ? (c.x - this.catPrevX) / dt : 0, cvz = dt > 0 && this.catPrevZ === this.catPrevZ ? (c.z - this.catPrevZ) / dt : 0;
+    this.catPrevX = c.x; this.catPrevZ = c.z;
+    if (Math.hypot(cvx, cvz) < 40) this.body(c.x, c.z, c.yaw, 2.2, 3.4, c.y, c.y + 3.8, cvx, cvz);
     this.lamp(this.sledState.length, 0, 3.85, 1.0, 4.6, 0xffc640, 1);
     this.flyHeli(dt, riderS, riderL, flying, vs);
     // (no snow under its first target yet: nothing to draw, and never sample the ground at NaN,
@@ -404,6 +460,8 @@ export class Vehicles {
     this.m4.compose(this.p, this.q, this.one);
     this.heli.matrix.copy(this.m4);
     const alt = hy - this.height(hx, hz);
+    // Set down (or hovering low): solid round its cabin and skids; up in the air, out of reach.
+    if (alt < 4) this.body(hx, hz, this.heliYaw, 1.5, 3, hy, hy + 3.5, this.hv.x, this.hv.z);
     // Red anti-collision beacon on the tail fin, a flash a second; a white landing light under the nose.
     this.lamp(this.sledState.length + 1, 0, 4.2, -7.6, 0.6, 0xff2020, Math.sin(time * 6.3) > 0.6 ? 1 : 0.1);
     this.lamp(this.sledState.length + 2, 0, 1.0, 2.4, 1, 0xffffff, 1);
