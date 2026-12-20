@@ -19,6 +19,7 @@ import { ARCADE_PHYSICS, SnowboardPhysics } from './physics/SnowboardPhysics';
 import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
 import { DayCycle } from './living/DayCycle';
 import { Weather } from './living/Weather';
+import { TimePicker } from './living/TimePicker';
 import { LivingWorld } from './living/LivingWorld';
 import { Vehicles } from './living/Vehicles';
 import { ChairLift } from './living/ChairLift';
@@ -425,6 +426,24 @@ const foot = new OnFoot({
     if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.7, 0.12); else padPlay.pulse(0.6, 0.35, 0.12);
   },
 });
+// The time of day, picked at the start before the drop (T, D-pad up, Y/B in the headset, the menu).
+// In a room only the host picks; the hour goes to everyone. The day then runs on with the distance.
+const timePick = new TimePicker();
+let timeSentAt = 0;
+{
+  const snowballs = room.onData;
+  room.onData = (f, d) => { if (!(f.minds && timePick.hear(d))) snowballs?.(f, d); };
+}
+const canPickTime = (): boolean => room.state !== 'in' || room.host;
+const pickTime = (): void => {
+  if (!canPickTime() || flow.state !== 'hold' || !physics.state.holding || runOver) return;
+  timePick.next();
+  if (room.state === 'in') room.broadcast(timePick.message());
+  menu.timeOfDay(timePick.name, false);
+};
+addEventListener('keydown', (e) => { if (e.code === 'KeyT' && !e.repeat) pickTime(); });
+menu.onTime = pickTime;
+
 const hitCall = { trick: '', verdict: 'HIT', points: 0, time: 0 };
 scene.add(foot.mesh, foot.body, foot.arc);
 foot.onHit = (vx, vy, vz) => {
@@ -1309,6 +1328,8 @@ function renderFrame(alpha: number): void {
   trailHeel.update(now / 1000);
 
   focus.copy(renderPos).addScaledVector(travel, 15);
+  timePick.update(dt);
+  if (day) day.start = timePick.start;
   if (day) { if (dayHeld >= 0) day.set(dayHeld % 1); else day.ride(Math.max(0, riderS - SPAWN_S)); }
   env.update(camera.getWorldPosition(trailP), focus);
   weather?.update(now / 1000, day ? day.phase : -1, day ? day.get('sunI') : 3.6, day ? day.get('fillI') : 0.85);
@@ -1346,7 +1367,10 @@ function renderFrame(alpha: number): void {
   if (padPlay.takeView()) pressView();
   // D-pad: the radio dial (in the menu the D-pad moves between the buttons).
   const dial = padPlay.takeRadio();
-  if (dial !== 0 && !menu.open) { if (dial === 2) settings.set('radio', !settings.now.radio); else if (dial === 3) headlamp.toggle(); else settings.set('station', stationAfter(settings.now.station, dial)); }
+  const atStart = flow.state === 'hold' && s.holding && !runOver;
+  // At the start D-pad up picks the hour; on the way down it is the radio on / off.
+  if (dial === 2 && atStart && !menu.open) pickTime();
+  else if (dial !== 0 && !menu.open) { if (dial === 2) settings.set('radio', !settings.now.radio); else if (dial === 3) headlamp.toggle(); else settings.set('station', stationAfter(settings.now.station, dial)); }
   const jump = padPlay.takeFriend(), hail = xr.takeHail();
   if (jump || hail) jumpAsked = true;
   if (jumpAsked) jumpToFriend();
@@ -1368,6 +1392,11 @@ function renderFrame(alpha: number): void {
   if (padPlay.pressed || xrNew !== 0) flow.askUp();
   // Headset: left stick click = headlamp on / off, right stick click = next radio station (strapping in and out is the reach gesture).
   if (xrNew & (1 << 3)) headlamp.toggle();
+  // Headset at the start: Y (left) or B (right) picks the hour.
+  if (xrNew & ((1 << 5) | (1 << 13)) && atStart) pickTime();
+  // The host tells newcomers the hour too, every two seconds while in a room.
+  if (room.state === 'in' && room.host && now - timeSentAt > 2000) { timeSentAt = now; room.broadcast(timePick.message()); }
+  menu.timeOfDay(timePick.name, !canPickTime());
   if (xrNew & (1 << 11) && !menu.open) settings.set('station', stationAfter(settings.now.station, 1));
   xrButtonsWas = xrButtons;
   // R / Menu: a new run from the summit, at any time.
