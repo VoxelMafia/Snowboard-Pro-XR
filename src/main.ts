@@ -619,10 +619,11 @@ const flow = new RunFlow({
   },
   getUp: () => {
     foot.end();
-    const at = getUpSpot(getUpWorld, riderS, riderL, wrapAngle(spline.heading(riderS) + fallYaw) * -1, getUpGs, getUpAt);
+    // Flow without stops: back on the board swinging halfway into the fall line, so the rider slides straight back into the line.
+    const at = getUpSpot(getUpWorld, riderS, riderL, wrapAngle(spline.heading(riderS) + fallYaw) * -INTO_LINE, getUpGs, getUpAt);
     const h = spline.heading(at[0]!) + at[2]!;
     spline.toWorldXZ(at[0]!, at[1]!, getUpXZ);
-    physics.getUp(getUpXZ[0]!, getUpXZ[1]!, Math.sin(h), -Math.cos(h), Math.max(6, Math.min(10, physics.crash.speed * 0.5)));
+    physics.getUp(getUpXZ[0]!, getUpXZ[1]!, Math.sin(h), -Math.cos(h), getUpSpeed(physics.crash.speed));
     markStep();
     tricks.bailText = null;
     desktopGazeYaw = yawOf(Math.sin(h), -Math.cos(h));
@@ -722,6 +723,10 @@ const boardOpenQ = new THREE.Quaternion();
 const FALL_BACK = 4.5, RIDE_BACK = xr.rig.droneBack, RIDE_UP = xr.rig.droneUp;
 /** Controller buttons down last frame (XRStatus.buttons). */
 let xrButtonsWas = 0;
+/** How far a get-up turns from the way the fall went toward the fall line (0 = keep it, 1 = straight down). */
+const INTO_LINE = 0.55;
+/** Speed back on the board, m/s: most of the speed the fall began at is kept, so the line rolls on instead of starting from a stand. */
+function getUpSpeed(fallSpeed: number): number { return Math.max(8, Math.min(15, fallSpeed * 0.7)); }
 const flowSignals = { crashed: false, settled: false, lying: false, crashTime: 0, holding: false, fatal: false };
 const loop = new GameLoop({
   // After a hitch at most 6 steps are caught up: 30 at once made the next frame late as well.
