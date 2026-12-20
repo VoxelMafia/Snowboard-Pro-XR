@@ -123,12 +123,16 @@ export class TileBaker {
         sp.toWorldXZ(s, l, this.w);
         const k = i * this.grid.nl + j;
         slot.pos[k * 3] = this.w[0]! - o.x;
-        slot.pos[k * 3 + 1] = this.height(s, l) - o.y - this.grid.yBias;
+        // (without the kickers' wedges, a little under them: KickerRenderer draws each wedge, crisp, on this ground)
+        const wedge = this.features ? this.features.kickerWedge(s, l) : 0;
+        slot.pos[k * 3 + 1] = this.height(s, l) - (wedge > 0 ? wedge + 0.04 : 0) - o.y - this.grid.yBias;
         slot.pos[k * 3 + 2] = this.w[1]! - o.z;
         slot.uv[k * 2] = l / 4;
         slot.uv[k * 2 + 1] = s / 4;
-        const p = this.features ? Math.max(this.features.groomed(s, l), 0.8 * this.features.kickerPacked(s, l)) : 0;
-        slot.piste[k] = p;
+        const g = this.features ? this.features.groomed(s, l) : 0, kp = this.features ? this.features.kickerPacked(s, l) : 0;
+        // (a kicker's packed snow reads as piste, but hand-smoothed: 2 + amount tells the shader no corduroy)
+        const p = Math.max(g, kp);
+        slot.piste[k] = kp > g ? 2 + kp : g;
         const off = 1 - p;
         slot.relief[k * 2] = 0;
         slot.relief[k * 2 + 1] = this.features ? this.features.ridge(s, l) * off : 0;
@@ -147,7 +151,10 @@ export class TileBaker {
         // Glacier ice: serac faces and crevasse walls (blue in the snow shader; a cool cast here too).
         const ice = this.features ? this.features.iceAt(s, l) : 0;
         this.ice[k] = ice;
-        this.water[k] = this.features ? this.features.waterAt(s, l) : 0;
+        // Open water, as the snow shader reads it (negative in the rock channel): the shallow edge of
+        // the shore 0..1 (snow turning to a rim of ice), open water 1..2, and up to one more where deep.
+        const wet = this.features ? this.features.waterAt(s, l) : 0;
+        this.water[k] = wet <= 0 ? 0 : wet < 0.3 ? wet / 0.3 : 1 + (wet - 0.3) / 0.7 * (1 + this.features!.waterDepthAt(s, l));
         if (ice > 0) {
           slot.color[k * 3] = slot.color[k * 3]! * (1 - 0.3 * ice);
           slot.color[k * 3 + 1] = slot.color[k * 3 + 1]! * (1 - 0.1 * ice);
@@ -193,7 +200,7 @@ export class TileBaker {
       // rideable 30–40° powder slopes white instead of turning them into noisy blue rock.
       const rockStart = 0.58 + Math.max(0, -curv) * 0.04 * exp - Math.max(0, curv) * 0.05;
       // (Shaped park snow is packed: berms, pipe walls and lips stay white however steep.)
-      slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.16)) * (1 - slot.piste[k]!);
+      slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.16)) * (1 - (slot.piste[k]! % 2));
       // Cliff and rock-band faces are bare granite even where the mesh is too coarse to show them steep.
       if (this.features) {
         const cs = slot.uv[k * 2 + 1]! * 4, cl = slot.uv[k * 2]! * 4;
@@ -205,8 +212,9 @@ export class TileBaker {
         if (slot.rock[k]! > 0 && this.features.snowShapedAt(cs, cl)) slot.rock[k] = 0;
         // Glacier ice rides the same channel, negative: the snow shader draws banded blue ice there.
         if (this.ice[k]! > 0.05) slot.rock[k] = -this.ice[k]!;
-        // Open water below that again: -1 to -2 (a vertex between water and snow reads as an icy rim).
-        if (this.water[k]! > 0) slot.rock[k] = -1 - this.water[k]!;
+        // Open water below that again: -1 to -2 (its shallow edge -0..-1 is a rim of ice), down to -3
+        // out where it is deep.
+        if (this.water[k]! > 0) slot.rock[k] = -this.water[k]!;
       }
     }
     yield;

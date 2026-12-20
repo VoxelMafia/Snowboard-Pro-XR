@@ -75,7 +75,44 @@ const STAGE_WORLDS: Record<'steep' | 'mid' | 'mellow', readonly FreeZone[]> = {
   mellow: ['pillows', 'japan', 'glades', 'bowl', 'gully', 'railyard'],
 };
 
-interface StageSeq { zones: (FreeZone | null)[]; last: Map<FreeZone, number> }
+/**
+ * What each world asks of the rider, for pacing the run the way the big lines are paced: what
+ * kind of riding it is (drops, air, rails, transitions, flowing powder) and how hard it hits
+ * (1 a breather, 3 a set piece). Two worlds of one kind never follow each other if the stage has
+ * another, and after two hard worlds comes a breather, after a breather a set piece: tension and
+ * release, so the ride keeps its flow and keeps surprising.
+ */
+const CHARACTER: Record<FreeZone, { kind: 'drop' | 'air' | 'rail' | 'hip' | 'powder'; hit: 1 | 2 | 3 }> = {
+  spines: { kind: 'drop', hit: 3 }, couloirs: { kind: 'drop', hit: 3 }, cliffs: { kind: 'drop', hit: 3 },
+  glacier: { kind: 'drop', hit: 2 }, ridge: { kind: 'drop', hit: 2 },
+  course: { kind: 'air', hit: 3 }, shredverse: { kind: 'air', hit: 3 },
+  railyard: { kind: 'rail', hit: 2 },
+  gully: { kind: 'hip', hit: 2 }, bowl: { kind: 'hip', hit: 1 },
+  pillows: { kind: 'powder', hit: 2 }, japan: { kind: 'powder', hit: 1 }, glades: { kind: 'powder', hit: 1 },
+};
+
+/**
+ * How well world c follows the last sections at section j, in sections of waiting: the longest
+ * wait still counts most (every world keeps coming round), the rhythm decides between close ones.
+ */
+function flowScore(c: FreeZone, j: number, seq: StageSeq): number {
+  const ch = CHARACTER[c], p1 = seq.zones[j - 1], p2 = seq.zones[j - 2];
+  const wait = j - seq.last.get(c)!;
+  // (a world left waiting long comes back whatever the rhythm; one met within 2 km waits its turn)
+  let v = wait + 3 * Math.max(0, wait - 14) - (wait < 9 ? 10 : 0);
+  v -= 3 * ((seq.count.get(c) ?? 0) - j / 13); // (each world its fair share: one that fits two stages is not ridden twice as often)
+  if (p1) {
+    const a = CHARACTER[p1];
+    if (a.kind !== ch.kind) v += 6; // contrast with the world just ridden
+    if (p2 && CHARACTER[p2].kind !== ch.kind) v += 1.5;
+    const load = a.hit + (p2 ? CHARACTER[p2].hit : 2);
+    if (load >= 5) v += (3 - ch.hit) * 3.5; // two hard worlds: breathe
+    else if (a.hit === 1) v += (ch.hit - 1) * 2; // after a breather: the next set piece
+  }
+  return v;
+}
+
+interface StageSeq { zones: (FreeZone | null)[]; last: Map<FreeZone, number>; count: Map<FreeZone, number> }
 const stageCache = new WeakMap<FeaturePlacer, Map<number, StageSeq>>();
 
 /**
@@ -92,15 +129,28 @@ function stagedZone(fp: FeaturePlacer, b: number, k: number, opening: (j: number
     // Never-ridden worlds queue in a face-specific shuffle (all before any ridden one).
     const order = WORLDS.map((z, i) => ({ z, r: fp.bandRand(b, 0x700 + i) }));
     order.sort((a, c) => a.r - c.r);
-    seq = { zones: [null], last: new Map(order.map((o, i) => [o.z, -1000 + i])) };
+    seq = { zones: [null], last: new Map(order.map((o, i) => [o.z, -1000 + i])), count: new Map() };
     faces.set(b, seq);
   }
   while (seq.zones.length <= k) {
     const j = seq.zones.length;
     const st = fp.stageAt(j * fp.sectionLength + 130, fp.bandCenter(b));
-    let z: FreeZone | null = st ? null : opening(j);
-    if (st) for (const c of STAGE_WORLDS[st]) if (c !== seq.zones[j - 1] && (z === null || seq.last.get(c)! < seq.last.get(z)!)) z = c;
+    let z: FreeZone | null = null;
+    if (st) {
+      let best = -Infinity;
+      for (const c of STAGE_WORLDS[st]) {
+        if (c === seq.zones[j - 1]) continue;
+        const v = flowScore(c, j, seq);
+        if (v > best) { best = v; z = c; }
+      }
+    } else {
+      // (the opening order, but never a world met in the last three sections: the cycle's
+      // two course sections could meet across a face's rotation)
+      z = opening(j);
+      for (let i = 1; i < 4 && j - seq.last.get(z)! < 4; i++) z = opening(j + i);
+    }
     seq.last.set(z!, j);
+    seq.count.set(z!, (seq.count.get(z!) ?? 0) + 1);
     seq.zones.push(z);
   }
   return seq.zones[k]!;

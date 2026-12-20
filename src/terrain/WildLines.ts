@@ -79,6 +79,9 @@ const SHIFTS: readonly number[] = [0, -6, 6, -12, 12];
 const FACE_HALF = 92;
 /** Along a section: the first and last metres stay clear for the sections around it. */
 const TOP = 10, END = 252;
+/** Worlds with benches and clearings where a little tarn may lie, how often a section gets one, the steepest grade it lies on and its shore bank, metres. */
+const TARNS = new Set(['bowl', 'pillows', 'japan', 'glades', 'course', 'gully', 'cliffs', 'ridge']);
+const TARN_P = 0.75, TARN_GRADE = 0.42, TARN_SHORE = 2;
 /** Most snow-capped stumps the layer adds to a section (they share the boulder budget of a row). */
 const MAX_STUMPS = 6;
 
@@ -320,6 +323,49 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
     }
   }
 
+  // --- A little tarn: laid last, in the room every hit and its flight left free -----------------
+  if (TARNS.has(zone) && rnd(0x6ff0) < TARN_P) layTarn();
+
+  /**
+   * A little tarn on the gentlest bench of the face that has room: open water lying in a snow basin
+   * below its shore (FeaturePlacer sinks and shapes it), the kind of quiet pool a cirque or a forest
+   * clearing holds: a little lake where the room is, a pool where only a pool fits. Returns it, or
+   * null where no bench is gentle and free enough.
+   */
+  function layTarn(): Feature | null {
+    for (let size = 0; size < 2; size++) {
+      const t = size === 0
+        ? tryTarn(11 + rnd(6) * 7, 9 + rnd(7) * 7, 7)
+        : tryTarn(8 + rnd(6) * 5, 7 + rnd(7) * 4, 6);
+      if (t) return t;
+    }
+    return null;
+  }
+  function tryTarn(len: number, width: number, bank: number): Feature | null {
+    const H = (s: number, l: number): number => fp.runY(s) + fp.groundOffset(s, l);
+    // (one footprint tried at every spot, its shore bank counted in: the tarn itself is made once)
+    const cand = mk('pond', 0, 0);
+    n--;
+    cand.length = bank * 2 + len; cand.width = width + TARN_SHORE * 2;
+    let bestS = NaN, bestL = NaN, bestGrade = TARN_GRADE;
+    for (let c = -84; c <= 84; c += 6) {
+      for (let u = TOP + 12; u + cand.length <= END - 12; u += 9) {
+        const s = s0 + u, l = bc + c + (rnd(0x7000 + (c + 84) * 256 + u) - 0.5) * 4;
+        // (water lies only on a bench: gentle down the fall line and across it)
+        const mid = s + bank + len / 2;
+        const grade = Math.max((H(s, l) - H(s + cand.length, l)) / cand.length, Math.abs(H(mid, l - width / 2 - 6) - H(mid, l + width / 2 + 6)) / (width + 12));
+        if (grade >= bestGrade) continue;
+        cand.s = s; cand.lateral = l;
+        if (!inFlight(cand) && ok(cand)) { bestS = s; bestL = l; bestGrade = grade; }
+      }
+    }
+    if (Number.isNaN(bestS)) return null;
+    const t = mk('pond', bestS, bestL);
+    t.inRun = bank; t.deck = len; t.landing = bank; t.width = width; t.length = bank * 2 + len;
+    take(t);
+    return t;
+  }
+
   /**
    * Finds the longest stretch of a gap where a trail fits (nothing laid in its cut, timber on
    * either side), lays its glade and a hit on every straight; returns its lateral centre or NaN.
@@ -369,16 +415,18 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
       const i = 900 + h++;
       const r = (j: number): number => rnd(i * 32 + j);
       // (trail hits are small: the timber is close and the next bend comes soon)
-      const make = (it: Item): Feature[] | null =>
-        it === 'roller' ? roller(mid - 6, l, 0.8 + r(1) * 0.5, 6)
-        : it === 'table' ? table(mid - 8, l, 1.1 + r(1) * 0.4, 7)
-        : it === 'log' ? (steepAt(mid, l) ? null : log(mid - 6, l, 9 + r(1) * 3, 0.4, 0.45 + r(2) * 0.25))
-        : it === 'popper' ? popper(mid - 8, l, 1.1 + r(1) * 0.4, 8)
-        : stumps + 2 > maxStumps ? null : stumpGate(mid, l, i);
-      // (where the slope or the snow has no room for it, the straight gets a log or a roller instead)
-      for (const it of [item, item === 'roller' ? 'log' : 'roller', 'log'] as const) {
-        const fs = make(it);
-        if (fs && fs.every((f) => f.s >= g.s && f.s + Math.min(f.length, 20) <= g.s + g.length) && !Number.isNaN(lay(fs))) break;
+      const make = (it: Item, m: number): Feature[] | null =>
+        it === 'roller' ? roller(m - 6, l, 0.8 + r(1) * 0.5, 6)
+        : it === 'table' ? table(m - 8, l, 1.1 + r(1) * 0.4, 7)
+        : it === 'log' ? (steepAt(m, l) ? null : log(m - 6, l, 9 + r(1) * 3, 0.4, 0.45 + r(2) * 0.25))
+        : it === 'popper' ? popper(m - 8, l, 1.1 + r(1) * 0.4, 8)
+        : stumps + 2 > maxStumps ? null : stumpGate(m, l, i);
+      // (where the slope or the snow has no room for it, the straight gets a log, a roller or a popper
+      // instead: a straight is never left empty)
+      // (and where another hit already stands there, it moves a few metres along the straight)
+      fit: for (const m of [mid, mid - 7, mid + 7]) for (const it of [item, item === 'roller' ? 'log' : 'roller', 'log', 'popper'] as const) {
+        const fs = make(it, m);
+        if (fs && fs.every((f) => f.s >= g.s && f.s + Math.min(f.length, 20) <= g.s + g.length) && !Number.isNaN(lay(fs))) break fit;
       }
       u += TRAIL_STRAIGHT; // (the next straight is a bend away)
     }

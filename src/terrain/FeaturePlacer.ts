@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
-import { designKickers, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
+import { designKickers, growKickers, KICKER_WALL, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
 import { baseOffsetOf, type ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
@@ -85,6 +85,8 @@ export interface Feature {
    * Backcountry kicker (a 'stepDown' with no built landing): a shovelled wedge of snow with this
    * many metres of packed run-in track above its ramp, and deep untouched powder to land in.
    */
+  /** Backcountry kicker: the bigger builds it could take (biggest first) once the face is laid (see growKickers). */
+  big?: Feature[] | undefined;
   runIn?: number;
   /** A backcountry kicker's ramp curve h = H (r / ramp)^rampPow (2 when absent). */
   rampPow?: number;
@@ -117,6 +119,8 @@ const RAIL_CACHE = 1024;
 /** How much steeper (rise per metre) a crazy tube may fall from one piece to the next. */
 const TUBE_BEND = 0.22;
 export const PROP_RADIUS = 0.9;
+/** How far a pond's water lies below its snowy shore, metres, and how wide the bank down to it is. */
+export const POND_SINK = 1.2, POND_BANK = 4;
 
 /** Landforms a world is made of (a cliff or a rock band is shaped over: the face is cut for the monster). A monster kicker is never shaped across one. */
 const LANDFORMS: ReadonlySet<FeatureKind> = new Set<FeatureKind>(['spine', 'couloir', 'crevasse', 'pond', 'halfpipe', 'quarter', 'catTrack']);
@@ -433,7 +437,7 @@ export class FeaturePlacer implements RailProvider {
     const deep = fz === 'japan' ? 0.3 : fz === 'shredverse' ? 0.35 : 0;
     const offPiste = 0.55 + pillow * 0.2 + deep;
     // Open water carries no snow; its banks thicken back to the full pack.
-    const wet = fz === 'glacier' || fz === 'shredverse' || fz === 'glades' ? this.pondBlendAt(s, l) : 0;
+    const wet = fz !== null ? this.pondBlendAt(s, l) : 0;
     const depth = (g * 0.04 + (1 - g) * offPiste) * (1 - wet);
     return this.resortMode ? depth : this.kickerSnow(s, l, depth);
   }
@@ -511,7 +515,7 @@ export class FeaturePlacer implements RailProvider {
     const dl = l - f.lateral, half = wedgeHalf(f), ad = Math.abs(dl);
     if (ad >= half + 4) return 0;
     // (clean-cut side walls, the way a crew shapes it: they throw a crisp shadow beside the ramp)
-    let h = kickerProfile(f, u) * this.fade(dl, half, 1.2);
+    let h = kickerProfile(f, u) * this.fade(dl, half - KICKER_WALL, KICKER_WALL); // (all inside the drawn wall: KickerRenderer leans it out from half)
     const m = this.kickerWorked(f, u, dl, 2.5);
     if (m > 0) h += (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * m;
     // The snow dug out of the track is thrown up either side: two low berms line the run-in and
@@ -530,6 +534,26 @@ export class FeaturePlacer implements RailProvider {
    * How firmly a crew packed the snow at (s, l), 0..1: a backcountry kicker's sidestepped run-in,
    * its ramp and lip (drawn smoother, with faint sidestep ridges, like a groomer). 0 elsewhere.
    */
+  /**
+   * How much of the snow at (s, l) is a kicker's wedge standing on its ground (the rest is the
+   * ground). The terrain is drawn without it: KickerRenderer draws the wedge itself, crisp.
+   */
+  kickerWedge(s: number, l: number): number {
+    if (this.resortMode) return 0;
+    const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
+    for (let near = 0; near < 2; near++) {
+      if (near === 1 && l - b * BAND >= SEAM_REACH - BAND / 2) break; // (see kickerAt)
+      const list = this.kickers(k, b - near);
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i]!, u = s - f.s, dl = l - f.lateral;
+        if (u <= 0 || u >= f.inRun + 0.5) continue;
+        const h = f.sculpt ? monsterWedge(f, u, dl) : Math.abs(dl) >= wedgeHalf(f) ? 0 : kickerProfile(f, u) * this.fade(dl, wedgeHalf(f) - KICKER_WALL, KICKER_WALL);
+        if (h > 0) return h;
+      }
+    }
+    return 0;
+  }
+
   kickerPacked(s: number, l: number): number {
     if (this.resortMode) return 0;
     const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
@@ -561,7 +585,8 @@ export class FeaturePlacer implements RailProvider {
         if (f.sculpt) {
           // A monster's run-in and wedge are packed smooth, its landing one even sheet of deep powder.
           const m = monsterBlend(f, u, dl);
-          if (m > 0) { if (u < f.inRun + 1) pack = Math.max(pack, m); else add = Math.max(add, 0.4 * m); }
+          // (packed in from the powder over its first 16 m: the rider rises out of the deep snow onto the track, no step)
+          if (m > 0) { if (u < f.inRun + 1) pack = Math.max(pack, m * smooth(Math.min(1, u / 16))); else add = Math.max(add, 0.4 * m); }
           continue;
         }
         if (Math.abs(dl) > half + 8) continue;
@@ -720,25 +745,61 @@ export class FeaturePlacer implements RailProvider {
 
   /**
    * Ponds and lakes: a flat sheet of open water (the feature's deck, between an upstream and a
-   * downstream bank of inRun and landing metres). The water itself is a rounded square inside
-   * the flat; the decorate pass levels the ground under it and blends the banks back into the face.
+   * downstream bank of inRun and landing metres). The decorate pass levels the ground under it,
+   * blends the banks back into the face and sinks the water POND_SINK below its snowy shore, the
+   * way a tarn lies in its basin below the rim. The shoreline is a lobed, kidney-bent blob of its
+   * own for every pond (a few waves round its centre and a ragged edge), never a rounded square.
+   * `depth` runs 0 at the shore to 1 out in the deep middle (the snow shader colours by it), `sink`
+   * from 0 at the top of the shore bank to 1 at the waterline.
    */
-  private readonly pond = { blend: 0.5, water: 0.5 }; // (reused: read it before the next call)
-  private pondShape(f: Feature, s: number, l: number): { blend: number; water: number } {
+  private readonly pond = { blend: 0.5, water: 0.5, depth: 0, sink: 0 }; // (reused: read it before the next call)
+  private pondShape(f: Feature, s: number, l: number): { blend: number; water: number; depth: number; sink: number } {
     const out = this.pond;
-    out.blend = out.water = 0;
+    out.blend = out.water = out.depth = out.sink = 0;
     const u = s - f.s, dl = Math.abs(l - f.lateral);
-    const PB = 10; // lateral bank
+    const PB = Math.min(10, f.inRun); // lateral bank (a little tarn's as narrow as its ends)
     const w = f.width / 2;
     if (u <= 0 || u >= f.length || dl >= w + PB || !this.terrain || !this.pondFits(f, this.terrain)) return out;
-    const along = u < f.inRun ? smooth(u / f.inRun) : u > f.inRun + f.deck ? smooth((f.length - u) / f.landing) : 1;
-    out.blend = along * (dl < w ? 1 : smooth(1 - (dl - w) / PB));
-    // The shoreline: a rounded square, a little ragged, always inside the levelled flat.
-    const x = Math.abs((u - f.inRun) / f.deck * 2 - 1), y = dl / w;
-    const wob = 0.06 * valueNoise2(this.seed + 151, s * 0.2, l * 0.2);
-    const q = Math.pow(x ** 4 + y ** 4, 0.25) + wob;
-    out.water = u < f.inRun || u > f.inRun + f.deck ? 0 : Math.min(1, Math.max(0, (0.94 - q) / 0.06));
+    // The shoreline: q is 1 on it, less on the water.
+    // (its own lobes from its id: three phases of 5 bits, four sizes of 3 bits)
+    const h = hash2(this.seed ^ 0x7a12, f.id), TAU = Math.PI * 2 / 31;
+    const bend = (((h >>> 23) & 7) / 7 - 0.5) * 0.2; // (a kidney: the far ends curl one way)
+    const y = (l - f.lateral) / w;
+    const x = (u - f.inRun) / f.deck * 2 - 1 + bend * (y * y - 0.35);
+    const a = Math.atan2(y, x), r = Math.hypot(x, y);
+    const R0 = 0.82 + 0.08 * ((h >>> 14) & 7) / 7 * Math.cos(2 * a + (h & 31) * TAU)
+      + 0.07 * ((h >>> 17) & 7) / 7 * Math.cos(3 * a + ((h >>> 5) & 31) * TAU)
+      + 0.03 * ((h >>> 20) & 7) / 7 * Math.cos(5 * a + ((h >>> 10) & 31) * TAU);
+    // (no lobe, kidney bend counted in, reaches the edge of the footprint: the big ones are squeezed
+    // in softly, so the shore stays round and lobed instead of being cut straight)
+    const R = R0 > 0.8 ? 0.8 + (R0 - 0.8) * 0.4 : R0;
+    const q = r / R + 0.05 * valueNoise2(this.seed + 151, s * 0.2, l * 0.2);
+    // Metres beyond the shoreline. The basin follows the water's own lobes: a narrow flat beach, then
+    // the bank, as long as the feature's bank up and down the fall line and PB at the sides (no
+    // rectangle of levelled snow round it), fading to nothing at the feature's footprint.
+    const cx = x / Math.max(r, 1e-6), cy = y / Math.max(r, 1e-6), axial = cx * cx;
+    const out1 = (q - 1) * R * Math.hypot(cx * f.deck / 2, cy * w);
+    const bank = x > 0 ? f.landing : f.inRun;
+    out.blend = smooth(1 - (out1 - 1.5) / (PB + (bank - PB) * axial)) * smooth(u / 2) * smooth((f.length - u) / 2) * smooth((w + PB - dl) / 2);
+    const inDeck = u >= f.inRun && u <= f.inRun + f.deck;
+    // (soft over a couple of metres: the 2 m mesh draws a smooth shore; a lobe that would reach past
+    // the levelled flat fades out before its edge instead of being cut straight)
+    const xr = Math.abs((u - f.inRun) / f.deck * 2 - 1);
+    out.water = inDeck ? smooth((1 - q) / 0.22) * smooth((1 - xr) / 0.15) * smooth((1 - Math.abs(y)) / 0.15) : 0;
+    out.depth = inDeck ? smooth((1 - q - 0.06) / 0.6) : 0;
+    // The snow bank down to the water: POND_BANK metres wide at the sides, up and down the fall line
+    // as long as the bank there, so a skimmer glides in and rides out on one smooth ramp.
+    out.sink = smooth(1 - out1 / (POND_BANK + (bank - POND_BANK) * axial)) * out.blend;
     return out;
+  }
+
+  /** How deep the open water at (s, l) is, 0 at its shore to 1 in the deep middle (0 off the water). */
+  waterDepthAt(s: number, l: number): number {
+    if (this.resortMode) return 0;
+    let m = 0;
+    const list = this.featuresAt(s, l);
+    for (let i = 0; i < list.length; i++) if (list[i]!.kind === 'pond') m = Math.max(m, this.pondShape(list[i]!, s, l).depth);
+    return m;
   }
 
   /** Open water, 0..1 (1 on the water, 0 on its banks and everywhere else). */
@@ -1055,8 +1116,9 @@ export class FeaturePlacer implements RailProvider {
       const laid = list;
       // (a kicker on the seam to the next face keeps clear of that face's lines too)
       let next: readonly Feature[] | null = null;
-      designKickers(this, k, b, (f) => {
+      const kickerFree = (f: Feature, self: Feature | null): boolean => {
         for (const g of laid) {
+          if (g === self) continue;
           if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false; // (a narrow wedge: it fits the open ground between two lines)
           // (nor in the snow a monster shapes: its landing runs out wide into the face)
           if (g.sculpt && Math.abs(g.lateral - f.lateral) < f.width / 2 + M_LAND + M_EDGE + 8 && g.s < f.s + f.length && f.s < g.s + g.length) return false;
@@ -1070,7 +1132,13 @@ export class FeaturePlacer implements RailProvider {
           if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < 20 && g.s < f.s + f.length + 8 && f.s < g.s + g.length + 8) return false; // (nor side by side with that face's own)
         }
         return true;
-      }, (f) => laid.push(f));
+      };
+      designKickers(this, k, b, (f) => kickerFree(f, null), (f) => laid.push(f));
+      // Then each kicker built as big as its slope takes, where the bigger wedge, flight and landing
+      // touch nothing laid before it; the rails below and the wild layer are laid around the big one.
+      // (nothing taken away for it: the rails it would have below keep all their pieces, and a kicker
+      // by a glade stays its size, the trees close beside it)
+      growKickers(laid, (g, self) => kickerFree(g, self) && this.railRoom(k, b, self, g) && !laid.some((t) => t.kind === 'glade' && Math.abs(t.lateral - g.lateral) < t.width / 2 + g.width / 2 + 20 && t.s < g.s + g.length && g.s < t.s + t.length));
       this.railsBelowKickers(k, b, laid);
       // The wild layer last (a Natural Selection face): hits, jibs and a tree trail on whatever
       // ground is still open. Nothing laid before it moves.
@@ -1209,6 +1277,17 @@ export class FeaturePlacer implements RailProvider {
       }
       lines++;
     }
+  }
+
+  /** True if kicker f, built to `big`, still leaves room below for every piece of the rail line railsBelowKickers gives it. */
+  private railRoom(k: number, b: number, f: Feature, big: Feature): boolean {
+    const end = k * this.sectionLength + this.sectionLength - 6;
+    const h = hash2(this.bandSeed(b) ^ 0x2a11, f.id % 1048576);
+    const r = (i: number): number => (hash2(h, i) >>> 8) / 16777216;
+    if (r(0) > 0.75) return true;
+    const fence = r(1) < 0.4, len = fence ? 9 : 10 + r(3) * 2, count = fence ? 3 : 2 + Math.floor(r(2) * 3);
+    const room = (g: Feature): number => Math.min(count, Math.floor((end - (g.s + g.length + 3)) / len));
+    return room(big) >= room(f);
   }
 
   private railsBelowKickers(k: number, b: number, laid: Feature[]): void {
@@ -1878,10 +1957,10 @@ export class FeaturePlacer implements RailProvider {
         if (s <= f.s || s >= f.s + f.length) continue;
         const target = level - gen.spline.y(s);
         for (let j = 0; j < chunk.nl; j++) {
-          const m = this.pondShape(f, s, l0 + j * gen.cell).blend;
+          const p = this.pondShape(f, s, l0 + j * gen.cell), m = p.blend;
           if (m <= 0) continue;
           const k = i * chunk.nl + j;
-          chunk.heights[k] = chunk.heights[k]! + (target - chunk.heights[k]!) * m;
+          chunk.heights[k] = chunk.heights[k]! + (target - chunk.heights[k]!) * m - POND_SINK * p.sink;
         }
       }
       yield;
@@ -1895,7 +1974,8 @@ export class FeaturePlacer implements RailProvider {
         if (u <= 0 || u >= f.length) continue;
         const ground = monsterGround(f, u) - gen.spline.y(s);
         for (let j = 0; j < chunk.nl; j++) {
-          const dl = l0 + j * gen.cell - f.lateral, m = monsterBlend(f, u, dl);
+          // (eased in over its first 16 m too: the rider comes off the powder onto the track with no step up)
+          const dl = l0 + j * gen.cell - f.lateral, m = monsterBlend(f, u, dl) * smooth(Math.min(1, u / 16));
           if (m <= 0) continue;
           const k = i * chunk.nl + j;
           chunk.heights[k] = chunk.heights[k]! + (ground - chunk.heights[k]!) * m + monsterWedge(f, u, dl);

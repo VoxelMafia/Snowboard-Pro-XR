@@ -131,6 +131,9 @@ export class ChairLift {
       colors: [0xffb000, 0x19c3ff, 0xff3b6b, 0x2fe07a, 0x8a4dff, 0xff6a1a],
       trackTop: [16, 0.5], trackBottom: [-8, -6],
       copings: [[-(HALF + 0.85), GRIP + 2.03, -8, 5], [HALF + 0.85, GRIP + 2.03, -8, 5]],
+      // Wheel column, drive house and the operator hut on each deck.
+      solidsTop: [[0, WHEEL_Z - 1, 1.6, 1.6], [0, WHEEL_Z - 4.2, 3.4, 2.8], [5.5, 1.5, 2.8, 2.6]],
+      solidsBottom: [[0, WHEEL_Z - 1, 1.6, 1.6], [0, WHEEL_Z - 4.2, 3.4, 2.8], [-6.5, -2, 2.8, 2.6]],
       lane: [130, 210],
     };
     this.way = new Ropeway(spec, ground, slope, corridor, light, demo, 77);

@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { BestRun, decode, encode, lineAt } from '../src/progress/BestRun';
-import { POSE_COUNT, crewUniforms, drawOutfits, poseIndex, wrapForSpin } from '../src/render/CrewModel';
+import { BestRun, TOP, decode, encode, lineAt } from '../src/progress/BestRun';
+import { GRAB_KINDS, POSE_COUNT, crewUniforms, drawOutfits, poseIndex, wrapForSpin } from '../src/render/CrewModel';
 import { BestTrack } from '../src/render/BestTrack';
-import { GhostRiders } from '../src/render/GhostRiders';
+import { GHOSTS, GhostRiders } from '../src/render/GhostRiders';
+import { Object3D } from 'three';
 
 function memory() {
   const m = new Map<string, string>();
   return { m, get: (k: string) => m.get(k) ?? null, set: (k: string, v: string) => { m.set(k, v); } };
 }
 /** One sample at 10 m/s, spinning slowly. */
-function at0(r: BestRun, s: number, l: number, down: boolean): void {
-  r.record({ s, l, down, time: s / 10, y: 1 + Math.sin(s / 30), yaw: ((s / 5 + Math.PI) % (2 * Math.PI)) - Math.PI, flip: 0, edge: 0.3 });
+function at0(r: BestRun, s: number, l: number, down: boolean, rail = 0): void {
+  r.record({ s, l, down: down && !rail, time: s / 10, y: 1 + Math.sin(s / 30), yaw: ((s / 5 + Math.PI) % (2 * Math.PI)) - Math.PI, flip: 0, edge: 0.3, rail, grab: 0 });
 }
 /** Ride from s to e on a weaving line, in the air between a and b. */
 function ride(r: BestRun, s: number, e: number, off = 0, a = -1, b = -1): void {
@@ -37,17 +38,21 @@ describe('best run line', () => {
     expect(at[1]).toBe(0);
   });
 
-  it('keeps the three highest scores per start, and a run can outgrow itself', () => {
+  it('keeps the highest scores per start, and a run can outgrow itself', () => {
     const store = memory(), r = new BestRun(store);
-    for (const score of [300, 100, 200, 100, 250]) { r.begin('a'); ride(r, 0, 100); r.keep(score); }
-    expect(r.begin('a').map((x) => x.score)).toEqual([300, 250, 200]);
+    for (let i = 0; i < TOP + 5; i++) { r.begin('a'); ride(r, 0, 100); r.keep(1000 + i); }
+    const kept = r.begin('a').map((x) => x.score);
+    expect(kept).toHaveLength(TOP);
+    expect(kept[0]).toBe(1000 + TOP + 4);
+    expect(kept[TOP - 1]).toBe(1005);
     ride(r, 0, 100, 5);
-    expect(r.keep(200)).toBe(false);
-    expect(r.keep(260)).toBe(true);
+    expect(r.keep(1005)).toBe(false); // an equal score: the older run stays
+    expect(r.keep(1006.5)).toBe(true);
     ride(r, 100.4, 200, 5);
-    expect(r.keep(400)).toBe(true);
+    expect(r.keep(5000)).toBe(true);
     const top = r.begin('a');
-    expect(top.map((x) => x.score)).toEqual([400, 300, 260].map((x) => (x === 260 ? 250 : x)));
+    expect(top.map((x) => x.score).slice(0, 2)).toEqual([5000, 1000 + TOP + 4]);
+    expect(top).toHaveLength(TOP);
     expect(top[0]!.n).toBeGreaterThan(95);
     expect(r.begin('b')).toEqual([]);
     ride(r, 0, 50);
@@ -71,7 +76,7 @@ describe('best run line', () => {
     const store = memory(), r = new BestRun(store);
     r.begin('a'); ride(r, 0, 10000); r.keep(9);
     const raw = [...store.m.values()][0]!;
-    expect(raw.length).toBeLessThan(40000);
+    expect(raw.length).toBeLessThan(50000); // 5 characters a metre
     expect(encode(decode(raw))).toBe(raw);
     const run = decode(raw)[0]!;
     expect(Math.abs(run.t[2000]! - 400)).toBeLessThan(0.1);
@@ -79,6 +84,10 @@ describe('best run line', () => {
     expect(decode('[{"score":1}]')).toEqual([]);
     expect(decode('{"score":1}')).toEqual([]);
     expect(decode('nope')).toEqual([]);
+    // Kept before rails were: no rail all along.
+    const before = JSON.parse(raw) as Record<string, unknown>[];
+    delete before[0]!['rail'];
+    expect([...decode(JSON.stringify(before))[0]!.rail].every((x) => x === 0)).toBe(true);
     // The single best line as it was first stored: still a track, but no ghost.
     const old = decode('{"score":7,"s0":214,"d":[-4000,20,20,20],"c":[2,1,1]}')[0]!;
     expect([old.n, old.timed, old.l[1], ...old.down].map((x) => (typeof x === 'number' ? Math.round(x) : x))).toEqual([4, false, -199, 1, 1, 0, 1]);
@@ -89,26 +98,88 @@ describe('ghost riders', () => {
   const spline = { toWorldXZ: (s: number, l: number, o: Float64Array) => { o[0] = l; o[1] = -s; return o; }, y: (s: number) => -0.4 * s };
   const ground = { sample: (_x: number, z: number, o: { height: number; normal: Vector3 }) => { o.height = 0.4 * z; o.normal.set(0, 0.928, -0.371); return o; } };
   const origin = new Vector3();
-  function crew() {
+  /** `runs` kept runs (each on its own line), the best one with a boardslide from 300 to 312 m. */
+  function crew(runs = 1, bodies = false) {
     const r = new BestRun(memory());
-    r.begin('a'); ride(r, 0, 3000); r.keep(5);
+    for (let k = 0; k < runs; k++) {
+      r.begin('a');
+      for (let s = 0; s <= 3000; s += 0.4) at0(r, s, 8 * Math.sin(s / 12) + k * 2, true, k === 0 && s > 300 && s < 312 ? 2 : 0);
+      r.keep(100 - k);
+    }
     const g = new GhostRiders(spline, ground as never);
+    const rides: number[] = [];
+    g.tracks = { ride: (k: number) => { rides.push(k); }, lift: () => undefined, forget: () => undefined } as never;
+    // Their bodies are baked from the rider's model in a browser; here they only need to count as worn.
+    if (bodies) for (const cut of ['near', 'far'] as const) (g as unknown as Record<string, { dressed: boolean }>)[cut]!.dressed = true;
     g.show(r.begin('a'), 0, 0);
-    return g;
+    return { g, rides };
   }
+  const drawnNow = (g: GhostRiders): number => Array.from({ length: GHOSTS }, (_, k) => g.shown(k)).filter((f) => f > 0).length;
 
   it('waits at the start, then rides its line in its own time', () => {
-    const g = crew();
+    const { g } = crew();
     for (let i = 0; i < 120; i++) g.update(1 / 60, 0, 0, origin, true, false);
     expect(g.mesh.visible).toBe(false); // nothing to show before their bodies are built
-    expect(g.mesh.geometry.getAttribute('aFade').getX(0)).toBe(1);
+    expect(g.shown(0)).toBe(0);
+    expect(g.lineEnd()).toBe(-Infinity); // and no line in the snow without a ghost to ride it
     expect(g.at(0)).toBe(0);
     for (let i = 0; i < 660; i++) g.update(1 / 60, 1 / 60, i / 6, origin, true, true);
     expect(g.at(0)).toBeGreaterThan(108); // 11 s at 10 m/s, and a little ahead of the rider
     expect(g.at(0)).toBeLessThan(120);
+  });
+
+  it('rides every kept run, but draws only the nearest few in sight', () => {
+    const { g, rides } = crew(TOP, true);
+    const eye = new Object3D();
+    eye.position.set(0, 2, 0);
+    eye.updateMatrixWorld();
+    g.view = eye; // looking down the hill (-z)
+    for (let i = 0; i < 60 * 30; i++) {
+      eye.position.z = -i / 6;
+      eye.position.y = 2 + 0.4 * eye.position.z;
+      eye.updateMatrixWorld();
+      g.update(1 / 60, 1 / 60, i / 6, origin, true, true);
+      expect(drawnNow(g)).toBeLessThanOrEqual(8);
+      expect(g.mesh.count).toBeLessThanOrEqual(3);
+    }
+    expect(drawnNow(g)).toBeGreaterThanOrEqual(6);
+    for (let k = 0; k < TOP; k++) expect(g.at(k)).toBeGreaterThan(300); // all of them rode on, drawn or not
     expect([...g.mesh.instanceMatrix.array.slice(0, 16)].every(Number.isFinite)).toBe(true);
     const w = g.mesh.geometry.getAttribute('aWeight');
     expect(w.getX(0) + w.getY(0) + w.getZ(0) + w.getW(0)).toBeCloseTo(1, 5);
+    // Turned round, uphill: the ones down the hill are out of sight, they fade out and stop cutting the snow.
+    eye.rotation.y = Math.PI;
+    eye.updateMatrixWorld();
+    for (let i = 0; i < 60; i++) g.update(1 / 60, 1 / 60, 300, origin, true, true);
+    rides.length = 0;
+    for (let i = 0; i < 60; i++) g.update(1 / 60, 1 / 60, 300, origin, true, true);
+    expect(rides).toEqual([]);
+    expect(drawnNow(g)).toBe(0);
+  });
+
+  it('slides a rail the way the run slid it, and leaves no track on it', () => {
+    const { g, rides } = crew(1, true);
+    const slide = poseIndex('slide');
+    const eye = new Object3D();
+    g.view = eye;
+    let onRail = 0;
+    for (let i = 0; i < 60 * 40; i++) {
+      rides.length = 0;
+      const riderS = Math.max(0, g.at(0) - 20);
+      eye.position.set(0, 2 - 0.4 * riderS, -riderS);
+      eye.updateMatrixWorld();
+      g.update(1 / 60, 1 / 60, riderS, origin, true, true);
+      const s = g.at(0);
+      if (s > 302 && s < 308) {
+        const p = g.mesh.geometry.getAttribute('aPose'), w = g.mesh.geometry.getAttribute('aWeight');
+        if (p.getX(0) === slide && w.getX(0) > 0.9) onRail++;
+        if (s > 304) expect(rides).toEqual([]); // the board is on the rail, not in the snow
+      } else if (s > 100 && s < 296) {
+        expect(rides.length).toBeGreaterThan(0);
+      } else if (s > 320) break;
+    }
+    expect(onRail).toBeGreaterThan(10);
+    expect(g.lineEnd()).toBeGreaterThan(300);
   });
 
   it('dresses every rider differently, and not alike each drop', () => {
@@ -123,7 +194,7 @@ describe('ghost riders', () => {
   });
 
   it('waits for a slow rider and catches up with a fast one', () => {
-    const g = crew();
+    const { g } = crew();
     for (let i = 0; i < 60 * 120; i++) g.update(1 / 60, 1 / 60, 20, origin, true, true);
     expect(g.at(0)).toBeLessThan(155);
     g.update(1 / 60, 1 / 60, 1500, origin, true, true);
@@ -159,5 +230,33 @@ describe('ghost riders', () => {
     expect(win.z).toBe(0);
     track.update(300);
     expect(win.z).toBe(all);
+  });
+  it('holds the grab the run held, for as long as it held it', () => {
+    const r = new BestRun(memory());
+    r.begin('a');
+    for (let s = 0; s <= 1000; s += 0.4) {
+      const air = s > 500 && s < 530, grab = s > 506 && s < 522 ? 5 : 0; // a stalefish in the middle of the air
+      r.record({ s, l: 0, down: !air, time: s / 10, y: 1, yaw: 0, flip: 0, edge: 0, rail: 0, grab });
+    }
+    r.keep(9);
+    const g = new GhostRiders(spline, ground as never), eye = new Object3D();
+    for (const cut of ['near', 'far'] as const) (g as unknown as Record<string, { dressed: boolean }>)[cut]!.dressed = true;
+    g.view = eye;
+    g.show(r.begin('a'), 0, 0);
+    const seen = new Map<number, number>();
+    for (let i = 0; i < 60 * 80 && g.at(0) < 540; i++) {
+      const riderS = Math.max(0, g.at(0) - 20);
+      eye.position.set(0, 2 - 0.4 * riderS, -riderS);
+      eye.updateMatrixWorld();
+      g.update(1 / 60, 1 / 60, riderS, origin, true, true);
+      const s = g.at(0), p = g.mesh.geometry.getAttribute('aPose'), w = g.mesh.geometry.getAttribute('aWeight');
+      if (s >= 498 && s <= 534 && w.getX(0) > 0.9) seen.set(s, p.getX(0));
+    }
+    const at = (s: number): number | undefined => seen.get(s);
+    expect(at(512)).toBe(poseIndex('stalefish'));
+    expect(at(516)).toBe(poseIndex('stalefish'));
+    expect(at(502)).not.toBe(poseIndex('stalefish')); // not before it was taken
+    expect(at(528)).not.toBe(poseIndex('stalefish')); // and let go before the landing
+    expect(GRAB_KINDS[4]).toBe('Stalefish');
   });
 });

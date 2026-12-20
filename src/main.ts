@@ -24,7 +24,7 @@ import { LivingWorld } from './living/LivingWorld';
 import { Vehicles } from './living/Vehicles';
 import { ChairLift } from './living/ChairLift';
 import { Gondola } from './living/Gondola';
-import { LiftRails, type LiftRailSource } from './living/LiftRails';
+import { DeckGround, LiftRails, type LiftRailSource } from './living/LiftRails';
 import { Aurora } from './render/Aurora';
 import { DreamMoments } from './living/DreamMoments';
 import { PostFX } from './render/PostFX';
@@ -33,7 +33,8 @@ import { TrailMap, boardCut } from './render/TrailMap';
 import { RiderTracks } from './render/RiderTracks';
 import { markSummit } from './render/SummitMarks';
 import { BestTrack } from './render/BestTrack';
-import { GhostRiders } from './render/GhostRiders';
+import { GHOSTS, GhostRiders } from './render/GhostRiders';
+import { GRAB_KINDS } from './render/CrewModel';
 import { BestRun } from './progress/BestRun';
 import { arrival, besideFriend, bump, standBeside, startSpot, type CrewWorld } from './net/Crew';
 import { Doing, still } from './net/Motion';
@@ -159,7 +160,9 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyN') settings.set('station', stationAfter(settings.now.station, 1));
   else if (e.code === 'KeyB') settings.set('radio', !settings.now.radio);
 });
-const physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, bus, features, features);
+/** The snow, with the lift terminals' decks to ride on laid over it (sources set once the lifts exist). */
+const rideGround = new DeckGround(terrain);
+const physics = new SnowboardPhysics(rideGround, ARCADE_PHYSICS, bus, features, features);
 const input = createInput();
 const desktop = new DesktopController();
 /** Phones and tablets: a pad drawn on the glass, read as the pad (?touch=1 shows it anywhere). */
@@ -233,18 +236,19 @@ bindTrailMap(trailMap);
 const bestTrack = new BestTrack();
 bindBestTrack(bestTrack);
 const bestRun = new BestRun(browserStore());
-/** The best three ride along as ghosts, waiting with the rider at the start. */
+/** Every kept best run rides along as a ghost, waiting with the rider at the start; the few nearest in sight are drawn. */
 const ghosts = new GhostRiders(spline, terrain, quality.name === 'desktop');
 // The headset's crew is a lighter cut of the same body: buckles, laces and folds nobody sees at their distance.
-void (quality.name === 'desktop' ? ghosts.dress(1, 0.02, 0.025) : ghosts.dress(0.65, 0.09, 0.1));
-scene.add(ghosts.mesh);
+void ghosts.dress();
+ghosts.view = camera;
+scene.add(ghosts.group);
 // Riding with friends (src/net): up to eight in a room, joined by a code or ?room=CODE.
 const room = new Room(new PeerNetwork(), seed);
 const friends = new FriendRiders(ghosts, quality.name === 'desktop');
 scene.add(friends.group);
 room.onOtherMountain = (other, code) => { location.search = `?seed=${other}&room=${code}`; };
 addEventListener('pagehide', () => room.leave());
-const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0 };
+const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0 };
 let rideTime = 0;
 /** This run jumped to a friend: not one line down the mountain any more, so it can't be the best one. */
 let runJumped = false;
@@ -460,8 +464,8 @@ function toggleFoot(): void {
 const loc = new Float64Array(2);
 let riderS = 0;
 const ownCut = { depth: 0, halfWidth: 0, bank: 0, sluff: 0 };
-/** Everyone else's tracks in the snow: slots 0..2 the ghosts, from FRIEND_TRACKS on the friends in the room. */
-const FRIEND_TRACKS = 3, trackAt = new Float64Array(2);
+/** Everyone else's tracks in the snow: slot k ghost k, from FRIEND_TRACKS on the friends in the room. */
+const FRIEND_TRACKS = GHOSTS, trackAt = new Float64Array(2);
 const riderTracks = new RiderTracks((x, z) => {
   spline.project(x, z, riderS, trackAt);
   return POWDER[features.surfaceAt(trackAt[0]!, trackAt[1]!)] ?? 0;
@@ -517,6 +521,7 @@ if (gondola) scene.add(gondola.group);
   if (chairLift) lifts.push(chairLift.way);
   if (gondola) lifts.push(gondola);
   if (lifts.length > 0) features.setExtraRails(new LiftRails(features.extraRailProvider, lifts));
+  rideGround.sources = [...(chairLift ? [chairLift.way] : []), ...(gondola ? [gondola] : [])];
 }
 // The tunnels: grind rails down their routes, beacons at the mouths, coloured lamps inside.
 const tunnelRails = new TunnelRails(features.extraRailProvider, features.tunnels, spline);
@@ -869,6 +874,8 @@ const loop = new GameLoop({
       if (autoPop.cleanAir) autoPop.apply(dt, physics.state, terrain, input);
     }
     physics.step(input, dt);
+    // Sleds, the snowcat and the set-down heli are solid: put back outside, carried along if they move into you.
+    if (vehicles && !physics.state.crashed && !physics.state.rail) vehicles.pushRider(physics.state.position, physics.state.velocity);
     tunnelWalls();
     touchFriends(dt);
     if (!physics.state.holding) desktop.setDropIn(false);
@@ -943,11 +950,12 @@ function renderFrame(alpha: number): void {
     rideSample.yaw = Math.atan2(s.forward.x, -s.forward.z);
     rideSample.flip = s.flipAngle;
     rideSample.edge = s.edgeAngle;
+    rideSample.grab = s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
+    rideSample.rail = s.rail ? (s.rail.style === 'boardslide' ? 2 : 1) : 0;
     if (!runJumped) bestRun.record(rideSample);
   }
-  // The best line lies behind the ghost that rides it, not ahead of it.
-  const bestGhost = room.count === 0 ? ghosts.at(0) : NaN;
-  bestTrack.update(riderS, bestGhost === bestGhost ? bestGhost - 1 : Infinity);
+  // The best line lies behind the best ghost as it rides it, and nowhere without one (in a room, or a line kept untimed).
+  bestTrack.update(riderS, room.count === 0 ? ghosts.lineEnd() : -Infinity);
   // Well behind what anything still asks about (an avalanche's crown, zones just ridden through): a
   // chunk dropped too early is generated again on every frame that samples it.
   terrain.evictBefore(riderS - 640, riderL, 2400);
@@ -1530,7 +1538,6 @@ carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
 const mineQ = new THREE.Quaternion();
-const GRAB_LOOKS: Readonly<Record<string, 1 | 2 | 3>> = { Method: 1, Melon: 1, Stalefish: 1, 'Roast beef': 1, Indy: 2, Mute: 2, 'Tail grab': 2, 'Nose grab': 3, Japan: 3, Crail: 3 };
 const crewWorld: CrewWorld = { ...getUpWorld, heading: (s) => spline.heading(s), project: (x, z, hint, out) => spline.project(x, z, hint, out) };
 const landing = arrival();
 let jumpAsked = false;
@@ -1573,7 +1580,8 @@ function updateRoom(dt: number, now: number): void {
   mine.edge = s.edgeAngle / physics.cfg.maxEdgeAngle;
   mine.crouch = input.compression;
   mine.doing = s.crashed ? Doing.Fallen : s.holding ? Doing.Standing : s.rail ? Doing.Rail : s.grounded ? Doing.Riding : Doing.Air;
-  mine.grab = s.grabKind ? GRAB_LOOKS[s.grabKind] ?? 2 : 0;
+  mine.grab = s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
+  mine.slide = s.rail?.style === 'boardslide';
   if (s.holding) xr.crewLine = room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`;
   // The dream is ridden alone, somewhere else.
   if (foot.active) foot.fillMotion(mine);

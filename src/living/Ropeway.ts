@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { merge, paint } from '../render/Models';
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { Rail } from '../physics/Rails';
-import { bound, edgeRail, ropeRails, type LiftRailSource } from './LiftRails';
+import { bound, edgeRail, ropeRails, wallRails, type Deck, type DeckSource, type LiftRailSource } from './LiftRails';
 
 /**
  * A detachable ropeway up the fall line beside the rider's line: a top and a bottom terminal, towers
@@ -57,6 +57,9 @@ export interface RopewaySpec {
   trackBottom: [number, number];
   /** Steel copings to grind on each terminal (local x, y, z0, z1: a piece along z). */
   copings: [number, number, number, number][];
+  /** Buildings on each terminal's deck (local x, z, width, depth), top then bottom: solid to a rider on the deck. */
+  solidsTop: [number, number, number, number][];
+  solidsBottom: [number, number, number, number][];
   /** Lateral distance from the groomed corridor, m. */
   lane: [number, number];
 }
@@ -79,7 +82,9 @@ export function mirrorX(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return out;
 }
 
-export class Ropeway implements LiftRailSource {
+export class Ropeway implements LiftRailSource, DeckSource {
+  /** The two terminal decks, to ride on (DeckGround). */
+  readonly decks: Deck[] = [{ x: 0, y: -1e9, z: 0, yaw: 0, hw: 0, hd: 0 }, { x: 0, y: -1e9, z: 0, yaw: 0, hw: 0, hd: 0 }];
   readonly group = new THREE.Group();
   /** What can be ridden: ropes, copings, solid deck edges and tower feet (LiftRails). */
   readonly rails: Rail[] = [];
@@ -337,6 +342,14 @@ export class Ropeway implements LiftRailSource {
     this.track.geometry.computeVertexNormals();
   }
 
+  private readonly corners: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+  /** Solid walls round terminal i's local rectangle; `onDeck` ones stand on the floor. */
+  private walls(i: number, x0: number, x1: number, z0: number, z1: number, floorY: number, onDeck = false): void {
+    const cx = [x0, x1, x1, x0], cz = [z0, z0, z1, z1];
+    for (let k = 0; k < 4; k++) { this.local(i, cx[k]!, 0, cz[k]!); this.corners[k * 2] = this.p.x; this.corners[k * 2 + 1] = this.p.z; }
+    wallRails(this.rails, this.corners, floorY, onDeck ? () => floorY : (x, z) => this.height(x, z));
+  }
+
   /** The rideable pieces of this line, rebuilt only when it is set out again. */
   private buildRails(): void {
     const sp = this.spec, out = this.rails, a = new THREE.Vector3(), b = new THREE.Vector3();
@@ -348,12 +361,12 @@ export class Ropeway implements LiftRailSource {
         a.copy(this.local(i, x, y, z0)); b.copy(this.local(i, x, y, z1));
         out.push(edgeRail(a, b, false));
       }
-      // Deck edges at floor height: solid where they stand at body height out of the snow.
-      const cx = [fx0, fx1, fx1, fx0], cz = [fz0, fz0, fz1, fz1];
-      for (let k = 0; k < 4; k++) {
-        a.copy(this.local(i, cx[k]!, 0.05, cz[k]!)); b.copy(this.local(i, cx[(k + 1) % 4]!, 0.05, cz[(k + 1) % 4]!));
-        out.push(edgeRail(a, b, true));
-      }
+      // The terminal's walls from the snow, and the buildings on its deck.
+      this.walls(i, fx0, fx1, fz0, fz1, this.st[i]!.y);
+      const dk = this.decks[i]!;
+      this.local(i, (fx0 + fx1) / 2, 0, (fz0 + fz1) / 2);
+      dk.x = this.p.x; dk.z = this.p.z; dk.y = this.st[i]!.y; dk.yaw = this.st[i]!.yaw; dk.hw = (fx1 - fx0) / 2 - 0.6; dk.hd = (fz1 - fz0) / 2 - 0.6; // (inside the walls: a rider held at a wall never stands on it)
+      for (const [x, z, w, d] of i === 0 ? sp.solidsTop : sp.solidsBottom) this.walls(i, x - w / 2, x + w / 2, z - d / 2, z + d / 2, this.st[i]!.y, true);
     }
     // Tower feet: two short crossed solid pieces at hip height, so a rider glances off the mast.
     for (let k = 0; k < sp.towers; k++) {

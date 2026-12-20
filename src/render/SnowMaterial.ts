@@ -275,14 +275,14 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        (patch ? patchVertexGlsl(patch) : '') + '#include <common>\n' + (patch ? '' : 'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n') + 'varying float vPiste;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;' + (sink ? TRAIL_VERTEX_GLSL : ''),
+        (patch ? patchVertexGlsl(patch) : '') + '#include <common>\n' + (patch ? '' : 'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n') + 'varying float vPiste;\nvarying float vSmooth;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;' + (sink ? TRAIL_VERTEX_GLSL : ''),
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvPiste = aPiste;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
+        '#include <begin_vertex>\nvSmooth = step(1.5, aPiste);\nvPiste = aPiste - 2.0 * vSmooth;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
           (sink
             ? // The trench is real here: full depth around the rider, fading out before the patch ends.
-              'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSink(sinkXZ, ' + patch!.step.toFixed(3) + ') * mix(' + TRENCH_POWDER + ', 0.05, aPiste) * (1.0 - clamp(aRock * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
+              'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSink(sinkXZ, ' + patch!.step.toFixed(3) + ') * mix(' + TRENCH_POWDER + ', 0.05, vPiste) * (1.0 - clamp(aRock * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(1.25, 1.75, -aRock)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
             : '') +
           'vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldGeoN = normalize(mat3(modelMatrix) * objectNormal);',
       );
@@ -299,7 +299,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
       .replace(
         '#include <bumpmap_pars_fragment>',
-        THREE.ShaderChunk.bumpmap_pars_fragment.replace(/bumpScale \* texture2D/g, 'bumpScale * vPiste * texture2D'),
+        'varying float vSmooth;\n' + THREE.ShaderChunk.bumpmap_pars_fragment.replace(/bumpScale \* texture2D/g, 'bumpScale * vPiste * (1.0 - vSmooth) * texture2D'),
       )
       .replace(
         '#include <color_fragment>',
@@ -439,15 +439,18 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           diffuseColor.rgb = mix(diffuseColor.rgb, granite, rockAmt);
         }
         // Glacier ice (aRock -1..0): serac faces and crevasse walls, banded blue ice, glossy.
-        // Open water (aRock -2..-1): a dark mountain pond mirroring the sky, rimmed with ice.
+        // Open water (aRock -2..-1, and below -2 how deep it is, 0..1 more): a tarn mirroring the sky,
+        // rimmed with ice, turquoise over its shallow shelf and dark blue where it is deep.
+        // (the shore wanders a little between the mesh's vertices, so a small tarn is not a polygon)
+        float shoreWob = vRock < -0.001 ? (snowNoise(vSnowWorld.xz * 0.55) * 0.6 + snowNoise(vSnowWorld.xz * 1.9 + 7.3) * 0.4 - 0.5) * 0.7 : 0.0;
+        float waterAmt = smoothstep(1.25, 1.75, -vRock + shoreWob);
         // Tunnel ice (ice with aRelief.x 2..3): clear old glacier ice inside a tunnel's walls, deep
         // blue, polished by the wind; the further past 2 the thinner the roof, and the more daylight
         // glows through it.
-        float waterAmt = smoothstep(1.25, 1.75, -vRock);
         float tunnelIce = smoothstep(0.1, 0.55, -vRock) * smoothstep(1.2, 2.0, vRelief.x) * (1.0 - waterAmt);
         float tunnelGlow = clamp(vRelief.x - 2.0, 0.0, 1.0) * tunnelIce;
         if (vRock < -0.001) {
-          float iceAmt = smoothstep(0.1, 0.55, -vRock) * (1.0 - waterAmt);
+          float iceAmt = smoothstep(0.1, 0.55, -vRock + shoreWob) * (1.0 - waterAmt);
           vec3 ip = vSnowWorld;
           float bands = snowNoise(vec2(ip.y * 1.4 + snowNoise(ip.xz * 0.12) * 2.2, dot(ip.xz, vec2(0.6, 0.8)) * 0.07));
           vec3 iceCol = mix(vec3(0.20, 0.50, 0.66), vec3(0.58, 0.84, 0.94), bands);
@@ -462,7 +465,10 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           iceCol = mix(iceCol, deepIce * clamp(vColor.b * 1.15 + 0.12, 0.0, 1.0), tunnelIce);
           diffuseColor.rgb = mix(diffuseColor.rgb, iceCol, iceAmt);
           float ripple = snowNoise(ip.xz * 0.9 + vec2(ip.x * 0.13, 0.0)) * 0.5 + snowNoise(ip.xz * 2.7) * 0.5;
-          vec3 waterCol = mix(vec3(0.03, 0.10, 0.13), vec3(0.08, 0.22, 0.27), ripple);
+          float deep = smoothstep(0.0, 1.0, clamp(-vRock - 2.0, 0.0, 1.0));
+          vec3 shallowCol = mix(vec3(0.10, 0.38, 0.42), vec3(0.17, 0.52, 0.54), ripple);
+          vec3 deepCol = mix(vec3(0.015, 0.06, 0.10), vec3(0.05, 0.15, 0.21), ripple);
+          vec3 waterCol = mix(shallowCol, deepCol, deep);
           diffuseColor.rgb = mix(diffuseColor.rgb, waterCol, waterAmt);
           iceGlaze = max(iceGlaze, max(iceAmt, waterAmt));
         }
@@ -489,8 +495,9 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
         float trailShade = 0.0;
         #ifdef SNOW_TRAILS
         {
-          // Board tracks: a trough up to ~90 cm deep in powder, a few cm on corduroy.
-          float depthM = mix(${TRENCH_POWDER}, 0.05, vPiste) * (1.0 - rockAmt) * snowTop;
+          // Board tracks: a trough up to ~90 cm deep in powder, a few cm on corduroy; none in rock or water, nor on walls and ceilings.
+          float dry = (1.0 - rockAmt) * (1.0 - waterAmt);
+          float depthM = mix(${TRENCH_POWDER}, 0.05, vPiste) * dry * snowTop;
           float e = uTrailSize / 512.0;
           vec2 t0 = trailT(vSnowWorld.xz);
           float h0 = t0.x;
@@ -498,18 +505,18 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           float hz = trailH(vSnowWorld.xz + vec2(0.0, e));
           vec3 gw = vec3(hx - h0, 0.0, hz - h0) / e * depthM;
           normal = normalize(normal - (viewMatrix * vec4(gw, 0.0)).xyz);
-          trailCut = max(-h0, 0.0) * mix(1.0, 0.4, vPiste) * (1.0 - rockAmt) * snowTop;
+          trailCut = max(-h0, 0.0) * mix(1.0, 0.4, vPiste) * dry * snowTop;
           // The low sun cannot reach the trench floor behind its sunward wall: one more read toward
           // the sun tells whether the snow there stands above the ray.
           vec2 sunXZ = uSnowSun.xz / max(length(uSnowSun.xz), 1e-3);
           float sunRise = uSnowSun.y / max(length(uSnowSun.xz), 1e-3) * 0.3;
           float hs = trailH(vSnowWorld.xz + sunXZ * 0.3);
-          trailShade = smoothstep(-0.02, 0.14, (hs - h0) * depthM - sunRise);
+          trailShade = smoothstep(-0.02, 0.14, (hs - h0) * depthM - sunRise) * dry;
           // Sluff lies in soft heaps; the planed floor of the track is smooth.
           float clump = snowNoise(vSnowWorld.xz * 3.5) * 0.75 + snowNoise(vSnowWorld.xz * 9.0 + 3.7) * 0.25;
-          float nearT = (1.0 - smoothstep(25.0, 60.0, length(cameraPosition - vSnowWorld))) * snowTop;
-          snowRelief = snowRelief * (1.0 - min(1.0, trailCut * 3.0)) + smoothstep(0.2, 0.8, clump) * 0.09 * t0.y * nearT * (1.0 - rockAmt);
-          diffuseColor.rgb *= 1.0 - 0.10 * t0.y * (1.0 - smoothstep(0.3, 0.6, clump)) * nearT;
+          float nearT = 1.0 - smoothstep(25.0, 60.0, length(cameraPosition - vSnowWorld));
+          snowRelief = snowRelief * (1.0 - min(1.0, trailCut * 3.0)) + smoothstep(0.2, 0.8, clump) * 0.09 * t0.y * nearT * dry * (1.0 - vSmooth);
+          diffuseColor.rgb *= 1.0 - 0.10 * t0.y * (1.0 - smoothstep(0.3, 0.6, clump)) * nearT * dry;
         }
         #endif
         #ifdef USE_BUMPMAP
@@ -522,7 +529,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           float snowMask = 1.0 - rockAmt;
 
           // 1. Loose powder grain (0..30 m): tiny, even in every direction. Wind ripples would read as crust.
-          float fadeNear = (1.0 - vPiste) * snowMask * (1.0 - smoothstep(8.0, 30.0, camD));
+          float fadeNear = (1.0 - vPiste) * (1.0 - vSmooth) * snowMask * (1.0 - smoothstep(8.0, 30.0, camD));
           vec3 gw = vec3(0.0);
           if (fadeNear > 0.005) {
             float e = 0.02;
@@ -533,7 +540,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           }
 
           // 1b. Crisscrossing ski/board carve grooves & crumbly snow clods on groomed pistes (0..52 m).
-          float fadePiste = vPiste * snowMask * (1.0 - smoothstep(14.0, 52.0, camD));
+          float fadePiste = vPiste * (1.0 - vSmooth) * snowMask * (1.0 - smoothstep(14.0, 52.0, camD));
           if (fadePiste > 0.01) {
             float ep = 0.06;
             float p0 = pisteTrackField(vSnowSL, w);

@@ -3,6 +3,7 @@ import { makeBoardModel, NIGHT_GLOW, groundGlowGeometry, underGlowGeometry } fro
 import { fabric } from './Fabric';
 import { MeshBatch } from './MeshBatch';
 import { RiderModel, type RiderPose } from './RiderModel';
+import type { GrabKind } from '../core/EventBus';
 
 /**
  * The crew's body: the main rider himself (same clothes, head kit, boots, bindings and board),
@@ -24,14 +25,28 @@ const POSES = {
   method: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Method' },
   indy: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Indy' },
   nose: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Nose grab' },
+  mute: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Mute' },
+  melon: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Melon' },
+  stalefish: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Stalefish' },
+  japan: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Japan' },
+  crail: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Crail' },
+  roastBeef: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Roast beef' },
+  tail: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Tail grab' },
   /** Spinning, pulled in tight: arms wrapped to the body, knees up, the twist running up from the hips. One for each way round. */
   spinLeft: { speed: 12, air: true, compression: 0.3, spinRate: 8 },
   spinRight: { speed: 12, air: true, compression: 0.3, spinRate: -8 },
+  /** On a rail: board along it (50-50), and across it (boardslide), as the main rider stands on one. */
+  fifty: { speed: 8, compression: 0.25, rail: 'fiftyFifty' },
+  slide: { speed: 8, compression: 0.25, rail: 'boardslide', railDir: 1 },
 } satisfies Record<string, Partial<RiderPose>>;
 export type CrewPose = keyof typeof POSES;
 const POSE_NAMES = Object.keys(POSES) as CrewPose[];
 export const POSE_COUNT = POSE_NAMES.length;
 export const poseIndex = (p: CrewPose): number => POSE_NAMES.indexOf(p);
+/** Every grab the rider can do, in the order a kept run stores it (1 = the first, 0 = no grab). */
+export const GRAB_KINDS = ['Indy', 'Mute', 'Method', 'Melon', 'Stalefish', 'Japan', 'Crail', 'Roast beef', 'Nose grab', 'Tail grab'] as const satisfies readonly GrabKind[];
+/** The crew's pose for each of them, same order. */
+export const GRAB_POSES: readonly number[] = GRAB_KINDS.map((g) => POSE_NAMES.findIndex((n) => (POSES[n] as { grabKind?: string }).grabKind === g));
 
 const SPIN_LEFT = poseIndex('spinLeft'), SPIN_RIGHT = poseIndex('spinRight');
 /**
@@ -412,4 +427,72 @@ export function crewGroundGlow(u: CrewUniforms, crew: THREE.InstancedMesh, under
   pool.renderOrder = 1;
   pool.onBeforeRender = () => { pool.count = u.uGlow.value > 0.01 ? crew.count : 0; };
   return pool;
+}
+
+/**
+ * One body mesh drawn for up to `max` riders, refilled every frame with those to show: each comes
+ * with their own outfit, so a rider keeps their clothes whichever mesh (detail) draws them.
+ */
+export class CrewCut {
+  readonly look: CrewUniforms;
+  readonly mesh: THREE.InstancedMesh;
+  readonly pose: THREE.InstancedBufferAttribute;
+  readonly weight: THREE.InstancedBufferAttribute;
+  private readonly fade: THREE.InstancedBufferAttribute;
+  /** 1 = walking, off the board (the board folds away). */
+  private readonly walk: THREE.InstancedBufferAttribute;
+  dressed = false;
+  n = 0;
+
+  constructor(readonly max: number, shadows: boolean) {
+    const dyn = (size: number): THREE.InstancedBufferAttribute => new THREE.InstancedBufferAttribute(new Float32Array(max * size), size).setUsage(THREE.DynamicDrawUsage);
+    this.fade = dyn(1);
+    this.walk = dyn(1);
+    this.pose = dyn(4);
+    this.weight = dyn(4);
+    this.look = crewUniforms(max);
+    this.mesh = new THREE.InstancedMesh(this.attach(new THREE.BufferGeometry()), crewMaterial(this.look), max);
+    this.mesh.add(crewGroundGlow(this.look, this.mesh)); // neon pool under each board at night
+    this.mesh.add(crewGroundGlow(this.look, this.mesh, true)); // and the underglow riding with it
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    this.mesh.castShadow = shadows;
+    this.mesh.customDepthMaterial = crewShadowMaterial(this.look);
+  }
+
+  /** Wear this body: its baked poses (`poses`, unless baked into this cut's own look) and vertices, with this mesh's riders. */
+  wear(body: THREE.BufferGeometry, poses?: CrewUniforms): void {
+    const g = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv', 'color', 'aSlot']) g.setAttribute(name, body.getAttribute(name));
+    g.setIndex(body.index);
+    this.mesh.geometry = this.attach(g);
+    if (poses && poses !== this.look) {
+      this.look.uPoses.value = poses.uPoses.value;
+      this.look.uPoseSize.value.copy(poses.uPoseSize.value);
+      this.look.uDeck.value = poses.uDeck.value;
+    }
+    this.dressed = true;
+  }
+
+  private attach(g: THREE.BufferGeometry): THREE.BufferGeometry {
+    return g.setAttribute('aFade', this.fade).setAttribute('aWalk', this.walk).setAttribute('aPose', this.pose).setAttribute('aWeight', this.weight);
+  }
+
+  /** Add a rider; their poses are written by the caller at the index returned. */
+  add(m: THREE.Matrix4, fade: number, outfit: readonly THREE.Color[], walking = false): number {
+    const i = this.n++;
+    this.walk.setX(i, walking ? 1 : 0);
+    this.mesh.setMatrixAt(i, m);
+    this.fade.setX(i, fade);
+    for (let c = 0; c < outfit.length; c++) this.look.uPalette.value[i * outfit.length + c]!.copy(outfit[c]!);
+    return i;
+  }
+
+  flush(): void {
+    this.mesh.count = this.n;
+    this.mesh.visible = this.n > 0;
+    if (this.n === 0) return;
+    this.mesh.instanceMatrix.needsUpdate = this.fade.needsUpdate = this.walk.needsUpdate = this.pose.needsUpdate = this.weight.needsUpdate = true;
+  }
 }

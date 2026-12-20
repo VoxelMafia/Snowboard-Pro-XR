@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { merge, paint } from '../render/Models';
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { Rail } from '../physics/Rails';
-import { bound, edgeRail, ropeRails, type LiftRailSource } from './LiftRails';
+import { bound, edgeRail, ropeRails, wallRails, type Deck, type DeckSource, type LiftRailSource } from './LiftRails';
 
 /**
  * A gondola that works the way real ones do (see knowledge-dream-world.md): it climbs the fall line
@@ -112,7 +112,9 @@ function cabinGeometry(): Part {
   ]);
 }
 
-export class Gondola implements LiftRailSource {
+export class Gondola implements LiftRailSource, DeckSource {
+  /** The two station floors with their aprons, to ride on (DeckGround). */
+  readonly decks: Deck[] = [{ x: 0, y: -1e9, z: 0, yaw: 0, hw: 0, hd: 0 }, { x: 0, y: -1e9, z: 0, yaw: 0, hw: 0, hd: 0 }];
   /** What can be ridden: ropes, roof copings, solid deck edges and tower feet (LiftRails). */
   readonly rails: Rail[] = [];
   boundX = 0;
@@ -339,6 +341,14 @@ export class Gondola implements LiftRailSource {
     this.track.geometry.computeBoundingSphere();
   }
 
+  private readonly corners: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+  /** Solid walls round station i's local rectangle; `onDeck` ones stand on the floor. */
+  private walls(i: number, x0: number, x1: number, z0: number, z1: number, floorY: number, onDeck: boolean): void {
+    const cx = [x0, x1, x1, x0], cz = [z0, z0, z1, z1];
+    for (let k = 0; k < 4; k++) { this.local(i, cx[k]!, 0, cz[k]!); this.corners[k * 2] = this.p.x; this.corners[k * 2 + 1] = this.p.z; }
+    wallRails(this.rails, this.corners, floorY, onDeck ? () => floorY : (x, z) => this.height(x, z));
+  }
+
   /** The rideable pieces of this line, rebuilt only when it is set out again. */
   private buildRails(): void {
     const out = this.rails, a = new THREE.Vector3(), b = new THREE.Vector3();
@@ -348,11 +358,14 @@ export class Gondola implements LiftRailSource {
       // Roof edges under the snow cap: two long copings.
       for (const x of [-6.7, 6.7]) { a.copy(this.local(i, x, 5.85, -10.7)); b.copy(this.local(i, x, 5.85, 4.7)); out.push(edgeRail(a, b, false)); }
       // Station floor and apron edges: solid where they stand at body height.
-      const side = this.apronSide[i]!, x0 = side * 16, x1 = -side * 6, cx = [x0, x1, x1, x0], cz = [-10, -10, 4, 4];
-      for (let k = 0; k < 4; k++) {
-        a.copy(this.local(i, cx[k]!, 0.05, cz[k]!)); b.copy(this.local(i, cx[(k + 1) % 4]!, 0.05, cz[(k + 1) % 4]!));
-        out.push(edgeRail(a, b, true));
-      }
+      // The station and its apron from the snow; the station building itself solid on its floor too.
+      const side = this.apronSide[i]!, fy = this.st[i]!.y;
+      const ax0 = Math.min(side * 16, -side * 6.7), ax1 = Math.max(side * 16, -side * 6.7);
+      this.walls(i, ax0, ax1, -10.7, 4.7, fy, false);
+      const dk = this.decks[i]!;
+      this.local(i, (ax0 + ax1) / 2, 0, -3);
+      dk.x = this.p.x; dk.z = this.p.z; dk.y = fy; dk.yaw = this.st[i]!.yaw; dk.hw = (ax1 - ax0) / 2 - 0.6; dk.hd = 7.1; // (inside the walls)
+      this.walls(i, -6.7, 6.7, -10.7, 4.7, fy, true);
     }
     for (let k = 0; k < TOWERS; k++) {
       const x = this.towerX[k]!, z = this.towerZ[k]!, y = this.height(x, z) + 1;

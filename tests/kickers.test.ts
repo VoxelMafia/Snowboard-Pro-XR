@@ -61,7 +61,7 @@ describe('backcountry kickers', () => {
     const hs = all.map((x) => x.f.height);
     expect(Math.min(...hs)).toBeGreaterThanOrEqual(2.4);
     expect(Math.max(...hs)).toBeGreaterThan(3);
-    expect(Math.max(...hs)).toBeLessThanOrEqual(5.5);
+    expect(Math.max(...hs)).toBeLessThanOrEqual(11); // (built up to twice the designed wedge where the slope takes it)
   });
 
   it('are freeride builds: shaped from snow, no dye, no park piece, and the same on the picture thread', () => {
@@ -174,7 +174,7 @@ describe('backcountry kickers', () => {
       for (const t of [...fp.trees(k, b), ...fp.trees(k, b + 1)]) {
         if (t.s <= f.s || t.s >= f.s + f.length) continue;
         expect(Math.abs(t.l - f.lateral), tag(f)).toBeGreaterThan(f.width / 2 + 4);
-        if (Math.abs(t.l - f.lateral) < 20) beside++;
+        if (Math.abs(t.l - f.lateral) < f.width / 2 + 12) beside++; // (a wood just past the clearing, however wide the wedge)
       }
       if (beside >= 4) wooded++;
     }
@@ -238,6 +238,17 @@ describe('monster kickers', () => {
   const monsters: { f: Feature; k: number; b: number }[] = [];
   for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.sculpt) monsters.push({ f, k, b });
   const tag = (f: Feature): string => `monster s=${f.s.toFixed(0)} l=${f.lateral.toFixed(0)}`;
+
+  it('rides in off the powder with no step up: the snow under a monster run-in bends in gently', () => {
+    const bad: string[] = [];
+    for (const { f } of monsters) for (const dl of [0, -2, 2]) {
+      const r: number[] = [];
+      for (let u = -10; u < f.runIn! + 2; u += 1) { const s = f.s + u, l = f.lateral + dl; r.push(terrain.heightLocal(s, l) - fp.snowDepth(s, l)); }
+      // (the grade may only turn up by so much from one metre to the next: 0.25 m/m, a step up was 0.66)
+      for (let i = 2; i < r.length; i++) { const c = r[i]! - 2 * r[i - 1]! + r[i - 2]!; if (c > 0.25) bad.push(`${tag(f)} dl=${dl} u=${i - 10}: ${c.toFixed(2)}`); }
+    }
+    expect(bad).toEqual([]);
+  }, 120_000);
 
   it('no wall where it ends or starts: the shaped snow eases into the mountain (rides over, never into a step)', () => {
     const bad: string[] = [];

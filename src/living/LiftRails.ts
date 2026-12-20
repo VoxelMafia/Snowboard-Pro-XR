@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
+import type { Ground, GroundSample } from '../terrain/Ground';
 
 /**
  * The gondola and the chairlift as things to ride (Darius: grindable, with collision):
@@ -80,5 +81,65 @@ export class LiftRails implements RailProvider {
       }
     }
     return out;
+  }
+}
+
+/**
+ * Solid walls round a rectangle (world corners in order, x/z pairs): each at body height over the
+ * lower of the snow there and the floor on top, so a rider on the snow outside meets the wall, and a
+ * rider level with the floor (an uphill side dug in) rides on over the edge.
+ */
+export function wallRails(out: Rail[], corners: readonly number[], floorY: number, groundAt: (x: number, z: number) => number): void {
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  for (let k = 0; k < 4; k++) {
+    const ax = corners[k * 2]!, az = corners[k * 2 + 1]!, bx = corners[((k + 1) % 4) * 2]!, bz = corners[((k + 1) % 4) * 2 + 1]!;
+    // In pieces of about 2.5 m, so each follows the snow along a wall that stands on a slope.
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2.5));
+    for (let j = 0; j < n; j++) {
+      const x0 = ax + ((bx - ax) * j) / n, z0 = az + ((bz - az) * j) / n, x1 = ax + ((bx - ax) * (j + 1)) / n, z1 = az + ((bz - az) * (j + 1)) / n;
+      const g0 = groundAt(x0, z0), g1 = groundAt(x1, z1);
+      // (where the floor stands less than half a metre over the snow there is no wall: the board steps up onto it)
+      if (floorY - g0 < 0.5 && floorY - g1 < 0.5) continue;
+      a.set(x0, Math.min(g0, floorY) + 1, z0);
+      b.set(x1, Math.min(g1, floorY) + 1, z1);
+      out.push(edgeRail(a, b, true));
+    }
+  }
+}
+
+
+
+/** A level floor to ride on: a world rectangle (centre, yaw, half sizes) at height y. */
+export interface Deck { x: number; z: number; yaw: number; hw: number; hd: number; y: number }
+
+export interface DeckSource { readonly decks: readonly Deck[] }
+
+/**
+ * The ground the rider's physics stands on, with the lift terminals' decks laid over the snow: where
+ * a deck stands above the snow the board rides on the deck (its walls from the snow are bump rails,
+ * so a rider coming from below meets the wall rather than stepping up onto it).
+ */
+export class DeckGround implements Ground {
+  sources: readonly DeckSource[] = [];
+  constructor(private readonly inner: Ground) {}
+
+  sample(x: number, z: number, out: GroundSample): GroundSample {
+    this.inner.sample(x, z, out);
+    for (let i = 0; i < this.sources.length; i++) {
+      const ds = this.sources[i]!.decks;
+      for (let k = 0; k < ds.length; k++) {
+        const d = ds[k]!;
+        if (!(d.y > out.height)) continue;
+        const dx = x - d.x, dz = z - d.z, c = Math.cos(d.yaw), s = Math.sin(d.yaw);
+        if (Math.abs(dx * c - dz * s) > d.hw || Math.abs(dx * s + dz * c) > d.hd) continue;
+        out.height = d.y;
+        if (!out.heightOnly) { out.normal.set(0, 1, 0); out.surface = 'groomer'; out.depth = 0; }
+      }
+    }
+    return out;
+  }
+
+  builtLip(x: number, z: number): boolean {
+    return this.inner.builtLip ? this.inner.builtLip(x, z) : false;
   }
 }
