@@ -64,8 +64,6 @@ import { easeLean } from './render/RidingLean';
 import { trackToBoard } from './vr/AvatarTracking';
 import { RailRenderer } from './render/RailRenderer';
 import { KickerRenderer } from './render/KickerRenderer';
-import { IceCaveRenderer } from './render/IceCaveRenderer';
-import { IceCaves } from './terrain/IceCaves';
 import { TerrainRenderer } from './render/TerrainRenderer';
 import { TrickTracker } from './training/TrickTracker';
 import { ChunkGenerator } from './terrain/ChunkGenerator';
@@ -132,10 +130,8 @@ const spline = new SlopeSpline({ seed });
 const features = new FeaturePlacer(seed);
 // Pass roads with road gaps, the wandering car that saves the run, and heli-drop peaks (src/progress).
 const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S, SPAWN_L);
-// Ice caves run through banks of glacier the terrain raises round them (src/terrain/IceCaves).
-const iceCaves = new IceCaves(features, seed, { heightLocal: (s, l) => terrain.heightLocal(s, l) }, spline);
-const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); iceCaves.decorate(c, g); };
-const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); yield* carSave.decorateSteps(c, g); iceCaves.decorate(c, g); };
+const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); };
+const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); yield* carSave.decorateSteps(c, g); };
 const terrain = new ChunkGenerator(spline, { seed, decorate, decorateSteps, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l),
   depthAt: (s, l) => features.snowDepth(s, l),
 });
@@ -271,8 +267,8 @@ let plane = 0;
 /** How far the drawn board is raised from its buried physics position to the snow surface, and how deep it is then drawn (eased), m. */
 let lifted = 0, drawnDepth = 0;
 const eyePos = new THREE.Vector3();
-const { terrainView, powderPatch, farTerrain, farView, mountains, railView, kickerView, caveView } = buildMountainViews({
-  scene, renderer, camera, params, seed, quality, safeLevel, spline, features, terrain, trailMap, carSave, decorate, decorateSteps, iceCaves,
+const { terrainView, powderPatch, farTerrain, farView, mountains, railView, kickerView } = buildMountainViews({
+  scene, renderer, camera, params, seed, quality, safeLevel, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
 });
 const rig = new FirstPersonRig(camera);
 // The first-person view turns with spins and flips (menu: View in spins and flips; ?trickcam=full|spins|off wins).
@@ -608,7 +604,6 @@ function placeRider(atS: number, atL: number, speed: number): void {
   farView?.setOrigin(origin);
   railView.setOrigin(origin);
   kickerView.setOrigin(origin);
-  caveView.setOrigin(origin);
   comfort.reset(yawOf(Math.sin(h), -Math.cos(h)));
   trailToe.break();
   trailHeel.break();
@@ -841,7 +836,6 @@ const loop = new GameLoop({
       if (autoPop.cleanAir) autoPop.apply(dt, physics.state, terrain, input);
     }
     physics.step(input, dt);
-    if (!physics.state.crashed) iceCaves.collide(physics.state);
     touchFriends(dt);
     if (!physics.state.holding) desktop.setDropIn(false);
     telemetry.step();
@@ -941,7 +935,6 @@ function renderFrame(alpha: number): void {
     farView?.setOrigin(origin);
     railView.setOrigin(origin);
     kickerView.setOrigin(origin);
-    caveView.setOrigin(origin);
   }
   ghosts.update(dt, underWay ? rideDt : 0, riderS, origin, room.count === 0 && (underWay || (flow.state === 'hold' && !runOver)), underWay);
   resort.stream(features, spline, terrain, riderS, riderL, origin);
@@ -951,7 +944,6 @@ function renderFrame(alpha: number): void {
   farView?.update(riderS, riderL);
   railView.update(riderS, riderL);
   kickerView.update(riderS, riderL);
-  caveView.update(riderS, riderL);
   carSave.frame(dt, riderS, riderL, origin, xr.active);
 
   renderPos.lerpVectors(prevPos, s.position, alpha).sub(origin);
