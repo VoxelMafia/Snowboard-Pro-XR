@@ -1212,6 +1212,7 @@ function renderFrame(alpha: number): void {
   if (day) { if (dayHeld >= 0) day.set(dayHeld % 1); else day.ride(Math.max(0, riderS - SPAWN_S)); }
   env.update(camera.getWorldPosition(trailP), focus);
   weather?.update(now / 1000, day ? day.phase : -1, day ? day.get('sunI') : 3.6, day ? day.get('fillI') : 0.85);
+  snowfall.rider(renderPos, travel);
   snowfall.update(trailP, now / 1000);
   const a = audioState;
   a.speed = physics.pace; a.grounded = s.grounded; a.holding = s.holding; a.crashed = s.crashed;

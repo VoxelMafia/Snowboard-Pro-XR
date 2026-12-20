@@ -7,14 +7,14 @@ import { SKY_LOOK, SUN_DIR } from './Environment';
  */
 export class Snowfall {
   readonly points: THREE.Points;
-  private readonly uniforms: { uTime: { value: number }; uOrigin: { value: THREE.Vector3 }; uSnow: { value: number } };
+  private readonly uniforms: { uTime: { value: number }; uOrigin: { value: THREE.Vector3 }; uSnow: { value: number }; uRider: { value: THREE.Vector3 }; uRiderDir: { value: THREE.Vector3 } };
 
   constructor(scene: THREE.Scene, count: number, box = 36) {
     const seeds = new Float32Array(count * 3);
     for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
-    this.uniforms = { uTime: { value: 0 }, uOrigin: { value: new THREE.Vector3() }, uSnow: { value: 0.15 } };
+    this.uniforms = { uTime: { value: 0 }, uOrigin: { value: new THREE.Vector3() }, uSnow: { value: 0.15 }, uRider: { value: new THREE.Vector3(0, -1e5, 0) }, uRiderDir: { value: new THREE.Vector3(0, 0, -1) } };
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -22,7 +22,7 @@ export class Snowfall {
       uniforms: { ...this.uniforms, uBox: { value: box }, uSunDir: { value: SUN_DIR }, uPx: { value: 1 }, uNight: SKY_LOOK.night },
       vertexShader: /* glsl */ `
         uniform float uTime, uBox, uNight, uSnow;
-        uniform vec3 uOrigin, uSunDir;
+        uniform vec3 uOrigin, uSunDir, uRider, uRiderDir;
         varying float vAlpha;
         varying vec3 vTint;
         void main() {
@@ -30,7 +30,8 @@ export class Snowfall {
           // How hard it snows (living/Weather): only the first uSnow share of the flakes fall at all, and
           // heavier snow falls a little faster in bigger, softer flakes. Idle flakes cost no pixels.
           float rank = fract(s.x * 7.13 + s.y * 3.71 + s.z * 1.93);
-          if (rank > 0.06 + 0.94 * uSnow) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vAlpha = 0.0; vTint = vec3(0.0); return; }
+          // At night only every other glow-worm is out: a looser field.
+          if (rank > mix(0.06 + 0.94 * uSnow, 0.5, uNight)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vAlpha = 0.0; vTint = vec3(0.0); return; }
           // Bluebird alpine diamond dust & wind-whipped ridge spindrift (Reels 04, 08, 14):
           // fine ice crystals drift laterally on mountain gusts rather than heavy vertical snowballs.
           float fall = (0.28 + s.y * 0.36) * (1.0 + 1.6 * uSnow);
@@ -41,6 +42,21 @@ export class Snowfall {
           p.z += cos(uTime * 0.6 + s.x * 36.0) * 0.42 + uTime * 0.32;
           // Wrap into a box centred on the viewer.
           p = mod(p - uOrigin + uBox * 0.5, uBox) + uOrigin - uBox * 0.5;
+          if (uNight > 0.0) {
+            // Night: the glow-worms do not fall. They hover in a tall band over the slope, from just above
+            // the snow to high in the air, each wandering slowly on its own loop.
+            vec3 q = s * vec3(uBox, uBox * 1.4, uBox);
+            q += vec3(sin(uTime * 0.21 + s.z * 40.0), sin(uTime * 0.17 + s.x * 33.0) * 0.6, cos(uTime * 0.19 + s.y * 37.0)) * 1.4;
+            q.xz = mod(q.xz - uOrigin.xz + uBox * 0.5, uBox) + uOrigin.xz - uBox * 0.5;
+            q.y = mod(q.y - uOrigin.y + 3.0, uBox * 1.4) + uOrigin.y - 3.0;
+            p = mix(p, q, uNight);
+            // They part for the rider: anything in a tube along the line ahead is pushed out to its wall.
+            vec3 v = p - uRider;
+            float t = clamp(dot(v, uRiderDir), -3.0, 16.0);
+            vec3 c = uRider + uRiderDir * t, r = p - c;
+            float rl = length(r), R = 2.4;
+            if (rl < R) p = c + (rl > 1e-3 ? r / rl : vec3(0.0, 1.0, 0.0)) * mix(rl, R, uNight);
+          }
           vec4 mv = viewMatrix * vec4(p, 1.0);
           float d = -mv.z;
           gl_Position = projectionMatrix * mv;
@@ -78,6 +94,12 @@ export class Snowfall {
 
   /** How hard it snows, 0 (a few drifting crystals) .. 1 (a thick, quiet powder dump). */
   set snow(v: number) { this.uniforms.uSnow.value = v; }
+
+  /** Where the rider is and which way they are going (unit): the night glow-worms keep that line free. */
+  rider(at: THREE.Vector3, dir: THREE.Vector3): void {
+    this.uniforms.uRider.value.copy(at);
+    this.uniforms.uRiderDir.value.copy(dir);
+  }
 
   update(viewer: THREE.Vector3, time: number): void {
     this.uniforms.uTime.value = time;
