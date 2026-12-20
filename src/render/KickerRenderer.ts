@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { wedgeHalf, wedgeRise } from '../terrain/BackcountryKickers';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
+import { markKickerSite, type MarkFn } from './KickerSites';
 
 /** Cyan-blue dye: the line builders spray along a lip so it reads in flat light. */
 const PAINT = 0x1c8ee0;
@@ -22,6 +23,8 @@ interface Entry {
   paintNear: Float64Array | null;
   paintFar: Float64Array | null;
   wedge: Float64Array | null;
+  /** Its crew's tracks are cut into the snow (until the snow is wiped). */
+  marked: boolean;
 }
 
 /**
@@ -86,6 +89,10 @@ export class KickerRenderer {
     this.snow = make(this.snowPos, new THREE.MeshStandardMaterial({ color: 0xf3f6fb, roughness: 0.92, metalness: 0, side: THREE.DoubleSide }));
   }
 
+  /** Cuts the building tracks round a kicker into the snow (RiderTracks.mark); null = none. */
+  mark: MarkFn | null = null;
+  private readonly toWorld = (s: number, l: number, out: Float64Array): void => { this.terrain.spline.toWorldXZ(s, l, out); };
+
   setOrigin(o: THREE.Vector3): void {
     this.origin.copy(o);
     this.dirty = true;
@@ -113,7 +120,7 @@ export class KickerRenderer {
         const d = Math.abs(f.s + f.inRun - riderS) + Math.abs(f.lateral - riderL);
         if (n === this.max && d >= dist[n - 1]!) continue;
         let e = this.entries.get(f.id);
-        if (!e) { e = { f, near: false, paintNear: null, paintFar: null, wedge: null }; this.entries.set(f.id, e); }
+        if (!e) { e = { f, near: false, paintNear: null, paintFar: null, wedge: null, marked: false }; this.entries.set(f.id, e); }
         let j = n < this.max ? n++ : n - 1;
         for (; j > 0 && dist[j - 1]! > d; j--) { shown[j] = shown[j - 1]!; dist[j] = dist[j - 1]!; }
         shown[j] = e;
@@ -134,6 +141,7 @@ export class KickerRenderer {
       e.near = cv.y > cv.x && lip - 2 >= cv.x && lip + 2 <= cv.y && f.lateral - hw - 2 >= cv.z && f.lateral + hw + 2 <= cv.w;
       if (e.near) {
         e.paintNear ??= this.buildPaint(f, true);
+        if (!e.marked && this.mark) { e.marked = true; markKickerSite(this.mark, this.toWorld, f, hw); }
         pf = this.copy(e.paintNear, this.paintPos, pf);
       } else {
         e.paintFar ??= this.buildPaint(f, false);

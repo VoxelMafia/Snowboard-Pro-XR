@@ -491,6 +491,8 @@ const riderTracks = new RiderTracks((x, z) => {
   return POWDER[features.surfaceAt(trackAt[0]!, trackAt[1]!)] ?? 0;
 }, origin, FRIEND_TRACKS + 7);
 trailMap.carry(riderTracks);
+// Each kicker's crew left its tracks round it: cut in with everyone's (they stay in the snow with them).
+kickerView.mark = (x0, z0, x1, z1, w, d, h) => riderTracks.mark(x0, z0, x1, z1, w, d, h);
 ghosts.tracks = riderTracks;
 friends.tracks = riderTracks;
 friends.firstTrack = FRIEND_TRACKS;
