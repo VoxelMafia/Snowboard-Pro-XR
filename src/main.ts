@@ -1137,7 +1137,7 @@ function renderFrame(alpha: number): void {
   }
   // First person shows the rider's own mittens, red sleeves, jacket and legs over the board.
   rig.pov.setVisible(firstPersonDesktop);
-  if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail);
+  if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail, input.grab, s.grabKind ?? '', Math.max(physics.bindings.front, physics.bindings.back, physics.bindings.board));
   riderModel.root.visible = third;
   // Following behind, the camera flies through the snow the board has just thrown: thin it out near the lens and over the rider.
   spray.setChaseView(third ? renderPos : null);

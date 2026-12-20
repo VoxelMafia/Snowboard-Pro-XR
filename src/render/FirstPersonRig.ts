@@ -1,3 +1,4 @@
+import { grabHold } from './RiderModel';
 import * as THREE from 'three';
 import { makeBoardModel, STANCE_HALF } from './BoardModel';
 import { HoloHud } from './HoloHud';
@@ -149,6 +150,10 @@ export class FirstPersonRig {
     this.buzz = buzz;
   }
   private buzz = 0;
+  private grabS = 0;
+  private unS = 0;
+  private lastHold: ReturnType<typeof grabHold> = undefined;
+  private readonly grabP = new THREE.Vector3();
 
   /** World positions of the two bindings (front, back), valid after the board has been posed. */
   bindings(): THREE.Vector3[] {
@@ -163,7 +168,7 @@ export class FirstPersonRig {
    * The leading hand reaches down the line, the other rides out over the toe edge; both counter
    * the lean, lift in the air and shake with the snow. Each glove stays on its own side of the body.
    */
-  updatePov(dt: number, travel: THREE.Vector3, airborne: boolean): void {
+  updatePov(dt: number, travel: THREE.Vector3, airborne: boolean, grab = 0, grabKind = '', unstrap = 0): void {
     this.time += dt;
     this.airS += ((airborne ? 1 : 0) - this.airS) * Math.min(1, dt * 6);
     const up = THREE.Object3D.DEFAULT_UP;
@@ -212,6 +217,20 @@ export class FirstPersonRig {
     if (this.tmpV.dot(this.ahead) < 0.05) this.tmpV.addScaledVector(this.ahead, 0.05 - this.tmpV.dot(this.ahead));
     this.chest.crossVectors(this.tmpV, up).normalize();
     const feet = this.bindings();
+    // Grabs: the glove goes down to the named spot on the rim and holds it; super moves take both
+    // hands to the bindings first. Eased, so it reaches and lets go like the body seen from behind.
+    const hold = grabHold(grabKind) ?? this.lastHold;
+    if (grabHold(grabKind)) this.lastHold = hold;
+    this.grabS += Math.max(-dt * 4, Math.min(dt * 4.5, (grab > 0.5 && airborne && hold ? 1 : 0) - this.grabS));
+    this.unS += Math.max(-dt * 3, Math.min(dt * 3, Math.min(1, unstrap * 3) - this.unS));
+    const gk = this.grabS * this.grabS * (3 - 2 * this.grabS), uk = this.unS * this.unS * (3 - 2 * this.unS);
+    for (let i = 0; i < 2; i++) {
+      const hand = this.hands[i]!;
+      this.tmpV.set(hand.x, hand.y, hand.z);
+      if (uk > 0.001) this.tmpV.lerp(this.grabP.set(0.04, 0.16, i === 0 ? -STANCE_HALF : STANCE_HALF).applyMatrix4(this.board.matrixWorld), uk);
+      if (gk > 0.001 && hold && hold.arm === i) this.tmpV.lerp(this.grabP.set(hold.spot[0], hold.spot[1] + 0.02, hold.spot[2]).applyMatrix4(this.board.matrixWorld), gk);
+      hand.x = this.tmpV.x; hand.y = this.tmpV.y; hand.z = this.tmpV.z;
+    }
     this.pov.update(this.head.position, up, this.ahead, t, this.flat.multiplyScalar(-1), feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!, true, this.chest);
   }
 
