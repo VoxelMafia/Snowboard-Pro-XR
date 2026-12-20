@@ -93,7 +93,7 @@ describe('the wild layer: a Natural Selection face everywhere', () => {
 
   it('ridden straight over hands-off, a table or hip throws the rider into the air off its lip', () => {
     // (as tests/cruise.test.ts does for the other jumps, on the mountain the game lays out: with the run attached)
-    const jumps = fp.featuresIn(300, 4000, [], -500, 300).filter((f) => f.wild && (f.kind === 'tabletop' || f.kind === 'hip')).slice(0, 16);
+    const jumps = fp.featuresIn(300, 6000, [], -500, 300).filter((f) => f.wild && (f.kind === 'tabletop' || f.kind === 'hip')).slice(0, 16);
     expect(jumps.length).toBe(16);
     const flat = jumps.filter((f) => {
       const airLog: string[] = [];

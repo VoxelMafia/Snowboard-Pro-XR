@@ -130,7 +130,7 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
     const l = f.lateral, lipS = f.s + f.inRun - 0.05, cp = Math.cos(fp.pitchAt(lipS));
     // (the snow the flight crosses: the landforms, itself, and whatever was laid in its way)
     near.length = 0;
-    for (const g of laid) if (g.kind !== 'glade' && g.s < f.s + 90 && g.s + g.length > f.s && Math.abs(g.lateral - l) < g.width / 2 + 40) near.push(g);
+    for (const g of laid) if (g.kind !== 'glade' && g.s < f.s + 90 && g.s + g.length > f.s && Math.abs(g.lateral - l) < g.width / 2 + 40 + (g.kind === 'couloir' ? g.deck + 16 : 0)) near.push(g); // (a gorge's rims reach far past its floor)
     const at = (s: number): number => {
       let y = fp.runY(s) + fp.groundOffset(s, l) + fp.heightAt(f, s - f.s, l);
       for (let i = 0; i < near.length; i++) y += fp.heightAt(near[i]!, s - near[i]!.s, l);
