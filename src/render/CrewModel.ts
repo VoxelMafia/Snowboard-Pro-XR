@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { makeBoardModel, NIGHT_GLOW, groundGlowGeometry } from './BoardModel';
+import { makeBoardModel, NIGHT_GLOW, groundGlowGeometry, underGlowGeometry } from './BoardModel';
 import { fabric } from './Fabric';
 import { MeshBatch } from './MeshBatch';
 import { RiderModel, type RiderPose } from './RiderModel';
@@ -250,7 +250,7 @@ export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, cl
   const sources: Source[] = [];
   board.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.visible) return;
+    if (!mesh.isMesh || !mesh.visible || mesh.userData['noBake']) return;
     const g = mesh.geometry, mat = mesh.material as THREE.MeshStandardMaterial, batch = mesh.userData['batch'] as MeshBatch | undefined;
     const colour = g.getAttribute('color') as THREE.BufferAttribute | undefined;
     const skin = rider.skinPanels;
@@ -381,7 +381,8 @@ function packNormal(n: THREE.Vector3): number {
  * instance matrices (so it goes wherever their boards go), each in that rider's edge colour, glowing
  * with the night. Add it as a child of the crew mesh. No lights, so nothing to recompile on Quest.
  */
-export function crewGroundGlow(u: CrewUniforms, crew: THREE.InstancedMesh): THREE.InstancedMesh {
+/** The pool on the snow, or (under) the neon underglow riding along under each board. */
+export function crewGroundGlow(u: CrewUniforms, crew: THREE.InstancedMesh, under = false): THREE.InstancedMesh {
   const S = SLOTS.length, E = SLOTS.indexOf('edge');
   const mat = new THREE.ShaderMaterial({
     uniforms: { uPalette: u.uPalette, uGlow: u.uGlow },
@@ -393,13 +394,16 @@ export function crewGroundGlow(u: CrewUniforms, crew: THREE.InstancedMesh): THRE
         vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), f));
         vec3 up = cross(f, r);
         vec3 p = instanceMatrix[3].xyz - up * 0.03 + r * position.x + up * position.y + f * position.z;
+        ${under ? 'p = (instanceMatrix * vec4(position + vec3(0.0, -0.025, 0.0), 1.0)).xyz;' : ''}
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
     fragmentShader: `uniform float uGlow; varying vec2 vUv; varying vec3 vC;
-      void main() { vec2 d = (vUv - 0.5) * 2.0; float a = pow(max(0.0, 1.0 - length(d * vec2(1.0, 0.9))), 2.2) * uGlow; gl_FragColor = vec4(vC * a * 0.9, 1.0); }`,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      void main() { vec2 d = (vUv - 0.5) * 2.0; ${under
+        ? 'float a = pow(max(0.0, 1.0 - length(d * vec2(1.0, 0.92))), 1.6) * uGlow * 1.3;'
+        : 'float a = (pow(max(0.0, 1.0 - length(d * vec2(1.0, 0.9))), 2.2) * 0.9 + exp(-dot(d * vec2(4.2, 1.9), d * vec2(4.2, 1.9)) * 1.6) * 1.4) * uGlow;'} gl_FragColor = vec4(vC * a, 1.0); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide,
   });
   // A rider faded out (run over, slot empty) takes its pool with it: share the crew's fade.
-  const geo = groundGlowGeometry();
+  const geo = under ? underGlowGeometry() : groundGlowGeometry();
   const fade = crew.geometry.getAttribute('aFade');
   if (fade) geo.setAttribute('aFade', fade);
   const pool = new THREE.InstancedMesh(geo, mat, crew.count);

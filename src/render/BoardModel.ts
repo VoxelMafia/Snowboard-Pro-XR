@@ -120,11 +120,34 @@ function glowRim(deckHeight: (x: number, z: number) => number): THREE.Mesh {
   GLOW_MESHES.push(m);
   return m;
 }
-const GLOW_MESHES: THREE.Mesh[] = [];
-
-/** Night amount from the day cycle (0 day .. 1 night): the edge glow follows it, eased so dusk builds it up. */
 /** The night glow, 0..1, read by every board drawn elsewhere (the crew's shader). */
 export const NIGHT_GLOW = { value: 0 };
+const GLOW_MESHES: THREE.Mesh[] = [];
+
+/** Neon underglow: a tight bright haze hugging the base, travelling with the board in the air too. */
+const UNDER = new THREE.ShaderMaterial({
+  uniforms: { uColor: { value: new THREE.Color(OUTFIT.boardEdge) }, uGlow: NIGHT_GLOW },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform vec3 uColor; uniform float uGlow; varying vec2 vUv;
+    void main() { vec2 d = (vUv - 0.5) * 2.0; float a = pow(max(0.0, 1.0 - length(d * vec2(1.0, 0.92))), 1.6) * uGlow * 1.3; gl_FragColor = vec4(uColor * a, 1.0); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide,
+});
+export function underGlowGeometry(): THREE.PlaneGeometry {
+  const g = new THREE.PlaneGeometry(0.62, BOARD_LENGTH + 0.35);
+  g.rotateX(-Math.PI / 2);
+  return g;
+}
+function underGlow(): THREE.Mesh {
+  const m = new THREE.Mesh(underGlowGeometry(), UNDER);
+  m.position.y = -0.025;
+  m.renderOrder = 1;
+  m.visible = false;
+  m.userData['noBake'] = true; // the crew draws its own, instanced, in each rider's colour
+  GLOW_MESHES.push(m);
+  return m;
+}
+
+/** Night amount from the day cycle (0 day .. 1 night): the edge glow follows it, eased so dusk builds it up. */
 
 /** A soft neon pool of light on the snow under a board: additive, unlit, one draw. */
 export function groundGlowGeometry(): THREE.PlaneGeometry {
@@ -137,8 +160,9 @@ const POOL_FRAG = /* glsl */ `
   void main() {
     vec2 d = (vUv - 0.5) * vec2(2.0, 2.0);
     float r = length(d * vec2(1.0, 0.9));
-    float a = pow(max(0.0, 1.0 - r), 2.2) * uGlow * uFade;
-    gl_FragColor = vec4(uColor * a * 0.9, 1.0);
+    float core = exp(-dot(d * vec2(4.2, 1.9), d * vec2(4.2, 1.9)) * 1.6); // the snow lit hot right at the board
+    float a = (pow(max(0.0, 1.0 - r), 2.2) * 0.9 + core * 1.4 * uFade) * uGlow * uFade;
+    gl_FragColor = vec4(uColor * a, 1.0);
   }`;
 const POOL = new THREE.ShaderMaterial({
   uniforms: { uColor: { value: new THREE.Color(OUTFIT.boardEdge) }, uGlow: NIGHT_GLOW, uFade: { value: 1 } },
@@ -415,6 +439,7 @@ export function makeBoardModel(): THREE.Group {
   // dropped the sidewall's emissive (why the edge never glowed).
   board.add(deck.edge);
   board.add(deck.glow); // own draw: unlit, shown only in the dark
+  board.add(underGlow());
   const mats = {
     plate: new THREE.MeshStandardMaterial({ color: 0x1a1c20 }),
     strap: new THREE.MeshStandardMaterial({ color: 0x232830 }),
