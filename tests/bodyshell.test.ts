@@ -9,6 +9,7 @@ const v = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(
 /** A rider standing on a board that points along -z, toes toward +x, posed through the first-person body. */
 function rider(): { shell: BodyShell; body: PovBody; pose: (left: PovHand | null, right: PovHand | null, regular?: boolean, headY?: number) => void } {
   const shell = new BodyShell(), body = new PovBody();
+  shell.cpu = true; // (the drawn shell is posed on the graphics card: pose the arrays too, to read them here)
   body.useSkin(shell);
   body.elbowOut = 1;
   const pose = (left: PovHand | null, right: PovHand | null, regular = true, headY = 1.72): void => {
@@ -141,7 +142,8 @@ describe('the headset body belongs to the rider, not to the board', () => {
   it('the forearms keep their length and the chest turns with the hands through a real 180', () => {
     const rig = new XRRig();
     rig.thirdPerson = false;
-    const shell = (rig.body as unknown as { skin: { mesh: THREE.Mesh } }).skin;
+    const shell = (rig.body as unknown as { skin: { mesh: THREE.Mesh; cpu: boolean } }).skin;
+    shell.cpu = true;
     const spans: number[] = [];
     rig.update(v(0, 0, 0), 0, stance, tracked(0) as never, 1 / 72);
     for (const yaw of [0, 0.8, 1.6, 2.4, Math.PI, -2.2]) {

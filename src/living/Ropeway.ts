@@ -148,9 +148,12 @@ export class Ropeway implements LiftRailSource, DeckSource {
     const [bw, bd, bx, bz] = spec.base;
     const base = new THREE.BoxGeometry(bw, 1, bd);
     base.translate(bx, -1.0, bz); // top just under the snow deck
-    this.bases = new THREE.InstancedMesh(merge([paint(base, 0x77736c)]), mat, 2);
-    this.towers = new THREE.InstancedMesh(spec.tower, mat, spec.towers);
-    this.carriers = new THREE.InstancedMesh(spec.carrier, mat, light ? Math.ceil(spec.carriers / 2) : spec.carriers);
+    // (one material per kind of draw: three.js rebuilds a shared material's shader setup each time it
+    // switches between plain, instanced and instance-coloured meshes, several times a frame)
+    const inst = mat.clone();
+    this.bases = new THREE.InstancedMesh(merge([paint(base, 0x77736c)]), inst, 2);
+    this.towers = new THREE.InstancedMesh(spec.tower, inst, spec.towers);
+    this.carriers = new THREE.InstancedMesh(spec.carrier, mat.clone(), light ? Math.ceil(spec.carriers / 2) : spec.carriers);
     const c = new THREE.Color();
     for (let i = 0; i < this.carriers.count; i++) this.carriers.setColorAt(i, c.setHex(spec.colors[i % spec.colors.length]!));
     this.towerX = new Float64Array(spec.towers);

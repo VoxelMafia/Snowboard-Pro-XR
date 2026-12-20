@@ -170,7 +170,9 @@ export class Gondola implements LiftRailSource, DeckSource {
     base.translate(0, -0.5, -3);
     this.bases = new THREE.InstancedMesh(merge([paint(base, 0x77736c)]), mat, 2);
     this.towers = new THREE.InstancedMesh(towerGeometry(), mat, TOWERS);
-    this.cabins = new THREE.InstancedMesh(cabinGeometry(), mat, light ? CABINS / 2 : CABINS);
+    // (one material per kind of draw: three.js rebuilds a shared material's shader setup each time it
+    // switches between plain, instanced and instance-coloured meshes, several times a frame)
+    this.cabins = new THREE.InstancedMesh(cabinGeometry(), mat.clone(), light ? CABINS / 2 : CABINS);
     const c = new THREE.Color(), hues = [0xff3b6b, 0xffb000, 0x19c3ff, 0x8a4dff, 0x2fe07a, 0xff6a1a, 0xff4fd8, 0x00d6c0];
     for (let i = 0; i < this.cabins.count; i++) this.cabins.setColorAt(i, c.setHex(hues[i % hues.length]!));
     this.ropePos = new Float32Array(MAXP * 6);

@@ -230,12 +230,51 @@ function flap(b: Built): void {
   }
 }
 
+/** Bone matrix b as 3 vec4: rows of the 3x3 (row major) then the translation (BodyShell.bone). */
+const SKIN_GLSL = /* glsl */ `
+uniform vec4 uBone[${BONES * 3}];
+attribute vec4 aBone;
+attribute vec4 aWeight;
+void shellSkin(out mat3 m, out vec3 t) {
+  m = mat3(0.0); t = vec3(0.0);
+  for (int k = 0; k < 4; k++) {
+    float w = aWeight[k];
+    if (w == 0.0) break;
+    int o = int(aBone[k] + 0.5) * 3;
+    vec4 a = uBone[o], b = uBone[o + 1], c = uBone[o + 2];
+    m += w * mat3(a.x, a.w, b.z, a.y, b.x, b.w, a.z, b.y, c.x);
+    t += w * c.yzw;
+  }
+}`;
+
+/**
+ * Skin a BodyShell material on the graphics card: rest vertices through the weighted bones, the
+ * normal through the same matrices (as the CPU path does, then normalised). One program for all shells.
+ */
+function shellSkin<M extends THREE.Material>(mat: M, bones: { value: Float32Array }, normals = true): M {
+  const before = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (sh, r) => {
+    before(sh, r);
+    sh.uniforms.uBone = bones;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n' + SKIN_GLSL)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifndef SHELL_SKINNED\nmat3 shM; vec3 shT; shellSkin(shM, shT);\n#endif\ntransformed = shM * transformed + shT;');
+    if (normals) { // (the depth pass has no normals: its <beginnormal_vertex> sits behind a define that is off)
+      sh.vertexShader = '#define SHELL_SKINNED\n' + sh.vertexShader.replace('#include <beginnormal_vertex>',
+        '#include <beginnormal_vertex>\nmat3 shM; vec3 shT; shellSkin(shM, shT);\nobjectNormal = shM * objectNormal;\nobjectNormal *= inversesqrt(max(dot(objectNormal, objectNormal), 1e-12));');
+    }
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => key() + (normals ? '-shell-skin' : '-shell-skin-depth');
+  return mat;
+}
+
 /**
  * The rider's own clothes in first person as one skinned mesh and one draw: a long shell jacket
  * whose shoulders slope down from the collar and run straight on into the sleeves, and baggy
  * pants whose legs grow out of the seat. No part is a separate piece set against another, so
  * there are no balls at the shoulders, elbows or knees. PovBody poses it through its joints
- * (see PovSkin there); the skin is moved on the CPU, in the body's parent space.
+ * (see PovSkin there); the skin is moved on the graphics card, in the body's parent space.
  */
 export class BodyShell {
   readonly mesh: THREE.Mesh;
@@ -249,6 +288,12 @@ export class BodyShell {
   private readonly weight: Float32Array;
   /** Bone matrices: 3x3 (row major) and translation, 12 numbers a bone. */
   private readonly bone = new Float32Array(BONES * 12);
+  private readonly boneUniform = { value: this.bone };
+  /**
+   * Pose the vertex arrays here on the CPU as well (the crew bake reads the posed shape back). Drawn
+   * meshes leave this off: the graphics card poses them, and nothing is sent but 22 bones a frame.
+   */
+  cpu = false;
   private readonly qt = new THREE.Quaternion();
   private readonly qp = new THREE.Quaternion();
   private readonly qa = new THREE.Quaternion();
@@ -306,26 +351,34 @@ export class BodyShell {
     this.restNrm = Float32Array.from(b.normal);
     this.boneOf = Uint8Array.from(b.bone);
     this.weight = Float32Array.from(b.weight);
-    const dyn = (a: number[]): THREE.BufferAttribute => { const at = new THREE.BufferAttribute(Float32Array.from(a), 3); at.setUsage(THREE.DynamicDrawUsage); return at; };
-    this.geometry.setAttribute('position', dyn(b.position));
-    this.geometry.setAttribute('normal', dyn(b.normal));
+    // The rest shape, posed on the graphics card from the bone matrices (shellSkin below).
+    this.geometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(b.position), 3));
+    this.geometry.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(b.normal), 3));
     this.geometry.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(b.color), 3));
+    this.geometry.setAttribute('aBone', new THREE.BufferAttribute(this.boneOf, 4));
+    this.geometry.setAttribute('aWeight', new THREE.BufferAttribute(this.weight, 4));
     this.geometry.setIndex(b.index);
     // Smooth shell cloth with a soft sheen. No snow specks: on a surface this close to the eyes
     // they read as facets, and the point of the one skin is that it has none.
     const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: OUTFIT.sheen, snow: 0, side: THREE.DoubleSide });
     mat.emissive.set(0x171615); // snow bounce: seen against the low sun, the body must not go to silhouette
+    shellSkin(mat, this.boneUniform);
     this.mesh = new THREE.Mesh(this.geometry, mat);
     this.mesh.frustumCulled = false; // posed every frame right at the camera
+    // Its sun shadow is posed the same way (the depth pass would otherwise draw the rest shape).
+    this.mesh.customDepthMaterial = shellSkin(new THREE.MeshDepthMaterial(), this.boneUniform, false);
+    this.mesh.userData.bodyShell = this;
   }
 
   /** Bone b: turn q, girth g across and stretch s along the rest direction d, taking rest point r to posed point p. */
   private set(b: number, q: THREE.Quaternion, g: number, s: number, d: THREE.Vector3, r: THREE.Vector3, p: THREE.Vector3): void {
     const B = this.bone, o = b * 12, e = this.m.makeRotationFromQuaternion(q).elements;
-    this.u.copy(d).applyQuaternion(q);
-    const rd = [this.u.x, this.u.y, this.u.z], dd = [d.x, d.y, d.z];
+    const u = this.u.copy(d).applyQuaternion(q);
     for (let i = 0; i < 3; i++) {
-      for (let j = 0; j < 3; j++) B[o + i * 3 + j] = g * e[j * 4 + i]! + (s - g) * rd[i]! * dd[j]!;
+      const ri = i === 0 ? u.x : i === 1 ? u.y : u.z, k = (s - g) * ri;
+      B[o + i * 3] = g * e[i]! + k * d.x;
+      B[o + i * 3 + 1] = g * e[4 + i]! + k * d.y;
+      B[o + i * 3 + 2] = g * e[8 + i]! + k * d.z;
       B[o + 9 + i] = p.getComponent(i) - (B[o + i * 3]! * r.x + B[o + i * 3 + 1]! * r.y + B[o + i * 3 + 2]! * r.z);
     }
   }
@@ -432,6 +485,7 @@ export class BodyShell {
       for (let i = 0; i < 12; i++) B0[d + i] = B0[o + i]!;
       for (let i = 0; i < 3; i++) B0[d + i * 3 + 2] = B0[d + i * 3 + 2]! * s;
     }
+    if (!this.cpu) return;
     const pos = this.geometry.getAttribute('position') as THREE.BufferAttribute, nrm = this.geometry.getAttribute('normal') as THREE.BufferAttribute;
     const P = pos.array as Float32Array, N = nrm.array as Float32Array, P0 = this.restPos, N0 = this.restNrm, I = this.boneOf, W = this.weight, B = this.bone;
     for (let i = 0, n = P0.length / 3; i < n; i++) {

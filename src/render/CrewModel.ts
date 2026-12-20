@@ -257,6 +257,8 @@ const pause = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, clothWeld = 0): Promise<THREE.BufferGeometry> {
   const rider = new RiderModel(detail);
   await rider.ready;
+  // The clothes are read back posed: have them posed on the CPU too, not only on the graphics card.
+  rider.root.traverse((o) => { const shell = o.userData.bodyShell as { cpu: boolean } | undefined; if (shell) shell.cpu = true; });
   const board = makeBoardModel();
   board.add(rider.root);
   const root = new THREE.Group().add(board);
