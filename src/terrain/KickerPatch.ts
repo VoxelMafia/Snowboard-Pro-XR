@@ -1,0 +1,166 @@
+import { KICKER_WALL, wallFall, wedgeHalf } from './BackcountryKickers';
+import type { Feature, FeaturePlacer } from './FeaturePlacer';
+import type { TunnelBuffers, TunnelPatch, TunnelTile } from './TunnelMesher';
+
+/**
+ * A kicker as part of the snow itself: over its wedge the tile's grid is laid finer, from the same
+ * height the rider rides (FeaturePlacer's), so the walls stand crisp and the lip reads, in the
+ * terrain's own mesh, material and normals. Nothing is drawn on top of the snow.
+ *
+ * The patch replaces a box of the grid's quads (the tunnel patch's slots and index box, see
+ * TunnelMesher). Its corner nodes are the grid's own vertices; the fine nodes on the box's edge lie
+ * on the grid's edges, interpolated between their two grid vertices exactly as the coarse quad
+ * outside draws that edge, so the patch and the grid meet with no crack (the box keeps a margin of
+ * plain ground round the wedge, where the fine and the coarse surface agree anyway).
+ */
+
+/** Spacing the fine grid aims for, metres (fine enough for a wall falling over KICKER_WALL). */
+const FINE = 0.3;
+const W = new Float64Array(2);
+const W2 = new Float64Array(2);
+
+export class KickerPatcher {
+  /** Fine node -> vertex index, reused. */
+  private node = new Int32Array(0);
+
+  constructor(
+    private readonly features: FeaturePlacer,
+    private readonly height: (s: number, l: number) => number,
+    private readonly toWorldXZ: (s: number, l: number, out: Float64Array) => void,
+  ) {}
+
+  /** The kicker whose wedge reaches furthest into the tile (one patch per tile), or null. */
+  private pick(s0: number, s1: number, l0: number, l1: number): Feature | null {
+    const fp = this.features;
+    let best: Feature | null = null, over = 0;
+    for (let k = Math.floor(s0 / fp.sectionLength) - 1; k <= Math.floor(s1 / fp.sectionLength); k++) {
+      for (let b = fp.bandOf(l0) - 1; b <= fp.bandOf(l1) + 1; b++) {
+        for (const f of fp.kickers(k, b)) {
+          if (f.runIn === undefined) continue;
+          const hw = wedgeHalf(f) + 1, a = f.s + f.runIn - 1, z = f.s + f.inRun + 2;
+          const o = Math.max(0, Math.min(s1, z) - Math.max(s0, a)) * Math.max(0, Math.min(l1, f.lateral + hw) - Math.max(l0, f.lateral - hw));
+          if (o > over) { over = o; best = f; }
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Lays the patch for the kicker in this tile. Writes vertices from `t.base` and triangle indices
+   * into `idx`; null when no kicker's wedge is in the tile or it would not fit (the tile then keeps
+   * its plain grid, which still carries the wedge, coarser).
+   */
+  mesh(t: TunnelTile, out: TunnelBuffers, idx: Float32Array): TunnelPatch | null {
+    const { cell, s0, l0, ns, nl } = t;
+    const s1 = s0 + (ns - 1) * cell, l1 = l0 + (nl - 1) * cell;
+    const f = this.pick(s0, s1, l0, l1);
+    if (!f) return null;
+    const hw = wedgeHalf(f), lip = f.s + f.inRun;
+    // The grid quads round the wedge (ramp, walls, lip face) with a cell of plain ground round them.
+    const sLo = f.s + f.runIn! - cell, sHi = lip + 0.8 + cell, lLo = f.lateral - hw - cell, lHi = f.lateral + hw + cell;
+    const qi0 = Math.max(0, Math.floor((sLo - s0) / cell)), qi1 = Math.min(ns - 2, Math.floor((sHi - s0) / cell));
+    const qj0 = Math.max(0, Math.floor((lLo - l0) / cell)), qj1 = Math.min(nl - 2, Math.floor((lHi - l0) / cell));
+    if (qi0 > qi1 || qj0 > qj1) return null;
+    const Ni = qi1 - qi0 + 1, Nj = qj1 - qj0 + 1;
+    // As fine as fits: new vertices are every fine node but the grid's own.
+    let n = Math.max(1, Math.round(cell / FINE));
+    const need = (m: number): number => (Ni * m - 1) * (Nj * m - 1);
+    while (n > 1 && (need(n) > t.cap || (Ni * n * Nj * n + 2 * (Ni + Nj) * n) * 6 > idx.length)) n--;
+    if (n < 2) return null;
+    const P = Ni * n + 1, Q = Nj * n + 1;
+    if (this.node.length < P * Q) this.node = new Int32Array(P * Q);
+    const node = this.node;
+    let verts = 0;
+    const fall = wallFall(f);
+    for (let p = 0; p < P; p++) {
+      for (let q = 0; q < Q; q++) {
+        const onGridRow = p % n === 0, onGridCol = q % n === 0;
+        const gi = qi0 + Math.floor(p / n), gj = qj0 + Math.floor(q / n);
+        if (onGridRow && onGridCol) {
+          node[p * Q + q] = gi * nl + gj;
+          // (a grid vertex inside the box: only the patch uses it, so it takes the fine normal and mask)
+          if (p > 0 && p < P - 1 && q > 0 && q < Q - 1) this.writeSurface(t, out, gi * nl + gj, s0 + gi * cell, l0 + gj * cell, f, hw, fall);
+          continue;
+        }
+        // (the box's edge carries only the grid's own vertices: the ring inside is zipped to them)
+        if (p === 0 || p === P - 1 || q === 0 || q === Q - 1) { node[p * Q + q] = -1; continue; }
+        const v = t.base + verts++;
+        node[p * Q + q] = v;
+        const s = s0 + (qi0 * n + p) * (cell / n), l = l0 + (qj0 * n + q) * (cell / n);
+        // Attributes the grid smooths over its cell (tint, relief) from the grid round it.
+        const i0 = Math.min(ns - 2, gi), j0 = Math.min(nl - 2, gj), ws = (p % n) / n, wl = (q % n) / n;
+        bilerpVertex(out, v, i0 * nl + j0, nl, ws, wl);
+        this.writeSurface(t, out, v, s, l, f, hw, fall);
+      }
+    }
+    let tris = 0;
+    // A triangle of nodes (p, q), wound as the grid's (a b d) whatever order it is given in.
+    const tri = (p0: number, q0: number, p1: number, q1: number, p2: number, q2: number): void => {
+      if ((p1 - p0) * (q2 - q0) - (q1 - q0) * (p2 - p0) > 0) { const tp = p1, tq = q1; p1 = p2; q1 = q2; p2 = tp; q2 = tq; }
+      idx[tris * 3] = node[p0 * Q + q0]!; idx[tris * 3 + 1] = node[p1 * Q + q1]!; idx[tris * 3 + 2] = node[p2 * Q + q2]!;
+      tris++;
+    };
+    // Inside the ring: plain fine quads, the grid's split.
+    for (let p = 1; p < P - 2; p++) {
+      for (let q = 1; q < Q - 2; q++) { tri(p, q, p, q + 1, p + 1, q); tri(p, q + 1, p + 1, q + 1, p + 1, q); }
+    }
+    // Each side: the box edge's grid vertices (every n-th node) zipped to the first fine row inside,
+    // so every edge the coarse grid outside shares is one of its own (no T-junction, no crack).
+    for (let side = 0; side < 4; side++) {
+      // (side 0/1: rows p = 0 / P-1 along q; side 2/3: columns q = 0 / Q-1 along p)
+      const along = side < 2 ? Q : P;
+      const oRow = side < 2 ? (side === 0 ? 0 : P - 1) : (side === 2 ? 0 : Q - 1), iRow = side < 2 ? (side === 0 ? 1 : P - 2) : (side === 2 ? 1 : Q - 2);
+      let o = 0, i = 1;
+      const last = along - 1;
+      while (o < last || i < last - 1) {
+        const [ap, aq] = side < 2 ? [oRow, o] : [o, oRow], [bp, bq] = side < 2 ? [iRow, i] : [i, iRow];
+        if (o < last && (i >= last - 1 || o + n <= i + 1)) {
+          const [cp, cq] = side < 2 ? [oRow, o + n] : [o + n, oRow];
+          tri(ap, aq, cp, cq, bp, bq); o += n;
+        } else {
+          const [cp, cq] = side < 2 ? [iRow, i + 1] : [i + 1, iRow];
+          tri(ap, aq, cp, cq, bp, bq); i++;
+        }
+      }
+    }
+    return { verts, tris, qi0, qi1, qj0, qj1 };
+  }
+
+  /** Position, normal and packed-snow mask of an inner fine node, from the ridden height. */
+  private writeSurface(t: TunnelTile, o: TunnelBuffers, v: number, s: number, l: number, f: Feature, hw: number, fall: number): void {
+    const h = this.height(s, l);
+    this.toWorldXZ(s, l, W);
+    const x = W[0]!, z = W[1]!;
+    o.pos[v * 3] = x - t.ox; o.pos[v * 3 + 1] = h - t.oy - t.yBias; o.pos[v * 3 + 2] = z - t.oz;
+    // Normal from the height itself, a fine step either way (no shading line where the grid takes over).
+    const e = 0.1;
+    const gs = (this.height(s + e, l) - this.height(s - e, l)) / (2 * e), gl = (this.height(s, l + e) - this.height(s, l - e)) / (2 * e);
+    this.toWorldXZ(s + 1, l, W2);
+    let tsx = W2[0]! - x, tsz = W2[1]! - z;
+    const ts = Math.hypot(tsx, tsz) || 1; tsx /= ts; tsz /= ts;
+    this.toWorldXZ(s, l + 1, W2);
+    let tlx = W2[0]! - x, tlz = W2[1]! - z;
+    const tl = Math.hypot(tlx, tlz) || 1; tlx /= tl; tlz /= tl;
+    // Surface tangents (ts, gs) and (tl, gl): normal = tl x ts, up.
+    const ax = tsx, ay = gs, az = tsz, bx = tlx, by = gl, bz = tlz;
+    let nx = by * az - bz * ay, ny = bz * ax - bx * az, nz = bx * ay - by * ax;
+    if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    const nn = Math.hypot(nx, ny, nz) || 1;
+    o.normal[v * 3] = nx / nn; o.normal[v * 3 + 1] = ny / nn; o.normal[v * 3 + 2] = nz / nn;
+    o.uv[v * 2] = l / 4; o.uv[v * 2 + 1] = s / 4;
+    // Packed and hand-smoothed on the ramp and walls (2 + amount: no corduroy, see TileBaker).
+    const g = this.features.groomed(s, l), kp = this.features.kickerPacked(s, l);
+    o.piste[v] = kp > g ? 2 + kp : g;
+    o.rock[v] = 0;
+    void f; void hw; void fall; void KICKER_WALL;
+  }
+}
+
+/** Tint and relief of the grid cell whose first vertex is a (row stride nl), at (ws, wl) in it. */
+function bilerpVertex(o: TunnelBuffers, v: number, a: number, nl: number, ws: number, wl: number): void {
+  const b = a + 1, d = a + nl, e = d + 1;
+  const w0 = (1 - ws) * (1 - wl), w1 = (1 - ws) * wl, w2 = ws * (1 - wl), w3 = ws * wl;
+  for (let c = 0; c < 3; c++) o.color[v * 3 + c] = o.color[a * 3 + c]! * w0 + o.color[b * 3 + c]! * w1 + o.color[d * 3 + c]! * w2 + o.color[e * 3 + c]! * w3;
+  for (let c = 0; c < 2; c++) o.relief[v * 2 + c] = o.relief[a * 2 + c]! * w0 + o.relief[b * 2 + c]! * w1 + o.relief[d * 2 + c]! * w2 + o.relief[e * 2 + c]! * w3;
+}
