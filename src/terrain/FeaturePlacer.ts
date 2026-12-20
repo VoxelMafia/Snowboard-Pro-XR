@@ -1699,7 +1699,8 @@ export class FeaturePlacer implements RailProvider {
       if (f.kind !== 'tabletop' && f.kind !== 'stepDown' && f.kind !== 'stepUp' && f.kind !== 'hip') continue;
       if (Math.abs(l - f.lateral) < wedgeHalf(f) + 0.5 && Math.abs(s - f.s - f.inRun) < 1.5) return true;
     }
-    return false;
+    // (and the kickers in the tunnels: the ice halls' and the dug systems' exits)
+    return this.tunnels.lipAt(s, l);
   }
 
   /** Step-up: a short kicker, a dip, then a face up onto a deck higher than the lip. */

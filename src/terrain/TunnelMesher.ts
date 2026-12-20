@@ -1,4 +1,4 @@
-import { BLEND, REACH, TUBE_W, type HeightFn, type Tunnel, type Tunnels } from './Tunnels';
+import { BLEND, TUBE_W, type HeightFn, type Tunnel, type Tunnels } from './Tunnels';
 
 /**
  * Surface Nets for the tunnels, in terrain-following coordinates.
@@ -69,8 +69,9 @@ export class TunnelMesher {
     const I0 = Math.round(s0 / cell), J0 = Math.round(l0 / cell);
     let sLo = Infinity, sHi = -Infinity, lLo = Infinity, lHi = -Infinity;
     for (const tn of list) {
-      sLo = Math.min(sLo, tn.sa - BLEND - 2 * cell); sHi = Math.max(sHi, tn.sb + BLEND + 2 * cell);
-      lLo = Math.min(lLo, tn.l - REACH - 2 * cell); lHi = Math.max(lHi, tn.l + REACH + 2 * cell);
+      const reach = this.tunnels.reachOf(tn);
+      sLo = Math.min(sLo, tn.sa - reach + this.tunnels.halfWidth(tn) - 2 * cell); sHi = Math.max(sHi, tn.sb + reach - this.tunnels.halfWidth(tn) + 2 * cell);
+      lLo = Math.min(lLo, tn.l - reach - 2 * cell); lHi = Math.max(lHi, tn.l + reach + 2 * cell);
     }
     // Vertical lattice edges (terrain quads) the patch covers: a in A0..A1, b in B0..B1.
     const A0 = Math.max(1, Math.floor((sLo - s0) / cell)), A1 = Math.min(ns - 1, Math.ceil((sHi - s0) / cell));
@@ -274,17 +275,23 @@ export class TunnelMesher {
     const tn0 = this.tunnels.nearest(s, l, this.list);
     let u = l;
     if (tn0) {
-      const floor = this.tunnels.floorAt(tn0, s, this.height, l);
+      const route = this.tunnels.routeNear(tn0, s, l);
+      const floor = this.tunnels.floorAt(tn0, s, this.height, l, route), c = this.tunnels.at(tn0, route, s).c;
       const wall = smooth01((y - floor) / 1.5) * smooth01((-yr - 0.5) / 2);
-      u = l + (tn0.l + Math.atan2(l - tn0.l, Math.max(0.01, y - floor)) * TUBE_W - l) * wall;
+      u = l + (c + Math.atan2(l - c, Math.max(0.01, y - floor)) * TUBE_W - l) * wall;
     }
     o.uv[v * 2] = u / 4; o.uv[v * 2 + 1] = s / 4;
     o.piste[v] = 0;
-    o.relief[v * 2] = 0; o.relief[v * 2 + 1] = 0;
-    // Inside the spur: blue glacier ice on walls and vault; the ridden floor stays snow.
+    o.relief[v * 2 + 1] = 0;
+    // Inside: blue glacier ice on walls and vault; the ridden floor stays snow. The ice is the
+    // ordinary ice channel (aRock 0..-1); aRelief.x says it is a tunnel's (2..3: glossy, banded,
+    // glowing as far past 2 as the roof is thin enough for daylight to come through it). Both fade
+    // in smoothly from the mouths' rims, so no triangle mixes two kinds of surface.
     const depth = smooth01((-yr - 0.8) / 2.6);
     const ice = depth * (1 - smooth01((ny - 0.55) / 0.3));
-    o.rock[v] = ice > 0.05 ? -Math.min(0.95, ice) : 0;
+    const glow = smooth01((4 - -yr) / 3) * (1 - smooth01((ny + 0.1) / 0.5));
+    o.rock[v] = ice > 0.05 ? -0.95 * ice : 0;
+    o.relief[v * 2] = (2 + glow) * smooth01((-yr - 0.3) / 1.2);
     // Darker the further in from the mouths (Quest draws no shadows): deep blue dusk inside.
     const tn = this.tunnels.nearest(s, l, this.list);
     const inside = tn ? smooth01((Math.min(s - tn.sa, tn.sb - s) - 3) / 16) * depth : 0;

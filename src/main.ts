@@ -103,6 +103,8 @@ import { findPad } from './input/GamepadInput';
 import { Crosshair } from './foot/Crosshair';
 import { OnFoot } from './foot/OnFoot';
 import { buildMountainViews } from './app/MountainViews';
+import { TunnelProps } from './render/TunnelProps';
+import { TunnelRails } from './terrain/TunnelRails';
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
@@ -516,6 +518,11 @@ if (gondola) scene.add(gondola.group);
   if (gondola) lifts.push(gondola);
   if (lifts.length > 0) features.setExtraRails(new LiftRails(features.extraRailProvider, lifts));
 }
+// The tunnels: grind rails down their routes, beacons at the mouths, coloured lamps inside.
+const tunnelRails = new TunnelRails(features.extraRailProvider, features.tunnels, spline);
+features.setExtraRails(tunnelRails);
+const tunnelProps = new TunnelProps(features.tunnels, tunnelRails, terrain, spline, quality.name === 'desktop');
+scene.add(tunnelProps.group);
 if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: gondola, __vehicles: vehicles });
 // Northern lights after dark (?aurora=0 off).
 const aurora = params.get('aurora') === '0' ? null : new Aurora(SUN_DIR);
@@ -629,6 +636,7 @@ function placeRider(atS: number, atL: number, speed: number): void {
   farView?.setOrigin(origin);
   railView.setOrigin(origin);
   kickerView.setOrigin(origin);
+  tunnelProps.setOrigin(origin);
   comfort.reset(yawOf(Math.sin(h), -Math.cos(h)));
   trailToe.break();
   trailHeel.break();
@@ -961,6 +969,7 @@ function renderFrame(alpha: number): void {
     farView?.setOrigin(origin);
     railView.setOrigin(origin);
     kickerView.setOrigin(origin);
+    tunnelProps.setOrigin(origin);
   }
   ghosts.update(dt, underWay ? rideDt : 0, riderS, origin, room.count === 0 && (underWay || (flow.state === 'hold' && !runOver)), underWay);
   resort.stream(features, spline, terrain, riderS, riderL, origin);
@@ -970,6 +979,7 @@ function renderFrame(alpha: number): void {
   farView?.update(riderS, riderL);
   railView.update(riderS, riderL);
   kickerView.update(riderS, riderL);
+  tunnelProps.update(riderS, riderL);
   carSave.frame(dt, riderS, riderL, origin, xr.active);
 
   renderPos.lerpVectors(prevPos, s.position, alpha).sub(origin);
