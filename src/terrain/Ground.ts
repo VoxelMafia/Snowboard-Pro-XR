@@ -11,6 +11,11 @@ export interface GroundSample {
   depth?: number;
   /** The caller only reads the height: normal, surface and depth may be left as they were (far cheaper). */
   heightOnly?: boolean;
+  /**
+   * Height of whoever asks (the rider), if it matters: under a tunnel's spur the ground is the
+   * tube's floor for a rider inside it, the spur's top for one riding over it. Left out: the top.
+   */
+  probeY?: number;
 }
 
 export interface Ground {

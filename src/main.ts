@@ -134,7 +134,9 @@ const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<type
 const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); yield* carSave.decorateSteps(c, g); };
 const terrain = new ChunkGenerator(spline, { seed, decorate, decorateSteps, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l),
   depthAt: (s, l) => features.snowDepth(s, l),
+  floorUnder: (s, l, y, h) => features.tunnels.floorUnder(s, l, y, h, terrainHeight),
 });
+function terrainHeight(s: number, l: number): number { return terrain.heightLocal(s, l); }
 /** The real run and every restart begin on the summit, where the mountain is easiest; it gets wilder with distance.
  * (?start= / ?lat= begin elsewhere for testing. The wild terrain far down belongs to the dream run that opens a visit.) */
 const startS = Number(params.get('start') ?? SPAWN_S);
@@ -557,6 +559,29 @@ function markStep(): void {
 const controlToe = new THREE.Vector3();
 const gazeFrame: GazeFrame = { gazeYaw: 0, travelYaw: 0, boardYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 0 };
 const gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
+// Tunnels (src/terrain/Tunnels): their walls and vault push the rider back into the tube (never a
+// crash), and inside it gets dark, so the neon board and the headlamp come on by themselves.
+const tunLoc = new Float64Array(2), tunOut = new Float64Array(3);
+let tunnelDark = 0;
+/** Under a spur (in its tube): the chase camera stays down in the tube with the rider, not up on the spur. */
+let riderInTunnel = false;
+const tunnelCamGround = (x: number, z: number): number => Math.min(groundAt(x, z), physics.state.position.y - origin.y + 0.3);
+function tunnelWalls(): void {
+  const st = physics.state;
+  spline.project(st.position.x, st.position.z, riderS, tunLoc);
+  const ts = tunLoc[0]!, tl = tunLoc[1]!, h = terrain.heightLocal(ts, tl);
+  riderInTunnel = st.position.y < h - 1;
+  if (st.position.y > h - 0.25) return;
+  const hd = spline.heading(ts), dx = Math.sin(hd), dz = -Math.cos(hd), rx = Math.cos(hd), rz = Math.sin(hd);
+  for (let up = 0.5; up < 2; up += 1) {
+    const d = features.tunnels.wallPush(ts, tl, st.position.y + up, h, terrainHeight, tunOut);
+    if (d <= 0) continue;
+    const nx = tunOut[0]! * dx + tunOut[1]! * rx, ny = tunOut[2]!, nz = tunOut[0]! * dz + tunOut[1]! * rz;
+    st.position.x += nx * d; st.position.y += Math.min(0, ny * d); st.position.z += nz * d;
+    const vn = st.velocity.x * nx + st.velocity.y * ny + st.velocity.z * nz;
+    if (vn < 0) { st.velocity.x -= nx * vn; st.velocity.y -= ny * vn; st.velocity.z -= nz * vn; }
+  }
+}
 
 // End of run: a calm card that fades in once the rider has slid to a stop.
 const banner = document.createElement('div');
@@ -836,6 +861,7 @@ const loop = new GameLoop({
       if (autoPop.cleanAir) autoPop.apply(dt, physics.state, terrain, input);
     }
     physics.step(input, dt);
+    tunnelWalls();
     touchFriends(dt);
     if (!physics.state.holding) desktop.setDropIn(false);
     telemetry.step();
@@ -1140,7 +1166,7 @@ function renderFrame(alpha: number): void {
   }
   if (third && !xr.active) {
     chase.flat = xr.active; // a headset keeps its horizon level and its height steady
-    chase.update(dt, camera, renderPos, travel, physics.pace, groundAt, !s.grounded && !s.rail,
+    chase.update(dt, camera, renderPos, travel, physics.pace, riderInTunnel ? tunnelCamGround : groundAt, !s.grounded && !s.rail,
       physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0, rockAt,
       // In the start hold the rider faces down the hill over the toe edge: the camera waits behind their back.
       s.holding && !foot.active ? physics.toeDirection(controlToe) : undefined,
@@ -1230,7 +1256,13 @@ function renderFrame(alpha: number): void {
   if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);
   grindFx.update(dt);
   vehicles?.setNight(day ? day.night : 0);
-  setBoardGlow(day ? day.night : 0);
+  {
+    // How dark it is round the rider: deep in a tunnel, as dark as night (eased, so no flicker).
+    tunnelDark += (features.tunnels.darkAt(riderS, riderL, s.position.y + 1, terrain.heightLocal(riderS, riderL)) - tunnelDark) * Math.min(1, dt * 4);
+    camGround.probeY = glowGround.probeY = gs.probeY = s.position.y + 1.5;
+  }
+  const dark = Math.max(day ? day.night : 0, tunnelDark);
+  setBoardGlow(dark);
   if (groundGlow.visible) {
     rig.board.getWorldPosition(glowAt);
     glowNose.set(0, 0, -1).transformDirection(rig.board.matrixWorld);
@@ -1239,7 +1271,7 @@ function renderFrame(alpha: number): void {
   }
   if (view === 'third') riderModel.getEyePose(lampAt, lampQ);
   else { const eye = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera; eye.getWorldPosition(lampAt); eye.getWorldQuaternion(lampQ); }
-  headlamp.update(lampAt, lampQ, view === 'third' ? 1 : -1, day ? day.night : 0);
+  headlamp.update(lampAt, lampQ, view === 'third' ? 1 : -1, dark);
   vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001,
     !s.grounded && !s.crashed && !s.rail, Math.hypot(s.velocity.x, s.velocity.z));
   chairLift?.frame(dt, riderS, riderL, origin);
@@ -1277,8 +1309,9 @@ function renderFrame(alpha: number): void {
     if (tr && tr.dumped > 0) { evTreeDump.strength = tr.dumped; bus.emit('treeDump', evTreeDump); avyBuzz(0.15 + 0.3 * tr.dumped, 0.08); }
   }
   // Cut the board's track: wider when skidding sideways, nothing while airborne.
-  // (Walking: the walker is no board, and cuts no trench.)
-  if (s.grounded && !runOver && !foot.active) {
+  // (Walking: the walker is no board, and cuts no trench. A tunnel's floor is packed ice, and the
+  // track map is flat: a cut in the tube would show on the spur's top as well.)
+  if (s.grounded && !runOver && !foot.active && !riderInTunnel) {
     const speed = s.velocity.length();
     side.crossVectors(s.forward, gs.normal).normalize();
     const slip = speed > 0.5 ? Math.abs(s.velocity.dot(side)) / speed : 0;
@@ -1296,6 +1329,8 @@ function renderFrame(alpha: number): void {
   }
   if (powderPatch) {
     camera.getWorldPosition(eyePos);
+    // (the patch re-lays the plain grid near the rider: near a tunnel it would close its mouths)
+    powderPatch.hidden = features.tunnels.overTube(riderS, riderL, 14);
     powderPatch.update(riderS, riderL, renderPos.x, renderPos.z, origin, eyePos);
   }
   trailToe.update(now / 1000);

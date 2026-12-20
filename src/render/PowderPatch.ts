@@ -32,6 +32,8 @@ export class PowderPatch {
   private readonly table: THREE.DataTexture;
   private readonly src: Float32Array[] = [];
   private builtI = NaN;
+  /** Hidden by the game (near a tunnel, whose mouths the plain grid would close). */
+  hidden = false;
   private builtJ = NaN;
   private readonly builtOrigin = new THREE.Vector3(NaN, 0, 0);
   /** Distance from the rider the patch is guaranteed to reach, metres. */
@@ -97,7 +99,7 @@ export class PowderPatch {
     // A camera well outside the patch could see it through a ridge in front (the stencil mark has
     // no depth), so a far drone or crash camera falls back to the shaded, flat track.
     const far = Math.hypot(eye.x - x, eye.z - z) > this.reach;
-    const on = !Number.isNaN(this.builtI) && !far;
+    const on = !Number.isNaN(this.builtI) && !far && !this.hidden;
     this.mesh.visible = on;
     this.trail.uniforms.uTrailPatch.value.set(x, z, on ? this.reach - 2.5 : 0, on ? this.reach - 0.5 : 0);
   }

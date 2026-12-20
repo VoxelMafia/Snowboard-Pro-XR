@@ -6,6 +6,7 @@ import { designKickers, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND,
 import { baseOffsetOf, type ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
+import { Tunnels } from './Tunnels';
 import { designWild, TRAIL_CLEAR, TRAIL_LINING, TRAIL_LINING_P, trailAt, type Trail } from './WildLines';
 
 export type ParkKind = 'roller' | 'whoops' | 'bank' | 'sideHit' | 'tabletop' | 'stepDown' | 'box' | 'rail'
@@ -260,6 +261,10 @@ export class FeaturePlacer implements RailProvider {
      */
     readonly resortMode = false,
   ) {}
+
+  private tunnelField: Tunnels | null = null;
+  /** The tunnels through the mountain (laid into every chunk's heights by the decorate pass). */
+  get tunnels(): Tunnels { return (this.tunnelField ??= new Tunnels(this, this.seed)); }
 
   /** Ground that must stay clear (the pass roads): no features, trees or rocks are placed on it. */
   private keepOut: ((s: number, l: number, margin: number) => boolean) | null = null;
@@ -1907,7 +1912,8 @@ export class FeaturePlacer implements RailProvider {
           chunk.heights[k] = chunk.heights[k]! + (down + h - chunk.heights[k]!) * this.shelfBlend;
         }
       }
-    }
+    }    // Tunnel spurs last: a line rides through them on its own snow.
+    this.tunnels.decorate(chunk, gen);
   }
 
   /**
@@ -2139,6 +2145,8 @@ export class FeaturePlacer implements RailProvider {
         }
       }
     }
+    // Nothing lies over a tunnel or in front of its mouths (it would hang in the air over the opening).
+    if (list.length) list = list.filter((r) => !this.tunnels.overTube(r.s, r.l, r.r));
     // Never more than a renderer can draw: thin an over-full row evenly rather than cut its end off.
     // (Granite stays as sparse as it always was; only an icefall fills a row.)
     const cap = list.some((r) => r.ice) ? ROCKS_PER_ROW : GRANITE_PER_ROW;
@@ -2256,6 +2264,10 @@ export class FeaturePlacer implements RailProvider {
         }
       }
     }
+    // No trunk over a tunnel or in front of its mouths.
+    let kept = 0;
+    for (const tr of list) if (!this.tunnels.overTube(tr.s, tr.l, tr.r)) list[kept++] = tr;
+    list.length = kept;
     // (More than the widest far ring shows at once, about 90: a smaller cache is planted over and over.)
     if (this.treeCache.size > 256) this.treeCache.delete(this.treeCache.keys().next().value!);
     this.treeCache.set(key, list);

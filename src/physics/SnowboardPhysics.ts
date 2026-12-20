@@ -769,6 +769,8 @@ export class SnowboardPhysics {
     const s = this.state;
     const c = this.cfg;
     s.time += dt;
+    // The ground is read at the rider's height: in a tunnel it is the tube's floor, not the spur's top.
+    this.gs.probeY = this.gsAhead.probeY = s.position.y + 1;
     if (this.jolt > 0) this.jolt = Math.max(0, this.jolt - dt);
     if (this.stumbleCooldown > 0) this.stumbleCooldown -= dt;
     if (this.leftRailTime > 0) this.leftRailTime -= dt;

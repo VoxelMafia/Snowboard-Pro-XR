@@ -20,6 +20,11 @@ export interface ChunkOptions {
   surfaceAt?: (s: number, l: number) => SurfaceType;
   /** Per-point loose snow depth in metres (deep powder). */
   depthAt?: (s: number, l: number) => number;
+  /**
+   * Ground under a height (tunnels): the floor below y at (s, l) if it is not the plain surface h
+   * there, else NaN. Read when a sample carries probeY.
+   */
+  floorUnder?: (s: number, l: number, y: number, h: number) => number;
   /** Is this point the take-off of a built jump? */
   lipAt?: (s: number, l: number) => boolean;
 }
@@ -78,11 +83,13 @@ export class ChunkGenerator implements Ground {
     this.surfaceAt = opts.surfaceAt;
     this.depthAt = opts.depthAt;
     this.lipAt = opts.lipAt;
+    this.floorUnder = opts.floorUnder;
   }
 
   private readonly surfaceAt: ((s: number, l: number) => SurfaceType) | undefined;
   private readonly depthAt: ((s: number, l: number) => number) | undefined;
   private readonly lipAt: ((s: number, l: number) => boolean) | undefined;
+  private readonly floorUnder: ((s: number, l: number, y: number, h: number) => number) | undefined;
 
   private readonly decorate: ((chunk: TerrainChunk, gen: ChunkGenerator) => void) | undefined;
   private readonly decorateSteps: ((chunk: TerrainChunk, gen: ChunkGenerator) => Iterable<void>) | undefined;
@@ -249,6 +256,17 @@ export class ChunkGenerator implements Ground {
     const l = loc[1]!;
     this.hintS = Math.max(0, s);
     out.height = this.heightLocal(s, l);
+    if (this.floorUnder && out.probeY !== undefined) {
+      const f = this.floorUnder(s, l, out.probeY, out.height);
+      if (f === f) {
+        out.height = f;
+        if (out.heightOnly) return out;
+        this.caveNormal(s, l, out.probeY, out.normal);
+        out.surface = this.surfaceAt ? this.surfaceAt(s, l) : this.getChunk(Math.floor(Math.max(0, s) / this.chunkLength)).surface;
+        out.depth = 0;
+        return out;
+      }
+    }
     if (out.heightOnly) return out;
     this.normalLocal(s, l, out.normal);
     out.surface = this.surfaceAt ? this.surfaceAt(s, l) : this.getChunk(Math.floor(Math.max(0, s) / this.chunkLength)).surface;
@@ -260,6 +278,22 @@ export class ChunkGenerator implements Ground {
     if (!this.lipAt) return false;
     const loc = this.spline.project(x, z, this.hintS, this.local);
     return this.lipAt(loc[0]!, loc[1]!);
+  }
+
+  /** Ground under y (the tunnel floor where there is one, else the surface). */
+  private under(s: number, l: number, y: number): number {
+    const h = this.heightLocal(s, l), f = this.floorUnder!(s, l, y, h);
+    return f === f ? f : h;
+  }
+
+  /** normalLocal for the ground under y. */
+  private caveNormal(s: number, l: number, y: number, out: Vector3): Vector3 {
+    const e = 0.25, sp = this.spline;
+    const dhdx = (this.under(s + e, l, y) - this.under(s - e, l, y)) / (2 * e * Math.cos(sp.pitch(s)));
+    const dhdl = (this.under(s, l + e, y) - this.under(s, l - e, y)) / (2 * e);
+    const hd = sp.heading(s);
+    const tx = Math.sin(hd), tz = -Math.cos(hd), rx = Math.cos(hd), rz = Math.sin(hd);
+    return out.set(dhdl * tz - rz * dhdx, rz * tx - rx * tz, rx * dhdx - dhdl * tx).normalize();
   }
 
   /** World-space unit normal from local finite differences. */
