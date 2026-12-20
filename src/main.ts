@@ -35,8 +35,8 @@ import { markSummit } from './render/SummitMarks';
 import { BestTrack } from './render/BestTrack';
 import { GHOSTS, GhostRiders } from './render/GhostRiders';
 import { GRAB_KINDS } from './render/CrewModel';
-import { BestRun, forgetOldRuns } from './progress/BestRun';
-import { forgetOldTracks } from './living/TrackMemory';
+import { BestRun, forgetAllRuns, forgetOldRuns } from './progress/BestRun';
+import { forgetAllTracks, forgetOldTracks } from './living/TrackMemory';
 import { arrival, besideFriend, bump, standBeside, startSpot, type CrewWorld } from './net/Crew';
 import { Doing, still } from './net/Motion';
 import { PeerNetwork } from './net/PeerNetwork';
@@ -424,6 +424,15 @@ const pickTime = (): void => {
 };
 addEventListener('keydown', (e) => { if (e.code === 'KeyT' && !e.repeat) pickTime(); });
 menu.onTime = pickTime;
+// Settings > Reset ghosts: every kept run and remembered track goes; scores and progress stay.
+menu.onResetGhosts = () => {
+  try { forgetAllRuns(localStorage); forgetAllTracks(localStorage); } catch { /* no storage: nothing kept */ }
+  bestRun.forget();
+  if (living?.memory) living.memory.lines = [];
+  ghosts.show([], runStart.s, runStart.l);
+  bestTrack.show(null);
+  trailMap.clear();
+};
 
 const crosshair = new Crosshair();
 const lookDir = new THREE.Vector3(), lookPos = new THREE.Vector3();

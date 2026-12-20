@@ -38,6 +38,8 @@ export class GameMenu {
   onPlay: (() => void) | null = null;
   /** The time-of-day button: step to the next hour (main picks only at the start, and only the host in a room). */
   onTime: (() => void) | null = null;
+  /** Settings > Reset ghosts, pressed twice: forget every kept run and old track. */
+  onResetGhosts: (() => void) | null = null;
   private readonly time = el('button');
   private timeShown = '';
   private screen: Screen = 'main';
@@ -63,6 +65,24 @@ export class GameMenu {
   /** Pad buttons down last frame: each press counts once, and one held while the menu opens not at all. */
   private readonly was = { up: true, down: true, left: true, right: true, a: true, b: true };
 
+  /** A button that asks once more before the ghosts go: the first press arms it for a few seconds. */
+  private resetGhosts(button: (text: string, onclick: () => void, className?: string) => HTMLButtonElement): HTMLButtonElement {
+    let armed = 0;
+    const b = button('Reset ghosts', () => {
+      if (performance.now() < armed) {
+        armed = 0;
+        this.onResetGhosts?.();
+        b.textContent = 'Ghosts reset';
+        setTimeout(() => { b.textContent = 'Reset ghosts'; }, 2500);
+        return;
+      }
+      armed = performance.now() + 4000;
+      b.textContent = 'Press again to forget all ghosts';
+      setTimeout(() => { if (performance.now() >= armed) b.textContent = 'Reset ghosts'; }, 4100);
+    });
+    return b;
+  }
+
   constructor(private readonly room: Room, private readonly settings: Settings, store: FlagStore, vr: HTMLElement, private readonly scores: Competition | null = null) {
     const button = (textContent: string, onclick: () => void, className = ''): HTMLButtonElement => el('button', { textContent, onclick, className });
     const back = (): HTMLButtonElement => button('Back', () => this.show());
@@ -85,7 +105,7 @@ export class GameMenu {
     this.screens = {
       main: el('section', {}, button('Play', () => this.play(), 'main'), this.friends, button('Scores', () => this.show('scores')), this.radio, this.time, button('Settings', () => this.show('settings')), discord, vr),
       friends: el('section', {}, el('h2', { textContent: 'Ride with friends' }), el('label', { className: 'field' }, 'Your name', this.name), this.outside, this.inside, this.note, back()),
-      settings: el('section', {}, el('h2', { textContent: 'Settings' }), ...this.choices(), back()),
+      settings: el('section', {}, el('h2', { textContent: 'Settings' }), ...this.choices(), this.resetGhosts(button), back()),
       scores: el('section', {}, el('h2', { textContent: 'Scores' }), this.scoreNote,
         el('table', { className: 'scores' }, el('thead', {}, el('tr', {}, el('th', { textContent: '#' }), el('th', { textContent: 'Rider' }), el('th', { className: 'n', textContent: 'Points' }), el('th', { textContent: 'Best trick' }), el('th', { className: 'n', textContent: 'Best combo' }))), this.scoreRows),
         back()),

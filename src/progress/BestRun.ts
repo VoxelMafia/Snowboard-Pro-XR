@@ -28,6 +28,8 @@ export function forgetOlder(storage: Pick<Storage, 'length' | 'key' | 'removeIte
   }
   return gone;
 }
+/** Forget every kept run, this mountain's too (Settings > Reset ghosts). */
+export const forgetAllRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.', '\u0000');
 /** Drop the runs kept on an older mountain. */
 export const forgetOldRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.', KEY);
 
@@ -108,6 +110,12 @@ export class BestRun {
     this.mine = null;
     this.top = decode(this.store.get(this.key));
     return this.top.slice();
+  }
+
+  /** Forget the kept runs of this start (their storage is cleared by the caller): the run being ridden starts the list again. */
+  forget(): void {
+    this.top = [];
+    this.mine = null;
   }
 
   /** Where the rider is now. Call every frame of the run. */
