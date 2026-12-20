@@ -45,7 +45,8 @@ describe('the wild layer: a Natural Selection face everywhere', () => {
       expect(e.jumps, z).toBeGreaterThan(0);
       all += e.hits; n += e.n;
     }
-    expect(all / n).toBeGreaterThan(6);
+    // (5.5: the burn stumps are gone since 2026-12-20, everything else is as laid out before)
+    expect(all / n).toBeGreaterThan(5.5);
     // Rails in the timber and on the open slopes; a trail in most tree sections.
     for (const z of ['japan', 'glades', 'pillows', 'cliffs', 'bowl', 'ridge']) expect(per.get(z)!.rails, z).toBeGreaterThan(0);
     for (const z of ['japan', 'glades', 'pillows', 'cliffs']) expect(per.get(z)!.trails / per.get(z)!.n, z).toBeGreaterThan(0.5);

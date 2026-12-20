@@ -1049,6 +1049,9 @@ export class FeaturePlacer implements RailProvider {
       // A deadfall line with a trunk missing is no line: the rest of it goes too.
       if (list.length !== all.length) list = list.filter((f) => !f.line || all.every((g) => g.line !== f.line || list!.includes(g)));
     }
+    // No snow-capped burn stumps (Darius, 2026-12-20: they read as mushrooms, little props lying
+    // about the face). Taken out after the layout, so nothing else in the section moves.
+    if (list.some((f) => f.stump)) list = list.filter((f) => !f.stump);
     this.store(key, list);
     return list;
   }
