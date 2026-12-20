@@ -132,8 +132,10 @@ const spline = new SlopeSpline({ seed });
 const features = new FeaturePlacer(seed);
 // Pass roads with road gaps, the wandering car that saves the run, and heli-drop peaks (src/progress).
 const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S, SPAWN_L);
-const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); };
-const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); yield* carSave.decorateSteps(c, g); };
+// Ice caves run through banks of glacier the terrain raises round them (src/terrain/IceCaves).
+const iceCaves = new IceCaves(features, seed, { heightLocal: (s, l) => terrain.heightLocal(s, l) }, spline);
+const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); iceCaves.decorate(c, g); };
+const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); yield* carSave.decorateSteps(c, g); iceCaves.decorate(c, g); };
 const terrain = new ChunkGenerator(spline, { seed, decorate, decorateSteps, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l),
   depthAt: (s, l) => features.snowDepth(s, l),
 });
@@ -269,8 +271,8 @@ let plane = 0;
 /** How far the drawn board is raised from its buried physics position to the snow surface, and how deep it is then drawn (eased), m. */
 let lifted = 0, drawnDepth = 0;
 const eyePos = new THREE.Vector3();
-const { terrainView, powderPatch, farTerrain, farView, mountains, railView, kickerView, iceCaves, caveView } = buildMountainViews({
-  scene, renderer, camera, params, seed, quality, safeLevel, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
+const { terrainView, powderPatch, farTerrain, farView, mountains, railView, kickerView, caveView } = buildMountainViews({
+  scene, renderer, camera, params, seed, quality, safeLevel, spline, features, terrain, trailMap, carSave, decorate, decorateSteps, iceCaves,
 });
 const rig = new FirstPersonRig(camera);
 // The first-person view turns with spins and flips (menu: View in spins and flips; ?trickcam=full|spins|off wins).

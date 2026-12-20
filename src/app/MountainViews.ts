@@ -20,11 +20,12 @@ export interface MountainViewDeps {
   spline: SlopeSpline; features: FeaturePlacer; terrain: ChunkGenerator; trailMap: TrailMap; carSave: CarSave;
   decorate: NonNullable<ConstructorParameters<typeof ChunkGenerator>[1]['decorate']>;
   decorateSteps: NonNullable<ConstructorParameters<typeof ChunkGenerator>[1]['decorateSteps']>;
+  iceCaves: IceCaves;
 }
 
 /** The ground the rider sees: near and far terrain rings, the mountain threads, rails, kickers and ice caves. */
 export function buildMountainViews(deps: MountainViewDeps) {
-  const { scene, renderer, camera, params, seed, quality, safeLevel, spline, features, terrain, trailMap, carSave, decorate, decorateSteps } = deps;
+  const { scene, renderer, camera, params, seed, quality, safeLevel, spline, features, terrain, trailMap, carSave, decorate, decorateSteps, iceCaves } = deps;
   const terrainView = new TerrainRenderer(terrain, features, {
     seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees,
     tileSplit: quality.nearTileSplit, rowsPerTile: quality.nearRowsPerTile,
@@ -74,11 +75,10 @@ export function buildMountainViews(deps: MountainViewDeps) {
   const kickerView = new KickerRenderer(features, terrain, quality.nearCell, terrainView.covered,
     (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength, quality.name === 'desktop' ? 800 : 400, quality.name === 'desktop' ? 24 : 12);
   scene.add(kickerView.group);
-  // Ice caves on the glacier lines and windows over some jumps: shells over the snow that push, never kill.
-  const iceCaves = new IceCaves(features, terrain, spline, seed);
+  // The caves' vaults and snow lids: they push, never kill.
   const caveView = new IceCaveRenderer(iceCaves, features, terrain, spline, quality.name === 'desktop');
   scene.add(caveView.group);
   // Sections (kickers, monster, wild layer) are laid out on the mountain thread before they come into view.
   mountains[0]?.design(features, (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength + 300, quality.name === 'desktop' ? 800 : 400);
-  return { terrainView, powderPatch, farTerrain, farView, mountains, railView, kickerView, iceCaves, caveView };
+  return { terrainView, powderPatch, farTerrain, farView, mountains, railView, kickerView, caveView };
 }
