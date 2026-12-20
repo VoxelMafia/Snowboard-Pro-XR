@@ -519,6 +519,9 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       cable(14, bc + (rnd(80) - 0.5) * 8);
       // Avalanche fences across the open slopes either side of it, three staggered rows a side.
       for (const sd of [-1, 1]) for (let r = 0; r < 3; r++) avyFence(30 + r * 52, bc + sd * (34 + (r % 2) * 8), -sd, r + (sd > 0 ? 3 : 0));
+      // Below the fences a wind-scoured slot opens either side of the cable: a transfer over a hole
+      // between the middle and the rim lines, staggered so the two never line up.
+      for (const sd of [-1, 1]) crevasse(sd < 0 ? 160 : 172, bc + sd * 48, 2.2 * big, 3.5, 24);
       // A crazy tube lane down each side between the fences and the rim hits: high enough in
       // places to cruise under.
       for (const sd of [-1, 1]) tubeLane(sd < 0 ? 'tubeOrange' : 'tubePurple', 8 + rnd(81 + sd) * 6, bc + sd * 60,
