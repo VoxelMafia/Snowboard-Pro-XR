@@ -1,5 +1,5 @@
-import { KICKER_WALL, wallFall, wedgeHalf } from './BackcountryKickers';
-import type { Feature, FeaturePlacer } from './FeaturePlacer';
+import { wedgeHalf } from './BackcountryKickers';
+import type { FeaturePlacer } from './FeaturePlacer';
 import type { TunnelBuffers, TunnelPatch, TunnelTile } from './TunnelMesher';
 
 /**
@@ -16,12 +16,15 @@ import type { TunnelBuffers, TunnelPatch, TunnelTile } from './TunnelMesher';
 
 /** Spacing the fine grid aims for, metres (fine enough for a wall falling over KICKER_WALL). */
 const FINE = 0.3;
+/** Kickers laid finer in one tile at most (each its own box). */
+export const MAX_BOXES = 4;
 const W = new Float64Array(2);
 const W2 = new Float64Array(2);
 
 export class KickerPatcher {
   /** Fine node -> vertex index, reused. */
   private node = new Int32Array(0);
+  private readonly boxes = new Float64Array(MAX_BOXES * 4);
 
   constructor(
     private readonly features: FeaturePlacer,
@@ -29,21 +32,38 @@ export class KickerPatcher {
     private readonly toWorldXZ: (s: number, l: number, out: Float64Array) => void,
   ) {}
 
-  /** The kicker whose wedge reaches furthest into the tile (one patch per tile), or null. */
-  private pick(s0: number, s1: number, l0: number, l1: number): Feature | null {
-    const fp = this.features;
-    let best: Feature | null = null, over = 0;
+  /** Grid-quad boxes (qi0, qi1, qj0, qj1) round every kicker's wedge in the tile, overlapping ones merged. */
+  private collect(t: TunnelTile, avoid: TunnelPatch | null): number {
+    const { cell, s0, l0, ns, nl } = t, fp = this.features;
+    const s1 = s0 + (ns - 1) * cell, l1 = l0 + (nl - 1) * cell, B = this.boxes;
+    let nb = 0;
     for (let k = Math.floor(s0 / fp.sectionLength) - 1; k <= Math.floor(s1 / fp.sectionLength); k++) {
       for (let b = fp.bandOf(l0) - 1; b <= fp.bandOf(l1) + 1; b++) {
         for (const f of fp.kickers(k, b)) {
-          if (f.runIn === undefined) continue;
-          const hw = wedgeHalf(f) + 1, a = f.s + f.runIn - 1, z = f.s + f.inRun + 2;
-          const o = Math.max(0, Math.min(s1, z) - Math.max(s0, a)) * Math.max(0, Math.min(l1, f.lateral + hw) - Math.max(l0, f.lateral - hw));
-          if (o > over) { over = o; best = f; }
+          if (f.runIn === undefined || nb >= (avoid ? MAX_BOXES - 1 : MAX_BOXES)) continue;
+          const hw = wedgeHalf(f), lip = f.s + f.inRun;
+          // The grid quads round the wedge (ramp, walls, lip face) with a cell of plain ground round them.
+          const qi0 = Math.max(0, Math.floor((f.s + f.runIn - cell - s0) / cell)), qi1 = Math.min(ns - 2, Math.floor((lip + 0.8 + cell - s0) / cell));
+          const qj0 = Math.max(0, Math.floor((f.lateral - hw - cell - l0) / cell)), qj1 = Math.min(nl - 2, Math.floor((f.lateral + hw + cell - l0) / cell));
+          if (qi0 > qi1 || qj0 > qj1) continue;
+          // (where a tunnel's patch re-lays the quads already, the kicker keeps to the tunnel's surface)
+          if (avoid && qi0 <= avoid.qi1 && avoid.qi0 <= qi1 && qj0 <= avoid.qj1 && avoid.qj0 <= qj1) continue;
+          B[nb * 4] = qi0; B[nb * 4 + 1] = qi1; B[nb * 4 + 2] = qj0; B[nb * 4 + 3] = qj1; nb++;
         }
       }
     }
-    return best;
+    // (two boxes sharing quads become one: each quad is re-laid by one patch only)
+    for (let merged = true; merged;) {
+      merged = false;
+      for (let a = 0; a < nb && !merged; a++) for (let c = a + 1; c < nb && !merged; c++) {
+        if (B[a * 4]! > B[c * 4 + 1]! || B[c * 4]! > B[a * 4 + 1]! || B[a * 4 + 2]! > B[c * 4 + 3]! || B[c * 4 + 2]! > B[a * 4 + 3]!) continue;
+        B[a * 4] = Math.min(B[a * 4]!, B[c * 4]!); B[a * 4 + 1] = Math.max(B[a * 4 + 1]!, B[c * 4 + 1]!);
+        B[a * 4 + 2] = Math.min(B[a * 4 + 2]!, B[c * 4 + 2]!); B[a * 4 + 3] = Math.max(B[a * 4 + 3]!, B[c * 4 + 3]!);
+        nb--; for (let z = 0; z < 4; z++) B[c * 4 + z] = B[nb * 4 + z]!;
+        merged = true;
+      }
+    }
+    return nb;
   }
 
   /**
@@ -51,28 +71,39 @@ export class KickerPatcher {
    * into `idx`; null when no kicker's wedge is in the tile or it would not fit (the tile then keeps
    * its plain grid, which still carries the wedge, coarser).
    */
-  mesh(t: TunnelTile, out: TunnelBuffers, idx: Float32Array): TunnelPatch | null {
+  mesh(t: TunnelTile, out: TunnelBuffers, idx: Float32Array, avoid: TunnelPatch | null = null): TunnelPatch | null {
+    const nb = this.collect(t, avoid);
+    if (nb === 0) return null;
+    // Every kicker gets its share of the spare vertices and indices; one that would not fit keeps the
+    // plain grid (a box then reported as empty, -1).
+    let verts = 0, tris = 0;
+    const B = this.boxes, more: number[] = [];
+    let first = -1;
+    for (let k = 0; k < nb; k++) {
+      const left = nb - k, got = this.layBox(t, out, idx, B[k * 4]!, B[k * 4 + 1]!, B[k * 4 + 2]!, B[k * 4 + 3]!, verts, tris,
+        Math.floor((t.cap - verts) / left), Math.floor((idx.length / 3 - tris) / left));
+      if (!got) continue;
+      verts += got[0]; tris += got[1];
+      if (first < 0) first = k; else more.push(B[k * 4]!, B[k * 4 + 1]!, B[k * 4 + 2]!, B[k * 4 + 3]!);
+    }
+    if (first < 0) return null;
+    return { verts, tris, qi0: B[first * 4]!, qi1: B[first * 4 + 1]!, qj0: B[first * 4 + 2]!, qj1: B[first * 4 + 3]!, more };
+  }
+
+  /** One box laid finer: vertices from t.base + v0, triangles from tri0. [verts, tris] or null if it would not fit. */
+  private layBox(t: TunnelTile, out: TunnelBuffers, idx: Float32Array, qi0: number, qi1: number, qj0: number, qj1: number,
+    v0: number, tri0: number, vCap: number, tCap: number): [number, number] | null {
     const { cell, s0, l0, ns, nl } = t;
-    const s1 = s0 + (ns - 1) * cell, l1 = l0 + (nl - 1) * cell;
-    const f = this.pick(s0, s1, l0, l1);
-    if (!f) return null;
-    const hw = wedgeHalf(f), lip = f.s + f.inRun;
-    // The grid quads round the wedge (ramp, walls, lip face) with a cell of plain ground round them.
-    const sLo = f.s + f.runIn! - cell, sHi = lip + 0.8 + cell, lLo = f.lateral - hw - cell, lHi = f.lateral + hw + cell;
-    const qi0 = Math.max(0, Math.floor((sLo - s0) / cell)), qi1 = Math.min(ns - 2, Math.floor((sHi - s0) / cell));
-    const qj0 = Math.max(0, Math.floor((lLo - l0) / cell)), qj1 = Math.min(nl - 2, Math.floor((lHi - l0) / cell));
-    if (qi0 > qi1 || qj0 > qj1) return null;
     const Ni = qi1 - qi0 + 1, Nj = qj1 - qj0 + 1;
     // As fine as fits: new vertices are every fine node but the grid's own.
     let n = Math.max(1, Math.round(cell / FINE));
     const need = (m: number): number => (Ni * m - 1) * (Nj * m - 1);
-    while (n > 1 && (need(n) > t.cap || (Ni * n * Nj * n + 2 * (Ni + Nj) * n) * 6 > idx.length)) n--;
+    while (n > 1 && (need(n) > vCap || Ni * n * Nj * n * 2 + 4 * (Ni + Nj) * n > tCap)) n--;
     if (n < 2) return null;
     const P = Ni * n + 1, Q = Nj * n + 1;
     if (this.node.length < P * Q) this.node = new Int32Array(P * Q);
     const node = this.node;
     let verts = 0;
-    const fall = wallFall(f);
     for (let p = 0; p < P; p++) {
       for (let q = 0; q < Q; q++) {
         const onGridRow = p % n === 0, onGridCol = q % n === 0;
@@ -80,21 +111,21 @@ export class KickerPatcher {
         if (onGridRow && onGridCol) {
           node[p * Q + q] = gi * nl + gj;
           // (a grid vertex inside the box: only the patch uses it, so it takes the fine normal and mask)
-          if (p > 0 && p < P - 1 && q > 0 && q < Q - 1) this.writeSurface(t, out, gi * nl + gj, s0 + gi * cell, l0 + gj * cell, f, hw, fall);
+          if (p > 0 && p < P - 1 && q > 0 && q < Q - 1) this.writeSurface(t, out, gi * nl + gj, s0 + gi * cell, l0 + gj * cell);
           continue;
         }
         // (the box's edge carries only the grid's own vertices: the ring inside is zipped to them)
         if (p === 0 || p === P - 1 || q === 0 || q === Q - 1) { node[p * Q + q] = -1; continue; }
-        const v = t.base + verts++;
+        const v = t.base + v0 + verts++;
         node[p * Q + q] = v;
         const s = s0 + (qi0 * n + p) * (cell / n), l = l0 + (qj0 * n + q) * (cell / n);
         // Attributes the grid smooths over its cell (tint, relief) from the grid round it.
         const i0 = Math.min(ns - 2, gi), j0 = Math.min(nl - 2, gj), ws = (p % n) / n, wl = (q % n) / n;
         bilerpVertex(out, v, i0 * nl + j0, nl, ws, wl);
-        this.writeSurface(t, out, v, s, l, f, hw, fall);
+        this.writeSurface(t, out, v, s, l);
       }
     }
-    let tris = 0;
+    let tris = tri0;
     // A triangle of nodes (p, q), wound as the grid's (a b d) whatever order it is given in.
     const tri = (p0: number, q0: number, p1: number, q1: number, p2: number, q2: number): void => {
       if ((p1 - p0) * (q2 - q0) - (q1 - q0) * (p2 - p0) > 0) { const tp = p1, tq = q1; p1 = p2; q1 = q2; p2 = tp; q2 = tq; }
@@ -124,11 +155,11 @@ export class KickerPatcher {
         }
       }
     }
-    return { verts, tris, qi0, qi1, qj0, qj1 };
+    return [verts, tris - tri0];
   }
 
   /** Position, normal and packed-snow mask of an inner fine node, from the ridden height. */
-  private writeSurface(t: TunnelTile, o: TunnelBuffers, v: number, s: number, l: number, f: Feature, hw: number, fall: number): void {
+  private writeSurface(t: TunnelTile, o: TunnelBuffers, v: number, s: number, l: number): void {
     const h = this.height(s, l);
     this.toWorldXZ(s, l, W);
     const x = W[0]!, z = W[1]!;
@@ -153,7 +184,6 @@ export class KickerPatcher {
     const g = this.features.groomed(s, l), kp = this.features.kickerPacked(s, l);
     o.piste[v] = kp > g ? 2 + kp : g;
     o.rock[v] = 0;
-    void f; void hw; void fall; void KICKER_WALL;
   }
 }
 

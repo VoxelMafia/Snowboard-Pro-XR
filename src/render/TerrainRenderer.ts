@@ -208,6 +208,8 @@ export class TerrainRenderer {
     const cragCap = (this.cragCap = this.farLodOnly ? 0 : this.cell < 1.9 ? 1512 : 960);
     // And after those, the tunnels' Surface Nets patch (TunnelMesher), welded to the grid.
     const tunnelCap = (this.tunnelCap = this.farLodOnly ? 0 : 2400); // (spare vertices for a tunnel patch: two spurs in one tile fit)
+    // And after those, the kickers' finer patches (KickerPatch: a row of kickers in one tile).
+    const kickerCap = this.farLodOnly ? 0 : this.cell < 1.9 ? 2400 : 1400;
     this.gridIndices = (this.ns - 1) * (this.nl - 1) * 6;
     const idx = new Uint32Array(this.gridIndices + cragCap);
     for (let c = 0; c < cragCap; c++) idx[this.gridIndices + c] = this.ns * this.nl + c;
@@ -223,7 +225,7 @@ export class TerrainRenderer {
     const mat = createSnowMaterial(opts.seed, opts.hole, undefined, opts.holeSink ?? 0);
     this.material = mat;
     const count = (Math.ceil((this.ahead + this.behind + 1) / this.rows) + 1) * this.cols;
-    const nv = this.ns * this.nl + cragCap + tunnelCap;
+    const nv = this.ns * this.nl + cragCap + tunnelCap + kickerCap;
     // Trees and rocks are obstacles: the buffers hold every one a full ring can carry, so none
     // is ever dropped from the draw (only the packed, live instances cost anything). A tile
     // spans `rows` terrain rows and up to two bands (three if it is wider than a band).
@@ -231,7 +233,7 @@ export class TerrainRenderer {
     const ROCK_CAP = (this.rockCap = this.farLodOnly ? 0 : ROCKS_PER_ROW * this.rows * (Math.ceil(this.tileWidth / BAND) + 1));
     this.grid = {
       seed: opts.seed, cell: this.cell, ns: this.ns, nl: this.nl, tileLength: this.tileLength, tileWidth: this.tileWidth,
-      yBias: this.yBias, treeCap: this.treeCap, treeStride: this.treeStride, rockCap: ROCK_CAP, cragCap, tunnelCap,
+      yBias: this.yBias, treeCap: this.treeCap, treeStride: this.treeStride, rockCap: ROCK_CAP, cragCap, tunnelCap, kickerCap,
     };
     const at = (this.layout = tileLayout(this.grid));
     this.attrsAt = [at.position, at.normal, at.uv, at.piste, at.rock, at.relief, at.color];
@@ -324,6 +326,13 @@ export class TerrainRenderer {
   tileMesh(index: number, li: number): THREE.Mesh | null {
     for (const slot of this.slots) if (slot.index === index && slot.li === li) return slot.mesh;
     return null;
+  }
+
+  /** True if the near ring draws the tile holding slope point (s, l) (built and shown). */
+  drawnAt(s: number, l: number): boolean {
+    const index = Math.floor(s / this.tileLength), li = Math.floor(l / this.tileWidth);
+    for (const slot of this.slots) if (slot.index === index && slot.li === li) return slot.mesh.visible;
+    return false;
   }
 
   private static key(index: number, li: number): number {
@@ -515,6 +524,14 @@ export class TerrainRenderer {
     return true;
   }
 
+  /** True if grid quad (i, j) is re-laid by one of the tile's further patch boxes (KickerPatch). */
+  private inMoreBox(d: Float32Array, i: number, j: number): boolean {
+    for (let q = TILE.moreBoxes; q < TILE.moreBoxes + 12; q += 4) {
+      if (d[q]! >= 0 && i >= d[q]! && i <= d[q + 1]! && j >= d[q + 2]! && j <= d[q + 3]!) return true;
+    }
+    return false;
+  }
+
   /**
    * The tile's triangles: the shared grid index, or (where a tunnel runs) the grid without the
    * quads its patch re-lays, then the crags, then the patch (TunnelMesher).
@@ -534,6 +551,7 @@ export class TerrainRenderer {
       const rowIn = i >= qi0 && i <= qi1;
       for (let j = 0; j < nl - 1; j++) {
         if (rowIn && j >= qj0 && j <= qj1) continue;
+        if (this.inMoreBox(d, i, j)) continue;
         const a = i * nl + j, b = a + 1, dd = a + nl, e = dd + 1;
         idx[k++] = a; idx[k++] = b; idx[k++] = dd;
         idx[k++] = b; idx[k++] = e; idx[k++] = dd;
