@@ -1,4 +1,4 @@
-import { bootsOf, setBoardGlow } from './render/BoardModel';
+import { bootsOf, setBoardGlow, makeGroundGlow, placeGroundGlow } from './render/BoardModel';
 import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
 import * as THREE from 'three';
@@ -209,6 +209,10 @@ env.topY = terrain.heightLocal(SPAWN_S, SPAWN_L) + 2; // descent is measured fro
 const day = params.get('day') === '0' ? null
   : new DayCycle({ sunDir: SUN_DIR, sun: env.sun, fill: env.fill, fog: (scene.fog as THREE.FogExp2).color, palette: PALETTE, sky: SKY_LOOK, range: env.range });
 const headlamp = new Headlamp(scene);
+const groundGlow = makeGroundGlow();
+scene.add(groundGlow);
+const glowGround: GroundSample = { heightOnly: false, height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
+const glowAt = new THREE.Vector3(), glowNose = new THREE.Vector3();
 const lampAt = new THREE.Vector3(), lampQ = new THREE.Quaternion();
 const dayHeld = params.has('time') ? Number(params.get('time')) : -1;
 // Desktop: HDR bloom + grade. XR and the Quest profile render straight to the display.
@@ -1232,6 +1236,12 @@ function renderFrame(alpha: number): void {
   grindFx.update(dt);
   vehicles?.setNight(day ? day.night : 0);
   setBoardGlow(day ? day.night : 0);
+  if (groundGlow.visible) {
+    rig.board.getWorldPosition(glowAt);
+    glowNose.set(0, 0, -1).transformDirection(rig.board.matrixWorld);
+    terrain.sample(glowAt.x + origin.x, glowAt.z + origin.z, glowGround);
+    placeGroundGlow(groundGlow, glowAt, glowNose, glowGround.height - origin.y, glowGround.normal);
+  }
   if (view === 'third') riderModel.getEyePose(lampAt, lampQ);
   else { const eye = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera; eye.getWorldPosition(lampAt); eye.getWorldQuaternion(lampQ); }
   headlamp.update(lampAt, lampQ, view === 'third' ? 1 : -1, day ? day.night : 0);
