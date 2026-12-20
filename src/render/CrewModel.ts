@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { makeBoardModel } from './BoardModel';
+import { makeBoardModel, NIGHT_GLOW, groundGlowGeometry } from './BoardModel';
 import { fabric } from './Fabric';
 import { MeshBatch } from './MeshBatch';
 import { RiderModel, type RiderPose } from './RiderModel';
@@ -46,7 +46,7 @@ export function wrapForSpin(want: Float32Array, rate: number): void {
 }
 
 /** Parts of the outfit that change colour from rider to rider. */
-const SLOTS = ['shell', 'yoke', 'trim', 'shade', 'rib', 'pants', 'helmet', 'gaiter', 'lens', 'glove', 'deck'] as const;
+const SLOTS = ['shell', 'yoke', 'trim', 'shade', 'rib', 'pants', 'helmet', 'gaiter', 'lens', 'glove', 'deck', 'edge'] as const;
 type Slot = (typeof SLOTS)[number];
 /** Painted in its own colour (skin, soles, buckles). */
 const OWN = SLOTS.length;
@@ -73,6 +73,9 @@ const LOOKS: readonly Look[] = [
   { shell: 0x8fb7cf, yoke: 0x2f5f86, trim: 0xfdfaf2, pants: [0x22303f, 0xd9cfba, 0x55463a], kit: [0xf1ede4, 0x1f2a36], gaiter: 0xc4472f, lens: 0xff6a3a, deck: 0xff5f3a }, // ice blue
 ];
 
+/** Neon colours for the crew's glowing board edges; never the player's green. */
+const NEONS = [0xff2bd6, 0x00e5ff, 0xff7a00, 0xa64dff, 0xfff200, 0xff1f4b, 0x2b6bff, 0xff5ec4];
+
 /** Everything the shader reads, shared by the drawn and the shadow material. */
 export interface CrewUniforms {
   uPoses: { value: THREE.DataTexture };
@@ -80,6 +83,8 @@ export interface CrewUniforms {
   uPoseSize: { value: THREE.Vector2 };
   uPalette: { value: THREE.Color[] };
   uDeck: { value: THREE.Texture | null };
+  /** Night glow of the board edges, shared with the main board (setBoardGlow). */
+  uGlow: { value: number };
 }
 
 export function crewUniforms(riders: number): CrewUniforms {
@@ -88,6 +93,7 @@ export function crewUniforms(riders: number): CrewUniforms {
     uPoseSize: { value: new THREE.Vector2(1, 0) },
     uPalette: { value: Array.from({ length: riders * SLOTS.length }, () => new THREE.Color(0x888888)) },
     uDeck: { value: null },
+    uGlow: NIGHT_GLOW,
   };
 }
 
@@ -111,6 +117,8 @@ export function drawOutfits(u: CrewUniforms, random: () => number = Math.random)
     set('lens', o.lens);
     set('glove', o.yoke).multiplyScalar(0.8);
     set('deck', o.deck);
+    // A neon board edge in a colour of its own (the main rider's is green).
+    set('edge', NEONS[Math.floor(random() * NEONS.length)]!);
   }
 }
 
@@ -176,10 +184,11 @@ export function crewMaterial(u: CrewUniforms): THREE.Material {
     cloth(sh, renderer);
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\n${VERTEX_PARS}\nuniform vec3 uPalette[${u.uPalette.value.length}];\nvarying vec4 vDeck;`)
+      .replace('#include <common>', `#include <common>\n${VERTEX_PARS}\nuniform vec3 uPalette[${u.uPalette.value.length}];\nvarying vec4 vDeck;\nvarying float vEdge;`)
       .replace('#include <color_vertex>', `#include <color_vertex>
         int slot = int(aSlot + 0.5), dress = gl_InstanceID * ${SLOTS.length};
         if (slot < ${OWN}) vColor.rgb *= uPalette[dress + slot];
+        vEdge = slot == ${SLOTS.indexOf('edge')} ? 1.0 : 0.0;
         // The board's top sheet: its print, with the ribbons in this rider's accent.
         vDeck = aSlot > ${OWN}.5 ? vec4(uPalette[dress + ${SLOTS.indexOf('deck')}], 1.0) : vec4(0.0);
         vDeckUv = uv;`)
@@ -190,7 +199,8 @@ export function crewMaterial(u: CrewUniforms): THREE.Material {
       .replace('#include <begin_vertex>', 'vec3 transformed = crewP;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvFade *= smoothstep(1.2, 2.8, length(mvPosition.xyz));');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uDeck;\nvarying vec4 vDeck;\nvarying vec2 vDeckUv;\nvarying float vFade;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uDeck;\nuniform float uGlow;\nvarying vec4 vDeck;\nvarying vec2 vDeckUv;\nvarying float vFade;\nvarying float vEdge;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * uGlow * 4.0 * vEdge;')
       .replace('#include <color_fragment>', `${FADE}
         #include <color_fragment>
         if (vDeck.a > 0.5) {
@@ -258,6 +268,8 @@ export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, cl
           out.setScalar(Math.min(1, out.g / Math.max(1e-4, c.g)));
         },
       });
+    } else if (mesh.userData.glowEdge) {
+      sources.push({ mesh, weld, slot: () => SLOTS.indexOf('edge'), shade: (_v, out) => { out.setScalar(1); } });
     } else if (mat.map) {
       u.uDeck.value = mat.map;
       sources.push({ mesh, weld: 0, slot: () => OWN + 1, shade: (_v, out) => { out.setScalar(1); } });
@@ -362,4 +374,27 @@ function packNormal(n: THREE.Vector3): number {
   let x = n.x / l, y = n.y / l;
   if (n.z < 0) { const a = x; x = (1 - Math.abs(y)) * (a >= 0 ? 1 : -1); y = (1 - Math.abs(a)) * (y >= 0 ? 1 : -1); }
   return Math.round((x + 1) * 2047.5) * 4096 + Math.round((y + 1) * 2047.5);
+}
+
+/**
+ * The neon pool on the snow under every crew board: one instanced, additive draw that shares the crew's
+ * instance matrices (so it goes wherever their boards go), each in that rider's edge colour, glowing
+ * with the night. Add it as a child of the crew mesh. No lights, so nothing to recompile on Quest.
+ */
+export function crewGroundGlow(u: CrewUniforms, crew: THREE.InstancedMesh): THREE.InstancedMesh {
+  const S = SLOTS.length, E = SLOTS.indexOf('edge');
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uPalette: u.uPalette, uGlow: u.uGlow },
+    vertexShader: `uniform vec3 uPalette[${u.uPalette.value.length}]; varying vec2 vUv; varying vec3 vC;
+      void main() { vUv = uv; vC = uPalette[gl_InstanceID * ${S} + ${E}]; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform float uGlow; varying vec2 vUv; varying vec3 vC;
+      void main() { vec2 d = (vUv - 0.5) * 2.0; float a = pow(max(0.0, 1.0 - length(d * vec2(1.0, 0.9))), 2.2) * uGlow; gl_FragColor = vec4(vC * a * 0.9, 1.0); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+  });
+  const pool = new THREE.InstancedMesh(groundGlowGeometry(), mat, crew.count);
+  pool.instanceMatrix = crew.instanceMatrix;
+  pool.frustumCulled = false;
+  pool.renderOrder = 1;
+  pool.onBeforeRender = () => { pool.count = u.uGlow.value > 0.01 ? crew.count : 0; };
+  return pool;
 }
