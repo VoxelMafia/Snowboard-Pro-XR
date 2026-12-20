@@ -253,7 +253,7 @@ const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : phone 
 const weather = params.get('weather') === '0' ? null
   : new Weather({ sky: SKY_LOOK, fog: scene.fog as THREE.FogExp2, sun: env.sun, fill: env.fill, snowfall }, seed, params.has('storm') ? Number(params.get('storm')) : -1);
 const spray = new SnowSpray(scene, quality.name === 'desktop' ? 5000 : 700);
-const grindFx = new GrindFx(scene, quality.name === 'desktop' ? 160 : 80);
+const grindFx = new GrindFx(scene, quality.name === 'desktop' ? 360 : 180);
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
 const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
 let pendingLand = 0;
