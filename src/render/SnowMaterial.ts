@@ -490,7 +490,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           // Sluff lies in soft heaps; the planed floor of the track is smooth.
           float clump = snowNoise(vSnowWorld.xz * 3.5) * 0.75 + snowNoise(vSnowWorld.xz * 9.0 + 3.7) * 0.25;
           float nearT = 1.0 - smoothstep(25.0, 60.0, length(cameraPosition - vSnowWorld));
-          snowRelief = snowRelief * (1.0 - min(1.0, trailCut * 3.0)) + smoothstep(0.2, 0.8, clump) * 0.09 * t0.y * nearT * (1.0 - rockAmt);
+          snowRelief = snowRelief * (1.0 - min(1.0, trailCut * 3.0)) + smoothstep(0.2, 0.8, clump) * 0.09 * t0.y * nearT * (1.0 - rockAmt) * (1.0 - vSmooth);
           diffuseColor.rgb *= 1.0 - 0.10 * t0.y * (1.0 - smoothstep(0.3, 0.6, clump)) * nearT;
         }
         #endif
@@ -504,7 +504,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           float snowMask = 1.0 - rockAmt;
 
           // 1. Loose powder grain (0..30 m): tiny, even in every direction. Wind ripples would read as crust.
-          float fadeNear = (1.0 - vPiste) * snowMask * (1.0 - smoothstep(8.0, 30.0, camD));
+          float fadeNear = (1.0 - vPiste) * (1.0 - vSmooth) * snowMask * (1.0 - smoothstep(8.0, 30.0, camD));
           vec3 gw = vec3(0.0);
           if (fadeNear > 0.005) {
             float e = 0.02;
@@ -515,7 +515,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           }
 
           // 1b. Crisscrossing ski/board carve grooves & crumbly snow clods on groomed pistes (0..52 m).
-          float fadePiste = vPiste * snowMask * (1.0 - smoothstep(14.0, 52.0, camD));
+          float fadePiste = vPiste * (1.0 - vSmooth) * snowMask * (1.0 - smoothstep(14.0, 52.0, camD));
           if (fadePiste > 0.01) {
             float ep = 0.06;
             float p0 = pisteTrackField(vSnowSL, w);
