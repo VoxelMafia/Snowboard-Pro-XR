@@ -123,9 +123,10 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   let n = 0;
   const rnd = (i: number): number => (fp.bandRand(b, k * 257 + i) >>> 8) / 16777216;
   const lat = (line: number): number => bc + FREE_LINES[line]! + (rnd(line) - 0.5) * 10;
+  // (512 ids a section: a railyard alone places some 250 tube pieces; at 64 they ran into the next section's ids)
   const mk = (kind: FeatureKind, u: number, l: number): Feature => {
     const f: Feature = {
-      kind, id: 2 ** 41 + (k * 64 + n++) * 65536 + (b + 32768), s: s0 + u, lateral: l, length: 0, width: 0, height: 0, inRun: 0, deck: 0,
+      kind, id: 2 ** 41 + (k * 512 + n++) * 65536 + (b + 32768), s: s0 + u, lateral: l, length: 0, width: 0, height: 0, inRun: 0, deck: 0,
       landing: 0, knuckleHeight: 0, count: 0, side: 1, topStart: 0, topEnd: 0, gapA: 0, gapB: 0, huge: false, natural: true,
     };
     out.push(f);
@@ -349,6 +350,11 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
   const rainbow = (n: number, h: number, rise: number): [number, number][] => Array.from({ length: n + 1 }, (_, i) => [0, h + rise * Math.sin((Math.PI * i) / n)]);
   // Down, flat, down: the flat holds its height while the snow falls away under it.
   const downFlatDown = (h: number): [number, number][] => [[0, h], [0, h - 0.2], [0, h - 0.35], [0, h - 0.2], [0, h + 0.05], [0, h + 0.3], [0, h + 0.5], [0, h + 0.35], [0, h + 0.1], [0, h - 0.15]];
+  // Up, flat on top, down: the tube climbs off the snow to some 3 m and drops back. On a mellow
+  // stretch it truly climbs; on a steep one it runs out level over the falling snow.
+  const upFlatDown = (top: number): [number, number][] => [[0, 0.5], [0, 0.5 + 0.3 * top], [0, 0.5 + 0.6 * top], [0, 0.5 + 0.85 * top], [0, 0.5 + top], [0, 0.5 + top], [0, 0.5 + top], [0, 0.3 + 0.75 * top], [0, 0.3 + 0.45 * top], [0, 0.4 + 0.15 * top]];
+  // A roller coaster high off the snow: down into a dip near the snow and back up over 3 m.
+  const coaster = (h: number): [number, number][] => [[0, h], [0, h + 0.4], [0, h + 0.5], [0, h + 0.1], [0, h - 0.7], [0, h - 1.3], [0, h - 1.5], [0, h - 1.1], [0, h - 0.3], [0, h + 0.4], [0, h + 0.7], [0, h + 0.3], [0, h - 0.4]];
   const kink = (side: number, h: number): [number, number][] => [[0, h], [0, h], [0, h], [side * 0.7, h], [side * 1.6, h], [side * 2.1, h], [side * 2.1, h]];
   /**
    * Open water to skim: a flat sheet `len` long and `width` wide, the ground levelled under it
@@ -468,6 +474,9 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       // A storm-felled line down each gully's floor: grind it between the wall rides.
       deadfall(158 + rnd(70) * 10, bc - 46, 5);
       deadfall(162 + rnd(71) * 10, bc + 46, 6);
+      // Above them, a tube lane down each gully's floor, high over it in the middle (ride it or cruise under it).
+      for (const sd of [-1, 1]) tubeLane(sd < 0 ? 'tubePurple' : 'tubeOrange', 10 + rnd(72 + sd) * 4, bc + sd * 46,
+        [upFlatDown(2.5), coaster(2.7), rainbow(6, 0.8, 1.2)], S);
       break;
     }
     case 'couloirs': {
@@ -510,6 +519,10 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       cable(14, bc + (rnd(80) - 0.5) * 8);
       // Avalanche fences across the open slopes either side of it, three staggered rows a side.
       for (const sd of [-1, 1]) for (let r = 0; r < 3; r++) avyFence(30 + r * 52, bc + sd * (34 + (r % 2) * 8), -sd, r + (sd > 0 ? 3 : 0));
+      // A crazy tube lane down each side between the fences and the rim hits: high enough in
+      // places to cruise under.
+      for (const sd of [-1, 1]) tubeLane(sd < 0 ? 'tubeOrange' : 'tubePurple', 8 + rnd(81 + sd) * 6, bc + sd * 60,
+        [sCurve(12, 1.5 * sd, 0.8), upFlatDown(2.4 + rnd(83 + sd) * 0.6), coaster(2.6), downFlatDown(1.2), rainbow(8, 0.8, 1.4)], S);
       break;
     }
     case 'ridge': {
@@ -565,6 +578,8 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       snowHip(100, lat(3), Math.min(2.2, 1.8 * big));
       wall(140, lat(3), 1, wh);
       pillows(200, lat(3), 10, 1.8, 20);
+      // A crazy tube lane between the kicker line and the booters.
+      tubeLane('tubeOrange', 8 + rnd(91) * 4, bc - 51, [sCurve(12, 1.2, 0.8), upFlatDown(2.3), coaster(2.5), kink(1, 0.9)], S);
       break;
     }
     case 'railyard': {
@@ -573,14 +588,15 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       for (let line = 0; line < 4; line++) {
         const r = (i: number): number => rnd(400 + line * 16 + i);
         const sd = r(0) < 0.5 ? -1 : 1;
+        // (every other lane rides higher off the snow all along)
+        const hi = line % 2 === 1 ? 0.7 : 0;
         const kit = [
-          sCurve(16, 2 + r(1), 0.7),
-          rainbow(8, 0.5, 0.9 + r(2) * 0.5),
-          downFlatDown(1.1),
-          kink(sd, 0.7),
-          sCurve(12, -(1.5 + r(3)), 0.8),
-          rainbow(6, 0.6, 0.7),
-          kink(-sd, 0.8),
+          sCurve(16, 2 + r(1), 0.7 + hi),
+          upFlatDown(2.2 + r(2) * 0.8),
+          downFlatDown(1.1 + hi),
+          kink(sd, 0.8 + hi),
+          coaster(2.2 + hi * 0.5),
+          rainbow(8, 0.6 + hi, 1.2 + r(3) * 0.8),
         ];
         // (a lane's own order: rotate the kit by its line)
         const order = kit.map((_, i) => kit[(i + line * 2) % kit.length]!);

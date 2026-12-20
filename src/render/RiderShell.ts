@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BodyShell } from './BodyShell';
+import { OUTFIT } from './OutfitColors';
 import type { SkinJoints } from './RiderSkin';
 
 /** How far the third-person jacket runs on below the hips: just past the seat. */
@@ -12,7 +13,7 @@ const SKIRT = 0.1;
  */
 export class RiderShell {
   readonly object = new THREE.Group();
-  readonly shell = new BodyShell(SKIRT, 0x74202a); // burgundy pants under the red jacket
+  readonly shell = new BodyShell(SKIRT, OUTFIT.pants); // colours from OutfitColors
   /** Outfit panel (0 jacket, 4 storm flap, 5 pants) and baked shade of every vertex, for the crew bake. */
   readonly panel: Uint8Array;
   readonly shade: Float32Array;

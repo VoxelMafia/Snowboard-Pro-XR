@@ -21,7 +21,7 @@ export const POINTS = {
   /** Landed in a jump's sweet spot; landed on a hidden stash. */
   sweetSpot: 1.5, stash: 2,
   /** Rails, boxes and logs: getting on, each metre slid, each quarter turn spun on, each change of slide, and lying across (anything but a 50-50). */
-  railOn: 50, railMetre: 25, railSpinQuarter: 100, railChange: 100, railAcross: 75,
+  railOn: 50, railMetre: 25, railSpinQuarter: 100, railChange: 100, railAcross: 75, railFlip: 600,
   /** A line of pieces ridden whole, first piece to the far end of the last, without touching snow; going from one line onto another without touching snow. */
   railLine: 500, railTransfer: 400,
   /** A butter: this for the press, this for each second held (up to butterMax s). Shorter than butterMin s is no butter. */

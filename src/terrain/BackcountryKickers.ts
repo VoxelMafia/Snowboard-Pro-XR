@@ -152,7 +152,7 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
     /** Gives f a wedge H high whose ramp is `per` metres long per metre of height; true if its ground is free. */
     const shape = (H: number, per: number, landing: number): boolean => {
       const track = 8 + 1.5 * H, ramp = per * H;
-      f.height = H; f.width = 8 + 1.8 * H; f.runIn = track; f.inRun = track + ramp; f.landing = landing;
+      f.height = H; f.width = 8 + 1.8 * H; f.runIn = track; f.inRun = track + ramp; f.landing = landing; lengthen(f);
       f.s = lip - track - ramp; f.length = track + ramp + 1 + landing;
       // Its ground runs from the top of the run-in to past where the fastest rider comes down, all inside the section.
       return f.s >= s0 + TOP_CLEAR && f.s + f.length <= s0 + L - END_CLEAR && free(f);
@@ -232,18 +232,35 @@ export function designLineKicker(fp: FeaturePlacer, k: number, b: number, top: n
     }
     const landing = Math.max(HEAD_LANDING, reach + 6);
     if (!lands || track + ramp + 1 + landing > room) continue;
-    f.height = H; f.width = 8 + 1.8 * H; f.runIn = track; f.inRun = track + ramp; f.landing = landing;
+    f.height = H; f.width = 8 + 1.8 * H; f.runIn = track; f.inRun = track + ramp; f.landing = landing; lengthen(f);
     f.length = track + ramp + 1 + landing;
     return f;
   }
   return null;
 }
 
+/** A built ramp runs this much longer than the one it was sized and flown as, its lip this share as steep. */
+export const RAMP_LONGER = 1.35, LIP_KEEP = 0.89;
+/** The shortest run-in track left once the ramp has grown up into it, m. */
+const MIN_TRACK = 7;
+
+/**
+ * Grows the ramp uphill into its run-in track: the lip, the landing and the footprint stay put, the
+ * transition gets long and smooth (gentler everywhere than the short one) and the lip a little
+ * flatter, so the jump comes out a touch smaller and lands as softly.
+ */
+function lengthen(f: Feature): void {
+  const ramp = f.inRun - f.runIn!, grow = Math.min((RAMP_LONGER - 1) * ramp, Math.max(0, f.runIn! - MIN_TRACK));
+  f.runIn! -= grow;
+  // (curve h = H (r/ramp)^p: its lip slope p H / ramp is LIP_KEEP of the short ramp's 2 H / ramp)
+  f.rampPow = 2 * LIP_KEEP * (ramp + grow) / ramp;
+}
+
 /** The wedge along the run: 0 on the run-in track, curving up to the lip, cut off behind it. */
 export function kickerProfile(f: Feature, u: number): number {
   const r = u - f.runIn!, ramp = f.inRun - f.runIn!;
   if (r <= 0) return 0;
-  if (r < ramp) return f.height * (r / ramp) ** 2;
+  if (r < ramp) return f.height * (r / ramp) ** (f.rampPow ?? 2);
   return r < ramp + 0.8 ? f.height * (1 - (r - ramp) / 0.8) : 0;
 }
 
@@ -485,7 +502,10 @@ export function monsterWedge(f: Feature, u: number, dl: number): number {
 
 /** Half the width of a kicker's wedge (a monster's landing is wider than its wedge). */
 export function wedgeHalf(f: Feature): number {
-  return f.sculpt ? M_WEDGE : f.width / 2;
+  // (a crew shapes a take-off barely wider than a board's line: about 3-3.5 m across; the
+  // feature's width stays its footprint for the layout and the landing)
+  if (f.sculpt) return M_WEDGE;
+  return f.runIn === undefined ? f.width / 2 : Math.min(f.width / 2, 1.75, 1.2 + 0.15 * f.height);
 }
 /** How high a kicker's wedge stands over the ground under it at u metres along it. */
 export function wedgeRise(f: Feature, u: number): number {

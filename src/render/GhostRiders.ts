@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { STEP, smoothAt, turn, type RunLine } from '../progress/BestRun';
-import { POSE_COUNT, bakeCrew, blendPoses, wrapForSpin, crewMaterial, crewShadowMaterial, crewUniforms, drawOutfits, poseIndex } from './CrewModel';
+import { POSE_COUNT, bakeCrew, blendPoses, wrapForSpin, crewMaterial, crewGroundGlow, crewShadowMaterial, crewUniforms, drawOutfits, poseIndex } from './CrewModel';
 import type { RiderTracks } from './RiderTracks';
 import type { GroundSample } from '../terrain/Ground';
 
@@ -93,6 +93,8 @@ export class GhostRiders {
     this.pose = dyn(4);
     this.weight = dyn(4);
     this.mesh = new THREE.InstancedMesh(this.attach(new THREE.BufferGeometry()), crewMaterial(this.look), COUNT);
+    this.mesh.add(crewGroundGlow(this.look, this.mesh)); // neon pool under each board at night
+    this.mesh.add(crewGroundGlow(this.look, this.mesh, true)); // and the underglow riding with it
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;

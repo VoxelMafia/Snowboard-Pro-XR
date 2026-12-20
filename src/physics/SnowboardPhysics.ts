@@ -10,6 +10,17 @@ import { railTrickName, type RailPose } from './RailTricks';
 import { RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
 
+/** Crazy tubes are solid from just above the ground lock window up to the rider's head (top above the board base, m); beside one the rider is eased out within BUMP_SOFT and held BUMP_HARD clear. */
+/** Rail butter: full stick spins the board round on the rail at this rate (rad/s, a 360 in a second); below RAIL_BUTTER_DEAD the stick does nothing. */
+const RAIL_BUTTER_RATE = 2 * Math.PI, RAIL_BUTTER_DEAD = 0.2;
+/**
+ * Rail hops (from Darius: jump up off a rail and land on it again, like on waves, with flips):
+ * the most a pop off a rail lifts (m, full charge; a tap ~40 %), how long the rail just left stays out
+ * of reach while the rider rises (s, of leftRailTime's 0.35), and how far from right way up (rad) a flip
+ * may still land on a rail.
+ */
+const RAIL_HOP = 1.8, RAIL_HOP_BLOCK = 0.3, RAIL_FLIP_SLOP = (50 * Math.PI) / 180;
+const TUBE_POP = 0.75, BUMP_LOW = 0.36, BUMP_HIGH = 1.9, BUMP_SOFT = 0.9, BUMP_HARD = 0.4;
 const DEG = Math.PI / 180;
 
 /** Slowest a board planes across open water, m/s (pond-skim riders hit it far faster). */
@@ -261,12 +272,12 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   driftHold: 1,
   // The legs soak the small stuff: the board stays on the snow over ripples and only flies off real lips,
   // and a hop shorter than this is ridden through as if it never left.
-  // Real lift-off is v^2*kappa > g: the legs soak a little more (about half a g), no more, so a fast
-  // roller throws you like it would on a real slope. Hops under 0.2 s are still ridden through.
-  crestHold: 1.5,
+  // Real lift-off is v^2*kappa > g: the legs soak up to twice their weight over a crest, no more, so a fast
+  // roller throws you like it would on a real slope. Hops under 0.3 s are still ridden through.
+  crestHold: 2.0,
   ledgeDrop: 0.6,
   minAirTime: 0.24,
-  hopFollow: 0.2,
+  hopFollow: 0.3,
   // Turn shape follows speed: a small command is a wide fast arc at speed and a tight turn when slow.
   speedShape: 1,
   // Full stick carves tighter: a deeper edge, and a slow turn closes up much more.
@@ -552,6 +563,9 @@ export class SnowboardPhysics {
   private soaking = false;
   /** Seconds spent too slow on open water (a skim that stalls sinks). */
   private waterStall = 0;
+  /** A rail butter going on: how far round it has spun (rad), and the last 180 called out. */
+  private railButter = 0;
+  private railButterSaid = 0;
   /** Seconds left of a deliberate slide (slash or butter), and 0..1 how much of it is a butter (pressed on one end). */
   sliding = 0;
   butter = 0;
@@ -790,6 +804,7 @@ export class SnowboardPhysics {
     else this.stepAir(input, dt);
 
     if (!s.crashed && !s.rail) this.tryRailLock(input, dt);
+    if (!s.crashed && !s.rail) this.bumpTubes(dt);
     // Trees: a trunk at board/body height ends the run (skipped while flying well above the snow).
     if (!s.crashed && !s.rail && this.obstacles && (s.grounded || s.position.y - this.gs.height < 4)) {
       // Height-aware where the provider supports it: you can fly over a boulder or a small tree,
@@ -1656,7 +1671,14 @@ export class SnowboardPhysics {
     this.railBy = list.length > 0;
     for (let i = 0; i < list.length; i++) {
       const r = list[i]!;
-      if (this.leftRailTime > 0 && r.id === this.leftRail) continue; // just left it
+      if (this.leftRailTime > 0 && r.id === this.leftRail) {
+        // Just left it: not back onto it on the way up, but hopped off it, the board comes down on it again.
+        const dh = Math.hypot(r.dir.x, r.dir.z) || 1;
+        const vRel = s.velocity.y - (r.dir.y / dh) * ((s.velocity.x * r.dir.x + s.velocity.z * r.dir.z) / dh);
+        if (this.leftRailTime > RAIL_HOP_BLOCK || vRel > -0.3) continue;
+      }
+      // Halfway through a flip there is no landing on a rail: the board comes down on it only right way up.
+      if (!s.grounded && Math.abs(s.flipAngle - Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI) > RAIL_FLIP_SLOP) continue;
       // Must be travelling along the rail.
       const vh = Math.hypot(s.velocity.x, s.velocity.z);
       if (vh < 1) continue;
@@ -1677,7 +1699,9 @@ export class SnowboardPhysics {
       // (from the air a line is found from further below and above too: a transfer across a gap
       // comes in on the last rail's line, which the next one need not continue exactly)
       const air = r.line !== 0 && !s.grounded;
-      if (dy < (air ? -0.7 : -0.45) || dy > (air ? 0.6 : 0.35)) continue;
+      // (a tube a little above the board pops the rider up onto it: under it at knee height, the
+      // board takes it instead of the shins going through it)
+      if (dy < (air ? -0.7 : r.solid ? -TUBE_POP : -0.45) || dy > (air ? 0.6 : 0.35)) continue;
       // The board reaches as far to the side as it lies across: its edges when straight, nose and tail when turned.
       const across = Math.abs(-s.forward.x * dz + s.forward.z * dx);
       if (Math.abs(side) > Math.max(r.capture, 0.6 * across) + reach) continue;
@@ -1686,12 +1710,52 @@ export class SnowboardPhysics {
     }
   }
 
+  /**
+   * A crazy tube is solid steel: a rider passing under it at body height (its top between the knees
+   * and the head) is turned aside around it, never drawn riding through it. Within 0.9 m of its line
+   * the rider is eased out sideways, and held at least 0.4 m clear. Higher up the rider cruises under
+   * it; lower down the board meets it (a lock, or an ollie over).
+   */
+  private bumpTubes(dt: number): void {
+    if (!this.rails) return;
+    const s = this.state;
+    const list = this.rails.near(s.position.x, s.position.z);
+    const base = s.position.y + (s.grounded ? this.sinkDistance : 0);
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i]!;
+      if (!r.solid) continue;
+      const dirH = Math.hypot(r.dir.x, r.dir.z);
+      if (dirH < 1e-6) continue;
+      const dx = r.dir.x / dirH, dz = r.dir.z / dirH;
+      const px = s.position.x - r.a.x, pz = s.position.z - r.a.z;
+      const alongH = px * dx + pz * dz, lenH = r.length * dirH;
+      if (alongH < -0.15 || alongH > lenH + 0.15) continue;
+      const h = r.a.y + r.dir.y * Math.max(0, Math.min(r.length, alongH / dirH)) - base;
+      if (h < BUMP_LOW || h > BUMP_HIGH) continue;
+      const side = -px * dz + pz * dx, d = Math.abs(side);
+      if (d >= BUMP_SOFT) continue;
+      // (dead on its line: out to the side the rider is already heading for)
+      const vSide = -s.velocity.x * dz + s.velocity.z * dx;
+      const sgn = d > 0.01 ? Math.sign(side) : vSide !== 0 ? Math.sign(vSide) : 1;
+      // Turned aside: the sideways speed builds the deeper in, and never toward the tube.
+      const want = sgn * (BUMP_SOFT - d) * 6;
+      const dv = sgn > 0 ? Math.max(0, Math.min(want - vSide, 40 * dt)) : Math.min(0, Math.max(want - vSide, -40 * dt));
+      s.velocity.x -= dz * dv;
+      s.velocity.z += dx * dv;
+      if (d < BUMP_HARD) {
+        const corr = sgn * BUMP_HARD - side;
+        s.position.x -= dz * corr;
+        s.position.z += dx * corr;
+      }
+    }
+  }
+
   /** Lined up with a rail just ahead, the rider drifts onto its line by themself, unless they steer. */
   private easeToRail(r: Rail, along: number, side: number, dx: number, dz: number, vh: number, input: RiderInputState, dt: number): void {
     const s = this.state;
     if (this.easeRail !== r.id) { this.easeRail = r.id; this.easeSide = side; }
     const ahead = -along;
-    if (ahead > Math.min(14, 2 + vh * 0.8) || along > r.length - 1 || s.position.y < r.a.y + r.dir.y * Math.max(0, along) - 1.5) return;
+    if (ahead > Math.min(14, 2 + vh * 0.8) || along > r.length - 1 || s.position.y < r.a.y + r.dir.y * Math.max(0, along) - (r.solid ? TUBE_POP : 1.5)) return; // (never drawn in under a tube at body height)
     if (Math.abs(side) > 1.2 + this.cfg.railAssist || (s.grounded && Math.abs(input.edge) > 0.4)) return;
     // Sideways speed that closes the gap in the time that is left, and how fast the rider may change it.
     const t = Math.max(0.2, ahead / vh);
@@ -1738,6 +1802,7 @@ export class SnowboardPhysics {
     rc.trick = this.railName(rc);
     if (s.grounded) { this.turnDone = 0; s.spinAngle = 0; }
     this.evRailLock.spinOn = s.spinAngle;
+    this.evRailLock.flips = s.grounded ? 0 : Math.round(s.flipAngle / (2 * Math.PI));
     s.position.y += this.sinkDistance;
     this.sink = 0;
     this.groundWindup = this.groundFlip = 0;
@@ -1828,12 +1893,29 @@ export class SnowboardPhysics {
     // The board turns on the rail. A twist swings it a quarter turn (in the crouch it is being wound up
     // for the way off instead), and a tracked rider's own turn takes it along.
     if (Math.abs(input.windup) < 0.3) this.swivelReady = true; // one push, one quarter turn
+    if (Math.abs(input.pivot ?? 0) <= RAIL_BUTTER_DEAD) this.railButter = this.railButterSaid = 0; // (a butter is counted from where it starts)
     let turning = false;
     if (input.turn !== undefined) {
       turning = Math.abs(input.turn - this.turnDone) > 0.5 * dt;
       rc.yaw += input.turn - this.turnDone;
       this.turnDone = input.turn;
       if (Math.abs(rc.yaw - rc.yawTo) > 50 * DEG) rc.yawTo = Math.round(rc.yaw / quarter) * quarter;
+    } else if (Math.abs(input.pivot ?? 0) > RAIL_BUTTER_DEAD) {
+      // A rail butter: pressed on the rail, the board spins round freely as far as it is held (the
+      // right stick, like a butter on the snow), and settles on the nearest quarter when let go.
+      const step = -(input.pivot ?? 0) * RAIL_BUTTER_RATE * dt;
+      rc.yaw += step;
+      rc.yawTo = Math.round(rc.yaw / quarter) * quarter;
+      rc.leadOver = rc.crossed = true;
+      turning = true;
+      this.railButter += Math.abs(step);
+      const done = Math.floor(this.railButter / Math.PI) * 180;
+      if (done >= 360 && done > this.railButterSaid) {
+        this.railButterSaid = done;
+        this.evRailTrick.trick = `Rail Butter ${done}`;
+        this.evRailTrick.time = s.time;
+        this.bus?.emit('railTrick', this.evRailTrick);
+      }
     } else if (input.compression < 0.3 && Math.abs(input.windup) > 0.5 && this.swivelReady) {
       rc.yawTo += Math.sign(input.windup) * quarter;
       rc.leadOver = rc.crossed = true;
@@ -1895,7 +1977,8 @@ export class SnowboardPhysics {
       this.turnDone = turned; // a tracked turn carries on from here
       this.lastGroundNormal.set(0, 1, 0);
       if (popOff) {
-        s.velocity.y += popVelocity(c.gravity, c.ollieHeight * Math.min(1, input.pop) * 0.7);
+        // A hop off the rail: a tap clears it, a full charge flies high enough for a flip and back down onto it.
+        s.velocity.y += popVelocity(c.gravity, RAIL_HOP * Math.min(1, input.pop));
         this.popUsed = true;
       }
       const straight = this.straightFrom(rc.yaw, rc.speed);

@@ -71,6 +71,7 @@ export class ChaseCamera {
   private readonly want = new THREE.Vector3();
   private readonly tmp = new THREE.Vector3();
   private lift = 0;
+  private floorLift = 0;
   private shakeTime = 0;
   private readonly side = new THREE.Vector3();
   private airBlend = 0;
@@ -295,8 +296,20 @@ export class ChaseCamera {
       }
       this.pos.add(this.dodge);
     } else this.dodge.set(0, 0, 0);
-    // Hard floor: never inside the snow even while catching up.
-    this.pos.y = Math.max(this.pos.y, ground(this.pos.x, this.pos.z) + c.clearance * 0.6);
+    // Hard floor, from where the camera really is after easing (on a steep face a swing across
+    // the slope carries it into the wall uphill): clear of the snow under and around the lens, and
+    // with the sight line to the chest above the snow. Rises at once, settles back slowly.
+    const px = this.pos.x, pz = this.pos.z, r = 0.8;
+    let floor = Math.max(ground(px, pz), ground(px + r, pz), ground(px - r, pz), ground(px, pz + r), ground(px, pz - r)) + c.clearance * 0.6;
+    for (let i = 1; i < OCCLUSION_SAMPLES; i++) {
+      const t = i / OCCLUSION_SAMPLES;
+      const h = ground(px + (rider.x - px) * t, pz + (rider.z - pz) * t) + c.clearance * 0.4;
+      const lineY = this.pos.y + (chestY - this.pos.y) * t;
+      if (h > lineY) floor = Math.max(floor, this.pos.y + (h - lineY) / (1 - t));
+    }
+    const under = Math.max(0, floor - this.pos.y);
+    this.floorLift += (under - this.floorLift) * ease(under > this.floorLift ? 20 : 2);
+    this.pos.y += Math.max(under, this.floorLift);
 
     camera.position.copy(this.pos);
     // The horizon banks into the carve (the up vector tips toward the inside of the turn).

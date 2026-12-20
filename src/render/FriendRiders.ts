@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Doing, still, type Motion } from '../net/Motion';
 import { ARCADE_PHYSICS } from '../physics/SnowboardPhysics';
 import { ROOM_SIZE, type Friend } from '../net/Room';
-import { POSE_COUNT, bakeCrew, blendPoses, wrapForSpin, crewMaterial, crewShadowMaterial, crewUniforms, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
+import { POSE_COUNT, bakeCrew, blendPoses, wrapForSpin, crewMaterial, crewGroundGlow, crewShadowMaterial, crewUniforms, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
 import type { GhostRiders } from './GhostRiders';
 import { NameTags } from './NameTags';
 import type { RiderTracks } from './RiderTracks';
@@ -38,6 +38,8 @@ class Cut {
     this.weight = dyn(4);
     this.look = crewUniforms(max);
     this.mesh = new THREE.InstancedMesh(this.attach(new THREE.BufferGeometry()), crewMaterial(this.look), max);
+    this.mesh.add(crewGroundGlow(this.look, this.mesh)); // neon pool under each board at night
+    this.mesh.add(crewGroundGlow(this.look, this.mesh, true)); // and the underglow riding with it
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;

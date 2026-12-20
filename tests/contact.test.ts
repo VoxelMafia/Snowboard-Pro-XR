@@ -307,3 +307,95 @@ describe('grab names', () => {
     expect(grab(0, 1)).toBe('Tail grab');
   });
 });
+
+describe('rail butter', () => {
+  it('the right stick held sideways spins the board round on a rail smoothly, called out from 360; let go it settles on a quarter', () => {
+    const axes = [0, 0, 0, 0];
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+    const pad: PadLike = { axes, buttons, mapping: 'standard', connected: true };
+    const ctl = new DesktopController({ addEventListener: () => {}, removeEventListener: () => {} } as unknown as Window);
+    ctl.pad.source = () => pad;
+    const bus = new EventBus();
+    const bails: string[] = [], called: string[] = [];
+    bus.on('bail', (e) => bails.push(e.reason));
+    bus.on('railTrick', (e) => called.push(e.trick));
+    const ground = new InclinedPlane(14);
+    const physics = new SnowboardPhysics(ground, ARCADE_PHYSICS, bus, new StaticRails([makeRail(3, 'rail', on(20, 0.1), on(70, 0.6))]), undefined);
+    ctl.pad.ride = physics;
+    const input = createInput();
+    physics.reset(0, 0, 0, -1, 10);
+    let t = 0, maxStep = 0, lastYaw = NaN;
+    for (let i = 0; i < 6 * 120 && !physics.state.crashed; i++) {
+      const rc = physics.state.rail;
+      if (rc) {
+        t += DT;
+        axes[2] = t > 0.1 && t < 1.25 ? -1 : 0;
+        if (!Number.isNaN(lastYaw)) maxStep = Math.max(maxStep, Math.abs(rc.yaw - lastYaw));
+        lastYaw = rc.yaw;
+        if (t > 1.8) break;
+      }
+      ctl.sample(DT, input);
+      physics.step(input, DT);
+    }
+    const rc = physics.state.rail!;
+    expect(bails).toEqual([]);
+    expect(rc, 'still on the rail').toBeTruthy();
+    expect(called).toContain('Rail Butter 360');
+    expect(maxStep, 'smooth: no snap').toBeLessThan(0.08);
+    const q = rc.yaw / (Math.PI / 2);
+    expect(Math.abs(q - Math.round(q)), 'settled on a quarter').toBeLessThan(0.05);
+  });
+});
+
+describe('rail hops', () => {
+  function hop(flip: boolean) {
+    const axes = [0, 0, 0, 0];
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+    const pad: PadLike = { axes, buttons, mapping: 'standard', connected: true };
+    const ctl = new DesktopController({ addEventListener: () => {}, removeEventListener: () => {} } as unknown as Window);
+    ctl.pad.source = () => pad;
+    const bus = new EventBus();
+    const bails: string[] = [], locks: number[] = [];
+    bus.on('bail', (e) => bails.push(e.reason));
+    bus.on('railLock', (e) => locks.push(e.flips ?? 0));
+    const ground = new InclinedPlane(14);
+    const physics = new SnowboardPhysics(ground, ARCADE_PHYSICS, bus, new StaticRails([makeRail(3, 'rail', on(20, 0.1), on(90, 0.6))]), undefined);
+    const tricks = new TrickTracker(bus, new SlopeSpline({ seed: 1 }), null);
+    ctl.pad.ride = physics;
+    const input = createInput();
+    input.assist = 1;
+    physics.reset(0, 0, 0, -1, 10);
+    let t = 0, hopped = false, top = 0;
+    for (let i = 0; i < 7 * 120 && !physics.state.crashed; i++) {
+      const st = physics.state;
+      if (locks.length > 0) t += DT;
+      // On the rail: charge, then let go to hop; in the air the left stick down flips backwards until right way up comes near.
+      const charging = locks.length === 1 && t > 0.2 && t < 0.8;
+      buttons[PAD.A]!.pressed = charging; buttons[PAD.A]!.value = charging ? 1 : 0;
+      if (!st.rail && locks.length === 1 && t > 0.8) { hopped = true; top = Math.max(top, st.position.y + tan14 * -st.position.z); }
+      const flipping = flip && hopped && !st.rail && locks.length === 1 && Math.abs(st.flipAngle) < 2 * Math.PI - 1.4;
+      axes[1] = flipping ? 1 : 0;
+      if (locks.length >= 2 && t > 0.8 && st.rail && st.rail.along > 2 + (locks.length > 2 ? 0 : 0)) break;
+      ctl.sample(DT, input);
+      physics.step(input, DT);
+    }
+    return { bails, locks, hopped, top, name: tricks, st: physics.state };
+  }
+
+  it('a pop on a rail hops up off it and the board comes down on it again', () => {
+    const r = hop(false);
+    expect(r.bails).toEqual([]);
+    expect(r.hopped).toBe(true);
+    expect(r.top, 'well clear of the rail').toBeGreaterThan(1.2);
+    expect(r.locks.length).toBe(2);
+    expect(r.st.rail).toBeTruthy();
+  });
+
+  it('a backflip off a rail lands back on it, and is named', () => {
+    const r = hop(true);
+    expect(r.bails).toEqual([]);
+    expect(r.locks.length, `locks ${JSON.stringify(r.locks)}`).toBe(2);
+    expect(r.locks[1]).toBe(1);
+    expect(r.st.rail).toBeTruthy();
+  });
+});

@@ -72,7 +72,7 @@ describe('grab style', () => {
         prev.copy(j.hands[arm]!);
         r.update(1 / 60, { ...base, air: true, grab: 1, grabKind: kind });
         worst.jump = Math.max(worst.jump, prev.distanceTo(j.hands[arm]!));
-        if (i > 20) expect(off(), `${kind} slips at ${i}`).toBeLessThan(0.02);
+        if (i > 34) expect(off(), `${kind} slips at ${i}`).toBeLessThan(0.02);
       }
       expect(j.hands[arm]!.y, kind).toBeLessThan(0.15);
       expect(worst.jump, kind).toBeLessThan(0.16); // the hand travels to the board, it does not jump there

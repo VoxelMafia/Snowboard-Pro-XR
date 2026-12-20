@@ -8,6 +8,8 @@ export interface Station {
 /** The station's own site, linked from the menu as the credit. */
 export const STATION_HOME = 'https://nightride.fm/';
 const stream = (id: string): string => `https://stream.nightride.fm/${id}.mp3`;
+export const FLUX_HOME = 'https://www.fluxfm.de/';
+const flux = (slug: string): string => `https://channels.fluxfm.de/${slug}/externalembedflxhp/stream.mp3`;
 /** Nightride FM's channels (mp3 plays in every browser incl. the Quest's; checked 2026-12-18). */
 export const STATIONS: readonly Station[] = [
   { id: 'nightride', name: 'Nightride FM', url: stream('nightride') },
@@ -17,6 +19,9 @@ export const STATIONS: readonly Station[] = [
   { id: 'darksynth', name: 'Darksynth', url: stream('darksynth') },
   { id: 'horrorsynth', name: 'Horrorsynth', url: stream('horrorsynth') },
   { id: 'ebsm', name: 'EBSM', url: stream('ebsm') },
+  // FluxFM offers these streams for external players (fluxfm.de/empfang, fluxfm.de/flux-musik-streams; checked 2026-12-20).
+  { id: 'flux-chillhop', name: 'FluxFM Chillhop (lofi)', url: flux('chillhop') },
+  { id: 'flux-hiphop', name: 'FluxFM HipHop Classics', url: flux('boom-fm-classics') },
 ];
 
 export function stationIndex(id: string): number {

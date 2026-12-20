@@ -25,6 +25,8 @@ export interface Rail {
   prev: Rail | null;
   /** What the board slides on: steel throws sparks and rings, wood and bark scrape snow and splinters. */
   surface: RailSurface;
+  /** A free-standing steel tube (crazy rails): solid to a body passing at its height, not only a slide. */
+  solid: boolean;
 }
 
 export type RailSurface = 'metal' | 'wood';
@@ -50,7 +52,7 @@ export function makeRail(id: number, kind: 'rail' | 'box', a: Vector3, b: Vector
     length,
     friction: kind === 'box' ? 0.07 : 0.045,
     capture: kind === 'box' ? 0.4 : 0.28,
-    line: 0, piece: 0, pieces: 1, next: null, prev: null, surface: 'metal',
+    line: 0, piece: 0, pieces: 1, next: null, prev: null, surface: 'metal', solid: false,
   };
 }
 

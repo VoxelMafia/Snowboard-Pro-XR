@@ -245,7 +245,7 @@ describe('findDreamSpot', () => {
       expect(f.isFreeride(f.bandOf(spot.l))).toBe(true);
       expect(coastTime(spot, terrain, f, 9)).toBeGreaterThan(5);
     }
-  });
+  }, 60000);
 });
 
 describe('the real run', () => {

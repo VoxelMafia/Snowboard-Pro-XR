@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
-import { designKickers, designMonster, kickerProfile, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
+import { designKickers, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
 import { baseOffsetOf, type ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
@@ -85,24 +85,30 @@ export interface Feature {
    * many metres of packed run-in track above its ramp, and deep untouched powder to land in.
    */
   runIn?: number;
+  /** A backcountry kicker's ramp curve h = H (r / ramp)^rampPow (2 when absent). */
+  rampPow?: number;
   /**
    * A monster kicker (one section of a face shaped for it, about every kilometre): the snow
    * surface itself along its middle, absolute height every metre from `s` (BackcountryKickers).
    */
   sculpt?: Float32Array;
+  /** A backcountry kicker at the head of a freeride line: the line's own hits follow below it (FreerideDesigner). */
+  head?: boolean;
   /** Laid by the wild layer (WildLines): the Natural Selection hits, jibs and trails on the ground left between the lines. */
   wild?: boolean;
   /** A glade that is a winding tree trail: its cut stays clear, close timber lines it (WildLines). */
   trail?: Trail;
-  /** A backcountry kicker at the head of a freeride line: the line's own hits follow below it (FreerideDesigner). */
-  head?: boolean;
 }
 
 export type LineLook = 'trunk' | 'avyFence' | 'pasture' | 'cable' | 'tubeOrange' | 'tubePurple';
 
 /** Collision (and drawn) radius of the boulder under a deadfall line's kink, metres. */
-/** Rails kept built: enough for the longest line (a railyard lane is some 50 pieces) and those around it. */
-const RAIL_CACHE = 256;
+/**
+ * Rails kept built: enough for the longest line (a railyard lane is some 50 pieces) and all those
+ * around the rider, the wild layer's lines included (fewer and the cache throws out lines still
+ * in reach, rebuilding them every step).
+ */
+const RAIL_CACHE = 1024;
 /** How much steeper (rise per metre) a crazy tube may fall from one piece to the next. */
 const TUBE_BEND = 0.22;
 export const PROP_RADIUS = 0.9;
@@ -479,7 +485,7 @@ export class FeaturePlacer implements RailProvider {
     if (u <= 0 || v >= 1.5) return 0;
     const track = f.runIn!;
     const w = u < track ? 1.5 : 1.5 + (f.width / 2 - 1.5) * smooth((u - track) / (f.inRun - track));
-    return smooth(u / 6) * (v < 0 ? 1 : 1 - v / 1.5) * this.fade(dl, w, edge);
+    return smooth(u / Math.min(6, 0.5 * track)) * (v < 0 ? 1 : 1 - v / 1.5) * this.fade(dl, w, edge);
   }
 
   /**
@@ -490,7 +496,7 @@ export class FeaturePlacer implements RailProvider {
    */
   private kickerHeight(f: Feature, u: number, l: number): number {
     if (f.sculpt) return 0; // (a monster's snow is shaped in decorateSteps, after everything else)
-    const dl = l - f.lateral, half = f.width / 2, ad = Math.abs(dl);
+    const dl = l - f.lateral, half = wedgeHalf(f), ad = Math.abs(dl);
     if (ad >= half + 4) return 0;
     // (clean-cut side walls, the way a crew shapes it: they throw a crisp shadow beside the ramp)
     let h = kickerProfile(f, u) * this.fade(dl, half, 1.2);
@@ -510,6 +516,7 @@ export class FeaturePlacer implements RailProvider {
    */
   private kickerSnow(s: number, l: number, depth: number): number {
     const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
+    let add = 0, pack = 0;
     for (let near = 0; near < 2; near++) {
       if (near === 1 && l - b * BAND >= SEAM_REACH - BAND / 2) break; // (see kickerAt)
       const list = this.kickers(k, b - near);
@@ -520,16 +527,19 @@ export class FeaturePlacer implements RailProvider {
         if (f.sculpt) {
           // A monster's run-in and wedge are packed smooth, its landing one even sheet of deep powder.
           const m = monsterBlend(f, u, dl);
-          if (m > 0) return u < f.inRun + 1 ? depth + (Math.min(depth, 0.22) - depth) * m : depth + 0.4 * m;
+          if (m > 0) { if (u < f.inRun + 1) pack = Math.max(pack, m); else add = Math.max(add, 0.4 * m); }
           continue;
         }
         if (Math.abs(dl) > half + 8) continue;
         const v = u - f.inRun; // metres past the lip
-        if (v < 1.5) return depth + (Math.min(depth, 0.22) - depth) * this.kickerWorked(f, u, dl, 1.5);
-        return depth + 0.4 * smooth((v - 1.5) / 8) * smooth((f.length - u) / 10) * this.fade(dl, half + 2, 6);
+        if (v < 1.5) { pack = Math.max(pack, this.kickerWorked(f, u, dl, 1.5)); continue; }
+        add = Math.max(add, 0.4 * smooth((v - 1.5) / 8) * smooth((f.length - u) / 10) * this.fade(dl, half + 2, 6));
       }
     }
-    return depth;
+    // Where kickers overlap, every one counts: the most packed track and the deepest landing sheet.
+    // (Taking the first kicker found, the snow stepped wherever its footprint ended inside another's.)
+    const d = depth + add;
+    return d + (Math.min(d, 0.22) - d) * pack;
   }
 
   // --- Landforms ---------------------------------------------------------------------------
@@ -1583,7 +1593,7 @@ export class FeaturePlacer implements RailProvider {
   lipAt(s: number, l: number): boolean {
     for (const f of this.featuresAt(s, l)) {
       if (f.kind !== 'tabletop' && f.kind !== 'stepDown' && f.kind !== 'stepUp' && f.kind !== 'hip') continue;
-      if (Math.abs(l - f.lateral) < (f.sculpt ? M_WEDGE : f.width / 2) + 0.5 && Math.abs(s - f.s - f.inRun) < 1.5) return true;
+      if (Math.abs(l - f.lateral) < wedgeHalf(f) + 0.5 && Math.abs(s - f.s - f.inRun) < 1.5) return true;
     }
     return false;
   }
@@ -2370,6 +2380,7 @@ export class FeaturePlacer implements RailProvider {
       const rail = makeRail(ps[i]!.id, 'rail', a, b);
       const look = ps[i]!.look ?? 'trunk';
       rail.surface = look === 'trunk' || look === 'pasture' ? 'wood' : 'metal';
+      rail.solid = look === 'tubeOrange' || look === 'tubePurple';
       rails.push(rail);
       if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
       this.railCache.set(rail.id, rail);

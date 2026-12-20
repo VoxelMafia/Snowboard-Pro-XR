@@ -1,4 +1,5 @@
-import { bootsOf } from './render/BoardModel';
+import { bootsOf, setBoardGlow, makeGroundGlow, placeGroundGlow } from './render/BoardModel';
+import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
 import * as THREE from 'three';
 import { Radio, stationAfter } from './audio/Radio';
@@ -19,6 +20,12 @@ import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
 import { DayCycle } from './living/DayCycle';
 import { Weather } from './living/Weather';
 import { LivingWorld } from './living/LivingWorld';
+import { Vehicles } from './living/Vehicles';
+import { LiftRuins } from './living/LiftRuins';
+import { Gondola } from './living/Gondola';
+import { Aurora } from './render/Aurora';
+import { Landmarks } from './living/Landmarks';
+import { DreamMoments } from './living/DreamMoments';
 import { PostFX } from './render/PostFX';
 import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap, boardCut } from './render/TrailMap';
@@ -201,6 +208,12 @@ env.topY = terrain.heightLocal(SPAWN_S, SPAWN_L) + 2; // descent is measured fro
 // One day per 24 km of mountain, morning to morning, always perfect weather (?day=0 keeps golden hour, ?time=0..1 holds an hour).
 const day = params.get('day') === '0' ? null
   : new DayCycle({ sunDir: SUN_DIR, sun: env.sun, fill: env.fill, fog: (scene.fog as THREE.FogExp2).color, palette: PALETTE, sky: SKY_LOOK, range: env.range });
+const headlamp = new Headlamp(scene);
+const groundGlow = makeGroundGlow();
+scene.add(groundGlow);
+const glowGround: GroundSample = { heightOnly: false, height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
+const glowAt = new THREE.Vector3(), glowNose = new THREE.Vector3();
+const lampAt = new THREE.Vector3(), lampQ = new THREE.Quaternion();
 const dayHeld = params.has('time') ? Number(params.get('time')) : -1;
 // Desktop: HDR bloom + grade. XR and the Quest profile render straight to the display.
 const post = quality.name === 'desktop' ? new PostFX(renderer, scene, camera, SUN_DIR) : null;
@@ -471,6 +484,52 @@ const living = params.get('living') === '0' ? null : new LivingWorld({
   sluff: params.get('sluff') !== '0', reactions: params.get('react') !== '0', memory: params.get('remember') !== '0',
 });
 if (living) scene.add(living.group);
+/**
+ * The next jump the rider is lined up for between fromS and toS (lip s, the gap flown over, lateral), for
+ * the heli that crosses under it. Only sections already laid out are looked at: asking never builds one.
+ */
+function nextJump(fromS: number, toS: number, l: number, out: { lipS: number; passS: number; l: number }): boolean {
+  const b = features.bandOf(l);
+  for (let k = Math.floor(fromS / features.sectionLength); k <= Math.floor(toS / features.sectionLength); k++) {
+    if (!features.sectionReady(k, b)) continue;
+    const list = features.kickers(k, b);
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i]!, lip = f.s + f.inRun;
+      if (lip < fromS || lip > toS || Math.abs(f.lateral - l) > Math.max(12, f.width)) continue;
+      out.lipS = lip; out.passS = lip + Math.min(14, Math.max(6, f.landing * 0.3)); out.l = f.lateral;
+      return true;
+    }
+  }
+  return false;
+}
+// Snowmobiles, a snowcat and a heli far off the line: scenery that moves (?vehicles=0 off).
+const vehicles = params.get('vehicles') === '0' ? null
+  : new Vehicles(terrain, spline, (s) => features.corridorCenter(s), living ? living.puffs : null, quality.name !== 'desktop', params.get('vehicledemo') === '1', nextJump);
+if (vehicles) scene.add(vehicles.group);
+// An old chairlift line rusting on a far face (?lifts=0 off), and a gondola that runs up the fall line
+// beside the rider's line between a valley and a summit station (?gondola=0 off).
+const liftRuins = params.get('lifts') === '0' ? null
+  : new LiftRuins(terrain, spline, (s) => features.corridorCenter(s), params.get('vehicledemo') === '1');
+if (liftRuins) scene.add(liftRuins.group);
+const gondola = params.get('gondola') === '0' ? null
+  : new Gondola(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop', params.get('vehicledemo') === '1');
+if (gondola) scene.add(gondola.group);
+if (params.has('debug')) Object.assign(window, { __lifts: liftRuins, __gondola: gondola });
+// Northern lights after dark (?aurora=0 off).
+const aurora = params.get('aurora') === '0' ? null : new Aurora(SUN_DIR);
+if (aurora) scene.add(aurora.mesh);
+if (params.has('debug')) (window as unknown as { __aurora: unknown }).__aurora = aurora;
+const auroraAt = new THREE.Vector3();
+// A frozen waterfall and an ice arch beside the line (?landmarks=0 off).
+const landmarks = params.get('landmarks') === '0' ? null
+  : new Landmarks(terrain, spline, (s) => features.corridorCenter(s), params.get('vehicledemo') === '1');
+if (landmarks) scene.add(landmarks.group);
+if (params.has('debug')) Object.assign(window, { __landmarks: landmarks });
+// Shooting stars after dark (?moments=0 off). The glitter after a long air is off: Darius took it out.
+const moments = params.get('moments') === '0' ? null : new DreamMoments(quality.name !== 'desktop' ? 160 : 320);
+if (moments) scene.add(moments.group);
+if (params.has('debug')) (window as unknown as { __moments: unknown }).__moments = moments;
+if (params.has('debug')) (window as unknown as { __vehicles: unknown }).__vehicles = vehicles;
 if (params.has('debug')) (window as unknown as { __living: unknown }).__living = living;
 const livingRider = { x: 0, y: 0, z: 0, vx: 0, vz: 0, s: 0, l: 0, riding: false, flying: false, turn: 0, nx: 0, ny: 1, nz: 0 };
 const rememberRide = params.get('remember') === '1' || !(autopilotMode || virtualDriverMode);
@@ -726,7 +785,7 @@ padPlay.gain = Number(params.get('rumble') ?? settings.now.rumble);
 let boardOpen = 0;
 let wasHolding = false;
 const holdDown = new THREE.Vector3(0, 0, -1);
-const rideNormal = new THREE.Vector3(0, 1, 0), airUp = new THREE.Vector3(0, 1, 0);
+const rideNormal = new THREE.Vector3(0, 1, 0), airUp = new THREE.Vector3(0, 1, 0), railUp = new THREE.Vector3(0, 1, 0);
 const toeAxis = new THREE.Vector3();
 const boardOpenQ = new THREE.Quaternion();
 /** Headset drone view: metres behind the rider in a fall and while riding, and above the rider's head. */
@@ -915,7 +974,9 @@ function renderFrame(alpha: number): void {
   const planeWant = buried > 0 ? (0.05 + 0.09 * loose) * planing + 0.12 * loose * backFoot * Math.min(1, physics.speed / 5) : 0;
   plane += (planeWant - plane) * Math.min(1, dt * (planeWant > plane ? 3 : 6));
   // (Own eyes: the view goes down with the board, so it settles in gently.)
-  drawnDepth += ((loose > 0.3 ? drawnSink : 0) - drawnDepth) * Math.min(1, dt * (ownEyes ? 3 : 8));
+  // (On a rail the board stands on the rail's top at once: eased out of the powder over half a
+  // second it was drawn sunk through the rail for the first part of the grind.)
+  drawnDepth += ((loose > 0.3 ? drawnSink : 0) - drawnDepth) * Math.min(1, dt * (s.rail ? 30 : ownEyes ? 3 : 8));
   // Back up to the surface by exactly what physics sank it, then down by the eased drawn depth: the
   // board leaves and meets the snow without a jump.
   // (A fall is drawn where the body lies.)
@@ -955,8 +1016,23 @@ function renderFrame(alpha: number): void {
     const ttl = physics.timeToLand, k = Math.max(0, Math.min(1, 1 - (ttl - 0.12) / 0.45)), meet = 0.25 + 0.75 * k * k * (3 - 2 * k);
     airUp.set(gs.normal.x * meet, 1 - meet + gs.normal.y * meet, gs.normal.z * meet).normalize();
     rideNormal.lerp(airUp, Math.min(1, dt * Math.min(9, Math.max(3, 1.6 / Math.max(0.05, ttl))))).normalize();
+  } else if (s.rail) {
+    // On a rail the board stands on the rail, not on the snow under it: its base faces straight up
+    // off the rail's own slope (no roll from the hill's side tilt) and it lies along or square across
+    // the rail in that plane. (Turned about the world's vertical, a boardslide on a steep rail kept
+    // the rail's pitch along the board, nose dipping through the rail; and the snow's tilt rolled it.)
+    const d = s.rail.rail.dir;
+    railUp.set(-d.x * d.y, 1 - d.y * d.y, -d.z * d.y).normalize();
+    rideNormal.lerp(railUp, Math.min(1, dt * 28)).normalize();
   } else rideNormal.lerp(riding ? physics.rideNormal : gs.normal, Math.min(1, dt * (s.holding ? 60 : riding || s.rail ? 28 : Math.min(8, Math.max(0.7, 1.5 / Math.max(0.05, physics.timeToLand)))))).normalize();
   drawnForward.lerpVectors(prevForward, s.forward, alpha).normalize();
+  if (s.rail) {
+    // Along the rail (d) or square across it (level, perpendicular), by its heading seen from above:
+    // no part of the board dips into the rail.
+    const d = s.rail.rail.dir, dh = Math.hypot(d.x, d.z) || 1;
+    const along = (drawnForward.x * d.x + drawnForward.z * d.z) / dh, across = (drawnForward.x * d.z - drawnForward.z * d.x) / dh;
+    drawnForward.set(along * d.x + across * d.z / dh, along * d.y, along * d.z - across * d.x / dh).normalize();
+  }
   // A board that came down turned skids onto its line over a few tenths (drawn only, see physics.skew).
   if (prevSkew !== 0 || physics.skew !== 0) drawnForward.applyAxisAngle(rideNormal, prevSkew + (physics.skew - prevSkew) * alpha);
   // (The flip count starts again from nothing on the snow: between the last step in the air and the
@@ -965,7 +1041,7 @@ function renderFrame(alpha: number): void {
   attitude.update(dt, flying, drawnForward, rideNormal, physics.takeoffForward, prevFlip + (flipStep - Math.round(flipStep / (2 * Math.PI)) * 2 * Math.PI) * alpha, physics.spinRate, physics.timeToLand);
   // How far the slope itself tips the rider toward the toes: on a steep face the drawn lean eases off.
   toeAxis.crossVectors(attitude.forward, rideNormal);
-  const drawnEdge = easeLean((prevEdge + (s.edgeAngle - prevEdge) * alpha) * attitude.edge, -Math.atan2(toeAxis.y, Math.max(0.2, rideNormal.y)));
+  const drawnEdge = s.rail ? 0 : easeLean((prevEdge + (s.edgeAngle - prevEdge) * alpha) * attitude.edge, -Math.atan2(toeAxis.y, Math.max(0.2, rideNormal.y)));
   rig.update(dt, renderPos, foot.active ? foot.nose : attitude.forward, rideNormal, travel, foot.active ? 0 : drawnEdge, input.compression, physics.chatter, !s.grounded && !s.rail, physics.speed);
   // First person: the rider faces down the line, so a board drawn along it lies under
   // them like a pair of skis. A snowboarder stands sideways: the drawn board (and the feet and
@@ -1158,6 +1234,29 @@ function renderFrame(alpha: number): void {
   // Sliding a rail: sparks off steel, snow and bark dust off wood, from under the board.
   if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);
   grindFx.update(dt);
+  vehicles?.setNight(day ? day.night : 0);
+  setBoardGlow(day ? day.night : 0);
+  if (groundGlow.visible) {
+    rig.board.getWorldPosition(glowAt);
+    glowNose.set(0, 0, -1).transformDirection(rig.board.matrixWorld);
+    terrain.sample(glowAt.x + origin.x, glowAt.z + origin.z, glowGround);
+    placeGroundGlow(groundGlow, glowAt, glowNose, glowGround.height - origin.y, glowGround.normal);
+  }
+  if (view === 'third') riderModel.getEyePose(lampAt, lampQ);
+  else { const eye = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera; eye.getWorldPosition(lampAt); eye.getWorldQuaternion(lampQ); }
+  headlamp.update(lampAt, lampQ, view === 'third' ? 1 : -1, day ? day.night : 0);
+  vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001,
+    !s.grounded && !s.crashed && !s.rail, Math.hypot(s.velocity.x, s.velocity.z));
+  liftRuins?.frame(riderS, riderL, origin);
+  gondola?.frame(dt, riderS, riderL, origin);
+  landmarks?.frame(riderS, riderL, origin);
+  camera.getWorldPosition(auroraAt);
+  if (aurora && day) aurora.frame(now * 0.001, day.night, auroraAt);
+  if (moments) {
+    moments.setView(renderer.getContext().drawingBufferHeight, camera.fov);
+    const fly = false;
+    moments.frame(dt, s.position.x - origin.x, s.position.y - origin.y, s.position.z - origin.z, s.velocity.x, s.velocity.z, fly, day ? day.night : 0, auroraAt.x, auroraAt.y, auroraAt.z);
+  }
   if (living) {
     const lr = livingRider, onRun = flow.state === 'run' || flow.state === 'dream';
     lr.x = s.position.x; lr.y = s.position.y; lr.z = s.position.z; lr.vx = s.velocity.x; lr.vz = s.velocity.z;
@@ -1246,7 +1345,7 @@ function renderFrame(alpha: number): void {
   if (padPlay.takeView()) pressView();
   // D-pad: the radio dial (in the menu the D-pad moves between the buttons).
   const dial = padPlay.takeRadio();
-  if (dial !== 0 && !menu.open) { if (dial === 2) settings.set('radio', !settings.now.radio); else settings.set('station', stationAfter(settings.now.station, dial)); }
+  if (dial !== 0 && !menu.open) { if (dial === 2) settings.set('radio', !settings.now.radio); else if (dial === 3) headlamp.toggle(); else settings.set('station', stationAfter(settings.now.station, dial)); }
   const jump = padPlay.takeFriend(), hail = xr.takeHail();
   if (jump || hail) jumpAsked = true;
   if (jumpAsked) jumpToFriend();
@@ -1264,7 +1363,11 @@ function renderFrame(alpha: number): void {
   const pressUp = desktop.isDown('Enter') || padPlay.up;
   // Up from a fall: any pad or controller button pressed anew, not one still held from the ride (keys and clicks: see getUpKey).
   const xrButtons = xr.active ? xr.manager.status.buttons : 0;
-  if (padPlay.pressed || (xrButtons & ~xrButtonsWas) !== 0) flow.askUp();
+  const xrNew = xrButtons & ~xrButtonsWas;
+  if (padPlay.pressed || xrNew !== 0) flow.askUp();
+  // Headset: left stick click = headlamp on / off, right stick click = next radio station (strapping in and out is the reach gesture).
+  if (xrNew & (1 << 3)) headlamp.toggle();
+  if (xrNew & (1 << 11) && !menu.open) settings.set('station', stationAfter(settings.now.station, 1));
   xrButtonsWas = xrButtons;
   // R / Menu: a new run from the summit, at any time.
   if (runOver ? desktop.isDown('KeyR') || pressUp || padPlay.restart : flow.state !== 'hold' && !rescueHeld() && (desktop.isDown('KeyR') || padPlay.restart)) flow.restart();

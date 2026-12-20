@@ -324,7 +324,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           float shadeQ = drift * 0.10 * (1.0 - smoothstep(140.0, 420.0, dq));
           shadeQ *= 1.0 - vPiste;
           diffuseColor.rgb *= 0.9 + shadeQ * 5.0;
-          diffuseColor.b += max(-shadeQ, 0.0) * 0.5; // the hollows lean toward sky blue
+          diffuseColor.b += max(-shadeQ, 0.0) * 0.2; // the hollows lean toward sky blue
         }
         #endif
         // Powder pillows and old tracks, lit by the low sun: the surface is read once here and once a
@@ -580,13 +580,17 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           // Powder pillows and old tracks: the side away from the sun goes softly blue (and loses
           // the sun's glow and glitter below); faces turned to the sun get a warm lift.
           float softS = softShade * (1.0 - min(1.0, trailCut * 3.0)) * (1.0 - rockAmt);
-          outgoingLight *= mix(vec3(1.0), vec3(0.40, 0.53, 0.90), softS * sunlit * 0.85);
+          outgoingLight *= mix(vec3(1.0), vec3(0.62, 0.68, 0.80), softS * sunlit * 0.85);
           outgoingLight *= 1.0 + vec3(0.30, 0.24, 0.15) * softLit * sunlit * (1.0 - rockAmt);
           sunlit *= 1.0 - softS;
           // Shade: cool the ambient-only snow toward crisp alpine sky blue, lift grazing edges (subsurface).
           outgoingLight *= mix(vec3(0.94, 0.97, 1.04), vec3(1.0), sunlit);
+          // Snow is white: in shade the blue sky would dye it saturated blue. Pull shade toward its own
+          // brightness with only a faint cool tint (sunlit snow keeps the warm low sun).
+          float shadeLum = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
+          outgoingLight = mix(outgoingLight, shadeLum * vec3(0.95, 0.99, 1.06), (1.0 - sunlit) * 0.78 * (1.0 - rockAmt) * (1.0 - waterAmt));
           float fres = pow(1.0 - ndv, 4.0);
-          outgoingLight += vec3(0.045, 0.085, 0.145) * fres * (1.0 - 0.5 * sunlit) * (1.0 - rockAmt * 0.7);
+          outgoingLight += vec3(0.07, 0.085, 0.11) * fres * (1.0 - 0.5 * sunlit) * (1.0 - rockAmt * 0.7);
           // Open water mirrors the sky, more so the flatter you look across it (Fresnel).
           outgoingLight = mix(outgoingLight, vec3(0.46, 0.62, 0.78), waterAmt * (0.1 + 0.65 * pow(1.0 - ndv, 3.0)));
           // Fluffy powder: light scatters inside the top layer, glowing warm gold toward the low sun

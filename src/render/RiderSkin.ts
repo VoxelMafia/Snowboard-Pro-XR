@@ -1,3 +1,4 @@
+import { OUTFIT } from './OutfitColors';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { fabric } from './Fabric';
@@ -17,8 +18,8 @@ export interface SkinJoints {
   hipJs?: THREE.Vector3[];
 }
 
-// Panel ids painted by tools/build_rider_outfit.py (vertex colour g = id / 5, r = baked shade). Panel 5: the pants, deep red.
-const PANELS = [0xd9281b, 0x26282d, 0xe9dfc8, 0x9a1b12, 0x141518, 0x5c1712].map((c) => new THREE.Color(c));
+// Panel ids painted by tools/build_rider_outfit.py (vertex colour g = id / 5, r = baked shade). Panel 5: the pants. Colours from OutfitColors.
+const PANELS = [OUTFIT.jacket, OUTFIT.yoke, OUTFIT.piping, OUTFIT.jacketDark, OUTFIT.zip, OUTFIT.pants].map((c) => new THREE.Color(c));
 const SIDES = ['l', 'r'] as const; // the rider's left foot leads (index 0)
 
 interface Joint { bone: THREE.Bone; rest: THREE.Matrix4; at: THREE.Vector3 }
@@ -85,7 +86,7 @@ export class RiderSkin {
     });
     this.hip0.addVectors(this.at('thigh_l'), this.at('thigh_r')).multiplyScalar(0.5);
 
-    const cloth = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.15, sheenColor: 0xffe8c0, repeat: [6, 8], normalScale: 0.4, snow: 0.12, side: THREE.DoubleSide });
+    const cloth = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.15, sheenColor: OUTFIT.sheen, repeat: [6, 8], normalScale: 0.4, snow: 0.12, side: THREE.DoubleSide });
     this.mesh = new THREE.SkinnedMesh(geo, cloth);
     this.mesh.bind(new THREE.Skeleton(bones, inverses), new THREE.Matrix4());
     this.mesh.castShadow = true;

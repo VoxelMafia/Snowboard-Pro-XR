@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KICKERS_PER_SECTION, M_FACE, RAMPS } from '../src/terrain/BackcountryKickers';
+import { KICKERS_PER_SECTION, LIP_KEEP, M_FACE, RAMPS } from '../src/terrain/BackcountryKickers';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer, type Feature } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
@@ -22,6 +22,21 @@ describe('backcountry kickers', () => {
   for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.runIn !== undefined && !f.sculpt && !f.head) all.push({ f, k, b }); // (monsters and line heads have suites of their own)
   const tiltAt = (s: number, l: number): number => Math.abs(fp.groundOffset(s, l + 6) - fp.groundOffset(s, l - 6)) / 12;
   const tag = (f: Feature): string => `kicker s=${f.s.toFixed(0)} l=${f.lateral.toFixed(0)} h=${f.height.toFixed(1)}`;
+
+  it('ramps are long and smooth: no tighter anywhere than the short one, lip a touch flatter, air close to it', () => {
+    let lost = 0, flown = 0;
+    for (const { f } of all) {
+      const ramp = f.inRun - f.runIn!, p = f.rampPow!;
+      expect(p, tag(f)).toBeGreaterThan(1.7);
+      // (curvature at the lip p(p-1)H/ramp^2 against the short ramp's 2H/short^2, short = ramp 2 LIP_KEEP / p)
+      const short = (ramp * 2 * LIP_KEEP) / p;
+      expect((p * (p - 1)) / ramp ** 2, tag(f)).toBeLessThan(2 / short ** 2 + 1e-9);
+      // Flown straight: the long ramp's lip angle against the short one's, as time in the air of a ballistic hop.
+      const a1 = Math.atan((p * f.height) / ramp), a0 = Math.atan((2 * f.height) / short);
+      lost += Math.sin(a0) - Math.sin(a1); flown += Math.sin(a0);
+    }
+    expect(lost / flown).toBeLessThan(0.15);
+  });
 
   it('stand all over the mountain: in every world, on every face, most sections, never crowded', () => {
     const perSection = new Map<string, number>(), worlds = new Map<string, number>();
@@ -104,7 +119,9 @@ describe('backcountry kickers', () => {
   it('have a packed run-in cut into the powder, a real wedge, and the deepest snow to land in', () => {
     for (const { f } of all) {
       const l = f.lateral, lip = f.s + f.inRun, track = f.runIn!;
-      expect(track).toBeGreaterThan(10);
+      // (the ramp grows up into the track: a shorter flat run-in, a long packed approach all the same)
+      expect(track).toBeGreaterThan(6.9);
+      expect(f.inRun).toBeGreaterThan(14);
       // Run-in: a firm trench, lower than the untouched snow either side of it.
       const mid = f.s + track * 0.6;
       expect(fp.snowDepth(mid, l), tag(f)).toBeLessThan(0.25);
@@ -161,9 +178,9 @@ describe('backcountry kickers', () => {
       }
       if (beside >= 4) wooded++;
     }
-    // (4 of the sample: a thirteenth world, the railyard, shares the faces, and the line heads take a
-    // few wooded spots, keeping the trees back just the same, see below)
-    expect(wooded).toBeGreaterThanOrEqual(4);
+    // (3 of the sample: the railyard shares the faces, tube lanes run through bowls, gullies and the shredverse,
+    // and the line heads take a few wooded spots, keeping the trees back just the same, see below)
+    expect(wooded).toBeGreaterThanOrEqual(3);
   }, 120_000);
 
   it('every one lands: flown at 10, 15 and 20 m/s the rider comes down on snow that takes the hit', () => {

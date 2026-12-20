@@ -1,3 +1,4 @@
+import { OUTFIT } from './OutfitColors';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fabric } from './Fabric';
@@ -23,7 +24,7 @@ export interface PovSkin {
   commit(visible: boolean): void;
 }
 
-const RED = 0xd9281b, RED_DARK = 0x9a1b12, PANTS = 0x303b49;
+const RED = OUTFIT.jacket, RED_DARK = OUTFIT.jacketDark, PANTS = OUTFIT.pants;
 const GLOVE = 0x474b55, PALM = 0x8a6a4a, CUFF = 0x5a606c, COLLAR = 0x2c2f36, STRAP = 0x191b20;
 
 function tint(g: THREE.BufferGeometry, color: number, m?: THREE.Matrix4): THREE.BufferGeometry {
@@ -102,7 +103,7 @@ const THIGH = 0.45, SHIN = 0.44, HIP_HALF = 0.1;
 const SHOULDER_HALF = 0.205;
 
 /**
- * What the rider sees of themselves in first person: mittens, red jacket sleeves, the long red
+ * What the rider sees of themselves in first person: mittens, jacket sleeves, the long
  * jacket below the chin and baggy pant legs bending down to the bindings. Eleven small draws that
  * share one material. Everything is posed from a head point, two feet and (optionally) two hands,
  * all in the parent's space, so the same body serves the desktop action-cam view (procedural
@@ -164,7 +165,7 @@ export class PovBody {
   constructor() {
     // The rider's own shell cloth: weave and crease normal map, a soft sheen in the low sun and a
     // dusting of snow on upward-facing folds.
-    const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: 0xff7a66, repeat: [3, 2], normalScale: 0.35, snow: 0.12, side: THREE.DoubleSide });
+    const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: OUTFIT.sheen, repeat: [3, 2], normalScale: 0.35, snow: 0.12, side: THREE.DoubleSide });
     // Snow bounce: the body is mostly seen against the low sun, and must not go to silhouette.
     mat.emissive.set(0x171615);
     const mesh = (g: THREE.BufferGeometry): THREE.Mesh => {
