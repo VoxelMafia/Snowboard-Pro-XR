@@ -85,6 +85,8 @@ export interface Feature {
    * many metres of packed run-in track above its ramp, and deep untouched powder to land in.
    */
   runIn?: number;
+  /** A backcountry kicker's ramp curve h = H (r / ramp)^rampPow (2 when absent). */
+  rampPow?: number;
   /**
    * A monster kicker (one section of a face shaped for it, about every kilometre): the snow
    * surface itself along its middle, absolute height every metre from `s` (BackcountryKickers).
@@ -483,7 +485,7 @@ export class FeaturePlacer implements RailProvider {
     if (u <= 0 || v >= 1.5) return 0;
     const track = f.runIn!;
     const w = u < track ? 1.5 : 1.5 + (f.width / 2 - 1.5) * smooth((u - track) / (f.inRun - track));
-    return smooth(u / 6) * (v < 0 ? 1 : 1 - v / 1.5) * this.fade(dl, w, edge);
+    return smooth(u / Math.min(6, 0.5 * track)) * (v < 0 ? 1 : 1 - v / 1.5) * this.fade(dl, w, edge);
   }
 
   /**
