@@ -51,6 +51,8 @@ export interface RopewaySpec {
   base: [number, number, number, number];
   tower: THREE.BufferGeometry;
   carrier: THREE.BufferGeometry;
+  /** Riders seen in a carrier from loading to unloading (chairs; a gondola's cabins hide theirs). */
+  occupants: THREE.BufferGeometry | null;
   colors: readonly number[];
   /** Where each groomed track leaves the terminal, outward on the riders' side (local x, z), top then bottom. */
   trackTop: [number, number];
@@ -91,6 +93,14 @@ export class Ropeway implements LiftRailSource {
   private readonly bases: THREE.InstancedMesh;
   private readonly towers: THREE.InstancedMesh;
   private readonly carriers: THREE.InstancedMesh;
+  private readonly riders: THREE.InstancedMesh | null;
+  /** Loop times where riders get on (bottom) and off (top). */
+  private tLoad = 0;
+  private tUnload = 0;
+  private readonly lastT: Float64Array;
+  private readonly zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  /** Riders off at the top: where they set off down the run (s, l). */
+  onUnload: ((s: number, l: number) => void) | null = null;
   private readonly ropes: THREE.LineSegments;
   private readonly ropePos: Float32Array;
   private readonly track: THREE.Mesh;
@@ -146,6 +156,8 @@ export class Ropeway implements LiftRailSource {
     this.bases = new THREE.InstancedMesh(merge([paint(base, 0x77736c)]), mat, 2);
     this.towers = new THREE.InstancedMesh(spec.tower, mat, spec.towers);
     this.carriers = new THREE.InstancedMesh(spec.carrier, mat, light ? Math.ceil(spec.carriers / 2) : spec.carriers);
+    this.riders = spec.occupants ? new THREE.InstancedMesh(spec.occupants, mat, this.carriers.count) : null;
+    this.lastT = new Float64Array(this.carriers.count);
     const c = new THREE.Color();
     for (let i = 0; i < this.carriers.count; i++) this.carriers.setColorAt(i, c.setHex(spec.colors[i % spec.colors.length]!));
     this.towerX = new Float64Array(spec.towers);
@@ -169,6 +181,18 @@ export class Ropeway implements LiftRailSource {
     this.track = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ color: 0xe6eef8, roughness: 0.95, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
     for (const m of [this.bases, this.towers, this.carriers, this.ropes, this.track]) m.frustumCulled = false;
     this.group.add(this.bases, this.towers, this.carriers, this.ropes, this.track);
+    if (this.riders) {
+      this.riders.frustumCulled = false;
+      const jackets = [0xff3b6b, 0x19c3ff, 0xf4f4f4, 0x2fe07a, 0x111111, 0xff6a1a, 0x8a4dff];
+      for (let i = 0; i < this.riders.count; i++) this.riders.setColorAt(i, c.setHex(jackets[(i * 3) % jackets.length]!));
+      this.group.add(this.riders);
+    }
+  }
+
+  /** The snow there is built (heights come from the terrain workers a moment after start). */
+  private ready(s: number, l: number): boolean {
+    this.slope.toWorldXZ(s, l, this.xz);
+    return Number.isFinite(this.height(this.xz[0]!, this.xz[1]!));
   }
 
   private rnd(): number {
@@ -311,8 +335,11 @@ export class Ropeway implements LiftRailSource {
     // The loop: round the top wheel, down to the bottom, round its wheel, back up.
     this.np = 0;
     this.terminalLoop(0);
+    this.tUnload = this.pt[5]!; // (riders stand up just inside the top terminal, on the arriving rail)
     this.lineRun(0, 1);
+    const b0 = this.np;
     this.terminalLoop(1);
+    this.tLoad = this.pt[Math.min(this.np - 1, b0 + 16 + 3)]!; // (the chair picks them up on the leaving rail)
     this.lineRun(1, 0);
     this.loopTime = this.pt[this.np - 1]! + 1;
     for (let k = 0; k < MAXP; k++) {
@@ -383,7 +410,7 @@ export class Ropeway implements LiftRailSource {
     const sp = this.spec;
     this.group.position.set(-origin.x, -origin.y, -origin.z);
     // Set out again only once the bottom terminal is well behind; the new one far ahead, out of sight.
-    if (this.topS + sp.len < riderS - 200) {
+    if (this.topS + sp.len < riderS - 200 && this.ready(riderS + (this.demo ? 40 : this.topS < -1e8 ? 300 : 1000), riderL)) {
       const s = riderS + (this.demo ? 40 : this.topS < -1e8 ? 300 + this.rnd() * 200 : 1000 + this.rnd() * 300);
       // Of a few candidate lines, the one whose terminals stand on the gentlest snow.
       let best = 1e9, bs = s, bl = 0;
@@ -395,6 +422,7 @@ export class Ropeway implements LiftRailSource {
       }
       this.place(bs, bl);
     }
+    if (this.np < 2) return;
     this.clock = (this.clock + dt) % this.loopTime;
     const n = this.carriers.count;
     for (let i = 0; i < n; i++) {
@@ -412,7 +440,17 @@ export class Ropeway implements LiftRailSource {
       this.q.setFromEuler(this.e);
       this.m4.compose(this.p, this.q, this.one);
       this.carriers.setMatrixAt(i, this.m4);
+      // Two in three carriers have riders, from the load point round to the unload point.
+      const full = i % 3 !== 2, aboard = full && (t >= this.tLoad || t <= this.tUnload);
+      if (this.riders) this.riders.setMatrixAt(i, aboard ? this.m4 : this.zero);
+      const last = this.lastT[i]!;
+      if (full && this.onUnload && last < this.tUnload && t >= this.tUnload && t - last < 1) {
+        // Off at the top: down the track from the terminal and away down the run.
+        this.onUnload(this.topS + 45, this.gl + (this.corridor(this.topS) >= this.gl ? 1 : -1) * 30);
+      }
+      this.lastT[i] = t;
     }
     this.carriers.instanceMatrix.needsUpdate = true;
+    if (this.riders) this.riders.instanceMatrix.needsUpdate = true;
   }
 }
