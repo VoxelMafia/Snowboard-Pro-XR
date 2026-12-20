@@ -4,8 +4,10 @@ import type { FlagStore } from '../flow/DreamPolicy';
 export const STEP = 2;
 /** Longest line kept: 15 km. Recording uses this one buffer, so riding never allocates. */
 const MAX = 7500;
-/** Runs kept per start. */
-const TOP = 3;
+/** Runs kept per start: every one rides along as a ghost (GhostRiders draws the few nearest in sight). */
+export const TOP = 24;
+/** Characters kept per start at most (localStorage holds about five million in all): the lowest runs go first. */
+const BUDGET = 1_200_000;
 /** A sideways jump between two samples no board makes (put back on the snow elsewhere): the track breaks. */
 const JUMP = 4;
 /** Longest wait kept between two points, s: ghosts don't sit out a fall or a rest. */
@@ -28,6 +30,8 @@ const CHANNELS = {
   flip: 0.02,
   /** Edge angle, rad, + toe side. */
   edge: 0.02,
+  /** On a rail or box: 0 not, 1 board along it (50-50, presses), 2 across it (slides). */
+  rail: 1,
 } as const;
 type Channel = keyof typeof CHANNELS;
 const NAMES = Object.keys(CHANNELS) as Channel[];
@@ -47,18 +51,18 @@ export interface RunLine extends Readonly<Record<Channel, Float32Array>> {
 }
 
 /** One moment of the ride (reused by the caller). */
-export interface RideSample { s: number; l: number; down: boolean; time: number; y: number; yaw: number; flip: number; edge: number }
+export interface RideSample { s: number; l: number; down: boolean; time: number; y: number; yaw: number; flip: number; edge: number; rail: number }
 
 const blank = (n: number): RunLine => ({
   score: 0, s0: 0, n: 0, timed: true, l: new Float32Array(n), down: new Float32Array(n), t: new Float32Array(n),
-  y: new Float32Array(n), yaw: new Float32Array(n), flip: new Float32Array(n), edge: new Float32Array(n),
+  y: new Float32Array(n), yaw: new Float32Array(n), flip: new Float32Array(n), edge: new Float32Array(n), rail: new Float32Array(n),
 });
 const TAU = Math.PI * 2;
 /** The shortest way round from one angle to another. */
 export const turn = (from: number, to: number): number => { const d = (to - from) % TAU; return d > Math.PI ? d - TAU : d < -Math.PI ? d + TAU : d; };
 
 /**
- * Records the run being ridden and keeps the three highest-scoring ones per start (peak and world
+ * Records the run being ridden and keeps the TOP highest-scoring ones per start (peak and world
  * seed). One run is everything from a drop to the next drop, falls included: a fall loses the
  * tricks not yet banked but neither the score nor the line.
  */
@@ -68,7 +72,7 @@ export class BestRun {
   private top: RunLine[] = [];
   private readonly rec = blank(MAX);
   private started = false;
-  private readonly at = { s: 0, l: 0, t: 0, y: 0, yaw: 0, flip: 0, edge: 0, time: 0 };
+  private readonly at = { s: 0, l: 0, t: 0, y: 0, yaw: 0, flip: 0, edge: 0, time: 0, rail: 0 };
   /** The board has marked the snow without a break since the last stored point. */
   private marking = false;
   /** This run's place among the kept ones: it replaces itself as it goes on. */
@@ -108,6 +112,7 @@ export class BestRun {
         rec.yaw[i] = at.yaw + (yaw - at.yaw) * f;
         rec.flip[i] = at.flip + (flip - at.flip) * f;
         rec.edge[i] = at.edge + (p.edge - at.edge) * f;
+        rec.rail[i] = f < 0.5 ? at.rail : p.rail; // a style, not a number to blend
         rec.down[i] = this.marking ? 1 : 0;
         this.marking = p.down;
       }
@@ -119,6 +124,7 @@ export class BestRun {
     at.l = p.l;
     at.y = p.y;
     at.edge = p.edge;
+    at.rail = p.rail;
     at.time = p.time;
   }
 
@@ -135,7 +141,9 @@ export class BestRun {
     top.splice(i < 0 ? top.length : i, 0, run);
     top.length = Math.min(top.length, TOP);
     this.mine = run;
-    this.store.set(this.key, encode(top));
+    let saved = encode(top);
+    while (saved.length > BUDGET && top.length > 1) { if (top.pop() === run) this.mine = null; saved = encode(top); }
+    this.store.set(this.key, saved);
     return true;
   }
 }
@@ -169,7 +177,8 @@ export function decode(raw: string | null): RunLine[] {
     return (o as Record<string, unknown>[]).map((e) => {
       const n = (e['l'] as string).length, r = blank(n);
       for (const c of NAMES) {
-        const str = e[c] as string;
+        const str = e[c] as string | undefined;
+        if (str === undefined) continue; // a channel added since the run was kept: zero all along
         if (str.length !== n) throw new Error('length');
         for (let i = 0, q = 0; i < n; i++) r[c][i] = (q += str.charCodeAt(i) - ZERO) * CHANNELS[c];
       }
