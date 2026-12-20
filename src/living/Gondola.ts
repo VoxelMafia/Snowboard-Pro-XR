@@ -134,10 +134,6 @@ export class Gondola implements LiftRailSource {
   private readonly pz = new Float64Array(MAXP);
   private readonly pt = new Float64Array(MAXP);
   private np = 0;
-  private tUnload = 0;
-  private readonly lastT = new Float64Array(CABINS);
-  /** Riders out of a cabin at the summit: where they set off down the run (s, l). */
-  onUnload: ((s: number, l: number) => void) | null = null;
   private loopTime = 1;
   private clock = 0;
   private topS = -1e9;
@@ -323,7 +319,6 @@ export class Gondola implements LiftRailSource {
     // valley station, round its wheel, back up, round the summit wheel.
     this.np = 0;
     this.stationLoop(0, -1); // summit: arrive on -x (the apron side when not flipped), leave on +x
-    this.tUnload = this.pt[5]!;
     this.lineRun(0, 1, true);
     this.stationLoop(1, -1);
     this.lineRun(1, 0, false);
@@ -446,12 +441,6 @@ export class Gondola implements LiftRailSource {
       this.q.setFromEuler(this.e);
       this.m4.compose(this.p, this.q, this.one);
       this.cabins.setMatrixAt(i, this.m4);
-      // A full cabin at the summit: its riders walk out to the apron and ride off down the track.
-      const last = this.lastT[i]!;
-      if (this.onUnload && i % 2 === 0 && last < this.tUnload && t >= this.tUnload && t - last < 1) {
-        this.onUnload(this.topS + 45, this.gl + (this.corridor(this.topS) >= this.gl ? 1 : -1) * 30);
-      }
-      this.lastT[i] = t;
     }
     this.cabins.instanceMatrix.needsUpdate = true;
   }

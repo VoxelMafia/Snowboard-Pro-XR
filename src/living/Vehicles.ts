@@ -2,15 +2,14 @@ import * as THREE from 'three';
 import { merge, paint } from '../render/Models';
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { SnowPuffs } from './SnowPuffs';
-import type { Crew } from './Crew';
 
 /**
  * Things that move on the mountain far from the rider's line, each going about its own business
  * (Darius: realistic behaviour with an agenda; see knowledge-dream-world.md):
- * - The heli flies drops: out to a high spot on a ridge, sets down, a crew of three gets out and
+ * - The heli flies drops: out to a high spot on a ridge, sets down for a few seconds, and
  *   drops in, it lifts off and flies to the next. A jump on the rider's line takes priority: it
  *   breaks off and crosses the gap under the lip, then goes back to its drops.
- * - Snowmobiles tow a rider up a face on a rope, let them go at the top and run back down.
+ * - Snowmobiles climb a face and run back down.
  * - The snowcat grooms a far face by day; at dusk it crosses under the jumps on the rider's line,
  *   lights on, just as the rider flies over.
  * Pure scenery: nothing here can be hit, and nothing sits on the groomed corridors.
@@ -21,9 +20,9 @@ import type { Crew } from './Crew';
 
 type Slope = { toWorldXZ(s: number, l: number, out: Float64Array): Float64Array };
 
-interface Mover { s: number; l: number; dir: number; speed: number; phase: number; x: number; y: number; z: number; yaw: number; tow: number; climb: number }
+interface Mover { s: number; l: number; dir: number; speed: number; phase: number; x: number; y: number; z: number; yaw: number }
 
-/** The heli's agenda: fly to the drop spot, set down and let the crew out, lift off. */
+/** The heli's agenda: fly to the drop spot, set down a while, lift off. */
 const FERRY = 0, LANDED = 1, LIFT = 2;
 
 /** The cat's speed across the slope when it crosses under a jump, m/s (a fast cat, 22 km/h). */
@@ -132,8 +131,6 @@ export class Vehicles {
      * and the jump's lateral into `out` and returns true, or false if there is none in reach.
      */
     private readonly nextJump: ((fromS: number, toS: number, l: number, out: { lipS: number; passS: number; l: number }) => boolean) | null = null,
-    /** The riders the heli drops and the sleds tow. */
-    private readonly crew: Crew | null = null,
   ) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 });
     const n = light ? 2 : 4;
@@ -148,8 +145,8 @@ export class Vehicles {
     this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.3, 0.12), new THREE.MeshBasicMaterial({ toneMapped: false }), n + 3);
     this.lamps.frustumCulled = false;
     this.group.add(this.lamps);
-    for (let i = 0; i < n; i++) this.sledState.push({ s: -1e9, l: 0, dir: 1, speed: 0, phase: 0, x: 0, y: 0, z: 0, yaw: 0, tow: -1, climb: 0 });
-    this.catState = { s: -1e9, l: 0, dir: -1, speed: 3, phase: 0, x: 0, y: 0, z: 0, yaw: 0, tow: -1, climb: 0 };
+    for (let i = 0; i < n; i++) this.sledState.push({ s: -1e9, l: 0, dir: 1, speed: 0, phase: 0, x: 0, y: 0, z: 0, yaw: 0 });
+    this.catState = { s: -1e9, l: 0, dir: -1, speed: 3, phase: 0, x: 0, y: 0, z: 0, yaw: 0 };
   }
 
   private rnd(): number {
@@ -201,7 +198,6 @@ export class Vehicles {
   private heliBank = 0;
   private heliState = FERRY;
   private heliClock = 0;
-  private crewOut = 0;
   /** The jump the cat crosses under (as the heli's gap). */
   private readonly catGap = { lipS: 0, passS: -1, l: 0 };
   /**
@@ -278,16 +274,11 @@ export class Vehicles {
       if (this.heliState === FERRY) {
         // Cruise in high, flare and settle on the skids once over the spot.
         ty = snow + (far > 120 ? 60 : far > 25 ? 15 + far * 0.35 : 0.3);
-        if (far < 3 && this.hp.y - snow < 1.5) { this.heliState = LANDED; this.heliClock = 0; this.crewOut = 0; }
+        if (far < 3 && this.hp.y - snow < 1.5) { this.heliState = LANDED; this.heliClock = 0; }
       } else if (this.heliState === LANDED) {
-        // Rotor turning, crew out one by one, crouched; they drop in once the heli is gone.
+        // Rotor turning on the ridge a few seconds, as for a drop.
         ty = snow + 0.3;
         this.heliClock += dt;
-        while (this.crew && this.crewOut < 3 && this.heliClock > 1.5 + this.crewOut * 1.2) {
-          const side = this.crewOut - 1;
-          this.crew.spawn(this.heliS + 4, this.heliL + side * 3 + 4, 9 - this.crewOut * 1.2 + this.crewOut * 2.5);
-          this.crewOut++;
-        }
         if (this.heliClock > 6.5) { this.heliState = LIFT; this.heliClock = 0; }
       } else {
         // Straight up off the ridge, then away to the next drop.
@@ -345,20 +336,10 @@ export class Vehicles {
         v.speed = 10 + this.rnd() * 8;
         v.phase = this.rnd() * 6.28;
         v.x = 1e9;
-        if (v.tow >= 0 && this.crew) this.crew.release(v.tow);
-        v.tow = -1; v.climb = 0;
-        // Going up: it tows a rider on a rope, to let them go at the top of the face.
-        if (v.dir < 0 && this.crew) { v.tow = this.crew.hold(v.s + 7, v.l); v.speed = 9 + this.rnd() * 3; }
       }
       const first = v.x === 1e9;
       v.s += v.dir * v.speed * dt;
-      v.phase += dt * (v.tow >= 0 ? 0.4 : 0.9);
-      if (v.tow >= 0 && this.crew) {
-        // The rope: the rider follows 7 m behind in the sled's track.
-        this.crew.place(v.tow, v.s + 7, v.l + Math.sin(v.phase - 0.25) * 18);
-        v.climb += v.speed * dt;
-        if (v.climb > 220) { this.crew.release(v.tow); v.tow = -1; v.dir = 1; v.speed = 12 + this.rnd() * 6; }
-      }
+      v.phase += dt * 0.9;
       this.onGround(v, 1.2, 0.6);
       if (first) this.onGround(v, 1.2, 0.6);
       this.sleds.setMatrixAt(i, this.m4);
