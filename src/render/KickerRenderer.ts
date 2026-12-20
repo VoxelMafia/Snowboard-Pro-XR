@@ -130,6 +130,9 @@ export class KickerRenderer {
     for (let i = 0; i < n; i++) {
       const e = shown[i]!, f = e.f;
       const lip = f.s + f.inRun, hw = wedgeHalf(f);
+      // A kicker whose ground is not made yet waits for it (the mountain thread is making it):
+      // reading it now would build whole chunks in the middle of a frame.
+      if (!(e.paintNear && e.paintFar && e.wedge) && !this.groundReady(f, hw)) { this.atS = NaN; continue; }
       e.near = cv.y > cv.x && lip - 2 >= cv.x && lip + 2 <= cv.y && f.lateral - hw - 2 >= cv.z && f.lateral + hw + 2 <= cv.w;
       if (e.near) {
         e.paintNear ??= this.buildPaint(f, true);
@@ -146,6 +149,17 @@ export class KickerRenderer {
     // Forget kickers left far behind (rebuilt if the rider comes back).
     if (this.entries.size > this.max * 4) {
       for (const [id, e] of this.entries) if (e.f.s + e.f.length < riderS - 200 || Math.abs(e.f.lateral - riderL) > this.side * 2) this.entries.delete(id);
+    }
+  }
+
+  /** True if the ground under f's whole footprint is there to read (asking for what is not). */
+  private groundReady(f: Feature, hw: number): boolean {
+    const t = this.terrain, end = f.s + f.length;
+    let ok = true;
+    for (let s = f.s; ; s = Math.min(end, s + 40)) {
+      if (!t.ask(s, f.lateral - hw - 2)) ok = false;
+      if (!t.ask(s, f.lateral + hw + 2)) ok = false;
+      if (s >= end) return ok;
     }
   }
 

@@ -295,6 +295,8 @@ scene.add(railView.group);
 const kickerView = new KickerRenderer(features, terrain, quality.nearCell, terrainView.covered,
   (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength, quality.name === 'desktop' ? 800 : 400, quality.name === 'desktop' ? 24 : 12);
 scene.add(kickerView.group);
+// Sections (kickers, monster, wild layer) are laid out on the mountain thread before they come into view.
+mountains[0]?.design(features, (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength + 300, quality.name === 'desktop' ? 800 : 400);
 const rig = new FirstPersonRig(camera);
 rig.lookPitch = Number(params.get('pitch') ?? rig.lookPitch);
 rig.lookYaw = Number(params.get('yaw') ?? rig.lookYaw);

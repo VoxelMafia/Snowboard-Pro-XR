@@ -1049,6 +1049,20 @@ export class FeaturePlacer implements RailProvider {
       // A deadfall line with a trunk missing is no line: the rest of it goes too.
       if (list.length !== all.length) list = list.filter((f) => !f.line || all.every((g) => g.line !== f.line || list!.includes(g)));
     }
+    this.store(key, list);
+    return list;
+  }
+
+  /**
+   * Section (k, b) as laid out on the mountain thread (the same seed and the same design, so the
+   * same list): kept as if laid out here, so the riding thread never stops to design a section.
+   */
+  adoptSection(k: number, b: number, list: Feature[]): void {
+    const key = FeaturePlacer.key(k, b);
+    if (!this.cache.has(key)) this.store(key, list);
+  }
+
+  private store(key: number, list: Feature[]): void {
     if (this.cache.size > 256) {
       const old = this.cache.keys().next().value!;
       this.cache.delete(old);
@@ -1057,7 +1071,6 @@ export class FeaturePlacer implements RailProvider {
     this.cache.set(key, list);
     const kicks = list.filter((f) => f.runIn !== undefined);
     this.kickCache.set(key, kicks.length ? kicks : NONE);
-    return list;
   }
 
   /**

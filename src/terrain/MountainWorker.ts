@@ -1,8 +1,8 @@
 import { heliPeaks } from '../progress/Progress';
 import { makeRoads } from '../progress/RoadWorld';
 import { ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
-import { FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
-import type { MountainConfig, MountainMessage } from './MountainClient';
+import { type Feature, FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
+import type { MountainConfig, MountainMessage, SectionMessage } from './MountainClient';
 import { SlopeSpline } from './SlopeSpline';
 import { TileBaker } from './TileBaker';
 
@@ -13,6 +13,7 @@ import { TileBaker } from './TileBaker';
 let chunk: (index: number, li: number, out: Float32Array) => void;
 let tile: (index: number, li: number, out: Float32Array) => void;
 let follow: (s: number, l: number) => void;
+let section: (k: number, b: number) => SectionMessage;
 
 function start({ seed, cell, width, loose, grid }: MountainConfig): void {
   const spline = new SlopeSpline({ seed });
@@ -26,6 +27,7 @@ function start({ seed, cell, width, loose, grid }: MountainConfig): void {
   const gen = loose ? ground : new ChunkGenerator(spline, { seed, cell, width, decorate });
   const baker = new TileBaker(gen, features, grid);
   chunk = (index, li, out) => { out.set(ground.getChunk(index, li).heights); };
+  section = (k, b) => ({ section: true, k, b, list: features.section(k, b) as Feature[] });
   tile = (index, li, out) => { for (const _ of baker.bake(out, index, li)) void _; };
   follow = (s, l) => {
     gen.evictBefore(s - 640, l, loose ? 2400 : 3200);
@@ -34,9 +36,10 @@ function start({ seed, cell, width, loose, grid }: MountainConfig): void {
   };
 }
 
-const port = self as unknown as { onmessage: (e: MessageEvent<MountainConfig | MountainMessage>) => void; postMessage(m: unknown, t?: Transferable[]): void };
+const port = self as unknown as { onmessage: (e: MessageEvent<MountainConfig | MountainMessage | SectionMessage>) => void; postMessage(m: unknown, t?: Transferable[]): void };
 port.onmessage = ({ data: m }) => {
   if ('seed' in m) { start(m); return; }
+  if ('section' in m) { port.postMessage(section(m.k, m.b)); return; }
   const out = new Float32Array(m.buffer);
   (m.tile ? tile : chunk)(m.index, m.li, out);
   port.postMessage(m, [m.buffer]);
