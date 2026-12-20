@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { BestRun, TOP, decode, encode, lineAt } from '../src/progress/BestRun';
+import { BestRun, TOP, forgetOldRuns, decode, encode, lineAt } from '../src/progress/BestRun';
 import { GRAB_KINDS, POSE_COUNT, crewUniforms, drawOutfits, poseIndex, wrapForSpin } from '../src/render/CrewModel';
 import { BestTrack } from '../src/render/BestTrack';
+import { forgetOldTracks } from '../src/living/TrackMemory';
 import { GHOSTS, GhostRiders } from '../src/render/GhostRiders';
 import { Object3D } from 'three';
 
@@ -91,6 +92,18 @@ describe('best run line', () => {
     // The single best line as it was first stored: still a track, but no ghost.
     const old = decode('{"score":7,"s0":214,"d":[-4000,20,20,20],"c":[2,1,1]}')[0]!;
     expect([old.n, old.timed, old.l[1], ...old.down].map((x) => (typeof x === 'number' ? Math.round(x) : x))).toEqual([4, false, -199, 1, 1, 0, 1]);
+  });
+});
+
+describe('a changed mountain', () => {
+  it('drops runs and old tracks kept on an older terrain, and nothing else', () => {
+    const m = new Map([['sbx.best.v1.1337.212.-200', 'old'], ['sbx.best.v2.1337.212.-200', 'new'], ['sbx.tracks.v1.a', 'old'], ['sbx.progress.v1', 'keep']]);
+    const storage = { get length() { return m.size; }, key: (i: number) => [...m.keys()][i] ?? null, removeItem: (k: string) => { m.delete(k); } };
+    expect(forgetOldRuns(storage) + forgetOldTracks(storage)).toBe(2);
+    expect([...m.keys()]).toEqual(['sbx.best.v2.1337.212.-200', 'sbx.progress.v1']);
+    const r = new BestRun({ get: (k) => m.get(k) ?? null, set: (k, v) => { m.set(k, v); } });
+    r.begin('x'); ride(r, 0, 100); r.keep(5);
+    expect(m.has('sbx.best.v2.x')).toBe(true); // new runs go under the new version
   });
 });
 

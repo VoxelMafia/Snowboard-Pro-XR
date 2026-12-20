@@ -35,7 +35,8 @@ import { markSummit } from './render/SummitMarks';
 import { BestTrack } from './render/BestTrack';
 import { GHOSTS, GhostRiders } from './render/GhostRiders';
 import { GRAB_KINDS } from './render/CrewModel';
-import { BestRun } from './progress/BestRun';
+import { BestRun, forgetOldRuns } from './progress/BestRun';
+import { forgetOldTracks } from './living/TrackMemory';
 import { arrival, besideFriend, bump, standBeside, startSpot, type CrewWorld } from './net/Crew';
 import { Doing, still } from './net/Motion';
 import { PeerNetwork } from './net/PeerNetwork';
@@ -238,6 +239,7 @@ bindTrailMap(trailMap);
 // The highest-scoring run from this start stays in the snow as an older, half-filled track.
 const bestTrack = new BestTrack();
 bindBestTrack(bestTrack);
+try { forgetOldRuns(localStorage); forgetOldTracks(localStorage); } catch { /* no storage: nothing kept anyway */ }
 const bestRun = new BestRun(browserStore());
 /** Every kept best run rides along as a ghost, waiting with the rider at the start; the few nearest in sight are drawn. */
 const ghosts = new GhostRiders(spline, terrain, quality.name === 'desktop');

@@ -1,4 +1,5 @@
 import type { FlagStore } from '../flow/DreamPolicy';
+import { forgetOlder } from '../progress/BestRun';
 
 /** Metres of fall line between two stored points. */
 const STEP = 2;
@@ -6,7 +7,9 @@ const STEP = 2;
 const MAX = 12000;
 /** Runs remembered per start. */
 const KEEP = 3;
-const KEY = 'sbx.tracks.v1.';
+/** Versioned with the terrain, as BestRun's runs are: old lines from a mountain that has changed are dropped. */
+const KEY = 'sbx.tracks.v2.';
+export const forgetOldTracks = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.tracks.', KEY);
 /** One character per point: lateral step in units of 5 cm (offset), times two, plus 1 while on the snow. */
 const UNIT = 0.05, ZERO = 0x2000, REACH = 0x0fff;
 /** How far ahead of the rider old tracks are laid into the snow, and how much is laid at a time, metres. */

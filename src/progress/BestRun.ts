@@ -12,7 +12,24 @@ const BUDGET = 1_200_000;
 const JUMP = 4;
 /** Longest wait kept between two points, s: ghosts don't sit out a fall or a rest. */
 const MAX_WAIT = 1;
-const KEY = 'sbx.best.v1.';
+/**
+ * Where runs are kept. The version is the terrain's: when the mountain changes under the lines
+ * (new tunnels, gorges, kickers in the snow), raise it and the old runs, which would ride through
+ * ground that is no longer there, are dropped (see forgetOldRuns). TrackMemory's old tracks go with them.
+ */
+const KEY = 'sbx.best.v2.';
+
+/** Remove every entry under `family` but those of version `keep` (e.g. 'sbx.best.', 'sbx.best.v2.'): they free their space. */
+export function forgetOlder(storage: Pick<Storage, 'length' | 'key' | 'removeItem'>, family: string, keep: string): number {
+  let gone = 0;
+  for (let i = storage.length - 1; i >= 0; i--) {
+    const k = storage.key(i);
+    if (k && k.startsWith(family) && !k.startsWith(keep)) { storage.removeItem(k); gone++; }
+  }
+  return gone;
+}
+/** Drop the runs kept on an older mountain. */
+export const forgetOldRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.', KEY);
 
 /** What is stored at every point, and the unit it is rounded to. */
 const CHANNELS = {
