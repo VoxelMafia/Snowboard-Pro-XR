@@ -82,6 +82,8 @@ const TOP = 10, END = 252;
 /** Worlds with benches and clearings where a little tarn may lie, how often a section gets one, the steepest grade it lies on and its shore bank, metres. */
 const TARNS = new Set(['bowl', 'pillows', 'japan', 'glades', 'course', 'gully', 'cliffs', 'ridge']);
 const TARN_P = 0.75, TARN_GRADE = 0.42, TARN_SHORE = 2;
+/** Most link hits a section gets, and what a link may be (small: it carries the flow on). */
+const MAX_LINKS = 8, LINK_ITEMS: readonly Item[] = ['popper', 'roller', 'table', 'log'];
 /** Most snow-capped stumps the layer adds to a section (they share the boulder budget of a row). */
 const MAX_STUMPS = 6;
 
@@ -320,6 +322,36 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
         s = end + 4 + rnd(400 + i) * 8;
         last = item;
       } else s += 7;
+    }
+  }
+
+  // --- Links: a hit that runs out onto nothing gets the next one -------------------------------
+  // A line of the world's own (a trunk line, a fence, a drop, a kicker's landing, a pillow stack)
+  // that ends with open snow below it gets a small hit 6 to 14 m past its end, on its own line, so
+  // the rider flows from one into the next: grind off the rail, pop the lip, land, pop again.
+  {
+    const ends = new Map<number, { e: number; l: number }>();
+    for (const f of laid) {
+      // (the world's rail lines and drops; a monster's shaped snow is left as it is built)
+      if (f.wild || f.stump || !(f.line !== undefined || f.kind === 'cliff')) continue;
+      const key = f.line ?? f.id, o = ends.get(key);
+      if (!o || f.s + f.length > o.e) ends.set(key, { e: f.s + f.length, l: f.lateral + (f.skew ?? 0) / 2 });
+    }
+    let links = 0;
+    for (const [key, { e, l }] of ends) {
+      if (links >= MAX_LINKS) break;
+      let next = false;
+      for (const g of laid) {
+        if ((g.line ?? g.id) === key || g.kind === 'glade' || g.kind === 'couloir') continue;
+        if (g.s >= e - 5 && g.s <= e + 30 && Math.abs(g.lateral - l) < Math.max(10, g.width / 2 + 4)) { next = true; break; }
+      }
+      if (next) continue;
+      for (const g of laid) if (g.sculpt && g.s < e + 80 && g.s + g.length > e - 20 && Math.abs(g.lateral - l) < g.width / 2 + 30) { next = true; break; }
+      if (next) continue;
+      const i = 0x4000 + links * 16 + (key % 997);
+      linking: for (const gap of [6, 10, 14]) for (const item of LINK_ITEMS) {
+        if (!Number.isNaN(lay(build(item, e + gap, l, i)))) { links++; break linking; }
+      }
     }
   }
 
