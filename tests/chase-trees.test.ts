@@ -55,3 +55,57 @@ describe('chase camera and trees', () => {
     }
   });
 });
+
+describe('chase camera in a tree crash', () => {
+  it('the rider ends up at the trunk, deep in the crown: the camera still stays out of the branches', () => {
+    // Tall spruces, up to an old-growth fir 24 m high and 7 m wide at the foot. The rider rides
+    // straight into one and stops at the stem: every sight line to them runs through branches.
+    for (const [H, R] of [[14, 4], [24, 7]] as const) {
+    const tall = (x: number, y: number, z: number): boolean => {
+      if (y < 0 || y > H) return false;
+      const r = R * (1 - y / H) + 0.3;
+      return x * x + z * z < r * r;
+    };
+    for (const off of [0, 0.5, 1.2]) {
+      const chase = new ChaseCamera();
+      const cam = new THREE.PerspectiveCamera();
+      chase.crowns = tall;
+      const rider = new THREE.Vector3(off, 0, 40), travel = new THREE.Vector3(0, 0, -1);
+      let inside = 0;
+      for (let f = 0; f < 360; f++) {
+        const speed = rider.z > 0.4 ? 12 : 0; // crash: stopped at the stem
+        rider.z = Math.max(0.4, rider.z - speed / 60);
+        chase.update(1 / 60, cam, rider, travel, speed, () => 0);
+        if (f > 20 && tall(cam.position.x, cam.position.y, cam.position.z)) inside++;
+      }
+      expect(inside, `tree ${H} m, offset ${off}`).toBe(0);
+    }
+    }
+  });
+
+  it('crashed into a tree in a close-set wood: the lens finds a gap between the crowns', () => {
+    // Old-growth firs 22 m high, 7 m wide at the foot, every 10 m in rows (the skirts overlap).
+    const fir = (tx: number, tz: number) => (x: number, y: number, z: number): boolean => {
+      if (y < 0 || y > 22) return false;
+      const r = 7 * (1 - y / 22) + 0.3;
+      return (x - tx) ** 2 + (z - tz) ** 2 < r * r;
+    };
+    const wood: ((x: number, y: number, z: number) => boolean)[] = [];
+    for (let i = -4; i <= 4; i++) for (let j = -2; j <= 8; j++) wood.push(fir(i * 10, -j * 10));
+    const any = (x: number, y: number, z: number) => wood.some((t) => t(x, y, z));
+    const chase = new ChaseCamera();
+    const cam = new THREE.PerspectiveCamera();
+    chase.crowns = any;
+    // Down the lane between two rows, then into the trunk at (0, -30).
+    const rider = new THREE.Vector3(5, 0, 20), travel = new THREE.Vector3(0, 0, -1);
+    let inside = 0;
+    for (let f = 0; f < 420; f++) {
+      if (rider.z > -27) rider.z -= 10 / 60;
+      else rider.set(0.4, 0, -29.6); // crashed at the stem
+      chase.update(1 / 60, cam, rider, travel, rider.z > -27 ? 10 : 0, () => 0);
+      if (f > 20 && any(cam.position.x, cam.position.y, cam.position.z)) inside++;
+    }
+    expect(inside).toBe(0);
+  });
+});
+
