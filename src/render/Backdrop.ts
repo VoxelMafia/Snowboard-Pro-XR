@@ -96,6 +96,7 @@ const VERT = /* glsl */ `
 
 const FRAG = /* glsl */ `
   uniform vec3 uSunDir, uSunCol, uSkyCol, uHaze, uHazeWarm;
+  uniform float uVeil;
   varying vec3 vP;
   varying vec3 vN;
   varying vec3 vShade;
@@ -226,6 +227,8 @@ const FRAG = /* glsl */ `
     vec3 fogCol = mix(uHaze, uHazeWarm, pow(toSun, 5.0));
     col = mix(col, fogCol, fog);
     col += uSunCol * pow(toSun, 14.0) * 0.20 * (0.4 + fog); // solar aureole veiling peaks under the sun
+    // Snow shower: the range fades into soft white air, the top last (heavy snow: under 500 m visibility).
+    col = mix(col, mix(uHaze, vec3(0.93, 0.95, 0.98) * clamp(uSunCol.g * 1.4, 0.12, 1.0), 0.5), uVeil * (0.92 - 0.25 * smoothstep(0.0, 1500.0, vP.y - (${FLOOR.toFixed(1)}))));
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -237,6 +240,8 @@ export interface BackdropColors {
   sky: THREE.Color;
   haze: THREE.Color;
   hazeWarm: THREE.Color;
+  /** Falling-snow veil 0..1 (living/Weather): a shower swallows the far range. */
+  veil?: { value: number };
 }
 
 /**
@@ -392,6 +397,7 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
       uSkyCol: { value: colors.sky },
       uHaze: { value: colors.haze },
       uHazeWarm: { value: colors.hazeWarm },
+      uVeil: colors.veil ?? { value: 0 },
     },
   });
   const m = new THREE.Mesh(g, mat);

@@ -60,7 +60,7 @@ export class Snowfall {
           vec4 mv = viewMatrix * vec4(p, 1.0);
           float d = -mv.z;
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = clamp((0.018 + s.z * 0.022) * (1.0 + 1.4 * uSnow * s.y) * projectionMatrix[1][1] * 380.0 / max(d, 0.1), 0.9, 4.5 + 2.5 * uSnow);
+          gl_PointSize = clamp((0.018 + s.z * 0.022) * (1.0 + 2.2 * uSnow * s.y) * projectionMatrix[1][1] * 380.0 / max(d, 0.1), 0.9 + 0.8 * uSnow, 4.5 + 4.0 * uSnow);
           vec3 viewDir = normalize(p - cameraPosition);
           float back = pow(max(dot(viewDir, uSunDir), 0.0), 5.0);
           float glint = step(0.72, fract(sin(s.x * 91.7 + uTime * (1.8 + s.y * 2.4)) * 43758.5));
