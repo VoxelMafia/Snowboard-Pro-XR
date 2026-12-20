@@ -52,8 +52,9 @@ export class TunnelRails implements RailProvider {
         got.push(this.build(t, r, u0, RAIL_LEN));
       }
     } else {
-      // A spur: one rail down its level middle stretch, as long as the floor's ease-in at the mouths
+      // A spur: about one in three (by the seed; the rest are left free for riding) has one rail down its middle stretch, as long as the floor's ease-in at the mouths
       // leaves (in whole pieces), to one side (by the seed) so the other half of the tube stays free.
+      if (((Math.imul(t.id - 2 ** 45, 0x9e3779b1) >>> 0) % 3) !== 0) return cacheSet(this.cache, t.id, got);
       if (this.ready) {
         let all = true;
         for (let s = t.sa - SPUR_READ; s <= t.sb + SPUR_READ + 15.99; s += 16) all = this.ready(Math.min(s, t.sb + SPUR_READ), t.l) && all;
@@ -62,9 +63,7 @@ export class TunnelRails implements RailProvider {
       const len = t.sb - t.sa, span = Math.floor((len - 2 * SPUR_IN) / RAIL_PIECE) * RAIL_PIECE;
       if (span >= 3 * RAIL_PIECE) got.push(this.build(t, 0, (len - span) / 2, span));
     }
-    if (this.cache.size > 16) this.cache.delete(this.cache.keys().next().value!);
-    this.cache.set(t.id, got);
-    return got;
+    return cacheSet(this.cache, t.id, got);
   }
 
   /** Where down route r a rail fits: the first stretch where its floor rises and falls only with the snow. NaN if none. */
@@ -119,4 +118,11 @@ export class TunnelRails implements RailProvider {
     }
     return list;
   }
+}
+
+/** Keep `got` for `id` (the oldest of more than 16 let go). */
+function cacheSet(cache: Map<number, TunnelRail[]>, id: number, got: TunnelRail[]): TunnelRail[] {
+  if (cache.size > 16) cache.delete(cache.keys().next().value!);
+  cache.set(id, got);
+  return got;
 }

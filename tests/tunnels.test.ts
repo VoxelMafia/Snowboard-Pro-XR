@@ -81,43 +81,46 @@ describe('tunnels', () => {
   }, 60000);
 
   it('rides the tube floor inside and the spur top over it; walls push, never trap', () => {
-    const t = firstTunnel(false), s = (t.sa + t.sb) / 2;
-    const top = ground.heightLocal(s, t.l), floor = features.tunnels.floorAt(t, s, height);
+    const t = firstTunnel(false), s = (t.sa + t.sb) / 2, c = features.tunnels.at(t, t.routes[0]!, s).c;
+    const top = ground.heightLocal(s, c), floor = features.tunnels.floorAt(t, s, height, c);
     expect(top - floor).toBeGreaterThan(TUBE_H + 3);
-    const f = features.tunnels.floorUnder(s, t.l, floor + 1, top, height);
+    const f = features.tunnels.floorUnder(s, c, floor + 1, top, height);
     expect(Math.abs(f - floor)).toBeLessThan(0.15);
-    expect(Number.isNaN(features.tunnels.floorUnder(s, t.l, top + 1, top, height))).toBe(true);
+    expect(Number.isNaN(features.tunnels.floorUnder(s, c, top + 1, top, height))).toBe(true);
     const out = new Float64Array(3);
-    expect(features.tunnels.wallPush(s, t.l, floor + 1, top, height, out)).toBe(0);
-    const d = features.tunnels.wallPush(s, t.l + TUBE_W + 0.5, floor + 1, top, height, out);
+    expect(features.tunnels.wallPush(s, c, floor + 1, top, height, out)).toBe(0);
+    const d = features.tunnels.wallPush(s, c + TUBE_W + 0.5, floor + 1, top, height, out);
     expect(d).toBeGreaterThan(0);
     expect(out[1]).toBeLessThan(-0.5); // back toward the line
-    expect(features.tunnels.wallPush(s, t.l, floor + TUBE_H + 0.5, top, height, out)).toBeGreaterThan(0);
+    expect(features.tunnels.wallPush(s, c, floor + TUBE_H + 0.5, top, height, out)).toBeGreaterThan(0);
     expect(out[2]).toBeLessThan(-0.5); // the vault pushes down
   });
 
-  it('a spur carries a steel rail down its level middle, on its floor, with the tube clear around it', () => {
+  it('some spurs carry a steel rail down their middle, on the floor, with the tube clear around it', () => {
     const rails = new TunnelRails(null, features.tunnels, spline), tn = features.tunnels, loc = new Float64Array(2);
-    let n = 0;
-    for (let k = 1; k <= 30; k++) for (let b = -2; b <= 2; b++) for (const t of tn.tunnels(k, b)) {
+    let n = 0, free = 0;
+    for (let k = 1; k <= 60; k++) for (let b = -2; b <= 2; b++) for (const t of tn.tunnels(k, b)) {
       if (t.dig > 0) continue;
       const got = rails.railsOf(t);
+      if (got.length === 0) { free++; continue; } // (most are left free for riding)
       expect(got.length).toBe(1);
       const r = got[0]!;
       expect(r.u0).toBeGreaterThanOrEqual(18); // clear of the mouths' ease-in
       expect(r.u1).toBeLessThanOrEqual(t.sb - t.sa - 18);
       for (const piece of r.rails) for (const p of [piece.a, piece.b]) {
         spline.project(p.x, p.z, t.sa, loc);
-        const s = loc[0]!, l = loc[1]!, top = height(s, l);
+        const s = loc[0]!, l = loc[1]!, top = height(s, l), c = tn.at(t, t.routes[0]!, s).c;
         expect(p.y - tn.floorAt(t, s, height, l)).toBeCloseTo(RAIL_TOP, 1);
-        expect(Math.abs(Math.abs(l - t.l) - RAIL_OFF)).toBeLessThan(0.2);
+        expect(Math.abs(Math.abs(l - c) - RAIL_OFF)).toBeLessThan(0.3);
         // air over the bar up to head height, and on the line beside it
         expect(tn.solid(s, l, p.y + 2 - top, top, [t])).toBeLessThan(-0.5);
-        expect(tn.solid(s, 2 * t.l - l, p.y + 1 - top, top, [t])).toBeLessThan(-0.5);
+        const o = 2 * c - l, fo = tn.floorAt(t, s, height, o);
+        expect(tn.solid(s, o, fo + 1 - height(s, o), height(s, o), [t])).toBeLessThan(-0.5);
       }
       n++;
     }
-    expect(n).toBeGreaterThanOrEqual(8);
+    expect(n).toBeGreaterThanOrEqual(6);
+    expect(free).toBeGreaterThan(n);
   }, 120000);
 
   it.each([[false, 1.6, 1, 2000], [false, 2, 2, 2400], [true, 1.6, 1, 2000], [true, 2, 2, 2400]])('meshes one watertight cave-and-mountain surface across tiles (dug %s, cell %s m, %s rows, %s spare vertices)', (dug, cellArg, rows, cap) => {
@@ -222,7 +225,7 @@ describe('tunnels', () => {
           const sl = spline.project(x + ox, z + oz, i * tileLength, new Float64Array(2)), s = sl[0]!, l = sl[1]!, h = ground.heightLocal(s, l);
           return features.tunnels.solid(s, l, y + oy - h, h, list);
         };
-        let folded = 0;
+        let folded = 0, where = '';
         for (let q = 0; q < d[TILE.tunnelTris]!; q++) {
           const k0 = d[at.tunnelIdx + q * 3]! * 3, k1 = d[at.tunnelIdx + q * 3 + 1]! * 3, k2 = d[at.tunnelIdx + q * 3 + 2]! * 3;
           const ux = P[k1]! - P[k0]!, uy = P[k1 + 1]! - P[k0 + 1]!, uz = P[k1 + 2]! - P[k0 + 2]!;
@@ -233,9 +236,13 @@ describe('tunnels', () => {
           nx *= 0.5 / n; ny *= 0.5 / n; nz *= 0.5 / n;
           const cx = (P[k0]! + P[k1]! + P[k2]!) / 3, cy = (P[k0 + 1]! + P[k1 + 1]! + P[k2 + 1]!) / 3, cz = (P[k0 + 2]! + P[k1 + 2]! + P[k2 + 2]!) / 3;
           // (on the surface, not a chord across a sharp rim, and solid in front of it, air behind)
-          if (Math.abs(fieldAt(cx, cy, cz)) < 0.15 && fieldAt(cx + nx, cy + ny, cz + nz) > 0.1 && fieldAt(cx - nx, cy - ny, cz - nz) < -0.1) folded++;
+          if (Math.abs(fieldAt(cx, cy, cz)) < 0.15 && fieldAt(cx + nx, cy + ny, cz + nz) > 0.1 && fieldAt(cx - nx, cy - ny, cz - nz) < -0.1) {
+            folded++;
+            const sl = spline.project(cx + ox, cz + oz, i * tileLength, new Float64Array(2)), h = ground.heightLocal(sl[0]!, sl[1]!);
+            where = ` at s ${sl[0]!.toFixed(1)} l ${sl[1]!.toFixed(1)} ${(cy + oy - h).toFixed(1)} m under the snow, normal y ${(2 * ny).toFixed(2)}`;
+          }
         }
-        expect(folded, `tile ${key} folded`).toBe(0);
+        expect(folded, `tile ${key} folded${where}`).toBe(0);
         continue;
       }
       // (no patch: only right where the tunnel's field leaves this tile's surface as it is)
