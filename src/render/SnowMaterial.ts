@@ -241,7 +241,7 @@ const patchVertexGlsl = ({ cells, sub }: PatchTable): string => /* glsl */ `
  * `patch`: the dense mesh PowderPatch lays over the terrain around the rider. It shades exactly
  * like the terrain but its vertices really sink into the board's track.
  */
-export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: PatchTable): THREE.MeshStandardMaterial {
+export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: PatchTable, holeSink = 0): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.78,
@@ -253,12 +253,12 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v5-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? 1 : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `snow-v6-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnowSun = { value: SUN_DIR };
     if (hole) {
       shader.uniforms.uSnowHole = { value: hole };
-      shader.defines = { ...(shader.defines ?? {}), SNOW_HOLE: '' };
+      shader.defines = { ...(shader.defines ?? {}), [holeSink > 0 ? 'SNOW_SINK' : 'SNOW_HOLE']: '' };
     }
     const tr = trail;
     if (tr) {
@@ -275,11 +275,19 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        (patch ? patchVertexGlsl(patch) : '') + '#include <common>\n' + (patch ? '' : 'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n') + 'varying float vPiste;\nvarying float vSmooth;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;' + (sink ? TRAIL_VERTEX_GLSL : ''),
+        (patch ? patchVertexGlsl(patch) : '') + '#include <common>\n' + (patch ? '' : 'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n') + 'varying float vPiste;\nvarying float vSmooth;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;' + (sink ? TRAIL_VERTEX_GLSL : '') +
+          '\n#ifdef SNOW_SINK\nuniform vec4 uSnowHole;\n#endif',
       )
       .replace(
         '#include <begin_vertex>',
         '#include <begin_vertex>\nvSmooth = step(1.5, aPiste);\nvPiste = aPiste - 2.0 * vSmooth;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
+          // (holeSink: this coarser ring sinks deep wherever the finer ring draws over it, one of its
+          // cells in from the edge so no sunk triangle reaches past the finer ring: a tunnel's mouth
+          // in the finer ring then opens onto the tunnel, never onto this ring's closed hump. A
+          // vertex moved, not a pixel discarded, so the tile GPU keeps its early depth test.)
+          (hole && holeSink > 0
+            ? '#ifdef SNOW_SINK\nconst float sinkIn = ' + holeSink.toFixed(2) + ';\ntransformed.y -= 60.0 * step(uSnowHole.x + sinkIn, vSnowSL.y) * step(vSnowSL.y, uSnowHole.y - sinkIn) * step(uSnowHole.z + sinkIn, vSnowSL.x) * step(vSnowSL.x, uSnowHole.w - sinkIn);\n#endif\n'
+            : '') +
           (sink
             ? // The trench is real here: full depth around the rider, fading out before the patch ends.
               'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSink(sinkXZ, ' + patch!.step.toFixed(3) + ') * mix(' + TRENCH_POWDER + ', 0.05, vPiste) * (1.0 - clamp(aRock * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(1.25, 1.75, -aRock)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
@@ -591,6 +599,17 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           normal = normalize(normal - vec3(dFdx(rockCrag), dFdy(rockCrag), 0.0) * rockAmt * 2.8 * (1.0 - smoothstep(35.0, 120.0, camD)));
         }
         #endif`,
+      )
+      .replace(
+        // No sunlight inside a tunnel. The sun's shadow map cannot be trusted there: it holds the
+        // tunnel's own roof (the terrain's back faces) at the ceiling's very depth, so patches of
+        // the ceiling came out sunlit (white shards, like holes in the wall), and on a headset the
+        // ground casts no shadow at all. The sky's soft light and the headlamp still reach in.
+        '#include <lights_fragment_begin>',
+        THREE.ShaderChunk.lights_fragment_begin.replace(
+          'getDirectionalLightInfo( directionalLight, directLight );',
+          'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= 1.0 - smoothstep(1.2, 2.0, vRelief.x);',
+        ),
       )
       .replace(
         '#include <opaque_fragment>',

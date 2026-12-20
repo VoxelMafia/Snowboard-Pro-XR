@@ -51,7 +51,8 @@ export function buildMountainViews(deps: MountainViewDeps) {
         shadows: false, tileSplit: 1, rowsPerTile: quality.name === 'desktop' ? 3 : 5,
         ...(quality.name === 'desktop'
           ? { ahead: quality.nearAhead + quality.farAhead, startOffset: -2, yBias: 0.45, hole: terrainView.covered }
-          : { ahead: quality.farAhead, startOffset: quality.nearAhead, yBias: 0.35 }),
+          // (sunk where the near ring draws, so a tunnel mouth never shows this ring's closed hump)
+          : { ahead: quality.farAhead, startOffset: quality.nearAhead, yBias: 0.35, hole: terrainView.covered, holeSink: quality.farCell }),
       })
     : null;
   if (farView) scene.add(farView.group);

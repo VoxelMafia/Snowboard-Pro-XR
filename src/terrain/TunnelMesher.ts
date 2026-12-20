@@ -47,6 +47,9 @@ export class TunnelMesher {
   private readonly list: Tunnel[] = [];
   private readonly tri = new Int32Array(6);
   private readonly P = new Float64Array(3);
+  private readonly N = new Float64Array(3);
+  /** Each patch vertex's (s, l, height over the ground), by its index past the tile's base. */
+  private at = new Float64Array(0);
 
   constructor(private readonly tunnels: Tunnels, private readonly height: HeightFn, private readonly toWorldXZ: (s: number, l: number, out: Float64Array) => void) {}
 
@@ -112,6 +115,16 @@ export class TunnelMesher {
 
     let verts = 0, tris = 0;
     const cap = t.cap, maxIdx = idx.length;
+    if (this.at.length < cap * 3) this.at = new Float64Array(cap * 3);
+    const vat = this.at;
+    /** Vertex v's (s, l, height over the ground) into C at o: a patch vertex as laid, a grid vertex on its node. */
+    const C = new Float64Array(3);
+    const coordsAdd = (v: number): void => {
+      if (v >= t.base) { C[0]! += vat[(v - t.base) * 3]!; C[1]! += vat[(v - t.base) * 3 + 1]!; C[2]! += vat[(v - t.base) * 3 + 2]!; return; }
+      const i = Math.floor(v / nl);
+      C[0]! += s0 + i * cell; C[1]! += l0 + (v - i * nl) * cell;
+    };
+    const NC = this.N;
     let overflow = false;
     const sample = (la: number, lb: number, lm: number): number => field[(la * NB + lb) * NM + lm]!;
 
@@ -147,6 +160,7 @@ export class TunnelMesher {
       const P = this.project(sOf(la + cs / cn), lOf(lb + cl / cn), yOf(lm + cy / cn), cell * 0.5);
       const v = t.base + verts++;
       this.writeVertex(t, out, v, P[0]!, P[1]!, P[2]!);
+      vat[(v - t.base) * 3] = P[0]!; vat[(v - t.base) * 3 + 1] = P[1]!; vat[(v - t.base) * 3 + 2] = P[2]!;
       cellVert[c] = v;
       return v;
     };
@@ -166,14 +180,41 @@ export class TunnelMesher {
       latticePoint(la0, lb0, lm0, P0); latticePoint(la1, lb1, lm1, P1);
       const sgn = solidFirst ? 1 : -1;
       const ax = (P1[0]! - P0[0]!) * sgn, ay = (P1[1]! - P0[1]!) * sgn, az = (P1[2]! - P0[2]!) * sgn;
-      // The grid's own split (v0 v1 v3, v1 v2 v3), turned round if it faces into the snow.
-      tri[0] = v0; tri[1] = v1; tri[2] = v3; tri[3] = v1; tri[4] = v2; tri[5] = v3;
-      const pos = out.pos;
-      const x0 = pos[v0 * 3]!, y0 = pos[v0 * 3 + 1]!, z0 = pos[v0 * 3 + 2]!;
-      const ux = pos[v1 * 3]! - x0, uy = pos[v1 * 3 + 1]! - y0, uz = pos[v1 * 3 + 2]! - z0;
-      const wx = pos[v2 * 3]! - x0, wy = pos[v2 * 3 + 1]! - y0, wz = pos[v2 * 3 + 2]! - z0;
-      const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
-      if (nx * ax + ny * ay + nz * az < 0) { tri[1] = v3; tri[2] = v1; tri[4] = v3; tri[5] = v2; }
+      // Facing from snow into air by the quad as a whole (its diagonals' cross), wound to match.
+      const pos = out.pos, nrm = out.normal;
+      const cross = (a0: number, a1: number, b0: number, b1: number, rx: number, ry: number, rz: number): number => {
+        const dx = pos[a1 * 3]! - pos[a0 * 3]!, dy = pos[a1 * 3 + 1]! - pos[a0 * 3 + 1]!, dz = pos[a1 * 3 + 2]! - pos[a0 * 3 + 2]!;
+        const ex = pos[b1 * 3]! - pos[b0 * 3]!, ey = pos[b1 * 3 + 1]! - pos[b0 * 3 + 1]!, ez = pos[b1 * 3 + 2]! - pos[b0 * 3 + 2]!;
+        return (dy * ez - dz * ey) * rx + (dz * ex - dx * ez) * ry + (dx * ey - dy * ex) * rz;
+      };
+      if (cross(v0, v2, v1, v3, ax, ay, az) < 0) { const k = v1; v1 = v3; v3 = k; }
+      // Each triangle against the surface's own normals at its corners (the field's gradient, snow
+      // to air): where the quad is bent, the crossing's lattice direction is too coarse a guide.
+      const face = (p: number, q: number, r: number): number => {
+        const rx = nrm[p * 3]! + nrm[q * 3]! + nrm[r * 3]!, ry = nrm[p * 3 + 1]! + nrm[q * 3 + 1]! + nrm[r * 3 + 1]!, rz = nrm[p * 3 + 2]! + nrm[q * 3 + 2]! + nrm[r * 3 + 2]!;
+        if (rx * rx + ry * ry + rz * rz > 4) return cross(p, q, p, r, rx, ry, rz);
+        // (corners that disagree: a feature sharper than a cell; the field's own gradient at the
+        // triangle's middle decides)
+        C[0] = 0; C[1] = 0; C[2] = 0;
+        coordsAdd(p); coordsAdd(q); coordsAdd(r);
+        const cs = C[0]! / 3, cl = C[1]! / 3, cy = this.height(cs, cl) + C[2]! / 3;
+        this.toWorldXZ(cs, cl, W);
+        this.normalAt(cs, cl, cy, W[0]!, W[1]!, NC);
+        return cross(p, q, p, r, NC[0]!, NC[1]!, NC[2]!);
+      };
+      // The grid's own split (v0 v1 v3, v1 v2 v3), unless one of its triangles folds over into the
+      // snow: then the other diagonal; and a triangle that folds either way is turned round on its
+      // own. (A folded triangle is culled from the tunnel side and showed as a hole in its wall.)
+      const gridOk = face(v0, v1, v3) > 0 && face(v1, v2, v3) > 0;
+      if (!gridOk && face(v0, v1, v2) > 0 && face(v0, v2, v3) > 0) {
+        tri[0] = v0; tri[1] = v1; tri[2] = v2; tri[3] = v0; tri[4] = v2; tri[5] = v3;
+      } else {
+        tri[0] = v0; tri[1] = v1; tri[2] = v3; tri[3] = v1; tri[4] = v2; tri[5] = v3;
+        if (!gridOk) {
+          if (face(v0, v1, v3) < 0) { tri[1] = v3; tri[2] = v1; }
+          if (face(v1, v2, v3) < 0) { tri[4] = v3; tri[5] = v2; }
+        }
+      }
       for (let q = 0; q < 6; q++) idx[tris * 3 + q] = tri[q]!;
       tris += 2;
     };
@@ -251,12 +292,8 @@ export class TunnelMesher {
     return this.F(s, l, y - h, h);
   }
 
-  private writeVertex(t: TunnelTile, o: TunnelBuffers, v: number, s: number, l: number, yr: number): void {
-    const h = this.height(s, l), y = h + yr;
-    this.toWorldXZ(s, l, W);
-    const x = W[0]!, z = W[1]!;
-    o.pos[v * 3] = x - t.ox; o.pos[v * 3 + 1] = y - t.oy - t.yBias; o.pos[v * 3 + 2] = z - t.oz;
-    // Normal: down the field's gradient (snow to air), with the s and l axes taken to the world.
+  /** The surface's normal at (s, l, y) (scene x, z): down the field's gradient, snow to air, with the s and l axes taken to the world. */
+  private normalAt(s: number, l: number, y: number, x: number, z: number, o: Float64Array): void {
     const e = 0.35;
     const gs = (this.G(s + e, l, y) - this.G(s - e, l, y)) / (2 * e);
     const gl = (this.G(s, l + e, y) - this.G(s, l - e, y)) / (2 * e);
@@ -269,7 +306,17 @@ export class TunnelMesher {
     const tl = Math.hypot(tlx, tlz) || 1; tlx /= tl; tlz /= tl;
     let nx = -(gs * tsx + gl * tlx), ny = -gy, nz = -(gs * tsz + gl * tlz);
     const nn = Math.hypot(nx, ny, nz) || 1; nx /= nn; ny /= nn; nz /= nn;
-    o.normal[v * 3] = nx; o.normal[v * 3 + 1] = ny; o.normal[v * 3 + 2] = nz;
+    o[0] = nx; o[1] = ny; o[2] = nz;
+  }
+
+  private writeVertex(t: TunnelTile, o: TunnelBuffers, v: number, s: number, l: number, yr: number): void {
+    const h = this.height(s, l), y = h + yr;
+    this.toWorldXZ(s, l, W);
+    const x = W[0]!, z = W[1]!;
+    o.pos[v * 3] = x - t.ox; o.pos[v * 3 + 1] = y - t.oy - t.yBias; o.pos[v * 3 + 2] = z - t.oz;
+    this.normalAt(s, l, y, x, z, this.N);
+    const ny = this.N[1]!;
+    o.normal[v * 3] = this.N[0]!; o.normal[v * 3 + 1] = ny; o.normal[v * 3 + 2] = this.N[2]!;
     // Texture: across the floor by l as the grid has it; up the walls and over the vault unrolled
     // round the tube (else the snow's grain would stream down the walls in long streaks).
     const tn0 = this.tunnels.nearest(s, l, this.list);
