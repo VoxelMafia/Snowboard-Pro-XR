@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { makeBoardModel, NIGHT_GLOW, groundGlowGeometry, underGlowGeometry } from './BoardModel';
 import { fabric } from './Fabric';
+import type { BodyShell } from './BodyShell';
 import { MeshBatch } from './MeshBatch';
 import { RiderModel, type RiderPose } from './RiderModel';
 import type { GrabKind } from '../core/EventBus';
@@ -257,8 +258,14 @@ const pause = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, clothWeld = 0): Promise<THREE.BufferGeometry> {
   const rider = new RiderModel(detail);
   await rider.ready;
-  // The clothes are read back posed: have them posed on the CPU too, not only on the graphics card.
-  rider.root.traverse((o) => { const shell = o.userData.bodyShell as { cpu: boolean } | undefined; if (shell) shell.cpu = true; });
+  // The clothes are read back posed, so pose them on the CPU too, but only when they are read:
+  // the springs take dozens of steps to settle, and bending every vertex at each step was most of
+  // the bake's cost (a stall on the riding thread while ghosts and friends load).
+  const shells: BodyShell[] = [];
+  rider.root.traverse((o) => { const shell = o.userData.bodyShell as BodyShell | undefined; if (shell) shells.push(shell); });
+  const posed = (): void => {
+    for (const sh of shells) { sh.cpu = true; sh.commit(sh.mesh.visible); sh.cpu = false; }
+  };
   const board = makeBoardModel();
   board.add(rider.root);
   const root = new THREE.Group().add(board);
@@ -296,6 +303,7 @@ export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, cl
   // One vertex list for all: those in use, with near twins in the hard parts made one.
   const from: [Source, number][] = [], index: number[] = [];
   settle(rider, POSES.ride, 1);
+  posed();
   const p = new THREE.Vector3(), n = new THREE.Vector3();
   for (const s of sources) {
     const g = s.mesh.geometry, pos = g.getAttribute('position'), nor = g.getAttribute('normal'), idx = g.index!;
@@ -338,6 +346,7 @@ export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, cl
     board.quaternion.identity();
     rider.tweakBoard(board);
     root.updateMatrixWorld(true);
+    posed();
     for (let v = 0; v < count; v++) {
       const [s, i] = from[v]!, g = s.mesh.geometry;
       p.fromBufferAttribute(g.getAttribute('position'), i);
