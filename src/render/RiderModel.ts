@@ -804,6 +804,36 @@ export class RiderModel {
   private lifted = false;
   private readonly rootInv = new THREE.Quaternion();
   private readonly boardUpQ = new THREE.Quaternion();
+  /** Super-move stages, 0..1 along one timeline: hands down to the bindings (0-0.3), unstrap and grab
+   *  (0.3-0.45), extend (0.45-1). Played back the same way, reeled in before the snow. */
+  private supS = 0;
+  private readonly supFeet: [number, number] = [0, 0];
+  private supBoard = 0;
+  /** Staged values the body reads in place of the raw input (set each update). */
+  private readonly feetS: [number, number] = [0, 0];
+  private boardS = 0;
+  private reachB = 0;
+
+  /** The input only starts or stops a super move; the body plays it as staged key poses timed to the air:
+   *  reach to the bindings, unstrap and take hold, extend; then pull in, feet back, strap, hands off. */
+  private stageSuper(dt: number, pose: RiderPose): void {
+    const f0 = pose.feetOut?.[0] ?? 0, f1 = pose.feetOut?.[1] ?? 0, bo = pose.boardOff ?? 0;
+    const want = Math.max(f0, f1, bo);
+    if (want > 0.02) { this.supFeet[0] = Math.max(this.supFeet[0], f0); this.supFeet[1] = Math.max(this.supFeet[1], f1); this.supBoard = Math.max(this.supBoard, bo); }
+    const left = pose.air ? pose.landIn ?? 1 : 0;
+    // Each half of the move takes a share of the air, so a short hop plays the same stages compressed.
+    const half = Math.max(0.12, Math.min(0.45, left * 0.38));
+    const reelIn = this.supS * half * 1.05 + 0.06; // time needed to get back strapped in
+    const goOut = want > 0.02 && left > reelIn && !pose.crash;
+    if (dt === 0) this.supS = goOut ? 1 : 0;
+    else if (goOut) this.supS = Math.min(1, this.supS + dt / Math.max(0.12, Math.min(0.45, left * 0.42)));
+    else this.supS = Math.max(0, this.supS - dt / (pose.air ? Math.min(half, Math.max(0.08, left - 0.04)) : 0.12));
+    if (this.supS <= 0) { this.supFeet[0] = this.supFeet[1] = 0; this.supBoard = 0; }
+    const k = smooth01((this.supS - 0.38) / 0.62);
+    this.feetS[0] = this.supFeet[0] * k; this.feetS[1] = this.supFeet[1] * k; this.boardS = this.supBoard * k;
+    // Hands down at the bindings: in for the first stage, handed over to the move's own hold after.
+    this.reachB = smooth01(this.supS / 0.3) * (1 - smooth01((this.supS - 0.42) / 0.3));
+  }
 
   /** A quick compression bob (drop-in, edge save). */
   kick(strength = 0.6): void {
@@ -822,10 +852,11 @@ export class RiderModel {
 
   /** Pose the rider. dt in seconds; pose is the raw intent, smoothed here so the body has weight. */
   update(dt: number, pose: RiderPose): void {
+    this.stageSuper(dt, pose);
     // Eased here as well, so the board travels up into the hands however the input steps.
-    this.boardUp = dt === 0 ? pose.boardOff ?? 0 : this.boardUp + Math.max(-dt * 2, Math.min(dt * 2, (pose.boardOff ?? 0) - this.boardUp));
+    this.boardUp = dt === 0 ? this.boardS : this.boardUp + Math.max(-dt * 2, Math.min(dt * 2, this.boardS - this.boardUp));
     // Superman: the whole body lies out flat behind the board, hands on its nose, eased in and out.
-    const fly = pose.superLook === 'Superman' ? smooth01(Math.min(pose.feetOut?.[0] ?? 0, pose.feetOut?.[1] ?? 0)) : 0;
+    const fly = pose.superLook === 'Superman' ? smooth01(Math.min(this.feetS[0], this.feetS[1])) : 0;
     this.fly = fly;
     if (fly > 0 || this.flown) {
       this.root.quaternion.identity().slerp(SUPERMAN_Q, fly);
@@ -1138,12 +1169,12 @@ export class RiderModel {
       // from the chase camera: back foot off = that leg stretched long out in front; front foot off =
       // kicked out past the nose; both off = a wide split over the board; board-off = both legs long
       // under the body. The knee then points up, not out.
-      const out = Math.max(pose.feetOut?.[i] ?? 0, pose.boardOff ?? 0);
+      const out = Math.max(this.feetS[i]!, this.boardS);
       this.outs[i] = out;
       const kick = smooth01(out);
       if (kick > 0) {
         const look = pose.superLook ?? '';
-        const set = look === 'Board-off' || (pose.boardOff ?? 0) > 0.5 ? SUPER_LEGS.boardOff
+        const set = look === 'Board-off' || this.supBoard > 0.5 ? SUPER_LEGS.boardOff
           : look === 'Superman' ? SUPER_LEGS.superman
           : look === 'No-foot' ? SUPER_LEGS.split
           : look === 'Can-can' ? SUPER_LEGS.canCan
@@ -1409,10 +1440,16 @@ export class RiderModel {
           this.foot.set(0.2, 1.65 + 0.03, i === 0 ? -0.36 : 0.36);
           this.hand.lerp(this.foot, smooth01(this.boardUp));
         } else if (!(reach > 0 && style.arm === i)) {
-          const kick = smooth01(Math.max(pose.feetOut?.[0] ?? 0, pose.feetOut?.[1] ?? 0));
+          const kick = smooth01(Math.max(this.feetS[0], this.feetS[1]));
           this.foot.copy(this.sh).addScaledVector(this.up, 0.48).addScaledVector(this.side, sgn * 0.42).addScaledVector(this.front, -0.12);
           this.hand.lerp(this.foot, kick * air);
         }
+      }
+      // Stage one of a super move: both hands down to the bindings to undo the straps (and back to do them up).
+      if (this.reachB > 0.001 && !track) {
+        this.rootInv.copy(this.root.quaternion).invert();
+        this.foot.set(0.04, 0.16, (i === 0 ? -0.24 : 0.24)).sub(this.root.position).applyQuaternion(this.rootInv);
+        this.hand.lerp(this.foot, this.reachB * (1 - crash));
       }
       const tracked = track?.hands[i];
       if (tracked) this.hand.copy(tracked);

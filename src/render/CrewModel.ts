@@ -385,8 +385,8 @@ export function crewGroundGlow(u: CrewUniforms, crew: THREE.InstancedMesh): THRE
   const S = SLOTS.length, E = SLOTS.indexOf('edge');
   const mat = new THREE.ShaderMaterial({
     uniforms: { uPalette: u.uPalette, uGlow: u.uGlow },
-    vertexShader: `uniform vec3 uPalette[${u.uPalette.value.length}]; varying vec2 vUv; varying vec3 vC;
-      void main() { vUv = uv; vC = uPalette[gl_InstanceID * ${S} + ${E}]; 
+    vertexShader: `uniform vec3 uPalette[${u.uPalette.value.length}]; attribute float aFade; varying vec2 vUv; varying vec3 vC;
+      void main() { vUv = uv; vC = uPalette[gl_InstanceID * ${S} + ${E}] * aFade; 
         // Lie flat on the slope, not tipped with the edge: keep the board's heading and pitch, drop its roll,
         // and sit a little low so a carving board's pool sinks into the snow rather than floating over it.
         vec3 f = normalize(mat3(instanceMatrix)[2]);
@@ -398,7 +398,11 @@ export function crewGroundGlow(u: CrewUniforms, crew: THREE.InstancedMesh): THRE
       void main() { vec2 d = (vUv - 0.5) * 2.0; float a = pow(max(0.0, 1.0 - length(d * vec2(1.0, 0.9))), 2.2) * uGlow; gl_FragColor = vec4(vC * a * 0.9, 1.0); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
   });
-  const pool = new THREE.InstancedMesh(groundGlowGeometry(), mat, crew.count);
+  // A rider faded out (run over, slot empty) takes its pool with it: share the crew's fade.
+  const geo = groundGlowGeometry();
+  const fade = crew.geometry.getAttribute('aFade');
+  if (fade) geo.setAttribute('aFade', fade);
+  const pool = new THREE.InstancedMesh(geo, mat, crew.count);
   pool.instanceMatrix = crew.instanceMatrix;
   pool.frustumCulled = false;
   pool.renderOrder = 1;
