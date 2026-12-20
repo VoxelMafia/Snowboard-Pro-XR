@@ -259,4 +259,28 @@ describe('ghost riders', () => {
     expect(at(528)).not.toBe(poseIndex('stalefish')); // and let go before the landing
     expect(GRAB_KINDS[4]).toBe('Stalefish');
   });
+  it('rides on through a tunnel and stays in sight inside it', () => {
+    // A tube under 12 m of snow from 200 to 400 m down: the floor for anyone inside, the top for anyone above.
+    const tube = { sample: (_x: number, z: number, o: { height: number; normal: Vector3; probeY?: number }) => {
+      const s = -z, floor = 0.4 * z, inside = s > 200 && s < 400 && (o.probeY ?? Infinity) < floor + 6;
+      o.height = floor + (s > 200 && s < 400 && !inside ? 12 : 0); o.normal.set(0, 0.928, -0.371); return o; } };
+    const r = new BestRun(memory());
+    r.begin('a');
+    for (let s = 0; s <= 1000; s += 0.4) r.record({ s, l: 0, down: true, time: s / 10, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0 });
+    r.keep(9);
+    const g = new GhostRiders(spline, tube as never), eye = new Object3D();
+    for (const cut of ['near', 'far'] as const) (g as unknown as Record<string, { dressed: boolean }>)[cut]!.dressed = true;
+    g.view = eye;
+    g.show(r.begin('a'), 0, 0);
+    let inside = 0, seen = 0;
+    for (let i = 0; i < 60 * 80 && g.at(0) < 390; i++) {
+      const riderS = Math.max(0, g.at(0) - 15);
+      eye.position.set(0, 2 - 0.4 * riderS, -riderS);
+      eye.updateMatrixWorld();
+      g.update(1 / 60, 1 / 60, riderS, origin, true, true);
+      if (riderS > 220 && g.at(0) < 390) { inside++; if (g.shown(0) > 0.9) seen++; }
+    }
+    expect(inside).toBeGreaterThan(100);
+    expect(seen / inside).toBeGreaterThan(0.95);
+  });
 });
