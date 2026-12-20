@@ -485,7 +485,10 @@ export function monsterBlend(f: Feature, u: number, dl: number): number {
   const half = u < f.runIn! - 12 ? M_TRACK : u < f.runIn! ? M_TRACK + (M_WEDGE + 4 - M_TRACK) * smooth01(1 - (f.runIn! - u) / 12)
     : u < f.inRun + M_FACE ? M_WEDGE + 4 : M_LAND + (u < f.inRun + 14 ? (M_WEDGE + 4 - M_LAND) * (1 - (u - f.inRun - M_FACE) / 11) : 0);
   const ad = Math.abs(dl);
-  return ad <= half ? 1 : ad >= half + M_EDGE ? 0 : smooth01(1 - (ad - half) / M_EDGE);
+  // (and eased in and out along its length: the snow it was designed on is not quite the snow that
+  // is there at its ends once the hits and landforms around it are shaped, so a hard edge left a wall)
+  const ends = smooth01(Math.min(1, (f.length - u) / 24));
+  return ends * (ad <= half ? 1 : ad >= half + M_EDGE ? 0 : smooth01(1 - (ad - half) / M_EDGE));
 }
 
 /** The monster's shaped ground at u metres along it (absolute height), and its wedge standing on it (cut walls). */
