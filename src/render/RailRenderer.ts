@@ -11,6 +11,66 @@ interface Slot {
   /** Painted/plastic parts: HDPE deck, side skirts, base skids, snow packed round the feet. */
   paint: THREE.Mesh;
   id: number;
+  /** Close enough to the rider to cast a shadow (see SHADOW_NEAR). */
+  near: boolean;
+}
+
+/** How far off (the ranking distance in update()) a rail still casts a shadow; past this a thin rail's shadow is a few pixels. */
+const SHADOW_NEAR = 70;
+
+/** One draw for many slots: their parts copied into one buffer (grown, never shrunk), with each slot's offset added. */
+class Merged {
+  readonly mesh: THREE.Mesh;
+  private pos = new Float32Array(0);
+  private nor = new Float32Array(0);
+  private col: Float32Array | null;
+
+  constructor(mat: THREE.Material, private readonly colored: boolean, shadow: boolean) {
+    this.col = colored ? new Float32Array(0) : null;
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+    this.mesh.castShadow = shadow;
+    this.mesh.receiveShadow = true;
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+  }
+
+  /** Copies in every part whose slot passes `take`, `part` choosing the mesh of the slot. */
+  fill(slots: readonly Slot[], take: (s: Slot) => boolean, part: (s: Slot) => THREE.Mesh): void {
+    let floats = 0;
+    for (const s of slots) if (take(s)) floats += count(part(s).geometry) * 3;
+    const g = this.mesh.geometry;
+    if (floats > this.pos.length) {
+      const cap = Math.ceil(floats * 1.5);
+      this.pos = new Float32Array(cap); this.nor = new Float32Array(cap);
+      g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(this.nor, 3));
+      if (this.colored) { this.col = new Float32Array(cap); g.setAttribute('color', new THREE.BufferAttribute(this.col, 3)); }
+    }
+    let at = 0;
+    for (const s of slots) {
+      if (!take(s)) continue;
+      const src = part(s).geometry, o = s.group.position;
+      const p = src.getAttribute('position'), n = src.getAttribute('normal'), c = this.colored ? src.getAttribute('color') : null, idx = src.index;
+      if (!p) continue;
+      const m = idx ? idx.count : p.count;
+      for (let i = 0; i < m; i++) {
+        const v = idx ? idx.getX(i) : i;
+        this.pos[at] = p.getX(v) + o.x; this.pos[at + 1] = p.getY(v) + o.y; this.pos[at + 2] = p.getZ(v) + o.z;
+        if (n) { this.nor[at] = n.getX(v); this.nor[at + 1] = n.getY(v); this.nor[at + 2] = n.getZ(v); }
+        if (c && this.col) { this.col[at] = c.getX(v); this.col[at + 1] = c.getY(v); this.col[at + 2] = c.getZ(v); }
+        at += 3;
+      }
+    }
+    for (const name of ['position', 'normal', 'color']) { const a = g.getAttribute(name); if (a) { (a as THREE.BufferAttribute).needsUpdate = true; } }
+    g.setDrawRange(0, at / 3);
+    this.mesh.visible = at > 0;
+  }
+}
+
+/** Vertices a part draws (its index, or its positions). */
+function count(g: THREE.BufferGeometry): number {
+  const p = g.getAttribute('position');
+  return !p ? 0 : g.index ? g.index.count : p.count;
 }
 
 const SNOW = 0xf2f5fa, SKID = 0x262a31, DECK = 0xe9eef2, SKIRT = 0x1d3550, STRIPE = 0x3fd6e0;
@@ -63,6 +123,16 @@ export class RailRenderer {
   private atL = NaN;
   private waiting = true;
   private readonly up = new THREE.Vector3(0, 1, 0);
+  /**
+   * Every slot drawn as four meshes, steel and paint, near (casting shadows) and far: four draws
+   * (plus two shadow draws) instead of two per slot and two more for each slot's shadow.
+   */
+  private readonly merged: Merged[];
+  private dirty = false;
+  private readonly isNear = (s: Slot): boolean => s.id >= 0 && s.near;
+  private readonly isFar = (s: Slot): boolean => s.id >= 0 && !s.near;
+  private readonly metalOf = (s: Slot): THREE.Mesh => s.metal;
+  private readonly paintOf = (s: Slot): THREE.Mesh => s.paint;
 
   constructor(private readonly features: FeaturePlacer, count = 10, private readonly detail = true, private readonly linesInView = detail ? LINES_IN_VIEW : LINES_IN_VIEW_LOW) {
     const steel = new THREE.MeshStandardMaterial({ color: 0xc9d1d9, metalness: 0.55, roughness: 0.32 }) // no env map: keep it readable;
@@ -72,30 +142,38 @@ export class RailRenderer {
       const g = new THREE.Group();
       const metal = new THREE.Mesh(new THREE.BufferGeometry(), steel);
       const pnt = new THREE.Mesh(new THREE.BufferGeometry(), painted);
-      for (const m of [metal, pnt]) {
-        // Thin rail shadows are a draw call each: desktop only.
-        m.castShadow = detail;
-        m.receiveShadow = true;
-        m.frustumCulled = false;
-        g.add(m);
-      }
+      // (a slot only holds its parts and its offset: the merged meshes draw them)
+      g.add(metal, pnt);
       g.visible = false;
-      this.group.add(g);
-      this.slots.push({ group: g, metal, paint: pnt, id: -1 });
+      this.slots.push({ group: g, metal, paint: pnt, id: -1, near: false });
     }
+    // Rail shadows: desktop only, and only the near ones.
+    this.merged = [new Merged(steel, false, detail), new Merged(painted, true, detail), new Merged(steel, false, false), new Merged(painted, true, false)];
+    for (const m of this.merged) this.group.add(m.mesh);
+  }
+
+  /** Draws the slots again into the merged meshes (after a slot, the origin or a slot's nearness changed). */
+  private redraw(): void {
+    this.dirty = false;
+    const [nm, np, fm, fp] = this.merged as [Merged, Merged, Merged, Merged];
+    nm.fill(this.slots, this.isNear, this.metalOf);
+    np.fill(this.slots, this.isNear, this.paintOf);
+    fm.fill(this.slots, this.isFar, this.metalOf);
+    fp.fill(this.slots, this.isFar, this.paintOf);
   }
 
   setOrigin(o: THREE.Vector3): void {
     // The built ones move with the origin instead of being built again.
     for (const s of this.slots) s.group.position.add(this.origin).sub(o);
     this.origin.copy(o);
+    this.dirty = true;
   }
 
   update(riderS: number, riderL = 0): void {
     // The nearest ones get the pooled slots: whatever the rider can reach is always drawn.
     const near = this.near, nearD = this.nearD;
     // What is in range hardly changes within a few metres.
-    if (!this.waiting && Math.abs(riderS - this.atS) < 3 && Math.abs(riderL - this.atL) < 3) return;
+    if (!this.waiting && Math.abs(riderS - this.atS) < 3 && Math.abs(riderL - this.atL) < 3) { if (this.dirty) this.redraw(); return; }
     this.atS = riderS;
     this.atL = riderL;
     this.waiting = false;
@@ -126,7 +204,7 @@ export class RailRenderer {
     n = kept;
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i]!;
-      if (s.id >= 0 && !has(near, n, s.id)) { s.id = -1; s.group.visible = false; }
+      if (s.id >= 0 && !has(near, n, s.id)) { s.id = -1; s.group.visible = false; this.dirty = true; }
     }
     for (let i = 0; i < n; i++) {
       const f = near[i]!;
@@ -149,9 +227,20 @@ export class RailRenderer {
       }
       slot.group.position.set(0, 0, 0);
       slot.id = f.id;
+      this.dirty = true;
       this.waiting = true;
       if (!soon) break; // one a frame is plenty this far out
     }
+    // Which slots are near enough to cast a shadow.
+    for (let i = 0; i < this.slots.length; i++) {
+      const s = this.slots[i]!;
+      if (s.id < 0) continue;
+      let d = Infinity;
+      for (let j = 0; j < n; j++) if (near[j]!.id === s.id) { d = nearD[j]!; break; }
+      const close = d < SHADOW_NEAR;
+      if (close !== s.near) { s.near = close; this.dirty = true; }
+    }
+    if (this.dirty) this.redraw();
   }
 
   private slotOf(id: number): Slot | null {
