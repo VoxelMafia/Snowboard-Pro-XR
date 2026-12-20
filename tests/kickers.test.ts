@@ -239,6 +239,17 @@ describe('monster kickers', () => {
   for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.sculpt) monsters.push({ f, k, b });
   const tag = (f: Feature): string => `monster s=${f.s.toFixed(0)} l=${f.lateral.toFixed(0)}`;
 
+  it('no wall where it ends or starts: the shaped snow eases into the mountain (rides over, never into a step)', () => {
+    const bad: string[] = [];
+    for (const { f } of monsters) for (const u of [-6, -2, 2, 6, f.length - 30, f.length - 20, f.length - 10, f.length - 4, f.length, f.length + 4]) {
+      for (let dl = -40; dl <= 40; dl += 4) {
+        const s = f.s + u, l = f.lateral + dl, rise = terrain.heightLocal(s + 2, l) - terrain.heightLocal(s, l);
+        if (rise > 1.2) bad.push(`${tag(f)} u=${u.toFixed(0)} dl=${dl}: ${rise.toFixed(2)} m up in 2 m`);
+      }
+    }
+    expect(bad).toEqual([]);
+  }, 120_000);
+
   it('every kilometre or two down every face, each in a section of its own, nothing designed moved for it', () => {
     expect(monsters.length).toBeGreaterThan(BANDS.length * 5); // (one every 1.5 to 2 km down a face over 40 sections: a mellow or leaning stretch has none)
     for (const b of BANDS) expect(monsters.filter((m) => m.b === b).length).toBeGreaterThan(3);
