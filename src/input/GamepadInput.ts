@@ -425,7 +425,7 @@ export class GamepadPlay {
   takeView(): boolean { const h = this.viewHit; this.viewHit = false; return h; }
   /** True once: View (Select) was pressed since the last call. */
   takeFriend(): boolean { const h = this.friendHit; this.friendHit = false; return h; }
-  /** Once per press of the D-pad: 1 = next radio station (right), -1 = the one before (left), 2 = radio on / off (up), else 0. */
+  /** Once per press of the D-pad: 1 = next radio station (right), 3 = headlamp on / off (left), 2 = radio on / off (up), else 0. Down is strap in / out (OnFoot). */
   takeRadio(): number { const h = this.dialHit; this.dialHit = 0; return h; }
   /** True once: the player picked the pad up for the first time. */
   takeFirstUse(): boolean { const h = this.firstUse; this.firstUse = false; return h; }
@@ -449,7 +449,7 @@ export class GamepadPlay {
     const friend = down(PAD.VIEW);
     if (friend && !this.friendWas) this.friendHit = true;
     this.friendWas = friend;
-    const dial = down(15) ? 1 : down(14) ? -1 : down(12) ? 2 : 0;
+    const dial = down(15) ? 1 : down(14) ? 3 : down(12) ? 2 : 0;
     if (dial !== 0 && this.dialWas === 0) this.dialHit = dial;
     this.dialWas = dial;
     this.up = a && this.aFresh;
