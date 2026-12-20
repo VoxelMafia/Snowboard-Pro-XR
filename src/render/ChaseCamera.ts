@@ -101,6 +101,10 @@ export class ChaseCamera {
   private readonly dodge = new THREE.Vector3();
   private readonly chest = new THREE.Vector3();
   private readonly probe = new THREE.Vector3();
+  private readonly lensOut = new THREE.Vector3();
+  private lensFound = false;
+  /** This frame's snow height, for the tree tests. */
+  private snow: HeightFn | null = null;
 
   constructor(cfg: Partial<ChaseCameraConfig> = {}) {
     this.cfg = { ...DEFAULT_CHASE, ...cfg };
@@ -110,31 +114,67 @@ export class ChaseCamera {
   /** Camera spot p clear of tree crowns, and the sight line from it to the rider's chest too? */
   private clear(p: THREE.Vector3): boolean {
     const f = this.crowns!, c = this.chest;
-    const reach = p.distanceTo(c);
+    const py = this.liftedY(p);
+    const reach = Math.hypot(p.x - c.x, py - c.y, p.z - c.z);
     for (let i = TREE_SAMPLES; i >= 1; i--) {
       const t = i / TREE_SAMPLES;
       if (t * reach < 0.9 && i < TREE_SAMPLES) break; // (the rider's own skirt of branches, right at them)
-      if (f(c.x + (p.x - c.x) * t, c.y + (p.y - c.y) * t, c.z + (p.z - c.z) * t)) return false;
+      if (f(c.x + (p.x - c.x) * t, c.y + (py - c.y) * t, c.z + (p.z - c.z) * t)) return false;
     }
     return true;
   }
 
-  /** The first clear camera spot: as wanted, then nearer the rider, then higher. Written to probe. */
+  /** Where the lens at p really ends up: the hard floor below lifts it clear of the snow. */
+  private liftedY(p: THREE.Vector3): number {
+    return this.snow ? Math.max(p.y, this.snow(p.x, p.z) + this.cfg.clearance * 0.6) : p.y;
+  }
+
+  /**
+   * The first clear camera spot: as wanted, then nearer the rider, then higher. Written to probe.
+   * When none is (the rider has crashed deep into a crown, so every sight line runs through its
+   * branches), the first of them where at least the lens is out of the branches, else further out.
+   */
   private pick(): THREE.Vector3 {
     const q = this.probe, c = this.chest;
-    if (this.clear(q.copy(this.pos))) return q;
+    this.lensFound = false;
+    if (this.tryAt(q.copy(this.pos))) return q;
     for (let k = 1; k <= 4; k++) {
       const t = 1 - k * 0.18;
       q.copy(this.pos).sub(c).multiplyScalar(t).add(c);
-      if (q.distanceTo(c) >= 1.6 && this.clear(q)) return q;
+      if (q.distanceTo(c) >= 1.6 && this.tryAt(q)) return q;
     }
     for (let up = 1.5; up <= 9; up += 1.5) {
       // Up and a little in, so the rider stays in frame looking down past the branches.
       q.copy(this.pos).sub(c).multiplyScalar(0.8).add(c);
       q.y += up;
-      if (this.clear(q)) return q;
+      if (this.tryAt(q)) return q;
     }
-    return q; // high over the crowns: the best there is
+    // Under an old-growth fir 7 m wide at the foot: further out, past its skirt.
+    for (let k = 1; k <= 3 && !this.lensFound; k++) {
+      q.copy(this.pos).sub(c).multiplyScalar(1 + k * 0.45).add(c);
+      if (this.tryAt(q)) return q;
+    }
+    // Deep in a wood: any gap round the rider, nearest and lowest first, starting from where the camera is.
+    if (!this.lensFound) {
+      const a0 = Math.atan2(this.pos.z - c.z, this.pos.x - c.x);
+      for (let r = 3; r <= 9 && !this.lensFound; r += 3) {
+        for (let up = 1; up <= 7 && !this.lensFound; up += 3) {
+          for (let j = 0; j < 8 && !this.lensFound; j++) {
+            const a = a0 + (j & 1 ? 1 : -1) * Math.ceil(j / 2) * (Math.PI / 4);
+            q.set(c.x + Math.cos(a) * r, c.y + up, c.z + Math.sin(a) * r);
+            if (this.tryAt(q)) return q;
+          }
+        }
+      }
+    }
+    return this.lensFound ? q.copy(this.lensOut) : q; // (high over the crowns: the best there is)
+  }
+
+  /** Is q clear? If not, the first such spot with the lens itself out of the branches is kept. */
+  private tryAt(q: THREE.Vector3): boolean {
+    if (this.clear(q)) return true;
+    if (!this.lensFound && !this.crowns!(q.x, this.liftedY(q), q.z)) { this.lensOut.copy(q); this.lensFound = true; }
+    return false;
   }
 
   /** Snap on next update (run start, teleport, view switch). */
@@ -284,6 +324,7 @@ export class ChaseCamera {
     // crowns, and takes the first spot that is clear. It jumps there at once (branches in the lens
     // are never right) and eases back once the trees are passed.
     if (this.crowns) {
+      this.snow = ground;
       const cy = rider.y + 1.1;
       this.chest.set(rider.x, cy, rider.z);
       if (!this.clear(this.tmp.copy(this.pos).add(this.dodge))) {
