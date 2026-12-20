@@ -123,11 +123,44 @@ function glowRim(deckHeight: (x: number, z: number) => number): THREE.Mesh {
 const GLOW_MESHES: THREE.Mesh[] = [];
 
 /** Night amount from the day cycle (0 day .. 1 night): the edge glow follows it, eased so dusk builds it up. */
+/** The night glow, 0..1, read by every board drawn elsewhere (the crew's shader). */
+export const NIGHT_GLOW = { value: 0 };
+
+/** A soft neon pool of light on the snow under a board: additive, unlit, one draw. */
+export function groundGlowGeometry(): THREE.PlaneGeometry {
+  const g = new THREE.PlaneGeometry(1.5, 2.6);
+  g.rotateX(-Math.PI / 2);
+  g.translate(0, -0.01, 0);
+  return g;
+}
+const POOL_FRAG = /* glsl */ `
+  uniform vec3 uColor; uniform float uGlow; varying vec2 vUv;
+  void main() {
+    vec2 d = (vUv - 0.5) * vec2(2.0, 2.0);
+    float r = length(d * vec2(1.0, 0.9));
+    float a = pow(max(0.0, 1.0 - r), 2.2) * uGlow;
+    gl_FragColor = vec4(uColor * a * 0.9, 1.0);
+  }`;
+const POOL = new THREE.ShaderMaterial({
+  uniforms: { uColor: { value: new THREE.Color(OUTFIT.boardEdge) }, uGlow: NIGHT_GLOW },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: POOL_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+});
+function groundPool(): THREE.Mesh {
+  const m = new THREE.Mesh(groundGlowGeometry(), POOL);
+  m.visible = false;
+  m.renderOrder = 1;
+  GLOW_MESHES.push(m);
+  return m;
+}
+function tag(m: THREE.Mesh): THREE.Mesh { m.userData.glowEdge = true; return m; }
+
 export function setBoardGlow(night: number): void {
   const n = Math.max(0, Math.min(1, night));
   SIDEWALL.emissiveIntensity = 4 * n * n * (3 - 2 * n); // extreme neon in full dark
   const k = n * n * (3 - 2 * n);
   GLOW.opacity = k;
+  NIGHT_GLOW.value = k;
   for (const m of GLOW_MESHES) m.visible = k > 0.01;
 }
 
@@ -218,7 +251,7 @@ function makeDeck(): { top: THREE.Mesh; base: THREE.Mesh; edge: THREE.Mesh; glow
   return {
     top: part(topIdx, top),
     base: part(baseIdx, new THREE.MeshStandardMaterial({ color: 0x14171b })),
-    edge: part(rest, side),
+    edge: tag(part(rest, side)),
     glow: glowRim(deckHeight),
   };
 }
@@ -361,7 +394,7 @@ export function makeBoardModel(): THREE.Group {
   // Own draw, not in the hardware batch: the batch bakes everything into one cloth material, which
   // dropped the sidewall's emissive (why the edge never glowed).
   board.add(deck.edge);
-  board.add(deck.glow); // own draw: unlit, shown only in the dark
+  board.add(deck.glow, groundPool()); // own draws: unlit, shown only in the dark
   const mats = {
     plate: new THREE.MeshStandardMaterial({ color: 0x1a1c20 }),
     strap: new THREE.MeshStandardMaterial({ color: 0x232830 }),
