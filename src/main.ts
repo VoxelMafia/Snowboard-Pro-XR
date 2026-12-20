@@ -106,6 +106,7 @@ import { OnFoot } from './foot/OnFoot';
 import { buildMountainViews } from './app/MountainViews';
 import { TunnelProps } from './render/TunnelProps';
 import { TunnelRails } from './terrain/TunnelRails';
+import type { Tunnel } from './terrain/Tunnels';
 import { stableShadows } from './render/StableShadows';
 
 const params = new URLSearchParams(location.search);
@@ -580,6 +581,23 @@ let tunnelDark = 0;
 /** Under a spur (in its tube): the chase camera stays down in the tube with the rider, not up on the spur. */
 let riderInTunnel = false;
 const tunnelCamGround = (x: number, z: number): number => Math.min(groundAt(x, z), physics.state.position.y - origin.y + 0.3);
+const camTunnels: Tunnel[] = [], camLoc = new Float64Array(2), camTo = new THREE.Vector3();
+/** Is render-space point p in the snow of a tube's walls or vault (with a margin)? */
+function inTubeSnow(p: THREE.Vector3): boolean {
+  spline.project(p.x + origin.x, p.z + origin.z, riderS, camLoc);
+  const s = camLoc[0]!, l = camLoc[1]!, h = terrain.heightLocal(s, l), list = features.tunnels.around(s, l, camTunnels, 4);
+  return list.length > 0 && features.tunnels.solid(s, l, p.y + origin.y - h, h, list) > -0.4;
+}
+/**
+ * In and at a tube the chase camera can end up in the snow of a wall, under the floor or in the
+ * vault (the chase knows only the outer surface), and the tube shows from outside: it is drawn in
+ * toward the rider's chest until it is in the air. Only near a tunnel (else nothing to do).
+ */
+function keepCameraInTube(): void {
+  if (!riderInTunnel && !features.tunnels.overTube(riderS, riderL, 10)) return;
+  camTo.copy(renderPos); camTo.y += 1.1;
+  for (let i = 0; i < 8 && inTubeSnow(camera.position); i++) camera.position.lerp(camTo, 0.25);
+}
 function tunnelWalls(): void {
   const st = physics.state;
   spline.project(st.position.x, st.position.z, riderS, tunLoc);
@@ -1193,6 +1211,7 @@ function renderFrame(alpha: number): void {
       // A held grab swings the camera round to the side it shows best from: heel-edge grabs from behind the back.
       s.grabKind ? input.grab : 0, trickSide.crossVectors(s.forward, THREE.Object3D.DEFAULT_UP).multiplyScalar(HEEL_GRABS.has(s.grabKind) ? -1 : 1));
   }
+  if (third && !xr.active && !foot.active) keepCameraInTube();
   if (third && !xr.active && foot.active) foot.follow(camera, renderPos, dt, groundAt);
   if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings());
   // VR flips: the whole player space turns over about the rider's hips, as the drawn body does.
@@ -1543,7 +1562,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, s
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { origin, foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();

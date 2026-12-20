@@ -190,11 +190,23 @@ export class TunnelMesher {
         return (dy * ez - dz * ey) * rx + (dz * ex - dx * ez) * ry + (dx * ey - dy * ex) * rz;
       };
       if (cross(v0, v2, v1, v3, ax, ay, az) < 0) { const k = v1; v1 = v3; v3 = k; }
+      /** Twice the area of triangle p q r. */
+      const area = (p: number, q: number, r: number): number => {
+        const dx = pos[q * 3]! - pos[p * 3]!, dy = pos[q * 3 + 1]! - pos[p * 3 + 1]!, dz = pos[q * 3 + 2]! - pos[p * 3 + 2]!;
+        const ex = pos[r * 3]! - pos[p * 3]!, ey = pos[r * 3 + 1]! - pos[p * 3 + 1]!, ez = pos[r * 3 + 2]! - pos[p * 3 + 2]!;
+        return Math.hypot(dy * ez - dz * ey, dz * ex - dx * ez, dx * ey - dy * ex);
+      };
       // Each triangle against the surface's own normals at its corners (the field's gradient, snow
       // to air): where the quad is bent, the crossing's lattice direction is too coarse a guide.
       const face = (p: number, q: number, r: number): number => {
         const rx = nrm[p * 3]! + nrm[q * 3]! + nrm[r * 3]!, ry = nrm[p * 3 + 1]! + nrm[q * 3 + 1]! + nrm[r * 3 + 1]!, rz = nrm[p * 3 + 2]! + nrm[q * 3 + 2]! + nrm[r * 3 + 2]!;
-        if (rx * rx + ry * ry + rz * rz > 4) return cross(p, q, p, r, rx, ry, rz);
+        const r2 = rx * rx + ry * ry + rz * rz;
+        if (r2 > 4) {
+          // (unless the triangle stands nearly edge-on to them: a sliver across a crease, where only
+          // the field at its middle can tell which way it faces)
+          const d = cross(p, q, p, r, rx, ry, rz), m = Math.sqrt(r2) * area(p, q, r);
+          if (Math.abs(d) > 0.5 * m) return d;
+        }
         // (corners that disagree: a feature sharper than a cell; the field's own gradient at the
         // triangle's middle decides)
         C[0] = 0; C[1] = 0; C[2] = 0;

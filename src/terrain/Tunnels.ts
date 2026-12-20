@@ -587,14 +587,16 @@ export class Tunnels {
   }
 
   /**
-   * Is (s, l) over a tube or before its mouths (with a margin r)? Seed-only. Over a dug system only
-   * where its roof is thin (the mouths and the crossings): elsewhere the slope over it is whole.
+   * Is (s, l) over a tube or before its mouths (with a margin r)? Seed-only. Only where its roof is
+   * thin (the mouths, and a dug system's crossings): elsewhere the slope over it is whole. (A spur's
+   * roof is its hump: it counted as thick everywhere once, so the rider's near powder patch, which
+   * re-lays the plain surface, was never hidden and closed the mouth as the rider rode up to it.)
    */
   overTube(s: number, l: number, r = 0): boolean {
     const t = this.systemAt(s, l, 8 + r);
     if (!t) return false;
     const ss = Math.min(t.sb, Math.max(t.sa, s));
-    const dug = t.dig > 0 ? t.dig * this.digOf(t, ss) : Infinity;
+    const dug = t.dig > 0 ? t.dig * this.digOf(t, ss) : this.humpOf(t, ss, t.l);
     for (const ro of t.routes) {
       const p = this.at(t, ro, ss);
       if (dug - p.rise - p.ht > 4) continue;
