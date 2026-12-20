@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { wedgeHalf, wedgeRise } from '../terrain/BackcountryKickers';
+import { wallFall, wedgeHalf, wedgeRise } from '../terrain/BackcountryKickers';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
 import { markKickerSite, type MarkFn } from './KickerSites';
@@ -241,7 +241,7 @@ export class KickerRenderer {
       out[i++] = this.w[0]!; out[i++] = y; out[i++] = this.w[1]!; out[i++] = s; out[i++] = l;
     };
     // (the wedge's snow is full height to half - 0.45, where FeaturePlacer starts its fall: the top reads it there)
-    const top = (s: number, l: number): number => t.heightLocal(s, f.lateral + Math.max(-hw + 0.46, Math.min(hw - 0.46, l - f.lateral))) + 0.03;
+    const fall = wallFall(f) + 0.01, top = (s: number, l: number): number => t.heightLocal(s, f.lateral + Math.max(-hw + fall, Math.min(hw - fall, l - f.lateral))) + 0.03;
     const low = (s: number, l: number): number => this.drawn(s, l) - 0.06;
     const S = (r: number): number => lip - ramp + (ramp * r) / (BODY_S - 1), L = (j: number): number => f.lateral - hw + (2 * hw * j) / (BODY_L - 1);
     const quad = (a: number[], b: number[], cc: number[], d: number[]): void => {
@@ -325,7 +325,7 @@ export class KickerRenderer {
   private buildPaint(f: Feature, near: boolean): Float64Array {
     // (near, on the body's top: its edge is the wedge's edge)
     const lip = f.s + f.inRun, hw = wedgeHalf(f) - (near ? 0.01 : 0.15), ramp = f.inRun - f.runIn!;
-    const y = (s: number, l: number): number => this.terrain.heightLocal(s, f.lateral + Math.max(-hw + 0.45, Math.min(hw - 0.45, l - f.lateral))) + (near ? 0.05 : 0.08);
+    const fall = wallFall(f), y = (s: number, l: number): number => this.terrain.heightLocal(s, f.lateral + Math.max(-hw + fall, Math.min(hw - fall, l - f.lateral))) + (near ? 0.05 : 0.08);
     const out = new Float64Array(PAINT_FLOATS), v = this.grid;
     const rows = [lip - BACK, lip - MID, lip - 0.03];
     for (let r = 0; r < 3; r++) for (let j = 0; j < ACROSS; j++) {
