@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { STEP, TOP, smoothAt, turn, type RunLine } from '../progress/BestRun';
-import { CrewCut, POSE_COUNT, bakeCrew, blendPoses, wrapForSpin, crewUniforms, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
+import { CrewCut, GRAB_POSES, POSE_COUNT, bakeCrew, blendPoses, wrapForSpin, crewUniforms, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
 import type { RiderTracks } from './RiderTracks';
 import type { GroundSample } from '../terrain/Ground';
 
@@ -9,8 +9,8 @@ export const GHOSTS = TOP;
 const STAND = poseIndex('stand'), LOOK = poseIndex('look'), STRAP = poseIndex('strap'), CROUCH = poseIndex('crouch');
 const RIDE = poseIndex('ride'), TOE = poseIndex('toe'), HEEL = poseIndex('heel'), AIR = poseIndex('air');
 const FIFTY = poseIndex('fifty'), SLIDE = poseIndex('slide');
-/** The grab each one holds through its jumps. */
-const GRABS = [poseIndex('method'), poseIndex('indy'), poseIndex('nose')];
+/** For a run kept before grabs were: the grab each one holds through its jumps. */
+const OLD_GRABS = [poseIndex('method'), poseIndex('indy'), poseIndex('nose')];
 
 /**
  * How many are drawn at once: the nearest in sight. The closest few get the main rider's full body,
@@ -403,11 +403,18 @@ export class GhostRiders {
       edge = 0;
       this.flown[k] = 0;
     } else if (air) {
-      // Off the lip, then the grab once there is time for one, and the hand off the board before the landing (on snow or rail).
-      const flown = (this.flown[k]! += dt), landing = r.down[Math.min(n - 1, i + 4)]! > 0.5 || r.rail[Math.min(n - 1, i + 2)]! > 0;
-      const g = flown > 0.2 && !landing ? 1 : 0;
-      pose[GRABS[k % GRABS.length]!] = g;
-      pose[AIR] = 1 - g;
+      const flown = (this.flown[k]! += dt);
+      if (r.grabs) {
+        // The grab the run held, from the moment it was taken to the moment it was let go.
+        const held = r.grab[f < 0.5 ? i : i + 1]!;
+        if (held > 0) pose[GRAB_POSES[held - 1]!] = 1; else pose[AIR] = 1;
+      } else {
+        // Kept before grabs were: one of its own once there is time, and the hand off the board before the landing (on snow or rail).
+        const landing = r.down[Math.min(n - 1, i + 4)]! > 0.5 || r.rail[Math.min(n - 1, i + 2)]! > 0;
+        const g = flown > 0.2 && !landing ? 1 : 0;
+        pose[OLD_GRABS[k % OLD_GRABS.length]!] = g;
+        pose[AIR] = 1 - g;
+      }
       spun = true;
     } else {
       // Landed: down into the legs for a moment. Else into the turn with the edge.

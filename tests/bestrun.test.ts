@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { BestRun, TOP, decode, encode, lineAt } from '../src/progress/BestRun';
-import { POSE_COUNT, crewUniforms, drawOutfits, poseIndex, wrapForSpin } from '../src/render/CrewModel';
+import { GRAB_KINDS, POSE_COUNT, crewUniforms, drawOutfits, poseIndex, wrapForSpin } from '../src/render/CrewModel';
 import { BestTrack } from '../src/render/BestTrack';
 import { GHOSTS, GhostRiders } from '../src/render/GhostRiders';
 import { Object3D } from 'three';
@@ -12,7 +12,7 @@ function memory() {
 }
 /** One sample at 10 m/s, spinning slowly. */
 function at0(r: BestRun, s: number, l: number, down: boolean, rail = 0): void {
-  r.record({ s, l, down: down && !rail, time: s / 10, y: 1 + Math.sin(s / 30), yaw: ((s / 5 + Math.PI) % (2 * Math.PI)) - Math.PI, flip: 0, edge: 0.3, rail });
+  r.record({ s, l, down: down && !rail, time: s / 10, y: 1 + Math.sin(s / 30), yaw: ((s / 5 + Math.PI) % (2 * Math.PI)) - Math.PI, flip: 0, edge: 0.3, rail, grab: 0 });
 }
 /** Ride from s to e on a weaving line, in the air between a and b. */
 function ride(r: BestRun, s: number, e: number, off = 0, a = -1, b = -1): void {
@@ -76,7 +76,7 @@ describe('best run line', () => {
     const store = memory(), r = new BestRun(store);
     r.begin('a'); ride(r, 0, 10000); r.keep(9);
     const raw = [...store.m.values()][0]!;
-    expect(raw.length).toBeLessThan(45000); // 4.5 characters a metre
+    expect(raw.length).toBeLessThan(50000); // 5 characters a metre
     expect(encode(decode(raw))).toBe(raw);
     const run = decode(raw)[0]!;
     expect(Math.abs(run.t[2000]! - 400)).toBeLessThan(0.1);
@@ -230,5 +230,33 @@ describe('ghost riders', () => {
     expect(win.z).toBe(0);
     track.update(300);
     expect(win.z).toBe(all);
+  });
+  it('holds the grab the run held, for as long as it held it', () => {
+    const r = new BestRun(memory());
+    r.begin('a');
+    for (let s = 0; s <= 1000; s += 0.4) {
+      const air = s > 500 && s < 530, grab = s > 506 && s < 522 ? 5 : 0; // a stalefish in the middle of the air
+      r.record({ s, l: 0, down: !air, time: s / 10, y: 1, yaw: 0, flip: 0, edge: 0, rail: 0, grab });
+    }
+    r.keep(9);
+    const g = new GhostRiders(spline, ground as never), eye = new Object3D();
+    for (const cut of ['near', 'far'] as const) (g as unknown as Record<string, { dressed: boolean }>)[cut]!.dressed = true;
+    g.view = eye;
+    g.show(r.begin('a'), 0, 0);
+    const seen = new Map<number, number>();
+    for (let i = 0; i < 60 * 80 && g.at(0) < 540; i++) {
+      const riderS = Math.max(0, g.at(0) - 20);
+      eye.position.set(0, 2 - 0.4 * riderS, -riderS);
+      eye.updateMatrixWorld();
+      g.update(1 / 60, 1 / 60, riderS, origin, true, true);
+      const s = g.at(0), p = g.mesh.geometry.getAttribute('aPose'), w = g.mesh.geometry.getAttribute('aWeight');
+      if (s >= 498 && s <= 534 && w.getX(0) > 0.9) seen.set(s, p.getX(0));
+    }
+    const at = (s: number): number | undefined => seen.get(s);
+    expect(at(512)).toBe(poseIndex('stalefish'));
+    expect(at(516)).toBe(poseIndex('stalefish'));
+    expect(at(502)).not.toBe(poseIndex('stalefish')); // not before it was taken
+    expect(at(528)).not.toBe(poseIndex('stalefish')); // and let go before the landing
+    expect(GRAB_KINDS[4]).toBe('Stalefish');
   });
 });
