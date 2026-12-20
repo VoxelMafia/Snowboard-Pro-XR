@@ -231,6 +231,20 @@ export class Tunnels {
   private sideOf(t: Tunnel): number { return t.hump > 0 ? this.spurHalf(t) : this.reachOf(t); }
 
   /** The tunnel system of section k on face b, if the ground there carries one. */
+  /**
+   * Lays out at most one not yet laid section-band ahead of (s, l) per call: called every frame, the
+   * placement (fit, smooth: tens of ms for a section) is done before anything asks for it, a little
+   * each frame, never all at once when the rider reaches it.
+   */
+  warmAhead(s: number, l: number): void {
+    const L = this.fp.sectionLength, k0 = Math.floor(s / L), b0 = this.fp.bandOf(l);
+    for (let k = k0 - 1; k <= k0 + 3; k++) {
+      for (let b = b0 - 1; b <= b0 + 1; b++) {
+        if (!this.cache.has(this.key(k, b))) { this.tunnels(k, b); return; }
+      }
+    }
+  }
+
   tunnels(k: number, b: number): readonly Tunnel[] {
     const key = this.key(k, b);
     let list = this.cache.get(key);
@@ -281,7 +295,7 @@ export class Tunnels {
         list.push(found);
       }
     }
-    if (this.cache.size > 64) this.cache.delete(this.cache.keys().next().value!);
+    if (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
     this.cache.set(key, list);
     return list;
   }
