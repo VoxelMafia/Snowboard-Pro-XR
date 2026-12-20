@@ -1,5 +1,5 @@
 import './menu.css';
-import { STATIONS, STATION_HOME, stationAfter, stationIndex } from '../audio/Radio';
+import { FLUX_HOME, STATIONS, STATION_HOME, stationAfter, stationIndex } from '../audio/Radio';
 import type { FlagStore } from '../flow/DreamPolicy';
 import { PAD, findPad } from '../input/GamepadInput';
 import { ROOM_SIZE, cleanName, type Room, type RoomProblem } from '../net/Room';
@@ -236,7 +236,7 @@ export class GameMenu {
       pick('View in spins and flips', 'trickCam', [['full', 'Turns with spins and flips'], ['spins', 'Spins only, horizon level in flips'], ['off', 'Stays on the line (most comfortable in VR)']]),
       range('Field of view', 'fov'), range('Mouse speed', 'mouse'), range('Sound', 'sound'), range('Pad rumble', 'rumble'),
       el('label', {}, 'Synthwave radio', this.radioOn), el('label', {}, 'Station', this.station), range('Music', 'music'),
-      el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', className: 'inline', textContent: 'Nightride FM' }), '. Needs internet. While riding: N or D-pad right changes the station, B or D-pad up turns it on and off.'),
+      el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', className: 'inline', textContent: 'Nightride FM' }), ' and ', el('a', { href: FLUX_HOME, target: '_blank', rel: 'noopener', className: 'inline', textContent: 'FluxFM' }), '. Needs internet. While riding: N or D-pad right changes the station, B or D-pad up turns it on and off.'),
       tick('Jump by itself at lips and ledges', 'autoJump'), tick('Start with the dream run', 'dream'), el('label', {}, 'Points and trick names while riding', this.scoresOn),
       pick('Graphics (from next visit)', 'graphics', [['auto', 'Automatic'], ['desktop', 'Full'], ['quest', 'Light']]),
     ];
