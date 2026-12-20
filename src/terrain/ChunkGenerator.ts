@@ -48,6 +48,8 @@ export class TerrainChunk {
     readonly heights: Float32Array,
     public surface: SurfaceType,
   ) {}
+  /** The eviction pass when ask() last wanted this chunk (see evictBefore). */
+  asked = 0;
 }
 
 /** Makes chunks somewhere else and hands them to ChunkGenerator.deliver. */
@@ -67,6 +69,8 @@ export class ChunkGenerator implements Ground {
   private hintS = 0;
   private evictedAt = NaN;
   private evictedSize = -1;
+  /** Counts evictBefore calls (one a frame): how recently ask() wanted a chunk. */
+  private tick = 0;
   /** Bumps whenever a chunk is generated (renderers use it to notice new data). */
   version = 0;
 
@@ -143,7 +147,8 @@ export class ChunkGenerator implements Ground {
 
   private askChunk(index: number, li: number): boolean {
     const key = ChunkGenerator.key(index, li);
-    if (this.chunks.has(key)) return true;
+    const have = this.chunks.get(key);
+    if (have) { have.asked = this.tick; return true; }
     if (this.source && !this.source.failed) { this.source.wantChunk(index, li); return false; }
     const until = performance.now() + 1;
     this.asked ??= this.prepare(index, li);
@@ -166,8 +171,10 @@ export class ChunkGenerator implements Ground {
   deliver(index: number, li: number, heights: Float32Array): boolean {
     const key = ChunkGenerator.key(index, li);
     if (this.chunks.has(key)) return false;
-    this.chunks.set(key, new TerrainChunk(index, li, li * this.width - this.width / 2, index * this.chunkLength,
-      Math.round(this.chunkLength / this.cell) + 1, Math.round(this.width / this.cell) + 1, heights, 'groomer'));
+    const c = new TerrainChunk(index, li, li * this.width - this.width / 2, index * this.chunkLength,
+      Math.round(this.chunkLength / this.cell) + 1, Math.round(this.width / this.cell) + 1, heights, 'groomer');
+    c.asked = this.tick;
+    this.chunks.set(key, c);
     this.version++;
     return true;
   }
@@ -211,6 +218,7 @@ export class ChunkGenerator implements Ground {
 
   /** Drop chunks before s, (given the rider's lateral) columns far to the side, and rows more than `span` metres past s (left over from a run that ended further down). */
   evictBefore(s: number, l?: number, span = Infinity): void {
+    this.tick++;
     const keep = Math.floor(s / this.chunkLength) - 1;
     // Nothing to look for until the rider has crossed into another chunk (this is called every frame).
     const at = keep * 64 + (l === undefined ? 0 : this.lateralIndex(l));
@@ -218,7 +226,10 @@ export class ChunkGenerator implements Ground {
     const last = (s + span) / this.chunkLength;
     const li = l === undefined ? 0 : this.lateralIndex(l);
     for (const [key, c] of this.chunks) {
-      if (c.index < keep || c.index > last || (l !== undefined && Math.abs(c.li - li) > 2)) {
+      // A chunk far to the side that something still asks for stays (a kicker or lift seen from afar): dropped,
+      // it was asked for and made again over and over, the worker never free and the thing never drawn.
+      const aside = c.index > last || (l !== undefined && Math.abs(c.li - li) > 2);
+      if (c.index < keep || (aside && this.tick - c.asked > 120)) {
         this.chunks.delete(key);
         this.source?.recycle(c.heights);
       }

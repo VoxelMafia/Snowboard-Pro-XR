@@ -289,12 +289,19 @@ export class CarView {
     if (lot) {
       const key = `${lot.road}:${lot.index}`;
       const carL = lot.l + 4;
+      const fs = this.roads.roadS(lot.road, lot.l - 12) + ROAD_HALF + 1, fl = lot.l - 12;
+      // (a lot can lie far ahead, where no snow is made yet: wait for it rather than make it on the spot)
+      const there = !this.world.ask || (this.world.ask(lot.carS, carL) && this.world.ask(fs, fl));
+      if (key !== this.lastLot && !there) {
+        this.car.visible = this.smoke.visible = this.flare.visible = false;
+        this.updatePoles(riderS, riderL, origin);
+        return;
+      }
       if (key !== this.lastLot) {
         this.lastLot = key;
         // The car stands in the pull-out, nose along the road; the flare burns at the lot's uphill corner.
         this.world.toWorld(lot.carS, carL, this.w);
         this.carWorld.set(this.w[0]!, this.world.height(lot.carS, carL), this.w[1]!);
-        const fs = this.roads.roadS(lot.road, lot.l - 12) + ROAD_HALF + 1, fl = lot.l - 12;
         this.world.toWorld(fs, fl, this.w);
         this.flareWorld.set(this.w[0]!, this.world.height(fs, fl), this.w[1]!);
         // Seed the column so it is already standing when it first comes into view.

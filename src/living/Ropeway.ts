@@ -181,8 +181,24 @@ export class Ropeway implements LiftRailSource, DeckSource {
 
   /** The snow there is built (heights come from the terrain workers a moment after start). */
   private ready(s: number, l: number): boolean {
-    this.slope.toWorldXZ(s, l, this.xz);
-    return Number.isFinite(this.height(this.xz[0]!, this.xz[1]!));
+    return this.ground.ask ? this.ground.ask(s, l) : true;
+  }
+
+  /**
+   * Is the snow along the line (s to s + len at l) and round both ends made yet? What is not is asked
+   * for in the background. Laying a line out on snow not yet made used to make it on the spot: a
+   * second or more frozen while the menu was up or the ride began.
+   */
+  private lineReady(s: number, l: number, len: number): boolean {
+    const g = this.ground;
+    if (!g.ask) return true;
+    let ok = true;
+    for (let d = -32; d <= len + 32; d += 16) if (!g.ask(s + d, l)) ok = false;
+    for (let e = 0; e < 2; e++) {
+      const at = s + e * len;
+      for (let a = -32; a <= 32; a += 16) if (!g.ask(at + a, l - 32) || !g.ask(at + a, l + 32)) ok = false;
+    }
+    return ok;
   }
 
   private rnd(): number {
@@ -406,16 +422,20 @@ export class Ropeway implements LiftRailSource, DeckSource {
     this.group.position.set(-origin.x, -origin.y, -origin.z);
     // Set out again only once the bottom terminal is well behind; the new one far ahead, out of sight.
     if (this.topS + sp.len < riderS - 200 && this.ready(riderS + (this.demo ? 40 : this.topS < -1e8 ? 300 : 1000), riderL)) {
+      const seed0 = this.seed;
       const s = riderS + (this.demo ? 40 : this.topS < -1e8 ? 300 + this.rnd() * 200 : 1000 + this.rnd() * 300);
       // Of a few candidate lines, the one whose terminals stand on the gentlest snow.
-      let best = 1e9, bs = s, bl = 0;
+      let best = 1e9, bs = s, bl = 0, waiting = false;
       for (let c = 0; c < (this.demo ? 1 : 6); c++) {
         const cs = s + c * 40, side = this.rnd() < 0.5 ? -1 : 1;
         const cl = this.demo ? riderL + side * 45 : this.corridor(cs) + side * (sp.lane[0] + this.rnd() * (sp.lane[1] - sp.lane[0]));
+        if (!this.lineReady(cs, cl, sp.len)) { waiting = true; continue; }
         const d = this.steepness(cs, cl) + this.steepness(cs + sp.len, cl);
         if (d < best) { best = d; bs = cs; bl = cl; }
       }
-      this.place(bs, bl);
+      // (the same candidates again next frame, once their snow is made)
+      if (waiting) this.seed = seed0;
+      else this.place(bs, bl);
     }
     if (this.np < 2) return;
     this.clock = (this.clock + dt) % this.loopTime;
