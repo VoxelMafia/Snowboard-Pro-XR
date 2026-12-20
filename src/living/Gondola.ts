@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { merge, paint } from '../render/Models';
 import type { Ground, GroundSample } from '../terrain/Ground';
+import type { Rail } from '../physics/Rails';
+import { bound, edgeRail, ropeRails, type LiftRailSource } from './LiftRails';
 
 /**
  * A gondola that works the way real ones do (see knowledge-dream-world.md): it climbs the fall line
@@ -110,7 +112,12 @@ function cabinGeometry(): Part {
   ]);
 }
 
-export class Gondola {
+export class Gondola implements LiftRailSource {
+  /** What can be ridden: ropes, roof copings, solid deck edges and tower feet (LiftRails). */
+  readonly rails: Rail[] = [];
+  boundX = 0;
+  boundZ = 1e9;
+  boundR = 0;
   readonly group = new THREE.Group();
   private readonly stations: THREE.InstancedMesh;
   private readonly stationsFlip: THREE.InstancedMesh;
@@ -319,10 +326,34 @@ export class Gondola {
     }
     this.layTrack(0, 1);
     this.layTrack(1, -1);
+    this.buildRails();
     for (const m of [this.stations, this.stationsFlip, this.bases, this.towers]) m.instanceMatrix.needsUpdate = true;
     this.ropes.geometry.attributes.position!.needsUpdate = true;
     this.track.geometry.attributes.position!.needsUpdate = true;
     this.track.geometry.computeBoundingSphere();
+  }
+
+  /** The rideable pieces of this line, rebuilt only when it is set out again. */
+  private buildRails(): void {
+    const out = this.rails, a = new THREE.Vector3(), b = new THREE.Vector3();
+    out.length = 0;
+    ropeRails(this.px, this.py, this.pz, this.pt, this.np, (FAST + SLOW) / 2, out, 9_200_000);
+    for (let i = 0; i < 2; i++) {
+      // Roof edges under the snow cap: two long copings.
+      for (const x of [-6.7, 6.7]) { a.copy(this.local(i, x, 5.85, -10.7)); b.copy(this.local(i, x, 5.85, 4.7)); out.push(edgeRail(a, b, false)); }
+      // Station floor and apron edges: solid where they stand at body height.
+      const side = this.apronSide[i]!, x0 = side * 16, x1 = -side * 6, cx = [x0, x1, x1, x0], cz = [-10, -10, 4, 4];
+      for (let k = 0; k < 4; k++) {
+        a.copy(this.local(i, cx[k]!, 0.05, cz[k]!)); b.copy(this.local(i, cx[(k + 1) % 4]!, 0.05, cz[(k + 1) % 4]!));
+        out.push(edgeRail(a, b, true));
+      }
+    }
+    for (let k = 0; k < TOWERS; k++) {
+      const x = this.towerX[k]!, z = this.towerZ[k]!, y = this.height(x, z) + 1;
+      a.set(x - 0.8, y, z); b.set(x + 0.8, y, z); out.push(edgeRail(a, b, true));
+      a.set(x, y, z - 0.8); b.set(x, y, z + 0.8); out.push(edgeRail(a, b, true));
+    }
+    bound(out, this);
   }
 
   private readonly apronSide = [-1, -1];

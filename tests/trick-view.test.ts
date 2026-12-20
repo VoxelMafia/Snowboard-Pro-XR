@@ -14,6 +14,16 @@ describe('TrickView', () => {
     for (let i = 0; i < 120; i++) v.update(1 / 60, false, Math.PI, 0, X, false);
     expect(v.turning).toBe(false);
   });
+  it('a fast 180 settles back without swinging past the line', () => {
+    const v = new TrickView();
+    for (let i = 0; i <= 30; i++) v.update(1 / 60, true, (Math.PI * i) / 30, 0, X, false);
+    const sign = Math.sign(v.spin - Math.round(v.spin / (2 * Math.PI)) * 2 * Math.PI);
+    for (let i = 0; i < 90; i++) {
+      v.update(1 / 60, false, Math.PI, 0, X, false);
+      expect(v.spin * sign).toBeGreaterThanOrEqual(-1e-6);
+    }
+    expect(Math.abs(v.spin)).toBeLessThan(0.05);
+  });
   it('a landed 360 has nothing to unwind', () => {
     const v = new TrickView();
     v.update(1 / 60, true, 2 * Math.PI + 0.1, 0, X, false);

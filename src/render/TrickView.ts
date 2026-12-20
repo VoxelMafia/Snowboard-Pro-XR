@@ -17,13 +17,14 @@ const UP = new THREE.Vector3(0, 1, 0);
 /**
  * The extra world rotation the first-person view takes from the trick in progress. In the air it
  * follows the spin 1:1; back on the snow it unwinds the short way round to the line of travel
- * (a 180 swings the head back over about half a second, a 360 has nothing left to undo).
+ * (a 180 carries on round in the spin's own direction and settles in about 0.6 s, a 360 has nothing left to undo).
  * Allocates nothing per frame.
  */
 export class TrickView {
   mode: TrickCam = 'full';
   /** Spin turned into the view, rad about world up. */
   spin = 0;
+  private spinVel = 0;
   private wasFlying = false;
   private readonly spinQ = new THREE.Quaternion();
   private readonly flipQ = new THREE.Quaternion();
@@ -34,11 +35,23 @@ export class TrickView {
   /** Spin and flip as the drawn rider has them; spinsFromBody: VR, where the body already turns the view. */
   update(dt: number, flying: boolean, spinAngle: number, flip: number, flipAxis: THREE.Vector3, spinsFromBody: boolean): void {
     const useSpin = this.mode !== 'off' && !spinsFromBody;
-    if (flying && useSpin) this.spin = spinAngle;
-    else {
-      if (this.wasFlying || !useSpin) this.spin -= Math.round(this.spin / TAU) * TAU;
-      this.spin *= Math.exp(-6 * dt);
-      if (Math.abs(this.spin) < 1e-3) this.spin = 0;
+    if (flying && useSpin) {
+      // Spin rate carried into the landing, so the unwind starts as a continuation, not a jerk.
+      if (this.wasFlying && dt > 0) this.spinVel = (spinAngle - this.spin) / dt;
+      else this.spinVel = 0;
+      this.spin = spinAngle;
+    } else {
+      if (this.wasFlying || !useSpin) {
+        this.spin -= Math.round(this.spin / TAU) * TAU;
+        // Keep only the part of the spin rate heading back to the line, and no more than lands there
+        // without overshooting (critically damped from x0 with v0 ≥ -k·x0 never crosses zero).
+        this.spinVel = this.spinVel * this.spin < 0 ? Math.sign(this.spinVel) * Math.min(Math.abs(this.spinVel), 7 * Math.abs(this.spin)) : 0;
+      }
+      // Critically damped back to the line of travel (no overshoot, eases in and out, ~0.6 s).
+      const k = 7, h = Math.min(dt, 0.05);
+      this.spinVel += (-k * k * this.spin - 2 * k * this.spinVel) * h;
+      this.spin += this.spinVel * h;
+      if (Math.abs(this.spin) < 1e-3 && Math.abs(this.spinVel) < 1e-2) this.spin = this.spinVel = 0;
     }
     this.wasFlying = flying && useSpin;
     this.spinQ.setFromAxisAngle(UP, this.spin);
