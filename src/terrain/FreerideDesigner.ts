@@ -71,7 +71,7 @@ export function freeZoneOf(fp: FeaturePlacer, k: number, b: number): FreeZone | 
  */
 const STAGE_WORLDS: Record<'steep' | 'mid' | 'mellow', readonly FreeZone[]> = {
   steep: ['spines', 'couloirs', 'cliffs', 'course', 'ridge'],
-  mid: ['bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'pillows', 'railyard'],
+  mid: ['bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'course', 'pillows', 'railyard'],
   mellow: ['pillows', 'japan', 'glades', 'bowl', 'gully', 'railyard'],
 };
 
@@ -100,6 +100,7 @@ function flowScore(c: FreeZone, j: number, seq: StageSeq): number {
   const wait = j - seq.last.get(c)!;
   // (a world left waiting long comes back whatever the rhythm; one met within 2 km waits its turn)
   let v = wait + 3 * Math.max(0, wait - 14) - (wait < 9 ? 10 : 0);
+  v -= 3 * ((seq.count.get(c) ?? 0) - j / 13); // (each world its fair share: one that fits two stages is not ridden twice as often)
   if (p1) {
     const a = CHARACTER[p1];
     if (a.kind !== ch.kind) v += 6; // contrast with the world just ridden
@@ -111,7 +112,7 @@ function flowScore(c: FreeZone, j: number, seq: StageSeq): number {
   return v;
 }
 
-interface StageSeq { zones: (FreeZone | null)[]; last: Map<FreeZone, number> }
+interface StageSeq { zones: (FreeZone | null)[]; last: Map<FreeZone, number>; count: Map<FreeZone, number> }
 const stageCache = new WeakMap<FeaturePlacer, Map<number, StageSeq>>();
 
 /**
@@ -128,7 +129,7 @@ function stagedZone(fp: FeaturePlacer, b: number, k: number, opening: (j: number
     // Never-ridden worlds queue in a face-specific shuffle (all before any ridden one).
     const order = WORLDS.map((z, i) => ({ z, r: fp.bandRand(b, 0x700 + i) }));
     order.sort((a, c) => a.r - c.r);
-    seq = { zones: [null], last: new Map(order.map((o, i) => [o.z, -1000 + i])) };
+    seq = { zones: [null], last: new Map(order.map((o, i) => [o.z, -1000 + i])), count: new Map() };
     faces.set(b, seq);
   }
   while (seq.zones.length <= k) {
@@ -149,6 +150,7 @@ function stagedZone(fp: FeaturePlacer, b: number, k: number, opening: (j: number
       for (let i = 1; i < 4 && j - seq.last.get(z)! < 4; i++) z = opening(j + i);
     }
     seq.last.set(z!, j);
+    seq.count.set(z!, (seq.count.get(z!) ?? 0) + 1);
     seq.zones.push(z);
   }
   return seq.zones[k]!;

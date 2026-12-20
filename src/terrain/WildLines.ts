@@ -369,16 +369,18 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
       const i = 900 + h++;
       const r = (j: number): number => rnd(i * 32 + j);
       // (trail hits are small: the timber is close and the next bend comes soon)
-      const make = (it: Item): Feature[] | null =>
-        it === 'roller' ? roller(mid - 6, l, 0.8 + r(1) * 0.5, 6)
-        : it === 'table' ? table(mid - 8, l, 1.1 + r(1) * 0.4, 7)
-        : it === 'log' ? (steepAt(mid, l) ? null : log(mid - 6, l, 9 + r(1) * 3, 0.4, 0.45 + r(2) * 0.25))
-        : it === 'popper' ? popper(mid - 8, l, 1.1 + r(1) * 0.4, 8)
-        : stumps + 2 > maxStumps ? null : stumpGate(mid, l, i);
-      // (where the slope or the snow has no room for it, the straight gets a log or a roller instead)
-      for (const it of [item, item === 'roller' ? 'log' : 'roller', 'log'] as const) {
-        const fs = make(it);
-        if (fs && fs.every((f) => f.s >= g.s && f.s + Math.min(f.length, 20) <= g.s + g.length) && !Number.isNaN(lay(fs))) break;
+      const make = (it: Item, m: number): Feature[] | null =>
+        it === 'roller' ? roller(m - 6, l, 0.8 + r(1) * 0.5, 6)
+        : it === 'table' ? table(m - 8, l, 1.1 + r(1) * 0.4, 7)
+        : it === 'log' ? (steepAt(m, l) ? null : log(m - 6, l, 9 + r(1) * 3, 0.4, 0.45 + r(2) * 0.25))
+        : it === 'popper' ? popper(m - 8, l, 1.1 + r(1) * 0.4, 8)
+        : stumps + 2 > maxStumps ? null : stumpGate(m, l, i);
+      // (where the slope or the snow has no room for it, the straight gets a log, a roller or a popper
+      // instead: a straight is never left empty)
+      // (and where another hit already stands there, it moves a few metres along the straight)
+      fit: for (const m of [mid, mid - 7, mid + 7]) for (const it of [item, item === 'roller' ? 'log' : 'roller', 'log', 'popper'] as const) {
+        const fs = make(it, m);
+        if (fs && fs.every((f) => f.s >= g.s && f.s + Math.min(f.length, 20) <= g.s + g.length) && !Number.isNaN(lay(fs))) break fit;
       }
       u += TRAIL_STRAIGHT; // (the next straight is a bend away)
     }
