@@ -12,6 +12,9 @@ varying vec2 vUv;
 void main() {
   vUv = uv;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  // On the far plane, like the sky: the curtain's top and its far folds lie beyond the camera's far
+  // distance and were cut off there in hard straight lines. Anything nearer still hides it.
+  gl_Position.z = gl_Position.w;
 }`;
 const FRAG = /* glsl */ `
 uniform float time;
@@ -28,13 +31,16 @@ void main() {
   float hem = 0.12 + 0.18 * fold;
   float h = (y - hem) / (1.0 - hem);
   if (h < 0.0) discard;
-  float body = exp(-h * 3.2) * smoothstep(0.0, 0.12, h);
+  // (and dies away before the top of the mesh, which would otherwise show as a straight line)
+  float body = exp(-h * 3.2) * smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.6, 1.0, h));
   vec3 green = vec3(0.25, 1.0, 0.55);
   vec3 top = vec3(0.75, 0.2, 0.65);
   vec3 pink = vec3(0.9, 0.45, 0.7);
   vec3 col = mix(green, top, smoothstep(0.25, 0.85, h));
   col = mix(pink, col, smoothstep(0.02, 0.2, h));
-  float edge = smoothstep(0.0, 0.08, x) * smoothstep(1.0, 0.92, x);
+  // (smoothstep needs its edges in rising order: GLSL leaves a falling pair undefined, and some
+  // GPUs cut the curtain's end off hard)
+  float edge = smoothstep(0.0, 0.08, x) * (1.0 - smoothstep(0.92, 1.0, x));
   float a = body * rays * edge * (0.5 + 0.5 * fold) * strength;
   gl_FragColor = vec4(col * a, 1.0);
 }`;
