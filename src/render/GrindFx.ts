@@ -176,15 +176,18 @@ export class GrindFx {
       const ox = (this.rnd() - 0.5) * 0.3, side = this.rnd() - 0.5;
       const x = at.x + dir.x * ox + sx * side * 0.12, y = at.y + 0.01, z = at.z + dir.z * ox + sz * side * 0.12;
       if (metal) {
-        // carried along with part of the board's speed, flung out both sides of the rail and up
-        const carry = v * (0.15 + this.rnd() * 0.45) * fwd;
-        const out = (side < 0 ? -1 : 1) * (1 + this.rnd() * 3.5) * (0.6 + 0.6 * load);
-        const up = 0.4 + this.rnd() * (1.5 + 2 * drive);
+        // Sprayed backwards along the rail, against the direction of travel (along the rail's own
+        // tangent, so a sloped or curved piece sprays down its own line), low and flat in a tight
+        // fan from the contact; gravity bends them down. Switch and boardslides: the same, since
+        // only the travel direction along the rail counts.
+        const back = -fwd * (2.5 + this.rnd() * (2 + 3 * drive)) * (0.7 + 0.3 * load);
+        const fan = (this.rnd() - 0.5) * 0.5 * Math.abs(back); // about ±14°
+        const up = 0.1 + this.rnd() * 0.6;
         const fat = this.rnd() < 0.1;
         const life = fat ? 0.45 + this.rnd() * 0.35 : 0.14 + this.rnd() * 0.3 * (0.6 + drive);
         const w = (fat ? 0.026 : 0.013 + this.rnd() * 0.01) * (0.8 + 0.5 * load);
-        this.spawn(fat ? KIND_FAT : KIND_SPARK, x, y, z,
-          dir.x * carry + sx * out + (this.rnd() - 0.5) * 0.8, up, dir.z * carry + sz * out + (this.rnd() - 0.5) * 0.8, life, w);
+        this.spawn(fat ? KIND_FAT : KIND_SPARK, at.x + dir.x * ox * 0.2, y, at.z + dir.z * ox * 0.2,
+          dir.x * back + sx * fan, dir.y * back + up, dir.z * back + sz * fan, life, w);
       } else {
         const bark = this.rnd() < 0.3;
         const carry = v * (0.1 + this.rnd() * 0.2) * fwd;
