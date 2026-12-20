@@ -20,6 +20,7 @@ import { DayCycle } from './living/DayCycle';
 import { LivingWorld } from './living/LivingWorld';
 import { Vehicles } from './living/Vehicles';
 import { LiftRuins } from './living/LiftRuins';
+import { Gondola } from './living/Gondola';
 import { Aurora } from './render/Aurora';
 import { Landmarks } from './living/Landmarks';
 import { DreamMoments } from './living/DreamMoments';
@@ -488,11 +489,15 @@ function nextJump(fromS: number, toS: number, l: number, out: { lipS: number; pa
 const vehicles = params.get('vehicles') === '0' ? null
   : new Vehicles(terrain, spline, (s) => features.corridorCenter(s), living ? living.puffs : null, quality.name !== 'desktop', params.get('vehicledemo') === '1', nextJump);
 if (vehicles) scene.add(vehicles.group);
-// An old chairlift line rusting on a far face and a gondola still crossing the valley (?lifts=0 off).
+// An old chairlift line rusting on a far face (?lifts=0 off), and a gondola that runs up the fall line
+// beside the rider's line between a valley and a summit station (?gondola=0 off).
 const liftRuins = params.get('lifts') === '0' ? null
-  : new LiftRuins(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop', params.get('vehicledemo') === '1');
+  : new LiftRuins(terrain, spline, (s) => features.corridorCenter(s), params.get('vehicledemo') === '1');
 if (liftRuins) scene.add(liftRuins.group);
-if (params.has('debug')) Object.assign(window, { __lifts: liftRuins });
+const gondola = params.get('gondola') === '0' ? null
+  : new Gondola(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop', params.get('vehicledemo') === '1');
+if (gondola) scene.add(gondola.group);
+if (params.has('debug')) Object.assign(window, { __lifts: liftRuins, __gondola: gondola });
 // Northern lights after dark (?aurora=0 off).
 const aurora = params.get('aurora') === '0' ? null : new Aurora(SUN_DIR);
 if (aurora) scene.add(aurora.mesh);
@@ -1204,7 +1209,8 @@ function renderFrame(alpha: number): void {
   vehicles?.setNight(day ? day.night : 0);
   vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001,
     !s.grounded && !s.crashed && !s.rail, Math.hypot(s.velocity.x, s.velocity.z));
-  liftRuins?.frame(dt, riderS, riderL, origin);
+  liftRuins?.frame(riderS, riderL, origin);
+  gondola?.frame(dt, riderS, riderL, origin);
   landmarks?.frame(riderS, riderL, origin);
   camera.getWorldPosition(auroraAt);
   if (aurora && day) aurora.frame(now * 0.001, day.night, auroraAt);

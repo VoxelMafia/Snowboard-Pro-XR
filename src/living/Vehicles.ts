@@ -267,9 +267,11 @@ export class Vehicles {
     // Snowmobiles: carve down (or climb) the open faces off to the sides, weaving, throwing snow.
     for (let i = 0; i < this.sledState.length; i++) {
       const v = this.sledState[i]!;
-      if (v.s < riderS - (this.demo ? 20 : 200) || v.s > riderS + 700) {
+      // Set out again only behind the rider, or once it has run off far beyond sight; the new one far
+      // ahead, out of sight (Darius: nothing may vanish or appear where it can be seen).
+      if (v.s < riderS - (this.demo ? 20 : 200) || v.s > riderS + 1800) {
         v.dir = this.demo || this.rnd() < 0.6 ? 1 : -1;
-        v.s = riderS + (this.demo ? 40 + this.rnd() * 50 : 250 + this.rnd() * 350);
+        v.s = riderS + (this.demo ? 40 + this.rnd() * 50 : v.s < -1e8 ? 250 + this.rnd() * 350 : 950 + this.rnd() * 300);
         v.l = this.demo ? riderL + (i % 2 ? 1 : -1) * (22 + i * 8) : this.lane(v.s, 60, 160);
         v.speed = 10 + this.rnd() * 8;
         v.phase = this.rnd() * 6.28;
@@ -290,8 +292,8 @@ export class Vehicles {
     this.sleds.instanceMatrix.needsUpdate = true;
     // Snowcat: crawls up a far face, light bar on.
     const c = this.catState;
-    if (c.s < riderS - 300 || c.s > riderS + 900) {
-      c.s = riderS + (this.demo ? 120 : 500 + this.rnd() * 250);
+    if (c.s < riderS - 300 || c.s > riderS + 1900) {
+      c.s = riderS + (this.demo ? 120 : c.s < -1e8 ? 500 + this.rnd() * 250 : 1000 + this.rnd() * 300);
       c.l = this.demo ? riderL + 50 : this.lane(c.s, 120, 220);
       c.x = 1e9;
       this.onGround(c, 3, 2);
