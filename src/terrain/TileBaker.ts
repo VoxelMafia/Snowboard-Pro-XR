@@ -24,6 +24,8 @@ export interface TileGrid {
   cragCap?: number;
   /** Spare vertices after the crags' for the tunnels' Surface Nets patch (TunnelMesher). 0: none. */
   tunnelCap?: number;
+  /** Spare vertices after the tunnels' for the kickers' finer patches (KickerPatch): never the tunnels'. 0: none. */
+  kickerCap?: number;
 }
 
 /** Where things lie in a baked tile: one Float32Array, so it crosses threads (and comes back) as one buffer. */
@@ -36,7 +38,7 @@ export interface TileLayout {
 }
 
 /** Head of a baked tile. Everything in it is placed relative to the anchor, a whole-metre world point. */
-export const TILE = { index: 0, li: 1, x: 2, y: 3, z: 4, trees: 5, rocks: 6, sphere: 7, crags: 11, tunnelTris: 12, tunnelBox: 13, tunnelVerts: 17, head: 18 } as const;
+export const TILE = { index: 0, li: 1, x: 2, y: 3, z: 4, trees: 5, rocks: 6, sphere: 7, crags: 11, tunnelTris: 12, tunnelBox: 13, tunnelVerts: 17, moreBoxes: 18, kickerTris: 30, head: 31 } as const;
 
 /** Triangle indices a tile's tunnel patch may write (its new faces and the grid quads it re-lays). */
 /**
@@ -44,10 +46,12 @@ export const TILE = { index: 0, li: 1, x: 2, y: 3, z: 4, trees: 5, rocks: 6, sph
  * either side of it make one box across the whole tile), plus the walls on its own spare vertices.
  * (A patch that does not fit is dropped, and the tunnel then stands open at that tile's edge.)
  */
-export function tunnelIdxCap(g: TileGrid): number { return g.tunnelCap ? 6 * (g.ns - 1) * (g.nl - 1) + 6 * g.tunnelCap : 0; }
+export function tunnelIdxCap(g: TileGrid): number { return g.tunnelCap ? tunnelOwnIdx(g) + 8 * (g.kickerCap ?? 0) : 0; }
+/** The tunnels' own share of those indices (the kickers' patches follow theirs, KickerPatch). */
+function tunnelOwnIdx(g: TileGrid): number { return 6 * (g.ns - 1) * (g.nl - 1) + 6 * (g.tunnelCap ?? 0); }
 
 export function tileLayout(g: TileGrid): TileLayout {
-  const nv = g.ns * g.nl + (g.cragCap ?? 0) + (g.tunnelCap ?? 0);
+  const nv = g.ns * g.nl + (g.cragCap ?? 0) + (g.tunnelCap ?? 0) + (g.kickerCap ?? 0);
   let at = TILE.head;
   const take = (n: number): number => { const o = at; at += n; return o; };
   return {
@@ -247,15 +251,32 @@ export class TileBaker {
     // Tunnels: the Surface Nets patch, welded to this grid's own vertices.
     const tunnelCap = grid.tunnelCap ?? 0;
     const tt = { cell: grid.cell, s0, l0, ns, nl, ox: o.x, oy: o.y, oz: o.z, yBias: grid.yBias, base: ns * nl + cragCap, cap: tunnelCap };
-    const patch = this.features && tunnelCap > 0
-      ? (this.mesher ??= new TunnelMesher(this.features.tunnels, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out))).mesh(tt, slot, slot.tunnelIdx)
-        // (else a kicker's wedge, laid finer in the same slots: the kicker is the snow itself, KickerPatch)
-        ?? (this.kickerPatcher ??= new KickerPatcher(this.features, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out))).mesh(tt, slot, slot.tunnelIdx)
+    let patch = this.features && tunnelCap > 0
+      ? (this.mesher ??= new TunnelMesher(this.features.tunnels, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out))).mesh(tt, slot, slot.tunnelIdx.subarray(0, tunnelOwnIdx(grid)))
       : null;
+    let kickerTris = 0;
+    // The kickers' wedges, laid finer in the same slots (after a tunnel's, round it): each kicker is
+    // the snow itself (KickerPatch).
+    // (in slots of their own after the tunnel's, so a kicker never takes a tunnel's room, nor its box)
+    const kickerCap = grid.kickerCap ?? 0;
+    if (this.features && tunnelCap > 0 && kickerCap > 0) {
+      const kp = (this.kickerPatcher ??= new KickerPatcher(this.features, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out)));
+      const used = patch ? patch.verts : 0, kt = { ...tt, base: tt.base + used, cap: tunnelCap + kickerCap - used };
+      const more = kp.mesh(kt, slot, slot.tunnelIdx.subarray(patch ? patch.tris * 3 : 0), patch);
+      if (more) {
+        kickerTris = more.tris;
+        patch = patch
+          ? { ...patch, verts: patch.verts + more.verts, tris: patch.tris + more.tris, more: [more.qi0, more.qi1, more.qj0, more.qj1, ...(more.more ?? [])] }
+          : more;
+      }
+    }
+    data[TILE.kickerTris] = kickerTris;
     data[TILE.tunnelTris] = patch ? patch.tris : 0;
     data[TILE.tunnelVerts] = patch ? patch.verts : 0;
     data[TILE.tunnelBox] = patch ? patch.qi0 : -1; data[TILE.tunnelBox + 1] = patch ? patch.qi1 : -1;
     data[TILE.tunnelBox + 2] = patch ? patch.qj0 : -1; data[TILE.tunnelBox + 3] = patch ? patch.qj1 : -1;
+    // (three more boxes for a tile's other kickers: -1 where none)
+    for (let q = 0; q < 12; q++) data[TILE.moreBoxes + q] = patch?.more && q < patch.more.length ? patch.more[q]! : -1;
     tileSphere(pos.subarray(0, (ns * nl + cragN) * 3), data, TILE.sphere);
     if (patch) growSphere(pos, ns * nl + cragCap, patch.verts, data, TILE.sphere);
     this.placeRocks(slot, index, l0);

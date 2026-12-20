@@ -70,6 +70,7 @@ export class KickerRenderer {
   private atL = NaN;
   private dirty = true;
   private readonly lastCovered = new THREE.Vector4(NaN, NaN, NaN, NaN);
+  private lastBuilds = -1;
 
   constructor(
     private readonly features: FeaturePlacer,
@@ -82,6 +83,8 @@ export class KickerRenderer {
     private readonly range: number,
     private readonly side: number,
     private readonly max = 24,
+    /** Which tiles the near ring draws (each kicker in one is the snow itself there, KickerPatch). */
+    private readonly near: { drawnAt(s: number, l: number): boolean; rebuilds: number } | null = null,
   ) {
     this.dist = new Float64Array(max);
     this.paintPos = new Float32Array(max * PAINT_FLOATS);
@@ -131,8 +134,10 @@ export class KickerRenderer {
   update(riderS: number, riderL: number): void {
     const cv = this.covered;
     const moved = !(Math.abs(riderS - this.atS) < 4 && Math.abs(riderL - this.atL) < 4);
-    if (!moved && !this.dirty && cv.equals(this.lastCovered)) return;
+    const builds = this.near ? this.near.rebuilds : 0;
+    if (!moved && !this.dirty && cv.equals(this.lastCovered) && builds === this.lastBuilds) return;
     this.lastCovered.copy(cv);
+    this.lastBuilds = builds;
     const fp = this.features, L = fp.sectionLength;
     // The nearest kickers in range, nearest first.
     const shown = this.shown, dist = this.dist;
@@ -168,18 +173,31 @@ export class KickerRenderer {
       // A kicker whose ground is not made yet waits for it (the mountain thread is making it):
       // reading it now would build whole chunks in the middle of a frame.
       if (!(e.paintNear && e.paintFar && e.wedge) && !this.groundReady(f, hw)) { this.atS = NaN; continue; }
-      e.near = cv.y > cv.x && lip - 2 >= cv.x && lip + 2 <= cv.y && f.lateral - hw - 2 >= cv.z && f.lateral + hw + 2 <= cv.w;
+      // Near: every tile under it is drawn by the near ring (its fine patch is the kicker); apart: none is.
+      const a = f.s + f.runIn!, z = lip + 1, lo = f.lateral - hw - 1, hi = f.lateral + hw + 1;
+      let inNear = 0;
+      if (this.near) {
+        if (this.near.drawnAt(a, lo)) inNear++;
+        if (this.near.drawnAt(a, hi)) inNear++;
+        if (this.near.drawnAt(z, lo)) inNear++;
+        if (this.near.drawnAt(z, hi)) inNear++;
+      } else if (cv.y > cv.x) {
+        inNear = a >= cv.x && z <= cv.y && lo >= cv.z && hi <= cv.w ? 4 : z < cv.x || a > cv.y || hi < cv.z || lo > cv.w ? 0 : 2;
+      }
+      e.near = inNear === 4;
       if (e.near) {
         e.paintNear ??= this.buildPaint(f, true);
         if (!e.marked && this.mark) { e.marked = true; markKickerSite(this.mark, this.toWorld, f, hw); }
         pf = this.copy(e.paintNear, this.paintPos, pf);
       } else {
-        e.paintFar ??= this.buildPaint(f, false);
-        e.wedge ??= this.buildWedge(f);
-        pf = this.copy(e.paintFar, this.paintPos, pf);
-        // (only where the near ring draws none of it: there the kicker is the snow itself, KickerPatch)
-        const apart = !(cv.y > cv.x) || f.s + f.runIn! > cv.y || lip + 1 < cv.x || f.lateral - hw - 1 > cv.w || f.lateral + hw + 1 < cv.z;
-        if (apart) sf = this.copy(e.wedge, this.snowPos, sf);
+        // (only where the near ring draws none of it: there the kicker is the snow itself, KickerPatch;
+        // half in it, the snow under the far frame is not the far wedge, so no frame till it is near)
+        if (inNear === 0) {
+          e.paintFar ??= this.buildPaint(f, false);
+          e.wedge ??= this.buildWedge(f);
+          pf = this.copy(e.paintFar, this.paintPos, pf);
+          sf = this.copy(e.wedge, this.snowPos, sf);
+        }
       }
     }
     this.finish(this.paint, pf);
@@ -334,7 +352,11 @@ export class KickerRenderer {
     let foot = f.s + f.runIn!;
     while (foot < lip - 1 && this.features.kickerWedge(foot, f.lateral) < 0.12) foot += 0.25;
     const ramp = lip - foot;
-    const fall = wallFall(f), y = (s: number, l: number): number => this.terrain.heightLocal(s, f.lateral + Math.max(-hw + fall, Math.min(hw - fall, l - f.lateral))) + (near ? 0.05 : 0.08);
+    // (near: on the drawn snow itself, the fine patch being the ridden height, a couple of cm over it;
+    // far: on the far wedge's flat top)
+    const fall = wallFall(f), y = near
+      ? (s: number, l: number): number => this.terrain.heightLocal(s, l) + 0.03
+      : (s: number, l: number): number => this.terrain.heightLocal(s, f.lateral + Math.max(-hw + fall, Math.min(hw - fall, l - f.lateral))) + 0.08;
     const out = new Float64Array(PAINT_FLOATS), v = this.grid;
     const rows = [lip - BACK, lip - MID, lip - 0.03];
     for (let r = 0; r < 3; r++) for (let j = 0; j < ACROSS; j++) {

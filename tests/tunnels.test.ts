@@ -140,6 +140,7 @@ describe('tunnels', () => {
       };
       for (let r = 0; r < ns - 1; r++) for (let c = 0; c < nl - 1; c++) {
         if (tris > 0 && r >= qi0 && r <= qi1 && c >= qj0 && c <= qj1) continue;
+        if (tris > 0 && [0, 4, 8].some((q) => d[TILE.moreBoxes + q]! >= 0 && r >= d[TILE.moreBoxes + q]! && r <= d[TILE.moreBoxes + q + 1]! && c >= d[TILE.moreBoxes + q + 2]! && c <= d[TILE.moreBoxes + q + 3]!)) continue;
         const a = r * nl + c, b = a + 1, dd = a + nl, e = dd + 1;
         face(a, b, dd); face(b, e, dd);
       }
@@ -166,12 +167,12 @@ describe('tunnels', () => {
   // A patch too big for its tile is dropped, and the tile is drawn without its piece of tunnel: the
   // tunnel then stands open at that tile's edge. The game's own tiles must fit every spur, two in one
   // tile included (desktop 192 x 32 m at 1.6 m, Quest 220 x 64 m at 2 m; TerrainRenderer's caps).
-  it.each([[1.6, 1, 192, 2400, 1512], [2, 2, 220, 2400, 960]])('fits every tunnel into the game\'s tiles (cell %s m)', (cell, rows, tileWidth, cap, cragCap) => {
+  it.each([[1.6, 1, 192, 2400, 1512, 2400], [2, 2, 220, 2400, 960, 1400]])('fits every tunnel into the game\'s tiles (cell %s m)', (cell, rows, tileWidth, cap, cragCap, kickerCap) => {
     const gen = new ChunkGenerator(spline, { seed, cell, width: 400, decorate });
     const tileLength = ground.chunkLength * rows;
     const grid = (tunnelCap: number): TileGrid => ({
       seed, cell, ns: Math.round(tileLength / cell) + 1, nl: Math.round(tileWidth / cell) + 1, tileLength, tileWidth,
-      yBias: 0, treeCap: 0, treeStride: 1, rockCap: 0, cragCap, tunnelCap,
+      yBias: 0, treeCap: 0, treeStride: 1, rockCap: 0, cragCap, tunnelCap, kickerCap, // (the kickers' patches beside the tunnels', as in the game)
     });
     const g = grid(cap), baker = new TileBaker(gen, features, g), at = tileLayout(g);
     const big = grid(20000), bigBaker = new TileBaker(gen, features, big), bigAt = tileLayout(big);
@@ -198,7 +199,8 @@ describe('tunnels', () => {
           return features.tunnels.solid(s, l, y + oy - h, h, list);
         };
         let folded = 0;
-        for (let q = 0; q < d[TILE.tunnelTris]!; q++) {
+        // (the tunnel's own faces: a kicker's patch after them is judged in kicker-terrain.test)
+        for (let q = 0; q < d[TILE.tunnelTris]! - d[TILE.kickerTris]!; q++) {
           const k0 = d[at.tunnelIdx + q * 3]! * 3, k1 = d[at.tunnelIdx + q * 3 + 1]! * 3, k2 = d[at.tunnelIdx + q * 3 + 2]! * 3;
           const ux = P[k1]! - P[k0]!, uy = P[k1 + 1]! - P[k0 + 1]!, uz = P[k1 + 2]! - P[k0 + 2]!;
           const wx = P[k2]! - P[k0]!, wy = P[k2 + 1]! - P[k0 + 1]!, wz = P[k2 + 2]! - P[k0 + 2]!;

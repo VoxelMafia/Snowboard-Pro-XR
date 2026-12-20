@@ -32,6 +32,8 @@ export interface TunnelTile {
 export interface TunnelPatch {
   verts: number; tris: number;
   qi0: number; qi1: number; qj0: number; qj1: number;
+  /** Further boxes of grid quads replaced (qi0, qi1, qj0, qj1 each): the kickers' patches (KickerPatch). */
+  more?: number[];
 }
 
 const W = new Float64Array(2);

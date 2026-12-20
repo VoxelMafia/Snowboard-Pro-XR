@@ -24,7 +24,7 @@ describe('kickers are the snow itself (KickerPatch)', () => {
     const gen = new ChunkGenerator(spline, { seed, cell, width: 400, decorate: features.decorate, depthAt: (s, l) => features.snowDepth(s, l) });
     const grid: TileGrid = {
       seed, cell, ns: Math.round(tileLength / cell) + 1, nl: Math.round(tileWidth / cell) + 1, tileLength, tileWidth,
-      yBias: 0, treeCap: 0, treeStride: 1, rockCap: 0, cragCap: 64, tunnelCap: cap,
+      yBias: 0, treeCap: 0, treeStride: 1, rockCap: 0, cragCap: 64, tunnelCap: 2400, kickerCap: cap,
     };
     const baker = new TileBaker(gen, features, grid), at = tileLayout(grid);
     let patched = 0;
@@ -62,6 +62,7 @@ describe('kickers are the snow itself (KickerPatch)', () => {
         };
         for (let r = 0; r < ns - 1; r++) for (let c = 0; c < nl - 1; c++) {
           if (tris > 0 && r >= qi0 && r <= qi1 && c >= qj0 && c <= qj1) continue;
+          if (tris > 0 && [0, 4, 8].some((q) => d[TILE.moreBoxes + q]! >= 0 && r >= d[TILE.moreBoxes + q]! && r <= d[TILE.moreBoxes + q + 1]! && c >= d[TILE.moreBoxes + q + 2]! && c <= d[TILE.moreBoxes + q + 3]!)) continue;
           const a = r * nl + c, b = a + 1, dd = a + nl, e = dd + 1;
           face(a, b, dd); face(b, e, dd);
         }
@@ -86,5 +87,30 @@ describe('kickers are the snow itself (KickerPatch)', () => {
       expect(over).toBe(0);
     }
     expect(patched).toBeGreaterThanOrEqual(4);
+  }, 180000);
+});
+
+describe('every kicker is laid finer, however many share a tile', () => {
+  it.each([[1.6, 192, 1, 2400], [2, 220, 2, 1400]])('cell %s m, tiles %s m wide, %s rows, %s spare vertices', (cell, tileWidth, rows, cap) => {
+    const tileLength = ground.chunkLength * rows;
+    const gen = new ChunkGenerator(spline, { seed, cell, width: 600, decorate: features.decorate, depthAt: (s, l) => features.snowDepth(s, l) });
+    const grid: TileGrid = {
+      seed, cell, ns: Math.round(tileLength / cell) + 1, nl: Math.round(tileWidth / cell) + 1, tileLength, tileWidth,
+      yBias: 0, treeCap: 0, treeStride: 1, rockCap: 0, cragCap: 64, tunnelCap: 2400, kickerCap: cap,
+    };
+    const baker = new TileBaker(gen, features, grid), at = tileLayout(grid);
+    let missing = 0, n = 0;
+    for (const f of kickers(16)) {
+      const lip = f.s + f.inRun - 1, i = Math.floor(lip / tileLength), li = Math.floor(f.lateral / tileWidth);
+      const d = new Float32Array(at.size);
+      for (const _ of baker.bake(d, i, li)) void _;
+      const r = Math.floor((lip - i * tileLength) / cell), c = Math.floor((f.lateral - li * tileWidth) / cell);
+      const boxes = [TILE.tunnelBox, TILE.moreBoxes, TILE.moreBoxes + 4, TILE.moreBoxes + 8];
+      const inBox = d[TILE.tunnelTris]! > 0 && boxes.some((q) => d[q]! >= 0 && r >= d[q]! && r <= d[q + 1]! && c >= d[q + 2]! && c <= d[q + 3]!);
+      n++;
+      if (!inBox) missing++;
+    }
+    expect(n).toBeGreaterThanOrEqual(12);
+    expect(missing).toBe(0);
   }, 180000);
 });
