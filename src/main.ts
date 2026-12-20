@@ -23,6 +23,7 @@ import { LivingWorld } from './living/LivingWorld';
 import { Vehicles } from './living/Vehicles';
 import { ChairLift } from './living/ChairLift';
 import { Gondola } from './living/Gondola';
+import { Crew } from './living/Crew';
 import { LiftRails, type LiftRailSource } from './living/LiftRails';
 import { Aurora } from './render/Aurora';
 import { DreamMoments } from './living/DreamMoments';
@@ -503,8 +504,11 @@ function nextJump(fromS: number, toS: number, l: number, out: { lipS: number; pa
   return false;
 }
 // Snowmobiles, a snowcat and a heli far off the line: scenery that moves (?vehicles=0 off).
+// The other riders: dropped by the heli, towed by sleds, off the lifts (?crew=0 off).
+const crew = params.get('crew') === '0' ? null : new Crew(terrain, spline, quality.name === 'desktop' ? 16 : 8);
+if (crew) scene.add(crew.mesh);
 const vehicles = params.get('vehicles') === '0' ? null
-  : new Vehicles(terrain, spline, (s) => features.corridorCenter(s), living ? living.puffs : null, quality.name !== 'desktop', params.get('vehicledemo') === '1', nextJump);
+  : new Vehicles(terrain, spline, (s) => features.corridorCenter(s), living ? living.puffs : null, quality.name !== 'desktop', params.get('vehicledemo') === '1', nextJump, crew);
 if (vehicles) scene.add(vehicles.group);
 // A working chairlift up the fall line (?lifts=0 off), and a gondola that runs up the fall line
 // beside the rider's line between a valley and a summit station (?gondola=0 off).
@@ -514,6 +518,10 @@ if (chairLift) scene.add(chairLift.group);
 const gondola = params.get('gondola') === '0' ? null
   : new Gondola(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop', params.get('vehicledemo') === '1');
 if (gondola) scene.add(gondola.group);
+// Off the lifts riders set off down the run, while the pool keeps room for the heli's drops.
+const liftExit = (s: number, l: number): void => { if (crew && crew.freeCount() > 5) crew.spawn(s, l, 2); };
+if (chairLift) chairLift.way.onUnload = liftExit;
+if (gondola) gondola.onUnload = liftExit;
 // Both lifts can be ridden: ropes and roof edges to grind, decks and towers solid (LiftRails).
 {
   const lifts: LiftRailSource[] = [];
@@ -521,7 +529,7 @@ if (gondola) scene.add(gondola.group);
   if (gondola) lifts.push(gondola);
   if (lifts.length > 0) features.setExtraRails(new LiftRails(features.extraRailProvider, lifts));
 }
-if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: gondola });
+if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: gondola, __crew: crew, __vehicles: vehicles });
 // Northern lights after dark (?aurora=0 off).
 const aurora = params.get('aurora') === '0' ? null : new Aurora(SUN_DIR);
 if (aurora) scene.add(aurora.mesh);
@@ -1247,6 +1255,7 @@ function renderFrame(alpha: number): void {
   if (view === 'third') riderModel.getEyePose(lampAt, lampQ);
   else { const eye = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera; eye.getWorldPosition(lampAt); eye.getWorldQuaternion(lampQ); }
   headlamp.update(lampAt, lampQ, view === 'third' ? 1 : -1, day ? day.night : 0);
+  crew?.frame(dt, riderS, origin);
   vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001,
     !s.grounded && !s.crashed && !s.rail, Math.hypot(s.velocity.x, s.velocity.z));
   chairLift?.frame(dt, riderS, riderL, origin);

@@ -134,6 +134,10 @@ export class Gondola implements LiftRailSource {
   private readonly pz = new Float64Array(MAXP);
   private readonly pt = new Float64Array(MAXP);
   private np = 0;
+  private tUnload = 0;
+  private readonly lastT = new Float64Array(CABINS);
+  /** Riders out of a cabin at the summit: where they set off down the run (s, l). */
+  onUnload: ((s: number, l: number) => void) | null = null;
   private loopTime = 1;
   private clock = 0;
   private topS = -1e9;
@@ -188,6 +192,12 @@ export class Gondola implements LiftRailSource {
     this.track = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ color: 0xe6eef8, roughness: 0.95, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
     for (const m of [this.stations, this.stationsFlip, this.bases, this.towers, this.cabins, this.ropes, this.track]) m.frustumCulled = false;
     this.group.add(this.stations, this.stationsFlip, this.bases, this.towers, this.cabins, this.ropes, this.track);
+  }
+
+  /** The snow there is built (heights come from the terrain workers a moment after start). */
+  private ready(s: number, l: number): boolean {
+    this.slope.toWorldXZ(s, l, this.xz);
+    return Number.isFinite(this.height(this.xz[0]!, this.xz[1]!));
   }
 
   private rnd(): number {
@@ -313,6 +323,7 @@ export class Gondola implements LiftRailSource {
     // valley station, round its wheel, back up, round the summit wheel.
     this.np = 0;
     this.stationLoop(0, -1); // summit: arrive on -x (the apron side when not flipped), leave on +x
+    this.tUnload = this.pt[5]!;
     this.lineRun(0, 1, true);
     this.stationLoop(1, -1);
     this.lineRun(1, 0, false);
@@ -404,7 +415,7 @@ export class Gondola implements LiftRailSource {
   frame(dt: number, riderS: number, riderL: number, origin: THREE.Vector3): void {
     this.group.position.set(-origin.x, -origin.y, -origin.z);
     // Set out again only once the valley station is well behind; the new one far ahead, out of sight.
-    if (this.topS + LEN < riderS - 200) {
+    if (this.topS + LEN < riderS - 200 && this.ready(riderS + (this.demo ? 40 : this.topS < -1e8 ? 350 : 1000), riderL)) {
       const s = riderS + (this.demo ? 40 : this.topS < -1e8 ? 350 : 1000 + this.rnd() * 300);
       // Of a few candidate lines, the one whose two stations stand on the gentlest snow.
       let best = 1e9, bs = s, bl = 0;
@@ -417,6 +428,7 @@ export class Gondola implements LiftRailSource {
       this.place(bs, bl);
       this.track.geometry.computeVertexNormals();
     }
+    if (this.np < 2) return;
     this.clock = (this.clock + dt) % this.loopTime;
     const n = this.cabins.count;
     for (let i = 0; i < n; i++) {
@@ -434,6 +446,12 @@ export class Gondola implements LiftRailSource {
       this.q.setFromEuler(this.e);
       this.m4.compose(this.p, this.q, this.one);
       this.cabins.setMatrixAt(i, this.m4);
+      // A full cabin at the summit: its riders walk out to the apron and ride off down the track.
+      const last = this.lastT[i]!;
+      if (this.onUnload && i % 2 === 0 && last < this.tUnload && t >= this.tUnload && t - last < 1) {
+        this.onUnload(this.topS + 45, this.gl + (this.corridor(this.topS) >= this.gl ? 1 : -1) * 30);
+      }
+      this.lastT[i] = t;
     }
     this.cabins.instanceMatrix.needsUpdate = true;
   }
