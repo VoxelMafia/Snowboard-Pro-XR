@@ -485,7 +485,10 @@ export function monsterWedge(f: Feature, u: number, dl: number): number {
 
 /** Half the width of a kicker's wedge (a monster's landing is wider than its wedge). */
 export function wedgeHalf(f: Feature): number {
-  return f.sculpt ? M_WEDGE : f.width / 2;
+  // (a crew shapes a take-off barely wider than a board's line: about 3-3.5 m across; the
+  // feature's width stays its footprint for the layout and the landing)
+  if (f.sculpt) return M_WEDGE;
+  return f.runIn === undefined ? f.width / 2 : Math.min(f.width / 2, 1.75, 1.2 + 0.15 * f.height);
 }
 /** How high a kicker's wedge stands over the ground under it at u metres along it. */
 export function wedgeRise(f: Feature, u: number): number {

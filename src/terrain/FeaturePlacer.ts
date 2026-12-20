@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
-import { designKickers, designMonster, kickerProfile, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
+import { designKickers, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
 import { baseOffsetOf, type ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
@@ -494,7 +494,7 @@ export class FeaturePlacer implements RailProvider {
    */
   private kickerHeight(f: Feature, u: number, l: number): number {
     if (f.sculpt) return 0; // (a monster's snow is shaped in decorateSteps, after everything else)
-    const dl = l - f.lateral, half = f.width / 2, ad = Math.abs(dl);
+    const dl = l - f.lateral, half = wedgeHalf(f), ad = Math.abs(dl);
     if (ad >= half + 4) return 0;
     // (clean-cut side walls, the way a crew shapes it: they throw a crisp shadow beside the ramp)
     let h = kickerProfile(f, u) * this.fade(dl, half, 1.2);
@@ -1591,7 +1591,7 @@ export class FeaturePlacer implements RailProvider {
   lipAt(s: number, l: number): boolean {
     for (const f of this.featuresAt(s, l)) {
       if (f.kind !== 'tabletop' && f.kind !== 'stepDown' && f.kind !== 'stepUp' && f.kind !== 'hip') continue;
-      if (Math.abs(l - f.lateral) < (f.sculpt ? M_WEDGE : f.width / 2) + 0.5 && Math.abs(s - f.s - f.inRun) < 1.5) return true;
+      if (Math.abs(l - f.lateral) < wedgeHalf(f) + 0.5 && Math.abs(s - f.s - f.inRun) < 1.5) return true;
     }
     return false;
   }

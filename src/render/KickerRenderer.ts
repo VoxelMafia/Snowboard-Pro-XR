@@ -3,14 +3,12 @@ import { wedgeHalf, wedgeRise } from '../terrain/BackcountryKickers';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
 
-/** Blue marking paint, the colour crews spray along a take-off so it reads against the snow. */
-const PAINT = 0x1f5fe0;
-/** Paint stations across the lip, and how far the band reaches back onto the ramp and over the edge, m. */
-const ACROSS = 6, BACK = 0.6, OVER = 0.5;
-/** Stations along each side edge, painted back up the ramp from the lip over this share of it. */
-const SIDE = 4, SIDE_BACK = 0.6;
-/** Floats per kicker in the merged buffers (non-indexed triangles, xyz): the lip band, then both side edges. */
-const PAINT_FLOATS = (2 * (ACROSS - 1) + 2 * (SIDE - 1)) * 6 * 3;
+/** Cyan marker tape: crews flag a take-off's corners so it reads from the top of the pitch. */
+const PAINT = 0x18b8d8;
+/** Marker stakes: height and slat half-width; the tape flag's length and drop, m. */
+const STAKE = 1.35, STAKE_W = 0.025, FLAG_L = 0.4, FLAG_H = 0.22;
+/** Floats per kicker in the merged buffers (non-indexed triangles, xyz): four stakes of two slats and a flag. */
+const PAINT_FLOATS = 4 * 3 * 6 * 3;
 /** Far wedge: 4 ramp quads x 2 across on top, 4 quads down each side, 2 down the cut face. */
 const WEDGE_FLOATS = (4 * 2 + 4 * 2 + 2) * 6 * 3;
 /** Kickers looked at per update are those whose section is ready; at most this many sections laid out per update. */
@@ -47,7 +45,7 @@ export class KickerRenderer {
   private readonly origin = new THREE.Vector3();
   private readonly w = new Float64Array(2);
   /** Scratch points for a kicker's shapes. */
-  private readonly grid = new Float64Array(3 * ACROSS * 3);
+  private readonly grid = new Float64Array(54);
   private readonly a = new THREE.Vector3();
   private readonly b = new THREE.Vector3();
   private readonly c = new THREE.Vector3();
@@ -83,7 +81,7 @@ export class KickerRenderer {
       return m;
     };
     this.paint = make(this.paintPos, new THREE.MeshStandardMaterial({
-      color: PAINT, roughness: 0.75, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      color: PAINT, roughness: 0.6, metalness: 0, side: THREE.DoubleSide,
     }));
     this.snow = make(this.snowPos, new THREE.MeshStandardMaterial({ color: 0xf3f6fb, roughness: 0.92, metalness: 0, side: THREE.DoubleSide }));
   }
@@ -229,30 +227,23 @@ export class KickerRenderer {
    * triangles; afar it sits on the wedge.
    */
   private buildPaint(f: Feature, near: boolean): Float64Array {
-    const lip = f.s + f.inRun, hw = wedgeHalf(f) - 0.3, ramp = f.inRun - f.runIn!;
-    const y = (s: number, l: number): number => near ? this.drawn(s, l) + 0.05 : this.terrain.heightLocal(s, l) + 0.06;
-    const out = new Float64Array(PAINT_FLOATS);
-    // (afar the last row folds onto the wedge's top edge: the lip band is the top strip only)
-    const rows = near ? [lip - BACK, lip, lip + OVER] : [lip - BACK, lip, lip];
-    const v = this.grid;
-    for (let r = 0; r < 3; r++) for (let j = 0; j < ACROSS; j++) {
-      const l = f.lateral - hw + (2 * hw * j) / (ACROSS - 1), s = rows[r]!;
-      this.put(v, (r * ACROSS + j) * 3, s, l, y(s, l));
-    }
+    const lip = f.s + f.inRun, off = wedgeHalf(f) + 0.45;
+    const y = (s: number, l: number): number => near ? this.drawn(s, l) : this.terrain.heightLocal(s, l);
+    const out = new Float64Array(PAINT_FLOATS), v = this.grid;
     let i = 0;
-    for (let r = 0; r < 2; r++) for (let j = 0; j < ACROSS - 1; j++) {
-      const p = r * ACROSS + j;
-      i = this.quad(out, i, v, p, p + 1, p + ACROSS, p + ACROSS + 1);
-    }
-    for (const side of [-1, 1]) {
-      for (let r = 0; r < SIDE; r++) {
-        const s = lip - BACK - (ramp * SIDE_BACK - BACK) * (1 - r / (SIDE - 1));
-        for (let j = 0; j < 2; j++) {
-          const l = f.lateral + side * (hw - 0.45 * j);
-          this.put(v, (r * 2 + j) * 3, s, l, y(s, l));
-        }
+    // A thin stake at each lip corner and at each foot of the ramp, a cyan tape flag at the top.
+    for (const s of [lip - 0.3, f.s + f.runIn!]) for (const side of [-1, 1]) {
+      const l = f.lateral + side * off, g = y(s, l) - 0.1, top = g + STAKE;
+      // (two crossed slats read as a round pole from every side)
+      for (const [ds, dl] of [[STAKE_W, 0], [0, STAKE_W]] as const) {
+        this.put(v, 0, s - ds, l - dl, g); this.put(v, 3, s + ds, l + dl, g);
+        this.put(v, 6, s - ds, l - dl, top); this.put(v, 9, s + ds, l + dl, top);
+        i = this.quad(out, i, v, 0, 1, 2, 3);
       }
-      for (let r = 0; r < SIDE - 1; r++) i = this.quad(out, i, v, r * 2, r * 2 + 1, r * 2 + 2, r * 2 + 3);
+      // (the flag hangs off the outer side, a little downhill, as if the wind held it)
+      this.put(v, 0, s, l, top - 0.02); this.put(v, 3, s + 0.12, l + side * FLAG_L, top - 0.06);
+      this.put(v, 6, s, l, top - 0.02 - FLAG_H); this.put(v, 9, s + 0.12, l + side * FLAG_L, top - 0.06 - FLAG_H * 0.8);
+      i = this.quad(out, i, v, 0, 1, 2, 3);
     }
     return out;
   }
