@@ -350,7 +350,7 @@ export class TunnelMesher {
     // glowing as far past 2 as the roof is thin enough for daylight to come through it). Both fade
     // in smoothly from the mouths' rims, so no triangle mixes two kinds of surface.
     const depth = smooth01((-yr - 0.8) / 2.6) * under;
-    const ice = depth * (1 - smooth01((ny - 0.55) / 0.3));
+    const ice = depth * (1 - smooth01((ny - 0.2) / 0.3)); // (the floor and its banked powder U stay snow)
     const glow = smooth01((4 - -yr) / 3) * (1 - smooth01((ny + 0.1) / 0.5));
     o.rock[v] = -0.95 * ice;
     o.relief[v * 2] = (2 + glow) * smooth01((-yr - 0.3) / 1.2) * under;

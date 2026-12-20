@@ -595,6 +595,16 @@ function inTubeSnow(p: THREE.Vector3): boolean {
  */
 function keepCameraInTube(): void {
   if (!riderInTunnel && !features.tunnels.overTube(riderS, riderL, 10)) return;
+  // (a winding tube first: the camera slides across to the route's line where it stands, round the
+  // bend behind the rider, before it is drawn in close)
+  if (inTubeSnow(camera.position)) {
+    const s = camLoc[0]!, l = camLoc[1]!, t = features.tunnels.nearest(s, l, camTunnels);
+    if (t && t.hump > 0) {
+      const dl = features.tunnels.at(t, t.routes[0]!, s).c - l, hd = spline.heading(s);
+      camTo.set(camera.position.x + Math.cos(hd) * dl, camera.position.y, camera.position.z + Math.sin(hd) * dl);
+      for (let i = 0; i < 4 && inTubeSnow(camera.position); i++) camera.position.lerp(camTo, 0.35);
+    }
+  }
   camTo.copy(renderPos); camTo.y += 1.1;
   for (let i = 0; i < 8 && inTubeSnow(camera.position); i++) camera.position.lerp(camTo, 0.25);
 }

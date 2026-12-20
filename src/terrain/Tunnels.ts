@@ -74,6 +74,15 @@ const MOUTH_ROUND = 2.4;
 /** Radius over which a tube's floor curves up into its walls, m. */
 const PIPE = 3.2;
 /**
+ * A spur runs like a bobsleigh track through the mountain: it winds (curves that ease in and out,
+ * as a track's clothoids do, never a kink), each curve banked so the outside wall stands up the
+ * higher the tighter it turns (tan of the bank = v^2 / (g R) for a rider at BANK_V m/s, at most
+ * BANK_MAX), and its floor is a powder U: flat for CUP_FLAT of the half-width, then curving up the
+ * walls by CUP_H, so a rider carves up and down them. The weave eases in over WEAVE_IN from each
+ * mouth (the mouths stay straight and level).
+ */
+const BANK_V = 18, BANK_MAX = 0.55, CUP_FLAT = 0.3, CUP_H = 2.4, WEAVE_IN = 24;
+/**
  * Where two routes cross, the lifted one climbs and the other dives, so a whole tube and over two
  * metres of ice lie between them (in a spur the lifted one climbs all of it).
  */
@@ -119,20 +128,21 @@ const KINDS = [
   { len: 150, max: 220, amp: 16, waves: 0, hump: 0, dig: DIG, routes: 2, hall: false, long: false },
   // Spurs, longest first: a long one starts in an even section and runs on into the next (a long
   // ice tunnel is 300-500 m; Langjökull's is 500).
-  { len: 340, max: 340, amp: 0, waves: 0, hump: 16, dig: 0, routes: 1, hall: false, long: true },
-  { len: 210, max: 210, amp: 0, waves: 0, hump: 16, dig: 0, routes: 1, hall: false, long: false },
-  { len: 140, max: 140, amp: 0, waves: 0, hump: 16, dig: 0, routes: 1, hall: false, long: false },
-  { len: 78, max: 78, amp: 0, waves: 0, hump: 16, dig: 0, routes: 1, hall: false, long: false },
+  // (a spur winds like a bobsleigh track: `waves` banked curves, `amp` m off its line)
+  { len: 340, max: 340, amp: 8, waves: 5, hump: 16, dig: 0, routes: 1, hall: false, long: true },
+  { len: 210, max: 210, amp: 8, waves: 3, hump: 16, dig: 0, routes: 1, hall: false, long: false },
+  { len: 140, max: 140, amp: 8, waves: 2, hump: 16, dig: 0, routes: 1, hall: false, long: false },
+  { len: 78, max: 78, amp: 6, waves: 1, hump: 16, dig: 0, routes: 1, hall: false, long: false },
 ] as const;
 /** Systems a section's band may hold side by side (on free lines far enough apart). */
-const PER_BAND = 2;
+const PER_BAND = 3;
 /**
  * A system stands this far from its section's end, and its spur inside its band. The long ones
  * start in an even section and run on into the next; an odd section only holds a system of its own
  * where the long one before it leaves room.
  */
 const EDGE = 16, BAND_HALF = 100;
-const TUNNEL_ZONE = (z: string | null): boolean => z !== null && z !== 'glades' && z !== 'japan' && z !== 'pillows' && z !== 'railyard' && z !== 'course';
+const TUNNEL_ZONE = (z: string | null): boolean => z !== null && z !== 'japan' && z !== 'pillows' && z !== 'railyard' && z !== 'course';
 const CLEAR = 4;
 let peaks: { s: number; l: number }[] | null = null;
 const PEAKS_OF = (): { s: number; l: number }[] => (peaks ??= heliPeaks(SPAWN_S, SPAWN_L));
@@ -183,13 +193,16 @@ export interface RouteAt {
   ht: number;
   /** 0..1: how much of a hall this is. */
   hall: number;
+  /** A spur's bank across: the floor's rise per metre toward -l (outside of a curve to +l), and how much of its powder U it has (0..1). */
+  bank: number;
+  cup: number;
 }
 
 export class Tunnels {
   private readonly cache = new Map<number, Tunnel[]>();
   private readonly near: Tunnel[] = [];
   private readonly probe: Tunnel[] = [];
-  private readonly ra: RouteAt = { c: 0, cosA: 1, rise: 0, w: TUBE_W, ht: TUBE_H, hall: 0 };
+  private readonly ra: RouteAt = { c: 0, cosA: 1, rise: 0, w: TUBE_W, ht: TUBE_H, hall: 0, bank: 0, cup: 0 };
   /**
    * The last bare-ground heights asked for, one per route (the mesher and the floor search ask the
    * same column, and so the same route centres, many times over).
@@ -211,7 +224,8 @@ export class Tunnels {
   reachOf(t: Tunnel): number { return this.halfWidth(t) + 2 * PIPE + BLEND + 1; }
 
   /** Half-width of the spur's flat top, and of the spur to the foot of its flanks. */
-  private humpHalf(t: Tunnel): number { return this.halfWidth(t) + HUMP_MARGIN; }
+  // (a spur's weave stays inside the margin it would leave beside a straight tube, all but 3 m of it)
+  private humpHalf(t: Tunnel): number { return t.hump > 0 ? TUBE_W + Math.max(HUMP_MARGIN, t.amp + 3) : this.halfWidth(t) + HUMP_MARGIN; }
   private spurHalf(t: Tunnel): number { return this.humpHalf(t) + HUMP_SIDE; }
   /** How far a system changes anything to either side of its line (its spur, or its tubes' reach). */
   private sideOf(t: Tunnel): number { return t.hump > 0 ? this.spurHalf(t) : this.reachOf(t); }
@@ -233,7 +247,8 @@ export class Tunnels {
         let from = s0 + 20;
         // (an odd section starts after a long system that ran into it from the one before, on its line)
         for (const p of before) if (Math.abs(p.l - l) < this.sideOf(p) + side + 10) from = Math.max(from, p.sb + 30);
-        for (const p of list!) if (Math.abs(p.l - l) < this.sideOf(p) + side + 10) return Infinity;
+        // (or after one already in this section, on its line: tunnels follow each other down the face)
+        for (const p of list!) if (Math.abs(p.l - l) < this.sideOf(p) + side + 10) from = Math.max(from, p.sb + 30);
         return from;
       };
       for (let n = 0; n < PER_BAND; n++) {
@@ -277,12 +292,13 @@ export class Tunnels {
       routes.push({ side: r === 0 ? -1 : 1, lifted: r === 1, kick: r === 0 && kind.hall ? 0 : NaN });
     }
     // (unique over section, band, line and place in the band: rails and props are kept by it)
-    const t: Tunnel = { id: 2 ** 45 + ((k * 64 + b + 32) * 8 + line) * 2 + n, sa: 0, sb: 0, l, amp: kind.amp, waves: kind.waves, hump: kind.hump, dig: kind.dig, routes, prof: null };
+    const t: Tunnel = { id: 2 ** 45 + ((k * 64 + b + 32) * 8 + line) * 4 + n, sa: 0, sb: 0, l, amp: kind.amp, waves: kind.waves, hump: kind.hump, dig: kind.dig, routes, prof: null };
     // (the whole system inside the band: nothing outside it ever has to ask about it)
     if (Math.abs(l - this.fp.bandCenter(b)) + this.sideOf(t) > BAND_HALF) return null;
     if (t.dig > 0) return this.fitDug(t, kind.len, kind.max, from, to, hits);
     // A rail may ride up the spur's flank with the snow; shaped snow must not be lifted.
-    const jib = this.halfWidth(t) + 3, shaped = this.spurHalf(t);
+    // (a jib over a winding tube stands on its roof, as over a straight one)
+    const jib = TUBE_W + 3, shaped = this.spurHalf(t);
     for (let a = from; a <= to; a += 6) {
       const e = a + kind.len;
       let free = true;
@@ -301,7 +317,7 @@ export class Tunnels {
       }
       // (trees may stand on the spur; the planter keeps them off the tubes and their mouths: overTube)
       if (!free) continue;
-      if (!this.smooth(a, e, l, this.halfWidth(t), hits)) continue;
+      if (!this.smooth(a, e, l, TUBE_W, hits)) continue;
       if (!this.roadClear(a, e, l, this.spurHalf(t))) continue;
       t.sa = a; t.sb = e;
       return t;
@@ -552,14 +568,26 @@ export class Tunnels {
     // The routes leave one mouth together, part (a blade of ice grows between them), weave over
     // and under each other and meet again at one exit.
     const th = (Math.PI * t.waves * u) / len, sn = Math.sin(th);
-    o.c = t.l + r.side * t.amp * sn;
-    const dc = r.side * t.amp * Math.cos(th) * (Math.PI * t.waves) / len;
-    o.cosA = 1 / Math.sqrt(1 + dc * dc);
+    o.bank = 0; o.cup = 0;
+    if (t.hump > 0) {
+      // A spur: a bobsleigh line, its curves banked (see BANK_V), its floor a powder U.
+      const w0 = this.weave(t, u - 1), w1 = this.weave(t, u), w2 = this.weave(t, u + 1);
+      o.c = t.l + w1;
+      const dc = (w2 - w0) / 2;
+      o.cosA = 1 / Math.sqrt(1 + dc * dc);
+      const ends = smooth01((u - 4) / 20) * smooth01((len - u - 4) / 20);
+      o.bank = Math.max(-BANK_MAX, Math.min(BANK_MAX, -(w2 - 2 * w1 + w0) * (BANK_V * BANK_V) / 9.81)) * ends;
+      o.cup = smooth01((u - 2) / 14) * smooth01((len - u - 2) / 14);
+    } else {
+      o.c = t.l + r.side * t.amp * sn;
+      const dc = r.side * t.amp * Math.cos(th) * (Math.PI * t.waves) / len;
+      o.cosA = 1 / Math.sqrt(1 + dc * dc);
+    }
     // Over or under the other route: as the two draw together the lifted one climbs and (dug) the
     // other dives, all the way before their tubes could touch. Not at the shared mouths: there the
     // two are one tube on one floor.
     const sep = 2 * t.amp * Math.abs(sn), ends = smooth01((u - 12) / 36) * smooth01((len - u - 12) / 36);
-    const cross = t.amp > 0 ? smooth01((SEP_FREE - sep) / (SEP_FREE - 2 * TUBE_W - 2)) * ends : 0;
+    const cross = t.amp > 0 && t.routes.length > 1 ? smooth01((SEP_FREE - sep) / (SEP_FREE - 2 * TUBE_W - 2)) * ends : 0;
     o.rise = t.dig > 0 ? (r.lifted ? UP : -DIVE) * cross : r.lifted ? LIFT * cross : 0;
     o.w = TUBE_W; o.ht = TUBE_H; o.hall = 0;
     if (t.dig > 0) {
@@ -584,6 +612,26 @@ export class Tunnels {
       }
     }
     return o;
+  }
+
+  /** A spur's centre line off its line l at u m in: curves eased in from the mouths, m. */
+  private weave(t: Tunnel, u: number): number {
+    const len = t.sb - t.sa;
+    if (t.amp <= 0) return 0;
+    const env = smooth01(u / WEAVE_IN) * smooth01((len - u) / WEAVE_IN);
+    return t.amp * Math.sin((Math.PI * t.waves * u) / len) * env;
+  }
+
+  /** The bank's lift at l: the tube tilts round a line just inside its middle (pivoting at the inside wall raised the outside roof up under the snow's skin), m. */
+  private tilt(p: RouteAt, l: number): number {
+    return p.bank * (l - p.c) + 0.35 * Math.abs(p.bank) * p.w;
+  }
+
+  /** The powder U's rise at l over the tilted floor, m. */
+  private cupOf(p: RouteAt, l: number): number {
+    if (p.cup <= 0) return 0;
+    const q = Math.min(1.2, Math.max(0, (Math.abs((l - p.c) * p.cosA) / p.w - CUP_FLAT) / (1 - CUP_FLAT)));
+    return CUP_H * p.cup * q * q;
   }
 
   /**
@@ -668,8 +716,8 @@ export class Tunnels {
 
   /** A route's floor at (s, l): the ground it is laid on (baseOf), plus its rise. */
   floorAt(t: Tunnel, s: number, height: HeightFn, l = t.l, r: Route = this.routeNear(t, s, l)): number {
-    const p = this.at(t, r, s), c = p.c, rise = p.rise;
-    return this.baseOf(t, s, l, height(s, l), c) + rise;
+    const p = this.at(t, r, s), c = p.c, rise = p.rise, lift = this.tilt(p, l) + this.cupOf(p, l);
+    return this.baseOf(t, s, l, height(s, l), c) + rise + lift;
   }
 
   /**
@@ -683,9 +731,11 @@ export class Tunnels {
     const cap = Math.max(t.sa - s, s - t.sb);
     let d = h - y;
     for (let i = 0; i < t.routes.length; i++) {
-      const p = this.at(t, t.routes[i]!, s), base = this.baseOf(t, s, l, h, p.c, i), floor = base + p.rise;
+      const p = this.at(t, t.routes[i]!, s), base = this.baseOf(t, s, l, h, p.c, i);
+      // (the vault tilts with the bank; the floor is its tilted line with the powder U on it)
+      const floor0 = base + p.rise + this.tilt(p, l), floor = floor0 + this.cupOf(p, l);
       const pipe = PIPE * smooth01((h - base) / 4);
-      const dl = ((l - p.c) * p.cosA) / p.w, dy = Math.max(0, y - floor) / p.ht;
+      const dl = ((l - p.c) * p.cosA) / p.w, dy = Math.max(0, y - floor0) / p.ht;
       // (its end at a mouth rounded off, not a cut edge through the spur)
       const vault = smax((Math.sqrt(dl * dl + dy * dy) - 1) * p.w, cap, MOUTH_ROUND);
       // The floor's transition into the walls rounds off only round the vault (out in the ice beside
@@ -718,7 +768,7 @@ export class Tunnels {
     for (let i = 0; i < t.routes.length; i++) {
       const p = this.at(t, t.routes[i]!, ss), dl = Math.min(1, Math.abs((l - p.c) * p.cosA) / (p.w + BLEND));
       if (dl >= 1) continue;
-      const f = this.baseOf(t, ss, l, h, p.c, i) + p.rise, top = f + p.ht * Math.sqrt(1 - dl * dl);
+      const f0 = this.baseOf(t, ss, l, h, p.c, i) + p.rise + this.tilt(p, l), f = f0 + this.cupOf(p, l), top = f0 + p.ht * Math.sqrt(1 - dl * dl);
       if (y > top - 0.3 || y < f - 1.5) continue;
       if (Number.isNaN(floor) || f > floor) { floor = f; roof = top; }
     }

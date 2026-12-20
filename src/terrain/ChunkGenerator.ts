@@ -4,6 +4,9 @@ import type { SurfaceType } from '../physics/SurfaceModel';
 import type { Ground, GroundSample } from './Ground';
 import type { SlopeSpline } from './SlopeSpline';
 
+/** How deep the powder lies on a tunnel's floor, m (deep enough to plane and spray, not to bog down). */
+const CAVE_POWDER = 0.35;
+
 export interface ChunkOptions {
   seed: number;
   /** Chunk length along s, metres. */
@@ -263,8 +266,9 @@ export class ChunkGenerator implements Ground {
         out.height = f;
         if (out.heightOnly) return out;
         this.caveNormal(s, l, out.probeY, out.normal);
-        out.surface = this.surfaceAt ? this.surfaceAt(s, l) : this.getChunk(Math.floor(Math.max(0, s) / this.chunkLength)).surface;
-        out.depth = 0;
+        // (a tunnel's floor is soft powder blown in through its mouths: the board planes and sprays)
+        out.surface = 'powder';
+        out.depth = CAVE_POWDER;
         return out;
       }
     }
