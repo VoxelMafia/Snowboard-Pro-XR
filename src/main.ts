@@ -44,7 +44,6 @@ import { Room } from './net/Room';
 import { cleanCode } from './net/RoomCode';
 import { GameMenu } from './menu/GameMenu';
 import { DreamCamera, SaverPage, Screensaver, watchInput } from './flow/Screensaver';
-import { ReelMode } from './app/ReelMode';
 import './flow/screensaver.css';
 import { Competition } from './score/Competition';
 import { ScoreHud } from './score/ScoreHud';
@@ -359,14 +358,6 @@ const xr = new XRMode(renderer, camera, rig.hud, quality, () => { sound.wake(); 
   if (useMenu) { flow.begin(false); openMenu(); } else beginSitting();
 });
 scene.add(xr.rig.dolly);
-// --- Hype-reel mode (H): the flat screen framed as a 9:16 phone reel with hook, callouts and hype meter.
-// It owns the drawn size: the window, or the 9:16 frame (window resizes included).
-const reel = new ReelMode(renderer.domElement, competition, tricks, renderer.xr, (w, h) => {
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-  renderer.setSize(w, h);
-  post?.setSize(w, h, renderer.getPixelRatio());
-}, params);
 if (params.get('emulate')) {
   // Dev only: emulate a Quest 3 (Meta IWER) so the XR path can be exercised without a headset.
   const { XRDevice, metaQuest3 } = await import('iwer');
@@ -820,7 +811,7 @@ document.addEventListener('pointerlockchange', () => {
   }
 });
 canvas.addEventListener('mousemove', (e) => {
-  summitPointer.mouse = pointerLocked ? null : { x: (e.offsetX / canvas.clientWidth) * 2 - 1, y: -(e.offsetY / canvas.clientHeight) * 2 + 1 };
+  summitPointer.mouse = pointerLocked ? null : { x: (e.clientX / innerWidth) * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 };
   summitPointer.pad = false;
   if (!pointerLocked || xr.active) return;
   desktopGazeYaw = wrapAngle(desktopGazeYaw - e.movementX * 0.0024 * settings.now.mouse);
@@ -1159,9 +1150,8 @@ function renderFrame(alpha: number): void {
   competition.update(room, dt);
   if (scoreHud) {
     const on = scoreOn && !menu.open && !flow.dreaming;
-    scoreHud.update(now / 1000, on && !xr.active && !reel.on, on && (xr.active || scoreQuads));
+    scoreHud.update(now / 1000, on && !xr.active, on && (xr.active || scoreQuads));
   }
-  reel.update(dt, physics.speed, flying, s.crashed, !menu.open);
   // Powder: the tail stays down in the snow and the nose surfs up over the surface.
   rig.applyPress((view === 'third' ? riderModel.press : 0) - plane);
   // Grab tweak: the drawn board turns against the rider (boned legs, a method kicked up behind the back).
@@ -1583,8 +1573,14 @@ void Promise.race([post ? post.warm() : renderer.compileAsync(scene, camera), ne
     markStage('the first frames');
     setTimeout(() => markStage('ok'), 20000);
   });
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  post?.setSize(innerWidth, innerHeight, renderer.getPixelRatio());
+});
 /** Phones: the resolution gives way to keep the frame rate, and with it the answer to the thumbs (?pace=0..4). */
-const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, scene, () => renderer.setSize(reel.viewW, reel.viewH), params.get('pace')) : null;
+const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, scene, () => renderer.setSize(innerWidth, innerHeight), params.get('pace')) : null;
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
