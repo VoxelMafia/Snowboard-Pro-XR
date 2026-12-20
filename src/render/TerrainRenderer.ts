@@ -363,10 +363,17 @@ export class TerrainRenderer {
     // Only the rows inside the sun's shadow frustum cast (kickers and rollers throw shadows).
     for (const s of this.slots) s.mesh.castShadow = this.groundShadows && s.index >= cur - 1 && s.index <= cur + 3;
     if (this.job && !wanted.has(this.job.key)) this.job = null; // out of range again (a restart elsewhere)
-    // Rows and columns about to be recycled leave the covered patch now, so the coarser ring fills in under them.
+    // While tiles are missing the covered patch is the run of whole rows built around the rider's row
+    // (the coarser ring fills in under the rest). Shrinking the last patch instead never grew back
+    // while the ring kept streaming: kickers then thought no near snow was drawn under them.
     if (wanted.size > 0) {
-      const c = this.covered, e = this.extent(this.ext, first, last, c0, c1);
-      c.set(Math.max(c.x, e.x), Math.min(c.y, e.y), Math.max(c.z, e.z), Math.min(c.w, e.w));
+      if (!this.rowBuilt(cur, c0, c1)) this.covered.set(0, 0, 0, 0);
+      else {
+        let lo = cur, hi = cur;
+        while (lo > first && this.rowBuilt(lo - 1, c0, c1)) lo--;
+        while (hi < last && this.rowBuilt(hi + 1, c0, c1)) hi++;
+        this.extent(this.covered, lo, hi, c0, c1);
+      }
     }
     const before = this.rebuilds;
     if (this.source && !this.source.failed) this.collect(this.source, cur, riderL);
@@ -432,6 +439,12 @@ export class TerrainRenderer {
   }
 
   /** Slope-space rectangle of a block of tiles, inset so a coarser ring overlaps underneath. */
+  /** Every tile of row i, columns c0..c1, is built. */
+  private rowBuilt(i: number, c0: number, c1: number): boolean {
+    for (let c = c0; c <= c1; c++) if (this.wanted.has(TerrainRenderer.key(i, c))) return false;
+    return true;
+  }
+
   private extent(out: THREE.Vector4, first: number, last: number, c0: number, c1: number): THREE.Vector4 {
     const inset = 24;
     return out.set(first * this.tileLength + inset, (last + 1) * this.tileLength - inset, c0 * this.tileWidth + inset, (c1 + 1) * this.tileWidth - inset);

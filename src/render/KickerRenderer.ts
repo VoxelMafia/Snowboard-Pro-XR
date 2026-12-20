@@ -149,7 +149,10 @@ export class KickerRenderer {
         e.paintFar ??= this.buildPaint(f, false);
         e.wedge ??= this.buildWedge(f);
         pf = this.copy(e.paintFar, this.paintPos, pf);
-        sf = this.copy(e.wedge, this.snowPos, sf);
+        // (only where the near ring draws none of it: a wedge half over the near ring's own snow
+        // floated above it as flat grey slabs on the run-in)
+        const apart = !(cv.y > cv.x) || f.s + f.runIn! > cv.y || lip + 1 < cv.x || f.lateral - hw - 1 > cv.w || f.lateral + hw + 1 < cv.z;
+        if (apart) sf = this.copy(e.wedge, this.snowPos, sf);
       }
     }
     this.finish(this.paint, pf);
@@ -238,7 +241,7 @@ export class KickerRenderer {
    */
   private buildPaint(f: Feature, near: boolean): Float64Array {
     const lip = f.s + f.inRun, hw = wedgeHalf(f) - 0.15;
-    const y = (s: number, l: number): number => near ? this.drawn(s, l) + 0.06 : this.terrain.heightLocal(s, l) + 0.08;
+    const y = (s: number, l: number): number => (near ? Math.max(this.drawn(s, l), this.terrain.heightLocal(s, l)) : this.terrain.heightLocal(s, l)) + 0.08;
     const out = new Float64Array(PAINT_FLOATS), v = this.grid;
     const rows = [lip - BACK, lip - MID, lip - 0.03];
     for (let r = 0; r < 3; r++) for (let j = 0; j < ACROSS; j++) {
