@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
-import { designKickers, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
+import { designKickers, growKickers, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
 import { baseOffsetOf, type ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
@@ -84,6 +84,8 @@ export interface Feature {
    * Backcountry kicker (a 'stepDown' with no built landing): a shovelled wedge of snow with this
    * many metres of packed run-in track above its ramp, and deep untouched powder to land in.
    */
+  /** Backcountry kicker: the bigger builds it could take (biggest first) once the face is laid (see growKickers). */
+  big?: Feature[] | undefined;
   runIn?: number;
   /** A backcountry kicker's ramp curve h = H (r / ramp)^rampPow (2 when absent). */
   rampPow?: number;
@@ -506,7 +508,7 @@ export class FeaturePlacer implements RailProvider {
     const dl = l - f.lateral, half = wedgeHalf(f), ad = Math.abs(dl);
     if (ad >= half + 4) return 0;
     // (clean-cut side walls, the way a crew shapes it: they throw a crisp shadow beside the ramp)
-    let h = kickerProfile(f, u) * this.fade(dl, half, 0.7);
+    let h = kickerProfile(f, u) * this.fade(dl, half, 0.45);
     const m = this.kickerWorked(f, u, dl, 2.5);
     if (m > 0) h += (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * m;
     // The snow dug out of the track is thrown up either side: two low berms line the run-in and
@@ -1050,8 +1052,9 @@ export class FeaturePlacer implements RailProvider {
       const laid = list;
       // (a kicker on the seam to the next face keeps clear of that face's lines too)
       let next: readonly Feature[] | null = null;
-      designKickers(this, k, b, (f) => {
+      const kickerFree = (f: Feature, self: Feature | null): boolean => {
         for (const g of laid) {
+          if (g === self) continue;
           if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false; // (a narrow wedge: it fits the open ground between two lines)
           // (nor in the snow a monster shapes: its landing runs out wide into the face)
           if (g.sculpt && Math.abs(g.lateral - f.lateral) < f.width / 2 + M_LAND + M_EDGE + 8 && g.s < f.s + f.length && f.s < g.s + g.length) return false;
@@ -1065,7 +1068,11 @@ export class FeaturePlacer implements RailProvider {
           if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < 20 && g.s < f.s + f.length + 8 && f.s < g.s + g.length + 8) return false; // (nor side by side with that face's own)
         }
         return true;
-      }, (f) => laid.push(f));
+      };
+      designKickers(this, k, b, (f) => kickerFree(f, null), (f) => laid.push(f));
+      // Then each kicker built as big as its slope takes, where the bigger wedge, flight and landing
+      // touch nothing laid before it; the rails below and the wild layer are laid around the big one.
+      growKickers(laid, kickerFree);
       this.railsBelowKickers(k, b, laid);
       // The wild layer last (a Natural Selection face): hits, jibs and a tree trail on whatever
       // ground is still open. Nothing laid before it moves.
