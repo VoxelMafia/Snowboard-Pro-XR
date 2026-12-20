@@ -23,8 +23,8 @@ import { LivingWorld } from './living/LivingWorld';
 import { Vehicles } from './living/Vehicles';
 import { ChairLift } from './living/ChairLift';
 import { Gondola } from './living/Gondola';
+import { LiftRails, type LiftRailSource } from './living/LiftRails';
 import { Aurora } from './render/Aurora';
-import { Landmarks } from './living/Landmarks';
 import { DreamMoments } from './living/DreamMoments';
 import { PostFX } from './render/PostFX';
 import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
@@ -514,17 +514,19 @@ if (chairLift) scene.add(chairLift.group);
 const gondola = params.get('gondola') === '0' ? null
   : new Gondola(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop', params.get('vehicledemo') === '1');
 if (gondola) scene.add(gondola.group);
+// Both lifts can be ridden: ropes and roof edges to grind, decks and towers solid (LiftRails).
+{
+  const lifts: LiftRailSource[] = [];
+  if (chairLift) lifts.push(chairLift.way);
+  if (gondola) lifts.push(gondola);
+  if (lifts.length > 0) features.setExtraRails(new LiftRails(features.extraRailProvider, lifts));
+}
 if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: gondola });
 // Northern lights after dark (?aurora=0 off).
 const aurora = params.get('aurora') === '0' ? null : new Aurora(SUN_DIR);
 if (aurora) scene.add(aurora.mesh);
 if (params.has('debug')) (window as unknown as { __aurora: unknown }).__aurora = aurora;
 const auroraAt = new THREE.Vector3();
-// A frozen waterfall and an ice arch beside the line (?landmarks=0 off).
-const landmarks = params.get('landmarks') === '0' ? null
-  : new Landmarks(terrain, spline, (s) => features.corridorCenter(s), params.get('vehicledemo') === '1');
-if (landmarks) scene.add(landmarks.group);
-if (params.has('debug')) Object.assign(window, { __landmarks: landmarks });
 // Shooting stars after dark (?moments=0 off). The glitter after a long air is off: Darius took it out.
 const moments = params.get('moments') === '0' ? null : new DreamMoments(quality.name !== 'desktop' ? 160 : 320);
 if (moments) scene.add(moments.group);
@@ -1249,7 +1251,6 @@ function renderFrame(alpha: number): void {
     !s.grounded && !s.crashed && !s.rail, Math.hypot(s.velocity.x, s.velocity.z));
   chairLift?.frame(dt, riderS, riderL, origin);
   gondola?.frame(dt, riderS, riderL, origin);
-  landmarks?.frame(riderS, riderL, origin);
   camera.getWorldPosition(auroraAt);
   if (aurora && day) aurora.frame(now * 0.001, day.night, auroraAt);
   if (moments) {

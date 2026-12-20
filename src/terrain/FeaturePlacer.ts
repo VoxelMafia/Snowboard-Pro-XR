@@ -2425,6 +2425,7 @@ export class FeaturePlacer implements RailProvider {
   private extraRails: RailProvider | null = null;
   /** Rails that are not features (the pass roads' guardrails): handed out by near() with the features' own. */
   setExtraRails(p: RailProvider | null): void { this.extraRails = p; }
+  get extraRailProvider(): RailProvider | null { return this.extraRails; }
 
   near(x: number, z: number): readonly Rail[] {
     const list = this.nearList;

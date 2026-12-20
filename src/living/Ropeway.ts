@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { merge, paint } from '../render/Models';
 import type { Ground, GroundSample } from '../terrain/Ground';
+import type { Rail } from '../physics/Rails';
+import { bound, edgeRail, ropeRails, type LiftRailSource } from './LiftRails';
 
 /**
  * A detachable ropeway up the fall line beside the rider's line: a top and a bottom terminal, towers
@@ -53,6 +55,8 @@ export interface RopewaySpec {
   /** Where each groomed track leaves the terminal, outward on the riders' side (local x, z), top then bottom. */
   trackTop: [number, number];
   trackBottom: [number, number];
+  /** Steel copings to grind on each terminal (local x, y, z0, z1: a piece along z). */
+  copings: [number, number, number, number][];
   /** Lateral distance from the groomed corridor, m. */
   lane: [number, number];
 }
@@ -75,8 +79,13 @@ export function mirrorX(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return out;
 }
 
-export class Ropeway {
+export class Ropeway implements LiftRailSource {
   readonly group = new THREE.Group();
+  /** What can be ridden: ropes, copings, solid deck edges and tower feet (LiftRails). */
+  readonly rails: Rail[] = [];
+  boundX = 0;
+  boundZ = 1e9;
+  boundR = 0;
   /** Terminal meshes: [top, top mirrored, bottom, bottom mirrored]; one of each pair is shown. */
   private readonly terminals: THREE.Mesh[] = [];
   private readonly bases: THREE.InstancedMesh;
@@ -314,11 +323,39 @@ export class Ropeway {
     }
     this.layTrack(0, 1);
     this.layTrack(1, -1);
+    this.buildRails();
     this.bases.instanceMatrix.needsUpdate = true;
     this.towers.instanceMatrix.needsUpdate = true;
     this.ropes.geometry.attributes.position!.needsUpdate = true;
     this.track.geometry.attributes.position!.needsUpdate = true;
     this.track.geometry.computeVertexNormals();
+  }
+
+  /** The rideable pieces of this line, rebuilt only when it is set out again. */
+  private buildRails(): void {
+    const sp = this.spec, out = this.rails, a = new THREE.Vector3(), b = new THREE.Vector3();
+    out.length = 0;
+    ropeRails(this.px, this.py, this.pz, this.pt, this.np, (sp.fast + sp.slow) / 2, out, 9_100_000);
+    const [fx0, fx1, fz0, fz1] = sp.foot;
+    for (let i = 0; i < 2; i++) {
+      for (const [x, y, z0, z1] of sp.copings) {
+        a.copy(this.local(i, x, y, z0)); b.copy(this.local(i, x, y, z1));
+        out.push(edgeRail(a, b, false));
+      }
+      // Deck edges at floor height: solid where they stand at body height out of the snow.
+      const cx = [fx0, fx1, fx1, fx0], cz = [fz0, fz0, fz1, fz1];
+      for (let k = 0; k < 4; k++) {
+        a.copy(this.local(i, cx[k]!, 0.05, cz[k]!)); b.copy(this.local(i, cx[(k + 1) % 4]!, 0.05, cz[(k + 1) % 4]!));
+        out.push(edgeRail(a, b, true));
+      }
+    }
+    // Tower feet: two short crossed solid pieces at hip height, so a rider glances off the mast.
+    for (let k = 0; k < sp.towers; k++) {
+      const x = this.towerX[k]!, z = this.towerZ[k]!, y = this.height(x, z) + 1;
+      a.set(x - 0.7, y, z); b.set(x + 0.7, y, z); out.push(edgeRail(a, b, true));
+      a.set(x, y, z - 0.7); b.set(x, y, z + 0.7); out.push(edgeRail(a, b, true));
+    }
+    bound(out, this);
   }
 
   /**
