@@ -1662,7 +1662,8 @@ export class FeaturePlacer implements RailProvider {
       }
       case 'spine': {
         const t = Math.max(0, 1 - Math.abs(dl) / (f.width / 2));
-        return f.height * t ** 1.6 * window1(u, f.length, 10);
+        // (its ends rise no steeper than a rider climbs onto it: a tall spine eases in over more snow, never a step up)
+        return f.height * t ** 1.6 * window1(u, f.length, Math.min(f.length / 3, Math.max(10, 2.5 * f.height)));
       }
       case 'windLip': {
         const x = dl * f.side; // rises over 8 m, then the lip drops away over ~1 m
