@@ -264,6 +264,7 @@ export class CarView {
     ])!;
     this.poles = new THREE.InstancedMesh(pole, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), POLES);
     this.poles.count = 0;
+    this.poles.visible = false; // (an empty instanced mesh is still drawn: three.js has no instances to cull it by)
     this.poles.castShadow = detail;
     this.poles.frustumCulled = false;
     this.group.add(this.poles);
@@ -376,6 +377,7 @@ export class CarView {
     (this.poles.instanceMatrix.array as Float32Array).set(at);
     this.poleOrigin.copy(o);
     this.poles.count = k;
+    this.poles.visible = k > 0;
     this.poles.instanceMatrix.needsUpdate = true;
   }
 }

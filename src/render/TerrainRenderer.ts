@@ -598,7 +598,9 @@ export class TerrainRenderer {
     for (let j = 0; j < 4; j++) {
       uploadInstances(meshes[j]!, counts[j]!);
     }
-    // (a birch mesh with nothing in it costs no draw call; the spruces keep their own switch)
+    // (a tree mesh with nothing in it costs no draw call)
+    this.trees.visible = this.trees.count > 0 && this.treeCap > 0 && !this.farLodOnly;
+    this.treesFar.visible = this.treesFar.count > 0 && this.treeCap > 0;
     this.birches.visible = this.birches.count > 0 && !this.farLodOnly;
     this.birchesFar.visible = this.birchesFar.count > 0;
     if (this.rockCap <= 0) return;

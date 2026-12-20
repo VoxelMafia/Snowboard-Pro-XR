@@ -149,12 +149,14 @@ export class OnFoot {
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
     this.mesh.count = 0;
+    this.mesh.visible = false; // (an empty instanced mesh is still drawn: three.js has no instances to cull it by)
     host.room.onData = (f, d) => this.hear(f, d);
     this.snowmen = new Snowmen(this.heightAt, (x, z) => !!host.world.obstacleAt(x, z, 0.6, this.heightAt(x, z) + 0.9));
     this.arc = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0x5fd8ff, transparent: true, opacity: 0.85, depthWrite: false }), ARC);
     this.arc.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.arc.frustumCulled = false;
     this.arc.count = 0;
+    this.arc.visible = false;
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.5, 24), new THREE.MeshBasicMaterial({ color: 0x5fd8ff, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
     this.ring.matrixAutoUpdate = false;
     this.ring.visible = false;
@@ -407,6 +409,7 @@ export class OnFoot {
       this.mesh.setMatrixAt(n++, this.m);
     }
     this.mesh.count = n;
+    this.mesh.visible = n > 0;
     if (n > 0) this.mesh.instanceMatrix.needsUpdate = true;
     // Winding up: where the ball will go, as a line of dots (stops at the snow).
     let dots = 0;
@@ -432,6 +435,7 @@ export class OnFoot {
       }
     }
     this.arc.count = dots;
+    this.arc.visible = dots > 0;
     if (dots > 0) this.arc.instanceMatrix.needsUpdate = true;
     // Boots in the snow: a print for every step, and a crunch.
     const w = this.walker;

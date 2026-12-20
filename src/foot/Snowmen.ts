@@ -52,6 +52,7 @@ export class Snowmen {
       mesh.frustumCulled = false;
       mesh.castShadow = true;
       mesh.count = 0;
+      mesh.visible = false; // (an empty instanced mesh is still drawn: three.js has no instances to cull it by)
     }
   }
 
@@ -64,6 +65,7 @@ export class Snowmen {
   end(): void {
     this.on = false;
     this.mesh.count = this.noses.count = 0;
+    this.mesh.visible = this.noses.visible = false;
   }
 
   /** Who can be hit: every snowman still standing. */
@@ -135,6 +137,8 @@ export class Snowmen {
     }
     this.mesh.count = n;
     this.noses.count = SNOWMEN;
+    this.mesh.visible = n > 0;
+    this.noses.visible = true;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.noses.instanceMatrix.needsUpdate = true;
   }

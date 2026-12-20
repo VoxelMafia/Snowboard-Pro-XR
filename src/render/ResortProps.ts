@@ -66,6 +66,7 @@ export class ResortProps {
     for (const kind of Object.keys(caps) as (PropKind | 'chair')[]) {
       const m = new THREE.InstancedMesh(build(kind), SIGNS.has(kind) ? signMat : mat, caps[kind]);
       m.count = 0;
+      m.visible = false; // (an empty instanced mesh is still drawn: three.js has no instances to cull it by)
       m.castShadow = shadows && kind !== 'pisteMarker';
       m.receiveShadow = true;
       m.frustumCulled = false;
@@ -78,7 +79,7 @@ export class ResortProps {
   }
 
   clear(): void {
-    for (const m of this.meshes.values()) m.count = 0;
+    for (const m of this.meshes.values()) { m.count = 0; m.visible = false; }
     this.cablePts.length = 0;
   }
 
@@ -151,7 +152,7 @@ export class ResortProps {
   }
 
   commit(): void {
-    for (const m of this.meshes.values()) m.instanceMatrix.needsUpdate = true;
+    for (const m of this.meshes.values()) { m.instanceMatrix.needsUpdate = true; m.visible = m.count > 0; }
     this.cables.geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.cablePts, 3));
   }
 }
