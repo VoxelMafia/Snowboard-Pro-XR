@@ -82,7 +82,7 @@ function makeSky(): THREE.Mesh {
         vec3 col = mix(horizon, zen, pow(max(h, 0.0), 0.5));
         col = mix(col, uHorizon * 1.15, pow(sd, 7.0) * 0.7);
         // Golden glow: the low sun turns the air around it amber, strongest down near the horizon.
-        col += uGlow * (pow(sd, 12.0) * 0.32 + pow(sd, 3.0) * 0.10 * (1.0 - smoothstep(0.0, 0.5, h)));
+        col += uGlow * (1.0 + 0.35 * (1.0 - uCloud)) * (pow(sd, 12.0) * 0.32 + pow(sd, 3.0) * 0.10 * (1.0 - smoothstep(0.0, 0.5, h)));
         col = mix(col, uHaze, smoothstep(0.06, -0.10, h));
         // Night: a field of small sharp stars, thinning toward the horizon and around the moon.
         if (uNight > 0.01 && d.y > 0.0) {
@@ -190,7 +190,7 @@ export class Environment {
     scene.add(this.sky);
 
     // The far massif: granite needles above snowfields, lit by the low sun and sunk in valley haze.
-    this.ranges.add(makeBackdrop(seed + 1, rangeSegments, { sunDir: SUN_DIR, ...this.range }));
+    this.ranges.add(makeBackdrop(seed + 1, rangeSegments, { sunDir: SUN_DIR, ...this.range, veil: SKY_LOOK.veil }));
     scene.add(this.ranges);
 
     // Cool sky fill from above, cool bounce from the snow: long blue shadows against the amber sun.

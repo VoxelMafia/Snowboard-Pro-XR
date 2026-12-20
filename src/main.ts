@@ -247,7 +247,7 @@ addEventListener('pagehide', keepBest);
 document.addEventListener('visibilitychange', () => { if (document.hidden) keepBest(); });
 const resort = new ResortProps({}, quality.name === 'desktop');
 scene.add(resort.group);
-const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : phone ? 900 : 2400);
+const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : phone ? 900 : 3200);
 // Bluebird most of the time, a snow shower every few minutes, clear at sunset (?weather=0 off, ?storm=0..1 holds it).
 const weather = params.get('weather') === '0' ? null
   : new Weather({ sky: SKY_LOOK, fog: scene.fog as THREE.FogExp2, sun: env.sun, fill: env.fill, snowfall }, seed, params.has('storm') ? Number(params.get('storm')) : -1);
