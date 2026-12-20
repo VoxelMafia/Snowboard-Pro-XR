@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { valueNoise2 } from '../core/Rng';
 import { addSnowCap } from './SnowCap';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
-import { ARCH_DEPTH, ARCH_WALL, archRise, CAVE_WALL, LEG, type Arch, type Cave, type CaveGround, type IceCaves } from '../terrain/IceCaves';
+import { CAVE_WALL, LEG, type Cave, type CaveGround, type IceCaves } from '../terrain/IceCaves';
 
 /** Arc steps over a vault. */
 const ARC = 16;
@@ -14,11 +14,10 @@ export interface CaveRenderSpline {
 }
 
 /**
- * Draws the ice caves and windows near the rider. A cave is one mesh: its scalloped blue inside
+ * Draws the ice caves near the rider. A cave is one mesh: its scalloped blue inside
  * (glowing deeper blue the further it is from daylight, bright round the roof shafts), its outer
  * skin with snow on the crown, solid rims at both mouths and short icicles hanging off the rim
- * well over head height. Each roof shaft is a soft additive beam of daylight down to the snow. A
- * window is the same vault, a few metres deep, in ice or rock.
+ * well over head height. Each roof shaft is a soft additive beam of daylight down to the snow.
  *
  * Meshes are built once when their section comes near (never per frame) and dropped when it is
  * left behind; the materials are shared.
@@ -68,7 +67,6 @@ export class IceCaveRenderer {
     this.wanted.clear();
     for (let q = k - 1; q <= k + 1; q++) for (let bb = b - 1; bb <= b + 1; bb++) {
       for (const c of this.caves.caves(q, bb)) { this.wanted.add(c.id); if (!this.built.has(c.id)) this.add(c.id, this.buildCave(c)); }
-      for (const a of this.caves.arches(q, bb)) { this.wanted.add(a.id); if (!this.built.has(a.id)) this.add(a.id, this.buildArch(a)); }
     }
     this.built.forEach((m, id) => {
       if (this.wanted.has(id)) return;
@@ -106,14 +104,6 @@ export class IceCaveRenderer {
       obj.add(beam);
     }
     return { obj, anchor };
-  }
-
-  private buildArch(a: Arch): { obj: THREE.Object3D; anchor: THREE.Vector3 } {
-    const g = this.ground;
-    const rise = archRise(a.top, g.heightLocal(a.s, a.l - a.half), g.heightLocal(a.s, a.l + a.half));
-    const ss = [a.s - ARCH_DEPTH / 2, a.s + ARCH_DEPTH / 2];
-    const anchor = this.at(ss[0]!, a.l);
-    return { obj: this.shell(ss, a.l, a.half, () => rise, ARCH_WALL, a.ice, [], anchor, a.id), anchor };
   }
 
   /** World point on the snow at (s, l). */

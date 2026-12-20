@@ -16,15 +16,12 @@ function world(seed: number) {
 describe('ice caves and windows', () => {
   const { spline, fp, terrain, caves } = world(1337);
   const found: { k: number; b: number }[] = [];
-  let arches = 0;
   for (let k = 1; k <= 24; k++) for (const b of [-1, 0]) {
     if (caves.caves(k, b).length) found.push({ k, b });
-    arches += caves.arches(k, b).length;
   }
 
-  it('glacier and bowl lines carry caves, and jumps carry windows', () => {
+  it('glacier and bowl lines carry caves', () => {
     expect(found.length).toBeGreaterThan(0);
-    expect(arches).toBeGreaterThan(0);
   });
 
   it('a rider rides straight through a cave; a wall pushes back without a crash, the roof turns a rise down', () => {
