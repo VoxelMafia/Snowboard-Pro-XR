@@ -4,6 +4,7 @@ import { FeaturePlacer } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
 import { TILE, TileBaker, tileLayout, type TileGrid } from '../src/terrain/TileBaker';
 import { TUBE_H, TUBE_W, TUNNEL_OPTS, type Tunnel } from '../src/terrain/Tunnels';
+import { RAIL_OFF, RAIL_TOP, TunnelRails } from '../src/terrain/TunnelRails';
 
 TUNNEL_OPTS.dug = true; // the dug systems are tested ahead of being switched on in the game
 const seed = 1337;
@@ -94,6 +95,30 @@ describe('tunnels', () => {
     expect(features.tunnels.wallPush(s, t.l, floor + TUBE_H + 0.5, top, height, out)).toBeGreaterThan(0);
     expect(out[2]).toBeLessThan(-0.5); // the vault pushes down
   });
+
+  it('a spur carries a steel rail down its level middle, on its floor, with the tube clear around it', () => {
+    const rails = new TunnelRails(null, features.tunnels, spline), tn = features.tunnels, loc = new Float64Array(2);
+    let n = 0;
+    for (let k = 1; k <= 30; k++) for (let b = -2; b <= 2; b++) for (const t of tn.tunnels(k, b)) {
+      if (t.dig > 0) continue;
+      const got = rails.railsOf(t);
+      expect(got.length).toBe(1);
+      const r = got[0]!;
+      expect(r.u0).toBeGreaterThanOrEqual(18); // clear of the mouths' ease-in
+      expect(r.u1).toBeLessThanOrEqual(t.sb - t.sa - 18);
+      for (const piece of r.rails) for (const p of [piece.a, piece.b]) {
+        spline.project(p.x, p.z, t.sa, loc);
+        const s = loc[0]!, l = loc[1]!, top = height(s, l);
+        expect(p.y - tn.floorAt(t, s, height, l)).toBeCloseTo(RAIL_TOP, 1);
+        expect(Math.abs(Math.abs(l - t.l) - RAIL_OFF)).toBeLessThan(0.2);
+        // air over the bar up to head height, and on the line beside it
+        expect(tn.solid(s, l, p.y + 2 - top, top, [t])).toBeLessThan(-0.5);
+        expect(tn.solid(s, 2 * t.l - l, p.y + 1 - top, top, [t])).toBeLessThan(-0.5);
+      }
+      n++;
+    }
+    expect(n).toBeGreaterThanOrEqual(8);
+  }, 120000);
 
   it.each([[false, 1.6, 1, 2000], [false, 2, 2, 2400], [true, 1.6, 1, 2000], [true, 2, 2, 2400]])('meshes one watertight cave-and-mountain surface across tiles (dug %s, cell %s m, %s rows, %s spare vertices)', (dug, cellArg, rows, cap) => {
     const t = firstTunnel(dug);

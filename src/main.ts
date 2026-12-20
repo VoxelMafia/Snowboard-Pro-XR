@@ -524,7 +524,7 @@ if (gondola) scene.add(gondola.group);
   rideGround.sources = [...(chairLift ? [chairLift.way] : []), ...(gondola ? [gondola] : [])];
 }
 // The tunnels: grind rails down their routes, beacons at the mouths, coloured lamps inside.
-const tunnelRails = new TunnelRails(features.extraRailProvider, features.tunnels, spline);
+const tunnelRails = new TunnelRails(features.extraRailProvider, features.tunnels, spline, (s, l) => terrain.ask(s, l));
 features.setExtraRails(tunnelRails);
 const tunnelProps = new TunnelProps(features.tunnels, tunnelRails, terrain, spline, quality.name === 'desktop');
 scene.add(tunnelProps.group);

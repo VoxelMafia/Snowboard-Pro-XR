@@ -249,7 +249,7 @@ export class Tunnels {
             for (let q = 0; q < DUG_OFFSETS.length; q++) {
               const line = (q + pick * 3) % DUG_OFFSETS.length, l = bc + DUG_OFFSETS[line]!;
               const from = clear(l, side);
-              const tn = from < to ? this.fit(k, b, line, kind, from, to, l, hits) : null;
+              const tn = from < to ? this.fit(k, b, n, line, kind, from, to, l, hits) : null;
               if (tn) { found = tn; break search; }
             }
             continue;
@@ -257,7 +257,7 @@ export class Tunnels {
           for (const line of [pick, (pick + 1) & 3, (pick + 2) & 3, (pick + 3) & 3]) {
             for (const shift of SHIFTS) {
               const l = bc + FREE_LINES[line]! + shift, from = clear(l, side);
-              const tn = from <= to ? this.fit(k, b, line, kind, from, to, l, hits) : null;
+              const tn = from <= to ? this.fit(k, b, n, line, kind, from, to, l, hits) : null;
               if (tn) { found = tn; break search; }
             }
           }
@@ -271,12 +271,13 @@ export class Tunnels {
     return list;
   }
 
-  private fit(k: number, b: number, line: number, kind: (typeof KINDS)[number], from: number, to: number, l: number, hits: readonly Feature[]): Tunnel | null {
+  private fit(k: number, b: number, n: number, line: number, kind: (typeof KINDS)[number], from: number, to: number, l: number, hits: readonly Feature[]): Tunnel | null {
     const routes: Route[] = [];
     for (let r = 0; r < kind.routes; r++) {
       routes.push({ side: r === 0 ? -1 : 1, lifted: r === 1, kick: r === 0 && kind.hall ? 0 : NaN });
     }
-    const t: Tunnel = { id: 2 ** 45 + k * 8 + line, sa: 0, sb: 0, l, amp: kind.amp, waves: kind.waves, hump: kind.hump, dig: kind.dig, routes, prof: null };
+    // (unique over section, band, line and place in the band: rails and props are kept by it)
+    const t: Tunnel = { id: 2 ** 45 + ((k * 64 + b + 32) * 8 + line) * 2 + n, sa: 0, sb: 0, l, amp: kind.amp, waves: kind.waves, hump: kind.hump, dig: kind.dig, routes, prof: null };
     // (the whole system inside the band: nothing outside it ever has to ask about it)
     if (Math.abs(l - this.fp.bandCenter(b)) + this.sideOf(t) > BAND_HALF) return null;
     if (t.dig > 0) return this.fitDug(t, kind.len, kind.max, from, to, hits);
@@ -656,6 +657,12 @@ export class Tunnels {
     const p = this.at(t, r, s), rise = p.rise;
     return this.baseOf(t, s, p.c, 0, p.c) + rise;
   }
+
+  /** A spur's floor at (s, l), on the snow as the game makes it. */
+  spurFloor(t: Tunnel, s: number, l: number): number {
+    return this.floorAt(t, s, this.surface, l);
+  }
+  private readonly surface: HeightFn = (s, l) => this.fp.surfaceHeight(s, l);
 
   /** A route's floor at (s, l): the ground it is laid on (baseOf), plus its rise. */
   floorAt(t: Tunnel, s: number, height: HeightFn, l = t.l, r: Route = this.routeNear(t, s, l)): number {

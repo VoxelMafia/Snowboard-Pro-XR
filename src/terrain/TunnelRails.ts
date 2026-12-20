@@ -5,6 +5,8 @@ import { DIG_IN, DIG_OUT, type Route, type Tunnel, type Tunnels } from './Tunnel
 
 /** A tunnel rail: this long, in pieces this long, its top this high over the floor, this far off the route's centre line. */
 export const RAIL_LEN = 32, RAIL_PIECE = 4, RAIL_TOP = 0.6, RAIL_OFF = 2.4;
+/** A spur's rail keeps this far in from each mouth (past the floor's ease-in), and its floor reads the snow this far past them. */
+const SPUR_IN = 18, SPUR_READ = 26;
 
 /** One route's rail: where it runs (u0..u1 down the system) and its pieces, a line. */
 export interface TunnelRail {
@@ -16,7 +18,7 @@ export interface TunnelRail {
 }
 
 /**
- * Steel rails down the dug tunnels' routes, one line in each, where the route runs level with the
+ * Steel rails down the spurs' level middles, and down the dug tunnels' routes, one line in each, where the route runs level with the
  * other (between the crossings, clear of the hall and of the mouths' ramps): a long grind through
  * the blue ice, a little off the middle so the line beside it stays free. Pure in the seed; the
  * floor they stand on is the dug floor (Tunnels.dugFloor), so no snow has to be ready for them.
@@ -30,7 +32,13 @@ export class TunnelRails implements RailProvider {
   private readonly w = new Float64Array(2);
   private hintS = 0;
 
-  constructor(private readonly inner: RailProvider | null, private readonly tunnels: Tunnels, private readonly spline: SlopeSpline) {}
+  /**
+   * `ready(s, l)`: is the snow at (s, l) made (asking puts it on its way)? A spur's rail stands on
+   * its floor, which is read from the snow along its whole length: it waits until all of it is
+   * there rather than build a chunk on the spot. Without it (tests) the snow is made as it is read.
+   */
+  constructor(private readonly inner: RailProvider | null, private readonly tunnels: Tunnels, private readonly spline: SlopeSpline,
+    private readonly ready: ((s: number, l: number) => boolean) | null = null) {}
 
   /** The rails of system t (built once, kept while it is near). */
   railsOf(t: Tunnel): readonly TunnelRail[] {
@@ -41,8 +49,18 @@ export class TunnelRails implements RailProvider {
       for (let r = 0; r < t.routes.length; r++) {
         const u0 = this.window(t, t.routes[r]!);
         if (Number.isNaN(u0)) continue;
-        got.push(this.build(t, r, u0));
+        got.push(this.build(t, r, u0, RAIL_LEN));
       }
+    } else {
+      // A spur: one rail down its level middle stretch, as long as the floor's ease-in at the mouths
+      // leaves (in whole pieces), to one side (by the seed) so the other half of the tube stays free.
+      if (this.ready) {
+        let all = true;
+        for (let s = t.sa - SPUR_READ; s <= t.sb + SPUR_READ + 15.99; s += 16) all = this.ready(Math.min(s, t.sb + SPUR_READ), t.l) && all;
+        if (!all) return got; // (not kept: asked again next time)
+      }
+      const len = t.sb - t.sa, span = Math.floor((len - 2 * SPUR_IN) / RAIL_PIECE) * RAIL_PIECE;
+      if (span >= 3 * RAIL_PIECE) got.push(this.build(t, 0, (len - span) / 2, span));
     }
     if (this.cache.size > 16) this.cache.delete(this.cache.keys().next().value!);
     this.cache.set(t.id, got);
@@ -65,14 +83,15 @@ export class TunnelRails implements RailProvider {
     return NaN;
   }
 
-  private build(t: Tunnel, route: number, u0: number): TunnelRail {
+  private build(t: Tunnel, route: number, u0: number, length: number): TunnelRail {
     const r = t.routes[route]!, tn = this.tunnels, sp = this.spline, w = this.w;
-    const n = Math.round(RAIL_LEN / RAIL_PIECE), rails: Rail[] = [];
+    const n = Math.round(length / RAIL_PIECE), rails: Rail[] = [];
     const base = (t.id - 2 ** 45) * 64 + route * 32;
+    const side = t.dig > 0 ? r.side : (Math.round(t.sa / 6) & 1) === 0 ? -1 : 1;
     const at = (u: number, out: Vector3): Vector3 => {
-      const s = t.sa + u, c = tn.at(t, r, s).c + RAIL_OFF * r.side;
+      const s = t.sa + u, c = tn.at(t, r, s).c + RAIL_OFF * side;
       sp.toWorldXZ(s, c, w);
-      return out.set(w[0]!, tn.dugFloor(t, r, s) + RAIL_TOP, w[1]!);
+      return out.set(w[0]!, (t.dig > 0 ? tn.dugFloor(t, r, s) : tn.spurFloor(t, s, c)) + RAIL_TOP, w[1]!);
     };
     const a = new Vector3(), b = new Vector3();
     for (let i = 0; i < n; i++) {
@@ -82,7 +101,7 @@ export class TunnelRails implements RailProvider {
       rails.push(rail);
     }
     linkRails(3e15 + base, rails);
-    return { t, route, u0, u1: u0 + RAIL_LEN, rails };
+    return { t, route, u0, u1: u0 + length, rails };
   }
 
   near(x: number, z: number): readonly Rail[] {
