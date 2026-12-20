@@ -1,6 +1,8 @@
 /** What a rider is doing, as far as drawing them goes. */
 export const enum Doing { Standing, Riding, Air, Rail, Fallen, Walking }
-export type GrabLook = 0 | 1 | 2 | 3; // none, method, indy, nose
+/** The grab held: 0 none, else 1 + its place in CrewModel's GRAB_KINDS (all ten). */
+export type GrabLook = number;
+const GRABS = 10;
 
 /** A rider as the others see them, in world space. */
 export interface Motion {
@@ -14,10 +16,12 @@ export interface Motion {
   edge: number; crouch: number;
   doing: Doing;
   grab: GrabLook;
+  /** On a rail: across it (a slide) rather than along it (50-50). */
+  slide: boolean;
 }
-export const still = (): Motion => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, rush: 1, edge: 0, crouch: 0, doing: Doing.Standing, grab: 0 });
+export const still = (): Motion => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, rush: 1, edge: 0, crouch: 0, doing: Doing.Standing, grab: 0, slide: false });
 
-export const PACKET = 35;
+export const PACKET = 36;
 const KIND = 1, Q = 32767, V = 100;
 const clamp = (v: number, hi: number): number => Math.max(-hi, Math.min(hi, v));
 
@@ -31,6 +35,7 @@ export function pack(m: Motion, t: number, v: DataView): void {
   v.setFloat32(8, m.x); v.setFloat32(12, m.y); v.setFloat32(16, m.z);
   v.setInt16(20, Math.round(m.qx * Q)); v.setInt16(22, Math.round(m.qy * Q)); v.setInt16(24, Math.round(m.qz * Q)); v.setInt16(26, Math.round(m.qw * Q));
   v.setUint8(34, Math.round(Math.max(0, clamp(m.rush - 1, 1)) * 255));
+  v.setUint8(35, m.slide ? 1 : 0);
   v.setInt16(28, Math.round(clamp(m.vx, 300) * V)); v.setInt16(30, Math.round(clamp(m.vy, 300) * V)); v.setInt16(32, Math.round(clamp(m.vz, 300) * V));
 }
 
@@ -41,14 +46,15 @@ export function unpack(v: DataView, m: Motion): number {
   m.x = v.getFloat32(8); m.y = v.getFloat32(12); m.z = v.getFloat32(16);
   m.qx = v.getInt16(20) / Q; m.qy = v.getInt16(22) / Q; m.qz = v.getInt16(24) / Q; m.qw = v.getInt16(26) / Q;
   const len = Math.hypot(m.qx, m.qy, m.qz, m.qw);
-  if (doing > Doing.Walking || grab > 3 || !(Math.abs(m.x) + Math.abs(m.y) + Math.abs(m.z) < 1e6) || len < 0.9 || len > 1.1) return NaN;
+  if (doing > Doing.Walking || grab > GRABS || !(Math.abs(m.x) + Math.abs(m.y) + Math.abs(m.z) < 1e6) || len < 0.9 || len > 1.1) return NaN;
   m.qx /= len; m.qy /= len; m.qz /= len; m.qw /= len;
   m.vx = v.getInt16(28) / V; m.vy = v.getInt16(30) / V; m.vz = v.getInt16(32) / V;
   m.rush = 1 + v.getUint8(34) / 255;
   m.edge = v.getInt8(2) / 127;
   m.crouch = v.getUint8(3) / 255;
   m.doing = doing;
-  m.grab = grab as GrabLook;
+  m.grab = grab;
+  m.slide = (v.getUint8(35) & 1) === 1;
   return v.getUint32(4);
 }
 
