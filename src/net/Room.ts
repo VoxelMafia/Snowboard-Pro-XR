@@ -137,6 +137,9 @@ export class Room {
     this.onChange?.();
   }
 
+  /** You mind the room's door: the game host (picks the time of day for everyone). */
+  get host(): boolean { return this.door !== null; }
+
   /** Tell the others where you are; call every frame. */
   send(m: Motion): void {
     const now = this.now();

@@ -125,9 +125,12 @@ export class DayCycle {
   get night(): number { return this.now[IDX.night]!; }
   get(field: Field): number { return this.now[IDX[field]]!; }
 
+  /** Where the day starts at the top (0..1): the hour picked before the drop. */
+  start = 0;
+
   /** The time for a distance down the mountain, metres. */
   ride(distance: number): void {
-    const p = distance / DAY_LENGTH;
+    const p = this.start + distance / DAY_LENGTH;
     this.set(p - Math.floor(p));
   }
 

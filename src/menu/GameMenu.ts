@@ -36,6 +36,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 export class GameMenu {
   open = false;
   onPlay: (() => void) | null = null;
+  /** The time-of-day button: step to the next hour (main picks only at the start, and only the host in a room). */
+  onTime: (() => void) | null = null;
+  private readonly time = el('button');
+  private timeShown = '';
   private screen: Screen = 'main';
   private readonly root = el('div', { className: 'menu', hidden: true });
   private readonly screens: Record<Screen, HTMLElement>;
@@ -70,6 +74,7 @@ export class GameMenu {
     this.note.setAttribute('role', 'status');
     this.share.onclick = () => void this.invite(this.share);
     this.copy.onclick = () => void this.invite(this.copy);
+    this.time.onclick = () => this.onTime?.();
     this.radio.onclick = () => { settings.set('radio', !settings.now.radio); this.draw(); };
     this.radioOn.onchange = () => { settings.set('radio', this.radioOn.checked); this.draw(); };
     this.scoresOn.onchange = () => settings.set('scores', this.scoresOn.checked);
@@ -78,7 +83,7 @@ export class GameMenu {
     this.inside = el('section', {}, this.big, this.who, this.share, el('div', { className: 'row' }, this.copy, button('Leave room', () => room.leave())));
     const discord = el('a', { href: DISCORD, target: '_blank', rel: 'noopener', textContent: 'Join the Discord' });
     this.screens = {
-      main: el('section', {}, button('Play', () => this.play(), 'main'), this.friends, button('Scores', () => this.show('scores')), this.radio, button('Settings', () => this.show('settings')), discord, vr),
+      main: el('section', {}, button('Play', () => this.play(), 'main'), this.friends, button('Scores', () => this.show('scores')), this.radio, this.time, button('Settings', () => this.show('settings')), discord, vr),
       friends: el('section', {}, el('h2', { textContent: 'Ride with friends' }), el('label', { className: 'field' }, 'Your name', this.name), this.outside, this.inside, this.note, back()),
       settings: el('section', {}, el('h2', { textContent: 'Settings' }), ...this.choices(), back()),
       scores: el('section', {}, el('h2', { textContent: 'Scores' }), this.scoreNote,
@@ -241,6 +246,16 @@ export class GameMenu {
       pick('Graphics (from next visit)', 'graphics', [['auto', 'Automatic'], ['desktop', 'Full'], ['quest', 'Light']]),
     ];
   }
+
+  /** Show the hour picked; a guest in a room sees it but can't change it. Cheap to call every frame. */
+  timeOfDay(name: string, locked: boolean): void {
+    const key = locked ? name + '*' : name;
+    if (key === this.timeShown) return;
+    this.timeShown = key;
+    this.time.textContent = locked ? `Time: ${name} (host picks)` : `Time: ${name}`;
+    this.time.disabled = locked;
+  }
+
 }
 
 /** Left / right on a setting, from the pad. */
