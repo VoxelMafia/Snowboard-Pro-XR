@@ -20,7 +20,7 @@ import { DayCycle } from './living/DayCycle';
 import { LivingWorld } from './living/LivingWorld';
 import { Vehicles } from './living/Vehicles';
 import { LiftRuins } from './living/LiftRuins';
-import { Flares } from './living/Flares';
+import { Gondola } from './living/Gondola';
 import { Aurora } from './render/Aurora';
 import { Landmarks } from './living/Landmarks';
 import { DreamMoments } from './living/DreamMoments';
@@ -471,24 +471,43 @@ const living = params.get('living') === '0' ? null : new LivingWorld({
   sluff: params.get('sluff') !== '0', reactions: params.get('react') !== '0', memory: params.get('remember') !== '0',
 });
 if (living) scene.add(living.group);
+/**
+ * The next jump the rider is lined up for between fromS and toS (lip s, the gap flown over, lateral), for
+ * the heli that crosses under it. Only sections already laid out are looked at: asking never builds one.
+ */
+function nextJump(fromS: number, toS: number, l: number, out: { lipS: number; passS: number; l: number }): boolean {
+  const b = features.bandOf(l);
+  for (let k = Math.floor(fromS / features.sectionLength); k <= Math.floor(toS / features.sectionLength); k++) {
+    if (!features.sectionReady(k, b)) continue;
+    const list = features.kickers(k, b);
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i]!, lip = f.s + f.inRun;
+      if (lip < fromS || lip > toS || Math.abs(f.lateral - l) > Math.max(12, f.width)) continue;
+      out.lipS = lip; out.passS = lip + Math.min(14, Math.max(6, f.landing * 0.3)); out.l = f.lateral;
+      return true;
+    }
+  }
+  return false;
+}
 // Snowmobiles, a snowcat and a heli far off the line: scenery that moves (?vehicles=0 off).
 const vehicles = params.get('vehicles') === '0' ? null
-  : new Vehicles(terrain, spline, (s) => features.corridorCenter(s), living ? living.puffs : null, quality.name !== 'desktop', params.get('vehicledemo') === '1');
+  : new Vehicles(terrain, spline, (s) => features.corridorCenter(s), living ? living.puffs : null, quality.name !== 'desktop', params.get('vehicledemo') === '1', nextJump);
 if (vehicles) scene.add(vehicles.group);
-// An old chairlift line rusting on a far face and a gondola still crossing the valley (?lifts=0 off).
+// An old chairlift line rusting on a far face (?lifts=0 off), and a gondola that runs up the fall line
+// beside the rider's line between a valley and a summit station (?gondola=0 off).
 const liftRuins = params.get('lifts') === '0' ? null
-  : new LiftRuins(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop', params.get('vehicledemo') === '1');
+  : new LiftRuins(terrain, spline, (s) => features.corridorCenter(s), params.get('vehicledemo') === '1');
 if (liftRuins) scene.add(liftRuins.group);
-if (params.has('debug')) Object.assign(window, { __lifts: liftRuins });
-// Coloured smoke flares on spots beside the line (?flares=0 off) and northern lights after dark (?aurora=0 off).
-const flares = params.get('flares') === '0' ? null
-  : new Flares(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop' ? 96 : 240, params.get('vehicledemo') === '1');
-if (flares) scene.add(flares.group);
+const gondola = params.get('gondola') === '0' ? null
+  : new Gondola(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop', params.get('vehicledemo') === '1');
+if (gondola) scene.add(gondola.group);
+if (params.has('debug')) Object.assign(window, { __lifts: liftRuins, __gondola: gondola });
+// Northern lights after dark (?aurora=0 off).
 const aurora = params.get('aurora') === '0' ? null : new Aurora(SUN_DIR);
 if (aurora) scene.add(aurora.mesh);
 if (params.has('debug')) (window as unknown as { __aurora: unknown }).__aurora = aurora;
 const auroraAt = new THREE.Vector3();
-// A lit hut, prayer flags, a frozen waterfall and an ice arch beside the line (?landmarks=0 off).
+// A frozen waterfall and an ice arch beside the line (?landmarks=0 off).
 const landmarks = params.get('landmarks') === '0' ? null
   : new Landmarks(terrain, spline, (s) => features.corridorCenter(s), params.get('vehicledemo') === '1');
 if (landmarks) scene.add(landmarks.group);
@@ -1203,13 +1222,11 @@ function renderFrame(alpha: number): void {
   if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);
   grindFx.update(dt);
   vehicles?.setNight(day ? day.night : 0);
-  vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001);
-  liftRuins?.frame(dt, riderS, riderL, origin);
-  if (flares) {
-    flares.setView(renderer.getContext().drawingBufferHeight, camera.fov);
-    flares.frame(dt, riderS, riderL, origin);
-  }
-  landmarks?.frame(riderS, riderL, origin, day ? day.night : 0);
+  vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001,
+    !s.grounded && !s.crashed && !s.rail, Math.hypot(s.velocity.x, s.velocity.z));
+  liftRuins?.frame(riderS, riderL, origin);
+  gondola?.frame(dt, riderS, riderL, origin);
+  landmarks?.frame(riderS, riderL, origin);
   camera.getWorldPosition(auroraAt);
   if (aurora && day) aurora.frame(now * 0.001, day.night, auroraAt);
   if (moments) {
