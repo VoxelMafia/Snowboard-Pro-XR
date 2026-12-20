@@ -5,13 +5,13 @@ import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
 import { markKickerSite, type MarkFn } from './KickerSites';
 
 /** Cyan-blue dye: the line builders spray along a lip so it reads in flat light. */
-const PAINT = 0x1c8ee0;
+const PAINT = 0x22b4f0, PAINT_GLOW = 0x0b6fa8;
 /** Dye stations across the lip, and how far the line reaches back from it onto the ramp (it stops at the edge), m. */
-const ACROSS = 8, BACK = 0.55, MID = 0.25;
+const ACROSS = 8, BACK = 0.19, MID = 0.11;
 /** Rows of the band down each side edge, and how far back from the lip it runs, m. */
-const SIDE = 3, SIDE_BACK = 1.4;
+const SIDE = 12, LINE = 0.16;
 /** Floats per kicker in the merged buffers (non-indexed triangles, xyz): the lip line, two strips. */
-const PAINT_FLOATS = (2 * (ACROSS - 1) + 2 * (SIDE - 1)) * 6 * 3;
+const PAINT_FLOATS = (2 * (ACROSS - 1) + 2 * (SIDE - 1) + 2) * 6 * 3;
 /** Far wedge: 4 ramp quads x 2 across on top, 4 quads down each side, 2 down the cut face. */
 const WEDGE_FLOATS = (4 * 2 + 4 * 2 + 2) * 6 * 3;
 /** Kickers looked at per update are those whose section is ready; at most this many sections laid out per update. */
@@ -86,7 +86,7 @@ export class KickerRenderer {
       return m;
     };
     this.paint = make(this.paintPos, new THREE.MeshStandardMaterial({
-      color: PAINT, roughness: 0.8, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      color: PAINT, emissive: PAINT_GLOW, emissiveIntensity: 0.55, roughness: 0.8, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     }));
     this.snow = make(this.snowPos, new THREE.MeshStandardMaterial({ color: 0xf3f6fb, roughness: 0.92, metalness: 0, side: THREE.DoubleSide }));
   }
@@ -149,7 +149,10 @@ export class KickerRenderer {
         e.paintFar ??= this.buildPaint(f, false);
         e.wedge ??= this.buildWedge(f);
         pf = this.copy(e.paintFar, this.paintPos, pf);
-        sf = this.copy(e.wedge, this.snowPos, sf);
+        // (only where the near ring draws none of it: a wedge half over the near ring's own snow
+        // floated above it as flat grey slabs on the run-in)
+        const apart = !(cv.y > cv.x) || f.s + f.runIn! > cv.y || lip + 1 < cv.x || f.lateral - hw - 1 > cv.w || f.lateral + hw + 1 < cv.z;
+        if (apart) sf = this.copy(e.wedge, this.snowPos, sf);
       }
     }
     this.finish(this.paint, pf);
@@ -237,8 +240,8 @@ export class KickerRenderer {
    * triangles; afar it sits on the wedge.
    */
   private buildPaint(f: Feature, near: boolean): Float64Array {
-    const lip = f.s + f.inRun, hw = wedgeHalf(f) - 0.15;
-    const y = (s: number, l: number): number => near ? this.drawn(s, l) + 0.06 : this.terrain.heightLocal(s, l) + 0.08;
+    const lip = f.s + f.inRun, hw = wedgeHalf(f) - 0.15, ramp = f.inRun - f.runIn!;
+    const y = (s: number, l: number): number => (near ? Math.max(this.drawn(s, l), this.terrain.heightLocal(s, l)) : this.terrain.heightLocal(s, l)) + 0.08;
     const out = new Float64Array(PAINT_FLOATS), v = this.grid;
     const rows = [lip - BACK, lip - MID, lip - 0.03];
     for (let r = 0; r < 3; r++) for (let j = 0; j < ACROSS; j++) {
@@ -250,13 +253,23 @@ export class KickerRenderer {
       const p = r * ACROSS + j;
       i = this.quad(out, i, v, p, p + 1, p + ACROSS, p + ACROSS + 1);
     }
-    // (wrapping a little way back down each side edge, so the lip's corners read from the run-in)
+    // (and a thin line down each side edge the whole ramp long, so the wedge's outline reads as one frame)
     for (const side of [-1, 1]) {
       for (let r = 0; r < SIDE; r++) {
-        const s = lip - 0.03 - SIDE_BACK * (r / (SIDE - 1));
-        for (let j = 0; j < 2; j++) { const l = f.lateral + side * (hw + 0.1 - 0.4 * j); this.put(v, (r * 2 + j) * 3, s, l, y(s, l)); }
+        const s = lip - 0.03 - ramp * (r / (SIDE - 1));
+        for (let j = 0; j < 2; j++) { const l = f.lateral + side * (hw + 0.1 - LINE * j); this.put(v, (r * 2 + j) * 3, s, l, y(s, l)); }
       }
       for (let r = 0; r < SIDE - 1; r++) i = this.quad(out, i, v, r * 2, r * 2 + 1, r * 2 + 2, r * 2 + 3);
+    }
+    // (and straight down each corner of the cut face to the snow below, closing the frame)
+    for (const side of [-1, 1]) {
+      const s = lip + 0.04;
+      for (let j = 0; j < 2; j++) {
+        const l = f.lateral + side * (hw + 0.1 - LINE * j), base = (near ? this.drawn(lip + 1.2, l) : this.terrain.heightLocal(lip + 1.2, l)) - 0.1;
+        this.put(v, j * 3, s, l, y(lip - 0.03, l));
+        this.put(v, (2 + j) * 3, s, l, base);
+      }
+      i = this.quad(out, i, v, 0, 1, 2, 3);
     }
     return out;
   }

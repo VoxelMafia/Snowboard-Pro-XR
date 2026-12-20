@@ -61,7 +61,7 @@ describe('backcountry kickers', () => {
     const hs = all.map((x) => x.f.height);
     expect(Math.min(...hs)).toBeGreaterThanOrEqual(2.4);
     expect(Math.max(...hs)).toBeGreaterThan(3);
-    expect(Math.max(...hs)).toBeLessThanOrEqual(5.5);
+    expect(Math.max(...hs)).toBeLessThanOrEqual(11); // (built up to twice the designed wedge where the slope takes it)
   });
 
   it('are freeride builds: shaped from snow, no dye, no park piece, and the same on the picture thread', () => {
@@ -174,13 +174,14 @@ describe('backcountry kickers', () => {
       for (const t of [...fp.trees(k, b), ...fp.trees(k, b + 1)]) {
         if (t.s <= f.s || t.s >= f.s + f.length) continue;
         expect(Math.abs(t.l - f.lateral), tag(f)).toBeGreaterThan(f.width / 2 + 4);
-        if (Math.abs(t.l - f.lateral) < 20) beside++;
+        if (Math.abs(t.l - f.lateral) < f.width / 2 + 12) beside++; // (a wood just past the clearing, however wide the wedge)
       }
       if (beside >= 4) wooded++;
     }
     // (3 of the sample: the railyard shares the faces, tube lanes run through bowls, gullies and the shredverse,
     // and the line heads take a few wooded spots, keeping the trees back just the same, see below)
-    expect(wooded).toBeGreaterThanOrEqual(3);
+    // (2 since the kickers are built big, 2026-12-20: the biggest wedge in a wood clears a wider glade round it)
+    expect(wooded).toBeGreaterThanOrEqual(2);
   }, 120_000);
 
   it('every one lands: flown at 10, 15 and 20 m/s the rider comes down on snow that takes the hit', () => {

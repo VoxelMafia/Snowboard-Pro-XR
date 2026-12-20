@@ -71,6 +71,8 @@ const SPEEDS: readonly number[] = [10, 15, 20], INTO: readonly number[] = [10, 1
 const G = 9.81, DT = 0.02;
 /** The shortest landing a kicker keeps to itself, metres past the lip. */
 const MIN_LANDING = 26;
+/** How much taller than designed a crew tries to stack a wedge (first that still lands). */
+const BUILD_UP: readonly number[] = [2, 1.75, 1.5, 1.3, 1.15];
 
 /** Relief under the flight line, relative to the lip (scratch, refilled per spot). */
 const under = new Float64Array(FAR / STEP + 1);
@@ -99,6 +101,16 @@ function flight(v: number, rise: number, H: number, sp: number, cp: number): num
     }
   }
   return Infinity;
+}
+
+/** Builds each kicker of `laid` up to its bigger size (Feature.big) where `free` says its ground is open. */
+export function growKickers(laid: Feature[], free: (f: Feature, self: Feature) => boolean): void {
+  for (const f of laid) {
+    const bigs = f.big;
+    if (!bigs) continue;
+    f.big = undefined;
+    for (const big of bigs) if (free(big, f)) { Object.assign(f, big, { big: undefined, id: f.id }); break; }
+  }
 }
 
 interface Spot { lip: number; l: number; score: number; q: number }
@@ -150,13 +162,14 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
       count: 0, side: 1, topStart: 0, topEnd: 0, gapA: 0, gapB: 0, huge: false, natural: true, runIn: 0,
     };
     /** Gives f a wedge H high whose ramp is `per` metres long per metre of height; true if its ground is free. */
-    const shape = (H: number, per: number, landing: number): boolean => {
+    const form = (g: Feature, H: number, per: number, landing: number): boolean => {
       const track = 8 + 1.5 * H, ramp = per * H;
-      f.height = H; f.width = 8 + 1.8 * H; f.runIn = track; f.inRun = track + ramp; f.landing = landing; lengthen(f);
-      f.s = lip - track - ramp; f.length = track + ramp + 1 + landing;
+      g.height = H; g.width = 8 + 1.8 * H; g.runIn = track; g.inRun = track + ramp; g.landing = landing; lengthen(g);
+      g.s = lip - track - ramp; g.length = track + ramp + 1 + landing;
       // Its ground runs from the top of the run-in to past where the fastest rider comes down, all inside the section.
-      return f.s >= s0 + TOP_CLEAR && f.s + f.length <= s0 + L - END_CLEAR && free(f);
+      return g.s >= s0 + TOP_CLEAR && g.s + g.length <= s0 + L - END_CLEAR;
     };
+    const shape = (H: number, per: number, landing: number): boolean => form(f, H, per, landing) && free(f);
     // Room next: even the smallest kicker has to fit between what is there.
     const grade = Math.tan(fp.pitchAt(lip)) + (R(lip - 16, l) - R(lip, l)) / 16;
     if (!shape(MIN_H, rampFor(grade, LIP_UP[0]!), MIN_LANDING)) continue;
@@ -182,6 +195,19 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
         reach = cameDown;
       }
       built = lands && shape(H, per, Math.max(MIN_LANDING, reach * 1.15 + 8));
+      // How big the crew could stack it where the slope takes it: up to twice as high, the lip's
+      // angle kept (a longer ramp), the lip where it is, the landing stretched downhill to where the
+      // fastest rider comes down. Built only once everything else on the face is laid (growKickers),
+      // so a bigger wedge never takes another hit's ground.
+      if (built) for (const up of BUILD_UP) {
+        if (f.big && f.big.length >= 3) break;
+        const H2 = Math.min(cap * 2, H * up);
+        if (H2 <= H + 0.2) continue;
+        let ok = true, far = 0;
+        for (let i = 0; i < SPEEDS.length && ok; i++) { ok = flight(SPEEDS[i]!, 2 / per - sp - above, H2, sp, cp) <= INTO[i]!; far = cameDown; }
+        const big: Feature = { ...f, big: undefined };
+        if (ok && form(big, H2, per, Math.max(f.landing, far * 1.15 + 8))) (f.big ??= []).push(big);
+      }
     }
     if (!built) continue;
     f.id = 2 ** 43 + (k * 64 + placed) * 65536 + (b + 32768);
@@ -505,10 +531,10 @@ export function monsterWedge(f: Feature, u: number, dl: number): number {
 
 /** Half the width of a kicker's wedge (a monster's landing is wider than its wedge). */
 export function wedgeHalf(f: Feature): number {
-  // (a crew shapes a take-off like a pro kicker: parallel side walls 4.5-6 m apart, wider for a bigger
+  // (a crew shapes a take-off like a pro kicker: parallel side walls 6-9 m apart, wider for a bigger
   // one and each a little its own; the feature's width stays its footprint for the layout and the landing)
   if (f.sculpt) return M_WEDGE;
-  return f.runIn === undefined ? f.width / 2 : Math.min(f.width / 2, 3, 1.6 + 0.2 * f.height + 0.3 * ((Math.imul(Math.round(f.s * 8) ^ Math.round(f.lateral * 8) * 0x9e3779b1, 0x85ebca6b) >>> 8) / 16777216));
+  return f.runIn === undefined ? f.width / 2 : Math.min(f.width / 2, 4.5, 2.4 + 0.3 * f.height + 0.4 * ((Math.imul(Math.round(f.s * 8) ^ Math.round(f.lateral * 8) * 0x9e3779b1, 0x85ebca6b) >>> 8) / 16777216));
 }
 /** How high a kicker's wedge stands over the ground under it at u metres along it. */
 export function wedgeRise(f: Feature, u: number): number {
