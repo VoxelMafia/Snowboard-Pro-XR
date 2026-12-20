@@ -123,6 +123,14 @@ export class PassRoads {
     return h;
   }
 
+  /** Work still to do before centerHeight(n, l) is cheap for l in l0..l1, in small steps (the snow it reads, made a few rows at a time). */
+  *prepareCenter(n: number, l0: number, l1: number): Generator<void> {
+    for (let l = Math.floor(l0) - 4; l <= Math.ceil(l1) + 6; l += 2) {
+      const steps = this.terrain.prepare?.(this.roadS(n, l), l);
+      if (steps) yield* steps;
+    }
+  }
+
   /** Absolute height of road n's centre line at lateral l (smooth along the road). */
   centerHeight(n: number, l: number): number {
     const i = Math.floor(l), t = l - i;

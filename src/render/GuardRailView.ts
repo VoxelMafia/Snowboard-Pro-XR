@@ -68,7 +68,7 @@ export class GuardRailView {
       slot.key = k;
       break; // one a look is plenty
     }
-    if (list.some((g) => !this.slots.some((s) => s.key === this.keyOf(g)))) this.atS = NaN; // more to build next frame
+    if (this.guard.pending || list.some((g) => !this.slots.some((s) => s.key === this.keyOf(g)))) this.atS = NaN; // more to build next frame
   }
 
   private slab(c: THREE.Vector3, w: number, h: number, l: number, dir: THREE.Vector3, hex: number): THREE.BufferGeometry {

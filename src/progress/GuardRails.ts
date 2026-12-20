@@ -37,6 +37,11 @@ export class GuardRails implements RailProvider {
   private readonly loc = new Float64Array(2);
   private readonly w = new Float64Array(2);
   private hintS = 0;
+  /** The snow under a stretch the view is waiting for, made a little each frame (see stretchesNear). */
+  private job: Generator<void> | null = null;
+  private jobKey = NaN;
+  /** A stretch asked for by stretchesNear is still waiting for its snow: ask again next frame. */
+  pending = false;
 
   constructor(private readonly seed: number, private readonly roads: PassRoads, private readonly spline: SlopeSpline) {}
 
@@ -49,8 +54,13 @@ export class GuardRails implements RailProvider {
     return this.roads.centerHeight(road, l) + PassRoads.raise - ROAD_TILT * (ROAD_HALF - GUARD_IN);
   }
 
-  /** Stretch `index` on road n, or null where there is none (cut away by pull-outs). */
-  stretch(n: number, index: number): GuardStretch | null {
+  /**
+   * Stretch `index` on road n, or null where there is none (cut away by pull-outs). With `wait`, a stretch
+   * whose snow is not made yet is not built now: its snow is made a little at a time (about a millisecond
+   * a call) and null comes back meanwhile, with `pending` set. (Made at once, it froze a ride for 60 ms
+   * and more as a road came into view.)
+   */
+  stretch(n: number, index: number, wait = false): GuardStretch | null {
     const key = n * 65536 + index;
     const hit = this.cache.get(key);
     if (hit !== undefined) return hit;
@@ -58,6 +68,12 @@ export class GuardRails implements RailProvider {
     if (this.roads.built(n) && this.rand(n * 4093 + index, 1) < 0.8) {
       const mid = (index + 0.5 + (this.rand(n * 4093 + index, 2) - 0.5) * 0.4) * GUARD_SPACING;
       const half = (GUARD_MIN + (GUARD_MAX - GUARD_MIN) * this.rand(n * 4093 + index, 3)) / 2;
+      if (wait) {
+        if (this.jobKey !== key) { this.jobKey = key; this.job = this.roads.prepareCenter(n, mid - half, mid + half); }
+        const until = performance.now() + 1;
+        while (this.job && performance.now() < until) if (this.job.next().done) this.job = null;
+        if (this.job) { this.pending = true; return null; }
+      }
       // Cut at pull-outs: keep the longest clear run.
       const lo = mid - half, hi = mid + half;
       let best0 = 0, best1 = -1, start = NaN;
@@ -99,11 +115,16 @@ export class GuardRails implements RailProvider {
   /** The stretches within `range` m of lateral l on the road nearest s (into `out`). */
   stretchesNear(s: number, l: number, range: number, out: GuardStretch[]): GuardStretch[] {
     out.length = 0;
+    this.pending = false;
     const n = this.roads.nearestRoad(s);
     if (!this.roads.built(n)) return out;
     const i0 = Math.floor((l - range - GUARD_MAX) / GUARD_SPACING), i1 = Math.floor((l + range + GUARD_MAX) / GUARD_SPACING);
-    for (let i = i0; i <= i1; i++) {
-      const g = this.stretch(n, i);
+    // (nearest first: the snow of the one beside the rider is made before that of one far along the road)
+    for (let d = 0; d <= Math.max(Math.floor(l / GUARD_SPACING) - i0, i1 - Math.floor(l / GUARD_SPACING)); d++) for (let side = 0; side < 2; side++) {
+      const i = Math.floor(l / GUARD_SPACING) + (side === 0 ? -d : d);
+      if ((side === 1 && d === 0) || i < i0 || i > i1) continue;
+      // (while one waits for its snow, the others not built yet wait their turn)
+      const g = this.pending ? (this.cache.get(n * 65536 + i) ?? null) : this.stretch(n, i, true);
       if (g && g.l1 > l - range && g.l0 < l + range) out.push(g);
     }
     return out;
