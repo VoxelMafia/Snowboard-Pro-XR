@@ -282,7 +282,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
         '#include <begin_vertex>\nvSmooth = step(1.5, aPiste);\nvPiste = aPiste - 2.0 * vSmooth;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
           (sink
             ? // The trench is real here: full depth around the rider, fading out before the patch ends.
-              'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSink(sinkXZ, ' + patch!.step.toFixed(3) + ') * mix(' + TRENCH_POWDER + ', 0.05, aPiste) * (1.0 - clamp(aRock * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
+              'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSink(sinkXZ, ' + patch!.step.toFixed(3) + ') * mix(' + TRENCH_POWDER + ', 0.05, vPiste) * (1.0 - clamp(aRock * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
             : '') +
           'vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldGeoN = normalize(mat3(modelMatrix) * objectNormal);',
       );
