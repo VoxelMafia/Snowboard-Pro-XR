@@ -2457,9 +2457,14 @@ export class FeaturePlacer implements RailProvider {
     return null;
   }
 
-  /** Is height y under the top of something `top` metres tall standing at (s, l)? */
+  /**
+   * Is height y beside something `top` metres tall standing at (s, l): under its top, and not deep
+   * below the snow it stands on (a rider in a tunnel passes under the rocks and trees on its roof)?
+   */
   private below(y: number, s: number, l: number, top: number): boolean {
-    return y === -Infinity || !this.terrain || y < this.terrain.heightLocal(s, l) + top;
+    if (y === -Infinity || !this.terrain) return true;
+    const h = this.terrain.heightLocal(s, l);
+    return y < h + top && y > h - 3;
   }
 
   /** The rock obstacleAt last found, as a body to ride over (world space; reused). */
