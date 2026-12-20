@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { valueNoise2 } from '../core/Rng';
 import { addSnowCap } from './SnowCap';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
-import { CAVE_WALL, LEG, type Cave, type CaveGround, type IceCaves } from '../terrain/IceCaves';
+import { CAVE_TOP, CAVE_WALL, LEG, type Cave, type CaveGround, type IceCaves } from '../terrain/IceCaves';
 
 /** Arc steps over a vault. */
 const ARC = 16;
@@ -143,7 +143,9 @@ export class IceCaveRenderer {
       const dl = r * p.c;
       const foot = lo + (hi - lo) * (Math.max(-1, Math.min(1, dl / half)) + 1) / 2;
       const vr = k === 0 ? rise : rise + wall;
+      // (the outside is a box: straight sides buried in the bank, a flat snow lid flush with its top)
       let y = foot + (p.up < 0 ? p.up : LEG + vr * p.sn);
+      if (k === 1 && p.up >= 0) y = (lo + hi) / 2 + CAVE_TOP;
       let d = dl;
       // Air through the tube scallops the inside into dimples (outward, so the ice never closes in).
       const dimple = k === 0 ? valueNoise2(seed, s * 0.9, j * 1.3) : 0;
@@ -159,9 +161,8 @@ export class IceCaveRenderer {
       }
       if (k === 1) {
         // Outside: snow on the crown, blue ice down the flanks.
-        // Outside: a mound of old snow over the ice, only its lowest flanks scoured to blue.
-        const snow = Math.min(1, Math.max(0, p.sn * 2.2 + (p.up < 0 ? -1 : 0)));
-        col.push(0.5 + 0.44 * snow, 0.75 + 0.21 * snow, 0.94 + 0.06 * snow);
+        // Outside: the snow lid, the same white as the bank it is flush with.
+        col.push(0.94, 0.96, 1);
         return;
       }
       // Inside: pale cyan at the mouths, deep blue in the middle, bright under a shaft.
@@ -185,10 +186,12 @@ export class IceCaveRenderer {
       ends[k] = idx.length;
     }
     // Mouth rims: the ice's thickness, closing inside to outside at both ends.
-    const rimCol: [number, number, number] = ice ? [0.8, 0.93, 1] : [0.38, 0.36, 0.34];
+    // (blue ice at the vault's edge, fading to the bank's snow at the face's outer edge)
+    const rimCol: [number, number, number] = ice ? [0.6, 0.84, 1] : [0.38, 0.36, 0.34];
+    const faceCol: [number, number, number] = ice ? [0.94, 0.96, 1] : rimCol;
     for (const i of [0, n - 1]) {
       const r0 = pos.length / 3;
-      for (let j = 0; j < P; j++) { vert(i, j, 0, rimCol); vert(i, j, 1, rimCol); }
+      for (let j = 0; j < P; j++) { vert(i, j, 0, rimCol); vert(i, j, 1, faceCol); }
       for (let j = 0; j + 1 < P; j++) {
         const a = r0 + j * 2, b = a + 1, c = a + 3, d = a + 2;
         if (i === 0) quad(a, b, c, d); else quad(a, d, c, b);

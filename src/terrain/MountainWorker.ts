@@ -3,6 +3,7 @@ import { makeRoads } from '../progress/RoadWorld';
 import { ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
 import { type Feature, FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import type { MountainConfig, MountainMessage, SectionMessage } from './MountainClient';
+import { IceCaves } from './IceCaves';
 import { SlopeSpline } from './SlopeSpline';
 import { TileBaker } from './TileBaker';
 
@@ -19,7 +20,8 @@ function start({ seed, cell, width, loose, grid }: MountainConfig): void {
   const spline = new SlopeSpline({ seed });
   const features = new FeaturePlacer(seed);
   const { roads, pads, reference } = makeRoads(seed, spline, features, heliPeaks(SPAWN_S, SPAWN_L), SPAWN_S);
-  const decorate = (c: TerrainChunk, g: ChunkGenerator): void => { features.decorate(c, g); pads.decorate(c, g); roads.decorate(c, g); };
+  const caves = new IceCaves(features, seed);
+  const decorate = (c: TerrainChunk, g: ChunkGenerator): void => { features.decorate(c, g); pads.decorate(c, g); roads.decorate(c, g); caves.decorate(c, g); };
   const depthAt = (s: number, l: number): number => features.snowDepth(s, l);
   // Features and rocks read the 1 m ground, whichever ring is being baked (as in the game).
   const ground = new ChunkGenerator(spline, { seed, decorate, depthAt });
