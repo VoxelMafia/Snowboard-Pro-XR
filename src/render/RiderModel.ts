@@ -232,6 +232,37 @@ function spring3(x: Float32Array, v: Float32Array, a: number, b: number, c: numb
  * Two-bone IK: from root `a` to target `t`, bones l1/l2, knee/elbow bending toward `hint`.
  * Writes the middle joint into `out`.
  */
+/**
+ * Inertialization (as in Unreal's and Unity's inertial blends): when a target jumps between two frames
+ * faster than a limb can move, the jump is kept as an offset that dies away, so the limb travels there
+ * instead of popping. Smooth motion passes untouched, with no lag. `st` holds prev raw (0-2), offset (3-5)
+ * and its velocity (6-8); st[9] is 1 once primed. Allocates nothing.
+ */
+function inertialize(v: THREE.Vector3, st: Float32Array, dt: number, vmax: number, settle: number): void {
+  if (st[9] === 0 || dt <= 0) {
+    if (dt <= 0) st.fill(0, 3, 9);
+    st[0] = v.x; st[1] = v.y; st[2] = v.z; st[9] = 1;
+    v.x += st[3]!; v.y += st[4]!; v.z += st[5]!;
+    return;
+  }
+  const dx = v.x - st[0]!, dy = v.y - st[1]!, dz = v.z - st[2]!;
+  const d = Math.hypot(dx, dy, dz), lim = vmax * dt;
+  if (d > lim) {
+    // Keep only a plausible step of the jump; the rest becomes offset.
+    const k = 1 - lim / d;
+    st[3] = st[3]! - dx * k; st[4] = st[4]! - dy * k; st[5] = st[5]! - dz * k;
+  }
+  st[0] = v.x; st[1] = v.y; st[2] = v.z;
+  // Critically damped decay of the offset: starts gently, lands without overshoot.
+  const w = settle, h = Math.min(dt, 1 / 30);
+  for (let a = 0; a < 3; a++) {
+    const o = st[3 + a]!, ov = st[6 + a]!;
+    const nv = ov + (-w * w * o - 2 * w * ov) * h;
+    st[6 + a] = nv; st[3 + a] = o + nv * h;
+  }
+  v.x += st[3]!; v.y += st[4]!; v.z += st[5]!;
+}
+
 export function solveTwoBone(a: THREE.Vector3, t: THREE.Vector3, l1: number, l2: number, hint: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
   const dx = t.x - a.x, dy = t.y - a.y, dz = t.z - a.z;
   const dist = Math.min(l1 + l2 - 1e-4, Math.max(Math.abs(l1 - l2) + 1e-4, Math.hypot(dx, dy, dz)));
@@ -290,7 +321,7 @@ const GRABS: Record<string, GrabStyle> = {
   'Tail grab': { arm: 1, spot: [0, 0.06, 0.8], tweak: [-1.1, 0.1, 0], hip: [-0.05, 0.66, 0.48], lean: 0.5, yaw: -0.5, roll: 0.2, free: [0.35, -0.25, 0.3] },
 };
 /** Seconds for the hand to travel to the board, and to let go of it. */
-const REACH = 0.3, LET_GO = 0.16;
+const REACH = 0.3, LET_GO = 0.24;
 /** The body pivots about this height (roughly the hips in a grab) when the board is tweaked. */
 const TWEAK_PIVOT = 0.55;
 
@@ -501,6 +532,16 @@ export class RiderModel {
   private readonly hipX = new Float32Array(3); private readonly hipV = new Float32Array(3);
   private readonly chX = new Float32Array(3); private readonly chV = new Float32Array(3);
   private landC = 0;
+  private twAir = 0;
+  private reachLen = 1;
+  private stLean = 0;
+  private stYaw = 0;
+  private stRoll = 0;
+  /** Inertial blend state per hand and per foot target (see inertialize). */
+  private readonly handIn = [new Float32Array(10), new Float32Array(10)];
+  private readonly kneeIn = [new Float32Array(10), new Float32Array(10)];
+  private readonly elbowIn = [new Float32Array(10), new Float32Array(10)];
+  private readonly footIn = [new Float32Array(10), new Float32Array(10)];
   /** Legs as suspension: the body's centre rides a soft spring behind the board's height, so a bump or a landing folds the knees and hips instead of lifting the whole rider. */
   private comY = 0;
   private comV = 0;
@@ -776,7 +817,8 @@ export class RiderModel {
 
   /** Pose the rider. dt in seconds; pose is the raw intent, smoothed here so the body has weight. */
   update(dt: number, pose: RiderPose): void {
-    this.boardUp = pose.boardOff ?? 0;
+    // Eased here as well, so the board travels up into the hands however the input steps.
+    this.boardUp = dt === 0 ? pose.boardOff ?? 0 : this.boardUp + Math.max(-dt * 2, Math.min(dt * 2, (pose.boardOff ?? 0) - this.boardUp));
     // Superman: the whole body lies out flat behind the board, hands on its nose, eased in and out.
     const fly = pose.superLook === 'Superman' ? smooth01(Math.min(pose.feetOut?.[0] ?? 0, pose.feetOut?.[1] ?? 0)) : 0;
     this.fly = fly;
@@ -815,10 +857,15 @@ export class RiderModel {
     sm.compression += (pose.compression - sm.compression) * k;
     sm.windup += (pose.windup - sm.windup) * k;
     // The knees come up first and the hand follows; on the way out the hand lets go before the body opens.
-    sm.grab += (pose.grab - sm.grab) * Math.min(1, dt * (pose.grab > sm.grab ? 14 : 8));
+    // A steady ramp shaped by smooth01 below: the body eases into the grab and out of it, it never
+    // starts at full speed the way an exponential chase does (that first frame was a pop).
+    sm.grab = dt === 0 ? pose.grab : sm.grab + Math.max(-dt / 0.26, Math.min(dt / 0.24, pose.grab - sm.grab));
     const snapNow = dt === 0;
+    // A far reach (a crail across the body, a nose grab) takes the hand a little longer than an indy at the toes.
+    const sp = (GRABS[this.grabKind] ?? GRABS.Mute!).spot;
+    this.reachLen = 0.85 + 0.6 * Math.hypot(sp[0], sp[2]);
     const swapping = !!pose.grabKind && pose.grabKind !== this.grabKind && this.grabKind !== '';
-    this.reachS = clamp01(this.reachS + (snapNow ? pose.grab * 2 - 1 : pose.grab > 0.5 && !swapping ? dt / REACH : -dt / LET_GO));
+    this.reachS = clamp01(this.reachS + (snapNow ? pose.grab * 2 - 1 : pose.grab > 0.5 && !swapping ? dt / (REACH * this.reachLen) : -dt / LET_GO));
     this.heldT = this.reachS === 1 ? this.heldT + dt : 0;
     this.airBlend += ((pose.air ? 1 : 0) - this.airBlend) * Math.min(1, dt * 6);
     this.speed += ((pose.speed ?? 0) - this.speed) * Math.min(1, dt * 3);
@@ -866,7 +913,7 @@ export class RiderModel {
 
     // Style layers, each eased so the body flows from one shape into the next instead of snapping.
     const sk = Math.min(1, dt * 6);
-    const air = this.airBlend, ground = 1 - air, g = sm.grab;
+    const air = this.airBlend, ground = 1 - air, g = smooth01(sm.grab);
     const fa = pose.flipAngle ?? 0;
     const fr = dt > 1e-4 && pose.air ? (fa - this.flipPrev) / dt : 0;
     this.flipPrev = fa;
@@ -906,13 +953,19 @@ export class RiderModel {
     const shifty = sm.windup * air * (1 - g * 0.5); // hips and board twisted against the shoulders
     const style = GRABS[this.grabKind] ?? GRABS.Mute!;
     const spot = style.spot;
+    // The chest shape of a grab eases from one grab's to the next instead of switching with the name.
+    const ck = dt === 0 ? 1 : Math.min(1, dt * 7);
+    this.stLean += (style.lean - this.stLean) * ck; this.stYaw += (style.yaw - this.stYaw) * ck; this.stRoll += (style.roll - this.stRoll) * ck;
     const heelGrab = spot[0] < -0.05 ? 1 : 0;
     // The tweak comes on once the hand has the board: reach, grab, then bone it out, and deeper the
     // longer it is held. A light spring lets it snap out and settle. Wind-up twists the board further.
     const sdt = Math.min(dt, 1 / 30), snap = dt === 0;
     const reach = smooth01(this.reachS);
-    const tw = smooth01((this.reachS - 0.6) / 0.4) * (pose.air ? air : 0) * (1 - crash) * (1 - this.fly) * (1 - smooth01(this.boardUp)) * (0.84 + 0.16 * smooth01(this.heldT / 0.8));
-    const whip = pose.air ? 9 : 22; // touching down, the board is back under the feet at once
+    // Touching down with a grab still on, the tweak goes out over a few frames as the board slaps flat,
+    // not in one: base meets snow, then the body follows.
+    this.twAir = pose.air ? air : Math.max(0, this.twAir - dt * 8);
+    const tw = smooth01((this.reachS - 0.6) / 0.4) * this.twAir * (1 - crash) * (1 - this.fly) * (1 - smooth01(this.boardUp)) * (0.84 + 0.16 * smooth01(this.heldT / 0.8));
+    const whip = pose.air ? 9 : 16; // touching down, the board is back under the feet at once
     const sway = 0.025 * Math.sin(this.time * 3.3) * tw;
     spring3(this.twX, this.twV, style.tweak[0] * tw + sway, style.tweak[1] * tw, (style.tweak[2] + sm.windup * 0.3) * tw - sway, whip, 0.62, sdt, snap);
     // Leaning picks the grab, and the lean rolls the board in the air. Holding the grab, the body
@@ -1110,8 +1163,10 @@ export class RiderModel {
         if (this.fly > 0.01) this.hint.lerp(this.v.set(1, 0.15, 0), kick).normalize(); // knees bend toward the board
         else this.hint.lerp(this.v.set(0.35, 1, 0), kick).normalize();
       }
+      inertialize(this.foot, this.footIn[i]!, dt, 3, 12);
       this.feet[i]!.copy(this.foot);
       solveTwoBone(this.hipJ, this.foot, THIGH, SHIN, this.hint, this.knee);
+      inertialize(this.knee, this.kneeIn[i]!, dt, 2.5, 12);
       this.knees[i]!.copy(this.knee);
       this.hipJs[i]!.copy(this.hipJ);
       const bend = limbBend(this.hipJ, this.knee, this.foot);
@@ -1139,14 +1194,14 @@ export class RiderModel {
     // Chest: upright and relaxed by default, folding forward with crouch, into the turn with edge,
     // twisted by wind-up and leading spins. Grabs fold it over the board (heel-side and tail grabs
     // reach back, so they lean less and twist the reaching shoulder toward the spot).
-    let lean = 0.08 + tip * 0.7 + crouch * 0.32 * (1 - g) + load * 0.35 + g * style.lean
+    let lean = 0.08 + tip * 0.7 + crouch * 0.32 * (1 - g) + load * 0.35 + g * this.stLean
       - layout * 0.45 + tuck * 0.3 - hold * 0.08 + drag * dragSide * 0.3 + breathe * 0.02;
-    let chestYaw = pelvisYaw + lag * 0.35 - steer * 0.14 - sm.windup * 0.75 * (1 - g * 0.6) + g * style.yaw + lead * 0.45 + unwind * 0.3 - shifty * 0.4;
+    let chestYaw = pelvisYaw + lag * 0.35 - steer * 0.14 - sm.windup * 0.75 * (1 - g * 0.6) + g * this.stYaw + lead * 0.45 + unwind * 0.3 - shifty * 0.4;
     if (walk) chestYaw += walkTwist(walk);
     // Boardslide: square to the rail when the toe side leads; twist to look back over the shoulder when blind.
     chestYaw += ((slide > 0 ? 0 : 0.9) - chestYaw) * Math.abs(slide) * railW;
     const roll = sm.edge * 0.3 * (1 - heelC * 0.65) + // heelside the shoulders stay level, toeside the back one drops toward the snow
-       rock * 0.25 + g * style.roll - press * 0.3
+       rock * 0.25 + g * this.stRoll - press * 0.3
       + cork * Math.sign(this.spinS) * 0.45 + this.railLeanS * railW * slide * 0.8;
     lean += angulate + spinF * 0.14 + tight * 0.12;
     if (crash > 0.001) lean += ((toeFall ? 1.2 : -0.7) - lean) * crash;
@@ -1356,21 +1411,30 @@ export class RiderModel {
       }
       const tracked = track?.hands[i];
       if (tracked) this.hand.copy(tracked);
-      if (reach > 0 && style.arm === i) { // in VR too: once the grab counts, the glove is on the board
-        this.hand.lerp(this.wrist, reach);
-        // Heel-side grabs reach down behind the legs: elbow goes back, not forward.
-        if (heelGrab) this.grabHint = reach;
-      } else if (!tracked && g > 0.01 && air > 0.01) {
+      // One continuous blend per arm, never a switch: the grabbing arm is a free arm for the part of the
+      // reach it has not made yet, so letting go hands it smoothly to the style pose instead of popping there.
+      const grabArm = style.arm === i;
+      if (!tracked && g > 0.01 && air > 0.01) {
         // The free arm is the style: thrown out and up, drifting a little while the grab is held.
         const f = style.free, life = 0.03 * Math.sin(wt * 2.7 + i);
         this.foot.copy(this.sh).addScaledVector(this.front, f[0]).addScaledVector(this.up, f[1] + life).addScaledVector(this.side, sgn * f[2]);
-        this.hand.lerp(this.foot, g * air * (1 - crash));
+        this.hand.lerp(this.foot, g * air * (1 - crash) * (grabArm ? 1 - reach : 1));
+      }
+      if (reach > 0 && grabArm) { // in VR too: once the grab counts, the glove is on the board
+        this.hand.lerp(this.wrist, reach);
+        // Heel-side grabs reach down behind the legs: elbow goes back, not forward.
+        if (heelGrab) this.grabHint = reach;
       }
       this.hint.copy(this.front).multiplyScalar(-0.6 - this.grabHint * 0.6).addScaledVector(this.up, -0.5 + this.grabHint * 0.4).addScaledVector(this.side, sgn * 0.4).normalize();
       this.grabHint = 0;
       solveTwoBone(this.sh, this.hand, UPPER_ARM, FOREARM, this.hint, this.elbow);
+      inertialize(this.elbow, this.elbowIn[i]!, dt, 2, 11);
       this.hand.sub(this.sh);
       this.hand.setLength(Math.min(this.hand.length(), UPPER_ARM + FOREARM - 1e-3)).add(this.sh);
+      // After the reach clamp, so a shoulder that moves fast cannot drag the glove into a pop either.
+      if (tracked) this.handIn[i]![9] = 0; // a real hand is never smoothed: it re-primes from where it is
+      // Once the glove holds the board it must stay on the rim: any left-over offset clears fast.
+      else inertialize(this.hand, this.handIn[i]!, dt, 3.4 + 1.6 * opened, 9 + (style.arm === i ? 30 * smooth01(this.heldT / 0.15) : 0));
       const bend = limbBend(this.sh, this.elbow, this.hand);
       this.elbows[i]!.copy(this.elbow);
       this.hands[i]!.copy(this.hand);
