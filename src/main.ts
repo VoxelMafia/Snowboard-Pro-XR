@@ -314,6 +314,7 @@ scene.add(railView.group);
 // Backcountry kickers: blue paint on every lip, and a snow wedge where the coarse far ring would lose one.
 const kickerView = new KickerRenderer(features, terrain, quality.nearCell, terrainView.covered,
   (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength, quality.name === 'desktop' ? 800 : 400, quality.name === 'desktop' ? 24 : 12);
+kickerView.useSnow(terrainView.material);
 scene.add(kickerView.group);
 // Sections (kickers, monster, wild layer) are laid out on the mountain thread before they come into view.
 mountains[0]?.design(features, (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength + 300, quality.name === 'desktop' ? 800 : 400);
