@@ -116,19 +116,6 @@ function chairGeometry(): THREE.BufferGeometry {
   return merge(parts);
 }
 
-/** Two riders sitting in a chair (grip at y = 0), boards hanging; white parts take the jacket colour. */
-function seatedGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  for (const x of [-0.6, 0.55]) {
-    parts.push(box(0.42, 0.55, 0.3, x, -2.9, 0.12, 0xffffff, 0, 0.12)); // jacket
-    parts.push(box(0.38, 0.16, 0.5, x, -3.15, 0.45, 0x2a2d36)); // thighs
-    parts.push(box(0.34, 0.5, 0.14, x, -3.45, 0.68, 0x2a2d36)); // shins
-    parts.push(box(0.26, 0.28, 0.26, x, -2.45, 0.12, 0x22252c)); // helmet
-    parts.push(box(0.3, 0.03, 1.5, x + 0.05, -3.75, 0.78, 0x1b1b1f, 0, 0.5)); // board hanging off one foot
-  }
-  return merge(parts);
-}
-
 export class ChairLift {
   readonly way: Ropeway;
   readonly group: THREE.Group;
@@ -140,7 +127,7 @@ export class ChairLift {
       mouthZ: MOUTH_Z, wheelZ: WHEEL_Z, foot: [-9, 9, -10, 6],
       top: topTerminal(), bottom: bottomTerminal(), mirror: false,
       base: [22, 20, 0, -2],
-      tower: liftTowerGeometry(), carrier: chairGeometry(), occupants: seatedGeometry(),
+      tower: liftTowerGeometry(), carrier: chairGeometry(),
       colors: [0xffb000, 0x19c3ff, 0xff3b6b, 0x2fe07a, 0x8a4dff, 0xff6a1a],
       trackTop: [16, 0.5], trackBottom: [-8, -6],
       copings: [[-(HALF + 0.85), GRIP + 2.03, -8, 5], [HALF + 0.85, GRIP + 2.03, -8, 5]],
