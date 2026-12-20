@@ -259,6 +259,13 @@ export class FirstPersonRig {
     this.board.position.sub(this.flipP);
   }
 
+  /** Turn the eye with the trick in progress (desktop): q is a world rotation, see TrickView. */
+  turnView(view: { local(parentWorld: THREE.Quaternion, out: THREE.Quaternion): THREE.Quaternion }): void {
+    this.head.getWorldQuaternion(this.headWQ);
+    view.local(this.headWQ, this.camera.quaternion);
+  }
+
+  private readonly headWQ = new THREE.Quaternion();
   private readonly flipQ = new THREE.Quaternion();
   private readonly flipP = new THREE.Vector3();
   private readonly flipAxis = new THREE.Vector3(1, 0, 0);

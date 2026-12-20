@@ -25,10 +25,12 @@ export interface Choices {
   music: number;
   /** Points, trick names and the leaderboard on screen while riding. */
   scores: boolean;
+  /** First-person view turning with spins and flips (full), spins only, or not at all. */
+  trickCam: 'full' | 'spins' | 'off';
 }
-export const DEFAULTS: Readonly<Choices> = { view: 'first', sound: 1, mouse: 1, fov: 100, autoJump: true, rumble: 1, graphics: 'auto', dream: false, radio: false, station: STATIONS[0]!.id, music: 0.6, scores: true };
+export const DEFAULTS: Readonly<Choices> = { view: 'first', sound: 1, mouse: 1, fov: 100, autoJump: true, rumble: 1, graphics: 'auto', dream: false, radio: false, station: STATIONS[0]!.id, music: 0.6, scores: true, trickCam: 'full' };
 export const LIMITS = { sound: [0, 1], mouse: [0.4, 2.4], fov: [80, 115], rumble: [0, 1], music: [0, 1] } as const;
-const WORDS: { readonly [K in 'view' | 'graphics']: readonly Choices[K][] } = { view: ['first', 'third'], graphics: ['auto', 'desktop', 'quest'] };
+const WORDS: { readonly [K in 'view' | 'graphics' | 'trickCam']: readonly Choices[K][] } = { view: ['first', 'third'], graphics: ['auto', 'desktop', 'quest'], trickCam: ['full', 'spins', 'off'] };
 
 export class Settings {
   readonly now: Choices = { ...DEFAULTS };
@@ -49,7 +51,7 @@ export class Settings {
 }
 
 function valid(what: keyof Choices, v: unknown): boolean {
-  if (what === 'view' || what === 'graphics') return (WORDS[what] as readonly unknown[]).includes(v);
+  if (what === 'view' || what === 'graphics' || what === 'trickCam') return (WORDS[what] as readonly unknown[]).includes(v);
   if (what === 'autoJump' || what === 'dream' || what === 'radio' || what === 'scores') return typeof v === 'boolean';
   if (what === 'station') return isStation(v);
   return typeof v === 'number' && v >= LIMITS[what][0] && v <= LIMITS[what][1];

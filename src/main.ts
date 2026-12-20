@@ -48,6 +48,7 @@ import { SnowSpray } from './render/SnowSpray';
 import { GrindFx } from './render/GrindFx';
 import { AirAttitude } from './render/AirAttitude';
 import { FirstPersonRig } from './render/FirstPersonRig';
+import { TrickView, parseTrickCam } from './render/TrickView';
 import { ChaseCamera } from './render/ChaseCamera';
 import { createRiderTrack, poseFromInput, RiderModel, type RiderPose } from './render/RiderModel';
 import { easeLean } from './render/RidingLean';
@@ -298,6 +299,9 @@ scene.add(kickerView.group);
 // Sections (kickers, monster, wild layer) are laid out on the mountain thread before they come into view.
 mountains[0]?.design(features, (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength + 300, quality.name === 'desktop' ? 800 : 400);
 const rig = new FirstPersonRig(camera);
+// The first-person view turns with spins and flips (menu: View in spins and flips; ?trickcam=full|spins|off wins).
+const trickView = new TrickView();
+const trickPivot = new THREE.Vector3();
 rig.lookPitch = Number(params.get('pitch') ?? rig.lookPitch);
 rig.lookYaw = Number(params.get('yaw') ?? rig.lookYaw);
 scene.add(rig.root);
@@ -978,6 +982,10 @@ function renderFrame(alpha: number): void {
     if (Math.abs(boardOpen) > 1e-4) rig.board.quaternion.multiply(boardOpenQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, boardOpen));
   }
   if (!s.crashed) rig.applyFlip(attitude.flip, 0.9, attitude.axis);
+  trickView.mode = parseTrickCam(params.get('trickcam')) ?? settings.now.trickCam;
+  // In VR the body itself turns the view through spins (input.turn): only flips are added there.
+  trickView.update(dt, flying && !s.crashed, s.spinAngle, s.crashed ? 0 : attitude.flip, attitude.axis, xr.active);
+  if (!xr.active && view === 'first') rig.turnView(trickView);
   updateRoom(dt, now);
   competition.update(room, dt);
   if (scoreHud) {
@@ -1066,6 +1074,13 @@ function renderFrame(alpha: number): void {
   }
   if (third && !xr.active && foot.active) foot.follow(camera, renderPos, dt, groundAt);
   if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings());
+  // VR flips: the whole player space turns over about the rider's hips, as the drawn body does.
+  if (xr.active && view === 'first' && trickView.turning) {
+    const d = xr.rig.dolly;
+    trickPivot.copy(renderPos); trickPivot.y += 0.9;
+    d.position.sub(trickPivot).applyQuaternion(trickView.q).add(trickPivot);
+    d.quaternion.premultiply(trickView.q);
+  }
   xr.holding = s.holding && !s.crashed && !runOver;
   hudData.edgeDeg = (s.edgeAngle * 180) / Math.PI;
   hudData.speedKmh = physics.pace * 3.6;

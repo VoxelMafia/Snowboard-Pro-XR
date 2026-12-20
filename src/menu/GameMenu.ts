@@ -225,7 +225,7 @@ export class GameMenu {
       i.onchange = () => settings.set(what, i.checked);
       return el('label', {}, text, i);
     };
-    const pick = <K extends 'view' | 'graphics'>(text: string, what: K, options: readonly (readonly [Choices[K], string])[]): HTMLElement => {
+    const pick = <K extends 'view' | 'graphics' | 'trickCam'>(text: string, what: K, options: readonly (readonly [Choices[K], string])[]): HTMLElement => {
       const i = el('select', {}, ...options.map(([value, label]) => el('option', { value, textContent: label })));
       i.value = now[what];
       i.onchange = () => settings.set(what, i.value as Choices[K]);
@@ -233,6 +233,7 @@ export class GameMenu {
     };
     return [
       pick('Camera', 'view', [['first', 'Own eyes'], ['third', 'Behind the rider']]),
+      pick('View in spins and flips', 'trickCam', [['full', 'Turns with spins and flips'], ['spins', 'Spins only, horizon level in flips'], ['off', 'Stays on the line (most comfortable in VR)']]),
       range('Field of view', 'fov'), range('Mouse speed', 'mouse'), range('Sound', 'sound'), range('Pad rumble', 'rumble'),
       el('label', {}, 'Synthwave radio', this.radioOn), el('label', {}, 'Station', this.station), range('Music', 'music'),
       el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', className: 'inline', textContent: 'Nightride FM' }), '. Needs internet. While riding: N or D-pad right changes the station, B or D-pad up turns it on and off.'),
