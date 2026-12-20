@@ -4,6 +4,7 @@ import { SUN_DIR } from '../render/Sun';
 import type { ChunkGenerator } from './ChunkGenerator';
 import type { FeaturePlacer } from './FeaturePlacer';
 import { cliffCrags } from './CliffCrags';
+import { TunnelMesher } from './TunnelMesher';
 
 /** The shape of one ring's tiles. Plain numbers, so it can be sent to the mountain thread. */
 export interface TileGrid {
@@ -20,6 +21,8 @@ export interface TileGrid {
   rockCap: number;
   /** Spare vertices after the grid's, for the rock blocks of cliffs (CliffCrags). 0: none. */
   cragCap?: number;
+  /** Spare vertices after the crags' for the tunnels' Surface Nets patch (TunnelMesher). 0: none. */
+  tunnelCap?: number;
 }
 
 /** Where things lie in a baked tile: one Float32Array, so it crosses threads (and comes back) as one buffer. */
@@ -27,20 +30,25 @@ export interface TileLayout {
   position: number; normal: number; uv: number; piste: number; rock: number; relief: number; color: number;
   treeMats: number; treeCols: number; treeSL: number; treeBirch: number;
   rockMats: number; rockCols: number; rockKind: number;
+  tunnelIdx: number;
   size: number;
 }
 
 /** Head of a baked tile. Everything in it is placed relative to the anchor, a whole-metre world point. */
-export const TILE = { index: 0, li: 1, x: 2, y: 3, z: 4, trees: 5, rocks: 6, sphere: 7, crags: 11, head: 12 } as const;
+export const TILE = { index: 0, li: 1, x: 2, y: 3, z: 4, trees: 5, rocks: 6, sphere: 7, crags: 11, tunnelTris: 12, tunnelBox: 13, tunnelVerts: 17, head: 18 } as const;
+
+/** Triangle indices a tile's tunnel patch may write (its new faces and the grid quads it re-lays). */
+export function tunnelIdxCap(g: TileGrid): number { return (g.tunnelCap ?? 0) * 9; }
 
 export function tileLayout(g: TileGrid): TileLayout {
-  const nv = g.ns * g.nl + (g.cragCap ?? 0);
+  const nv = g.ns * g.nl + (g.cragCap ?? 0) + (g.tunnelCap ?? 0);
   let at = TILE.head;
   const take = (n: number): number => { const o = at; at += n; return o; };
   return {
     position: take(nv * 3), normal: take(nv * 3), uv: take(nv * 2), piste: take(nv), rock: take(nv), relief: take(nv * 2), color: take(nv * 3),
     treeMats: take(g.treeCap * 16), treeCols: take(g.treeCap * 3), treeSL: take(g.treeCap * 2), treeBirch: take(g.treeCap),
     rockMats: take(g.rockCap * 16), rockCols: take(g.rockCap * 3), rockKind: take(g.rockCap),
+    tunnelIdx: take(tunnelIdxCap(g)),
     size: at,
   };
 }
@@ -51,6 +59,7 @@ class TileViews {
   readonly rock: Float32Array; readonly relief: Float32Array; readonly color: Float32Array;
   readonly treeMats: Float32Array; readonly treeCols: Float32Array; readonly treeSL: Float32Array; readonly treeBirch: Float32Array;
   readonly rockMats: Float32Array; readonly rockCols: Float32Array; readonly rockKind: Float32Array;
+  readonly tunnelIdx: Float32Array;
   treeN = 0;
   rockN = 0;
   constructor(readonly data: Float32Array, a: TileLayout) {
@@ -60,7 +69,8 @@ class TileViews {
     this.treeMats = data.subarray(a.treeMats, a.treeCols); this.treeCols = data.subarray(a.treeCols, a.treeSL);
     this.treeSL = data.subarray(a.treeSL, a.treeBirch); this.treeBirch = data.subarray(a.treeBirch, a.rockMats);
     this.rockMats = data.subarray(a.rockMats, a.rockCols); this.rockCols = data.subarray(a.rockCols, a.rockKind);
-    this.rockKind = data.subarray(a.rockKind, a.size);
+    this.rockKind = data.subarray(a.rockKind, a.tunnelIdx);
+    this.tunnelIdx = data.subarray(a.tunnelIdx, a.size);
   }
 }
 
@@ -80,6 +90,7 @@ export class TileBaker {
   private readonly v = new THREE.Vector3();
   private readonly sc = new THREE.Vector3();
   private readonly o = new THREE.Vector3();
+  private mesher: TunnelMesher | null = null;
 
   constructor(private readonly gen: ChunkGenerator, private readonly features: FeaturePlacer | null, private readonly grid: TileGrid) {
     this.layout = tileLayout(grid);
@@ -222,7 +233,19 @@ export class TileBaker {
       }, slot)
       : 0;
     data[TILE.crags] = cragN;
+    // Tunnels: the Surface Nets patch, welded to this grid's own vertices.
+    const tunnelCap = grid.tunnelCap ?? 0;
+    const patch = this.features && tunnelCap > 0
+      ? (this.mesher ??= new TunnelMesher(this.features.tunnels, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out))).mesh({
+        cell: grid.cell, s0, l0, ns, nl, ox: o.x, oy: o.y, oz: o.z, yBias: grid.yBias, base: ns * nl + cragCap, cap: tunnelCap,
+      }, slot, slot.tunnelIdx)
+      : null;
+    data[TILE.tunnelTris] = patch ? patch.tris : 0;
+    data[TILE.tunnelVerts] = patch ? patch.verts : 0;
+    data[TILE.tunnelBox] = patch ? patch.qi0 : -1; data[TILE.tunnelBox + 1] = patch ? patch.qi1 : -1;
+    data[TILE.tunnelBox + 2] = patch ? patch.qj0 : -1; data[TILE.tunnelBox + 3] = patch ? patch.qj1 : -1;
     tileSphere(pos.subarray(0, (ns * nl + cragN) * 3), data, TILE.sphere);
+    if (patch) growSphere(pos, ns * nl + cragCap, patch.verts, data, TILE.sphere);
     this.placeRocks(slot, index, l0);
     this.placeTrees(slot, index, l0);
     data[TILE.index] = index; data[TILE.li] = li;
@@ -365,6 +388,14 @@ function tileNormals(pos: Float32Array, nrm: Float32Array, ns: number, nl: numbe
     const n = Math.sqrt(nrm[k]! ** 2 + nrm[k + 1]! ** 2 + nrm[k + 2]! ** 2) || 1;
     nrm[k]! /= n; nrm[k + 1]! /= n; nrm[k + 2]! /= n;
   }
+}
+
+/** Widen the tile's culling ball (kept centred) to take in `n` more vertices from `from`. */
+function growSphere(pos: Float32Array, from: number, n: number, out: Float32Array, at: number): void {
+  const cx = out[at]!, cy = out[at + 1]!, cz = out[at + 2]!;
+  let r2 = out[at + 3]! ** 2;
+  for (let v = from; v < from + n; v++) r2 = Math.max(r2, (pos[v * 3]! - cx) ** 2 + (pos[v * 3 + 1]! - cy) ** 2 + (pos[v * 3 + 2]! - cz) ** 2);
+  out[at + 3] = Math.sqrt(r2) + 0.01;
 }
 
 /** Centre and radius of a ball round the tile, for culling. */

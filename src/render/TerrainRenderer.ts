@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import { BAND, ROCKS_PER_ROW, type FeaturePlacer } from '../terrain/FeaturePlacer';
 import type { TileSource } from '../terrain/MountainClient';
-import { TILE, TileBaker, tileLayout, type TileGrid, type TileLayout } from '../terrain/TileBaker';
+import { TILE, TileBaker, tileLayout, tunnelIdxCap, type TileGrid, type TileLayout } from '../terrain/TileBaker';
 import { createSnowMaterial } from './SnowMaterial';
 import { addSnowCap } from './SnowCap';
 import { birchGeometry, boulderGeometry, isModelDetail, seracBlockGeometry, spruceGeometry, stumpGeometry } from './Models';
@@ -41,6 +41,8 @@ export interface TerrainRendererOptions {
 
 interface Slot {
   mesh: THREE.Mesh;
+  /** Own index buffer, made the first time a tunnel patch lands in this slot (else the shared one). */
+  ownIndex: THREE.BufferAttribute | null;
   index: number;
   /** Lateral tile column (covers l in [li * tileWidth, (li + 1) * tileWidth]). */
   li: number;
@@ -156,6 +158,9 @@ export class TerrainRenderer {
   private readonly rockCap: number;
   /** Indices of a tile's snow grid; its cliff blocks follow them. */
   private readonly gridIndices: number;
+  private readonly sharedIndex: THREE.BufferAttribute;
+  private readonly cragCap: number;
+  private readonly tunnelCap: number;
   private readonly rows: number;
   /** Tile length along the fall line, metres. */
   private readonly tileLength: number;
@@ -198,7 +203,9 @@ export class TerrainRenderer {
 
     // Spare vertices behind the grid hold the rock blocks of this tile's cliffs (CliffCrags):
     // drawn by the same call as the snow, only as many as the tile has (draw range).
-    const cragCap = this.farLodOnly ? 0 : this.cell < 1.9 ? 1512 : 960;
+    const cragCap = (this.cragCap = this.farLodOnly ? 0 : this.cell < 1.9 ? 1512 : 960);
+    // And after those, the tunnels' Surface Nets patch (TunnelMesher), welded to the grid.
+    const tunnelCap = (this.tunnelCap = this.farLodOnly ? 0 : this.cell < 1.9 ? 1600 : 1100);
     this.gridIndices = (this.ns - 1) * (this.nl - 1) * 6;
     const idx = new Uint32Array(this.gridIndices + cragCap);
     for (let c = 0; c < cragCap; c++) idx[this.gridIndices + c] = this.ns * this.nl + c;
@@ -210,11 +217,11 @@ export class TerrainRenderer {
         idx[k++] = b; idx[k++] = e; idx[k++] = d;
       }
     }
-    const index = new THREE.BufferAttribute(idx, 1);
+    const index = (this.sharedIndex = new THREE.BufferAttribute(idx, 1));
     const mat = createSnowMaterial(opts.seed, opts.hole);
     this.material = mat;
     const count = (Math.ceil((this.ahead + this.behind + 1) / this.rows) + 1) * this.cols;
-    const nv = this.ns * this.nl + cragCap;
+    const nv = this.ns * this.nl + cragCap + tunnelCap;
     // Trees and rocks are obstacles: the buffers hold every one a full ring can carry, so none
     // is ever dropped from the draw (only the packed, live instances cost anything). A tile
     // spans `rows` terrain rows and up to two bands (three if it is wider than a band).
@@ -222,7 +229,7 @@ export class TerrainRenderer {
     const ROCK_CAP = (this.rockCap = this.farLodOnly ? 0 : ROCKS_PER_ROW * this.rows * (Math.ceil(this.tileWidth / BAND) + 1));
     this.grid = {
       seed: opts.seed, cell: this.cell, ns: this.ns, nl: this.nl, tileLength: this.tileLength, tileWidth: this.tileWidth,
-      yBias: this.yBias, treeCap: this.treeCap, treeStride: this.treeStride, rockCap: ROCK_CAP, cragCap,
+      yBias: this.yBias, treeCap: this.treeCap, treeStride: this.treeStride, rockCap: ROCK_CAP, cragCap, tunnelCap,
     };
     const at = (this.layout = tileLayout(this.grid));
     this.attrsAt = [at.position, at.normal, at.uv, at.piste, at.rock, at.relief, at.color];
@@ -243,7 +250,7 @@ export class TerrainRenderer {
       mesh.visible = false;
       this.group.add(mesh);
       this.slots.push({
-        mesh, index: -1, li: 0, attrs: ['position', 'normal', 'uv', 'aPiste', 'aRock', 'aRelief', 'color'].map((name) => g.getAttribute(name) as THREE.BufferAttribute),
+        mesh, ownIndex: null, index: -1, li: 0, attrs: ['position', 'normal', 'uv', 'aPiste', 'aRock', 'aRelief', 'color'].map((name) => g.getAttribute(name) as THREE.BufferAttribute),
         treeMats: new Float32Array(this.treeCap * 16), treeCols: new Float32Array(this.treeCap * 3), treeSL: new Float32Array(this.treeCap * 2), treeBirch: new Float32Array(this.treeCap), treeN: 0,
         rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockKind: new Float32Array(ROCK_CAP), rockN: 0,
       });
@@ -476,14 +483,18 @@ export class TerrainRenderer {
     const dx = d[TILE.x]! - this.origin.x, dy = d[TILE.y]! - this.origin.y, dz = d[TILE.z]! - this.origin.z;
     const g = slot.mesh.geometry;
     slot.mesh.position.set(dx, dy, dz);
+    // Only the vertices the tile uses are copied and sent (most tiles have no tunnel in their spares).
+    const tv = d[TILE.tunnelVerts]!, used = this.ns * this.nl + (tv > 0 ? this.cragCap + tv : d[TILE.crags]!);
     for (let i = 0; i < slot.attrs.length; i++) {
-      const a = slot.attrs[i]!;
-      copyFloats(a.array as Float32Array, d, this.attrsAt[i]!, a.array.length);
+      const a = slot.attrs[i]!, n = used * a.itemSize;
+      copyFloats(a.array as Float32Array, d, this.attrsAt[i]!, n);
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, n);
       a.needsUpdate = true;
     }
     (g.boundingSphere ??= new THREE.Sphere()).center.set(d[TILE.sphere]!, d[TILE.sphere + 1]!, d[TILE.sphere + 2]!);
     g.boundingSphere.radius = d[TILE.sphere + 3]!;
-    g.setDrawRange(0, this.gridIndices + d[TILE.crags]!);
+    this.setIndex(slot, d);
     slot.index = index;
     slot.li = li;
     slot.treeN = d[TILE.trees]!;
@@ -500,6 +511,38 @@ export class TerrainRenderer {
     slot.mesh.visible = true;
     this.rebuilds++;
     return true;
+  }
+
+  /**
+   * The tile's triangles: the shared grid index, or (where a tunnel runs) the grid without the
+   * quads its patch re-lays, then the crags, then the patch (TunnelMesher).
+   */
+  private setIndex(slot: Slot, d: Float32Array): void {
+    const g = slot.mesh.geometry, cragN = d[TILE.crags]!, tris = d[TILE.tunnelTris]!;
+    if (tris <= 0) {
+      if (g.index !== this.sharedIndex) g.setIndex(this.sharedIndex);
+      g.setDrawRange(0, this.gridIndices + cragN);
+      return;
+    }
+    slot.ownIndex ??= new THREE.BufferAttribute(new Uint32Array(this.gridIndices + this.cragCap + tunnelIdxCap(this.grid)), 1);
+    const idx = slot.ownIndex.array as Uint32Array, nl = this.nl, ns = this.ns;
+    const qi0 = d[TILE.tunnelBox]!, qi1 = d[TILE.tunnelBox + 1]!, qj0 = d[TILE.tunnelBox + 2]!, qj1 = d[TILE.tunnelBox + 3]!;
+    let k = 0;
+    for (let i = 0; i < ns - 1; i++) {
+      const rowIn = i >= qi0 && i <= qi1;
+      for (let j = 0; j < nl - 1; j++) {
+        if (rowIn && j >= qj0 && j <= qj1) continue;
+        const a = i * nl + j, b = a + 1, dd = a + nl, e = dd + 1;
+        idx[k++] = a; idx[k++] = b; idx[k++] = dd;
+        idx[k++] = b; idx[k++] = e; idx[k++] = dd;
+      }
+    }
+    for (let c = 0; c < cragN; c++) idx[k++] = ns * nl + c;
+    const at = this.layout.tunnelIdx;
+    for (let q = 0; q < tris * 3; q++) idx[k++] = d[at + q]!;
+    slot.ownIndex.needsUpdate = true;
+    if (g.index !== slot.ownIndex) g.setIndex(slot.ownIndex);
+    g.setDrawRange(0, k);
   }
 
   /**

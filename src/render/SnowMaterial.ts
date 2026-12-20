@@ -443,6 +443,8 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           vec3 ip = vSnowWorld;
           float bands = snowNoise(vec2(ip.y * 1.4 + snowNoise(ip.xz * 0.12) * 2.2, dot(ip.xz, vec2(0.6, 0.8)) * 0.07));
           vec3 iceCol = mix(vec3(0.20, 0.50, 0.66), vec3(0.58, 0.84, 0.94), bands);
+          // (deep in a tunnel the vertex colour is dimmed: the ice goes dusky blue there too)
+          iceCol *= clamp(vColor.b * 1.08, 0.0, 1.0);
           diffuseColor.rgb = mix(diffuseColor.rgb, iceCol, iceAmt);
           float ripple = snowNoise(ip.xz * 0.9 + vec2(ip.x * 0.13, 0.0)) * 0.5 + snowNoise(ip.xz * 2.7) * 0.5;
           vec3 waterCol = mix(vec3(0.03, 0.10, 0.13), vec3(0.08, 0.22, 0.27), ripple);
