@@ -3,19 +3,16 @@ import type { Feature, FeaturePlacer, Tree } from './FeaturePlacer';
 import { FREE_LINES } from './FreerideDesigner';
 
 /**
- * Ice caves and windows: the glacier's own tunnels on the riding lines, and arches of ice or rock
- * standing over jumps so the air goes through a hole.
+ * Ice caves: the glacier's own tunnels on the riding lines.
  *
  * Real glacier caves are meltwater channels: a stream carves a tube under the ice, and air moving
  * through it scallops the walls into dimples. Old, bubble-free ice swallows red light and lets
  * blue through, so the deeper the light travels the bluer the ice glows; where the roof is thin or
  * broken, daylight falls in as shafts, and the exit is a bright white mouth. Here a cave is a
  * vaulted shell laid over the snow of a line on open ground between its hits, so a rider simply
- * rides in at one mouth and out at the other on the same snow. A window is a free-standing arch
- * just past a kicker's lip, or over a crevasse slot, wide and high enough that a clean flight
- * passes through it.
+ * rides in at one mouth and out at the other on the same snow.
  *
- * Nothing here kills: the walls, pillars and roofs push a rider back and take some speed, the way
+ * Nothing here kills: the walls and roof push a rider back and take some speed, the way
  * a wall ride does. Nothing changes the ground either, so every other system rides as before.
  */
 
@@ -33,25 +30,10 @@ export interface Cave {
   shafts: readonly number[];
 }
 
-/** A window: an arch across the flight at s, its opening `half` either side of l, its top at `top` (world y). */
-export interface Arch {
-  id: number;
-  s: number;
-  l: number;
-  half: number;
-  /** World height of the top of the opening. */
-  top: number;
-  /** Blue glacier ice (else wind-carved rock). */
-  ice: boolean;
-}
-
 /** Straight wall at the foot of every vault before it curves over, m. */
 export const LEG = 1.6;
-/** Shell thickness of a cave, and of an arch's sides and top, m. */
+/** Shell thickness of a cave, m. */
 export const CAVE_WALL = 1.4;
-export const ARCH_WALL = 2.4;
-/** An arch's depth along the run, m. */
-export const ARCH_DEPTH = 2.6;
 const CAVE_LEN = 36, CAVE_HALF = 6.5, CAVE_H = 7.5;
 /** Clear ground kept round a cave's footprint from other hits, m. */
 const CLEAR = 4;
@@ -75,14 +57,8 @@ export function vault(dl: number, half: number, rise: number): number {
   return LEG + rise * Math.sqrt(1 - t * t);
 }
 
-/** How far an arch's vault rises over its legs, to put the top of its opening at world height `top`. */
-export function archRise(top: number, lo: number, hi: number): number {
-  return Math.max(1, top - (lo + hi) / 2 - LEG);
-}
-
 export class IceCaves {
   private readonly caveCache = new Map<number, Cave[]>();
-  private readonly archCache = new Map<number, Arch[]>();
   private readonly loc = new Float64Array(2);
   private hint = 0;
   /** Set when the last collide() pushed the rider (for a haptic tick or a sound). */
@@ -155,34 +131,9 @@ export class IceCaves {
     return true;
   }
 
-  /** Windows of section k in band b: over some backcountry kickers and over the narrow crevasse slots. */
-  arches(k: number, b: number): readonly Arch[] {
-    const key = this.key(k, b);
-    let list = this.archCache.get(key);
-    if (list) return list;
-    list = [];
-    const zone = this.fp.freeZone(k, b);
-    const ice = zone === 'glacier' || zone === 'bowl' || zone === 'ridge' || zone === 'couloirs';
-    const g = this.ground;
-    for (const f of this.fp.section(k, b)) {
-      const h = hash2(f.id % 2 ** 31, 0xa7c4) & 255;
-      if (f.kind === 'crevasse' && f.width <= 40 && h < 170) {
-        const lip = f.s + f.inRun, slot = f.slot ?? 3;
-        list.push({ id: f.id, s: lip + slot / 2, l: f.lateral, half: 8, top: g.heightLocal(lip, f.lateral) + 6, ice: true });
-      } else if (f.runIn !== undefined && f.sculpt === undefined && h < 96) {
-        // A shovelled booter: the window stands a few metres past the lip, the opening wide of its wedge.
-        const lip = f.s + f.inRun;
-        list.push({ id: f.id, s: lip + 3.5, l: f.lateral, half: Math.max(6, f.width / 2 + 2.5), top: g.heightLocal(lip, f.lateral) + 6.5, ice });
-      }
-    }
-    if (this.archCache.size > 48) this.archCache.delete(this.archCache.keys().next().value!);
-    this.archCache.set(key, list);
-    return list;
-  }
-
   /**
-   * Keeps the rider out of the ice: walls and pillars push it back across and take the speed it
-   * had into them, a roof or lintel turns a rising rider down. Call once per physics step.
+   * Keeps the rider out of the ice: walls push it back across and take the speed it
+   * had into them, the roof turns a rising rider down. Call once per physics step.
    */
   collide(body: CaveBody): void {
     this.bumped = false;
@@ -197,29 +148,21 @@ export class IceCaves {
       for (let i = 0; i < caves.length; i++) {
         const c = caves[i]!;
         if (s < c.s0 || s > c.s1) continue;
-        this.shell(body, s, l - c.l, c.l, c.half, c.height - LEG, CAVE_WALL, 0, cx, cz);
-      }
-      const arches = this.arches(k, bb);
-      for (let i = 0; i < arches.length; i++) {
-        const a = arches[i]!;
-        if (Math.abs(s - a.s) > ARCH_DEPTH / 2) continue;
-        this.shell(body, s, l - a.l, a.l, a.half, -1, ARCH_WALL, a.top, cx, cz);
+        this.shell(body, s, l - c.l, c.l, c.half, c.height - LEG, CAVE_WALL, cx, cz);
       }
     }
   }
 
   /**
    * One vault cross-section at the rider: inside `half` wide, rising `rise` over its legs from the
-   * snow at its two feet (or, given `top`, straight sides up to an opening top at that world height).
+   * snow at its two feet.
    */
-  private shell(body: CaveBody, s: number, dl: number, l: number, half: number, rise: number, wall: number, top: number, cx: number, cz: number): void {
+  private shell(body: CaveBody, s: number, dl: number, l: number, half: number, rise: number, wall: number, cx: number, cz: number): void {
     const p = body.position, v = body.velocity, ad = Math.abs(dl);
     if (ad > half + wall) return;
     const g = this.ground;
     const lo = g.heightLocal(s, l - half), hi = g.heightLocal(s, l + half);
     const foot = lo + (hi - lo) * (Math.min(1, Math.max(-1, dl / half)) + 1) / 2;
-    // (An arch is given the world height of its opening's top: its rise comes from the snow under it.)
-    if (rise < 0) rise = archRise(top, lo, hi);
     // Inside surface over the rider, and the outer skin above it.
     const roof = foot + vault(dl, half, rise);
     const outer = foot + LEG + (rise + wall) * Math.sqrt(1 - Math.min(1, ad / (half + wall)) ** 2);
