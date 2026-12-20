@@ -1686,8 +1686,10 @@ export class FeaturePlacer implements RailProvider {
       case 'couloir': {
         const a = Math.abs(dl) - f.width / 2;
         if (a <= 0) return 0;
-        const wall = smooth(a / 5) * smooth((f.width / 2 + 28 - Math.abs(dl)) / 10);
-        return f.height * wall * window1(u, f.length, 15);
+        // (a gorge's walls carry broad rims, `deck` metres out from the floor: the high road)
+        const wall = smooth(a / 5) * smooth((f.width / 2 + (f.deck > 0 ? f.deck : 28) - Math.abs(dl)) / (f.deck > 0 ? 16 : 10));
+        // (a gorge's tall walls rise and fall over a long way, never against the fall line)
+        return f.height * wall * window1(u, f.length, f.deck > 0 ? 70 : 15);
       }
     }
   }

@@ -23,6 +23,9 @@ import type { Feature, FeatureKind, FeaturePlacer, LineLook } from './FeaturePla
  * - shredverse: the dream booter zone of the big snowboard films: a line of big backcountry
  *            booters, a kicker line, a corridor of snow walls to wall-ride, hips and a spine
  *            transfer, all shaped from snow (no dye, no rails) in the deepest, whitest powder.
+ * - gorge:   a ravine cut down the fall line between granite walls: ride its floor (a snow
+ *            bridge over a slot, the creek's drifts) or its rims (wind lips to transfer across),
+ *            and pass under or grind the log and rope bridges slung from rim to rim.
  * - railyard: crazy rails: four long combo lanes of orange and purple steel tubes down the face,
  *            each a chain of S-curves, rainbows, down-flat-downs and kinks with short gaps to
  *            transfer across, one rail after another from the top of the section to the bottom.
@@ -32,12 +35,12 @@ import type { Feature, FeatureKind, FeaturePlacer, LineLook } from './FeaturePla
  * glades a tarn and the shredverse a pond skim: open water to plane across at speed, wherever
  * the ground there is gentle enough to hold it.
  */
-export type FreeZone = 'spines' | 'course' | 'cliffs' | 'pillows' | 'gully' | 'glades' | 'couloirs' | 'japan' | 'bowl' | 'ridge' | 'glacier' | 'shredverse' | 'railyard';
+export type FreeZone = 'spines' | 'course' | 'cliffs' | 'pillows' | 'gully' | 'glades' | 'couloirs' | 'japan' | 'bowl' | 'ridge' | 'glacier' | 'shredverse' | 'railyard' | 'gorge';
 
 /** The resort layout's faces keep the original rotation. */
 const RESORT_CYCLE: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'pillows', 'course', 'gully', 'glades'];
 /** Backcountry: the twelve worlds. */
-const WORLDS: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'glades', 'railyard'];
+const WORLDS: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'glades', 'railyard', 'gorge'];
 /** The first 1.3 km from the summit, above the stages: a fixed opening order (rotated per face). */
 const OPENING: readonly FreeZone[] = ['spines', 'course', 'cliffs', 'japan', 'couloirs', 'pillows', 'bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'glades', 'course'];
 
@@ -70,8 +73,8 @@ export function freeZoneOf(fp: FeaturePlacer, k: number, b: number): FreeZone | 
  * powder on the shelves. Most worlds fit more than one stage, so none waits long for its terrain.
  */
 const STAGE_WORLDS: Record<'steep' | 'mid' | 'mellow', readonly FreeZone[]> = {
-  steep: ['spines', 'couloirs', 'cliffs', 'course', 'ridge'],
-  mid: ['bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'course', 'pillows', 'railyard'],
+  steep: ['spines', 'couloirs', 'cliffs', 'course', 'ridge', 'gorge'],
+  mid: ['bowl', 'shredverse', 'ridge', 'glacier', 'gully', 'course', 'pillows', 'railyard', 'gorge'],
   mellow: ['pillows', 'japan', 'glades', 'bowl', 'gully', 'railyard'],
 };
 
@@ -82,13 +85,14 @@ const STAGE_WORLDS: Record<'steep' | 'mid' | 'mellow', readonly FreeZone[]> = {
  * another, and after two hard worlds comes a breather, after a breather a set piece: tension and
  * release, so the ride keeps its flow and keeps surprising.
  */
-const CHARACTER: Record<FreeZone, { kind: 'drop' | 'air' | 'rail' | 'hip' | 'powder'; hit: 1 | 2 | 3 }> = {
+const CHARACTER: Record<FreeZone, { kind: 'drop' | 'air' | 'rail' | 'hip' | 'powder' | 'canyon'; hit: 1 | 2 | 3 }> = {
   spines: { kind: 'drop', hit: 3 }, couloirs: { kind: 'drop', hit: 3 }, cliffs: { kind: 'drop', hit: 3 },
   glacier: { kind: 'drop', hit: 2 }, ridge: { kind: 'drop', hit: 2 },
   course: { kind: 'air', hit: 3 }, shredverse: { kind: 'air', hit: 3 },
   railyard: { kind: 'rail', hit: 2 },
   gully: { kind: 'hip', hit: 2 }, bowl: { kind: 'hip', hit: 1 },
   pillows: { kind: 'powder', hit: 2 }, japan: { kind: 'powder', hit: 1 }, glades: { kind: 'powder', hit: 1 },
+  gorge: { kind: 'canyon', hit: 3 },
 };
 
 /**
@@ -576,6 +580,27 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       // places to cruise under.
       for (const sd of [-1, 1]) tubeLane(sd < 0 ? 'tubeOrange' : 'tubePurple', 8 + rnd(81 + sd) * 6, bc + sd * 60,
         [sCurve(12, 1.5 * sd, 0.8), upFlatDown(2.4 + rnd(83 + sd) * 0.6), coaster(2.6), downFlatDown(1.2), rainbow(8, 0.8, 1.4)], S);
+      break;
+    }
+    case 'gorge': {
+      // A ravine down the middle of the face, two roads through it: the floor between granite
+      // walls, the rims along their tops. Bridges span it from rim to rim, low enough to grind,
+      // high enough to ride under; a slot in the floor is crossed on its snow bridges or jumped.
+      const H = Math.min(13, 9 * big), W = 20, rim = W / 2 + 8;
+      const g = mk('couloir', 18, bc);
+      g.height = H; g.width = W; g.length = 224; g.deck = 40;
+      // A log fallen across it, then the old rope bridge sagging over the slot further down.
+      strung('trunk', 64, bc - rim, 1, 6, () => 2 * rim, () => 0.3);
+      strung('cable', 150, bc - rim, 2, 4, () => rim, (j) => (j === 0 ? H - 1.4 : 0.3));
+      crevasse(112, bc, 2.2, 3, W);
+      // Wind lips on the rims, kicking across the ravine to the far rim.
+      lip(36, bc - rim - 4, 1.6 * big, 1);
+      lip(176, bc + rim + 4, 1.8 * big, -1);
+      // Outside the walls the face runs on: a drop and a pillow line either side.
+      for (const line of [0, 3]) {
+        cliff(50 + line * 10, lat(line), 3 * big, 16);
+        pillows(150 + line * 8, lat(line), 9, 1.6 * big, 18);
+      }
       break;
     }
     case 'ridge': {
