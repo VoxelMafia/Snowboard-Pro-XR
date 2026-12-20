@@ -1290,7 +1290,7 @@ function renderFrame(alpha: number): void {
   if (padPlay.takeView()) pressView();
   // D-pad: the radio dial (in the menu the D-pad moves between the buttons).
   const dial = padPlay.takeRadio();
-  if (dial !== 0 && !menu.open) { if (dial === 2) settings.set('radio', !settings.now.radio); else settings.set('station', stationAfter(settings.now.station, dial)); }
+  if (dial !== 0 && !menu.open) { if (dial === 2) settings.set('radio', !settings.now.radio); else if (dial === 3) headlamp.toggle(); else settings.set('station', stationAfter(settings.now.station, dial)); }
   const jump = padPlay.takeFriend(), hail = xr.takeHail();
   if (jump || hail) jumpAsked = true;
   if (jumpAsked) jumpToFriend();
@@ -1308,7 +1308,11 @@ function renderFrame(alpha: number): void {
   const pressUp = desktop.isDown('Enter') || padPlay.up;
   // Up from a fall: any pad or controller button pressed anew, not one still held from the ride (keys and clicks: see getUpKey).
   const xrButtons = xr.active ? xr.manager.status.buttons : 0;
-  if (padPlay.pressed || (xrButtons & ~xrButtonsWas) !== 0) flow.askUp();
+  const xrNew = xrButtons & ~xrButtonsWas;
+  if (padPlay.pressed || xrNew !== 0) flow.askUp();
+  // Headset: left stick click = headlamp on / off, right stick click = next radio station (strapping in and out is the reach gesture).
+  if (xrNew & (1 << 3)) headlamp.toggle();
+  if (xrNew & (1 << 11) && !menu.open) settings.set('station', stationAfter(settings.now.station, 1));
   xrButtonsWas = xrButtons;
   // R / Menu: a new run from the summit, at any time.
   if (runOver ? desktop.isDown('KeyR') || pressUp || padPlay.restart : flow.state !== 'hold' && !rescueHeld() && (desktop.isDown('KeyR') || padPlay.restart)) flow.restart();
