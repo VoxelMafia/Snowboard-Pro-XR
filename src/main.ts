@@ -1368,8 +1368,9 @@ function renderFrame(alpha: number): void {
   }
   if (powderPatch) {
     camera.getWorldPosition(eyePos);
-    // (the patch re-lays the plain grid near the rider: near a tunnel it would close its mouths)
-    powderPatch.hidden = features.tunnels.overTube(riderS, riderL, 14);
+    // (the patch re-lays the plain grid near the rider: near a tunnel it would close its mouths, and
+    // in one it lies on the roof over the rider, its track drawn up there: off in a tube too)
+    powderPatch.hidden = riderInTunnel || features.tunnels.overTube(riderS, riderL, 14);
     powderPatch.update(riderS, riderL, renderPos.x, renderPos.z, origin, eyePos);
   }
   trailToe.update(now / 1000);
