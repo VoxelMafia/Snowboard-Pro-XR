@@ -275,11 +275,11 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        (patch ? patchVertexGlsl(patch) : '') + '#include <common>\n' + (patch ? '' : 'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n') + 'varying float vPiste;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;' + (sink ? TRAIL_VERTEX_GLSL : ''),
+        (patch ? patchVertexGlsl(patch) : '') + '#include <common>\n' + (patch ? '' : 'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n') + 'varying float vPiste;\nvarying float vSmooth;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;' + (sink ? TRAIL_VERTEX_GLSL : ''),
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvPiste = aPiste;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
+        '#include <begin_vertex>\nvSmooth = step(1.5, aPiste);\nvPiste = aPiste - 2.0 * vSmooth;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
           (sink
             ? // The trench is real here: full depth around the rider, fading out before the patch ends.
               'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSink(sinkXZ, ' + patch!.step.toFixed(3) + ') * mix(' + TRENCH_POWDER + ', 0.05, aPiste) * (1.0 - clamp(aRock * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
@@ -299,7 +299,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
       .replace(
         '#include <bumpmap_pars_fragment>',
-        THREE.ShaderChunk.bumpmap_pars_fragment.replace(/bumpScale \* texture2D/g, 'bumpScale * vPiste * texture2D'),
+        'varying float vSmooth;\n' + THREE.ShaderChunk.bumpmap_pars_fragment.replace(/bumpScale \* texture2D/g, 'bumpScale * vPiste * (1.0 - vSmooth) * texture2D'),
       )
       .replace(
         '#include <color_fragment>',

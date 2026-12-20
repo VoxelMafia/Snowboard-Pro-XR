@@ -71,6 +71,8 @@ const SPEEDS: readonly number[] = [10, 15, 20], INTO: readonly number[] = [10, 1
 const G = 9.81, DT = 0.02;
 /** The shortest landing a kicker keeps to itself, metres past the lip. */
 const MIN_LANDING = 26;
+/** How much taller than designed a crew tries to stack a wedge (first that still lands). */
+const BUILD_UP: readonly number[] = [1.5, 1.35, 1.2, 1.1];
 
 /** Relief under the flight line, relative to the lip (scratch, refilled per spot). */
 const under = new Float64Array(FAR / STEP + 1);
@@ -182,6 +184,14 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
         reach = cameDown;
       }
       built = lands && shape(H, per, Math.max(MIN_LANDING, reach * 1.15 + 8));
+      // Built up taller where the landing takes it: the crew stacks the wedge higher on the same ramp
+      // (a steeper, more massive lip, still one smooth curve), if it still lands in the same landing.
+      if (built) for (const up of BUILD_UP) {
+        const H2 = Math.min(cap * 1.3, H * up), slope = (2 * H2) / (per * H) * LIP_KEEP;
+        let ok = true;
+        for (let i = 0; i < SPEEDS.length && ok; i++) ok = flight(SPEEDS[i]!, slope - sp - above, H2, sp, cp) <= INTO[i]! && cameDown * 1.15 + 8 <= f.landing;
+        if (ok) { f.height = H2; break; }
+      }
     }
     if (!built) continue;
     f.id = 2 ** 43 + (k * 64 + placed) * 65536 + (b + 32768);
@@ -505,10 +515,10 @@ export function monsterWedge(f: Feature, u: number, dl: number): number {
 
 /** Half the width of a kicker's wedge (a monster's landing is wider than its wedge). */
 export function wedgeHalf(f: Feature): number {
-  // (a crew shapes a take-off like a pro kicker: parallel side walls 4.5-6 m apart, wider for a bigger
+  // (a crew shapes a take-off like a pro kicker: parallel side walls 6-9 m apart, wider for a bigger
   // one and each a little its own; the feature's width stays its footprint for the layout and the landing)
   if (f.sculpt) return M_WEDGE;
-  return f.runIn === undefined ? f.width / 2 : Math.min(f.width / 2, 3, 1.6 + 0.2 * f.height + 0.3 * ((Math.imul(Math.round(f.s * 8) ^ Math.round(f.lateral * 8) * 0x9e3779b1, 0x85ebca6b) >>> 8) / 16777216));
+  return f.runIn === undefined ? f.width / 2 : Math.min(f.width / 2, 4.5, 2.4 + 0.3 * f.height + 0.4 * ((Math.imul(Math.round(f.s * 8) ^ Math.round(f.lateral * 8) * 0x9e3779b1, 0x85ebca6b) >>> 8) / 16777216));
 }
 /** How high a kicker's wedge stands over the ground under it at u metres along it. */
 export function wedgeRise(f: Feature, u: number): number {

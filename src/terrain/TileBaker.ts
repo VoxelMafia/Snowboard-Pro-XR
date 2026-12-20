@@ -116,8 +116,10 @@ export class TileBaker {
         slot.pos[k * 3 + 2] = this.w[1]! - o.z;
         slot.uv[k * 2] = l / 4;
         slot.uv[k * 2 + 1] = s / 4;
-        const p = this.features ? Math.max(this.features.groomed(s, l), 0.8 * this.features.kickerPacked(s, l)) : 0;
-        slot.piste[k] = p;
+        const g = this.features ? this.features.groomed(s, l) : 0, kp = this.features ? this.features.kickerPacked(s, l) : 0;
+        // (a kicker's packed snow reads as piste, but hand-smoothed: 2 + amount tells the shader no corduroy)
+        const p = Math.max(g, kp);
+        slot.piste[k] = kp > g ? 2 + kp : g;
         const off = 1 - p;
         slot.relief[k * 2] = 0;
         slot.relief[k * 2 + 1] = this.features ? this.features.ridge(s, l) * off : 0;
@@ -182,7 +184,7 @@ export class TileBaker {
       // rideable 30–40° powder slopes white instead of turning them into noisy blue rock.
       const rockStart = 0.58 + Math.max(0, -curv) * 0.04 * exp - Math.max(0, curv) * 0.05;
       // (Shaped park snow is packed: berms, pipe walls and lips stay white however steep.)
-      slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.16)) * (1 - slot.piste[k]!);
+      slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.16)) * (1 - (slot.piste[k]! % 2));
       // Cliff and rock-band faces are bare granite even where the mesh is too coarse to show them steep.
       if (this.features) {
         const cs = slot.uv[k * 2 + 1]! * 4, cl = slot.uv[k * 2]! * 4;
