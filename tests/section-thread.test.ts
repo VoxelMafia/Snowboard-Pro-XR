@@ -43,3 +43,13 @@ describe('sections laid out on the mountain thread', () => {
     }
   }, 120_000);
 });
+
+describe('props on the faces', () => {
+  it('no snow-capped stumps and no loose granite: only glacier ice lies about as a boulder', () => {
+    for (const seed of [1, 7, 42]) {
+      const fp = riding(seed);
+      for (let k = 2; k < 12; k++) for (let b = -3; b <= 3; b++) expect(fp.section(k, b).filter((f) => f.stump)).toEqual([]);
+      for (let c = 2; c < 30; c++) for (let b = -2; b <= 2; b++) for (const r of fp.rocks(c, b)) expect(r.ice === true && !r.stump).toBe(true);
+    }
+  }, 120_000);
+});

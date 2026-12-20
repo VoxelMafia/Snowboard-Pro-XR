@@ -373,13 +373,22 @@ describe('routes and deep powder', () => {
 });
 
 describe('rocks are solid', () => {
-  it('no loose boulders lie on the open slopes (only glacier ice and burnt stumps), and hitting what is there bails', () => {
-    const { fp, spline } = world(13);
+  it('no loose boulders lie on the open slopes (only glacier ice), and hitting what is there bails', () => {
+    // (the backcountry mountain, where a glacier's icefall is all that lies about since the stumps went)
+    const spline = new SlopeSpline({ seed: 13 });
+    const fp = new FeaturePlacer(13);
+    const terrain = new ChunkGenerator(spline, { seed: 13, decorate: fp.decorate, surfaceAt: (s, l) => fp.surfaceAt(s, l) });
+    terrain.getChunk(0);
     const all = [] as ReturnType<typeof fp.rocks>[number][];
+    for (let k = 2; k < 80 && all.length < 20; k++) for (let b = -4; b <= 4 && all.length < 20; b++) {
+      if (fp.freeZone(k, b) !== 'glacier') continue;
+      const c0 = Math.floor(k * fp.sectionLength / terrain.chunkLength), c1 = Math.floor((k + 1) * fp.sectionLength / terrain.chunkLength);
+      for (let c = c0; c <= c1 && all.length < 20; c++) all.push(...fp.rocks(c, b));
+    }
     for (let c = 10; c < 300 && all.length < 20; c++) for (const b of [-1, 0, 1]) all.push(...fp.rocks(c, b));
     expect(all.length).toBeGreaterThan(5);
-    // (what lies about is glacier ice, or a burnt stump: never a granite boulder)
-    for (const r of all) expect(r.ice === true || r.stump !== undefined, JSON.stringify(r)).toBe(true);
+    // (what lies about is glacier ice: never a granite boulder, and no burnt stumps since 2026-12-20)
+    for (const r of all) expect(r.ice === true && r.stump === undefined, JSON.stringify(r)).toBe(true);
     const r = all[0]!;
     const w = new Float64Array(2);
     spline.toWorldXZ(r.s, r.l, w);
