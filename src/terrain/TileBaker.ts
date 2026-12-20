@@ -5,6 +5,7 @@ import type { ChunkGenerator } from './ChunkGenerator';
 import type { FeaturePlacer } from './FeaturePlacer';
 import { cliffCrags } from './CliffCrags';
 import { TunnelMesher } from './TunnelMesher';
+import { KickerPatcher } from './KickerPatch';
 
 /** The shape of one ring's tiles. Plain numbers, so it can be sent to the mountain thread. */
 export interface TileGrid {
@@ -96,6 +97,7 @@ export class TileBaker {
   private readonly sc = new THREE.Vector3();
   private readonly o = new THREE.Vector3();
   private mesher: TunnelMesher | null = null;
+  private kickerPatcher: KickerPatcher | null = null;
 
   constructor(private readonly gen: ChunkGenerator, private readonly features: FeaturePlacer | null, private readonly grid: TileGrid) {
     this.layout = tileLayout(grid);
@@ -128,9 +130,7 @@ export class TileBaker {
         sp.toWorldXZ(s, l, this.w);
         const k = i * this.grid.nl + j;
         slot.pos[k * 3] = this.w[0]! - o.x;
-        // (without the kickers' wedges, a little under them: KickerRenderer draws each wedge, crisp, on this ground)
-        const wedge = this.features ? this.features.kickerWedge(s, l) : 0;
-        slot.pos[k * 3 + 1] = this.height(s, l) - (wedge > 0 ? wedge + 0.04 : 0) - o.y - this.grid.yBias;
+        slot.pos[k * 3 + 1] = this.height(s, l) - o.y - this.grid.yBias;
         slot.pos[k * 3 + 2] = this.w[1]! - o.z;
         slot.uv[k * 2] = l / 4;
         slot.uv[k * 2 + 1] = s / 4;
@@ -246,10 +246,11 @@ export class TileBaker {
     data[TILE.crags] = cragN;
     // Tunnels: the Surface Nets patch, welded to this grid's own vertices.
     const tunnelCap = grid.tunnelCap ?? 0;
+    const tt = { cell: grid.cell, s0, l0, ns, nl, ox: o.x, oy: o.y, oz: o.z, yBias: grid.yBias, base: ns * nl + cragCap, cap: tunnelCap };
     const patch = this.features && tunnelCap > 0
-      ? (this.mesher ??= new TunnelMesher(this.features.tunnels, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out))).mesh({
-        cell: grid.cell, s0, l0, ns, nl, ox: o.x, oy: o.y, oz: o.z, yBias: grid.yBias, base: ns * nl + cragCap, cap: tunnelCap,
-      }, slot, slot.tunnelIdx)
+      ? (this.mesher ??= new TunnelMesher(this.features.tunnels, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out))).mesh(tt, slot, slot.tunnelIdx)
+        // (else a kicker's wedge, laid finer in the same slots: the kicker is the snow itself, KickerPatch)
+        ?? (this.kickerPatcher ??= new KickerPatcher(this.features, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out))).mesh(tt, slot, slot.tunnelIdx)
       : null;
     data[TILE.tunnelTris] = patch ? patch.tris : 0;
     data[TILE.tunnelVerts] = patch ? patch.verts : 0;

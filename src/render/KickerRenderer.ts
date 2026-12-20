@@ -173,14 +173,13 @@ export class KickerRenderer {
         e.paintNear ??= this.buildPaint(f, true);
         if (!e.marked && this.mark) { e.marked = true; markKickerSite(this.mark, this.toWorld, f, hw); }
         pf = this.copy(e.paintNear, this.paintPos, pf);
-        e.body ??= this.buildBody(f);
-        bf = this.copyBody(e.body, bf);
       } else {
         e.paintFar ??= this.buildPaint(f, false);
         e.wedge ??= this.buildWedge(f);
         pf = this.copy(e.paintFar, this.paintPos, pf);
-        // (the terrain draws no wedge, near or far: the far one is always this one)
-        sf = this.copy(e.wedge, this.snowPos, sf);
+        // (only where the near ring draws none of it: there the kicker is the snow itself, KickerPatch)
+        const apart = !(cv.y > cv.x) || f.s + f.runIn! > cv.y || lip + 1 < cv.x || f.lateral - hw - 1 > cv.w || f.lateral + hw + 1 < cv.z;
+        if (apart) sf = this.copy(e.wedge, this.snowPos, sf);
       }
     }
     this.finish(this.paint, pf);
@@ -288,8 +287,7 @@ export class KickerRenderer {
 
   /** The snow as the terrain draws it: without the kickers' wedges, a little under them (TileBaker). */
   private ground(s: number, l: number): number {
-    const w = this.features.kickerWedge(s, l);
-    return this.terrain.heightLocal(s, l) - (w > 0 ? w + 0.04 : 0);
+    return this.terrain.heightLocal(s, l);
   }
 
   /** The surface the near ring draws at (s, l): its own triangles over the grid it samples. */
@@ -331,7 +329,11 @@ export class KickerRenderer {
    */
   private buildPaint(f: Feature, near: boolean): Float64Array {
     // (near, on the body's top: its edge is the wedge's edge)
-    const lip = f.s + f.inRun, hw = wedgeHalf(f) - (near ? 0.01 : 0.15), ramp = f.inRun - f.runIn!;
+    const lip = f.s + f.inRun, hw = wedgeHalf(f) - (near ? wallFall(f) - 0.02 : 0.15);
+    // (the side lines start where the ramp stands off the run-in, not on the flat in front of it)
+    let foot = f.s + f.runIn!;
+    while (foot < lip - 1 && this.features.kickerWedge(foot, f.lateral) < 0.12) foot += 0.25;
+    const ramp = lip - foot;
     const fall = wallFall(f), y = (s: number, l: number): number => this.terrain.heightLocal(s, f.lateral + Math.max(-hw + fall, Math.min(hw - fall, l - f.lateral))) + (near ? 0.05 : 0.08);
     const out = new Float64Array(PAINT_FLOATS), v = this.grid;
     const rows = [lip - BACK, lip - MID, lip - 0.03];

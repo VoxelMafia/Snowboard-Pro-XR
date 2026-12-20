@@ -102,26 +102,40 @@ const FRAG = /* glsl */ `
   varying vec3 vShade;
 
   float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  // Lattice cells wrap every 512 (unchanged within +-256): h21 of a far cell lost its float
+  // precision and drew regular stripes and checks across the range.
+  float hc(vec2 i) { return h21(mod(i + 256.0, 512.0) - 256.0); }
+  // Quintic fade (Perlin's improved noise): with the cubic one the slope kinks at every lattice
+  // edge, and the bump lighting drew those edges as straight creases across the snowfields.
   float vn(vec2 x) {
-    vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+    vec2 i = floor(x), f = fract(x); f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    return mix(mix(hc(i), hc(i + vec2(1, 0)), f.x), mix(hc(i + vec2(0, 1)), hc(i + vec2(1, 1)), f.x), f.y);
   }
-  float fbm(vec2 p) {
+  // Band-limiting (iquilezles.org/articles/bandlimiting): an octave finer than about two pixels is
+  // faded to its average. Kilometres off, the fine octaves aliased into a flickering pixel mosaic.
+  // fw: lattice cells one pixel covers at the first octave.
+  float band(float cellsPerPixel) { return 1.0 - smoothstep(0.3, 0.7, cellsPerPixel); }
+  float vnAA(vec2 x, float fw) { return mix(0.5, vn(x), band(fw)); }
+  float fbm(vec2 p, float fw) {
     float s = 0.0, a = 0.5, n = 0.0;
     mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
     for (int o = 0; o < OCTAVES; o++) {
-      s += vn(p) * a;
+      s += mix(0.5, vn(p), band(fw)) * a;
       n += a;
       p = rot * p * 2.07 + vec2(7.1, 3.7);
+      fw *= 2.07;
       a *= 0.5;
     }
     return s / n;
   }
-  float ridged(vec2 p) {
+  float ridged(vec2 p, float fw) {
     float s = 0.0, a = 0.5, w = 1.0, n = 0.0;
     mat2 rot = mat2(0.78, 0.62, -0.62, 0.78);
     for (int o = 0; o < OCTAVES; o++) {
-      float v = 1.0 - abs(vn(p) * 2.0 - 1.0);
+      // (the crest's crease is rounded over about two pixels: a razor kink drew stair-stepped lines in the bump light)
+      float c = vn(p) * 2.0 - 1.0, k = min(0.5, 3.0 * fw);
+      float v = mix(0.6, 1.0 - sqrt(c * c + k * k) + k, band(fw));
+      fw *= 2.13;
       v = v * v * w;
       w = clamp(v * 1.7, 0.0, 1.0);
       s += v * a;
@@ -132,6 +146,16 @@ const FRAG = /* glsl */ `
     return s / n;
   }
 
+  // The noises that run along a face: strata ledges, dihedrals, flutes and the ragged snow line.
+  void faceNoise(float across, float dip, float strata, float crag, float fp,
+                 out float strataFine, out float dihedral, out float flute, out float edge) {
+    strataFine = vnAA(vec2(dip * 0.075 + strata * 2.2, across * 0.016), 0.075 * fp);
+    dihedral = ridged(vec2(across * 0.016 + crag * 0.4, vP.y * 0.0045), 0.016 * fp);
+    // (wandering a little with the crags and broken up down the face: dead straight, they read as streaks)
+    flute = ridged(vec2(across * 0.024 + crag * 1.6, vP.y * 0.0075), 0.024 * fp);
+    edge = ridged(vec2(across * 0.06, vP.y * 0.05) + crag * 1.3, 0.06 * fp) - 0.5;
+  }
+
   void main() {
     vec3 Ng = normalize(vN);
     float d = length(vP);
@@ -140,21 +164,34 @@ const FRAG = /* glsl */ `
     float skyAO = vShade.y;
     float curv = vShade.z; // > 0 in concave couloirs/cirques, < 0 on convex aretes/ribs
 
-    // Singularity-free cliff coordinates (never normalizes near-zero horizontal normals on flat aprons).
-    float steep = clamp((0.88 - Ng.y) * 2.2, 0.0, 1.0);
-    float across = mix(dot(vP.xz, vec2(-0.77, 0.64)), vP.x * Ng.z - vP.z * Ng.x, steep);
     float dip = dot(vP.xz, vec2(0.64, 0.77)) * 0.28 + vP.y;
+    // Metres one pixel covers here: how fine a noise octave may still be drawn (band()).
+    float fp = length(fwidth(vP));
 
     // Geological relief: tilted gneiss/granite strata, sharp fracture dihedrals, and avalanche fluting.
-    float strata = fbm(vec2(dip * 0.016, dot(vP.xz, vec2(-0.77, 0.64)) * 0.0045));
-    float strataFine = vn(vec2(dip * 0.075 + strata * 2.2, across * 0.016));
-    float crag = ridged(vP.xz * 0.0052 + strata * 0.35);
-    float dihedral = ridged(vec2(across * 0.016 + crag * 0.4, vP.y * 0.0045));
-    float flute = ridged(vec2(across * 0.024, vP.y * 0.0032));
-    float sastrugi = fbm(vP.xz * 0.011);
+    float strata = fbm(vec2(dip * 0.016, dot(vP.xz, vec2(-0.77, 0.64)) * 0.0045), 0.021 * fp);
+    float crag = ridged(vP.xz * 0.0052 + strata * 0.35, 0.0052 * fp);
+    float sastrugi = fbm(vP.xz * 0.011, 0.011 * fp);
+    // Along the faces: arc length round the range at 3 km (the faces look in at the viewer). Made
+    // from the surface normal, it was kilometres of position times every kink of the normal and
+    // drew the triangles' edges as zigzag stripes across the snowfields. The arc's seam (due -x)
+    // hides in a narrow wedge where a second arc, seamed due +x, takes over.
+    float az = atan(vP.z, vP.x);
+    float seam = smoothstep(2.75, 3.05, abs(az));
+    float strataFine, dihedral, flute, edge;
+    if (seam <= 0.0) faceNoise(az * 3000.0, dip, strata, crag, fp, strataFine, dihedral, flute, edge);
+    else if (seam >= 1.0) faceNoise((az - sign(az) * 3.14159265) * 3000.0, dip, strata, crag, fp, strataFine, dihedral, flute, edge);
+    else {
+      float sf2, dh2, fl2, ed2;
+      faceNoise(az * 3000.0, dip, strata, crag, fp, strataFine, dihedral, flute, edge);
+      faceNoise((az - sign(az) * 3.14159265) * 3000.0, dip, strata, crag, fp, sf2, dh2, fl2, ed2);
+      strataFine = mix(strataFine, sf2, seam); dihedral = mix(dihedral, dh2, seam);
+      flute = mix(flute, fl2, seam); edge = mix(edge, ed2, seam);
+    }
 
     float rockRelief = crag * 0.9 + strata * 0.45 + strataFine * 0.22 + dihedral * 0.65 + flute * 0.45;
-    float snowRelief = sastrugi * 0.35 + flute * 0.22;
+    // (avalanche flutes score steep snow faces, not the gentle fields under them)
+    float snowRelief = sastrugi * 0.35 + flute * 0.22 * (1.0 - smoothstep(0.72, 0.9, Ng.y));
 
     // Snow physics:
     // - Gentle & moderate slopes (Ng.y > 0.78) ALWAYS hold deep winter snow (zero floating dark patches on mounds).
@@ -167,9 +204,10 @@ const FRAG = /* glsl */ `
     float hold = Ng.y + gentle + couloir * 0.36 + ledge + (crag - 0.5) * 0.12 * (1.0 - lowApron) + lowApron * 0.10;
     // Break the rock/snow line into ribs, ledges and gullies at the pixel level: a mesh-smooth
     // threshold reads as a soft smear of paint from far away instead of broken stone.
-    float edge = ridged(vec2(across * 0.06, vP.y * 0.05) + crag * 1.3) - 0.5;
     hold += edge * 0.16 * (1.0 - smoothstep(0.86, 0.95, Ng.y));
-    float snow = smoothstep(0.635, 0.665, hold);
+    // (the snow line's soft width grows to a pixel's worth of change: a hard step aliased into jaggies)
+    float aw = max(0.015, fwidth(hold));
+    float snow = smoothstep(0.65 - aw, 0.65 + aw, hold);
 
     // Bump normal from blended rock/snow relief (faded slightly at extreme distance to prevent aliasing).
     float relief = mix(rockRelief, snowRelief, snow * 0.84);

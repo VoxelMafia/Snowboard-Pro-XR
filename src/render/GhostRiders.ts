@@ -222,7 +222,7 @@ export class GhostRiders {
       const x = this.wpos[o] = this.xz[0]!, z = this.wpos[o + 2] = this.xz[1]!;
       let y = this.spline.y(s) + run.y[i]! + (run.y[i + 1]! - run.y[i]!) * f;
       // Still at (or riding over from) its waiting place: standing on the snow there, not at its line's height.
-      if (away > 0) { this.ground.sample(x, z, this.gs); y += (this.gs.height - y) * away; }
+      if (away > 0) { this.gs.probeY = y + 1; this.ground.sample(x, z, this.gs); y += (this.gs.height - y) * away; }
       this.wpos[o + 1] = y;
       const dx = x - ex, dz = z - ez, d = Math.hypot(dx, y - ey, dz);
       const ahead = lx === 0 && lz === 0 ? 1 : (dx * lx + dz * lz) / Math.max(1e-3, Math.hypot(dx, dz));
@@ -285,8 +285,11 @@ export class GhostRiders {
       let seen = 1;
       for (let p = 1; p <= SIGHT_POINTS && seen; p++) {
         const f = p / (SIGHT_POINTS + 1);
+        // Asked at the sight line's own height: inside a tunnel that is the tube (its floor), not the snow on top.
+        const ly = ey + (ty - ey) * f;
+        this.gs.probeY = ly;
         this.ground.sample(ex + (tx - ex) * f, ez + (tz - ez) * f, this.gs);
-        if (this.gs.height > ey + (ty - ey) * f + margin) seen = 0;
+        if (this.gs.height > ly + margin) seen = 0;
       }
       this.clear[k] = seen;
     }
@@ -341,6 +344,7 @@ export class GhostRiders {
     this.spline.toWorldXZ(s, l, xz);
     pos.set(xz[0]!, lineY, xz[1]!);
     if (away > 0) {
+      this.gs.probeY = lineY + 1; // the floor it rides, a tunnel's included
       this.ground.sample(pos.x, pos.z, this.gs);
       pos.y += (this.gs.height - lineY) * away;
     }
