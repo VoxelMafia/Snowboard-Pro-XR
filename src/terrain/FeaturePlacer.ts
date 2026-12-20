@@ -232,6 +232,8 @@ const ROLL_FROM = -7, ROLL_TO = 10;
 const SUMMIT_H = 150; // high enough to look down into the valley (the north-star view)
 /** How far a band's features can reach past its centre (lane spread + widest build). */
 const REACH = 165;
+/** Length of the stretch whose features featuresAt keeps at hand, m. */
+const WIN = 32;
 
 /**
  * The open-world course designer. The mountain is endless downhill and sideways: it repeats
@@ -286,6 +288,7 @@ export class FeaturePlacer implements RailProvider {
     this.kickCache.clear();
     this.kickKey = NaN;
     this.atS = NaN;
+    this.winSt[0] = this.winSt[1] = NaN;
   }
 
   /** True if a feature's footprint (run-in to landing, plus a margin) touches kept-out ground. */
@@ -1185,6 +1188,7 @@ export class FeaturePlacer implements RailProvider {
       const old = this.cache.keys().next().value!;
       this.cache.delete(old);
       this.kickCache.delete(old);
+      this.winSt[0] = this.winSt[1] = NaN; // (a remade section brings new feature objects)
     }
     this.cache.set(key, list);
     const kicks = list.filter((f) => f.runIn !== undefined);
@@ -1885,11 +1889,43 @@ export class FeaturePlacer implements RailProvider {
   private featuresAt(s: number, l: number): readonly Feature[] {
     const b0 = Math.ceil((l - REACH) / BAND), b1 = Math.floor((l + REACH) / BAND);
     if (s !== this.atS || b0 !== this.atB0 || b1 !== this.atB1) {
-      this.atNow = this.featuresIn(s - 1, s + 1, this.atList, l, l);
+      // Filtered from the features of the 32 m stretch round s, kept for the next samples there: the
+      // rider and the snow vehicles each ask at a new s every time, and walking the sections for every
+      // sample cost more than anything else in the ground lookups. Same features, same order: the
+      // stretch is cut to the sections the exact walk would visit, so it sees no further section.
+      const L = this.sectionLength, kA = Math.floor((s - 1) / L), kB = Math.floor((s + 1) / L);
+      const st = Math.floor(s / WIN);
+      let w = -1;
+      for (let i = 0; i < 2; i++) {
+        if (this.winSt[i] === st && this.winKA[i] === kA && this.winKB[i] === kB && this.winB0[i] === b0 && this.winB1[i] === b1) w = i;
+      }
+      if (w < 0) {
+        w = this.winNext;
+        this.winNext ^= 1;
+        const s0 = Math.max(st * WIN - 1, kA * L), s1 = Math.min(st * WIN + WIN + 1, (kB + 1) * L - 1e-6);
+        this.winNow[w] = this.featuresIn(s0, s1, this.winList[w]!, l, l);
+        this.winSt[w] = st; this.winKA[w] = kA; this.winKB[w] = kB; this.winB0[w] = b0; this.winB1[w] = b1;
+      }
+      const all = this.winNow[w]!, out = this.atList;
+      let n = 0;
+      for (let i = 0; i < all.length; i++) {
+        const f = all[i]!;
+        if (f.s < s + 1 && f.s + f.length > s - 1) out[n++] = f;
+      }
+      if (out.length !== n) out.length = n;
+      this.atNow = n === 0 ? NONE : out;
       this.atS = s; this.atB0 = b0; this.atB1 = b1;
     }
     return this.atNow;
   }
+  private readonly winList: Feature[][] = [[], []];
+  private readonly winNow: (readonly Feature[])[] = [NONE, NONE];
+  private readonly winSt = [NaN, NaN];
+  private readonly winKA = [0, 0];
+  private readonly winKB = [0, 0];
+  private readonly winB0 = [0, 0];
+  private readonly winB1 = [0, 0];
+  private winNext = 0;
   private readonly atList: Feature[] = [];
   private atNow: readonly Feature[] = [];
   private atS = NaN;
@@ -1917,6 +1953,7 @@ export class FeaturePlacer implements RailProvider {
       this.kickCache.clear();
       this.kickKey = NaN;
       this.atS = NaN;
+      this.winSt[0] = this.winSt[1] = NaN;
     }
     this.spline = gen.spline;
     if (this.terrain && gen.cell > this.terrain.cell) return;
