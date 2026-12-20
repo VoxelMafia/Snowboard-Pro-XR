@@ -180,8 +180,7 @@ describe('backcountry kickers', () => {
     }
     // (3 of the sample: the railyard shares the faces, tube lanes run through bowls, gullies and the shredverse,
     // and the line heads take a few wooded spots, keeping the trees back just the same, see below)
-    // (2 since the kickers are built big, 2026-12-20: the biggest wedge in a wood clears a wider glade round it)
-    expect(wooded).toBeGreaterThanOrEqual(2);
+    expect(wooded).toBeGreaterThanOrEqual(3);
   }, 120_000);
 
   it('every one lands: flown at 10, 15 and 20 m/s the rider comes down on snow that takes the hit', () => {

@@ -1072,7 +1072,9 @@ export class FeaturePlacer implements RailProvider {
       designKickers(this, k, b, (f) => kickerFree(f, null), (f) => laid.push(f));
       // Then each kicker built as big as its slope takes, where the bigger wedge, flight and landing
       // touch nothing laid before it; the rails below and the wild layer are laid around the big one.
-      growKickers(laid, kickerFree);
+      // (nothing taken away for it: the rails it would have below keep all their pieces, and a kicker
+      // by a glade stays its size, the trees close beside it)
+      growKickers(laid, (g, self) => kickerFree(g, self) && this.railRoom(k, b, self, g) && !laid.some((t) => t.kind === 'glade' && Math.abs(t.lateral - g.lateral) < t.width / 2 + g.width / 2 + 20 && t.s < g.s + g.length && g.s < t.s + t.length));
       this.railsBelowKickers(k, b, laid);
       // The wild layer last (a Natural Selection face): hits, jibs and a tree trail on whatever
       // ground is still open. Nothing laid before it moves.
@@ -1211,6 +1213,17 @@ export class FeaturePlacer implements RailProvider {
       }
       lines++;
     }
+  }
+
+  /** True if kicker f, built to `big`, still leaves room below for every piece of the rail line railsBelowKickers gives it. */
+  private railRoom(k: number, b: number, f: Feature, big: Feature): boolean {
+    const end = k * this.sectionLength + this.sectionLength - 6;
+    const h = hash2(this.bandSeed(b) ^ 0x2a11, f.id % 1048576);
+    const r = (i: number): number => (hash2(h, i) >>> 8) / 16777216;
+    if (r(0) > 0.75) return true;
+    const fence = r(1) < 0.4, len = fence ? 9 : 10 + r(3) * 2, count = fence ? 3 : 2 + Math.floor(r(2) * 3);
+    const room = (g: Feature): number => Math.min(count, Math.floor((end - (g.s + g.length + 3)) / len));
+    return room(big) >= room(f);
   }
 
   private railsBelowKickers(k: number, b: number, laid: Feature[]): void {
