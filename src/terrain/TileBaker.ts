@@ -38,7 +38,12 @@ export interface TileLayout {
 export const TILE = { index: 0, li: 1, x: 2, y: 3, z: 4, trees: 5, rocks: 6, sphere: 7, crags: 11, tunnelTris: 12, tunnelBox: 13, tunnelVerts: 17, head: 18 } as const;
 
 /** Triangle indices a tile's tunnel patch may write (its new faces and the grid quads it re-lays). */
-export function tunnelIdxCap(g: TileGrid): number { return (g.tunnelCap ?? 0) * 9; }
+/**
+ * Room for a tunnel patch's triangle indices: it can re-lay every quad of the tile (two tunnels at
+ * either side of it make one box across the whole tile), plus the walls on its own spare vertices.
+ * (A patch that does not fit is dropped, and the tunnel then stands open at that tile's edge.)
+ */
+export function tunnelIdxCap(g: TileGrid): number { return g.tunnelCap ? 6 * (g.ns - 1) * (g.nl - 1) + 6 * g.tunnelCap : 0; }
 
 export function tileLayout(g: TileGrid): TileLayout {
   const nv = g.ns * g.nl + (g.cragCap ?? 0) + (g.tunnelCap ?? 0);

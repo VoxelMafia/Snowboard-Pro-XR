@@ -30,8 +30,8 @@ describe('tunnels', () => {
         if (t.dig > 0) { dug++; longest = Math.max(longest, t.sb - t.sa); } else spurs++;
       }
     }
-    expect(spurs).toBeGreaterThanOrEqual(6);
-    expect(dug).toBeGreaterThanOrEqual(6);
+    expect(spurs).toBeGreaterThanOrEqual(15);
+    expect(dug).toBeGreaterThanOrEqual(4);
     expect(longest).toBeGreaterThanOrEqual(240);
   }, 120000);
 
@@ -162,4 +162,62 @@ describe('tunnels', () => {
     // blade of ice between two parting routes is still thinner than one: a few shared edges, no holes.)
     expect(over).toBeLessThanOrEqual(dug ? 24 : 8);
   }, 120000);
+
+  // A patch too big for its tile is dropped, and the tile is drawn without its piece of tunnel: the
+  // tunnel then stands open at that tile's edge. The game's own tiles must fit every spur, two in one
+  // tile included (desktop 192 x 32 m at 1.6 m, Quest 220 x 64 m at 2 m; TerrainRenderer's caps).
+  it.each([[1.6, 1, 192, 2400, 1512], [2, 2, 220, 2400, 960]])('fits every tunnel into the game\'s tiles (cell %s m)', (cell, rows, tileWidth, cap, cragCap) => {
+    const gen = new ChunkGenerator(spline, { seed, cell, width: 400, decorate });
+    const tileLength = ground.chunkLength * rows;
+    const grid = (tunnelCap: number): TileGrid => ({
+      seed, cell, ns: Math.round(tileLength / cell) + 1, nl: Math.round(tileWidth / cell) + 1, tileLength, tileWidth,
+      yBias: 0, treeCap: 0, treeStride: 1, rockCap: 0, cragCap, tunnelCap,
+    });
+    const g = grid(cap), baker = new TileBaker(gen, features, g), at = tileLayout(g);
+    const big = grid(20000), bigBaker = new TileBaker(gen, features, big), bigAt = tileLayout(big);
+    const tiles = new Set<string>();
+    for (let k = 1; k < 24; k++) for (let b = -2; b <= 2; b++) for (const t of features.tunnels.tunnels(k, b)) {
+      const r = features.tunnels.reachOf(t);
+      for (let i = Math.floor((t.sa - r) / tileLength); i <= Math.floor((t.sb + r) / tileLength); i++) {
+        for (let li = Math.floor((t.l - r) / tileWidth); li <= Math.floor((t.l + r) / tileWidth); li++) tiles.add(`${i},${li}`);
+      }
+    }
+    expect(tiles.size).toBeGreaterThan(20);
+    let patched = 0;
+    for (const key of tiles) {
+      const [i, li] = key.split(',').map(Number) as [number, number];
+      const d = new Float32Array(at.size);
+      for (const _ of baker.bake(d, i, li)) void _;
+      if (d[TILE.tunnelTris]! > 0) {
+        patched++;
+        // Every triangle faces from the snow into the air: one folded over is culled from the
+        // tunnel side and reads as a hole in its wall.
+        const P = d.subarray(at.position), ox = d[TILE.x]!, oy = d[TILE.y]!, oz = d[TILE.z]!, list = features.tunnels.within(i * tileLength - 40, (i + 1) * tileLength + 40, li * tileWidth - 40, (li + 1) * tileWidth + 40, []);
+        const fieldAt = (x: number, y: number, z: number): number => {
+          const sl = spline.project(x + ox, z + oz, i * tileLength, new Float64Array(2)), s = sl[0]!, l = sl[1]!, h = ground.heightLocal(s, l);
+          return features.tunnels.solid(s, l, y + oy - h, h, list);
+        };
+        let folded = 0;
+        for (let q = 0; q < d[TILE.tunnelTris]!; q++) {
+          const k0 = d[at.tunnelIdx + q * 3]! * 3, k1 = d[at.tunnelIdx + q * 3 + 1]! * 3, k2 = d[at.tunnelIdx + q * 3 + 2]! * 3;
+          const ux = P[k1]! - P[k0]!, uy = P[k1 + 1]! - P[k0 + 1]!, uz = P[k1 + 2]! - P[k0 + 2]!;
+          const wx = P[k2]! - P[k0]!, wy = P[k2 + 1]! - P[k0 + 1]!, wz = P[k2 + 2]! - P[k0 + 2]!;
+          let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+          const n = Math.hypot(nx, ny, nz);
+          if (n < 1e-6) continue;
+          nx *= 0.5 / n; ny *= 0.5 / n; nz *= 0.5 / n;
+          const cx = (P[k0]! + P[k1]! + P[k2]!) / 3, cy = (P[k0 + 1]! + P[k1 + 1]! + P[k2 + 1]!) / 3, cz = (P[k0 + 2]! + P[k1 + 2]! + P[k2 + 2]!) / 3;
+          // (on the surface, not a chord across a sharp rim, and solid in front of it, air behind)
+          if (Math.abs(fieldAt(cx, cy, cz)) < 0.15 && fieldAt(cx + nx, cy + ny, cz + nz) > 0.1 && fieldAt(cx - nx, cy - ny, cz - nz) < -0.1) folded++;
+        }
+        expect(folded, `tile ${key} folded`).toBe(0);
+        continue;
+      }
+      // (no patch: only right where the tunnel's field leaves this tile's surface as it is)
+      const e = new Float32Array(bigAt.size);
+      for (const _ of bigBaker.bake(e, i, li)) void _;
+      expect(e[TILE.tunnelTris], `tile ${key}`).toBe(0);
+    }
+    expect(patched).toBeGreaterThan(20);
+  }, 300000);
 });

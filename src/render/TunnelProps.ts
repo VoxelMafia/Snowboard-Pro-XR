@@ -9,16 +9,15 @@ import { merge, paint } from './Models';
 const SLOTS_DESKTOP = 4, SLOTS_QUEST = 3;
 /** Route colours inside: the lower route ice-cyan, the lifted one violet (so a rider knows which way they took). */
 const ROUTE_GLOW = [0x47e6ff, 0xb46bff] as const;
-const BEACON = 0x5ff4ff, STEEL = 0x8d98a4, POLE = 0x2b3038;
+const STEEL = 0x8d98a4;
 /** Glow is drawn brighter than white so the bloom haloes it (unlit: it is the light). */
 const GLOW_GAIN = 2.6;
 
 interface Slot { group: THREE.Group; steel: THREE.Mesh; glow: THREE.Mesh; id: number }
 
 /**
- * What makes a tunnel readable from up the slope and inside it:
- * - at every mouth two tall beacon poles with glowing ice-blue lamps, and a line of small lanterns
- *   in the snow leading in from 50 m above (a runway: seen from far up the face, day or night);
+ * What makes a tunnel readable inside (its mouths read by their shape and their blue ice alone:
+ * no lamps out on the snow):
  * - inside, glowing studs set into both walls every 12 m, cyan down one route and violet down the
  *   other, brighter round the ice hall, so the split reads at once and the walls catch the light;
  * - the grind rails of TunnelRails: a steel round bar on short posts, glowing caps at both ends.
@@ -84,17 +83,18 @@ export class TunnelProps {
 
   private build(t: Tunnel, slot: Slot): boolean {
     const tn = this.tunnels, tr = this.terrain;
-    // The snow under the outside props must be there (asking makes it on its way).
+    // Every chunk the props read must be made already (asking puts it on its way): reading one that
+    // is not would build it on the spot, a stall of a frame or two (the floor's profile reads 24 m
+    // past each mouth).
     let ready = true;
-    for (const s of [t.sa - 60, t.sa - 4, t.sb + 4]) ready = tr.ask(s, t.l) && ready;
+    const side = tn.reachOf(t);
+    for (let s = t.sa - 26; s <= t.sb + 26 + 15.99; s += 16) {
+      for (const l of [t.l - side, t.l, t.l + side]) ready = tr.ask(Math.min(s, t.sb + 26), l) && ready;
+    }
     if (!ready) return false;
     const steel: THREE.BufferGeometry[] = [], glow: THREE.BufferGeometry[] = [];
     const v = new THREE.Vector3(), v2 = new THREE.Vector3();
     const len = t.sb - t.sa;
-    const surf = (s: number, l: number, up: number, out: THREE.Vector3): THREE.Vector3 => {
-      this.spline.toWorldXZ(s, l, this.w);
-      return out.set(this.w[0]! - this.origin.x, tr.heightLocal(s, l) + up - this.origin.y, this.w[1]! - this.origin.z);
-    };
     const floorOf = (r: number, s: number): number => t.dig > 0
       ? tn.dugFloor(t, t.routes[r]!, s)
       : tn.floorAt(t, s, (ss, ll) => tr.heightLocal(ss, ll), tn.at(t, t.routes[r]!, s).c, t.routes[r]!);
@@ -102,23 +102,6 @@ export class TunnelProps {
       this.spline.toWorldXZ(s, l, this.w);
       return out.set(this.w[0]! - this.origin.x, y - this.origin.y, this.w[1]! - this.origin.z);
     };
-    // Mouths: beacons each side, and at the entrance a lantern runway leading in.
-    const mouth = (s: number, entrance: boolean): void => {
-      const c = tn.at(t, t.routes[0]!, Math.min(t.sb, Math.max(t.sa, s))).c;
-      for (const sd of [-1, 1]) {
-        surf(s, c + sd * (TUBE_W + 3), 0, v);
-        steel.push(cylinder(v, 0.09, 5.2, POLE));
-        glow.push(orb(v2.copy(v).setY(v.y + 5.4), 0.42, BEACON));
-        if (!entrance) continue;
-        for (let i = 1; i <= 6; i++) {
-          surf(s - i * 9, c + sd * 5.5, 0, v);
-          steel.push(cylinder(v, 0.04, 0.55, POLE));
-          glow.push(orb(v2.copy(v).setY(v.y + 0.65), 0.17, BEACON));
-        }
-      }
-    };
-    mouth(t.sa - 4, true);
-    mouth(t.sb + 4, false);
     // Inside: studs in both walls, each route its own colour; brighter and higher round the hall.
     for (let r = 0; r < t.routes.length; r++) {
       const route = t.routes[r]!;

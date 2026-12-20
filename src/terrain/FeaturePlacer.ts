@@ -1898,6 +1898,11 @@ export class FeaturePlacer implements RailProvider {
     for (const _ of this.decorateSteps(chunk, gen)) void _;
   };
 
+  /** The snow's surface at (s, l) on the attached ground (seed-made ground and snow before one is attached). */
+  surfaceHeight(s: number, l: number): number {
+    return this.terrain ? this.terrain.heightLocal(s, l) : this.runY(s) + this.groundOffset(s, l) + this.snowDepth(s, l);
+  }
+
   /** Read the ground from `gen` from now on, unless a finer one is attached already (decorating does this too). */
   attach(gen: ChunkGenerator): void {
     // (The landforms take their bench size from the run's pitch: whatever was laid out before the

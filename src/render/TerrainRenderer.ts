@@ -31,6 +31,8 @@ export interface TerrainRendererOptions {
   groundShadows?: boolean;
   /** Cut-out (see createSnowMaterial): the patch another, finer ring already draws. */
   hole?: THREE.Vector4;
+  /** With `hole`: sink this ring under it (by vertices, inset this many metres) instead of cutting it out. */
+  holeSink?: number;
   /** Coarse outer ring: draw all trees with the light far-LOD mesh and skip tiny boulders. */
   farLodOnly?: boolean;
   /** Keep every Nth tree on coarse distant rings (default 1 = every obstacle tree). */
@@ -205,7 +207,7 @@ export class TerrainRenderer {
     // drawn by the same call as the snow, only as many as the tile has (draw range).
     const cragCap = (this.cragCap = this.farLodOnly ? 0 : this.cell < 1.9 ? 1512 : 960);
     // And after those, the tunnels' Surface Nets patch (TunnelMesher), welded to the grid.
-    const tunnelCap = (this.tunnelCap = this.farLodOnly ? 0 : this.cell < 1.9 ? 1600 : 1100);
+    const tunnelCap = (this.tunnelCap = this.farLodOnly ? 0 : 2400); // (spare vertices for a tunnel patch: two spurs in one tile fit)
     this.gridIndices = (this.ns - 1) * (this.nl - 1) * 6;
     const idx = new Uint32Array(this.gridIndices + cragCap);
     for (let c = 0; c < cragCap; c++) idx[this.gridIndices + c] = this.ns * this.nl + c;
@@ -218,7 +220,7 @@ export class TerrainRenderer {
       }
     }
     const index = (this.sharedIndex = new THREE.BufferAttribute(idx, 1));
-    const mat = createSnowMaterial(opts.seed, opts.hole);
+    const mat = createSnowMaterial(opts.seed, opts.hole, undefined, opts.holeSink ?? 0);
     this.material = mat;
     const count = (Math.ceil((this.ahead + this.behind + 1) / this.rows) + 1) * this.cols;
     const nv = this.ns * this.nl + cragCap + tunnelCap;
