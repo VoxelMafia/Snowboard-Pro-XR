@@ -17,7 +17,8 @@ export class Headlamp {
 
   constructor(scene: THREE.Scene) {
     this.light.castShadow = false;
-    this.light.visible = false;
+    // Always in the scene, dark at 0: switching a light on or off changes the light count, and every
+    // lit material then compiles again (a hitch of seconds riding into a tunnel, longer on the Quest).
     scene.add(this.light, this.light.target);
   }
 
@@ -39,9 +40,8 @@ export class Headlamp {
     const want = this.forced === null ? auto : this.forced ? 1 : 0;
     this.glow += (want - this.glow) * 0.15; // a quick fade, not a hard click
     const k = this.glow;
-    this.light.visible = k > 0.001;
-    if (!this.light.visible) return;
-    this.light.intensity = 22 * k;
+    this.light.intensity = k > 0.001 ? 22 * k : 0;
+    if (k <= 0.001) return;
     this.light.position.copy(at);
     // Aimed a little under the gaze, where a rider looks for the next turn.
     // Tilted down in the head's own frame, so upside down in a flip it still points where the face does.
