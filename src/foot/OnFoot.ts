@@ -7,7 +7,8 @@ import { yawOf, wrapAngle } from '../vr/Stance';
 import type { TrackedBody, TrackedHand } from '../vr/PoseMapper';
 import type { WalkPose } from '../render/RiderModel';
 import { BindingReach, HandThrow } from './HandThrow';
-import { BallTargets, Snowballs, BALLS, ME, MISS, aimAt } from './Snowballs';
+import { BallTargets, Snowballs, BALLS, ME, MISS, aimAt, arcTo, lookHits, speedFor } from './Snowballs';
+import { Snowmen, SNOWMAN, SNOWMEN } from './Snowmen';
 import { Walker, type WalkWorld } from './Walker';
 
 /** Ball leaving a hand on the flat screen (pad, keys, phone), m/s, and how far above the level it goes, rad. */
@@ -21,6 +22,10 @@ const PITCH_DOWN = -0.25, PITCH_UP = 0.6;
 const RELOAD = 0.45;
 /** How far a throw is helped onto somebody: flat screen and headset, rad. */
 const CONE_FLAT = 0.3, CONE_HAND = 0.12;
+/** With a crosshair the help is only a nudge, rad; and how far the crosshair looks for a body, metres. */
+const CONE_AIMED = 0.07, LOOK_REACH = 70;
+/** Seconds a hit is remembered: a second one within it knocks you down. */
+const STING = 6;
 /** A real arm thrown sitting down is slower than one thrown standing: the headset throw is carried this much further, and no faster than this, m/s. */
 const HAND_GAIN = 1.5, HAND_MAX = 30;
 /** The pad's D-pad down: off the board and back on. */
@@ -42,8 +47,10 @@ export interface FootHost {
   isDown(code: string): boolean;
   /** Feedback: 'throw' as a ball leaves, 'hit' as one of yours lands on a friend, 'splash' in the snow, 'step' a boot coming down; render space. */
   feel(kind: 'throw' | 'hit' | 'splash' | 'step', at: THREE.Vector3, strength: number): void;
-  /** One of your balls hit friend `slot`. */
-  scored(slot: number): void;
+  /** One of your balls hit friend `slot` (or a snowman: slot < 0): on the head, the second hit (down), or a first hit. */
+  scored(slot: number, how: 'head' | 'down' | 'hit'): void;
+  /** A friend's ball hit you once: one more and you go down. */
+  stung(): void;
 }
 
 /**
@@ -64,7 +71,18 @@ export class OnFoot {
   /** The board's nose while walking, as the first-person rig wants it (toes toward where the walker faces). */
   readonly nose = new THREE.Vector3(0, 0, -1);
   /** Hit by a friend's ball: velocity it carried. Set by the game. */
-  onHit: ((vx: number, vy: number, vz: number) => void) | null = null;
+  onHit: ((vx: number, vy: number, vz: number, head: boolean) => void) | null = null;
+  /** Practice targets while walking. */
+  readonly snowmen: Snowmen;
+  /** The crosshair's look, world space (set by the game each frame on a flat screen; NaN = none). */
+  private readonly ray = new Float64Array([NaN, 0, 0, 0, 0, 0]);
+  private readonly aimPt = new Float64Array(3);
+  /** Hits taken and when the last one was (clock), and per friend the hits you gave them. */
+  private stings = 0;
+  private stungAt = -99;
+  private clock = 0;
+  private readonly gave = new Uint8Array(ROOM_SIZE);
+  private readonly gaveAt = new Float32Array(ROOM_SIZE);
   /** Balls thrown and friends hit since the page opened. */
   thrown = 0;
   hits = 0;
@@ -99,17 +117,27 @@ export class OnFoot {
   private readonly gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer', heightOnly: true };
   private origin = new THREE.Vector3();
   private readonly heightAt = (x: number, z: number): number => this.host.ground.sample(x, z, this.gs).height;
-  private readonly ended = (owner: number, who: number, x: number, y: number, z: number, vx: number, vy: number, vz: number): void => {
-    this.host.splash(this.at.set(x - this.origin.x, y - this.origin.y, z - this.origin.z), who === MISS ? 1.6 : 3);
-    this.host.feel(who === MISS ? 'splash' : 'hit', this.at, owner === ME ? 1 : 0.4);
-    // The thrower's game decides: a ball of mine on a friend tells them.
+  private readonly ended = (owner: number, who: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, head: boolean): void => {
+    this.host.splash(this.at.set(x - this.origin.x, y - this.origin.y, z - this.origin.z), who === MISS ? 1.6 : head ? 4.5 : 3);
+    this.host.feel(who === MISS ? 'splash' : 'hit', this.at, owner === ME ? (head ? 1.4 : 1) : 0.4);
+    if (who <= SNOWMAN && who > SNOWMAN - SNOWMEN) {
+      const how = this.snowmen.struck(SNOWMAN - who, vx, vz, head);
+      if (owner === ME) { this.hits++; this.host.scored(who, how); }
+      return;
+    }
+    // The thrower's game decides: a ball of mine on a friend tells them, and calls it as their game will take it.
     if (owner !== ME || who < 0) return;
-    this.host.scored(who);
+    if (this.clock - this.gaveAt[who]! > STING) this.gave[who] = 0;
+    this.gaveAt[who] = this.clock;
+    const down = head || ++this.gave[who]! >= 2;
+    if (down) this.gave[who] = 0;
+    this.host.scored(who, head ? 'head' : down ? 'down' : 'hit');
     const f = this.host.room.friends[who];
     if (!f) return;
     this.hits++;
     const h = this.hitView;
     h.setUint8(0, HIT_KIND);
+    h.setUint8(1, head ? 1 : 0);
     h.setInt16(2, clampV(vx)); h.setInt16(4, clampV(vy)); h.setInt16(6, clampV(vz));
     f.wire.send(this.hitBytes, true);
   };
@@ -122,6 +150,7 @@ export class OnFoot {
     this.mesh.castShadow = true;
     this.mesh.count = 0;
     host.room.onData = (f, d) => this.hear(f, d);
+    this.snowmen = new Snowmen(this.heightAt, (x, z) => !!host.world.obstacleAt(x, z, 0.6, this.heightAt(x, z) + 0.9));
     this.arc = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0x5fd8ff, transparent: true, opacity: 0.85, depthWrite: false }), ARC);
     this.arc.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.arc.frustumCulled = false;
@@ -156,7 +185,11 @@ export class OnFoot {
     this.body.add(part);
     this.reload = RELOAD;
     for (const h of this.hands) h.reset();
+    this.snowmen.begin(this.walker.x, this.walker.z, this.walker.fx, this.walker.fz);
   }
+
+  /** Staggering for a moment after a hit: the legs only half answer. */
+  private get daze(): number { return this.clock - this.stungAt < 0.8 && this.stings > 0 ? 0.35 : 1; }
 
   /** Back on the board (strapped in, restarted, fallen, jumped to a friend): the body goes home. */
   end(): void {
@@ -164,6 +197,7 @@ export class OnFoot {
     this.camAt.x = NaN;
     if (!this.active) return;
     this.walker.active = false;
+    this.snowmen.end();
     if (this.bodyHome && this.bodyPart) this.bodyHome.add(this.bodyPart);
     this.bodyPart?.position.set(0, 0, 0);
     this.bodyPart?.quaternion.identity();
@@ -213,7 +247,8 @@ export class OnFoot {
       fire ||= (b[PAD.A]?.pressed ?? false) || (b[PAD.X]?.pressed ?? false) || (b[PAD.RT]?.value ?? 0) > 0.5 || (b[PAD.RB]?.pressed ?? false);
     }
     yaw = wrapAngle(yaw + turn * 2.4 * dt);
-    this.walker.step(dt, fwd, strafe, yaw, d.world, run);
+    const daze = this.daze;
+    this.walker.step(dt, fwd * daze, strafe * daze, yaw, d.world, run && daze === 1);
     this.reload = Math.max(0, this.reload - dt);
     // Press to wind up (a ball has to be in the hand), let go to throw: a tap is a quick lob, held it goes hard and far.
     if (fire && !this.throwWas && this.reload <= 0) this.charge = 0;
@@ -227,7 +262,8 @@ export class OnFoot {
 
   /** The walker in the headset (thumbstick click or pushed right out: sprint): the thumbstick walks where the head looks, the arms throw. `dolly` = the room in the world. */
   walkHeadset(dt: number, body: TrackedBody, headYaw: number, stickX: number, stickY: number, dolly: THREE.Object3D): void {
-    this.walker.step(dt, Math.abs(stickY) > 0.2 ? -stickY : 0, Math.abs(stickX) > 0.2 ? stickX : 0, headYaw, this.host.world, Math.hypot(stickX, stickY) > 0.95);
+    const daze = this.daze;
+    this.walker.step(dt, Math.abs(stickY) > 0.2 ? -stickY * daze : 0, Math.abs(stickX) > 0.2 ? stickX * daze : 0, headYaw, this.host.world, Math.hypot(stickX, stickY) > 0.95);
     this.throwHand(dt, 0, body.left, body, dolly);
     this.throwHand(dt, 1, body.right, body, dolly);
   }
@@ -260,7 +296,44 @@ export class OnFoot {
     // Over the right shoulder, from head height.
     this.at.set(w.x - w.fz * 0.25, w.y + 1.6, w.z + w.fx * 0.25);
     this.fill();
-    aimAt(this.v, this.at.x, this.at.y, this.at.z, this.targets, CONE_FLAT);
+    if (this.ray[0] !== this.ray[0]) { aimAt(this.v, this.at.x, this.at.y, this.at.z, this.targets, CONE_FLAT); return; }
+    // A crosshair: the ball goes where it points, at least as hard as the wind-up says, harder if that won't reach.
+    const r = this.ray, p = this.aimPt;
+    const k2 = lookHits(r[0]!, r[1]!, r[2]!, r[3]!, r[4]!, r[5]!, this.targets, LOOK_REACH, p);
+    if (k2 < 0 && !this.groundHit(p)) {
+      if (aimAt(this.v, this.at.x, this.at.y, this.at.z, this.targets, CONE_AIMED)) return;
+      p[0] = r[0]! + r[3]! * LOOK_REACH; p[1] = r[1]! + r[4]! * LOOK_REACH; p[2] = r[2]! + r[5]! * LOOK_REACH;
+    }
+    let tx = p[0]!, ty = p[1]!, tz = p[2]!, fly = speed, angle = NaN;
+    for (let n = 0; n < 3; n++) {
+      const d = Math.hypot(tx - this.at.x, tz - this.at.z), rise = ty - this.at.y;
+      fly = Math.min(THROW_HARD + 6, Math.max(speed, speedFor(d, rise) * 1.04));
+      angle = arcTo(fly, d, rise);
+      if (angle !== angle) { angle = Math.PI / 4; break; }
+      if (k2 < 0) break;
+      // A body on the move: aim where it will be when the ball gets there.
+      const t = d / (fly * Math.cos(angle));
+      tx = p[0]! + this.targets.vx[k2]! * t; ty = p[1]! + this.targets.vy[k2]! * t; tz = p[2]! + this.targets.vz[k2]! * t;
+    }
+    const lx = tx - this.at.x, lz = tz - this.at.z, l = Math.hypot(lx, lz) || 1, c2 = Math.cos(angle);
+    this.v[0] = (lx / l) * fly * c2; this.v[1] = fly * Math.sin(angle); this.v[2] = (lz / l) * fly * c2;
+  }
+
+  /** The crosshair's look on the snow, within LOOK_REACH: the point in `p`, false when it meets none. */
+  private groundHit(p: Float64Array): boolean {
+    const r = this.ray;
+    for (let d = 1; d <= LOOK_REACH; d += 1) {
+      const x = r[0]! + r[3]! * d, y = r[1]! + r[4]! * d, z = r[2]! + r[5]! * d;
+      if (y <= this.heightAt(x, z)) { p[0] = x; p[1] = y; p[2] = z; return true; }
+    }
+    return false;
+  }
+
+  /** The crosshair: the camera's place and the way it looks, world space; or none (headset). */
+  setLook(cam: THREE.Vector3 | null, dir: THREE.Vector3 | null, origin: THREE.Vector3): void {
+    if (!cam || !dir) { this.ray[0] = NaN; return; }
+    this.ray[0] = cam.x + origin.x; this.ray[1] = cam.y + origin.y; this.ray[2] = cam.z + origin.z;
+    this.ray[3] = dir.x; this.ray[4] = dir.y; this.ray[5] = dir.z;
   }
 
   private throwFlat(k: number): void {
@@ -289,7 +362,13 @@ export class OnFoot {
       if (!(Math.abs(x) + Math.abs(y) + Math.abs(z) < 1e6)) return;
       this.balls.throw(f.slot, x, y, z, d.getInt16(14) / V, d.getInt16(16) / V, d.getInt16(18) / V);
     } else if (kind === HIT_KIND && d.byteLength === HIT_BYTES) {
-      this.onHit?.(d.getInt16(2) / V, d.getInt16(4) / V, d.getInt16(6) / V);
+      // A headshot knocks you straight down; otherwise the second hit within a few seconds does.
+      const head = d.getUint8(1) === 1;
+      if (this.clock - this.stungAt > STING) this.stings = 0;
+      this.stungAt = this.clock;
+      if (!head && ++this.stings < 2) { this.host.stung(); return; }
+      this.stings = 0;
+      this.onHit?.(d.getInt16(2) / V, d.getInt16(4) / V, d.getInt16(6) / V, head);
     }
   }
 
@@ -310,11 +389,14 @@ export class OnFoot {
       if (!h.room.friends[k] || h.friendShown(k) < 0.5 || p.doing === Doing.Fallen) continue;
       t.add(k, p.x, p.y, p.z, p.vx, p.vy, p.vz);
     }
+    if (this.active) this.snowmen.fill(t);
   }
 
   /** Once a frame: fly the balls and draw them. `origin` = the floating origin. */
   frame(dt: number, origin: THREE.Vector3): void {
     this.origin = origin;
+    this.clock += dt;
+    if (this.active) this.snowmen.frame(dt, origin, this.walker.x, this.walker.z, this.walker.fx, this.walker.fz);
     this.fill();
     this.balls.step(dt, this.heightAt, this.targets, this.ended);
     const b = this.balls;
