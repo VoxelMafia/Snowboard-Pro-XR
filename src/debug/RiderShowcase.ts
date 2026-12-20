@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Environment } from '../render/Environment';
-import { bootsOf, makeBoardModel } from '../render/BoardModel';
+import { bootsOf, makeBoardModel, setBoardGlow } from '../render/BoardModel';
 import { RiderModel, type RiderPose } from '../render/RiderModel';
 
 /**
@@ -26,6 +26,7 @@ ground.receiveShadow = true;
 scene.add(ground);
 
 const board = makeBoardModel();
+setBoardGlow(Number(params.get('night') ?? 0)); // ?night=1 shows the edge glowing
 board.position.y = 0.002;
 const rider = new RiderModel();
 if (!params.has('board')) board.add(rider.root);

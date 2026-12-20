@@ -1,4 +1,4 @@
-import { bootsOf } from './render/BoardModel';
+import { bootsOf, setBoardGlow } from './render/BoardModel';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
 import * as THREE from 'three';
 import { Radio, stationAfter } from './audio/Radio';
@@ -1183,6 +1183,7 @@ function renderFrame(alpha: number): void {
   if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);
   grindFx.update(dt);
   vehicles?.setNight(day ? day.night : 0);
+  setBoardGlow(day ? day.night : 0);
   vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001);
   liftRuins?.frame(dt, riderS, riderL, origin);
   if (flares) {

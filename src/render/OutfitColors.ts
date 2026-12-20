@@ -19,4 +19,19 @@ export const OUTFIT = {
   pants: 0x202124,
   /** Sheen tint on the black cloth (was a warm red glow on the red jacket). */
   sheen: 0x8e96a2,
+  /** Board topsheet: 'black' (default, matches the outfit) or 'white', see BOARD_DECKS. */
+  board: 'black' as BoardDeck,
+  /** Glowing neon sidewall and the pinstripe on the topsheet. */
+  boardEdge: 0xd8ff1f,
+  boardEdgeCss: '#d8ff1f',
+  /** Goggle lens: bold bright orange mirror (Darius 2026-12-20), and the fake reflection glow that keeps it bright without an env map. */
+  lens: 0xff7a10,
+  lensGlow: 0xc24a00,
+};
+
+export type BoardDeck = 'black' | 'white';
+/** The two lacquered topsheets: base colour, the sky's sheen band on it, stance marks. */
+export const BOARD_DECKS: Record<BoardDeck, { top: string; sheen: string; marks: string }> = {
+  black: { top: '#0a0b0d', sheen: 'rgba(200,215,235,0.16)', marks: 'rgba(216,255,31,0.7)' },
+  white: { top: '#eef0f2', sheen: 'rgba(255,255,255,0.55)', marks: 'rgba(20,22,26,0.55)' },
 };

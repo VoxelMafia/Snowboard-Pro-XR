@@ -424,11 +424,11 @@ function makeHead(mats: { helmet: THREE.Material; gaiter: THREE.Material; skin: 
   frame.scale.set(1, 1, 1.12);
   const lensMat = new THREE.MeshPhysicalMaterial({
     // No env map in the scene, so a fully metallic mirror would read black: fake the reflection.
-    color: 0xff9a2e, metalness: 0.35, roughness: 0.12, emissive: 0x6a3008, emissiveIntensity: 0.9,
+    color: OUTFIT.lens, metalness: 0.55, roughness: 0.06, emissive: OUTFIT.lensGlow, emissiveIntensity: 1.1,
     iridescence: 1, iridescenceIOR: 1.8, clearcoat: 1, clearcoatRoughness: 0.03,
   });
   lensMat.name = 'lens';
-  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.113, 0.113, 0.05, 32, 1, true, -1.05, 2.1), lensMat);
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.114, 0.056, 32, 1, true, -1.1, 2.2), lensMat);
   lens.scale.set(1, 1, 1.12);
   const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.119, 0.119, 0.034, 32, 1, true, 1.1, TAU - 2.2), mats.strap);
   strap.position.y = 0.004;

@@ -1,3 +1,4 @@
+import { OUTFIT, BOARD_DECKS } from './OutfitColors';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { fabric } from './Fabric';
@@ -40,71 +41,69 @@ function boardWidthAt(x: number): number {
   return TIP_WIDTH * Math.sqrt(Math.max(0, 1 - u * u));
 }
 
-/** Topsheet: matte carbon deck with electric lime-gold alpine contour flow & clinging snow crystals (inspired by Winter 26/27 Reels). */
+/**
+ * Topsheet: clean high-gloss deck in the colour OUTFIT.board picks (black by default, or white), a thin
+ * neon pinstripe inset from the outline that echoes the glowing sidewall, and the stance marks. Real
+ * decks are a lacquered (clear-coated) sheet with the graphic printed under it; the shine comes from
+ * the material's clearcoat, the painted soft sheen band only helps it read without an env map.
+ */
 function topsheetTexture(): THREE.Texture | null {
   if (!hasDOM) return null;
   const W = 1024, H = 192;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d')!;
-  const grad = g.createLinearGradient(0, 0, W, 0);
-  grad.addColorStop(0, '#0d1015');
-  grad.addColorStop(0.42, '#141921');
-  grad.addColorStop(0.75, '#171d24');
-  grad.addColorStop(1, '#0b0e12');
-  g.fillStyle = grad;
+  const deck = BOARD_DECKS[OUTFIT.board];
+  g.fillStyle = deck.top;
   g.fillRect(0, 0, W, H);
-  // Bold organic lime-yellow / chartreuse mountain flow ribbons across the waist & nose (matching the GoPro Reels board).
-  const ribbonColors = ['rgba(182, 222, 28, 0.92)', 'rgba(218, 240, 56, 0.78)', 'rgba(128, 178, 24, 0.65)'];
-  for (let r = 0; r < 11; r++) {
-    g.strokeStyle = ribbonColors[r % ribbonColors.length]!;
-    g.lineWidth = r % 3 === 0 ? 5.5 : 2.8;
-    g.beginPath();
-    for (let x = 90; x <= W - 70; x += 8) {
-      const env = Math.sin(((x - 90) / (W - 160)) * Math.PI);
-      const y = 18 + r * 15.5
-        + Math.sin(x * 0.019 + r * 0.85) * 22 * env
-        + Math.cos(x * 0.047 - r * 1.3) * 9 * env;
-      if (x === 90) g.moveTo(x, y); else g.lineTo(x, y);
-    }
-    g.stroke();
-  }
-  // Dark peak cutout near the nose & tail so tips stay sleek matte black with graphic peeking beneath.
-  const ridge = (y0: number, amp: number, col: string, seed: number) => {
-    g.fillStyle = col;
-    g.beginPath(); g.moveTo(0, H);
-    for (let x = 0; x <= W; x += 8) {
-      const y = y0 - amp * (0.5 + 0.5 * Math.sin(x * 0.013 + seed)) * (0.6 + 0.4 * Math.sin(x * 0.041 + seed * 2)) - 10 * Math.abs(Math.sin(x * 0.11 + seed));
-      g.lineTo(x, y);
-    }
-    g.lineTo(W, H); g.closePath(); g.fill();
+  // A soft diagonal sheen band, as a gloss sheet catches the sky.
+  const sheen = g.createLinearGradient(0, 0, W, H);
+  sheen.addColorStop(0, 'rgba(255,255,255,0)');
+  sheen.addColorStop(0.46, 'rgba(255,255,255,0)');
+  sheen.addColorStop(0.52, deck.sheen);
+  sheen.addColorStop(0.58, 'rgba(255,255,255,0)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = sheen;
+  g.fillRect(0, 0, W, H);
+  // Neon pinstripe 1.5 cm in from the outline, all the way round.
+  const inset = 0.015;
+  const across = (u: number, side: number): number => {
+    const z = (0.5 - u) * BOARD_LENGTH;
+    const half = Math.max(0, boardWidthAt(z) / 2 - inset);
+    return (0.5 + side * half / TIP_WIDTH) * H;
   };
-  ridge(H * 0.92, 44, 'rgba(11,14,19,0.78)', 1.2);
-  ridge(H * 0.98, 28, 'rgba(8,10,14,0.92)', 3.7);
-  // Clinging packed snow crust speckles accumulated on the nose tip & around binding zones (seen in 01_drop_in & 04_glacier_groomer).
-  let s = 9187;
-  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  for (let i = 0; i < 420; i++) {
-    const u = rnd(), v = rnd();
-    const nosePatch = u > 0.72 && u < 0.93 ? (1 - Math.abs(v - 0.5) * 1.6) * 0.85 : 0;
-    const edgeFrost = Math.abs(v - 0.5) > 0.34 ? 0.55 : 0.12;
-    if (rnd() > Math.max(nosePatch, edgeFrost)) continue;
-    const rad = 1.2 + rnd() * (nosePatch > 0.3 ? 5.8 : 2.6);
-    g.fillStyle = `rgba(240, 246, 255, ${(0.22 + rnd() * 0.52).toFixed(2)})`;
-    g.beginPath(); g.arc(u * W, v * H, rad, 0, Math.PI * 2); g.fill();
-  }
-  // Stance reference marks and a tidy spec strip.
-  g.fillStyle = 'rgba(220,235,190,0.6)';
+  const u0 = inset / BOARD_LENGTH + 0.004, u1 = 1 - u0;
+  g.strokeStyle = OUTFIT.boardEdgeCss;
+  g.lineWidth = 2.5;
+  g.shadowColor = OUTFIT.boardEdgeCss;
+  g.shadowBlur = 6;
+  g.beginPath();
+  for (let i = 0; i <= 200; i++) { const u = u0 + (u1 - u0) * i / 200; const y = across(u, -1); if (i === 0) g.moveTo(u * W, y); else g.lineTo(u * W, y); }
+  for (let i = 200; i >= 0; i--) { const u = u0 + (u1 - u0) * i / 200; g.lineTo(u * W, across(u, 1)); }
+  g.closePath();
+  g.stroke();
+  g.shadowBlur = 0;
+  // Stance reference marks.
+  g.fillStyle = deck.marks;
   for (const u of [0.5 - STANCE_HALF / BOARD_LENGTH, 0.5 + STANCE_HALF / BOARD_LENGTH]) {
-    for (let d = -3; d <= 3; d++) g.fillRect(W * u + d * 9 - 1, H - 16, 2, d === 0 ? 12 : 6);
+    for (let d = -3; d <= 3; d++) g.fillRect(W * u + d * 9 - 1, H - 22, 2, d === 0 ? 12 : 6);
   }
-  g.font = '600 14px system-ui, sans-serif';
-  g.fillStyle = 'rgba(232,242,215,0.75)';
-  g.fillText('TORNADO 164W  ·  MEDIUM CAMBER  ·  9.3 / 7.3 m MULTISYNC', 28, 22);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
+}
+
+/**
+ * Neon sidewall, one material for every board in the world. By day it is plain neon-yellow paint; it
+ * glows only in the dark, building up through sundown and fading again at sunrise (setBoardGlow).
+ */
+const SIDEWALL = new THREE.MeshStandardMaterial({ color: OUTFIT.boardEdge, emissive: OUTFIT.boardEdge, emissiveIntensity: 0, metalness: 0.2, roughness: 0.35 });
+
+/** Night amount from the day cycle (0 day .. 1 night): the edge glow follows it, eased so dusk builds it up. */
+export function setBoardGlow(night: number): void {
+  const n = Math.max(0, Math.min(1, night));
+  SIDEWALL.emissiveIntensity = 1.6 * n * n * (3 - 2 * n);
 }
 
 /** Outline in (x = along the board, y = across) with a radial sidecut and elliptical tips. */
@@ -167,8 +166,10 @@ function makeDeck(): { top: THREE.Mesh; base: THREE.Mesh; edge: THREE.Mesh } {
     }
   }
   if (!geo.index) geo.setIndex(Array.from({ length: p.count }, (_, i) => i));
-  const top = new THREE.MeshPhysicalMaterial({ map: topsheetTexture(), roughness: 0.32, clearcoat: 0.7, clearcoatRoughness: 0.2 });
-  const side = new THREE.MeshStandardMaterial({ color: 0xbfc4c9, metalness: 0.85, roughness: 0.3 }); // steel edge + sidewall
+  // Reflective lacquered top: a mirror-smooth clearcoat over the printed sheet.
+  const top = new THREE.MeshPhysicalMaterial({ map: topsheetTexture(), roughness: 0.18, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.03 });
+  // Sidewall glowing neon all round (emissive, so it shines the same in shade, on desktop and in VR).
+  const side = SIDEWALL;
   // ExtrudeGeometry groups: 0 = caps (top and base), 1 = sides.
   // Base gets its own material: split the caps by facing.
   const idx = geo.index!;
