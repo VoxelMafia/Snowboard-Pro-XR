@@ -386,7 +386,14 @@ export function crewGroundGlow(u: CrewUniforms, crew: THREE.InstancedMesh): THRE
   const mat = new THREE.ShaderMaterial({
     uniforms: { uPalette: u.uPalette, uGlow: u.uGlow },
     vertexShader: `uniform vec3 uPalette[${u.uPalette.value.length}]; varying vec2 vUv; varying vec3 vC;
-      void main() { vUv = uv; vC = uPalette[gl_InstanceID * ${S} + ${E}]; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+      void main() { vUv = uv; vC = uPalette[gl_InstanceID * ${S} + ${E}]; 
+        // Lie flat on the slope, not tipped with the edge: keep the board's heading and pitch, drop its roll,
+        // and sit a little low so a carving board's pool sinks into the snow rather than floating over it.
+        vec3 f = normalize(mat3(instanceMatrix)[2]);
+        vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), f));
+        vec3 up = cross(f, r);
+        vec3 p = instanceMatrix[3].xyz - up * 0.03 + r * position.x + up * position.y + f * position.z;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
     fragmentShader: `uniform float uGlow; varying vec2 vUv; varying vec3 vC;
       void main() { vec2 d = (vUv - 0.5) * 2.0; float a = pow(max(0.0, 1.0 - length(d * vec2(1.0, 0.9))), 2.2) * uGlow; gl_FragColor = vec4(vC * a * 0.9, 1.0); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,

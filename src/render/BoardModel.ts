@@ -130,28 +130,48 @@ export const NIGHT_GLOW = { value: 0 };
 export function groundGlowGeometry(): THREE.PlaneGeometry {
   const g = new THREE.PlaneGeometry(1.5, 2.6);
   g.rotateX(-Math.PI / 2);
-  g.translate(0, -0.01, 0);
   return g;
 }
 const POOL_FRAG = /* glsl */ `
-  uniform vec3 uColor; uniform float uGlow; varying vec2 vUv;
+  uniform vec3 uColor; uniform float uGlow; uniform float uFade; varying vec2 vUv;
   void main() {
     vec2 d = (vUv - 0.5) * vec2(2.0, 2.0);
     float r = length(d * vec2(1.0, 0.9));
-    float a = pow(max(0.0, 1.0 - r), 2.2) * uGlow;
+    float a = pow(max(0.0, 1.0 - r), 2.2) * uGlow * uFade;
     gl_FragColor = vec4(uColor * a * 0.9, 1.0);
   }`;
 const POOL = new THREE.ShaderMaterial({
-  uniforms: { uColor: { value: new THREE.Color(OUTFIT.boardEdge) }, uGlow: NIGHT_GLOW },
+  uniforms: { uColor: { value: new THREE.Color(OUTFIT.boardEdge) }, uGlow: NIGHT_GLOW, uFade: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: POOL_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
 });
-function groundPool(): THREE.Mesh {
+/**
+ * The player's neon pool, in the world (not on the board): laid on the snow under the board each frame
+ * by placeGroundGlow, so it hugs the slope however the board tilts or sinks, and shrinks and dims as
+ * the board leaves the snow.
+ */
+export function makeGroundGlow(): THREE.Mesh {
   const m = new THREE.Mesh(groundGlowGeometry(), POOL);
   m.visible = false;
   m.renderOrder = 1;
+  m.frustumCulled = false;
   GLOW_MESHES.push(m);
   return m;
+}
+const POOL_UP = new THREE.Vector3(0, 1, 0), POOL_F = new THREE.Vector3(), POOL_R = new THREE.Vector3(), POOL_M = new THREE.Matrix4();
+/** board: where the board is (world) and its nose direction (world); ground: snow height and normal under it. */
+export function placeGroundGlow(m: THREE.Mesh, at: THREE.Vector3, nose: THREE.Vector3, groundY: number, normal: THREE.Vector3): void {
+  const h = Math.max(0, at.y - groundY);
+  const fade = Math.max(0, 1 - h / 2.5);
+  POOL.uniforms.uFade!.value = fade * fade;
+  m.position.set(at.x, groundY + 0.03, at.z);
+  // Lie on the snow: up = the slope's normal, length along the board's heading.
+  POOL_UP.copy(normal);
+  POOL_R.crossVectors(nose, POOL_UP).normalize();
+  POOL_F.crossVectors(POOL_UP, POOL_R);
+  POOL_M.makeBasis(POOL_R, POOL_UP, POOL_F.negate());
+  m.quaternion.setFromRotationMatrix(POOL_M);
+  m.scale.setScalar(0.6 + 0.4 * fade);
 }
 function tag(m: THREE.Mesh): THREE.Mesh { m.userData.glowEdge = true; return m; }
 
@@ -394,7 +414,7 @@ export function makeBoardModel(): THREE.Group {
   // Own draw, not in the hardware batch: the batch bakes everything into one cloth material, which
   // dropped the sidewall's emissive (why the edge never glowed).
   board.add(deck.edge);
-  board.add(deck.glow, groundPool()); // own draws: unlit, shown only in the dark
+  board.add(deck.glow); // own draw: unlit, shown only in the dark
   const mats = {
     plate: new THREE.MeshStandardMaterial({ color: 0x1a1c20 }),
     strap: new THREE.MeshStandardMaterial({ color: 0x232830 }),
