@@ -9,6 +9,8 @@ export const MISS = -2;
 const LIFE = 6;
 /** A body as a ball meets it: an upright cylinder from the snow up, metres. */
 const BODY_R = 0.42, BODY_LOW = 0.05, BODY_TALL = 1.85;
+/** A ball meeting a body this high above its feet or higher is a headshot, metres. */
+export const HEAD_LOW = 1.45;
 
 /** Whoever a ball can hit, feet on the snow, world space. Filled by the game every frame. */
 export class BallTargets {
@@ -29,8 +31,8 @@ export class BallTargets {
   }
 }
 
-/** Called as a ball ends: on `who` (ME, a friend's slot) or in the snow (MISS), where, and how fast it was flying. */
-export type BallEnd = (owner: number, who: number, x: number, y: number, z: number, vx: number, vy: number, vz: number) => void;
+/** Called as a ball ends: on `who` (ME, a friend's slot, a snowman) or in the snow (MISS), where, how fast it was flying, and whether it met the head. */
+export type BallEnd = (owner: number, who: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, head: boolean) => void;
 
 /**
  * Every snowball in flight: a fixed pool, plain arrays, nothing allocated after construction.
@@ -76,7 +78,7 @@ export class Snowballs {
       const dx = vx * dt, dy = (this.vy[i]! + vy) * 0.5 * dt, dz = vz * dt;
       this.vy[i] = vy;
       // The first body along this stretch of the flight.
-      let who = MISS, best = 2;
+      let who = MISS, best = 2, height = 0;
       const len2 = dx * dx + dz * dz;
       for (let k = 0; k < targets.n; k++) {
         if (targets.who[k] === this.owner[i]) continue;
@@ -87,11 +89,12 @@ export class Snowballs {
         const h = y0 + dy * t - targets.y[k]!;
         if (h < BODY_LOW || h > BODY_TALL || t >= best) continue;
         best = t;
+        height = h;
         who = targets.who[k]!;
       }
       if (who !== MISS) {
         this.live[i] = 0; this.count--;
-        end(this.owner[i]!, who, x0 + dx * best, y0 + dy * best, z0 + dz * best, vx, vy, vz);
+        end(this.owner[i]!, who, x0 + dx * best, y0 + dy * best, z0 + dz * best, vx, vy, vz, height >= HEAD_LOW);
         continue;
       }
       const x = x0 + dx, y = y0 + dy, z = z0 + dz;
@@ -99,7 +102,7 @@ export class Snowballs {
       const ground = heightAt(x, z);
       if (y <= ground || (this.age[i]! += dt) > LIFE) {
         this.live[i] = 0; this.count--;
-        end(this.owner[i]!, MISS, x, Math.max(y, ground), z, vx, vy, vz);
+        end(this.owner[i]!, MISS, x, Math.max(y, ground), z, vx, vy, vz, false);
       }
     }
   }
@@ -110,6 +113,37 @@ export function arcTo(speed: number, dist: number, rise: number): number {
   const v2 = speed * speed, root = v2 * v2 - GRAVITY * (GRAVITY * dist * dist + 2 * rise * v2);
   if (root < 0 || dist < 1e-3) return NaN;
   return Math.atan2(v2 - Math.sqrt(root), GRAVITY * dist);
+}
+
+/** The slowest throw that still reaches `dist` metres away and `rise` metres up, m/s. */
+export function speedFor(dist: number, rise: number): number {
+  return Math.sqrt(GRAVITY * (rise + Math.hypot(dist, rise)));
+}
+
+/**
+ * Where a look along (dx, dy, dz) from (ox, oy, oz) first meets a body in `targets` (not ME), within
+ * `reach` metres: writes the point into `out` and returns the target's index, or -1 for nobody.
+ */
+export function lookHits(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, targets: BallTargets, reach: number, out: Float64Array): number {
+  let pick = -1, best = reach;
+  const lv = Math.hypot(dx, dz);
+  if (lv < 1e-4) return -1;
+  for (let k = 0; k < targets.n; k++) {
+    if (targets.who[k] === ME) continue;
+    const tx = targets.x[k]! - ox, tz = targets.z[k]! - oz;
+    // Along the look to where it passes the body's axis most closely (level), then how high it is there.
+    const t = (tx * dx + tz * dz) / (lv * lv);
+    if (t <= 0) continue;
+    const ox2 = tx - dx * t, oz2 = tz - dz * t;
+    if (ox2 * ox2 + oz2 * oz2 > BODY_R * BODY_R) continue;
+    const h = oy + dy * t - targets.y[k]!;
+    if (h < BODY_LOW || h > BODY_TALL) continue;
+    const d = t * Math.hypot(dx, dy, dz);
+    if (d >= best) continue;
+    best = d; pick = k;
+    out[0] = ox + dx * t; out[1] = oy + dy * t; out[2] = oz + dz * t;
+  }
+  return pick;
 }
 
 /** How far a thrower's aim is helped, metres. */

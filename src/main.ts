@@ -99,6 +99,7 @@ import { ZoneRisk, slideEndsRun, zoneTrigger, avalancheModes, SECTION, BAND_W } 
 import { triggerChance } from './avalanche/SlabRelease';
 import { freeZoneOf } from './terrain/FreerideDesigner';
 import { findPad } from './input/GamepadInput';
+import { Crosshair } from './foot/Crosshair';
 import { OnFoot } from './foot/OnFoot';
 
 const params = new URLSearchParams(location.search);
@@ -417,17 +418,33 @@ const foot = new OnFoot({
     sound.playOneShot('takeoff', 0.18 + 0.22 * k, 1.35 + 0.2 * k, 4200);
     if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.2 + 0.3 * k, 0.05); else padPlay.pulse(0.25 + 0.35 * k, 0, 0.06);
   },
-  scored: (slot) => {
-    // A hit: called out like a trick, and felt.
-    hitCall.trick = `Hit ${room.friends[slot]?.name ?? 'a friend'}!`;
+  scored: (slot, how) => {
+    // A hit: called out like a trick, marked on the crosshair, and felt; a headshot the loudest.
+    const name = slot >= 0 ? room.friends[slot]?.name ?? 'Friend' : 'Snowman';
+    hitCall.trick = how === 'head' ? `HEADSHOT ${name}!` : how === 'down' ? `${name} down!` : `Hit ${name}! One more`;
+    hitCall.verdict = how === 'head' ? 'BONK' : how === 'down' ? 'DOWN' : 'HIT';
     hitCall.time = physics.state.time;
     tricks.onTrick?.(hitCall);
-    if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.7, 0.12); else padPlay.pulse(0.6, 0.35, 0.12);
+    crosshair.flash(how, name.toUpperCase());
+    if (how === 'head') sound.playOneShot('landStomp', 0.6, 2.1, 5000);
+    const k = how === 'hit' ? 0.6 : 1;
+    if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.7 * k, 0.12 * k); else padPlay.pulse(0.6 * k, 0.35 * k, 0.12 * k);
+  },
+  stung: () => {
+    // One hit taken: a jolt, a stagger, and a warning.
+    hitCall.trick = 'Hit! One more and you go down';
+    hitCall.verdict = 'OUCH';
+    hitCall.time = physics.state.time;
+    tricks.onTrick?.(hitCall);
+    sound.playOneShot('landStomp', 0.5, 0.9, 2600);
+    if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.8, 0.15); else padPlay.pulse(0.8, 0.6, 0.15);
   },
 });
+const crosshair = new Crosshair();
+const lookDir = new THREE.Vector3(), lookPos = new THREE.Vector3();
 const hitCall = { trick: '', verdict: 'HIT', points: 0, time: 0 };
-scene.add(foot.mesh, foot.body, foot.arc);
-foot.onHit = (vx, vy, vz) => {
+scene.add(foot.mesh, foot.body, foot.arc, foot.snowmen.mesh, foot.snowmen.noses);
+foot.onHit = (vx, vy, vz, head) => {
   const s = physics.state;
   if (s.crashed || runOver || menu.open || flow.dreaming || rescueHeld() || (flow.state !== 'run' && flow.state !== 'hold')) return;
   if (foot.active) {
@@ -439,9 +456,11 @@ foot.onHit = (vx, vy, vz) => {
   }
   // Knocked over the way the ball flew.
   const m = Math.hypot(vx, vz) || 1;
-  s.velocity.x += (vx / m) * 3; s.velocity.z += (vz / m) * 3; s.velocity.y += 1;
+  // A headshot lifts you off your feet: the comedy is in the flight.
+  const shove = head ? 5.5 : 3;
+  s.velocity.x += (vx / m) * shove; s.velocity.z += (vz / m) * shove; s.velocity.y += head ? 3 : 1;
   physics.knockDown('impact');
-  tricks.bailText = 'Hit by a snowball';
+  tricks.bailText = head ? 'Headshot! Bonk' : 'Snowballed';
 };
 /** U, D-pad down, the boot key, a hand at the bindings: off the board when standing still, and on again anywhere. */
 function toggleFoot(): void {
@@ -721,7 +740,7 @@ function beginSitting(): void {
 const canvas = renderer.domElement;
 canvas.addEventListener('click', () => {
   if (summit.active) summitPointer.commit = true;
-  if (!xr.active && view === 'first' && !pointerLocked) canvas.requestPointerLock();
+  if (!xr.active && (view === 'first' || foot.active) && !pointerLocked) canvas.requestPointerLock();
   // After a restart the mouse is still captured: the same click drops in again (not while walking: it throws).
   else if (pointerLocked && physics.state.holding && !foot.active) desktop.setDropIn(true);
 });
@@ -1351,13 +1370,17 @@ function renderFrame(alpha: number): void {
   if (jump || hail) jumpAsked = true;
   if (jumpAsked) jumpToFriend();
   updateSaver(dt, now);
-  if (menu.open) { if (!saver.on && !saver.padQuiet) menu.pad(); return; }
+  if (menu.open) { crosshair.show(false); if (!saver.on && !saver.padQuiet) menu.pad(); return; }
   if (foot.takeToggle(dt, xr.active ? xr.input.body : null)) toggleFoot();
+  crosshair.show(foot.active && !xr.active);
   if (foot.active) {
     if (xr.active) {
       camera.getWorldDirection(trailP);
       foot.walkHeadset(dt, xr.input.body, yawOf(trailP.x, trailP.z), xr.manager.status.stickX, xr.manager.status.stickY, xr.rig.dolly);
-    } else desktopGazeYaw = foot.walkFlat(dt, desktopGazeYaw, pointerLocked);
+    } else {
+      foot.setLook(camera.getWorldPosition(lookPos), camera.getWorldDirection(lookDir), origin);
+      desktopGazeYaw = foot.walkFlat(dt, desktopGazeYaw, pointerLocked);
+    }
   }
   if (s.holding && padPlay.skip) callMenu();
   if (padPlay.takeFirstUse() && view === 'first' && !params.has('view') && !xr.active) toggleView();

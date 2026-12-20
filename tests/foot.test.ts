@@ -102,3 +102,26 @@ describe('walking', () => {
     expect(w.z).toBeGreaterThan(-2.01);
   });
 });
+
+describe('snowball shooter', () => {
+  it('calls a ball at head height a headshot and one at the belly not', async () => {
+    const { Snowballs, BallTargets } = await import('../src/foot/Snowballs');
+    const flat = () => 0;
+    for (const [y, head] of [[1.75, true], [1.0, false]] as const) {
+      const b = new Snowballs(), t = new BallTargets(2);
+      t.add(0, 10, 0, 0, 0, 0, 0);
+      let got: boolean | null = null;
+      b.throw(-1, 0, y, 0, 60, 0, 0);
+      for (let i = 0; i < 60 && got === null; i++) b.step(1 / 120, flat, t, (_o, who, _x, _y, _z, _a, _b, _c, h) => { if (who === 0) got = h; });
+      expect(got).toBe(head);
+    }
+  });
+  it('finds the body a crosshair looks at, and the height on it', async () => {
+    const { BallTargets, lookHits } = await import('../src/foot/Snowballs');
+    const t = new BallTargets(2), p = new Float64Array(3);
+    t.add(3, 20, 0, 0, 0, 0, 0);
+    expect(lookHits(0, 1.7, 0, 1, 0, 0, t, 70, p)).toBe(0);
+    expect(p[1]).toBeCloseTo(1.7);
+    expect(lookHits(0, 1.7, 0, 0, 0, 1, t, 70, p)).toBe(-1);
+  });
+});
