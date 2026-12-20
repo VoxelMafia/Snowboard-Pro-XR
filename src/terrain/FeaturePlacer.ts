@@ -116,6 +116,8 @@ const RAIL_CACHE = 1024;
 /** How much steeper (rise per metre) a crazy tube may fall from one piece to the next. */
 const TUBE_BEND = 0.22;
 export const PROP_RADIUS = 0.9;
+/** How far a pond's water lies below its snowy shore, metres, and how wide the bank down to it is. */
+export const POND_SINK = 1.2, POND_BANK = 4;
 
 /** Landforms a world is made of (a cliff or a rock band is shaped over: the face is cut for the monster). A monster kicker is never shaped across one. */
 const LANDFORMS: ReadonlySet<FeatureKind> = new Set<FeatureKind>(['spine', 'couloir', 'crevasse', 'pond', 'halfpipe', 'quarter', 'catTrack']);
@@ -428,7 +430,7 @@ export class FeaturePlacer implements RailProvider {
     const deep = fz === 'japan' ? 0.3 : fz === 'shredverse' ? 0.35 : 0;
     const offPiste = 0.55 + pillow * 0.2 + deep;
     // Open water carries no snow; its banks thicken back to the full pack.
-    const wet = fz === 'glacier' || fz === 'shredverse' || fz === 'glades' ? this.pondBlendAt(s, l) : 0;
+    const wet = fz !== null ? this.pondBlendAt(s, l) : 0;
     const depth = (g * 0.04 + (1 - g) * offPiste) * (1 - wet);
     return this.resortMode ? depth : this.kickerSnow(s, l, depth);
   }
@@ -715,25 +717,61 @@ export class FeaturePlacer implements RailProvider {
 
   /**
    * Ponds and lakes: a flat sheet of open water (the feature's deck, between an upstream and a
-   * downstream bank of inRun and landing metres). The water itself is a rounded square inside
-   * the flat; the decorate pass levels the ground under it and blends the banks back into the face.
+   * downstream bank of inRun and landing metres). The decorate pass levels the ground under it,
+   * blends the banks back into the face and sinks the water POND_SINK below its snowy shore, the
+   * way a tarn lies in its basin below the rim. The shoreline is a lobed, kidney-bent blob of its
+   * own for every pond (a few waves round its centre and a ragged edge), never a rounded square.
+   * `depth` runs 0 at the shore to 1 out in the deep middle (the snow shader colours by it), `sink`
+   * from 0 at the top of the shore bank to 1 at the waterline.
    */
-  private readonly pond = { blend: 0.5, water: 0.5 }; // (reused: read it before the next call)
-  private pondShape(f: Feature, s: number, l: number): { blend: number; water: number } {
+  private readonly pond = { blend: 0.5, water: 0.5, depth: 0, sink: 0 }; // (reused: read it before the next call)
+  private pondShape(f: Feature, s: number, l: number): { blend: number; water: number; depth: number; sink: number } {
     const out = this.pond;
-    out.blend = out.water = 0;
+    out.blend = out.water = out.depth = out.sink = 0;
     const u = s - f.s, dl = Math.abs(l - f.lateral);
-    const PB = 10; // lateral bank
+    const PB = Math.min(10, f.inRun); // lateral bank (a little tarn's as narrow as its ends)
     const w = f.width / 2;
     if (u <= 0 || u >= f.length || dl >= w + PB || !this.terrain || !this.pondFits(f, this.terrain)) return out;
-    const along = u < f.inRun ? smooth(u / f.inRun) : u > f.inRun + f.deck ? smooth((f.length - u) / f.landing) : 1;
-    out.blend = along * (dl < w ? 1 : smooth(1 - (dl - w) / PB));
-    // The shoreline: a rounded square, a little ragged, always inside the levelled flat.
-    const x = Math.abs((u - f.inRun) / f.deck * 2 - 1), y = dl / w;
-    const wob = 0.06 * valueNoise2(this.seed + 151, s * 0.2, l * 0.2);
-    const q = Math.pow(x ** 4 + y ** 4, 0.25) + wob;
-    out.water = u < f.inRun || u > f.inRun + f.deck ? 0 : Math.min(1, Math.max(0, (0.94 - q) / 0.06));
+    // The shoreline: q is 1 on it, less on the water.
+    // (its own lobes from its id: three phases of 5 bits, four sizes of 3 bits)
+    const h = hash2(this.seed ^ 0x7a12, f.id), TAU = Math.PI * 2 / 31;
+    const bend = (((h >>> 23) & 7) / 7 - 0.5) * 0.2; // (a kidney: the far ends curl one way)
+    const y = (l - f.lateral) / w;
+    const x = (u - f.inRun) / f.deck * 2 - 1 + bend * (y * y - 0.35);
+    const a = Math.atan2(y, x), r = Math.hypot(x, y);
+    const R0 = 0.82 + 0.08 * ((h >>> 14) & 7) / 7 * Math.cos(2 * a + (h & 31) * TAU)
+      + 0.07 * ((h >>> 17) & 7) / 7 * Math.cos(3 * a + ((h >>> 5) & 31) * TAU)
+      + 0.03 * ((h >>> 20) & 7) / 7 * Math.cos(5 * a + ((h >>> 10) & 31) * TAU);
+    // (no lobe, kidney bend counted in, reaches the edge of the footprint: the big ones are squeezed
+    // in softly, so the shore stays round and lobed instead of being cut straight)
+    const R = R0 > 0.8 ? 0.8 + (R0 - 0.8) * 0.4 : R0;
+    const q = r / R + 0.05 * valueNoise2(this.seed + 151, s * 0.2, l * 0.2);
+    // Metres beyond the shoreline. The basin follows the water's own lobes: a narrow flat beach, then
+    // the bank, as long as the feature's bank up and down the fall line and PB at the sides (no
+    // rectangle of levelled snow round it), fading to nothing at the feature's footprint.
+    const cx = x / Math.max(r, 1e-6), cy = y / Math.max(r, 1e-6), axial = cx * cx;
+    const out1 = (q - 1) * R * Math.hypot(cx * f.deck / 2, cy * w);
+    const bank = x > 0 ? f.landing : f.inRun;
+    out.blend = smooth(1 - (out1 - 1.5) / (PB + (bank - PB) * axial)) * smooth(u / 2) * smooth((f.length - u) / 2) * smooth((w + PB - dl) / 2);
+    const inDeck = u >= f.inRun && u <= f.inRun + f.deck;
+    // (soft over a couple of metres: the 2 m mesh draws a smooth shore; a lobe that would reach past
+    // the levelled flat fades out before its edge instead of being cut straight)
+    const xr = Math.abs((u - f.inRun) / f.deck * 2 - 1);
+    out.water = inDeck ? smooth((1 - q) / 0.22) * smooth((1 - xr) / 0.15) * smooth((1 - Math.abs(y)) / 0.15) : 0;
+    out.depth = inDeck ? smooth((1 - q - 0.06) / 0.6) : 0;
+    // The snow bank down to the water: POND_BANK metres wide at the sides, up and down the fall line
+    // as long as the bank there, so a skimmer glides in and rides out on one smooth ramp.
+    out.sink = smooth(1 - out1 / (POND_BANK + (bank - POND_BANK) * axial)) * out.blend;
     return out;
+  }
+
+  /** How deep the open water at (s, l) is, 0 at its shore to 1 in the deep middle (0 off the water). */
+  waterDepthAt(s: number, l: number): number {
+    if (this.resortMode) return 0;
+    let m = 0;
+    const list = this.featuresAt(s, l);
+    for (let i = 0; i < list.length; i++) if (list[i]!.kind === 'pond') m = Math.max(m, this.pondShape(list[i]!, s, l).depth);
+    return m;
   }
 
   /** Open water, 0..1 (1 on the water, 0 on its banks and everywhere else). */
@@ -1872,10 +1910,10 @@ export class FeaturePlacer implements RailProvider {
         if (s <= f.s || s >= f.s + f.length) continue;
         const target = level - gen.spline.y(s);
         for (let j = 0; j < chunk.nl; j++) {
-          const m = this.pondShape(f, s, l0 + j * gen.cell).blend;
+          const p = this.pondShape(f, s, l0 + j * gen.cell), m = p.blend;
           if (m <= 0) continue;
           const k = i * chunk.nl + j;
-          chunk.heights[k] = chunk.heights[k]! + (target - chunk.heights[k]!) * m;
+          chunk.heights[k] = chunk.heights[k]! + (target - chunk.heights[k]!) * m - POND_SINK * p.sink;
         }
       }
       yield;

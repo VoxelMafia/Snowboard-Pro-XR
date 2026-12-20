@@ -136,7 +136,10 @@ export class TileBaker {
         // Glacier ice: serac faces and crevasse walls (blue in the snow shader; a cool cast here too).
         const ice = this.features ? this.features.iceAt(s, l) : 0;
         this.ice[k] = ice;
-        this.water[k] = this.features ? this.features.waterAt(s, l) : 0;
+        // Open water, as the snow shader reads it (negative in the rock channel): the shallow edge of
+        // the shore 0..1 (snow turning to a rim of ice), open water 1..2, and up to one more where deep.
+        const wet = this.features ? this.features.waterAt(s, l) : 0;
+        this.water[k] = wet <= 0 ? 0 : wet < 0.3 ? wet / 0.3 : 1 + (wet - 0.3) / 0.7 * (1 + this.features!.waterDepthAt(s, l));
         if (ice > 0) {
           slot.color[k * 3] = slot.color[k * 3]! * (1 - 0.3 * ice);
           slot.color[k * 3 + 1] = slot.color[k * 3 + 1]! * (1 - 0.1 * ice);
@@ -194,8 +197,9 @@ export class TileBaker {
         if (slot.rock[k]! > 0 && this.features.snowShapedAt(cs, cl)) slot.rock[k] = 0;
         // Glacier ice rides the same channel, negative: the snow shader draws banded blue ice there.
         if (this.ice[k]! > 0.05) slot.rock[k] = -this.ice[k]!;
-        // Open water below that again: -1 to -2 (a vertex between water and snow reads as an icy rim).
-        if (this.water[k]! > 0) slot.rock[k] = -1 - this.water[k]!;
+        // Open water below that again: -1 to -2 (its shallow edge -0..-1 is a rim of ice), down to -3
+        // out where it is deep.
+        if (this.water[k]! > 0) slot.rock[k] = -this.water[k]!;
       }
     }
     yield;
