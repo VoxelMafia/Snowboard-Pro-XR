@@ -35,6 +35,7 @@ import { RiderTracks } from './render/RiderTracks';
 import { markSummit } from './render/SummitMarks';
 import { BestTrack } from './render/BestTrack';
 import { GHOSTS, GhostRiders } from './render/GhostRiders';
+import { GRAB_KINDS } from './render/CrewModel';
 import { BestRun } from './progress/BestRun';
 import { arrival, besideFriend, bump, standBeside, startSpot, type CrewWorld } from './net/Crew';
 import { Doing, still } from './net/Motion';
@@ -243,7 +244,7 @@ const friends = new FriendRiders(ghosts, quality.name === 'desktop');
 scene.add(friends.group);
 room.onOtherMountain = (other, code) => { location.search = `?seed=${other}&room=${code}`; };
 addEventListener('pagehide', () => room.leave());
-const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0 };
+const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0 };
 let rideTime = 0;
 /** This run jumped to a friend: not one line down the mountain any more, so it can't be the best one. */
 let runJumped = false;
@@ -973,6 +974,7 @@ function renderFrame(alpha: number): void {
     rideSample.yaw = Math.atan2(s.forward.x, -s.forward.z);
     rideSample.flip = s.flipAngle;
     rideSample.edge = s.edgeAngle;
+    rideSample.grab = s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
     rideSample.rail = s.rail ? (s.rail.style === 'boardslide' ? 2 : 1) : 0;
     if (!runJumped) bestRun.record(rideSample);
   }

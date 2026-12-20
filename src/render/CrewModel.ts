@@ -3,6 +3,7 @@ import { makeBoardModel, NIGHT_GLOW, groundGlowGeometry, underGlowGeometry } fro
 import { fabric } from './Fabric';
 import { MeshBatch } from './MeshBatch';
 import { RiderModel, type RiderPose } from './RiderModel';
+import type { GrabKind } from '../core/EventBus';
 
 /**
  * The crew's body: the main rider himself (same clothes, head kit, boots, bindings and board),
@@ -24,6 +25,13 @@ const POSES = {
   method: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Method' },
   indy: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Indy' },
   nose: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Nose grab' },
+  mute: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Mute' },
+  melon: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Melon' },
+  stalefish: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Stalefish' },
+  japan: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Japan' },
+  crail: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Crail' },
+  roastBeef: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Roast beef' },
+  tail: { speed: 12, air: true, compression: 0.6, grab: 1, grabKind: 'Tail grab' },
   /** Spinning, pulled in tight: arms wrapped to the body, knees up, the twist running up from the hips. One for each way round. */
   spinLeft: { speed: 12, air: true, compression: 0.3, spinRate: 8 },
   spinRight: { speed: 12, air: true, compression: 0.3, spinRate: -8 },
@@ -35,6 +43,10 @@ export type CrewPose = keyof typeof POSES;
 const POSE_NAMES = Object.keys(POSES) as CrewPose[];
 export const POSE_COUNT = POSE_NAMES.length;
 export const poseIndex = (p: CrewPose): number => POSE_NAMES.indexOf(p);
+/** Every grab the rider can do, in the order a kept run stores it (1 = the first, 0 = no grab). */
+export const GRAB_KINDS = ['Indy', 'Mute', 'Method', 'Melon', 'Stalefish', 'Japan', 'Crail', 'Roast beef', 'Nose grab', 'Tail grab'] as const satisfies readonly GrabKind[];
+/** The crew's pose for each of them, same order. */
+export const GRAB_POSES: readonly number[] = GRAB_KINDS.map((g) => POSE_NAMES.findIndex((n) => (POSES[n] as { grabKind?: string }).grabKind === g));
 
 const SPIN_LEFT = poseIndex('spinLeft'), SPIN_RIGHT = poseIndex('spinRight');
 /**
