@@ -144,6 +144,8 @@ export interface ResortProp {
 const LIFT_PERIOD = 1500;
 const LIFT_SPAN = 1150;
 const TOWER_GAP = 70;
+/** Rails on ridges (railsOnRidges): crests tried and lines laid per section, and how much of a crest (FeaturePlacer.ridge) counts. */
+const RIDGE_TRIES = 12, RIDGE_LINES = 2, RIDGE_CREST = 0.65;
 
 /** A boulder or outcrop on a rock face; solid (the rider can hit it). */
 export interface Rock {
@@ -1052,6 +1054,8 @@ export class FeaturePlacer implements RailProvider {
         }
         return true;
       }, (f) => laid.push(f));
+      // Rails on the crests too, on whatever ground the wild layer left.
+      this.railsOnRidges(k, b, laid);
     }
     if (this.keepOut) {
       const all = list;
@@ -1107,6 +1111,73 @@ export class FeaturePlacer implements RailProvider {
    * running down it), before the line goes on. Most kickers get one where the
    * ground below its landing is free; the rail starts drifted in, 3 m past the end of the landing.
    */
+  /**
+   * Rails on the ridges, not only down the gullies (Darius, 2026-12-20: "also place rails on kämmen").
+   * Where a freeride face has a clear crest, up to two lines follow it down: an old pasture fence
+   * along the ridge back (as on real alpine spurs, where fences mark the crest) or a steel tube line
+   * laid over the ridgeline, each bay bending with the crest. Laid last, only where the ground is
+   * still free: nothing laid before moves.
+   */
+  private railsOnRidges(k: number, b: number, laid: Feature[]): void {
+    const L = this.sectionLength, s0 = k * L, bc = b * BAND;
+    const h = hash2(this.bandSeed(b) ^ 0x41d6, k);
+    const r = (i: number): number => (hash2(h, i) >>> 8) / 16777216;
+    let n = 0, lines = 0;
+    for (let c = 0; c < RIDGE_TRIES && lines < RIDGE_LINES; c++) {
+      const tube = r(c * 8) < 0.45, len = tube ? 8 : 10;
+      const count = tube ? 4 + Math.floor(r(c * 8 + 1) * 3) : 4 + Math.floor(r(c * 8 + 1) * 4);
+      const start = s0 + 12 + r(c * 8 + 2) * (L - 24 - count * len);
+      if (start < s0 + 8) continue;
+      // The crest nearest a random point across the face, if it is a real one.
+      const l0 = this.snapToLandform(start, bc + (r(c * 8 + 3) * 2 - 1) * (this.rideHalf - 20), 1, 45);
+      if (this.ridge(start, l0) < RIDGE_CREST || Math.abs(l0 - bc) > this.rideHalf - 12) continue;
+      // Each bay ends on the crest further down (a bay bends 2.5 m at most).
+      const pts: number[] = [l0];
+      let ok = true;
+      for (let j = 1; j <= count && ok; j++) {
+        const s = start + j * len, prev = pts[j - 1]!;
+        const at = Math.max(prev - 2.5, Math.min(prev + 2.5, this.snapToLandform(s, prev, 1, 8)));
+        if (this.ridge(s, at) < RIDGE_CREST - 0.15) ok = false;
+        pts.push(at);
+      }
+      if (!ok) continue;
+      // Clear of everything laid, of other lines and of the open fall line down the face.
+      const lo = Math.min(...pts), hi = Math.max(...pts);
+      const probe: Feature = {
+        kind: 'rail', id: -1, s: start, lateral: (lo + hi) / 2, length: count * len, width: hi - lo + 3, height: 0, inRun: 0, deck: 0,
+        landing: 0, knuckleHeight: 0, count: 0, side: 1, topStart: 0, topEnd: 0, gapA: 0, gapB: 0, huge: false,
+      };
+      let clear = true;
+      for (let u = 0; u <= count * len && clear; u += 8) {
+        const s = start + u;
+        if (Math.abs(probe.lateral - this.corridorCenter(s, b)) < this.corridorHalf(s) + probe.width / 2 + 6) clear = false;
+      }
+      if (clear) for (const g of laid) {
+        if (g.kind === 'glade') continue;
+        if (this.overlaps(probe, g, 4) || this.shapes(g, probe)) { clear = false; break; }
+        if (g.line !== undefined && Math.abs(g.lateral - probe.lateral) < (g.width + probe.width) / 2 + 10 && g.s < start + count * len + 10 && start < g.s + g.length + 10) { clear = false; break; }
+        // (never in the flight or run-out of a drop above it)
+        if ((g.kind === 'cliff' || g.kind === 'rockBand' || g.kind === 'crevasse') && start + count * len > g.s && start < g.s + g.length + 25 && Math.abs(g.lateral - probe.lateral) < (g.width + probe.width) / 2 + 6) { clear = false; break; }
+      }
+      if (!clear) continue;
+      let top = 0.15, line = 0;
+      for (let j = 0; j < count; j++) {
+        const sk = pts[j + 1]! - pts[j]!;
+        const id = 2 ** 47 + (k * 64 + n++) * 65536 + (b + 32768);
+        if (j === 0) line = id;
+        // (a fence's last bay sinks into the snow; a tube rises over the crest's rolls and steps down at its end)
+        const topEnd = tube ? (j === count - 1 ? 0.45 : j % 3 === 1 ? 0.95 : 0.7) : j === count - 1 ? 0.6 : 1;
+        laid.push({
+          kind: 'rail', id, s: start + j * len, lateral: pts[j]! + sk / 2, length: len, width: 1.2 + Math.abs(sk), height: 0, inRun: 0, deck: 0,
+          landing: 0, knuckleHeight: 0, count: 0, side: 1, topStart: top, topEnd, gapA: 0, gapB: 0, huge: false, natural: true,
+          skew: sk, line, piece: j, pieces: count, look: tube ? (r(c * 8 + 4) < 0.5 ? 'tubeOrange' : 'tubePurple') : 'pasture',
+        });
+        top = topEnd;
+      }
+      lines++;
+    }
+  }
+
   private railsBelowKickers(k: number, b: number, laid: Feature[]): void {
     const s0 = k * this.sectionLength, end = s0 + this.sectionLength - 6;
     let n = 0;
