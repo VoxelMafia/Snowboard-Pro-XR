@@ -604,11 +604,13 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
         // No sunlight inside a tunnel. The sun's shadow map cannot be trusted there: it holds the
         // tunnel's own roof (the terrain's back faces) at the ceiling's very depth, so patches of
         // the ceiling came out sunlit (white shards, like holes in the wall), and on a headset the
-        // ground casts no shadow at all. The sky's soft light and the headlamp still reach in.
+        // ground casts no shadow at all. The sky's soft light and the headlamp still reach in. (Cut
+        // by how far in from the mouths a point is, aRelief.y < 0: not by the ice, which reaches out
+        // over the rounded rims, open to the sky, where cutting the sun left dark jagged patches.)
         '#include <lights_fragment_begin>',
         THREE.ShaderChunk.lights_fragment_begin.replace(
           'getDirectionalLightInfo( directionalLight, directLight );',
-          'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= 1.0 - smoothstep(1.2, 2.0, vRelief.x);',
+          'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= 1.0 - smoothstep(0.1, 0.6, -vRelief.y);',
         ),
       )
       .replace(
