@@ -1,0 +1,22 @@
+/**
+ * The rider's clothing colours, in one place: the third-person rider (shell, skinned outfit and the
+ * fallback lofted clothes) and the first-person VR body all read from here, so they always match.
+ * A colour setting for the player can later write into OUTFIT before the rider is built.
+ *
+ * Classic black (Darius 2026-12-20). Not pure black: near-black fabrics with a cool grey sheen read
+ * as cloth in the snow light instead of a hole in the picture, and the panels differ by a shade so
+ * seams, cuffs and the hem band still show.
+ */
+export const OUTFIT = {
+  jacket: 0x1c1d20,
+  /** Hem band, cuffs, collar, rib. */
+  jacketDark: 0x111214,
+  /** Shoulder yoke and storm flap. */
+  yoke: 0x2a2c30,
+  /** Piping where yoke meets body, and the hood cords. */
+  piping: 0x4a4d53,
+  zip: 0x0b0b0c,
+  pants: 0x202124,
+  /** Sheen tint on the black cloth (was a warm red glow on the red jacket). */
+  sheen: 0x8e96a2,
+};
