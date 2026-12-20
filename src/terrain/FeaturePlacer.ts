@@ -108,6 +108,10 @@ export type LineLook = 'trunk' | 'avyFence' | 'pasture' | 'cable' | 'tubeOrange'
  * around the rider, the wild layer's lines included (fewer and the cache throws out lines still
  * in reach, rebuilding them every step).
  */
+/** Snow left loose on a kicker's shovelled run-in, ramp and lip, m: packed firm like a groomer. */
+const PACKED = 0.04;
+/** A monster's run-in keeps a softer top: its speed and reach are tuned on it. */
+const MONSTER_PACKED = 0.22;
 const RAIL_CACHE = 1024;
 /** How much steeper (rise per metre) a crazy tube may fall from one piece to the next. */
 const TUBE_BEND = 0.22;
@@ -514,9 +518,29 @@ export class FeaturePlacer implements RailProvider {
    * (a firm track sunk into the powder, widening onto the ramp), and its landing is the deepest
    * untouched snow on the slope.
    */
+  /**
+   * How firmly a crew packed the snow at (s, l), 0..1: a backcountry kicker's sidestepped run-in,
+   * its ramp and lip (drawn smoother, with faint sidestep ridges, like a groomer). 0 elsewhere.
+   */
+  kickerPacked(s: number, l: number): number {
+    if (this.resortMode) return 0;
+    const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
+    for (let near = 0; near < 2; near++) {
+      if (near === 1 && l - b * BAND >= SEAM_REACH - BAND / 2) break; // (see kickerAt)
+      const list = this.kickers(k, b - near);
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i]!, u = s - f.s;
+        if (f.sculpt || u <= 0 || u >= f.inRun + 1.5 || Math.abs(l - f.lateral) > f.width / 2 + 4) continue;
+        const m = this.kickerWorked(f, Math.min(u, f.inRun - 0.01), l - f.lateral, 1.5) * (u < f.inRun ? 1 : 1 - (u - f.inRun) / 1.5);
+        if (m > 0) return m;
+      }
+    }
+    return 0;
+  }
+
   private kickerSnow(s: number, l: number, depth: number): number {
     const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
-    let add = 0, pack = 0;
+    let add = 0, pack = 0, firm = 0;
     for (let near = 0; near < 2; near++) {
       if (near === 1 && l - b * BAND >= SEAM_REACH - BAND / 2) break; // (see kickerAt)
       const list = this.kickers(k, b - near);
@@ -532,14 +556,15 @@ export class FeaturePlacer implements RailProvider {
         }
         if (Math.abs(dl) > half + 8) continue;
         const v = u - f.inRun; // metres past the lip
-        if (v < 1.5) { pack = Math.max(pack, this.kickerWorked(f, u, dl, 1.5)); continue; }
-        add = Math.max(add, 0.4 * smooth((v - 1.5) / 8) * smooth((f.length - u) / 10) * this.fade(dl, half + 2, 6));
+        // (packed firm on the run-in, ramp and lip; back to powder over the cut face and the knuckle)
+        if (v < 4) firm = Math.max(firm, this.kickerWorked(f, Math.min(u, f.inRun - 0.01), dl, 1.5) * (v < 0 ? 1 : 1 - smooth(v / 4)));
+        if (v > 1.5) add = Math.max(add, 0.4 * smooth((v - 1.5) / 8) * smooth((f.length - u) / 10) * this.fade(dl, half + 2, 6));
       }
     }
     // Where kickers overlap, every one counts: the most packed track and the deepest landing sheet.
     // (Taking the first kicker found, the snow stepped wherever its footprint ended inside another's.)
-    const d = depth + add;
-    return d + (Math.min(d, 0.22) - d) * pack;
+    const d = depth + add, m = d + (Math.min(d, MONSTER_PACKED) - d) * pack;
+    return m + (Math.min(m, PACKED) - m) * firm;
   }
 
   // --- Landforms ---------------------------------------------------------------------------

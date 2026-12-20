@@ -116,7 +116,7 @@ export class TileBaker {
         slot.pos[k * 3 + 2] = this.w[1]! - o.z;
         slot.uv[k * 2] = l / 4;
         slot.uv[k * 2 + 1] = s / 4;
-        const p = this.features ? this.features.groomed(s, l) : 0;
+        const p = this.features ? Math.max(this.features.groomed(s, l), 0.8 * this.features.kickerPacked(s, l)) : 0;
         slot.piste[k] = p;
         const off = 1 - p;
         slot.relief[k * 2] = 0;
