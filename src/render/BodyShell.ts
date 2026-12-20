@@ -1,8 +1,9 @@
+import { OUTFIT } from './OutfitColors';
 import * as THREE from 'three';
 import { fabric } from './Fabric';
 import { skinOf, smin } from './GloveFingers';
 
-const RED = 0xd9281b, RED_DARK = 0x9a1b12, PANTS = 0x303b49, FLAP = 0x2c2f36;
+const RED = OUTFIT.jacket, RED_DARK = OUTFIT.jacketDark, PANTS = OUTFIT.pants, FLAP = OUTFIT.yoke;
 
 /**
  * Rest build, metres, of a 1.8 m rider (the bones stretch to whatever lengths the body is posed
@@ -312,7 +313,7 @@ export class BodyShell {
     this.geometry.setIndex(b.index);
     // Smooth shell cloth with a soft sheen. No snow specks: on a surface this close to the eyes
     // they read as facets, and the point of the one skin is that it has none.
-    const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: 0xff7a66, snow: 0, side: THREE.DoubleSide });
+    const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: OUTFIT.sheen, snow: 0, side: THREE.DoubleSide });
     mat.emissive.set(0x171615); // snow bounce: seen against the low sun, the body must not go to silhouette
     this.mesh = new THREE.Mesh(this.geometry, mat);
     this.mesh.frustumCulled = false; // posed every frame right at the camera

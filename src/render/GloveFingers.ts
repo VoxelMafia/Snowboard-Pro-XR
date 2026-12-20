@@ -1,9 +1,10 @@
+import { OUTFIT } from './OutfitColors';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Soft-shell back, leather palm, a bone-coloured knuckle stripe, a red pull tab and the jacket's own red cuff. */
 const SHELL = 0x23262c, SHELL_HI = 0x2f333b, LEATHER = 0x8f7354, LEATHER_DARK = 0x5f4a34, BONE = 0xd8d2c4, SLEEVE_IN = 0x2a0a08;
-const STITCH = 0x8f949c, STRAP = 0x14161a, BUCKLE = 0x9aa0a8, RED = 0xd9281b, RED_DARK = 0x9a1b12;
+const STITCH = 0x8f949c, STRAP = 0x14161a, BUCKLE = 0x9aa0a8, RED = OUTFIT.jacket, RED_DARK = OUTFIT.jacketDark; // sleeve end and cuff tab
 
 function paint(g: THREE.BufferGeometry, color: (x: number, y: number, z: number) => number, m?: THREE.Matrix4): THREE.BufferGeometry {
   const pos = g.getAttribute('position');

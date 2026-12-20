@@ -1,3 +1,4 @@
+import { OUTFIT } from './OutfitColors';
 import * as THREE from 'three';
 import type { SuperKind } from '../physics/Bindings';
 import type { RiderInputState } from '../physics/Biomechanics';
@@ -340,8 +341,8 @@ const TORSO_D = [[0, 0.2], [0.143, 0.19], [0.286, 0.168], [0.429, 0.152], [0.571
 const TORSO_W = [[0, 0.3], [0.143, 0.275], [0.286, 0.23], [0.429, 0.214], [0.571, 0.224], [0.714, 0.218], [0.786, 0.196], [0.857, 0.118], [1, 0.074]] as const;
 // Jacket styling, baked into vertex colours: bright red body under a charcoal shoulder yoke and hood,
 // cream piping where they meet, a dark two-way zip, angled welt pockets, ribbed hem and cuffs. No logos.
-const J_RED = new THREE.Color(0xd9281b), J_YOKE = new THREE.Color(0x26282d), J_PIPE = new THREE.Color(0xe9dfc8);
-const J_RIB = new THREE.Color(0x9a1b12), J_ZIP = new THREE.Color(0x141518);
+const J_RED = new THREE.Color(OUTFIT.jacket), J_YOKE = new THREE.Color(OUTFIT.yoke), J_PIPE = new THREE.Color(OUTFIT.piping);
+const J_RIB = new THREE.Color(OUTFIT.jacketDark), J_ZIP = new THREE.Color(OUTFIT.zip);
 const YOKE_T = 0.615, PIPE_W = 0.022;
 /** Signed angle from the front of the jacket, -pi..pi. */
 const fromFront = (a: number) => (a > Math.PI ? a - TAU : a);
@@ -588,11 +589,11 @@ export class RiderModel {
 
   /** detail: 1 = full mesh (desktop), lower = fewer rings and segments (Quest). */
   constructor(detail = 1) {
-    const jacket = fabric({ color: 0xffffff, sheenColor: 0xffb4a0, repeat: [3, 5], snow: 0.4, side: THREE.DoubleSide }); // colours are painted per vertex
-    const yoke = fabric({ color: 0x26282d, sheenColor: 0x9aa4b0, repeat: [3, 3], snow: 0.4 });
-    const cord = fabric({ color: 0xe9dfc8, sheenColor: 0xffffff, repeat: [1, 1], snow: 0 });
-    const pants = fabric({ color: 0x303b49, sheenColor: 0xd7e2ee, repeat: [3, 6], snow: 0.3, side: THREE.DoubleSide });
-    const sleeve = fabric({ color: 0xffffff, sheenColor: 0xffb4a0, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
+    const jacket = fabric({ color: 0xffffff, sheenColor: OUTFIT.sheen, repeat: [3, 5], snow: 0.4, side: THREE.DoubleSide }); // colours are painted per vertex
+    const yoke = fabric({ color: OUTFIT.yoke, sheenColor: 0x9aa4b0, repeat: [3, 3], snow: 0.4 });
+    const cord = fabric({ color: OUTFIT.piping, sheenColor: 0xffffff, repeat: [1, 1], snow: 0 });
+    const pants = fabric({ color: OUTFIT.pants, sheenColor: 0xd7e2ee, repeat: [3, 6], snow: 0.3, side: THREE.DoubleSide });
+    const sleeve = fabric({ color: 0xffffff, sheenColor: OUTFIT.sheen, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
     const helmet = new THREE.MeshStandardMaterial({ color: 0x51555b, roughness: 0.55 });
     const glove = fabric({ color: 0x16171a, sheenColor: 0x4a5058, repeat: [3, 3], snow: 0 });
     const palm = fabric({ color: 0x3a3028, roughness: 0.65, sheen: 0.2, repeat: [2, 2], snow: 0 });
@@ -651,7 +652,7 @@ export class RiderModel {
     // batch each frame; the parts themselves are only used for posing.
     const parts: THREE.Mesh[] = [];
     this.root.traverse((o) => { if (o instanceof THREE.Mesh) parts.push(o); });
-    const cloth = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.15, sheenColor: 0xffe8c0, repeat: [2, 3], normalScale: 0.5, snow: 0.3, side: THREE.DoubleSide });
+    const cloth = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.15, sheenColor: OUTFIT.sheen, repeat: [2, 3], normalScale: 0.5, snow: 0.3, side: THREE.DoubleSide });
     this.batch = new MeshBatch(this.root, parts, cloth);
     this.batch.mesh.receiveShadow = false; // casts only: low-sun self-shadow streaks read as dirt on cloth
     // Let the driver's shell enter the bottom of the POV just like a chest-mounted action camera,
