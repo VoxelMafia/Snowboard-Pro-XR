@@ -239,6 +239,17 @@ describe('monster kickers', () => {
   for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.sculpt) monsters.push({ f, k, b });
   const tag = (f: Feature): string => `monster s=${f.s.toFixed(0)} l=${f.lateral.toFixed(0)}`;
 
+  it('rides in off the powder with no step up: the snow under a monster run-in bends in gently', () => {
+    const bad: string[] = [];
+    for (const { f } of monsters) for (const dl of [0, -2, 2]) {
+      const r: number[] = [];
+      for (let u = -10; u < f.runIn! + 2; u += 1) { const s = f.s + u, l = f.lateral + dl; r.push(terrain.heightLocal(s, l) - fp.snowDepth(s, l)); }
+      // (the grade may only turn up by so much from one metre to the next: 0.25 m/m, a step up was 0.66)
+      for (let i = 2; i < r.length; i++) { const c = r[i]! - 2 * r[i - 1]! + r[i - 2]!; if (c > 0.25) bad.push(`${tag(f)} dl=${dl} u=${i - 10}: ${c.toFixed(2)}`); }
+    }
+    expect(bad).toEqual([]);
+  }, 120_000);
+
   it('no wall where it ends or starts: the shaped snow eases into the mountain (rides over, never into a step)', () => {
     const bad: string[] = [];
     for (const { f } of monsters) for (const u of [-6, -2, 2, 6, f.length - 30, f.length - 20, f.length - 10, f.length - 4, f.length, f.length + 4]) {
