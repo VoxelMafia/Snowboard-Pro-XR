@@ -303,6 +303,8 @@ interface GrabStyle {
 }
 const TOE = 0.136, HEEL = -0.136;
 // Set against photos of each grab: the board comes up to the hand, and the free arm is thrown high or stretched out, never idle.
+/** Which hand takes a named grab (0 nose-side, 1 back) and where on the board (+x toe, y, -z nose); first person reads it. */
+export function grabHold(kind: string): { arm: 0 | 1; spot: readonly [number, number, number] } | undefined { return GRABS[kind]; }
 const GRABS: Record<string, GrabStyle> = {
   // Back hand on the toe edge just inside the back foot, knees to the chest, front arm thrown up and ahead.
   Indy: { arm: 1, spot: [TOE, 0.01, 0.17], tweak: [-0.1, 0.15, 0.1], hip: [-0.12, 0.42, 0.2], lean: 0.35, yaw: 0.4, roll: 0.25, free: [0.1, 0.5, 0.2] },
