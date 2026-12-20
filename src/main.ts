@@ -1554,7 +1554,6 @@ carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
 const mineQ = new THREE.Quaternion();
-const GRAB_LOOKS: Readonly<Record<string, 1 | 2 | 3>> = { Method: 1, Melon: 1, Stalefish: 1, 'Roast beef': 1, Indy: 2, Mute: 2, 'Tail grab': 2, 'Nose grab': 3, Japan: 3, Crail: 3 };
 const crewWorld: CrewWorld = { ...getUpWorld, heading: (s) => spline.heading(s), project: (x, z, hint, out) => spline.project(x, z, hint, out) };
 const landing = arrival();
 let jumpAsked = false;
@@ -1597,7 +1596,8 @@ function updateRoom(dt: number, now: number): void {
   mine.edge = s.edgeAngle / physics.cfg.maxEdgeAngle;
   mine.crouch = input.compression;
   mine.doing = s.crashed ? Doing.Fallen : s.holding ? Doing.Standing : s.rail ? Doing.Rail : s.grounded ? Doing.Riding : Doing.Air;
-  mine.grab = s.grabKind ? GRAB_LOOKS[s.grabKind] ?? 2 : 0;
+  mine.grab = s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
+  mine.slide = s.rail?.style === 'boardslide';
   if (s.holding) xr.crewLine = room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`;
   // The dream is ridden alone, somewhere else.
   if (foot.active) foot.fillMotion(mine);

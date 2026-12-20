@@ -193,14 +193,20 @@ describe('a room', () => {
 
 describe('positions on the wire', () => {
   const view = (): DataView => new DataView(new ArrayBuffer(PACKET));
-  const riding = (x: number): Motion => ({ ...still(), x, y: -1200, z: -8000, vx: 20, edge: -0.6, crouch: 0.4, rush: 1.25, doing: Doing.Air, grab: 2 });
+  const riding = (x: number): Motion => ({ ...still(), x, y: -1200, z: -8000, vx: 20, edge: -0.6, crouch: 0.4, rush: 1.25, doing: Doing.Air, grab: 7 });
 
   it('come back as they went out', () => {
     const q = new Quaternion().setFromAxisAngle(new Vector3(1, 2, 3).normalize(), 2.2);
     const m = { ...riding(312.345), qx: q.x, qy: q.y, qz: q.z, qw: q.w }, v = view(), out = still();
     pack(m, 123456, v);
     expect(unpack(v, out)).toBe(123456);
-    for (const k of Object.keys(m) as (keyof Motion)[]) expect(out[k]).toBeCloseTo(m[k], 1.9);
+    for (const k of Object.keys(m) as (keyof Motion)[]) if (k !== 'slide') expect(out[k]).toBeCloseTo(m[k] as number, 1.9);
+    // Every grab and both rail stances make it across.
+    for (let grab = 0; grab <= 10; grab++) for (const slide of [false, true]) {
+      pack({ ...m, grab, slide, doing: slide ? Doing.Rail : Doing.Air }, 1, v);
+      unpack(v, out);
+      expect([out.grab, out.slide]).toEqual([grab, slide]);
+    }
   });
 
   it('are refused when they make no sense', () => {
