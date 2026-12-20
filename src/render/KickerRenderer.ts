@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { wedgeHalf, wedgeRise } from '../terrain/BackcountryKickers';
+import { wallFall, wedgeHalf, wedgeRise } from '../terrain/BackcountryKickers';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
 import { markKickerSite, type MarkFn } from './KickerSites';
@@ -179,10 +179,8 @@ export class KickerRenderer {
         e.paintFar ??= this.buildPaint(f, false);
         e.wedge ??= this.buildWedge(f);
         pf = this.copy(e.paintFar, this.paintPos, pf);
-        // (only where the near ring draws none of it: a wedge half over the near ring's own snow
-        // floated above it as flat grey slabs on the run-in)
-        const apart = !(cv.y > cv.x) || f.s + f.runIn! > cv.y || lip + 1 < cv.x || f.lateral - hw - 1 > cv.w || f.lateral + hw + 1 < cv.z;
-        if (apart) sf = this.copy(e.wedge, this.snowPos, sf);
+        // (the terrain draws no wedge, near or far: the far one is always this one)
+        sf = this.copy(e.wedge, this.snowPos, sf);
       }
     }
     this.finish(this.paint, pf);
@@ -241,12 +239,13 @@ export class KickerRenderer {
       out[i++] = this.w[0]!; out[i++] = y; out[i++] = this.w[1]!; out[i++] = s; out[i++] = l;
     };
     // (the wedge's snow is full height to half - 0.45, where FeaturePlacer starts its fall: the top reads it there)
-    const top = (s: number, l: number): number => t.heightLocal(s, f.lateral + Math.max(-hw + 0.46, Math.min(hw - 0.46, l - f.lateral))) + 0.03;
-    const low = (s: number, l: number): number => this.drawn(s, l) - 0.06;
+    const fall = wallFall(f) + 0.01, top = (s: number, l: number): number => t.heightLocal(s, f.lateral + Math.max(-hw + fall, Math.min(hw - fall, l - f.lateral))) + 0.03;
+    // (walls stand straight down from the edge, skirted deep into the snow the terrain draws without the wedge)
+    const low = (s: number, l: number): number => Math.min(this.drawn(s, l), this.ground(s, l)) - 0.6;
     const S = (r: number): number => lip - ramp + (ramp * r) / (BODY_S - 1), L = (j: number): number => f.lateral - hw + (2 * hw * j) / (BODY_L - 1);
     const quad = (a: number[], b: number[], cc: number[], d: number[]): void => {
-      v(a[0]!, a[1]!, a[2]!); v(cc[0]!, cc[1]!, cc[2]!); v(b[0]!, b[1]!, b[2]!);
-      v(b[0]!, b[1]!, b[2]!); v(cc[0]!, cc[1]!, cc[2]!); v(d[0]!, d[1]!, d[2]!);
+      v(a[0]!, a[1]!, a[2]!); v(b[0]!, b[1]!, b[2]!); v(cc[0]!, cc[1]!, cc[2]!);
+      v(b[0]!, b[1]!, b[2]!); v(d[0]!, d[1]!, d[2]!); v(cc[0]!, cc[1]!, cc[2]!);
     };
     // (built once per kicker as it comes near, not every frame: small arrays here are fine)
     for (let r = 0; r < BODY_S - 1; r++) for (let j = 0; j < BODY_L - 1; j++) {
@@ -254,16 +253,18 @@ export class KickerRenderer {
       quad([s0, l0, top(s0, l0)], [s0, l1, top(s0, l1)], [s1, l0, top(s1, l0)], [s1, l1, top(s1, l1)]);
     }
     for (const side of [-1, 1]) for (let r = 0; r < BODY_S - 1; r++) {
-      const s0 = S(r), s1 = S(r + 1), le = f.lateral + side * hw, lo = f.lateral + side * (hw + c);
-      quad([s0, le, top(s0, le)], [s0, lo, low(s0, lo)], [s1, le, top(s1, le)], [s1, lo, low(s1, lo)]);
+      const s0 = S(r), s1 = S(r + 1), le = f.lateral + side * hw, lo = le;
+      // (each wall facing out: the right one wound the other way round)
+      if (side > 0) quad([s0, le, top(s0, le)], [s0, lo, low(s0, lo)], [s1, le, top(s1, le)], [s1, lo, low(s1, lo)]);
+      else quad([s0, lo, low(s0, lo)], [s0, le, top(s0, le)], [s1, lo, low(s1, lo)], [s1, le, top(s1, le)]);
     }
     for (let j = 0; j < BODY_L - 1; j++) {
       const l0 = L(j), l1 = L(j + 1);
-      quad([lip, l0, top(lip, l0)], [lip, l1, top(lip, l1)], [lip + c, l0, low(lip + c, l0)], [lip + c, l1, low(lip + c, l1)]);
+      quad([lip, l0, top(lip, l0)], [lip, l1, top(lip, l1)], [lip + 0.01, l0, low(lip + 0.3, l0)], [lip + 0.01, l1, low(lip + 0.3, l1)]);
     }
     for (const side of [-1, 1]) {
-      const le = f.lateral + side * hw, lo = f.lateral + side * (hw + c);
-      v(lip, le, top(lip, le)); v(lip, lo, low(lip, lo)); v(lip + c, le, low(lip + c, le));
+      const le = f.lateral + side * hw;
+      v(lip, le, top(lip, le)); v(lip, le, low(lip, le)); v(lip + 0.01, le, low(lip + 0.3, le));
     }
     return out;
   }
@@ -285,15 +286,21 @@ export class KickerRenderer {
     g.setDrawRange(0, floats / 3);
   }
 
+  /** The snow as the terrain draws it: without the kickers' wedges, a little under them (TileBaker). */
+  private ground(s: number, l: number): number {
+    const w = this.features.kickerWedge(s, l);
+    return this.terrain.heightLocal(s, l) - (w > 0 ? w + 0.04 : 0);
+  }
+
   /** The surface the near ring draws at (s, l): its own triangles over the grid it samples. */
   private drawn(s: number, l: number): number {
     const t = this.terrain, c = this.nearCell;
     const i = Math.floor(s / c), j = Math.floor(l / c), ti = s / c - i, tj = l / c - j;
     const s0 = i * c, l0 = j * c;
-    const ha = t.heightLocal(s0, l0), hb = t.heightLocal(s0, l0 + c), hd = t.heightLocal(s0 + c, l0);
+    const ha = this.ground(s0, l0), hb = this.ground(s0, l0 + c), hd = this.ground(s0 + c, l0);
     // (two triangles a-b-d and b-e-d, split along b-d, as TerrainRenderer indexes them)
     if (ti + tj <= 1) return ha + (hb - ha) * tj + (hd - ha) * ti;
-    const he = t.heightLocal(s0 + c, l0 + c);
+    const he = this.ground(s0 + c, l0 + c);
     return he + (hd - he) * (1 - tj) + (hb - he) * (1 - ti);
   }
 
@@ -325,7 +332,7 @@ export class KickerRenderer {
   private buildPaint(f: Feature, near: boolean): Float64Array {
     // (near, on the body's top: its edge is the wedge's edge)
     const lip = f.s + f.inRun, hw = wedgeHalf(f) - (near ? 0.01 : 0.15), ramp = f.inRun - f.runIn!;
-    const y = (s: number, l: number): number => this.terrain.heightLocal(s, f.lateral + Math.max(-hw + 0.45, Math.min(hw - 0.45, l - f.lateral))) + (near ? 0.05 : 0.08);
+    const fall = wallFall(f), y = (s: number, l: number): number => this.terrain.heightLocal(s, f.lateral + Math.max(-hw + fall, Math.min(hw - fall, l - f.lateral))) + (near ? 0.05 : 0.08);
     const out = new Float64Array(PAINT_FLOATS), v = this.grid;
     const rows = [lip - BACK, lip - MID, lip - 0.03];
     for (let r = 0; r < 3; r++) for (let j = 0; j < ACROSS; j++) {
@@ -348,9 +355,9 @@ export class KickerRenderer {
     // (and straight down each corner of the cut face to the snow below, closing the frame)
     for (const side of [-1, 1]) {
       // (near, down the body's leaning face to where it meets the snow)
-      const s = lip + 0.04, foot = near ? lip + this.nearCell + 0.04 : s;
+      const s = lip + 0.04, foot = s;
       for (let j = 0; j < 2; j++) {
-        const l = f.lateral + side * (hw + (near ? 0 : 0.1) - LINE * j), base = (near ? this.drawn(foot, l) : this.terrain.heightLocal(lip + 1.2, l)) - 0.1;
+        const l = f.lateral + side * (hw + (near ? 0 : 0.1) - LINE * j), base = this.ground(lip + 0.3, l) - 0.02;
         this.put(v, j * 3, s, l, y(lip - 0.03, l));
         this.put(v, (2 + j) * 3, foot, l, base);
       }
@@ -371,7 +378,7 @@ export class KickerRenderer {
       const u = f.runIn! + (ramp * r) / 4, s = f.s + u, sink = wedgeRise(f, u) + 1.2;
       for (let j = 0; j < 3; j++) {
         const l = f.lateral - hw + hw * j;
-        const y = t.heightLocal(s, l);
+        const y = t.heightLocal(s, f.lateral + (j - 1) * (hw - wallFall(f) - 0.01));
         this.put(v, (r * 3 + j) * 3, s, l, y);
         if (j !== 1) this.put(v, (15 + r * 2 + (j === 0 ? 0 : 1)) * 3, s, l, y - sink);
       }

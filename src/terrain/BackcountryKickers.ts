@@ -305,7 +305,8 @@ const M_START = 8, M_LEN = 246, M_LIP = 105;
 /** Half widths of the shaped snow: the run-in track, the wedge, the landing; and how far it runs out into the face. */
 export const M_TRACK = 8, M_WEDGE = 10, M_LAND = 16, M_EDGE = 28;
 /** How far a monster's wedge walls fall away to the sides, metres. */
-const M_WALL = 5;
+/** A monster wedge's side walls fall over the last M_WALL metres inside M_WEDGE (crisp, like a crew-cut kicker's). */
+const M_WALL = 1.2;
 /** The cut face under the lip, metres; the knuckle's first slope (rise per metre). */
 const M_KNUCKLE = 0.25;
 /**
@@ -525,8 +526,8 @@ export function monsterGround(f: Feature, u: number): number {
 export function monsterWedge(f: Feature, u: number, dl: number): number {
   const t = f.sculpt!, i = Math.max(0, Math.min(M_LEN - 1, Math.floor(u))), o = M_LEN + 1;
   const h = t[o + i]! + (t[o + i + 1]! - t[o + i]!) * (u - i), ad = Math.abs(dl);
-  // (its walls fall away over M_WALL: steep and crisp in the light, still a slope a rider who strays onto them can ride down)
-  return h <= 0 || ad >= M_WEDGE + M_WALL ? 0 : ad <= M_WEDGE ? h : h * smooth01(1 - (ad - M_WEDGE) / M_WALL);
+  // (its walls fall away over the last M_WALL inside the wedge, like any kicker's: KickerRenderer draws them crisp from M_WEDGE)
+  return h <= 0 || ad >= M_WEDGE ? 0 : ad <= M_WEDGE - M_WALL ? h : h * smooth01(1 - (ad - M_WEDGE + M_WALL) / M_WALL);
 }
 
 /** Half the width of a kicker's wedge (a monster's landing is wider than its wedge). */
@@ -536,6 +537,12 @@ export function wedgeHalf(f: Feature): number {
   if (f.sculpt) return M_WEDGE;
   return f.runIn === undefined ? f.width / 2 : Math.min(f.width / 2, 4.5, 2.4 + 0.3 * f.height + 0.4 * ((Math.imul(Math.round(f.s * 8) ^ Math.round(f.lateral * 8) * 0x9e3779b1, 0x85ebca6b) >>> 8) / 16777216));
 }
+/** How far inside wedgeHalf a kicker's snow starts falling to its walls (all of the fall is inside the drawn wall). */
+export function wallFall(f: Feature): number {
+  return f.sculpt ? M_WALL : KICKER_WALL;
+}
+/** A backcountry kicker's side walls fall over this many metres. */
+export const KICKER_WALL = 0.45;
 /** How high a kicker's wedge stands over the ground under it at u metres along it. */
 export function wedgeRise(f: Feature, u: number): number {
   return f.sculpt ? monsterWedge(f, u, 0) : kickerProfile(f, u);

@@ -123,7 +123,9 @@ export class TileBaker {
         sp.toWorldXZ(s, l, this.w);
         const k = i * this.grid.nl + j;
         slot.pos[k * 3] = this.w[0]! - o.x;
-        slot.pos[k * 3 + 1] = this.height(s, l) - o.y - this.grid.yBias;
+        // (without the kickers' wedges, a little under them: KickerRenderer draws each wedge, crisp, on this ground)
+        const wedge = this.features ? this.features.kickerWedge(s, l) : 0;
+        slot.pos[k * 3 + 1] = this.height(s, l) - (wedge > 0 ? wedge + 0.04 : 0) - o.y - this.grid.yBias;
         slot.pos[k * 3 + 2] = this.w[1]! - o.z;
         slot.uv[k * 2] = l / 4;
         slot.uv[k * 2 + 1] = s / 4;

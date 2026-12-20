@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
-import { designKickers, growKickers, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
+import { designKickers, growKickers, KICKER_WALL, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
 import { baseOffsetOf, type ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
@@ -515,7 +515,7 @@ export class FeaturePlacer implements RailProvider {
     const dl = l - f.lateral, half = wedgeHalf(f), ad = Math.abs(dl);
     if (ad >= half + 4) return 0;
     // (clean-cut side walls, the way a crew shapes it: they throw a crisp shadow beside the ramp)
-    let h = kickerProfile(f, u) * this.fade(dl, half - 0.45, 0.45); // (all inside the drawn wall: KickerRenderer leans it out from half)
+    let h = kickerProfile(f, u) * this.fade(dl, half - KICKER_WALL, KICKER_WALL); // (all inside the drawn wall: KickerRenderer leans it out from half)
     const m = this.kickerWorked(f, u, dl, 2.5);
     if (m > 0) h += (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * m;
     // The snow dug out of the track is thrown up either side: two low berms line the run-in and
@@ -534,6 +534,26 @@ export class FeaturePlacer implements RailProvider {
    * How firmly a crew packed the snow at (s, l), 0..1: a backcountry kicker's sidestepped run-in,
    * its ramp and lip (drawn smoother, with faint sidestep ridges, like a groomer). 0 elsewhere.
    */
+  /**
+   * How much of the snow at (s, l) is a kicker's wedge standing on its ground (the rest is the
+   * ground). The terrain is drawn without it: KickerRenderer draws the wedge itself, crisp.
+   */
+  kickerWedge(s: number, l: number): number {
+    if (this.resortMode) return 0;
+    const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
+    for (let near = 0; near < 2; near++) {
+      if (near === 1 && l - b * BAND >= SEAM_REACH - BAND / 2) break; // (see kickerAt)
+      const list = this.kickers(k, b - near);
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i]!, u = s - f.s, dl = l - f.lateral;
+        if (u <= 0 || u >= f.inRun + 0.5) continue;
+        const h = f.sculpt ? monsterWedge(f, u, dl) : Math.abs(dl) >= wedgeHalf(f) ? 0 : kickerProfile(f, u) * this.fade(dl, wedgeHalf(f) - KICKER_WALL, KICKER_WALL);
+        if (h > 0) return h;
+      }
+    }
+    return 0;
+  }
+
   kickerPacked(s: number, l: number): number {
     if (this.resortMode) return 0;
     const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
@@ -565,7 +585,8 @@ export class FeaturePlacer implements RailProvider {
         if (f.sculpt) {
           // A monster's run-in and wedge are packed smooth, its landing one even sheet of deep powder.
           const m = monsterBlend(f, u, dl);
-          if (m > 0) { if (u < f.inRun + 1) pack = Math.max(pack, m); else add = Math.max(add, 0.4 * m); }
+          // (packed in from the powder over its first 16 m: the rider rises out of the deep snow onto the track, no step)
+          if (m > 0) { if (u < f.inRun + 1) pack = Math.max(pack, m * smooth(Math.min(1, u / 16))); else add = Math.max(add, 0.4 * m); }
           continue;
         }
         if (Math.abs(dl) > half + 8) continue;
@@ -1952,7 +1973,8 @@ export class FeaturePlacer implements RailProvider {
         if (u <= 0 || u >= f.length) continue;
         const ground = monsterGround(f, u) - gen.spline.y(s);
         for (let j = 0; j < chunk.nl; j++) {
-          const dl = l0 + j * gen.cell - f.lateral, m = monsterBlend(f, u, dl);
+          // (eased in over its first 16 m too: the rider comes off the powder onto the track with no step up)
+          const dl = l0 + j * gen.cell - f.lateral, m = monsterBlend(f, u, dl) * smooth(Math.min(1, u / 16));
           if (m <= 0) continue;
           const k = i * chunk.nl + j;
           chunk.heights[k] = chunk.heights[k]! + (ground - chunk.heights[k]!) * m + monsterWedge(f, u, dl);
