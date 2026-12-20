@@ -107,6 +107,23 @@ function pitchAt(world: SlopeWorld, s: number, l: number): number {
   return Math.atan2(heightAt(world, s, l) - heightAt(world, s + 20, l), 20) * DEG;
 }
 
+/** Lateral offsets surveySlope reads beside its line (gully walls 14 m, aspect and way out 20 m). */
+const SURVEY_SIDES = [0, -14, 14, -20, 20];
+
+/**
+ * Is all the ground surveySlope(world, s0, lateral, length) reads there? The first piece missing is
+ * asked for (it comes in a later frame) and the answer is false: survey only once this is true, or
+ * the survey makes whole chunks of snow on the spot and the frame stalls (15 to 90 ms a chunk).
+ */
+export function surveyReady(world: SlopeWorld, s0: number, lateral: number, length = 260): boolean {
+  if (!world.ask) return true;
+  // (pitchAt reads 20 m below its point; 16 m steps never skip a 32 m chunk row)
+  for (let d = 0; d <= length + 20; d += 16) {
+    for (let i = 0; i < SURVEY_SIDES.length; i++) if (!world.ask(s0 + d, lateral + SURVEY_SIDES[i]!)) return false;
+  }
+  return world.ask(s0 + length + 20, lateral);
+}
+
 /**
  * Measure the line from (s0, lateral) down `length` metres the way a rider would size it up:
  * sustained pitch (not every spine flank), a rollover where the upper slope steepens, the aspect,

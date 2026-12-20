@@ -106,6 +106,7 @@ import { OnFoot } from './foot/OnFoot';
 import { buildMountainViews } from './app/MountainViews';
 import { TunnelProps } from './render/TunnelProps';
 import { TunnelRails } from './terrain/TunnelRails';
+import { stableShadows } from './render/StableShadows';
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
@@ -205,6 +206,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = safeLevel < 1 && !phone;
 renderer.shadowMap.type = THREE.PCFShadowMap;
+stableShadows(); // (soft shadow edges without a per-pixel noise grid, the same in both eyes)
 renderer.info.autoReset = true;
 const quiet = new QuietThree(renderer);
 document.body.appendChild(renderer.domElement);
@@ -1831,10 +1833,16 @@ function updateSlide(dt: number): void {
   if (flow.state === 'run' && !briefing && !forceSlide && zoneRisk?.snowpack && (slide.phase === 'none' || (slide.phase === 'armed' && slide.triggerS === Infinity))) {
     const k = Math.floor(riderS / SECTION), b = Math.round(riderL / BAND_W), key = k * 4096 + b;
     if (key !== zoneWas && features.isFreeride(b)) {
-      zoneWas = key;
-      const line = zoneRisk.lineHere(riderS, riderL);
-      const at = zoneTrigger(line, zoneRisk.level(k, b), seed, avyDay, k, b, riderS, triggerChance);
-      if (at < Infinity) slide.armAt(line, zoneRisk.snowpack, at);
+      // The roll waits until the zone is rated and the snow under the line is there (a few frames):
+      // rating it on the spot made whole chunks of snow at once and stalled the frame.
+      const level = zoneRisk.peek(k, b);
+      if (level === undefined) zoneRisk.prefetch(riderS - SECTION, riderL);
+      else if (zoneRisk.lineReady(riderS, riderL)) {
+        zoneWas = key;
+        const line = zoneRisk.lineHere(riderS, riderL);
+        const at = zoneTrigger(line, level, seed, avyDay, k, b, riderS, triggerChance);
+        if (at < Infinity) slide.armAt(line, zoneRisk.snowpack, at);
+      }
     }
   }
   if (zoneRisk?.mesh && (avalanche || forceSlide)) zoneRisk.update(riderS, riderL, origin);

@@ -233,11 +233,19 @@ export class Environment {
     this.ranges.position.y += 700 * sunk;
     this.ranges.rotation.y = 0.32 * sunk;
     this.flareAnchor.position.copy(viewer).addScaledVector(SUN_DIR, 3000);
-    // Shadow camera centred slightly ahead of the rider; texel-snapped to stop shimmering.
+    // Shadow camera centred slightly ahead of the rider, snapped to whole shadow-map texels in the
+    // light's own view plane (Microsoft, "Common techniques to improve shadow depth maps"). Snapping
+    // world x and z was not that: under a low sun every metre of descent slid the texel grid and the
+    // shadow edges crawled the whole ride.
     const texel = (2 * this.shadowExtent) / this.sun.shadow.mapSize.x;
-    const fx = Math.round(focus.x / texel) * texel;
-    const fz = Math.round(focus.z / texel) * texel;
-    this.sun.target.position.set(fx, focus.y, fz);
-    this.sun.position.set(fx, focus.y, fz).addScaledVector(SUN_DIR, 200);
+    const r = this.lightRight, u = this.lightUp;
+    const dr = Math.round(focus.dot(r) / texel) * texel - focus.dot(r);
+    const du = Math.round(focus.dot(u) / texel) * texel - focus.dot(u);
+    this.sun.target.position.copy(focus).addScaledVector(r, dr).addScaledVector(u, du);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(SUN_DIR, 200);
   }
+
+  /** The sun's shadow camera's right and up axes (as Matrix4.lookAt makes them from SUN_DIR and world up). */
+  private readonly lightRight = new THREE.Vector3(0, 1, 0).cross(SUN_DIR).normalize();
+  private readonly lightUp = SUN_DIR.clone().cross(this.lightRight).normalize();
 }

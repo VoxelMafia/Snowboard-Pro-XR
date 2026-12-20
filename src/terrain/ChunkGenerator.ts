@@ -255,6 +255,7 @@ export class ChunkGenerator implements Ground {
     const s = loc[0]!;
     const l = loc[1]!;
     this.hintS = Math.max(0, s);
+    if (out.ifReady && !this.ask(s, l)) { out.height = NaN; return out; }
     out.height = this.heightLocal(s, l);
     if (this.floorUnder && out.probeY !== undefined) {
       const f = this.floorUnder(s, l, out.probeY, out.height);

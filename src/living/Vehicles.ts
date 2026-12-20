@@ -134,7 +134,7 @@ export class Vehicles {
   private readonly gap = { lipS: 0, passS: -1, l: 0, lipY: 0 };
   /** Rider speed down the fall line, smoothed (timing the crossing). */
   private riderV = 10;
-  private readonly gs: GroundSample = { height: 0, normal: new THREE.Vector3(), surface: 'powder' as GroundSample['surface'], heightOnly: true };
+  private readonly gs: GroundSample = { height: 0, normal: new THREE.Vector3(), surface: 'powder' as GroundSample['surface'], heightOnly: true, ifReady: true };
   private readonly xz = new Float64Array(2);
   private readonly m4 = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -197,22 +197,32 @@ export class Vehicles {
     return this.ground.sample(x, z, this.gs).height;
   }
 
-  /** Place a ground vehicle at (s, l) facing along its travel, pitched and rolled to the snow. */
-  private onGround(v: Mover, len: number, wid: number): void {
+  /**
+   * Place a ground vehicle at (s, l) facing along its travel, pitched and rolled to the snow, into m4.
+   * False (the vehicle and m4 left as they were) while the snow there is still being made.
+   */
+  private onGround(v: Mover, len: number, wid: number): boolean {
     const s = v.s, l = v.l + Math.sin(v.phase) * 18;
+    // Have the snow 40 m round it made in good time, wherever it heads next.
+    for (let k = 0; k < 4; k++) {
+      this.slope.toWorldXZ(s + (k === 0 ? 40 : k === 1 ? -40 : 0), l + (k === 2 ? 40 : k === 3 ? -40 : 0), this.xz);
+      this.height(this.xz[0]!, this.xz[1]!);
+    }
     this.slope.toWorldXZ(s, l, this.xz);
     const x = this.xz[0]!, z = this.xz[1]!;
     const dx = x - v.x, dz = z - v.z;
-    if (dx * dx + dz * dz > 1e-4) v.yaw = Math.atan2(dx, dz);
-    v.x = x; v.z = z;
-    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+    const yaw = dx * dx + dz * dz > 1e-4 ? Math.atan2(dx, dz) : v.yaw;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const hf = this.height(x + fx * len, z + fz * len), hb = this.height(x - fx * len, z - fz * len);
     const hr = this.height(x + fz * wid, z - fx * wid), hl = this.height(x - fz * wid, z + fx * wid);
-    v.y = (hf + hb + hr + hl) * 0.25;
+    const y = (hf + hb + hr + hl) * 0.25;
+    if (y !== y) return false;
+    v.x = x; v.z = z; v.yaw = yaw; v.y = y;
     this.e.set(-Math.atan2(hf - hb, 2 * len), v.yaw, Math.atan2(hr - hl, 2 * wid) * -1);
     this.q.setFromEuler(this.e);
     this.p.set(x, v.y, z);
     this.m4.compose(this.p, this.q, this.one);
+    return true;
   }
 
   /** Once per frame. `s` is the rider's distance down the fall line; positions are world space. */
@@ -273,7 +283,8 @@ export class Vehicles {
       g.lipY = this.height(this.xz[0]!, this.xz[1]!);
       // Fits only if the snow in the gap lies 7 m or more under the lip: the heli is 4 m tall to the rotor.
       this.slope.toWorldXZ(g.passS, g.l, this.xz);
-      if (g.lipY - this.height(this.xz[0]!, this.xz[1]!) < 7) g.passS = -1;
+      // (NaN while the snow there is still being made: no pass yet, looked for again next frame)
+      if (!(g.lipY - this.height(this.xz[0]!, this.xz[1]!) >= 7)) g.passS = -1;
       else { this.heliCross = 17 + this.rnd() * 10; this.heliSlip = (this.rnd() - 0.5) * 0.7; }
     }
     let tx: number, ty: number, tz: number;
@@ -334,7 +345,8 @@ export class Vehicles {
     if (sp > 70) this.hv.multiplyScalar(70 / sp);
     this.hp.addScaledVector(this.hv, dt);
     // Never under the snow on the way.
-    this.hp.y = Math.max(this.hp.y, this.height(this.hp.x, this.hp.z) + 1);
+    const under = this.height(this.hp.x, this.hp.z);
+    if (under === under) this.hp.y = Math.max(this.hp.y, under + 1);
     const flat = Math.hypot(this.hv.x, this.hv.z);
     if (flat > 3) {
       const want = Math.atan2(this.hv.x, this.hv.z);
@@ -392,12 +404,14 @@ export class Vehicles {
       const first = v.x === 1e9;
       v.s += v.dir * v.speed * dt;
       v.phase += dt * 0.9;
-      this.onGround(v, 1.2, 0.6);
-      if (first) this.onGround(v, 1.2, 0.6);
+      if (this.onGround(v, 1.2, 0.6)) {
+        if (first) this.onGround(v, 1.2, 0.6);
+      } else if (first) this.m4.makeScale(0, 0, 0); // (its snow is still being made: not out yet)
+      else this.sleds.getMatrixAt(i, this.m4); // (waits a frame where it was)
       this.sleds.setMatrixAt(i, this.m4);
       this.body(v.x, v.z, v.yaw, 0.7, 1.5, v.y, v.y + 1.4, Math.sin(v.yaw) * v.speed, Math.cos(v.yaw) * v.speed);
       this.lamp(i, 0, 0.85, 1.35, 1, 0xfff2d0, 1);
-      if (this.puffs && this.rnd() < dt * 14) {
+      if (this.puffs && v.x !== 1e9 && this.rnd() < dt * 14) {
         const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
         this.puffs.puff(v.x - fx * 1.6, v.y + 0.3, v.z - fz * 1.6, -fx * 3, 2.5, -fz * 3, 0.8, 2.2, 1.2);
       }
@@ -430,7 +444,7 @@ export class Vehicles {
       // It follows the fall of the snow a little as a driver would, not a ruler line.
       c.s = cg.passS + Math.sin((c.l - cg.l) * 0.04 + this.catSlip * 7) * 3; c.phase = 0;
       // Tracks throw a little snow, more where it works hard.
-      if (this.puffs && this.rnd() < dt * 6) {
+      if (this.puffs && c.x !== 1e9 && this.rnd() < dt * 6) {
         this.puffs.puff(c.x + (this.rnd() - 0.5) * 4, c.y + 0.4, c.z + (this.rnd() - 0.5) * 4, (this.rnd() - 0.5) * 2, 1.2, (this.rnd() - 0.5) * 2, 1.2, 2.5, 1.5);
       }
       if (c.x === 1e9) this.onGround(c, 3, 2);
@@ -438,8 +452,10 @@ export class Vehicles {
       c.s += c.dir * c.speed * dt;
       c.phase += dt * 0.05;
     }
-    this.onGround(c, 3, 2);
-    this.cat.matrix.copy(this.m4);
+    if (this.onGround(c, 3, 2)) this.cat.matrix.copy(this.m4);
+    else if (c.x === 1e9) this.m4.makeScale(0, 0, 0); // (its snow is still being made)
+    else this.m4.copy(this.cat.matrix);
+    this.cat.visible = c.x !== 1e9;
     const cvx = dt > 0 && this.catPrevX === this.catPrevX ? (c.x - this.catPrevX) / dt : 0, cvz = dt > 0 && this.catPrevZ === this.catPrevZ ? (c.z - this.catPrevZ) / dt : 0;
     this.catPrevX = c.x; this.catPrevZ = c.z;
     if (Math.hypot(cvx, cvz) < 40) this.body(c.x, c.z, c.yaw, 2.2, 3.4, c.y, c.y + 3.8, cvx, cvz);
@@ -474,7 +490,7 @@ export class Vehicles {
     this.rotor.matrix.copy(this.m4);
     if (this.puffs && alt < 32 && this.rnd() < dt * 10) {
       const g = this.height(hx, hz);
-      this.puffs.puff(hx + (this.rnd() - 0.5) * 10, g + 0.5, hz + (this.rnd() - 0.5) * 10, (this.rnd() - 0.5) * 8, 1, (this.rnd() - 0.5) * 8, 2, 5, 2);
+      if (g === g) this.puffs.puff(hx + (this.rnd() - 0.5) * 10, g + 0.5, hz + (this.rnd() - 0.5) * 10, (this.rnd() - 0.5) * 8, 1, (this.rnd() - 0.5) * 8, 2, 5, 2);
     }
   }
 }

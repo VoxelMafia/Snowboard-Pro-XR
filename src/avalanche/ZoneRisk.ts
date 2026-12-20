@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { hash2 } from '../core/Rng';
-import { rateSlope, surveySlope, type SlopeWorld } from './SlopeHazard';
+import { rateSlope, surveyReady, surveySlope, type SlopeWorld } from './SlopeHazard';
 import { lineAt, type Line } from './LineChoice';
 import type { Snowpack } from './Snowpack';
 
@@ -57,7 +57,11 @@ export function rateZone(world: SlopeWorld, sp: Snowpack, k: number, b: number):
 const ZONE_LINES = 3;
 /** Hazard of one of the zone's three lines, 60 m apart. */
 function rateZoneLine(world: SlopeWorld, sp: Snowpack, k: number, b: number, i: number): number {
-  return rateSlope(sp, surveySlope(world, k * SECTION + 20, b * BAND_W + (i - 1) * 60, 200)).hazard;
+  return rateSlope(sp, surveySlope(world, k * SECTION + 20, zoneLineL(b, i), ZONE_LINE_LENGTH)).hazard;
+}
+const ZONE_LINE_LENGTH = 200;
+function zoneLineL(b: number, i: number): number {
+  return b * BAND_W + (i - 1) * 60;
 }
 
 /** Smoothed with the zones above and below, so the flags don't flip wildly from one zone to the next. */
@@ -122,8 +126,8 @@ export class ZoneRisk {
     for (let kk = k - 1; kk <= k + 1; kk++) {
       const key = kk * 4096 + (b + 2048);
       if (this.raw.has(key)) continue;
-      if (!this.groundUnder(Math.max(0, kk), b)) return;
       if (this.partKey !== key) { this.partKey = key; this.partLine = 0; this.partWorst = 0; }
+      if (!surveyReady(this.world, Math.max(0, kk) * SECTION + 20, zoneLineL(b, this.partLine), ZONE_LINE_LENGTH)) return;
       this.partWorst = Math.max(this.partWorst, rateZoneLine(this.world, this.sp, Math.max(0, kk), b, this.partLine++));
       if (this.partLine === ZONE_LINES) { this.raw.set(key, zoneScore(this.partWorst, this.sp.danger)); this.partKey = NaN; }
       return;
@@ -131,10 +135,9 @@ export class ZoneRisk {
     this.level(k, b);
   }
 
-  /** The snow under a zone's lines is there to read. */
-  private groundUnder(k: number, b: number): boolean {
-    if (this.world.ask) for (let d = 0; d <= SECTION; d += 10) if (!this.world.ask(k * SECTION + d, b * BAND_W)) return false;
-    return true;
+  /** The snow lineHere(s, l) reads is there (else it is asked for): read the line only then. */
+  lineReady(s: number, l: number): boolean {
+    return surveyReady(this.world, s, l);
   }
 
   /** Today's snowpack (a new day re-rates every zone). */
