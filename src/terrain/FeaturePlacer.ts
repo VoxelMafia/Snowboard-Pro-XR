@@ -483,14 +483,15 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /**
-   * 0..1 on the snow a crew has worked: the run-in track (3 m wide), widening onto the wedge and
-   * ending just behind the lip; `edge` is how far it fades out to the sides.
+   * 0..1 on the snow a crew has worked: the run-in track and the wedge, one width all the way, ending
+   * just behind the lip; `edge` is how far it fades out to the sides.
    */
   private kickerWorked(f: Feature, u: number, dl: number, edge: number): number {
     const v = u - f.inRun;
     if (u <= 0 || v >= 1.5) return 0;
     const track = f.runIn!;
-    const w = u < track ? 1.5 : 1.5 + (f.width / 2 - 1.5) * smooth((u - track) / (f.inRun - track));
+    // (one width from the top of the run-in to the lip: the track runs straight into the wedge, sides parallel)
+    const w = wedgeHalf(f) + 0.4;
     return smooth(u / Math.min(6, 0.5 * track)) * (v < 0 ? 1 : 1 - v / 1.5) * this.fade(dl, w, edge);
   }
 
@@ -510,7 +511,7 @@ export class FeaturePlacer implements RailProvider {
     if (m > 0) h += (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * m;
     // The snow dug out of the track is thrown up either side: two low berms line the run-in and
     // the wedge, so the build reads from the top of the pitch, a line drawn on the white.
-    const x = ad - Math.max(1.5, half * Math.min(1, Math.max(0, (u - f.runIn!) / (f.inRun - f.runIn!)))) - 1.4;
+    const x = ad - half - 1.4;
     if (u > 0 && u < f.inRun + 0.5 && x > -1.2 && x < 1.2) h += 0.55 * (1 - Math.abs(x) / 1.2) ** 1.5 * smooth(u / 6) * smooth((f.inRun + 0.5 - u) / 2);
     return h;
   }
@@ -532,7 +533,9 @@ export class FeaturePlacer implements RailProvider {
       const list = this.kickers(k, b - near);
       for (let i = 0; i < list.length; i++) {
         const f = list[i]!, u = s - f.s;
-        if (f.sculpt || u <= 0 || u >= f.inRun + 1.5 || Math.abs(l - f.lateral) > f.width / 2 + 4) continue;
+        if (u <= 0 || u >= f.inRun + 1.5) continue;
+        if (f.sculpt) { const m = monsterBlend(f, u, l - f.lateral) * (u < f.inRun ? 1 : 1 - (u - f.inRun) / 1.5); if (m > 0) return m; continue; }
+        if (Math.abs(l - f.lateral) > f.width / 2 + 4) continue;
         const m = this.kickerWorked(f, Math.min(u, f.inRun - 0.01), l - f.lateral, 1.5) * (u < f.inRun ? 1 : 1 - (u - f.inRun) / 1.5);
         if (m > 0) return m;
       }
