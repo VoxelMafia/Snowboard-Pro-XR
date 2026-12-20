@@ -918,6 +918,7 @@ const loop = new GameLoop({
     // Sleds, the snowcat and the set-down heli are solid: put back outside, carried along if they move into you.
     if (vehicles && !physics.state.crashed && !physics.state.rail) vehicles.pushRider(physics.state.position, physics.state.velocity);
     tunnelWalls();
+    features.tunnels.warmAhead(riderS, riderL);
     touchFriends(dt);
     if (!physics.state.holding) desktop.setDropIn(false);
     telemetry.step();
