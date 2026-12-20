@@ -592,7 +592,7 @@ export function designFreeride(fp: FeaturePlacer, k: number, b: number): Feature
       // A log fallen across it, then the old rope bridge sagging over the slot further down.
       strung('trunk', 64, bc - rim, 1, 6, () => 2 * rim, () => 0.3);
       strung('cable', 150, bc - rim, 2, 4, () => rim, (j) => (j === 0 ? H - 1.4 : 0.3));
-      crevasse(112, bc, 2.2, 3, W);
+      crevasse(112, bc, 3.2, 2.5, W);
       // Wind lips on the rims, kicking across the ravine to the far rim.
       lip(36, bc - rim - 4, 1.6 * big, 1);
       lip(176, bc + rim + 4, 1.8 * big, -1);

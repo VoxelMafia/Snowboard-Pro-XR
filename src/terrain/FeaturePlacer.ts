@@ -1199,7 +1199,7 @@ export class FeaturePlacer implements RailProvider {
     // (pillows, ponds and logs keep to their width, which overlaps() has already asked about)
     if (g.kind === 'glade' || g.kind === 'rail' || g.kind === 'box' || g.kind === 'pillows' || g.kind === 'pond' || g.runIn !== undefined) return false;
     const from = Math.max(f.s, g.s), to = Math.min(f.s + f.length, g.s + g.length), reach = f.width / 2 + 3;
-    if (from >= to || Math.abs(g.lateral - f.lateral) > g.width / 2 + reach + 30) return false;
+    if (from >= to || Math.abs(g.lateral - f.lateral) > g.width / 2 + reach + 30 + (g.kind === 'couloir' ? g.deck : 0)) return false;
     for (let s = from + 0.5; s < to; s += 6) {
       for (let dl = -reach; dl <= reach; dl += reach) if (this.heightAt(g, s - g.s, f.lateral + dl) !== 0) return true;
     }
@@ -2301,7 +2301,7 @@ export class FeaturePlacer implements RailProvider {
       const cell = 7;
       const bl0 = b * BAND - BAND / 2;
       const tz = this.freeZone(k, b);
-      const treeless = tz === 'bowl' || tz === 'couloirs' || tz === 'ridge' || tz === 'glacier' || tz === 'shredverse' || tz === 'spines' || tz === 'railyard';
+      const treeless = tz === 'bowl' || tz === 'couloirs' || tz === 'gorge' || tz === 'ridge' || tz === 'glacier' || tz === 'shredverse' || tz === 'spines' || tz === 'railyard';
       for (let s = s0; s < s0 + this.sectionLength; s += cell) {
         yield;
         for (let l = bl0; l < bl0 + BAND; l += cell) {
