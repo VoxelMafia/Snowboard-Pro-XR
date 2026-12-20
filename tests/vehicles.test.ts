@@ -48,3 +48,20 @@ describe('the heli and the jump gap', () => {
     }
   });
 });
+
+describe('the snowcat at dusk', () => {
+  it('drives through the landing under the rider as the rider flies over, a little off perfect sync', () => {
+    const v = new Vehicles(ground, slope, () => 0, null, true, false,
+      (from, to, _l, out) => { if (LIP < from || LIP > to) return false; out.lipS = LIP; out.passS = PASS; out.l = 0; return true; });
+    v.setNight(1);
+    const cat = (v as unknown as { catState: { x: number; z: number } }).catState;
+    const o = new THREE.Vector3(), dt = 1 / 60, speed = 15;
+    let at: { x: number; z: number } | null = null;
+    for (let s = -200; s < 340; s += speed * dt) {
+      v.frame(dt, s, 0, o, s, s > LIP && s < PASS + 12, speed);
+      if (!at && s >= PASS) at = { x: cat.x, z: cat.z };
+    }
+    expect(Math.abs(at!.x)).toBeLessThan(8); // under the rider's line, give or take the slip
+    expect(Math.abs(at!.z - PASS)).toBeLessThan(5);
+  });
+});

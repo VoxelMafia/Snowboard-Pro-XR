@@ -11,7 +11,8 @@ import type { Crew } from './Crew';
  *   drops in, it lifts off and flies to the next. A jump on the rider's line takes priority: it
  *   breaks off and crosses the gap under the lip, then goes back to its drops.
  * - Snowmobiles tow a rider up a face on a rope, let them go at the top and run back down.
- * - The snowcat grooms a far face by day; at dusk it stops and pushes up a kicker, lights on.
+ * - The snowcat grooms a far face by day; at dusk it crosses under the jumps on the rider's line,
+ *   lights on, just as the rider flies over.
  * Pure scenery: nothing here can be hit, and nothing sits on the groomed corridors.
  *
  * Cost: one draw call per kind (snowmobiles instanced, snowcat, heli body, heli rotor), nothing
@@ -25,14 +26,8 @@ interface Mover { s: number; l: number; dir: number; speed: number; phase: numbe
 /** The heli's agenda: fly to the drop spot, set down and let the crew out, lift off. */
 const FERRY = 0, LANDED = 1, LIFT = 2;
 
-/** A kicker pushed up by the snowcat: 9 m long, 3 m high, 7 m wide, lip at +z. */
-function kickerGeometry(): THREE.BufferGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(-4.5, 0); s.quadraticCurveTo(1.5, 0.4, 4.5, 3); s.lineTo(5.5, 3); s.lineTo(7, 0); s.lineTo(-4.5, 0);
-  const g = new THREE.ExtrudeGeometry(s, { depth: 7, bevelEnabled: false, curveSegments: 6 });
-  g.translate(0, 0, -3.5).rotateY(-Math.PI / 2);
-  return paint(g.toNonIndexed(), 0xf2f6fb);
-}
+/** The cat's speed across the slope when it crosses under a jump, m/s (a fast cat, 22 km/h). */
+const CAT_CROSS = 6;
 
 const CLEAR_OF_CORRIDOR = 45;
 
@@ -149,10 +144,7 @@ export class Vehicles {
     this.rotor = new THREE.Mesh(rotorGeometry(), mat);
     // (single meshes keep frustum culling: their bounds follow the matrix; the instanced sleds move too far for theirs)
     for (const m of [this.cat, this.heli, this.rotor]) m.matrixAutoUpdate = false;
-    this.kicker = new THREE.Mesh(kickerGeometry(), mat);
-    this.kicker.matrixAutoUpdate = false;
-    this.kicker.visible = false;
-    this.group.add(this.sleds, this.cat, this.heli, this.rotor, this.kicker);
+    this.group.add(this.sleds, this.cat, this.heli, this.rotor);
     this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.3, 0.12), new THREE.MeshBasicMaterial({ toneMapped: false }), n + 3);
     this.lamps.frustumCulled = false;
     this.group.add(this.lamps);
@@ -210,12 +202,16 @@ export class Vehicles {
   private heliState = FERRY;
   private heliClock = 0;
   private crewOut = 0;
-  private readonly kicker: THREE.Mesh;
-  /** The cat's build: 0 none yet, growing to 1 while it pushes; where the kicker stands. */
-  private build = 0;
-  private buildS = 0;
-  private buildL = 0;
-  private readonly kickM = new THREE.Matrix4();
+  /** The jump the cat crosses under (as the heli's gap). */
+  private readonly catGap = { lipS: 0, passS: -1, l: 0 };
+  /**
+   * Each pass is its own: the crossing speed and a small timing slip are drawn fresh, so the vehicle
+   * is not exactly in the middle at exactly the moment the rider is (Darius: must not feel scripted).
+   */
+  private heliCross = 22;
+  private heliSlip = 0;
+  private catCross = CAT_CROSS;
+  private catSlip = 0;
 
   /** A drop spot near (s, l): the highest of a few spots around it (a ridge top, where helis land). */
   private dropSpot(s: number, l: number): void {
@@ -250,14 +246,16 @@ export class Vehicles {
       // Fits only if the snow in the gap lies 7 m or more under the lip: the heli is 4 m tall to the rotor.
       this.slope.toWorldXZ(g.passS, g.l, this.xz);
       if (g.lipY - this.height(this.xz[0]!, this.xz[1]!) < 7) g.passS = -1;
+      else { this.heliCross = 17 + this.rnd() * 10; this.heliSlip = (this.rnd() - 0.5) * 0.7; }
     }
     let tx: number, ty: number, tz: number;
     if (g.passS >= 0) {
       // Seconds until the rider is over the gap; the heli crosses at 22 m/s and is in the middle then.
       const tArrive = (g.passS - riderS) / this.riderV;
       const side = (g.l >= this.corridor(g.passS) ? 1 : -1);
-      const lat = g.l + side * Math.min(400, 22 * tArrive);
-      this.slope.toWorldXZ(g.passS, lat, this.xz);
+      const lat = g.l + side * Math.min(400, this.heliCross * (tArrive + this.heliSlip));
+      // A pilot's line, not a rail: it drifts a few metres up and down the slope as it comes across.
+      this.slope.toWorldXZ(g.passS + Math.sin(lat * 0.025 + this.heliSlip * 9) * 5, lat, this.xz);
       tx = this.xz[0]!; tz = this.xz[1]!;
       const snow = this.height(tx, tz);
       // Rotor top (4 m) 2 m under the lip line; never closer than 1 m to the snow under it.
@@ -377,31 +375,37 @@ export class Vehicles {
       c.s = riderS + (this.demo ? 120 : c.s < -1e8 ? 500 + this.rnd() * 250 : 1000 + this.rnd() * 300);
       c.l = this.demo ? riderL + 50 : this.lane(c.s, 120, 220);
       c.x = 1e9;
-      this.build = 0;
       this.onGround(c, 3, 2);
     }
-    if (this.build === 0) this.kicker.visible = false;
-    if (this.night > 0.2 && this.build === 0) { this.build = 0.001; this.buildS = c.s - 14; this.buildL = c.l + Math.sin(c.phase) * 18; }
-    if (this.build > 0) {
-      // Pushing snow up into the kicker: forward onto the pile, back for the next blade-load.
-      this.build = Math.min(1, this.build + dt / (this.demo ? 12 : 45));
-      c.s = this.buildS + 14 + 6 * Math.cos(this.heliT * 0.35);
-    } else c.s += c.dir * c.speed * dt;
-    c.phase += this.build > 0 ? 0 : dt * 0.05;
+    // Dusk and night: the cat crosses under the next big jump on the rider's line just as the rider
+    // flies over it (Darius: right underneath), its lateral place timed from the rider's time to the
+    // gap like the heli's. Off a jump it grooms its far face.
+    const cg = this.catGap;
+    if (cg.passS >= 0 && riderS > cg.passS + 30) { cg.passS = -1; c.s = riderS - 1e9; }
+    if (this.night > 0.2 && cg.passS < 0 && this.nextJump && this.nextJump(riderS + (this.demo ? 60 : 300), riderS + (this.demo ? 200 : 700), riderL, cg)) {
+      this.slope.toWorldXZ(cg.lipS, cg.l, this.xz);
+      const lipY = this.height(this.xz[0]!, this.xz[1]!);
+      this.slope.toWorldXZ(cg.passS, cg.l, this.xz);
+      // Only where the landing lies 5 m or more under the lip: the cat is 4 m tall to its light bar.
+      if (!(lipY - this.height(this.xz[0]!, this.xz[1]!) >= 5)) cg.passS = -1;
+      else { this.catCross = CAT_CROSS * (0.85 + this.rnd() * 0.4); this.catSlip = (this.rnd() - 0.5) * 0.6; }
+    }
+    if (cg.passS >= 0) {
+      const tArrive = (cg.passS - riderS) / this.riderV, side = cg.l >= this.corridor(cg.passS) ? 1 : -1;
+      c.l = cg.l + side * this.catCross * (tArrive + this.catSlip); // (from far out, through the landing, on out the other side)
+      // It follows the fall of the snow a little as a driver would, not a ruler line.
+      c.s = cg.passS + Math.sin((c.l - cg.l) * 0.04 + this.catSlip * 7) * 3; c.phase = 0;
+      // Tracks throw a little snow, more where it works hard.
+      if (this.puffs && this.rnd() < dt * 6) {
+        this.puffs.puff(c.x + (this.rnd() - 0.5) * 4, c.y + 0.4, c.z + (this.rnd() - 0.5) * 4, (this.rnd() - 0.5) * 2, 1.2, (this.rnd() - 0.5) * 2, 1.2, 2.5, 1.5);
+      }
+      if (c.x === 1e9) this.onGround(c, 3, 2);
+    } else {
+      c.s += c.dir * c.speed * dt;
+      c.phase += dt * 0.05;
+    }
     this.onGround(c, 3, 2);
     this.cat.matrix.copy(this.m4);
-    if (this.build > 0) {
-      this.slope.toWorldXZ(this.buildS, this.buildL, this.xz);
-      const kx = this.xz[0]!, kz = this.xz[1]!;
-      this.slope.toWorldXZ(this.buildS + 10, this.buildL, this.xz);
-      this.e.set(0, Math.atan2(this.xz[0]! - kx, this.xz[1]! - kz) + Math.PI, 0);
-      this.q.setFromEuler(this.e);
-      this.p.set(kx, this.height(kx, kz) - 0.3, kz);
-      this.lampLocal.makeScale(1, this.build, 0.4 + 0.6 * this.build);
-      this.kickM.compose(this.p, this.q, this.one).multiply(this.lampLocal);
-      this.kicker.matrix.copy(this.kickM);
-      this.kicker.visible = true;
-    }
     this.lamp(this.sledState.length, 0, 3.85, 1.0, 4.6, 0xffc640, 1);
     this.flyHeli(dt, riderS, riderL, flying, vs);
     // (no snow under its first target yet: nothing to draw, and never sample the ground at NaN,
