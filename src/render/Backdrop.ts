@@ -151,7 +151,8 @@ const FRAG = /* glsl */ `
                  out float strataFine, out float dihedral, out float flute, out float edge) {
     strataFine = vnAA(vec2(dip * 0.075 + strata * 2.2, across * 0.016), 0.075 * fp);
     dihedral = ridged(vec2(across * 0.016 + crag * 0.4, vP.y * 0.0045), 0.016 * fp);
-    flute = ridged(vec2(across * 0.024, vP.y * 0.0032), 0.024 * fp);
+    // (wandering a little with the crags and broken up down the face: dead straight, they read as streaks)
+    flute = ridged(vec2(across * 0.024 + crag * 1.6, vP.y * 0.0075), 0.024 * fp);
     edge = ridged(vec2(across * 0.06, vP.y * 0.05) + crag * 1.3, 0.06 * fp) - 0.5;
   }
 
