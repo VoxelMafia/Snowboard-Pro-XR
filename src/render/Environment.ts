@@ -26,6 +26,10 @@ export const SKY_LOOK = {
   glow: new THREE.Color(1.0, 0.62, 0.30),
   dim: { value: 1 },
   night: { value: 0 },
+  /** Weather (living/Weather): cloud cover 0..1, falling-snow veil 0..1, seconds for drifting clouds. */
+  cloud: { value: 0 },
+  veil: { value: 0 },
+  time: { value: 0 },
 };
 
 function makeSky(): THREE.Mesh {
@@ -44,6 +48,9 @@ function makeSky(): THREE.Mesh {
       uGlow: { value: SKY_LOOK.glow },
       uDim: SKY_LOOK.dim,
       uNight: SKY_LOOK.night,
+      uCloud: SKY_LOOK.cloud,
+      uVeil: SKY_LOOK.veil,
+      uTime: SKY_LOOK.time,
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -54,7 +61,7 @@ function makeSky(): THREE.Mesh {
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uZenith, uHorizon, uHaze, uSunDir, uSun, uCool, uGlow;
-      uniform float uDim, uNight;
+      uniform float uDim, uNight, uCloud, uVeil, uTime;
       varying vec3 vDir;
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float vn(vec2 x) {
@@ -70,7 +77,9 @@ function makeSky(): THREE.Mesh {
         vec2 dh = normalize(d.xz + 1e-5), sh = normalize(uSunDir.xz);
         float towardSun = pow(max(dot(dh, sh), 0.0), 4.0);
         vec3 horizon = mix(uCool, uHorizon, towardSun * 0.8);
-        vec3 col = mix(horizon, uZenith, pow(max(h, 0.0), 0.5));
+        // Bluebird: with no cloud the top of the sky goes a deep, dark, saturated blue (thin dry air).
+        vec3 zen = mix(uZenith * vec3(0.42, 0.55, 0.88), uZenith, uCloud);
+        vec3 col = mix(horizon, zen, pow(max(h, 0.0), 0.5));
         col = mix(col, uHorizon * 1.15, pow(sd, 7.0) * 0.7);
         // Golden glow: the low sun turns the air around it amber, strongest down near the horizon.
         col += uGlow * (pow(sd, 12.0) * 0.32 + pow(sd, 3.0) * 0.10 * (1.0 - smoothstep(0.0, 0.5, h)));
@@ -84,16 +93,26 @@ function makeSky(): THREE.Mesh {
           float star = step(0.93, rnd) * smoothstep(0.16, 0.0, length(f - off)) * (0.4 + 6.0 * fract(rnd * 57.0) * fract(rnd * 57.0));
           col += vec3(0.8, 0.9, 1.0) * star * uNight * smoothstep(0.02, 0.3, d.y) * (1.0 - pow(sd, 6.0));
         }
-        // High cirrus streaks projected on a dome: wind-stretched, lit cream toward the sun.
+        // Clouds on a dome, drifting on the wind. Weather thickens them from thin cirrus streaks into
+        // soft piled cloud (lower threshold, rounder shapes); they stay lit cream toward the sun.
+        float cv = uCloud;
         if (d.y > 0.01) {
-          vec2 cp = d.xz / (d.y + 0.12) * vec2(0.9, 2.6);
-          float c = smoothstep(0.50, 0.85, fbm(cp * 1.3 + vec2(7.0, 2.0)));
-          c *= smoothstep(0.01, 0.12, d.y) * (1.0 - smoothstep(0.5, 0.95, d.y) * 0.6);
-          vec3 cloudCol = mix(vec3(0.80, 0.86, 0.98), vec3(1.5, 1.25, 0.95), pow(sd, 2.5)) * uDim;
-          col = mix(col, cloudCol, c * 0.6);
+          vec2 wind = vec2(uTime * 0.004, uTime * 0.0015);
+          vec2 cp = d.xz / (d.y + 0.12);
+          float streak = fbm(cp * vec2(0.9, 2.6) * 1.3 + vec2(7.0, 2.0) + wind);
+          float puff = fbm(cp * 0.8 + vec2(1.7, 9.2) + wind * 1.6);
+          float n = mix(streak, puff * 1.08, cv);
+          float c = smoothstep(0.50 - 0.26 * cv, 0.85 - 0.12 * cv, n);
+          c *= smoothstep(0.01, 0.12, d.y) * (1.0 - smoothstep(0.5, 0.95, d.y) * 0.6 * (1.0 - cv));
+          // Thick cloud keeps a bright rim toward the light and goes soft lavender-grey inside, never dirty.
+          vec3 lit = mix(vec3(0.80, 0.86, 0.98), vec3(1.5, 1.25, 0.95), pow(sd, 2.5));
+          vec3 body = mix(lit, mix(uCool, uZenith, 0.35) * 1.25 + uGlow * pow(sd, 3.0) * 0.6, smoothstep(0.6, 1.0, n) * cv * 0.7);
+          col = mix(col, body * uDim, c * (0.6 + 0.3 * cv));
         }
+        // Falling snow fills the air: the sky goes soft and pale, most of all down at the horizon.
+        col = mix(col, mix(uHaze, vec3(0.97, 0.98, 1.0), 0.45) * (0.5 + 0.55 * uDim), uVeil * (0.35 + 0.45 * (1.0 - smoothstep(0.0, 0.6, h))));
         // HDR sun: a small hard disc (feeds the bloom) inside wide soft scatter.
-        col += uSun * (smoothstep(0.99955, 0.99985, sd) * 30.0 + pow(sd, 350.0) * 2.5 + pow(sd, 40.0) * 0.55 + pow(sd, 7.0) * 0.22);
+        col += uSun * (1.0 - 0.7 * uVeil) * (smoothstep(0.99955, 0.99985, sd) * 30.0 + pow(sd, 350.0) * 2.5 + pow(sd, 40.0) * 0.55 + pow(sd, 7.0) * 0.22);
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
