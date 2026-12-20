@@ -207,7 +207,7 @@ env.topY = terrain.heightLocal(SPAWN_S, SPAWN_L) + 2; // descent is measured fro
 const day = params.get('day') === '0' ? null
   : new DayCycle({ sunDir: SUN_DIR, sun: env.sun, fill: env.fill, fog: (scene.fog as THREE.FogExp2).color, palette: PALETTE, sky: SKY_LOOK, range: env.range });
 const headlamp = new Headlamp(scene);
-const lampAt = new THREE.Vector3(), lampFwd = new THREE.Vector3(), lampQ = new THREE.Quaternion();
+const lampAt = new THREE.Vector3(), lampQ = new THREE.Quaternion();
 const dayHeld = params.has('time') ? Number(params.get('time')) : -1;
 // Desktop: HDR bloom + grade. XR and the Quest profile render straight to the display.
 const post = quality.name === 'desktop' ? new PostFX(renderer, scene, camera, SUN_DIR) : null;
@@ -1187,9 +1187,9 @@ function renderFrame(alpha: number): void {
   grindFx.update(dt);
   vehicles?.setNight(day ? day.night : 0);
   setBoardGlow(day ? day.night : 0);
-  if (view === 'third') { riderModel.getEyePose(lampAt, lampQ); lampFwd.set(0, 0, 1).applyQuaternion(lampQ); }
-  else { camera.getWorldPosition(lampAt); camera.getWorldDirection(lampFwd); }
-  headlamp.update(lampAt, lampFwd, day ? day.night : 0);
+  if (view === 'third') riderModel.getEyePose(lampAt, lampQ);
+  else { const eye = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera; eye.getWorldPosition(lampAt); eye.getWorldQuaternion(lampQ); }
+  headlamp.update(lampAt, lampQ, view === 'third' ? 1 : -1, day ? day.night : 0);
   vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001);
   liftRuins?.frame(dt, riderS, riderL, origin);
   if (flares) {

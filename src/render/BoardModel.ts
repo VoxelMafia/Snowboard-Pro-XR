@@ -100,10 +100,35 @@ function topsheetTexture(): THREE.Texture | null {
  */
 const SIDEWALL = new THREE.MeshStandardMaterial({ color: OUTFIT.boardEdge, emissive: OUTFIT.boardEdge, emissiveIntensity: 0, metalness: 0.2, roughness: 0.35 });
 
+/**
+ * The night glow itself: a neon tube round the whole outline at the sidewall, unlit and not tone
+ * mapped, so it reads as pure neon from the chase camera and in the headset alike (no bloom there),
+ * fading in with the dark. A 1 cm sidewall alone is a hairline from a few metres away.
+ */
+const GLOW = new THREE.MeshBasicMaterial({ color: OUTFIT.boardEdge, toneMapped: false, transparent: true, opacity: 0, depthWrite: false });
+GLOW.color.multiplyScalar(2.2); // over 1: bloom picks it up on desktop
+
+function glowRim(deckHeight: (x: number, z: number) => number): THREE.Mesh {
+  const half = BOARD_LENGTH / 2, pts: THREE.Vector3[] = [], N = 72;
+  const out = 0.004, y = THICK * 0.5;
+  for (let i = 0; i < N; i++) { const z = -half + 0.004 + (i / N) * (BOARD_LENGTH - 0.008); const x = -(boardWidthAt(z) / 2 + out); pts.push(new THREE.Vector3(x, y + deckHeight(x, z), z)); }
+  for (let i = N; i > 0; i--) { const z = -half + 0.004 + (i / N) * (BOARD_LENGTH - 0.008); const x = boardWidthAt(z) / 2 + out; pts.push(new THREE.Vector3(x, y + deckHeight(x, z), z)); }
+  const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 288, 0.0075, 6, true);
+  const m = new THREE.Mesh(tube, GLOW);
+  m.visible = false;
+  m.renderOrder = 2;
+  GLOW_MESHES.push(m);
+  return m;
+}
+const GLOW_MESHES: THREE.Mesh[] = [];
+
 /** Night amount from the day cycle (0 day .. 1 night): the edge glow follows it, eased so dusk builds it up. */
 export function setBoardGlow(night: number): void {
   const n = Math.max(0, Math.min(1, night));
   SIDEWALL.emissiveIntensity = 4 * n * n * (3 - 2 * n); // extreme neon in full dark
+  const k = n * n * (3 - 2 * n);
+  GLOW.opacity = k;
+  for (const m of GLOW_MESHES) m.visible = k > 0.01;
 }
 
 /** Outline in (x = along the board, y = across) with a radial sidecut and elliptical tips. */
@@ -122,7 +147,7 @@ function boardShape(): THREE.Shape {
 
 /** Deck lies in board space: length along z (nose = -z), width along x, top at y = THICK. */
 /** Topsheet (textured, own draw) plus base and edge meshes (batched with the hardware). */
-function makeDeck(): { top: THREE.Mesh; base: THREE.Mesh; edge: THREE.Mesh } {
+function makeDeck(): { top: THREE.Mesh; base: THREE.Mesh; edge: THREE.Mesh; glow: THREE.Mesh } {
   const geo = new THREE.ExtrudeGeometry(boardShape(), {
     depth: THICK, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.0025, bevelSegments: 2, curveSegments: 4, steps: 1,
   });
@@ -194,6 +219,7 @@ function makeDeck(): { top: THREE.Mesh; base: THREE.Mesh; edge: THREE.Mesh } {
     top: part(topIdx, top),
     base: part(baseIdx, new THREE.MeshStandardMaterial({ color: 0x14171b })),
     edge: part(rest, side),
+    glow: glowRim(deckHeight),
   };
 }
 
@@ -331,7 +357,11 @@ export function makeBoardModel(): THREE.Group {
   board.add(deck.top);
   // Everything except the textured topsheet is baked into one vertex-coloured draw.
   const hardware = new THREE.Group();
-  hardware.add(deck.base, deck.edge);
+  hardware.add(deck.base);
+  // Own draw, not in the hardware batch: the batch bakes everything into one cloth material, which
+  // dropped the sidewall's emissive (why the edge never glowed).
+  board.add(deck.edge);
+  board.add(deck.glow); // own draw: unlit, shown only in the dark
   const mats = {
     plate: new THREE.MeshStandardMaterial({ color: 0x1a1c20 }),
     strap: new THREE.MeshStandardMaterial({ color: 0x232830 }),
