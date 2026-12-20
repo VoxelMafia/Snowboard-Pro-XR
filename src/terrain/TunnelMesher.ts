@@ -332,28 +332,32 @@ export class TunnelMesher {
     // Texture: across the floor by l as the grid has it; up the walls and over the vault unrolled
     // round the tube (else the snow's grain would stream down the walls in long streaks).
     const tn0 = this.tunnels.nearest(s, l, this.list);
-    let u = l;
+    let u = l, under = 0;
     if (tn0) {
       const route = this.tunnels.routeNear(tn0, s, l);
-      const floor = this.tunnels.floorAt(tn0, s, this.height, l, route), c = this.tunnels.at(tn0, route, s).c;
+      const floor = this.tunnels.floorAt(tn0, s, this.height, l, route), ra = this.tunnels.at(tn0, route, s), c = ra.c, w = ra.w;
       const wall = smooth01((y - floor) / 1.5) * smooth01((-yr - 0.5) / 2);
       u = l + (c + Math.atan2(l - c, Math.max(0.01, y - floor)) * TUBE_W - l) * wall;
+      // (under the vault, between its mouths: the rounded rims outside it face the open sky)
+      under = (1 - smooth01((Math.abs(l - c) - w - 0.5) / 2)) * smooth01(Math.min(s - tn0.sa, tn0.sb - s) / 3);
     }
     o.uv[v * 2] = u / 4; o.uv[v * 2 + 1] = s / 4;
     o.piste[v] = 0;
-    o.relief[v * 2 + 1] = 0;
     // Inside: blue glacier ice on walls and vault; the ridden floor stays snow. The ice is the
     // ordinary ice channel (aRock 0..-1); aRelief.x says it is a tunnel's (2..3: glossy, banded,
     // glowing as far past 2 as the roof is thin enough for daylight to come through it). Both fade
     // in smoothly from the mouths' rims, so no triangle mixes two kinds of surface.
-    const depth = smooth01((-yr - 0.8) / 2.6);
+    const depth = smooth01((-yr - 0.8) / 2.6) * under;
     const ice = depth * (1 - smooth01((ny - 0.55) / 0.3));
     const glow = smooth01((4 - -yr) / 3) * (1 - smooth01((ny + 0.1) / 0.5));
-    o.rock[v] = ice > 0.05 ? -0.95 * ice : 0;
-    o.relief[v * 2] = (2 + glow) * smooth01((-yr - 0.3) / 1.2);
+    o.rock[v] = -0.95 * ice;
+    o.relief[v * 2] = (2 + glow) * smooth01((-yr - 0.3) / 1.2) * under;
     // Darker the further in from the mouths (Quest draws no shadows): deep blue dusk inside.
     const tn = this.tunnels.nearest(s, l, this.list);
     const inside = tn ? smooth01((Math.min(s - tn.sa, tn.sb - s) - 3) / 16) * depth : 0;
+    // (and how far in, as aRelief.y below 0, which no open snow has: past the mouths the sun's
+    // light is cut, but not on the rims round them, open to the sky)
+    o.relief[v * 2 + 1] = -inside;
     const dim = 1 - 0.72 * inside;
     o.color[v * 3] = 0.9 * dim * (1 - 0.25 * inside);
     o.color[v * 3 + 1] = 0.95 * dim * (1 - 0.1 * inside);
