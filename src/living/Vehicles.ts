@@ -79,8 +79,19 @@ export class Vehicles {
   private readonly sledState: Mover[] = [];
   private readonly catState: Mover;
   private heliT = 0;
-  private heliS = 0;
+  private heliS = -1e9;
   private heliL = 0;
+  /** Where the heli is and how fast it goes (world, m and m/s): it flies there, it never jumps. */
+  private readonly hp = new THREE.Vector3(NaN, 0, 0);
+  private readonly hv = new THREE.Vector3();
+  /** Last frame's target, to feed its speed forward. */
+  private readonly ht = new THREE.Vector3(NaN, 0, 0);
+  private readonly htv = new THREE.Vector3();
+  private heliYaw = 0;
+  /** A jump gap the heli is crossing (lip s, pass s, lateral, lip height), or passS < 0 for none. */
+  private readonly gap = { lipS: 0, passS: -1, l: 0, lipY: 0 };
+  /** Rider speed down the fall line, smoothed (timing the crossing). */
+  private riderV = 10;
   private readonly gs: GroundSample = { height: 0, normal: new THREE.Vector3(), surface: 'powder' as GroundSample['surface'], heightOnly: true };
   private readonly xz = new Float64Array(2);
   private readonly m4 = new THREE.Matrix4();
@@ -104,6 +115,11 @@ export class Vehicles {
     light: boolean,
     /** Screenshots: everything spawns close to the rider. */
     private readonly demo = false,
+    /**
+     * The next jump ahead on the rider's line: writes lip s, the s of the gap the rider flies over,
+     * and the jump's lateral into `out` and returns true, or false if there is none in reach.
+     */
+    private readonly nextJump: ((fromS: number, toS: number, l: number, out: { lipS: number; passS: number; l: number }) => boolean) | null = null,
   ) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 });
     const n = light ? 2 : 4;
@@ -168,12 +184,85 @@ export class Vehicles {
     this.lamps.setColorAt(i, this.lampColor);
   }
 
+  private heliBank = 0;
+
+  /**
+   * Where the heli wants to be. Most of the time it circles a ridge ahead, 25..85 m over the snow.
+   * When a jump comes up on the rider's line it breaks off and crosses the gap below the lip just
+   * as the rider flies over: its lateral place is set from the rider's time to the gap, so it is
+   * in the middle exactly when the rider is above it (a heli parked in the gap is how Candide
+   * Thovex jumped one, see knowledge-dream-world.md). Rotor tips stay under the lip line; if the
+   * rider is on the snow past the lip instead of flying, it climbs out of the way. Then it flies on.
+   * The heli is always flown to its target, never set down somewhere new, so it cannot pop in view.
+   */
+  private flyHeli(dt: number, riderS: number, riderL: number, flying: boolean, vs: number): void {
+    this.riderV += (Math.max(4, vs) - this.riderV) * Math.min(1, dt * 1.5);
+    const g = this.gap;
+    // Done with a gap once the rider is well past it.
+    if (g.passS >= 0 && riderS > g.passS + 25) g.passS = -1;
+    if (g.passS < 0 && this.nextJump && this.nextJump(riderS + (this.demo ? 40 : 120), riderS + (this.demo ? 160 : 420), riderL, g)) {
+      this.slope.toWorldXZ(g.lipS, g.l, this.xz);
+      g.lipY = this.height(this.xz[0]!, this.xz[1]!);
+      // Fits only if the snow in the gap lies 7 m or more under the lip: the heli is 4 m tall to the rotor.
+      this.slope.toWorldXZ(g.passS, g.l, this.xz);
+      if (g.lipY - this.height(this.xz[0]!, this.xz[1]!) < 7) g.passS = -1;
+    }
+    let tx: number, ty: number, tz: number;
+    if (g.passS >= 0) {
+      // Seconds until the rider is over the gap; the heli crosses at 22 m/s and is in the middle then.
+      const tArrive = (g.passS - riderS) / this.riderV;
+      const side = (g.l >= this.corridor(g.passS) ? 1 : -1);
+      const lat = g.l + side * Math.min(400, 22 * tArrive);
+      this.slope.toWorldXZ(g.passS, lat, this.xz);
+      tx = this.xz[0]!; tz = this.xz[1]!;
+      const snow = this.height(tx, tz);
+      // Rotor top (4 m) 2 m under the lip line; never closer than 1 m to the snow under it.
+      ty = Math.max(snow + 1, g.lipY - 6);
+      if (Math.abs(lat - g.l) > 60) ty = Math.max(ty, snow + 25); // far out it cruises higher, then drops in
+      // The rider stayed on the snow past the lip, or is not lined up for this jump: get out of the way.
+      if ((riderS > g.lipS + 1 && !flying) || (tArrive < 3 && Math.abs(riderL - g.l) > 15)) ty = snow + 30;
+    } else {
+      this.heliT += dt;
+      if (this.heliS < riderS + (this.demo ? 60 : 150) || this.heliS > riderS + 1200) {
+        this.heliS = riderS + (this.demo ? 110 : 450 + this.rnd() * 250);
+        this.heliL = this.demo ? riderL : this.lane(this.heliS, 80, 180);
+      }
+      const a = this.heliT * 0.22, r = this.demo ? 60 : 120;
+      this.slope.toWorldXZ(this.heliS + Math.sin(a) * r, this.heliL + Math.cos(a) * r, this.xz);
+      tx = this.xz[0]!; tz = this.xz[1]!;
+      ty = this.height(tx, tz) + 55 + 30 * Math.cos(a + 1.2);
+    }
+    if (this.hp.x !== this.hp.x) { this.hp.set(tx, ty, tz); this.ht.set(tx, ty, tz); }
+    // Fly to the target: its own speed fed forward, the gap closed at 2/s, at most 70 m/s.
+    if (dt > 0) this.htv.set((tx - this.ht.x) / dt, (ty - this.ht.y) / dt, (tz - this.ht.z) / dt);
+    if (this.htv.lengthSq() > 120 * 120) this.htv.set(0, 0, 0); // (the circle's centre moved on: no leap)
+    this.ht.set(tx, ty, tz);
+    this.hv.set(this.htv.x + (tx - this.hp.x) * 2, this.htv.y + (ty - this.hp.y) * 2, this.htv.z + (tz - this.hp.z) * 2);
+    const sp = this.hv.length();
+    if (sp > 70) this.hv.multiplyScalar(70 / sp);
+    this.hp.addScaledVector(this.hv, dt);
+    // Never under the snow on the way.
+    this.hp.y = Math.max(this.hp.y, this.height(this.hp.x, this.hp.z) + 1);
+    const flat = Math.hypot(this.hv.x, this.hv.z);
+    if (flat > 3) {
+      const want = Math.atan2(this.hv.x, this.hv.z);
+      let d = want - this.heliYaw;
+      d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
+      const turn = d * Math.min(1, dt * 2.5);
+      this.heliYaw += turn;
+      this.heliBank += (THREE.MathUtils.clamp((turn / Math.max(dt, 1e-3)) * 0.5, -0.5, 0.5) - this.heliBank) * Math.min(1, dt * 3);
+    }
+  }
+
   /** 0 day .. 1 night: how strongly the lamps burn. */
   setNight(night: number): void {
     this.night = night;
   }
 
-  frame(dt: number, riderS: number, riderL: number, origin: THREE.Vector3, time: number): void {
+  /**
+   * `flying`: the rider is in the air on a run; `vs`: the rider's speed down the fall line, m/s.
+   */
+  frame(dt: number, riderS: number, riderL: number, origin: THREE.Vector3, time: number, flying = false, vs = 10): void {
     this.group.position.set(-origin.x, -origin.y, -origin.z);
     // Snowmobiles: carve down (or climb) the open faces off to the sides, weaving, throwing snow.
     for (let i = 0; i < this.sledState.length; i++) {
@@ -212,27 +301,16 @@ export class Vehicles {
     this.onGround(c, 3, 2);
     this.cat.matrix.copy(this.m4);
     this.lamp(this.sledState.length, 0, 3.85, 1.0, 4.6, 0xffc640, 1);
-    // Helicopter: circles a ridge ahead and comes down to it, like a drop.
-    this.heliT += dt;
-    if (this.heliS < riderS + (this.demo ? 60 : 150) || this.heliS > riderS + 1200) {
-      this.heliS = riderS + (this.demo ? 110 : 450 + this.rnd() * 250);
-      this.heliL = this.demo ? riderL : this.lane(this.heliS, 80, 180);
-      this.heliT = 0;
-    }
-    const a = this.heliT * 0.22, r = this.demo ? 60 : 120;
-    const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
-    this.slope.toWorldXZ(this.heliS + cz, this.heliL + cx, this.xz);
-    const hx = this.xz[0]!, hz = this.xz[1]!;
-    // Low pass every lap: 25 m over the snow at its lowest, 85 at its highest.
-    const alt = 55 + 30 * Math.cos(a * 1 + 1.2);
-    const hy = this.height(hx, hz) + alt;
-    this.slope.toWorldXZ(this.heliS + Math.sin(a + 0.05) * r, this.heliL + Math.cos(a + 0.05) * r, this.xz);
-    const yaw = Math.atan2(this.xz[0]! - hx, this.xz[1]! - hz);
-    this.e.set(0.12, yaw, -0.3);
+    this.flyHeli(dt, riderS, riderL, flying, vs);
+    const hx = this.hp.x, hy = this.hp.y, hz = this.hp.z;
+    // Nose down into its speed, banked into its turn.
+    const speed = Math.hypot(this.hv.x, this.hv.z);
+    this.e.set(Math.min(0.3, speed * 0.006), this.heliYaw, -this.heliBank);
     this.q.setFromEuler(this.e);
     this.p.set(hx, hy, hz);
     this.m4.compose(this.p, this.q, this.one);
     this.heli.matrix.copy(this.m4);
+    const alt = hy - this.height(hx, hz);
     // Red anti-collision beacon on the tail fin, a flash a second; a white landing light under the nose.
     this.lamp(this.sledState.length + 1, 0, 4.2, -7.6, 0.6, 0xff2020, Math.sin(time * 6.3) > 0.6 ? 1 : 0.1);
     this.lamp(this.sledState.length + 2, 0, 1.0, 2.4, 1, 0xffffff, 1);
