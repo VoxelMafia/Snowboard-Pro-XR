@@ -120,6 +120,8 @@ export class ChunkGenerator implements Ground {
     const key = ChunkGenerator.key(index, li);
     const cached = this.chunks.get(key);
     if (cached) return cached;
+    // (with a thread making the chunks, one made here stalls the frame: counted, should stay 0 while riding)
+    if (this.source && !this.source.failed) this.syncBuilt++;
     const c = this.blank(index, li);
     this.chunks.set(key, c);
     this.decorate?.(c, this);
@@ -127,6 +129,8 @@ export class ChunkGenerator implements Ground {
     return c;
   }
 
+  /** Chunks made on the calling thread although a source thread was there to make them (a stall). */
+  syncBuilt = 0;
   /** A thread that makes this ground's chunks (MountainClient). Without one they are made here. */
   source: ChunkSource | null = null;
   /** The chunk ask() is making here, when there is no source. */

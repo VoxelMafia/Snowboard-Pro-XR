@@ -214,7 +214,8 @@ export class KickerRenderer {
   private groundReady(f: Feature, hw: number): boolean {
     const t = this.terrain, end = f.s + f.length;
     let ok = true;
-    for (let s = f.s; ; s = Math.min(end, s + 40)) {
+    // (one ask per chunk row: a longer step skipped rows, and the wedge then built them mid-frame)
+    for (let s = f.s; ; s = Math.min(end, s + t.chunkLength)) {
       if (!t.ask(s, f.lateral - hw - 2)) ok = false;
       if (!t.ask(s, f.lateral + hw + 2)) ok = false;
       if (s >= end) return ok;
