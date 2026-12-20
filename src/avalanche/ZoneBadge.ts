@@ -101,6 +101,21 @@ export class BadgeTrigger {
 /** Atlas cell size, px. */
 const CELL = 256;
 
+/**
+ * The most the badge may trail the eye's turn, radians. A tag-along panel keeps inside a cone
+ * round the view (the way MRTK's RadialView / Follow solvers bound their lag): left to the lag alone,
+ * a fast carve swung the eye 25 degrees ahead and the badge slid half off the top of the screen.
+ */
+export const BADGE_MAX_LAG = (8 * Math.PI) / 180;
+
+/** Turn `q` toward the eye's `target` with the badge's lag, never trailing it by more than BADGE_MAX_LAG. */
+export function trailEye(q: THREE.Quaternion, target: THREE.Quaternion, dt: number): THREE.Quaternion {
+  q.slerp(target, Math.min(1, dt * 10));
+  const lag = q.angleTo(target);
+  if (lag > BADGE_MAX_LAG) q.rotateTowards(target, lag - BADGE_MAX_LAG);
+  return q;
+}
+
 export class ZoneBadge {
   readonly mesh: THREE.Mesh;
   readonly trigger = new BadgeTrigger();
@@ -147,7 +162,7 @@ export class ZoneBadge {
     // Head-anchored with a lag in turning only: it trails a quick look around instead of being
     // glued to the view, but rides along with the eye at any speed.
     if (!this.placed) { this.mesh.quaternion.copy(this.camQ); this.placed = true; }
-    else this.mesh.quaternion.slerp(this.camQ, Math.min(1, dt * 10));
+    else trailEye(this.mesh.quaternion, this.camQ, dt);
     this.target.copy(this.rest);
     this.target.x += p.x * this.size;
     this.target.y += p.y * this.size;

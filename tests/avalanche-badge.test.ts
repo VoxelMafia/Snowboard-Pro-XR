@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BADGE_HOLD, BADGE_IN, BADGE_OUT, BADGE_TIME, BadgeTrigger, badgePose, type BadgePose } from '../src/avalanche/ZoneBadge';
+import * as THREE from 'three';
+import { BADGE_HOLD, BADGE_IN, BADGE_MAX_LAG, BADGE_OUT, BADGE_TIME, BadgeTrigger, badgePose, trailEye, type BadgePose } from '../src/avalanche/ZoneBadge';
 
 const pose = (): BadgePose => ({ phase: 'idle', x: 0, y: 0, scale: 1, opacity: 0 });
 
@@ -54,4 +55,21 @@ describe('zone risk badge', () => {
     for (let i = 0; i < 30; i++) t.update(0.016, null, true);
     expect(t.active).toBe(false);
   });
+
+  it('trails a fast turn of the eye, but never so far that it slides out of view', () => {
+    const q = new THREE.Quaternion(), eye = new THREE.Quaternion(), e = new THREE.Euler();
+    let worst = 0;
+    // A hard carve: the eye pitches and swings 120 degrees a second for half a second, 72 frames a second.
+    for (let i = 1; i <= 36; i++) {
+      eye.setFromEuler(e.set(-i * (2 / 72) * 0.5, i * (2 / 72), 0));
+      trailEye(q, eye, 1 / 72);
+      worst = Math.max(worst, q.angleTo(eye));
+    }
+    expect(worst).toBeLessThanOrEqual(BADGE_MAX_LAG + 1e-6);
+    // A slow look keeps its lag: it is still a little behind, not glued to the view.
+    const q2 = new THREE.Quaternion(), eye2 = new THREE.Quaternion().setFromEuler(e.set(0, 0.05, 0));
+    trailEye(q2, eye2, 1 / 72);
+    expect(q2.angleTo(eye2)).toBeGreaterThan(0.02);
+  });
 });
+
