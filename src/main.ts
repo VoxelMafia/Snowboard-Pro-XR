@@ -31,6 +31,7 @@ import { PostFX } from './render/PostFX';
 import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap, boardCut } from './render/TrailMap';
 import { RiderTracks } from './render/RiderTracks';
+import { WaterWake } from './render/WaterWake';
 import { markSummit } from './render/SummitMarks';
 import { BestTrack } from './render/BestTrack';
 import { GHOSTS, GhostRiders } from './render/GhostRiders';
@@ -489,6 +490,13 @@ kickerView.mark = (x0, z0, x1, z1, w, d, h) => riderTracks.mark(x0, z0, x1, z1, 
 ghosts.tracks = riderTracks;
 friends.tracks = riderTracks;
 friends.firstTrack = FRIEND_TRACKS;
+// Ripple trails on open water behind everyone who skims a pond (slot 0 you, then RiderTracks' riders). ?wake=0 turns it off.
+const wakeAt = new Float64Array(2), wakeGs: GroundSample = { heightOnly: true, height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
+const wake = params.get('wake') === '0' ? null : new WaterWake((x, z) => {
+  spline.project(x, z, riderS, wakeAt);
+  return features.waterAt(wakeAt[0]!, wakeAt[1]!) > 0.5;
+}, (x, z) => terrain.sample(x, z, wakeGs).height, quality.name === 'desktop' ? 192 : 96, FRIEND_TRACKS + 8);
+if (wake) { scene.add(wake.mesh); riderTracks.wake = wake; }
 // The living mountain: sluff the rider's turns set running, trees and lips that answer, tracks of earlier runs
 // (?living=0 all off; ?sluff=0, ?react=0, ?remember=0 one part off; ?remember=1 also remembers tool rides).
 const living = params.get('living') === '0' ? null : new LivingWorld({
@@ -1311,6 +1319,10 @@ function renderFrame(alpha: number): void {
   if (s.holding && !sprayHeld) spray.clear();
   sprayHeld = s.holding;
   pendingLand = 0;
+  if (wake) {
+    if (s.grounded && !foot.active) wake.feed(0, s.position.x, s.position.z, s.forward.x, s.forward.z); else wake.lift(0);
+    wake.update(dt, origin);
+  }
   spray.update(dt);
   // Sliding a rail: sparks off steel, snow and bark dust off wood, from under the board.
   if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);

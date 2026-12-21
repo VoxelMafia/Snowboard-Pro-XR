@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { WaterWake } from './WaterWake';
 import { BOARD_CUT_GLSL, boardCut, skidSweep, type BoardCut, type TrailWindow } from './TrailMap';
 
 /** Stretches of track remembered (shared by all riders, oldest overwritten) and how long each is, metres. */
@@ -33,6 +34,8 @@ function strokes(count: number, material: THREE.Material, order: number): THREE.
  */
 export class RiderTracks {
   readonly group = new THREE.Group();
+  /** Ripples on open water: everyone riding here also feeds it (in slot k + 1; slot 0 is you). */
+  wake: WaterWake | null = null;
   private readonly now: THREE.Mesh<THREE.InstancedBufferGeometry>;
   private readonly past: THREE.Mesh<THREE.InstancedBufferGeometry>;
   private readonly uniforms = {
@@ -114,6 +117,7 @@ export class RiderTracks {
 
   /** Rider k's board lies on the snow at world (x, z), nose toward (fwdX, fwdZ), on `edge` (radians, as physics has it). */
   ride(k: number, x: number, z: number, fwdX: number, fwdZ: number, edge: number): void {
+    this.wake?.feed(k + 1, x, z, fwdX, fwdZ);
     const { at } = this, o = k * 7, cut = this.cuts[k]!, l = Math.hypot(fwdX, fwdZ) || 1;
     if (this.on[k] && Math.hypot(x - at[o + 2]!, z - at[o + 3]!) > LEAP) this.lift(k);
     if (!this.on[k]) {
@@ -178,6 +182,7 @@ export class RiderTracks {
 
   /** Rider k's board left the snow, or they are gone. */
   lift(k: number): void {
+    this.wake?.lift(k + 1);
     this.on[k] = 0;
   }
 
