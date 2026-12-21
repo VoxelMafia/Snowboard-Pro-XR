@@ -36,7 +36,9 @@ describe('sections laid out on the mountain thread', () => {
       const here = riding(seed), there = mountain(seed), adopted = riding(seed);
       for (const k of [2, 5, 9]) for (const b of [-2, 0, 1, 3]) {
         // (sent across the way postMessage sends it)
-        adopted.adoptSection(k, b, structuredClone(there.section(k, b)) as never);
+        const sent = structuredClone({ list: there.section(k, b), tunnels: there.tunnels.tunnels(k, b) });
+        adopted.adoptSection(k, b, sent.list as never, sent.tunnels as never);
+        expect(adopted.tunnels.tunnels(k, b)).toEqual(here.tunnels.tunnels(k, b));
         expect(adopted.section(k, b)).toEqual(here.section(k, b));
         expect(adopted.kickers(k, b)).toEqual(here.kickers(k, b));
       }

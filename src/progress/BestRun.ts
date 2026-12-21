@@ -17,23 +17,25 @@ const STOP = 2, NOTES = 256;
 /**
  * Where runs are kept. The version is the terrain's: when the mountain changes under the lines
  * (new tunnels, gorges, kickers in the snow), raise it and the old runs, which would ride through
- * ground that is no longer there, are dropped (see forgetOldRuns). TrackMemory's old tracks go with them.
+ * ground that is no longer there, are no longer shown. The version just before stays stored, so a
+ * rider can still export those runs; older ones are dropped (see forgetOldRuns). TrackMemory's old
+ * tracks go with them.
  */
-const KEY = 'sbx.best.v2.';
+const KEY = 'sbx.best.v3.', BEFORE = 'sbx.best.v2.';
 
-/** Remove every entry under `family` but those of version `keep` (e.g. 'sbx.best.', 'sbx.best.v2.'): they free their space. */
-export function forgetOlder(storage: Pick<Storage, 'length' | 'key' | 'removeItem'>, family: string, keep: string): number {
+/** Remove every entry under `family` but those of the versions in `keep` (e.g. 'sbx.best.', 'sbx.best.v2.'): they free their space. */
+export function forgetOlder(storage: Pick<Storage, 'length' | 'key' | 'removeItem'>, family: string, ...keep: string[]): number {
   let gone = 0;
   for (let i = storage.length - 1; i >= 0; i--) {
     const k = storage.key(i);
-    if (k && k.startsWith(family) && !k.startsWith(keep)) { storage.removeItem(k); gone++; }
+    if (k && k.startsWith(family) && !keep.some((v) => k.startsWith(v))) { storage.removeItem(k); gone++; }
   }
   return gone;
 }
 /** Forget every kept run, this mountain's too (Settings > Reset ghosts). */
-export const forgetAllRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.', '\u0000');
-/** Drop the runs kept on an older mountain. */
-export const forgetOldRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.', KEY);
+export const forgetAllRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.');
+/** Drop the runs kept on a mountain older than the last one. */
+export const forgetOldRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.', KEY, BEFORE);
 
 /** What is stored at every point, and the unit it is rounded to. */
 const CHANNELS = {

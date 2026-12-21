@@ -4,9 +4,10 @@ import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Ra
 import type { SurfaceType } from '../physics/SurfaceModel';
 import { designKickers, growKickers, KICKER_WALL, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
 import { baseOffsetOf, type ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
+import { designFlow, forgetChains } from './FlowLines';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
-import { Tunnels } from './Tunnels';
+import { type Tunnel, Tunnels } from './Tunnels';
 import { designWild, TRAIL_CLEAR, TRAIL_LINING, TRAIL_LINING_P, trailAt, type Trail } from './WildLines';
 
 export type ParkKind = 'roller' | 'whoops' | 'bank' | 'sideHit' | 'tabletop' | 'stepDown' | 'box' | 'rail'
@@ -99,9 +100,14 @@ export interface Feature {
   head?: boolean;
   /** Laid by the wild layer (WildLines): the Natural Selection hits, jibs and trails on the ground left between the lines. */
   wild?: boolean;
+  /** Laid by FlowLines, after everything else, to link the hits and tunnels into one line: what it is for. */
+  flow?: FlowRole;
   /** A glade that is a winding tree trail: its cut stays clear, close timber lines it (WildLines). */
   trail?: Trail;
 }
+
+/** A popper off a tunnel's exit, one from a tunnel into the next, a kicker into a tunnel's mouth, a rail to land into, a hit along a gorge's rim. */
+export type FlowRole = 'exit' | 'needle' | 'entry' | 'rail' | 'rim';
 
 export type LineLook = 'trunk' | 'avyFence' | 'pasture' | 'cable' | 'tubeOrange' | 'tubePurple';
 
@@ -282,6 +288,8 @@ export class FeaturePlacer implements RailProvider {
   setKeepOut(test: ((s: number, l: number, margin: number) => boolean) | null): void {
     this.keepOut = test;
     this.cache.clear();
+    this.laidCache.clear();
+    forgetChains(this);
     this.treeCache.clear();
     this.rockCache.clear();
     this.railCache.clear();
@@ -292,7 +300,7 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /** True if a feature's footprint (run-in to landing, plus a margin) touches kept-out ground. */
-  private blocked(f: Feature, margin = 6): boolean {
+  blocked(f: Feature, margin = 6): boolean {
     const keep = this.keepOut;
     if (!keep || f.kind === 'glade') return false; // (a glade's trees are checked one by one)
     const half = f.width / 2;
@@ -1062,8 +1070,22 @@ export class FeaturePlacer implements RailProvider {
 
   /** Features in section k of band b, cached. More slots and bigger builds as difficulty rises. */
   section(k: number, b = 0): readonly Feature[] {
+    const key = FeaturePlacer.key(k, b), got = this.cache.get(key);
+    if (got) return got;
+    // What links the hits and the tunnels into lines goes in after both, on ground they left free
+    // (FlowLines): nothing laid before moves, and the tunnels are laid out from laidOut alone.
+    const laid = this.laidOut(k, b), flow = this.isFreeride(b) && !this.resortMode && k >= 1 ? designFlow(this, k, b) : NONE;
+    const list = flow.length ? [...laid, ...flow] : laid as Feature[];
+    this.store(key, list);
+    return list;
+  }
+
+  private readonly laidCache = new Map<number, Feature[]>();
+
+  /** Section (k, b) without its flow hits (Feature.flow): everything the tunnels are laid out round. */
+  laidOut(k: number, b = 0): readonly Feature[] {
     const key = FeaturePlacer.key(k, b);
-    let list = this.cache.get(key);
+    let list = this.laidCache.get(key);
     if (list) return list;
     list = [];
     // The designed park goes in first (cat track, then the zone down the park lane); scattered
@@ -1101,7 +1123,7 @@ export class FeaturePlacer implements RailProvider {
     // or a fence line; a shredverse build) never gives way: the monster takes the strip with the least in it.
     const slot = free && !this.resortMode && this.freeZone(k, b) !== 'shredverse' ? monsterSlot(k, b) : 0; // (the shredverse is a park of its own)
     let turn = slot > 0;
-    for (let back = 1; turn && back < slot; back++) if (this.section(k - back, b).some((g) => g.sculpt)) turn = false;
+    for (let back = 1; turn && back < slot; back++) if (this.laidOut(k - back, b).some((g) => g.sculpt)) turn = false;
     if (turn) {
       const s0 = k * this.sectionLength, all = list;
       // (a hit within `edge` of its landing gives way; a landform only keeps out of the landing itself, its foot may stand in the snow the landing eases into)
@@ -1129,7 +1151,7 @@ export class FeaturePlacer implements RailProvider {
           // A kicker never throws a rider at a drop: its flight, landing and run-out stay clear of cliffs.
           if ((g.kind === 'cliff' || g.kind === 'rockBand') && g.s + g.length > f.s + f.inRun && g.s < f.s + f.length + 45 && Math.abs(g.lateral - f.lateral) < g.width / 2 + 18) return false;
         }
-        if (f.lateral > b * BAND + 80) for (const g of (next ??= this.section(k, b + 1))) {
+        if (f.lateral > b * BAND + 80) for (const g of (next ??= this.laidOut(k, b + 1))) {
           if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false;
           if (g.sculpt && Math.abs(g.lateral - f.lateral) < f.width / 2 + M_LAND + M_EDGE + 8 && g.s < f.s + f.length && f.s < g.s + g.length) return false;
           if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < 20 && g.s < f.s + f.length + 8 && f.s < g.s + g.length + 8) return false; // (nor side by side with that face's own)
@@ -1170,7 +1192,7 @@ export class FeaturePlacer implements RailProvider {
     // No snow-capped burn stumps (Darius, 2026-12-20: they read as mushrooms, little props lying
     // about the face). Taken out after the layout, so nothing else in the section moves.
     if (list.some((f) => f.stump)) list = list.filter((f) => !f.stump);
-    this.store(key, list);
+    this.keepLaid(key, list);
     return list;
   }
 
@@ -1178,9 +1200,17 @@ export class FeaturePlacer implements RailProvider {
    * Section (k, b) as laid out on the mountain thread (the same seed and the same design, so the
    * same list): kept as if laid out here, so the riding thread never stops to design a section.
    */
-  adoptSection(k: number, b: number, list: Feature[]): void {
+  adoptSection(k: number, b: number, list: Feature[], tunnels?: Tunnel[]): void {
+    if (tunnels) this.tunnels.adopt(k, b, tunnels);
     const key = FeaturePlacer.key(k, b);
-    if (!this.cache.has(key)) this.store(key, list);
+    if (this.cache.has(key)) return;
+    this.store(key, list);
+    if (!this.laidCache.has(key)) this.keepLaid(key, list.some((f) => f.flow) ? list.filter((f) => !f.flow) : list);
+  }
+
+  private keepLaid(key: number, list: Feature[]): void {
+    if (this.laidCache.size > 256) this.laidCache.delete(this.laidCache.keys().next().value!);
+    this.laidCache.set(key, list);
   }
 
   private store(key: number, list: Feature[]): void {
@@ -1199,7 +1229,7 @@ export class FeaturePlacer implements RailProvider {
    * True if g shapes any of the ground under f's footprint, whatever g is: a couloir's walls, a
    * gully's rims and a spine's flanks reach well past the width they are laid out by.
    */
-  private shapes(g: Feature, f: Feature): boolean {
+  shapes(g: Feature, f: Feature): boolean {
     // (pillows, ponds and logs keep to their width, which overlaps() has already asked about)
     if (g.kind === 'glade' || g.kind === 'rail' || g.kind === 'box' || g.kind === 'pillows' || g.kind === 'pond' || g.runIn !== undefined) return false;
     const from = Math.max(f.s, g.s), to = Math.min(f.s + f.length, g.s + g.length), reach = f.width / 2 + 3;
@@ -1329,7 +1359,7 @@ export class FeaturePlacer implements RailProvider {
     }
   }
 
-  private overlaps(a: Feature, b: Feature, beside = 6): boolean {
+  overlaps(a: Feature, b: Feature, beside = 6): boolean {
     if (a.kind === 'glade' || b.kind === 'glade') return false; // trees just skip other footprints
     // Sightlines: a drop you can't see the lip of needs a clean approach, so nothing tall sits in
     // the 30 m above it in the same line.
@@ -1948,6 +1978,8 @@ export class FeaturePlacer implements RailProvider {
     // run was known, kickers above all, is laid again so every thread ends with the same mountain.)
     if (!this.spline) {
       this.cache.clear();
+      this.laidCache.clear();
+    forgetChains(this);
       this.treeCache.clear();
       this.railCache.clear();
       this.kickCache.clear();
