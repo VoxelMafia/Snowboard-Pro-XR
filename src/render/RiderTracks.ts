@@ -103,7 +103,8 @@ export class RiderTracks {
         ${BOARD_CUT_GLSL}
         void main() {
           if (vPast > 0.5 && all(lessThan(abs(vP / uSize + uShift), vec2(0.5)))) discard;
-          gl_FragColor = vec4(boardCut(vP, vA, vB, vDir, vCut.x, vHalf, vCut.y, vCut.z, vCut.w), 1.0);
+          // (alpha 0: the max blend keeps the height of the snow the map already knows there, see TrailMap)
+          gl_FragColor = vec4(boardCut(vP, vA, vB, vDir, vCut.x, vHalf, vCut.y, vCut.z, vCut.w), 0.0);
         }`,
     });
     this.now = strokes(riders, material, 1);

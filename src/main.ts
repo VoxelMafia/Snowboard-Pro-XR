@@ -1012,7 +1012,7 @@ function renderFrame(alpha: number): void {
     spray.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     grindFx.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     chase.shift(nx - origin.x, ny - origin.y, nz - origin.z);
-    trailMap.shift(nx - origin.x, nz - origin.z);
+    trailMap.shift(nx - origin.x, nz - origin.z, ny - origin.y);
     lastTrail.x -= nx - origin.x; lastTrail.y -= ny - origin.y; lastTrail.z -= nz - origin.z;
     origin.set(nx, ny, nz);
     terrainView.setOrigin(origin);
@@ -1370,9 +1370,10 @@ function renderFrame(alpha: number): void {
     if (tr && tr.dumped > 0) { evTreeDump.strength = tr.dumped; bus.emit('treeDump', evTreeDump); avyBuzz(0.15 + 0.3 * tr.dumped, 0.08); }
   }
   // Cut the board's track: wider when skidding sideways, nothing while airborne.
-  // (Walking: the walker is no board, and cuts no trench. A tunnel's floor is packed ice, and the
-  // track map is flat: a cut in the tube would show on the spur's top as well.)
-  if (s.grounded && !runOver && !foot.active && !riderInTunnel) {
+  // (Walking: the walker is no board, and cuts no trench. In a tunnel or cave the track is cut too:
+  // the map keeps the height of the snow it lies on, so it shows on the tube's floor only, never on
+  // the spur's top over it.)
+  if (s.grounded && !runOver && !foot.active) {
     const speed = s.velocity.length();
     side.crossVectors(s.forward, gs.normal).normalize();
     const slip = speed > 0.5 ? Math.abs(s.velocity.dot(side)) / speed : 0;
@@ -1383,7 +1384,8 @@ function renderFrame(alpha: number): void {
     const back = speed <= 0.5 ? 0 : ownEyes && deep > 0.3 ? -0.8 * (1 - slip) : 0.2 + 0.35 * (1 - slip);
     boardCut(ownCut, s.edgeAngle, slip, speed, deep, s.crashed);
     trailMap.update(renderer, renderPos.x - travel.x * back, renderPos.z - travel.z * back, s.forward.x, s.forward.z,
-      ownCut.depth, ownCut.halfWidth, s.crashed ? 0.5 : 0.45, dt, ownCut.bank, ownCut.sluff);
+      ownCut.depth, ownCut.halfWidth, s.crashed ? 0.5 : 0.45, dt, ownCut.bank, ownCut.sluff,
+      renderPos.y, -gs.normal.x / Math.max(0.2, gs.normal.y), -gs.normal.z / Math.max(0.2, gs.normal.y));
   } else {
     trailMap.lift();
     trailMap.update(renderer, renderPos.x, renderPos.z, s.forward.x, s.forward.z, 0, 0.18, 0.45, dt);
