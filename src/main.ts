@@ -97,7 +97,6 @@ import { Rng } from './core/Rng';
 import { AvalancheFx, FX_DESKTOP, FX_QUEST } from './avalanche/AvalancheFx';
 import { lineAt } from './avalanche/LineChoice';
 import { makeSnowpack } from './avalanche/Snowpack';
-import { ZoneBadge } from './avalanche/ZoneBadge';
 import { ZoneRisk, slideEndsRun, zoneTrigger, avalancheModes, SECTION, BAND_W } from './avalanche/ZoneRisk';
 import { triggerChance } from './avalanche/SlabRelease';
 import { freeZoneOf } from './terrain/FreerideDesigner';
@@ -1847,10 +1846,6 @@ const slopeWorld = {
 zoneRisk = new ZoneRisk(slopeWorld, (b) => features.isFreeride(b), params.get('flags') === '1');
 zoneRisk.setDay(makeSnowpack(seed, avyDay));
 if (zoneRisk.mesh) scene.add(zoneRisk.mesh);
-// The zone's risk as a badge: flies in fast, hangs in slow motion, flies out fast (no flags, no text while riding).
-const zoneBadge = new ZoneBadge();
-scene.add(zoneBadge.mesh);
-if (params.has('debug')) (window as unknown as { __badge: unknown }).__badge = zoneBadge;
 const avyFx = new AvalancheFx(slopeWorld, quality.name === 'desktop' ? FX_DESKTOP : FX_QUEST);
 avyFx.attachVeil(camera);
 const avyEye = new THREE.Vector3();
@@ -1922,12 +1917,9 @@ function updateSlide(dt: number): void {
   else if (zoneRisk && flow.state === 'run' && avalanche && !briefing && !forceSlide) {
     const k = Math.floor(riderS / SECTION), b = Math.round(riderL / BAND_W);
     const here = features.isFreeride(b) ? zoneRisk.peek(k, b) : undefined;
-    // Rate the zone you are in first (the drop-in badge), then the one ahead, a slice per frame.
+    // Rate the zone you are in first, then the one ahead, a slice per frame.
     zoneRisk.prefetch(here === undefined ? riderS - SECTION : riderS, riderL);
-    zoneBadge.update(dt, here ?? null, physics.state.grounded || !!physics.state.rail, camera);
   }
-  if ((flow.state !== 'run' || saver.on) && zoneBadge.mesh.visible) zoneBadge.hide();
-  if (flow.state === 'hold') zoneBadge.trigger.reset();
   slideFlowWas = flow.state;
   if (slide.phase === 'none') { avyFx.update(dt, slide, origin, camera.getWorldPosition(avyEye)); return; }
   let effort = 0;
