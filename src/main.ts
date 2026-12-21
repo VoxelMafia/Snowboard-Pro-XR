@@ -622,6 +622,7 @@ function keepCameraInTube(): void {
   camTo.copy(renderPos); camTo.y += 1.1;
   for (let i = 0; i < 8 && inTubeSnow(camera.position); i++) camera.position.lerp(camTo, 0.25);
 }
+const HEAD_CLEAR = 0.45;
 function tunnelWalls(): void {
   const st = physics.state;
   spline.project(st.position.x, st.position.z, riderS, tunLoc);
@@ -629,8 +630,9 @@ function tunnelWalls(): void {
   riderInTunnel = st.position.y < h - 1;
   if (st.position.y > h - 0.25) return;
   const hd = spline.heading(ts), dx = Math.sin(hd), dz = -Math.cos(hd), rx = Math.cos(hd), rz = Math.sin(hd);
-  for (let up = 0.5; up < 2; up += 1) {
-    const d = features.tunnels.wallPush(ts, tl, st.position.y + up, h, terrainHeight, tunOut);
+  // (the head keeps its distance: an eye in the wall looks out through it)
+  for (let up = 0.5; up < 2; up += 1.2) {
+    const d = features.tunnels.wallPush(ts, tl, st.position.y + up, h, terrainHeight, tunOut, up > 1 ? HEAD_CLEAR : undefined);
     if (d <= 0) continue;
     const nx = tunOut[0]! * dx + tunOut[1]! * rx, ny = tunOut[2]!, nz = tunOut[0]! * dz + tunOut[1]! * rz;
     st.position.x += nx * d; st.position.y += Math.min(0, ny * d); st.position.z += nz * d;

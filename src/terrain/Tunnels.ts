@@ -1127,21 +1127,21 @@ export class Tunnels {
 
   /**
    * Walls and vault: how far a point at y sits in their snow (0 in the air) and which way is out
-   * (written to `out` as ds, dl, dy, a unit vector). Only under the spur's surface.
+   * (written to `out` as ds, dl, dy, a unit vector), kept `clear` metres off it. Only under the spur's surface.
    */
-  wallPush(s: number, l: number, y: number, h: number, height: HeightFn, out: Float64Array): number {
+  wallPush(s: number, l: number, y: number, h: number, height: HeightFn, out: Float64Array, clear = 0.05): number {
     if (y > h - 0.25) return 0;
     const list = this.around(s, l, this.probe, BLEND + 1);
     if (list.length === 0) return 0;
     const f = this.fieldAt(s, l, y, h, list);
-    if (f <= -0.05) return 0;
+    if (f <= -clear) return 0;
     const e = 0.3;
     const gs = this.fieldAt(s + e, l, y, height(s + e, l), list) - this.fieldAt(s - e, l, y, height(s - e, l), list);
     const gl = this.fieldAt(s, l + e, y, height(s, l + e), list) - this.fieldAt(s, l - e, y, height(s, l - e), list);
     const gy = this.fieldAt(s, l, y + e, h, list) - this.fieldAt(s, l, y - e, h, list);
     const n = Math.hypot(gs, gl, gy) || 1;
     out[0] = -gs / n; out[1] = -gl / n; out[2] = -gy / n;
-    return f + 0.05;
+    return f + clear;
   }
 
   /** How dark it is at (s, l, y) under ground h: 0 outside, toward 1 deep in a tube. */
