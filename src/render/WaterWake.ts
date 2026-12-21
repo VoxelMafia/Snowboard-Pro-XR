@@ -64,8 +64,10 @@ export class WaterWake {
           if (vAge < 0.0 || vAge >= 1.0) size = 0.0; // dead or unborn: a zero-size quad
           vec2 f = normalize(aDir.xy + vec2(1e-5, 0.0));
           vec2 r = vec2(f.y, -f.x);
-          vP = position.xy * size;
-          vec2 xz = aRing.xz + r * vP.x + f * vP.y;
+          // vP: the offset from the ring's centre in world x, z (the quad is only laid along the travel line).
+          vec2 off = r * (position.x * size) + f * (position.y * size);
+          vP = off;
+          vec2 xz = aRing.xz + off;
           vec4 w = modelMatrix * vec4(xz.x, aRing.y, xz.y, 1.0);
           vWorld = w.xyz;
           gl_Position = projectionMatrix * viewMatrix * w;
@@ -78,6 +80,9 @@ export class WaterWake {
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         void main() {
           float d = max(length(vP), 1e-3);
+          float young = 1.0 - smoothstep(0.0, 0.22, vAge);
+          // Cheap early out (Quest fill): far from this ring's packet and past its churn, nothing to draw.
+          if (abs(d - vR) > vLam * 2.6 && (young <= 0.0 || d > 0.45)) discard;
           // A real ring is a short wave packet (2-3 crests under a Gaussian), not a painted line.
           float x = (d - vR) / vLam;
           float env = exp(-x * x * 0.55);
@@ -98,8 +103,7 @@ export class WaterWake {
           vec3 col = sky * fres + vec3(1.0, 0.9, 0.7) * glint;
           float a = clamp(abs(fres - flat0) * 3.5 + abs(slope) * 0.6 + glint, 0.0, 0.8);
           // Churn: broken white foam right behind the tail, short lived, torn up by noise.
-          float young = 1.0 - smoothstep(0.0, 0.22, vAge);
-          float foamShape = 1.0 - smoothstep(0.05, 0.4, length(vP * vec2(1.3, 0.75)));
+          float foamShape = 1.0 - smoothstep(0.05, 0.4, d * 1.1);
           float foam = young * foamShape * vStr * step(0.45, hash(floor(vWorld.xz * 22.0)) * 0.6 + foamShape * 0.5);
           col = mix(col, vec3(0.92, 0.95, 0.97), foam);
           a = max(a, foam * 0.75);
