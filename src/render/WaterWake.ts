@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SUN_DIR } from './Sun';
 
 /**
  * Ripple trails on open water: every rider (you, the ghosts, friends) who skims a pond leaves a wake.
@@ -16,7 +17,7 @@ export class WaterWake {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry>;
   private readonly ring: THREE.InstancedBufferAttribute; // world x, y, z, birth time
   private readonly dir: THREE.InstancedBufferAttribute; // travel dir x, z, strength 0..1, speed
-  private readonly uniforms = { uTime: { value: 0 }, uLife: { value: 2.6 } };
+  private readonly uniforms = { uTime: { value: 0 }, uLife: { value: 3.2 }, uSun: { value: SUN_DIR.clone() } };
   private head = 0;
   private time = 0;
   private lastBirth = -1e9;
@@ -49,39 +50,61 @@ export class WaterWake {
         attribute vec4 aRing, aDir;
         uniform float uTime, uLife;
         varying vec2 vP;
-        varying float vR, vAge, vStr, vBand;
+        varying vec3 vWorld;
+        varying float vR, vAge, vStr, vLam;
         void main() {
           float age = uTime - aRing.w;
           vAge = age / uLife;
           vStr = aDir.z;
-          // Ripples run out at ~0.9 m/s (short capillary-gravity waves), faster from a fast board.
+          // Dispersion: the packet runs out at ~0.6-0.9 m/s and its wavelength stretches as it ages.
           float run = 0.55 + 0.35 * aDir.z;
-          vR = 0.18 + run * age;
-          vBand = 0.16 + 0.12 * age;
-          float size = vR + vBand * 2.5;
+          vR = 0.15 + run * age;
+          vLam = 0.16 + 0.10 * age;
+          float size = vR + vLam * 3.0;
           if (vAge < 0.0 || vAge >= 1.0) size = 0.0; // dead or unborn: a zero-size quad
-          // Lay the quad flat, its y along the travel direction (churn is stretched along it).
           vec2 f = normalize(aDir.xy + vec2(1e-5, 0.0));
           vec2 r = vec2(f.y, -f.x);
           vP = position.xy * size;
           vec2 xz = aRing.xz + r * vP.x + f * vP.y;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(xz.x, aRing.y, xz.y, 1.0);
+          vec4 w = modelMatrix * vec4(xz.x, aRing.y, xz.y, 1.0);
+          vWorld = w.xyz;
+          gl_Position = projectionMatrix * viewMatrix * w;
         }`,
       fragmentShader: /* glsl */ `
+        uniform vec3 uSun;
         varying vec2 vP;
-        varying float vR, vAge, vStr, vBand;
+        varying vec3 vWorld;
+        varying float vR, vAge, vStr, vLam;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         void main() {
-          float d = length(vP);
-          float x = (d - vR) / vBand;
-          float crest = exp(-x * x * 3.0);                   // bright: the crest catches the sky
-          float trough = exp(-(x + 1.4) * (x + 1.4) * 3.0);  // dark: the trough just inside it
-          // White churn right behind the tail while the ring is young, stretched along the line.
-          float churn = (1.0 - smoothstep(0.0, 0.18, vAge)) * (1.0 - smoothstep(0.05, 0.45, length(vP * vec2(1.25, 0.7))));
-          float fade = (1.0 - vAge) * (1.0 - vAge) * (0.35 + 0.65 * vStr);
-          float a = (crest * 0.42 + trough * 0.22) * fade + churn * vStr * 0.6;
+          float d = max(length(vP), 1e-3);
+          // A real ring is a short wave packet (2-3 crests under a Gaussian), not a painted line.
+          float x = (d - vR) / vLam;
+          float env = exp(-x * x * 0.55);
+          float fade = (1.0 - vAge) * (1.0 - vAge) * (0.3 + 0.7 * vStr);
+          float k = 6.2832 / vLam;
+          float amp = 0.045 * fade * env;
+          // Radial slope of h = amp * cos(k (d - R)): only the slope is drawn, as light, like real water.
+          float slope = -amp * k * sin(k * (d - vR)) * 0.35;
+          vec3 n = normalize(vec3(-(vP.x / d) * slope, 1.0, -(vP.y / d) * slope));
+          vec3 v = normalize(cameraPosition - vWorld);
+          // Fresnel sky reflection: tilted facets toward the horizon catch the bright warm sky, others the deep pond.
+          vec3 rf = reflect(-v, n);
+          float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+          vec3 sky = mix(vec3(1.0, 0.86, 0.66), vec3(0.42, 0.58, 0.78), smoothstep(0.0, 0.5, rf.y));
+          float flat0 = 0.02 + 0.98 * pow(1.0 - max(v.y, 0.0), 5.0);
+          // Sun glint: tiny sharp highlights dancing on the crests.
+          float glint = pow(max(dot(rf, uSun), 0.0), 220.0) * 6.0 * env * fade;
+          vec3 col = sky * fres + vec3(1.0, 0.9, 0.7) * glint;
+          float a = clamp(abs(fres - flat0) * 3.5 + abs(slope) * 0.6 + glint, 0.0, 0.8);
+          // Churn: broken white foam right behind the tail, short lived, torn up by noise.
+          float young = 1.0 - smoothstep(0.0, 0.22, vAge);
+          float foamShape = 1.0 - smoothstep(0.05, 0.4, length(vP * vec2(1.3, 0.75)));
+          float foam = young * foamShape * vStr * step(0.45, hash(floor(vWorld.xz * 22.0)) * 0.6 + foamShape * 0.5);
+          col = mix(col, vec3(0.92, 0.95, 0.97), foam);
+          a = max(a, foam * 0.75);
           if (a < 0.004) discard;
-          vec3 col = mix(vec3(0.0, 0.03, 0.05), vec3(0.86, 0.93, 1.0), (crest * 0.42 * fade + churn * vStr) / max(a, 1e-3));
-          gl_FragColor = vec4(col, min(a, 0.85));
+          gl_FragColor = vec4(col, a);
         }`,
     });
     this.mesh = new THREE.Mesh(g, material);
