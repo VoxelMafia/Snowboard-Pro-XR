@@ -36,6 +36,7 @@ import { BestTrack } from './render/BestTrack';
 import { GHOSTS, GhostRiders } from './render/GhostRiders';
 import { GRAB_KINDS } from './render/CrewModel';
 import { BestRun, forgetAllRuns, forgetOldRuns } from './progress/BestRun';
+import { exportRuns } from './progress/ExportRuns';
 import { forgetAllTracks, forgetOldTracks } from './living/TrackMemory';
 import { arrival, besideFriend, bump, standBeside, startSpot, type CrewWorld } from './net/Crew';
 import { Doing, still } from './net/Motion';
@@ -253,7 +254,7 @@ const friends = new FriendRiders(ghosts, quality.name === 'desktop');
 scene.add(friends.group);
 room.onOtherMountain = (other, code) => { location.search = `?seed=${other}&room=${code}`; };
 addEventListener('pagehide', () => room.leave());
-const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0 };
+const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0, crashed: false };
 let rideTime = 0;
 /** This run jumped to a friend: not one line down the mountain any more, so it can't be the best one. */
 let runJumped = false;
@@ -433,6 +434,8 @@ menu.onResetGhosts = () => {
   bestTrack.show(null);
   trailMap.clear();
 };
+// Settings > Export ghosts: every kept run as a file, the one being ridden included.
+menu.onExportGhosts = () => { keepBest(); return exportRuns(); };
 
 const crosshair = new Crosshair();
 const lookDir = new THREE.Vector3(), lookPos = new THREE.Vector3();
@@ -987,6 +990,7 @@ function renderFrame(alpha: number): void {
     rideSample.s = riderS;
     rideSample.l = riderL;
     rideSample.down = s.grounded && !s.rail && !s.crashed;
+    rideSample.crashed = s.crashed;
     rideSample.time = s.time;
     rideSample.y = s.position.y + physics.sinkDistance - spline.y(riderS);
     rideSample.yaw = Math.atan2(s.forward.x, -s.forward.z);

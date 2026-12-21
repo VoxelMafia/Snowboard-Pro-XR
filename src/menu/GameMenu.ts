@@ -40,6 +40,8 @@ export class GameMenu {
   onTime: (() => void) | null = null;
   /** Settings > Reset ghosts, pressed twice: forget every kept run and old track. */
   onResetGhosts: (() => void) | null = null;
+  /** Settings > Export ghosts: save every kept run as a file. Returns how many runs went into it (0: none kept, no file). */
+  onExportGhosts: (() => number) | null = null;
   private readonly time = el('button');
   private timeShown = '';
   private screen: Screen = 'main';
@@ -64,6 +66,15 @@ export class GameMenu {
   private readonly station = el('select', {}, ...STATIONS.map((s) => el('option', { value: s.id, textContent: s.name })));
   /** Pad buttons down last frame: each press counts once, and one held while the menu opens not at all. */
   private readonly was = { up: true, down: true, left: true, right: true, a: true, b: true };
+
+  private exportGhosts(button: (text: string, onclick: () => void) => HTMLButtonElement): HTMLButtonElement {
+    const b = button('Export ghosts', () => {
+      const n = this.onExportGhosts?.() ?? 0;
+      b.textContent = n ? `${n} run${n > 1 ? 's' : ''} saved to Downloads` : 'No ghosts kept yet';
+      setTimeout(() => { b.textContent = 'Export ghosts'; }, 4000);
+    });
+    return b;
+  }
 
   /** A button that asks once more before the ghosts go: the first press arms it for a few seconds. */
   private resetGhosts(button: (text: string, onclick: () => void, className?: string) => HTMLButtonElement): HTMLButtonElement {
@@ -105,7 +116,7 @@ export class GameMenu {
     this.screens = {
       main: el('section', {}, button('Play', () => this.play(), 'main'), this.friends, button('Scores', () => this.show('scores')), this.radio, this.time, button('Settings', () => this.show('settings')), discord, vr),
       friends: el('section', {}, el('h2', { textContent: 'Ride with friends' }), el('label', { className: 'field' }, 'Your name', this.name), this.outside, this.inside, this.note, back()),
-      settings: el('section', {}, el('h2', { textContent: 'Settings' }), ...this.choices(), this.resetGhosts(button), back()),
+      settings: el('section', {}, el('h2', { textContent: 'Settings' }), ...this.choices(), this.exportGhosts(button), this.resetGhosts(button), back()),
       scores: el('section', {}, el('h2', { textContent: 'Scores' }), this.scoreNote,
         el('table', { className: 'scores' }, el('thead', {}, el('tr', {}, el('th', { textContent: '#' }), el('th', { textContent: 'Rider' }), el('th', { className: 'n', textContent: 'Points' }), el('th', { textContent: 'Best trick' }), el('th', { className: 'n', textContent: 'Best combo' }))), this.scoreRows),
         back()),
