@@ -8,7 +8,7 @@ const MAX = 12000;
 /** Runs remembered per start. */
 const KEEP = 3;
 /** Versioned with the terrain, as BestRun's runs are: old lines from a mountain that has changed are dropped. */
-const KEY = 'sbx.tracks.v2.';
+const KEY = 'sbx.tracks.v3.'; // v3: lines kept from before 2026-12-21 had their tunnel stretches on the spur's top
 export const forgetAllTracks = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.tracks.', '\u0000');
 export const forgetOldTracks = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.tracks.', KEY);
 /** One character per point: lateral step in units of 5 cm (offset), times two, plus 1 while on the snow. */

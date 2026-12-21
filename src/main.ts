@@ -563,7 +563,7 @@ if (moments) scene.add(moments.group);
 if (params.has('debug')) (window as unknown as { __moments: unknown }).__moments = moments;
 if (params.has('debug')) (window as unknown as { __vehicles: unknown }).__vehicles = vehicles;
 if (params.has('debug')) (window as unknown as { __living: unknown }).__living = living;
-const livingRider = { x: 0, y: 0, z: 0, vx: 0, vz: 0, s: 0, l: 0, riding: false, flying: false, turn: 0, nx: 0, ny: 1, nz: 0 };
+const livingRider = { x: 0, y: 0, z: 0, vx: 0, vz: 0, s: 0, l: 0, riding: false, under: false, flying: false, turn: 0, nx: 0, ny: 1, nz: 0 };
 const rememberRide = params.get('remember') === '1' || !(autopilotMode || virtualDriverMode);
 const evTreeDump = { strength: 0 }, evLipBreak = { time: 0 };
 let sluffBuzz = 0;
@@ -1362,6 +1362,7 @@ function renderFrame(alpha: number): void {
     lr.x = s.position.x; lr.y = s.position.y; lr.z = s.position.z; lr.vx = s.velocity.x; lr.vz = s.velocity.z;
     lr.s = riderS; lr.l = riderL;
     lr.riding = s.grounded && !s.rail && !s.crashed && !s.holding && !runOver && onRun;
+    lr.under = riderInTunnel;
     lr.flying = !s.grounded && !s.crashed && onRun;
     lr.turn = ownCut.sluff; // (as the board cut the snow a frame ago)
     lr.nx = gs.normal.x; lr.ny = gs.normal.y; lr.nz = gs.normal.z;
