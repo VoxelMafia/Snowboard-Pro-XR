@@ -244,7 +244,7 @@ export class GhostRiders {
       this.place(k, this.runs[k]!, this.point[k]!, this.frac[k]!, frame, this.ride - ENTRY[k]!.wait);
       const at = cut.add(this.m, this.fade[k]!, this.outfit[k]!);
       blendPoses(this.share, k, this.want, fresh ? 1 : Math.min(1, frame * 8), cut.pose, cut.weight, at);
-      if (this.cuts && this.fade[k]! > 0.5) this.tracks?.ride(k, this.pos.x, this.pos.z, this.fwd.x, this.fwd.z, this.edge);
+      if (this.cuts && this.fade[k]! > 0.5) this.tracks?.ride(k, this.pos.x, this.pos.z, this.fwd.x, this.fwd.z, this.edge, this.pos.y);
       else this.tracks?.lift(k);
     }
     // Only one that can be seen cuts the snow: no line drawn by somebody nobody saw.

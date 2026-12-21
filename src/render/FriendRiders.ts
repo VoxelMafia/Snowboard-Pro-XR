@@ -100,7 +100,7 @@ export class FriendRiders {
     const p = this.at[k]!;
     if (p.doing === Doing.Riding && this.fade[k]! > 0.5 && this.near.dressed) {
       this.nose.set(0, 0, -1).applyQuaternion(this.q.set(p.qx, p.qy, p.qz, p.qw));
-      this.tracks?.ride(this.firstTrack + k, p.x, p.z, this.nose.x, this.nose.z, p.edge * ARCADE_PHYSICS.maxEdgeAngle);
+      this.tracks?.ride(this.firstTrack + k, p.x, p.z, this.nose.x, this.nose.z, p.edge * ARCADE_PHYSICS.maxEdgeAngle, p.y);
     } else this.tracks?.lift(this.firstTrack + k);
   }
 
