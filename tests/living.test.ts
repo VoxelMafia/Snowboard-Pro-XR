@@ -36,7 +36,7 @@ describe('day cycle', () => {
     d.ride(DAY_LENGTH);
     expect(Array.from(d.now)).toEqual(first);
     expect(d.hour).toBe('morning');
-    d.ride(DAY_LENGTH * 0.24);
+    d.ride(DAY_LENGTH * 0.16);
     expect(d.hour).toBe('midday');
     expect(d.get('elev')).toBeGreaterThan(0.9);
     d.ride(DAY_LENGTH * 0.75);
