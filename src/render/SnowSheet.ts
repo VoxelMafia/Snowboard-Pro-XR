@@ -65,7 +65,7 @@ export class SnowSheet {
           #endif
         #endif
         attribute vec4 aAt0, aThrow0, aCarry0, aAt1, aThrow1, aCarry1;
-        uniform float uClock, uCover;
+        uniform float uClock, uCover, uFacing;
         uniform vec2 uNear;
         uniform vec3 uRider;
         varying vec2 vUvS;
@@ -99,11 +99,11 @@ export class SnowSheet {
           vec2 off = mv.xy * (rv.z / min(mv.z, -0.1)) - rv.xy;
           off.y *= off.y < 0.0 ? 1.1 : 0.7;
           vA = smoothstep(uNear.x, uNear.y, -mv.z) * (1.0 - uCover * 0.85 * (1.0 - smoothstep(0.35, 1.1, length(off))) * smoothstep(-1.0, -0.2, mv.z - rv.z));
-          float open = 1.0;
+          float open = mix(uFacing, 1.0, smoothstep(0.8, 3.0, at.y - mix(aAt0.y, aAt1.y, position.x)));
           #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF )
             vec4 sc = directionalShadowMatrix[ 0 ] * vec4(at, 1.0);
             sc.xyz /= sc.w;
-            if (all(greaterThan(sc.xyz, vec3(0.0))) && all(lessThan(sc.xyz, vec3(1.0)))) open = texture(directionalShadowMap[ 0 ], vec3(sc.xy, sc.z - 0.002));
+            if (all(greaterThan(sc.xyz, vec3(0.0))) && all(lessThan(sc.xyz, vec3(1.0)))) open *= texture(directionalShadowMap[ 0 ], vec3(sc.xy, sc.z - 0.002));
           #endif
           vSunLight = vec3(0.0);
           #if NUM_DIR_LIGHTS > 0
@@ -142,7 +142,8 @@ export class SnowSheet {
           if (dot(N, V) < 0.0) N = -N;
           // The flatter one looks along the sheet, the more snow there is to look through.
           float deep = thick / max(dot(N, V), 0.25);
-          float a = (1.0 - exp(-1.5 * deep)) * vA;
+          // Higher up a fold seen edge-on dissolves: its outline would stand there like a petal.
+          float a = (1.0 - exp(-1.5 * deep)) * vA * mix(1.0, smoothstep(0.08, 0.7, dot(N, V)), smoothstep(0.05, 0.4, vRow));
           vec3 S = (viewMatrix * vec4(uSunDir, 0.0)).xyz;
           float against = max(dot(-V, S), 0.0);
           // Lit from the front nearly white with soft folds; from behind a grey core with a bright, thin rim.

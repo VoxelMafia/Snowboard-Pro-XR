@@ -42,9 +42,9 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Black cloth that shows its folds
 - [x] Round 2: first visit without the black screen; mountain about 2 s sooner (goal of 5 s not reached yet)
 - [x] Round 3: spray as one wall from the board's edge; tracks with rim and crumbs only outside the turn
-- [ ] Round 3: frame times on both profiles, all places side by side
-- [ ] Next: first person (arms, board in view), then the far massif's snow; the full mountain among the test places
-- [ ] Round 3: first-person arms, then the far massif's snow
+- [x] Round 4: first person (one body, pose, folds, own shadow, snow that stays, night)
+- [ ] Rounds 3 and 4: frame times on both profiles, full tests, all places side by side
+- [ ] Next: the far massif's snow, spray at night
 
 ## Full-screen game menu (2026-12-22)
 

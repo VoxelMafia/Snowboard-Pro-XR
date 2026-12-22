@@ -53,6 +53,8 @@ export class SnowSpray {
   /** Pixels a puff one metre wide covers one metre away, for a square view (see onBeforeRender). */
   private readonly px = { value: 300 };
   private readonly viewport = new THREE.Vector4();
+  /** How much of the sun the slope under the rider gets (0 = turned away from it), see update(). */
+  private readonly facing = { value: 1 };
 
   constructor(scene: THREE.Scene, private readonly cap: number) {
     this.rate = cap < 1000 ? 0.4 : 1.5;
@@ -78,7 +80,7 @@ export class SnowSpray {
       uniforms: {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights) as typeof THREE.UniformsLib.lights,
         ...airUniforms(), uClock: this.clock, uSunDir: { value: SUN_DIR }, uPuffs: { value: puffAtlas() }, uMaxPx: { value: 0.33 }, uPx: this.px,
-        uNear: { value: this.near }, uRider: { value: this.subject }, uCover: { value: 0 },
+        uNear: { value: this.near }, uRider: { value: this.subject }, uCover: { value: 0 }, uFacing: this.facing,
         /** How thick a puff looks (few and large on the light profile) and how bright a crystal flashes (over 1 it blooms, where there is bloom). */
         uDense: { value: 0.95 }, uFlash: { value: light ? 1.5 : 7 },
       },
@@ -97,7 +99,7 @@ export class SnowSpray {
         uniform float uMaxPx, uPx, uFlash;
         uniform vec2 uNear;
         uniform vec3 uRider;
-        uniform float uCover;
+        uniform float uCover, uFacing;
         varying float vA, vChunk, vWear;
         varying vec3 vSunLight, vSkyLight, vSunSide;
         varying vec4 vTurn, vAt;
@@ -130,6 +132,8 @@ export class SnowSpray {
           // Dense and bright when thrown, thinning out as the cloud hangs and drifts.
           // Snow hanging right in front of the lens thins to nothing, so the view never whites out.
           vA = mix(mix(aLife * (0.35 + 0.65 * aLife), 0.3 * aLife * smoothstep(0.0, 0.16, 1.0 - aLife), cloud), 1.3 * smoothstep(0.0, 0.15, aLife), chunk) * smoothstep(uNear.x, uNear.y, -mv.z) * thin * thin;
+          // From the rider's own eyes a puff an arm's length ahead is a thin veil, not a ball of wool.
+          vA *= mix(mix(0.3, 1.0, smoothstep(1.6, 6.0, -mv.z)), 1.0, max(uCover, chunk));
           // Seen from behind, snow thrown up between the lens and the rider would veil them: it thins out
           // over the rider's silhouette and stays whole beside, under and beyond them.
           vec4 rv = viewMatrix * vec4(uRider, 1.0);
@@ -145,11 +149,12 @@ export class SnowSpray {
           vChunk = chunk;
           vSunSide = (viewMatrix * vec4(uSunDir, 0.0)).xyz;
           // Snow lights up like the slope it came off: the sun where its light reaches, the sky, the headlamp.
-          float open = 1.0;
+          // (A slope turned away from the sun has no shadow in the map, it is its own: snow low over it lies in it too.)
+          float open = mix(uFacing, 1.0, smoothstep(0.8, 3.0, at.y - aStart.y));
           #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF )
             vec4 sc = directionalShadowMatrix[ 0 ] * vec4(at, 1.0);
             sc.xyz /= sc.w;
-            if (all(greaterThan(sc.xyz, vec3(0.0))) && all(lessThan(sc.xyz, vec3(1.0)))) open = texture(directionalShadowMap[ 0 ], vec3(sc.xy, sc.z - 0.002));
+            if (all(greaterThan(sc.xyz, vec3(0.0))) && all(lessThan(sc.xyz, vec3(1.0)))) open *= texture(directionalShadowMap[ 0 ], vec3(sc.xy, sc.z - 0.002));
           #endif
           vSunLight = vec3(0.0);
           #if NUM_DIR_LIGHTS > 0
@@ -236,7 +241,7 @@ export class SnowSpray {
       mat.uniformsNeedUpdate = true;
     };
     scene.add(this.points);
-    this.sheet = new SnowSheet(scene, this.clock, { uNear: mat.uniforms.uNear!, uRider: mat.uniforms.uRider!, uCover: mat.uniforms.uCover! }, light);
+    this.sheet = new SnowSheet(scene, this.clock, { uNear: mat.uniforms.uNear!, uRider: mat.uniforms.uRider!, uCover: mat.uniforms.uCover!, uFacing: this.facing }, light);
   }
 
   /** A puff that hangs and drifts (see the class comment). */
@@ -358,7 +363,7 @@ export class SnowSpray {
       const carry = speed * (plume ? 0.95 + Math.random() * 0.12 : 0.72 + Math.random() * 0.2);
       this.spawn(
         at.x + fwd.x * along + side.x * sgn * 0.12, at.y + Math.random() * 0.06, at.z + fwd.z * along + side.z * sgn * 0.12,
-        fwd.x * carry + side.x * out * (plume ? 0.4 : 1), plume ? 2.6 + Math.random() * 3.2 + speed * 0.05 : 0.5 + Math.random() * (chunk ? 2.2 : 1.1), fwd.z * carry + side.z * out * (plume ? 0.4 : 1),
+        fwd.x * carry + side.x * out * (plume ? 0.4 : 1), (plume ? 2.6 + Math.random() * 3.2 + speed * 0.05 : 0.5 + Math.random() * (chunk ? 2.2 : 1.1)) + fwd.y * carry, fwd.z * carry + side.z * out * (plume ? 0.4 : 1),
         chunk ? 10 + (0.008 + Math.random() * Math.random() * 0.035) * this.chunkGrain : (0.06 + Math.random() * 0.1 + (plume ? 0.16 : 0)) * this.grain,
       );
     }
@@ -446,8 +451,13 @@ export class SnowSpray {
     this.fresh = this.ring; this.cloudFresh = this.clouds; // all of them moved
   }
 
-  update(dt: number): void {
+  /** ground: the slope's normal under the rider. */
+  update(dt: number, ground?: { x: number; y: number; z: number }): void {
     this.clock.value += dt;
+    if (ground) {
+      const sun = THREE.MathUtils.smoothstep(ground.x * SUN_DIR.x + ground.y * SUN_DIR.y + ground.z * SUN_DIR.z, -0.04, 0.12);
+      this.facing.value += (sun - this.facing.value) * Math.min(1, dt * 4);
+    }
     this.sheet.update(dt);
     const n = Math.min(this.fresh, this.ring), m = Math.min(this.cloudFresh, this.clouds);
     this.fresh = 0;

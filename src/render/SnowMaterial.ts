@@ -571,8 +571,12 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           // from it; the rim itself is heaped of them. The planed floor of the track is smooth.
           float rimT = smoothstep(0.02, 0.22, h0), lies = max(t0.y, rimT * 0.8);
           if (lies > 0.01) {
-            float clump = snowNoise(vSnowWorld.xz * 8.0) * 0.55 + snowNoise(vSnowWorld.xz * 19.0 + 3.7) * 0.45;
-            float open = snowTopT * dry * (1.0 - vSmooth), nearT = 1.0 - smoothstep(25.0, 60.0, length(cameraPosition - vSnowWorld));
+            // Each size of crumb goes flat before it is smaller than a pixel (seen from low that is a few
+            // metres away): its slope, taken from pixel to pixel, would turn into a flicker of dots.
+            float px = max(length(dFdx(vSnowWorld.xz)), length(dFdy(vSnowWorld.xz)));
+            float nearT = 1.0 - smoothstep(0.03, 0.075, px), fineT = 1.0 - smoothstep(0.012, 0.03, px);
+            float clump = snowNoise(vSnowWorld.xz * 8.0) * 0.55 + mix(0.5, snowNoise(vSnowWorld.xz * 19.0 + 3.7), fineT) * 0.45;
+            float open = snowTopT * dry * (1.0 - vSmooth);
             float heap = max(0.0, clump - 0.72 + 0.5 * lies), crumb = min(1.0, heap * 3.5); // (round on top, not a plate)
             snowRelief += heap * 0.3 * open * nearT;
             // (Broken snow is loose and full of edges: brighter than the skin of the slope, dark in the gaps between.)

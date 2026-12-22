@@ -41,9 +41,8 @@ Every fifth round only makes things faster or smaller.
 Graphics
 - [ ] First turn from the summit: for about a second the rider and the board come apart in the deep snow (frames 40 to 60 of `startpicture.mjs`).
 - [ ] Far massif: snow lies in blots with noisy edges. It should fill gullies and ledges, as in the photo.
-- [ ] First person: arms and legs are flat facets and sausage shapes, and hide the board. Elbow bent, glove beside the front knee, nose and front binding in view. On every frame of a new player's first ride.
 - [ ] Bare ground near the rider: faint old tracks and ripples down the fall line give most of the feeling of speed.
-- [ ] Snow gathers on the board's top sheet and on the trousers.
+- [ ] Spray at night is darker than the snow round it, worst for snow thrown on the slope before: each puff should keep the light of the slope it came from.
 - [ ] The giant mountain from the air: a smooth pyramid. Side ridges that split, rock on ribs and steep steps, snow in the gullies (its shape belongs to the mountain's own thread).
 - [ ] The chase camera ends up inside a tree's boughs (`look.mjs --giant=1 --only=face-3`).
 - [ ] Trees read as stacked umbrellas. Snow-loaded boughs, and trunks.
@@ -102,3 +101,16 @@ Seen, next to footage of real powder turns: our spray was loose round puffs behi
 - **One body, no discs** (`SnowAir.ts`). Every puff tore and shaded by itself, so the eye found the discs. Now all snow in the air (wall, mist, sluffs) is torn and lit along the same block of noise standing in the air.
 - **Mist and crumbs.** Fewer and fainter puffs, more hard bits; against the sun these are dark specks. In front of the nose a low veil instead of puffs up to the mountains; the burst is kept for slashes.
 - **Track.** A rim as wide as the map can carry (the beads on it are gone, on the headset too), crumbs only outside the turn, thick at the rim and thinning out over up to three metres. A little narrower between two turns; as deep as before.
+- **After a second look.** Seen from low behind, the crumbs flickered as a pattern of dots: they were finer than a pixel there. Each size now goes flat before that. The wall's folds stood up like petals where they were seen edge-on; there they dissolve now.
+
+### Round 4 (2026-12-22): through your own eyes
+
+Seen, next to helmet camera footage: arms and legs were tubes with flat facets, one straight arm reached for the sky and hid the board, black cloth turned brown in the low sun, and puffs hung before the lens like cotton balls.
+
+- **One body.** The desktop view wears what the headset wears: seamless clothes and gloves with fingers (`PovClothes.ts`), made once. The old tubes are gone.
+- **Pose.** Elbow bent, lead glove low by the front knee, the other over the back leg; the board's nose and front binding in view.
+- **Cloth.** Folds from the air's block of noise, stretched along the limbs, deepest at elbows, knees and boots. No map to draw, and the rider seen from outside has them too. Black stays black.
+- **Shadow.** It was a stand-in of three capsules; now the body itself throws it, with elbows and fingers.
+- **Snow that stays** (`SnowedOn.ts`): on the board round the bindings and on the nose, on the trousers over the boots. More the longer you ride in powder; a landing shakes half of it off.
+- **Snow in the air.** Puffs near the lens are thinner and stay on the slope; what is thrown on a slope turned from the sun is in shade.
+- **Night.** The headlamp burned the gloves out to white; cloth close to it now stops getting brighter.

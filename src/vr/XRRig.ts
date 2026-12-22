@@ -1,7 +1,5 @@
 import * as THREE from 'three';
-import { GloveFingers } from '../render/GloveFingers';
 import { PovBody, type PovHand } from '../render/PovBody';
-import { BodyShell } from '../render/BodyShell';
 import type { HoloHud } from '../render/HoloHud';
 import { usable, type TrackedBody, type TrackedHand } from './PoseMapper';
 import { stanceAxes, yawOf, type Stance } from './Stance';
@@ -17,12 +15,12 @@ const POV_EYE = 1.88;
 
 export class XRRig {
   readonly dolly = new THREE.Group();
-  /** The rider's own body in first person: mittens, red sleeves, jacket and legs under the headset. */
+  /** The rider's own body in first person: gloves, sleeves, jacket and legs under the headset. */
   readonly body = new PovBody();
   readonly leftGlove = this.body.gloves[0];
   readonly rightGlove = this.body.gloves[1];
   /** The fingers of both gloves (one draw): tracked joint by joint, or posed when there are no joints. */
-  readonly fingers: GloveFingers;
+  readonly fingers = this.body.fingers;
   /**
    * How a glove sits on a hand that holds a controller, radians. A controller reports its grip
    * pose, not the hand's: tilt turns the glove about the palm toward the thumb (the handle is not
@@ -60,13 +58,6 @@ export class XRRig {
   constructor() {
     this.dolly.add(this.body.group);
     this.body.group.visible = false;
-    // In the headset the gloves have real fingers (the desktop view keeps its mittens).
-    // One continuous skinned mesh per glove (palm and fingers), drawn as the body's own glove.
-    this.fingers = new GloveFingers();
-    this.leftGlove.geometry = this.fingers.geometry(0);
-    this.rightGlove.geometry = this.fingers.geometry(1);
-    // Jacket, shoulders, sleeves and pants are one continuous skin as well.
-    this.body.useSkin(new BodyShell());
   }
 
   /** Move the camera into player space and the holo HUD onto the tracked left hand. */
