@@ -26,7 +26,7 @@ describe('a line ridden over a ridge of the mountain', () => {
   it('is kept, stored and read back where it was ridden (ghosts, best run)', () => {
     const st = store(), b = new BestRun(st);
     b.begin('x');
-    pts.forEach((p, i) => b.record({ s: p.s, l: p.l, down: true, time: i * 0.06, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0 }));
+    pts.forEach((p, i) => b.record({ s: p.s, l: p.l, down: true, time: i * 0.06, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0, crashed: false }));
     expect(b.keep(100)).toBe(true);
     const line = decode([...st.m.values()][0]!)[0]!, w = new Float64Array(2);
     expect(line.n).toBeGreaterThan(80);

@@ -187,7 +187,9 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     return list;
   }
   override sectionReady(k: number, b: number): boolean { return onTrack(k, b) !== null || super.sectionReady(k, b); }
-  override adoptSection(k: number, b: number, list: Feature[]): void { if (!onTrack(k, b)) super.adoptSection(k, b, list); }
+  /** (what the mountain's flow lines beside a track have to keep clear of is the track, not the hits it took the place of) */
+  override laidOut(k: number, b = 0): readonly Feature[] { return onTrack(k, b) ? this.section(k, b) : super.laidOut(k, b); }
+  override adoptSection(k: number, b: number, list: Feature[], tunnels?: Tunnel[]): void { if (!onTrack(k, b)) super.adoptSection(k, b, list, tunnels); }
   override kickers(k: number, b: number): readonly Feature[] {
     if (!onTrack(k, b)) return super.kickers(k, b);
     const key = k * 65536 + b + 32768;

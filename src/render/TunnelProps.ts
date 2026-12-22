@@ -105,7 +105,8 @@ export class TunnelProps {
     // Inside: studs in both walls, each route its own colour; brighter and higher round the hall.
     for (let r = 0; r < t.routes.length; r++) {
       const route = t.routes[r]!;
-      for (let u = 10; u < len - 8; u += 12) {
+      for (let u = (route.from ?? 0) + 10; u < (route.to ?? len) - (t.end !== undefined ? 24 : 8); u += 12) {
+        if (route.sky && (u < 28 || u > route.sky.down)) continue; // (a chute's open top and its way into the gallery stay dark)
         const s = t.sa + u, p = tn.at(t, route, s), c = p.c, w = p.w, cosA = p.cosA, hall = p.hall;
         const f = floorOf(r, s);
         for (const sd of [-1, 1]) {

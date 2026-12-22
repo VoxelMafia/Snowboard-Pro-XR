@@ -116,8 +116,12 @@ export class Autopilot implements InputSource {
     this.preferredBand ??= this.features.bandOf(l);
     // Cruise the nearest band's groomed corridor (kept clear of trees), dodging builds on it.
     const look = s + 40;
-    const cc = this.features.corridorCenter(look, this.preferredBand);
-    const half = this.features.corridorHalf(look);
+    let cc = this.features.corridorCenter(look, this.preferredBand);
+    let half = this.features.corridorHalf(look);
+    // Down in a gorge its floor is the line: aiming for a lane beyond the walls only stands the rider against them.
+    for (const f of this.features.featuresIn(s, s + 1, this.ahead, l, l)) {
+      if (f.kind === 'couloir' && f.deck > 0 && s > f.s && s < f.s + f.length && Math.abs(l - f.lateral) < f.width / 2 + 4) { cc = f.lateral; half = f.width / 2 - 2; break; }
+    }
     let lane = cc;
     // Link a safe jump into the groomed route instead of treating every park build as a hazard.
     // The target moves with the normal carve slew limit, so the rider sets up gradually.

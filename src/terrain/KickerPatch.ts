@@ -21,10 +21,16 @@ export const MAX_BOXES = 4;
 const W = new Float64Array(2);
 const W2 = new Float64Array(2);
 
+/** New vertices, and triangles at most, of a box of Ni x Nj grid quads laid n times as fine. */
+const vertsOf = (Ni: number, Nj: number, n: number): number => (Ni * n - 1) * (Nj * n - 1);
+const trisOf = (Ni: number, Nj: number, n: number): number => Ni * n * Nj * n * 2 + 4 * (Ni + Nj) * n;
+
 export class KickerPatcher {
   /** Fine node -> vertex index, reused. */
   private node = new Int32Array(0);
   private readonly boxes = new Float64Array(MAX_BOXES * 4);
+  /** How many of the boxes, the first ones, hold a full-sized kicker (the flow lines' small poppers come after them). */
+  private big = 0;
 
   constructor(
     private readonly features: FeaturePlacer,
@@ -37,10 +43,12 @@ export class KickerPatcher {
     const { cell, s0, l0, ns, nl } = t, fp = this.features;
     const s1 = s0 + (ns - 1) * cell, l1 = l0 + (nl - 1) * cell, B = this.boxes;
     let nb = 0;
-    for (let k = Math.floor(s0 / fp.sectionLength) - 1; k <= Math.floor(s1 / fp.sectionLength); k++) {
+    this.big = 0;
+    // (the big kickers first: a popper beside one takes only what they leave)
+    for (let small = 0; small < 2; small++) for (let k = Math.floor(s0 / fp.sectionLength) - 1; k <= Math.floor(s1 / fp.sectionLength); k++) {
       for (let b = fp.bandOf(l0) - 1; b <= fp.bandOf(l1) + 1; b++) {
         for (const f of fp.kickers(k, b)) {
-          if (f.runIn === undefined || nb >= (avoid ? MAX_BOXES - 1 : MAX_BOXES)) continue;
+          if (f.runIn === undefined || (f.flow !== undefined) !== (small === 1) || nb >= (avoid ? MAX_BOXES - 1 : MAX_BOXES)) continue;
           const hw = wedgeHalf(f), lip = f.s + f.inRun;
           // The grid quads round the wedge (ramp, walls, lip face) with a cell of plain ground round them.
           const qi0 = Math.max(0, Math.floor((f.s + f.runIn - cell - s0) / cell)), qi1 = Math.min(ns - 2, Math.floor((lip + 0.8 + cell - s0) / cell));
@@ -48,6 +56,7 @@ export class KickerPatcher {
           if (qi0 > qi1 || qj0 > qj1) continue;
           // (where a tunnel's patch re-lays the quads already, the kicker keeps to the tunnel's surface)
           if (avoid && qi0 <= avoid.qi1 && avoid.qi0 <= qi1 && qj0 <= avoid.qj1 && avoid.qj0 <= qj1) continue;
+          if (small === 0) this.big = nb + 1;
           B[nb * 4] = qi0; B[nb * 4 + 1] = qi1; B[nb * 4 + 2] = qj0; B[nb * 4 + 3] = qj1; nb++;
         }
       }
@@ -59,7 +68,9 @@ export class KickerPatcher {
         if (B[a * 4]! > B[c * 4 + 1]! || B[c * 4]! > B[a * 4 + 1]! || B[a * 4 + 2]! > B[c * 4 + 3]! || B[c * 4 + 2]! > B[a * 4 + 3]!) continue;
         B[a * 4] = Math.min(B[a * 4]!, B[c * 4]!); B[a * 4 + 1] = Math.max(B[a * 4 + 1]!, B[c * 4 + 1]!);
         B[a * 4 + 2] = Math.min(B[a * 4 + 2]!, B[c * 4 + 2]!); B[a * 4 + 3] = Math.max(B[a * 4 + 3]!, B[c * 4 + 3]!);
-        nb--; for (let z = 0; z < 4; z++) B[c * 4 + z] = B[nb * 4 + z]!;
+        // (moved up one by one: the big ones stay in front)
+        nb--; if (c < this.big) this.big--;
+        for (let z = c * 4; z < nb * 4; z++) B[z] = B[z + 4]!;
         merged = true;
       }
     }
@@ -74,14 +85,18 @@ export class KickerPatcher {
   mesh(t: TunnelTile, out: TunnelBuffers, idx: Float32Array, avoid: TunnelPatch | null = null): TunnelPatch | null {
     const nb = this.collect(t, avoid);
     if (nb === 0) return null;
-    // Every kicker gets its share of the spare vertices and indices; one that would not fit keeps the
-    // plain grid (a box then reported as empty, -1).
-    let verts = 0, tris = 0;
-    const B = this.boxes, more: number[] = [];
+    // Every kicker gets its share of the spare vertices and indices, the big ones before the poppers, but
+    // leaves what those after it need to be laid finer at all; one that would not fit keeps the plain
+    // grid (a box then reported as empty, -1).
+    let verts = 0, tris = 0, laterV = 0, laterT = 0;
+    const B = this.boxes, more: number[] = [], ni = (k: number): number => B[k * 4 + 1]! - B[k * 4]! + 1, nj = (k: number): number => B[k * 4 + 3]! - B[k * 4 + 2]! + 1;
+    for (let k = 0; k < nb; k++) { laterV += vertsOf(ni(k), nj(k), 2); laterT += trisOf(ni(k), nj(k), 2); }
     let first = -1;
     for (let k = 0; k < nb; k++) {
-      const left = nb - k, got = this.layBox(t, out, idx, B[k * 4]!, B[k * 4 + 1]!, B[k * 4 + 2]!, B[k * 4 + 3]!, verts, tris,
-        Math.floor((t.cap - verts) / left), Math.floor((idx.length / 3 - tris) / left));
+      const left = (k < this.big ? this.big : nb) - k, needV = vertsOf(ni(k), nj(k), 2), needT = trisOf(ni(k), nj(k), 2), freeV = t.cap - verts, freeT = idx.length / 3 - tris;
+      laterV -= needV; laterT -= needT;
+      const got = this.layBox(t, out, idx, B[k * 4]!, B[k * 4 + 1]!, B[k * 4 + 2]!, B[k * 4 + 3]!, verts, tris,
+        Math.floor(Math.min(freeV / left, Math.max(needV, freeV - laterV))), Math.floor(Math.min(freeT / left, Math.max(needT, freeT - laterT))));
       if (!got) continue;
       verts += got[0]; tris += got[1];
       if (first < 0) first = k; else more.push(B[k * 4]!, B[k * 4 + 1]!, B[k * 4 + 2]!, B[k * 4 + 3]!);
@@ -97,8 +112,7 @@ export class KickerPatcher {
     const Ni = qi1 - qi0 + 1, Nj = qj1 - qj0 + 1;
     // As fine as fits: new vertices are every fine node but the grid's own.
     let n = Math.max(1, Math.round(cell / FINE));
-    const need = (m: number): number => (Ni * m - 1) * (Nj * m - 1);
-    while (n > 1 && (need(n) > vCap || Ni * n * Nj * n * 2 + 4 * (Ni + Nj) * n > tCap)) n--;
+    while (n > 1 && (vertsOf(Ni, Nj, n) > vCap || trisOf(Ni, Nj, n) > tCap)) n--;
     if (n < 2) return null;
     const P = Ni * n + 1, Q = Nj * n + 1;
     if (this.node.length < P * Q) this.node = new Int32Array(P * Q);

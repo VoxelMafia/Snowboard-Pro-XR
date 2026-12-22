@@ -3,6 +3,7 @@ import type { ChunkGenerator, ChunkSource } from './ChunkGenerator';
 import type { Feature, FeaturePlacer } from './FeaturePlacer';
 import type { TileGrid } from './TileBaker';
 import { tileLayout } from './TileBaker';
+import type { Tunnel } from './Tunnels';
 
 export interface MountainConfig {
   seed: number;
@@ -22,10 +23,10 @@ export interface MountainConfig {
 export interface MountainMessage { tile: boolean; index: number; li: number; s: number; l: number; buffer: ArrayBuffer }
 
 /**
- * A section of features: asked for with k and b only, sent back with its list. Laying out a section
+ * A section of features and its tunnels: asked for with k and b only, sent back with its list. Laying out a section
  * (its kickers, monster and wild layer) takes tens of milliseconds, too long for a riding frame.
  */
-export interface SectionMessage { section: true; k: number; b: number; list?: Feature[] }
+export interface SectionMessage { section: true; k: number; b: number; list?: Feature[]; tunnels?: Tunnel[] }
 
 /** How many section requests may be out at once (each one waits behind the tiles already queued). */
 const SECTIONS_OUT = 2;
@@ -190,7 +191,7 @@ export class MountainClient implements TileSource, ChunkSource {
     if ('section' in m) {
       this.sectionsOut--;
       this.asked.delete(m.k * 4096 + m.b + 2048); // (dropped later on, it can be asked for again)
-      if (m.list) this.placer?.adoptSection(m.k, m.b, m.list);
+      if (m.list) this.placer?.adoptSection(m.k, m.b, m.list, m.tunnels);
       return;
     }
     const data = new Float32Array(m.buffer);
