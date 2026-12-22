@@ -188,13 +188,18 @@ const NOISE_GLSL = /* glsl */ `
   // Deep powder: the surface height in metres, in slope coordinates so it never moves under the rider.
   // Only round shapes: wide pillows with smaller billows on them. No plates, scarps or chunks, which
   // read as wind crust. The old tracks are nearly snowed in: wide, soft dips.
-  // fine (0..1) adds the billows, only worth their cost closer to the eye.
+  // fine (0..1) adds the billows, only worth their cost closer to the eye; close (0..1) the shorter old tracks.
   // oldAmt (0..1) lets the old tracks go near the best run's own line, so that one is never mistaken.
-  float powderField(vec2 sl, float fine, float oldAmt) {
+  // dip = how deep in one of the old tracks (0..1): long turns, one line in 80 m, and close by shorter,
+  // fainter ones, which stream past and give the eye its speed.
+  float powderField(vec2 sl, float fine, float close, float oldAmt, out float dip) {
     vec2 q = mat2(0.80, 0.60, -0.60, 0.80) * sl;
     float h = snowNoise(q * vec2(0.23, 0.31)) * 0.95;
+    dip = oldTrack(sl, 21.0, 0.15, 1.0);
     if (fine > 0.0) h += snowNoise(q.yx * vec2(0.83, 0.71) + 7.3) * 0.17 * fine;
-    return h - oldTrack(sl, 21.0, 0.15, 1.0) * 0.09 * oldAmt;
+    if (close > 0.0) dip = max(dip, oldTrack(sl + vec2(4.0, 0.0), 8.5, 0.21, 5.0) * 0.8 * close);
+    dip *= oldAmt;
+    return h - dip * 0.09;
   }
   // True 3D stratified alpine rock relief (no vertical cliff stretching).
   float rockRelief3D(vec3 rp) {
@@ -289,7 +294,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v13-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `snow-v14-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -388,6 +393,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
         vec4 bl = bestLine(vSnowSL);
         #endif
         float softLit = 0.0;
+        float softDip = 0.0;
         {
           float dc = length(cameraPosition - vSnowWorld);
           // Screen derivatives are read here, outside the branch below: inside it they are undefined
@@ -408,13 +414,13 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
               dS = ab.x * slx + ab.y * sly;
               dS *= stepM / max(length(dS), 1e-5);
             }
-            float fine = 1.0 - smoothstep(16.0, 42.0, dc);
+            float fine = 1.0 - smoothstep(16.0, 42.0, dc), close = 1.0 - smoothstep(35.0, 90.0, dc);
             float oldAmt = 1.0;
             #ifdef SNOW_BEST
             if (bl.w > 0.5) oldAmt = smoothstep(12.0, 30.0, abs(bl.x));
             #endif
-            float h0 = powderField(vSnowSL, fine, oldAmt);
-            float h1 = powderField(vSnowSL + dS, fine, oldAmt);
+            float dipSun, h0 = powderField(vSnowSL, fine, close, oldAmt, softDip);
+            float h1 = powderField(vSnowSL + dS, fine, close, oldAmt, dipSun);
             // How far the sun's ray climbs over one step, on this slope (capped close by, so the pillows still read on a face turned to the sun; further off they were dark spots on a bright slope).
             float ndl = clamp(dot(normalize(vWorldGeoN), uSnowSun), 0.16, mix(0.3, 0.8, smoothstep(12.0, 55.0, dc)));
             float rise = stepM * ndl / sqrt(1.0 - ndl * ndl);
@@ -422,6 +428,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
             float rel = 1.0 - (h1 - h0) / rise;
             softShade = smoothstep(0.0, 1.2, 1.0 - rel) * 0.9 * fadeC;
             softLit = smoothstep(0.0, 1.2, rel - 1.0) * fadeC;
+            softDip *= fadeC;
           }
         }
 
@@ -699,6 +706,8 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           float softS = softShade * (1.0 - min(1.0, trailCut * 3.0)) * (1.0 - rockAmt);
           outgoingLight *= mix(vec3(1.0), vec3(0.62, 0.68, 0.80), softS * sunlit * 0.85);
           outgoingLight *= 1.0 + vec3(0.30, 0.24, 0.15) * softLit * sunlit * (1.0 - rockAmt);
+          // (An old track running toward the sun has no shaded side: its floor alone tells it, a touch cooler.)
+          outgoingLight *= mix(vec3(1.0), vec3(0.70, 0.78, 0.92), softDip * (1.0 - min(1.0, trailCut * 3.0)));
           sunlit *= 1.0 - softS;
           // Shade: cool the ambient-only snow toward crisp alpine sky blue, lift grazing edges (subsurface).
           outgoingLight *= mix(vec3(0.94, 0.97, 1.04), vec3(1.0), sunlit);

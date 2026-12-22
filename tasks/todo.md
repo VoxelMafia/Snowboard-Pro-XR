@@ -48,7 +48,8 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [ ] Round 5: load time and frame time of the far mountains
 - [x] Round 6: trees grown bough by bough
 - [ ] Round 6: frame time in the dense forest
-- [ ] Round 6: ground near the rider
+- [x] Round 6: old tracks near the rider
+- [ ] Round 6: cost of the old tracks in the snow shader
 - [ ] Round 6: headset triangles under 200k (after the helicopter flight is live)
 
 ## Full-screen game menu (2026-12-22)

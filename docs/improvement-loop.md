@@ -40,7 +40,6 @@ Every fifth round only makes things faster or smaller.
 
 Graphics
 - [ ] First turn from the summit: for about a second the rider and the board come apart in the deep snow (frames 40 to 60 of `startpicture.mjs`).
-- [ ] Bare ground near the rider: faint old tracks and ripples down the fall line give most of the feeling of speed.
 - [ ] The giant mountain from the air: a smooth pyramid. Side ridges that split, rock on ribs and steep steps, snow in the gullies (its shape belongs to the mountain's own thread).
 - [ ] The chase camera ends up inside a tree's boughs (`look.mjs --giant=1 --only=face-3`).
 - [ ] No contact shadow where board, rider, trees and rocks meet the snow.
@@ -122,3 +121,4 @@ Seen, next to helmet camera footage: arms and legs were tubes with flat facets, 
 ### Round 6 (2026-12-23, running)
 
 - **Trees.** The spruces were stacked paper cones. They now grow bough by bough (`spruceGeometry`): each bough a small ridged roof that hangs under its load, a golden angle from the last. `SpruceMaterial.ts` cuts needle twigs into the edges, lays snow on the backs and darkens the undersides; twigs smaller than a pixel melt into their mean. Triangles: near 1527 (before about 1700), headset 651 (about 730), far 90 (68). `models.html?focus=tree` and `?focus=treeFar` show them alone; dense forests are at `start=22620&lat=-207` and `start=14560&lat=-1`. Frame time not measured yet.
+- **Old tracks near the rider.** They were in the snow but could not be seen: they run toward the low sun, so they have no shaded side. Their floor is now a touch cooler, and shorter, fainter ones lie closer together within 90 m. No ripples: those read as crust. Shader cost not measured yet.
