@@ -37,7 +37,11 @@ if (typeof window !== 'undefined') {
   const probe = document.createElement('canvas');
   let why = '';
   probe.addEventListener('webglcontextcreationerror', (e) => { why = (e as WebGLContextEvent).statusMessage || why; });
-  if (!probe.getContext('webgl2')) {
+  const gl = probe.getContext('webgl2');
+  // Given back at once: left to the garbage collector it went seconds later, in the middle of the
+  // shaders being compiled, and the page stood still until the graphics process had time for it.
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  if (!gl) {
     // A fresh canvas for the second question: the answer must not depend on the first.
     const old = document.createElement('canvas');
     old.addEventListener('webglcontextcreationerror', (e) => { why = (e as WebGLContextEvent).statusMessage || why; });
