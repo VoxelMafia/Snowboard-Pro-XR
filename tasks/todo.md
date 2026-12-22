@@ -40,7 +40,8 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Snow grain and pixel-fine sparkles
 - [x] Spray lit by the scene's own lights
 - [x] Black cloth that shows its folds
-- [ ] Round 2: first visit to riding in under 5 s, then the far massif's snow
+- [x] Round 2: first visit without the black screen; mountain about 2 s sooner (goal of 5 s not reached yet)
+- [ ] Round 3: first-person arms, then the far massif's snow
 
 ## The giant mountain (2026-12-22, ?mountain=1)
 
@@ -51,4 +52,4 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Ghosts, best run, old tracks, car and rooms over a ridge
 - [ ] Freezes near a ridge and the browser crash, measured next to the plain slope
 - [ ] Full test run, switch off and on; Quest profile
-- [ ] Draft pull request
+- [x] Draft pull request

@@ -3,7 +3,7 @@ import { Rng } from '../core/Rng';
 import { PALETTE, SUN_DIR } from './Environment';
 import { TRAIL_Y0, type TrailMap } from './TrailMap';
 import type { BestTrack } from './BestTrack';
-import { snowGrain } from './SnowGrain';
+import { snowCells, snowGrain } from './SnowGrain';
 
 /** Corduroy groomer bump texture: fine ridges across the lateral axis plus micro-grain. Generated once. */
 function corduroyTexture(seed: number): THREE.CanvasTexture {
@@ -140,11 +140,13 @@ const NOISE_GLSL = /* glsl */ `
   #endif
   float snowHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
   vec3 snowHash3(vec3 p) { return vec3(snowHash(p), snowHash(p + 19.19), snowHash(p + 47.47)); }
+  // (The corners of a cell come from a table: worked out here, forty times over, they were most of the
+  // shader, and the driver took seconds to compile it on a first visit.)
+  uniform highp sampler2D uCells;
   float snowNoise(vec2 x) {
     vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-    float a = snowHash(vec3(i, 0.0)), b = snowHash(vec3(i + vec2(1, 0), 0.0));
-    float c = snowHash(vec3(i + vec2(0, 1), 0.0)), d = snowHash(vec3(i + vec2(1, 1), 0.0));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    vec4 n = texelFetch(uCells, ivec2(i) & 255, 0);
+    return mix(mix(n.x, n.y, f.x), mix(n.z, n.w, f.x), f.y);
   }
   // A crystal somewhere in the cell of size s that holds p, one pixel large (dx, dy: how p moves from
   // pixel to pixel). It flashes when its own facet happens to mirror the sun: h turns as the eye moves.
@@ -315,7 +317,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v11-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v12-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -344,6 +346,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
     }
     if (detail) shader.defines = { ...(shader.defines ?? {}), SNOW_DETAIL: '' };
     shader.uniforms.uGrain = { value: snowGrain() };
+    shader.uniforms.uCells = { value: snowCells() };
     const sink = patch !== undefined && tr !== null;
     if (patch) shader.uniforms.uPatchTable = { value: patch.table };
     shader.vertexShader = shader.vertexShader
