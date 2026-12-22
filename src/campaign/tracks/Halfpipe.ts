@@ -62,17 +62,27 @@ function wall(t: TrackBuilder, len: number, foot: number, right: number, left: n
   });
 }
 
+/**
+ * A lip the wind has built down the middle, h high and `half` metres to either side of the line, its edge `ahead`
+ * metres from here: something to fly for whoever stays off the walls. It runs out so gently to the sides
+ * that those who cross from wall to wall roll over it.
+ */
+function drift(t: TrackBuilder, ahead: number, h: number, half: number, up = 16): void {
+  t.shape(up + 2, (u, d) => h * (u < up ? (u / up) ** 2 : (up + 2 - u) / 2) * smooth((half - Math.abs(d)) / half), ahead - up);
+}
+
 /** Level 3: ice walls either side, natural or cut by wind and water. */
 export const HALFPIPE: readonly TrackDef[] = [
   {
     id: 'glow-pipe', level: 3, name: 'Glow Pipe', highlight: 'The last wall, the highest of the pipe', scoring: 'points',
-    points: [15000, 60000, 150000], hue: 172, day: 0.72, face: 2, off: -400, at: 1300,
+    points: [20000, 38000, 100000], hue: 172, day: 0.72, face: 2, off: -400, at: 1300,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.4, 52, { ahead: -40 });
       t.run(12, 14).run(36, 26).kick({ h: 2, up: 9, half: 8 }, 'Drop-in').run(8, 30);
       // Blue ice with a hand of blown snow on it: slow enough for a wall every few seconds.
       t.icy(0.56);
       const len = halfpipe(t, [[300, 27], [44, 36], [300, 27], [40, 36], [70, 27], [130, 27]], along([[0, 3], [60, 5], [344, 5.5], [600, 6.4], [684, 6], [715, 4], [750, 4], [800, 8.4], [860, 8.4], [884, 5]]));
+      for (const u of [100, 240, 380, 520, 650]) drift(t, u - len, 1.9, 6);
       t.glow(len, { ahead: -150 }).glow(150, { hue: 322 });
       t.highlight(150, 10);
       t.icy(0).walls(4).run(50);
@@ -81,12 +91,14 @@ export const HALFPIPE: readonly TrackDef[] = [
   },
   {
     id: 'double-barrel', level: 3, name: 'Double Barrel', highlight: 'The transfer over the spine, from one pipe into the other', scoring: 'points',
-    points: [12000, 50000, 120000], hue: 208, day: 0.2, face: 2, off: 400, at: 1300,
+    points: [10000, 21000, 85000], hue: 208, day: 0.2, face: 2, off: 400, at: 1300,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.4, 58, { ahead: -40 });
       t.run(12, 14).run(30, 26).rollers(2, 16, 0.8).run(10, 32);
       t.icy(0.25);
-      barrels(t, [[340, 27], [40, 36], [300, 27], [150, 27]], along([[0, 3], [60, 5], [500, 6], [830, 6]]), along([[0, 0], [30, 0], [110, 3], [640, 3.2], [700, 4.8], [780, 4.8], [830, 1]]));
+      const len = barrels(t, [[340, 27], [40, 36], [300, 27], [150, 27]], along([[0, 3], [60, 5], [500, 6], [830, 6]]), along([[0, 0], [30, 0], [110, 3], [640, 3.2], [700, 4.8], [780, 4.8], [830, 1]]));
+      // Along the top of the spine, for those who dare neither pipe.
+      for (const u of [150, 270, 390, 510, 620]) drift(t, u - len, 1.9, 5);
       t.highlight(170, 10);
       t.icy(0).walls(4).run(50);
       t.kick({ h: 2.2, up: 8, half: 9 }, 'Out').run(50).finish();
@@ -94,18 +106,28 @@ export const HALFPIPE: readonly TrackDef[] = [
   },
   {
     id: 'the-wall', level: 3, name: 'The Wall', highlight: 'The wall across the end of the gully: ride up it and fly', scoring: 'points',
-    points: [5000, 16000, 32000], hue: 14, day: 0.44, face: 2, off: -400, at: 3520,
+    points: [2000, 3000, 5900], hue: 14, day: 0.44, face: 2, off: -400, at: 3520,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.55, 74, { ahead: -40 });
       t.run(14, 18, 40).run(34, 26).kick({ h: 1.6, up: 8, half: 7 }, 'Into the gully').run(16);
       t.floor(8).walls(8);
-      t.turn(34, 90).turn(-58, 110).turn(52, 104);
+      t.turn(34, 90);
+      drift(t, 4, 1.4, 6);
+      t.turn(-58, 110);
+      drift(t, 4, 1.4, 6);
+      t.turn(52, 104);
       t.floor(10).run(14).kick({ h: 2.2, up: 8, half: 8 }, 'Lip').run(20);
-      t.floor(8).walls(10, 7).turn(-56, 108).walls(7, 10).turn(56, 108);
+      t.floor(8).walls(10, 7).turn(-56, 108).walls(7, 10);
+      drift(t, 4, 1.4, 6);
+      t.turn(56, 108);
       t.floor(10).run(10).drop(3, 'Step').run(14);
-      t.walls(9).turn(-52, 104).turn(24, 90);
+      t.walls(9).turn(-52, 104);
+      drift(t, 4, 1.4, 6);
+      t.turn(24, 90);
       t.floor(13).walls(8).run(50, 38).run(76, 14);
       wall(t, 110, 30, 8.5, 6);
+      // The gap has a lip too, a low one: nobody just rolls through.
+      drift(t, 38, 2.6, 12, 20);
       t.run(34, 14).run(76, 38);
       t.highlight(96, 10);
       t.run(54).finish();
