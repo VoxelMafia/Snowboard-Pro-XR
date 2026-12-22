@@ -148,7 +148,8 @@ function even(fp: FeaturePlacer, g: Feature, f: Feature): boolean {
 
 /**
  * Is f's ground free? Nothing laid touches it or shapes the snow under it; it is in no drop's flight
- * and beside no rail; clear of roads, peaks and every tunnel's mouth. `own` are the tunnels it may
+ * and beside no rail; clear of roads, peaks and every tunnel's mouth, and no flight off it comes down
+ * on a waiting helicopter. `own` are the tunnels it may
  * reach up to; `rim`: the gorge along whose flat rim it stands.
  */
 function clear(fp: FeaturePlacer, b: number, f: Feature, own: readonly Tunnel[], rim: Feature | null = null): boolean {
@@ -156,6 +157,7 @@ function clear(fp: FeaturePlacer, b: number, f: Feature, own: readonly Tunnel[],
   // (each hit lies in one section of its face: every question about a point asks one short list)
   if (Math.floor((f.s + f.length + 1) / L) !== k || Math.abs(f.lateral - fp.bandCenter(b)) + f.width / 2 > 96) return false;
   for (const p of (peaks ??= heliPeaks(SPAWN_S, SPAWN_L))) if (p.s > f.s - 60 && p.s < end + 40 && Math.abs(p.l - f.lateral) < 70) return false;
+  if (fp.tunnels.overPullout(f.s + (f.runIn === undefined ? f.length : f.inRun), f.lateral)) return false;
   // (the cheapest questions first, and what would have to be laid out for its answer last)
   if (!leftFree(fp, b, f, end, rim) || fp.blocked(f)) return false;
   // (this face's tunnels only: each lies wholly inside its own band. None starts above its own section, and an odd section's ends in it)

@@ -183,6 +183,8 @@ const MOUTH_SPEEDS: readonly number[] = [24, 29], MOUTH_OVER = 1;
 const ROOF_SPEEDS: readonly number[] = [18, 21, 24, 27], ROOF_HIT: readonly number[] = [6, 6.4, 7.5, 8.6];
 /** Where across the face a roof kicker may stand (m off its middle). */
 const ROOF_AT: readonly number[] = Array.from({ length: 23 }, (_, i) => -77 + 7 * i);
+/** The longest flight off a small hit with its landing, and how far to keep from the middle of a waiting helicopter (8.5 m of hull, tail and rotor, and room to pass), m. */
+const FLIGHT = 155, HELI = 12;
 const PEAKS_OF = (): { s: number; l: number }[] => (peaks ??= heliPeaks(SPAWN_S, SPAWN_L));
 /** Hits that are whole areas of the face (tree stands, lines, couloir floors), not shaped snow: a spur may stand in them. */
 const AREA_KINDS = new Set<string>(['glade', 'couloir', 'flow', 'sweet', 'flat']);
@@ -660,12 +662,29 @@ export class Tunnels {
     return true;
   }
 
+  /** This mountain's pass roads, for where they lie (not their heights). */
+  private get passRoads(): PassRoads { return (this.roads ??= new PassRoads(this.seed, { natural: () => 0, centerY: () => 0 }, SPAWN_S)); }
+
+  /**
+   * Could a rider who leaves the snow at (s, l) come down on a pull-out, where a helicopter may wait
+   * (HeliStop)? Down the hill and up to ten degrees aside, as far as a fast flight and its landing take.
+   */
+  overPullout(s: number, l: number): boolean {
+    const r = this.passRoads;
+    for (let n = r.nearestRoad(s) - 1; n <= r.nearestRoad(s + FLIGHT) + 1; n++) {
+      if (!r.built(n)) continue;
+      const lot = r.lotNear(n, l), ds = lot.roadS + LOT_DEPTH / 2 - s;
+      if (ds > 0 && ds < FLIGHT && Math.abs(lot.l - l) < HELI + 0.18 * ds) return true;
+    }
+    return false;
+  }
+
   /**
    * Is the stretch a..e at lateral l (give or take `side`) clear of the pass roads (their shelf, bank,
    * fill and pull-outs)? A road crossing a spur's mouth left a flat shelf and then a cut dropping into it.
    */
   private roadClear(a: number, e: number, l: number, side: number): boolean {
-    const r = (this.roads ??= new PassRoads(this.seed, { natural: () => 0, centerY: () => 0 }, SPAWN_S));
+    const r = this.passRoads;
     for (let n = r.nearestRoad(a) - 1; n <= r.nearestRoad(e) + 1; n++) {
       if (!r.built(n)) continue;
       for (let x = l - side; x <= l + side + 0.01; x += Math.max(1, side / 4)) {
