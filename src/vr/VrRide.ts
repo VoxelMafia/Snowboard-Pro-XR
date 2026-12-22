@@ -50,12 +50,13 @@ export function rideButton(policy: VrRidePolicy): HTMLButtonElement {
   b.className = 'vr-ride';
   const name = document.createElement('strong'), what = document.createElement('span');
   b.append(name, what);
+  b.title = 'Press for the other kind of ride';
   const show = (): void => {
     const calm = policy.ride === 'calm';
-    name.textContent = calm ? 'VR ride: calm' : 'VR ride: full';
+    name.textContent = calm ? 'VR ride: calm, from behind ⇄' : 'VR ride: full, own eyes ⇄';
     what.textContent = calm
-      ? `From behind the rider, slower, sitting down.${policy.firstMinute ? ' Your first ride lasts one minute.' : ''} Press for the full ride.`
-      : 'Through your own eyes, full speed, flips turn the view. Press for the calm ride.';
+      ? `Slower, from behind, sitting.${policy.firstMinute ? ' First ride: one minute.' : ''}`
+      : 'Your own eyes, full speed, flips turn the view.';
   };
   b.onclick = () => { policy.ride = policy.ride === 'calm' ? 'full' : 'calm'; show(); };
   // (Back from the headset the choice may have changed in there.)
