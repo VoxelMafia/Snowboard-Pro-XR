@@ -116,10 +116,10 @@ export class MountainClient implements TileSource, ChunkSource {
     if (n > 1) for (let q = 0; q < n; q++) this.aheadOf(fp, this.nearby[q * 2]!, this.nearby[q * 2 + 1]!, SOON);
     this.aheadOf(fp, s, l, this.ahead);
     for (let q = 1; q < n; q++) this.aheadOf(fp, this.nearby[q * 2]!, this.nearby[q * 2 + 1]!, this.ahead);
-    if (n > 1) this.plantNear(fp, n);
+    this.plantNear(fp, n);
   }
 
-  /** Plants the trees along the ridge on both faces, a little each frame: whoever asks what stands there gets it at once. */
+  /** Plants the trees round the rider, by a ridge on both faces, a little each frame: whoever asks what stands there gets it at once. */
   private plantNear(fp: FeaturePlacer, n: number): void {
     const until = performance.now() + 0.7, L = fp.sectionLength;
     for (;;) {
@@ -127,7 +127,7 @@ export class MountainClient implements TileSource, ChunkSource {
         for (let q = 0; q < n && !this.planting; q++) {
           const k0 = Math.floor(this.nearby[q * 2]! / L), l = this.nearby[q * 2 + 1]!;
           for (let k = k0 - 1; k <= k0 + 2 && !this.planting; k++) for (let b = fp.bandOf(l - 60); b <= fp.bandOf(l + 60); b++) {
-            if (k < 0 || fp.sectionPlanted(k, b) || !this.laidOut(k * L, (k + 1) * L - 1, fp.bandCenter(b), fp.bandCenter(b))) continue;
+            if (k < 1 || fp.sectionPlanted(k, b) || !this.plantable(fp, k, b)) continue;
             this.planting = fp.plant(k, b);
             break;
           }
@@ -140,6 +140,12 @@ export class MountainClient implements TileSource, ChunkSource {
     }
   }
   private planting: Generator<void> | null = null;
+
+  /** Is everything a planted section looks at laid out (its own hits, those reaching in, the tunnels)? */
+  private plantable(fp: FeaturePlacer, k: number, b: number): boolean {
+    for (let q = Math.max(1, k - 1); q <= k + 1; q++) for (let c = b - 1; c <= b + 1; c++) if (!fp.sectionReady(q, c) || (c === b && !fp.tunnels.ready(q, c))) return false;
+    return true;
+  }
 
   private readonly nearby = new Float64Array(8);
   private spline: SlopeSpline | null = null;

@@ -2073,8 +2073,9 @@ function watchRocks(dt: number): void {
   const s = physics.state;
   if (!s.grounded || s.holding || s.crashed || physics.speed < 5 || flow.state !== 'run') return;
   const x = s.position.x + s.velocity.x * 0.5, z = s.position.z + s.velocity.z * 0.5;
-  // (over a ridge the next face may not be planted yet: felt a moment later then, never waited for)
-  if (world.shape && !(terrain.ask(riderS, riderL) && features.planted(riderS, riderL))) return;
+  // (trees and snow there may not be made yet: felt a moment later then, never waited for)
+  spline.project(x + origin.x, z + origin.z, riderS, tunLoc);
+  if (!terrain.ask(tunLoc[0]!, tunLoc[1]!) || !features.planted(tunLoc[0]!, tunLoc[1]!)) return;
   if (features.obstacleAt(x + origin.x, z + origin.z, 2.5, s.position.y + s.velocity.y * 0.5 + origin.y) === 'rock') avyBuzz(0.3, 0.15);
 }
 
