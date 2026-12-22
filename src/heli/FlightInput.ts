@@ -12,7 +12,7 @@ import { hands, type Sticks } from './Flight';
  *   Mouse (caught)                look: the nose follows
  *
  * A phone's glass is a pad (TouchControls), so it flies the same. In the headset the two thumbsticks
- * are the pad's; and as on the snow you go where you look. With bare hands looking is all there is:
+ * are the pad's, B jumps and Y skips (A and X stop everything there, XRMode); and as on the snow you go where you look. With bare hands looking is all there is:
  * it flies ahead, looking up and down climbs and sinks, looking right down at the snow stops it, and
  * a raised hand jumps.
  */
@@ -71,7 +71,7 @@ export class FlightInput {
       sticks = true;
       const ax = bend(g.axes[2]), ay = -bend(g.axes[3]);
       if (src.handedness === 'right') { st.turn = ax; st.lift = ay; } else { st.slide = ax; st.move = ay; }
-      if (g.buttons[4]?.pressed) { if (src.handedness === 'right') a = true; else x = true; }
+      if (g.buttons[5]?.pressed) { if (src.handedness === 'right') a = true; else x = true; }
     }
     this.device = sticks ? 'headset' : 'barehands';
     // Looking to the side turns it that way, gently, once the head is well off the nose.

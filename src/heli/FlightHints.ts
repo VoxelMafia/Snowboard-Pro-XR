@@ -32,7 +32,7 @@ export class FlightHints {
   }
 }
 
-const STICKS = { title: 'You fly', body: 'Left stick: fly, it follows your eyes.\nRight stick: turn, up and down.\nA: jump off.   X: skip the flight.' };
+const STICKS = { title: 'You fly', body: 'Left stick: fly, it follows your eyes.\nRight stick: turn, up and down.\nB: jump off.   Y: skip the flight.\nA or X: stop everything.' };
 const BARE = { title: 'You fly', body: 'It goes where you look.\nLook up or down to climb or sink,\nright down at the snow to stop.\nRaise one hand to jump off.' };
 /** The same for the headset's floating panel. */
 export function headsetHint(device: FlightInput['device']): { title: string; body: string } { return device === 'barehands' ? BARE : STICKS; }

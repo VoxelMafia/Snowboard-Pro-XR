@@ -64,6 +64,9 @@ export class FlightModel {
     this.treeIn = 0;
   }
 
+  /** At rest in the air, at once: it goes on from a standstill. */
+  still(): void { this.vx = this.vy = this.vz = this.yawRate = 0; }
+
   step(dt: number, st: Sticks, w: FlightWorld): void {
     if (this.hold === 0 && st.lift <= 0) return; // still standing on the snow
     const here = w.height(this.x, this.z);
