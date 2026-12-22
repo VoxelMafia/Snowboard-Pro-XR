@@ -1610,7 +1610,11 @@ void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer
   // every section laid out: else the first second of the ride stutters with it)
   .then(() => new Promise<void>((done) => {
     const until = performance.now() + 8000;
-    const wait = (): void => { const c = terrainView.covered; if ((c.y > c.x && layOutStart()) || performance.now() > until) done(); else setTimeout(wait, 20); };
+    const wait = (): void => {
+      let ready = true; // (an error here must not leave the start picture standing for ever: the game shows it, or rides on)
+      try { const c = terrainView.covered; ready = c.y > c.x && layOutStart(); } catch (e) { console.error(e); }
+      if (ready || performance.now() > until) done(); else setTimeout(wait, 20);
+    };
     wait();
   }))
   .then(() => {
