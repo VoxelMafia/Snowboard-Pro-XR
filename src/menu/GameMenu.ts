@@ -1,11 +1,14 @@
 import './menu.css';
-import { FLUX_HOME, STATIONS, STATION_HOME, stationAfter, stationIndex } from '../audio/Radio';
+import { FLUX_HOME, STATIONS, STATION_HOME } from '../audio/Radio';
 import type { FlagStore } from '../flow/DreamPolicy';
 import { PAD, findPad } from '../input/GamepadInput';
 import { ROOM_SIZE, cleanName, type Room, type RoomProblem } from '../net/Room';
 import { CODE_LENGTH, LETTERS, cleanCode, roomLink } from '../net/RoomCode';
 import { points, type Competition } from '../score/Competition';
 import { LIMITS, type Choices, type Settings } from './Settings';
+import { toward } from './Focus';
+import type { TrackSource } from './TrackMenu';
+import { Choice, el, nudge } from './controls';
 
 const NAME = 'sbx.name';
 /** Where an invite leads when the game is running on somebody's own computer, which nobody else can open. */
@@ -20,125 +23,191 @@ const PROBLEMS: Record<RoomProblem, string> = {
   offline: 'The service that connects players can\'t be reached. Try again in a minute.',
   taken: 'The room could not be opened. Try again.',
 };
-type Screen = 'main' | 'friends' | 'settings' | 'scores';
+export type Page = 'ride' | 'tracks' | 'friends' | 'scores' | 'settings';
+/** What last touched the menu: it decides which prompts are shown and how strongly the focus is marked. */
+type Device = 'mouse' | 'keys' | 'pad' | 'touch';
+type MakeButton = (text: string, onclick: () => void, className?: string) => HTMLButtonElement;
+/** On such a screen the page of an entry takes the place of the entries instead of standing beside them (the same limits as in menu.css). */
+const COMPACT = '(max-height: 560px), (max-width: 760px), (max-aspect-ratio: 1/1)';
+/** How far right of the middle the picture's subject stands beside the entries (part of the width). */
+const BESIDE = 0.12;
+/** The mouse rests on an entry this long before the picture turns to it (ms): crossing the others on the way does nothing. */
+const REST = 110;
+const MEDALS = ['', 'bronze', 'silver', 'gold'] as const;
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...kids);
-  return e;
-}
+/** Why the hour can't be changed now: the host picks it, or a ride is going on. */
+export type TimeLock = '' | 'host' | 'riding';
 
 /**
- * The game's menu over the live mountain, before the ride and whenever it is called back with Esc
- * (pad: B at the start). While riding there is nothing on the screen. Works with mouse, touch,
- * keyboard (arrows or Tab) and pad; on the headset it is the page the VR view is entered from.
+ * The game's menu: one full screen over the live mountain, before the ride and whenever it is called
+ * back with Esc (pad: B at the start). The entries stand left, the quick choices in the corner; the
+ * one the mouse, the keys or the pad stand on is `page`, and the scene behind turns to it. Chosen, its
+ * page opens on the right. Nothing ever scrolls: the type is sized from the screen, and on a small one
+ * a page takes the place of the entries (menu.css). While riding there
+ * is nothing on the screen. Works with mouse, touch, keyboard and pad; on the headset it is the page
+ * the VR view is entered from.
  */
 export class GameMenu {
   open = false;
   onPlay: (() => void) | null = null;
-  /** The time-of-day button: step to the next hour (main picks only at the start, and only the host in a room). */
-  onTime: (() => void) | null = null;
+  /** Back to the start of the run, before onPlay (only offered while a ride is waiting behind the menu). */
+  onRestart: (() => void) | null = null;
+  /** The time-of-day choice: so many hours on or back (main picks only at the start, and only the host in a room). */
+  onTime: ((by: number) => void) | null = null;
   /** Settings > Reset ghosts, pressed twice: forget every kept run and old track. */
   onResetGhosts: (() => void) | null = null;
   /** Settings > Export ghosts: save every kept run as a file. Returns how many runs went into it (0: none kept, no file). */
   onExportGhosts: (() => number) | null = null;
-  private readonly time = el('button');
-  private timeShown = '';
-  private screen: Screen = 'main';
+  page: Page = 'ride';
+  /** The page is open. */
+  private inside = false;
+  /** A ride is waiting behind the menu. */
+  private riding = false;
+  private device: Device = 'mouse';
+  private tracks: TrackSource | null = null;
+  private readonly compact = matchMedia(COMPACT);
+
   private readonly root = el('div', { className: 'menu', hidden: true });
-  private readonly screens: Record<Screen, HTMLElement>;
-  private readonly friends = el('button');
+  private readonly nav = el('nav', { className: 'line' });
+  private readonly entries: Record<Page, HTMLButtonElement>;
+  private readonly subs = {} as Record<Page, HTMLElement>;
+  private readonly pages: Record<Exclude<Page, 'ride'>, HTMLElement>;
+  private readonly panel = el('div', { className: 'panel' });
+  private readonly again: HTMLButtonElement;
+  private readonly back: HTMLButtonElement;
+  private readonly full: HTMLButtonElement;
+  private readonly prompts = el('p', { className: 'prompts' });
+  private readonly choices: { draw(): void }[] = [];
+  private readonly time: Choice;
+  private timeShown = '';
+
   private readonly name = el('input', { type: 'text', maxLength: 16, placeholder: 'Rider', autocomplete: 'off' });
   private readonly code = el('input', { type: 'text', className: 'code', maxLength: 9, placeholder: 'Room code', autocomplete: 'off' });
   private readonly outside: HTMLElement;
-  private readonly inside: HTMLElement;
-  private readonly big = el('div', { className: 'room' });
+  private readonly lobby: HTMLElement;
+  private readonly big = el('strong', { className: 'room' });
+  private readonly link = el('output', { className: 'link' });
   private readonly who = el('p');
-  private readonly note = el('p');
+  private readonly note = el('p', { className: 'note' });
+  /** The player's level and points over all visits. */
+  private readonly rank = el('span', { className: 'rank' });
   private readonly scoreNote = el('p');
+  /** Which list the Scores page shows: a track's best ever, or (null) this visit. */
+  private readonly list: Choice;
+  private listed: string | null = null;
+  private readonly tricks = el('tr', {}, el('th', { textContent: '#' }), el('th', { textContent: 'Rider' }), el('th', { className: 'n', textContent: 'Points' }), el('th', { textContent: 'Best trick' }), el('th', { className: 'n', textContent: 'Best combo' }));
   private readonly scoreRows = el('tbody');
-  private readonly share = el('button', { className: 'main', textContent: 'Share invite' });
-  private readonly copy = el('button', { textContent: 'Copy link' });
-  private readonly radio = el('button');
-  private readonly radioOn = el('input', { type: 'checkbox' });
-  /** Also turned on and off by the view button while riding. */
-  private readonly scoresOn = el('input', { type: 'checkbox' });
-  private readonly station = el('select', {}, ...STATIONS.map((s) => el('option', { value: s.id, textContent: s.name })));
+  private readonly grid = el('div', { className: 'tracks' });
+  private readonly trackNote = el('p');
+  private readonly free = el('button', { type: 'button', textContent: 'Free ride', onclick: () => this.pickTrack(null) });
   /** Pad buttons down last frame: each press counts once, and one held while the menu opens not at all. */
-  private readonly was = { up: true, down: true, left: true, right: true, a: true, b: true };
-
-  private exportGhosts(button: (text: string, onclick: () => void) => HTMLButtonElement): HTMLButtonElement {
-    const b = button('Export ghosts', () => {
-      const n = this.onExportGhosts?.() ?? 0;
-      b.textContent = n ? `${n} run${n > 1 ? 's' : ''} saved to Downloads` : 'No ghosts kept yet';
-      setTimeout(() => { b.textContent = 'Export ghosts'; }, 4000);
-    });
-    return b;
-  }
-
-  /** A button that asks once more before the ghosts go: the first press arms it for a few seconds. */
-  private resetGhosts(button: (text: string, onclick: () => void, className?: string) => HTMLButtonElement): HTMLButtonElement {
-    let armed = 0;
-    const b = button('Reset ghosts', () => {
-      if (performance.now() < armed) {
-        armed = 0;
-        this.onResetGhosts?.();
-        b.textContent = 'Ghosts reset';
-        setTimeout(() => { b.textContent = 'Reset ghosts'; }, 2500);
-        return;
-      }
-      armed = performance.now() + 4000;
-      b.textContent = 'Press again to forget all ghosts';
-      setTimeout(() => { if (performance.now() >= armed) b.textContent = 'Reset ghosts'; }, 4100);
-    });
-    return b;
-  }
+  private readonly was = { up: true, down: true, left: true, right: true, a: true, b: true, lb: true, rb: true };
 
   constructor(private readonly room: Room, private readonly settings: Settings, store: FlagStore, vr: HTMLElement, private readonly scores: Competition | null = null) {
-    const button = (textContent: string, onclick: () => void, className = ''): HTMLButtonElement => el('button', { textContent, onclick, className });
-    const back = (): HTMLButtonElement => button('Back', () => this.show());
-    this.friends.onclick = () => this.show('friends');
+    const button: MakeButton = (textContent, onclick, className = '') => el('button', { type: 'button', textContent, onclick, className });
+
+    // --- The entries
+    const entry = (page: Page, text: string): HTMLButtonElement => el('button', { type: 'button', className: page === 'ride' ? 'entry go' : 'entry', onclick: () => (page === 'ride' ? this.start() : this.enter(page)) },
+      el('span', { textContent: text }), this.subs[page] = el('small'));
+    const e = this.entries = { ride: entry('ride', 'Ride'), tracks: entry('tracks', 'Tracks'), friends: entry('friends', 'Friends'), scores: entry('scores', 'Scores'), settings: entry('settings', 'Settings') };
+    this.again = button('', () => { this.onRestart?.(); this.start(); }, 'entry');
+    this.again.append(el('span', { textContent: 'New run' }));
+    // On a headset's own browser the way into VR comes first.
+    const first = /OculusBrowser|Quest|Pico/i.test(navigator.userAgent) ? [vr, e.ride] : [e.ride, vr];
+    this.nav.append(...first, this.again, e.tracks, e.friends, e.scores, e.settings);
+    this.nav.setAttribute('aria-label', 'Menu');
+    let rest = 0;
+    this.nav.addEventListener('pointerover', (ev) => {
+      clearTimeout(rest);
+      const over = ev.pointerType === 'mouse' && !this.inside ? this.order().find((p) => this.entries[p].contains(ev.target as Node)) : undefined;
+      if (over && over !== this.page) rest = setTimeout(() => { if (this.open && !this.inside) { this.page = over; this.draw(); } }, REST) as unknown as number;
+    });
+
+    // --- Friends
     this.name.value = room.name = cleanName(store.get(NAME) ?? '');
     this.name.oninput = () => { room.name = cleanName(this.name.value); store.set(NAME, room.name); };
     this.code.setAttribute('aria-label', 'Room code');
-    this.code.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); this.join(); } };
+    this.code.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); this.join(); } };
     this.note.setAttribute('role', 'status');
-    this.share.onclick = () => void this.invite(this.share);
-    this.copy.onclick = () => void this.invite(this.copy);
-    this.time.onclick = () => this.onTime?.();
-    this.radio.onclick = () => { settings.set('radio', !settings.now.radio); this.draw(); };
-    this.radioOn.onchange = () => { settings.set('radio', this.radioOn.checked); this.draw(); };
-    this.scoresOn.onchange = () => settings.set('scores', this.scoresOn.checked);
-    this.station.onchange = () => { settings.set('station', this.station.value); this.draw(); };
-    this.outside = el('section', {}, button('Host a room', () => void room.create(), 'main'), el('div', { className: 'join' }, this.code, button('Join', () => this.join())));
-    this.inside = el('section', {}, this.big, this.who, this.share, el('div', { className: 'row' }, this.copy, button('Leave room', () => room.leave())));
-    const discord = el('a', { href: DISCORD, target: '_blank', rel: 'noopener', textContent: 'Join the Discord' });
-    this.screens = {
-      main: el('section', {}, button('Play', () => this.play(), 'main'), this.friends, button('Scores', () => this.show('scores')), this.radio, this.time, button('Settings', () => this.show('settings')), discord, vr),
-      friends: el('section', {}, el('h2', { textContent: 'Ride with friends' }), el('label', { className: 'field' }, 'Your name', this.name), this.outside, this.inside, this.note, back()),
-      settings: el('section', {}, el('h2', { textContent: 'Settings' }), ...this.choices(), this.exportGhosts(button), this.resetGhosts(button), back()),
-      scores: el('section', {}, el('h2', { textContent: 'Scores' }), this.scoreNote,
-        el('table', { className: 'scores' }, el('thead', {}, el('tr', {}, el('th', { textContent: '#' }), el('th', { textContent: 'Rider' }), el('th', { className: 'n', textContent: 'Points' }), el('th', { textContent: 'Best trick' }), el('th', { className: 'n', textContent: 'Best combo' }))), this.scoreRows),
-        back()),
+    this.outside = el('div', { className: 'stack' },
+      el('p', { textContent: `Host a room and you get a link to send. Up to ${ROOM_SIZE} riders share one mountain.` }),
+      button('Host a room', () => void room.create(), 'main'),
+      el('div', { className: 'join' }, this.code, button('Join', () => this.join())));
+    this.lobby = el('div', { className: 'stack' },
+      el('div', { className: 'invite' }, this.big, this.link),
+      el('div', { className: 'row' }, ...this.invites('Copy invite link', 'main'), button('Leave room', () => room.leave())),
+      this.who);
+
+    // --- The pages
+    this.list = new Choice('List', (by) => {
+      const all = [null, ...(this.tracks?.list().map((t) => t.id) ?? [])];
+      this.listed = all[(all.indexOf(this.listed) + by + all.length) % all.length]!;
+      this.draw();
+    });
+    const page = (title: string, ...kids: Node[]): HTMLElement => el('section', {}, el('h2', { textContent: title }), ...kids);
+    this.pages = {
+      tracks: page('Tracks', el('div', { className: 'row' }, this.trackNote, this.free, ...this.invites('Copy link to this track')), this.grid),
+      friends: page('Ride with friends', el('label', { className: 'field' }, 'Your name', this.name), this.outside, this.lobby, this.note),
+      scores: page('Scores', this.list.root, this.scoreNote, el('table', { className: 'scores' }, el('thead', {}, this.tricks), this.scoreRows)),
+      settings: page('Settings', ...this.groups(button)),
     };
-    this.root.append(el('div', { className: 'column' }, el('h1', { textContent: 'Snowboard Pro XR' }), this.screens.main, this.screens.friends, this.screens.settings, this.screens.scores));
+    this.panel.append(...Object.values(this.pages));
+
+    // --- The quick choices in the corner, and the bar at the top
+    this.time = new Choice('Time of day', (by) => this.onTime?.(by));
+    const dock = el('div', { className: 'dock' }, this.time.root,
+      this.pick('Radio', [['', 'Off'], ...STATIONS.map((s) => [s.id, s.name] as const)], () => (settings.now.radio ? settings.now.station : ''), (id) => { if (id) settings.set('station', id); settings.set('radio', id !== ''); }),
+      this.camera());
+    this.back = button('Back', () => this.leave(), 'back');
+    this.full = button('', () => void this.fullScreen());
+    this.full.hidden = !document.fullscreenEnabled;
+    document.addEventListener('fullscreenchange', () => this.draw());
+    const bar = el('div', { className: 'bar' }, el('a', { href: DISCORD, target: '_blank', rel: 'noopener', textContent: 'Discord' }), this.full, this.back);
+    this.root.append(el('div', { className: 'screen' }, el('h1', {}, 'Snowboard ', el('b', { textContent: 'Pro XR' }), this.rank), this.nav, this.panel, dock, this.prompts, bar));
+
     // Keys in here are for the menu, not for the rider behind it.
-    this.root.addEventListener('keydown', (e) => { this.key(e); e.stopPropagation(); });
-    this.root.addEventListener('keyup', (e) => e.stopPropagation());
+    this.root.addEventListener('keydown', (ev) => { this.key(ev); ev.stopPropagation(); });
+    this.root.addEventListener('keyup', (ev) => ev.stopPropagation());
+    // The focus got lost (a click on the picture, the film): the next key finds the menu again and counts.
+    document.addEventListener('keydown', (ev) => {
+      if (!this.open || this.root.contains(ev.target as Node)) return;
+      ev.stopPropagation();
+      this.focusPage();
+      if (ev.key !== 'Enter' && ev.key !== ' ') { this.key(ev); return; }
+      ev.preventDefault();
+      if (!ev.repeat) (document.activeElement as HTMLElement | null)?.click();
+    }, true);
+    this.root.addEventListener('pointerdown', (ev) => this.use(ev.pointerType === 'touch' ? 'touch' : 'mouse'));
+    this.root.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && (ev.movementX !== 0 || ev.movementY !== 0)) this.use('mouse'); });
     // A click beside the buttons keeps the keyboard in the menu.
     this.root.tabIndex = -1;
+    this.use(document.documentElement.classList.contains('touch') ? 'touch' : 'mouse');
     document.body.appendChild(this.root);
-    room.onChange = () => { if (room.problem) this.screen = 'friends'; this.draw(); };
+    this.compact.addEventListener('change', () => this.draw());
+    room.onChange = () => { if (room.problem) { this.page = 'friends'; this.inside = true; } this.draw(); };
     this.draw();
   }
 
-  show(screen: Screen = 'main'): void {
+  /** Where the picture's subject should stand on the screen while the menu is up: part of the width right of the middle. */
+  get rider(): number { return !this.open || this.compact.matches ? 0 : BESIDE; }
+
+  /** Nothing is being read or typed. */
+  get idle(): boolean { return !this.inside; }
+
+  /** The campaign's tracks: with a source the menu has a Tracks entry. */
+  setTracks(source: TrackSource | null): void {
+    this.tracks = source;
+    this.draw();
+  }
+
+  get trackSource(): TrackSource | null { return this.tracks; }
+
+  /** riding: a ride is waiting behind the menu, to go on with or to start over. */
+  show(page: Page = 'ride', riding = this.riding, inside = page !== 'ride'): void {
     if (!this.open) for (const k of Object.keys(this.was) as (keyof typeof this.was)[]) this.was[k] = true;
     this.open = true;
-    this.screen = screen;
-    this.draw();
-    // The first button, not the name field: that would bring up the keyboard on a phone or headset.
-    this.stops().find((e) => e instanceof HTMLButtonElement)?.focus({ preventScroll: true });
+    this.riding = riding;
+    this.enter(page, inside);
   }
 
   hide(): void {
@@ -147,9 +216,17 @@ export class GameMenu {
     this.draw();
   }
 
+  /** Close the menu and ride: the Ride entry, and whatever starts a ride by itself (a friend arriving in the lobby). */
+  start(): void {
+    if (!this.open) return;
+    this.hide();
+    this.onPlay?.();
+  }
+
   join(text = this.code.value): void {
     const code = cleanCode(text);
-    this.screen = 'friends';
+    this.page = 'friends';
+    this.inside = true;
     this.draw();
     if (code) { this.code.value = code; void this.room.join(code); return; }
     this.note.textContent = `A room code is ${CODE_LENGTH} letters, like KRTB.`;
@@ -163,80 +240,212 @@ export class GameMenu {
     const b = (i: number): boolean => p.buttons[i]?.pressed ?? false, x = p.axes[0] ?? 0, y = p.axes[1] ?? 0;
     const hit = (k: keyof typeof this.was, down: boolean): boolean => { const h = down && !this.was[k]; this.was[k] = down; return h; };
     const up = hit('up', b(12) || y < -0.6), down = hit('down', b(13) || y > 0.6), left = hit('left', b(14) || x < -0.6), right = hit('right', b(15) || x > 0.6);
-    const a = hit('a', b(PAD.A)), back = hit('b', b(PAD.B)), at = document.activeElement as HTMLElement | null;
-    if (up || down) this.step(down ? 1 : -1);
+    const a = hit('a', b(PAD.A)), back = hit('b', b(PAD.B)), lb = hit('lb', b(PAD.LB)), rb = hit('rb', b(PAD.RB));
+    if (!(up || down || left || right || a || back || lb || rb)) return;
+    this.use('pad');
+    const at = document.activeElement as HTMLElement | null;
+    if (lb || rb) this.turn(rb ? 1 : -1);
+    else if (up || down) this.move(0, down ? 1 : -1);
     else if (at === this.code && (left || right || a || back)) this.spell(left, right, a);
-    else if ((left || right) && at === this.radio) { this.settings.set('station', stationAfter(this.settings.now.station, right ? 1 : -1)); this.draw(); }
-    else if (left || right) nudge(at, right ? 1 : -1);
-    else if (a) at?.click();
-    else if (back) this.show();
+    else if (left || right) this.move(right ? 1 : -1, 0);
+    else if (back) this.leave();
+    else if (at && at !== this.root && this.root.contains(at)) at.click();
+    else this.focusPage();
+  }
+
+  /** Show the hour picked, and whether it can be changed now. Cheap to call every frame. */
+  timeOfDay(name: string, lock: TimeLock): void {
+    if (name + lock === this.timeShown) return;
+    this.timeShown = name + lock;
+    this.time.show(lock === 'host' ? `${name} (host picks)` : name, lock !== '');
+  }
+
+  // --- Getting about ------------------------------------------------------------------------------
+
+  /** The pages there are now, in order. */
+  private order(): Page[] {
+    return this.tracks ? ['ride', 'tracks', 'friends', 'scores', 'settings'] : ['ride', 'friends', 'scores', 'settings'];
+  }
+
+  /** To a page: into it, or only to its entry. */
+  private enter(page: Page, inside = page !== 'ride'): void {
+    this.page = page;
+    this.inside = inside && page !== 'ride';
+    this.draw();
+    this.focusPage();
+  }
+
+  /** One step back: from the page to its entry, from there to Ride, from there on with the ride that waits. */
+  private leave(): void {
+    if (this.inside) this.inside = false;
+    else if (this.page !== 'ride') this.page = 'ride'; else if (this.riding) { this.start(); return; }
+    this.draw();
+    this.entries[this.page].focus({ preventScroll: true });
+  }
+
+  /** LB / RB: the entry before or after, its page open if one is. */
+  private turn(by: number): void {
+    const all = this.order();
+    this.enter(all[(all.indexOf(this.page) + by + all.length) % all.length]!, this.inside);
+  }
+
+  /** The focus to the first control of the page (the track picked; never a text field, that brings up a phone's keyboard), else to its entry. */
+  private focusPage(): void {
+    const stops = this.inside ? this.stops(this.panel).filter((s) => !(s instanceof HTMLInputElement && s.type === 'text')) : [];
+    const to = (this.page === 'tracks' ? stops.find((s) => s.classList.contains('track') && s.getAttribute('aria-pressed') === 'true') : stops[0]) ?? stops[0];
+    (to ?? (this.inside && this.compact.matches ? this.back : this.entries[this.page])).focus({ preventScroll: true });
+  }
+
+  private stops(within: HTMLElement = this.root): HTMLElement[] {
+    return [...within.querySelectorAll<HTMLElement>('button, a, input')].filter((s) => s.offsetParent !== null && !(s as HTMLButtonElement).disabled);
+  }
+
+  /** A press of the stick or an arrow. */
+  private move(dx: number, dy: number): void {
+    const at = document.activeElement as HTMLElement | null;
+    if (!at || at === this.root || !this.root.contains(at)) { this.focusPage(); return; }
+    if (dx !== 0 && nudge(at, dx)) return;
+    const inPage = this.panel.contains(at), all = this.stops();
+    let to: HTMLElement | undefined;
+    if (inPage || dx !== 0) {
+      // In a page, and across: to what lies that way on the screen. Up and down never leave the page.
+      const others = all.filter((s) => s !== at && (dx !== 0 || this.panel.contains(s)));
+      to = others[toward(at.getBoundingClientRect(), others.map((s) => s.getBoundingClientRect()), dx, dy)];
+    }
+    if (!to && dy !== 0) {
+      // Up and down else go round: the page, or the entries, the corner and the bar.
+      const ring = all.filter((s) => this.panel.contains(s) === inPage);
+      to = ring[(ring.indexOf(at) + dy + ring.length) % ring.length];
+    }
+    if (!to) return;
+    if (this.nav.contains(to)) {
+      if (inPage) to = this.entries[this.page]; // back to the entry of this page, not to the nearest
+      else this.page = this.order().find((k) => this.entries[k] === to) ?? this.page; // walking down the entries turns the picture
+      this.inside = false;
+    }
+    this.draw();
+    to.focus({ preventScroll: true });
+  }
+
+  private key(e: KeyboardEvent): void {
+    const at = e.target, text = at instanceof HTMLInputElement && at.type === 'text';
+    if (!text || e.key === 'Escape' || e.key === 'Tab') this.use('keys');
+    if (e.key === 'Escape') this.leave();
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') this.move(0, e.key === 'ArrowDown' ? 1 : -1);
+    else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !text) this.move(e.key === 'ArrowRight' ? 1 : -1, 0);
+    else return;
+    e.preventDefault();
+  }
+
+  /** The prompts and the look of the focus follow whatever is in the player's hands. */
+  private use(device: Device): void {
+    if (this.device === device && this.prompts.childNodes.length > 0) return;
+    this.device = device;
+    this.root.dataset.device = device;
+    const k = (key: string, what: string): Node => el('span', {}, el('kbd', { textContent: key }), what);
+    if (device === 'pad') this.prompts.replaceChildren(k('A', 'Select'), k('B', 'Back'), k('LB', ''), k('RB', 'Next'));
+    else this.prompts.replaceChildren(k('↑↓', 'Choose'), k('←→', 'Change'), k('Enter', 'Select'), k('Esc', 'Back'));
   }
 
   /** The room code without a keyboard: left / right turns the last letter, A goes on to the next (and joins after the last), B deletes it. */
   private spell(left: boolean, right: boolean, a: boolean): void {
     const v = this.code.value.toUpperCase(), n = LETTERS.length;
     if (left || right) this.code.value = v.slice(0, -1) + LETTERS[v ? (LETTERS.indexOf(v.slice(-1)) + (right ? 1 : n - 1)) % n : 0]!;
-    else if (!a) { if (v) this.code.value = v.slice(0, -1); else this.show(); } else if (v.length < CODE_LENGTH) this.code.value = v + LETTERS[0]!;
+    else if (!a) { if (v) this.code.value = v.slice(0, -1); else this.leave(); } else if (v.length < CODE_LENGTH) this.code.value = v + LETTERS[0]!;
     else this.join();
   }
 
-  private play(): void {
-    this.hide();
-    this.onPlay?.();
+  private async fullScreen(): Promise<void> {
+    try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch { /* the browser said no */ }
   }
 
-  private key(e: KeyboardEvent): void {
-    if (e.key === 'Escape') { if (this.screen !== 'main') this.show(); } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !(e.target instanceof HTMLSelectElement)) this.step(e.key === 'ArrowDown' ? 1 : -1);
-    else return;
-    e.preventDefault();
+  // --- Invites ------------------------------------------------------------------------------------
+
+  /** The address that brings a friend here: into the room, and onto the track picked. */
+  private get address(): string {
+    const own = /^(localhost$|127\.|\[::1\])/.test(location.hostname), base = own ? PUBLIC : location.origin + location.pathname;
+    const here = this.room.state === 'in' ? roomLink(base, this.room.code) : base;
+    return this.tracks ? this.tracks.address(here) : here;
   }
 
-  private stops(): HTMLElement[] {
-    return [...this.root.querySelectorAll<HTMLElement>('button, a, input, select')].filter((e) => e.offsetParent !== null);
+  /** The two ways to pass the address on: the clipboard, and the device's own share sheet where it has one. */
+  private invites(text: string, className = ''): HTMLButtonElement[] {
+    const copy = el('button', { type: 'button', className, textContent: text });
+    copy.onclick = async () => {
+      const url = this.address;
+      try { await navigator.clipboard.writeText(url); } catch { prompt('Copy this link', url); return; }
+      copy.textContent = 'Link copied';
+      setTimeout(() => { copy.textContent = text; }, 2000);
+    };
+    const share = el('button', { type: 'button', textContent: 'Share', hidden: !('share' in navigator) });
+    share.onclick = () => {
+      const { room } = this, what = room.state === 'in' ? `Ride with me! Room ${room.code}` : 'Ride this with me!';
+      navigator.share({ title: 'Snowboard Pro XR', text: what, url: this.address }).catch(() => undefined); // closed again
+    };
+    return [copy, share];
   }
 
-  private step(by: number): void {
-    const stops = this.stops(), i = stops.indexOf(document.activeElement as HTMLElement);
-    stops[i < 0 ? 0 : (i + by + stops.length) % stops.length]?.focus();
-  }
-
-  /** The device's own share sheet where it has one, else the link on the clipboard. */
-  private async invite(from: HTMLButtonElement): Promise<void> {
-    const own = /^(localhost$|127\.|\[::1\])/.test(location.hostname), url = roomLink(own ? PUBLIC : location.href, this.room.code);
-    if (from === this.share && navigator.share) {
-      try { await navigator.share({ title: 'Snowboard Pro XR', text: `Ride with me! Room ${this.room.code}`, url }); return; } catch (e) {
-        if ((e as Error).name === 'AbortError') return;
-      }
-    }
-    try { await navigator.clipboard.writeText(url); } catch { prompt('Copy this link', url); return; }
-    from.textContent = 'Link copied';
-    setTimeout(() => { from.textContent = from === this.share ? 'Share invite' : 'Copy link'; }, 2000);
-  }
+  // --- Drawing ------------------------------------------------------------------------------------
 
   private draw(): void {
     const { room } = this, riders = room.friends.filter((f) => f !== null);
     this.root.hidden = !this.open;
-    for (const s of Object.keys(this.screens) as Screen[]) this.screens[s].hidden = s !== this.screen;
-    this.friends.textContent = room.state === 'in' ? `Room ${room.code}, ${riders.length + 1} rider${riders.length ? 's' : ''}` : 'Ride with friends';
+    document.body.classList.toggle('menu-open', this.open);
+    if (!this.open) return;
+    this.root.dataset.page = this.page;
+    this.root.classList.toggle('inside', this.inside);
+    for (const c of this.choices) c.draw();
+
+    // The entries: which there are, which is chosen, and the small words beside them.
+    this.entries.tracks.hidden = !this.tracks;
+    this.again.hidden = !this.riding;
+    this.entries.ride.firstElementChild!.textContent = this.riding ? 'Ride on' : 'Ride';
+    for (const p of Object.keys(this.entries) as Page[]) if (p === this.page) this.entries[p].setAttribute('aria-current', 'page'); else this.entries[p].removeAttribute('aria-current');
+    const best = this.scores?.personal.score ?? 0, list = this.tracks?.list() ?? [];
+    this.subs.ride.textContent = list.find((t) => t.id === this.tracks?.current)?.name ?? '';
+    this.subs.tracks.textContent = list.length > 0 ? `${list.filter((t) => t.medal).length} / ${list.length}` : '';
+    this.subs.friends.textContent = room.state === 'in' ? room.code : '';
+    this.subs.scores.textContent = best > 0 ? points(best) : '';
+    // The line down the entries swings from side to side: which way depends on the ones shown.
+    let n = 0;
+    for (const c of this.nav.children) if (!(c as HTMLElement).hidden) c.classList.toggle('swing', n++ % 2 === 1);
+    this.root.style.setProperty('--entries', String(n));
+
+    const rider = this.tracks?.rider;
+    this.rank.textContent = rider ? `Level ${rider.level}, ${points(rider.points)} points` : '';
+
+    this.panel.hidden = !this.inside;
+    for (const p of Object.keys(this.pages) as (keyof typeof this.pages)[]) this.pages[p].hidden = p !== this.page;
+    this.full.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen';
+
     this.outside.hidden = room.state !== 'off';
-    this.inside.hidden = room.state !== 'in';
+    this.lobby.hidden = room.state !== 'in';
     this.big.textContent = room.code;
-    this.who.textContent = riders.length ? `With you: ${riders.map((f) => f.name).join(', ')}` : 'Nobody else here yet. Send a friend the invite or tell them the code.';
+    this.link.textContent = room.state === 'in' ? this.address.replace(/^https?:\/\//, '') : '';
+    this.who.textContent = riders.length ? `With you: ${riders.map((f) => f.name).join(', ')}`
+      : `Nobody else here yet. Send a friend the link, or tell them the code.${this.tracks?.startsAlone ? ' The ride starts by itself as soon as one arrives.' : ''}`;
     this.note.textContent = room.problem ? PROBLEMS[room.problem] : room.state === 'busy' ? 'Connecting…'
       : room.state === 'in' ? 'While riding, J, Select on the pad or one raised hand in VR jumps to the next friend.' : '';
     this.note.hidden = !this.note.textContent;
-    const tuned = this.settings.now;
-    this.radio.textContent = tuned.radio ? `Radio: ${STATIONS[Math.max(0, stationIndex(tuned.station))]!.name}` : 'Radio: off';
-    this.radioOn.checked = tuned.radio;
-    this.scoresOn.checked = tuned.scores;
-    this.station.value = tuned.station;
-    if (this.open && this.screen === 'scores') this.drawScores();
+    if (this.page === 'scores') this.drawScores();
+    if (this.page === 'tracks') this.drawTracks();
     // The button just pressed is gone (Host, Join, Leave): the keyboard and the pad go on from the first one.
-    if (this.open && (document.activeElement as HTMLElement | null)?.offsetParent === null) this.stops().find((e) => e instanceof HTMLButtonElement)?.focus({ preventScroll: true });
+    const at = document.activeElement as HTMLElement | null;
+    if (at && at !== this.root && this.root.contains(at) && at.offsetParent === null) this.focusPage();
   }
 
-  /** The whole board: everybody in the room (alone: you), with best trick and best combo, and this device's best below. */
+  /** The whole board: everybody in the room (alone: you), with best trick and best combo, and this device's best above. Or the ten best runs on a track. */
   private drawScores(): void {
+    const top = this.tracks?.top ? this.tracks : null, track = top?.list().find((t) => t.id === this.listed);
+    this.list.root.hidden = !top;
+    this.list.show(track?.name ?? 'This visit');
+    for (const th of [...this.tricks.children].slice(3)) (th as HTMLElement).hidden = !!track;
+    if (track) {
+      const rows = top!.top!(track.id).slice(0, 10);
+      this.scoreNote.textContent = rows.length ? '' : 'Nobody has a score here yet. Be the first.';
+      this.scoreRows.replaceChildren(...rows.map((r, i) => el('tr', { className: r.me ? 'me' : '' }, el('td', { textContent: String(i + 1) }), el('td', { textContent: r.name }), el('td', { className: 'n', textContent: r.text ?? points(r.points) }))));
+      return;
+    }
     const c = this.scores;
     if (!c) return;
     c.update(this.room, 1); // the menu may be up with the game standing still
@@ -248,54 +457,95 @@ export class GameMenu {
       + (p.score ? ` Your best: ${points(p.score)} points${p.best ? `, best trick ${p.trick} ${points(p.best)}` : ''}${p.combo ? `, best combo ${points(p.combo)}` : ''}.` : '');
   }
 
-  private choices(): HTMLElement[] {
+  /** A track, or null for the free ride down the endless mountain: alone straight into it, in a room back to the lobby. */
+  private pickTrack(id: string | null): void {
+    this.tracks?.pick(id);
+    if (this.room.state === 'in') this.enter('friends'); else this.start();
+  }
+
+  /** Every track at once. */
+  private drawTracks(): void {
+    const t = this.tracks;
+    if (!t) return;
+    const list = t.list(), had = [...this.grid.children].indexOf(document.activeElement as HTMLElement);
+    this.trackNote.textContent = !t.canPick ? 'The host picks the track.' : this.room.state === 'in' ? 'Pick the track for everybody in the room.' : 'Pick a track and drop in.';
+    const tile = (id: string, number: string, name: string, highlight: string, medal = 0, best = '', locked = ''): HTMLElement => {
+      const b = el('button', { type: 'button', className: 'track', disabled: !t.canPick || locked !== '', onclick: () => this.pickTrack(id) },
+        el('b', { textContent: number }), el('span', { textContent: name }), el('small', { textContent: locked || highlight }), el('i', { className: MEDALS[medal] ?? '', textContent: best }));
+      b.setAttribute('aria-pressed', String(t.current === id));
+      return b;
+    };
+    this.free.disabled = !t.canPick;
+    this.free.setAttribute('aria-pressed', String(t.current === null));
+    this.grid.replaceChildren(...list.map((c, i) => tile(c.id, String(i + 1), c.name, c.highlight, c.medal, c.best, c.locked)));
+    if (had >= 0) (this.grid.children[had] as HTMLElement | undefined)?.focus({ preventScroll: true });
+  }
+
+  // --- Settings -----------------------------------------------------------------------------------
+
+  private pick<V>(label: string, options: readonly (readonly [V, string])[], get: () => V, set: (v: V) => void): HTMLButtonElement {
+    const at = (): number => Math.max(0, options.findIndex(([v]) => v === get()));
+    const c = new Choice(label, (by) => { set(options[(at() + by + options.length) % options.length]![0]); this.draw(); });
+    this.choices.push({ draw: () => c.show(options[at()]![1]) });
+    return c.root;
+  }
+
+  private camera(): HTMLButtonElement {
+    const { settings } = this;
+    return this.pick<Choices['view']>('Camera', [['first', 'Own eyes'], ['third', 'Behind the rider']], () => settings.now.view, (v) => settings.set('view', v));
+  }
+
+  /** The settings in four groups: all at once where there is room, else one at a time behind their names. */
+  private groups(button: MakeButton): HTMLElement[] {
     const { settings } = this, now = settings.now;
     const range = (text: string, what: keyof typeof LIMITS): HTMLElement => {
       const [min, max] = LIMITS[what], i = el('input', { type: 'range' });
       i.min = String(min); i.max = String(max); i.step = String((max - min) / 20); i.value = String(now[what]);
       i.oninput = () => settings.set(what, Number(i.value));
-      return el('label', {}, text, i);
+      return el('label', { className: 'range' }, text, i);
     };
-    const tick = (text: string, what: 'autoJump' | 'dream'): HTMLElement => {
-      const i = el('input', { type: 'checkbox', checked: now[what] });
-      i.onchange = () => settings.set(what, i.checked);
-      return el('label', {}, text, i);
-    };
-    const pick = <K extends 'view' | 'graphics' | 'trickCam'>(text: string, what: K, options: readonly (readonly [Choices[K], string])[]): HTMLElement => {
-      const i = el('select', {}, ...options.map(([value, label]) => el('option', { value, textContent: label })));
-      i.value = now[what];
-      i.onchange = () => settings.set(what, i.value as Choices[K]);
-      return el('label', {}, text, i);
-    };
-    return [
-      pick('Camera', 'view', [['first', 'Own eyes'], ['third', 'Behind the rider']]),
-      pick('View in spins and flips', 'trickCam', [['full', 'Turns with spins and flips'], ['spins', 'Spins only, horizon level in flips'], ['off', 'Stays on the line (most comfortable in VR)']]),
-      range('Field of view', 'fov'), range('Mouse speed', 'mouse'), range('Sound', 'sound'), range('Pad rumble', 'rumble'),
-      el('label', {}, 'Synthwave radio', this.radioOn), el('label', {}, 'Station', this.station), range('Music', 'music'),
-      el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', className: 'inline', textContent: 'Nightride FM' }), ' and ', el('a', { href: FLUX_HOME, target: '_blank', rel: 'noopener', className: 'inline', textContent: 'FluxFM' }), '. Needs internet. While riding: N or D-pad right changes the station, B or D-pad up turns it on and off.'),
-      tick('Jump by itself at lips and ledges', 'autoJump'), tick('Start with the dream run', 'dream'), el('label', {}, 'Points and trick names while riding', this.scoresOn),
-      pick('Graphics (from next visit)', 'graphics', [['auto', 'Automatic'], ['desktop', 'Full'], ['quest', 'Light']]),
+    const tick = (text: string, what: 'autoJump' | 'dream' | 'radio' | 'scores'): HTMLElement => this.pick(text, [[true, 'On'], [false, 'Off']], () => now[what], (v) => settings.set(what, v));
+    const choose = <K extends 'graphics' | 'trickCam'>(text: string, what: K, options: readonly (readonly [Choices[K], string])[]): HTMLElement => this.pick(text, options, () => now[what], (v) => settings.set(what, v));
+    const all: [string, HTMLElement[]][] = [
+      ['View', [this.camera(),
+        choose('Spins and flips', 'trickCam', [['full', 'Turn the view'], ['spins', 'Only spins do'], ['off', 'Stay level']]),
+        range('Field of view', 'fov'), choose('Graphics, next visit', 'graphics', [['auto', 'Automatic'], ['desktop', 'Full'], ['quest', 'Light']])]],
+      ['Sound', [range('Sound', 'sound'), tick('Radio', 'radio'), this.pick('Station', STATIONS.map((s) => [s.id, s.name] as const), () => now.station, (v) => settings.set('station', v)), range('Music', 'music'),
+        el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', textContent: 'Nightride FM' }), ' and ', el('a', { href: FLUX_HOME, target: '_blank', rel: 'noopener', textContent: 'FluxFM' }))]],
+      ['Controls', [range('Mouse speed', 'mouse'), range('Pad rumble', 'rumble'), tick('Jump by itself at lips', 'autoJump')]],
+      ['Game', [tick('Points while riding', 'scores'), tick('Start with the dream run', 'dream'), this.exportGhosts(button), this.resetGhosts(button)]],
     ];
+    const groups = all.map(([title, items]) => el('div', { className: 'group' }, el('h3', { textContent: title }), ...items));
+    const open = (at: number): void => { for (let i = 0; i < all.length; i++) { groups[i]!.classList.toggle('now', i === at); tabs[i]!.setAttribute('aria-pressed', String(i === at)); } };
+    const tabs = all.map(([title], i) => button(title, () => open(i)));
+    open(0);
+    return [el('div', { className: 'tabs' }, ...tabs), el('div', { className: 'groups' }, ...groups)];
   }
 
-  /** Show the hour picked; a guest in a room sees it but can't change it. Cheap to call every frame. */
-  timeOfDay(name: string, locked: boolean): void {
-    const key = locked ? name + '*' : name;
-    if (key === this.timeShown) return;
-    this.timeShown = key;
-    this.time.textContent = locked ? `Time: ${name} (host picks)` : `Time: ${name}`;
-    this.time.disabled = locked;
+  private exportGhosts(button: MakeButton): HTMLButtonElement {
+    const b = button('Export ghosts', () => {
+      const n = this.onExportGhosts?.() ?? 0;
+      b.textContent = n ? `${n} run${n > 1 ? 's' : ''} saved to Downloads` : 'No ghosts kept yet';
+      setTimeout(() => { b.textContent = 'Export ghosts'; }, 4000);
+    });
+    return b;
   }
 
-}
-
-/** Left / right on a setting, from the pad. */
-function nudge(at: HTMLElement | null, by: number): void {
-  if (at instanceof HTMLSelectElement) {
-    at.selectedIndex = Math.max(0, Math.min(at.options.length - 1, at.selectedIndex + by));
-    at.dispatchEvent(new Event('change'));
-  } else if (at instanceof HTMLInputElement && at.type === 'range') {
-    if (by > 0) at.stepUp(2); else at.stepDown(2);
-    at.dispatchEvent(new Event('input'));
+  /** A button that asks once more before the ghosts go: the first press arms it for a few seconds. */
+  private resetGhosts(button: MakeButton): HTMLButtonElement {
+    let armed = 0;
+    const b = button('Reset ghosts', () => {
+      if (performance.now() < armed) {
+        armed = 0;
+        this.onResetGhosts?.();
+        b.textContent = 'Ghosts reset';
+        setTimeout(() => { b.textContent = 'Reset ghosts'; }, 2500);
+        return;
+      }
+      armed = performance.now() + 4000;
+      b.textContent = 'Press again to forget all';
+      setTimeout(() => { if (performance.now() >= armed) b.textContent = 'Reset ghosts'; }, 4100);
+    });
+    return b;
   }
 }
