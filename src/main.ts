@@ -1044,8 +1044,9 @@ function jumpOff(): void {
 /** Once a frame: the hands on the controls. True while flying (nothing else listens then). */
 function updateFlight(raised: boolean): boolean {
   if (!heliRide.active) {
-    // H, X, or a click of the left stick in the headset (A and X stop everything there).
-    const held = xr.active ? !xr.stopped && (xr.manager.status.buttons & (1 << 3)) !== 0 : desktop.isDown('KeyH') || (findPad()?.buttons[2]?.pressed ?? false);
+    // H, X, or a click of the left stick in the headset (A and X stop everything there),
+    // not before the countdown is over: its end begins the run anew.
+    const held = xr.active ? xr.riding && !xr.stopped && (xr.manager.status.buttons & (1 << 3)) !== 0 : desktop.isDown('KeyH') || (findPad()?.buttons[2]?.pressed ?? false);
     const fresh = held && !heliHeld;
     heliHeld = held;
     if (fresh) takeHeli();

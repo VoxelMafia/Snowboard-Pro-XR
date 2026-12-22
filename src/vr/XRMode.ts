@@ -366,10 +366,12 @@ export class XRMode {
       else if (this.result) this.updateResult(dt, h.y, body.left, body.right);
       else if (this.holding) {
         const lead = this.input.stance.side === 'regular' ? 'LEFT' : 'RIGHT';
+        // (bare hands have no stick to click)
+        const more = `${this.manager.status.inputKind === 'controllers' ? `\n${HELI_HINT}` : ''}\n${STOP_HINT}${this.crewLine}`;
         if (this.calm) this.panel.show('Ready when you are', `Lean forward a little to start.\nLook left or right, or lean, and the rider turns.\n${STOP_HINT}${this.crewLine}`);
         else this.panel.show('Ready to drop in', this.input.seated
-          ? `Lean toward your ${lead} side to start.\nLook where you want to go: the board follows your eyes.\nLean forward (toes) or back (heels) to carve harder.\nDuck + up = ollie.${this.crewLine}`
-          : `Face down the hill. Step your ${lead} foot forward\ninto your riding stance to start.\nLook where you want to go: the board follows your eyes.${this.crewLine}`, this.input.seated ? -1 : Math.min(1, this.holdTime));
+          ? `Lean toward your ${lead} side to start.\nLook where you want to go: the board follows your eyes.\nLean forward (toes) or back (heels) to carve harder.\nDuck + up = ollie.${more}`
+          : `Face down the hill. Step your ${lead} foot forward\ninto your riding stance to start.\nLook where you want to go: the board follows your eyes.${more}`, this.input.seated ? -1 : Math.min(1, this.holdTime));
       } else if (this.note) this.panel.show(this.note.title, this.note.body);
       else this.panel.hide();
     }
@@ -539,6 +541,8 @@ export class XRMode {
 /** Seconds between the still hold and the start: time to lean both ways and settle over the lead shoulder. */
 const COUNTDOWN = 5;
 
+/** Full ride only: the calm one never flies (canFly in main.ts). */
+const HELI_HINT = 'Helicopter: click the left stick. In the air, B jumps out, Y skips the flight.';
 /** How to stop, said before every ride. */
 const STOP_HINT = 'To stop at any moment: put a hand on your headset, or press A or X.';
 

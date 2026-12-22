@@ -219,6 +219,19 @@ function session(calm = true) {
 }
 const at = (x: number, y: number, z: number) => ({ x, y, z });
 
+describe('the start panel', { timeout: 60_000 }, () => {
+  const text = (s: ReturnType<typeof session>) => (s.xr as unknown as { panel: { last: string } }).panel.last;
+  it('always says how to stop, and offers the helicopter only where it can be taken', () => {
+    for (const calm of [true, false]) for (const kind of ['controllers', 'hands'] as const) {
+      const s = session(calm);
+      s.xr.manager.status.inputKind = kind;
+      s.run(8); s.xr.holding = true; s.run(0.1);
+      expect(text(s)).toMatch(/To stop at any moment/);
+      expect(/left stick/.test(text(s))).toBe(!calm && kind === 'controllers');
+    }
+  });
+});
+
 describe('stopping', { timeout: 60_000 }, () => {
   it('a hand on the headset stops the ride and darkens the world within a quarter of a second', () => {
     for (const calm of [true, false]) {
