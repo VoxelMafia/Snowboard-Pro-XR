@@ -146,7 +146,7 @@ export class XRMode {
     this.rig = new XRRig();
     this.camera = camera;
     this.hud = hud;
-    this.rig.dolly.add(this.panel.mesh, this.diagPanel.mesh, this.deck.mesh, this.card.panel.mesh);
+    this.rig.dolly.add(this.manager.head, this.panel.mesh, this.diagPanel.mesh, this.deck.mesh, this.card.panel.mesh);
     this.diagPanel.mesh.renderOrder = 49;
     if (typeof window !== 'undefined') (window as unknown as { __tune: unknown }).__tune = this.input.tune;
     this.recorder.attach(this.input);

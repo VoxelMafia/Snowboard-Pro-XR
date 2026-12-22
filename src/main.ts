@@ -295,7 +295,7 @@ let plane = 0;
 let lifted = 0, drawnDepth = 0;
 const eyePos = new THREE.Vector3();
 const { terrainView, powderPatch, farTerrain, farView, mountains, railView, kickerView } = buildMountainViews({
-  scene, renderer, camera, params, seed, quality, safeLevel, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
+  scene, params, seed, quality, safeLevel, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
 });
 const rig = new FirstPersonRig(camera);
 // The first-person view turns with spins and flips (menu: View in spins and flips; ?trickcam=full|spins|off wins).
@@ -374,6 +374,7 @@ const xr = new XRMode(renderer, camera, rig.hud, quality, () => { sound.wake(); 
   if (useMenu) { flow.begin(false); openMenu(); } else beginSitting();
 });
 scene.add(xr.rig.dolly);
+carSave.bindHeadset(xr.manager.head);
 /** Calm or full, chosen on the page or on the stop card in the headset; the first ride of all is one calm minute. */
 const vrRide = new VrRidePolicy(browserStore(), params.get('vrride'));
 const glide = new GlideCamera(), glideAt = new THREE.Vector3();
@@ -1457,7 +1458,7 @@ function renderFrame(alpha: number): void {
     placeGroundGlow(groundGlow, glowAt, glowNose, glowGround.height - origin.y, glowGround.normal);
   }
   if (view === 'third') riderModel.getEyePose(lampAt, lampQ);
-  else { camera.getWorldPosition(lampAt); camera.getWorldQuaternion(lampQ); } // (in the headset too: three's own XR camera is in room space, not the world's)
+  else { const eye = xr.active ? xr.manager.head : camera; eye.getWorldPosition(lampAt); eye.getWorldQuaternion(lampQ); }
   headlamp.update(lampAt, lampQ, view === 'third' ? 1 : -1, dark);
   vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001,
     !s.grounded && !s.crashed && !s.rail, Math.hypot(s.velocity.x, s.velocity.z));

@@ -58,6 +58,12 @@ export class XRSessionManager {
     return !!xr && (await xr.isSessionSupported('immersive-vr').catch(() => false));
   }
 
+  /**
+   * The player's head, in the player's own space (XRMode hangs it there): its world pose is right all through a
+   * frame. The game's camera is only where the head is once the frame has been drawn, and three's own XR camera
+   * is in room space, not the world's.
+   */
+  readonly head = new THREE.Object3D();
   /** Which foot leads, chosen on the page with the button that enters VR. */
   side: StanceSide = 'regular';
 
@@ -175,6 +181,8 @@ export class XRSessionManager {
     const t = viewer.transform;
     out.head.x = t.position.x; out.head.y = t.position.y; out.head.z = t.position.z;
     this.forward(t.orientation, out.head);
+    this.head.position.set(t.position.x, t.position.y, t.position.z);
+    this.head.quaternion.copy(this.q); // (forward() has just read it)
     out.head.fy = this.v.y; // forward() leaves the unit look direction in v
     this.v.set(0, 1, 0).applyQuaternion(this.q); // q was just set from the head orientation
     out.head.ux = this.v.x; out.head.uz = this.v.z;
