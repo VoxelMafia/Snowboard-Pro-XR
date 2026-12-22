@@ -14,7 +14,8 @@ export interface TrackCard {
   readonly locked?: string;
 }
 
-export interface HighScore { readonly name: string; readonly points: number; readonly me?: boolean }
+/** `text` is shown instead of the points: a race is scored by its time. */
+export interface HighScore { readonly name: string; readonly points: number; readonly me?: boolean; readonly text?: string }
 
 /**
  * What the campaign hands the menu (GameMenu.setTracks). The menu only shows and picks: alone a pick

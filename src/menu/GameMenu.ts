@@ -441,7 +441,7 @@ export class GameMenu {
     if (track) {
       const rows = top!.top!(track.id).slice(0, 10);
       this.scoreNote.textContent = rows.length ? '' : 'Nobody has a score here yet. Be the first.';
-      this.scoreRows.replaceChildren(...rows.map((r, i) => el('tr', { className: r.me ? 'me' : '' }, el('td', { textContent: String(i + 1) }), el('td', { textContent: r.name }), el('td', { className: 'n', textContent: points(r.points) }))));
+      this.scoreRows.replaceChildren(...rows.map((r, i) => el('tr', { className: r.me ? 'me' : '' }, el('td', { textContent: String(i + 1) }), el('td', { textContent: r.name }), el('td', { className: 'n', textContent: r.text ?? points(r.points) }))));
       return;
     }
     const c = this.scores;
