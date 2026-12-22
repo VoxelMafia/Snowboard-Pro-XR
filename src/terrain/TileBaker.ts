@@ -3,6 +3,8 @@ import { hash2, valueNoise2 } from '../core/Rng';
 import { SUN_DIR } from '../render/Sun';
 import type { ChunkGenerator } from './ChunkGenerator';
 import type { FeaturePlacer } from './FeaturePlacer';
+import type { MountainShape } from './MountainShape';
+import { MountainSpline } from './MountainSpline';
 import { cliffCrags } from './CliffCrags';
 import { TunnelMesher } from './TunnelMesher';
 import { KickerPatcher } from './KickerPatch';
@@ -92,7 +94,11 @@ class TileViews {
 export class TileBaker {
   readonly layout: TileLayout;
   private readonly ice: Float32Array;
+  /** The mountain's own shape (null: the plain slope). */
+  private readonly shape: MountainShape | null;
   private readonly water: Float32Array;
+  /** 1 for a vertex pulled in to its face's ridge line (its own triangles may have no area to light it by). */
+  private readonly held: Uint8Array;
   private readonly w = new Float64Array(2);
   private readonly m4 = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -105,12 +111,33 @@ export class TileBaker {
 
   constructor(private readonly gen: ChunkGenerator, private readonly features: FeaturePlacer | null, private readonly grid: TileGrid) {
     this.layout = tileLayout(grid);
+    this.shape = gen.spline instanceof MountainSpline ? gen.spline.shape : null;
     this.ice = new Float32Array(grid.ns * grid.nl);
     this.water = new Float32Array(grid.ns * grid.nl);
+    this.held = new Uint8Array(grid.ns * grid.nl);
   }
 
   private height(s: number, l: number): number {
     return this.gen.heightLocal(s, l);
+  }
+
+  /**
+   * The whole mountain is lit mostly by its great forms. The slope's own gullies stay in its shape
+   * (it must meet the finer rings), but from the air they would read as one even row of stripes.
+   */
+  private lightForms(shape: MountainShape, slot: TileViews, k: number): void {
+    const s = slot.uv[k * 2 + 1]! * 4, l = slot.uv[k * 2]! * 4, e = shape.inside(s, l), on = Math.min(1, (e - 200) / 400) * 0.72;
+    if (on <= 0 || s < 64) return;
+    const D = 64, sp = this.gen.spline, v = this.v, n = slot.normal;
+    sp.toWorldXZ(s + D, l, this.w); let ax = this.w[0]!, az = this.w[1]!;
+    sp.toWorldXZ(s - D, l, this.w); ax -= this.w[0]!; az -= this.w[1]!;
+    sp.toWorldXZ(s, l + D, this.w); let bx = this.w[0]!, bz = this.w[1]!;
+    sp.toWorldXZ(s, l - D, this.w); bx -= this.w[0]!; bz -= this.w[1]!;
+    const ay = shape.forms(s + D, l) - shape.forms(s - D, l), by = shape.forms(s, l + D) - shape.forms(s, l - D);
+    // (right x down the slope = up)
+    v.set(by * az - bz * ay, bz * ax - bx * az, bx * ay - by * ax).normalize();
+    if (v.y < 0) v.negate();
+    v.set(n[k * 3]! * (1 - on) + v.x * on, n[k * 3 + 1]! * (1 - on) + v.y * on, n[k * 3 + 2]! * (1 - on) + v.z * on).normalize().toArray(n, k * 3);
   }
 
   /** Bake tile (index, li) into `data` (layout.size floats), yielding every few rows. */
@@ -130,9 +157,12 @@ export class TileBaker {
       yield;
       const s = i === this.grid.ns - 1 ? s0 + this.grid.tileLength : s0 + i * this.grid.cell;
       for (let j = 0; j < this.grid.nl; j++) {
-        const l = j === this.grid.nl - 1 ? l0 + this.grid.tileWidth : l0 + j * this.grid.cell;
+        const lg = j === this.grid.nl - 1 ? l0 + this.grid.tileWidth : l0 + j * this.grid.cell;
+        // (on a mountain's face the grid ends at its ridge line: what lies past it is drawn up to that line)
+        const l = sp.hold(s, lg);
         sp.toWorldXZ(s, l, this.w);
         const k = i * this.grid.nl + j;
+        this.held[k] = l === lg ? 0 : 1;
         slot.pos[k * 3] = this.w[0]! - o.x;
         slot.pos[k * 3 + 1] = this.height(s, l) - o.y - this.grid.yBias;
         slot.pos[k * 3 + 2] = this.w[1]! - o.z;
@@ -186,6 +216,14 @@ export class TileBaker {
     }
     yield;
     tileNormals(pos, slot.normal, ns, nl);
+    for (let k = 0; k < ns * nl; k++) if (this.held[k]) {
+      gen.normalLocal(slot.uv[k * 2 + 1]! * 4, slot.uv[k * 2]! * 4, this.v).toArray(slot.normal, k * 3);
+      rel[k * 2] = 0;
+    }
+    if (this.shape && !this.features) for (let k = 0; k < ns * nl; k++) {
+      if (k % (nl * 4) === 0) yield;
+      this.lightForms(this.shape, slot, k);
+    }
     yield;
     // Bake a cool tint into faces turned away from the low sun + ambient sky occlusion in concave gullies,
     // couloirs and pillow pockets so landforms read with crisp 3D depth near and far.
@@ -210,6 +248,7 @@ export class TileBaker {
       const rockStart = 0.58 + Math.max(0, -curv) * 0.04 * exp - Math.max(0, curv) * 0.05;
       // (Shaped park snow is packed: berms, pipe walls and lips stay white however steep.)
       slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.16)) * (1 - (slot.piste[k]! % 2));
+      if (this.shape) slot.rock[k] = Math.max(slot.rock[k]!, this.shape.rock(slot.uv[k * 2 + 1]! * 4, slot.uv[k * 2]! * 4, ny) * (1 - (slot.piste[k]! % 2)));
       // Cliff and rock-band faces are bare granite even where the mesh is too coarse to show them steep.
       if (this.features) {
         const cs = slot.uv[k * 2 + 1]! * 4, cl = slot.uv[k * 2]! * 4;

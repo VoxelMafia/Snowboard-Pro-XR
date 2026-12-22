@@ -11,6 +11,10 @@ export interface MountainConfig {
   /** Deep loose snow lies on this ring's ground (the near ring, which is the ground physics rides). */
   loose: boolean;
   grid: TileGrid;
+  /** The slope stood round a summit, several faces of it (MountainShape), not the plain slope. */
+  mountain?: boolean;
+  /** The far view of the whole mountain: bare ground only, in chunks this long, metres. */
+  whole?: number;
 }
 
 /** A job out, and the same message back with the buffer filled. */

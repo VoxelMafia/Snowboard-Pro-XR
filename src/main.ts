@@ -74,7 +74,8 @@ import { FeaturePlacer, SPAWN_L, SPAWN_S } from './terrain/FeaturePlacer';
 import { TreeCrowns } from './terrain/TreeCrowns';
 import type { GroundSample } from './terrain/Ground';
 import { MountainClient } from './terrain/MountainClient';
-import { SlopeSpline } from './terrain/SlopeSpline';
+import { makeWorld } from './terrain/MountainWorld';
+import { MountainAir } from './app/MountainAir';
 import { SnowRibbon } from './terrain/SnowRibbon';
 import { Comfort } from './vr/Comfort';
 import { ComfortOverlay } from './vr/ComfortOverlay';
@@ -132,13 +133,14 @@ const dreamOverride = (): boolean | null => (room.state !== 'off' ? false : para
 const dreamPolicy = new DreamPolicy(browserStore());
 
 // --- Simulation -----------------------------------------------------------------------------
-const spline = new SlopeSpline({ seed });
-const features = new FeaturePlacer(seed);
+/** ?mountain=1: the slope stood round one summit, falling away in every direction (MountainShape). Else the slope as it was. */
+const world = makeWorld(seed, params.get('mountain') === '1');
+const { spline, features } = world;
 // Pass roads with road gaps, the wandering car that saves the run, and heli-drop peaks (src/progress).
 const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S, SPAWN_L);
-const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); };
-const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); yield* carSave.decorateSteps(c, g); };
-const terrain = new ChunkGenerator(spline, { seed, decorate, decorateSteps, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l),
+const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); world.finish(c, g); };
+const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); yield* carSave.decorateSteps(c, g); world.finish(c, g); };
+const terrain = new ChunkGenerator(spline, { seed, decorate, decorateSteps, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l), seam: world.shape,
   depthAt: (s, l) => features.snowDepth(s, l),
   floorUnder: (s, l, y, h) => features.tunnels.floorUnder(s, l, y, h, terrainHeight),
 });
@@ -280,9 +282,10 @@ let plane = 0;
 /** How far the drawn board is raised from its buried physics position to the snow surface, and how deep it is then drawn (eased), m. */
 let lifted = 0, drawnDepth = 0;
 const eyePos = new THREE.Vector3();
-const { terrainView, powderPatch, farTerrain, farView, mountains, railView, kickerView } = buildMountainViews({
-  scene, renderer, camera, params, seed, quality, safeLevel, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
+const { terrainView, powderPatch, farTerrain, farView, wholeView, mountains, railView, kickerView } = buildMountainViews({
+  scene, renderer, camera, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
 });
+const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
 const rig = new FirstPersonRig(camera);
 // The first-person view turns with spins and flips (menu: View in spins and flips; ?trickcam=full|spins|off wins).
 const trickView = new TrickView();
@@ -460,7 +463,7 @@ foot.onHit = (vx, vy, vz, head) => {
 function toggleFoot(): void {
   const s = physics.state;
   if (foot.active) {
-    const w = foot.walker, h = spline.heading(riderS);
+    const w = foot.walker, h = spline.heading(riderS, riderL);
     physics.resetEdgeHold(w.x, w.z, Math.sin(h), -Math.cos(h));
     physics.state.time = rideTime;
     foot.end();
@@ -621,7 +624,7 @@ function keepCameraInTube(): void {
   if (inTubeSnow(camera.position)) {
     const s = camLoc[0]!, l = camLoc[1]!, t = features.tunnels.nearest(s, l, camTunnels);
     if (t && t.hump > 0) {
-      const dl = features.tunnels.at(t, t.routes[0]!, s).c - l, hd = spline.heading(s);
+      const dl = features.tunnels.at(t, t.routes[0]!, s).c - l, hd = spline.heading(s, l);
       camTo.set(camera.position.x + Math.cos(hd) * dl, camera.position.y, camera.position.z + Math.sin(hd) * dl);
       for (let i = 0; i < 4 && inTubeSnow(camera.position); i++) camera.position.lerp(camTo, 0.35);
     }
@@ -635,7 +638,7 @@ function tunnelWalls(): void {
   const ts = tunLoc[0]!, tl = tunLoc[1]!, h = terrain.heightLocal(ts, tl);
   riderInTunnel = st.position.y < h - 1;
   if (st.position.y > h - 0.25) return;
-  const hd = spline.heading(ts), dx = Math.sin(hd), dz = -Math.cos(hd), rx = Math.cos(hd), rz = Math.sin(hd);
+  const hd = spline.heading(ts, tl), dx = Math.sin(hd), dz = -Math.cos(hd), rx = Math.cos(hd), rz = Math.sin(hd);
   for (let up = 0.5; up < 2; up += 1) {
     const d = features.tunnels.wallPush(ts, tl, st.position.y + up, h, terrainHeight, tunOut);
     if (d <= 0) continue;
@@ -681,7 +684,7 @@ function placeRider(atS: number, atL: number, speed: number): void {
   foot.end();
   const w = new Float64Array(2);
   spline.toWorldXZ(atS, atL, w);
-  const h = spline.heading(atS);
+  const h = spline.heading(atS, atL);
   desktopGazeYaw = yawOf(Math.sin(h), -Math.cos(h));
   if (speed >= 0) physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), speed);
   else physics.resetEdgeHold(w[0]!, w[1]!, Math.sin(h), -Math.cos(h));
@@ -690,6 +693,7 @@ function placeRider(atS: number, atL: number, speed: number): void {
   origin.set(Math.round(w[0]!), Math.round(physics.state.position.y), Math.round(w[1]!));
   terrainView.setOrigin(origin);
   farView?.setOrigin(origin);
+  wholeView?.setOrigin(origin);
   railView.setOrigin(origin);
   kickerView.setOrigin(origin);
   tunnelProps.setOrigin(origin);
@@ -773,8 +777,8 @@ const flow = new RunFlow({
   getUp: () => {
     foot.end();
     // Flow without stops: back on the board swinging halfway into the fall line, so the rider slides straight back into the line.
-    const at = getUpSpot(getUpWorld, riderS, riderL, wrapAngle(spline.heading(riderS) + fallYaw) * -INTO_LINE, getUpGs, getUpAt);
-    const h = spline.heading(at[0]!) + at[2]!;
+    const at = getUpSpot(getUpWorld, riderS, riderL, wrapAngle(spline.heading(riderS, riderL) + fallYaw) * -INTO_LINE, getUpGs, getUpAt);
+    const h = spline.heading(at[0]!, at[1]!) + at[2]!;
     spline.toWorldXZ(at[0]!, at[1]!, getUpXZ);
     physics.getUp(getUpXZ[0]!, getUpXZ[1]!, Math.sin(h), -Math.cos(h), getUpSpeed(physics.crash.speed));
     markStep();
@@ -1027,6 +1031,7 @@ function renderFrame(alpha: number): void {
     origin.set(nx, ny, nz);
     terrainView.setOrigin(origin);
     farView?.setOrigin(origin);
+    wholeView?.setOrigin(origin);
     railView.setOrigin(origin);
     kickerView.setOrigin(origin);
     tunnelProps.setOrigin(origin);
@@ -1037,6 +1042,7 @@ function renderFrame(alpha: number): void {
   terrain.prefetch(riderS, riderL);
   terrainView.update(riderS, riderL);
   farView?.update(riderS, riderL);
+  wholeView?.update(riderS, riderL);
   railView.update(riderS, riderL);
   kickerView.update(riderS, riderL);
   tunnelProps.update(riderS, riderL);
@@ -1419,6 +1425,10 @@ function renderFrame(alpha: number): void {
   timePick.update(dt);
   if (day) day.start = timePick.start;
   if (day) { if (dayHeld >= 0) day.set(dayHeld % 1); else day.ride(Math.max(0, riderS - SPAWN_S)); }
+  if (mountainAir) {
+    mountainAir.update(origin, gs.height, now / 1000);
+    if (weather) weather.thin = mountainAir.thin; else (scene.fog as THREE.FogExp2).density = 0.00085 * mountainAir.thin;
+  }
   env.update(camera.getWorldPosition(trailP), focus);
   weather?.update(now / 1000, day ? day.phase : -1, day ? day.get('sunI') : 3.6, day ? day.get('fillI') : 0.85);
   snowfall.rider(renderPos, travel);
@@ -1597,7 +1607,7 @@ const layOutStart = (): void => {
     }
   }
 };
-const prebuild = setInterval(() => { terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); layOutStart(); }, 0);
+const prebuild = setInterval(() => { terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); wholeView?.update(riderS, riderL); layOutStart(); }, 0);
 void Promise.race([Promise.all([post ? post.warm() : renderer.compileAsync(scene, camera), trailMap.warm(renderer)]), new Promise((r) => setTimeout(r, 6000))])
   .catch(() => undefined)
   // (and the near snow round the rider: else the first frames show the coarse ring, the kickers soft
@@ -1623,12 +1633,12 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, s
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { origin, foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { origin, foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
 const mineQ = new THREE.Quaternion();
-const crewWorld: CrewWorld = { ...getUpWorld, heading: (s) => spline.heading(s), project: (x, z, hint, out) => spline.project(x, z, hint, out) };
+const crewWorld: CrewWorld = { ...getUpWorld, heading: (s, l) => spline.heading(s, l), project: (x, z, hint, out) => spline.project(x, z, hint, out) };
 const landing = arrival();
 let jumpAsked = false;
 /** The friend jumped to last (slot), so that the next press goes to the next one. */
@@ -1961,7 +1971,7 @@ function updateSlide(dt: number): void {
   if (slide.swimming) avyBuzz(0.3 + 0.5 * slide.depth, 0.1);
   if (slide.out && slide.phase === 'surfaced') {
     // On top: back on the board where the debris let go, rolling down the fall line.
-    const p = physics.state.position, h = spline.heading(riderS);
+    const p = physics.state.position, h = spline.heading(riderS, riderL);
     physics.reset(p.x, p.z, Math.sin(h), -Math.cos(h), 6);
     tricks.bailText = null;
     if (xr.active) comfort.resume();
@@ -2025,7 +2035,7 @@ function beginRescue(): void {
   // Off the board, on foot at the flank of the debris on your side, level with the last-seen point.
   const side = riderL >= slide.centreL ? 1 : -1;
   spline.toWorldXZ(plan.seenS + 6, slide.centreL + side * (slide.halfWidth + 4), walkerXZ);
-  const h = spline.heading(plan.seenS);
+  const h = spline.heading(plan.seenS, plan.seenL);
   physics.reset(walkerXZ[0]!, walkerXZ[1]!, Math.sin(h), -Math.cos(h), 0);
   markStep();
   rescueYaw = desktopGazeYaw = yawOf(Math.sin(h), -Math.cos(h));

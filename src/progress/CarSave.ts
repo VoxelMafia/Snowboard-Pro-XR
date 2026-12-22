@@ -90,7 +90,7 @@ export class CarSave {
       toWorld: (s, l, out) => this.spline.toWorldXZ(s, l, out),
       height: (s, l) => terrain.heightLocal(s, l),
       ask: (s, l) => terrain.ask(s, l),
-      heading: (s) => this.spline.heading(s),
+      heading: (s, l) => this.spline.heading(s, l),
     }, detail);
     scene.add(this.view.group);
     this.guardView = new GuardRailView(this.guard, detail);

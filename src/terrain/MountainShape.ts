@@ -1,0 +1,250 @@
+import { hash2, valueNoise2 } from '../core/Rng';
+
+/**
+ * One mountain out of the endless slope. The slope is flat across: a wall without an end. Here it is
+ * cut into strips and the strips are stood round one summit, each turned to face its own way, so the
+ * mountain falls away in every direction. A strip is only turned, never bent or stretched: every
+ * kicker, landing and rail keeps its exact size and lies straight down its own fall line.
+ *
+ * An address (s, l) stays what it always was, metres down the fall line and metres across, and is
+ * unique over the whole mountain: face i has its middle at l = centre(i), FACE_STRIP metres apart.
+ * Face 0 is the slope the game always had, in the same place in the world.
+ *
+ * Neighbouring faces fall equally steeply, so where they meet (the plane halfway between them) both
+ * are equally high: a ridge from the summit to the valley. Near it the ground is made from the world
+ * position only (never from one face's own noise), so both faces agree on it to the millimetre.
+ */
+
+/** Lateral distance between the middles of two faces, metres (a whole number of bands, and of chunks of every ring). */
+export const FACE_STRIP = 40000;
+/** The middle of today's face: the spawn line. */
+export const FACE_0_L = -200;
+/** Angles between neighbouring faces, degrees: today's face is the widest (as the Matterhorn's are, no two alike). */
+const GAPS = [100, 80, 80, 100] as const;
+export const FACES = GAPS.length;
+const DEG = Math.PI / 180;
+
+/** The summit: its crest this far down face 0, its height over the slope, its spread behind, ahead and across. */
+const TOP_S = 184, TOP_H = 220, TOP_BACK = 230, TOP_AHEAD = 600, TOP_SIDE = 330;
+
+const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+
+/** What the shape needs of the run: heights and distances down the fall line. */
+export interface Profile {
+  y(s: number): number;
+  /** Slope position after f horizontal metres down the fall line (and its inverse). */
+  sAt(f: number): number;
+  fAt(s: number): number;
+}
+
+interface Face {
+  /** Direction it falls, as a heading (0 = -Z), with its sine and cosine. */
+  readonly heading: number;
+  readonly sin: number;
+  readonly cos: number;
+  readonly centre: number;
+  /** The ridges at its left (l below the centre) and right: half the angle to the neighbour. */
+  readonly halfSin: readonly [number, number];
+  readonly halfCos: readonly [number, number];
+}
+
+export class MountainShape {
+  readonly faces: readonly Face[];
+  /** World position of the point every face starts from. */
+  readonly x0 = FACE_0_L;
+  readonly z0 = 0;
+  private profile: Profile | null = null;
+
+  constructor(private readonly seed: number) {
+    // (a few degrees of its own for every mountain; the sum stays a full turn)
+    const j = ((hash2(seed ^ 0x3a17, 1) & 255) / 255 - 0.5) * 8, k = ((hash2(seed ^ 0x3a17, 2) & 255) / 255 - 0.5) * 6;
+    const gaps = [GAPS[0] + k, GAPS[1] + j, GAPS[2] - j, GAPS[3] - k];
+    let at = 0;
+    this.faces = gaps.map((gap, i) => {
+      const h = at * DEG, left = (gaps[(i + FACES - 1) % FACES]! / 2) * DEG, right = (gap / 2) * DEG;
+      at += gap;
+      return { heading: h > Math.PI ? h - 2 * Math.PI : h, sin: Math.sin(h), cos: Math.cos(h), centre: FACE_0_L + i * FACE_STRIP,
+        halfSin: [Math.sin(left), Math.sin(right)], halfCos: [Math.cos(left), Math.cos(right)] };
+    });
+  }
+
+  /** Height of the plain slope's own start (FeaturePlacer.summit), which the summit runs out into. */
+  shoulder: (s: number, l: number) => number = () => 0;
+
+  bind(profile: Profile): void { this.profile = profile; }
+
+  faceOf(l: number): number {
+    return Math.min(FACES - 1, Math.max(0, Math.round((l - FACE_0_L) / FACE_STRIP)));
+  }
+
+  /** The face under a world point: the one that falls furthest toward it. */
+  faceAt(x: number, z: number): number {
+    const dx = x - this.x0, dz = z - this.z0;
+    let best = 0, bf = -Infinity;
+    for (let i = 0; i < FACES; i++) {
+      const c = this.faces[i]!, f = dx * c.sin - dz * c.cos;
+      if (f > bf + 1e-9) { bf = f; best = i; }
+    }
+    return best;
+  }
+
+  /** A world point as face i sees it: out[0] = horizontal metres down its fall line, out[1] = metres right of its middle. */
+  toFace(i: number, x: number, z: number, out: Float64Array): Float64Array {
+    const c = this.faces[i]!, dx = x - this.x0, dz = z - this.z0;
+    out[0] = dx * c.sin - dz * c.cos;
+    out[1] = dx * c.cos + dz * c.sin;
+    return out;
+  }
+
+  toWorld(i: number, f: number, u: number, out: Float64Array): Float64Array {
+    const c = this.faces[i]!;
+    out[0] = this.x0 + f * c.sin + u * c.cos;
+    out[1] = this.z0 - f * c.cos + u * c.sin;
+    return out;
+  }
+
+  // --- The ridges ----------------------------------------------------------------------------
+
+  /** Metres from (s, l) in to its face from the nearer ridge line (negative: past it, on the neighbour's side). */
+  inside(s: number, l: number): number {
+    const c = this.faces[this.faceOf(l)]!, u = l - c.centre, q = u < 0 ? 0 : 1;
+    return this.profile!.fAt(s) * c.halfSin[q]! - Math.abs(u) * c.halfCos[q]!;
+  }
+
+  /** Metres down the ridge line, from the top, of the point of it nearest to (s, l). */
+  private along(s: number, l: number): number {
+    const c = this.faces[this.faceOf(l)]!, u = l - c.centre, q = u < 0 ? 0 : 1;
+    return this.profile!.fAt(s) * c.halfCos[q]! + Math.abs(u) * c.halfSin[q]!;
+  }
+
+  /** The ridge itself (made from the world position alone) is this wide to either side, a metres down it. */
+  private static bare(a: number): number { return Math.min(60, Math.max(0, a) * 0.1); }
+  /** From here inward the face is all its own again. */
+  private static open(a: number): number { return Math.min(320, Math.max(0, a) * 0.35); }
+
+  /** How much of the face's own ground is at (s, l): 0 on a ridge, 1 out on the face (where nothing at all changes). */
+  own(s: number, l: number): number {
+    const e = this.inside(s, l);
+    if (e >= 320) return 1;
+    const a = this.along(s, l), b = MountainShape.bare(a), o = MountainShape.open(a);
+    return e <= b ? 0 : e >= o ? 1 : smooth((e - b) / (o - b));
+  }
+
+  /** 1 on the ridge line fading to 0 well inside the bare strip: there heights are read exactly, not off a grid. */
+  exact(s: number, l: number): number {
+    const e = this.inside(s, l);
+    if (e >= 40) return 0;
+    if (e <= 0) return 1;
+    return 1 - smooth(e / (0.6 * MountainShape.bare(this.along(s, l)) + 1e-6));
+  }
+
+  /** Ground no hit, tree, rock or tunnel may stand on: a ridge, and everything past it. */
+  onRidge(s: number, l: number, margin = 0): boolean {
+    const e = this.inside(s, l) - margin;
+    return e < 320 && e < MountainShape.open(this.along(s, l));
+  }
+
+  /** How far from its middle a face can be built on at s, to the left (side -1) or right (1), metres (0 = nowhere). */
+  halfWidth(face: number, s: number, side: number): number {
+    const c = this.faces[face]!;
+    let lo = 0, hi = 30000;
+    if (this.onRidge(s, c.centre)) return 0;
+    for (let n = 0; n < 40; n++) { const m = (lo + hi) / 2; if (this.onRidge(s, c.centre + side * m)) hi = m; else lo = m; }
+    return lo;
+  }
+
+  /** l, held to its own face (a hair past the ridge line, so two faces' edges overlap and no light shows between). */
+  hold(s: number, l: number): number {
+    const c = this.faces[this.faceOf(l)]!, u = l - c.centre, q = u < 0 ? 0 : 1;
+    const max = this.profile!.fAt(s) * c.halfSin[q]! / c.halfCos[q]! + 0.05;
+    return Math.abs(u) <= max ? l : c.centre + (u < 0 ? -max : max);
+  }
+
+  // --- Heights -------------------------------------------------------------------------------
+
+  private readonly p = new Float64Array(2);
+  private readonly q = new Float64Array(2);
+
+  /** The summit: one dome in the world, the same from every face. */
+  summit(s: number, l: number): number {
+    const i = this.faceOf(l), pr = this.profile!;
+    let f = pr.fAt(s), u = l - this.faces[i]!.centre;
+    if (i !== 0) {
+      this.toWorld(i, f, u, this.p);
+      this.toFace(0, this.p[0]!, this.p[1]!, this.p);
+      f = this.p[0]!; u = this.p[1]!;
+    }
+    const s0 = f >= 0 ? pr.sAt(f) : f * 1.064, x = s0 - TOP_S; // (behind the top the slope is 20 degrees)
+    if (x > 6 * TOP_AHEAD || x < -4 * TOP_BACK || Math.abs(u) > 3 * TOP_SIDE) return 0;
+    // From the top it eases into the long shoulder the slope always had below its start, so that face rides as before.
+    const old = smooth((s0 - 260) / 440), was = old > 0 ? this.shoulder(s0, FACE_0_L + u) : 0;
+    if (old >= 1) return was;
+    const down = x < 0 ? (x / TOP_BACK) ** 2 : (x / TOP_AHEAD) ** 1.4, top = TOP_H * Math.exp(-down - (Math.abs(u) / TOP_SIDE) ** 2.4);
+    return top + (was - top) * old;
+  }
+
+  /**
+   * What the ridge at the nearer edge of the face adds to the plain slope at (s, l): the crease of the
+   * two faces rounded, and over it a sharp crest that wanders from side to side, with notches and
+   * towers, and spurs running down off it. 0 out on the middle of the face.
+   */
+  ridge(s: number, l: number): number {
+    const i = this.faceOf(l), c = this.faces[i]!, u = l - c.centre, q = u < 0 ? 0 : 1, pr = this.profile!;
+    const f = pr.fAt(s), e = f * c.halfSin[q]! - Math.abs(u) * c.halfCos[q]!, a = f * c.halfCos[q]! + Math.abs(u) * c.halfSin[q]!;
+    const wide = Math.min(1700, a * 0.44);
+    if (a <= 1 || e > wide + 140) return 0;
+    let h = 0;
+    // The crease: both faces' slopes, the lower one, blended over a few metres.
+    const k = Math.min(60, a * 0.15);
+    const next = (i + (q === 1 ? 1 : FACES - 1)) % FACES;
+    this.toWorld(i, f, u, this.q);
+    this.toFace(next, this.q[0]!, this.q[1]!, this.q);
+    const d = (this.q[0]! > 0 ? pr.y(pr.sAt(this.q[0]!)) : 0) - pr.y(s);
+    if (d < 0) h += d;
+    if (Math.abs(d) < k) { const t = 1 - Math.abs(d) / k; h -= (t * t * k) / 4; }
+    // The crest. Its own number and side, so both faces read the same noise.
+    const n = q === 1 ? i : (i + FACES - 1) % FACES, side = q === 1 ? e : -e, sd = this.seed + 700 + n * 17;
+    const wander = Math.min(110, a * 0.08) * valueNoise2(sd, a / 700, 0.5) + Math.min(18, a * 0.02) * valueNoise2(sd + 1, a / 140, 0.5);
+    const x = side + wander, t = (Math.sqrt(x * x + 36) - 6) / wide;
+    if (t < 1) {
+      const up = Math.min(520, a * 0.13) * (0.9 + 0.32 * valueNoise2(sd + 2, a / 620, 0.5) + 0.12 * valueNoise2(sd + 3, a / 170, 0.5));
+      // Side ridges branch off it and run down and out, halfway between along the crest and straight down the face.
+      const b = (a - 0.75 * Math.abs(x)) / Math.max(150, Math.min(420, a * 0.16)), bend = 0.45 * valueNoise2(sd + 6, a / 420, x / 420);
+      const spur = 1 - Math.abs(valueNoise2(sd + 4, b + bend, x > 0 ? 0.5 : 7.5));
+      h += up * ((1 - t) ** 2 + 1.5 * (spur * spur - 0.4) * t * (1 - t) ** 1.5);
+    }
+    return h;
+  }
+
+  /** The mountain as made from the world position alone, over the plain slope: what stands on a ridge. */
+  bareOffset(s: number, l: number): number {
+    return this.summit(s, l) + this.ridge(s, l);
+  }
+
+  /** The mountain's great forms alone, metres: summit, ridges and ribs, without the gullies of the slope between them. */
+  forms(s: number, l: number): number {
+    return this.profile!.y(s) + this.bareOffset(s, l) + this.ribs(s, l);
+  }
+
+  /** Bare rock, 0..1, for a slope this steep (ny: the normal's height): the ridges and the steep sides of the great ribs. */
+  rock(s: number, l: number, ny: number): number {
+    const e = this.inside(s, l), a = this.along(s, l), crest = 1 - smooth((e - 0.12 * Math.min(2500, a)) / (0.2 * Math.min(2500, a) + 60));
+    const rag = valueNoise2(this.seed + 791, s / 90, l / 34) * 0.6 + valueNoise2(this.seed + 793, s / 26, l / 15) * 0.4;
+    return smooth((0.66 + 0.09 * crest + 0.09 * rag - ny) / 0.07);
+  }
+
+  /**
+   * Great ribs and hanging valleys running down the outer parts of a face, away from both its lines in
+   * the middle (which stay as they are) and its ridges.
+   */
+  ribs(s: number, l: number): number {
+    const c = this.faces[this.faceOf(l)]!, u = Math.abs(l - c.centre), on = smooth((u - 850) / 800);
+    if (on <= 0) return 0;
+    const e = this.inside(s, l), edge = smooth((e - 320) / 500);
+    if (edge <= 0) return 0;
+    // (they spread and bend on the way down: nothing on a mountain runs in straight, even rows)
+    const w = l + (l > c.centre ? -1 : 1) * 0.22 * s + 420 * valueNoise2(this.seed + 781, s / 1700, l / 1700) + 90 * valueNoise2(this.seed + 787, s / 420, l / 420);
+    const r = 1 - Math.abs(valueNoise2(this.seed + 783, w / 1500, s / 4200)), r2 = 1 - Math.abs(valueNoise2(this.seed + 785, w / 520, s / 1700));
+    return on * edge * (330 * (r * r - 0.42) + 90 * (r2 * r2 - 0.4) * (0.4 + r));
+  }
+}

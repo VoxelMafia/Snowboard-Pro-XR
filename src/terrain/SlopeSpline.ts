@@ -117,7 +117,8 @@ export class SlopeSpline {
   x(s: number): number { return this.lerp(0, s); }
   y(s: number): number { return this.lerp(1, s); }
   z(s: number): number { return this.lerp(2, s); }
-  heading(s: number): number { return this.lerp(3, s); }
+  /** Heading of the fall line at (s, l). (The plain slope falls one way; a mountain's faces each their own: MountainSpline.) */
+  heading(s: number, _l = 0): number { return this.lerp(3, s); }
   pitch(s: number): number { return this.lerp(4, s); }
 
   /**
@@ -156,4 +157,13 @@ export class SlopeSpline {
     out[1] = this.z(s) + Math.sin(h) * lateral;
     return out;
   }
+
+  // --- One slope or several faces (MountainSpline) --------------------------------------------
+
+  /** l held to the face it is on (the plain slope has no edge). */
+  hold(_s: number, l: number): number { return l; }
+  /** Is this patch wholly past the edge of its face, where another face draws? */
+  beyond(_s0: number, _s1: number, _l0: number, _l1: number): boolean { return false; }
+  /** The addresses of the point (s, l) as every face has it, its own first: pairs in `out`; returns how many. */
+  charts(s: number, l: number, out: Float64Array): number { out[0] = s; out[1] = l; return 1; }
 }
