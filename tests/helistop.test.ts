@@ -65,6 +65,55 @@ describe('the helicopter waiting on the mountain', () => {
   });
 });
 
+describe('landing only where it is flat', () => {
+  const settle = (h: HeliStop, s = 0): void => { for (let i = 0; i < 6; i++) h.update(0.25, at(s), null); };
+
+  it('takes the nearest flat pull-out, once the snow there is known', () => {
+    let known = false;
+    const h = new HeliStop(roads, undefined, (_s, l) => (!known ? NaN : l === LOT_SPACING ? 1 : l === -LOT_SPACING ? 0.2 : 6));
+    settle(h);
+    expect(h.lot!.l).toBe(0); // on its way to the nearest meanwhile
+    known = true;
+    settle(h);
+    expect(h.lot!.l).toBe(LOT_SPACING);
+  });
+
+  it('takes a less steep one further off, and another road when all are steep', () => {
+    const h = new HeliStop(roads, undefined, (s, l) => (s < 1500 ? 5 : s < 2500 ? 3 : l === -2 * LOT_SPACING ? 1.1 : 2.4));
+    settle(h);
+    expect(h.lot!.road).toBe(3);
+    expect(h.lot!.l).toBe(-2 * LOT_SPACING);
+  });
+});
+
+describe('on a mountain with several faces', () => {
+  it('never waits on a ridge: the nearest pull-out out on the face', () => {
+    const h = new HeliStop(roads, (_s, l) => l < 300);
+    h.update(0.1, at(0, 600), null);
+    expect(h.lot!.l).toBeLessThan(300);
+    expect(h.lot!.l).toBeGreaterThan(0);
+    // The rider's line leads on toward the ridge: it stays on the face.
+    h.update(0.1, at(10, 900), null);
+    expect(h.lot!.l).toBeLessThan(300);
+  });
+
+  it('waits nowhere while the face is too narrow, and further down once it is wide', () => {
+    const h = new HeliStop(roads, (s) => s > 3000);
+    expect(h.update(0.1, at(0), null)).toBe(false);
+    expect(h.lot).toBeNull();
+    h.update(0.1, at(2400), null);
+    expect(h.lot!.road).toBe(4);
+  });
+
+  it('goes over the ridge with the rider, onto the other face', () => {
+    const h = new HeliStop(roads);
+    h.update(0.1, at(700, 5000 - 200), null);
+    h.update(0.1, at(710, 40000 - 5200), null);
+    expect(Math.abs(h.lot!.l - 34800)).toBeLessThan(LOT_SPACING);
+    expect(HeliStop.padS(h.lot!) - 710).toBeGreaterThan(AHEAD);
+  });
+});
+
 describe('the board in the headset', () => {
   it('finds the line looked at, in one column or two', () => {
     // 4 lines: head 118, rows of 84, foot 64
