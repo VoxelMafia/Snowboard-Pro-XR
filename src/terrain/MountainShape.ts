@@ -1,4 +1,5 @@
 import { hash2, valueNoise2 } from '../core/Rng';
+import { GullyField } from './Gullies';
 
 /**
  * One mountain out of the endless slope. The slope is flat across: a wall without an end. Here it is
@@ -23,6 +24,9 @@ export const FACE_0_L = -200;
 const GAPS = [100, 80, 80, 100] as const;
 export const FACES = GAPS.length;
 const DEG = Math.PI / 180;
+
+/** This far to either side of a face's middle its ground stays free of gullies: the lines and tracks run there, metres. */
+const LINES = 700;
 
 /** The summit: its crest this far down face 0, its height over the slope, its spread behind, ahead and across. */
 const TOP_S = 184, TOP_H = 220, TOP_BACK = 230, TOP_AHEAD = 600, TOP_SIDE = 330;
@@ -56,6 +60,7 @@ export class MountainShape {
   private profile: Profile | null = null;
 
   constructor(private readonly seed: number) {
+    this.field = new GullyField(seed, (s, l) => this.great(s, l));
     // (a few degrees of its own for every mountain; the sum stays a full turn)
     const j = ((hash2(seed ^ 0x3a17, 1) & 255) / 255 - 0.5) * 8, k = ((hash2(seed ^ 0x3a17, 2) & 255) / 255 - 0.5) * 6;
     const gaps = [GAPS[0] + k, GAPS[1] + j, GAPS[2] - j, GAPS[3] - k];
@@ -206,7 +211,7 @@ export class MountainShape {
     if (Math.abs(d) < k) { const t = 1 - Math.abs(d) / k; h -= (t * t * k) / 4; }
     // The crest. Its own number and side, so both faces read the same noise.
     const n = q === 1 ? i : (i + FACES - 1) % FACES, side = q === 1 ? e : -e, sd = this.seed + 700 + n * 17;
-    const wander = Math.min(110, a * 0.08) * valueNoise2(sd, a / 700, 0.5) + Math.min(18, a * 0.02) * valueNoise2(sd + 1, a / 140, 0.5);
+    const wander = Math.min(230, a * 0.1) * valueNoise2(sd, a / 900, 0.5) + Math.min(34, a * 0.03) * valueNoise2(sd + 1, a / 140, 0.5);
     const x = side + wander, t = (Math.sqrt(x * x + 36) - 6) / wide;
     if (t < 1) {
       const up = Math.min(520, a * 0.13) * (0.9 + 0.32 * valueNoise2(sd + 2, a / 620, 0.5) + 0.12 * valueNoise2(sd + 3, a / 170, 0.5));
@@ -218,14 +223,42 @@ export class MountainShape {
     return h;
   }
 
-  /** The mountain as made from the world position alone, over the plain slope: what stands on a ridge. */
-  bareOffset(s: number, l: number): number {
-    return this.summit(s, l) + this.ridge(s, l);
+  /** The gullies and side ridges of the mountain, cut into its great forms. */
+  private readonly field: GullyField;
+  private readonly cut = new Float64Array(2);
+
+  /** out[0] = metres the gullies and side ridges add at (s, l), out[1] = gully bed (-1) to ridge (1). Nothing on a ridge line itself, so both faces agree there. */
+  gully(s: number, l: number, out: Float64Array): Float64Array {
+    const e = this.inside(s, l), on = e <= 0 || s < 200 ? 0 : smooth(e / (70 + 0.05 * Math.min(3000, this.along(s, l)))) * smooth((s - 200) / 300);
+    if (on <= 0) { out[0] = out[1] = 0; return out; }
+    this.field.at(s, l, out);
+    out[0] = out[0]! * on; out[1] = out[1]! * on;
+    return out;
   }
 
-  /** The mountain's great forms alone, metres: summit, ridges and ribs, without the gullies of the slope between them. */
+  /**
+   * The same in the ground that is ridden, metres: on the three new faces, beside the lines that run down
+   * their middle and above them. Face 0 keeps its ground: there the gullies are only seen from afar.
+   */
+  carve(s: number, l: number): number {
+    const i = this.faceOf(l);
+    if (i === 0) return 0;
+    const u = Math.abs(l - this.faces[i]!.centre), on = Math.max(smooth((u - LINES) / 380), smooth((s - 420) / 260) * (1 - smooth((s - 880) / 270)));
+    return on <= 0 ? 0 : on * this.gully(s, l, this.cut)[0]!;
+  }
+
+  /** The mountain as made from the world position alone, over the plain slope: what stands on a ridge. */
+  bareOffset(s: number, l: number): number {
+    return this.summit(s, l) + this.ridge(s, l) + this.carve(s, l);
+  }
+
+  private great(s: number, l: number): number {
+    return this.profile!.y(s) + this.summit(s, l) + this.ridge(s, l) + this.ribs(s, l);
+  }
+
+  /** The mountain as it is seen from afar, metres: summit, ridges, ribs and gullies, without the small shapes of the slope between them. */
   forms(s: number, l: number): number {
-    return this.profile!.y(s) + this.bareOffset(s, l) + this.ribs(s, l);
+    return this.great(s, l) + this.gully(s, l, this.cut)[0]!;
   }
 
   /** Bare rock, 0..1, for a slope this steep (ny: the normal's height): the ridges and the steep sides of the great ribs. */

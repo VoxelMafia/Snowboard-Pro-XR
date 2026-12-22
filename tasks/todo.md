@@ -68,3 +68,7 @@ a stand-in pad, a phone, the headset emulator, and two browsers in one room by t
 - [ ] Freezes near a ridge and the browser crash, measured next to the plain slope
 - [ ] Full test run, switch off and on; Quest profile
 - [x] Draft pull request
+- [x] Browser crash: the test command's own time limit closed the browser (an empty page "crashes" the same way)
+- [x] Today's side equal to the last bit
+- [x] Side ridges and gullies (Gullies.ts): ground on faces 1 to 3 beside the lines, on face 0 only seen from afar
+- [ ] Side ridges checked while riding, and what they cost on the headset

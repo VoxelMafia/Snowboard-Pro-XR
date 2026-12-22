@@ -125,10 +125,12 @@ export class TileBaker {
    * The whole mountain is lit mostly by its great forms. The slope's own gullies stay in its shape
    * (it must meet the finer rings), but from the air they would read as one even row of stripes.
    */
+  private readonly cut = new Float64Array(2);
+
   private lightForms(shape: MountainShape, slot: TileViews, k: number): void {
     const s = slot.uv[k * 2 + 1]! * 4, l = slot.uv[k * 2]! * 4, e = shape.inside(s, l), on = Math.min(1, (e - 200) / 400) * 0.72;
     if (on <= 0 || s < 64) return;
-    const D = 64, sp = this.gen.spline, v = this.v, n = slot.normal;
+    const D = 40, sp = this.gen.spline, v = this.v, n = slot.normal;
     sp.toWorldXZ(s + D, l, this.w); let ax = this.w[0]!, az = this.w[1]!;
     sp.toWorldXZ(s - D, l, this.w); ax -= this.w[0]!; az -= this.w[1]!;
     sp.toWorldXZ(s, l + D, this.w); let bx = this.w[0]!, bz = this.w[1]!;
@@ -138,6 +140,8 @@ export class TileBaker {
     v.set(by * az - bz * ay, bz * ax - bx * az, bx * ay - by * ax).normalize();
     if (v.y < 0) v.negate();
     v.set(n[k * 3]! * (1 - on) + v.x * on, n[k * 3 + 1]! * (1 - on) + v.y * on, n[k * 3 + 2]! * (1 - on) + v.z * on).normalize().toArray(n, k * 3);
+    // (snow lies in the beds of the gullies, the ridges between them are blown bare)
+    slot.relief[k * 2] = slot.relief[k * 2]! * (1 - on) - shape.gully(s, l, this.cut)[1]! * on;
   }
 
   /** Bake tile (index, li) into `data` (layout.size floats), yielding every few rows. */
