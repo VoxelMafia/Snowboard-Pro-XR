@@ -594,6 +594,7 @@ features.setExtraRails(tunnelRails);
 bestTrack.under = (s, l, y) => !features.tunnels.onSystem(s, l, 2) ? false
   : terrain.ask(s, l) ? y + spline.y(s) < terrain.heightLocal(s, l) - 1 : null;
 const tunnelProps = new TunnelProps(features.tunnels, tunnelRails, terrain, spline, quality.name === 'desktop');
+if (world.shape && mountains[0]) { const thread = mountains[0]; tunnelProps.laidOut = (s0, s1, l0, l1) => thread.laidOut(s0, s1, l0, l1); }
 scene.add(tunnelProps.group);
 if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: gondola, __vehicles: vehicles });
 // Northern lights after dark (?aurora=0 off).
@@ -985,7 +986,8 @@ const loop = new GameLoop({
       heli?.push(physics.state.position, physics.state.velocity);
     }
     tunnelWalls();
-    features.tunnels.warmAhead(riderS, riderL);
+    // (on the mountain with every face its own thread lays them out, all of them)
+    if (!world.shape || !mountains[0] || mountains[0].failed) features.tunnels.warmAhead(riderS, riderL);
     touchFriends(dt);
     if (!physics.state.holding) desktop.setDropIn(false);
     telemetry.step();
@@ -2071,6 +2073,8 @@ function watchRocks(dt: number): void {
   const s = physics.state;
   if (!s.grounded || s.holding || s.crashed || physics.speed < 5 || flow.state !== 'run') return;
   const x = s.position.x + s.velocity.x * 0.5, z = s.position.z + s.velocity.z * 0.5;
+  // (over a ridge the next face may not be planted yet: felt a moment later then, never waited for)
+  if (world.shape && !(terrain.ask(riderS, riderL) && features.planted(riderS, riderL))) return;
   if (features.obstacleAt(x + origin.x, z + origin.z, 2.5, s.position.y + s.velocity.y * 0.5 + origin.y) === 'rock') avyBuzz(0.3, 0.15);
 }
 
