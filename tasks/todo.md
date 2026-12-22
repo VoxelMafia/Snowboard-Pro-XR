@@ -40,5 +40,5 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Snow grain and pixel-fine sparkles
 - [x] Spray lit by the scene's own lights
 - [x] Black cloth that shows its folds
-- [x] Round 2: first visit without the black screen; mountain after about 6 s instead of 8 (goal of 5 s not reached yet)
+- [x] Round 2: first visit without the black screen; mountain about 2 s sooner (goal of 5 s not reached yet)
 - [ ] Round 3: first-person arms, then the far massif's snow

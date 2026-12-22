@@ -1582,9 +1582,9 @@ markStage('building the mountain and its shaders');
 /**
  * The park and backcountry sections round the start, one a tick, nearest first, while this thread only
  * waits on the mountain. Else the first frame lays them all out at once for the rails, tunnels and
- * kickers it draws: half a second and more frozen as the game appears.
+ * kickers it draws: half a second and more frozen as the game appears. True once all are there.
  */
-const layOutStart = (): void => {
+const layOutStart = (): boolean => {
   // (the kickers' reach: what KickerRenderer lays out, two sections an update, once the game runs)
   const L = features.sectionLength, side = quality.name === 'desktop' ? 800 : 400;
   const k0 = Math.max(1, Math.floor((riderS - 80) / L));
@@ -1596,19 +1596,21 @@ const layOutStart = (): void => {
       const b = i === 0 ? bc - db : bc + db;
       if (b < b0 || b > b1 || (i === 1 && db === 0) || features.sectionReady(k, b)) continue;
       features.section(k, b);
-      return;
+      return false;
     }
   }
+  return true;
 };
 const prebuild = setInterval(() => { terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); layOutStart(); }, 0);
 const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : [])];
 void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer, scene, camera, null, snowFirst), trailMap.warm(renderer)]), new Promise((r) => setTimeout(r, 6000))])
   .catch(() => undefined)
   // (and the near snow round the rider: else the first frames show the coarse ring, the kickers soft
-  // mounds without their walls and lines, and the rider sunk into it, until the near tiles land)
+  // mounds without their walls and lines, and the rider sunk into it, until the near tiles land; and
+  // every section laid out: else the first second of the ride stutters with it)
   .then(() => new Promise<void>((done) => {
     const until = performance.now() + 8000;
-    const wait = (): void => { const c = terrainView.covered; if (c.y > c.x || performance.now() > until) done(); else setTimeout(wait, 50); };
+    const wait = (): void => { const c = terrainView.covered; if ((c.y > c.x && layOutStart()) || performance.now() > until) done(); else setTimeout(wait, 20); };
     wait();
   }))
   .then(() => {

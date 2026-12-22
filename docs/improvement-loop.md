@@ -33,7 +33,7 @@ Every fifth round only makes things faster or smaller.
 | --- | --- |
 | Desktop, 1080p | 60 frames a second, no frame over 25 ms after the first ten seconds |
 | Headset | 90 draw calls and 200,000 triangles per eye, nothing allocated per frame |
-| Page open to riding | under 5 s on a normal PC, first visit included (round 2: about 6 s) |
+| Page open to riding | under 5 s on a normal PC, first visit included (round 2: 6 to 7.5 s) |
 | Snow in the air | never hides the way ahead, none while standing |
 
 ## The list (worst first)
@@ -89,4 +89,5 @@ Seen: a first-time visitor looked at a black page for eight seconds, and the men
 - **Snow shader.** Its three programs took 5 of the 8 seconds to compile. Most of that was noise worked out from scratch about forty times; its random numbers now come from a small table, one read each. Same look, half the time.
 - **Standstill behind the menu.** A test canvas made at the start was thrown away by the garbage collector in the middle of the compiling, and the page had to wait for the graphics process. Given back at once now. And the shaders go out three per frame, snow first, instead of eighty at once.
 - **Start picture.** `public/start.webp`, one of the first turns, is there before any code and the live game fades in over it.
-- **Measured** (ten pairs of runs, RX 5700 XT, 1080p, every cache missed): the mountain shows after 5.8 s at the median, before 7.9 s or more.
+- **First second of the ride.** Shown sooner, it stuttered: the kickers' sections were still being laid out. The first frame waits for them now.
+- **Measured** in turns with the old build (RX 5700 XT, 1080p, every cache missed, a busy PC): the mountain shows after 7.5 s at the median instead of 9.3, and the standstill of 1 to 1.7 s behind the menu is down to under half a second. On a quiet PC the old build took about 8 s. The goal of 5 s is still open.
