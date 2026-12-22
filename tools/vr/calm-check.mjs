@@ -62,12 +62,7 @@ for (const ride of only ? [only] : ['calm', 'full']) {
     const t = r.reduce((m, f) => m + f[0], 0);
     const s = (a) => { const q = [...a].sort((x, y) => x - y); return `rms ${Math.sqrt(a.reduce((m, x) => m + x * x, 0) / a.length).toFixed(2)} p99 ${q[Math.floor(q.length * 0.99)].toFixed(2)}`; };
     const v = r.map((f) => f[5]), g = window.__game;
-    // How far the headlamp and three's own XR camera are from the player's eyes (that one is in room space: never use it for the world).
-    const eye = g.camera.position.clone(), at = eye.clone(), far = (o) => +o.getWorldPosition(at).distanceTo(eye).toFixed(2);
-    g.camera.getWorldPosition(eye);
-    const lamps = []; g.scene.traverse((o) => { if (o.isSpotLight) lamps.push(far(o)); });
-    const eyes = { lamps, xrCamera: far(g.xr.manager.renderer.xr.getCamera()) };
-    return { seconds: t.toFixed(1), frames: r.length, speed: `${Math.min(...v).toFixed(1)}..${Math.max(...v).toFixed(1)}`, crashes: r.filter((f, i) => f[6] && !r[i - 1]?.[6]).length, accel: s(acc), upDown: s(up), turning: s(yaw), measured: acc.length, eyes, diag: g.xr.diagInfo?.() };
+    return { seconds: t.toFixed(1), frames: r.length, speed: `${Math.min(...v).toFixed(1)}..${Math.max(...v).toFixed(1)}`, crashes: r.filter((f, i) => f[6] && !r[i - 1]?.[6]).length, accel: s(acc), upDown: s(up), turning: s(yaw), measured: acc.length, diag: g.xr.diagInfo?.() };
   });
   // A hand to the headset.
   const stop = await page.evaluate(async () => {
