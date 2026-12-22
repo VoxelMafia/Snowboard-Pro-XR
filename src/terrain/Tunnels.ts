@@ -667,6 +667,11 @@ export class Tunnels {
     return false;
   }
 
+  /** Is (s, l) on a tube's stretch of slope, however thick the roof there? (overTube only answers where it is thin.) */
+  onSystem(s: number, l: number, pad = 0): boolean {
+    return this.systemAt(s, l, pad) !== null;
+  }
+
   /** The spur's lift of the bare slope at (s, l), m. */
   humpOf(t: Tunnel, s: number, l: number): number {
     const u = s - t.sa, len = t.sb - t.sa, ad = Math.abs(l - t.l), half = this.humpHalf(t);

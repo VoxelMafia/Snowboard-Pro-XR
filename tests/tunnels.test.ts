@@ -80,6 +80,13 @@ describe('tunnels', () => {
     expect(f(lip) - f(lip + 14)).toBeGreaterThan(3);
   }, 60000);
 
+  it('knows the whole length of a spur as tunnel, also where its roof is thick', () => {
+    const t = firstTunnel(), tn = features.tunnels;
+    for (let s = t.sa + 1; s < t.sb; s += 4) expect(tn.onSystem(s, tn.at(t, t.routes[0]!, s).c, 2)).toBe(true);
+    // (overTube, about thin roofs only, does not: a track on the spur's top was let through by it)
+    expect(tn.overTube((t.sa + t.sb) / 2, tn.at(t, t.routes[0]!, (t.sa + t.sb) / 2).c, 2)).toBe(false);
+  });
+
   it('rides the tube floor inside and the spur top over it; walls push, never trap', () => {
     const t = firstTunnel(false), s = (t.sa + t.sb) / 2, c = features.tunnels.at(t, t.routes[0]!, s).c;
     const top = ground.heightLocal(s, c), floor = features.tunnels.floorAt(t, s, height, c);
