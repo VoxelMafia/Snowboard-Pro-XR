@@ -55,6 +55,8 @@ export class MountainSpline extends SlopeSpline {
     return out;
   }
 
+  override open(s: number, l: number, margin: number): boolean { return !this.shape.onRidge(s, l, margin); }
+
   override hold(s: number, l: number): number { return this.shape.hold(s, l); }
 
   override beyond(s0: number, s1: number, l0: number, l1: number): boolean {
@@ -78,4 +80,18 @@ export class MountainSpline extends SlopeSpline {
     return n;
   }
   private readonly c = new Float64Array(2);
+
+  override near(s: number, l: number, reach: number, out: Float64Array): number {
+    out[0] = s; out[1] = l;
+    if (this.shape.inside(s, l) > reach) return 1; // (the usual case: out on a face)
+    const all = this.charts(s, l, out);
+    let n = 1;
+    for (let i = 1; i < all; i++) {
+      const cs = out[i * 2]!, cl = out[i * 2 + 1]!;
+      if (this.shape.inside(cs, cl) < -reach) continue;
+      out[n * 2] = cs; out[n * 2 + 1] = cl;
+      n++;
+    }
+    return n;
+  }
 }

@@ -8,7 +8,7 @@ import { CarRun } from './CarRun';
 import { CarView } from './CarView';
 import type { HeliPads } from './HeliPads';
 import { heliPeaks, Progress, type SaveResult } from './Progress';
-import type { PassRoads } from './Roads';
+import { LOT_HALF, type PassRoads } from './Roads';
 import { GuardRailView } from '../render/GuardRailView';
 import { GuardRails } from './GuardRails';
 import { makeRoads } from './RoadWorld';
@@ -53,7 +53,7 @@ export class CarSave {
     this.guard = new GuardRails(seed, this.roads, spline);
     features.setExtraRails(this.guard);
     this.progress = new Progress(store, peaks);
-    this.run = new CarRun(this.roads);
+    this.run = new CarRun(this.roads, (s, l) => spline.open(s, l, LOT_HALF + 40));
     this.card = new SaveCard(this.progress);
     if (typeof addEventListener !== 'undefined') {
       addEventListener('keydown', (e) => {

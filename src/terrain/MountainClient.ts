@@ -1,3 +1,4 @@
+import type { SlopeSpline } from './SlopeSpline';
 import type { ChunkGenerator, ChunkSource } from './ChunkGenerator';
 import type { Feature, FeaturePlacer } from './FeaturePlacer';
 import type { TileGrid } from './TileBaker';
@@ -87,7 +88,8 @@ export class MountainClient implements TileSource, ChunkSource {
    * Lay this placer's sections out over there, before the rider needs them: `ahead` metres down
    * the slope and `side` metres to either side (as far as the kicker view looks).
    */
-  design(placer: FeaturePlacer, ahead: number, side: number): void {
+  design(placer: FeaturePlacer, spline: SlopeSpline, ahead: number, side: number): void {
+    this.spline = spline;
     this.placer = placer;
     this.ahead = ahead;
     this.side = side;
@@ -97,8 +99,16 @@ export class MountainClient implements TileSource, ChunkSource {
   follow(s: number, l: number): void {
     this.out.s = s;
     this.out.l = l;
-    if (this.placer && !this.failed) this.aheadOf(this.placer, s, l);
+    const fp = this.placer;
+    if (!fp || this.failed) return;
+    this.aheadOf(fp, s, l);
+    // Near a ridge the next face is in view and soon ridden: its sections too.
+    const n = this.spline!.near(s, l, this.side, this.nearby);
+    for (let q = 1; q < n; q++) this.aheadOf(fp, this.nearby[q * 2]!, this.nearby[q * 2 + 1]!);
   }
+
+  private readonly nearby = new Float64Array(8);
+  private spline: SlopeSpline | null = null;
 
   /** Asks for the next sections the rider will reach that are not laid out yet, nearest first. */
   private aheadOf(fp: FeaturePlacer, s: number, l: number): void {

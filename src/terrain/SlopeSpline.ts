@@ -162,8 +162,12 @@ export class SlopeSpline {
 
   /** l held to the face it is on (the plain slope has no edge). */
   hold(_s: number, l: number): number { return l; }
+  /** Is (s, l) out on its face, clear of the ridges by `margin`? */
+  open(_s: number, _l: number, _margin: number): boolean { return true; }
   /** Is this patch wholly past the edge of its face, where another face draws? */
   beyond(_s0: number, _s1: number, _l0: number, _l1: number): boolean { return false; }
   /** The addresses of the point (s, l) as every face has it, its own first: pairs in `out`; returns how many. */
   charts(s: number, l: number, out: Float64Array): number { out[0] = s; out[1] = l; return 1; }
+  /** The same, but only of the faces that begin within `reach` metres of the point. */
+  near(s: number, l: number, _reach: number, out: Float64Array): number { out[0] = s; out[1] = l; return 1; }
 }

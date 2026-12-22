@@ -62,6 +62,9 @@ export interface ChunkSource {
   recycle(heights: Float32Array): void;
 }
 
+/** From this far off a ridge the ground of the face behind it is made ready, metres. */
+const NEXT_FACE = 220;
+
 export class ChunkGenerator implements Ground {
   readonly chunkLength: number;
   readonly width: number;
@@ -175,7 +178,17 @@ export class ChunkGenerator implements Ground {
       this.askChunk(row + i, li);
       for (let c = 1; c <= 2; c++) { this.askChunk(row + i, li - c); this.askChunk(row + i, li + c); }
     }
+    // Near a ridge the next face's ground too, where it is ridden onto: it has addresses of its own.
+    const n = this.spline.near(s, l, NEXT_FACE, this.nearby);
+    for (let q = 1; q < n; q++) {
+      const r0 = Math.floor(this.nearby[q * 2]! / this.chunkLength), c0 = this.lateralIndex(this.nearby[q * 2 + 1]!);
+      for (let i = -5; i <= 6; i++) for (let c = c0 - 1; c <= c0 + 1; c++) {
+        const r = r0 + i, left = c * this.width - this.width / 2;
+        if (r >= 0 && !this.spline.beyond(r * this.chunkLength, (r + 1) * this.chunkLength, left, left + this.width)) this.askChunk(r, c);
+      }
+    }
   }
+  private readonly nearby = new Float64Array(8);
 
   /** A chunk from the source. False when it was made here in the meantime. */
   deliver(index: number, li: number, heights: Float32Array): boolean {
