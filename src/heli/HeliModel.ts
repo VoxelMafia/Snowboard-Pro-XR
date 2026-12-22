@@ -320,12 +320,12 @@ function layPilot(bag: Bag): void {
   }
 }
 
-/** The basket on the right side with the crew's spare boards in it. */
+/** The basket on the left side with the crew's spare boards in it. */
 function layBasket(bag: Bag): void {
-  const x = -1.22, y0 = 0.62, y1 = 0.92, z0 = -1.35, z1 = 0.75;
+  const x = 1.22, y0 = 0.62, y1 = 0.92, z0 = -1.35, z1 = 0.75;
   for (const y of [y0, y1]) for (const dx of [-0.17, 0.17]) bag.rod([[x + dx, y, z0], [x + dx, y, z1]], 0.013, STEEL, 1, 5);
   for (let k = 0; k <= 7; k++) { const z = z0 + ((z1 - z0) * k) / 7; bag.rod([[x - 0.17, y1, z], [x - 0.17, y0, z], [x + 0.17, y0, z], [x + 0.17, y1, z]], 0.008, STEEL, 9, 4); }
-  for (const z of [-0.82, 0.4]) bag.rod([[x + 0.17, y0, z], [-0.9, 0.7, z]], 0.018, INK, 1, 5);
+  for (const z of [-0.82, 0.4]) bag.rod([[x - 0.17, y0, z], [0.85, 0.7, z]], 0.018, INK, 1, 5);
   [0xff4b1f, 0x1fb6ff, 0xffd21f].forEach((c, k) => {
     const board = new THREE.Shape(), l = 0.77, w = 0.13;
     board.absarc(-l + w, 0, w, Math.PI / 2, -Math.PI / 2, false); board.absarc(l - w, 0, w, -Math.PI / 2, Math.PI / 2, false);
@@ -530,7 +530,7 @@ function kit(fine: boolean): Kit {
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, map: livery(), roughness: 0.32, metalness: 0 });
   const dull = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide });
   const pane = new THREE.MeshStandardMaterial({ color: 0x0d1418, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
-  mirror(paint, 0.05, 0.6, true);
+  mirror(paint, 0.09, 0.7, true);
   mirror(pane, 0.1, 0.95);
   const cone = (r: number, inner: number, rise: number): THREE.BufferGeometry => {
     const g = new THREE.RingGeometry(inner, r, fine ? 72 : 40, 1).rotateX(-Math.PI / 2), p = g.getAttribute('position'), uv = g.getAttribute('uv');

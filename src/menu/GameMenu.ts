@@ -29,8 +29,10 @@ type Device = 'mouse' | 'keys' | 'pad' | 'touch';
 type MakeButton = (text: string, onclick: () => void, className?: string) => HTMLButtonElement;
 /** On such a screen the page of an entry takes the place of the entries instead of standing beside them (the same limits as in menu.css). */
 const COMPACT = '(max-height: 560px), (max-width: 760px), (max-aspect-ratio: 1/1)';
-/** How far right of the middle the rider stands beside the entries, and between them and an open page (part of the width). */
-const RIDER_BESIDE = 0.13, RIDER_BETWEEN = -0.13;
+/** How far right of the middle the picture's subject stands beside the entries (part of the width). */
+const BESIDE = 0.12;
+/** The mouse rests on an entry this long before the picture turns to it (ms): crossing the others on the way does nothing. */
+const REST = 110;
 const MEDALS = ['', 'bronze', 'silver', 'gold'] as const;
 
 /** Why the hour can't be changed now: the host picks it, or a ride is going on. */
@@ -38,9 +40,10 @@ export type TimeLock = '' | 'host' | 'riding';
 
 /**
  * The game's menu: one full screen over the live mountain, before the ride and whenever it is called
- * back with Esc (pad: B at the start). The entries stand left, the page of the one chosen right, the
- * quick choices in the corner; the ride goes on behind. Nothing ever scrolls: the type is sized from
- * the screen, and on a small one a page takes the place of the entries (menu.css). While riding there
+ * back with Esc (pad: B at the start). The entries stand left, the quick choices in the corner; the
+ * one the mouse, the keys or the pad stand on is `page`, and the scene behind turns to it. Chosen, its
+ * page opens on the right. Nothing ever scrolls: the type is sized from the screen, and on a small one
+ * a page takes the place of the entries (menu.css). While riding there
  * is nothing on the screen. Works with mouse, touch, keyboard and pad; on the headset it is the page
  * the VR view is entered from.
  */
@@ -54,7 +57,7 @@ export class GameMenu {
   /** Settings > Reset ghosts, pressed twice: forget every kept run and old track. */
   onResetGhosts: (() => void) | null = null;
   page: Page = 'ride';
-  /** The focus is in the page, not at the entries. */
+  /** The page is open. */
   private inside = false;
   /** A ride is waiting behind the menu. */
   private riding = false;
@@ -111,6 +114,12 @@ export class GameMenu {
     const first = /OculusBrowser|Quest|Pico/i.test(navigator.userAgent) ? [vr, e.ride] : [e.ride, vr];
     this.nav.append(...first, this.again, e.tracks, e.friends, e.scores, e.settings);
     this.nav.setAttribute('aria-label', 'Menu');
+    let rest = 0;
+    this.nav.addEventListener('pointerover', (ev) => {
+      clearTimeout(rest);
+      const over = ev.pointerType === 'mouse' && !this.inside ? this.order().find((p) => this.entries[p].contains(ev.target as Node)) : undefined;
+      if (over && over !== this.page) rest = setTimeout(() => { if (this.open && !this.inside) { this.page = over; this.draw(); } }, REST) as unknown as number;
+    });
 
     // --- Friends
     this.name.value = room.name = cleanName(store.get(NAME) ?? '');
@@ -168,10 +177,11 @@ export class GameMenu {
     this.draw();
   }
 
-  /** Where the rider should stand on the screen while the menu is up: part of the width right of the middle. */
-  get rider(): number {
-    return !this.open || this.compact.matches ? 0 : this.page === 'ride' ? RIDER_BESIDE : RIDER_BETWEEN;
-  }
+  /** Where the picture's subject should stand on the screen while the menu is up: part of the width right of the middle. */
+  get rider(): number { return !this.open || this.compact.matches ? 0 : BESIDE; }
+
+  /** Nothing is being read or typed. */
+  get idle(): boolean { return !this.inside; }
 
   /** The campaign's tracks: with a source the menu has a Tracks entry. */
   setTracks(source: TrackSource | null): void {
@@ -180,11 +190,11 @@ export class GameMenu {
   }
 
   /** riding: a ride is waiting behind the menu, to go on with or to start over. */
-  show(page: Page = 'ride', riding = this.riding): void {
+  show(page: Page = 'ride', riding = this.riding, inside = page !== 'ride'): void {
     if (!this.open) for (const k of Object.keys(this.was) as (keyof typeof this.was)[]) this.was[k] = true;
     this.open = true;
     this.riding = riding;
-    this.enter(page);
+    this.enter(page, inside);
   }
 
   hide(): void {
@@ -244,26 +254,26 @@ export class GameMenu {
     return this.tracks ? ['ride', 'tracks', 'friends', 'scores', 'settings'] : ['ride', 'friends', 'scores', 'settings'];
   }
 
-  /** Into a page. */
-  private enter(page: Page): void {
+  /** To a page: into it, or only to its entry. */
+  private enter(page: Page, inside = page !== 'ride'): void {
     this.page = page;
-    this.inside = page !== 'ride';
+    this.inside = inside && page !== 'ride';
     this.draw();
     this.focusPage();
   }
 
   /** One step back: from the page to its entry, from there to Ride, from there on with the ride that waits. */
   private leave(): void {
-    if (this.inside && !this.compact.matches) this.inside = false;
-    else if (this.page !== 'ride') { this.page = 'ride'; this.inside = false; } else if (this.riding) { this.start(); return; }
+    if (this.inside) this.inside = false;
+    else if (this.page !== 'ride') this.page = 'ride'; else if (this.riding) { this.start(); return; }
     this.draw();
     this.entries[this.page].focus({ preventScroll: true });
   }
 
-  /** LB / RB: the page before or after. */
+  /** LB / RB: the entry before or after, its page open if one is. */
   private turn(by: number): void {
     const all = this.order();
-    this.enter(all[(all.indexOf(this.page) + by + all.length) % all.length]!);
+    this.enter(all[(all.indexOf(this.page) + by + all.length) % all.length]!, this.inside);
   }
 
   /** The focus to the first control of the page (the track picked; never a text field, that brings up a phone's keyboard), else to its entry. */
@@ -295,12 +305,10 @@ export class GameMenu {
       to = ring[(ring.indexOf(at) + dy + ring.length) % ring.length];
     }
     if (!to) return;
-    if (this.panel.contains(to)) this.inside = true;
-    else {
-      const page = this.order().find((k) => this.entries[k] === to);
-      if (inPage && this.nav.contains(to)) to = this.entries[this.page]; // back to the entry of this page, not to the nearest
-      else if (page && !this.compact.matches) this.page = page; // walking down the entries turns the pages
-      if (!this.compact.matches) this.inside = false;
+    if (this.nav.contains(to)) {
+      if (inPage) to = this.entries[this.page]; // back to the entry of this page, not to the nearest
+      else this.page = this.order().find((k) => this.entries[k] === to) ?? this.page; // walking down the entries turns the picture
+      this.inside = false;
     }
     this.draw();
     to.focus({ preventScroll: true });
@@ -322,7 +330,7 @@ export class GameMenu {
     this.device = device;
     this.root.dataset.device = device;
     const k = (key: string, what: string): Node => el('span', {}, el('kbd', { textContent: key }), what);
-    if (device === 'pad') this.prompts.replaceChildren(k('A', 'Select'), k('B', 'Back'), k('LB', ''), k('RB', 'Pages'));
+    if (device === 'pad') this.prompts.replaceChildren(k('A', 'Select'), k('B', 'Back'), k('LB', ''), k('RB', 'Next'));
     else this.prompts.replaceChildren(k('↑↓', 'Choose'), k('←→', 'Change'), k('Enter', 'Select'), k('Esc', 'Back'));
   }
 
@@ -393,7 +401,7 @@ export class GameMenu {
     const rider = this.tracks?.rider;
     this.rank.textContent = rider ? `Level ${rider.level}, ${points(rider.points)} points` : '';
 
-    this.panel.hidden = this.page === 'ride';
+    this.panel.hidden = !this.inside;
     for (const p of Object.keys(this.pages) as (keyof typeof this.pages)[]) this.pages[p].hidden = p !== this.page;
     this.full.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen';
 

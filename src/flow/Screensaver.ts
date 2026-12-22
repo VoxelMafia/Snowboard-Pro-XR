@@ -1,34 +1,32 @@
 /**
- * The dream line: at the start the game rides the mountain by itself behind the menu, filmed like a
- * snowboard film. Left alone for a while the menu fades and only the film is left; any touch brings
- * the menu back, and the ride goes on behind it. Pure state and timing here (it runs headless in
- * tests); main.ts swaps the rider's input for the scripted rider and back.
+ * The dream line: left alone at the menu, the game rides the mountain by itself, filmed like a
+ * snowboard film, until anything is touched; then the menu is back. Pure state and timing here (it
+ * runs headless in tests); main.ts swaps the rider's input for the scripted rider and back.
  */
 export type SaverChange = 'start' | 'stop' | null;
 
 export class Screensaver {
   /** The game is riding by itself. */
   on = false;
-  /** Nothing but the film: the menu has faded away. */
-  film = false;
   /** Seconds since the dream line began. */
   time = 0;
   /** Seconds since anything was last touched. */
   idle = 0;
   /** The pad button that brought the menu back is still down: the menu must not take it as a press. */
   padQuiet = false;
+  private woken = false;
 
-  /** delay: seconds left alone before the menu fades; 0 = no dream line at all. */
+  /** delay: seconds left alone before the dream line begins; 0 = never. */
   constructor(readonly delay = 25) {}
 
-  /** Left alone long enough for the film. */
+  /** Left alone long enough for the dream line. */
   get due(): boolean { return this.delay > 0 && this.idle >= this.delay; }
 
-  /** Anything touched: a key, the mouse, the pad, the glass. True when that ended the film (the touch does nothing else). */
+  /** Anything touched: a key, the mouse, the pad, the glass. True when that ended the dream line (the touch does nothing else). */
   input(): boolean {
     this.idle = 0;
-    if (!this.film) return false;
-    this.film = false;
+    if (!this.on) return false;
+    this.woken = true;
     return true;
   }
 
@@ -38,27 +36,21 @@ export class Screensaver {
     if (this.input()) this.padQuiet = true;
   }
 
-  /** Over now (Play). True when the game was riding by itself. */
-  end(): boolean {
-    const was = this.on;
-    this.on = this.film = false;
-    this.idle = 0;
-    return was;
-  }
-
-  /** Once per frame. ready: the dream line may begin, or go on, now. clear: nothing on the menu is being read, so it may fade. */
-  update(dt: number, ready: boolean, clear = true): SaverChange {
+  /** Once per frame. ready: the dream line may begin, or go on, now. */
+  update(dt: number, ready: boolean): SaverChange {
     this.idle += dt;
-    if (!this.on) {
-      if (!ready || this.delay <= 0) return null;
-      this.on = true;
-      this.time = 0;
-      return 'start';
+    if (this.on) {
+      this.time += dt;
+      if (!this.woken && ready) return null;
+      this.on = this.woken = false;
+      this.idle = 0;
+      return 'stop';
     }
-    if (!ready) { this.end(); return 'stop'; }
-    this.time += dt;
-    if (this.due && clear) this.film = true;
-    return null;
+    this.woken = false;
+    if (!ready || !this.due) return null;
+    this.on = true;
+    this.time = 0;
+    return 'start';
   }
 }
 
@@ -138,7 +130,7 @@ export class DreamCamera {
 
 /**
  * Tell the screensaver about every key, click, mouse move, wheel and touch on the page. The one that
- * ends the film only brings the menu back: neither the press nor the click after it does anything else.
+ * ends the dream line only brings the menu back: neither the press nor the click after it does anything else.
  */
 export function watchInput(saver: Screensaver, target: Pick<Window, 'addEventListener'> = window): void {
   let woke = false;
@@ -165,21 +157,22 @@ export function watchInput(saver: Screensaver, target: Pick<Window, 'addEventLis
   target.addEventListener('click', click, { capture: true });
 }
 
-/** The page side of the film: the menu fades away, a small line says how to get it back. */
+/** The page side of the dream line: the menu fades away, a small line says how to get it back, and a breath of white covers the change of place. */
 export class SaverPage {
-  private shown = false;
+  private readonly white = document.createElement('div');
 
   constructor(text = 'Dream line · press anything for the menu') {
     const hint = document.createElement('div');
     hint.className = 'dreamline-hint';
     hint.textContent = text;
-    document.body.appendChild(hint);
+    this.white.className = 'dreamline-white';
+    document.body.append(this.white, hint);
   }
 
-  /** Cheap to call every frame. */
   film(on: boolean): void {
-    if (on === this.shown) return;
-    this.shown = on;
     document.body.classList.toggle('dreamline', on);
+    this.white.classList.remove('now');
+    void this.white.offsetWidth; // (so that it starts over)
+    this.white.classList.add('now');
   }
 }

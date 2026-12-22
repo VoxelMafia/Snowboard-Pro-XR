@@ -43,6 +43,7 @@ import { Doing, still } from './net/Motion';
 import { PeerNetwork } from './net/PeerNetwork';
 import { Room } from './net/Room';
 import { cleanCode } from './net/RoomCode';
+import { HeliScene } from './heli/HeliScene';
 import { Framing } from './menu/Framing';
 import { GameMenu } from './menu/GameMenu';
 import { DreamCamera, SaverPage, Screensaver, watchInput } from './flow/Screensaver';
@@ -174,7 +175,7 @@ const touch = !tooling && wantsTouch(params) ? new TouchControls() : null;
 const virtualDriver = virtualDriverMode ? new VirtualTestDriver(physics, spline, features, bus, terrain) : null;
 const flatSource: InputSource = virtualDriver ?? (autopilotMode ? new Autopilot(physics, spline, features) : desktop);
 let source: InputSource = flatSource;
-/** The dream line: at the start the game rides by itself behind the menu, which fades when left alone (?screensaver=<seconds until then>, 0 = no dream line). */
+/** The dream line: left alone at the menu, the game rides by itself until anything is touched (?screensaver=<seconds>, 0 = never). */
 const saver = new Screensaver(Math.max(0, Number(params.get('screensaver') ?? 25) || 0));
 const saverCam = new DreamCamera();
 const saverPage = new SaverPage();
@@ -419,7 +420,7 @@ let timeSentAt = 0;
 }
 const canPickTime = (): boolean => room.state !== 'in' || room.host;
 const pickTime = (by = 1): void => {
-  if (!canPickTime() || runOver || !(saver.on || (flow.state === 'hold' && physics.state.holding))) return;
+  if (!canPickTime() || runOver || flow.state !== 'hold' || !physics.state.holding) return;
   timePick.step(by);
   if (room.state === 'in') room.broadcast(timePick.message());
 };
@@ -530,6 +531,11 @@ function nextJump(fromS: number, toS: number, l: number, out: { lipS: number; pa
 const vehicles = params.get('vehicles') === '0' ? null
   : new Vehicles(terrain, spline, (s) => features.corridorCenter(s), living ? living.puffs : null, quality.name !== 'desktop', params.get('vehicledemo') === '1', nextJump);
 if (vehicles) scene.add(vehicles.group);
+// The helicopter hovering behind the menu, and the crew that gets out of it (?heli=0 off).
+const heliGround: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
+const heli = !useMenu || params.get('heli') === '0' ? null
+  : new HeliScene((x, z) => terrain.sample(x, z, heliGround).height, ghosts, living ? living.puffs : null, quality.name === 'desktop');
+if (heli) scene.add(heli.group);
 // A working chairlift up the fall line (?lifts=0 off), and a gondola that runs up the fall line
 // beside the rider's line between a valley and a summit station (?gondola=0 off).
 const chairLift = params.get('lifts') === '0' ? null
@@ -1199,8 +1205,10 @@ function renderFrame(alpha: number): void {
   }
   // First person shows the rider's own mittens, red sleeves, jacket and legs over the board.
   rig.pov.setVisible(firstPersonDesktop);
-  if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail, input.grab, s.grabKind ?? '', Math.max(physics.bindings.front, physics.bindings.back, physics.bindings.board));
   riderModel.root.visible = third;
+  // (seen from the helicopter, the rider has a body in either view)
+  if (heli && heli.view > 0.15) { rig.pov.setVisible(false); riderModel.root.visible = true; }
+  if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail, input.grab, s.grabKind ?? '', Math.max(physics.bindings.front, physics.bindings.back, physics.bindings.board));
   // Following behind, the camera flies through the snow the board has just thrown: thin it out near the lens and over the rider.
   spray.setChaseView(third ? renderPos : null);
   rig.bodyShadow.visible = !third;
@@ -1247,6 +1255,7 @@ function renderFrame(alpha: number): void {
   }
   if (third && !xr.active && !foot.active) keepCameraInTube();
   if (third && !xr.active && foot.active) foot.follow(camera, renderPos, dt, groundAt);
+  updateHeli(dt);
   if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings());
   // VR flips: the whole player space turns over about the rider's hips, as the drawn body does.
   if (xr.active && view === 'first' && trickView.turning) {
@@ -1442,6 +1451,7 @@ function renderFrame(alpha: number): void {
   }
   if (post && !xr.active) post.render(dt);
   else renderer.render(scene, camera);
+  heli?.giveBack(camera);
   telemetry.frame(dt);
   pace?.frame(now, !xr.active);
 
@@ -1467,8 +1477,8 @@ function renderFrame(alpha: number): void {
   updateSaver(dt, now);
   if (menu.open) {
     crosshair.show(false);
-    menu.timeOfDay(timePick.name, !canPickTime() ? 'host' : saver.on || atStart ? '' : 'riding');
-    if (!saver.film && !saver.padQuiet) menu.pad();
+    menu.timeOfDay(timePick.name, !canPickTime() ? 'host' : atStart ? '' : 'riding');
+    if (!saver.on && !saver.padQuiet) menu.pad();
     return;
   }
   if (foot.takeToggle(dt, xr.active ? xr.input.body : null)) toggleFoot();
@@ -1627,7 +1637,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, s
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { origin, foot, room, competition, spray, friends, menu, saver, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { origin, foot, room, competition, spray, friends, menu, saver, heli, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
@@ -1765,7 +1775,7 @@ function saverDone(): void {
   input.spot = 0;
   if (!xr.active) flow.restart();
 }
-/** Once a frame: ride the dream line behind the menu at the start, film it, and let the menu fade when it is left alone. */
+/** Once a frame: begin the dream line when the menu is left alone at the start, film it, and give the board back at the first touch. */
 function updateSaver(dt: number, now: number): void {
   const s = physics.state, pad = findPad();
   let busy = false;
@@ -1781,13 +1791,12 @@ function updateSaver(dt: number, now: number): void {
     callMenu();
   }
   const can = useMenu && menu.open && !xr.active && room.state === 'off';
-  const change = saver.update(dt, saver.on ? can : can && waiting, menu.page === 'ride');
+  const change = saver.update(dt, saver.on ? can : can && waiting && menu.idle);
   if (change === 'start') {
     saverRide();
+    saverPage.film(true);
     saverCam.begin(chase);
   } else if (change === 'stop') saverDone();
-  saverPage.film(saver.film);
-  framing.update(dt, camera, saver.film ? 0 : menu.rider, xr.active || !menu.open);
   if (!saver.on) return;
   saverCam.update(dt, chase, !s.grounded && !s.rail);
   // A line that has ended (buried, or stopped dead somewhere) or run long begins again from the top.
@@ -1798,6 +1807,27 @@ function updateSaver(dt: number, now: number): void {
 }
 /** Seconds one dream line runs before the next begins from the summit. */
 const SAVER_LINE = 150;
+
+// --- The helicopter behind the menu ---------------------------------------------------------------
+/** It hovers beside the start while the menu is up there, and climbs away as the ride begins. */
+function updateHeli(dt: number): void {
+  if (!heli) return;
+  const s = physics.state, here = flow.state === 'hold' && s.holding && !runOver && !foot.active;
+  if (menu.open && here && !saver.on && !xr.active) {
+    if (!heli.on) heli.arrive(s.position.x, s.position.z, yawDown(riderS, riderL));
+    heli.aim(menu.page);
+  } else if (heli.on) heli.leave(xr.active || saver.on);
+  // The ride went on somewhere else: the dream run, a jump to a friend, the dream line from the top.
+  if (heli.state === 'leave' && (flow.state === 'dream' || saver.on || Math.hypot(s.position.x - heli.spot.x, s.position.z - heli.spot.z) > 400)) heli.clear();
+  heli.update(dt, origin, day ? day.night : 0, camera.aspect);
+  if (!xr.active) heli.lead(camera);
+  framing.update(dt, camera, menu.rider, xr.active);
+}
+/** The way down the hill at (s, l), as a turn from +z. */
+function yawDown(s: number, l: number): number {
+  const a = spline.toWorldXZ(s, l, new Float64Array(2)), b = spline.toWorldXZ(s + 5, l, new Float64Array(2));
+  return Math.atan2(b[0]! - a[0]!, b[1]! - a[1]!);
+}
 
 // --- The menu -----------------------------------------------------------------------------------
 /** The menu called back while riding or waiting (Esc, the mouse let go, B on the pad at the start). */
@@ -1813,7 +1843,6 @@ function openMenu(): void {
   menu.show(room.state === 'in' ? 'friends' : 'ride', !(flow.state === 'hold' && physics.state.holding));
 }
 menu.onPlay = () => {
-  if (saver.end()) saverDone();
   touch?.goFull();
   sound.wake();
   radio.wake();

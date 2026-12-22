@@ -2,7 +2,7 @@
  * The game's menu: one full screen over the live ride, and never a scrollbar. All type and space is in em
  * of .screen, whose size comes from the screen itself; the entries share out the height there is.
  * Three shapes: wide (entries left, page right), flat (a phone sideways) and tall (a phone upright);
- * in the last two a page takes the place of the entries. The limits are COMPACT in GameMenu.ts.
+ * in the last two an open page takes the place of the entries. The limits are COMPACT in GameMenu.ts.
  */
 .menu {
   --ink: #0a1424; --snow: #fff; --mist: #c9d6e6; --neon: #5dff3b; /* the glow of the board's edge */
@@ -124,7 +124,7 @@
 
 /* --- Corner, bar, prompts --- */
 .menu .dock { grid-area: 2 / 2 / -1 / -1; align-self: end; justify-self: end; width: min(100%, 25em); display: grid; gap: .3em; }
-.menu:not([data-page=ride]) .dock { display: none; }
+.menu.inside .dock { display: none; }
 .menu .dock .choice { background: rgba(8, 16, 30, .62); grid-template-columns: minmax(0, 1fr) 1.4em 12em 1.4em; }
 .menu .bar { grid-area: bar; justify-self: end; align-self: start; display: flex; gap: .4em; }
 .menu .bar > * { display: flex; align-items: center; min-height: 2.2em; box-sizing: border-box; padding: .2em .8em; font-weight: 650; line-height: 1.2; text-decoration: none; border-radius: .2em; background: rgba(8, 16, 30, .5); }
@@ -151,7 +151,6 @@
   .menu.inside :is(.line, .dock) { display: none; }
   .menu.inside .bar > :not(.back) { display: none; }
   .menu.inside .bar .back { display: flex; }
-  .menu:not(.inside) .panel { display: none; }
   .menu .panel { grid-area: 2 / 1 / -1 / -1; width: 100%; margin: 0; padding: 0; background: none; clip-path: none; }
   .menu section { gap: .6em; }
   .menu section > h2 { display: none; }
