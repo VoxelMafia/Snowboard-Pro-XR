@@ -591,15 +591,24 @@ if (vehicles) scene.add(vehicles.group);
 // The helicopter hovering behind the menu, and the crew that gets out of it (?heli=0 off).
 const heliLoc = new Float64Array(2);
 const heliGround: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
+const snowAt = (x: number, z: number): number => {
+  // Round the rider the snow is always there; further off it is asked for, never made at once.
+  heliGround.ifReady = Math.abs(x - physics.state.position.x) + Math.abs(z - physics.state.position.z) > 150;
+  return terrain.sample(x, z, heliGround).height;
+};
+/** How far the snow rises or falls within the helicopter's reach of (s, l), m; NaN: not known yet. */
+const riseRound = (s: number, l: number): number => {
+  spline.toWorldXZ(s, l, heliLoc);
+  const x = heliLoc[0]!, z = heliLoc[1]!, y = snowAt(x, z);
+  let most = 0;
+  for (let i = 0; i < 8; i++) most += Math.max(0, Math.abs(snowAt(x + 7 * Math.cos(i * Math.PI / 4), z + 7 * Math.sin(i * Math.PI / 4)) - y) - most);
+  return most;
+};
 const heli = !useMenu || params.get('heli') === '0' ? null
-  : new HeliScene((x, z) => {
-    // Round the rider the snow is always there; further off it is asked for, never made at once.
-    heliGround.ifReady = Math.abs(x - physics.state.position.x) + Math.abs(z - physics.state.position.z) > 150;
-    return terrain.sample(x, z, heliGround).height;
-  }, (x, z) => spline.y(spline.project(x, z, riderS + 600, heliLoc)[0]!), ghosts, living ? living.puffs : null, quality.name === 'desktop');
+  : new HeliScene(snowAt, (x, z) => spline.y(spline.project(x, z, riderS + 600, heliLoc)[0]!), ghosts, living ? living.puffs : null, quality.name === 'desktop');
 if (heli) scene.add(heli.group);
 /** Where it waits on the way down; stopping beside it opens the menu there. */
-const heliStop = heli ? new HeliStop(carSave.roads) : null;
+const heliStop = heli ? new HeliStop(carSave.roads, undefined, riseRound) : null;
 /** The menu in the headset. */
 const heliBoard = heli ? new HeliBoard() : null;
 if (heliBoard) scene.add(heliBoard.mesh);
