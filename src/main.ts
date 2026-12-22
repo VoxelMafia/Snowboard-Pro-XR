@@ -1311,7 +1311,7 @@ function renderFrame(alpha: number): void {
       // Bow wave: powder peeling off both sides of the planing nose.
       trailP.copy(renderPos).addScaledVector(s.forward, 0.62);
       trailP.y += drawnSink + 0.04;
-      spray.bow(trailP, s.forward, side, speed, deep * Math.min(1, plane / 0.1), dt);
+      spray.bow(trailP, s.forward, side, speed, deep * Math.min(1, plane / 0.1), dt, physics.slash);
     }
     if (pendingLand > 0) {
       spray.land(renderPos, pendingLand, deep > 0.3 ? deep : 0);
