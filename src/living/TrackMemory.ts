@@ -1,5 +1,5 @@
 import type { FlagStore } from '../flow/DreamPolicy';
-import { forgetOlder } from '../progress/BestRun';
+import { blendL, forgetOlder, isLeap, leap, leapOf, pointsOf } from '../progress/BestRun';
 
 /** Metres of fall line between two stored points. */
 const STEP = 2;
@@ -63,7 +63,7 @@ export class TrackMemory {
     } else if (s > this.atS) {
       for (let p = r.s0 + r.n * STEP; p <= s && r.n < MAX; p += STEP) {
         const i = r.n++;
-        r.l[i] = this.atL + (l - this.atL) * ((p - this.atS) / (s - this.atS));
+        r.l[i] = blendL(this.atL, l, (p - this.atS) / (s - this.atS));
         r.down[i] = down && Math.abs(l - this.atL) < 4 ? 1 : 0;
       }
     } else return;
@@ -116,7 +116,10 @@ export function encode(lines: readonly OldLine[]): string {
   return JSON.stringify(lines.map((r) => {
     let was = 0, str = '';
     for (let i = 0; i < r.n; i++) {
-      const d = Math.max(-REACH, Math.min(REACH, Math.round(r.l[i]! / UNIT) - was));
+      let d = Math.round(r.l[i]! / UNIT) - was;
+      // (over a ridge the next face counts from its own middle: a step far past one character's reach)
+      if (Math.abs(d) > 2 * REACH) { was += d; str += leap(d); continue; }
+      d = Math.max(-REACH, Math.min(REACH, d));
       was += d;
       str += String.fromCharCode(ZERO + (d + REACH) * 2 + (r.down[i] ? 1 : 0));
     }
@@ -129,9 +132,10 @@ export function decode(raw: string | null): OldLine[] {
   try {
     const o = JSON.parse(raw) as { s0: number; p: string }[];
     return o.filter((e) => Number.isFinite(e.s0) && typeof e.p === 'string' && e.p.length >= 2).map((e) => {
-      const n = e.p.length, l = new Float32Array(n), down = new Uint8Array(n);
-      for (let i = 0, q = 0; i < n; i++) {
-        const c = e.p.charCodeAt(i) - ZERO;
+      const n = pointsOf(e.p), l = new Float32Array(n), down = new Uint8Array(n);
+      for (let i = 0, k = 0, q = 0; i < n; i++, k++) {
+        if (isLeap(e.p, k)) { q += leapOf(e.p, k); k += 2; l[i] = q * UNIT; continue; } // (never on the snow just there)
+        const c = e.p.charCodeAt(k) - ZERO;
         q += (c >> 1) - REACH;
         l[i] = q * UNIT;
         down[i] = c & 1;

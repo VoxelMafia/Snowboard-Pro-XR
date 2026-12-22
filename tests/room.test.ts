@@ -115,7 +115,20 @@ describe('a room', () => {
     other.onOtherMountain = moved;
     void other.join(all[0]!.code);
     await vi.advanceTimersByTimeAsync(200);
-    expect(moved).toHaveBeenCalledWith(1337, all[0]!.code);
+    expect(moved).toHaveBeenCalledWith(1337, all[0]!.code, false);
+    all[0]!.leave(); other.leave();
+    vi.useRealTimers();
+  });
+
+  it('sends whoever comes to the room to its mountain, with every face or without', async () => {
+    vi.useFakeTimers();
+    const { air, all } = await room(1);
+    const other = new Room(air, 1337, () => Date.now(), true);
+    const moved = vi.fn();
+    other.onOtherMountain = moved;
+    void other.join(all[0]!.code);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(moved).toHaveBeenCalledWith(1337, all[0]!.code, false);
     all[0]!.leave(); other.leave();
     vi.useRealTimers();
   });

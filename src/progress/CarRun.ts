@@ -1,4 +1,5 @@
 import { Rng } from '../core/Rng';
+import { overRidge } from './BestRun';
 import { MARKS_KM } from './Progress';
 import { LOT_DEPTH, LOT_HALF, ROAD_HALF, ROAD_SPACING, type Lot, type PassRoads } from './Roads';
 
@@ -48,7 +49,8 @@ export class CarRun {
   private rng = new Rng(1);
   startS = 0;
 
-  constructor(private readonly roads: PassRoads) {}
+  /** `open`: is the ground at (s, l) a face (not a ridge, where no road runs)? */
+  constructor(private readonly roads: PassRoads, private readonly open: (s: number, l: number) => boolean = () => true) {}
 
   /** A new run from (s, l). `runSeed` varies per run so the car wanders. */
   begin(startS: number, startL: number, runSeed: number): void {
@@ -78,10 +80,16 @@ export class CarRun {
   /** Pick the pull-out for the next stop once it is within sight. */
   private place(s: number, l: number): void {
     const st = this.stops[this.next];
-    if (!st || st.lot) return;
+    if (!st) return;
+    // (over a ridge, onto another face: the car waits on this one)
+    if (st.lot && !this.saved && overRidge(st.lot.l, l)) st.lot = null;
+    if (st.lot) return;
     if (this.roads.roadS(st.road, l) - s > CHOOSE_AHEAD) return;
     const want = l + (this.rng.next() * 2 - 1) * WANDER;
-    st.lot = this.roads.lotNear(st.road, want);
+    let lot = this.roads.lotNear(st.road, want);
+    // Never on a ridge: the nearest place out on the face.
+    for (let i = 1; i < 40 && !this.open(lot.carS, lot.l); i++) lot = this.roads.lotNear(st.road, want + (i & 1 ? 1 : -1) * ((i + 1) >> 1) * 150);
+    st.lot = lot;
   }
 
   /** True if (s, l) is inside the stop's pull-out (shelf plus a little margin). */

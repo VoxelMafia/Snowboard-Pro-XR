@@ -58,9 +58,14 @@ export class TerrainChunk {
 export interface ChunkSource {
   readonly failed: boolean;
   wantChunk(index: number, li: number): void;
+  /** Is all that is built on this stretch of ground known? If not it is asked for. */
+  laidOut(s0: number, s1: number, l0: number, l1: number): boolean;
   /** A dropped chunk's heights, to be used again. */
   recycle(heights: Float32Array): void;
 }
+
+/** From this far off a ridge the ground of the face behind it is made ready, metres. */
+const NEXT_FACE = 220;
 
 export class ChunkGenerator implements Ground {
   readonly chunkLength: number;
@@ -152,7 +157,8 @@ export class ChunkGenerator implements Ground {
    * read ground far from the rider, where heightLocal might have to make a whole chunk on the spot.
    */
   ask(s: number, l: number): boolean {
-    return this.askChunk(Math.floor(Math.max(0, s) / this.chunkLength), this.lateralIndex(l));
+    const made = this.askChunk(Math.floor(Math.max(0, s) / this.chunkLength), this.lateralIndex(l));
+    return (!this.source || this.source.laidOut(s - 34, s + 34, l, l)) && made;
   }
 
   private askChunk(index: number, li: number): boolean {
@@ -175,7 +181,17 @@ export class ChunkGenerator implements Ground {
       this.askChunk(row + i, li);
       for (let c = 1; c <= 2; c++) { this.askChunk(row + i, li - c); this.askChunk(row + i, li + c); }
     }
+    // Near a ridge the next face's ground too, where it is ridden onto: it has addresses of its own.
+    const n = this.spline.near(s, l, NEXT_FACE, this.nearby);
+    for (let q = 1; q < n; q++) {
+      const r0 = Math.floor(this.nearby[q * 2]! / this.chunkLength), c0 = this.lateralIndex(this.nearby[q * 2 + 1]!);
+      for (let i = -5; i <= 6; i++) for (let c = c0 - 1; c <= c0 + 1; c++) {
+        const r = r0 + i, left = c * this.width - this.width / 2;
+        if (r >= 0 && !this.spline.beyond(r * this.chunkLength, (r + 1) * this.chunkLength, left, left + this.width)) this.askChunk(r, c);
+      }
+    }
   }
+  private readonly nearby = new Float64Array(8);
 
   /** A chunk from the source. False when it was made here in the meantime. */
   deliver(index: number, li: number, heights: Float32Array): boolean {

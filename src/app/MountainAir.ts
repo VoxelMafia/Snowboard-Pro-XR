@@ -45,7 +45,8 @@ export class MountainAir {
       cam.updateMatrixWorld();
     }
     const eye = cam.getWorldPosition(this.at), y = eye.y + origin.y;
-    const high = this.orbit ? 1 : smooth((y - ground - 60) / 900);
+    // (over ground that is not made yet its height is unknown: as if just above it)
+    const high = this.orbit ? 1 : Number.isFinite(ground) ? smooth((y - ground - 60) / 900) : 0;
     this.thin = (HAZE_RIDE + (HAZE_AIR - HAZE_RIDE) * high) / 0.00085;
     const level = Math.min(SEA_LEVEL, y - SEA_BELOW);
     this.level.value = level - origin.y;

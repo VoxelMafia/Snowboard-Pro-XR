@@ -256,10 +256,10 @@ void ghosts.dress();
 ghosts.view = camera;
 scene.add(ghosts.group);
 // Riding with friends (src/net): up to eight in a room, joined by a code or ?room=CODE.
-const room = new Room(new PeerNetwork(), seed);
+const room = new Room(new PeerNetwork(), seed, undefined, world.shape !== null);
 const friends = new FriendRiders(ghosts, quality.name === 'desktop');
 scene.add(friends.group);
-room.onOtherMountain = (other, code) => { location.search = `?seed=${other}&room=${code}${params.has('track') ? `&track=${encodeURIComponent(params.get('track')!)}` : ''}`; };
+room.onOtherMountain = (other, code, faces) => { location.search = `?seed=${other}${faces ? '&mountain=1' : ''}&room=${code}${params.has('track') ? `&track=${encodeURIComponent(params.get('track')!)}` : ''}`; };
 addEventListener('pagehide', () => room.leave());
 const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0 };
 let rideTime = 0;
@@ -789,7 +789,7 @@ const flow = new RunFlow({
     // Tools (?start / ?lat, autopilot, virtual driver) start where they ask, with no car unless ?car.
     const placed = params.has('start') || params.has('lat');
     const at = campaign.startPoint() ?? (placed || autopilotMode || virtualDriverMode ? { s: startS, l: startL } : carSave.startPoint());
-    const run = campaign.track ? `track.${campaign.current}` : `${seed}.${Math.round(at.s)}.${Math.round(at.l)}`;
+    const run = campaign.track ? `track.${campaign.current}` : `${seed}${world.shape ? 'm' : ''}.${Math.round(at.s)}.${Math.round(at.l)}`;
     runStart = at;
     keepBest(); // the run left behind, before its score is cleared
     runJumped = false;
@@ -1698,7 +1698,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, s
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { campaign, menu, origin, foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { renderer, campaign, menu, origin, foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
