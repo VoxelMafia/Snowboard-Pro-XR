@@ -128,7 +128,7 @@ export class TileBaker {
   private readonly cut = new Float64Array(2);
 
   private lightForms(shape: MountainShape, slot: TileViews, k: number): void {
-    const s = slot.uv[k * 2 + 1]! * 4, l = slot.uv[k * 2]! * 4, e = shape.inside(s, l), on = Math.min(1, (e - 200) / 400) * 0.72;
+    const s = slot.uv[k * 2 + 1]! * 4, l = slot.uv[k * 2]! * 4, e = shape.inside(s, l), on = Math.min(1, (e - 200) / 400) * (this.features ? 0.35 : 0.62);
     if (on <= 0 || s < 64) return;
     const D = 40, sp = this.gen.spline, v = this.v, n = slot.normal;
     sp.toWorldXZ(s + D, l, this.w); let ax = this.w[0]!, az = this.w[1]!;
@@ -224,7 +224,8 @@ export class TileBaker {
       gen.normalLocal(slot.uv[k * 2 + 1]! * 4, slot.uv[k * 2]! * 4, this.v).toArray(slot.normal, k * 3);
       rel[k * 2] = 0;
     }
-    if (this.shape && !this.features) for (let k = 0; k < ns * nl; k++) {
+    // (the ring next to it a little too: else its edge shows from the air as a line across the face)
+    if (this.shape && grid.cell >= 8) for (let k = 0; k < ns * nl; k++) {
       if (k % (nl * 4) === 0) yield;
       this.lightForms(this.shape, slot, k);
     }

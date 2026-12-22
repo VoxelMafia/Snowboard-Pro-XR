@@ -23,24 +23,35 @@ export class MountainPlacer extends FeaturePlacer {
     // Tunnels keeps its systems by k * 64 + b + 32, which names one band only while |b| < 32: bands of
     // the other faces would be handed face 0's tunnels. (Belongs in Tunnels.key; changed from here
     // while that file has another thread's unfinished work in it.)
-    const own = t as unknown as { key: (k: number, b: number) => number };
+    const own = t as unknown as { key: (k: number, b: number) => number; sideOf: (t: Tunnel) => number };
     own.key = (k, b) => (b >= -32 && b < 32 ? k * 64 + (b + 32) : 2 ** 40 + k * 65536 + (b + 32768));
     const lay = t.tunnels.bind(t);
-    t.tunnels = (k, b) => (this.clear(k, b) ? lay(k, b) : NO_TUNNELS);
+    // (each by the ground it really takes: near the top a band is part open face, part ridge)
+    const kept = new WeakMap<readonly Tunnel[], readonly Tunnel[]>();
+    t.tunnels = (k, b) => {
+      const all = lay(k, b);
+      if (all.length === 0) return NO_TUNNELS;
+      let list = kept.get(all);
+      if (!list) {
+        list = all.every((q) => this.clear(q, own.sideOf(q))) ? all : all.filter((q) => this.clear(q, own.sideOf(q)));
+        kept.set(all, list);
+      }
+      return list;
+    };
     this.setKeepOut(null);
   }
 
   override get tunnels(): Tunnels { return this.bored ?? super.tunnels; }
 
-  /** Is all of section k (and the one a long tunnel runs on into) of band b out on the open face? */
-  private clear(k: number, b: number): boolean {
-    // (a face widens down the hill, so its top row is the narrow one)
-    const s = k * this.sectionLength, l = this.bandCenter(b);
-    return !this.shape.onRidge(s, l - 100, 30) && !this.shape.onRidge(s, l + 100, 30);
+  /** Does all of a tunnel, `side` metres to either side of its line, lie out on the open face? */
+  private clear(t: Tunnel, side: number): boolean {
+    // (a face widens down the hill, so its upper end is the narrow one)
+    return !this.shape.onRidge(t.sa - 25, t.l - side) && !this.shape.onRidge(t.sa - 25, t.l + side);
   }
 
   override setKeepOut(test: ((s: number, l: number, margin: number) => boolean) | null): void {
-    super.setKeepOut((s, l, m) => this.shape.onRidge(s, l, m + 6) || (test !== null && test(s, l, m)));
+    // (beside the start a wide rock band may run out onto the ridge's edge: without it the whole section would be laid out anew)
+    super.setKeepOut((s, l, m) => this.shape.onRidge(s, l, s < 330 ? m - 20 : m) || (test !== null && test(s, l, m)));
   }
 
   override summit(s: number, l: number): number { return this.shape.summit(s, l); }

@@ -65,19 +65,21 @@ describe('the mountain with every face (?mountain=1)', () => {
       expect(Math.abs(g.height - h)).toBeLessThan(0.03);
     }
     console.log('across the ridges: largest height change over 25 cm', worst.toFixed(3), 'm, normal', (turn * 57.3).toFixed(1), 'deg');
-    expect(worst).toBeLessThan(0.4);
+    expect(worst).toBeLessThan(0.55); // (60 degrees: the flank of the pointed top)
     expect(turn).toBeLessThan(0.2);
   }, 120000);
 
   it('falls away from the summit in every direction', () => {
-    const top = m.terrain.heightLocal(SPAWN_S - 28, SPAWN_L), g = { height: 0, normal: new THREE.Vector3(), surface: 'groomer' as const, heightOnly: true };
-    m.spline.toWorldXZ(SPAWN_S - 28, SPAWN_L, a);
-    const x = a[0]!, z = a[1]!, drops: string[] = [];
+    // (from the pointed top behind the start: MountainShape's PEAK_X, PEAK_Z)
+    const g = { height: 0, normal: new THREE.Vector3(), surface: 'groomer' as const, heightOnly: true };
+    const x = m.shape.x0 + 25, z = m.shape.z0 + 265, top = m.terrain.sample(x, z, g as never).height;
+    expect(top - m.terrain.heightLocal(SPAWN_S, SPAWN_L)).toBeGreaterThan(60);
+    const drops: string[] = [];
     for (let k = 0; k < 24; k++) {
       const h = (k / 24) * Math.PI * 2, at = (r: number): number => { m.terrain.sample(x + Math.sin(h) * r, z - Math.cos(h) * r, g as never); return top - g.height; };
       drops.push([150, 400, 1200, 3000].map((r) => at(r).toFixed(0)).join('/'));
       expect(at(400)).toBeGreaterThan(60);
-      expect(at(3000)).toBeGreaterThan(at(1200) + 300);
+      expect(at(3000)).toBeGreaterThan(at(1200) + 200);
     }
     console.log('drop at 150/400/1200/3000 m, every 15 deg:', drops.join('  '));
   }, 120000);
@@ -89,6 +91,19 @@ describe('the mountain with every face (?mountain=1)', () => {
       far = Math.max(far, Math.abs(m.terrain.heightLocal(s, l) - plain.terrain.heightLocal(s, l)));
     }
     expect(far).toBe(0);
+    // The first kilometre too, 300 m to either side of the start's line: all of it that is not on a ridge's edge.
+    // (one crevasse at s 282 lies right on the ridge line and cannot stay: the snow beside it, above s 350, is the exception)
+    let first = 0, points = 0, edge = 0, beside = 0;
+    for (let s = 262; s < 1040; s += 13) for (let l = FACE_0_L - 300; l <= FACE_0_L + 300; l += 12) {
+      if (m.shape.onRidge(s, l)) { edge++; continue; }
+      points++;
+      const d = Math.abs(m.terrain.heightLocal(s, l) - plain.terrain.heightLocal(s, l));
+      if (s < 350 && d > 0) beside++; else first = Math.max(first, d);
+    }
+    console.log('first kilometre: largest change', first, 'm over', points, 'points,', edge, 'more on a ridge');
+    expect(first).toBe(0);
+    expect(beside).toBeLessThan(25);
+    expect(edge / points).toBeLessThan(0.15);
     for (let k = 5; k < 16; k++) for (const band of [-2, -1, 0]) expect(m.features.section(k, band)).toEqual(plain.features.section(k, band));
   }, 240000);
 

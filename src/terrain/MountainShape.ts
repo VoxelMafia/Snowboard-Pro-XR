@@ -28,8 +28,10 @@ const DEG = Math.PI / 180;
 /** This far to either side of a face's middle its ground stays free of gullies: the lines and tracks run there, metres. */
 const LINES = 700;
 
-/** The summit: its crest this far down face 0, its height over the slope, its spread behind, ahead and across. */
-const TOP_S = 184, TOP_H = 220, TOP_BACK = 230, TOP_AHEAD = 600, TOP_SIDE = 330;
+/** Face 0 starts on the broad shoulder it always had; this far to either side of its middle that is as it was, metres. */
+const SHOULDER = 340;
+/** The summit stands behind that shoulder and over it: this far right of and behind the point the faces start from, its height over the slope and its reach. */
+const PEAK_X = 25, PEAK_Z = 270, PEAK_H = 345, PEAK_R = 435;
 
 const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
@@ -123,9 +125,11 @@ export class MountainShape {
   }
 
   /** The ridge itself (made from the world position alone) is this wide to either side, a metres down it. */
-  private static bare(a: number): number { return Math.min(60, Math.max(0, a) * 0.1); }
-  /** From here inward the face is all its own again. */
-  private static open(a: number): number { return Math.min(320, Math.max(0, a) * 0.35); }
+  private static bare(a: number): number { return Math.min(60, MountainShape.open(a) * 0.3); }
+  /** From here inward the face is all its own again. (Up at the start the ridges are only a crease: the ground beside them is ridden, and there is little of it.) */
+  private static open(a: number): number { return a <= 0 ? 0 : Math.min(320, a * 0.35, Math.max(38, (a - 420) * 0.7)); }
+  /** How far in from its line a ridge stands over the face, before its crest wanders. */
+  private static wide(a: number): number { return Math.min(1700, a * 0.44, Math.max(24, (a - 400) * 0.55)); }
 
   /** How much of the face's own ground is at (s, l): 0 on a ridge, 1 out on the face (where nothing at all changes). */
   own(s: number, l: number): number {
@@ -170,7 +174,7 @@ export class MountainShape {
   private readonly p = new Float64Array(2);
   private readonly q = new Float64Array(2);
 
-  /** The summit: one dome in the world, the same from every face. */
+  /** The summit and the shoulder below it that face 0 starts on: one shape in the world, the same from every face. */
   summit(s: number, l: number): number {
     const i = this.faceOf(l), pr = this.profile!;
     let f = pr.fAt(s), u = l - this.faces[i]!.centre;
@@ -180,14 +184,19 @@ export class MountainShape {
       f = this.p[0]!; u = this.p[1]!;
     }
     // (on face 0 s itself: there and back over the horizontal distance loses up to a millimetre, and that face is to stay as it was)
-    const s0 = i === 0 ? s : f >= 0 ? pr.sAt(f) : f * 1.064, x = s0 - TOP_S; // (behind the top the slope is 20 degrees)
-    // From the top it eases into the long shoulder the slope always had below its start, so that face rides as before
-    // (asked before anything is cut off as too far away: the shoulder's last millimetres reach a long way down).
-    const old = smooth((s0 - 260) / 440), was = old > 0 ? this.shoulder(s0, FACE_0_L + u) : 0;
-    if (old >= 1) return was;
-    if (x < -4 * TOP_BACK || Math.abs(u) > 3 * TOP_SIDE) return was * old;
-    const down = x < 0 ? (x / TOP_BACK) ** 2 : (x / TOP_AHEAD) ** 1.4, top = TOP_H * Math.exp(-down - (Math.abs(u) / TOP_SIDE) ** 2.4);
-    return top + (was - top) * old;
+    const s0 = i === 0 ? s : f >= 0 ? pr.sAt(f) : f * 1.064; // (behind the top the slope is 20 degrees)
+    // The shoulder. Out to the sides, up here, it ends sooner than the endless slope's did: a mountain is narrow at its top.
+    const out = smooth((Math.abs(u) - SHOULDER) / 280) * (1 - smooth((s0 - 260) / 440));
+    return this.shoulder(s0, FACE_0_L + u) * (1 - out) + this.peak(u - PEAK_X, f + PEAK_Z);
+  }
+
+  /** The pointed top, (x, z) metres from its middle: arms run down off it to all sides. */
+  private peak(x: number, z: number): number {
+    const r = Math.hypot(x, z);
+    if (r >= PEAK_R) return 0;
+    const n = valueNoise2(this.seed + 771, (x / (r + 1e-6)) * 1.9 + 5, (z / (r + 1e-6)) * 1.9 + 5), rag = valueNoise2(this.seed + 773, x / 70, z / 70);
+    const t = 1 - r / (PEAK_R * (0.76 + 0.24 * n));
+    return t <= 0 ? 0 : PEAK_H * t ** 1.3 * smooth(t * 6) * (1 + 0.2 * rag * (1 - t));
   }
 
   /**
@@ -198,11 +207,11 @@ export class MountainShape {
   ridge(s: number, l: number): number {
     const i = this.faceOf(l), c = this.faces[i]!, u = l - c.centre, q = u < 0 ? 0 : 1, pr = this.profile!;
     const f = pr.fAt(s), e = f * c.halfSin[q]! - Math.abs(u) * c.halfCos[q]!, a = f * c.halfCos[q]! + Math.abs(u) * c.halfSin[q]!;
-    const wide = Math.min(1700, a * 0.44);
+    const wide = MountainShape.wide(a), part = wide / (a * 0.44 + 1e-9);
     if (a <= 1 || e > wide + 140) return 0;
     let h = 0;
     // The crease: both faces' slopes, the lower one, blended over a few metres.
-    const k = Math.min(60, a * 0.15);
+    const k = Math.min(60, a * 0.15, 2 + wide * 0.35);
     const next = (i + (q === 1 ? 1 : FACES - 1)) % FACES;
     this.toWorld(i, f, u, this.q);
     this.toFace(next, this.q[0]!, this.q[1]!, this.q);
@@ -211,10 +220,10 @@ export class MountainShape {
     if (Math.abs(d) < k) { const t = 1 - Math.abs(d) / k; h -= (t * t * k) / 4; }
     // The crest. Its own number and side, so both faces read the same noise.
     const n = q === 1 ? i : (i + FACES - 1) % FACES, side = q === 1 ? e : -e, sd = this.seed + 700 + n * 17;
-    const wander = Math.min(230, a * 0.1) * valueNoise2(sd, a / 900, 0.5) + Math.min(34, a * 0.03) * valueNoise2(sd + 1, a / 140, 0.5);
+    const wander = part * (Math.min(230, a * 0.1) * valueNoise2(sd, a / 900, 0.5) + Math.min(34, a * 0.03) * valueNoise2(sd + 1, a / 140, 0.5));
     const x = side + wander, t = (Math.sqrt(x * x + 36) - 6) / wide;
     if (t < 1) {
-      const up = Math.min(520, a * 0.13) * (0.9 + 0.32 * valueNoise2(sd + 2, a / 620, 0.5) + 0.12 * valueNoise2(sd + 3, a / 170, 0.5));
+      const up = part * Math.min(520, a * 0.13) * (0.9 + 0.32 * valueNoise2(sd + 2, a / 620, 0.5) + 0.12 * valueNoise2(sd + 3, a / 170, 0.5));
       // Side ridges branch off it and run down and out, halfway between along the crest and straight down the face.
       const b = (a - 0.75 * Math.abs(x)) / Math.max(150, Math.min(420, a * 0.16)), bend = 0.45 * valueNoise2(sd + 6, a / 420, x / 420);
       const spur = 1 - Math.abs(valueNoise2(sd + 4, b + bend, x > 0 ? 0.5 : 7.5));
