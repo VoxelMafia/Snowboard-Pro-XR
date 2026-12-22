@@ -1,5 +1,5 @@
 import { hash2, valueNoise2 } from '../core/Rng';
-import { landingHit } from './Flight';
+import { landingHit, thrownOver } from './Flight';
 import { heliPeaks } from '../progress/Progress';
 import { BANK, FILL, LOT_DEPTH, PassRoads, ROAD_HALF } from '../progress/Roads';
 import type { TerrainChunk } from './ChunkGenerator';
@@ -527,21 +527,7 @@ export class Tunnels {
 
   /** Would a fast rider leave the snow above a slim tunnel's mouth at (a, l) and come down on its spur instead of riding in? */
   private flownOver(t: Tunnel, hits: readonly Feature[]): boolean {
-    const a = t.sa, l = t.l, cp = Math.cos(this.fp.pitchAt(a)), y = (s: number): number => this.openGround(s, l, hits);
-    for (let s = a - 40; s <= a - 4; s += 4) {
-      const y0 = y(s), up = (y0 - y(s - 3)) / (3 * cp);
-      for (const v of MOUTH_SPEEDS) {
-        const vx = v * Math.cos(Math.atan(up));
-        for (let q = s + 4; ; q += 4) {
-          const at = Math.min(q, a), T = ((at - s) * cp) / vx, over = y0 + up * vx * T - 4.905 * T * T - y(at);
-          if (over <= 0.05) break;
-          if (q < a) continue;
-          if (over > MOUTH_OVER) return true;
-          break;
-        }
-      }
-    }
-    return false;
+    return thrownOver((s) => this.openGround(s, t.l, hits), Math.cos(this.fp.pitchAt(t.sa)), t.sa, MOUTH_SPEEDS, MOUTH_OVER);
   }
 
   /** The ground at (s, l) with the hits on it, m (without snow or spurs). */

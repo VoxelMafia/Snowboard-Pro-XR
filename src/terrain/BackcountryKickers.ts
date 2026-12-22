@@ -135,14 +135,18 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
     // - a real rollover: the snow falls away under the flight much faster than on the approach,
     // - a landing that keeps falling long after the knuckle (no flat bottom to slam into),
     // - fed by the flow: on or right beside a line riders take, or the face's natural fall line.
-    const here = R(lip, l), above = (R(lip - 16, l) - here) / 16, far = (R(lip - 32, l) - here) / 32;
-    const below = (here - R(lip + 30, l)) / 30, on = (R(lip + 30, l) - R(lip + 60, l)) / 30;
-    const brk = below - Math.max(above, far);
+    // (reading the ground is what costs here: each spot is read only as far as it still may do)
+    const here = R(lip, l), above = (R(lip - 16, l) - here) / 16;
     // A booter is built where the approach is gentle enough for its lip to point up into the sky
     // (on a 35-degree face a wedge is only a bump nobody sees): the fall of the approach, run and
     // landforms together, rise per metre.
     const grade = Math.tan(fp.pitchAt(lip)) + above;
-    if (grade > MAX_APPROACH || brk < MIN_BREAK) continue;
+    if (grade > MAX_APPROACH) continue;
+    const knuckle = R(lip + 30, l), below = (here - knuckle) / 30;
+    if (below - above < MIN_BREAK) continue;
+    const brk = below - Math.max(above, (R(lip - 32, l) - here) / 32);
+    if (brk < MIN_BREAK) continue;
+    const on = (knuckle - R(lip + 60, l)) / 30;
     const runout = Math.min(1, on / Math.max(0.05, 0.7 * below));
     if (runout < 0.2) continue;
     let line = Math.abs(l - fp.corridorCenter(lip, b));

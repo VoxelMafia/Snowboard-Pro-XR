@@ -1,6 +1,6 @@
 import { heliPeaks } from '../progress/Progress';
 import { type Feature, type FeaturePlacer, type FlowRole, SPAWN_L, SPAWN_S } from './FeaturePlacer';
-import { landingHit } from './Flight';
+import { landingHit, thrownOver } from './Flight';
 import type { Tunnel } from './Tunnels';
 
 /**
@@ -20,6 +20,8 @@ import type { Tunnel } from './Tunnels';
 const SPEEDS: readonly number[] = [14, 18, 22, 26, 30, 33], INTO: readonly number[] = [5.4, 5.4, 5.8, 6.8, 7.8, 8.6];
 /** The hardest a rider may come down off a roll in the run-out, m/s into the slope. */
 const ROLL = 7.5;
+/** An open popper throws a rider who is on its snow: at these speeds, m/s, no roll above may have them still more than RUN_OVER metres over its ramp RUN_LAST metres before the lip, on its middle or RUN_SIDE metres to either side. */
+const RUN_SPEEDS: readonly number[] = [16, 18, 22, 26], RUN_OVER = 0.3, RUN_LAST = 3, RUN_SIDE = 4;
 /** A popper: height, ramp (h = H (r / RAMP)^POW: its lip points 6 to 11 degrees out of the slope), packed track before it, width, and the snow it keeps for landing (down to MIN_LANDING where its section ends sooner: the ground past that is still looked over). */
 const HEIGHTS: readonly number[] = [1.5, 1.3, 1.1, 0.8], RAMP = 14, POW = 1.8, TRACK = 5, WIDTH = 9.5, LANDING = 30, MIN_LANDING = 3;
 /** The lip this far past a tunnel's exit (over a second to see it), and this far before a mouth it sends the rider into. */
@@ -56,33 +58,39 @@ function shaped(fp: FeaturePlacer, hits: readonly Feature[], s: number, l: numbe
   return add;
 }
 
-/** The bare ground down one line, by the half metre: every flight along it reads the same snow, so each spot is worked out once. */
-type Bare = Map<number, number>;
+/** Heights down one line by the half metre from `from` on (NaN: not worked out yet): every flight along it reads the same snow, so each spot is worked out once. */
+interface Bare { from: number; y: Float64Array }
+const bareLine = (from: number, length: number): Bare => ({ from: 2 * Math.floor(from), y: new Float64Array(2 * length).fill(NaN) });
 
 /** The ground poppers off (lip, l) are flown over, whatever their height. */
 function groundAt(fp: FeaturePlacer, b: number, lip: number, l: number, open: boolean, bare: Bare): (s: number) => number {
-  const L = fp.sectionLength, k0 = Math.max(1, Math.floor((lip - (open ? 50 : 10)) / L) - 1), k1 = Math.floor((lip + 90) / L), side = beside(fp, b, l), kept: Bare = new Map();
+  const L = fp.sectionLength, k0 = Math.max(1, Math.floor((lip - (open ? 50 : 10)) / L) - 1), k1 = Math.floor((lip + 90) / L), side = beside(fp, b, l), kept = bareLine(lip - 60, 220);
   // (a section's hits are asked for when a flight first comes over it: most are down before the next one)
   const hits: (readonly Feature[] | undefined)[] = [];
   return (s) => {
-    const q = Math.round(2 * s), at = q / 2;
-    let h = kept.get(q);
-    if (h !== undefined) return h;
-    let own = bare.get(q);
-    if (own === undefined) bare.set(q, (own = fp.runY(at) + fp.groundOffset(at, l)));
+    const q = Math.round(2 * s), at = q / 2, i = q - kept.from, j = q - bare.from;
+    let h = kept.y[i]!;
+    if (h === h) return h; // (neither NaN nor past the end)
+    let own = bare.y[j]!;
+    if (!(own === own)) bare.y[j] = own = fp.runY(at) + fp.groundOffset(at, l);
     let add = 0;
-    for (let k = k0, top = Math.min(k1, Math.floor(at / L)); k <= top; k++) add = shaped(fp, (hits[k - k0] ??= over(fp, k, b, side, l)), at, l, add);
-    kept.set(q, (h = own + add));
+    for (let k = Math.max(k0, Math.floor((at - PAST) / L)), top = Math.min(k1, Math.floor(at / L)); k <= top; k++) add = shaped(fp, (hits[k - k0] ??= over(fp, k, b, side, l)), at, l, add);
+    kept.y[i] = h = own + add;
     return h;
   };
 }
 
 /** Flies a popper of height H off its lip at lip: does the ground y take every speed softly? */
-function lands(fp: FeaturePlacer, lip: number, H: number, open: boolean, y: (s: number) => number): boolean {
+function lands(fp: FeaturePlacer, lip: number, H: number, y: (s: number) => number): boolean {
   const cp = Math.cos(fp.pitchAt(lip));
   const y0 = y(lip), rise = (POW * H) / (RAMP * cp) + (y0 - y(lip - 6)) / (6 * cp), a = Math.atan(rise);
   for (let i = 0; i < SPEEDS.length; i++) if (landingHit(y, cp, lip, y0 + H, a, SPEEDS[i]!) > INTO[i]!) return false;
-  // (nor may the run-out break away under them: off a roll below the landing they would fly again, and far)
+  return true;
+}
+
+/** Nor may the run-out break away under them, whatever the popper's height: off a roll below the landing they would fly again, and far. */
+function runsOut(fp: FeaturePlacer, lip: number, open: boolean, y: (s: number) => number): boolean {
+  const cp = Math.cos(fp.pitchAt(lip));
   const calm = (from: number, to: number, v: number): boolean => {
     for (let s = from; s <= to; s += 4) if (landingHit(y, cp, s, y(s), Math.atan((y(s) - y(s - 3)) / (3 * cp)), v) > ROLL) return false;
     return true;
@@ -91,6 +99,9 @@ function lands(fp: FeaturePlacer, lip: number, H: number, open: boolean, y: (s: 
   // (on open ground nothing says what lies above it: no drop may throw them down onto its run-in either)
   return !open || (calm(lip + 44, lip + 52, 26) && calm(lip - TRACK - RAMP - 26, lip - TRACK - RAMP, 26) && calm(lip - TRACK - RAMP - 26, lip - TRACK - RAMP, 16));
 }
+
+/** No hit runs further than this past the end of its section, m (a cliff's landing 25 m at most; tree stands do, and shape no snow). Asking for the section above anyway is dear: it may lay out a dozen more. */
+const PAST = 40;
 
 /** The face beside b whose hits may reach line l (b itself: none does). */
 function beside(fp: FeaturePlacer, b: number, l: number): number {
@@ -107,7 +118,7 @@ function over(fp: FeaturePlacer, k: number, b: number, side: number, l: number):
 /** Do the hits laid on face b leave f its ground? `end`: where its landing is over. */
 function leftFree(fp: FeaturePlacer, b: number, f: Feature, end: number, rim: Feature | null): boolean {
   const L = fp.sectionLength;
-  for (let k = Math.max(1, Math.floor(f.s / L) - 1); k <= Math.floor(end / L); k++) for (const g of fp.laidOut(k, b)) {
+  for (let k = Math.floor(end / L), top = Math.max(1, Math.floor((f.s - 25 - PAST) / L)); k >= top; k--) for (const g of fp.laidOut(k, b)) {
     // (most lie far off: nothing below asks about them)
     if (g.s > end + 6 || g.s + g.length + 25 < f.s || (Math.abs(g.lateral - f.lateral) > (g.width + f.width) / 2 + 60 && g.kind !== 'couloir')) continue;
     if (g === rim || g.kind === 'glade') continue; // (trees keep off a hit by themselves)
@@ -163,7 +174,7 @@ function clear(fp: FeaturePlacer, b: number, f: Feature, own: readonly Tunnel[],
 }
 
 /** A popper with its lip at (lip, l), as high as lands softly, its landing cut to fit its section; null where it does not fit. */
-function popper(fp: FeaturePlacer, b: number, flow: FlowRole, lip: number, l: number, own: readonly Tunnel[], rim: Feature | null = null, bare: Bare = new Map()): Feature | null {
+function popper(fp: FeaturePlacer, b: number, flow: FlowRole, lip: number, l: number, own: readonly Tunnel[], rim: Feature | null = null, bare = bareLine(lip - 60, 220)): Feature | null {
   const L = fp.sectionLength, s = lip - RAMP - TRACK, landing = Math.min(LANDING, (Math.floor(s / L) + 1) * L - lip - 3);
   if (landing < MIN_LANDING) return null;
   const f = blank('stepDown', flow, s, l, TRACK + RAMP + 1 + landing, WIDTH, HEIGHTS[0]!);
@@ -171,7 +182,15 @@ function popper(fp: FeaturePlacer, b: number, flow: FlowRole, lip: number, l: nu
   // (its height changes nothing about the ground it needs)
   if (!clear(fp, b, f, own, rim)) return null;
   const y = groundAt(fp, b, lip, l, flow === 'open', bare);
-  for (const H of HEIGHTS) if (lands(fp, lip, H, flow === 'open', y)) { f.height = H; return f; }
+  for (const H of HEIGHTS) if (lands(fp, lip, H, y)) {
+    if (!runsOut(fp, lip, flow === 'open', y)) return null;
+    if (flow === 'open') for (const dl of [0, -RUN_SIDE, RUN_SIDE]) {
+      const own = dl === 0 ? y : groundAt(fp, b, lip, l + dl, true, bareLine(lip - 60, 220));
+      if (thrownOver((s) => own(s) + H * (Math.max(0, s - lip + RAMP) / RAMP) ** POW, Math.cos(fp.pitchAt(lip)), lip - RUN_LAST, RUN_SPEEDS, RUN_OVER)) return null;
+    }
+    f.height = H;
+    return f;
+  }
   return null;
 }
 
@@ -311,7 +330,7 @@ function openLines(fp: FeaturePlacer, k: number, b: number, others: readonly Fea
   };
   const pop = (lip: number, l: number): Feature[] | null => once(`p${lip}/${l}`, () => {
     let bare = snow.get(l);
-    if (!bare) snow.set(l, (bare = new Map()));
+    if (!bare) snow.set(l, (bare = bareLine(s0 - 80, L + 300)));
     const f = popper(fp, b, 'open', lip, l, [], null, bare);
     return f && [f];
   });
