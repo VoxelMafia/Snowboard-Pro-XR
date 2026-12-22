@@ -15,6 +15,8 @@ const G = 9.81, RAD = Math.PI / 180;
 export const HEAD = 120, TAIL = 460;
 /** The start stands on a shelf: this many metres of it above the line (room for eight and the helicopter that drops them). */
 const SHELF = 24;
+/** From this depth on, metres, nobody rides out of a gap by themselves: they are put back beyond it. */
+const DEEP = 2.5;
 /** A kicker lies wholly inside one section of the mountain (FeaturePlacer asks no further). */
 export const SECTION = 260;
 /** Speeds deep snow settles at on a slope of 0, 5, .. 50 degrees, m/s, and how far it takes, m (measured on the game's physics). */
@@ -316,7 +318,7 @@ export class TrackBuilder {
     if (gap) {
       const a = Math.round(gap.from ?? 2);
       for (let k = 0; k <= gap.len + 1; k++) this.cuts[i0 + a + k] = gap.depth * smooth(Math.min(k + 0.5, gap.len + 1.5 - k) / 2.2);
-      this.zones.push({ kind: 'gap', s0: lipS + a - 1, s1: lipS + a + gap.len + 3, name });
+      if (gap.depth >= DEEP) this.zones.push({ kind: 'gap', s0: lipS + a - 1, s1: lipS + a + gap.len + 3, name });
       for (need = v * 0.4; need < v * 1.5; need += 0.5) if ((fly(need), landed) > a + gap.len + 1) break;
     }
     this.lastLanding = this.s;
@@ -349,7 +351,7 @@ export class TrackBuilder {
   trench(ahead: number, len: number, depth: number): this {
     const i = this.y.length - 1 + ahead;
     for (let k = 0; k <= len; k++) this.cuts[i + k] = depth * smooth(Math.min(k + 0.5, len + 0.5 - k) / 3);
-    this.zones.push({ kind: 'gap', s0: this.def.at + i - 1, s1: this.def.at + i + len + 2, name: 'Trench' });
+    if (depth >= DEEP) this.zones.push({ kind: 'gap', s0: this.def.at + i - 1, s1: this.def.at + i + len + 2, name: 'Trench' });
     return this;
   }
 

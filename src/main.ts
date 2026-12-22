@@ -424,6 +424,7 @@ const foot = new OnFoot({
 // The campaign (src/campaign): tracks that never change on the flanks of the mountain, alone or with the room.
 const campaign = new Campaign(room, new LocalBook(browserStore()), {
   say: (text, small = '') => { competition.call(text, small); if (text.length === 1 || text === 'Go!') sound.playOneShot('takeoff', text === 'Go!' ? 0.5 : 0.3, text === 'Go!' ? 1.6 : 1, 3200); },
+  lift: () => backOnBoard(0, 8),
   restart: () => { if (flow.restart() && xr.active) comfort.blink(); },
   ride: () => { if (menu.open) { menu.hide(); menu.onPlay?.(); } },
   result: (card) => {

@@ -9,6 +9,8 @@ export interface RunSample { s: number; l: number; holding: boolean; grounded: b
 const WIDE = 60, OUT = 3;
 /** A highlight counts as landed after this long in the air or on the rail in it, seconds, and no fall. */
 const SHOWN = 1;
+/** On the snow at the bottom of a gap for this long, seconds: nobody gets out of there by themselves. */
+const STUCK = 1.5;
 /** Part of the gold score a landed highlight adds. */
 const BONUS = 0.1;
 
@@ -23,19 +25,20 @@ export class TrackRun {
   falls = 0;
   landed = false;
   /** Set for one step: what just happened. */
-  news: 'start' | 'landed' | 'finish' | 'lost' | null = null;
+  news: 'start' | 'landed' | 'finish' | 'lost' | 'stuck' | null = null;
   private inside = false;
   private shown = 0;
   private fell = false;
   private was = false;
   private out = 0;
+  private low = 0;
   private lastS = 0;
 
   constructor(readonly track: Track) {}
 
   begin(): void {
     this.phase = 'wait';
-    this.time = this.points = this.falls = this.shown = this.out = 0;
+    this.time = this.points = this.falls = this.shown = this.out = this.low = 0;
     this.landed = this.inside = this.fell = this.was = false;
     this.news = null;
     this.lastS = this.track.start;
@@ -86,6 +89,10 @@ export class TrackRun {
     this.lastS = p.s;
     const half = t.half[Math.max(0, Math.min(t.count - 1, Math.round(p.s - t.from)))]!;
     this.out = Math.abs(p.l - this.middle(p.s)) > half + WIDE ? this.out + dt : 0;
+    let gap = false;
+    for (const z of t.zones) if (z.kind === 'gap' && p.s > z.s0 && p.s < z.s1) gap = true;
+    this.low = gap && p.grounded && !p.onRail && !p.crashed ? this.low + dt : 0;
+    if (this.low > STUCK) { this.low = 0; this.fell = true; this.news = 'stuck'; }
     if (this.out > OUT) { this.phase = 'void'; this.news = 'lost'; }
   }
 }

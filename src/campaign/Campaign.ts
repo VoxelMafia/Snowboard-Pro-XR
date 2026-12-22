@@ -15,6 +15,8 @@ export interface Card { medal: Medal; title: string; stats: string; board: strin
 export interface CampaignHooks {
   /** Big words in front of the rider for two seconds. */
   say(text: string, small?: string): void;
+  /** On the board again beyond the gap the rider dropped into (`rescue` says where). */
+  lift(): void;
   /** Back to the start (flow.restart). */
   restart(): void;
   /** Close the menu and ride: a round begins. */
@@ -192,6 +194,7 @@ export class Campaign implements Words {
     run.step(dt, p);
     if (run.news === 'landed') this.hooks.say('Highlight landed!', timed(track.def) ? '' : 'Bonus');
     else if (run.news === 'lost') this.hooks.say('Off the track', 'This run does not count');
+    else if (run.news === 'stuck') this.hooks.lift();
     else if (run.news === 'finish') this.finish(run, track.def);
   }
 

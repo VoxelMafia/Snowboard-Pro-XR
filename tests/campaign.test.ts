@@ -112,6 +112,16 @@ describe('a run', () => {
     expect(down(run, (s) => (s > t.start + 100 ? { l: t.centre + 300 } : {}))).toEqual(['start', 'lost']);
     expect(run.phase).toBe('void');
   });
+  it('lifts out whoever drops into a deep gap, once, without the highlight', () => {
+    const gap = { kind: 'gap' as const, s0: h.s0 + 10, s1: h.s0 + 40, name: 'Crack' }, run = new TrackRun({ ...t, zones: [h, gap] });
+    const go = (s: number, grounded: boolean, n: number): string[] => { const news: string[] = []; for (let k = 0; k < n; k++) { run.step(0.01, { ...at, holding: false, s, grounded }); if (run.news) news.push(run.news); } return news; };
+    run.begin();
+    expect(go(gap.s0 + 5, false, 150)).toEqual(['start']); // (long in the air, then on the bottom)
+    expect(go(gap.s0 + 15, true, 160)).toEqual(['stuck']);
+    expect(go(gap.s1 + 2, true, 300)).toEqual([]);
+    expect(go(h.s1 + 5, true, 10)).toEqual([]);
+    expect(run.landed).toBe(false);
+  });
   it('gives medals by points, by time or by both', () => {
     const p = TRACKS.find((d) => d.scoring === 'points')!, r = TRACKS.find(timed)!;
     expect([0, 1, 2].map((i) => medalFor(p, 999, p.points![i]!))).toEqual([1, 2, 3]);
@@ -143,7 +153,7 @@ describe('the score book', () => {
 describe('a room on a track', () => {
   const seat = (room: Room): { c: Campaign; log: string[]; cards: Card[] } => {
     const log: string[] = [], cards: Card[] = [];
-    const c = new Campaign(room, new LocalBook(store()), { say: (t) => log.push(t), restart: () => { log.push('restart'); c.startPoint(); c.begin(); }, ride: () => log.push('ride'), result: (card) => { if (card) cards.push({ ...card }); }, friendAt: () => 0, place: () => ({ s: 3000, l: 40 }) });
+    const c = new Campaign(room, new LocalBook(store()), { say: (t) => log.push(t), lift: () => log.push('lift'), restart: () => { log.push('restart'); c.startPoint(); c.begin(); }, ride: () => log.push('ride'), result: (card) => { if (card) cards.push({ ...card }); }, friendAt: () => 0, place: () => ({ s: 3000, l: 40 }) });
     room.onData = (f, d) => { c.party.hear(f, d); };
     return { c, log, cards };
   };
