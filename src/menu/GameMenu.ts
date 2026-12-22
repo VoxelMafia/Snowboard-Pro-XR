@@ -56,6 +56,8 @@ export class GameMenu {
   onTime: ((by: number) => void) | null = null;
   /** Settings > Reset ghosts, pressed twice: forget every kept run and old track. */
   onResetGhosts: (() => void) | null = null;
+  /** Settings > Export ghosts: save every kept run as a file. Returns how many runs went into it (0: none kept, no file). */
+  onExportGhosts: (() => number) | null = null;
   page: Page = 'ride';
   /** The page is open. */
   private inside = false;
@@ -511,13 +513,22 @@ export class GameMenu {
       ['Sound', [range('Sound', 'sound'), tick('Radio', 'radio'), this.pick('Station', STATIONS.map((s) => [s.id, s.name] as const), () => now.station, (v) => settings.set('station', v)), range('Music', 'music'),
         el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', textContent: 'Nightride FM' }), ' and ', el('a', { href: FLUX_HOME, target: '_blank', rel: 'noopener', textContent: 'FluxFM' }))]],
       ['Controls', [range('Mouse speed', 'mouse'), range('Pad rumble', 'rumble'), tick('Jump by itself at lips', 'autoJump')]],
-      ['Game', [tick('Points while riding', 'scores'), tick('Start with the dream run', 'dream'), this.resetGhosts(button)]],
+      ['Game', [tick('Points while riding', 'scores'), tick('Start with the dream run', 'dream'), this.exportGhosts(button), this.resetGhosts(button)]],
     ];
     const groups = all.map(([title, items]) => el('div', { className: 'group' }, el('h3', { textContent: title }), ...items));
     const open = (at: number): void => { for (let i = 0; i < all.length; i++) { groups[i]!.classList.toggle('now', i === at); tabs[i]!.setAttribute('aria-pressed', String(i === at)); } };
     const tabs = all.map(([title], i) => button(title, () => open(i)));
     open(0);
     return [el('div', { className: 'tabs' }, ...tabs), el('div', { className: 'groups' }, ...groups)];
+  }
+
+  private exportGhosts(button: MakeButton): HTMLButtonElement {
+    const b = button('Export ghosts', () => {
+      const n = this.onExportGhosts?.() ?? 0;
+      b.textContent = n ? `${n} run${n > 1 ? 's' : ''} saved to Downloads` : 'No ghosts kept yet';
+      setTimeout(() => { b.textContent = 'Export ghosts'; }, 4000);
+    });
+    return b;
   }
 
   /** A button that asks once more before the ghosts go: the first press arms it for a few seconds. */

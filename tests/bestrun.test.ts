@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { BestRun, TOP, forgetOldRuns, decode, encode, lineAt } from '../src/progress/BestRun';
+import { runsFile } from '../src/progress/ExportRuns';
 import { GRAB_KINDS, POSE_COUNT, crewUniforms, drawOutfits, poseIndex, wrapForSpin } from '../src/render/CrewModel';
 import { BestTrack } from '../src/render/BestTrack';
 import { forgetOldTracks } from '../src/living/TrackMemory';
@@ -13,7 +14,7 @@ function memory() {
 }
 /** One sample at 10 m/s, spinning slowly. */
 function at0(r: BestRun, s: number, l: number, down: boolean, rail = 0): void {
-  r.record({ s, l, down: down && !rail, time: s / 10, y: 1 + Math.sin(s / 30), yaw: ((s / 5 + Math.PI) % (2 * Math.PI)) - Math.PI, flip: 0, edge: 0.3, rail, grab: 0 });
+  r.record({ s, l, down: down && !rail, time: s / 10, y: 1 + Math.sin(s / 30), yaw: ((s / 5 + Math.PI) % (2 * Math.PI)) - Math.PI, flip: 0, edge: 0.3, rail, grab: 0, crashed: false });
 }
 /** Ride from s to e on a weaving line, in the air between a and b. */
 function ride(r: BestRun, s: number, e: number, off = 0, a = -1, b = -1): void {
@@ -95,15 +96,52 @@ describe('best run line', () => {
   });
 });
 
+describe('falls and stops', () => {
+  const sample = { s: 0, l: 0, down: true, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0, crashed: false };
+  it('notes where the rider fell and where they stood still, and keeps it', () => {
+    const store = memory(), r = new BestRun(store);
+    r.begin('a');
+    let time = 0;
+    const go = (s: number, crashed = false): void => { r.record({ ...sample, s, time, crashed }); time += 0.1; };
+    go(0); time += 30; // looking round before dropping in is no stop
+    for (let s = 1; s <= 100; s++) go(s);
+    for (let s = 101; s <= 110; s++) go(s, true); // falls at 101 m
+    time += 5; // and lies there
+    for (let s = 111; s <= 200; s++) go(s);
+    r.keep(10);
+    const line = r.begin('a')[0]!;
+    expect(line.notes!.map((n) => [line.s0 + n.i * 2, Math.round(n.stood)])).toEqual([[102, 0], [112, 5]]);
+    // The next run starts with none, and a run kept before they were noted still loads.
+    for (let s = 0; s <= 50; s++) go(s);
+    r.keep(20);
+    expect(r.begin('a')[0]!.notes).toEqual([]);
+    const old = JSON.parse([...store.m.values()][0]!) as Record<string, unknown>[];
+    delete old[0]!['notes'];
+    expect(decode(JSON.stringify(old))[0]!.notes).toBeUndefined();
+  });
+
+  it('exports every kept run and old track, and nothing else', () => {
+    const store = memory(), r = new BestRun(store);
+    for (const k of ['a', 'b']) { r.begin(k); ride(r, 0, 100); r.keep(5); }
+    store.set('sbx.tracks.v2.a', '[]');
+    store.set('sbx.riderName', 'private');
+    const file = runsFile({ length: store.m.size, key: (i) => [...store.m.keys()][i] ?? null, getItem: store.get });
+    expect(file.runs).toBe(2);
+    const kept = (JSON.parse(file.text) as { kept: Record<string, string> }).kept;
+    expect(Object.keys(kept).every((k) => /^sbx\.(best|tracks)\./.test(k))).toBe(true);
+    expect(Object.values(kept).flatMap((raw) => decode(raw)).map((x) => x.score)).toEqual([5, 5]);
+  });
+});
+
 describe('a changed mountain', () => {
-  it('drops runs and old tracks kept on an older terrain, and nothing else', () => {
-    const m = new Map([['sbx.best.v1.1337.212.-200', 'old'], ['sbx.best.v2.1337.212.-200', 'new'], ['sbx.tracks.v1.a', 'old'], ['sbx.progress.v1', 'keep']]);
+  it('keeps the runs of the last mountain for export, drops older ones, and touches nothing else', () => {
+    const m = new Map([['sbx.best.v1.1337.212.-200', 'old'], ['sbx.best.v2.1337.212.-200', 'last'], ['sbx.best.v3.a', 'new'], ['sbx.tracks.v2.a', 'old'], ['sbx.tracks.v3.a', 'last'], ['sbx.progress.v1', 'keep']]);
     const storage = { get length() { return m.size; }, key: (i: number) => [...m.keys()][i] ?? null, removeItem: (k: string) => { m.delete(k); } };
     expect(forgetOldRuns(storage) + forgetOldTracks(storage)).toBe(2);
-    expect([...m.keys()]).toEqual(['sbx.best.v2.1337.212.-200', 'sbx.progress.v1']);
+    expect([...m.keys()]).toEqual(['sbx.best.v2.1337.212.-200', 'sbx.best.v3.a', 'sbx.tracks.v3.a', 'sbx.progress.v1']);
     const r = new BestRun({ get: (k) => m.get(k) ?? null, set: (k, v) => { m.set(k, v); } });
     r.begin('x'); ride(r, 0, 100); r.keep(5);
-    expect(m.has('sbx.best.v2.x')).toBe(true); // new runs go under the new version
+    expect(m.has('sbx.best.v3.x')).toBe(true); // new runs go under the new version
   });
 });
 
@@ -249,7 +287,7 @@ describe('ghost riders', () => {
     r.begin('a');
     for (let s = 0; s <= 1000; s += 0.4) {
       const air = s > 500 && s < 530, grab = s > 506 && s < 522 ? 5 : 0; // a stalefish in the middle of the air
-      r.record({ s, l: 0, down: !air, time: s / 10, y: 1, yaw: 0, flip: 0, edge: 0, rail: 0, grab });
+      r.record({ s, l: 0, down: !air, time: s / 10, y: 1, yaw: 0, flip: 0, edge: 0, rail: 0, grab, crashed: false });
     }
     r.keep(9);
     const g = new GhostRiders(spline, ground as never), eye = new Object3D();
@@ -279,7 +317,7 @@ describe('ghost riders', () => {
       o.height = floor + (s > 200 && s < 400 && !inside ? 12 : 0); o.normal.set(0, 0.928, -0.371); return o; } };
     const r = new BestRun(memory());
     r.begin('a');
-    for (let s = 0; s <= 1000; s += 0.4) r.record({ s, l: 0, down: true, time: s / 10, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0 });
+    for (let s = 0; s <= 1000; s += 0.4) r.record({ s, l: 0, down: true, time: s / 10, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0, crashed: false });
     r.keep(9);
     const g = new GhostRiders(spline, tube as never), eye = new Object3D();
     for (const cut of ['near', 'far'] as const) (g as unknown as Record<string, { dressed: boolean }>)[cut]!.dressed = true;

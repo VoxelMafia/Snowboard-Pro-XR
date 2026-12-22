@@ -42,3 +42,25 @@ export function valueNoise2(seed: number, x: number, y: number): number {
   const a = lattice(seed, xi, yi), b = lattice(seed, xi + 1, yi), d = lattice(seed, xi, yi + 1), e = lattice(seed, xi + 1, yi + 1);
   return a + (b - a) * u + (d - a) * v + (a - b - d + e) * u * v;
 }
+
+/**
+ * valueNoise2 for one seed, for a reader that walks: neighbouring points mostly lie in the same
+ * lattice cell, whose four corners are kept from the last call. The very same numbers.
+ */
+export class CellNoise {
+  private readonly c = new Float64Array(4);
+  private xi = NaN;
+  private yi = NaN;
+  constructor(private readonly seed: number) {}
+  at(x: number, y: number): number {
+    const xi = Math.floor(x), yi = Math.floor(y), c = this.c;
+    if (xi !== this.xi || yi !== this.yi) {
+      this.xi = xi; this.yi = yi;
+      c[0] = lattice(this.seed, xi, yi); c[1] = lattice(this.seed, xi + 1, yi); c[2] = lattice(this.seed, xi, yi + 1); c[3] = lattice(this.seed, xi + 1, yi + 1);
+    }
+    const xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const a = c[0]!, b = c[1]!, d = c[2]!, e = c[3]!;
+    return a + (b - a) * u + (d - a) * v + (a - b - d + e) * u * v;
+  }
+}

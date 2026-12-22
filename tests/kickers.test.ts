@@ -19,7 +19,7 @@ const BANDS = [-2, -1, 0, 1], LAST = 40;
 describe('backcountry kickers', () => {
   const { fp, spline, terrain } = world(1337);
   const all: { f: Feature; k: number; b: number }[] = [];
-  for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.runIn !== undefined && !f.sculpt && !f.head) all.push({ f, k, b }); // (monsters and line heads have suites of their own)
+  for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.runIn !== undefined && !f.sculpt && !f.head && !f.flow) all.push({ f, k, b }); // (monsters, line heads and the flow lines' poppers have suites of their own)
   const tiltAt = (s: number, l: number): number => Math.abs(fp.groundOffset(s, l + 6) - fp.groundOffset(s, l - 6)) / 12;
   const tag = (f: Feature): string => `kicker s=${f.s.toFixed(0)} l=${f.lateral.toFixed(0)} h=${f.height.toFixed(1)}`;
 
