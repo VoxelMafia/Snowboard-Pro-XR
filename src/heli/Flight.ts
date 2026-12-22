@@ -30,6 +30,8 @@ export const LEAST = 3.4, MOST = 170, TREETOPS = 15;
 /** Height it takes off to, and height over the snow a rider jumps from; at most JUMP_MOST and JUMP_FAST. */
 export const TAKE_OFF = 26, JUMP_FROM = 4.2, JUMP_MOST = 8.5, JUMP_FAST = 14;
 const CLIMB = 13, SINK = 19;
+/** Fastest turn in the headset, rad/s (by looking it is two thirds of this). */
+const GENTLE = 0.45;
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const smooth = (a: number, b: number, v: number): number => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -48,6 +50,8 @@ export class FlightModel {
   hold = 0; clear = 0;
   /** Lowest it may hold here (higher over trees). */
   floor = LEAST;
+  /** In the headset: turns slowly and rises and sinks softly, as the whole view goes with it. */
+  gentle = false;
   private ground = 0;
   private treeIn = 0;
 
@@ -85,12 +89,12 @@ export class FlightModel {
       if (i === 1) rise = (g - this.ground) / t;
       want = Math.max(want, g + Math.min(this.hold, 16));
     }
-    const vy = clamp((want - this.y) * 0.9 + rise, -SINK, CLIMB), a = 9 * dt;
+    const vy = clamp((want - this.y) * 0.9 + rise, -SINK, CLIMB), a = (this.gentle ? 5 : 9) * dt;
     this.vy += clamp(vy - this.vy, -a, a);
 
     // Turning: with the turn stick, and with the slide stick too once it flies forward (then it banks round instead of slipping).
     const flying = smooth(6, 16, this.speed);
-    const rate = -clamp(st.turn + st.slide * flying, -1, 1) * (1.15 - 0.45 * flying);
+    const rate = -clamp(st.turn + st.slide * flying, -1, 1) * (this.gentle ? GENTLE : 1.15 - 0.45 * flying);
     this.yawRate += (rate - this.yawRate) * Math.min(1, dt * 3.2);
     this.yaw = wrapAngle(this.yaw + this.yawRate * dt);
 

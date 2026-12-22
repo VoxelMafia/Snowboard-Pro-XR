@@ -21,11 +21,11 @@ describe('flying the helicopter', () => {
     expect(f.model.clear).toBeGreaterThan(TAKE_OFF - 2);
   });
 
-  it('flies down, across and up the hill, never into the snow', () => {
+  for (const gentle of [false, true]) it(`flies down, across and up the hill, never into the snow${gentle ? ', in the headset too' : ''}`, () => {
     for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2, 0.7]) {
       const f = boarded(0, 900);
       fly(f, 10);
-      f.model.yaw = yaw;
+      f.model.yaw = yaw; f.model.gentle = gentle;
       let low = Infinity, fast = 0;
       for (let t = 0; t < 20; t += DT) { f.step(DT, { move: 1, slide: 0, turn: 0, lift: 0.3 }, false); low = Math.min(low, f.model.y - cone.height(f.model.x, f.model.z)); fast = Math.max(fast, f.model.speed); }
       expect(low).toBeGreaterThan(6);
@@ -44,6 +44,19 @@ describe('flying the helicopter', () => {
     expect(topSpeed(4)).toBeLessThan(10);
   });
 
+  it('in the headset, turns the view slowly and lifts it softly', () => {
+    const f = boarded(0, 900);
+    f.model.gentle = true;
+    fly(f, 12);
+    let vy = f.model.vy;
+    for (let t = 0; t < 6; t += DT) {
+      f.step(DT, { move: 1, slide: 1, turn: 1, lift: 1 }, false);
+      expect(Math.abs(f.model.yawRate)).toBeLessThan(0.46);
+      expect(Math.abs(f.model.vy - vy) / DT).toBeLessThan(5.1);
+      vy = f.model.vy;
+    }
+  });
+
   it('keeps over the treetops', () => {
     const forest: FlightWorld = { ...cone, open: (x) => Math.abs(x) > 20 };
     const f = boarded(0, 900, forest);
@@ -57,8 +70,9 @@ describe('flying the helicopter', () => {
   });
 
   it('asked to jump from high up, comes down nose first down the hill and lets the rider go low and slow', () => {
-    for (const [x, z] of [[0, 900], [900, 0], [-600, -600]] as const) {
+    for (const gentle of [false, true]) for (const [x, z] of [[0, 900], [900, 0], [-600, -600]] as const) {
       const f = boarded(x, z);
+      f.model.gentle = gentle;
       fly(f, 10);
       fly(f, 4, { move: 1, slide: 0, turn: 0, lift: 0 });
       f.step(DT, hands(), true);

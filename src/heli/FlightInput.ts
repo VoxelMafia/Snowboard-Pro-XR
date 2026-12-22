@@ -77,8 +77,8 @@ export class FlightInput {
     // Looking to the side turns it that way, gently, once the head is well off the nose.
     const off = wrapAngle(gaze), side = Math.sign(off) * Math.max(0, Math.min(1, (Math.abs(off) - 0.3) / 0.8));
     this.turned = Math.abs(st.turn) > 0.1;
-    if (sticks) { if (!this.turned && st.move > 0.2) st.turn = -side * 0.6; } else {
-      st.turn = -side * 0.7;
+    if (sticks) { if (!this.turned && st.move > 0.2) st.turn = -side * 0.66; } else {
+      st.turn = -side * 0.66;
       st.move = pitch < -0.6 ? 0 : 0.75;
       st.lift = pitch > 0.25 ? 0.6 : pitch < -0.35 ? -0.6 : 0;
     }
