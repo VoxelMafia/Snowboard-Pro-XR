@@ -1607,7 +1607,7 @@ function renderFrame(alpha: number): void {
   a.chatter = physics.chatter; a.wobble = physics.wobble; a.rail = s.rail ? s.rail.rail.kind : null; a.veil = flow.veil;
   sound.update(a);
 
-  heliRide.frame(dt, rig.board.position, origin, camera.getWorldPosition(eyePos), day ? day.night : 0, xr.active);
+  heliRide.frame(dt, rig.board.position, origin, camera.getWorldPosition(eyePos), day ? day.night : 0, xr.active, xr.active && (s.holding || xr.choosing));
   xr.note = heliRide.note;
   // Snowballs fly in every game in the room; the board lies where it was left.
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);
@@ -2018,7 +2018,7 @@ function updateHeli(dt: number): void {
     spline.toWorldXZ(at, lot.l, heliXZ);
     if (heli.send(heliXZ[0]!, heliXZ[1]!, yawDown(at, lot.l), s.position)) heliLot = lot;
   } else if (!lot) heliLot = null;
-  heli.update(dt, origin, day ? day.night : 0, camera.aspect);
+  heli.update(dt, origin, day ? day.night : 0, camera.aspect, s.position);
   if (!xr.active) heli.lead(camera);
   framing.update(dt, camera, menu.rider, xr.active);
 }
