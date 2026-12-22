@@ -98,6 +98,8 @@ export class XRRig {
   maxTwist = 50 * Math.PI / 180;
   /** Gloves are drawn this share of the real hand's distance from the shoulder (see PovBody.reachScale). */
   reachScale = 0.85;
+  /** Calm view: where the camera glides (render space), instead of the drone tied to the board; null = the drone. */
+  glide: THREE.Vector3 | null = null;
   /** Set when the rider holds both hands above the head (view toggle gesture); consumer clears it. */
   toggleRequested = false;
   private droneY = NaN;
@@ -119,7 +121,11 @@ export class XRRig {
     this.dolly.rotation.set(0, yaw, 0);
     this.off.set(stance.cx, 0, stance.cz).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
     this.dolly.position.copy(boardPos).sub(this.off);
-    if (this.thirdPerson) {
+    if (this.thirdPerson && this.glide) {
+      // The player's calibrated spot sits under the gliding eye; the head moves freely round it.
+      this.dolly.position.set(this.glide.x - this.off.x, this.glide.y - stance.headHeight, this.glide.z - this.off.z);
+      this.droneY = NaN;
+    } else if (this.thirdPerson) {
       this.dir.set(-Math.sin(travelYaw), 0, -Math.cos(travelYaw)); // world line of travel
       this.dolly.position.addScaledVector(this.dir, -this.droneBack);
       const want = boardPos.y + this.droneUp;

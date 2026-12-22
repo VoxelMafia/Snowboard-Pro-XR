@@ -13,7 +13,7 @@ import type { QualityProfile } from '../vr/QualityProfile';
 
 /** Everything main.ts hands the mountain views; names match main.ts so the body reads the same. */
 export interface MountainViewDeps {
-  scene: THREE.Scene; renderer: THREE.WebGLRenderer; camera: THREE.PerspectiveCamera;
+  scene: THREE.Scene;
   params: URLSearchParams; seed: number; quality: QualityProfile; safeLevel: number;
   spline: SlopeSpline; features: FeaturePlacer; terrain: ChunkGenerator; trailMap: TrailMap; carSave: CarSave;
   decorate: NonNullable<ConstructorParameters<typeof ChunkGenerator>[1]['decorate']>;
@@ -22,7 +22,7 @@ export interface MountainViewDeps {
 
 /** The ground the rider sees: near and far terrain rings, the mountain threads, rails and kickers. */
 export function buildMountainViews(deps: MountainViewDeps) {
-  const { scene, renderer, camera, params, seed, quality, safeLevel, spline, features, terrain, trailMap, carSave, decorate, decorateSteps } = deps;
+  const { scene, params, seed, quality, safeLevel, spline, features, terrain, trailMap, carSave, decorate, decorateSteps } = deps;
   const terrainView = new TerrainRenderer(terrain, features, {
     seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees,
     tileSplit: quality.nearTileSplit, rowsPerTile: quality.nearRowsPerTile,
@@ -67,7 +67,6 @@ export function buildMountainViews(deps: MountainViewDeps) {
   }
   const railView = new RailRenderer(features, quality.name === 'desktop' ? 16 : 12, quality.name === 'desktop');
   carSave.attach(scene, terrain, quality.name === 'desktop');
-  carSave.bindHeadset(renderer, camera);
   scene.add(railView.group);
   // Backcountry kickers: blue paint on every lip, and a snow wedge where the coarse far ring would lose one.
   const kickerView = new KickerRenderer(features, terrain, quality.nearCell, terrainView.covered,

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { HoloHud } from '../render/HoloHud';
 import { BodyInput } from './BodyInput';
+import { CalmDeck } from './CalmDeck';
+import { ChoiceCard, type Choice } from './ChoiceCard';
 import { EdgeHaptics } from './Haptics';
 import { FramePacer } from './FramePacer';
 import { Panel } from './Panel';
@@ -13,6 +15,16 @@ import { XRRig } from './XRRig';
 import { XRSessionManager } from './XRSessionManager';
 
 type Phase = 'off' | 'hold' | 'countdown' | 'riding';
+
+/** What the player can answer on the stop card. */
+export type StopChoice = 'on' | 'calm' | 'full' | 'leave';
+/** Why the ride stopped: they asked, the system menu came up or the headset came off, or the first minute is over. */
+export type StopWhy = 'asked' | 'away' | 'minute';
+
+/** A hand this near the eyes is reaching for the headset, metres (a wrist: the palm is then on the visor). */
+const AT_HEADSET = 0.24;
+/** A and X, one bit each (XRStatus.buttons). */
+const STOP_BUTTONS = (1 << 4) | (1 << 12);
 
 /** What a hand-raise gesture needs: one hand up at eye level, the other clearly lower (or not tracked). */
 type Hand = { x: number; y: number; z: number } | null;
@@ -38,6 +50,20 @@ export class XRMode {
   readonly haptics = new EdgeHaptics();
   /** The last minutes of riding, frame by frame, for offline replay and tuning (Save ride button after VR). */
   readonly recorder = new RideRecorder();
+  /** The calm ride: sitting, facing forward, the rider watched from behind (see VrRide). The game sets it in onBegin. */
+  calm = false;
+  /** A session (or a change of ride) begins, before calibration: the game picks the ride and where it starts. */
+  onBegin: (() => void) | null = null;
+  /** The answer on the stop card. Until resume() or recalibrate() the world stays still and dark. */
+  onChoice: ((what: StopChoice) => void) | null = null;
+  /** Everything stands still: the ride is held and the world is dark, only the platform and a card are there. */
+  stopped = false;
+  /** How dark the world is, 0..1: down at once on a stop, back up slowly. */
+  veil = 0;
+  readonly card = new ChoiceCard<StopChoice>();
+  private readonly deck = new CalmDeck();
+  private handNear = 0;
+  private stopButtons = 0;
   private readonly rec = { travelYaw: 0, boardYaw: 0, frameYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 0, grounded: true };
   private stickHeld = 0;
   private wasHolding = false;
@@ -101,17 +127,26 @@ export class XRMode {
       this.result = null;
       this.panel.hide();
       this.diagPanel.hide();
+      this.card.close();
+      this.deck.hide();
+      this.stopped = false;
+      this.veil = 0;
       this.rig.exit(this.camera, this.hud);
       this.recorder.sessionEnded();
       onExit();
     });
     // A controller trigger or a hand pinch also restarts from the result card; a grip squeeze toggles diagnostics.
-    this.manager.onSelect = () => { if (this.choosing) this.chosen = true; else if (this.result && this.result.time > 0.5) this.restartRequested = true; };
+    this.manager.onSelect = () => {
+      if (this.stopped) this.card.press();
+      else if (this.choosing) this.chosen = true;
+      else if (this.result && this.result.time > 0.5) this.restartRequested = true;
+    };
+    this.manager.onAway = () => this.stop('away');
     this.manager.onSqueeze = () => { this.diag = !this.diag; };
     this.rig = new XRRig();
     this.camera = camera;
     this.hud = hud;
-    this.rig.dolly.add(this.panel.mesh, this.diagPanel.mesh);
+    this.rig.dolly.add(this.manager.head, this.panel.mesh, this.diagPanel.mesh, this.deck.mesh, this.card.panel.mesh);
     this.diagPanel.mesh.renderOrder = 49;
     if (typeof window !== 'undefined') (window as unknown as { __tune: unknown }).__tune = this.input.tune;
     this.recorder.attach(this.input);
@@ -130,13 +165,41 @@ export class XRMode {
 
   private begin(): void {
     this.rig.enter(this.camera, this.hud);
+    this.recalibrate();
+  }
+
+  /** From the still hold on: a new session, or the other kind of ride (which is sat in another way). */
+  recalibrate(): void {
     this.phase = 'hold';
+    this.onBegin?.();
+    this.input.calm = this.calm;
+    this.stopped = false;
+    this.card.close();
+    this.input.lookNeutral = NaN;
     this.side = this.manager.side; // picked on the page with the Enter VR button
     this.holdFrames = this.hipFrames = 0;
     this.result = null;
     this.restartRequested = false;
     this.paused = false;
     this.calibrator.reset();
+  }
+
+  /** Stop everything, now: the ride is held and the world goes dark and still, whatever was going on. */
+  stop(why: StopWhy): void {
+    if (this.phase === 'off' || this.stopped) return;
+    this.stopped = true;
+    this.handNear = 0;
+    this.panel.hide();
+    const other: Choice<StopChoice> = this.calm ? { key: 'full', text: 'Full ride, through my own eyes' } : { key: 'calm', text: 'Calm ride, from behind the rider' };
+    const leave: Choice<StopChoice> = { key: 'leave', text: 'Leave VR' };
+    if (why === 'minute') this.card.show('That was your first minute', 'Queasy? Leave now and come back in an hour or more.\nFeeling good? Ride on. Look at an answer to choose.', [{ key: 'on', text: 'Ride on, calm' }, other, leave]);
+    else this.card.show('Stopped', 'Nothing moves until you say so. Take your time.\nLook at an answer to choose it.', [{ key: 'on', text: 'Ride on' }, other, leave]);
+  }
+
+  /** On with the ride: the light comes back slowly. */
+  resume(): void {
+    this.stopped = false;
+    this.card.close();
   }
 
   /** The run is over: show the result card in the headset until the rider asks for another run. */
@@ -190,6 +253,15 @@ export class XRMode {
     const body = this.input.body;
     if (!this.manager.readBody(frame, this.input.stance, body)) return;
     const h = body.head;
+    this.watchStop(dt, h, body.left, body.right);
+    this.veil = this.stopped ? Math.min(1, this.veil + dt / 0.12) : Math.max(0, this.veil - dt / 0.8);
+    if (this.stopped || (this.calm && this.phase !== 'hold')) this.deck.show(this.phase === 'hold' ? h.x : this.input.stance.cx, this.phase === 'hold' ? h.z : this.input.stance.cz, this.phase === 'hold' ? h.y : this.input.stance.headHeight, this.stopped);
+    else this.deck.hide();
+    if (this.stopped) {
+      const said = this.card.update(dt, h);
+      if (said) this.onChoice?.(said);
+      return;
+    }
     // Keep prompts floating 1.4 m in front of the face at eye height (in player space).
     this.panelTarget.set(h.x + h.fx * 1.4, h.y - 0.1, h.z + h.fz * 1.4);
     this.panel.mesh.position.lerp(this.panelTarget, Math.min(1, dt * 3));
@@ -200,7 +272,8 @@ export class XRMode {
       this.holdFrames++;
       if (body.hips) this.hipFrames++;
       const st = this.calibrator.push(dt, h.x, h.y, h.z, h.fx, h.fz, this.side, body.hips?.y);
-      this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, `Sit sideways like on your board, relaxed and upright.\nLook straight ahead: the slope runs to your ${this.side === 'regular' ? 'LEFT' : 'RIGHT'}.\nHold still.`, this.calibrator.progress);
+      if (this.calm) this.panel.show('Calm ride', `Sit down and face forward, relaxed and upright.\n${STOP_HINT}\nHold still.`, this.calibrator.progress);
+      else this.panel.show(`Stance: ${this.side === 'regular' ? 'Regular' : 'Goofy'}`, `Sit sideways like on your board, relaxed and upright.\nLook straight ahead: the slope runs to your ${this.side === 'regular' ? 'LEFT' : 'RIGHT'}.\nHold still.`, this.calibrator.progress);
       if (st) {
         // Decide once which signal steers: tracked hips if the headset really delivered them during
         // the hold, otherwise head and hands. Never switched mid-run (the two read differently).
@@ -208,17 +281,20 @@ export class XRMode {
         // Eyes well below standing height: the rider is sitting. A seated pelvis doesn't move, so
         // steering comes from the head and upper body whatever the headset reports for the hips.
         this.input.seated = SEATED ?? st.headHeight < 1.35;
+        // Calm: they face down the line, so the board's nose is where they look and its toes are off to one side.
+        if (this.calm) { st.toeYaw = wrapAngle(st.toeYaw - (this.side === 'regular' ? 1 : -1) * Math.PI / 2); this.input.useHips = false; }
         if (!this.input.useHips) st.hipHeight = st.headHeight * 0.53;
         // The rider sits sideways on the board like a snowboarder: the chest (the gaze during the
         // hold) faces the toe edge, the nose of the board and the fall line are over the lead
         // shoulder. The room is then turned so that the mountain falls away to that side.
         this.input.stance = st;
+        if (this.calm) this.veil = 1; // the room turns to the slope now: in the dark, then the light comes up
         this.countdown = COUNTDOWN;
         this.phase = 'countdown';
         // The countdown doubles as the reach measurement: how far this rider leans to each side.
         this.input.lean.reset();
         this.input.lean.beginRange();
-        this.panel.show(`Starting in ${COUNTDOWN}`, LEAN_HINT);
+        this.panel.show(`Starting in ${COUNTDOWN}`, this.calm ? CALM_HINT : LEAN_HINT);
       }
       return;
     }
@@ -229,7 +305,7 @@ export class XRMode {
         this.input.observeLook(dt);
         // The slope is already shown where this rider will look down it.
         this.rig.lineYaw = this.input.viewYaw;
-        this.panel.show(`Starting in ${Math.ceil(this.countdown)}`, LEAN_HINT, 1 - this.countdown / COUNTDOWN);
+        this.panel.show(`Starting in ${Math.ceil(this.countdown)}`, this.calm ? CALM_HINT : LEAN_HINT, 1 - this.countdown / COUNTDOWN);
       } else {
         this.input.lean.endRange(this.input.seated);
         // The calibrated stance is sideways to the board. Record the actual local travel heading
@@ -288,11 +364,25 @@ export class XRMode {
       else if (this.result) this.updateResult(dt, h.y, body.left, body.right);
       else if (this.holding) {
         const lead = this.input.stance.side === 'regular' ? 'LEFT' : 'RIGHT';
-        this.panel.show('Ready to drop in', this.input.seated
+        if (this.calm) this.panel.show('Ready when you are', `Lean forward a little to start.\nLook left or right, or lean, and the rider turns.\n${STOP_HINT}${this.crewLine}`);
+        else this.panel.show('Ready to drop in', this.input.seated
           ? `Lean toward your ${lead} side to start.\nLook where you want to go: the board follows your eyes.\nLean forward (toes) or back (heels) to carve harder.\nDuck + up = ollie.${this.crewLine}`
           : `Face down the hill. Step your ${lead} foot forward\ninto your riding stance to start.\nLook where you want to go: the board follows your eyes.${this.crewLine}`, this.input.seated ? -1 : Math.min(1, this.holdTime));
       } else this.panel.hide();
     }
+  }
+
+  /**
+   * Stopping has to work without thinking or looking for a button: a hand on the headset, which is where
+   * a hand goes by itself when the ride gets too much, or A / X on a controller. While stopped, A / X answer.
+   */
+  private watchStop(dt: number, h: { x: number; y: number; z: number }, l: TrackedHand | null, r: TrackedHand | null): void {
+    const near = (p: TrackedHand | null): boolean => { const u = usable(p); return !!u && Math.hypot(u.x - h.x, u.y - h.y, u.z - h.z) < AT_HEADSET; };
+    this.handNear = near(l) || near(r) ? this.handNear + dt : 0;
+    const buttons = this.manager.status.buttons & STOP_BUTTONS, pressed = (buttons & ~this.stopButtons) !== 0;
+    this.stopButtons = buttons;
+    if (this.stopped) { if (pressed) this.card.press(); }
+    else if (pressed || this.handNear > 0.1) this.stop('asked');
   }
 
   /** True once when the rider has stepped out of the start hold into their riding stance. */
@@ -445,6 +535,11 @@ export class XRMode {
 
 /** Seconds between the still hold and the start: time to lean both ways and settle over the lead shoulder. */
 const COUNTDOWN = 5;
+
+/** How to stop, said before every ride. */
+const STOP_HINT = 'To stop at any moment: put a hand on your headset, or press A or X.';
+
+const CALM_HINT = `Lean right and left as far as feels good, then sit up straight\nand look down the slope, where you want to ride.\n${STOP_HINT}`;
 
 const LEAN_HINT = 'Now lean forward (toes) and back (heels) as far as feels good.\nThen centre yourself, front shoulder down the hill,\nand look over it to where you want to ride: that look is straight ahead.';
 
