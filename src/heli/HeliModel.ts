@@ -100,8 +100,14 @@ const paintV = (left: boolean, y: number): number => (left ? 0.5 : 0) + 0.5 * Ma
 /** A white spot in it, for everything that has a plain colour. */
 const PLAIN = new THREE.Vector2(0.004, 0.996);
 
+/** The desktop's build, the headset's and the phones', and what the latter show from FAR_OFF on. */
+type Detail = 'fine' | 'light' | 'far';
+const pick = (how: Detail, fine: number, light: number, far: number): number => (how === 'fine' ? fine : how === 'light' ? light : far);
+
 /** Triangles being gathered: place, normal, colour, and spot in the paint job. */
 class Bag {
+  /** `how`: how finely its shapes are laid. Far off, what is thinner than a finger's length is left out. */
+  constructor(readonly how: Detail = 'fine') {}
   readonly pos: number[] = []; readonly nor: number[] = []; readonly col: number[] = []; readonly uv: number[] = [];
   private readonly c = new THREE.Color();
 
@@ -121,15 +127,39 @@ class Bag {
   }
 
   box(w: number, h: number, d: number, x: number, y: number, z: number, hex: number, turn?: THREE.Euler): this {
-    const g = new THREE.BoxGeometry(w, h, d);
+    const thin = Math.min(w, h, d);
+    // (of the thin strips far off only the bright straps on the seats still tell)
+    if (this.how === 'far' && (thin < 0.01 || Math.max(w, h, d) * thin < (thin < 0.015 ? 0.006 : 0.013))) return this;
+    let g: THREE.BufferGeometry = new THREE.BoxGeometry(w, h, d);
+    // A flat strip as thin as paint: only its two broad faces.
+    if (this.how !== 'fine' && thin < 0.015 && w + h + d - thin - Math.max(w, h, d) > 2 * thin) {
+      const side = thin === w ? 0 : thin === h ? 2 : 4;
+      g = g.toNonIndexed();
+      for (const name of ['position', 'normal', 'uv']) { const a = g.getAttribute(name), n = a.itemSize * 6; g.setAttribute(name, new THREE.BufferAttribute((a.array as Float32Array).slice(side * n, (side + 2) * n), a.itemSize)); }
+    }
     if (turn) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(turn));
     return this.add(g.translate(x, y, z), hex);
   }
 
+  /** A round part of (across, up) pieces on the desktop, fewer elsewhere. `size`: how big it is (m). */
+  ball(size: number, across: number, up: number, ...part: number[]): THREE.SphereGeometry {
+    const k = pick(this.how, 1, 0.7, 0.45);
+    return new THREE.SphereGeometry(size, Math.max(5, Math.round(across * k)), Math.max(3, Math.round(up * k)), ...part);
+  }
+
+  /** As many sides for something round. */
+  sides(n: number): number { return Math.max(this.how === 'far' ? 4 : 5, Math.round(n * pick(this.how, 1, 0.65, 0.4))); }
+
   rod(points: readonly (readonly [number, number, number])[], r: number, hex: number, steps = 10, sides = 8): this {
+    if (this.how === 'far' && r < 0.02) return this;
+    if (this.how !== 'fine') {
+      // (what is as thin as a finger shows no edges; its ends sit in something, or are too small to see into)
+      sides = this.how === 'far' ? 3 : r < 0.02 ? 3 : Math.max(5, sides - 2);
+      steps = Math.max(points.length > 2 ? points.length - 1 : 1, Math.round(steps * pick(this.how, 1, 0.6, 0.3)));
+    }
     const path = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)), false, 'centripetal');
     this.add(new THREE.TubeGeometry(path, steps, r, sides), hex);
-    for (const at of [0, 1]) this.add(new THREE.SphereGeometry(r, sides, 5).translate(...points[at ? points.length - 1 : 0]!), hex);
+    if (this.how === 'fine' || (this.how === 'light' && r > 0.045)) for (const at of [0, 1]) this.add(new THREE.SphereGeometry(r, sides, pick(this.how, 5, 4, 3)).translate(...points[at ? points.length - 1 : 0]!), hex);
     return this;
   }
 
@@ -174,12 +204,12 @@ const DARK = new THREE.Color(0x333940);
 const LINING = 0.035;
 
 /** Lay the hull out quad by quad: paint and glass outside, a dark lining inside. */
-function layHull(bags: Record<Kind, Bag>, detail: number): void {
+function layHull(bags: Record<Kind, Bag>, how: Detail): void {
   const zs = lines(
     [HULL[0]![0], 2.86, 2.8, 2.1, 1.72, FRONT_DOOR.front, FRONT_DOOR.front - 0.04, 1.6, 1.12, FRONT_DOOR.back + 0.08, FRONT_DOOR.back, DOOR.front, DOOR.front - 0.12, DOOR.back + 0.13, DOOR.back, HULL.at(-1)![0]],
-    [2.99, 2.94, 2.7, 2.6, 2.45, 2.3, 1.9, 1.4, 1.25, 0.9, -1.2, -1.4, -1.6, -1.85, -2.1, -2.4, -2.7, -3, -3.4, -4.2, -5.2, -6.9, -7.1].filter((_, i) => detail > 0.7 || i % 2 === 0), 0.045);
-  const quarter = lines([-Math.PI / 2, -1.05, DOOR.low, -0.3, -0.02, 0.03, 0.12, 0.74, DOOR.high, 0.98, Math.PI / 2 - 0.08, Math.PI / 2 - 0.04, Math.PI / 2],
-    [-1.4, -1.22, -0.88, -0.48, -0.15, 0.24, 0.36, 0.48, 0.61, 1.12, 1.26, 1.4].filter((_, i) => detail > 0.7 || i % 2 === 1), 0.03);
+    [2.99, 2.94, 2.7, 2.6, 2.45, 2.3, 1.9, 1.4, 1.25, 0.9, -1.2, -1.4, -1.6, -1.85, -2.1, -2.4, -2.7, -3, -3.4, -4.2, -5.2, -6.9, -7.1].filter((_, i) => i % pick(how, 1, 2, 4) === 0), 0.045);
+  const quarter = lines([-Math.PI / 2, -1.05, DOOR.low, -0.02, 0.03, 0.12, 0.74, DOOR.high, ...(how === 'far' ? [1.2] : [-0.3, 0.98, Math.PI / 2 - 0.08]), Math.PI / 2 - 0.04, Math.PI / 2],
+    [-1.4, -1.22, -0.88, -0.48, -0.15, 0.24, 0.36, 0.48, 0.61, 1.12, 1.26, 1.4].filter((_, i) => how === 'fine' || (how === 'light' && i % 2 === 1)), 0.03);
   const round = [...quarter, ...quarter.slice(0, -1).reverse().map((a) => Math.PI - a)];
   const n = Array.from({ length: 4 }, () => new THREE.Vector3()), p = Array.from({ length: 4 }, () => new THREE.Vector3());
   const white = new THREE.Color(1, 1, 1), flip = new THREE.Vector3(), deep = new THREE.Vector3();
@@ -192,7 +222,7 @@ function layHull(bags: Record<Kind, Bag>, detail: number): void {
       const pane = kind.endsWith('lass');
       for (const k of [0, 1, 2, 0, 2, 3]) bag.vert(p[k]!, n[k]!, white, paintU(left, p[k]!.z), paintV(left, p[k]!.y));
       // The lining, seen through the glass and the open door: only round the cabin.
-      if (!pane && za > -1.3 && zb < 2.95) for (const k of [0, 2, 1, 0, 3, 2]) bag.vert(deep.copy(p[k]!).addScaledVector(n[k]!, -LINING), flip.copy(n[k]!).negate(), DARK, PLAIN.x, PLAIN.y);
+      if (!pane && za > -1.3 && zb < 2.95 && !(how === 'far' && Math.sin((a + b) / 2) < Math.sin(DOOR.low))) for (const k of [0, 2, 1, 0, 3, 2]) bag.vert(deep.copy(p[k]!).addScaledVector(n[k]!, -LINING), flip.copy(n[k]!).negate(), DARK, PLAIN.x, PLAIN.y);
     }
   }
   // The frame round each door opening closes the gap between paint and lining.
@@ -217,10 +247,10 @@ function layHull(bags: Record<Kind, Bag>, detail: number): void {
 }
 
 function layCowl(bag: Bag): void {
-  const zs = [1.15, 1.05, 0.9, 0.68, 0.45, 0.15, -0.1, -0.5, -0.9, -1.3, -1.7, -2.05, -2.4, -2.7, -3], p = new THREE.Vector3(), n = new THREE.Vector3(), white = new THREE.Color(1, 1, 1);
-  for (let i = 0; i + 1 < zs.length; i++) for (let j = 0; j < 20; j++) {
+  const zs = [1.15, 1.05, 0.9, 0.68, 0.45, 0.15, -0.1, -0.5, -0.9, -1.3, -1.7, -2.05, -2.4, -2.7, -3].filter((_, i) => i % pick(bag.how, 1, 2, 2) === 0), around = pick(bag.how, 20, 14, 10), p = new THREE.Vector3(), n = new THREE.Vector3(), white = new THREE.Color(1, 1, 1);
+  for (let i = 0; i + 1 < zs.length; i++) for (let j = 0; j < around; j++) {
     // (down past its widest line, into the roof)
-    const at = (k: number): number => -1.1 + (k / 20) * (Math.PI + 2.2), a = at(j), b = at(j + 1), left = j < 10, za = zs[i + 1]!, zb = zs[i]!;
+    const at = (k: number): number => -1.1 + (k / around) * (Math.PI + 2.2), a = at(j), b = at(j + 1), left = j < around / 2, za = zs[i + 1]!, zb = zs[i]!;
     for (const [z, t] of [[za, a], [za, b], [zb, b], [za, a], [zb, b], [zb, a]] as const) {
       skin(COWL, z, t, p); outward(COWL, z, t, n);
       bag.vert(p, n, white, paintU(left, z), paintV(left, p.y));
@@ -229,9 +259,9 @@ function layCowl(bag: Bag): void {
 }
 
 /** A flat fin: its outline in (z, y), `thick` across, standing at x, painted plain. */
-function fin(outline: readonly (readonly [number, number])[], thick: number, x: number, bevel = 0.02): THREE.BufferGeometry {
+function fin(outline: readonly (readonly [number, number])[], thick: number, x: number, bevel: number, how: Detail): THREE.BufferGeometry {
   const s = new THREE.Shape(outline.map(([z, y]) => new THREE.Vector2(-z, y)));
-  return new THREE.ExtrudeGeometry(s, { depth: thick - 2 * bevel, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, curveSegments: 1 })
+  return new THREE.ExtrudeGeometry(s, { depth: thick - 2 * bevel, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: how === 'fine' ? 2 : 1, curveSegments: 1 })
     .translate(0, 0, -(thick - 2 * bevel) / 2).rotateY(Math.PI / 2).translate(x, 0, 0);
 }
 
@@ -245,28 +275,28 @@ function layParts(paint: Bag, matte: Bag): void {
     for (let k = 0; k < 6; k++) matte.box(0.17, 0.014, 0.03, s * 1.08, 0.13, -0.75 + k * 0.2, STEEL);
   }
   // The tail: stabiliser, fins, the guard under the tail rotor.
-  paint.add(fin([[-4.72, 0], [-5.17, 0], [-5.17, 0.02], [-4.72, 0.05]], 2.56, 0, 0.012).translate(0, 1.98, 0), GRAPHITE);
-  for (const s of [1, -1]) paint.add(fin([[-4.68, 1.82], [-5.12, 1.76], [-5.3, 2.22], [-4.98, 2.26]], 0.045, s * 1.29), NEON);
-  paint.add(fin([[-6.35, 2.1], [-6.98, 2.1], [-7.62, 3.12], [-7.2, 3.14]], 0.1, 0, 0.035), SNOW);
-  paint.add(fin([[-6.45, 1.98], [-6.95, 1.98], [-7.28, 1.22], [-7.0, 1.2]], 0.09, 0, 0.03), GRAPHITE);
+  paint.add(fin([[-4.72, 0], [-5.17, 0], [-5.17, 0.02], [-4.72, 0.05]], 2.56, 0, 0.012, paint.how).translate(0, 1.98, 0), GRAPHITE);
+  for (const s of [1, -1]) paint.add(fin([[-4.68, 1.82], [-5.12, 1.76], [-5.3, 2.22], [-4.98, 2.26]], 0.045, s * 1.29, 0.02, paint.how), NEON);
+  paint.add(fin([[-6.35, 2.1], [-6.98, 2.1], [-7.62, 3.12], [-7.2, 3.14]], 0.1, 0, 0.035, paint.how), SNOW);
+  paint.add(fin([[-6.45, 1.98], [-6.95, 1.98], [-7.28, 1.22], [-7.0, 1.2]], 0.09, 0, 0.03, paint.how), GRAPHITE);
   matte.rod([[0, 1.24, -7.02], [0, 1.1, -7.2], [0, 1.12, -7.55]], 0.018, INK, 6, 6);
   // Mast, swash plate and the star that carries the blades.
-  matte.add(new THREE.CylinderGeometry(0.2, 0.34, 0.2, 18).translate(0, 2.82, 0), INK);
-  matte.add(new THREE.CylinderGeometry(0.075, 0.085, 0.5, 12).translate(0, 2.98, 0), STEEL);
-  matte.add(new THREE.CylinderGeometry(0.19, 0.19, 0.05, 16).translate(0, 2.98, 0), STEEL);
+  matte.add(new THREE.CylinderGeometry(0.2, 0.34, 0.2, matte.sides(18)).translate(0, 2.82, 0), INK);
+  matte.add(new THREE.CylinderGeometry(0.075, 0.085, 0.5, matte.sides(12)).translate(0, 2.98, 0), STEEL);
+  matte.add(new THREE.CylinderGeometry(0.19, 0.19, 0.05, matte.sides(16)).translate(0, 2.98, 0), STEEL);
   for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2; matte.rod([[Math.sin(a) * 0.2, 2.8, Math.cos(a) * 0.2], [Math.sin(a) * 0.18, 3.0, Math.cos(a) * 0.18]], 0.014, STEEL, 1, 5); }
   // Exhaust, air intakes, aerials.
-  matte.add(new THREE.CylinderGeometry(0.17, 0.15, 0.5, 16, 1, true).rotateX(Math.PI / 2 + 0.34).translate(0, 2.66, -2.45), 0x6f665d);
-  matte.add(new THREE.CircleGeometry(0.155, 16).rotateY(Math.PI).rotateX(0.34).translate(0, 2.72, -2.62), 0x08090a);
+  matte.add(new THREE.CylinderGeometry(0.17, 0.15, 0.5, matte.sides(16), 1, true).rotateX(Math.PI / 2 + 0.34).translate(0, 2.66, -2.45), 0x6f665d);
+  matte.add(new THREE.CircleGeometry(0.155, matte.sides(16)).rotateY(Math.PI).rotateX(0.34).translate(0, 2.72, -2.62), 0x08090a);
   for (const s of [1, -1]) {
-    matte.add(new THREE.SphereGeometry(1, 12, 8).scale(0.05, 0.15, 0.3).translate(s * 0.53, 2.48, 0.05), 0x0a0b0d);
+    matte.add(matte.ball(1, 12, 8).scale(0.05, 0.15, 0.3).translate(s * 0.53, 2.48, 0.05), 0x0a0b0d);
     for (let k = 0; k < 4; k++) matte.box(0.02, 0.012, 0.52, s * 0.575, 2.4 + k * 0.05, 0.05, STEEL);
   }
   matte.rod([[0, 2.18, -3.6], [0, 2.5, -3.85]], 0.012, SNOW, 2, 5);
   matte.rod([[0, 0.62, 0.3], [0, 0.38, 0.12]], 0.012, INK, 2, 5);
   // Wire cutters on the nose post, the lamp under it.
   matte.rod([[0, 2.12, 1.66], [0, 2.34, 1.52]], 0.014, INK, 2, 5);
-  matte.add(new THREE.CylinderGeometry(0.1, 0.07, 0.1, 14).rotateX(Math.PI / 2 - 0.3).translate(0, 0.66, 2.32), INK);
+  matte.add(new THREE.CylinderGeometry(0.1, 0.07, 0.1, matte.sides(14)).rotateX(Math.PI / 2 - 0.3).translate(0, 0.66, 2.32), INK);
   // Wipers.
   for (const s of [1, -1]) matte.rod([[s * 0.1, 1.42, 2.83], [s * 0.42, 1.55, 2.6]], 0.009, INK, 3, 4);
 
@@ -275,9 +305,10 @@ function layParts(paint: Bag, matte: Bag): void {
   matte.box(1.55, 0.04, 2.75, 0, floor - 0.02, 0.38, 0x6a727b);
   for (let k = 0; k < 9; k++) matte.box(1.45, 0.008, 0.02, 0, floor + 0.004, -0.9 + k * 0.17, 0x8e96a0);
   // The bulkhead behind the bench, quilted.
-  const wall = new THREE.Shape(Array.from({ length: 40 }, (_, k) => { const p = skin(HULL, -1, (k / 40) * Math.PI * 2, new THREE.Vector3()); return new THREE.Vector2(p.x * 0.97, 1.4 + (p.y - 1.4) * 0.97); }));
+  const rim = pick(matte.how, 40, 28, 16), wall = new THREE.Shape(Array.from({ length: rim }, (_, k) => { const p = skin(HULL, -1, (k / rim) * Math.PI * 2, new THREE.Vector3()); return new THREE.Vector2(p.x * 0.97, 1.4 + (p.y - 1.4) * 0.97); }));
   matte.add(new THREE.ShapeGeometry(wall).translate(0, 0, -1.0), 0x3a4048);
-  for (let k = 0; k < 4; k++) for (let j = 0; j < 3; j++) matte.add(new THREE.SphereGeometry(1, 8, 5).scale(0.19, 0.19, 0.03).translate(-0.61 + k * 0.405, 1.0 + j * 0.42, -1.0), 0x464d56);
+  // (only their front halves show)
+  if (matte.how !== 'far') for (let k = 0; k < 4; k++) for (let j = 0; j < 3; j++) matte.add(new THREE.SphereGeometry(1, matte.sides(8), matte.how === 'fine' ? 5 : 2, 0, Math.PI * 2, 0, matte.how === 'fine' ? Math.PI : Math.PI / 2).rotateX(matte.how === 'fine' ? 0 : Math.PI / 2).scale(0.19, 0.19, 0.03).translate(-0.61 + k * 0.405, 1.0 + j * 0.42, -1.0), 0x464d56);
   const seat = (x: number, z: number, w: number, tall: number): void => {
     matte.box(w, 0.1, 0.46, x, floor + 0.32, z + 0.05, SEAT, new THREE.Euler(-0.06, 0, 0));
     matte.box(w * 0.9, 0.24, 0.36, x, floor + 0.14, z + 0.03, 0x30353b);
@@ -306,15 +337,15 @@ function layParts(paint: Bag, matte: Bag): void {
 /** The pilot, at the controls: helmet with a dark visor, jacket, gloves. */
 function layPilot(bag: Bag): void {
   const x = -0.42, z = 0.68, coat = 0x2c3b2a, dark = 0x15171a;
-  bag.add(new THREE.CapsuleGeometry(0.17, 0.3, 5, 12).scale(1.15, 1, 0.8).translate(x, 1.38, z - 0.04), coat);
-  bag.add(new THREE.SphereGeometry(0.145, 16, 12).scale(0.95, 1.04, 1.08).translate(x, 1.79, z + 0.04), SNOW);
-  bag.add(new THREE.SphereGeometry(0.147, 16, 8, 0, Math.PI, 1.05, 0.85).scale(0.96, 1.04, 1.1).translate(x, 1.79, z + 0.045), 0x0a0c10);
-  bag.add(new THREE.SphereGeometry(0.07, 8, 6).translate(x, 1.69, z + 0.13), 0xc79a78);
+  bag.add(new THREE.CapsuleGeometry(0.17, 0.3, pick(bag.how, 5, 3, 1), bag.sides(12)).scale(1.15, 1, 0.8).translate(x, 1.38, z - 0.04), coat);
+  bag.add(bag.ball(0.145, 16, 12).scale(0.95, 1.04, 1.08).translate(x, 1.79, z + 0.04), SNOW);
+  bag.add(bag.ball(0.147, 16, 8, 0, Math.PI, 1.05, 0.85).scale(0.96, 1.04, 1.1).translate(x, 1.79, z + 0.045), 0x0a0c10);
+  bag.add(bag.ball(0.07, 8, 6).translate(x, 1.69, z + 0.13), 0xc79a78);
   bag.box(0.31, 0.04, 0.3, x, 1.9, z + 0.02, NEON);
   for (const s of [1, -1]) {
     const hand: [number, number, number] = s > 0 ? [x + 0.29, 1.12, z + 0.3] : [x, 1.24, z + 0.48];
     bag.rod([[x + s * 0.2, 1.54, z - 0.02], [x + s * 0.28, 1.3, z + 0.1], hand], 0.055, coat, 7, 7);
-    bag.add(new THREE.SphereGeometry(0.055, 8, 6).translate(...hand), dark);
+    if (bag.how !== 'far') bag.add(bag.ball(0.055, 8, 6).translate(...hand), dark);
     bag.rod([[x + s * 0.09, 1.16, z + 0.02], [x + s * 0.11, 1.2, z + 0.45], [x + s * 0.12, 0.84, z + 0.78]], 0.078, 0x23272c, 9, 7);
     bag.box(0.1, 0.1, 0.26, x + s * 0.12, 0.8, z + 0.86, dark);
   }
@@ -329,7 +360,7 @@ function layBasket(bag: Bag): void {
   [0xff4b1f, 0x1fb6ff, 0xffd21f].forEach((c, k) => {
     const board = new THREE.Shape(), l = 0.77, w = 0.13;
     board.absarc(-l + w, 0, w, Math.PI / 2, -Math.PI / 2, false); board.absarc(l - w, 0, w, -Math.PI / 2, Math.PI / 2, false);
-    bag.add(new THREE.ExtrudeGeometry(board, { depth: 0.012, bevelEnabled: false, curveSegments: 8 }).rotateY(Math.PI / 2).translate(x - 0.09 + k * 0.085, y0 + 0.2, -0.3 + k * 0.05), c);
+    bag.add(new THREE.ExtrudeGeometry(board, { depth: 0.012, bevelEnabled: false, curveSegments: pick(bag.how, 8, 4, 1) }).rotateY(Math.PI / 2).translate(x - 0.09 + k * 0.085, y0 + 0.2, -0.3 + k * 0.05), c);
   });
 }
 
@@ -512,45 +543,63 @@ function lampGeometry(): THREE.BufferGeometry {
 }
 
 /** What every helicopter in the world shares: built once, on first use. */
-interface Kit {
+interface Shapes {
   body: THREE.BufferGeometry; matte: THREE.BufferGeometry; glass: THREE.BufferGeometry;
   door: THREE.BufferGeometry; doorGlass: THREE.BufferGeometry; doorRight: THREE.BufferGeometry; doorRightGlass: THREE.BufferGeometry;
   /** The hull and its glass with the shut doors in them, two meshes less to draw for each: none, the left, the right, both. */
   hulls: THREE.BufferGeometry[]; panes: THREE.BufferGeometry[];
+}
+interface Turning {
   rotor: THREE.BufferGeometry; tail: THREE.BufferGeometry; disc: THREE.BufferGeometry; tailDisc: THREE.BufferGeometry; lamps: THREE.BufferGeometry;
+}
+interface Looks {
   paint: THREE.MeshStandardMaterial; dull: THREE.MeshStandardMaterial; pane: THREE.MeshStandardMaterial;
 }
-const kits = new Map<boolean, Kit>();
-function kit(fine: boolean): Kit {
-  const had = kits.get(fine);
+type Kit = Shapes & Turning & Looks;
+const kits = new Map<Detail, Kit>();
+function kit(how: Detail): Kit {
+  const had = kits.get(how);
   if (had) return had;
-  const bags: Record<Kind, Bag> = { hull: new Bag(), glass: new Bag(), door: new Bag(), doorGlass: new Bag(), doorRight: new Bag(), doorRightGlass: new Bag() };
-  const matte = new Bag();
-  layHull(bags, fine ? 1 : 0.5);
+  const bags: Record<Kind, Bag> = { hull: new Bag(how), glass: new Bag(how), door: new Bag(how), doorGlass: new Bag(how), doorRight: new Bag(how), doorRightGlass: new Bag(how) };
+  const matte = new Bag(how);
+  layHull(bags, how);
   layCowl(bags.hull);
   layParts(bags.hull, matte);
+  const made: Kit = how === 'far' ? { ...kit('light'), ...shapes(bags, matte) } : { ...looks(), ...shapes(bags, matte), ...turning(how) };
+  kits.set(how, made);
+  return made;
+}
+
+/** The bags closed, and the hull and its glass once more for each pair of shut doors. */
+function shapes(bags: Record<Kind, Bag>, matte: Bag): Shapes {
+  const made: Shapes = { body: bags.hull.build(), matte: matte.build(), glass: bags.glass.build(), door: bags.door.build(), doorGlass: bags.doorGlass.build(), doorRight: bags.doorRight.build(), doorRightGlass: bags.doorRightGlass.build(), hulls: [], panes: [] };
+  for (let m = 0; m < 4; m++) {
+    made.hulls.push(m ? mergeGeometries([made.body, ...(m & 1 ? [made.door] : []), ...(m & 2 ? [made.doorRight] : [])]) : made.body);
+    made.panes.push(m ? mergeGeometries([made.glass, ...(m & 1 ? [made.doorGlass] : []), ...(m & 2 ? [made.doorRightGlass] : [])]) : made.glass);
+  }
+  return made;
+}
+
+function looks(): Looks {
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, map: livery(), roughness: 0.32, metalness: 0 });
   const dull = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide });
   const pane = new THREE.MeshStandardMaterial({ color: 0x0d1418, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
   mirror(paint, 0.09, 0.7, true);
   mirror(pane, 0.1, 0.95);
+  return { paint, dull, pane };
+}
+
+function turning(how: Detail): Turning {
   const cone = (r: number, inner: number, rise: number): THREE.BufferGeometry => {
-    const g = new THREE.RingGeometry(inner, r, fine ? 72 : 40, 1).rotateX(-Math.PI / 2), p = g.getAttribute('position'), uv = g.getAttribute('uv');
+    const g = new THREE.RingGeometry(inner, r, how === 'fine' ? 72 : 40, 1).rotateX(-Math.PI / 2), p = g.getAttribute('position'), uv = g.getAttribute('uv');
     for (let i = 0; i < p.count; i++) { uv.setXY(i, p.getX(i) / r, p.getZ(i) / r); p.setY(i, Math.hypot(p.getX(i), p.getZ(i)) * rise); }
     return g;
   };
-  const made: Kit = {
-    body: bags.hull.build(), matte: matte.build(), glass: bags.glass.build(), door: bags.door.build(), doorGlass: bags.doorGlass.build(), doorRight: bags.doorRight.build(), doorRightGlass: bags.doorRightGlass.build(),
-    hulls: [], panes: [], rotor: rotorGeometry(), tail: tailRotorGeometry(), disc: cone(ROTOR.radius, 0.5, 0.035), tailDisc: cone(TAIL_R, 0.08, 0).rotateZ(Math.PI / 2), lamps: lampGeometry(),
-    paint, dull, pane,
-  };
-  for (let m = 0; m < 4; m++) {
-    made.hulls.push(m ? mergeGeometries([made.body, ...(m & 1 ? [made.door] : []), ...(m & 2 ? [made.doorRight] : [])]) : made.body);
-    made.panes.push(m ? mergeGeometries([made.glass, ...(m & 1 ? [made.doorGlass] : []), ...(m & 2 ? [made.doorRightGlass] : [])]) : made.glass);
-  }
-  kits.set(fine, made);
-  return made;
+  return { rotor: rotorGeometry(), tail: tailRotorGeometry(), disc: cone(ROTOR.radius, 0.5, 0.035), tailDisc: cone(TAIL_R, 0.08, 0).rotateZ(Math.PI / 2), lamps: lampGeometry() };
 }
+
+/** From here on (m) the light build is drawn with a few big shapes, and back again a little nearer. */
+const FAR_OFF = 34, BACK = 6;
 
 /** Radians a second at full power: 394 turns a minute; the tail turns five times as fast. */
 const FULL = 41;
@@ -569,6 +618,8 @@ export class HeliModel {
   private readonly doors: readonly THREE.Group[];
   private readonly hull: THREE.Mesh;
   private readonly glass: THREE.Mesh;
+  private readonly inner: THREE.Mesh;
+  private far = false;
   private readonly lamps: THREE.ShaderMaterial;
   private turn = 0;
   private tailTurn = 0;
@@ -577,7 +628,7 @@ export class HeliModel {
 
   /** `fine`: the desktop's build; the headset and phones get a lighter one of the same shape. */
   constructor(private readonly fine = true, shadows = fine) {
-    const k = kit(fine), mesh = (g: THREE.BufferGeometry, m: THREE.Material, shadow = shadows): THREE.Mesh => {
+    const k = kit(fine ? 'fine' : 'light'), mesh = (g: THREE.BufferGeometry, m: THREE.Material, shadow = shadows): THREE.Mesh => {
       const out = new THREE.Mesh(g, m);
       out.castShadow = shadow; out.receiveShadow = shadow;
       return out;
@@ -614,7 +665,9 @@ export class HeliModel {
     const lamps = new THREE.Mesh(k.lamps, this.lamps);
     lamps.frustumCulled = false; lamps.renderOrder = 6;
     this.hull = mesh(k.body, k.paint); this.glass = this.glazed(mesh(k.glass, k.pane, false));
-    this.root.add(this.hull, mesh(k.matte, k.dull), this.glass, ...this.doors, this.rotor, this.tail, this.disc, this.tailDisc, lamps);
+    this.inner = mesh(k.matte, k.dull);
+    if (!fine) kit('far'); // (made now, not in the ride)
+    this.root.add(this.hull, this.inner, this.glass, ...this.doors, this.rotor, this.tail, this.disc, this.tailDisc, lamps);
   }
 
   private glazed(m: THREE.Mesh): THREE.Mesh { m.renderOrder = 3; m.receiveShadow = false; return m; }
@@ -625,8 +678,8 @@ export class HeliModel {
     for (const d of [this.disc, this.tailDisc]) (d.material.uniforms.uLight!.value as THREE.Color).setRGB(0.1, 0.11, 0.13).multiplyScalar(1 - 0.75 * k);
   }
 
-  /** Once a frame. */
-  update(dt: number): void {
+  /** Once a frame. off: how far it is from whoever looks (m). */
+  update(dt: number, off = 0): void {
     this.time += dt;
     const w = FULL * this.power;
     this.turn = (this.turn + w * dt) % (Math.PI * 2);
@@ -644,7 +697,12 @@ export class HeliModel {
     this.tailDisc.material.uniforms.uShow!.value = blur; this.tailDisc.material.uniforms.uTurn!.value = this.smear * 1.7;
     this.lamps.uniforms.uBeat!.value = Math.max(0, 1 - ((this.time * 0.9) % 1) * 5);
     this.lamps.uniforms.uPower!.value = Math.min(1, this.power * 2);
-    const shut = (this.door < 1e-3 ? 1 : 0) | (this.doorRight < 1e-3 ? 2 : 0), k = kit(this.fine);
+    const shut = (this.door < 1e-3 ? 1 : 0) | (this.doorRight < 1e-3 ? 2 : 0), far = !this.fine && off > (this.far ? FAR_OFF - BACK : FAR_OFF), k = kit(this.fine ? 'fine' : far ? 'far' : 'light');
+    if (far !== this.far) {
+      this.far = far;
+      this.inner.geometry = k.matte;
+      [[k.door, k.doorGlass], [k.doorRight, k.doorRightGlass]].forEach((g, i) => g.forEach((shape, j) => { (this.doors[i]!.children[j] as THREE.Mesh).geometry = shape!; }));
+    }
     this.hull.geometry = k.hulls[shut]!;
     this.glass.geometry = k.panes[shut]!;
     this.doors[0]!.visible = !(shut & 1); this.doors[1]!.visible = !(shut & 2);

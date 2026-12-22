@@ -92,6 +92,8 @@ export class XRMode {
   private result: { title: string; stats: string; time: number; gesture: number } | null = null;
   /** Shown under the start hint: the room you are in ('' when riding alone). */
   crewLine = '';
+  /** Something else to say on the floating panel (how to fly the helicopter), or null. */
+  note: { title: string; body: string } | null = null;
   /** One hand held up while riding or waiting at the start (the jump to a friend), seconds; -1 = done, until it comes down. */
   private hail = 0;
   private hailed = false;
@@ -368,7 +370,8 @@ export class XRMode {
         else this.panel.show('Ready to drop in', this.input.seated
           ? `Lean toward your ${lead} side to start.\nLook where you want to go: the board follows your eyes.\nLean forward (toes) or back (heels) to carve harder.\nDuck + up = ollie.${this.crewLine}`
           : `Face down the hill. Step your ${lead} foot forward\ninto your riding stance to start.\nLook where you want to go: the board follows your eyes.${this.crewLine}`, this.input.seated ? -1 : Math.min(1, this.holdTime));
-      } else this.panel.hide();
+      } else if (this.note) this.panel.show(this.note.title, this.note.body);
+      else this.panel.hide();
     }
   }
 

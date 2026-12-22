@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { SnowPuffs } from '../living/SnowPuffs';
 import type { GhostRiders } from '../render/GhostRiders';
-import { HeliCrew, type Act, type Hover } from './HeliCrew';
+import { HeliCrew, type Act, type Hover , type Crew } from './HeliCrew';
 import { HeliModel } from './HeliModel';
 import { pushOut } from '../living/Vehicles';
 
@@ -92,10 +92,10 @@ export class HeliScene {
   private readonly speed = new THREE.Vector3();
 
   /** ground: the snow's height; NaN where it is not made yet (only ever asked far from the rider). */
-  constructor(private readonly ground: (x: number, z: number) => number, /** About how high the mountain is there, always known. */ private readonly rough: (x: number, z: number) => number, crew: Pick<GhostRiders, 'mesh' | 'look' | 'dressed'>, private readonly puffs: SnowPuffs | null, private readonly fine: boolean) {
+  constructor(private readonly ground: (x: number, z: number) => number, /** About how high the mountain is there, always known. */ private readonly rough: (x: number, z: number) => number, crew: Crew, private readonly puffs: SnowPuffs | null, private readonly fine: boolean) {
     this.model = new HeliModel(fine);
     this.crew = new HeliCrew(crew, ground, puffs, fine);
-    this.group.add(this.model.root, this.crew.cut.mesh);
+    this.group.add(this.model.root, this.crew.group);
     this.model.root.visible = false;
   }
 
@@ -211,9 +211,17 @@ export class HeliScene {
     this.crew.clear();
   }
 
-  /** Once a frame. origin: the world point the drawing is centred on. night: 0 day .. 1 night. */
-  update(dt: number, origin: THREE.Vector3, night: number, aspect: number): void {
-    if (this.state === 'off' || this.state === 'lent') return;
+  /** Once a frame. origin: the world point the drawing is centred on. night: 0 day .. 1 night. rider: where the game is watched from, world. */
+  update(dt: number, origin: THREE.Vector3, night: number, aspect: number, rider: THREE.Vector3): void {
+    if (this.state === 'off') return;
+    if (this.state === 'lent') {
+      // Somebody flies it: whoever had got out rides away.
+      const h = this.hover, r = this.model.root;
+      h.x = r.position.x + origin.x; h.y = r.position.y + origin.y; h.z = r.position.z + origin.z;
+      h.q.copy(r.quaternion);
+      this.crew.update(dt, h, this.down, origin);
+      return;
+    }
     this.time += dt;
     const shot = SHOTS[this.point], h = this.hover, t = this.time;
     this.moved += dt;
@@ -246,8 +254,9 @@ export class HeliScene {
     model.door += (open[0] - model.door) * Math.min(1, dt * 3.2);
     model.doorRight += (open[1] - model.doorRight) * Math.min(1, dt * 3.2);
     model.setNight(night);
-    model.update(dt);
-    this.crew.update(dt, h, this.down, origin);
+    const off = this.share > 0 ? 0 : Math.hypot(h.x - rider.x, h.y - rider.y, h.z - rider.z);
+    model.update(dt, off);
+    this.crew.update(dt, h, this.down, origin, off);
     this.wash(dt, h);
     this.share = this.state === 'hover' ? Math.min(1, this.share + dt / HAND_OVER) : Math.max(0, this.share - dt / HAND_OVER);
     if (this.share > 0) this.film(shot, k, origin, aspect);
