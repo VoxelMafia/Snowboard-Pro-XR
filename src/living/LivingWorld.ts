@@ -75,10 +75,16 @@ export class LivingWorld {
 
   /** The hour's light on the snow in the air. */
   lightFrom(day: DayCycle): void {
-    // (a little under the snow's own brightness at night, where a cloud lit from all sides would glow)
-    const k = (day.get('sunI') / 3.6) * (1 - 0.3 * day.night);
-    this.puffs.light.setRGB(day.get('sunR') * k * 1.08, day.get('sunG') * k * 1.265, day.get('sunB') * k * 1.488);
-    this.puffs.shade.setRGB(day.get('fogR') * 1.1, day.get('fogG') * 1.12, day.get('fogB') * 1.14);
+    // Snow lit like the slope it lies on: by the sky all round and a little sun that came through it on
+    // its shaded side, by the sun on the other. (White snow gives back about 0.3 of the light on it;
+    // a little more in the dark, or the thin edges of a billow read as holes in the moonlit slope.)
+    const lift = 1 + 0.35 * day.night, sun = day.get('sunI') * lift, fill = day.get('fillI') * 0.42 * lift;
+    const { shade, light } = this.puffs;
+    shade.setRGB(
+      fill * (0.6 * day.get('skyR') + 0.4 * day.get('gndR')) + 0.08 * sun * day.get('sunR'),
+      fill * (0.6 * day.get('skyG') + 0.4 * day.get('gndG')) + 0.08 * sun * day.get('sunG'),
+      fill * (0.6 * day.get('skyB') + 0.4 * day.get('gndB')) + 0.08 * sun * day.get('sunB'));
+    light.setRGB(shade.r + 0.2 * sun * day.get('sunR'), shade.g + 0.2 * sun * day.get('sunG'), shade.b + 0.2 * sun * day.get('sunB'));
   }
 
   /** Once per drawn frame. `recording` = this ride counts as a run whose line is remembered. */

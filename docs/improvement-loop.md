@@ -42,7 +42,6 @@ Graphics
 - [ ] First turn from the summit: for about a second the rider and the board come apart in the deep snow (frames 40 to 60 of `startpicture.mjs`).
 - [ ] Far massif: snow lies in blots with noisy edges. It should fill gullies and ledges, as in the photo.
 - [ ] Bare ground near the rider: faint old tracks and ripples down the fall line give most of the feeling of speed.
-- [ ] Spray at night is darker than the snow round it, worst for snow thrown on the slope before: each puff should keep the light of the slope it came from.
 - [ ] The giant mountain from the air: a smooth pyramid. Side ridges that split, rock on ribs and steep steps, snow in the gullies (its shape belongs to the mountain's own thread).
 - [ ] The chase camera ends up inside a tree's boughs (`look.mjs --giant=1 --only=face-3`).
 - [ ] Trees read as stacked umbrellas. Snow-loaded boughs, and trunks.
@@ -114,3 +113,8 @@ Seen, next to helmet camera footage: arms and legs were tubes with flat facets, 
 - **Snow that stays** (`SnowedOn.ts`): on the board round the bindings and on the nose, on the trousers over the boots. More the longer you ride in powder; a landing shakes half of it off.
 - **Snow in the air.** Puffs near the lens are thinner and stay on the slope; what is thrown on a slope turned from the sun is in shade.
 - **Night.** The headlamp burned the gloves out to white; cloth close to it now stops getting brighter.
+
+### Round 5 (2026-12-22, running)
+
+- **Small slides beside the track** (`SnowPuffs`) were dark blue balls at night and glowed yellow at sunset: their shaded side took the colour of the distant air. It comes from the hour's sun and sky now, like the slope they lie on.
+- **Thrown snow** keeps the light of the slope it was thrown on, instead of the one the rider is on by now.

@@ -3,7 +3,7 @@ import { SUN_DIR } from './Environment';
 import { AIR_GLSL, airUniforms } from './SnowAir';
 import { snowGrain } from './SnowGrain';
 
-/** Numbers per column: start xyz + time, throw xyz (flat, m/s) + its angle up, carry xyz (m/s) + strength (below zero: a new sheet starts here). */
+/** Numbers per column: start xyz + time, throw x and z (flat, m/s) with the slope's share of the sun (0..1) between them + its angle up, carry xyz (m/s) + strength (below zero: a new sheet starts here). */
 const STRIDE = 12;
 /** How long a column is seen, s: a wall for the first half second, thin mist to the end. */
 const LIFE = 1.25;
@@ -28,6 +28,8 @@ export class SnowSheet {
   private head = 0;
   private headAge = 0;
   private live = false;
+  /** How much of the sun the slope under the board gets, 0..1: the snow thrown now keeps it. */
+  sunny = 1;
   private fed = false;
   private zig = 0;
   private lump = 0;
@@ -65,7 +67,7 @@ export class SnowSheet {
           #endif
         #endif
         attribute vec4 aAt0, aThrow0, aCarry0, aAt1, aThrow1, aCarry1;
-        uniform float uClock, uCover, uFacing;
+        uniform float uClock, uCover;
         uniform vec2 uNear;
         uniform vec3 uRider;
         varying vec2 vUvS;
@@ -75,7 +77,7 @@ export class SnowSheet {
           age = max(uClock - at.w, 0.0);
           // (position.z: which of the nested sheets, -1 the flattest and slowest .. 1 the steepest)
           float glide = (1.0 - exp(-3.2 * age)) / 3.2, up = thrown.w * (0.55 + 0.45 * row) * (1.0 + 0.3 * position.z), fast = pow(row, 0.8) * (0.92 - 0.16 * position.z * position.z + 0.1 * sin(at.w * 41.0 + position.z * 9.0));
-          vec3 p = at.xyz + (thrown.xyz * cos(up) + vec3(0.0, length(thrown.xyz) * sin(up), 0.0) + carry.xyz) * (fast * glide);
+          vec3 p = at.xyz + (vec3(thrown.x * cos(up), length(thrown.xz) * sin(up), thrown.z * cos(up)) + carry.xyz) * (fast * glide);
           p.y -= 6.0 / 3.2 * (age - glide) * (0.25 + 0.75 * row);
           // (the air rolls it up as it slows)
           float roll = age * (0.2 + 0.5 * row);
@@ -99,7 +101,7 @@ export class SnowSheet {
           vec2 off = mv.xy * (rv.z / min(mv.z, -0.1)) - rv.xy;
           off.y *= off.y < 0.0 ? 1.1 : 0.7;
           vA = smoothstep(uNear.x, uNear.y, -mv.z) * (1.0 - uCover * 0.85 * (1.0 - smoothstep(0.35, 1.1, length(off))) * smoothstep(-1.0, -0.2, mv.z - rv.z));
-          float open = mix(uFacing, 1.0, smoothstep(0.8, 3.0, at.y - mix(aAt0.y, aAt1.y, position.x)));
+          float open = mix(mix(aThrow0.y, aThrow1.y, position.x), 1.0, smoothstep(0.8, 3.0, at.y - mix(aAt0.y, aAt1.y, position.x)));
           #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF )
             vec4 sc = directionalShadowMatrix[ 0 ] * vec4(at, 1.0);
             sc.xyz /= sc.w;
@@ -195,7 +197,7 @@ export class SnowSheet {
     let k = i * STRIDE;
     for (let pass = 0; pass < 2; pass++) {
       d[k] = at.x + fwd.x * along + out.x * 0.12; d[k + 1] = at.y + fwd.y * along - 0.03; d[k + 2] = at.z + fwd.z * along + out.z * 0.12; d[k + 3] = this.clock.value;
-      d[k + 4] = out.x * u; d[k + 5] = 0; d[k + 6] = out.z * u; d[k + 7] = lift * (1 + 0.3 * this.lump);
+      d[k + 4] = out.x * u; d[k + 5] = this.sunny; d[k + 6] = out.z * u; d[k + 7] = lift * (1 + 0.3 * this.lump);
       d[k + 8] = fwd.x * carry; d[k + 9] = fwd.y * carry; d[k + 10] = fwd.z * carry; d[k + 11] = first ? -strength : strength;
       if (i !== 0) break;
       k = this.cols * STRIDE; // (the ring's first column again at its end)
