@@ -1719,6 +1719,7 @@ telemetry.watch('radio', () => radio.state);
 
 applyView();
 // The menu stands over the summit, where the rider waits; Play begins the visit.
+menu.canFly = canFly;
 if (useMenu) { flow.begin(false); openMenu(); } else beginSitting();
 let lastXRT = -1;
 let cpuMs = 0;
@@ -2086,7 +2087,6 @@ function outOfMenu(): void {
   view = playView;
   applyView();
 }
-menu.canFly = canFly;
 menu.onFly = () => {
   outOfMenu();
   sittings++; // (a visit that begins in the air has no dream)
