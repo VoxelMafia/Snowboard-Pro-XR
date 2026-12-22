@@ -431,6 +431,7 @@ const pickTime = (by = 1): void => {
 };
 addEventListener('keydown', (e) => { if (e.code === 'KeyT' && !e.repeat) pickTime(); });
 menu.onTime = pickTime;
+menu.timeOfDay(timePick.name, '');
 menu.onRestart = () => { flow.restart(); };
 // Settings > Reset ghosts: every kept run and remembered track goes; scores and progress stay.
 menu.onResetGhosts = () => {
