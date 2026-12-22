@@ -99,7 +99,7 @@ import { findDreamSpot } from './flow/DreamSpot';
 import { DreamVeil } from './flow/DreamVeil';
 import { getUpSpot, type GetUpWorld } from './flow/GetUp';
 import { distanceRidden, RunFlow } from './flow/RunFlow';
-import { XRMode } from './vr/XRMode';
+import { FLY_BUTTON, XRMode } from './vr/XRMode';
 import { CarSave } from './progress/CarSave';
 import { SummitDecision } from './avalanche/SummitDecision';
 import { AvalancheUi } from './avalanche/AvalancheUi';
@@ -1045,11 +1045,13 @@ function jumpOff(): void {
 function updateFlight(raised: boolean): boolean {
   if (!heliRide.active) {
     // H, X, or a click of the left stick in the headset (A and X stop everything there),
-    // not before the countdown is over: its end begins the run anew.
-    const held = xr.active ? xr.riding && !xr.stopped && (xr.manager.status.buttons & (1 << 3)) !== 0 : desktop.isDown('KeyH') || (findPad()?.buttons[2]?.pressed ?? false);
+    // not before the countdown is over: its end begins the run anew. (A click during it is kept until then.)
+    const held = xr.active ? xr.riding && !xr.stopped && (xr.manager.status.buttons & FLY_BUTTON) !== 0 : desktop.isDown('KeyH') || (findPad()?.buttons[2]?.pressed ?? false);
     const fresh = held && !heliHeld;
     heliHeld = held;
-    if (fresh) takeHeli();
+    const kept = xr.flySoon && xr.riding && !xr.stopped;
+    if (fresh || kept && canFly()) { xr.flySoon = false; takeHeli(); }
+    else if (kept && flow.state === 'run') xr.flySoon = false; // (off on the board before it could)
     heliRide.offer(!xr.active && canFly() && !touch && flow.time > 1.5 && flow.time < 9);
     return heliRide.active;
   }
