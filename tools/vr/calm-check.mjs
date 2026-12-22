@@ -17,7 +17,7 @@ for (const ride of only ? [only] : ['calm', 'full']) {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 1500)); });
   await page.addInitScript(() => { const e = console.error; console.error = (...a) => e(...a, String(a[0]).includes('NaN') ? `${a.at(-1)?.name}|${a.at(-1)?.type}|${new Error().stack}` : ''); });
   await page.goto(`${base}?emulate=1&quality=quest&vrride=${ride}`);
-  await page.waitForFunction(() => window.__game && [...document.querySelectorAll('button')].some((b) => /Enter VR/.test(b.textContent)), null, { timeout: 90000 });
+  await page.waitForFunction(() => window.__game && [...document.querySelectorAll('button')].some((b) => /left foot forward/.test(b.textContent)), null, { timeout: 90000 });
   await page.waitForTimeout(3000);
   await page.screenshot({ path: path.join(out, `${ride}-0-page.jpg`), quality: 85, type: 'jpeg' });
   const shot = (n) => page.screenshot({ path: path.join(out, `${ride}-${n}.jpg`), quality: 85, type: 'jpeg' });
@@ -29,7 +29,7 @@ for (const ride of only ? [only] : ['calm', 'full']) {
     };
     d.position.set(0, 1.2, 0);
     window.look(calm ? 0 : -90); // calibration: calm faces the nose, full faces the toes
-    [...document.querySelectorAll('button')].find((b) => /Enter VR/.test(b.textContent)).click();
+    [...document.querySelectorAll('button')].find((b) => /left foot forward/.test(b.textContent)).click();
   }, ride === 'calm');
   await page.waitForTimeout(1200); await shot('1-settle');
   await page.waitForFunction(() => window.__game.xr.phase === 'countdown', null, { timeout: 30000 }); await page.waitForTimeout(1500); await shot('1b-countdown');

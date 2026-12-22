@@ -137,8 +137,9 @@ export class XRMode {
     });
     // A controller trigger or a hand pinch also restarts from the result card; a grip squeeze toggles diagnostics.
     this.manager.onSelect = () => {
-      if (this.stopped) { this.card.press(); return; }
-      if (this.result && this.result.time > 0.5) this.restartRequested = true;
+      if (this.stopped) this.card.press();
+      else if (this.choosing) this.chosen = true;
+      else if (this.result && this.result.time > 0.5) this.restartRequested = true;
     };
     this.manager.onAway = () => this.stop('away');
     this.manager.onSqueeze = () => { this.diag = !this.diag; };
@@ -217,6 +218,13 @@ export class XRMode {
     this.input.calibrateSteering(yawOf(ax.nx, ax.nz));
     return true;
   }
+
+  /** A board of choices is up (the helicopter's): a trigger, a pinch or a raised hand takes the line picked. */
+  choosing = false;
+  private chosen = false;
+  private choiceHand = 0;
+  /** True once after such a gesture. */
+  takeChoice(): boolean { const c = this.chosen; this.chosen = false; return c; }
 
   /** True once after the rider raised one hand and held it up for a second. */
   takeHail(): boolean { const h = this.hailed; this.hailed = false; return h; }
@@ -330,11 +338,17 @@ export class XRMode {
         st.cz += (h.z - st.cz) * k;
       }
       this.input.onFrame(dt, travelYaw - this.rig.dolly.rotation.y, forwardSign, slip, lateralSpeed, boardYaw - this.rig.dolly.rotation.y, speed, this.rig.dolly.rotation.y, grounded);
-      const live = !this.paused && !this.result && !this.holding;
+      const live = !this.paused && !this.result && !this.holding && !this.choosing;
       if (this.holding && !this.wasHolding) this.recorder.run++;
       this.watchStart(dt, h, body.left, body.right);
       this.wasHolding = this.holding;
-      if (this.paused || this.result || !oneHandUp(h.y, body.left, body.right)) this.hail = 0;
+      const hand = oneHandUp(h.y, body.left, body.right) !== null;
+      // (a hand still up from the ride has to come down first)
+      if (!this.choosing) this.choiceHand = -1;
+      else if (!hand) this.choiceHand = 0;
+      else if (this.choiceHand >= 0 && (this.choiceHand += dt) > 0.5) { this.choiceHand = -1; this.chosen = true; }
+      if (this.paused || this.result || !hand) this.hail = 0;
+      else if (this.choosing) this.hail = -1;
       else if (this.hail >= 0 && (this.hail += dt) > 1) { this.hail = -1; this.hailed = true; }
       if (!this.paused && !this.result) {
         const r = this.rec, yaw = this.rig.dolly.rotation.y;

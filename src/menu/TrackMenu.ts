@@ -1,0 +1,40 @@
+/** One track on the menu's Tracks page. */
+export interface TrackCard {
+  readonly id: string;
+  readonly name: string;
+  /** The one thing this track is remembered for, a few words. */
+  readonly highlight: string;
+  /** The part of the campaign it belongs to. */
+  readonly chapter: string;
+  /** 0 = ridden or not, no medal yet; 1 bronze, 2 silver, 3 gold. */
+  readonly medal?: 0 | 1 | 2 | 3;
+  /** Your best on it, as shown, e.g. "12,400". */
+  readonly best?: string;
+  /** Why it can't be ridden yet, e.g. "Earn 3 medals"; empty or missing = open. */
+  readonly locked?: string;
+}
+
+/** `text` is shown instead of the points: a race is scored by its time. */
+export interface HighScore { readonly name: string; readonly points: number; readonly me?: boolean; readonly text?: string }
+
+/**
+ * What the campaign hands the menu (GameMenu.setTracks). The menu only shows and picks: alone a pick
+ * also starts the ride, in a room it sets the track for everybody and the lobby stays up.
+ */
+export interface TrackSource {
+  /** Every track in riding order. Read whenever the page is drawn. */
+  list(): readonly TrackCard[];
+  /** The track picked, or null for the free ride down the endless mountain. */
+  readonly current: string | null;
+  /** False for a guest in a room: the host picks. */
+  readonly canPick: boolean;
+  pick(id: string | null): void;
+  /** An invite's address with the track picked added to it (?track=...), or as it is for the free ride. */
+  address(url: string): string;
+  /** The ride starts by itself when a friend arrives (whoever does that calls GameMenu.start()): the lobby says so. */
+  readonly startsAlone: boolean;
+  /** The best runs ever on a track, best first; the menu shows ten. With it the Scores page has a list for every track. */
+  top?(id: string): readonly HighScore[];
+  /** The player's level and points over all visits, shown beside the game's name. */
+  readonly rider?: { readonly level: number; readonly points: number };
+}

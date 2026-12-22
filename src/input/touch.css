@@ -33,3 +33,6 @@ html.touch canvas { touch-action: none; }
 .touchpad .foot-l { right: calc(94px + env(safe-area-inset-right)); }
 .touchpad .foot-r { right: calc(26px + env(safe-area-inset-right)); }
 .touchpad.air .foot { opacity: 1; }
+
+/* Behind the menu nothing asks for the phone to be turned: the menu fits upright too. */
+body.menu-open .turn-phone { display: none !important; }

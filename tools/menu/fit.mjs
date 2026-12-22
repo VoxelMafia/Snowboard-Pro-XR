@@ -1,0 +1,92 @@
+// Every page of the menu at many screen sizes: nothing may lie outside the screen, be cut off, or scroll.
+//   node tools/menu/fit.mjs <address of a running game> <folder for the pictures> [--shots=1600x900,844x390]
+// The mountain is not waited for: only the page over it is looked at. Exits 1 when something does not fit.
+import fs from 'node:fs'; import path from 'node:path';
+import { launch } from '../loop/browser.mjs';
+
+const [url = 'http://localhost:5179/', out = '.tmp-menu-fit', ...flags] = process.argv.slice(2);
+const shots = (flags.find((f) => f.startsWith('--shots=')) ?? '').slice(8).split(',').filter(Boolean);
+const SIZES = [
+  [3840, 2160], [2560, 1080], [1920, 1080], [1600, 900], [1440, 900], [1366, 768], [1280, 720], [1024, 768], [1024, 640], [800, 600], [1000, 500], // screens, windows, the headset's browser
+  [932, 430], [844, 390], [740, 360], [667, 331], [568, 268], // phones sideways, with the browser's bar
+  [1024, 1366], [768, 1024], [430, 932], [390, 760], [360, 640], [320, 480], // upright
+];
+fs.mkdirSync(out, { recursive: true });
+
+/** Sixteen tracks of the length real ones have, a full room and a long name: the worst the menu has to hold. */
+const fill = () => {
+  const { menu, room } = window.__game;
+  const names = ['Sunrise Bowl', 'The Gauntlet', 'Whale Tail Ridge', 'Cathedral Couloir', 'Night Rail Yard', 'Glacier Halfpipe', 'Gorge Gap', 'Powder Pillows', 'Ice Cave Express', 'Log Jam Forest', 'Gondola Drop', 'Aurora Superpipe', 'Avalanche Alley', 'Twin Tarn Transfer', 'Dragon Spine', 'Summit to Sea'];
+  let current = 't6';
+  menu.setTracks({ list: () => names.map((name, i) => ({ id: `t${i}`, name, chapter: `Chapter ${1 + (i >> 2)}`, highlight: 'A forty metre gap over the gorge', medal: i < 9 ? i % 4 : 0, best: i < 9 ? '128,400' : '', locked: i > 13 ? 'Earn 3 gold medals' : '' })),
+    get current() { return current; }, canPick: true, pick: (id) => { current = id; }, address: (url) => `${url}&track=${current}`, startsAlone: true, rider: { level: 27, points: 1284000 },
+    top: () => Array.from({ length: 10 }, (_, i) => ({ name: `Longname Rider ${i}`, points: 128400 - 900 * i, me: i === 3 })) });
+  window.__lobby = (on) => {
+    room.state = on ? 'in' : 'off'; room.code = on ? 'KRTB' : '';
+    for (let i = 0; i < 7; i++) room.friends[i] = on ? { id: `f${i}`, slot: i, name: `Longname Rider ${i}`, score: 128400 - i, best: 9100, trick: 'Switch Backside Rodeo 1080 Method', combo: 64000, track: { read: () => false }, wire: { send() {}, close() {} } } : null;
+    menu.show(on ? 'friends' : 'ride');
+  };
+};
+/** What is wrong with the page as it stands. */
+const check = () => {
+  const root = document.querySelector('.menu'), W = innerWidth, H = innerHeight, bad = [];
+  const seen = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const name = (e) => `${e.tagName.toLowerCase()}${e.className ? '.' + String(e.className).replace(/ /g, '.') : ''} "${(e.textContent || e.placeholder || '').slice(0, 24)}"`;
+  for (const e of root.querySelectorAll('*')) {
+    if (!seen(e)) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    if (r.left < -1 || r.top < -1 || r.right > W + 1 || r.bottom > H + 1) bad.push(`outside: ${name(e)} ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.right)},${Math.round(r.bottom)}`);
+    const style = getComputedStyle(e);
+    if (/auto|scroll/.test(style.overflowY + style.overflowX) && e.tagName !== 'INPUT') bad.push(`scrolls: ${name(e)}`);
+    if (e.matches('.panel, section, .groups, .group, .tracks, .track, .entry, .choice .value, button') && !e.matches('.track') && ((e.scrollHeight > e.clientHeight + 2 && !e.matches('.entry')) || e.scrollWidth > e.clientWidth + 2) && e.clientHeight > 0) bad.push(`too full: ${name(e)} ${e.scrollWidth}x${e.scrollHeight} in ${e.clientWidth}x${e.clientHeight}`);
+  }
+  // (an entry's big letters reach over their line by design)
+  // Words on top of one another: controls may not overlap.
+  const stops = [...root.querySelectorAll('button, a, input, p, h1, h2, h3')].filter((e) => seen(e) && e.getBoundingClientRect().width > 0);
+  for (let i = 0; i < stops.length; i++) for (let j = i + 1; j < stops.length; j++) {
+    if (stops[i].contains(stops[j]) || stops[j].contains(stops[i])) continue;
+    const a = stops[i].getBoundingClientRect(), b = stops[j].getBoundingClientRect();
+    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2) bad.push(`overlap: ${name(stops[i])} / ${name(stops[j])}`);
+  }
+  if (document.documentElement.scrollHeight > H || document.body.scrollHeight > H) bad.push('the page itself scrolls');
+  const small = stops.filter((e) => e.tagName === 'BUTTON').map((e) => e.getBoundingClientRect().height), text = parseFloat(getComputedStyle(root.querySelector('.screen')).fontSize);
+  return { bad, button: Math.round(Math.min(...small)), text: Math.round(text * 10) / 10 };
+};
+
+const b = await launch();
+const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
+p.on('pageerror', (e) => console.log('page error:', e.message));
+await p.goto(url + (url.includes('?') ? '&' : '?') + 'screensaver=0');
+await p.waitForFunction(() => window.__game?.menu?.open, null, { timeout: 180000 });
+await p.evaluate(fill);
+let wrong = 0;
+for (const [width, height] of SIZES) {
+  await p.setViewportSize({ width, height });
+  const line = [];
+  for (const [what, set] of [
+    ['ride', () => { window.__lobby(false); window.__game.menu.show('ride', false); }], ['paused', () => window.__game.menu.show('ride', true)],
+    ['vr', () => { document.querySelector('.vr-enter').hidden = false; window.__game.menu.show('ride', false); }],
+    ['tracks', () => { document.querySelector('.vr-enter').hidden = true; window.__game.menu.show('tracks', false); }],
+    ['friends', () => window.__game.menu.show('friends')], ['lobby', () => window.__lobby(true)], ['scores', () => window.__game.menu.show('scores')],
+    ['top', () => document.querySelector('.menu section:not([hidden]) .choice')?.click()],
+    ['settings', () => { window.__lobby(false); window.__game.menu.show('settings'); }],
+  ]) {
+    await p.evaluate(set);
+    await p.waitForTimeout(60);
+    // The settings' groups one after the other where only one is shown.
+    const tabs = what === 'settings' ? await p.locator('.menu .tabs button:visible').count() : 0;
+    for (let i = 0; i < Math.max(1, tabs); i++) {
+      if (tabs) await p.evaluate((n) => document.querySelectorAll('.menu .tabs button')[n].click(), i);
+      const r = await p.evaluate(check);
+      line.push(`${what}${tabs ? i : ''} ${r.bad.length ? 'BAD' : 'ok'} (${r.button})`);
+      wrong += r.bad.length;
+      for (const t of r.bad.slice(0, 6)) console.log(`  ${width}x${height} ${what}: ${t}`);
+      if (i === 0 && (r.bad.length || shots.includes(`${width}x${height}`))) await p.screenshot({ path: path.join(out, `${width}x${height}-${what}.png`) });
+    }
+  }
+  console.log(`${width}x${height}: ${line.join(', ')}`);
+}
+await b.close();
+console.log(wrong ? `${wrong} things do not fit` : 'everything fits');
+process.exit(wrong ? 1 : 0);
