@@ -99,8 +99,8 @@ export function fabric(o: FabricOptions): THREE.MeshPhysicalMaterial {
     m.normalScale.setScalar(o.normalScale ?? 0.35);
   }
   const snow = o.snow ?? 0.35;
-  if (snow > 0) {
-    m.onBeforeCompile = (sh) => {
+  m.onBeforeCompile = (sh) => {
+    if (snow > 0) {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vSnowN;\nvarying vec3 vSnowP;')
         .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvSnowN = normalize(mat3(modelMatrix) * objectNormal);\nvSnowP = (modelMatrix * vec4(position, 1.0)).xyz;');
@@ -114,8 +114,22 @@ export function fabric(o: FabricOptions): THREE.MeshPhysicalMaterial {
     float dust = up * ${snow.toFixed(3)} * (0.55 + 0.45 * speck);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 1.0), clamp(dust, 0.0, 0.8));
   }`);
-    };
-    m.customProgramCacheKey = () => `fabric-snow-${snow}`;
+    }
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{
+    // A rider stands in a bowl of light: bright snow all round, sky above. The cloth's fibres catch it,
+    // most where the eye grazes them, so black cloth shows its folds and stands out from its own
+    // shadow side. (three gives sheen the direct lights only, and against the sun there are none.)
+    vec3 around = reflectedLight.indirectDiffuse / max(diffuseColor.rgb, vec3(1e-3));
+    vec3 wn = inverseTransformDirection(normal, viewMatrix);
+    #if NUM_DIR_LIGHTS > 0
+      vec3 sun = directionalLights[0].color;
+      around += mix(sun, vec3(dot(sun, vec3(0.299, 0.587, 0.114))), 0.5) * (0.07 * (0.6 - 0.4 * wn.y)); // the sunlit slope
+    #endif
+    float graze = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+    outgoingLight += around * (0.024 + 0.22 * graze * graze * graze);
   }
+  #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => `fabric-2-${snow}`;
   return m;
 }

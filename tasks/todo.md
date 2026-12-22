@@ -30,3 +30,14 @@
 - Every deadfall line on three seeds is ridden end to end by a hands-off pad rider.
 - Not checked: the look in a browser or headset, pad feel. On a 30 degree glade a line is left at 20 to 25 m/s (gravity, as on single logs before).
 - Next rounds: the other rail types, then super moves.
+
+## The never-ending loop, round 1 (2026-12-22)
+
+Method, ranked list and log: `docs/improvement-loop.md`.
+
+- [x] Picture test: same twelve places, same clock, old and new side by side (`tools/loop/look.mjs`)
+- [x] Board track without teeth or beads, on both profiles
+- [x] Snow grain and pixel-fine sparkles
+- [x] Spray lit by the scene's own lights
+- [x] Black cloth that shows its folds
+- [ ] Round 2: first visit to riding in under 5 s, then the far massif's snow

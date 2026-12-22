@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SUN_DIR } from './Environment';
+import { PUFFS, puffAtlas } from './PuffAtlas';
 
 /**
  * Snow thrown off the board: a fixed pool of soft sprites in one Points draw call. A sprite is sent
@@ -13,6 +14,9 @@ import { SUN_DIR } from './Environment';
  * (size of 10 and more marks one: small, crisp, glittering against the sun), the bright fan thrown
  * off the edge (short-lived, so it stays a sheet and not a haze), and the fine dust of the clouds,
  * which nearly stands still. Fast chunks in front of standing dust give the speed and the depth.
+ *
+ * All of it is lit by the scene's own lights (sun or moon, sky, headlamp) and stands in the
+ * mountain's shadow like everything else, so thrown snow always has the colour of the snow it came from.
  */
 export class SnowSpray {
   readonly points: THREE.Points;
@@ -51,7 +55,7 @@ export class SnowSpray {
     this.clouds = cap < 1000 ? 64 : 360;
     this.ring = cap - this.clouds;
     this.grain = cap < 1000 ? 1.5 : 1;
-    this.chunkGrain = cap < 1000 ? 0.6 : 1; // (there the view's height already enlarges them)
+    this.chunkGrain = cap < 1000 ? 1.4 : 1;
     const light = cap < 1000;
     this.start = new Float32Array(cap * 4);
     for (let i = 0; i < cap; i++) this.start[i * 4 + 3] = -1e3; // melted long ago
@@ -66,23 +70,33 @@ export class SnowSpray {
       transparent: true,
       premultipliedAlpha: true,
       depthWrite: false,
-      uniforms: { uClock: this.clock, uSunDir: { value: SUN_DIR }, uGold: { value: cap < 1000 ? new THREE.Vector3(1.0, 0.93, 0.74) : new THREE.Vector3(2.7, 1.95, 1.15) }, uMaxPx: { value: light ? 130 : 200 }, uPx: this.px, uNear: { value: this.near }, uRider: { value: this.subject }, uCover: { value: 0 },
-        // Without bloom (headset, phone) white snow in front of white snow shows only by its shaded underside.
-        uShade: { value: light ? new THREE.Vector3(0.75, 0.83, 0.97) : new THREE.Vector3(0.8, 0.87, 1.0) },
-        // Each puff is lit from the sun's side, glows at its rim against the sun and adds a little light of
-        // its own, so a cloud has a body in front of the slope and shines in front of sky and rock.
-        uLit: { value: 1 }, uSpark: { value: light ? new THREE.Vector3(0.5, 0.46, 0.38) : new THREE.Vector3(5, 4.4, 3.4) }, uGlow: { value: light ? new THREE.Vector3(0.95, 0.66, 0.32) : new THREE.Vector3(0, 0, 0) }, uDense: { value: light ? 0.85 : 0.75 }, uLumpy: { value: light ? 1 : 0.6 } },
+      lights: true,
+      uniforms: {
+        ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights) as typeof THREE.UniformsLib.lights,
+        uClock: this.clock, uSunDir: { value: SUN_DIR }, uPuffs: { value: puffAtlas() }, uMaxPx: { value: 0.33 }, uPx: this.px,
+        uNear: { value: this.near }, uRider: { value: this.subject }, uCover: { value: 0 },
+        /** How thick a puff looks (few and large on the light profile) and how bright a crystal flashes (over 1 it blooms, where there is bloom). */
+        uDense: { value: 0.95 }, uFlash: { value: light ? 1.5 : 7 },
+      },
       vertexShader: /* glsl */ `
+        #include <common>
+        #include <lights_pars_begin>
+        #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+          uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
+          #ifdef SHADOWMAP_TYPE_PCF
+            uniform highp sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];
+          #endif
+        #endif
         attribute vec4 aStart, aThrown;
         uniform float uClock;
-        uniform vec3 uSunDir, uGold;
-        uniform float uMaxPx, uPx;
+        uniform vec3 uSunDir;
+        uniform float uMaxPx, uPx, uFlash;
         uniform vec2 uNear;
         uniform vec3 uRider;
         uniform float uCover;
-        varying float vA, vBack, vSeed, vChunk, vSpark;
-        varying vec3 vTint;
-        varying vec2 vSun;
+        varying float vA, vChunk, vWear;
+        varying vec3 vSunLight, vSkyLight, vSunSide;
+        varying vec4 vTurn;
         void main() {
           // Thrown, then slowed by the air (drag 2.8 /s) while it sinks (4 m/s2); clouds hang for about a second.
           // A cloud (size below zero) is so fine it hardly sinks: it hangs for three seconds and drifts on the wind.
@@ -99,12 +113,12 @@ export class SnowSpray {
           vec4 mv = modelViewMatrix * vec4(at, 1.0);
           gl_Position = projectionMatrix * mv;
           float grow = mix(1.0 + (1.0 - aLife) * mix(3.0, 4.5, cloud), 1.0, chunk);
-          float rawPx = aSize * grow * projectionMatrix[1][1] * uPx / max(-mv.z, 0.1), capPx = uMaxPx * (1.0 + 0.6 * cloud);
-          gl_PointSize = aLife > 0.0 ? clamp(rawPx, 1.0, capPx) : 0.0;
+          float rawPx = aSize * grow * projectionMatrix[1][1] * uPx / max(-mv.z, 0.1), capPx = uMaxPx * uPx * (1.0 + 0.6 * cloud);
+          gl_PointSize = aLife > 0.0 ? clamp(rawPx, 1.4, capPx) : 0.0;
           // Never a white-out: a puff that would be drawn bigger than the cap is close to the lens.
           // It is drawn at the cap but its snow is spread thin (no more white than a capped puff has),
           // so a cloud ridden through, or blown back over the camera, veils the view and never hides it.
-          float thin = min(1.0, capPx / max(rawPx, 1.0));
+          float thin = min(1.0, capPx / max(rawPx, 1.0)) * min(1.0, 0.35 + 0.65 * rawPx / 1.4); // (a grain finer than a pixel is a faint pixel)
           // Dense and bright when thrown, thinning out as the cloud hangs and drifts.
           // Snow hanging right in front of the lens thins to nothing, so the view never whites out.
           vA = mix(mix(aLife * (0.35 + 0.65 * aLife), 0.36 * aLife * smoothstep(0.0, 0.07, 1.0 - aLife), cloud), 1.3 * smoothstep(0.0, 0.15, aLife), chunk) * smoothstep(uNear.x, uNear.y, -mv.z) * thin * thin;
@@ -116,52 +130,88 @@ export class SnowSpray {
           // (Measured from the puff's edge, not its centre: a big puff beside the rider still reaches over them.)
           float reach = aSize * grow * (rv.z / min(mv.z, -0.1));
           vA *= 1.0 - uCover * (1.0 - smoothstep(0.9, 2.2, length(off) - reach)) * smoothstep(-1.5, -0.3, mv.z - rv.z);
-          float toSun = max(dot(normalize(at - cameraPosition), uSunDir), 0.0), s2 = toSun * toSun;
-          // Sunlit powder is brilliant white; towards the low sun the whole cloud warms, and looking
-          // into it the snow glows gold (and feeds the bloom where there is one).
-          vTint = mix(vec3(1.0), uGold, min(1.0, 0.25 * s2 + 0.85 * s2 * s2 * s2));
-          vBack = s2 * s2;
-          vSeed = fract(aStart.w * 7.31 + aStart.x * 3.7) * 6.2832;
+          // The puff wears thin from its edges as it ages; each one is another puff, turned another way.
+          vWear = mix(1.0 - aLife, 0.75 * (1.0 - aLife), cloud);
+          float seed = fract(aStart.w * 7.31 + aStart.x * 3.7), turn = seed * 6.2832 + (seed - 0.5) * age * 1.2;
+          vTurn = vec4(cos(turn), sin(turn), mod(floor(seed * 64.0), ${PUFFS}.0), mod(floor(seed * 128.0), ${PUFFS}.0));
           vChunk = chunk;
+          vSunSide = (viewMatrix * vec4(uSunDir, 0.0)).xyz;
+          // Snow lights up like the slope it came off: the sun where its light reaches, the sky, the headlamp.
+          float open = 1.0;
+          #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF )
+            vec4 sc = directionalShadowMatrix[ 0 ] * vec4(at, 1.0);
+            sc.xyz /= sc.w;
+            if (all(greaterThan(sc.xyz, vec3(0.0))) && all(lessThan(sc.xyz, vec3(1.0)))) open = texture(directionalShadowMap[ 0 ], vec3(sc.xy, sc.z - 0.002));
+          #endif
+          vSunLight = vec3(0.0);
+          #if NUM_DIR_LIGHTS > 0
+            // (Light that went from crystal to crystal through a whole cloud comes out paler than the sun.)
+            vSunLight = mix(directionalLights[ 0 ].color, vec3(dot(directionalLights[ 0 ].color, vec3(0.299, 0.587, 0.114))), 0.25) * open;
+          #endif
+          vSkyLight = ambientLightColor;
+          #if NUM_HEMI_LIGHTS > 0
+            // (Sky from above and the same light off the snow below; as in the snow's own shade, only a hint of the sky's blue.)
+            vec3 sky = mix(hemisphereLights[ 0 ].groundColor, hemisphereLights[ 0 ].skyColor, 0.6);
+            vSkyLight += mix(vec3(dot(sky, vec3(0.299, 0.587, 0.114))), sky, 0.45);
+          #endif
+          #if NUM_SPOT_LIGHTS > 0
+            IncidentLight lamp;
+            getSpotLightInfo(spotLights[ 0 ], mv.xyz, lamp);
+            vSkyLight += lamp.color * 0.6;
+          #endif
           // Glitter: now and then a crystal catches the sun, most of all against the light.
-          float flash = step(0.86, fract(sin(vSeed * 12.9898 + floor(uClock * 22.0) * 4.1414) * 43758.5453));
-          vSpark = flash * mix(0.12, 1.0, chunk) * (0.3 + 0.7 * s2);
-          vec2 sunS = (viewMatrix * vec4(uSunDir, 0.0)).xy;
-          vSun = sunS / max(length(sunS), 1e-3);
+          float toSun = max(dot(normalize(at - cameraPosition), uSunDir), 0.0);
+          float flash = step(0.9, fract(sin(seed * 81.17 + floor(uClock * 22.0) * 4.1414) * 43758.5453));
+          vSkyLight += vSunLight * (flash * chunk * uFlash * (0.15 + 0.85 * toSun * toSun));
         }`,
       fragmentShader: /* glsl */ `
-        varying float vA, vBack, vSeed, vChunk, vSpark;
-        varying vec3 vTint;
-        varying vec2 vSun;
-        uniform vec3 uShade, uGlow, uSpark;
-        uniform float uLit, uDense, uLumpy;
+        varying float vA, vChunk, vWear;
+        varying vec3 vSunLight, vSkyLight, vSunSide;
+        varying vec4 vTurn;
+        uniform sampler2D uPuffs;
+        uniform float uDense;
         void main() {
-          vec2 q = gl_PointCoord - 0.5;
-          // (There the puffs are few and large: an uneven outline keeps them from reading as balls.)
-          float r = length(q) * (1.0 + uLumpy * 0.24 * sin(q.x * 11.0 + vSeed) * sin(q.y * 9.0 + vSeed * 1.7));
-          // A soft puff with no edge: fades out from the middle, gone well inside the sprite. A firm
-          // disc with a dark underside reads as a ball (soap bubbles in the headset, where the
-          // puffs are few and large), so the shade underneath is only a breath of blue.
-          float a = mix(exp(-r * r * 14.0) * smoothstep(0.5, 0.36, r) * uDense, smoothstep(0.46, 0.12, r), vChunk) * vA;
-          if (a < 0.01) discard;
-          float lit = dot(vec2(q.x, -q.y), vSun) * 2.0;
-          vec3 shade = mix(uShade, vec3(1.0), mix(smoothstep(0.3, -0.25, q.y), smoothstep(-0.45, 0.3, lit), uLit));
-          vec3 glow = uGlow * vBack * (0.35 + 0.9 * smoothstep(0.1, 0.3, r));
-          gl_FragColor = vec4((vTint * shade + glow + uSpark * vSpark) * a, min(a, 1.0));
+          vec2 q = vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y) - 0.5;
+          float a, sunIn, skyIn;
+          if (vChunk > 0.5) {
+            a = smoothstep(0.5, 0.2, length(q)) * vA;
+            sunIn = 1.3; skyIn = 1.6;
+          } else {
+            mat2 m = mat2(vTurn.x, -vTurn.y, vTurn.y, vTurn.x);
+            vec2 t = m * q;
+            if (max(abs(t.x), abs(t.y)) > 0.49) discard;
+            vec4 p = texture2D(uPuffs, (t + 0.5 + vTurn.zw) / ${PUFFS}.0);
+            // Thinning snow does not fade as a whole: the thin parts go first and leave wisps.
+            a = smoothstep(vWear * 0.45, vWear * 0.45 + 0.95, p.a) * uDense * vA;
+            // Light from the side of the picture the sun stands on; from behind the eye onto the front;
+            // from behind the snow through it, brightest where it is thin.
+            vec2 side = m * vSunSide.xy;
+            float across = length(side);
+            float fromSide = p.r + dot(side / max(across, 1e-3), p.gb - 0.5);
+            float through = exp(-2.4 * p.a);
+            // (Snow takes almost no light away, it only passes it on: even the far side of a puff is bright.)
+            sunIn = 0.3 + across * across * fromSide * 1.1 + (vSunSide.z > 0.0 ? 0.8 : 2.2 * through) * vSunSide.z * vSunSide.z;
+            skyIn = 0.95 + 0.7 * p.r;
+          }
+          if (a < 0.008) discard;
+          gl_FragColor = vec4((vSunLight * sunIn + vSkyLight * skyIn) * 0.42, 1.0); // (white snow is 0.3 = albedo / pi; a little more, so the cloud stands out from the slope)
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          gl_FragColor *= min(a, 1.0);
         }`,
     });
     this.points = new THREE.Points(g, mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = 4;
-    // Sizes were tuned on a screen some 600 pixels high. A headset eye is three times that, where
-    // the same puffs were a third as large to look at: there they follow the height of the view.
-    if (light) {
-      this.points.onBeforeRender = (renderer) => {
-        renderer.getCurrentViewport(this.viewport);
-        this.px.value = Math.max(300, Math.min(660, this.viewport.w * 0.5));
-        mat.uniformsNeedUpdate = true;
-      };
-    }
+    this.points.receiveShadow = true;
+    // A puff keeps its size in metres whatever the height of the picture. (Capped on the light
+    // profile: a headset eye is some 2000 pixels high, and big puffs there are all fill.)
+    const most = light ? 660 : 1100;
+    this.points.onBeforeRender = (renderer) => {
+      renderer.getCurrentViewport(this.viewport);
+      this.px.value = Math.max(300, Math.min(most, this.viewport.w * 0.5));
+      mat.uniformsNeedUpdate = true;
+    };
     scene.add(this.points);
   }
 
@@ -203,15 +253,15 @@ export class SnowSpray {
       // Rail carve concentrates behind center (-0.75..-0.15); a brake skid or a powder wall spans the full effective edge.
       const along = skid > 0.35 || Math.random() < wall ? (Math.random() - 0.5) * 1.4 : -0.76 + Math.random() * 0.65;
       const el = lift * (0.55 + 0.6 * Math.random()), c = Math.cos(el), sn = Math.sin(el);
-      // One in five is a chunk: it leaves fastest, at the front of the fan, and drops back in.
-      const chunk = Math.random() < (this.cap < 1000 ? 0.12 : 0.2);
+      // Nearly half (fewer where sprites are few) are crumbs: it leaves fastest, at the front of the fan, and drops back in.
+      const chunk = Math.random() < (this.cap < 1000 ? 0.15 : 0.45);
       const u = reach * (chunk ? 0.85 + 0.45 * Math.random() : 0.45 + 0.75 * Math.random()) * (chunk ? 0.75 : 1);
       // Part of a powder wall curls forward and runs along with the rider, who sees it beside and ahead.
       const carryFwd = speed * (!chunk && Math.random() < wall * 0.25 ? 0.85 + Math.random() * 0.2 : chunk ? 0.55 : 0.3 - skid * 0.12) + (Math.random() - 0.5) * u * 0.3;
       this.spawn(
         at.x + fwd.x * along, at.y + 0.05, at.z + fwd.z * along,
         out.x * u * c + fwd.x * carryFwd, u * sn + fwd.y * carryFwd, out.z * u * c + fwd.z * carryFwd,
-        chunk ? 10 + (0.03 + Math.random() * 0.05) * (1 + powder) * this.chunkGrain
+        chunk ? 10 + (0.012 + Math.random() * Math.random() * 0.05) * this.chunkGrain
           : (0.07 + Math.random() * (0.1 + powder * 0.22 + skid * 0.06) + wall * Math.random() * 0.3) * this.grain,
       );
     }
@@ -249,7 +299,7 @@ export class SnowSpray {
       this.spawn(
         at.x + fwd.x * along + side.x * sd, at.y + 0.1, at.z + fwd.z * along + side.z * sd,
         fwd.x * back + side.x * out, vy + fwd.y * back, fwd.z * back + side.z * out,
-        chunk ? 10 + (0.03 + Math.random() * 0.05) * (1 + powder) * this.chunkGrain : (0.16 + Math.random() * 0.3) * (this.cap < 1000 ? 1.4 : 1),
+        chunk ? 10 + (0.012 + Math.random() * Math.random() * 0.05) * this.chunkGrain : (0.16 + Math.random() * 0.3) * (this.cap < 1000 ? 1.4 : 1),
       );
     }
     // The wake's dust hangs over the track.
@@ -327,7 +377,7 @@ export class SnowSpray {
       // A third of the crown is chunks: thrown furthest, raining back down around the hole.
       const chunk = Math.random() < 0.33;
       this.spawn(at.x, at.y + 0.05, at.z, Math.cos(a) * s * (chunk ? 0.8 : 1), up * (chunk ? 0.8 : 1) + (chunk ? 1.5 : 0), Math.sin(a) * s * (chunk ? 0.8 : 1),
-        chunk ? 10 + (0.03 + Math.random() * 0.06) * (1 + powder) * this.chunkGrain : (0.08 + Math.random() * 0.1) * (1 + powder * (0.6 + Math.random())) * (powder > 0 ? this.grain : 1));
+        chunk ? 10 + (0.014 + Math.random() * Math.random() * 0.07) * this.chunkGrain : (0.08 + Math.random() * 0.1) * (1 + powder * (0.6 + Math.random())) * (powder > 0 ? this.grain : 1));
     }
     const puffs = Math.min(this.clouds * 0.35, (6 + impact * 3) * powder);
     for (let k = 0; k < puffs; k++) {

@@ -3,6 +3,7 @@ import { Rng } from '../core/Rng';
 import { SUN_DIR } from './Environment';
 import { TRAIL_Y0, type TrailMap } from './TrailMap';
 import type { BestTrack } from './BestTrack';
+import { snowGrain } from './SnowGrain';
 
 /** Corduroy groomer bump texture: fine ridges across the lateral axis plus micro-grain. Generated once. */
 function corduroyTexture(seed: number): THREE.CanvasTexture {
@@ -53,6 +54,26 @@ export function setSnowDetail(on: boolean): void {
   snowDetail = on;
 }
 
+/**
+ * The board track, read through one round kernel: nine reads over 3 x 3 points `d` apart give the
+ * height (z) and how it slopes (xy, per metre). Mesh and pixels read it the same way, with `d` the
+ * spacing of the mesh: a cut far deeper than the mesh is fine stood on single triangles before (a
+ * row of teeth, like a ribbed hose), and the light fell on walls the mesh did not have.
+ */
+const TRAIL_KERNEL_GLSL = /* glsl */ `
+  vec3 trailSoft(vec2 w, float d) {
+    float n = trailH(w + vec2(0.0, d)), s = trailH(w - vec2(0.0, d)), e = trailH(w + vec2(d, 0.0)), o = trailH(w - vec2(d, 0.0));
+    float ne = trailH(w + vec2(d, d)), no = trailH(w + vec2(-d, d)), se = trailH(w + vec2(d, -d)), so = trailH(w - vec2(d, d));
+    float h = (trailH(w) + 0.607 * (n + s + e + o) + 0.368 * (ne + no + se + so)) / 4.9;
+    return vec3(0.607 * (e - o) + 0.368 * (ne + se - no - so), 0.607 * (n - s) + 0.368 * (ne + no - se - so), h * 2.686 * d) / (2.686 * d);
+  }`;
+/** The same for the light profile's pixels, in five reads. */
+const TRAIL_KERNEL_LIGHT_GLSL = /* glsl */ `
+  vec3 trailSoft(vec2 w, float d) {
+    float n = trailH(w + vec2(0.0, d)), s = trailH(w - vec2(0.0, d)), e = trailH(w + vec2(d, 0.0)), o = trailH(w - vec2(d, 0.0));
+    return vec3((e - o) / (2.0 * d), (n - s) / (2.0 * d), (trailH(w) + 0.607 * (n + s + e + o)) / 3.428);
+  }`;
+
 const NOISE_GLSL = /* glsl */ `
   varying float vPiste;
   varying float vRock;
@@ -77,7 +98,13 @@ const NOISE_GLSL = /* glsl */ `
     return vec2(t.g - t.r, t.b) * inside;
   }
   float trailH(vec2 w) { return trailT(w).x; }
+  #ifdef SNOW_DETAIL
+  ${TRAIL_KERNEL_GLSL}
+  #else
+  ${TRAIL_KERNEL_LIGHT_GLSL}
   #endif
+  #endif
+  uniform sampler2D uGrain;
   #ifdef SNOW_BEST
   uniform highp sampler2D uBestLine;
   uniform vec3 uBestWin;
@@ -104,6 +131,18 @@ const NOISE_GLSL = /* glsl */ `
     float a = snowHash(vec3(i, 0.0)), b = snowHash(vec3(i + vec2(1, 0), 0.0));
     float c = snowHash(vec3(i + vec2(0, 1), 0.0)), d = snowHash(vec3(i + vec2(1, 1), 0.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+  // A crystal somewhere in the cell of size s that holds p, one pixel large (dx, dy: how p moves from
+  // pixel to pixel). It flashes when its own facet happens to mirror the sun: h turns as the eye moves.
+  float crystal(vec2 p, vec2 dx, vec2 dy, float s, vec3 h) {
+    vec2 c = floor(p / s);
+    vec3 r = snowHash3(vec3(c, 3.0));
+    vec2 d = p - (c + 0.15 + 0.7 * r.xy) * s;
+    float det = dx.x * dy.y - dx.y * dy.x;
+    if (abs(det) < 1e-12) return 0.0;
+    vec2 px = vec2(d.x * dy.y - d.y * dy.x, dx.x * d.y - dx.y * d.x) / det;
+    float turn = 0.5 + 0.5 * sin(dot(normalize(r - 0.5), h) * 70.0 + r.z * 40.0);
+    return (1.0 - smoothstep(0.4, 1.1, length(px))) * smoothstep(0.74, 0.98, turn);
   }
   // Soft snow drifts at two scales, rotated against each other (avoids grid-axis artifacts).
   float snowDriftField(vec2 p) {
@@ -185,18 +224,13 @@ const TRAIL_VERTEX_GLSL = /* glsl */ `
   uniform vec2 uTrailCenter;
   uniform float uTrailSize;
   uniform vec4 uTrailPatch;
-  float trailHV(vec2 w) {
+  float trailH(vec2 w) {
     vec2 uv = (w - uTrailCenter) / uTrailSize + 0.5;
     vec2 t = texture2D(uTrailMap, uv).rg;
     float inside = step(0.0, uv.x) * step(0.0, uv.y) * step(uv.x, 1.0) * step(uv.y, 1.0);
     return (t.g - t.r) * inside;
   }
-  // The trench is far deeper than the mesh is fine, so a cut read at one point would stand its
-  // walls on single triangles (a row of teeth). Read over the neighbouring vertices too, the walls
-  // slump over two of them: a deep trough with soft shoulders.
-  float trailSink(vec2 w, float d) {
-    return trailHV(w) * 0.4 + (trailHV(w + vec2(d, 0.0)) + trailHV(w - vec2(d, 0.0)) + trailHV(w + vec2(0.0, d)) + trailHV(w - vec2(0.0, d))) * 0.15;
-  }`;
+  ${TRAIL_KERNEL_GLSL}`;
 
 /** What PowderPatch gives its material: the terrain vertices under the patch, and how finely to split their cells. */
 export interface PatchTable { table: THREE.DataTexture; cells: number; sub: number; /** Metres between two fine vertices. */ step: number }
@@ -253,7 +287,9 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v6-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `snow-v11-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}`;
+  /** How far apart the track is read, m: never less than the patch's mesh can follow. */
+  const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnowSun = { value: SUN_DIR };
     if (hole) {
@@ -270,6 +306,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
       shader.defines = { ...(shader.defines ?? {}), SNOW_BEST: '' };
     }
     if (detail) shader.defines = { ...(shader.defines ?? {}), SNOW_DETAIL: '' };
+    shader.uniforms.uGrain = { value: snowGrain() };
     const sink = patch !== undefined && tr !== null;
     if (patch) shader.uniforms.uPatchTable = { value: patch.table };
     shader.vertexShader = shader.vertexShader
@@ -290,7 +327,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
             : '') +
           (sink
             ? // The trench is real here: full depth around the rider, fading out before the patch ends.
-              'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSink(sinkXZ, ' + patch!.step.toFixed(3) + ') * mix(' + TRENCH_POWDER + ', 0.05, vPiste) * (1.0 - clamp(aRock * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(1.25, 1.75, -aRock)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
+              'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSoft(sinkXZ, ' + trailStep.toFixed(3) + ').z * mix(' + TRENCH_POWDER + ', 0.05, vPiste) * (1.0 - clamp(aRock * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(1.25, 1.75, -aRock)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
             : '') +
           'vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldGeoN = normalize(mat3(modelMatrix) * objectNormal);',
       );
@@ -375,8 +412,8 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
             #endif
             float h0 = powderField(vSnowSL, fine, oldAmt);
             float h1 = powderField(vSnowSL + dS, fine, oldAmt);
-            // How far the sun's ray climbs over one step, on this slope (capped, so the pillows still read on a face turned to the sun).
-            float ndl = clamp(dot(normalize(vWorldGeoN), uSnowSun), 0.16, 0.3);
+            // How far the sun's ray climbs over one step, on this slope (capped close by, so the pillows still read on a face turned to the sun; further off they were dark spots on a bright slope).
+            float ndl = clamp(dot(normalize(vWorldGeoN), uSnowSun), 0.16, mix(0.3, 0.8, smoothstep(12.0, 55.0, dc)));
             float rise = stepM * ndl / sqrt(1.0 - ndl * ndl);
             // Sunlight on the tilted surface relative to the smooth slope: 0 in the lee, 1 unchanged, above 1 facing the sun.
             float rel = 1.0 - (h1 - h0) / rise;
@@ -506,27 +543,26 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           // Which surface carries the track: where the map knows the height of the snow it was cut in
           // (A), only the upward-facing snow at that height (a tube's floor, or the spur's top over it,
           // never both); else, as before, only the open snow surface.
-          float trailA = texture2D(uTrailMap, (vSnowWorld.xz - uTrailCenter) / uTrailSize + 0.5).a;
+          // (Read at one point of the map, never between a known height and an unknown one.)
+          ivec2 trailN = textureSize(uTrailMap, 0);
+          float trailA = texelFetch(uTrailMap, clamp(ivec2(((vSnowWorld.xz - uTrailCenter) / uTrailSize + 0.5) * vec2(trailN)), ivec2(0), trailN - 1), 0).a;
           float snowTopT = trailA > 0.5
             ? (1.0 - smoothstep(2.0, 3.5, abs(vSnowWorld.y + ${TRAIL_Y0}.0 - trailA))) * smoothstep(0.15, 0.45, vWorldGeoN.y)
             : snowTop;
           // Board tracks: a trough up to ~90 cm deep in powder, a few cm on corduroy; none in rock or water, nor on walls and ceilings.
           float dry = (1.0 - rockAmt) * (1.0 - waterAmt);
           float depthM = mix(${TRENCH_POWDER}, 0.05, vPiste) * dry * snowTopT;
-          float e = uTrailSize / 512.0;
           vec2 t0 = trailT(vSnowWorld.xz);
-          float h0 = t0.x;
-          float hx = trailH(vSnowWorld.xz + vec2(e, 0.0));
-          float hz = trailH(vSnowWorld.xz + vec2(0.0, e));
-          vec3 gw = vec3(hx - h0, 0.0, hz - h0) / e * depthM;
-          normal = normalize(normal - (viewMatrix * vec4(gw, 0.0)).xyz);
+          vec3 soft = trailSoft(vSnowWorld.xz, ${trailStep.toFixed(3)});
+          float h0 = soft.z;
+          normal = normalize(normal - (viewMatrix * vec4(soft.x * depthM, 0.0, soft.y * depthM, 0.0)).xyz);
           trailCut = max(-h0, 0.0) * mix(1.0, 0.4, vPiste) * dry * snowTopT;
-          // The low sun cannot reach the trench floor behind its sunward wall: one more read toward
-          // the sun tells whether the snow there stands above the ray.
+          // The low sun cannot reach the trench floor behind its sunward wall: two reads toward the
+          // sun tell how far the snow there stands above the ray.
           vec2 sunXZ = uSnowSun.xz / max(length(uSnowSun.xz), 1e-3);
-          float sunRise = uSnowSun.y / max(length(uSnowSun.xz), 1e-3) * 0.3;
-          float hs = trailH(vSnowWorld.xz + sunXZ * 0.3);
-          trailShade = smoothstep(-0.02, 0.14, (hs - h0) * depthM - sunRise) * dry * snowTopT;
+          float sunRise = uSnowSun.y / max(length(uSnowSun.xz), 1e-3);
+          float wall = max((trailH(vSnowWorld.xz + sunXZ * 0.2) - h0) * depthM - sunRise * 0.2, (trailH(vSnowWorld.xz + sunXZ * 0.4) - h0) * depthM - sunRise * 0.4);
+          trailShade = smoothstep(-0.04, 0.28, wall) * dry * snowTopT;
           // Sluff lies in soft heaps; the planed floor of the track is smooth.
           float clump = snowNoise(vSnowWorld.xz * 3.5) * 0.75 + snowNoise(vSnowWorld.xz * 9.0 + 3.7) * 0.25;
           float nearT = 1.0 - smoothstep(25.0, 60.0, length(cameraPosition - vSnowWorld));
@@ -537,21 +573,32 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
         #ifdef USE_BUMPMAP
         normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(snowRelief), dFdy(snowRelief)), faceDirection);
         #endif
+        #ifndef SNOW_DETAIL
+        {
+          // The light profile's share of the grain below, in one read.
+          vec2 g = texture2D(uGrain, vSnowWorld.xz / 2.3).xy - 0.502;
+          float loose = (1.0 - 0.65 * vPiste) * (1.0 - vSmooth) * (1.0 - rockAmt) * (1.0 - waterAmt) * (1.0 - 0.6 * trailCut);
+          normal = normalize(normal - (viewMatrix * vec4(g.x, 0.0, g.y, 0.0)).xyz * 0.3 * loose);
+        }
+        #endif
         #ifdef SNOW_DETAIL
         {
           vec2 w = vSnowWorld.xz;
           float camD = length(cameraPosition - vSnowWorld);
           float snowMask = 1.0 - rockAmt;
 
-          // 1. Loose powder grain (0..30 m): tiny, even in every direction. Wind ripples would read as crust.
-          float fadeNear = (1.0 - vPiste) * (1.0 - vSmooth) * snowMask * (1.0 - smoothstep(8.0, 30.0, camD));
+          // 1. Loose powder grain at three sizes, even in every direction (wind ripples would read as
+          // crust): crumbs of snow at the feet, soft unevenness across the slope. The two larger ones
+          // are turned against each other so the repeats never line up.
+          float loose = (1.0 - vPiste) * (1.0 - vSmooth) * snowMask;
           vec3 gw = vec3(0.0);
-          if (fadeNear > 0.005) {
-            float e = 0.02;
-            float r0 = snowNoise(w * 14.0);
-            float rx = snowNoise((w + vec2(e, 0.0)) * 14.0);
-            float rz = snowNoise((w + vec2(0.0, e)) * 14.0);
-            gw += vec3(rx - r0, 0.0, rz - r0) / e * 0.0035 * fadeNear;
+          {
+            vec2 wa = mat2(0.80, 0.60, -0.60, 0.80) * w, wb = mat2(0.94, -0.34, 0.34, 0.94) * w;
+            vec2 g1 = texture2D(uGrain, w / 0.7).xy - 0.502, g2 = texture2D(uGrain, wa / 3.7).xy - 0.502, g3 = texture2D(uGrain, wb / 23.0).xy - 0.502;
+            g2 = vec2(0.80 * g2.x + 0.60 * g2.y, -0.60 * g2.x + 0.80 * g2.y); // (back into world axes)
+            g3 = vec2(0.94 * g3.x - 0.34 * g3.y, 0.34 * g3.x + 0.94 * g3.y);
+            vec2 g = g1 * 0.27 * (1.0 - smoothstep(6.0, 22.0, camD)) + g2 * 0.19 + g3 * 0.20 * (1.0 - smoothstep(300.0, 900.0, camD));
+            gw += vec3(g.x, 0.0, g.y) * (loose + 0.35 * vPiste * snowMask) * (1.0 - 0.6 * trailCut);
           }
 
           // 1b. Crisscrossing ski/board carve grooves & crumbly snow clods on groomed pistes (0..52 m).
@@ -628,6 +675,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           // Clamped at 1 too: looking straight along the normal the dot comes out a hair above 1, and
           // pow(1.0 - ndv, 3.2) of that tiny negative number is NaN (one pixel, then a black frame).
           float ndv = clamp(dot(Nw, V), 0.0, 1.0);
+          vec2 gwx = dFdx(vSnowWorld.xz), gwy = dFdy(vSnowWorld.xz);
           // How much direct sun reaches this pixel (falls to 0 in cast shadows).
           float sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)));
           // Powder pillows and old tracks: the side away from the sun goes softly blue (and loses
@@ -669,23 +717,17 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           outgoingLight *= mix(vec3(1.0), vec3(0.93, 0.97, 1.04), windward * 0.85);
           outgoingLight += vec3(0.12, 0.145, 0.18) * windward * pow(1.0 - ndv, 3.2) * sunlit;
 
-          // Dual-tier snow crystal glints: tiny diamond facets up close + a fine shimmer at mid-range.
-          float dist = length(cameraPosition - vSnowWorld);
-          vec3 H = normalize(uSnowSun + V);
-          vec3 cell = floor(vSnowWorld * 70.0);
-          vec3 h = snowHash3(cell);
-          float density = mix(0.98, 0.94, 1.0 - vPiste);
-          vec3 facet = normalize(Nw + (h - 0.5) * 0.9);
-          float gNear = pow(max(dot(facet, H), 0.0), 320.0) * step(density, snowHash(cell + 7.7));
-          gNear *= sunlit * (1.0 - smoothstep(8.0, 26.0, dist)) * (1.0 - rockAmt) * (1.0 - 0.7 * trailCut) * (1.0 - trailShade);
-
-          vec3 coarseCell = floor(vSnowWorld * 14.0);
-          vec3 hc = snowHash3(coarseCell);
-          vec3 coarseFacet = normalize(Nw + (hc - 0.5) * 0.45);
-          float gMid = pow(max(dot(coarseFacet, H), 0.0), 220.0) * step(0.93, snowHash(coarseCell + 3.1));
-          gMid *= sunlit * smoothstep(8.0, 24.0, dist) * (1.0 - smoothstep(40.0, 90.0, dist)) * (1.0 - rockAmt);
-
-          outgoingLight += vec3(1.0, 0.97, 0.92) * (gNear * 2.4 + gMid * 1.5);
+          // Snow crystals catching the sun: points a pixel wide that flash as the eye moves past.
+          float glow = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
+          float lookOn = (1.0 - rockAmt) * (1.0 - waterAmt) * (1.0 - 0.7 * trailCut) * (1.0 - trailShade) * (1.0 - softS);
+          if (glow * lookOn > 0.01) {
+            vec3 H = normalize(uSnowSun + V);
+            // One crystal per cell; the cells double in size with distance, so as many show on every metre of screen.
+            float wide = log2(max(length(gwx), 1e-4) * 26.0 + 0.03), level = floor(wide), into = wide - level;
+            float g = crystal(vSnowWorld.xz, gwx, gwy, exp2(level), H) * (1.0 - into) + crystal(vSnowWorld.xz, gwx, gwy, exp2(level + 1.0), H);
+            float lobe = 0.12 + pow(max(dot(Nw, H), 0.0), 5.0);
+            outgoingLight += vec3(1.0, 0.95, 0.88) * min(g, 1.0) * lobe * lookOn * min(glow * 9.0, 5.0) * (1.0 - smoothstep(60.0, 140.0, length(cameraPosition - vSnowWorld)));
+          }
         }
         #include <opaque_fragment>`,
       );
