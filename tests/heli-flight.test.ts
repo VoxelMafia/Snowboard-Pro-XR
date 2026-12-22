@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CRUISE, Flight, FlightModel, JUMP_MOST, LEAST, TAKE_OFF, TREETOPS, downhill, hands, pilotTo, topSpeed, type FlightWorld } from '../src/heli/Flight';
+import { coarseGrid } from '../src/heli/HighView';
 import { wrapAngle } from '../src/vr/Stance';
 
 /** A round mountain: 30 degrees down on every side of its top at the origin. */
@@ -100,5 +101,26 @@ describe('flying the helicopter', () => {
     for (let t = 0; t < 60; t += DT) { const d = pilotTo(m, 0, 1500, 14, st); m.step(DT, st, cone); if (d > last + 0.01) back++; last = d; }
     expect(last).toBeLessThan(3);
     expect(back * DT).toBeLessThan(4);
+  });
+});
+
+describe('the snow seen from the air (HighView)', () => {
+  for (const [ns, nl] of [[65, 56], [9, 8], [6, 7], [5, 5]] as const) it(`covers a ${ns} x ${nl} tile once, its outline point for point, with far fewer triangles`, () => {
+    const idx = coarseGrid(ns, nl), edges = new Map<string, number>();
+    let area = 0;
+    for (let t = 0; t < idx.length; t += 3) {
+      const p = [0, 1, 2].map((k) => [Math.floor(idx[t + k]! / nl), idx[t + k]! % nl] as const);
+      // Same way round as the fine grid's (row, column), (row, column + 1), (row + 1, column).
+      const a = ((p[1]![1] - p[0]![1]) * (p[2]![0] - p[0]![0]) - (p[1]![0] - p[0]![0]) * (p[2]![1] - p[0]![1])) / 2;
+      expect(a).toBeGreaterThan(0);
+      area += a;
+      for (let k = 0; k < 3; k++) { const e = `${idx[t + k]}>${idx[t + ((k + 1) % 3)]}`; edges.set(e, (edges.get(e) ?? 0) + 1); }
+    }
+    expect(area).toBe((ns - 1) * (nl - 1));
+    // Every edge has its partner the other way, except on the outline, where each is one step long.
+    let open = 0;
+    for (const e of edges.keys()) { const [a, b] = e.split('>').map(Number) as [number, number]; if (!edges.has(`${b}>${a}`)) { open++; expect([1, nl]).toContain(Math.abs(a - b)); } }
+    expect(open).toBe(2 * (ns - 1) + 2 * (nl - 1));
+    if (ns > 20) expect(idx.length / 3).toBeLessThan((ns - 1) * (nl - 1) * 2 * 0.32);
   });
 });

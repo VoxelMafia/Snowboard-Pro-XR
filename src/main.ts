@@ -730,7 +730,7 @@ const summitPointer = { mouse: null as { x: number; y: number } | null, stickX: 
 let sittings = 0;
 /** The helicopter you fly to your own start (src/heli). H, X at the start, or X in the left hand. */
 const heli = new HeliRide({
-  world: flightWorld([terrain, farTerrain], features, spline), scene, puffs: living ? living.puffs : null, desktop: quality.name === 'desktop', touch: !!touch,
+  world: flightWorld([terrain, farTerrain], features, spline), scene, puffs: living ? living.puffs : null, desktop: quality.name === 'desktop', touch: !!touch, tiles: terrainView,
   friends: friends.at, here: (k) => !!room.friends[k] && friends.shown(k) > 0.1, audio: () => sound.out,
   spot: (k) => (k < 0 ? room.spot : room.friends[k]?.spot ?? -1),
 });

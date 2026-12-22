@@ -6,6 +6,7 @@ import { CRUISE, Flight, FlightModel, JUMP_FAST, JUMP_MOST, hands, type FlightWo
 import { FlightHints, headsetHint } from './FlightHints';
 import { FlightInput } from './FlightInput';
 import { HeliModel, SKID } from './HeliModel';
+import { HighView, type Tiles } from './HighView';
 import { RotorSound } from './RotorSound';
 
 /**
@@ -28,6 +29,8 @@ export interface HeliHost {
   here(slot: number): boolean;
   /** The start spot (0..7) of the friend in `slot`, or with -1 your own: what everybody in the room calls a rider by. */
   spot(slot: number): number;
+  /** The fine snow near the rider, to be drawn lighter from the air where the budget is small. */
+  tiles: Tiles;
   /** Where sound goes, or null before the page may play any. */
   audio(): { ctx: AudioContext; node: AudioNode } | null;
 }
@@ -74,6 +77,7 @@ export class HeliRide {
   private readonly theirs: (Machine | null)[] = [];
   private readonly ring: THREE.Mesh;
   private readonly beam: THREE.Mesh;
+  private readonly high: HighView | null;
   private readonly sound = new RotorSound();
   private readonly hints: FlightHints;
   private readonly auto = hands();
@@ -99,6 +103,7 @@ export class HeliRide {
   constructor(private readonly o: HeliHost) {
     this.flight = new Flight(o.world);
     this.hints = new FlightHints(o.touch);
+    this.high = o.desktop ? null : new HighView(o.tiles);
     this.ring = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.85, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5dff3b, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
     this.beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 500, 20, 1, true).translate(0, 250, 0), beamMaterial());
     this.beam.frustumCulled = false;
@@ -294,6 +299,7 @@ export class HeliRide {
   frame(dt: number, board: THREE.Vector3, origin: THREE.Vector3, eye: THREE.Vector3, night: number, headset: boolean): void {
     this.loud = 0;
     this.puffIn -= dt;
+    this.high?.update(this.active, eye);
     const me = this.mine;
     if (me) {
       if (this.active && this.host < 0) {
