@@ -1,6 +1,6 @@
 import type { Feature, LineLook } from '../terrain/FeaturePlacer';
 import { BAND } from '../terrain/FeaturePlacer';
-import { columnCentre, trackSpline } from './Region';
+import { faceLine, trackSpline } from './Region';
 
 /**
  * How a track is written down: one piece after the other down the run, every length in metres along
@@ -47,8 +47,9 @@ export interface TrackDef {
   /** Phase of the day the track is ridden at, 0..1 (DayCycle), and how hard it snows, 0..1. */
   readonly day: number;
   readonly snow?: number;
-  /** The column of the mountain's flank it lies in (Region): 1, 2.. right of the free ride, -1, -2.. left. */
-  readonly col: number;
+  /** The side of the mountain it lies on, 1..3 (0 is the free ride's), and how far right of that face's middle, metres (a multiple of 200). */
+  readonly face: number;
+  readonly off: number;
   /** Metres down the mountain the start lies: further down is steeper (20 degrees at the top, 34 from 3000 on). */
   readonly at: number;
   build(t: TrackBuilder): void;
@@ -414,7 +415,7 @@ export class TrackBuilder {
     for (const a of [half, left, right]) blur(a, 9);
     for (const a of [pipe, bank]) blur(a, 6);
     for (const a of [pack, ice]) blur(a, 3);
-    const centre = columnCentre(def.col), feats: Feature[] = [];
+    const centre = faceLine(def.face, def.off), feats: Feature[] = [];
     const id = (l: number): number => 2 ** 46 + (n * 4096 + feats.length) * 65536 + (Math.round(l / BAND) + 32768);
     for (const f of this.feats) {
       f.lateral += centre + mid[Math.round(f.s + f.inRun) - from]!;

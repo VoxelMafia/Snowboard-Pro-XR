@@ -2,7 +2,9 @@ import { hash2, valueNoise2 } from '../core/Rng';
 import { baseOffsetOf } from '../terrain/ChunkGenerator';
 import { BAND, FeaturePlacer, type Feature, type Rock, type Tree } from '../terrain/FeaturePlacer';
 import type { GroundSample } from '../terrain/Ground';
-import { Tunnels, type Tunnel } from '../terrain/Tunnels';
+import type { MountainShape } from '../terrain/MountainShape';
+import { makeWorld, MountainPlacer, type World } from '../terrain/MountainWorld';
+import type { Tunnel, Tunnels } from '../terrain/Tunnels';
 import { TRACK_SEED } from './Region';
 import { SECTION, type Track } from './TrackBuilder';
 import { trackOn } from './Tracks';
@@ -10,7 +12,7 @@ import { trackOn } from './Tracks';
 const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const NONE: readonly never[] = [];
 /** The tracks' own snow ends this far from the middle of the column and is all mountain again this much further out. */
-const OWN = 330, FADE = 130;
+const OWN = 170, FADE = 130;
 /** A wall climbs over this many metres for each metre of its height. */
 const WALL_RUN = 1.7;
 /** A pipe's round, and how steep it gets before it runs straight up to the lip (rise per metre, about 72 degrees). */
@@ -48,13 +50,6 @@ const onTrack = (k: number, b: number): Track | null => trackOn((k + 0.5) * SECT
 /** Metres of a terrain row (rocks are laid row by row). */
 const ROW = 32;
 
-/** The mountain's own tunnels, and none out where the tracks are. */
-class CampaignTunnels extends Tunnels {
-  override tunnels(k: number, b: number): readonly Tunnel[] {
-    return onTrack(k, b) ? NONE : super.tunnels(k, b);
-  }
-}
-
 const PACK = (t: Track): Float32Array => t.pack, ICE = (t: Track): Float32Array => t.ice, PIPE = (t: Track): Float32Array => t.pipe, ROCK = (t: Track): Float32Array => t.rock;
 
 /**
@@ -62,27 +57,38 @@ const PACK = (t: Track): Float32Array => t.pack, ICE = (t: Track): Float32Array 
  * endless mountain unchanged; there every question about the snow is answered from the tracks' tables,
  * the same for every seed.
  */
-export class CampaignPlacer extends FeaturePlacer {
+const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T) => class extends Mountain {
+  /** The mountain's seed. */
   private readonly wild: number;
-  private tun: Tunnels | null = null;
+  private quiet: Tunnels | undefined;
   private readonly lists = new Map<number, readonly Feature[]>();
   private readonly kicks = new Map<number, readonly Feature[]>();
   private readonly stands = new Map<number, readonly Tree[]>();
   private readonly got = new Float64Array(2);
 
-  constructor(seed: number) {
-    super(seed);
-    this.wild = seed;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- (what a mixin's constructor has to take)
+  constructor(...of: any[]) {
+    super(...of);
+    this.wild = of[0] as number;
   }
 
-  override get tunnels(): Tunnels { return (this.tun ??= new CampaignTunnels(this, this.wild)); }
+  /** The mountain's own tunnels, and none out where the tracks are. */
+  override get tunnels(): Tunnels {
+    const own = super.tunnels;
+    if (this.quiet !== own) {
+      this.quiet = own;
+      const lay = own.tunnels.bind(own);
+      own.tunnels = (k, b): readonly Tunnel[] => (onTrack(k, b) ? NONE : lay(k, b));
+    }
+    return own;
+  }
   /** Roads and all else that keeps features off are the endless mountain's. */
   override setKeepOut(test: ((s: number, l: number, margin: number) => boolean) | null): void {
     super.setKeepOut(test && ((s, l, m) => !trackOn(s, l) && test(s, l, m)));
   }
 
   /** Height of the track's snow over the mountain's own slope at (s, l), and how much of the snow there is the track's. */
-  private shape(t: Track, s: number, l: number, out: Float64Array): void {
+  private mould(t: Track, s: number, l: number, out: Float64Array): void {
     const u = s - t.from, i = Math.floor(u), f = u - i;
     out[0] = 0; out[1] = 0;
     if (i < 0 || i >= t.count - 1) return;
@@ -113,20 +119,20 @@ export class CampaignPlacer extends FeaturePlacer {
   }
 
   /** Height of track t's snow over the mountain's own slope, without asking the terrain for it (gates, flags). */
-  over(t: Track, s: number, l: number): number { this.shape(t, s, l, this.got); return this.got[0]!; }
+  over(t: Track, s: number, l: number): number { this.mould(t, s, l, this.got); return this.got[0]!; }
 
   /** How much of the snow at (s, l) is a track's own, 0..1. */
   trackShare(s: number, l: number): number {
     const t = trackOn(s, l);
     if (!t) return 0;
-    this.shape(t, s, l, this.got);
+    this.mould(t, s, l, this.got);
     return this.got[1]!;
   }
 
   override mountainRelief(s: number, l: number): number {
     const t = trackOn(s, l);
     if (!t) return super.mountainRelief(s, l);
-    this.shape(t, s, l, this.got);
+    this.mould(t, s, l, this.got);
     const own = this.got[1]!;
     if (own <= 0) return super.mountainRelief(s, l);
     // (the snowfield's own ripple is laid under everything by the seed: taken out, so the track is the same on every mountain)
@@ -251,4 +257,14 @@ export class CampaignPlacer extends FeaturePlacer {
   }
   override rocks(c: number, b = 0): readonly Rock[] { return trackOn((c + 0.5) * ROW, b * BAND) ? NONE : super.rocks(c, b); }
   override *layRocks(c: number, b: number): Generator<void> { if (!trackOn((c + 0.5) * ROW, b * BAND)) yield* super.layRocks(c, b); }
+};
+
+/** The slope without an end, with the campaign's tracks on it. */
+export class CampaignPlacer extends withTracks(FeaturePlacer) {}
+/** The giant mountain with the campaign's tracks on it. */
+export class CampaignMountain extends withTracks(MountainPlacer) {}
+
+/** The world the game rides in, tracks and all: the same on every thread. `mountain`: the giant mountain, else the slope without an end. */
+export function campaignWorld(seed: number, mountain: boolean): World<CampaignPlacer | CampaignMountain> {
+  return makeWorld<CampaignPlacer | CampaignMountain>(seed, mountain, (sd) => new CampaignPlacer(sd), (sd, shape) => new CampaignMountain(sd, shape));
 }

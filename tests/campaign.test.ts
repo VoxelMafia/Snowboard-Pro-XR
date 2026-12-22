@@ -1,22 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Campaign, type Card } from '../src/campaign/Campaign';
-import { CampaignPlacer } from '../src/campaign/CampaignPlacer';
+import { type CampaignMountain, CampaignPlacer, campaignWorld } from '../src/campaign/CampaignPlacer';
+import { REACH } from '../src/campaign/Region';
 import { levelOf, LocalBook, timed } from '../src/campaign/ScoreBook';
 import { COUNT, trackCode } from '../src/campaign/TrackParty';
 import { clock, medalFor, TrackRun } from '../src/campaign/TrackRun';
+import { HEAD, SECTION, TAIL } from '../src/campaign/TrackBuilder';
 import { trackNo, trackOn, TRACKS } from '../src/campaign/Tracks';
 import { Room } from '../src/net/Room';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer } from '../src/terrain/FeaturePlacer';
-import { SlopeSpline } from '../src/terrain/SlopeSpline';
+import type { MountainShape } from '../src/terrain/MountainShape';
+import { makeWorld } from '../src/terrain/MountainWorld';
 import { Air } from './air';
 import { rideTrack } from './trackRider';
 
 const store = (): { get(k: string): string | null; set(k: string, v: string): void } => { const m = new Map<string, string>(); return { get: (k) => m.get(k) ?? null, set: (k, v) => { m.set(k, v); } }; };
-const ground = (seed: number): { terrain: ChunkGenerator; features: CampaignPlacer } => {
-  const features = new CampaignPlacer(seed), terrain = new ChunkGenerator(new SlopeSpline({ seed }), { seed, decorate: features.decorate, surfaceAt: (s, l) => features.surfaceAt(s, l), depthAt: (s, l) => features.snowDepth(s, l), lipAt: (s, l) => features.lipAt(s, l) });
+const ground = (seed: number, mountain = true): { terrain: ChunkGenerator; features: CampaignPlacer | CampaignMountain; shape: MountainShape | null } => {
+  const { spline, features, shape, finish } = campaignWorld(seed, mountain), terrain = new ChunkGenerator(spline, { seed, seam: shape, decorate: (c, g) => { features.decorate(c, g); finish(c, g); }, surfaceAt: (s, l) => features.surfaceAt(s, l), depthAt: (s, l) => features.snowDepth(s, l), lipAt: (s, l) => features.lipAt(s, l) });
   features.attach(terrain);
-  return { terrain, features };
+  return { terrain, features, shape };
 };
 
 describe.each(TRACKS.map((d, n) => [d.id, n] as const))('%s', (_, n) => {
@@ -45,16 +48,28 @@ describe.each(TRACKS.map((d, n) => [d.id, n] as const))('%s', (_, n) => {
     }
   });
 
-  it('is the same on every mountain', () => {
-    const a = ground(1337).terrain, b = ground(99).terrain;
-    for (let s = t.start - 20; s < t.finish; s += 37) for (const x of [-20, 0, 7, 40]) {
+  it('is the same on every mountain, and on the slope without an end', () => {
+    const a0 = ground(1337), a = a0.terrain;
+    for (const b of [ground(99).terrain, ground(1337, false).terrain]) for (let s = t.start - 20; s < t.finish; s += 37) for (const x of [-20, 0, 7, 40]) {
       const l = t.centre + t.mid[Math.round(s - t.from)]! + x;
-      expect(Math.abs(b.heightLocal(s, l) - a.heightLocal(s, l))).toBeLessThan(0.05); // (the loose snow on a kicker's edge)
+      expect(Math.abs(b.heightLocal(s, l) - a.heightLocal(s, l))).toBeLessThan(a0.features.kickerPacked(s, l) > 0 ? 0.7 : 0.05); // (beside the middle of a kicker the mountain's own ripple stays in)
     }
   }, 60000);
 
-  it('lies alone on its ground', () => {
-    for (let s = t.start; s <= t.finish; s += 50) expect(trackOn(s, t.centre)).toBe(t);
+  it('lies alone on its ground, clear of the ridges and of the free ride', () => {
+    for (let s = t.start - HEAD; s <= t.finish + TAIL; s += 50) for (const x of [-REACH, 0, REACH]) expect(trackOn(s, t.centre + x)).toBe(t);
+    expect(Math.floor((t.finish + TAIL) / SECTION) * SECTION + SECTION - t.from).toBeLessThan(2220);
+    expect([1, 2, 3]).toContain(d.face);
+    expect(Math.abs(d.off % 200)).toBe(0);
+    for (const seed of [1337, 1, 99, 4242]) {
+      const { shape } = ground(seed);
+      for (let s = t.start - 20; s < t.finish; s += 40) {
+        const i = s - t.from;
+        for (const x of [-1, 1]) expect(shape!.onRidge(s, t.centre + t.mid[i]! + x * (t.half[i]! + 12)), `${s - t.start} m, seed ${seed}`).toBe(false);
+      }
+    }
+    // (the line swings only as far as the track's own snow goes)
+    for (const m of t.mid) expect(Math.abs(m)).toBeLessThan(95);
   });
 });
 
@@ -63,6 +78,9 @@ describe('the mountain round the tracks', () => {
     const a = new FeaturePlacer(1337), b = new CampaignPlacer(1337);
     for (const s of [900, 2300, 4100]) for (const l of [-400, 0, 390, 700]) expect(b.mountainRelief(s, l)).toBe(a.mountainRelief(s, l));
     expect(b.section(6, 0)).toEqual(a.section(6, 0));
+    const c = makeWorld(1337, true).features, d = campaignWorld(1337, true).features;
+    for (let k = 1; k < 40; k += 3) for (let l = -3000; l <= 3000; l += 200) expect(trackOn(k * SECTION, l)).toBeNull();
+    expect(c.section(6, 0)).toEqual(d.section(6, 0));
   });
 });
 

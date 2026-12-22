@@ -4,7 +4,7 @@ import type { TrackDef } from '../TrackBuilder';
 export const SLOPESTYLE: readonly TrackDef[] = [
   {
     id: 'sunset-triple', level: 1, name: 'Sunset Triple', highlight: 'Three kickers in a row, each bigger than the last', scoring: 'points',
-    points: [2500, 6000, 12000], hue: 24, day: 0.4, col: 1, at: 700,
+    points: [2500, 6000, 12000], hue: 24, day: 0.4, face: 1, off: -400, at: 1300,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.5, 48, { ahead: -40 });
       t.run(12, 14).run(48, 26);

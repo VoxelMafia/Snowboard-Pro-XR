@@ -1,4 +1,4 @@
-import { columnAt } from './Region';
+import { faceOf, REACH } from './Region';
 import { HEAD, SECTION, TAIL, TrackBuilder, type Track, type TrackDef } from './TrackBuilder';
 import { RACES } from './tracks/Races';
 import { SLOPESTYLE } from './tracks/Slopestyle';
@@ -24,18 +24,15 @@ export function trackNo(n: number): Track | null {
   }
   return t;
 }
-/** The tracks of each column, laid out when the first question about it comes. */
-const columns = new Map<number, readonly Track[]>();
+/** The tracks of each face, laid out when the first question about it comes. */
+const faces: (readonly Track[] | undefined)[] = [];
 /** The track that has the section of the mountain (s, l) lies in, null where it is the endless mountain's. */
 export function trackOn(s: number, l: number): Track | null {
-  const col = columnAt(l);
-  if (col === 0) return null;
-  let list = columns.get(col);
-  if (!list) columns.set(col, (list = TRACKS.flatMap((d, n) => (d.col === col ? [trackNo(n)!] : []))));
+  const face = faceOf(l), list = (faces[face] ??= TRACKS.flatMap((d, n) => (d.face === face ? [trackNo(n)!] : [])));
   const s0 = Math.floor(s / SECTION) * SECTION;
   for (let i = 0; i < list.length; i++) {
     const t = list[i]!;
-    if (s0 < t.finish + TAIL && s0 + SECTION > t.start - HEAD) return t;
+    if (Math.abs(l - t.centre) <= REACH && s0 < t.finish + TAIL && s0 + SECTION > t.start - HEAD) return t;
   }
   return null;
 }

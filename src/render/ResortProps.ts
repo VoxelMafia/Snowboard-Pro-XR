@@ -133,7 +133,7 @@ export class ResortProps {
         for (const r of fp.resort(k, b) as ResortProp[]) {
           spline.toWorldXZ(r.s, r.l, this.w);
           this.p.set(this.w[0]! - origin.x, terrain.heightLocal(r.s, r.l) - origin.y, this.w[1]! - origin.z);
-          this.add(propKind(r), this.p, Math.PI - spline.heading(r.s) + r.yaw);
+          this.add(propKind(r), this.p, Math.PI - spline.heading(r.s, r.l) + r.yaw);
           if (r.kind === 'liftTower') {
             let list = towers.get(r.lift);
             if (!list) towers.set(r.lift, (list = []));

@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { CampaignPlacer } from '../src/campaign/CampaignPlacer';
+import { campaignWorld } from '../src/campaign/CampaignPlacer';
 import type { Track } from '../src/campaign/TrackBuilder';
 import { EventBus } from '../src/core/EventBus';
 import { AutoPop } from '../src/input/AutoPop';
@@ -7,7 +7,6 @@ import { GamepadRider } from '../src/input/GamepadInput';
 import { createInput } from '../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
-import { SlopeSpline } from '../src/terrain/SlopeSpline';
 
 const DT = 1 / 120;
 
@@ -25,9 +24,9 @@ export interface TrackRide {
 }
 
 /** A pad rider holding a line down a track: `lane` metres off the middle, tucked (`tuck`) or checking to `keep` m/s. */
-export function rideTrack(t: Track, o: { seed?: number; lane?: number; keep?: number; weave?: number; pop?: boolean; trace?: string[] } = {}): TrackRide {
-  const seed = o.seed ?? 1337, spline = new SlopeSpline({ seed }), features = new CampaignPlacer(seed);
-  const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate, surfaceAt: (s, l) => features.surfaceAt(s, l), depthAt: (s, l) => features.snowDepth(s, l), lipAt: (s, l) => features.lipAt(s, l) });
+export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane?: number; keep?: number; weave?: number; pop?: boolean; trace?: string[] } = {}): TrackRide {
+  const seed = o.seed ?? 1337, world = campaignWorld(seed, o.mountain ?? true), { spline, features } = world, face = spline.heading(t.start, t.centre);
+  const terrain = new ChunkGenerator(spline, { seed, seam: world.shape, decorate: (c, g) => { features.decorate(c, g); world.finish(c, g); }, surfaceAt: (s, l) => features.surfaceAt(s, l), depthAt: (s, l) => features.snowDepth(s, l), lipAt: (s, l) => features.lipAt(s, l) });
   features.attach(terrain);
   const bus = new EventBus(), physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, bus, features, features), st = physics.state;
   const auto = new AutoPop(); auto.enabled = o.pop ?? true;
@@ -44,7 +43,7 @@ export function rideTrack(t: Track, o: { seed?: number; lane?: number; keep?: nu
   bus.on('land', (e) => { impact = e.impactSpeed; });
   const place = (s: number, v: number): void => {
     spline.toWorldXZ(s, mid(s), loc);
-    physics.reset(loc[0]!, loc[1]!, 0, -1, v);
+    physics.reset(loc[0]!, loc[1]!, Math.sin(face), -Math.cos(face), v);
   };
   place(t.start, 1);
   let hint = t.start, clock = 0, off = -1, offS = 0, offV = 0, l = mid(t.start), offL = 0;
@@ -62,7 +61,7 @@ export function rideTrack(t: Track, o: { seed?: number; lane?: number; keep?: nu
     }
     const v = physics.speed, ahead = 0.55 * v + 5;
     // Toward the line ahead: how far the way must bend, as stick.
-    const want = Math.atan2(mid(hint + ahead) - l, ahead * Math.cos(spline.pitch(hint))), now = Math.atan2(st.velocity.x, -st.velocity.z);
+    const want = Math.atan2(mid(hint + ahead) - l, ahead * Math.cos(spline.pitch(hint))), now = Math.atan2(st.velocity.x * Math.cos(face) + st.velocity.z * Math.sin(face), st.velocity.x * Math.sin(face) - st.velocity.z * Math.cos(face));
     let stick = Math.max(-1, Math.min(1, (want - now) * 3.2));
     if (o.weave) stick = Math.max(-1, Math.min(1, stick + o.weave * Math.sin(clock * 2.1)));
     axes[0] = st.grounded ? stick : 0;

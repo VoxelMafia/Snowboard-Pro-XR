@@ -266,7 +266,7 @@ export class Autopilot implements InputSource {
     this.mode = 'carve';
 
     const line = this.line, lateral = this.loc[1]! - (line ? line(this.hint) : this.targetLane(this.hint, this.loc[1]!));
-    const h = this.spline.heading(this.hint);
+    const h = this.spline.heading(this.hint, this.loc[1]!);
     // Desired travel direction: fall line swung by the turn rhythm, pulled back toward the lane.
     // Too fast: swing further across the fall line (less gravity, and hard turns wash out).
     const over = Math.max(0, p.speed / this.targetSpeed - 1);

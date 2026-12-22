@@ -30,6 +30,8 @@ export interface ChunkOptions {
   floorUnder?: (s: number, l: number, y: number, h: number) => number;
   /** Is this point the take-off of a built jump? */
   lipAt?: (s: number, l: number) => boolean;
+  /** Where two faces of the mountain meet (MountainShape): heights there are worked out exactly, so both sides agree. */
+  seam?: { exact(s: number, l: number): number; bareOffset(s: number, l: number): number } | null;
 }
 
 /**
@@ -91,7 +93,10 @@ export class ChunkGenerator implements Ground {
     this.depthAt = opts.depthAt;
     this.lipAt = opts.lipAt;
     this.floorUnder = opts.floorUnder;
+    this.seam = opts.seam ?? null;
   }
+
+  private readonly seam: NonNullable<ChunkOptions['seam']> | null;
 
   private readonly surfaceAt: ((s: number, l: number) => SurfaceType) | undefined;
   private readonly depthAt: ((s: number, l: number) => number) | undefined;
@@ -123,6 +128,7 @@ export class ChunkGenerator implements Ground {
     // (with a thread making the chunks, one made here stalls the frame: counted, should stay 0 while riding)
     if (this.source && !this.source.failed) this.syncBuilt++;
     const c = this.blank(index, li);
+    c.asked = this.tick;
     this.chunks.set(key, c);
     this.decorate?.(c, this);
     this.version++;
@@ -201,6 +207,7 @@ export class ChunkGenerator implements Ground {
     if (this.decorateSteps) yield* this.decorateSteps(c, this);
     else this.decorate?.(c, this);
     if (this.chunks.has(key)) return;
+    c.asked = this.tick;
     this.chunks.set(key, c);
     this.version++;
   }
@@ -257,7 +264,9 @@ export class ChunkGenerator implements Ground {
     const b = h[i * nl + j + 1]!;
     const d = h[(i + 1) * nl + j]!;
     const e = h[(i + 1) * nl + j + 1]!;
-    return (a + (b - a) * tj) * (1 - ti) + (d + (e - d) * tj) * ti;
+    const at = (a + (b - a) * tj) * (1 - ti) + (d + (e - d) * tj) * ti;
+    const x = this.seam ? this.seam.exact(s, l) : 0;
+    return x > 0 ? at + (this.seam!.bareOffset(s, l) - at) * x : at;
   }
 
   heightLocal(s: number, l: number): number {
@@ -311,7 +320,7 @@ export class ChunkGenerator implements Ground {
     const e = 0.25, sp = this.spline;
     const dhdx = (this.under(s + e, l, y) - this.under(s - e, l, y)) / (2 * e * Math.cos(sp.pitch(s)));
     const dhdl = (this.under(s, l + e, y) - this.under(s, l - e, y)) / (2 * e);
-    const hd = sp.heading(s);
+    const hd = sp.heading(s, l);
     const tx = Math.sin(hd), tz = -Math.cos(hd), rx = Math.cos(hd), rz = Math.sin(hd);
     return out.set(dhdl * tz - rz * dhdx, rz * tx - rx * tz, rx * dhdx - dhdl * tx).normalize();
   }
@@ -323,7 +332,7 @@ export class ChunkGenerator implements Ground {
     // dh per horizontal metre along the fall line (s is arc length, horizontal = s*cos(pitch)).
     const dhdx = (this.heightLocal(s + e, l) - this.heightLocal(s - e, l)) / (2 * e * Math.cos(sp.pitch(s)));
     const dhdl = (this.heightLocal(s, l + e) - this.heightLocal(s, l - e)) / (2 * e);
-    const hd = sp.heading(s);
+    const hd = sp.heading(s, l);
     const tx = Math.sin(hd), tz = -Math.cos(hd); // downhill (horizontal)
     const rx = Math.cos(hd), rz = Math.sin(hd); // lateral (horizontal)
     // n = Tl x Ts, Tl=(rx,dhdl,rz), Ts=(tx,dhdx,tz)
