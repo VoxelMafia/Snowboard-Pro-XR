@@ -1574,7 +1574,7 @@ function renderFrame(alpha: number): void {
   updateSaver(dt, now);
   if (menu.open) {
     crosshair.show(false);
-    menu.timeOfDay(timePick.name, !canPickTime() ? 'host' : atStart ? '' : 'riding');
+    menu.timeOfDay(timePick.name, campaign.track ? 'track' : !canPickTime() ? 'host' : atStart ? '' : 'riding');
     if (!saver.on && !saver.padQuiet) menu.pad();
     return;
   }
@@ -2025,7 +2025,7 @@ menu.onPlay = () => {
   campaign.play();
 };
 campaign.open(params.get('track'));
-(menu as { setTracks?(source: Campaign): void }).setTracks?.(campaign);
+menu.setTracks(campaign);
 settings.onChange = (what) => {
   if (what === 'view') playView = settings.now.view;
   else if (what === 'scores') scoreOn = settings.now.scores;
