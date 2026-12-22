@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { valueNoise2 } from '../core/Rng';
+import { GULLY_GLSL, gully } from './Gullies';
 import { buildCrags } from './RockCrags';
 
 /** Inner / outer radius of the backdrop annulus around the viewer, metres. */
@@ -82,6 +83,32 @@ function massifHeight(seed: number, x: number, z: number): number {
   return FLOOR + foothills * (0.45 + 0.65 * rise) + rise * far * Math.max(0, alpine);
 }
 
+/** The gullies cut into the shape itself: cell size (m). Finer ones are the shader's. */
+const CUTS = [680, 330, 165];
+
+/**
+ * Cut ribs and gullies down the slopes of the finished heightfield (a polar grid, see makeBackdrop): each
+ * size follows the slope the sizes before it left, so small ones run into the big ones at an angle.
+ */
+function carve(pos: Float32Array, rings: number, segments: number, seed: number, cuts: readonly number[]): void {
+  const stride = segments + 1, wave = new Float64Array(2), cut = new Float32Array(pos.length / 3);
+  for (const [o, cell] of cuts.entries()) {
+    for (let j = 0; j <= rings; j++) for (let i = 0, r = pos[j * stride * 3]!; i < segments; i++) {
+      const k = j * stride + i, r0 = Math.max(0, j - 1) * stride, r1 = Math.min(rings, j + 1) * stride, a0 = j * stride + (i > 0 ? i - 1 : segments - 1), a1 = k + 1;
+      const x = pos[k * 3]!, z = pos[k * 3 + 2]!, ux = x / r, uz = z / r;
+      // (slope outward and slope round the ring, turned into x and z)
+      const out = (pos[(r1 + i) * 3 + 1]! - pos[(r0 + i) * 3 + 1]!) / (pos[r1 * 3]! - pos[r0 * 3]!);
+      const round = (pos[a1 * 3 + 1]! - pos[a0 * 3 + 1]!) / (r * 4 * Math.PI / segments);
+      const gx = out * ux - round * uz, gz = out * uz + round * ux, slope = Math.sqrt(gx * gx + gz * gz);
+      if (slope < 0.13) { cut[k] = 0; continue; }
+      gully(x / cell + seed * 0.37 + o * 17.3, z / cell - o * 9.1, -gx / slope, -gz / slope, wave);
+      // Steep faces are cut deep, gentle fields hardly; more is taken from the gullies than put on the ribs.
+      cut[k] = (o === 2 ? 0.09 : 0.13) * cell * Math.min(1.3, slope) * smooth((slope - 0.12) / 0.5) * (wave[0]! - 0.35);
+    }
+    for (let j = 0; j <= rings; j++) for (let i = 0; i <= segments; i++) { const k = j * stride + (i % segments); pos[(j * stride + i) * 3 + 1] = pos[(j * stride + i) * 3 + 1]! + cut[k]!; }
+  }
+}
+
 const VERT = /* glsl */ `
   attribute vec3 aShade; // x = ray-marched sun visibility, y = sky AO, z = topographic curvature (+gully / -arete)
   varying vec3 vP;
@@ -146,14 +173,12 @@ const FRAG = /* glsl */ `
     return s / n;
   }
 
-  // The noises that run along a face: strata ledges, dihedrals, flutes and the ragged snow line.
-  void faceNoise(float across, float dip, float strata, float crag, float fp,
-                 out float strataFine, out float dihedral, out float flute, out float edge) {
+${GULLY_GLSL}
+
+  // The noises that run along a face: strata ledges and dihedrals.
+  void faceNoise(float across, float dip, float strata, float crag, float fp, out float strataFine, out float dihedral) {
     strataFine = vnAA(vec2(dip * 0.075 + strata * 2.2, across * 0.016), 0.075 * fp);
     dihedral = ridged(vec2(across * 0.016 + crag * 0.4, vP.y * 0.0045), 0.016 * fp);
-    // (wandering a little with the crags and broken up down the face: dead straight, they read as streaks)
-    flute = ridged(vec2(across * 0.024 + crag * 1.6, vP.y * 0.0075), 0.024 * fp);
-    edge = ridged(vec2(across * 0.06, vP.y * 0.05) + crag * 1.3, 0.06 * fp) - 0.5;
   }
 
   void main() {
@@ -178,33 +203,44 @@ const FRAG = /* glsl */ `
     // hides in a narrow wedge where a second arc, seamed due +x, takes over.
     float az = atan(vP.z, vP.x);
     float seam = smoothstep(2.75, 3.05, abs(az));
-    float strataFine, dihedral, flute, edge;
-    if (seam <= 0.0) faceNoise(az * 3000.0, dip, strata, crag, fp, strataFine, dihedral, flute, edge);
-    else if (seam >= 1.0) faceNoise((az - sign(az) * 3.14159265) * 3000.0, dip, strata, crag, fp, strataFine, dihedral, flute, edge);
+    float strataFine, dihedral;
+    if (seam <= 0.0) faceNoise(az * 3000.0, dip, strata, crag, fp, strataFine, dihedral);
+    else if (seam >= 1.0) faceNoise((az - sign(az) * 3.14159265) * 3000.0, dip, strata, crag, fp, strataFine, dihedral);
     else {
-      float sf2, dh2, fl2, ed2;
-      faceNoise(az * 3000.0, dip, strata, crag, fp, strataFine, dihedral, flute, edge);
-      faceNoise((az - sign(az) * 3.14159265) * 3000.0, dip, strata, crag, fp, sf2, dh2, fl2, ed2);
+      float sf2, dh2;
+      faceNoise(az * 3000.0, dip, strata, crag, fp, strataFine, dihedral);
+      faceNoise((az - sign(az) * 3.14159265) * 3000.0, dip, strata, crag, fp, sf2, dh2);
       strataFine = mix(strataFine, sf2, seam); dihedral = mix(dihedral, dh2, seam);
-      flute = mix(flute, fl2, seam); edge = mix(edge, ed2, seam);
     }
 
-    float rockRelief = crag * 0.9 + strata * 0.45 + strataFine * 0.22 + dihedral * 0.65 + flute * 0.45;
-    // (avalanche flutes score steep snow faces, not the gentle fields under them)
-    float snowRelief = sastrugi * 0.35 + flute * 0.22 * (1.0 - smoothstep(0.72, 0.9, Ng.y));
+    // Ribs and gullies finer than the shape holds, down the fall line, each size turned by the one before.
+    // (Not on the towers' own walls: those are cut in flat facets, each with a fall line of its own.)
+    float fall = length(Ng.xz), steep = smoothstep(0.25, 0.6, fall) * smoothstep(0.2, 0.42, Ng.y), rib = 0.0;
+    vec2 down = Ng.xz / max(fall, 1e-3), lean = vec2(0.0);
+    float cell = 160.0, share = 0.64;
+    for (int o = 0; o < GULLIES; o++) {
+      vec2 w = gully(vP.xz / cell + float(o) * 7.7, down) * band(1.6 * fp / cell);
+      vec2 side = vec2(-down.y, down.x);
+      rib += w.x * share;
+      lean += side * w.y * share;
+      down = normalize(down - side * clamp(w.y * 2.5, -1.0, 1.0) * 0.55);
+      cell *= 0.45; share *= 0.5;
+    }
+    float rockRelief = crag * 0.9 + strata * 0.45 + strataFine * 0.22 + dihedral * 0.65;
+    float snowRelief = sastrugi * 0.35;
 
     // Snow physics:
     // - Gentle & moderate slopes (Ng.y > 0.78) ALWAYS hold deep winter snow (zero floating dark patches on mounds).
     // - Concave gullies & couloirs (curv > 0) trap bright snow ribbons right down steep cliff walls.
     // - Convex aretes & steep granite headwalls (Ng.y < 0.72) shed snow to bare stratified rock.
     float gentle = smoothstep(0.73, 0.83, Ng.y) * 0.26;
-    float couloir = clamp(curv * 0.90 + (1.0 - flute) * 0.25 - 0.06, -0.35, 0.68) * (1.0 - smoothstep(0.75, 0.85, Ng.y));
+    float couloir = clamp(curv * 0.6, -0.35, 0.5) * (1.0 - smoothstep(0.75, 0.85, Ng.y));
     float ledge = (strataFine - 0.5) * 0.13 * (1.0 - Ng.y);
     float lowApron = 1.0 - smoothstep(-760.0, -320.0, vP.y);
-    float hold = Ng.y + gentle + couloir * 0.36 + ledge + (crag - 0.5) * 0.12 * (1.0 - lowApron) + lowApron * 0.10;
-    // Break the rock/snow line into ribs, ledges and gullies at the pixel level: a mesh-smooth
-    // threshold reads as a soft smear of paint from far away instead of broken stone.
-    hold += edge * 0.16 * (1.0 - smoothstep(0.86, 0.95, Ng.y));
+    float hold = Ng.y + gentle + couloir * 0.36 + ledge + (crag - 0.5) * 0.10 * (1.0 - lowApron) + lowApron * 0.15;
+    // Snow runs down in the gullies and the ribs between them stand bare: white threads down a dark face,
+    // widening into its apron.
+    hold -= rib * (0.24 - 0.12 * lowApron) * steep;
     // (the snow line's soft width grows to a pixel's worth of change: a hard step aliased into jaggies)
     float aw = max(0.015, fwidth(hold));
     float snow = smoothstep(0.65 - aw, 0.65 + aw, hold);
@@ -216,7 +252,7 @@ const FRAG = /* glsl */ `
     float det = dot(dpx, r1);
     float bumpFade = 1.0 - smoothstep(3200.0, 5800.0, d) * 0.45;
     vec3 grad = sign(det) * (dFdx(relief) * r1 + dFdy(relief) * r2);
-    vec3 N = normalize(abs(det) * Ng - grad * (BUMP * mix(1.15, 0.38, snow) * bumpFade));
+    vec3 N = normalize(normalize(abs(det) * Ng - grad * (BUMP * mix(1.15, 0.38, snow) * bumpFade)) - vec3(lean.x, 0.0, lean.y) * (0.75 * steep));
 
     // Stratified alpine rock: dark wet gneiss in crevices, cold slate-granite, warm iron-stained feldspar bands.
     vec3 darkGneiss = vec3(0.036, 0.038, 0.046);
@@ -305,6 +341,8 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
       pos[k + 2] = z;
     }
   }
+
+  carve(pos, rings, segments, seed % 997, detail ? CUTS : CUTS.slice(0, 2));
 
   // Fast O(1) bilinear height lookup directly on the polar height grid for shadow ray-marching.
   const TAU = Math.PI * 2;
@@ -428,7 +466,7 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
     fragmentShader: FRAG,
     side: THREE.DoubleSide,
     fog: false,
-    defines: { OCTAVES: detail ? 5 : 3, BUMP: detail ? '72.0' : '48.0' },
+    defines: { OCTAVES: detail ? 5 : 3, GULLIES: detail ? 3 : 2, BUMP: detail ? '72.0' : '48.0' },
     uniforms: {
       uSunDir: { value: colors.sunDir },
       uSunCol: { value: colors.sun },

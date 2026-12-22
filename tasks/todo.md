@@ -44,7 +44,9 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Round 3: spray as one wall from the board's edge; tracks with rim and crumbs only outside the turn
 - [x] Round 4: first person (one body, pose, folds, own shadow, snow that stays, night)
 - [ ] Rounds 3 and 4: frame times on both profiles, full tests, all places side by side
-- [ ] Next: the far massif's snow, spray at night
+- [x] Round 5: snow in the air lit by the hour, ribs and gullies on the far mountains
+- [ ] Round 5: load time and frame time of the far mountains
+- [ ] Next: ground near the rider, trees
 
 ## Full-screen game menu (2026-12-22)
 

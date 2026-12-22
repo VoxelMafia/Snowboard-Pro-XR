@@ -40,7 +40,6 @@ Every fifth round only makes things faster or smaller.
 
 Graphics
 - [ ] First turn from the summit: for about a second the rider and the board come apart in the deep snow (frames 40 to 60 of `startpicture.mjs`).
-- [ ] Far massif: snow lies in blots with noisy edges. It should fill gullies and ledges, as in the photo.
 - [ ] Bare ground near the rider: faint old tracks and ripples down the fall line give most of the feeling of speed.
 - [ ] The giant mountain from the air: a smooth pyramid. Side ridges that split, rock on ribs and steep steps, snow in the gullies (its shape belongs to the mountain's own thread).
 - [ ] The chase camera ends up inside a tree's boughs (`look.mjs --giant=1 --only=face-3`).
@@ -118,3 +117,4 @@ Seen, next to helmet camera footage: arms and legs were tubes with flat facets, 
 
 - **Small slides beside the track** (`SnowPuffs`) were dark blue balls at night and glowed yellow at sunset: their shaded side took the colour of the distant air. It comes from the hour's sun and sky now, like the slope they lie on.
 - **Thrown snow** keeps the light of the slope it was thrown on, instead of the one the rider is on by now.
+- **Far mountains.** Snow lay in random blots on smooth faces. Ribs and gullies now run down the fall line and branch, three sizes in the shape and finer ones in the shader (`Gullies.ts`, after the idea of the "erosion filter": waves across the slope, blended round a point per cell, each size turned by the one before). Snow lies in the gullies, the ribs stand bare, the feet are aprons. `turn.mjs --cams=far0,far1,far2,far3` shows the mountains all round.

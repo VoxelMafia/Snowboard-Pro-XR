@@ -1,5 +1,5 @@
 // One turn, on cue: the same keys at the same frames in every build, looked at from the chase camera and from beside the rider.
-// node tools/loop/turn.mjs <outDir> <dist> [<dist2>] [--query=start=2200&lat=14] [--keys=KeyW:0-150,KeyD:150-230,KeyA:230-330] [--at=200,215,300] [--cams=chase,side,front,top] [--size=1280x720] [--bare=1: without the snow in the air, for the tracks]
+// node tools/loop/turn.mjs <outDir> <dist> [<dist2>] [--query=start=2200&lat=14] [--keys=KeyW:0-150,KeyD:150-230,KeyA:230-330] [--at=200,215,300] [--cams=chase,side,front,top,far0..far3] [--size=1280x720] [--bare=1: without the snow in the air, for the tracks]
 // Prints speed, edge, slide and slash at every picture. `at` counts frames of 1/60 s from the moment the game is up.
 import fs from 'node:fs'; import path from 'node:path'; import { serve, launch } from './browser.mjs';
 
@@ -31,9 +31,10 @@ for (const [i, dist] of dists.entries()) {
         if (camera !== c || !kind || kind === 'chase') return;
         const v = s.velocity, n = Math.hypot(v.x, v.z) || 1, fx = v.x / n, fz = v.z / n, o = g.origin;
         const x = s.position.x - o.x, y = s.position.y - o.y, z = s.position.z - o.z;
-        // (beside: across the way of the ride; front: ahead of it, looking back; top: high above, looking down)
-        const from = { side: [-fz * 7 - fx * 2, 1.6, fx * 7 - fz * 2], other: [fz * 7 - fx * 2, 2.2, -fx * 7 - fz * 2], front: [fx * 6.5 - fz * 2.5, 1.2, fz * 6.5 + fx * 2.5], top: [-fx * 7, 11, -fz * 7], track: [fx * 1.5 + fz * 1.5, 3.2, fz * 1.5 - fx * 1.5] }[kind];
-        const aim = kind === 'top' ? [-fx * 5, 0, -fz * 5] : kind === 'track' ? [-fx * 5, -0.5, -fz * 5] : [-fx * 1.2, 0.9, -fz * 1.2];
+        // (beside: across the way of the ride; front: ahead of it, looking back; top: high above, looking down; far0 to far3: the mountains all round, a quarter turn apart)
+        const q = kind.startsWith('far') ? Number(kind[3]) * Math.PI / 2 : 0, qx = fx * Math.cos(q) - fz * Math.sin(q), qz = fz * Math.cos(q) + fx * Math.sin(q);
+        const from = kind.startsWith('far') ? [0, 60, 0] : { side: [-fz * 7 - fx * 2, 1.6, fx * 7 - fz * 2], other: [fz * 7 - fx * 2, 2.2, -fx * 7 - fz * 2], front: [fx * 6.5 - fz * 2.5, 1.2, fz * 6.5 + fx * 2.5], top: [-fx * 7, 11, -fz * 7], track: [fx * 1.5 + fz * 1.5, 3.2, fz * 1.5 - fx * 1.5] }[kind];
+        const aim = kind.startsWith('far') ? [qx * 100, 58, qz * 100] : kind === 'top' ? [-fx * 5, 0, -fz * 5] : kind === 'track' ? [-fx * 5, -0.5, -fz * 5] : [-fx * 1.2, 0.9, -fz * 1.2];
         const m = c.matrixWorld.clone(), V = c.position.clone().constructor;
         const eye = new V(x + from[0], y + from[1], z + from[2]), to = new V(x + aim[0], y + aim[1], z + aim[2]);
         m.lookAt(eye, to, new V(0, 1, 0)); m.setPosition(eye);
