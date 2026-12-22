@@ -730,7 +730,7 @@ const summitPointer = { mouse: null as { x: number; y: number } | null, stickX: 
 let sittings = 0;
 /** The helicopter you fly to your own start (src/heli). H, X at the start, or X in the left hand. */
 const heli = new HeliRide({
-  world: flightWorld(terrain, farTerrain, features, spline), scene, puffs: living ? living.puffs : null, desktop: quality.name === 'desktop', touch: !!touch,
+  world: flightWorld([terrain, farTerrain], features, spline), scene, puffs: living ? living.puffs : null, desktop: quality.name === 'desktop', touch: !!touch,
   friends: friends.at, here: (k) => !!room.friends[k] && friends.shown(k) > 0.1, audio: () => sound.out,
   spot: (k) => (k < 0 ? room.spot : room.friends[k]?.spot ?? -1),
 });
@@ -1151,6 +1151,8 @@ function renderFrame(alpha: number): void {
   const aloft = heli.active;
   gs.ifReady = glowGround.ifReady = camGround.ifReady = aloft; // (it flies faster than the snow under it may be made: never wait for it)
   terrain.sample(s.position.x, s.position.z, gs);
+  // (not made yet: as high as the coarser rings have it, never an unknown that would end up in the haze or the camera)
+  if (aloft && gs.height !== gs.height) { const h = heli.flight.world.height(s.position.x, s.position.z); gs.height = h === h ? h : s.position.y - 40; gs.normal.set(0, 1, 0); }
   if (aloft) travel.copy(heli.nose);
   else if (s.velocity.lengthSq() > 0.25) travel.copy(s.velocity).normalize();
   else if (!s.crashed) travel.copy(s.forward); // (a fallen board points anywhere: keep looking the way the fall went)

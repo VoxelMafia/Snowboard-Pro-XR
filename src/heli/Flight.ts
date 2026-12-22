@@ -198,7 +198,7 @@ export class Flight {
   private readonly auto = hands();
   private stuck = 0;
 
-  constructor(private readonly world: FlightWorld) {}
+  constructor(readonly world: FlightWorld) {}
 
   /** The way straight down the hill there, yaw, NaN = flat. */
   downhillAt(x: number, z: number): number { return downhill(this.world, x, z); }

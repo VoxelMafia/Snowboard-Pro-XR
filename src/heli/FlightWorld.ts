@@ -10,17 +10,17 @@ const reader = (): GroundSample => ({ height: 0, normal: new Vector3(0, 1, 0), s
 /**
  * The mountain as the helicopter reads it. Only this file knows how the mountain is laid out: the
  * flight itself asks by world position. It never waits for snow: where the fine snow is not made
- * yet it takes the coarse far ring's, and where that is missing too, nothing.
+ * yet it takes the next coarser ring's (`rings`, finest first), and where all are missing, nothing.
  */
-export function flightWorld(near: ChunkGenerator, far: ChunkGenerator, features: FeaturePlacer, spline: SlopeSpline): FlightWorld {
-  const a = reader(), b = reader(), at = new Float64Array(2);
+export function flightWorld(rings: readonly ChunkGenerator[], features: FeaturePlacer, spline: SlopeSpline): FlightWorld {
+  const near = rings[0]!, a = reader(), at = new Float64Array(2);
   let hint = 0;
   const local = (x: number, z: number): void => { spline.project(x, z, hint, at); hint = Math.max(0, at[0]!); };
   const free = (x: number, z: number, r: number): boolean => features.obstacleAt(x, z, r) === null;
   return {
     height(x, z) {
-      const h = near.sample(x, z, a).height;
-      return h === h ? h : far.sample(x, z, b).height;
+      for (let i = 0; i < rings.length; i++) { const h = rings[i]!.sample(x, z, a).height; if (h === h) return h; }
+      return NaN;
     },
     ready(x, z) {
       local(x, z);
