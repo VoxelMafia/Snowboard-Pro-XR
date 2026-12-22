@@ -36,6 +36,8 @@ The finish has to lie within 1500 m of `at`. The middle line may swing up to 90 
 - On 34 deg, calm stretches given a gentler angle pile the track up over the mountain (`over`). `run(n)` without
   an angle brings it back. `ends x m over the slope` in the report should stay below about 25.
 - Rails are caught by riding onto them; `ahead` gives room to line up. Lines of trunk 0.45 m over the snow work.
+- `slide(len)`: an avalanche breaks loose behind the rider and keeps about 25 to 50 m behind; it knocks over whoever is
+  slower than about 19 m/s for long and stops after `len` metres. The headless rides do not have it.
 - The pieces are documented at their methods in `TrackBuilder.ts`.
 
 ## Testing

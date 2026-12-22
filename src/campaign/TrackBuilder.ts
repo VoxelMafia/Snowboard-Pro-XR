@@ -379,6 +379,8 @@ export class TrackBuilder {
 
   /** The track's one highlight lies between `back` metres above here and `ahead` metres below. */
   highlight(back: number, ahead = 0): this { return this.zone('highlight', back, ahead, this.def.highlight); }
+  /** An avalanche that breaks loose behind the rider here and stops `len` metres further down (SlabRelease.chase). */
+  slide(len: number): this { return this.zone('slide', 0, len, ''); }
   zone(kind: ZoneKind, back: number, ahead: number, name: string): this {
     this.zones.push({ kind, s0: this.s - back, s1: this.s + ahead, name });
     return this;

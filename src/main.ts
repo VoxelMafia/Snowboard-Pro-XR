@@ -1957,6 +1957,8 @@ const evSlab = { width: 0 };
 let slideFlowWas = '';
 function armSlide(): void {
   zoneWas = -1;
+  const z = campaign.track?.zones.find((x) => x.kind === 'slide');
+  if (z) { slide.chase(z.s0, campaign.run!.middle(z.s0), z.s1); return; }
   if (!briefing && !forceSlide) { slide.reset(); return; }
   const line = summit.chosen;
   if (!line && !forceSlide) { slide.reset(); return; }
@@ -2038,7 +2040,7 @@ function updateSlide(dt: number): void {
   if (slide.phase === 'sliding' && slide.gap < 25) avyBuzz(Math.max(0.2, 1 - slide.gap / 25) * 0.6, 0.1);
   if (slide.caught) { swim.reset(); physics.knockDown('avalanche'); }
   // ?rescue=1: skip the chase, the slide has already run and stopped.
-  if (slide.released && rescueDebug) { slide.phase = 'escaped'; slide.escape = 'flank'; slide.frontS = slide.crownS + slide.tuning.runout; slide.out = true; }
+  if (slide.released && rescueDebug) { slide.phase = 'escaped'; slide.escape = 'flank'; slide.frontS = slide.crownS + slide.runout; slide.out = true; }
   // You got out; your partner, dropping in behind you, did not.
   if (slide.out && slide.phase === 'escaped' && partnerRides) rescuePending = true;
   if (slide.swimming) avyBuzz(0.3 + 0.5 * slide.depth, 0.1);
@@ -2103,7 +2105,7 @@ function rescuePress(): boolean {
 
 function beginRescue(): void {
   const rng = new Rng(seed ^ 0x5e5c).fork(Math.round(slide.crownS));
-  const plan = planBurial(slide.crownS, slide.centreL, slide.halfWidth, slide.tuning.runout, () => rng.next());
+  const plan = planBurial(slide.crownS, slide.centreL, slide.halfWidth, slide.runout, () => rng.next());
   rescue.begin(plan.burial, plan.seenS, plan.seenL);
   // Off the board, on foot at the flank of the debris on your side, level with the last-seen point.
   const side = riderL >= slide.centreL ? 1 : -1;
@@ -2119,7 +2121,7 @@ function beginRescue(): void {
 }
 
 function updateRescue(dt: number): void {
-  if (rescuePending && !rescue.active && slide.frontS >= slide.crownS + slide.tuning.runout - 0.5) {
+  if (rescuePending && !rescue.active && slide.frontS >= slide.crownS + slide.runout - 0.5) {
     rescuePending = false;
     beginRescue();
   }

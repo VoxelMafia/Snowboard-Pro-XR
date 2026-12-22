@@ -49,6 +49,9 @@ export function triggerChance(line: Line): number {
   return Math.max(0.01, Math.min(0.92, 0.95 * t ** 1.3));
 }
 
+/** A chase down a campaign track: the slide keeps this far behind a rider at `v` m/s, m, gains `pull` m/s on them for each metre more, and never drops below `slow` m/s. */
+const CHASE = { gap: 25, v: 24, pull: 0.6, slow: 19, half: 45 };
+
 export class SlabRelease {
   phase: SlidePhase = 'none';
   /** Seconds in the current phase. */
@@ -72,11 +75,14 @@ export class SlabRelease {
   out = false;
   /** Burial: the hook for the coming beacon / probe / shovel rescue (null until wired). */
   onBuried: ((s: number, l: number) => void) | null = null;
+  /** Metres below the crown the debris stops. */
+  runout: number;
+  private chasing = false;
   private line: Line | null = null;
   private sp: Snowpack | null = null;
   private riderS = 0;
 
-  constructor(readonly tuning: SlideTuning = DEFAULT_SLIDE) {}
+  constructor(readonly tuning: SlideTuning = DEFAULT_SLIDE) { this.runout = tuning.runout; }
 
   /**
    * At the drop-in: will this line slide, and where. `force` (?slide=1) breaks it ~25 m in.
@@ -103,7 +109,23 @@ export class SlabRelease {
     this.triggerS = triggerS;
   }
 
+  /**
+   * A slide that belongs to a campaign track: breaks loose as the rider passes `from`, stays on their heels and
+   * stops at `to`. No way out to the side; who is too slow is knocked over, loses the time, and rides on.
+   */
+  chase(from: number, l: number, to: number): void {
+    this.reset();
+    this.phase = 'armed';
+    this.triggerS = from;
+    this.chasing = true;
+    this.centreL = l;
+    this.runout = to - from;
+  }
+
   reset(): void {
+    this.chasing = false;
+    this.runout = this.tuning.runout;
+    this.line = this.sp = null;
     this.phase = 'none';
     this.time = 0;
     this.triggerS = Infinity;
@@ -138,13 +160,14 @@ export class SlabRelease {
     const t = this.tuning;
     switch (this.phase) {
       case 'armed':
-        if (s >= this.triggerS) { this.enter('warning'); this.whumpf = true; this.centreL = l; }
+        if (s >= this.triggerS) { this.enter('warning'); this.whumpf = true; if (!this.chasing) this.centreL = l; }
         break;
       case 'warning':
         if (this.time >= t.warning) {
           // The fracture runs across the slope above the rider; the slab is the whole pocket.
           this.crownS = s - t.crownAbove;
-          this.halfWidth = 26 + (this.sp ? this.sp.danger * 4 : 8);
+          if (this.chasing) this.runout += this.triggerS - this.crownS; // (it stops at a fixed place)
+          this.halfWidth = this.chasing ? CHASE.half : 26 + (this.sp ? this.sp.danger * 4 : 8);
           this.frontS = this.crownS;
           this.frontV = t.v0;
           this.enter('sliding');
@@ -152,17 +175,23 @@ export class SlabRelease {
         }
         break;
       case 'sliding': {
-        this.frontV = Math.min(t.vMax, this.frontV + t.accel * dt);
+        const most = this.chasing ? Math.max(CHASE.slow, Math.min(t.vMax, CHASE.v + CHASE.pull * (s - this.frontS - CHASE.gap))) : t.vMax;
+        this.frontV = Math.min(most, this.frontV + t.accel * dt);
         this.frontS += this.frontV * dt;
+        if (this.chasing) {
+          if (this.frontS >= s) { this.caught = true; this.enter('escaped'); }
+          else if (this.frontS >= this.crownS + this.runout) this.enter('escaped');
+          break;
+        }
         const outside = Math.abs(l - this.centreL) > this.halfWidth + t.margin;
         if (outside) { this.escape = 'flank'; this.enter('escaped'); this.out = true; }
         else if (this.frontS >= s) { this.enter('caught'); this.caught = true; this.depth = 0.35; }
-        else if (this.frontS >= this.crownS + t.runout) { this.escape = 'outran'; this.enter('escaped'); this.out = true; }
+        else if (this.frontS >= this.crownS + this.runout) { this.escape = 'outran'; this.enter('escaped'); this.out = true; }
         break;
       }
       case 'escaped':
         // Out of it: the debris runs on past to its run-out (drawn, no longer a threat).
-        if (this.frontS < this.crownS + t.runout) { this.frontV = Math.min(t.vMax, this.frontV + t.accel * dt); this.frontS += this.frontV * dt; }
+        if (this.frontS < this.crownS + this.runout) { this.frontV = Math.min(t.vMax, this.frontV + t.accel * dt); this.frontS += this.frontV * dt; }
         break;
       case 'caught': {
         // The flow drags the rider under; only hard, sustained strokes keep them up (break-even ~0.57).
