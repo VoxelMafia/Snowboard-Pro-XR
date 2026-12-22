@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CRUISE, Flight, FlightModel, JUMP_MOST, LEAST, TAKE_OFF, TREETOPS, downhill, hands, pilotTo, topSpeed, type FlightWorld } from '../src/heli/Flight';
-import { coarseGrid } from '../src/heli/HighView';
+import { coarsen } from '../src/heli/HighView';
 import { wrapAngle } from '../src/vr/Stance';
 
 /** A round mountain: 30 degrees down on every side of its top at the origin. */
@@ -119,8 +119,18 @@ describe('flying the helicopter', () => {
 });
 
 describe('the snow seen from the air (HighView)', () => {
-  for (const [ns, nl] of [[65, 56], [9, 8], [6, 7], [5, 5]] as const) it(`covers a ${ns} x ${nl} tile once, its outline point for point, with far fewer triangles`, () => {
-    const idx = coarseGrid(ns, nl), edges = new Map<string, number>();
+  /** A tile as TerrainRenderer indexes it, without the quads `gone`, and three points of rock at the end. */
+  const tile = (ns: number, nl: number, gone: (i: number, j: number) => boolean): number[] => {
+    const out: number[] = [];
+    for (let i = 0; i < ns - 1; i++) for (let j = 0; j < nl - 1; j++) if (!gone(i, j)) { const a = i * nl + j; out.push(a, a + 1, a + nl, a + 1, a + nl + 1, a + nl); }
+    return [...out, ns * nl, ns * nl + 1, ns * nl + 2];
+  };
+  const hole = (i: number, j: number): boolean => (i >= 21 && i <= 34 && j >= 8 && j <= 13) || (i === 50 && j === 40);
+  for (const [ns, nl, gone] of [[65, 56, null], [9, 8, null], [6, 7, null], [5, 5, null], [65, 56, hole]] as const) it(`covers a ${ns} x ${nl} tile${gone ? ' with a tunnel in it' : ''} once, its edges point for point, with far fewer triangles`, () => {
+    const src = tile(ns, nl, gone ?? (() => false)), buf = new Uint32Array(src.length), n = coarsen(src, src.length, ns, nl, buf), idx = [...buf.slice(0, n - 3)];
+    expect([...buf.slice(n - 3, n)]).toEqual(src.slice(-3));
+    const edgesOf = (t: number[]): Set<string> => { const e = new Set<string>(); for (let k = 0; k < t.length; k++) e.add(`${t[k]}>${t[k % 3 === 2 ? k - 2 : k + 1]}`); return e; };
+    const open = (e: Set<string>): string[] => [...e].filter((x) => { const [a, b] = x.split('>'); return !e.has(`${b}>${a}`); }).sort();
     let area = 0;
     for (let t = 0; t < idx.length; t += 3) {
       const p = [0, 1, 2].map((k) => [Math.floor(idx[t + k]! / nl), idx[t + k]! % nl] as const);
@@ -128,13 +138,10 @@ describe('the snow seen from the air (HighView)', () => {
       const a = ((p[1]![1] - p[0]![1]) * (p[2]![0] - p[0]![0]) - (p[1]![0] - p[0]![0]) * (p[2]![1] - p[0]![1])) / 2;
       expect(a).toBeGreaterThan(0);
       area += a;
-      for (let k = 0; k < 3; k++) { const e = `${idx[t + k]}>${idx[t + ((k + 1) % 3)]}`; edges.set(e, (edges.get(e) ?? 0) + 1); }
     }
-    expect(area).toBe((ns - 1) * (nl - 1));
-    // Every edge has its partner the other way, except on the outline, where each is one step long.
-    let open = 0;
-    for (const e of edges.keys()) { const [a, b] = e.split('>').map(Number) as [number, number]; if (!edges.has(`${b}>${a}`)) { open++; expect([1, nl]).toContain(Math.abs(a - b)); } }
-    expect(open).toBe(2 * (ns - 1) + 2 * (nl - 1));
-    if (ns > 20) expect(idx.length / 3).toBeLessThan((ns - 1) * (nl - 1) * 2 * 0.32);
+    expect(area).toBe((src.length - 3) / 6);
+    // Every edge has its partner the other way, except along the outline and the hole, where they are the fine grid's own.
+    expect(open(edgesOf(idx))).toEqual(open(edgesOf(src.slice(0, -3))));
+    if (ns > 20) expect(idx.length).toBeLessThan((src.length - 3) * 0.34);
   });
 });

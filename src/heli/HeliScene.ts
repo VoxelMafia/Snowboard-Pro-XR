@@ -213,7 +213,15 @@ export class HeliScene {
 
   /** Once a frame. origin: the world point the drawing is centred on. night: 0 day .. 1 night. */
   update(dt: number, origin: THREE.Vector3, night: number, aspect: number): void {
-    if (this.state === 'off' || this.state === 'lent') return;
+    if (this.state === 'off') return;
+    if (this.state === 'lent') {
+      // Somebody flies it: whoever had got out rides away.
+      const h = this.hover, r = this.model.root;
+      h.x = r.position.x + origin.x; h.y = r.position.y + origin.y; h.z = r.position.z + origin.z;
+      h.q.copy(r.quaternion);
+      this.crew.update(dt, h, this.down, origin);
+      return;
+    }
     this.time += dt;
     const shot = SHOTS[this.point], h = this.hover, t = this.time;
     this.moved += dt;

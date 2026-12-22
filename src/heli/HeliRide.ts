@@ -315,7 +315,7 @@ export class HeliRide {
   frame(dt: number, board: THREE.Vector3, origin: THREE.Vector3, eye: THREE.Vector3, night: number, headset: boolean): void {
     this.loud = 0;
     this.puffIn -= dt;
-    this.high?.update(this.active, eye);
+    this.high?.update(this.active, this.guest ? 30 : this.flight.model.clear, eye);
     const me = this.mine;
     if (me) {
       if (this.active && this.host < 0) {
