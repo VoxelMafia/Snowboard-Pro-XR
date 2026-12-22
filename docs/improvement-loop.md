@@ -43,7 +43,6 @@ Graphics
 - [ ] Bare ground near the rider: faint old tracks and ripples down the fall line give most of the feeling of speed.
 - [ ] The giant mountain from the air: a smooth pyramid. Side ridges that split, rock on ribs and steep steps, snow in the gullies (its shape belongs to the mountain's own thread).
 - [ ] The chase camera ends up inside a tree's boughs (`look.mjs --giant=1 --only=face-3`).
-- [ ] Trees read as stacked umbrellas. Snow-loaded boughs, and trunks.
 - [ ] No contact shadow where board, rider, trees and rocks meet the snow.
 - [ ] Ice slabs that show as flat blue plates from afar.
 - [ ] Rider's cloth moves in the wind at speed.
@@ -58,6 +57,7 @@ Fun
 
 Speed and size
 - [ ] First visit, the rest: a second of start-up code before the menu, about 80 shader programs, sections laid out on the page's own thread.
+- [ ] Headset triangles: beside the road below the start one eye draws 245k (budget 200k), about 100k of it fine snow tiles (measured by the flight thread, one spot, standing). First step: coarser tiles beyond about 50 m, as HighView does, once the helicopter flight is live (about 29k less). More is needed on top.
 - [ ] Draw calls: share materials, merge what stands still.
 - [ ] Shadows and effects by distance.
 - [ ] Phones: check heat and memory over a ten-minute ride.
@@ -118,3 +118,7 @@ Seen, next to helmet camera footage: arms and legs were tubes with flat facets, 
 - **Small slides beside the track** (`SnowPuffs`) were dark blue balls at night and glowed yellow at sunset: their shaded side took the colour of the distant air. It comes from the hour's sun and sky now, like the slope they lie on.
 - **Thrown snow** keeps the light of the slope it was thrown on, instead of the one the rider is on by now.
 - **Far mountains.** Snow lay in random blots on smooth faces. Ribs and gullies now run down the fall line and branch, three sizes in the shape and finer ones in the shader (`Gullies.ts`, after the idea of the "erosion filter": waves across the slope, blended round a point per cell, each size turned by the one before). Snow lies in the gullies, the ribs stand bare, the feet are aprons. `turn.mjs --cams=far0,far1,far2,far3` shows the mountains all round.
+
+### Round 6 (2026-12-23, running)
+
+- **Trees.** The spruces were stacked paper cones. They now grow bough by bough (`spruceGeometry`): each bough a small ridged roof that hangs under its load, a golden angle from the last. `SpruceMaterial.ts` cuts needle twigs into the edges, lays snow on the backs and darkens the undersides; twigs smaller than a pixel melt into their mean. Triangles: near 1527 (before about 1700), headset 651 (about 730), far 90 (68). `models.html?focus=tree` and `?focus=treeFar` show them alone; dense forests are at `start=22620&lat=-207` and `start=14560&lat=-1`. Frame time not measured yet.
