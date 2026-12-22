@@ -106,8 +106,8 @@ export interface Feature {
   trail?: Trail;
 }
 
-/** A popper off a tunnel's exit, one from a tunnel into the next, a kicker into a tunnel's mouth, a rail to land into, a hit along a gorge's rim. */
-export type FlowRole = 'exit' | 'needle' | 'entry' | 'rail' | 'rim';
+/** A popper off a tunnel's exit, one from a tunnel into the next, a kicker into a tunnel's mouth, a rail to land into, a hit along a gorge's rim, a chain of its own on open ground. */
+export type FlowRole = 'exit' | 'needle' | 'entry' | 'rail' | 'rim' | 'open';
 
 export type LineLook = 'trunk' | 'avyFence' | 'pasture' | 'cable' | 'tubeOrange' | 'tubePurple';
 

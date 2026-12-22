@@ -177,6 +177,8 @@ const EDGE = 16, BAND_HALF = 100;
 const TUNNEL_ZONE = (z: string | null): boolean => z !== null && z !== 'japan' && z !== 'pillows' && z !== 'railyard' && z !== 'course';
 const CLEAR = 4;
 let peaks: { s: number; l: number }[] | null = null;
+/** Riders this fast, m/s, should be no more than MOUTH_OVER metres off the snow at a slim tunnel's mouth. */
+const MOUTH_SPEEDS: readonly number[] = [24, 29], MOUTH_OVER = 1;
 /** Rider speeds a roof kicker's flight is tried at (its climb brakes the fastest to about 26 m/s), and the hardest it may land, m/s into the slope. */
 const ROOF_SPEEDS: readonly number[] = [18, 21, 24, 27], ROOF_HIT: readonly number[] = [6, 6.4, 7.5, 8.6];
 /** Where across the face a roof kicker may stand (m off its middle). */
@@ -456,10 +458,10 @@ export class Tunnels {
     const even = (k & 1) === 0, L = this.fp.sectionLength, s0 = k * L, bc = this.fp.bandCenter(b), end = s0 + (even ? 2 * L - 30 : L - 8);
     const hits = even ? [...this.fp.laidOut(k, b), ...this.fp.laidOut(k + 1, b)] : this.fp.laidOut(k, b);
     const others = even ? [...this.laid(k - 1, b), ...this.laid(k, b), ...this.laid(k + 1, b)] : [...this.tunnels(k - 1, b), ...this.laid(k, b)];
-    const lay = (a: number, l: number, roof: boolean): boolean => {
+    const lay = (a: number, l: number, roof: boolean, calm: boolean): boolean => {
       if (a < s0 + 8 || a >= s0 + L) return false;
       for (const len of roof ? ROOF_BACKS : EYE_LENS) {
-        const t = this.slimAt(k, b, out.length, a, l, roof, len, end, hits, others);
+        const t = this.slimAt(k, b, out.length, a, l, roof, len, end, hits, others, calm);
         if (!t) continue;
         out.push(t); others.push(t);
         return true;
@@ -468,17 +470,17 @@ export class Tunnels {
     };
     for (const q of others.slice()) {
       let done = false;
-      for (const roof of [true, false]) for (let gap = 36; gap <= 60 && !done; gap += 6) done = lay(q.sb + gap, q.l, roof);
+      for (const calm of [true, false]) for (const roof of [true, false]) for (let gap = 36; gap <= 60 && !done; gap += 6) done = lay(q.sb + gap, q.l, roof, calm);
     }
     const pick = hash2(this.seed ^ 0x3c5d, this.key(k, b)) % ROOF_AT.length;
-    if (!out.some((t) => t.end !== undefined)) search: for (let i = 0; i < ROOF_AT.length; i++) for (let a = s0 + 14; a < s0 + L; a += 4) {
-      if (lay(a, bc + ROOF_AT[(pick + i * 5) % ROOF_AT.length]!, true)) break search;
+    if (!out.some((t) => t.end !== undefined)) search: for (const calm of [true, false]) for (let i = 0; i < ROOF_AT.length; i++) for (let a = s0 + 14; a < s0 + L; a += 4) {
+      if (lay(a, bc + ROOF_AT[(pick + i * 5) % ROOF_AT.length]!, true, calm)) break search;
     }
     return out;
   }
 
-  /** A slim tunnel from (a, l), or null if its ground is taken or too rough. */
-  private slimAt(k: number, b: number, n: number, a: number, l: number, roof: boolean, last: number, end: number, hits: readonly Feature[], others: readonly Tunnel[]): Tunnel | null {
+  /** A slim tunnel from (a, l), or null if its ground is taken or too rough (`calm`: or if its run-in throws fast riders over its mouth; the face takes such a one only where it has no better). */
+  private slimAt(k: number, b: number, n: number, a: number, l: number, roof: boolean, last: number, end: number, hits: readonly Feature[], others: readonly Tunnel[], calm: boolean): Tunnel | null {
     const len = roof ? ROOF_LIP + last : last, e = a + len;
     if (e > end) return null;
     const route: Route = { side: -1, lifted: false, kick: NaN, from: 0, to: roof ? ROOF_LIP + 3 : len };
@@ -499,7 +501,8 @@ export class Tunnels {
       if (u < ROOF_LIP && fall < 0.28) return null;
     }
     if (this.atPeak(a, e, l) || !this.smooth(a, e, l, TUBE_W, hits) || !this.roadClear(a, e, l, side)) return null;
-    return roof && !(this.layBack(t) && this.roofLands(t, hits)) ? null : t;
+    if (roof && !(this.layBack(t) && this.roofLands(t, hits))) return null;
+    return calm && this.flownOver(t, hits) ? null : t;
   }
 
   /** Builds a roof kicker's landing: false where its foot lies too deep to fill up. */
@@ -513,14 +516,36 @@ export class Tunnels {
     return true;
   }
 
+  /** Would a fast rider leave the snow above a slim tunnel's mouth at (a, l) and come down on its spur instead of riding in? */
+  private flownOver(t: Tunnel, hits: readonly Feature[]): boolean {
+    const a = t.sa, l = t.l, cp = Math.cos(this.fp.pitchAt(a)), y = (s: number): number => this.openGround(s, l, hits);
+    for (let s = a - 40; s <= a - 4; s += 4) {
+      const y0 = y(s), up = (y0 - y(s - 3)) / (3 * cp);
+      for (const v of MOUTH_SPEEDS) {
+        const vx = v * Math.cos(Math.atan(up));
+        for (let q = s + 4; ; q += 4) {
+          const at = Math.min(q, a), T = ((at - s) * cp) / vx, over = y0 + up * vx * T - 4.905 * T * T - y(at);
+          if (over <= 0.05) break;
+          if (q < a) continue;
+          if (over > MOUTH_OVER) return true;
+          break;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** The ground at (s, l) with the hits on it, m (without snow or spurs). */
+  private openGround(s: number, l: number, hits: readonly Feature[]): number {
+    let h = this.columnAt(s, l);
+    for (const f of hits) if (s > f.s && s < f.s + f.length && Math.abs(l - f.lateral) < f.width / 2 + 45) h += this.fp.heightAt(f, s - f.s, l);
+    return h;
+  }
+
   /** Does the snow below a roof kicker's hole take its flight softly, slow or fast? */
   private roofLands(t: Tunnel, hits: readonly Feature[]): boolean {
     const lip = t.sa + t.end!, l = t.l, cp = Math.cos(this.fp.pitchAt(lip));
-    const y = (s: number): number => {
-      let h = this.columnAt(s, l) + this.humpOf(t, s, l);
-      for (const f of hits) if (s > f.s && s < f.s + f.length && Math.abs(l - f.lateral) < f.width / 2 + 45) h += this.fp.heightAt(f, s - f.s, l);
-      return h;
-    };
+    const y = (s: number): number => this.openGround(s, l, hits) + this.humpOf(t, s, l);
     const a = Math.atan((this.columnAt(lip, l) - this.columnAt(lip - 6, l)) / (6 * cp) + (t.hump * ROOF_POW) / ((t.end! - ROOF_FROM) * cp));
     return ROOF_SPEEDS.every((v, i) => landingHit(y, cp, lip, y(lip), a, v) < ROOF_HIT[i]!);
   }

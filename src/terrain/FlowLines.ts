@@ -30,12 +30,18 @@ const NEEDLE = 95;
 const RAIL_AFTER = 62, RAIL_EXIT = 30, PIECE = 10;
 const SLIDES: readonly number[] = [0, 2, -2, 4, -4, 7, -7, 10, -10];
 
+/** Open lines: at most MOST to a section, on lanes LANE metres apart across the face, the lines APART; they keep EDGE metres off their section's ends. */
+const MOST = 2, LANES = 13, LANE = 14, APART = 45, EDGE = 11;
+
 let peaks: { s: number; l: number }[] | null = null;
 
 const blank = (kind: Feature['kind'], flow: FlowRole, s: number, lateral: number, length: number, width: number, height: number): Feature => ({
   kind, id: 0, s, lateral, length, width, height, inRun: 0, deck: 0, landing: 0, knuckleHeight: 0, count: 0, side: 1,
   topStart: 0, topEnd: 0, gapA: 0, gapB: 0, huge: false, natural: true, flow,
 });
+
+/** Where a hit is behind the rider: a popper's lip, a rail's end. */
+const end = (f: Feature): number => f.s + (f.runIn === undefined ? f.length : f.inRun);
 
 /** Where a tunnel lets the rider in, and out onto the slope (a roof kicker's rider lands on its back and rides on from there). */
 const mouthIn = (fp: FeaturePlacer, t: Tunnel): { s: number; l: number } => {
@@ -52,8 +58,8 @@ function shaped(fp: FeaturePlacer, hits: readonly Feature[], s: number, l: numbe
 }
 
 /** Flies a popper of height H off its lip at (lip, l): does the ground take every speed softly? */
-function lands(fp: FeaturePlacer, b: number, lip: number, l: number, H: number): boolean {
-  const hits = nearby(fp, b, lip - 10, lip + 90, l);
+function lands(fp: FeaturePlacer, b: number, lip: number, l: number, H: number, open: boolean): boolean {
+  const hits = nearby(fp, b, lip - (open ? 50 : 10), lip + 90, l);
   const cp = Math.cos(fp.pitchAt(lip)), kept = new Map<number, number>();
   // (every flight reads the same ground: once a half metre)
   const y = (s: number): number => {
@@ -66,8 +72,13 @@ function lands(fp: FeaturePlacer, b: number, lip: number, l: number, H: number):
   const y0 = y(lip), rise = (POW * H) / (RAMP * cp) + (y0 - y(lip - 6)) / (6 * cp), a = Math.atan(rise);
   for (let i = 0; i < SPEEDS.length; i++) if (landingHit(y, cp, lip, y0 + H, a, SPEEDS[i]!) > INTO[i]!) return false;
   // (nor may the run-out break away under them: off a roll below the landing they would fly again, and far)
-  for (let s = lip + 4; s <= lip + 40; s += 4) if (landingHit(y, cp, s, y(s), Math.atan((y(s) - y(s - 3)) / (3 * cp)), 26) > ROLL) return false;
-  return true;
+  const calm = (from: number, to: number, v: number): boolean => {
+    for (let s = from; s <= to; s += 4) if (landingHit(y, cp, s, y(s), Math.atan((y(s) - y(s - 3)) / (3 * cp)), v) > ROLL) return false;
+    return true;
+  };
+  if (!calm(lip + 4, lip + 40, 26)) return false;
+  // (on open ground nothing says what lies above it: no drop may throw them down onto its run-in either)
+  return !open || (calm(lip + 44, lip + 52, 26) && calm(lip - TRACK - RAMP - 26, lip - TRACK - RAMP, 26) && calm(lip - TRACK - RAMP - 26, lip - TRACK - RAMP, 16));
 }
 
 /** Everything laid near a stretch of face b: the sections' own hits (not the flow's). */
@@ -136,7 +147,7 @@ function popper(fp: FeaturePlacer, b: number, flow: FlowRole, lip: number, l: nu
     const f = blank('stepDown', flow, s, l, TRACK + RAMP + 1 + landing, WIDTH, H);
     f.inRun = TRACK + RAMP; f.runIn = TRACK; f.rampPow = POW; f.deck = 1; f.landing = landing;
     if (!clear(fp, b, f, own, rim)) return null;
-    if (lands(fp, b, lip, l, H)) return f;
+    if (lands(fp, b, lip, l, H, flow === 'open')) return f;
   }
   return null;
 }
@@ -246,18 +257,56 @@ function rimLines(fp: FeaturePlacer, k: number, b: number, taken: (f: Feature) =
   return out;
 }
 
+/**
+ * The open lines of section k: short chains of their own (a popper onto a rail, a rail onto a popper,
+ * a popper into the next) wherever the face left room for one, on a line picked anew in every
+ * section, so they lie across the whole width of the mountain from its first metres on.
+ */
+function openLines(fp: FeaturePlacer, k: number, b: number, others: readonly Feature[]): Feature[] {
+  const L = fp.sectionLength, s0 = k * L + EDGE, s1 = (k + 1) * L - EDGE, out: Feature[] = [], bc = fp.bandCenter(b);
+  const pick = fp.bandRand(b, k * 2 + 0x5f10);
+  // (a second between a line's hits and any other flow hit on it)
+  const free = (list: readonly Feature[] | null): list is Feature[] => list !== null && list.every((f) => f.s >= s0 && end(f) <= s1
+    && !others.some((g) => Math.abs(g.lateral - f.lateral) < (g.width + f.width) / 2 + 6 && g.s < end(f) + 24 && f.s < end(g) + 24));
+  let lines = 0;
+  const lone = (f: Feature | null): Feature[] | null => f && [f];
+  for (let i = 0; i < LANES && lines < MOST; i++) {
+    const l = bc + ((pick + i * 5) % LANES - (LANES - 1) / 2) * LANE;
+    if (out.some((f) => Math.abs(f.lateral - l) < APART)) continue;
+    const step = 9, shift = (pick >>> 8) % step;
+    lane: for (let s = s0 + shift; s < s1 - 60; s += step) {
+      const first = [lone(popper(fp, b, 'open', s + TRACK + RAMP, l, [])), rail(fp, b, 'open', s, l, 3, [])];
+      for (let j = 0; j < 2; j++) {
+        const head = first[j]!;
+        if (!free(head)) continue;
+        const from = j === 0 ? s + TRACK + RAMP + RAIL_AFTER : s + 3 * PIECE + RAIL_EXIT;
+        for (const on of [0, 6, 12, 20, 30, 42]) for (const dl of [0, 3, -3, 6, -6]) {
+          const at = from + on, next = j === 0 ? rail(fp, b, 'open', at, l + dl, 4, []) ?? rail(fp, b, 'open', at, l + dl, 3, []) ?? lone(popper(fp, b, 'open', at + TRACK + RAMP, l + dl, [])) : lone(popper(fp, b, 'open', at, l + dl, []));
+          if (!free(next)) continue;
+          out.push(...head, ...next);
+          lines++;
+          break lane;
+        }
+      }
+    }
+  }
+  return out;
+}
+
 /** The flow hits lying in section k of face b. */
 export function designFlow(fp: FeaturePlacer, k: number, b: number): Feature[] {
-  const L = fp.sectionLength, out: Feature[] = [], here = (f: Feature): boolean => Math.floor(f.s / L) === k;
+  const L = fp.sectionLength, out: Feature[] = [], reach: Feature[] = [], here = (f: Feature): boolean => Math.floor(f.s / L) === k;
   const touch = (f: Feature): boolean => out.some((g) => Math.abs(g.lateral - f.lateral) < (g.width + f.width) / 2 + 3 && g.s < f.s + f.length + 8 && f.s < g.s + g.length + 8);
   // (a long tunnel starts two sections above the one its exit feeds, at most)
   for (let q = Math.max(1, k - 3); q <= k + 1; q++) for (const t of fp.tunnels.tunnels(q, b)) {
     if (t.sb < k * L - 140 || t.sa > (k + 1) * L + 60) continue;
     // (copies: each section numbers its own)
+    reach.push(...chainOf(fp, b, t));
     const chain = chainOf(fp, b, t).filter(here).map((f) => ({ ...f }));
     if (chain.length && !chain.some(touch)) out.push(...chain);
   }
   out.push(...rimLines(fp, k, b, touch));
+  out.push(...openLines(fp, k, b, [...out, ...reach]));
   // Each its own id, and a rail line's pieces their line's.
   let n = 0, line = 0;
   for (const f of out) {

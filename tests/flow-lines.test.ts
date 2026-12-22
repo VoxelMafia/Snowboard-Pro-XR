@@ -25,6 +25,16 @@ describe('flow lines', () => {
     expect(tubes.some((t) => t.end !== undefined)).toBe(true);
   });
 
+  it('start in the first kilometre on every face, and lie across its whole width', () => {
+    for (const b of FACES) {
+      const open = hits.filter((f) => f.flow === 'open' && Math.abs(f.lateral - fp.bandCenter(b)) < 100);
+      expect(Math.min(...open.map((f) => f.s)), `face ${b}`).toBeLessThan(1000);
+      const at = open.map((f) => f.lateral - fp.bandCenter(b));
+      expect(Math.min(...at), `face ${b}`).toBeLessThan(-50);
+      expect(Math.max(...at), `face ${b}`).toBeGreaterThan(50);
+    }
+  });
+
   it('put a second of riding between two hits of a line', () => {
     for (const f of hits) for (const g of hits) {
       if (f === g || (f.line !== undefined && f.line === g.line) || Math.abs(f.lateral - g.lateral) > 3) continue;
