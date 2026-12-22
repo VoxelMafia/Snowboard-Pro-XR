@@ -58,6 +58,8 @@ export class TerrainChunk {
 export interface ChunkSource {
   readonly failed: boolean;
   wantChunk(index: number, li: number): void;
+  /** Is all that is built on this stretch of ground known? If not it is asked for. */
+  laidOut(s0: number, s1: number, l0: number, l1: number): boolean;
   /** A dropped chunk's heights, to be used again. */
   recycle(heights: Float32Array): void;
 }
@@ -155,7 +157,8 @@ export class ChunkGenerator implements Ground {
    * read ground far from the rider, where heightLocal might have to make a whole chunk on the spot.
    */
   ask(s: number, l: number): boolean {
-    return this.askChunk(Math.floor(Math.max(0, s) / this.chunkLength), this.lateralIndex(l));
+    const made = this.askChunk(Math.floor(Math.max(0, s) / this.chunkLength), this.lateralIndex(l));
+    return (!this.source || this.source.laidOut(s - 34, s + 34, l, l)) && made;
   }
 
   private askChunk(index: number, li: number): boolean {

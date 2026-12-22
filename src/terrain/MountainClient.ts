@@ -29,6 +29,8 @@ export interface SectionMessage { section: true; k: number; b: number; list?: Fe
 
 /** How many section requests may be out at once (each one waits behind the tiles already queued). */
 const SECTIONS_OUT = 2;
+/** How far a section's hits reach past its band, metres (FeaturePlacer's REACH, less half a band). */
+const SECTION_REACH = 66;
 
 /** Where a TerrainRenderer gets finished tiles from. */
 export interface TileSource {
@@ -62,7 +64,11 @@ export class MountainClient implements TileSource, ChunkSource {
   private sectionsOut = 0;
   private readonly ask: SectionMessage = { section: true, k: 0, b: 0 };
 
+  /** Riding the mountain with several faces. */
+  private readonly faces: boolean;
+
   constructor(config: MountainConfig, tilesOut = 3) {
+    this.faces = config.mountain === true;
     const bytes = tileLayout(config.grid).size * 4;
     for (let i = 0; i < tilesOut; i++) this.tiles.push(new ArrayBuffer(bytes));
     this.worker = new Worker(new URL('./MountainWorker.ts', import.meta.url), { type: 'module' });
@@ -110,22 +116,39 @@ export class MountainClient implements TileSource, ChunkSource {
   private readonly nearby = new Float64Array(8);
   private spline: SlopeSpline | null = null;
 
+  /**
+   * Is every section reaching into this stretch laid out? Those that are not are asked for: ask again
+   * next frame. Only on the mountain with several faces: near a ridge two of them are in view at once,
+   * and what looks around there got ahead of this thread and laid out whole faces in mid-ride.
+   */
+  laidOut(s0: number, s1: number, l0: number, l1: number): boolean {
+    const fp = this.placer;
+    if (!this.faces || !fp || this.failed) return true;
+    const L = fp.sectionLength, k0 = Math.max(1, Math.floor(s0 / L) - 1), k1 = Math.floor(s1 / L), b0 = fp.bandOf(l0 - SECTION_REACH), b1 = fp.bandOf(l1 + SECTION_REACH);
+    let all = true;
+    for (let k = k0; k <= k1; k++) for (let b = b0; b <= b1; b++) if (!fp.sectionReady(k, b)) { all = false; this.askSection(k, b); }
+    return all;
+  }
+
+  private askSection(k: number, b: number): void {
+    const key = k * 4096 + b + 2048;
+    if (this.asked.has(key)) return;
+    this.asked.add(key);
+    this.sectionsOut++;
+    this.ask.k = k; this.ask.b = b;
+    this.worker.postMessage(this.ask);
+  }
+
   /** Asks for the next sections the rider will reach that are not laid out yet, nearest first. */
   private aheadOf(fp: FeaturePlacer, s: number, l: number): void {
     if (this.sectionsOut >= SECTIONS_OUT) return;
     const L = fp.sectionLength, bc = fp.bandOf(l), reach = Math.max(1, fp.bandOf(l + this.side) - bc + 1);
-    const k0 = Math.max(1, Math.floor(s / L)), k1 = Math.floor((s + this.ahead) / L) + 1;
+    const k0 = Math.max(1, Math.floor((s - 80) / L)), k1 = Math.floor((s + this.ahead) / L) + 1;
     // Nearest first: down the slope section by section, from the rider's face outward.
     for (let k = k0; k <= k1; k++) for (let i = 0; i <= 2 * reach; i++) {
       if (this.sectionsOut >= SECTIONS_OUT) return;
       const b = bc + (i & 1 ? (i + 1) >> 1 : -(i >> 1));
-      const key = k * 4096 + b + 2048;
-      if (this.asked.has(key) || fp.sectionReady(k, b)) continue;
-      if (this.asked.size > 512) this.asked.clear();
-      this.asked.add(key);
-      this.sectionsOut++;
-      this.ask.k = k; this.ask.b = b;
-      this.worker.postMessage(this.ask);
+      if (!fp.sectionReady(k, b)) this.askSection(k, b);
     }
   }
 
@@ -166,6 +189,7 @@ export class MountainClient implements TileSource, ChunkSource {
   private receive(m: MountainMessage | SectionMessage): void {
     if ('section' in m) {
       this.sectionsOut--;
+      this.asked.delete(m.k * 4096 + m.b + 2048); // (dropped later on, it can be asked for again)
       if (m.list) this.placer?.adoptSection(m.k, m.b, m.list);
       return;
     }
