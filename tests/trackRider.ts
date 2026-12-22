@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { campaignWorld } from '../src/campaign/CampaignPlacer';
 import type { Track } from '../src/campaign/TrackBuilder';
 import { EventBus } from '../src/core/EventBus';
+import { PipeAir } from '../src/campaign/PipeAir';
 import { AutoPop } from '../src/input/AutoPop';
 import { Autopilot } from '../src/input/Autopilot';
 import { GamepadRider } from '../src/input/GamepadInput';
@@ -33,7 +34,7 @@ export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane
   const terrain = new ChunkGenerator(spline, { seed, seam: world.shape, decorate: (c, g) => { features.decorate(c, g); world.finish(c, g); }, surfaceAt: (s, l) => features.surfaceAt(s, l), depthAt: (s, l) => features.snowDepth(s, l), lipAt: (s, l) => features.lipAt(s, l) });
   features.attach(terrain);
   const bus = new EventBus(), physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, bus, features, features), st = physics.state;
-  const auto = new AutoPop(); auto.enabled = o.pop ?? true;
+  const help = new PipeAir(spline, terrain), auto = new AutoPop(); auto.enabled = o.pop ?? true;
   const axes = [0, 0, 0, 0], buttons = Array.from({ length: 12 }, () => ({ pressed: false, value: 0 }));
   const pad = new GamepadRider();
   pad.source = () => ({ axes, buttons, mapping: 'standard', connected: true });
@@ -81,6 +82,7 @@ export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane
     if (st.grounded) at.copy(st.velocity);
     impact = 0;
     physics.step(input, DT);
+    if (!st.grounded && !st.crashed) help.step(DT, t, hint, loc[1]!, st.position.y, st.velocity);
     if (!st.crashed) tricks.update(DT, physics.lastCarving, physics.butter);
     if (st.rail) ride.rail += DT;
     const on = st.grounded || !!st.rail;

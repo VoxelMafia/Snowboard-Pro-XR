@@ -96,6 +96,7 @@ import { XRMode } from './vr/XRMode';
 import { Campaign } from './campaign/Campaign';
 import { campaignWorld } from './campaign/CampaignPlacer';
 import { LocalBook } from './campaign/ScoreBook';
+import { PipeAir } from './campaign/PipeAir';
 import { TrackMarks } from './campaign/TrackMarks';
 import { CarSave } from './progress/CarSave';
 import { SummitDecision } from './avalanche/SummitDecision';
@@ -972,7 +973,7 @@ let xrButtonsWas = 0;
 const INTO_LINE = 0.55;
 /** Speed back on the board, m/s: most of the speed the fall began at is kept, so the line rolls on instead of starting from a stand. */
 function getUpSpeed(fallSpeed: number): number { return Math.max(8, Math.min(15, fallSpeed * 0.7)); }
-const trackSample = { s: 0, l: 0, holding: false, grounded: false, onRail: false, crashed: false, score: 0 }, trackLoc = new Float64Array(2);
+const trackSample = { s: 0, l: 0, holding: false, grounded: false, onRail: false, crashed: false, score: 0 }, trackLoc = new Float64Array(2), pipeAir = new PipeAir(spline, terrain);
 const flowSignals = { crashed: false, settled: false, lying: false, crashTime: 0, holding: false, fatal: false };
 const loop = new GameLoop({
   // After a hitch at most 6 steps are caught up: 30 at once made the next frame late as well.
@@ -1037,6 +1038,7 @@ const loop = new GameLoop({
       trackSample.holding = st.holding; trackSample.grounded = st.grounded; trackSample.onRail = st.rail !== null; trackSample.crashed = fallen; trackSample.score = tricks.score;
       spline.project(st.position.x, st.position.z, riderS, trackLoc);
       trackSample.s = trackLoc[0]!; trackSample.l = trackLoc[1]!;
+      if (!st.grounded && !st.crashed) pipeAir.step(dt, campaign.track, trackSample.s, trackSample.l, st.position.y, st.velocity);
       campaign.scripted = (tooling && !params.has('count')) || saver.on; // (?count: the autopilot's runs count, for tests)
       campaign.step(dt, trackSample);
     }

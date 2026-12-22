@@ -50,7 +50,7 @@ export class TrackMarks {
     this.light.color.copy(color).multiplyScalar(1.6);
     const at = new Float64Array(2), m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     const spot = (s: number, side: number, out: number): THREE.Vector3 => {
-      const i = Math.round(s - t.from), l = t.centre + t.mid[i]! + side * (t.half[i]! + out);
+      const i = Math.round(s - t.from), l = t.centre + t.mid[i]! + side * (t.half[i]! + (t.pipe[i]! > 0.5 ? pipeLip(side < 0 ? t.left[i]! : t.right[i]!) : 0) + out);
       this.spline.toWorldXZ(s, l, at);
       return p.set(at[0]!, this.spline.y(s) + this.snow.over(t, s, l), at[1]!).sub(this.base);
     };
