@@ -31,6 +31,7 @@ import { PostFX } from './render/PostFX';
 import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap, boardCut } from './render/TrailMap';
 import { RiderTracks } from './render/RiderTracks';
+import { WaterWake } from './render/WaterWake';
 import { markSummit } from './render/SummitMarks';
 import { BestTrack } from './render/BestTrack';
 import { GHOSTS, GhostRiders } from './render/GhostRiders';
@@ -98,7 +99,6 @@ import { Rng } from './core/Rng';
 import { AvalancheFx, FX_DESKTOP, FX_QUEST } from './avalanche/AvalancheFx';
 import { lineAt } from './avalanche/LineChoice';
 import { makeSnowpack } from './avalanche/Snowpack';
-import { ZoneBadge } from './avalanche/ZoneBadge';
 import { ZoneRisk, slideEndsRun, zoneTrigger, avalancheModes, SECTION, BAND_W } from './avalanche/ZoneRisk';
 import { triggerChance } from './avalanche/SlabRelease';
 import { freeZoneOf } from './terrain/FreerideDesigner';
@@ -493,6 +493,13 @@ kickerView.mark = (x0, z0, x1, z1, w, d, h) => riderTracks.mark(x0, z0, x1, z1, 
 ghosts.tracks = riderTracks;
 friends.tracks = riderTracks;
 friends.firstTrack = FRIEND_TRACKS;
+// Ripple trails on open water behind everyone who skims a pond (slot 0 you, then RiderTracks' riders). ?wake=0 turns it off.
+const wakeAt = new Float64Array(2), wakeGs: GroundSample = { heightOnly: true, height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
+const wake = params.get('wake') === '0' ? null : new WaterWake((x, z) => {
+  spline.project(x, z, riderS, wakeAt);
+  return features.waterAt(wakeAt[0]!, wakeAt[1]!) > 0.5;
+}, (x, z) => terrain.sample(x, z, wakeGs).height, quality.name === 'desktop' ? 192 : 96, FRIEND_TRACKS + 8);
+if (wake) { scene.add(wake.mesh); riderTracks.wake = wake; }
 // The living mountain: sluff the rider's turns set running, trees and lips that answer, tracks of earlier runs
 // (?living=0 all off; ?sluff=0, ?react=0, ?remember=0 one part off; ?remember=1 also remembers tool rides).
 const living = params.get('living') === '0' ? null : new LivingWorld({
@@ -543,6 +550,8 @@ if (gondola) scene.add(gondola.group);
 // The tunnels: grind rails down their routes, beacons at the mouths, coloured lamps inside.
 const tunnelRails = new TunnelRails(features.extraRailProvider, features.tunnels, spline, (s, l) => terrain.ask(s, l));
 features.setExtraRails(tunnelRails);
+// The best run's old track is drawn on the open snow: not where that run went through a tunnel under it.
+bestTrack.under = (s, l, y) => features.tunnels.overTube(s, l, 2) && y + spline.y(s) < terrain.heightLocal(s, l) - 2;
 const tunnelProps = new TunnelProps(features.tunnels, tunnelRails, terrain, spline, quality.name === 'desktop');
 scene.add(tunnelProps.group);
 if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: gondola, __vehicles: vehicles });
@@ -557,7 +566,7 @@ if (moments) scene.add(moments.group);
 if (params.has('debug')) (window as unknown as { __moments: unknown }).__moments = moments;
 if (params.has('debug')) (window as unknown as { __vehicles: unknown }).__vehicles = vehicles;
 if (params.has('debug')) (window as unknown as { __living: unknown }).__living = living;
-const livingRider = { x: 0, y: 0, z: 0, vx: 0, vz: 0, s: 0, l: 0, riding: false, flying: false, turn: 0, nx: 0, ny: 1, nz: 0 };
+const livingRider = { x: 0, y: 0, z: 0, vx: 0, vz: 0, s: 0, l: 0, riding: false, under: false, flying: false, turn: 0, nx: 0, ny: 1, nz: 0 };
 const rememberRide = params.get('remember') === '1' || !(autopilotMode || virtualDriverMode);
 const evTreeDump = { strength: 0 }, evLipBreak = { time: 0 };
 let sluffBuzz = 0;
@@ -1018,7 +1027,7 @@ function renderFrame(alpha: number): void {
     spray.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     grindFx.shift(nx - origin.x, ny - origin.y, nz - origin.z);
     chase.shift(nx - origin.x, ny - origin.y, nz - origin.z);
-    trailMap.shift(nx - origin.x, nz - origin.z);
+    trailMap.shift(nx - origin.x, nz - origin.z, ny - origin.y);
     lastTrail.x -= nx - origin.x; lastTrail.y -= ny - origin.y; lastTrail.z -= nz - origin.z;
     origin.set(nx, ny, nz);
     terrainView.setOrigin(origin);
@@ -1318,6 +1327,10 @@ function renderFrame(alpha: number): void {
   if (s.holding && !sprayHeld) spray.clear();
   sprayHeld = s.holding;
   pendingLand = 0;
+  if (wake) {
+    if (s.grounded && !foot.active) wake.feed(0, s.position.x, s.position.z, s.forward.x, s.forward.z); else wake.lift(0);
+    wake.update(dt, origin);
+  }
   spray.update(dt);
   // Sliding a rail: sparks off steel, snow and bark dust off wood, from under the board.
   if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);
@@ -1355,6 +1368,7 @@ function renderFrame(alpha: number): void {
     lr.x = s.position.x; lr.y = s.position.y; lr.z = s.position.z; lr.vx = s.velocity.x; lr.vz = s.velocity.z;
     lr.s = riderS; lr.l = riderL;
     lr.riding = s.grounded && !s.rail && !s.crashed && !s.holding && !runOver && onRun;
+    lr.under = riderInTunnel;
     lr.flying = !s.grounded && !s.crashed && onRun;
     lr.turn = ownCut.sluff; // (as the board cut the snow a frame ago)
     lr.nx = gs.normal.x; lr.ny = gs.normal.y; lr.nz = gs.normal.z;
@@ -1376,9 +1390,10 @@ function renderFrame(alpha: number): void {
     if (tr && tr.dumped > 0) { evTreeDump.strength = tr.dumped; bus.emit('treeDump', evTreeDump); avyBuzz(0.15 + 0.3 * tr.dumped, 0.08); }
   }
   // Cut the board's track: wider when skidding sideways, nothing while airborne.
-  // (Walking: the walker is no board, and cuts no trench. A tunnel's floor is packed ice, and the
-  // track map is flat: a cut in the tube would show on the spur's top as well.)
-  if (s.grounded && !runOver && !foot.active && !riderInTunnel) {
+  // (Walking: the walker is no board, and cuts no trench. In a tunnel or cave the track is cut too:
+  // the map keeps the height of the snow it lies on, so it shows on the tube's floor only, never on
+  // the spur's top over it.)
+  if (s.grounded && !runOver && !foot.active) {
     const speed = s.velocity.length();
     side.crossVectors(s.forward, gs.normal).normalize();
     const slip = speed > 0.5 ? Math.abs(s.velocity.dot(side)) / speed : 0;
@@ -1389,7 +1404,8 @@ function renderFrame(alpha: number): void {
     const back = speed <= 0.5 ? 0 : ownEyes && deep > 0.3 ? -0.8 * (1 - slip) : 0.2 + 0.35 * (1 - slip);
     boardCut(ownCut, s.edgeAngle, slip, speed, deep, s.crashed);
     trailMap.update(renderer, renderPos.x - travel.x * back, renderPos.z - travel.z * back, s.forward.x, s.forward.z,
-      ownCut.depth, ownCut.halfWidth, s.crashed ? 0.5 : 0.45, dt, ownCut.bank, ownCut.sluff);
+      ownCut.depth, ownCut.halfWidth, s.crashed ? 0.5 : 0.45, dt, ownCut.bank, ownCut.sluff,
+      renderPos.y, -gs.normal.x / Math.max(0.2, gs.normal.y), -gs.normal.z / Math.max(0.2, gs.normal.y));
   } else {
     trailMap.lift();
     trailMap.update(renderer, renderPos.x, renderPos.z, s.forward.x, s.forward.z, 0, 0.18, 0.45, dt);
@@ -1851,10 +1867,6 @@ const slopeWorld = {
 zoneRisk = new ZoneRisk(slopeWorld, (b) => features.isFreeride(b), params.get('flags') === '1');
 zoneRisk.setDay(makeSnowpack(seed, avyDay));
 if (zoneRisk.mesh) scene.add(zoneRisk.mesh);
-// The zone's risk as a badge: flies in fast, hangs in slow motion, flies out fast (no flags, no text while riding).
-const zoneBadge = new ZoneBadge();
-scene.add(zoneBadge.mesh);
-if (params.has('debug')) (window as unknown as { __badge: unknown }).__badge = zoneBadge;
 const avyFx = new AvalancheFx(slopeWorld, quality.name === 'desktop' ? FX_DESKTOP : FX_QUEST);
 avyFx.attachVeil(camera);
 const avyEye = new THREE.Vector3();
@@ -1926,12 +1938,9 @@ function updateSlide(dt: number): void {
   else if (zoneRisk && flow.state === 'run' && avalanche && !briefing && !forceSlide) {
     const k = Math.floor(riderS / SECTION), b = Math.round(riderL / BAND_W);
     const here = features.isFreeride(b) ? zoneRisk.peek(k, b) : undefined;
-    // Rate the zone you are in first (the drop-in badge), then the one ahead, a slice per frame.
+    // Rate the zone you are in first, then the one ahead, a slice per frame.
     zoneRisk.prefetch(here === undefined ? riderS - SECTION : riderS, riderL);
-    zoneBadge.update(dt, here ?? null, physics.state.grounded || !!physics.state.rail, camera);
   }
-  if ((flow.state !== 'run' || saver.on) && zoneBadge.mesh.visible) zoneBadge.hide();
-  if (flow.state === 'hold') zoneBadge.trigger.reset();
   slideFlowWas = flow.state;
   if (slide.phase === 'none') { avyFx.update(dt, slide, origin, camera.getWorldPosition(avyEye)); return; }
   let effort = 0;

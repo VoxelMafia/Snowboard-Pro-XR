@@ -7,8 +7,9 @@ const STEP = 2;
 const MAX = 12000;
 /** Runs remembered per start. */
 const KEEP = 3;
-/** Versioned with the terrain, as BestRun's runs are: old lines from a mountain that has changed are dropped. */
-const KEY = 'sbx.tracks.v3.', BEFORE = 'sbx.tracks.v2.';
+/** Versioned with the terrain, as BestRun's runs are: old lines from a mountain that has changed are dropped.
+ * (v3: lines from before 2026-12-21 had their tunnel stretches on the spur's top; v4: the flow lines' new hits.) */
+const KEY = 'sbx.tracks.v4.', BEFORE = 'sbx.tracks.v3.';
 export const forgetAllTracks = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.tracks.');
 export const forgetOldTracks = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.tracks.', KEY, BEFORE);
 /** One character per point: lateral step in units of 5 cm (offset), times two, plus 1 while on the snow. */

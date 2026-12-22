@@ -1,12 +1,14 @@
 /** The hours a rider can pick at the start, in the order they come round. */
 export const START_HOURS: readonly { at: number; name: string }[] = [
   { at: 0.0, name: 'Morning' },
-  { at: 0.24, name: 'Midday' },
-  { at: 0.43, name: 'Golden hour' },
-  { at: 0.51, name: 'Sundown' },
-  { at: 0.7, name: 'Night' },
+  { at: 0.16, name: 'Midday' },
+  { at: 0.32, name: 'Golden hour' },
+  { at: 0.4, name: 'Sundown' },
+  { at: 0.72, name: 'Night' },
   { at: 0.925, name: 'Dawn' },
 ];
+/** Every run starts at sundown unless the rider picks another hour (Darius 2026-12-21). */
+export const SUNDOWN = 3;
 /** First byte of the room message that carries the host's start hour (snowballs use 2 and 3). */
 export const TIME_KIND = 9;
 
@@ -17,9 +19,9 @@ export const TIME_KIND = 9;
  */
 export class TimePicker {
   /** Index into START_HOURS of the hour picked. */
-  pick = 0;
+  pick = SUNDOWN;
   /** Where the day starts now, 0..1 (eases toward the hour picked). */
-  start = 0;
+  start = START_HOURS[SUNDOWN]!.at;
   private readonly bytes = new Uint8Array(new ArrayBuffer(2));
 
   get name(): string { return START_HOURS[this.pick]!.name; }

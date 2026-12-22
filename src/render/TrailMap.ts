@@ -59,6 +59,9 @@ export function skidSweep(slip: number, halfLength: number): number {
   return slip * slip * halfLength;
 }
 
+/** Stored track heights are scene y plus this (half floats: precise to ~0.25 m within ±250 m of the origin). */
+export const TRAIL_Y0 = 256;
+
 /** The square of snow the map covers (scene XZ, metres) and how far it just moved, in its own sizes. */
 export interface TrailWindow { readonly center: THREE.Vector2; readonly step: THREE.Vector2; readonly size: number }
 /** Map centre ahead of the rider, down the fall line (-z), metres: the others mostly ride in front. */
@@ -66,7 +69,7 @@ const AHEAD = 10;
 
 /**
  * Board tracks cut into the snow. A top-down height map (R = groove depth 0..1, G = berm height 0..1,
- * B = sluff: rough thrown snow lying beside the track) covering a square
+ * B = sluff: rough thrown snow lying beside the track, A = height of the snow it lies on) covering a square
  * around the rider, in scene (floating-origin) coordinates. Each frame one full-screen pass copies
  * the previous map (shifted when the window re-centres) and stamps the board's path since the
  * last frame as a capsule. The snow shader reads it to carve grooves with raised berms.
@@ -92,6 +95,8 @@ export class TrailMap implements TrailWindow {
   private tracks: RiderTracks | null = null;
   private hasPrev = false;
   private wiped = false;
+  /** Origin moved up by this since the last pass: stored heights follow. */
+  private dy = 0;
 
   constructor(res: number, readonly size = 64) {
     const opts = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
@@ -116,18 +121,28 @@ export class TrailMap implements TrailWindow {
         uCrater: { value: new THREE.Vector4() },
         uBank: { value: 0 },
         uSluff: { value: 0 },
+        uY: { value: 0 },
+        uGrad: { value: new THREE.Vector2() },
+        uDy: { value: 0 },
       },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: /* glsl */ `
         uniform sampler2D uPrev;
         uniform vec2 uShift, uA, uB, uDir, uCenter;
-        uniform float uHalfW, uHalfL, uDepth, uSize, uTexel, uOoze, uBank, uSluff;
+        uniform float uHalfW, uHalfL, uDepth, uSize, uTexel, uOoze, uBank, uSluff, uY, uDy;
+        uniform vec2 uGrad;
         uniform vec4 uCrater;
         varying vec2 vUv;
         ${BOARD_CUT_GLSL}
         void main() {
           vec2 suv = vUv + uShift;
-          vec3 old = (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) ? vec3(0.0) : texture2D(uPrev, suv).rgb;
+          bool outside = suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0;
+          vec4 old4 = outside ? vec4(0.0) : texture2D(uPrev, suv);
+          vec3 old = old4.rgb;
+          // A: the height of the snow the track lies on (scene y + TRAIL_Y0; 0 = not known). Tunnels and
+          // caves put snow over snow at one x, z: the snow shader cuts a track only into the surface at
+          // its height, so a track on a tube's floor never shows on the spur's top above it, or back.
+          float ty = old4.a > 0.5 ? old4.a - uDy : 0.0;
           // "Ooze": loose snow slumps, so every frame the map diffuses a little and cut walls
           // round off over the seconds after the board has passed.
           vec3 around = texture2D(uPrev, suv + vec2(uTexel, 0.0)).rgb + texture2D(uPrev, suv - vec2(uTexel, 0.0)).rgb
@@ -146,7 +161,10 @@ export class TrailMap implements TrailWindow {
           }
           float g = max(old.r, groove);
           float b = max(old.g, berm) * (1.0 - g);
-          gl_FragColor = vec4(g, b, max(old.b, sluff) * (1.0 - g), 1.0);
+          float fresh = max(max(groove - old.r, berm - old.g), sluff - old.b);
+          if (uY > 0.5 && fresh > 0.002) ty = uY + dot(p - uB, uGrad);
+          if (uY > 0.5 && uCrater.w > 0.0 && length(p - uCrater.xy) < uCrater.z * 1.8 && ty < 0.5) ty = uY + dot(p - uCrater.xy, uGrad);
+          gl_FragColor = vec4(g, b, max(old.b, sluff) * (1.0 - g), ty);
         }`,
     });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat);
@@ -171,7 +189,8 @@ export class TrailMap implements TrailWindow {
   }
 
   /** Floating-origin re-centre: everything moves by -delta in scene space. */
-  shift(dx: number, dz: number): void {
+  shift(dx: number, dz: number, dy = 0): void {
+    this.dy += dy;
     this.center.x -= dx;
     this.center.y -= dz;
     this.prev.x -= dx;
@@ -205,7 +224,7 @@ export class TrailMap implements TrailWindow {
    * bank -1..1 leans the cut into a turn (sign = the side of `fwd` x up the snow is pushed to, size =
    * how hard); sluff 0..1 is how much thrown snow lands in a rough fan on that side.
    */
-  update(renderer: THREE.WebGLRenderer, x: number, z: number, fwdX: number, fwdZ: number, depth: number, halfWidth: number, halfLength = 0.75, dt = 1 / 72, bank = 0, sluff = 0): void {
+  update(renderer: THREE.WebGLRenderer, x: number, z: number, fwdX: number, fwdZ: number, depth: number, halfWidth: number, halfLength = 0.75, dt = 1 / 72, bank = 0, sluff = 0, y = NaN, gradX = 0, gradZ = 0): void {
     const u = this.mat.uniforms as Record<string, THREE.IUniform>;
     const cur = this.cur.set(x, z), midZ = z - AHEAD;
     // Keep the rider near the middle of the window; shift in whole texels to stay sharp.
@@ -232,6 +251,10 @@ export class TrailMap implements TrailWindow {
     u['uBank']!.value = bank;
     u['uSluff']!.value = sluff;
     u['uDepth']!.value = depth;
+    u['uY']!.value = Number.isFinite(y) ? y + TRAIL_Y0 : 0;
+    (u['uGrad']!.value as THREE.Vector2).set(gradX, gradZ);
+    u['uDy']!.value = this.dy;
+    this.dy = 0;
     // Walls soften by about 8 cm over ten seconds, whatever the map's resolution or the frame rate.
     u['uOoze']!.value = Math.min(0.2, (0.00128 * dt) / (texel * texel));
     (u['uCrater']!.value as THREE.Vector4).copy(this.craterAt);

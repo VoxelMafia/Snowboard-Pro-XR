@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Rng } from '../core/Rng';
 import { SUN_DIR } from './Environment';
-import type { TrailMap } from './TrailMap';
+import { TRAIL_Y0, type TrailMap } from './TrailMap';
 import type { BestTrack } from './BestTrack';
 
 /** Corduroy groomer bump texture: fine ridges across the lateral axis plus micro-grain. Generated once. */
@@ -503,9 +503,16 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
         float trailShade = 0.0;
         #ifdef SNOW_TRAILS
         {
+          // Which surface carries the track: where the map knows the height of the snow it was cut in
+          // (A), only the upward-facing snow at that height (a tube's floor, or the spur's top over it,
+          // never both); else, as before, only the open snow surface.
+          float trailA = texture2D(uTrailMap, (vSnowWorld.xz - uTrailCenter) / uTrailSize + 0.5).a;
+          float snowTopT = trailA > 0.5
+            ? (1.0 - smoothstep(2.0, 3.5, abs(vSnowWorld.y + ${TRAIL_Y0}.0 - trailA))) * smoothstep(0.15, 0.45, vWorldGeoN.y)
+            : snowTop;
           // Board tracks: a trough up to ~90 cm deep in powder, a few cm on corduroy; none in rock or water, nor on walls and ceilings.
           float dry = (1.0 - rockAmt) * (1.0 - waterAmt);
-          float depthM = mix(${TRENCH_POWDER}, 0.05, vPiste) * dry * snowTop;
+          float depthM = mix(${TRENCH_POWDER}, 0.05, vPiste) * dry * snowTopT;
           float e = uTrailSize / 512.0;
           vec2 t0 = trailT(vSnowWorld.xz);
           float h0 = t0.x;
@@ -513,18 +520,18 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           float hz = trailH(vSnowWorld.xz + vec2(0.0, e));
           vec3 gw = vec3(hx - h0, 0.0, hz - h0) / e * depthM;
           normal = normalize(normal - (viewMatrix * vec4(gw, 0.0)).xyz);
-          trailCut = max(-h0, 0.0) * mix(1.0, 0.4, vPiste) * dry * snowTop;
+          trailCut = max(-h0, 0.0) * mix(1.0, 0.4, vPiste) * dry * snowTopT;
           // The low sun cannot reach the trench floor behind its sunward wall: one more read toward
           // the sun tells whether the snow there stands above the ray.
           vec2 sunXZ = uSnowSun.xz / max(length(uSnowSun.xz), 1e-3);
           float sunRise = uSnowSun.y / max(length(uSnowSun.xz), 1e-3) * 0.3;
           float hs = trailH(vSnowWorld.xz + sunXZ * 0.3);
-          trailShade = smoothstep(-0.02, 0.14, (hs - h0) * depthM - sunRise) * dry;
+          trailShade = smoothstep(-0.02, 0.14, (hs - h0) * depthM - sunRise) * dry * snowTopT;
           // Sluff lies in soft heaps; the planed floor of the track is smooth.
           float clump = snowNoise(vSnowWorld.xz * 3.5) * 0.75 + snowNoise(vSnowWorld.xz * 9.0 + 3.7) * 0.25;
           float nearT = 1.0 - smoothstep(25.0, 60.0, length(cameraPosition - vSnowWorld));
-          snowRelief = snowRelief * (1.0 - min(1.0, trailCut * 3.0)) + smoothstep(0.2, 0.8, clump) * 0.09 * t0.y * nearT * dry * (1.0 - vSmooth);
-          diffuseColor.rgb *= 1.0 - 0.10 * t0.y * (1.0 - smoothstep(0.3, 0.6, clump)) * nearT * dry;
+          snowRelief = snowRelief * (1.0 - min(1.0, trailCut * 3.0)) + smoothstep(0.2, 0.8, clump) * 0.09 * t0.y * snowTopT * nearT * dry * (1.0 - vSmooth);
+          diffuseColor.rgb *= 1.0 - 0.10 * t0.y * snowTopT * (1.0 - smoothstep(0.3, 0.6, clump)) * nearT * dry;
         }
         #endif
         #ifdef USE_BUMPMAP

@@ -16,7 +16,6 @@ import type { Snowpack } from './Snowpack';
  */
 
 export type RiskLevel = 0 | 1 | 2 | 3;
-export const RISK_NAMES: readonly string[] = ['low', 'moderate', 'considerable', 'high'];
 /** European danger-scale colours 1-4. */
 export const RISK_COLOURS: readonly number[] = [0x5fd94a, 0xffe617, 0xff8c00, 0xe8221b];
 

@@ -73,13 +73,15 @@ const SUNRISE: readonly number[] = [
 /** The day as the run goes down: where in the 24 km each look sits (0..1), morning first and last. */
 export const PHASES: readonly { at: number; name: string; look: readonly number[] }[] = [
   { at: 0.00, name: 'morning', look: GOLD },
-  { at: 0.10, name: 'late morning', look: LATE_MORNING },
-  { at: 0.24, name: 'midday', look: MIDDAY },
-  { at: 0.34, name: 'afternoon', look: LATE_MORNING },
-  { at: 0.43, name: 'golden hour', look: GOLD },
-  { at: 0.51, name: 'sunset', look: SUNSET },
-  { at: 0.57, name: 'dusk', look: DUSK },
-  { at: 0.64, name: 'night', look: NIGHT },
+  { at: 0.07, name: 'late morning', look: LATE_MORNING },
+  { at: 0.16, name: 'midday', look: MIDDAY },
+  { at: 0.24, name: 'afternoon', look: LATE_MORNING },
+  // Sundown is stretched (Darius 2026-12-21): golden hour to dusk is ~6.7 km of riding, twice the
+  // old span, while real golden hour is the short magic part of the day. Midday gives way for it.
+  { at: 0.32, name: 'golden hour', look: GOLD },
+  { at: 0.48, name: 'sunset', look: SUNSET },
+  { at: 0.60, name: 'dusk', look: DUSK },
+  { at: 0.67, name: 'night', look: NIGHT },
   { at: 0.86, name: 'late night', look: LATE_NIGHT },
   { at: 0.925, name: 'dawn', look: DAWN },
   { at: 0.965, name: 'sunrise', look: SUNRISE },

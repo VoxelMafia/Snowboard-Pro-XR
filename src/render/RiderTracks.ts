@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { BOARD_CUT_GLSL, boardCut, skidSweep, type BoardCut, type TrailWindow } from './TrailMap';
+import type { WaterWake } from './WaterWake';
+import { BOARD_CUT_GLSL, TRAIL_Y0, boardCut, skidSweep, type BoardCut, type TrailWindow } from './TrailMap';
 
 /** Stretches of track remembered (shared by all riders, oldest overwritten) and how long each is, metres. */
 const PAST = 1536, STEP = 0.4;
@@ -7,12 +8,14 @@ const PAST = 1536, STEP = 0.4;
 const HALF_LENGTH = 0.45;
 /** A rider further than this from where they were a frame ago was moved, not ridden. */
 const LEAP = 6;
+/** A track's snow height not known (a mark): cut into the open surface only (see TrailMap). */
+const NO_Y = -1e9;
 
-/** One track per instance: from, to (world XZ) | direction (its length = half the cut's length over HALF_LENGTH), half width, depth | bank, sluff, when it was cut (-1 = now). */
+/** One track per instance: from, to (world XZ) | direction (its length = half the cut's length over HALF_LENGTH), half width, depth | bank, sluff, when it was cut (-1 = now), world height of the snow it lies on (NO_Y: not known). */
 function strokes(count: number, material: THREE.Material, order: number): THREE.Mesh<THREE.InstancedBufferGeometry> {
   const g = new THREE.InstancedBufferGeometry(), quad = new THREE.PlaneGeometry(2, 2);
   g.setAttribute('position', quad.getAttribute('position')).setIndex(quad.index);
-  for (const [name, size] of [['aSeg', 4], ['aCut', 4], ['aMore', 3]] as const) {
+  for (const [name, size] of [['aSeg', 4], ['aCut', 4], ['aMore', 4]] as const) {
     g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(count * size), size).setUsage(THREE.DynamicDrawUsage));
   }
   g.instanceCount = 0;
@@ -33,6 +36,8 @@ function strokes(count: number, material: THREE.Material, order: number): THREE.
  */
 export class RiderTracks {
   readonly group = new THREE.Group();
+  /** Ripples on open water: everyone riding here also feeds it (in slot k + 1; slot 0 is you). */
+  wake: WaterWake | null = null;
   private readonly now: THREE.Mesh<THREE.InstancedBufferGeometry>;
   private readonly past: THREE.Mesh<THREE.InstancedBufferGeometry>;
   private readonly uniforms = {
@@ -40,6 +45,7 @@ export class RiderTracks {
     uShift: { value: new THREE.Vector2() },
     uSize: { value: 64 },
     uTime: { value: 0 },
+    uOriginY: { value: 0 },
   };
   /** Next stretch to write, and how many there are. */
   private head = 0;
@@ -51,6 +57,8 @@ export class RiderTracks {
   /** Whose each remembered stretch is (255 = a mark, nobody's). */
   private readonly owner = new Uint8Array(PAST).fill(255);
   private readonly moved: Uint8Array;
+  /** Per rider: world height of the snow under their board (NO_Y: not known). */
+  private readonly ys: Float64Array;
   /** Per rider: start of the open stretch (x, z), where they are (x, z), direction (x, z), time at its start. */
   private readonly at: Float64Array;
   private readonly cuts: BoardCut[];
@@ -60,9 +68,10 @@ export class RiderTracks {
    * `looseAt` = how deep and loose the snow is at world (x, z), 0..1; `origin` = the floating origin
    * (read every frame); `riders` = how many slots there are for `ride`.
    */
-  constructor(private readonly looseAt: (x: number, z: number) => number, private readonly origin: { readonly x: number; readonly z: number }, private readonly riders: number) {
+  constructor(private readonly looseAt: (x: number, z: number) => number, private readonly origin: { readonly x: number; readonly y?: number; readonly z: number }, private readonly riders: number) {
     this.on = new Uint8Array(riders);
     this.moved = new Uint8Array(riders);
+    this.ys = new Float64Array(riders).fill(NO_Y);
     this.at = new Float64Array(riders * 7);
     this.cuts = Array.from({ length: riders }, () => ({ depth: 0, halfWidth: 0.18, bank: 0, sluff: 0 }));
     const material = new THREE.ShaderMaterial({
@@ -72,13 +81,15 @@ export class RiderTracks {
       uniforms: this.uniforms,
       vertexShader: /* glsl */ `
         attribute vec4 aSeg, aCut;
-        attribute vec3 aMore;
+        attribute vec4 aMore;
         uniform vec2 uCenter, uShift;
         uniform float uSize, uTime;
         varying vec2 vP, vA, vB, vDir;
         varying vec4 vCut;
-        varying float vPast, vHalf;
+        varying float vPast, vHalf, vY;
+        uniform float uOriginY;
         void main() {
+          vY = aMore.w < -1e8 ? 0.0 : aMore.w - uOriginY + ${TRAIL_Y0}.0;
           vA = aSeg.xy - uCenter;
           vB = aSeg.zw - uCenter;
           float stretch = max(length(aCut.xy), 1e-4);
@@ -99,11 +110,13 @@ export class RiderTracks {
         uniform float uSize;
         varying vec2 vP, vA, vB, vDir;
         varying vec4 vCut;
-        varying float vPast, vHalf;
+        varying float vPast, vHalf, vY;
         ${BOARD_CUT_GLSL}
         void main() {
           if (vPast > 0.5 && all(lessThan(abs(vP / uSize + uShift), vec2(0.5)))) discard;
-          gl_FragColor = vec4(boardCut(vP, vA, vB, vDir, vCut.x, vHalf, vCut.y, vCut.z, vCut.w), 1.0);
+          // A: the height of the snow under the track (TrailMap), 0 where not known: the max blend then keeps the map's own.
+          vec3 c = boardCut(vP, vA, vB, vDir, vCut.x, vHalf, vCut.y, vCut.z, vCut.w);
+          gl_FragColor = vec4(c, max(max(c.x, c.y), c.z) > 0.002 ? vY : 0.0);
         }`,
     });
     this.now = strokes(riders, material, 1);
@@ -112,7 +125,9 @@ export class RiderTracks {
   }
 
   /** Rider k's board lies on the snow at world (x, z), nose toward (fwdX, fwdZ), on `edge` (radians, as physics has it). */
-  ride(k: number, x: number, z: number, fwdX: number, fwdZ: number, edge: number): void {
+  ride(k: number, x: number, z: number, fwdX: number, fwdZ: number, edge: number, y = NO_Y): void {
+    this.ys[k] = Number.isFinite(y) ? y : NO_Y;
+    this.wake?.feed(k + 1, x, z, fwdX, fwdZ);
     const { at } = this, o = k * 7, cut = this.cuts[k]!, l = Math.hypot(fwdX, fwdZ) || 1;
     if (this.on[k] && Math.hypot(x - at[o + 2]!, z - at[o + 3]!) > LEAP) this.lift(k);
     if (!this.on[k]) {
@@ -161,7 +176,7 @@ export class RiderTracks {
     const g = this.past.geometry, i = this.head, f = half / HALF_LENGTH / (Math.hypot(x1 - x0, z1 - z0) || 1);
     g.getAttribute('aSeg').setXYZW(i, x0, z0, x1, z1);
     g.getAttribute('aCut').setXYZW(i, (x1 - x0) * f, (z1 - z0) * f, halfWidth, depth);
-    g.getAttribute('aMore').setXYZ(i, 0, 0, this.time);
+    g.getAttribute('aMore').setXYZW(i, 0, 0, this.time, NO_Y);
     this.owner[i] = 255;
     this.marked = true;
     this.head = (i + 1) % PAST;
@@ -177,6 +192,7 @@ export class RiderTracks {
 
   /** Rider k's board left the snow, or they are gone. */
   lift(k: number): void {
+    this.wake?.lift(k + 1);
     this.on[k] = 0;
   }
 
@@ -190,6 +206,7 @@ export class RiderTracks {
     // New marks: all of the map's ground counts as new once, so they are cut wherever they lie.
     if (this.marked) u.uShift.value.set(9, 9);
     u.uCenter.value.set(map.center.x + this.origin.x, map.center.y + this.origin.z);
+    u.uOriginY.value = this.origin.y ?? 0;
     let any = false;
     for (let k = 0; k < this.riders; k++) {
       const m = this.moved[k]!;
@@ -211,7 +228,7 @@ export class RiderTracks {
     const { at } = this, o = k * 7, c = this.cuts[k]!;
     g.getAttribute('aSeg').setXYZW(i, at[o]!, at[o + 1]!, at[o + 2]!, at[o + 3]!);
     g.getAttribute('aCut').setXYZW(i, at[o + 4]!, at[o + 5]!, c.halfWidth, c.depth);
-    g.getAttribute('aMore').setXYZ(i, c.bank, c.sluff, born);
+    g.getAttribute('aMore').setXYZW(i, c.bank, c.sluff, born, this.ys[k]!);
   }
 }
 

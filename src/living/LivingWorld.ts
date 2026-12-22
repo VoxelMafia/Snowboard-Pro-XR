@@ -30,6 +30,8 @@ export interface LivingRider {
   s: number; l: number;
   /** Board on the snow and riding (not holding at the start, not fallen). */
   riding: boolean;
+  /** In a tunnel or cave: the line there is not laid on the open snow over it later (TrackMemory). */
+  under?: boolean;
   /** In the air, on the way down a run. */
   flying: boolean;
   /** 0..1 how hard the board is turning or skidding in loose snow. */
@@ -89,7 +91,7 @@ export class LivingWorld {
     }
     if (this.reactions && (r.riding || r.flying)) this.reactions.pass(r.s, r.l, speed);
     if (this.memory) {
-      if (recording) this.memory.record(r.s, r.l, r.riding);
+      if (recording) this.memory.record(r.s, r.l, r.riding && !r.under);
       this.memory.feed(r.s, this.toWorldXZ, this.mark);
     }
     this.puffs.update(dt);

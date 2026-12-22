@@ -135,10 +135,10 @@ describe('falls and stops', () => {
 
 describe('a changed mountain', () => {
   it('keeps the runs of the last mountain for export, drops older ones, and touches nothing else', () => {
-    const m = new Map([['sbx.best.v1.1337.212.-200', 'old'], ['sbx.best.v2.1337.212.-200', 'last'], ['sbx.best.v3.a', 'new'], ['sbx.tracks.v1.a', 'old'], ['sbx.tracks.v2.a', 'last'], ['sbx.progress.v1', 'keep']]);
+    const m = new Map([['sbx.best.v1.1337.212.-200', 'old'], ['sbx.best.v2.1337.212.-200', 'last'], ['sbx.best.v3.a', 'new'], ['sbx.tracks.v2.a', 'old'], ['sbx.tracks.v3.a', 'last'], ['sbx.progress.v1', 'keep']]);
     const storage = { get length() { return m.size; }, key: (i: number) => [...m.keys()][i] ?? null, removeItem: (k: string) => { m.delete(k); } };
     expect(forgetOldRuns(storage) + forgetOldTracks(storage)).toBe(2);
-    expect([...m.keys()]).toEqual(['sbx.best.v2.1337.212.-200', 'sbx.best.v3.a', 'sbx.tracks.v2.a', 'sbx.progress.v1']);
+    expect([...m.keys()]).toEqual(['sbx.best.v2.1337.212.-200', 'sbx.best.v3.a', 'sbx.tracks.v3.a', 'sbx.progress.v1']);
     const r = new BestRun({ get: (k) => m.get(k) ?? null, set: (k, v) => { m.set(k, v); } });
     r.begin('x'); ride(r, 0, 100); r.keep(5);
     expect(m.has('sbx.best.v3.x')).toBe(true); // new runs go under the new version

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { lineAt, type RunLine } from '../progress/BestRun';
+import { STEP as LINE_STEP, lineAt, type RunLine } from '../progress/BestRun';
 
 const N = 2048;
 const STEP = 0.5;
@@ -18,6 +18,11 @@ export class BestTrack {
   /** Shared with every snow material. uBestWin: fall-line position of the first texel, texels per metre, texel count (0 = no track). */
   readonly uniforms = { uBestLine: { value: this.tex as THREE.Texture }, uBestWin: { value: new THREE.Vector3(0, 1 / STEP, 0) } };
   private line: RunLine | null = null;
+  /**
+   * Whether the line at (s, l), ridden `y` m over the fall line's profile, ran under the snow (a
+   * tunnel or cave): there the track lies on the tube's floor, not on the open surface this draws on.
+   */
+  under: ((s: number, l: number, y: number) => boolean) | null = null;
   private count = 0;
 
   show(line: RunLine | null): void {
@@ -34,7 +39,15 @@ export class BestTrack {
       return;
     }
     const s0 = Math.floor(riderS) - BEHIND;
-    for (let i = 0; i < N; i++) lineAt(this.line, s0 + i * STEP, this.data, i * 2);
+    const line = this.line, ys = line.y;
+    for (let i = 0; i < N; i++) {
+      const s = s0 + i * STEP;
+      lineAt(line, s, this.data, i * 2);
+      if (this.under && this.data[i * 2 + 1]! > 0) {
+        const j = Math.round((s - line.s0) / LINE_STEP);
+        if (j >= 0 && j < line.n && this.under(s, this.data[i * 2]!, ys[j]!)) this.data[i * 2 + 1] = 0;
+      }
+    }
     this.tex.needsUpdate = true;
     w.x = s0;
     this.count = N;

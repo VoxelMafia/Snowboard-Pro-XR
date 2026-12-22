@@ -47,8 +47,22 @@ const OCCLUSION_SAMPLES = 6;
 /** Points tested for tree crowns between the rider's chest and the camera. */
 const TREE_SAMPLES = 6;
 const UP = new THREE.Vector3(0, 1, 0);
+/** Trees: how far ahead in time the camera looks for a crown in its own way, s. */
+const TREE_LEAD = 0.35;
+/** A crown crossing the sight line for less than this is left alone; longer than the second, the camera cuts to a clear spot. */
+const HIDDEN_BRIEF = 0.1, HIDDEN_LONG = 1.2;
+/** Sliding along branches may carry the camera this far from the rider, m; pushed further, it cuts to a clear spot. */
+const SLIDE_REACH = 14;
+/** Ways out of a crown, tried nearest first: up, in, to the sides, and between (x = across, y = up, z = toward the rider). */
+const ESCAPES: readonly (readonly [number, number, number])[] = [
+  [0, 1, 0], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 0.7, 0.7], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0.7, 0, 0.7], [-0.7, 0, 0.7], [0, 0.7, -0.7],
+];
+/** The view never turns faster than this, rad/s (a hard carve needs about a third of it). */
+const MAX_TURN = (300 * Math.PI) / 180;
 /** Hard limit of the framing: the board stays above, the head below, this fraction of the half frame. */
 const FRAME_EDGE = 0.8;
+/** Steepest look down, rad: past straight down the view would flip round. */
+const MAX_DOWN = (80 * Math.PI) / 180;
 
 /**
  * Third-person chase camera. Follows the horizontal direction of travel (velocity), never the board
@@ -79,6 +93,9 @@ export class ChaseCamera {
   private airBlend = 0;
   private speedS = 0;
   private primed = false;
+  /** The view as last shown; unset after a snap. */
+  private readonly view = new THREE.Quaternion();
+  private viewSet = false;
   /** Signed turn rate of the line of travel, rad/s (+ = turning right), and the smoothed lean it gives, -1..1. */
   private readonly lastTravel = new THREE.Vector3();
   private turnS = 0;
@@ -96,11 +113,14 @@ export class ChaseCamera {
   /** Swing the camera round the rider by this much, rad (the dream line's side and quarter shots). */
   orbitBias = 0;
   /**
-   * Inside a tree's crown? (render space) The camera comes in along the sight line to stay in front
-   * of the first crown between it and the rider, instead of flying through the branches.
+   * Inside a tree's crown? (render space) The camera glides round crowns in its way: see roundTrees.
    */
   crowns: BlockedFn | null = null;
+  /** Where the camera is, off its free spot, to keep clear of trees, and where that is easing to. */
   private readonly dodge = new THREE.Vector3();
+  private readonly goal = new THREE.Vector3();
+  private readonly lead = new THREE.Vector3();
+  private hidden = 0;
   private readonly chest = new THREE.Vector3();
   private readonly probe = new THREE.Vector3();
   private readonly lensOut = new THREE.Vector3();
@@ -179,8 +199,63 @@ export class ChaseCamera {
     return false;
   }
 
+  /**
+   * Trees: the lens is never inside a crown, and the rider is not hidden behind one for long. It
+   * used to jump at once to the first clear spot, and between spots from frame to frame: cuts of up
+   * to 47 degrees, a dozen in a minute among trees. Now it looks ahead for a crown in its way and
+   * eases to a clear spot in time, keeps that spot while it stays clear, lets a crown that only
+   * flicks across the sight line pass, and slides along the branches where they still reach it.
+   */
+  private roundTrees(dt: number, lead: THREE.Vector3): void {
+    const at = this.tmp, d = this.dodge, g = this.goal;
+    const free = this.clear(at.copy(this.pos));
+    // The same question a moment ahead, at the free spot and at the one the camera is easing to.
+    this.pos.add(lead); this.chest.add(lead);
+    const freeSoon = !this.inCrown(at.copy(this.pos));
+    const goalSoon = !this.inCrown(at.copy(this.pos).add(g));
+    this.pos.sub(lead); this.chest.sub(lead);
+    this.hidden = this.clear(at.copy(this.pos).add(d)) ? 0 : this.hidden + dt;
+    if (free && freeSoon) g.set(0, 0, 0);
+    else if (!goalSoon || (this.hidden > HIDDEN_BRIEF && !this.clear(at.copy(this.pos).add(g)))) {
+      if (!freeSoon) { this.pos.add(lead); this.chest.add(lead); }
+      g.copy(this.pick()).sub(this.pos);
+      if (!freeSoon) { this.pos.sub(lead); this.chest.sub(lead); }
+    }
+    if (this.hidden > HIDDEN_LONG) { g.copy(this.pick()).sub(this.pos); d.copy(g); this.hidden = 0; }
+    else d.lerp(g, 1 - Math.exp(-(g.lengthSq() > 0 ? 5 : 1.8) * dt));
+    this.pos.add(d);
+    this.keepOut();
+  }
+
+  /** Slide the lens out of the branches if it is in them. */
+  private keepOut(): void {
+    if (!this.inCrown(this.pos)) return;
+    const from = this.tmp.copy(this.pos).sub(this.dodge);
+    const slid = this.escape(this.pos);
+    if (!slid) { this.pos.copy(from); this.pos.copy(this.pick()); }
+    this.dodge.copy(this.pos).sub(from);
+    // (after a cut, stay there: easing on toward the old goal went back into the branches and cut again)
+    if (!slid) { this.goal.copy(this.dodge); this.hidden = 0; }
+  }
+
+  private inCrown(p: THREE.Vector3): boolean { return this.crowns!(p.x, this.liftedY(p), p.z); }
+
+  /** Move p to the nearest spot out of the branches, neither into the rider nor far from them. False if there is none. */
+  private escape(p: THREE.Vector3): boolean {
+    const q = this.probe, c = this.chest, x0 = p.x, y0 = this.liftedY(p), z0 = p.z;
+    let ix = c.x - x0, iz = c.z - z0;
+    const l = Math.hypot(ix, iz) || 1;
+    ix /= l; iz /= l;
+    for (let r = 0.15; r < 12; r += r < 1.5 ? 0.15 : 0.5) for (const [a, u, i] of ESCAPES) {
+      q.set(x0 + (ix * i - iz * a) * r, y0 + u * r, z0 + (iz * i + ix * a) * r);
+      const away = q.distanceTo(c);
+      if (away >= 1.6 && away <= SLIDE_REACH && !this.inCrown(q)) { p.copy(q); p.y = this.liftedY(q); return true; }
+    }
+    return false;
+  }
+
   /** Snap on next update (run start, teleport, view switch). */
-  reset(): void { this.primed = false; }
+  reset(): void { this.primed = this.viewSet = false; this.dodge.set(0, 0, 0); this.goal.set(0, 0, 0); this.hidden = 0; }
 
   /** Shift the smoothed state with the floating origin. */
   shift(dx: number, dy: number, dz: number): void {
@@ -321,23 +396,10 @@ export class ChaseCamera {
     }
     this.pos.addVectors(this.anchor, this.rel);
     this.look.addVectors(this.anchor, this.lookRel);
-    // Trees: the camera must never be inside a tree, nor look at the rider through one. It tries,
-    // in order, where it is, closer in along the sight line, and higher up looking down over the
-    // crowns, and takes the first spot that is clear. It jumps there at once (branches in the lens
-    // are never right) and eases back once the trees are passed.
     if (this.crowns) {
       this.snow = ground;
-      const cy = rider.y + 1.1;
-      this.chest.set(rider.x, cy, rider.z);
-      if (!this.clear(this.tmp.copy(this.pos).add(this.dodge))) {
-        this.dodge.copy(this.pick()).sub(this.pos);
-      } else {
-        this.want.copy(this.pick()).sub(this.pos);
-        this.dodge.lerp(this.want, ease(1.2));
-        // (easing back must not walk into a tree on the way)
-        if (!this.clear(this.tmp.copy(this.pos).add(this.dodge))) this.dodge.copy(this.want);
-      }
-      this.pos.add(this.dodge);
+      this.chest.set(rider.x, rider.y + 1.1, rider.z);
+      this.roundTrees(dt, this.lead.copy(travel).multiplyScalar(speed * TREE_LEAD));
     } else this.dodge.set(0, 0, 0);
     // Hard floor, from where the camera really is after easing (on a steep face a swing across
     // the slope carries it into the wall uphill): clear of the snow under and around the lens, and
@@ -353,6 +415,7 @@ export class ChaseCamera {
     const under = Math.max(0, floor - this.pos.y);
     this.floorLift += (under - this.floorLift) * ease(under > this.floorLift ? 20 : 2);
     this.pos.y += Math.max(under, this.floorLift);
+    if (this.crowns) this.keepOut(); // (raised by the snow, it may have come up into a tree)
 
     // A wider lens while standing: on a steep summit the camera sits well above the rider, and
     // board, rider and skyline only fit together at a wide angle.
@@ -379,6 +442,9 @@ export class ChaseCamera {
     } else {
       camera.lookAt(this.look);
     }
+    // Whatever moved the camera, the view swings there instead of jumping.
+    if (this.viewSet) camera.quaternion.copy(this.view.rotateTowards(camera.quaternion, MAX_TURN * dt));
+    else { this.view.copy(camera.quaternion); this.viewSet = true; }
 
     if (camera instanceof THREE.PerspectiveCamera && Math.abs(camera.fov - this.fov) > 0.05) {
       camera.fov = this.fov;
@@ -405,12 +471,13 @@ export class ChaseCamera {
     const lim = Math.atan(FRAME_EDGE * Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2));
     // Angles of the board and the head above the line of sight (negative = below).
     let vx = rider.x - this.pos.x, vy = rider.y - this.pos.y, vz = rider.z - this.pos.z;
+    // A tree pushed the camera round in front of the rider: look back at them.
+    if (vx * f.x + vz * f.z < 0) { this.look.set(rider.x, rider.y + 1, rider.z); return; }
+    // (also past a right angle, the rider straight below the lens: giving up there swung the view 45 degrees in a frame)
     let z = vx * f.x + vy * f.y + vz * f.z;
-    if (z <= 0.1) return;
     const feet = Math.atan2(vx * up.x + vy * up.y + vz * up.z, z);
     vy += 1.8;
     z = vx * f.x + vy * f.y + vz * f.z;
-    if (z <= 0.1) return;
     const head = Math.atan2(vx * up.x + vy * up.y + vz * up.z, z);
     let turn = 0;
     if (feet < -lim) turn = feet + lim;
@@ -418,6 +485,8 @@ export class ChaseCamera {
     else return;
     // (too close to fit both: the rider in the middle)
     if (head - turn > lim || feet - turn < -lim) turn = (feet + head) * 0.5;
+    // (the rider straight below the lens: stop short of looking straight down, they still fit the frame)
+    if (turn < 0) turn = Math.min(0, Math.max(turn, -MAX_DOWN - Math.asin(Math.max(-1, Math.min(1, f.y)))));
     const cs = Math.cos(turn), sn = Math.sin(turn);
     this.look.set(
       this.pos.x + (f.x * cs + up.x * sn) * len,
