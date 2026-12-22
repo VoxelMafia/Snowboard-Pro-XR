@@ -14,7 +14,7 @@ This file is the working method. It has no last step: every round ends by pickin
 
 ## One round
 
-1. **Look.** `node tools/loop/look.mjs <out> <old build> <new build>` rides to the same twelve places in both builds, with the same clock and the same dice, and lays the pictures side by side; `node tools/loop/turn.mjs <out> <old build> <new build>` rides one turn with the same keys at the same frames and looks at it from behind, beside, in front and above; `node tools/loop/load.mjs <build>` opens the page as a first-time visitor and lists every freeze. Ride it by hand too: at least the first kilometre.
+1. **Look.** `node tools/loop/look.mjs <out> <old build> <new build>` rides to the same twelve places in both builds, with the same clock and the same dice, and lays the pictures side by side (`--giant=1`: the giant mountain, each face in its own light and from the air); `node tools/loop/turn.mjs <out> <old build> <new build>` rides one turn with the same keys at the same frames and looks at it from behind, beside, in front and above; `node tools/loop/load.mjs <build>` opens the page as a first-time visitor and lists every freeze. Ride it by hand too: at least the first kilometre.
 2. **Rank.** Write down everything that breaks the illusion or the fun. Take the *worst* one: what a new player would notice first, weighed by how long it is on screen. Not the most interesting one.
 3. **Learn.** Look up how the best do it (real footage, papers, other games). Save what was learnt in project memory.
 4. **Fix the cause.** Smallest change that removes it. Desktop and headset get the same picture where the budget allows.
@@ -44,6 +44,8 @@ Graphics
 - [ ] First person: arms and legs are flat facets and sausage shapes, and hide the board. Elbow bent, glove beside the front knee, nose and front binding in view. On every frame of a new player's first ride.
 - [ ] Bare ground near the rider: faint old tracks and ripples down the fall line give most of the feeling of speed.
 - [ ] Snow gathers on the board's top sheet and on the trousers.
+- [ ] The giant mountain from the air: a smooth pyramid. Side ridges that split, rock on ribs and steep steps, snow in the gullies (its shape belongs to the mountain's own thread).
+- [ ] The chase camera ends up inside a tree's boughs (`look.mjs --giant=1 --only=face-3`).
 - [ ] Trees read as stacked umbrellas. Snow-loaded boughs, and trunks.
 - [ ] No contact shadow where board, rider, trees and rocks meet the snow.
 - [ ] Ice slabs that show as flat blue plates from afar.
