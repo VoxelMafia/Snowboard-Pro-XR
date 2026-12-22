@@ -10,7 +10,7 @@ import { HighView, type Tiles } from './HighView';
 import { RotorSound } from './RotorSound';
 
 /**
- * The flight as the game shows it: your helicopter with you standing on its left skid, board
+ * The flight as the game shows it: your helicopter with you standing on its right skid, board
  * strapped on, friends' helicopters with them on theirs, the machine that flies on once its rider
  * has jumped, the snow its rotor blows up, its sound, and the camera behind it.
  *
@@ -31,18 +31,22 @@ export interface HeliHost {
   spot(slot: number): number;
   /** The fine snow near the rider, to be drawn lighter from the air where the budget is small. */
   tiles: Tiles;
+  /** The helicopter to fly, where the menu has one (else it is built here), and that it is free again. */
+  lend?(): HeliModel;
+  giveBack?(): void;
   /** Where sound goes, or null before the page may play any. */
   audio(): { ctx: AudioContext; node: AudioNode } | null;
 }
 
-/** Friends who fly along: the other places on the skids (the helicopter's own frame). */
-const PLACES: readonly THREE.Vector3[] = [new THREE.Vector3(-SKID.x, SKID.y, 1.25), new THREE.Vector3(SKID.x, SKID.y, 1.32)];
+/** Whoever flies it stands on the right skid by the open door (the boards' basket is on the left). The helicopter's own frame. */
+const PILOT = new THREE.Vector3(-SKID.x, SKID.y, SKID.z);
+/** Friends who fly along: the other places on the skids, clear of the basket and of the pilot. */
+const PLACES: readonly THREE.Vector3[] = [new THREE.Vector3(SKID.x, SKID.y, 1.32), new THREE.Vector3(-SKID.x, SKID.y, 1.32)];
 const UP = new THREE.Vector3(0, 1, 0), LEFT = new THREE.Vector3(1, 0, 0), AHEAD = new THREE.Vector3(0, 0, 1);
 /** Friends' helicopters drawn at once: the headset has less to spare. */
 const FRIENDS = { desktop: 7, light: 2 } as const;
 
 class Machine {
-  readonly model: HeliModel;
   /** Where the ground between its skids is, world space, how it stands and moves. */
   readonly at = new THREE.Vector3();
   readonly q = new THREE.Quaternion();
@@ -53,11 +57,7 @@ class Machine {
   readonly pilot = new FlightModel();
   away = false;
   awayFor = 0;
-  constructor(desktop: boolean, scene: THREE.Scene) {
-    this.model = new HeliModel(desktop);
-    this.model.root.visible = false;
-    scene.add(this.model.root);
-  }
+  constructor(readonly model: HeliModel) {}
 }
 
 export class HeliRide {
@@ -70,8 +70,8 @@ export class HeliRide {
   readonly up = new THREE.Vector3(0, 1, 0);
   /** For the headset's panel: what to say now, or null. */
   note: { title: string; body: string } | null = null;
-  /** The place you stand on: the left skid, or as a guest one of the others. */
-  private place: THREE.Vector3 = SKID;
+  /** The place you stand on: the pilot's, or as a guest one of the others. */
+  private place: THREE.Vector3 = PILOT;
   private mine: Machine | null = null;
   /** By slot, made when first needed. */
   private readonly theirs: (Machine | null)[] = [];
@@ -120,13 +120,29 @@ export class HeliRide {
 
   /** Build your helicopter ahead of time (it takes a moment); returns it for its shaders to be made ready. */
   prepare(): THREE.Object3D { return this.machine().model.root; }
-  private machine(): Machine { return (this.mine ??= new Machine(this.o.desktop, this.o.scene)); }
+  private machine(): Machine { return (this.mine ??= new Machine(this.o.lend?.() ?? this.build(this.o.desktop))); }
+  private build(fine: boolean): HeliModel {
+    const m = new HeliModel(fine);
+    m.root.visible = false;
+    this.o.scene.add(m.root);
+    return m;
+  }
+  /** Nobody needs yours any more: it goes back to whom it belongs. */
+  giveBack(): void {
+    const h = this.mine;
+    if (!h || (this.active && this.host < 0)) return;
+    h.away = h.model.root.visible = false;
+    if (!this.o.giveBack) return;
+    this.mine = null;
+    this.o.giveBack();
+  }
 
   /** Aboard your own, standing on the snow at world (x, y, z). `power`: how fast its rotor turns already. */
   board(x: number, y: number, z: number, yaw: number, power = 0, target: Target | null = null): void {
     this.host = -1;
-    this.place = SKID;
+    this.place = PILOT;
     this.flight.board(x, y, z, yaw, power, target);
+    this.machine().away = false;
     this.begin();
   }
 
@@ -165,7 +181,7 @@ export class HeliRide {
       const spot = f.grab >> 1, place = PLACES[f.grab & 1]!;
       if (this.active && this.host < 0 && this.o.spot(-1) === spot) {
         this.pose(this.flight.model, this.seatQ);
-        this.tv.copy(place).sub(SKID).applyQuaternion(this.seatQ).add(board).add(origin);
+        this.tv.copy(place).sub(PILOT).applyQuaternion(this.seatQ).add(board).add(origin);
       } else {
         let h = -1;
         for (let i = 0; i < them.length; i++) if (i !== k && this.o.here(i) && them[i]!.doing === Doing.Flying && this.o.spot(i) === spot) h = i;
@@ -186,7 +202,6 @@ export class HeliRide {
     this.camYaw = NaN;
     this.camBlend = 0;
     this.flownFor = 0;
-    this.machine().away = false;
   }
 
   /** Off without a jump (a new run was asked for). */
@@ -236,7 +251,8 @@ export class HeliRide {
     const their = this.theirs[this.host];
     if (their) their.away = their.flown = false;
     this.host = -1;
-    this.place = SKID;
+    this.place = PILOT;
+    this.machine().away = false;
     this.flight.takeOver(this.guestAt.x, this.guestAt.y, this.guestAt.z, Math.atan2(-this.nose.x, -this.nose.z), this.guestV.x, this.guestV.z);
     this.input.reset();
     return false;
@@ -251,7 +267,7 @@ export class HeliRide {
   private machineOf(f: Motion, at: THREE.Vector3, q: THREE.Quaternion): void {
     // (their board's nose is -z, the helicopter's +z)
     q.set(f.qx, f.qy, f.qz, f.qw).multiply(this.tq.set(0, 1, 0, 0));
-    at.copy(SKID).applyQuaternion(q).negate();
+    at.copy(PILOT).applyQuaternion(q).negate();
     at.x += f.x; at.y += f.y; at.z += f.z;
   }
 
@@ -307,7 +323,8 @@ export class HeliRide {
         this.hang(me, board);
         me.at.copy(me.model.root.position).add(origin);
         me.model.power = this.flight.power;
-        me.model.door = 1;
+        me.model.doorRight = 1;
+        me.model.door = Math.max(0, me.model.door - dt * 0.7);
         this.draw(me, dt, night, eye);
         if (this.blind) me.model.root.visible = false;
       } else this.home(me, dt, night, origin, eye);
@@ -316,14 +333,14 @@ export class HeliRide {
     for (let k = 0; k < this.o.friends.length; k++) {
       const f = this.o.friends[k]!, here = this.o.here(k), on = here && f.doing === Doing.Flying;
       let h = this.theirs[k] ?? null;
-      if (on && !h && drawn < (this.o.desktop ? FRIENDS.desktop : FRIENDS.light)) h = this.theirs[k] = new Machine(false, this.o.scene);
+      if (on && !h && drawn < (this.o.desktop ? FRIENDS.desktop : FRIENDS.light)) h = this.theirs[k] = new Machine(this.build(false));
       if (!h) continue;
       if (on) {
         drawn++;
         this.machineOf(f, h.at, h.q);
         h.v.set(f.vx, f.vy, f.vz);
         h.away = false;
-        h.model.power = h.model.door = 1;
+        h.model.power = h.model.doorRight = 1;
         // Aboard it: hung on your own board, so it does not tremble under you.
         if (this.guest && k === this.host) this.hang(h, board);
         else { h.model.root.position.copy(h.at).sub(origin); h.model.root.quaternion.copy(h.q); }
@@ -357,8 +374,9 @@ export class HeliRide {
     h.model.root.quaternion.copy(h.q);
     h.model.power = 1;
     h.model.door = Math.max(0, h.model.door - dt * 0.7);
+    h.model.doorRight = Math.max(0, h.model.doorRight - dt * 0.7);
     this.draw(h, dt, night, eye);
-    if (h.model.root.position.distanceTo(eye) > CRUISE * 34) h.away = false;
+    if (h.model.root.position.distanceTo(eye) > CRUISE * 34) { if (h === this.mine) this.giveBack(); else h.away = false; }
   }
 
   private draw(h: Machine, dt: number, night: number, eye: THREE.Vector3): void {
@@ -427,7 +445,7 @@ export class HeliRide {
   /** At the start: that there is a helicopter to take. */
   offer(on: boolean): void { if (!this.active) this.hints.show(on ? `${this.hints.keys(this.input.device).heli}   take the helicopter` : ''); }
 
-  /** Screen: the camera behind the machine, a little to the left so that you see yourself on the skid. */
+  /** Screen: the camera behind the machine, a little to the right so that you see yourself on the skid. */
   follow(camera: THREE.PerspectiveCamera, dt: number, origin: THREE.Vector3, groundAt: (x: number, z: number) => number): void {
     const h = this.guest ? this.theirs[this.host] : this.mine;
     if (!h) return;
@@ -435,7 +453,7 @@ export class HeliRide {
     const g = groundAt(p.x, p.z), high = Math.min(1, Math.max(0, ((g === g ? p.y - g : 40) - 4) / 26));
     const fresh = Number.isNaN(this.camYaw);
     this.camYaw = fresh ? yaw : wrapAngle(this.camYaw + wrapAngle(yaw - this.camYaw) * Math.min(1, dt * 2.6));
-    const a = this.camYaw - (0.42 - 0.24 * high), back = 9.5 + 5 * high, up = 3 + 2.6 * high;
+    const a = this.camYaw + (0.42 - 0.24 * high), back = 9.5 + 5 * high, up = 3 + 2.6 * high;
     this.want.set(p.x + Math.sin(a) * back, p.y + up, p.z + Math.cos(a) * back);
     const floor = groundAt(this.want.x, this.want.z), mid = groundAt((this.want.x + p.x) / 2, (this.want.z + p.z) / 2);
     if (floor === floor) this.want.y = Math.max(this.want.y, floor + 1.6);
