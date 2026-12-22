@@ -66,7 +66,12 @@ for (const [width, height] of SIZES) {
   const line = [];
   for (const [what, set] of [
     ['ride', () => { window.__lobby(false); window.__game.menu.show('ride', false); }], ['paused', () => window.__game.menu.show('ride', true)],
-    ['vr', () => { document.querySelector('.vr-enter').hidden = false; window.__game.menu.show('ride', false); }],
+    ['vr', () => {
+      const vr = document.querySelector('.vr-enter'); vr.hidden = false;
+      // (the switch for the kind of VR ride, where the build has none yet)
+      if (!vr.querySelector('.vr-ride')) vr.insertAdjacentHTML('afterbegin', '<button type="button" class="vr-ride"><strong>VR ride: calm</strong><span>From behind the rider, slower, sitting down. Your first ride lasts one minute. Press for the full ride.</span></button>');
+      window.__game.menu.show('ride', false);
+    }],
     ['tracks', () => { document.querySelector('.vr-enter').hidden = true; window.__game.menu.show('tracks', false); }],
     ['friends', () => window.__game.menu.show('friends')], ['lobby', () => window.__lobby(true)], ['scores', () => window.__game.menu.show('scores')],
     ['top', () => document.querySelector('.menu section:not([hidden]) .choice')?.click()],
