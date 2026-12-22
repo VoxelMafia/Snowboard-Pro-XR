@@ -166,6 +166,15 @@ export class GameMenu {
     // Keys in here are for the menu, not for the rider behind it.
     this.root.addEventListener('keydown', (ev) => { this.key(ev); ev.stopPropagation(); });
     this.root.addEventListener('keyup', (ev) => ev.stopPropagation());
+    // The focus got lost (a click on the picture, the film): the next key finds the menu again and counts.
+    document.addEventListener('keydown', (ev) => {
+      if (!this.open || this.root.contains(ev.target as Node)) return;
+      ev.stopPropagation();
+      this.focusPage();
+      if (ev.key !== 'Enter' && ev.key !== ' ') { this.key(ev); return; }
+      ev.preventDefault();
+      if (!ev.repeat) (document.activeElement as HTMLElement | null)?.click();
+    }, true);
     this.root.addEventListener('pointerdown', (ev) => this.use(ev.pointerType === 'touch' ? 'touch' : 'mouse'));
     this.root.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && (ev.movementX !== 0 || ev.movementY !== 0)) this.use('mouse'); });
     // A click beside the buttons keeps the keyboard in the menu.
