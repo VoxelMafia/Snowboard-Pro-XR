@@ -1,4 +1,23 @@
-import type { TrackDef } from '../TrackBuilder';
+import type { TrackBuilder, TrackDef } from '../TrackBuilder';
+
+/** Metres down the mountain of the lip laid last (the builder keeps its flights to itself). */
+const lip = (t: TrackBuilder): number => t['hits'][t['hits'].length - 1]!.s;
+
+/**
+ * The third way, between the two lips laid last: a log `len` metres long that climbs a mound h high and
+ * ends in the air beside them. Without it a rider down the exact middle would only watch the others fly.
+ */
+function between(t: TrackBuilder, len: number, h: number): void {
+  const up = 14, back = t.s - lip(t);
+  t.shape(up + 1, (u, d) => h * (u < up ? (u / up) ** 2 : up + 1 - u) * Math.max(0, Math.min(1, (2.5 - Math.abs(d)) / 1.5)), -back - up);
+  t.rail(len, { ahead: -back - len });
+}
+
+/** Glacier ice across the way, from `from` metres behind the last lip on (icy() would freeze the run-in and the landing too). */
+function freeze(t: TrackBuilder, from: number, len: number): void {
+  const i = lip(t) - t.s + t['ic'].length - 1 + from;
+  t['ic'].fill(1, i, i + len);
+}
 
 /** Level 1: kickers and wood in one flowing line. */
 export const SLOPESTYLE: readonly TrackDef[] = [
@@ -23,6 +42,62 @@ export const SLOPESTYLE: readonly TrackDef[] = [
       t.kick({ h: 3.4, up: 10, half: 8 }, 'Three');
       t.highlight(t.s - from);
       t.floor(20).walls(4).run(40).rollers(2, 16, 0.8).run(30).finish();
+    },
+  },
+  {
+    id: 'timber-line', level: 1, name: 'Timber Line', highlight: 'A fallen giant that runs straight into a kicker over a frozen stream', scoring: 'points',
+    points: [7000, 16500, 33000], hue: 96, day: 0.985, face: 1, off: -400, at: 3520,
+    build(t) {
+      t.floor(17).walls(3).trees(1600, 0.85, 26, { ahead: -40, big: 1.15 });
+      t.run(12, 14).run(30, 28).floor(12);
+      // The first log lies dead ahead, so nobody has to aim.
+      t.rail(40, { ahead: 4 }).rail(32, { dl: -6, ahead: 10 }).run(34).run(24, 18);
+      t.kick({ h: 2, up: 2, half: 7 }, 'Root').run(20);
+      // Three that link up, end to end, slanting across the way.
+      t.rail(40, { to: -3, ahead: 6 }).rail(40, { dl: -3, to: 3, ahead: 47 }).rail(40, { dl: 3, to: 0, ahead: 88 }).run(132);
+      t.turn(26, 76).turn(-26, 76).run(30, 18);
+      t.kick({ h: 2.8, up: 3, half: 7 }, 'Stump').run(20);
+      // A long one with pieces rotted away, and one on either side for friends.
+      t.rail(88, { gaps: 2, ahead: 6 }).rail(48, { dl: 6, ahead: 14 }).rail(48, { dl: -6, ahead: 34 }).run(98);
+      t.turn(-22, 72, 36).turn(22, 72, 36);
+      // Quiet: the giant is already in sight.
+      t.floor(12).walls(5).run(64, 39);
+      const from = t.s;
+      // It lies across a hollow and ends where the ramp begins.
+      t.rail(104, { straight: true, ahead: 4 }).run(64, 30).run(36, 18);
+      t.kick({ h: 3.6, up: 4, half: 9, gap: { len: 6, depth: 1.2, from: 2 } }, 'Frozen stream');
+      freeze(t, 1, 10);
+      // The stream has worn itself a hollow: its far bank is low, so whoever drops in rides out again.
+      const dug = (u: number): number => Math.min(1, u / 3) * Math.min(1, (36 - u) / 28);
+      t.shape(36, (u) => -1.4 * dug(u), lip(t) + 1 - t.s);
+      t.highlight(t.s - from);
+      t.floor(16).walls(3).run(20).rail(32, { ahead: 4 }).run(80).finish();
+    },
+  },
+  {
+    id: 'twin-lips', level: 1, name: 'Twin Lips', highlight: 'The last and biggest pair: two friends in the air side by side', scoring: 'points',
+    points: [2000, 4500, 9000], hue: 200, day: 0.16, face: 1, off: 400, at: 1300,
+    build(t) {
+      t.floor(24).walls(5).trees(1600, 0.1, 62, { ahead: -40 });
+      t.run(12, 14).run(52, 32).run(22, 18);
+      t.kick({ h: 1.9, up: 1, half: 5, dl: 8, twin: true }, 'First pair');
+      between(t, 16, 1.6);
+      t.run(38, 18).kick({ h: 2.4, up: 3, half: 5, dl: 8, twin: true }, 'Second pair');
+      between(t, 16, 1.8);
+      t.run(12).rollers(2, 22, 1);
+      t.turn(40, 96).turn(-40, 96).run(24, 18);
+      t.kick({ h: 2.8, up: 4, half: 5, dl: 8, twin: true }, 'Third pair');
+      between(t, 16, 2);
+      t.run(38, 18).kick({ h: 3.2, up: 4, half: 5, dl: 8, twin: true }, 'Fourth pair');
+      between(t, 16, 2.2);
+      t.run(8).turn(-28, 84).turn(28, 84);
+      // Quiet: the slope opens and the biggest two stand there against the sky.
+      t.floor(27).walls(6).run(48, 28);
+      const from = t.s;
+      t.run(30, 18).kick({ h: 4, up: 6, half: 6, dl: 9, twin: true }, 'The big pair');
+      between(t, 32, 3);
+      t.highlight(t.s - from);
+      t.floor(26).walls(4).run(20).rollers(2, 22, 0.8).run(12).finish();
     },
   },
 ];
