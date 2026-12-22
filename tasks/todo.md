@@ -44,3 +44,19 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Round 3: spray as one wall from the board's edge; tracks with rim and crumbs only outside the turn
 - [ ] Round 3: frame times on both profiles, all places side by side
 - [ ] Next: first person (arms, board in view), then the far massif's snow; the full mountain among the test places
+- [ ] Round 3: first-person arms, then the far massif's snow
+
+## Full-screen game menu (2026-12-22)
+
+Darius: "Expand the Menu with the Auto Run in Background to a Full Screen no scroll One Pager with Full Screen Game Menue".
+
+- [x] One page: big entries left, the page of the entry chosen right, quick choices in the corner, never a scrollbar
+- [x] The menu stands in front of a hovering helicopter; every entry has its own angle and way of getting out
+- [x] The self-riding run is the idle screen; any key or click brings the menu back
+- [x] A Tracks page fed through `TrackSource` (`src/menu/TrackMenu.ts`; the campaign fills it), solo and in a room
+- [x] Mouse, keyboard, pad and touch; prompts follow the device in use; VR buttons first on a headset
+- [x] Helicopters wait on the mountain (`HeliStop`): stop beside one and the menu opens there; in the headset a board to look at (`HeliBoard`)
+- [ ] Helicopters on all faces of the giant mountain; hand the helicopter to the player's own flight (`HeliScene.release`)
+
+Review: `tools/menu/fit.mjs` finds everything on the screen at 22 sizes; `tests/helistop.test.ts`; tried in the browser with mouse, keys,
+a stand-in pad, a phone, the headset emulator, and two browsers in one room by the invite link. The helicopter costs 9 draw calls on the Quest build.
