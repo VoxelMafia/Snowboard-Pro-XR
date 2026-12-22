@@ -1,6 +1,7 @@
 import { bootsOf, setBoardGlow, makeGroundGlow, placeGroundGlow } from './render/BoardModel';
 import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
+import { warmScene } from './render/WarmShaders';
 import * as THREE from 'three';
 import { Radio, stationAfter } from './audio/Radio';
 import { SoundSystem } from './audio/SoundSystem';
@@ -212,6 +213,8 @@ stableShadows(); // (soft shadow edges without a per-pixel noise grid, the same 
 renderer.info.autoReset = true;
 const quiet = new QuietThree(renderer);
 document.body.appendChild(renderer.domElement);
+// (over the start picture of index.html, unseen until there is a mountain on it: see reveal)
+renderer.domElement.style.cssText += 'position:relative;opacity:0;transition:opacity .7s';
 
 const scene = new THREE.Scene();
 // First person is a wide action-cam lens (?fov= to tune); the headset sets its own optics.
@@ -1598,7 +1601,8 @@ const layOutStart = (): void => {
   }
 };
 const prebuild = setInterval(() => { terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); layOutStart(); }, 0);
-void Promise.race([Promise.all([post ? post.warm() : renderer.compileAsync(scene, camera), trailMap.warm(renderer)]), new Promise((r) => setTimeout(r, 6000))])
+const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : [])];
+void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer, scene, camera, null, snowFirst), trailMap.warm(renderer)]), new Promise((r) => setTimeout(r, 6000))])
   .catch(() => undefined)
   // (and the near snow round the rider: else the first frames show the coarse ring, the kickers soft
   // mounds without their walls and lines, and the rider sunk into it, until the near tiles land)
@@ -1609,6 +1613,11 @@ void Promise.race([Promise.all([post ? post.warm() : renderer.compileAsync(scene
   }))
   .then(() => {
     clearInterval(prebuild); renderer.setAnimationLoop(animate);
+    // Two frames on, the first one is on the screen: the live mountain fades in over the start picture.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      renderer.domElement.style.opacity = '1';
+      setTimeout(() => document.getElementById('start')?.remove(), 1000);
+    }));
     markStage('the first frames');
     setTimeout(() => markStage('ok'), 20000);
   });

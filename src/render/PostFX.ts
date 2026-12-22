@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { warmScene } from './WarmShaders';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -99,10 +100,9 @@ export class PostFX {
    * included, and the chain's own full-screen materials (bloom's blurs, the grade): else these link one
    * after the other in the first frame.
    */
-  async warm(): Promise<void> {
+  async warm(first: readonly THREE.Object3D[]): Promise<void> {
     const r = this.renderer, passes = this.composer.passes;
-    r.setRenderTarget(this.composer.readBuffer);
-    const ready = [r.compileAsync(this.scene, this.camera)];
+    const ready: Promise<unknown>[] = [warmScene(r, this.scene, this.camera, this.composer.readBuffer, first)];
     // (a quad like the passes' own: position and uv only, as normals would make another shader)
     const quad = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal'), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     for (let i = 0; i < passes.length; i++) {

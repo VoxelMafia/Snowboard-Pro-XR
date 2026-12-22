@@ -50,3 +50,22 @@ export function snowGrain(): THREE.DataTexture {
   t.needsUpdate = true;
   return (shared = t);
 }
+
+let cells: THREE.DataTexture | null = null;
+
+/** Random numbers for the snow shader's noise: each texel holds the four corners of one cell, so a noise costs one read. Repeats after 256 cells. */
+export function snowCells(): THREE.DataTexture {
+  if (cells) return cells;
+  const rng = new Rng(815), v = new Uint8Array(N * N), px = new Uint8Array(N * N * 4);
+  for (let i = 0; i < v.length; i++) v[i] = Math.floor(rng.next() * 256);
+  for (let y = 0; y < N; y++) {
+    const r0 = y * N, r1 = ((y + 1) % N) * N;
+    for (let x = 0; x < N; x++) {
+      const k = (r0 + x) * 4, x1 = (x + 1) % N;
+      px[k] = v[r0 + x]!; px[k + 1] = v[r0 + x1]!; px[k + 2] = v[r1 + x]!; px[k + 3] = v[r1 + x1]!;
+    }
+  }
+  cells = new THREE.DataTexture(px, N, N, THREE.RGBAFormat, THREE.UnsignedByteType);
+  cells.needsUpdate = true;
+  return cells;
+}
