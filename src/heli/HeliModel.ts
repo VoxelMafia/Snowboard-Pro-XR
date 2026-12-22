@@ -515,6 +515,8 @@ function lampGeometry(): THREE.BufferGeometry {
 interface Kit {
   body: THREE.BufferGeometry; matte: THREE.BufferGeometry; glass: THREE.BufferGeometry;
   door: THREE.BufferGeometry; doorGlass: THREE.BufferGeometry; doorRight: THREE.BufferGeometry; doorRightGlass: THREE.BufferGeometry;
+  /** The hull and its glass with the shut doors in them, two meshes less to draw for each: none, the left, the right, both. */
+  hulls: THREE.BufferGeometry[]; panes: THREE.BufferGeometry[];
   rotor: THREE.BufferGeometry; tail: THREE.BufferGeometry; disc: THREE.BufferGeometry; tailDisc: THREE.BufferGeometry; lamps: THREE.BufferGeometry;
   paint: THREE.MeshStandardMaterial; dull: THREE.MeshStandardMaterial; pane: THREE.MeshStandardMaterial;
 }
@@ -539,9 +541,13 @@ function kit(fine: boolean): Kit {
   };
   const made: Kit = {
     body: bags.hull.build(), matte: matte.build(), glass: bags.glass.build(), door: bags.door.build(), doorGlass: bags.doorGlass.build(), doorRight: bags.doorRight.build(), doorRightGlass: bags.doorRightGlass.build(),
-    rotor: rotorGeometry(), tail: tailRotorGeometry(), disc: cone(ROTOR.radius, 0.5, 0.035), tailDisc: cone(TAIL_R, 0.08, 0).rotateZ(Math.PI / 2), lamps: lampGeometry(),
+    hulls: [], panes: [], rotor: rotorGeometry(), tail: tailRotorGeometry(), disc: cone(ROTOR.radius, 0.5, 0.035), tailDisc: cone(TAIL_R, 0.08, 0).rotateZ(Math.PI / 2), lamps: lampGeometry(),
     paint, dull, pane,
   };
+  for (let m = 0; m < 4; m++) {
+    made.hulls.push(m ? mergeGeometries([made.body, ...(m & 1 ? [made.door] : []), ...(m & 2 ? [made.doorRight] : [])]) : made.body);
+    made.panes.push(m ? mergeGeometries([made.glass, ...(m & 1 ? [made.doorGlass] : []), ...(m & 2 ? [made.doorRightGlass] : [])]) : made.glass);
+  }
   kits.set(fine, made);
   return made;
 }
@@ -561,6 +567,8 @@ export class HeliModel {
   private readonly disc: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly tailDisc: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly doors: readonly THREE.Group[];
+  private readonly hull: THREE.Mesh;
+  private readonly glass: THREE.Mesh;
   private readonly lamps: THREE.ShaderMaterial;
   private turn = 0;
   private tailTurn = 0;
@@ -568,7 +576,7 @@ export class HeliModel {
   private time = 0;
 
   /** `fine`: the desktop's build; the headset and phones get a lighter one of the same shape. */
-  constructor(fine = true, shadows = fine) {
+  constructor(private readonly fine = true, shadows = fine) {
     const k = kit(fine), mesh = (g: THREE.BufferGeometry, m: THREE.Material, shadow = shadows): THREE.Mesh => {
       const out = new THREE.Mesh(g, m);
       out.castShadow = shadow; out.receiveShadow = shadow;
@@ -605,7 +613,8 @@ export class HeliModel {
     });
     const lamps = new THREE.Mesh(k.lamps, this.lamps);
     lamps.frustumCulled = false; lamps.renderOrder = 6;
-    this.root.add(mesh(k.body, k.paint), mesh(k.matte, k.dull), this.glazed(mesh(k.glass, k.pane, false)), ...this.doors, this.rotor, this.tail, this.disc, this.tailDisc, lamps);
+    this.hull = mesh(k.body, k.paint); this.glass = this.glazed(mesh(k.glass, k.pane, false));
+    this.root.add(this.hull, mesh(k.matte, k.dull), this.glass, ...this.doors, this.rotor, this.tail, this.disc, this.tailDisc, lamps);
   }
 
   private glazed(m: THREE.Mesh): THREE.Mesh { m.renderOrder = 3; m.receiveShadow = false; return m; }
@@ -628,12 +637,17 @@ export class HeliModel {
     this.rotor.rotation.y = this.turn;
     this.tail.rotation.x = this.tailTurn;
     // Blades that stand still hang down a little; under load they cone up. A squash of the mesh does it well enough.
-    this.rotor.visible = blur < 0.98; this.tail.visible = blur < 0.98;
-    this.disc.visible = this.tailDisc.visible = blur > 0.01;
+    // (The light build draws the blades or their smear, never both.)
+    this.rotor.visible = this.tail.visible = blur < (this.fine ? 0.98 : 0.4);
+    this.disc.visible = this.tailDisc.visible = blur > (this.fine ? 0.01 : 0.4);
     this.disc.material.uniforms.uShow!.value = blur; this.disc.material.uniforms.uTurn!.value = this.smear;
     this.tailDisc.material.uniforms.uShow!.value = blur; this.tailDisc.material.uniforms.uTurn!.value = this.smear * 1.7;
     this.lamps.uniforms.uBeat!.value = Math.max(0, 1 - ((this.time * 0.9) % 1) * 5);
     this.lamps.uniforms.uPower!.value = Math.min(1, this.power * 2);
+    const shut = (this.door < 1e-3 ? 1 : 0) | (this.doorRight < 1e-3 ? 2 : 0), k = kit(this.fine);
+    this.hull.geometry = k.hulls[shut]!;
+    this.glass.geometry = k.panes[shut]!;
+    this.doors[0]!.visible = !(shut & 1); this.doors[1]!.visible = !(shut & 2);
     for (const [i, open] of [this.door, this.doorRight].entries()) {
       const d = this.doors[i]!, side = i === 0 ? 1 : -1;
       // Out of its frame first, then back along the rail; the hull narrows there, so it swings in a little.
