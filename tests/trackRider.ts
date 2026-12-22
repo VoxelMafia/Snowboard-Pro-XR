@@ -3,9 +3,11 @@ import { campaignWorld } from '../src/campaign/CampaignPlacer';
 import type { Track } from '../src/campaign/TrackBuilder';
 import { EventBus } from '../src/core/EventBus';
 import { AutoPop } from '../src/input/AutoPop';
+import { Autopilot } from '../src/input/Autopilot';
 import { GamepadRider } from '../src/input/GamepadInput';
 import { createInput } from '../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
+import { TrickTracker } from '../src/training/TrickTracker';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 
 const DT = 1 / 120;
@@ -21,10 +23,12 @@ export interface TrackRide {
   pace: number[]; wide: number;
   /** Seconds on rails. */
   rail: number;
+  /** Trick points, highlight bonus aside. */
+  score: number;
 }
 
 /** A pad rider holding a line down a track: `lane` metres off the middle, tucked (`tuck`) or checking to `keep` m/s. */
-export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane?: number; keep?: number; weave?: number; pop?: boolean; trace?: string[] } = {}): TrackRide {
+export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane?: number; keep?: number; weave?: number; pop?: boolean; style?: boolean; trace?: string[] } = {}): TrackRide {
   const seed = o.seed ?? 1337, world = campaignWorld(seed, o.mountain ?? true), { spline, features } = world, face = spline.heading(t.start, t.centre);
   const terrain = new ChunkGenerator(spline, { seed, seam: world.shape, decorate: (c, g) => { features.decorate(c, g); world.finish(c, g); }, surfaceAt: (s, l) => features.surfaceAt(s, l), depthAt: (s, l) => features.snowDepth(s, l), lipAt: (s, l) => features.lipAt(s, l) });
   features.attach(terrain);
@@ -36,7 +40,10 @@ export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane
   pad.ride = physics;
   const input = createInput(), loc = new Float64Array(2), at = new Vector3();
   const mid = (s: number): number => t.centre + t.mid[Math.max(0, Math.min(t.count - 1, Math.round(s - t.from)))]! + (o.lane ?? 0);
-  const ride: TrackRide = { time: NaN, falls: [], airs: [], mean: 0, max: 0, pace: [], wide: 0, rail: 0 };
+  const ride: TrackRide = { time: NaN, falls: [], airs: [], mean: 0, max: 0, pace: [], wide: 0, rail: 0, score: 0 };
+  // (`style`: the game's own test rider, who spins and grabs whatever is big enough: what a good run is worth)
+  const tricks = new TrickTracker(bus, spline, features), pilot = new Autopilot(physics, spline, features);
+  pilot.stylish = true; pilot.line = (s) => mid(s);
   let why = '';
   bus.on('bail', (e) => { why = e.reason; });
   let impact = 0;
@@ -68,12 +75,13 @@ export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane
     axes[1] = o.keep && v > o.keep && st.grounded ? 0.8 : 0;
     if (o.keep && v > o.keep && st.grounded && !st.rail) axes[0] = Math.max(-1, Math.min(1, axes[0]! + 0.7 * Math.sin(clock * 3)));
     input.edge = input.foreAft = input.compression = input.pop = input.windup = input.grab = 0;
-    pad.apply(DT, input);
+    if (o.style) pilot.sample(DT, input); else pad.apply(DT, input);
     auto.apply(DT, st, terrain, input);
     const was = st.grounded || !!st.rail;
     if (st.grounded) at.copy(st.velocity);
     impact = 0;
     physics.step(input, DT);
+    if (!st.crashed) tricks.update(DT, physics.lastCarving, physics.butter);
     if (st.rail) ride.rail += DT;
     const on = st.grounded || !!st.rail;
     if (was && !on) { off = clock; offS = hint; offV = v; offL = l; }
@@ -87,6 +95,7 @@ export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane
     if (ride.pace.length < q) ride.pace.push(Math.round(v * 10) / 10);
     o.trace?.push(`${clock.toFixed(2)} s=${(hint - t.start).toFixed(0)} dl=${(l - mid(hint)).toFixed(1)} v=${v.toFixed(1)} ${st.rail ? 'rail' : st.grounded ? 'snow' : 'air'} edge=${st.edgeAngle.toFixed(2)}`);
   }
+  ride.score = tricks.score;
   ride.mean = (t.finish - t.start) / ride.time;
   return ride;
 }

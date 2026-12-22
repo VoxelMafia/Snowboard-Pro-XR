@@ -76,6 +76,8 @@ export type ZoneKind = 'highlight' | 'gap' | 'pipe' | 'slide';
 /** A stretch of the track that means something to the run (metres down the mountain). */
 export interface Zone { kind: ZoneKind; s0: number; s1: number; name: string }
 export interface TreeStand { s0: number; s1: number; density: number; clear: number; birch: boolean; big: number }
+/** A line of light in the snow from s0 to s1: dl metres off the middle line, or along both rims of the walls; hue in degrees; h metres over the snow. */
+export interface Glow { s0: number; s1: number; dl: number | 'rims'; hue: number; h: number }
 export interface Shape { i0: number; i1: number; fn: (u: number, d: number) => number }
 interface RailPlan { i: number; pieces: number; piece: number; look: LineLook; dl: number; to: number; h: number; straight: boolean; gaps: number }
 
@@ -111,6 +113,7 @@ export interface Track {
   readonly trees: readonly TreeStand[];
   readonly posts: readonly { s: number; dl: number; scale: number }[];
   readonly zones: readonly Zone[];
+  readonly glows: readonly Glow[];
   readonly hits: readonly Hit[];
   /** Seconds a plain rider needs, as reckoned. */
   readonly par: number;
@@ -141,6 +144,7 @@ export class TrackBuilder {
   private readonly stands: TreeStand[] = [];
   private readonly posts: { s: number; dl: number; scale: number }[] = [];
   private readonly zones: Zone[] = [];
+  private readonly glows: Glow[] = [];
   private readonly hits: Hit[] = [];
   private readonly bends: { i0: number; len: number; dl: number }[] = [];
   private readonly sp = trackSpline();
@@ -362,6 +366,11 @@ export class TrackBuilder {
     this.stands.push({ s0, s1: s0 + len, density, clear, birch: o.birch ?? false, big: o.big ?? 1 });
     return this;
   }
+  /** A line of light over the last `back` metres, for tracks ridden at night: along both rims of the walls, or dl metres off the middle line. */
+  glow(back: number, o: { dl?: number | 'rims'; hue?: number; h?: number; ahead?: number } = {}): this {
+    this.glows.push({ s0: this.s - back, s1: this.s + (o.ahead ?? 0), dl: o.dl ?? 'rims', hue: o.hue ?? this.def.hue, h: o.h ?? 0.15 });
+    return this;
+  }
   /** One tree in the track, dl off the middle line, `ahead` metres down. */
   tree(ahead: number, dl: number, scale = 1): this {
     this.posts.push({ s: this.s + ahead, dl, scale });
@@ -425,7 +434,7 @@ export class TrackBuilder {
     this.rails.forEach((r, q) => this.lay(r, q, feats, id, centre, off, mid, cut));
     return {
       def, n, centre, start: def.at, finish: def.at + this.end, from, count, off, mid, half, left, right, bank, pipe, pack, ice, rock, cut,
-      shapes: this.shapes, features: feats, trees: this.stands, posts: this.posts, zones: this.zones, hits: this.hits, par,
+      shapes: this.shapes, features: feats, trees: this.stands, posts: this.posts, zones: this.zones, glows: this.glows, hits: this.hits, par,
     };
   }
 

@@ -1,13 +1,17 @@
 import { faceOf, REACH } from './Region';
 import { HEAD, SECTION, TAIL, TrackBuilder, type Track, type TrackDef } from './TrackBuilder';
+import { BIG_AIR } from './tracks/BigAir';
+import { FINALS } from './tracks/Finals';
+import { HALFPIPE } from './tracks/Halfpipe';
 import { RACES } from './tracks/Races';
+import { RAILS } from './tracks/Rails';
 import { SLOPESTYLE } from './tracks/Slopestyle';
 
 /** The levels in riding order (a track's `level` counts from 1). */
 export const LEVELS: readonly string[] = ['Slopestyle', 'Big Air', 'Halfpipe', 'Rails and tubes', 'Bobsled tunnels', 'Races', 'Freeride finals'];
 
 /** Every track, in riding order. */
-export const TRACKS: readonly TrackDef[] = [...SLOPESTYLE, ...RACES];
+export const TRACKS: readonly TrackDef[] = [...SLOPESTYLE, ...BIG_AIR, ...HALFPIPE, ...RAILS, ...RACES, ...FINALS];
 
 const built = new Map<number, Track | null>();
 /** Track n, laid out the first time it is asked for; null where there is none. */
