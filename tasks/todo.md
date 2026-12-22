@@ -40,7 +40,8 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Snow grain and pixel-fine sparkles
 - [x] Spray lit by the scene's own lights
 - [x] Black cloth that shows its folds
-- [ ] Round 2: first visit to riding in under 5 s, then the far massif's snow
+- [x] Round 2: first visit without the black screen; mountain about 2 s sooner (goal of 5 s not reached yet)
+- [ ] Round 3: first-person arms, then the far massif's snow
 
 ## Campaign: 7 levels, 21 permanent tracks (2026-12-22)
 
@@ -50,5 +51,5 @@ How a track is written, scored and tested: `src/campaign/` (start at `Tracks.ts`
 - [x] Run logic: start, finish, medals, points, rider level, saved lists, back to where the rider left the mountain
 - [x] Rooms: track in the link, level starts when two meet, shared countdown, live places, results, rematch
 - [x] First two tracks: Sunset Triple, Boardercross
-- [ ] The campaign on the giant mountain (four faces)
+- [x] The campaign on the giant mountain: faces 1 to 3, face 0 stays the free ride's
 - [ ] The other 19 tracks, each ridden by somebody who did not build it
