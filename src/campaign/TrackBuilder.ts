@@ -163,6 +163,8 @@ export class TrackBuilder {
 
   /** Metres down the mountain, where the next piece begins. */
   get s(): number { return this.def.at + this.y.length - 1; }
+  /** Metres down the mountain of the lip laid last. */
+  get lip(): number { return this.hits[this.hits.length - 1]!.s; }
   /** How fast a plain rider comes here, m/s. */
   get speed(): number { return Math.sqrt(this.v2[this.v2.length - 1]!); }
   /** How far the middle line lies over the mountain's own slope here, metres. */
@@ -344,6 +346,13 @@ export class TrackBuilder {
       i: this.y.length - 1 + (o.ahead ?? 0), pieces: Math.max(1, Math.round(len / piece)), piece, look: o.look ?? 'trunk',
       dl: o.dl ?? 0, to: o.to ?? o.dl ?? 0, h: o.h ?? 0.45, straight: o.straight ?? false, gaps: o.gaps ?? 0,
     });
+    return this;
+  }
+
+  /** Glacier ice over `len` metres of snow that is laid already, from `s` (metres down the mountain) on: the bottom of a gap. */
+  freeze(s: number, len: number): this {
+    const i = Math.round(s - this.def.at);
+    this.ic.fill(1, i, i + len);
     return this;
   }
 
