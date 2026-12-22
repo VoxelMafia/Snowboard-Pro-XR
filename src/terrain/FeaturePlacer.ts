@@ -1164,9 +1164,13 @@ export class FeaturePlacer implements RailProvider {
     // designed for its own sake (a landform such as a spine, a couloir or a pond; a snag, a deadfall
     // or a fence line; a shredverse build) never gives way: the monster takes the strip with the least in it.
     const slot = free && !this.resortMode && this.freeZone(k, b) !== 'shredverse' ? monsterSlot(k, b) : 0; // (the shredverse is a park of its own)
-    let turn = slot > 0;
-    for (let back = 1; turn && back < slot; back++) if (this.laidOut(k - back, b).some((g) => g.sculpt)) turn = false;
-    if (turn) {
+    // (its turn only where none stands in the sections just above. Those already laid out are asked first,
+    // the others only once a monster is found that would fit here: laying them out is dear)
+    const above = (all: boolean): boolean => {
+      for (let back = 1; back < slot; back++) if ((all || this.laidCache.has(FeaturePlacer.key(k - back, b))) && this.laidOut(k - back, b).some((g) => g.sculpt)) return true;
+      return false;
+    };
+    if (slot > 0 && !above(false)) {
       const s0 = k * this.sectionLength, all = list;
       // (a hit within `edge` of its landing gives way; a landform only keeps out of the landing itself, its foot may stand in the snow the landing eases into)
       const across = (g: Feature, lc: number, edge: number): boolean => g.kind !== 'glade' && Math.abs(g.lateral - lc) < g.width / 2 + M_LAND + edge && g.s < s0 + 262 && g.s + g.length > s0;
@@ -1177,12 +1181,10 @@ export class FeaturePlacer implements RailProvider {
         return c;
       };
       const m = designMonster(this, k, b, cost);
-      if (m) list = [...all.filter((g) => kept(g) || !across(g, m.lateral, M_EDGE / 2)), m];
+      if (m && !above(true)) list = [...all.filter((g) => kept(g) || !across(g, m.lateral, M_EDGE / 2)), m];
     }
     if (free && !this.resortMode && k >= 1) {
       const laid = list;
-      // (a kicker on the seam to the next face keeps clear of that face's lines too)
-      let next: readonly Feature[] | null = null;
       const kickerFree = (f: Feature, self: Feature | null): boolean => {
         for (const g of laid) {
           if (g === self) continue;
@@ -1193,19 +1195,23 @@ export class FeaturePlacer implements RailProvider {
           // A kicker never throws a rider at a drop: its flight, landing and run-out stay clear of cliffs.
           if ((g.kind === 'cliff' || g.kind === 'rockBand') && g.s + g.length > f.s + f.inRun && g.s < f.s + f.length + 45 && Math.abs(g.lateral - f.lateral) < g.width / 2 + 18) return false;
         }
-        if (f.lateral > b * BAND + 80) for (const g of (next ??= this.laidOut(k, b + 1))) {
+        return true;
+      };
+      // (a kicker on the seam to the next face keeps clear of that face's lines too: asked last, for that face has to be laid out for it)
+      const seamFree = (f: Feature): boolean => {
+        if (f.lateral > b * BAND + 80) for (const g of this.laidOut(k, b + 1)) {
           if (this.overlaps(f, g, 3) || this.shapes(g, f)) return false;
           if (g.sculpt && Math.abs(g.lateral - f.lateral) < f.width / 2 + M_LAND + M_EDGE + 8 && g.s < f.s + f.length && f.s < g.s + g.length) return false;
           if (g.runIn !== undefined && Math.abs(g.lateral - f.lateral) < 20 && g.s < f.s + f.length + 8 && f.s < g.s + g.length + 8) return false; // (nor side by side with that face's own)
         }
         return true;
       };
-      designKickers(this, k, b, (f) => kickerFree(f, null), (f) => laid.push(f));
+      designKickers(this, k, b, (f) => kickerFree(f, null), seamFree, (f) => laid.push(f));
       // Then each kicker built as big as its slope takes, where the bigger wedge, flight and landing
       // touch nothing laid before it; the rails below and the wild layer are laid around the big one.
       // (nothing taken away for it: the rails it would have below keep all their pieces, and a kicker
       // by a glade stays its size, the trees close beside it)
-      growKickers(laid, (g, self) => kickerFree(g, self) && this.railRoom(k, b, self, g) && !laid.some((t) => t.kind === 'glade' && Math.abs(t.lateral - g.lateral) < t.width / 2 + g.width / 2 + 20 && t.s < g.s + g.length && g.s < t.s + t.length));
+      growKickers(laid, (g, self) => kickerFree(g, self) && this.railRoom(k, b, self, g) && !laid.some((t) => t.kind === 'glade' && Math.abs(t.lateral - g.lateral) < t.width / 2 + g.width / 2 + 20 && t.s < g.s + g.length && g.s < t.s + t.length) && seamFree(g));
       this.railsBelowKickers(k, b, laid);
       // The wild layer last (a Natural Selection face): hits, jibs and a tree trail on whatever
       // ground is still open. Nothing laid before it moves.

@@ -117,9 +117,10 @@ interface Spot { lip: number; l: number; score: number; q: number }
 
 /**
  * Lays section k of face b its kickers, best spot first. `free` answers whether a footprint is
- * clear of everything laid so far; a kicker that passes is handed to `take`.
+ * clear of everything laid so far, `seam` whether the next face's hits leave it room (dear: it may
+ * lay that face out, so only what would be built asks); a kicker that passes is handed to `take`.
  */
-export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f: Feature) => boolean, take: (f: Feature) => void): void {
+export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f: Feature) => boolean, seam: (f: Feature) => boolean, take: (f: Feature) => void): void {
   const L = fp.sectionLength, s0 = k * L, bc = fp.bandCenter(b);
   const rnd = (i: number): number => (fp.bandRand(b, 0x400000 + k * 4096 + i) >>> 8) / 16777216;
   const R = (s: number, l: number): number => fp.groundOffset(s, l);
@@ -177,8 +178,11 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
     // Room next: even the smallest kicker has to fit between what is there.
     const grade = Math.tan(fp.pitchAt(lip)) + (R(lip - 16, l) - R(lip, l)) / 16;
     if (!shape(MIN_H, rampFor(grade, LIP_UP[0]!), MIN_LANDING)) continue;
-    const here = R(lip, l), above = (R(lip - 16, l) - here) / 16;
-    for (let i = 0; i < under.length; i++) under[i] = i === 0 ? 0 : R(lip + i * STEP, l) - here;
+    const small = { ...f }, here = R(lip, l), above = (R(lip - 16, l) - here) / 16;
+    const look = (): void => { for (let i = 0; i < under.length; i++) under[i] = i === 0 ? 0 : R(lip + i * STEP, l) - here; };
+    look();
+    // (laying the next face out designs kickers too, on the same scratch: the ground is read anew after it)
+    const seamOpen = (): boolean => { const ok = seam(small) && seam(f); look(); return ok; };
     const below = -under[24 / STEP]! / 24, brk = below - above;
     // Size follows the landing: the harder the slope breaks away, the bigger the wedge it carries.
     const st = fp.stageAt(lip, l);
@@ -198,7 +202,7 @@ export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f:
         lands = flight(SPEEDS[i]!, 2 / per - sp - above, H, sp, cp) <= INTO[i]!;
         reach = cameDown;
       }
-      built = lands && shape(H, per, Math.max(MIN_LANDING, reach * 1.15 + 8));
+      built = lands && shape(H, per, Math.max(MIN_LANDING, reach * 1.15 + 8)) && seamOpen();
       // How big the crew could stack it where the slope takes it: up to twice as high, the lip's
       // angle kept (a longer ramp), the lip where it is, the landing stretched downhill to where the
       // fastest rider comes down. Built only once everything else on the face is laid (growKickers),
