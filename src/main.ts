@@ -414,7 +414,7 @@ const foot = new OnFoot({
 // The campaign (src/campaign): tracks that never change on the flanks of the mountain, alone or with the room.
 const campaign = new Campaign(room, new LocalBook(browserStore()), {
   say: (text, small = '') => { competition.call(text, small); if (text.length === 1 || text === 'Go!') sound.playOneShot('takeoff', text === 'Go!' ? 0.5 : 0.3, text === 'Go!' ? 1.6 : 1, 3200); },
-  restart: () => { flow.restart(); },
+  restart: () => { if (flow.restart() && xr.active) comfort.blink(); },
   ride: () => { if (menu.open) { menu.hide(); menu.onPlay?.(); } },
   result: (card) => {
     if (!card) { if (!runOver) banner.style.opacity = '0'; return; }
@@ -1544,7 +1544,7 @@ function renderFrame(alpha: number): void {
   // R / Menu: a new run from the summit, at any time.
   if (runOver || campaign.done ? desktop.isDown('KeyR') || pressUp || padPlay.restart : flow.state !== 'hold' && !rescueHeld() && (desktop.isDown('KeyR') || padPlay.restart)) rideAgain();
   // No keyboard in the headset: a raised hand, a pinch or a trigger on the result card.
-  if (xr.takeRestart() && rideAgain()) comfort.blink();
+  if (xr.takeRestart() && !campaign.again() && flow.restart()) comfort.blink(); // (waiting for the room: nobody is moved yet)
   // A dream already seen can be left early.
   if (flow.state === 'dream' && dreamPolicy.canSkip && (desktop.isDown('Enter') || desktop.isDown('Escape') || padPlay.skip)) flow.skip();
 }
