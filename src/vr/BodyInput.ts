@@ -57,6 +57,12 @@ export class BodyInput implements InputSource {
   jumping = false;
   /** Holding both Quest controller triggers disables head-yaw steering for free look. */
   freeLook = false;
+  /**
+   * The calm ride (VrRide): the player sits facing down the line, not sideways to it, so leaning right
+   * and looking right both go right. Hands rest where they like and mean nothing, and there are no
+   * tricks: looking up at the sky in a jump must not start a backflip.
+   */
+  calm = false;
   /** Hand-reach grab activation is enabled only while both controller triggers are held. */
   autoGrab = false;
   private crouchWindow = 0;
@@ -83,7 +89,7 @@ export class BodyInput implements InputSource {
    */
   get ownSpin(): boolean {
     const m = this.tune.v.bodySpin;
-    return this.mapper.status.source === 'head' && (m >= 1.5 || (m >= 0.5 && !this.seated));
+    return !this.calm && this.mapper.status.source === 'head' && (m >= 1.5 || (m >= 0.5 && !this.seated));
   }
   private revTime = 0;
   private handsSeen = false;
@@ -135,9 +141,12 @@ export class BodyInput implements InputSource {
   private lineNow = NaN;
   private lineTarget(): number {
     const side = this.stance.side === 'regular' ? 1 : -1;
-    const look = Number.isNaN(this.lookNeutral) ? this.tune.v.look * DEG : this.lookNeutral;
+    const look = Number.isNaN(this.lookNeutral) ? this.lookUsual : this.lookNeutral;
     return this.stance.toeYaw + side * (this.reversed ? Math.PI - look : look);
   }
+
+  /** Head turn from the toe side to "straight ahead" before anything better is known: the calm rider faces the nose. */
+  private get lookUsual(): number { return this.calm ? Math.PI / 2 : this.tune.v.look * DEG; }
 
   private lookSeen = NaN;
   /** Call every frame of the countdown: where the rider is looking while waiting to drop in. */
@@ -176,7 +185,7 @@ export class BodyInput implements InputSource {
     const now = wrapAngle(yawOf(this.body.head.fx, this.body.head.fz) - this.stance.toeYaw) * side;
     const turn = !Number.isNaN(this.lookSeen) ? this.lookSeen : !Number.isNaN(this.lookNeutral) ? this.lookNeutral : now;
     this.lookSeen = NaN;
-    this.lookNeutral = turn > 20 * DEG && turn < 100 * DEG ? turn : this.tune.v.look * DEG;
+    this.lookNeutral = turn > (this.calm ? 60 : 20) * DEG && turn < (this.calm ? 120 : 100) * DEG ? turn : this.lookUsual;
     this.lineNow = before;
   }
 
@@ -191,7 +200,7 @@ export class BodyInput implements InputSource {
     // A turned head swings the headset round the neck (about 9 cm): take that out, or looking over
     // the shoulder would read as leaning onto the heels and the front foot.
     const hd = this.body.head;
-    const tAx = this.stanceToe();
+    const tAx = this.chestAxis();
     const rawX = hd.x, rawZ = hd.z;
     const leanX = this.leanOffset();
     // (Turned round in the room after a 180, the chest faces the other way.)
@@ -240,14 +249,15 @@ export class BodyInput implements InputSource {
     // Look where you go. The line of travel is drawn where the rider looks when riding straight
     // (see lineYaw), so the head's direction against it is the steering, read literally: what is in
     // the middle of the view is where the board heads, a small cone round it is free to look in.
-    this.gaze.freeLook = t.free * DEG;
-    this.gaze.fullTurn = t.full * DEG;
+    // (Calm: a wider cone to look about in, and a gentler pull beyond it.)
+    this.gaze.freeLook = (this.calm ? Math.max(10, t.free) : t.free) * DEG;
+    this.gaze.fullTurn = (this.calm ? Math.max(50, t.full) : t.full) * DEG;
     this.gaze.rate = t.gazeRate;
     this.gaze.lead = t.gazeLead;
     const f = this.gazeFrame;
     const side = this.stance.side === 'regular' ? 1 : -1;
     const noseYaw = this.stance.toeYaw + side * Math.PI / 2;
-    if (Number.isNaN(this.lookNeutral)) this.lookNeutral = t.look * DEG;
+    if (Number.isNaN(this.lookNeutral)) this.lookNeutral = this.lookUsual;
     // The line moves in the room only when the rider turns round (a 180): eased, never a jump.
     const lineTo = this.lineTarget();
     if (Number.isNaN(this.lineNow)) this.lineNow = lineTo;
@@ -260,13 +270,13 @@ export class BodyInput implements InputSource {
     const habit = Math.min(1, Math.max(0, (20 * DEG - Math.abs(headLine)) / (14 * DEG)));
     if (t.lookAdapt > 0 && grounded && speed > 3 && !this.freeLook && habit > 0) {
       const to = this.lookNeutral + side * (this.reversed ? -1 : 1) * headLine * habit * Math.min(1, dt / t.lookAdapt);
-      this.lookNeutral = Math.max(25 * DEG, Math.min(100 * DEG, to));
+      this.lookNeutral = Math.max((this.calm ? 65 : 25) * DEG, Math.min((this.calm ? 115 : 100) * DEG, to));
     }
     // The shoulder line: rear hand to lead hand. Everyone carries the hands differently (a rear
     // hand held in front of the chest reads as 40 degrees "open"), so it counts against the
     // rider's own habit, which is followed slowly: only a change of the shoulders is a command.
-    const lead = usable(side > 0 ? this.body.left : this.body.right);
-    const rear = usable(side > 0 ? this.body.right : this.body.left);
+    const lead = this.calm ? null : usable(side > 0 ? this.body.left : this.body.right);
+    const rear = this.calm ? null : usable(side > 0 ? this.body.right : this.body.left);
     let trusted = false;
     let line = NaN;
     if (lead && rear) {
@@ -289,7 +299,8 @@ export class BodyInput implements InputSource {
     // No hands to tell: a head turned further from the chest than a neck and a twist of the
     // trunk go means the rider has turned round (see also the landing in tricks()).
     this.handsSeen = !Number.isNaN(line);
-    if (Number.isNaN(line)) {
+    if (this.calm) this.reversed = false;
+    else if (Number.isNaN(line)) {
       const neck = wrapAngle(headYaw - this.stance.toeYaw - (this.reversed ? Math.PI : 0));
       this.revTime = Math.abs(neck) > 155 * DEG ? this.revTime + dt : 0;
       if (this.revTime > 0.5) { this.reversed = !this.reversed; this.revTime = 0; this.foreBase = -this.foreBase; this.resettle = true; }
@@ -641,13 +652,20 @@ export class BodyInput implements InputSource {
     return this.toeAx;
   }
 
+  /** Where the chest faces: over the toes, or down the line in the calm ride. */
+  private chestAxis(): { tx: number; tz: number } {
+    const a = this.stanceToe();
+    if (this.calm) { const yaw = this.noseYaw; a.tx = -Math.sin(yaw); a.tz = -Math.cos(yaw); }
+    return a;
+  }
+
   /**
    * Head offset along the toe axis from the calibrated centre, metres, with the swing of the
    * headset round the neck taken out (so turning the head is not a lean). Calibration measures
    * the rider's reach with the same number the steering uses.
    */
   leanOffset(): number {
-    const h = this.body.head, ax = this.stanceToe(), rv = this.reversed ? -1 : 1;
+    const h = this.body.head, ax = this.chestAxis(), rv = this.reversed ? -1 : 1;
     const p = toStance(this.stance, h.x + NECK * (rv * ax.tx - h.fx), h.y, h.z + NECK * (rv * ax.tz - h.fz), this.headP);
     return p.x;
   }
@@ -677,6 +695,10 @@ export class BodyInput implements InputSource {
     // Deliver a pop exactly once to the physics, even if several physics steps share one frame.
     out.pop = this.pendingPop;
     this.pendingPop = 0;
+    if (this.calm) {
+      out.pop = out.windup = out.grab = out.feet = 0;
+      if (this.trick.air > 0) out.foreAft = 0;
+    }
   }
 
 }

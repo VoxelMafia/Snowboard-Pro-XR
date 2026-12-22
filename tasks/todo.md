@@ -65,3 +65,18 @@ Darius: "Expand the Menu with the Auto Run in Background to a Full Screen no scr
 
 Review: `tools/menu/fit.mjs` finds everything on the screen at 22 sizes; `tests/helistop.test.ts`; tried in the browser with mouse, keys,
 a stand-in pad, a phone, the headset emulator, and two browsers in one room by the invite link. The helicopter costs 9 draw calls on the Quest build.
+
+## A calm VR ride (2026-12-22)
+
+- [x] Calm or full, chosen on the page and in the headset; the first ride is one calm minute (`src/vr/VrRide.ts`)
+- [x] View from behind that glides (`GlideCamera`), platform fixed to the room (`CalmDeck`), easy speed, no tricks, no avalanches
+- [x] Stop at once: hand on the headset, A / X, headset off or system menu; answers by looking (`ChoiceCard`)
+- [x] Start on the smoothest slope with nothing near it (`CalmStart`, `tests/calm-scan.test.ts`)
+- [x] Tests: `tests/calm.test.ts`; emulated headset: `tools/vr/calm-check.mjs`
+- [ ] Ridden in a real headset
+
+### Review
+
+- The displayed frame ran by the wall clock and the physics by the frame clock: the view trembled by a centimetre or two. Both now use the frame clock.
+- There is no gentle slope on the mountain: the start is about 27 degrees. Easy speed and the averaged camera height do the calming.
+- Only a real headset shows: how it feels, whether the hand on the headset is always seen, the frame rate.
