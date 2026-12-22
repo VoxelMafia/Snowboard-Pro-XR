@@ -14,7 +14,7 @@ This file is the working method. It has no last step: every round ends by pickin
 
 ## One round
 
-1. **Look.** `node tools/loop/look.mjs <out> <old build> <new build>` rides to the same twelve places in both builds, with the same clock and the same dice, and lays the pictures side by side; `node tools/loop/load.mjs <build>` opens the page as a first-time visitor and lists every freeze. Ride it by hand too: at least the first kilometre.
+1. **Look.** `node tools/loop/look.mjs <out> <old build> <new build>` rides to the same twelve places in both builds, with the same clock and the same dice, and lays the pictures side by side; `node tools/loop/turn.mjs <out> <old build> <new build>` rides one turn with the same keys at the same frames and looks at it from behind, beside, in front and above; `node tools/loop/load.mjs <build>` opens the page as a first-time visitor and lists every freeze. Ride it by hand too: at least the first kilometre.
 2. **Rank.** Write down everything that breaks the illusion or the fun. Take the *worst* one: what a new player would notice first, weighed by how long it is on screen. Not the most interesting one.
 3. **Learn.** Look up how the best do it (real footage, papers, other games). Save what was learnt in project memory.
 4. **Fix the cause.** Smallest change that removes it. Desktop and headset get the same picture where the budget allows.
@@ -41,11 +41,12 @@ Every fifth round only makes things faster or smaller.
 Graphics
 - [ ] First turn from the summit: for about a second the rider and the board come apart in the deep snow (frames 40 to 60 of `startpicture.mjs`).
 - [ ] Far massif: snow lies in blots with noisy edges. It should fill gullies and ledges, as in the photo.
-- [ ] First-person arms and legs: flat facets, sausage shapes. On every frame of a new player's first ride.
+- [ ] First person: arms and legs are flat facets and sausage shapes, and hide the board. Elbow bent, glove beside the front knee, nose and front binding in view. On every frame of a new player's first ride.
+- [ ] Bare ground near the rider: faint old tracks and ripples down the fall line give most of the feeling of speed.
+- [ ] Snow gathers on the board's top sheet and on the trousers.
 - [ ] Trees read as stacked umbrellas. Snow-loaded boughs, and trunks.
 - [ ] No contact shadow where board, rider, trees and rocks meet the snow.
 - [ ] Ice slabs that show as flat blue plates from afar.
-- [ ] Spray: a sheet that peels off the edge as one surface, close to the board.
 - [ ] Rider's cloth moves in the wind at speed.
 
 Fun
@@ -58,7 +59,6 @@ Fun
 
 Speed and size
 - [ ] First visit, the rest: a second of start-up code before the menu, about 80 shader programs, sections laid out on the page's own thread.
-- [ ] Headset: faint ribs left on one wall of the board's track.
 - [ ] Draw calls: share materials, merge what stands still.
 - [ ] Shadows and effects by distance.
 - [ ] Phones: check heat and memory over a ten-minute ride.
@@ -91,3 +91,12 @@ Seen: a first-time visitor looked at a black page for eight seconds, and the men
 - **Start picture.** `public/start.webp`, one of the first turns, is there before any code and the live game fades in over it.
 - **First second of the ride.** Shown sooner, it stuttered: the kickers' sections were still being laid out. The first frame waits for them now.
 - **Measured** in turns with the old build (RX 5700 XT, 1080p, every cache missed, a busy PC): the mountain shows after 7.5 s at the median instead of 9.3, and the standstill of 1 to 1.7 s behind the menu is down to under half a second. On a quiet PC the old build took about 8 s. The goal of 5 s is still open.
+
+### Round 3 (2026-12-22): spray and tracks as in real footage
+
+Seen, next to footage of real powder turns: our spray was loose round puffs behind the rider, a real one is a wall that stands on the board's edge. Our track had two equal, straight walls, a real one is clean inside the turn and has a bright rim and a fan of crumbs outside.
+
+- **The wall** (`SnowSheet.ts`). The edge throws a column of snow every few hundredths of a second; a surface is stretched from one to the next, a few of them inside each other. It starts on the board, is over the head a quarter of a second behind it and is mist after a second. Worked out on the graphics card, one draw.
+- **One body, no discs** (`SnowAir.ts`). Every puff tore and shaded by itself, so the eye found the discs. Now all snow in the air (wall, mist, sluffs) is torn and lit along the same block of noise standing in the air.
+- **Mist and crumbs.** Fewer and fainter puffs, more hard bits; against the sun these are dark specks. In front of the nose a low veil instead of puffs up to the mountains; the burst is kept for slashes.
+- **Track.** A rim as wide as the map can carry (the beads on it are gone, on the headset too), crumbs only outside the turn, thick at the rim and thinning out over up to three metres. A little narrower between two turns; as deep as before.

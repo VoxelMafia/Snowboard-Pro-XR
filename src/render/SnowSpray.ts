@@ -200,7 +200,7 @@ export class SnowSpray {
             // Where it tears is not its own affair but that of the air's lumps (SnowAir), so neighbours hang together.
             vec4 lump = airLump(vAt.xyz + (vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]) * q.x + vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]) * q.y) * vAt.w);
             float soft = max(0.0, 1.0 - 2.05 * length(q)), snow = mix(p.a * soft * 1.6, soft, smoothstep(0.3, 1.4, vAt.w)) * (0.85 + 1.5 * lump.w) + 0.25 * lump.w * soft;
-            a = smoothstep(vWear * 0.35 + 0.02, vWear * 0.35 + 0.75, snow) * uDense * vA * mix(0.4, 1.0, smoothstep(0.2, 1.0, vAt.w)); // (a small one is a wisp of mist: the body is the wall's)
+            a = smoothstep(vWear * 0.35 + 0.02, vWear * 0.35 + 0.75, snow) * uDense * vA * mix(0.45, 1.0, smoothstep(0.2, 0.8, vAt.w)); // (a small one is a wisp of mist: the body is the wall's)
             // Light from the side of the picture the sun stands on; from behind the eye onto the front;
             // from behind the snow through it, brightest where it is thin.
             vec2 side = m * vSunSide.xy;
@@ -272,7 +272,7 @@ export class SnowSpray {
     const lift = 0.22 + strength * (0.5 + 0.6 * Math.max(powder, skid));
     const reach = 1.8 + strength * (3 + speed * 0.35) + wall * 4.5;
     if (strength > 0.06) this.sheet.feed(at, out, fwd, speed, (1.8 + strength * (5.4 + 1.6 * skid) + wall * 5.4) * (0.75 + 0.25 * powder), Math.min(1.35, 0.5 + lift * 0.75), Math.min(1, strength * (0.5 + 0.6 * powder)), skid, dt);
-    this.carry += strength * (260 + powder * 160 + skid * 160 + wall * 160) * this.rate * dt;
+    this.carry += strength * (300 + powder * 240 + skid * 180 + wall * 260) * this.rate * dt;
     while (this.carry >= 1) {
       this.carry -= 1;
       // Rail carve concentrates behind center (-0.75..-0.15); a brake skid or a powder wall spans the full effective edge.

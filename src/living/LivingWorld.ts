@@ -78,7 +78,7 @@ export class LivingWorld {
     // (a little under the snow's own brightness at night, where a cloud lit from all sides would glow)
     const k = (day.get('sunI') / 3.6) * (1 - 0.3 * day.night);
     this.puffs.light.setRGB(day.get('sunR') * k * 1.08, day.get('sunG') * k * 1.265, day.get('sunB') * k * 1.488);
-    this.puffs.shade.setRGB(day.get('fogR') * 1.4, day.get('fogG') * 1.15, day.get('fogB') * 0.925);
+    this.puffs.shade.setRGB(day.get('fogR') * 1.1, day.get('fogG') * 1.12, day.get('fogB') * 1.14);
   }
 
   /** Once per drawn frame. `recording` = this ride counts as a run whose line is remembered. */

@@ -1,5 +1,5 @@
 // One turn, on cue: the same keys at the same frames in every build, looked at from the chase camera and from beside the rider.
-// node tools/loop/turn.mjs <outDir> <dist> [<dist2>] [--query=start=2200&lat=14] [--keys=KeyW:0-150,KeyD:150-230,KeyA:230-330] [--at=200,215,300] [--cams=chase,side,front,top] [--size=1280x720]
+// node tools/loop/turn.mjs <outDir> <dist> [<dist2>] [--query=start=2200&lat=14] [--keys=KeyW:0-150,KeyD:150-230,KeyA:230-330] [--at=200,215,300] [--cams=chase,side,front,top] [--size=1280x720] [--bare=1: without the snow in the air, for the tracks]
 // Prints speed, edge, slide and slash at every picture. `at` counts frames of 1/60 s from the moment the game is up.
 import fs from 'node:fs'; import path from 'node:path'; import { serve, launch } from './browser.mjs';
 
@@ -14,7 +14,7 @@ const b = await launch(), rows = [];
 for (const [i, dist] of dists.entries()) {
   const srv = serve(dist), p = await b.newPage({ viewport: { width: w, height: h } });
   p.on('pageerror', (e) => console.log('PAGEERR', e.message));
-  await p.addInitScript(({ keys, at, cams }) => {
+  await p.addInitScript(({ keys, at, cams, bare }) => {
     const raf = window.requestAnimationFrame.bind(window), real = performance.now.bind(performance);
     let now = 0, last = -1, seed = 7, up = 0, cam = 0;
     window.__still = false; window.__go = () => { window.__still = false; };
@@ -32,8 +32,8 @@ for (const [i, dist] of dists.entries()) {
         const v = s.velocity, n = Math.hypot(v.x, v.z) || 1, fx = v.x / n, fz = v.z / n, o = g.origin;
         const x = s.position.x - o.x, y = s.position.y - o.y, z = s.position.z - o.z;
         // (beside: across the way of the ride; front: ahead of it, looking back; top: high above, looking down)
-        const from = { side: [-fz * 7 - fx * 2, 1.6, fx * 7 - fz * 2], other: [fz * 7 - fx * 2, 2.2, -fx * 7 - fz * 2], front: [fx * 6.5 - fz * 2.5, 1.2, fz * 6.5 + fx * 2.5], top: [-fx * 7, 11, -fz * 7] }[kind];
-        const aim = kind === 'top' ? [-fx * 5, 0, -fz * 5] : [-fx * 1.2, 0.9, -fz * 1.2];
+        const from = { side: [-fz * 7 - fx * 2, 1.6, fx * 7 - fz * 2], other: [fz * 7 - fx * 2, 2.2, -fx * 7 - fz * 2], front: [fx * 6.5 - fz * 2.5, 1.2, fz * 6.5 + fx * 2.5], top: [-fx * 7, 11, -fz * 7], track: [fx * 1.5 + fz * 1.5, 3.2, fz * 1.5 - fx * 1.5] }[kind];
+        const aim = kind === 'top' ? [-fx * 5, 0, -fz * 5] : kind === 'track' ? [-fx * 5, -0.5, -fz * 5] : [-fx * 1.2, 0.9, -fz * 1.2];
         const m = c.matrixWorld.clone(), V = c.position.clone().constructor;
         const eye = new V(x + from[0], y + from[1], z + from[2]), to = new V(x + aim[0], y + aim[1], z + aim[2]);
         m.lookAt(eye, to, new V(0, 1, 0)); m.setPosition(eye);
@@ -46,6 +46,7 @@ for (const [i, dist] of dists.entries()) {
         last = t; now = (now || real()) + 1000 / 60;
         if (window.__game) {
           look();
+          if (bare) window.__game.spray.clear();
           // The pictures of one moment are taken on frames that follow each other.
           const k = at.indexOf(up - cam);
           if (k >= 0 && up > 0 && cam < cams.length) { window.__cam = cams[cam]; window.__shot = { k, cam, frame: up }; cam++; window.__stopNext = true; }
@@ -57,7 +58,7 @@ for (const [i, dist] of dists.entries()) {
       cb(now);
       if (window.__stopNext) { window.__stopNext = false; window.__still = true; }
     });
-  }, { keys, at, cams });
+  }, { keys, at, cams, bare: !!arg.bare });
   await p.goto(`http://localhost:${srv.address().port}/?dream=0&menu=0&score=0&${query}`);
   for (let k = 0; k < at.length; k++) for (const cam of cams) {
     await p.waitForFunction(() => window.__still, null, { timeout: 120000, polling: 100 });

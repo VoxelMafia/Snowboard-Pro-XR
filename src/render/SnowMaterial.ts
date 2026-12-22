@@ -289,7 +289,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v12-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `snow-v13-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -541,6 +541,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
         /* glsl */ `#include <normal_fragment_maps>
         float trailCut = 0.0;
         float trailShade = 0.0;
+        float trailRim = 0.0;
         #ifdef SNOW_TRAILS
         {
           // Which surface carries the track: where the map knows the height of the snow it was cut in
@@ -566,11 +567,19 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           float sunRise = uSnowSun.y / max(length(uSnowSun.xz), 1e-3);
           float wall = max((trailH(vSnowWorld.xz + sunXZ * 0.2) - h0) * depthM - sunRise * 0.2, (trailH(vSnowWorld.xz + sunXZ * 0.4) - h0) * depthM - sunRise * 0.4);
           trailShade = smoothstep(-0.04, 0.28, wall) * dry * snowTopT;
-          // Sluff lies in soft heaps; the planed floor of the track is smooth.
-          float clump = snowNoise(vSnowWorld.xz * 3.5) * 0.75 + snowNoise(vSnowWorld.xz * 9.0 + 3.7) * 0.25;
-          float nearT = 1.0 - smoothstep(25.0, 60.0, length(cameraPosition - vSnowWorld));
-          snowRelief = snowRelief * (1.0 - min(1.0, trailCut * 3.0)) + smoothstep(0.2, 0.8, clump) * 0.09 * t0.y * snowTopT * nearT * dry * (1.0 - vSmooth);
-          diffuseColor.rgb *= 1.0 - 0.10 * t0.y * snowTopT * (1.0 - smoothstep(0.3, 0.6, clump)) * nearT * dry;
+          // What a turn throws out lies beside the track in crumbs, thick at the rim and ever fewer away
+          // from it; the rim itself is heaped of them. The planed floor of the track is smooth.
+          float rimT = smoothstep(0.02, 0.22, h0), lies = max(t0.y, rimT * 0.8);
+          if (lies > 0.01) {
+            float clump = snowNoise(vSnowWorld.xz * 8.0) * 0.55 + snowNoise(vSnowWorld.xz * 19.0 + 3.7) * 0.45;
+            float open = snowTopT * dry * (1.0 - vSmooth), nearT = 1.0 - smoothstep(25.0, 60.0, length(cameraPosition - vSnowWorld));
+            float heap = max(0.0, clump - 0.72 + 0.5 * lies), crumb = min(1.0, heap * 3.5); // (round on top, not a plate)
+            snowRelief += heap * 0.3 * open * nearT;
+            // (Broken snow is loose and full of edges: brighter than the skin of the slope, dark in the gaps between.)
+            trailRim = max(rimT, t0.y * mix(0.55, crumb, nearT)) * open;
+            diffuseColor.rgb *= 1.0 - 0.2 * lies * (1.0 - crumb) * open * nearT;
+          }
+          snowRelief *= 1.0 - min(1.0, trailCut * 3.0);
         }
         #endif
         #ifdef USE_BUMPMAP
@@ -710,6 +719,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
           outgoingLight += vec3(0.09, 0.105, 0.13) * fluff * pow(1.0 - ndv, 2.0) * sunlit;
           // The floor of the best run's old track: packed, a little bluer, so it also reads in shade.
           outgoingLight *= mix(vec3(1.0), vec3(0.20, 0.35, 0.74), bestCut * (1.0 - rockAmt));
+          outgoingLight *= 1.0 + 0.16 * trailRim;
           // Inside a board track groove: compacted, sky-occluded cool snow.
           outgoingLight *= mix(vec3(1.0), vec3(0.80, 0.86, 0.96), trailCut);
           outgoingLight *= mix(vec3(1.0), vec3(0.74, 0.81, 0.95), trailShade * sunlit);

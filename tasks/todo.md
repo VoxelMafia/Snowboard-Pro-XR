@@ -41,4 +41,6 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Spray lit by the scene's own lights
 - [x] Black cloth that shows its folds
 - [x] Round 2: first visit without the black screen; mountain about 2 s sooner (goal of 5 s not reached yet)
-- [ ] Round 3: first-person arms, then the far massif's snow
+- [x] Round 3: spray as one wall from the board's edge; tracks with rim and crumbs only outside the turn
+- [ ] Round 3: frame times on both profiles, all places side by side
+- [ ] Next: first person (arms, board in view), then the far massif's snow; the full mountain among the test places

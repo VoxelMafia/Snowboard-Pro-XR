@@ -134,7 +134,7 @@ export class SnowSheet {
           vec4 lump = airLump(vAtS);
           float n = clamp(0.5 + lump.w * 0.75 + (streak.z - 0.5) * 1.1 + (fine.z - 0.5) * 1.3, 0.0, 1.0);
           // Whole at the edge; torn from the top, more every moment.
-          float torn = 0.72 * vRow * vRow * vRow + vAge * 0.6 - 0.15;
+          float torn = 0.72 * vRow * vRow * vRow + vAge * (0.6 + 0.2 * (1.0 - vRow)) - 0.18;
           float body = smoothstep(torn, torn + 0.45, n) * (1.0 - smoothstep(0.75, 1.0, vRow));
           float thick = uLayer * body * (1.0 - 0.45 * vRow) * (1.0 - smoothstep(0.2, 1.0, vAge)) * smoothstep(0.0, 0.3, vStrong);
           if (thick < 0.01) discard;
@@ -150,7 +150,7 @@ export class SnowSheet {
           // (what is thin here is thin all through: the lumps and the torn rim, not this one sheet)
           float through = 2.4 * exp(-2.6 * max(0.0, 1.25 * (n - torn) + 0.1));
           float sunIn = mix(front, 0.35 + through, against * against);
-          gl_FragColor = vec4((vSunLight * sunIn + vSkyLight * (0.6 + 0.9 * n)) * 0.42, 1.0);
+          gl_FragColor = vec4((vSunLight * sunIn + vSkyLight * (0.85 + 0.6 * n)) * 0.42, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
           gl_FragColor *= a;
