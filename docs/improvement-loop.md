@@ -14,7 +14,7 @@ This file is the working method. It has no last step: every round ends by pickin
 
 ## One round
 
-1. **Look.** `node tools/loop/look.mjs <out> <old build> <new build>` rides to the same twelve places in both builds, with the same clock and the same dice, and lays the pictures side by side. Ride it by hand too: at least the first kilometre.
+1. **Look.** `node tools/loop/look.mjs <out> <old build> <new build>` rides to the same twelve places in both builds, with the same clock and the same dice, and lays the pictures side by side; `node tools/loop/load.mjs <build>` opens the page as a first-time visitor and lists every freeze. Ride it by hand too: at least the first kilometre.
 2. **Rank.** Write down everything that breaks the illusion or the fun. Take the *worst* one: what a new player would notice first, weighed by how long it is on screen. Not the most interesting one.
 3. **Learn.** Look up how the best do it (real footage, papers, other games). Save what was learnt in project memory.
 4. **Fix the cause.** Smallest change that removes it. Desktop and headset get the same picture where the budget allows.
@@ -33,15 +33,15 @@ Every fifth round only makes things faster or smaller.
 | --- | --- |
 | Desktop, 1080p | 60 frames a second, no frame over 25 ms after the first ten seconds |
 | Headset | 90 draw calls and 200,000 triangles per eye, nothing allocated per frame |
-| Page open to riding | under 5 s on a normal PC (today far over that on a first visit, see list) |
+| Page open to riding | under 5 s on a normal PC, first visit included (round 2: 6 to 7.5 s) |
 | Snow in the air | never hides the way ahead, none while standing |
 
 ## The list (worst first)
 
 Graphics
-- [ ] First visit: the screen stands still for many seconds while the graphics card's programs are built. Compile fewer variants, and behind the summit picture.
+- [ ] First turn from the summit: for about a second the rider and the board come apart in the deep snow (frames 40 to 60 of `startpicture.mjs`).
 - [ ] Far massif: snow lies in blots with noisy edges. It should fill gullies and ledges, as in the photo.
-- [ ] First-person arms and legs: flat facets, sausage shapes.
+- [ ] First-person arms and legs: flat facets, sausage shapes. On every frame of a new player's first ride.
 - [ ] Trees read as stacked umbrellas. Snow-loaded boughs, and trunks.
 - [ ] No contact shadow where board, rider, trees and rocks meet the snow.
 - [ ] Ice slabs that show as flat blue plates from afar.
@@ -57,6 +57,8 @@ Fun
 - [ ] A new player learns to turn, jump and grab without reading.
 
 Speed and size
+- [ ] First visit, the rest: a second of start-up code before the menu, about 80 shader programs, sections laid out on the page's own thread.
+- [ ] Headset: faint ribs left on one wall of the board's track.
 - [ ] Draw calls: share materials, merge what stands still.
 - [ ] Shadows and effects by distance.
 - [ ] Phones: check heat and memory over a ten-minute ride.
@@ -79,3 +81,13 @@ Seen: the board's track looked like a ribbed hose, thrown snow like blurry lamps
 - **Sparkles.** One crystal per cell, a pixel wide at any distance, flashing as you pass.
 - **Spray.** Four puffs with their light worked out beforehand from every side, lit by the scene's sun or moon, sky and headlamp, and standing in the mountain's shadow. Fine crumbs instead of discs.
 - **Cloth.** Fibres catch the light of the snow all round.
+
+### Round 2 (2026-12-22): a first visit
+
+Seen: a first-time visitor looked at a black page for eight seconds, and the menu on it hung for more than one of them.
+
+- **Snow shader.** Its three programs took 5 of the 8 seconds to compile. Most of that was noise worked out from scratch about forty times; its random numbers now come from a small table, one read each. Same look, half the time.
+- **Standstill behind the menu.** A test canvas made at the start was thrown away by the garbage collector in the middle of the compiling, and the page had to wait for the graphics process. Given back at once now. And the shaders go out three per frame, snow first, instead of eighty at once.
+- **Start picture.** `public/start.webp`, one of the first turns, is there before any code and the live game fades in over it.
+- **First second of the ride.** Shown sooner, it stuttered: the kickers' sections were still being laid out. The first frame waits for them now.
+- **Measured** in turns with the old build (RX 5700 XT, 1080p, every cache missed, a busy PC): the mountain shows after 7.5 s at the median instead of 9.3, and the standstill of 1 to 1.7 s behind the menu is down to under half a second. On a quiet PC the old build took about 8 s. The goal of 5 s is still open.

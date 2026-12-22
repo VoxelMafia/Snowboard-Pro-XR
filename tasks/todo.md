@@ -40,15 +40,20 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Snow grain and pixel-fine sparkles
 - [x] Spray lit by the scene's own lights
 - [x] Black cloth that shows its folds
-- [ ] Round 2: first visit to riding in under 5 s, then the far massif's snow
+- [x] Round 2: first visit without the black screen; mountain about 2 s sooner (goal of 5 s not reached yet)
+- [ ] Round 3: first-person arms, then the far massif's snow
 
 ## Full-screen game menu (2026-12-22)
 
 Darius: "Expand the Menu with the Auto Run in Background to a Full Screen no scroll One Pager with Full Screen Game Menue".
 
-- [ ] The run rides on behind the menu; only left alone does the menu fade to the plain film
-- [ ] One page: big entries left, the page of the entry chosen right, quick choices in the corner, never a scrollbar
-- [ ] A Tracks page fed through `TrackSource` (campaign thread fills it), solo and in a room
-- [ ] Mouse, keyboard, pad and touch; prompts follow the device in use; VR buttons first on a headset
-- [ ] `tools/menu/fit.mjs`: every page at many screen sizes, nothing outside the screen, nothing scrolls
-- [ ] Type check, tests, screenshots
+- [x] One page: big entries left, the page of the entry chosen right, quick choices in the corner, never a scrollbar
+- [x] The menu stands in front of a hovering helicopter; every entry has its own angle and way of getting out
+- [x] The self-riding run is the idle screen; any key or click brings the menu back
+- [x] A Tracks page fed through `TrackSource` (`src/menu/TrackMenu.ts`; the campaign fills it), solo and in a room
+- [x] Mouse, keyboard, pad and touch; prompts follow the device in use; VR buttons first on a headset
+- [x] Helicopters wait on the mountain (`HeliStop`): stop beside one and the menu opens there; in the headset a board to look at (`HeliBoard`)
+- [ ] Helicopters on all faces of the giant mountain; hand the helicopter to the player's own flight (`HeliScene.release`)
+
+Review: `tools/menu/fit.mjs` finds everything on the screen at 22 sizes; `tests/helistop.test.ts`; tried in the browser with mouse, keys,
+a stand-in pad, a phone, the headset emulator, and two browsers in one room by the invite link. The helicopter costs 9 draw calls on the Quest build.
