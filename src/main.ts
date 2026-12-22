@@ -140,8 +140,12 @@ const autoPop = new AutoPop();
 autoPop.cleanAir = !autopilotMode && !virtualDriverMode;
 /** The headset's calm ride is on (see VrRide): slower, no jumps thrown in, the rider watched from behind. */
 let calmRide = false;
-/** Held at an easy speed: the calm ride, but not on a track once the first minute is behind the player (no gap can be jumped at 10 m/s; the view stays calm). */
-const eased = (): boolean => calmRide && (!campaign.track || vrRide.firstMinute);
+/**
+ * This run is held at an easy speed: every calm ride, but on a track only the first minute in a headset
+ * (no gap can be jumped at 10 m/s). Settled at the start, so a run never gets faster on the way.
+ */
+let easy = false;
+const eased = (): boolean => calmRide && easy;
 const setAutoPop = (): void => { autoPop.enabled = autoPop.cleanAir && !eased() && (params.has('autojump') ? params.get('autojump') !== '0' : settings.now.autoJump); };
 setAutoPop();
 /** Render budget: ?quality=quest previews the standalone-headset profile on desktop. */
@@ -887,7 +891,8 @@ const flow = new RunFlow({
     if (weather) weather.own = campaign.track ? campaign.track.def.snow ?? 0 : -1;
     competition.over = campaign.track ? campaign : null;
     campaign.begin();
-    setAutoPop(); // (a track lifts the calm ride's speed limit)
+    easy = !campaign.track || vrRide.firstMinute;
+    setAutoPop();
     if (campaign.track || ((placed || autopilotMode || virtualDriverMode) && !params.has('car')) || calmRide) carSave.idle(); else carSave.beginRun(at.s, at.l);
     // Always the same day on the mountain: every run from a peak meets the same snow and the same slides.
     if (avalanche) {
@@ -1849,7 +1854,8 @@ function updateRoom(dt: number, now: number): void {
   friends.update(dt, now, room.friends, physics.state.position, origin);
   // A start spot given (or given back): over to it, as long as you still stand at the start.
   if (flow.state === 'hold' && placedSpot !== room.spot) flow.restart();
-  if (room.state !== 'in') { xr.crewLine = ''; return; }
+  const fast = campaign.track && calmRide ? (easy ? '\nThis first ride stays slow. After it, tracks are faster.' : '\nTracks are faster than the calm ride.') : '';
+  if (room.state !== 'in') { xr.crewLine = fast; return; }
   const s = physics.state, pace = physics.speed > 0.5 ? physics.pace / physics.speed : 1;
   if (s.crashed) {
     trailP.copy(renderPos).add(physics.ragdoll.boardPos).sub(s.position);
@@ -1869,7 +1875,7 @@ function updateRoom(dt: number, now: number): void {
   mine.grab = s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
   mine.slide = s.rail?.style === 'boardslide';
   const count = campaign.track ? Math.ceil(campaign.party.count) : 0;
-  if (s.holding) xr.crewLine = count > 0 ? `\nEverybody drops in together in ${count}.` : room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`;
+  if (s.holding) xr.crewLine = fast + (count > 0 ? `\nEverybody drops in together in ${count}.` : room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`);
   // The dream is ridden alone, somewhere else.
   if (foot.active) foot.fillMotion(mine);
   if (!flow.dreaming) room.send(mine);
