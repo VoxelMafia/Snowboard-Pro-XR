@@ -40,6 +40,8 @@ export class XRSessionManager {
   /** A controller trigger or hand pinch (select), and a controller grip (squeeze). */
   onSelect: (() => void) | null = null;
   onSqueeze: (() => void) | null = null;
+  /** The player opened the system menu or took the headset off (the scene is blurred or hidden). */
+  onAway: (() => void) | null = null;
   private readonly q = new THREE.Quaternion();
   private readonly v = new THREE.Vector3();
   private readonly axes = { tx: 0, tz: 0, nx: 0, nz: 0 };
@@ -109,6 +111,7 @@ export class XRSessionManager {
     await this.readBounds(session);
     session.addEventListener('select', () => this.onSelect?.());
     session.addEventListener('squeeze', () => this.onSqueeze?.());
+    session.addEventListener('visibilitychange', () => { if (session.visibilityState !== 'visible') this.onAway?.(); });
     session.addEventListener('end', () => {
       this.session = null;
       this.status.active = false;
