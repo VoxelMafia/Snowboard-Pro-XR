@@ -97,11 +97,12 @@ export class PostFX {
   /**
    * Compile every material in the scene for this chain's target (a shader differs per output), hidden ones
    * included, and the chain's own full-screen materials (bloom's blurs, the grade): else these link one
-   * after the other in the first frame.
+   * after the other in the first frame. `only`: just this, which has joined the scene since.
    */
-  async warm(): Promise<void> {
+  async warm(only?: THREE.Object3D): Promise<void> {
     const r = this.renderer, passes = this.composer.passes;
     r.setRenderTarget(this.composer.readBuffer);
+    if (only) { const done = r.compileAsync(only, this.camera, this.scene); r.setRenderTarget(null); await done; return; }
     const ready = [r.compileAsync(this.scene, this.camera)];
     // (a quad like the passes' own: position and uv only, as normals would make another shader)
     const quad = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal'), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);

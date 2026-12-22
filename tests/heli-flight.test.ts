@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import { CRUISE, Flight, FlightModel, JUMP_MOST, LEAST, TAKE_OFF, TREETOPS, downhill, hands, pilotTo, topSpeed, type FlightWorld } from '../src/heli/Flight';
+import { wrapAngle } from '../src/vr/Stance';
+
+/** A round mountain: 30 degrees down on every side of its top at the origin. */
+const cone: FlightWorld = { height: (x, z) => 3000 - 0.58 * Math.hypot(x, z), ready: () => true, open: () => true };
+const DT = 1 / 120;
+const fly = (f: Flight, seconds: number, st = hands(), jump = false): void => { for (let t = 0; t < seconds && f.active; t += DT) f.step(DT, st, jump); };
+const boarded = (x: number, z: number, w = cone): Flight => { const f = new Flight(w); f.board(x, w.height(x, z), z, 0); return f; };
+
+describe('flying the helicopter', () => {
+  it('takes off by itself and then hangs still, holding its height', () => {
+    const f = boarded(0, 400);
+    fly(f, 12);
+    expect(f.phase).toBe('fly');
+    const { x, y, z } = f.model;
+    fly(f, 10);
+    expect(Math.hypot(f.model.x - x, f.model.z - z)).toBeLessThan(0.5);
+    expect(Math.abs(f.model.y - y)).toBeLessThan(1);
+    expect(f.model.clear).toBeGreaterThan(TAKE_OFF - 2);
+  });
+
+  it('flies down, across and up the hill, never into the snow', () => {
+    for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2, 0.7]) {
+      const f = boarded(0, 900);
+      fly(f, 10);
+      f.model.yaw = yaw;
+      let low = Infinity, fast = 0;
+      for (let t = 0; t < 20; t += DT) { f.step(DT, { move: 1, slide: 0, turn: 0, lift: 0.3 }, false); low = Math.min(low, f.model.y - cone.height(f.model.x, f.model.z)); fast = Math.max(fast, f.model.speed); }
+      expect(low).toBeGreaterThan(6);
+      expect(fast).toBeGreaterThan(18);
+      expect(fast).toBeLessThan(CRUISE + 1);
+    }
+  });
+
+  it('stick right turns right, stick up climbs, and low down it is slow', () => {
+    const f = boarded(0, 900);
+    fly(f, 12);
+    const yaw = f.model.yaw, high = f.model.y;
+    fly(f, 1, { move: 0, slide: 0, turn: 1, lift: 1 });
+    expect(wrapAngle(f.model.yaw - yaw)).toBeLessThan(-0.5);
+    expect(f.model.y).toBeGreaterThan(high + 3);
+    expect(topSpeed(4)).toBeLessThan(10);
+  });
+
+  it('keeps over the treetops', () => {
+    const forest: FlightWorld = { ...cone, open: (x) => Math.abs(x) > 20 };
+    const f = boarded(0, 900, forest);
+    fly(f, 10);
+    fly(f, 8, { move: 0, slide: 0, turn: 0, lift: -1 });
+    expect(f.model.clear).toBeGreaterThan(TREETOPS - 1.5);
+    const g = boarded(300, 900, forest);
+    fly(g, 10);
+    fly(g, 12, { move: 0, slide: 0, turn: 0, lift: -1 });
+    expect(g.model.clear).toBeLessThan(LEAST + 1);
+  });
+
+  it('asked to jump from high up, comes down nose first down the hill and lets the rider go low and slow', () => {
+    for (const [x, z] of [[0, 900], [900, 0], [-600, -600]] as const) {
+      const f = boarded(x, z);
+      fly(f, 10);
+      fly(f, 4, { move: 1, slide: 0, turn: 0, lift: 0 });
+      f.step(DT, hands(), true);
+      expect(f.phase).toBe('drop');
+      let t = 0;
+      while (f.active && t < 20) { f.step(DT, hands(), false); t += DT; }
+      expect(f.jumped).toBe(true);
+      expect(t).toBeLessThan(14);
+      expect(f.model.clear).toBeLessThan(JUMP_MOST);
+      expect(Math.abs(wrapAngle(f.model.yaw - downhill(cone, f.model.x, f.model.z)))).toBeLessThan(0.5);
+    }
+  });
+
+  it('left alone with somewhere to go, the pilot flies there, even round the mountain', () => {
+    const f = new Flight(cone);
+    f.board(0, cone.height(0, 500), 500, 0, 1, { x: 300, z: -900, name: 'North face' });
+    fly(f, 90);
+    expect(f.toGo).toBeLessThan(8);
+    expect(f.model.speed).toBeLessThan(1);
+  });
+
+  it('skips to the start, waiting for its snow', () => {
+    let made = false;
+    const f = new Flight({ ...cone, ready: () => made, height: (x, z) => (made || z > 0 ? cone.height(x, z) : NaN) });
+    f.board(0, cone.height(0, 500), 500, 0, 1, { x: 0, z: -2000, name: 'Track' });
+    f.skip();
+    fly(f, 3);
+    expect(f.waiting).toBe(true);
+    made = true;
+    fly(f, 4);
+    expect(f.jumped).toBe(true);
+    expect(f.model.y - cone.height(f.model.x, f.model.z)).toBeLessThan(JUMP_MOST);
+    expect(Math.hypot(f.model.x, f.model.z + 2000)).toBeLessThan(12);
+  });
+
+  it('the pilot stops without swinging back and forth', () => {
+    const m = new FlightModel(), st = hands();
+    m.place(0, cone.height(0, 800), 800, 0); m.hold = 30;
+    let last = Infinity, back = 0;
+    for (let t = 0; t < 60; t += DT) { const d = pilotTo(m, 0, 1500, 14, st); m.step(DT, st, cone); if (d > last + 0.01) back++; last = d; }
+    expect(last).toBeLessThan(3);
+    expect(back * DT).toBeLessThan(4);
+  });
+});
