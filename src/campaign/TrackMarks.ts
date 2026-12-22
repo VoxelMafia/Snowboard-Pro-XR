@@ -58,7 +58,7 @@ export class TrackMarks {
     this.base.set(0, 0, 0);
     this.base.copy(spot(t.start, 0, 0));
     let n = 0;
-    for (let s = t.start + 20; s < t.finish - 10 && n < MOST; s += EVERY) for (const side of [-1, 1]) {
+    for (let s = t.start + 20; s < t.finish - 10 && n < MOST; s += EVERY) if (!t.tunnels.some((q) => s > q.sa - 2 && s < q.sb + 2)) for (const side of [-1, 1]) {
       // (a little out of true, as pushed in by hand)
       q.setFromEuler(new THREE.Euler(0.06 * Math.sin(s * 1.7), across + 0.5 * Math.sin(s * 0.9 + side), 0.08 * Math.sin(s * 2.3 + side)));
       m.compose(spot(s, side, BESIDE), q, one);

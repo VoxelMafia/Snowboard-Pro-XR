@@ -50,6 +50,8 @@ export interface Route {
   to?: number;
   /** A sky hole's way down (see Tunnel.gorge): its lateral place on the rim, the rim's height over the gorge floor's level where it opens, and where its ramp is down (m from the start). */
   sky?: { l: number; top: number; down: number };
+  /** A laid track's (Tunnel.bore): how far its centre lies off the system's line, m, one entry a metre from its start. */
+  path?: Float64Array;
 }
 
 /** A tunnel system: a spur from sa to sb round line `l`, with its routes. */
@@ -82,6 +84,12 @@ export interface Tunnel {
    * metres in, and the rider flies out of the mountain and lands on the spur's own long back.
    */
   end?: number;
+  /**
+   * Laid by a track of the campaign, not by the seed: the snow under the spur is the track's own (its
+   * banks and rolls are the tube's floor), the routes follow their paths and the spur follows them.
+   * The tube's half-width and height, how far its floor curves up the walls, and the spur's rise and fall, m.
+   */
+  bore?: { w: number; ht: number; cup: number; rise: number; fall: number };
   /** Its landing: the spur's lift down its centre line from the lip, every BACK_STEP m: one straight slope to the ground at its foot. */
   back?: Float64Array;
 }
@@ -103,6 +111,9 @@ export const TUBE_W = 6.5, TUBE_H = 6.8;
 export const BLEND = 2.2;
 /** How round a tube's rim is where it opens at a mouth, m. */
 const MOUTH_ROUND = 2.4;
+/** A track's tunnel stands this much wider open on either side where it lets riders in, over this many metres. */
+export const FLARE = 4;
+const FLARE_LEN = 26;
 /** Radius over which a tube's floor curves up into its walls, m. */
 const PIPE = 3.2;
 /**
@@ -217,6 +228,12 @@ function ramp01(x: number): number {
   return t < a ? (t * t) / (2 * a * (1 - a)) : t > 1 - a ? 1 - ((1 - t) * (1 - t)) / (2 * a * (1 - a)) : (t - a / 2) / (1 - a);
 }
 
+/** A path's place u metres in. */
+function pathAt(p: Float64Array, u: number): number {
+  const i = Math.max(0, Math.min(p.length - 2, Math.floor(u))), f = Math.max(0, Math.min(1, u - i));
+  return p[i]! + (p[i + 1]! - p[i]!) * f;
+}
+
 /** Smooth maximum: max(a, b), rounded over k. */
 export function smax(a: number, b: number, k: number): number { return -smin(-a, -b, k); }
 
@@ -270,15 +287,15 @@ export class Tunnels {
   private key(k: number, b: number): number { return k * 64 + (b + 32); }
 
   /** How far the system's tubes reach to either side of its line, m. */
-  halfWidth(t: Tunnel): number { return t.amp + (t.routes.some((r) => !Number.isNaN(r.kick)) ? HALL_W : TUBE_W); }
+  halfWidth(t: Tunnel): number { return t.bore ? t.amp + t.bore.w + FLARE : t.amp + (t.routes.some((r) => !Number.isNaN(r.kick)) ? HALL_W : TUBE_W); }
 
   /** How far the field can differ from the plain heightfield to either side of the line (and past the mouths), m. */
   reachOf(t: Tunnel): number { return this.halfWidth(t) + 2 * PIPE + BLEND + 1; }
 
   /** Half-width of the spur's flat top, and of the spur to the foot of its flanks. */
   // (a spur's weave stays inside the margin it would leave beside a straight tube, all but 3 m of it)
-  private humpHalf(t: Tunnel): number { return t.slim ? TUBE_W + SLIM_MARGIN : t.hump > 0 ? TUBE_W + Math.max(HUMP_MARGIN, t.amp + 3) : this.halfWidth(t) + HUMP_MARGIN; }
-  private spurHalf(t: Tunnel): number { return this.humpHalf(t) + (t.slim ? SLIM_SIDE : HUMP_SIDE); }
+  private humpHalf(t: Tunnel): number { return t.bore ? t.bore.w + HUMP_MARGIN : t.slim ? TUBE_W + SLIM_MARGIN : t.hump > 0 ? TUBE_W + Math.max(HUMP_MARGIN, t.amp + 3) : this.halfWidth(t) + HUMP_MARGIN; }
+  private spurHalf(t: Tunnel): number { return this.humpHalf(t) + (t.bore ? t.amp : 0) + (t.slim ? SLIM_SIDE : HUMP_SIDE); }
   /** How far a system changes anything to either side of its line (its spur, or its tubes' reach). */
   sideOf(t: Tunnel): number { return t.hump > 0 ? this.spurHalf(t) : this.reachOf(t); }
 
@@ -795,7 +812,7 @@ export class Tunnels {
 
   /** How far under the snow a floor can lie: the spur's highest lift, m. */
   // (a spur's: two spurs' lifts can stack where they overlap, and its floor may cut under the old snow)
-  maxDepth(t: Tunnel): number { return t.gorge ? t.gorge.height + 5 : t.dig > 0 ? t.dig + DIVE + HALL_DIVE + 12 : 2 * t.hump * 1.13 + CHORD_DIG; }
+  maxDepth(t: Tunnel): number { return t.bore ? t.hump * 1.13 + 3 : t.gorge ? t.gorge.height + 5 : t.dig > 0 ? t.dig + DIVE + HALL_DIVE + 12 : 2 * t.hump * 1.13 + CHORD_DIG; }
 
   /** The bare ground at (s, l): the run's line, the snowfield and the landforms, before any hit or snow. */
   private bareAt(s: number, l: number, slot = 0): number {
@@ -853,7 +870,9 @@ export class Tunnels {
     // A spur's floor: the slope's own snow at the mouths, and inside the old snow along its centre
     // smoothed out (profileOf), flat across: no sudden drop or bump of the slope shows in it. It never cuts
     // more than CHORD_DIG under the old snow, nor rises over it by more than the spur leaves room for a roof.
-    const hump = this.humpOf(t, s, l), snow = h - hump, u = s - t.sa, len = t.end ?? t.sb - t.sa;
+    const hump = this.humpOf(t, s, l), snow = h - hump;
+    if (t.bore) return snow;
+    const u = s - t.sa, len = t.end ?? t.sb - t.sa;
     const w = smooth01(u / CHORD_IN) * smooth01((len - u) / CHORD_IN);
     if (w <= 0) return snow;
     // (all read down the centre line, so the floor is flat across)
@@ -896,6 +915,14 @@ export class Tunnels {
     // and under each other and meet again at one exit.
     const th = (Math.PI * t.waves * u) / len, sn = Math.sin(th);
     o.bank = 0; o.cup = 0;
+    if (t.bore) {
+      const c0 = pathAt(r.path!, u - 1), c2 = pathAt(r.path!, u + 1), dc = (c2 - c0) / 2;
+      o.c = t.l + pathAt(r.path!, u); o.cosA = 1 / Math.sqrt(1 + dc * dc);
+      o.rise = 0; o.w = t.bore.w + FLARE * (1 - smooth01(u / FLARE_LEN)); o.ht = t.bore.ht; o.hall = 0;
+      // (level with the snow at the mouths, so nobody meets a step riding in or out)
+      o.cup = (t.bore.cup / CUP_H) * smooth01((u - 2) / 14) * smooth01((len - u - 2) / 14);
+      return o;
+    }
     if (t.gorge) return this.galleryAt(t, r, u);
     if (t.end !== undefined) return this.roofKickerAt(t, t.end, u);
     if (t.hump > 0) {
@@ -1027,7 +1054,7 @@ export class Tunnels {
     const ss = Math.min(t.sb, Math.max(t.sa, s));
     for (const ro of t.routes) {
       if (!this.runs(t, ro, ss, 6)) continue;
-      const p = this.at(t, ro, ss), dug = t.dig > 0 ? t.dig * this.digOf(t, ss) : this.liftOf(t, ss, t.gorge ? p.c : t.l);
+      const p = this.at(t, ro, ss), dug = t.dig > 0 ? t.dig * this.digOf(t, ss) : this.liftOf(t, ss, t.gorge || t.bore ? p.c : t.l);
       if (dug - p.rise - p.ht > 4) continue;
       if (Math.abs(l - p.c) < p.w + 4 + r) return true;
     }
@@ -1041,9 +1068,9 @@ export class Tunnels {
 
   /** The spur's lift of the bare slope at (s, l), m. */
   humpOf(t: Tunnel, s: number, l: number): number {
-    const u = s - t.sa, len = t.sb - t.sa, ad = Math.abs(l - t.l), half = this.humpHalf(t), flank = t.slim ? SLIM_SIDE : HUMP_SIDE;
+    const u = s - t.sa, len = t.sb - t.sa, ad = t.bore ? this.beside(t, u, l) : Math.abs(l - t.l), half = this.humpHalf(t), flank = t.slim ? SLIM_SIDE : HUMP_SIDE;
     if (t.hump <= 0 || u <= 0 || u >= len || ad >= half + flank) return 0;
-    const rise = t.slim ? SLIM_RISE : RISE, fall = t.slim ? SLIM_RISE : FALL, across = ad < half ? 1 : smooth01(1 - (ad - half) / flank);
+    const rise = t.bore ? t.bore.rise : t.slim ? SLIM_RISE : RISE, fall = t.bore ? t.bore.fall : t.slim ? SLIM_RISE : FALL, across = ad < half ? 1 : smooth01(1 - (ad - half) / flank);
     if (t.back && u >= t.end!) {
       const x = (u - t.end!) / BACK_STEP, i = Math.min(t.back.length - 2, Math.floor(x));
       return (t.back[i]! + (t.back[i + 1]! - t.back[i]!) * (x - i)) * across;
@@ -1052,6 +1079,13 @@ export class Tunnels {
     // (wind-built, so not a perfect loaf: a little lumpy on top)
     const lumps = t.slim ? 1 : 1 + 0.12 * valueNoise2(this.seed + 911, s * 0.06, l * 0.06);
     return t.hump * along * across * lumps;
+  }
+
+  /** How far l lies outside the outermost paths of a track's tunnel, u m in (0 between them). */
+  private beside(t: Tunnel, u: number, l: number): number {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < t.routes.length; i++) { const c = t.l + pathAt(t.routes[i]!.path!, u); lo = Math.min(lo, c); hi = Math.max(hi, c); }
+    return Math.max(0, lo - l, l - hi);
   }
 
   /** Terrain hook: lay every spur into the chunk's heights (game and mountain threads alike). */

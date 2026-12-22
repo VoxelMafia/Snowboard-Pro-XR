@@ -28,6 +28,8 @@ export interface ChunkOptions {
    * there, else NaN. Read when a sample carries probeY.
    */
   floorUnder?: (s: number, l: number, y: number, h: number) => number;
+  /** The snow on a tunnel's floor at (s, l), where it is not the soft powder the wind blows in (absent, or 'powder'). */
+  tubeSnow?: (s: number, l: number) => SurfaceType;
   /** Is this point the take-off of a built jump? */
   lipAt?: (s: number, l: number) => boolean;
   /** Where two faces of the mountain meet (MountainShape): heights there are worked out exactly, so both sides agree. */
@@ -98,6 +100,7 @@ export class ChunkGenerator implements Ground {
     this.depthAt = opts.depthAt;
     this.lipAt = opts.lipAt;
     this.floorUnder = opts.floorUnder;
+    this.tubeSnow = opts.tubeSnow;
     this.seam = opts.seam ?? null;
   }
 
@@ -107,6 +110,7 @@ export class ChunkGenerator implements Ground {
   private readonly depthAt: ((s: number, l: number) => number) | undefined;
   private readonly lipAt: ((s: number, l: number) => boolean) | undefined;
   private readonly floorUnder: ((s: number, l: number, y: number, h: number) => number) | undefined;
+  private readonly tubeSnow: ((s: number, l: number) => SurfaceType) | undefined;
 
   private readonly decorate: ((chunk: TerrainChunk, gen: ChunkGenerator) => void) | undefined;
   private readonly decorateSteps: ((chunk: TerrainChunk, gen: ChunkGenerator) => Iterable<void>) | undefined;
@@ -307,8 +311,8 @@ export class ChunkGenerator implements Ground {
         if (out.heightOnly) return out;
         this.caveNormal(s, l, out.probeY, out.normal);
         // (a tunnel's floor is soft powder blown in through its mouths: the board planes and sprays)
-        out.surface = 'powder';
-        out.depth = CAVE_POWDER;
+        out.surface = this.tubeSnow ? this.tubeSnow(s, l) : 'powder';
+        out.depth = out.surface === 'powder' ? CAVE_POWDER : 0.05;
         return out;
       }
     }

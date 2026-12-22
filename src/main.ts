@@ -117,6 +117,7 @@ import { Crosshair } from './foot/Crosshair';
 import { OnFoot } from './foot/OnFoot';
 import { buildMountainViews } from './app/MountainViews';
 import { TunnelProps } from './render/TunnelProps';
+import { tunnelWalls } from './terrain/TunnelWalls';
 import { TunnelRails } from './terrain/TunnelRails';
 import type { Tunnel } from './terrain/Tunnels';
 import { stableShadows } from './render/StableShadows';
@@ -152,7 +153,7 @@ const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<type
 const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); yield* carSave.decorateSteps(c, g); world.finish(c, g); };
 const terrain = new ChunkGenerator(spline, { seed, decorate, decorateSteps, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l), seam: world.shape,
   depthAt: (s, l) => features.snowDepth(s, l),
-  floorUnder: (s, l, y, h) => features.tunnels.floorUnder(s, l, y, h, terrainHeight),
+  floorUnder: (s, l, y, h) => features.tunnels.floorUnder(s, l, y, h, terrainHeight), tubeSnow: (s, l) => features.tubeSnow(s, l),
 });
 function terrainHeight(s: number, l: number): number { return terrain.heightLocal(s, l); }
 /** The real run and every restart begin on the summit, where the mountain is easiest; it gets wilder with distance.
@@ -663,7 +664,6 @@ const gazeFrame: GazeFrame = { gazeYaw: 0, travelYaw: 0, boardYaw: 0, forwardSig
 const gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 // Tunnels (src/terrain/Tunnels): their walls and vault push the rider back into the tube (never a
 // crash), and inside it gets dark, so the neon board and the headlamp come on by themselves.
-const tunLoc = new Float64Array(2), tunOut = new Float64Array(3);
 let tunnelDark = 0;
 /** Under a spur (in its tube): the chase camera stays down in the tube with the rider, not up on the spur. */
 let riderInTunnel = false;
@@ -694,24 +694,6 @@ function keepCameraInTube(): void {
   }
   camTo.copy(renderPos); camTo.y += 1.1;
   for (let i = 0; i < 8 && inTubeSnow(camera.position); i++) camera.position.lerp(camTo, 0.25);
-}
-const HEAD_CLEAR = 0.45;
-function tunnelWalls(): void {
-  const st = physics.state;
-  spline.project(st.position.x, st.position.z, riderS, tunLoc);
-  const ts = tunLoc[0]!, tl = tunLoc[1]!, h = terrain.heightLocal(ts, tl);
-  riderInTunnel = st.position.y < h - 1;
-  if (st.position.y > h - 0.25) return;
-  const hd = spline.heading(ts, tl), dx = Math.sin(hd), dz = -Math.cos(hd), rx = Math.cos(hd), rz = Math.sin(hd);
-  // (the head keeps its distance: an eye in the wall looks out through it)
-  for (let up = 0.5; up < 2; up += 1.2) {
-    const d = features.tunnels.wallPush(ts, tl, st.position.y + up, h, terrainHeight, tunOut, up > 1 ? HEAD_CLEAR : undefined);
-    if (d <= 0) continue;
-    const nx = tunOut[0]! * dx + tunOut[1]! * rx, ny = tunOut[2]!, nz = tunOut[0]! * dz + tunOut[1]! * rz;
-    st.position.x += nx * d; st.position.y += Math.min(0, ny * d); st.position.z += nz * d;
-    const vn = st.velocity.x * nx + st.velocity.y * ny + st.velocity.z * nz;
-    if (vn < 0) { st.velocity.x -= nx * vn; st.velocity.y -= ny * vn; st.velocity.z -= nz * vn; }
-  }
 }
 
 // End of run: a calm card that fades in once the rider has slid to a stop.
@@ -1030,7 +1012,7 @@ const loop = new GameLoop({
       vehicles?.pushRider(physics.state.position, physics.state.velocity);
       heli?.push(physics.state.position, physics.state.velocity);
     }
-    tunnelWalls();
+    riderInTunnel = tunnelWalls(features.tunnels, spline, terrainHeight, physics.state, riderS);
     features.tunnels.warmAhead(riderS, riderL);
     touchFriends(dt);
     if (!physics.state.holding) desktop.setDropIn(false);

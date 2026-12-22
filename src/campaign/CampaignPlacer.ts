@@ -60,13 +60,22 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     this.wild = of[0] as number;
   }
 
-  /** The mountain's own tunnels, and none out where the tracks are. */
+  /** The mountain's own tunnels, and the tracks' where the tracks are. */
   override get tunnels(): Tunnels {
     const own = super.tunnels;
     if (this.quiet !== own) {
       this.quiet = own;
       const lay = own.tunnels.bind(own);
-      own.tunnels = (k, b): readonly Tunnel[] => (onTrack(k, b) ? NONE : lay(k, b));
+      const laid = new Map<number, readonly Tunnel[]>();
+      own.tunnels = (k, b): readonly Tunnel[] => {
+        const t = onTrack(k, b);
+        if (!t) return lay(k, b);
+        if (t.tunnels.length === 0 || this.bandOf(t.centre) !== b) return NONE;
+        const key = t.n * 65536 + k;
+        let list = laid.get(key);
+        if (!list) laid.set(key, (list = t.tunnels.filter((q) => Math.floor(q.sa / SECTION) === k)));
+        return list;
+      };
     }
     return own;
   }
@@ -145,6 +154,8 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     if (!trackOn(s, l)) return super.surfaceAt(s, l);
     return this.inside(s, l, ICE) > 0.6 ? 'ice' : this.inside(s, l, PACK) > 0.5 ? 'groomer' : 'powder';
   }
+  /** The snow on a tunnel's floor: the track's where it is a track's, else what the wind blew in. */
+  tubeSnow(s: number, l: number): GroundSample['surface'] { return trackOn(s, l) ? this.surfaceAt(s, l) : 'powder'; }
   override snowDepth(s: number, l: number): number {
     let d = super.snowDepth(s, l);
     const own = this.trackShare(s, l);
@@ -243,7 +254,7 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
         out.push(f.birch && rnd(6) < 0.8 ? { s: ts, l: tl, r: 0.3 * bare, scale: bare, birch: true } : { s: ts, l: tl, r: 0.35 * scale, scale });
       }
     }
-    return out;
+    return t.tunnels.length ? out.filter((q) => !this.tunnels.overTube(q.s, q.l, q.r + 1)) : out;
   }
   override rocks(c: number, b = 0): readonly Rock[] { return trackOn((c + 0.5) * ROW, b * BAND) ? NONE : super.rocks(c, b); }
   override *layRocks(c: number, b: number): Generator<void> { if (!trackOn((c + 0.5) * ROW, b * BAND)) yield* super.layRocks(c, b); }

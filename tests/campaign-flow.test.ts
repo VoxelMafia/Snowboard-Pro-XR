@@ -21,7 +21,7 @@ describe.each([[1337, true], [7, true], [1337, false]] as const)('seed %i, giant
           beside++;
           for (const s of [f.s, f.s + f.length]) for (const l of [f.lateral - f.width / 2, f.lateral, f.lateral + f.width / 2]) expect(share(s, l), `${t.def.id}: ${f.flow ?? f.kind} at ${f.s | 0}, ${f.lateral | 0}`).toBeLessThan(0.05);
         }
-        for (const q of fp.tunnels.tunnels(k, b)) for (let s = q.sa; s <= q.sb; s += 10) expect(share(s, q.l), `${t.def.id}: tunnel at ${q.sa | 0}, ${q.l | 0}`).toBeLessThan(0.05);
+        for (const q of fp.tunnels.tunnels(k, b)) if (!t.tunnels.includes(q)) for (let s = q.sa; s <= q.sb; s += 10) expect(share(s, q.l), `${t.def.id}: tunnel at ${q.sa | 0}, ${q.l | 0}`).toBeLessThan(0.05);
       }
     }
     expect(beside).toBeGreaterThan(50);

@@ -38,6 +38,10 @@ The finish has to lie within 1500 m of `at`. The middle line may swing up to 90 
 - Rails are caught by riding onto them; `ahead` gives room to line up. Lines of trunk 0.45 m over the snow work.
 - `slide(len)`: an avalanche breaks loose behind the rider and keeps about 25 to 50 m behind; it knocks over whoever is
   slower than about 19 m/s for long and stops after `len` metres. The headless rides do not have it.
+- `tunnel((q) => q.run(24).turn(..)...)` digs a tube round whatever is laid inside it; the turns' banks are the tube's floor.
+  Packed snow in it is fast (33 to 39 m/s). A short `fall` (12 or more) with a `drop()` right behind it is a way out high in an ice
+  wall. `lanes` makes several tubes side by side. No kickers or rails inside. `tests/campaign-tunnels.test.ts` checks that
+  a tunnel is open from end to end and its walls have no holes.
 - The pieces are documented at their methods in `TrackBuilder.ts`.
 
 ## Testing

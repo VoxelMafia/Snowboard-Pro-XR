@@ -1,5 +1,6 @@
 import type { Feature, LineLook } from '../terrain/FeaturePlacer';
 import { BAND } from '../terrain/FeaturePlacer';
+import { FLARE, type Tunnel } from '../terrain/Tunnels';
 import { faceLine, trackSpline } from './Region';
 
 /**
@@ -26,6 +27,8 @@ const SETTLE = [0, 6, 10.5, 14.2, 17, 19.4, 21.5, 23.2, 24.8, 26.2, 27.4], SETTL
 export const FAST = 1.25;
 /** Speeds a landing is laid out for, as shares of the plain rider's, and how hard each may come down, m/s into the snow (5 is a fall of 1.3 m; the legs take 15). */
 const SPEEDS = [0.55, 0.7, 0.85, 1, 1.12, FAST], LIMITS = [9, 8, 6, 5, 6, 9];
+/** A tunnel's tube if the track says nothing else. */
+const BORE = { w: 6.5, h: 7, cup: 1.8 }, FUNNEL = 36;
 /** Heights of the landing under trial, one a metre (scratch). */
 const LAND = new Float64Array(300);
 /** The speed q times a plain rider's v, m/s (nobody comes more than 6 m/s faster: the air holds them back). */
@@ -74,6 +77,20 @@ export interface KickOptions {
 
 /** One flight of the track as the builder reckons it: lip, speed, how far and how long, how far a fast rider flies, the speed a gap asks for, the hardest landing at any speed (m/s into the snow). */
 export interface Hit { s: number; name: string; v: number; far: number; air: number; top: number; gap: number; worst: number }
+export interface TunnelOptions {
+  /** Half the tube's width, its height, and how far its floor curves up the walls, metres. */
+  w?: number;
+  h?: number;
+  cup?: number;
+  /** How high the snow over it lies above its floor, and over how many metres it rises behind the way in and falls to the way out (short: the tunnel ends in a wall). */
+  hump?: number;
+  rise?: number;
+  fall?: number;
+  /** Several tubes side by side: where each runs, metres off the middle line, for x 0..1 from the way in to the way out. */
+  lanes?: readonly ((x: number) => number)[];
+}
+interface TunnelPlan { i0: number; i1: number; o: TunnelOptions }
+
 export type ZoneKind = 'highlight' | 'gap' | 'pipe' | 'slide';
 /** A stretch of the track that means something to the run (metres down the mountain). */
 export interface Zone { kind: ZoneKind; s0: number; s1: number; name: string }
@@ -117,6 +134,7 @@ export interface Track {
   readonly zones: readonly Zone[];
   readonly glows: readonly Glow[];
   readonly hits: readonly Hit[];
+  readonly tunnels: readonly Tunnel[];
   /** Seconds a plain rider needs, as reckoned. */
   readonly par: number;
 }
@@ -148,6 +166,7 @@ export class TrackBuilder {
   private readonly zones: Zone[] = [];
   private readonly glows: Glow[] = [];
   private readonly hits: Hit[] = [];
+  private readonly bores: TunnelPlan[] = [];
   private readonly bends: { i0: number; len: number; dl: number }[] = [];
   private readonly sp = trackSpline();
   private g = Math.tan(4 * RAD);
@@ -231,6 +250,27 @@ export class TrackBuilder {
     this.run(len, deg);
     this.zones.push({ kind: 'pipe', s0: s0 + 12, s1: this.s - 8, name });
     Object.assign(k, was);
+    return this;
+  }
+
+  /**
+   * A tunnel through snow and old ice round all that `ride` lays (turns, runs, rollers; no kicker and no
+   * rail): the track's floor is the tube's floor, its banks and all. At most 250 metres always fit, up to 500 where it
+   * begins early in a section. A short `fall` and a drop() right behind it is a way out high in a wall.
+   */
+  tunnel(ride: (t: this) => void, o: TunnelOptions = {}): this {
+    const k = this.now, was = { ...k }, i0 = this.y.length - 1;
+    k.w = o.w ?? BORE.w; k.wl = k.wr = 3; k.pi = 0;
+    // (its way in is a funnel: whoever comes in off the middle is led into the tube, never up over it)
+    for (let q = 1; q <= FUNNEL && q <= i0; q++) {
+      const i = i0 + 1 - q, f = 1 - smooth(q / FUNNEL);
+      this.w[i] = this.w[i]! + (k.w + FLARE - 1.5 - this.w[i]!) * f;
+      this.wl[i] = this.wl[i]! + (Math.max(8, this.wl[i]!) - this.wl[i]!) * f;
+      this.wr[i] = this.wr[i]! + (Math.max(8, this.wr[i]!) - this.wr[i]!) * f;
+    }
+    ride(this);
+    Object.assign(k, { w: was.w, wl: was.wl, wr: was.wr, pi: was.pi });
+    this.bores.push({ i0, i1: this.y.length - 1, o });
     return this;
   }
 
@@ -448,6 +488,24 @@ export class TrackBuilder {
     return {
       def, n, centre, start: def.at, finish: def.at + this.end, from, count, off, mid, half, left, right, bank, pipe, pack, ice, rock, cut,
       shapes: this.shapes, features: feats, trees: this.stands, posts: this.posts, zones: this.zones, glows: this.glows, hits: this.hits, par,
+      tunnels: this.bores.map((p, q) => this.bored(p, q, centre, mid)),
+    };
+  }
+
+  /** Tunnel q as the mountain digs it (Tunnel.bore). */
+  private bored(p: TunnelPlan, q: number, centre: number, mid: Float32Array): Tunnel {
+    const { i0, i1, o } = p, len = i1 - i0, w = o.w ?? BORE.w, ht = o.h ?? BORE.h, sa = this.def.at + i0;
+    const lanes = (o.lanes ?? [() => 0]).map((lane) => Float64Array.from({ length: len + 1 }, (_, i) => mid[HEAD + i0 + i]! + lane(i / len)));
+    let lo = Infinity, hi = -Infinity;
+    for (const a of lanes) for (const x of a) { lo = Math.min(lo, x); hi = Math.max(hi, x); }
+    const l = (lo + hi) / 2, amp = (hi - lo) / 2;
+    // (whoever asks about a place looks at this band only, and at tunnels that begin one section further up or down)
+    if (Math.abs(l) + amp + w + FLARE + 24 > BAND / 2) throw new Error(`track ${this.def.id}: the tunnel at ${i0} m swings out of its band`);
+    if (sa + len >= (Math.floor(sa / SECTION) + 2) * SECTION) throw new Error(`track ${this.def.id}: the tunnel at ${i0} m is too long to begin there`);
+    return {
+      id: 2 ** 45 + 2 ** 42 + this.n * 64 + q, sa, sb: sa + len, l: centre + l, amp, waves: 0, hump: o.hump ?? ht + 6, dig: 0, prof: null,
+      routes: lanes.map((a, i) => ({ side: i & 1 ? 1 : -1, lifted: false, kick: NaN, path: a.map((x) => x - l) })),
+      bore: { w, ht, cup: o.cup ?? BORE.cup, rise: o.rise ?? 30, fall: o.fall ?? 30 },
     };
   }
 
