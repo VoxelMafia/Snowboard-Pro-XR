@@ -67,7 +67,7 @@ export function buildMountainViews(deps: MountainViewDeps) {
   }
   const railView = new RailRenderer(features, quality.name === 'desktop' ? 16 : 12, quality.name === 'desktop');
   carSave.attach(scene, terrain, quality.name === 'desktop');
-  carSave.bindHeadset(renderer, camera);
+  carSave.bindHeadset(camera);
   scene.add(railView.group);
   // Backcountry kickers: blue paint on every lip, and a snow wedge where the coarse far ring would lose one.
   const kickerView = new KickerRenderer(features, terrain, quality.nearCell, terrainView.covered,

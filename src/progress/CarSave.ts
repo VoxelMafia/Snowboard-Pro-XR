@@ -152,21 +152,14 @@ export class CarSave {
   }
 
   private camera: THREE.Camera | null = null;
-  private renderer: THREE.WebGLRenderer | null = null;
 
-  /** Where the headset's head is (for the floating card); call once at start. */
-  bindHeadset(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
-    this.renderer = renderer;
+  /** Where the headset's head is (for the floating card); call once at start. The game's camera: three's own XR camera is in room space. */
+  bindHeadset(camera: THREE.Camera): void {
     this.camera = camera;
   }
 
-  private head(): THREE.Camera | null {
-    if (!this.renderer || !this.camera) return null;
-    return this.renderer.xr.isPresenting ? this.renderer.xr.getCamera() : this.camera;
-  }
-
   private placeCardInHeadset(): void {
-    const cam = this.head(), m = this.card.mesh;
+    const cam = this.camera, m = this.card.mesh;
     if (!cam || !m) return;
     cam.getWorldPosition(this.headPos);
     cam.getWorldDirection(this.fwd);
@@ -191,7 +184,7 @@ export class CarSave {
     this.card.update(dt);
     if (vr) {
       // Look at a peak to pick it.
-      const cam = this.head();
+      const cam = this.camera;
       if (cam) {
         cam.getWorldDirection(this.fwd);
         const yaw = Math.atan2(this.fwd.x, -this.fwd.z);

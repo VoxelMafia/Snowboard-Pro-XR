@@ -1414,7 +1414,7 @@ function renderFrame(alpha: number): void {
     placeGroundGlow(groundGlow, glowAt, glowNose, glowGround.height - origin.y, glowGround.normal);
   }
   if (view === 'third') riderModel.getEyePose(lampAt, lampQ);
-  else { const eye = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera; eye.getWorldPosition(lampAt); eye.getWorldQuaternion(lampQ); }
+  else { camera.getWorldPosition(lampAt); camera.getWorldQuaternion(lampQ); } // (in the headset too: three's own XR camera is in room space, not the world's)
   headlamp.update(lampAt, lampQ, view === 'third' ? 1 : -1, dark);
   vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001,
     !s.grounded && !s.crashed && !s.rail, Math.hypot(s.velocity.x, s.velocity.z));
