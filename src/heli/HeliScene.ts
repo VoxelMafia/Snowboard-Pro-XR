@@ -31,7 +31,7 @@ const MOVE = 1.5, HAND_OVER = 1.7;
 /** How far the helicopter is from the start, and the ring it is looked for in (m). */
 const NEAR = 13, FAR = 26;
 /** Snow blown up by the rotor, puffs a second. */
-const WASH = { fine: 95, light: 28 };
+const WASH = { fine: 95, light: 60 };
 
 const smooth = (x: number): number => { const t = Math.min(1, Math.max(0, x)); return t * t * t * (t * (6 * t - 15) + 10); };
 const angle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
@@ -222,11 +222,11 @@ export class HeliScene {
       now.a = a; now.r = r; now.y = shot.eye[1]; now.look.set(...shot.look); now.fov = shot.fov;
     }
     // On an upright screen: further back, and the helicopter over the words.
-    const tall = Math.min(1, Math.max(0, (1.25 - aspect) / 0.8)), back = 1 + tall * (r < 4 ? 0.3 : 0.55);
+    const tall = Math.min(1, Math.max(0, (1.25 - aspect) / 0.8)), near = r < 5, back = 1 + tall * (near ? 0.7 : 0.55);
     // A hand holds it: it breathes.
     const sway = Math.sin(t * 0.31) * 0.035 + Math.sin(t * 0.83) * 0.006, rr = (now.r + Math.sin(t * 0.23) * now.r * 0.02) * back;
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw), ex = Math.sin(now.a + sway) * rr, ez = Math.cos(now.a + sway) * rr;
-    const lookY = now.look.y - tall * (r < 4 ? 0.5 : 2.4);
+    const lookY = now.look.y - tall * (near ? 0.9 : 2.4);
     this.eye.set(this.spot.x + ex * c + ez * s, this.spot.y + now.y + Math.sin(t * 0.41) * 0.04, this.spot.z - ex * s + ez * c);
     this.eye.y = Math.max(this.eye.y, this.ground(this.eye.x, this.eye.z) + 0.55);
     this.at.set(this.spot.x + now.look.x * c + now.look.z * s, this.spot.y + lookY, this.spot.z - now.look.x * s + now.look.z * c);

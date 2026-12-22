@@ -215,6 +215,8 @@ export function crewMaterial(u: CrewUniforms): THREE.Material {
       .replace('#include <begin_vertex>', 'vec3 transformed = crewP;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvFade *= smoothstep(1.2, 2.8, length(mvPosition.xyz));');
     sh.fragmentShader = sh.fragmentShader
+      // Thinned out, a few slivers of cloth face inwards: they take their light as the cloth around them does.
+      .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
       .replace('#include <common>', '#include <common>\nuniform sampler2D uDeck;\nuniform float uGlow;\nvarying vec4 vDeck;\nvarying vec2 vDeckUv;\nvarying float vFade;\nvarying float vEdge;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * uGlow * 4.0 * vEdge;')
       .replace('#include <color_fragment>', `${FADE}
