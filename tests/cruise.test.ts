@@ -16,8 +16,7 @@ describe('cruising', () => {
     const all = lines.join('\n');
     // (0.15 before the backcountry kickers: the bench lines now ride straight over a few and fly,
     // which is the kickers doing their job; no bail, everything else is unchanged)
-    // (and 0.2 before the open flow lines, whose poppers stand on about every line down the face)
-    expect(air / n, all).toBeLessThan(0.22);
+    expect(air / n, all).toBeLessThan(0.2);
     expect(tilt / n, all).toBeLessThan(55);
     expect(speed / n, all).toBeGreaterThan(60);
     expect(hops, all).toBeLessThanOrEqual(4);

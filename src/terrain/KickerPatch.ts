@@ -21,6 +21,10 @@ export const MAX_BOXES = 4;
 const W = new Float64Array(2);
 const W2 = new Float64Array(2);
 
+/** New vertices, and triangles at most, of a box of Ni x Nj grid quads laid n times as fine. */
+const vertsOf = (Ni: number, Nj: number, n: number): number => (Ni * n - 1) * (Nj * n - 1);
+const trisOf = (Ni: number, Nj: number, n: number): number => Ni * n * Nj * n * 2 + 4 * (Ni + Nj) * n;
+
 export class KickerPatcher {
   /** Fine node -> vertex index, reused. */
   private node = new Int32Array(0);
@@ -81,14 +85,18 @@ export class KickerPatcher {
   mesh(t: TunnelTile, out: TunnelBuffers, idx: Float32Array, avoid: TunnelPatch | null = null): TunnelPatch | null {
     const nb = this.collect(t, avoid);
     if (nb === 0) return null;
-    // Every kicker gets its share of the spare vertices and indices, the big ones before the poppers; one that would not fit keeps the
-    // plain grid (a box then reported as empty, -1).
-    let verts = 0, tris = 0;
-    const B = this.boxes, more: number[] = [];
+    // Every kicker gets its share of the spare vertices and indices, the big ones before the poppers, but
+    // leaves what those after it need to be laid finer at all; one that would not fit keeps the plain
+    // grid (a box then reported as empty, -1).
+    let verts = 0, tris = 0, laterV = 0, laterT = 0;
+    const B = this.boxes, more: number[] = [], ni = (k: number): number => B[k * 4 + 1]! - B[k * 4]! + 1, nj = (k: number): number => B[k * 4 + 3]! - B[k * 4 + 2]! + 1;
+    for (let k = 0; k < nb; k++) { laterV += vertsOf(ni(k), nj(k), 2); laterT += trisOf(ni(k), nj(k), 2); }
     let first = -1;
     for (let k = 0; k < nb; k++) {
-      const left = (k < this.big ? this.big : nb) - k, got = this.layBox(t, out, idx, B[k * 4]!, B[k * 4 + 1]!, B[k * 4 + 2]!, B[k * 4 + 3]!, verts, tris,
-        Math.floor((t.cap - verts) / left), Math.floor((idx.length / 3 - tris) / left));
+      const left = (k < this.big ? this.big : nb) - k, needV = vertsOf(ni(k), nj(k), 2), needT = trisOf(ni(k), nj(k), 2), freeV = t.cap - verts, freeT = idx.length / 3 - tris;
+      laterV -= needV; laterT -= needT;
+      const got = this.layBox(t, out, idx, B[k * 4]!, B[k * 4 + 1]!, B[k * 4 + 2]!, B[k * 4 + 3]!, verts, tris,
+        Math.floor(Math.min(freeV / left, Math.max(needV, freeV - laterV))), Math.floor(Math.min(freeT / left, Math.max(needT, freeT - laterT))));
       if (!got) continue;
       verts += got[0]; tris += got[1];
       if (first < 0) first = k; else more.push(B[k * 4]!, B[k * 4 + 1]!, B[k * 4 + 2]!, B[k * 4 + 3]!);
@@ -104,8 +112,7 @@ export class KickerPatcher {
     const Ni = qi1 - qi0 + 1, Nj = qj1 - qj0 + 1;
     // As fine as fits: new vertices are every fine node but the grid's own.
     let n = Math.max(1, Math.round(cell / FINE));
-    const need = (m: number): number => (Ni * m - 1) * (Nj * m - 1);
-    while (n > 1 && (need(n) > vCap || Ni * n * Nj * n * 2 + 4 * (Ni + Nj) * n > tCap)) n--;
+    while (n > 1 && (vertsOf(Ni, Nj, n) > vCap || trisOf(Ni, Nj, n) > tCap)) n--;
     if (n < 2) return null;
     const P = Ni * n + 1, Q = Nj * n + 1;
     if (this.node.length < P * Q) this.node = new Int32Array(P * Q);

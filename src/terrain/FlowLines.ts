@@ -57,18 +57,26 @@ function shaped(fp: FeaturePlacer, hits: readonly Feature[], s: number, l: numbe
   return add;
 }
 
-/** Flies a popper of height H off its lip at (lip, l): does the ground take every speed softly? */
-function lands(fp: FeaturePlacer, b: number, lip: number, l: number, H: number, open: boolean): boolean {
-  const hits = nearby(fp, b, lip - (open ? 50 : 10), lip + 90, l);
-  const cp = Math.cos(fp.pitchAt(lip)), kept = new Map<number, number>();
-  // (every flight reads the same ground: once a half metre)
-  const y = (s: number): number => {
-    const q = Math.round(2 * s), had = kept.get(q);
-    if (had !== undefined) return had;
-    const h = fp.runY(q / 2) + fp.groundOffset(q / 2, l) + shaped(fp, hits, q / 2, l);
-    kept.set(q, h);
+/** The bare ground down one line, by the half metre: every flight along it reads the same snow, so each spot is worked out once. */
+type Bare = Map<number, number>;
+
+/** The ground poppers off (lip, l) are flown over, whatever their height. */
+function groundAt(fp: FeaturePlacer, b: number, lip: number, l: number, open: boolean, bare: Bare): (s: number) => number {
+  const hits = nearby(fp, b, lip - (open ? 50 : 10), lip + 90, l).filter((g) => Math.abs(l - g.lateral) < g.width / 2 + 45), kept: Bare = new Map();
+  return (s) => {
+    const q = Math.round(2 * s);
+    let h = kept.get(q);
+    if (h !== undefined) return h;
+    let own = bare.get(q);
+    if (own === undefined) bare.set(q, (own = fp.runY(q / 2) + fp.groundOffset(q / 2, l)));
+    kept.set(q, (h = own + shaped(fp, hits, q / 2, l)));
     return h;
   };
+}
+
+/** Flies a popper of height H off its lip at lip: does the ground y take every speed softly? */
+function lands(fp: FeaturePlacer, lip: number, H: number, open: boolean, y: (s: number) => number): boolean {
+  const cp = Math.cos(fp.pitchAt(lip));
   const y0 = y(lip), rise = (POW * H) / (RAMP * cp) + (y0 - y(lip - 6)) / (6 * cp), a = Math.atan(rise);
   for (let i = 0; i < SPEEDS.length; i++) if (landingHit(y, cp, lip, y0 + H, a, SPEEDS[i]!) > INTO[i]!) return false;
   // (nor may the run-out break away under them: off a roll below the landing they would fly again, and far)
@@ -118,6 +126,8 @@ function clear(fp: FeaturePlacer, b: number, f: Feature, own: readonly Tunnel[],
   for (const p of (peaks ??= heliPeaks(SPAWN_S, SPAWN_L))) if (p.s > f.s - 60 && p.s < end + 40 && Math.abs(p.l - f.lateral) < 70) return false;
   for (const g of nearby(fp, b, f.s, end, f.lateral)) {
     if (g === rim || g.kind === 'glade') continue; // (trees keep off a hit by themselves)
+    // (most lie far off: nothing below asks about them)
+    if (g.s > end + 6 || g.s + g.length + 25 < f.s || (g.kind !== 'couloir' && Math.abs(g.lateral - f.lateral) > (g.width + f.width) / 2 + 60)) continue;
     // (a couloir's walls and rims are ridden: only where they rise or fall across a hit's own ground are they in its way)
     if (g.kind === 'couloir') { if (!even(fp, g, f)) return false; continue; }
     const beside = Math.abs(g.lateral - f.lateral) < (g.width + f.width) / 2 + 4;
@@ -126,8 +136,9 @@ function clear(fp: FeaturePlacer, b: number, f: Feature, own: readonly Tunnel[],
     if (g.sculpt && Math.abs(g.lateral - f.lateral) < f.width / 2 + 54 && g.s < end && f.s < g.s + g.length) return false;
     if (fp.shapes(g, f)) return false;
   }
-  const near: Tunnel[] = [];
-  for (const t of fp.tunnels.within(f.s - 10, end + 10, f.lateral - 60, f.lateral + 60, near)) {
+  // (this face's tunnels only: each lies wholly inside its own band, so the faces beside need not be laid out for it)
+  const near: Tunnel[] = [], bc = fp.bandCenter(b);
+  for (const t of fp.tunnels.within(f.s - 10, end + 10, Math.max(bc - 99, f.lateral - 60), Math.min(bc + 99, f.lateral + 60), near)) {
     if (own.includes(t)) continue;
     if (rim && t.gorge) {
       // (over a gallery's whole roof the rim is as firm as ever; its mouths and its sky hole are not)
@@ -140,15 +151,15 @@ function clear(fp: FeaturePlacer, b: number, f: Feature, own: readonly Tunnel[],
 }
 
 /** A popper with its lip at (lip, l), as high as lands softly, its landing cut to fit its section; null where it does not fit. */
-function popper(fp: FeaturePlacer, b: number, flow: FlowRole, lip: number, l: number, own: readonly Tunnel[], rim: Feature | null = null): Feature | null {
+function popper(fp: FeaturePlacer, b: number, flow: FlowRole, lip: number, l: number, own: readonly Tunnel[], rim: Feature | null = null, bare: Bare = new Map()): Feature | null {
   const L = fp.sectionLength, s = lip - RAMP - TRACK, landing = Math.min(LANDING, (Math.floor(s / L) + 1) * L - lip - 3);
   if (landing < MIN_LANDING) return null;
-  for (const H of HEIGHTS) {
-    const f = blank('stepDown', flow, s, l, TRACK + RAMP + 1 + landing, WIDTH, H);
-    f.inRun = TRACK + RAMP; f.runIn = TRACK; f.rampPow = POW; f.deck = 1; f.landing = landing;
-    if (!clear(fp, b, f, own, rim)) return null;
-    if (lands(fp, b, lip, l, H, flow === 'open')) return f;
-  }
+  const f = blank('stepDown', flow, s, l, TRACK + RAMP + 1 + landing, WIDTH, HEIGHTS[0]!);
+  f.inRun = TRACK + RAMP; f.runIn = TRACK; f.rampPow = POW; f.deck = 1; f.landing = landing;
+  // (its height changes nothing about the ground it needs)
+  if (!clear(fp, b, f, own, rim)) return null;
+  const y = groundAt(fp, b, lip, l, flow === 'open', bare);
+  for (const H of HEIGHTS) if (lands(fp, lip, H, flow === 'open', y)) { f.height = H; return f; }
   return null;
 }
 
@@ -268,20 +279,32 @@ function openLines(fp: FeaturePlacer, k: number, b: number, others: readonly Fea
   // (a second between a line's hits and any other flow hit on it)
   const free = (list: readonly Feature[] | null): list is Feature[] => list !== null && list.every((f) => f.s >= s0 && end(f) <= s1
     && !others.some((g) => Math.abs(g.lateral - f.lateral) < (g.width + f.width) / 2 + 6 && g.s < end(f) + 24 && f.s < end(g) + 24));
+  // (the search comes back to the same spots again and again: each popper, each rail and the snow of each line once)
+  const seen = new Map<string, Feature[] | null>(), snow = new Map<number, Bare>();
+  const once = (key: string, make: () => Feature[] | null): Feature[] | null => {
+    let got = seen.get(key);
+    if (got === undefined) seen.set(key, (got = make()));
+    return got;
+  };
+  const pop = (lip: number, l: number): Feature[] | null => once(`p${lip}/${l}`, () => {
+    let bare = snow.get(l);
+    if (!bare) snow.set(l, (bare = new Map()));
+    const f = popper(fp, b, 'open', lip, l, [], null, bare);
+    return f && [f];
+  });
+  const tube = (s: number, l: number, pieces: number): Feature[] | null => once(`r${pieces}/${s}/${l}`, () => rail(fp, b, 'open', s, l, pieces, []));
   let lines = 0;
-  const lone = (f: Feature | null): Feature[] | null => f && [f];
   for (let i = 0; i < LANES && lines < MOST; i++) {
     const l = bc + ((pick + i * 5) % LANES - (LANES - 1) / 2) * LANE;
     if (out.some((f) => Math.abs(f.lateral - l) < APART)) continue;
     const step = 9, shift = (pick >>> 8) % step;
     lane: for (let s = s0 + shift; s < s1 - 60; s += step) {
-      const first = [lone(popper(fp, b, 'open', s + TRACK + RAMP, l, [])), rail(fp, b, 'open', s, l, 3, [])];
       for (let j = 0; j < 2; j++) {
-        const head = first[j]!;
+        const head = j === 0 ? pop(s + TRACK + RAMP, l) : tube(s, l, 3);
         if (!free(head)) continue;
         const from = j === 0 ? s + TRACK + RAMP + RAIL_AFTER : s + 3 * PIECE + RAIL_EXIT;
         for (const on of [0, 6, 12, 20, 30, 42]) for (const dl of [0, 3, -3, 6, -6]) {
-          const at = from + on, next = j === 0 ? rail(fp, b, 'open', at, l + dl, 4, []) ?? rail(fp, b, 'open', at, l + dl, 3, []) ?? lone(popper(fp, b, 'open', at + TRACK + RAMP, l + dl, [])) : lone(popper(fp, b, 'open', at, l + dl, []));
+          const at = from + on, next = j === 0 ? tube(at, l + dl, 4) ?? tube(at, l + dl, 3) ?? pop(at + TRACK + RAMP, l + dl) : pop(at, l + dl);
           if (!free(next)) continue;
           out.push(...head, ...next);
           lines++;
@@ -297,8 +320,8 @@ function openLines(fp: FeaturePlacer, k: number, b: number, others: readonly Fea
 export function designFlow(fp: FeaturePlacer, k: number, b: number): Feature[] {
   const L = fp.sectionLength, out: Feature[] = [], reach: Feature[] = [], here = (f: Feature): boolean => Math.floor(f.s / L) === k;
   const touch = (f: Feature): boolean => out.some((g) => Math.abs(g.lateral - f.lateral) < (g.width + f.width) / 2 + 3 && g.s < f.s + f.length + 8 && f.s < g.s + g.length + 8);
-  // (a long tunnel starts two sections above the one its exit feeds, at most)
-  for (let q = Math.max(1, k - 3); q <= k + 1; q++) for (const t of fp.tunnels.tunnels(q, b)) {
+  // (a long tunnel ends short of the second section below its own: from further up none reaches here)
+  for (let q = Math.max(1, k - 2); q <= k + 1; q++) for (const t of fp.tunnels.tunnels(q, b)) {
     if (t.sb < k * L - 140 || t.sa > (k + 1) * L + 60) continue;
     // (copies: each section numbers its own)
     reach.push(...chainOf(fp, b, t));

@@ -458,29 +458,37 @@ export class Tunnels {
     const even = (k & 1) === 0, L = this.fp.sectionLength, s0 = k * L, bc = this.fp.bandCenter(b), end = s0 + (even ? 2 * L - 30 : L - 8);
     const hits = even ? [...this.fp.laidOut(k, b), ...this.fp.laidOut(k + 1, b)] : this.fp.laidOut(k, b);
     const others = even ? [...this.laid(k - 1, b), ...this.laid(k, b), ...this.laid(k + 1, b)] : [...this.tunnels(k - 1, b), ...this.laid(k, b)];
-    const lay = (a: number, l: number, roof: boolean, calm: boolean): boolean => {
-      if (a < s0 + 8 || a >= s0 + L) return false;
+    // The first place that fits and whose run-in keeps fast riders on the snow; where there is none, the first that fits.
+    let rough: Tunnel | null = null;
+    const calm = (a: number, l: number, roof: boolean): Tunnel | null => {
+      if (a < s0 + 8 || a >= s0 + L) return null;
       for (const len of roof ? ROOF_BACKS : EYE_LENS) {
-        const t = this.slimAt(k, b, out.length, a, l, roof, len, end, hits, others, calm);
-        if (!t) continue;
-        out.push(t); others.push(t);
-        return true;
+        const t = this.slimAt(k, b, out.length, a, l, roof, len, end, hits, others);
+        if (t && !this.flownOver(t, hits)) return t;
+        rough ??= t;
       }
-      return false;
+      return null;
+    };
+    const lay = (t: Tunnel | null): void => {
+      if ((t ??= rough)) { out.push(t); others.push(t); }
+      rough = null;
     };
     for (const q of others.slice()) {
-      let done = false;
-      for (const calm of [true, false]) for (const roof of [true, false]) for (let gap = 36; gap <= 60 && !done; gap += 6) done = lay(q.sb + gap, q.l, roof, calm);
+      let t: Tunnel | null = null;
+      for (const roof of [true, false]) for (let gap = 36; gap <= 60 && !t; gap += 6) t = calm(q.sb + gap, q.l, roof);
+      lay(t);
     }
     const pick = hash2(this.seed ^ 0x3c5d, this.key(k, b)) % ROOF_AT.length;
-    if (!out.some((t) => t.end !== undefined)) search: for (const calm of [true, false]) for (let i = 0; i < ROOF_AT.length; i++) for (let a = s0 + 14; a < s0 + L; a += 4) {
-      if (lay(a, bc + ROOF_AT[(pick + i * 5) % ROOF_AT.length]!, true, calm)) break search;
+    if (!out.some((t) => t.end !== undefined)) {
+      let t: Tunnel | null = null;
+      for (let i = 0; i < ROOF_AT.length && !t; i++) for (let a = s0 + 14; a < s0 + L && !t; a += 4) t = calm(a, bc + ROOF_AT[(pick + i * 5) % ROOF_AT.length]!, true);
+      lay(t);
     }
     return out;
   }
 
-  /** A slim tunnel from (a, l), or null if its ground is taken or too rough (`calm`: or if its run-in throws fast riders over its mouth; the face takes such a one only where it has no better). */
-  private slimAt(k: number, b: number, n: number, a: number, l: number, roof: boolean, last: number, end: number, hits: readonly Feature[], others: readonly Tunnel[], calm: boolean): Tunnel | null {
+  /** A slim tunnel from (a, l), or null if its ground is taken or too rough. */
+  private slimAt(k: number, b: number, n: number, a: number, l: number, roof: boolean, last: number, end: number, hits: readonly Feature[], others: readonly Tunnel[]): Tunnel | null {
     const len = roof ? ROOF_LIP + last : last, e = a + len;
     if (e > end) return null;
     const route: Route = { side: -1, lifted: false, kick: NaN, from: 0, to: roof ? ROOF_LIP + 3 : len };
@@ -502,7 +510,7 @@ export class Tunnels {
     }
     if (this.atPeak(a, e, l) || !this.smooth(a, e, l, TUBE_W, hits) || !this.roadClear(a, e, l, side)) return null;
     if (roof && !(this.layBack(t) && this.roofLands(t, hits))) return null;
-    return calm && this.flownOver(t, hits) ? null : t;
+    return t;
   }
 
   /** Builds a roof kicker's landing: false where its foot lies too deep to fill up. */
@@ -698,7 +706,7 @@ export class Tunnels {
     let p2 = NaN, p1 = NaN;
     // The bare ground first (cheap: most spots fail here).
     for (let s = a - 6; s <= b + 6; s += 4) {
-      const c = g.groundOffset(s, l), lo = g.groundOffset(s, l - half), hi = g.groundOffset(s, l + half);
+      const c = this.offsetAt(s, l), lo = this.offsetAt(s, l - half), hi = this.offsetAt(s, l + half);
       if (Math.abs(hi - lo) > half * 2 * 0.45) return false;
       if (Math.abs(c - (lo + hi) / 2) > 2 + half * 0.05) return false;
       if (!Number.isNaN(p2) && Math.abs(p2 - 2 * p1 + c) > 3) return false;
@@ -715,9 +723,9 @@ export class Tunnels {
     }
     let q1 = NaN;
     for (let s = a - 6; s <= b + 6; s += 4) {
-      const c = g.groundOffset(s, l), q = c + this.shapedBy(near, s, l);
+      const c = this.offsetAt(s, l), q = c + this.shapedBy(near, s, l);
       if (near.length > 0) {
-        const qlo = g.groundOffset(s, l - half) + this.shapedBy(near, s, l - half), qhi = g.groundOffset(s, l + half) + this.shapedBy(near, s, l + half);
+        const qlo = this.offsetAt(s, l - half) + this.shapedBy(near, s, l - half), qhi = this.offsetAt(s, l + half) + this.shapedBy(near, s, l + half);
         if (Math.abs(qhi - qlo) > half * 2 * 0.45 || Math.abs(q - (qlo + qhi) / 2) > 2 + half * 0.05) return false;
       }
       if (!Number.isNaN(q1) && g.runY(s - 4) + q1 - g.runY(s) - q > 4 * Math.cos(g.pitchAt(s)) * Math.tan(MAX_GRADE)) return false;
@@ -726,6 +734,19 @@ export class Tunnels {
     return true;
   }
   private readonly nearHits: Feature[] = [];
+
+  /** The mountain's own relief at exactly (s, l), kept: the searches try one line down a face every few metres and ask about the same spots each time. */
+  private offsetAt(s: number, l: number): number {
+    let line = this.offsets.get(l);
+    if (!line) {
+      if (this.offsets.size > 400) this.offsets.clear();
+      this.offsets.set(l, (line = new Map()));
+    }
+    let y = line.get(s);
+    if (y === undefined) line.set(s, (y = this.fp.groundOffset(s, l)));
+    return y;
+  }
+  private readonly offsets = new Map<number, Map<number, number>>();
 
   /** The system whose spur reaches (s, l), if any: the one with the nearest tube, where a spur's flank and a gallery's reach share ground. */
   private systemAt(s: number, l: number, pad: number): Tunnel | null {
