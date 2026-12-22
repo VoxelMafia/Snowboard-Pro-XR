@@ -43,6 +43,7 @@ import { Doing, still } from './net/Motion';
 import { PeerNetwork } from './net/PeerNetwork';
 import { Room } from './net/Room';
 import { cleanCode } from './net/RoomCode';
+import { Framing } from './menu/Framing';
 import { GameMenu } from './menu/GameMenu';
 import { DreamCamera, SaverPage, Screensaver, watchInput } from './flow/Screensaver';
 import './flow/screensaver.css';
@@ -173,13 +174,14 @@ const touch = !tooling && wantsTouch(params) ? new TouchControls() : null;
 const virtualDriver = virtualDriverMode ? new VirtualTestDriver(physics, spline, features, bus, terrain) : null;
 const flatSource: InputSource = virtualDriver ?? (autopilotMode ? new Autopilot(physics, spline, features) : desktop);
 let source: InputSource = flatSource;
-/** The dream line: left alone at the start, the game rides by itself until anything is touched (?screensaver=<seconds>, 0 = never). */
+/** The dream line: at the start the game rides by itself behind the menu, which fades when left alone (?screensaver=<seconds until then>, 0 = no dream line). */
 const saver = new Screensaver(Math.max(0, Number(params.get('screensaver') ?? 25) || 0));
 const saverCam = new DreamCamera();
 const saverPage = new SaverPage();
 let saverPilot: Autopilot | null = null;
 let saverStuck = 0;
 let saverLines = 0;
+const framing = new Framing();
 watchInput(saver);
 /** Filled in place every frame for the HUD and the sound mix: the ride loop allocates nothing. */
 const hudData = { edgeDeg: 0, speedKmh: 0, flow: 0, carving: false } as Parameters<typeof rig.hud.update>[1];
@@ -416,14 +418,14 @@ let timeSentAt = 0;
   room.onData = (f, d) => { if (!(f.minds && timePick.hear(d))) snowballs?.(f, d); };
 }
 const canPickTime = (): boolean => room.state !== 'in' || room.host;
-const pickTime = (): void => {
-  if (!canPickTime() || flow.state !== 'hold' || !physics.state.holding || runOver) return;
-  timePick.next();
+const pickTime = (by = 1): void => {
+  if (!canPickTime() || runOver || !(saver.on || (flow.state === 'hold' && physics.state.holding))) return;
+  timePick.step(by);
   if (room.state === 'in') room.broadcast(timePick.message());
-  menu.timeOfDay(timePick.name, false);
 };
 addEventListener('keydown', (e) => { if (e.code === 'KeyT' && !e.repeat) pickTime(); });
 menu.onTime = pickTime;
+menu.onRestart = () => { flow.restart(); };
 // Settings > Reset ghosts: every kept run and remembered track goes; scores and progress stay.
 menu.onResetGhosts = () => {
   try { forgetAllRuns(localStorage); forgetAllTracks(localStorage); } catch { /* no storage: nothing kept */ }
@@ -1183,7 +1185,7 @@ function renderFrame(alpha: number): void {
   // VR starts in first person (body-tracked riding); desktop goes back to its own view afterwards.
   if (xr.active !== wasXR) {
     wasXR = xr.active;
-    if (wasXR) { menu.hide(); desktopView = view; view = params.get('view') === 'third' ? 'third' : 'first'; }
+    if (wasXR) { menu.hide(); framing.update(0, camera, 0, true); desktopView = view; view = params.get('view') === 'third' ? 'third' : 'first'; }
     else { view = desktopView; applyView(); }
   }
   const third = view === 'third' || (xr.active && s.crashed);
@@ -1463,7 +1465,12 @@ function renderFrame(alpha: number): void {
   if (jump || hail) jumpAsked = true;
   if (jumpAsked) jumpToFriend();
   updateSaver(dt, now);
-  if (menu.open) { crosshair.show(false); if (!saver.on && !saver.padQuiet) menu.pad(); return; }
+  if (menu.open) {
+    crosshair.show(false);
+    menu.timeOfDay(timePick.name, !canPickTime() ? 'host' : saver.on || atStart ? '' : 'riding');
+    if (!saver.film && !saver.padQuiet) menu.pad();
+    return;
+  }
   if (foot.takeToggle(dt, xr.active ? xr.input.body : null)) toggleFoot();
   crosshair.show(foot.active && !xr.active);
   if (foot.active) {
@@ -1488,7 +1495,6 @@ function renderFrame(alpha: number): void {
   if (xrNew & ((1 << 5) | (1 << 13)) && atStart) pickTime();
   // The host tells newcomers the hour too, every two seconds while in a room.
   if (room.state === 'in' && room.host && now - timeSentAt > 2000) { timeSentAt = now; room.broadcast(timePick.message()); }
-  menu.timeOfDay(timePick.name, !canPickTime());
   if (xrNew & (1 << 11) && !menu.open) settings.set('station', stationAfter(settings.now.station, 1));
   xrButtonsWas = xrButtons;
   // R / Menu: a new run from the summit, at any time.
@@ -1542,8 +1548,6 @@ telemetry.watch('radio', () => radio.state);
 applyView();
 // The menu stands over the summit, where the rider waits; Play begins the visit.
 if (useMenu) { flow.begin(false); openMenu(); } else beginSitting();
-// The visit opens on the dream line: it rides behind the menu from the first frame, until anything is touched.
-saver.idle = saver.delay;
 let lastXRT = -1;
 let cpuMs = 0;
 const animate = (t: number, frame?: XRFrame): void => {
@@ -1623,7 +1627,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, s
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { origin, foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { origin, foot, room, competition, spray, friends, menu, saver, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
@@ -1749,7 +1753,19 @@ function saverRide(): void {
   source = saverPilot;
   saverStuck = 0;
 }
-/** Once a frame: begin the dream line when the game is left alone at the start, film it, and give the board back at the first touch. */
+/** The board is given back: on the summit, standing, as the game was left. (Into the headset: that start has already placed the rider.) */
+function saverDone(): void {
+  if (source === saverPilot) source = flatSource;
+  saverPilot = null;
+  saverCam.end(chase);
+  saverPage.film(false);
+  competition.paused = false;
+  delete input.flip;
+  delete input.spin;
+  input.spot = 0;
+  if (!xr.active) flow.restart();
+}
+/** Once a frame: ride the dream line behind the menu at the start, film it, and let the menu fade when it is left alone. */
 function updateSaver(dt: number, now: number): void {
   const s = physics.state, pad = findPad();
   let busy = false;
@@ -1765,23 +1781,13 @@ function updateSaver(dt: number, now: number): void {
     callMenu();
   }
   const can = useMenu && menu.open && !xr.active && room.state === 'off';
-  const change = saver.update(dt, saver.on ? can : can && waiting);
+  const change = saver.update(dt, saver.on ? can : can && waiting, menu.page === 'ride');
   if (change === 'start') {
     saverRide();
     saverCam.begin(chase);
-    saverPage.show();
-  } else if (change === 'stop') {
-    if (source === saverPilot) source = flatSource;
-    saverPilot = null;
-    saverCam.end(chase);
-    saverPage.hide();
-    competition.paused = false;
-    delete input.flip;
-    delete input.spin;
-    input.spot = 0;
-    // Back on the summit, standing, as the game was left. (Into the headset: that start has already placed the rider.)
-    if (!xr.active) flow.restart();
-  }
+  } else if (change === 'stop') saverDone();
+  saverPage.film(saver.film);
+  framing.update(dt, camera, saver.film ? 0 : menu.rider, xr.active || !menu.open);
   if (!saver.on) return;
   saverCam.update(dt, chase, !s.grounded && !s.rail);
   // A line that has ended (buried, or stopped dead somewhere) or run long begins again from the top.
@@ -1804,9 +1810,10 @@ function callMenu(): void {
 function openMenu(): void {
   view = 'third';
   applyView();
-  menu.show(room.state === 'in' ? 'friends' : 'main');
+  menu.show(room.state === 'in' ? 'friends' : 'ride', !(flow.state === 'hold' && physics.state.holding));
 }
 menu.onPlay = () => {
+  if (saver.end()) saverDone();
   touch?.goFull();
   sound.wake();
   radio.wake();

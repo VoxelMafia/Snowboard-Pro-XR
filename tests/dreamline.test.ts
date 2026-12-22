@@ -10,27 +10,41 @@ import { SlopeSpline } from '../src/terrain/SlopeSpline';
 import { DreamCamera, Screensaver } from '../src/flow/Screensaver';
 
 describe('dream line', () => {
-  it('begins when left alone, and the first touch ends it', () => {
+  it('rides behind the menu at once; left alone the menu fades, and a touch only brings it back', () => {
     const s = new Screensaver(10);
-    expect(s.update(9, true)).toBe(null);
-    expect(s.input()).toBe(false); // a touch before it began only starts the wait again
-    expect(s.update(9, true)).toBe(null);
-    expect(s.update(2, false)).toBe(null); // not at the start: it waits
+    expect(s.update(0.1, false)).toBe(null); // not at the start: it waits
     expect(s.update(0.1, true)).toBe('start');
     expect(s.on).toBe(true);
-    expect(s.update(5, true)).toBe(null);
+    expect(s.film).toBe(false);
+    expect(s.input()).toBe(false); // a press on the menu goes to the menu
+    expect(s.update(9, true)).toBe(null);
+    expect(s.film).toBe(false);
+    s.update(2, true, false); // a page is being read
+    expect(s.film).toBe(false);
+    s.update(0.1, true);
+    expect(s.film).toBe(true);
     expect(s.input()).toBe(true);
-    expect(s.update(0.016, true)).toBe('stop');
-    expect(s.on).toBe(false);
-    expect(s.update(1, true)).toBe(null);
-    expect(new Screensaver(0).update(1e6, true)).toBe(null); // 0 = never
+    expect(s.film).toBe(false);
+    expect(s.update(0.016, true)).toBe(null); // and the ride goes on
+    expect(s.on).toBe(true);
   });
 
-  it('the pad button that woke the game is not a menu press until it is let go', () => {
+  it('Play ends it once, and 0 turns it off', () => {
+    const s = new Screensaver(10);
+    expect(s.end()).toBe(false);
+    s.update(0.1, true);
+    expect(s.end()).toBe(true);
+    expect(s.on).toBe(false);
+    expect(s.update(0.016, false)).toBe(null); // no second stop
+    expect(new Screensaver(0).update(1e6, true)).toBe(null);
+  });
+
+  it('the pad button that ended the film is not a menu press until it is let go', () => {
     const s = new Screensaver(1);
+    s.update(0.1, true);
     s.update(2, true);
     s.pad(true);
-    expect(s.update(0.016, true)).toBe('stop');
+    expect(s.film).toBe(false);
     expect(s.padQuiet).toBe(true);
     s.pad(true);
     expect(s.padQuiet).toBe(true);
@@ -40,8 +54,10 @@ describe('dream line', () => {
 
   it('ends when it may not go on (into the headset, into a room)', () => {
     const s = new Screensaver(1);
+    s.update(0.1, true);
     s.update(2, true);
     expect(s.update(0.016, false)).toBe('stop');
+    expect(s.film).toBe(false);
   });
 
   it('the camera flies between shots and goes back to where it was', () => {

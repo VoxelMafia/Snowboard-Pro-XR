@@ -41,3 +41,14 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Spray lit by the scene's own lights
 - [x] Black cloth that shows its folds
 - [ ] Round 2: first visit to riding in under 5 s, then the far massif's snow
+
+## Full-screen game menu (2026-12-22)
+
+Darius: "Expand the Menu with the Auto Run in Background to a Full Screen no scroll One Pager with Full Screen Game Menue".
+
+- [ ] The run rides on behind the menu; only left alone does the menu fade to the plain film
+- [ ] One page: big entries left, the page of the entry chosen right, quick choices in the corner, never a scrollbar
+- [ ] A Tracks page fed through `TrackSource` (campaign thread fills it), solo and in a room
+- [ ] Mouse, keyboard, pad and touch; prompts follow the device in use; VR buttons first on a headset
+- [ ] `tools/menu/fit.mjs`: every page at many screen sizes, nothing outside the screen, nothing scrolls
+- [ ] Type check, tests, screenshots

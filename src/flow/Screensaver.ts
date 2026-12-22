@@ -1,6 +1,7 @@
 /**
- * The dream line: left alone at the start, the game rides the mountain by itself, filmed like a
- * snowboard film, until anything is touched. Pure state and timing here (it runs headless in
+ * The dream line: at the start the game rides the mountain by itself behind the menu, filmed like a
+ * snowboard film. Left alone for a while the menu fades and only the film is left; any touch brings
+ * the menu back, and the ride goes on behind it. Pure state and timing here (it runs headless in
  * tests); main.ts swaps the rider's input for the scripted rider and back.
  */
 export type SaverChange = 'start' | 'stop' | null;
@@ -8,25 +9,26 @@ export type SaverChange = 'start' | 'stop' | null;
 export class Screensaver {
   /** The game is riding by itself. */
   on = false;
+  /** Nothing but the film: the menu has faded away. */
+  film = false;
   /** Seconds since the dream line began. */
   time = 0;
   /** Seconds since anything was last touched. */
   idle = 0;
-  /** The pad button that woke the game is still down: the menu must not take it as a press. */
+  /** The pad button that brought the menu back is still down: the menu must not take it as a press. */
   padQuiet = false;
-  private woken = false;
 
-  /** delay: seconds left alone before the dream line begins; 0 = never. */
+  /** delay: seconds left alone before the menu fades; 0 = no dream line at all. */
   constructor(readonly delay = 25) {}
 
-  /** Left alone long enough for the dream line. */
+  /** Left alone long enough for the film. */
   get due(): boolean { return this.delay > 0 && this.idle >= this.delay; }
 
-  /** Anything touched: a key, the mouse, the pad, the glass. True when that ended the dream line (the touch does nothing else). */
+  /** Anything touched: a key, the mouse, the pad, the glass. True when that ended the film (the touch does nothing else). */
   input(): boolean {
     this.idle = 0;
-    if (!this.on) return false;
-    this.woken = true;
+    if (!this.film) return false;
+    this.film = false;
     return true;
   }
 
@@ -36,21 +38,27 @@ export class Screensaver {
     if (this.input()) this.padQuiet = true;
   }
 
-  /** Once per frame. ready: the dream line may begin, or go on, now. */
-  update(dt: number, ready: boolean): SaverChange {
+  /** Over now (Play). True when the game was riding by itself. */
+  end(): boolean {
+    const was = this.on;
+    this.on = this.film = false;
+    this.idle = 0;
+    return was;
+  }
+
+  /** Once per frame. ready: the dream line may begin, or go on, now. clear: nothing on the menu is being read, so it may fade. */
+  update(dt: number, ready: boolean, clear = true): SaverChange {
     this.idle += dt;
-    if (this.on) {
-      this.time += dt;
-      if (!this.woken && ready) return null;
-      this.on = this.woken = false;
-      this.idle = 0;
-      return 'stop';
+    if (!this.on) {
+      if (!ready || this.delay <= 0) return null;
+      this.on = true;
+      this.time = 0;
+      return 'start';
     }
-    this.woken = false;
-    if (!ready || !this.due) return null;
-    this.on = true;
-    this.time = 0;
-    return 'start';
+    if (!ready) { this.end(); return 'stop'; }
+    this.time += dt;
+    if (this.due && clear) this.film = true;
+    return null;
   }
 }
 
@@ -129,69 +137,49 @@ export class DreamCamera {
 }
 
 /**
- * Tell the screensaver about every key, click, mouse move, wheel and touch on the page. The one
- * that ends the dream line wakes the game; a press on a menu button (hidden while the line rides,
- * so the press lands on the canvas) also presses that button, so one click on Play starts the ride.
+ * Tell the screensaver about every key, click, mouse move, wheel and touch on the page. The one that
+ * ends the film only brings the menu back: neither the press nor the click after it does anything else.
  */
-export function watchInput(saver: Screensaver, target: Pick<Window, 'addEventListener'> = window, buttons = '.menu button'): void {
-  let wokeX = 0, wokeY = 0, woke = false;
+export function watchInput(saver: Screensaver, target: Pick<Window, 'addEventListener'> = window): void {
+  let woke = false;
   const hit = (e: Event): void => {
+    if (e.type === 'pointerdown') woke = false;
     if (!saver.input()) return;
     e.stopPropagation();
     if (e.type === 'keydown') e.preventDefault();
-    if (e.type === 'keydown' || e.type === 'wheel') return;
-    const p = e as Partial<MouseEvent> & Partial<TouchEvent>;
-    const t = p.touches?.[0];
-    if (t) { wokeX = t.clientX; wokeY = t.clientY; woke = true; } else if (typeof p.clientX === 'number') { wokeX = p.clientX; wokeY = p.clientY ?? 0; woke = true; }
+    else if (e.type !== 'wheel') woke = true;
   };
   const move = (e: Event): void => {
     const m = e as MouseEvent;
     // A page that changes under a still mouse sends moves of nothing: those are not the player.
     if (m.movementX !== 0 || m.movementY !== 0) saver.input();
   };
-  // The click that follows the waking press: hand it to the menu button under the press, if any.
   const click = (e: Event): void => {
     if (!woke) return;
     woke = false;
-    const list = document.querySelectorAll<HTMLElement>(buttons);
-    for (let i = 0; i < list.length; i++) {
-      const b = list[i]!, r = b.getBoundingClientRect();
-      if (r.width > 0 && wokeX >= r.left && wokeX <= r.right && wokeY >= r.top && wokeY <= r.bottom) {
-        if (e.target === b) return; // already on the button: let it through
-        e.stopPropagation();
-        b.click();
-        return;
-      }
-    }
+    e.stopPropagation();
+    e.preventDefault();
   };
-  for (const type of ['keydown', 'mousedown', 'pointerdown', 'touchstart', 'wheel'] as const) target.addEventListener(type, hit, { capture: true, passive: type !== 'keydown' });
+  for (const type of ['keydown', 'pointerdown', 'mousedown', 'touchstart', 'wheel'] as const) target.addEventListener(type, hit, { capture: true, passive: type !== 'keydown' });
   target.addEventListener('mousemove', move, { capture: true, passive: true });
   target.addEventListener('click', click, { capture: true });
 }
 
-/** The page side of the dream line: the menu fades away, a small line says how to ride. */
+/** The page side of the film: the menu fades away, a small line says how to get it back. */
 export class SaverPage {
-  private readonly hint = document.createElement('div');
-  private timer = 0;
-  private readonly awake = (): void => document.body.classList.remove('dreamline-wake');
+  private shown = false;
 
-  constructor(text = 'Dream line · touch anything to ride') {
-    this.hint.className = 'dreamline-hint';
-    this.hint.textContent = text;
-    document.body.appendChild(this.hint);
+  constructor(text = 'Dream line · press anything for the menu') {
+    const hint = document.createElement('div');
+    hint.className = 'dreamline-hint';
+    hint.textContent = text;
+    document.body.appendChild(hint);
   }
 
-  show(): void {
-    clearTimeout(this.timer);
-    document.body.classList.remove('dreamline-wake');
-    document.body.classList.add('dreamline');
-  }
-
-  /** The menu is back at once and takes clicks at once: the tap that woke the game may press Play. */
-  hide(): void {
-    document.body.classList.remove('dreamline');
-    document.body.classList.add('dreamline-wake');
-    clearTimeout(this.timer);
-    this.timer = setTimeout(this.awake, 400) as unknown as number;
+  /** Cheap to call every frame. */
+  film(on: boolean): void {
+    if (on === this.shown) return;
+    this.shown = on;
+    document.body.classList.toggle('dreamline', on);
   }
 }
