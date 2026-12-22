@@ -11,6 +11,19 @@ const LOOK = 0.25;
 
 export const points = (n: number): string => Math.round(n).toLocaleString('en-US');
 
+/** What the display writes in its corner. `version` moves whenever any of it changes. */
+export interface Words {
+  readonly version: number;
+  readonly pointsText: string;
+  readonly comboText: string;
+  readonly bestText: string;
+  readonly listCount: number;
+  readonly listMine: number;
+  readonly listRank: readonly string[];
+  readonly listName: readonly string[];
+  readonly listPoints: readonly string[];
+}
+
 export interface Best { score: number; best: number; trick: string; combo: number }
 
 /**
@@ -22,7 +35,9 @@ export interface Best { score: number; best: number; trick: string; combo: numbe
  * It also holds the words the display shows. They are built here when something happens (a trick,
  * a bank, a change on the board), never per frame: update() only compares numbers.
  */
-export class Competition {
+export class Competition implements Words {
+  /** Somebody else's words in the corner instead (a campaign track: its clock and places); null = these. */
+  over: Words | null = null;
   readonly board = new Leaderboard(ROOM_SIZE);
   /** This session: points banked, best single trick (and its name), best combo. */
   score = 0;
@@ -131,6 +146,13 @@ export class Competition {
 
   /** Nothing counts (the dream line rides by itself). */
   paused = false;
+
+  /** Big words that are no trick (a countdown, a finish). */
+  call(text: string, small = ''): void {
+    this.trickText = text;
+    this.trickPoints = small.toUpperCase();
+    this.trickSeq++;
+  }
 
   private onTrick(c: Callout): void {
     if (this.paused) return;

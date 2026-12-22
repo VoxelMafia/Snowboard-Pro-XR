@@ -7,7 +7,7 @@ const id = (globalThis as unknown as { process: { env: Record<string, string | u
 it.skipIf(!id)('rides the track named in TRACK', () => {
   const t = trackNo(TRACKS.findIndex((d) => d.id === id))!;
   const f = (x: number, n = 1): string => x.toFixed(n);
-  const lines = [`${t.def.name}: ${t.finish - t.start} m, reckoned ${f(t.par)} s, ends ${f(t.off[t.finish - t.from]!)} m over the slope`];
+  const lines = [`${t.def.name}: ${t.finish - t.start} m, reckoned ${f(t.par)} s, ends ${f(t.off[t.finish - t.from]!)} m over the slope, run-out ${f(t.off[t.count - 1]!)} m`];
   for (const h of t.hits) lines.push(`  hit ${h.name.padEnd(14)} at ${String(h.s - t.start).padStart(4)}  v ${f(h.v)}  far ${f(h.far)}  air ${f(h.air, 2)} s  fast ${f(h.top)} m  worst ${f(h.worst)}${h.gap ? `  gap needs ${f(h.gap)} m/s` : ''}`);
   for (const [name, o] of [['plain', {}], ['slow', { keep: 14 }], ['weaving', { weave: 0.35 }], ['left lane', { lane: -6 }], ['right lane', { lane: 6 }], ['no autojump', { pop: false }]] as const) {
     const r = rideTrack(t, o);

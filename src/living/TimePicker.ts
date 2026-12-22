@@ -22,6 +22,8 @@ export class TimePicker {
   pick = SUNDOWN;
   /** Where the day starts now, 0..1 (eases toward the hour picked). */
   start = START_HOURS[SUNDOWN]!.at;
+  /** A track of the campaign has its own hour, 0..1 (-1: the hour picked). */
+  own = -1;
   private readonly bytes = new Uint8Array(new ArrayBuffer(2));
 
   get name(): string { return START_HOURS[this.pick]!.name; }
@@ -32,7 +34,7 @@ export class TimePicker {
 
   /** Ease the start forward round the clock toward the hour picked. */
   update(dt: number): void {
-    const target = START_HOURS[this.pick]!.at;
+    const target = this.own >= 0 ? this.own : START_HOURS[this.pick]!.at;
     let gap = target - this.start;
     if (gap < 0) gap += 1;
     if (gap < 1e-4 || gap > 0.9999) { this.start = target; return; }

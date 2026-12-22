@@ -88,7 +88,10 @@ import { DreamVeil } from './flow/DreamVeil';
 import { getUpSpot, type GetUpWorld } from './flow/GetUp';
 import { distanceRidden, RunFlow } from './flow/RunFlow';
 import { XRMode } from './vr/XRMode';
+import { Campaign } from './campaign/Campaign';
 import { CampaignPlacer } from './campaign/CampaignPlacer';
+import { LocalBook } from './campaign/ScoreBook';
+import { TrackMarks } from './campaign/TrackMarks';
 import { CarSave } from './progress/CarSave';
 import { SummitDecision } from './avalanche/SummitDecision';
 import { AvalancheUi } from './avalanche/AvalancheUi';
@@ -129,7 +132,7 @@ setAutoPop();
 // ?emulate=1 stands in for a Quest 3, so it gets the Quest picture too (a desktop browser would otherwise pick the desktop one).
 const quality = pickQuality(params.get('quality') ?? (params.get('emulate') ? 'quest' : settings.now.graphics), true);
 /** The dream run that opens a visit: ?dream=1 forces it, ?dream=0 turns it off. It is ridden alone: never from a room. */
-const dreamOverride = (): boolean | null => (room.state !== 'off' ? false : params.has('dream') ? params.get('dream') !== '0' : settings.now.dream ? null : false);
+const dreamOverride = (): boolean | null => (room.state !== 'off' || campaign.track ? false : params.has('dream') ? params.get('dream') !== '0' : settings.now.dream ? null : false);
 const dreamPolicy = new DreamPolicy(browserStore());
 
 // --- Simulation -----------------------------------------------------------------------------
@@ -252,13 +255,13 @@ scene.add(ghosts.group);
 const room = new Room(new PeerNetwork(), seed);
 const friends = new FriendRiders(ghosts, quality.name === 'desktop');
 scene.add(friends.group);
-room.onOtherMountain = (other, code) => { location.search = `?seed=${other}&room=${code}`; };
+room.onOtherMountain = (other, code) => { location.search = `?seed=${other}&room=${code}${params.has('track') ? `&track=${encodeURIComponent(params.get('track')!)}` : ''}`; };
 addEventListener('pagehide', () => room.leave());
 const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0 };
 let rideTime = 0;
 /** This run jumped to a friend: not one line down the mountain any more, so it can't be the best one. */
 let runJumped = false;
-const keepBest = (): void => { if (!runJumped && !autopilotMode && !virtualDriverMode) bestRun.keep(tricks.score); if (!runJumped && rememberRide) living?.memory?.keep(); };
+const keepBest = (): void => { if (!runJumped && !autopilotMode && !virtualDriverMode) bestRun.keep(campaign.ghostScore(tricks.score)); if (!runJumped && rememberRide) living?.memory?.keep(); };
 // Closing the page or taking the headset off mid-run must not lose it.
 addEventListener('pagehide', keepBest);
 document.addEventListener('visibilitychange', () => { if (document.hidden) keepBest(); });
@@ -408,15 +411,32 @@ const foot = new OnFoot({
     if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.8, 0.15); else padPlay.pulse(0.8, 0.6, 0.15);
   },
 });
+// The campaign (src/campaign): tracks that never change on the flanks of the mountain, alone or with the room.
+const campaign = new Campaign(room, new LocalBook(browserStore()), {
+  say: (text, small = '') => { competition.call(text, small); if (text.length === 1 || text === 'Go!') sound.playOneShot('takeoff', text === 'Go!' ? 0.5 : 0.3, text === 'Go!' ? 1.6 : 1, 3200); },
+  restart: () => { flow.restart(); },
+  ride: () => { if (menu.open) { menu.hide(); menu.onPlay?.(); } },
+  result: (card) => {
+    keepBest();
+    showBanner(card.title, card.stats, card.board, [card.earned, card.next].filter(Boolean).join('  ·  '), MEDAL_COLORS[card.medal]);
+    if (xr.active) xr.showResult(card.title, [card.stats, card.board.split('\n').slice(0, 3).join('\n'), card.earned].filter(Boolean).join('\n'));
+  },
+  friendAt: (slot) => { const p = friends.at[slot]; return p ? spline.project(p.x, p.z, riderS, friendLoc)[0]! : 0; },
+  place: () => (flow.state === 'run' ? { s: riderS, l: riderL } : null),
+});
+const friendLoc = new Float64Array(2);
+campaign.allOpen = params.has('unlock');
+const trackMarks = new TrackMarks(spline, features);
+scene.add(trackMarks.group);
 // The time of day, picked at the start before the drop (T, D-pad up, Y/B in the headset, the menu).
 // In a room only the host picks; the hour goes to everyone. The day then runs on with the distance.
 const timePick = new TimePicker();
 let timeSentAt = 0;
 {
   const snowballs = room.onData;
-  room.onData = (f, d) => { if (!(f.minds && timePick.hear(d))) snowballs?.(f, d); };
+  room.onData = (f, d) => { if (!campaign.party.hear(f, d) && !(f.minds && timePick.hear(d))) snowballs?.(f, d); };
 }
-const canPickTime = (): boolean => room.state !== 'in' || room.host;
+const canPickTime = (): boolean => (room.state !== 'in' || room.host) && !campaign.track;
 const pickTime = (): void => {
   if (!canPickTime() || flow.state !== 'hold' || !physics.state.holding || runOver) return;
   timePick.next();
@@ -677,6 +697,19 @@ if (virtualDriverMode) {
   vrButton.hidden = true;
 }
 
+/** The title of a track's result in the colour of its medal. */
+const MEDAL_COLORS = ['#fff', '#e8a066', '#dfe9f2', '#ffd447'] as const;
+/** The result card over the picture. */
+function showBanner(title: string, stats: string, board: string, note: string, color = '#fff'): void {
+  bannerTitle.style.color = color;
+  bannerTitle.textContent = title;
+  bannerStats.textContent = stats;
+  bannerBoard.textContent = board;
+  bannerDebrief.textContent = note;
+  banner.style.transition = 'opacity 0.7s ease';
+  banner.style.opacity = '1';
+}
+
 /** Put the rider at (s, lateral): rolling at `speed` down the fall line, or (speed < 0) standing in the heel-edge hold. */
 function placeRider(atS: number, atL: number, speed: number): void {
   foot.end();
@@ -748,12 +781,13 @@ const flow = new RunFlow({
     // The run starts on the peak picked at the car (the helicopter), else the home summit.
     // Tools (?start / ?lat, autopilot, virtual driver) start where they ask, with no car unless ?car.
     const placed = params.has('start') || params.has('lat');
-    const at = placed || autopilotMode || virtualDriverMode ? { s: startS, l: startL } : carSave.startPoint();
+    const at = campaign.startPoint() ?? (placed || autopilotMode || virtualDriverMode ? { s: startS, l: startL } : carSave.startPoint());
+    const run = campaign.track ? `track.${campaign.current}` : `${seed}.${Math.round(at.s)}.${Math.round(at.l)}`;
     runStart = at;
     keepBest(); // the run left behind, before its score is cleared
     runJumped = false;
-    const toBeat = bestRun.begin(`${seed}.${Math.round(at.s)}.${Math.round(at.l)}`);
-    living?.begin(`${seed}.${Math.round(at.s)}.${Math.round(at.l)}`);
+    const toBeat = bestRun.begin(run);
+    living?.begin(run);
     bestTrack.show(toBeat[0] ?? null);
     trailMap.clear(); // fresh snow: no track of the last run lies ahead of anyone
     ghosts.show(toBeat, at.s, at.l);
@@ -761,7 +795,12 @@ const flow = new RunFlow({
     placedSpot = room.spot;
     if (at.s === SPAWN_S && at.l === SPAWN_L) markSummit(riderTracks, (s, l, out) => spline.toWorldXZ(s, l, out), at.s, at.l);
     placeRider(at.s, startSpot(getUpWorld, at.s, at.l, room.spot, getUpGs), autopilotMode || virtualDriverMode ? 6 : -1);
-    if ((placed || autopilotMode || virtualDriverMode) && !params.has('car')) carSave.idle(); else carSave.beginRun(at.s, at.l);
+    if (flatSource instanceof Autopilot) { flatSource.line = campaign.track ? (s) => campaign.run!.middle(s) : null; flatSource.stylish = campaign.track !== null; }
+    trackMarks.show(campaign.track);
+    timePick.own = campaign.track?.def.day ?? -1;
+    competition.over = campaign.track ? campaign : null;
+    campaign.begin();
+    if (campaign.track || ((placed || autopilotMode || virtualDriverMode) && !params.has('car'))) carSave.idle(); else carSave.beginRun(at.s, at.l);
     // Always the same day on the mountain: every run from a peak meets the same snow and the same slides.
     if (avalanche) {
       const day = avyDay;
@@ -775,6 +814,7 @@ const flow = new RunFlow({
     foot.end();
     // Flow without stops: back on the board swinging halfway into the fall line, so the rider slides straight back into the line.
     const at = getUpSpot(getUpWorld, riderS, riderL, wrapAngle(spline.heading(riderS) + fallYaw) * -INTO_LINE, getUpGs, getUpAt);
+    campaign.rescue(at);
     const h = spline.heading(at[0]!) + at[2]!;
     spline.toWorldXZ(at[0]!, at[1]!, getUpXZ);
     physics.getUp(getUpXZ[0]!, getUpXZ[1]!, Math.sin(h), -Math.cos(h), getUpSpeed(physics.crash.speed));
@@ -881,6 +921,7 @@ let xrButtonsWas = 0;
 const INTO_LINE = 0.55;
 /** Speed back on the board, m/s: most of the speed the fall began at is kept, so the line rolls on instead of starting from a stand. */
 function getUpSpeed(fallSpeed: number): number { return Math.max(8, Math.min(15, fallSpeed * 0.7)); }
+const trackSample = { s: 0, l: 0, holding: false, grounded: false, onRail: false, crashed: false, score: 0 }, trackLoc = new Float64Array(2);
 const flowSignals = { crashed: false, settled: false, lying: false, crashTime: 0, holding: false, fatal: false };
 const loop = new GameLoop({
   // After a hitch at most 6 steps are caught up: 30 at once made the next frame late as well.
@@ -921,6 +962,7 @@ const loop = new GameLoop({
       if (xr.active && physics.state.holding) xr.holdInput(input);
       // Choosing a line: no drop-in until one is committed (a drop-in attempt is the commit).
       summit.gateInput(input);
+      campaign.gate(input, physics.state.holding);
       if (dropNext && physics.state.holding) input.pop = 1;
       dropNext = false;
       if (autoPop.cleanAir) autoPop.apply(dt, physics.state, terrain, input);
@@ -936,6 +978,14 @@ const loop = new GameLoop({
     // Frontside and backside go by which foot leads.
     TrickTracker.stance = xr.active && xr.input.stance.side !== 'regular' ? -1 : 1;
     if (!fallen) tricks.update(dt, physics.lastCarving, physics.butter);
+    if (campaign.track && (flow.state === 'hold' || flow.state === 'run' || flow.state === 'crash')) {
+      const st = physics.state;
+      trackSample.holding = st.holding; trackSample.grounded = st.grounded; trackSample.onRail = st.rail !== null; trackSample.crashed = fallen; trackSample.score = tricks.score;
+      spline.project(st.position.x, st.position.z, riderS, trackLoc);
+      trackSample.s = trackLoc[0]!; trackSample.l = trackLoc[1]!;
+      campaign.scripted = (tooling && !params.has('count')) || saver.on; // (?count: the autopilot's runs count, for tests)
+      campaign.step(dt, trackSample);
+    }
     // Pulled in and stopped at the car: the run is saved (and ends without a fall).
     if (flow.state === 'run' && carSave.step(dt, riderS, riderL, physics.speed, physics.state.grounded, fallen)) loop.endRun('quit');
     // Dream -> summit -> run; after a fall, a short beat once the rider has come to rest, then the result.
@@ -959,13 +1009,9 @@ const loop = new GameLoop({
       if (xr.active) { comfort.resume(); xr.showResult('Run saved', 'Look at a peak, raise a hand to fly'); }
       return;
     }
-    bannerTitle.textContent = tricks.bailText ?? 'Run over';
-    bannerDebrief.textContent = avyDebrief();
     competition.update(room, 1);
     bannerStats.textContent = `${distanceRidden(riderS, runStartS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`;
-    bannerBoard.textContent = competition.summary();
-    banner.style.transition = 'opacity 0.7s ease';
-    banner.style.opacity = '1';
+    showBanner(tricks.bailText ?? 'Run over', bannerStats.textContent, competition.summary(), avyDebrief());
     // In the headset the page can't be seen: the card floats in front of the rider and the view comes back.
     if (xr.active) { comfort.resume(); xr.showResult(bannerTitle.textContent ?? '', [bannerStats.textContent, bannerBoard.textContent, avyDebrief()].filter(Boolean).join('\n')); }
     trailToe.break();
@@ -1160,6 +1206,8 @@ function renderFrame(alpha: number): void {
   if (!xr.active && view === 'first') rig.turnView(trickView);
   updateRoom(dt, now);
   competition.update(room, dt);
+  campaign.frame(dt, competition.comboText);
+  trackMarks.update(origin);
   if (scoreHud) {
     const on = scoreOn && !menu.open && !flow.dreaming;
     scoreHud.update(now / 1000, on && !xr.active, on && (xr.active || scoreQuads));
@@ -1254,7 +1302,7 @@ function renderFrame(alpha: number): void {
     d.position.sub(trickPivot).applyQuaternion(trickView.q).add(trickPivot);
     d.quaternion.premultiply(trickView.q);
   }
-  xr.holding = s.holding && !s.crashed && !runOver;
+  xr.holding = s.holding && !s.crashed && !runOver && !campaign.done; // (stopped below a track's finish is no new start)
   hudData.edgeDeg = (s.edgeAngle * 180) / Math.PI;
   hudData.speedKmh = physics.pace * 3.6;
   hudData.flow = tricks.flow;
@@ -1419,7 +1467,7 @@ function renderFrame(alpha: number): void {
   focus.copy(renderPos).addScaledVector(travel, 15);
   timePick.update(dt);
   if (day) day.start = timePick.start;
-  if (day) { if (dayHeld >= 0) day.set(dayHeld % 1); else day.ride(Math.max(0, riderS - SPAWN_S)); }
+  if (day) { if (dayHeld >= 0) day.set(dayHeld % 1); else day.ride(Math.max(0, riderS - (campaign.track?.start ?? SPAWN_S))); }
   env.update(camera.getWorldPosition(trailP), focus);
   weather?.update(now / 1000, day ? day.phase : -1, day ? day.get('sunI') : 3.6, day ? day.get('fillI') : 0.85);
   snowfall.rider(renderPos, travel);
@@ -1493,9 +1541,9 @@ function renderFrame(alpha: number): void {
   if (xrNew & (1 << 11) && !menu.open) settings.set('station', stationAfter(settings.now.station, 1));
   xrButtonsWas = xrButtons;
   // R / Menu: a new run from the summit, at any time.
-  if (runOver ? desktop.isDown('KeyR') || pressUp || padPlay.restart : flow.state !== 'hold' && !rescueHeld() && (desktop.isDown('KeyR') || padPlay.restart)) flow.restart();
+  if (runOver || campaign.done ? desktop.isDown('KeyR') || pressUp || padPlay.restart : flow.state !== 'hold' && !rescueHeld() && (desktop.isDown('KeyR') || padPlay.restart)) rideAgain();
   // No keyboard in the headset: a raised hand, a pinch or a trigger on the result card.
-  if (xr.takeRestart() && flow.restart()) comfort.blink();
+  if (xr.takeRestart() && rideAgain()) comfort.blink();
   // A dream already seen can be left early.
   if (flow.state === 'dream' && dreamPolicy.canSkip && (desktop.isDown('Enter') || desktop.isDown('Escape') || padPlay.skip)) flow.skip();
 }
@@ -1624,7 +1672,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, s
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { origin, foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { campaign, menu, origin, foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
@@ -1673,7 +1721,8 @@ function updateRoom(dt: number, now: number): void {
   mine.doing = s.crashed ? Doing.Fallen : s.holding ? Doing.Standing : s.rail ? Doing.Rail : s.grounded ? Doing.Riding : Doing.Air;
   mine.grab = s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
   mine.slide = s.rail?.style === 'boardslide';
-  if (s.holding) xr.crewLine = room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`;
+  const count = campaign.track ? Math.ceil(campaign.party.count) : 0;
+  if (s.holding) xr.crewLine = count > 0 ? `\nEverybody drops in together in ${count}.` : room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`;
   // The dream is ridden alone, somewhere else.
   if (foot.active) foot.fillMotion(mine);
   if (!flow.dreaming) room.send(mine);
@@ -1684,6 +1733,8 @@ function updateRoom(dt: number, now: number): void {
 function touchFriends(dt: number): void {
   bumpQuiet = Math.max(0, bumpQuiet - dt);
   const s = physics.state;
+  // (in a race everybody rides through everybody)
+  if (campaign.track?.def.scoring === 'race') return;
   if (room.count === 0 || s.holding || s.crashed || s.rail || flow.state !== 'run') return;
   for (let k = 0; k < room.friends.length; k++) {
     if (!room.friends[k] || friends.shown(k) < 0.5) continue;
@@ -1707,6 +1758,7 @@ function jumpToFriend(): void {
   foot.end();
   keepBest();
   runJumped = true;
+  campaign.spoil();
   const f = friends.at[to.slot]!, from = riderS, others = friends.at.filter((_, k) => k !== to.slot && room.friends[k]);
   if (f.doing === Doing.Standing) {
     // Waiting at their start: stand beside them.
@@ -1807,6 +1859,8 @@ function openMenu(): void {
   applyView();
   menu.show(room.state === 'in' ? 'friends' : 'main');
 }
+/** Another go from the top: alone at once, on a track with friends when they are in. */
+const rideAgain = (): boolean => campaign.again() || flow.restart();
 menu.onPlay = () => {
   touch?.goFull();
   sound.wake();
@@ -1818,7 +1872,10 @@ menu.onPlay = () => {
   // (Refused right after Esc let the mouse go: a click on the snow takes it.)
   if (view === 'first') void Promise.resolve(canvas.requestPointerLock()).catch(() => undefined);
   if (physics.state.holding) desktop.setDropIn(true);
+  campaign.play();
 };
+campaign.open(params.get('track'));
+(menu as { setTracks?(source: Campaign): void }).setTracks?.(campaign);
 settings.onChange = (what) => {
   if (what === 'view') playView = settings.now.view;
   else if (what === 'scores') scoreOn = settings.now.scores;
@@ -1915,7 +1972,7 @@ function updateSlide(dt: number): void {
   if (flow.state === 'hold' && slide.phase !== 'none') slide.reset();
   if (flow.state === 'run' && slideFlowWas !== 'run' && slideFlowWas !== 'crash') armSlide(); // (getting up from a fall is the same run)
   // Freeride: riding into a zone rolls its release from the zone's risk and the slope under the board.
-  if (flow.state === 'run' && !briefing && !forceSlide && zoneRisk?.snowpack && (slide.phase === 'none' || (slide.phase === 'armed' && slide.triggerS === Infinity))) {
+  if (flow.state === 'run' && !briefing && !forceSlide && !campaign.track && zoneRisk?.snowpack && (slide.phase === 'none' || (slide.phase === 'armed' && slide.triggerS === Infinity))) {
     const k = Math.floor(riderS / SECTION), b = Math.round(riderL / BAND_W), key = k * 4096 + b;
     if (key !== zoneWas && features.isFreeride(b)) {
       // The roll waits until the zone is rated and the snow under the line is there (a few frames):

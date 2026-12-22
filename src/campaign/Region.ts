@@ -8,9 +8,9 @@
 import { SlopeSpline } from '../terrain/SlopeSpline';
 
 /** The flanks begin this far out, metres (the edge of a face). Between and beside the tracks they are the endless mountain like everywhere. */
-const REGION_L = 2100;
+const REGION_L = 1100;
 /** The first column's middle, and how far apart they lie. */
-const FIRST = 2600, COLUMN = 1000;
+const FIRST = 1600, COLUMN = 1000;
 /** Seed of all that is the same for everybody on a track, whatever mountain the room is on. */
 export const TRACK_SEED = 0x7ac3;
 

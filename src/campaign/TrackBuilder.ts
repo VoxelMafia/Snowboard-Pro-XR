@@ -12,7 +12,7 @@ import { columnCentre, trackSpline } from './Region';
  */
 const G = 9.81, RAD = Math.PI / 180;
 /** Metres of snow kept on record above the start and below the finish. */
-export const HEAD = 120, TAIL = 340;
+export const HEAD = 120, TAIL = 460;
 /** The start stands on a shelf: this many metres of it above the line (room for eight and the helicopter that drops them). */
 const SHELF = 24;
 /** A kicker lies wholly inside one section of the mountain (FeaturePlacer asks no further). */
@@ -25,7 +25,9 @@ export const FAST = 1.25;
 /** Speeds a landing is laid out for, as shares of the plain rider's, and how hard each may come down, m/s into the snow (5 is a fall of 1.3 m; the legs take 15). */
 const SPEEDS = [0.55, 0.7, 0.85, 1, 1.12, FAST], LIMITS = [9, 8, 6, 5, 6, 9];
 /** Heights of the landing under trial, one a metre (scratch). */
-const LAND = new Float64Array(200);
+const LAND = new Float64Array(300);
+/** The speed q times a plain rider's v, m/s (nobody comes more than 6 m/s faster: the air holds them back). */
+const pace = (v: number, q: number): number => (q > 1 ? Math.min(v * q, v + (q - 1) * 24) : v * q);
 
 export type Scoring = 'points' | 'time' | 'both' | 'race';
 
@@ -287,15 +289,15 @@ export class TrackBuilder {
     for (const k of [0.05, 0.18, 0.32]) for (let len = Math.max(3, open); len <= Math.max(44, open + 16); len += 5) for (const f of [0.55, 0.65, 0.75, 0.9]) for (const steeper of [0.01, 0.015, 0.025, 0.05]) {
       lay(k, len, f, steeper);
       let worst = 0, sum = 0;
-      for (let q = 0; q < SPEEDS.length && worst < best; q++) { const hit = fly(v * SPEEDS[q]!) / LIMITS[q]!; worst = Math.max(worst, hit); sum += hit * hit; }
+      for (let q = 0; q < SPEEDS.length && worst < best; q++) { const hit = fly(pace(v, SPEEDS[q]!)) / LIMITS[q]!; worst = Math.max(worst, hit); sum += hit * hit; }
       let cost = worst + 0.05 * sum + Math.max(0, -drop0 - hill * landed - Y[Math.min(n - 1, Math.round(landed / dx))]!) / 60;
       if (gap && (fly(v * 0.8), landed) < open + 3) cost += 2;
       if (cost < best) { best = cost; bk = k; bl = len; bf = f; bs = steeper; }
     }
     lay(bk, bl, bf, bs);
     let worst = 0;
-    for (const q of SPEEDS) worst = Math.max(worst, fly(v * q));
-    fly(v * FAST); top = landed;
+    for (const q of SPEEDS) worst = Math.max(worst, fly(pace(v, q)));
+    fly(pace(v, FAST)); top = landed;
     fly(v); far = landed; air = far / (v * Math.sqrt(cos2));
     { const vy = v * Math.sqrt(cos2) * tan - G * air, s = (Y[Math.round(far / dx)]! - Y[Math.round(far / dx) - 1]!) / dx; flown = Math.max(4, ((v * Math.sqrt(cos2) + s * vy) / Math.hypot(1, s)) ** 2); }
     const steps = Math.ceil((top + 6) / dx), base = this.y[i0]! + drop0, w2 = this.v2[i0]!;
@@ -384,8 +386,9 @@ export class TrackBuilder {
     if (this.end < 0) throw new Error(`track ${def.id} has no finish`);
     const par = this.time;
     Object.assign(this.now, { w: 22, wl: 4, wr: 4, pi: 0, ic: 0 });
-    while (this.y.length - 1 < this.end + 90) this.run(1);
-    while (this.y.length - 1 < this.end + TAIL) this.run(1, 11, 120);
+    // The run-out: gentle to slow down on, then back down onto the mountain, which goes on below it.
+    while (this.y.length - 1 < this.end + 110) this.run(1, 14, 120);
+    while (this.y.length - 1 < this.end + TAIL) this.run(1, Math.atan(Math.tan(this.sp.pitch(this.s)) + Math.max(-0.2, Math.min(0.45, this.over / 70))) / RAD, 110);
     const N = this.y.length, count = HEAD + N, from = def.at - HEAD;
     const table = (): Float32Array => new Float32Array(count);
     const off = table(), mid = table(), half = table(), left = table(), right = table(), bank = table(), pipe = table(), pack = table(), ice = table(), cut = table(), rock = table();

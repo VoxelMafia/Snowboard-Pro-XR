@@ -31,6 +31,9 @@ function valleyWall(e: number, h: number, run: number): number {
   return h * 0.5 * x * x * (3 - x) + (ends - 0.16) * LEAN * (1 - Math.exp(-past / LEAN)) * Math.min(1, h / 4);
 }
 
+/** The wind's pillows in the snow (FeaturePlacer.snowDepth). */
+const pillow = (seed: number, s: number, l: number): number => valueNoise2(seed + 97, s * 0.07, l * 0.07) * 0.375 + valueNoise2(seed + 101, s * 0.15, l * 0.12) * 0.125;
+
 /** Height of a pipe's wall e metres out from its flat, h high at the lip. */
 function pipeWall(e: number, h: number): number {
   return Math.min(h, e < PIPE_E ? PIPE_R - Math.sqrt(PIPE_R * PIPE_R - e * e) : PIPE_H + (e - PIPE_E) * PIPE_STEEP);
@@ -109,6 +112,9 @@ export class CampaignPlacer extends FeaturePlacer {
     out[0] = h; out[1] = own;
   }
 
+  /** Height of track t's snow over the mountain's own slope, without asking the terrain for it (gates, flags). */
+  over(t: Track, s: number, l: number): number { this.shape(t, s, l, this.got); return this.got[0]!; }
+
   /** How much of the snow at (s, l) is a track's own, 0..1. */
   trackShare(s: number, l: number): number {
     const t = trackOn(s, l);
@@ -146,8 +152,11 @@ export class CampaignPlacer extends FeaturePlacer {
     return this.inside(s, l, ICE) > 0.6 ? 'ice' : this.inside(s, l, PACK) > 0.5 ? 'groomer' : 'powder';
   }
   override snowDepth(s: number, l: number): number {
-    const d = super.snowDepth(s, l);
-    if (!trackOn(s, l)) return d;
+    let d = super.snowDepth(s, l);
+    const own = this.trackShare(s, l);
+    if (own <= 0) return d;
+    // (the wind laid its pillows by the mountain's seed: here by the track's)
+    d += 0.2 * own * (pillow(TRACK_SEED, s, l) - pillow(this.wild, s, l)) * (1 - super.kickerPacked(s, l));
     const k = Math.max(this.inside(s, l, PACK), this.inside(s, l, ICE));
     return k > 0 ? d + (Math.min(d, 0.05) - d) * k : d;
   }
