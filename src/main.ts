@@ -70,7 +70,7 @@ import { KickerRenderer } from './render/KickerRenderer';
 import { TerrainRenderer } from './render/TerrainRenderer';
 import { TrickTracker } from './training/TrickTracker';
 import { ChunkGenerator } from './terrain/ChunkGenerator';
-import { FeaturePlacer, SPAWN_L, SPAWN_S } from './terrain/FeaturePlacer';
+import { SPAWN_L, SPAWN_S } from './terrain/FeaturePlacer';
 import { TreeCrowns } from './terrain/TreeCrowns';
 import type { GroundSample } from './terrain/Ground';
 import { MountainClient } from './terrain/MountainClient';
@@ -88,6 +88,7 @@ import { DreamVeil } from './flow/DreamVeil';
 import { getUpSpot, type GetUpWorld } from './flow/GetUp';
 import { distanceRidden, RunFlow } from './flow/RunFlow';
 import { XRMode } from './vr/XRMode';
+import { CampaignPlacer } from './campaign/CampaignPlacer';
 import { CarSave } from './progress/CarSave';
 import { SummitDecision } from './avalanche/SummitDecision';
 import { AvalancheUi } from './avalanche/AvalancheUi';
@@ -133,7 +134,7 @@ const dreamPolicy = new DreamPolicy(browserStore());
 
 // --- Simulation -----------------------------------------------------------------------------
 const spline = new SlopeSpline({ seed });
-const features = new FeaturePlacer(seed);
+const features = new CampaignPlacer(seed);
 // Pass roads with road gaps, the wandering car that saves the run, and heli-drop peaks (src/progress).
 const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S, SPAWN_L);
 const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); };

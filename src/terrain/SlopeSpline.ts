@@ -1,6 +1,11 @@
 import { Rng } from '../core/Rng';
 
 const DEG = Math.PI / 180;
+/**
+ * The pitch of the mountain runs the same for every seed (the seed makes the landforms on it): the
+ * campaign's fixed tracks are cut to the metre, and a room on another mountain must ride the same ones.
+ */
+const PITCH_SEED = 1337;
 
 export interface SlopeSplineOptions {
   seed: number;
@@ -35,7 +40,7 @@ export class SlopeSpline {
 
   constructor(opts: SlopeSplineOptions) {
     this.ds = opts.ds ?? 1;
-    this.rng = new Rng(opts.seed).fork(0x51);
+    this.rng = new Rng(PITCH_SEED).fork(0x51);
     this.start = (opts.startPitchDeg ?? 20) * DEG; // drop in on a real pitch, not a bunny slope
     this.esc = opts.escalationLength ?? 3000;
     this.max = (opts.maxPitchDeg ?? 34) * DEG;
