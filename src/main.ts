@@ -732,12 +732,12 @@ let dropNext = false;
 const summitPointer = { mouse: null as { x: number; y: number } | null, stickX: 0, pad: false, vr: false, commit: false, held: false };
 let sittings = 0;
 /** The helicopter you fly to your own start (src/heli). H, X at the start, or X in the left hand. */
-const heli = new HeliRide({
+const heliRide = new HeliRide({
   world: flightWorld([terrain, farTerrain], features, spline), scene, puffs: living ? living.puffs : null, desktop: quality.name === 'desktop', touch: !!touch, tiles: terrainView,
   friends: friends.at, here: (k) => !!room.friends[k] && friends.shown(k) > 0.1, audio: () => sound.out,
   spot: (k) => (k < 0 ? room.spot : room.friends[k]?.spot ?? -1),
 });
-friends.settle = () => heli.settle(rig.board.position, origin);
+friends.settle = () => heliRide.settle(rig.board.position, origin);
 /** Where the last flight ended: runs start there until the helicopter is taken again or a start is picked. */
 let dropAt: { s: number; l: number } | null = null;
 /** The view to go back to after the jump. */
@@ -767,7 +767,7 @@ const flow = new RunFlow({
     // Tools (?start / ?lat, autopilot, virtual driver) start where they ask, with no car unless ?car.
     const placed = params.has('start') || params.has('lat');
     const at = dropAt ?? (placed || autopilotMode || virtualDriverMode ? { s: startS, l: startL } : carSave.startPoint());
-    heli.end();
+    heliRide.end();
     runStart = at;
     keepBest(); // the run left behind, before its score is cleared
     runJumped = false;
@@ -890,27 +890,27 @@ const padPlay = new GamepadPlay(desktop.pad, bus, physics);
 function canFly(): boolean { return flow.state === 'hold' && physics.state.holding && !runOver && !summit.active && !foot.active && !saver.on; }
 /** Aboard, standing on the snow beside the rider's start: it lifts off by itself, then it is yours. `target`: where the flight is meant to go (a track's start). */
 function takeHeli(target: Target | null = null): void {
-  if (heli.active || !canFly() || !flow.fly()) return;
+  if (heliRide.active || !canFly() || !flow.fly()) return;
   const p = physics.state.position, h = desktopGazeYaw;
-  heli.board(p.x, p.y, p.z, h, 0.35, target);
+  heliRide.board(p.x, p.y, p.z, h, 0.35, target);
   aboard();
 }
 function boardFriend(slot: number): void {
-  if (heli.active && heli.guest) return;
-  if (heli.active) heli.end();
-  if (heli.boardFriend(slot) && flow.fly()) aboard(); else heli.end();
+  if (heliRide.active && heliRide.guest) return;
+  if (heliRide.active) heliRide.end();
+  if (heliRide.boardFriend(slot) && flow.fly()) aboard(); else heliRide.end();
 }
 function aboard(): void {
   const s = physics.state;
   s.holding = s.grounded = s.crashed = false;
   s.rail = null;
   s.edgeAngle = 0;
-  heli.step(0, s.position, s.velocity);
-  s.forward.copy(heli.nose);
+  heliRide.step(0, s.position, s.velocity);
+  s.forward.copy(heliRide.nose);
   markStep();
   trailToe.break(); trailHeel.break(); trailMap.lift();
   tricks.bailText = null;
-  comfort.reset(yawOf(heli.nose.x, heli.nose.z));
+  comfort.reset(yawOf(heliRide.nose.x, heliRide.nose.z));
   heliHeld = true;
   if (xr.active) { comfort.blink(); return; }
   // From outside, whatever the riding view is: you see where you fly. (C still changes it.)
@@ -919,8 +919,8 @@ function aboard(): void {
 }
 /** Off the skid: a fresh run begins in the air. */
 function jumpOff(): void {
-  const s = physics.state, down = heli.flight.downhillAt(s.position.x, s.position.z);
-  dropP.copy(s.position); dropV.copy(s.velocity); dropF.copy(heli.nose);
+  const s = physics.state, down = heliRide.flight.downhillAt(s.position.x, s.position.z);
+  dropP.copy(s.position); dropV.copy(s.velocity); dropF.copy(heliRide.nose);
   spline.project(dropP.x, dropP.z, riderS, loc);
   dropAt = { s: Math.max(0, loc[0]!), l: loc[1]! };
   const from = view;
@@ -940,29 +940,29 @@ function jumpOff(): void {
   else if (from === 'third' && heliView !== 'third') { view = heliView; applyView(); }
 }
 /** Once a frame: the hands on the controls. True while flying (nothing else listens then). */
-function updateHeli(raised: boolean): boolean {
-  if (!heli.active) {
+function updateFlight(raised: boolean): boolean {
+  if (!heliRide.active) {
     // H, X, or X in the left hand at the start.
     const held = xr.active ? (xr.manager.status.buttons & (1 << 4)) !== 0 : desktop.isDown('KeyH') || (findPad()?.buttons[2]?.pressed ?? false);
     const fresh = held && !heliHeld;
     heliHeld = held;
     if (fresh) takeHeli();
-    heli.offer(!xr.active && canFly() && !touch && flow.time > 1.5 && flow.time < 9);
-    return heli.active;
+    heliRide.offer(!xr.active && canFly() && !touch && flow.time > 1.5 && flow.time < 9);
+    return heliRide.active;
   }
-  const yaw = yawOf(heli.nose.x, heli.nose.z);
-  heli.flight.model.gentle = xr.active;
+  const yaw = yawOf(heliRide.nose.x, heliRide.nose.z);
+  heliRide.flight.model.gentle = xr.active;
   if (xr.active) {
     camera.getWorldDirection(lookDir);
-    heli.input.headset(renderer.xr.getSession(), wrapAngle(yawOf(lookDir.x, lookDir.z) - yaw), Math.asin(Math.max(-1, Math.min(1, lookDir.y))), raised);
+    heliRide.input.headset(renderer.xr.getSession(), wrapAngle(yawOf(lookDir.x, lookDir.z) - yaw), Math.asin(Math.max(-1, Math.min(1, lookDir.y))), raised);
     xrButtonsWas = xr.manager.status.buttons;
-    if (heli.blind) comfort.blink();
+    if (heliRide.blind) comfort.blink();
   } else {
-    heli.input.flat((code) => desktop.isDown(code), pointerLocked ? wrapAngle(desktopGazeYaw - yaw) : 0);
+    heliRide.input.flat((code) => desktop.isDown(code), pointerLocked ? wrapAngle(desktopGazeYaw - yaw) : 0);
     // The caught mouse looks ahead of the nose, never far from it; the hands take the look along.
-    if (!pointerLocked || heli.input.turned) desktopGazeYaw = yaw;
+    if (!pointerLocked || heliRide.input.turned) desktopGazeYaw = yaw;
     else desktopGazeYaw = yaw + Math.max(-1.2, Math.min(1.2, wrapAngle(desktopGazeYaw - yaw)));
-    comfort.fade = heli.blind ? 1 : comfort.fade;
+    comfort.fade = heliRide.blind ? 1 : comfort.fade;
   }
   // R / Menu: back to where the last run began.
   if (desktop.isDown('KeyR') || padPlay.restart) flow.restart();
@@ -995,9 +995,9 @@ const loop = new GameLoop({
     // Behind the menu the rider waits: standing always, riding only when alone (friends ride on, and so do you).
     if (menu.open && !saver.on && (room.count === 0 || physics.state.holding)) return;
     markStep();
-    if (heli.active) {
-      if (heli.step(dt, physics.state.position, physics.state.velocity)) jumpOff();
-      else { physics.state.forward.copy(heli.nose); if (heli.blind) markStep(); }
+    if (heliRide.active) {
+      if (heliRide.step(dt, physics.state.position, physics.state.velocity)) jumpOff();
+      else { physics.state.forward.copy(heliRide.nose); if (heliRide.blind) markStep(); }
       return;
     }
     // On foot in a rescue, or walking about: the board is off, the walker is moved per frame.
@@ -1152,12 +1152,12 @@ function renderFrame(alpha: number): void {
   carSave.frame(dt, riderS, riderL, origin, xr.active);
 
   renderPos.lerpVectors(prevPos, s.position, alpha).sub(origin);
-  const aloft = heli.active;
+  const aloft = heliRide.active;
   gs.ifReady = glowGround.ifReady = camGround.ifReady = aloft; // (it flies faster than the snow under it may be made: never wait for it)
   terrain.sample(s.position.x, s.position.z, gs);
   // (not made yet: as high as the coarser rings have it, never an unknown that would end up in the haze or the camera)
-  if (aloft && gs.height !== gs.height) { const h = heli.flight.world.height(s.position.x, s.position.z); gs.height = h === h ? h : s.position.y - 40; gs.normal.set(0, 1, 0); }
-  if (aloft) travel.copy(heli.nose);
+  if (aloft && gs.height !== gs.height) { const h = heliRide.flight.world.height(s.position.x, s.position.z); gs.height = h === h ? h : s.position.y - 40; gs.normal.set(0, 1, 0); }
+  if (aloft) travel.copy(heliRide.nose);
   else if (s.velocity.lengthSq() > 0.25) travel.copy(s.velocity).normalize();
   else if (!s.crashed) travel.copy(s.forward); // (a fallen board points anywhere: keep looking the way the fall went)
   // Powder surfing: physics rides the board deep inside the loose snow, which would draw it (and
@@ -1230,7 +1230,7 @@ function renderFrame(alpha: number): void {
     railUp.set(-d.x * d.y, 1 - d.y * d.y, -d.z * d.y).normalize();
     rideNormal.lerp(railUp, Math.min(1, dt * 28)).normalize();
   } else rideNormal.lerp(riding ? physics.rideNormal : gs.normal, Math.min(1, dt * (s.holding ? 60 : riding || s.rail ? 28 : Math.min(8, Math.max(0.7, 1.5 / Math.max(0.05, physics.timeToLand)))))).normalize();
-  if (aloft) rideNormal.copy(heli.lean());
+  if (aloft) rideNormal.copy(heliRide.lean());
   drawnForward.lerpVectors(prevForward, s.forward, alpha).normalize();
   if (s.rail) {
     // Along the rail (d) or square across it (level, perpendicular), by its heading seen from above:
@@ -1350,7 +1350,7 @@ function renderFrame(alpha: number): void {
     riderModel.placeBoots(rig.board, bootsOf(rig.board));
     if (xr.active) xr.haptics.air(renderer.xr.getSession(), !s.grounded && !s.crashed && !s.rail, s.spinAngle);
   }
-  if (third && !xr.active && aloft) heli.follow(camera, dt, origin, groundAt);
+  if (third && !xr.active && aloft) heliRide.follow(camera, dt, origin, groundAt);
   if (third && !xr.active && !aloft) {
     chase.flat = xr.active; // a headset keeps its horizon level and its height steady
     chase.update(dt, camera, renderPos, travel, physics.pace, riderInTunnel ? tunnelCamGround : groundAt, !s.grounded && !s.rail,
@@ -1361,7 +1361,7 @@ function renderFrame(alpha: number): void {
       s.grabKind ? input.grab : 0, trickSide.crossVectors(s.forward, THREE.Object3D.DEFAULT_UP).multiplyScalar(HEEL_GRABS.has(s.grabKind) ? -1 : 1));
   }
   if (third && !xr.active && !foot.active && !aloft) keepCameraInTube();
-  if (third && !xr.active && !aloft) heli.handOver(camera, dt, origin);
+  if (third && !xr.active && !aloft) heliRide.handOver(camera, dt, origin);
   if (third && !xr.active && foot.active) foot.follow(camera, renderPos, dt, groundAt);
   if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings());
   // VR flips: the whole player space turns over about the rider's hips, as the drawn body does.
@@ -1548,8 +1548,8 @@ function renderFrame(alpha: number): void {
   a.chatter = physics.chatter; a.wobble = physics.wobble; a.rail = s.rail ? s.rail.rail.kind : null; a.veil = flow.veil;
   sound.update(a);
 
-  heli.frame(dt, rig.board.position, origin, camera.getWorldPosition(eyePos), day ? day.night : 0, xr.active);
-  xr.note = heli.note;
+  heliRide.frame(dt, rig.board.position, origin, camera.getWorldPosition(eyePos), day ? day.night : 0, xr.active);
+  xr.note = heliRide.note;
   // Snowballs fly in every game in the room; the board lies where it was left.
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);
   foot.frame(dt, origin);
@@ -1570,8 +1570,8 @@ function renderFrame(alpha: number): void {
   updateRescue(dt);
   xr.holdResult = carSave.card.visible;
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
-  touch?.grabIs(heli.active ? 'SKIP' : canFly() ? 'HELI' : 'GRAB');
-  touch?.frame(dt, !menu.open && !xr.active && source === desktop, room.state === 'in', !heli.active && !physics.state.grounded && !physics.state.rail && !physics.state.holding);
+  touch?.grabIs(heliRide.active ? 'SKIP' : canFly() ? 'HELI' : 'GRAB');
+  touch?.frame(dt, !menu.open && !xr.active && source === desktop, room.state === 'in', !heliRide.active && !physics.state.grounded && !physics.state.rail && !physics.state.holding);
   padPlay.frame(dt, !xr.active && source === desktop);
   if (padPlay.takeView()) pressView();
   // D-pad: the radio dial (in the menu the D-pad moves between the buttons).
@@ -1581,11 +1581,11 @@ function renderFrame(alpha: number): void {
   if (dial === 2 && atStart && !menu.open) pickTime();
   else if (dial !== 0 && !menu.open) { if (dial === 2) settings.set('radio', !settings.now.radio); else if (dial === 3) headlamp.toggle(); else settings.set('station', stationAfter(settings.now.station, dial)); }
   const jump = padPlay.takeFriend(), hail = xr.takeHail();
-  if (jump || (hail && !heli.active)) jumpAsked = true;
+  if (jump || (hail && !heliRide.active)) jumpAsked = true;
   if (jumpAsked) jumpToFriend();
   updateSaver(dt, now);
   if (menu.open) { crosshair.show(false); if (!saver.on && !saver.padQuiet) menu.pad(); return; }
-  if (updateHeli(hail)) return;
+  if (updateFlight(hail)) return;
   if (foot.takeToggle(dt, xr.active ? xr.input.body : null)) toggleFoot();
   crosshair.show(foot.active && !xr.active);
   if (foot.active) {
@@ -1746,7 +1746,7 @@ void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer
     markStage('the first frames');
     setTimeout(() => markStage('ok'), 20000);
     // The helicopter in good time, or taking it would freeze the picture while it is built.
-    setTimeout(() => void (post ? post.warm([heli.prepare()], false) : warmScene(renderer, scene, camera, null, [heli.prepare()], false)).catch(() => undefined), 2500);
+    setTimeout(() => void (post ? post.warm([heliRide.prepare()], false) : warmScene(renderer, scene, camera, null, [heliRide.prepare()], false)).catch(() => undefined), 2500);
   });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -1759,7 +1759,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, s
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { origin, foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, kickerView, tricks, scene, heli, takeHeli, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { origin, foot, room, competition, spray, friends, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, railView, kickerView, tricks, scene, heliRide, takeHeli, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
@@ -1805,8 +1805,8 @@ function updateRoom(dt: number, now: number): void {
   mine.rush = pace;
   mine.edge = s.edgeAngle / physics.cfg.maxEdgeAngle;
   mine.crouch = input.compression;
-  mine.doing = heli.active ? (heli.guest ? Doing.Aboard : Doing.Flying) : s.crashed ? Doing.Fallen : s.holding ? Doing.Standing : s.rail ? Doing.Rail : s.grounded ? Doing.Riding : Doing.Air;
-  mine.grab = heli.guest ? heli.berth : s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
+  mine.doing = heliRide.active ? (heliRide.guest ? Doing.Aboard : Doing.Flying) : s.crashed ? Doing.Fallen : s.holding ? Doing.Standing : s.rail ? Doing.Rail : s.grounded ? Doing.Riding : Doing.Air;
+  mine.grab = heliRide.guest ? heliRide.berth : s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
   mine.slide = s.rail?.style === 'boardslide';
   if (s.holding) xr.crewLine = room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`;
   // The dream is ridden alone, somewhere else.
@@ -1845,7 +1845,7 @@ function jumpToFriend(): void {
   const f = friends.at[to.slot]!;
   // Flying: onto the skid beside them, if there is room.
   if (f.doing >= Doing.Flying) { boardFriend(to.slot); return; }
-  if (heli.active) return;
+  if (heliRide.active) return;
   const from = riderS, others = friends.at.filter((_, k) => k !== to.slot && room.friends[k]);
   if (f.doing === Doing.Standing) {
     // Waiting at their start: stand beside them.
