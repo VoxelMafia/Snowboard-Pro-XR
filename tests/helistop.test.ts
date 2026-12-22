@@ -65,6 +65,34 @@ describe('the helicopter waiting on the mountain', () => {
   });
 });
 
+describe('on a mountain with several faces', () => {
+  it('never waits on a ridge: the nearest pull-out out on the face', () => {
+    const h = new HeliStop(roads, (_s, l) => l < 300);
+    h.update(0.1, at(0, 600), null);
+    expect(h.lot!.l).toBeLessThan(300);
+    expect(h.lot!.l).toBeGreaterThan(0);
+    // The rider's line leads on toward the ridge: it stays on the face.
+    h.update(0.1, at(10, 900), null);
+    expect(h.lot!.l).toBeLessThan(300);
+  });
+
+  it('waits nowhere while the face is too narrow, and further down once it is wide', () => {
+    const h = new HeliStop(roads, (s) => s > 3000);
+    expect(h.update(0.1, at(0), null)).toBe(false);
+    expect(h.lot).toBeNull();
+    h.update(0.1, at(2400), null);
+    expect(h.lot!.road).toBe(4);
+  });
+
+  it('goes over the ridge with the rider, onto the other face', () => {
+    const h = new HeliStop(roads);
+    h.update(0.1, at(700, 5000 - 200), null);
+    h.update(0.1, at(710, 40000 - 5200), null);
+    expect(Math.abs(h.lot!.l - 34800)).toBeLessThan(LOT_SPACING);
+    expect(HeliStop.padS(h.lot!) - 710).toBeGreaterThan(AHEAD);
+  });
+});
+
 describe('the board in the headset', () => {
   it('finds the line looked at, in one column or two', () => {
     // 4 lines: head 118, rows of 84, foot 64

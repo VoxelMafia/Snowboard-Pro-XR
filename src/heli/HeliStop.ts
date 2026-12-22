@@ -11,6 +11,8 @@ export const REACH = 17;
 const SETTLED = 420;
 /** The rider's line may lead this far past the pull-out before it moves over to a nearer one (m). */
 const ASIDE = 170;
+/** A step in l this big is a ridge crossed: every face counts its own from its middle (m). */
+const RIDGE = 5000;
 
 /**
  * Where the helicopter waits on the mountain, and when the rider has stopped beside it (as at the
@@ -24,7 +26,8 @@ export class HeliStop {
   /** Roads up to this one are behind, or had their helicopter. */
   private last = -Infinity;
 
-  constructor(private readonly roads: Pick<PassRoads, 'origin' | 'roadS' | 'lotNear'>) {}
+  /** `open`: is the ground at (s, l) a face of the mountain (not a ridge, where no road runs)? */
+  constructor(private readonly roads: Pick<PassRoads, 'origin' | 'roadS' | 'lotNear'>, private readonly open: (s: number, l: number) => boolean = () => true) {}
 
   /** A new run: it waits ahead of there. */
   begin(): void {
@@ -45,12 +48,14 @@ export class HeliStop {
 
   /** Feed the rider each step. carRoad: the road the car waits on. True once, when the rider has stopped beside it. */
   update(dt: number, r: RiderSignals, carRoad: number | null): boolean {
+    // (over a ridge, onto another face: it waits on this one)
+    if (this.lot && Math.abs(this.lot.l - r.l) > RIDGE) this.lot = null;
     if (!this.lot) this.choose(r, carRoad);
     const lot = this.lot;
     if (!lot) return false;
     const ahead = HeliStop.padS(lot) - r.s;
     if (ahead < -60) { this.next(); return false; }
-    if (ahead > SETTLED && Math.abs(r.l - lot.l) > ASIDE) this.lot = this.roads.lotNear(lot.road, r.l);
+    if (ahead > SETTLED && Math.abs(r.l - lot.l) > ASIDE) this.lot = this.lotOn(lot.road, r.l) ?? lot;
     const beside = Math.hypot(ahead, lot.l - r.l) < REACH;
     this.still = beside && r.grounded && !r.crashed && r.speed < STOP_SPEED ? this.still + dt : 0;
     if (this.still < STOP_TIME) return false;
@@ -64,6 +69,15 @@ export class HeliStop {
     while (this.roads.roadS(n, r.l) - r.s < AHEAD) n++;
     n = Math.max(n, this.last + EVERY);
     if (n === carRoad) n++;
-    this.lot = this.roads.lotNear(n, r.l);
+    this.lot = this.lotOn(n, r.l);
+  }
+
+  /** The pull-out of that road nearest to l out on the face, or null: the face is too narrow there. */
+  private lotOn(road: number, l: number): Lot | null {
+    for (let i = 0; i < 20; i++) {
+      const lot = this.roads.lotNear(road, l + (i & 1 ? 1 : -1) * ((i + 1) >> 1) * 150);
+      if (this.open(HeliStop.padS(lot), lot.l)) return lot;
+    }
+    return null;
   }
 }
