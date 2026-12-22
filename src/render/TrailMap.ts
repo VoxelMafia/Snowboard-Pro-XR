@@ -7,29 +7,37 @@ import type { RiderTracks } from './RiderTracks';
  */
 export const BOARD_CUT_GLSL = /* glsl */ `
 vec3 boardCut(vec2 p, vec2 a, vec2 b, vec2 dir, float halfW, float halfL, float depth, float bank, float thrown) {
-  // Distance from the board's swept segment, measured in board space (long axis = dir).
-  vec2 ab = b - a;
-  float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
-  vec2 d = p - (a + ab * t);
+  // The board as an ellipse (halfW across, halfL along), swept from a to b. Measured in the space where
+  // that ellipse is a circle of radius 1, the way of the sweep is a straight band of even width however far
+  // the board is turned across it: a box swept frame by frame left a row of teeth along a skidded track.
   vec2 side = vec2(-dir.y, dir.x);
-  float sAcross = dot(d, side) / halfW;
-  float across = abs(sAcross);
+  vec2 P = vec2(dot(p - a, side) / halfW, dot(p - a, dir) / halfL), AB = vec2(dot(b - a, side) / halfW, dot(b - a, dir) / halfL);
+  float way = dot(P, AB) / max(dot(AB, AB), 1e-6);
+  vec2 D = P - AB * clamp(way, 0.0, 1.0);
+  float across = length(D);
   // Which side of the board this texel lies on, seen from the turn: +1 outside, -1 inside.
-  float outer = sAcross * sign(bank);
+  float outer = across * sign(D.x) * sign(bank);
   float lean = abs(bank);
-  float along = abs(dot(d, dir)) / halfL;
-  float inLen = 1.0 - smoothstep(0.85, 1.0, along);
+  // Before the front and behind the back of this frame's sweep lie its round ends: there the track is
+  // still being cut. Rim and tilt belong to its length only, or every frame leaves a mark of its own.
+  float len = length(AB), texel = fwidth(p.x), slack = texel / max(length(b - a), 1e-4);
+  float body = step(-slack, way) * step(way, 1.0 + slack) * step(1e-3, len);
+  float tilt = min(across, abs(P.x * AB.y - P.y * AB.x) / max(len, 1e-3)) * sign(outer);
   // A board planes a smooth, almost flat floor with rounded shoulders. In a turn the floor
   // tilts: the edge that carries the rider digs deeper on the outside of the arc.
-  float a2 = across * across;
-  float groove = clamp(1.0 - a2 * a2, 0.0, 1.0) * (1.0 + 0.3 * lean * clamp(outer, -1.0, 1.0)) / 1.3 * inLen * depth;
+  // (Every edge is at least as soft as the map is coarse: narrower ones fell between its points and
+  // came out as a string of beads along the track.)
+  float soft = texel / halfW, e = max(0.2, 0.77 * soft);
+  float groove = (1.0 - smoothstep(1.0 - e, 1.0 + e, across)) * (1.0 + 0.3 * lean * clamp(tilt, -1.0, 1.0)) / 1.3 * depth;
   // Displaced snow piles into a rim beside the cut: a low lip inside the turn, a banked
-  // wall outside it, where the board pushes the snow.
-  float rim = mix(0.2, 0.08 + 0.42 * max(sign(outer), 0.0), lean);
-  float berm = smoothstep(0.9, 1.12, across) * (1.0 - smoothstep(1.15, 1.4 + 0.25 * lean * max(sign(outer), 0.0), across)) * inLen * depth * rim;
+  // wall outside it, where the board pushes the snow. None before the nose or behind the tail.
+  float beside = smoothstep(0.35, 0.8, abs(D.x) / max(across, 1e-3));
+  float rim = mix(0.2, 0.08 + 0.42 * max(sign(outer), 0.0), lean) * beside * body;
+  float w = 0.2 + 0.08 * lean * max(sign(outer), 0.0), wide = max(w, 0.6 * soft), off = (across - 1.05 - wide) / wide;
+  float berm = exp(-off * off) * w / wide * depth * rim;
   // Sluff: the sheet of snow a turn throws lands as a rough, clumpy fan outside the track.
   float fan = 2.6 / halfW;
-  float sluff = smoothstep(1.2, 2.2, outer) * (1.0 - smoothstep(fan * 0.35, fan, outer)) * inLen * thrown;
+  float sluff = smoothstep(1.2, 2.2, outer) * (1.0 - smoothstep(fan * 0.35, fan, outer)) * thrown * beside;
   return vec3(groove, berm, sluff);
 }`;
 
@@ -145,9 +153,16 @@ export class TrailMap implements TrailWindow {
           float ty = old4.a > 0.5 ? old4.a - uDy : 0.0;
           // "Ooze": loose snow slumps, so every frame the map diffuses a little and cut walls
           // round off over the seconds after the board has passed.
-          vec3 around = texture2D(uPrev, suv + vec2(uTexel, 0.0)).rgb + texture2D(uPrev, suv - vec2(uTexel, 0.0)).rgb
-            + texture2D(uPrev, suv + vec2(0.0, uTexel)).rgb + texture2D(uPrev, suv - vec2(0.0, uTexel)).rgb;
-          old = mix(old, around * 0.25, uOoze);
+          vec4 n1 = texture2D(uPrev, suv + vec2(uTexel, 0.0)), n2 = texture2D(uPrev, suv - vec2(uTexel, 0.0));
+          vec4 n3 = texture2D(uPrev, suv + vec2(0.0, uTexel)), n4 = texture2D(uPrev, suv - vec2(0.0, uTexel));
+          old = mix(old, (n1.rgb + n2.rgb + n3.rgb + n4.rgb) * 0.25, uOoze);
+          // The snow right beside a track lies at the track's height too: without it the walls, which
+          // reach a little past what was cut, belonged to no surface and stayed unshaded in jagged pieces.
+          if (ty < 0.5 && !outside) {
+            vec4 cutBy = step(0.004, vec4(n1.r + n1.g, n2.r + n2.g, n3.r + n3.g, n4.r + n4.g)) * vec4(n1.a, n2.a, n3.a, n4.a);
+            float ny = max(max(cutBy.x, cutBy.y), max(cutBy.z, cutBy.w));
+            if (ny > 0.5) ty = ny - uDy;
+          }
           // Snow settles very slowly so old tracks stay readable down the run.
           old *= 0.9995;
           vec2 p = uCenter + (vUv - 0.5) * uSize;
