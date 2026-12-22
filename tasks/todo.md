@@ -41,3 +41,14 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Spray lit by the scene's own lights
 - [x] Black cloth that shows its folds
 - [ ] Round 2: first visit to riding in under 5 s, then the far massif's snow
+
+## The giant mountain (2026-12-22, ?mountain=1)
+
+- [x] Four faces round one summit; today's slope is face 0 (MountainShape, MountainSpline, MountainWorld)
+- [x] Ridges without a step, nothing built on them
+- [x] The whole mountain from the air: coarse ring, haze, sea of clouds
+- [x] Ride over a ridge; the next face's ground is asked for in time
+- [x] Ghosts, best run, old tracks, car and rooms over a ridge
+- [ ] Freezes near a ridge and the browser crash, measured next to the plain slope
+- [ ] Full test run, switch off and on; Quest profile
+- [ ] Draft pull request
