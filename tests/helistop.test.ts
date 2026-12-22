@@ -65,6 +65,27 @@ describe('the helicopter waiting on the mountain', () => {
   });
 });
 
+describe('landing only where it is flat', () => {
+  const settle = (h: HeliStop, s = 0): void => { for (let i = 0; i < 6; i++) h.update(0.25, at(s), null); };
+
+  it('takes the nearest flat pull-out, once the snow there is known', () => {
+    let known = false;
+    const h = new HeliStop(roads, undefined, (_s, l) => (!known ? NaN : l === LOT_SPACING ? 1 : l === -LOT_SPACING ? 0.2 : 6));
+    settle(h);
+    expect(h.lot!.l).toBe(0); // on its way to the nearest meanwhile
+    known = true;
+    settle(h);
+    expect(h.lot!.l).toBe(LOT_SPACING);
+  });
+
+  it('takes a less steep one further off, and another road when all are steep', () => {
+    const h = new HeliStop(roads, undefined, (s, l) => (s < 1500 ? 5 : s < 2500 ? 3 : l === -2 * LOT_SPACING ? 1.1 : 2.4));
+    settle(h);
+    expect(h.lot!.road).toBe(3);
+    expect(h.lot!.l).toBe(-2 * LOT_SPACING);
+  });
+});
+
 describe('on a mountain with several faces', () => {
   it('never waits on a ridge: the nearest pull-out out on the face', () => {
     const h = new HeliStop(roads, (_s, l) => l < 300);
