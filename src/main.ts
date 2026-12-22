@@ -1647,6 +1647,7 @@ function renderFrame(alpha: number): void {
   updateSaver(dt, now);
   if (menu.open) {
     crosshair.show(false);
+    heliRide.offer(false);
     menu.timeOfDay(timePick.name, !canPickTime() ? 'host' : atStart ? '' : 'riding');
     if (!saver.on && !saver.padQuiet) menu.pad();
     return;
