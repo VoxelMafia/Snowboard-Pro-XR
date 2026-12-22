@@ -805,6 +805,7 @@ const flow = new RunFlow({
     if (flatSource instanceof Autopilot) { flatSource.line = campaign.track ? (s) => campaign.run!.middle(s) : null; flatSource.stylish = autoPop.cleanAir = campaign.track !== null; setAutoPop(); }
     trackMarks.show(campaign.track);
     timePick.own = campaign.track?.def.day ?? -1;
+    if (weather) weather.own = campaign.track ? campaign.track.def.snow ?? 0 : -1;
     competition.over = campaign.track ? campaign : null;
     campaign.begin();
     if (campaign.track || ((placed || autopilotMode || virtualDriverMode) && !params.has('car'))) carSave.idle(); else carSave.beginRun(at.s, at.l);
