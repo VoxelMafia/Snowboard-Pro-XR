@@ -551,7 +551,7 @@ const heli = !useMenu || params.get('heli') === '0' ? null
   }, (x, z) => spline.y(spline.project(x, z, riderS + 600, heliLoc)[0]!), ghosts, living ? living.puffs : null, quality.name === 'desktop');
 if (heli) scene.add(heli.group);
 /** Where it waits on the way down; stopping beside it opens the menu there. */
-const heliStop = heli ? new HeliStop(carSave.roads, (s, l) => spline.open(s, l, 40)) : null;
+const heliStop = heli ? new HeliStop(carSave.roads) : null;
 /** The menu in the headset. */
 const heliBoard = heli ? new HeliBoard() : null;
 if (heliBoard) scene.add(heliBoard.mesh);
