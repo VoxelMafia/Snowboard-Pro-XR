@@ -50,9 +50,8 @@ const mouthIn = (fp: FeaturePlacer, t: Tunnel): { s: number; l: number } => {
 };
 const mouthOut = (fp: FeaturePlacer, t: Tunnel): { s: number; l: number } => ({ s: t.sb, l: t.end !== undefined ? t.l : fp.tunnels.at(t, t.routes[0]!, t.sb).c });
 
-/** What the hits laid there add to the bare ground at (s, l), m. */
-function shaped(fp: FeaturePlacer, hits: readonly Feature[], s: number, l: number): number {
-  let add = 0;
+/** `add` and what the hits laid there add to the bare ground at (s, l), m. */
+function shaped(fp: FeaturePlacer, hits: readonly Feature[], s: number, l: number, add: number): number {
   for (const g of hits) if (s > g.s && s < g.s + g.length && Math.abs(l - g.lateral) < g.width / 2 + 45) add += fp.heightAt(g, s - g.s, l);
   return add;
 }
@@ -62,14 +61,18 @@ type Bare = Map<number, number>;
 
 /** The ground poppers off (lip, l) are flown over, whatever their height. */
 function groundAt(fp: FeaturePlacer, b: number, lip: number, l: number, open: boolean, bare: Bare): (s: number) => number {
-  const hits = nearby(fp, b, lip - (open ? 50 : 10), lip + 90, l).filter((g) => Math.abs(l - g.lateral) < g.width / 2 + 45), kept: Bare = new Map();
+  const L = fp.sectionLength, k0 = Math.max(1, Math.floor((lip - (open ? 50 : 10)) / L) - 1), k1 = Math.floor((lip + 90) / L), side = beside(fp, b, l), kept: Bare = new Map();
+  // (a section's hits are asked for when a flight first comes over it: most are down before the next one)
+  const hits: (readonly Feature[] | undefined)[] = [];
   return (s) => {
-    const q = Math.round(2 * s);
+    const q = Math.round(2 * s), at = q / 2;
     let h = kept.get(q);
     if (h !== undefined) return h;
     let own = bare.get(q);
-    if (own === undefined) bare.set(q, (own = fp.runY(q / 2) + fp.groundOffset(q / 2, l)));
-    kept.set(q, (h = own + shaped(fp, hits, q / 2, l)));
+    if (own === undefined) bare.set(q, (own = fp.runY(at) + fp.groundOffset(at, l)));
+    let add = 0;
+    for (let k = k0, top = Math.min(k1, Math.floor(at / L)); k <= top; k++) add = shaped(fp, (hits[k - k0] ??= over(fp, k, b, side, l)), at, l, add);
+    kept.set(q, (h = own + add));
     return h;
   };
 }
@@ -89,15 +92,34 @@ function lands(fp: FeaturePlacer, lip: number, H: number, open: boolean, y: (s: 
   return !open || (calm(lip + 44, lip + 52, 26) && calm(lip - TRACK - RAMP - 26, lip - TRACK - RAMP, 26) && calm(lip - TRACK - RAMP - 26, lip - TRACK - RAMP, 16));
 }
 
-/** Everything laid near a stretch of face b: the sections' own hits (not the flow's). */
-function nearby(fp: FeaturePlacer, b: number, s0: number, s1: number, l: number): Feature[] {
-  const L = fp.sectionLength, out: Feature[] = [], side = l - fp.bandCenter(b);
-  for (let k = Math.max(1, Math.floor(s0 / L) - 1); k <= Math.floor(s1 / L); k++) {
-    out.push(...fp.laidOut(k, b));
-    if (side > 60) out.push(...fp.laidOut(k, b + 1));
-    if (side < -60) out.push(...fp.laidOut(k, b - 1));
+/** The face beside b whose hits may reach line l (b itself: none does). */
+function beside(fp: FeaturePlacer, b: number, l: number): number {
+  const side = l - fp.bandCenter(b);
+  return side > 60 ? b + 1 : side < -60 ? b - 1 : b;
+}
+
+/** Section k's hits (not the flow's) that shape the snow on line l, face b's and the one's beside it. */
+function over(fp: FeaturePlacer, k: number, b: number, side: number, l: number): Feature[] {
+  const own = fp.laidOut(k, b), all = side === b ? own : [...own, ...fp.laidOut(k, side)];
+  return all.filter((g) => Math.abs(l - g.lateral) < g.width / 2 + 45);
+}
+
+/** Do the hits laid on face b leave f its ground? `end`: where its landing is over. */
+function leftFree(fp: FeaturePlacer, b: number, f: Feature, end: number, rim: Feature | null): boolean {
+  const L = fp.sectionLength;
+  for (let k = Math.max(1, Math.floor(f.s / L) - 1); k <= Math.floor(end / L); k++) for (const g of fp.laidOut(k, b)) {
+    // (most lie far off: nothing below asks about them)
+    if (g.s > end + 6 || g.s + g.length + 25 < f.s || (Math.abs(g.lateral - f.lateral) > (g.width + f.width) / 2 + 60 && g.kind !== 'couloir')) continue;
+    if (g === rim || g.kind === 'glade') continue; // (trees keep off a hit by themselves)
+    // (a couloir's walls and rims are ridden: only where they rise or fall across a hit's own ground are they in its way)
+    if (g.kind === 'couloir') { if (!even(fp, g, f)) return false; continue; }
+    const by = Math.abs(g.lateral - f.lateral) < (g.width + f.width) / 2 + 4;
+    if (by && g.s < end + 6 && f.s < g.s + g.length + 10) return false;
+    if ((g.kind === 'cliff' || g.kind === 'rockBand' || g.kind === 'crevasse') && by && f.s >= g.s && f.s < g.s + g.length + 25) return false;
+    if (g.sculpt && Math.abs(g.lateral - f.lateral) < f.width / 2 + 54 && g.s < end && f.s < g.s + g.length) return false;
+    if (fp.shapes(g, f)) return false;
   }
-  return out;
+  return true;
 }
 
 /** Does g leave f's ground even: no wall across it, no kink along it? */
@@ -122,32 +144,22 @@ function clear(fp: FeaturePlacer, b: number, f: Feature, own: readonly Tunnel[],
   const L = fp.sectionLength, k = Math.floor(f.s / L), end = f.runIn === undefined ? f.s + f.length : f.s + f.inRun + 1 + LANDING;
   // (each hit lies in one section of its face: every question about a point asks one short list)
   if (Math.floor((f.s + f.length + 1) / L) !== k || Math.abs(f.lateral - fp.bandCenter(b)) + f.width / 2 > 96) return false;
-  if (fp.blocked(f)) return false;
   for (const p of (peaks ??= heliPeaks(SPAWN_S, SPAWN_L))) if (p.s > f.s - 60 && p.s < end + 40 && Math.abs(p.l - f.lateral) < 70) return false;
-  for (const g of nearby(fp, b, f.s, end, f.lateral)) {
-    if (g === rim || g.kind === 'glade') continue; // (trees keep off a hit by themselves)
-    // (most lie far off: nothing below asks about them)
-    if (g.s > end + 6 || g.s + g.length + 25 < f.s || (g.kind !== 'couloir' && Math.abs(g.lateral - f.lateral) > (g.width + f.width) / 2 + 60)) continue;
-    // (a couloir's walls and rims are ridden: only where they rise or fall across a hit's own ground are they in its way)
-    if (g.kind === 'couloir') { if (!even(fp, g, f)) return false; continue; }
-    const beside = Math.abs(g.lateral - f.lateral) < (g.width + f.width) / 2 + 4;
-    if (beside && g.s < end + 6 && f.s < g.s + g.length + 10) return false;
-    if ((g.kind === 'cliff' || g.kind === 'rockBand' || g.kind === 'crevasse') && beside && f.s >= g.s && f.s < g.s + g.length + 25) return false;
-    if (g.sculpt && Math.abs(g.lateral - f.lateral) < f.width / 2 + 54 && g.s < end && f.s < g.s + g.length) return false;
-    if (fp.shapes(g, f)) return false;
-  }
-  // (this face's tunnels only: each lies wholly inside its own band, so the faces beside need not be laid out for it)
-  const near: Tunnel[] = [], bc = fp.bandCenter(b);
-  for (const t of fp.tunnels.within(f.s - 10, end + 10, Math.max(bc - 99, f.lateral - 60), Math.min(bc + 99, f.lateral + 60), near)) {
+  // (the cheapest questions first, and what would have to be laid out for its answer last)
+  if (!leftFree(fp, b, f, end, rim) || fp.blocked(f)) return false;
+  // (this face's tunnels only: each lies wholly inside its own band. None starts above its own section, and an odd section's ends in it)
+  const tunnels = fp.tunnels;
+  for (let q = (k & 1) === 1 ? k - 1 : k; q <= Math.floor((end + (rim ? 30 : 8)) / L); q++) for (const t of tunnels.tunnels(q, b)) {
     if (own.includes(t)) continue;
     if (rim && t.gorge) {
       // (over a gallery's whole roof the rim is as firm as ever; its mouths and its sky hole are not)
-      for (let s = f.s; s <= end; s += 3) if (fp.tunnels.overTube(s, f.lateral, f.width / 2 - 2)) return false;
+      for (let s = f.s; s <= end; s += 3) if (tunnels.overTube(s, f.lateral, f.width / 2 - 2)) return false;
       continue;
     }
-    if (t.sa < end + 8 && t.sb > f.s - 8 && Math.abs(t.l - f.lateral) < fp.tunnels.sideOf(t) + f.width / 2) return false;
+    if (t.sa < end + 8 && t.sb > f.s - 8 && Math.abs(t.l - f.lateral) < tunnels.sideOf(t) + f.width / 2) return false;
   }
-  return true;
+  const side = beside(fp, b, f.lateral);
+  return side === b || leftFree(fp, side, f, end, rim);
 }
 
 /** A popper with its lip at (lip, l), as high as lands softly, its landing cut to fit its section; null where it does not fit. */
@@ -181,10 +193,14 @@ function rail(fp: FeaturePlacer, b: number, flow: FlowRole, s: number, l: number
 function onLine(fp: FeaturePlacer, b: number, t: Tunnel, down: boolean): Tunnel | null {
   const L = fp.sectionLength, k = Math.floor((down ? t.sb : t.sa) / L), at = down ? mouthOut(fp, t) : mouthIn(fp, t);
   let best: Tunnel | null = null, near = 2 * NEEDLE;
-  for (let q = Math.max(1, down ? k - 1 : k - 2); q <= (down ? k + 1 : k); q++) for (const o of fp.tunnels.tunnels(q, b)) {
-    if (o === t) continue;
-    const m = down ? mouthIn(fp, o) : mouthOut(fp, o), gap = down ? m.s - at.s : at.s - m.s;
-    if (gap >= 0 && gap < near && Math.abs(m.l - at.l) <= 8) { near = gap; best = o; }
+  for (let q = Math.max(1, down ? k - 1 : k - 2); q <= (down ? k + 1 : k); q++) {
+    // (no mouth of a section lies nearer than its own start, or the end of the last section its tunnels reach)
+    if ((down ? q * L - at.s : at.s - (q + ((q & 1) === 0 ? 2 : 1)) * L) >= near) continue;
+    for (const o of fp.tunnels.tunnels(q, b)) {
+      if (o === t) continue;
+      const m = down ? mouthIn(fp, o) : mouthOut(fp, o), gap = down ? m.s - at.s : at.s - m.s;
+      if (gap >= 0 && gap < near && Math.abs(m.l - at.l) <= 8) { near = gap; best = o; }
+    }
   }
   return best;
 }
@@ -194,27 +210,34 @@ const chains = new WeakMap<FeaturePlacer, Map<number, readonly Feature[]>>();
 /** The ground has changed under this mountain's sections: lay its chains anew. */
 export const forgetChains = (fp: FeaturePlacer): void => { chains.delete(fp); };
 
-function chainOf(fp: FeaturePlacer, b: number, t: Tunnel): readonly Feature[] {
+/** The hits of tunnel t's chain above its mouth (`way` 0) or below its exit (1). */
+function chainOf(fp: FeaturePlacer, b: number, t: Tunnel, way: 0 | 1): readonly Feature[] {
   let kept = chains.get(fp);
   if (!kept) chains.set(fp, (kept = new Map()));
-  let chain = kept.get(t.id);
+  const key = t.id * 2 + way;
+  let chain = kept.get(key);
   if (!chain) {
-    if (kept.size > 256) kept.clear();
-    kept.set(t.id, (chain = layChain(fp, b, t)));
+    if (kept.size > 512) kept.clear();
+    kept.set(key, (chain = way === 0 ? layEntry(fp, b, t) : layExit(fp, b, t)));
   }
   return chain;
 }
 
-/** The hits that belong to tunnel t: the kicker into it, and what its exit feeds. */
-function layChain(fp: FeaturePlacer, b: number, t: Tunnel): Feature[] {
-  const out: Feature[] = [], a = mouthIn(fp, t), e = mouthOut(fp, t);
-  const above = onLine(fp, b, t, false);
+/** The kicker into tunnel t. */
+function layEntry(fp: FeaturePlacer, b: number, t: Tunnel): Feature[] {
+  const a = mouthIn(fp, t), above = onLine(fp, b, t, false);
   if (!above || a.s - mouthOut(fp, above).s >= NEEDLE) {
     for (const back of [ENTRY_LIP, ENTRY_LIP - 3, ENTRY_LIP + 4, ENTRY_LIP + 7]) {
       const f = popper(fp, b, 'entry', Math.round(a.s - back), a.l, [t]);
-      if (f) { out.push(f); break; }
+      if (f) return [f];
     }
   }
+  return [];
+}
+
+/** What tunnel t's exit feeds. */
+function layExit(fp: FeaturePlacer, b: number, t: Tunnel): Feature[] {
+  const out: Feature[] = [], e = mouthOut(fp, t);
   const next = onLine(fp, b, t, true), to = next ? mouthIn(fp, next) : null;
   if (next && to && to.s - e.s < NEEDLE) {
     // The needle's eye: out of one tunnel and through the air into the next.
@@ -277,8 +300,8 @@ function openLines(fp: FeaturePlacer, k: number, b: number, others: readonly Fea
   const L = fp.sectionLength, s0 = k * L + EDGE, s1 = (k + 1) * L - EDGE, out: Feature[] = [], bc = fp.bandCenter(b);
   const pick = fp.bandRand(b, k * 2 + 0x5f10);
   // (a second between a line's hits and any other flow hit on it)
-  const free = (list: readonly Feature[] | null): list is Feature[] => list !== null && list.every((f) => f.s >= s0 && end(f) <= s1
-    && !others.some((g) => Math.abs(g.lateral - f.lateral) < (g.width + f.width) / 2 + 6 && g.s < end(f) + 24 && f.s < end(g) + 24));
+  const taken = (from: number, to: number, l: number, width: number): boolean => others.some((g) => Math.abs(g.lateral - l) < (g.width + width) / 2 + 6 && g.s < to + 24 && from < end(g) + 24);
+  const free = (list: readonly Feature[] | null): list is Feature[] => list !== null && list.every((f) => f.s >= s0 && end(f) <= s1 && !taken(f.s, end(f), f.lateral, f.width));
   // (the search comes back to the same spots again and again: each popper, each rail and the snow of each line once)
   const seen = new Map<string, Feature[] | null>(), snow = new Map<number, Bare>();
   const once = (key: string, make: () => Feature[] | null): Feature[] | null => {
@@ -300,11 +323,16 @@ function openLines(fp: FeaturePlacer, k: number, b: number, others: readonly Fea
     const step = 9, shift = (pick >>> 8) % step;
     lane: for (let s = s0 + shift; s < s1 - 60; s += step) {
       for (let j = 0; j < 2; j++) {
-        const head = j === 0 ? pop(s + TRACK + RAMP, l) : tube(s, l, 3);
+        const till = j === 0 ? s + TRACK + RAMP : s + 3 * PIECE;
+        // (nothing is worked out for a hit that would not be free anyway)
+        if (till > s1 || taken(s, till, l, j === 0 ? WIDTH : 1.2)) continue;
+        const head = j === 0 ? pop(till, l) : tube(s, l, 3);
         if (!free(head)) continue;
         const from = j === 0 ? s + TRACK + RAMP + RAIL_AFTER : s + 3 * PIECE + RAIL_EXIT;
         for (const on of [0, 6, 12, 20, 30, 42]) for (const dl of [0, 3, -3, 6, -6]) {
-          const at = from + on, next = j === 0 ? tube(at, l + dl, 4) ?? tube(at, l + dl, 3) ?? pop(at + TRACK + RAMP, l + dl) : pop(at, l + dl);
+          const at = from + on;
+          if (at + (j === 0 ? TRACK + RAMP : 0) > s1) break;
+          const next = j === 0 ? tube(at, l + dl, 4) ?? tube(at, l + dl, 3) ?? pop(at + TRACK + RAMP, l + dl) : pop(at, l + dl);
           if (!free(next)) continue;
           out.push(...head, ...next);
           lines++;
@@ -320,12 +348,16 @@ function openLines(fp: FeaturePlacer, k: number, b: number, others: readonly Fea
 export function designFlow(fp: FeaturePlacer, k: number, b: number): Feature[] {
   const L = fp.sectionLength, out: Feature[] = [], reach: Feature[] = [], here = (f: Feature): boolean => Math.floor(f.s / L) === k;
   const touch = (f: Feature): boolean => out.some((g) => Math.abs(g.lateral - f.lateral) < (g.width + f.width) / 2 + 3 && g.s < f.s + f.length + 8 && f.s < g.s + g.length + 8);
-  // (a long tunnel ends short of the second section below its own: from further up none reaches here)
-  for (let q = Math.max(1, k - 2); q <= k + 1; q++) for (const t of fp.tunnels.tunnels(q, b)) {
+  // (a tunnel of an even section may end in the next one, no other: from further up none reaches here)
+  for (let q = Math.max(1, (k & 1) === 0 ? k - 2 : k - 1); q <= k + 1; q++) for (const t of fp.tunnels.tunnels(q, b)) {
     if (t.sb < k * L - 140 || t.sa > (k + 1) * L + 60) continue;
+    // (only the half of its chain that lies here: the other may ask for tunnels sections away)
+    const all: Feature[] = [];
+    if (mouthIn(fp, t).s > k * L) all.push(...chainOf(fp, b, t, 0));
+    if (t.sb < (k + 1) * L + 45) all.push(...chainOf(fp, b, t, 1));
+    reach.push(...all);
     // (copies: each section numbers its own)
-    reach.push(...chainOf(fp, b, t));
-    const chain = chainOf(fp, b, t).filter(here).map((f) => ({ ...f }));
+    const chain = all.filter(here).map((f) => ({ ...f }));
     if (chain.length && !chain.some(touch)) out.push(...chain);
   }
   out.push(...rimLines(fp, k, b, touch));

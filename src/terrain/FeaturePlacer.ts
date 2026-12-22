@@ -1,9 +1,9 @@
 import { Vector3 } from 'three';
-import { hash2, valueNoise2 } from '../core/Rng';
+import { CellNoise, hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
 import { designKickers, growKickers, KICKER_WALL, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
-import { baseOffsetOf, type ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
+import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { designFlow, forgetChains } from './FlowLines';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
@@ -272,7 +272,13 @@ export class FeaturePlacer implements RailProvider {
      * pistes, lifts and park lanes on two bands of every three (kept for its tests and for reuse).
      */
     readonly resortMode = false,
-  ) {}
+  ) {
+    const noise = (n: number): CellNoise => new CellNoise(seed + n);
+    this.n0 = noise(0); this.n7 = noise(7); this.n53 = noise(53); this.n57 = noise(57); this.n71 = noise(71);
+    this.n73 = noise(73); this.n75 = noise(75); this.n77 = noise(77); this.n79 = noise(79); this.n81 = noise(81);
+    this.n83 = noise(83); this.n85 = noise(85); this.n87 = noise(87); this.n89 = noise(89); this.n91 = noise(91);
+    this.n93 = noise(93); this.n95 = noise(95); this.n131 = noise(131); this.n133 = noise(133);
+  }
 
   private tunnelField: Tunnels | null = null;
   /** The tunnels through the mountain (laid into every chunk's heights by the decorate pass). */
@@ -393,9 +399,16 @@ export class FeaturePlacer implements RailProvider {
 
   /** Lateral centre of band b's groomed corridor at s: it wanders across its band. */
   corridorCenter(s: number, b = 0): number {
-    const p = (this.bandSeed(b) % 997) * 0.01;
-    return b * BAND + 32 * Math.sin(s / 210 + p) + 12 * Math.sin(s / 67 + p * 2.3);
+    const c = this.corridor;
+    if (s !== c[0] || b !== c[1]) {
+      const p = (this.bandSeed(b) % 997) * 0.01;
+      c[0] = s; c[1] = b;
+      c[2] = b * BAND + 32 * Math.sin(s / 210 + p) + 12 * Math.sin(s / 67 + p * 2.3);
+    }
+    return c[2]!;
   }
+  /** The last one asked for: s, band, centre. */
+  private readonly corridor = new Float64Array([NaN, NaN, 0]);
 
   /** Half-width of the groomer: generous at the top, a narrow cat-track by the end zone. */
   corridorHalf(s: number): number {
@@ -457,7 +470,7 @@ export class FeaturePlacer implements RailProvider {
 
   /** The bare ground's offset from the spline before any feature: the snowfield plus the landforms (seed only). */
   groundOffset(s: number, l: number): number {
-    return baseOffsetOf(this.seed, s, l) + this.mountainRelief(s, l);
+    return this.n0.at(s * 0.02, l * 0.02) * 1.2 + this.n7.at(s * 0.08, l * 0.08) * 0.25 + this.mountainRelief(s, l); // (baseOffsetOf)
   }
 
   private readonly kickCache = new Map<number, readonly Feature[]>();
@@ -615,10 +628,16 @@ export class FeaturePlacer implements RailProvider {
 
   // --- Landforms ---------------------------------------------------------------------------
 
+  // (the relief is read point after point down a line or along a row: each noise keeps its last cell, and what only depends on s its last row)
+  private readonly n0: CellNoise; private readonly n7: CellNoise; private readonly n53: CellNoise; private readonly n57: CellNoise; private readonly n71: CellNoise;
+  private readonly n73: CellNoise; private readonly n75: CellNoise; private readonly n77: CellNoise; private readonly n79: CellNoise; private readonly n81: CellNoise;
+  private readonly n83: CellNoise; private readonly n85: CellNoise; private readonly n87: CellNoise; private readonly n89: CellNoise; private readonly n91: CellNoise;
+  private readonly n93: CellNoise; private readonly n95: CellNoise; private readonly n131: CellNoise; private readonly n133: CellNoise;
+
   /** Domain warp: bends every landform so ridges and gullies meander like water, never straight. */
   private warp(s: number, l: number, out: Float64Array): Float64Array {
-    out[0] = s + 35 * valueNoise2(this.seed + 73, s / 310, l / 310);
-    out[1] = l + 55 * valueNoise2(this.seed + 71, s / 260, l / 260);
+    out[0] = s + 35 * this.n73.at(s / 310, l / 310);
+    out[1] = l + 55 * this.n71.at(s / 260, l / 260);
     return out;
   }
   private readonly wp = new Float64Array(2);
@@ -630,15 +649,16 @@ export class FeaturePlacer implements RailProvider {
    */
   ridge(s: number, l: number): number {
     const w = this.warp(s, l, this.wp);
-    const a = 1 - Math.abs(valueNoise2(this.seed + 75, w[1]! / 120, w[0]! / 900));
-    const b = 1 - Math.abs(valueNoise2(this.seed + 77, w[1]! / 46, w[0]! / 340));
+    const a = 1 - Math.abs(this.n75.at(w[1]! / 120, w[0]! / 900));
+    const b = 1 - Math.abs(this.n77.at(w[1]! / 46, w[0]! / 340));
     return Math.min(1, Math.max(0, (a * a * 0.75 + b * b * 0.25 - 0.15) / 0.75));
   }
 
   /** How much of the landform relief survives here: pistes are smoothed, freeride is raw. */
   private natural(s: number, l: number): number {
     const b = this.bandOf(l);
-    let x = Math.abs(l - this.corridorCenter(s, b)) - this.corridorHalf(s);
+    const off = Math.abs(l - this.corridorCenter(s, b)) - this.corridorHalf(s);
+    let x = off;
     // The park lane is cut and shaped like a piste (fading in where it opens below the summit face).
     if (s > PARK_START_K * this.sectionLength - 90) {
       const open = 35 * (1 - smooth((s - (PARK_START_K * this.sectionLength - 90)) / 90));
@@ -650,7 +670,7 @@ export class FeaturePlacer implements RailProvider {
       }
     }
     // A freeride face keeps its relief; only its central fall line is eased a little.
-    if (this.isFreeride(b)) return Math.min(0.8 + 0.2 * smooth((Math.abs(l - this.corridorCenter(s, b)) - this.corridorHalf(s)) / 35), 0.45 + 0.55 * smooth(x / 35));
+    if (this.isFreeride(b)) return Math.min(0.8 + 0.2 * smooth(off / 35), 0.45 + 0.55 * smooth(x / 35));
     return 0.45 + 0.55 * smooth(x / 35); // a groomer is cut into the slope, banking out over ~35 m
   }
 
@@ -673,24 +693,31 @@ export class FeaturePlacer implements RailProvider {
     const flankMask = smooth((Math.abs(l) - 420) / 260) * (1 - this.groomed(s, l)) * nat;
     let erosion = 0;
     if (flankMask > 0) {
-      const w = this.warp(s, l, this.wp);
-      const runnel = (1 - Math.abs(valueNoise2(this.seed + 81, w[1]! / 24, w[0]! / 180))) ** 1.6;
-      const strataStep = valueNoise2(this.seed + 89, (w[1]! * 0.7 + w[0]! * 0.25) / 30, w[0]! / 210);
+      const w = this.wp; // (as ridge() left it: the warp at s, l)
+      const runnel = (1 - Math.abs(this.n81.at(w[1]! / 24, w[0]! / 180))) ** 1.6;
+      const strataStep = this.n89.at((w[1]! * 0.7 + w[0]! * 0.25) / 30, w[0]! / 210);
       erosion = ((runnel - 0.42) * (2.8 + 2.2 * d) * smooth((r - 0.30) / 0.35) + strataStep * 1.4 * r * r) * flankMask;
     }
     // Benches: a gentle sinusoidal step down the fall line, phase-warped across the face.
-    const x = s / 230 + 0.35 * valueNoise2(this.seed + 79, s / 600, l / 200);
+    const x = s / 230 + 0.35 * this.n79.at(s / 600, l / 200);
     // Momentum: a bench may flatten the slope but never tip it uphill (no basins that strand the
     // rider), so its pitch change stays under half the base pitch.
-    const pitch = this.spline ? this.spline.pitch(s) : 0.14;
-    const amp = Math.min(1.2 + 4.5 * d, (0.5 * Math.tan(pitch) * 230) / (2 * Math.PI));
+    const row = this.benchRow;
+    if (s !== row[0]) {
+      row[0] = s;
+      row[1] = Math.min(1.2 + 4.5 * d, (0.5 * Math.tan(this.spline ? this.spline.pitch(s) : 0.14) * 230) / (2 * Math.PI));
+    }
+    const amp = row[1]!;
     const bench = amp * Math.sin(2 * Math.PI * x);
     const off = 1 - this.groomed(s, l);
-    const mid = valueNoise2(this.seed + 53, s * 0.06, l * 0.05) * (0.5 + 1.0 * d) * (1 + 0.8 * fw);
-    const small = valueNoise2(this.seed + 57, s * 0.2, l * 0.2) * 0.25;
+    const mid = this.n53.at(s * 0.06, l * 0.05) * (0.5 + 1.0 * d) * (1 + 0.8 * fw);
+    const small = this.n57.at(s * 0.2, l * 0.2) * 0.25;
     const rest = this.macro(s, l) + this.longWave(s, l) + (fw > 0 ? this.bowl(s, fb, fw) + this.fluting(s, l, fb) * fw : 0) + ridge * nat + erosion + bench * (0.6 + 0.4 * nat) + (mid + small) * off;
     return this.summit(s, l) + rest * this.summitFlat(s, l);
   }
+
+  /** The last row's bench height: s, amplitude (NaN: forgotten, the run's pitch has changed). */
+  private readonly benchRow = new Float64Array([NaN, 0]);
 
   /**
    * The long run: past the first kilometre the whole face rolls through stages about a kilometre
@@ -699,7 +726,7 @@ export class FeaturePlacer implements RailProvider {
    * the horizon keeps dropping out of sight. Never enough to tip the fall line uphill.
    */
   private stageX(s: number, l: number): number {
-    return s / 1150 + 0.5 * valueNoise2(this.seed + 131, s / 2900, l / 1400);
+    return s / 1150 + 0.5 * this.n131.at(s / 2900, l / 1400);
   }
 
   /**
@@ -719,7 +746,7 @@ export class FeaturePlacer implements RailProvider {
     const on = smooth((s - 900) / 900);
     if (on <= 0) return 0;
     const x = this.stageX(s, l);
-    const strength = 0.55 + 0.45 * valueNoise2(this.seed + 133, s / 4300, l / 2000) + 0.25 * smooth((s - 3500) / 6000);
+    const strength = 0.55 + 0.45 * this.n133.at(s / 4300, l / 2000) + 0.25 * smooth((s - 3500) / 6000);
     return 34 * on * Math.min(1.15, Math.max(0.35, strength)) * Math.sin(2 * Math.PI * x);
   }
 
@@ -917,20 +944,20 @@ export class FeaturePlacer implements RailProvider {
     if (this.freeZone(k, b) !== 'spines') return 0;
     const win = window1(s - k * L, L, 45);
     if (win <= 0) return 0;
-    const ph = (l + 14 * valueNoise2(this.seed + 83, s / 110, l / 240)) / 22;
+    const ph = (l + 14 * this.n83.at(s / 110, l / 240)) / 22;
     const crest = 1 - Math.abs(Math.sin(Math.PI * ph));
     // The wall itself: a rollover at the top, then as much as 15 degrees steeper than the face around
     // it for 130 m, flutes up to 14 m deep (backcountry only; never enough to tip it uphill).
     const u = s - k * L;
     const wall = this.resortMode ? 0 : 34 * (u < 130 ? smooth(u / 130) : 1 - smooth((u - 130) / 130));
-    const flutes = (this.resortMode ? 7.5 : 14) * win * crest ** 1.4 * (0.7 + 0.3 * valueNoise2(this.seed + 85, s / 60, l / 30));
+    const flutes = (this.resortMode ? 7.5 : 14) * win * crest ** 1.4 * (0.7 + 0.3 * this.n85.at(s / 60, l / 30));
     if (this.resortMode) return wall + flutes;
     // Sluff runnels: every sluff that pours off the crests cuts a groove down the flank, so each
     // spine's sides are ribbed with sharp little flutes about 4.5 m apart (the Alaska look). They
     // follow the fall line, run deepest just under the crest and fade out in the trough below,
     // where the sluff piles up smooth.
     const flank = Math.abs(Math.cos(Math.PI * ph));
-    const rp = (l + 3 * valueNoise2(this.seed + 87, s / 38, l / 16)) / 4.5;
+    const rp = (l + 3 * this.n87.at(s / 38, l / 16)) / 4.5;
     const runnel = (1 - Math.abs(Math.sin(Math.PI * rp))) ** 2;
     return wall + flutes + 2.2 * win * flank * flank * runnel;
   }
@@ -950,9 +977,16 @@ export class FeaturePlacer implements RailProvider {
    * rolls over the lip into the next one.
    */
   private bowl(s: number, b: number, fw: number): number {
-    const along = 0.3 + 0.7 * Math.sin((Math.PI * (s + this.bowlPhase(b))) / FeaturePlacer.BOWL) ** 2;
-    return -30 * fw * along * smooth((s - 350) / 450);
+    const row = this.bowlRow;
+    if (s !== row[0] || b !== row[1]) {
+      row[0] = s; row[1] = b;
+      row[2] = 0.3 + 0.7 * Math.sin((Math.PI * (s + this.bowlPhase(b))) / FeaturePlacer.BOWL) ** 2;
+      row[3] = smooth((s - 350) / 450);
+    }
+    return -30 * fw * row[2]! * row[3]!;
   }
+  /** The last row's bowl: s, band, its depth along the face, how far the bowls have opened. */
+  private readonly bowlRow = new Float64Array([NaN, NaN, 0, 0]);
 
   /**
    * A start for the dream run: the top of a bowl headwall on the first freeride face, far down
@@ -982,19 +1016,27 @@ export class FeaturePlacer implements RailProvider {
     // The summit is a ridge: the lift arrives on its shoulder (around lateral 0, where the pistes
     // start), and it climbs 70 m more to the true peak over the freeride face (w = 1). There the
     // face is taller, far longer and breaks away at once: steep within 30 m and for 600 m after.
-    const w = smooth((-l - 70) / 130); // (the blue piste wanders to -59 at most: it stays on the shoulder)
+    const line = this.summitLine;
+    if (l !== line[0]) {
+      line[0] = l;
+      line[1] = smooth((-l - 70) / 130); // (the blue piste wanders to -59 at most: it stays on the shoulder)
+      line[2] = Math.exp(-(((l + 100) / 450) ** 4));
+    }
+    const w = line[1]!;
     // On the peak the crest sits 26 m further back, so the spawn stands on the lip itself, on
     // about 28 degrees, looking straight down the face.
     const c = SUMMIT_S + 20 - 26 * w;
     const x = Math.abs(s - c) / (s < c ? 130 : 360 + 240 * w);
     const along = Math.exp(-(x ** (s < c ? 2 : 2 - 0.6 * w)));
-    const across = Math.exp(-(((l + 100) / 450) ** 4));
-    return (SUMMIT_H + 70 * w) * along * across;
+    return (SUMMIT_H + 70 * w) * along * line[2]!;
   }
+  /** The last line's summit: l, how much of the true peak it is on, its height across. */
+  private readonly summitLine = new Float64Array([NaN, 0, 0]);
 
   /** 0.15 on the summit platform (smoothed for the station), 1 everywhere else. */
   private summitFlat(s: number, l: number): number {
-    return 1 - 0.85 * Math.exp(-(((s - SUMMIT_S) / 45) ** 2) - ((l + 100) / 300) ** 4);
+    const q = ((s - SUMMIT_S) / 45) ** 2;
+    return q > 40 ? 1 : 1 - 0.85 * Math.exp(-q - ((l + 100) / 300) ** 4); // (past 40 it is 1 to the last bit)
   }
 
   /**
@@ -1003,11 +1045,11 @@ export class FeaturePlacer implements RailProvider {
    * (under ~3 degrees of extra tilt) that pistes ride straight over it.
    */
   macro(s: number, l: number): number {
-    const a = valueNoise2(this.seed + 91, l / 650, s / 1500);
-    const b = valueNoise2(this.seed + 93, l / 260 + 0.5 * a, s / 700);
+    const a = this.n91.at(l / 650, s / 1500);
+    const b = this.n93.at(l / 260 + 0.5 * a, s / 700);
     // Valley-scale secondary spurs & cirque shoulders across the outer flanks.
     const away = smooth((Math.abs(l) - 420) / 260);
-    const spur = away > 0 ? ((1 - Math.abs(valueNoise2(this.seed + 95, l / 185 + 0.35 * b, s / 520))) - 0.55) * away : 0;
+    const spur = away > 0 ? ((1 - Math.abs(this.n95.at(l / 185 + 0.35 * b, s / 520))) - 0.55) * away : 0;
     return 26 * a + 8 * b + 5.5 * spur;
   }
 
@@ -1987,6 +2029,7 @@ export class FeaturePlacer implements RailProvider {
       this.atS = NaN;
       this.winSt[0] = this.winSt[1] = NaN;
     }
+    if (this.spline !== gen.spline) this.benchRow[0] = NaN;
     this.spline = gen.spline;
     if (this.terrain && gen.cell > this.terrain.cell) return;
     // Rows are cut by the attached terrain's chunk length: a new terrain re-cuts them.

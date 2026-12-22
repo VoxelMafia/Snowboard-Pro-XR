@@ -491,17 +491,15 @@ export class Tunnels {
   private slimAt(k: number, b: number, n: number, a: number, l: number, roof: boolean, last: number, end: number, hits: readonly Feature[], others: readonly Tunnel[]): Tunnel | null {
     const len = roof ? ROOF_LIP + last : last, e = a + len;
     if (e > end) return null;
-    const route: Route = { side: -1, lifted: false, kick: NaN, from: 0, to: roof ? ROOF_LIP + 3 : len };
-    const t: Tunnel = { id: 2 ** 45 + ((k * 64 + b + 32) * 8 + 6) * 4 + n, sa: a, sb: e, l, amp: 0, waves: 0, hump: SLIM_HUMP, dig: 0, routes: [route], prof: null, slim: true };
-    if (roof) t.end = ROOF_LIP;
-    const side = this.spurHalf(t);
+    const side = TUBE_W + SLIM_MARGIN + SLIM_SIDE; // (spurHalf of a slim one)
     if (Math.abs(l - this.fp.bandCenter(b)) + side > BAND_HALF) return null;
     for (const q of others) if (q.sa < e + 24 && q.sb > a - 24 && Math.abs(q.l - l) < this.sideOf(q) + side + 2) return null;
     for (const f of hits) {
-      if (f.kind === 'glade') continue;
-      const far = Math.abs(f.lateral - l) - f.width / 2, built = SHAPED_KINDS.has(f.kind) || AREA_KINDS.has(f.kind);
+      if (f.s >= e + 8 || f.s + Math.max(2, f.length) + 4 <= a - 6) continue;
+      const far = Math.abs(f.lateral - l) - f.width / 2;
+      if (far >= side + CLEAR || f.kind === 'glade') continue;
       // (clear of the tube, its mouths and the landing; built snow clear of the whole spur)
-      if (f.s < e + 8 && f.s + Math.max(2, f.length) + 4 > a - 6 && far < (built ? side + CLEAR : TUBE_W + 6)) return null;
+      if (far < TUBE_W + 6 || SHAPED_KINDS.has(f.kind) || AREA_KINDS.has(f.kind)) return null;
     }
     // Steep enough that the climbing floor still falls, its back never a wall.
     for (let u = 0; roof && u < len; u += 16) {
@@ -509,6 +507,9 @@ export class Tunnels {
       if (u < ROOF_LIP && fall < 0.28) return null;
     }
     if (this.atPeak(a, e, l) || !this.smooth(a, e, l, TUBE_W, hits) || !this.roadClear(a, e, l, side)) return null;
+    const route: Route = { side: -1, lifted: false, kick: NaN, from: 0, to: roof ? ROOF_LIP + 3 : len };
+    const t: Tunnel = { id: 2 ** 45 + ((k * 64 + b + 32) * 8 + 6) * 4 + n, sa: a, sb: e, l, amp: 0, waves: 0, hump: SLIM_HUMP, dig: 0, routes: [route], prof: null, slim: true };
+    if (roof) t.end = ROOF_LIP;
     if (roof && !(this.layBack(t) && this.roofLands(t, hits))) return null;
     return t;
   }
