@@ -54,17 +54,6 @@ How a track is written, scored and tested: `src/campaign/` (start at `Tracks.ts`
 - [x] The campaign on the giant mountain: faces 1 to 3, face 0 stays the free ride's
 - [ ] The other 19 tracks, each ridden by somebody who did not build it
 
-## The giant mountain (2026-12-22, ?mountain=1)
-
-- [x] Four faces round one summit; today's slope is face 0 (MountainShape, MountainSpline, MountainWorld)
-- [x] Ridges without a step, nothing built on them
-- [x] The whole mountain from the air: coarse ring, haze, sea of clouds
-- [x] Ride over a ridge; the next face's ground is asked for in time
-- [x] Ghosts, best run, old tracks, car and rooms over a ridge
-- [ ] Freezes near a ridge and the browser crash, measured next to the plain slope
-- [ ] Full test run, switch off and on; Quest profile
-- [x] Draft pull request
-
 ## Full-screen game menu (2026-12-22)
 
 Darius: "Expand the Menu with the Auto Run in Background to a Full Screen no scroll One Pager with Full Screen Game Menue".
@@ -79,3 +68,18 @@ Darius: "Expand the Menu with the Auto Run in Background to a Full Screen no scr
 
 Review: `tools/menu/fit.mjs` finds everything on the screen at 22 sizes; `tests/helistop.test.ts`; tried in the browser with mouse, keys,
 a stand-in pad, a phone, the headset emulator, and two browsers in one room by the invite link. The helicopter costs 9 draw calls on the Quest build.
+
+## The giant mountain (2026-12-22, ?mountain=1)
+
+- [x] Four faces round one summit; today's slope is face 0 (MountainShape, MountainSpline, MountainWorld)
+- [x] Ridges without a step, nothing built on them
+- [x] The whole mountain from the air: coarse ring, haze, sea of clouds
+- [x] Ride over a ridge; the next face's ground is asked for in time
+- [x] Ghosts, best run, old tracks, car and rooms over a ridge
+- [ ] Freezes near a ridge and the browser crash, measured next to the plain slope
+- [ ] Full test run, switch off and on; Quest profile
+- [x] Draft pull request
+- [x] Browser crash: the test command's own time limit closed the browser (an empty page "crashes" the same way)
+- [x] Today's side equal to the last bit
+- [x] Side ridges and gullies (Gullies.ts): ground on faces 1 to 3 beside the lines, on face 0 only seen from afar
+- [ ] Side ridges checked while riding, and what they cost on the headset

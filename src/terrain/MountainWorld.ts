@@ -46,7 +46,7 @@ export class MountainPlacer extends FeaturePlacer {
   override summit(s: number, l: number): number { return this.shape.summit(s, l); }
 
   override mountainRelief(s: number, l: number): number {
-    return super.mountainRelief(s, l) + this.shape.ridge(s, l) + this.shape.ribs(s, l);
+    return super.mountainRelief(s, l) + this.shape.ridge(s, l) + this.shape.ribs(s, l) + this.shape.carve(s, l);
   }
 
   override snowDepth(s: number, l: number): number {

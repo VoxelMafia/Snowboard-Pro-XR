@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
-import { pipeLip } from './CampaignPlacer';
+import { pipeLip } from './Pipe';
 import type { Track } from './TrackBuilder';
 
 /** Metres between two pairs of poles down the track, and how far outside the floor they stand. */

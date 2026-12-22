@@ -5,6 +5,7 @@ import type { GroundSample } from '../terrain/Ground';
 import type { MountainShape } from '../terrain/MountainShape';
 import { makeWorld, MountainPlacer, type World } from '../terrain/MountainWorld';
 import type { Tunnel, Tunnels } from '../terrain/Tunnels';
+import { pipeLip, pipeWall } from './Pipe';
 import { TRACK_SEED } from './Region';
 import { SECTION, type Track } from './TrackBuilder';
 import { trackOn } from './Tracks';
@@ -15,10 +16,6 @@ const NONE: readonly never[] = [];
 const OWN = 170, FADE = 130;
 /** A wall climbs over this many metres for each metre of its height. */
 const WALL_RUN = 1.7;
-/** A pipe's round, and how steep it gets before it runs straight up to the lip (rise per metre, about 72 degrees). */
-const PIPE_R = 6.5, PIPE_STEEP = 3.1;
-/** Where the round ends: metres out from the flat, and up. */
-const PIPE_E = (PIPE_R * PIPE_STEEP) / Math.hypot(1, PIPE_STEEP), PIPE_H = PIPE_R - Math.sqrt(PIPE_R * PIPE_R - PIPE_E * PIPE_E);
 /** The flank above a wall leans back to the mountain over this many metres. */
 const LEAN = 30;
 /** One tree at most stands on each square of this size. */
@@ -35,15 +32,6 @@ function valleyWall(e: number, h: number, run: number): number {
 
 /** The wind's pillows in the snow (FeaturePlacer.snowDepth). */
 const pillow = (seed: number, s: number, l: number): number => valueNoise2(seed + 97, s * 0.07, l * 0.07) * 0.375 + valueNoise2(seed + 101, s * 0.15, l * 0.12) * 0.125;
-
-/** Height of a pipe's wall e metres out from its flat, h high at the lip. */
-function pipeWall(e: number, h: number): number {
-  return Math.min(h, e < PIPE_E ? PIPE_R - Math.sqrt(PIPE_R * PIPE_R - e * e) : PIPE_H + (e - PIPE_E) * PIPE_STEEP);
-}
-/** How far out from the flat a pipe's lip stands. */
-export function pipeLip(h: number): number {
-  return h <= PIPE_H ? Math.sqrt(PIPE_R ** 2 - (PIPE_R - h) ** 2) : PIPE_E + (h - PIPE_H) / PIPE_STEEP;
-}
 
 /** The track section k of face b belongs to. */
 const onTrack = (k: number, b: number): Track | null => trackOn((k + 0.5) * SECTION, b * BAND);
