@@ -8,7 +8,7 @@ export interface RunSample { s: number; l: number; holding: boolean; grounded: b
 /** Metres past the floor's edge that still count as on the track, and how long a rider may be further out, seconds. */
 const WIDE = 60, OUT = 3;
 /** A highlight counts as landed after this long in the air or on the rail in it, seconds, and no fall. */
-const SHOWN = 1;
+const SHOWN = 0.8;
 /** On the snow at the bottom of a gap for this long, seconds: nobody gets out of there by themselves. */
 const STUCK = 1.5;
 /** Part of the gold score a landed highlight adds. */

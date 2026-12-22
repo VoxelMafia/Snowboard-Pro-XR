@@ -10,16 +10,17 @@ import { trackNo, trackOn, TRACKS } from '../src/campaign/Tracks';
 import { Room } from '../src/net/Room';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer } from '../src/terrain/FeaturePlacer';
+import type { SlopeSpline } from '../src/terrain/SlopeSpline';
 import type { MountainShape } from '../src/terrain/MountainShape';
 import { makeWorld } from '../src/terrain/MountainWorld';
 import { Air } from './air';
 import { rideTrack } from './trackRider';
 
 const store = (): { get(k: string): string | null; set(k: string, v: string): void } => { const m = new Map<string, string>(); return { get: (k) => m.get(k) ?? null, set: (k, v) => { m.set(k, v); } }; };
-const ground = (seed: number, mountain = true): { terrain: ChunkGenerator; features: CampaignPlacer | CampaignMountain; shape: MountainShape | null } => {
+const ground = (seed: number, mountain = true): { terrain: ChunkGenerator; features: CampaignPlacer | CampaignMountain; shape: MountainShape | null; spline: SlopeSpline } => {
   const { spline, features, shape, finish } = campaignWorld(seed, mountain), terrain = new ChunkGenerator(spline, { seed, seam: shape, decorate: (c, g) => { features.decorate(c, g); finish(c, g); }, surfaceAt: (s, l) => features.surfaceAt(s, l), depthAt: (s, l) => features.snowDepth(s, l), lipAt: (s, l) => features.lipAt(s, l) });
   features.attach(terrain);
-  return { terrain, features, shape };
+  return { terrain, features, shape, spline };
 };
 
 describe.each(TRACKS.map((d, n) => [d.id, n] as const))('%s', (_, n) => {
@@ -41,10 +42,11 @@ describe.each(TRACKS.map((d, n) => [d.id, n] as const))('%s', (_, n) => {
     expect(d.highlight.length).toBeGreaterThan(10);
     if (d.scoring !== 'time' && d.scoring !== 'race') expect(d.points![0] < d.points![1] && d.points![1] < d.points![2]).toBe(true);
     if (d.scoring !== 'points') expect(d.times![0] > d.times![1] && d.times![1] > d.times![2]).toBe(true);
-    const { terrain, features } = ground(1337), y = terrain.heightLocal(t.start, t.centre);
+    const { terrain, features, spline } = ground(1337), at = new Float64Array(2), y = terrain.heightLocal(t.start, t.centre);
     for (const x of [-12, -9, -6, -3, 3, 6, 9, 12]) {
       expect(Math.abs(terrain.heightLocal(t.start, t.centre + x) - y)).toBeLessThan(1.2);
-      expect(features.obstacleAt(t.centre + x, -t.start, 1)).toBeNull();
+      spline.toWorldXZ(t.start, t.centre + x, at);
+      expect(features.obstacleAt(at[0]!, at[1]!, 1)).toBeNull();
     }
   });
 
