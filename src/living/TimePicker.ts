@@ -28,7 +28,10 @@ export class TimePicker {
 
   get name(): string { return START_HOURS[this.pick]!.name; }
 
-  next(): void { this.pick = (this.pick + 1) % START_HOURS.length; }
+  next(): void { this.step(1); }
+
+  /** So many hours on, or back. */
+  step(by: number): void { this.pick = (this.pick + by + START_HOURS.length) % START_HOURS.length; }
 
   set(index: number): void { if (index >= 0 && index < START_HOURS.length) this.pick = index; }
 

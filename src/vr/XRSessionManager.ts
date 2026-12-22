@@ -56,24 +56,17 @@ export class XRSessionManager {
     return !!xr && (await xr.isSessionSupported('immersive-vr').catch(() => false));
   }
 
-  /** A DOM button that enters VR (hidden when WebXR is unavailable). */
   /** Which foot leads, chosen on the page with the button that enters VR. */
   side: StanceSide = 'regular';
 
-  /**
-   * The page's way into VR (hidden when WebXR is unavailable): one button per stance, so the
-   * rider picks Regular or Goofy before the headset view starts and is never asked inside it.
-   */
+  /** The buttons that enter VR, one for each leading foot (hidden when WebXR is unavailable). Styled by the menu (.vr-enter). */
   async makeButton(): Promise<HTMLElement> {
     const bar = document.createElement('div');
-    Object.assign(bar.style, { display: 'flex', flexDirection: 'column', gap: '10px' });
-    const make = (side: StanceSide, label: string, primary: boolean): void => {
+    bar.className = 'vr-enter';
+    const make = (side: StanceSide, label: string): void => {
       const b = document.createElement('button');
+      b.type = 'button';
       b.textContent = label;
-      Object.assign(b.style, {
-        padding: '11px 18px', font: '600 16px system-ui, sans-serif', borderRadius: '10px', cursor: 'pointer', textAlign: 'left',
-        color: '#fff', background: primary ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.35)',
-      });
       b.onclick = () => {
         if (this.session) { void this.session.end(); return; }
         this.side = side;
@@ -81,9 +74,9 @@ export class XRSessionManager {
       };
       bar.appendChild(b);
     };
-    make('regular', 'Enter VR, left foot forward', true);
-    make('goofy', 'Enter VR, right foot forward', false);
-    if (!(await this.supported())) bar.style.display = 'none';
+    make('regular', 'VR, left foot forward');
+    make('goofy', 'VR, right foot forward');
+    bar.hidden = !(await this.supported());
     return bar;
   }
 

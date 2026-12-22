@@ -1,11 +1,13 @@
 // Rides a campaign track in the real game with the autopilot and takes a picture every few seconds, on one sheet.
-// node tools/campaign/ride.mjs <outDir> <dist> <trackId> [--every=4] [--for=70] [--from=0] [--size=1280x720] [--query=...]
+// node tools/campaign/ride.mjs <outDir> <dist> <trackId> [--every=4] [--for=70] [--from=0] [--size=1280x720] [--query=...] [--limit=300]
 import fs from 'node:fs'; import path from 'node:path'; import { serve, launch } from '../loop/browser.mjs';
 
 const flags = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => { const i = a.indexOf('='); return [a.slice(2, i), a.slice(i + 1)]; }));
 const [out, dist, track] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const [w, h] = (flags.size ?? '1280x720').split('x').map(Number), every = Number(flags.every ?? 4), until = Number(flags.for ?? 70), from = Number(flags.from ?? 0);
 fs.mkdirSync(out, { recursive: true });
+// (the limit lives here: `timeout` round this command kills the browser first, which then looks like a crash of the game)
+setTimeout(() => { console.log('GAVE UP: over the limit'); process.exit(2); }, Number(flags.limit ?? 300) * 1000).unref();
 const b = await launch(), srv = serve(dist), p = await b.newPage({ viewport: { width: w, height: h } });
 const cdp = await b.newBrowserCDPSession();
 await cdp.send('Target.setDiscoverTargets', { discover: true });
