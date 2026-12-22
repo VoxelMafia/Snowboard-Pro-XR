@@ -21,9 +21,12 @@ export class BestTrack {
   /**
    * Whether the line at (s, l), ridden `y` m over the fall line's profile, ran under the snow (a
    * tunnel or cave): there the track lies on the tube's floor, not on the open surface this draws on.
+   * null = the ground there is not made yet: the track ends there, and it is asked again a little further down.
    */
-  under: ((s: number, l: number, y: number) => boolean) | null = null;
+  under: ((s: number, l: number, y: number) => boolean | null) | null = null;
   private count = 0;
+  /** Where the rider is when stretches whose ground was not made yet are asked for again. */
+  private askAgainAt = Infinity;
 
   show(line: RunLine | null): void {
     this.line = line;
@@ -34,23 +37,28 @@ export class BestTrack {
   update(riderS: number, until = Infinity): void {
     const w = this.uniforms.uBestWin.value;
     if (!this.line) return;
-    if (this.count > 0 && riderS > w.x + BEHIND / 2 && riderS < w.x + N * STEP - AHEAD) {
+    if (this.count > 0 && riderS < this.askAgainAt && riderS > w.x + BEHIND / 2 && riderS < w.x + N * STEP - AHEAD) {
       w.z = Math.max(0, Math.min(this.count, (until - w.x) / STEP));
       return;
     }
     const s0 = Math.floor(riderS) - BEHIND;
     const line = this.line, ys = line.y;
+    this.count = N;
+    this.askAgainAt = Infinity;
     for (let i = 0; i < N; i++) {
       const s = s0 + i * STEP;
       lineAt(line, s, this.data, i * 2);
       if (this.under && this.data[i * 2 + 1]! > 0) {
         const j = Math.round((s - line.s0) / LINE_STEP);
-        if (j >= 0 && j < line.n && this.under(s, this.data[i * 2]!, ys[j]!)) this.data[i * 2 + 1] = 0;
+        if (j < 0 || j >= line.n) continue;
+        const under = this.under(s, this.data[i * 2]!, ys[j]!);
+        if (under !== false) this.data[i * 2 + 1] = 0;
+        // (the track ends here for now, far down the hill)
+        if (under === null) { this.count = i; this.askAgainAt = riderS + 20; break; }
       }
     }
     this.tex.needsUpdate = true;
     w.x = s0;
-    this.count = N;
-    w.z = Math.max(0, Math.min(N, (until - s0) / STEP));
+    w.z = Math.max(0, Math.min(this.count, (until - s0) / STEP));
   }
 }

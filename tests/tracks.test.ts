@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector2, type InstancedBufferGeometry, type Mesh } from 'three';
 import { BOARD_TIP_WIDTH, BOARD_WAIST } from '../src/render/BoardModel';
+import { BestTrack } from '../src/render/BestTrack';
 import { RiderTracks } from '../src/render/RiderTracks';
 import { boardCut, skidSweep } from '../src/render/TrailMap';
 
@@ -88,5 +89,31 @@ describe('tracks of the other riders', () => {
       else { expect(cut.getW(i)).toBeGreaterThan(0.5); kept++; }
     }
     expect(kept).toBeGreaterThan(5);
+  });
+});
+
+describe("the best run's old track", () => {
+  const n = 600, on = (v: number) => new Float32Array(n).fill(v);
+  const line = { score: 1, s0: 0, n, timed: true, grabs: true, l: on(0), down: on(1), t: on(0), y: on(0), yaw: on(0), flip: on(0), edge: on(0), rail: on(0), grab: on(0) };
+  /** Snow contact the shader reads at fall-line position s. */
+  const down = (b: BestTrack, s: number) => {
+    const w = b.uniforms.uBestWin.value, i = Math.round((s - w.x) * w.y);
+    return i < w.z ? (b.uniforms.uBestLine.value.image as { data: Float32Array }).data[i * 2 + 1] : 0;
+  };
+
+  it('is not drawn where the run went under the snow, and waits for ground not made yet', () => {
+    const b = new BestTrack();
+    let ready = false;
+    b.under = (s) => (s < 300 || s > 400 ? false : ready ? true : null);
+    b.show(line);
+    b.update(130);
+    expect(down(b, 200)).toBe(1);
+    expect(down(b, 350)).toBe(0);
+    expect(down(b, 450)).toBe(0);
+    ready = true;
+    b.update(140);
+    expect(down(b, 450)).toBe(0);
+    b.update(151);
+    expect([down(b, 200), down(b, 350), down(b, 450)]).toEqual([1, 0, 1]);
   });
 });

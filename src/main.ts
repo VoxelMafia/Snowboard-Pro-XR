@@ -551,7 +551,8 @@ if (gondola) scene.add(gondola.group);
 const tunnelRails = new TunnelRails(features.extraRailProvider, features.tunnels, spline, (s, l) => terrain.ask(s, l));
 features.setExtraRails(tunnelRails);
 // The best run's old track is drawn on the open snow: not where that run went through a tunnel under it.
-bestTrack.under = (s, l, y) => features.tunnels.overTube(s, l, 2) && y + spline.y(s) < terrain.heightLocal(s, l) - 2;
+bestTrack.under = (s, l, y) => !features.tunnels.onSystem(s, l, 2) ? false
+  : terrain.ask(s, l) ? y + spline.y(s) < terrain.heightLocal(s, l) - 1 : null;
 const tunnelProps = new TunnelProps(features.tunnels, tunnelRails, terrain, spline, quality.name === 'desktop');
 scene.add(tunnelProps.group);
 if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: gondola, __vehicles: vehicles });
