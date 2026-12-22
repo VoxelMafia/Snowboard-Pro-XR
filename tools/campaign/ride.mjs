@@ -7,6 +7,10 @@ const [out, dist, track] = process.argv.slice(2).filter((a) => !a.startsWith('--
 const [w, h] = (flags.size ?? '1280x720').split('x').map(Number), every = Number(flags.every ?? 4), until = Number(flags.for ?? 70), from = Number(flags.from ?? 0);
 fs.mkdirSync(out, { recursive: true });
 const b = await launch(), srv = serve(dist), p = await b.newPage({ viewport: { width: w, height: h } });
+const cdp = await b.newBrowserCDPSession();
+await cdp.send('Target.setDiscoverTargets', { discover: true });
+let rode = 0;
+cdp.on('Target.targetCrashed', (e) => console.log(`TAB CRASHED at ${rode} s: ${e.status}, code 0x${(e.errorCode >>> 0).toString(16)}`));
 p.on('pageerror', (e) => console.log('PAGEERR', e.message));
 p.on('console', (m) => { if (m.type() === 'error') console.log('ERR', m.text().slice(0, 200)); });
 // Every frame is 1/60 s whatever the machine does; the game stands still for each picture.
@@ -25,10 +29,11 @@ await p.waitForFunction(() => window.__game && window.__frames >= window.__stop,
 const shots = [];
 for (let t = 0; t <= until; t += every) {
   if (t < from) { t = Math.floor(from / every) * every; await p.evaluate((n) => { window.__stop = 120 + n; }, t * 60); await p.waitForFunction(() => window.__frames >= window.__stop, null, { timeout: 240000, polling: 250 }); }
+  rode = t;
   if (t >= from) {
     const f = path.join(out, `${track}-${String(t).padStart(3, '0')}.jpg`);
     await p.screenshot({ path: f, type: 'jpeg', quality: 88 });
-    const at = await p.evaluate(() => { const g = window.__game, c = g.campaign, s = g.physics.state; return { s: Math.round(-s.position.z), v: Math.round(g.physics.speed), run: c.run?.phase, time: c.run?.time, air: !s.grounded, crash: s.crashed, flow: g.flow.state }; });
+    const at = await p.evaluate(() => { const g = window.__game, c = g.campaign, s = g.physics.state; return { s: Math.round(-s.position.z), v: Math.round(g.physics.speed), run: c.run?.phase, time: c.run?.time, air: !s.grounded, crash: s.crashed, flow: g.flow.state, mb: Math.round((performance.memory?.usedJSHeapSize ?? 0) / 1e6) }; });
     shots.push([f, `${t}s ${at.v} m/s ${at.crash ? 'FALLEN' : at.air ? 'air' : ''} ${at.run}`]);
     console.log(JSON.stringify({ t, ...at }));
     if (at.run === 'done' && !flags.for) { if (shots.done) break; shots.done = true; }
