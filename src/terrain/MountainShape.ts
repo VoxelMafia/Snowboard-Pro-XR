@@ -174,11 +174,13 @@ export class MountainShape {
       this.toFace(0, this.p[0]!, this.p[1]!, this.p);
       f = this.p[0]!; u = this.p[1]!;
     }
-    const s0 = f >= 0 ? pr.sAt(f) : f * 1.064, x = s0 - TOP_S; // (behind the top the slope is 20 degrees)
-    if (x > 6 * TOP_AHEAD || x < -4 * TOP_BACK || Math.abs(u) > 3 * TOP_SIDE) return 0;
-    // From the top it eases into the long shoulder the slope always had below its start, so that face rides as before.
+    // (on face 0 s itself: there and back over the horizontal distance loses up to a millimetre, and that face is to stay as it was)
+    const s0 = i === 0 ? s : f >= 0 ? pr.sAt(f) : f * 1.064, x = s0 - TOP_S; // (behind the top the slope is 20 degrees)
+    // From the top it eases into the long shoulder the slope always had below its start, so that face rides as before
+    // (asked before anything is cut off as too far away: the shoulder's last millimetres reach a long way down).
     const old = smooth((s0 - 260) / 440), was = old > 0 ? this.shoulder(s0, FACE_0_L + u) : 0;
     if (old >= 1) return was;
+    if (x < -4 * TOP_BACK || Math.abs(u) > 3 * TOP_SIDE) return was * old;
     const down = x < 0 ? (x / TOP_BACK) ** 2 : (x / TOP_AHEAD) ** 1.4, top = TOP_H * Math.exp(-down - (Math.abs(u) / TOP_SIDE) ** 2.4);
     return top + (was - top) * old;
   }
