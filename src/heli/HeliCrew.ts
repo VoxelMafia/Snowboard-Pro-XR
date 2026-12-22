@@ -4,7 +4,7 @@ import { CrewCut, POSE_COUNT, blendPoses, crewUniforms, drawOutfits, poseIndex, 
 import type { GhostRiders } from '../render/GhostRiders';
 
 /** What the crew of a hovering helicopter does, one for each point of the menu. */
-export type Act = 'jump' | 'lookout' | 'everyone' | 'tricks' | 'strap' | 'none';
+export type Act = 'jump' | 'lookout' | 'everyone' | 'tricks' | 'strap' | 'huddle' | 'none';
 
 /** Where the helicopter is, as the crew needs it: over a spot on the snow, turned by `yaw`, `lift` metres up, leaning by q. */
 export interface Hover { x: number; y: number; z: number; yaw: number; q: THREE.Quaternion }
@@ -16,7 +16,7 @@ const G = 9.81;
 /** Riders there are, and how far one rides before they melt into the distance (m). */
 const CREW = 7, GONE = 95;
 
-type Mode = 'away' | 'inside' | 'step' | 'wait' | 'fly' | 'ride';
+type Mode = 'away' | 'inside' | 'step' | 'wait' | 'fly' | 'ride' | 'huddle';
 
 /** One of the crew: where they are, how they stand, what they do next. */
 class Rider {
@@ -90,7 +90,11 @@ export class HeliCrew {
     this.act = act;
     this.quiet = 0.35;
     this.trick = 0;
-    for (const r of this.riders) if (r.mode === 'inside' || r.mode === 'step' || r.mode === 'wait') r.leaving = true;
+    for (const r of this.riders) {
+      if (r.mode === 'inside' || r.mode === 'step' || r.mode === 'wait') r.leaving = true;
+      // (those down in the snow strap in and ride off)
+      else if (r.mode === 'huddle') { r.mode = 'ride'; r.t = 0; r.speed = 0.5; r.soak = 1; r.edge = 0; }
+    }
   }
 
   /** Nobody aboard or on the snow any more, at once. */
@@ -108,7 +112,7 @@ export class HeliCrew {
     }
     this.time += dt;
     this.quiet -= dt;
-    if (this.quiet <= 0) this.direct();
+    if (this.quiet <= 0) this.direct(h);
     this.cut.n = 0;
     for (const r of this.riders) {
       if (r.mode === 'away') continue;
@@ -126,7 +130,7 @@ export class HeliCrew {
 
   private count(...modes: Mode[]): number { let n = 0; for (const r of this.riders) if (modes.includes(r.mode) && !r.leaving) n++; return n; }
 
-  private direct(): void {
+  private direct(h: Hover): void {
     const aboard = this.count('inside', 'step', 'wait');
     switch (this.act) {
       case 'jump':
@@ -149,6 +153,10 @@ export class HeliCrew {
           this.next = this.time + 5.5;
         }
         break;
+      case 'huddle':
+        // Set down: they have got out and crouch together ahead of the door, in the pilot's view, until it is away.
+        if (this.count('huddle') === 0) for (let k = 0; k < HUDDLE.length; k++) this.crouch(k, h);
+        break;
       case 'strap':
         if (aboard === 0) { this.call({ side: -1, hold: Infinity, up: 0, pose: 'air', stance: 'strap', z: -0.3, x: 0.6 }); this.call({ side: 1, hold: Infinity, up: 0, pose: 'air', stance: 'strap', z: -0.05, x: 0.5 }); }
         break;
@@ -158,6 +166,17 @@ export class HeliCrew {
   private freePerch(): number {
     for (let k = 0; k < 3; k++) if (!this.riders.some((r) => (r.mode === 'inside' || r.mode === 'step' || r.mode === 'wait') && !r.leaving && r.to.z === PERCH[k]![2])) return k;
     return 2;
+  }
+
+  private crouch(k: number, h: Hover): void {
+    const r = this.riders.find((o) => o.mode === 'away'), at = HUDDLE[k]!;
+    if (!r) return;
+    r.mode = 'huddle'; r.t = 0; r.fade = 0; r.leaving = false; r.edge = r.turned = r.flip = 0;
+    this.world(r.at.set(at[0], 0, at[1]), h);
+    r.at.set(this.p.x, this.ground(this.p.x, this.p.z), this.p.z);
+    r.yaw = h.yaw + at[2];
+    r.share.fill(0);
+    r.share[CROUCH] = 1;
   }
 
   private call(o: { side: number; hold: number; up: number; pose: CrewPose; flip?: number; stance?: CrewPose; perch?: number; depth?: number; x?: number; z?: number }): void {
@@ -289,6 +308,11 @@ export class HeliCrew {
       else if (r.stance === 'stand' && r.mode === 'wait') { const c = 0.22 + 0.1 * Math.sin(t * 1.7) + (Number.isFinite(r.hold) ? 0.5 : 0); w[CROUCH] = c; w[LOOK] = (1 - c) * sway; w[STAND] = (1 - c) * (1 - sway); }
       // (the roof is low: in the cabin nobody stands up)
       else { const c = 0.96 + 0.04 * Math.sin(t * 2.2); w[CROUCH] = c; w[LOOK] = 1 - c; }
+    } else if (r.mode === 'huddle') {
+      // Backs to the wind, heads down; one looks up now and then.
+      const up = 0.3 * ease(0.75, 1, Math.sin(this.time * 0.6 + r.yaw * 5));
+      this.p.copy(r.at);
+      w[CROUCH] = 1 - up; w[LOOK] = up;
     } else {
       this.p.copy(r.at);
       if (r.mode === 'fly') {
@@ -314,7 +338,7 @@ export class HeliCrew {
       }
     }
     this.p.sub(origin);
-    const i = this.cut.add(this.m.compose(this.p, this.q, this.one), r.fade, this.outfits[this.riders.indexOf(r)]!.uPalette.value);
+    const i = this.cut.add(this.m.compose(this.p, this.q, this.one), r.fade, this.outfits[this.riders.indexOf(r)]!.uPalette.value, r.mode === 'huddle');
     blendPoses(r.share, 0, w, Math.min(1, dt * (r.mode === 'fly' ? 12 : 8)), this.cut.pose, this.cut.weight, i);
   }
   private readonly v = new THREE.Vector3();
@@ -322,6 +346,9 @@ export class HeliCrew {
 
 /** Where they stand to look down the hill: two on the skid, one in the door behind. */
 const PERCH: readonly (readonly [number, number, number])[] = [[SKID_X, SKID_Y, 0.62], [SKID_X, SKID_Y, -1.05], [SILL_X, FLOOR, DOOR_Z]];
+
+/** Where they crouch once it has set down: ahead of the right door, close together (m, and the way each faces). */
+const HUDDLE: readonly (readonly [number, number, number])[] = [[-3.3, 2.1, 0.9], [-4.1, 1.5, 1.5], [-3.9, 2.8, 2.2]];
 
 function seeded(h: number): () => number {
   return () => { h = (Math.imul(h ^ (h >>> 15), 2246822519) + 0x6d2b79f5) | 0; return (h >>> 0) / 4294967296; };

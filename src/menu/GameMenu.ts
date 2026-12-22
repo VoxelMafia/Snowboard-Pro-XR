@@ -198,6 +198,8 @@ export class GameMenu {
     this.draw();
   }
 
+  get trackSource(): TrackSource | null { return this.tracks; }
+
   /** riding: a ride is waiting behind the menu, to go on with or to start over. */
   show(page: Page = 'ride', riding = this.riding, inside = page !== 'ride'): void {
     if (!this.open) for (const k of Object.keys(this.was) as (keyof typeof this.was)[]) this.was[k] = true;

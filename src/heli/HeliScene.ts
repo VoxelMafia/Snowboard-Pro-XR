@@ -3,6 +3,7 @@ import type { SnowPuffs } from '../living/SnowPuffs';
 import type { GhostRiders } from '../render/GhostRiders';
 import { HeliCrew, type Act, type Hover } from './HeliCrew';
 import { HeliModel } from './HeliModel';
+import { pushOut } from '../living/Vehicles';
 
 /** The points of the menu that have a picture of their own. */
 export type Point = 'ride' | 'tracks' | 'friends' | 'scores' | 'settings';
@@ -28,6 +29,8 @@ export const SHOTS: Readonly<Record<Point, Shot>> = {
 
 /** Seconds the camera takes from one picture to the next, and from the last one to the rider. */
 const MOVE = 1.5, HAND_OVER = 1.7;
+/** So far from the rider it may be put down somewhere else unseen (m), and how fast it flies on (m/s). */
+const UNSEEN = 600, CRUISE = 52;
 /** How far the helicopter is from the start, and the ring it is looked for in (m). */
 const NEAR = 13, FAR = 26;
 /** Snow blown up by the rotor, puffs a second. */
@@ -36,7 +39,7 @@ const WASH = { fine: 95, light: 60 };
 const smooth = (x: number): number => { const t = Math.min(1, Math.max(0, x)); return t * t * t * (t * (6 * t - 15) + 10); };
 const angle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
-type State = 'off' | 'hover' | 'leave';
+type State = 'off' | 'hover' | 'leave' | 'ferry' | 'wait' | 'lent';
 
 /**
  * The menu's scene: a helicopter hovers just over the snow beside the start, its crew gets out, and
@@ -44,6 +47,9 @@ type State = 'off' | 'hover' | 'leave';
  * lends the camera to it for a frame and `giveBack(camera)` returns it, so whatever moves the
  * camera otherwise never notices. With `leave()` the helicopter climbs away and the view glides over
  * to where the game has its camera by then.
+ *
+ * It is the same helicopter all day: `send(spot)` has it fly on to a pull-out down the mountain, set
+ * down and wait there, and `open()` lifts it off again under the menu for a rider who stopped by.
  */
 export class HeliScene {
   readonly group = new THREE.Group();
@@ -63,6 +69,11 @@ export class HeliScene {
   private readonly now = { a: 0, r: 0, y: 0, look: new THREE.Vector3(), fov: 45 };
   private lift = 0;
   private gone = 0;
+  /** Where it waits next, and the way down the hill from there. */
+  private readonly goal = { x: 0, z: 0, down: 0, set: false };
+  private readonly was = new THREE.Vector3();
+  /** The snow over the rough height, where it was last known. */
+  private over = 0;
   private blown = 0;
   /** 1: the view is the scene's, 0: the game's. */
   private share = 0;
@@ -80,7 +91,8 @@ export class HeliScene {
   private readonly e = new THREE.Euler();
   private readonly speed = new THREE.Vector3();
 
-  constructor(private readonly ground: (x: number, z: number) => number, crew: Pick<GhostRiders, 'mesh' | 'look' | 'dressed'>, private readonly puffs: SnowPuffs | null, private readonly fine: boolean) {
+  /** ground: the snow's height; NaN where it is not made yet (only ever asked far from the rider). */
+  constructor(private readonly ground: (x: number, z: number) => number, /** About how high the mountain is there, always known. */ private readonly rough: (x: number, z: number) => number, crew: Pick<GhostRiders, 'mesh' | 'look' | 'dressed'>, private readonly puffs: SnowPuffs | null, private readonly fine: boolean) {
     this.model = new HeliModel(fine);
     this.crew = new HeliCrew(crew, ground, puffs, fine);
     this.group.add(this.model.root, this.crew.cut.mesh);
@@ -97,7 +109,7 @@ export class HeliScene {
    * The flattest spot in reach is taken, a little to the side of the rider's way.
    */
   arrive(x: number, z: number, down: number): void {
-    if (this.state === 'hover') return;
+    if (this.state === 'hover' || this.state === 'lent') return;
     let best = Infinity;
     for (let r = NEAR; r <= FAR; r += 3) for (const side of [1, -1]) for (let a = 0.7; a <= 2.3; a += 0.2) {
       const b = down + side * a, px = x + Math.sin(b) * r, pz = z + Math.cos(b) * r, h = this.ground(px, pz);
@@ -107,9 +119,8 @@ export class HeliScene {
       if (cost < best) { best = cost; this.spot.set(px, h, pz); }
     }
     this.down = down;
-    // The camera of the first picture looks down the hill past the nose.
-    const s = SHOTS.ride, look = Math.atan2(s.look[0] - s.eye[0], s.look[2] - s.eye[2]);
-    this.yaw = down - look + 0.12;
+    this.yaw = parked(down);
+    this.goal.set = false;
     this.state = 'hover';
     this.gone = 0;
     this.share = 1;
@@ -130,6 +141,57 @@ export class HeliScene {
     this.point = point;
   }
 
+  /** Fly on to (x, z) and wait there on its skids; false if it can't now. Far from the rider it is simply there. */
+  send(x: number, z: number, down: number, rider: THREE.Vector3): boolean {
+    const off = this.state === 'off', there = Math.hypot(x - rider.x, z - rider.z) > UNSEEN * 0.8;
+    if (this.state === 'lent' || (off && !there)) return false;
+    Object.assign(this.goal, { x, z, down, set: true });
+    const unseen = off || (this.state === 'ferry' || this.state === 'wait') && Math.hypot(this.hover.x - rider.x, this.hover.z - rider.z) > UNSEEN;
+    if (!unseen || !there) {
+      if (this.state === 'wait') { this.state = 'ferry'; this.gone = 0; this.speed.set(0, 0, 0); this.crew.play('none'); }
+      return true;
+    }
+    this.crew.clear();
+    this.hover.x = x; this.hover.z = z; this.hover.y = NaN;
+    this.settle();
+    return true;
+  }
+
+  /** On its skids at the goal. */
+  private settle(): void {
+    this.state = 'wait';
+    this.share = 0;
+    this.down = this.goal.down;
+    this.yaw = this.hover.yaw = parked(this.down);
+    this.spot.set(this.goal.x, this.hover.y, this.goal.z);
+    this.goal.set = false;
+  }
+
+  /** The rider has stopped beside it: it lifts off into the pictures of the menu, and the view glides over to them. */
+  open(): void {
+    if (this.state !== 'wait') return;
+    this.state = 'hover';
+    const s = SHOTS[this.point];
+    Object.assign(this.from, { a: Math.atan2(s.eye[0], s.eye[2]), r: Math.hypot(s.eye[0], s.eye[2]), y: s.eye[1], fov: s.fov, lift: 0 });
+    this.from.look.set(...s.look);
+    this.moved = 0;
+  }
+
+  /** It is somebody else's to fly from here on (until clear()): its model, where it is and the way it points (world). */
+  release(): { model: HeliModel; position: THREE.Vector3; yaw: number } {
+    this.state = 'lent';
+    this.share = 0;
+    this.crew.play('none');
+    return { model: this.model, position: new THREE.Vector3(this.hover.x, this.hover.y, this.hover.z), yaw: this.hover.yaw };
+  }
+
+  /** Solid while it stands: a rider who runs into it is put back outside. True on a hit. */
+  push(pos: THREE.Vector3, vel: THREE.Vector3): boolean {
+    const h = this.hover;
+    if (this.state !== 'wait' || pos.y > h.y + 3 || Math.abs(pos.x - h.x) > 6 || Math.abs(pos.z - h.z) > 6) return false;
+    return pushOut(pos, vel, h.x, h.z, h.yaw, 1.15, 2.4, 0, 0);
+  }
+
   /** The rider is off: the helicopter climbs away, and the view goes over to the game (at once with `cut`). */
   leave(cut = false): void {
     if (this.state !== 'hover') return;
@@ -144,13 +206,14 @@ export class HeliScene {
   clear(): void {
     this.state = 'off';
     this.share = 0;
+    this.goal.set = false;
     this.model.root.visible = false;
     this.crew.clear();
   }
 
   /** Once a frame. origin: the world point the drawing is centred on. night: 0 day .. 1 night. */
   update(dt: number, origin: THREE.Vector3, night: number, aspect: number): void {
-    if (this.state === 'off') return;
+    if (this.state === 'off' || this.state === 'lent') return;
     this.time += dt;
     const shot = SHOTS[this.point], h = this.hover, t = this.time;
     this.moved += dt;
@@ -163,12 +226,21 @@ export class HeliScene {
       h.yaw = this.yaw + Math.sin(t * 0.37) * 0.02;
       this.e.set(0.035 + Math.sin(t * 0.8) * 0.01, h.yaw, Math.sin(t * 0.9 + 1) * 0.014 - (this.crew.airborne ? 0.012 : 0), 'YXZ');
       this.crew.play(shot.act);
+      this.spin(dt, 1);
+    } else if (this.state === 'wait') {
+      if (!this.stand(h)) return;
+      this.crew.play('huddle');
+      this.spin(dt, 0.45);
     } else {
-      this.fly(dt, h);
-      if (this.gone > 14) { this.clear(); return; }
+      this.spin(dt, 1);
+      if (this.state === 'leave') {
+        this.fly(dt, h);
+        if (this.gone > 5 && this.goal.set) this.state = 'ferry';
+        else if (this.gone > 14) { this.clear(); return; }
+      } else this.ferry(dt, h);
     }
     h.q.setFromEuler(this.e);
-    const model = this.model, open = this.state === 'hover' ? shot.doors : NONE;
+    const model = this.model, open = this.state === 'hover' ? shot.doors : this.state === 'wait' ? SHOTS.ride.doors : NONE;
     model.root.position.set(h.x, h.y, h.z).sub(origin);
     model.root.quaternion.copy(h.q);
     model.door += (open[0] - model.door) * Math.min(1, dt * 3.2);
@@ -177,8 +249,52 @@ export class HeliScene {
     model.update(dt);
     this.crew.update(dt, h, this.down, origin);
     this.wash(dt, h);
-    this.film(dt, shot, k, origin, aspect);
-    this.share = this.state === 'hover' ? 1 : Math.max(0, this.share - dt / HAND_OVER);
+    this.share = this.state === 'hover' ? Math.min(1, this.share + dt / HAND_OVER) : Math.max(0, this.share - dt / HAND_OVER);
+    if (this.share > 0) this.film(shot, k, origin, aspect);
+  }
+
+  private spin(dt: number, to: number): void { this.model.power += (to - this.model.power) * Math.min(1, dt * 0.8); }
+
+  /** Down on its skids; false while the snow there is still being made. */
+  private stand(h: Hover): boolean {
+    if (h.y !== h.y) {
+      h.y = this.spot.y = this.ground(h.x, h.z);
+      if (h.y !== h.y) return false;
+      this.model.root.visible = true;
+      this.model.power = 0.45;
+    }
+    const s = Math.sin(h.yaw), c = Math.cos(h.yaw), y = this.ground(h.x, h.z);
+    const pitch = Math.atan2(this.ground(h.x - s * 1.4, h.z - c * 1.4) - this.ground(h.x + s * 1.4, h.z + c * 1.4), 2.8), roll = Math.atan2(this.ground(h.x + c, h.z - s) - this.ground(h.x - c, h.z + s), 2);
+    if (y === y && pitch === pitch && roll === roll) { h.y = this.spot.y = y + 0.02; this.e.set(pitch, h.yaw, roll, 'YXZ'); }
+    return true;
+  }
+
+  /** On to where it waits next: up, across at height, a flare, and down on the spot. */
+  private ferry(dt: number, h: Hover): void {
+    this.gone += dt;
+    const g = this.goal, v = this.speed, dx = g.x - h.x, dz = g.z - h.z, d = Math.hypot(dx, dz), known = this.ground(h.x, h.z), there = this.ground(g.x, g.z), rough = this.rough(h.x, h.z);
+    if (known === known) this.over += (known - rough - this.over) * Math.min(1, dt * 2);
+    const under = known === known ? known : rough + this.over;
+    this.was.copy(v);
+    // As fast as it can still stop from, and not before it is clear of the snow.
+    const sp = Math.min(CRUISE, Math.sqrt(2 * 5 * d) * 0.8, d * 0.9) * smooth((this.gone - 1.2) / 3), k = Math.min(1, dt * 1.1);
+    v.x += ((d > 0.01 ? dx / d : 0) * sp - v.x) * k; v.z += ((d > 0.01 ? dz / d : 0) * sp - v.z) * k;
+    let y = d > 200 ? under + 48 : there + (d < 3 ? 0 : 3 + (d - 3) * 0.23);
+    if (d <= 200) y = Math.max(y, under + Math.min(12, d * 0.4 - 1));
+    if (y !== y) y = under + 48; // (no snow there yet: it waits over the spot)
+    const sink = d < 3 ? 0.6 + Math.max(0, h.y - under) * 0.5 : 34;
+    v.y += (Math.max(-sink, Math.min(10, (y - h.y) * 0.9)) - v.y) * Math.min(1, dt * 1.6);
+    if (d < 3) { v.x = dx * 1.2; v.z = dz * 1.2; }
+    h.x += v.x * dt; h.y += v.y * dt; h.z += v.z * dt;
+    if (known === known) h.y = Math.max(h.y, known + 0.02);
+    const fast = Math.hypot(v.x, v.z), off = angle((fast > 9 ? Math.atan2(v.x, v.z) : parked(g.down)) - h.yaw), turn = Math.max(-0.9, Math.min(0.9, off * 1.1)) * smooth(this.gone / 1.5);
+    h.yaw += turn * dt;
+    // Nose down to gather speed, up in the flare; banked into the turn.
+    const push = dt > 0 ? ((v.x - this.was.x) * Math.sin(h.yaw) + (v.z - this.was.z) * Math.cos(h.yaw)) / dt : 0, lean = Math.min(1, dt * 2);
+    this.e.x += (0.03 + Math.max(-0.22, Math.min(0.24, push * 0.035)) + fast * 0.002 - this.e.x) * lean;
+    this.e.z += (-turn * Math.min(1, fast / 25) * 0.45 - this.e.z) * lean;
+    this.e.y = h.yaw;
+    if (d < 0.6 && Math.abs(off) < 0.05 && there === there && h.y - there < 0.06) { h.x = g.x; h.z = g.z; this.settle(); }
   }
 
   /** Nose down and away over the valley. */
@@ -196,7 +312,9 @@ export class HeliScene {
   /** The rotor's wind: snow runs out over the ground in a ring and curls up at its edge. */
   private wash(dt: number, h: Hover): void {
     if (!this.puffs) return;
-    const over = h.y - this.ground(h.x, h.z), force = Math.max(0, 1 - over / 11) * this.model.power;
+    const over = h.y - this.ground(h.x, h.z);
+    if (over !== over) return;
+    const force = Math.max(0, 1 - over / 11) * this.model.power;
     this.blown += dt * (this.fine ? WASH.fine : WASH.light) * force;
     while (this.blown >= 1) {
       this.blown--;
@@ -208,7 +326,7 @@ export class HeliScene {
   }
 
   /** Where the camera is in this picture: it swings round the mast from one to the next, never through the hull. */
-  private film(dt: number, shot: Shot, k: number, origin: THREE.Vector3, aspect: number): void {
+  private film(shot: Shot, k: number, origin: THREE.Vector3, aspect: number): void {
     const { now, from } = this, t = this.time;
     const a = Math.atan2(shot.eye[0], shot.eye[2]), r = Math.hypot(shot.eye[0], shot.eye[2]);
     if (this.moved < MOVE) {
@@ -263,6 +381,11 @@ export class HeliScene {
     camera.fov = this.keepFov;
     camera.updateProjectionMatrix();
   }
+}
+/** How it stands on a slope: the camera of the first picture looks down the hill past its nose. */
+function parked(down: number): number {
+  const s = SHOTS.ride;
+  return angle(down - Math.atan2(s.look[0] - s.eye[0], s.look[2] - s.eye[2]) + 0.12);
 }
 const NONE = [0, 0] as const;
 const UNIT = new THREE.Vector3();
