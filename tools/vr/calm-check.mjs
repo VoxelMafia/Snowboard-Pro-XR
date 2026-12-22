@@ -80,7 +80,20 @@ for (const ride of only ? [only] : ['calm', 'full']) {
     return { stoppedMs: Math.round(at), darkMs: Math.round(dark), riderMoved: p.distanceTo(g.physics.state.position), viewMoved: q.distanceTo(g.xr.rig.dolly.position), still: g.xr.stopped };
   });
   await shot('8-stopped');
-  console.log(ride, JSON.stringify({ ...res, stop, errors: [...new Set(errors)].slice(0, 5) }, null, 1));
+  // Answer by looking: ride on; then stop again and change to the other ride.
+  const answers = await page.evaluate(async () => {
+    const g = window.__game, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    window.look(0, 12.1); await wait(4500);
+    const on = { stopped: g.xr.stopped, riding: g.xr.riding };
+    window.look(0); await wait(4000);
+    on.speed = g.physics.speed; on.holding = g.physics.state.holding; on.veil = g.xr.veil;
+    g.xr.stop('asked'); await wait(300);
+    window.look(0, 17.5); await wait(4500);
+    const was = g.xr.calm; window.look(0); await wait(1000);
+    return { on, changedTo: was ? 'calm' : 'full', phase: g.xr.phase, stored: localStorage.getItem('sbx.vrRide') };
+  });
+  await shot('9-other-ride');
+  console.log(ride, JSON.stringify({ ...res, stop, answers, errors: [...new Set(errors)].slice(0, 5) }, null, 1));
   await page.close();
 }
 await browser.close(); server.close();

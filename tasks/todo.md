@@ -42,3 +42,18 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Black cloth that shows its folds
 - [x] Round 2: first visit without the black screen; mountain about 2 s sooner (goal of 5 s not reached yet)
 - [ ] Round 3: first-person arms, then the far massif's snow
+
+## A calm VR ride (2026-12-22)
+
+- [x] Calm or full, chosen on the page and in the headset; the first ride is one calm minute (`src/vr/VrRide.ts`)
+- [x] View from behind that glides (`GlideCamera`), platform fixed to the room (`CalmDeck`), easy speed, no tricks, no avalanches
+- [x] Stop at once: hand on the headset, A / X, headset off or system menu; answers by looking (`ChoiceCard`)
+- [x] Start on the smoothest slope with nothing near it (`CalmStart`, `tests/calm-scan.test.ts`)
+- [x] Tests: `tests/calm.test.ts`; emulated headset: `tools/vr/calm-check.mjs`
+- [ ] Ridden in a real headset
+
+### Review
+
+- The displayed frame ran by the wall clock and the physics by the frame clock: the view trembled by a centimetre or two. Both now use the frame clock.
+- There is no gentle slope on the mountain: the start is about 27 degrees. Easy speed and the averaged camera height do the calming.
+- Only a real headset shows: how it feels, whether the hand on the headset is always seen, the frame rate.
