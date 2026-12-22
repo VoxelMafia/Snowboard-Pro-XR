@@ -4,7 +4,7 @@ import type { TrackDef } from '../TrackBuilder';
 export const RACES: readonly TrackDef[] = [
   {
     id: 'boardercross', level: 6, name: 'Boardercross', highlight: 'The finish jump, where the lead can still change', scoring: 'race',
-    times: [62, 53, 47], hue: 205, day: 0.16, col: -1, at: 1500,
+    times: [58, 49, 45], hue: 205, day: 0.16, col: -1, at: 1500,
     build(t) {
       t.floor(13).walls(4).packed(1).trees(1600, 0.4, 44, { ahead: -40 });
       t.run(14, 16).run(40, 24);

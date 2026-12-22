@@ -125,7 +125,7 @@ describe('the score book', () => {
 describe('a room on a track', () => {
   const seat = (room: Room): { c: Campaign; log: string[]; cards: Card[] } => {
     const log: string[] = [], cards: Card[] = [];
-    const c = new Campaign(room, new LocalBook(store()), { say: (t) => log.push(t), restart: () => { log.push('restart'); c.startPoint(); c.begin(); }, ride: () => log.push('ride'), result: (card) => cards.push({ ...card }), friendAt: () => 0, place: () => ({ s: 3000, l: 40 }) });
+    const c = new Campaign(room, new LocalBook(store()), { say: (t) => log.push(t), restart: () => { log.push('restart'); c.startPoint(); c.begin(); }, ride: () => log.push('ride'), result: (card) => { if (card) cards.push({ ...card }); }, friendAt: () => 0, place: () => ({ s: 3000, l: 40 }) });
     room.onData = (f, d) => { c.party.hear(f, d); };
     return { c, log, cards };
   };

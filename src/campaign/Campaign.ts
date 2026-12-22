@@ -20,7 +20,7 @@ export interface CampaignHooks {
   /** Close the menu and ride: a round begins. */
   ride(): void;
   /** The run is over: show this. */
-  result(card: Card): void;
+  result(card: Card | null): void;
   /** Where friend `slot` is down the mountain, metres. */
   friendAt(slot: number): number;
   /** Where the rider is on the endless mountain just now, null when not riding there. */
@@ -187,6 +187,7 @@ export class Campaign implements Words {
     const { run, track } = this;
     if (!run || !track) return;
     this.lastS = p.s;
+    if (this.card && p.s > track.finish + ON) { this.card = null; this.hooks.result(null); }
     if (this.scripted) return;
     run.step(dt, p);
     if (run.news === 'landed') this.hooks.say('Highlight landed!', timed(track.def) ? '' : 'Bonus');
@@ -319,5 +320,7 @@ export class Campaign implements Words {
   }
 }
 
+/** Whoever rides on this far below the finish has read the result, metres. */
+const ON = 200;
 /** At this many seconds left the track's name is called. */
 const COUNT_NAME = 5;

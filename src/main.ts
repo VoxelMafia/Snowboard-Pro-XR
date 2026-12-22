@@ -417,6 +417,7 @@ const campaign = new Campaign(room, new LocalBook(browserStore()), {
   restart: () => { flow.restart(); },
   ride: () => { if (menu.open) { menu.hide(); menu.onPlay?.(); } },
   result: (card) => {
+    if (!card) { if (!runOver) banner.style.opacity = '0'; return; }
     keepBest();
     showBanner(card.title, card.stats, card.board, [card.earned, card.next].filter(Boolean).join('  ·  '), MEDAL_COLORS[card.medal]);
     if (xr.active) xr.showResult(card.title, [card.stats, card.board.split('\n').slice(0, 3).join('\n'), card.earned].filter(Boolean).join('\n'));
