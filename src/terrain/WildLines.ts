@@ -385,7 +385,9 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
         const s = s0 + u, l = bc + c + (rnd(0x7000 + (c + 84) * 256 + u) - 0.5) * 4;
         // (water lies only on a bench: gentle down the fall line and across it)
         const mid = s + bank + len / 2;
-        const grade = Math.max((H(s, l) - H(s + cand.length, l)) / cand.length, Math.abs(H(mid, l - width / 2 - 6) - H(mid, l + width / 2 + 6)) / (width + 12));
+        const down = (H(s, l) - H(s + cand.length, l)) / cand.length;
+        if (down >= bestGrade) continue;
+        const grade = Math.max(down, Math.abs(H(mid, l - width / 2 - 6) - H(mid, l + width / 2 + 6)) / (width + 12));
         if (grade >= bestGrade) continue;
         cand.s = s; cand.lateral = l;
         if (!inFlight(cand) && ok(cand)) { bestS = s; bestL = l; bestGrade = grade; }

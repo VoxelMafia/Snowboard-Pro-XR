@@ -38,6 +38,7 @@ import { BestTrack } from './render/BestTrack';
 import { GHOSTS, GhostRiders } from './render/GhostRiders';
 import { GRAB_KINDS } from './render/CrewModel';
 import { BestRun, forgetAllRuns, forgetOldRuns } from './progress/BestRun';
+import { exportRuns } from './progress/ExportRuns';
 import { forgetAllTracks, forgetOldTracks } from './living/TrackMemory';
 import { arrival, besideFriend, bump, standBeside, startSpot, type CrewWorld } from './net/Crew';
 import { Doing, still } from './net/Motion';
@@ -263,7 +264,7 @@ const friends = new FriendRiders(ghosts, quality.name === 'desktop');
 scene.add(friends.group);
 room.onOtherMountain = (other, code, faces) => { location.search = `?seed=${other}${faces ? '&mountain=1' : ''}&room=${code}`; };
 addEventListener('pagehide', () => room.leave());
-const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0 };
+const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0, crashed: false };
 let rideTime = 0;
 /** This run jumped to a friend: not one line down the mountain any more, so it can't be the best one. */
 let runJumped = false;
@@ -445,6 +446,8 @@ menu.onResetGhosts = () => {
   bestTrack.show(null);
   trailMap.clear();
 };
+// Settings > Export ghosts: every kept run as a file, the one being ridden included.
+menu.onExportGhosts = () => { keepBest(); return exportRuns(); };
 
 const crosshair = new Crosshair();
 const lookDir = new THREE.Vector3(), lookPos = new THREE.Vector3();
@@ -669,6 +672,7 @@ function keepCameraInTube(): void {
   camTo.copy(renderPos); camTo.y += 1.1;
   for (let i = 0; i < 8 && inTubeSnow(camera.position); i++) camera.position.lerp(camTo, 0.25);
 }
+const HEAD_CLEAR = 0.45;
 function tunnelWalls(): void {
   const st = physics.state;
   spline.project(st.position.x, st.position.z, riderS, tunLoc);
@@ -676,8 +680,9 @@ function tunnelWalls(): void {
   riderInTunnel = st.position.y < h - 1;
   if (st.position.y > h - 0.25) return;
   const hd = spline.heading(ts, tl), dx = Math.sin(hd), dz = -Math.cos(hd), rx = Math.cos(hd), rz = Math.sin(hd);
-  for (let up = 0.5; up < 2; up += 1) {
-    const d = features.tunnels.wallPush(ts, tl, st.position.y + up, h, terrainHeight, tunOut);
+  // (the head keeps its distance: an eye in the wall looks out through it)
+  for (let up = 0.5; up < 2; up += 1.2) {
+    const d = features.tunnels.wallPush(ts, tl, st.position.y + up, h, terrainHeight, tunOut, up > 1 ? HEAD_CLEAR : undefined);
     if (d <= 0) continue;
     const nx = tunOut[0]! * dx + tunOut[1]! * rx, ny = tunOut[2]!, nz = tunOut[0]! * dz + tunOut[1]! * rz;
     st.position.x += nx * d; st.position.y += Math.min(0, ny * d); st.position.z += nz * d;
@@ -1054,6 +1059,7 @@ function renderFrame(alpha: number): void {
     rideSample.s = riderS;
     rideSample.l = riderL;
     rideSample.down = s.grounded && !s.rail && !s.crashed;
+    rideSample.crashed = s.crashed;
     rideSample.time = s.time;
     rideSample.y = s.position.y + physics.sinkDistance - spline.y(riderS);
     rideSample.yaw = Math.atan2(s.forward.x, -s.forward.z);
