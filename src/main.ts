@@ -1025,6 +1025,8 @@ const loop = new GameLoop({
       trackSample.holding = st.holding; trackSample.grounded = st.grounded; trackSample.onRail = st.rail !== null; trackSample.crashed = fallen; trackSample.score = tricks.score;
       spline.project(st.position.x, st.position.z, riderS, trackLoc);
       trackSample.s = trackLoc[0]!; trackSample.l = trackLoc[1]!;
+      // (a combo ridden over the finish line counts: there is no more snow to end it on)
+      if (trackSample.s >= campaign.track.finish && !fallen && !campaign.done) { tricks.bank(); trackSample.score = tricks.score; }
       if (!st.grounded && !st.crashed) pipeAir.step(dt, campaign.track, trackSample.s, trackSample.l, st.position.y, st.velocity);
       campaign.scripted = (tooling && !params.has('count')) || saver.on; // (?count: the autopilot's runs count, for tests)
       campaign.step(dt, trackSample);

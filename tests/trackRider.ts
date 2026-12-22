@@ -99,6 +99,7 @@ export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane
     if (ride.pace.length < q) ride.pace.push(Math.round(v * 10) / 10);
     o.trace?.push(`${clock.toFixed(2)} s=${(hint - t.start).toFixed(0)} dl=${(l - mid(hint)).toFixed(1)} v=${v.toFixed(1)} ${st.rail ? 'rail' : st.grounded ? 'snow' : 'air'} edge=${st.edgeAngle.toFixed(2)}`);
   }
+  if (ride.time === ride.time && !st.crashed) tricks.bank(); // (as the game does at the line)
   ride.score = tricks.score;
   ride.mean = (t.finish - t.start) / ride.time;
   return ride;
