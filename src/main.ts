@@ -732,7 +732,9 @@ let sittings = 0;
 const heli = new HeliRide({
   world: flightWorld(terrain, farTerrain, features, spline), scene, puffs: living ? living.puffs : null, desktop: quality.name === 'desktop', touch: !!touch,
   friends: friends.at, here: (k) => !!room.friends[k] && friends.shown(k) > 0.1, audio: () => sound.out,
+  spot: (k) => (k < 0 ? room.spot : room.friends[k]?.spot ?? -1),
 });
+friends.settle = () => heli.settle(rig.board.position, origin);
 /** Where the last flight ended: runs start there until the helicopter is taken again or a start is picked. */
 let dropAt: { s: number; l: number } | null = null;
 /** The view to go back to after the jump. */
@@ -1149,7 +1151,8 @@ function renderFrame(alpha: number): void {
   const aloft = heli.active;
   gs.ifReady = glowGround.ifReady = camGround.ifReady = aloft; // (it flies faster than the snow under it may be made: never wait for it)
   terrain.sample(s.position.x, s.position.z, gs);
-  if (s.velocity.lengthSq() > 0.25) travel.copy(s.velocity).normalize();
+  if (aloft) travel.copy(heli.nose);
+  else if (s.velocity.lengthSq() > 0.25) travel.copy(s.velocity).normalize();
   else if (!s.crashed) travel.copy(s.forward); // (a fallen board points anywhere: keep looking the way the fall went)
   // Powder surfing: physics rides the board deep inside the loose snow, which would draw it (and
   // the rider's shins) under the surface. The drawn board planes instead: at speed it floats up to
@@ -1562,7 +1565,7 @@ function renderFrame(alpha: number): void {
   xr.holdResult = carSave.card.visible;
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
   touch?.grabIs(heli.active ? 'SKIP' : canFly() ? 'HELI' : 'GRAB');
-  touch?.frame(dt, !menu.open && !xr.active && source === desktop, room.state === 'in', !physics.state.grounded && !physics.state.rail && !physics.state.holding);
+  touch?.frame(dt, !menu.open && !xr.active && source === desktop, room.state === 'in', !heli.active && !physics.state.grounded && !physics.state.rail && !physics.state.holding);
   padPlay.frame(dt, !xr.active && source === desktop);
   if (padPlay.takeView()) pressView();
   // D-pad: the radio dial (in the menu the D-pad moves between the buttons).
@@ -1784,8 +1787,8 @@ function updateRoom(dt: number, now: number): void {
   mine.rush = pace;
   mine.edge = s.edgeAngle / physics.cfg.maxEdgeAngle;
   mine.crouch = input.compression;
-  mine.doing = heli.active ? (heli.guest ? Doing.Standing : Doing.Flying) : s.crashed ? Doing.Fallen : s.holding ? Doing.Standing : s.rail ? Doing.Rail : s.grounded ? Doing.Riding : Doing.Air;
-  mine.grab = s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
+  mine.doing = heli.active ? (heli.guest ? Doing.Aboard : Doing.Flying) : s.crashed ? Doing.Fallen : s.holding ? Doing.Standing : s.rail ? Doing.Rail : s.grounded ? Doing.Riding : Doing.Air;
+  mine.grab = heli.guest ? heli.berth : s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
   mine.slide = s.rail?.style === 'boardslide';
   if (s.holding) xr.crewLine = room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`;
   // The dream is ridden alone, somewhere else.
@@ -1823,7 +1826,7 @@ function jumpToFriend(): void {
   runJumped = true;
   const f = friends.at[to.slot]!;
   // Flying: onto the skid beside them, if there is room.
-  if (f.doing === Doing.Flying) { boardFriend(to.slot); return; }
+  if (f.doing >= Doing.Flying) { boardFriend(to.slot); return; }
   if (heli.active) return;
   const from = riderS, others = friends.at.filter((_, k) => k !== to.slot && room.friends[k]);
   if (f.doing === Doing.Standing) {

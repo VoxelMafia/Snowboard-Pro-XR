@@ -13,7 +13,7 @@ export class FlightHints {
 
   constructor(private readonly touch: boolean) {
     Object.assign(this.el.style, {
-      position: 'fixed', left: '50%', bottom: 'calc(5vh + env(safe-area-inset-bottom))', transform: 'translateX(-50%)', maxWidth: '92vw', zIndex: '12', pointerEvents: 'none',
+      position: 'fixed', left: '50%', bottom: 'calc(5vh + env(safe-area-inset-bottom))', transform: 'translateX(-50%)', maxWidth: touch ? '42vw' : '92vw', zIndex: '12', pointerEvents: 'none',
       color: '#fff', font: '600 16px system-ui, sans-serif', textAlign: 'center', whiteSpace: 'pre-wrap', textShadow: '0 1px 3px rgba(8,20,40,0.9), 0 0 14px rgba(8,20,40,0.7)',
       opacity: '0', transition: 'opacity 0.5s',
     });

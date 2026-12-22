@@ -69,6 +69,9 @@ export class FriendRiders {
   shown(slot: number): number { return this.fade[slot]!; }
 
   /** Once per frame. `rider` = you, world space. */
+  /** Called once everybody's place is known and before they are drawn: whoever rides on something else than the snow is put on it. */
+  settle: (() => void) | null = null;
+
   update(dt: number, now: number, friends: readonly (Friend | null)[], rider: THREE.Vector3, origin: THREE.Vector3): void {
     this.time += dt;
     let some = 0;
@@ -84,6 +87,7 @@ export class FriendRiders {
       this.fade[k]! += Math.max(-dt * 2.5, Math.min(dt * 2.5, want - this.fade[k]!));
       this.track(k);
     }
+    if (some > 0) this.settle?.();
     this.near.n = this.far.n = this.tags.n = 0;
     if (some > 0) {
       this.bake(some);

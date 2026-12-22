@@ -67,7 +67,9 @@ export class FlightModel {
     this.clear = this.y - this.ground;
 
     // Up and down: the height it holds, quicker the higher it is.
-    this.hold = clamp(this.hold + st.lift * Math.min(24, 7 + this.hold * 0.35) * dt, 0, MOST);
+    // (never far ahead of the machine, or it would climb on after the stick is let go, or pulled the other way)
+    if (st.lift > 0) this.hold = Math.max(this.hold, this.clear - 3); else if (st.lift < 0) this.hold = Math.min(this.hold, this.clear + 3);
+    this.hold = clamp(this.hold + st.lift * Math.min(24, 7 + this.hold * 0.35) * dt, 0, Math.min(MOST, st.lift > 0 ? Math.max(this.hold, this.clear + 13) : MOST));
     // Trees under it or just ahead: over the tops, not through them.
     if ((this.treeIn -= dt) <= 0) {
       this.treeIn = 0.15;

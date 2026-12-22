@@ -26,6 +26,8 @@ export interface HeliHost {
   /** The friends in the room by slot, as they are drawn, and whether slot k can be seen. */
   friends: readonly Motion[];
   here(slot: number): boolean;
+  /** The start spot (0..7) of the friend in `slot`, or with -1 your own: what everybody in the room calls a rider by. */
+  spot(slot: number): number;
   /** Where sound goes, or null before the page may play any. */
   audio(): { ctx: AudioContext; node: AudioNode } | null;
 }
@@ -125,8 +127,11 @@ export class HeliRide {
 
   /** Onto the skid of the friend in `slot`. False if they don't fly or there is no place left. */
   boardFriend(slot: number): boolean {
-    const them = this.o.friends, f = them[slot]!;
-    if (f.doing !== Doing.Flying) return false;
+    const them = this.o.friends;
+    // (a guest: onto the same machine)
+    if (them[slot]!.doing === Doing.Aboard) slot = them.findIndex((o, k) => this.o.here(k) && o.doing === Doing.Flying && this.o.spot(k) === them[slot]!.grab >> 1);
+    const f = them[slot];
+    if (!f || f.doing !== Doing.Flying) return false;
     this.machineOf(f, this.guestAt, this.guestQ);
     for (const p of PLACES) {
       this.tv.copy(p).applyQuaternion(this.guestQ).add(this.guestAt);
@@ -139,6 +144,37 @@ export class HeliRide {
     }
     return false;
   }
+
+  /** How the friends are told whose helicopter you are on, and where (Motion.grab, 4 bits). */
+  get berth(): number { return (Math.max(0, this.o.spot(this.host)) & 7) * 2 + Math.max(0, PLACES.indexOf(this.place)); }
+
+  /**
+   * Guests are where their machine is drawn, not where they were when they sent it: their own picture
+   * of it is a moment old already. `board`: your own, render space. Before the friends are drawn.
+   */
+  settle(board: THREE.Vector3, origin: THREE.Vector3): void {
+    const them = this.o.friends;
+    for (let k = 0; k < them.length; k++) {
+      const f = them[k]!;
+      if (f.doing !== Doing.Aboard || !this.o.here(k)) continue;
+      const spot = f.grab >> 1, place = PLACES[f.grab & 1]!;
+      if (this.active && this.host < 0 && this.o.spot(-1) === spot) {
+        this.pose(this.flight.model, this.seatQ);
+        this.tv.copy(place).sub(SKID).applyQuaternion(this.seatQ).add(board).add(origin);
+      } else {
+        let h = -1;
+        for (let i = 0; i < them.length; i++) if (i !== k && this.o.here(i) && them[i]!.doing === Doing.Flying && this.o.spot(i) === spot) h = i;
+        if (h < 0) continue;
+        this.machineOf(them[h]!, this.tv2, this.seatQ);
+        this.tv.copy(place).applyQuaternion(this.seatQ).add(this.tv2);
+      }
+      f.x = this.tv.x; f.y = this.tv.y; f.z = this.tv.z;
+      this.seatQ.multiply(this.tq.set(0, 1, 0, 0));
+      f.qx = this.seatQ.x; f.qy = this.seatQ.y; f.qz = this.seatQ.z; f.qw = this.seatQ.w;
+    }
+  }
+  private readonly seatQ = new THREE.Quaternion();
+  private readonly tv2 = new THREE.Vector3();
 
   private begin(): void {
     this.input.reset();
@@ -348,7 +384,7 @@ export class HeliRide {
       const g = w.height(t!.x, t!.z);
       this.beam.position.set(t!.x - origin.x, (g === g ? g : m.y - m.clear) - 40 - origin.y, t!.z - origin.z);
       // (never thinner than can be seen from far off)
-      this.beam.scale.x = this.beam.scale.z = 2 + f.toGo * 0.006;
+      this.beam.scale.x = this.beam.scale.z = 3 + f.toGo * 0.009;
     }
     this.ring.visible = own && (f.phase === 'fly' || f.phase === 'drop') && m.clear < 60;
     if (!this.ring.visible) return;
@@ -395,8 +431,10 @@ export class HeliRide {
     this.camYaw = fresh ? yaw : wrapAngle(this.camYaw + wrapAngle(yaw - this.camYaw) * Math.min(1, dt * 2.6));
     const a = this.camYaw - (0.42 - 0.24 * high), back = 9.5 + 5 * high, up = 3 + 2.6 * high;
     this.want.set(p.x + Math.sin(a) * back, p.y + up, p.z + Math.cos(a) * back);
-    const floor = groundAt(this.want.x, this.want.z);
+    const floor = groundAt(this.want.x, this.want.z), mid = groundAt((this.want.x + p.x) / 2, (this.want.z + p.z) / 2);
     if (floor === floor) this.want.y = Math.max(this.want.y, floor + 1.6);
+    // (and over a bank between it and the machine)
+    if (mid === mid) this.want.y = Math.max(this.want.y, Math.min(this.want.y + 9, 2 * (mid + 1) - p.y - 0.5));
     // Carried along with the machine, its rises and dips a beat behind.
     const y = this.want.y + origin.y;
     this.camAt.set(this.want.x + origin.x, fresh ? y : this.camAt.y + (y - this.camAt.y) * Math.min(1, dt * 6), this.want.z + origin.z);
@@ -404,6 +442,7 @@ export class HeliRide {
     const ahead = 10 + 12 * high;
     camera.lookAt(this.look.set(p.x - Math.sin(this.camYaw) * ahead, p.y + 1.6 - 5 * high, p.z - Math.cos(this.camYaw) * ahead));
     this.camQ.copy(camera.quaternion);
+    if (this.blind) this.camYaw = NaN; // (skipped ahead: it starts afresh there)
   }
 
   /** Just jumped: from the flight's camera over to the ride's own (which has set `camera`) in under a second. */
