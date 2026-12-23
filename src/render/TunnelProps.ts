@@ -3,7 +3,7 @@ import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
 import { RAIL_TOP, type TunnelRails } from '../terrain/TunnelRails';
 import { EXIT_AT, TUBE_W, type Tunnel, type Tunnels } from '../terrain/Tunnels';
-import { merge, paint } from './Models';
+import { merge, paint, standIn } from './Models';
 
 /** Tunnel systems drawn with their props at once (one slot each). */
 const SLOTS_DESKTOP = 4, SLOTS_QUEST = 3;
@@ -45,7 +45,7 @@ export class TunnelProps {
     const glow = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false });
     for (let i = 0; i < (detail ? SLOTS_DESKTOP : SLOTS_QUEST); i++) {
       const g = new THREE.Group();
-      const s = new THREE.Mesh(new THREE.BufferGeometry(), steel), gl = new THREE.Mesh(new THREE.BufferGeometry(), glow);
+      const s = new THREE.Mesh(standIn(), steel), gl = new THREE.Mesh(standIn(), glow);
       s.castShadow = detail;
       s.frustumCulled = gl.frustumCulled = false;
       g.add(s, gl);
@@ -133,8 +133,8 @@ export class TunnelProps {
     }
     slot.steel.geometry.dispose();
     slot.glow.geometry.dispose();
-    slot.steel.geometry = steel.length ? merge(steel) : new THREE.BufferGeometry();
-    slot.glow.geometry = glow.length ? merge(glow) : new THREE.BufferGeometry();
+    slot.steel.geometry = steel.length ? merge(steel) : standIn();
+    slot.glow.geometry = glow.length ? merge(glow) : standIn();
     for (const g of [...steel, ...glow]) g.dispose();
     slot.group.position.set(0, 0, 0);
     slot.group.visible = true;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Rail } from '../physics/Rails';
 import { PROP_RADIUS, type Feature, type FeaturePlacer, type Snag } from '../terrain/FeaturePlacer';
-import { paint } from './Models';
+import { paint, standIn } from './Models';
 
 interface Slot {
   group: THREE.Group;
@@ -27,7 +27,7 @@ class Merged {
 
   constructor(mat: THREE.Material, private readonly colored: boolean, shadow: boolean) {
     this.col = colored ? new Float32Array(0) : null;
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+    this.mesh = new THREE.Mesh(standIn(colored ? { color: 3 } : {}), mat);
     this.mesh.castShadow = shadow;
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;

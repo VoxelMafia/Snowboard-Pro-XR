@@ -38,6 +38,16 @@ export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 /**
+ * What a mesh wears until its real shape is built: nothing to see, but with the attributes that shape
+ * will have. Three makes another shader for a mesh without them, which then compiles in mid-ride.
+ */
+export function standIn(attributes: Readonly<Record<string, number>> = { color: 3 }): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const [name, size] of Object.entries({ position: 3, normal: 3, ...attributes })) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(size * 3), size));
+  return g;
+}
+
+/**
  * Snow-laden subalpine spruce, ~8 m, grown bough by bough: each bough leaves the trunk a golden angle
  * from the last, rises near the top, hangs under its load lower down, and is a small ridged roof
  * widest past its middle and pointed at the tip. SpruceMaterial cuts the needle twigs into its edges

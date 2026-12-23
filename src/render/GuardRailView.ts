@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GuardRails, GuardStretch } from '../progress/GuardRails';
 import { GUARD_HEIGHT } from '../progress/GuardRails';
-import { paint } from './Models';
+import { paint, standIn } from './Models';
 
 /** Guardrail stretches drawn at once (one mesh each). */
 export const GUARDS_IN_VIEW = 4;
@@ -26,7 +26,7 @@ export class GuardRailView {
   constructor(private readonly guard: GuardRails, private readonly detail: boolean) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 });
     for (let i = 0; i < GUARDS_IN_VIEW; i++) {
-      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+      const mesh = new THREE.Mesh(standIn(), mat);
       mesh.castShadow = detail;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;

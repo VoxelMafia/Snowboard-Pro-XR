@@ -4,6 +4,7 @@ import { fabric } from './Fabric';
 import type { BodyShell } from './BodyShell';
 import { MeshBatch } from './MeshBatch';
 import { RiderModel, type RiderPose } from './RiderModel';
+import { standIn } from './Models';
 import type { GrabKind } from '../core/EventBus';
 
 /**
@@ -467,10 +468,7 @@ export class CrewCut {
     this.pose = dyn(4);
     this.weight = dyn(4);
     this.look = crewUniforms(Math.max(max, WARDROBE));
-    // (nothing to see until it wears a body, but with a body's attributes: three makes another shader for a mesh without)
-    const empty = new THREE.BufferGeometry();
-    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3], ['aSlot', 1]] as const) empty.setAttribute(name, new THREE.BufferAttribute(new Float32Array(size * 3), size));
-    this.mesh = new THREE.InstancedMesh(this.attach(empty), crewMaterial(this.look), max);
+    this.mesh = new THREE.InstancedMesh(this.attach(standIn({ uv: 2, color: 3, aSlot: 1 })), crewMaterial(this.look), max);
     this.mesh.add(crewGroundGlow(this.look, this.mesh)); // neon pool under each board at night
     this.mesh.add(crewGroundGlow(this.look, this.mesh, true)); // and the underglow riding with it
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
