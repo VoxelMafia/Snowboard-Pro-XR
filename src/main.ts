@@ -18,6 +18,7 @@ import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from './physics/SnowboardPhysics';
 import { snowOn } from './render/SnowedOn';
+import { shadeContact } from './render/ContactShade';
 import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
 import { DayCycle } from './living/DayCycle';
 import { Weather } from './living/Weather';
@@ -1453,6 +1454,10 @@ function renderFrame(alpha: number): void {
     else { view = desktopView; applyView(); }
   }
   const third = view === 'third' || (xr.active && s.crashed);
+  // Depth starts where the first thing can be: 5 cm before a player's own eyes, a hand's length before the camera behind
+  // the rider. Five times as many depths are then left for the far mountains, whose ridges flickered through each other.
+  const near = third && !xr.active && !(heli && heli.view > 0) ? 0.25 : 0.05;
+  if (camera.near !== near && !params.has('orbit')) { camera.near = near; camera.updateProjectionMatrix(); }
   if (xr.active) {
     xr.rig.thirdPerson = third;
     // A fall is watched from further back, so the body is in view, and from above the slope behind it.
@@ -1665,6 +1670,7 @@ function renderFrame(alpha: number): void {
     const tr = living.reactions;
     if (tr && tr.dumped > 0) { evTreeDump.strength = tr.dumped; bus.emit('treeDump', evTreeDump); avyBuzz(0.15 + 0.3 * tr.dumped, 0.08); }
   }
+  shadeContact(rig.board.position, rig.board.quaternion, foot.active || s.crashed ? 0 : 1);
   // Cut the board's track: wider when skidding sideways, nothing while airborne.
   // (Walking: the walker is no board, and cuts no trench. In a tunnel or cave the track is cut too:
   // the map keeps the height of the snow it lies on, so it shows on the tube's floor only, never on

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { valueNoise2 } from '../core/Rng';
+import { SEA_GLSL } from './CloudSea';
 import { GULLY_GLSL, gully } from './Gullies';
 import { buildCrags } from './RockCrags';
+import { drawInView } from './RoundView';
 
 /** Inner / outer radius of the backdrop annulus around the viewer, metres. */
 const R0 = 1500;
@@ -114,7 +116,13 @@ const VERT = /* glsl */ `
   varying vec3 vP;
   varying vec3 vN;
   varying vec3 vShade;
+  #ifdef SEA_AT
+  varying vec3 vAt;
+  #endif
   void main() {
+    #ifdef SEA_AT
+    vAt = (modelMatrix * vec4(position, 1.0)).xyz;
+    #endif
     vP = position;
     vN = normal;
     vShade = aShade;
@@ -122,6 +130,10 @@ const VERT = /* glsl */ `
   }`;
 
 const FRAG = /* glsl */ `
+  #ifdef SEA_AT
+  varying vec3 vAt;
+  ${SEA_GLSL}
+  #endif
   uniform vec3 uSunDir, uSunCol, uSkyCol, uHaze, uHazeWarm;
   uniform float uVeil;
   varying vec3 vP;
@@ -488,7 +500,9 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
   const mat = new THREE.ShaderMaterial({
     vertexShader: VERT,
     fragmentShader: FRAG,
-    side: THREE.DoubleSide,
+    // (its triangles are wound to be seen from below; the far sides of the ridges, always hidden from the middle where
+    // the viewer stands, only flickered through their own crests)
+    side: THREE.BackSide,
     fog: false,
     defines: { OCTAVES: detail ? 5 : 3, GULLIES: detail ? 3 : 2, BUMP: detail ? '72.0' : '48.0' },
     uniforms: {
@@ -502,6 +516,7 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
   });
   const m = new THREE.Mesh(g, mat);
   m.frustumCulled = false;
+  drawInView(m);
   m.renderOrder = -5;
   return m;
 }
