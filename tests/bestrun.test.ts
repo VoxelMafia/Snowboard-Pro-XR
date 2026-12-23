@@ -378,4 +378,10 @@ describe('where runs are kept', () => {
     expect(runsFrom(1337, false, at)).toBe('1337.212.-200');
     expect(runsFrom(1337, true, at)).toBe('1337m2.212.-200');
   });
+  it('new ground on one side takes the runs of that side only', () => {
+    const names = (laid: number[]) => [0, 1, 2, 3].flatMap((side) => [-9000, 0, 9000].map((l) => runsFrom(1337, true, { s: 600, l: side * 40000 - 200 + l }, laid)));
+    const was = names([2, 2, 2, 2]), now = names([2, 3, 2, 2]);
+    expect(now.map((n, i) => n !== was[i])).toEqual([...Array(12).keys()].map((i) => i >= 3 && i < 6));
+    expect(new Set(was).size).toBe(12);
+  });
 });

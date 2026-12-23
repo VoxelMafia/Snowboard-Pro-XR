@@ -449,6 +449,8 @@ export class Tunnels {
     const hits = [...this.fp.lined(k - 1, b).filter((f) => f.s + f.length > s0 - DROP_CLEAR), ...this.fp.lined(k, b)];
     const drops = hits.filter((f) => f.kind === 'cliff' || f.kind === 'rockBand' || f.kind === 'crevasse' || f.runIn !== undefined);
     const landed = (t: Tunnel): boolean => drops.some((f) => f.s < t.sa && f.s + f.length + DROP_CLEAR > t.sa && Math.abs(f.lateral - t.l) < f.width / 2 + this.sideOf(t));
+    // (a second one keeps out of the gullies too: its hump would stand against their walls)
+    const gullied = (t: Tunnel): boolean => n0 > 0 && hits.some((f) => f.kind === 'couloir' && f.s < t.sb + 6 && f.s + f.length > t.sa - 6 && Math.abs(f.lateral - t.l) < f.width / 2 + this.sideOf(t));
     const others = laid.length ? [...this.zoned(k - 1, b), ...laid] : this.zoned(k - 1, b);
     for (const kind of KINDS) {
       if (kind.dig > 0 || kind.long) continue;
@@ -460,7 +462,7 @@ export class Tunnels {
           const t = this.fit(k, b, n0, 7, kind, from, to, l, hits);
           if (!t) break;
           const side = this.sideOf(t);
-          if (open(t) && !others.some((q) => q.sa < t.sb + 30 && q.sb + 30 > t.sa && Math.abs(q.l - l) < this.sideOf(q) + side + 10) && !landed(t) && !this.flownOver(t, hits)) { t.more = true; return t; }
+          if (open(t) && !gullied(t) && !others.some((q) => q.sa < t.sb + 30 && q.sb + 30 > t.sa && Math.abs(q.l - l) < this.sideOf(q) + side + 10) && !landed(t) && !this.flownOver(t, hits)) { t.more = true; return t; }
           from = t.sa + 12;
         }
       }
@@ -468,7 +470,7 @@ export class Tunnels {
     const end = s0 + L - EDGE, n = Math.floor((BAND_HALF - TUBE_W - SLIM_MARGIN - SLIM_SIDE) / SLIM_STEP), first = hash2(this.seed ^ 0x2b91, this.key(k, b)) % (2 * n + 1);
     for (const len of MORE_LENS) for (let i = 0; i <= 2 * n; i++) for (let a = s0 + 20; a + len <= end; a += 4) {
       const t = this.slimAt(k, b, 0, a, bc + (((first + i * 9) % (2 * n + 1)) - n) * SLIM_STEP, false, len, end, hits, others);
-      if (t && open(t) && !landed(t) && !this.flownOver(t, hits)) { t.id = 2 ** 45 + (this.key(k, b) * 8 + 7) * 4 + 1 + n0; t.more = true; return t; }
+      if (t && open(t) && !gullied(t) && !landed(t) && !this.flownOver(t, hits)) { t.id = 2 ** 45 + (this.key(k, b) * 8 + 7) * 4 + 1 + n0; t.more = true; return t; }
     }
     return null;
   }

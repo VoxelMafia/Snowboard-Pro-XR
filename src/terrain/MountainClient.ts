@@ -187,8 +187,10 @@ export class MountainClient implements TileSource, ChunkSource {
   private aheadOf(fp: FeaturePlacer, s: number, l: number, ahead: number): void {
     if (this.sectionsOut >= SECTIONS_OUT) return;
     const L = fp.sectionLength, bc = fp.bandOf(l), reach = Math.max(1, fp.bandOf(l + this.side) - bc + 1);
-    const k0 = Math.max(1, Math.floor((s - 80) / L)), k1 = Math.floor((s + ahead) / L) + 1;
-    // Nearest first: down the slope section by section, from the rider's face outward.
+    const k0 = Math.max(1, Math.floor(s / L) - 1), k1 = Math.floor((s + ahead) / L) + 1;
+    // Nearest first: down the slope section by section, from the rider's face outward. From the section before the
+    // rider's own: its hits reach into this one, so all ground here reads it (FeaturePlacer.featuresIn), and whoever
+    // comes over a ridge has never been there.
     for (let k = k0; k <= k1; k++) for (let i = 0; i <= 2 * reach; i++) {
       if (this.sectionsOut >= SECTIONS_OUT) return;
       const b = bc + (i & 1 ? (i + 1) >> 1 : -(i >> 1));
