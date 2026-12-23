@@ -43,6 +43,8 @@ export class Autopilot implements InputSource {
    * like a pad rider, spins and grabs the airs big enough for it, and spots the landing in good time.
    */
   stylish = false;
+  /** A line to keep to, l at every s (a campaign track's middle): ridden straight down at full speed. */
+  line: ((s: number) => number) | null = null;
   /** Which grab and which way round comes next; set it to begin a line with another trick. */
   trickN = 0;
   private airBig = 0;
@@ -267,16 +269,16 @@ export class Autopilot implements InputSource {
     this.hint = Math.max(0, this.loc[0]!);
     this.mode = 'carve';
 
-    const lateral = this.loc[1]! - this.targetLane(this.hint, this.loc[1]!);
+    const line = this.line, lateral = this.loc[1]! - (line ? line(this.hint) : this.targetLane(this.hint, this.loc[1]!));
     const h = this.spline.heading(this.hint, this.loc[1]!);
     // Desired travel direction: fall line swung by the turn rhythm, pulled back toward the lane.
     // Too fast: swing further across the fall line (less gravity, and hard turns wash out).
     const over = Math.max(0, p.speed / this.targetSpeed - 1);
     const rhythm = Math.sin((this.t * 2 * Math.PI) / this.period);
-    const swing = Math.min(1.65, 0.55 + over * 1.6) * Math.min(1, p.speed / 6);
+    const swing = line ? 0.04 : Math.min(1.65, 0.55 + over * 1.6) * Math.min(1, p.speed / 6);
     // At excess speed, finish each broad turn slightly uphill to scrub speed, instead of endlessly
     // carving down the fall line. The bias fades out as soon as the target pace returns.
-    const uphillBias = Math.min(1.15, over * 1.45) * Math.sign(rhythm);
+    const uphillBias = line ? Math.atan((line(this.hint + 14) - line(this.hint)) / 14) : Math.min(1.15, over * 1.45) * Math.sign(rhythm);
     const phi = rhythm * swing + uphillBias - Math.max(-0.75, Math.min(0.75, lateral * 0.05));
     const dx = Math.sin(h) * Math.cos(phi) + Math.cos(h) * Math.sin(phi);
     const dz = -Math.cos(h) * Math.cos(phi) + Math.sin(h) * Math.sin(phi);

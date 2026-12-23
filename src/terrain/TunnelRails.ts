@@ -45,7 +45,7 @@ export class TunnelRails implements RailProvider {
     let got = this.cache.get(t.id);
     if (got) return got;
     got = [];
-    if (t.gorge || t.slim) return cacheSet(this.cache, t.id, got); // (a gallery's sweep and the short straight ones stay free)
+    if (t.gorge || t.slim || t.bore) return cacheSet(this.cache, t.id, got); // (a gallery's sweep and the short straight ones stay free)
     if (t.dig > 0) {
       for (let r = 0; r < t.routes.length; r++) {
         const u0 = this.window(t, t.routes[r]!);

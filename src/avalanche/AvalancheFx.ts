@@ -341,7 +341,7 @@ varying float vBed;`)
     if (!this.crownBuilt) { this.buildCrown(slide); this.crownBuilt = true; }
     this.crown.visible = this.sheet.visible = this.chunks.visible = true;
 
-    const runEnd = slide.crownS + slide.tuning.runout;
+    const runEnd = slide.crownS + slide.runout;
     const running = slide.frontS < runEnd - 0.5;
     if (running) this.churn += dt * (0.4 + slide.frontV / 14);
     else this.settle = Math.min(1, this.settle + dt / 2.5);
