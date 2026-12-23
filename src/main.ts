@@ -707,6 +707,7 @@ bestTrack.under = (s, l, y) => !features.tunnels.onSystem(s, l, 2) ? false
   : terrain.ask(s, l) ? y + spline.y(s) < terrain.heightLocal(s, l) - 1 : null;
 const tunnelProps = new TunnelProps(features.tunnels, tunnelRails, terrain, spline, quality.name === 'desktop');
 if (mountains[0]) { const thread = mountains[0]; tunnelProps.laidOut = (s0, s1, l0, l1) => thread.laidOut(s0, s1, l0, l1); }
+tunnelProps.drawn = (s, l) => terrainView.drawnAt(s, l);
 scene.add(tunnelProps.group);
 // The glacier's walls of ice (only the mountain with every face has one).
 const iceView = world.shape ? new IceWallView({ walls: (k, b) => features.iceWalls(k, b), ready: (k, b) => !features.frozen(features.bandCenter(b)) || features.sectionReady(k, b) }, terrain, spline,
