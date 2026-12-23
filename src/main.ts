@@ -286,6 +286,7 @@ const ghosts = new GhostRiders(spline, terrain, quality.name === 'desktop');
 // The headset's crew is a lighter cut of the same body: buckles, laces and folds nobody sees at their distance.
 void ghosts.dress();
 ghosts.view = camera;
+ghosts.floor = (s, l, y) => (features.tunnels.onSystem(s, l) ? features.tunnels.floorUnder(s, l, y + 1.5, terrain.heightLocal(s, l)) : NaN);
 scene.add(ghosts.group);
 // Riding with friends (src/net): up to eight in a room, joined by a code or ?room=CODE.
 const room = new Room(new PeerNetwork(), seed, undefined, world.shape !== null);

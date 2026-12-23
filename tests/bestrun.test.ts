@@ -370,6 +370,15 @@ describe('ghost riders', () => {
     expect(inside).toBeGreaterThan(100);
     expect(seen / inside).toBeGreaterThan(0.95);
   });
+
+  it('rides on the floor of a tunnel that was reshaped since its run was kept, never in it', () => {
+    const { g } = crew(1, true), lift = (s: number): number => 1 + Math.sin(s / 30) + 1.2 * Math.max(0, 1 - Math.abs(s - 80) / 10), up: number[] = []; // (its own line, and up to 1.2 m over it)
+    g.floor = (s) => (s > 60 && s < 100 ? spline.y(s) + lift(s) : NaN);
+    g.tracks = { ride: (_k: number, _x: number, z: number, _fx: number, _fz: number, _e: number, y: number) => { const s = -z; if (s > 72 && s < 88) up.push(y - spline.y(s) - lift(s)); }, lift: () => undefined, forget: () => undefined } as never;
+    for (let i = 0; i < 660; i++) g.update(1 / 60, 1 / 60, i / 6, origin, true, true);
+    expect(up.length).toBeGreaterThan(10);
+    expect(Math.min(...up)).toBeGreaterThan(-0.3);
+  });
 });
 
 describe('where runs are kept', () => {

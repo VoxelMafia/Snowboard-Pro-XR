@@ -125,7 +125,7 @@ const PIPE = 3.2;
  * walls by CUP_H, so a rider carves up and down them. The weave eases in over WEAVE_IN from each
  * mouth (the mouths stay straight and level).
  */
-const BANK_V = 18, BANK_MAX = 0.55, CUP_FLAT = 0.3, CUP_H = 2.4, WEAVE_IN = 24;
+const BANK_V = 18, BANK_MAX = 0.55, BANK_EASE = 16, CUP_FLAT = 0.3, CUP_H = 2.4, WEAVE_IN = 24;
 /**
  * Where two routes cross, the lifted one climbs and the other dives, so a whole tube and over two
  * metres of ice lie between them (in a spur the lifted one climbs all of it).
@@ -1000,7 +1000,11 @@ export class Tunnels {
       const dc = (w2 - w0) / 2;
       o.cosA = 1 / Math.sqrt(1 + dc * dc);
       const ends = smooth01((u - 4) / 20) * smooth01((len - u - 4) / 20);
-      o.bank = Math.max(-BANK_MAX, Math.min(BANK_MAX, -(w2 - 2 * w1 + w0) * (BANK_V * BANK_V) / 9.81)) * ends;
+      // (the curve averaged over BANK_EASE m each way, as a bob track eases into its banks: read at
+      // one spot it doubled within a metre where the weave starts to fade out, a ledge across the floor
+      // that stopped a rider dead in every short spur)
+      const turn = (this.weave(t, u + BANK_EASE) - 2 * w1 + this.weave(t, u - BANK_EASE)) / (BANK_EASE * BANK_EASE);
+      o.bank = Math.max(-BANK_MAX, Math.min(BANK_MAX, -turn * (BANK_V * BANK_V) / 9.81)) * ends;
       o.cup = smooth01((u - 2) / 14) * smooth01((len - u - 2) / 14);
     } else {
       o.c = t.l + r.side * t.amp * sn;
