@@ -123,14 +123,26 @@ export class BestRun {
 
   constructor(private readonly store: FlagStore) {}
 
-  /** A new drop from `key`. Returns the runs to beat there, best first. */
-  begin(key: string): readonly RunLine[] {
+  /**
+   * A new drop from `key`. Returns the runs to beat there, best first. `earlier`: runs kept under another name
+   * ride along too (copies: they stay where they are), those whose every point `fits` the ground of this one.
+   */
+  begin(key: string, earlier: Earlier | null = null): readonly RunLine[] {
     this.key = KEY + key;
     this.started = false;
     this.mine = null;
     this.top = decode(this.store.get(this.key));
+    if (earlier) {
+      const kept = this.store.get(KEY + earlier.key);
+      if (kept !== this.earlierFrom) { this.earlierFrom = kept; this.earlier = decode(kept).filter((r) => fitting(r, STEP, earlier.fits)); }
+      // (one ridden along before may have been saved with this start's own since)
+      const mine = new Set(this.top.map(sameRun));
+      this.top = [...this.top, ...this.earlier.filter((r) => !mine.has(sameRun(r)))].sort((a, b) => b.score - a.score).slice(0, TOP);
+    }
     return this.top.slice();
   }
+  private earlier: RunLine[] = [];
+  private earlierFrom: string | null = null;
 
   /** Forget the kept runs of this start (their storage is cleared by the caller): the run being ridden starts the list again. */
   forget(): void {
@@ -209,6 +221,15 @@ export class BestRun {
     this.store.set(this.key, saved);
     return true;
   }
+}
+
+/** Runs of a start under another name, and where the ground is still the one they were ridden on. */
+export interface Earlier { key: string; fits(s: number, l: number): boolean }
+const sameRun = (r: RunLine): string => `${r.score}/${r.s0}/${r.n}/${r.t[r.n - 1]!.toFixed(2)}`;
+/** Does the whole line lie where it fits? (Looked at every 8 m or so.) */
+export function fitting(line: { s0: number; n: number; l: Float32Array }, step: number, fits: Earlier['fits']): boolean {
+  for (let i = 0; i < line.n; i += 4) if (!fits(line.s0 + i * step, line.l[i]!)) return false;
+  return line.n > 0 && fits(line.s0 + (line.n - 1) * step, line.l[line.n - 1]!);
 }
 
 /** Lateral f (0..1) of the way from one sample to the next. */

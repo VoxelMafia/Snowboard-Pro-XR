@@ -256,6 +256,18 @@ export class MountainShape {
     return on <= 0 ? 0 : on * this.gully(s, l, this.cut)[0]!;
   }
 
+  /** Does the mountain add nothing at (s, l) to the plain slope's own shape? (On today's face, round the line down its middle.) */
+  private plain(s: number, l: number): boolean {
+    return this.faceOf(l) === 0 && this.own(s, l) >= 1 && this.summit(s, l) === this.shoulder(s, l) && this.ridge(s, l) === 0 && this.ribs(s, l) === 0;
+  }
+
+  /**
+   * Is the snow here, with all that stands on it, as it is on the plain slope? Beside a ridge other hits are laid, and
+   * they reach some way in. This far from the middle none did on the game's own mountain (60,000 points), and on
+   * seven others one point in two thousand at most.
+   */
+  asBefore(s: number, l: number): boolean { return Math.abs(l - FACE_0_L) <= Math.min(680, 190 + 0.4 * Math.max(0, s - 600)) && this.plain(s, l); }
+
   /** The mountain as made from the world position alone, over the plain slope: what stands on a ridge. */
   bareOffset(s: number, l: number): number {
     return this.summit(s, l) + this.ridge(s, l) + this.carve(s, l);

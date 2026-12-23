@@ -44,6 +44,8 @@ export interface TileSource {
   /** The next finished tile (see TILE, tileLayout), or null. Give it back with release(). */
   take(): Float32Array | null;
   release(data: Float32Array): void;
+  /** It is not needed any more. */
+  stop?(): void;
 }
 
 /**
@@ -67,7 +69,7 @@ export class MountainClient implements TileSource, ChunkSource {
   private sectionsOut = 0;
   private readonly ask: SectionMessage = { section: true, k: 0, b: 0 };
 
-  constructor(config: MountainConfig, tilesOut = 3) {
+  constructor(config: MountainConfig, private readonly tilesOut = 3) {
     const bytes = tileLayout(config.grid).size * 4;
     for (let i = 0; i < tilesOut; i++) this.tiles.push(new ArrayBuffer(bytes));
     this.worker = new Worker(new URL('./MountainWorker.ts', import.meta.url), { type: 'module' });
@@ -111,7 +113,8 @@ export class MountainClient implements TileSource, ChunkSource {
     const n = this.spline!.near(s, l, this.side, this.nearby);
     if (n > 1) for (let q = 0; q < n; q++) this.aheadOf(fp, this.nearby[q * 2]!, this.nearby[q * 2 + 1]!, SOON);
     this.aheadOf(fp, s, l, this.ahead);
-    for (let q = 1; q < n; q++) this.aheadOf(fp, this.nearby[q * 2]!, this.nearby[q * 2 + 1]!, this.ahead);
+    // (the other faces' far ones once no snow round the rider is waiting: at the start they held it up by half its time)
+    if (this.tiles.length === this.tilesOut) for (let q = 1; q < n; q++) this.aheadOf(fp, this.nearby[q * 2]!, this.nearby[q * 2 + 1]!, this.ahead);
     this.plantNear(fp, n);
   }
 
@@ -123,7 +126,7 @@ export class MountainClient implements TileSource, ChunkSource {
         for (let q = 0; q < n && !this.planting; q++) {
           const k0 = Math.floor(this.nearby[q * 2]! / L), l = this.nearby[q * 2 + 1]!;
           for (let k = k0 - 1; k <= k0 + 2 && !this.planting; k++) for (let b = fp.bandOf(l - 60); b <= fp.bandOf(l + 60); b++) {
-            if (k < 1 || fp.sectionPlanted(k, b) || !this.plantable(fp, k, b)) continue;
+            if (k < 1 || fp.sectionPlanted(k, b) || !this.plantable(fp, k, b, q === 0 ? Infinity : SECTIONS_OUT)) continue;
             this.planting = fp.plant(k, b);
             break;
           }
@@ -137,12 +140,12 @@ export class MountainClient implements TileSource, ChunkSource {
   }
   private planting: Generator<void> | null = null;
 
-  /** Is everything a planted section looks at laid out (its own hits, those reaching in, the tunnels)? What is not is asked for. */
-  private plantable(fp: FeaturePlacer, k: number, b: number): boolean {
+  /** Is everything a planted section looks at laid out (its own hits, those reaching in, the tunnels)? What is not is asked for, while fewer than `most` are out. */
+  private plantable(fp: FeaturePlacer, k: number, b: number, most: number): boolean {
     let all = true;
-    for (let q = Math.max(1, k - 1); q <= k + 1; q++) for (let c = b - 1; c <= b + 1; c++) if (!fp.sectionReady(q, c) || (c === b && !fp.tunnels.ready(q, c))) { all = false; this.askSection(q, c); }
+    for (let q = Math.max(1, k - 1); q <= k + 1; q++) for (let c = b - 1; c <= b + 1; c++) if (!fp.sectionReady(q, c) || (c === b && !fp.tunnels.ready(q, c))) { all = false; if (this.sectionsOut < most) this.askSection(q, c); }
     // (its last row of trees may stand just past its end, where the tunnels one section on are asked about)
-    if (!fp.tunnels.ready(k + 2, b)) { all = false; this.askSection(k + 2, b); }
+    if (!fp.tunnels.ready(k + 2, b)) { all = false; if (this.sectionsOut < most) this.askSection(k + 2, b); }
     return all;
   }
 
@@ -191,6 +194,9 @@ export class MountainClient implements TileSource, ChunkSource {
       if (!this.ready(fp, k, b)) this.askSection(k, b);
     }
   }
+
+  /** Ends the thread: nothing more comes from it. */
+  stop(): void { this.worker.terminate(); }
 
   want(index: number, li: number): boolean {
     const b = this.tiles.pop();

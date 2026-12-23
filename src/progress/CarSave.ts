@@ -7,7 +7,7 @@ import type { SlopeSpline } from '../terrain/SlopeSpline';
 import { CarRun } from './CarRun';
 import { CarView } from './CarView';
 import type { HeliPads } from './HeliPads';
-import { heliPeaks, Progress, type SaveResult } from './Progress';
+import { Progress, type SaveResult } from './Progress';
 import { LOT_HALF, type PassRoads } from './Roads';
 import { GuardRailView } from '../render/GuardRailView';
 import { GuardRails } from './GuardRails';
@@ -44,8 +44,8 @@ export class CarSave {
   private cardYaw = 0;
   private distance = 0;
 
-  constructor(seed: number, private readonly spline: SlopeSpline, features: FeaturePlacer, store: FlagStore, spawnS: number, spawnL: number) {
-    const peaks = heliPeaks(spawnS, spawnL);
+  constructor(seed: number, private readonly spline: SlopeSpline, features: FeaturePlacer, store: FlagStore, spawnS: number) {
+    const peaks = features.peaks;
     const built = makeRoads(seed, spline, features, peaks, spawnS);
     this.pads = built.pads;
     this.roads = built.roads;

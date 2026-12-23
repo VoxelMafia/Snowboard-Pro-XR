@@ -56,6 +56,7 @@ Fun
 Speed and size
 - [ ] First visit, the rest: a second of start-up code before the menu, about 80 shader programs, sections laid out on the page's own thread.
 - [ ] Headset triangles: three places on an autopilot ride draw 183k to 185k on average for one eye, at most 223k (budget 200k). What is left is mostly fine snow tiles and near trees.
+- [ ] Headset, outside view, full sun: small teeth on the shaded edge of the deep track (12 cm mesh cells against a 90 cm wall).
 - [ ] Draw calls: share materials, merge what stands still.
 - [ ] Shadows and effects by distance.
 - [ ] Phones: check heat and memory over a ten-minute ride.
@@ -129,3 +130,14 @@ Seen, next to helmet camera footage: arms and legs were tubes with flat facets, 
 - **Headset, woven pattern.** The 2.3 m grain repeated visibly in shaded snow 100 m off. It fades out by 50 m; a turned grain ten times as wide takes over.
 - **Jump from the helicopter.** The landing froze for a moment: the first number with a thousands comma loaded the browser's language tables (25 ms), the first trick text had its whole spare buffer measured, and rails were copied into their merged meshes number by number. All three are gone; a ropeway is built in one frame and drawn in the next.
 - **Rider and board apart just after the start.** The feet were on the board all along. Slow, the board lies deep, and the track only opened behind it: from behind the slope hid all but the tail. While it lies deep the track now opens ahead of the nose.
+
+### Round 7 (2026-12-23, running)
+
+- **Soft shade under board and rider** (`ContactShade.ts`). The shadow map knows only the sun, so in shade and at dusk the rider hovered. The snow now asks how much of its sky board, knees and body cover: the sky's light only, within 3 m, never darker than a third.
+- **Bright strip in the track.** On a slope in shade the track's wall that faces the sun glowed pink. The snow round it is in the way: no sun down there any more.
+- **Far mountains** are sorted by compass direction and drawn only where one looks (`RoundView.ts`), still one draw call.
+- **Freezes in the first second** (57, 205 and 46 ms on the desktop). The ghosts' coarse body built a second whole rider with clothes and board while one already rode. Both bodies are baked from one figure now, in slices of 5 ms whatever the machine, and are ready 2 to 3 s sooner. Friends wear the same two bodies instead of baking a third, so nobody stutters when a friend joins. The helicopter's 100 ms only happen in test runs without the menu.
+- **Start picture, tried and taken out:** helper threads that lay out the 55 sections round the start (kickers, rails, tunnels) instead of the page. Nine starts each, old and new in turn (PC, giant mountain, headset profile): the new one was slower in seven, by 0.3 to 6 s, because more threads at once only take the cores from the page's own work. The start needs less work, not more threads.
+- **Rails on the headset:** a long steel tube was cut into five rings per 3 m piece, evenly along its length. The rings sit by the joints now, two a piece (desktop five): its merged mesh at s 1500 went from 25.6k to 11.1k triangles, and the bent-down ends are round instead of kinked, on the desktop too.
+- **Clouds in the valley (Darius: "the clouds in valley stutter at the edges to mountain"):** the sea of clouds was a flat sheet compared with the mountain by depth, and a depth buffer that begins 5 cm before the eye tells depths 5 to 10 km away only 30 to 120 m apart. Snow and far range now paint themselves into the clouds by their own height (`render/CloudSea.ts`), softly, and the sheet fills only the empty air behind them.
+- **Far ridges flickering through each other**, same cause: their hidden far sides are no longer drawn, and behind the rider depth begins at 25 cm. About four fifths of the jumping pixels are gone there; in first person and in the headset depth still begins at 5 cm, so there it is less.

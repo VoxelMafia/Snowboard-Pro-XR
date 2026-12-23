@@ -25,11 +25,13 @@ export interface HeliPeak {
  * level unlocks the next peak: further across the range and further down the endless mountain,
  * where the faces are bigger. Drops sit 500 m between two pass roads, so the car marks still fall
  * on roads (the first car stop is then at least 2 km away).
+ * `faces`: on the mountain with every face. It is narrow at its top: Granite Tooth, 1.4 km beside a start that has
+ * 440 m to its ridge there, would lie on another side. It stands a kilometre lower, where the face is wide enough.
  */
-export function heliPeaks(spawnS: number, spawnL: number): HeliPeak[] {
+export function heliPeaks(spawnS: number, spawnL: number, faces = false): HeliPeak[] {
   return [
     { id: 'home', name: 'Home Summit', s: spawnS, l: spawnL, level: 0, blurb: 'Where it all starts. Open faces, first pillows.' },
-    { id: 'tooth', name: 'Granite Tooth', s: spawnS + 500, l: spawnL - 1400, level: 1, blurb: 'Rock bands and a long open face.' },
+    { id: 'tooth', name: 'Granite Tooth', s: spawnS + (faces ? 1500 : 500), l: spawnL - (faces ? 1050 : 1400), level: 1, blurb: 'Rock bands and a long open face.' },
     { id: 'spines', name: 'Spine Wall', s: spawnS + 1500, l: spawnL + 1200, level: 2, blurb: 'Fluted spines, sluff runnels, steep.' },
     { id: 'pillows', name: 'Pillow Kingdom', s: spawnS + 2500, l: spawnL - 2600, level: 3, blurb: 'Stacked pillows and tree drops.' },
     { id: 'couloir', name: 'Couloir Crown', s: spawnS + 4500, l: spawnL + 2400, level: 4, blurb: 'Tight couloirs into a wide bowl.' },

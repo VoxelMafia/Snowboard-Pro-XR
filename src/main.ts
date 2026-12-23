@@ -18,6 +18,7 @@ import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from './physics/SnowboardPhysics';
 import { snowOn } from './render/SnowedOn';
+import { shadeContact } from './render/ContactShade';
 import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
 import { DayCycle } from './living/DayCycle';
 import { Weather } from './living/Weather';
@@ -125,6 +126,7 @@ import { findPad } from './input/GamepadInput';
 import { Crosshair } from './foot/Crosshair';
 import { OnFoot } from './foot/OnFoot';
 import { buildMountainViews } from './app/MountainViews';
+import { roomAddress, wholeMountain } from './app/WhichMountain';
 import { TunnelProps } from './render/TunnelProps';
 import { tunnelWalls } from './terrain/TunnelWalls';
 import { TunnelRails } from './terrain/TunnelRails';
@@ -161,10 +163,10 @@ const dreamPolicy = new DreamPolicy(browserStore());
 
 // --- Simulation -----------------------------------------------------------------------------
 /** ?mountain=1: the slope stood round one summit, falling away in every direction (MountainShape). Else the slope as it was. */
-const world = campaignWorld(seed, params.get('mountain') === '1');
+const world = campaignWorld(seed, wholeMountain(params));
 const { spline, features } = world;
 // Pass roads with road gaps, the wandering car that saves the run, and heli-drop peaks (src/progress).
-const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S, SPAWN_L);
+const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S);
 const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); world.finish(c, g); };
 const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); yield* carSave.decorateSteps(c, g); world.finish(c, g); };
 const terrain = new ChunkGenerator(spline, { seed, decorate, decorateSteps, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l), seam: world.shape,
@@ -283,7 +285,11 @@ scene.add(ghosts.group);
 const room = new Room(new PeerNetwork(), seed, undefined, world.shape !== null);
 const friends = new FriendRiders(ghosts, quality.name === 'desktop');
 scene.add(friends.group);
-room.onOtherMountain = (other, code, faces) => { location.search = `?seed=${other}${faces ? '&mountain=1' : ''}&room=${code}${params.has('track') ? `&track=${encodeURIComponent(params.get('track')!)}` : ''}`; };
+room.onOtherMountain = (other, code, faces) => {
+  const to = roomAddress(location.search, other, faces, code);
+  if (to) location.search = to;
+  return to !== null;
+};
 addEventListener('pagehide', () => room.leave());
 const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0, crashed: false };
 let rideTime = 0;
@@ -785,6 +791,7 @@ function placeRider(atS: number, atL: number, speed: number): void {
   if (speed >= 0) physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), speed);
   else physics.resetEdgeHold(w[0]!, w[1]!, Math.sin(h), -Math.cos(h));
   riderS = runStartS = atS;
+  riderL = atL; // (the mountain is built round here before the first step of the ride)
   markStep();
   origin.set(Math.round(w[0]!), Math.round(physics.state.position.y), Math.round(w[1]!));
   terrainView.setOrigin(origin);
@@ -873,8 +880,10 @@ const flow = new RunFlow({
     runJumped = false;
     atHeli = false;
     heliStop?.begin();
-    const toBeat = bestRun.begin(run);
-    living?.begin(run);
+    // (runs from before the mountain had every face come along where its snow is still the same)
+    const shape = world.shape, earlier = shape && !campaign.track ? { key: `${seed}.${Math.round(at.s)}.${Math.round(at.l)}`, fits: (s: number, l: number) => shape.asBefore(s, l) } : null;
+    const toBeat = bestRun.begin(run, earlier);
+    living?.begin(run, earlier);
     bestTrack.show(toBeat[0] ?? null);
     trailMap.clear(); // fresh snow: no track of the last run lies ahead of anyone
     ghosts.show(toBeat, at.s, at.l);
@@ -1467,6 +1476,10 @@ function renderFrame(alpha: number): void {
     else { view = desktopView; applyView(); }
   }
   const third = view === 'third' || (xr.active && s.crashed);
+  // Depth starts where the first thing can be: 5 cm before a player's own eyes, a hand's length before the camera behind
+  // the rider. Five times as many depths are then left for the far mountains, whose ridges flickered through each other.
+  const near = third && !xr.active && !(heli && heli.view > 0) ? 0.25 : 0.05;
+  if (camera.near !== near && !params.has('orbit')) { camera.near = near; camera.updateProjectionMatrix(); }
   if (xr.active) {
     xr.rig.thirdPerson = third;
     // A fall is watched from further back, so the body is in view, and from above the slope behind it.
@@ -1679,6 +1692,7 @@ function renderFrame(alpha: number): void {
     const tr = living.reactions;
     if (tr && tr.dumped > 0) { evTreeDump.strength = tr.dumped; bus.emit('treeDump', evTreeDump); avyBuzz(0.15 + 0.3 * tr.dumped, 0.08); }
   }
+  shadeContact(rig.board.position, rig.board.quaternion, foot.active || s.crashed ? 0 : 1);
   // Cut the board's track: wider when skidding sideways, nothing while airborne.
   // (Walking: the walker is no board, and cuts no trench. In a tunnel or cave the track is cut too:
   // the map keeps the height of the snow it lies on, so it shows on the tube's floor only, never on

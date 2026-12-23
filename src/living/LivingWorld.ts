@@ -5,6 +5,7 @@ import type { DayCycle } from './DayCycle';
 import { Reactions, type ReactionWorld } from './Reactions';
 import { Sluff } from './Sluff';
 import { SnowPuffs } from './SnowPuffs';
+import type { Earlier } from '../progress/BestRun';
 import { TrackMemory } from './TrackMemory';
 
 export interface LivingOptions {
@@ -66,11 +67,11 @@ export class LivingWorld {
   }
 
   /** A new run from `startKey`: nothing in the air, and the tracks earlier runs left from there. */
-  begin(startKey: string): void {
+  begin(startKey: string, earlier: Earlier | null = null): void {
     this.puffs.clear();
     this.sluff?.clear();
     this.reactions?.reset();
-    this.memory?.begin(startKey);
+    this.memory?.begin(startKey, earlier);
   }
 
   /** The hour's light on the snow in the air. */

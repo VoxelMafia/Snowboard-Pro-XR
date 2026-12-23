@@ -1,4 +1,3 @@
-import { heliPeaks } from '../progress/Progress';
 import { type Feature, type FeaturePlacer, type FlowRole, SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import { landingHit, thrownOver } from './Flight';
 import type { Tunnel } from './Tunnels';
@@ -34,8 +33,6 @@ const SLIDES: readonly number[] = [0, 2, -2, 4, -4, 7, -7, 10, -10];
 
 /** Open lines: at most MOST to a section, on lanes LANE metres apart across the face, the lines APART; they keep EDGE metres off their section's ends. */
 const MOST = 2, LANES = 13, LANE = 14, APART = 45, EDGE = 11;
-
-let peaks: { s: number; l: number }[] | null = null;
 
 const blank = (kind: Feature['kind'], flow: FlowRole, s: number, lateral: number, length: number, width: number, height: number): Feature => ({
   kind, id: 0, s, lateral, length, width, height, inRun: 0, deck: 0, landing: 0, knuckleHeight: 0, count: 0, side: 1,
@@ -156,7 +153,7 @@ function clear(fp: FeaturePlacer, b: number, f: Feature, own: readonly Tunnel[],
   const L = fp.sectionLength, k = Math.floor(f.s / L), end = f.runIn === undefined ? f.s + f.length : f.s + f.inRun + 1 + LANDING;
   // (each hit lies in one section of its face: every question about a point asks one short list)
   if (Math.floor((f.s + f.length + 1) / L) !== k || Math.abs(f.lateral - fp.bandCenter(b)) + f.width / 2 > 96) return false;
-  for (const p of (peaks ??= heliPeaks(SPAWN_S, SPAWN_L))) if (p.s > f.s - 60 && p.s < end + 40 && Math.abs(p.l - f.lateral) < 70) return false;
+  for (const p of fp.peaks) if (p.s > f.s - 60 && p.s < end + 40 && Math.abs(p.l - f.lateral) < 70) return false;
   if (fp.tunnels.overPullout(f.s + (f.runIn === undefined ? f.length : f.inRun), f.lateral)) return false;
   // (the cheapest questions first, and what would have to be laid out for its answer last)
   if (!leftFree(fp, b, f, end, rim) || fp.blocked(f)) return false;

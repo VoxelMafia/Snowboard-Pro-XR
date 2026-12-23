@@ -14,7 +14,7 @@ function riding(seed: number): FeaturePlacer {
   const spline = new SlopeSpline({ seed });
   const features = new FeaturePlacer(seed);
   const flags = new Map<string, string>();
-  const car = new CarSave(seed, spline, features, { get: (k) => flags.get(k) ?? null, set: (k, v) => void flags.set(k, v) }, SPAWN_S, SPAWN_L);
+  const car = new CarSave(seed, spline, features, { get: (k) => flags.get(k) ?? null, set: (k, v) => void flags.set(k, v) }, SPAWN_S);
   const terrain = new ChunkGenerator(spline, {
     seed, decorate: (c, g) => { features.decorate(c, g); car.decorate(c, g); },
     surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l), depthAt: (s, l) => features.snowDepth(s, l),
