@@ -170,4 +170,4 @@ Darius: "polish all the latest build is the new holy grail". All four sides ridd
 - **Snow wind** takes the brightness of its place: no blue streaks in the shade.
 - **Far peaks.** The range round the giant mountain is stretched, and the snow off its crests was stretched with it, into flat strips. A banner keeps its own proportions now.
 - **Menu helicopter.** The rotor's smear jumped in brightness at every blade: a line across the sky.
-- Drawing cost not measured yet, not tried on a headset.
+- **Cost** (PC, 1920x1080, middle of five readings, live version against this): home side 4.32 ms a picture against 4.36, side three 4.21 against 3.96, headset profile in Chrome 2.53 against 2.63. The readings of one version differ by as much, so: no difference to be seen. Not tried on a headset.

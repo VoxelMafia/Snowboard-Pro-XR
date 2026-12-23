@@ -147,7 +147,7 @@ Review: numbers and reasons in `docs/improvement-loop.md`, round 9.
 - [x] Flat strips across the far peaks, lines from the menu's rotor
 - [ ] Higher clouds: Darius picks 450 m or 300 m below the rider
 - [ ] Skip the snow tiles that lie wholly under the clouds
-- [ ] Drawing cost, old against new
+- [x] Drawing cost, old against new
 - [ ] Ridden in a real headset
 
 Review: reasons in `docs/improvement-loop.md`, "Polish of the live version".
