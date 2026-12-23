@@ -454,7 +454,8 @@ outgoingLight = mix(outgoingLight, dot(outgoingLight, vec3(0.299, 0.587, 0.114))
   // Smooth nylon against the light: the sun runs along the edge of the body and picks out the backs of the folds.
   vec3 eye = normalize(vViewPosition), sun = directionalLights[0].direction;
   float graze = 1.0 - min(1.0, abs(dot(normal, eye))), behind = 0.25 + 0.75 * smoothstep(-0.2, 0.8, -dot(eye, sun));
-  outgoingLight += directionalLights[0].color * (pastRider() * clothOpen * behind * smoothstep(-0.15, 0.55, dot(normal, sun)) * 0.32 * graze * graze * graze) * (1.0 - snowLies);
+  outgoingLight += directionalLights[0].color * (pastRider() * clothOpen * behind * smoothstep(-0.15, 0.55, dot(normal, sun)) * 0.32 * graze * graze * graze) * (1.0 - snowLies)
+    * mix(0.1, 1.0, smoothstep(0.8, 2.2, length(vViewPosition))); // (an edge seen from outside: looking down one's own chest, all of it would be one)
 }
 #endif
 #include <opaque_fragment>`);
