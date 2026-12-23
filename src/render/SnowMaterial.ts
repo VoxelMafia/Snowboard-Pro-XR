@@ -3,6 +3,7 @@ import { Rng } from '../core/Rng';
 import { PALETTE, SUN_DIR } from './Environment';
 import { TRAIL_Y0, type TrailMap } from './TrailMap';
 import type { BestTrack } from './BestTrack';
+import { ICE_SKY, TERRAIN_ICE } from './IceMaterial';
 import { snowCells, snowGrain } from './SnowGrain';
 import { CONTACT_GLSL, contactUniforms } from './ContactShade';
 import { SEA_GLSL, seaDefines, seaUniforms } from './CloudSea';
@@ -323,7 +324,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v18-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v19-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -353,6 +354,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
     Object.assign(shader.uniforms, contactUniforms);
     shader.uniforms.uGrain = { value: snowGrain() };
     shader.uniforms.uCells = { value: snowCells() };
+    Object.assign(shader.uniforms, ICE_SKY); // (glacier ice)
     const sink = patch !== undefined && tr !== null;
     if (patch) shader.uniforms.uPatchTable = { value: patch.table };
     shader.vertexShader = shader.vertexShader
@@ -388,7 +390,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
       );
     }
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + CONTACT_GLSL)
+      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + CONTACT_GLSL + TERRAIN_ICE.pars)
       .replace(
         '#include <bumpmap_pars_fragment>',
         'varying float vSmooth;\n' + THREE.ShaderChunk.bumpmap_pars_fragment.replace(/bumpScale \* texture2D/g, 'bumpScale * vPiste * (1.0 - vSmooth) * texture2D'),
@@ -546,32 +548,29 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           diffuseColor.rgb = mix(diffuseColor.rgb, granite * 0.92, screeAmt * 0.82);
           diffuseColor.rgb = mix(diffuseColor.rgb, granite, rockAmt);
         }
-        // Glacier ice (aRock -1..0): serac faces and crevasse walls, banded blue ice, glossy.
+        // Glacier ice (aRock -1..0): serac faces and crevasse walls, the clear ice of render/IceMaterial.
         // Open water (aRock -2..-1, and below -2 how deep it is, 0..1 more): a tarn mirroring the sky,
         // rimmed with ice, turquoise over its shallow shelf and dark blue where it is deep.
         // (the shore wanders a little between the mesh's vertices, so a small tarn is not a polygon)
         float shoreWob = vRock < -0.001 ? (snowNoise(vSnowWorld.xz * 0.55) * 0.6 + snowNoise(vSnowWorld.xz * 1.9 + 7.3) * 0.4 - 0.5) * 0.7 : 0.0;
         float waterAmt = smoothstep(1.25, 1.75, -vRock + shoreWob);
-        // Tunnel ice (ice with aRelief.x 2..3): clear old glacier ice inside a tunnel's walls, deep
-        // blue, polished by the wind; the further past 2 the thinner the roof, and the more daylight
-        // glows through it.
+        // Tunnel ice (ice with aRelief.x 2..3): the ice of a tunnel's walls; the further past 2 the
+        // thinner the roof, and the more daylight comes through it.
         float tunnelIce = smoothstep(0.1, 0.55, -vRock) * smoothstep(1.2, 2.0, vRelief.x) * (1.0 - waterAmt);
         float tunnelGlow = clamp(vRelief.x - 2.0, 0.0, 1.0) * tunnelIce;
+        iceFrame();
         if (vRock < -0.001) {
           float iceAmt = smoothstep(0.1, 0.55, -vRock + shoreWob) * (1.0 - waterAmt);
           vec3 ip = vSnowWorld;
-          float bands = snowNoise(vec2(ip.y * 1.4 + snowNoise(ip.xz * 0.12) * 2.2, dot(ip.xz, vec2(0.6, 0.8)) * 0.07));
-          vec3 iceCol = mix(vec3(0.20, 0.50, 0.66), vec3(0.58, 0.84, 0.94), bands);
-          // (deep in a tunnel the vertex colour is dimmed: the ice goes dusky blue there too)
-          iceCol *= clamp(vColor.b * 1.08, 0.0, 1.0);
-          // Tunnel ice: denser blue, scalloped by the wind into shallow cups, with white air-bubble
-          // bands; where the roof is thin it goes the pale turquoise of ice with daylight behind it.
-          float scallop = abs(snowNoise(ip.xz * 0.55 + ip.y * 0.8) * 2.0 - 1.0);
-          vec3 deepIce = mix(vec3(0.03, 0.22, 0.42), vec3(0.16, 0.52, 0.78), bands) * (0.75 + 0.35 * scallop);
-          deepIce = mix(deepIce, vec3(0.78, 0.92, 0.98), smoothstep(0.82, 0.95, bands) * 0.5);
-          deepIce = mix(deepIce, vec3(0.42, 0.86, 0.96), tunnelGlow * 0.7);
-          iceCol = mix(iceCol, deepIce * clamp(vColor.b * 1.15 + 0.12, 0.0, 1.0), tunnelIce);
-          diffuseColor.rgb = mix(diffuseColor.rgb, iceCol, iceAmt);
+          // Lying flat it is the ice round a tarn, banded and wind-blown; standing, a glacier's.
+          float iceFlat = smoothstep(0.80, 0.92, vWorldGeoN.y) * (1.0 - tunnelIce);
+          iceAll = iceAmt * (1.0 - iceFlat);
+          if (iceAll > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, terrainIce(tunnelIce, tunnelGlow, vColor.b), iceAll);
+          if (iceAmt * iceFlat > 0.0) {
+            float bands = snowNoise(vec2(ip.y * 1.4 + snowNoise(ip.xz * 0.12) * 2.2, dot(ip.xz, vec2(0.6, 0.8)) * 0.07));
+            vec3 iceCol = mix(vec3(0.20, 0.50, 0.66), vec3(0.58, 0.84, 0.94), bands) * clamp(vColor.b * 1.08, 0.0, 1.0);
+            diffuseColor.rgb = mix(diffuseColor.rgb, iceCol, iceAmt * iceFlat);
+          }
           float ripple = snowNoise(ip.xz * 0.9 + vec2(ip.x * 0.13, 0.0)) * 0.5 + snowNoise(ip.xz * 2.7) * 0.5;
           float deep = smoothstep(0.0, 1.0, clamp(-vRock - 2.0, 0.0, 1.0));
           vec3 shallowCol = mix(vec3(0.10, 0.38, 0.42), vec3(0.17, 0.52, 0.54), ripple);
@@ -581,7 +580,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           iceGlaze = max(iceGlaze, max(iceAmt, waterAmt));
         }
         // Blue ice tint.
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.89, 0.95, 1.03), iceGlaze * (1.0 - rockAmt) * 0.55);`,
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.89, 0.95, 1.03), iceGlaze * (1.0 - rockAmt) * (1.0 - iceAll) * 0.55);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -593,7 +592,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           float rockRough = mix(0.58, 0.93, rockCrevice * 0.65 + (1.0 - rockCrag) * 0.35);
           roughnessFactor = mix(snowRough, rockRough, max(rockAmt, screeAmt * 0.6));
           roughnessFactor = mix(roughnessFactor, 0.08, waterAmt); // still water: a mirror
-          roughnessFactor = mix(roughnessFactor, 0.1, tunnelIce); // polished tunnel ice: it mirrors the headlamp
+          roughnessFactor = mix(roughnessFactor, mix(0.20, 0.7, iceFrost), iceAll); // ice: it mirrors the headlamp where it is clear
         }`,
       )
       .replace(
@@ -732,7 +731,8 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           // Extra crisp micro-facet bevels on nearby rock crags.
           normal = normalize(normal - vec3(dFdx(rockCrag), dFdy(rockCrag), 0.0) * rockAmt * 2.8 * (1.0 - smoothstep(35.0, 120.0, camD)));
         }
-        #endif`,
+        #endif
+        if (iceAll > 0.001) normal = normalize(mix(normal, nonPerturbedNormal - (viewMatrix * vec4(iceTilt, 0.0)).xyz * 0.22, iceAll)); // (ice has its own cups, not the snow's grain)`,
       )
       .replace(
         // No sunlight inside a tunnel. The sun's shadow map cannot be trusted there: it holds the
@@ -778,10 +778,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           outgoingLight = mix(outgoingLight, shadeLum * vec3(0.95, 0.99, 1.06), (1.0 - sunlit) * 0.78 * (1.0 - rockAmt) * (1.0 - waterAmt));
           float fres = pow(1.0 - ndv, 4.0);
           outgoingLight += vec3(0.07, 0.085, 0.11) * fres * (1.0 - 0.5 * sunlit) * (1.0 - rockAmt * 0.7);
-          // Tunnel ice: a glassy sheen at grazing angles (a cold sky-blue sheen on the glossy walls,
-          // there even where no light reaches) and the glow of daylight through a thin roof.
-          outgoingLight += vec3(0.10, 0.32, 0.48) * tunnelIce * (0.06 + 0.5 * pow(1.0 - ndv, 3.0));
-          outgoingLight += vec3(0.12, 0.42, 0.55) * tunnelGlow * 0.55;
+          // Glacier ice: lit through and mirroring, in place of the snow's light.${TERRAIN_ICE.light}
           // Open water mirrors the sky, more so the flatter you look across it (Fresnel).
           outgoingLight = mix(outgoingLight, vec3(0.46, 0.62, 0.78), waterAmt * (0.1 + 0.65 * pow(1.0 - ndv, 3.0)));
           // Fluffy powder: light scatters inside the top layer, glowing warm gold toward the low sun
@@ -800,7 +797,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           // ...but a snow trench is never dark: the sunlit wall opposite throws warm light back into the shade.
           outgoingLight += reflectedLight.indirectDiffuse * vec3(1.0, 0.76, 0.5) * trailCut * (1.0 - sunlit * (1.0 - trailShade));
           // Glacier ice catches a crisp specular rim. Snow does not: a hard rim is what crust looks like.
-          float windward = iceGlaze * (1.0 - rockAmt);
+          float windward = iceGlaze * (1.0 - rockAmt) * (1.0 - iceAll);
           outgoingLight *= mix(vec3(1.0), vec3(0.93, 0.97, 1.04), windward * 0.85);
           outgoingLight += vec3(0.12, 0.145, 0.18) * windward * pow(1.0 - ndv, 3.2) * sunlit;
 
