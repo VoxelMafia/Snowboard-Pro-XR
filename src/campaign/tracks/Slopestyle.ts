@@ -13,7 +13,7 @@ function between(t: TrackBuilder, len: number, h: number): void {
 /** Level 1: kickers and wood in one flowing line. */
 export const SLOPESTYLE: readonly TrackDef[] = [
   {
-    id: 'sunset-triple', level: 1, name: 'Sunset Triple', highlight: 'Three kickers in a row, each bigger than the last', scoring: 'points',
+    id: 'sunset-triple', level: 1, name: 'Sunset Triple', highlight: 'Three kickers, each one bigger', scoring: 'points',
     points: [2500, 5000, 11500], hue: 24, day: 0.4, face: 1, off: -400, at: 1300,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.5, 48, { ahead: -40 });
@@ -36,7 +36,7 @@ export const SLOPESTYLE: readonly TrackDef[] = [
     },
   },
   {
-    id: 'timber-line', level: 1, name: 'Timber Line', highlight: 'A fallen giant that runs straight into a kicker over a frozen stream', scoring: 'points',
+    id: 'timber-line', level: 1, name: 'Timber Line', highlight: 'A fallen giant into a kicker', scoring: 'points',
     points: [10000, 20000, 24000], hue: 96, day: 0.985, face: 1, off: -400, at: 3520,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.85, 33, { ahead: -40, big: 1.15 });
@@ -69,7 +69,7 @@ export const SLOPESTYLE: readonly TrackDef[] = [
     },
   },
   {
-    id: 'twin-lips', level: 1, name: 'Twin Lips', highlight: 'The last and biggest pair: two friends in the air side by side', scoring: 'points',
+    id: 'twin-lips', level: 1, name: 'Twin Lips', highlight: 'The last pair: fly side by side', scoring: 'points',
     points: [2000, 5000, 7000], hue: 200, day: 0.16, face: 1, off: 400, at: 1300,
     build(t) {
       t.floor(24).walls(5).trees(1600, 0.1, 62, { ahead: -40 });

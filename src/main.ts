@@ -69,6 +69,7 @@ import { AirAttitude } from './render/AirAttitude';
 import { FirstPersonRig } from './render/FirstPersonRig';
 import { TrickView, parseTrickCam } from './render/TrickView';
 import { ChaseCamera } from './render/ChaseCamera';
+import { TubeCamera } from './render/TubeCamera';
 import { createRiderTrack, poseFromInput, RiderModel, type RiderPose } from './render/RiderModel';
 import { easeLean } from './render/RidingLean';
 import { trackToBoard } from './vr/AvatarTracking';
@@ -127,7 +128,6 @@ import { buildMountainViews } from './app/MountainViews';
 import { TunnelProps } from './render/TunnelProps';
 import { tunnelWalls } from './terrain/TunnelWalls';
 import { TunnelRails } from './terrain/TunnelRails';
-import type { Tunnel } from './terrain/Tunnels';
 import { stableShadows } from './render/StableShadows';
 
 const params = new URLSearchParams(location.search);
@@ -729,34 +729,8 @@ const gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surfac
 let tunnelDark = 0;
 /** Under a spur (in its tube): the chase camera stays down in the tube with the rider, not up on the spur. */
 let riderInTunnel = false;
-const tunnelCamGround = (x: number, z: number): number => Math.min(groundAt(x, z), physics.state.position.y - origin.y + 0.3);
-const camTunnels: Tunnel[] = [], camLoc = new Float64Array(2), camTo = new THREE.Vector3();
-/** Is render-space point p in the snow of a tube's walls or vault (with a margin)? */
-function inTubeSnow(p: THREE.Vector3): boolean {
-  spline.project(p.x + origin.x, p.z + origin.z, riderS, camLoc);
-  const s = camLoc[0]!, l = camLoc[1]!, h = terrain.heightLocal(s, l), list = features.tunnels.around(s, l, camTunnels, 4);
-  return list.length > 0 && features.tunnels.solid(s, l, p.y + origin.y - h, h, list) > -0.4;
-}
-/**
- * In and at a tube the chase camera can end up in the snow of a wall, under the floor or in the
- * vault (the chase knows only the outer surface), and the tube shows from outside: it is drawn in
- * toward the rider's chest until it is in the air. Only near a tunnel (else nothing to do).
- */
-function keepCameraInTube(): void {
-  if (!riderInTunnel && !features.tunnels.overTube(riderS, riderL, 10)) return;
-  // (a winding tube first: the camera slides across to the route's line where it stands, round the
-  // bend behind the rider, before it is drawn in close)
-  if (inTubeSnow(camera.position)) {
-    const s = camLoc[0]!, l = camLoc[1]!, t = features.tunnels.nearest(s, l, camTunnels);
-    if (t && t.hump > 0) {
-      const dl = features.tunnels.at(t, t.routes[0]!, s).c - l, hd = spline.heading(s, l);
-      camTo.set(camera.position.x + Math.cos(hd) * dl, camera.position.y, camera.position.z + Math.sin(hd) * dl);
-      for (let i = 0; i < 4 && inTubeSnow(camera.position); i++) camera.position.lerp(camTo, 0.35);
-    }
-  }
-  camTo.copy(renderPos); camTo.y += 1.1;
-  for (let i = 0; i < 8 && inTubeSnow(camera.position); i++) camera.position.lerp(camTo, 0.25);
-}
+const tubeCam = new TubeCamera(features.tunnels, spline, terrain, origin);
+const chaseGround = (x: number, z: number): number => tubeCam.ground(x, z, groundAt(x, z));
 
 // End of run: a calm card that fades in once the rider has slid to a stop.
 const banner = document.createElement('div');
@@ -1545,14 +1519,15 @@ function renderFrame(alpha: number): void {
   if (third && !xr.active && aloft) heliRide.follow(camera, dt, origin, groundAt);
   if (third && !xr.active && !aloft) {
     chase.flat = xr.active; // a headset keeps its horizon level and its height steady
-    chase.update(dt, camera, renderPos, travel, physics.pace, riderInTunnel ? tunnelCamGround : groundAt, !s.grounded && !s.rail,
+    tubeCam.at(riderS, riderL, renderPos.y, riderInTunnel);
+    chase.update(dt, camera, renderPos, travel, physics.pace, chaseGround, !s.grounded && !s.rail,
       physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0, rockAt,
       // In the start hold the rider faces down the hill over the toe edge: the camera waits behind their back.
       s.holding && !foot.active ? physics.toeDirection(controlToe) : undefined,
       // A held grab swings the camera round to the side it shows best from: heel-edge grabs from behind the back.
       s.grabKind ? input.grab : 0, trickSide.crossVectors(s.forward, THREE.Object3D.DEFAULT_UP).multiplyScalar(HEEL_GRABS.has(s.grabKind) ? -1 : 1));
   }
-  if (third && !xr.active && !foot.active && !aloft) keepCameraInTube();
+  if (third && !xr.active && !foot.active && !aloft && (riderInTunnel || features.tunnels.overTube(riderS, riderL, 10))) tubeCam.keep(camera, renderPos, dt);
   if (third && !xr.active && !aloft) heliRide.handOver(camera, dt, origin);
   if (third && !xr.active && foot.active) foot.follow(camera, renderPos, dt, groundAt);
   updateHeli(dt);

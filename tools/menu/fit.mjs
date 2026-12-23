@@ -13,12 +13,13 @@ const SIZES = [
 ];
 fs.mkdirSync(out, { recursive: true });
 
-/** Sixteen tracks of the length real ones have, a full room and a long name: the worst the menu has to hold. */
+/** The campaign's 21 tracks with the longest line one has, a full room and a long name: the worst the menu has to hold. */
 const fill = () => {
   const { menu, room } = window.__game;
-  const names = ['Sunrise Bowl', 'The Gauntlet', 'Whale Tail Ridge', 'Cathedral Couloir', 'Night Rail Yard', 'Glacier Halfpipe', 'Gorge Gap', 'Powder Pillows', 'Ice Cave Express', 'Log Jam Forest', 'Gondola Drop', 'Aurora Superpipe', 'Avalanche Alley', 'Twin Tarn Transfer', 'Dragon Spine', 'Summit to Sea'];
+  const names = ['Sunset Triple', 'Timber Line', 'Twin Lips', 'Crevasse', 'The Long One', 'Hip King', 'Glow Pipe', 'Double Barrel', 'The Wall', 'Gorge Rail', 'Ropeway', 'Neon Tubes', 'Skylight', 'Corkscrew', 'Three Mouths', 'Boardercross', 'Canyon Race', 'Avalanche Race', 'Spine Wall', 'Pillow Drop', 'The Last Line'];
+  const levels = ['Slopestyle', 'Big Air', 'Halfpipe', 'Rails and tubes', 'Bobsled tunnels', 'Races', 'Freeride finals'];
   let current = 't6';
-  menu.setTracks({ list: () => names.map((name, i) => ({ id: `t${i}`, name, chapter: `Chapter ${1 + (i >> 2)}`, highlight: 'A forty metre gap over the gorge', medal: i < 9 ? i % 4 : 0, best: i < 9 ? '128,400' : '', locked: i > 13 ? 'Earn 3 gold medals' : '' })),
+  menu.setTracks({ list: () => names.map((name, i) => ({ id: `t${i}`, name, chapter: levels[Math.floor(i / 3)], highlight: 'Tighter and tighter, then the lip', medal: i < 9 ? i % 4 : 0, best: i < 9 ? '128,400' : '', locked: i > 11 ? `Win 2 more medals in ${levels[Math.floor(i / 3) - 1]}` : '' })),
     get current() { return current; }, canPick: true, pick: (id) => { current = id; }, address: (url) => `${url}&track=${current}`, startsAlone: true, rider: { level: 27, points: 1284000 },
     top: () => Array.from({ length: 10 }, (_, i) => ({ name: `Longname Rider ${i}`, points: 128400 - 900 * i, me: i === 3 })) });
   window.__lobby = (on) => {
@@ -39,11 +40,11 @@ const check = () => {
     if (r.left < -1 || r.top < -1 || r.right > W + 1 || r.bottom > H + 1) bad.push(`outside: ${name(e)} ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.right)},${Math.round(r.bottom)}`);
     const style = getComputedStyle(e);
     if (/auto|scroll/.test(style.overflowY + style.overflowX) && e.tagName !== 'INPUT') bad.push(`scrolls: ${name(e)}`);
-    if (e.matches('.panel, section, .groups, .group, .tracks, .track, .entry, .choice .value, button') && !e.matches('.track') && ((e.scrollHeight > e.clientHeight + 2 && !e.matches('.entry')) || e.scrollWidth > e.clientWidth + 2) && e.clientHeight > 0) bad.push(`too full: ${name(e)} ${e.scrollWidth}x${e.scrollHeight} in ${e.clientWidth}x${e.clientHeight}`);
+    if (e.matches('.panel, section, .groups, .group, .tracks, .tracks h3, .track, .track *, .entry, .choice .value, button') && ((e.scrollHeight > e.clientHeight + 2 && !e.matches('.entry')) || e.scrollWidth > e.clientWidth + 2) && e.clientHeight > 0) bad.push(`too full: ${name(e)} ${e.scrollWidth}x${e.scrollHeight} in ${e.clientWidth}x${e.clientHeight}`);
   }
   // (an entry's big letters reach over their line by design)
   // Words on top of one another: controls may not overlap.
-  const stops = [...root.querySelectorAll('button, a, input, p, h1, h2, h3')].filter((e) => seen(e) && e.getBoundingClientRect().width > 0);
+  const stops = [...root.querySelectorAll('button, a, input, p, h1, h2, h3, .track > *')].filter((e) => seen(e) && e.getBoundingClientRect().width > 0);
   for (let i = 0; i < stops.length; i++) for (let j = i + 1; j < stops.length; j++) {
     if (stops[i].contains(stops[j]) || stops[j].contains(stops[i])) continue;
     const a = stops[i].getBoundingClientRect(), b = stops[j].getBoundingClientRect();

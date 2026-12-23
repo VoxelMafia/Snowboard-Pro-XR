@@ -10,6 +10,7 @@ import { createInput } from '../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { TrickTracker } from '../src/training/TrickTracker';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
+import type { SlopeSpline } from '../src/terrain/SlopeSpline';
 import { tunnelWalls } from '../src/terrain/TunnelWalls';
 
 const DT = 1 / 120;
@@ -29,8 +30,11 @@ export interface TrackRide {
   score: number;
 }
 
+/** A moment of a ride, after each step (`inside`: in a tunnel). */
+export interface RideNow { state: SnowboardPhysics['state']; s: number; l: number; inside: boolean; spline: SlopeSpline; features: ReturnType<typeof campaignWorld>['features']; terrain: ChunkGenerator }
+
 /** A pad rider holding a line down a track: `lane` metres off the middle, tucked (`tuck`) or checking to `keep` m/s. */
-export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane?: number; keep?: number; weave?: number; pop?: boolean; style?: boolean; trace?: string[] } = {}): TrackRide {
+export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane?: number; keep?: number; weave?: number; pop?: boolean; style?: boolean; trace?: string[]; each?: (now: RideNow) => void } = {}): TrackRide {
   const seed = o.seed ?? 1337, world = campaignWorld(seed, o.mountain ?? true), { spline, features } = world, face = spline.heading(t.start, t.centre);
   const terrain = new ChunkGenerator(spline, { seed, seam: world.shape, decorate: (c, g) => { features.decorate(c, g); world.finish(c, g); }, surfaceAt: (s, l) => features.surfaceAt(s, l), depthAt: (s, l) => features.snowDepth(s, l), lipAt: (s, l) => features.lipAt(s, l), floorUnder: (s, l, y, h) => features.tunnels.floorUnder(s, l, y, h, height), tubeSnow: (s, l) => features.tubeSnow(s, l) }), height = (s: number, l: number): number => terrain.heightLocal(s, l);
   features.attach(terrain);
@@ -83,7 +87,8 @@ export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane
     if (st.grounded) at.copy(st.velocity);
     impact = 0;
     physics.step(input, DT);
-    if (t.tunnels.length) tunnelWalls(features.tunnels, spline, height, st, hint);
+    const inside = t.tunnels.length > 0 && tunnelWalls(features.tunnels, spline, height, st, hint);
+    o.each?.({ state: st, s: hint, l, inside, spline, features, terrain });
     if (!st.grounded && !st.crashed) help.step(DT, t, hint, loc[1]!, st.position.y, st.velocity);
     if (!st.crashed) tricks.update(DT, physics.lastCarving, physics.butter);
     if (st.rail) ride.rail += DT;

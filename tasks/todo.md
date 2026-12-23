@@ -57,7 +57,9 @@ How a track is written, scored and tested: `src/campaign/` (start at `Tracks.ts`
 - [x] Rooms: track in the link, level starts when two meet, shared countdown, live places, results, rematch
 - [x] First two tracks: Sunset Triple, Boardercross
 - [x] The campaign on the giant mountain: faces 1 to 3, face 0 stays the free ride's
-- [ ] The other 19 tracks, each ridden by somebody who did not build it
+- [x] The other 19 tracks, each ridden by somebody who did not build it
+- [x] Tunnel camera on the tube's own floor, the rider always in the picture
+- [x] Tracks page: a row per level with what opens it, every line whole
 
 ## Full-screen game menu (2026-12-22)
 

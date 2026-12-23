@@ -74,7 +74,7 @@ function drift(t: TrackBuilder, ahead: number, h: number, half: number, up = 16)
 /** Level 3: ice walls either side, natural or cut by wind and water. */
 export const HALFPIPE: readonly TrackDef[] = [
   {
-    id: 'glow-pipe', level: 3, name: 'Glow Pipe', highlight: 'The last wall, the highest of the pipe', scoring: 'points',
+    id: 'glow-pipe', level: 3, name: 'Glow Pipe', highlight: 'The last wall, the highest', scoring: 'points',
     points: [20000, 38000, 100000], hue: 172, day: 0.72, face: 2, off: -400, at: 1300,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.4, 52, { ahead: -40 });
@@ -90,7 +90,7 @@ export const HALFPIPE: readonly TrackDef[] = [
     },
   },
   {
-    id: 'double-barrel', level: 3, name: 'Double Barrel', highlight: 'The transfer over the spine, from one pipe into the other', scoring: 'points',
+    id: 'double-barrel', level: 3, name: 'Double Barrel', highlight: 'Over the spine into the next pipe', scoring: 'points',
     points: [10000, 21000, 85000], hue: 208, day: 0.2, face: 2, off: 400, at: 1300,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.4, 58, { ahead: -40 });
@@ -105,7 +105,7 @@ export const HALFPIPE: readonly TrackDef[] = [
     },
   },
   {
-    id: 'the-wall', level: 3, name: 'The Wall', highlight: 'The wall across the end of the gully: ride up it and fly', scoring: 'points',
+    id: 'the-wall', level: 3, name: 'The Wall', highlight: 'Ride up the end wall and fly', scoring: 'points',
     points: [2000, 3000, 5900], hue: 14, day: 0.44, face: 2, off: -400, at: 3520,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.55, 74, { ahead: -40 });

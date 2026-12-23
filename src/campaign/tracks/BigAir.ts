@@ -31,7 +31,7 @@ const hip = (t: TrackBuilder, o: KickOptions, name: string, steep: number, wide:
 /** Level 2: one flight that the whole track builds up to. */
 export const BIG_AIR: readonly TrackDef[] = [
   {
-    id: 'crevasse', level: 2, glacier: true, name: 'Crevasse', highlight: 'The jump across the great crack in the glacier', scoring: 'points',
+    id: 'crevasse', level: 2, glacier: true, name: 'Crevasse', highlight: 'The jump over the glacier crack', scoring: 'points',
     points: [3000, 5500, 9000], hue: 195, day: 0.885, face: 1, off: -400, at: 5740,
     build(t) {
       t.floor(16).walls(3).packed(1);
@@ -55,7 +55,7 @@ export const BIG_AIR: readonly TrackDef[] = [
     },
   },
   {
-    id: 'the-long-one', level: 2, name: 'The Long One', highlight: 'The longest flight on the mountain, low over the snow all the way', scoring: 'points',
+    id: 'the-long-one', level: 2, name: 'The Long One', highlight: 'The long flight, low over the snow', scoring: 'points',
     points: [1300, 3300, 5000], hue: 215, day: 0.17, face: 1, off: 400, at: 5740,
     build(t) {
       t.floor(15).walls(6).packed(1).trees(1700, 0.85, 34, { ahead: -60, big: 1.5 });
@@ -78,7 +78,7 @@ export const BIG_AIR: readonly TrackDef[] = [
     },
   },
   {
-    id: 'hip-king', level: 2, name: 'Hip King', highlight: 'The great hip: fly off to the left or to the right', scoring: 'points',
+    id: 'hip-king', level: 2, name: 'Hip King', highlight: 'The great hip: fly left or right', scoring: 'points',
     points: [3500, 7000, 12000], hue: 330, day: 0.49, face: 1, off: 400, at: 3520,
     build(t) {
       t.floor(18).walls(4).packed(1).trees(1600, 0.22, 60, { ahead: -40, birch: true });
