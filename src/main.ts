@@ -816,6 +816,7 @@ function placeRider(atS: number, atL: number, speed: number): void {
   if (speed >= 0) physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), speed);
   else physics.resetEdgeHold(w[0]!, w[1]!, Math.sin(h), -Math.cos(h));
   riderS = runStartS = atS;
+  riderL = atL; // (the mountain is built round here before the first step of the ride)
   markStep();
   origin.set(Math.round(w[0]!), Math.round(physics.state.position.y), Math.round(w[1]!));
   terrainView.setOrigin(origin);
