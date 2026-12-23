@@ -334,7 +334,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v22-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v23-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {

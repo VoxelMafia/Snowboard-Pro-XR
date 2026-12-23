@@ -578,7 +578,7 @@ export class FeaturePlacer implements RailProvider {
    */
   private flightCut(f: Feature, u: number, l: number): number {
     // (a campaign track's own kicker stands on snow its track has levelled already)
-    if (f.kind !== 'stepDown' || f.runIn === undefined || f.sculpt || f.wedge !== undefined) return 0;
+    if (f.kind !== 'stepDown' || f.runIn === undefined || f.sculpt || f.wedge !== undefined || f.land) return 0;
     const v = u - f.inRun, dl = l - f.lateral, w = wedgeHalf(f) + 0.4;
     if (v <= 0 || v >= CUT_OUT || Math.abs(dl) >= w + CUT_EDGE) return 0;
     const high = this.mountainRelief(f.s + u, l) - this.mountainRelief(f.s + u, f.lateral);
