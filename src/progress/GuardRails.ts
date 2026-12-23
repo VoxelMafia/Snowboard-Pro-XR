@@ -42,6 +42,8 @@ export class GuardRails implements RailProvider {
   private jobKey = NaN;
   /** A stretch asked for by stretchesNear is still waiting for its snow: ask again next frame. */
   pending = false;
+  /** Is all that is laid on the ground the road is levelled against at (s, l) known? (Asked for if not; null: all of it is laid out here.) */
+  laidOut: ((s: number, l: number) => boolean) | null = null;
 
   constructor(private readonly seed: number, private readonly roads: PassRoads, private readonly spline: SlopeSpline) {}
 
@@ -69,6 +71,8 @@ export class GuardRails implements RailProvider {
       const mid = (index + 0.5 + (this.rand(n * 4093 + index, 2) - 0.5) * 0.4) * GUARD_SPACING;
       const half = (GUARD_MIN + (GUARD_MAX - GUARD_MIN) * this.rand(n * 4093 + index, 3)) / 2;
       if (wait) {
+        // (a stretch far to the side is in no section the ride has asked for: two of them laid out here froze it for a quarter of a second)
+        if (this.jobKey !== key && !this.known(n, mid - half, mid + half)) { this.pending = true; return null; }
         if (this.jobKey !== key) { this.jobKey = key; this.job = this.roads.prepareCenter(n, mid - half, mid + half); }
         const until = performance.now() + 1;
         while (this.job && performance.now() < until) if (this.job.next().done) this.job = null;
@@ -110,6 +114,14 @@ export class GuardRails implements RailProvider {
     if (this.cache.size > 64) this.cache.delete(this.cache.keys().next().value!);
     this.cache.set(key, built);
     return built;
+  }
+
+  /** Is the ground road n is levelled against known from l0 to l1? */
+  private known(n: number, l0: number, l1: number): boolean {
+    if (!this.laidOut) return true;
+    let all = true;
+    for (let l = l0 - 8; l <= l1 + 16; l += 8) all = this.laidOut(this.roads.roadS(n, l), l) && all;
+    return all;
   }
 
   /** The stretches within `range` m of lateral l on the road nearest s (into `out`). */
