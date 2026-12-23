@@ -8,6 +8,8 @@ export const COUNT = 6;
 const TELL = 1;
 /** Everybody in and somebody ready: the next round waits this long for the rest, seconds; and at most this long for one still riding. */
 const PATIENCE = 8, LIMIT = 30;
+/** A friend is connected while their mountain is still being built: the first round waits until they can see it, this long at most, seconds. */
+const LOADING = 45;
 
 export interface Result { round: number; ms: number; points: number; landed: boolean }
 
@@ -50,6 +52,7 @@ export class TrackParty {
   private readySince = 0;
   private told = 0;
   private friendsWere = 0;
+  private waited = 0;
   private inRoom = false;
   private readonly bytes = new Uint8Array(new ArrayBuffer(12));
   private readonly view = new DataView(this.bytes.buffer);
@@ -120,13 +123,16 @@ export class TrackParty {
   frame(dt: number, first: () => number): void {
     const { room } = this;
     if (room.state !== 'in') {
-      if (this.inRoom) { this.inRoom = this.running = this.decided = false; this.round = 0; this.friendsWere = this.dropAt = 0; this.results.clear(); }
+      if (this.inRoom) { this.inRoom = this.running = this.decided = false; this.round = 0; this.friendsWere = this.dropAt = this.waited = 0; this.results.clear(); }
       return;
     }
     this.inRoom = true;
-    const friends = room.count;
-    if (room.host && friends > 0) {
-      if (this.friendsWere === 0 && !this.running) {
+    // (whoever has said where they stand has the mountain before them: connected alone, they would miss 3, 2, 1 behind the start picture)
+    let friends = 0;
+    this.waited = room.count > 0 ? this.waited + dt : 0;
+    for (const f of room.friends) if (f && (f.track.latest || this.waited > LOADING)) friends++;
+    if (room.host && room.count > 0) {
+      if (this.friendsWere === 0 && friends > 0 && !this.running) {
         // Two riders have found each other: off they go.
         if (!this.decided) { const code = first(); this.decided = true; if (code !== 0) { this.code = code; this.hooks.chosen(code); } }
         if (this.code !== 0) this.start(); else this.tell();
