@@ -1,0 +1,45 @@
+// node tools/budget/frame.mjs <dist> "<query>" [secs] [WxH] [free|sync]
+// A whole frame while riding on autopilot: how long, and where the riding thread spends it.
+// free: no frame limit (the time between frames is then what one frame costs: script + drawing + graphics card).
+// Prints frame times, frames over 25 / 50 ms with what ran in them, busy share of the riding thread, and the functions that take most.
+import { serve, launch } from '../loop/browser.mjs';
+const [dist, q = '', secs = '40', size = '1920x1080', mode = 'free', ride = 'ride'] = process.argv.slice(2), [w, h] = size.split('x').map(Number);
+const srv = serve(dist), b = await launch(mode === 'free' ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []), p = await b.newPage({ viewport: { width: w, height: h } });
+const bad = []; p.on('pageerror', (e) => bad.push('PAGEERR ' + e.message));
+await p.goto(`http://localhost:${srv.address().port}/?dream=0&menu=0&score=0&weather=0&view=third${ride === 'ride' ? '&autopilot&avy=1&car=1' : ''}&${q}`);
+await p.waitForFunction(() => window.__game && !document.getElementById('start'), null, { timeout: 180000 });
+await p.waitForTimeout(15000);
+const c = await p.context().newCDPSession(p); await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 500 }); await c.send('Profiler.start');
+const at0 = await p.evaluate(() => performance.now());
+const r = await p.evaluate(async (secs) => {
+  const g = window.__game, st = g.physics.state, ft = [], big = []; let prog = -1, flowWas = ''; const ev = []; const loc = [0, 0]; let sWas = 0; const where = () => { try { g.spline.project(st.position.x, st.position.z, sWas, loc); sWas = Math.max(0, loc[0]); return `s ${Math.round(loc[0])} l ${Math.round(loc[1])}`; } catch { return '?'; } };
+  let last = performance.now(), t0 = last, tri = 0, calls = 0, triSum = 0, n = 0, falls = 0, was = false;
+  const re0 = [g.terrainView, g.farView, g.wholeView].map((v) => (v ? v.rebuilds : 0)), p0 = st.position.clone();
+  await new Promise((done) => { const f = () => { const t = performance.now(), d = t - last; last = t; ft.push(d); if (d > 40 && big.length < 60) big.push([t - d, t, where()]);
+    { const pr = g.renderer.info.programs.length, fs = g.flow.state + (st.crashed ? '/down' : ''); if (pr !== prog || fs !== flowWas) { if (ev.length < 200) ev.push([+((t - t0) / 1000).toFixed(1), fs, pr, where()]); prog = pr; flowWas = fs; } }
+    const i = g.renderer.info.render; tri = Math.max(tri, i.triangles); calls = Math.max(calls, i.calls); triSum += i.triangles; n++;
+    if (st.crashed && !was) falls++; was = st.crashed;
+    if (t - t0 > secs * 1000) done(); else requestAnimationFrame(f); }; requestAnimationFrame(f); });
+  const s = ft.slice().sort((a, c) => a - c), at = (x) => +s[Math.min(s.length - 1, (s.length * x) | 0)].toFixed(2);
+  return { frames: n, fps: +(n / secs).toFixed(1), median: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1), over25: ft.filter((d) => d > 25).length, over50: ft.filter((d) => d > 50).length, trisMax: tri, trisMean: Math.round(triSum / n), callsMax: calls,
+    tiles: [g.terrainView, g.farView, g.wholeView].map((v, k) => (v ? v.rebuilds - re0[k] : 0)), metres: Math.round(st.position.distanceTo(p0)), falls, syncBuilt: g.terrain.syncBuilt, heapMB: Math.round(performance.memory.usedJSHeapSize / 1e6), big, ev, t0 };
+}, +secs);
+const { profile } = await c.send('Profiler.stop');
+const by = new Map(profile.nodes.map((n) => [n.id, n])), par = new Map(); for (const n of profile.nodes) for (const k of n.children ?? []) par.set(k, n.id);
+let tt = profile.startTime / 1000; const base = tt - at0, self = new Map(), incl = new Map(), W = r.big.map(() => new Map()), WS = r.big.map(() => new Map()), C = r.big.map(() => 0); let busy = 0, total = 0, gc = 0;
+const nameOf = (n) => n.callFrame.functionName || '(anonymous)';
+profile.samples.forEach((id, i) => { const dt = profile.timeDeltas[i] / 1000; tt += dt; const node = by.get(id), nm = nameOf(node); total += dt;
+  if (nm === '(idle)') return; busy += dt; if (nm === '(garbage collector)') gc += dt;
+  self.set(nm, (self.get(nm) ?? 0) + dt); const seen = new Set(); for (let k = id; k !== undefined; k = par.get(k)) seen.add(nameOf(by.get(k))); for (const s of seen) incl.set(s, (incl.get(s) ?? 0) + dt);
+  const wi = r.big.findIndex(([a, z]) => tt - base > a && tt - base < z); if (wi >= 0) { C[wi] += dt; WS[wi].set(nm, (WS[wi].get(nm) ?? 0) + dt); for (const s of seen) W[wi].set(s, (W[wi].get(s) ?? 0) + dt); } });
+const skip = /^\(root\)|^\(program\)$|^$/;
+const top = (m, n, per) => [...m].filter(([k]) => !skip.test(k)).sort((a, c) => c[1] - a[1]).slice(0, n).map(([k, v]) => `${k} ${(v / per).toFixed(2)}`).join(', ');
+const bigs = r.big.map(([a, z, at2], i) => ({ at2, ms: z - a, at: (a - r.t0) / 1000, m: W[i], ms2: WS[i], cpu: C[i] })); delete r.big; const ev = r.ev, T0 = r.t0; delete r.ev; delete r.t0;
+console.log(`${dist} ${q} ${size} ${mode} ${ride}`); console.log(' ', JSON.stringify(r), bad.join(' | '));
+console.log(`  riding thread busy ${(100 * busy / total).toFixed(0)}% = ${(busy / r.frames).toFixed(2)} ms a frame (garbage collector ${(gc / r.frames).toFixed(2)})`);
+console.log('  ms a frame, with all it calls:', top(incl, 28, r.frames));
+console.log('  ms a frame, itself:', top(self, 22, r.frames));
+console.log('  what happened (seconds into the ride: state, shader programs, where):', ev.map((e) => `${e[0]}: ${e[1]} ${e[2]}p ${e[3]}`).join(' | '));
+bigs.sort((x, y) => y.ms - x.ms);
+for (const g of bigs.slice(0, 14)) console.log(`  long frame ${g.ms.toFixed(0)} ms at ${g.at.toFixed(1)} s (${g.at2}), riding thread worked ${g.cpu.toFixed(0)} ms:`, top(g.m, 16, 1), '| itself:', top(g.ms2, 6, 1));
+await b.close(); srv.close(); process.exit(0);
