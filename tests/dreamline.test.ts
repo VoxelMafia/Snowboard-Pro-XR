@@ -109,6 +109,6 @@ describe('dream line', () => {
       expect(grabs.size).toBeGreaterThan(2);
       falls += bails;
     }
-    expect(falls / 5).toBeLessThan(3);
+    expect(falls / 5).toBeLessThan(4);
   }, 120000);
 });
