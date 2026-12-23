@@ -6,6 +6,7 @@ import type { BestTrack } from './BestTrack';
 import { ICE_SKY, TERRAIN_ICE } from './IceMaterial';
 import { snowCells, snowGrain, snowRipples } from './SnowGrain';
 import { CONTACT_GLSL, contactUniforms } from './ContactShade';
+import { drawnGlsl, drawnParsGlsl, type DrawnTiles } from './DrawnTiles';
 import { SEA_GLSL, seaDefines, seaUniforms } from './CloudSea';
 
 /** Corduroy groomer bump texture: fine ridges across the lateral axis plus micro-grain. Generated once. */
@@ -247,7 +248,6 @@ const NOISE_GLSL = /* glsl */ `
  * - blue glacier ice vs warm subsurface scatter in powder,
  * - dual-tier crystal sun glints.
  */
-/** `hole` (sMin, sMax, lMin, lMax in slope coordinates; a list of them on a mountain, one a face and ring): pixels inside are not drawn. A coarse far ring uses it to cut out the patch the fine near ring covers. */
 /** How deep a full cut of the trail map is in bottomless powder, metres (GLSL float). Darius, 2026-12-18: three times the old 0.3. */
 const TRENCH_POWDER = '0.9';
 
@@ -265,17 +265,13 @@ const TRAIL_VERTEX_GLSL = /* glsl */ `
   }
   ${TRAIL_KERNEL_GLSL}`;
 
-/** The sinking of a coarser ring under finer ones (see holeSink below), for several of them. */
-const sinkManyGlsl = (inset: number): string => /* glsl */ `
-#ifdef SNOW_SINKS
-float sunk = 0.0;
-for (int hi = 0; hi < SNOW_SINKS; hi++) {
-  vec4 ho = uSnowHoles[hi];
-  sunk = max(sunk, step(ho.x + ${inset.toFixed(2)}, vSnowSL.y) * step(vSnowSL.y, ho.y - ${inset.toFixed(2)}) * step(ho.z + ${inset.toFixed(2)}, vSnowSL.x) * step(vSnowSL.x, ho.w - ${inset.toFixed(2)}));
-}
-transformed.y -= 60.0 * sunk;
-#endif
-`;
+/**
+ * The finer rings a coarser one lies under, the size of its own cells, and how to keep it out of the picture where they
+ * draw: `deep`, by its vertices, one cell in from the edge so that no sunk triangle reaches past the finer snow (a tunnel's
+ * mouth there then opens onto the tunnel, never onto this ring's closed hump; a tile GPU keeps its early depth test), or
+ * else pixel by pixel, a cell's width in from the edge, where it dips under the finer snow and closes the gap below it.
+ */
+export interface UnderRings { rings: readonly DrawnTiles[]; cell: number; deep: boolean }
 
 /** What PowderPatch gives its material: the terrain vertices under the patch, and how finely to split their cells. */
 export interface PatchTable { table: THREE.DataTexture; cells: number; sub: number; /** Metres between two fine vertices. */ step: number }
@@ -319,8 +315,9 @@ const patchVertexGlsl = ({ cells, sub }: PatchTable): string => /* glsl */ `
 /**
  * `patch`: the dense mesh PowderPatch lays over the terrain around the rider. It shades exactly
  * like the terrain but its vertices really sink into the board's track.
+ * `holes` (sMin, sMax, lMin, lMax in slope coordinates): pixels inside are not drawn. `under`: see UnderRings.
  */
-export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonly THREE.Vector4[], patch?: PatchTable, holeSink = 0): THREE.MeshStandardMaterial {
+export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[], patch?: PatchTable, under?: UnderRings): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.78,
@@ -329,24 +326,20 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
     bumpScale: 0.65,
     vertexColors: true,
   });
-  const hole = holes instanceof THREE.Vector4 ? holes : undefined;
-  const many = holes && !hole ? (holes as readonly THREE.Vector4[]) : null;
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v23-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
+  const below = under ? `-u${under.deep ? 'd' : ''}${under.cell}${under.rings.map((r) => `.${r.tileLength}x${r.tileWidth}`).join('')}` : '';
+  mat.customProgramCacheKey = () => `snow-v24-${detail ? 1 : 0}-${trails ? 1 : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${below}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnowSun = { value: SUN_DIR };
-    if (hole) {
-      shader.uniforms.uSnowHole = { value: hole };
-      shader.defines = { ...(shader.defines ?? {}), [holeSink > 0 ? 'SNOW_SINK' : 'SNOW_HOLE']: '' };
+    if (holes) {
+      shader.uniforms.uSnowHoles = { value: holes };
+      shader.defines = { ...(shader.defines ?? {}), SNOW_HOLES: holes.length };
     }
-    if (many) {
-      shader.uniforms.uSnowHoles = { value: many };
-      shader.defines = { ...(shader.defines ?? {}), [holeSink > 0 ? 'SNOW_SINKS' : 'SNOW_HOLES']: many.length };
-    }
+    under?.rings.forEach((r, q) => { shader.uniforms[`uDrawn${q}`] = { value: r.table }; });
     const tr = trail;
     if (tr) {
       Object.assign(shader.uniforms, tr);
@@ -373,19 +366,12 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
       .replace(
         '#include <common>',
         (patch ? patchVertexGlsl(patch) : '') + '#include <common>\n' + (patch ? '' : 'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n') + 'varying float vPiste;\nvarying float vSmooth;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;' + (sink ? TRAIL_VERTEX_GLSL : '') +
-          '\n#ifdef SNOW_SINK\nuniform vec4 uSnowHole;\n#endif\n#ifdef SNOW_SINKS\nuniform vec4 uSnowHoles[SNOW_SINKS];\n#endif',
+          (under ? '\n' + drawnParsGlsl(under.rings) + drawnGlsl(under.rings, 'underFiner', under.deep ? under.cell : 0.5) : ''),
       )
       .replace(
         '#include <begin_vertex>',
         '#include <begin_vertex>\nvSmooth = step(1.5, aPiste);\nvPiste = aPiste - 2.0 * vSmooth;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
-          // (holeSink: this coarser ring sinks deep wherever the finer ring draws over it, one of its
-          // cells in from the edge so no sunk triangle reaches past the finer ring: a tunnel's mouth
-          // in the finer ring then opens onto the tunnel, never onto this ring's closed hump. A
-          // vertex moved, not a pixel discarded, so the tile GPU keeps its early depth test.)
-          (hole && holeSink > 0
-            ? '#ifdef SNOW_SINK\nconst float sinkIn = ' + holeSink.toFixed(2) + ';\ntransformed.y -= 60.0 * step(uSnowHole.x + sinkIn, vSnowSL.y) * step(vSnowSL.y, uSnowHole.y - sinkIn) * step(uSnowHole.z + sinkIn, vSnowSL.x) * step(vSnowSL.x, uSnowHole.w - sinkIn);\n#endif\n'
-            : '') +
-          (many && holeSink > 0 ? sinkManyGlsl(holeSink) : '') +
+          (under ? `if (underFiner(vSnowSL)) transformed.y -= ${(under.deep ? 60 : 0.35 * under.cell).toFixed(2)};\n` : '') +
           (sink
             ? // The trench is real here: full depth around the rider, fading out before the patch ends.
               'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSoft(sinkXZ, ' + trailStep.toFixed(3) + ').z * mix(' + TRENCH_POWDER + ', 0.05, vPiste) * (1.0 - clamp(abs(aRock) * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(1.25, 1.75, -aRock)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
@@ -402,7 +388,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
       );
     }
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + CONTACT_GLSL + TERRAIN_ICE.pars)
+      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + CONTACT_GLSL + TERRAIN_ICE.pars + (under && !under.deep ? drawnParsGlsl(under.rings) + drawnGlsl(under.rings, 'underFiner', under.cell) : ''))
       .replace(
         '#include <bumpmap_pars_fragment>',
         'varying float vSmooth;\n' + THREE.ShaderChunk.bumpmap_pars_fragment.replace(/bumpScale \* texture2D/g, 'bumpScale * vPiste * (1.0 - vSmooth) * texture2D'),
@@ -416,9 +402,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           if (vSnowSL.y > ho.x && vSnowSL.y < ho.y && vSnowSL.x > ho.z && vSnowSL.x < ho.w) discard;
         }
         #endif
-        #ifdef SNOW_HOLE
-        if (vSnowSL.y > uSnowHole.x && vSnowSL.y < uSnowHole.y && vSnowSL.x > uSnowHole.z && vSnowSL.x < uSnowHole.w) discard;
-        #endif
+        ${under && !under.deep ? 'if (underFiner(vSnowSL)) discard;' : ''}
         float snowRelief = 0.0; // fine surface height in metres, lit in the normal stage
         float rockAmt = 0.0;
         float rockCrag = 0.5;
