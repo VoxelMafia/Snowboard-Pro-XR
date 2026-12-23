@@ -130,7 +130,7 @@ interface Spot { lip: number; l: number; score: number; q: number }
 export function designKickers(fp: FeaturePlacer, k: number, b: number, free: (f: Feature) => boolean, seam: (f: Feature) => boolean, take: (f: Feature) => void): void {
   const L = fp.sectionLength, s0 = k * L, bc = fp.bandCenter(b);
   const rnd = (i: number): number => (fp.bandRand(b, 0x400000 + k * 4096 + i) >>> 8) / 16777216;
-  const R = (s: number, l: number): number => fp.groundOffset(s, l);
+  const R = (s: number, l: number): number => fp.laidOffset(s, l);
   const tilt = (s: number, l: number): number => Math.abs(R(s, l + 6) - R(s, l - 6)) / 12;
   const spots: Spot[] = [];
   for (let i = 0; i < ROWS; i++) for (let j = 0; j <= COLUMNS.length; j++) {
@@ -245,7 +245,7 @@ const lineG = new Float64Array(150);
 export function designLineKicker(fp: FeaturePlacer, k: number, b: number, top: number, l: number, room: number): Feature | null {
   // (the ground down the line read once a metre: every size and lip is flown over the same snow)
   const s0 = k * fp.sectionLength, from = s0 + top;
-  for (let m = 0; m < lineG.length; m++) lineG[m] = fp.groundOffset(from + m, l);
+  for (let m = 0; m < lineG.length; m++) lineG[m] = fp.laidOffset(from + m, l);
   const R = (s: number, _x: number): number => {
     const x = Math.max(0, Math.min(lineG.length - 1.001, s - from)), i = Math.floor(x);
     return lineG[i]! + (lineG[i + 1]! - lineG[i]!) * (x - i);
@@ -458,7 +458,7 @@ export function designMonster(fp: FeaturePlacer, k: number, b: number, cost: (l:
     if (Math.abs(l - b * 200) > 100 - M_LAND - 12) continue; // (its landing stays on its own face; the snow it eases into may reach a little over the seam)
     // (on a face that leans across, the shaped strip would stand as a dam over the fall line beside it)
     let lean = 0;
-    for (let u = 20; u <= M_LEN - 20; u += 25) lean = Math.max(lean, Math.abs(fp.groundOffset(fs + u, l + 30) - fp.groundOffset(fs + u, l - 30)) / 60);
+    for (let u = 20; u <= M_LEN - 20; u += 25) lean = Math.max(lean, Math.abs(fp.laidOffset(fs + u, l + 30) - fp.laidOffset(fs + u, l - 30)) / 60);
     if (lean > M_LEAN) continue;
     const c = cost(l);
     if (c < best) { best = c; lc = l; }
@@ -466,7 +466,7 @@ export function designMonster(fp: FeaturePlacer, k: number, b: number, cost: (l:
   if (Number.isNaN(lc)) return null;
   // (the face's own line, averaged across the shaped width so a rib or a gully does not set it)
   // (read once a metre: every shape tried is laid against the same ground)
-  for (let u = 0; u <= M_LEN; u++) mG[u] = fp.runY(fs + u) + (fp.groundOffset(fs + u, lc - 8) + fp.groundOffset(fs + u, lc) + fp.groundOffset(fs + u, lc + 8)) / 3;
+  for (let u = 0; u <= M_LEN; u++) mG[u] = fp.runY(fs + u) + (fp.laidOffset(fs + u, lc - 8) + fp.laidOffset(fs + u, lc) + fp.laidOffset(fs + u, lc + 8)) / 3;
   const ground = (u: number): number => mG[u]!;
   for (let u = 0; u <= M_LEN; u++) {
     let sum = 0, n = 0;

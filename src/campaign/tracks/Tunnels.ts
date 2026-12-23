@@ -45,11 +45,14 @@ const side = (e: number, h: number): number => {
   return h * 0.5 * x * x * (3 - x) + (1.5 / 1.7 - 0.16) * 30 * (1 - Math.exp(-past / 30)) * Math.min(1, h / 4);
 };
 
-/** In front of a tunnel the snow curls up to both sides, more and more: whoever comes in wide slides down to the middle and into the tube, never up on its roof. */
+/** In front of a tunnel the snow curls up to both sides, more and more: whoever comes in wide slides down to the middle and into the tube, never up on its roof.
+ * (Nobody on the track rides further out than 28 metres: there it levels off and runs out into the mountain. It went on
+ * rising for as far as the track's snow reaches, a wall 180 metres high across the face.)
+ */
 const gully = (t: TrackBuilder): TrackBuilder =>
   t.shape(90, (u, d) => {
-    const e = Math.max(0, Math.abs(d) - 4);
-    return 0.11 * e * Math.min(e, 9) * smooth(u / 40) * smooth((90 - u) / 28);
+    const w = Math.max(0, Math.abs(d) - 4), e = w < 24 ? w : 24 + 12 * (1 - Math.exp((24 - w) / 12));
+    return 0.11 * e * Math.min(e, 9) * (1 - smooth((w - 50) / 100)) * smooth(u / 40) * smooth((90 - u) / 28);
   }, -60);
 
 /**

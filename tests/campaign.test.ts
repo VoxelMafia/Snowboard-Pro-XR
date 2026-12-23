@@ -50,6 +50,19 @@ describe.each(TRACKS.map((d, n) => [d.id, n] as const))('%s', (_, n) => {
     }
   });
 
+  it('the mountain runs on over its edges: no wall across the face or down its sides', () => {
+    const { features } = ground(1337), step = (s0: number, l0: number, s1: number, l1: number): number => Math.abs(features.mountainRelief(s0, l0) - features.mountainRelief(s1, l1));
+    const top = Math.floor((t.start - HEAD) / SECTION + 1) * SECTION, end = Math.floor((t.finish + TAIL) / SECTION + 1) * SECTION;
+    // (10 m from one metre to the next at the ends, 20 m down the sides)
+    for (const s of [top - SECTION, top, end - SECTION, end]) for (let x = -290; x <= 290; x += 29) expect(step(s - 0.05, t.centre + x, s + 0.05, t.centre + x), `across at ${s}, ${x} m off the middle`).toBeLessThan(0.5);
+    for (const side of [-REACH, REACH]) for (let s = t.start; s < t.finish; s += 31) expect(step(s, t.centre + side - 0.05, s, t.centre + side + 0.05), `down its side at ${s}`).toBeLessThan(0.5);
+    // The same height whatever was asked before it (the threads ask in their own order).
+    for (const x of [-REACH + 1, REACH - 1]) for (let s = t.start; s < t.finish; s += 173) {
+      features.mountainRelief(s + 900, t.centre + 5000); const a = features.mountainRelief(s, t.centre + x);
+      features.mountainRelief(s - 700, t.centre - 4000); expect(features.mountainRelief(s, t.centre + x)).toBe(a);
+    }
+  }, 60000);
+
   it('is the same on every mountain, and on the slope without an end', () => {
     const a0 = ground(1337), a = a0.terrain;
     for (const b of [ground(99).terrain, ground(1337, false).terrain]) for (let s = t.start - 20; s < t.finish; s += 37) for (const x of [-20, 0, 7, 40]) {
