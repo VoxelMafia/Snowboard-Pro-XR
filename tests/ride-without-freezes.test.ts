@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { campaignWorld } from '../src/campaign/CampaignPlacer';
 import { trackNo, TRACKS } from '../src/campaign/Tracks';
 import { Gondola } from '../src/living/Gondola';
 import { ChairLift } from '../src/living/ChairLift';
@@ -13,7 +14,7 @@ import { TunnelProps } from '../src/render/TunnelProps';
 import { ChunkGenerator, type TerrainChunk } from '../src/terrain/ChunkGenerator';
 import { type Feature, SPAWN_L, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import { MountainClient, type MountainMessage, type SectionMessage } from '../src/terrain/MountainClient';
-import { makeWorld } from '../src/terrain/MountainWorld';
+import { TreeCrowns } from '../src/terrain/TreeCrowns';
 import { TunnelRails } from '../src/terrain/TunnelRails';
 import type { Tunnel } from '../src/terrain/Tunnels';
 
@@ -30,9 +31,10 @@ const canvas = (): unknown => {
 /**
  * Rides from `from` to `to` at `speed` with a stand-in for the mountain thread that takes `chunkMs` for a chunk and
  * `sectionMs` for a section (ride time, not the test machine's), after `loading` seconds of start picture, and draws every frame what the Quest draws.
+ * `pick`: then put down there, as by picking a track in the menu, and ridden from there for two seconds.
  * Returns whatever ground was made in the middle of a frame, by which view and where.
  */
-function ride(seed: number, lateral: number | ((s: number) => number), from: number, to: number, speed: number, chunkMs: number, sectionMs: number, loading = 20, mountain = false): string[] {
+function ride(seed: number, lateral: number | ((s: number) => number), from: number, to: number, speed: number, chunkMs: number, sectionMs: number, loading = 20, mountain = false, pick: { s: number; l: number } | null = null): string[] {
   let clock = 0, busy = 0, answer: (m: unknown) => void = () => undefined;
   const jobs: { m: MountainMessage | SectionMessage; ready: number }[] = [];
   vi.stubGlobal('Worker', class {
@@ -46,14 +48,14 @@ function ride(seed: number, lateral: number | ((s: number) => number), from: num
   });
   try {
     // The mountain thread's mountain, set up as MountainWorker.ts sets it up.
-    const there = makeWorld(seed, mountain), roads = makeRoads(seed, there.spline, there.features, there.features.peaks, SPAWN_S);
+    const there = campaignWorld(seed, mountain), roads = makeRoads(seed, there.spline, there.features, there.features.peaks, SPAWN_S);
     const ground = new ChunkGenerator(there.spline, {
       seed, seam: there.shape, depthAt: (s, l) => there.features.snowDepth(s, l),
       decorate: (c, g) => { there.features.decorate(c, g); roads.pads.decorate(c, g); roads.roads.decorate(c, g); there.finish(c, g); },
     });
     there.features.attach(ground);
     // The riding thread's, as main.ts does.
-    const { spline, features, shape, finish } = makeWorld(seed, mountain), flags = new Map<string, string>();
+    const { spline, features, shape, finish } = campaignWorld(seed, mountain), flags = new Map<string, string>();
     const car = new CarSave(seed, spline, features, { get: (k) => flags.get(k) ?? null, set: (k, v) => void flags.set(k, v) }, SPAWN_S);
     const terrain = new ChunkGenerator(spline, {
       seed, seam: shape, decorate: (c: TerrainChunk, g: ChunkGenerator) => { features.decorate(c, g); car.decorate(c, g); finish(c, g); },
@@ -89,11 +91,16 @@ function ride(seed: number, lateral: number | ((s: number) => number), from: num
       ['resort', () => resort.stream(features, spline, terrain, s, l, origin)], ['lift', () => lift.frame(1 / 30, s, l, origin)], ['gondola', () => gondola.frame(1 / 30, s, l, origin)],
     ];
 
+    const crowns = new TreeCrowns({ project: (x, z, h, out) => spline.project(x, z, h, out), heightAt: (a, b) => terrain.heightLocal(a, b), features });
+    if (pick) views.push(['crowns', () => { spline.toWorldXZ(s, l, at); crowns.inside(at[0]!, 1e4, at[1]!); }], ['board', () => { spline.toWorldXZ(s, l, at); features.obstacleAt(at[0]!, at[1]!, 0.4); }]);
+
     let view = '', riding = false;
     const made: string[] = [], section = features.section.bind(features), tunnels = features.tunnels.tunnels.bind(features.tunnels);
     const note = (what: string): void => { if (riding) made.push(`${view}: ${what} at ${s.toFixed(0)} m`); };
     features.section = (k: number, b: number) => { if (k >= 1 && !features.sectionReady(k, b)) note(`section ${k}/${b}`); return section(k, b); };
     features.tunnels.tunnels = (k: number, b: number) => { if (k >= 1 && !features.tunnels.ready(k, b)) note(`tunnels ${k}/${b}`); return tunnels(k, b); };
+    const plant = features.trees.bind(features);
+    features.trees = (k: number, b = 0) => { if (k >= 1 && !features.sectionPlanted(k, b)) note(`trees ${k}/${b}`); return plant(k, b); };
     const frame = (): void => {
       clock += 1000 / 30;
       while (jobs.length > 0 && jobs[0]!.ready <= clock) {
@@ -110,10 +117,16 @@ function ride(seed: number, lateral: number | ((s: number) => number), from: num
         view = name;
         const built = terrain.syncBuilt;
         draw();
-        if (terrain.syncBuilt > built) note(`${terrain.syncBuilt - built} snow tiles`);
+        if (terrain.syncBuilt > built && !pick) note(`${terrain.syncBuilt - built} snow tiles`);
       }
     };
     for (let i = 0; i < loading * 30; i++) frame();
+    if (pick) {
+      let waited = 0;
+      while (!client.there(pick.s, pick.l) && waited++ < 150) frame(); // (5 s: Arrival's patience)
+      s = from = pick.s; l = pick.l; to = s + 2 * speed;
+      spline.project(...(spline.toWorldXZ(s, l, at), [at[0]!, at[1]!] as const), s, at);
+    }
     riding = true;
     for (; s < to; s += speed / 30) { l = lane(s); frame(); }
     return made;
@@ -143,4 +156,9 @@ describe('drawing the first five kilometres never makes ground', () => {
     const t = trackNo(n)!;
     for (const mountain of [false, true]) expect(ride(1337, (s) => t.centre + t.mid[Math.min(t.count - 1, Math.max(0, Math.round(s - t.from)))]!, t.start, t.finish, 33, 25, 110, 20, mountain), mountain ? 'on the giant mountain' : 'on the plain slope').toEqual([]);
   }, 240_000);
+
+  it.each(TRACKS.map((d, n) => [d.id, n] as const))('picking %s: its start is laid out and planted before the rider is there', (_, n) => {
+    const t = trackNo(n)!;
+    expect(ride(1337, () => t.centre, SPAWN_S, SPAWN_S, 15, 25, 60, 3, false, { s: t.start, l: t.centre })).toEqual([]);
+  }, 120_000);
 });
