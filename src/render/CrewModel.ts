@@ -251,14 +251,21 @@ export function crewShadowMaterial(u: CrewUniforms): THREE.MeshDepthMaterial {
 /** Vertices, all in the board's frame, gathered from the model's meshes. */
 interface Source { mesh: THREE.Mesh; cloth?: boolean; slot: (v: number) => number; shade: ((v: number, out: THREE.Color) => void); weld: number }
 
-const pause = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+/** Longest stretch of baking in one go, milliseconds: it shares the thread with the ride. */
+const SLICE = 5;
+let since = 0;
+/** Let a frame through if this has gone on for long enough. */
+async function breathe(): Promise<void> {
+  if (performance.now() - since < SLICE) return;
+  await new Promise((r) => setTimeout(r, 0));
+  since = performance.now();
+}
 
-/**
- * Build the body and its poses, a small step at a time (it runs while the rider stands at the
- * start). `weld` (metres) thins out the hard parts: studs, laces and buckles nobody sees from afar;
- * `clothWeld` does the same for the clothes.
- */
-export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, clothWeld = 0): Promise<THREE.BufferGeometry> {
+/** The one who stands for the pictures: a rider of their own, dressed, on a board. */
+export interface Sitter { rider: RiderModel; board: THREE.Group; root: THREE.Group; posed: () => void }
+
+/** Making one takes a fifth of a second, so every cut is baked from the same. */
+export async function crewSitter(detail: number): Promise<Sitter> {
   const rider = new RiderModel(detail);
   await rider.ready;
   // The clothes are read back posed, so pose them on the CPU too, but only when they are read:
@@ -271,7 +278,25 @@ export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, cl
   };
   const board = makeBoardModel();
   board.add(rider.root);
-  const root = new THREE.Group().add(board);
+  return { rider, board, root: new THREE.Group().add(board), posed };
+}
+
+/**
+ * Bake the body and its poses, a small step at a time (it runs while the rider stands at the
+ * start). `weld` (metres) thins out the hard parts: studs, laces and buckles nobody sees from afar;
+ * `clothWeld` does the same for the clothes.
+ */
+export async function bakeCrew(u: CrewUniforms, { rider, board, root, posed }: Sitter, weld: number, clothWeld = 0): Promise<THREE.BufferGeometry> {
+  since = performance.now();
+  /** Take up a pose, for long enough that the springs come to rest. */
+  const stand = async (pose: Partial<RiderPose>, steps: number): Promise<void> => {
+    for (let j = 0; j < steps; j += 4) { settle(rider, pose, 4); await breathe(); }
+    board.position.set(0, 0, 0);
+    board.quaternion.identity();
+    rider.tweakBoard(board);
+    root.updateMatrixWorld(true);
+    posed();
+  };
   const own = new THREE.Color();
 
   const sources: Source[] = [];
@@ -305,8 +330,7 @@ export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, cl
 
   // One vertex list for all: those in use, with near twins in the hard parts made one.
   const from: [Source, number][] = [], index: number[] = [];
-  settle(rider, POSES.ride, 1);
-  posed();
+  await stand(POSES.ride, 72);
   const p = new THREE.Vector3(), n = new THREE.Vector3();
   for (const s of sources) {
     const g = s.mesh.geometry, pos = g.getAttribute('position'), nor = g.getAttribute('normal'), idx = g.index!;
@@ -334,8 +358,8 @@ export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, cl
     for (let i = 0; i < idx.count; i += 3) {
       const a = id(idx.getX(i)), b = id(idx.getX(i + 1)), c = id(idx.getX(i + 2));
       if (a !== b && b !== c && a !== c) index.push(a, b, c);
+      if (i % 768 === 0) await breathe();
     }
-    await pause();
   }
 
   const count = from.length, W = 2048, H = Math.ceil((count * POSE_COUNT) / W);
@@ -343,13 +367,7 @@ export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, cl
   const normalMatrix = new THREE.Matrix3(), q = new THREE.Vector3();
   for (let k = 0; k < POSE_COUNT; k++) {
     const name = POSE_NAMES[k]!;
-    // Long enough for the springs to come to rest, in slices.
-    for (let j = 0; j < 6; j++) { settle(rider, POSES[name], name === 'look' ? 24 : 12); await pause(); }
-    board.position.set(0, 0, 0);
-    board.quaternion.identity();
-    rider.tweakBoard(board);
-    root.updateMatrixWorld(true);
-    posed();
+    await stand(POSES[name], name === 'look' ? 144 : 72);
     for (let v = 0; v < count; v++) {
       const [s, i] = from[v]!, g = s.mesh.geometry;
       p.fromBufferAttribute(g.getAttribute('position'), i);
@@ -365,20 +383,21 @@ export async function bakeCrew(u: CrewUniforms, detail: number, weld: number, cl
       p.applyMatrix4(s.mesh.matrixWorld);
       n.applyMatrix3(normalMatrix.getNormalMatrix(s.mesh.matrixWorld)).normalize();
       data.set([p.x, p.y, p.z, packNormal(n)], (k * count + v) * 4);
-      if (v % 4000 === 3999) await pause();
+      if (v % 256 === 255) await breathe();
     }
-    await pause();
   }
 
   const geo = new THREE.BufferGeometry();
   const colour = new Float32Array(count * 3), slot = new Float32Array(count), uv = new Float32Array(count * 2);
-  from.forEach(([s, i], v) => {
+  for (let v = 0; v < count; v++) {
+    const [s, i] = from[v]!;
     s.shade(i, own);
     own.toArray(colour, v * 3);
     slot[v] = s.slot(i);
     const t = s.mesh.geometry.getAttribute('uv');
     if (t) { uv[v * 2] = t.getX(i); uv[v * 2 + 1] = t.getY(i); }
-  });
+    if (v % 1024 === 1023) await breathe();
+  }
   // The shader reads every position and normal from the poses; three only wants to see the attributes.
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * 3), 3));

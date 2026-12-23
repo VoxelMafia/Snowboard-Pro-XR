@@ -5,7 +5,7 @@ import type { ChunkGenerator } from './ChunkGenerator';
 import type { FeaturePlacer } from './FeaturePlacer';
 import type { MountainShape } from './MountainShape';
 import { MountainSpline } from './MountainSpline';
-import { cliffCrags } from './CliffCrags';
+import { cliffCrags, ICE_FULL } from './CliffCrags';
 import { TunnelMesher } from './TunnelMesher';
 import { KickerPatcher } from './KickerPatch';
 
@@ -115,6 +115,11 @@ export class TileBaker {
     this.ice = new Float32Array(grid.ns * grid.nl);
     this.water = new Float32Array(grid.ns * grid.nl);
     this.held = new Uint8Array(grid.ns * grid.nl);
+  }
+
+  /** Up on a ridge between the big mountain's faces, or hard by one. */
+  private onRidge(slot: TileViews, k: number): boolean {
+    return this.shape !== null && this.shape.inside(slot.uv[k * 2 + 1]! * 4, slot.uv[k * 2]! * 4) < 400;
   }
 
   private height(s: number, l: number): number {
@@ -254,7 +259,7 @@ export class TileBaker {
       // (Shaped park snow is packed: berms, pipe walls and lips stay white however steep.)
       slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.16)) * (1 - (slot.piste[k]! % 2));
       if (this.shape) slot.rock[k] = Math.max(slot.rock[k]!, this.shape.rock(slot.uv[k * 2 + 1]! * 4, slot.uv[k * 2]! * 4, ny) * (1 - (slot.piste[k]! % 2)));
-      // Cliff and rock-band faces are bare granite even where the mesh is too coarse to show them steep.
+      // Cliff and rock-band faces are bare even where the mesh is too coarse to show them steep.
       if (this.features) {
         const cs = slot.uv[k * 2 + 1]! * 4, cl = slot.uv[k * 2]! * 4;
         // An Alaska spine wall is plastered white to about 65 degrees: only its cliffs show stone.
@@ -263,9 +268,12 @@ export class TileBaker {
         slot.rock[k] = Math.max(slot.rock[k]!, this.features.rockFaceAt(cs, cl));
         // The shredverse's kickers and wall-ride walls are shaped snow: white however steep.
         if (slot.rock[k]! > 0 && this.features.snowShapedAt(cs, cl)) slot.rock[k] = 0;
-        if (slot.rock[k]! > 0 && this.features.iceUnder(cs, cl)) this.ice[k] = Math.max(this.ice[k]!, slot.rock[k]!);
-        // Glacier ice rides the same channel, negative: the snow shader draws banded blue ice there.
-        if (this.ice[k]! > 0.05) slot.rock[k] = -this.ice[k]!;
+      }
+      // The cliffs on the slopes are glacier ice; only the mountain's ridges are bare granite. Ice rides
+      // the same channel, negative (short of -1, where the shader begins to see open water).
+      const steep = slot.rock[k]!, ice = Math.max(this.ice[k]!, steep > 0 && !this.onRidge(slot, k) ? steep : 0);
+      if (ice > 0.05) slot.rock[k] = -ICE_FULL * ice;
+      if (this.features) {
         // Open water below that again: -1 to -2 (its shallow edge -0..-1 is a rim of ice), down to -3
         // out where it is deep.
         if (this.water[k]! > 0) slot.rock[k] = -this.water[k]!;
@@ -284,7 +292,7 @@ export class TileBaker {
         for (let b = this.features.bandOf(l0); b <= this.features.bandOf(l0 + this.grid.tileWidth); b++) yield* this.features.layRocks(c, b);
       }
     }
-    // Cliff walls: real rock blocks in the spare vertices behind the grid's.
+    // Cliff walls: real blocks of ice in the spare vertices behind the grid's.
     const cragCap = grid.cragCap ?? 0;
     const cragN = this.features && cragCap > 0
       ? cliffCrags(this.features, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out), {

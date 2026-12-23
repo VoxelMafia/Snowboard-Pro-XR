@@ -1,4 +1,3 @@
-import { valueNoise2 } from '../core/Rng';
 import { type HeliPeak, heliPeaks } from '../progress/Progress';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { characterOf } from './FaceCharacter';
@@ -93,13 +92,6 @@ export class MountainPlacer extends FeaturePlacer {
     super.adoptSection(k, b, own.length ? list.filter((f) => !f.glacier) : list, tunnels);
     this.glacier!.adopt(k, b, super.section(k, b), own, walls);
   }
-
-  // (its rock is ice: the faces of its cliffs, bands and gullies, and whatever else is too steep for snow)
-  override rockFaceAt(s: number, l: number): number { return this.frozen(l) ? 0 : super.rockFaceAt(s, l); }
-  override iceAt(s: number, l: number): number { return this.frozen(l) ? Math.max(super.iceAt(s, l), super.rockFaceAt(s, l)) : super.iceAt(s, l); }
-  override iceCliff(f: Feature): boolean { return super.iceCliff(f) || (this.frozen(f.lateral) && this.wildGround(f.s, f.lateral)); }
-  /** (up on the ridges the rock stands out of the ice, along a ragged edge) */
-  override iceUnder(s: number, l: number): boolean { return this.frozen(l) && this.shape.own(s, l) > 0.55 + 0.35 * valueNoise2(907, s / 22, l / 22) && this.wildGround(s, l); }
 
   override solidAt(x: number, z: number, radius: number, at?: number): 'tree' | 'rock' | 'obstacle' | null {
     return this.obstacleAt(x, z, radius, at) ?? (this.inIce(x, z, radius, at) ? 'rock' : null);

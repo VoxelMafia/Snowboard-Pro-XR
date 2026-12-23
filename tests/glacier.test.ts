@@ -60,7 +60,6 @@ describe('the glacier', () => {
         const s = t.start + 300 + i * 3, l = t.centre + ((i * 7) % 12) * 4 - 22;
         // (its snow as laid out, on every track; the ground made of it only on one: that is slow)
         for (const read of ['groundOffset', 'iceAt', 'rockFaceAt', 'snowDepth', ...(tracks === 0 ? ['surfaceHeight' as const] : [])] as const) expect(w.features[read](s, l), `${read} on track ${n}`).toBe(was.features[read](s, l));
-        expect(w.features.iceUnder(s, l)).toBe(false);
       }
       expect(w.features.trees(k, c)).toEqual(was.features.trees(k, c));
       tracks++;

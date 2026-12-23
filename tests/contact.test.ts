@@ -135,7 +135,9 @@ describe('rock', () => {
     expect(r.physics.speed).toBeGreaterThan(5);
   });
   it('fast and square into a tall face is still a crash', () => {
-    expect(hit(rock(0, 2.5), 15).r.bails).toEqual(['rock']);
+    const stone = hit(rock(0, 2.5), 15).r, ice = hit({ ...rock(0, 2.5), ice: true }, 15).r;
+    expect([stone.bails, stone.tricks.bailText]).toEqual([['rock'], 'Hit a rock']);
+    expect([ice.bails, ice.tricks.bailText]).toEqual([['rock'], 'Hit a block of ice']);
   });
 });
 

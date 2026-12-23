@@ -4,7 +4,7 @@ import type { Feature, FeaturePlacer } from '../src/terrain/FeaturePlacer';
 
 /** A 6 m cliff across a 30 degree slope, face at s = 50, 40 m wide. */
 const cliff = { kind: 'cliff', id: 7, s: 30, inRun: 20, lateral: 10, width: 40, height: 6 } as unknown as Feature;
-const fp = { sectionLength: 260, bandOf: () => 0, section: (k: number) => (k === 0 ? [cliff] : []), iceCliff: () => false } as unknown as FeaturePlacer;
+const fp = { sectionLength: 260, bandOf: () => 0, section: (k: number) => (k === 0 ? [cliff] : []) } as unknown as FeaturePlacer;
 const height = (s: number, l: number): number => -0.55 * s - (Math.abs(l - 10) < 20 ? 6 * Math.min(1, Math.max(0, (s - 50) / 1.6)) : 0);
 const toWorld = (s: number, l: number, out: Float64Array): void => { out[0] = l; out[1] = -s; };
 

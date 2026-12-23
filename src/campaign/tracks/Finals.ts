@@ -121,7 +121,7 @@ export const FINALS: readonly TrackDef[] = [
       t.run(20);
       way.swing(RIB, 116).run(6);
       way.swing(-RIB, 116).run(4);
-      t.drop(3, 'Rock band').run(10);
+      t.drop(3, 'Ice band').run(10);
       way.swing(-RIB, 116).run(8);
       // Along the crest of one, to where it breaks off.
       way.swing(RIB / 2, 80).run(50);

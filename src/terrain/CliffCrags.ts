@@ -2,11 +2,14 @@ import { hash2 } from '../core/Rng';
 import { SUN_DIR } from '../render/Sun';
 import type { Feature, FeaturePlacer } from './FeaturePlacer';
 
+/** Bare ice in the tiles' rock channel, negative: past -1 the snow shader begins to see open water. */
+export const ICE_FULL = 0.9;
+
 /**
- * Real rock on the cliffs you ride. The ground is a height grid: a cliff face under a metre deep
- * comes out of it as a ramp one or two cells long with granite painted down it. These are closed
- * granite blocks standing in front of that ramp along the lip: a vertical, fractured wall with
- * cracks between the blocks, each block its own depth and lean.
+ * Real ice on the cliffs you ride. The ground is a height grid: a cliff face under a metre deep
+ * comes out of it as a ramp one or two cells long with ice painted down it. These are closed blocks
+ * of glacier ice standing in front of that ramp along the lip: a vertical, broken wall with cracks
+ * between the blocks, each block its own depth and lean.
  *
  * They are written into spare vertices at the end of the tile's own buffers (TileBaker), so a
  * cliff costs no extra draw call and nothing is touched while riding. Look only: the ground the
@@ -50,8 +53,9 @@ export function cliffCrags(
     toWorldXZ(s, l, W);
     P[i * 3] = W[0]! - t.ox; P[i * 3 + 1] = y - t.oy - t.yBias; P[i * 3 + 2] = W[1]! - t.oz;
   };
-  let cx = 0, cy = 0, cz = 0; // block centre, to turn normals outward
-  const tri = (a: number, b: number, c: number, rock: number, s: number, l: number): void => {
+  let cx = 0, cy = 0, cz = 0, half = 1; // block centre, to turn normals outward, and half its height
+  /** `ice`: how bare the triangle's corners are; one at the brow (0 to 3) is mostly under the snow that hangs over it. */
+  const tri = (a: number, b: number, c: number, ice: number, s: number, l: number): void => {
     const ax = P[a * 3]!, ay = P[a * 3 + 1]!, az = P[a * 3 + 2]!;
     const ux = P[b * 3]! - ax, uy = P[b * 3 + 1]! - ay, uz = P[b * 3 + 2]! - az;
     const vx = P[c * 3]! - ax, vy = P[c * 3 + 1]! - ay, vz = P[c * 3 + 2]! - az;
@@ -69,8 +73,9 @@ export function cliffCrags(
       out.normal[k * 3] = nx; out.normal[k * 3 + 1] = ny; out.normal[k * 3 + 2] = nz;
       out.uv[k * 2] = l / 4; out.uv[k * 2 + 1] = s / 4;
       out.piste[k] = 0;
-      out.rock[k] = rock;
-      out.relief[k * 2] = 0; out.relief[k * 2 + 1] = 0;
+      out.rock[k] = -ICE_FULL * ice * (i < 4 ? 0.25 : 1);
+      // How much ice the light comes through: little at the brow, which glows, a lot at the foot.
+      out.relief[k * 2] = (cy - P[i * 3 + 1]!) / half * 0.8; out.relief[k * 2 + 1] = 0;
       out.color[k * 3] = 0.92 * (0.73 + 0.27 * sm); out.color[k * 3 + 1] = 0.94 * (0.81 + 0.19 * sm); out.color[k * 3 + 2] = 0.96;
       n++;
     }
@@ -82,7 +87,7 @@ export function cliffCrags(
       const list: readonly Feature[] = fp.section(k, b);
       for (let fi = 0; fi < list.length; fi++) {
         const f = list[fi]!;
-        if ((f.kind !== 'cliff' && f.kind !== 'rockBand') || f.height < 2.5 || fp.iceCliff(f)) continue;
+        if ((f.kind !== 'cliff' && f.kind !== 'rockBand') || f.height < 2.5 || f.ice) continue;
         const face = f.s + f.inRun;
         if (face < t.s0 || face >= t.s0 + t.tileLength) continue;
         const reach = f.width / 2 + (f.kind === 'cliff' ? 4 : 8);
@@ -117,9 +122,9 @@ export function cliffCrags(
           corner(4, face + ufL + lean, fL, footL); corner(5, face + ufR + lean, fR, footR); // front foot
           corner(6, face - 0.3, fL, footL); corner(7, face - 0.3, fR, footR);       // back foot (in the hill)
           toWorldXZ(face + uf * 0.4, lc, W);
-          cx = W[0]! - t.ox; cz = W[1]! - t.oz; cy = (lipL + footL) / 2 - t.oy - t.yBias;
-          // Brow: stone where it is steep, a snow shelf where it is not.
-          const brow = slope > 0.7 ? 1 : 0.12;
+          cx = W[0]! - t.ox; cz = W[1]! - t.oz; cy = (lipL + footL) / 2 - t.oy - t.yBias; half = Math.max(1, Math.abs(lipL - footL) / 2 + 0.5);
+          // Brow: ice where it is steep, a snow shelf where it is not.
+          const brow = slope > 0.8 ? 1 : 0.12;
           tri(0, 1, 3, brow, sm, lc); tri(0, 3, 2, brow, sm, lc);
           if (!fine) {
             tri(2, 3, 5, 1, sm, lc); tri(2, 5, 4, 1, sm, lc);
