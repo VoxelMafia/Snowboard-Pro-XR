@@ -305,6 +305,18 @@ export function kickerProfile(f: Feature, u: number): number {
   return r < ramp + 0.8 ? f.height * (1 - (r - ramp) / 0.8) : 0;
 }
 
+/** A built landing's snow lies even this far to either side of the kicker's middle, m. */
+export const LAND_HALF = 4.5;
+/** Metres below the lip over which a landing opens out from the wedge's width to that. */
+export const LAND_OPEN = 30;
+/** The snow heaped up for f's landing v metres past its lip, along its middle, m. */
+export function landingRise(f: Feature, v: number): number {
+  const land = f.land;
+  if (!land || v < 0 || v >= land.length - 1) return 0;
+  const i = Math.floor(v);
+  return land[i]! + (land[i + 1]! - land[i]!) * (v - i);
+}
+
 // --- Monster kickers ---------------------------------------------------------------------------
 
 /**

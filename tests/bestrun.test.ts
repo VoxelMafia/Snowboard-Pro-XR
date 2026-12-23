@@ -215,6 +215,18 @@ describe('ghost riders', () => {
     expect(g.at(0)).toBeLessThan(120);
   });
 
+  it('rides up a kicker that was built bigger since its run was kept and down its landing, never through the snow, and never jumps', () => {
+    const { g } = crew(1, true), over: number[] = [], ys: number[] = [];
+    const lift = (s: number): number => 1 + Math.sin(s / 30) + (s < 80 ? 2 * ((s - 66) / 14) ** 2 : s < 84 ? 1.2 : 1.2 * (1 - (s - 84) / 26)); // (a wedge, the drop behind its lip, a heaped landing)
+    g.builtSnow = (s) => (s > 66 && s < 110 ? spline.y(s) + lift(s) : NaN);
+    g.tracks = { ride: (_k: number, _x: number, z: number, _fx: number, _fz: number, _e: number, y: number) => { const s = -z; ys.push(y - spline.y(s)); if (s > 66 && s < 110) over.push(y - spline.y(s) - lift(s)); }, lift: () => undefined, forget: () => undefined } as never;
+    for (let i = 0; i < 780; i++) g.update(1 / 60, 1 / 60, i / 6, origin, true, true);
+    expect(over.length).toBeGreaterThan(100);
+    expect(Math.min(...over)).toBeGreaterThan(-0.01);
+    expect(Math.max(...over)).toBeLessThan(0.9); // (off the lip it comes down over a few frames)
+    for (let i = 60; i < ys.length; i++) expect(Math.abs(ys[i]! - ys[i - 1]!)).toBeLessThan(0.2);
+  });
+
   it('rides every kept run, but draws only the nearest few in sight', () => {
     const { g, rides } = crew(TOP, true);
     const eye = new Object3D();
