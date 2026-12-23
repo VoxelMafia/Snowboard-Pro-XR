@@ -25,6 +25,8 @@ export type StopWhy = 'asked' | 'away' | 'minute';
 const AT_HEADSET = 0.24;
 /** A and X, one bit each (XRStatus.buttons). */
 const STOP_BUTTONS = (1 << 4) | (1 << 12);
+/** The click of the left stick: takes the helicopter. */
+export const FLY_BUTTON = 1 << 3;
 
 /** What a hand-raise gesture needs: one hand up at eye level, the other clearly lower (or not tracked). */
 type Hand = { x: number; y: number; z: number } | null;
@@ -62,6 +64,9 @@ export class XRMode {
   veil = 0;
   readonly card = new ChoiceCard<StopChoice>();
   private readonly deck = new CalmDeck();
+  /** The left stick was clicked during the countdown: the helicopter, as soon as it is over (a second click takes it back). The game clears it. */
+  flySoon = false;
+  private flyWas = true;
   private handNear = 0;
   private stopButtons = 0;
   private readonly rec = { travelYaw: 0, boardYaw: 0, frameYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 0, grounded: true };
@@ -173,6 +178,7 @@ export class XRMode {
   /** From the still hold on: a new session, or the other kind of ride (which is sat in another way). */
   recalibrate(): void {
     this.phase = 'hold';
+    this.flySoon = false;
     this.onBegin?.();
     this.input.calm = this.calm;
     this.stopped = false;
@@ -186,10 +192,17 @@ export class XRMode {
     this.calibrator.reset();
   }
 
+  private countdownHint(): string {
+    if (this.calm) return CALM_HINT;
+    if (this.flySoon) return FLY_HINT;
+    return this.manager.status.inputKind === 'controllers' ? `${LEAN_HINT}\n${FLY_OFFER}` : LEAN_HINT;
+  }
+
   /** Stop everything, now: the ride is held and the world goes dark and still, whatever was going on. */
   stop(why: StopWhy): void {
     if (this.phase === 'off' || this.stopped) return;
     this.stopped = true;
+    this.flySoon = false;
     this.handNear = 0;
     this.panel.hide();
     const other: Choice<StopChoice> = this.calm ? { key: 'full', text: 'Full ride, through my own eyes' } : { key: 'calm', text: 'Calm ride, from behind the rider' };
@@ -293,21 +306,25 @@ export class XRMode {
         if (this.calm) this.veil = 1; // the room turns to the slope now: in the dark, then the light comes up
         this.countdown = COUNTDOWN;
         this.phase = 'countdown';
+        this.flyWas = true;
         // The countdown doubles as the reach measurement: how far this rider leans to each side.
         this.input.lean.reset();
         this.input.lean.beginRange();
-        this.panel.show(`Starting in ${COUNTDOWN}`, this.calm ? CALM_HINT : LEAN_HINT);
+        this.panel.show(`Starting in ${COUNTDOWN}`, this.countdownHint());
       }
       return;
     }
     if (this.phase === 'countdown') {
       this.countdown = Math.max(0, this.countdown - dt);
+      const click = (this.manager.status.buttons & FLY_BUTTON) !== 0;
+      if (click && !this.flyWas && !this.calm) this.flySoon = !this.flySoon;
+      this.flyWas = click;
       if (this.countdown > 0) {
         this.input.lean.observe(this.input.leanOffset());
         this.input.observeLook(dt);
         // The slope is already shown where this rider will look down it.
         this.rig.lineYaw = this.input.viewYaw;
-        this.panel.show(`Starting in ${Math.ceil(this.countdown)}`, this.calm ? CALM_HINT : LEAN_HINT, 1 - this.countdown / COUNTDOWN);
+        this.panel.show(`Starting in ${Math.ceil(this.countdown)}`, this.countdownHint(), 1 - this.countdown / COUNTDOWN);
       } else {
         this.input.lean.endRange(this.input.seated);
         // The calibrated stance is sideways to the board. Record the actual local travel heading
@@ -543,6 +560,8 @@ const COUNTDOWN = 5;
 
 /** Full ride only: the calm one never flies (canFly in main.ts). */
 const HELI_HINT = 'Helicopter: click the left stick. In the air, B jumps out, Y skips the flight.';
+const FLY_OFFER = 'Or click the left stick to take the helicopter.';
+const FLY_HINT = 'You take the helicopter.\nClick the left stick again to start on the snow instead.';
 /** How to stop, said before every ride. */
 const STOP_HINT = 'To stop at any moment: put a hand on your headset, or press A or X.';
 
