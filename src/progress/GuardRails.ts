@@ -78,7 +78,7 @@ export class GuardRails implements RailProvider {
       const lo = mid - half, hi = mid + half;
       let best0 = 0, best1 = -1, start = NaN;
       for (let l = lo; ; l += 1) {
-        const inside = l <= hi + 1e-6, clear = inside && this.roads.lotWidth(n, l) <= 0;
+        const inside = l <= hi + 1e-6, clear = inside && this.roads.lotWidth(n, l) <= 0 && !(this.roads.clear && this.roads.clear(this.roads.roadS(n, l), l) > 0);
         if (clear) { if (Number.isNaN(start)) start = l; continue; }
         if (!Number.isNaN(start) && l - 1 - start > best1 - best0) { best0 = start; best1 = l - 1; }
         start = NaN;

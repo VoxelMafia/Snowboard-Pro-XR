@@ -67,19 +67,22 @@ export class MountainPlacer extends FeaturePlacer {
 }
 
 /** The run, the course on it and the shape it stands in: the same on every thread and for everyone in a room. */
-export interface World {
+export interface World<F extends FeaturePlacer = FeaturePlacer> {
   spline: SlopeSpline;
-  features: FeaturePlacer;
+  features: F;
   /** null: the plain slope, as it always was. */
   shape: MountainShape | null;
   /** Last step of every chunk: on the ridges the face's own ground (and all built on it) gives way to the mountain's. */
   finish(chunk: TerrainChunk, gen: ChunkGenerator): void;
 }
 
-export function makeWorld(seed: number, mountain: boolean): World {
-  if (!mountain) return { spline: new SlopeSpline({ seed }), features: new FeaturePlacer(seed), shape: null, finish: () => {} };
+export function makeWorld(seed: number, mountain: boolean): World;
+/** The same with another designer on it, one for the plain slope and one for the mountain (the campaign lays its tracks this way). */
+export function makeWorld<F extends FeaturePlacer>(seed: number, mountain: boolean, slope: (seed: number) => F, faces: (seed: number, shape: MountainShape) => F): World<F>;
+export function makeWorld(seed: number, mountain: boolean, slope = (sd: number) => new FeaturePlacer(sd), faces = (sd: number, sh: MountainShape): FeaturePlacer => new MountainPlacer(sd, sh)): World {
+  if (!mountain) return { spline: new SlopeSpline({ seed }), features: slope(seed), shape: null, finish: () => {} };
   const spline = new MountainSpline({ seed }), shape = spline.shape;
-  return { spline, features: new MountainPlacer(seed, shape), shape, finish: (c, g) => finishRidges(shape, c, g) };
+  return { spline, features: faces(seed, shape), shape, finish: (c, g) => finishRidges(shape, c, g) };
 }
 
 function finishRidges(shape: MountainShape, chunk: TerrainChunk, gen: ChunkGenerator): void {

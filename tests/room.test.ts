@@ -2,60 +2,12 @@ import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { arrival, besideFriend, bump, standBeside, startSpot, type CrewWorld } from '../src/net/Crew';
 import { Doing, MotionTrack, PACKET, pack, still, unpack, type Motion } from '../src/net/Motion';
-import { NetworkError, type Network, type Station, type Wire } from '../src/net/Network';
 import { ROOM_SIZE, Room, cleanName } from '../src/net/Room';
 import { cleanCode, makeCode, roomLink } from '../src/net/RoomCode';
 import { Settings, DEFAULTS } from '../src/menu/Settings';
 import type { GroundSample } from '../src/terrain/Ground';
+import { Air } from './air';
 import { InclinedPlane } from './helpers';
-
-/** Players in one process: messages arrive a moment later, as over a real line. */
-class Air implements Network {
-  readonly stations = new Map<string, AirStation>();
-  private n = 0;
-  async open(address = `rider-${this.n++}`): Promise<Station> {
-    await Promise.resolve();
-    if (this.stations.has(address)) throw new NetworkError('taken');
-    const s = new AirStation(this, address);
-    this.stations.set(address, s);
-    return s;
-  }
-}
-class AirStation implements Station {
-  onWire: Station['onWire'] = null;
-  onLost: Station['onLost'] = null;
-  readonly wires: AirWire[] = [];
-  constructor(private readonly air: Air, readonly address: string) {}
-  async connect(address: string, hello: string): Promise<Wire> {
-    await Promise.resolve();
-    const to = this.air.stations.get(address);
-    if (!to) throw new NetworkError('missing');
-    const a = new AirWire(address), b = new AirWire(this.address);
-    a.other = b; b.other = a;
-    this.wires.push(a); to.wires.push(b);
-    to.onWire?.(b, hello);
-    return a;
-  }
-  close(): void { this.air.stations.delete(this.address); for (const w of this.wires) w.close(); }
-}
-class AirWire implements Wire {
-  onMessage: Wire['onMessage'] = null;
-  onClose: Wire['onClose'] = null;
-  other!: AirWire;
-  private closed = false;
-  constructor(readonly peer: string) {}
-  send(d: string | Uint8Array<ArrayBuffer>): void {
-    if (this.closed) return;
-    const m = typeof d === 'string' ? d : d.slice().buffer;
-    setTimeout(() => this.other.onMessage?.(m), 5);
-  }
-  close(): void {
-    if (this.closed) return;
-    this.closed = true;
-    const o = this.other;
-    setTimeout(() => { if (!o.closed) { o.closed = true; o.onClose?.(); } }, 5);
-  }
-}
 
 async function room(riders: number): Promise<{ air: Air; all: Room[] }> {
   const air = new Air(), all: Room[] = [];

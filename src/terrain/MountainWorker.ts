@@ -1,9 +1,10 @@
+import { campaignWorld } from '../campaign/CampaignPlacer';
 import { heliPeaks } from '../progress/Progress';
 import { makeRoads } from '../progress/RoadWorld';
 import { ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
 import { type Feature, SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import type { MountainConfig, MountainMessage, SectionMessage } from './MountainClient';
-import { bareDecorate, makeWorld } from './MountainWorld';
+import { bareDecorate } from './MountainWorld';
 import { TileBaker } from './TileBaker';
 import type { Tunnel } from './Tunnels';
 
@@ -17,7 +18,7 @@ let follow: (s: number, l: number) => void;
 let section: (k: number, b: number) => SectionMessage;
 
 function start({ seed, cell, width, loose, grid, mountain = false, whole = 0 }: MountainConfig): void {
-  const world = makeWorld(seed, mountain), { spline, features, shape } = world;
+  const world = campaignWorld(seed, mountain), { spline, features, shape } = world;
   if (whole > 0) {
     // The far view of the whole mountain: its bare shape in big tiles, nothing laid out on it.
     const bare = new ChunkGenerator(spline, { seed, cell, width, chunkLength: whole, decorate: bareDecorate(world), seam: shape });

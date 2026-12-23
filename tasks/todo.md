@@ -43,6 +43,17 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Round 2: first visit without the black screen; mountain about 2 s sooner (goal of 5 s not reached yet)
 - [ ] Round 3: first-person arms, then the far massif's snow
 
+## Campaign: 7 levels, 21 permanent tracks (2026-12-22)
+
+How a track is written, scored and tested: `src/campaign/` (start at `Tracks.ts`), film tools in `tools/campaign/`.
+
+- [x] Track engine: fixed plans, landings laid for slow and fast riders, the same on every seed
+- [x] Run logic: start, finish, medals, points, rider level, saved lists, back to where the rider left the mountain
+- [x] Rooms: track in the link, level starts when two meet, shared countdown, live places, results, rematch
+- [x] First two tracks: Sunset Triple, Boardercross
+- [x] The campaign on the giant mountain: faces 1 to 3, face 0 stays the free ride's
+- [ ] The other 19 tracks, each ridden by somebody who did not build it
+
 ## Full-screen game menu (2026-12-22)
 
 Darius: "Expand the Menu with the Auto Run in Background to a Full Screen no scroll One Pager with Full Screen Game Menue".

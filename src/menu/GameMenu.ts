@@ -36,7 +36,7 @@ const REST = 110;
 const MEDALS = ['', 'bronze', 'silver', 'gold'] as const;
 
 /** Why the hour can't be changed now: the host picks it, or a ride is going on. */
-export type TimeLock = '' | 'host' | 'riding';
+export type TimeLock = '' | 'host' | 'riding' | 'track';
 
 /**
  * The game's menu: one full screen over the live mountain, before the ride and whenever it is called
@@ -263,7 +263,7 @@ export class GameMenu {
   timeOfDay(name: string, lock: TimeLock): void {
     if (name + lock === this.timeShown) return;
     this.timeShown = name + lock;
-    this.time.show(lock === 'host' ? `${name} (host picks)` : name, lock !== '');
+    this.time.show(lock === 'host' ? `${name} (host picks)` : lock === 'track' ? 'Set by the track' : name, lock !== '');
   }
 
   // --- Getting about ------------------------------------------------------------------------------

@@ -590,6 +590,9 @@ export class SnowboardPhysics {
   readonly takeoffForward = new Vector3();
   private prevCompression = 0;
   private popUsed = false;
+  /** The snow's own normal under the board, before the legs smooth it (`soak`). */
+  private readonly bareNormal = new Vector3(0, 1, 0);
+  private readonly lipGs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer', heightOnly: true };
   /** This air is the rider's own: jumped, or used for a trick. */
   private ownAir = false;
   private groundWindup = 0;
@@ -854,11 +857,22 @@ export class SnowboardPhysics {
   // Ground
   // ---------------------------------------------------------------------------------------------
 
+  /** Would a pop of `up` m/s along n touch the snow again in its first tenth of a second? */
+  private popBlocked(n: Vector3, up: number, dt: number): boolean {
+    const { position: p, velocity: v } = this.state;
+    for (let t = dt; t < 0.12; t += dt) {
+      const y = p.y + (v.y + n.y * up) * t - (this.cfg.gravity * t * t) / 2;
+      if (y < this.ground.sample(p.x + (v.x + n.x * up) * t, p.z + (v.z + n.z * up) * t, this.lipGs).height) return true;
+    }
+    return false;
+  }
+
   private stepGround(input: RiderInputState, dt: number): void {
     const s = this.state;
     const c = this.cfg;
     const g = c.gravity;
     this.ground.sample(s.position.x, s.position.z, this.gs);
+    this.bareNormal.copy(this.gs.normal);
     if (c.soak > 0) {
       if (this.soaking) this.gs.normal.copy(this.soakB);
       else { this.soakA.copy(this.gs.normal); this.soakB.copy(this.gs.normal); this.soaking = true; }
@@ -877,7 +891,12 @@ export class SnowboardPhysics {
     // Ollie: impulse along the surface normal.
     if (input.pop > 0) {
       this.leaveGround(input, false);
-      s.velocity.addScaledVector(n, popVelocity(g, c.ollieHeight * Math.min(1, input.pop)));
+      const up = popVelocity(g, c.ollieHeight * Math.min(1, input.pop));
+      // The normal the legs feel lags behind on a ramp that bends up, so a pop could touch the last of the lip
+      // again: a landing on the edge itself, which took up to all the speed. Only then it leaves along the
+      // snow the board stands on.
+      if (this.popBlocked(n, up, dt)) s.velocity.addScaledVector(this.bareNormal, Math.max(0, -s.velocity.dot(this.bareNormal)));
+      s.velocity.addScaledVector(n, up);
       this.popUsed = true;
       this.evTake.popped = true;
       this.bus?.emit('takeoff', this.evTake);
