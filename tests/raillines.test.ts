@@ -270,6 +270,19 @@ describe('deadfall lines in the tree worlds', () => {
     return out;
   }
 
+  it('drawn: the shared buffers hold whole vertices, however far they grow', () => {
+    const { fp } = world(1337), sizes = new Set<number>();
+    for (const [s, l] of [[1500, 1000], [900, 0], [2100, -400]] as const) {
+      const view = new RailRenderer(fp, 12, false); // (a fresh one each: its buffers only ever grow)
+      for (let i = 0; i < 40; i++) view.update(s + i * 8, l);
+      view.group.traverse((o) => {
+        const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+        for (const a of Object.values(g?.attributes ?? {})) { expect(a.array.length % a.itemSize).toBe(0); sizes.add(a.array.length); }
+      });
+    }
+    expect(sizes.size).toBeGreaterThan(3);
+  }, 60000);
+
   it('drawn: a whole line is one mesh held by its first trunk, boulder included, and never more than two lines at once', () => {
     const { fp } = world(1337);
     const view = new RailRenderer(fp, 10, false);
