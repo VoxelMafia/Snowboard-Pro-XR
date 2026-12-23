@@ -8,7 +8,7 @@ the fine folds go into pictures of the cloth's direction (object space, one a po
 to the sky (red: riding, green: deep). Writes clothes.bin (see src/render/Clothes.ts) and three pictures (.png in the
 first folder; pack.py makes the jpegs).
 """
-import bpy, sys, json, os, struct, time
+import bpy, sys, json, os, struct
 import numpy as np
 from mathutils import Vector
 from mathutils.kdtree import KDTree
@@ -80,19 +80,37 @@ for v in np.unique(I[J + L:]):
         fold[p, v] = w[0] * A + w[1] * B + w[2] * C + n * 0.007 - P[v]
 print('big folds: at most', np.linalg.norm(fold, axis=2).max(1), 'm', flush=True)
 
-# --- flat patterns: cut where the cloth turns, packed into one square
+# --- flat patterns: the front and the back of the body, of each sleeve and of each leg, and the flap
+def limb(c, root, d, u):
+    """Is a middle of a triangle on this limb's far half? (d along it, u the way its front half looks)"""
+    side = np.where(c[:, 2] < 0, -1.0, 1.0); q = np.stack([c[:, 0], c[:, 1], c[:, 2] * side], 1) - root
+    d = np.array(d) / np.linalg.norm(d); a = q @ d; r = q - a[:, None] * d
+    return a, np.linalg.norm(r, axis=1), r @ np.array(u) > 0, side > 0
+
+
+c = P[I].mean(1); chart = np.zeros(len(I), int)
+a, r, front, right = limb(c, [0, 0.58, 0.19], [0.3, -0.53, 0.8], [1, 0, 0]); sleeve = (a > 0.07) & (r < 0.13) & (c[:, 1] > 0.2)
+chart[:] = (c[:, 0] > 0) + 2 * (c[:, 1] > 0.665); chart[sleeve] = (10 + 2 * front + right)[sleeve]
+a, r, front, right = limb(c, [0, 0, 0.1], [0.3, -0.85, 0.4], [1, 0, -0.3]); chart[J:J + L] = (20 + 2 * front + right)[J:J + L]; chart[J + L:] = 30
 low = mesh('low', P, I)
+at = {}
+for t, tri in enumerate(low.data.polygons):
+    for e in tri.edge_keys: at.setdefault(e, []).append(chart[t])
+seam = np.array([len(set(at.get(tuple(sorted(e.vertices)), [0]))) > 1 for e in low.data.edges]); low.data.edges.foreach_set('use_seam', seam)
 bpy.context.view_layer.objects.active = low; low.select_set(True)
-bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
-bpy.ops.uv.smart_project(angle_limit=np.radians(72), island_margin=0.012, area_weight=0.6)
+low.data.uv_layers.new(name='uv')
+bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT')
+bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=0.0); bpy.ops.uv.average_islands_scale()
+bpy.ops.uv.pack_islands(rotate=True, margin=0.008, shape_method='CONCAVE')
 bpy.ops.object.mode_set(mode='OBJECT')
 uv = np.empty(len(low.data.loops) * 2); low.data.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 3, 2)
 low.select_set(False); bpy.data.objects.remove(low)
-print('patterns fill', round(0.5 * np.abs(np.cross(uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0])).sum(), 2), 'of the square', flush=True)
+e, f = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]; turned = 0.5 * (e[:, 0] * f[:, 1] - e[:, 1] * f[:, 0])
+print('patterns fill', round(np.abs(turned).sum(), 2), 'of the square,', int((turned < 0).sum()), 'triangles lie wrong way round', flush=True)
 
 scene.render.engine = 'CYCLES'; scene.cycles.samples = 4; scene.cycles.device = 'CPU'
 scene.render.threads_mode = 'FIXED'; scene.render.threads = int(opt.get('THREADS', 4))
-bk = scene.render.bake; bk.use_selected_to_active = True; bk.cage_extrusion = 0.03; bk.max_ray_distance = 0.07; bk.margin = 12; bk.margin_type = 'EXTEND'; bk.normal_space = 'OBJECT'
+bk = scene.render.bake; bk.use_selected_to_active = True; bk.cage_extrusion = 0.012; bk.max_ray_distance = 0.03; bk.margin = 12; bk.margin_type = 'EXTEND'
 
 
 def picture(name, fill):
@@ -111,21 +129,32 @@ def lit(name, im, colour=None):
     return m
 
 
+def normals(g, pose, q, I):
+    """Which way the folded cloth `q` of cut `g` looks when posed, brought back so that the game's bones turn it there again."""
+    B = np.array(cut[pose]).reshape(cut['steps'] + 1, -1, 12)[-1]; bone, w = arr(g, 'bone', 4, int), arr(g, 'weight', 4)
+    M = np.einsum('vk,vkij->vij', w, B[bone][:, :, :9].reshape(*bone.shape, 3, 3)); q = np.einsum('vij,vj->vi', M, q) + np.einsum('vk,vki->vi', w, B[bone][:, :, 9:])
+    t = q[I]; f = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); n = np.zeros_like(q)
+    for k in range(3): np.add.at(n, I[:, k], f)
+    n = np.einsum('vij,vj->vi', np.linalg.pinv(M), n)
+    return n / (np.linalg.norm(n, axis=1)[:, None] + 1e-12)
+
+
+# Both cloths lie flat on each other in the cut's own pose, so that is where the pictures are taken: folded,
+# a ray could hit the next fold. What the folded cloth looks like there is painted on the fine one first.
 for p, pose in enumerate(('ride', 'deep')):
     normal, open_ = picture(f'normal-{pose}', (0.5, 0.5, 1, 1)), picture(f'open-{pose}', (1, 1, 1, 1))
     for k, (name, ftri, tris, _) in enumerate(parts):
-        hi = mesh('hi', folds[p]['rest'], ftri)
-        c = hi.data.color_attributes.new('open', 'FLOAT_COLOR', 'POINT'); o = folds[p]['open']
-        c.data.foreach_set('color', np.stack([o, o, o, np.ones(len(o))], 1).ravel())
-        hi.data.materials.append(lit('hi', normal, 'open'))
-        lo = mesh('lo', P + fold[p], I[tris])
+        hi = mesh('hi', FP, ftri); o = folds[p]['open']; one = np.ones(len(o))
+        for layer, value in (('open', np.stack([o, o, o, one], 1)), ('way', np.c_[normals(fine, pose, folds[p]['rest'], ftri) * 0.5 + 0.5, one])):
+            hi.data.color_attributes.new(layer, 'FLOAT_COLOR', 'POINT').data.foreach_set('color', value.ravel())
+        lo = mesh('lo', P, I[tris])
         lo.data.uv_layers.new(name='uv').data.foreach_set('uv', uv[tris].ravel())
-        for q in bpy.context.selected_objects: q.select_set(False)
-        hi.select_set(True); lo.select_set(True); bpy.context.view_layer.objects.active = lo
         bk.use_clear = k == 0
-        for kind, im in (('NORMAL', normal), ('EMIT', open_)):
-            lo.data.materials.clear(); lo.data.materials.append(lit('lo', im))
-            t = time.time(); bpy.ops.object.bake(type=kind); print(pose, name, kind, round(time.time() - t), 's', flush=True)
+        for layer, im in (('way', normal), ('open', open_)):
+            hi.data.materials.clear(); hi.data.materials.append(lit('hi', im, layer)); lo.data.materials.clear(); lo.data.materials.append(lit('lo', im))
+            for q in bpy.context.selected_objects: q.select_set(False)
+            hi.select_set(True); lo.select_set(True); bpy.context.view_layer.objects.active = lo
+            bpy.ops.object.bake(type='EMIT')
         bpy.data.objects.remove(hi); bpy.data.objects.remove(lo)
     for im in (normal, open_): im.filepath_raw = os.path.join(os.path.abspath(src), im.name + '.png'); im.file_format = 'PNG'; im.save()
 
@@ -135,18 +164,12 @@ uniq, index = np.unique(key, axis=0, return_inverse=True); index = index.ravel()
 assert len(v) < 65536
 
 
-def normals(q):
-    t = q[I]; f = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); n = np.zeros_like(q)
-    for k in range(3): np.add.at(n, I[:, k], f)
-    return n / (np.linalg.norm(n, axis=1)[:, None] + 1e-12)
-
-
 short = lambda a, s: np.round(np.clip(a / s, -1, 1) * 32767).astype('<i2')
 SPAN = float(np.abs(P).max()) * 1.001; FOLD = float(np.abs(fold).max()) * 1.001
 blocks = [  # name, type, how many a point, data
     ('position', 'i2', 3, short(P[v], SPAN)), ('foldA', 'i2', 3, short(fold[0][v], FOLD)), ('foldB', 'i2', 3, short(fold[1][v], FOLD)),
     ('uv', 'u2', 2, uniq[:, 1:].astype('<u2')), ('index', 'u2', 1, index.astype('<u2')),
-    ('normal', 'i1', 3, np.round(normals(P + fold[0])[v] * 127).astype('i1')), ('tint', 'u1', 1, np.round(np.clip(arr(game, 'tint', 1)[v], 0, 1) * 255).astype('u1')), ('open', 'u1', 1, np.round(sky[v] * 255).astype('u1')),
+    ('normal', 'i1', 3, np.round(normals(game, 'ride', P + fold[0], I)[v] * 127).astype('i1')), ('tint', 'u1', 1, np.round(np.clip(arr(game, 'tint', 1)[v], 0, 1) * 255).astype('u1')), ('open', 'u1', 1, np.round(sky[v] * 255).astype('u1')),
     ('bone', 'u1', 4, arr(game, 'bone', 4, int)[v].astype('u1')), ('weight', 'u1', 4, np.round(arr(game, 'weight', 4)[v] * 255).astype('u1')),
 ]
 head = {'points': len(v), 'indices': len(index), 'jacket': game['jacket'], 'pants': game['pants'], 'span': SPAN, 'fold': FOLD, 'bends': [cut['rideBends'], cut['deepBends']],

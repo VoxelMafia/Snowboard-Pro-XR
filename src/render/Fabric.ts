@@ -134,7 +134,7 @@ export function fabric(o: FabricOptions): THREE.MeshPhysicalMaterial {
       vec3 sun = directionalLights[0].color;
       around += mix(sun, vec3(dot(sun, vec3(0.299, 0.587, 0.114))), 0.5) * (0.07 * (0.6 - 0.4 * wn.y)); // the sunlit slope
     #endif
-    float graze = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+    float graze = 1.0 - min(1.0, abs(dot(normal, normalize(vViewPosition)))); // (a fold turned away is not an edge)
     outgoingLight += around * (${(0.024 * bounce).toFixed(4)} + ${(0.22 * (0.5 + 0.5 * bounce)).toFixed(4)} * graze * graze * graze);
   }
   #include <opaque_fragment>`);
