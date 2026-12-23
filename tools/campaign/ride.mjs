@@ -26,7 +26,7 @@ await p.addInitScript(() => {
     cb(now);
   });
 });
-await p.goto(`http://localhost:${srv.address().port}/?dream=0&menu=0&unlock&view=third&autopilot&track=${track}&${flags.query ?? ''}`);
+await p.goto(`http://localhost:${srv.address().port}/?dream=0&menu=0&unlock&view=third&autopilot&count&track=${track}&${flags.query ?? ''}`);
 await p.waitForFunction(() => window.__game && window.__frames >= window.__stop, null, { timeout: 240000, polling: 250 });
 const shots = [];
 for (let t = 0; t <= until; t += every) {

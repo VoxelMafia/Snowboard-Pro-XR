@@ -1,6 +1,6 @@
 import type { SlopeSpline } from './SlopeSpline';
 import type { ChunkGenerator, ChunkSource } from './ChunkGenerator';
-import type { Feature, FeaturePlacer } from './FeaturePlacer';
+import { BAND, type Feature, type FeaturePlacer } from './FeaturePlacer';
 import type { IceWall } from './IceWalls';
 import type { TileGrid } from './TileBaker';
 import { tileLayout } from './TileBaker';
@@ -29,7 +29,15 @@ export interface MountainMessage { tile: boolean; index: number; li: number; s: 
  */
 export interface SectionMessage { section: true; k: number; b: number; list?: Feature[]; tunnels?: Tunnel[]; walls?: IceWall[] }
 
-/** How many section requests may be out at once (each one waits behind the tiles already queued). */
+/**
+ * How many jobs the thread itself holds, one in work and one to go on with. It takes them in the order they come, so the
+ * rest wait here, where the nearest to the rider can still be chosen. (All sent at once, the snow under the rider waited
+ * behind every section of a campaign track: twelve seconds and more.)
+ */
+const SENT = 2;
+/** Snow on a face the rider is not on counts as this much further off, m. */
+const OTHER_FACE = 200;
+/** How many section requests may be out at once. */
 const SECTIONS_OUT = 2;
 /** Beside a ridge: what is ridden in the next ten seconds comes first, on both faces, m. */
 const SOON = 300;
@@ -42,12 +50,17 @@ export interface TileSource {
   readonly failed: boolean;
   /** Ask for a tile. False when it is busy enough already: ask again next frame. */
   want(index: number, li: number): boolean;
+  /** Not needed after all: true if it had not been begun, and is not coming. */
+  drop?(index: number, li: number): boolean;
   /** The next finished tile (see TILE, tileLayout), or null. Give it back with release(). */
   take(): Float32Array | null;
   release(data: Float32Array): void;
   /** It is not needed any more. */
   stop?(): void;
 }
+
+/** A job not sent yet, with the stretch of slope it is for. */
+interface Held { kind: 'ground' | 'tile' | 'section'; a: number; b: number; buffer: ArrayBuffer | null; s0: number; s1: number; l0: number; l1: number }
 
 /**
  * The riding thread's end of one mountain thread. Buffers go back and forth and are used again, and
@@ -69,8 +82,18 @@ export class MountainClient implements TileSource, ChunkSource {
   private readonly asked = new Set<number>();
   private sectionsOut = 0;
   private readonly ask: SectionMessage = { section: true, k: 0, b: 0 };
+  private readonly held: Held[] = [];
+  private sent = 0;
+  /** How many addresses of the rider `nearby` holds (0: not known yet, first come first served). */
+  private near = 0;
+  /** The place `there` was last asked about, and for how many more frames that counts. */
+  private readonly goal = { s: 0, l: 0, frames: 0 };
+  private readonly tileLength: number;
+  private readonly tileWidth: number;
 
   constructor(config: MountainConfig, private readonly tilesOut = 3) {
+    this.tileLength = config.grid.tileLength;
+    this.tileWidth = config.grid.tileWidth;
     const bytes = tileLayout(config.grid).size * 4;
     for (let i = 0; i < tilesOut; i++) this.tiles.push(new ArrayBuffer(bytes));
     this.worker = new Worker(new URL('./MountainWorker.ts', import.meta.url), { type: 'module' });
@@ -111,7 +134,8 @@ export class MountainClient implements TileSource, ChunkSource {
     if (!fp || this.failed) return;
     // Near a ridge the next face is in view and soon ridden: its sections too, those by the ridge before
     // the ones far down the rider's own face (which are asked for all the time).
-    const n = this.spline!.near(s, l, this.side, this.nearby);
+    const n = (this.near = this.spline!.near(s, l, this.side, this.nearby));
+    if (this.goal.frames > 0) this.goal.frames--;
     if (n > 1) for (let q = 0; q < n; q++) this.aheadOf(fp, this.nearby[q * 2]!, this.nearby[q * 2 + 1]!, SOON);
     this.aheadOf(fp, s, l, this.ahead);
     // (the other faces' far ones once no snow round the rider is waiting: at the start they held it up by half its time)
@@ -149,9 +173,10 @@ export class MountainClient implements TileSource, ChunkSource {
   there(s: number, l: number): boolean {
     const fp = this.placer;
     if (!fp || this.failed) return true;
+    this.goal.s = s; this.goal.l = l; this.goal.frames = 3;
     this.ground?.ask(s, l);
     if (!this.laidOut(s - 34, s + 60, l - 30, l + 30) || !this.laidOut(s - 220, s + 350, l - 250, l + 250)) return false;
-    this.nearby[0] = s; this.nearby[1] = l;
+    this.nearby[0] = s; this.nearby[1] = l; this.near = 1;
     this.plantNear(fp, 1, 6);
     const k0 = Math.floor(s / fp.sectionLength);
     for (let k = Math.max(1, k0 - 1); k <= k0 + 2; k++) for (let b = fp.bandOf(l - 60); b <= fp.bandOf(l + 60); b++) if (!fp.sectionPlanted(k, b)) return false;
@@ -196,8 +221,8 @@ export class MountainClient implements TileSource, ChunkSource {
     if (this.asked.has(key)) return;
     this.asked.add(key);
     this.sectionsOut++;
-    this.ask.k = k; this.ask.b = b;
-    this.worker.postMessage(this.ask);
+    const L = this.placer!.sectionLength;
+    this.hold({ kind: 'section', a: k, b, buffer: null, s0: k * L, s1: (k + 1) * L, l0: (b - 0.5) * BAND, l1: (b + 0.5) * BAND });
   }
 
   /** Asks for the next sections the rider will reach that are not laid out yet, nearest first. */
@@ -221,7 +246,15 @@ export class MountainClient implements TileSource, ChunkSource {
   want(index: number, li: number): boolean {
     const b = this.tiles.pop();
     if (!b) return false;
-    this.send(true, index, li, b);
+    const L = this.tileLength, W = this.tileWidth;
+    this.hold({ kind: 'tile', a: index, b: li, buffer: b, s0: index * L, s1: (index + 1) * L, l0: li * W, l1: (li + 1) * W });
+    return true;
+  }
+
+  drop(index: number, li: number): boolean {
+    const i = this.held.findIndex((j) => j.kind === 'tile' && j.a === index && j.b === li);
+    if (i < 0) return false;
+    this.tiles.push(this.held.splice(i, 1)[0]!.buffer!);
     return true;
   }
 
@@ -237,12 +270,41 @@ export class MountainClient implements TileSource, ChunkSource {
     const key = index * 65536 + li + 32768;
     if (!this.ground || this.chunksOut.size >= 3 || this.chunksOut.has(key)) return;
     this.chunksOut.add(key);
-    this.send(false, index, li, this.chunks.pop() ?? new ArrayBuffer(this.ground.chunkFloats * 4));
+    const L = this.ground.chunkLength, W = this.ground.width;
+    this.hold({ kind: 'ground', a: index, b: li, buffer: this.chunks.pop() ?? new ArrayBuffer(this.ground.chunkFloats * 4), s0: index * L, s1: (index + 1) * L, l0: (li - 0.5) * W, l1: (li + 0.5) * W });
   }
 
   /** Heights of a dropped chunk: the next one is written over them. */
   recycle(heights: Float32Array): void {
     if (this.chunks.length < 64) this.chunks.push(heights.buffer as ArrayBuffer);
+  }
+
+  private hold(j: Held): void { this.held.push(j); this.pump(); }
+
+  /** Sends the thread its next jobs, the nearest to the rider first. */
+  private pump(): void {
+    while (this.sent < SENT && this.held.length > 0) {
+      let best = 0, least = Infinity;
+      for (let i = 0; i < this.held.length; i++) { const d = this.far(this.held[i]!); if (d < least) { least = d; best = i; } }
+      const j = this.held.splice(best, 1)[0]!;
+      this.sent++;
+      if (j.kind === 'section') { this.ask.k = j.a; this.ask.b = j.b; this.worker.postMessage(this.ask); }
+      else this.send(j.kind === 'tile', j.a, j.b, j.buffer!);
+    }
+  }
+
+  /**
+   * How long this job can wait, as metres from the rider, or from where the rider is about to be put down. Equally near,
+   * the ground physics rides on comes first; of a tile and a section equally near the tile goes first (baking it lays out the
+   * sections it stands on, so it never waits for one behind it, and that section is then only sent across).
+   */
+  private far(j: Held): number {
+    const later = j.kind === 'section' ? 0.5 : j.kind === 'ground' ? -0.5 : 0;
+    if (this.goal.frames > 0) return away(j, this.goal.s, this.goal.l) + later;
+    if (this.near === 0) return 0;
+    let d = Infinity;
+    for (let q = 0; q < this.near; q++) d = Math.min(d, away(j, this.nearby[q * 2]!, this.nearby[q * 2 + 1]!) + (q > 0 ? OTHER_FACE : 0));
+    return d + later;
   }
 
   private send(tile: boolean, index: number, li: number, buffer: ArrayBuffer): void {
@@ -253,6 +315,8 @@ export class MountainClient implements TileSource, ChunkSource {
   }
 
   private receive(m: MountainMessage | SectionMessage): void {
+    this.sent--;
+    this.pump();
     if ('section' in m) {
       this.sectionsOut--;
       this.asked.delete(m.k * 4096 + m.b + 2048); // (dropped later on, it can be asked for again)
@@ -265,3 +329,6 @@ export class MountainClient implements TileSource, ChunkSource {
     if (!this.ground?.deliver(m.index, m.li, data)) this.recycle(data);
   }
 }
+
+/** Metres from (s, l) to a job's stretch of slope; what lies behind counts double. */
+const away = (j: Held, s: number, l: number): number => Math.max(0, j.s0 - s, 2 * (s - j.s1)) + Math.max(0, j.l0 - l, l - j.l1);
