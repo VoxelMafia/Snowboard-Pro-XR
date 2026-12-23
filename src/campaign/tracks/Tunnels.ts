@@ -126,7 +126,7 @@ const mouths = (t: TrackBuilder, len: number, was: { floor: number; wall: number
 /** Level 5: through the mountain. Tubes of old ice and open snow by turns. */
 export const TUNNELS: readonly TrackDef[] = [
   {
-    id: 'skylight', level: 5, name: 'Skylight', highlight: 'Out of the dark through a hole high in the ice wall, into the sun', scoring: 'both',
+    id: 'skylight', level: 5, name: 'Skylight', highlight: 'Out of the dark into the sun', scoring: 'both',
     points: [2100, 5500, 10500], times: [66, 58, 54], hue: 190, day: 0.3, face: 3, off: 400, at: 3520,
     build(t) {
       t.floor(15).walls(5).packed(1).trees(1500, 0.3, 44, { ahead: -40 });
@@ -153,7 +153,7 @@ export const TUNNELS: readonly TrackDef[] = [
     },
   },
   {
-    id: 'corkscrew', level: 5, name: 'Corkscrew', highlight: 'The screw: turn after turn, each tighter than the last, and out over the lip', scoring: 'both',
+    id: 'corkscrew', level: 5, name: 'Corkscrew', highlight: 'Tighter and tighter, then the lip', scoring: 'both',
     points: [1600, 4500, 8000], times: [63.5, 55.5, 51.5], hue: 265, day: 0.62, face: 3, off: -400, at: 5740,
     build(t) {
       const TUBE = { w: 9, h: 10, cup: 3.5, hump: 14, fall: 12 };
@@ -174,7 +174,7 @@ export const TUNNELS: readonly TrackDef[] = [
     },
   },
   {
-    id: 'three-mouths', level: 5, name: 'Three Mouths', highlight: 'Three ways out of the mountain, high over the snow, side by side', scoring: 'both',
+    id: 'three-mouths', level: 5, name: 'Three Mouths', highlight: 'Three ways out, high in the air', scoring: 'both',
     points: [2200, 5000, 7800], times: [65.5, 57.5, 53], hue: 40, day: 0.2, face: 3, off: 400, at: 5740,
     build(t) {
       t.floor(16).walls(5).packed(1).trees(1600, 0.3, 58, { ahead: -40 });

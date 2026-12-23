@@ -110,7 +110,7 @@ const lip = (u: number, len: number, h: number): number => (u < 0 ? h * Math.max
 /** Level 7: the steepest lines, everything learned so far. */
 export const FINALS: readonly TrackDef[] = [
   {
-    id: 'spine-wall', level: 7, name: 'Spine Wall', highlight: 'The great wall: so steep that its edge hides it, ridden in one go', scoring: 'points',
+    id: 'spine-wall', level: 7, name: 'Spine Wall', highlight: 'A wall so steep its edge hides it', scoring: 'points',
     points: [2500, 7000, 14000], hue: 210, day: 0.12, face: 1, off: -400, at: 7960,
     build(t) {
       const way = new Way(t).floor(26);
@@ -141,7 +141,7 @@ export const FINALS: readonly TrackDef[] = [
     },
   },
   {
-    id: 'pillow-drop', level: 7, name: 'Pillow Drop', highlight: 'Seven pillows, one after the other, and over the last cliff out of the trees', scoring: 'points',
+    id: 'pillow-drop', level: 7, name: 'Pillow Drop', highlight: 'Seven pillows, then the cliff', scoring: 'points',
     points: [6000, 14000, 28000], hue: 150, day: 0.3, snow: 0.25, face: 2, off: -400, at: 7960,
     build(t) {
       const way = new Way(t).floor(17);
@@ -171,7 +171,7 @@ export const FINALS: readonly TrackDef[] = [
     },
   },
   {
-    id: 'the-last-line', level: 7, name: 'The Last Line', highlight: 'The last jump: further than any other on the mountain', scoring: 'both',
+    id: 'the-last-line', level: 7, name: 'The Last Line', highlight: 'The furthest jump of them all', scoring: 'both',
     points: [5000, 12000, 20000], times: [72, 64, 60], hue: 40, day: 0.44, face: 3, off: -400, at: 7960,
     build(t) {
       const way = new Way(t).floor(16);

@@ -10,7 +10,7 @@ export interface TrackCard {
   readonly medal?: 0 | 1 | 2 | 3;
   /** Your best on it, as shown, e.g. "12,400". */
   readonly best?: string;
-  /** Why it can't be ridden yet, e.g. "Earn 3 medals"; empty or missing = open. */
+  /** Why it can't be ridden yet, e.g. "Win 2 more medals in Races"; empty or missing = open. */
   readonly locked?: string;
 }
 
