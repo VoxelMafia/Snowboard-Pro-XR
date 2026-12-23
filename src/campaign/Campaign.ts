@@ -104,7 +104,7 @@ export class Campaign implements Words {
     let before: readonly TrackDef[] = [];
     for (let l = t.level - 1; l > 0 && before.length === 0; l--) before = TRACKS.filter((o) => o.level === l);
     const need = Math.min(OPENS, before.length), have = before.filter((o) => this.book.medal(o.id) > 0).length;
-    return have >= need ? '' : `Earn ${need - have} more medal${need - have > 1 ? 's' : ''} in ${LEVELS[before[0]!.level - 1]}`;
+    return have >= need ? '' : `Win ${need - have} more medal${need - have > 1 ? 's' : ''} in ${LEVELS[before[0]!.level - 1]}`;
   }
 
   pick(id: string | null): void {

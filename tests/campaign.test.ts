@@ -224,7 +224,7 @@ describe('a room on a track', () => {
   it('opens a level with medals in the one before, and links name the track', () => {
     const { c } = seat(new Room(new Air(), 7)), first = TRACKS[0]!, next = TRACKS.find((d) => d.level > first.level)!;
     expect(c.locked(first)).toBe('');
-    expect(c.locked(next)).toMatch(/^Earn \d more medal/);
+    expect(c.locked(next)).toMatch(/^Win \d more medal/);
     for (const d of TRACKS.filter((o) => o.level === first.level)) c.book.award(d.id, 1, false);
     expect(c.locked(next)).toBe('');
     c.open(first.id);
