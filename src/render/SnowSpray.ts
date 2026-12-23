@@ -144,7 +144,8 @@ export class SnowSpray {
           float thin = min(1.0, capPx / max(rawPx, 1.0)) * min(1.0, 0.35 + 0.65 * rawPx / 1.4); // (a grain finer than a pixel is a faint pixel)
           // Dense and bright when thrown, thinning out as the cloud hangs and drifts.
           // Snow hanging right in front of the lens thins to nothing, so the view never whites out.
-          vA = mix(mix(aLife * (0.35 + 0.65 * aLife), 0.18 * aLife * smoothstep(0.0, 0.16, 1.0 - aLife), cloud), 1.3 * smoothstep(0.0, 0.15, aLife), chunk) * smoothstep(uNear.x, uNear.y, -mv.z) * thin * thin;
+          // (A puff on its own is a breath of dust. Any thicker, and a few of them hang behind the rider like cotton wool.)
+          vA = mix(mix(0.45 * aLife * (0.35 + 0.65 * aLife), 0.18 * aLife * smoothstep(0.0, 0.16, 1.0 - aLife), cloud), 1.3 * smoothstep(0.0, 0.15, aLife), chunk) * smoothstep(uNear.x, uNear.y, -mv.z) * thin * thin;
           // From the rider's own eyes a puff an arm's length ahead is a thin veil, not a ball of wool.
           vA *= mix(mix(0.3, 1.0, smoothstep(1.6, 6.0, -mv.z)), 1.0, max(uCover * 0.4, chunk));
           // Seen from behind, snow thrown up between the lens and the rider would veil them: it thins out
@@ -165,7 +166,7 @@ export class SnowSpray {
           vSunSide = (viewMatrix * vec4(uSunDir, 0.0)).xyz;
           // Snow lights up like the slope it came off: the sun where its light reaches, the sky, the headlamp.
           // (A slope turned away from the sun has no shadow in the map, it is its own: snow low over it lies in it too.)
-          float open = mix(sunny / 8.0, 1.0, smoothstep(0.8, 3.0, at.y - aStart.y));
+          float open = mix(sunny / 8.0, 1.0, smoothstep(3.0, 12.0, at.y - aStart.y));
           #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF )
             vec4 sc = directionalShadowMatrix[ 0 ] * vec4(at, 1.0);
             sc.xyz /= sc.w;

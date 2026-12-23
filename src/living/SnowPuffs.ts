@@ -14,6 +14,8 @@ export class SnowPuffs {
   /** Light and shade the billows are lit with (the hour's sun or moon, and the sky): write them in place. */
   readonly light = new THREE.Color(1.08, 0.98, 0.86);
   readonly shade = new THREE.Color(0.56, 0.62, 0.74);
+  /** How much of the sun the slope round the rider gets, 0..1: the snow in the air over a slope turned away from it lies in the shade too. */
+  readonly sunny = { value: 1 };
   private readonly center: Float32Array;
   private readonly look: Float32Array; // size, alpha, kind per instance
   private readonly vel: Float32Array;
@@ -54,7 +56,7 @@ export class SnowPuffs {
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uSun: this.sun, uLight: { value: this.light }, uShade: { value: this.shade }, ...airUniforms() },
+      uniforms: { uSun: this.sun, uLight: { value: this.light }, uShade: { value: this.shade }, uSunny: this.sunny, ...airUniforms() },
       vertexShader: /* glsl */ `
         attribute vec3 aCenter, aLook;
         uniform vec3 uSun;
@@ -79,6 +81,7 @@ export class SnowPuffs {
         }`,
       fragmentShader: /* glsl */ `
         uniform vec3 uLight, uShade;
+        uniform float uSunny;
         varying vec2 vUv;
         varying float vA, vSeed, vDense;
         varying vec3 vSun, vUp, vAt, vSunW;
@@ -94,9 +97,11 @@ export class SnowPuffs {
           vec3 n = vec3(q / lobes, sqrt(max(0.0, 1.0 - r * r)));
           float lit = clamp(dot(n, vSun) * 0.55 + dot(n, vUp) * 0.3 + 0.4 + (1.0 - vDense) * 0.4 * dot(lump.xyz, vSunW), 0.0, 1.0);
           // Each billow shades its own underside, so the cloud has body against white snow.
-          vec3 col = mix(uShade, uLight, lit) * mix(0.8, 1.0, smoothstep(-0.9, 0.2, q.y));
+          vec3 col = mix(uShade, uLight, lit * uSunny) * mix(0.8, 1.0, smoothstep(-0.9, 0.2, q.y));
           float open = 1.0 - r * r, soft = smoothstep(0.0, 0.85, open * (0.85 + 1.5 * lump.w) * open + 0.15 * lump.w * open);
           float m = mix(soft * (0.75 + 0.25 * smoothstep(0.7, -0.5, q.y)), smoothstep(1.0, 0.7, r), smoothstep(0.7, 1.0, vDense)) * vA; // (only a real clump has a hard outline)
+          // (A billow is a veil one sees through: solid, a few of them hang behind the rider like cotton wool.)
+          m *= mix(0.5, 1.0, smoothstep(0.3, 0.6, vDense));
           if (m < 0.012) discard;
           gl_FragColor = vec4(col, m);
           #include <tonemapping_fragment>
