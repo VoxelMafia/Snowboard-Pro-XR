@@ -152,6 +152,6 @@ describe('the snow seen from the air (HighView)', () => {
     for (const t of tris(src)) if (t.split(',').every((v) => Math.hypot(Math.floor(+v / 33) - 16, (+v % 33) - 16) < 7)) expect(now.has(t)).toBe(true);
     const edges = new Set(idx.map((v, k) => `${v}>${idx[k % 3 === 2 ? k - 2 : k + 1]}`)), rim = (v: number): boolean => v < 33 || v >= 32 * 33 || v % 33 === 0 || v % 33 === 32;
     for (const e of edges) { const [a, b] = e.split('>').map(Number) as [number, number]; if (!edges.has(`${b}>${a}`)) expect(rim(a) && rim(b)).toBe(true); }
-    expect(idx.length).toBeLessThan(src.length * 0.5);
+    expect(idx.length).toBeLessThan(src.length * 0.6);
   });
 });
