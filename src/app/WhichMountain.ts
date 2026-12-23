@@ -20,3 +20,12 @@ export function roomAddress(now: string, seed: number, faces: boolean, code: str
   if (was.has('track')) to.set('track', was.get('track')!);
   return was.toString() === to.toString() ? null : `?${to}`;
 }
+
+/**
+ * The name runs and old tracks from a start are kept under. The slope's never changes here (its version is in
+ * BestRun and TrackMemory); the mountain's has a mark of its own to raise when only its other sides change
+ * (m: until 2026-12-23; m2: tunnels where those sides had none, a ghost of before would ride through their snow).
+ */
+export function runsFrom(seed: number, faces: boolean, at: { s: number; l: number }): string {
+  return `${seed}${faces ? 'm2' : ''}.${Math.round(at.s)}.${Math.round(at.l)}`;
+}

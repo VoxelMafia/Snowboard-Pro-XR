@@ -125,7 +125,7 @@ import { findPad } from './input/GamepadInput';
 import { Crosshair } from './foot/Crosshair';
 import { OnFoot } from './foot/OnFoot';
 import { buildMountainViews } from './app/MountainViews';
-import { roomAddress, wholeMountain } from './app/WhichMountain';
+import { roomAddress, runsFrom, wholeMountain } from './app/WhichMountain';
 import { TunnelProps } from './render/TunnelProps';
 import { tunnelWalls } from './terrain/TunnelWalls';
 import { TunnelRails } from './terrain/TunnelRails';
@@ -872,7 +872,7 @@ const flow = new RunFlow({
     const told = placed || autopilotMode || virtualDriverMode, own = campaign.startPoint();
     // (the calm ride has its own gentle start, wherever the helicopter was left before)
     const at = campaign.track ? own! : calmRide && !told ? CALM_START : own ?? dropAt ?? (told ? { s: startS, l: startL } : carSave.startPoint());
-    const run = campaign.track ? `track.${campaign.current}` : `${seed}${world.shape ? 'm' : ''}.${Math.round(at.s)}.${Math.round(at.l)}`;
+    const run = campaign.track ? `track.${campaign.current}` : runsFrom(seed, !!world.shape, at);
     heliRide.end();
     runStart = at;
     keepBest(); // the run left behind, before its score is cleared
@@ -880,7 +880,7 @@ const flow = new RunFlow({
     atHeli = false;
     heliStop?.begin();
     // (runs from before the mountain had every face come along where its snow is still the same)
-    const shape = world.shape, earlier = shape && !campaign.track ? { key: `${seed}.${Math.round(at.s)}.${Math.round(at.l)}`, fits: (s: number, l: number) => shape.asBefore(s, l) } : null;
+    const shape = world.shape, earlier = shape && !campaign.track ? { key: runsFrom(seed, false, at), fits: (s: number, l: number) => shape.asBefore(s, l) } : null;
     const toBeat = bestRun.begin(run, earlier);
     living?.begin(run, earlier);
     bestTrack.show(toBeat[0] ?? null);
