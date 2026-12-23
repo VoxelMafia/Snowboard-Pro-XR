@@ -270,7 +270,8 @@ export class MountainClient implements TileSource, ChunkSource {
     const key = index * 65536 + li + 32768;
     if (!this.ground || this.chunksOut.size >= 3 || this.chunksOut.has(key)) return;
     this.chunksOut.add(key);
-    this.hold({ kind: 'ground', a: index, b: li, buffer: this.chunks.pop() ?? new ArrayBuffer(this.ground.chunkFloats * 4), s0: 0, s1: 0, l0: 0, l1: 0 });
+    const L = this.ground.chunkLength, W = this.ground.width;
+    this.hold({ kind: 'ground', a: index, b: li, buffer: this.chunks.pop() ?? new ArrayBuffer(this.ground.chunkFloats * 4), s0: index * L, s1: (index + 1) * L, l0: (li - 0.5) * W, l1: (li + 0.5) * W });
   }
 
   /** Heights of a dropped chunk: the next one is written over them. */
@@ -293,13 +294,12 @@ export class MountainClient implements TileSource, ChunkSource {
   }
 
   /**
-   * How long this job can wait, as metres from the rider, or from where the rider is about to be put down. The ground
-   * physics rides on never waits; of a tile and a section equally near the tile goes first (baking it lays out the
+   * How long this job can wait, as metres from the rider, or from where the rider is about to be put down. Equally near,
+   * the ground physics rides on comes first; of a tile and a section equally near the tile goes first (baking it lays out the
    * sections it stands on, so it never waits for one behind it, and that section is then only sent across).
    */
   private far(j: Held): number {
-    if (j.kind === 'ground') return -1;
-    const later = j.kind === 'section' ? 0.5 : 0;
+    const later = j.kind === 'section' ? 0.5 : j.kind === 'ground' ? -0.5 : 0;
     if (this.goal.frames > 0) return away(j, this.goal.s, this.goal.l) + later;
     if (this.near === 0) return 0;
     let d = Infinity;
