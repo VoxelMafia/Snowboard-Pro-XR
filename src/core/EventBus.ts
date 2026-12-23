@@ -43,7 +43,8 @@ export interface GameEvents {
   edgeSave: { peak: number; speed: number; time: number };
   land: LandingEvent;
   takeoff: { time: number; fromLip: boolean; popped: boolean };
-  bail: { reason: BailReason; time: number };
+  /** ice: the 'rock' was a block of glacier ice. */
+  bail: { reason: BailReason; ice?: boolean; time: number };
   /** A hit or mistake the rider is riding out (clipped a tree, landed a little short of the rotation). */
   stumble: { cause: BailReason; strength: number; time: number };
   /** The board locked onto a rail or log. `trick`: what it is doing there ("Lipslide"); `spinOn`: rad turned on the way on (+ = left). */

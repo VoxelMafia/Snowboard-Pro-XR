@@ -22,7 +22,7 @@ const BAIL_TEXT: Record<BailReason, string> = {
   balance: 'Lost balance',
   caseKnuckle: 'Cased the knuckle',
   tree: 'Hit a tree',
-  rock: 'Hit a block of ice',
+  rock: 'Hit a rock',
   obstacle: 'Hit an obstacle',
   sink: 'Sank in the water',
   avalanche: 'Buried by the avalanche',
@@ -133,14 +133,14 @@ export class TrickTracker {
       this.say('Edge save', e.peak > 0.85 ? 'CLUTCH' : 'SAVED', points, e.time);
     });
     bus.on('bail', (e) => {
-      this.bailText = BAIL_TEXT[e.reason];
+      this.bailText = e.ice ? 'Hit a block of ice' : BAIL_TEXT[e.reason];
       const had = this.chain.links > 0;
       this.chain.drop(); // a bail loses the unbanked chain
       this.inAir = this.onRail = false;
       this.butterTime = 0;
       this.clock = e.time;
       this.clearRail();
-      this.say(BAIL_TEXT[e.reason], 'BAIL', 0, e.time);
+      this.say(this.bailText, 'BAIL', 0, e.time);
       if (had) this.onDrop?.();
     });
   }
