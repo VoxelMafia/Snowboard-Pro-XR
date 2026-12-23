@@ -14,7 +14,7 @@ export interface CarWorld {
   /** Snow surface height at local (s, l). */
   height(s: number, l: number): number;
   /** Fall-line heading at s (0 = downhill along -Z). */
-  heading(s: number): number;
+  heading(s: number, l: number): number;
 }
 
 const SMOKE = 240;
@@ -317,7 +317,7 @@ export class CarView {
       // Too far off to be a pixel wide, they cost the headset a draw call each: the beacons and the smoke show the way.
       this.flare.visible = Math.hypot(this.flareWorld.x - x, this.flareWorld.z - z) < FLARE_FAR;
       this.body.visible = this.lamps.visible = this.detail || Math.hypot(this.carWorld.x - x, this.carWorld.z - z) < CAR_FAR;
-      const h = this.world.heading(lot.carS);
+      const h = this.world.heading(lot.carS, carL);
       this.car.position.copy(this.carWorld).sub(origin);
       this.car.position.y -= 0.12; // wheels sunk into the fresh snow
       this.car.rotation.set(0, Math.PI / 2 - h + 0.06, 0); // nose along the road (+lateral)
@@ -387,7 +387,7 @@ export class CarView {
         if (k === 0) o.set(Math.round(this.w[0]!), Math.round(this.world.height(s, l)), Math.round(this.w[1]!));
         // Buried to the knees in the new snow: a little over a metre still shows.
         this.v.set(this.w[0]! - o.x, this.world.height(s, l) - o.y - 0.55, this.w[1]! - o.z);
-        this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -this.world.heading(s) + (i % 2) * 0.4);
+        this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -this.world.heading(s, l) + (i % 2) * 0.4);
         this.m.compose(this.v, this.q, this.sc);
         this.m.toArray(at, 16 * k++);
       }

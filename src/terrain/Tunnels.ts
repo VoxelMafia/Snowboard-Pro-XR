@@ -1,4 +1,5 @@
 import { hash2, valueNoise2 } from '../core/Rng';
+import { landingHit, thrownOver } from './Flight';
 import { heliPeaks } from '../progress/Progress';
 import { BANK, FILL, LOT_DEPTH, PassRoads, ROAD_HALF } from '../progress/Roads';
 import type { TerrainChunk } from './ChunkGenerator';
@@ -44,6 +45,11 @@ export interface Route {
   lifted: boolean;
   /** Down-the-line distance from the system's start to its hall's kicker lip, or NaN for none. */
   kick: number;
+  /** The route's own stretch of the system, m from its start (absent: the whole of it). */
+  from?: number;
+  to?: number;
+  /** A sky hole's way down (see Tunnel.gorge): its lateral place on the rim, the rim's height over the gorge floor's level where it opens, and where its ramp is down (m from the start). */
+  sky?: { l: number; top: number; down: number };
 }
 
 /** A tunnel system: a spur from sa to sb round line `l`, with its routes. */
@@ -63,8 +69,34 @@ export interface Tunnel {
   routes: Route[];
   /** A spur's floor down its centre line every PROF_STEP m from sa (null until first asked). */
   prof: Float64Array | null;
+  /**
+   * A gallery: no spur of its own, it runs through the wall of this gorge (a couloir feature), from
+   * the slope outside, slanting under the rim, out of the rock onto the gorge floor. Routes[0] is
+   * the gallery; a second one is the sky hole: a chute from the rim down through its roof into it.
+   */
+  gorge?: Feature;
+  /** A short straight tunnel through a slim spur of its own (the needle's eye below another's exit, or a roof kicker). */
+  slim?: boolean;
+  /**
+   * A roof kicker: the floor climbs through the spur to a lip in a hole in its roof this many
+   * metres in, and the rider flies out of the mountain and lands on the spur's own long back.
+   */
+  end?: number;
+  /** Its landing: the spur's lift down its centre line from the lip, every BACK_STEP m: one straight slope to the ground at its foot. */
+  back?: Float64Array;
 }
 
+/** A gallery: it swings from this far off the gorge's middle to this far, over this long. */
+const GAL_OUT = 46, GAL_IN = 6, GAL_LENS = [124, 112, 100, 90];
+/** Its thinnest roof, and the steepest ground and the hardest lean across it is laid on (rise per metre). */
+const GAL_ROOF = 1.2, GAL_GRADE = 1.12, GAL_LEAN = 0.6, GAL_LEAN_IN = 0.95;
+/** A sky hole: off the gorge's middle, half-width and height of its chute, its ramp's length, and where that is down in the gallery (m past the gallery's mouth). */
+const SKY_AT = 22, SKY_W = 4.5, SKY_H = 4.6, SKY_RAMP = 52, SKY_DOWN = 34;
+/** A roof kicker: where its floor starts to climb, where the lip is, the landings below it to try (length, and the most snow that fills them up), the climb's curve, and the hole's half-width and height. */
+const BACK_STEP = 2;
+const ROOF_FROM = 8, ROOF_LIP = 50, ROOF_BACKS = [42, 50, 58, 34], ROOF_FILL = 12, ROOF_POW = 1.1, ROOF_W = 5, ROOF_H = 4.4;
+/** Slim tunnels' spurs: height, flat top past the tube, width of the flanks, rise and fall, m; and the length of a plain one. */
+const SLIM_HUMP = 8.6, SLIM_MARGIN = 3, SLIM_SIDE = 10, SLIM_RISE = 20, EYE_LENS = [66];
 /** Half a tube's width and its height over the floor, m. */
 export const TUBE_W = 6.5, TUBE_H = 6.8;
 /** Smooth-minimum radius: how softly a tube's air blends into the snow at the mouths, m. */
@@ -145,6 +177,14 @@ const EDGE = 16, BAND_HALF = 100;
 const TUNNEL_ZONE = (z: string | null): boolean => z !== null && z !== 'japan' && z !== 'pillows' && z !== 'railyard' && z !== 'course';
 const CLEAR = 4;
 let peaks: { s: number; l: number }[] | null = null;
+/** Riders this fast, m/s, should be no more than MOUTH_OVER metres off the snow at a slim tunnel's mouth. */
+const MOUTH_SPEEDS: readonly number[] = [24, 29], MOUTH_OVER = 1;
+/** Rider speeds a roof kicker's flight is tried at (its climb brakes the fastest to about 26 m/s), and the hardest it may land, m/s into the slope. */
+const ROOF_SPEEDS: readonly number[] = [18, 21, 24, 27], ROOF_HIT: readonly number[] = [6, 6.4, 7.5, 8.6];
+/** Where across the face a roof kicker may stand (m off its middle). */
+const ROOF_AT: readonly number[] = Array.from({ length: 23 }, (_, i) => -77 + 7 * i);
+/** The longest flight off a small hit with its landing, and how far to keep from the middle of a waiting helicopter (8.5 m of hull, tail and rotor, and room to pass), m. */
+const FLIGHT = 155, HELI = 12;
 const PEAKS_OF = (): { s: number; l: number }[] => (peaks ??= heliPeaks(SPAWN_S, SPAWN_L));
 /** Hits that are whole areas of the face (tree stands, lines, couloir floors), not shaped snow: a spur may stand in them. */
 const AREA_KINDS = new Set<string>(['glade', 'couloir', 'flow', 'sweet', 'flat']);
@@ -169,6 +209,13 @@ const DUG_OFFSETS = [-60, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 60];
 export type HeightFn = (s: number, l: number) => number;
 
 function smooth01(x: number): number { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); }
+/** 0..1 with no kink in its curve either (a gallery's sweep). */
+function sweep01(x: number): number { const t = Math.min(1, Math.max(0, x)); return t * t * t * (t * (6 * t - 15) + 10); }
+/** 0..1 at an even slope but for its rounded ends (a sky hole's ramp). */
+function ramp01(x: number): number {
+  const t = Math.min(1, Math.max(0, x)), a = 0.2;
+  return t < a ? (t * t) / (2 * a * (1 - a)) : t > 1 - a ? 1 - ((1 - t) * (1 - t)) / (2 * a * (1 - a)) : (t - a / 2) / (1 - a);
+}
 
 /** Smooth maximum: max(a, b), rounded over k. */
 export function smax(a: number, b: number, k: number): number { return -smin(-a, -b, k); }
@@ -200,6 +247,7 @@ export interface RouteAt {
 
 export class Tunnels {
   private readonly cache = new Map<number, Tunnel[]>();
+  private readonly spurs = new Map<number, Tunnel[]>();
   private readonly near: Tunnel[] = [];
   private readonly probe: Tunnel[] = [];
   private readonly ra: RouteAt = { c: 0, cosA: 1, rise: 0, w: TUBE_W, ht: TUBE_H, hall: 0, bank: 0, cup: 0 };
@@ -210,6 +258,10 @@ export class Tunnels {
   private readonly bareS = [NaN, NaN];
   private readonly bareL = [NaN, NaN];
   private readonly bareY = [0, 0];
+
+  private readonly openS = [NaN, NaN, NaN, NaN];
+  private readonly openL = [NaN, NaN, NaN, NaN];
+  private readonly openY = [0, 0, 0, 0];
 
   private roads: PassRoads | null = null;
 
@@ -225,10 +277,10 @@ export class Tunnels {
 
   /** Half-width of the spur's flat top, and of the spur to the foot of its flanks. */
   // (a spur's weave stays inside the margin it would leave beside a straight tube, all but 3 m of it)
-  private humpHalf(t: Tunnel): number { return t.hump > 0 ? TUBE_W + Math.max(HUMP_MARGIN, t.amp + 3) : this.halfWidth(t) + HUMP_MARGIN; }
-  private spurHalf(t: Tunnel): number { return this.humpHalf(t) + HUMP_SIDE; }
+  private humpHalf(t: Tunnel): number { return t.slim ? TUBE_W + SLIM_MARGIN : t.hump > 0 ? TUBE_W + Math.max(HUMP_MARGIN, t.amp + 3) : this.halfWidth(t) + HUMP_MARGIN; }
+  private spurHalf(t: Tunnel): number { return this.humpHalf(t) + (t.slim ? SLIM_SIDE : HUMP_SIDE); }
   /** How far a system changes anything to either side of its line (its spur, or its tubes' reach). */
-  private sideOf(t: Tunnel): number { return t.hump > 0 ? this.spurHalf(t) : this.reachOf(t); }
+  sideOf(t: Tunnel): number { return t.hump > 0 ? this.spurHalf(t) : this.reachOf(t); }
 
   /** The tunnel system of section k on face b, if the ground there carries one. */
   /**
@@ -240,21 +292,50 @@ export class Tunnels {
     const L = this.fp.sectionLength, k0 = Math.floor(s / L), b0 = this.fp.bandOf(l);
     for (let k = k0 - 1; k <= k0 + 3; k++) {
       for (let b = b0 - 1; b <= b0 + 1; b++) {
+        // (sent over with their section by the mountain thread, where there is one: only what is needed now is laid out here)
+        if (this.sent && k > k0 + 1) continue;
         if (!this.cache.has(this.key(k, b))) { this.tunnels(k, b); return; }
       }
     }
+  }
+
+  /** Section (k, b)'s tunnels as laid out on the mountain thread (the same seed, so the same list). */
+  adopt(k: number, b: number, list: Tunnel[]): void {
+    this.sent = true;
+    if (!this.cache.has(this.key(k, b))) this.keep(this.key(k, b), list);
+  }
+  private sent = false;
+
+  /** Are section (k, b)'s tunnels laid out already? */
+  ready(k: number, b: number): boolean { return this.cache.has(this.key(k, b)); }
+
+  private keep(key: number, list: Tunnel[]): void {
+    if (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
+    this.cache.set(key, list);
   }
 
   tunnels(k: number, b: number): readonly Tunnel[] {
     const key = this.key(k, b);
     let list = this.cache.get(key);
     if (list) return list;
+    // (galleries and slim tunnels after all the spurs, on ground those left: no spur moves for them)
+    list = [...this.laid(k, b)];
+    if (this.fp.freeZone(k, b) === 'gorge') { const g = this.fitGallery(k, b); if (g) list.push(g); } else list.push(...this.fitSlim(k, b));
+    this.keep(key, list);
+    return list;
+  }
+
+  /** The spurs and dug systems of section k on face b. */
+  private laid(k: number, b: number): readonly Tunnel[] {
+    const key = this.key(k, b);
+    let list = this.spurs.get(key);
+    if (list) return list;
     list = [];
     if (TUNNEL_ZONE(this.fp.freeZone(k, b))) {
       const L = this.fp.sectionLength, s0 = k * L, bc = this.fp.bandCenter(b);
       const even = (k & 1) === 0, both = even && TUNNEL_ZONE(this.fp.freeZone(k + 1, b));
-      const before = even ? [] : this.tunnels(k - 1, b);
-      const hits = both ? [...this.fp.section(k, b), ...this.fp.section(k + 1, b)] : this.fp.section(k, b);
+      const before = even ? [] : this.laid(k - 1, b);
+      const hits = both ? [...this.fp.laidOut(k, b), ...this.fp.laidOut(k + 1, b)] : this.fp.laidOut(k, b);
       const pick = hash2(this.seed ^ 0x7a11, key) & 3;
       // (another system already there across line l: this one keeps clear of it, side by side or after it)
       const clear = (l: number, side: number): number => {
@@ -295,9 +376,178 @@ export class Tunnels {
         list.push(found);
       }
     }
-    if (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
-    this.cache.set(key, list);
+    if (this.spurs.size > 256) this.spurs.delete(this.spurs.keys().next().value!);
+    this.spurs.set(key, list);
     return list;
+  }
+
+  /** Near a heli drop or the summit (they stand on clean peaks)? */
+  private atPeak(a: number, e: number, l: number): boolean {
+    for (const p of PEAKS_OF()) if (p.s > a - 140 && p.s < e + 140 && Math.abs(p.l - l) < 160) return true;
+    return false;
+  }
+
+  /** The gallery through a wall of section k's gorge (the first place it fits), with its sky hole where the rim has room for one. */
+  private fitGallery(k: number, b: number): Tunnel | null {
+    const hits = this.fp.laidOut(k, b), g = hits.find((f) => f.kind === 'couloir' && f.deck > 0);
+    if (!g || k < 1) return null;
+    const spurs = [...((k & 1) === 0 ? this.laid(k - 1, b) : this.tunnels(k - 1, b)), ...this.laid(k, b)];
+    const mid = (GAL_OUT + GAL_IN) / 2, amp = (GAL_OUT - GAL_IN) / 2, first = hash2(this.seed ^ 0x6a11, this.key(k, b)) & 1 ? 1 : -1;
+    for (const sd of [first, -first]) for (const len of GAL_LENS) for (let a = g.s + 22; a + len <= g.s + g.length - 28; a += 6) {
+      const sky0 = SKY_RAMP - SKY_DOWN;
+      const main: Route = { side: sd, lifted: false, kick: NaN, from: sky0, to: sky0 + len };
+      const t: Tunnel = { id: 2 ** 45 + ((k * 64 + b + 32) * 8 + 5) * 4, sa: a - sky0, sb: a + len, l: g.lateral + sd * mid, amp, waves: 0, hump: 0, dig: 0, routes: [main], prof: null, gorge: g };
+      if (this.atPeak(t.sa, t.sb, t.l) || !this.roadClear(t.sa, t.sb, t.l, this.reachOf(t))) continue;
+      if (!this.galleryFits(t, g, hits, spurs)) continue;
+      const top = this.fp.heightAt(g, t.sa - g.s, g.lateral + sd * SKY_AT);
+      const sky: Route = { side: sd, lifted: true, kick: NaN, from: 0, to: SKY_RAMP + 36, sky: { l: g.lateral + sd * SKY_AT, top, down: SKY_RAMP } };
+      t.routes.push(sky);
+      if (top < SKY_H + 2 || !this.skyFits(t, sky, g, hits)) t.routes.pop();
+      return t;
+    }
+    return null;
+  }
+
+  private galleryFits(t: Tunnel, g: Feature, hits: readonly Feature[], spurs: readonly Tunnel[]): boolean {
+    const fp = this.fp, r = t.routes[0]!, from = r.from!, to = r.to!;
+    let y0 = NaN;
+    for (let u = from - 16; u <= to + 24; u += 4) {
+      const s = t.sa + u, p = this.at(t, r, Math.min(t.sb, Math.max(t.sa + from, s))), c = p.c, off = Math.abs(c - g.lateral);
+      const y = this.bareAt(s, c);
+      if (!Number.isNaN(y0) && ((y0 - y) / (4 * Math.cos(fp.pitchAt(s))) > GAL_GRADE || y > y0 - 0.4)) return false;
+      y0 = y;
+      const inside = u > from + 14 && u < to - 14;
+      if (Math.abs(this.bareAt(s, c + TUBE_W) - this.bareAt(s, c - TUBE_W)) > 2 * TUBE_W * (inside ? GAL_LEAN_IN : GAL_LEAN)) return false;
+      // A whole roof under the rim, side to side.
+      const roofed = off > g.width / 2 + 5 + TUBE_W && off < g.width / 2 + g.deck - 16;
+      if (roofed && u > from && u < to && fp.heightAt(g, s - g.s, c) < TUBE_H + GAL_ROOF) return false;
+      // (a spur may stand on the same face: its flank off the gallery's open ends, its tube off all of it)
+      for (const q of spurs) {
+        if (s > q.sa - 12 && s < q.sb + 12 && Math.abs(c - q.l) < (roofed ? this.halfWidth(q) + TUBE_W + 5 : this.spurHalf(q) + TUBE_W + 1)) return false;
+      }
+      for (const f of hits) {
+        if (f === g || f.kind === 'glade') continue;
+        // (a log across the gorge from rim to rim lies high over its floor)
+        if (f.look === undefined && f.line !== undefined && f.width > g.width && g.height > 9) continue;
+        if (s < f.s - 5 || s > f.s + Math.max(2, f.length) + 5 || Math.abs(f.lateral - c) > f.width / 2 + TUBE_W + 3) continue;
+        // (on the whole roof a hit that only builds snow up, or a rail, stands as before)
+        if (!roofed || SINKING_KINDS.has(f.kind) || SHAPED_KINDS.has(f.kind)) return false;
+      }
+    }
+    return true;
+  }
+
+  private skyFits(t: Tunnel, r: Route, g: Feature, hits: readonly Feature[]): boolean {
+    for (let u = -14; u <= r.sky!.down; u += 4) {
+      const s = t.sa + u, p = this.at(t, r, Math.max(t.sa, s)), c = p.c, lift = this.fp.heightAt(g, s - g.s, c);
+      // (no gorge wall opened from inside: the rim is whole on either side of it)
+      if (u > 0 && Math.abs(this.fp.heightAt(g, s - g.s, c + SKY_W + 1) - this.fp.heightAt(g, s - g.s, c - SKY_W - 1)) > 2.5) return false;
+      if (lift - p.rise > SKY_H + 1.5 && u > 0) continue; // (under the rim: what stands on it stays)
+      for (const f of hits) {
+        if (f === g || f.kind === 'glade') continue;
+        if (s > f.s - 5 && s < f.s + Math.max(2, f.length) + 5 && Math.abs(f.lateral - c) < f.width / 2 + SKY_W + 3) return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Slim tunnels on ground the hits and spurs of section k left free: first straight below an exit
+   * there (the needle's eye: the rider flies out of one tunnel into the next), as a roof kicker where
+   * its longer back fits; then one more roof kicker anywhere on the face.
+   */
+  private fitSlim(k: number, b: number): Tunnel[] {
+    const out: Tunnel[] = [];
+    if (k < 2 || !TUNNEL_ZONE(this.fp.freeZone(k, b))) return out;
+    // (one of an even section may run on into the next; an odd section's keeps clear of it)
+    const even = (k & 1) === 0, L = this.fp.sectionLength, s0 = k * L, bc = this.fp.bandCenter(b), end = s0 + (even ? 2 * L - 30 : L - 8);
+    const hits = even ? [...this.fp.laidOut(k, b), ...this.fp.laidOut(k + 1, b)] : this.fp.laidOut(k, b);
+    const others = even ? [...this.laid(k - 1, b), ...this.laid(k, b), ...this.laid(k + 1, b)] : [...this.tunnels(k - 1, b), ...this.laid(k, b)];
+    // The first place that fits and whose run-in keeps fast riders on the snow; where there is none, the first that fits.
+    let rough: Tunnel | null = null;
+    const calm = (a: number, l: number, roof: boolean): Tunnel | null => {
+      if (a < s0 + 8 || a >= s0 + L) return null;
+      for (const len of roof ? ROOF_BACKS : EYE_LENS) {
+        const t = this.slimAt(k, b, out.length, a, l, roof, len, end, hits, others);
+        if (t && !this.flownOver(t, hits)) return t;
+        rough ??= t;
+      }
+      return null;
+    };
+    const lay = (t: Tunnel | null): void => {
+      if ((t ??= rough)) { out.push(t); others.push(t); }
+      rough = null;
+    };
+    for (const q of others.slice()) {
+      let t: Tunnel | null = null;
+      for (const roof of [true, false]) for (let gap = 36; gap <= 60 && !t; gap += 6) t = calm(q.sb + gap, q.l, roof);
+      lay(t);
+    }
+    const pick = hash2(this.seed ^ 0x3c5d, this.key(k, b)) % ROOF_AT.length;
+    if (!out.some((t) => t.end !== undefined)) {
+      let t: Tunnel | null = null;
+      for (let i = 0; i < ROOF_AT.length && !t; i++) for (let a = s0 + 14; a < s0 + L && !t; a += 4) t = calm(a, bc + ROOF_AT[(pick + i * 5) % ROOF_AT.length]!, true);
+      lay(t);
+    }
+    return out;
+  }
+
+  /** A slim tunnel from (a, l), or null if its ground is taken or too rough. */
+  private slimAt(k: number, b: number, n: number, a: number, l: number, roof: boolean, last: number, end: number, hits: readonly Feature[], others: readonly Tunnel[]): Tunnel | null {
+    const len = roof ? ROOF_LIP + last : last, e = a + len;
+    if (e > end) return null;
+    const side = TUBE_W + SLIM_MARGIN + SLIM_SIDE; // (spurHalf of a slim one)
+    if (Math.abs(l - this.fp.bandCenter(b)) + side > BAND_HALF) return null;
+    for (const q of others) if (q.sa < e + 24 && q.sb > a - 24 && Math.abs(q.l - l) < this.sideOf(q) + side + 2) return null;
+    for (const f of hits) {
+      if (f.s >= e + 8 || f.s + Math.max(2, f.length) + 4 <= a - 6) continue;
+      const far = Math.abs(f.lateral - l) - f.width / 2;
+      if (far >= side + CLEAR || f.kind === 'glade') continue;
+      // (clear of the tube, its mouths and the landing; built snow clear of the whole spur)
+      if (far < TUBE_W + 6 || SHAPED_KINDS.has(f.kind) || AREA_KINDS.has(f.kind)) return null;
+    }
+    // Steep enough that the climbing floor still falls, its back never a wall.
+    for (let u = 0; roof && u < len; u += 16) {
+      const fall = (this.columnAt(a + u, l) - this.columnAt(a + u + 16, l)) / (16 * Math.cos(this.fp.pitchAt(a + u)));
+      if (u < ROOF_LIP && fall < 0.28) return null;
+    }
+    if (this.atPeak(a, e, l) || !this.smooth(a, e, l, TUBE_W, hits) || !this.roadClear(a, e, l, side)) return null;
+    const route: Route = { side: -1, lifted: false, kick: NaN, from: 0, to: roof ? ROOF_LIP + 3 : len };
+    const t: Tunnel = { id: 2 ** 45 + ((k * 64 + b + 32) * 8 + 6) * 4 + n, sa: a, sb: e, l, amp: 0, waves: 0, hump: SLIM_HUMP, dig: 0, routes: [route], prof: null, slim: true };
+    if (roof) t.end = ROOF_LIP;
+    if (roof && !(this.layBack(t) && this.roofLands(t, hits))) return null;
+    return t;
+  }
+
+  /** Builds a roof kicker's landing: false where its foot lies too deep to fill up. */
+  private layBack(t: Tunnel): boolean {
+    const lip = t.sa + t.end!, n = Math.round((t.sb - lip) / BACK_STEP), y0 = this.columnAt(lip, t.l) + t.hump, y1 = this.columnAt(t.sb, t.l);
+    t.back = new Float64Array(n + 1);
+    for (let i = 0; i <= n; i++) {
+      t.back[i] = Math.max(0, y0 + ((y1 - y0) * i) / n - this.columnAt(lip + i * BACK_STEP, t.l));
+      if (t.back[i]! > ROOF_FILL) return false;
+    }
+    return true;
+  }
+
+  /** Would a fast rider leave the snow above a slim tunnel's mouth at (a, l) and come down on its spur instead of riding in? */
+  private flownOver(t: Tunnel, hits: readonly Feature[]): boolean {
+    return thrownOver((s) => this.openGround(s, t.l, hits), Math.cos(this.fp.pitchAt(t.sa)), t.sa, MOUTH_SPEEDS, MOUTH_OVER);
+  }
+
+  /** The ground at (s, l) with the hits on it, m (without snow or spurs). */
+  private openGround(s: number, l: number, hits: readonly Feature[]): number {
+    let h = this.columnAt(s, l);
+    for (const f of hits) if (s > f.s && s < f.s + f.length && Math.abs(l - f.lateral) < f.width / 2 + 45) h += this.fp.heightAt(f, s - f.s, l);
+    return h;
+  }
+
+  /** Does the snow below a roof kicker's hole take its flight softly, slow or fast? */
+  private roofLands(t: Tunnel, hits: readonly Feature[]): boolean {
+    const lip = t.sa + t.end!, l = t.l, cp = Math.cos(this.fp.pitchAt(lip));
+    const y = (s: number): number => this.openGround(s, l, hits) + this.humpOf(t, s, l);
+    const a = Math.atan((this.columnAt(lip, l) - this.columnAt(lip - 6, l)) / (6 * cp) + (t.hump * ROOF_POW) / ((t.end! - ROOF_FROM) * cp));
+    return ROOF_SPEEDS.every((v, i) => landingHit(y, cp, lip, y(lip), a, v) < ROOF_HIT[i]!);
   }
 
   private fit(k: number, b: number, n: number, line: number, kind: (typeof KINDS)[number], from: number, to: number, l: number, hits: readonly Feature[]): Tunnel | null {
@@ -415,12 +665,29 @@ export class Tunnels {
     return true;
   }
 
+  /** This mountain's pass roads, for where they lie (not their heights). */
+  private get passRoads(): PassRoads { return (this.roads ??= new PassRoads(this.seed, { natural: () => 0, centerY: () => 0 }, SPAWN_S)); }
+
+  /**
+   * Could a rider who leaves the snow at (s, l) come down on a pull-out, where a helicopter may wait
+   * (HeliStop)? Down the hill and up to ten degrees aside, as far as a fast flight and its landing take.
+   */
+  overPullout(s: number, l: number): boolean {
+    const r = this.passRoads;
+    for (let n = r.nearestRoad(s) - 1; n <= r.nearestRoad(s + FLIGHT) + 1; n++) {
+      if (!r.built(n)) continue;
+      const lot = r.lotNear(n, l), ds = lot.roadS + LOT_DEPTH / 2 - s;
+      if (ds > 0 && ds < FLIGHT && Math.abs(lot.l - l) < HELI + 0.18 * ds) return true;
+    }
+    return false;
+  }
+
   /**
    * Is the stretch a..e at lateral l (give or take `side`) clear of the pass roads (their shelf, bank,
    * fill and pull-outs)? A road crossing a spur's mouth left a flat shelf and then a cut dropping into it.
    */
   private roadClear(a: number, e: number, l: number, side: number): boolean {
-    const r = (this.roads ??= new PassRoads(this.seed, { natural: () => 0, centerY: () => 0 }, SPAWN_S));
+    const r = this.passRoads;
     for (let n = r.nearestRoad(a) - 1; n <= r.nearestRoad(e) + 1; n++) {
       if (!r.built(n)) continue;
       for (let x = l - side; x <= l + side + 0.01; x += Math.max(1, side / 4)) {
@@ -448,7 +715,7 @@ export class Tunnels {
     let p2 = NaN, p1 = NaN;
     // The bare ground first (cheap: most spots fail here).
     for (let s = a - 6; s <= b + 6; s += 4) {
-      const c = g.groundOffset(s, l), lo = g.groundOffset(s, l - half), hi = g.groundOffset(s, l + half);
+      const c = this.offsetAt(s, l), lo = this.offsetAt(s, l - half), hi = this.offsetAt(s, l + half);
       if (Math.abs(hi - lo) > half * 2 * 0.45) return false;
       if (Math.abs(c - (lo + hi) / 2) > 2 + half * 0.05) return false;
       if (!Number.isNaN(p2) && Math.abs(p2 - 2 * p1 + c) > 3) return false;
@@ -465,9 +732,9 @@ export class Tunnels {
     }
     let q1 = NaN;
     for (let s = a - 6; s <= b + 6; s += 4) {
-      const c = g.groundOffset(s, l), q = c + this.shapedBy(near, s, l);
+      const c = this.offsetAt(s, l), q = c + this.shapedBy(near, s, l);
       if (near.length > 0) {
-        const qlo = g.groundOffset(s, l - half) + this.shapedBy(near, s, l - half), qhi = g.groundOffset(s, l + half) + this.shapedBy(near, s, l + half);
+        const qlo = this.offsetAt(s, l - half) + this.shapedBy(near, s, l - half), qhi = this.offsetAt(s, l + half) + this.shapedBy(near, s, l + half);
         if (Math.abs(qhi - qlo) > half * 2 * 0.45 || Math.abs(q - (qlo + qhi) / 2) > 2 + half * 0.05) return false;
       }
       if (!Number.isNaN(q1) && g.runY(s - 4) + q1 - g.runY(s) - q > 4 * Math.cos(g.pitchAt(s)) * Math.tan(MAX_GRADE)) return false;
@@ -477,15 +744,33 @@ export class Tunnels {
   }
   private readonly nearHits: Feature[] = [];
 
-  /** The system whose spur reaches (s, l), if any (systems never overlap: at most one does). */
+  /** The mountain's own relief at exactly (s, l), kept: the searches try one line down a face every few metres and ask about the same spots each time. */
+  private offsetAt(s: number, l: number): number {
+    let line = this.offsets.get(l);
+    if (!line) {
+      if (this.offsets.size > 400) this.offsets.clear();
+      this.offsets.set(l, (line = new Map()));
+    }
+    let y = line.get(s);
+    if (y === undefined) line.set(s, (y = this.fp.groundOffset(s, l)));
+    return y;
+  }
+  private readonly offsets = new Map<number, Map<number, number>>();
+
+  /** The system whose spur reaches (s, l), if any: the one with the nearest tube, where a spur's flank and a gallery's reach share ground. */
   private systemAt(s: number, l: number, pad: number): Tunnel | null {
     const L = this.fp.sectionLength, k = Math.floor(s / L), b = this.fp.bandOf(l);
+    let best: Tunnel | null = null, near = Infinity;
     for (let q = k - 1; q <= k + 1; q++) {
-      for (const t of this.tunnels(q, b)) {
-        if (s >= t.sa - pad && s <= t.sb + pad && Math.abs(l - t.l) <= this.sideOf(t) + pad) return t;
+      const list = this.tunnels(q, b);
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i]!;
+        if (s < t.sa - pad || s > t.sb + pad || Math.abs(l - t.l) > this.sideOf(t) + pad) continue;
+        const d = Math.abs(l - (t.gorge ? this.sweepOf(t, s - t.sa) : t.l));
+        if (d < near) { near = d; best = t; }
       }
     }
-    return null;
+    return best;
   }
 
   /** Systems whose field reaches s, l. */
@@ -513,7 +798,7 @@ export class Tunnels {
 
   /** How far under the snow a floor can lie: the spur's highest lift, m. */
   // (a spur's: two spurs' lifts can stack where they overlap, and its floor may cut under the old snow)
-  maxDepth(t: Tunnel): number { return t.dig > 0 ? t.dig + DIVE + HALL_DIVE + 12 : 2 * t.hump * 1.13 + CHORD_DIG; }
+  maxDepth(t: Tunnel): number { return t.gorge ? t.gorge.height + 5 : t.dig > 0 ? t.dig + DIVE + HALL_DIVE + 12 : 2 * t.hump * 1.13 + CHORD_DIG; }
 
   /** The bare ground at (s, l): the run's line, the snowfield and the landforms, before any hit or snow. */
   private bareAt(s: number, l: number, slot = 0): number {
@@ -522,6 +807,31 @@ export class Tunnels {
       this.bareY[slot] = this.fp.runY(s) + this.fp.groundOffset(s, l);
     }
     return this.bareY[slot]!;
+  }
+
+  /** As bareAt, for the search that asks about the same few lines down a face again and again: kept every 2 m down each. */
+  private columnAt(s: number, l: number): number {
+    if (this.column.size > 40000) this.column.clear();
+    const i = Math.floor(s / 2), f = s / 2 - i, a = this.columnNode(i, l);
+    return a + (this.columnNode(i + 1, l) - a) * f;
+  }
+
+  private columnNode(i: number, l: number): number {
+    const key = i * 65536 + Math.round(l * 4) + 32768;
+    let y = this.column.get(key);
+    if (y === undefined) this.column.set(key, (y = this.fp.runY(i * 2) + this.fp.groundOffset(i * 2, l)));
+    return y;
+  }
+
+  private readonly column = new Map<number, number>();
+
+  /** The snow at (s, l) with no hit on it, kept per slot as bareAt's. */
+  private openAt(s: number, l: number, slot: number): number {
+    if (s !== this.openS[slot] || l !== this.openL[slot]) {
+      this.openS[slot] = s; this.openL[slot] = l;
+      this.openY[slot] = this.fp.runY(s) + this.fp.groundOffset(s, l) + this.fp.snowDepth(s, l);
+    }
+    return this.openY[slot]!;
   }
 
   /** 0..1: how far down a dug system's floors are at s (0 at the mouths). */
@@ -537,10 +847,16 @@ export class Tunnels {
    */
   private baseOf(t: Tunnel, s: number, l: number, h: number, c: number, slot = 0): number {
     if (t.dig > 0) return this.bareAt(s, c, slot) - t.dig * this.digOf(t, Math.min(t.sb, Math.max(t.sa, s)));
+    // (a gallery's: the snow as it would lie without the gorge's walls, so it runs out level onto the gorge floor)
+    if (t.gorge) {
+      // (flat across once inside, as a spur's)
+      const m = t.routes[slot]!, u = s - t.sa, w = smooth01((u - m.from!) / 14) * smooth01((m.to! - u) / 14), open = this.openAt(s, l, slot);
+      return w <= 0 ? open : open + (this.openAt(s, c, slot + 2) - open) * w;
+    }
     // A spur's floor: the slope's own snow at the mouths, and inside the old snow along its centre
     // smoothed out (profileOf), flat across: no sudden drop or bump of the slope shows in it. It never cuts
     // more than CHORD_DIG under the old snow, nor rises over it by more than the spur leaves room for a roof.
-    const hump = this.humpOf(t, s, l), snow = h - hump, u = s - t.sa, len = t.sb - t.sa;
+    const hump = this.humpOf(t, s, l), snow = h - hump, u = s - t.sa, len = t.end ?? t.sb - t.sa;
     const w = smooth01(u / CHORD_IN) * smooth01((len - u) / CHORD_IN);
     if (w <= 0) return snow;
     // (all read down the centre line, so the floor is flat across)
@@ -583,6 +899,8 @@ export class Tunnels {
     // and under each other and meet again at one exit.
     const th = (Math.PI * t.waves * u) / len, sn = Math.sin(th);
     o.bank = 0; o.cup = 0;
+    if (t.gorge) return this.galleryAt(t, r, u);
+    if (t.end !== undefined) return this.roofKickerAt(t, t.end, u);
     if (t.hump > 0) {
       // A spur: a bobsleigh line, its curves banked (see BANK_V), its floor a powder U.
       const w0 = this.weave(t, u - 1), w1 = this.weave(t, u), w2 = this.weave(t, u + 1);
@@ -628,6 +946,58 @@ export class Tunnels {
     return o;
   }
 
+  /** A gallery's line at u: one long sweep from the slope outside in under the rim to the gorge floor, banked like a spur's curves. */
+  private sweepOf(t: Tunnel, u: number): number {
+    const r = t.routes[0]!;
+    return t.l + r.side * t.amp * (1 - 2 * sweep01((u - r.from!) / (r.to! - r.from!)));
+  }
+
+  private galleryAt(t: Tunnel, r: Route, u: number): RouteAt {
+    const o = this.ra, m = t.routes[0]!, c0 = this.sweepOf(t, u - 1), c1 = this.sweepOf(t, u), c2 = this.sweepOf(t, u + 1);
+    o.rise = 0; o.w = TUBE_W; o.ht = TUBE_H; o.hall = 0;
+    let c = c1, dc = (c2 - c0) / 2;
+    if (r.sky) {
+      // The sky hole's chute: straight down the rim, its ramp done before it draws near the gallery, then into it.
+      const join = smooth01((u - r.sky.down - 2) / 34), join2 = smooth01((u - r.sky.down - 1) / 34);
+      c = r.sky.l + (c1 - r.sky.l) * join;
+      dc = r.sky.l + (c2 - r.sky.l) * join2 - c;
+      o.rise = u <= 0 ? r.sky.top + 0.1 - u : r.sky.top * (1 - ramp01(u / r.sky.down));
+      o.w = SKY_W + (TUBE_W - SKY_W) * join; o.ht = SKY_H + (TUBE_H - SKY_H) * join;
+    } else {
+      const ends = smooth01((u - m.from! - 4) / 20) * smooth01((m.to! - u - 22) / 20);
+      o.bank = Math.max(-BANK_MAX, Math.min(BANK_MAX, -(c2 - 2 * c1 + c0) * (BANK_V * BANK_V) / 9.81)) * ends;
+      o.cup = 0.6 * ends;
+    }
+    o.c = c;
+    o.cosA = 1 / Math.sqrt(1 + dc * dc);
+    return o;
+  }
+
+  /** A roof kicker's tube: straight, its floor curving up through the spur to the lip in the hole, its vault drawn in round the hole. */
+  private roofKickerAt(t: Tunnel, end: number, u: number): RouteAt {
+    const o = this.ra, near = smooth01((u - end + 38) / 22);
+    o.c = t.l; o.cosA = 1; o.hall = 0;
+    o.rise = u >= end ? this.humpOf(t, t.sa + u, t.l) + 0.05 : t.hump * (Math.max(0, u - ROOF_FROM) / (end - ROOF_FROM)) ** ROOF_POW;
+    o.w = TUBE_W + (ROOF_W - TUBE_W) * near; o.ht = TUBE_H + (ROOF_H - TUBE_H) * near;
+    o.cup = 0.7 * smooth01((u - 2) / 14) * smooth01((end - 14 - u) / 20);
+    return o;
+  }
+
+  /** How far (s) lies in from the system's nearer end, m (a roof kicker's far end is its hole). */
+  fromMouth(t: Tunnel, s: number): number {
+    return Math.min(s - t.sa - (t.routes[0]!.from ?? 0), t.end !== undefined ? t.sa + t.end - s : t.sb - s);
+  }
+
+  /** How much snow lies over the ground system t's floors are laid on, at (s, l): a spur's lift or a gorge's wall, m. */
+  private liftOf(t: Tunnel, s: number, l: number): number {
+    return t.gorge ? this.fp.heightAt(t.gorge, s - t.gorge.s, l) : this.humpOf(t, s, l);
+  }
+
+  /** Does route r run at s at all? */
+  private runs(t: Tunnel, r: Route, s: number, pad = 0): boolean {
+    return s >= t.sa + (r.from ?? 0) - pad && s <= t.sa + (r.to ?? t.sb - t.sa) + pad;
+  }
+
   /** A spur's centre line off its line l at u m in: curves eased in from the mouths, m. */
   private weave(t: Tunnel, u: number): number {
     const len = t.sb - t.sa;
@@ -658,9 +1028,9 @@ export class Tunnels {
     const t = this.systemAt(s, l, 8 + r);
     if (!t) return false;
     const ss = Math.min(t.sb, Math.max(t.sa, s));
-    const dug = t.dig > 0 ? t.dig * this.digOf(t, ss) : this.humpOf(t, ss, t.l);
     for (const ro of t.routes) {
-      const p = this.at(t, ro, ss);
+      if (!this.runs(t, ro, ss, 6)) continue;
+      const p = this.at(t, ro, ss), dug = t.dig > 0 ? t.dig * this.digOf(t, ss) : this.liftOf(t, ss, t.gorge ? p.c : t.l);
       if (dug - p.rise - p.ht > 4) continue;
       if (Math.abs(l - p.c) < p.w + 4 + r) return true;
     }
@@ -674,12 +1044,16 @@ export class Tunnels {
 
   /** The spur's lift of the bare slope at (s, l), m. */
   humpOf(t: Tunnel, s: number, l: number): number {
-    const u = s - t.sa, len = t.sb - t.sa, ad = Math.abs(l - t.l), half = this.humpHalf(t);
-    if (t.hump <= 0 || u <= 0 || u >= len || ad >= half + HUMP_SIDE) return 0;
-    const along = u < RISE ? smooth01(u / RISE) : u > len - FALL ? smooth01((len - u) / FALL) : 1;
-    const across = ad < half ? 1 : smooth01(1 - (ad - half) / HUMP_SIDE);
+    const u = s - t.sa, len = t.sb - t.sa, ad = Math.abs(l - t.l), half = this.humpHalf(t), flank = t.slim ? SLIM_SIDE : HUMP_SIDE;
+    if (t.hump <= 0 || u <= 0 || u >= len || ad >= half + flank) return 0;
+    const rise = t.slim ? SLIM_RISE : RISE, fall = t.slim ? SLIM_RISE : FALL, across = ad < half ? 1 : smooth01(1 - (ad - half) / flank);
+    if (t.back && u >= t.end!) {
+      const x = (u - t.end!) / BACK_STEP, i = Math.min(t.back.length - 2, Math.floor(x));
+      return (t.back[i]! + (t.back[i + 1]! - t.back[i]!) * (x - i)) * across;
+    }
+    const along = u < rise ? smooth01(u / rise) : t.end === undefined && u > len - fall ? smooth01((len - u) / fall) : 1;
     // (wind-built, so not a perfect loaf: a little lumpy on top)
-    const lumps = 1 + 0.12 * valueNoise2(this.seed + 911, s * 0.06, l * 0.06);
+    const lumps = t.slim ? 1 : 1 + 0.12 * valueNoise2(this.seed + 911, s * 0.06, l * 0.06);
     return t.hump * along * across * lumps;
   }
 
@@ -714,6 +1088,7 @@ export class Tunnels {
   routeNear(t: Tunnel, s: number, l: number): Route {
     let best = t.routes[0]!, bd = Infinity;
     for (const r of t.routes) {
+      if (r.sky && !this.runs(t, r, s)) continue;
       const d = Math.abs(l - this.at(t, r, s).c);
       if (d < bd) { bd = d; best = r; }
     }
@@ -747,10 +1122,10 @@ export class Tunnels {
    * The routes' air is the union of theirs.
    */
   tubeField(t: Tunnel, s: number, l: number, y: number, h: number): number {
-    const cap = Math.max(t.sa - s, s - t.sb);
     let d = h - y;
     for (let i = 0; i < t.routes.length; i++) {
-      const p = this.at(t, t.routes[i]!, s), base = this.baseOf(t, s, l, h, p.c, i);
+      const r = t.routes[i]!, cap = Math.max(t.sa + (r.sky ? -3 : r.from ?? 0) - s, s - t.sa - (r.to ?? t.sb - t.sa));
+      const p = this.at(t, r, s), base = this.baseOf(t, s, l, h, p.c, i);
       // (the vault tilts with the bank; the floor is its tilted line with the powder U on it)
       const floor0 = base + p.rise + this.tilt(p, l), floor = floor0 + this.cupOf(p, l);
       const pipe = PIPE * smooth01((h - base) / 4);
@@ -785,6 +1160,7 @@ export class Tunnels {
     // The route the rider is in: under its vault, over its floor (the highest such, where two stack).
     let floor = NaN, roof = NaN;
     for (let i = 0; i < t.routes.length; i++) {
+      if (!this.runs(t, t.routes[i]!, ss, BLEND)) continue;
       const p = this.at(t, t.routes[i]!, ss), dl = Math.min(1, Math.abs((l - p.c) * p.cosA) / (p.w + BLEND));
       if (dl >= 1) continue;
       const f0 = this.baseOf(t, ss, l, h, p.c, i) + p.rise + this.tilt(p, l), f = f0 + this.cupOf(p, l), top = f0 + p.ht * Math.sqrt(1 - dl * dl);
@@ -811,21 +1187,21 @@ export class Tunnels {
 
   /**
    * Walls and vault: how far a point at y sits in their snow (0 in the air) and which way is out
-   * (written to `out` as ds, dl, dy, a unit vector). Only under the spur's surface.
+   * (written to `out` as ds, dl, dy, a unit vector), kept `clear` metres off it. Only under the spur's surface.
    */
-  wallPush(s: number, l: number, y: number, h: number, height: HeightFn, out: Float64Array): number {
+  wallPush(s: number, l: number, y: number, h: number, height: HeightFn, out: Float64Array, clear = 0.05): number {
     if (y > h - 0.25) return 0;
     const list = this.around(s, l, this.probe, BLEND + 1);
     if (list.length === 0) return 0;
     const f = this.fieldAt(s, l, y, h, list);
-    if (f <= -0.05) return 0;
+    if (f <= -clear) return 0;
     const e = 0.3;
     const gs = this.fieldAt(s + e, l, y, height(s + e, l), list) - this.fieldAt(s - e, l, y, height(s - e, l), list);
     const gl = this.fieldAt(s, l + e, y, height(s, l + e), list) - this.fieldAt(s, l - e, y, height(s, l - e), list);
     const gy = this.fieldAt(s, l, y + e, h, list) - this.fieldAt(s, l, y - e, h, list);
     const n = Math.hypot(gs, gl, gy) || 1;
     out[0] = -gs / n; out[1] = -gl / n; out[2] = -gy / n;
-    return f + 0.05;
+    return f + clear;
   }
 
   /** How dark it is at (s, l, y) under ground h: 0 outside, toward 1 deep in a tube. */
@@ -833,8 +1209,7 @@ export class Tunnels {
     if (y > h - 0.5) return 0;
     const t = this.systemAt(s, l, BLEND + 1);
     if (!t) return 0;
-    const fromMouth = Math.min(s - t.sa, t.sb - s);
-    return smooth01((fromMouth - 3) / 12) * smooth01((h - y - 1) / 3);
+    return smooth01((this.fromMouth(t, s) - 3) / 12) * smooth01((h - y - 1) / 3);
   }
 
   /** The take-off of a hall's kicker or a dug system's exit kicker: a rider leaving it is meant to fly. */
@@ -842,6 +1217,7 @@ export class Tunnels {
     const t = this.systemAt(s, l, 0);
     if (!t) return false;
     const u = s - t.sa;
+    if (t.end !== undefined) return Math.abs(u - t.end) <= 1.5 && Math.abs(l - t.l) < ROOF_W - 0.5;
     for (const r of t.routes) {
       const hall = !Number.isNaN(r.kick) && Math.abs(u - r.kick) <= 1.5, exit = t.dig > 0 && Math.abs(t.sb - EXIT_AT - s) <= 1.5;
       if (!hall && !exit) continue;

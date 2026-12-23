@@ -64,8 +64,12 @@ export class TunnelProps {
     this.origin.copy(o);
   }
 
+  /** Are the sections of a stretch there to read (MountainClient.laidOut)? */
+  laidOut: ((s0: number, s1: number, l0: number, l1: number) => boolean) | null = null;
+
   update(riderS: number, riderL: number): void {
     if (Math.abs(riderS - this.atS) < 6 && Math.abs(riderL - this.atL) < 6) return;
+    if (this.laidOut && !this.laidOut(riderS - 160, riderS + 520, riderL - 320, riderL + 320)) return;
     this.atS = riderS; this.atL = riderL;
     const list = this.tunnels.within(riderS - 160, riderS + 520, riderL - 320, riderL + 320, this.found);
     list.sort(this.byNear);
@@ -105,7 +109,8 @@ export class TunnelProps {
     // Inside: studs in both walls, each route its own colour; brighter and higher round the hall.
     for (let r = 0; r < t.routes.length; r++) {
       const route = t.routes[r]!;
-      for (let u = 10; u < len - 8; u += 12) {
+      for (let u = (route.from ?? 0) + 10; u < (route.to ?? len) - (t.end !== undefined ? 24 : 8); u += 12) {
+        if (route.sky && (u < 28 || u > route.sky.down)) continue; // (a chute's open top and its way into the gallery stay dark)
         const s = t.sa + u, p = tn.at(t, route, s), c = p.c, w = p.w, cosA = p.cosA, hall = p.hall;
         const f = floorOf(r, s);
         for (const sd of [-1, 1]) {

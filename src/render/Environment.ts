@@ -221,6 +221,12 @@ export class Environment {
     scene.add(this.flareAnchor);
   }
 
+  /** Where the range's middle height is held, scene metres (null: at the viewer's height, climbing as they come down). */
+  rangeY: number | null = null;
+
+  /** For the one big mountain: the rest of the range stands further off and lower than it. */
+  lowerRange(): void { this.ranges.scale.set(2.6, 1.3, 2.6); }
+
   /** Keep infinite things around the viewer and the shadow frustum on the rider. */
   update(viewer: THREE.Vector3, focus: THREE.Vector3): void {
     this.sky.position.copy(viewer);
@@ -230,7 +236,7 @@ export class Environment {
     // and the valley slowly turns, so every kilometre looks out on a different horizon.
     if (viewer.y > this.topY) this.topY = viewer.y;
     const sunk = 1 - Math.exp(-(this.topY - viewer.y) / 2600);
-    this.ranges.position.y += 700 * sunk;
+    if (this.rangeY === null) this.ranges.position.y += 700 * sunk; else this.ranges.position.y = this.rangeY;
     this.ranges.rotation.y = 0.32 * sunk;
     this.flareAnchor.position.copy(viewer).addScaledVector(SUN_DIR, 3000);
     // Shadow camera centred slightly ahead of the rider, snapped to whole shadow-map texels in the

@@ -131,6 +131,9 @@ export class KickerRenderer {
     this.dirty = true;
   }
 
+  /** True while another thread lays the sections out: then none is laid out here, a missing one is waited for. */
+  waits: (() => boolean) | null = null;
+
   update(riderS: number, riderL: number): void {
     const cv = this.covered;
     const moved = !(Math.abs(riderS - this.atS) < 4 && Math.abs(riderL - this.atL) < 4);
@@ -145,9 +148,10 @@ export class KickerRenderer {
     const k0 = Math.max(1, Math.floor((riderS - 80) / L)), k1 = Math.floor((riderS + this.range) / L);
     const b0 = fp.bandOf(riderL - this.side), b1 = fp.bandOf(riderL + this.side);
     let pending = false;
+    const most = this.waits?.() ? 0 : SECTIONS_PER_UPDATE;
     for (let k = k0; k <= k1; k++) for (let b = b0; b <= b1; b++) {
       // (laying out a far section costs a few milliseconds: a couple per update, nearest first)
-      if (!fp.sectionReady(k, b)) { if (laid >= SECTIONS_PER_UPDATE) { pending = true; continue; } laid++; }
+      if (!fp.sectionReady(k, b)) { if (laid >= most) { pending = true; continue; } laid++; }
       const list = fp.kickers(k, b);
       for (let i = 0; i < list.length; i++) {
         const f = list[i]!;

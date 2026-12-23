@@ -1,0 +1,110 @@
+import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
+import { FeaturePlacer } from './FeaturePlacer';
+import type { MountainShape } from './MountainShape';
+import { MountainSpline } from './MountainSpline';
+import { SlopeSpline } from './SlopeSpline';
+import type { Tunnel, Tunnels } from './Tunnels';
+
+/** Loose snow on a ridge, metres: the same from both its faces. */
+const RIDGE_SNOW = 0.5;
+const NO_TUNNELS: readonly Tunnel[] = [];
+
+/**
+ * The course designer on a mountain with several faces (MountainShape). Each face is laid out as the
+ * slope always was; only the ridges between them stay bare: no hit, tree, rock or tunnel stands on one.
+ */
+export class MountainPlacer extends FeaturePlacer {
+  private readonly bored: Tunnels;
+
+  constructor(seed: number, readonly shape: MountainShape) {
+    super(seed);
+    shape.shoulder = (s, l) => super.summit(s, l);
+    const t = (this.bored = super.tunnels);
+    // Tunnels keeps its systems by k * 64 + b + 32, which names one band only while |b| < 32: bands of
+    // the other faces would be handed face 0's tunnels. (Belongs in Tunnels.key; changed from here
+    // while that file has another thread's unfinished work in it.)
+    const own = t as unknown as { key: (k: number, b: number) => number; sideOf: (t: Tunnel) => number };
+    own.key = (k, b) => (b >= -32 && b < 32 ? k * 64 + (b + 32) : 2 ** 40 + k * 65536 + (b + 32768));
+    const lay = t.tunnels.bind(t);
+    // (each by the ground it really takes: near the top a band is part open face, part ridge)
+    const kept = new WeakMap<readonly Tunnel[], readonly Tunnel[]>();
+    t.tunnels = (k, b) => {
+      const all = lay(k, b);
+      if (all.length === 0) return NO_TUNNELS;
+      let list = kept.get(all);
+      if (!list) {
+        list = all.every((q) => this.clear(q, own.sideOf(q))) ? all : all.filter((q) => this.clear(q, own.sideOf(q)));
+        kept.set(all, list);
+      }
+      return list;
+    };
+    this.setKeepOut(null);
+  }
+
+  override get tunnels(): Tunnels { return this.bored ?? super.tunnels; }
+
+  /** Does all of a tunnel, `side` metres to either side of its line, lie out on the open face? */
+  private clear(t: Tunnel, side: number): boolean {
+    // (a face widens down the hill, so its upper end is the narrow one)
+    return !this.shape.onRidge(t.sa - 25, t.l - side) && !this.shape.onRidge(t.sa - 25, t.l + side);
+  }
+
+  override setKeepOut(test: ((s: number, l: number, margin: number) => boolean) | null): void {
+    // (beside the start a wide rock band may run out onto the ridge's edge: without it the whole section would be laid out anew)
+    super.setKeepOut((s, l, m) => this.shape.onRidge(s, l, s < 330 ? m - 20 : m) || (test !== null && test(s, l, m)));
+  }
+
+  override summit(s: number, l: number): number { return this.shape.summit(s, l); }
+
+  override mountainRelief(s: number, l: number): number {
+    return super.mountainRelief(s, l) + this.shape.ridge(s, l) + this.shape.ribs(s, l) + this.shape.carve(s, l);
+  }
+
+  override snowDepth(s: number, l: number): number {
+    const own = this.shape.own(s, l);
+    return own >= 1 ? super.snowDepth(s, l) : own <= 0 ? RIDGE_SNOW : RIDGE_SNOW + (super.snowDepth(s, l) - RIDGE_SNOW) * own;
+  }
+}
+
+/** The run, the course on it and the shape it stands in: the same on every thread and for everyone in a room. */
+export interface World {
+  spline: SlopeSpline;
+  features: FeaturePlacer;
+  /** null: the plain slope, as it always was. */
+  shape: MountainShape | null;
+  /** Last step of every chunk: on the ridges the face's own ground (and all built on it) gives way to the mountain's. */
+  finish(chunk: TerrainChunk, gen: ChunkGenerator): void;
+}
+
+export function makeWorld(seed: number, mountain: boolean): World {
+  if (!mountain) return { spline: new SlopeSpline({ seed }), features: new FeaturePlacer(seed), shape: null, finish: () => {} };
+  const spline = new MountainSpline({ seed }), shape = spline.shape;
+  return { spline, features: new MountainPlacer(seed, shape), shape, finish: (c, g) => finishRidges(shape, c, g) };
+}
+
+function finishRidges(shape: MountainShape, chunk: TerrainChunk, gen: ChunkGenerator): void {
+  const { s0, l0, ns, nl, heights } = chunk, s1 = s0 + gen.chunkLength, l1 = l0 + gen.width;
+  // (inside() is smallest at the top row and at one of the two sides)
+  if (Math.min(shape.inside(s0, l0), shape.inside(s0, l1), shape.inside(s1, l0), shape.inside(s1, l1)) > 321) return;
+  for (let i = 0; i < ns; i++) {
+    const s = s0 + i * gen.cell;
+    for (let j = 0; j < nl; j++) {
+      const l = l0 + j * gen.cell, own = shape.own(s, l);
+      if (own >= 1) continue;
+      const bare = shape.bareOffset(s, l), k = i * nl + j;
+      heights[k] = bare + own * (heights[k]! - bare);
+    }
+  }
+}
+
+/** The mountain without anything built on it, for the coarse view of all of it (no section is ever laid out). */
+export function bareDecorate(world: World): (chunk: TerrainChunk, gen: ChunkGenerator) => void {
+  return (chunk, gen) => {
+    world.features.attach(gen);
+    for (let i = 0; i < chunk.ns; i++) for (let j = 0; j < chunk.nl; j++) {
+      const k = i * chunk.nl + j;
+      chunk.heights[k] = chunk.heights[k]! + world.features.mountainRelief(chunk.s0 + i * gen.cell, chunk.l0 + j * gen.cell);
+    }
+    world.finish(chunk, gen);
+  };
+}

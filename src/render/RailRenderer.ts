@@ -40,7 +40,7 @@ class Merged {
     for (const s of slots) if (take(s)) floats += count(part(s).geometry) * 3;
     const g = this.mesh.geometry;
     if (floats > this.pos.length) {
-      const cap = Math.ceil(floats * 1.5);
+      const cap = Math.ceil(floats / 9 * 1.5) * 9; // (whole triangles: a buffer ending inside a vertex makes three.js work out NaN bounds)
       this.pos = new Float32Array(cap); this.nor = new Float32Array(cap);
       g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(this.nor, 3));
@@ -169,6 +169,8 @@ export class RailRenderer {
     this.dirty = true;
   }
 
+  /** Are the sections of a stretch there to read (MountainClient.laidOut)? */
+  laidOut: ((s0: number, s1: number, l0: number, l1: number) => boolean) | null = null;
   /** Seen from the helicopter: nothing here is ridden in the next moment, so everything waits for the snow under it (made on the spot it stops the picture). */
   aloft = false;
 
@@ -177,6 +179,8 @@ export class RailRenderer {
     const near = this.near, nearD = this.nearD;
     // What is in range hardly changes within a few metres.
     if (!this.waiting && Math.abs(riderS - this.atS) < 3 && Math.abs(riderL - this.atL) < 3) { if (this.dirty) this.redraw(); return; }
+    // (sections still being laid out on the mountain thread: what was drawn stays until they are here)
+    if (this.laidOut && !this.laidOut(riderS - 220, riderS + 350, riderL - 250, riderL + 250)) return;
     this.atS = riderS;
     this.atL = riderL;
     this.waiting = false;

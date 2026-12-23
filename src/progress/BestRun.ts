@@ -10,28 +10,38 @@ export const TOP = 24;
 const BUDGET = 1_200_000;
 /** A sideways jump between two samples no board makes (put back on the snow elsewhere): the track breaks. */
 const JUMP = 4;
+/**
+ * A step in lateral this big is the line crossing a ridge of the mountain (MountainShape): the other
+ * face counts its laterals from its own middle. Nothing lies between the two values: never blend them.
+ */
+const RIDGE = 5000;
+export const overRidge = (from: number, to: number): boolean => Math.abs(to - from) > RIDGE;
 /** Longest wait kept between two points, s: ghosts don't sit out a fall or a rest. */
 const MAX_WAIT = 1;
+/** Standing still this long is a stop worth noting, s; and how many falls and stops a run notes. */
+const STOP = 2, NOTES = 256;
 /**
  * Where runs are kept. The version is the terrain's: when the mountain changes under the lines
  * (new tunnels, gorges, kickers in the snow), raise it and the old runs, which would ride through
- * ground that is no longer there, are dropped (see forgetOldRuns). TrackMemory's old tracks go with them.
+ * ground that is no longer there, are no longer shown. The version just before stays stored, so a
+ * rider can still export those runs; older ones are dropped (see forgetOldRuns). TrackMemory's old
+ * tracks go with them.
  */
-const KEY = 'sbx.best.v2.';
+const KEY = 'sbx.best.v3.', BEFORE = 'sbx.best.v2.';
 
-/** Remove every entry under `family` but those of version `keep` (e.g. 'sbx.best.', 'sbx.best.v2.'): they free their space. */
-export function forgetOlder(storage: Pick<Storage, 'length' | 'key' | 'removeItem'>, family: string, keep: string): number {
+/** Remove every entry under `family` but those of the versions in `keep` (e.g. 'sbx.best.', 'sbx.best.v2.'): they free their space. */
+export function forgetOlder(storage: Pick<Storage, 'length' | 'key' | 'removeItem'>, family: string, ...keep: string[]): number {
   let gone = 0;
   for (let i = storage.length - 1; i >= 0; i--) {
     const k = storage.key(i);
-    if (k && k.startsWith(family) && !k.startsWith(keep)) { storage.removeItem(k); gone++; }
+    if (k && k.startsWith(family) && !keep.some((v) => k.startsWith(v))) { storage.removeItem(k); gone++; }
   }
   return gone;
 }
 /** Forget every kept run, this mountain's too (Settings > Reset ghosts). */
-export const forgetAllRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.', '\u0000');
-/** Drop the runs kept on an older mountain. */
-export const forgetOldRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.', KEY);
+export const forgetAllRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.');
+/** Drop the runs kept on a mountain older than the last one. */
+export const forgetOldRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.', KEY, BEFORE);
 
 /** What is stored at every point, and the unit it is rounded to. */
 const CHANNELS = {
@@ -71,10 +81,15 @@ export interface RunLine extends Readonly<Record<Channel, Float32Array>> {
   timed: boolean;
   /** False for a run kept before the grabs were: which grab its jumps held is not known. */
   grabs: boolean;
+  /** Where the rider fell or stood still, in riding order (absent: a run kept before they were noted). Only for reading a run afterwards; ghosts skip them. */
+  notes?: readonly RunNote[];
 }
 
+/** At point `i` of the line: a fall (`stood` 0), or a stop of `stood` seconds. */
+export interface RunNote { i: number; stood: number }
+
 /** One moment of the ride (reused by the caller). */
-export interface RideSample { s: number; l: number; down: boolean; time: number; y: number; yaw: number; flip: number; edge: number; rail: number; grab: number }
+export interface RideSample { s: number; l: number; down: boolean; time: number; y: number; yaw: number; flip: number; edge: number; rail: number; grab: number; crashed: boolean }
 
 const blank = (n: number): RunLine => ({
   score: 0, s0: 0, n: 0, timed: true, l: new Float32Array(n), down: new Float32Array(n), t: new Float32Array(n),
@@ -98,6 +113,11 @@ export class BestRun {
   private readonly at = { s: 0, l: 0, t: 0, y: 0, yaw: 0, flip: 0, edge: 0, time: 0, rail: 0, grab: 0 };
   /** The board has marked the snow without a break since the last stored point. */
   private marking = false;
+  /** Falls and stops of this run: the point, and the seconds stood (0: a fall). */
+  private notes = 0;
+  private readonly noteAt = new Int32Array(NOTES);
+  private readonly noteStood = new Float32Array(NOTES);
+  private lying = false;
   /** This run's place among the kept ones: it replaces itself as it goes on. */
   private mine: RunLine | null = null;
 
@@ -121,8 +141,11 @@ export class BestRun {
   /** Where the rider is now. Call every frame of the run. */
   record(p: RideSample): void {
     const { rec, at } = this;
+    if (p.crashed && !this.lying && this.started) this.note(rec.n, 0);
+    this.lying = p.crashed;
     if (!this.started) {
       this.started = true;
+      this.notes = 0;
       rec.s0 = Math.ceil(p.s / STEP) * STEP;
       rec.n = 0;
       at.t = 0;
@@ -131,11 +154,13 @@ export class BestRun {
       this.marking = p.down;
     } else if (p.s > at.s) {
       const t = at.t + Math.min(MAX_WAIT, Math.max(0, p.time - at.time));
+      // (at the very start the rider stands and looks: that is no stop)
+      if (rec.n > 0 && p.time - at.time > STOP) this.note(rec.n, p.time - at.time);
       const yaw = at.yaw + turn(at.yaw, p.yaw), flip = at.flip + turn(at.flip, p.flip);
-      this.marking &&= p.down && Math.abs(p.l - at.l) < JUMP;
+      this.marking &&= p.down && (Math.abs(p.l - at.l) < JUMP || overRidge(at.l, p.l));
       for (let s = rec.s0 + rec.n * STEP; s <= p.s && rec.n < MAX; s += STEP) {
         const i = rec.n++, f = (s - at.s) / (p.s - at.s);
-        rec.l[i] = at.l + (p.l - at.l) * f;
+        rec.l[i] = blendL(at.l, p.l, f);
         rec.t[i] = at.t + (t - at.t) * f;
         rec.y[i] = at.y + (p.y - at.y) * f;
         rec.yaw[i] = at.yaw + (yaw - at.yaw) * f;
@@ -159,12 +184,19 @@ export class BestRun {
     at.time = p.time;
   }
 
+  private note(i: number, stood: number): void {
+    if (this.notes >= NOTES) return;
+    this.noteAt[this.notes] = i;
+    this.noteStood[this.notes++] = stood;
+  }
+
   /** Keep the run so far if it is one of the best from this start. Safe to call at any time, any number of times. */
   keep(score: number): boolean {
     const { rec, top } = this;
     if (!this.started || rec.n < 2 || score <= 0) return false;
     if (!this.mine && top.length >= TOP && score <= top[TOP - 1]!.score) return false;
-    const n = rec.n, run: RunLine = { ...rec, score };
+    const n = rec.n, notes = Array.from({ length: this.notes }, (_, k): RunNote => ({ i: this.noteAt[k]!, stood: this.noteStood[k]! }));
+    const run: RunLine = { ...rec, score, notes };
     for (const c of NAMES) (run as Record<Channel, Float32Array>)[c] = rec[c].slice(0, n);
     if (this.mine) top.splice(top.indexOf(this.mine), 1);
     // Behind an equal score: the older run stays the one to beat.
@@ -179,6 +211,21 @@ export class BestRun {
   }
 }
 
+/** Lateral f (0..1) of the way from one sample to the next. */
+export const blendL = (from: number, to: number, f: number): number => (overRidge(from, to) ? (f < 0.5 ? from : to) : from + (to - from) * f);
+
+/** Stored lines: a step too big for one character is this one, then two that carry it. */
+const LEAP = 0x7fff, LEAP_AT = 0x100, LEAP_MID = 1 << 25, LEAP_LOW = 14;
+export const leap = (d: number): string => String.fromCharCode(LEAP, LEAP_AT + ((d + LEAP_MID) >> LEAP_LOW), LEAP_AT + ((d + LEAP_MID) & ((1 << LEAP_LOW) - 1)));
+export const isLeap = (str: string, i: number): boolean => str.charCodeAt(i) === LEAP;
+export const leapOf = (str: string, i: number): number => ((str.charCodeAt(i + 1) - LEAP_AT) << LEAP_LOW) + str.charCodeAt(i + 2) - LEAP_AT - LEAP_MID;
+/** How many points a stored string holds. */
+export function pointsOf(str: string): number {
+  let n = str.length;
+  for (let i = str.indexOf(String.fromCharCode(LEAP)); i >= 0; i = str.indexOf(String.fromCharCode(LEAP), i + 3)) n -= 2;
+  return n;
+}
+
 /**
  * Each channel is a string with one character per point: the rounded step from the point before,
  * offset into a range of plain characters (localStorage counts characters, whatever they are).
@@ -187,12 +234,15 @@ const ZERO = 0x4000, REACH = 0x3f00;
 export function encode(runs: readonly RunLine[]): string {
   return JSON.stringify(runs.map((r) => {
     const o: Record<string, unknown> = { score: r.score, s0: r.s0, timed: r.timed };
+    if (r.notes) o['notes'] = r.notes.map((a) => [a.i, Math.round(a.stood * 10) / 10]);
     for (const c of NAMES) {
       let was = 0, str = '';
       for (let i = 0; i < r.n; i++) {
-        const d = Math.max(-REACH, Math.min(REACH, Math.round(r[c][i]! / CHANNELS[c]) - was));
+        let d = Math.round(r[c][i]! / CHANNELS[c]) - was;
+        const far = c === 'l' && Math.abs(d) > REACH;
+        if (!far) d = Math.max(-REACH, Math.min(REACH, d));
         was += d;
-        str += String.fromCharCode(ZERO + d);
+        str += far ? leap(d) : String.fromCharCode(ZERO + d);
       }
       o[c] = str;
     }
@@ -206,14 +256,19 @@ export function decode(raw: string | null): RunLine[] {
     const o = JSON.parse(raw) as unknown;
     if (!Array.isArray(o)) return first(o as { score: number; s0: number; d: number[]; c: number[] });
     return (o as Record<string, unknown>[]).map((e) => {
-      const n = (e['l'] as string).length, r = blank(n);
+      const n = pointsOf(e['l'] as string), r = blank(n);
       for (const c of NAMES) {
         const str = e[c] as string | undefined;
         if (str === undefined) { if (c === 'grab') r.grabs = false; continue; } // a channel added since the run was kept: zero all along
-        if (str.length !== n) throw new Error('length');
-        for (let i = 0, q = 0; i < n; i++) r[c][i] = (q += str.charCodeAt(i) - ZERO) * CHANNELS[c];
+        if (pointsOf(str) !== n) throw new Error('length');
+        for (let i = 0, k = 0, q = 0; i < n; i++, k++) {
+          if (isLeap(str, k)) { q += leapOf(str, k); k += 2; } else q += str.charCodeAt(k) - ZERO;
+          r[c][i] = q * CHANNELS[c];
+        }
       }
       if (!Number.isFinite(e['score']) || !Number.isFinite(e['s0']) || n < 2) throw new Error('head');
+      const notes = e['notes'] as [number, number][] | undefined;
+      if (notes) r.notes = notes.map(([i, stood]) => ({ i, stood }));
       return Object.assign(r, { score: e['score'] as number, s0: e['s0'] as number, n, timed: e['timed'] === true });
     });
   } catch { return []; }
@@ -232,7 +287,11 @@ function first(o: { score: number; s0: number; d: number[]; c: number[] }): RunL
 
 /** A channel at point i + t (0..1), as a smooth curve through the points. */
 export function smoothAt(v: Float32Array, n: number, i: number, t: number): number {
-  const b = v[i]!, c = v[i + 1]!, a = i > 0 ? v[i - 1]! : b, d = i + 2 < n ? v[i + 2]! : c;
+  const b = v[i]!, c = v[i + 1]!;
+  if (overRidge(b, c)) return t < 0.5 ? b : c;
+  let a = i > 0 ? v[i - 1]! : b, d = i + 2 < n ? v[i + 2]! : c;
+  if (overRidge(a, b)) a = b;
+  if (overRidge(c, d)) d = c;
   return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
 }
 
