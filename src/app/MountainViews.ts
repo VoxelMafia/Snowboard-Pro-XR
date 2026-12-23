@@ -65,6 +65,8 @@ export function buildMountainViews(deps: MountainViewDeps) {
     terrainView.source = mountains[0];
     if (farView) mountains.push(farView.source = new MountainClient({ seed, cell: quality.farCell, width: 800, loose: false, grid: farView.grid }));
   }
+  // (each thread also makes its own ring's ground, for whoever looks that far: the helicopter)
+  if (farView?.source) (farView.source as MountainClient).serve(farTerrain);
   const railView = new RailRenderer(features, quality.name === 'desktop' ? 16 : 12, quality.name === 'desktop');
   carSave.attach(scene, terrain, quality.name === 'desktop');
   scene.add(railView.group);

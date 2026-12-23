@@ -26,7 +26,7 @@ function start({ seed, cell, width, loose, grid }: MountainConfig): void {
   features.attach(ground);
   const gen = loose ? ground : new ChunkGenerator(spline, { seed, cell, width, decorate });
   const baker = new TileBaker(gen, features, grid);
-  chunk = (index, li, out) => { out.set(ground.getChunk(index, li).heights); };
+  chunk = (index, li, out) => { out.set(gen.getChunk(index, li).heights); };
   section = (k, b) => ({ section: true, k, b, list: features.section(k, b) as Feature[] });
   tile = (index, li, out) => { for (const _ of baker.bake(out, index, li)) void _; };
   follow = (s, l) => {
