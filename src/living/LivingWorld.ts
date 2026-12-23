@@ -54,12 +54,14 @@ export class LivingWorld {
   readonly reactions: Reactions | null;
   readonly memory: TrackMemory | null;
   private readonly mark: LivingOptions['mark'];
+  private readonly sunDir: THREE.Vector3;
   private readonly toWorldXZ: ReactionWorld['toWorldXZ'];
 
   constructor(o: LivingOptions) {
     this.puffs = new SnowPuffs(o.light ? 300 : 1100, o.sunDir);
     this.group.add(this.puffs.mesh);
     this.mark = o.mark;
+    this.sunDir = o.sunDir;
     this.toWorldXZ = o.world.toWorldXZ;
     this.sluff = o.sluff === false ? null : new Sluff(o.ground, o.light ? 32 : 96, o.light ? 0.3 : 0.16, o.mark);
     this.reactions = o.reactions === false ? null : new Reactions(o.world, this.puffs, o.light);
@@ -101,6 +103,8 @@ export class LivingWorld {
       if (recording) this.memory.record(r.s, r.l, r.riding && !r.under);
       this.memory.feed(r.s, this.toWorldXZ, this.mark);
     }
+    const sun = this.sunDir;
+    this.puffs.sunny.value = THREE.MathUtils.smoothstep(r.nx * sun.x + r.ny * sun.y + r.nz * sun.z, -0.04, 0.12);
     this.puffs.update(dt);
   }
 }

@@ -34,6 +34,8 @@ export class SnowSheet {
   private zig = 0;
   private lump = 0;
   private quiet = 1e3;
+  /** Columns since the edge took hold: the sheet grows out of nothing, and does not begin as a wall. */
+  private run = 0;
 
   constructor(scene: THREE.Scene, private readonly clock: { value: number }, shared: Record<string, THREE.IUniform>, light: boolean) {
     this.every = light ? 0.036 : 0.022;
@@ -101,7 +103,7 @@ export class SnowSheet {
           vec2 off = mv.xy * (rv.z / min(mv.z, -0.1)) - rv.xy;
           off.y *= off.y < 0.0 ? 1.1 : 0.7;
           vA = smoothstep(uNear.x, uNear.y, -mv.z) * (1.0 - uCover * 0.85 * (1.0 - smoothstep(0.35, 1.1, length(off))) * smoothstep(-1.0, -0.2, mv.z - rv.z));
-          float open = mix(mix(aThrow0.y, aThrow1.y, position.x), 1.0, smoothstep(0.8, 3.0, at.y - mix(aAt0.y, aAt1.y, position.x)));
+          float open = mix(mix(aThrow0.y, aThrow1.y, position.x), 1.0, smoothstep(3.0, 12.0, at.y - mix(aAt0.y, aAt1.y, position.x)));
           #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF )
             vec4 sc = directionalShadowMatrix[ 0 ] * vec4(at, 1.0);
             sc.xyz /= sc.w;
@@ -138,6 +140,8 @@ export class SnowSheet {
           // Whole at the edge; torn from the top, more every moment.
           float torn = 0.72 * vRow * vRow * vRow + vAge * (0.6 + 0.2 * (1.0 - vRow)) - 0.18;
           float body = smoothstep(torn, torn + 0.3, n) * (1.0 - smoothstep(0.75, 1.0, vRow));
+          // Its foot settles into the snow as soon as the board is past, in lumps: left whole, it stood there as a line drawn with a ruler.
+          body *= mix(1.0, smoothstep(0.02, 0.38, vRow * (0.45 + 1.1 * n)), smoothstep(0.0, 0.05, vAge));
           // Solid white where it leaves the edge; a moment later, and toward the top, it has come apart into
           // single grains with air between them. (Averaged away where they are finer than a pixel.)
           float grains = (texture2D(uGrain, vec2(vUvS.x * 3.7, vUvS.y * 1.3 - vAge * 0.3)).z - 0.5) * 9.0 + (texture2D(uGrain, vec2(vUvS.x * 8.3 + 0.4, vUvS.y * 2.9)).z - 0.5) * 6.0;
@@ -183,11 +187,14 @@ export class SnowSheet {
     this.quiet = 0;
     this.headAge += dt;
     const fresh = !this.live;
+    if (fresh) this.run = 0;
+    strength *= Math.min(1, this.run * this.every / 0.2);
     if (fresh || this.headAge >= this.every) {
       if (!fresh) this.head = (this.head + 1) % this.cols;
       else { this.head = (this.head + 2) % this.cols; this.put(this.head, at, out, fwd, vel, throwSpeed, lift, strength, skid, true); this.head = (this.head + 1) % this.cols; }
       this.live = true;
       this.headAge = 0;
+      this.run++;
       // Snow comes off in lumps, and off a board held across its way from one end to the other and back.
       this.lump += (Math.random() - 0.5 - this.lump) * 0.55;
       this.zig += 1;
@@ -202,7 +209,7 @@ export class SnowSheet {
     for (let pass = 0; pass < 2; pass++) {
       d[k] = at.x + fwd.x * along + out.x * 0.12; d[k + 1] = at.y + fwd.y * along - 0.03; d[k + 2] = at.z + fwd.z * along + out.z * 0.12; d[k + 3] = this.clock.value;
       d[k + 4] = out.x * u; d[k + 5] = this.sunny; d[k + 6] = out.z * u; d[k + 7] = lift * (1 + 0.3 * this.lump);
-      d[k + 8] = fwd.x * carry; d[k + 9] = fwd.y * carry; d[k + 10] = fwd.z * carry; d[k + 11] = first ? -strength : strength;
+      d[k + 8] = fwd.x * carry; d[k + 9] = fwd.y * carry; d[k + 10] = fwd.z * carry; d[k + 11] = first ? -1e-4 : Math.max(1e-4, strength);
       if (i !== 0) break;
       k = this.cols * STRIDE; // (the ring's first column again at its end)
     }
@@ -210,7 +217,16 @@ export class SnowSheet {
 
   /** Once a frame, after feed(): a frame without it ends the sheet. */
   update(dt: number): void {
-    if (!this.fed) this.live = false;
+    // (Let go, it runs out over its last few columns.)
+    if (!this.fed && this.live) {
+      this.live = false;
+      for (let j = 0; j < 6; j++) {
+        const i = (this.head - j + this.cols) % this.cols;
+        this.data[i * STRIDE + 11]! *= j / 6;
+        if (this.data[i * STRIDE + 11] === 0) this.data[i * STRIDE + 11] = 1e-4;
+        if (i === 0) this.data[this.cols * STRIDE + 11] = this.data[11]!;
+      }
+    }
     this.fed = false;
     this.quiet += dt;
     this.mesh.visible = this.quiet < LIFE + 0.1;

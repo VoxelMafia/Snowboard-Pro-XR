@@ -330,7 +330,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
   const trails = trail !== null;
   const old = best;
   const below = under ? `-u${under.deep ? 'd' : ''}${under.cell}${under.rings.map((r) => `.${r.tileLength}x${r.tileWidth}`).join('')}` : '';
-  mat.customProgramCacheKey = () => `snow-v24-${detail ? 1 : 0}-${trails ? 1 : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${below}`;
+  mat.customProgramCacheKey = () => `snow-v25-${detail ? 1 : 0}-${trails ? 1 : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${below}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -782,7 +782,11 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           'getDirectionalLightInfo( directionalLight, directLight );',
           'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= 1.0 - smoothstep(0.1, 0.6, -vRelief.y);\n' +
           // (Nor down in a track on a slope turned away from the sun: its wall may face the sun, the snow round it is in the way.)
-          '\t\tdirectLight.color *= 1.0 - min(1.0, trailCut * 4.0) * (1.0 - smoothstep(0.0, 0.14, dot(normalize(vWorldGeoN), uSnowSun)));',
+          '\t\tfloat sunOn = dot(normalize(vWorldGeoN), uSnowSun);\n' +
+          '\t\tdirectLight.color *= 1.0 - min(1.0, trailCut * 4.0) * (1.0 - smoothstep(0.0, 0.14, sunOn));\n' +
+          // (Nor on the small shapes of such a slope, grain and ripples: each stands in the shade of the next. Lit all the
+          // same they were harsh speckles on the dark snow, and the shadow map's own steps showed on them as fine lines.)
+          '\t\tdirectLight.color *= smoothstep(-0.02, 0.2, sunOn);',
         ),
       )
       // (The sky's light only: the sun's shadow is the shadow map's.)
@@ -848,7 +852,9 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
               wp.y += 0.45 * sin(wp.x * 0.31 - uWindTime * 1.1) + 0.2 * sin(wp.x * 0.83 - uWindTime * 2.3 + wp.y * 0.4);
               float wisp = texture2D(uGrain, vec2((wp.x - uWindTime * 9.0) / 13.0, wp.y / 3.4)).z * 0.55 + texture2D(uGrain, vec2((wp.x - uWindTime * 12.0) / 8.0, wp.y / 2.1 + 0.37)).z * 0.45;
               float veil = smoothstep(0.48, 0.64, wisp) * gust * driftOn * mix(0.22, 0.5, pow(1.0 - ndv, 2.0));
+              // (In the shade as white as the snow it runs over: the sky's own light made it blue patches.)
               vec3 airy = reflectedLight.indirectDiffuse * 1.75;
+              airy = mix(airy, dot(airy, vec3(0.299, 0.587, 0.114)) * vec3(0.95, 0.99, 1.06), 0.78);
               #if NUM_DIR_LIGHTS > 0
               airy += mix(directLight.color, vec3(dot(directLight.color, vec3(0.299, 0.587, 0.114))), 0.4) * (0.32 + 0.45 * toSun); // (against the light it glows; the sun with its shadows, as it reached this pixel)
               #endif
