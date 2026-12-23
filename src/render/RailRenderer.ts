@@ -169,11 +169,16 @@ export class RailRenderer {
     this.dirty = true;
   }
 
+  /** Are the sections of a stretch there to read (MountainClient.laidOut)? */
+  laidOut: ((s0: number, s1: number, l0: number, l1: number) => boolean) | null = null;
+
   update(riderS: number, riderL = 0): void {
     // The nearest ones get the pooled slots: whatever the rider can reach is always drawn.
     const near = this.near, nearD = this.nearD;
     // What is in range hardly changes within a few metres.
     if (!this.waiting && Math.abs(riderS - this.atS) < 3 && Math.abs(riderL - this.atL) < 3) { if (this.dirty) this.redraw(); return; }
+    // (sections still being laid out on the mountain thread: what was drawn stays until they are here)
+    if (this.laidOut && !this.laidOut(riderS - 220, riderS + 350, riderL - 250, riderL + 250)) return;
     this.atS = riderS;
     this.atL = riderL;
     this.waiting = false;

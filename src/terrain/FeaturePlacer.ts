@@ -1006,7 +1006,8 @@ export class FeaturePlacer implements RailProvider {
         if (drop > best) { best = drop; s = c; }
       }
     }
-    return { s, l: this.corridorCenter(s, band), heading: this.spline ? this.spline.heading(s) : 0, band };
+    const l = this.corridorCenter(s, band);
+    return { s, l, heading: this.spline ? this.spline.heading(s, l) : 0, band };
   }
 
   /** Summit dome: a peak, not an endless wall, so the rest of the range drops away beside it too. */
@@ -2409,6 +2410,15 @@ export class FeaturePlacer implements RailProvider {
     if (planted) return planted;
     for (const _ of this.plant(k, b)) void _;
     return this.treeCache.get(key)!;
+  }
+
+  sectionPlanted(k: number, b: number): boolean { return this.treeCache.has(FeaturePlacer.key(k, b)); }
+
+  /** Are the trees round (s, l) planted, so that obstacleAt can answer at once? */
+  planted(s: number, l: number): boolean {
+    const k = Math.floor(s / this.sectionLength);
+    for (let q = k - 1; q <= k + 1; q++) for (let b = this.bandOf(l - 2); b <= this.bandOf(l + 2); b++) if (!this.sectionPlanted(q, b)) return false;
+    return true;
   }
 
   /** Plant section k of band b (what trees() returns), a few rows per step so a renderer can spread it over frames. */

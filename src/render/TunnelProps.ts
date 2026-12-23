@@ -64,8 +64,12 @@ export class TunnelProps {
     this.origin.copy(o);
   }
 
+  /** Are the sections of a stretch there to read (MountainClient.laidOut)? */
+  laidOut: ((s0: number, s1: number, l0: number, l1: number) => boolean) | null = null;
+
   update(riderS: number, riderL: number): void {
     if (Math.abs(riderS - this.atS) < 6 && Math.abs(riderL - this.atL) < 6) return;
+    if (this.laidOut && !this.laidOut(riderS - 160, riderS + 520, riderL - 320, riderL + 320)) return;
     this.atS = riderS; this.atL = riderL;
     const list = this.tunnels.within(riderS - 160, riderS + 520, riderL - 320, riderL + 320, this.found);
     list.sort(this.byNear);

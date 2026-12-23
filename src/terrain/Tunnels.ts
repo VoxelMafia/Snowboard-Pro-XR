@@ -306,6 +306,9 @@ export class Tunnels {
   }
   private sent = false;
 
+  /** Are section (k, b)'s tunnels laid out already? */
+  ready(k: number, b: number): boolean { return this.cache.has(this.key(k, b)); }
+
   private keep(key: number, list: Tunnel[]): void {
     if (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
     this.cache.set(key, list);

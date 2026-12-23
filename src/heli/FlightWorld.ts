@@ -33,6 +33,7 @@ export function flightWorld(rings: readonly ChunkGenerator[], features: FeatureP
       const s = at[0]!, l = at[1]!;
       // Not laid out yet: nothing is known to stand there, and asking now would stop the picture.
       if (!features.sectionReady(Math.floor(s / features.sectionLength), features.bandOf(l)) || !near.ask(s, l)) return true;
+      if (near.source && !near.source.failed && !features.planted(s, l)) return true;
       if (features.waterAt(s, l) > 0.1 || features.tunnels.onSystem(s, l, r)) return false;
       if (!free(x, z, Math.min(r, 2))) return false;
       if (r > 2) for (let i = 0; i < 8; i++) { const t = (i * Math.PI) / 4; if (!free(x + Math.sin(t) * (r - 1.6), z + Math.cos(t) * (r - 1.6), 1.8)) return false; }
