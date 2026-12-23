@@ -266,7 +266,7 @@ export class SoundSystem {
 
   /** Where a sound made elsewhere (the helicopter's rotor) joins the mix; null before the page may play any. */
   get out(): { ctx: AudioContext; node: AudioNode } | null {
-    if (!this.ctx || !this.master) return null;
+    if (!this.ctx || !this.master || !this.asked) return null;
     return (this.outlet ??= { ctx: this.ctx, node: this.master });
   }
   private outlet: { ctx: AudioContext; node: AudioNode } | null = null;
@@ -292,7 +292,7 @@ export class SoundSystem {
 
   get state(): string {
     if (this._muted) return 'muted';
-    if (!this.ctx) return 'standby';
+    if (!this.ctx || !this.asked) return 'standby';
     return this.ctx.state === 'running' ? (this.loaded ? 'on' : 'loading') : this.ctx.state;
   }
 
@@ -301,7 +301,11 @@ export class SoundSystem {
     this.ensureStarted(baseUrl);
   }
 
-  private ensureStarted(baseUrl: string): void {
+  /** A press has asked for sound (before one the browser keeps it silent). */
+  private asked = false;
+
+  /** Set up in silence while the page loads: opening the sound output takes some 80 ms, too long for the frame of the first press. */
+  prepare(): void {
     if (typeof AudioContext === 'undefined') return;
     if (!this.ctx) {
       try {
@@ -362,7 +366,12 @@ export class SoundSystem {
       this.railOscA.start();
       this.railOscB.start();
     }
+  }
 
+  private ensureStarted(baseUrl: string): void {
+    this.prepare();
+    if (!this.ctx) return;
+    this.asked = true;
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
