@@ -283,7 +283,7 @@ export class GloveSkin {
   /** Direction of the thumb across the palm: +1 left hand, -1 right hand. */
   private readonly t: number;
   private readonly rest = new Float32Array(60);
-  private readonly restPos: Float32Array;
+  readonly restPos: Float32Array;
   private readonly restNrm: Float32Array;
   private readonly skin: Skin;
   /** Vertices any finger moves (the rest never leave the palm). */
