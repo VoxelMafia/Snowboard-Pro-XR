@@ -274,6 +274,11 @@ export class TileBaker {
         // An Alaska spine wall is plastered white to about 65 degrees: only its cliffs show stone.
         const plaster = this.features.plasteredAt(cs, cl);
         if (plaster > 0) slot.rock[k] = slot.rock[k]! * (1 - plaster) + Math.min(1, Math.max(0, (0.42 - ny) / 0.12)) * plaster;
+        // A steep side is not one sheet of ice: snow sticks to most of it and leaves the ice bare in places.
+        if (slot.rock[k]! > 0 && !this.onRidge(slot, k)) {
+          const bare = 0.62 * valueNoise2(this.grid.seed + 211, cs * 0.045, cl * 0.05) + 0.38 * valueNoise2(this.grid.seed + 212, cs * 0.12, cl * 0.13);
+          slot.rock[k] = slot.rock[k]! * Math.min(1, Math.max(0.05, (bare + 0.12) / 0.4));
+        }
         slot.rock[k] = Math.max(slot.rock[k]!, this.features.rockFaceAt(cs, cl));
         // The shredverse's kickers and wall-ride walls are shaped snow: white however steep.
         if (slot.rock[k]! > 0 && this.features.snowShapedAt(cs, cl)) slot.rock[k] = 0;

@@ -115,7 +115,7 @@ export const TERRAIN_ICE = {
   ${ICE_CUPS_GLSL}
   ${ICE_NIGHT_GLSL}
   ${ICE_SKY_GLSL}
-  float iceAll = 0.0, iceFrost = 0.0, iceWay = 5.0, iceCup = 0.0, iceBand = 0.5;
+  float iceAll = 0.0, iceFrost = 0.0, iceWay = 5.0, iceCup = 0.0, iceBand = 0.5, iceOpen = 0.0, iceFar = 0.0; // (iceOpen: a face out in the open, not a tunnel's; iceFar: seen from afar)
   vec3 iceTilt = vec3(0.0), iceRound, iceAlong;
   float icePx;
   // Screen derivatives, read before any branch (inside one they are undefined at its edge): a pixel in
@@ -138,7 +138,15 @@ export const TERRAIN_ICE = {
   vec3 terrainIce(float tube, float glow, float dim) {
     vec3 p = vSnowWorld, n = normalize(vWorldGeoN);
     float px = icePx;
-    iceBand = iceLayers(p, 0.5, px);
+    iceOpen = 1.0 - tube;
+    // A whole valley side of ice is not one clear block: most of it is weathered pale, with bluer places where it
+    // broke not long ago (fresh), tens of metres wide. Its years are folded, and from afar they melt into one another.
+    iceFar = smoothstep(0.025, 0.10, px) * iceOpen;
+    float big = snowNoise(vec2(dot(p, vec3(0.041, 0.020, 0.012)), dot(p, vec3(-0.010, 0.034, 0.040)) + 31.0));
+    float mid = snowNoise(vec2(dot(p, vec3(0.150, 0.050, 0.060)), dot(p, vec3(-0.050, 0.110, 0.140)) + 17.0));
+    float fresh = mix(0.7, smoothstep(0.40, 0.75, big * 0.6 + mid * 0.4), 0.35 + 0.65 * iceFar);
+    iceBand = iceLayers(p + vec3(0.0, ((big - 0.5) * 16.0 + (mid - 0.5) * 5.0) * iceOpen, 0.0), 0.5, px);
+    iceBand = mix(iceBand, 0.5, iceOpen * mix(0.25, 0.80, iceFar));
     // Cups: in a tunnel a forearm long, along the wind that blows through it; on a face in the open broader and half worn away.
     float seen = 1.0 - smoothstep(0.06, 0.22, px), way = abs(n.x) / max(abs(n.x) + abs(n.z), 1e-4), side = smoothstep(0.35, 0.65, way);
     vec2 q = tube > 0.5 ? vSnowSL : side > 0.5 ? p.zy : p.xy;
@@ -154,11 +162,11 @@ export const TERRAIN_ICE = {
       }
     }
     // White and rough where it is weathered: much of a face in the open, hardly anything in a tunnel.
-    iceFrost = smoothstep(0.50, 0.85, old * 0.72 + iceBand * 0.30 + grain.z * 0.5 - tube * 0.20) * 0.8;
+    iceFrost = smoothstep(0.50, 0.85, old * 0.72 + iceBand * 0.30 + grain.z * 0.5 - tube * 0.20 + (0.55 - fresh) * 0.5 * iceOpen + 0.12 * iceFar) * 0.8;
     // How much ice the light has come through: little at the mouths and under a thin roof, a lot deep in.
     float inside = clamp(-vRelief.y, 0.0, 1.0);
     iceWay = mix(3.2 + 2.6 * clamp(vRelief.x, -0.8, 1.0), mix(1.2 + 7.0 * inside, 0.7, glow), tube) * (1.25 - 0.5 * iceBand);
-    vec3 c = iceBody(clamp(0.44 + (iceBand - 0.5) * 0.75 + (old - 0.5) * 0.45 + grain.z * 0.35, 0.0, 1.0)) * mix(vec3(1.0), iceThrough(iceWay * 0.30), 0.7);
+    vec3 c = iceBody(clamp(0.44 + (0.95 - fresh) * 0.35 * iceOpen + (iceBand - 0.5) * 0.75 + (old - 0.5) * 0.45 + grain.z * 0.35, 0.0, 1.0)) * mix(vec3(1.0), iceThrough(iceWay * 0.30), 0.7);
     c = mix(c, vec3(0.74, 0.87, 0.95), iceFrost);
     iceCup = 1.0 + iceCup + grain.z * 0.8;
     c *= iceCup;
@@ -179,14 +187,14 @@ export const TERRAIN_ICE = {
             #endif
             float inI = clamp(-vRelief.y, 0.0, 1.0);
             vec3 ice = reflectedLight.directDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular
-              + reflectedLight.indirectDiffuse * mix(vec3(1.45, 1.30, 0.80), vec3(1.0, 1.04, 0.86), iceFrost);
+              + reflectedLight.indirectDiffuse * mix(mix(vec3(1.45, 1.30, 0.80), mix(vec3(1.25, 1.12, 0.86), vec3(1.25, 1.03, 0.90), iceFar), iceOpen), vec3(1.0, 1.04, 0.86), iceFrost);
             // Daylight that has come through the ice: turquoise at the mouths and under a thin roof, deep blue far in.
-            ice += iceThrough(iceWay) * exp(-0.09 * iceWay) * (skyI * mix(0.42, 0.28, inI) + sunI * 0.075 * (1.0 - 0.6 * inI)) * (0.72 + 0.56 * iceBand) * iceCup * (1.0 - 0.6 * iceFrost);
+            ice += iceThrough(iceWay) * exp(-0.09 * iceWay) * (skyI * mix(mix(0.42, 0.30, iceOpen) - 0.20 * iceFar, 0.28, inI) + sunI * 0.075 * (1.0 - 0.6 * inI)) * (0.72 + 0.56 * iceBand) * iceCup * (1.0 - 0.6 * iceFrost);
             ice += skyI * vec3(0.045, 0.05, 0.045) * inI * iceCup; // (and what the bubbles have scattered on the way, nearly white)
             // The sky mirrored; in a tunnel what is mirrored is more blue ice.
             vec3 back = mix(iceSky(reflect(-V, Nw), gndI * 0.32), iceThrough(3.0 + 3.0 * inI) * skyI * mix(0.9, 0.30, inI), smoothstep(0.0, 0.2, tunnelIce));
             ice += back * (0.02 + 0.98 * pow(1.0 - ndv, 5.0)) * (1.0 - 0.8 * iceFrost);
-            ice = mix(ice, vec3(dot(ice, vec3(0.299, 0.587, 0.114))), 0.16); // (never the blue of a neon tube)
+            ice = mix(ice, vec3(dot(ice, vec3(0.299, 0.587, 0.114))), 0.16 + 0.06 * iceOpen + 0.28 * iceFar); // (never the blue of a neon tube)
             outgoingLight = mix(outgoingLight, iceNight(ice), iceAll);
           }`,
 } as const;
