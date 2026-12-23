@@ -936,11 +936,15 @@ function beginSitting(): void {
 const canvas = renderer.domElement;
 /** Behind the rider nobody looks about: there the board follows the mouse almost at once. */
 const EYES_FREE = desktop.gaze.freeLook, BEHIND_FREE = 0.09;
-/** The look starts where the picture points now. */
+/**
+ * The look starts where the picture points now: from the rider's own eyes that is desktopGazeYaw already. (Read back
+ * from the last frame's rig.lookYaw it was wrong by a quarter turn when a track was picked in the middle of a ride:
+ * the board already stood across the new start, the look was still the old ride's, and the rider set off sideways.)
+ */
 function aimLook(): void {
-  const s = physics.state, moving = s.velocity.lengthSq() > 0.25, direction = moving ? s.velocity : s.forward;
-  if (view === 'first') desktopGazeYaw = wrapAngle(yawOf(direction.x, direction.z) - rig.lookYaw);
-  else desktopGazeYaw = moving ? yawOf(direction.x, direction.z) : fallYawAt(riderS, riderL);
+  if (view === 'first') return;
+  const v = physics.state.velocity;
+  desktopGazeYaw = v.lengthSq() > 0.25 ? yawOf(v.x, v.z) : fallYawAt(riderS, riderL);
 }
 canvas.addEventListener('click', () => {
   if (summit.active) summitPointer.commit = true;
