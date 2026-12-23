@@ -14,7 +14,7 @@ function between(t: TrackBuilder, len: number, h: number): void {
 export const SLOPESTYLE: readonly TrackDef[] = [
   {
     id: 'sunset-triple', level: 1, name: 'Sunset Triple', highlight: 'Three kickers, each one bigger', scoring: 'points',
-    points: [2500, 5000, 11500], hue: 24, day: 0.4, face: 1, off: -400, at: 1300,
+    points: [7000, 18000, 42000], hue: 24, day: 0.4, face: 1, off: -400, at: 1300,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.5, 48, { ahead: -40 });
       t.run(12, 14).run(48, 26);
@@ -32,12 +32,12 @@ export const SLOPESTYLE: readonly TrackDef[] = [
       t.kick({ h: 2.6, up: 7, half: 7 }, 'Two').run(34, 28);
       t.kick({ h: 3.4, up: 10, half: 8 }, 'Three');
       t.highlight(t.s - from);
-      t.floor(20).walls(4).run(40).rollers(2, 16, 0.8).run(30).finish();
+      t.floor(20).walls(4).run(40).rollers(2, 16, 0.8).run(30).hops([165, 345, 440, 535, 1215]).finish();
     },
   },
   {
     id: 'timber-line', level: 1, name: 'Timber Line', highlight: 'A fallen giant into a kicker', scoring: 'points',
-    points: [10000, 20000, 24000], hue: 96, day: 0.985, face: 1, off: -400, at: 3520,
+    points: [13500, 27000, 33500], hue: 96, day: 0.985, face: 1, off: -400, at: 3520,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.85, 33, { ahead: -40, big: 1.15 });
       t.run(12, 14).run(30, 28).floor(12);
@@ -65,12 +65,12 @@ export const SLOPESTYLE: readonly TrackDef[] = [
       const dug = (u: number): number => 1.1 * Math.min(1, u / 3) * Math.min(1, (36 - u) / 28) + 0.9 * Math.max(0, Math.min(1, u / 2, (9 - u) / 2));
       t.shape(36, (u, d) => -dug(u) * Math.max(0, Math.min(1, (9 - Math.abs(d)) / 3)), t.lip + 1 - t.s);
       t.highlight(t.s - from);
-      t.floor(16).walls(3).run(20).rail(32, { ahead: 4 }).run(80).finish();
+      t.floor(16).walls(3).run(20).rail(32, { ahead: 4 }).run(80).hops([485, 905, 985]).finish();
     },
   },
   {
     id: 'twin-lips', level: 1, name: 'Twin Lips', highlight: 'The last pair: fly side by side', scoring: 'points',
-    points: [2000, 5000, 7000], hue: 200, day: 0.16, face: 1, off: 400, at: 1300,
+    points: [5000, 13000, 20000], hue: 200, day: 0.16, face: 1, off: 400, at: 1300,
     build(t) {
       t.floor(24).walls(5).trees(1600, 0.1, 62, { ahead: -40 });
       t.run(12, 14).run(52, 32).run(22, 18);
@@ -92,7 +92,7 @@ export const SLOPESTYLE: readonly TrackDef[] = [
       t.run(30, 18).kick({ h: 4, up: 6, half: 6, dl: 9, twin: true }, 'The big pair');
       between(t, 32, 3);
       t.highlight(t.s - from);
-      t.floor(26).walls(4).run(20).rollers(2, 22, 0.8).run(12).finish();
+      t.floor(26).walls(4).run(20).rollers(2, 22, 0.8).run(12).hops([340, 440, 710, 915, 1010, 1310]).finish();
     },
   },
 ];

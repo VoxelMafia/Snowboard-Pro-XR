@@ -142,7 +142,7 @@ export const RACES: readonly TrackDef[] = [
       const edge = fork(t, 76, 124, [[26, 25]], [[0, 0], [2, -2], [10, -2], [90, -10], [160, 0]]);
       t.highlight(t.s - edge + 20, -60);
       turns(t.run(36).walls(12).floor(15), 15, [-30, 84], [30, 84]);
-      t.kick({ h: 1.4, up: 2, half: 16 }, 'Way out').run(30).finish();
+      t.kick({ h: 1.4, up: 2, half: 16 }, 'Way out').run(30).hops([230, 480, 690, 1010], 1, 18).finish();
     },
   },
   {
@@ -166,7 +166,7 @@ export const RACES: readonly TrackDef[] = [
       const from = t.s;
       t.packed(0).drop(12, 'Last cliff');
       t.highlight(t.s - from + 6);
-      t.run(36).finish();
+      t.run(36).hops([190, 290, 520, 620, 730, 980, 1250], 1.2, 22).finish();
     },
   },
 ];

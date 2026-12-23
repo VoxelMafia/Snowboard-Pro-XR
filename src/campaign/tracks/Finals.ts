@@ -172,7 +172,7 @@ export const FINALS: readonly TrackDef[] = [
   },
   {
     id: 'the-last-line', level: 7, name: 'The Last Line', highlight: 'The furthest jump of them all', scoring: 'both',
-    points: [5000, 12000, 20000], times: [72, 64, 60], hue: 40, day: 0.44, face: 3, off: -400, at: 7960,
+    points: [7000, 17000, 29000], times: [74, 66, 62], hue: 40, day: 0.44, face: 3, off: -400, at: 7960,
     build(t) {
       const way = new Way(t).floor(16);
       t.walls(5).trees(460, 0.5, 46, { ahead: -40, big: 1.3 });
@@ -223,7 +223,7 @@ export const FINALS: readonly TrackDef[] = [
       t.run(32, -4, 55).drop(4, 'The last jump', { len: 11, depth: 26 });
       t.shape(560, (u) => -66 * swell(u, 560, 240, 320), t.lip - t.s);
       t.highlight(t.s - from).packed(0);
-      t.run(50).finish();
+      t.run(50).hops([190, 290, 870, 1010]).finish();
     },
   },
 ];

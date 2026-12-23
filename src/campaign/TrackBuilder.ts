@@ -430,6 +430,12 @@ export class TrackBuilder {
     }, -back - RAMP);
   }
 
+  /** Such lips on the finished line, each `at` metres below the start. */
+  hops(at: readonly number[], h?: number, half = 12): this {
+    for (const m of at) this.hop(this.s - this.def.at - m, h, half);
+    return this;
+  }
+
   /** Forest beside the track over len metres, from `clear` metres off the middle line outward. */
   trees(len: number, density: number, clear: number, o: { birch?: boolean; big?: number; ahead?: number } = {}): this {
     const s0 = this.s + (o.ahead ?? 0);
