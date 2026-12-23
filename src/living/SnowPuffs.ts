@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { AIR_GLSL, airUniforms } from '../render/SnowAir';
 
 /**
  * Loose snow in the air: soft billows (a sluff's cloud, the puff when a tree lets go) and dense
  * clumps (snow falling off branches, a broken cornice lip). One fixed pool of camera-facing quads
- * on one instanced draw, lit as balls by whatever light the hour has. Hidden (no draw call, no
+ * on one instanced draw, lit by whatever light the hour has; the air's lumps (SnowAir) tear them, so
+ * neighbours are one cloud and no row of balls. Hidden (no draw call, no
  * upload) while nothing is in the air. World-space positions: add `mesh` under a group at -origin.
  * Nothing is allocated after construction.
  */
@@ -52,13 +54,13 @@ export class SnowPuffs {
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uSun: this.sun, uLight: { value: this.light }, uShade: { value: this.shade } },
+      uniforms: { uSun: this.sun, uLight: { value: this.light }, uShade: { value: this.shade }, ...airUniforms() },
       vertexShader: /* glsl */ `
         attribute vec3 aCenter, aLook;
         uniform vec3 uSun;
         varying vec2 vUv;
         varying float vA, vSeed, vDense;
-        varying vec3 vSun, vUp;
+        varying vec3 vSun, vUp, vAt, vSunW;
         void main() {
           vUv = uv;
           vDense = aLook.z;
@@ -70,13 +72,17 @@ export class SnowPuffs {
           // Thin right at the eye: never a white wall across the view (and no full-screen fill in the headset).
           vA = aLook.y * smoothstep(1.2, 5.0, -mv.z);
           mv.xy += position.xy * aLook.x * vec2(1.0, mix(0.72, 1.0, aLook.z));
+          vSunW = uSun;
+          vec2 off = position.xy * aLook.x * vec2(1.0, mix(0.72, 1.0, aLook.z));
+          vAt = aCenter + vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]) * off.x + vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]) * off.y;
           gl_Position = aLook.y > 0.0 ? projectionMatrix * mv : vec4(0.0, 0.0, 2.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `
         uniform vec3 uLight, uShade;
         varying vec2 vUv;
         varying float vA, vSeed, vDense;
-        varying vec3 vSun, vUp;
+        varying vec3 vSun, vUp, vAt, vSunW;
+        ${AIR_GLSL}
         void main() {
           vec2 q = (vUv - 0.5) * 2.0;
           float ang = atan(q.y, q.x);
@@ -84,12 +90,13 @@ export class SnowPuffs {
           float lobes = 0.84 + 0.07 * sin(ang * 3.0 + vSeed * 20.0) + 0.05 * sin(ang * 7.0 + vSeed * 9.0) + 0.03 * sin(ang * 11.0 + vSeed * 31.0);
           float r = length(q) / lobes;
           if (r > 1.0) discard;
+          vec4 lump = airLump(vAt);
           vec3 n = vec3(q / lobes, sqrt(max(0.0, 1.0 - r * r)));
-          float lit = clamp(dot(n, vSun) * 0.55 + dot(n, vUp) * 0.3 + 0.4, 0.0, 1.0);
+          float lit = clamp(dot(n, vSun) * 0.55 + dot(n, vUp) * 0.3 + 0.4 + (1.0 - vDense) * 0.4 * dot(lump.xyz, vSunW), 0.0, 1.0);
           // Each billow shades its own underside, so the cloud has body against white snow.
           vec3 col = mix(uShade, uLight, lit) * mix(0.8, 1.0, smoothstep(-0.9, 0.2, q.y));
-          float soft = pow(1.0 - r * r, 1.4);
-          float m = mix(soft * (0.75 + 0.25 * smoothstep(0.7, -0.5, q.y)), smoothstep(1.0, 0.7, r), vDense) * vA;
+          float open = 1.0 - r * r, soft = smoothstep(0.0, 0.85, open * (0.85 + 1.5 * lump.w) * open + 0.15 * lump.w * open);
+          float m = mix(soft * (0.75 + 0.25 * smoothstep(0.7, -0.5, q.y)), smoothstep(1.0, 0.7, r), smoothstep(0.7, 1.0, vDense)) * vA; // (only a real clump has a hard outline)
           if (m < 0.012) discard;
           gl_FragColor = vec4(col, m);
           #include <tonemapping_fragment>

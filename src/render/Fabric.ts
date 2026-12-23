@@ -74,6 +74,13 @@ export interface FabricOptions {
 }
 
 /**
+ * The headlamp is made to light snow metres ahead. The wearer's own gloves hang half a metre from it and
+ * burned out to plain white: up close it now stops getting brighter, as if the eye had adapted to it.
+ */
+const LAMP_ON_CLOTH = THREE.ShaderChunk.lights_fragment_begin.replace('getSpotLightInfo( spotLight, geometryPosition, directLight );', `$&
+		directLight.color *= 5.0 / max(5.0, max(directLight.color.r, max(directLight.color.g, directLight.color.b)));`);
+
+/**
  * Matte nylon / cotton shell: physically based with a soft sheen lobe for the fabric's grazing
  * glow in low sun, a fold normal map, and a snow dusting that settles on upward-facing surfaces.
  */
@@ -115,7 +122,7 @@ export function fabric(o: FabricOptions): THREE.MeshPhysicalMaterial {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 1.0), clamp(dust, 0.0, 0.8));
   }`);
     }
-    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', LAMP_ON_CLOTH).replace('#include <opaque_fragment>', `{
     // A rider stands in a bowl of light: bright snow all round, sky above. The cloth's fibres catch it,
     // most where the eye grazes them, so black cloth shows its folds and stands out from its own
     // shadow side. (three gives sheen the direct lights only, and against the sun there are none.)
@@ -130,6 +137,6 @@ export function fabric(o: FabricOptions): THREE.MeshPhysicalMaterial {
   }
   #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `fabric-2-${snow}`;
+  m.customProgramCacheKey = () => `fabric-3-${snow}`;
   return m;
 }
