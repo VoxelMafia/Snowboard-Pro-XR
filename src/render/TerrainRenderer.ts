@@ -269,9 +269,10 @@ export class TerrainRenderer {
     const index = (this.sharedIndex = new THREE.BufferAttribute(idx, 1));
     const mat = createSnowMaterial(opts.seed, opts.hole, undefined, opts.holeSink ?? 0);
     this.material = mat;
-    // (near a ridge other faces' tiles come on top, each partly used: slots for those are made when first needed)
+    // (near a ridge other faces' tiles come on top, each partly used: slots for those are made when first needed.
+    // Beside the summit up to 2.6 times as many: tests/ring-room.test.ts. A tile without a slot is asked for again and again.)
     const base = (Math.ceil((this.ahead + this.behind + 1) / this.rows) + 1) * this.cols;
-    const count = (this.slotCap = faces > 1 ? Math.ceil(base * 2.4) : base);
+    const count = (this.slotCap = faces > 1 ? Math.ceil(base * 2.8) : base);
     const nv = this.ns * this.nl + cragCap + tunnelCap + kickerCap;
     // Trees and rocks are obstacles: the buffers hold every one a full ring can carry, so none
     // is ever dropped from the draw (only the packed, live instances cost anything). A tile
