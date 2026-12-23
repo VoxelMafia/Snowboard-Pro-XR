@@ -35,6 +35,13 @@ function mountain(seed: number): FeaturePlacer {
 }
 
 describe('sections laid out on the mountain thread', () => {
+  it('stay with the rider while three faces are wanted at once', () => {
+    const features = riding(1), under = [9, 0] as const;
+    features.adoptSection(...under, [], []);
+    for (let face = 0; face < 3; face++) for (let k = 1; k <= 16; k++) for (let b = -5; b <= 5; b++) features.adoptSection(k, b + face * 200 + 20, [], []);
+    expect(features.sectionReady(...under) && features.tunnels.ready(...under)).toBe(true);
+  });
+
   it('are the very sections the riding thread would lay out itself, kickers and all, once sent across', () => {
     for (const seed of [1, 7, 42]) {
       const here = riding(seed), there = mountain(seed), adopted = riding(seed);
