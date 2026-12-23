@@ -905,8 +905,10 @@ const flow = new RunFlow({
     runJumped = false;
     atHeli = false;
     heliStop?.begin();
-    const toBeat = bestRun.begin(run);
-    living?.begin(run);
+    // (runs from before the mountain had every face come along where its snow is still the same)
+    const shape = world.shape, earlier = shape && !campaign.track ? { key: `${seed}.${Math.round(at.s)}.${Math.round(at.l)}`, fits: (s: number, l: number) => shape.asBefore(s, l) } : null;
+    const toBeat = bestRun.begin(run, earlier);
+    living?.begin(run, earlier);
     bestTrack.show(toBeat[0] ?? null);
     trailMap.clear(); // fresh snow: no track of the last run lies ahead of anyone
     ghosts.show(toBeat, at.s, at.l);

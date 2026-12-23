@@ -1,5 +1,5 @@
 import type { FlagStore } from '../flow/DreamPolicy';
-import { blendL, forgetOlder, isLeap, leap, leapOf, pointsOf } from '../progress/BestRun';
+import { type Earlier, blendL, fitting, forgetOlder, isLeap, leap, leapOf, pointsOf } from '../progress/BestRun';
 
 /** Metres of fall line between two stored points. */
 const STEP = 2;
@@ -44,14 +44,15 @@ export class TrackMemory {
 
   constructor(private readonly store: FlagStore) {}
 
-  /** A new drop from `key` (the start): loads what earlier runs left there. */
-  begin(key: string): void {
+  /** A new drop from `key` (the start): loads what earlier runs left there (`earlier`: and those under another name, see BestRun). */
+  begin(key: string, earlier: Earlier | null = null): void {
     this.key = KEY + key;
     this.started = false;
     this.kept = false;
     this.rec.n = 0;
     this.fedTo = -Infinity;
     this.lines = decode(this.store.get(this.key));
+    if (earlier && this.lines.length < KEEP) this.lines = [...this.lines, ...decode(this.store.get(KEY + earlier.key)).filter((r) => fitting(r, STEP, earlier.fits))].slice(0, KEEP);
   }
 
   /** Where the rider is now (slope coordinates); `down` = the board is marking the snow. */
