@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HeliModel } from '../heli/HeliModel';
 import { merge, paint } from '../render/Models';
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { SnowPuffs } from './SnowPuffs';
@@ -16,8 +17,9 @@ import type { SnowPuffs } from './SnowPuffs';
  * body and carried along at its speed if it is moving into them, never stopped dead or killed.
  * Nothing sits on the groomed corridors.
  *
- * Cost: one draw call per kind (snowmobiles instanced, snowcat, heli body, heli rotor), nothing
- * allocated per frame. The headset gets fewer snowmobiles.
+ * Cost: one draw call for the snowmobiles (instanced), one for the snowcat, six for the heli (the crew's
+ * own machine: it passes a few metres from the rider), nothing allocated per frame. The headset gets
+ * fewer snowmobiles and the heli's light build.
  */
 
 type Slope = { toWorldXZ(s: number, l: number, out: Float64Array): Float64Array };
@@ -65,24 +67,6 @@ function catGeometry(): THREE.BufferGeometry {
   ]);
 }
 
-/** Helicopter, ~12 m with tail: red and white, skids. Rotor drawn separately so it can spin. */
-function heliGeometry(): THREE.BufferGeometry {
-  return merge([
-    box(2.2, 2.2, 4.2, 0, 2.1, 0, 0xe0201c),
-    box(1.9, 1.3, 1.4, 0, 2.4, 2.4, 0x9cd2f0), // canopy
-    box(0.5, 0.6, 6.0, 0, 2.6, -4.8, 0xf2f2f2), // tail boom
-    box(0.15, 1.6, 1.0, 0, 3.3, -7.6, 0xe0201c), // fin
-    box(0.12, 0.12, 4.4, -1.1, 0.2, 0.2, 0x333338), box(0.12, 0.12, 4.4, 1.1, 0.2, 0.2, 0x333338), // skids
-    box(0.1, 0.9, 0.1, -1.1, 0.6, 1.2, 0x333338), box(0.1, 0.9, 0.1, 1.1, 0.6, 1.2, 0x333338),
-    box(0.1, 0.9, 0.1, -1.1, 0.6, -0.8, 0x333338), box(0.1, 0.9, 0.1, 1.1, 0.6, -0.8, 0x333338),
-    box(0.6, 0.5, 0.6, 0, 3.45, 0.2, 0x333338), // mast
-  ]);
-}
-
-function rotorGeometry(): THREE.BufferGeometry {
-  return merge([box(11, 0.06, 0.35, 0, 0, 0, 0x2a2a2e), box(0.35, 0.06, 11, 0, 0, 0, 0x2a2a2e)]);
-}
-
 /** The rider's reach round a body: half a board's width. */
 const RIDER_R = 0.35;
 
@@ -116,8 +100,7 @@ export class Vehicles {
   readonly group = new THREE.Group();
   private readonly sleds: THREE.InstancedMesh;
   private readonly cat: THREE.Mesh;
-  private readonly heli: THREE.Mesh;
-  private readonly rotor: THREE.Mesh;
+  private readonly heli: HeliModel;
   private readonly sledState: Mover[] = [];
   private readonly catState: Mover;
   private heliT = 0;
@@ -142,7 +125,7 @@ export class Vehicles {
   private readonly p = new THREE.Vector3();
   private readonly one = new THREE.Vector3(1, 1, 1);
   private seed = 1;
-  /** Lamps: sled headlights, the snowcat's light bar, the heli's red beacon. One batch, lit after dark. */
+  /** Lamps: sled headlights and the snowcat's light bar (the heli has its own). One batch, lit after dark. */
   private readonly lamps: THREE.InstancedMesh;
   private readonly lampColor = new THREE.Color();
   private readonly lampLocal = new THREE.Matrix4();
@@ -170,12 +153,13 @@ export class Vehicles {
     this.sleds = new THREE.InstancedMesh(sledGeometry(), mat.clone(), n);
     this.sleds.frustumCulled = false;
     this.cat = new THREE.Mesh(catGeometry(), mat);
-    this.heli = new THREE.Mesh(heliGeometry(), mat);
-    this.rotor = new THREE.Mesh(rotorGeometry(), mat);
+    this.heli = new HeliModel(!light, false);
+    this.heli.power = 1;
+    this.heli.root.visible = false;
     // (single meshes keep frustum culling: their bounds follow the matrix; the instanced sleds move too far for theirs)
-    for (const m of [this.cat, this.heli, this.rotor]) m.matrixAutoUpdate = false;
-    this.group.add(this.sleds, this.cat, this.heli, this.rotor);
-    this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.3, 0.12), new THREE.MeshBasicMaterial({ toneMapped: false }), n + 3);
+    this.cat.matrixAutoUpdate = false;
+    this.group.add(this.sleds, this.cat, this.heli.root);
+    this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.3, 0.12), new THREE.MeshBasicMaterial({ toneMapped: false }), n + 1);
     this.lamps.frustumCulled = false;
     this.lamps.setColorAt(0, this.lampColor); // (coloured from the start: else its shader is made once more in the ride)
     this.group.add(this.lamps);
@@ -380,12 +364,13 @@ export class Vehicles {
   /** 0 day .. 1 night: how strongly the lamps burn. */
   setNight(night: number): void {
     this.night = night;
+    this.heli.setNight(night);
   }
 
   /**
    * `flying`: the rider is in the air on a run; `vs`: the rider's speed down the fall line, m/s.
    */
-  frame(dt: number, riderS: number, riderL: number, origin: THREE.Vector3, time: number, flying = false, vs = 10): void {
+  frame(dt: number, riderS: number, riderL: number, origin: THREE.Vector3, _time: number, flying = false, vs = 10): void {
     this.nBodies = 0;
     this.group.position.set(-origin.x, -origin.y, -origin.z);
     // Snowmobiles: carve down (or climb) the open faces off to the sides, weaving, throwing snow.
@@ -460,34 +445,26 @@ export class Vehicles {
     this.catPrevX = c.x; this.catPrevZ = c.z;
     if (Math.hypot(cvx, cvz) < 40) this.body(c.x, c.z, c.yaw, 2.2, 3.4, c.y, c.y + 3.8, cvx, cvz);
     this.lamp(this.sledState.length, 0, 3.85, 1.0, 4.6, 0xffc640, 1);
+    this.lamps.instanceMatrix.needsUpdate = true;
+    if (this.lamps.instanceColor) this.lamps.instanceColor.needsUpdate = true;
     this.flyHeli(dt, riderS, riderL, flying, vs);
     // (no snow under its first target yet: nothing to draw, and never sample the ground at NaN,
     // which would spoil the terrain's shared lookup hint)
     if (this.hp.x !== this.hp.x || this.hp.y !== this.hp.y) {
-      this.lamps.instanceMatrix.needsUpdate = true;
       return;
     }
     const hx = this.hp.x, hy = this.hp.y, hz = this.hp.z;
     // Nose down into its speed, banked into its turn.
     const speed = Math.hypot(this.hv.x, this.hv.z);
     this.e.set(Math.min(0.3, speed * 0.006), this.heliYaw, -this.heliBank);
-    this.q.setFromEuler(this.e);
-    this.p.set(hx, hy, hz);
-    this.m4.compose(this.p, this.q, this.one);
-    this.heli.matrix.copy(this.m4);
+    this.heli.root.quaternion.setFromEuler(this.e);
+    this.heli.root.position.set(hx, hy, hz);
+    this.heli.root.visible = true;
+    this.slope.toWorldXZ(riderS, riderL, this.xz);
+    this.heli.update(dt, Math.hypot(this.xz[0]! - hx, this.xz[1]! - hz));
     const alt = hy - this.height(hx, hz);
     // Set down (or hovering low): solid round its cabin and skids; up in the air, out of reach.
     if (alt < 4) this.body(hx, hz, this.heliYaw, 1.5, 3, hy, hy + 3.5, this.hv.x, this.hv.z);
-    // Red anti-collision beacon on the tail fin, a flash a second; a white landing light under the nose.
-    this.lamp(this.sledState.length + 1, 0, 4.2, -7.6, 0.6, 0xff2020, Math.sin(time * 6.3) > 0.6 ? 1 : 0.1);
-    this.lamp(this.sledState.length + 2, 0, 1.0, 2.4, 1, 0xffffff, 1);
-    this.lamps.instanceMatrix.needsUpdate = true;
-    if (this.lamps.instanceColor) this.lamps.instanceColor.needsUpdate = true;
-    this.e.set(0, time * 28, 0);
-    this.q.setFromEuler(this.e);
-    this.p.set(0, 3.75, 0.2).applyMatrix4(this.heli.matrix);
-    this.m4.compose(this.p, this.q, this.one);
-    this.rotor.matrix.copy(this.m4);
     if (this.puffs && alt < 32 && this.rnd() < dt * 10) {
       const g = this.height(hx, hz);
       if (g === g) this.puffs.puff(hx + (this.rnd() - 0.5) * 10, g + 0.5, hz + (this.rnd() - 0.5) * 10, (this.rnd() - 0.5) * 8, 1, (this.rnd() - 0.5) * 8, 2, 5, 2);
