@@ -38,7 +38,7 @@ export function buildMountainViews(deps: MountainViewDeps) {
   const powderPatch = params.get('trench') === '0' ? null
     : quality.name === 'desktop' ? new PowderPatch(terrainView, trailMap, seed, 14, 24) : new PowderPatch(terrainView, trailMap, seed, 8, 16, 6);
   if (powderPatch) scene.add(powderPatch.mesh);
-  // Terrain LOD: a coarse far ring tucked just under the fine near ring (Quest profile).
+  // Terrain LOD: a coarse far ring round the fine near ring and tucked just under its edge.
   // The far ring samples the mountain on its own coarse grid. Reading it through the 1 m physics
   // chunks generated (and then evicted) hundreds of them per row: a long stall at start and a hitch
   // every time a far row streamed in.
@@ -46,8 +46,9 @@ export function buildMountainViews(deps: MountainViewDeps) {
   const nearHole = mountain ? terrainView.coveredAll : terrainView.covered;
   const farView = quality.farAhead > 0 && safeLevel < 2
     ? new TerrainRenderer(farTerrain, features, {
-        // Desktop: the wide far ring runs alongside the near ring (cut out where the near ring draws)
-        // and carries thinned distant forests in a single far-LOD instanced draw call across the valley.
+        // The wide far ring runs alongside the near ring too, or the slope ends in the air beside the rider.
+        // Desktop: cut out where the near ring draws, and it carries thinned distant forests in a single
+        // far-LOD instanced draw call across the valley.
         seed, behind: 0, cell: quality.farCell, visualWidth: quality.farWidth,
         treesPerChunk: quality.name === 'desktop' ? 40 : 0,
         farLodOnly: true, treeStride: 3, spread: true,
@@ -56,7 +57,7 @@ export function buildMountainViews(deps: MountainViewDeps) {
         ...(quality.name === 'desktop'
           ? { ahead: quality.nearAhead + quality.farAhead, startOffset: -2, yBias: 0.45, hole: nearHole }
           // (sunk where the near ring draws, so a tunnel mouth never shows this ring's closed hump)
-          : { ahead: quality.farAhead, startOffset: quality.nearAhead, yBias: 0.35, hole: nearHole, holeSink: quality.farCell }),
+          : { ahead: quality.nearAhead + quality.farAhead + 2, startOffset: -2, yBias: 0.35, hole: nearHole, holeSink: quality.farCell }),
         faces,
       })
     : null;
