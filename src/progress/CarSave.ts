@@ -95,6 +95,12 @@ export class CarSave {
     scene.add(this.view.group);
     this.guardView = new GuardRailView(this.guard, detail);
     scene.add(this.guardView.group);
+    const source = terrain.source, ref = this.reference;
+    if (source) this.guard.laidOut = (s, l) => {
+      // (the whole chunk of it that holds the point)
+      const s0 = Math.floor(Math.max(0, s) / ref.chunkLength) * ref.chunkLength, l0 = (ref.lateralIndex(l) - 0.5) * ref.width;
+      return source.laidOut(s0, s0 + ref.chunkLength, l0, l0 + ref.width);
+    };
     if (this.card.mesh) scene.add(this.card.mesh);
   }
 
