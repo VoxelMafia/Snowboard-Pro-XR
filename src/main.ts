@@ -69,7 +69,7 @@ import { GrindFx } from './render/GrindFx';
 import { AirAttitude } from './render/AirAttitude';
 import { FirstPersonRig } from './render/FirstPersonRig';
 import { TrickView, parseTrickCam } from './render/TrickView';
-import { ChaseCamera } from './render/ChaseCamera';
+import { ChaseCamera, CLOSE_CHASE, DEFAULT_CHASE } from './render/ChaseCamera';
 import { TubeCamera } from './render/TubeCamera';
 import { createRiderTrack, poseFromInput, RiderModel, type RiderPose } from './render/RiderModel';
 import { easeLean } from './render/RidingLean';
@@ -339,7 +339,8 @@ const riderModel = new RiderModel(quality.name === 'quest' ? 0.65 : 1);
 rig.board.add(riderModel.root);
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
 const feetOut: [number, number] = [0, 0];
-const chase = new ChaseCamera();
+// ?camera=close: nearer and calmer, with a bird's-eye view of the landing in big airs. ?camera=classic: the wide one.
+const chase = new ChaseCamera(params.get('camera') === 'close' ? CLOSE_CHASE : DEFAULT_CHASE);
 const trickSide = new THREE.Vector3();
 const HEEL_GRABS = new Set(['Method', 'Melon', 'Stalefish', 'Roast beef']);
 const riderTrack = createRiderTrack();
@@ -1511,6 +1512,7 @@ function renderFrame(alpha: number): void {
   if (third && !xr.active && !aloft) {
     chase.flat = xr.active; // a headset keeps its horizon level and its height steady
     tubeCam.at(riderS, riderL, renderPos.y, riderInTunnel);
+    chase.landIn = physics.timeToLand; chase.noAirView = riderInTunnel || s.crashed || saver.on || foot.active;
     chase.update(dt, camera, renderPos, travel, physics.pace, chaseGround, !s.grounded && !s.rail,
       physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0, rockAt,
       // In the start hold the rider faces down the hill over the toe edge: the camera waits behind their back.

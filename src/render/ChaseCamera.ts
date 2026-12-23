@@ -17,6 +17,8 @@ export interface ChaseCameraConfig {
   followRate: number;
   /** Vertical follow rate for the rider anchor, 1/s (filters bumps and chatter). */
   verticalRate: number;
+  /** How much of the rider's steady climb or fall the anchor goes along with (0..1), so on a steep face it does not hang above them. */
+  verticalLead: number;
   /** Vertical field of view at rest and the extra degrees at full speed / in the air. */
   fov: number;
   fovSpeed: number;
@@ -28,13 +30,38 @@ export interface ChaseCameraConfig {
   leanDrop: number;
   /** How far the camera drops on a hard landing, m. */
   landDrop: number;
+  /** Extra distance in the air, m. */
+  airPull: number;
+  /** The aim's height over the rider: lower puts the rider higher in the picture, m. */
+  aimUp: number;
+  /** How hard bumps and landings shake the picture (1 = in full). */
+  shake: number;
+  /** In a turn the rider may run this far off the camera's line toward the side they carve to, m. */
+  give: number;
+  /** Big airs: how far the camera climbs over the rider to look down at the landing, m (0 = never). */
+  airRise: number;
 }
 
 export const DEFAULT_CHASE: ChaseCameraConfig = {
   distance: 3.3, height: 1.6, lookAhead: 13, clearance: 0.9,
-  headingRate: 2.4, aimRate: 4.5, followRate: 8, verticalRate: 5,
+  headingRate: 2.4, aimRate: 4.5, followRate: 8, verticalRate: 5, verticalLead: 0,
   fov: 66, fovSpeed: 13, fovAir: 5,
   speedPull: 1.5, lean: 0.11, leanDrop: 0.3, landDrop: 0.8,
+  airPull: 1, aimUp: 2.3, shake: 1, give: 0, airRise: 0,
+};
+
+/**
+ * The close, calm camera: the rider stays large at any speed because neither the distance nor the
+ * lens grows much, the horizon stays all but level, bumps are filtered harder. In a big air it
+ * climbs to a bird's-eye view, rider and landing in one picture, and is back behind the rider
+ * for the touchdown.
+ */
+export const CLOSE_CHASE: ChaseCameraConfig = {
+  distance: 3.1, height: 1.6, lookAhead: 13, clearance: 0.9,
+  headingRate: 2.4, aimRate: 4.5, followRate: 8, verticalRate: 3.5, verticalLead: 0.7,
+  fov: 64, fovSpeed: 5, fovAir: 3,
+  speedPull: 0.5, lean: 0.03, leanDrop: 0.15, landDrop: 0.45,
+  airPull: 0.6, aimUp: 1.6, shake: 0.4, give: 0, airRise: 3.2,
 };
 
 /** Is render-space point (x, y, z) inside something solid that isn't the snow (a boulder, an outcrop)? */
@@ -63,6 +90,13 @@ const MAX_TURN = (300 * Math.PI) / 180;
 const FRAME_EDGE = 0.8;
 /** Steepest look down, rad: past straight down the view would flip round. */
 const MAX_DOWN = (80 * Math.PI) / 180;
+/** Air view: flights shorter than the first (s) leave the camera alone, from the second on it climbs all the way. */
+const AIR_SMALL = 0.9, AIR_BIG = 2.2;
+/** Air view: the climb and the way back down each take this much of the flight; down this long before the touchdown, s. */
+const AIR_WAY = 0.45, AIR_BACK = 0.1;
+/** Air view: how much of a trick shot's swing, closeness and aim is left at the top of it. */
+const TRICK_LEFT = 0.4;
+const smooth = (x: number): number => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
 /**
  * Third-person chase camera. Follows the horizontal direction of travel (velocity), never the board
@@ -110,6 +144,17 @@ export class ChaseCamera {
   flat = false;
   /** Field of view this frame, degrees. */
   fov: number;
+  /** Seconds until the rider comes down, for the air view. Infinity (the default): not known, no air view. */
+  landIn = Infinity;
+  /** Under a roof, after a fall or in a filmed shot there is no air view. */
+  noAirView = false;
+  /** How far up the air view is, 0..1. */
+  get airView(): number { return this.birdS; }
+  private airTime = 0;
+  private birdSize = 0;
+  private birdS = 0;
+  private slip = 0;
+  private sinkS = 0;
   /** Swing the camera round the rider by this much, rad (the dream line's side and quarter shots). */
   orbitBias = 0;
   /**
@@ -278,7 +323,7 @@ export class ChaseCamera {
     this.airBlend += ((air ? 1 : 0) - this.airBlend) * ease(air ? 3 : 1.5 + 6 * this.land);
 
     // Landing: the harder the rider comes down, the further the camera drops with them, then rises again.
-    if (!this.primed) { this.lastY = rider.y; this.wasAir = air; this.fallS = 0; this.land = this.landS = 0; this.turnS = this.leanS = 0; this.lastTravel.set(0, 0, 0); }
+    if (!this.primed) { this.lastY = rider.y; this.wasAir = air; this.fallS = 0; this.land = this.landS = 0; this.turnS = this.leanS = 0; this.lastTravel.set(0, 0, 0); this.airTime = this.birdSize = this.birdS = this.slip = 0; this.sinkS = travel.y * speed; }
     if (dt > 0) this.fallS += (Math.max(0, (this.lastY - rider.y) / dt) - this.fallS) * ease(8);
     this.lastY = rider.y;
     if (this.wasAir && !air) this.land = Math.max(this.land, Math.min(1, Math.max(0.15, (this.fallS - 1) / 6)));
@@ -286,10 +331,17 @@ export class ChaseCamera {
     this.land *= Math.exp(-2.4 * dt);
     this.landS += (this.land - this.landS) * ease(this.land > this.landS ? 30 : 5);
     const landed = this.flat ? 0 : this.landS;
+    const bird = this.climb(dt, air);
 
     // Anchor: tight horizontally, damped vertically so bumps and chatter don't shake the view.
     this.anchor.x = rider.x; this.anchor.z = rider.z;
-    this.anchor.y += (rider.y - this.anchor.y) * ease(c.verticalRate * (1 - 0.5 * this.airBlend) * (1 + 3 * this.land));
+    if (c.give > 0 && !this.flat) {
+      const lx = -this.heading.z, lz = this.heading.x;
+      this.slip = Math.max(-c.give, Math.min(c.give, (this.slip + (travel.x * lx + travel.z * lz) * speed * dt) * Math.exp(-2.5 * dt)));
+      this.anchor.x -= lx * this.slip; this.anchor.z -= lz * this.slip;
+    }
+    this.sinkS += (travel.y * speed - this.sinkS) * ease(4);
+    this.anchor.y += this.sinkS * c.verticalLead * dt + (rider.y - this.anchor.y) * ease(c.verticalRate * (1 - 0.5 * this.airBlend) * (1 + 3 * this.land));
     // Never let the lagging anchor drift more than 1.5 m from the rider (big drops, kickers).
     this.anchor.y = Math.max(rider.y - 1.5, Math.min(rider.y + 1.5, this.anchor.y));
 
@@ -324,16 +376,18 @@ export class ChaseCamera {
     // Trick shot: the side is picked as the grab starts and held, so a spin can't flip the camera across.
     if (trick > 0.5 && this.trickS < 0.02 && trickSide) this.orbitSide = trickSide.z * this.heading.x - trickSide.x * this.heading.z >= 0 ? 1 : -1;
     this.trickS += ((air ? Math.min(1, trick) : 0) - this.trickS) * ease(trick > this.trickS && air ? 3.5 : 2);
-    this.orbit = this.orbitSide * this.trickS * 0.6 + this.orbitBias;
+    // (from the air view's height the swing is smaller: the landing stays in the picture)
+    const trickShot = this.trickS * (1 - (1 - TRICK_LEFT) * bird);
+    this.orbit = this.orbitSide * trickShot * 0.6 + this.orbitBias;
     // Carve lean: the sideways pull of the turn (speed x turn rate, in g) banks the camera into it
     // and sinks it toward the snow, like the rider. None in the air, where the line is a straight arc.
     const pull = air || this.flat ? 0 : Math.max(-1, Math.min(1, this.turnS * this.speedS / 9.81 / 0.9));
     this.leanS += (pull - this.leanS) * ease(air ? 2 : 4);
-    const dist = c.distance + sp * c.speedPull + this.airBlend * 1.0 - this.trickS * 0.9;
+    const dist = c.distance + sp * c.speedPull + this.airBlend * c.airPull - trickShot * 0.9;
     // Standing still the camera drops to just over the rider's shoulder (the snow clearance below
     // still applies), so the rider, the board and the peaks across the valley all fit the frame.
     const calm = 1 - Math.min(1, this.speedS / 4);
-    const height = c.height * (1 - 0.5 * calm) + sp * -0.1 + this.airBlend * 0.5 - this.trickS * 0.9
+    const height = c.height * (1 - 0.5 * calm) + sp * -0.1 + this.airBlend * 0.5 - trickShot * 0.9 + bird * c.airRise
       - Math.abs(this.leanS) * c.leanDrop - landed * c.landDrop;
     this.back.copy(this.heading).applyAxisAngle(UP, this.orbit);
     this.want.copy(this.anchor).addScaledVector(this.back, -dist);
@@ -378,13 +432,15 @@ export class ChaseCamera {
     this.tmp.copy(this.anchor).addScaledVector(this.aim, ahead);
     const groundAhead = ground(this.tmp.x, this.tmp.z);
     const surfaceY = Math.max(this.anchor.y - ahead * 0.7, Math.min(groundAhead + 1.2, this.anchor.y + 3));
-    this.tmp.y = surfaceY * 0.5 + (this.anchor.y + 2.3) * 0.5;
+    this.tmp.y = surfaceY * 0.5 + (this.anchor.y + c.aimUp) * 0.5;
     // Standing still (the summit before the drop) there is no line to read yet: look out level
     // across the valley with the rider standing in the foreground, and tip down into the line as the
     // board picks up speed.
     this.tmp.y += (this.want.y - ahead * 0.21 - this.tmp.y) * calm;
     // Trick shot: pull the aim in onto the rider.
-    if (this.trickS > 0.001) this.tmp.lerp(this.back.copy(this.anchor).setY(this.anchor.y + 1.0), this.trickS * 0.75);
+    if (trickShot > 0.001) this.tmp.lerp(this.back.copy(this.anchor).setY(this.anchor.y + 1.0), trickShot * 0.75);
+    // Air view: tip the view down to the middle between the rider and where they come down.
+    if (bird > 0.001) this.tipToLanding(rider, travel, speed, ground, bird);
 
     if (!this.primed) {
       this.rel.subVectors(this.want, this.anchor);
@@ -427,7 +483,7 @@ export class ChaseCamera {
     const bank = this.leanS * c.lean;
     camera.up.set(-this.heading.z * bank, 1, this.heading.x * bank);
     // Every landing thuds a little, even a soft one the physics does not report as a jolt.
-    shake = Math.max(shake, landed * 0.45);
+    shake = Math.max(shake, landed * 0.45) * c.shake;
     // Landing shake: a short, mostly vertical thud; the horizon stays level (no roll).
     this.shakeTime += dt;
     if (shake > 0.001) {
@@ -450,6 +506,33 @@ export class ChaseCamera {
       camera.fov = this.fov;
       camera.updateProjectionMatrix();
     }
+  }
+
+  /**
+   * How far up the air view is this frame, 0..1. The bigger the flight, the higher it goes: a hop
+   * leaves the camera where it is. It climbs after the lip and is back down for the touchdown.
+   */
+  private climb(dt: number, air: boolean): number {
+    if (this.cfg.airRise <= 0 || this.flat) return 0;
+    this.airTime = air ? this.airTime + dt : 0;
+    const on = air && !this.noAirView && Number.isFinite(this.landIn);
+    // (the length of the flight is a forecast and moves a little while it flies)
+    const flight = this.airTime + this.landIn, way = AIR_WAY * flight;
+    const size = on ? smooth((flight - AIR_SMALL) / (AIR_BIG - AIR_SMALL)) : 0;
+    this.birdSize += (size - this.birdSize) * (1 - Math.exp(-6 * dt));
+    const want = on ? this.birdSize * smooth(this.airTime / way) * smooth((this.landIn - AIR_BACK) / way) : 0;
+    this.birdS += (want - this.birdS) * (1 - Math.exp(-12 * dt));
+    return this.birdS;
+  }
+
+  /** Tip the aim (in tmp) by k toward the middle of the angle between the rider's board and the landing. */
+  private tipToLanding(rider: THREE.Vector3, travel: THREE.Vector3, speed: number, ground: HeightFn, k: number): void {
+    const eye = this.want, t = Math.min(this.landIn, 6);
+    const lx = rider.x + travel.x * speed * t, lz = rider.z + travel.z * speed * t, ly = ground(lx, lz);
+    const board = Math.atan2(rider.y - eye.y, Math.hypot(rider.x - eye.x, rider.z - eye.z));
+    const land = Math.atan2(ly - eye.y, Math.hypot(lx - eye.x, lz - eye.z));
+    const far = Math.hypot(this.tmp.x - eye.x, this.tmp.z - eye.z), now = Math.atan2(this.tmp.y - eye.y, far);
+    this.tmp.y = eye.y + far * Math.tan(now + ((board + land) / 2 - now) * k);
   }
 
   /**
