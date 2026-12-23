@@ -14,7 +14,7 @@ import { SnowSheet } from './SnowSheet';
  *
  * The body of a turn's spray is one connected wall of its own (SnowSheet); this is what flies round it.
  * Three layers, as on film: heavy chunks that fly out fast in an arc and drop back into the snow
- * (size of 10 and more marks one: small, crisp, glittering against the sun), the bright fan thrown
+ * (size of 10 and more marks one: small, crisp, drawn out along its flight as film does, glittering against the sun), the bright fan thrown
  * off the edge (short-lived, so it stays a sheet and not a haze), and the fine dust of the clouds,
  * which nearly stands still. Fast chunks in front of standing dust give the speed and the depth.
  *
@@ -50,6 +50,7 @@ export class SnowSpray {
   private readonly chunkGrain: number;
   private readonly near = new THREE.Vector2(0.3, 1.0);
   private readonly subject = new THREE.Vector3();
+  private readonly ride = new THREE.Vector3();
   /** Pixels a puff one metre wide covers one metre away, for a square view (see onBeforeRender). */
   private readonly px = { value: 300 };
   private readonly viewport = new THREE.Vector4();
@@ -60,7 +61,7 @@ export class SnowSpray {
   private sunny = 800;
 
   constructor(scene: THREE.Scene, private readonly cap: number) {
-    this.rate = cap < 1000 ? 0.4 : 1.5;
+    this.rate = cap < 1000 ? 0.4 : 4.5;
     this.clouds = cap < 1000 ? 64 : 360;
     this.ring = cap - this.clouds;
     this.grain = cap < 1000 ? 1.5 : 1;
@@ -85,7 +86,7 @@ export class SnowSpray {
         ...airUniforms(), uClock: this.clock, uSunDir: { value: SUN_DIR }, uPuffs: { value: puffAtlas() }, uMaxPx: { value: 0.33 }, uPx: this.px,
         uNear: { value: this.near }, uRider: { value: this.subject }, uCover: { value: 0 },
         /** How thick a puff looks (few and large on the light profile) and how bright a crystal flashes (over 1 it blooms, where there is bloom). */
-        uDense: { value: 0.95 }, uFlash: { value: light ? 1.5 : 7 },
+        uRide: { value: this.ride }, uDense: { value: 0.6 }, uFlash: { value: light ? 1.5 : 7 },
       },
       vertexShader: /* glsl */ `
         #include <common>
@@ -103,6 +104,8 @@ export class SnowSpray {
         uniform vec2 uNear;
         uniform vec3 uRider;
         uniform float uCover;
+        uniform vec3 uRide;
+        varying vec3 vStreak;
         varying float vA, vChunk, vWear;
         varying vec3 vSunLight, vSkyLight, vSunSide;
         varying vec4 vTurn, vAt;
@@ -127,16 +130,23 @@ export class SnowSpray {
           // (its depth is that of its near side: a flat sprite standing in the slope was cut off along a straight line)
           vec4 front = projectionMatrix * vec4(mv.xy, min(mv.z + 0.5 * vAt.w * (1.0 - chunk), -0.1), 1.0);
           gl_Position.z = front.z / front.w * gl_Position.w;
-          gl_PointSize = aLife > 0.0 ? clamp(rawPx, 1.4, capPx) : 0.0;
+          // A crumb is seen for as long as a film camera's shutter stands open, and the camera rides along:
+          // so it is a short streak along the way it flies past the rider. (vStreak: its direction, and how wide it is for its length.)
+          float slow = exp(-drag * age);
+          vec3 fly = (viewMatrix * vec4(aThrown.xyz * slow - vec3(0.0, 9.8 / drag * (1.0 - slow), 0.0) - uRide, 0.0)).xyz * 0.006;
+          vec2 smear = (fly.xy - mv.xy * (fly.z / min(mv.z, -0.1))) * (projectionMatrix[1][1] * uPx / max(-mv.z, 0.1)) * chunk;
+          float wide = clamp(rawPx, 1.4, capPx), far = min(length(smear), 0.045 * uPx);
+          vStreak = vec3(smear / max(length(smear), 1e-4), wide / (wide + far));
+          gl_PointSize = aLife > 0.0 ? wide + far : 0.0;
           // Never a white-out: a puff that would be drawn bigger than the cap is close to the lens.
           // It is drawn at the cap but its snow is spread thin (no more white than a capped puff has),
           // so a cloud ridden through, or blown back over the camera, veils the view and never hides it.
           float thin = min(1.0, capPx / max(rawPx, 1.0)) * min(1.0, 0.35 + 0.65 * rawPx / 1.4); // (a grain finer than a pixel is a faint pixel)
           // Dense and bright when thrown, thinning out as the cloud hangs and drifts.
           // Snow hanging right in front of the lens thins to nothing, so the view never whites out.
-          vA = mix(mix(aLife * (0.35 + 0.65 * aLife), 0.3 * aLife * smoothstep(0.0, 0.16, 1.0 - aLife), cloud), 1.3 * smoothstep(0.0, 0.15, aLife), chunk) * smoothstep(uNear.x, uNear.y, -mv.z) * thin * thin;
+          vA = mix(mix(aLife * (0.35 + 0.65 * aLife), 0.18 * aLife * smoothstep(0.0, 0.16, 1.0 - aLife), cloud), 1.3 * smoothstep(0.0, 0.15, aLife), chunk) * smoothstep(uNear.x, uNear.y, -mv.z) * thin * thin;
           // From the rider's own eyes a puff an arm's length ahead is a thin veil, not a ball of wool.
-          vA *= mix(mix(0.3, 1.0, smoothstep(1.6, 6.0, -mv.z)), 1.0, max(uCover, chunk));
+          vA *= mix(mix(0.3, 1.0, smoothstep(1.6, 6.0, -mv.z)), 1.0, max(uCover * 0.4, chunk));
           // Seen from behind, snow thrown up between the lens and the rider would veil them: it thins out
           // over the rider's silhouette and stays whole beside, under and beyond them.
           vec4 rv = viewMatrix * vec4(uRider, 1.0);
@@ -144,7 +154,9 @@ export class SnowSpray {
           off.y *= off.y < 0.0 ? 1.1 : 0.7; // the sheet coming off the board keeps its root
           // (Measured from the puff's edge, not its centre: a big puff beside the rider still reaches over them.)
           float reach = aSize * grow * (rv.z / min(mv.z, -0.1));
-          vA *= 1.0 - uCover * (1.0 - smoothstep(0.9, 2.2, length(off) - reach)) * smoothstep(-1.5, -0.3, mv.z - rv.z);
+          // (What stays down at the boots hides nobody: it is the snow the board crushes, straight on all there is to see.)
+          float tall = smoothstep(0.1, 0.4, at.y - uRider.y + 0.9 + 0.5 * aSize * grow);
+          vA *= 1.0 - uCover * tall * (1.0 - smoothstep(0.9, 2.2, length(off) - reach)) * smoothstep(-1.5, -0.3, mv.z - rv.z);
           // The puff wears thin from its edges as it ages; each one is another puff, turned another way.
           vWear = mix(1.0 - aLife, 0.75 * (1.0 - aLife), cloud);
           float seed = fract(aStart.w * 7.31 + aStart.x * 3.7), turn = seed * 6.2832 + (seed - 0.5) * age * 1.2;
@@ -162,7 +174,7 @@ export class SnowSpray {
           vSunLight = vec3(0.0);
           #if NUM_DIR_LIGHTS > 0
             // (Light that went from crystal to crystal through a whole cloud comes out paler than the sun.)
-            vSunLight = mix(directionalLights[ 0 ].color, vec3(dot(directionalLights[ 0 ].color, vec3(0.299, 0.587, 0.114))), 0.25) * open;
+            vSunLight = mix(directionalLights[ 0 ].color, vec3(dot(directionalLights[ 0 ].color, vec3(0.299, 0.587, 0.114))), 0.55) * open;
           #endif
           vSkyLight = ambientLightColor;
           #if NUM_HEMI_LIGHTS > 0
@@ -181,6 +193,7 @@ export class SnowSpray {
           vSkyLight += vSunLight * (flash * chunk * uFlash * (0.15 + 0.85 * toSun * toSun));
         }`,
       fragmentShader: /* glsl */ `
+        varying vec3 vStreak;
         varying float vA, vChunk, vWear;
         varying vec3 vSunLight, vSkyLight, vSunSide;
         varying vec4 vTurn, vAt;
@@ -192,13 +205,10 @@ export class SnowSpray {
           vec2 q = vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y) - 0.5;
           float a, sunIn, skyIn;
           if (vChunk > 0.5) {
-            // (a broken bit, not a ball: a puff's own outline, cut hard)
-            vec2 t = mat2(vTurn.x, -vTurn.y, vTurn.y, vTurn.x) * q * 0.9;
-            vec4 p = texture2D(uPuffs, (t + 0.5 + vTurn.zw) / ${PUFFS}.0, -1.0);
-            // (a few pixels small it is a dot: there the outline would average away)
-            a = mix(smoothstep(0.25, 0.45, p.a), smoothstep(0.5, 0.25, length(q)), smoothstep(0.08, 0.2, fwidth(gl_PointCoord.x))) * vA;
-            // (a crumb lets no light through: against the sun it is a dark speck, until one of its crystals flashes)
-            sunIn = 1.3 - 1.2 * smoothstep(0.3, 0.9, -vSunSide.z); skyIn = 1.3;
+            float along = dot(q, vStreak.xy), across = dot(q, vec2(-vStreak.y, vStreak.x)), half1 = 0.5 * vStreak.z;
+            a = smoothstep(half1, half1 * 0.2, length(vec2(max(abs(along) - 0.5 + half1, 0.0), across))) * (1.0 - 1.6 * along * along * (1.0 - vStreak.z)) * vA * pow(vStreak.z, 0.4);
+            // (a crumb lets no light through: against the sun it is a little darker, until one of its crystals flashes)
+            sunIn = 1.6 - 0.7 * smoothstep(0.3, 0.9, -vSunSide.z); skyIn = 1.4;
           } else {
             mat2 m = mat2(vTurn.x, -vTurn.y, vTurn.y, vTurn.x);
             vec2 t = m * q;
@@ -286,20 +296,20 @@ export class SnowSpray {
       // Rail carve concentrates behind center (-0.75..-0.15); a brake skid or a powder wall spans the full effective edge.
       const along = skid > 0.35 || Math.random() < wall ? (Math.random() - 0.5) * 1.4 : -0.76 + Math.random() * 0.65;
       const el = lift * (0.55 + 0.6 * Math.random()), c = Math.cos(el), sn = Math.sin(el);
-      // Most (fewer where sprites are few) are crumbs, hard bits of up to five centimetres: they leave fastest, ahead of the wall, and drop back in.
-      const chunk = Math.random() < (this.cap < 1000 ? 0.4 : 0.7);
-      const u = reach * (chunk ? 0.85 + 0.45 * Math.random() : 0.45 + 0.75 * Math.random()) * (chunk ? 0.75 : 1);
+      // Most (fewer where sprites are few) are crumbs, grains and now and then a hard bit of five centimetres: they leave fastest, ahead of the wall, and drop back in.
+      const chunk = Math.random() < (this.cap < 1000 ? 0.6 : 0.9);
+      const u = reach * (chunk ? 0.25 + 1.05 * Math.sqrt(Math.random()) : 0.45 + 0.75 * Math.random()) * (chunk ? 0.75 : 1);
       // Part of a powder wall curls forward and runs along with the rider, who sees it beside and ahead.
       const carryFwd = speed * (!chunk && Math.random() < wall * 0.1 ? 0.85 + Math.random() * 0.2 : chunk ? 0.55 : 0.3 - skid * 0.12) + (Math.random() - 0.5) * u * 0.3;
       this.spawn(
         at.x + fwd.x * along, at.y + 0.05, at.z + fwd.z * along,
         out.x * u * c + fwd.x * carryFwd, u * sn + fwd.y * carryFwd, out.z * u * c + fwd.z * carryFwd,
-        chunk ? 10 + (0.012 + Math.random() * Math.random() * 0.05) * this.chunkGrain
-          : (0.07 + Math.random() * (0.1 + powder * 0.22 + skid * 0.06) + wall * Math.random() * 0.3) * this.grain,
+        chunk ? 10 + (0.004 + Math.random() ** 5 * 0.03) * this.chunkGrain
+          : (0.07 + Math.random() * (0.1 + powder * 0.18 + skid * 0.06) + wall * Math.random() * 0.1) * this.grain,
       );
     }
     // The finest snow of the wall stays in the air: dust left standing over the turn.
-    this.cloudCarry += wall * Math.min(1, speed / 9) * this.clouds * 0.3 * dt;
+    this.cloudCarry += wall * Math.min(1, speed / 9) * this.clouds * 0.07 * dt;
     while (this.cloudCarry >= 1) {
       this.cloudCarry -= 1;
       const along = (Math.random() - 0.6) * 1.6, far = 0.4 + Math.random() * 1.2, s = 0.4 + Math.random() * 1.4;
@@ -312,38 +322,25 @@ export class SnowSpray {
   }
 
   /**
-   * Deep-powder wake: snow the board ploughs up and throws behind it even when riding flat. A
-   * low, billowing cloud beside the nose and tail plus a rooster tail lifted off the tail, scaled
-   * by speed and how deep the snow is (powder 0..1).
+   * Cruising through powder: a low, white ribbon of crushed snow right behind the board, no higher than
+   * the boots. Along both edges crumbs break loose, roll out over the snow and are left behind; between
+   * them the fine snow boils up off the tail, slows at once and settles. Scaled by speed and how deep
+   * the snow is (powder 0..1). `high` 0..1: a body ploughing through it throws it all over itself instead.
    */
-  plow(at: THREE.Vector3, fwd: THREE.Vector3, side: THREE.Vector3, speed: number, powder: number, dt: number): void {
-    this.plowCarry += powder * Math.min(1, speed / 10) * (this.cap < 1000 ? 520 : 700) * dt;
+  plow(at: THREE.Vector3, fwd: THREE.Vector3, side: THREE.Vector3, speed: number, powder: number, dt: number, high = 0): void {
+    const light = this.cap < 1000, fast = Math.min(1, speed / 10);
+    this.plowCarry += powder * fast * (light ? 300 : 1500) * dt;
     while (this.plowCarry >= 1) {
       this.plowCarry -= 1;
-      const rooster = Math.random() < 0.45;
-      const along = rooster ? -0.7 - Math.random() * 0.3 : (Math.random() - 0.3) * 1.4;
-      const sd = (Math.random() - 0.5) * 0.7;
-      // Beside the board the wake opens into a V, clear of the rider seen from behind.
-      const out = rooster ? (Math.random() - 0.5) * 2.2 : (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 3.4);
-      const vy = rooster ? 2.2 + Math.random() * 3.8 * powder + speed * 0.14 : 0.6 + Math.random() * 2.4;
-      // (Chunks roll out of the wake to both sides and are left behind.)
-      const chunk = !rooster && Math.random() < 0.3;
-      const back = chunk ? speed * 0.4 : rooster ? speed * (0.5 + Math.random() * 0.25) : speed * (0.75 + Math.random() * 0.2);
+      const crumb = Math.random() < (light ? 0.55 : 0.7), sgn = Math.random() < 0.5 ? -1 : 1;
+      const along = crumb ? 0.5 - Math.random() * 1.2 : -0.55 - Math.random() * 0.35, sd = crumb ? sgn * (0.12 + Math.random() * 0.06) : (Math.random() - 0.5) * 0.3;
+      const out = crumb ? sgn * (0.3 + Math.random() * Math.random() * 2.6) : (Math.random() - 0.5) * 0.9;
+      const vy = (1 + 3 * high) * (crumb ? 0.4 + Math.random() * Math.random() * 2.2 : 0.3 + Math.random() * 0.9);
+      const carry = speed * (crumb ? 0.25 + Math.random() * 0.4 : 0.35 + Math.random() * 0.3);
       this.spawn(
-        at.x + fwd.x * along + side.x * sd, at.y + 0.1, at.z + fwd.z * along + side.z * sd,
-        fwd.x * back + side.x * out, vy + fwd.y * back, fwd.z * back + side.z * out,
-        chunk ? 10 + (0.012 + Math.random() * Math.random() * 0.05) * this.chunkGrain : (0.16 + Math.random() * 0.3) * (this.cap < 1000 ? 1.4 : 1),
-      );
-    }
-    // The wake's dust hangs over the track.
-    this.cloudCarry += powder * Math.min(1, speed / 10) * this.clouds * 0.09 * dt;
-    while (this.cloudCarry >= 1) {
-      this.cloudCarry -= 1;
-      const out = (Math.random() - 0.5) * 2.4;
-      this.spawnCloud(
-        at.x - fwd.x * 0.8, at.y + 0.3, at.z - fwd.z * 0.8,
-        fwd.x * speed * 0.35 + side.x * out, 1.8 + Math.random() * 2.5, fwd.z * speed * 0.35 + side.z * out,
-        0.4 + Math.random() * 0.4,
+        at.x + fwd.x * along + side.x * sd, at.y + 0.04 + fwd.y * along, at.z + fwd.z * along + side.z * sd,
+        fwd.x * carry + side.x * out, vy + fwd.y * carry, fwd.z * carry + side.z * out,
+        crumb ? 10 + (0.005 + Math.random() ** 4 * 0.03) * this.chunkGrain : (0.14 + 0.2 * high + Math.random() * 0.2) * (light ? 1.4 : 1),
       );
     }
   }
@@ -454,8 +451,9 @@ export class SnowSpray {
     this.fresh = this.ring; this.cloudFresh = this.clouds; // all of them moved
   }
 
-  /** ground: the slope's normal under the rider. */
-  update(dt: number, ground?: { x: number; y: number; z: number }): void {
+  /** ground: the slope's normal under the rider; ride: the rider's velocity. */
+  update(dt: number, ground?: { x: number; y: number; z: number }, ride?: THREE.Vector3): void {
+    if (ride) this.ride.copy(ride);
     this.clock.value += dt;
     if (ground) {
       this.sunny = 100 * Math.round(8 * THREE.MathUtils.smoothstep(ground.x * SUN_DIR.x + ground.y * SUN_DIR.y + ground.z * SUN_DIR.z, -0.04, 0.12));

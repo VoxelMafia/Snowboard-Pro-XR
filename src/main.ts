@@ -308,7 +308,7 @@ const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : phone 
 // Bluebird most of the time, a snow shower every few minutes, clear at sunset (?weather=0 off, ?storm=0..1 holds it).
 const weather = params.get('weather') === '0' ? null
   : new Weather({ sky: SKY_LOOK, fog: scene.fog as THREE.FogExp2, sun: env.sun, fill: env.fill, snowfall }, seed, params.has('storm') ? Number(params.get('storm')) : -1);
-const spray = new SnowSpray(scene, quality.name === 'desktop' ? 5000 : 700);
+const spray = new SnowSpray(scene, quality.name === 'desktop' ? 12000 : 700);
 const grindFx = new GrindFx(scene, quality.name === 'desktop' ? 360 : 180);
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
 const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
@@ -1320,7 +1320,8 @@ function renderFrame(alpha: number): void {
   const ownEyes = xr.active || view === 'first';
   // How deep it rides is the physics' own float now: up with speed and with the weight back, down
   // into it when slow, nose-heavy or thrown across in a slash (then back up like a cork).
-  const drawnSink = Math.min(buried, ownEyes ? 0.3 - 0.08 * planing : 0.6 - 0.42 * planing + 0.3 * physics.slash);
+  // (From one's own eyes it lies on the floor of its own track, light straight on and deep in a turn: ownCut, as cut a frame ago.)
+  const drawnSink = Math.min(buried, ownEyes ? Math.min(0.3 - 0.08 * planing, 0.03 + 0.8 * ownCut.depth) : 0.6 - 0.42 * planing + 0.3 * physics.slash);
   // The nose lifts as it planes, further with the weight on the back foot.
   const backFoot = s.grounded ? Math.max(0, -input.foreAft * (s.velocity.dot(s.forward) < 0 ? -1 : 1)) : 0;
   const planeWant = buried > 0 ? (0.05 + 0.09 * loose) * planing + 0.12 * loose * backFoot * Math.min(1, physics.speed / 5) : 0;
@@ -1563,7 +1564,7 @@ function renderFrame(alpha: number): void {
   if (s.crashed && s.grounded && physics.crash.slideSpeed > 1) {
     // The fall: a body ploughing through the snow throws up a cloud until it stops.
     side.crossVectors(s.forward, gs.normal).normalize();
-    spray.plow(renderPos, travel, side, physics.crash.slideSpeed * 1.5, 0.8, dt);
+    spray.plow(renderPos, travel, side, physics.crash.slideSpeed * 1.5, 0.8, dt, 1);
     if (physics.crash.time < 0.1) {
       spray.land(renderPos, 2 + physics.crash.speed * 0.5, POWDER[gs.surface] ?? 0);
       trailMap.crater(renderPos.x, renderPos.z, 0.8, 0.9, renderPos.y);
@@ -1610,7 +1611,7 @@ function renderFrame(alpha: number): void {
     if (s.grounded && !foot.active) wake.feed(0, s.position.x, s.position.z, s.forward.x, s.forward.z); else wake.lift(0);
     wake.update(dt, origin);
   }
-  spray.update(dt, gs.normal);
+  spray.update(dt, gs.normal, s.velocity);
   // Sliding a rail: sparks off steel, snow and bark dust off wood, from under the board.
   if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);
   grindFx.update(dt);

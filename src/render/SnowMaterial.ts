@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { Rng } from '../core/Rng';
-import { PALETTE, SUN_DIR } from './Environment';
+import { PALETTE, SKY_LOOK, SUN_DIR } from './Environment';
 import { TRAIL_Y0, type TrailMap } from './TrailMap';
 import type { BestTrack } from './BestTrack';
-import { snowCells, snowGrain } from './SnowGrain';
+import { snowCells, snowGrain, snowRipples } from './SnowGrain';
 import { CONTACT_GLSL, contactUniforms } from './ContactShade';
 import { SEA_GLSL, seaDefines, seaUniforms } from './CloudSea';
 
@@ -121,6 +121,15 @@ const NOISE_GLSL = /* glsl */ `
   #endif
   #endif
   uniform sampler2D uGrain;
+  uniform sampler2D uRipples;
+  uniform float uWindTime;
+  // The way the wind blows, in slope coordinates: up the slope and a little across. The ripples lie to it, the drifting snow runs with it.
+  const vec2 WIND = vec2(0.42, -0.907);
+  // How a tile of ripples lying in the wind's direction (cos, sin) tilts the snow at w.
+  vec2 rippleTilt(vec2 w, vec2 wind, float size) {
+    vec2 r = texture2D(uRipples, vec2(dot(w, wind), wind.x * w.y - wind.y * w.x) / size).xy - 0.502;
+    return r.x * wind + r.y * vec2(-wind.y, wind.x);
+  }
   #ifdef SNOW_BEST
   uniform highp sampler2D uBestLine;
   uniform vec3 uBestWin;
@@ -324,7 +333,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v18-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v19-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -353,6 +362,8 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
     if (detail) shader.defines = { ...(shader.defines ?? {}), SNOW_DETAIL: '' };
     Object.assign(shader.uniforms, contactUniforms);
     shader.uniforms.uGrain = { value: snowGrain() };
+    shader.uniforms.uRipples = { value: snowRipples() };
+    shader.uniforms.uWindTime = SKY_LOOK.time;
     shader.uniforms.uCells = { value: snowCells() };
     const sink = patch !== undefined && tr !== null;
     if (patch) shader.uniforms.uPatchTable = { value: patch.table };
@@ -617,8 +628,11 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           // Board tracks: a trough up to ~90 cm deep in powder, a few cm on corduroy; none in rock or water, nor on walls and ceilings.
           float dry = (1.0 - rockAmt) * (1.0 - waterAmt);
           float depthM = mix(${TRENCH_POWDER}, 0.05, vPiste) * dry * snowTopT;
-          vec2 t0 = trailT(vSnowWorld.xz);
-          vec3 soft = trailSoft(vSnowWorld.xz, ${trailStep.toFixed(3)});
+          // (Read a few centimetres beside itself, this way and that as the grain of the snow goes: the
+          // map is far too coarse for the ragged edge a board breaks into powder. Gone in the distance, as the grain is.)
+          vec2 trailAt = vSnowWorld.xz + (texture2D(uGrain, vSnowWorld.xz / 1.3).xy - 0.502) * 0.22;
+          vec2 t0 = trailT(trailAt);
+          vec3 soft = trailSoft(trailAt, ${trailStep.toFixed(3)});
           float h0 = soft.z;
           normal = normalize(normal - (viewMatrix * vec4(soft.x * depthM, 0.0, soft.y * depthM, 0.0)).xyz);
           trailCut = max(-h0, 0.0) * mix(1.0, 0.4, vPiste) * dry * snowTopT;
@@ -645,11 +659,40 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
             diffuseColor.rgb *= 1.0 - 0.2 * lies * (1.0 - crumb) * open * nearT;
           }
           snowRelief *= 1.0 - min(1.0, trailCut * 3.0);
+          // The base leaves fine streaks lengthwise on the floor it planes. They follow lines of even
+          // depth, which run along the track wherever it turns, so no direction has to be kept anywhere.
+          if (h0 < -0.03) {
+            float even = 1.0 - smoothstep(5.0, 14.0, length(soft.xy) / -h0);
+            float px = max(length(dFdx(vSnowWorld.xz)), length(dFdy(vSnowWorld.xz)));
+            float lane = log(-h0) * 14.0 + snowNoise(vSnowWorld.xz * 0.9) * 2.0;
+            snowRelief += snowNoise(vec2(lane, 3.5)) * 0.012 * even * dry * snowTopT * (1.0 - smoothstep(0.008, 0.025, px));
+          }
         }
         #endif
         #ifdef USE_BUMPMAP
         normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(snowRelief), dFdy(snowRelief)), faceDirection);
         #endif
+        // Wind ripples: in patches, on ridges and open snow more than in hollows, with smooth snow
+        // between them; never in a track, where the board has planed them off, nor under what it threw out.
+        // The wind comes aslant up the slope on every side of the mountain, so the crests lie across
+        // the way down: laid out in slope coordinates, and their tilt turned into the world's.
+        vec2 windTilt = vec2(0.0);
+        {
+          float rd = length(cameraPosition - vSnowWorld);
+          vec2 rwx = dFdx(vSnowWorld.xz), rwy = dFdy(vSnowWorld.xz), rsx = dFdx(vSnowSL), rsy = dFdy(vSnowSL);
+          float rdet = rwx.x * rwy.y - rwx.y * rwy.x;
+          float bare = (1.0 - vPiste) * (1.0 - vSmooth) * (1.0 - rockAmt) * (1.0 - waterAmt) * (1.0 - min(1.0, trailCut * 5.0)) * (1.0 - trailRim) * (1.0 - smoothstep(70.0, 220.0, rd));
+          if (bare > 0.01 && abs(rdet) > 1e-12) {
+            float reach = snowNoise(vSnowSL * vec2(0.07, 0.045) + 11.0) * 0.75 + snowNoise(vSnowSL.yx * 0.21 + 2.0) * 0.25 - clamp(vRelief.x, -1.0, 1.0) * 0.12;
+            vec2 r = rippleTilt(vSnowSL, WIND, 5.4) * 0.36;
+            #ifdef SNOW_DETAIL
+            r += rippleTilt(vSnowSL, vec2(0.21, -0.978), 2.1) * 0.3 * (1.0 - smoothstep(10.0, 30.0, rd));
+            #endif
+            float a = dot(r, rsx), b = dot(r, rsy);
+            windTilt = vec2(a * rwy.y - b * rwx.y, b * rwx.x - a * rwy.x) / rdet * smoothstep(0.47, 0.72, reach) * bare;
+            windTilt /= 1.0 + length(windTilt) * 3.0; // (never steeper than snow lies)
+          }
+        }
         #ifndef SNOW_DETAIL
         {
           // The light profile's share of the grain below, in two reads: the small one only close by, as
@@ -659,7 +702,8 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           vec2 g3 = texture2D(uGrain, mat2(0.94, -0.34, 0.34, 0.94) * vSnowWorld.xz / 23.0).xy - 0.502;
           g += vec2(0.94 * g3.x - 0.34 * g3.y, 0.34 * g3.x + 0.94 * g3.y) * 0.66 * (1.0 - smoothstep(300.0, 900.0, dg));
           float loose = (1.0 - 0.65 * vPiste) * (1.0 - vSmooth) * (1.0 - rockAmt) * (1.0 - waterAmt) * (1.0 - 0.6 * trailCut);
-          normal = normalize(normal - (viewMatrix * vec4(g.x, 0.0, g.y, 0.0)).xyz * 0.3 * loose);
+          g = g * 0.3 * loose + windTilt;
+          normal = normalize(normal - (viewMatrix * vec4(g.x, 0.0, g.y, 0.0)).xyz);
         }
         #endif
         #ifdef SNOW_DETAIL
@@ -668,17 +712,16 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           float camD = length(cameraPosition - vSnowWorld);
           float snowMask = 1.0 - rockAmt;
 
-          // 1. Loose powder grain at three sizes, even in every direction (wind ripples would read as
-          // crust): crumbs of snow at the feet, soft unevenness across the slope. The two larger ones
+          // 1. Loose powder grain at three sizes, even in every direction: crumbs of snow at the feet, soft unevenness across the slope. The two larger ones
           // are turned against each other so the repeats never line up.
           float loose = (1.0 - vPiste) * (1.0 - vSmooth) * snowMask;
-          vec3 gw = vec3(0.0);
+          vec3 gw = vec3(windTilt.x, 0.0, windTilt.y);
           {
             vec2 wa = mat2(0.80, 0.60, -0.60, 0.80) * w, wb = mat2(0.94, -0.34, 0.34, 0.94) * w;
             vec2 g1 = texture2D(uGrain, w / 0.7).xy - 0.502, g2 = texture2D(uGrain, wa / 3.7).xy - 0.502, g3 = texture2D(uGrain, wb / 23.0).xy - 0.502;
             g2 = vec2(0.80 * g2.x + 0.60 * g2.y, -0.60 * g2.x + 0.80 * g2.y); // (back into world axes)
             g3 = vec2(0.94 * g3.x - 0.34 * g3.y, 0.34 * g3.x + 0.94 * g3.y);
-            vec2 g = g1 * 0.27 * (1.0 - smoothstep(6.0, 22.0, camD)) + g2 * 0.19 + g3 * 0.20 * (1.0 - smoothstep(300.0, 900.0, camD));
+            vec2 g = g1 * 0.21 * (1.0 - smoothstep(6.0, 22.0, camD)) + g2 * 0.15 + g3 * 0.20 * (1.0 - smoothstep(300.0, 900.0, camD));
             gw += vec3(g.x, 0.0, g.y) * (loose + 0.35 * vPiste * snowMask) * (1.0 - 0.6 * trailCut);
           }
 
@@ -804,6 +847,25 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           float windward = iceGlaze * (1.0 - rockAmt);
           outgoingLight *= mix(vec3(1.0), vec3(0.93, 0.97, 1.04), windward * 0.85);
           outgoingLight += vec3(0.12, 0.145, 0.18) * windward * pow(1.0 - ndv, 3.2) * sunlit;
+
+          // Snow wind: in gusts, fine snow runs over the ground in long, winding wisps. It lies as a pale
+          // veil over the snow's own shapes, takes the light of the place it passes, and is thickest seen flat.
+          float driftD = length(cameraPosition - vSnowWorld);
+          float driftOn = (1.0 - rockAmt) * (1.0 - waterAmt) * snowTop * (1.0 - smoothstep(60.0, 190.0, driftD));
+          if (driftOn > 0.01) {
+            vec2 wp = vec2(dot(vSnowSL, WIND), WIND.x * vSnowSL.y - WIND.y * vSnowSL.x);
+            float gust = smoothstep(0.38, 0.66, snowNoise(vec2((wp.x - uWindTime * 6.0) / 38.0, wp.y / 21.0)));
+            if (gust > 0.01) {
+              wp.y += 0.45 * sin(wp.x * 0.31 - uWindTime * 1.1) + 0.2 * sin(wp.x * 0.83 - uWindTime * 2.3 + wp.y * 0.4);
+              float wisp = texture2D(uGrain, vec2((wp.x - uWindTime * 9.0) / 13.0, wp.y / 3.4)).z * 0.55 + texture2D(uGrain, vec2((wp.x - uWindTime * 12.0) / 8.0, wp.y / 2.1 + 0.37)).z * 0.45;
+              float veil = smoothstep(0.48, 0.64, wisp) * gust * driftOn * mix(0.22, 0.5, pow(1.0 - ndv, 2.0));
+              vec3 airy = reflectedLight.indirectDiffuse * 1.75;
+              #if NUM_DIR_LIGHTS > 0
+              airy += mix(directLight.color, vec3(dot(directLight.color, vec3(0.299, 0.587, 0.114))), 0.4) * (0.32 + 0.45 * toSun); // (against the light it glows; the sun with its shadows, as it reached this pixel)
+              #endif
+              outgoingLight = mix(outgoingLight, airy, veil);
+            }
+          }
 
           // Snow crystals catching the sun: points a pixel wide that flash as the eye moves past.
           float glow = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));

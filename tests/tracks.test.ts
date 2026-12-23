@@ -65,8 +65,12 @@ describe('tracks of the other riders', () => {
   });
 
   it('is shaped by the snow and the riding', () => {
-    const packed = boardCut(blank(), 0, 0, 10, 0, false), powder = boardCut(blank(), 0, 0, 10, 1, false);
-    expect(powder.depth).toBeGreaterThan(packed.depth * 2);
+    const packed = boardCut(blank(), 0, 0, 10, 0, false), powder = boardCut(blank(), 0, 0, 10, 1, false), turn = boardCut(blank(), 0.6, 0, 10, 1, false);
+    expect(turn.depth).toBeGreaterThan(packed.depth * 2);
+    // Straight on the board floats over powder and leaves a light track; in a turn, across the way or slow it goes deep.
+    expect(powder.depth).toBeLessThan(turn.depth * 0.25);
+    expect(boardCut(blank(), 0, 0.7, 10, 1, false).depth).toBeGreaterThan(0.9);
+    expect(boardCut(blank(), 0, 0, 0.5, 1, false).depth).toBeGreaterThan(0.9);
     // A little wider than the board, never a ditch; only a real slide sweeps wide.
     for (const cut of [packed, powder, boardCut(blank(), 0.6, 0, 20, 1, false)]) {
       expect(cut.halfWidth * 2).toBeGreaterThan(BOARD_WAIST);
