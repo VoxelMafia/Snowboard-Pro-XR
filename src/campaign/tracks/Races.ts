@@ -8,9 +8,46 @@ const bend = (x: number): number => { const q = Math.max(0, Math.min(1, x)); ret
 /** Half the canyon's floor at the fork, the wall the builder lays on its inner side (far out: this shape takes its place), and how wide that one runs. */
 const HALF = 18, LAID = 60, RUN = LAID * 1.7;
 /** The way through the inside: its middle and half its floor, metres across, and how high the rock between the two ways stands. */
-const LANE = -12, NARROW = 8, ISLAND = 15;
+const LANE = -4, NARROW = 8, ISLAND = 12;
 /** The ways part this far into the turn and are one again this far before its end, metres. */
 const PART = 40;
+const LAP = 16;
+const clamp = (x: number, most: number): number => Math.max(-most, Math.min(most, x));
+/** Table a at x, between its entries. */
+const at2 = (a: readonly number[], x: number): number => {
+  const i = Math.max(0, Math.min(a.length - 2, Math.floor(x))), f = Math.max(0, Math.min(1, x - i));
+  return a[i]! + (a[i + 1]! - a[i]!) * f;
+};
+/** The floor's lean into turns as the builder reckons it, from LAP metres before them to LAP behind: `mid` is their line over L metres, v2 the speed squared at each. */
+function leaning(mid: (u: number) => number, v2: readonly number[], L: number): number[] {
+  return Array.from({ length: L + 2 * LAP + 1 }, (_, i) => {
+    let sum = 0;
+    for (let k = -12; k <= 12; k++) {
+      const u = i - LAP + k, c = (mid(u + 3) - 2 * mid(u) + mid(u - 3)) / 9;
+      sum += (13 - Math.abs(k)) * clamp((-1.1 * v2[Math.max(0, Math.min(L, u))]! * c) / 9.81, 0.55);
+    }
+    return sum / 169;
+  });
+}
+
+/** Only this much of the floor leans into a turn, metres either side of the middle. */
+const LEAN = 4;
+/**
+ * Turns on a wide floor (`half`), [metres to the side, over metres]. Leaning all over, the low edge would come
+ * up ten metres where a turn ends or changes sides, and throw whoever rides there; past LEAN the floor stays level.
+ */
+function turns(t: TrackBuilder, half: number, ...of: readonly (readonly [number, number])[]): TrackBuilder {
+  for (const [dl, len] of of) {
+    const v2: number[] = [];
+    t.swing(dl, len);
+    for (let u = 0; u < len; u++) { v2.push(t.speed ** 2); t.run(1); }
+    v2.push(t.speed ** 2);
+    const lean = leaning((u) => dl * bend(u / len), v2, len);
+    t.shape(len + 2 * LAP, (q, d) => at2(lean, q) * (clamp(d, LEAN) - clamp(d, half)), -len - LAP);
+  }
+  return t;
+}
+
 /** Side of a canyon e metres out from its floor, h high. */
 const side = (e: number, h: number): number => { const x = Math.max(0, Math.min(1, e / (1.7 * h))); return h * 0.5 * x * x * (3 - x); };
 
@@ -26,8 +63,8 @@ function fork(t: TrackBuilder, out: number, len: number, ledge: readonly (readon
   t.swing(out, len);
   for (let u = 0; u < L; u++) {
     if (u === len) t.swing(-out, len);
-    // (the wind keeps the ledge hard; round the island lies deep snow, so the long way costs speed too)
-    if (u === edge) t.packed(0);
+    // (deep snow from the last metres of the ledge on: whoever comes down hard there lands soft, and the long way costs speed too)
+    if (u === PART + 10) t.packed(0);
     over.push(t.over); v2.push(t.speed ** 2);
     t.run(1);
   }
@@ -48,29 +85,18 @@ function fork(t: TrackBuilder, out: number, len: number, ledge: readonly (readon
     const [a, ya] = beyond[q - 1]!, [b, yb] = beyond[q]!;
     lane.push(ya + (yb - ya) * smooth((x - a) / (b - a)));
   }
-  // The floor's lean into the turn, as the builder reckons it: it has to be taken out of the ledge.
-  const lean = (i: number): number => {
-    let sum = 0;
-    for (let k = -12; k <= 12; k++) {
-      const c = (mid(i + k + 3) - 2 * mid(i + k) + mid(i + k - 3)) / 9;
-      sum += (13 - Math.abs(k)) * Math.max(-0.55, Math.min(0.55, (-1.1 * v2[Math.max(0, Math.min(L, i + k))]! * c) / 9.81));
-    }
-    return sum / 169;
-  };
-  const M = 16, tilt = Array.from({ length: L + 2 * M + 1 }, (_, i) => lean(i - M));
-  const at2 = (a: readonly number[], x: number): number => {
-    const i = Math.max(0, Math.min(a.length - 2, Math.floor(x))), f = Math.max(0, Math.min(1, x - i));
-    return a[i]! + (a[i + 1]! - a[i]!) * f;
-  };
-  t.shape(L + 2 * M, (q, d) => {
-    if (d >= -6) return 0;
-    const w = q - M, e = -d - HALF, x = d + mid(w), own = smooth(q / M) * smooth((L + 2 * M - q) / M);
-    const flat = at2(tilt, q) * Math.min(-d, HALF) * smooth((-d - 6) / 7);
-    if (e <= 0) return own * flat;
-    return own * (flat + smooth(e / 8) * at2(lane, w) + side(LANE - NARROW - x, 26) + side(Math.min(x - LANE - NARROW, e), ISLAND) - side(Math.min(e, RUN), LAID));
-  }, -L - M);
-  // Two old trees at the edge: the way to jump is seen from far up the canyon.
-  for (const x of [-11, 11]) t.tree(edge - 3 - L, LANE + x - mid(edge - 3), 1.5);
+  // (the floor's lean has to be taken out of the ledge)
+  const tilt = leaning(mid, v2, L);
+  t.shape(L + 2 * LAP, (q, d) => {
+    const w = q - LAP, e = -d - HALF, x = d + mid(w);
+    // (level past LEAN as in turns(), and toward the ledge no lean at all)
+    const level = at2(tilt, q) * (clamp(d, LEAN) * (1 - smooth((-d - 6) / 12)) - clamp(d, HALF));
+    if (e <= 0) return level;
+    const own = smooth(q / LAP) * smooth((L + 2 * LAP - q) / LAP);
+    return level + own * (smooth(e / 8) * at2(lane, w) + side(LANE - NARROW - x, 26) + side(Math.min(x - LANE - NARROW, e), ISLAND) * smooth((w - edge) / 80) - side(Math.min(e, RUN), LAID));
+  }, -L - LAP);
+  // Two old trees: the way to jump is seen from far up the canyon. (both on its outer side: between the ways, whoever turned in late ran into one)
+  for (const [u, x] of [[edge - 3, -11], [edge + 24, -15]] as const) t.tree(u - L, LANE + x - mid(u), 1.5);
   return at + edge;
 }
 
@@ -78,64 +104,68 @@ function fork(t: TrackBuilder, out: number, len: number, ledge: readonly (readon
 export const RACES: readonly TrackDef[] = [
   {
     id: 'boardercross', level: 6, name: 'Boardercross', highlight: 'The finish jump, where the lead can still change', scoring: 'race',
-    times: [58, 49, 45], hue: 205, day: 0.16, face: 3, off: -400, at: 1300,
+    times: [52.5, 47.5, 44.5], hue: 205, day: 0.16, face: 3, off: -400, at: 1300,
     build(t) {
       t.floor(13).walls(4).packed(1).trees(1600, 0.4, 44, { ahead: -40 });
       t.run(14, 16).run(40, 24);
       // The holeshot: rollers to pump, whoever is smoothest leads into the first turn.
       t.rollers(4, 12, 0.9).run(20);
-      t.walls(7).turn(42, 88).turn(-56, 96);
-      t.run(14).kick({ h: 1.2, up: 0, half: 9 }, 'Step down').run(24);
-      t.turn(48, 92).rollers(2, 30, 1);
-      t.turn(-52, 92).run(12);
-      t.kick({ h: 1.5, up: 2, half: 9 }, 'Table').run(20);
-      t.turn(40, 84).turn(-24, 74).run(20);
-      t.walls(4).floor(14).run(60, 26);
+      turns(t.walls(7), 13, [40, 92], [-52, 100]);
+      // (every lip points down the slope and runs from wall to wall: at this speed a higher flight costs time, and riding round it would win)
+      t.run(20).kick({ h: 1.2, up: -6, half: 18 }, 'Step down').run(20);
+      turns(t, 13, [42, 94]).rollers(2, 30, 1);
+      turns(t, 13, [-46, 94]).run(16);
+      t.kick({ h: 2, up: -6, half: 18 }, 'Table').run(16);
+      turns(t, 13, [38, 94]).rollers(2, 30, 1.1);
+      turns(t, 13, [-34, 94]).run(20);
+      t.walls(4).floor(14).run(30);
       const from = t.s;
-      t.kick({ h: 2.6, up: 6, half: 11 }, 'Finish jump');
-      t.highlight(t.s - from).run(14).finish();
+      // (deep snow: on hard snow the landing cost more speed than riding round the jump)
+      t.packed(0).kick({ h: 3.4, up: -3, half: 18 }, 'Finish jump');
+      t.highlight(t.s - from).run(40).finish();
     },
   },
   {
     id: 'canyon-race', level: 6, name: 'Canyon Race', highlight: 'The gap across the inside of the great turn: fly it or ride round', scoring: 'race',
-    times: [69, 59.5, 55], hue: 24, day: 0.46, face: 3, off: 400, at: 1300,
+    times: [64, 56, 51], hue: 24, day: 0.46, face: 3, off: 400, at: 1300,
     build(t) {
       t.floor(16).walls(5).packed(1).trees(700, 0.4, 72, { ahead: -40 });
       t.run(14, 16).run(40, 24);
       t.rollers(3, 14, 0.9).run(16);
-      t.packed(0).walls(16).floor(13).turn(38, 88).turn(-60, 108);
-      t.run(14).kick({ h: 1.2, up: 0, half: 10 }, 'Canyon step').run(24);
-      t.packed(1).turn(56, 104).rollers(2, 30, 1).packed(0);
-      t.turn(-50, 100).run(10);
+      turns(t.packed(0).walls(16).floor(13), 13, [38, 88], [-60, 108]);
+      t.run(14).kick({ h: 1.2, up: 0, half: 15 }, 'Canyon step').run(24);
+      turns(t.packed(1), 13, [56, 104]).rollers(2, 30, 1).packed(0);
+      turns(t, 13, [-50, 100]).run(10);
       t.walls(LAID, 18).floor(HALF).packed(1).run(44);
       // (the ledge lies far inside the turn: no tree may stand on it)
-      t.trees(290, 0.5, 112).trees(760, 0.4, 72, { ahead: 290 });
-      const edge = fork(t, 66, 124, [[12, 22], [14, 17]], [[0, 0], [2, -3.5], [14, -3.5], [46, 0], [96, -5], [140, 0]]);
+      t.trees(290, 0.5, 120).trees(760, 0.4, 72, { ahead: 290 });
+      const edge = fork(t, 76, 124, [[26, 25]], [[0, 0], [2, -2], [10, -2], [90, -10], [160, 0]]);
       t.highlight(t.s - edge + 20, -60);
-      t.run(36).walls(12).floor(15).turn(-30, 84).turn(30, 84);
-      t.kick({ h: 1.4, up: 2, half: 11 }, 'Way out').run(30).finish();
+      turns(t.run(36).walls(12).floor(15), 15, [-30, 84], [30, 84]);
+      t.kick({ h: 1.4, up: 2, half: 16 }, 'Way out').run(30).finish();
     },
   },
   {
     id: 'avalanche-race', level: 6, name: 'Avalanche Race', highlight: 'The last cliff, over the edge and out of the avalanche', scoring: 'race',
-    times: [69, 59.5, 55], hue: 210, day: 0.14, snow: 0.15, face: 3, off: -400, at: 3520,
+    times: [63, 57, 52.5], hue: 210, day: 0.14, snow: 0.15, face: 3, off: -400, at: 3520,
     build(t) {
       t.floor(19).walls(4).packed(1).trees(1600, 0.25, 66, { ahead: -40 });
       t.run(14, 22, 40).run(30, 30).packed(0).run(14);
-      t.kick({ h: 1.6, up: 2, half: 11 }, 'Wake-up').run(20);
+      t.kick({ h: 1.6, up: 2, half: 20 }, 'Wake-up').run(20);
       const loose = t.s;
-      t.walls(8).turn(36, 92).turn(-36, 92);
-      t.kick({ h: 1.6, up: 0, half: 11 }, 'Snow bridge').run(20);
+      turns(t.walls(8), 19, [36, 92], [-36, 92]);
+      t.kick({ h: 1.6, up: 0, half: 20 }, 'Snow bridge').run(20);
       t.rollers(2, 32, 1.2);
-      t.packed(1).turn(-40, 110).packed(0).turn(40, 100).run(12);
+      turns(t.packed(1), 19, [-40, 110]);
+      turns(t.packed(0), 19, [40, 100]).run(12);
       t.drop(3, 'Rock step').floor(21).run(22);
-      t.turn(28, 92).turn(-28, 92);
-      t.kick({ h: 1.8, up: 2, half: 11 }, 'Last lip').run(24);
+      turns(t, 21, [28, 92], [-28, 92]);
+      t.kick({ h: 1.8, up: 2, half: 20 }, 'Last lip').run(24);
       t.walls(5).run(6).packed(1).run(42).run(16, 28);
       t.zone('slide', t.s - loose, 0, '');
       const from = t.s;
-      t.drop(12, 'Last cliff');
-      t.highlight(t.s - from + 6).packed(0);
+      t.packed(0).drop(12, 'Last cliff');
+      t.highlight(t.s - from + 6);
       t.run(36).finish();
     },
   },
