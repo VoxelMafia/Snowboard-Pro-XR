@@ -29,7 +29,7 @@ await p.addInitScript(() => {
   const link = P.linkProgram, pend = []; P.linkProgram = function (pr) { link.call(this, pr); pend.push([this, pr, performance.now()]); };
   L.ready = []; setInterval(() => { for (let i = pend.length; i--;) { const [gl, pr, t] = pend[i]; if (gl.getProgramParameter(pr, 0x91B1)) { pend.splice(i, 1); const src = gl.getAttachedShaders(pr)?.[1]; L.ready.push([Math.round(t), Math.round(performance.now()), (src && gl.getShaderSource(src)?.match(/#define SHADER_(TYPE|NAME) \S*/g)?.map((x) => x.slice(15)).join(' ')) || '?', src ? gl.getShaderSource(src).length : 0]); } } }, 20);
   let last = 0; const tick = (t) => { const now = performance.now(); if (last && now - last > 50) L.frames.push([Math.round(last), Math.round(now - last)]); last = now;
-    if (!L.play) { const m = [...document.querySelectorAll('button')].find((x) => /^play$/i.test(x.textContent?.trim() ?? '')); if (m && m.offsetParent && getComputedStyle(m).visibility !== 'hidden') L.play = Math.round(now); }
+    if (!L.play) { const m = [...document.querySelectorAll('button')].find((x) => /^(play|ride)$/i.test(x.textContent?.trim() ?? '')); if (m && m.offsetParent && getComputedStyle(m).visibility !== 'hidden') L.play = Math.round(now); }
     if (!L.first && L.draws > 60) L.first = Math.round(now); requestAnimationFrame(tick); }; requestAnimationFrame(tick);
 });
 let cdp; if (out) { cdp = await p.context().newCDPSession(p); await cdp.send('Profiler.enable'); await cdp.send('Profiler.start'); }
@@ -37,7 +37,7 @@ await p.goto(`http://localhost:${srv.address().port}/?${arg('query', '')}`);
 const t0 = Date.now(), shots = arg('shots', '');
 if (shots) { fs.mkdirSync(shots, { recursive: true }); void (async () => { for (let i = 0; i < 14; i++) { const t = await p.evaluate(() => Math.round(performance.now())); await p.screenshot({ path: `${shots}/${String(t).padStart(5, '0')}.jpg`, type: 'jpeg', quality: 70 }).catch(() => 0); await p.waitForTimeout(500); } })(); }
 // (presses Play as soon as it can be pressed, as an eager visitor would)
-if (!process.argv.includes('--wait')) await p.getByRole('button', { name: /^play$/i }).first().click({ timeout: secs * 1000 }).then(async () => console.log('Play pressed at', Math.round(await p.evaluate(() => performance.now())), 'ms'), () => console.log('no Play button to press'));
+if (!process.argv.includes('--wait')) await p.getByRole('button', { name: /^(play|ride)$/i }).first().click({ timeout: secs * 1000 }).then(async () => console.log('Play pressed at', Math.round(await p.evaluate(() => performance.now())), 'ms'), () => console.log('no Play button to press'));
 await p.waitForTimeout(Math.max(0, secs * 1000 - (Date.now() - t0)));
 if (cdp) fs.writeFileSync(out, JSON.stringify((await cdp.send('Profiler.stop')).profile));
 const L = await p.evaluate(() => window.__load);

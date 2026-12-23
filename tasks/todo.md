@@ -49,6 +49,8 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Round 6: trees grown bough by bough
 - [ ] Round 6: frame time in the dense forest
 - [x] Round 6: old tracks near the rider
+- [x] Round 6: shaders of a first visit ready before the ride
+- [ ] Round 6: measure the first visit, old and new in turns
 - [ ] Round 6: cost of the old tracks in the snow shader
 - [ ] Round 6: headset triangles under 200k (after the helicopter flight is live)
 
