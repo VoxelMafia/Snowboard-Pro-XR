@@ -24,7 +24,7 @@ function start({ seed, cell, width, loose, grid, mountain = false, whole = 0 }: 
     const bare = new ChunkGenerator(spline, { seed, cell, width, chunkLength: whole, decorate: bareDecorate(world), seam: shape });
     const far = new TileBaker(bare, null, grid);
     tile = (index, li, out) => { for (const _ of far.bake(out, index, li)) void _; };
-    chunk = () => {};
+    chunk = (index, li, out) => { out.set(bare.getChunk(index, li).heights); };
     follow = (s, l) => { if (bare.cachedChunks > 300) bare.evictBefore(s - 20000, l, 40000); };
     return;
   }
@@ -36,7 +36,7 @@ function start({ seed, cell, width, loose, grid, mountain = false, whole = 0 }: 
   features.attach(ground);
   const gen = loose ? ground : new ChunkGenerator(spline, { seed, cell, width, decorate, seam: shape });
   const baker = new TileBaker(gen, features, grid);
-  chunk = (index, li, out) => { out.set(ground.getChunk(index, li).heights); };
+  chunk = (index, li, out) => { out.set(gen.getChunk(index, li).heights); };
   section = (k, b) => ({ section: true, k, b, list: features.section(k, b) as Feature[], tunnels: features.tunnels.tunnels(k, b) as Tunnel[] });
   tile = (index, li, out) => { for (const _ of baker.bake(out, index, li)) void _; };
   follow = (s, l) => {

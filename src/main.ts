@@ -311,7 +311,7 @@ let plane = 0;
 /** How far the drawn board is raised from its buried physics position to the snow surface, and how deep it is then drawn (eased), m. */
 let lifted = 0, drawnDepth = 0;
 const eyePos = new THREE.Vector3();
-const { terrainView, powderPatch, farTerrain, farView, wholeView, mountains, railView, kickerView } = buildMountainViews({
+const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView } = buildMountainViews({
   scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
 });
 const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
@@ -853,7 +853,7 @@ const summitPointer = { mouse: null as { x: number; y: number } | null, stickX: 
 let sittings = 0;
 /** The helicopter you fly to your own start (src/heli). H, X at the start, or X in the left hand. */
 const heliRide = new HeliRide({
-  world: flightWorld([terrain, farTerrain], features, spline), scene, puffs: living ? living.puffs : null, desktop: quality.name === 'desktop', touch: !!touch, tiles: terrainView,
+  world: flightWorld(wholeTerrain ? [terrain, farTerrain, wholeTerrain] : [terrain, farTerrain], features, spline), scene, puffs: living ? living.puffs : null, desktop: quality.name === 'desktop', touch: !!touch, tiles: terrainView,
   friends: friends.at, here: (k) => !!room.friends[k] && friends.shown(k) > 0.1, audio: () => sound.out,
   spot: (k) => (k < 0 ? room.spot : room.friends[k]?.spot ?? -1),
   // One helicopter: the one from the menu, while you fly it.
@@ -1330,6 +1330,8 @@ function renderFrame(alpha: number): void {
   terrainView.update(riderS, riderL);
   farView?.update(riderS, riderL);
   wholeView?.update(riderS, riderL);
+  if (wholeTerrain?.source) wholeTerrain.prefetchRound(riderS, riderL); // (what the helicopter flies by where nothing finer is made)
+  railView.aloft = heliRide.active;
   railView.update(riderS, riderL);
   kickerView.update(riderS, riderL);
   tunnelProps.update(riderS, riderL);
@@ -1930,6 +1932,7 @@ const layOutStart = (): boolean => {
 };
 const prebuild = setInterval(() => { terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); wholeView?.update(riderS, riderL); layOutStart(); }, 0);
 const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])];
+sound.prepare();
 void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer, scene, camera, null, snowFirst), trailMap.warm(renderer)]), new Promise((r) => setTimeout(r, 6000))])
   .catch(() => undefined)
   // (and the near snow round the rider: else the first frames show the coarse ring, the kickers soft
@@ -1967,7 +1970,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, s
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { campaign, origin, foot, room, competition, spray, friends, menu, saver, heli, heliStop, heliBoard, heliRide, takeHeli, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { campaign, origin, sound, foot, room, competition, spray, friends, menu, saver, heli, heliStop, heliBoard, heliRide, takeHeli, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();

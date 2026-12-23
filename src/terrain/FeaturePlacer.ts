@@ -2627,7 +2627,7 @@ export class FeaturePlacer implements RailProvider {
       // (a line is built whole: the snow under every trunk of it)
       const ps = this.linePieces(f, this.lineScratch);
       let ready = true;
-      for (let i = 0; i < ps.length; i++) ready = t.ask(ps[i]!.s, ps[i]!.lateral) && t.ask(ps[i]!.s + ps[i]!.length, ps[i]!.lateral) && ready;
+      for (let i = 0; i < ps.length; i++) { const p = ps[i]!, sk = (p.skew ?? 0) / 2; ready = t.ask(p.s, p.lateral - sk) && t.ask(p.s + p.length, p.lateral + sk) && ready; }
       return ready;
     }
     return t.ask(f.s, f.lateral) && t.ask(f.s + f.length, f.lateral);

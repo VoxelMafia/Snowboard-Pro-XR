@@ -191,6 +191,15 @@ export class ChunkGenerator implements Ground {
     }
   }
 
+  /** For ground in chunks of kilometres: the one at (s, l) and those round it, on every face that reaches here. */
+  prefetchRound(s: number, l: number): void {
+    const n = this.spline.near(s, l, this.width, this.nearby);
+    for (let q = 0; q < n; q++) {
+      const row = Math.floor(this.nearby[q * 2]! / this.chunkLength), li = this.lateralIndex(this.nearby[q * 2 + 1]!);
+      for (let i = Math.max(0, row - 1); i <= row + 1; i++) for (let c = li - 1; c <= li + 1; c++) this.askChunk(i, c);
+    }
+  }
+
   private prefetchNext(n: number): void {
     for (let q = 1; q < n; q++) {
       const r0 = Math.floor(this.nearby[q * 2]! / this.chunkLength), c0 = this.lateralIndex(this.nearby[q * 2 + 1]!);
