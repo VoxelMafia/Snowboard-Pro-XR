@@ -46,12 +46,23 @@ export interface RideReport {
   bail: string;
 }
 
+const mountains = new Map<number, ReturnType<typeof build>>();
+function build(seed: number) {
+  const spline = new SlopeSpline({ seed }), features = new FeaturePlacer(seed);
+  const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate, surfaceAt: (s, l) => features.surfaceAt(s, l), depthAt: (s, l) => features.snowDepth(s, l), lipAt: (s, l) => features.lipAt(s, l) });
+  return { spline, features, terrain };
+}
+/** One mountain for all rides on a seed: laying it again for every ride was most of their time. */
+function mountain(seed: number): ReturnType<typeof build> {
+  let m = mountains.get(seed);
+  if (!m) mountains.set(seed, m = build(seed));
+  return m;
+}
+
 /** Ride the real mountain the way the game does (terrain, depth, arcade physics, automatic jumps), minus trees and rocks. */
 export function rideBench(o: RideOptions): RideReport {
   const seed = o.seed ?? 1337, seconds = o.seconds ?? 60;
-  const spline = new SlopeSpline({ seed });
-  const features = new FeaturePlacer(seed);
-  const terrain = new ChunkGenerator(spline, { seed, decorate: features.decorate, surfaceAt: (s, l) => features.surfaceAt(s, l), depthAt: (s, l) => features.snowDepth(s, l), lipAt: (s, l) => features.lipAt(s, l) });
+  const { spline, features, terrain } = mountain(seed);
   const bus = new EventBus();
   const physics = new SnowboardPhysics(terrain, o.cfg ?? ARCADE_PHYSICS, bus);
   const st = physics.state;
