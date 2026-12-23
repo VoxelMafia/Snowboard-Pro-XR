@@ -52,6 +52,8 @@ export interface TrackDef {
   /** Phase of the day the track is ridden at, 0..1 (DayCycle), and how hard it snows, 0..1. */
   readonly day: number;
   readonly snow?: number;
+  /** It lies on a glacier: the walls of its gaps are blue ice, not rock. */
+  readonly glacier?: boolean;
   /** The side of the mountain it lies on, 1..3 (0 is the free ride's), and how far right of that face's middle, metres (a multiple of 200). */
   readonly face: number;
   readonly off: number;

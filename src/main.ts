@@ -1199,7 +1199,7 @@ const loop = new GameLoop({
     if (eased() && !physics.state.crashed) easySpeed(physics.state.velocity, vrRide.topSpeed, dt);
     // Sleds, the snowcat and the set-down heli are solid: put back outside, carried along if they move into you.
     if (!physics.state.crashed && !physics.state.rail) {
-      vehicles?.pushRider(physics.state.position, physics.state.velocity);
+      if (!campaign.track) vehicles?.pushRider(physics.state.position, physics.state.velocity);
       heli?.push(physics.state.position, physics.state.velocity);
     }
     riderInTunnel = tunnelWalls(features.tunnels, spline, terrainHeight, physics.state, riderS);
@@ -1662,7 +1662,9 @@ function renderFrame(alpha: number): void {
   if (view === 'third') riderModel.getEyePose(lampAt, lampQ);
   else { const eye = xr.active ? xr.manager.head : camera; eye.getWorldPosition(lampAt); eye.getWorldQuaternion(lampQ); }
   headlamp.update(lampAt, lampQ, view === 'third' ? 1 : -1, dark);
-  vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001,
+  // (none on a track: it is the same every ride, and a sled across a jump would not be fair)
+  if (vehicles) vehicles.group.visible = !campaign.track;
+  if (!campaign.track) vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001,
     !s.grounded && !s.crashed && !s.rail, Math.hypot(s.velocity.x, s.velocity.z));
   chairLift?.frame(dt, riderS, riderL, origin);
   gondola?.frame(dt, riderS, riderL, origin);

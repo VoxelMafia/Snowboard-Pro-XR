@@ -31,7 +31,7 @@ const hip = (t: TrackBuilder, o: KickOptions, name: string, steep: number, wide:
 /** Level 2: one flight that the whole track builds up to. */
 export const BIG_AIR: readonly TrackDef[] = [
   {
-    id: 'crevasse', level: 2, name: 'Crevasse', highlight: 'The jump across the great crack in the glacier', scoring: 'points',
+    id: 'crevasse', level: 2, glacier: true, name: 'Crevasse', highlight: 'The jump across the great crack in the glacier', scoring: 'points',
     points: [3000, 5500, 9000], hue: 195, day: 0.885, face: 1, off: -400, at: 5740,
     build(t) {
       t.floor(16).walls(3).packed(1);

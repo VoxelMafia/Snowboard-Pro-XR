@@ -170,9 +170,9 @@ export class Campaign implements Words {
     if (this.party.count === 0) this.hooks.say(track.def.name, this.goal());
   }
 
-  /** What to ride for next: the medal above the one held. */
+  /** What to ride for next: the medal above the one held, or above the one this run has the points for already. */
   private goal(): string {
-    const d = this.track!.def, m = Math.min(2, this.book.medal(d.id)), t = d.times?.[m], p = d.points?.[m];
+    const d = this.track!.def, m = Math.min(2, Math.max(this.book.medal(d.id), d.scoring === 'points' ? medalFor(d, 0, this.run!.points) : 0)), t = d.times?.[m], p = d.points?.[m];
     const parts = [!timed(d) && p ? grouped(p) : '', d.scoring !== 'points' && t ? clock(t) : ''].filter(Boolean);
     return `${MEDALS[m + 1]} ${parts.join(' in ')}`;
   }

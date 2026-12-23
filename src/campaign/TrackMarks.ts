@@ -93,7 +93,7 @@ export class TrackMarks {
         for (const e of [-0.06, 0.06]) {
           const l = t.centre + t.mid[i]! + dl + e;
           this.spline.toWorldXZ(s, l, at);
-          pos.push(at[0]! - this.base.x, this.spline.y(s) + this.snow.over(t, s, l) + (Math.max(t.pack[i]!, t.ice[i]!) > 0.5 ? 0.1 : 0.7) + g.h - this.base.y, at[1]! - this.base.z);
+          pos.push(at[0]! - this.base.x, this.spline.y(s) + this.snow.over(t, s, l) + (Math.max(t.pack[i]!, t.ice[i]!) > 0.5 ? 0.3 : 0.7) + g.h - this.base.y, at[1]! - this.base.z);
           col.push(c.r, c.g, c.b);
         }
         if (s > g.s0) idx.push(n - 2, n - 1, n, n, n - 1, n + 1);
