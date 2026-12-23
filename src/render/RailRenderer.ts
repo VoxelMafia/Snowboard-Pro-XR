@@ -17,6 +17,8 @@ interface Slot {
 
 /** How far off (the ranking distance in update()) a rail still casts a shadow; past this a thin rail's shadow is a few pixels. */
 const SHADOW_NEAR = 70;
+/** Nearer than this the board can reach a rail, metres: its physics asks for it, made or not. */
+const REACHED = 40;
 
 /** One draw for many slots: their parts copied into one buffer (grown, never shrunk), with each slot's offset added. */
 class Merged {
@@ -233,8 +235,8 @@ export class RailRenderer {
       const slot = this.slotOf(-1);
       if (!slot) break;
       const soon = !this.aloft && !(nearD[i]! >= 120);
-      // Far ahead it can wait until the snow under it has been made.
-      if (!soon && !this.features.groundReady(f)) { this.waiting = true; continue; }
+      // It waits until the snow under it has been made; within the board's reach the physics has built it already.
+      if ((this.aloft || nearD[i]! >= REACHED) && !this.features.groundReady(f)) { this.waiting = true; continue; }
       if (f.snag) {
         const snag = this.features.snagFor(f);
         if (!snag) continue;
