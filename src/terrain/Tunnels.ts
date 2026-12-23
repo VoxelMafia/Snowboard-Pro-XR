@@ -1,6 +1,5 @@
 import { hash2, valueNoise2 } from '../core/Rng';
 import { landingHit, thrownOver } from './Flight';
-import { heliPeaks } from '../progress/Progress';
 import { BANK, FILL, LOT_DEPTH, PassRoads, ROAD_HALF } from '../progress/Roads';
 import type { TerrainChunk } from './ChunkGenerator';
 import type { Feature, FeaturePlacer } from './FeaturePlacer';
@@ -187,7 +186,6 @@ const PER_BAND = 3;
 const EDGE = 16, BAND_HALF = 100;
 const TUNNEL_ZONE = (z: string | null): boolean => z !== null && z !== 'japan' && z !== 'pillows' && z !== 'railyard' && z !== 'course';
 const CLEAR = 4;
-let peaks: { s: number; l: number }[] | null = null;
 /** Riders this fast, m/s, should be no more than MOUTH_OVER metres off the snow at a slim tunnel's mouth. */
 const MOUTH_SPEEDS: readonly number[] = [24, 29], MOUTH_OVER = 1;
 /** Rider speeds a roof kicker's flight is tried at (its climb brakes the fastest to about 26 m/s), and the hardest it may land, m/s into the slope. */
@@ -196,7 +194,6 @@ const ROOF_SPEEDS: readonly number[] = [18, 21, 24, 27], ROOF_HIT: readonly numb
 const ROOF_AT: readonly number[] = Array.from({ length: 23 }, (_, i) => -77 + 7 * i);
 /** The longest flight off a small hit with its landing, and how far to keep from the middle of a waiting helicopter (8.5 m of hull, tail and rotor, and room to pass), m. */
 const FLIGHT = 155, HELI = 12;
-const PEAKS_OF = (): { s: number; l: number }[] => (peaks ??= heliPeaks(SPAWN_S, SPAWN_L));
 /** Hits that are whole areas of the face (tree stands, lines, couloir floors), not shaped snow: a spur may stand in them. */
 const AREA_KINDS = new Set<string>(['glade', 'couloir', 'flow', 'sweet', 'flat']);
 /**
@@ -400,7 +397,7 @@ export class Tunnels {
 
   /** Near a heli drop or the summit (they stand on clean peaks)? */
   private atPeak(a: number, e: number, l: number): boolean {
-    for (const p of PEAKS_OF()) if (p.s > a - 140 && p.s < e + 140 && Math.abs(p.l - l) < 160) return true;
+    for (const p of this.fp.peaks) if (p.s > a - 140 && p.s < e + 140 && Math.abs(p.l - l) < 160) return true;
     return false;
   }
 
@@ -584,7 +581,7 @@ export class Tunnels {
       const e = a + kind.len;
       let free = true;
       // (the heli drops and the summit stand on clean peaks)
-      for (const p of PEAKS_OF()) if (p.s > a - 140 && p.s < e + 140 && Math.abs(p.l - l) < 160) { free = false; break; }
+      for (const p of this.fp.peaks) if (p.s > a - 140 && p.s < e + 140 && Math.abs(p.l - l) < 160) { free = false; break; }
       if (free) for (const f of hits) {
         if (AREA_KINDS.has(f.kind)) continue;
         const isJib = !SHAPED_KINDS.has(f.kind);
@@ -618,7 +615,7 @@ export class Tunnels {
       if (!this.mouthClear(a - 8, a + mouthIn + 8, l, hits)) continue;
       if (!this.roadClear(a, a + minLen, l, this.reachOf(t))) continue;
       let peak = false;
-      for (const p of PEAKS_OF()) if (p.s > a - 140 && p.s < a + maxLen + 140 && Math.abs(p.l - l) < 160) { peak = true; break; }
+      for (const p of this.fp.peaks) if (p.s > a - 140 && p.s < a + maxLen + 140 && Math.abs(p.l - l) < 160) { peak = true; break; }
       if (peak) continue;
       for (let e = Math.min(to, a + maxLen); e >= a + minLen; e -= 6) {
         if (!this.mouthClear(e - mouthOut - 8, e + 8, l, hits)) continue;

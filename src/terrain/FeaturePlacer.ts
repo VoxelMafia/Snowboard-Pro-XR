@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { CellNoise, hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
+import { type HeliPeak, heliPeaks } from '../progress/Progress';
 import { designKickers, growKickers, KICKER_WALL, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { designFlow, forgetChains } from './FlowLines';
@@ -1009,6 +1010,11 @@ export class FeaturePlacer implements RailProvider {
     const l = this.corridorCenter(s, band);
     return { s, l, heading: this.spline ? this.spline.heading(s, l) : 0, band };
   }
+
+  /** Where the helicopter drops riders: clean peaks, no tunnel and no jump line on them. */
+  get peaks(): readonly HeliPeak[] { return (this.drops ??= this.heliPeaks()); }
+  protected heliPeaks(): HeliPeak[] { return heliPeaks(SPAWN_S, SPAWN_L); }
+  private drops: HeliPeak[] | null = null;
 
   /** Summit dome: a peak, not an endless wall, so the rest of the range drops away beside it too. */
   summit(s: number, l: number): number {

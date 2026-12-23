@@ -1,5 +1,6 @@
+import { type HeliPeak, heliPeaks } from '../progress/Progress';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
-import { FeaturePlacer } from './FeaturePlacer';
+import { FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import type { MountainShape } from './MountainShape';
 import { MountainSpline } from './MountainSpline';
 import { SlopeSpline } from './SlopeSpline';
@@ -53,6 +54,8 @@ export class MountainPlacer extends FeaturePlacer {
     // (beside the start a wide rock band may run out onto the ridge's edge: without it the whole section would be laid out anew)
     super.setKeepOut((s, l, m) => this.shape.onRidge(s, l, s < 330 ? m - 20 : m) || (test !== null && test(s, l, m)));
   }
+
+  protected override heliPeaks(): HeliPeak[] { return heliPeaks(SPAWN_S, SPAWN_L, true); }
 
   override summit(s: number, l: number): number { return this.shape.summit(s, l); }
 

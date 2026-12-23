@@ -58,6 +58,16 @@ describe('the mountain with every face (?mountain=1)', () => {
     expect([m.shape.asBefore(700, -1600), m.shape.asBefore(3000, FACE_0_L + FACE_STRIP), m.shape.asBefore(700, FACE_0_L + 420)]).toEqual([false, false, false]);
   }, 60000);
 
+  it('has every peak of the helicopter on today\'s face, clear of the ridges; the plain slope keeps its own', () => {
+    for (const p of m.features.peaks) {
+      expect(m.shape.faceOf(p.l)).toBe(0);
+      expect(m.shape.hold(p.s, p.l)).toBe(p.l);
+      if (p.id !== 'pillows') expect(m.shape.onRidge(p.s, p.l)).toBe(false); // (that one starts at a ridge's foot)
+    }
+    expect(build(false).features.peaks.find((p) => p.id === 'tooth')).toMatchObject({ s: 712, l: -1600 });
+    expect(m.features.peaks.filter((p) => p.id !== 'tooth')).toEqual(build(false).features.peaks.filter((p) => p.id !== 'tooth'));
+  });
+
   it('turns a face without stretching it', () => {
     for (let i = 0; i < FACES; i++) {
       const c = m.shape.faces[i]!.centre, p = [[2000, 30], [2040, -25]].map(([s, l]) => m.spline.toWorldXZ(s!, c + l!, new Float64Array(2)));
