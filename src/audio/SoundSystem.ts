@@ -61,6 +61,7 @@ export interface SoundMixTargets {
 
 const SURFACE_HARDNESS: Readonly<Record<SurfaceType, number>> = {
   ice: 1.0,
+  glacier: 1.0,
   windcrust: 0.78,
   groomer: 0.62,
   crud: 0.42,
@@ -74,6 +75,7 @@ const SURFACE_POWDER: Readonly<Record<SurfaceType, number>> = {
   windcrust: 0.14,
   groomer: 0.0,
   ice: 0.0,
+  glacier: 0.0,
   water: 0.0,
 };
 
@@ -137,7 +139,7 @@ export function computeSoundMix(s: RideAudioState, out?: SoundMixTargets): Sound
   const powderCutoff = (1600 + speedNorm * 3600 + edgeLoad * 1800) * (1 - s.veil * 0.4);
 
   // 4. Chopped crud / ice board-flex chatter (from 05_chopped_still_sending).
-  const roughSurface = s.surface === 'crud' ? 0.55 : s.surface === 'windcrust' ? 0.42 : s.surface === 'ice' ? 0.38 : 0.08;
+  const roughSurface = s.surface === 'crud' ? 0.55 : s.surface === 'windcrust' ? 0.42 : s.surface === 'ice' || s.surface === 'glacier' ? 0.38 : 0.08;
   const chatterDrive = clamp(s.chatter * 0.85 + s.wobble * 0.65 + roughSurface * speedNorm * 0.75, 0, 1.2);
   const crudGain = onSnow && !s.crashed
     ? smoothstep(2.5, 9.0, activeSpeed) * chatterDrive * 0.46 * veilDuck
