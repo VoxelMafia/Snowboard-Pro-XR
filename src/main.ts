@@ -53,7 +53,7 @@ import { Framing } from './menu/Framing';
 import { GameMenu } from './menu/GameMenu';
 import { DreamCamera, SaverPage, Screensaver, watchInput } from './flow/Screensaver';
 import './flow/screensaver.css';
-import { Competition } from './score/Competition';
+import { Competition, points } from './score/Competition';
 import { ScoreHud } from './score/ScoreHud';
 import { uiAfterPress, viewAfterPress } from './score/ViewCycle';
 import { Settings } from './menu/Settings';
@@ -1204,7 +1204,7 @@ const loop = new GameLoop({
     bannerTitle.textContent = tricks.bailText ?? 'Run over';
     bannerDebrief.textContent = avyDebrief();
     competition.update(room, 1);
-    bannerStats.textContent = `${distanceRidden(riderS, runStartS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`;
+    bannerStats.textContent = `${points(distanceRidden(riderS, runStartS))} m  ·  ${points(tricks.score)} points`;
     bannerBoard.textContent = competition.summary();
     banner.style.transition = 'opacity 0.7s ease';
     banner.style.opacity = '1';

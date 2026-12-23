@@ -9,7 +9,8 @@ export const LIST = 5;
 /** Seconds between two looks at the room for the leaderboard. */
 const LOOK = 0.25;
 
-export const points = (n: number): string => Math.round(n).toLocaleString('en-US');
+/** 12,345. (By hand: the first toLocaleString loads the browser's language tables, 25 ms in the middle of a landing.) */
+export const points = (n: number): string => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ',');
 
 export interface Best { score: number; best: number; trick: string; combo: number }
 
