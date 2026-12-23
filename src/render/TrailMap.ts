@@ -6,6 +6,12 @@ import type { RiderTracks } from './RiderTracks';
  * x = groove, y = berm, z = sluff.
  */
 export const BOARD_CUT_GLSL = /* glsl */ `
+// Lumps of thrown snow, 0..1, always the same at the same place: a bank cut anew every frame keeps its shape.
+float cutHash(vec2 c) { vec3 q = fract(vec3(c.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float cutLumps(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(cutHash(i), cutHash(i + vec2(1.0, 0.0)), f.x), mix(cutHash(i + vec2(0.0, 1.0)), cutHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 vec3 boardCut(vec2 p, vec2 a, vec2 b, vec2 dir, float halfW, float halfL, float depth, float bank, float thrown) {
   // The board as an ellipse (halfW across, halfL along), swept from a to b. Measured in the space where
   // that ellipse is a circle of radius 1, the way of the sweep is a straight band of even width however far
@@ -32,14 +38,21 @@ vec3 boardCut(vec2 p, vec2 a, vec2 b, vec2 dir, float halfW, float halfL, float 
   // Displaced snow piles into a rim beside the cut: a low lip inside the turn, a banked
   // wall outside it, where the board pushes the snow. None before the nose or behind the tail.
   float beside = smoothstep(0.35, 0.8, abs(D.x) / max(across, 1e-3));
-  float rim = mix(0.2, 0.03 + 0.55 * max(sign(outer), 0.0), lean) * beside * body;
-  float w = 0.2 + 0.3 * lean * max(sign(outer), 0.0), wide = max(w, 1.1 * soft), off = (across - 1.05 - wide) / wide;
+  float rim = mix(0.2, 0.03 + 0.72 * max(sign(outer), 0.0), lean) * beside * body;
+  // (The bank is snow thrown down in lumps the size of a fist to a head, not a rolled edge.)
+  rim *= 1.0 + lean * (0.9 * (cutLumps(p * 3.1) - 0.5) + 0.7 * (cutLumps(p * 6.7 + 5.0) - 0.5));
+  float w = 0.2 + 0.4 * lean * max(sign(outer), 0.0), wide = max(w, 1.1 * soft), off = (across - 1.05 - wide) / wide;
   float berm = exp(-off * off) * w / wide * depth * rim;
   // Sluff: the sheet of snow a turn throws lands as a rough, clumpy fan outside the track.
   float fan = (0.9 + 2.3 * thrown) / halfW;
   float sluff = smoothstep(1.2, 2.2, outer) * (1.0 - smoothstep(fan * 0.15, fan, outer)) * thrown * beside;
+  // And however lightly it is ridden, its two edges break the snow: a thin line of crumbs along either side.
+  float fringe = max(0.35, 1.3 * soft);
+  sluff = max(sluff, 0.6 * smoothstep(0.85, 1.05, across) * (1.0 - smoothstep(1.05 + 0.4 * fringe, 1.05 + 1.6 * fringe, across)) * beside * body * min(1.0, depth * 6.0));
   return vec3(groove, berm, sluff);
 }`;
+
+const smooth = (a: number, b: number, v: number): number => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** How a board cuts: see TrailMap.update. */
 export interface BoardCut { depth: number; halfWidth: number; bank: number; sluff: number }
@@ -51,9 +64,10 @@ export interface BoardCut { depth: number; halfWidth: number; bank: number; sluf
  */
 export function boardCut(out: BoardCut, edge: number, slip: number, speed: number, deep: number, crashed: boolean): BoardCut {
   const tilt = Math.abs(edge), onEdge = Math.min(1, tilt / 0.6) * (1 - slip);
-  // (Flat between two turns the board floats: there the track is a little narrower, and hardly shallower: deep powder stays deep.)
-  const works = Math.max(onEdge, Math.min(1, slip * 2));
-  out.depth = Math.min(1, 0.35 + 0.65 * deep + 0.15 * onEdge * deep) * (1 - 0.08 * deep * (1 - works));
+  // (Darius, 2026-12-23: shallow straight on, deep in turns. Flat between two turns the board floats on the powder and
+  // leaves a light track, a little narrower; a slow one sinks in.)
+  const works = Math.max(onEdge, Math.min(1, slip * 2)), floats = deep * (1 - smooth(0.12, 0.5, works)) * Math.min(1, Math.max(0, (speed - 1) / 6));
+  out.depth = Math.min(1, 0.35 + 0.65 * deep + 0.15 * onEdge * deep) * (1 - 0.84 * floats);
   out.halfWidth = crashed ? 0.42 : (0.152 + deep * 0.01) * (1 - 0.1 * onEdge) * (1 - 0.12 * deep * (1 - works));
   out.bank = crashed ? 0 : -Math.sign(edge) * Math.min(1, tilt / 0.5);
   out.sluff = crashed ? 0 : Math.min(1, Math.max(Math.max(0, tilt - 0.14) * 1.6, slip * 1.15)) * Math.min(1, speed / 11) * deep;
