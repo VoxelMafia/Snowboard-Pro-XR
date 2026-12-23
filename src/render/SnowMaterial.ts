@@ -4,6 +4,8 @@ import { PALETTE, SUN_DIR } from './Environment';
 import { TRAIL_Y0, type TrailMap } from './TrailMap';
 import type { BestTrack } from './BestTrack';
 import { snowCells, snowGrain } from './SnowGrain';
+import { CONTACT_GLSL, contactUniforms } from './ContactShade';
+import { SEA_GLSL, seaDefines, seaUniforms } from './CloudSea';
 
 /** Corduroy groomer bump texture: fine ridges across the lateral axis plus micro-grain. Generated once. */
 function corduroyTexture(seed: number): THREE.CanvasTexture {
@@ -50,11 +52,11 @@ export function bindBestTrack(track: BestTrack): void {
   best = track.uniforms;
 }
 
-/** The one big mountain's sea of clouds: its height, scene metres (MountainAir). null: no such mountain, nothing of it in the shader. */
-let sea: { value: number } | null = null;
-/** Bind before terrain is built. */
-export function bindCloudSea(level: { value: number }): void {
-  sea = level;
+/** The one big mountain stands in a sea of clouds (CloudSea): its foot goes into them. */
+let sea = false;
+/** Call before terrain is built. */
+export function standInClouds(): void {
+  sea = true;
 }
 
 export function setSnowDetail(on: boolean): void {
@@ -85,11 +87,10 @@ const NOISE_GLSL = /* glsl */ `
   varying float vPiste;
   varying float vRock;
   varying vec2 vRelief; // x = concavity (+gully / -crest), y = wind/ridge exposure [0..1]
-  #ifdef SNOW_SEA
-  uniform float uSnowSea;
-  uniform vec3 uSnowSeaColor;
-  #endif
   varying vec3 vSnowWorld;
+  #ifdef SNOW_SEA
+  ${SEA_GLSL}
+  #endif
   varying vec3 vWorldGeoN;
   varying vec2 vSnowSL;
   uniform vec3 uSnowSun;
@@ -322,7 +323,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v15-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v18-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -345,11 +346,11 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
       shader.defines = { ...(shader.defines ?? {}), SNOW_BEST: '' };
     }
     if (sea) {
-      shader.uniforms.uSnowSea = sea;
-      shader.uniforms.uSnowSeaColor = { value: PALETTE.haze };
-      shader.defines = { ...(shader.defines ?? {}), SNOW_SEA: '' };
+      Object.assign(shader.uniforms, seaUniforms);
+      shader.defines = { ...(shader.defines ?? {}), SNOW_SEA: '', ...seaDefines('vSnowWorld') };
     }
     if (detail) shader.defines = { ...(shader.defines ?? {}), SNOW_DETAIL: '' };
+    Object.assign(shader.uniforms, contactUniforms);
     shader.uniforms.uGrain = { value: snowGrain() };
     shader.uniforms.uCells = { value: snowCells() };
     const sink = patch !== undefined && tr !== null;
@@ -387,7 +388,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
       );
     }
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + CONTACT_GLSL)
       .replace(
         '#include <bumpmap_pars_fragment>',
         'varying float vSmooth;\n' + THREE.ShaderChunk.bumpmap_pars_fragment.replace(/bumpScale \* texture2D/g, 'bumpScale * vPiste * (1.0 - vSmooth) * texture2D'),
@@ -743,9 +744,13 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
         '#include <lights_fragment_begin>',
         THREE.ShaderChunk.lights_fragment_begin.replace(
           'getDirectionalLightInfo( directionalLight, directLight );',
-          'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= 1.0 - smoothstep(0.1, 0.6, -vRelief.y);',
+          'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= 1.0 - smoothstep(0.1, 0.6, -vRelief.y);\n' +
+          // (Nor down in a track on a slope turned away from the sun: its wall may face the sun, the snow round it is in the way.)
+          '\t\tdirectLight.color *= 1.0 - min(1.0, trailCut * 4.0) * (1.0 - smoothstep(0.0, 0.14, dot(normalize(vWorldGeoN), uSnowSun)));',
         ),
       )
+      // (The sky's light only: the sun's shadow is the shadow map's.)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= contactSky(vSnowWorld, normalize(vWorldGeoN));')
       .replace(
         '#include <opaque_fragment>',
         /* glsl */ `{
@@ -813,8 +818,9 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
         }
         #ifdef SNOW_SEA
         // The mountain's foot goes soft into the clouds lying round it.
-        float seaRag = snowNoise(vSnowWorld.xz * 0.0021) * 220.0 + snowNoise(vSnowWorld.xz * 0.0083) * 80.0;
-        outgoingLight = mix(uSnowSeaColor * 1.02, outgoingLight, smoothstep(-20.0, 520.0, vSnowWorld.y - uSnowSea + seaRag - 150.0));
+        vec2 seaP = vSnowWorld.xz + uSeaFrom;
+        float seaRag = snowNoise(seaP * 0.0021) * 220.0 + snowNoise(seaP * 0.0083) * 80.0;
+        outgoingLight = mix(uSeaHaze * 1.02, outgoingLight, smoothstep(-20.0, 520.0, vSnowWorld.y - uSeaY + seaRag - 150.0));
         #endif
         #include <opaque_fragment>`,
       );
