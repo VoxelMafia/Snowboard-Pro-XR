@@ -142,7 +142,7 @@ Seen, next to helmet camera footage: arms and legs were tubes with flat facets, 
 - **Clouds in the valley (Darius: "the clouds in valley stutter at the edges to mountain"):** the sea of clouds was a flat sheet compared with the mountain by depth, and a depth buffer that begins 5 cm before the eye tells depths 5 to 10 km away only 30 to 120 m apart. Snow and far range now paint themselves into the clouds by their own height (`render/CloudSea.ts`), softly, and the sheet fills only the empty air behind them.
 - **Far ridges flickering through each other**, same cause: their hidden far sides are no longer drawn, and behind the rider depth begins at 25 cm. About four fifths of the jumping pixels are gone there; in first person and in the headset depth still begins at 5 cm, so there it is less.
 
-### Round 8 (2026-12-23, running)
+### Round 8 (2026-12-23, live)
 
 The bar: Snowbody, which Darius called "insane" for its snow, snow wind, trail and crushed snow. Looked at, nothing copied.
 
@@ -154,3 +154,9 @@ The bar: Snowbody, which Darius called "insane" for its snow, snow wind, trail a
 - **Snow off the crests** (`CrestSnow.ts`). Long banners stream from the highest tops of the skyline (24, headset 8), one draw call. Blown in one direction for the whole range they came at the eye and looked like smoke from a volcano; they now stream across the picture and a little away, wherever one looks.
 - **Cost** (PC, 1920x1080, five readings each in turn while tests ran): 3.38 ms a picture before, 3.64 ms now for the snow alone; without the ripples 3.47, without the wind 3.46. Headset profile in Chrome on the PC: no difference beyond the noise. Not measured on a headset.
 - **Ten tests that failed on the live version** were measured over the whole mountain and the odd places ridden; the game was right in all of them, no hit was touched. Ponds: measured at a fixed distance, past the narrow rim of a pond on leaning ground; now all round the water's edge. Fall line: it does climb over the rim of a pond. Kickers at the head of a line: counted per section of their world, since glaciers and gorges took sections from the others. A fence may rise at 14 degrees, the end of a monster's pad fall at 57 (both ridden without a fall). The other four only ran out of 5 s on a busy PC: 60 s now.
+
+### Round 9 (2026-12-23)
+
+- **Ripples like a fingerprint.** With the closer chase camera the small ripples beside the track closed into whorls. Two causes: the waves of the tile spread too far in direction (that closes crests into rings), and the small tile covered the whole patch evenly. Now the directions lie closer together, a slow noise shifts the place where the tile is read (crests bend, draw together and spread, and no tile shows its repeat), a second one gathers the ripples in groups, and the small ones fade within 7 m of the eye. Bending them with the grain tile instead of the noise was tried: its fine octaves tear the crests into squiggles.
+- **Cost** of that (PC, 1920x1080, five readings each in turn): 3.88 ms a picture against 3.85; headset profile in Chrome 2.04 against 2.06. Not measured on a headset.
+- **Freezes** (over 50 ms, four versions, two rides of a minute each): round 8 added none. In every version, the one before round 8 too, one of 100 to 140 ms came a second after the start: `heliRide.prepare()` building your helicopter, in games that start without the menu (links, test rides). It is built behind the start picture now, only its shaders wait: 0 freezes in 3 of 3 rides of 12 s, against 2 in each of the old version. One of 508 ms in the live version came once in 8 rides, with no shader, texture or long drawing call in it; not explained.

@@ -334,7 +334,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v21-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v22-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -683,9 +683,17 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           float bare = (1.0 - vPiste) * (1.0 - vSmooth) * (1.0 - rockAmt) * (1.0 - waterAmt) * (1.0 - min(1.0, trailCut * 5.0)) * (1.0 - trailRim) * (1.0 - smoothstep(70.0, 220.0, rd));
           if (bare > 0.01 && abs(rdet) > 1e-12) {
             float reach = snowNoise(vSnowSL * vec2(0.07, 0.045) + 11.0) * 0.75 + snowNoise(vSnowSL.yx * 0.21 + 2.0) * 0.25 - clamp(vRelief.x, -1.0, 1.0) * 0.12;
-            vec2 r = rippleTilt(vSnowSL, WIND, 5.4) * 0.36;
+            vec2 at = vSnowSL;
             #ifdef SNOW_DETAIL
-            r += rippleTilt(vSnowSL, vec2(0.21, -0.978), 2.1) * 0.3 * (1.0 - smoothstep(10.0, 30.0, rd));
+            // The snow gave way here and there: crests bend, draw together and spread, so no tile shows its repeat.
+            vec3 gave = vec3(snowNoise(vSnowSL * 0.31 + 5.0), snowNoise(vSnowSL * 0.37 + 29.0), snowNoise(vSnowSL * vec2(0.42, 0.6) + 53.0));
+            at += gave.xy * 0.75;
+            #endif
+            vec2 r = rippleTilt(at, WIND, 5.4) * 0.36;
+            #ifdef SNOW_DETAIL
+            // The small ones lie in groups, and not right before the eye, where they would be all one sees.
+            r *= 0.35 + 0.65 * smoothstep(0.2, 0.65, gave.z);
+            r += rippleTilt(at, vec2(0.21, -0.978), 2.1) * 0.34 * smoothstep(0.35, 0.8, gave.z) * smoothstep(2.0, 7.0, rd) * (1.0 - smoothstep(10.0, 30.0, rd));
             #endif
             float a = dot(r, rsx), b = dot(r, rsy);
             windTilt = vec2(a * rwy.y - b * rwx.y, b * rwx.x - a * rwy.x) / rdet * smoothstep(0.47, 0.72, reach) * bare;
