@@ -4,6 +4,7 @@ import { BAND, FeaturePlacer, type Feature, type Rock, type Tree } from '../terr
 import type { GroundSample } from '../terrain/Ground';
 import type { MountainShape } from '../terrain/MountainShape';
 import { makeWorld, MountainPlacer, type World } from '../terrain/MountainWorld';
+import type { IceWall } from '../terrain/IceWalls';
 import type { Tunnel, Tunnels } from '../terrain/Tunnels';
 import { pipeLip, pipeWall } from './Pipe';
 import { TRACK_SEED } from './Region';
@@ -66,7 +67,7 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     if (this.quiet !== own) {
       this.quiet = own;
       const lay = own.zoned.bind(own), fill = own.fill;
-      if (fill) own.fill = { here: (k, b) => fill.here(k, b) && !onTrack(k, b), open: fill.open };
+      if (fill) own.fill = { ...fill, here: (k, b) => fill.here(k, b) && !onTrack(k, b) };
       const laid = new Map<number, readonly Tunnel[]>();
       own.zoned = (k, b): readonly Tunnel[] => {
         const t = onTrack(k, b);
@@ -217,7 +218,12 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
   override sectionReady(k: number, b: number): boolean { return onTrack(k, b) !== null || super.sectionReady(k, b); }
   /** (what the mountain's flow lines beside a track have to keep clear of is the track, not the hits it took the place of) */
   override laidOut(k: number, b = 0): readonly Feature[] { return onTrack(k, b) ? this.section(k, b) : super.laidOut(k, b); }
-  override adoptSection(k: number, b: number, list: Feature[], tunnels?: Tunnel[]): void { if (!onTrack(k, b)) super.adoptSection(k, b, list, tunnels); }
+  override lined(k: number, b: number): readonly Feature[] { return onTrack(k, b) ? this.section(k, b) : super.lined(k, b); }
+  override adoptSection(k: number, b: number, list: Feature[], tunnels?: Tunnel[], walls?: IceWall[]): void { if (!onTrack(k, b)) super.adoptSection(k, b, list, tunnels, walls); }
+  /** (a track's snow ends at the edge of its bands: its corners tell for all of a small patch) */
+  override wildGround(s: number, l: number, margin = 0): boolean {
+    return !trackOn(s, l) && (margin <= 0 || !(trackOn(s - margin, l - margin) || trackOn(s - margin, l + margin) || trackOn(s + margin, l - margin) || trackOn(s + margin, l + margin)));
+  }
   override kickers(k: number, b: number): readonly Feature[] {
     if (!onTrack(k, b)) return super.kickers(k, b);
     const key = k * 65536 + b + 32768;

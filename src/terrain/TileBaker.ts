@@ -263,6 +263,7 @@ export class TileBaker {
         slot.rock[k] = Math.max(slot.rock[k]!, this.features.rockFaceAt(cs, cl));
         // The shredverse's kickers and wall-ride walls are shaped snow: white however steep.
         if (slot.rock[k]! > 0 && this.features.snowShapedAt(cs, cl)) slot.rock[k] = 0;
+        if (slot.rock[k]! > 0 && this.features.iceUnder(cs, cl)) this.ice[k] = Math.max(this.ice[k]!, slot.rock[k]!);
         // Glacier ice rides the same channel, negative: the snow shader draws banded blue ice there.
         if (this.ice[k]! > 0.05) slot.rock[k] = -this.ice[k]!;
         // Open water below that again: -1 to -2 (its shallow edge -0..-1 is a rim of ice), down to -3

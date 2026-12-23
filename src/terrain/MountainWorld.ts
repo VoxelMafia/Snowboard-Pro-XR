@@ -1,6 +1,10 @@
+import { valueNoise2 } from '../core/Rng';
 import { type HeliPeak, heliPeaks } from '../progress/Progress';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
-import { FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
+import { characterOf } from './FaceCharacter';
+import { type Feature, FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
+import { GlacierFace } from './GlacierFace';
+import { type IceWall, pushFromIce } from './IceWalls';
 import type { MountainShape } from './MountainShape';
 import { MountainSpline } from './MountainSpline';
 import { SlopeSpline } from './SlopeSpline';
@@ -9,6 +13,7 @@ import type { Tunnel, Tunnels } from './Tunnels';
 /** Loose snow on a ridge, metres: the same from both its faces. */
 const RIDGE_SNOW = 0.5;
 const NO_TUNNELS: readonly Tunnel[] = [];
+const NO_WALLS: readonly IceWall[] = [];
 
 /**
  * The course designer on a mountain with several faces (MountainShape). Each face is laid out as the
@@ -16,9 +21,12 @@ const NO_TUNNELS: readonly Tunnel[] = [];
  */
 export class MountainPlacer extends FeaturePlacer {
   private readonly bored: Tunnels;
+  /** The faces that are glaciers (FaceCharacter); null: every face as the slope always was. */
+  private glacier: GlacierFace | null;
 
   constructor(seed: number, readonly shape: MountainShape) {
     super(seed);
+    this.glacier = new GlacierFace(this, shape, seed);
     shape.shoulder = (s, l) => super.summit(s, l);
     const t = (this.bored = super.tunnels);
     // Tunnels keeps its systems by k * 64 + b + 32, which names one band only while |b| < 32: bands of
@@ -40,7 +48,7 @@ export class MountainPlacer extends FeaturePlacer {
       return list;
     };
     // (the face today's slope is on keeps what it has; the campaign's tracks take a third of each other one)
-    t.fill = { here: (_k, b) => shape.faceOf(this.bandCenter(b)) !== 0, open: (q) => this.clear(q, own.sideOf(q)) };
+    t.fill = { here: (_k, b) => shape.faceOf(this.bandCenter(b)) !== 0, open: (q) => this.clear(q, own.sideOf(q)), again: (_k, b) => this.frozen(this.bandCenter(b)) };
     this.setKeepOut(null);
   }
 
@@ -54,8 +62,64 @@ export class MountainPlacer extends FeaturePlacer {
 
   override setKeepOut(test: ((s: number, l: number, margin: number) => boolean) | null): void {
     // (beside the start a wide rock band may run out onto the ridge's edge: without it the whole section would be laid out anew)
+    this.glacier?.forget();
     super.setKeepOut((s, l, m) => this.shape.onRidge(s, l, s < 330 ? m - 20 : m) || (test !== null && test(s, l, m)));
   }
+
+  // --- The glacier -------------------------------------------------------------------------------
+
+  override frozen(l: number): boolean { return this.glacier !== null && characterOf(this.shape.faceOf(l)) === 'glacier'; }
+
+  override attach(gen: ChunkGenerator): void {
+    // (what was laid out before the run was known is laid out again, as the slope's own hits are)
+    if (!this.known) { this.known = true; this.glacier?.forget(); }
+    super.attach(gen);
+    this.run = gen.spline;
+  }
+  private known = false;
+
+  override lined(k: number, b: number): readonly Feature[] { return super.section(k, b); }
+  override section(k: number, b = 0): readonly Feature[] {
+    const base = super.section(k, b);
+    return this.frozen(this.bandCenter(b)) ? this.glacier!.dress(k, b, base) : base;
+  }
+  override iceWalls(k: number, b: number): readonly IceWall[] { return this.frozen(this.bandCenter(b)) ? this.glacier!.walls(k, b) : NO_WALLS; }
+  override sectionReady(k: number, b: number): boolean {
+    return super.sectionReady(k, b) && (!this.frozen(this.bandCenter(b)) || this.glacier!.has(k, b, super.section(k, b)));
+  }
+  override adoptSection(k: number, b: number, list: Feature[], tunnels?: Tunnel[], walls: IceWall[] = []): void {
+    if (!this.frozen(this.bandCenter(b))) { super.adoptSection(k, b, list, tunnels); return; }
+    const own = list.filter((f) => f.glacier);
+    super.adoptSection(k, b, own.length ? list.filter((f) => !f.glacier) : list, tunnels);
+    this.glacier!.adopt(k, b, super.section(k, b), own, walls);
+  }
+
+  // (its rock is ice: the faces of its cliffs, bands and gullies, and whatever else is too steep for snow)
+  override rockFaceAt(s: number, l: number): number { return this.frozen(l) ? 0 : super.rockFaceAt(s, l); }
+  override iceAt(s: number, l: number): number { return this.frozen(l) ? Math.max(super.iceAt(s, l), super.rockFaceAt(s, l)) : super.iceAt(s, l); }
+  override iceCliff(f: Feature): boolean { return super.iceCliff(f) || (this.frozen(f.lateral) && this.wildGround(f.s, f.lateral)); }
+  /** (up on the ridges the rock stands out of the ice, along a ragged edge) */
+  override iceUnder(s: number, l: number): boolean { return this.frozen(l) && this.shape.own(s, l) > 0.55 + 0.35 * valueNoise2(907, s / 22, l / 22) && this.wildGround(s, l); }
+
+  override solidAt(x: number, z: number, radius: number, at?: number): 'tree' | 'rock' | 'obstacle' | null {
+    return this.obstacleAt(x, z, radius, at) ?? (this.inIce(x, z, radius, at) ? 'rock' : null);
+  }
+  private inIce(x: number, z: number, radius: number, at = -Infinity): boolean {
+    const sp = this.run;
+    if (!sp) return false;
+    sp.project(x, z, this.iceHint, this.iceLoc);
+    const s = (this.iceHint = Math.max(0, this.iceLoc[0]!)), l = this.iceLoc[1]!;
+    if (!this.frozen(l)) return false;
+    const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
+    // (a wall stands inside its own section, or out over the seam to the right of it)
+    for (let c = b - 1; c <= b; c++) if (this.sectionReady(k, c) && pushFromIce(this.iceWalls(k, c), s, l, at, radius, this.snowAt, this.iceOut) > 0) return true;
+    return false;
+  }
+  private run: ChunkGenerator['spline'] | null = null;
+  private iceHint = 0;
+  private readonly iceLoc = new Float64Array(2);
+  private readonly iceOut = new Float64Array(2);
+  private readonly snowAt = (s: number, l: number): number => this.surfaceHeight(s, l);
 
   protected override heliPeaks(): HeliPeak[] { return heliPeaks(SPAWN_S, SPAWN_L, true); }
 

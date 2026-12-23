@@ -82,7 +82,7 @@ export function cliffCrags(
       const list: readonly Feature[] = fp.section(k, b);
       for (let fi = 0; fi < list.length; fi++) {
         const f = list[fi]!;
-        if ((f.kind !== 'cliff' && f.kind !== 'rockBand') || f.height < 2.5 || f.ice) continue;
+        if ((f.kind !== 'cliff' && f.kind !== 'rockBand') || f.height < 2.5 || fp.iceCliff(f)) continue;
         const face = f.s + f.inRun;
         if (face < t.s0 || face >= t.s0 + t.tileLength) continue;
         const reach = f.width / 2 + (f.kind === 'cliff' ? 4 : 8);

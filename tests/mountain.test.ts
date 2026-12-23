@@ -74,8 +74,9 @@ describe('the mountain with every face (?mountain=1)', () => {
     for (let f = 0; f < 4; f++) for (let k = 1; k < 9; k++) for (let q = -5; q <= 5; q++) {
       const b = fp.bandOf(-200 + f * 40000) + q, zoned = T.zoned(k, b), all = T.tunnels(k, b);
       per[f]! += all.length;
-      if (zoned.length > 0 || f === 0) { expect(all).toEqual(zoned); continue; }
-      for (const t of all) {
+      expect(all.slice(0, zoned.length)).toEqual(zoned);
+      if ((zoned.length > 0 && f !== 1) || f === 0) { expect(all.length).toBe(zoned.length); continue; } // (the glacier has room for a second one)
+      for (const t of all.slice(zoned.length)) {
         more++;
         expect(t.more).toBe(true);
         expect(m.shape.onRidge(t.sa, t.l) || m.shape.onRidge(t.sb, t.l)).toBe(false);
