@@ -241,17 +241,24 @@ ${GULLY_GLSL}
     // Snow runs down in the gullies and the ribs between them stand bare: white threads down a dark face,
     // widening into its apron.
     hold -= rib * (0.24 - 0.12 * lowApron) * steep;
+    vec3 dpx = dFdx(vP), dpy = dFdy(vP);
+    #if GULLIES < 3
+      // (on the headset's wide grid a peak is a few steep triangles under a normal that points up: how
+      // steep they truly are counts too, or it is a white cone)
+      hold -= max(0.0, Ng.y - abs(normalize(cross(dpx, dpy)).y) - 0.12) * 1.3;
+    #endif
     // (the snow line's soft width grows to a pixel's worth of change: a hard step aliased into jaggies)
     float aw = max(0.015, fwidth(hold));
     float snow = smoothstep(0.65 - aw, 0.65 + aw, hold);
 
     // Bump normal from blended rock/snow relief (faded slightly at extreme distance to prevent aliasing).
-    float relief = mix(rockRelief, snowRelief, snow * 0.84);
-    vec3 dpx = dFdx(vP), dpy = dFdy(vP);
+    // (their slopes are blended, not their heights: the step between the two at the snow line drew a dark
+    // outline round every patch)
+    vec2 relief = mix(vec2(dFdx(rockRelief), dFdy(rockRelief)), vec2(dFdx(snowRelief), dFdy(snowRelief)), snow * 0.84);
     vec3 r1 = cross(dpy, Ng), r2 = cross(Ng, dpx);
     float det = dot(dpx, r1);
     float bumpFade = 1.0 - smoothstep(3200.0, 5800.0, d) * 0.45;
-    vec3 grad = sign(det) * (dFdx(relief) * r1 + dFdy(relief) * r2);
+    vec3 grad = sign(det) * (relief.x * r1 + relief.y * r2);
     vec3 N = normalize(normalize(abs(det) * Ng - grad * (BUMP * mix(1.15, 0.38, snow) * bumpFade)) - vec3(lean.x, 0.0, lean.y) * (0.75 * steep));
 
     // Stratified alpine rock: dark wet gneiss in crevices, cold slate-granite, warm iron-stained feldspar bands.
@@ -319,6 +326,22 @@ export interface BackdropColors {
 }
 
 /**
+ * On the headset's wide grid a needle can be one single point, hundreds of metres over all round it: a
+ * smooth cone, whose normal points up, so it is white all over. Such a point comes down to a small tip.
+ */
+function bluntNeedles(pos: Float32Array, rings: number, segments: number): void {
+  const at = (j: number, i: number): number => (j * (segments + 1) + ((i + segments) % segments)) * 3;
+  for (let j = 1; j < rings; j++) for (let i = 0; i < segments; i++) {
+    const k = at(j, i);
+    let top = -Infinity;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (dj || di) top = Math.max(top, pos[at(j + dj, i + di) + 1]!);
+    const n = at(j, i + 1), most = top + 0.35 * Math.hypot(pos[n]! - pos[k]!, pos[n + 2]! - pos[k + 2]!);
+    if (pos[k + 1]! > most) pos[k + 1] = most;
+    if (i === 0) pos[at(j, 0) + segments * 3 + 1] = pos[k + 1]!; // (the seam's second copy)
+  }
+}
+
+/**
  * The far massif: a real alpine heightfield on an annulus around the viewer with glacial cirques,
  * serrated arêtes, ray-marched cast mountain shadows, couloir snow chutes, valley timberline and
  * layered valley mist. `segments` sets angular resolution; desktop also gets finer rings & octaves.
@@ -343,6 +366,7 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
   }
 
   carve(pos, rings, segments, seed % 997, detail ? CUTS : CUTS.slice(0, 2));
+  if (!detail) bluntNeedles(pos, rings, segments);
 
   // Fast O(1) bilinear height lookup directly on the polar height grid for shadow ray-marching.
   const TAU = Math.PI * 2;

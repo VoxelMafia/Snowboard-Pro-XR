@@ -2,6 +2,7 @@ import { OUTFIT } from './OutfitColors';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { fabric } from './Fabric';
+import { castSimply } from './ShadowShape';
 import { solveTwoBone } from './RiderModel';
 
 /** Joints solved by RiderModel each frame, in the rider frame (x = chest front / toe side, y = up, z = along the board; index 0 = nose-side limb). */
@@ -90,6 +91,7 @@ export class RiderSkin {
     this.mesh = new THREE.SkinnedMesh(geo, cloth);
     this.mesh.bind(new THREE.Skeleton(bones, inverses), new THREE.Matrix4());
     this.mesh.castShadow = true;
+    castSimply(this.mesh);
     this.mesh.receiveShadow = false; // as the batched rider: low-sun self-shadow streaks read as dirt on cloth
     this.mesh.frustumCulled = false;
     this.object.add(this.mesh);

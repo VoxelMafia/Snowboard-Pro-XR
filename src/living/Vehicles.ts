@@ -177,6 +177,7 @@ export class Vehicles {
     this.group.add(this.sleds, this.cat, this.heli, this.rotor);
     this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.3, 0.12), new THREE.MeshBasicMaterial({ toneMapped: false }), n + 3);
     this.lamps.frustumCulled = false;
+    this.lamps.setColorAt(0, this.lampColor); // (coloured from the start: else its shader is made once more in the ride)
     this.group.add(this.lamps);
     for (let i = 0; i < n; i++) this.sledState.push({ s: -1e9, l: 0, dir: 1, speed: 0, phase: 0, x: 0, y: 0, z: 0, yaw: 0 });
     this.bodies = new Float64Array((n + 2) * 9);

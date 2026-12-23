@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { fabric } from './Fabric';
 import { SNOWED_GLSL, snowedUniforms } from './SnowedOn';
 import { skinOf, smin } from './GloveFingers';
+import { castSimply } from './ShadowShape';
 
 const RED = OUTFIT.jacket, RED_DARK = OUTFIT.jacketDark, PANTS = OUTFIT.pants, FLAP = OUTFIT.yoke;
 
@@ -460,6 +461,10 @@ export class BodyShell {
     mesh.frustumCulled = false; // posed every frame right at the camera
     // Its sun shadow is posed the same way (the depth pass would otherwise draw the rest shape).
     mesh.customDepthMaterial = shellSkin(new THREE.MeshDepthMaterial(), this.boneUniform, false);
+    // (jacket and pants are modelled each in a frame of its own: a point's strongest bone tells them apart)
+    const bone = new Uint8Array(this.boneOf.length / 4);
+    for (let v = 0; v < bone.length; v++) for (let k = 0, most = 0; k < 4; k++) if (this.weight[v * 4 + k]! > most) { most = this.weight[v * 4 + k]!; bone[v] = this.boneOf[v * 4 + k]!; }
+    castSimply(mesh, 0.05, undefined, bone);
     mesh.userData.bodyShell = this;
     return mesh;
   }

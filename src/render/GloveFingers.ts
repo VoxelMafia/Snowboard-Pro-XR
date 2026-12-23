@@ -1,3 +1,4 @@
+import { isModelDetail } from './Models';
 import { OUTFIT } from './OutfitColors';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -29,7 +30,7 @@ function trs(px: number, py: number, pz: number, rx: number, ry: number, rz: num
 
 /** A smooth padded shape: a sphere pulled toward a box (e = 1 is an ellipsoid, smaller is squarer). */
 function pad(rx: number, ry: number, rz: number, e: number, color: number): THREE.BufferGeometry {
-  const g = new THREE.SphereGeometry(1, 20, 12);
+  const g = isModelDetail() ? new THREE.SphereGeometry(1, 20, 12) : new THREE.SphereGeometry(1, 14, 8);
   const pos = g.getAttribute('position');
   const v = new THREE.Vector3();
   const f = (a: number) => Math.sign(a) * Math.pow(Math.abs(a), e);
@@ -282,7 +283,7 @@ export class GloveSkin {
   /** Direction of the thumb across the palm: +1 left hand, -1 right hand. */
   private readonly t: number;
   private readonly rest = new Float32Array(60);
-  private readonly restPos: Float32Array;
+  readonly restPos: Float32Array;
   private readonly restNrm: Float32Array;
   private readonly skin: Skin;
   /** Vertices any finger moves (the rest never leave the palm). */
@@ -304,7 +305,7 @@ export class GloveSkin {
     const lo: [number, number, number] = [t > 0 ? -0.062 : -0.112, -0.05, -0.16], hi: [number, number, number] = [t > 0 ? 0.112 : 0.062, 0.034, 0.066];
     // The box the skin is meshed in must hold every fingertip whole, or a tip is cut open.
     for (let i = 0; i < 60; i++) { lo[i % 3] = Math.min(lo[i % 3]!, rest[i]! - 0.024); hi[i % 3] = Math.max(hi[i % 3]!, rest[i]! + 0.024); }
-    const s = skinOf(solid, lo, hi, 0.0048);
+    const s = skinOf(solid, lo, hi, isModelDetail() ? 0.0048 : 0.0066); // (its normals are the solid's own: round on the headset's wider mesh too)
     const hand = new THREE.BufferGeometry();
     hand.setAttribute('position', new THREE.Float32BufferAttribute(s.position, 3));
     hand.setAttribute('normal', new THREE.Float32BufferAttribute(s.normal, 3));

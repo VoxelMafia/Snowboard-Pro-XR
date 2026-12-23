@@ -3,17 +3,17 @@ import * as THREE from 'three';
 /** The near ring's tiles as TerrainRenderer lays them: the quads of a grid of ns x nl points first in the index (without those a tunnel or a kicker lays itself), then all else. */
 export interface Tiles { group: THREE.Object3D; grid: { ns: number; nl: number } }
 
-/** Metres from a tile's edge (about) at which it changes, near the snow and from high up, and how much nearer it changes back. */
-const FROM = 50, HIGH = 5, BACK = 12;
-/** Metres from a tile's edge at which every fourth point is enough: as fine as the far ring's. (Nearer than that the bumps and wind lips one looks for from the air would blur.) */
+/** Metres from a tile's edge (about) at which it changes, in the air near the snow and from high up, riding, and how much nearer it changes back. */
+const FROM = 50, HIGH = 5, RIDING = 45, BACK = 12;
+/** In the air: metres from a tile's edge at which every fourth point is enough: as fine as the far ring's. (Nearer than that the bumps and wind lips one looks for from the air would blur.) */
 const FAR = 160;
 
 /** A tile drawn coarse: its own index and how much of that was drawn, to be put back; and the coarse ones, every other and every fourth point, each made when first needed. */
 interface Coarse { own: THREE.BufferAttribute; version: number; drawn: number; index: (THREE.BufferAttribute | null)[]; count: number[] }
 
 /**
- * Seen from the air there are half as many tiles again of the fine snow in the picture as from the
- * ground, too many for the headset. The ones further off are drawn with every other point of their
+ * The fine snow is half of all the headset draws, and from the air there are half as many tiles again
+ * of it in the picture: too many for it. The ones further off are drawn with every other point of their
  * grid, or every fourth: a quarter of the triangles, or a tenth, the same light on them (the points
  * keep their normals), and the outline point for point as it was, round a tunnel or a kicker too, so
  * that no gap opens. (Kickers themselves stay as they are: with fewer points they look torn.)
@@ -23,15 +23,13 @@ export class HighView {
   /** Tiles without anything in them share an index, and so its coarse ones. */
   private readonly plain = new Map<THREE.BufferAttribute, Coarse>();
   private readonly at = new THREE.Vector3();
-  private some = false;
+  private readonly end = new THREE.Vector3();
 
   constructor(private readonly tiles: Tiles) {}
 
-  /** Once a frame. `clear`: height over the snow. `eye`: render space. Back on the snow the tiles return to fine as the rider nears them, not all at once in view. */
+  /** Once a frame. `clear`: height over the snow. `eye`: render space. Tiles return to fine as the rider nears them, not all at once in view. */
   update(aloft: boolean, clear: number, eye: THREE.Vector3): void {
-    if (!aloft && !this.some) return;
-    this.some = false;
-    const from = aloft ? Math.max(HIGH, FROM - clear * 1.5) : FROM;
+    const from = aloft ? Math.max(HIGH, FROM - clear * 1.5) : RIDING, far = aloft ? FAR : Infinity;
     const list = this.tiles.group.children;
     // (one a frame: it takes a moment)
     let made = false;
@@ -39,17 +37,25 @@ export class HighView {
       const mesh = list[i] as THREE.Mesh, g = mesh.geometry;
       if (!mesh.isMesh || (mesh as unknown as THREE.InstancedMesh).isInstancedMesh || !mesh.visible || !g.index || !g.boundingSphere) continue;
       const c = this.coarse.get(g), is = c === undefined ? 0 : g.index === c.index[0] ? 1 : g.index === c.index[1] ? 2 : 0;
-      const off = this.at.copy(g.boundingSphere.center).add(mesh.position).distanceTo(eye) - g.boundingSphere.radius;
-      const to = off > FAR - (is === 2 ? BACK : 0) ? 2 : off > from - (is > 0 ? BACK : 0) ? 1 : 0;
+      const off = aloft ? this.at.copy(g.boundingSphere.center).add(mesh.position).distanceTo(eye) - g.boundingSphere.radius : this.across(mesh, eye);
+      const to = off > far - (is === 2 ? BACK : 0) ? 2 : off > from - (is > 0 ? BACK : 0) ? 1 : 0;
       if (to < is && to === 0) {
         g.setIndex(c!.own);
         g.setDrawRange(0, c!.drawn);
-      } else if (to !== is && (aloft || to < is) && !made) {
+      } else if (to !== is && !made) {
         this.make(g, to, is > 0 ? c! : null);
         made = true;
-        this.some = true;
-      } else if (is > 0) this.some = true;
+      }
     }
+  }
+
+  /** How far the eye is from the tile, a strip across the hill far wider than it is deep: from the line along its middle, less half its depth. */
+  private across(tile: THREE.Mesh, eye: THREE.Vector3): number {
+    const p = tile.geometry.getAttribute('position'), { ns, nl } = this.tiles.grid, row = (ns >> 1) * nl, col = nl >> 1;
+    const half = this.at.fromBufferAttribute(p, col).distanceTo(this.end.fromBufferAttribute(p, (ns - 1) * nl + col)) / 2;
+    const a = this.at.fromBufferAttribute(p, row).add(tile.position), b = this.end.fromBufferAttribute(p, row + nl - 1).add(tile.position).sub(a);
+    const t = Math.min(1, Math.max(0, ((eye.x - a.x) * b.x + (eye.y - a.y) * b.y + (eye.z - a.z) * b.z) / b.lengthSq()));
+    return a.addScaledVector(b, t).distanceTo(eye) - half;
   }
 
   /** Draw tile `g` with every other point (1) or every fourth (2). `now`: what it is drawn from already, if it is coarse. */
@@ -84,9 +90,10 @@ let size = new Uint8Array(0), rest = new Uint32Array(0), ring = new Int32Array(0
 /**
  * `src` (its first `count`) with the quads of an ns x nl grid drawn over every `step`-th point (2, 4),
  * into `out`; along the outline over every point, and wherever quads are missing over as many as it
- * takes. Whatever else is in it comes after them as it was. Returns the new count.
+ * takes. Whatever else is in it comes after them as it was. `fine`: quads to leave as they are. Returns
+ * the new count.
  */
-export function coarsen(src: ArrayLike<number>, count: number, ns: number, nl: number, out: Uint32Array, step = 2): number {
+export function coarsen(src: ArrayLike<number>, count: number, ns: number, nl: number, out: Uint32Array, step = 2, fine?: (i: number, j: number) => boolean): number {
   const w = nl - 1, h = ns - 1;
   if (size.length < w * h) size = new Uint8Array(w * h);
   if (rest.length < count) rest = new Uint32Array(count);
@@ -104,6 +111,7 @@ export function coarsen(src: ArrayLike<number>, count: number, ns: number, nl: n
   // Four quads that are all there become one of twice the size, and four of those again.
   for (let b = 2; b <= step; b *= 2) for (let i = 0; i + b <= h; i += b) for (let j = 0; j + b <= w; j += b) {
     const c = b / 2, a = i * w + j;
+    if (b === 2 && fine && (fine(i, j) || fine(i + 1, j) || fine(i, j + 1) || fine(i + 1, j + 1))) continue;
     if (size[a] === c && size[a + c] === c && size[a + c * w] === c && size[a + c * w + c] === c) for (let y = 0; y < b; y++) size.fill(b, a + y * w, a + y * w + b);
   }
   /** Has the quad at (i, j) a corner every so many points along its sides? Outside the grid and in its gaps: at every point. */

@@ -4,6 +4,7 @@ import { fabric } from './Fabric';
 import type { BodyShell } from './BodyShell';
 import { MeshBatch } from './MeshBatch';
 import { RiderModel, type RiderPose } from './RiderModel';
+import { standIn } from './Models';
 import type { GrabKind } from '../core/EventBus';
 
 /**
@@ -442,6 +443,9 @@ export function crewGroundGlow(u: CrewUniforms, crew: THREE.InstancedMesh, under
   return pool;
 }
 
+/** Every group of up to this many riders has room for as many outfits: so ghosts, friends and the helicopter's crew share one shader. */
+const WARDROBE = 8;
+
 /**
  * One body mesh drawn for up to `max` riders, refilled every frame with those to show: each comes
  * with their own outfit, so a rider keeps their clothes whichever mesh (detail) draws them.
@@ -463,8 +467,8 @@ export class CrewCut {
     this.walk = dyn(1);
     this.pose = dyn(4);
     this.weight = dyn(4);
-    this.look = crewUniforms(max);
-    this.mesh = new THREE.InstancedMesh(this.attach(new THREE.BufferGeometry()), crewMaterial(this.look), max);
+    this.look = crewUniforms(Math.max(max, WARDROBE));
+    this.mesh = new THREE.InstancedMesh(this.attach(standIn({ uv: 2, color: 3, aSlot: 1 })), crewMaterial(this.look), max);
     this.mesh.add(crewGroundGlow(this.look, this.mesh)); // neon pool under each board at night
     this.mesh.add(crewGroundGlow(this.look, this.mesh, true)); // and the underglow riding with it
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

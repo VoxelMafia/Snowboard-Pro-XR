@@ -108,8 +108,13 @@ export class PostFX {
     const quad = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal'), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     for (let i = 0; i < passes.length; i++) {
       const pass = passes[i]!;
-      // (the output pass sets its defines from the renderer as it first draws: compiled now, it would be compiled again)
-      if (pass instanceof RenderPass || pass instanceof OutputPass) continue;
+      if (pass instanceof RenderPass) continue;
+      // (the output pass sets its shader's defines from the renderer as it draws: let it, without drawing)
+      if (pass instanceof OutputPass) {
+        const render = r.render;
+        r.render = () => undefined;
+        try { pass.render(r, this.composer.writeBuffer, this.composer.readBuffer, 0, false); } finally { r.render = render; }
+      }
       const mats = new THREE.Scene();
       for (const v of Object.values(pass) as unknown[]) {
         for (const m of Array.isArray(v) ? (v as unknown[]) : [v]) {
