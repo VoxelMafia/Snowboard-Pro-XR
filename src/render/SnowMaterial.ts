@@ -324,7 +324,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v19-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v20-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${many ? `-m${many.length}${holeSink > 0 ? 's' + holeSink : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -376,7 +376,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           (many && holeSink > 0 ? sinkManyGlsl(holeSink) : '') +
           (sink
             ? // The trench is real here: full depth around the rider, fading out before the patch ends.
-              'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSoft(sinkXZ, ' + trailStep.toFixed(3) + ').z * mix(' + TRENCH_POWDER + ', 0.05, vPiste) * (1.0 - clamp(aRock * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(1.25, 1.75, -aRock)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
+              'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSoft(sinkXZ, ' + trailStep.toFixed(3) + ').z * mix(' + TRENCH_POWDER + ', 0.05, vPiste) * (1.0 - clamp(abs(aRock) * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(1.25, 1.75, -aRock)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
             : '') +
           'vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldGeoN = normalize(mat3(modelMatrix) * objectNormal);',
       );
@@ -613,7 +613,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
             ? (1.0 - smoothstep(2.0, 3.5, abs(vSnowWorld.y + ${TRAIL_Y0}.0 - trailA))) * smoothstep(0.15, 0.45, vWorldGeoN.y)
             : snowTop;
           // Board tracks: a trough up to ~90 cm deep in powder, a few cm on corduroy; none in rock or water, nor on walls and ceilings.
-          float dry = (1.0 - rockAmt) * (1.0 - waterAmt);
+          float dry = (1.0 - rockAmt) * (1.0 - waterAmt) * (1.0 - iceAll); // (no trench in hard ice)
           float depthM = mix(${TRENCH_POWDER}, 0.05, vPiste) * dry * snowTopT;
           vec2 t0 = trailT(vSnowWorld.xz);
           vec3 soft = trailSoft(vSnowWorld.xz, ${trailStep.toFixed(3)});

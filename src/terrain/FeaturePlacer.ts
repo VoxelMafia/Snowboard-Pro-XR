@@ -430,6 +430,7 @@ export class FeaturePlacer implements RailProvider {
   surfaceAt(s: number, l: number): SurfaceType {
     if (this.groomed(s, l) > 0.5) return 'groomer';
     if (this.waterAt(s, l) > 0.5) return 'water';
+    if (this.onIceCliff(s, l)) return 'glacier';
     const d = this.difficultyAt(s);
     const r = this.ridge(s, l);
     const n = valueNoise2(this.seed + 41, s * 0.025, l * 0.025);
@@ -752,34 +753,49 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /**
-   * Exposed rock, 0..1: the face of a cliff or rock band and the lip above it are bare granite
-   * (wind and gravity strip them); the renderer paints stone there whatever the mesh's slope.
+   * The bare face of a cliff, rock band or couloir wall and the lip above it, 0..1 (wind and gravity
+   * strip them): glacier ice, which the renderer paints there whatever the mesh's slope (TileBaker).
    */
   rockFaceAt(s: number, l: number): number {
     let m = 0;
-    for (const f of this.featuresAt(s, l)) {
-      if (f.kind === 'couloir') {
-        // Couloir walls are granite where they stand steepest, snow at their foot and on top.
-        const a = Math.abs(l - f.lateral) - f.width / 2, us = s - f.s;
-        if (a > 0.5 && a < 9 && us > 10 && us < f.length - 10) {
-          const rag = 0.85 + 0.3 * valueNoise2(this.seed + 139, s * 0.3, l * 0.5);
-          m = Math.max(m, rag * Math.sin((Math.PI * (a - 0.5)) / 8.5) ** 0.6);
-        }
-        continue;
-      }
-      // (Steps under 2.5 m are buried: pillows and poppers stay white.)
-      if ((f.kind !== 'cliff' && f.kind !== 'rockBand') || f.height < 2.5 || f.ice) continue;
-      const u = s - f.s - f.inRun;
-      const below = 3 + f.height * 1.1; // (the drawn mesh smears the face over a few metres)
-      if (u < -2 || u > below) continue;
-      const dl = l - f.lateral;
-      let lat = f.kind === 'cliff' ? this.fade(dl, f.width / 2 - 1, 3) : this.fade(dl, f.width / 2 - 2, 6);
-      if (f.kind === 'rockBand') lat *= 1 - this.fade(l - f.gapA, 5, 4) - this.fade(l - f.gapB, 6, 4) * 0.999;
-      // Ragged edges, and snow-filled ledges breaking the band up.
-      const rag = 0.9 + 0.25 * valueNoise2(this.seed + 137, s * 0.5, l * 0.22);
-      m = Math.max(m, Math.max(0, lat) * rag * (u < 0 ? 1 + u / 2 : 1 - (u / below) ** 3));
+    const list = this.featuresAt(s, l);
+    for (let i = 0; i < list.length; i++) if (!list[i]!.ice) m = Math.max(m, this.bareFace(list[i]!, s, l));
+    return m;
+  }
+
+  private bareFace(f: Feature, s: number, l: number): number {
+    if (f.kind === 'couloir') {
+      // Couloir walls are bare where they stand steepest, snow at their foot and on top.
+      const a = Math.abs(l - f.lateral) - f.width / 2, us = s - f.s;
+      if (a <= 0.5 || a >= 9 || us <= 10 || us >= f.length - 10) return 0;
+      const rag = 0.85 + 0.3 * valueNoise2(this.seed + 139, s * 0.3, l * 0.5);
+      return Math.min(1, rag * Math.sin((Math.PI * (a - 0.5)) / 8.5) ** 0.6);
     }
-    return Math.min(1, m);
+    // (Steps under 2.5 m are buried: pillows and poppers stay white.)
+    if ((f.kind !== 'cliff' && f.kind !== 'rockBand') || f.height < 2.5) return 0;
+    const u = s - f.s - f.inRun;
+    const below = 4 + f.height * 0.25; // (the drawn mesh smears the face over a few metres; where riders land it is snow)
+    if (u < -2 || u > below) return 0;
+    const dl = l - f.lateral;
+    let lat = f.kind === 'cliff' ? this.fade(dl, f.width / 2 - 1, 3) : this.fade(dl, f.width / 2 - 2, 6);
+    if (f.kind === 'rockBand') lat *= 1 - this.fade(l - f.gapA, 5, 4) - this.fade(l - f.gapB, 6, 4) * 0.999;
+    // Ragged edges, and snow-filled ledges breaking the band up.
+    const rag = 0.9 + 0.25 * valueNoise2(this.seed + 137, s * 0.5, l * 0.22);
+    return Math.min(1, Math.max(0, lat) * rag * (u < 0 ? 1 + u / 2 : 1 - (u / below) ** 3));
+  }
+
+  /**
+   * Is the board on the ice of a cliff's face or a couloir's wall? From the lip down only: the run
+   * to the lip and the take-off are snow, as they always were.
+   */
+  private onIceCliff(s: number, l: number): boolean {
+    if (this.resortMode) return false;
+    const list = this.featuresAt(s, l);
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i]!;
+      if ((f.kind === 'couloir' || s >= f.s + f.inRun) && this.bareFace(f, s, l) > 0.5) return true;
+    }
+    return false;
   }
 
   /**
