@@ -69,7 +69,7 @@ describe('SoundSystem acoustic mix', () => {
     sound.update(baseState);
   });
 
-  it('poses FirstPersonRig articulated shadow, first-person body, and sleeved mittens without NaNs', () => {
+  it('poses the first-person body, its gloves and its shadow without NaNs', () => {
     const cam = new THREE.PerspectiveCamera(78, 16 / 9, 0.05, 6000);
     const rig = new FirstPersonRig(cam);
     const pos = new THREE.Vector3(0, 2, -10);
@@ -86,7 +86,8 @@ describe('SoundSystem acoustic mix', () => {
       expect(Number.isFinite(o.matrixWorld.elements[12]!)).toBe(true);
       expect(Number.isFinite(o.matrixWorld.elements[13]!)).toBe(true);
     });
-    expect(rig.bodyShadow.children.length).toBeGreaterThanOrEqual(3);
-    expect(rig.pov.group.children.length).toBe(11); // mittens, forearms, upper arms, thighs, shins, jacket
+    // The body casts its own shadow.
+    for (const part of rig.pov.group.children) expect(part.castShadow).toBe(true);
+    expect(rig.pov.group.children.length).toBe(4); // two gloves, the clothes as one skin, and the helmet (its shadow only)
   });
 });

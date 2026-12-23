@@ -17,6 +17,7 @@ import { VirtualTestDriver } from './input/VirtualTestDriver';
 import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from './physics/SnowboardPhysics';
+import { snowOn } from './render/SnowedOn';
 import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
 import { DayCycle } from './living/DayCycle';
 import { Weather } from './living/Weather';
@@ -1459,7 +1460,6 @@ function renderFrame(alpha: number): void {
   if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail, input.grab, s.grabKind ?? '', Math.max(physics.bindings.front, physics.bindings.back, physics.bindings.board));
   // Following behind, the camera flies through the snow the board has just thrown: thin it out near the lens and over the rider.
   spray.setChaseView(third ? renderPos : null);
-  rig.bodyShadow.visible = !third && !(heliRide.active && xr.active); // (its shadow falls far from any snow up there: nine draw calls for nothing)
   if (third) {
     riderPose.track = xr.active && !calmRide && !s.crashed ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;
     poseFromInput(input, !s.grounded, riderPose, physics.speed, physics.wobble);
@@ -1576,7 +1576,7 @@ function renderFrame(alpha: number): void {
       // Bow wave: powder peeling off both sides of the planing nose.
       trailP.copy(renderPos).addScaledVector(s.forward, 0.62);
       trailP.y += drawnSink + 0.04;
-      spray.bow(trailP, s.forward, side, speed, deep * Math.min(1, plane / 0.1), dt);
+      spray.bow(trailP, s.forward, side, speed, deep * Math.min(1, plane / 0.1), dt, physics.slash);
     }
     if (pendingLand > 0) {
       spray.land(renderPos, pendingLand, deep > 0.3 ? deep : 0);
@@ -1589,12 +1589,13 @@ function renderFrame(alpha: number): void {
   // ride or the fall left in the air is gone: it hung in front of a rider standing still.
   if (s.holding && !sprayHeld) spray.clear();
   sprayHeld = s.holding;
+  if (!s.crashed) snowOn(dt, POWDER[gs.surface] ?? 0, physics.speed, !s.grounded, pendingLand);
   pendingLand = 0;
   if (wake) {
     if (s.grounded && !foot.active) wake.feed(0, s.position.x, s.position.z, s.forward.x, s.forward.z); else wake.lift(0);
     wake.update(dt, origin);
   }
-  spray.update(dt);
+  spray.update(dt, gs.normal);
   // Sliding a rail: sparks off steel, snow and bark dust off wood, from under the board.
   if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);
   grindFx.update(dt);
