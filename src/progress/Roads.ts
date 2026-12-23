@@ -72,6 +72,8 @@ export interface Lot {
 export class PassRoads {
   /** Shelf lift above the natural centre line, metres. */
   static raise = 3.2;
+  /** How much of the snow at (s, l) belongs to something no road may cross, 0..1 (the campaign's tracks). */
+  clear: ((s: number, l: number) => number) | null = null;
   /** Smoothed road height, cached per (road, integer lateral). */
   private readonly heightCache = new Map<number, number>();
 
@@ -204,6 +206,8 @@ export class PassRoads {
     const u = s - rs; // + downhill of the road centre
     const outer = ROAD_HALF + LOT_DEPTH * this.lotWidth(n, l);
     if (u < -ROAD_HALF - KICK_LEN - BANK - 2 || u > outer + FILL + 2) return natural;
+    const ends = this.clear ? this.clear(s, l) : 0;
+    if (ends >= 1) return natural;
     const y0 = this.terrain.centerY(s);
     // The shelf is built up rather than dug in: its uphill edge meets the slope, so the way onto it
     // is a smooth compression (no bank to fly off onto a flat), and its outer edge is a drop onto the face below.
@@ -227,7 +231,7 @@ export class PassRoads {
         h += (ramp - h) * k * w;
       }
     }
-    return h;
+    return ends > 0 ? h + (natural - h) * ends : h;
   }
 
   /** Decorate hook: runs after the terrain's own decorate on every freshly generated chunk. */

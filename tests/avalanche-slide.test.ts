@@ -60,6 +60,45 @@ describe('slab release: trigger', () => {
   });
 });
 
+describe('slab release: chase down a track', () => {
+  const chase = (speed: number, cut = 0) => {
+    const s = new SlabRelease();
+    s.chase(100, 0, 700);
+    let caught = false, near = Infinity, at = 0;
+    for (let t = 0; t < 60 && s.phase !== 'escaped'; t += 1 / 60) {
+      at += speed / 60;
+      s.update(1 / 60, at, at * cut);
+      caught ||= s.caught;
+      if (s.phase === 'sliding' && s.time > 4) near = Math.min(near, s.gap);
+    }
+    return { s, caught, near };
+  };
+  it('stays close behind whoever keeps moving, and stops where the track says', () => {
+    for (const v of [22, 27, 38]) {
+      const r = chase(v);
+      expect(r.caught, `${v} m/s`).toBe(false);
+      expect(r.near, `${v} m/s`).toBeGreaterThan(10);
+      expect(r.near, `${v} m/s`).toBeLessThan(60);
+      for (let t = 0; t < 10; t += 1 / 60) r.s.update(1 / 60, 2000, 0);
+      expect(Math.abs(r.s.frontS - 700), `${v} m/s`).toBeLessThan(1.5);
+    }
+  });
+  it('knocks a slow rider over without ending the run, and cannot be left to the side', () => {
+    const r = chase(12);
+    expect(r.caught).toBe(true);
+    expect(r.s.phase).toBe('escaped');
+    expect(r.s.debrief()).toBeNull();
+    expect(chase(12, 2).caught).toBe(true);
+  });
+  it('leaves nothing behind for the next slide on the mountain', () => {
+    const r = chase(27), sp = day(3);
+    r.s.arm(line(sp, LOADED_STEEP), sp, 1, -25, true);
+    ride(r.s, 25, 0);
+    expect(r.s.escape).not.toBeNull();
+    expect(r.s.runout).toBe(r.s.tuning.runout);
+  });
+});
+
 describe('slab release: escape and burial', () => {
   const forced = (): SlabRelease => {
     const sp = day(3), s = new SlabRelease();

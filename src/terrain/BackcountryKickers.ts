@@ -1,6 +1,13 @@
 import type { Feature, FeaturePlacer } from './FeaturePlacer';
 import { FREE_LINES } from './FreerideDesigner';
 
+declare module './FeaturePlacer' {
+  interface Feature {
+    /** Half width of the kicker's wedge, metres, where a track sets it (else wedgeHalf works it out). */
+    wedge?: number;
+  }
+}
+
 /**
  * Backcountry kickers: the jumps a crew shovels for a film day. A packed run-in track cut into
  * the powder, a wedge of snow at its end, and nothing behind it but the mountain falling away
@@ -540,6 +547,7 @@ export function monsterWedge(f: Feature, u: number, dl: number): number {
 
 /** Half the width of a kicker's wedge (a monster's landing is wider than its wedge). */
 export function wedgeHalf(f: Feature): number {
+  if (f.wedge !== undefined) return f.wedge; // (a campaign track's kicker, as wide as its track wants it)
   // (a crew shapes a take-off like a pro kicker: parallel side walls 6-9 m apart, wider for a bigger
   // one and each a little its own; the feature's width stays its footprint for the layout and the landing)
   if (f.sculpt) return M_WEDGE;

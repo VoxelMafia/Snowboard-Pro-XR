@@ -54,6 +54,17 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [ ] Round 6: cost of the old tracks in the snow shader
 - [ ] Round 6: headset triangles under 200k (after the helicopter flight is live)
 
+## Campaign: 7 levels, 21 permanent tracks (2026-12-22)
+
+How a track is written, scored and tested: `src/campaign/` (start at `Tracks.ts`), film tools in `tools/campaign/`.
+
+- [x] Track engine: fixed plans, landings laid for slow and fast riders, the same on every seed
+- [x] Run logic: start, finish, medals, points, rider level, saved lists, back to where the rider left the mountain
+- [x] Rooms: track in the link, level starts when two meet, shared countdown, live places, results, rematch
+- [x] First two tracks: Sunset Triple, Boardercross
+- [x] The campaign on the giant mountain: faces 1 to 3, face 0 stays the free ride's
+- [ ] The other 19 tracks, each ridden by somebody who did not build it
+
 ## Full-screen game menu (2026-12-22)
 
 Darius: "Expand the Menu with the Auto Run in Background to a Full Screen no scroll One Pager with Full Screen Game Menue".
@@ -78,7 +89,10 @@ a stand-in pad, a phone, the headset emulator, and two browsers in one room by t
 - [x] Ghosts, best run, old tracks, car and rooms over a ridge
 - [x] Freezes near a ridge measured next to the plain slope: the next face is laid out, planted and made in the background from 300 m before it
 - [x] Full test run (same failures as without the mountain); Quest profile: the all-round ring at a third of its triangles
-- [ ] Headset total under 200k triangles, measured again
+- [x] Live behind ?mountain=1 (745ae0a)
+- [x] Flight, campaign tracks and graphics merged; the coarsest ground is always ready round the rider, so the helicopter never flies without ground
+- [ ] Headset under 200k triangles while riding and flying (at the start it is; over a ridge up to 266k)
+- [ ] Ridden in a real headset
 - [x] Draft pull request
 - [x] Browser crash: the test command's own time limit closed the browser (an empty page "crashes" the same way)
 - [x] Today's side equal to the last bit

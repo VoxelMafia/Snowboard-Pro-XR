@@ -34,10 +34,15 @@ export class Weather {
   /** The clear air's haze is multiplied by this (thinner where a whole mountain is to be seen). */
   thin = 1;
   private readonly off: number;
+  private readonly free: number;
 
-  constructor(private readonly to: WeatherTargets, seed: number, private readonly hold = -1) {
+  constructor(private readonly to: WeatherTargets, seed: number, private hold = -1) {
+    this.free = hold;
     this.off = (seed % 997) * 13.7;
   }
+
+  /** A campaign track brings its own weather, the same on every ride, 0..1; -1 gives the sky back. */
+  set own(storm: number) { this.hold = storm >= 0 ? storm : this.free; }
 
   /** How stormy the sky is at a moment: 0 bluebird most of the time, rising to 1 in a shower. */
   storminess(t: number): number {

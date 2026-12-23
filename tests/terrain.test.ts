@@ -30,10 +30,11 @@ describe('SlopeSpline', () => {
     }
   });
 
-  it('is deterministic per seed', () => {
-    const a = make(42).spline, b = make(42).spline, c = make(43).spline;
-    expect(a.y(2000)).toBe(b.y(2000));
-    expect(a.y(2000)).not.toBe(c.y(2000));
+  it('falls the same way for every seed (the fixed tracks are cut to it), the ground on it does not', () => {
+    const a = make(42), b = make(42), c = make(43);
+    expect(a.spline.y(2000)).toBe(c.spline.y(2000));
+    expect(a.gen.heightLocal(2000, 40)).toBe(b.gen.heightLocal(2000, 40));
+    expect(a.gen.heightLocal(2000, 40)).not.toBe(c.gen.heightLocal(2000, 40));
   });
 });
 

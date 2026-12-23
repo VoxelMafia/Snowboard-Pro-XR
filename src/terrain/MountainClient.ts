@@ -141,6 +141,8 @@ export class MountainClient implements TileSource, ChunkSource {
   private plantable(fp: FeaturePlacer, k: number, b: number): boolean {
     let all = true;
     for (let q = Math.max(1, k - 1); q <= k + 1; q++) for (let c = b - 1; c <= b + 1; c++) if (!fp.sectionReady(q, c) || (c === b && !fp.tunnels.ready(q, c))) { all = false; this.askSection(q, c); }
+    // (its last row of trees may stand just past its end, where the tunnels one section on are asked about)
+    if (!fp.tunnels.ready(k + 2, b)) { all = false; this.askSection(k + 2, b); }
     return all;
   }
 

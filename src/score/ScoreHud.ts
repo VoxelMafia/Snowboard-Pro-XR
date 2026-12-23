@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import './score.css';
-import { LIST, type Competition } from './Competition';
+import { LIST, type Competition, type Words } from './Competition';
 import { TrickText3D } from './TrickText3D';
 
 /** Seconds a trick's name stays, and the seconds it then takes to fade. */
@@ -46,6 +46,8 @@ export class ScoreHud {
   private seq = 0;
   private trickAt = -Infinity;
   private pageOn = false;
+  /** Whose words were drawn last. */
+  private words: Words | null = null;
 
   constructor(private readonly c: Competition) {
     this.root = el('div', 'score-hud', document.body);
@@ -95,8 +97,10 @@ export class ScoreHud {
     }
     this.group.visible = page || quads;
     this.boardMesh.visible = quads;
+    const w = c.over ?? c;
+    if (w !== this.words) { this.words = w; this.pageVersion = this.quadVersion = -1; }
     if (page) {
-      if (this.pageVersion !== c.version) { this.pageVersion = c.version; this.writePage(); }
+      if (this.pageVersion !== w.version) { this.pageVersion = w.version; this.writePage(w); }
     }
     if (page || quads) {
       if (this.trickSeqShown !== this.seq) { this.trickSeqShown = this.seq; this.trick3d.set(c.trickText, c.trickPoints); }
@@ -105,12 +109,11 @@ export class ScoreHud {
       this.trick3d.update(age, SHOW, FADE);
     }
     if (quads) {
-      if (this.quadVersion !== c.version) { this.quadVersion = c.version; this.paintBoard(); }
+      if (this.quadVersion !== w.version) { this.quadVersion = w.version; this.paintBoard(w); }
     }
   }
 
-  private writePage(): void {
-    const c = this.c;
+  private writePage(c: Words): void {
     this.pts.textContent = c.pointsText;
     this.sub.textContent = c.comboText || c.bestText;
     for (let i = 0; i < LIST; i++) {
@@ -144,8 +147,8 @@ export class ScoreHud {
     g.fillText(text, x, y);
   }
 
-  private paintBoard(): void {
-    const c = this.c, g = this.boardG, right = BOARD_W - 20;
+  private paintBoard(c: Words): void {
+    const g = this.boardG, right = BOARD_W - 20;
     g.clearRect(0, 0, BOARD_W, BOARD_H);
     g.fillStyle = '#fff';
     g.globalAlpha = 1;

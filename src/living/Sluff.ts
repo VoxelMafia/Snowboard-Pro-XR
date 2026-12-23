@@ -36,7 +36,8 @@ export class Sluff {
   private readonly markAt: Float32Array; // x, z of the last runnel mark
   private readonly air: Float32Array; // metres fallen in the air
   private readonly grip: Float32Array; // each parcel's own friction: the stream strings out down the face
-  private readonly gs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'powder' };
+  // (it runs far down the face and to the side: snow not made yet is never made for it in the middle of a frame)
+  private readonly gs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'powder', ifReady: true };
   private feedIn = 0;
   private frame = 0;
   private seed = 1;
@@ -102,6 +103,7 @@ export class Sluff {
     const o = i * 3, gs = this.gs;
     gs.heightOnly = false;
     this.ground.sample(x, z, gs);
+    if (gs.height !== gs.height) return -1;
     this.pos[o] = x; this.pos[o + 1] = gs.height; this.pos[o + 2] = z;
     this.vel[o] = vx; this.vel[o + 1] = 0; this.vel[o + 2] = vz;
     this.nrm[i * 4] = gs.normal.x; this.nrm[i * 4 + 1] = gs.normal.y; this.nrm[i * 4 + 2] = gs.normal.z; this.nrm[i * 4 + 3] = gs.height;
@@ -129,7 +131,8 @@ export class Sluff {
       if ((i + this.frame) % 3 === 0) {
         gs.heightOnly = false;
         this.ground.sample(pos[o]!, pos[o + 2]!, gs);
-        nrm[q] = gs.normal.x; nrm[q + 1] = gs.normal.y; nrm[q + 2] = gs.normal.z; nrm[q + 3] = gs.height;
+        // (not made yet: it glides on)
+        if (gs.height === gs.height) { nrm[q] = gs.normal.x; nrm[q + 1] = gs.normal.y; nrm[q + 2] = gs.normal.z; nrm[q + 3] = gs.height; }
       }
       const nx = nrm[q]!, ny = Math.max(0.2, nrm[q + 1]!), nz = nrm[q + 2]!;
       const flying = pos[o + 1]! > nrm[q + 3]! + 0.5;
