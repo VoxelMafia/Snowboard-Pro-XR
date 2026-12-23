@@ -7,14 +7,14 @@ import { BufferAttribute } from 'three';
  * board and all. Only the list of triangles is another one, put in place while the shadow map is drawn;
  * the points, and whatever moves them, are the mesh's own, so nothing is drawn or posed twice.
  * `rest`: the points at rest, where the mesh is posed by rewriting them. `part`: a number a point; only those of
- * one part become one, where each part is modelled in a space of its own.
+ * one part become one, where each part is modelled in a space of its own (or what gives them, asked when they are first needed).
  */
-export function castSimply(mesh: THREE.Mesh, cell = 0.03, rest?: ArrayLike<number>, part?: ArrayLike<number>): void {
+export function castSimply(mesh: THREE.Mesh, cell = 0.03, rest?: ArrayLike<number>, part?: ArrayLike<number> | (() => ArrayLike<number>)): void {
   let own: THREE.BufferAttribute | null = null, simple: THREE.BufferAttribute | null = null;
   mesh.onBeforeShadow = (_r, _o, _c, _s, geometry): void => {
     own = geometry.index;
     // (made when first needed: a batch has no points before that)
-    if (own) geometry.setIndex(simple ??= new BufferAttribute(simplified(own.array, rest ?? geometry.getAttribute('position').array, cell, part), 1));
+    if (own) geometry.setIndex(simple ??= new BufferAttribute(simplified(own.array, rest ?? geometry.getAttribute('position').array, cell, typeof part === 'function' ? part() : part), 1));
   };
   mesh.onAfterShadow = (_r, _o, _c, _s, geometry): void => { if (own) geometry.setIndex(own); };
 }

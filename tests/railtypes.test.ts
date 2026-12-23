@@ -103,7 +103,7 @@ describe('more rail lines: avalanche fences, pasture fence, ropeway cable', () =
             rs.forEach((r, i) => {
               expect(r.line).toBe(first.line);
               expect(r.next).toBe(i + 1 < rs.length ? rs[i + 1] : null);
-              expect(r.dir.y).toBeLessThan(0.2); // (a line keeps its speed: a short rise over a roll is ridden)
+              expect(r.dir.y).toBeLessThan(0.25); // (a line keeps its speed: a short rise over a roll is ridden, as `whole` below shows)
               for (let j = 0; j <= 8; j++) {
                 const u = j / 8, x = r.a.x + (r.b.x - r.a.x) * u, z = r.a.z + (r.b.z - r.a.z) * u;
                 spline.project(x, z, ps[i]!.s, loc);

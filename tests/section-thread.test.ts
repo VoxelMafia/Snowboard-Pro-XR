@@ -7,6 +7,7 @@ import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer, SPAWN_L, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
 import { KickerRenderer } from '../src/render/KickerRenderer';
+import { makeWorld } from '../src/terrain/MountainWorld';
 import { MountainClient, type MountainMessage, type SectionMessage } from '../src/terrain/MountainClient';
 
 /** The riding thread's placer, set up as main.ts sets it up. */
@@ -110,4 +111,28 @@ describe('ground read far ahead of the rider', () => {
       expect(terrain.syncBuilt).toBe(built);
     } finally { (globalThis as { Worker: unknown }).Worker = real; }
   }, 120_000);
+});
+
+describe('crossing a ridge onto a face never ridden', () => {
+  it('what its ground reads comes before the far sections of the rider\'s own face, the section above the rider too', () => {
+    const w = makeWorld(1337, true), jobs: SectionMessage[] = [], real = globalThis.Worker;
+    let answer: (m: unknown) => void = () => undefined;
+    (globalThis as { Worker: unknown }).Worker = class {
+      set onmessage(f: (e: { data: unknown }) => void) { answer = (data) => f({ data }); }
+      postMessage(m: SectionMessage): void { if ('section' in m) jobs.push({ ...m }); }
+      terminate(): void { /* */ }
+    };
+    try {
+      const client = new MountainClient({ seed: 1337, cell: 1, width: 200, loose: true, grid: { rows: 1, cols: 1, cell: 1, width: 1 } } as never), fp = w.features;
+      client.design(fp, w.spline, 1500, 400);
+      // Twenty metres before the ridge, well into a section.
+      const s = 1950, l = w.shape!.hold(s, w.shape!.faces[0]!.centre + 19000) - 20, at = new Float64Array(8);
+      expect(w.spline.near(s, l, 400, at)).toBe(2);
+      const k = Math.floor(at[2]! / fp.sectionLength), b = fp.bandOf(at[3]!), there = (): boolean => [k - 1, k].every((q) => [b - 1, b, b + 1].every((c) => fp.sectionReady(q, c)));
+      // (sections without hits: only the order they are asked for in matters here)
+      let came = 0;
+      while (!there() && came < 200) { client.follow(s, l); for (const m of jobs.splice(0)) { answer({ section: true, k: m.k, b: m.b, list: [], tunnels: [] }); came++; } }
+      expect(came).toBeLessThan(60); // (45; 124 while the section above was left to the trees' turn)
+    } finally { (globalThis as { Worker: unknown }).Worker = real; }
+  }, 60_000);
 });
