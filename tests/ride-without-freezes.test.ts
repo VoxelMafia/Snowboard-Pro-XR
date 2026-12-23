@@ -2,16 +2,19 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Gondola } from '../src/living/Gondola';
 import { ChairLift } from '../src/living/ChairLift';
+import { Sluff } from '../src/living/Sluff';
 import { CarSave } from '../src/progress/CarSave';
 import { heliPeaks } from '../src/progress/Progress';
 import { makeRoads } from '../src/progress/RoadWorld';
 import { KickerRenderer } from '../src/render/KickerRenderer';
 import { RailRenderer } from '../src/render/RailRenderer';
 import { ResortProps } from '../src/render/ResortProps';
+import { TunnelProps } from '../src/render/TunnelProps';
 import { ChunkGenerator, type TerrainChunk } from '../src/terrain/ChunkGenerator';
 import { type Feature, SPAWN_L, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import { MountainClient, type MountainMessage, type SectionMessage } from '../src/terrain/MountainClient';
 import { makeWorld } from '../src/terrain/MountainWorld';
+import { TunnelRails } from '../src/terrain/TunnelRails';
 import type { Tunnel } from '../src/terrain/Tunnels';
 
 /** A canvas nobody looks at (the car's and the signs' textures). */
@@ -66,10 +69,22 @@ function ride(seed: number, lateral: number, from: number, to: number, speed: nu
     const origin = new THREE.Vector3(), corridor = (a: number): number => features.corridorCenter(a);
     const rails = new RailRenderer(features, 12, false), kickers = new KickerRenderer(features, terrain, 2, new THREE.Vector4(0, -1, 0, 0), 26 * 32, 400, 12);
     kickers.waits = () => !client.failed;
+    const tubes = new TunnelProps(features.tunnels, new TunnelRails(features.extraRailProvider, features.tunnels, spline, (a, b) => terrain.ask(a, b)), terrain, spline, false);
+    tubes.laidOut = (s0, s1, l0, l1) => client.laidOut(s0, s1, l0, l1);
+    if (mountain) rails.laidOut = tubes.laidOut; // (as MountainViews: on the plain slope asking for that many sections only holds the snow up)
+    // (snow set running to either side, faster than the rider: it gets where no snow is made yet)
+    const sluff = new Sluff(terrain, 32, 0.3), at = new Float64Array(2);
     car.attach(new THREE.Scene(), terrain, false);
     const resort = new ResortProps({}, false), lift = new ChairLift(terrain, spline, corridor, true), gondola = new Gondola(terrain, spline, corridor, true);
     const views: [string, () => void][] = [
       ['rails', () => rails.update(s, l)], ['kickers', () => kickers.update(s, l)], ['roads and car', () => car.frame(1 / 30, s, l, origin, false)],
+      ['tunnels', () => tubes.update(s, l)],
+      ['sluff', () => {
+        spline.toWorldXZ(s, l, at);
+        const h = spline.heading(s);
+        for (const side of [-1, 1]) sluff.feed(1 / 30, at[0]!, at[1]!, 60 * Math.sin(h) + side * 90 * Math.cos(h), -60 * Math.cos(h) + side * 90 * Math.sin(h), 1, Math.sin(h) * 0.5, 0.8, -Math.cos(h) * 0.5);
+        sluff.update(1 / 30, null, at[0]!, at[1]!, 0, -speed, true);
+      }],
       ['resort', () => resort.stream(features, spline, terrain, s, l, origin)], ['lift', () => lift.frame(1 / 30, s, l, origin)], ['gondola', () => gondola.frame(1 / 30, s, l, origin)],
     ];
 
