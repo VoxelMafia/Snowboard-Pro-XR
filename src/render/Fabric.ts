@@ -69,6 +69,8 @@ export interface FabricOptions {
   /** 0..1 snow dusting on upward-facing cloth. */
   snow?: number;
   side?: THREE.Side;
+  /** How much of the light from snow and sky all round the cloth throws back, against plain matte cloth (1). */
+  bounce?: number;
   /** Take the base colour from the geometry's vertex colours (batched meshes). */
   vertexColors?: boolean;
 }
@@ -105,7 +107,7 @@ export function fabric(o: FabricOptions): THREE.MeshPhysicalMaterial {
     m.normalMap = t;
     m.normalScale.setScalar(o.normalScale ?? 0.35);
   }
-  const snow = o.snow ?? 0.35;
+  const snow = o.snow ?? 0.35, bounce = o.bounce ?? 1;
   m.onBeforeCompile = (sh) => {
     if (snow > 0) {
       sh.vertexShader = sh.vertexShader
@@ -133,10 +135,10 @@ export function fabric(o: FabricOptions): THREE.MeshPhysicalMaterial {
       around += mix(sun, vec3(dot(sun, vec3(0.299, 0.587, 0.114))), 0.5) * (0.07 * (0.6 - 0.4 * wn.y)); // the sunlit slope
     #endif
     float graze = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
-    outgoingLight += around * (0.024 + 0.22 * graze * graze * graze);
+    outgoingLight += around * (${(0.024 * bounce).toFixed(4)} + ${(0.22 * (0.5 + 0.5 * bounce)).toFixed(4)} * graze * graze * graze);
   }
   #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `fabric-3-${snow}`;
+  m.customProgramCacheKey = () => `fabric-3-${snow}-${bounce}`;
   return m;
 }

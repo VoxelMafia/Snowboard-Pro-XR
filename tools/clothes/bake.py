@@ -22,6 +22,27 @@ arr = lambda g, k, w, t=np.float64: np.array(g[k], dtype=t).reshape(-1, w)
 fine, game = cut['fine'], cut['game']
 FP, FN, FI = arr(fine, 'position', 3), arr(fine, 'normal', 3), arr(fine, 'index', 3, int)
 P, N, I = arr(game, 'position', 3), arr(game, 'normal', 3), arr(game, 'index', 3, int)
+def soft(q, tri, turns=2):
+    """The solver's pits taken out: each point a little toward the middle of its neighbours, then back out by nearly as much."""
+    e = np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]); e = np.unique(np.concatenate([e, e[:, ::-1]]), axis=0)
+    n = np.bincount(e[:, 0], minlength=len(q))[:, None]
+    for _ in range(turns):
+        for k in (0.5, -0.45):
+            m = np.zeros_like(q); np.add.at(m, e[:, 0], q[e[:, 1]]); q = np.where(n > 0, q + k * (m / np.maximum(n, 1) - q), q)
+    return q
+
+
+def tucked(q):
+    """The pants' ends drawn in round the boots, so that the cloth above stacks up over them."""
+    leg = np.array([0.3, -0.85, 0.4]); leg /= np.linalg.norm(leg); side = np.where(FP[:, 2] < 0, -1.0, 1.0)[:, None]
+    d = np.concatenate([np.full((len(q), 2), leg[:2]), leg[2] * side], 1); root = np.concatenate([np.zeros((len(q), 2)), 0.1 * side], 1)
+    a = ((FP - root) * d).sum(1); x = np.clip((a - 0.82) / 0.05, 0, 1); f = 1 - 0.17 * x * x * (3 - 2 * x)
+    f[np.setdiff1d(np.arange(len(q)), FI[fine['jacket'] // 3:][:fine['pants'] // 3])] = 1
+    axis = root + ((q - root) * d).sum(1)[:, None] * d
+    return axis + (q - axis) * f[:, None]
+
+
+folds = [dict(rest=tucked(soft(f['rest'], FI)), open=f['open']) for f in folds]
 FJ, FL, J, L = fine['jacket'] // 3, fine['pants'] // 3, game['jacket'] // 3, game['pants'] // 3
 parts = [('jacket', FI[:FJ], np.r_[0:J, J + L:len(I)], 0.012), ('pants', FI[FJ:FJ + FL], np.r_[J:J + L], 0.016)]
 
@@ -47,6 +68,16 @@ for name, ftri, tris, reach in parts:
         i = np.array([n[0] for n in near]); w = np.exp(-0.5 * (np.array([n[1] for n in near]) / reach) ** 2) + 1e-9
         for p in range(2): fold[p, v] = (w[:, None] * (folds[p]['rest'][i] - FP[i])).sum(0) / w.sum()
         sky[v] = (w * folds[0]['open'][i]).sum() / w.sum()
+
+# The storm flap lies on the coarse jacket, wherever that goes.
+from mathutils.bvhtree import BVHTree
+JT = I[:J]; tree = BVHTree.FromPolygons(P.tolist(), JT.tolist())
+for v in np.unique(I[J + L:]):
+    hit, _, t, _ = tree.find_nearest(P[v]); a, b, c = JT[t]; h = np.array(hit)
+    M = np.stack([P[a], P[b], P[c]], 1); w = np.linalg.lstsq(np.vstack([M, np.ones(3)]), np.r_[h, 1], rcond=None)[0]
+    for p in range(2):
+        A, B, C = P[a] + fold[p, a], P[b] + fold[p, b], P[c] + fold[p, c]; n = np.cross(B - A, C - A); n /= np.linalg.norm(n)
+        fold[p, v] = w[0] * A + w[1] * B + w[2] * C + n * 0.007 - P[v]
 print('big folds: at most', np.linalg.norm(fold, axis=2).max(1), 'm', flush=True)
 
 # --- flat patterns: cut where the cloth turns, packed into one square

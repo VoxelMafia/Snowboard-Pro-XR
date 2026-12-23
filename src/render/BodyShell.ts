@@ -402,6 +402,9 @@ varying vec2 vFoldUv; varying mat3 vFoldTurn; varying float vFoldMix; varying ve
 float clothOpen = 1.0, snowLies = 0.0;
 /** A line of width w where d crosses nought, as soft as the pixel is wide. */
 float seamAt(float d, float w) { float e = fwidth(d) + 1e-5; return (1.0 - smoothstep(w, w + 1.5 * e, abs(d))) * min(1.0, w / e); }
+float seamLit = 0.0;
+/** A sewn edge: the groove, and beside it the lip of cloth that catches the light. */
+float sewn(float d) { seamLit = max(seamLit, seamAt(d - 0.0045, 0.002)); return seamAt(d, 0.0018); }
 ${SNOWED_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 if (uFolded > 0.5) {
@@ -410,22 +413,22 @@ if (uFolded > 0.5) {
   if (vCut.w > 0.98) {
     float sleeve = dot(p - ${SHOULDER}, ${vec(ARM)}), out3 = length(p - ${SHOULDER} - ${vec(ARM)} * sleeve);
     bool arm = p.y > 0.2 && sleeve > 0.1 && out3 < 0.12;
-    if (arm) seam = max(seamAt(sleeve - ${(UPPER + FORE - 0.075).toFixed(3)}, 0.0014), seamAt(sleeve - ${(UPPER + FORE - 0.068).toFixed(3)}, 0.0014));
+    if (arm) seam = max(sewn(sleeve - ${(UPPER + FORE - 0.075).toFixed(3)}), seamAt(sleeve - ${(UPPER + FORE - 0.06).toFixed(3)}, 0.0012));
     else {
-      seam = max(seamAt(p.y + ${(LONG_CUT - 0.035).toFixed(3)}, 0.0014), seamAt(p.y + ${(LONG_CUT - 0.043).toFixed(3)}, 0.0014));
-      if (p.x < -0.03) seam = max(seam, seamAt(p.y - 0.47 + 0.35 * p.z * p.z, 0.0018)); // yoke
+      seam = max(sewn(p.y + ${(LONG_CUT - 0.04).toFixed(3)}), seamAt(p.y + ${(LONG_CUT - 0.012).toFixed(3)}, 0.0012)); // hem
+      if (p.x < -0.03) seam = max(seam, sewn(p.y - 0.46 + 0.35 * p.z * p.z)); // yoke
       if (p.x > 0.05) {
         float hand = p.y - 0.13 - 0.9 * (p.z - 0.1), chest = max(abs(p.z - 0.095) - 0.05, abs(p.y - 0.47) - 0.045);
-        if (p.z > 0.09 && p.z < 0.19) seam = max(seam, max(seamAt(hand, 0.0035), 0.6 * seamAt(hand - 0.02, 0.0012)));
-        if (vCut.z > 0.0) seam = max(seam, seamAt(chest, 0.0016));
+        if (p.z > 0.09 && p.z < 0.19) seam = max(seam, max(sewn(hand), seamAt(hand - 0.022, 0.0012)));
+        if (vCut.z > 0.0) seam = max(seam, sewn(chest));
       }
     }
   } else if (vCut.w < 0.02) {
     float t = dot(p, ${vec(LEG)});
-    seam = max(0.8 * seamAt(t - 0.36, 0.0014), 0.8 * seamAt(t - 0.56, 0.0014)) * step(0.0, p.x - 0.35 * t); // knee panel
-    seam = max(seam, 0.8 * seamAt(p.x - 0.353 * t - 0.01, 0.0014) * step(0.12, p.z - 0.47 * t + 0.1)); // side seam
+    if (p.x > 0.35 * t) seam = max(sewn(t - 0.36), sewn(t - 0.56)); // knee panel
+    if (p.z > 0.47 * t + 0.02) seam = max(seam, sewn(p.x - 0.353 * t - 0.01)); // side seam
   }
-  diffuseColor.rgb *= 1.0 - 0.62 * seam;
+  diffuseColor.rgb *= (1.0 - 0.7 * seam) * (1.0 + 1.6 * seamLit * (1.0 - seam));
 }
 // Thrown snow sticks to the shins, thickest over the boots.
 if (vShin.w > 0.0) { snowLies = snowed(vShin.xyz, 0.85 * vShin.w); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.83, 0.88), 0.85 * snowLies); }`)
@@ -446,6 +449,14 @@ reflectedLight.indirectSpecular *= clothOpen;
 reflectedLight.directDiffuse *= 0.55 + 0.45 * clothOpen;`)
       .replace('#include <opaque_fragment>', `// Black dye takes little of the light's colour: a low sun must not turn the cloth brown. (Dyed in a colour it keeps it.)
 outgoingLight = mix(outgoingLight, dot(outgoingLight, vec3(0.299, 0.587, 0.114)) * vec3(0.96, 0.98, 1.08), 0.7 * (1.0 - snowLies) * (1.0 - smoothstep(0.03, 0.12, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)))));
+#if NUM_DIR_LIGHTS > 0
+{
+  // Smooth nylon against the light: the sun runs along the edge of the body and picks out the backs of the folds.
+  vec3 eye = normalize(vViewPosition), sun = directionalLights[0].direction;
+  float graze = 1.0 - clamp(dot(normal, eye), 0.0, 1.0), behind = 0.25 + 0.75 * smoothstep(-0.2, 0.8, -dot(eye, sun));
+  outgoingLight += directionalLights[0].color * (pastRider() * clothOpen * behind * smoothstep(-0.15, 0.55, dot(normal, sun)) * 0.16 * graze * graze * graze) * (1.0 - snowLies);
+}
+#endif
 #include <opaque_fragment>`);
   };
   const key = mat.customProgramCacheKey.bind(mat);
@@ -574,7 +585,7 @@ export class BodyShell {
   private wear(): THREE.Mesh {
     // Smooth shell cloth with a soft sheen. No snow specks: on a surface this close to the eyes
     // they read as facets, and the point of the one skin is that it has none.
-    const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: OUTFIT.sheen, snow: 0, side: THREE.DoubleSide });
+    const mat = fabric({ color: 0xffffff, vertexColors: true, roughness: 0.66, sheen: 0.22, sheenColor: OUTFIT.sheen, snow: 0, bounce: 2.2, side: THREE.DoubleSide });
     mat.emissive.set(0x171615); // snow bounce: seen against the low sun, the body must not go to silhouette
     mat.normalMap = null; // (it needs texture coordinates; the folds do not)
     folds(mat, this.folded);

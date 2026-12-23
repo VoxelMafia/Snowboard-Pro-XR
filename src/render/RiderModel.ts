@@ -686,9 +686,8 @@ export class RiderModel {
   /** Swap the lofted jacket, sleeves and pants for the skinned clothes (which bring their own hood); head kit and mitts stay. */
   attachSkin(skin: ClothesSkin): void {
     // The hard kit left (helmet, mitts, gaiter) is dark: without the jacket's warm sheen on it, mitts read black, not grey.
-    const cloth = (this.batch.mesh.material as THREE.Material).clone();
-    if (cloth instanceof THREE.MeshPhysicalMaterial) { cloth.sheenColor.set(0x3a3d42); cloth.sheen = 0.5; }
-    shadeByRider(cloth);
+    // (A material of its own, not a clone: that one lost the light the snow throws back at the cloth beside it.)
+    const cloth = shadeByRider(fabric({ color: 0xffffff, vertexColors: true, sheen: 0.5, sheenColor: 0x3a3d42, repeat: [2, 3], normalScale: 0.5, snow: 0, side: THREE.DoubleSide }));
     for (const b of [this.batch, this.povBatch]) {
       this.root.remove(b.mesh);
       b.mesh.geometry.dispose();
@@ -1034,7 +1033,7 @@ export class RiderModel {
     // Legs loaded for a pop, or soaking up a landing: folded over the knees, hands low in front.
     const load = Math.max(sm.compression, this.landC) * ground * (1 - idle) * (1 - crash);
     const powder = this.sinkS * moving;
-    const crouch = clamp01(0.14 - idle * 0.02 + moving * smooth01(this.speed / 11) * 0.08 + heelC * 0.3 + toeC * 0.36 + air * 0.08 + spinF * 0.2 + tight * 0.14 - opened * 0.08 - pop * 0.4 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.3 + hold * 0.22
+    const crouch = clamp01(0.14 - idle * 0.02 + moving * smooth01(this.speed / 11) * 0.13 * (1 - carve * 0.55) + heelC * 0.2 + toeC * 0.3 + air * 0.08 + spinF * 0.2 + tight * 0.14 - opened * 0.08 - pop * 0.4 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.3 + hold * 0.22
       + this.kickC * 0.5 + this.landC * 0.4 + drag * 0.1 + Math.abs(press) * 0.2 + railW * 0.3
       - layout * 0.4);
     const hipY = ANKLE_Y + (THIGH + SHIN) * (0.96 - crouch * 0.5);
