@@ -1,6 +1,7 @@
 // Rides the same line with two chase cameras and measures what each shows: how large the rider is and where, whether
 // the landing is in the picture while they fly, how fast the view turns, whether a tree or the snow swallows the lens.
-// node tools/camera/ride.mjs <outDir> <dist> <name> --query="track=sunset-triple" [--for=40] [--cams=classic,close] [--keys="d:90,a:90"] [--shots=600,660] [--film=600-900] [--size=640x360]
+// --keys holds keys for so many frames each, in turn; --pad rides a track's middle line with a pad: a flip off one jump, a spin with a grab off the next.
+// node tools/camera/ride.mjs <outDir> <dist> <name> --query="track=sunset-triple" [--for=40] [--cams=classic,close] [--keys="d:90,a:90"] [--pad=1] [--shots=600,660] [--film=600-900] [--size=640x360]
 import fs from 'node:fs'; import path from 'node:path'; import { serve, launch } from '../loop/browser.mjs'; import { measure } from './measure.mjs';
 
 const flags = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => { const i = a.indexOf('='); return [a.slice(2, i), a.slice(i + 1)]; }));
@@ -17,7 +18,26 @@ async function ride(cam) {
   const p = await b.newPage({ viewport: { width: w, height: h } });
   p.on('pageerror', (e) => console.log(cam, 'PAGEERR', e.message));
   // Every frame is 1/60 s and chance is seeded, so both cameras see the very same ride.
-  await p.addInitScript(([keys]) => {
+  await p.addInitScript(([keys, padded]) => {
+    const axes = [0, 0, 0, 0], buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })), pad = { id: 'test', index: 0, connected: true, mapping: 'standard', axes, buttons, timestamp: 0, vibrationActuator: null };
+    let jump = 0, flying = false;
+    if (padded) navigator.getGamepads = () => [pad, null, null, null];
+    const steer = () => {
+      const g = window.__game, s = g.physics.state, run = g.campaign.run, v = s.velocity, at = new Float64Array(2), a = 0.55 * g.physics.speed + 5;
+      pad.timestamp = now; axes.fill(0);
+      if (s.holding) { axes[1] = -1; return; }
+      if (!run || s.crashed) return;
+      if (s.grounded || s.rail) {
+        if (flying) { flying = false; jump++; }
+        const S = g.campaign.lastS; g.spline.toWorldXZ(S + a, run.middle(S + a), at);
+        const dx = at[0] - s.position.x, dz = at[1] - s.position.z;
+        axes[0] = Math.max(-1, Math.min(1, 3.2 * Math.atan2(v.x * dz - v.z * dx, v.x * dx + v.z * dz)));
+      } else if (g.physics.timeToLand + s.airTime > 1) {
+        flying = true;
+        if (jump % 2 === 0) { if (Math.abs(s.flipAngle ?? 0) < 4.2 && g.physics.timeToLand > 0.4) axes[1] = jump % 4 ? -1 : 1; }
+        else if (g.physics.timeToLand > 0.45) { if (Math.abs(s.spinAngle ?? 0) < 4.6) axes[0] = 1; axes[2] = 0.8; axes[3] = 0.5; }
+      }
+    };
     const raf = window.requestAnimationFrame.bind(window), real = performance.now.bind(performance);
     let now = 0, last = -1, seed = 7, k = 0, left = 0, down = '';
     window.__n = 0; window.__stop = 1; window.__log = [];
@@ -31,6 +51,7 @@ async function ride(cam) {
         last = t; now = (now || real()) + 1000 / 60;
         if (window.__game) {
           window.__n++;
+          if (padded) steer();
           if (keys.length && window.__n > 120 && left-- <= 0) { if (down) key('keyup', down); [down, left] = keys[k++ % keys.length]; if (down === '-') down = ''; if (down) key('keydown', down); }
         }
       }
@@ -42,7 +63,7 @@ async function ride(cam) {
       window.__log.push([x, y, z, q.x, q.y, q.z, q.w, c.fov, r.x + o.x, r.y + o.y, r.z + o.z, g.physics.pace, s.grounded || s.rail ? 0 : 1, s.crashed ? 1 : 0, s.rail ? 1 : 0, s.grabKind ? 1 : 0, s.flipAngle ?? 0, s.spinAngle ?? 0,
         g.terrain.heightLocal(l[0], l[1]), g.chase.crowns?.(c.position.x, c.position.y, c.position.z) ? 1 : 0, g.chase.airView ?? 0]);
     });
-  }, [keys]);
+  }, [keys, !!flags.pad]);
   await p.goto(`http://localhost:${srv.address().port}/?dream=0&menu=0&score=0&unlock&view=third&camera=${cam}&${flags.query ?? 'autopilot&start=2200&lat=14'}`);
   const to = async (n) => { await p.evaluate((n) => { window.__stop = n; }, n); await p.waitForFunction((n) => window.__game && window.__n >= n, n, { timeout: 270000, polling: 30 }); };
   for (let n = 0; n < frames;) {
