@@ -154,5 +154,6 @@ export class ResortProps {
   commit(): void {
     for (const m of this.meshes.values()) { m.instanceMatrix.needsUpdate = true; m.visible = m.count > 0; }
     this.cables.geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.cablePts, 3));
+    this.cables.visible = this.cablePts.length > 0;
   }
 }

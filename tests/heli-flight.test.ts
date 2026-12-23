@@ -146,8 +146,8 @@ describe('the snow seen from the air (HighView)', () => {
     return [...out, ns * nl, ns * nl + 1, ns * nl + 2];
   };
   const hole = (i: number, j: number): boolean => (i >= 21 && i <= 34 && j >= 8 && j <= 13) || (i === 50 && j === 40);
-  for (const [ns, nl, gone] of [[65, 56, null], [9, 8, null], [6, 7, null], [5, 5, null], [65, 56, hole]] as const) it(`covers a ${ns} x ${nl} tile${gone ? ' with a tunnel in it' : ''} once, its edges point for point, with far fewer triangles`, () => {
-    const src = tile(ns, nl, gone ?? (() => false)), buf = new Uint32Array(src.length), n = coarsen(src, src.length, ns, nl, buf), idx = [...buf.slice(0, n - 3)];
+  for (const step of [2, 4]) for (const [ns, nl, gone] of [[65, 56, null], [33, 111, null], [9, 8, null], [6, 7, null], [5, 5, null], [65, 56, hole]] as const) it(`every ${step} points: covers a ${ns} x ${nl} tile${gone ? ' with a tunnel in it' : ''} once, its edges point for point, with far fewer triangles`, () => {
+    const src = tile(ns, nl, gone ?? (() => false)), buf = new Uint32Array(src.length), n = coarsen(src, src.length, ns, nl, buf, step), idx = [...buf.slice(0, n - 3)];
     expect([...buf.slice(n - 3, n)]).toEqual(src.slice(-3));
     const edgesOf = (t: number[]): Set<string> => { const e = new Set<string>(); for (let k = 0; k < t.length; k++) e.add(`${t[k]}>${t[k % 3 === 2 ? k - 2 : k + 1]}`); return e; };
     const open = (e: Set<string>): string[] => [...e].filter((x) => { const [a, b] = x.split('>'); return !e.has(`${b}>${a}`); }).sort();
@@ -160,8 +160,15 @@ describe('the snow seen from the air (HighView)', () => {
       area += a;
     }
     expect(area).toBe((src.length - 3) / 6);
+    // (the tunnel's patch lays all but its mouth again behind the rock: that is thinned too, round the mouth)
+    if (gone === hole) {
+      const mouth = (i: number, j: number): boolean => i >= 26 && i <= 29 && j >= 10 && j <= 11, patch = tile(ns, nl, (i, j) => !gone(i, j) || mouth(i, j)).slice(0, -3);
+      const all = [...src, ...patch], b2 = new Uint32Array(all.length), n2 = coarsen(all, all.length, ns, nl, b2, step), thin = [...b2.slice(0, n2 - 3)];
+      expect(open(edgesOf(thin))).toEqual(open(edgesOf([...src.slice(0, -3), ...patch])));
+      expect(n2).toBeLessThan(n);
+    }
     // Every edge has its partner the other way, except along the outline and the hole, where they are the fine grid's own.
     expect(open(edgesOf(idx))).toEqual(open(edgesOf(src.slice(0, -3))));
-    if (ns > 20) expect(idx.length).toBeLessThan((src.length - 3) * 0.34);
+    if (ns > 20) expect(idx.length).toBeLessThan((src.length - 3) * (step === 2 ? 0.34 : 0.2));
   });
 });
