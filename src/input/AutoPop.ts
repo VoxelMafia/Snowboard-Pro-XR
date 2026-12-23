@@ -135,6 +135,7 @@ export class AutoPop {
     const farGap = h0 + slope * far - ground.sample(p.x + dx * far, p.z + dz * far, this.far).height;
     const built = ground.builtLip?.(p.x, p.z) ?? false; // shaped to be flown: always
     if (farGap < (built ? 0.2 : Math.max(this.minDrop, far * this.minBreak))) return;
+    if (ground.softLip?.(p.x, p.z)) return;
     const set = Math.abs(input.windup) > 0.3 || input.compression > 0.5 || input.grab > 0;
     if (this.longAir > 0 && !built && !set && !this.kicks(p, dx, dz, h0, ground) && this.flight(p, slope * vh, vh, dx, dz, h0, ground) > this.longAir) return;
     input.autoPop = input.pop <= 0 && this.riderPop <= 0;

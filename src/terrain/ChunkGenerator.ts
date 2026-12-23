@@ -32,6 +32,8 @@ export interface ChunkOptions {
   tubeSnow?: (s: number, l: number) => SurfaceType;
   /** Is this point the take-off of a built jump? */
   lipAt?: (s: number, l: number) => boolean;
+  /** Is (s, l) on a lip nobody is to pop off by itself? */
+  softLipAt?: (s: number, l: number) => boolean;
   /** Where two faces of the mountain meet (MountainShape): heights there are worked out exactly, so both sides agree. */
   seam?: { exact(s: number, l: number): number; bareOffset(s: number, l: number): number } | null;
 }
@@ -99,6 +101,7 @@ export class ChunkGenerator implements Ground {
     this.surfaceAt = opts.surfaceAt;
     this.depthAt = opts.depthAt;
     this.lipAt = opts.lipAt;
+    this.softLipAt = opts.softLipAt;
     this.floorUnder = opts.floorUnder;
     this.tubeSnow = opts.tubeSnow;
     this.seam = opts.seam ?? null;
@@ -109,6 +112,7 @@ export class ChunkGenerator implements Ground {
   private readonly surfaceAt: ((s: number, l: number) => SurfaceType) | undefined;
   private readonly depthAt: ((s: number, l: number) => number) | undefined;
   private readonly lipAt: ((s: number, l: number) => boolean) | undefined;
+  private readonly softLipAt: ((s: number, l: number) => boolean) | undefined;
   private readonly floorUnder: ((s: number, l: number, y: number, h: number) => number) | undefined;
   private readonly tubeSnow: ((s: number, l: number) => SurfaceType) | undefined;
 
@@ -341,6 +345,12 @@ export class ChunkGenerator implements Ground {
     if (!this.lipAt) return false;
     const loc = this.spline.project(x, z, this.hintS, this.local);
     return this.lipAt(loc[0]!, loc[1]!);
+  }
+
+  softLip(x: number, z: number): boolean {
+    if (!this.softLipAt) return false;
+    const loc = this.spline.project(x, z, this.hintS, this.local);
+    return this.softLipAt(loc[0]!, loc[1]!);
   }
 
   /** Ground under y (the tunnel floor where there is one, else the surface). */

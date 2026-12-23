@@ -351,19 +351,28 @@ export class Tunnels {
    * Where every section shall have a tunnel if its ground leaves room for one, whatever its zone (the sides of the
    * mountain the campaign's tracks take a third of): is this section one of them, and does a tunnel lie on open ground?
    */
-  fill: { here(k: number, b: number): boolean; open(t: Tunnel): boolean } | null = null;
+  fill: {
+    here(k: number, b: number): boolean;
+    open(t: Tunnel): boolean;
+    /** Does this section get one more wherever there is room, whether it has a tunnel already or not (a glacier)? */
+    again?(k: number, b: number): boolean;
+  } | null = null;
   /** Over 0 while a section's hits are being laid out: they go round the zones' tunnels, and the filled-in ones after all of them. */
   designing = 0;
 
   tunnels(k: number, b: number): readonly Tunnel[] {
     const key = this.key(k, b);
     let list = this.cache.get(key);
-    if (list) return this.designing > 0 && list.length > 0 && list[0]!.more ? this.zoned(k, b) : list;
+    if (list) return this.designing > 0 && list.length > 0 && list[list.length - 1]!.more ? this.zoned(k, b) : list;
     list = this.zoned(k, b);
-    if (list.length === 0 && k > 0 && this.fill?.here(k, b)) {
+    const fill = k > 0 && this.fill?.here(k, b) ? this.fill : null, again = fill?.again?.(k, b) ?? false;
+    if (fill && (list.length === 0 || again)) {
       if (this.designing > 0) return list;
-      const t = this.fitMore(k, b, this.fill.open);
+      const t = list.length === 0 ? this.fitMore(k, b, fill.open, 0) : null;
       if (t) list = [t];
+      // (and after it, round all that is there, one more)
+      const u = again ? this.fitMore(k, b, fill.open, 2, list) : null;
+      if (u) list = [...list, u];
     }
     this.keep(this.cache, key, list);
     return list;
@@ -439,14 +448,17 @@ export class Tunnels {
   /**
    * One more tunnel, anywhere across the face where hits, roads and the tunnels already there leave room for it:
    * the longest spur that fits, else a slim one (at the top, where the hits lie close, only that has room).
+   * `n` tells its number from any other's of the section; `laid` are the section's own.
    */
-  private fitMore(k: number, b: number, open: (t: Tunnel) => boolean): Tunnel | null {
+  private fitMore(k: number, b: number, open: (t: Tunnel) => boolean, n0: number, laid: readonly Tunnel[] = []): Tunnel | null {
     const L = this.fp.sectionLength, s0 = k * L, bc = this.fp.bandCenter(b);
     // (all that is laid there, lines and all; one of the section above may reach in, and so may the flight off its last drop)
-    const hits = [...this.fp.section(k - 1, b).filter((f) => f.s + f.length > s0 - DROP_CLEAR), ...this.fp.section(k, b)];
+    const hits = [...this.fp.lined(k - 1, b).filter((f) => f.s + f.length > s0 - DROP_CLEAR), ...this.fp.lined(k, b)];
     const drops = hits.filter((f) => f.kind === 'cliff' || f.kind === 'rockBand' || f.kind === 'crevasse' || f.runIn !== undefined);
     const landed = (t: Tunnel): boolean => drops.some((f) => f.s < t.sa && f.s + f.length + DROP_CLEAR > t.sa && Math.abs(f.lateral - t.l) < f.width / 2 + this.sideOf(t));
-    const others = this.zoned(k - 1, b);
+    // (a second one keeps out of the gullies too: its hump would stand against their walls)
+    const gullied = (t: Tunnel): boolean => n0 > 0 && hits.some((f) => f.kind === 'couloir' && f.s < t.sb + 6 && f.s + f.length > t.sa - 6 && Math.abs(f.lateral - t.l) < f.width / 2 + this.sideOf(t));
+    const others = laid.length ? [...this.zoned(k - 1, b), ...laid] : this.zoned(k - 1, b);
     for (const kind of KINDS) {
       if (kind.dig > 0 || kind.long) continue;
       const to = s0 + L - EDGE - kind.len, room = BAND_HALF - (TUBE_W + Math.max(HUMP_MARGIN, kind.amp + 3) + HUMP_SIDE), n = Math.floor(room / MORE_STEP);
@@ -454,10 +466,10 @@ export class Tunnels {
       for (let i = 0; i <= 2 * n; i++) {
         const l = bc + (((first + i * 4) % (2 * n + 1)) - n) * MORE_STEP;
         for (let from = s0 + 20; from <= to; ) {
-          const t = this.fit(k, b, 0, 7, kind, from, to, l, hits);
+          const t = this.fit(k, b, n0, 7, kind, from, to, l, hits);
           if (!t) break;
           const side = this.sideOf(t);
-          if (open(t) && !others.some((q) => q.sa < t.sb + 30 && q.sb + 30 > t.sa && Math.abs(q.l - l) < this.sideOf(q) + side + 10) && !landed(t) && !this.flownOver(t, hits)) { t.more = true; return t; }
+          if (open(t) && !gullied(t) && !others.some((q) => q.sa < t.sb + 30 && q.sb + 30 > t.sa && Math.abs(q.l - l) < this.sideOf(q) + side + 10) && !landed(t) && !this.flownOver(t, hits)) { t.more = true; return t; }
           from = t.sa + 12;
         }
       }
@@ -465,7 +477,7 @@ export class Tunnels {
     const end = s0 + L - EDGE, n = Math.floor((BAND_HALF - TUBE_W - SLIM_MARGIN - SLIM_SIDE) / SLIM_STEP), first = hash2(this.seed ^ 0x2b91, this.key(k, b)) % (2 * n + 1);
     for (const len of MORE_LENS) for (let i = 0; i <= 2 * n; i++) for (let a = s0 + 20; a + len <= end; a += 4) {
       const t = this.slimAt(k, b, 0, a, bc + (((first + i * 9) % (2 * n + 1)) - n) * SLIM_STEP, false, len, end, hits, others);
-      if (t && open(t) && !landed(t) && !this.flownOver(t, hits)) { t.id = 2 ** 45 + (this.key(k, b) * 8 + 7) * 4 + 1; t.more = true; return t; }
+      if (t && open(t) && !gullied(t) && !landed(t) && !this.flownOver(t, hits)) { t.id = 2 ** 45 + (this.key(k, b) * 8 + 7) * 4 + 1 + n0; t.more = true; return t; }
     }
     return null;
   }
