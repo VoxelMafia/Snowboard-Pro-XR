@@ -105,6 +105,7 @@ const NOISE_GLSL = /* glsl */ `
   uniform vec2 uTrailCenter;
   uniform float uTrailSize;
   uniform vec4 uTrailPatch;
+  uniform float uTrailLevel;
   // x = height (berm - groove), y = sluff (rough thrown snow).
   vec2 trailT(vec2 w) {
     vec2 uv = (w - uTrailCenter) / uTrailSize + 0.5;
@@ -611,7 +612,7 @@ export function createSnowMaterial(seed: number, holes?: THREE.Vector4 | readonl
           ivec2 trailN = textureSize(uTrailMap, 0);
           float trailA = texelFetch(uTrailMap, clamp(ivec2(((vSnowWorld.xz - uTrailCenter) / uTrailSize + 0.5) * vec2(trailN)), ivec2(0), trailN - 1), 0).a;
           float snowTopT = trailA > 0.5
-            ? (1.0 - smoothstep(2.0, 3.5, abs(vSnowWorld.y + ${TRAIL_Y0}.0 - trailA))) * smoothstep(0.15, 0.45, vWorldGeoN.y)
+            ? (1.0 - smoothstep(2.0, 3.5, abs(vSnowWorld.y - uTrailLevel + ${TRAIL_Y0}.0 - trailA))) * smoothstep(0.15, 0.45, vWorldGeoN.y)
             : snowTop;
           // Board tracks: a trough up to ~90 cm deep in powder, a few cm on corduroy; none in rock or water, nor on walls and ceilings.
           float dry = (1.0 - rockAmt) * (1.0 - waterAmt);

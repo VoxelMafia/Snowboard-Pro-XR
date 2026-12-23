@@ -465,8 +465,8 @@ const foot = new OnFoot({
   ground: terrain, world: { ground: terrain, obstacleAt: (x, z, r, at) => features.obstacleAt(x, z, r, at) }, room, friendAt: friends.at, friendShown: (k) => friends.shown(k),
   splash: (at, size) => spray.land(at, size, 0.6), isDown: (code) => desktop.isDown(code),
   feel: (kind, at, k) => {
-    if (kind === 'step') { trailMap.crater(at.x, at.z, 0.14, 0.3 + 0.2 * k); sound.playOneShot('landStomp', 0.05 + 0.05 * k, 1.7, 1400); return; }
-    if (kind === 'splash') { trailMap.crater(at.x, at.z, 0.3, 0.5); sound.playOneShot('landStomp', 0.12 * k + 0.04, 1.5, 2200); return; }
+    if (kind === 'step') { trailMap.crater(at.x, at.z, 0.14, 0.3 + 0.2 * k, at.y); sound.playOneShot('landStomp', 0.05 + 0.05 * k, 1.7, 1400); return; }
+    if (kind === 'splash') { trailMap.crater(at.x, at.z, 0.3, 0.5, at.y); sound.playOneShot('landStomp', 0.12 * k + 0.04, 1.5, 2200); return; }
     if (kind === 'hit') { sound.playOneShot('landStomp', 0.25 + 0.35 * k, 1.15, 3000); return; }
     // The throw: a whoosh, and the arm's effort in the hands.
     sound.playOneShot('takeoff', 0.18 + 0.22 * k, 1.35 + 0.2 * k, 4200);
@@ -1566,7 +1566,7 @@ function renderFrame(alpha: number): void {
     spray.plow(renderPos, travel, side, physics.crash.slideSpeed * 1.5, 0.8, dt);
     if (physics.crash.time < 0.1) {
       spray.land(renderPos, 2 + physics.crash.speed * 0.5, POWDER[gs.surface] ?? 0);
-      trailMap.crater(renderPos.x, renderPos.z, 0.8, 0.9);
+      trailMap.crater(renderPos.x, renderPos.z, 0.8, 0.9, renderPos.y);
     }
   } else if (s.grounded && !runOver && !s.holding && !foot.active) {
     const speed = s.velocity.length();
@@ -1596,7 +1596,7 @@ function renderFrame(alpha: number): void {
     if (pendingLand > 0) {
       spray.land(renderPos, pendingLand, deep > 0.3 ? deep : 0);
       // A landing punches a bowl into loose snow, wider and deeper the harder it hits.
-      if (deep > 0.3) trailMap.crater(renderPos.x, renderPos.z, 0.5 + Math.min(0.5, pendingLand * 0.05), Math.min(1, 0.4 + pendingLand * 0.06));
+      if (deep > 0.3) trailMap.crater(renderPos.x, renderPos.z, 0.5 + Math.min(0.5, pendingLand * 0.05), Math.min(1, 0.4 + pendingLand * 0.06), renderPos.y);
     }
   }
   if (physics.slash < 0.4) slashReady = true;
@@ -1693,7 +1693,7 @@ function renderFrame(alpha: number): void {
       renderPos.y, -gs.normal.x / Math.max(0.2, gs.normal.y), -gs.normal.z / Math.max(0.2, gs.normal.y));
   } else {
     trailMap.lift();
-    trailMap.update(renderer, renderPos.x, renderPos.z, s.forward.x, s.forward.z, 0, 0.18, 0.45, dt);
+    trailMap.update(renderer, renderPos.x, renderPos.z, s.forward.x, s.forward.z, 0, 0.18, 0.45, dt, 0, 0, renderPos.y);
   }
   if (powderPatch) {
     camera.getWorldPosition(eyePos);
