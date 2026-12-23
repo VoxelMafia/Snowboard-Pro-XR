@@ -124,9 +124,10 @@ export class TileBaker {
     this.held = new Uint8Array(grid.ns * grid.nl);
   }
 
-  /** Up on a ridge between the big mountain's faces, or hard by one. */
+  /** Up on a ridge between the big mountain's faces, or hard by one (but not on today's slope beside it, at the start). */
   private onRidge(slot: TileViews, k: number): boolean {
-    return this.shape !== null && this.shape.inside(slot.uv[k * 2 + 1]! * 4, slot.uv[k * 2]! * 4) < 400;
+    const s = slot.uv[k * 2 + 1]! * 4, l = slot.uv[k * 2]! * 4;
+    return this.shape !== null && this.shape.inside(s, l) < 400 && this.shape.raised(s, l) > 0.3;
   }
 
   private height(s: number, l: number): number {
