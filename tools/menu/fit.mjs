@@ -20,7 +20,7 @@ const fill = () => {
   const levels = ['Slopestyle', 'Big Air', 'Halfpipe', 'Rails and tubes', 'Bobsled tunnels', 'Races', 'Freeride finals'];
   let current = 't6';
   menu.setTracks({ list: () => names.map((name, i) => ({ id: `t${i}`, name, chapter: levels[Math.floor(i / 3)], highlight: 'Tighter and tighter, then the lip', medal: i < 9 ? i % 4 : 0, best: i < 9 ? '128,400' : '', locked: i > 11 ? `Win 2 more medals in ${levels[Math.floor(i / 3) - 1]}` : '' })),
-    get current() { return current; }, canPick: true, pick: (id) => { current = id; }, address: (url) => `${url}&track=${current}`, startsAlone: true, rider: { level: 27, points: 1284000 },
+    get current() { return current; }, canPick: true, pick: (id) => { current = id; }, address: (url) => `${url}&track=${current}`, get next() { return current; }, suggested: 't6', rider: { level: 27, points: 1284000 },
     top: () => Array.from({ length: 10 }, (_, i) => ({ name: `Longname Rider ${i}`, points: 128400 - 900 * i, me: i === 3 })) });
   window.__lobby = (on) => {
     room.state = on ? 'in' : 'off'; room.code = on ? 'KRTB' : '';

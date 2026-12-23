@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { STEP, TOP, smoothAt, turn, type RunLine } from '../progress/BestRun';
-import { CrewCut, GRAB_POSES, POSE_COUNT, bakeCrew, blendPoses, wrapForSpin, crewUniforms, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
+import { CrewCut, GRAB_POSES, POSE_COUNT, bakeCrew, crewSitter, blendPoses, wrapForSpin, crewUniforms, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
 import type { RiderTracks } from './RiderTracks';
 import type { GroundSample } from '../terrain/Ground';
 
@@ -14,11 +14,11 @@ const OLD_GRABS = [poseIndex('method'), poseIndex('indy'), poseIndex('nose')];
 
 /**
  * How many are drawn at once: the nearest in sight. The closest few get the main rider's full body,
- * the rest a coarser cut of it (see bakeCrew: detail, weld of the hard parts, weld of the clothes).
+ * the rest a coarser cut of it (see bakeCrew: weld of the hard parts, weld of the clothes).
  */
 const DRAWN = {
-  desktop: { near: 3, far: 5, body: [1, 0.02, 0.025], coarse: [0.65, 0.09, 0.1] },
-  headset: { near: 2, far: 4, body: [0.65, 0.09, 0.1], coarse: [0.3, 0.3, 0.2] },
+  desktop: { near: 3, far: 5, detail: 1, body: [0.02, 0.025], coarse: [0.09, 0.1] },
+  headset: { near: 2, far: 4, detail: 0.65, body: [0.09, 0.1], coarse: [0.3, 0.2] },
 } as const;
 /** Further than this (m) nobody is drawn; nearer than CLOSE they count as in sight whichever way the camera looks. */
 const SIGHT = 260, CLOSE = 14;
@@ -151,9 +151,10 @@ export class GhostRiders {
 
   /** Build their bodies from the main rider's own model, the full one first. Until then they stay out of sight. */
   async dress(): Promise<void> {
-    const [d, w, c] = this.kind.body, [cd, cw, cc] = this.kind.coarse;
-    this.near.wear(await bakeCrew(this.near.look, d, w, c), this.near.look);
-    this.far.wear(await bakeCrew(this.far.look, cd, cw, cc), this.far.look);
+    const { detail, body: [w, c], coarse: [cw, cc] } = this.kind;
+    const sitter = await crewSitter(detail);
+    this.near.wear(await bakeCrew(this.near.look, sitter, w, c), this.near.look);
+    this.far.wear(await bakeCrew(this.far.look, sitter, cw, cc), this.far.look);
   }
 
   /** A new drop at (s, l): these runs (best first) wait there and ride along. */

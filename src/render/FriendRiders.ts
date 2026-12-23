@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Doing, still, type Motion } from '../net/Motion';
 import { ARCADE_PHYSICS } from '../physics/SnowboardPhysics';
 import { ROOM_SIZE, type Friend } from '../net/Room';
-import { CrewCut, GRAB_POSES, POSE_COUNT, bakeCrew, blendPoses, wrapForSpin, crewUniforms, drawOutfits, poseIndex } from './CrewModel';
+import { CrewCut, GRAB_POSES, POSE_COUNT, blendPoses, wrapForSpin, crewUniforms, drawOutfits, poseIndex } from './CrewModel';
 import type { GhostRiders } from './GhostRiders';
 import { NameTags } from './NameTags';
 import type { RiderTracks } from './RiderTracks';
@@ -13,8 +13,6 @@ const RIDE = poseIndex('ride'), TOE = poseIndex('toe'), HEEL = poseIndex('heel')
 const FIFTY = poseIndex('fifty'), SLIDE = poseIndex('slide');
 /** Only this many, the nearest, get the crew's full body; the rest a coarser cut. */
 const NEAR = { desktop: 3, headset: 2 } as const;
-/** The coarser cut (see bakeCrew: detail, weld of the hard parts, weld of the clothes). */
-const COARSE = { desktop: [0.65, 0.09, 0.1], headset: [0.3, 0.3, 0.2] } as const;
 /** Out of sight: silent this long (ms), or this far away (m). */
 const SILENT = 2000, FAR = 1500;
 
@@ -42,7 +40,6 @@ export class FriendRiders {
   private readonly lastYaw = new Float32Array(MAX);
   private readonly spin = new Float32Array(MAX);
   private time = 0;
-  private baking = false;
   private readonly m = new THREE.Matrix4();
   private readonly pos = new THREE.Vector3();
   private readonly q = new THREE.Quaternion();
@@ -56,7 +53,7 @@ export class FriendRiders {
   private readonly close: number;
 
   constructor(
-    private readonly crew: Pick<GhostRiders, 'mesh' | 'look' | 'dressed'>,
+    private readonly crew: Pick<GhostRiders, 'mesh' | 'look' | 'dressed' | 'coarse'>,
     private readonly desktop: boolean,
   ) {
     this.close = desktop ? NEAR.desktop : NEAR.headset;
@@ -90,7 +87,7 @@ export class FriendRiders {
     if (some > 0) this.settle?.();
     this.near.n = this.far.n = this.tags.n = 0;
     if (some > 0) {
-      this.bake(some);
+      this.dressUp();
       if (this.near.dressed) for (let k = 0; k < MAX; k++) if (this.who[k] && this.fade[k]! > 0.01) this.draw(k, dt);
     }
     this.group.position.set(-origin.x, -origin.y, -origin.z);
@@ -155,13 +152,11 @@ export class FriendRiders {
     w[RIDE]! += (1 - soak) * (1 - turned);
   }
 
-  /** The bodies: the crew's own one, shared as soon as it is ready, and a coarser one for a crowd. */
-  private bake(some: number): void {
-    if (!this.near.dressed && this.crew.dressed) this.near.wear(this.crew.mesh.geometry, this.crew.look);
-    if (this.baking || some <= this.close) return;
-    this.baking = true;
-    const [detail, weld, cloth] = this.desktop ? COARSE.desktop : COARSE.headset;
-    void bakeCrew(this.far.look, detail, weld, cloth).then((g) => this.far.wear(g));
+  /** The bodies are the crew's own two, shared as soon as they are ready. */
+  private dressUp(): void {
+    const { near, far, crew } = this, { coarse } = crew;
+    if (!near.dressed && crew.dressed) near.wear(crew.mesh.geometry, crew.look);
+    if (!far.dressed && coarse.dressed) far.wear(coarse.mesh.geometry, coarse.look);
   }
 
   /** Everybody sees a friend in the same clothes: they follow from the friend's address. */

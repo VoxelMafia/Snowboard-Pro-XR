@@ -155,7 +155,7 @@ describe('the score book', () => {
 describe('a room on a track', () => {
   const seat = (room: Room): { c: Campaign; log: string[]; cards: Card[] } => {
     const log: string[] = [], cards: Card[] = [];
-    const c = new Campaign(room, new LocalBook(store()), { say: (t) => log.push(t), lift: () => log.push('lift'), restart: () => { log.push('restart'); c.startPoint(); c.begin(); }, ride: () => log.push('ride'), result: (card) => { if (card) cards.push({ ...card }); }, friendAt: () => 0, place: () => ({ s: 3000, l: 40 }) });
+    const c = new Campaign(room, new LocalBook(store()), { say: (t) => log.push(t), lift: () => log.push('lift'), restart: () => { log.push('restart'); c.startPoint(); c.begin(); }, ride: () => log.push('ride'), result: (card) => { if (card) cards.push({ ...card }); }, friendAt: () => 0, place: () => ({ s: 3000, l: 40 }), flying: () => false });
     room.onData = (f, d) => { c.party.hear(f, d); };
     return { c, log, cards };
   };
@@ -209,6 +209,55 @@ describe('a room on a track', () => {
       expect([other.c.current, other.c.startPoint()]).toEqual([null, null]);
       for (const r of rooms) r.leave();
     } finally { vi.useRealTimers(); }
+  });
+
+  it.each(['picked the free ride', 'took the helicopter in their room', 'is up in the helicopter', 'left a track by helicopter'])('never pulls a host into a track who %s', async (how) => {
+    vi.useFakeTimers();
+    try {
+      const air = new Air(), rooms = [0, 1].map(() => new Room(air, 7)), [a, b] = rooms.map(seat) as [ReturnType<typeof seat>, ReturnType<typeof seat>];
+      if (how === 'left a track by helicopter') { a.c.pick(TRACKS[0]!.id); a.c.fly(); }
+      if (how === 'is up in the helicopter') (a.c as unknown as { hooks: { flying(): boolean } }).hooks.flying = () => true;
+      else if (how !== 'left a track by helicopter') expect(a.c.next).toBe(TRACKS[0]!.id);
+      void rooms[0]!.create();
+      await pass([a], 300);
+      if (how === 'picked the free ride') a.c.pick(null);
+      if (how === 'took the helicopter in their room') a.c.fly();
+      expect(a.c.next).toBeNull(); // (what the lobby says)
+      a.log.length = 0;
+      void rooms[1]!.join(rooms[0]!.code);
+      await pass([a, b], 9000);
+      expect([a.c.current, b.c.current, a.c.party.round, a.log]).toEqual([null, null, 0, []]);
+      // The friend goes and comes again, or minds the room alone and somebody else comes: still nobody is pulled away.
+      rooms[1]!.leave();
+      await pass([a], 3000);
+      void rooms[1]!.join(rooms[0]!.code);
+      await pass([a, b], 3000);
+      expect([a.c.current, a.log]).toEqual([null, []]);
+      a.c.pick(TRACKS[1]!.id);
+      expect(a.c.play()).toBe(true);
+      await pass([a, b], 500);
+      expect(b.c.current).toBe(TRACKS[1]!.id);
+      for (const r of rooms) r.leave();
+      // What was said counts for that room only: in the next one two riders who meet start a track again.
+      a.c.pick(null);
+      void rooms[0]!.create();
+      await pass([a, b], 300);
+      void rooms[1]!.join(rooms[0]!.code);
+      await pass([a, b], 1500);
+      expect([a.c.current, a.c.party.running]).toEqual([null, false]);
+      for (const r of rooms) r.leave();
+      await pass([a, b], 300);
+      expect(b.c.next).toBe(TRACKS[0]!.id);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('names the medal to ride for: up with the points, down when its time is over', () => {
+    const { c } = seat(new Room(new Air(), 7)), d = TRACKS.find((t) => t.scoring === 'both')!;
+    c.allOpen = true;
+    c.pick(d.id);
+    const says = (points: number, time: number): string => { const run = c.run as unknown as { points: number; time: number }; run.points = points; run.time = time; c.frame(0.05, ''); return /Bronze|Silver|Gold/.exec(c.bestText)![0]; };
+    expect([says(0, 0), says(d.points![0]!, 5), says(d.points![1]!, 6), says(d.points![2]!, 7)]).toEqual(['Bronze', 'Silver', 'Gold', 'Gold']);
+    expect([says(d.points![2]!, d.times![2]! + 0.1), says(d.points![2]!, d.times![1]! + 0.1), says(0, d.times![0]! + 9)]).toEqual(['Silver', 'Bronze', 'Bronze']);
   });
 
   it('brings the rider back to where they left the mountain', () => {
