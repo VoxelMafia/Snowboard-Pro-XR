@@ -22,7 +22,6 @@ function ride(cfg: ChaseCameraConfig, slope: number, v: number, flight = 0, swin
     if (air) { vy -= 9.81 * dt; p.y += vy * dt; if (p.y <= gy && f > 365) { p.y = gy; air = false; } } else p.y = gy;
     const a = vy - g * vz, left = air ? (a + Math.sqrt(a * a + 19.62 * (p.y - gy))) / 9.81 : 0;
     if (air) { land.set(p.x + vx * left, 0, p.z + vz * left); land.y = ground(land.x, land.z); d.set(vx, vy, vz); } else d.multiplyScalar(v);
-    chase.landIn = left;
     const speed = d.length();
     chase.update(dt, cam, p, d.divideScalar(speed), speed, ground, air);
     cam.updateMatrixWorld();
@@ -42,7 +41,7 @@ describe('the close chase camera', () => {
     for (const slope of [12, 28]) for (const v of [8, 15, 22]) for (const swing of [0, 0.7]) {
       for (const f of ride(CLOSE_CHASE, slope, v, 0, swing).slice(300)) {
         expect(f.size, `${slope} degrees, ${v} m/s`).toBeGreaterThan(26);
-        expect(f.size).toBeLessThan(38);
+        expect(f.size).toBeLessThan(39);
         expect(f.roll).toBeLessThan(2);
       }
     }
@@ -52,7 +51,7 @@ describe('the close chase camera', () => {
     for (const slope of [12, 28]) for (const v of [15, 22]) {
       const all = ride(CLOSE_CHASE, slope, v, 2.4), fly = all.filter((f) => f.air), mid = fly[Math.floor(fly.length / 2)]!, last = fly.at(-1)!;
       expect(fly.every((f) => f.landingIn)).toBe(true);
-      expect(mid.over).toBeGreaterThan(5);
+      expect(mid.over).toBeGreaterThan(4);
       expect(mid.landing - mid.rider).toBeGreaterThan(0.12); // (above the rider in the picture, not hidden behind them)
       expect(last.bird).toBeLessThan(0.15);
       expect(last.over).toBeLessThan(mid.over - 1.5);
@@ -66,8 +65,7 @@ describe('the close chase camera', () => {
   });
 
   it('forgets the air view when it is reset in mid air', () => {
-    const c = new ChaseCamera(CLOSE_CHASE), cam = new THREE.PerspectiveCamera(), p = new THREE.Vector3(0, 9, 0), d = new THREE.Vector3(0, 0, -1);
-    c.landIn = 1.5;
+    const c = new ChaseCamera(CLOSE_CHASE), cam = new THREE.PerspectiveCamera(), p = new THREE.Vector3(0, 30, 0), d = new THREE.Vector3(0, 0, -1);
     for (let i = 0; i < 60; i++) c.update(1 / 60, cam, p, d, 12, () => 0, true);
     expect(c.airView).toBeGreaterThan(0.3);
     c.reset();

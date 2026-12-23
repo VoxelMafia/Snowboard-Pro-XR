@@ -34,12 +34,16 @@ export interface ChaseCameraConfig {
   airPull: number;
   /** The aim's height over the rider: lower puts the rider higher in the picture, m. */
   aimUp: number;
+  /** The board never aimed further below the middle of the picture than this, rad: on a steep face the view tips down with the rider. */
+  boardLow: number;
+  /** Measure the distance along the slope (1) or level (0): on a steep face the snow lifts the camera, and a level distance grows with it. */
+  alongSlope: number;
   /** How hard bumps and landings shake the picture (1 = in full). */
   shake: number;
   /** In a turn the rider may run this far off the camera's line toward the side they carve to, m. */
   give: number;
-  /** Big airs: how far the camera climbs over the rider to look down at the landing, m (0 = never). */
-  airRise: number;
+  /** Big airs: the camera climbs over the rider until the landing shows above them in the picture, this far from them, m (0 = never). */
+  airReach: number;
 }
 
 export const DEFAULT_CHASE: ChaseCameraConfig = {
@@ -47,7 +51,7 @@ export const DEFAULT_CHASE: ChaseCameraConfig = {
   headingRate: 2.4, aimRate: 4.5, followRate: 8, verticalRate: 5, verticalLead: 0,
   fov: 66, fovSpeed: 13, fovAir: 5,
   speedPull: 1.5, lean: 0.11, leanDrop: 0.3, landDrop: 0.8,
-  airPull: 1, aimUp: 2.3, shake: 1, give: 0, airRise: 0,
+  airPull: 1, aimUp: 2.3, boardLow: Math.PI, alongSlope: 0, shake: 1, give: 0, airReach: 0,
 };
 
 /**
@@ -60,8 +64,8 @@ export const CLOSE_CHASE: ChaseCameraConfig = {
   distance: 3.1, height: 1.6, lookAhead: 13, clearance: 0.9,
   headingRate: 2.4, aimRate: 4.5, followRate: 8, verticalRate: 3.5, verticalLead: 0.7,
   fov: 64, fovSpeed: 5, fovAir: 3,
-  speedPull: 0.5, lean: 0.03, leanDrop: 0.15, landDrop: 0.45,
-  airPull: 0.6, aimUp: 1.6, shake: 0.4, give: 0, airRise: 3.2,
+  speedPull: 0.4, lean: 0.03, leanDrop: 0.15, landDrop: 0.45,
+  airPull: 0.6, aimUp: 1, boardLow: 0.37, alongSlope: 1, shake: 0.4, give: 0, airReach: 5.6,
 };
 
 /** Is render-space point (x, y, z) inside something solid that isn't the snow (a boulder, an outcrop)? */
@@ -91,9 +95,9 @@ const FRAME_EDGE = 0.8;
 /** Steepest look down, rad: past straight down the view would flip round. */
 const MAX_DOWN = (80 * Math.PI) / 180;
 /** Air view: flights shorter than the first (s) leave the camera alone, from the second on it climbs all the way. */
-const AIR_SMALL = 0.9, AIR_BIG = 2.2;
-/** Air view: the climb and the way back down each take this much of the flight; down this long before the touchdown, s. */
-const AIR_WAY = 0.45, AIR_BACK = 0.1;
+const AIR_SMALL = 0.8, AIR_BIG = 1.9;
+/** Air view: the lens looks this much more steeply at the rider than the rider at the landing, and never steeper than the second, rad. */
+const AIR_OVER = (27 * Math.PI) / 180, AIR_STEEP = (68 * Math.PI) / 180;
 /** Air view: how much of a trick shot's swing, closeness and aim is left at the top of it. */
 const TRICK_LEFT = 0.4;
 const smooth = (x: number): number => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
@@ -144,16 +148,21 @@ export class ChaseCamera {
   flat = false;
   /** Field of view this frame, degrees. */
   fov: number;
-  /** Seconds until the rider comes down, for the air view. Infinity (the default): not known, no air view. */
-  landIn = Infinity;
   /** Under a roof, after a fall or in a filmed shot there is no air view. */
   noAirView = false;
   /** How far up the air view is, 0..1. */
   get airView(): number { return this.birdS; }
   private airTime = 0;
   private birdSize = 0;
+  /** Seconds until the rider comes down (forecast). */
+  private landIn = 0;
   private birdS = 0;
+  /** Where the rider comes down, and how steeply they look down at it, rad. */
+  private readonly landing = new THREE.Vector3();
+  private fallLine = 0;
   private slip = 0;
+  /** How steeply the snow climbs behind the rider, rise over run. */
+  private gradeS = 0;
   private sinkS = 0;
   /** Swing the camera round the rider by this much, rad (the dream line's side and quarter shots). */
   orbitBias = 0;
@@ -331,7 +340,7 @@ export class ChaseCamera {
     this.land *= Math.exp(-2.4 * dt);
     this.landS += (this.land - this.landS) * ease(this.land > this.landS ? 30 : 5);
     const landed = this.flat ? 0 : this.landS;
-    const bird = this.climb(dt, air);
+    const bird = this.airBig(dt, air, rider, travel, speed, ground);
 
     // Anchor: tight horizontally, damped vertically so bumps and chatter don't shake the view.
     this.anchor.x = rider.x; this.anchor.z = rider.z;
@@ -340,8 +349,9 @@ export class ChaseCamera {
       this.slip = Math.max(-c.give, Math.min(c.give, (this.slip + (travel.x * lx + travel.z * lz) * speed * dt) * Math.exp(-2.5 * dt)));
       this.anchor.x -= lx * this.slip; this.anchor.z -= lz * this.slip;
     }
-    this.sinkS += (travel.y * speed - this.sinkS) * ease(4);
-    this.anchor.y += this.sinkS * c.verticalLead * dt + (rider.y - this.anchor.y) * ease(c.verticalRate * (1 - 0.5 * this.airBlend) * (1 + 3 * this.land));
+    // (a flight has no chatter to filter: the anchor flies along with the rider at once, so a kicker's pop does not throw them up the picture)
+    this.sinkS += (travel.y * speed - this.sinkS) * ease(air ? 16 : 5);
+    this.anchor.y += this.sinkS * (c.verticalLead > 0 && air ? 1 : c.verticalLead) * dt + (rider.y - this.anchor.y) * ease(c.verticalRate * (1 - 0.5 * this.airBlend) * (1 + 3 * this.land));
     // Never let the lagging anchor drift more than 1.5 m from the rider (big drops, kickers).
     this.anchor.y = Math.max(rider.y - 1.5, Math.min(rider.y + 1.5, this.anchor.y));
 
@@ -383,15 +393,22 @@ export class ChaseCamera {
     // and sinks it toward the snow, like the rider. None in the air, where the line is a straight arc.
     const pull = air || this.flat ? 0 : Math.max(-1, Math.min(1, this.turnS * this.speedS / 9.81 / 0.9));
     this.leanS += (pull - this.leanS) * ease(air ? 2 : 4);
-    const dist = c.distance + sp * c.speedPull + this.airBlend * c.airPull - trickShot * 0.9;
+    let dist = c.distance + sp * c.speedPull + this.airBlend * c.airPull - trickShot * 0.9;
+    if (c.alongSlope > 0) {
+      const rise = air ? 0 : ground(rider.x - this.heading.x * dist, rider.z - this.heading.z * dist) - rider.y;
+      const grade = Math.min(1.5, Math.max(0, rise / dist)) * c.alongSlope;
+      this.gradeS = this.primed ? this.gradeS + (grade - this.gradeS) * ease(3) : grade;
+      dist /= Math.sqrt(1 + this.gradeS * this.gradeS);
+    }
     // Standing still the camera drops to just over the rider's shoulder (the snow clearance below
     // still applies), so the rider, the board and the peaks across the valley all fit the frame.
     const calm = 1 - Math.min(1, this.speedS / 4);
-    const height = c.height * (1 - 0.5 * calm) + sp * -0.1 + this.airBlend * 0.5 - trickShot * 0.9 + bird * c.airRise
+    const height = c.height * (1 - 0.5 * calm) + sp * -0.1 + this.airBlend * 0.5 - trickShot * 0.9
       - Math.abs(this.leanS) * c.leanDrop - landed * c.landDrop;
     this.back.copy(this.heading).applyAxisAngle(UP, this.orbit);
     this.want.copy(this.anchor).addScaledVector(this.back, -dist);
     this.want.y = this.anchor.y + height;
+    if (bird > 0.001) this.climb(rider, bird, dt);
 
     // Terrain: keep clear of the snow under the camera...
     const gy = ground(this.want.x, this.want.z) + c.clearance;
@@ -437,10 +454,15 @@ export class ChaseCamera {
     // across the valley with the rider standing in the foreground, and tip down into the line as the
     // board picks up speed.
     this.tmp.y += (this.want.y - ahead * 0.21 - this.tmp.y) * calm;
+    if (c.boardLow < 1) {
+      const far = Math.hypot(this.tmp.x - this.want.x, this.tmp.z - this.want.z);
+      const board = Math.atan2(rider.y - this.want.y, Math.hypot(rider.x - this.want.x, rider.z - this.want.z));
+      this.tmp.y = Math.min(this.tmp.y, this.want.y + far * Math.tan(board + c.boardLow));
+    }
     // Trick shot: pull the aim in onto the rider.
     if (trickShot > 0.001) this.tmp.lerp(this.back.copy(this.anchor).setY(this.anchor.y + 1.0), trickShot * 0.75);
     // Air view: tip the view down to the middle between the rider and where they come down.
-    if (bird > 0.001) this.tipToLanding(rider, travel, speed, ground, bird);
+    if (bird > 0.001) this.tipToLanding(rider, bird);
 
     if (!this.primed) {
       this.rel.subVectors(this.want, this.anchor);
@@ -510,27 +532,61 @@ export class ChaseCamera {
 
   /**
    * How far up the air view is this frame, 0..1. The bigger the flight, the higher it goes: a hop
-   * leaves the camera where it is. It climbs after the lip and is back down for the touchdown.
+   * leaves the camera where it is. It climbs from the lip to
+   * the middle of the flight and glides back down behind the rider for the touchdown.
    */
-  private climb(dt: number, air: boolean): number {
-    if (this.cfg.airRise <= 0 || this.flat) return 0;
+  private airBig(dt: number, air: boolean, rider: THREE.Vector3, travel: THREE.Vector3, speed: number, ground: HeightFn): number {
+    if (this.cfg.airReach <= 0 || this.flat) return 0;
     this.airTime = air ? this.airTime + dt : 0;
-    const on = air && !this.noAirView && Number.isFinite(this.landIn);
-    // (the length of the flight is a forecast and moves a little while it flies)
-    const flight = this.airTime + this.landIn, way = AIR_WAY * flight;
+    const on = air && !this.noAirView;
+    if (on) this.foresee(dt, rider, travel, speed, ground);
+    const flight = this.airTime + this.landIn;
     const size = on ? smooth((flight - AIR_SMALL) / (AIR_BIG - AIR_SMALL)) : 0;
     this.birdSize += (size - this.birdSize) * (1 - Math.exp(-6 * dt));
-    const want = on ? this.birdSize * smooth(this.airTime / way) * smooth((this.landIn - AIR_BACK) / way) : 0;
-    this.birdS += (want - this.birdS) * (1 - Math.exp(-12 * dt));
+    const want = on ? this.birdSize * smooth((2.4 * this.airTime) / flight) * smooth((2 * this.landIn) / flight) : 0;
+    this.birdS += (want - this.birdS) * (1 - Math.exp(-(on ? 12 : 6) * dt));
     return this.birdS;
   }
 
+  /**
+   * Where and when the rider comes down: along the arc they fly until it meets the snow. It starts from
+   * the last frame's answer, so after the lip a few looks at the snow a frame are enough.
+   */
+  private foresee(dt: number, rider: THREE.Vector3, travel: THREE.Vector3, speed: number, ground: HeightFn): void {
+    const vx = travel.x * speed, vy = travel.y * speed, vz = travel.z * speed, step = 0.1;
+    const over = (t: number): number => rider.y + (vy - 4.905 * t) * t - ground(rider.x + vx * t, rider.z + vz * t);
+    let t = this.airTime > dt * 1.5 ? Math.max(0, this.landIn - dt) : step, h = over(t);
+    if (h > 0) {
+      let was = h;
+      while (h > 0 && t < 6) { was = h; t += step; h = over(t); }
+      if (h <= 0) t -= (step * h) / (h - was);
+    } else {
+      let was = h;
+      while (h <= 0 && t > 0) { was = h; t -= step; h = t > 0 ? over(t) : 1; }
+      t = t > 0 ? t + (step * h) / (h - was) : 0;
+    }
+    this.landIn = t;
+    this.landing.set(rider.x + vx * t, 0, rider.z + vz * t);
+    this.landing.y = ground(this.landing.x, this.landing.z);
+  }
+
+  /** Move the wanted camera spot by k up round the rider, until the landing stands clear above them in the picture. */
+  private climb(rider: THREE.Vector3, k: number, dt: number): void {
+    const at = this.landing, w = this.want;
+    const down = Math.atan2(rider.y - at.y, Math.max(1, Math.hypot(at.x - rider.x, at.z - rider.z)));
+    // (from the first frames on, then eased: the forecast of the landing jumps where the snow is uneven)
+    this.fallLine += (down - this.fallLine) * (k < 0.02 ? 1 : 1 - Math.exp(-5 * dt));
+    const cy = this.anchor.y + 1.1, x = w.x - this.anchor.x, z = w.z - this.anchor.z, r = Math.hypot(x, z), reach = Math.hypot(r, w.y - cy), from = Math.atan2(w.y - cy, r);
+    const steep = from + (Math.max(from, Math.min(AIR_STEEP, this.fallLine + AIR_OVER)) - from) * k, far = reach + (this.cfg.airReach - reach) * k;
+    const out = (far * Math.cos(steep)) / Math.max(0.1, r);
+    w.set(this.anchor.x + x * out, cy + far * Math.sin(steep), this.anchor.z + z * out);
+  }
+
   /** Tip the aim (in tmp) by k toward the middle of the angle between the rider's board and the landing. */
-  private tipToLanding(rider: THREE.Vector3, travel: THREE.Vector3, speed: number, ground: HeightFn, k: number): void {
-    const eye = this.want, t = Math.min(this.landIn, 6);
-    const lx = rider.x + travel.x * speed * t, lz = rider.z + travel.z * speed * t, ly = ground(lx, lz);
+  private tipToLanding(rider: THREE.Vector3, k: number): void {
+    const eye = this.want, at = this.landing;
     const board = Math.atan2(rider.y - eye.y, Math.hypot(rider.x - eye.x, rider.z - eye.z));
-    const land = Math.atan2(ly - eye.y, Math.hypot(lx - eye.x, lz - eye.z));
+    const land = Math.atan2(at.y - eye.y, Math.hypot(at.x - eye.x, at.z - eye.z));
     const far = Math.hypot(this.tmp.x - eye.x, this.tmp.z - eye.z), now = Math.atan2(this.tmp.y - eye.y, far);
     this.tmp.y = eye.y + far * Math.tan(now + ((board + land) / 2 - now) * k);
   }
