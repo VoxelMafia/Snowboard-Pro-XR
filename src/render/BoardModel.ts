@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { fabric } from './Fabric';
 import { ellipse, Loft, profile } from './Loft';
 import { MeshBatch } from './MeshBatch';
+import { SNOWED_GLSL, snowedUniforms } from './SnowedOn';
 
 const hasDOM = typeof document !== 'undefined';
 
@@ -208,6 +209,29 @@ export function setBoardGlow(night: number): void {
   for (const m of GLOW_MESHES) m.visible = k > 0.01;
 }
 
+/** Snow that stays lying on the topsheet: round the bindings and up on the nose, blown clean between. */
+function snowyDeck(mat: THREE.MeshPhysicalMaterial): void {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, snowedUniforms());
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDeck;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDeck = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vDeck;\nuniform highp sampler3D uLumps;\nfloat snowLies = 0.0;${SNOWED_GLSL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  float foot = abs(abs(vDeck.z) - ${STANCE_HALF});
+  float gather = max(1.0 - smoothstep(0.09, 0.26, foot), 0.85 * smoothstep(${(BOARD_LENGTH / 2 - 0.3).toFixed(2)}, ${(BOARD_LENGTH / 2 - 0.1).toFixed(2)}, -vDeck.z));
+  snowLies = snowed(vDeck, 0.25 + 0.75 * gather);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.88, 0.92), snowLies);
+}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+normal = normalize(normal + snowLies * 0.8 * mat3(viewMatrix) * (texture(uLumps, vDeck * 6.0).xyz - 0.5));`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+material.roughness = mix(material.roughness, 1.0, snowLies);
+material.clearcoat *= 1.0 - snowLies;`);
+  };
+  mat.customProgramCacheKey = () => 'snowy-deck';
+}
+
 /** Outline in (x = along the board, y = across) with a radial sidecut and elliptical tips. */
 function boardShape(): THREE.Shape {
   const half = BOARD_LENGTH / 2;
@@ -270,6 +294,7 @@ function makeDeck(): { top: THREE.Mesh; base: THREE.Mesh; edge: THREE.Mesh; glow
   if (!geo.index) geo.setIndex(Array.from({ length: p.count }, (_, i) => i));
   // Reflective lacquered top: a mirror-smooth clearcoat over the printed sheet.
   const top = new THREE.MeshPhysicalMaterial({ map: topsheetTexture(), roughness: 0.18, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.03 });
+  snowyDeck(top);
   // Sidewall glowing neon all round (emissive, so it shines the same in shade, on desktop and in VR).
   const side = SIDEWALL;
   // ExtrudeGeometry groups: 0 = caps (top and base), 1 = sides.

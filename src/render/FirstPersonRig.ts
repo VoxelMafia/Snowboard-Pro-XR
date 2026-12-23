@@ -6,21 +6,16 @@ import { PovBody } from './PovBody';
 
 /**
  * Desktop first-person stand-in for the XR rig: eye at stance height, looking along the line of
- * travel over the lead shoulder, with board, bindings, snow-pant knees, sleeved gloves, and an
- * articulated rider shadow (inspired by Reel 07 "Watch the shadow" & GoPro POV Winter 26/27 Reels).
+ * travel over the lead shoulder, with the board and the rider's own body (PovBody), whose shadow on
+ * the snow mirrors every move.
  */
 export class FirstPersonRig {
   readonly root = new THREE.Group();
   readonly board = makeBoardModel();
   readonly hud = new HoloHud();
   private readonly head = new THREE.Group();
-  /** The rider's own body as seen from the helmet: mittens, red sleeves, long jacket, pant legs. */
+  /** The rider's own body as seen from the helmet: the same one-piece clothes and gloves the headset draws. */
   readonly pov = new PovBody();
-  /** Articulated invisible stand-in that casts the rider's full silhouette shadow in first person. */
-  readonly bodyShadow = new THREE.Group();
-  private readonly shadowTorso: THREE.Group;
-  private readonly shadowArmL: THREE.Mesh;
-  private readonly shadowArmR: THREE.Mesh;
   private readonly feet = [new THREE.Vector3(), new THREE.Vector3()];
   private readonly hands = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
   private readonly flat = new THREE.Vector3();
@@ -55,35 +50,13 @@ export class FirstPersonRig {
     this.root.add(this.board, this.head);
     this.head.add(camera);
     this.root.add(this.pov.group);
+    // Looking down the line the knee stands beside the board, not in front of the binding, and the jacket ends behind it.
+    this.pov.kneesApart = -0.05;
+    this.pov.hipAt = 0.68;
+    this.pov.setBack = 0.28;
     camera.add(this.hud.mesh);
     this.hud.mesh.position.set(-0.19, -0.16, -0.42);
     this.hud.mesh.rotation.set(-0.15, 0.35, 0.05);
-
-    // Articulated shadow-only rider silhouette (casts legs, torso, helmet, and counterbalance arms).
-    const shadowMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-    const shadowPiece = (geo: THREE.BufferGeometry, x: number, y: number, z: number): THREE.Mesh => {
-      const m = new THREE.Mesh(geo, shadowMat);
-      m.castShadow = true;
-      m.position.set(x, y, z);
-      return m;
-    };
-    const legF = shadowPiece(new THREE.CapsuleGeometry(0.095, 0.52, 4, 8), 0.02, 0.42, -STANCE_HALF * 0.85);
-    legF.rotation.x = 0.18;
-    const legB = shadowPiece(new THREE.CapsuleGeometry(0.095, 0.52, 4, 8), 0.02, 0.42, STANCE_HALF * 0.85);
-    legB.rotation.x = -0.18;
-
-    this.shadowTorso = new THREE.Group();
-    this.shadowTorso.position.set(0, 0.72, 0);
-    const chest = shadowPiece(new THREE.CapsuleGeometry(0.17, 0.46, 4, 8), 0, 0.28, 0);
-    const helmet = shadowPiece(new THREE.SphereGeometry(0.135, 10, 8), 0.02, 0.68, -0.03);
-    this.shadowArmL = shadowPiece(new THREE.CapsuleGeometry(0.058, 0.52, 4, 8), -0.04, 0.42, -0.34);
-    this.shadowArmL.rotation.set(1.05, 0, 0.25);
-    this.shadowArmR = shadowPiece(new THREE.CapsuleGeometry(0.058, 0.52, 4, 8), -0.04, 0.42, 0.34);
-    this.shadowArmR.rotation.set(-1.05, 0, 0.25);
-
-    this.shadowTorso.add(chest, helmet, this.shadowArmL, this.shadowArmR);
-    this.bodyShadow.add(legF, legB, this.shadowTorso);
-    this.board.add(this.bodyShadow);
   }
 
   /**
@@ -116,15 +89,6 @@ export class FirstPersonRig {
     this.squat += (compression - this.squat) * Math.min(1, dt * 8);
     this.rumblePhase += dt * 42;
     const buzz = chatter > 0.01 && !airborne ? Math.sin(this.rumblePhase) * Math.min(0.012, chatter * 0.01) : 0;
-
-    // Animate the shadow silhouette so turns, squats, and airs read in the shadow on the snow.
-    this.shadowTorso.position.y = 0.72 - this.squat * 0.16;
-    this.shadowTorso.rotation.z = -this.sway * 0.28;
-    const armLift = (airborne ? 0.38 : 0) + Math.abs(this.sway) * 0.22;
-    this.shadowArmL.rotation.x = 0.95 + armLift;
-    this.shadowArmL.rotation.z = 0.22 - this.sway * 0.35;
-    this.shadowArmR.rotation.x = -0.95 - armLift;
-    this.shadowArmR.rotation.z = 0.22 + this.sway * 0.35;
 
     // Head: above the board, leaning into the turn, looking along travel and slightly down.
     this.head.position.copy(pos)
@@ -190,16 +154,16 @@ export class FirstPersonRig {
     // beside it; the rear hand rides beside the hip, out over the toe edge. Riding switch the right
     // hand leads and the left one trails.
     const low = this.squat * 0.05;
-    const leadY = -0.68 + lift * 1.3 + drift + breathe + sw * 0.1 + low - this.buzz * 1.4;
-    const rearY = -0.66 + lift - drift + breathe - sw * 0.18 + low + this.buzz * 1.2;
-    const leadOut = 0.66 - this.squat * 0.06 + Math.abs(sw) * 0.04, rearOut = -0.2 - this.airS * 0.06 + sw * 0.1;
-    const leadToe = -0.2 + sw * 0.26, rearToe = 0.5 + sw * 0.08;
+    const leadY = -0.6 + lift * 1.3 + drift + breathe + sw * 0.05 + low - this.buzz * 1.4;
+    const rearY = -0.74 + lift - drift + breathe - sw * 0.1 + low + this.buzz * 1.2;
+    const leadOut = 0.6 - this.squat * 0.06 + Math.abs(sw) * 0.03, rearOut = -0.24 - this.airS * 0.06 + sw * 0.08;
+    const leadToe = -0.27 + sw * 0.12, rearToe = 0.42 + sw * 0.08;
     // Board across the line, neither hand leads: both ride out to their own side, a little ahead.
     const wide = 0.15 * (1 - lead * lead);
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? 1 : -1, w = (1 + side * lead) / 2;
       const out = this.spring(i * 3, rearOut + (leadOut - rearOut) * w + wide, h);
-      const toe = this.spring(i * 3 + 1, rearToe + (leadToe - rearToe) * w + wide * 0.5, h);
+      const toe = this.spring(i * 3 + 1, rearToe + (leadToe - rearToe) * w + wide, h);
       const y = this.spring(i * 3 + 2, rearY + (leadY - rearY) * w, h);
       // From the base of the neck, which hangs behind the eyes along the line of travel.
       this.tmpV.copy(this.head.position).addScaledVector(this.flat, -this.pov.setBack)
@@ -232,6 +196,8 @@ export class FirstPersonRig {
       hand.x = this.tmpV.x; hand.y = this.tmpV.y; hand.z = this.tmpV.z;
     }
     this.pov.update(this.head.position, up, this.ahead, t, this.flat.multiplyScalar(-1), feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!, true, this.chest);
+    // Loosely open while riding, closed round the board's edge in a grab.
+    for (const i of [0, 1] as const) this.pov.fingers.pose(i, this.pov.gloves[i], 0.34 + 0.5 * Math.max(uk, hold && hold.arm === i ? gk : 0));
   }
 
   /**

@@ -1,6 +1,7 @@
 import { OUTFIT } from './OutfitColors';
 import * as THREE from 'three';
 import { fabric } from './Fabric';
+import { SNOWED_GLSL, snowedUniforms } from './SnowedOn';
 import { skinOf, smin } from './GloveFingers';
 
 const RED = OUTFIT.jacket, RED_DARK = OUTFIT.jacketDark, PANTS = OUTFIT.pants, FLAP = OUTFIT.yoke;
@@ -17,6 +18,8 @@ const UPPER = 0.31, FORE = 0.215; // shoulder to elbow, elbow to the sleeve's en
 const THIGH = 0.45, SHIN = 0.44, HIP = 0.1;
 /** Chest depth against shoulder width. */
 const FLAT = 0.68;
+/** How far the long jacket runs on below the hips: just past the seat. */
+export const LONG_CUT = 0.1;
 /** Rest directions of an arm and a leg on the +z side: a relaxed riding pose, so the skin turns least in the poses seen most. */
 const ARM = norm(0.3, -0.53, 0.8), LEG = norm(0.3, -0.85, 0.4);
 
@@ -247,6 +250,69 @@ void shellSkin(out mat3 m, out vec3 t) {
   }
 }`;
 
+/** How many times finer the folds are along a limb than round it, and round it (1/m). */
+const FOLD_ALONG = 6.5, FOLD_ROUND = 1.9;
+const vec = (d: readonly number[]): string => `vec3(${d.map((v) => v.toFixed(4)).join(', ')})`;
+
+/**
+ * Folds in the cloth: rings that run round the sleeves and pant legs, broken up as cloth breaks them,
+ * deepest where a limb bends and where the pants stack up on the boots. They lie in the rest shape and
+ * turn with the bones. Read from the block of noise the snow in the air is torn with (SnowAir): the
+ * shell has no seams to hide and needs no texture coordinates.
+ */
+function folds(mat: THREE.MeshPhysicalMaterial): void {
+  const before = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (sh, r) => {
+    before(sh, r);
+    Object.assign(sh.uniforms, snowedUniforms());
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFold; varying mat3 vFoldTurn; varying float vCrease; varying vec4 vShin;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+{
+  bool pants = aBone.x >= ${PELVIS}.0 && aBone.x < ${SKP}.0;
+  float side = position.z < 0.0 ? -1.0 : 1.0;
+  vec3 dir = pants ? ${vec(LEG)} : ${vec(ARM)};
+  vec3 p = vec3(position.xy, abs(position.z));
+  // Rest place -> fold place: stretched along the limb. The same matrix, turned over, brings a slope back.
+  mat3 F = mat3(${FOLD_ROUND.toFixed(2)}) + ${(FOLD_ALONG - FOLD_ROUND).toFixed(2)} * outerProduct(dir, dir);
+  vFold = F * p + (pants ? 0.37 : 0.0) + 0.21 * side;
+  vFoldTurn = normalMatrix * shM * mat3(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, side) * F;
+  float bend = 0.0;
+  for (int k = 0; k < 4; k++) {
+    float b = aBone[k];
+    if (b == 4.0 || b == 8.0 || b == ${PELVIS + 3}.0 || b == ${PELVIS + 7}.0) bend += aWeight[k];
+    else if (b == 2.0 || b == 6.0 || b == ${PELVIS + 1}.0 || b == ${PELVIS + 5}.0) bend += 0.6 * aWeight[k];
+  }
+  float stack = pants ? smoothstep(0.62, 0.86, dot(p, dir)) : smoothstep(0.42, 0.5, dot(p - vec3(0.0, ${(L0 - DROP).toFixed(3)}, ${SH.toFixed(3)}), dir));
+  vShin = vec4(p + side, pants ? smoothstep(0.55, 0.9, dot(p, dir)) : 0.0);
+  vCrease = 0.4 + 0.6 * min(1.0, bend + stack);
+}`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform highp sampler3D uLumps;\nvarying vec3 vFold; varying mat3 vFoldTurn; varying float vCrease; varying vec4 vShin;\nfloat foldDeep = 0.0, snowLies = 0.0;' + SNOWED_GLSL)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+// Thrown snow sticks to the shins, thickest over the boots.
+if (vShin.w > 0.0) { snowLies = snowed(vShin.xyz, 0.85 * vShin.w); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.83, 0.88), 0.85 * snowLies); }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  // (far off a fold is finer than a pixel: smooth cloth)
+  float near = 1.0 - smoothstep(0.03, 0.12, length(fwidth(vFold)));
+  if (near > 0.0) {
+    vec4 a = texture(uLumps, vFold) - 0.5, b = texture(uLumps, vFold.yzx * 2.3 + 0.4) - 0.5;
+    // A fold is a rounded roll with a sharp valley beside it.
+    float roll = a.w * 2.0 / sqrt(a.w * a.w * 4.0 + 0.012);
+    vec3 slope = a.xyz * roll * 0.34 + b.zxy * 0.05;
+    normal = normalize(normal + vFoldTurn * slope * vCrease * near * faceDirection);
+    foldDeep = near * vCrease * (1.0 - smoothstep(0.0, 0.16, abs(a.w)));
+  }
+}`)
+      .replace('#include <opaque_fragment>', `// Black dye takes little of the light's colour: a low sun must not turn the cloth brown. (Dyed in a colour it keeps it.)
+outgoingLight = mix(outgoingLight, dot(outgoingLight, vec3(0.299, 0.587, 0.114)) * vec3(0.96, 0.98, 1.08), 0.7 * (1.0 - snowLies) * (1.0 - smoothstep(0.03, 0.12, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b))))) * (1.0 - 0.45 * foldDeep);
+#include <opaque_fragment>`);
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => key() + '-folds';
+}
+
 /**
  * Skin a BodyShell material on the graphics card: rest vertices through the weighted bones, the
  * normal through the same matrices (as the CPU path does, then normalised). One program for all shells.
@@ -278,10 +344,12 @@ function shellSkin<M extends THREE.Material>(mat: M, bones: { value: Float32Arra
  */
 export class BodyShell {
   readonly mesh: THREE.Mesh;
-  readonly geometry = new THREE.BufferGeometry();
+  readonly geometry: THREE.BufferGeometry;
   /** The first this-many indices are the jacket with its sleeves; the pants follow, then the chest flap. */
   readonly jacketIndices: number;
   readonly pantsIndices: number;
+  /** Metres the jacket runs on below its hem point (see the constructor). */
+  readonly skirt: number;
   private readonly restPos: Float32Array;
   private readonly restNrm: Float32Array;
   private readonly boneOf: Uint8Array;
@@ -316,8 +384,20 @@ export class BodyShell {
   private flip = 1;
   private legFlip = 1;
 
-  /** skirt: metres the jacket runs on below the hips (third person's long cut); 0 = the short VR jacket. pantsColour: their colour. */
-  constructor(skirt = 0, pantsColour = PANTS) {
+  /**
+   * skirt: metres the jacket runs on below the hips (third person's long cut); 0 = the short first-person
+   * jacket. pantsColour: their colour. like: a shell of the same cut whose cloth this one wears too
+   * (only the bones are its own), instead of being meshed again. Not for shells posed on the CPU.
+   */
+  constructor(skirt = 0, pantsColour = PANTS, like?: BodyShell) {
+    this.skirt = like ? like.skirt : skirt;
+    if (like) {
+      this.geometry = like.geometry; this.jacketIndices = like.jacketIndices; this.pantsIndices = like.pantsIndices;
+      this.restPos = like.restPos; this.restNrm = like.restNrm; this.boneOf = like.boneOf; this.weight = like.weight;
+      this.mesh = this.wear();
+      return;
+    }
+    this.geometry = new THREE.BufferGeometry();
     SKIRT = skirt; PROFILE = profileFor(skirt); BAGGY = skirt > 0 ? 1.1 : 1;
     const b: Built = { position: [], normal: [], index: [], color: [], bone: [], weight: [] };
     const red = new THREE.Color(RED), dark = new THREE.Color(RED_DARK), pants = new THREE.Color(pantsColour);
@@ -342,9 +422,15 @@ export class BodyShell {
         c.copy(red).lerp(dark, Math.max(band, seam));
       }, true);
     this.jacketIndices = b.index.length;
+    const jacketEnd = b.position.length / 3;
     const legEnd = THIGH + SHIN, cuff = 0.105 + 0.04;
     add(b, pantsSolid, [-0.17, LEG[1] * legEnd - cuff, -(HIP + LEG[2] * legEnd + cuff)], [LEG[0] * legEnd + cuff, 0.15, HIP + LEG[2] * legEnd + cuff], 0.03, weighPants, (_x, _y, _z, c) => { c.copy(pants); });
     this.pantsIndices = b.index.length - this.jacketIndices;
+    // Under the long jacket the pants are cut slim: a thigh driven up in a crouch must not come through it.
+    for (let i = jacketEnd * 3; skirt > 0 && i < b.position.length; i += 3) {
+      const slim = 0.035 * (1 - smooth((b.position[i]! * LEG[0] + b.position[i + 1]! * LEG[1] + Math.abs(b.position[i + 2]!) * LEG[2] - 0.14) / 0.16));
+      for (let a = 0; a < 3; a++) b.position[i + a] = b.position[i + a]! - slim * b.normal[i + a]!;
+    }
     flap(b);
     SKIRT = 0; PROFILE = SHORT; BAGGY = 1;
     this.restPos = Float32Array.from(b.position);
@@ -358,16 +444,24 @@ export class BodyShell {
     this.geometry.setAttribute('aBone', new THREE.BufferAttribute(this.boneOf, 4));
     this.geometry.setAttribute('aWeight', new THREE.BufferAttribute(this.weight, 4));
     this.geometry.setIndex(b.index);
+    this.mesh = this.wear();
+  }
+
+  /** The mesh that is drawn: the cloth's geometry, moved by this shell's own bones. */
+  private wear(): THREE.Mesh {
     // Smooth shell cloth with a soft sheen. No snow specks: on a surface this close to the eyes
     // they read as facets, and the point of the one skin is that it has none.
     const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: OUTFIT.sheen, snow: 0, side: THREE.DoubleSide });
     mat.emissive.set(0x171615); // snow bounce: seen against the low sun, the body must not go to silhouette
+    mat.normalMap = null; // (it needs texture coordinates; the folds do not)
+    folds(mat);
     shellSkin(mat, this.boneUniform);
-    this.mesh = new THREE.Mesh(this.geometry, mat);
-    this.mesh.frustumCulled = false; // posed every frame right at the camera
+    const mesh = new THREE.Mesh(this.geometry, mat);
+    mesh.frustumCulled = false; // posed every frame right at the camera
     // Its sun shadow is posed the same way (the depth pass would otherwise draw the rest shape).
-    this.mesh.customDepthMaterial = shellSkin(new THREE.MeshDepthMaterial(), this.boneUniform, false);
-    this.mesh.userData.bodyShell = this;
+    mesh.customDepthMaterial = shellSkin(new THREE.MeshDepthMaterial(), this.boneUniform, false);
+    mesh.userData.bodyShell = this;
+    return mesh;
   }
 
   /** Bone b: turn q, girth g across and stretch s along the rest direction d, taking rest point r to posed point p. */

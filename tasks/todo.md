@@ -41,7 +41,12 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [x] Spray lit by the scene's own lights
 - [x] Black cloth that shows its folds
 - [x] Round 2: first visit without the black screen; mountain about 2 s sooner (goal of 5 s not reached yet)
-- [ ] Round 3: first-person arms, then the far massif's snow
+- [x] Round 3: spray as one wall from the board's edge; tracks with rim and crumbs only outside the turn
+- [x] Round 4: first person (one body, pose, folds, own shadow, snow that stays, night)
+- [ ] Rounds 3 and 4: frame times on both profiles, full tests, all places side by side
+- [x] Round 5: snow in the air lit by the hour, ribs and gullies on the far mountains
+- [ ] Round 5: load time and frame time of the far mountains
+- [ ] Next: ground near the rider, trees
 
 ## Campaign: 7 levels, 21 permanent tracks (2026-12-22)
 
