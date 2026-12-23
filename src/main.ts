@@ -1331,6 +1331,7 @@ function renderFrame(alpha: number): void {
   terrainView.update(riderS, riderL);
   farView?.update(riderS, riderL);
   wholeView?.update(riderS, riderL);
+  if (wholeTerrain?.source) wholeTerrain.prefetchRound(riderS, riderL); // (what the helicopter flies by where nothing finer is made)
   railView.aloft = heliRide.active;
   railView.update(riderS, riderL);
   kickerView.update(riderS, riderL);
