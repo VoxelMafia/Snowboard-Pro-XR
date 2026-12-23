@@ -22,6 +22,7 @@ const PROBLEMS: Record<RoomProblem, string> = {
   blocked: 'The room is there, but one of your networks blocks the direct connection. Try other Wi-Fi or a phone hotspot.',
   offline: 'The service that connects players can\'t be reached. Try again in a minute.',
   taken: 'The room could not be opened. Try again.',
+  version: 'That room rides another version of the mountain. Reload the page, you and your friend, then try again.',
 };
 export type Page = 'ride' | 'tracks' | 'friends' | 'scores' | 'settings';
 /** What last touched the menu: it decides which prompts are shown and how strongly the focus is marked. */

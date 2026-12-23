@@ -33,7 +33,7 @@ export interface Friend {
 }
 
 export type RoomState = 'off' | 'busy' | 'in';
-export type RoomProblem = NetworkProblem | 'full' | 'noRoom';
+export type RoomProblem = NetworkProblem | 'full' | 'noRoom' | 'version';
 
 /**
  * A handful of riders joined by a room code, each connected to every other. The code is an address
@@ -58,8 +58,8 @@ export class Room {
   onChange: (() => void) | null = null;
   /** Any other binary message from a friend (snowballs: src/foot/OnFoot). */
   onData: ((f: Friend, data: DataView) => void) | null = null;
-  /** The room is on another mountain (world seed): the host page moves there. */
-  onOtherMountain: ((seed: number, code: string, faces: boolean) => void) | null = null;
+  /** The room is on another mountain (world seed): the page moves there. False: it can't, it is there already. */
+  onOtherMountain: ((seed: number, code: string, faces: boolean) => boolean) | null = null;
 
   private me: Station | null = null;
   private door: Station | null = null;
@@ -111,7 +111,11 @@ export class Room {
       wire.close();
       if (!mine()) return;
       if (answer.full) throw new RoomError('full');
-      if ((answer.seed !== this.seed || answer.faces !== this.faces) && this.onOtherMountain) { this.onOtherMountain(answer.seed, code, answer.faces); return; }
+      if ((answer.seed !== this.seed || answer.faces !== this.faces) && this.onOtherMountain) {
+        // (there already, by its own account: the two play different versions of the game)
+        if (!this.onOtherMountain(answer.seed, code, answer.faces)) throw new RoomError('version');
+        return;
+      }
       this.code = code;
       this.spot = answer.spot;
       const met = await Promise.all(answer.riders.map((id) => me.connect(id, code).then((w) => {

@@ -124,6 +124,7 @@ import { findPad } from './input/GamepadInput';
 import { Crosshair } from './foot/Crosshair';
 import { OnFoot } from './foot/OnFoot';
 import { buildMountainViews } from './app/MountainViews';
+import { roomAddress, wholeMountain } from './app/WhichMountain';
 import { TunnelProps } from './render/TunnelProps';
 import { tunnelWalls } from './terrain/TunnelWalls';
 import { TunnelRails } from './terrain/TunnelRails';
@@ -161,7 +162,7 @@ const dreamPolicy = new DreamPolicy(browserStore());
 
 // --- Simulation -----------------------------------------------------------------------------
 /** ?mountain=1: the slope stood round one summit, falling away in every direction (MountainShape). Else the slope as it was. */
-const world = campaignWorld(seed, params.get('mountain') === '1');
+const world = campaignWorld(seed, wholeMountain(params));
 const { spline, features } = world;
 // Pass roads with road gaps, the wandering car that saves the run, and heli-drop peaks (src/progress).
 const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S, SPAWN_L);
@@ -283,7 +284,11 @@ scene.add(ghosts.group);
 const room = new Room(new PeerNetwork(), seed, undefined, world.shape !== null);
 const friends = new FriendRiders(ghosts, quality.name === 'desktop');
 scene.add(friends.group);
-room.onOtherMountain = (other, code, faces) => { location.search = `?seed=${other}${faces ? '&mountain=1' : ''}&room=${code}${params.has('track') ? `&track=${encodeURIComponent(params.get('track')!)}` : ''}`; };
+room.onOtherMountain = (other, code, faces) => {
+  const to = roomAddress(location.search, other, faces, code);
+  if (to) location.search = to;
+  return to !== null;
+};
 addEventListener('pagehide', () => room.leave());
 const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0, crashed: false };
 let rideTime = 0;
