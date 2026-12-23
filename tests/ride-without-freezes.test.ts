@@ -4,7 +4,6 @@ import { Gondola } from '../src/living/Gondola';
 import { ChairLift } from '../src/living/ChairLift';
 import { Sluff } from '../src/living/Sluff';
 import { CarSave } from '../src/progress/CarSave';
-import { heliPeaks } from '../src/progress/Progress';
 import { makeRoads } from '../src/progress/RoadWorld';
 import { KickerRenderer } from '../src/render/KickerRenderer';
 import { RailRenderer } from '../src/render/RailRenderer';
@@ -46,7 +45,7 @@ function ride(seed: number, lateral: number, from: number, to: number, speed: nu
   });
   try {
     // The mountain thread's mountain, set up as MountainWorker.ts sets it up.
-    const there = makeWorld(seed, mountain), roads = makeRoads(seed, there.spline, there.features, heliPeaks(SPAWN_S, SPAWN_L), SPAWN_S);
+    const there = makeWorld(seed, mountain), roads = makeRoads(seed, there.spline, there.features, there.features.peaks, SPAWN_S);
     const ground = new ChunkGenerator(there.spline, {
       seed, seam: there.shape, depthAt: (s, l) => there.features.snowDepth(s, l),
       decorate: (c, g) => { there.features.decorate(c, g); roads.pads.decorate(c, g); roads.roads.decorate(c, g); there.finish(c, g); },
@@ -54,7 +53,7 @@ function ride(seed: number, lateral: number, from: number, to: number, speed: nu
     there.features.attach(ground);
     // The riding thread's, as main.ts does.
     const { spline, features, shape, finish } = makeWorld(seed, mountain), flags = new Map<string, string>();
-    const car = new CarSave(seed, spline, features, { get: (k) => flags.get(k) ?? null, set: (k, v) => void flags.set(k, v) }, SPAWN_S, SPAWN_L);
+    const car = new CarSave(seed, spline, features, { get: (k) => flags.get(k) ?? null, set: (k, v) => void flags.set(k, v) }, SPAWN_S);
     const terrain = new ChunkGenerator(spline, {
       seed, seam: shape, decorate: (c: TerrainChunk, g: ChunkGenerator) => { features.decorate(c, g); car.decorate(c, g); finish(c, g); },
       surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l), depthAt: (s, l) => features.snowDepth(s, l),
