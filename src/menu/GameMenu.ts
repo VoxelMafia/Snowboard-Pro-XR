@@ -7,7 +7,7 @@ import { CODE_LENGTH, LETTERS, cleanCode, roomLink } from '../net/RoomCode';
 import { points, type Competition } from '../score/Competition';
 import { LIMITS, type Choices, type Settings } from './Settings';
 import { toward } from './Focus';
-import type { TrackSource } from './TrackMenu';
+import type { TrackCard, TrackSource } from './TrackMenu';
 import { Choice, el, nudge } from './controls';
 
 const NAME = 'sbx.name';
@@ -475,18 +475,20 @@ export class GameMenu {
   private drawTracks(): void {
     const t = this.tracks;
     if (!t) return;
-    const list = t.list(), had = [...this.grid.children].indexOf(document.activeElement as HTMLElement);
+    const list = t.list(), tiles = (): HTMLElement[] => [...this.grid.querySelectorAll<HTMLElement>('.track')], had = tiles().indexOf(document.activeElement as HTMLElement);
     this.trackNote.textContent = !t.canPick ? 'The host picks the track.' : this.room.state === 'in' ? 'Pick the track for everybody in the room.' : 'Pick a track and drop in.';
-    const tile = (id: string, number: string, name: string, highlight: string, medal = 0, best = '', locked = ''): HTMLElement => {
-      const b = el('button', { type: 'button', className: 'track', disabled: !t.canPick || locked !== '', onclick: () => this.pickTrack(id) },
-        el('b', { textContent: number }), el('span', { textContent: name }), el('small', { textContent: locked || highlight }), el('i', { className: MEDALS[medal] ?? '', textContent: best }));
-      b.setAttribute('aria-pressed', String(t.current === id));
+    const tile = (c: TrackCard): HTMLElement => {
+      const b = el('button', { type: 'button', className: 'track', disabled: !t.canPick || !!c.locked, onclick: () => this.pickTrack(c.id) },
+        el('span', { textContent: c.name }), el('i', { className: MEDALS[c.medal ?? 0] ?? '', textContent: c.best ?? '' }), el('small', { textContent: c.highlight }));
+      b.setAttribute('aria-pressed', String(t.current === c.id));
       return b;
     };
     this.free.disabled = !t.canPick;
     this.free.setAttribute('aria-pressed', String(t.current === null));
-    this.grid.replaceChildren(...list.map((c, i) => tile(c.id, String(i + 1), c.name, c.highlight, c.medal, c.best, c.locked)));
-    if (had >= 0) (this.grid.children[had] as HTMLElement | undefined)?.focus({ preventScroll: true });
+    // (each level starts with its name, and what still opens it)
+    this.grid.replaceChildren(...list.flatMap((c, i) => (c.chapter === list[i - 1]?.chapter ? [tile(c)]
+      : [el('h3', {}, el('span', { textContent: c.chapter }), el('small', { textContent: c.locked ?? '' })), tile(c)])));
+    if (had >= 0) tiles()[had]?.focus({ preventScroll: true });
   }
 
   // --- Settings -----------------------------------------------------------------------------------

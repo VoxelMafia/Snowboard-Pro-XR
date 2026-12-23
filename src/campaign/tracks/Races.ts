@@ -103,7 +103,7 @@ function fork(t: TrackBuilder, out: number, len: number, ledge: readonly (readon
 /** Level 6: first over the line. Packed snow, room to pass everywhere. */
 export const RACES: readonly TrackDef[] = [
   {
-    id: 'boardercross', level: 6, name: 'Boardercross', highlight: 'The finish jump, where the lead can still change', scoring: 'race',
+    id: 'boardercross', level: 6, name: 'Boardercross', highlight: 'The finish jump can turn it all', scoring: 'race',
     times: [52.5, 47.5, 44.5], hue: 205, day: 0.16, face: 3, off: -400, at: 1300,
     build(t) {
       t.floor(13).walls(4).packed(1).trees(1600, 0.4, 44, { ahead: -40 });
@@ -126,7 +126,7 @@ export const RACES: readonly TrackDef[] = [
     },
   },
   {
-    id: 'canyon-race', level: 6, name: 'Canyon Race', highlight: 'The gap across the inside of the great turn: fly it or ride round', scoring: 'race',
+    id: 'canyon-race', level: 6, name: 'Canyon Race', highlight: 'Fly the gap or ride round it', scoring: 'race',
     times: [64, 56, 51], hue: 24, day: 0.46, face: 3, off: 400, at: 1300,
     build(t) {
       t.floor(16).walls(5).packed(1).trees(700, 0.4, 72, { ahead: -40 });
@@ -146,7 +146,7 @@ export const RACES: readonly TrackDef[] = [
     },
   },
   {
-    id: 'avalanche-race', level: 6, name: 'Avalanche Race', highlight: 'The last cliff, over the edge and out of the avalanche', scoring: 'race',
+    id: 'avalanche-race', level: 6, name: 'Avalanche Race', highlight: 'The last cliff, snow behind you', scoring: 'race',
     times: [63, 57, 52.5], hue: 210, day: 0.14, snow: 0.15, face: 3, off: -400, at: 3520,
     build(t) {
       t.floor(19).walls(4).packed(1).trees(1600, 0.25, 66, { ahead: -40 });

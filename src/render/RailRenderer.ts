@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Rail } from '../physics/Rails';
 import { PROP_RADIUS, type Feature, type FeaturePlacer, type Snag } from '../terrain/FeaturePlacer';
-import { paint } from './Models';
+import { paint, standIn } from './Models';
 
 interface Slot {
   group: THREE.Group;
@@ -29,7 +29,7 @@ class Merged {
 
   constructor(mat: THREE.Material, private readonly colored: boolean, shadow: boolean) {
     this.col = colored ? new Float32Array(0) : null;
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+    this.mesh = new THREE.Mesh(standIn(colored ? { color: 3 } : {}), mat);
     this.mesh.castShadow = shadow;
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
@@ -54,13 +54,13 @@ class Merged {
       const src = part(s).geometry, o = s.group.position;
       const p = src.getAttribute('position'), n = src.getAttribute('normal'), c = this.colored ? src.getAttribute('color') : null, idx = src.index;
       if (!p) continue;
-      const m = idx ? idx.count : p.count;
-      for (let i = 0; i < m; i++) {
-        const v = idx ? idx.getX(i) : i;
-        this.pos[at] = p.getX(v) + o.x; this.pos[at + 1] = p.getY(v) + o.y; this.pos[at + 2] = p.getZ(v) + o.z;
-        if (n) { this.nor[at] = n.getX(v); this.nor[at + 1] = n.getY(v); this.nor[at + 2] = n.getZ(v); }
-        if (c && this.col) { this.col[at] = c.getX(v); this.col[at + 1] = c.getY(v); this.col[at + 2] = c.getZ(v); }
-        at += 3;
+      // (straight from the arrays: a hundred thousand points, in the middle of a ride)
+      const m = idx ? idx.count : p.count, P = p.array, N = n?.array, C = c?.array, I = idx?.array, { pos, nor, col } = this;
+      for (let i = 0; i < m; i++, at += 3) {
+        const v = (I ? I[i]! : i) * 3;
+        pos[at] = P[v]! + o.x; pos[at + 1] = P[v + 1]! + o.y; pos[at + 2] = P[v + 2]! + o.z;
+        if (N) { nor[at] = N[v]!; nor[at + 1] = N[v + 1]!; nor[at + 2] = N[v + 2]!; }
+        if (C && col) { col[at] = C[v]!; col[at + 1] = C[v + 1]!; col[at + 2] = C[v + 2]!; }
       }
     }
     for (const name of ['position', 'normal', 'color']) { const a = g.getAttribute(name); if (a) { (a as THREE.BufferAttribute).needsUpdate = true; } }
@@ -200,6 +200,9 @@ export class RailRenderer {
     this.atS = riderS;
     this.atL = riderL;
     this.waiting = false;
+    // Building a line and drawing it into the merged meshes each take a while: far ahead, one a frame.
+    const due = this.dirty;
+    let later = false;
     // (from further back than the rest: a line's first piece holds the whole line, up to the
     // ropeway cable's 192 m, so a long line never vanishes under the rider partway down it)
     const list = this.features.featuresIn(riderS - 220, riderS + 350, this.scratch, riderL - 250, riderL + 250);
@@ -236,7 +239,8 @@ export class RailRenderer {
       if (!slot) break;
       const soon = !this.aloft && !(nearD[i]! >= 120);
       // It waits until the snow under it has been made; within the board's reach the physics has built it already.
-      if ((this.aloft || nearD[i]! >= REACHED) && !this.features.groundReady(f)) { this.waiting = true; continue; }
+      // (Far ahead it also waits while another far-off line is on its way to the picture.)
+      if ((!soon && due) || ((this.aloft || nearD[i]! >= REACHED) && !this.features.groundReady(f))) { this.waiting = true; continue; }
       if (f.snag) {
         const snag = this.features.snagFor(f);
         if (!snag) continue;
@@ -252,7 +256,7 @@ export class RailRenderer {
       slot.id = f.id;
       this.dirty = true;
       this.waiting = true;
-      if (!soon) break; // one a frame is plenty this far out
+      if (!soon) { later = !due; break; } // one a frame is plenty this far out
     }
     // Which slots are near enough to cast a shadow.
     for (let i = 0; i < this.slots.length; i++) {
@@ -263,7 +267,7 @@ export class RailRenderer {
       const close = d < SHADOW_NEAR;
       if (close !== s.near) { s.near = close; this.dirty = true; }
     }
-    if (this.dirty) this.redraw();
+    if (this.dirty && !later) this.redraw();
   }
 
   private slotOf(id: number): Slot | null {

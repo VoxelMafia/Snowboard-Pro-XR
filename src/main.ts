@@ -53,7 +53,7 @@ import { Framing } from './menu/Framing';
 import { GameMenu } from './menu/GameMenu';
 import { DreamCamera, SaverPage, Screensaver, watchInput } from './flow/Screensaver';
 import './flow/screensaver.css';
-import { Competition } from './score/Competition';
+import { Competition, points } from './score/Competition';
 import { ScoreHud } from './score/ScoreHud';
 import { uiAfterPress, viewAfterPress } from './score/ViewCycle';
 import { Settings } from './menu/Settings';
@@ -69,6 +69,7 @@ import { AirAttitude } from './render/AirAttitude';
 import { FirstPersonRig } from './render/FirstPersonRig';
 import { TrickView, parseTrickCam } from './render/TrickView';
 import { ChaseCamera } from './render/ChaseCamera';
+import { TubeCamera } from './render/TubeCamera';
 import { createRiderTrack, poseFromInput, RiderModel, type RiderPose } from './render/RiderModel';
 import { easeLean } from './render/RidingLean';
 import { trackToBoard } from './vr/AvatarTracking';
@@ -128,7 +129,6 @@ import { roomAddress, wholeMountain } from './app/WhichMountain';
 import { TunnelProps } from './render/TunnelProps';
 import { tunnelWalls } from './terrain/TunnelWalls';
 import { TunnelRails } from './terrain/TunnelRails';
-import type { Tunnel } from './terrain/Tunnels';
 import { stableShadows } from './render/StableShadows';
 
 const params = new URLSearchParams(location.search);
@@ -734,34 +734,8 @@ const gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surfac
 let tunnelDark = 0;
 /** Under a spur (in its tube): the chase camera stays down in the tube with the rider, not up on the spur. */
 let riderInTunnel = false;
-const tunnelCamGround = (x: number, z: number): number => Math.min(groundAt(x, z), physics.state.position.y - origin.y + 0.3);
-const camTunnels: Tunnel[] = [], camLoc = new Float64Array(2), camTo = new THREE.Vector3();
-/** Is render-space point p in the snow of a tube's walls or vault (with a margin)? */
-function inTubeSnow(p: THREE.Vector3): boolean {
-  spline.project(p.x + origin.x, p.z + origin.z, riderS, camLoc);
-  const s = camLoc[0]!, l = camLoc[1]!, h = terrain.heightLocal(s, l), list = features.tunnels.around(s, l, camTunnels, 4);
-  return list.length > 0 && features.tunnels.solid(s, l, p.y + origin.y - h, h, list) > -0.4;
-}
-/**
- * In and at a tube the chase camera can end up in the snow of a wall, under the floor or in the
- * vault (the chase knows only the outer surface), and the tube shows from outside: it is drawn in
- * toward the rider's chest until it is in the air. Only near a tunnel (else nothing to do).
- */
-function keepCameraInTube(): void {
-  if (!riderInTunnel && !features.tunnels.overTube(riderS, riderL, 10)) return;
-  // (a winding tube first: the camera slides across to the route's line where it stands, round the
-  // bend behind the rider, before it is drawn in close)
-  if (inTubeSnow(camera.position)) {
-    const s = camLoc[0]!, l = camLoc[1]!, t = features.tunnels.nearest(s, l, camTunnels);
-    if (t && t.hump > 0) {
-      const dl = features.tunnels.at(t, t.routes[0]!, s).c - l, hd = spline.heading(s, l);
-      camTo.set(camera.position.x + Math.cos(hd) * dl, camera.position.y, camera.position.z + Math.sin(hd) * dl);
-      for (let i = 0; i < 4 && inTubeSnow(camera.position); i++) camera.position.lerp(camTo, 0.35);
-    }
-  }
-  camTo.copy(renderPos); camTo.y += 1.1;
-  for (let i = 0; i < 8 && inTubeSnow(camera.position); i++) camera.position.lerp(camTo, 0.25);
-}
+const tubeCam = new TubeCamera(features.tunnels, spline, terrain, origin);
+const chaseGround = (x: number, z: number): number => tubeCam.ground(x, z, groundAt(x, z));
 
 // End of run: a calm card that fades in once the rider has slid to a stop.
 const banner = document.createElement('div');
@@ -1260,7 +1234,7 @@ const loop = new GameLoop({
       return;
     }
     competition.update(room, 1);
-    bannerStats.textContent = `${distanceRidden(riderS, runStartS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`;
+    bannerStats.textContent = `${points(distanceRidden(riderS, runStartS))} m  ·  ${points(tricks.score)} points`;
     showBanner(tricks.bailText ?? 'Run over', bannerStats.textContent, competition.summary(), avyDebrief());
     // In the headset the page can't be seen: the card floats in front of the rider and the view comes back.
     if (xr.active) { comfort.resume(); xr.showResult(bannerTitle.textContent ?? '', [bannerStats.textContent, bannerBoard.textContent, avyDebrief()].filter(Boolean).join('\n')); }
@@ -1553,14 +1527,15 @@ function renderFrame(alpha: number): void {
   if (third && !xr.active && aloft) heliRide.follow(camera, dt, origin, groundAt);
   if (third && !xr.active && !aloft) {
     chase.flat = xr.active; // a headset keeps its horizon level and its height steady
-    chase.update(dt, camera, renderPos, travel, physics.pace, riderInTunnel ? tunnelCamGround : groundAt, !s.grounded && !s.rail,
+    tubeCam.at(riderS, riderL, renderPos.y, riderInTunnel);
+    chase.update(dt, camera, renderPos, travel, physics.pace, chaseGround, !s.grounded && !s.rail,
       physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0, rockAt,
       // In the start hold the rider faces down the hill over the toe edge: the camera waits behind their back.
       s.holding && !foot.active ? physics.toeDirection(controlToe) : undefined,
       // A held grab swings the camera round to the side it shows best from: heel-edge grabs from behind the back.
       s.grabKind ? input.grab : 0, trickSide.crossVectors(s.forward, THREE.Object3D.DEFAULT_UP).multiplyScalar(HEEL_GRABS.has(s.grabKind) ? -1 : 1));
   }
-  if (third && !xr.active && !foot.active && !aloft) keepCameraInTube();
+  if (third && !xr.active && !foot.active && !aloft && (riderInTunnel || features.tunnels.overTube(riderS, riderL, 10))) tubeCam.keep(camera, renderPos, dt);
   if (third && !xr.active && !aloft) heliRide.handOver(camera, dt, origin);
   if (third && !xr.active && foot.active) foot.follow(camera, renderPos, dt, groundAt);
   updateHeli(dt);
@@ -1723,8 +1698,11 @@ function renderFrame(alpha: number): void {
     const deep = POWDER[gs.surface] ?? 0;
     // The trench is real geometry near the rider, so it opens behind the board: under the board
     // the snow stays up and the board keeps planing through it. From the rider's own eyes it opens
-    // just ahead of the nose instead, and the board is seen riding down in it.
-    const back = speed <= 0.5 ? 0 : ownEyes && deep > 0.3 ? -0.8 * (1 - slip) : 0.2 + 0.35 * (1 - slip);
+    // just ahead of the nose instead, and the board is seen riding down in it. So it does, seen from
+    // behind, while a slow board lies deep: else the slope hides all of it but the tail, and the rider
+    // seems to float in front of that.
+    const down = ownEyes ? (deep > 0.3 ? 1 : 0) : THREE.MathUtils.smoothstep(drawnDepth, 0.2, 0.3);
+    const back = speed <= 0.5 ? 0 : (0.2 + 0.35 * (1 - slip)) * (1 - down) - 0.8 * (1 - slip) * down;
     boardCut(ownCut, s.edgeAngle, slip, speed, deep, s.crashed);
     trailMap.update(renderer, renderPos.x - travel.x * back, renderPos.z - travel.z * back, s.forward.x, s.forward.z,
       ownCut.depth, ownCut.halfWidth, s.crashed ? 0.5 : 0.45, dt, ownCut.bank, ownCut.sluff,
@@ -1762,7 +1740,7 @@ function renderFrame(alpha: number): void {
   a.chatter = physics.chatter; a.wobble = physics.wobble; a.rail = s.rail ? s.rail.rail.kind : null; a.veil = flow.veil;
   sound.update(a);
 
-  heliRide.frame(dt, rig.board.position, origin, camera.getWorldPosition(eyePos), day ? day.night : 0, xr.active, xr.active && (s.holding || xr.choosing));
+  heliRide.frame(dt, rig.board.position, origin, camera.getWorldPosition(eyePos), day ? day.night : 0, xr.active);
   xr.note = heliRide.note;
   // Snowballs fly in every game in the room; the board lies where it was left.
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);

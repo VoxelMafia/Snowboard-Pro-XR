@@ -52,6 +52,8 @@ class Block {
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * MAX_CHARS), 3).setUsage(THREE.DynamicDrawUsage));
       geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * MAX_CHARS), 3).setUsage(THREE.DynamicDrawUsage));
       geo.setDrawRange(0, 0);
+      // (else three measures the whole buffer, letters or not, in the frame the first trick is shown)
+      geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
       return geo;
     };
     this.caps = make(capMax);

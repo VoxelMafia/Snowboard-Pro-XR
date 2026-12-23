@@ -7,11 +7,12 @@ import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
 import {
   boulderGeometry, chairGeometry, fenceGeometry, hutGeometry, liftTowerGeometry, pisteMarkerGeometry, setModelDetail, spruceGeometry,
 } from '../render/Models';
+import { spruceMaterial } from '../render/SpruceMaterial';
 import { signGeometry, signMaterial } from '../render/Signage';
 
 /**
  * Dev page (models.html): every environment model on a snow plane under the game's lighting, for
- * close-up review. ?quest shows the Quest builds; ?focus=tree|rock|tower|chair|hut|marker|fence
+ * close-up review. ?quest shows the Quest builds; ?focus=tree|treeFar|rock|tower|chair|hut|marker|fence
  * frames one model.
  */
 const params = new URLSearchParams(location.search);
@@ -33,6 +34,7 @@ scene.add(ground);
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
 const models: Record<string, [THREE.BufferGeometry, THREE.Vector3, number]> = {
   tree: [spruceGeometry(), new THREE.Vector3(-8, 0, 0), 9],
+  treeFar: [spruceGeometry(7, 'far'), new THREE.Vector3(-14, 0, 0), 9],
   rock: [boulderGeometry(), new THREE.Vector3(-3, 0, 3), 3],
   tower: [liftTowerGeometry(), new THREE.Vector3(2, 0, -3), 13],
   chair: [chairGeometry(), new THREE.Vector3(6, 4, 2), 4],
@@ -61,7 +63,7 @@ for (const [k, [g, p]] of Object.entries(signs)) {
 }
 let tris = 0;
 for (const [g, p] of Object.values(models)) {
-  const m = new THREE.Mesh(g, mat);
+  const m = new THREE.Mesh(g, g.hasAttribute('aBough') ? spruceMaterial() : mat);
   m.position.copy(p);
   m.castShadow = m.receiveShadow = true;
   scene.add(m);

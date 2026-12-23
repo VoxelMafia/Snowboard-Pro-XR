@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { castSimply } from './ShadowShape';
 
 interface Source {
   mesh: THREE.Mesh;
@@ -63,6 +64,7 @@ export class MeshBatch {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setIndex(new THREE.BufferAttribute(index, 1));
     this.mesh = rigid ? this.bindParts(geo, material) : new THREE.Mesh(geo, material);
+    if (!rigid) castSimply(this.mesh);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
@@ -74,18 +76,19 @@ export class MeshBatch {
   private bindParts(geo: THREE.BufferGeometry, material: THREE.Material): THREE.SkinnedMesh {
     this.root.updateMatrixWorld(true);
     const parts: THREE.Object3D[] = [];
-    const skinIndex = new Uint16Array(this.pos.length / 3 * 4), skinWeight = new Float32Array(skinIndex.length);
+    const skinIndex = new Uint16Array(this.pos.length / 3 * 4), skinWeight = new Float32Array(skinIndex.length), partOf = new Uint16Array(this.pos.length / 3);
     for (const s of this.sources) {
       let part: THREE.Object3D = s.mesh;
       while (part.parent && part.parent !== this.root) part = part.parent;
       let i = parts.indexOf(part);
       if (i < 0) i = parts.push(part) - 1;
       this.bake(s, this.rootInv.copy(part.matrixWorld).invert());
-      for (let v = s.base; v < s.base + s.count; v++) { skinIndex[v * 4] = i; skinWeight[v * 4] = 1; }
+      for (let v = s.base; v < s.base + s.count; v++) { skinIndex[v * 4] = partOf[v] = i; skinWeight[v * 4] = 1; }
     }
     geo.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
     geo.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
     const mesh = new THREE.SkinnedMesh(geo, material);
+    castSimply(mesh, undefined, undefined, partOf);
     // A skeleton only reads its bones' world matrices: the parts themselves can be the bones.
     mesh.bind(new THREE.Skeleton(parts as THREE.Bone[], parts.map(() => new THREE.Matrix4())), new THREE.Matrix4());
     return mesh;

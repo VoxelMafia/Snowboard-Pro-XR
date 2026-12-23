@@ -46,7 +46,13 @@ Method, ranked list and log: `docs/improvement-loop.md`.
 - [ ] Rounds 3 and 4: frame times on both profiles, full tests, all places side by side
 - [x] Round 5: snow in the air lit by the hour, ribs and gullies on the far mountains
 - [ ] Round 5: load time and frame time of the far mountains
-- [ ] Next: ground near the rider, trees
+- [x] Round 6: trees grown bough by bough
+- [ ] Round 6: frame time in the dense forest
+- [x] Round 6: old tracks near the rider
+- [x] Round 6: shaders of a first visit ready before the ride
+- [ ] Round 6: measure the first visit, old and new in turns
+- [ ] Round 6: cost of the old tracks in the snow shader
+- [ ] Round 6: headset triangles under 200k (after the helicopter flight is live)
 
 ## Campaign: 7 levels, 21 permanent tracks (2026-12-22)
 
@@ -57,7 +63,9 @@ How a track is written, scored and tested: `src/campaign/` (start at `Tracks.ts`
 - [x] Rooms: track in the link, level starts when two meet, shared countdown, live places, results, rematch
 - [x] First two tracks: Sunset Triple, Boardercross
 - [x] The campaign on the giant mountain: faces 1 to 3, face 0 stays the free ride's
-- [ ] The other 19 tracks, each ridden by somebody who did not build it
+- [x] The other 19 tracks, each ridden by somebody who did not build it
+- [x] Tunnel camera on the tube's own floor, the rider always in the picture
+- [x] Tracks page: a row per level with what opens it, every line whole
 
 ## Full-screen game menu (2026-12-22)
 

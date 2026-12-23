@@ -9,7 +9,7 @@ const swell = (u: number, a: number, b: number, c: number, d: number): number =>
 /** Level 4: wood, cable and glowing tubes. */
 export const RAILS: readonly TrackDef[] = [
   {
-    id: 'gorge-rail', level: 4, name: 'Gorge Rail', highlight: 'A fallen giant across the open gorge', scoring: 'points',
+    id: 'gorge-rail', level: 4, name: 'Gorge Rail', highlight: 'A fallen giant over the gorge', scoring: 'points',
     points: [8000, 19000, 27000], hue: 130, day: 0.08, face: 2, off: 400, at: 3520,
     build(t) {
       t.floor(15).walls(5).trees(170, 0.7, 34, { ahead: -40, big: 1.2 });
@@ -44,7 +44,7 @@ export const RAILS: readonly TrackDef[] = [
     },
   },
   {
-    id: 'ropeway', level: 4, name: 'Ropeway', highlight: '150 metres on the old cable, high over the ground', scoring: 'points',
+    id: 'ropeway', level: 4, name: 'Ropeway', highlight: '150 metres on the old cable', scoring: 'points',
     points: [8000, 16000, 21000], hue: 20, day: 0.57, snow: 0.2, face: 2, off: -400, at: 5740,
     build(t) {
       t.floor(18).walls(4).trees(1600, 0.06, 60, { ahead: -40 });
@@ -77,7 +77,7 @@ export const RAILS: readonly TrackDef[] = [
     },
   },
   {
-    id: 'neon-tubes', level: 4, name: 'Neon Tubes', highlight: 'From tube to tube to tube without touching the snow', scoring: 'points',
+    id: 'neon-tubes', level: 4, name: 'Neon Tubes', highlight: 'Tube to tube, never on the snow', scoring: 'points',
     points: [12000, 26000, 36000], hue: 285, day: 0.72, face: 2, off: 400, at: 5740,
     build(t) {
       const O = 24, P = 275, from0 = t.s;
