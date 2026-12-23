@@ -52,6 +52,9 @@ export class GameMenu {
   onPlay: (() => void) | null = null;
   /** Back to the start of the run, before onPlay (only offered while a ride is waiting behind the menu). */
   onRestart: (() => void) | null = null;
+  /** Off with the helicopter in the picture (offered while `canFly` says it is there to take). */
+  onFly: (() => void) | null = null;
+  canFly: (() => boolean) | null = null;
   /** The time-of-day choice: so many hours on or back (main picks only at the start, and only the host in a room). */
   onTime: ((by: number) => void) | null = null;
   /** Settings > Reset ghosts, pressed twice: forget every kept run and old track. */
@@ -74,6 +77,7 @@ export class GameMenu {
   private readonly pages: Record<Exclude<Page, 'ride'>, HTMLElement>;
   private readonly panel = el('div', { className: 'panel' });
   private readonly again: HTMLButtonElement;
+  private readonly fly: HTMLButtonElement;
   private readonly back: HTMLButtonElement;
   private readonly full: HTMLButtonElement;
   private readonly prompts = el('p', { className: 'prompts' });
@@ -112,9 +116,11 @@ export class GameMenu {
     const e = this.entries = { ride: entry('ride', 'Ride'), tracks: entry('tracks', 'Tracks'), friends: entry('friends', 'Friends'), scores: entry('scores', 'Scores'), settings: entry('settings', 'Settings') };
     this.again = button('', () => { this.onRestart?.(); this.start(); }, 'entry');
     this.again.append(el('span', { textContent: 'New run' }));
+    this.fly = button('', () => { this.hide(); this.onFly?.(); }, 'entry');
+    this.fly.append(el('span', { textContent: 'Fly' }));
     // On a headset's own browser the way into VR comes first.
     const first = /OculusBrowser|Quest|Pico/i.test(navigator.userAgent) ? [vr, e.ride] : [e.ride, vr];
-    this.nav.append(...first, this.again, e.tracks, e.friends, e.scores, e.settings);
+    this.nav.append(...first, this.fly, this.again, e.tracks, e.friends, e.scores, e.settings);
     this.nav.setAttribute('aria-label', 'Menu');
     let rest = 0;
     this.nav.addEventListener('pointerover', (ev) => {
@@ -399,6 +405,7 @@ export class GameMenu {
     // The entries: which there are, which is chosen, and the small words beside them.
     this.entries.tracks.hidden = !this.tracks;
     this.again.hidden = !this.riding;
+    this.fly.hidden = !this.canFly?.();
     this.entries.ride.firstElementChild!.textContent = this.riding ? 'Ride on' : 'Ride';
     for (const p of Object.keys(this.entries) as Page[]) if (p === this.page) this.entries[p].setAttribute('aria-current', 'page'); else this.entries[p].removeAttribute('aria-current');
     const best = this.scores?.personal.score ?? 0, list = this.tracks?.list() ?? [];

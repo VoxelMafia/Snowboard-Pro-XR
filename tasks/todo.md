@@ -65,10 +65,26 @@ a stand-in pad, a phone, the headset emulator, and two browsers in one room by t
 - [x] The whole mountain from the air: coarse ring, haze, sea of clouds
 - [x] Ride over a ridge; the next face's ground is asked for in time
 - [x] Ghosts, best run, old tracks, car and rooms over a ridge
-- [ ] Freezes near a ridge and the browser crash, measured next to the plain slope
-- [ ] Full test run, switch off and on; Quest profile
+- [x] Freezes near a ridge measured next to the plain slope: the next face is laid out, planted and made in the background from 300 m before it
+- [x] Full test run (same failures as without the mountain); Quest profile: the all-round ring at a third of its triangles
+- [ ] Headset total under 200k triangles, measured again
 - [x] Draft pull request
 - [x] Browser crash: the test command's own time limit closed the browser (an empty page "crashes" the same way)
 - [x] Today's side equal to the last bit
 - [x] Side ridges and gullies (Gullies.ts): ground on faces 1 to 3 beside the lines, on face 0 only seen from afar
 - [ ] Side ridges checked while riding, and what they cost on the headset
+
+## A calm VR ride (2026-12-22)
+
+- [x] Calm or full, chosen on the page and in the headset; the first ride is one calm minute (`src/vr/VrRide.ts`)
+- [x] View from behind that glides (`GlideCamera`), platform fixed to the room (`CalmDeck`), easy speed, no tricks, no avalanches
+- [x] Stop at once: hand on the headset, A / X, headset off or system menu; answers by looking (`ChoiceCard`)
+- [x] Start on the smoothest slope with nothing near it (`CalmStart`, `tests/calm-scan.test.ts`)
+- [x] Tests: `tests/calm.test.ts`; emulated headset: `tools/vr/calm-check.mjs`
+- [ ] Ridden in a real headset
+
+### Review
+
+- The displayed frame ran by the wall clock and the physics by the frame clock: the view trembled by a centimetre or two. Both now use the frame clock.
+- There is no gentle slope on the mountain: the start is about 27 degrees. Easy speed and the averaged camera height do the calming.
+- Only a real headset shows: how it feels, whether the hand on the headset is always seen, the frame rate.

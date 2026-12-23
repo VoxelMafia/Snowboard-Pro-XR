@@ -151,25 +151,18 @@ export class CarSave {
     this.progress.pickPeak(this.card.choice.id);
   }
 
-  private camera: THREE.Camera | null = null;
-  private renderer: THREE.WebGLRenderer | null = null;
+  private head: THREE.Object3D | null = null;
 
   /** Where the headset's head is (for the floating card); call once at start. */
-  bindHeadset(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
-    this.renderer = renderer;
-    this.camera = camera;
-  }
-
-  private head(): THREE.Camera | null {
-    if (!this.renderer || !this.camera) return null;
-    return this.renderer.xr.isPresenting ? this.renderer.xr.getCamera() : this.camera;
+  bindHeadset(head: THREE.Object3D): void {
+    this.head = head;
   }
 
   private placeCardInHeadset(): void {
-    const cam = this.head(), m = this.card.mesh;
-    if (!cam || !m) return;
-    cam.getWorldPosition(this.headPos);
-    cam.getWorldDirection(this.fwd);
+    const head = this.head, m = this.card.mesh;
+    if (!head || !m) return;
+    head.getWorldPosition(this.headPos);
+    head.getWorldDirection(this.fwd).negate(); // (a plain object faces +z, the head looks along -z)
     this.fwd.y = 0;
     if (this.fwd.lengthSq() < 1e-6) this.fwd.set(0, 0, -1);
     this.fwd.normalize();
@@ -191,9 +184,9 @@ export class CarSave {
     this.card.update(dt);
     if (vr) {
       // Look at a peak to pick it.
-      const cam = this.head();
-      if (cam) {
-        cam.getWorldDirection(this.fwd);
+      const head = this.head;
+      if (head) {
+        head.getWorldDirection(this.fwd).negate();
         const yaw = Math.atan2(this.fwd.x, -this.fwd.z);
         let off = yaw - this.cardYaw;
         off = Math.atan2(Math.sin(off), Math.cos(off));

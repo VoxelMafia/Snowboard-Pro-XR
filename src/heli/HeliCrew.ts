@@ -56,12 +56,20 @@ const TRICKS: readonly { pose: CrewPose; flip: number; up: number }[] = [
   { pose: 'method', flip: 0, up: 2.6 }, { pose: 'indy', flip: -1, up: 3.1 }, { pose: 'japan', flip: 0, up: 2.6 }, { pose: 'melon', flip: 1, up: 3.1 }, { pose: 'stalefish', flip: 0, up: 2.6 }, { pose: 'nose', flip: -1, up: 3.1 },
 ];
 
+/** From here on (m) the headset and the phones draw them with the coarser body the ghosts have further off. */
+const COARSE = 9;
+export type Crew = Pick<GhostRiders, 'mesh' | 'look' | 'dressed' | 'coarse'>;
+
 /**
  * The crew getting out: they come to the door, jump into the powder and ride off down the hill, over
  * and over, each point of the menu in its own way. One instanced draw, no garbage per frame.
  */
 export class HeliCrew {
-  readonly cut: CrewCut;
+  readonly group = new THREE.Group();
+  /** Those drawn now: with the full body near by, with the coarser one further off. */
+  private cut: CrewCut;
+  private readonly near: CrewCut;
+  private readonly far: CrewCut | null;
   act: Act = 'none';
   private readonly riders = Array.from({ length: CREW }, () => new Rider());
   private readonly outfits: CrewUniforms[] = Array.from({ length: CREW }, () => crewUniforms(1));
@@ -71,18 +79,24 @@ export class HeliCrew {
   private readonly q = new THREE.Quaternion();
   private readonly turn = new THREE.Quaternion();
   private readonly one = new THREE.Vector3(1, 1, 1);
+  private readonly box = new THREE.Box3();
+  private readonly around = new THREE.Sphere();
   private time = 0;
   private next = 0;
   private trick = 0;
   private quiet = 0;
 
   /** crew: whose baked body is borrowed, once it is there. down: the way down the hill, world. */
-  constructor(private readonly crew: Pick<GhostRiders, 'mesh' | 'look' | 'dressed'>, private readonly ground: (x: number, z: number) => number, private readonly puffs: SnowPuffs | null, shadows: boolean) {
-    this.cut = new CrewCut(CREW, shadows);
+  constructor(private readonly crew: Crew, private readonly ground: (x: number, z: number) => number, private readonly puffs: SnowPuffs | null, fine: boolean) {
+    this.cut = this.near = new CrewCut(CREW, fine);
+    this.far = fine ? null : new CrewCut(CREW, false);
+    // (drawn only while some of them are in the picture)
+    for (const c of [this.near, this.far]) if (c) { c.mesh.frustumCulled = true; c.mesh.boundingSphere = this.around; }
+    this.group.add(this.near.mesh, ...(this.far ? [this.far.mesh] : []));
     this.outfits.forEach((o, k) => drawOutfits(o, seeded(k * 7919 + 13)));
   }
 
-  get ready(): boolean { return this.cut.dressed; }
+  get ready(): boolean { return this.near.dressed; }
 
   /** From now on they get out like this. Whoever is off already rides on; whoever waits goes back in. */
   play(act: Act): void {
@@ -105,21 +119,27 @@ export class HeliCrew {
     this.cut.flush();
   }
 
-  update(dt: number, h: Hover, down: number, origin: THREE.Vector3): void {
-    if (!this.cut.dressed) {
+  update(dt: number, h: Hover, down: number, origin: THREE.Vector3, off = 0): void {
+    if (!this.near.dressed) {
       if (!this.crew.dressed) return;
-      this.cut.wear(this.crew.mesh.geometry, this.crew.look);
+      this.near.wear(this.crew.mesh.geometry, this.crew.look);
     }
+    const { far } = this, coarse = this.crew.coarse;
+    if (far && !far.dressed && coarse.dressed) far.wear(coarse.mesh.geometry, coarse.look);
+    const cut = far?.dressed && off > (this.cut === far ? COARSE - 2 : COARSE) ? far : this.near;
+    if (cut !== this.cut) { this.cut.n = 0; this.cut.flush(); this.cut = cut; }
     this.time += dt;
     this.quiet -= dt;
     if (this.quiet <= 0) this.direct(h);
     this.cut.n = 0;
+    this.box.makeEmpty();
     for (const r of this.riders) {
       if (r.mode === 'away') continue;
       r.t += dt;
       this.live(r, dt, h, down);
       if ((r.mode as Mode) !== 'away' && r.fade > 0.01) this.draw(r, dt, h, origin);
     }
+    if (this.cut.n > 0) { this.box.getBoundingSphere(this.around); this.around.radius += 3; }
     this.cut.flush();
   }
 
@@ -338,6 +358,7 @@ export class HeliCrew {
       }
     }
     this.p.sub(origin);
+    this.box.expandByPoint(this.p);
     const i = this.cut.add(this.m.compose(this.p, this.q, this.one), r.fade, this.outfits[this.riders.indexOf(r)]!.uPalette.value, r.mode === 'huddle');
     blendPoses(r.share, 0, w, Math.min(1, dt * (r.mode === 'fly' ? 12 : 8)), this.cut.pose, this.cut.weight, i);
   }
