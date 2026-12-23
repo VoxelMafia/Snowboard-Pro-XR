@@ -32,7 +32,7 @@ const hip = (t: TrackBuilder, o: KickOptions, name: string, steep: number, wide:
 export const BIG_AIR: readonly TrackDef[] = [
   {
     id: 'crevasse', level: 2, glacier: true, name: 'Crevasse', highlight: 'The jump over the glacier crack', scoring: 'points',
-    points: [3000, 5500, 9000], hue: 195, day: 0.885, face: 1, off: -400, at: 5740,
+    points: [6000, 12500, 21000], hue: 195, day: 0.885, face: 1, off: -400, at: 5740,
     build(t) {
       t.floor(16).walls(3).packed(1);
       t.run(14, 22, 40).packed(0).run(42, 28);
@@ -51,12 +51,12 @@ export const BIG_AIR: readonly TrackDef[] = [
       const from = t.s;
       crack(t, { h: 3.4, up: 6, half: 22, gap: { len: 26, depth: 26 } }, 'Crevasse', 1.5, 170, 32);
       t.highlight(t.s - from).icy(0);
-      t.run(50).rollers(2, 30, 1).run(30).finish();
+      t.run(50).rollers(2, 30, 1).run(30).hops([420, 520, 620, 870, 1240]).finish();
     },
   },
   {
     id: 'the-long-one', level: 2, name: 'The Long One', highlight: 'The long flight, low over the snow', scoring: 'points',
-    points: [1300, 3300, 5000], hue: 215, day: 0.17, face: 1, off: 400, at: 5740,
+    points: [3000, 8000, 12500], hue: 215, day: 0.17, face: 1, off: 400, at: 5740,
     build(t) {
       t.floor(15).walls(6).packed(1).trees(1700, 0.85, 34, { ahead: -60, big: 1.5 });
       t.run(14, 22, 40).packed(0).run(48, 28);
@@ -74,12 +74,12 @@ export const BIG_AIR: readonly TrackDef[] = [
       t.highlight(t.s - from).packed(0);
       // The hill sinks away under the flight, about as the flight comes down: long and low for the fast, soft for the slow.
       t.shape(340, (u) => -24 * swell(u, 340, 145, 200), t.lip - t.s);
-      t.floor(20).walls(4).run(130).finish();
+      t.floor(20).walls(4).run(130).hops([480, 600, 720, 850, 960]).finish();
     },
   },
   {
     id: 'hip-king', level: 2, name: 'Hip King', highlight: 'The great hip: fly left or right', scoring: 'points',
-    points: [3500, 7000, 12000], hue: 330, day: 0.49, face: 1, off: 400, at: 3520,
+    points: [5000, 11000, 19500], hue: 330, day: 0.49, face: 1, off: 400, at: 3520,
     build(t) {
       t.floor(18).walls(4).packed(1).trees(1600, 0.22, 60, { ahead: -40, birch: true });
       t.run(14, 22, 40).packed(0).run(42, 28);
@@ -97,7 +97,7 @@ export const BIG_AIR: readonly TrackDef[] = [
       // (A gap without any depth: it only makes the landing begin further out.)
       hip(t, { h: 3.2, up: 9, half: 16, gap: { len: 32, depth: 0 } }, 'Hip King', 0.5, 44, 0, 0);
       t.highlight(t.s - from);
-      t.run(80).finish();
+      t.run(80).hops([555, 645, 900, 1235]).finish();
     },
   },
 ];

@@ -115,3 +115,26 @@ a stand-in pad, a phone, the headset emulator, and two browsers in one room by t
 - The displayed frame ran by the wall clock and the physics by the frame clock: the view trembled by a centimetre or two. Both now use the frame clock.
 - There is no gentle slope on the mountain: the start is about 27 degrees. Easy speed and the averaged camera height do the calming.
 - Only a real headset shows: how it feels, whether the hand on the headset is always seen, the frame rate.
+
+## Graphics round 8: the snow of Snowbody and more (2026-12-23)
+
+- [x] Wind ripples in patches, across the way down
+- [x] Track shallow straight, deep in turns, ragged edges, lumpy bank outside a turn
+- [x] Spray of grains instead of puffs, low ribbon while gliding, snow wind
+- [x] Drawing cost, freezes, all tests compared with the version before
+- [x] Merged with the trail fix for the caves
+- [x] Snow blowing off the crests
+- [x] The tests that failed on the live version too: found out why, corrected
+- [ ] Ridden in a real headset
+
+Review: numbers and reasons in `docs/improvement-loop.md`, round 8.
+
+## Graphics round 9: ripples up close, freezes (2026-12-23)
+
+- [x] Ripples no longer close into whorls like a fingerprint
+- [x] What freezes the ride: round 8 or older? Older: the helicopter built one second in
+- [x] Helicopter built behind the start picture
+- [x] Drawing cost, old against new
+- [ ] Ridden in a real headset
+
+Review: numbers and reasons in `docs/improvement-loop.md`, round 9.

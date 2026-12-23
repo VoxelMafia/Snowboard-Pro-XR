@@ -224,6 +224,21 @@ describe('a room on a track', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('gives the same result the same place, on every screen', async () => {
+    vi.useFakeTimers();
+    try {
+      const air = new Air(), rooms = [0, 1, 2].map((i) => { const r = new Room(air, 7); r.name = 'ABC'[i]!; return r; }), seats = rooms.map(seat);
+      void rooms[0]!.create();
+      await pass(seats, 300);
+      for (const r of rooms.slice(1)) void r.join(rooms[0]!.code);
+      await pass(seats, 1500 + COUNT * 1000);
+      seats.forEach((s, i) => finish(s.c, i < 2 ? 900 : 100));
+      await pass(seats, 300);
+      for (const s of seats) expect(s.cards.at(-1)!.board.split('\n').map((x) => x.split(' ').slice(0, 2).join('')).sort()).toEqual(['1.A', '1.B', '3.C']);
+      for (const r of rooms) r.leave();
+    } finally { vi.useRealTimers(); }
+  });
+
   it.each(['picked the free ride', 'took the helicopter in their room', 'is up in the helicopter', 'left a track by helicopter'])('never pulls a host into a track who %s', async (how) => {
     vi.useFakeTimers();
     try {

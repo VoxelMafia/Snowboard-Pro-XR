@@ -19,6 +19,18 @@ export function addTilingNoise(out: Float32Array, n: number, freq: number, amp: 
   }
 }
 
+/** A repeating picture of N x N pixels, averaged over the pixel in the distance. */
+function tile(px: Uint8Array<ArrayBuffer>): THREE.DataTexture {
+  const t = new THREE.DataTexture(px, N, N, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+
 /**
  * The fine relief of loose snow, one repeating tile read at several sizes (SnowMaterial): RG = how
  * the surface tilts, B = its height. Every octave tilts the snow about as much as the one before, so
@@ -41,14 +53,48 @@ export function snowGrain(): THREE.DataTexture {
       px[k + 3] = 255;
     }
   }
-  const t = new THREE.DataTexture(px, N, N, THREE.RGBAFormat, THREE.UnsignedByteType);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.anisotropy = 8;
-  t.needsUpdate = true;
-  return (shared = t);
+  return (shared = tile(px));
+}
+
+let ripples: THREE.DataTexture | null = null;
+
+/** Ripples across one tile of snowRipples. */
+export const RIPPLES = 15;
+
+/**
+ * Wind ripples, one repeating tile: RG = how the surface tilts, B = its height. The wind blows along +x.
+ * Many waves of nearly the same length and direction laid over each other, which gives what wind
+ * leaves on snow: crests that wander, fork and end, high in one place and hardly there in the next.
+ * (Their directions stay close together: spread wider, the crests close into whorls like a fingerprint.)
+ * Each crest is then leaned downwind, a long gentle rise and a short steep lee.
+ */
+export function snowRipples(): THREE.DataTexture {
+  if (ripples) return ripples;
+  const rng = new Rng(2093), h = new Float32Array(N * N), wave = new Float32Array(N), WAVES = 40;
+  for (let i = 0; i < N; i++) wave[i] = Math.cos((i / N) * Math.PI * 2) / Math.sqrt(WAVES / 2);
+  for (let i = 0; i < WAVES; i++) {
+    // (Whole waves across the tile, so that it repeats, and the phase of a pixel is a place in the table.)
+    const kx = Math.round(RIPPLES + (rng.next() + rng.next() - 1) * 7), ky = Math.round((rng.next() + rng.next() - 1) * 6), at = Math.floor(rng.next() * N);
+    for (let y = 0; y < N; y++) for (let x = 0, a = at + ky * y; x < N; x++, a += kx) h[y * N + x]! += wave[a & (N - 1)]!;
+  }
+  const lean = (N / RIPPLES) * 0.13;
+  const at = (x: number, y: number): number => {
+    const row = ((y + N) % N) * N, u = x - lean * h[row + ((x + N) % N)]!, x0 = Math.floor(u);
+    const a = h[row + ((x0 + N) % N)]!, b = h[row + ((x0 + 1 + N) % N)]!;
+    return a + (b - a) * (u - x0);
+  };
+  const pack = (v: number): number => Math.max(0, Math.min(255, Math.round(v * 127.5 + 127.5)));
+  const px = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const k = (y * N + x) * 4;
+      px[k] = pack((at(x + 1, y) - at(x - 1, y)) * 0.75);
+      px[k + 1] = pack((at(x, y + 1) - at(x, y - 1)) * 0.75);
+      px[k + 2] = pack(at(x, y) * 0.33);
+      px[k + 3] = 255;
+    }
+  }
+  return (ripples = tile(px));
 }
 
 let cells: THREE.DataTexture | null = null;

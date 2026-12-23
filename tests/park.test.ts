@@ -151,6 +151,7 @@ describe("if you can't see it, you can't hit it", () => {
     const base = ground.heightLocal(rock!.s, rock!.l);
     expect(ice.obstacleAt(w[0]!, w[1]!, 0.3, base + 0.1)).toBe('rock');
     expect(ice.obstacleAt(w[0]!, w[1]!, 0.3)).toBe('rock');
+    expect(ice.touchedRock.ice).toBe(true); // (so a crash into it says ice, and granite says rock)
     expect(ice.obstacleAt(w[0]!, w[1]!, 0.3, base + rock!.sy + 1)).toBeNull(); // flying over it
   });
 

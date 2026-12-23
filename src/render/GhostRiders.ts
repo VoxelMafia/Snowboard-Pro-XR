@@ -125,9 +125,14 @@ export class GhostRiders {
   private startS = 0;
   private startL = 0;
   private readonly gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
+  /** The snow at (s, l) where a kicker was built up since the runs were kept, NaN elsewhere; and how far each ghost is lifted off its old line there. */
+  builtSnow: ((s: number, l: number) => number) | null = null;
+  private readonly raise = new Float64Array(GHOSTS);
   /** Eased slope normal of each ghost. */
   private readonly ups = new Float64Array(GHOSTS * 3);
   private readonly kind: (typeof DRAWN)[keyof typeof DRAWN];
+  /** The floor of the tunnel at (s, l) round height y, NaN where there is none. */
+  floor: ((s: number, l: number, y: number) => number) | null = null;
 
   constructor(
     private readonly spline: { toWorldXZ(s: number, l: number, out: Float64Array): Float64Array; y(s: number): number },
@@ -351,15 +356,28 @@ export class GhostRiders {
       this.ground.sample(pos.x, pos.z, this.gs);
       pos.y += (this.gs.height - lineY) * away;
     }
+    // A kicker that was built bigger since: it rides up the lip that is there and onto its landing, never through the snow.
+    const built = away === 0 && !railing && this.builtSnow ? this.builtSnow(s, l) : NaN;
+    const down = r.down[i]! > 0.5 || r.down[i + 1]! > 0.5;
+    if (fade < 0.05) this.raise[k] = 0;
+    this.raise[k]! += ((built === built && (down || built > lineY) ? built - lineY : 0) - this.raise[k]!) * Math.min(1, dt * 7);
+    if (built === built) this.raise[k] = Math.max(this.raise[k]!, built - lineY);
+    if (away === 0 && !railing) pos.y = lineY + this.raise[k]!;
     // Which way it travels, from this point to the next: the snow (or the rail) under it is square to that.
     const s0 = r.s0 + i * STEP;
     this.spline.toWorldXZ(s0, r.l[i]!, xz);
     const x0 = xz[0]!, z0 = xz[1]!;
     this.spline.toWorldXZ(s0 + STEP, r.l[i + 1]!, xz);
     const dx = xz[0]! - x0, dz = xz[1]! - z0, run = Math.hypot(dx, dz) || 1;
-    const dy = this.spline.y(s0 + STEP) + r.y[i + 1]! - this.spline.y(s0) - r.y[i]!;
+    let dy = this.spline.y(s0 + STEP) + r.y[i + 1]! - this.spline.y(s0) - r.y[i]!;
+    if (built === built && down) { const a = this.builtSnow!(s0, r.l[i]!), b = this.builtSnow!(s0 + STEP, r.l[i + 1]!); if (a === a && b === b) dy = b - a; }
     const slid = r.rail[f < 0.5 ? i : i + 1]!, onRail = away === 0 && slid > 0;
     const air = away === 0 && !onRail && r.down[i]! < 0.5 && r.down[i + 1]! < 0.5;
+    // A tunnel's floor may have been reshaped a little since the run was kept: it rides the floor that is there.
+    if (away === 0 && !onRail && !air && this.floor) {
+      const y = this.floor(s, l, pos.y);
+      if (Math.abs(y - pos.y) < 2.5) pos.y = Math.min(y + 0.15, Math.max(y - 0.15, pos.y));
+    }
     const ease = Math.min(1, dt * (air ? 4 : 12));
     // Eased, so that take-offs, landings and steps between points never snap.
     const slope = air ? 0.35 : 1;

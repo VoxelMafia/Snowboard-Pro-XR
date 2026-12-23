@@ -4,6 +4,8 @@ import type { Tunnel, Tunnels } from '../terrain/Tunnels';
 
 /** The rider is this many metres out of a tube before the camera has left it too (it follows closer). */
 const OUT = 14;
+/** Snow this far over a tube's floor is its roof, not its open mouth, m. */
+const ROOF = 7;
 /** The rider stays inside this fraction of the picture's half width. */
 const SIDE = 0.55;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -42,7 +44,14 @@ export class TubeCamera {
     if (inside) {
       const t = this.tunnels.nearest(s, l, this.tunnels.around(s, l, this.list, 4));
       this.tube = t && (t.bore || t.hump > 0) ? t : null;
-    } else if (this.tube && (s < this.tube.sa || s > this.tube.sb + OUT)) this.tube = null;
+    } else if (this.tube && (s < this.tube.sa || s > this.tube.sb + OUT || this.onTop(this.tube, s, l, y))) this.tube = null;
+  }
+
+  /** Did a rider who was at the mouth climb out and up on the tube's roof? (The camera kept to the floor below them then, sunk in the snow, and hopped metres up at the far end.) */
+  private onTop(t: Tunnel, s: number, l: number, y: number): boolean {
+    if (s > t.sb) return false;
+    const h = this.height(s, l);
+    return y + this.origin.y > h - 0.5 && h - this.tunnels.floorAt(t, s, this.height, l) > ROOF;
   }
 
   /** The ground for the chase at render-space (x, z): a winding tube's floor where one is ridden, else `plain` (in any other tube never over the rider: down in it, not up on its roof). */

@@ -2,6 +2,7 @@ import { campaignWorld } from '../campaign/CampaignPlacer';
 import { makeRoads } from '../progress/RoadWorld';
 import { ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
 import { type Feature, SPAWN_S } from './FeaturePlacer';
+import type { IceWall } from './IceWalls';
 import type { MountainConfig, MountainMessage, SectionMessage } from './MountainClient';
 import { bareDecorate } from './MountainWorld';
 import { TileBaker } from './TileBaker';
@@ -36,7 +37,7 @@ function start({ seed, cell, width, loose, grid, mountain = false, whole = 0 }: 
   const gen = loose ? ground : new ChunkGenerator(spline, { seed, cell, width, decorate, seam: shape });
   const baker = new TileBaker(gen, features, grid);
   chunk = (index, li, out) => { out.set(gen.getChunk(index, li).heights); };
-  section = (k, b) => ({ section: true, k, b, list: features.section(k, b) as Feature[], tunnels: features.tunnels.tunnels(k, b) as Tunnel[] });
+  section = (k, b) => ({ section: true, k, b, list: features.section(k, b) as Feature[], tunnels: features.tunnels.tunnels(k, b) as Tunnel[], walls: features.iceWalls(k, b) as IceWall[] });
   tile = (index, li, out) => { for (const _ of baker.bake(out, index, li)) void _; };
   follow = (s, l) => {
     gen.evictBefore(s - 640, l, loose ? 2400 : 3200);

@@ -1,4 +1,4 @@
-export type SurfaceType = 'groomer' | 'powder' | 'ice' | 'crud' | 'windcrust' | 'water';
+export type SurfaceType = 'groomer' | 'powder' | 'ice' | 'crud' | 'windcrust' | 'water' | 'glacier';
 
 export interface SurfaceParams {
   /** Rolling/base friction coefficient while running flat or carving. */
@@ -18,5 +18,8 @@ export const SURFACES: Readonly<Record<SurfaceType, SurfaceParams>> = {
   crud: { base: 0.07, skid: 0.65, grip: 0.75, plough: 0.002 },
   windcrust: { base: 0.05, skid: 0.45, grip: 0.6, plough: 0.0008 },
   // Open water: a flat-based board skims it at speed (hard drag), a skid digs in; too slow and it sinks.
+  // The ice cliffs' faces: they run fast and hold an edge less than snow does, but they do not punish
+  // a landing more than the powder round them (SnowboardPhysics.landsSoft).
+  glacier: { base: 0.02, skid: 0.3, grip: 0.5, plough: 0.0 },
   water: { base: 0.03, skid: 0.9, grip: 0.35, plough: 0.006 },
 };

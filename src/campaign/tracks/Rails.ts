@@ -10,7 +10,7 @@ const swell = (u: number, a: number, b: number, c: number, d: number): number =>
 export const RAILS: readonly TrackDef[] = [
   {
     id: 'gorge-rail', level: 4, name: 'Gorge Rail', highlight: 'A fallen giant over the gorge', scoring: 'points',
-    points: [8000, 19000, 27000], hue: 130, day: 0.08, face: 2, off: 400, at: 3520,
+    points: [9000, 21000, 30000], hue: 130, day: 0.08, face: 2, off: 400, at: 3520,
     build(t) {
       t.floor(15).walls(5).trees(170, 0.7, 34, { ahead: -40, big: 1.2 });
       t.run(14, 28, 14).run(28, 28);
@@ -40,12 +40,12 @@ export const RAILS: readonly TrackDef[] = [
       // The giant's root end lies along the near rim, low enough to ride onto anywhere, and the trunk goes straight on out from it.
       t.rail(30, { piece: 10, h: 0.3, ahead: t.lip - t.s - 61 }).rail(90, { piece: 30, h: 0.3, ahead: t.lip - t.s - 31 });
       t.highlight(t.s - from);
-      t.run(30).rail(32, { ahead: 4 }).run(60).finish();
+      t.run(30).rail(32, { ahead: 4 }).run(60).hops([1050]).finish();
     },
   },
   {
     id: 'ropeway', level: 4, name: 'Ropeway', highlight: '150 metres on the old cable', scoring: 'points',
-    points: [8000, 16000, 21000], hue: 20, day: 0.57, snow: 0.2, face: 2, off: -400, at: 5740,
+    points: [10000, 21000, 28000], hue: 20, day: 0.57, snow: 0.2, face: 2, off: -400, at: 5740,
     build(t) {
       t.floor(18).walls(4).trees(1600, 0.06, 60, { ahead: -40 });
       t.run(14, 22, 16).run(34, 28);
@@ -73,12 +73,12 @@ export const RAILS: readonly TrackDef[] = [
       for (const dl of [-6, 0, 6]) t.rail(150, { look: 'cable', piece: 25, h: 0.12, straight: true, ahead: 2, dl });
       t.run(80, 46, 60).run(75, 20, 90);
       t.highlight(t.s - from);
-      t.run(10, 20).drop(3.5, 'Valley station').run(50).finish();
+      t.run(10, 20).drop(3.5, 'Valley station').run(50).hops([270]).finish();
     },
   },
   {
     id: 'neon-tubes', level: 4, name: 'Neon Tubes', highlight: 'Tube to tube, never on the snow', scoring: 'points',
-    points: [12000, 26000, 36000], hue: 285, day: 0.72, face: 2, off: 400, at: 5740,
+    points: [15000, 34000, 48000], hue: 285, day: 0.72, face: 2, off: 400, at: 5740,
     build(t) {
       const O = 24, P = 275, from0 = t.s;
       const tube = (hue: number, len: number, dl: number, ahead: number): void => { t.rail(len, { look: hue === O ? 'tubeOrange' : 'tubePurple', dl, ahead }).glow(-ahead, { dl, hue, ahead: ahead + len + 2 }); };
@@ -107,7 +107,7 @@ export const RAILS: readonly TrackDef[] = [
       // (the way snakes, and each gap lies where it runs straight: the next tube is always dead ahead)
       t.swing(12, 94).run(92).swing(-12, 94).run(92);
       t.highlight(t.s - from);
-      t.kick({ h: 2.2, up: 5, half: 11 }, 'Afterglow').run(40).finish();
+      t.kick({ h: 2.2, up: 5, half: 11 }, 'Afterglow').run(40).hops([670, 1330]).finish();
     },
   },
 ];

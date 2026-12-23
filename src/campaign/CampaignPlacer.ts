@@ -4,6 +4,7 @@ import { BAND, FeaturePlacer, type Feature, type Rock, type Tree } from '../terr
 import type { GroundSample } from '../terrain/Ground';
 import type { MountainShape } from '../terrain/MountainShape';
 import { makeWorld, MountainPlacer, type World } from '../terrain/MountainWorld';
+import type { IceWall } from '../terrain/IceWalls';
 import type { Tunnel, Tunnels } from '../terrain/Tunnels';
 import { pipeLip, pipeWall } from './Pipe';
 import { TRACK_SEED } from './Region';
@@ -68,7 +69,7 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     if (this.quiet !== own) {
       this.quiet = own;
       const lay = own.zoned.bind(own), fill = own.fill;
-      if (fill) own.fill = { here: (k, b) => fill.here(k, b) && !onTrack(k, b), open: fill.open };
+      if (fill) own.fill = { ...fill, here: (k, b) => fill.here(k, b) && !onTrack(k, b) };
       const laid = new Map<number, readonly Tunnel[]>();
       own.zoned = (k, b): readonly Tunnel[] => {
         const t = onTrack(k, b);
@@ -83,6 +84,12 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
       own.ready = (k, b): boolean => onTrack(k, b) !== null || ready(k, b); // (a track's are always there)
     }
     return own;
+  }
+  /** The lips shaped into a track's snow are there to be flown, like a kicker's. */
+  override lipAt(s: number, l: number): boolean {
+    const t = trackOn(s, l);
+    if (t) for (const p of t.lips) if (Math.abs(s - p.s) < 1.5 && Math.abs(l - t.centre - t.mid[Math.round(p.s - t.from)]!) < p.half) return true;
+    return super.lipAt(s, l);
   }
   /** Roads and all else that keeps features off are the endless mountain's. */
   override setKeepOut(test: ((s: number, l: number, margin: number) => boolean) | null): void {
@@ -236,7 +243,12 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
   override sectionReady(k: number, b: number): boolean { return onTrack(k, b) !== null || super.sectionReady(k, b); }
   /** (what the mountain's flow lines beside a track have to keep clear of is the track, not the hits it took the place of) */
   override laidOut(k: number, b = 0): readonly Feature[] { return onTrack(k, b) ? this.section(k, b) : super.laidOut(k, b); }
-  override adoptSection(k: number, b: number, list: Feature[], tunnels?: Tunnel[]): void { if (!onTrack(k, b)) super.adoptSection(k, b, list, tunnels); }
+  override lined(k: number, b: number): readonly Feature[] { return onTrack(k, b) ? this.section(k, b) : super.lined(k, b); }
+  override adoptSection(k: number, b: number, list: Feature[], tunnels?: Tunnel[], walls?: IceWall[]): void { if (!onTrack(k, b)) super.adoptSection(k, b, list, tunnels, walls); }
+  /** (a track's snow ends at the edge of its bands: its corners tell for all of a small patch) */
+  override wildGround(s: number, l: number, margin = 0): boolean {
+    return !trackOn(s, l) && (margin <= 0 || !(trackOn(s - margin, l - margin) || trackOn(s - margin, l + margin) || trackOn(s + margin, l - margin) || trackOn(s + margin, l + margin)));
+  }
   override kickers(k: number, b: number): readonly Feature[] {
     if (!onTrack(k, b)) return super.kickers(k, b);
     const key = k * 65536 + b + 32768;
@@ -257,19 +269,18 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     if (!onTrack(k, b)) return super.trees(k, b);
     const key = k * 65536 + b + 32768;
     let list = this.stands.get(key);
-    if (!list) {
-      list = this.forest(k, b);
-      if (this.stands.size > 256) this.stands.delete(this.stands.keys().next().value!);
-      this.stands.set(key, list);
-    }
+    if (!list) { for (const _ of this.plant(k, b)) void _; list = this.stands.get(key)!; }
     return list;
   }
   override sectionPlanted(k: number, b: number): boolean { return onTrack(k, b) ? this.stands.has(k * 65536 + b + 32768) : super.sectionPlanted(k, b); }
   override *plant(k: number, b = 0): Generator<void> {
-    if (onTrack(k, b)) this.trees(k, b); else yield* super.plant(k, b);
+    if (!onTrack(k, b)) { yield* super.plant(k, b); return; }
+    const list = yield* this.forest(k, b);
+    if (this.stands.size > 256) this.stands.delete(this.stands.keys().next().value!);
+    this.stands.set(k * 65536 + b + 32768, list);
   }
   /** The track's trees in section k of face b: its stands of forest, and the ones set in it by hand. */
-  private forest(k: number, b: number): readonly Tree[] {
+  private *forest(k: number, b: number): Generator<void, readonly Tree[]> {
     const t = onTrack(k, b), L = this.sectionLength;
     if (!t || k < 1) return NONE;
     const s0 = k * L, l0 = b * BAND - BAND / 2, out: Tree[] = [];
@@ -279,7 +290,7 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     }
     for (const f of t.trees) {
       if (f.s1 <= s0 || f.s0 >= s0 + L) continue;
-      for (let s = Math.floor(s0 / FOREST_CELL) * FOREST_CELL; s < s0 + L; s += FOREST_CELL) for (let l = l0; l < l0 + BAND; l += FOREST_CELL) {
+      for (let s = Math.floor(s0 / FOREST_CELL) * FOREST_CELL; s < s0 + L; s += FOREST_CELL, yield) for (let l = l0; l < l0 + BAND; l += FOREST_CELL) {
         const h = hash2(TRACK_SEED ^ 0x7ee5, Math.round(s) * 4099 + Math.round(l + 100000)), rnd = (i: number): number => (hash2(h, i) >>> 8) / 16777216;
         if (rnd(3) > f.density * (0.55 + 0.9 * smooth(valueNoise2(TRACK_SEED + 13, s * 0.02, l * 0.02) + 0.5))) continue;
         const ts = s + rnd(1) * FOREST_CELL, tl = l + rnd(2) * FOREST_CELL;

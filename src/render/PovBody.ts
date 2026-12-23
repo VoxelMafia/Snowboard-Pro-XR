@@ -3,6 +3,7 @@ import { OUTFIT } from './OutfitColors';
 import { fabric } from './Fabric';
 import { povGloves, povShell } from './PovClothes';
 import { castSimply } from './ShadowShape';
+import { shadeByRider, type RiderShadow } from './RiderShadow';
 import type { GloveFingers } from './GloveFingers';
 
 /** A hand in the body's parent space; the orientation is optional (tracked wrists have one). */
@@ -103,10 +104,11 @@ export class PovBody {
     const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: OUTFIT.sheen, repeat: [3, 2], normalScale: 0.35, snow: 0.12, side: THREE.DoubleSide });
     // Snow bounce: the body is mostly seen against the low sun, and must not go to silhouette.
     mat.emissive.set(0x171615);
+    shadeByRider(mat);
     const glove = (i: 0 | 1): THREE.Mesh => {
       const o = new THREE.Mesh(this.fingers.geometry(i), mat);
       o.frustumCulled = false; // posed every frame right at the camera
-      o.castShadow = true;
+      o.castShadow = o.receiveShadow = true;
       castSimply(o, 0.02, this.fingers.skins[i].restPos);
       this.group.add(o);
       return o;
@@ -281,4 +283,12 @@ export class PovBody {
 
   /** Show or hide the whole body (third person: the avatar stands in). */
   setVisible(on: boolean): void { this.group.visible = on; }
+
+  /** Let `shadow` draw this body: sleeves, gloves and the head shade the jacket the rider looks down on. */
+  castInto(shadow: RiderShadow): void {
+    for (const m of [this.skin.mesh, ...this.gloves, this.helmet]) shadow.cast(m);
+  }
+
+  /** Middle of the hips, world. */
+  centre(out: THREE.Vector3): THREE.Vector3 { return this.group.localToWorld(out.copy(this.hip)); }
 }

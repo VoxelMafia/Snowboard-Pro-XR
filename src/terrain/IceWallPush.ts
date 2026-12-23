@@ -1,0 +1,40 @@
+import type { Vector3 } from 'three';
+import { BAND, type FeaturePlacer } from './FeaturePlacer';
+import { pushFromIce } from './IceWalls';
+import type { SlopeSpline } from './SlopeSpline';
+import type { HeightFn } from './Tunnels';
+
+/** Of the speed a slanting hit takes, this much is kept, turned along the wall: a glance steers, only a hit nearly head on stops. */
+const GLANCE = 0.75;
+/** The rider's half width at an ice wall, m. */
+const BODY = 0.45;
+const at = new Float64Array(2), out = new Float64Array(2);
+
+/**
+ * The glacier's ice walls keep the rider out: pushes a body that has got into one back out of it, level, and
+ * takes away the speed it had into the ice, most of it turned along the wall: whoever grazes one slides on along it. True where it did.
+ */
+export function iceWallPush(features: FeaturePlacer, spline: SlopeSpline, height: HeightFn, st: { position: Vector3; velocity: Vector3 }, hintS: number): boolean {
+  spline.project(st.position.x, st.position.z, hintS, at);
+  let s = at[0]!, l = at[1]!, hit = false;
+  if (!features.frozen(l)) return false;
+  const k = Math.floor(s / features.sectionLength), b = Math.round(l / BAND);
+  // (a wall ends inside its own section, but may stand on the seam to the next face)
+  for (let c = b - 1; c <= b + 1; c++) {
+    if (!features.sectionReady(k, c)) continue;
+    const d = pushFromIce(features.iceWalls(k, c), s, l, st.position.y, BODY, height, out);
+    if (d <= 0) continue;
+    const hd = spline.heading(s, l), ns = out[0]!, nl = out[1]!, nx = Math.sin(hd) * ns + Math.cos(hd) * nl, nz = -Math.cos(hd) * ns + Math.sin(hd) * nl;
+    st.position.x += nx * d; st.position.z += nz * d;
+    s += ns * d; l += nl * d;
+    const vn = st.velocity.x * nx + st.velocity.z * nz;
+    if (vn < 0) {
+      const v = st.velocity, was = Math.hypot(v.x, v.z);
+      v.x -= nx * vn; v.z -= nz * vn;
+      const now = Math.hypot(v.x, v.z), along = now / was;
+      if (along > 0.3) { const k = 1 + (was / now - 1) * GLANCE * Math.min(1, (along - 0.3) / 0.3); v.x *= k; v.z *= k; }
+    }
+    hit = true;
+  }
+  return hit;
+}

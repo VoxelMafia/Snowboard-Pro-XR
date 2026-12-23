@@ -1,5 +1,6 @@
 import { wedgeHalf } from './BackcountryKickers';
 import type { FeaturePlacer } from './FeaturePlacer';
+import type { LipRows } from './LipRows';
 import type { TunnelBuffers, TunnelPatch, TunnelTile } from './TunnelMesher';
 
 /**
@@ -36,6 +37,8 @@ export class KickerPatcher {
     private readonly features: FeaturePlacer,
     private readonly height: (s: number, l: number) => number,
     private readonly toWorldXZ: (s: number, l: number, out: Float64Array) => void,
+    /** Rows laid along the lips, the fine ones too. */
+    private readonly lips: LipRows | null = null,
   ) {}
 
   /** Grid-quad boxes (qi0, qi1, qj0, qj1) round every kicker's wedge in the tile, overlapping ones merged. */
@@ -125,7 +128,7 @@ export class KickerPatcher {
         if (onGridRow && onGridCol) {
           node[p * Q + q] = gi * nl + gj;
           // (a grid vertex inside the box: only the patch uses it, so it takes the fine normal and mask)
-          if (p > 0 && p < P - 1 && q > 0 && q < Q - 1) this.writeSurface(t, out, gi * nl + gj, s0 + gi * cell, l0 + gj * cell);
+          if (p > 0 && p < P - 1 && q > 0 && q < Q - 1) this.writeSurface(t, out, gi * nl + gj, this.row(s0 + gi * cell, l0 + gj * cell, cell / n), l0 + gj * cell);
           continue;
         }
         // (the box's edge carries only the grid's own vertices: the ring inside is zipped to them)
@@ -136,7 +139,7 @@ export class KickerPatcher {
         // Attributes the grid smooths over its cell (tint, relief) from the grid round it.
         const i0 = Math.min(ns - 2, gi), j0 = Math.min(nl - 2, gj), ws = (p % n) / n, wl = (q % n) / n;
         bilerpVertex(out, v, i0 * nl + j0, nl, ws, wl);
-        this.writeSurface(t, out, v, s, l);
+        this.writeSurface(t, out, v, this.row(s, l, cell / n), l);
       }
     }
     let tris = tri0;
@@ -171,6 +174,8 @@ export class KickerPatcher {
     }
     return [verts, tris - tri0];
   }
+
+  private row(s: number, l: number, step: number): number { return this.lips ? this.lips.at(s, l, step, true) : s; }
 
   /** Position, normal and packed-snow mask of an inner fine node, from the ridden height. */
   private writeSurface(t: TunnelTile, o: TunnelBuffers, v: number, s: number, l: number): void {

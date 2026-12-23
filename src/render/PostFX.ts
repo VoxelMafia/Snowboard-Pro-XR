@@ -56,6 +56,9 @@ const GradeShader = {
     }`,
 };
 
+/** The brightest a pixel may be for the bloom: above the sun's own disc, far below a broken pixel's thousands. */
+const BRIGHTEST = 200;
+
 /**
  * Desktop post chain: HDR scene (MSAA) -> bloom on the brightest highlights (sun, snow glints) ->
  * tone mapping -> grade. Not used in XR or on the Quest profile, which render straight to the display.
@@ -82,11 +85,13 @@ export class PostFX {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.32, 0.85, 1.7);
     // One NaN or infinite pixel in the HDR scene (a half-float highlight that overflows, a 0/0 in some
     // shader) would be smeared by the blur chain over the whole screen and the frame would go black.
-    // The bloom reads its input through this gate: such a pixel adds no glow instead.
+    // The bloom reads its input through this gate: such a pixel adds no glow instead. One that is only
+    // absurdly bright (a broken sample evened out with its three good neighbours) counts as the sun at
+    // most: uncapped, that single pixel turned the whole picture white for a frame.
     const hp = this.bloom.materialHighPassFilter;
     hp.fragmentShader = hp.fragmentShader.replace(
       'vec4 texel = texture2D( tDiffuse, vUv );',
-      'vec4 texel = texture2D( tDiffuse, vUv );\n\t\t\tif ( !( all( greaterThanEqual( texel.rgb, vec3( 0.0 ) ) ) && all( lessThan( texel.rgb, vec3( 60000.0 ) ) ) ) ) texel = vec4( 0.0 );',
+      'vec4 texel = texture2D( tDiffuse, vUv );\n\t\t\tif ( !( all( greaterThanEqual( texel.rgb, vec3( 0.0 ) ) ) && all( lessThan( texel.rgb, vec3( 60000.0 ) ) ) ) ) texel = vec4( 0.0 );\n\t\t\ttexel.rgb = min( texel.rgb, vec3( BRIGHTEST ) );'.replace('BRIGHTEST', BRIGHTEST.toFixed(1)),
     );
     hp.needsUpdate = true;
     this.composer.addPass(this.bloom);

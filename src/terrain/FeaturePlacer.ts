@@ -3,11 +3,13 @@ import { CellNoise, hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
 import { type HeliPeak, heliPeaks } from '../progress/Progress';
-import { designKickers, growKickers, KICKER_WALL, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
+import { landingLevel } from './KickerLanding';
+import { designKickers, growKickers, KICKER_WALL, designMonster, kickerProfile, LAND_HALF, LAND_OPEN, landingRise, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { designFlow, forgetChains } from './FlowLines';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
+import type { IceWall } from './IceWalls';
 import { SECTIONS_KEPT, type Tunnel, Tunnels } from './Tunnels';
 import { designWild, TRAIL_CLEAR, TRAIL_LINING, TRAIL_LINING_P, trailAt, type Trail } from './WildLines';
 
@@ -99,10 +101,19 @@ export interface Feature {
   sculpt?: Float32Array;
   /** A backcountry kicker at the head of a freeride line: the line's own hits follow below it (FreerideDesigner). */
   head?: boolean;
+  /** The landing built below a flow kicker: snow heaped on the hill every metre past its lip, m, easing off over `landEdge` metres to its left (-l) and right (KickerLanding). */
+  land?: Float32Array;
+  landEdge?: readonly [number, number];
+  /** ...and the kicker's length without it, m. */
+  bareLength?: number;
   /** Laid by the wild layer (WildLines): the Natural Selection hits, jibs and trails on the ground left between the lines. */
   wild?: boolean;
   /** Laid by FlowLines, after everything else, to link the hits and tunnels into one line: what it is for. */
   flow?: FlowRole;
+  /** Laid by the glacier (GlacierFace), after every hit and tunnel of its section. */
+  glacier?: boolean;
+  /** Its ground is levelled out (a glacier's crevasse): the bare ground's height at its upper end, half way down and at its lower end, each on its left edge, middle and right edge, m. */
+  grade?: readonly number[];
   /** A glade that is a winding tree trail: its cut stays clear, close timber lines it (WildLines). */
   trail?: Trail;
 }
@@ -160,6 +171,8 @@ export interface ResortProp {
 const LIFT_PERIOD = 1500;
 const LIFT_SPAN = 1150;
 const TOWER_GAP = 70;
+/** How far past its lip the cut beside a kicker runs out, and how wide it fades to its sides, m (flightCut). */
+const CUT_OUT = 26, CUT_EDGE = 3.5;
 /** Rails on ridges (railsOnRidges): crests tried and lines laid per section, and how much of a crest (FeaturePlacer.ridge) counts. */
 const RIDGE_TRIES = 12, RIDGE_LINES = 2, RIDGE_CREST = 0.65;
 
@@ -211,6 +224,7 @@ const BLIND: ReadonlySet<FeatureKind> = new Set(['cliff', 'rockBand', 'stepDown'
 export const WAVE = 4;
 
 const NONE: readonly Feature[] = [];
+const NO_WALLS: readonly IceWall[] = [];
 
 /** Lateral width of one band of mountain. The mountain repeats sideways band after band, each
  * one its own groomer, lines and features, so the face is endless in every direction. */
@@ -430,6 +444,7 @@ export class FeaturePlacer implements RailProvider {
   surfaceAt(s: number, l: number): SurfaceType {
     if (this.groomed(s, l) > 0.5) return 'groomer';
     if (this.waterAt(s, l) > 0.5) return 'water';
+    if (this.onIceCliff(s, l)) return 'glacier';
     const d = this.difficultyAt(s);
     const r = this.ridge(s, l);
     const n = valueNoise2(this.seed + 41, s * 0.025, l * 0.025);
@@ -455,16 +470,20 @@ export class FeaturePlacer implements RailProvider {
    * a 65 cm average. Groomers stay firmly packed beneath a thin top layer.
    */
   snowDepth(s: number, l: number): number {
+    // Open water carries no snow; its banks thicken back to the full pack.
+    const depth = this.looseSnow(s, l) * (this.resortMode || !this.isFreeride(this.bandOf(l)) ? 1 : 1 - this.pondBlendAt(s, l));
+    return this.resortMode ? depth : this.kickerSnow(s, l, depth);
+  }
+
+  /** The snowpack before a crew packs a kicker's track into it, m (seed only: it asks for no hit, so hits can be designed on it). */
+  looseSnow(s: number, l: number): number {
     const g = this.groomed(s, l);
     const pillow = 0.5 + valueNoise2(this.seed + 97, s * 0.07, l * 0.07) * 0.375 + valueNoise2(this.seed + 101, s * 0.15, l * 0.12) * 0.125;
     // Tree powder and the shredverse carry the deepest snow on the mountain.
     const fz = this.resortMode ? null : this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l));
     const deep = fz === 'japan' ? 0.3 : fz === 'shredverse' ? 0.35 : 0;
     const offPiste = 0.55 + pillow * 0.2 + deep;
-    // Open water carries no snow; its banks thicken back to the full pack.
-    const wet = fz !== null ? this.pondBlendAt(s, l) : 0;
-    const depth = (g * 0.04 + (1 - g) * offPiste) * (1 - wet);
-    return this.resortMode ? depth : this.kickerSnow(s, l, depth);
+    return g * 0.04 + (1 - g) * offPiste;
   }
 
   // --- Backcountry kickers -----------------------------------------------------------------
@@ -551,6 +570,24 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /**
+   * The dig carried on past the lip: where the hill leans across a kicker, its high side was cut level
+   * up to the lip and stood again 1.5 m behind it, a wall as tall as the cut right in the flight (2.6 m
+   * at the first big one, it stopped whoever drifted onto it). Here the cut runs out over the
+   * next metres instead. It only ever digs, and nothing down the kicker's middle, where riders fly
+   * and land. (The ground alone knows, like wallEase: hits are laid out as before.)
+   */
+  private flightCut(f: Feature, u: number, l: number): number {
+    // (a campaign track's own kicker stands on snow its track has levelled already)
+    if (f.kind !== 'stepDown' || f.runIn === undefined || f.sculpt || f.wedge !== undefined || f.land) return 0;
+    const v = u - f.inRun, dl = l - f.lateral, w = wedgeHalf(f) + 0.4;
+    if (v <= 0 || v >= CUT_OUT || Math.abs(dl) >= w + CUT_EDGE) return 0;
+    const high = this.mountainRelief(f.s + u, l) - this.mountainRelief(f.s + u, f.lateral);
+    if (high <= 0) return 0;
+    const cut = smooth((CUT_OUT - v) / (CUT_OUT - 6)) * this.fade(dl, w, CUT_EDGE);
+    return -high * Math.max(0, cut - this.kickerWorked(f, u, dl, 2.5));
+  }
+
+  /**
    * What a backcountry kicker adds to the ground: the wedge, and under run-in and wedge the hill
    * dug level across. Hardly any of this mountain lies level, so the crew cuts the track into
    * the slope on its high side and builds it up on the low one: the rider comes in flat-based
@@ -559,6 +596,7 @@ export class FeaturePlacer implements RailProvider {
   private kickerHeight(f: Feature, u: number, l: number): number {
     if (f.sculpt) return 0; // (a monster's snow is shaped in decorateSteps, after everything else)
     const dl = l - f.lateral, half = wedgeHalf(f), ad = Math.abs(dl);
+    if (f.land && u > f.inRun) return this.landingHeight(f, u, l, dl, half);
     if (ad >= half + 4) return 0;
     // (clean-cut side walls, the way a crew shapes it: they throw a crisp shadow beside the ramp)
     let h = kickerProfile(f, u) * this.fade(dl, half - KICKER_WALL, KICKER_WALL); // (all inside the drawn wall: KickerRenderer leans it out from half)
@@ -569,6 +607,15 @@ export class FeaturePlacer implements RailProvider {
     const x = ad - half - 1.4;
     if (u > 0 && u < f.inRun + 0.5 && x > -1.2 && x < 1.2) h += 0.55 * (1 - Math.abs(x) / 1.2) ** 1.5 * smooth(u / 6) * smooth((f.inRun + 0.5 - u) / 2);
     return h;
+  }
+
+  /** Past the lip of a kicker with a built landing: the wedge's cut face, and the landing, heaped up and level across. */
+  private landingHeight(f: Feature, u: number, l: number, dl: number, half: number): number {
+    // (it starts behind the lip no wider than the wedge and opens out below it: whoever rides by beside the wedge meets no step)
+    const v = u - f.inRun, open = smooth(v / LAND_OPEN), w = Math.min(LAND_HALF, wedgeHalf(f) - 1);
+    const bank = this.fade(dl, w + (LAND_HALF - w) * open, 1.5 + (f.landEdge![dl < 0 ? 0 : 1] - 1.5) * open), level = Math.max(this.kickerWorked(f, u, dl, 2.5), bank * landingLevel(v, f.land!.length - 1));
+    const h = Math.max(kickerProfile(f, u) * this.fade(dl, half - KICKER_WALL, KICKER_WALL), landingRise(f, v) * bank);
+    return level > 0 ? h + (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * level : h;
   }
 
   /**
@@ -616,6 +663,12 @@ export class FeaturePlacer implements RailProvider {
       }
     }
     return 0;
+  }
+
+  /** The snow down a kicker's middle, v metres past its lip (before it: its packed track) and `left` metres above the end of its landing, m (see kickerSnow). */
+  landingSnow(s: number, l: number, v: number, left: number): number {
+    const d = this.looseSnow(s, l) + (v > 1.5 ? 0.4 * smooth((v - 1.5) / 8) * smooth(left / 10) : 0);
+    return v < 4 ? d + (Math.min(d, PACKED) - d) * (v < 0 ? 1 : 1 - smooth(v / 4)) : d;
   }
 
   private kickerSnow(s: number, l: number, depth: number): number {
@@ -773,34 +826,49 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /**
-   * Exposed rock, 0..1: the face of a cliff or rock band and the lip above it are bare granite
-   * (wind and gravity strip them); the renderer paints stone there whatever the mesh's slope.
+   * The bare face of a cliff, rock band or couloir wall and the lip above it, 0..1 (wind and gravity
+   * strip them): glacier ice, which the renderer paints there whatever the mesh's slope (TileBaker).
    */
   rockFaceAt(s: number, l: number): number {
     let m = 0;
-    for (const f of this.featuresAt(s, l)) {
-      if (f.kind === 'couloir') {
-        // Couloir walls are granite where they stand steepest, snow at their foot and on top.
-        const a = Math.abs(l - f.lateral) - f.width / 2, us = s - f.s;
-        if (a > 0.5 && a < 9 && us > 10 && us < f.length - 10) {
-          const rag = 0.85 + 0.3 * valueNoise2(this.seed + 139, s * 0.3, l * 0.5);
-          m = Math.max(m, rag * Math.sin((Math.PI * (a - 0.5)) / 8.5) ** 0.6);
-        }
-        continue;
-      }
-      // (Steps under 2.5 m are buried: pillows and poppers stay white.)
-      if ((f.kind !== 'cliff' && f.kind !== 'rockBand') || f.height < 2.5 || f.ice) continue;
-      const u = s - f.s - f.inRun;
-      const below = 3 + f.height * 1.1; // (the drawn mesh smears the face over a few metres)
-      if (u < -2 || u > below) continue;
-      const dl = l - f.lateral;
-      let lat = f.kind === 'cliff' ? this.fade(dl, f.width / 2 - 1, 3) : this.fade(dl, f.width / 2 - 2, 6);
-      if (f.kind === 'rockBand') lat *= 1 - this.fade(l - f.gapA, 5, 4) - this.fade(l - f.gapB, 6, 4) * 0.999;
-      // Ragged edges, and snow-filled ledges breaking the band up.
-      const rag = 0.9 + 0.25 * valueNoise2(this.seed + 137, s * 0.5, l * 0.22);
-      m = Math.max(m, Math.max(0, lat) * rag * (u < 0 ? 1 + u / 2 : 1 - (u / below) ** 3));
+    const list = this.featuresAt(s, l);
+    for (let i = 0; i < list.length; i++) if (!list[i]!.ice) m = Math.max(m, this.bareFace(list[i]!, s, l));
+    return m;
+  }
+
+  private bareFace(f: Feature, s: number, l: number): number {
+    if (f.kind === 'couloir') {
+      // Couloir walls are bare where they stand steepest, snow at their foot and on top.
+      const a = Math.abs(l - f.lateral) - f.width / 2, us = s - f.s;
+      if (a <= 0.5 || a >= 9 || us <= 10 || us >= f.length - 10) return 0;
+      const rag = 0.85 + 0.3 * valueNoise2(this.seed + 139, s * 0.3, l * 0.5);
+      return Math.min(1, rag * Math.sin((Math.PI * (a - 0.5)) / 8.5) ** 0.6);
     }
-    return Math.min(1, m);
+    // (Steps under 2.5 m are buried: pillows and poppers stay white.)
+    if ((f.kind !== 'cliff' && f.kind !== 'rockBand') || f.height < 2.5) return 0;
+    const u = s - f.s - f.inRun;
+    const below = 4 + f.height * 0.25; // (the drawn mesh smears the face over a few metres; where riders land it is snow)
+    if (u < -2 || u > below) return 0;
+    const dl = l - f.lateral;
+    let lat = f.kind === 'cliff' ? this.fade(dl, f.width / 2 - 1, 3) : this.fade(dl, f.width / 2 - 2, 6);
+    if (f.kind === 'rockBand') lat *= 1 - this.fade(l - f.gapA, 5, 4) - this.fade(l - f.gapB, 6, 4) * 0.999;
+    // Ragged edges, and snow-filled ledges breaking the band up.
+    const rag = 0.9 + 0.25 * valueNoise2(this.seed + 137, s * 0.5, l * 0.22);
+    return Math.min(1, Math.max(0, lat) * rag * (u < 0 ? 1 + u / 2 : 1 - (u / below) ** 3));
+  }
+
+  /**
+   * Is the board on the ice of a cliff's face or a couloir's wall? From the lip down only: the run
+   * to the lip and the take-off are snow, as they always were.
+   */
+  private onIceCliff(s: number, l: number): boolean {
+    if (this.resortMode) return false;
+    const list = this.featuresAt(s, l);
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i]!;
+      if ((f.kind === 'couloir' || s >= f.s + f.inRun) && this.bareFace(f, s, l) > 0.5) return true;
+    }
+    return false;
   }
 
   /**
@@ -922,7 +990,7 @@ export class FeaturePlacer implements RailProvider {
    * tints the snow there (only glacier worlds have any).
    */
   iceAt(s: number, l: number): number {
-    if (this.resortMode || this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l)) !== 'glacier') return 0;
+    if (this.resortMode || (!this.frozen(l) && this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l)) !== 'glacier')) return 0;
     let m = 0;
     for (const f of this.featuresAt(s, l)) {
       const u = s - f.s - f.inRun, dl = l - f.lateral;
@@ -1153,6 +1221,20 @@ export class FeaturePlacer implements RailProvider {
     return list;
   }
 
+  /** Section (k, b) as it is before a face's own character adds to it (GlacierFace): what the filled-in tunnels are laid out round. */
+  lined(k: number, b: number): readonly Feature[] { return this.section(k, b); }
+
+  // --- A face of ice (MountainPlacer): nothing of it on the plain slope -----------------------------
+
+  /** Does lateral l lie on a face that is a glacier: no trees, its rock is ice? */
+  frozen(_l: number): boolean { return false; }
+  /** Is the ground within `margin` metres of (s, l) the mountain's own, no track laid through it? */
+  wildGround(_s: number, _l: number, _margin = 0): boolean { return true; }
+  /** The walls of ice standing in section (k, b), sent over with it by the mountain thread (sectionReady answers for both). */
+  iceWalls(_k: number, _b: number): readonly IceWall[] { return NO_WALLS; }
+  /** What stands in the way of anybody who does not slide along the walls of ice: obstacleAt and those walls. */
+  solidAt(x: number, z: number, radius: number, at?: number): 'tree' | 'rock' | 'obstacle' | null { return this.obstacleAt(x, z, radius, at); }
+
   private readonly laidCache = new Map<number, Feature[]>();
 
   /** Section (k, b) without its flow hits (Feature.flow): everything the tunnels are laid out round. */
@@ -1279,7 +1361,7 @@ export class FeaturePlacer implements RailProvider {
    * Section (k, b) as laid out on the mountain thread (the same seed and the same design, so the
    * same list): kept as if laid out here, so the riding thread never stops to design a section.
    */
-  adoptSection(k: number, b: number, list: Feature[], tunnels?: Tunnel[]): void {
+  adoptSection(k: number, b: number, list: Feature[], tunnels?: Tunnel[], _walls?: IceWall[]): void {
     if (tunnels) this.tunnels.adopt(k, b, tunnels);
     const key = FeaturePlacer.key(k, b);
     if (this.cache.has(key)) return;
@@ -1795,7 +1877,7 @@ export class FeaturePlacer implements RailProvider {
         return 0; // (levelled by the decorate pass)
       case 'crevasse': {
         const lat = this.fade(dl, f.width / 2, 6);
-        return lat <= 0 ? 0 : this.crevasseProfile(f, u, dl) * lat;
+        return lat <= 0 ? 0 : (this.crevasseProfile(f, u, dl) + (f.grade ? this.levelled(f, u, l) : 0)) * lat;
       }
       case 'couloir': {
         const a = Math.abs(dl) - f.width / 2;
@@ -1806,6 +1888,19 @@ export class FeaturePlacer implements RailProvider {
         return f.height * wall * window1(u, f.length, f.deck > 0 ? 70 : 15);
       }
     }
+  }
+
+  /**
+   * How much of heightAt stands in the snow u m into f: all of it, but for the top end of a couloir's
+   * walls. They rise over a long way there (a gorge's do in heightAt already): over their 15 m a
+   * 20 m wall stood uphill across the run and stopped a rider dead, a rail line even led into one.
+   * Only the ground knows: the hits are still laid out as if the wall were whole, so none moves.
+   */
+  private readonly onWall: Tunnel[] = [];
+  private wallEase(f: Feature, u: number): number {
+    if (f.kind !== 'couloir' || f.deck > 0) return 1;
+    const run = Math.min(44, 2.6 * f.height);
+    return u >= run || run <= 15 ? 1 : smooth(u / run) / Math.max(1e-6, smooth(u / 15));
   }
 
   /** 1 inside |d| <= half, fading to 0 over `edge`. */
@@ -1829,6 +1924,14 @@ export class FeaturePlacer implements RailProvider {
     return -D * 0.8 * (1 - smooth(u / f.deck)); // runout
   }
 
+  /** What it takes to level the bumps out of a hit's ground (Feature.grade) at (f.s + u, l), m: nothing at its ends. */
+  levelled(f: Feature, u: number, l: number): number {
+    const g = f.grade!, x = Math.max(-1, Math.min(1, (2 * (l - f.lateral)) / f.width)), i = x < 0 ? 0 : 1, t = x < 0 ? x + 1 : x, v = u / f.length;
+    const top = g[i]! + (g[i + 1]! - g[i]!) * t, mid = g[i + 3]! + (g[i + 4]! - g[i + 3]!) * t, low = g[i + 6]! + (g[i + 7]! - g[i + 6]!) * t;
+    // (one even bend down through the three)
+    return (top + (low - top) * v + (4 * mid - 2 * top - 2 * low) * v * (1 - v) - this.groundOffset(f.s + u, l)) * smooth(u / 8) * smooth((f.length - u) / 8);
+  }
+
   /**
    * Crevasse: a drop whose face is an open slot. The upper lip is built up like a cliff's, then
    * the slot (9 m deep, pinching shut toward its ends where the snow bridges it), then the far
@@ -1836,7 +1939,8 @@ export class FeaturePlacer implements RailProvider {
    */
   crevasseProfile(f: Feature, u: number, dl: number): number {
     const g = f.slot ?? 3, v = u - f.inRun;
-    if (v < 0) return this.dropProfile(f, u);
+    // (a glacier's lip is rounded off: a board that comes skimming down on its very edge would be turned into the slot)
+    if (v < 0) return this.dropProfile(f, u) - (f.glacier && v > -1 ? 0.15 : 0);
     if (v >= g) return this.dropProfile(f, u - g + 0.8);
     const bridged = f.height * (1 - 0.9 * smooth(v / g)); // where the slot is closed
     const open = this.fade(dl, f.width / 2 - 4, 4);
@@ -1886,6 +1990,17 @@ export class FeaturePlacer implements RailProvider {
       }
     }
     return 0;
+  }
+
+  /** On a glacier's crevasse, its run-in and landing too: it is flown as the speed carries it, a jump on top would land too hard. */
+  softLipAt(s: number, l: number): boolean {
+    if (!this.frozen(l)) return false;
+    const list = this.featuresAt(s, l);
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i]!, u = s - f.s;
+      if (f.glacier && u > -6 && u < f.length && Math.abs(l - f.lateral) < f.width / 2 + 6) return true;
+    }
+    return false;
   }
 
   /** The last and first steps around the lip of a jump placed to be flown (cliffs, pillows and rollers are terrain, not jumps). */
@@ -2093,11 +2208,14 @@ export class FeaturePlacer implements RailProvider {
     for (const f of inside) {
       if (f.kind === 'box' || f.kind === 'rail' || f.kind === 'glade') continue;
       if (f.lateral + f.width / 2 + 40 < l0 || f.lateral - f.width / 2 - 40 > l1) continue;
+      // (not under a tunnel: its floor and roof are laid on that wall)
+      const eased = f.kind === 'couloir' && this.tunnels.within(f.s, f.s + 44, f.lateral - f.width / 2 - 28, f.lateral + f.width / 2 + 28, this.onWall).length === 0;
       for (let i = 0; i < chunk.ns; i++) {
         const u = s0 + i * gen.cell - f.s;
         if (u <= 0 || u >= f.length) continue;
+        const ease = eased ? this.wallEase(f, u) : 1;
         for (let j = 0; j < chunk.nl; j++) {
-          const add = this.heightAt(f, u, l0 + j * gen.cell);
+          const l = l0 + j * gen.cell, add = this.heightAt(f, u, l) * ease + this.flightCut(f, u, l);
           if (add !== 0) chunk.heights[i * chunk.nl + j] = chunk.heights[i * chunk.nl + j]! + add;
         }
       }
@@ -2451,12 +2569,24 @@ export class FeaturePlacer implements RailProvider {
     return true;
   }
 
+  /** Where a tree at (s, l) goes that would stand in the snow heaped up for a kicker's landing: to its nearer side (l: it stands clear, or in the bare kicker's own way). */
+  private besideLanding(s: number, l: number, b: number): number {
+    const f = this.kickerAt(s, l, 5);
+    if (!f?.land || s < f.s + f.bareLength! + 5) return l;
+    const near = l < f.lateral ? -1 : 1;
+    for (let out = 5.5; out < 40; out += 3) for (const side of [near, -near]) {
+      const x = f.lateral + side * (f.width / 2 + out);
+      if (this.bandOf(x) === b && !this.nearFeature(s, x, 5) && Math.abs(x - this.corridorCenter(s, b)) >= this.corridorHalf(s) + 5) return x;
+    }
+    return l;
+  }
+
   /** Plant section k of band b (what trees() returns), a few rows per step so a renderer can spread it over frames. */
   *plant(k: number, b = 0): Generator<void> {
     const key = FeaturePlacer.key(k, b);
     if (this.treeCache.has(key)) return;
     const list: Tree[] = [];
-    if (k >= 1) {
+    if (k >= 1 && !this.frozen(b * BAND)) {
       const d = this.difficulty(k);
       const s0 = k * this.sectionLength;
       const glades = this.section(k, b).filter((f) => f.kind === 'glade');
@@ -2471,7 +2601,8 @@ export class FeaturePlacer implements RailProvider {
         for (let l = bl0; l < bl0 + BAND; l += cell) {
           const hh = hash2(this.seed ^ 0x7ee5, Math.round(s) * 4099 + Math.round(l + 1000));
           const rnd = (n: number) => ((hash2(hh, n) >>> 8) / 16777216);
-          const ts = s + rnd(1) * cell, tl = l + rnd(2) * cell;
+          const ts = s + rnd(1) * cell;
+          let tl = l + rnd(2) * cell;
           if (tl >= bl0 + BAND || this.groomed(ts, tl) > 0.05 || Math.abs(tl - this.corridorCenter(ts, b)) < this.corridorHalf(ts) + 5) continue;
           if (this.inLiftLine(ts, tl)) continue; // cut lift line
           if (this.keepOut?.(ts, tl, 3)) continue; // (and nothing grows on a road)
@@ -2501,6 +2632,7 @@ export class FeaturePlacer implements RailProvider {
           // Out in the open between the pillow lines, young firs poke a metre or two out of the snow.
           const sapling = rnd(3) > p;
           if (sapling && !(tz === 'pillows' && rnd(6) < 0.06)) continue;
+          tl = this.besideLanding(ts, tl, b);
           if (this.nearFeature(ts, tl, 5) || snags.some((f) => Math.hypot(f.s + 2 - ts, f.l - tl) < 8)) continue;
           const scale = sapling ? 0.24 + rnd(4) * 0.26 : oldGrowth ? 1.1 + rnd(4) * 1.0 : 0.7 + rnd(4) * 0.9;
           // Japanese tree powder is birch wood, bare and white, with a dark spruce here and there.
@@ -2618,7 +2750,7 @@ export class FeaturePlacer implements RailProvider {
         const dl = r.l - l, rr = r.r + radius;
         // The boulder model stands about sy tall and is sunk 0.35 x scale into the snow (stumps are
         // tested above, straight from their features).
-        if (ds * ds + dl * dl < rr * rr && this.below(y, r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return this.touch(r.s, r.l, r.r, r.sy - 0.35 * r.scale);
+        if (ds * ds + dl * dl < rr * rr && this.below(y, r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return this.touch(r.s, r.l, r.r, r.sy - 0.35 * r.scale, r.ice);
       }
     }
     return null;
@@ -2635,8 +2767,8 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /** The rock obstacleAt last found, as a body to ride over (world space; reused). */
-  readonly touchedRock = { x: 0, z: 0, radius: 0, top: 0 };
-  private touch(s: number, l: number, radius: number, height: number): 'rock' {
+  readonly touchedRock = { x: 0, z: 0, radius: 0, top: 0, ice: false };
+  private touch(s: number, l: number, radius: number, height: number, ice = false): 'rock' {
     const k = this.touchedRock;
     if (this.spline && this.terrain) {
       this.spline.toWorldXZ(s, l, this.w);
@@ -2644,6 +2776,7 @@ export class FeaturePlacer implements RailProvider {
       k.top = this.terrain.heightLocal(s, l) + height;
     }
     k.radius = radius;
+    k.ice = ice;
     return 'rock';
   }
 

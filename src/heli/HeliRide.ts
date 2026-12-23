@@ -103,7 +103,7 @@ export class HeliRide {
   constructor(private readonly o: HeliHost) {
     this.flight = new Flight(o.world);
     this.hints = new FlightHints(o.touch);
-    this.high = o.desktop ? null : new HighView(o.tiles);
+    this.high = new HighView(o.tiles, o.desktop);
     this.ring = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.85, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5dff3b, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
     this.beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 500, 20, 1, true).translate(0, 250, 0), beamMaterial());
     this.beam.frustumCulled = false;

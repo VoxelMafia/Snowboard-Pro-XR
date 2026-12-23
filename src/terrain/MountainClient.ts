@@ -1,6 +1,7 @@
 import type { SlopeSpline } from './SlopeSpline';
 import type { ChunkGenerator, ChunkSource } from './ChunkGenerator';
 import type { Feature, FeaturePlacer } from './FeaturePlacer';
+import type { IceWall } from './IceWalls';
 import type { TileGrid } from './TileBaker';
 import { tileLayout } from './TileBaker';
 import type { Tunnel } from './Tunnels';
@@ -26,7 +27,7 @@ export interface MountainMessage { tile: boolean; index: number; li: number; s: 
  * A section of features and its tunnels: asked for with k and b only, sent back with its list. Laying out a section
  * (its kickers, monster and wild layer) takes tens of milliseconds, too long for a riding frame.
  */
-export interface SectionMessage { section: true; k: number; b: number; list?: Feature[]; tunnels?: Tunnel[] }
+export interface SectionMessage { section: true; k: number; b: number; list?: Feature[]; tunnels?: Tunnel[]; walls?: IceWall[] }
 
 /** How many section requests may be out at once (each one waits behind the tiles already queued). */
 const SECTIONS_OUT = 2;
@@ -119,8 +120,8 @@ export class MountainClient implements TileSource, ChunkSource {
   }
 
   /** Plants the trees round the rider, by a ridge on both faces, a little each frame: whoever asks what stands there gets it at once. */
-  private plantNear(fp: FeaturePlacer, n: number): void {
-    const until = performance.now() + 0.7, L = fp.sectionLength;
+  private plantNear(fp: FeaturePlacer, n: number, ms = 0.7): void {
+    const until = performance.now() + ms, L = fp.sectionLength;
     for (;;) {
       if (!this.planting) {
         for (let q = 0; q < n && !this.planting; q++) {
@@ -139,6 +140,23 @@ export class MountainClient implements TileSource, ChunkSource {
     }
   }
   private planting: Generator<void> | null = null;
+
+  /**
+   * Can a rider be put down at (s, l) without a stall? Asks for what physics and the views look at in their first
+   * frame there, the rider's own ground first, and plants the trees a little each call: whoever asked first (the
+   * rails' view, the crowns, the board) would lay it all out at once, a second and more. Ask again next frame.
+   */
+  there(s: number, l: number): boolean {
+    const fp = this.placer;
+    if (!fp || this.failed) return true;
+    this.ground?.ask(s, l);
+    if (!this.laidOut(s - 34, s + 60, l - 30, l + 30) || !this.laidOut(s - 220, s + 350, l - 250, l + 250)) return false;
+    this.nearby[0] = s; this.nearby[1] = l;
+    this.plantNear(fp, 1, 6);
+    const k0 = Math.floor(s / fp.sectionLength);
+    for (let k = Math.max(1, k0 - 1); k <= k0 + 2; k++) for (let b = fp.bandOf(l - 60); b <= fp.bandOf(l + 60); b++) if (!fp.sectionPlanted(k, b)) return false;
+    return true;
+  }
 
   /** Is everything a planted section looks at laid out (its own hits, those reaching in, the tunnels)? What is not is asked for, while fewer than `most` are out. */
   private plantable(fp: FeaturePlacer, k: number, b: number, most: number): boolean {
@@ -238,7 +256,7 @@ export class MountainClient implements TileSource, ChunkSource {
     if ('section' in m) {
       this.sectionsOut--;
       this.asked.delete(m.k * 4096 + m.b + 2048); // (dropped later on, it can be asked for again)
-      if (m.list) this.placer?.adoptSection(m.k, m.b, m.list, m.tunnels);
+      if (m.list) this.placer?.adoptSection(m.k, m.b, m.list, m.tunnels, m.walls);
       return;
     }
     const data = new Float32Array(m.buffer);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { WaterWake } from './WaterWake';
-import { BOARD_CUT_GLSL, TRAIL_Y0, boardCut, skidSweep, type BoardCut, type TrailWindow } from './TrailMap';
+import { BOARD_CUT_GLSL, BOARD_NEAR_GLSL, TRAIL_Y0, boardCut, skidSweep, type BoardCut, type TrailWindow } from './TrailMap';
 
 /** Stretches of track remembered (shared by all riders, oldest overwritten) and how long each is, metres. */
 const PAST = 1536, STEP = 0.4;
@@ -45,7 +45,8 @@ export class RiderTracks {
     uShift: { value: new THREE.Vector2() },
     uSize: { value: 64 },
     uTime: { value: 0 },
-    uOriginY: { value: 0 },
+    /** World height the map's stored heights count from. */
+    uLevel: { value: 0 },
   };
   /** Next stretch to write, and how many there are. */
   private head = 0;
@@ -87,9 +88,9 @@ export class RiderTracks {
         varying vec2 vP, vA, vB, vDir;
         varying vec4 vCut;
         varying float vPast, vHalf, vY;
-        uniform float uOriginY;
+        uniform float uLevel;
         void main() {
-          vY = aMore.w < -1e8 ? 0.0 : aMore.w - uOriginY + ${TRAIL_Y0}.0;
+          vY = aMore.w < -1e8 ? 0.0 : clamp(aMore.w - uLevel + ${TRAIL_Y0}.0, 1.0, 1000.0);
           vA = aSeg.xy - uCenter;
           vB = aSeg.zw - uCenter;
           float stretch = max(length(aCut.xy), 1e-4);
@@ -99,7 +100,7 @@ export class RiderTracks {
           // Old tracks have settled a little, as they do in the map.
           vCut = vec4(aCut.z, aCut.w * mix(1.0, exp(-0.03 * (uTime - aMore.z)), vPast), aMore.xy);
           vec2 mid = (vA + vB) * 0.5;
-          vec2 reach = abs(vB - vA) * 0.5 + vHalf + max(aCut.z * 2.3, aMore.y > 0.01 ? 2.6 : 0.0);
+          vec2 reach = abs(vB - vA) * 0.5 + vHalf + max(aCut.z * 2.3 + 0.5, aMore.y > 0.01 ? 2.6 : 0.0);
           vP = mid + position.xy * reach;
           gl_Position = vec4(vP / uSize * 2.0, 0.0, 1.0);
           // A remembered one that lies wholly on ground the map already had is in it already.
@@ -112,11 +113,12 @@ export class RiderTracks {
         varying vec4 vCut;
         varying float vPast, vHalf, vY;
         ${BOARD_CUT_GLSL}
+        ${BOARD_NEAR_GLSL}
         void main() {
           if (vPast > 0.5 && all(lessThan(abs(vP / uSize + uShift), vec2(0.5)))) discard;
           // A: the height of the snow under the track (TrailMap), 0 where not known: the max blend then keeps the map's own.
           vec3 c = boardCut(vP, vA, vB, vDir, vCut.x, vHalf, vCut.y, vCut.z, vCut.w);
-          gl_FragColor = vec4(c, max(max(c.x, c.y), c.z) > 0.002 ? vY : 0.0);
+          gl_FragColor = vec4(c, max(max(c.x, c.y), c.z) > 0.002 || (vCut.y > 0.0 && boardNear(vP, vA, vB, vDir, vCut.x, vHalf)) ? vY : 0.0);
         }`,
     });
     this.now = strokes(riders, material, 1);
@@ -206,7 +208,7 @@ export class RiderTracks {
     // New marks: all of the map's ground counts as new once, so they are cut wherever they lie.
     if (this.marked) u.uShift.value.set(9, 9);
     u.uCenter.value.set(map.center.x + this.origin.x, map.center.y + this.origin.z);
-    u.uOriginY.value = this.origin.y ?? 0;
+    u.uLevel.value = map.level + (this.origin.y ?? 0);
     let any = false;
     for (let k = 0; k < this.riders; k++) {
       const m = this.moved[k]!;

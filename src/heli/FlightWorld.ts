@@ -16,7 +16,7 @@ export function flightWorld(rings: readonly ChunkGenerator[], features: FeatureP
   const near = rings[0]!, a = reader(), at = new Float64Array(2);
   let hint = 0;
   const local = (x: number, z: number): void => { spline.project(x, z, hint, at); hint = Math.max(0, at[0]!); };
-  const free = (x: number, z: number, r: number): boolean => features.obstacleAt(x, z, r) === null;
+  const free = (x: number, z: number, r: number): boolean => features.solidAt(x, z, r) === null;
   return {
     height(x, z) {
       for (let i = 0; i < rings.length; i++) { const h = rings[i]!.sample(x, z, a).height; if (h === h) return h; }

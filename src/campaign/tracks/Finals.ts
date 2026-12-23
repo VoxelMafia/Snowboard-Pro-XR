@@ -111,7 +111,7 @@ const lip = (u: number, len: number, h: number): number => (u < 0 ? h * Math.max
 export const FINALS: readonly TrackDef[] = [
   {
     id: 'spine-wall', level: 7, name: 'Spine Wall', highlight: 'A wall so steep its edge hides it', scoring: 'points',
-    points: [2500, 7000, 14000], hue: 210, day: 0.12, face: 1, off: -400, at: 7960,
+    points: [5000, 18000, 38000], hue: 210, day: 0.12, face: 1, off: -400, at: 7960,
     build(t) {
       const way = new Way(t).floor(26);
       t.walls(3).run(14, 22, 40).run(36, 30);
@@ -119,25 +119,25 @@ export const FINALS: readonly TrackDef[] = [
       // Over one rib after the other, flute to flute.
       const a = t.s;
       t.run(20);
-      way.swing(RIB, 116).run(6);
+      way.swing(RIB, 116).run(6).hop(4, 1, 12);
       way.swing(-RIB, 116).run(4);
-      t.drop(3, 'Rock band').run(10);
-      way.swing(-RIB, 116).run(8);
+      t.drop(3, 'Ice band').run(10);
+      way.swing(-RIB, 116).run(8).hop(12, 1.4, 12);
       // Along the crest of one, to where it breaks off.
-      way.swing(RIB / 2, 80).run(50);
+      way.swing(RIB / 2, 80).run(50).hop(48, 1.4, 12);
       t.drop(4.5, 'End of the rib').run(6);
-      way.swing(RIB / 2, 80).run(10);
+      way.swing(RIB / 2, 80).run(10).hop(10, 1.4, 12);
       spines(t, way, t.s - a, 3);
       // Quiet: the snow levels out, and there is nothing to be seen beyond it.
       t.run(115, 21);
       const from = t.s;
       t.drop(6, 'The edge');
       t.run(20, 49, 110);
-      way.swing(RIB, 120, 49).run(10);
+      way.swing(RIB, 120, 49).run(10).hop(4, 1.4, 12);
       way.swing(-RIB, 120, 39).run(20, 36);
       spines(t, way, t.s - from + 10, 3.6, 30, 50, 1.35);
       t.highlight(t.s - from + 4);
-      t.run(100, 24).finish();
+      t.run(100, 24).hop(45, 1.4, 12).finish();
     },
   },
   {
@@ -172,7 +172,7 @@ export const FINALS: readonly TrackDef[] = [
   },
   {
     id: 'the-last-line', level: 7, name: 'The Last Line', highlight: 'The furthest jump of them all', scoring: 'both',
-    points: [5000, 12000, 20000], times: [72, 64, 60], hue: 40, day: 0.44, face: 3, off: -400, at: 7960,
+    points: [7000, 17000, 29000], times: [74, 66, 62], hue: 40, day: 0.44, face: 3, off: -400, at: 7960,
     build(t) {
       const way = new Way(t).floor(16);
       t.walls(5).trees(460, 0.5, 46, { ahead: -40, big: 1.3 });
@@ -223,7 +223,7 @@ export const FINALS: readonly TrackDef[] = [
       t.run(32, -4, 55).drop(4, 'The last jump', { len: 11, depth: 26 });
       t.shape(560, (u) => -66 * swell(u, 560, 240, 320), t.lip - t.s);
       t.highlight(t.s - from).packed(0);
-      t.run(50).finish();
+      t.run(50).hops([190, 290, 870, 1010]).finish();
     },
   },
 ];

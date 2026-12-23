@@ -19,4 +19,13 @@ export const SCENES = [
 export const GIANT = [
   ...[0, 1, 2, 3].map((face) => ({ name: `face-${face}`, query: `mountain=1&view=third&autopilot&start=2200&lat=${face * 40000 - 186}`, wait: 9 })),
   ...[['north', 0, -1], ['east', 1, 0], ['south', 0, 1], ['west', -1, 0]].map(([side, x, z]) => ({ name: `air-${side}`, query: 'mountain=1&view=third', wait: 9, air: [x * 1500, 500, z * 1500] })),
+  // The glacier (face 1): its canyons, icefalls and widest crevasse.
+  { name: 'ice-canyon', query: 'mountain=1&view=third&autopilot&start=2700&lat=39000', wait: 4 },
+  { name: 'ice-canyon-two', query: 'mountain=1&view=third&autopilot&start=5190&lat=38668', wait: 5 },
+  { name: 'ice-icefall', query: 'mountain=1&view=third&autopilot&start=6050&lat=41250', wait: 5 },
+  { name: 'ice-towers', query: 'mountain=1&view=third&autopilot&start=5480&lat=38872', wait: 5 },
+  { name: 'ice-crevasse', query: 'mountain=1&view=third&autopilot&start=4250&lat=40564', wait: 4 },
+  { name: 'ice-walls', query: 'mountain=1&view=third&autopilot&start=840&lat=39465', wait: 4 },
+  { name: 'ice-first', query: 'mountain=1&view=first&autopilot&start=2700&lat=39000', wait: 4 },
+  { name: 'ice-quest', query: 'mountain=1&view=third&quality=quest&autopilot&start=6050&lat=41250', wait: 5 },
 ];

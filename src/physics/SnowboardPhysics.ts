@@ -332,7 +332,7 @@ export interface ObstacleProvider {
 }
 
 /** A rock as the board meets it: a dome of `radius` round (x, z) that tops out at height `top` (world). */
-export interface RockBody { x: number; z: number; radius: number; top: number }
+export interface RockBody { x: number; z: number; radius: number; top: number; /** Glacier ice, not granite. */ ice?: boolean }
 
 export interface RailContact {
   rail: Rail;
@@ -609,7 +609,7 @@ export class SnowboardPhysics {
   readonly bindings = new Bindings();
   private grabTweak = 0;
   private readonly evTake = { time: 0, fromLip: false, popped: false };
-  private readonly evBail: { reason: BailReason; time: number } = { reason: 'impact', time: 0 };
+  private readonly evBail: GameEvents['bail'] = { reason: 'impact', ice: false, time: 0 };
   private readonly evRailLock: GameEvents['railLock'] = { kind: 'rail', style: 'fiftyFifty', time: 0 };
   private readonly evRailExit: GameEvents['railExit'] = { kind: 'rail', style: 'fiftyFifty', distance: 0, time: 0 };
 
@@ -1176,7 +1176,7 @@ export class SnowboardPhysics {
    * (speed bleeds off fast on flats), and weight on the nose submarines it. Returns extra decel.
    */
   private deepSnow(lead: number, speed: number, dt: number, slip: number): number {
-    const depth = this.gs.depth ?? (this.gs.surface === 'powder' ? 0.6 : 0);
+    const depth = this.gs.surface === 'glacier' ? 0 : this.gs.depth ?? (this.gs.surface === 'powder' ? 0.6 : 0); // (nothing to sink into on the ice)
     if (depth < 0.1) {
       this.sink = Math.max(0, this.sink - dt * 3);
       this.slash = this.float = 0;
@@ -1469,7 +1469,7 @@ export class SnowboardPhysics {
     const vh = Math.hypot(s.velocity.x, s.velocity.z);
     if (vh < 2) return;
     const tHit = this.timeToLand;
-    const powderDepth = this.gs.surface === 'powder' ? Math.min(1, (this.gs.depth ?? 0) / 0.65) : 0;
+    const powderDepth = this.landsSoft ? Math.min(1, (this.gs.depth ?? 0) / 0.65) : 0;
     const assistWindow = c.landingAssistWindow + powderDepth * 0.12;
     if (tHit > assistWindow) return;
     const fh = Math.hypot(s.forward.x, s.forward.z);
@@ -1538,11 +1538,14 @@ export class SnowboardPhysics {
     } else if (rate < -0.8) this.bendTime = 0;
   }
 
+  /** Lands as softly as powder: powder itself, and the ice cliffs that stand in it (they slide, they do not hurt more). */
+  private get landsSoft(): boolean { return this.gs.surface === 'powder' || this.gs.surface === 'glacier'; }
+
   /** Impact (m/s) that still stomps here: the standing legs, plus the work of knees bending into it and of the snow giving way. */
   private stompLimit(): number {
     const c = this.cfg;
     const legs = this.bendTime > 0 && this.bendNow > 0.1 ? (1 - this.bendFrom) * (this.body.cfg.legTravel + 0.1) : 0;
-    const snow = this.gs.surface === 'powder' ? Math.min(0.5, (this.gs.depth ?? 0) * 0.6) : 0;
+    const snow = this.landsSoft ? Math.min(0.5, (this.gs.depth ?? 0) * 0.6) : 0;
     return Math.sqrt(c.stompImpact * c.stompImpact + 2 * c.legWork * (legs + snow));
   }
 
@@ -1638,7 +1641,7 @@ export class SnowboardPhysics {
     this.bindings.ground();
     const flipLeft = s.flipAngle - Math.round(s.flipAngle / (2 * Math.PI)) * 2 * Math.PI;
     const flipOff = Math.abs(flipLeft);
-    const powderDepth = this.gs.surface === 'powder' ? Math.min(1, (this.gs.depth ?? 0) / 0.65) : 0;
+    const powderDepth = this.landsSoft ? Math.min(1, (this.gs.depth ?? 0) / 0.65) : 0;
     // Where the weight comes down along the board: the hips' shift plus whatever flip is left over
     // (short of a backflip = on the tail). In the travel frame: + = on the leading end.
     const weight = (this.body.fore / this.body.cfg.foreRange) * 0.6 * (s.forward.dot(s.velocity) < 0 ? -1 : 1) - Math.sin(flipLeft) * 1.3 * (this.takeoffForward.dot(s.velocity) < 0 ? -1 : 1);
@@ -1661,8 +1664,8 @@ export class SnowboardPhysics {
     // Without a spin there is nothing to under-rotate: a drop that bends the line is ridden out.
     else if (misalign > c.bailMisalign + (12 + powderDepth * 10) * DEG && !(air < 0.3 && misalign < 70 * DEG) && !(c.airHold > 1 && Math.abs(s.spinAngle) < 0.5)) reason = 'underRotated';
     // Weight right off the end of the board on a real landing: looped out or over the nose.
-    else if (Math.abs(weight) > 1.25 && impact > 2.5 && this.gs.surface !== 'powder') reason = 'balance';
-    else if (impact > c.bailImpact * (this.gs.surface === 'powder' ? 1.5 : 1) * (1 + c.absorbGain * Math.max(0, Math.min(1, input.compression)))) reason = 'impact';
+    else if (Math.abs(weight) > 1.25 && impact > 2.5 && !this.landsSoft) reason = 'balance';
+    else if (impact > c.bailImpact * (this.landsSoft ? 1.5 : 1) * (1 + c.absorbGain * Math.max(0, Math.min(1, input.compression)))) reason = 'impact';
     if (reason) {
       e.grade = 'bail';
       this.bus?.emit('land', e);
@@ -2084,7 +2087,7 @@ export class SnowboardPhysics {
     const limit = c.rockImpact * (1 + 0.8 * ny * ny + 0.25 * Math.max(0, Math.min(1, input.compression)));
     if (into > limit) {
       s.velocity.multiplyScalar(0.3);
-      this.bail('rock');
+      this.bail('rock', !!k.ice);
       return;
     }
     const over = ny > 0.35;
@@ -2165,7 +2168,7 @@ export class SnowboardPhysics {
     if (!this.state.crashed) this.bail(reason);
   }
 
-  private bail(reason: BailReason): void {
+  private bail(reason: BailReason, ice = false): void {
     const s = this.state;
     this.bindings.reset(); // (the board is back under the feet for the get-up)
     // Which way the body is thrown, in the board frame: along its travel, or over the side it tipped to.
@@ -2207,6 +2210,7 @@ export class SnowboardPhysics {
     s.crashReason = reason;
     s.rail = null;
     this.evBail.reason = reason;
+    this.evBail.ice = ice;
     this.evBail.time = s.time;
     this.bus?.emit('bail', this.evBail);
   }

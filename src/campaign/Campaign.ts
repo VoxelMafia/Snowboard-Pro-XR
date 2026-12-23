@@ -348,8 +348,10 @@ export class Campaign implements Words {
       for (let i = 0; i < n; i++) {
         const o = order[i]!, text = o.done ? shown(d, Math.abs(o.value)) : `${Math.max(0, Math.min(99, Math.round(((o.s - track.start) / long) * 100)))}%`;
         if (o.me) mine = i;
-        if (this.listName[i] !== o.name || this.listPoints[i] !== text) this.version++;
-        this.listRank[i] = String(i + 1); this.listName[i] = o.name; this.listPoints[i] = text;
+        // (the same result is the same place: each screen used to put its own rider first)
+        const up = i > 0 ? order[i - 1]! : null, rank = up && up.done && o.done && up.value === o.value ? this.listRank[i - 1]! : String(i + 1);
+        if (this.listName[i] !== o.name || this.listPoints[i] !== text || this.listRank[i] !== rank) this.version++;
+        this.listRank[i] = rank; this.listName[i] = o.name; this.listPoints[i] = text;
       }
     }
     if (n !== this.listCount || mine !== this.listMine) { this.listCount = n; this.listMine = mine; this.version++; }
