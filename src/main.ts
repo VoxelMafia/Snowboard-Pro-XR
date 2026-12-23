@@ -2376,11 +2376,12 @@ function watchRocks(dt: number): void {
   rockWatch = 0.12;
   const s = physics.state;
   if (!s.grounded || s.holding || s.crashed || physics.speed < 5 || flow.state !== 'run') return;
+  // (the physics runs in world space: no `origin` here, or the warning looks a kilometre off after a kilometre)
   const x = s.position.x + s.velocity.x * 0.5, z = s.position.z + s.velocity.z * 0.5;
   // (trees and snow there may not be made yet: felt a moment later then, never waited for)
-  spline.project(x + origin.x, z + origin.z, riderS, rockLoc);
+  spline.project(x, z, riderS, rockLoc);
   if (!terrain.ask(rockLoc[0]!, rockLoc[1]!) || !features.planted(rockLoc[0]!, rockLoc[1]!)) return;
-  if (features.obstacleAt(x + origin.x, z + origin.z, 2.5, s.position.y + s.velocity.y * 0.5 + origin.y) === 'rock') avyBuzz(0.3, 0.15);
+  if (features.obstacleAt(x, z, 2.5, s.position.y + s.velocity.y * 0.5) === 'rock') avyBuzz(0.3, 0.15);
 }
 
 function updateSlide(dt: number): void {
