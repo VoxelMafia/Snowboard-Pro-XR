@@ -43,7 +43,6 @@ export function buildMountainViews(deps: MountainViewDeps) {
   // chunks generated (and then evicted) hundreds of them per row: a long stall at start and a hitch
   // every time a far row streamed in.
   const farTerrain = new ChunkGenerator(spline, { seed, cell: quality.farCell, width: 800, decorate, decorateSteps, seam: world.shape });
-  const nearHole = mountain ? terrainView.coveredAll : terrainView.covered;
   const farView = quality.farAhead > 0 && safeLevel < 2
     ? new TerrainRenderer(farTerrain, features, {
         // The wide far ring runs alongside the near ring too, or the slope ends in the air beside the rider.
@@ -55,9 +54,9 @@ export function buildMountainViews(deps: MountainViewDeps) {
         // Quest: bigger far tiles (coarse cells, cheap to rebuild) halve the far ring's draw calls.
         shadows: false, tileSplit: 1, rowsPerTile: quality.name === 'desktop' ? 3 : 5,
         ...(quality.name === 'desktop'
-          ? { ahead: quality.nearAhead + quality.farAhead, startOffset: -2, yBias: 0.45, hole: nearHole }
+          ? { ahead: quality.nearAhead + quality.farAhead, startOffset: -2, yBias: 0.45, under: [terrainView] }
           // (sunk where the near ring draws, so a tunnel mouth never shows this ring's closed hump)
-          : { ahead: quality.nearAhead + quality.farAhead + 2, startOffset: -2, yBias: 0.35, hole: nearHole, holeSink: quality.farCell, joined: true }),
+          : { ahead: quality.nearAhead + quality.farAhead + 2, startOffset: -2, yBias: 0.35, under: [terrainView], sinks: true, joined: true }),
         faces,
       })
     : null;
@@ -71,8 +70,8 @@ export function buildMountainViews(deps: MountainViewDeps) {
     ? new TerrainRenderer(wholeTerrain, null, {
         seed, behind: wholeReach, ahead: wholeReach, cell: wholeCell, visualWidth: wholeSpan * wholeTile, tileSplit: wholeSpan,
         treesPerChunk: 0, farLodOnly: true, spread: true, shadows: false, yBias: desktop ? 3 : 5, faces,
-        hole: farView ? [...terrainView.coveredAll, ...farView.coveredAll] : terrainView.coveredAll,
-        ...(desktop ? {} : { holeSink: wholeCell, coarseFrom: 200, joined: true }),
+        under: farView ? [terrainView, farView] : [terrainView],
+        ...(desktop ? {} : { sinks: true, coarseFrom: 200, joined: true }),
       })
     : null;
   if (wholeView) scene.add(wholeView.group);

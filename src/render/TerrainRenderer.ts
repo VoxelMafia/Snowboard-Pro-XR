@@ -6,6 +6,7 @@ import { FACE_0_L, FACE_STRIP } from '../terrain/MountainShape';
 import { TILE, TileBaker, tileLayout, tunnelIdxCap, type TileGrid, type TileLayout } from '../terrain/TileBaker';
 import { createSnowMaterial } from './SnowMaterial';
 import { addSnowCap } from './SnowCap';
+import { DrawnTiles } from './DrawnTiles';
 import { JoinedTiles } from './JoinedTiles';
 import { birchGeometry, boulderGeometry, isModelDetail, seracBlockGeometry, spruceGeometry, stumpGeometry } from './Models';
 import { spruceMaterial } from './SpruceMaterial';
@@ -32,10 +33,10 @@ export interface TerrainRendererOptions {
   shadows?: boolean;
   /** Whether the ground itself casts (kickers and rollers throwing shadows); trees and rocks follow `shadows`. */
   groundShadows?: boolean;
-  /** Cut-out (see createSnowMaterial): the patch another, finer ring already draws. */
-  hole?: THREE.Vector4 | readonly THREE.Vector4[];
-  /** With `hole`: sink this ring under it (by vertices, inset this many metres) instead of cutting it out. */
-  holeSink?: number;
+  /** The finer rings, whose tiles this one leaves out. */
+  under?: readonly TerrainRenderer[];
+  /** With `under`: sink this ring under them, by its vertices, instead of cutting it out pixel by pixel. */
+  sinks?: boolean;
   /** Coarse outer ring: draw all trees with the light far-LOD mesh and skip tiny boulders. */
   farLodOnly?: boolean;
   /** Keep every Nth tree on coarse distant rings (default 1 = every obstacle tree). */
@@ -165,7 +166,9 @@ export class TerrainRenderer {
   private readonly yBias: number;
   private readonly shadows: boolean;
   private readonly groundShadows: boolean;
-  private readonly holes: readonly THREE.Vector4[];
+  private readonly under: readonly DrawnTiles[];
+  /** Their versions when the trees were last picked. */
+  private seen = 0;
   private readonly farLodOnly: boolean;
   private readonly treeStride: number;
   private readonly spread: boolean;
@@ -230,8 +233,8 @@ export class TerrainRenderer {
   private readonly tileLength: number;
   /** Slope-space patch this ring fully covers right now (sMin, sMax, lMin, lMax); zero until every tile is built. */
   readonly covered: THREE.Vector4;
-  /** The same for every face (a coarser ring is cut out under all of them). */
-  readonly coveredAll: readonly THREE.Vector4[];
+  /** The tiles drawn right now, wherever they lie. */
+  readonly drawn: DrawnTiles;
   /** Chunk rebuilds performed (diagnostics). */
   rebuilds = 0;
   /** The snow material every tile of this ring draws with (PowderPatch stencils itself out of it). */
@@ -248,11 +251,10 @@ export class TerrainRenderer {
     this.yBias = opts.yBias ?? 0;
     this.shadows = opts.shadows ?? true;
     this.groundShadows = opts.groundShadows ?? this.shadows;
-    this.holes = opts.hole === undefined ? [] : opts.hole instanceof THREE.Vector4 ? [opts.hole] : opts.hole;
+    this.under = (opts.under ?? []).map((r) => r.drawn);
     const faces = opts.faces ?? 1;
     this.patches = Array.from({ length: faces }, () => ({ at: new THREE.Vector2(), ring: new THREE.Vector4(NaN, NaN, NaN, NaN), cur: 0, covered: new THREE.Vector4() }));
     this.covered = this.patches[0]!.covered;
-    this.coveredAll = this.patches.map((p) => p.covered);
     this.farLodOnly = opts.farLodOnly ?? false;
     this.treeStride = Math.max(1, Math.round(opts.treeStride ?? 1));
     this.spread = opts.spread ?? false;
@@ -290,7 +292,8 @@ export class TerrainRenderer {
       }
     }
     const index = (this.sharedIndex = new THREE.BufferAttribute(idx, 1));
-    const mat = createSnowMaterial(opts.seed, opts.hole, undefined, opts.holeSink ?? 0);
+    this.drawn = new DrawnTiles(this.tileLength, this.tileWidth);
+    const mat = createSnowMaterial(opts.seed, undefined, undefined, this.under.length > 0 ? { rings: this.under, cell: this.cell, deep: opts.sinks ?? false } : undefined);
     this.material = mat;
     // (near a ridge other faces' tiles come on top, each partly used: slots for those are made when first needed.
     // Beside the summit up to 2.6 times as many: tests/ring-room.test.ts. A tile without a slot is asked for again and again.)
@@ -410,9 +413,7 @@ export class TerrainRenderer {
 
   /** True if the near ring draws the tile holding slope point (s, l) (built and shown). */
   drawnAt(s: number, l: number): boolean {
-    const index = Math.floor(s / this.tileLength), li = Math.floor(l / this.tileWidth);
-    for (const slot of this.slots) if (slot.index === index && slot.li === li) return slot.mesh.visible;
-    return false;
+    return this.drawn.at(s, l);
   }
 
   private static key(index: number, li: number): number {
@@ -467,8 +468,7 @@ export class TerrainRenderer {
     // Only the rows inside the sun's shadow frustum cast (kickers and rollers throw shadows).
     for (const s of this.slots) s.mesh.castShadow = this.groundShadows && s.index >= cur - 1 && s.index <= cur + 3;
     if (this.job && !wanted.has(this.job.key)) this.job = null; // out of range again (a restart elsewhere)
-    // While tiles are missing the covered patch is the run of whole rows built around the rider's row
-    // (the coarser ring fills in under the rest). Shrinking the last patch instead never grew back
+    // While tiles are missing the covered patch is the run of whole rows built around the rider's row. Shrinking the last patch instead never grew back
     // while the ring kept streaming: kickers then thought no near snow was drawn under them.
     if (wanted.size > 0) for (const { ring: r, cur: row, covered } of this.patches) {
       const from = Math.min(r.y, Math.max(r.x, row));
@@ -487,15 +487,22 @@ export class TerrainRenderer {
       for (let q = 0; q < this.helpers.length; q++) this.collect(this.helpers[q]!, q + 1);
     }
     else this.bakeHere(riderS, riderL, (this.lastChunk + 1 - Math.floor(Math.max(0, riderS) / this.gen.chunkLength)) * this.gen.chunkLength);
-    // Once every tile in range is built, publish the covered patch, inset so a coarser ring overlaps underneath.
+    // Once every tile in range is built, publish the covered patch.
     if (wanted.size === 0) for (const { ring: r, covered } of this.patches) {
       if (r.y < r.x) covered.set(0, 0, 0, 0); else this.extent(covered, r.x, r.y, r.z, r.w);
+    }
+    if (this.rebuilds !== before) {
+      // (all of them: also those out of range, up until another tile needs their slot)
+      this.drawn.clear();
+      for (const s of this.slots) if (s.index >= 0) this.drawn.add(s.index, s.li);
     }
     if (this.thin.length > 0) this.thinOut();
     // Re-split trees into near/far LOD once the rider has moved a few metres.
     this.gen.spline.toWorldXZ(riderS, riderL, this.w);
     this.riderPos.set(this.w[0]! - this.origin.x, 0, this.w[1]! - this.origin.z);
-    if (this.rebuilds !== before || this.riderPos.distanceToSquared(this.packAt) > 64) this.packTrees();
+    let seen = 0;
+    for (const u of this.under) seen += u.version;
+    if (this.rebuilds !== before || seen !== this.seen || this.riderPos.distanceToSquared(this.packAt) > 64) this.packTrees();
   }
 
   /** Tiles further off than `coarseFrom` (bare ground only) are drawn over every other point, from six times that every fourth. */
@@ -591,13 +598,13 @@ export class TerrainRenderer {
     }
   }
 
-  /** Slope-space rectangle of a block of tiles, inset so a coarser ring overlaps underneath. */
   /** Every tile of row i, columns c0..c1, is built. */
   private rowBuilt(i: number, c0: number, c1: number): boolean {
     for (let c = c0; c <= c1; c++) if (this.wanted.has(TerrainRenderer.key(i, c))) return false;
     return true;
   }
 
+  /** Slope-space rectangle of a block of tiles, a little less than all of it. */
   private extent(out: THREE.Vector4, first: number, last: number, c0: number, c1: number): THREE.Vector4 {
     const inset = 24;
     return out.set(first * this.tileLength + inset, (last + 1) * this.tileLength - inset, c0 * this.tileWidth + inset, (c1 + 1) * this.tileWidth - inset);
@@ -711,10 +718,12 @@ export class TerrainRenderer {
     * of the rider, light spruce beyond); only packed instances are drawn.
     */
   private packTrees(): void {
+    this.seen = 0;
+    for (const u of this.under) this.seen += u.version;
     this.packAt.copy(this.riderPos);
     const near2 = isModelDetail() ? TREE_NEAR : TREE_NEAR * 0.6;
     const r2 = this.farLodOnly ? -1 : near2 * near2;
-    const holes = this.holes;
+    const under = this.under;
     // Spruces and birches share the tree list; each goes to its own near or far mesh.
     const meshes = [this.trees, this.treesFar, this.birches, this.birchesFar];
     const counts = [0, 0, 0, 0];
@@ -724,10 +733,7 @@ export class TerrainRenderer {
       const m = s.treeMats, c = s.treeCols, sl = s.treeSL;
       for (let i = 0; i < s.treeN && total < this.treePool; i++) {
         let cut = false;
-        for (let q = 0; q < holes.length && !cut; q++) {
-          const h = holes[q]!, ts = sl[i * 2]!, tl = sl[i * 2 + 1]!;
-          cut = ts > h.x && ts < h.y && tl > h.z && tl < h.w;
-        }
+        for (let q = 0; q < under.length && !cut; q++) cut = under[q]!.at(sl[i * 2]!, sl[i * 2 + 1]!);
         if (cut) continue;
         const dx = m[i * 16 + 12]! - this.riderPos.x, dz = m[i * 16 + 14]! - this.riderPos.z;
         const j = (s.treeBirch[i] ? 2 : 0) + (dx * dx + dz * dz < r2 ? 0 : 1);
