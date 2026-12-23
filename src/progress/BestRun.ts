@@ -12,26 +12,30 @@ const BUDGET = 1_200_000;
 const JUMP = 4;
 /** Longest wait kept between two points, s: ghosts don't sit out a fall or a rest. */
 const MAX_WAIT = 1;
+/** Standing still this long is a stop worth noting, s; and how many falls and stops a run notes. */
+const STOP = 2, NOTES = 256;
 /**
  * Where runs are kept. The version is the terrain's: when the mountain changes under the lines
  * (new tunnels, gorges, kickers in the snow), raise it and the old runs, which would ride through
- * ground that is no longer there, are dropped (see forgetOldRuns). TrackMemory's old tracks go with them.
+ * ground that is no longer there, are no longer shown. The version just before stays stored, so a
+ * rider can still export those runs; older ones are dropped (see forgetOldRuns). TrackMemory's old
+ * tracks go with them.
  */
-const KEY = 'sbx.best.v2.';
+const KEY = 'sbx.best.v3.', BEFORE = 'sbx.best.v2.';
 
-/** Remove every entry under `family` but those of version `keep` (e.g. 'sbx.best.', 'sbx.best.v2.'): they free their space. */
-export function forgetOlder(storage: Pick<Storage, 'length' | 'key' | 'removeItem'>, family: string, keep: string): number {
+/** Remove every entry under `family` but those of the versions in `keep` (e.g. 'sbx.best.', 'sbx.best.v2.'): they free their space. */
+export function forgetOlder(storage: Pick<Storage, 'length' | 'key' | 'removeItem'>, family: string, ...keep: string[]): number {
   let gone = 0;
   for (let i = storage.length - 1; i >= 0; i--) {
     const k = storage.key(i);
-    if (k && k.startsWith(family) && !k.startsWith(keep)) { storage.removeItem(k); gone++; }
+    if (k && k.startsWith(family) && !keep.some((v) => k.startsWith(v))) { storage.removeItem(k); gone++; }
   }
   return gone;
 }
 /** Forget every kept run, this mountain's too (Settings > Reset ghosts). */
-export const forgetAllRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.', '\u0000');
-/** Drop the runs kept on an older mountain. */
-export const forgetOldRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.', KEY);
+export const forgetAllRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.');
+/** Drop the runs kept on a mountain older than the last one. */
+export const forgetOldRuns = (storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): number => forgetOlder(storage, 'sbx.best.', KEY, BEFORE);
 
 /** What is stored at every point, and the unit it is rounded to. */
 const CHANNELS = {
@@ -71,10 +75,15 @@ export interface RunLine extends Readonly<Record<Channel, Float32Array>> {
   timed: boolean;
   /** False for a run kept before the grabs were: which grab its jumps held is not known. */
   grabs: boolean;
+  /** Where the rider fell or stood still, in riding order (absent: a run kept before they were noted). Only for reading a run afterwards; ghosts skip them. */
+  notes?: readonly RunNote[];
 }
 
+/** At point `i` of the line: a fall (`stood` 0), or a stop of `stood` seconds. */
+export interface RunNote { i: number; stood: number }
+
 /** One moment of the ride (reused by the caller). */
-export interface RideSample { s: number; l: number; down: boolean; time: number; y: number; yaw: number; flip: number; edge: number; rail: number; grab: number }
+export interface RideSample { s: number; l: number; down: boolean; time: number; y: number; yaw: number; flip: number; edge: number; rail: number; grab: number; crashed: boolean }
 
 const blank = (n: number): RunLine => ({
   score: 0, s0: 0, n: 0, timed: true, l: new Float32Array(n), down: new Float32Array(n), t: new Float32Array(n),
@@ -98,6 +107,11 @@ export class BestRun {
   private readonly at = { s: 0, l: 0, t: 0, y: 0, yaw: 0, flip: 0, edge: 0, time: 0, rail: 0, grab: 0 };
   /** The board has marked the snow without a break since the last stored point. */
   private marking = false;
+  /** Falls and stops of this run: the point, and the seconds stood (0: a fall). */
+  private notes = 0;
+  private readonly noteAt = new Int32Array(NOTES);
+  private readonly noteStood = new Float32Array(NOTES);
+  private lying = false;
   /** This run's place among the kept ones: it replaces itself as it goes on. */
   private mine: RunLine | null = null;
 
@@ -121,8 +135,11 @@ export class BestRun {
   /** Where the rider is now. Call every frame of the run. */
   record(p: RideSample): void {
     const { rec, at } = this;
+    if (p.crashed && !this.lying && this.started) this.note(rec.n, 0);
+    this.lying = p.crashed;
     if (!this.started) {
       this.started = true;
+      this.notes = 0;
       rec.s0 = Math.ceil(p.s / STEP) * STEP;
       rec.n = 0;
       at.t = 0;
@@ -131,6 +148,8 @@ export class BestRun {
       this.marking = p.down;
     } else if (p.s > at.s) {
       const t = at.t + Math.min(MAX_WAIT, Math.max(0, p.time - at.time));
+      // (at the very start the rider stands and looks: that is no stop)
+      if (rec.n > 0 && p.time - at.time > STOP) this.note(rec.n, p.time - at.time);
       const yaw = at.yaw + turn(at.yaw, p.yaw), flip = at.flip + turn(at.flip, p.flip);
       this.marking &&= p.down && Math.abs(p.l - at.l) < JUMP;
       for (let s = rec.s0 + rec.n * STEP; s <= p.s && rec.n < MAX; s += STEP) {
@@ -159,12 +178,19 @@ export class BestRun {
     at.time = p.time;
   }
 
+  private note(i: number, stood: number): void {
+    if (this.notes >= NOTES) return;
+    this.noteAt[this.notes] = i;
+    this.noteStood[this.notes++] = stood;
+  }
+
   /** Keep the run so far if it is one of the best from this start. Safe to call at any time, any number of times. */
   keep(score: number): boolean {
     const { rec, top } = this;
     if (!this.started || rec.n < 2 || score <= 0) return false;
     if (!this.mine && top.length >= TOP && score <= top[TOP - 1]!.score) return false;
-    const n = rec.n, run: RunLine = { ...rec, score };
+    const n = rec.n, notes = Array.from({ length: this.notes }, (_, k): RunNote => ({ i: this.noteAt[k]!, stood: this.noteStood[k]! }));
+    const run: RunLine = { ...rec, score, notes };
     for (const c of NAMES) (run as Record<Channel, Float32Array>)[c] = rec[c].slice(0, n);
     if (this.mine) top.splice(top.indexOf(this.mine), 1);
     // Behind an equal score: the older run stays the one to beat.
@@ -187,6 +213,7 @@ const ZERO = 0x4000, REACH = 0x3f00;
 export function encode(runs: readonly RunLine[]): string {
   return JSON.stringify(runs.map((r) => {
     const o: Record<string, unknown> = { score: r.score, s0: r.s0, timed: r.timed };
+    if (r.notes) o['notes'] = r.notes.map((a) => [a.i, Math.round(a.stood * 10) / 10]);
     for (const c of NAMES) {
       let was = 0, str = '';
       for (let i = 0; i < r.n; i++) {
@@ -214,6 +241,8 @@ export function decode(raw: string | null): RunLine[] {
         for (let i = 0, q = 0; i < n; i++) r[c][i] = (q += str.charCodeAt(i) - ZERO) * CHANNELS[c];
       }
       if (!Number.isFinite(e['score']) || !Number.isFinite(e['s0']) || n < 2) throw new Error('head');
+      const notes = e['notes'] as [number, number][] | undefined;
+      if (notes) r.notes = notes.map(([i, stood]) => ({ i, stood }));
       return Object.assign(r, { score: e['score'] as number, s0: e['s0'] as number, n, timed: e['timed'] === true });
     });
   } catch { return []; }

@@ -7,19 +7,19 @@ const PER_FRAME = 3;
  * Compiles every material of `scene` for `target` before the first frame, hidden ones included. The
  * browser compiles side by side, but first translates each shader on the one thread that also draws the
  * page: all eighty at once and the menu stands still for a second and a half. So a few go out per frame,
- * those under `first` (the snow: by far the longest to compile) before the rest.
+ * those under `first` (the snow: by far the longest to compile) before the rest. `all` false: only those.
  */
-export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, first: readonly THREE.Object3D[]): Promise<void> {
-  const seen = new Set<unknown>(), all: THREE.Object3D[] = [], ready: Promise<unknown>[] = [];
+export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, first: readonly THREE.Object3D[], all = true): Promise<void> {
+  const seen = new Set<unknown>(), list: THREE.Object3D[] = [], ready: Promise<unknown>[] = [];
   const add = (o: THREE.Object3D): void => {
     if (seen.has(o) || !(o as THREE.Mesh).material) return;
     seen.add(o);
-    all.push(o);
+    list.push(o);
   };
   for (const f of first) f.traverse(add);
-  scene.traverse(add);
+  if (all) scene.traverse(add);
   let sent = r.info.programs?.length ?? 0;
-  for (const o of all) {
+  for (const o of list) {
     // (one object at a time, without its children, and without counting any light a second time)
     const one = { traverse: (f: (o: THREE.Object3D) => void) => f(o), traverseVisible: () => undefined } as unknown as THREE.Object3D;
     r.setRenderTarget(target);

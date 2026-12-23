@@ -40,7 +40,7 @@ class Merged {
     for (const s of slots) if (take(s)) floats += count(part(s).geometry) * 3;
     const g = this.mesh.geometry;
     if (floats > this.pos.length) {
-      const cap = Math.ceil(floats * 1.5);
+      const cap = Math.ceil(floats / 9 * 1.5) * 9; // (whole triangles: a buffer ending inside a vertex makes three.js work out NaN bounds)
       this.pos = new Float32Array(cap); this.nor = new Float32Array(cap);
       g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(this.nor, 3));

@@ -11,6 +11,8 @@ import { PAD, setStandInPad, type PadLike } from './GamepadInput';
  *   JUMP           hold = crouch, let go = jump (A). At the start it drops in; after a fall it gets up
  *   BRAKE          the heel-side speed check (LT)          GRAB   an Indy without the stick (X)
  *   Top right      menu, view, next friend (in a room)     Top left   hold for a new run, the boot: off the board
+ *   At the start   GRAB reads HELI: off with the helicopter. In the air with it, left stick flies, right stick turns and
+ *                  goes up and down, JUMP jumps off, SKIP skips the flight
  *   On foot        left stick walks, right stick turns, JUMP throws a snowball
  *
  * A stick is only drawn while a thumb is on it: at rest nothing covers the view but the small buttons.
@@ -50,6 +52,8 @@ export class TouchControls {
   private readonly keys: Key[] = [];
   private readonly sticks: Stick[] = [];
   private readonly friend: HTMLElement;
+  private readonly grab: HTMLElement;
+  private readonly brake: HTMLElement;
   private readonly moves: (TypedMove | null)[] = [];
   private againId = -1;
   private againTime = 0;
@@ -77,8 +81,8 @@ export class TouchControls {
     }
     const key = (cls: string, text: string, index: number, reach: number): HTMLElement => { const el = add(`key ${cls}`, text); this.keys.push({ el, index, reach, x: 0, y: 0, id: -1 }); return el; };
     key('jump', 'JUMP', PAD.A, 62);
-    key('brake', 'BRAKE', PAD.LT, 46);
-    key('grab', 'GRAB', PAD.X, 46);
+    this.brake = key('brake', 'BRAKE', PAD.LT, 46);
+    this.grab = key('grab', 'GRAB', PAD.X, 46);
     // Super moves: the feet out of the bindings (the pad's LB / RB). They only do anything in the air, and only light up there.
     key('foot foot-l', 'L FOOT', PAD.LB, 34);
     key('foot foot-r', 'R FOOT', PAD.RB, 34);
@@ -225,6 +229,14 @@ export class TouchControls {
   }
 
   private air = false;
+  private word = 'GRAB';
+
+  /** What the grab key does here: a grab, taking the helicopter at the start, or skipping the flight. */
+  grabIs(word: 'GRAB' | 'HELI' | 'SKIP'): void {
+    if (word === this.word) return;
+    this.word = this.grab.textContent = word;
+    this.brake.textContent = word === 'SKIP' ? 'DOWN' : 'BRAKE';
+  }
 
   /** Once per rendered frame. `show` false hides the controls (menu up, headset on) and lets every finger go; `air`: the rider is in the air (the foot keys light up). */
   frame(dt: number, show: boolean, inRoom: boolean, air = false): void {
