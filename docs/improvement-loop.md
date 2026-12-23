@@ -39,11 +39,8 @@ Every fifth round only makes things faster or smaller.
 ## The list (worst first)
 
 Graphics
-- [ ] First turn from the summit: for about a second the rider and the board come apart in the deep snow (frames 40 to 60 of `startpicture.mjs`).
-- [ ] Bare ground near the rider: faint old tracks and ripples down the fall line give most of the feeling of speed.
 - [ ] The giant mountain from the air: a smooth pyramid. Side ridges that split, rock on ribs and steep steps, snow in the gullies (its shape belongs to the mountain's own thread).
 - [ ] The chase camera ends up inside a tree's boughs (`look.mjs --giant=1 --only=face-3`).
-- [ ] Trees read as stacked umbrellas. Snow-loaded boughs, and trunks.
 - [ ] No contact shadow where board, rider, trees and rocks meet the snow.
 - [ ] Ice slabs that show as flat blue plates from afar.
 - [ ] Rider's cloth moves in the wind at speed.
@@ -58,6 +55,7 @@ Fun
 
 Speed and size
 - [ ] First visit, the rest: a second of start-up code before the menu, about 80 shader programs, sections laid out on the page's own thread.
+- [ ] Headset triangles: three places on an autopilot ride draw 183k to 185k on average for one eye, at most 223k (budget 200k). What is left is mostly fine snow tiles and near trees.
 - [ ] Draw calls: share materials, merge what stands still.
 - [ ] Shadows and effects by distance.
 - [ ] Phones: check heat and memory over a ten-minute ride.
@@ -118,3 +116,16 @@ Seen, next to helmet camera footage: arms and legs were tubes with flat facets, 
 - **Small slides beside the track** (`SnowPuffs`) were dark blue balls at night and glowed yellow at sunset: their shaded side took the colour of the distant air. It comes from the hour's sun and sky now, like the slope they lie on.
 - **Thrown snow** keeps the light of the slope it was thrown on, instead of the one the rider is on by now.
 - **Far mountains.** Snow lay in random blots on smooth faces. Ribs and gullies now run down the fall line and branch, three sizes in the shape and finer ones in the shader (`Gullies.ts`, after the idea of the "erosion filter": waves across the slope, blended round a point per cell, each size turned by the one before). Snow lies in the gullies, the ribs stand bare, the feet are aprons. `turn.mjs --cams=far0,far1,far2,far3` shows the mountains all round.
+
+### Round 6 (2026-12-23, running)
+
+- **Trees.** The spruces were stacked paper cones. They now grow bough by bough (`spruceGeometry`): each bough a small ridged roof that hangs under its load, a golden angle from the last. `SpruceMaterial.ts` cuts needle twigs into the edges, lays snow on the backs and darkens the undersides; twigs smaller than a pixel melt into their mean. Triangles: near 1527 (before about 1700), headset 651 (about 730), far 90 (68). `models.html?focus=tree` and `?focus=treeFar` show them alone; dense forests are at `start=22620&lat=-207` and `start=14560&lat=-1`. Frame time not measured yet.
+- **Old tracks near the rider.** They were in the snow but could not be seen: they run toward the low sun, so they have no shaded side. Their floor is now a touch cooler, and shorter, fainter ones lie closer together within 90 m. No ripples: those read as crust. Shader cost not measured yet.
+- **First visit, freezes in the first half minute.** Shadow shaders, the output pass and three of the four crew shaders were compiled as they first came into view. Now (`WarmShaders.ts`): casters are compiled for the shadow map too (without fog, or it is another shader), what is in the scene goes before what is hidden, a shader's first questions to the driver are asked beforehand, and an object whose shader is not ready is left out of the picture instead of freezing it. The crews share one shader (a palette of one size). A mesh whose shape is built later wears `standIn()` until then: without normals three makes another shader (crews, tunnels, rails, guard rails). Late shaders in a ride: 11 before, none after. Times: to be measured with `load.mjs` on a quiet PC.
+- **Far mountains, headset peaks and outlines.** On the headset's wide grid a needle was one point up to 450 m over its neighbours: a smooth cone, white all over because its averaged normal points up. `bluntNeedles` takes such points down, and there the snow rule also asks how steep the triangle truly is. On both profiles a dark outline ran round every snow patch: the bump mixed the heights of rock and snow, so the snow line was a step. Now their slopes are mixed.
+- **Headset triangles.** One eye (96 degrees square, autopilot) drew 230k on average at the start of the run, budget 200k. Now 186k: the tile strips more than 45 m ahead are drawn with every other point (`HighView`, measured to the strip and not to a ball round it), the powder patch is fine only within 6 m, where a track can be deep, and gloves are meshed a little wider. Pictures from the same frames show no difference. Dense forest: 229k to 199k on average, 235k at its heaviest, still over.
+- **The rider's shadow** was drawn with every fold of the clothes, 41k triangles on the headset. A pixel of the shadow map is 5 cm: points closer together than that are one now (`ShadowShape.ts`), 12k, same outline.
+- **Headset, ground beside the run.** The coarse ring only began 384 m ahead, so to the side the slope ended in a cut edge with logs hanging in the haze. It runs alongside now, as on desktop, for about 3k triangles.
+- **Headset, woven pattern.** The 2.3 m grain repeated visibly in shaded snow 100 m off. It fades out by 50 m; a turned grain ten times as wide takes over.
+- **Jump from the helicopter.** The landing froze for a moment: the first number with a thousands comma loaded the browser's language tables (25 ms), the first trick text had its whole spare buffer measured, and rails were copied into their merged meshes number by number. All three are gone; a ropeway is built in one frame and drawn in the next.
+- **Rider and board apart just after the start.** The feet were on the board all along. Slow, the board lies deep, and the track only opened behind it: from behind the slope hid all but the tail. While it lies deep the track now opens ahead of the nose.

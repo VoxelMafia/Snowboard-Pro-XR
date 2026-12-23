@@ -53,7 +53,7 @@ import { Framing } from './menu/Framing';
 import { GameMenu } from './menu/GameMenu';
 import { DreamCamera, SaverPage, Screensaver, watchInput } from './flow/Screensaver';
 import './flow/screensaver.css';
-import { Competition } from './score/Competition';
+import { Competition, points } from './score/Competition';
 import { ScoreHud } from './score/ScoreHud';
 import { uiAfterPress, viewAfterPress } from './score/ViewCycle';
 import { Settings } from './menu/Settings';
@@ -1226,7 +1226,7 @@ const loop = new GameLoop({
       return;
     }
     competition.update(room, 1);
-    bannerStats.textContent = `${distanceRidden(riderS, runStartS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`;
+    bannerStats.textContent = `${points(distanceRidden(riderS, runStartS))} m  ·  ${points(tricks.score)} points`;
     showBanner(tricks.bailText ?? 'Run over', bannerStats.textContent, competition.summary(), avyDebrief());
     // In the headset the page can't be seen: the card floats in front of the rider and the view comes back.
     if (xr.active) { comfort.resume(); xr.showResult(bannerTitle.textContent ?? '', [bannerStats.textContent, bannerBoard.textContent, avyDebrief()].filter(Boolean).join('\n')); }
@@ -1690,8 +1690,11 @@ function renderFrame(alpha: number): void {
     const deep = POWDER[gs.surface] ?? 0;
     // The trench is real geometry near the rider, so it opens behind the board: under the board
     // the snow stays up and the board keeps planing through it. From the rider's own eyes it opens
-    // just ahead of the nose instead, and the board is seen riding down in it.
-    const back = speed <= 0.5 ? 0 : ownEyes && deep > 0.3 ? -0.8 * (1 - slip) : 0.2 + 0.35 * (1 - slip);
+    // just ahead of the nose instead, and the board is seen riding down in it. So it does, seen from
+    // behind, while a slow board lies deep: else the slope hides all of it but the tail, and the rider
+    // seems to float in front of that.
+    const down = ownEyes ? (deep > 0.3 ? 1 : 0) : THREE.MathUtils.smoothstep(drawnDepth, 0.2, 0.3);
+    const back = speed <= 0.5 ? 0 : (0.2 + 0.35 * (1 - slip)) * (1 - down) - 0.8 * (1 - slip) * down;
     boardCut(ownCut, s.edgeAngle, slip, speed, deep, s.crashed);
     trailMap.update(renderer, renderPos.x - travel.x * back, renderPos.z - travel.z * back, s.forward.x, s.forward.z,
       ownCut.depth, ownCut.halfWidth, s.crashed ? 0.5 : 0.45, dt, ownCut.bank, ownCut.sluff,
@@ -1729,7 +1732,7 @@ function renderFrame(alpha: number): void {
   a.chatter = physics.chatter; a.wobble = physics.wobble; a.rail = s.rail ? s.rail.rail.kind : null; a.veil = flow.veil;
   sound.update(a);
 
-  heliRide.frame(dt, rig.board.position, origin, camera.getWorldPosition(eyePos), day ? day.night : 0, xr.active, xr.active && (s.holding || xr.choosing));
+  heliRide.frame(dt, rig.board.position, origin, camera.getWorldPosition(eyePos), day ? day.night : 0, xr.active);
   xr.note = heliRide.note;
   // Snowballs fly in every game in the room; the board lies where it was left.
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);

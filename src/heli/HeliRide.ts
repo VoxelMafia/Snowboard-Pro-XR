@@ -311,12 +311,11 @@ export class HeliRide {
   /**
    * Once a drawn frame, after the rider has been placed: `board` is where the board is drawn, render
    * space (on the skid, while you fly). Draws every machine and its snow, and says what to press.
-   * `stands`: the rider stands still, with a helicopter in the picture too: the snow further off is drawn as in flight.
    */
-  frame(dt: number, board: THREE.Vector3, origin: THREE.Vector3, eye: THREE.Vector3, night: number, headset: boolean, stands = false): void {
+  frame(dt: number, board: THREE.Vector3, origin: THREE.Vector3, eye: THREE.Vector3, night: number, headset: boolean): void {
     this.loud = 0;
     this.puffIn -= dt;
-    this.high?.update(this.active || stands, !this.active ? 0 : this.guest ? 30 : this.flight.model.clear, eye);
+    this.high?.update(this.active, this.guest ? 30 : this.flight.model.clear, eye);
     const me = this.mine;
     if (me) {
       if (this.active && this.host < 0) {

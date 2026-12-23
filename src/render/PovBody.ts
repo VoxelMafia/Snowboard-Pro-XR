@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OUTFIT } from './OutfitColors';
 import { fabric } from './Fabric';
 import { povGloves, povShell } from './PovClothes';
+import { castSimply } from './ShadowShape';
 import type { GloveFingers } from './GloveFingers';
 
 /** A hand in the body's parent space; the orientation is optional (tracked wrists have one). */
@@ -106,6 +107,7 @@ export class PovBody {
       const o = new THREE.Mesh(this.fingers.geometry(i), mat);
       o.frustumCulled = false; // posed every frame right at the camera
       o.castShadow = true;
+      castSimply(o, 0.02, this.fingers.skins[i].restPos);
       this.group.add(o);
       return o;
     };

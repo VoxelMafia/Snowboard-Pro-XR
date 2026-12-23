@@ -6,6 +6,7 @@ import { TILE, TileBaker, tileLayout, tunnelIdxCap, type TileGrid, type TileLayo
 import { createSnowMaterial } from './SnowMaterial';
 import { addSnowCap } from './SnowCap';
 import { birchGeometry, boulderGeometry, isModelDetail, seracBlockGeometry, spruceGeometry, stumpGeometry } from './Models';
+import { spruceMaterial } from './SpruceMaterial';
 
 export interface TerrainRendererOptions {
   seed: number;
@@ -308,7 +309,7 @@ export class TerrainRenderer {
 
     this.trees = new THREE.InstancedMesh(
       spruceGeometry(),
-      addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), 0.45, 'tree'),
+      spruceMaterial(),
       this.treePool,
     );
     this.trees.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.treePool * 3).fill(1), 3);
@@ -319,7 +320,7 @@ export class TerrainRenderer {
     this.group.add(this.trees);
     this.treesFar = new THREE.InstancedMesh(
       spruceGeometry(7, 'far'),
-      addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), 0.46, 'treeFar'),
+      spruceMaterial(true),
       this.treePool,
     );
     this.treesFar.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.treePool * 3).fill(1), 3);
