@@ -138,11 +138,25 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     if (!t) return super.mountainRelief(s, l);
     this.mould(t, s, l, this.got);
     const own = this.got[1]!;
-    if (own <= 0) return super.mountainRelief(s, l);
+    if (own <= 0) return this.wildRelief(s, l);
     // (the snowfield's own ripple is laid under everything by the seed: taken out, so the track is the same on every mountain)
     const h = this.got[0]! - baseOffsetOf(this.wild, s, l);
-    return own >= 1 ? h : h * own + super.mountainRelief(s, l) * (1 - own);
+    return own >= 1 ? h : h * own + this.wildRelief(s, l) * (1 - own);
   }
+
+  /**
+   * The mountain a track lies in, on the track's own sections, with its real ridges and run. Read with the
+   * even ridge and the middle line of the track itself (ridge, corridorCenter), the whole mountain stepped
+   * up or down by up to 10 m from one metre to the next there, a wall of rock right across the face at the
+   * first and the last section of every track. (And the relief reads what the real ridge() leaves behind.)
+   */
+  private wildRelief(s: number, l: number): number {
+    this.inWild = true;
+    const h = super.mountainRelief(s, l);
+    this.inWild = false;
+    return h;
+  }
+  private inWild = false;
 
   /** A table's value at s on the track at l, fading out behind its walls (0 on the flanks). */
   private inside(s: number, l: number, pick: (t: Track) => Float32Array): number {
@@ -156,7 +170,7 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     return v * (1 - smooth((e - Math.max(t.left[i]!, t.right[i]!) * WALL_RUN) / 5));
   }
 
-  override ridge(s: number, l: number): number { return trackOn(s, l) ? 0.4 : super.ridge(s, l); }
+  override ridge(s: number, l: number): number { return !this.inWild && trackOn(s, l) ? 0.4 : super.ridge(s, l); }
   override surfaceAt(s: number, l: number): GroundSample['surface'] {
     if (!trackOn(s, l)) return super.surfaceAt(s, l);
     return this.inside(s, l, ICE) > 0.6 ? 'ice' : this.inside(s, l, PACK) > 0.5 ? 'groomer' : 'powder';
@@ -197,7 +211,7 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
   /** Open, treeless ground in the endless mountain's terms: trees and all else are the track's own. */
   override freeZone(k: number, b: number): ReturnType<FeaturePlacer['freeZone']> { return onTrack(k, b) ? 'bowl' : super.freeZone(k, b); }
   override corridorCenter(s: number, b = 0): number {
-    const t = trackOn(s, b * BAND);
+    const t = this.inWild ? null : trackOn(s, b * BAND);
     return t ? t.centre + t.mid[Math.max(0, Math.min(t.count - 1, Math.round(s - t.from)))]! : super.corridorCenter(s, b);
   }
 
