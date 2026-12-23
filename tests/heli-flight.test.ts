@@ -144,4 +144,14 @@ describe('the snow seen from the air (HighView)', () => {
     expect(open(edgesOf(idx))).toEqual(open(edgesOf(src.slice(0, -3))));
     if (ns > 20) expect(idx.length).toBeLessThan((src.length - 3) * 0.34);
   });
+
+  it('leaves the cells asked for as they are, and closes round them', () => {
+    const src = tile(33, 33, () => false).slice(0, -3), out = new Uint32Array(src.length), idx = [...out.subarray(0, coarsen(src, src.length, 33, 33, out, (i, j) => Math.hypot(i - 16, j - 16) < 8))];
+    const tris = (t: number[]): Set<string> => new Set(Array.from({ length: t.length / 3 }, (_, k) => t.slice(k * 3, k * 3 + 3).join()));
+    const now = tris(idx);
+    for (const t of tris(src)) if (t.split(',').every((v) => Math.hypot(Math.floor(+v / 33) - 16, (+v % 33) - 16) < 7)) expect(now.has(t)).toBe(true);
+    const edges = new Set(idx.map((v, k) => `${v}>${idx[k % 3 === 2 ? k - 2 : k + 1]}`)), rim = (v: number): boolean => v < 33 || v >= 32 * 33 || v % 33 === 0 || v % 33 === 32;
+    for (const e of edges) { const [a, b] = e.split('>').map(Number) as [number, number]; if (!edges.has(`${b}>${a}`)) expect(rim(a) && rim(b)).toBe(true); }
+    expect(idx.length).toBeLessThan(src.length * 0.5);
+  });
 });

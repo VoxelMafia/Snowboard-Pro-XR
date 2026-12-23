@@ -33,7 +33,7 @@ export function buildMountainViews(deps: MountainViewDeps) {
   scene.add(terrainView.group);
   // Real trench geometry under the rider (?trench=0 falls back to the shaded flat track).
   const powderPatch = params.get('trench') === '0' ? null
-    : quality.name === 'desktop' ? new PowderPatch(terrainView, trailMap, seed, 14, 24) : new PowderPatch(terrainView, trailMap, seed, 8, 16);
+    : quality.name === 'desktop' ? new PowderPatch(terrainView, trailMap, seed, 14, 24) : new PowderPatch(terrainView, trailMap, seed, 8, 16, 6);
   if (powderPatch) scene.add(powderPatch.mesh);
   // Terrain LOD: a coarse far ring tucked just under the fine near ring (Quest profile).
   // The far ring samples the mountain on its own coarse grid. Reading it through the 1 m physics

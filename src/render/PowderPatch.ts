@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createSnowMaterial } from './SnowMaterial';
+import { coarsen } from '../heli/HighView';
 import type { TerrainRenderer } from './TerrainRenderer';
 import type { TrailMap } from './TrailMap';
 
@@ -42,8 +43,9 @@ export class PowderPatch {
   /**
    * @param cells terrain cells across the patch (even)
    * @param sub fine cells per terrain cell
+   * @param fine metres round its middle in which all of them are drawn; further out, where no track is deep, every other one
    */
-  constructor(private readonly terrain: TerrainRenderer, private readonly trail: TrailMap, seed: number, private readonly cells: number, sub: number) {
+  constructor(private readonly terrain: TerrainRenderer, private readonly trail: TrailMap, seed: number, private readonly cells: number, sub: number, fine = Infinity) {
     const n = cells * sub + 1;
     const g = new THREE.BufferGeometry();
     // Never read (the shader makes its own): without a normal three would shade every triangle flat.
@@ -60,7 +62,11 @@ export class PowderPatch {
         idx[k++] = b; idx[k++] = e; idx[k++] = d;
       }
     }
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    if (fine < Infinity) {
+      const out = new Uint32Array(idx.length), step = terrain.grid.cell / sub, mid = n / 2 - 1.5;
+      k = coarsen(idx, k, n, n, out, (i, j) => Math.hypot(i - mid, j - mid) * step < fine);
+      g.setIndex(new THREE.BufferAttribute(out.slice(0, k), 1));
+    } else g.setIndex(new THREE.BufferAttribute(idx, 1));
     const mat = createSnowMaterial(seed, undefined, { table: this.table, cells, sub, step: terrain.grid.cell / sub });
     mat.stencilWrite = true;
     mat.stencilRef = 1;

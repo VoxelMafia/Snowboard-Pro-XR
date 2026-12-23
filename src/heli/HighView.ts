@@ -3,15 +3,15 @@ import * as THREE from 'three';
 /** The near ring's tiles as TerrainRenderer lays them: the quads of a grid of ns x nl points first in the index (without those a tunnel or a kicker lays itself), then all else. */
 export interface Tiles { group: THREE.Object3D; grid: { ns: number; nl: number } }
 
-/** Metres from a tile's edge (about) at which it changes, near the snow and from high up, and how much nearer it changes back. */
-const FROM = 50, HIGH = 5, BACK = 12;
+/** Metres from a tile's edge (about) at which it changes, in the air near the snow and from high up, riding, and how much nearer it changes back. */
+const FROM = 50, HIGH = 5, RIDING = 45, BACK = 12;
 
 /** A tile drawn coarse: its own index and how much of it was drawn, to be put back. */
 interface Coarse { index: THREE.BufferAttribute; own: THREE.BufferAttribute; version: number; drawn: number; count: number }
 
 /**
- * Seen from the air there are half as many tiles again of the fine snow in the picture as from the
- * ground, too many for the headset. The ones further off are drawn with every other point of their
+ * The fine snow is half of all the headset draws, and from the air there are half as many tiles again
+ * of it in the picture: too many for it. The ones further off are drawn with every other point of their
  * grid: a quarter of the triangles, the same light on them (the points keep their normals), and the
  * outline point for point as it was, round a tunnel or a kicker too, so that no gap opens.
  */
@@ -21,15 +21,13 @@ export class HighView {
   private readonly plain = new Map<THREE.BufferAttribute, THREE.BufferAttribute>();
   private plainCount = 0;
   private readonly at = new THREE.Vector3();
-  private some = false;
+  private readonly end = new THREE.Vector3();
 
   constructor(private readonly tiles: Tiles) {}
 
-  /** Once a frame. `clear`: height over the snow. `eye`: render space. Back on the snow the tiles return to fine as the rider nears them, not all at once in view. */
+  /** Once a frame. `clear`: height over the snow. `eye`: render space. Tiles return to fine as the rider nears them, not all at once in view. */
   update(aloft: boolean, clear: number, eye: THREE.Vector3): void {
-    if (!aloft && !this.some) return;
-    this.some = false;
-    const from = aloft ? Math.max(HIGH, FROM - clear * 1.5) : FROM;
+    const from = aloft ? Math.max(HIGH, FROM - clear * 1.5) : RIDING;
     const list = this.tiles.group.children;
     // (one a frame: it takes a moment)
     let made = false;
@@ -37,19 +35,26 @@ export class HighView {
       const mesh = list[i] as THREE.Mesh, g = mesh.geometry;
       if (!mesh.isMesh || (mesh as unknown as THREE.InstancedMesh).isInstancedMesh || !mesh.visible || !g.index || !g.boundingSphere) continue;
       const c = this.coarse.get(g), is = c !== undefined && g.index === c.index;
-      const off = this.at.copy(g.boundingSphere.center).add(mesh.position).distanceTo(eye) - g.boundingSphere.radius;
+      const off = aloft ? this.at.copy(g.boundingSphere.center).add(mesh.position).distanceTo(eye) - g.boundingSphere.radius : this.across(mesh, eye);
       if (is && off < from - BACK) {
         g.setIndex(c.own);
         g.setDrawRange(0, c.drawn);
-      } else if (is) this.some = true;
-      else if (aloft && !made && off > from) {
+      } else if (!is && !made && off > from) {
         const now = this.make(g, c);
         made = true;
         g.setIndex(now.index);
         g.setDrawRange(0, now.count);
-        this.some = true;
       }
     }
+  }
+
+  /** How far the eye is from the tile, a strip across the hill far wider than it is deep: from the line along its middle, less half its depth. */
+  private across(tile: THREE.Mesh, eye: THREE.Vector3): number {
+    const p = tile.geometry.getAttribute('position'), { ns, nl } = this.tiles.grid, row = (ns >> 1) * nl, col = nl >> 1;
+    const half = this.at.fromBufferAttribute(p, col).distanceTo(this.end.fromBufferAttribute(p, (ns - 1) * nl + col)) / 2;
+    const a = this.at.fromBufferAttribute(p, row).add(tile.position), b = this.end.fromBufferAttribute(p, row + nl - 1).add(tile.position).sub(a);
+    const t = Math.min(1, Math.max(0, ((eye.x - a.x) * b.x + (eye.y - a.y) * b.y + (eye.z - a.z) * b.z) / b.lengthSq()));
+    return a.addScaledVector(b, t).distanceTo(eye) - half;
   }
 
   private make(g: THREE.BufferGeometry, was: Coarse | undefined): Coarse {
@@ -77,9 +82,9 @@ let has = new Uint8Array(0), big = new Uint8Array(0);
 /**
  * `src` (its first `count`) with the grid quads at its beginning, of an ns x nl grid, drawn over every
  * other point, into `out`; along the outline, and wherever quads are missing, over every point.
- * What comes after the grid is copied. Returns the new count.
+ * What comes after the grid is copied. `fine`: grid cells to leave as they are. Returns the new count.
  */
-export function coarsen(src: ArrayLike<number>, count: number, ns: number, nl: number, out: Uint32Array): number {
+export function coarsen(src: ArrayLike<number>, count: number, ns: number, nl: number, out: Uint32Array, fine?: (i: number, j: number) => boolean): number {
   const w = nl - 1, h = ns - 1, cw = Math.ceil(w / 2), ch = Math.ceil(h / 2);
   if (has.length < w * h) { has = new Uint8Array(w * h); big = new Uint8Array(cw * ch); }
   has.fill(0);
@@ -90,7 +95,7 @@ export function coarsen(src: ArrayLike<number>, count: number, ns: number, nl: n
     has[i * w + j] = 1;
   }
   const there = (i: number, j: number): boolean => i >= h || j >= w || has[i * w + j] === 1;
-  for (let i = 0; i < ch; i++) for (let j = 0; j < cw; j++) big[i * cw + j] = there(2 * i, 2 * j) && there(2 * i + 1, 2 * j) && there(2 * i, 2 * j + 1) && there(2 * i + 1, 2 * j + 1) ? 1 : 0;
+  for (let i = 0; i < ch; i++) for (let j = 0; j < cw; j++) big[i * cw + j] = !fine?.(2 * i, 2 * j) && there(2 * i, 2 * j) && there(2 * i + 1, 2 * j) && there(2 * i, 2 * j + 1) && there(2 * i + 1, 2 * j + 1) ? 1 : 0;
   const isBig = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < ch && j < cw && big[i * cw + j] === 1;
   for (let ci = 0; ci < ch; ci++) for (let cj = 0; cj < cw; cj++) {
     const i = 2 * ci, j = 2 * cj, i1 = Math.min(h, i + 2), j1 = Math.min(w, j + 2);
