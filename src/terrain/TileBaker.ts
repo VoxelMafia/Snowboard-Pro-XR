@@ -8,6 +8,7 @@ import { MountainSpline } from './MountainSpline';
 import { cliffCrags } from './CliffCrags';
 import { TunnelMesher } from './TunnelMesher';
 import { KickerPatcher } from './KickerPatch';
+import { LipRows } from './LipRows';
 
 /** The shape of one ring's tiles. Plain numbers, so it can be sent to the mountain thread. */
 export interface TileGrid {
@@ -86,6 +87,9 @@ class TileViews {
   }
 }
 
+/** The coarsest cell, metres, whose rows are laid along the lips. */
+const LIP_CELL = 2;
+
 /**
  * Bakes one tile of mountain: vertices, shading channels, trees and boulders, as numbers only. Runs
  * on the mountain thread (MountainWorker) so the riding thread makes none of it, or in slices on
@@ -108,10 +112,13 @@ export class TileBaker {
   private readonly o = new THREE.Vector3();
   private mesher: TunnelMesher | null = null;
   private kickerPatcher: KickerPatcher | null = null;
+  /** Rows laid along the take-offs' edges (null: a ring too coarse to show one). */
+  private readonly lips: LipRows | null;
 
   constructor(private readonly gen: ChunkGenerator, private readonly features: FeaturePlacer | null, private readonly grid: TileGrid) {
     this.layout = tileLayout(grid);
     this.shape = gen.spline instanceof MountainSpline ? gen.spline.shape : null;
+    this.lips = features && grid.cell <= LIP_CELL ? new LipRows(features) : null;
     this.ice = new Float32Array(grid.ns * grid.nl);
     this.water = new Float32Array(grid.ns * grid.nl);
     this.held = new Uint8Array(grid.ns * grid.nl);
@@ -155,13 +162,15 @@ export class TileBaker {
     for (let c = Math.floor(s0 / gen.chunkLength); c <= Math.floor((s0 + this.grid.tileLength) / gen.chunkLength); c++) {
       for (let q = gen.lateralIndex(l0); q <= gen.lateralIndex(l0 + this.grid.tileWidth); q++) yield* gen.prepare(c, q);
     }
+    this.lips?.read(s0, s0 + grid.tileLength, l0, l0 + grid.tileWidth, 2 * grid.cell);
     sp.toWorldXZ(s0, l0, this.w);
     o.set(Math.round(this.w[0]!), Math.round(this.height(s0, l0)), Math.round(this.w[1]!));
     for (let i = 0; i < this.grid.ns; i++) {
       yield;
-      const s = i === this.grid.ns - 1 ? s0 + this.grid.tileLength : s0 + i * this.grid.cell;
+      const row = i === this.grid.ns - 1 ? s0 + this.grid.tileLength : s0 + i * this.grid.cell;
       for (let j = 0; j < this.grid.nl; j++) {
         const lg = j === this.grid.nl - 1 ? l0 + this.grid.tileWidth : l0 + j * this.grid.cell;
+        const s = this.lips ? this.lips.at(row, lg, grid.cell, false) : row;
         // (on a mountain's face the grid ends at its ridge line: what lies past it is drawn up to that line)
         const l = sp.hold(s, lg);
         sp.toWorldXZ(s, l, this.w);
@@ -304,7 +313,7 @@ export class TileBaker {
     // (in slots of their own after the tunnel's, so a kicker never takes a tunnel's room, nor its box)
     const kickerCap = grid.kickerCap ?? 0;
     if (this.features && tunnelCap > 0 && kickerCap > 0) {
-      const kp = (this.kickerPatcher ??= new KickerPatcher(this.features, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out)));
+      const kp = (this.kickerPatcher ??= new KickerPatcher(this.features, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out), this.lips));
       const used = patch ? patch.verts : 0, kt = { ...tt, base: tt.base + used, cap: tunnelCap + kickerCap - used };
       const more = kp.mesh(kt, slot, slot.tunnelIdx.subarray(patch ? patch.tris * 3 : 0), patch);
       if (more) {
