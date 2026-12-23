@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { heliPeaks } from '../src/progress/Progress';
 import { makeRoads } from '../src/progress/RoadWorld';
@@ -5,6 +6,7 @@ import { CarSave } from '../src/progress/CarSave';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer, SPAWN_L, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
+import { KickerRenderer } from '../src/render/KickerRenderer';
 
 /** The riding thread's placer, set up as main.ts sets it up. */
 function riding(seed: number): FeaturePlacer {
@@ -54,4 +56,25 @@ describe('props on the faces', () => {
       for (let c = 2; c < 30; c++) for (let b = -2; b <= 2; b++) for (const r of fp.rocks(c, b)) expect(r.ice === true && !r.stump).toBe(true);
     }
   }, 120_000);
+});
+
+describe('the kicker view beside a mountain thread', () => {
+  it('waits for far sections instead of laying them out in the middle of a frame, and takes them as they come', () => {
+    const here = riding(1337), there = mountain(1337), kickers = here.kickers.bind(here), asked: string[] = [];
+    const terrain = (here as unknown as { terrain: ChunkGenerator }).terrain;
+    const view = new KickerRenderer(here, terrain, 1, new THREE.Vector4(0, -1, 0, 0), 700, 400, 12);
+    here.kickers = (k: number, b: number) => { asked.push(`${k}/${b}`); return kickers(k, b); };
+    let alive = true;
+    view.waits = () => alive;
+    // Standing on a face's edge at the summit, then a step to either side of it.
+    for (const l of [SPAWN_L, SPAWN_L - 0.01, SPAWN_L + 5]) view.update(SPAWN_S, l);
+    expect(asked).toEqual([]);
+    here.adoptSection(2, -1, there.section(2, -1) as never, there.tunnels.tunnels(2, -1) as never);
+    view.update(SPAWN_S, SPAWN_L);
+    expect(asked[0]).toBe('2/-1');
+    expect(here.sectionReady(2, 1)).toBe(false);
+    alive = false; // the thread stopped: they are laid out here again
+    for (let i = 0; i < 12; i++) view.update(SPAWN_S, SPAWN_L);
+    expect(here.sectionReady(2, 1)).toBe(true);
+  }, 60_000);
 });
