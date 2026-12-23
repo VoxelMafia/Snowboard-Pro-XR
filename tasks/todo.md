@@ -123,7 +123,7 @@ a stand-in pad, a phone, the headset emulator, and two browsers in one room by t
 - [x] Spray of grains instead of puffs, low ribbon while gliding, snow wind
 - [x] Drawing cost, freezes, all tests compared with the version before
 - [ ] Merged with the trail fix for the caves
-- [ ] Snow blowing off the crests
+- [x] Snow blowing off the crests
 - [ ] Ridden in a real headset
 
 Review: numbers in `docs/improvement-loop.md`, round 8. The failing tests all fail on the version before too.

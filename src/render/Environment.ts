@@ -187,7 +187,7 @@ export class Environment {
     scene.add(this.sky);
 
     // The far massif: granite needles above snowfields, lit by the low sun and sunk in valley haze.
-    this.ranges.add(this.massif = makeBackdrop(seed + 1, rangeSegments, { sunDir: SUN_DIR, ...this.range, veil: SKY_LOOK.veil }));
+    this.ranges.add(this.massif = makeBackdrop(seed + 1, rangeSegments, { sunDir: SUN_DIR, ...this.range, veil: SKY_LOOK.veil, time: SKY_LOOK.time }));
     scene.add(this.ranges);
 
     // Cool sky fill from above, cool bounce from the snow: long blue shadows against the amber sun.

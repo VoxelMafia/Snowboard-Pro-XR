@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { valueNoise2 } from '../core/Rng';
 import { SEA_GLSL } from './CloudSea';
+import { crestSnow, crests } from './CrestSnow';
 import { GULLY_GLSL, gully } from './Gullies';
 import { buildCrags } from './RockCrags';
 import { drawInView } from './RoundView';
@@ -335,6 +336,8 @@ export interface BackdropColors {
   hazeWarm: THREE.Color;
   /** Falling-snow veil 0..1 (living/Weather): a shower swallows the far range. */
   veil?: { value: number };
+  /** Seconds, for the snow that blows off the crests. */
+  time?: { value: number };
 }
 
 /**
@@ -518,5 +521,7 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
   m.frustumCulled = false;
   drawInView(m);
   m.renderOrder = -5;
+  const { uSunDir, uSunCol, uSkyCol, uHaze, uVeil } = mat.uniforms as Record<string, THREE.IUniform>;
+  m.add(crestSnow(crests(posAll, detail ? 24 : 8, detail ? 0.15 : 0.4), { uSunDir: uSunDir!, uSunCol: uSunCol!, uSkyCol: uSkyCol!, uHaze: uHaze!, uVeil: uVeil!, uTime: colors.time ?? { value: 0 } }));
   return m;
 }
