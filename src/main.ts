@@ -422,7 +422,7 @@ xr.onChoice = (what) => {
   const s = physics.state;
   if (!xr.riding || atHeli || runOver || flow.state !== 'run' || foot.active || s.crashed || s.holding || rescueHeld()) return;
   getUpSpot(getUpWorld, riderS, riderL, 0, getUpGs, getUpAt);
-  const h = spline.heading(getUpAt[0]!);
+  const h = spline.heading(getUpAt[0]!, getUpAt[1]!);
   spline.toWorldXZ(getUpAt[0]!, getUpAt[1]!, getUpXZ);
   physics.resetEdgeHold(getUpXZ[0]!, getUpXZ[1]!, Math.sin(h), -Math.cos(h));
   physics.state.time = rideTime;
@@ -1137,7 +1137,7 @@ const FALL_BACK = 4.5, RIDE_BACK = xr.rig.droneBack, RIDE_UP = xr.rig.droneUp;
 /** The sound is turned down while everything stands still. */
 let hushed = false;
 /** World yaw of straight down the mountain at s. */
-function fallYawAt(s: number): number { const h = spline.heading(s); return yawOf(Math.sin(h), -Math.cos(h)); }
+function fallYawAt(s: number, l: number): number { const h = spline.heading(s, l); return yawOf(Math.sin(h), -Math.cos(h)); }
 /** Controller buttons down last frame (XRStatus.buttons). */
 let xrButtonsWas = 0;
 /** How far a get-up turns from the way the fall went toward the fall line (0 = keep it, 1 = straight down). */
@@ -1387,7 +1387,7 @@ function renderFrame(alpha: number): void {
   // The headset's view holds still through a fall, and goes dark just before the rider is up again.
   if (xr.active && s.crashed && flow.upIn < 0.5) comfort.endRun();
   const viewYaw = yawOf(viewDir.x, viewDir.z);
-  if (!xr.stopped) comfort.update(dt, s.crashed ? comfort.yaw : calmRide ? glideYaw(fallYawAt(riderS), viewYaw) : viewYaw, physics.pace);
+  if (!xr.stopped) comfort.update(dt, s.crashed ? comfort.yaw : calmRide ? glideYaw(fallYawAt(riderS, riderL), viewYaw) : viewYaw, physics.pace);
   // The whiteout between dream and summit: a page overlay on desktop, the comfort fade in the headset.
   if (xr.active) comfort.fade = Math.max(comfort.fade, flow.veil);
   else if (flow.dreaming) comfort.fade = 0; // waking is white, never the dark of a real fall

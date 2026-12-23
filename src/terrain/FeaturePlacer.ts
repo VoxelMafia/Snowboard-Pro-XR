@@ -1006,7 +1006,8 @@ export class FeaturePlacer implements RailProvider {
         if (drop > best) { best = drop; s = c; }
       }
     }
-    return { s, l: this.corridorCenter(s, band), heading: this.spline ? this.spline.heading(s) : 0, band };
+    const l = this.corridorCenter(s, band);
+    return { s, l, heading: this.spline ? this.spline.heading(s, l) : 0, band };
   }
 
   /** Summit dome: a peak, not an endless wall, so the rest of the range drops away beside it too. */

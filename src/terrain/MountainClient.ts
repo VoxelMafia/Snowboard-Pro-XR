@@ -141,10 +141,11 @@ export class MountainClient implements TileSource, ChunkSource {
   }
   private planting: Generator<void> | null = null;
 
-  /** Is everything a planted section looks at laid out (its own hits, those reaching in, the tunnels)? */
+  /** Is everything a planted section looks at laid out (its own hits, those reaching in, the tunnels)? What is not is asked for. */
   private plantable(fp: FeaturePlacer, k: number, b: number): boolean {
-    for (let q = Math.max(1, k - 1); q <= k + 1; q++) for (let c = b - 1; c <= b + 1; c++) if (!fp.sectionReady(q, c) || (c === b && !fp.tunnels.ready(q, c))) return false;
-    return true;
+    let all = true;
+    for (let q = Math.max(1, k - 1); q <= k + 1; q++) for (let c = b - 1; c <= b + 1; c++) if (!fp.sectionReady(q, c) || (c === b && !fp.tunnels.ready(q, c))) { all = false; this.askSection(q, c); }
+    return all;
   }
 
   private readonly nearby = new Float64Array(8);

@@ -76,8 +76,9 @@ a stand-in pad, a phone, the headset emulator, and two browsers in one room by t
 - [x] The whole mountain from the air: coarse ring, haze, sea of clouds
 - [x] Ride over a ridge; the next face's ground is asked for in time
 - [x] Ghosts, best run, old tracks, car and rooms over a ridge
-- [ ] Freezes near a ridge and the browser crash, measured next to the plain slope
-- [ ] Full test run, switch off and on; Quest profile
+- [x] Freezes near a ridge measured next to the plain slope: the next face is laid out, planted and made in the background from 300 m before it
+- [x] Full test run (same failures as without the mountain); Quest profile: the all-round ring at a third of its triangles
+- [ ] Headset total under 200k triangles, measured again
 - [x] Draft pull request
 - [x] Browser crash: the test command's own time limit closed the browser (an empty page "crashes" the same way)
 - [x] Today's side equal to the last bit
