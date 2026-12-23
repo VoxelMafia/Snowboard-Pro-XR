@@ -14,7 +14,7 @@ const open = async (name, q) => {
   await p.goto(U + q); await p.waitForFunction(() => window.__game, null, { timeout: 90000 });
   return p;
 };
-const st = (p) => p.evaluate(() => { const g = window.__game, c = g.campaign, q = g.physics.state; return { room: g.room.state, n: g.room.count, host: g.room.host, track: c.current, round: c.party.round, count: +c.party.count.toFixed(1), flow: g.flow.state, hold: q.holding, menu: g.menu.open, x: +q.position.x.toFixed(1), v: +g.physics.speed.toFixed(1), run: c.run?.phase, time: +(c.run?.time ?? 0).toFixed(2), clock: c.pointsText, sub: c.bestText, list: c.listName.slice(0, c.listCount).map((n, i) => `${n} ${c.listPoints[i]}`), url: location.search }; });
+const st = (p) => p.evaluate(() => { const g = window.__game, c = g.campaign, q = g.physics.state; return { room: g.room.state, n: g.room.count, host: g.room.host, track: c.current, round: c.party.round, count: +c.party.count.toFixed(1), flow: g.flow.state, hold: q.holding, menu: g.menu.open, x: +q.position.x.toFixed(1), v: +g.physics.speed.toFixed(1), run: c.run?.phase, time: +(c.run?.time ?? 0).toFixed(2), clock: c.pointsText, sub: c.bestText, ready: c.party.waiting, list: c.listName.slice(0, c.listCount).map((n, i) => `${n} ${c.listPoints[i]}`), url: location.search }; });
 const both = async (t) => { console.log(t); for (const [n, p] of [['  A', A], ['  B', B]]) console.log(n, JSON.stringify(await st(p))); };
 const shot = (p, n) => p.screenshot({ path: path.join(out, `party-${n}.jpg`), type: 'jpeg', quality: 85 });
 /** Puts the rider `before` metres above the finish, rolling. */
@@ -39,7 +39,7 @@ await A.waitForTimeout(700); await shot(A, '4-a-in');
 await near(B, 40, 20);
 await B.waitForFunction(() => window.__game.campaign.done, null, { timeout: 40000 });
 await B.waitForTimeout(1200); await both('both in'); await shot(A, '5-result-a'); await shot(B, '5-result-b');
-await A.keyboard.press('KeyR'); await A.waitForTimeout(400); await both('A ready'); await B.keyboard.press('KeyR');
+await A.keyboard.press('KeyR', { delay: 250 }); await A.waitForTimeout(400); await both('A ready'); await B.keyboard.press('KeyR', { delay: 250 });
 await A.waitForTimeout(1500); await both('rematch'); await shot(B, '6-rematch-b');
 console.log('book A', JSON.stringify(await A.evaluate(() => { const c = window.__game.campaign; return [c.list(), c.top(c.current), c.rider]; })));
 await A.waitForTimeout(6000); await both('second round');
