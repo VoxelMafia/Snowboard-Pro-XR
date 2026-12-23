@@ -10,12 +10,13 @@ const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE
  * what each caster draws into the sun's shadow map. The browser compiles side by side, but first
  * translates each shader on the one thread that also draws the page: all eighty at once and the menu
  * stands still for a second and a half. So a few go out per frame: those under `first` (the snow: by
- * far the longest to compile), then what is in the scene now, then the rest.
+ * far the longest to compile), then what is in
+ * the scene now, then the rest (`rest` false: only `first`, which has joined the scene since).
  *
  * On a slow computer the ride begins before all are done. Drawing with a shader that is not ready
- * freezes the picture until it is, so until then its object is left out of it (all but `first`).
+ * freezes the picture until it is, so until then its object is left out of it (all but the snow the first frame waits for).
  */
-export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, first: readonly THREE.Object3D[]): Promise<void> {
+export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, first: readonly THREE.Object3D[], rest = true): Promise<void> {
   const seen = new Set<unknown>(), all: THREE.Object3D[] = [], ready: Promise<unknown>[] = [];
   const add = (o: THREE.Object3D): void => {
     if (seen.has(o) || !(o as THREE.Mesh).material) return;
@@ -23,9 +24,11 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
     all.push(o);
   };
   for (const f of first) f.traverse(add);
-  const needed = all.length;
-  scene.traverseVisible(add);
-  scene.traverse(add);
+  const needed = rest ? all.length : 0;
+  if (rest) {
+    scene.traverseVisible(add);
+    scene.traverse(add);
+  }
   const layers = all.map((o) => o.layers.mask);
   for (let i = needed; i < all.length; i++) all[i]!.layers.mask = 0;
   // (one object at a time, without its children, and without counting any light a second time)

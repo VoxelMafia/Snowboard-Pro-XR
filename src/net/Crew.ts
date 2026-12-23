@@ -80,7 +80,7 @@ const REACH = 0.85, TALL = 1.4;
  * hard you met, m/s, 0 = no touch.
  */
 export function bump(me: { position: { x: number; y: number; z: number }; velocity: { x: number; y: number; z: number } }, f: Motion, dt: number): number {
-  if (f.doing === Doing.Standing || f.doing === Doing.Fallen || f.doing === Doing.Walking) return 0;
+  if (f.doing === Doing.Standing || f.doing === Doing.Fallen || f.doing >= Doing.Walking) return 0;
   const p = me.position, v = me.velocity;
   let nx = p.x - f.x, nz = p.z - f.z;
   const d = Math.hypot(nx, nz);

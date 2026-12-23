@@ -264,6 +264,13 @@ export class SoundSystem {
     });
   }
 
+  /** Where a sound made elsewhere (the helicopter's rotor) joins the mix; null before the page may play any. */
+  get out(): { ctx: AudioContext; node: AudioNode } | null {
+    if (!this.ctx || !this.master) return null;
+    return (this.outlet ??= { ctx: this.ctx, node: this.master });
+  }
+  private outlet: { ctx: AudioContext; node: AudioNode } | null = null;
+
   get muted(): boolean {
     return this._muted;
   }

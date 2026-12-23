@@ -341,7 +341,7 @@ export class TunnelMesher {
       const wall = smooth01((y - floor) / 1.5) * smooth01((-yr - 0.5) / 2);
       u = l + (c + Math.atan2(l - c, Math.max(0.01, y - floor)) * TUBE_W - l) * wall;
       // (under the vault, between its mouths: the rounded rims outside it face the open sky)
-      under = (1 - smooth01((Math.abs(l - c) - w - 0.5) / 2)) * smooth01(Math.min(s - tn0.sa, tn0.sb - s) / 3);
+      under = (1 - smooth01((Math.abs(l - c) - w - 0.5) / 2)) * smooth01(this.tunnels.fromMouth(tn0, s) / 3);
     }
     o.uv[v * 2] = u / 4; o.uv[v * 2 + 1] = s / 4;
     o.piste[v] = 0;
@@ -356,7 +356,7 @@ export class TunnelMesher {
     o.relief[v * 2] = (2 + glow) * smooth01((-yr - 0.3) / 1.2) * under;
     // Darker the further in from the mouths (Quest draws no shadows): deep blue dusk inside.
     const tn = this.tunnels.nearest(s, l, this.list);
-    const inside = tn ? smooth01((Math.min(s - tn.sa, tn.sb - s) - 3) / 16) * depth : 0;
+    const inside = tn ? smooth01((this.tunnels.fromMouth(tn, s) - 3) / 16) * depth : 0;
     // (and how far in, as aRelief.y below 0, which no open snow has: past the mouths the sun's
     // light is cut, but not on the rims round them, open to the sky)
     o.relief[v * 2 + 1] = -inside;

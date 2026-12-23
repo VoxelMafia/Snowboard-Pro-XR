@@ -5,6 +5,7 @@ import { type Feature, FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import type { MountainConfig, MountainMessage, SectionMessage } from './MountainClient';
 import { SlopeSpline } from './SlopeSpline';
 import { TileBaker } from './TileBaker';
+import type { Tunnel } from './Tunnels';
 
 /**
  * The mountain thread: the same mountain as the game's, from the same seed, baked into the buffers
@@ -27,7 +28,7 @@ function start({ seed, cell, width, loose, grid }: MountainConfig): void {
   const gen = loose ? ground : new ChunkGenerator(spline, { seed, cell, width, decorate });
   const baker = new TileBaker(gen, features, grid);
   chunk = (index, li, out) => { out.set(ground.getChunk(index, li).heights); };
-  section = (k, b) => ({ section: true, k, b, list: features.section(k, b) as Feature[] });
+  section = (k, b) => ({ section: true, k, b, list: features.section(k, b) as Feature[], tunnels: features.tunnels.tunnels(k, b) as Tunnel[] });
   tile = (index, li, out) => { for (const _ of baker.bake(out, index, li)) void _; };
   follow = (s, l) => {
     gen.evictBefore(s - 640, l, loose ? 2400 : 3200);
