@@ -23,6 +23,8 @@ export type IceState = 'schrund' | 'firn' | 'roll' | 'icefall' | 'canyon';
 
 /** Sections to one step of the glacier: one of them is broken ice. */
 const STEP = 3;
+/** Sections kept as laid out: beside a ridge some 270 are wanted at once, and one that fell out would be laid again while riding. */
+const SHEETS_KEPT = 1024;
 /** The grid a section's free ground is kept on, m, and how far into the next face it reaches (its walls may stand on the seam). */
 const CELL = 2, OVER = 10;
 /** Walls keep this far off their section's ends; and to the left and right this far off its bounds, so no two sections' walls stand closer than a ramp. */
@@ -191,7 +193,7 @@ export class GlacierFace {
   }
 
   private keep(key: number, sheet: Sheet): void {
-    if (this.sheets.size > 256 && !this.sheets.has(key)) this.sheets.delete(this.sheets.keys().next().value!);
+    if (this.sheets.size > SHEETS_KEPT && !this.sheets.has(key)) this.sheets.delete(this.sheets.keys().next().value!);
     this.sheets.set(key, sheet);
   }
 
