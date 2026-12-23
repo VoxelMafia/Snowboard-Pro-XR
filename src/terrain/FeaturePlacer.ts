@@ -474,6 +474,27 @@ export class FeaturePlacer implements RailProvider {
     return this.n0.at(s * 0.02, l * 0.02) * 1.2 + this.n7.at(s * 0.08, l * 0.08) * 0.25 + this.mountainRelief(s, l); // (baseOffsetOf)
   }
 
+  /**
+   * The same as the course is laid out on it. No hit is ever moved: where the snow of a side is put right after its
+   * hits were laid (a wall taken away, a climb smoothed), the designers go on reading it as it was, and the hits
+   * stand on the new snow in their old places. What they are drawn and ridden on is groundOffset.
+   */
+  laidOffset(s: number, l: number): number {
+    this.laying = true;
+    const h = this.groundOffset(s, l);
+    this.laying = false;
+    return h;
+  }
+  /** What hit f adds to the ground (heightAt) as the course is laid out on it: a kicker is dug level into the hill it was laid on. */
+  laidHeight(f: Feature, u: number, l: number): number {
+    this.laying = true;
+    const h = this.heightAt(f, u, l);
+    this.laying = false;
+    return h;
+  }
+  /** mountainRelief is asked for the ground of the layout. */
+  protected laying = false;
+
   private readonly kickCache = new Map<number, readonly Feature[]>();
   private kickKey = NaN;
   private kickNow: readonly Feature[] = NONE;

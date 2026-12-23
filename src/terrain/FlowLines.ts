@@ -51,7 +51,7 @@ const mouthOut = (fp: FeaturePlacer, t: Tunnel): { s: number; l: number } => ({ 
 
 /** `add` and what the hits laid there add to the bare ground at (s, l), m. */
 function shaped(fp: FeaturePlacer, hits: readonly Feature[], s: number, l: number, add: number): number {
-  for (const g of hits) if (s > g.s && s < g.s + g.length && Math.abs(l - g.lateral) < g.width / 2 + 45) add += fp.heightAt(g, s - g.s, l);
+  for (const g of hits) if (s > g.s && s < g.s + g.length && Math.abs(l - g.lateral) < g.width / 2 + 45) add += fp.laidHeight(g, s - g.s, l);
   return add;
 }
 
@@ -69,7 +69,7 @@ function groundAt(fp: FeaturePlacer, b: number, lip: number, l: number, open: bo
     let h = kept.y[i]!;
     if (h === h) return h; // (neither NaN nor past the end)
     let own = bare.y[j]!;
-    if (!(own === own)) bare.y[j] = own = fp.runY(at) + fp.groundOffset(at, l);
+    if (!(own === own)) bare.y[j] = own = fp.runY(at) + fp.laidOffset(at, l);
     let add = 0;
     for (let k = Math.max(k0, Math.floor((at - PAST) / L)), top = Math.min(k1, Math.floor(at / L)); k <= top; k++) add = shaped(fp, (hits[k - k0] ??= over(fp, k, b, side, l)), at, l, add);
     kept.y[i] = h = own + add;
@@ -135,8 +135,8 @@ function even(fp: FeaturePlacer, g: Feature, f: Feature): boolean {
   const half = f.width / 2 + 1;
   let p1 = NaN, p2 = NaN;
   for (let s = f.s; s <= f.s + f.length; s += 4) {
-    const m = fp.heightAt(g, s - g.s, f.lateral);
-    if (Math.abs(fp.heightAt(g, s - g.s, f.lateral - half) - m) > 0.18 * half || Math.abs(fp.heightAt(g, s - g.s, f.lateral + half) - m) > 0.18 * half) return false;
+    const m = fp.laidHeight(g, s - g.s, f.lateral);
+    if (Math.abs(fp.laidHeight(g, s - g.s, f.lateral - half) - m) > 0.18 * half || Math.abs(fp.laidHeight(g, s - g.s, f.lateral + half) - m) > 0.18 * half) return false;
     if (Math.abs(m - 2 * p1 + p2) > 0.35 || m - p1 > 1.6) return false;
     p2 = p1; p1 = m;
   }

@@ -502,11 +502,11 @@ export class Tunnels {
     let y0 = NaN;
     for (let u = from - 16; u <= to + 24; u += 4) {
       const s = t.sa + u, p = this.at(t, r, Math.min(t.sb, Math.max(t.sa + from, s))), c = p.c, off = Math.abs(c - g.lateral);
-      const y = this.bareAt(s, c);
+      const y = this.laidAt(s, c);
       if (!Number.isNaN(y0) && ((y0 - y) / (4 * Math.cos(fp.pitchAt(s))) > GAL_GRADE || y > y0 - 0.4)) return false;
       y0 = y;
       const inside = u > from + 14 && u < to - 14;
-      if (Math.abs(this.bareAt(s, c + TUBE_W) - this.bareAt(s, c - TUBE_W)) > 2 * TUBE_W * (inside ? GAL_LEAN_IN : GAL_LEAN)) return false;
+      if (Math.abs(this.laidAt(s, c + TUBE_W) - this.laidAt(s, c - TUBE_W)) > 2 * TUBE_W * (inside ? GAL_LEAN_IN : GAL_LEAN)) return false;
       // A whole roof under the rim, side to side.
       const roofed = off > g.width / 2 + 5 + TUBE_W && off < g.width / 2 + g.deck - 16;
       if (roofed && u > from && u < to && fp.heightAt(g, s - g.s, c) < TUBE_H + GAL_ROOF) return false;
@@ -627,7 +627,7 @@ export class Tunnels {
   /** The ground at (s, l) with the hits on it, m (without snow or spurs). */
   private openGround(s: number, l: number, hits: readonly Feature[]): number {
     let h = this.columnAt(s, l);
-    for (const f of hits) if (s > f.s && s < f.s + f.length && Math.abs(l - f.lateral) < f.width / 2 + 45) h += this.fp.heightAt(f, s - f.s, l);
+    for (const f of hits) if (s > f.s && s < f.s + f.length && Math.abs(l - f.lateral) < f.width / 2 + 45) h += this.fp.laidHeight(f, s - f.s, l);
     return h;
   }
 
@@ -744,8 +744,8 @@ export class Tunnels {
     for (const r of t.routes) {
       let p2 = NaN, p1 = NaN;
       for (let s = t.sa; s <= t.sb; s += 4) {
-        const c = this.at(t, r, s).c, y = this.bareAt(s, c);
-        if (Math.abs(this.bareAt(s, c + TUBE_W) - this.bareAt(s, c - TUBE_W)) > TUBE_W * 2 * 0.8) return false;
+        const c = this.at(t, r, s).c, y = this.laidAt(s, c);
+        if (Math.abs(this.laidAt(s, c + TUBE_W) - this.laidAt(s, c - TUBE_W)) > TUBE_W * 2 * 0.8) return false;
         if (!Number.isNaN(p2) && Math.abs(p2 - 2 * p1 + y) > 2) return false;
         if (!Number.isNaN(p1) && y > p1 + 0.2) return false;
         p2 = p1; p1 = y;
@@ -793,7 +793,7 @@ export class Tunnels {
     for (const f of hits) {
       if (f.kind === 'box' || f.kind === 'rail' || f.kind === 'glade') continue;
       const u = s - f.s;
-      if (u > 0 && u < f.length && Math.abs(l - f.lateral) < f.width / 2 + 40) add += this.fp.heightAt(f, u, l);
+      if (u > 0 && u < f.length && Math.abs(l - f.lateral) < f.width / 2 + 40) add += this.fp.laidHeight(f, u, l);
     }
     return add;
   }
@@ -841,7 +841,7 @@ export class Tunnels {
       this.offsets.set(l, (line = new Map()));
     }
     let y = line.get(s);
-    if (y === undefined) line.set(s, (y = this.fp.groundOffset(s, l)));
+    if (y === undefined) line.set(s, (y = this.fp.laidOffset(s, l)));
     return y;
   }
   private readonly offsets = new Map<number, Map<number, number>>();
@@ -898,7 +898,10 @@ export class Tunnels {
     return this.bareY[slot]!;
   }
 
-  /** As bareAt, for the search that asks about the same few lines down a face again and again: kept every 2 m down each. */
+  /** The bare ground the systems are laid out on (FeaturePlacer.laidOffset). */
+  private laidAt(s: number, l: number): number { return this.fp.runY(s) + this.fp.laidOffset(s, l); }
+
+  /** As laidAt, for the search that asks about the same few lines down a face again and again: kept every 2 m down each. */
   private columnAt(s: number, l: number): number {
     if (this.column.size > 40000) this.column.clear();
     const i = Math.floor(s / 2), f = s / 2 - i, a = this.columnNode(i, l);
@@ -908,7 +911,7 @@ export class Tunnels {
   private columnNode(i: number, l: number): number {
     const key = i * 65536 + Math.round(l * 4) + 32768;
     let y = this.column.get(key);
-    if (y === undefined) this.column.set(key, (y = this.fp.runY(i * 2) + this.fp.groundOffset(i * 2, l)));
+    if (y === undefined) this.column.set(key, (y = this.fp.runY(i * 2) + this.fp.laidOffset(i * 2, l)));
     return y;
   }
 

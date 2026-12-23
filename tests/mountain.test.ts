@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { campaignWorld } from '../src/campaign/CampaignPlacer';
 import { ChunkGenerator, type TerrainChunk } from '../src/terrain/ChunkGenerator';
 import { SPAWN_L, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import { FACE_0_L, FACE_STRIP, FACES } from '../src/terrain/MountainShape';
@@ -134,6 +135,23 @@ describe('the mountain with every face (?mountain=1)', () => {
     }
     console.log('drop at 150/400/1200/3000 m, every 15 deg:', drops.join('  '));
   }, 120000);
+
+  it('runs down from the summit on every side: whoever rides straight down its middle is never stopped by a climb', () => {
+    for (const seed of [1337, 7]) {
+      const { spline, features } = campaignWorld(seed, true);
+      for (let face = 0; face < FACES; face++) for (let x = -160; x <= 160; x += 40) {
+        const l = FACE_0_L + face * FACE_STRIP + x;
+        let low = Infinity, climb = 0, at = 0;
+        for (let s = 440; s <= 1700; s += 4) {
+          const y = spline.y(s) + features.groundOffset(s, l);
+          low = Math.min(low, y);
+          if (y - low > climb) { climb = y - low; at = s; }
+        }
+        // (55 m on the canyon's side, where its gullies came up again out of 137 m)
+        expect(climb, `seed ${seed}, side ${face}, ${x} m off its middle, up to s ${at}`).toBeLessThan(12);
+      }
+    }
+  });
 
   it('keeps the middle of today\'s face as it is: ground, snow and hits', () => {
     const plain = build(false);

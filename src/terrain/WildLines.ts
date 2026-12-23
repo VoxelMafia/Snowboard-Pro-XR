@@ -134,8 +134,8 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
     near.length = 0;
     for (const g of laid) if (g.kind !== 'glade' && g.s < f.s + 90 && g.s + g.length > f.s && Math.abs(g.lateral - l) < g.width / 2 + 40 + (g.kind === 'couloir' ? g.deck + 16 : 0)) near.push(g); // (a gorge's rims reach far past its floor)
     const at = (s: number): number => {
-      let y = fp.runY(s) + fp.groundOffset(s, l) + fp.heightAt(f, s - f.s, l);
-      for (let i = 0; i < near.length; i++) y += fp.heightAt(near[i]!, s - near[i]!.s, l);
+      let y = fp.runY(s) + fp.laidOffset(s, l) + fp.laidHeight(f, s - f.s, l);
+      for (let i = 0; i < near.length; i++) y += fp.laidHeight(near[i]!, s - near[i]!.s, l);
       return y;
     };
     // (read the way the terrain mesh carries it: a vertex every metre, straight between)
@@ -185,7 +185,7 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
    * (rise per metre down the run): on a steep face the crew builds a short, steep ramp.
    */
   const ramp = (s: number, l: number): number => {
-    const grade = Math.tan(fp.pitchAt(s)) + (fp.groundOffset(s - 8, l) - fp.groundOffset(s, l)) / 8;
+    const grade = Math.tan(fp.pitchAt(s)) + (fp.laidOffset(s - 8, l) - fp.laidOffset(s, l)) / 8;
     return Math.max(2.2, Math.min(4.2, 2 / (grade + 0.3)));
   };
   const table = (s: number, l: number, H: number, w = 8): Feature[] => {
@@ -210,7 +210,7 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
   /** A wind lip on the lee of the cross-slope: it faces the side the ground falls away to. */
   const lip = (s: number, l: number, H: number): Feature[] => {
     const f = mk('windLip', s, l);
-    const across = fp.groundOffset(s + 15, l - 8) - fp.groundOffset(s + 15, l + 8);
+    const across = fp.laidOffset(s + 15, l - 8) - fp.laidOffset(s + 15, l + 8);
     f.side = across >= 0 ? 1 : -1;
     f.height = H; f.length = 30; f.width = 10;
     return [f];
@@ -374,7 +374,7 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
     return null;
   }
   function tryTarn(len: number, width: number, bank: number): Feature | null {
-    const H = (s: number, l: number): number => fp.runY(s) + fp.groundOffset(s, l);
+    const H = (s: number, l: number): number => fp.runY(s) + fp.laidOffset(s, l);
     // (one footprint tried at every spot, its shore bank counted in: the tarn itself is made once)
     const cand = mk('pond', 0, 0);
     n--;
@@ -419,7 +419,7 @@ export function designWild(fp: FeaturePlacer, k: number, b: number, laid: readon
           if (g.kind === 'glade' || s < g.s - 3 || s > g.s + g.length + 3) continue;
           if (Math.abs(l - g.lateral) < g.width / 2 + TRAIL_CLEAR + 1.5) clear = false;
           // (a landform reaches past its width: a gully rim, a spine flank, a couloir wall)
-          else if (REACHES.has(g.kind) && Math.abs(l - g.lateral) < g.width / 2 + 40 && (Math.abs(fp.heightAt(g, s - g.s, l - TRAIL_CLEAR)) > 0.5 || Math.abs(fp.heightAt(g, s - g.s, l + TRAIL_CLEAR)) > 0.5)) clear = false;
+          else if (REACHES.has(g.kind) && Math.abs(l - g.lateral) < g.width / 2 + 40 && (Math.abs(fp.laidHeight(g, s - g.s, l - TRAIL_CLEAR)) > 0.5 || Math.abs(fp.laidHeight(g, s - g.s, l + TRAIL_CLEAR)) > 0.5)) clear = false;
         }
         if (clear && runFrom < 0) runFrom = u;
         if ((!clear || u + 3 > END) && runFrom >= 0) {

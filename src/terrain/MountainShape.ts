@@ -27,6 +27,8 @@ const DEG = Math.PI / 180;
 
 /** This far to either side of a face's middle its ground stays free of gullies: the lines and tracks run there, metres. */
 const LINES = 700;
+/** Above the lines the gullies run through the middle too, from here to here down the hill, m, and lead out of their depth at most this steep and are this deep there, m. */
+const TOP_0 = 420, TOP_1 = 1150, CLIMB = 0.16, TOP_DEEP = 16;
 
 /** Face 0 starts on the broad shoulder it always had; this far to either side of its middle that is as it was, metres. */
 const SHOULDER = 340;
@@ -248,12 +250,20 @@ export class MountainShape {
   /**
    * The same in the ground that is ridden, metres: on the three new faces, beside the lines that run down
    * their middle and above them. Face 0 keeps its ground: there the gullies are only seen from afar.
+   * Up there they begin and end within a few hundred metres, and a bed 130 m deep would come up again
+   * steeper than the run falls, as would the next rib where a gully bends across the way down: no deeper there than
+   * TOP_DEEP, and than a slope of CLIMB leads out of.
+   * `laid`: as deep as they were when the hits were laid out (FeaturePlacer.laidOffset).
    */
-  carve(s: number, l: number): number {
+  carve(s: number, l: number, laid = false): number {
     const i = this.faceOf(l);
     if (i === 0) return 0;
-    const u = Math.abs(l - this.faces[i]!.centre), on = Math.max(smooth((u - LINES) / 380), smooth((s - 420) / 260) * (1 - smooth((s - 880) / 270)));
-    return on <= 0 ? 0 : on * this.gully(s, l, this.cut)[0]!;
+    const u = Math.abs(l - this.faces[i]!.centre), side = smooth((u - LINES) / 380), top = smooth((s - TOP_0) / 260) * (1 - smooth((s - TOP_1 + 270) / 270));
+    if (side <= 0 && top <= 0) return 0;
+    const g = this.gully(s, l, this.cut)[0]!;
+    if (laid || top <= side) return Math.max(side, top) * g;
+    const room = Math.min(TOP_DEEP, CLIMB * Math.min(s - TOP_0, TOP_1 - s)), high = room * Math.tanh((top * Math.abs(g)) / room);
+    return Math.sign(g) * Math.max(side * Math.abs(g), high);
   }
 
   /** Does the mountain add nothing at (s, l) to the plain slope's own shape? (On today's face, round the line down its middle.) */
