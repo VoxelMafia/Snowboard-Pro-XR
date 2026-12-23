@@ -103,10 +103,13 @@ import { DreamVeil } from './flow/DreamVeil';
 import { getUpSpot, type GetUpWorld } from './flow/GetUp';
 import { distanceRidden, RunFlow } from './flow/RunFlow';
 import { FLY_BUTTON, XRMode } from './vr/XRMode';
+import { Arrival } from './app/Arrival';
+import { ResultCard } from './score/ResultCard';
 import { Campaign } from './campaign/Campaign';
 import { campaignWorld } from './campaign/CampaignPlacer';
 import { LocalBook } from './campaign/ScoreBook';
 import { PipeAir } from './campaign/PipeAir';
+import { trackNo, TRACKS } from './campaign/Tracks';
 import { TrackMarks } from './campaign/TrackMarks';
 import { CarSave } from './progress/CarSave';
 import { SummitDecision } from './avalanche/SummitDecision';
@@ -489,18 +492,26 @@ const foot = new OnFoot({
 const campaign = new Campaign(room, new LocalBook(browserStore()), {
   say: (text, small = '') => { competition.call(text, small); if (text.length === 1 || text === 'Go!') sound.playOneShot('takeoff', text === 'Go!' ? 0.5 : 0.3, text === 'Go!' ? 1.6 : 1, 3200); },
   lift: () => backOnBoard(0, 8),
-  restart: () => { if (flow.restart() && xr.active) comfort.blink(); },
-  ride: () => { if (menu.open) { menu.hide(); menu.onPlay?.(); } },
+  restart: () => goingTo.then(() => { if (flow.restart() && xr.active) comfort.blink(); }),
+  ride: () => goingTo.then(() => { if (menu.open) { menu.hide(); menu.onPlay?.(); } }),
   result: (card) => {
-    if (!card) { if (!runOver) banner.style.opacity = '0'; return; }
+    if (!card) { if (!runOver) resultCard.hide(); return; }
     keepBest();
-    showBanner(card.title, card.stats, card.board, [card.earned, card.next].filter(Boolean).join('  ·  '), MEDAL_COLORS[card.medal]);
-    if (xr.active) xr.showResult(card.title, [card.stats, card.board.split('\n').slice(0, 3).join('\n'), card.earned].filter(Boolean).join('\n'));
+    if (!virtualDriverMode) resultCard.show({ ...card, over: card.name, note: [card.earned, card.next].filter(Boolean).join('\n') });
+    if (xr.active) xr.showResult(`${card.name}  ·  ${card.title}`, [[card.main, card.stats].filter(Boolean).join('  ·  '), card.board.split('\n').slice(0, 3).join('\n'), card.earned].filter(Boolean).join('\n'));
   },
   friendAt: (slot) => { const p = friends.at[slot]; return p ? spline.project(p.x, p.z, riderS, friendLoc)[0]! : 0; },
   place: () => (flow.state === 'run' ? { s: riderS, l: riderL } : null),
+  flying: () => heliRide.active,
 });
 const friendLoc = new Float64Array(2);
+/** To a track's start and back: what physics and the rails' view look at round it, the rider's own ground first. */
+const goingTo = new Arrival(() => {
+  const at = campaign.bound, thread = mountains[0];
+  if (!at || !thread) return true;
+  terrain.ask(at.s, at.l);
+  return thread.laidOut(at.s - 34, at.s + 60, at.l - 30, at.l + 30) && thread.laidOut(at.s - 220, at.s + 350, at.l - 250, at.l + 250);
+});
 campaign.allOpen = params.has('unlock');
 const trackMarks = new TrackMarks(spline, features);
 scene.add(trackMarks.group);
@@ -732,47 +743,12 @@ let riderInTunnel = false;
 const tubeCam = new TubeCamera(features.tunnels, spline, terrain, origin);
 const chaseGround = (x: number, z: number): number => tubeCam.ground(x, z, groundAt(x, z));
 
-// End of run: a calm card that fades in once the rider has slid to a stop.
-const banner = document.createElement('div');
-Object.assign(banner.style, {
-  position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end',
-  paddingBottom: '14vh', gap: '10px', color: '#fff', pointerEvents: 'none', opacity: '0', transition: 'opacity 0.7s ease',
-  font: '500 17px system-ui, sans-serif', textShadow: '0 1px 10px rgba(10,30,60,0.75)',
-  background: 'linear-gradient(to top, rgba(12,26,48,0.55), rgba(12,26,48,0) 45%)',
-});
-const bannerTitle = document.createElement('div');
-bannerTitle.style.font = '600 34px system-ui, sans-serif';
-const bannerStats = document.createElement('div');
-const bannerHint = document.createElement('div');
-bannerHint.style.opacity = '0.75';
-bannerHint.textContent = 'R or Enter to drop in again';
-// The avalanche debrief: was the call right, and the one lesson of this run.
-const bannerDebrief = document.createElement('div');
-Object.assign(bannerDebrief.style, { whiteSpace: 'pre-line', textAlign: 'center', maxWidth: '760px', color: '#bff8ff' });
-// The session so far, and in a room the whole leaderboard.
-const bannerBoard = document.createElement('div');
-Object.assign(bannerBoard.style, { whiteSpace: 'pre-line', textAlign: 'center', fontVariantNumeric: 'tabular-nums' });
-banner.append(bannerTitle, bannerStats, bannerBoard, bannerDebrief, bannerHint);
-document.body.appendChild(banner);
+const resultCard = new ResultCard();
 if (virtualDriverMode) {
-  banner.style.display = 'none';
   telemetry.el.hidden = true;
   rig.hud.showStats = false;
   rig.hud.mesh.visible = false;
   vrButton.hidden = true;
-}
-
-/** The title of a track's result in the colour of its medal. */
-const MEDAL_COLORS = ['#fff', '#e8a066', '#dfe9f2', '#ffd447'] as const;
-/** The result card over the picture. */
-function showBanner(title: string, stats: string, board: string, note: string, color = '#fff'): void {
-  bannerTitle.style.color = color;
-  bannerTitle.textContent = title;
-  bannerStats.textContent = stats;
-  bannerBoard.textContent = board;
-  bannerDebrief.textContent = note;
-  banner.style.transition = 'opacity 0.7s ease';
-  banner.style.opacity = '1';
 }
 
 /** Put the rider at (s, lateral): rolling at `speed` down the fall line, or (speed < 0) standing in the heel-edge hold. */
@@ -801,8 +777,7 @@ function placeRider(atS: number, atL: number, speed: number): void {
   chase.reset();
   lastTrail.set(Infinity, 0, 0);
   runOver = false;
-  banner.style.transition = 'none';
-  banner.style.opacity = '0';
+  resultCard.hide();
   loop.restart();
 }
 
@@ -1009,7 +984,8 @@ function canFly(): boolean { return !calmRide && !(campaign.track && room.count 
 function takeHeli(target: Target | null = null): void {
   if (heliRide.active || !canFly()) return;
   // From a track's start back to the mountain: it was left there to ride the track.
-  if (campaign.track) campaign.pick(null);
+  campaign.fly();
+  goingTo.frame(true);
   if (!flow.fly()) return;
   const p = physics.state.position;
   // The menu's hovers close by, is just climbing away, or the rider stopped at it: onto its skid, and it goes on from there.
@@ -1128,6 +1104,7 @@ const loop = new GameLoop({
   step: (dt) => {
     // VR: hold the run while calibrating or while safety has paused it.
     if (xr.active && (!xr.riding || xr.paused || xr.stopped)) return;
+    if (goingTo.waiting) return;
     // Behind the menu the rider waits: standing always, riding only when alone (friends ride on, and so do you).
     if (atHeli || menu.open && !saver.on && (room.count === 0 || physics.state.holding)) return;
     markStep();
@@ -1226,10 +1203,10 @@ const loop = new GameLoop({
       return;
     }
     competition.update(room, 1);
-    bannerStats.textContent = `${distanceRidden(riderS, runStartS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`;
-    showBanner(tricks.bailText ?? 'Run over', bannerStats.textContent, competition.summary(), avyDebrief());
+    const ended = { title: tricks.bailText ?? 'Run over', stats: `${distanceRidden(riderS, runStartS).toLocaleString()} m  ·  ${tricks.score.toLocaleString()} points`, board: competition.summary(), note: avyDebrief() };
+    if (!virtualDriverMode) resultCard.show(ended);
     // In the headset the page can't be seen: the card floats in front of the rider and the view comes back.
-    if (xr.active) { comfort.resume(); xr.showResult(bannerTitle.textContent ?? '', [bannerStats.textContent, bannerBoard.textContent, avyDebrief()].filter(Boolean).join('\n')); }
+    if (xr.active) { comfort.resume(); xr.showResult(ended.title, [ended.stats, ended.board, ended.note].filter(Boolean).join('\n')); }
     trailToe.break();
     trailHeel.break();
   },
@@ -1438,6 +1415,7 @@ function renderFrame(alpha: number): void {
   updateRoom(dt, now);
   competition.update(room, dt);
   campaign.frame(dt, competition.comboText);
+  goingTo.frame();
   trackMarks.update(origin);
   if (scoreHud) {
     const on = scoreOn && !menu.open && !flow.dreaming;
@@ -1908,7 +1886,8 @@ const layOutStart = (): boolean => {
   }
   return true;
 };
-const prebuild = setInterval(() => { terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); wholeView?.update(riderS, riderL); layOutStart(); }, 0);
+let laid = 0; // (the tracks too, one a tick: else the first pick stops to lay them all out)
+const prebuild = setInterval(() => { if (laid < TRACKS.length) trackNo(laid++); terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); wholeView?.update(riderS, riderL); layOutStart(); }, 0);
 const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])];
 sound.prepare();
 void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer, scene, camera, null, snowFirst), trailMap.warm(renderer)]), new Promise((r) => setTimeout(r, 6000))])
@@ -2196,6 +2175,7 @@ function showTracks(): void {
   const t = menu.trackSource;
   if (!t) return;
   const lines: Line[] = t.list().map((c) => ({ text: c.name, value: c.locked || c.best || '', ...(t.canPick && !c.locked ? { run: () => { closeBoard(); t.pick(c.id); leaveHeli(); } } : {}) }));
+  if (t.canPick) lines.push({ text: 'Free ride', run: () => { closeBoard(); t.pick(null); leaveHeli(); } });
   lines.push({ text: 'Back', run: () => showBoard() });
   heliBoard?.show('Tracks', lines, camera, lines.findIndex((l) => l.run));
 }
@@ -2243,6 +2223,7 @@ menu.onPlay = () => {
   campaign.play();
 };
 campaign.open(params.get('track'));
+goingTo.frame(true); // (the start picture is still up: the place is laid out behind it)
 menu.setTracks(campaign);
 settings.onChange = (what) => {
   if (what === 'view') playView = settings.now.view;

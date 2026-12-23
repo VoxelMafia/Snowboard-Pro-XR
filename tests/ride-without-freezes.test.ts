@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { trackNo, TRACKS } from '../src/campaign/Tracks';
 import { Gondola } from '../src/living/Gondola';
 import { ChairLift } from '../src/living/ChairLift';
 import { Sluff } from '../src/living/Sluff';
@@ -32,7 +33,7 @@ const canvas = (): unknown => {
  * `sectionMs` for a section (ride time, not the test machine's), after `loading` seconds of start picture, and draws every frame what the Quest draws.
  * Returns whatever ground was made in the middle of a frame, by which view and where.
  */
-function ride(seed: number, lateral: number, from: number, to: number, speed: number, chunkMs: number, sectionMs: number, loading = 20, mountain = false): string[] {
+function ride(seed: number, lateral: number | ((s: number) => number), from: number, to: number, speed: number, chunkMs: number, sectionMs: number, loading = 20, mountain = false): string[] {
   let clock = 0, busy = 0, answer: (m: unknown) => void = () => undefined;
   const jobs: { m: MountainMessage | SectionMessage; ready: number }[] = [];
   vi.stubGlobal('Worker', class {
@@ -65,7 +66,8 @@ function ride(seed: number, lateral: number, from: number, to: number, speed: nu
     client.design(features, spline, 26 * 32 + 300, 400);
 
     vi.stubGlobal('document', { createElement: canvas });
-    let s = from, l = lateral;
+    const lane = typeof lateral === 'number' ? (at: number) => lateral + 25 * Math.sin(at / 60) : lateral;
+    let s = from, l = typeof lateral === 'number' ? lateral : lateral(from);
     const origin = new THREE.Vector3(), corridor = (a: number): number => features.corridorCenter(a);
     const rails = new RailRenderer(features, 12, false), kickers = new KickerRenderer(features, terrain, 2, new THREE.Vector4(0, -1, 0, 0), 26 * 32, 400, 12);
     kickers.waits = () => !client.failed;
@@ -114,7 +116,7 @@ function ride(seed: number, lateral: number, from: number, to: number, speed: nu
     };
     for (let i = 0; i < loading * 30; i++) frame();
     riding = true;
-    for (; s < to; s += speed / 30) { l = lateral + 25 * Math.sin(s / 60); frame(); }
+    for (; s < to; s += speed / 30) { l = lane(s); frame(); }
     return made;
   } finally { vi.unstubAllGlobals(); }
 }
@@ -135,4 +137,11 @@ describe('drawing the first five kilometres never makes ground', () => {
   it('round the giant mountain, beside a slow mountain thread: trees wait for every tunnel they look at', () => {
     expect(ride(1337, -460, SPAWN_S, 900, 33, 75, 330, 10, true).filter((m) => m.startsWith('trees'))).toEqual([]);
   }, 120_000);
+
+  // Three of the campaign's tracks, one of each kind of ground; all 21 with ALL_TRACKS=1 (a quarter of an hour).
+  const all = !!(globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env.ALL_TRACKS;
+  it.each(TRACKS.flatMap((d, n) => (all || ['sunset-triple', 'skylight', 'canyon-race'].includes(d.id) ? [[d.id, n] as const] : [])))('down the track %s', (_, n) => {
+    const t = trackNo(n)!;
+    for (const mountain of [false, true]) expect(ride(1337, (s) => t.centre + t.mid[Math.min(t.count - 1, Math.max(0, Math.round(s - t.from)))]!, t.start, t.finish, 33, 25, 110, 20, mountain), mountain ? 'on the giant mountain' : 'on the plain slope').toEqual([]);
+  }, 240_000);
 });
