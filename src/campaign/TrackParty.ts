@@ -36,6 +36,8 @@ export interface PartyHooks {
 export class TrackParty {
   /** Code of the track ridden (trackCode), 0 for the endless mountain. */
   code = 0;
+  /** Somebody said what this room rides, be it the endless mountain: then no track starts by itself. */
+  decided = false;
   /** The round last started, 1..255 and round again (0 = none yet), and whether it is on. */
   round = 0;
   running = false;
@@ -64,6 +66,7 @@ export class TrackParty {
   /** The host has picked a track. */
   choose(code: number): void {
     this.code = code;
+    this.decided = true;
     this.running = false;
     this.results.clear();
     this.tell();
@@ -113,11 +116,11 @@ export class TrackParty {
     return true;
   }
 
-  /** Once a frame. `first`: the track to start with when the first friend arrives and none is picked. */
+  /** Once a frame. `first`: the track to start with when the first friend arrives and nothing is picked. */
   frame(dt: number, first: () => number): void {
     const { room } = this;
     if (room.state !== 'in') {
-      if (this.inRoom) { this.inRoom = this.running = false; this.round = 0; this.friendsWere = this.dropAt = 0; this.results.clear(); }
+      if (this.inRoom) { this.inRoom = this.running = this.decided = false; this.round = 0; this.friendsWere = this.dropAt = 0; this.results.clear(); }
       return;
     }
     this.inRoom = true;
@@ -125,7 +128,7 @@ export class TrackParty {
     if (room.host && friends > 0) {
       if (this.friendsWere === 0 && !this.running) {
         // Two riders have found each other: off they go.
-        if (this.code === 0) { const code = first(); if (code !== 0) { this.code = code; this.hooks.chosen(code); } }
+        if (!this.decided) { const code = first(); this.decided = true; if (code !== 0) { this.code = code; this.hooks.chosen(code); } }
         if (this.code !== 0) this.start(); else this.tell();
       }
       if ((this.told += dt) >= TELL) this.tell();
@@ -158,6 +161,7 @@ export class TrackParty {
     const kind = d.getUint8(0);
     if (kind === TRACK_KIND && d.byteLength >= 6) {
       if (this.room.host || (!f.minds && this.round !== 0)) return true;
+      this.decided = true;
       const round = d.getUint8(1), code = d.getUint16(2), left = d.getUint16(4) / 1000;
       if (code !== this.code) { this.code = code; this.running = false; this.hooks.chosen(code); }
       if (round !== 0 && (round !== this.round || !this.running)) { this.round = round; this.open(Math.min(COUNT, left)); }

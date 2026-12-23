@@ -31,8 +31,10 @@ export interface TrackSource {
   pick(id: string | null): void;
   /** An invite's address with the track picked added to it (?track=...), or as it is for the free ride. */
   address(url: string): string;
-  /** The ride starts by itself when a friend arrives (whoever does that calls GameMenu.start()): the lobby says so. */
-  readonly startsAlone: boolean;
+  /** The track that starts by itself when a friend arrives, null when none does (free ride): the lobby says so and lets the host change it. */
+  readonly next: string | null;
+  /** The track to offer the host who has picked none. */
+  readonly suggested: string | null;
   /** The best runs ever on a track, best first; the menu shows ten. With it the Scores page has a list for every track. */
   top?(id: string): readonly HighScore[];
   /** The player's level and points over all visits, shown beside the game's name. */

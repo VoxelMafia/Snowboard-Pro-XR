@@ -93,6 +93,9 @@ export class GameMenu {
   private readonly big = el('strong', { className: 'room' });
   private readonly link = el('output', { className: 'link' });
   private readonly who = el('p');
+  private readonly together: HTMLElement;
+  private readonly plan: readonly HTMLButtonElement[];
+  private readonly when = el('p');
   private readonly note = el('p', { className: 'note' });
   /** The player's level and points over all visits. */
   private readonly rank = el('span', { className: 'rank' });
@@ -140,10 +143,13 @@ export class GameMenu {
       el('p', { textContent: `Host a room and you get a link to send. Up to ${ROOM_SIZE} riders share one mountain.` }),
       button('Host a room', () => void room.create(), 'main'),
       el('div', { className: 'join' }, this.code, button('Join', () => this.join())));
+    // What the room rides, said before anybody arrives: a track that starts by itself, or everybody free on the mountain.
+    this.plan = [button('', () => { if (this.tracks?.next === null) this.tracks.pick(this.tracks.suggested); this.draw(); }, 'plan'), button('Free ride or fly', () => { this.tracks?.pick(null); this.draw(); }, 'plan')];
+    this.together = el('div', { className: 'row together' }, this.when, ...this.plan, button('All tracks', () => this.enter('tracks')));
     this.lobby = el('div', { className: 'stack' },
       el('div', { className: 'invite' }, this.big, this.link),
       el('div', { className: 'row' }, ...this.invites('Copy invite link', 'main'), button('Leave room', () => room.leave())),
-      this.who);
+      this.together, this.who);
 
     // --- The pages
     this.list = new Choice('List', (by) => {
@@ -431,7 +437,8 @@ export class GameMenu {
     this.big.textContent = room.code;
     this.link.textContent = room.state === 'in' ? this.address.replace(/^https?:\/\//, '') : '';
     this.who.textContent = riders.length ? `With you: ${riders.map((f) => f.name).join(', ')}`
-      : `Nobody else here yet. Send a friend the link, or tell them the code.${this.tracks?.startsAlone ? ' The ride starts by itself as soon as one arrives.' : ''}`;
+      : `Nobody else here yet. Send a friend the link, or tell them the code.${!this.tracks ? '' : this.tracks.next ? ' The track starts by itself as soon as one arrives.' : ' Nothing starts by itself: ride or fly on, they join you.'}`;
+    this.drawPlan(riders.length > 0);
     this.note.textContent = room.problem ? PROBLEMS[room.problem] : room.state === 'busy' ? 'Connecting…'
       : room.state === 'in' ? 'While riding, J, Select on the pad or one raised hand in VR jumps to the next friend.' : '';
     this.note.hidden = !this.note.textContent;
@@ -468,23 +475,35 @@ export class GameMenu {
   /** A track, or null for the free ride down the endless mountain: alone straight into it, in a room back to the lobby. */
   private pickTrack(id: string | null): void {
     this.tracks?.pick(id);
-    if (this.room.state === 'in') this.enter('friends'); else this.start();
+    // (alone the pick starts the ride, as soon as the track's start is laid out: until then the menu stays, the tile marked)
+    if (this.room.state === 'in') this.enter('friends'); else this.draw();
+  }
+
+  /** The room's two ways to ride, the one that counts marked. */
+  private drawPlan(met: boolean): void {
+    const t = this.tracks, name = (id: string | null): string => t?.list().find((c) => c.id === id)?.name ?? '';
+    this.together.hidden = !t;
+    if (!t) return;
+    this.when.textContent = !t.canPick ? 'The host picks:' : met ? 'You ride:' : 'When a friend arrives:';
+    this.plan[0]!.textContent = `Track: ${name(t.next ?? t.suggested)}`;
+    this.plan.forEach((b, i) => { b.disabled = !t.canPick; b.setAttribute('aria-pressed', String((t.next === null) === (i === 1))); });
   }
 
   /** Every track at once. */
   private drawTracks(): void {
     const t = this.tracks;
     if (!t) return;
+    const chosen = this.room.state === 'in' ? t.next : t.current;
     const list = t.list(), tiles = (): HTMLElement[] => [...this.grid.querySelectorAll<HTMLElement>('.track')], had = tiles().indexOf(document.activeElement as HTMLElement);
     this.trackNote.textContent = !t.canPick ? 'The host picks the track.' : this.room.state === 'in' ? 'Pick the track for everybody in the room.' : 'Pick a track and drop in.';
     const tile = (c: TrackCard): HTMLElement => {
       const b = el('button', { type: 'button', className: 'track', disabled: !t.canPick || !!c.locked, onclick: () => this.pickTrack(c.id) },
         el('span', { textContent: c.name }), el('i', { className: MEDALS[c.medal ?? 0] ?? '', textContent: c.best ?? '' }), el('small', { textContent: c.highlight }));
-      b.setAttribute('aria-pressed', String(t.current === c.id));
+      b.setAttribute('aria-pressed', String(chosen === c.id));
       return b;
     };
     this.free.disabled = !t.canPick;
-    this.free.setAttribute('aria-pressed', String(t.current === null));
+    this.free.setAttribute('aria-pressed', String(chosen === null));
     // (each level starts with its name, and what still opens it)
     this.grid.replaceChildren(...list.flatMap((c, i) => (c.chapter === list[i - 1]?.chapter ? [tile(c)]
       : [el('h3', {}, el('span', { textContent: c.chapter }), el('small', { textContent: c.locked ?? '' })), tile(c)])));

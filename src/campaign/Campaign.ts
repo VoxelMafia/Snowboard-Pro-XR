@@ -10,7 +10,8 @@ import { LEVELS, trackIndex, trackNo, TRACKS } from './Tracks';
 export interface TrackCard { readonly id: string; readonly name: string; readonly highlight: string; readonly chapter: string; readonly medal: Medal; readonly best?: string; readonly locked?: string }
 export interface HighScore { readonly name: string; readonly points: number; readonly me: boolean; readonly text: string }
 
-export interface Card { medal: Medal; title: string; stats: string; board: string; earned: string; next: string }
+/** `name` the track's, `main` the run's time or points, `goals` what bronze, silver and gold take, `stats` what else there was. */
+export interface Card { medal: Medal; name: string; title: string; main: string; stats: string; goals: readonly string[]; board: string; earned: string; next: string }
 
 export interface CampaignHooks {
   /** Big words in front of the rider for two seconds. */
@@ -27,6 +28,8 @@ export interface CampaignHooks {
   friendAt(slot: number): number;
   /** Where the rider is on the endless mountain just now, null when not riding there. */
   place(): { s: number; l: number } | null;
+  /** Is the rider up in the helicopter? */
+  flying(): boolean;
 }
 
 const MEDALS = ['', 'Bronze', 'Silver', 'Gold'] as const;
@@ -80,7 +83,12 @@ export class Campaign implements Words {
 
   // --- What the menu asks (TrackSource) ---------------------------------------------------------
 
-  readonly startsAlone = true;
+  /** What starts by itself when a friend arrives: the track picked, else the next one to ride; null once somebody chose the endless mountain. */
+  get next(): string | null { return this.party.decided ? this.current : this.hooks.flying() ? null : this.suggested; }
+  get suggested(): string | null {
+    const open = TRACKS.filter((t) => !this.locked(t));
+    return this.current ?? (open.find((t) => this.book.medal(t.id) === 0) ?? open[0])?.id ?? null;
+  }
   get current(): string | null { return this.track?.def.id ?? null; }
   get canPick(): boolean { return !this.party.guest; }
   get rider(): { level: number; points: number } { return { level: levelOf(this.book.points), points: this.book.points }; }
@@ -134,11 +142,13 @@ export class Campaign implements Words {
     return true;
   }
 
-  /** Two riders met and nobody picked anything: the first open track without a medal. */
-  private readonly first = (): number => {
-    const open = TRACKS.filter((t) => !this.locked(t));
-    return trackCode((open.find((t) => this.book.medal(t.id) === 0) ?? open[0])?.id ?? null);
-  };
+  /** Two riders met and nobody picked anything: the first open track without a medal, unless the host is up in the helicopter. */
+  private readonly first = (): number => (this.hooks.flying() ? 0 : trackCode(this.suggested));
+
+  /** The rider takes the helicopter: back to the endless mountain, and in a room of one's own that is what is ridden. */
+  fly(): void {
+    if (this.track || (this.room.state === 'in' && this.canPick)) this.pick(null);
+  }
 
   private set(id: string | null): void {
     if (id === this.current) return;
@@ -158,6 +168,9 @@ export class Campaign implements Words {
     return b;
   }
 
+  /** Where startPoint() will say, without going there. */
+  get bound(): { s: number; l: number } | null { return this.track ? { s: this.track.start, l: this.track.centre } : this.back; }
+
   /** The rider stands at the start. */
   begin(): void {
     const { run, track } = this;
@@ -170,11 +183,21 @@ export class Campaign implements Words {
     if (this.party.count === 0) this.hooks.say(track.def.name, this.goal());
   }
 
-  /** What to ride for next: the medal above the one held, or above the one this run has the points for already. */
+  /**
+   * What to ride for next: the medal above the one held, or above the one this run has the points for already;
+   * on the way down never one whose time is over.
+   */
   private goal(): string {
-    const d = this.track!.def, m = Math.min(2, Math.max(this.book.medal(d.id), d.scoring === 'points' ? medalFor(d, 0, this.run!.points) : 0)), t = d.times?.[m], p = d.points?.[m];
-    const parts = [!timed(d) && p ? grouped(p) : '', d.scoring !== 'points' && t ? clock(t) : ''].filter(Boolean);
-    return `${MEDALS[m + 1]} ${parts.join(' in ')}`;
+    const d = this.track!.def, run = this.run!, held = this.book.medal(d.id);
+    let m = Math.min(2, Math.max(held, !timed(d) ? medalFor({ ...d, scoring: 'points' }, 0, run.points) : 0));
+    if (d.times) while (m > 0 && run.time > d.times[m]!) m--;
+    return `${MEDALS[m + 1]} ${this.price(m)}`;
+  }
+
+  /** What medal m (0 bronze) takes: "9,000", "0:58.0", "5,500 in 0:58.0". */
+  private price(m: number): string {
+    const d = this.track!.def, t = d.times?.[m], p = d.points?.[m];
+    return [!timed(d) && p ? grouped(p) : '', d.scoring !== 'points' && t ? clock(t) : ''].filter(Boolean).join(' in ');
   }
 
   /** Nobody drops in before the count is over; at "go" everybody does. */
@@ -252,11 +275,14 @@ export class Campaign implements Words {
     this.hooks.say(best && wasBest !== null ? 'New best!' : medal > before ? `${MEDALS[medal]}!` : 'Finish', shown(d, value));
     this.card = {
       medal,
-      title: medal ? `${d.name}  ·  ${MEDALS[medal]}` : d.name,
-      stats: [d.scoring === 'points' ? `${grouped(run.points)} points` : clock(run.time, true), d.scoring === 'both' ? `${grouped(run.points)} points` : '', run.landed ? 'Highlight landed' : '', best ? 'New best' : ''].filter(Boolean).join('  ·  '),
+      name: d.name,
+      title: medal ? MEDALS[medal]! : 'Finish',
+      main: [d.scoring === 'points' ? '' : clock(run.time, true), timed(d) ? '' : `${grouped(run.points)} points`].filter(Boolean).join('  ·  '),
+      stats: [run.landed ? 'Highlight landed' : '', best ? 'New best' : ''].filter(Boolean).join('  ·  '),
+      goals: [0, 1, 2].map((m) => this.price(m)),
       board: '',
       earned: `+${grouped(earned)} rider points  ·  Level ${now}${now > level ? '!' : ''}`,
-      next: [TRACKS.filter((t) => !this.locked(t)).length > open ? 'New tracks are open' : '', medal < 3 ? `Next: ${this.goal()}` : ''].filter(Boolean).join('  ·  '),
+      next: TRACKS.filter((t) => !this.locked(t)).length > open ? 'New tracks are open' : '',
     };
     this.place = place;
     this.showCard();
@@ -269,7 +295,7 @@ export class Campaign implements Words {
     const { card, track } = this;
     if (!card || !track) return;
     const d = track.def;
-    if (this.party.online) { this.places(); card.board = Array.from({ length: this.listCount }, (_, i) => `${this.listRank[i]}. ${this.listName[i]}  ${this.listPoints[i]}`).join('\n'); }
+    if (this.party.online) { this.places(); card.board = Array.from({ length: this.listCount }, (_, i) => `${this.listRank[i]}. ${this.listName[i]}  ${this.listPoints[i]}${i === this.listMine ? '  <' : ''}`).join('\n'); }
     else card.board = this.book.top(d).slice(0, 5).map((e, i) => `${i + 1}. ${e.name}  ${shown(d, e.value)}${i === this.place ? '  <' : ''}`).join('\n');
     this.hooks.result(card);
   }
