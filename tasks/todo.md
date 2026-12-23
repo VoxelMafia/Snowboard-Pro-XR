@@ -83,7 +83,10 @@ a stand-in pad, a phone, the headset emulator, and two browsers in one room by t
 - [x] Ghosts, best run, old tracks, car and rooms over a ridge
 - [x] Freezes near a ridge measured next to the plain slope: the next face is laid out, planted and made in the background from 300 m before it
 - [x] Full test run (same failures as without the mountain); Quest profile: the all-round ring at a third of its triangles
-- [ ] Headset total under 200k triangles, measured again
+- [x] Live behind ?mountain=1 (745ae0a)
+- [x] Flight, campaign tracks and graphics merged; the coarsest ground is always ready round the rider, so the helicopter never flies without ground
+- [ ] Headset under 200k triangles while riding and flying (at the start it is; over a ridge up to 266k)
+- [ ] Ridden in a real headset
 - [x] Draft pull request
 - [x] Browser crash: the test command's own time limit closed the browser (an empty page "crashes" the same way)
 - [x] Today's side equal to the last bit
