@@ -34,6 +34,26 @@ describe('flying the helicopter', () => {
     }
   });
 
+  it('follows a face that falls away steeply, and is no lower where the valley begins', () => {
+    for (const gentle of [false, true]) for (const hold of [26, 60, 170]) for (const deg of [30, 45, 55]) {
+      const drop = Math.tan((deg * Math.PI) / 180);
+      const w: FlightWorld = { ...cone, height: (_x, z) => 3000 - Math.min(1200, Math.max(0, -z)) * drop };
+      const m = new FlightModel();
+      m.place(0, 3000, 300, 0); m.gentle = gentle; m.hold = hold; m.y = 3000 + hold;
+      let high = 0, low = Infinity, hard = 0;
+      for (let t = 0; t < 70; t += DT) {
+        const vy = m.vy;
+        m.step(DT, { ...hands(), move: 1 }, w);
+        const over = m.y - w.height(m.x, m.z);
+        high = Math.max(high, over); low = Math.min(low, over); hard = Math.max(hard, Math.abs(m.vy - vy) / DT);
+      }
+      expect(high).toBeLessThan(hold + 45);
+      expect(low).toBeGreaterThan(hold - 5);
+      expect(hard).toBeLessThan(gentle ? 5.1 : 9.1);
+      expect(m.z).toBeLessThan(-850); // (down the face, not stopped before it)
+    }
+  });
+
   it('stick right turns right, stick up climbs, and low down it is slow', () => {
     const f = boarded(0, 900);
     fly(f, 12);

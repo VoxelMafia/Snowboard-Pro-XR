@@ -2300,10 +2300,12 @@ function updateSummit(dt: number): void {
 // --- Avalanche stage 2: the slab the rider can trigger, the chase and the swim ------------------
 const slide = new SlabRelease();
 const swim = new SwimMeter();
+const slopeAt = new Float64Array(2);
 const slopeWorld = {
   toWorldXZ: (a: number, l: number, out: Float64Array) => spline.toWorldXZ(a, l, out),
   ground: terrain,
-  ask: (a: number, l: number) => terrain.ask(a, l),
+  // (asked where it will be read: beside a ridge the same place has its address on the next face)
+  ask: (a: number, l: number) => { spline.toWorldXZ(a, l, slopeAt); spline.project(slopeAt[0]!, slopeAt[1]!, a, slopeAt); return terrain.ask(slopeAt[0]!, slopeAt[1]!); },
   zoneAt: (a: number, l: number) => freeZoneOf(features, Math.floor(a / features.sectionLength), features.bandOf(l)),
 };
 // No markers on the mountain in play (?flags=1 shows the debug flag poles).
