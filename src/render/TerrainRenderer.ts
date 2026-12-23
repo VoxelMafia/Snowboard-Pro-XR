@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import { BAND, ROCKS_PER_ROW, type FeaturePlacer } from '../terrain/FeaturePlacer';
 import type { TileSource } from '../terrain/MountainClient';
+import { FACE_0_L, FACE_STRIP } from '../terrain/MountainShape';
 import { TILE, TileBaker, tileLayout, tunnelIdxCap, type TileGrid, type TileLayout } from '../terrain/TileBaker';
 import { createSnowMaterial } from './SnowMaterial';
 import { addSnowCap } from './SnowCap';
@@ -85,6 +86,8 @@ function copyItem(to: Float32Array, n: number, from: Float32Array, i: number, si
  */
 /** Trees closer than this (m, horizontal) draw with the full-detail spruce. */
 const TREE_NEAR = 70;
+/** Missing tiles of a face the rider isn't on wait as if they lay this much further off (rows count two, columns one). */
+const OTHER_FACE = 6;
 /** Boulders per terrain tile, at most. */
 function copyFloats(to: Float32Array, from: Float32Array, at: number, n: number): void {
   for (let k = 0; k < n; k++) to[k] = from[at + k]!;
@@ -171,6 +174,25 @@ export class TerrainRenderer {
   private baked: Float32Array | null = null;
   /** The mountain thread that bakes this ring's tiles; without one they are baked here. */
   source: TileSource | null = null;
+  /**
+   * More threads while all of the ring is missing: the mountain with every face has two or three times the snow of the
+   * plain slope to lay before the first ride. Each takes whole faces (tiles side by side share half their work, so dealt
+   * out one by one three threads were no faster than one), `source` the rider's own. Once all lies there they go.
+   */
+  helpers: TileSource[] = [];
+
+  /** Whose tile this is: 0 the source, else that helper. */
+  private share(k: number): number {
+    if (this.helpers.length === 0) return 0;
+    const l = ((k % 65536) - 32767.5) * this.tileWidth, face = Math.round((l - FACE_0_L) / FACE_STRIP), own = Math.round((this.patches[0]!.at.y - FACE_0_L) / FACE_STRIP);
+    return face === own ? 0 : 1 + ((face < own ? face : face - 1) % this.helpers.length);
+  }
+
+  private dismiss(): void {
+    for (const h of this.helpers) h.stop?.();
+    this.helpers = [];
+    this.pending.clear(); // (what a stopped one was asked for: once more)
+  }
   /** Tiles asked of it and not back yet. */
   private readonly pending = new Set<number>();
   private readonly ext = new THREE.Vector4();
@@ -458,7 +480,11 @@ export class TerrainRenderer {
       }
     }
     const before = this.rebuilds;
-    if (this.source && !this.source.failed) this.collect(this.source);
+    if (this.helpers.length > 0 && (wanted.size === 0 || !this.source || this.source.failed || this.helpers.some((h) => h.failed))) this.dismiss();
+    if (this.source && !this.source.failed) {
+      this.collect(this.source, 0);
+      for (let q = 0; q < this.helpers.length; q++) this.collect(this.helpers[q]!, q + 1);
+    }
     else this.bakeHere(riderS, riderL, (this.lastChunk + 1 - Math.floor(Math.max(0, riderS) / this.gen.chunkLength)) * this.gen.chunkLength);
     // Once every tile in range is built, publish the covered patch, inset so a coarser ring overlaps underneath.
     if (wanted.size === 0) for (const { ring: r, covered } of this.patches) {
@@ -511,20 +537,21 @@ export class TerrainRenderer {
   private lastChunk = 0;
 
   /** Nearest tile still missing and not already asked for, as its key; -1 when there is none. */
-  private nearest(): number {
+  private nearest(share = 0): number {
     let best = -1, bd = Infinity;
     for (const k of this.wanted) {
-      if (this.pending.has(k)) continue;
+      if (this.pending.has(k) || this.share(k) !== share) continue;
       // (only the tile's own face has it near: by the others' addresses it is tens of kilometres off)
       let d = Infinity;
-      for (const p of this.patches) d = Math.min(d, Math.abs(Math.floor(k / 65536) - p.cur) * 2 + Math.abs((k % 65536) - 32768 - Math.floor(p.at.y / this.tileWidth)));
+      // (and the rider's own face goes first: it is ridden, the game waits for it, and round the summit all four lie side by side)
+      for (const p of this.patches) d = Math.min(d, Math.abs(Math.floor(k / 65536) - p.cur) * 2 + Math.abs((k % 65536) - 32768 - Math.floor(p.at.y / this.tileWidth)) + (p === this.patches[0] ? 0 : OTHER_FACE));
       if (d < bd) { bd = d; best = k; }
     }
     return best;
   }
 
   /** Put up what the mountain thread has finished and ask it for the nearest missing tiles. */
-  private collect(source: TileSource): void {
+  private collect(source: TileSource, share: number): void {
     for (let d = source.take(); d; d = source.take()) {
       const key = TerrainRenderer.key(d[TILE.index]!, d[TILE.li]!);
       this.pending.delete(key);
@@ -532,7 +559,7 @@ export class TerrainRenderer {
       source.release(d);
     }
     for (;;) {
-      const k = this.nearest();
+      const k = this.nearest(share);
       if (k < 0 || !source.want(Math.floor(k / 65536), (k % 65536) - 32768)) return;
       this.pending.add(k);
     }

@@ -15,6 +15,19 @@ const SETS = [[1250, 104], [540, 38], [250, 14], [120, 4.5]] as const;
 /** Cells the waves are laid in, against the distance of the ridges: about how far one runs before it splits. */
 const CELL = 1.25;
 
+/** The sixteen middles of the waves round the last point of every set: a reader walks, so they are mostly the same again. */
+const near = SETS.map(() => ({ seed: NaN, ix: NaN, iy: NaN, off: new Float64Array(32) }));
+function middles(seed: number, o: number, ix: number, iy: number): Float64Array {
+  const c = near[o]!;
+  if (c.ix === ix && c.iy === iy && c.seed === seed) return c.off;
+  c.seed = seed; c.ix = ix; c.iy = iy;
+  for (let i = -1, k = 0; i <= 2; i++) for (let j = -1; j <= 2; j++) {
+    const r = hash2(seed + 911 + o * 13, (ix + i) * 73856093 ^ (iy + j) * 19349663);
+    c.off[k++] = ((r & 1023) / 1023 - 0.5) * 0.9; c.off[k++] = (((r >>> 10) & 1023) / 1023 - 0.5) * 0.9;
+  }
+  return c.off;
+}
+
 /**
  * The gullies at (s, l) on a slope rising (gs, gl) metres per metre. out[0] = metres to add,
  * out[1] = where it is between a gully's bed (-1) and the ridge over it (1).
@@ -26,10 +39,10 @@ export function gullies(seed: number, s: number, l: number, gs: number, gl: numb
   for (let o = 0; o < SETS.length; o++) {
     const [apart, tall] = SETS[o]!, g = Math.hypot(gs, gl) + 1e-9, as = -gl / g, al = gs / g; // (square to the slope)
     const size = apart * CELL, x = s / size, y = l / size, ix = Math.floor(x), iy = Math.floor(y);
-    let c = 0, n = 0, w = 0;
+    const off = middles(seed, o, ix, iy);
+    let c = 0, n = 0, w = 0, m = 0;
     for (let i = -1; i <= 2; i++) for (let j = -1; j <= 2; j++) {
-      const r = hash2(seed + 911 + o * 13, (ix + i) * 73856093 ^ (iy + j) * 19349663);
-      const dx = x - (ix + i) - ((r & 1023) / 1023 - 0.5) * 0.9, dy = y - (iy + j) - (((r >>> 10) & 1023) / 1023 - 0.5) * 0.9;
+      const dx = x - (ix + i) - off[m++]!, dy = y - (iy + j) - off[m++]!;
       const k = Math.exp(-2.2 * (dx * dx + dy * dy)), a = 2 * Math.PI * CELL * (dx * as + dy * al);
       c += k * Math.cos(a); n += k * Math.sin(a); w += k;
     }
