@@ -148,8 +148,10 @@ export class ChaseCamera {
   flat = false;
   /** Field of view this frame, degrees. */
   fov: number;
-  /** Under a roof, after a fall or in a filmed shot there is no air view. */
+  /** Under a roof or after a fall there is no air view. */
   noAirView = false;
+  /** A filmed shot (the dream line) frames the rider its own way: no air view, its distance and aim as they are set. */
+  film = false;
   /** How far up the air view is, 0..1. */
   get airView(): number { return this.birdS; }
   private airTime = 0;
@@ -394,7 +396,7 @@ export class ChaseCamera {
     const pull = air || this.flat ? 0 : Math.max(-1, Math.min(1, this.turnS * this.speedS / 9.81 / 0.9));
     this.leanS += (pull - this.leanS) * ease(air ? 2 : 4);
     let dist = c.distance + sp * c.speedPull + this.airBlend * c.airPull - trickShot * 0.9;
-    if (c.alongSlope > 0) {
+    if (c.alongSlope > 0 && !this.film) {
       const rise = air ? 0 : ground(rider.x - this.heading.x * dist, rider.z - this.heading.z * dist) - rider.y;
       const grade = Math.min(1.5, Math.max(0, rise / dist)) * c.alongSlope;
       this.gradeS = this.primed ? this.gradeS + (grade - this.gradeS) * ease(3) : grade;
@@ -454,7 +456,7 @@ export class ChaseCamera {
     // across the valley with the rider standing in the foreground, and tip down into the line as the
     // board picks up speed.
     this.tmp.y += (this.want.y - ahead * 0.21 - this.tmp.y) * calm;
-    if (c.boardLow < 1) {
+    if (c.boardLow < 1 && !this.film) {
       const far = Math.hypot(this.tmp.x - this.want.x, this.tmp.z - this.want.z);
       const board = Math.atan2(rider.y - this.want.y, Math.hypot(rider.x - this.want.x, rider.z - this.want.z));
       this.tmp.y = Math.min(this.tmp.y, this.want.y + far * Math.tan(board + c.boardLow));
@@ -538,7 +540,7 @@ export class ChaseCamera {
   private airBig(dt: number, air: boolean, rider: THREE.Vector3, travel: THREE.Vector3, speed: number, ground: HeightFn): number {
     if (this.cfg.airReach <= 0 || this.flat) return 0;
     this.airTime = air ? this.airTime + dt : 0;
-    const on = air && !this.noAirView;
+    const on = air && !this.noAirView && !this.film;
     if (on) this.foresee(dt, rider, travel, speed, ground);
     const flight = this.airTime + this.landIn;
     const size = on ? smooth((flight - AIR_SMALL) / (AIR_BIG - AIR_SMALL)) : 0;

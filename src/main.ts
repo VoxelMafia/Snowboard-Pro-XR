@@ -1512,7 +1512,7 @@ function renderFrame(alpha: number): void {
   if (third && !xr.active && !aloft) {
     chase.flat = xr.active; // a headset keeps its horizon level and its height steady
     tubeCam.at(riderS, riderL, renderPos.y, riderInTunnel);
-    chase.noAirView = riderInTunnel || s.crashed || saver.on || foot.active;
+    chase.noAirView = riderInTunnel || s.crashed || foot.active; chase.film = saver.on;
     chase.update(dt, camera, renderPos, travel, physics.pace, chaseGround, !s.grounded && !s.rail,
       physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0, rockAt,
       // In the start hold the rider faces down the hill over the toe edge: the camera waits behind their back.
