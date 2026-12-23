@@ -442,7 +442,10 @@ describe('the whole mountain is backcountry', () => {
     for (let s = 300; s < 6000; s += 137) for (const e of [-300, -100, 100, 300]) {
       expect(Math.abs(terrain.heightLocal(s, e - 0.05) - terrain.heightLocal(s, e + 0.05)), `seam s=${s} l=${e}`).toBeLessThan(0.3);
     }
+    // (a pond lies level behind a snowy rim: over that one does climb, a few metres at the most)
+    const pondAt = (s: number, l: number): boolean => fp.section(Math.floor(s / fp.sectionLength), Math.floor((l + 100) / 200)).some((f) => f.kind === 'pond' && s > f.s && s < f.s + f.length && Math.abs(l - f.lateral) < f.width / 2);
     for (const b of [-1, 0]) for (let s = 900; s < 9000; s += 60) {
+      if (pondAt(s, fp.corridorCenter(s, b))) continue;
       expect(terrain.heightLocal(s + 60, fp.corridorCenter(s + 60, b)), `uphill b=${b} s=${s}`).toBeLessThan(terrain.heightLocal(s, fp.corridorCenter(s, b)));
     }
   }, 60000);

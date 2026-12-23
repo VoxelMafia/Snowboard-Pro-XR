@@ -158,7 +158,7 @@ export const RACES: readonly TrackDef[] = [
       t.rollers(2, 32, 1.2);
       turns(t.packed(1), 19, [-40, 110]);
       turns(t.packed(0), 19, [40, 100]).run(12);
-      t.drop(3, 'Rock step').floor(21).run(22);
+      t.drop(3, 'Ice step').floor(21).run(22);
       turns(t, 21, [28, 92], [-28, 92]);
       t.kick({ h: 1.8, up: 2, half: 20 }, 'Last lip').run(24);
       t.walls(5).run(6).packed(1).run(42).run(16, 28);

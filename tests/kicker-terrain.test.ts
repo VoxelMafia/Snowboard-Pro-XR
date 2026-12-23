@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer, type Feature } from '../src/terrain/FeaturePlacer';
+import { lipCrest } from '../src/terrain/LipRows';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
 import { TILE, TileBaker, tileLayout, type TileGrid } from '../src/terrain/TileBaker';
 
@@ -112,5 +113,37 @@ describe('every kicker is laid finer, however many share a tile', () => {
     }
     expect(n).toBeGreaterThanOrEqual(12);
     expect(missing).toBe(0);
+  }, 180000);
+});
+
+describe('a lip is drawn where it is ridden', () => {
+  it.each([[1.6, 192, 1, 2400], [2, 220, 2, 1400]])('a booter on the plain grid keeps its height and its edge (cell %s m)', (cell, tileWidth, rows, cap) => {
+    const tileLength = ground.chunkLength * rows;
+    const grid: TileGrid = {
+      seed, cell, ns: Math.round(tileLength / cell) + 1, nl: Math.round(tileWidth / cell) + 1, tileLength, tileWidth,
+      yBias: 0, treeCap: 0, treeStride: 1, rockCap: 0, cragCap: 64, tunnelCap: 2400, kickerCap: cap,
+    };
+    // (as in the game: the near ring reads the ground physics rides on)
+    const baker = new TileBaker(ground, features, grid), at = tileLayout(grid);
+    let n = 0;
+    for (const [k, b] of [[2, 1], [6, -3], [6, -2]] as const) for (const f of features.section(k, b)) {
+      if (f.kind !== 'stepDown' || f.runIn !== undefined || n >= 5) continue;
+      const crest = lipCrest(f), li = Math.floor(f.lateral / tileWidth), c = Math.round((f.lateral - li * tileWidth) / cell);
+      let edge = false;
+      // (its row may be a tile's last or the next one's first)
+      for (const i of new Set([Math.floor((crest - cell) / tileLength), Math.floor((crest + cell) / tileLength)])) {
+        const d = new Float32Array(at.size);
+        for (const _ of baker.bake(d, i, li)) void _;
+        for (let r = 0; r < grid.ns; r++) {
+          const v = r * grid.nl + c, s = d[at.uv + v * 2 + 1]! * 4, l = d[at.uv + v * 2]! * 4;
+          if (Math.abs(s - crest) > 0.01) continue;
+          edge = true;
+          expect(d[at.position + v * 3 + 1]! + d[TILE.y]!).toBeCloseTo(ground.heightLocal(crest, l), 2);
+        }
+      }
+      expect(edge).toBe(true);
+      n++;
+    }
+    expect(n).toBeGreaterThan(1);
   }, 180000);
 });

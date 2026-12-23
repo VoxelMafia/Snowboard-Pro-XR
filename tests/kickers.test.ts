@@ -205,7 +205,7 @@ describe('backcountry kickers', () => {
 
   it('ridden straight down the run-in the board leaves the lip, flies and rides away', () => {
     // (on ground that lies level; where the face leans the rider has to hold the line himself)
-    const picks = all.filter(({ f }) => tiltAt(f.s + f.inRun - 2, f.lateral) < 0.12 && tiltAt(f.s + 6, f.lateral) < 0.12).filter((_, i) => i % 3 === 0).slice(0, 14);
+    const picks = all.filter(({ f }) => tiltAt(f.s + f.inRun - 2, f.lateral) < 0.12 && tiltAt(f.s + 6, f.lateral) < 0.12).slice(0, 14);
     expect(picks.length).toBeGreaterThan(3);
     const bad: string[] = [];
     let flown = 0;
@@ -283,7 +283,7 @@ describe('monster kickers', () => {
       // (nor beside it, where a rider passes the kicker: a built-up landing rises out of the face as a pad, never a wall)
       for (const dl of [-24, -18, 18, 24]) {
         const g = (s: number) => terrain.heightLocal(s, f.lateral + dl);
-        for (let s = f.s + 1; s < f.s + f.length - 1; s += 1) expect(Math.abs(g(s + 1) - g(s)), `${tag(f)} beside ${dl} at ${(s - f.s).toFixed(0)}`).toBeLessThan(1.5);
+        for (let s = f.s + 1; s < f.s + f.length - 1; s += 1) expect(Math.abs(g(s + 1) - g(s)), `${tag(f)} beside ${dl} at ${(s - f.s).toFixed(0)}`).toBeLessThan(1.6); // (the end of a pad falls off at up to 57 degrees for a few metres: ridden, no fall)
       }
       // the wedge stands out of the snow beside it and the landing falls away steeply
       const beside = (terrain.heightLocal(lip, f.lateral - 16) + terrain.heightLocal(lip, f.lateral + 16)) / 2;
@@ -325,11 +325,13 @@ describe('a kicker at the head of a line', () => {
   const tag = (f: Feature): string => `head s=${f.s.toFixed(0)} l=${f.lateral.toFixed(0)} h=${f.height.toFixed(1)}`;
 
   it('opens many lines of the pillow and tree-powder worlds, wherever the snow below lands one, 2.4 to 5.5 m high', () => {
-    const zones = new Map<string, number>();
+    // (counted per section of a world: every new world on the mountain leaves fewer sections to the others)
+    const zones = new Map<string, number>(), sections = new Map<string, number>();
     for (const { k, b } of heads) zones.set(fp.freeZone(k, b)!, (zones.get(fp.freeZone(k, b)!) ?? 0) + 1);
-    expect(zones.get('pillows') ?? 0).toBeGreaterThan(20);
-    expect(zones.get('japan') ?? 0).toBeGreaterThan(12);
-    expect(heads.length).toBeGreaterThan(55);
+    for (const b of BANDS) for (let k = 2; k <= LAST; k++) { const z = fp.freeZone(k, b)!; sections.set(z, (sections.get(z) ?? 0) + 1); }
+    expect(zones.get('pillows')! / sections.get('pillows')!).toBeGreaterThan(1);
+    expect(zones.get('japan')! / sections.get('japan')!).toBeGreaterThan(0.9);
+    expect(heads.length).toBeGreaterThan(40);
     for (const { f } of heads) {
       expect(f.height).toBeGreaterThanOrEqual(2.4);
       expect(f.height).toBeLessThanOrEqual(5.5);

@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { Vector2, type InstancedBufferGeometry, type Mesh } from 'three';
+import type { WebGLRenderer } from 'three';
 import { BOARD_TIP_WIDTH, BOARD_WAIST } from '../src/render/BoardModel';
 import { BestTrack } from '../src/render/BestTrack';
 import { RiderTracks } from '../src/render/RiderTracks';
-import { boardCut, skidSweep } from '../src/render/TrailMap';
+import { TRAIL_Y0, TrailMap, boardCut, skidSweep } from '../src/render/TrailMap';
 
 const blank = () => ({ depth: 0, halfWidth: 0, bank: 0, sluff: 0 });
-const still = { center: new Vector2(), step: new Vector2(), size: 64 };
-const moved = { center: new Vector2(0, -10), step: new Vector2(0, -0.15), size: 64 };
+const still = { center: new Vector2(), step: new Vector2(), size: 64, level: 0 };
+const moved = { center: new Vector2(0, -10), step: new Vector2(0, -0.15), size: 64, level: 0 };
 
 function tracks(origin = { x: 0, z: 0 }) {
   const t = new RiderTracks(() => 1, origin, 4);
@@ -64,8 +65,12 @@ describe('tracks of the other riders', () => {
   });
 
   it('is shaped by the snow and the riding', () => {
-    const packed = boardCut(blank(), 0, 0, 10, 0, false), powder = boardCut(blank(), 0, 0, 10, 1, false);
-    expect(powder.depth).toBeGreaterThan(packed.depth * 2);
+    const packed = boardCut(blank(), 0, 0, 10, 0, false), powder = boardCut(blank(), 0, 0, 10, 1, false), turn = boardCut(blank(), 0.6, 0, 10, 1, false);
+    expect(turn.depth).toBeGreaterThan(packed.depth * 2);
+    // Straight on the board floats over powder and leaves a light track; in a turn, across the way or slow it goes deep.
+    expect(powder.depth).toBeLessThan(turn.depth * 0.25);
+    expect(boardCut(blank(), 0, 0.7, 10, 1, false).depth).toBeGreaterThan(0.9);
+    expect(boardCut(blank(), 0, 0, 0.5, 1, false).depth).toBeGreaterThan(0.9);
     // A little wider than the board, never a ditch; only a real slide sweeps wide.
     for (const cut of [packed, powder, boardCut(blank(), 0.6, 0, 20, 1, false)]) {
       expect(cut.halfWidth * 2).toBeGreaterThan(BOARD_WAIST);
@@ -115,5 +120,35 @@ describe("the best run's old track", () => {
     expect(down(b, 450)).toBe(0);
     b.update(151);
     expect([down(b, 200), down(b, 350), down(b, 450)]).toEqual([1, 0, 1]);
+  });
+});
+
+describe('how high the snow lies that a track is in', () => {
+  const renderer = { xr: { enabled: false }, getRenderTarget: () => null, setRenderTarget: () => {}, render: () => {} } as unknown as WebGLRenderer;
+  const passOf = (map: TrailMap) => (map as unknown as { mat: { uniforms: Record<string, { value: number }> } }).mat.uniforms;
+
+  it('stays known all the way to the next re-centred origin, a kilometre down', () => {
+    const map = new TrailMap(64);
+    let stored = NaN; // the height of the first cut, as the passes carry it along
+    for (let y = 0; y >= -1000; y -= 0.5) {
+      map.update(renderer, 0, y, 0, -1, 1, 0.15, 0.45, 1 / 60, 0, 0, y);
+      const u = passOf(map);
+      // (0 = not known, and that is drawn on the open snow over a tunnel; past 512 half floats step by half a metre)
+      expect(u['uY']!.value).toBeGreaterThan(TRAIL_Y0 - 64);
+      expect(u['uY']!.value).toBeLessThan(TRAIL_Y0 + 64);
+      stored = Number.isNaN(stored) ? u['uY']!.value : stored - u['uDy']!.value;
+      expect(stored - TRAIL_Y0 + map.level).toBeCloseTo(0);
+      expect(map.uniforms.uTrailLevel.value).toBe(map.level);
+    }
+  });
+
+  it('is the same snow after the origin moved', () => {
+    const map = new TrailMap(64);
+    map.update(renderer, 0, 0, 0, -1, 1, 0.15, 0.45, 1 / 60, 0, 0, -990);
+    const before = passOf(map)['uY']!.value;
+    map.shift(0, 0, -990);
+    map.update(renderer, 0, 0, 0, -1, 1, 0.15, 0.45, 1 / 60, 0, 0, 0);
+    expect(passOf(map)['uDy']!.value).toBe(0);
+    expect(passOf(map)['uY']!.value).toBe(before);
   });
 });

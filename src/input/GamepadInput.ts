@@ -434,7 +434,7 @@ export class GamepadPlay {
   frame(dt: number, enabled = true): void {
     const pad = enabled ? findPad() : null;
     this.restart = this.up = this.skip = this.pressed = false;
-    if (!pad) { this.buttonsWas = 0; this.viewWas = this.friendWas = false; this.dialWas = 0; this.pulseLeft = 0; return; }
+    if (!pad) { this.buttonsWas = 0; this.viewWas = this.friendWas = false; this.dialWas = 0; this.pulseLeft = 0; this.seenEngaged = false; return; }
     const down = (i: number): boolean => pad.buttons[i]?.pressed ?? false;
     let buttons = 0;
     for (let i = 0; i < pad.buttons.length; i++) if (i !== PAD.MENU && down(i)) buttons |= 1 << i;
@@ -458,7 +458,7 @@ export class GamepadPlay {
     if (y && !this.viewWas) this.viewHit = true;
     this.viewWas = y;
     if (this.rider.engaged && !this.seenEngaged) this.firstUse = true;
-    this.seenEngaged = this.rider.engaged;
+    this.seenEngaged ||= this.rider.engaged; // (put down for the keys and taken up again is not a first time)
 
     // Rumble only for a player who is actually holding the pad.
     const r = this.ride, s = r.state;

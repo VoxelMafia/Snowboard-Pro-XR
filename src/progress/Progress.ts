@@ -31,7 +31,7 @@ export interface HeliPeak {
 export function heliPeaks(spawnS: number, spawnL: number, faces = false): HeliPeak[] {
   return [
     { id: 'home', name: 'Home Summit', s: spawnS, l: spawnL, level: 0, blurb: 'Where it all starts. Open faces, first pillows.' },
-    { id: 'tooth', name: 'Granite Tooth', s: spawnS + (faces ? 1500 : 500), l: spawnL - (faces ? 1050 : 1400), level: 1, blurb: 'Rock bands and a long open face.' },
+    { id: 'tooth', name: 'Granite Tooth', s: spawnS + (faces ? 1500 : 500), l: spawnL - (faces ? 1050 : 1400), level: 1, blurb: 'Ice bands and a long open face.' },
     { id: 'spines', name: 'Spine Wall', s: spawnS + 1500, l: spawnL + 1200, level: 2, blurb: 'Fluted spines, sluff runnels, steep.' },
     { id: 'pillows', name: 'Pillow Kingdom', s: spawnS + 2500, l: spawnL - 2600, level: 3, blurb: 'Stacked pillows and tree drops.' },
     { id: 'couloir', name: 'Couloir Crown', s: spawnS + 4500, l: spawnL + 2400, level: 4, blurb: 'Tight couloirs into a wide bowl.' },

@@ -9,6 +9,7 @@ import { LIMITS, type Choices, type Settings } from './Settings';
 import { toward } from './Focus';
 import type { TrackCard, TrackSource } from './TrackMenu';
 import { Choice, el, nudge } from './controls';
+import { keysPicture } from './KeysPicture';
 
 const NAME = 'sbx.name';
 /** Where an invite leads when the game is running on somebody's own computer, which nobody else can open. */
@@ -168,7 +169,7 @@ export class GameMenu {
 
     // --- The quick choices in the corner, and the bar at the top
     this.time = new Choice('Time of day', (by) => this.onTime?.(by));
-    const dock = el('div', { className: 'dock' }, this.time.root,
+    const dock = el('div', { className: 'dock' }, keysPicture(), this.time.root,
       this.pick('Radio', [['', 'Off'], ...STATIONS.map((s) => [s.id, s.name] as const)], () => (settings.now.radio ? settings.now.station : ''), (id) => { if (id) settings.set('station', id); settings.set('radio', id !== ''); }),
       this.camera());
     this.back = button('Back', () => this.leave(), 'back');
