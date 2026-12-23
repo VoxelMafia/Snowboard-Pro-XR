@@ -294,7 +294,7 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v14-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `snow-v15-${detail ? 1 : 0}-${trails ? 1 : 0}-${hole ? (holeSink > 0 ? 2 : 1) : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -598,8 +598,12 @@ export function createSnowMaterial(seed: number, hole?: THREE.Vector4, patch?: P
         #endif
         #ifndef SNOW_DETAIL
         {
-          // The light profile's share of the grain below, in one read.
-          vec2 g = texture2D(uGrain, vSnowWorld.xz / 2.3).xy - 0.502;
+          // The light profile's share of the grain below, in two reads: the small one only close by, as
+          // further off its repeats stood in rows, like cloth; there the wide one, turned against it.
+          float dg = length(cameraPosition - vSnowWorld);
+          vec2 g = (texture2D(uGrain, vSnowWorld.xz / 2.3).xy - 0.502) * (1.0 - smoothstep(12.0, 50.0, dg));
+          vec2 g3 = texture2D(uGrain, mat2(0.94, -0.34, 0.34, 0.94) * vSnowWorld.xz / 23.0).xy - 0.502;
+          g += vec2(0.94 * g3.x - 0.34 * g3.y, 0.34 * g3.x + 0.94 * g3.y) * 0.66 * (1.0 - smoothstep(300.0, 900.0, dg));
           float loose = (1.0 - 0.65 * vPiste) * (1.0 - vSmooth) * (1.0 - rockAmt) * (1.0 - waterAmt) * (1.0 - 0.6 * trailCut);
           normal = normalize(normal - (viewMatrix * vec4(g.x, 0.0, g.y, 0.0)).xyz * 0.3 * loose);
         }
