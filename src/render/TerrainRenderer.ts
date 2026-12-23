@@ -463,6 +463,8 @@ export class TerrainRenderer {
       wanted.clear();
       for (const k of inRange) wanted.add(k);
       for (const s of this.slots) if (s.index >= 0) wanted.delete(TerrainRenderer.key(s.index, s.li));
+      // (asked for and not begun, and the rider is gone from there, put down elsewhere: it must not hold up the snow here)
+      for (const k of this.pending) if (!wanted.has(k) && this.unask(Math.floor(k / 65536), (k % 65536) - 32768)) this.pending.delete(k);
     }
     // Only the rows inside the sun's shadow frustum cast (kickers and rollers throw shadows).
     for (const s of this.slots) s.mesh.castShadow = this.groundShadows && s.index >= cur - 1 && s.index <= cur + 3;
@@ -549,6 +551,10 @@ export class TerrainRenderer {
       if (d < bd) { bd = d; best = k; }
     }
     return best;
+  }
+
+  private unask(index: number, li: number): boolean {
+    return this.source?.drop?.(index, li) === true || this.helpers.some((h) => h.drop?.(index, li) === true);
   }
 
   /** Put up what the mountain thread has finished and ask it for the nearest missing tiles. */
