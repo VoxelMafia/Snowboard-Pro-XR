@@ -339,8 +339,8 @@ const riderModel = new RiderModel(quality.name === 'quest' ? 0.65 : 1);
 rig.board.add(riderModel.root);
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
 const feetOut: [number, number] = [0, 0];
-// ?camera=close: nearer and calmer, with a bird's-eye view of the landing in big airs. ?camera=classic: the wide one.
-const chase = new ChaseCamera(params.get('camera') === 'close' ? CLOSE_CHASE : DEFAULT_CHASE);
+// Near and calm, with a bird's-eye view of the landing in big airs. ?camera=classic: the wide one from before.
+const chase = new ChaseCamera(params.get('camera') === 'classic' ? DEFAULT_CHASE : CLOSE_CHASE);
 const trickSide = new THREE.Vector3();
 const HEEL_GRABS = new Set(['Method', 'Melon', 'Stalefish', 'Roast beef']);
 const riderTrack = createRiderTrack();

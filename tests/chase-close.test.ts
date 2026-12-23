@@ -72,4 +72,22 @@ describe('the close chase camera', () => {
     c.update(1 / 60, cam, p, d, 12, () => 0, false);
     expect(c.airView).toBe(0);
   });
+
+  it('comes round cleanly when the ride starts the other way: one way round, no spin, no dive over the rider', () => {
+    const c = new ChaseCamera(CLOSE_CHASE), cam = new THREE.PerspectiveCamera(), p = new THREE.Vector3(), d = new THREE.Vector3(), f = new THREE.Vector3(), q = new THREE.Quaternion();
+    const flat = (): number => 0, dt = 1 / 60;
+    for (let i = 0; i < 60; i++) c.update(dt, cam, p, d.set(0, 0, -1), 5, flat);
+    let speed = 0, way = 0;
+    for (let i = 0; i < 300; i++) {
+      // off again the other way, the line itself swinging across the half turn
+      const yaw = Math.PI + 0.3 * Math.sin(i / 15);
+      speed = Math.min(8, speed + 0.07); d.set(Math.sin(yaw), 0, -Math.cos(yaw)); p.addScaledVector(d, speed * dt);
+      cam.getWorldDirection(f); q.copy(cam.quaternion); const x = f.x, z = f.z;
+      c.update(dt, cam, p, d, speed, flat); cam.updateMatrixWorld(); cam.getWorldDirection(f);
+      expect(q.angleTo(cam.quaternion) / dt).toBeLessThan(3.2);
+      expect(f.y).toBeGreaterThan(-0.6);
+      way += Math.atan2(x * f.z - z * f.x, x * f.x + z * f.z);
+    }
+    expect(Math.abs(Math.abs(way) - Math.PI)).toBeLessThan(0.5);
+  });
 });

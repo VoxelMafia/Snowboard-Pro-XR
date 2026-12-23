@@ -1,5 +1,6 @@
 // Rides the same line with two chase cameras and measures what each shows: how large the rider is and where, whether
 // the landing is in the picture while they fly, how fast the view turns, whether a tree or the snow swallows the lens.
+// <dist> is a build with relative paths (npx vite build --base ./ --outDir <dist>).
 // --keys holds keys for so many frames each, in turn; --pad rides a track's middle line with a pad: a flip off one jump, a spin with a grab off the next.
 // node tools/camera/ride.mjs <outDir> <dist> <name> --query="track=sunset-triple" [--for=40] [--cams=classic,close] [--keys="d:90,a:90"] [--pad=1] [--shots=600,660] [--film=600-900] [--size=640x360]
 import fs from 'node:fs'; import path from 'node:path'; import { serve, launch } from '../loop/browser.mjs'; import { measure } from './measure.mjs';
@@ -12,10 +13,11 @@ const step = Number(flags.step ?? 2);
 const keys = (flags.keys ?? '').split(',').filter(Boolean).map((k) => { const [key, n] = k.split(':'); return [key, Number(n)]; });
 fs.mkdirSync(out, { recursive: true });
 setTimeout(() => { console.log('GAVE UP: over the limit'); process.exit(2); }, Number(flags.limit ?? 280) * 1000).unref();
-const b = await launch(), srv = serve(dist);
+const srv = serve(dist);
 
 async function ride(cam) {
-  const p = await b.newPage({ viewport: { width: w, height: h } });
+  // (a browser each: two pages of one browser hold up each other's frames)
+  const b = await launch(), p = await b.newPage({ viewport: { width: w, height: h } });
   p.on('pageerror', (e) => console.log(cam, 'PAGEERR', e.message));
   // Every frame is 1/60 s and chance is seeded, so both cameras see the very same ride.
   await p.addInitScript(([keys, padded]) => {
@@ -65,19 +67,19 @@ async function ride(cam) {
     });
   }, [keys, !!flags.pad]);
   await p.goto(`http://localhost:${srv.address().port}/?dream=0&menu=0&score=0&unlock&view=third&camera=${cam}&${flags.query ?? 'autopilot&start=2200&lat=14'}`);
-  const to = async (n) => { await p.evaluate((n) => { window.__stop = n; }, n); await p.waitForFunction((n) => window.__game && window.__n >= n, n, { timeout: 270000, polling: 30 }); };
+  const t0 = Date.now(), to = async (n) => { await p.evaluate((n) => { window.__stop = n; }, n); await p.waitForFunction((n) => window.__game && window.__n >= n, n, { timeout: 270000, polling: 30 }); };
   for (let n = 0; n < frames;) {
     // on to the next frame a picture is wanted of
     let next = frames;
     for (const s of shots) if (s > n) next = Math.min(next, s);
     if (film[1] && n < film[1]) next = Math.min(next, n < film[0] ? film[0] : n + step);
-    await to(n = next);
+    await to(n = next); if (flags.talk) console.log(cam, n, ((Date.now() - t0) / 1000).toFixed(1), 's');
     if (shots.includes(n)) await p.screenshot({ path: path.join(out, `${name}-${n}-${cam}.jpg`), type: 'jpeg', quality: 90 });
     if (film[1] && n >= film[0] && n <= film[1]) { fs.mkdirSync(path.join(out, `${name}-${cam}`), { recursive: true }); await p.screenshot({ path: path.join(out, `${name}-${cam}`, `${String(Math.round((n - film[0]) / step)).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 90 }); }
   }
   const log = await p.evaluate(() => window.__log);
   fs.writeFileSync(path.join(out, `${name}-${cam}.json`), JSON.stringify(log));
-  await p.close();
+  await b.close();
   return log;
 }
 
@@ -87,4 +89,4 @@ cams.forEach((c, i) => { text += `${c}: ${measure(logs[i], w / h)}\n`; });
 const e = logs.map((l) => l.at(-1));
 if (e[1]) text += `same ride: ${Math.hypot(e[0][8] - e[1][8], e[0][9] - e[1][9], e[0][10] - e[1][10]) < 0.01}\n`;
 console.log(text); fs.writeFileSync(path.join(out, `${name}.txt`), text);
-await b.close(); srv.close();
+srv.close(); process.exit(0);

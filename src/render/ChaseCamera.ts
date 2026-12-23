@@ -40,8 +40,8 @@ export interface ChaseCameraConfig {
   alongSlope: number;
   /** How hard bumps and landings shake the picture (1 = in full). */
   shake: number;
-  /** In a turn the rider may run this far off the camera's line toward the side they carve to, m. */
-  give: number;
+  /** Turn the view by angle, so it comes round cleanly even when the ride starts the other way (false = as it always was). */
+  wheel: boolean;
   /** Big airs: the camera climbs over the rider until the landing shows above them in the picture, this far from them, m (0 = never). */
   airReach: number;
 }
@@ -51,7 +51,7 @@ export const DEFAULT_CHASE: ChaseCameraConfig = {
   headingRate: 2.4, aimRate: 4.5, followRate: 8, verticalRate: 5, verticalLead: 0,
   fov: 66, fovSpeed: 13, fovAir: 5,
   speedPull: 1.5, lean: 0.11, leanDrop: 0.3, landDrop: 0.8,
-  airPull: 1, aimUp: 2.3, boardLow: Math.PI, alongSlope: 0, shake: 1, give: 0, airReach: 0,
+  airPull: 1, aimUp: 2.3, boardLow: Math.PI, alongSlope: 0, shake: 1, wheel: false, airReach: 0,
 };
 
 /**
@@ -65,7 +65,7 @@ export const CLOSE_CHASE: ChaseCameraConfig = {
   headingRate: 2.4, aimRate: 4.5, followRate: 8, verticalRate: 3.5, verticalLead: 0.7,
   fov: 64, fovSpeed: 5, fovAir: 3,
   speedPull: 0.4, lean: 0.03, leanDrop: 0.15, landDrop: 0.45,
-  airPull: 0.6, aimUp: 1, boardLow: 0.37, alongSlope: 1, shake: 0.4, give: 0, airReach: 5.6,
+  airPull: 0.6, aimUp: 1, boardLow: 0.37, alongSlope: 1, shake: 0.4, wheel: true, airReach: 5.6,
 };
 
 /** Is render-space point (x, y, z) inside something solid that isn't the snow (a boulder, an outcrop)? */
@@ -100,6 +100,8 @@ const AIR_SMALL = 0.8, AIR_BIG = 1.9;
 const AIR_OVER = (27 * Math.PI) / 180, AIR_STEEP = (68 * Math.PI) / 180;
 /** Air view: how much of a trick shot's swing, closeness and aim is left at the top of it. */
 const TRICK_LEFT = 0.4;
+/** Turning the view by angle: past WHEEL_KEEP it keeps its way round, WHEEL_MAX is the fastest turn (rad/s), WHEEL_AHEAD how far the aim leads. */
+const WHEEL_KEEP = 2.4, WHEEL_MAX = 2.1, WHEEL_AHEAD = 0.6;
 const smooth = (x: number): number => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
 /**
@@ -162,7 +164,8 @@ export class ChaseCamera {
   /** Where the rider comes down, and how steeply they look down at it, rad. */
   private readonly landing = new THREE.Vector3();
   private fallLine = 0;
-  private slip = 0;
+  /** Which way round the view is turning, + = to the right. */
+  private wheelSide = 1;
   /** How steeply the snow climbs behind the rider, rise over run. */
   private gradeS = 0;
   private sinkS = 0;
@@ -310,6 +313,25 @@ export class ChaseCamera {
     return false;
   }
 
+  /**
+   * Turn the camera's heading and its aim toward the unit direction `to`, by angle: both the same way round, the aim
+   * never far ahead of the heading. (Mixing directions instead stalls at a half turn, and there the two could part
+   * left and right, so the view dived over the rider's head and spun.)
+   */
+  private wheel(to: THREE.Vector3, dt: number): void {
+    const c = this.cfg, h = this.heading, a = this.aim;
+    let left = Math.atan2(h.x * to.z - h.z * to.x, h.x * to.x + h.z * to.z);
+    // Near a half turn it keeps the way round it has begun.
+    if (Math.abs(left) > WHEEL_KEEP && left * this.wheelSide < 0) left += this.wheelSide * 2 * Math.PI;
+    else this.wheelSide = Math.sign(left) || 1;
+    const ahead = Math.atan2(h.x * a.z - h.z * a.x, h.x * a.x + h.z * a.z);
+    const step = Math.max(-WHEEL_MAX * dt, Math.min(WHEEL_MAX * dt, left * (1 - Math.exp(-c.headingRate * dt))));
+    const lead = Math.max(-WHEEL_AHEAD, Math.min(WHEEL_AHEAD, left - step - (left - ahead) * Math.exp(-c.aimRate * dt)));
+    // (UP turns the other way: + is to the right here)
+    h.applyAxisAngle(UP, -step).setY(0).normalize();
+    a.copy(h).applyAxisAngle(UP, -lead);
+  }
+
   /** Snap on next update (run start, teleport, view switch). */
   reset(): void { this.primed = this.viewSet = false; this.dodge.set(0, 0, 0); this.goal.set(0, 0, 0); this.hidden = 0; }
 
@@ -334,7 +356,7 @@ export class ChaseCamera {
     this.airBlend += ((air ? 1 : 0) - this.airBlend) * ease(air ? 3 : 1.5 + 6 * this.land);
 
     // Landing: the harder the rider comes down, the further the camera drops with them, then rises again.
-    if (!this.primed) { this.lastY = rider.y; this.wasAir = air; this.fallS = 0; this.land = this.landS = 0; this.turnS = this.leanS = 0; this.lastTravel.set(0, 0, 0); this.airTime = this.birdSize = this.birdS = this.slip = 0; this.sinkS = travel.y * speed; }
+    if (!this.primed) { this.lastY = rider.y; this.wasAir = air; this.fallS = 0; this.land = this.landS = 0; this.turnS = this.leanS = 0; this.lastTravel.set(0, 0, 0); this.airTime = this.birdSize = this.birdS = 0; this.sinkS = travel.y * speed; }
     if (dt > 0) this.fallS += (Math.max(0, (this.lastY - rider.y) / dt) - this.fallS) * ease(8);
     this.lastY = rider.y;
     if (this.wasAir && !air) this.land = Math.max(this.land, Math.min(1, Math.max(0.15, (this.fallS - 1) / 6)));
@@ -346,11 +368,6 @@ export class ChaseCamera {
 
     // Anchor: tight horizontally, damped vertically so bumps and chatter don't shake the view.
     this.anchor.x = rider.x; this.anchor.z = rider.z;
-    if (c.give > 0 && !this.flat) {
-      const lx = -this.heading.z, lz = this.heading.x;
-      this.slip = Math.max(-c.give, Math.min(c.give, (this.slip + (travel.x * lx + travel.z * lz) * speed * dt) * Math.exp(-2.5 * dt)));
-      this.anchor.x -= lx * this.slip; this.anchor.z -= lz * this.slip;
-    }
     // (a flight has no chatter to filter: the anchor flies along with the rider at once, so a kicker's pop does not throw them up the picture)
     this.sinkS += (travel.y * speed - this.sinkS) * ease(air ? 16 : 5);
     this.anchor.y += this.sinkS * (c.verticalLead > 0 && air ? 1 : c.verticalLead) * dt + (rider.y - this.anchor.y) * ease(c.verticalRate * (1 - 0.5 * this.airBlend) * (1 + 3 * this.land));
@@ -369,6 +386,8 @@ export class ChaseCamera {
       }
       this.lastTravel.copy(this.tmp);
       if (!this.primed) { this.heading.copy(this.tmp); this.aim.copy(this.tmp); }
+      // (from a stop the view comes round as the ride gets going)
+      else if (c.wheel) this.wheel(this.tmp, dt * Math.min(1, speed / 3));
       else {
         this.heading.lerp(this.tmp, ease(c.headingRate)).normalize();
         // The aim swings ahead of the body into the turn, then the position follows.
@@ -379,6 +398,7 @@ export class ChaseCamera {
       if (this.tmp.lengthSq() > 0.04) {
         this.tmp.normalize();
         if (!this.primed) { this.heading.copy(this.tmp); this.aim.copy(this.tmp); }
+        else if (c.wheel) this.wheel(this.tmp, dt);
         else { this.heading.lerp(this.tmp, ease(c.headingRate)).normalize(); this.aim.lerp(this.tmp, ease(c.aimRate)).normalize(); }
       }
     }
