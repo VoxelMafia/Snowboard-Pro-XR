@@ -1,9 +1,9 @@
 import type { FlightInput } from './FlightInput';
 
 const FLAT = {
-  keys: { fly: 'W A S D fly   ·   Arrows turn, up and down   ·   Space go down and jump   ·   Space twice: jump from here   ·   H skip', jump: 'Space', twice: 'Space twice:', heli: 'H' },
-  pad: { fly: 'Left stick fly   ·   Right stick turn, up and down   ·   A go down and jump   ·   A twice: jump from here   ·   X skip', jump: 'A', twice: 'A twice:', heli: 'X' },
-  touch: { fly: 'Left thumb fly   ·   Right thumb turn, up and down   ·   JUMP to go down and jump, twice to jump from here', jump: 'JUMP', twice: 'JUMP twice:', heli: 'HELI' },
+  keys: { fly: 'W A S D fly   ·   Arrows turn, up and down   ·   H skip\nSpace go down and jump   ·   Space twice: jump from here', jump: 'Space', twice: 'Space twice:', heli: 'H' },
+  pad: { fly: 'Left stick fly   ·   Right stick turn, up and down   ·   X skip\nA go down and jump   ·   A twice: jump from here', jump: 'A', twice: 'A twice:', heli: 'X' },
+  touch: { fly: 'Left thumb fly   ·   Right thumb turn, up and down\nJUMP go down   ·   twice: jump from here', jump: 'JUMP', twice: 'JUMP twice:', heli: 'HELI' },
 } as const;
 
 /** One quiet line low on the screen: how to fly, for the first seconds; then only how far it still is. */

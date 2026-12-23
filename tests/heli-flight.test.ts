@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CRUISE, Flight, FlightModel, JUMP_MOST, LEAST, LetGo, TAKE_OFF, TREETOPS, TWICE, downhill, hands, pilotTo, topSpeed, type FlightWorld } from '../src/heli/Flight';
+import { FlightInput } from '../src/heli/FlightInput';
 import { coarsen } from '../src/heli/HighView';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { wrapAngle } from '../src/vr/Stance';
@@ -191,6 +192,13 @@ describe('jumping from any height', () => {
       expect(Number.isFinite(p.state.position.y)).toBe(true);
       expect(p.state.grounded || p.state.airTime < 1).toBe(true);
     }
+  });
+
+  it('a stick still held from flying asks for nothing, until it is let go', () => {
+    const held = new Set(['KeyW']), hand = new FlightInput(), down = (c: string): boolean => held.has(c);
+    expect(hand.stillFlying(down)).toBe(true);
+    held.clear();
+    expect(hand.stillFlying(down)).toBe(false);
   });
 
   it('a hard slam that is no helicopter jump is still a crash, also right after one', () => {

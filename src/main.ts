@@ -839,6 +839,9 @@ let dropAt: { s: number; l: number } | null = null;
 let heliView = view;
 const dropV = new THREE.Vector3(), dropP = new THREE.Vector3(), dropF = new THREE.Vector3(), dropXZ = { x: 0, z: 0 };
 let heliHeld = true;
+/** Off the helicopter, the hands still on its controls: a stick held to fly forward is no front flip. */
+let flightHands = false;
+const keyDown = (code: string): boolean => desktop.isDown(code);
 const getUpWorld: GetUpWorld = { toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out), obstacleAt: (x, z, r) => features.solidAt(x, z, r), ground: terrain };
 /** Which way the rider was going when they fell, yaw. */
 let fallYaw = 0;
@@ -1072,12 +1075,21 @@ function jumpOff(): void {
   if (down === down) { dropV.x -= Math.sin(down) * 1.6; dropV.z -= Math.cos(down) * 1.6; }
   dropV.y += 0.6;
   physics.dropFrom(dropP, dropF, dropV);
+  flightHands = !xr.active;
   markStep();
   desktop.setDropIn(false);
   desktopGazeYaw = yawOf(dropV.x, dropV.z);
   comfort.reset(desktopGazeYaw);
   if (xr.active) comfort.blink();
   else if (from === 'third' && heliView !== 'third') { view = heliView; applyView(); }
+}
+/** Nothing asked of the rider in the air. */
+function letHang(i: typeof input): void {
+  i.edge = i.foreAft = i.pop = i.windup = i.grab = i.compression = 0;
+  if (i.flip !== undefined) i.flip = 0;
+  if (i.spin !== undefined) i.spin = 0;
+  if (i.style !== undefined) i.style = 0;
+  if (i.feet !== undefined) i.feet = 0;
 }
 /** Once a frame: the hands on the controls. True while flying (nothing else listens then). */
 function updateFlight(raised: boolean): boolean {
@@ -1182,6 +1194,10 @@ const loop = new GameLoop({
       } else desktop.setGaze(null);
       source.sample(dt, input);
       if (menu.open && !saver.on) input.edge = input.foreAft = input.pop = input.windup = input.grab = input.compression = 0;
+      if (flightHands) {
+        flightHands = !xr.active && !physics.state.grounded && heliRide.input.stillFlying(keyDown);
+        if (flightHands) letHang(input);
+      }
       // Headset start: stepping the lead foot forward into the riding stance drops in.
       if (xr.active && physics.state.holding) xr.holdInput(input);
       // Choosing a line: no drop-in until one is committed (a drop-in attempt is the commit).

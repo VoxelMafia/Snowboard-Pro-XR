@@ -61,6 +61,13 @@ export class FlightInput {
     this.press(a, x);
   }
 
+  /** Just jumped: do the hands still hold what flew it? (That asks for no trick, until they have let go once.) */
+  stillFlying(isDown: (code: string) => boolean): boolean {
+    this.flat(isDown, 0);
+    const st = this.st;
+    return st.move !== 0 || st.slide !== 0 || st.turn !== 0 || st.lift !== 0;
+  }
+
   /** Headset. `gaze`: how far the head looks away from the nose (+ = left), `pitch`: up (+) or down, radians; `raised`: one hand held up. */
   headset(session: XRSession | null | undefined, gaze: number, pitch: number, raised: boolean): void {
     const st = this.st;
