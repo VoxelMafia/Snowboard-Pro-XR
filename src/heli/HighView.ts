@@ -8,8 +8,16 @@ const FROM = 50, HIGH = 5, RIDING = 45, BACK = 12;
 /** In the air: metres from a tile's edge at which every fourth point is enough: as fine as the far ring's. (Nearer than that the bumps and wind lips one looks for from the air would blur.) */
 const FAR = 160;
 
+/**
+ * On a computer's screen the points stand close enough until much further off. Measured there (1920 x 1080, mid slope):
+ * past 200 m the ring had 300 thousand triangles in the picture, the middle one of them a pixel big or less, and half of
+ * them turned away from the eye, so low does it look along the snow. Riding only: from the air the same snow is seen
+ * square on, and stays as it is.
+ */
+const WIDE = 260, WIDE_FAR = 560;
+
 /** A tile drawn coarse: its own index and how much of that was drawn, to be put back; and the coarse ones, every other and every fourth point, each made when first needed. */
-interface Coarse { own: THREE.BufferAttribute; version: number; drawn: number; index: (THREE.BufferAttribute | null)[]; count: number[] }
+interface Coarse { own: THREE.BufferAttribute; version: number; drawn: number; index: (THREE.BufferAttribute | null)[]; count: number[]; shared: boolean }
 
 /**
  * The fine snow is half of all the headset draws, and from the air there are half as many tiles again
@@ -22,14 +30,17 @@ export class HighView {
   private readonly coarse = new Map<THREE.BufferGeometry, Coarse>();
   /** Tiles without anything in them share an index, and so its coarse ones. */
   private readonly plain = new Map<THREE.BufferAttribute, Coarse>();
+  /** The coarse lists of each tile slot that needs its own (a tunnel or a kicker in it; `wide`: rock, ice, water or paint). */
+  private readonly lists = new Map<THREE.BufferGeometry, (THREE.BufferAttribute | null)[]>();
   private readonly at = new THREE.Vector3();
   private readonly end = new THREE.Vector3();
 
-  constructor(private readonly tiles: Tiles) {}
+  /** @param wide a big sharp picture (the computer): the tiles change much further off (WIDE), only while riding, and never where the snow is not plain */
+  constructor(private readonly tiles: Tiles, private readonly wide = false) {}
 
   /** Once a frame. `clear`: height over the snow. `eye`: render space. Tiles return to fine as the rider nears them, not all at once in view. */
   update(aloft: boolean, clear: number, eye: THREE.Vector3): void {
-    const from = aloft ? Math.max(HIGH, FROM - clear * 1.5) : RIDING, far = aloft ? FAR : Infinity;
+    const from = this.wide ? (aloft ? Infinity : WIDE) : aloft ? Math.max(HIGH, FROM - clear * 1.5) : RIDING, far = this.wide ? (aloft ? Infinity : WIDE_FAR) : aloft ? FAR : Infinity;
     const list = this.tiles.group.children;
     // (one a frame: it takes a moment)
     let made = false;
@@ -37,6 +48,7 @@ export class HighView {
       const mesh = list[i] as THREE.Mesh, g = mesh.geometry;
       if (!mesh.isMesh || (mesh as unknown as THREE.InstancedMesh).isInstancedMesh || !mesh.visible || !g.index || !g.boundingSphere) continue;
       const c = this.coarse.get(g), is = c === undefined ? 0 : g.index === c.index[0] ? 1 : g.index === c.index[1] ? 2 : 0;
+      if (from === Infinity && is === 0) continue;
       const off = aloft ? this.at.copy(g.boundingSphere.center).add(mesh.position).distanceTo(eye) - g.boundingSphere.radius : this.across(mesh, eye);
       const to = off > far - (is === 2 ? BACK : 0) ? 2 : off > from - (is > 0 ? BACK : 0) ? 1 : 0;
       if (to < is && to === 0) {
@@ -61,28 +73,70 @@ export class HighView {
   /** Draw tile `g` with every other point (1) or every fourth (2). `now`: what it is drawn from already, if it is coarse. */
   private make(g: THREE.BufferGeometry, level: number, now: Coarse | null): void {
     const own = now ? now.own : g.index!, drawn = now ? now.drawn : g.drawRange.count, k = level - 1;
+    const marked = this.wide && this.marks(g), shared = own.version === 0 && !marked;
     let c = this.coarse.get(g);
-    if (!c || c.own !== own) this.coarse.set(g, (c = { own, version: -1, drawn, index: [null, null], count: [0, 0] }));
-    if (own.version === 0) {
+    if (!c || c.own !== own || c.shared !== shared) {
+      // (a slot's coarse lists are its for good: a tile with a tunnel there, a plain one, one with a tunnel again make no new ones)
+      let lists = shared ? undefined : this.lists.get(g);
+      if (!lists) { lists = [null, null]; if (!shared) this.lists.set(g, lists); }
+      this.coarse.set(g, (c = { own, version: -1, drawn, index: lists, count: [0, 0], shared }));
+    }
+    if (shared) {
       // Never written since it was made: the one all plain tiles share. They differ only in how much rock at its end is drawn.
       let p = this.plain.get(own);
-      if (!p) this.plain.set(own, (p = { own, version: 0, drawn: own.count, index: [null, null], count: [0, 0] }));
-      if (!p.index[k]) this.thin(p, k);
+      if (!p) this.plain.set(own, (p = { own, version: 0, drawn: own.count, index: [null, null], count: [0, 0], shared }));
+      if (!p.index[k]) this.thin(p, k, false);
       c.index[k] = p.index[k]!; c.count[k] = p.count[k]! - own.count + drawn;
       c.version = 0; c.drawn = drawn;
     } else {
-      if (c.version !== own.version || c.drawn !== drawn) { c.version = own.version; c.drawn = drawn; c.count[0] = c.count[1] = 0; }
-      if (c.count[k] === 0) this.thin(c, k);
+      // (which tile the slot holds: its index if it has its own, and its points)
+      const version = own.version * 65536 + (g.getAttribute('position') as THREE.BufferAttribute).version;
+      if (c.version !== version || c.drawn !== drawn) { c.version = version; c.drawn = drawn; c.count[0] = c.count[1] = 0; }
+      if (c.count[k] === 0) this.thin(c, k, marked);
     }
     g.setIndex(c.index[k]!);
     g.setDrawRange(0, c.count[k]!);
   }
 
-  private thin(c: Coarse, k: number): void {
-    const { ns, nl } = this.tiles.grid, to = (c.index[k] ??= new THREE.BufferAttribute(new Uint32Array(c.own.count), 1));
-    c.count[k] = coarsen(c.own.array, c.drawn, ns, nl, to.array as Uint32Array, 2 << k);
-    to.clearUpdateRanges(); to.addUpdateRange(0, c.count[k]!); to.needsUpdate = true;
+  private rock: ArrayLike<number> | null = null;
+  private tint: ArrayLike<number> | null = null;
+
+  /**
+   * Has this tile anything but plain snow: rock, glacier ice or water (the rock channel), or paint and ice in its colour
+   * (red well under blue)? Those are drawn point by point (a cliff's edge, a shore or a painted line a cell wide would
+   * move with fewer). Remembers the tile's channels for `fine`.
+   */
+  private marks(g: THREE.BufferGeometry): boolean {
+    const rock = g.getAttribute('aRock')?.array, tint = g.getAttribute('color')?.array, { ns, nl } = this.tiles.grid;
+    if (!rock || !tint) return false;
+    this.rock = rock; this.tint = tint;
+    for (let v = 0; v < ns * nl; v++) if (this.marked(v)) return true;
+    return false;
   }
+
+  private marked(v: number): boolean {
+    return this.rock![v] !== 0 || this.tint![v * 3]! < this.tint![v * 3 + 2]! * 0.9;
+  }
+
+  /** The cells of the tile last asked about (`marks`) that stay as they are: any corner not plain snow. */
+  private readonly fine = (i: number, j: number): boolean => {
+    const v = i * this.tiles.grid.nl + j, nl = this.tiles.grid.nl;
+    return this.marked(v) || this.marked(v + 1) || this.marked(v + nl) || this.marked(v + nl + 1);
+  };
+
+  private thin(c: Coarse, k: number, marked: boolean): void {
+    const { ns, nl } = this.tiles.grid;
+    // (worked out in a list of this class's own first: a tile's coarse list is then only as long as it has to be, a tenth
+    // of the room its full one has, and a slot keeps the longest it ever needed)
+    if (this.work.length < c.drawn) this.work = new Uint32Array(c.own.count);
+    const n = (c.count[k] = coarsen(c.own.array, c.drawn, ns, nl, this.work, 2 << k, marked ? this.fine : undefined));
+    let to = c.index[k];
+    if (!to || to.count < n) to = c.index[k] = new THREE.BufferAttribute(new Uint32Array(Math.min(c.own.count, Math.ceil(n * 1.25 / 4096) * 4096)), 1);
+    const out = to.array as Uint32Array, work = this.work;
+    for (let i = 0; i < n; i++) out[i] = work[i]!;
+    to.clearUpdateRanges(); to.addUpdateRange(0, n); to.needsUpdate = true;
+  }
+  private work = new Uint32Array(0);
 }
 
 let size = new Uint8Array(0), rest = new Uint32Array(0), ring = new Int32Array(0);
