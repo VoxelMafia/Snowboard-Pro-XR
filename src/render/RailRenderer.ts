@@ -20,12 +20,16 @@ const SHADOW_NEAR = 70;
 /** Nearer than this the board can reach a rail, metres: its physics asks for it, made or not. */
 const REACHED = 40;
 
+const ATTRS = ['position', 'normal', 'color'] as const;
+
 /** One draw for many slots: their parts copied into one buffer (grown, never shrunk), with each slot's offset added. */
 class Merged {
   readonly mesh: THREE.Mesh;
   private pos = new Float32Array(0);
   private nor = new Float32Array(0);
   private col: Float32Array | null;
+  /** The parts lying in the buffer, in order (null: none, all of it is to be written again). */
+  private readonly laid: (THREE.BufferGeometry | null)[] = [];
 
   constructor(mat: THREE.Material, private readonly colored: boolean, shadow: boolean) {
     this.col = colored ? new Float32Array(0) : null;
@@ -36,7 +40,16 @@ class Merged {
     this.mesh.visible = false;
   }
 
-  /** Copies in every part whose slot passes `take`, `part` choosing the mesh of the slot. */
+  /** Everything has moved: the next fill() writes all of it again. */
+  moved(): void {
+    this.laid.length = 0;
+  }
+
+  /**
+   * Copies in every part whose slot passes `take`, `part` choosing the mesh of the slot. What lies there
+   * already stays as it is, up to the first part that differs, and only the rest goes to the graphics
+   * card. (Written whole for every slot that changed, a field of long lines sent it 10 MB up to five times a second.)
+   */
   fill(slots: readonly Slot[], take: (s: Slot) => boolean, part: (s: Slot) => THREE.Mesh): void {
     let floats = 0;
     for (const s of slots) if (take(s)) floats += count(part(s).geometry) * 3;
@@ -47,13 +60,17 @@ class Merged {
       g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(this.nor, 3));
       if (this.colored) { this.col = new Float32Array(cap); g.setAttribute('color', new THREE.BufferAttribute(this.col, 3)); }
+      this.laid.length = 0;
     }
-    let at = 0;
+    let at = 0, k = 0, same = true, from = 0;
     for (const s of slots) {
       if (!take(s)) continue;
       const src = part(s).geometry, o = s.group.position;
       const p = src.getAttribute('position'), n = src.getAttribute('normal'), c = this.colored ? src.getAttribute('color') : null, idx = src.index;
       if (!p) continue;
+      if (same && this.laid[k] === src) { k++; at += count(src) * 3; from = at; continue; }
+      same = false;
+      this.laid[k++] = src;
       // (straight from the arrays: a hundred thousand points, in the middle of a ride)
       const m = idx ? idx.count : p.count, P = p.array, N = n?.array, C = c?.array, I = idx?.array, { pos, nor, col } = this;
       for (let i = 0; i < m; i++, at += 3) {
@@ -63,7 +80,15 @@ class Merged {
         if (C && col) { col[at] = C[v]!; col[at + 1] = C[v + 1]!; col[at + 2] = C[v + 2]!; }
       }
     }
-    for (const name of ['position', 'normal', 'color']) { const a = g.getAttribute(name); if (a) { (a as THREE.BufferAttribute).needsUpdate = true; } }
+    this.laid.length = k;
+    if (at > from) for (const name of ATTRS) {
+      const a = g.getAttribute(name) as THREE.BufferAttribute | undefined;
+      if (!a) continue;
+      // (one range for all that has not been sent yet)
+      const was = a.updateRanges[0];
+      if (was) { const end = Math.max(was.start + was.count, at); was.start = Math.min(was.start, from); was.count = end - was.start; } else a.addUpdateRange(from, at - from);
+      a.needsUpdate = true;
+    }
     g.setDrawRange(0, at / 3);
     this.mesh.visible = at > 0;
   }
@@ -182,6 +207,7 @@ export class RailRenderer {
     // The built ones move with the origin instead of being built again.
     for (const s of this.slots) s.group.position.add(this.origin).sub(o);
     this.origin.copy(o);
+    for (const m of this.merged) m.moved();
     this.dirty = true;
   }
 
