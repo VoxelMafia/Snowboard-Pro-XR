@@ -301,7 +301,7 @@ let plane = 0;
 /** How far the drawn board is raised from its buried physics position to the snow surface, and how deep it is then drawn (eased), m. */
 let lifted = 0, drawnDepth = 0;
 const eyePos = new THREE.Vector3();
-const { terrainView, powderPatch, farTerrain, farView, wholeView, mountains, railView, kickerView } = buildMountainViews({
+const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView } = buildMountainViews({
   scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
 });
 const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
@@ -830,7 +830,7 @@ const summitPointer = { mouse: null as { x: number; y: number } | null, stickX: 
 let sittings = 0;
 /** The helicopter you fly to your own start (src/heli). H, X at the start, or X in the left hand. */
 const heliRide = new HeliRide({
-  world: flightWorld([terrain, farTerrain], features, spline), scene, puffs: living ? living.puffs : null, desktop: quality.name === 'desktop', touch: !!touch, tiles: terrainView,
+  world: flightWorld(wholeTerrain ? [terrain, farTerrain, wholeTerrain] : [terrain, farTerrain], features, spline), scene, puffs: living ? living.puffs : null, desktop: quality.name === 'desktop', touch: !!touch, tiles: terrainView,
   friends: friends.at, here: (k) => !!room.friends[k] && friends.shown(k) > 0.1, audio: () => sound.out,
   spot: (k) => (k < 0 ? room.spot : room.friends[k]?.spot ?? -1),
   // One helicopter: the one from the menu, while you fly it.
@@ -1285,6 +1285,7 @@ function renderFrame(alpha: number): void {
   terrainView.update(riderS, riderL);
   farView?.update(riderS, riderL);
   wholeView?.update(riderS, riderL);
+  railView.aloft = heliRide.active;
   railView.update(riderS, riderL);
   kickerView.update(riderS, riderL);
   tunnelProps.update(riderS, riderL);
@@ -2241,10 +2242,12 @@ function updateSummit(dt: number): void {
 // --- Avalanche stage 2: the slab the rider can trigger, the chase and the swim ------------------
 const slide = new SlabRelease();
 const swim = new SwimMeter();
+const slopeAt = new Float64Array(2);
 const slopeWorld = {
   toWorldXZ: (a: number, l: number, out: Float64Array) => spline.toWorldXZ(a, l, out),
   ground: terrain,
-  ask: (a: number, l: number) => terrain.ask(a, l),
+  // (asked where it will be read: beside a ridge the same place has its address on the next face)
+  ask: (a: number, l: number) => { spline.toWorldXZ(a, l, slopeAt); spline.project(slopeAt[0]!, slopeAt[1]!, a, slopeAt); return terrain.ask(slopeAt[0]!, slopeAt[1]!); },
   zoneAt: (a: number, l: number) => freeZoneOf(features, Math.floor(a / features.sectionLength), features.bandOf(l)),
 };
 // No markers on the mountain in play (?flags=1 shows the debug flag poles).

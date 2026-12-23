@@ -86,6 +86,9 @@ export function buildMountainViews(deps: MountainViewDeps) {
     if (farView) mountains.push(farView.source = new MountainClient({ seed, cell: quality.farCell, width: 800, loose: false, grid: farView.grid, mountain }));
     if (wholeView) mountains.push(wholeView.source = new MountainClient({ seed, cell: wholeCell, width: wholeTile, loose: false, grid: wholeView.grid, mountain, whole: wholeTile }));
   }
+  // (each thread also makes its own ring's ground, for whoever looks that far: the helicopter)
+  if (farView?.source) (farView.source as MountainClient).serve(farTerrain);
+  if (wholeTerrain && wholeView?.source) (wholeView.source as MountainClient).serve(wholeTerrain);
   const railView = new RailRenderer(features, quality.name === 'desktop' ? 16 : 12, quality.name === 'desktop');
   carSave.attach(scene, terrain, quality.name === 'desktop');
   scene.add(railView.group);

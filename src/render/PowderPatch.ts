@@ -64,7 +64,7 @@ export class PowderPatch {
     }
     if (fine < Infinity) {
       const out = new Uint32Array(idx.length), step = terrain.grid.cell / sub, mid = n / 2 - 1.5;
-      k = coarsen(idx, k, n, n, out, (i, j) => Math.hypot(i - mid, j - mid) * step < fine);
+      k = coarsen(idx, k, n, n, out, 2, (i, j) => Math.hypot(i - mid, j - mid) * step < fine);
       g.setIndex(new THREE.BufferAttribute(out.slice(0, k), 1));
     } else g.setIndex(new THREE.BufferAttribute(idx, 1));
     const mat = createSnowMaterial(seed, undefined, { table: this.table, cells, sub, step: terrain.grid.cell / sub });

@@ -118,6 +118,9 @@ function smokeTexture(): THREE.Texture | null {
   return t;
 }
 
+/** Metres at which the flare's stick, the poles and (in the headset) the car itself are thinner than a pixel or lost behind their own beacons. */
+const FLARE_FAR = 250, POLES_FAR = 900, CAR_FAR = 1500;
+
 /**
  * Everything that leads the rider to the car without a word on screen:
  *  - a red signal flare by the pull-out, its smoke column rising 60 m and leaning in the wind,
@@ -129,6 +132,7 @@ function smokeTexture(): THREE.Texture | null {
 export class CarView {
   readonly group = new THREE.Group();
   private readonly car = new THREE.Group();
+  private readonly body: THREE.Object3D;
   private readonly lamps: THREE.Mesh;
   private readonly beacons: THREE.Points;
   private readonly beaconMat: THREE.ShaderMaterial;
@@ -155,9 +159,10 @@ export class CarView {
   private readonly poleOrigin = new THREE.Vector3();
   private readonly poleNext = new THREE.Vector3();
 
-  constructor(private readonly roads: PassRoads, private readonly world: CarWorld, detail = true) {
+  constructor(private readonly roads: PassRoads, private readonly world: CarWorld, private readonly detail = true) {
     const car = buildCar();
     this.car.add(car.body, car.lamps);
+    this.body = car.body;
     this.lamps = car.lamps;
     this.group.add(this.car);
     // Beacons: one point per hazard lamp, a fixed size on screen however far away.
@@ -283,6 +288,8 @@ export class CarView {
    */
   update(dt: number, stop: CarStop | null, riderS: number, riderL: number, origin: THREE.Vector3, saved: boolean): void {
     this.time += dt;
+    this.world.toWorld(riderS, riderL, this.w);
+    const x = this.w[0]!, z = this.w[1]!;
     const lot = stop?.lot ?? null;
     this.group.visible = true;
     this.car.visible = this.smoke.visible = this.flare.visible = !!lot;
@@ -307,6 +314,9 @@ export class CarView {
         // Seed the column so it is already standing when it first comes into view.
         for (let i = 0; i < SMOKE; i++) this.smokeAge[i] = ((i / SMOKE) * SMOKE_LIFE) % SMOKE_LIFE;
       }
+      // Too far off to be a pixel wide, they cost the headset a draw call each: the beacons and the smoke show the way.
+      this.flare.visible = Math.hypot(this.flareWorld.x - x, this.flareWorld.z - z) < FLARE_FAR;
+      this.body.visible = this.lamps.visible = this.detail || Math.hypot(this.carWorld.x - x, this.carWorld.z - z) < CAR_FAR;
       const h = this.world.heading(lot.carS, carL);
       this.car.position.copy(this.carWorld).sub(origin);
       this.car.position.y -= 0.12; // wheels sunk into the fresh snow
@@ -321,6 +331,7 @@ export class CarView {
       this.updateSmoke(dt);
     }
     this.updatePoles(riderS, riderL, origin);
+    this.poles.visible = this.poles.count > 0 && Math.hypot(this.poleOrigin.x - x, this.poleOrigin.z - z) < POLES_FAR;
   }
 
   private updateSmoke(dt: number): void {

@@ -56,7 +56,7 @@ Fun
 
 Speed and size
 - [ ] First visit, the rest: a second of start-up code before the menu, about 80 shader programs, sections laid out on the page's own thread.
-- [ ] Headset triangles: three places on an autopilot ride draw 185k, 199k and 206k for one eye (budget 200k). What is left is mostly fine snow tiles and near trees.
+- [ ] Headset triangles: three places on an autopilot ride draw 183k to 185k on average for one eye, at most 223k (budget 200k). What is left is mostly fine snow tiles and near trees.
 - [ ] Draw calls: share materials, merge what stands still.
 - [ ] Shadows and effects by distance.
 - [ ] Phones: check heat and memory over a ten-minute ride.
