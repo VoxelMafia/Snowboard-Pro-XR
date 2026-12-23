@@ -1033,7 +1033,7 @@ export class RiderModel {
     // Legs loaded for a pop, or soaking up a landing: folded over the knees, hands low in front.
     const load = Math.max(sm.compression, this.landC) * ground * (1 - idle) * (1 - crash);
     const powder = this.sinkS * moving;
-    const crouch = clamp01(0.14 - idle * 0.02 + moving * smooth01(this.speed / 11) * 0.13 * (1 - carve * 0.55) + heelC * 0.2 + toeC * 0.3 + air * 0.08 + spinF * 0.2 + tight * 0.14 - opened * 0.08 - pop * 0.4 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.3 + hold * 0.22
+    const crouch = clamp01(0.14 - idle * 0.02 + moving * smooth01(this.speed / 11) * 0.14 * (1 - carve * 0.55) + heelC * 0.2 + toeC * 0.3 + air * 0.08 + spinF * 0.2 + tight * 0.14 - opened * 0.08 - pop * 0.4 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.3 + hold * 0.22
       + this.kickC * 0.5 + this.landC * 0.4 + drag * 0.1 + Math.abs(press) * 0.2 + railW * 0.3
       - layout * 0.4);
     const hipY = ANKLE_Y + (THIGH + SHIN) * (0.96 - crouch * 0.5);
@@ -1366,10 +1366,10 @@ export class RiderModel {
     for (let i = 0; i < 2; i++) {
       const sgn = i === 0 ? -1 : 1; // 0 = nose side
       this.sh.copy(this.hip).addScaledVector(this.up, SHOULDER_Y).addScaledVector(this.side, sgn * SHOULDER_Z);
-      const spread = 0.2 + moving * 0.09 + load * 0.08 + pop * 0.12 * (1 - thrown) + opened * 0.14 + air * 0.25 + layout * 0.2 + railW * 0.3 - idle * 0.1;
+      const spread = 0.2 + moving * 0.18 + load * 0.08 + pop * 0.12 * (1 - thrown) + opened * 0.14 + air * 0.25 + layout * 0.2 + railW * 0.3 - idle * 0.1;
       this.hand.copy(this.sh)
         .addScaledVector(this.front, 0.22 + heelC * 0.04 + load * 0.16 + sm.edge * 0.08 + (i === 0 ? 0.08 : 0) * (1 - idle) - idle * 0.19)
-        .addScaledVector(this.up, -0.46 + moving * 0.1 + powder * (i === 0 ? 0.42 : 0.1) + pop * 0.22 * (1 - thrown) - opened * 0.1 - toeC * (i === 1 ? 0.12 : 0) + air * 0.2 + layout * 0.35 - idle * 0.06)
+        .addScaledVector(this.up, -0.46 + moving * 0.12 + powder * (i === 0 ? 0.42 : 0.1) + pop * 0.22 * (1 - thrown) - opened * 0.1 - toeC * (i === 1 ? 0.12 : 0) + air * 0.2 + layout * 0.35 - idle * 0.06)
         .addScaledVector(this.side, sgn * spread);
       this.hand.z += sgn * sm.windup * 0.15;
       // Walking: the arms swing against the legs, bent and pumping when running.

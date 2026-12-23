@@ -9,9 +9,9 @@ import * as THREE from 'three';
 export const swing = { hem: new THREE.Vector3(), hood: new THREE.Vector3(), gust: 0, phase: 0 };
 
 /** Swings a second, share of critical damping, share of the body's own pushes that reach it, and the furthest it gets. */
-const HEM = { rate: 1.6, damp: 0.34, push: 0.24, most: 0.12 }, HOOD = { rate: 2.5, damp: 0.3, push: 0.2, most: 0.045 };
+const HEM = { rate: 1.5, damp: 0.24, push: 0.4, most: 0.2 }, HOOD = { rate: 2.3, damp: 0.24, push: 0.34, most: 0.08 };
 /** Wind on the hem, metres of drift at 1 (m/s)^2. */
-const DRAG = 1.8e-4;
+const DRAG = 2.6e-4;
 
 const last = new THREE.Vector3(), push = new THREE.Vector3(), now = new THREE.Vector3(), f = new THREE.Vector3();
 const hemV = new THREE.Vector3(), hoodV = new THREE.Vector3();
@@ -40,6 +40,6 @@ export function swingCloth(dt: number, vx: number, vy: number, vz: number): void
     move(swing.hood, hoodV, HOOD, DRAG * 0.3, dt / 2);
   }
   const speed = now.length();
-  swing.gust = 0.012 * Math.min(1, speed / 20) ** 1.5;
+  swing.gust = 0.03 * Math.min(1, speed / 20) ** 1.5;
   swing.phase = (swing.phase + dt * (6 + speed * 1.1)) % (2 * Math.PI * 100);
 }
