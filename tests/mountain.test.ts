@@ -39,6 +39,35 @@ describe('the mountain with every face (?mountain=1)', () => {
     }
   });
 
+  it('knows where its snow is still that of the plain slope (runs from there are kept)', () => {
+    const plain = build(false), wide: number[] = [];
+    let n = 0, other = 0;
+    for (const s of [260, 420, 640, 1010, 1620]) {
+      let w = 0;
+      for (let l = -1000; l <= 600; l += 20) {
+        if (!m.shape.asBefore(s, l)) continue;
+        w += 20; n++;
+        if (Math.abs(plain.terrain.heightLocal(s, l) - m.terrain.heightLocal(s, l)) > 0.01) other++;
+      }
+      wide.push(w);
+    }
+    expect(other).toBeLessThanOrEqual(1);
+    expect(n).toBeGreaterThan(100);
+    expect(wide[0]).toBeGreaterThan(250);
+    expect(wide[4]!).toBeGreaterThan(1000);
+    expect([m.shape.asBefore(700, -1600), m.shape.asBefore(3000, FACE_0_L + FACE_STRIP), m.shape.asBefore(700, FACE_0_L + 420)]).toEqual([false, false, false]);
+  }, 60000);
+
+  it('has every peak of the helicopter on today\'s face, clear of the ridges; the plain slope keeps its own', () => {
+    for (const p of m.features.peaks) {
+      expect(m.shape.faceOf(p.l)).toBe(0);
+      expect(m.shape.hold(p.s, p.l)).toBe(p.l);
+      if (p.id !== 'pillows') expect(m.shape.onRidge(p.s, p.l)).toBe(false); // (that one starts at a ridge's foot)
+    }
+    expect(build(false).features.peaks.find((p) => p.id === 'tooth')).toMatchObject({ s: 712, l: -1600 });
+    expect(m.features.peaks.filter((p) => p.id !== 'tooth')).toEqual(build(false).features.peaks.filter((p) => p.id !== 'tooth'));
+  });
+
   it('turns a face without stretching it', () => {
     for (let i = 0; i < FACES; i++) {
       const c = m.shape.faces[i]!.centre, p = [[2000, 30], [2040, -25]].map(([s, l]) => m.spline.toWorldXZ(s!, c + l!, new Float64Array(2)));

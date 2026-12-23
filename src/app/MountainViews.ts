@@ -7,7 +7,7 @@ import { TerrainRenderer } from '../render/TerrainRenderer';
 import type { TrailMap } from '../render/TrailMap';
 import { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
-import { MountainClient } from '../terrain/MountainClient';
+import { MountainClient, type MountainConfig } from '../terrain/MountainClient';
 import { FACES } from '../terrain/MountainShape';
 import { bareDecorate, type World } from '../terrain/MountainWorld';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
@@ -71,7 +71,7 @@ export function buildMountainViews(deps: MountainViewDeps) {
         seed, behind: wholeReach, ahead: wholeReach, cell: wholeCell, visualWidth: wholeSpan * wholeTile, tileSplit: wholeSpan,
         treesPerChunk: 0, farLodOnly: true, spread: true, shadows: false, yBias: desktop ? 3 : 5, faces,
         hole: farView ? [...terrainView.coveredAll, ...farView.coveredAll] : terrainView.coveredAll,
-        ...(desktop ? {} : { holeSink: wholeCell, coarseFrom: 200 }),
+        ...(desktop ? {} : { holeSink: wholeCell, coarseFrom: 200, joined: true }),
       })
     : null;
   if (wholeView) scene.add(wholeView.group);
@@ -82,12 +82,18 @@ export function buildMountainViews(deps: MountainViewDeps) {
   if (mountains[0]) {
     mountains[0].serve(terrain);
     terrainView.source = mountains[0];
-    if (farView) mountains.push(farView.source = new MountainClient({ seed, cell: quality.farCell, width: 800, loose: false, grid: farView.grid, mountain }));
-    if (wholeView) mountains.push(wholeView.source = new MountainClient({ seed, cell: wholeCell, width: wholeTile, loose: false, grid: wholeView.grid, mountain, whole: wholeTile }));
+    // The mountain with every face, on a computer with threads to spare: helpers until the first of it stands.
+    const cores = navigator.hardwareConcurrency || 4, helpers = !mountain || !desktop || cores < 8 ? 0 : cores < 12 ? 1 : 2;
+    const ring = (view: TerrainRenderer, ground: ChunkGenerator, config: MountainConfig): void => {
+      const lead = new MountainClient(config), more = Array.from({ length: helpers }, () => new MountainClient(config));
+      lead.serve(ground); // (each thread also makes its own ring's ground, for whoever looks that far: the helicopter)
+      view.source = lead;
+      view.helpers = more;
+      mountains.push(lead, ...more);
+    };
+    if (farView) ring(farView, farTerrain, { seed, cell: quality.farCell, width: 800, loose: false, grid: farView.grid, mountain });
+    if (wholeView) ring(wholeView, wholeTerrain!, { seed, cell: wholeCell, width: wholeTile, loose: false, grid: wholeView.grid, mountain, whole: wholeTile });
   }
-  // (each thread also makes its own ring's ground, for whoever looks that far: the helicopter)
-  if (farView?.source) (farView.source as MountainClient).serve(farTerrain);
-  if (wholeTerrain && wholeView?.source) (wholeView.source as MountainClient).serve(wholeTerrain);
   const railView = new RailRenderer(features, quality.name === 'desktop' ? 16 : 12, quality.name === 'desktop');
   carSave.attach(scene, terrain, quality.name === 'desktop');
   scene.add(railView.group);

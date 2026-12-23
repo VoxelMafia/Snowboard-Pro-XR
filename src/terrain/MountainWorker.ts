@@ -1,8 +1,7 @@
 import { campaignWorld } from '../campaign/CampaignPlacer';
-import { heliPeaks } from '../progress/Progress';
 import { makeRoads } from '../progress/RoadWorld';
 import { ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
-import { type Feature, SPAWN_L, SPAWN_S } from './FeaturePlacer';
+import { type Feature, SPAWN_S } from './FeaturePlacer';
 import type { MountainConfig, MountainMessage, SectionMessage } from './MountainClient';
 import { bareDecorate } from './MountainWorld';
 import { TileBaker } from './TileBaker';
@@ -28,7 +27,7 @@ function start({ seed, cell, width, loose, grid, mountain = false, whole = 0 }: 
     follow = (s, l) => { if (bare.cachedChunks > 300) bare.evictBefore(s - 20000, l, 40000); };
     return;
   }
-  const { roads, pads, reference } = makeRoads(seed, spline, features, heliPeaks(SPAWN_S, SPAWN_L), SPAWN_S);
+  const { roads, pads, reference } = makeRoads(seed, spline, features, features.peaks, SPAWN_S);
   const decorate = (c: TerrainChunk, g: ChunkGenerator): void => { features.decorate(c, g); pads.decorate(c, g); roads.decorate(c, g); world.finish(c, g); };
   const depthAt = (s: number, l: number): number => features.snowDepth(s, l);
   // Features and rocks read the 1 m ground, whichever ring is being baked (as in the game).

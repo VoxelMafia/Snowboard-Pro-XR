@@ -4,6 +4,7 @@ import { arrival, besideFriend, bump, standBeside, startSpot, type CrewWorld } f
 import { Doing, MotionTrack, PACKET, pack, still, unpack, type Motion } from '../src/net/Motion';
 import { ROOM_SIZE, Room, cleanName } from '../src/net/Room';
 import { cleanCode, makeCode, roomLink } from '../src/net/RoomCode';
+import { roomAddress, wholeMountain } from '../src/app/WhichMountain';
 import { Settings, DEFAULTS } from '../src/menu/Settings';
 import type { GroundSample } from '../src/terrain/Ground';
 import { Air } from './air';
@@ -111,7 +112,7 @@ describe('a room', () => {
     vi.useFakeTimers();
     const { air, all } = await room(1);
     const other = new Room(air, 7, () => Date.now());
-    const moved = vi.fn();
+    const moved = vi.fn(() => true);
     other.onOtherMountain = moved;
     void other.join(all[0]!.code);
     await vi.advanceTimersByTimeAsync(200);
@@ -124,13 +125,38 @@ describe('a room', () => {
     vi.useFakeTimers();
     const { air, all } = await room(1);
     const other = new Room(air, 1337, () => Date.now(), true);
-    const moved = vi.fn();
+    const moved = vi.fn(() => true);
     other.onOtherMountain = moved;
     void other.join(all[0]!.code);
     await vi.advanceTimersByTimeAsync(200);
     expect(moved).toHaveBeenCalledWith(1337, all[0]!.code, false);
     all[0]!.leave(); other.leave();
     vi.useRealTimers();
+  });
+
+  it('says so instead of loading for ever when the page is where the room should be and still differs', async () => {
+    vi.useFakeTimers();
+    const { air, all } = await room(1);
+    const other = new Room(air, 1337, () => Date.now(), true);
+    other.onOtherMountain = () => false;
+    void other.join(all[0]!.code);
+    await vi.advanceTimersByTimeAsync(200);
+    expect([other.state, other.problem]).toEqual(['off', 'version']);
+    all[0]!.leave(); other.leave();
+    vi.useRealTimers();
+  });
+
+  it('gets a page of any version onto the ground of a room of any version in one move, or stops there', () => {
+    // What a page loads with: today's game without the mountain as its default, one day's with it, an old one knowing only =1.
+    const pages = [(q: string) => wholeMountain(new URLSearchParams(q), true, false), (q: string) => wholeMountain(new URLSearchParams(q), true, true),
+      (q: string) => wholeMountain(new URLSearchParams(q), false, true), (q: string) => new URLSearchParams(q).get('mountain') === '1', () => false];
+    for (const [n, whole] of pages.entries()) for (const faces of [true, false]) for (const seed of [1337, 7]) for (const start of ['?room=BCDF', '', '?mountain=1', '?mountain=0&view=third', '?seed=7&mountain=1&room=bcdf&track=a%20b', '?seed=1337&room=BCDF']) {
+      let at = start, moves = 0;
+      while ((Number(new URLSearchParams(at).get('seed') ?? 1337) !== seed || whole(at) !== faces) && moves < 9) { const to = roomAddress(at, seed, faces, 'BCDF'); if (!to) break; at = to; moves++; }
+      expect(moves).toBeLessThan(2);
+      if (n < 4) expect(whole(at)).toBe(faces); // (the last one never shows the mountain: it stays, and says so)
+      if (start.includes('track')) expect(new URLSearchParams(at).get('track')).toBe('a b');
+    }
   });
 
   it('carries the ride across, and the jump goes round the friends in turn', async () => {

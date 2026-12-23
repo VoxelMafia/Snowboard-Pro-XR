@@ -4,7 +4,7 @@ import { BestRun, TOP, forgetOldRuns, decode, encode, lineAt } from '../src/prog
 import { runsFile } from '../src/progress/ExportRuns';
 import { GRAB_KINDS, POSE_COUNT, crewUniforms, drawOutfits, poseIndex, wrapForSpin } from '../src/render/CrewModel';
 import { BestTrack } from '../src/render/BestTrack';
-import { forgetOldTracks } from '../src/living/TrackMemory';
+import { TrackMemory, forgetOldTracks } from '../src/living/TrackMemory';
 import { GHOSTS, GhostRiders } from '../src/render/GhostRiders';
 import { Object3D } from 'three';
 
@@ -21,6 +21,41 @@ function ride(r: BestRun, s: number, e: number, off = 0, a = -1, b = -1): void {
   for (; s <= e; s += 0.4) at0(r, s, off + 8 * Math.sin(s / 12), !(s > a && s < b));
 }
 const at = new Float32Array(2);
+
+describe('runs kept under another name', () => {
+  const fits = (_s: number, l: number): boolean => Math.abs(l) < 50;
+  const plain = (store: ReturnType<typeof memory>): void => {
+    for (const [score, off] of [[300, 0], [900, 80], [500, 10]] as const) { const r = new BestRun(store); r.begin('a'); ride(r, 20, 400, off); r.keep(score); }
+  };
+
+  it('come along where all of them lies on the same ground, and stay where they are', () => {
+    const store = memory();
+    plain(store);
+    const before = [...store.m].toString(), r = new BestRun(store);
+    expect(r.begin('am').length).toBe(0);
+    expect(r.begin('am', { key: 'a', fits }).map((x) => x.score)).toEqual([500, 300]);
+    expect([...store.m].toString()).toBe(before);
+    expect(r.begin('bm', { key: 'b', fits })).toEqual([]);
+  });
+
+  it('are not there twice once a run of this start is kept with them', () => {
+    const store = memory();
+    plain(store);
+    const r = new BestRun(store);
+    for (let round = 0; round < 3; round++) { r.begin('am', { key: 'a', fits }); ride(r, 20, 400, 5); r.keep(400 + round); }
+    expect(r.begin('am', { key: 'a', fits }).map((x) => x.score)).toEqual([500, 402, 401, 400, 300]);
+    expect(new BestRun(store).begin('a').map((x) => x.score)).toEqual([900, 500, 300]);
+  });
+
+  it('leave their old tracks in the snow too', () => {
+    const store = memory(), key = (): string => [...store.m.keys()].join();
+    for (const off of [0, 80]) { const t = new TrackMemory(store); t.begin('a'); for (let s = 20; s < 200; s++) t.record(s, off, true); t.keep(); }
+    const before = key(), t = new TrackMemory(store);
+    t.begin('am', { key: 'a', fits });
+    expect(t.lines.map((q) => Math.round(q.l[10]!))).toEqual([0]);
+    expect(key()).toBe(before);
+  });
+});
 
 describe('best run line', () => {
   it('follows the ridden line and breaks over a jump', () => {
