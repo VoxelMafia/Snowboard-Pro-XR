@@ -1,5 +1,7 @@
+import { LAND_HALF } from './BackcountryKickers';
 import { type Feature, type FeaturePlacer, type FlowRole, SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import { landingHit, thrownOver } from './Flight';
+import { shapeLanding } from './KickerLanding';
 import type { Tunnel } from './Tunnels';
 
 /**
@@ -23,6 +25,14 @@ const ROLL = 7.5;
 const RUN_SPEEDS: readonly number[] = [16, 18, 22, 26], RUN_OVER = 0.3, RUN_LAST = 3, RUN_SIDE = 4;
 /** A popper: height, ramp (h = H (r / RAMP)^POW: its lip points 6 to 11 degrees out of the slope), packed track before it, width, and the snow it keeps for landing (down to MIN_LANDING where its section ends sooner: the ground past that is still looked over). */
 const HEIGHTS: readonly number[] = [1.5, 1.3, 1.1, 0.8], RAMP = 14, POW = 1.8, TRACK = 5, WIDTH = 9.5, LANDING = 30, MIN_LANDING = 3;
+/**
+ * Then each popper is built as big as its spot takes, with a landing shaped for it (KickerLanding). It is flown at
+ * GROWN metres per second, down its middle and LAND_OFF metres to either side, and lands at each no harder than INTO allows; at CLEAR_AT riders must be down before the next hit
+ * of their line. The landing's snow lies even LAND_HALF metres to either side and eases into the hill over LAND_EDGES
+ * (each side the widest that keeps off the hits there), heaped at most LAND_BANK of the narrower as high.
+ */
+const GROWN: readonly number[] = [10, 14, 18, 20, 22, 24, 26, 28, 30, 32, 34], GROWN_INTO: readonly number[] = [5.4, 5.4, 5.4, 5.6, 5.8, 6.3, 6.8, 7.3, 7.8, 8.3, 8.9], CLEAR_AT = 33, LAND_OFF = 2.5, LAND_MOST = 78, SHORTEST = 24;
+const LAND_EDGES: readonly number[] = [10, 8.5, 7, 6, 5, 4, 3.25], LAND_BANK = 0.5, LAND_TOP = 3.4;
 /** The lip this far past a tunnel's exit (over a second to see it), and this far before a mouth it sends the rider into. */
 const EXIT_LIP = 30, ENTRY_LIP = 20;
 /** Two tunnels on one line nearer than this: one popper from the first into the second, no hits between. */
@@ -143,6 +153,23 @@ function even(fp: FeaturePlacer, g: Feature, f: Feature): boolean {
   return true;
 }
 
+/** Does f, its landing over at `end`, keep off every tunnel but its `own`? */
+function offTunnels(fp: FeaturePlacer, b: number, f: Feature, end: number, own: readonly Tunnel[], rim: Feature | null): boolean {
+  const L = fp.sectionLength, k = Math.floor(f.s / L);
+  // (this face's tunnels only: each lies wholly inside its own band. None starts above its own section, and an odd section's ends in it)
+  const tunnels = fp.tunnels;
+  for (let q = (k & 1) === 1 ? k - 1 : k; q <= Math.floor((end + (rim ? 30 : 8)) / L); q++) for (const t of tunnels.tunnels(q, b)) {
+    if (own.includes(t)) continue;
+    if (rim && t.gorge) {
+      // (over a gallery's whole roof the rim is as firm as ever; its mouths and its sky hole are not)
+      for (let s = f.s; s <= end; s += 3) if (tunnels.overTube(s, f.lateral, f.width / 2 - 2)) return false;
+      continue;
+    }
+    if (t.sa < end + 8 && t.sb > f.s - 8 && Math.abs(t.l - f.lateral) < tunnels.sideOf(t) + f.width / 2) return false;
+  }
+  return true;
+}
+
 /**
  * Is f's ground free? Nothing laid touches it or shapes the snow under it; it is in no drop's flight
  * and beside no rail; clear of roads, peaks and every tunnel's mouth, and no flight off it comes down
@@ -157,17 +184,7 @@ function clear(fp: FeaturePlacer, b: number, f: Feature, own: readonly Tunnel[],
   if (fp.tunnels.overPullout(f.s + (f.runIn === undefined ? f.length : f.inRun), f.lateral)) return false;
   // (the cheapest questions first, and what would have to be laid out for its answer last)
   if (!leftFree(fp, b, f, end, rim) || fp.blocked(f)) return false;
-  // (this face's tunnels only: each lies wholly inside its own band. None starts above its own section, and an odd section's ends in it)
-  const tunnels = fp.tunnels;
-  for (let q = (k & 1) === 1 ? k - 1 : k; q <= Math.floor((end + (rim ? 30 : 8)) / L); q++) for (const t of tunnels.tunnels(q, b)) {
-    if (own.includes(t)) continue;
-    if (rim && t.gorge) {
-      // (over a gallery's whole roof the rim is as firm as ever; its mouths and its sky hole are not)
-      for (let s = f.s; s <= end; s += 3) if (tunnels.overTube(s, f.lateral, f.width / 2 - 2)) return false;
-      continue;
-    }
-    if (t.sa < end + 8 && t.sb > f.s - 8 && Math.abs(t.l - f.lateral) < tunnels.sideOf(t) + f.width / 2) return false;
-  }
+  if (!offTunnels(fp, b, f, end, own, rim)) return false;
   const side = beside(fp, b, f.lateral);
   return side === b || leftFree(fp, side, f, end, rim);
 }
@@ -362,6 +379,57 @@ function openLines(fp: FeaturePlacer, k: number, b: number, others: readonly Fea
   return out;
 }
 
+/** Is the snow beside f's landing free, `edge` metres of bank and a little more on side `sd`, from the lip `room` metres down? */
+function bankFree(fp: FeaturePlacer, b: number, f: Feature, near: readonly Feature[], lip: number, room: number, sd: number, edge: number): boolean {
+  const l = f.lateral, x = l + sd * (LAND_HALF + edge), lo = Math.min(l, x) - 1, hi = Math.max(l, x) + 1;
+  if (Math.abs(x - fp.bandCenter(b)) > 98) return false;
+  for (const g of near) {
+    if (g === f || g.s > lip + room || g.s + g.length < lip) continue;
+    if (g.lateral + g.width / 2 > lo && g.lateral - g.width / 2 < hi) return false;
+    // (a monster's snow and a couloir's walls reach far past their width)
+    if (g.sculpt && Math.abs(l - g.lateral) < g.width / 2 + 54) return false;
+    if (g.kind === 'couloir') for (let s = Math.max(lip, g.s + 1); s < Math.min(lip + room, g.s + g.length); s += 5) if (fp.heightAt(g, s - g.s, x) !== 0) return false;
+  }
+  return true;
+}
+
+/**
+ * Builds popper f as big as its spot takes, with the landing it needs: in its place, its lip where it was,
+ * and its new snow only where nothing else lies. `flow`: the flow hits round it.
+ */
+function grow(fp: FeaturePlacer, b: number, f: Feature, flow: readonly Feature[]): void {
+  // (a kicker into a tunnel is tuned to its mouth; a gorge's rim has no room to heap snow on)
+  if (f.runIn === undefined || f.flow === 'entry' || f.flow === 'needle' || f.flow === 'rim') return;
+  const L = fp.sectionLength, k = Math.floor(f.s / L), lip = f.s + f.inRun, l = f.lateral, side = beside(fp, b, l), near = [...flow];
+  for (let q = Math.max(1, k - 1); q <= k + 1; q++) for (const g of over(fp, q, b, side, l)) if (g.kind !== 'glade') near.push(g);
+  // Down to the end of its section, or to the next hit on its line.
+  let room = Math.min(LAND_MOST, (k + 1) * L - 3 - lip), next = Infinity;
+  for (const g of near) if (g !== f && g.s + g.length > lip + 1 && Math.abs(g.lateral - l) < (g.width + f.width) / 2 + 3) next = Math.min(next, g.s - lip);
+  // (the section below lays its own flow hits: nobody comes down on them either)
+  next = Math.min(next, (k + 1) * L + EDGE - lip);
+  room = Math.max(0, Math.min(room, Math.floor(next) - 3));
+  const edges: [number, number] = [0, 0], spot = blank('stepDown', f.flow!, lip, l, room, 0, 0);
+  // (a shorter landing where the hits beside a long one leave it no width)
+  for (; room >= SHORTEST; room -= 10) {
+    for (const sd of [0, 1]) edges[sd] = LAND_EDGES.find((e) => bankFree(fp, b, f, near, lip, room, sd ? 1 : -1, e)) ?? 0;
+    spot.length = room; spot.width = 2 * (LAND_HALF + Math.max(edges[0], edges[1]));
+    if (edges[0] && edges[1] && !fp.blocked(spot) && offTunnels(fp, b, spot, lip + room, [], null)) break;
+  }
+  // (no room at all: as big as the snow that lies there takes)
+  const edge = room >= SHORTEST ? Math.min(edges[0], edges[1]) : (room = 0);
+  const foot = f.s + f.inRun + 1 + Math.max(f.landing, room), snow = (l: number): ((s: number) => number) => {
+    const bare = groundAt(fp, b, lip, l, true, bareLine(lip - 60, 220));
+    return (s) => bare(s) + fp.landingSnow(s, l, s - lip, foot - s);
+  };
+  const made = shapeLanding(snow(l), [snow(l - LAND_OFF), snow(l + LAND_OFF)], Math.cos(fp.pitchAt(lip)), lip, RAMP, f.height, room, Math.min(LAND_TOP, LAND_BANK * edge), GROWN, GROWN_INTO, CLEAR_AT, next - 6);
+  if (!made) return;
+  f.height = made.height; f.rampPow = made.pow;
+  if (!made.land.length) return;
+  f.land = made.land; f.landEdge = edges; f.bareLength = f.length;
+  f.landing = Math.max(f.landing, made.land.length - 1);
+  f.length = f.inRun + 1 + f.landing;
+}
+
 /** The flow hits lying in section k of face b. */
 export function designFlow(fp: FeaturePlacer, k: number, b: number): Feature[] {
   const L = fp.sectionLength, out: Feature[] = [], reach: Feature[] = [], here = (f: Feature): boolean => Math.floor(f.s / L) === k;
@@ -380,6 +448,9 @@ export function designFlow(fp: FeaturePlacer, k: number, b: number): Feature[] {
   }
   out.push(...rimLines(fp, k, b, touch));
   out.push(...openLines(fp, k, b, [...out, ...reach]));
+  // Every spot is taken: now the kickers are built up on theirs.
+  const near = [...out, ...reach.filter((r) => !here(r))];
+  for (const f of out) grow(fp, b, f, near);
   // Each its own id, and a rail line's pieces their line's.
   let n = 0, line = 0;
   for (const f of out) {

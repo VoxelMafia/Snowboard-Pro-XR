@@ -3,7 +3,8 @@ import { CellNoise, hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { SurfaceType } from '../physics/SurfaceModel';
 import { type HeliPeak, heliPeaks } from '../progress/Progress';
-import { designKickers, growKickers, KICKER_WALL, designMonster, kickerProfile, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
+import { landingLevel } from './KickerLanding';
+import { designKickers, growKickers, KICKER_WALL, designMonster, kickerProfile, LAND_HALF, LAND_OPEN, landingRise, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { designFlow, forgetChains } from './FlowLines';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
@@ -99,6 +100,11 @@ export interface Feature {
   sculpt?: Float32Array;
   /** A backcountry kicker at the head of a freeride line: the line's own hits follow below it (FreerideDesigner). */
   head?: boolean;
+  /** The landing built below a flow kicker: snow heaped on the hill every metre past its lip, m, easing off over `landEdge` metres to its left (-l) and right (KickerLanding). */
+  land?: Float32Array;
+  landEdge?: readonly [number, number];
+  /** ...and the kicker's length without it, m. */
+  bareLength?: number;
   /** Laid by the wild layer (WildLines): the Natural Selection hits, jibs and trails on the ground left between the lines. */
   wild?: boolean;
   /** Laid by FlowLines, after everything else, to link the hits and tunnels into one line: what it is for. */
@@ -456,16 +462,20 @@ export class FeaturePlacer implements RailProvider {
    * a 65 cm average. Groomers stay firmly packed beneath a thin top layer.
    */
   snowDepth(s: number, l: number): number {
+    // Open water carries no snow; its banks thicken back to the full pack.
+    const depth = this.looseSnow(s, l) * (this.resortMode || !this.isFreeride(this.bandOf(l)) ? 1 : 1 - this.pondBlendAt(s, l));
+    return this.resortMode ? depth : this.kickerSnow(s, l, depth);
+  }
+
+  /** The snowpack before a crew packs a kicker's track into it, m (seed only: it asks for no hit, so hits can be designed on it). */
+  looseSnow(s: number, l: number): number {
     const g = this.groomed(s, l);
     const pillow = 0.5 + valueNoise2(this.seed + 97, s * 0.07, l * 0.07) * 0.375 + valueNoise2(this.seed + 101, s * 0.15, l * 0.12) * 0.125;
     // Tree powder and the shredverse carry the deepest snow on the mountain.
     const fz = this.resortMode ? null : this.freeZone(Math.floor(s / this.sectionLength), this.bandOf(l));
     const deep = fz === 'japan' ? 0.3 : fz === 'shredverse' ? 0.35 : 0;
     const offPiste = 0.55 + pillow * 0.2 + deep;
-    // Open water carries no snow; its banks thicken back to the full pack.
-    const wet = fz !== null ? this.pondBlendAt(s, l) : 0;
-    const depth = (g * 0.04 + (1 - g) * offPiste) * (1 - wet);
-    return this.resortMode ? depth : this.kickerSnow(s, l, depth);
+    return g * 0.04 + (1 - g) * offPiste;
   }
 
   // --- Backcountry kickers -----------------------------------------------------------------
@@ -539,6 +549,7 @@ export class FeaturePlacer implements RailProvider {
   private kickerHeight(f: Feature, u: number, l: number): number {
     if (f.sculpt) return 0; // (a monster's snow is shaped in decorateSteps, after everything else)
     const dl = l - f.lateral, half = wedgeHalf(f), ad = Math.abs(dl);
+    if (f.land && u > f.inRun) return this.landingHeight(f, u, l, dl, half);
     if (ad >= half + 4) return 0;
     // (clean-cut side walls, the way a crew shapes it: they throw a crisp shadow beside the ramp)
     let h = kickerProfile(f, u) * this.fade(dl, half - KICKER_WALL, KICKER_WALL); // (all inside the drawn wall: KickerRenderer leans it out from half)
@@ -549,6 +560,15 @@ export class FeaturePlacer implements RailProvider {
     const x = ad - half - 1.4;
     if (u > 0 && u < f.inRun + 0.5 && x > -1.2 && x < 1.2) h += 0.55 * (1 - Math.abs(x) / 1.2) ** 1.5 * smooth(u / 6) * smooth((f.inRun + 0.5 - u) / 2);
     return h;
+  }
+
+  /** Past the lip of a kicker with a built landing: the wedge's cut face, and the landing, heaped up and level across. */
+  private landingHeight(f: Feature, u: number, l: number, dl: number, half: number): number {
+    // (it starts behind the lip no wider than the wedge and opens out below it: whoever rides by beside the wedge meets no step)
+    const v = u - f.inRun, open = smooth(v / LAND_OPEN), w = Math.min(LAND_HALF, wedgeHalf(f) - 1);
+    const bank = this.fade(dl, w + (LAND_HALF - w) * open, 1.5 + (f.landEdge![dl < 0 ? 0 : 1] - 1.5) * open), level = Math.max(this.kickerWorked(f, u, dl, 2.5), bank * landingLevel(v, f.land!.length - 1));
+    const h = Math.max(kickerProfile(f, u) * this.fade(dl, half - KICKER_WALL, KICKER_WALL), landingRise(f, v) * bank);
+    return level > 0 ? h + (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * level : h;
   }
 
   /**
@@ -596,6 +616,12 @@ export class FeaturePlacer implements RailProvider {
       }
     }
     return 0;
+  }
+
+  /** The snow down a kicker's middle, v metres past its lip (before it: its packed track) and `left` metres above the end of its landing, m (see kickerSnow). */
+  landingSnow(s: number, l: number, v: number, left: number): number {
+    const d = this.looseSnow(s, l) + (v > 1.5 ? 0.4 * smooth((v - 1.5) / 8) * smooth(left / 10) : 0);
+    return v < 4 ? d + (Math.min(d, PACKED) - d) * (v < 0 ? 1 : 1 - smooth(v / 4)) : d;
   }
 
   private kickerSnow(s: number, l: number, depth: number): number {
@@ -2446,6 +2472,18 @@ export class FeaturePlacer implements RailProvider {
     return true;
   }
 
+  /** Where a tree at (s, l) goes that would stand in the snow heaped up for a kicker's landing: to its nearer side (l: it stands clear, or in the bare kicker's own way). */
+  private besideLanding(s: number, l: number, b: number): number {
+    const f = this.kickerAt(s, l, 5);
+    if (!f?.land || s < f.s + f.bareLength! + 5) return l;
+    const near = l < f.lateral ? -1 : 1;
+    for (let out = 5.5; out < 40; out += 3) for (const side of [near, -near]) {
+      const x = f.lateral + side * (f.width / 2 + out);
+      if (this.bandOf(x) === b && !this.nearFeature(s, x, 5) && Math.abs(x - this.corridorCenter(s, b)) >= this.corridorHalf(s) + 5) return x;
+    }
+    return l;
+  }
+
   /** Plant section k of band b (what trees() returns), a few rows per step so a renderer can spread it over frames. */
   *plant(k: number, b = 0): Generator<void> {
     const key = FeaturePlacer.key(k, b);
@@ -2466,7 +2504,8 @@ export class FeaturePlacer implements RailProvider {
         for (let l = bl0; l < bl0 + BAND; l += cell) {
           const hh = hash2(this.seed ^ 0x7ee5, Math.round(s) * 4099 + Math.round(l + 1000));
           const rnd = (n: number) => ((hash2(hh, n) >>> 8) / 16777216);
-          const ts = s + rnd(1) * cell, tl = l + rnd(2) * cell;
+          const ts = s + rnd(1) * cell;
+          let tl = l + rnd(2) * cell;
           if (tl >= bl0 + BAND || this.groomed(ts, tl) > 0.05 || Math.abs(tl - this.corridorCenter(ts, b)) < this.corridorHalf(ts) + 5) continue;
           if (this.inLiftLine(ts, tl)) continue; // cut lift line
           if (this.keepOut?.(ts, tl, 3)) continue; // (and nothing grows on a road)
@@ -2496,6 +2535,7 @@ export class FeaturePlacer implements RailProvider {
           // Out in the open between the pillow lines, young firs poke a metre or two out of the snow.
           const sapling = rnd(3) > p;
           if (sapling && !(tz === 'pillows' && rnd(6) < 0.06)) continue;
+          tl = this.besideLanding(ts, tl, b);
           if (this.nearFeature(ts, tl, 5) || snags.some((f) => Math.hypot(f.s + 2 - ts, f.l - tl) < 8)) continue;
           const scale = sapling ? 0.24 + rnd(4) * 0.26 : oldGrowth ? 1.1 + rnd(4) * 1.0 : 0.7 + rnd(4) * 0.9;
           // Japanese tree powder is birch wood, bare and white, with a dark spruce here and there.

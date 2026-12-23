@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { campaignWorld } from '../src/campaign/CampaignPlacer';
+import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
+import type { Feature } from '../src/terrain/FeaturePlacer';
+import { fly, flown } from '../src/terrain/KickerLanding';
+
+/** The small kickers of the flow lines, built up with a landing of their own (Darius, 2026-12-23: bigger, with steeper and longer landings), on the snow riders ride. */
+const world = campaignWorld(1337, false), { spline, features } = world, LAST = 9;
+const terrain = new ChunkGenerator(spline, { seed: 1337, seam: world.shape, decorate: (c, g) => { features.decorate(c, g); world.finish(c, g); }, depthAt: (s, l) => features.snowDepth(s, l) });
+features.attach(terrain);
+const grown: Feature[] = [];
+for (let k = 1; k <= LAST; k++) for (let b = -2; b <= 1; b++) for (const f of features.kickers(k, b)) if (f.land) grown.push(f);
+const snow = (l: number) => (s: number): number => terrain.heightLocal(s, l);
+
+describe('kickers with a built landing', () => {
+  it('there are plenty, bigger than the small ones were, each with a long landing', () => {
+    expect(grown.length).toBeGreaterThan(10);
+    for (const f of grown) { expect(f.height).toBeGreaterThan(1.1); expect(f.land!.length).toBeGreaterThan(24); }
+  });
+
+  it('a jump off the lip comes down soft at every speed, in the middle and two metres aside', () => {
+    const hits: number[] = [], airs: number[] = [];
+    for (const f of grown) for (const dl of [0, -2, 2]) for (const v of [14, 18, 22, 26]) {
+      const lip = f.s + f.inRun, y = snow(f.lateral + dl), cp = Math.cos(spline.pitch(lip)), top = y(lip - 0.02);
+      fly(y, cp, lip, top, Math.atan((top - y(lip - 1.52)) / (1.5 * cp)) + 0.07, v, true);
+      hits.push(flown.hit); airs.push(flown.far);
+    }
+    hits.sort((a, b) => a - b); airs.sort((a, b) => a - b);
+    expect(hits[hits.length >> 1]!).toBeLessThan(6);
+    expect(hits[Math.floor(hits.length * 0.95)]!).toBeLessThan(10);
+    expect(airs[airs.length >> 1]!).toBeGreaterThan(9);
+  });
+
+  it('whoever rides by beside the lip meets no step', () => {
+    for (const f of grown) for (const dl of [-7, -5.5, 5.5, 7]) {
+      const lip = f.s + f.inRun, y = snow(f.lateral + dl);
+      for (let v = 1; v < 40; v += 1) expect(y(lip + v + 1) - y(lip + v), `kicker at ${lip.toFixed(0)}/${f.lateral}, ${dl} m aside, ${v} m on`).toBeLessThan(0.6);
+    }
+  });
+
+  it('the landing ends in the hill, and a tree in its way stands beside it', () => {
+    for (const f of grown) {
+      expect(f.land![f.land!.length - 1]).toBe(0);
+      const k = Math.floor((f.s + f.inRun) / features.sectionLength), b = features.bandOf(f.lateral);
+      for (const t of features.trees(k, b)) if (t.s > f.s && t.s < f.s + f.length) expect(Math.abs(t.l - f.lateral), `tree at ${t.s}`).toBeGreaterThan(f.width / 2);
+    }
+  });
+});
