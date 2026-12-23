@@ -1444,7 +1444,7 @@ function renderFrame(alpha: number): void {
   if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail, input.grab, s.grabKind ?? '', Math.max(physics.bindings.front, physics.bindings.back, physics.bindings.board));
   // Following behind, the camera flies through the snow the board has just thrown: thin it out near the lens and over the rider.
   spray.setChaseView(third ? renderPos : null);
-  rig.bodyShadow.visible = !third;
+  rig.bodyShadow.visible = !third && !(heliRide.active && xr.active); // (its shadow falls far from any snow up there: nine draw calls for nothing)
   if (third) {
     riderPose.track = xr.active && !calmRide && !s.crashed ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;
     poseFromInput(input, !s.grounded, riderPose, physics.speed, physics.wobble);

@@ -302,6 +302,7 @@ export class KickerRenderer {
     pos.needsUpdate = true;
     nor.needsUpdate = true;
     g.setDrawRange(0, floats / 3);
+    m.visible = floats > 0; // (an empty one still costs a draw call)
   }
 
   /** The snow as the terrain draws it: without the kickers' wedges, a little under them (TileBaker). */
