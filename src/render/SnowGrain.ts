@@ -65,6 +65,7 @@ export const RIPPLES = 15;
  * Wind ripples, one repeating tile: RG = how the surface tilts, B = its height. The wind blows along +x.
  * Many waves of nearly the same length and direction laid over each other, which gives what wind
  * leaves on snow: crests that wander, fork and end, high in one place and hardly there in the next.
+ * (Their directions stay close together: spread wider, the crests close into whorls like a fingerprint.)
  * Each crest is then leaned downwind, a long gentle rise and a short steep lee.
  */
 export function snowRipples(): THREE.DataTexture {
@@ -73,7 +74,7 @@ export function snowRipples(): THREE.DataTexture {
   for (let i = 0; i < N; i++) wave[i] = Math.cos((i / N) * Math.PI * 2) / Math.sqrt(WAVES / 2);
   for (let i = 0; i < WAVES; i++) {
     // (Whole waves across the tile, so that it repeats, and the phase of a pixel is a place in the table.)
-    const kx = Math.round(RIPPLES + (rng.next() + rng.next() - 1) * 7), ky = Math.round((rng.next() + rng.next() - 1) * 9), at = Math.floor(rng.next() * N);
+    const kx = Math.round(RIPPLES + (rng.next() + rng.next() - 1) * 7), ky = Math.round((rng.next() + rng.next() - 1) * 6), at = Math.floor(rng.next() * N);
     for (let y = 0; y < N; y++) for (let x = 0, a = at + ky * y; x < N; x++, a += kx) h[y * N + x]! += wave[a & (N - 1)]!;
   }
   const lean = (N / RIPPLES) * 0.13;

@@ -1955,7 +1955,10 @@ void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer
     wait();
   }))
   .then(() => {
-    clearInterval(prebuild); renderer.setAnimationLoop(animate);
+    clearInterval(prebuild);
+    // (Without the menu's helicopter, one of your own: built behind the start picture, or the ride stands still for a tenth of a second while it is.)
+    const mine = heli ? null : heliRide.prepare();
+    renderer.setAnimationLoop(animate);
     // Two frames on, the first one is on the screen: the live mountain fades in over the start picture.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       renderer.domElement.style.opacity = '1';
@@ -1963,8 +1966,8 @@ void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer
     }));
     markStage('the first frames');
     setTimeout(() => markStage('ok'), 20000);
-    // Without the menu's helicopter: one in good time, or taking it would freeze the picture while it is built.
-    if (!heli) setTimeout(() => void (post ? post.warm([heliRide.prepare()], false) : warmScene(renderer, scene, camera, null, [heliRide.prepare()], false)).catch(() => undefined), 2500);
+    // Its shaders in good time too, but not before the first pictures: they take longer.
+    if (mine) setTimeout(() => void (post ? post.warm([mine], false) : warmScene(renderer, scene, camera, null, [mine], false)).catch(() => undefined), 2500);
   });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
