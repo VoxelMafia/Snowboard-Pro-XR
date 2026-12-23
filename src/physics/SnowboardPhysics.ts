@@ -703,6 +703,20 @@ export class SnowboardPhysics {
     this.holdYaw = 0;
   }
 
+  /** Off a helicopter's skid: in the air at `at` (over snow that is there), the board along `forward`, moving at `velocity`. */
+  dropFrom(at: Vector3, forward: Vector3, velocity: Vector3): void {
+    this.reset(at.x, at.z, forward.x, forward.z, 0);
+    const s = this.state;
+    s.position.copy(at);
+    s.forward.copy(forward);
+    this.leaveGround(this.stillInput, false);
+    s.velocity.copy(velocity);
+    // (stepping off is no ollie: a jump button still held does nothing)
+    this.popUsed = this.ownAir = true;
+    this.timeToLand = this.fallTime();
+  }
+
+  private readonly stillInput: RiderInputState = { edge: 0, foreAft: 0, compression: 0, pop: 0, windup: 0, grab: 0 };
   private holdYaw = 0;
   private readonly holdInput: RiderInputState = { edge: -0.5, foreAft: 0, compression: 0, pop: 0, windup: 0, grab: 0 };
   private readonly evDrop = { switchStance: false, time: 0 };

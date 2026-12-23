@@ -146,6 +146,8 @@ export class GhostRiders {
   get mesh(): THREE.InstancedMesh { return this.near.mesh; }
   get look(): CrewUniforms { return this.near.look; }
   get dressed(): boolean { return this.near.dressed; }
+  /** The coarser body, for whoever is further off. */
+  get coarse(): CrewCut { return this.far; }
 
   /** Build their bodies from the main rider's own model, the full one first. Until then they stay out of sight. */
   async dress(): Promise<void> {

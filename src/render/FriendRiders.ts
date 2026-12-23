@@ -69,6 +69,9 @@ export class FriendRiders {
   shown(slot: number): number { return this.fade[slot]!; }
 
   /** Once per frame. `rider` = you, world space. */
+  /** Called once everybody's place is known and before they are drawn: whoever rides on something else than the snow is put on it. */
+  settle: (() => void) | null = null;
+
   update(dt: number, now: number, friends: readonly (Friend | null)[], rider: THREE.Vector3, origin: THREE.Vector3): void {
     this.time += dt;
     let some = 0;
@@ -84,6 +87,7 @@ export class FriendRiders {
       this.fade[k]! += Math.max(-dt * 2.5, Math.min(dt * 2.5, want - this.fade[k]!));
       this.track(k);
     }
+    if (some > 0) this.settle?.();
     this.near.n = this.far.n = this.tags.n = 0;
     if (some > 0) {
       this.bake(some);
@@ -126,7 +130,7 @@ export class FriendRiders {
     this.lastYaw[k] = yaw;
     const swung = fresh || dt <= 0 ? 0 : -Math.atan2(Math.sin(yaw - was), Math.cos(yaw - was)) / dt;
     this.spin[k] = fresh ? 0 : this.spin[k]! + (swung - this.spin[k]!) * Math.min(1, dt * 10);
-    if (p.doing === Doing.Standing || p.doing === Doing.Walking) {
+    if (p.doing === Doing.Standing || p.doing >= Doing.Walking) {
       const t = this.time + k * 2.1, look = 0.5 + 0.5 * Math.sin(t * 0.55), bend = Math.max(p.crouch, 0.08 + 0.07 * Math.sin(t * 2.3));
       w[CROUCH] = bend;
       w[LOOK] = (1 - bend) * look;

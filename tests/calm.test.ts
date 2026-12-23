@@ -15,7 +15,7 @@ import { emptyBody, type TrackedBody } from '../src/vr/PoseMapper';
 import { QUEST } from '../src/vr/QualityProfile';
 import { defaultStance, wrapAngle, yawOf } from '../src/vr/Stance';
 import { CALM_SPEED, FIRST_SPEED, VrRidePolicy, easySpeed } from '../src/vr/VrRide';
-import { XRMode, type StopChoice } from '../src/vr/XRMode';
+import { FLY_BUTTON, XRMode, type StopChoice } from '../src/vr/XRMode';
 import { InclinedPlane } from './helpers';
 
 const DEG = Math.PI / 180;
@@ -218,6 +218,44 @@ function session(calm = true) {
   return { xr, body, run, said, lookAt, press: () => (xr.manager as unknown as { onSelect: () => void }).onSelect() };
 }
 const at = (x: number, y: number, z: number) => ({ x, y, z });
+
+describe('the start panel', { timeout: 60_000 }, () => {
+  const text = (s: ReturnType<typeof session>) => (s.xr as unknown as { panel: { last: string } }).panel.last;
+  it('always says how to stop, and offers the helicopter only where it can be taken', () => {
+    for (const calm of [true, false]) for (const kind of ['controllers', 'hands'] as const) {
+      const s = session(calm);
+      s.xr.manager.status.inputKind = kind;
+      s.run(8); s.xr.holding = true; s.run(0.1);
+      expect(text(s)).toMatch(/To stop at any moment/);
+      expect(/left stick/.test(text(s))).toBe(!calm && kind === 'controllers');
+    }
+  });
+});
+
+describe('the helicopter, asked for during the countdown', { timeout: 60_000 }, () => {
+  const click = (s: ReturnType<typeof session>) => { s.xr.manager.status.buttons = FLY_BUTTON; s.run(0.1); s.xr.manager.status.buttons = 0; s.run(0.1); };
+  /** Into the countdown, not through it. */
+  const counting = (calm: boolean) => { const s = session(calm); for (let i = 0; i < 80 && (s.xr as unknown as { phase: string }).phase !== 'countdown'; i++) s.run(0.1); s.run(0.3); expect(s.xr.riding).toBe(false); return s; };
+  it('is kept until the countdown is over', () => {
+    const s = counting(false);
+    click(s);
+    s.run(8);
+    expect(s.xr.riding).toBe(true);
+    expect(s.xr.flySoon).toBe(true);
+  });
+  it('is taken back by a second click, and by a stop', () => {
+    const s = counting(false);
+    click(s); click(s);
+    expect(s.xr.flySoon).toBe(false);
+    click(s); s.xr.stop('asked');
+    expect(s.xr.flySoon).toBe(false);
+  });
+  it('is not there in the calm ride', () => {
+    const s = counting(true);
+    click(s);
+    expect(s.xr.flySoon).toBe(false);
+  });
+});
 
 describe('stopping', { timeout: 60_000 }, () => {
   it('a hand on the headset stops the ride and darkens the world within a quarter of a second', () => {

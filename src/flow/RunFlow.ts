@@ -4,7 +4,7 @@
  * until the body lies still and the rider is then quickly back on the board, and the result card when the run really ends. Pure state and timing: the host (main.ts) feeds it what physics is doing and reacts
  * to its hooks, so the whole flow runs headless in tests.
  */
-export type FlowState = 'idle' | 'dream' | 'transition' | 'hold' | 'run' | 'crash' | 'result';
+export type FlowState = 'idle' | 'dream' | 'transition' | 'fly' | 'hold' | 'run' | 'crash' | 'result';
 
 export interface FlowSignals {
   /** physics.state.crashed */
@@ -97,6 +97,14 @@ export class RunFlow {
     this.veil = 0;
     this.enter('hold');
     this.hooks.startSummit();
+    return true;
+  }
+
+  /** Off with the helicopter (src/heli): no run until the rider jumps, which is a fresh begin(). Ignored while dreaming. */
+  fly(): boolean {
+    if (this.dreaming || this.state === 'idle') return false;
+    this.veil = 0;
+    this.enter('fly');
     return true;
   }
 
