@@ -332,7 +332,7 @@ export interface ObstacleProvider {
 }
 
 /** A rock as the board meets it: a dome of `radius` round (x, z) that tops out at height `top` (world). */
-export interface RockBody { x: number; z: number; radius: number; top: number }
+export interface RockBody { x: number; z: number; radius: number; top: number; /** Glacier ice, not granite. */ ice?: boolean }
 
 export interface RailContact {
   rail: Rail;
@@ -609,7 +609,7 @@ export class SnowboardPhysics {
   readonly bindings = new Bindings();
   private grabTweak = 0;
   private readonly evTake = { time: 0, fromLip: false, popped: false };
-  private readonly evBail: { reason: BailReason; time: number } = { reason: 'impact', time: 0 };
+  private readonly evBail: GameEvents['bail'] = { reason: 'impact', ice: false, time: 0 };
   private readonly evRailLock: GameEvents['railLock'] = { kind: 'rail', style: 'fiftyFifty', time: 0 };
   private readonly evRailExit: GameEvents['railExit'] = { kind: 'rail', style: 'fiftyFifty', distance: 0, time: 0 };
 
@@ -2087,7 +2087,7 @@ export class SnowboardPhysics {
     const limit = c.rockImpact * (1 + 0.8 * ny * ny + 0.25 * Math.max(0, Math.min(1, input.compression)));
     if (into > limit) {
       s.velocity.multiplyScalar(0.3);
-      this.bail('rock');
+      this.bail('rock', !!k.ice);
       return;
     }
     const over = ny > 0.35;
@@ -2168,7 +2168,7 @@ export class SnowboardPhysics {
     if (!this.state.crashed) this.bail(reason);
   }
 
-  private bail(reason: BailReason): void {
+  private bail(reason: BailReason, ice = false): void {
     const s = this.state;
     this.bindings.reset(); // (the board is back under the feet for the get-up)
     // Which way the body is thrown, in the board frame: along its travel, or over the side it tipped to.
@@ -2210,6 +2210,7 @@ export class SnowboardPhysics {
     s.crashReason = reason;
     s.rail = null;
     this.evBail.reason = reason;
+    this.evBail.ice = ice;
     this.evBail.time = s.time;
     this.bus?.emit('bail', this.evBail);
   }

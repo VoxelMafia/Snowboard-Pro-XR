@@ -2613,7 +2613,7 @@ export class FeaturePlacer implements RailProvider {
         const dl = r.l - l, rr = r.r + radius;
         // The boulder model stands about sy tall and is sunk 0.35 x scale into the snow (stumps are
         // tested above, straight from their features).
-        if (ds * ds + dl * dl < rr * rr && this.below(y, r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return this.touch(r.s, r.l, r.r, r.sy - 0.35 * r.scale);
+        if (ds * ds + dl * dl < rr * rr && this.below(y, r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return this.touch(r.s, r.l, r.r, r.sy - 0.35 * r.scale, r.ice);
       }
     }
     return null;
@@ -2630,8 +2630,8 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /** The rock obstacleAt last found, as a body to ride over (world space; reused). */
-  readonly touchedRock = { x: 0, z: 0, radius: 0, top: 0 };
-  private touch(s: number, l: number, radius: number, height: number): 'rock' {
+  readonly touchedRock = { x: 0, z: 0, radius: 0, top: 0, ice: false };
+  private touch(s: number, l: number, radius: number, height: number, ice = false): 'rock' {
     const k = this.touchedRock;
     if (this.spline && this.terrain) {
       this.spline.toWorldXZ(s, l, this.w);
@@ -2639,6 +2639,7 @@ export class FeaturePlacer implements RailProvider {
       k.top = this.terrain.heightLocal(s, l) + height;
     }
     k.radius = radius;
+    k.ice = ice;
     return 'rock';
   }
 
