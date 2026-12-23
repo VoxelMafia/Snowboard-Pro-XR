@@ -94,8 +94,9 @@ export function coarsen(src: ArrayLike<number>, count: number, ns: number, nl: n
     if (i >= h || j >= w || src[k + 1] !== a + 1 || src[k + 2] !== a + nl || src[k + 3] !== a + 1 || src[k + 4] !== a + nl + 1 || src[k + 5] !== a + nl) break;
     has[i * w + j] = 1;
   }
-  const there = (i: number, j: number): boolean => i >= h || j >= w || has[i * w + j] === 1;
-  for (let i = 0; i < ch; i++) for (let j = 0; j < cw; j++) big[i * cw + j] = !fine?.(2 * i, 2 * j) && there(2 * i, 2 * j) && there(2 * i + 1, 2 * j) && there(2 * i, 2 * j + 1) && there(2 * i + 1, 2 * j + 1) ? 1 : 0;
+  // (a block of four with one cell to be left fine, or missing, stays as it is)
+  const there = (i: number, j: number): boolean => i >= h || j >= w || (has[i * w + j] === 1 && !fine?.(i, j));
+  for (let i = 0; i < ch; i++) for (let j = 0; j < cw; j++) big[i * cw + j] = there(2 * i, 2 * j) && there(2 * i + 1, 2 * j) && there(2 * i, 2 * j + 1) && there(2 * i + 1, 2 * j + 1) ? 1 : 0;
   const isBig = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < ch && j < cw && big[i * cw + j] === 1;
   for (let ci = 0; ci < ch; ci++) for (let cj = 0; cj < cw; cj++) {
     const i = 2 * ci, j = 2 * cj, i1 = Math.min(h, i + 2), j1 = Math.min(w, j + 2);
