@@ -62,9 +62,15 @@ export class QuietThree {
   update(): void {
     const list = this.renderer.info.programs;
     if (!list || (list.length === this.seen && list[list.length - 1] === this.last)) return;
+    let all = true;
+    for (const p of list as unknown as { isReady(): boolean; getUniforms(): Uniform }[]) {
+      // (asking a shader for its uniforms waits until it is compiled: those made ahead in the background, the
+      // helicopter's above all, held the picture up for a fifth of a second here, so they are left until they are done)
+      if (p.isReady()) this.quiet(p.getUniforms()); else all = false;
+    }
+    if (!all) return;
     this.seen = list.length;
     this.last = list[list.length - 1];
-    for (const p of list) this.quiet((p as unknown as { getUniforms(): Uniform }).getUniforms());
   }
 
   private quiet(u: Uniform): void {

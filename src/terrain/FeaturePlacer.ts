@@ -2633,10 +2633,18 @@ export class FeaturePlacer implements RailProvider {
       // (a line is built whole: the snow under every trunk of it)
       const ps = this.linePieces(f, this.lineScratch);
       let ready = true;
-      for (let i = 0; i < ps.length; i++) { const p = ps[i]!, sk = (p.skew ?? 0) / 2; ready = t.ask(p.s, p.lateral - sk) && t.ask(p.s + p.length, p.lateral + sk) && ready; }
+      for (let i = 0; i < ps.length; i++) ready = this.groundUnder(t, ps[i]!) && ready;
       return ready;
     }
-    return t.ask(f.s, f.lateral) && t.ask(f.s + f.length, f.lateral);
+    return this.groundUnder(t, f);
+  }
+
+  /** The snow under all of f, end to end (a trunk lies askew: its ends to either side of its middle). All of it is asked for at once. */
+  private groundUnder(t: ChunkGenerator, f: Feature): boolean {
+    const sk = f.skew ?? 0, n = Math.max(1, Math.ceil(f.length / t.chunkLength));
+    let ready = true;
+    for (let i = 0; i <= n; i++) ready = t.ask(f.s + (f.length * i) / n, f.lateral + sk * (i / n - 0.5)) && ready;
+    return ready;
   }
 
   private readonly lineScratch: Feature[] = [];

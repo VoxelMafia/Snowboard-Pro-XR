@@ -98,6 +98,7 @@ export class AutoPop {
     const vh = Math.hypot(v.x, v.z);
     const p = rider.position;
     const g = this.g;
+    g.probeY = this.far.probeY = p.y + 1; // (in a tunnel its floor, not the snow on its roof)
     const far = Math.max(2.5, vh * 0.3);
     let h0: number, slope: number;
     if (rider.grounded) {

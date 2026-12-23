@@ -108,13 +108,17 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
       const far = smooth(rim / 45);
       h += far * (0.16 * Math.min(120, rim) + 7 * valueNoise2(TRACK_SEED + 3, s / 62, l / 44) + 2.2 * valueNoise2(TRACK_SEED + 5, s / 19, l / 15));
     } else h += 0.12 * valueNoise2(TRACK_SEED + 7, s * 0.16, l * 0.16);
-    // (a trench runs on through the walls, and out there no edge of it is straight)
-    const cu = Math.max(0, Math.min(t.count - 1.001, u + 5 * valueNoise2(TRACK_SEED + 9, l / 21, 3.5) * smooth((ad - 12) / 22))), ci = Math.floor(cu);
-    const cut = t.cut[ci]! + (t.cut[ci + 1]! - t.cut[ci]!) * (cu - ci);
-    if (cut > 0) h -= cut * (1 - smooth((ad - 80) / 70));
+    h -= this.gapAt(t, u, l, ad);
     const run = s - t.start;
     for (let q = 0; q < t.shapes.length; q++) { const g = t.shapes[q]!; if (run > g.i0 && run < g.i1) h += g.fn(run - g.i0, d); }
     out[0] = h; out[1] = own;
+  }
+
+  /** Depth of the gap u m down track t, `ad` m from its middle. (It runs on through the walls, and out there no edge of it is straight.) */
+  private gapAt(t: Track, u: number, l: number, ad: number): number {
+    const cu = Math.max(0, Math.min(t.count - 1.001, u + 5 * valueNoise2(TRACK_SEED + 9, l / 21, 3.5) * smooth((ad - 12) / 22))), i = Math.floor(cu);
+    const cut = t.cut[i]! + (t.cut[i + 1]! - t.cut[i]!) * (cu - i);
+    return cut > 0 ? cut * (1 - smooth((ad - 80) / 70)) : 0;
   }
 
   /** Height of track t's snow over the mountain's own slope, without asking the terrain for it (gates, flags). */
@@ -171,7 +175,17 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     const k = super.kickerPacked(s, l);
     return trackOn(s, l) ? Math.max(k, this.inside(s, l, PACK)) : k;
   }
-  override iceAt(s: number, l: number): number { return trackOn(s, l) ? this.inside(s, l, ICE) : super.iceAt(s, l); }
+  override iceAt(s: number, l: number): number {
+    const t = trackOn(s, l);
+    if (!t) return super.iceAt(s, l);
+    let ice = this.inside(s, l, ICE);
+    if (t.def.glacier && ice < 1) {
+      const u = s - t.from, i = Math.floor(u);
+      // (the drawn mesh smears a wall over a cell or two)
+      if (i > 0 && i < t.count - 1) { const ad = Math.abs(l - t.centre - t.mid[i]!); for (let q = -2; q <= 2; q += 2) ice = Math.max(ice, smooth((this.gapAt(t, u + q, l, ad) - 0.4) / 2)); }
+    }
+    return ice;
+  }
   override rockFaceAt(s: number, l: number): number {
     if (!trackOn(s, l)) return super.rockFaceAt(s, l);
     return Math.min(1, this.inside(s, l, ROCK) * (0.85 + 0.3 * valueNoise2(TRACK_SEED + 11, s * 0.5, l * 0.22)));

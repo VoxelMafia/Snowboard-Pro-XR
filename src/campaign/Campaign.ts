@@ -170,9 +170,9 @@ export class Campaign implements Words {
     if (this.party.count === 0) this.hooks.say(track.def.name, this.goal());
   }
 
-  /** What to ride for next: the medal above the one held. */
+  /** What to ride for next: the medal above the one held, or above the one this run has the points for already. */
   private goal(): string {
-    const d = this.track!.def, m = Math.min(2, this.book.medal(d.id)), t = d.times?.[m], p = d.points?.[m];
+    const d = this.track!.def, m = Math.min(2, Math.max(this.book.medal(d.id), d.scoring === 'points' ? medalFor(d, 0, this.run!.points) : 0)), t = d.times?.[m], p = d.points?.[m];
     const parts = [!timed(d) && p ? grouped(p) : '', d.scoring !== 'points' && t ? clock(t) : ''].filter(Boolean);
     return `${MEDALS[m + 1]} ${parts.join(' in ')}`;
   }
@@ -219,7 +219,14 @@ export class Campaign implements Words {
     const gap = track.zones.find((z) => z.kind === 'gap' && out[0]! >= z.s0 - 2 && out[0]! <= z.s1);
     if (gap) out[0] = gap.s1 + 2;
     const i = Math.max(0, Math.min(track.count - 1, Math.round(out[0]! - track.from))), mid = run.middle(out[0]!), wide = track.half[i]! + 12;
-    if (gap || Math.abs(out[1]! - mid) > wide) out[1] = mid;
+    if (gap || Math.abs(out[1]! - mid) > wide) { out[1] = mid; return; }
+    // (in a tunnel: its middle, or the board starts again across the wall that threw the rider)
+    for (const bore of track.tunnels) {
+      const u = Math.round(out[0]! - bore.sa), path = bore.routes[0]!.path;
+      if (!path || u < 0 || u >= path.length) continue;
+      const at = bore.l + path[u]!;
+      if (Math.abs(out[1]! - at) < bore.bore!.w) { out[1] = at; return; }
+    }
   }
 
   /** R, Enter, a raised hand. True: the campaign sees to it (the room rides the next round together). */
