@@ -7,6 +7,13 @@ import { SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import { FREE_LINES } from './FreerideDesigner';
 
 /**
+ * Laid-out sections kept, the oldest dropped first. Beside a ridge of the mountain about 270 are wanted at once (two
+ * and three faces, 800 m to either side and to the end of the far ring), and the oldest are those under the rider:
+ * with 256 they were dropped there and laid out again on the riding thread, a tenth of a second each time.
+ */
+export const SECTIONS_KEPT = 1024;
+
+/**
  * Tunnel systems through the mountain: one cave-and-mountain surface, not a prop on the slope and
  * not a hole cut in it.
  *
@@ -336,7 +343,7 @@ export class Tunnels {
   ready(k: number, b: number): boolean { return this.cache.has(this.key(k, b)); }
 
   private keep<T>(to: Map<number, T>, key: number, list: T): void {
-    if (to.size > 256) to.delete(to.keys().next().value!);
+    if (to.size > SECTIONS_KEPT) to.delete(to.keys().next().value!);
     to.set(key, list);
   }
 
@@ -424,7 +431,7 @@ export class Tunnels {
         list.push(found);
       }
     }
-    if (this.spurs.size > 256) this.spurs.delete(this.spurs.keys().next().value!);
+    if (this.spurs.size > SECTIONS_KEPT) this.spurs.delete(this.spurs.keys().next().value!);
     this.spurs.set(key, list);
     return list;
   }
