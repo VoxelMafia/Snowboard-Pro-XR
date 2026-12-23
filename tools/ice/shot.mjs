@@ -24,6 +24,7 @@ try {
     await p.screenshot({ path: f, type: 'jpeg', quality: 90 });
     files.push([f, shot]);
     console.log(shot, JSON.stringify(await p.evaluate(() => window.__info)));
+    if (extra.includes('prof')) console.log(JSON.stringify(await p.evaluate(() => window.__slow)));
   }
   if (files.length > 1) {
     const img = (f) => `data:image/jpeg;base64,${fs.readFileSync(f).toString('base64')}`, two = await b.newPage({ viewport: { width: 1920, height: 900 } });

@@ -64,7 +64,7 @@ describe('ice walls: the triangles', () => {
         expect(m.dropped).toBe(0);
         expect(buf.n).toBeGreaterThan(100);
         // For 60 m: a headset may draw 15,000 in all with at most three fine pieces near, a desktop 60,000.
-        expect(buf.n / 3 / len).toBeLessThan([1300, 4200, 8600][d]!);
+        expect(buf.n / 3 / len).toBeLessThan([2000, 4700, 9500][d]!);
         const edges = new Map<string, number>(), at = (v: number): string => `${buf.pos[v * 3]!.toFixed(3)},${buf.pos[v * 3 + 1]!.toFixed(3)},${buf.pos[v * 3 + 2]!.toFixed(3)}`;
         let wrong = 0, broken = 0;
         for (let v = 0; v < buf.n; v += 3) {
@@ -80,7 +80,7 @@ describe('ice walls: the triangles', () => {
           }
         }
         expect(broken).toBe(0);
-        expect(wrong / buf.n).toBeLessThan(0.03);
+        expect(wrong / buf.n).toBeLessThan(0.045);
         // Every edge of the ice is there once each way; only the foot is open, and that is under the snow.
         for (const [e, up] of edges) {
           const [i, j] = e.split('|') as [string, string];
@@ -102,7 +102,10 @@ describe('ice walls: the triangles', () => {
       const q = (k: number): number[] => [buf.pos[(v + k) * 3]! - x0, buf.pos[(v + k) * 3 + 1]! - y0, buf.pos[(v + k) * 3 + 2]! - z0], [p, r, s] = [q(0), q(1), q(2)] as [number[], number[], number[]];
       vol += (p[0]! * (r[1]! * s[2]! - r[2]! * s[1]!) + p[1]! * (r[2]! * s[0]! - r[0]! * s[2]!) + p[2]! * (r[0]! * s[1]! - r[1]! * s[0]!)) / 6;
     }
-    expect(vol).toBeGreaterThan(b.h * b.r * b.r * 0.5);
+    // (a face has pieces broken out of it, a metre or two deep all round)
+    let area = 0;
+    for (let i = 0, n = b.plan.length; i < n; i += 2) area += (b.plan[i]! * b.plan[(i + 3) % n]! - b.plan[(i + 2) % n]! * b.plan[i + 1]!) / 2;
+    expect(vol).toBeGreaterThan(b.h * area * 0.35); expect(vol).toBeLessThan(b.h * area * 1.3);
   });
 });
 

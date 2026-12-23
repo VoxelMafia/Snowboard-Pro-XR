@@ -4,10 +4,11 @@ import { hash2, valueNoise2 } from '../core/Rng';
  * Walls of glacier ice (seracs) as plain numbers: which blocks a wall is broken into, and how a body
  * is held out of them. Nothing of the picture is in here, so the mountain thread can build them too.
  *
- * A wall is a middle line with a height and a thickness. Sites are strewn along it in one to three
- * rows; each takes the ground nearer to it than to any other (a Voronoi cell), pulled in a little
- * on every side: those are the cracks. Each cell is raised to a column of its own height, tilt and
- * lean, some of them broken off half way up.
+ * A wall is a middle line with a height and a thickness, broken into masses in one to three rows:
+ * broad buttresses beside thin splinters. A mass is made of one to four blocks that stand together
+ * without a gap: one face, one lean, one top with a few teeth broken out of it. Each block takes the
+ * ground nearer to its site than to any other (a Voronoi cell); where two masses meet, it is pulled
+ * in a little: those are the cracks. Masses lean along the wall, so the cracks slant and close up.
  */
 
 /** A convex column of ice. Lengths in metres, directions along the slope's own (s, l). */
@@ -29,6 +30,11 @@ export interface IceBlock {
   snow: number;
   /** Bounding radius in plan. */
   r: number;
+  /** What it broke off with: blocks of one mass share faces, lean, snow and pattern. */
+  mass: number;
+  /** Height over the snow at which the mass's face is broken by a shelf (0: none), and how far what is over it stands back, m (below zero: it hangs over). */
+  shelf: number;
+  back: number;
 }
 
 export interface IceWallPlan {
@@ -150,7 +156,16 @@ function plain(poly: number[], least: number): number[] {
   }
 }
 
-interface Site { s: number; l: number; u: number; row: number; rows: number; key: number }
+/** Blocks that broke off as one, somewhere along a row. */
+interface Mass {
+  key: number; u: number; row: number; rows: number;
+  /** Two faces: how far out or in, and turned. */
+  jut: [number, number]; turn: [number, number];
+  /** Height, rise of the top (level along the wall, out across it), lean of the whole per metre up, along and out. */
+  h: number; riseU: number; riseV: number; along: number; out: number;
+  snow: number; shelf: number; back: number;
+}
+interface Site { s: number; l: number; u: number; v: number; at: number; of: number; key: number; m: Mass }
 
 /** Blocks of a plan's cell, or null where it is no more than a sliver. */
 function blockOf(poly: number[], least: number): IceBlock | null {
@@ -169,71 +184,83 @@ function blockOf(poly: number[], least: number): IceBlock | null {
     plan[i * 2] = p[i * 2]! - cs; plan[i * 2 + 1] = p[i * 2 + 1]! - cl;
     r = Math.max(r, Math.hypot(plan[i * 2]!, plan[i * 2 + 1]!));
   }
-  return { s: cs, l: cl, plan, h: 1, tiltS: 0, tiltL: 0, leanS: 0, leanL: 0, snow: 0, r };
+  return { s: cs, l: cl, plan, h: 1, tiltS: 0, tiltL: 0, leanS: 0, leanL: 0, snow: 0, r, mass: 0, shelf: 0, back: 0 };
 }
 
 /** Breaks a wall into its blocks; one IceWall for every 50 m or so of it. */
 export function buildIceWall(seed: number, plan: IceWallPlan): IceWall[] {
   const key = hash2(seed ^ 0x1cea11, plan.id), line = trace(plan.path);
-  // --- Sites: rows along the wall, columns three to nine metres wide, in clusters of narrow and wide ones.
+  // --- Masses along each row, and the sites of their blocks.
   const sites: Site[] = [];
   for (let row = 0; row < 3; row++) {
-    let u = -rnd(key, 900 + row) * 3;
+    let u = -rnd(key, 900 + row) * 5;
     for (let i = 0; u < line.len + 1 && i < 4000; i++) {
-      const k = hash2(key, row * 5003 + i), a = rnd(k, 1);
-      const wide = (2.8 + 7.4 * a * a) * (1 + 0.4 * valueNoise2(key, u / 21, row * 3.7));
-      const uc = u + wide / 2 + (rnd(k, 2) - 0.5) * 0.35 * wide;
+      const k = hash2(key, row * 5003 + i), lone = rnd(k, 1) < 0.27, wide = lone ? 1.8 + 3 * rnd(k, 2) : 7 + 12 * rnd(k, 2) ** 1.3;
+      const um = u + wide / 2, c = spot(line, um), rows = Math.max(1, Math.min(3, Math.round(c.w / 5.6))), n = lone ? 1 : Math.max(1, Math.min(4, Math.round(wide / 6.4 + 0.9 * rnd(k, 3) - 0.35)));
+      const end = clamp01(Math.min(um, line.len - um) / 16);
+      // The crest rises and falls in long waves; on one side of the wall or the other the front masses are broken off at half height.
+      const wave = valueNoise2(key ^ 77, um / 17, 0), low = valueNoise2(key ^ 78, um / 9, 0) * (row === 0 ? 1 : -1), front = rows > 1 && (row === 0 || row === rows - 1);
+      let h = c.h * (0.9 + 0.32 * wave + 0.1 * (rnd(k, 4) - 0.5) + (rows === 3 && row === 1 ? 0.08 : 0));
+      if (front && low > 0.12) h *= 0.36 + 0.34 * rnd(k, 5); else if (lone) h *= 0.46 + 0.52 * rnd(k, 5);
+      if (rnd(k, 6) < 0.3 * (1 - end)) h *= 0.55;
+      // Cracks slant: the masses lean along the wall, much the same way over a stretch, now and then against it.
+      const along = 0.27 * valueNoise2(key ^ 991, um / 24, 4) + (rnd(k, 7) < 0.3 ? 0.5 : 0.18) * (rnd(k, 8) - 0.5);
+      const side = rows === 1 ? 0 : row === 0 ? -1 : row === rows - 1 ? 1 : 0, lip = rnd(k, 9) < 0.2;
+      const face = (q: number): number => { const j = rnd(k, 10 + q); return lone ? (j - 0.4) * 1.7 : j < 0.24 ? -1 - 8 * (0.24 - j) : (j - 0.6) * 1.5; };
+      const m: Mass = {
+        key: k, u: um, row, rows, jut: [face(0), face(1)], turn: [(rnd(k, 12) - 0.5) * (lone ? 0.9 : 0.34), (rnd(k, 13) - 0.5) * (lone ? 0.9 : 0.34)],
+        h, riseU: (rnd(k, 14) - 0.5) * 0.34, riseV: (rnd(k, 15) - 0.5) * 0.4, along, out: side * (lip ? 0.09 + 0.08 * rnd(k, 16) : -0.02 - 0.1 * rnd(k, 16)),
+        snow: rnd(k, 17) < (lone ? 0.3 : 0.68) ? 0.45 + 0.55 * rnd(k, 18) : 0.12 * rnd(k, 18),
+        shelf: h > 6 && rnd(k, 19) < 0.7 ? h * (0.28 + 0.42 * rnd(k, 20)) : 0, back: rnd(k, 21) < 0.3 ? -0.35 - 0.6 * rnd(k, 22) : 0.4 + 1.1 * rnd(k, 22),
+      };
+      for (let j = 0; j < n; j++) {
+        const q = hash2(k, 40 + j), uc = u + wide * ((j + 0.5 + (rnd(q, 1) - 0.5) * 0.6 * (n > 1 ? 1 : 0)) / n);
+        if (uc < 0.4 || uc > line.len - 0.4) continue;
+        const at = spot(line, uc), v = ((row + 0.5) / rows - 0.5 + ((rnd(q, 2) - 0.5) * 0.45) / rows) * at.w;
+        if (row < Math.max(1, Math.min(3, Math.round(at.w / 5.6)))) sites.push({ s: at.s - at.tl * v, l: at.l + at.ts * v, u: uc, v, at: j, of: n, key: q, m });
+      }
       u += wide;
-      if (uc < 0.4 || uc > line.len - 0.4) continue;
-      const at = spot(line, uc), rows = Math.max(1, Math.min(3, Math.round(at.w / 5.6)));
-      if (row >= rows) continue;
-      const v = ((row + 0.5) / rows - 0.5 + ((rnd(k, 3) - 0.5) * 0.5) / rows) * at.w;
-      sites.push({ s: at.s - at.tl * v, l: at.l + at.ts * v, u: uc, row, rows, key: k });
     }
   }
   // --- Their cells.
   const blocks: { b: IceBlock; u: number }[] = [];
   for (const a of sites) {
-    const at = spot(line, a.u), ts = at.ts, tl = at.tl;
-    // (its own patch first: a long narrow rectangle's worth, in order from +s toward +l)
-    let p = [a.s + 9 * (-ts + tl), a.l + 9 * (-tl - ts), a.s + 9 * (ts + tl), a.l + 9 * (tl - ts), a.s + 9 * (ts - tl), a.l + 9 * (tl + ts), a.s + 9 * (-ts - tl), a.l + 9 * (-tl + ts)];
-    // The two faces of the wall: each block stands a little further out or in and turned its own way.
-    for (const side of [-1, 1]) {
-      const c = rnd(a.key, side + 21), jut = c < 0.15 ? -1.9 * c / 0.15 : (rnd(a.key, side + 11) - 0.6) * 1.1, turn = (rnd(a.key, side + 31) - 0.5) * 0.5;
-      const co = Math.cos(turn), si = Math.sin(turn), ns = side * (-tl * co - ts * si), nl = side * (ts * co - tl * si);
-      const half = Math.max(0.9, at.w / 2 + jut * Math.min(1, at.w / 7));
-      p = clip(p, ns, nl, (at.s - side * tl * half) * ns + (at.l + side * ts * half) * nl);
+    const m = a.m, here = spot(line, a.u), ts = here.ts, tl = here.tl, G = 13;
+    // (its own patch first, in order from +s toward +l)
+    let p = [a.s + G * (-ts + tl), a.l + G * (-tl - ts), a.s + G * (ts + tl), a.l + G * (tl - ts), a.s + G * (ts - tl), a.l + G * (tl + ts), a.s + G * (-ts - tl), a.l + G * (-tl + ts)];
+    // The two faces of the wall: one plane for the whole mass; one block in four has lost a slab of it.
+    const at = Math.min(a.u, line.len - a.u) < 20 || Math.abs(ts * spot(line, m.u).tl - tl * spot(line, m.u).ts) > 0.25 ? here : spot(line, m.u);
+    for (const q of [0, 1] as const) {
+      const side = q ? 1 : -1, c = rnd(a.key, 21 + q), lost = a.of > 1 && c < 0.2, jut = m.jut[q] - (lost ? 0.35 + 3.4 * c : 0), turn = m.turn[q] + (lost ? (rnd(a.key, 31 + q) - 0.5) * 0.5 : 0);
+      const co = Math.cos(turn), si = Math.sin(turn), ns = side * (-at.tl * co - at.ts * si), nl = side * (at.ts * co - at.tl * si), half = Math.max(0.9, at.w / 2 + jut * Math.min(1, at.w / 7));
+      p = clip(p, ns, nl, (at.s - side * at.tl * half) * ns + (at.l + side * at.ts * half) * nl);
     }
     // The ends, never cut square.
     for (const end of [0, 1]) {
       if (Math.abs(a.u - end * line.len) > 14) continue;
-      const e = spot(line, end * line.len), dir = end ? 1 : -1, turn = (rnd(a.key, 41 + end) - 0.5) * 0.9, co = Math.cos(turn), si = Math.sin(turn);
+      const e = spot(line, end * line.len), dir = end ? 1 : -1, turn = (rnd(m.key, 41 + end) - 0.5) * 0.9, co = Math.cos(turn), si = Math.sin(turn);
       const ns = dir * (e.ts * co - e.tl * si), nl = dir * (e.tl * co + e.ts * si);
       p = clip(p, ns, nl, e.s * ns + e.l * nl + 0.2);
     }
     for (const b of sites) {
       const ds = b.s - a.s, dl = b.l - a.l, d = Math.hypot(ds, dl);
-      if (b === a || d > 19) continue;
-      const c = rnd(hash2(Math.min(a.key, b.key), Math.max(a.key, b.key)), 5);
-      // (half of them hairlines, so that blocks stand together in broader walls; a few wide enough to look into)
-      const gap = c > 0.88 ? 0.5 + 6 * (c - 0.88) : c > 0.55 ? 0.12 + 0.6 * (c - 0.55) : 0.05;
+      if (b === a || d > 2 * G) continue;
+      // (none within a mass; between two mostly narrow ones, a few wide enough to look into)
+      const c = rnd(hash2(Math.min(m.key, b.m.key), Math.max(m.key, b.m.key)), 5), gap = b.m === m ? 0 : c > 0.84 ? 0.6 + 6 * (c - 0.84) : c > 0.6 ? 0.1 + 1.5 * (c - 0.6) : 0.05;
       p = clip(p, ds / d, dl / d, (a.s * ds + a.l * dl) / d + d / 2 - gap / 2);
     }
     const b = blockOf(p, 0.45);
     if (!b) continue;
-    // --- Raised: the back rows higher, one in six broken off, tops tilted, the whole leaning.
-    const big = at.h, mid = a.rows === 3 && a.row === 1 ? 1.1 : 1, end = clamp01(Math.min(a.u, line.len - a.u) / 16);
-    let h = big * mid * (0.9 + 0.26 * valueNoise2(key ^ 77, a.u / 11, 0) + 0.3 * (rnd(a.key, 6) - 0.5));
-    if (rnd(a.key, 7) < 0.17 + 0.2 * (1 - end)) h *= 0.42 + 0.3 * rnd(a.key, 8);
-    b.h = Math.max(0.9, h);
-    const steep = 0.06 + 0.3 * rnd(a.key, 9) ** 1.4, way = rnd(a.key, 10) * Math.PI * 2;
-    b.tiltS = steep * Math.cos(way) - 0.08; b.tiltL = steep * Math.sin(way);
-    // (neighbours lean much the same way, or they would stand in each other; one in eight has come loose)
-    const out = a.rows === 1 ? (rnd(a.key, 12) < 0.5 ? -1 : 1) : a.row === 0 ? -1 : a.row === a.rows - 1 ? 1 : 0;
-    const loose = rnd(a.key, 13) < 0.13, amt = Math.min(2.6, b.h * (loose ? 0.12 + 0.12 * rnd(a.key, 14) : 0.03 + 0.08 * rnd(a.key, 14)));
-    const along = valueNoise2(key ^ 991, a.u / 15, 4) * 1.5 + (rnd(a.key, 16) - 0.5) * 0.7;
-    b.leanS = amt * (along * ts - out * tl + 0.25); b.leanL = amt * (along * tl + out * ts);
-    b.snow = clamp01(1.25 - 2.6 * steep - 0.7 * rnd(a.key, 15));
+    // --- Raised to the mass's one top (falling with the slope a little), its end blocks often broken off lower, here and there a tooth.
+    const du = a.u - m.u, edge = a.of > 1 && (a.at === 0 || a.at === a.of - 1), c = rnd(a.key, 6);
+    let h = m.h + m.riseU * du + m.riseV * (a.v - ((m.row + 0.5) / m.rows - 0.5) * here.w);
+    if (edge && c < 0.34) h *= 0.45 + 1.1 * c; else if (a.of > 1 && c > 0.72) h += c > 0.88 ? 0.5 + 0.09 * m.h * rnd(a.key, 7) : -0.6 - 0.14 * m.h * rnd(a.key, 7);
+    // (the ends of the wall run out low whatever the mass does)
+    b.h = Math.max(0.9, Math.min(h, here.h * 1.35));
+    b.tiltS = m.riseU * ts - m.riseV * tl - 0.16 + (rnd(a.key, 9) - 0.5) * 0.16; b.tiltL = m.riseU * tl + m.riseV * ts + (rnd(a.key, 10) - 0.5) * 0.16;
+    const on = Math.max(-4.5, Math.min(4.5, m.along * m.h)) * Math.min(1, b.h / m.h), out = Math.max(-2, Math.min(1.7, m.out * m.h)) * Math.min(1, b.h / m.h);
+    b.leanS = on * ts - out * tl; b.leanL = on * tl + out * ts;
+    b.snow = m.snow; b.mass = m.key; b.shelf = m.shelf < b.h - 2.2 ? m.shelf : 0; b.back = m.back;
     blocks.push({ b, u: a.u });
   }
   // --- How far the blocks reach out from the middle line, every step of the way.
@@ -256,17 +283,20 @@ export function buildIceWall(seed: number, plan: IceWallPlan): IceWall[] {
     }
   };
   measure();
-  // --- Fallen pieces lying against the foot, on both sides.
+  // --- Fallen pieces lying at the foot, on both sides: lumps, and now and then a slab toppled against the wall.
   for (let q = 0; q < 2; q++) {
     for (let u = 4 + 8 * rnd(key, 70 + q), i = 0; u < line.len - 3; i++) {
-      const k = hash2(key ^ 0xfa11, i * 2 + q), c = spot(line, u), sg = q ? 1 : -1, r = 0.9 + 1.5 * rnd(k, 1) ** 1.6;
-      u += 6 + 17 * rnd(k, 2);
-      const v = sg * (sides[q]![Math.round((Math.min(line.len, u) / line.len) * m)]! + r * 0.45), n = 5 + Math.floor(rnd(k, 3) * 2), p: number[] = [];
-      const at = spot(line, Math.min(line.len, u)), s = at.s - at.tl * v, l = at.l + at.ts * v;
-      for (let j = 0; j < n; j++) { const w = ((j + 0.55 * rnd(k, 20 + j)) / n) * Math.PI * 2; p.push(s + Math.cos(w) * r, l + Math.sin(w) * r); }
+      const k = hash2(key ^ 0xfa11, i * 2 + q), sg = q ? 1 : -1, slab = rnd(k, 10) < 0.3, r = slab ? 1.8 + 1.1 * rnd(k, 1) : 0.8 + 1.4 * rnd(k, 1) ** 1.8;
+      u += (slab ? 6 : 4) + 13 * rnd(k, 2);
+      const at = spot(line, Math.min(line.len, u)), v = sg * (sides[q]![Math.round((Math.min(line.len, u) / line.len) * m)]! + r * (slab ? 0.02 : 0.45)), n = 5 + Math.floor(rnd(k, 3) * 2), p: number[] = [];
+      const s = at.s - at.tl * v, l = at.l + at.ts * v, thin = slab ? 0.55 : 1, turn = (rnd(k, 11) - 0.5) * 1.1, co = at.ts * Math.cos(turn) - at.tl * Math.sin(turn), si = at.tl * Math.cos(turn) + at.ts * Math.sin(turn);
+      for (let j = 0; j < n; j++) { const w = ((j + 0.55 * rnd(k, 20 + j)) / n) * Math.PI * 2, x = Math.cos(w) * r, y = Math.sin(w) * r * thin; p.push(s + x * co - y * si, l + x * si + y * co); }
       const b = blockOf(p, 0.25);
-      if (!b || c.h < 3) continue;
-      b.h = r * (0.95 + 0.7 * rnd(k, 4)); b.tiltS = (rnd(k, 5) - 0.5) * 0.9; b.tiltL = (rnd(k, 6) - 0.5) * 0.9;
+      if (!b || at.h < 3) continue;
+      const rise = slab ? 0.3 + 0.35 * rnd(k, 5) : 0;
+      b.h = r * (slab ? 0.9 + 0.5 * rnd(k, 4) : 0.95 + 0.7 * rnd(k, 4)); b.mass = k;
+      // (a slab leans on the wall: its top rises toward it)
+      b.tiltS = (rnd(k, 5) - 0.5) * 0.9 * (slab ? 0.4 : 1) + rise * sg * at.tl; b.tiltL = (rnd(k, 6) - 0.5) * 0.9 * (slab ? 0.4 : 1) - rise * sg * at.ts;
       b.leanS = (rnd(k, 7) - 0.5) * r * 0.5; b.leanL = (rnd(k, 8) - 0.5) * r * 0.5; b.snow = rnd(k, 9) * 0.7;
       blocks.push({ b, u: Math.min(line.len, u) });
     }
@@ -307,8 +337,11 @@ function leave(b: IceBlock, s: number, l: number, ds: number, dl: number): numbe
 function outline(line: Line, sides: readonly [Float64Array, Float64Array], m: number, reach: (s: number, l: number, ds: number, dl: number) => number): Float64Array {
   const eased = sides.map((a) => {
     // (over the blocks that stand out, not the ones that stand back; then the corners taken off)
-    let v = Float64Array.from(a, (x, i) => Math.max(x, a[Math.max(0, i - 1)]! - 0.7, a[Math.min(m, i + 1)]! - 0.7));
-    for (let k = 0; k < 3; k++) v = Float64Array.from(v, (x, i) => 0.5 * x + 0.25 * (v[Math.max(0, i - 1)]! + v[Math.min(m, i + 1)]!));
+    let v = Float64Array.from(a, (x, i) => Math.max(x, a[Math.max(0, i - 1)]! - 1.1, a[Math.min(m, i + 1)]! - 1.1));
+    const blur = (): void => { v = Float64Array.from(v, (x, i) => 0.5 * x + 0.25 * (v[Math.max(0, i - 1)]! + v[Math.min(m, i + 1)]!)); };
+    blur(); blur(); blur();
+    // (into a deep bay it goes along: nobody is to be stopped by air)
+    for (let k = 0; k < 3; k++) { v = Float64Array.from(v, (x, i) => Math.min(x, a[i]! + 0.95)); blur(); }
     return v;
   });
   const pts: number[] = [];

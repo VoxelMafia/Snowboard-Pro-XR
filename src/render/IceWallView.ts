@@ -13,13 +13,13 @@ type Frame = Pick<SlopeSpline, 'toWorldXZ'>;
 export const FAR = 0, NEAR_LITE = 1, NEAR = 2;
 export type Detail = typeof FAR | typeof NEAR_LITE | typeof NEAR;
 /** Room for the triangles of one piece, by detail (the most any piece may have). */
-export const ROOM = [1200, 4000, 8500] as const;
+export const ROOM = [1900, 4600, 9500] as const;
 /** Most blocks a piece may have (more are left out: none has nearly as many). */
 const MAX_BLOCKS = 96;
 /** Points round a block (a start, some between and an end on each side) and rings from its foot to its top. */
-const BETWEEN = 4, ROUND = MAX_CORNERS * (2 + BETWEEN), RINGS = 10;
+const BETWEEN = 7, ROUND = MAX_CORNERS * (2 + BETWEEN), RINGS = 13;
 /** Room for a block's points: its rings, its middle and the snow on it. */
-const POINTS = ROUND * (RINGS + 3) + 8;
+const POINTS = ROUND * (RINGS + 5) + 8;
 /** What the along-the-face coordinate says on a top, where the pattern lies flat instead. */
 const LEVEL = -1e4;
 /** Blocks stand this deep in the snow under their lowest corner, m. */
@@ -109,10 +109,17 @@ export class IceMesher {
   private readonly qi = new Float64Array(ROUND);
   private readonly qk = new Float64Array(ROUND);
   private readonly pu = new Float64Array(POINTS);
+  private readonly pb = new Float64Array(POINTS); // how far it stands back from the plan
   private readonly qc = new Float64Array(ROUND); // crack: height up to which a neighbour stands against it
   private readonly mx = new Float64Array(MAX_CORNERS);
   private readonly mz = new Float64Array(MAX_CORNERS);
   private readonly crack = new Float64Array(MAX_CORNERS);
+  /** The neighbour that against() found, -1 if none. */
+  private by = -1;
+  private readonly flush = new Uint8Array(MAX_CORNERS); // corner shared with a block of the same mass: the face goes on
+  private readonly level = new Uint8Array(MAX_CORNERS); // side against one of the same mass and about as high: the snow goes on
+  private readonly ql = new Float64Array(ROUND); // height of the shelf
+  private readonly qs = new Uint8Array(ROUND); // the snow goes on here
   /** Added to the along-the-face coordinate of a patch's second pair of points. */
   private wrap = 0;
   /** Does the sun reach the top of the block being made (0..1)? */
@@ -184,6 +191,7 @@ export class IceMesher {
   /** The highest neighbour (its top) standing within a crack's width of the point, -Infinity if none. */
   private against(i: number, x: number, z: number): number {
     let top = -Infinity;
+    this.by = -1;
     for (let j = 0; j < this.count; j++) {
       const ox = x - this.cx[j]!, oz = z - this.cz[j]!, r = this.rr[j]!;
       if (j === i || ox * ox + oz * oz > r * r || this.ty[j]! < top) continue;
@@ -192,50 +200,69 @@ export class IceMesher {
         const e = k + (c + 1 === n ? 0 : c + 1);
         inside = (x - this.wx[k + c]!) * (this.wz[e]! - this.wz[k + c]!) + (z - this.wz[k + c]!) * (this.wx[k + c]! - this.wx[e]!) <= 0;
       }
-      if (inside) top = this.ty[j]!;
+      if (inside) { top = this.ty[j]!; this.by = j; }
     }
     return top;
   }
 
-  /** How far a broken face stands back at a place, 0..1 or so: the same field for all blocks, so that breaks run on from one to the next. */
+  /**
+   * How far a broken face stands back at a place, 0..2 m or so: the same field for all blocks, so that
+   * breaks run on from one to the next. Plates that lean out as they rise and then break back, with
+   * hollows between them.
+   */
   private broken(x: number, y: number, z: number): number {
-    const a = valueNoise2(71, x / 3.4 + y * 0.09, y / 4.6) + valueNoise2(72, z / 3.4 - y * 0.07, y / 4.1 + 9);
-    // (creased: hollows are round, what stands between them is sharp)
-    return Math.min(1, Math.abs(a) * 1.15) * 0.75 + (valueNoise2(73, x / 1.5 + z / 1.9, y / 1.7) + 1) * 0.14;
+    const a = valueNoise2(71, x / 4.6 + y * 0.12, y / 4.9) + valueNoise2(72, z / 4.6 - y * 0.1, y / 4.3 + 9), c = valueNoise2(73, x / 2.3 + z / 2.7, y / 2.2);
+    // (a face with pieces fallen out of it: either there or not, hardly ever half way)
+    const gone = clamp01((Math.abs(a) - 0.12) / 0.34), chip = clamp01((c + 0.05) / 0.3), rise = y / 5.2 + 0.9 * valueNoise2(76, x / 6.5, z / 6.5) + 0.06 * (x + z), up = rise - Math.floor(rise);
+    return gone * gone * (3 - 2 * gone) * 1.35 + chip * 0.5 + (1 - up) * 0.85 + a * 0.3;
   }
 
   private block(i: number): void {
     const b = this.wall!.blocks[i]!, near = this.detail !== FAR, fine = this.detail === NEAR, k0 = i * MAX_CORNERS, n = this.cn[i]!;
-    const key = hash2(Math.round(b.s * 64), Math.round(b.l * 64)), rnd = (q: number): number => hash2(key, q) / 4294967296;
-    const { wx, wz, mx, mz, crack, side, kind, qx, qz, qt, qg, qc, qu, qi, qk, px, py, pz } = this, high = this.ty[i]!;
+    const mass = b.mass, key = hash2(Math.round(b.s * 64), Math.round(b.l * 64)), rnd = (q: number): number => hash2(key, q) / 4294967296;
+    const { wx, wz, mx, mz, crack, side, kind, qx, qz, qt, qg, qc, qu, qi, qk, ql, qs, flush, level, px, py, pz } = this, high = this.ty[i]!;
     // --- Sides: which way each looks and whether a neighbour stands against it.
     let shut = true, foot = Infinity, first = 0;
     for (let c = 0; c < n; c++) {
       const e = c + 1 === n ? 0 : c + 1, dx = wx[k0 + e]! - wx[k0 + c]!, dz = wz[k0 + e]! - wz[k0 + c]!, d = Math.hypot(dx, dz) || 1;
       mx[c] = dz / d; mz[c] = -dx / d;
       crack[c] = this.against(i, (wx[k0 + c]! + wx[k0 + e]!) / 2 + mx[c]! * 0.9, (wz[k0 + c]! + wz[k0 + e]!) / 2 + mz[c]! * 0.9);
+      level[c] = flush[c] = 0;
+      if (this.by >= 0) {
+        // (where the two lean apart, the crack is wide open from some height on: what is over that is a face like the others)
+        const o = this.by, apart = (this.ex[i]! * mx[c]! + this.ez[i]! * mz[c]!) / b.h - (this.ex[o]! * mx[c]! + this.ez[o]! * mz[c]!) / (this.ty[o]! - this.gy[o]!);
+        if (apart < -0.02) crack[c] = Math.min(crack[c]!, this.gy[i]! + 1.4 / -apart);
+        level[c] = this.wall!.blocks[o]!.mass === mass && Math.abs(this.ty[o]! - high) < 1.1 ? 1 : 0;
+      }
       if (crack[c]! < high - 2) shut = false; else first = c; // (round from a shut side: the pattern's seam is out of sight there)
       foot = Math.min(foot, this.wg[k0 + c]!);
     }
     foot -= SINK;
+    for (let o = 0; o < this.count; o++) {
+      if (o === i || this.wall!.blocks[o]!.mass !== mass) continue;
+      for (let e = o * MAX_CORNERS, c1 = e + this.cn[o]!; e < c1; e++) for (let c = 0; c < n; c++) if (Math.abs(wx[e]! - wx[k0 + c]!) + Math.abs(wz[e]! - wz[k0 + c]!) < 0.15) flush[c] = 1;
+    }
     // --- The outline: corners cut off where they show, and open sides divided, so that none is one flat sheet.
-    const small = Math.min(1, b.r / 2.6), size = fine ? 1.9 : 3.2, lift = (2.0 - 1.7 * b.snow) * Math.min(1, b.h / 8) * small;
+    const small = Math.min(1, b.r / 2.6), size = fine ? 1.6 : 3, load = b.snow > 0.22, lift = (load ? 0.7 : 2.6) * Math.min(1, b.h / 8) * small;
+    const shelf = b.shelf > 0 && (near || b.r > 2.4), noise = 74 + (mass & 1023), a0 = this.anchor[0]!, a2 = this.anchor[2]!;
     let m = 0, sum = 0, round = 0;
     for (let q = 0; q < n; q++) {
       const c = (first + q) % n, e = c + 1 === n ? 0 : c + 1, o = c === 0 ? n - 1 : c - 1, ax = wx[k0 + c]!, az = wz[k0 + c]!, dx = wx[k0 + e]! - ax, dz = wz[k0 + e]! - az, d = Math.hypot(dx, dz) || 1;
       const before = crack[o]!, after = crack[e]!, own = crack[c]!, free = own < high - 2;
-      const cutA = near && (free || before < high - 2), cutB = near && (free || after < high - 2);
+      const cutA = near && !flush[c] && (free || before < high - 2), cutB = near && !flush[e] && (free || after < high - 2);
       const put = (t: number, kd: number): void => {
         side[m] = c; kind[m] = kd; qx[m] = ax + dx * t; qz[m] = az + dz * t; qu[m] = round + d * t;
         // (back to slope metres for the tilt: the two axes are square to each other)
         const lx = qx[m]! - this.cx[i]!, lz = qz[m]! - this.cz[i]!, ss = this.sx[i]! ** 2 + this.sz[i]! ** 2;
         const ds = (lx * this.sx[i]! + lz * this.sz[i]!) / ss, dl = lx * this.lx[i]! + lz * this.lz[i]!;
-        qt[m] = high + b.tiltS * ds + b.tiltL * dl + valueNoise2(74 + (key & 1023), qx[m]! / 1.9, qz[m]! / 1.9) * lift * 0.62;
+        qt[m] = high + b.tiltS * ds + b.tiltL * dl + (valueNoise2(noise, (qx[m]! + a0) / 1.9, (qz[m]! + a2) / 1.9) + (near ? 0.6 * valueNoise2(noise, (qx[m]! + a0) / 0.8, (qz[m]! + a2) / 0.8) : 0)) * lift * 0.5;
         qg[m] = this.wg[k0 + c]! + (this.wg[k0 + e]! - this.wg[k0 + c]!) * t;
         // (a crack is open to the light where it comes out at the wall's face)
         const by = kd === 0 || kd === 3 ? before : kd === 2 ? after : own;
         qc[m] = by < own - 2 ? own - 3 - (own - Math.max(by, own - 12)) * 0.35 : own;
         sum += qt[m]!;
+        if (shelf) ql[m] = Math.max(foot + SINK + 1.2, Math.min(qt[m]! - 1.7, qg[m]! + b.shelf + 1.9 * valueNoise2(noise, (qx[m]! + a0) / 5.5, (qz[m]! + a2) / 5.5) + 0.6 * valueNoise2(noise, (qx[m]! + a0) / 1.6, (qz[m]! + a2) / 1.6)));
+        qs[m] = own >= high - 2 && level[c]! && (kd !== 3 && kd !== 0 || before >= high - 2) ? 1 : 0;
         // (which way it stands back: square to the open side it is on, so that a crack keeps its width; at a free corner halfway between the two)
         const other = kd === 2 ? e : kd === 1 ? c : o, mine = own < high - 2, its = crack[other]! < high - 2, both = mine === its;
         let ix = both || mine ? mx[c]! : 0, iz = both || mine ? mz[c]! : 0;
@@ -245,7 +272,7 @@ export class IceMesher {
         m++;
       };
       put(cutA ? Math.min(0.3, ((0.12 + 0.5 * rnd(40 + c)) * small) / d) : 0, cutA ? 0 : 3);
-      if (near && free) for (let j = 1, parts = Math.min(BETWEEN + 1, Math.round(d / size)); j < parts; j++) put((j + (rnd(80 + c * 8 + j) - 0.5) * 0.6) / parts, 1);
+      if (free) for (let j = 1, parts = near ? Math.min(BETWEEN + 1, Math.round(d / size)) : d > 4.2 && b.h > 5 ? 2 : 1; j < parts; j++) put((j + (rnd(80 + c * 8 + j) - 0.5) * 0.6) / parts, 1);
       if (cutB) put(1 - Math.min(0.3, ((0.12 + 0.5 * rnd(40 + e)) * small) / d), 2);
       round += d;
     }
@@ -258,8 +285,9 @@ export class IceMesher {
       if (o !== i && on > 0) hidden += this.through(o, this.cx[i]!, high + 0.4 + on * 0.25, this.cz[i]!, sunX, sunZ);
     }
     this.sunTop = 1 - clamp01(hidden / 3);
-    // --- Rings from the foot to the top; the last but one is the shoulder under the bevel.
-    const rings = !near ? 3 : shut ? 3 : fine ? Math.max(4, Math.min(RINGS, Math.round(b.h / 2.1) + 2)) : b.h < 3 ? 3 : 5;
+    // --- Rings from the foot to the top; the last but one is the shoulder under the bevel. A shelf is two rings close together.
+    let rings = !near ? (b.h > 7 && !shut ? 4 : 3) : shut ? 3 : fine ? Math.max(4, Math.min(RINGS - 2, Math.round(b.h / 1.8) + 2)) : b.h < 3 ? 3 : 5, lo = -1;
+    if (shelf && !shut) { rings = Math.max(5, rings + 1); lo = Math.max(1, Math.min(rings - 4, Math.round((rings - 3) * (b.shelf / b.h)))); }
     const deep = near ? (0.15 + 0.35 * rnd(8)) * small : 0;
     for (let g = 0; g < rings; g++) {
       const last = g === rings - 1, shoulder = g === rings - 2;
@@ -267,16 +295,25 @@ export class IceMesher {
         const p = g * m + j, c = side[j]!, kd = kind[j]!, h2 = hash2(key ^ (g * 7919), kd === 1 ? 300 + j : 200 + (kd === 2 ? (c + 1) % n : c)) / 4294967296;
         const span = qt[j]! - foot, open = qc[j]! < high - 2;
         const f = last ? 1 : shoulder ? 1 - Math.min(0.4, (near ? deep * (0.9 + 1.5 * h2) + 0.1 : 1.3) / span) : g === 0 ? 0 : (g + (kd === 1 ? (h2 - 0.5) * 0.7 : (h2 - 0.5) * 0.35)) / (rings - 1.35);
-        const y = foot + span * f, t = Math.max(0, (y - this.gy[i]!) / b.h);
+        let y = foot + span * f;
+        if (lo >= 0 && !last) {
+          // (up to the shelf, from it to the shoulder)
+          const cut = ql[j]!, jog = kd === 1 ? (h2 - 0.5) * 0.7 : (h2 - 0.5) * 0.35;
+          if (g <= lo) y = foot + (cut - 0.12 - foot) * ((g + (g > 0 && g < lo ? jog : 0)) / lo);
+          else if (!shoulder) y = cut + 0.12 + (qt[j]! - 1.2 - cut) * ((g - lo - 1 + (g > lo + 1 ? jog : 0)) / (rings - 2.6 - lo));
+          else y = Math.max(y, cut + 0.3);
+        }
+        const t = Math.max(0, (y - this.gy[i]!) / b.h);
         let x = qx[j]! + this.ex[i]! * t, z = qz[j]! + this.ez[i]! * t;
         // How far it stands back from the plan: open faces are broken, more so higher up; the bevel at the top.
         const ax = x + this.anchor[0]!, az = z + this.anchor[2]!, room = Math.hypot(qx[j]! - this.cx[i]!, qz[j]! - this.cz[i]!) || 1;
-        const back = Math.min(room * 0.42, ((open ? this.broken(ax, y + this.anchor[1]!, az) * (0.55 + 0.6 * f) * 1.45 - 0.3 + 0.4 * f * f : 0) + (last ? deep * (0.6 + 1.1 * h2) : 0)) * small);
+        const back = Math.min(room * 0.4, ((open ? this.broken(ax, y + this.anchor[1]!, az) * (0.6 + 0.5 * f) - 0.55 + 0.4 * f * f : 0) + (last ? deep * (0.6 + 1.1 * h2) : 0) + (lo >= 0 && open ? (g > lo ? Math.max(0, b.back) : Math.max(0, -b.back)) : 0)) * small);
+        this.pb[p] = back;
         x += qi[j]! * back; z += qk[j]! * back;
         px[p] = x; py[p] = y; pz[p] = z; this.pu[p] = qu[j]!;
         this.pv[p] = Math.max(0, qt[j]! - y); this.pf[p] = y - qg[j]!;
         this.pg[p] = qc[j]! > -1e6 ? clamp01((qc[j]! - y) / 2.2 + 0.15) : 0;
-        this.pe[p] = g === 0 ? 0 : last ? 0.6 : kd === 1 || !near ? 0 : 0.32;
+        this.pe[p] = g === 0 ? 0 : last ? 0.6 : lo >= 0 && g === lo + 1 ? 0.45 : kd === 1 || !near ? 0 : 0.32;
         // Light's ways out, from a hand's breadth inside.
         const ix = x - mx[c]! * 0.08, iz = z - mz[c]! * 0.08, iy = Math.min(y, high - 0.05);
         let sunward = 0;
@@ -291,8 +328,13 @@ export class IceMesher {
       const rx = px[a]! - px[c]!, ry = py[a]! - py[c]!, rz = pz[a]! - pz[c]!, vx = px[u]! - px[d]!, vy = py[u]! - py[d]!, vz = pz[u]! - pz[d]!;
       const x = vy * rz - vz * ry, y = vz * rx - vx * rz, z = vx * ry - vy * rx, k = Math.hypot(x, y, z) || 1;
       this.nx[p] = x / k; this.ny[p] = y / k; this.nz[p] = z / k;
+      // What stands out of the face is thin and pale, what is broken back is deep and blue: in the shade that is all there is to tell its shape.
+      if (near && g > 0 && g < rings - 1 && this.pg[p]! < 0.5) {
+        const out = (this.pb[a]! + this.pb[c]! + this.pb[u]! + this.pb[d]!) / 4 - this.pb[p]!;
+        if (out > 0) this.pe[p] = Math.max(this.pe[p]!, Math.min(0.62, out * 0.75)); else this.pg[p] = Math.max(this.pg[p]!, Math.min(0.42, -out * 0.5));
+      }
     }
-    this.snowNow = 0; this.keyNow = (key >>> 8) & 255;
+    this.snowNow = 0; this.keyNow = (mass >>> 8) & 255;
     for (let g = 0; g < rings - 1; g++) {
       const bevel = near && g === rings - 2;
       for (let j = 0; j < m; j++) {
@@ -310,41 +352,49 @@ export class IceMesher {
     for (let j = 0; j < m; j++) { tx += px[top + j]!; tz += pz[top + j]!; }
     px[mid] = tx / m; pz[mid] = tz / m; py[mid] = middle + (rnd(9) - 0.35) * lift * 0.7;
     this.ph[mid] = this.ph[top]!; this.pv[mid] = 0; this.pt[mid] = 3; this.pe[mid] = 0.2; this.pg[mid] = 0; this.pf[mid] = 8; this.pu[mid] = LEVEL;
-    const load = b.snow > 0.22;
     if (load && !near) this.snowNow = 255;
     for (let j = 0; j < m; j++) this.top(mid, top + (j + 1 === m ? 0 : j + 1), top + j);
-    if (load && near) this.cushion(b, i, m, top, rnd);
+    if (load && near) this.cushion(b, m, top);
   }
 
-  /** The snow on a block's top: a pillow a little over the edge, rounded, level where the ice is not. */
-  private cushion(b: IceBlock, i: number, m: number, top: number, rnd: (q: number) => number): void {
-    const thick = (0.16 + 0.42 * b.snow * (0.5 + 0.7 * rnd(11))) * Math.min(1, b.r / 1.6), { px, py, pz, nx, ny, nz } = this;
-    const from = top + m + 1, rings = 3;
-    const mx = px[top + m]!, mz = pz[top + m]!;
+  /**
+   * The snow on a block's top: a thick pillow whose rounded lip hangs a little over the edge, here
+   * blown back from it. Where the next block of the mass is about as high it goes on into that one's.
+   */
+  private cushion(b: IceBlock, m: number, top: number): void {
+    const { px, py, pz, nx, ny, nz, qi, qk, qs } = this, a0 = this.anchor[0]!, a2 = this.anchor[2]!, fine = this.detail === NEAR;
+    const deep = (0.5 + 1.25 * ((b.mass & 255) / 255) ** 1.5) * Math.min(1, b.r / 1.7), from = top + m + 1, rings = fine ? 5 : 3, mx = px[top + m]!, mz = pz[top + m]!;
+    const jump = Math.max(fine ? 1 : 2, Math.ceil(m / 16)), q = Math.ceil(m / jump);
     let mean = 0;
-    for (let j = 0; j < m; j++) mean += py[top + j]!;
-    mean /= m;
-    let q = 0;
-    const jump = m > 13 || this.detail !== NEAR ? 2 : 1;
-    for (let j = 0; j < m; j += jump) q++;
-    for (let g = 0; g < rings; g++) for (let j = 0, c = 0; j < m; j += jump, c++) {
-      const p = from + g * q + c, dx = px[top + j]! - mx, dz = pz[top + j]! - mz, d = Math.hypot(dx, dz) || 1, wob = 0.5 + 0.5 * valueNoise2(75, px[top + j]! / 2.3 + i, pz[top + j]! / 2.3);
-      // (here over the edge, there blown back from it)
-      const bare = Math.min(d * 0.5, Math.max(0, wob - 0.35) * 1.5), out = (g === 0 ? 0.03 : g === 1 ? 0.12 : -Math.min(0.6, d * 0.4)) - bare;
-      const up = g === 0 ? -0.12 : g === 1 ? thick * 0.42 : thick * (0.92 + 0.2 * wob);
-      px[p] = mx + dx * (1 + out / d); pz[p] = mz + dz * (1 + out / d);
-      // (a tooth of ice stands out of the snow; the snow does not climb it)
-      const low = Math.min(py[top + j]!, mean + 0.3);
-      py[p] = low + (mean - low) * (g === rings - 1 ? 0.55 : 0.12 * g) + up;
-      const flat = g === rings - 1 ? 0.25 : g === 0 ? 1 : 0.8, rise = g === rings - 1 ? 1 : g === 0 ? 0.15 : 0.6, k = Math.hypot(flat, rise);
-      nx[p] = (dx / d) * (flat / k); ny[p] = rise / k; nz[p] = (dz / d) * (flat / k);
-      this.clean(p);
+    for (let c = 0; c < q; c++) {
+      const j = top + c * jump, k = c * jump, x = px[j]!, z = pz[j]!, dx = mx - x, dz = mz - z, d = Math.hypot(dx, dz) || 1;
+      const wob = 0.5 + 0.5 * valueNoise2(75, (x + a0) / 2.7, (z + a2) / 2.7), thick = deep * (0.72 + 0.5 * wob), bare = Math.min(d * 0.45, Math.max(0, 0.42 - wob) * 2.6), over = 0.1 + 0.32 * Math.min(1, thick) * wob;
+      mean += (py[j]! + thick) / q;
+      for (let g = 0; g < rings; g++) {
+        const p = from + g * q + c, e = fine ? g : g * 2; // 0 under the edge, 1 and 2 the lip, 3 its round, 4 well in
+        // (across the edge by the way its open side looks; farther in, toward the middle)
+        let out = e === 0 ? -0.15 : e === 1 ? over * 0.8 : e === 2 ? over : e === 3 ? over * 0.25 - 0.12 * thick : -0.3, up = e === 0 ? -0.16 : e === 1 ? 0.1 * thick : e === 2 ? 0.42 * thick : e === 3 ? 0.84 * thick : thick;
+        if (qs[k]) { out = 0; up = e === 0 ? -0.16 : thick; }
+        const inward = e === 4 ? 0.42 * d : bare;
+        px[p] = x - qi[k]! * out + (dx / d) * inward; pz[p] = z - qk[k]! * out + (dz / d) * inward; py[p] = py[j]! + up;
+        this.clean(p);
+        // (thin at the lip: the light comes through it)
+        this.pe[p] = e === 1 || e === 2 ? 1 : e === 3 ? 0.4 : 0;
+      }
     }
     const mid = from + rings * q;
-    px[mid] = mx; pz[mid] = mz; py[mid] = Math.max(mean, Math.min(mean + 0.3, py[top + m]!)) + thick * 1.15;
-    const f = Math.hypot(b.tiltS, b.tiltL, 1), k = 0.6 / f;
-    nx[mid] = -(this.sx[i]! * b.tiltS + this.lx[i]! * b.tiltL) * k; ny[mid] = 1; nz[mid] = -(this.sz[i]! * b.tiltS + this.lz[i]! * b.tiltL) * k;
+    px[mid] = mx; pz[mid] = mz; py[mid] = mean + 0.08 * deep;
+    nx[mid] = nz[mid] = 0; ny[mid] = 1;
     this.clean(mid);
+    // Which way it looks, from the points round each one.
+    for (let g = 0; g < rings; g++) for (let c = 0; c < q; c++) {
+      const p = from + g * q + c, a = from + g * q + (c + 1) % q, e = from + g * q + (c + q - 1) % q, u = g === rings - 1 ? mid : p + q, d = g === 0 ? p : p - q;
+      const rx = px[a]! - px[e]!, ry = py[a]! - py[e]!, rz = pz[a]! - pz[e]!, vx = px[u]! - px[d]!, vy = py[u]! - py[d]!, vz = pz[u]! - pz[d]!;
+      let x = vy * rz - vz * ry, y = vz * rx - vx * rz, z = vx * ry - vy * rx;
+      if (qs[c * jump] && g > 0) { x = z = 0; y = 1; }
+      const k = Math.hypot(x, y, z) || 1;
+      nx[p] = x / k; ny[p] = y / k; nz[p] = z / k;
+    }
     this.snowNow = 255;
     for (let g = 0; g < rings - 1; g++) for (let c = 0; c < q; c++) {
       const e = c + 1 === q ? 0 : c + 1, a = from + g * q;
@@ -412,7 +462,7 @@ export class IceMesher {
     if (v < 0) return;
     const { fx, fy, fz, nx, ny, nz } = this, to = this.to!;
     for (let q = 0; q < 3; q++) {
-      const p = q === 0 ? a : q === 1 ? b : c, x = fx + nx[p]! * 0.9, y = fy + ny[p]! * 0.9, z = fz + nz[p]! * 0.9, d = Math.hypot(x, y, z) || 1;
+      const p = q === 0 ? a : q === 1 ? b : c, x = fx + nx[p]! * 0.6, y = fy + ny[p]! * 0.6, z = fz + nz[p]! * 0.6, d = Math.hypot(x, y, z) || 1;
       this.put(v + q, p, x / d, y / d, z / d, edge);
       // (the first point again, a full turn on)
       if (this.wrap > 0 && this.pu[p]! < this.wrap * 0.5 && this.pu[p]! < 1.2) to.along[(v + q) * 2] = this.pu[p]! + this.wrap;
@@ -423,7 +473,7 @@ export class IceMesher {
   private top(a: number, b: number, c: number): void {
     const v = this.plane(a, b, c);
     if (v < 0) return;
-    const x = this.fx, y = this.fy + 0.8, z = this.fz, d = Math.hypot(x, y, z);
+    const x = this.fx * 0.4, y = this.fy + 0.8, z = this.fz * 0.4, d = Math.hypot(x, y, z);
     for (let q = 0; q < 3; q++) { this.put(v + q, q === 0 ? a : q === 1 ? b : c, x / d, y / d, z / d, -1); this.to!.along[(v + q) * 2] = LEVEL; }
   }
 
@@ -496,7 +546,7 @@ export class IceWallView {
     this.mesher = new IceMesher(terrain, spline);
     this.ahead = opts.desktop ? 700 : 450;
     // (a headset may spend 15,000 triangles on ice, a desktop 60,000: see ROOM)
-    this.most = opts.desktop ? [20, 6] : [8, 3];
+    this.most = opts.desktop ? [14, 5] : [6, 2];
     // (one of each at once, empty: the shader is then compiled with the others before the ride, for the picture and the shadows)
     this.slot(false); this.slot(true);
     for (const s of [this.slots[0][0]!, this.slots[1][0]!]) s.busy = false;
