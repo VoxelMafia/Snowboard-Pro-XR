@@ -338,7 +338,6 @@ const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get
 const rig = new FirstPersonRig(camera);
 // The first-person view turns with spins and flips (menu: View in spins and flips; ?trickcam=full|spins|off wins).
 const trickView = new TrickView();
-const trickPivot = new THREE.Vector3();
 rig.lookPitch = Number(params.get('pitch') ?? rig.lookPitch);
 rig.lookYaw = Number(params.get('yaw') ?? rig.lookYaw);
 scene.add(rig.root);
@@ -1588,12 +1587,11 @@ function renderFrame(alpha: number): void {
     if (vrRide.firstMinute && xr.riding && !xr.paused && !s.holding && physics.speed > 1 && (minute += dt) > FIRST_SECONDS) { vrRide.minuteDone(); xr.stop('minute'); }
   }
   if (xr.active && xr.stopped !== hushed) { hushed = xr.stopped; sound.volume = settings.now.sound * (hushed ? 0.12 : 1); }
-  if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings());
-  // VR flips: the whole player space turns over about the rider's hips, as the drawn body does.
+  if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings(view === 'first' && trickView.turning));
+  // VR flips: the whole player space turns over about the rider's hips, with the board.
   if (xr.active && view === 'first' && trickView.turning) {
     const d = xr.rig.dolly;
-    trickPivot.copy(renderPos); trickPivot.y += 0.9;
-    d.position.sub(trickPivot).applyQuaternion(trickView.q).add(trickPivot);
+    d.position.sub(rig.overAt).applyQuaternion(trickView.q).add(rig.overAt);
     d.quaternion.premultiply(trickView.q);
   }
   xr.holding = s.holding && !s.crashed && !runOver && !campaign.done; // (stopped below a track's finish is no new start)

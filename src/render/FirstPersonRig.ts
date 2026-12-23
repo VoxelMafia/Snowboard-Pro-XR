@@ -24,6 +24,12 @@ export class FirstPersonRig {
   private readonly chest = new THREE.Vector3();
   /** Where the drawn board's nose points before a flip turns it over. */
   private readonly heading = new THREE.Vector3(0, 0, -1);
+  /** The flip the board is drawn in this frame: the turn it makes in space, and the point it turns about. */
+  private readonly over = new THREE.Quaternion();
+  readonly overAt = new THREE.Vector3();
+  private readonly back = new THREE.Quaternion();
+  /** The eyes and the body go over with the board (else they stay upright). */
+  private goesOver = false;
   private airS = 0;
   private readonly armPos = new Float32Array(7);
   private readonly armVel = new Float32Array(7);
@@ -83,6 +89,8 @@ export class FirstPersonRig {
     this.boardQ.setFromRotationMatrix(this.tmpM);
     this.board.position.copy(pos);
     this.board.quaternion.copy(this.boardQ);
+    this.over.identity();
+    this.goesOver = false;
 
     // Smooth lean & knee compression.
     this.sway += (edge - this.sway) * Math.min(1, dt * 4.5);
@@ -119,12 +127,21 @@ export class FirstPersonRig {
   private lastHold: ReturnType<typeof grabHold> = undefined;
   private readonly grabP = new THREE.Vector3();
 
-  /** World positions of the two bindings (front, back), valid after the board has been posed. */
-  bindings(): THREE.Vector3[] {
+  /**
+   * World positions of the two bindings (front, back), valid after the board has been posed; upright: where
+   * they would be without the flip, for a body that is posed standing and then turned over as a whole.
+   */
+  bindings(upright = false): THREE.Vector3[] {
     this.board.updateMatrixWorld(true);
     this.feet[0]!.set(0, 0.16, -STANCE_HALF).applyMatrix4(this.board.matrixWorld);
     this.feet[1]!.set(0, 0.16, STANCE_HALF).applyMatrix4(this.board.matrixWorld);
+    if (upright) { this.upright(this.feet[0]!); this.upright(this.feet[1]!); }
     return this.feet;
+  }
+
+  /** A point of the flipped board, back where it was before the flip. */
+  private upright(p: THREE.Vector3): THREE.Vector3 {
+    return p.sub(this.overAt).applyQuaternion(this.back.copy(this.over).invert()).add(this.overAt);
   }
 
   /**
@@ -180,7 +197,7 @@ export class FirstPersonRig {
     this.tmpV.y = 0;
     if (this.tmpV.dot(this.ahead) < 0.05) this.tmpV.addScaledVector(this.ahead, 0.05 - this.tmpV.dot(this.ahead));
     this.chest.crossVectors(this.tmpV, up).normalize();
-    const feet = this.bindings();
+    const over = this.goesOver, feet = this.bindings(over);
     // Grabs: the glove goes down to the named spot on the rim and holds it; super moves take both
     // hands to the bindings first. Eased, so it reaches and lets go like the body seen from behind.
     const hold = grabHold(grabKind) ?? this.lastHold;
@@ -191,13 +208,22 @@ export class FirstPersonRig {
     for (let i = 0; i < 2; i++) {
       const hand = this.hands[i]!;
       this.tmpV.set(hand.x, hand.y, hand.z);
-      if (uk > 0.001) this.tmpV.lerp(this.grabP.set(0.04, 0.16, i === 0 ? -STANCE_HALF : STANCE_HALF).applyMatrix4(this.board.matrixWorld), uk);
-      if (gk > 0.001 && hold && hold.arm === i) this.tmpV.lerp(this.grabP.set(hold.spot[0], hold.spot[1] + 0.02, hold.spot[2]).applyMatrix4(this.board.matrixWorld), gk);
+      if (uk > 0.001) this.tmpV.lerp(this.onBoard(0.04, 0.16, i === 0 ? -STANCE_HALF : STANCE_HALF), uk);
+      if (gk > 0.001 && hold && hold.arm === i) this.tmpV.lerp(this.onBoard(hold.spot[0], hold.spot[1] + 0.02, hold.spot[2]), gk);
       hand.x = this.tmpV.x; hand.y = this.tmpV.y; hand.z = this.tmpV.z;
     }
     this.pov.update(this.head.position, up, this.ahead, t, this.flat.multiplyScalar(-1), feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!, true, this.chest);
+    // In a flip the whole body goes over with the board, about the same point as the eyes (turnView).
+    if (over) { this.pov.group.quaternion.copy(this.over); this.pov.group.position.copy(this.overAt).sub(this.tmpV.copy(this.overAt).applyQuaternion(this.over)); }
+    else { this.pov.group.quaternion.identity(); this.pov.group.position.set(0, 0, 0); }
     // Loosely open while riding, closed round the board's edge in a grab.
     for (const i of [0, 1] as const) this.pov.fingers.pose(i, this.pov.gloves[i], 0.34 + 0.5 * Math.max(uk, hold && hold.arm === i ? gk : 0));
+  }
+
+  /** A spot on the board as the body reaches for it (into grabP). */
+  private onBoard(x: number, y: number, z: number): THREE.Vector3 {
+    this.grabP.set(x, y, z).applyMatrix4(this.board.matrixWorld);
+    return this.goesOver ? this.upright(this.grabP) : this.grabP;
   }
 
   /**
@@ -222,8 +248,10 @@ export class FirstPersonRig {
     this.flipQ.setFromAxisAngle(axis ?? this.flipAxis, angle);
     this.flipP.set(0, pivotHeight, 0).applyQuaternion(this.board.quaternion); // pivot before
     this.board.position.add(this.flipP);
+    this.overAt.copy(this.board.position);
+    this.over.copy(this.flipQ);
     if (axis) this.board.quaternion.premultiply(this.flipQ);
-    else this.board.quaternion.multiply(this.flipQ);
+    else { this.over.premultiply(this.board.quaternion).multiply(this.back.copy(this.board.quaternion).invert()); this.board.quaternion.multiply(this.flipQ); }
     this.flipP.set(0, pivotHeight, 0).applyQuaternion(this.board.quaternion); // pivot after
     this.board.position.sub(this.flipP);
   }
@@ -244,10 +272,18 @@ export class FirstPersonRig {
     this.board.position.sub(this.flipP);
   }
 
-  /** Turn the eye with the trick in progress (desktop): q is a world rotation, see TrickView. */
-  turnView(view: { local(parentWorld: THREE.Quaternion, out: THREE.Quaternion): THREE.Quaternion }): void {
+  /**
+   * Turn the eye with the trick in progress (desktop): q is a world rotation, see TrickView. Where the
+   * view goes over in flips, the eyes go round the hips with the body as well: held where they were,
+   * the boots and the board came up through the rider's face half way round.
+   */
+  turnView(view: { mode: string; local(parentWorld: THREE.Quaternion, out: THREE.Quaternion): THREE.Quaternion }): void {
     this.head.getWorldQuaternion(this.headWQ);
     view.local(this.headWQ, this.camera.quaternion);
+    this.goesOver = view.mode === 'full';
+    if (!this.goesOver) return;
+    this.camera.position.copy(this.head.position).sub(this.overAt).applyQuaternion(this.over).add(this.overAt).sub(this.head.position)
+      .applyQuaternion(this.headWQ.invert());
   }
 
   private readonly headWQ = new THREE.Quaternion();
