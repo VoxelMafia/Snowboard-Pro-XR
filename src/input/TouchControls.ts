@@ -12,7 +12,7 @@ import { PAD, setStandInPad, type PadLike } from './GamepadInput';
  *   BRAKE          the heel-side speed check (LT)          GRAB   an Indy without the stick (X)
  *   Top right      menu, view, next friend (in a room)     Top left   hold for a new run, the boot: off the board
  *   At the start   GRAB reads HELI: off with the helicopter. In the air with it, left stick flies, right stick turns and
- *                  goes up and down, JUMP jumps off, SKIP skips the flight
+ *                  goes up and down, JUMP jumps off (twice: from any height), SKIP skips the flight
  *   On foot        left stick walks, right stick turns, JUMP throws a snowball
  *
  * A stick is only drawn while a thumb is on it: at rest nothing covers the view but the small buttons.

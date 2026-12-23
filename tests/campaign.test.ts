@@ -7,6 +7,7 @@ import { COUNT, trackCode } from '../src/campaign/TrackParty';
 import { clock, medalFor, TrackRun } from '../src/campaign/TrackRun';
 import { HEAD, SECTION, TAIL } from '../src/campaign/TrackBuilder';
 import { trackNo, trackOn, TRACKS } from '../src/campaign/Tracks';
+import { still } from '../src/net/Motion';
 import { Room } from '../src/net/Room';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer } from '../src/terrain/FeaturePlacer';
@@ -166,13 +167,13 @@ describe('the score book', () => {
 });
 
 describe('a room on a track', () => {
-  const seat = (room: Room): { c: Campaign; log: string[]; cards: Card[] } => {
+  const seat = (room: Room): { c: Campaign; log: string[]; cards: Card[]; room: Room } => {
     const log: string[] = [], cards: Card[] = [];
     const c = new Campaign(room, new LocalBook(store()), { say: (t) => log.push(t), lift: () => log.push('lift'), restart: () => { log.push('restart'); c.startPoint(); c.begin(); }, ride: () => log.push('ride'), result: (card) => { if (card) cards.push({ ...card }); }, friendAt: () => 0, place: () => ({ s: 3000, l: 40 }), flying: () => false });
     room.onData = (f, d) => { c.party.hear(f, d); };
-    return { c, log, cards };
+    return { c, log, cards, room };
   };
-  const pass = async (seats: { c: Campaign }[], ms: number): Promise<void> => { for (let t = 0; t < ms; t += 50) { await vi.advanceTimersByTimeAsync(50); for (const s of seats) s.c.frame(0.05, ''); } };
+  const pass = async (seats: { c: Campaign; room: Room }[], ms: number): Promise<void> => { for (let t = 0; t < ms; t += 50) { await vi.advanceTimersByTimeAsync(50); for (const s of seats) { s.c.frame(0.05, ''); s.room.send(still()); } } };
   const finish = (c: Campaign, score: number): void => { const t = c.track!; c.step(0.01, { s: t.start, l: t.centre, holding: false, grounded: true, onRail: false, crashed: false, score }); c.step(0.01, { s: t.finish + 1, l: t.centre, holding: false, grounded: true, onRail: false, crashed: false, score }); };
 
   it('starts by itself when two meet, takes latecomers along, shares results and rides again when all are ready', async () => {
@@ -221,6 +222,27 @@ describe('a room on a track', () => {
       await pass([b, late], 300);
       expect([other.c.current, other.c.startPoint()]).toEqual([null, null]);
       for (const r of rooms) r.leave();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('waits with the countdown for a friend whose mountain is still being built, but not for ever', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const loads of [12000, Infinity]) {
+        const air = new Air(), rooms = [0, 1].map(() => new Room(air, 7)), [a, b] = rooms.map(seat) as [ReturnType<typeof seat>, ReturnType<typeof seat>];
+        void rooms[0]!.create();
+        await pass([a], 300);
+        void rooms[1]!.join(rooms[0]!.code);
+        await pass([a], Math.min(loads, 40000)); // (connected, but not a frame drawn yet)
+        expect([rooms[0]!.count, a.c.party.round, a.c.party.running]).toEqual([1, 0, false]);
+        if (loads === Infinity) { await pass([a], 6000); expect(a.c.party.round).toBe(1); }
+        else {
+          await pass([a, b], 500);
+          expect([a.c.party.round, b.c.party.round]).toEqual([1, 1]);
+          expect(b.c.party.count).toBeGreaterThan(COUNT - 1);
+        }
+        for (const r of rooms) r.leave();
+      }
     } finally { vi.useRealTimers(); }
   });
 

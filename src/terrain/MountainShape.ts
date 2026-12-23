@@ -292,11 +292,25 @@ export class MountainShape {
     return this.great(s, l) + this.gully(s, l, this.cut)[0]!;
   }
 
+  /**
+   * How far the mountain's own great shapes reach here, 0..1: its ridges, its peak and the ribs. On today's face
+   * the slope between them is as it always was, and looks it: snow, and ice where it is steep, never granite.
+   */
+  raised(s: number, l: number): number {
+    if (this.faceOf(l) !== 0) return 1;
+    const e = this.inside(s, l), wide = MountainShape.wide(this.along(s, l)), ridge = 1 - smooth((e - wide) / Math.min(140, wide + 1));
+    if (ridge >= 1) return 1;
+    // (the shoulder's sides, which only end sooner here, are the slope's own snow too)
+    const peak = smooth(this.peak(l - FACE_0_L - PEAK_X, this.profile!.fAt(s) + PEAK_Z) / 30);
+    return Math.max(ridge, peak, smooth((Math.abs(l - FACE_0_L) - 850) / 400) * smooth((e - 320) / 250));
+  }
+
   /** Bare rock, 0..1, for a slope this steep (ny: the normal's height): the ridges and the steep sides of the great ribs. */
   rock(s: number, l: number, ny: number): number {
+    if (ny >= 0.84) return 0; // (never that flat: most of the mountain)
     const e = this.inside(s, l), a = this.along(s, l), crest = 1 - smooth((e - 0.12 * Math.min(2500, a)) / (0.2 * Math.min(2500, a) + 60));
     const rag = valueNoise2(this.seed + 791, s / 90, l / 34) * 0.6 + valueNoise2(this.seed + 793, s / 26, l / 15) * 0.4;
-    return smooth((0.66 + 0.09 * crest + 0.09 * rag - ny) / 0.07);
+    return smooth((0.66 + 0.09 * crest + 0.09 * rag - ny) / 0.07) * this.raised(s, l);
   }
 
   /**

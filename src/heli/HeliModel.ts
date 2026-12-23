@@ -510,7 +510,8 @@ function blurMaterial(blades: number, inner: number): THREE.ShaderMaterial {
       uniform float uTurn, uShow; uniform vec3 uLight; varying vec2 vP;
       void main() {
         float r = length(vP), a = atan(vP.x, vP.y) / 6.2831853 * ${blades.toFixed(1)} - uTurn * ${blades.toFixed(1)} / 6.2831853;
-        float back = fract(-a), smear = exp(-back * 5.0) + 0.55 * exp(-(1.0 - back) * 30.0);
+        // (Both sides of a blade meet at the same value: a step there is a ruled line across the sky.)
+        float back = fract(-a), smear = exp(-back * 5.0) + exp(-(1.0 - back) * 13.0);
         float edge = smoothstep(1.0, 0.985, r) * smoothstep(${inner.toFixed(2)}, ${(inner + 0.06).toFixed(2)}, r), tip = smoothstep(0.955, 0.965, r);
         gl_FragColor = vec4(mix(uLight, vec3(0.95, 0.8, 0.15) * (0.25 + uLight * 3.0), tip), uShow * edge * (0.09 + 0.36 * smear) * mix(1.25, 0.75, r));
         #include <tonemapping_fragment>

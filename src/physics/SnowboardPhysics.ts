@@ -674,6 +674,7 @@ export class SnowboardPhysics {
     this.flipMomentum = this.groundFlip = this.squareLeft = this.turnDone = 0;
     this.bendTime = this.bendFrom = this.bendNow = 0;
     this.leftRailTime = this.rockRest = 0;
+    this.dropped = false;
   }
 
   /** Back on the board after a fall, rolling: the run (its clock and the work done) goes on. */
@@ -703,6 +704,9 @@ export class SnowboardPhysics {
     this.holdYaw = 0;
   }
 
+  /** In the air off a helicopter: however long the fall, how hard it comes down alone is no crash. */
+  private dropped = false;
+
   /** Off a helicopter's skid: in the air at `at` (over snow that is there), the board along `forward`, moving at `velocity`. */
   dropFrom(at: Vector3, forward: Vector3, velocity: Vector3): void {
     this.reset(at.x, at.z, forward.x, forward.z, 0);
@@ -712,7 +716,7 @@ export class SnowboardPhysics {
     this.leaveGround(this.stillInput, false);
     s.velocity.copy(velocity);
     // (stepping off is no ollie: a jump button still held does nothing)
-    this.popUsed = this.ownAir = true;
+    this.popUsed = this.ownAir = this.dropped = true;
     this.timeToLand = this.fallTime();
   }
 
@@ -1610,7 +1614,8 @@ export class SnowboardPhysics {
     if (Math.abs(s.spinAngle) > 0.6 && n.y > 0.2) s.forward.y = -(n.x * s.forward.x + n.z * s.forward.z) / n.y;
     else this.projectOnPlane(s.forward, n);
     s.forward.normalize();
-    const air = s.airTime, turning = this.spinRate;
+    const air = s.airTime, turning = this.spinRate, dropped = this.dropped;
+    this.dropped = false;
     s.airTime = 0;
     this.spinRate = this.spinPull = this.flipPull = 0;
     this.spotAim = this.flipAim = NaN;
@@ -1665,7 +1670,7 @@ export class SnowboardPhysics {
     else if (misalign > c.bailMisalign + (12 + powderDepth * 10) * DEG && !(air < 0.3 && misalign < 70 * DEG) && !(c.airHold > 1 && Math.abs(s.spinAngle) < 0.5)) reason = 'underRotated';
     // Weight right off the end of the board on a real landing: looped out or over the nose.
     else if (Math.abs(weight) > 1.25 && impact > 2.5 && !this.landsSoft) reason = 'balance';
-    else if (impact > c.bailImpact * (this.landsSoft ? 1.5 : 1) * (1 + c.absorbGain * Math.max(0, Math.min(1, input.compression)))) reason = 'impact';
+    else if (!dropped && impact > c.bailImpact * (this.landsSoft ? 1.5 : 1) * (1 + c.absorbGain * Math.max(0, Math.min(1, input.compression)))) reason = 'impact';
     if (reason) {
       e.grade = 'bail';
       this.bus?.emit('land', e);
