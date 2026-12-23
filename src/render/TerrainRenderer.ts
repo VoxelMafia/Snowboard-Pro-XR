@@ -8,6 +8,7 @@ import { createSnowMaterial } from './SnowMaterial';
 import { addSnowCap } from './SnowCap';
 import { JoinedTiles } from './JoinedTiles';
 import { birchGeometry, boulderGeometry, isModelDetail, seracBlockGeometry, spruceGeometry, stumpGeometry } from './Models';
+import { makesWay } from './SeeThrough';
 import { spruceMaterial } from './SpruceMaterial';
 
 export interface TerrainRendererOptions {
@@ -342,7 +343,7 @@ export class TerrainRenderer {
 
     this.trees = new THREE.InstancedMesh(
       spruceGeometry(),
-      spruceMaterial(),
+      makesWay(spruceMaterial()),
       this.treePool,
     );
     this.trees.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.treePool * 3).fill(1), 3);
@@ -365,7 +366,7 @@ export class TerrainRenderer {
     this.treesFar.count = 0;
     this.group.add(this.treesFar);
     // (White bark in the snow's bounce light never goes dark, even against the sun.)
-    const birchMat = addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, emissive: 0x3a3c44, emissiveIntensity: 1 }), 0.55, 'birch');
+    const birchMat = makesWay(addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, emissive: 0x3a3c44, emissiveIntensity: 1 }), 0.55, 'birch'));
     this.birches = new THREE.InstancedMesh(birchGeometry(), birchMat, this.treePool);
     this.birchesFar = new THREE.InstancedMesh(birchGeometry(5, 'far'), birchMat, this.treePool);
     for (const m of [this.birches, this.birchesFar]) {

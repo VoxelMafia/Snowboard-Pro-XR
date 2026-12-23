@@ -90,6 +90,7 @@ import { TreeCrowns } from './terrain/TreeCrowns';
 import type { GroundSample } from './terrain/Ground';
 import { MountainClient } from './terrain/MountainClient';
 import { MountainAir } from './app/MountainAir';
+import { lookThrough, treesMakeWay } from './render/SeeThrough';
 import { SnowRibbon } from './terrain/SnowRibbon';
 import { Comfort, DEFAULT_COMFORT } from './vr/Comfort';
 import { ComfortOverlay } from './vr/ComfortOverlay';
@@ -275,6 +276,7 @@ const dayHeld = params.has('time') ? Number(params.get('time')) : -1;
 const post = quality.name === 'desktop' ? new PostFX(renderer, scene, camera, SUN_DIR) : null;
 setSnowDetail(quality.name === 'desktop');
 setModelDetail(quality.name === 'desktop');
+treesMakeWay(phone || quality.name === 'desktop');
 // Board tracks cut into the snow (sampled by the snow shader).
 const trailMap = new TrailMap(quality.name === 'desktop' ? 1024 : phone ? 256 : 512, 64);
 bindTrailMap(trailMap);
@@ -351,6 +353,7 @@ const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, g
 const feetOut: [number, number] = [0, 0];
 // Near and calm, with a bird's-eye view of the landing in big airs. ?camera=classic: the wide one from before.
 const chase = new ChaseCamera(params.get('camera') === 'classic' ? DEFAULT_CHASE : CLOSE_CHASE);
+if (quality.name !== 'desktop' && !phone) chase.cfg.throughTrees = false;
 const trickSide = new THREE.Vector3();
 const HEEL_GRABS = new Set(['Method', 'Melon', 'Stalefish', 'Roast beef']);
 const riderTrack = createRiderTrack();
@@ -1556,6 +1559,7 @@ function renderFrame(alpha: number): void {
   if (third && !xr.active && !foot.active && !aloft && (riderInTunnel || features.tunnels.overTube(riderS, riderL, 10))) tubeCam.keep(camera, renderPos, dt);
   if (third && !xr.active && !aloft) heliRide.handOver(camera, dt, origin);
   if (third && !xr.active && foot.active) foot.follow(camera, renderPos, dt, groundAt);
+  lookThrough(third && !xr.active && !aloft && chase.cfg.throughTrees ? camera.position : null, renderPos);
   updateHeli(dt);
   if (calmRide && !xr.stopped) {
     glide.update(dt, renderPos.x + origin.x, renderPos.z + origin.z, s.velocity.x, s.velocity.z, comfort.yaw, xr.input.stance.headHeight, glideGround);

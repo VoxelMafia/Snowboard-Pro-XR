@@ -44,6 +44,8 @@ export interface ChaseCameraConfig {
   wheel: boolean;
   /** Big airs: the camera climbs over the rider until the landing shows above them in the picture, this far from them, m (0 = never). */
   airReach: number;
+  /** Trees make way for the view (SeeThrough): the camera glides on through a wood (false = it stays out of every crown, cutting from gap to gap if it must). */
+  throughTrees: boolean;
 }
 
 export const DEFAULT_CHASE: ChaseCameraConfig = {
@@ -51,7 +53,7 @@ export const DEFAULT_CHASE: ChaseCameraConfig = {
   headingRate: 2.4, aimRate: 4.5, followRate: 8, verticalRate: 5, verticalLead: 0,
   fov: 66, fovSpeed: 13, fovAir: 5,
   speedPull: 1.5, lean: 0.11, leanDrop: 0.3, landDrop: 0.8,
-  airPull: 1, aimUp: 2.3, boardLow: Math.PI, alongSlope: 0, shake: 1, wheel: false, airReach: 0,
+  airPull: 1, aimUp: 2.3, boardLow: Math.PI, alongSlope: 0, shake: 1, wheel: false, airReach: 0, throughTrees: false,
 };
 
 /**
@@ -65,7 +67,7 @@ export const CLOSE_CHASE: ChaseCameraConfig = {
   headingRate: 2.4, aimRate: 4.5, followRate: 8, verticalRate: 3.5, verticalLead: 0.7,
   fov: 64, fovSpeed: 5, fovAir: 3,
   speedPull: 0.4, lean: 0.03, leanDrop: 0.15, landDrop: 0.45,
-  airPull: 0.6, aimUp: 1, boardLow: 0.37, alongSlope: 1, shake: 0.4, wheel: true, airReach: 5.6,
+  airPull: 0.6, aimUp: 1, boardLow: 0.37, alongSlope: 1, shake: 0.4, wheel: true, airReach: 5.6, throughTrees: true,
 };
 
 /** Is render-space point (x, y, z) inside something solid that isn't the snow (a boulder, an outcrop)? */
@@ -502,7 +504,8 @@ export class ChaseCamera {
     }
     this.pos.addVectors(this.anchor, this.rel);
     this.look.addVectors(this.anchor, this.lookRel);
-    if (this.crowns) {
+    const round = this.crowns && (this.flat || !c.throughTrees); // (nothing makes way in a headset)
+    if (round) {
       this.snow = ground;
       this.chest.set(rider.x, rider.y + 1.1, rider.z);
       this.roundTrees(dt, this.lead.copy(travel).multiplyScalar(speed * TREE_LEAD));
@@ -521,7 +524,7 @@ export class ChaseCamera {
     const under = Math.max(0, floor - this.pos.y);
     this.floorLift += (under - this.floorLift) * ease(under > this.floorLift ? 20 : 2);
     this.pos.y += Math.max(under, this.floorLift);
-    if (this.crowns) this.keepOut(); // (raised by the snow, it may have come up into a tree)
+    if (round) this.keepOut(); // (raised by the snow, it may have come up into a tree)
 
     // A wider lens while standing: on a steep summit the camera sits well above the rider, and
     // board, rider and skyline only fit together at a wide angle.
