@@ -7,6 +7,7 @@ import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer, SPAWN_L, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
 import { KickerRenderer } from '../src/render/KickerRenderer';
+import { MountainClient, type MountainMessage, type SectionMessage } from '../src/terrain/MountainClient';
 
 /** The riding thread's placer, set up as main.ts sets it up. */
 function riding(seed: number): FeaturePlacer {
@@ -77,4 +78,36 @@ describe('the kicker view beside a mountain thread', () => {
     for (let i = 0; i < 12; i++) view.update(SPAWN_S, SPAWN_L);
     expect(here.sectionReady(2, 1)).toBe(true);
   }, 60_000);
+});
+
+describe('ground read far ahead of the rider', () => {
+  it('is only ready once its section is laid out too: reading it (a lift, the poles, the car) never lays one out', () => {
+    // A stand-in for the mountain thread: it answers when told to.
+    const there = mountain(1337), ground = (there as unknown as { terrain: ChunkGenerator }).terrain, jobs: (MountainMessage | SectionMessage)[] = [];
+    let answer: (m: unknown) => void = () => undefined;
+    const real = globalThis.Worker;
+    (globalThis as { Worker: unknown }).Worker = class {
+      set onmessage(f: (e: { data: unknown }) => void) { answer = (data) => f({ data }); }
+      postMessage(m: MountainMessage | SectionMessage): void { if ('section' in m || 'tile' in m) jobs.push({ ...m }); }
+      terminate(): void { /* */ }
+    };
+    try {
+      const here = riding(1337), terrain = (here as unknown as { terrain: ChunkGenerator }).terrain, spline = terrain.spline;
+      const client = new MountainClient({ seed: 1337, cell: 1, width: 200, loose: true, grid: { rows: 1, cols: 1, cell: 1, width: 1 } } as never);
+      client.serve(terrain);
+      client.design(here, spline, 0, 0);
+      const s = 2500, l = 60, made: string[] = [], own = here.section.bind(here);
+      here.section = (k: number, b: number) => { if (k >= 1 && !here.sectionReady(k, b)) made.push(`${k}/${b}`); return own(k, b); };
+      expect(terrain.ask(s, l)).toBe(false);
+      // Its snow comes first: still not ready.
+      for (const m of jobs.splice(0).filter((j) => 'tile' in j || (jobs.push(j), false)) as MountainMessage[]) answer({ ...m, buffer: ground.getChunk(m.index, m.li).heights.slice().buffer });
+      expect(terrain.ask(s, l)).toBe(false);
+      for (let round = 0; round < 3; round++) for (const m of jobs.splice(0) as SectionMessage[]) answer({ section: true, k: m.k, b: m.b, list: there.section(m.k, m.b), tunnels: there.tunnels.tunnels(m.k, m.b) });
+      expect(terrain.ask(s, l)).toBe(true);
+      const built = terrain.syncBuilt;
+      expect(terrain.heightLocal(s, l)).toBeCloseTo(ground.heightLocal(s, l), 3);
+      expect(made).toEqual([]);
+      expect(terrain.syncBuilt).toBe(built);
+    } finally { (globalThis as { Worker: unknown }).Worker = real; }
+  }, 120_000);
 });
