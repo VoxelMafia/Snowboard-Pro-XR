@@ -219,7 +219,14 @@ export class Campaign implements Words {
     const gap = track.zones.find((z) => z.kind === 'gap' && out[0]! >= z.s0 - 2 && out[0]! <= z.s1);
     if (gap) out[0] = gap.s1 + 2;
     const i = Math.max(0, Math.min(track.count - 1, Math.round(out[0]! - track.from))), mid = run.middle(out[0]!), wide = track.half[i]! + 12;
-    if (gap || Math.abs(out[1]! - mid) > wide) out[1] = mid;
+    if (gap || Math.abs(out[1]! - mid) > wide) { out[1] = mid; return; }
+    // (in a tunnel: its middle, or the board starts again across the wall that threw the rider)
+    for (const bore of track.tunnels) {
+      const u = Math.round(out[0]! - bore.sa), path = bore.routes[0]!.path;
+      if (!path || u < 0 || u >= path.length) continue;
+      const at = bore.l + path[u]!;
+      if (Math.abs(out[1]! - at) < bore.bore!.w) { out[1] = at; return; }
+    }
   }
 
   /** R, Enter, a raised hand. True: the campaign sees to it (the room rides the next round together). */
