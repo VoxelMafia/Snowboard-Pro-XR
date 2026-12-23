@@ -160,6 +160,8 @@ export interface ResortProp {
 const LIFT_PERIOD = 1500;
 const LIFT_SPAN = 1150;
 const TOWER_GAP = 70;
+/** How far past its lip the cut beside a kicker runs out, and how wide it fades to its sides, m (flightCut). */
+const CUT_OUT = 26, CUT_EDGE = 3.5;
 /** Rails on ridges (railsOnRidges): crests tried and lines laid per section, and how much of a crest (FeaturePlacer.ridge) counts. */
 const RIDGE_TRIES = 12, RIDGE_LINES = 2, RIDGE_CREST = 0.65;
 
@@ -528,6 +530,24 @@ export class FeaturePlacer implements RailProvider {
     // (one width from the top of the run-in to the lip: the track runs straight into the wedge, sides parallel)
     const w = wedgeHalf(f) + 0.4;
     return smooth(u / Math.min(6, 0.5 * track)) * (v < 0 ? 1 : 1 - v / 1.5) * this.fade(dl, w, edge);
+  }
+
+  /**
+   * The dig carried on past the lip: where the hill leans across a kicker, its high side was cut level
+   * up to the lip and stood again 1.5 m behind it, a wall as tall as the cut right in the flight (2.6 m
+   * at the first big one, it stopped whoever drifted onto it). Here the cut runs out over the
+   * next metres instead. It only ever digs, and nothing down the kicker's middle, where riders fly
+   * and land. (The ground alone knows, like wallEase: hits are laid out as before.)
+   */
+  private flightCut(f: Feature, u: number, l: number): number {
+    // (a campaign track's own kicker stands on snow its track has levelled already)
+    if (f.kind !== 'stepDown' || f.runIn === undefined || f.sculpt || f.wedge !== undefined) return 0;
+    const v = u - f.inRun, dl = l - f.lateral, w = wedgeHalf(f) + 0.4;
+    if (v <= 0 || v >= CUT_OUT || Math.abs(dl) >= w + CUT_EDGE) return 0;
+    const high = this.mountainRelief(f.s + u, l) - this.mountainRelief(f.s + u, f.lateral);
+    if (high <= 0) return 0;
+    const cut = smooth((CUT_OUT - v) / (CUT_OUT - 6)) * this.fade(dl, w, CUT_EDGE);
+    return -high * Math.max(0, cut - this.kickerWorked(f, u, dl, 2.5));
   }
 
   /**
@@ -1803,6 +1823,19 @@ export class FeaturePlacer implements RailProvider {
     }
   }
 
+  /**
+   * How much of heightAt stands in the snow u m into f: all of it, but for the top end of a couloir's
+   * walls. They rise over a long way there (a gorge's do in heightAt already): over their 15 m a
+   * 20 m wall stood uphill across the run and stopped a rider dead, a rail line even led into one.
+   * Only the ground knows: the hits are still laid out as if the wall were whole, so none moves.
+   */
+  private readonly onWall: Tunnel[] = [];
+  private wallEase(f: Feature, u: number): number {
+    if (f.kind !== 'couloir' || f.deck > 0) return 1;
+    const run = Math.min(44, 2.6 * f.height);
+    return u >= run || run <= 15 ? 1 : smooth(u / run) / Math.max(1e-6, smooth(u / 15));
+  }
+
   /** 1 inside |d| <= half, fading to 0 over `edge`. */
   private fade(d: number, half: number, edge: number): number {
     const ad = Math.abs(d);
@@ -2088,11 +2121,14 @@ export class FeaturePlacer implements RailProvider {
     for (const f of inside) {
       if (f.kind === 'box' || f.kind === 'rail' || f.kind === 'glade') continue;
       if (f.lateral + f.width / 2 + 40 < l0 || f.lateral - f.width / 2 - 40 > l1) continue;
+      // (not under a tunnel: its floor and roof are laid on that wall)
+      const eased = f.kind === 'couloir' && this.tunnels.within(f.s, f.s + 44, f.lateral - f.width / 2 - 28, f.lateral + f.width / 2 + 28, this.onWall).length === 0;
       for (let i = 0; i < chunk.ns; i++) {
         const u = s0 + i * gen.cell - f.s;
         if (u <= 0 || u >= f.length) continue;
+        const ease = eased ? this.wallEase(f, u) : 1;
         for (let j = 0; j < chunk.nl; j++) {
-          const add = this.heightAt(f, u, l0 + j * gen.cell);
+          const l = l0 + j * gen.cell, add = this.heightAt(f, u, l) * ease + this.flightCut(f, u, l);
           if (add !== 0) chunk.heights[i * chunk.nl + j] = chunk.heights[i * chunk.nl + j]! + add;
         }
       }
