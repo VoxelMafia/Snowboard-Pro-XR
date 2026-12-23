@@ -2,36 +2,22 @@ import type { RiderInputState } from '../physics/Biomechanics';
 import { GamepadRider } from './GamepadInput';
 import { GazeSteer, type GazeFrame } from './GazeSteer';
 import type { InputSource } from './InputSource';
+import { KeyPad, RIGHT_MOUSE, isRideKey } from './KeyPad';
 
 /**
- * Keyboard + gamepad stand-in for the body-pose pipeline. Produces the same RiderInputState
- * a tracked body would: analogue edge that ramps like a hip shift, crouch-and-extend ollie.
- *
- *   A/D or Left/Right : heel / toe edge      W/S or Up/Down : fore / aft
- *   Space (hold, release) : crouch then pop  Q/E : wind-up
- *   Gamepad: see GamepadInput.ts (left stick steers, spins and flips, right stick grabs and butters, A jump, LT brake)
+ * The flat screen's hands: mouse look, keys (KeyPad.ts) and a real pad (GamepadInput.ts), all three through one
+ * mapping into the same RiderInputState a tracked body gives.
  */
 export class DesktopController implements InputSource {
   readonly name = 'desktop';
-  private readonly keys = new Set<string>();
-  private edge = 0;
-  private foreAft = 0;
-  private crouch = 0;
-  private crouchHeld = false;
-  private popQueued = 0;
-  private bentInAir = false;
-  private snowTime = 0;
-  /** Edge ramp rate per second (a hip shift takes ~0.3 s). */
-  edgeRate = 3.5;
-  /** Seconds a held key takes to sink from a comfortable edge to full edge. */
-  edgeDeepen = 0.9;
-  private edgeHeld = 0;
-  private edgeHeldSign = 0;
+  /** The keys as a pad, and the rider that pad steers. */
+  readonly keys = new KeyPad();
+  private readonly keyRider = new GamepadRider();
   /** Mouse look: the gaze steers, exactly as the head does in the headset. */
   readonly gaze = new GazeSteer();
   private gazeFrame: GazeFrame | null = null;
   private dropIn = false;
-  /** Xbox-style pad: merged over the keys whenever the player is using it. */
+  /** Xbox-style pad: it takes over from the keys when touched, and they from it. */
   readonly pad = new GamepadRider();
   /** Toe-side sign: +1 regular. Flip for goofy stance mapping. */
   toeSign = 1;
@@ -42,77 +28,58 @@ export class DesktopController implements InputSource {
   /** Briefly turn the board downhill when pointer lock is acquired from the standing start. */
   setDropIn(on: boolean): void { this.dropIn = on; }
 
+  private press(code: string): void {
+    this.keys.down(code);
+    if (isRideKey(code)) this.pad.engaged = false; // (a pad still in use takes it back the same step)
+  }
   private readonly onDown = (e: KeyboardEvent): void => {
-    this.keys.add(e.code);
+    if (e.ctrlKey || e.metaKey) return; // a browser shortcut, not the ride
+    this.press(e.code);
     if (e.code === 'Space') e.preventDefault();
   };
-  private readonly onUp = (e: KeyboardEvent): void => {
-    this.keys.delete(e.code);
-  };
+  private readonly onUp = (e: KeyboardEvent): void => this.keys.up(e.code);
+  private readonly onMouse = (e: MouseEvent): void => { if (e.button === 2 && (e.target as Element | null)?.tagName === 'CANVAS') this.press(RIGHT_MOUSE); };
+  private readonly onMouseUp = (e: MouseEvent): void => { if (e.button === 2) this.keys.up(RIGHT_MOUSE); };
+  private readonly onMenu = (e: MouseEvent): void => { if ((e.target as Element | null)?.tagName === 'CANVAS') e.preventDefault(); };
+  /** Every key let go. */
+  readonly letGo = (): void => this.keys.letGo();
 
   constructor(private readonly target: Window = window) {
+    this.keyRider.source = () => this.keys.pad;
+    this.keyRider.engaged = true;
     target.addEventListener('keydown', this.onDown);
     target.addEventListener('keyup', this.onUp);
-  }
-
-  private axis(neg: string, neg2: string, pos: string, pos2: string): number {
-    return (this.keys.has(pos) || this.keys.has(pos2) ? 1 : 0) - (this.keys.has(neg) || this.keys.has(neg2) ? 1 : 0);
+    target.addEventListener('mousedown', this.onMouse);
+    target.addEventListener('mouseup', this.onMouseUp);
+    target.addEventListener('contextmenu', this.onMenu);
+    target.addEventListener('blur', this.letGo);
   }
 
   sample(dt: number, out: RiderInputState): void {
-    let edgeT = this.axis('KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight');
-    let faT = this.axis('KeyS', 'ArrowDown', 'KeyW', 'ArrowUp');
-    let wind = this.axis('KeyQ', 'KeyQ', 'KeyE', 'KeyE');
-    let crouchHeld = this.keys.has('Space');
-    if (this.dropIn) faT = 1;
-
-    // A key is all-or-nothing, a hip shift is not: a press rolls straight onto a comfortable carving
-    // edge, and holding it keeps sinking deeper into the turn. (A stick is already analogue.)
-    const digital = Math.abs(edgeT) === 1;
-    this.edgeHeld = digital && Math.sign(edgeT) === this.edgeHeldSign ? this.edgeHeld + dt : 0;
-    this.edgeHeldSign = digital ? Math.sign(edgeT) : 0;
-    if (digital) edgeT *= 0.5 + 0.5 * Math.min(1, this.edgeHeld / this.edgeDeepen);
-    const step = this.edgeRate * dt;
-    this.edge += Math.max(-step, Math.min(step, edgeT * this.toeSign - this.edge));
-    this.foreAft += (faT - this.foreAft) * Math.min(1, dt * 8);
+    out.edge = out.foreAft = out.compression = out.windup = out.grab = out.feet = out.pop = 0;
+    this.keyRider.ride = this.pad.ride;
+    this.keyRider.toeSign = this.pad.toeSign = this.toeSign;
+    this.keys.step(dt, this.pad.ride, this.dropIn);
+    this.keyRider.apply(dt, out);
 
     // Desktop mouse look is a world-space gaze target, so the carve eases out as the board
     // turns toward it. Looking back to neutral releases the edge instead of holding a circle.
-    // With the pad in the hands only the left stick steers: the mouse look is let go.
-    const gazeEdge = this.gazeFrame && !this.pad.engaged ? this.gaze.update(dt, this.gazeFrame, this.edge) : this.gaze.release(dt);
-
-    if (crouchHeld) this.crouch = Math.min(1, this.crouch + dt * 3);
-    const st = this.pad.ride?.state;
-    const air = !!st && !st.grounded && !st.holding;
-    this.snowTime = air ? 0 : this.snowTime + dt;
-    if (crouchHeld && !this.crouchHeld) this.bentInAir = air && !st!.rail;
-    // (Knees bent in the air for the landing: coming back up out of that is not a jump.)
-    if (this.crouchHeld && !crouchHeld && !(this.bentInAir && !air && this.snowTime < 0.5)) this.popQueued = 0.35 + 0.65 * this.crouch;
-    if (!crouchHeld) this.crouch = Math.max(0, this.crouch - dt * 6);
-    this.crouchHeld = crouchHeld;
-
-    out.edge = Math.max(-1, Math.min(1, this.edge + gazeEdge));
-    out.foreAft = this.foreAft;
-    out.compression = this.crouch;
-    out.windup = wind;
-    out.grab = this.keys.has("KeyG") || this.keys.has("KeyF") ? 1 : 0;
-    // Super moves: Z = the leading foot out of its binding, X = the trailing one (the physics only lets them out in the air).
-    out.feet = (this.keys.has('KeyZ') ? 1 : 0) | (this.keys.has('KeyX') ? 2 : 0);
-    // Keys and sticks can't feel the turn, so the body balances itself over the edge.
-    out.assist = 1;
-    out.pop = this.popQueued;
-    this.popQueued = 0;
-    this.pad.toeSign = this.toeSign;
+    // With the pad in the hands only the left stick steers, with a steering key down only the key; the brake and a grab have the edge to themselves.
+    const look = this.gazeFrame && !this.pad.engaged && !this.keys.steering;
+    const gazeEdge = look ? this.gaze.update(dt, this.gazeFrame!, out.edge) : this.gaze.release(dt);
+    if (out.grab === 0) out.edge = Math.max(-1, Math.min(1, out.edge + gazeEdge * (1 - this.keys.braking)));
     this.pad.apply(dt, out);
   }
 
   /** True while the given key is down (e.g. 'KeyR' restart). Edge-trigger handled by caller. */
-  isDown(code: string): boolean {
-    return this.keys.has(code);
-  }
+  isDown(code: string): boolean { return this.keys.has(code); }
 
   dispose(): void {
     this.target.removeEventListener('keydown', this.onDown);
     this.target.removeEventListener('keyup', this.onUp);
+    this.target.removeEventListener('mousedown', this.onMouse);
+    this.target.removeEventListener('mouseup', this.onMouseUp);
+    this.target.removeEventListener('contextmenu', this.onMenu);
+    this.target.removeEventListener('blur', this.letGo);
   }
 }
