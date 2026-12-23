@@ -4,6 +4,9 @@ import { makeBoardModel, STANCE_HALF } from './BoardModel';
 import { HoloHud } from './HoloHud';
 import { PovBody } from './PovBody';
 
+/** How steeply the view follows the way down at most, as a slope: on the snow, and in a fall. */
+const LOOK_RIDING = 0.72, LOOK_FALLING = 0.5;
+
 /**
  * Desktop first-person stand-in for the XR rig: eye at stance height, looking along the line of
  * travel over the lead shoulder, with the board and the rider's own body (PovBody), whose shadow on
@@ -39,6 +42,8 @@ export class FirstPersonRig {
   private readonly tmpM = new THREE.Matrix4();
   private readonly tmpV = new THREE.Vector3();
   private readonly tmpUp = new THREE.Vector3();
+  /** The level direction of travel while there was one (a fall straight down has none). */
+  private readonly lastWay = new THREE.Vector3(0, 0, -1);
   private readonly target = new THREE.Vector3();
   private readonly boardQ = new THREE.Quaternion();
   private readonly toe = new THREE.Vector3();
@@ -110,6 +115,11 @@ export class FirstPersonRig {
     const calm = 1 - Math.min(1, speed / 4);
     this.tmpV.copy(travel);
     this.tmpV.y *= 0.5 * (1 - calm);
+    // In a long fall the way points almost straight down: followed all the way, the eyes ended up looking into
+    // the collar of their own jacket. The steepest look still shows the landing, over the board.
+    let level = Math.hypot(this.tmpV.x, this.tmpV.z);
+    if (level < 0.02) { this.tmpV.x = this.lastWay.x; this.tmpV.z = this.lastWay.z; level = 1; } else this.lastWay.set(this.tmpV.x / level, 0, this.tmpV.z / level);
+    this.tmpV.y = Math.max(-(airborne ? LOOK_FALLING : LOOK_RIDING) * level, this.tmpV.y);
     this.tmpV.normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, -this.lookYaw);
     this.target.copy(this.head.position).addScaledVector(this.tmpV, 10);
     this.target.y -= 10 * Math.tan(this.lookPitch * (1 - 0.6 * calm));

@@ -77,6 +77,20 @@ describe('own eyes in a flip', () => {
       expect(now.eye.distanceTo(new THREE.Vector3(3, 40.9, -7))).toBeLessThan(0.95); // about the hips, not away from them
     }
   });
+  it('in a long fall looks at the landing over the board, not into its own collar', () => {
+    const rig = new FirstPersonRig(new THREE.PerspectiveCamera()), pos = new THREE.Vector3(), ahead = new THREE.Vector3(0, 0, -1), up = new THREE.Vector3(0, 1, 0), way = new THREE.Vector3(), eye = new THREE.Vector3();
+    let steepest = 0;
+    for (const fall of [0, 1, 3, 8, 1e4]) { // (metres down for each metre ahead)
+      way.set(0, -fall, -1).normalize();
+      for (let i = 0; i < 90; i++) { rig.update(1 / 60, pos, ahead, up, way, 0, 0, 0, true, 30); rig.updatePov(1 / 60, way, true); }
+      rig.root.updateMatrixWorld(true);
+      rig.camera.getWorldDirection(eye);
+      expect(eye.z).toBeLessThan(-0.4); // still down the line
+      steepest = Math.max(steepest, Math.asin(-eye.y) * 180 / Math.PI);
+    }
+    expect(steepest).toBeGreaterThan(40);
+    expect(steepest).toBeLessThan(48);
+  });
   it('stays upright where the view does not turn with the trick', () => {
     expect(at(Math.PI, 'off').eye.distanceTo(at(0, 'off').eye)).toBeLessThan(1e-6);
   });
