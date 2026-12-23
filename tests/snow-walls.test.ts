@@ -1,5 +1,7 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { campaignWorld } from '../src/campaign/CampaignPlacer';
+import { TubeCamera } from '../src/render/TubeCamera';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import type { Feature } from '../src/terrain/FeaturePlacer';
 import type { Tunnel } from '../src/terrain/Tunnels';
@@ -48,4 +50,14 @@ describe('no wall of snow across the way', () => {
       for (let x = 2; x <= 14; x += 2) for (let dl = -4; dl <= 4; dl++) expect(height(lip + f.deck + x, f.lateral + dl) - (y - 0.2 * x), `kicker at ${f.s}, ${x} m out, ${dl} m aside`).toBeLessThan(0.5);
     }
   }, 60_000);
+});
+
+it("the camera of a rider up on a tunnel's roof stands on the roof, not on the floor under it", () => {
+  const t = spurs.find((q) => q.end === undefined && q.sb - q.sa === 140)!, cam = new TubeCamera(tunnels, spline, terrain, new Vector3()), xz = new Float64Array(2);
+  const floor = tunnels.floorAt(t, t.sa + 2, height);
+  cam.at(t.sa + 2, t.l, floor, true); // touched the mouth...
+  const s = t.sa + 70, top = height(s, t.l);
+  cam.at(s, t.l, top, false); // ...and rode over the top
+  spline.toWorldXZ(s, t.l, xz);
+  expect(cam.ground(xz[0]!, xz[1]!, top)).toBe(top);
 });
