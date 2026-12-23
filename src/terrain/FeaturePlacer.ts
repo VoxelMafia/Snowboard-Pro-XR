@@ -1123,7 +1123,10 @@ export class FeaturePlacer implements RailProvider {
     if (got) return got;
     // What links the hits and the tunnels into lines goes in after both, on ground they left free
     // (FlowLines): nothing laid before moves, and the tunnels are laid out from laidOut alone.
-    const laid = this.laidOut(k, b), flow = this.isFreeride(b) && !this.resortMode && k >= 1 ? designFlow(this, k, b) : NONE;
+    const laid = this.laidOut(k, b), tunnels = this.tunnels;
+    tunnels.designing++;
+    const flow = this.isFreeride(b) && !this.resortMode && k >= 1 ? designFlow(this, k, b) : NONE;
+    tunnels.designing--;
     const list = flow.length ? [...laid, ...flow] : laid as Feature[];
     this.store(key, list);
     return list;

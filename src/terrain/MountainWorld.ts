@@ -26,10 +26,10 @@ export class MountainPlacer extends FeaturePlacer {
     // while that file has another thread's unfinished work in it.)
     const own = t as unknown as { key: (k: number, b: number) => number; sideOf: (t: Tunnel) => number };
     own.key = (k, b) => (b >= -32 && b < 32 ? k * 64 + (b + 32) : 2 ** 40 + k * 65536 + (b + 32768));
-    const lay = t.tunnels.bind(t);
+    const lay = t.zoned.bind(t);
     // (each by the ground it really takes: near the top a band is part open face, part ridge)
     const kept = new WeakMap<readonly Tunnel[], readonly Tunnel[]>();
-    t.tunnels = (k, b) => {
+    t.zoned = (k, b) => {
       const all = lay(k, b);
       if (all.length === 0) return NO_TUNNELS;
       let list = kept.get(all);
@@ -39,6 +39,8 @@ export class MountainPlacer extends FeaturePlacer {
       }
       return list;
     };
+    // (the face today's slope is on keeps what it has; the campaign's tracks take a third of each other one)
+    t.fill = { here: (_k, b) => shape.faceOf(this.bandCenter(b)) !== 0, open: (q) => this.clear(q, own.sideOf(q)) };
     this.setKeepOut(null);
   }
 

@@ -1,0 +1,44 @@
+/* The end of a run. It stands at the left, low: the rider is in the middle, the points in the corner at the top right. */
+.result {
+  position: fixed; inset: 0 auto 0 0; z-index: 4; box-sizing: border-box; width: min(27em, 42vw); pointer-events: none; color: #fff; text-align: left;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: .45em; opacity: 0; visibility: hidden; transform: translateX(-1.5em);
+  padding: 0 3em max(3em, env(safe-area-inset-bottom)) max(2.4em, env(safe-area-inset-left));
+  font: 500 clamp(13px, min(1.25vw, 2.2vh), 30px)/1.35 system-ui, sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 .06em .5em rgba(10, 20, 36, .6);
+  background: linear-gradient(90deg, rgba(10, 20, 36, .84), rgba(10, 20, 36, .7) 55%, rgba(10, 20, 36, 0));
+  --medal: #fff;
+}
+.result.on { opacity: 1; visibility: visible; transform: none; transition: opacity .45s ease, transform .45s cubic-bezier(.2, .8, .2, 1); }
+.result [data-medal='1'], .result[data-medal='1'] { --medal: #f0a868; }
+.result [data-medal='2'], .result[data-medal='2'] { --medal: #dfe9f2; }
+.result [data-medal='3'], .result[data-medal='3'] { --medal: #ffd447; }
+.result :is(p, h2, ol, li) { margin: 0; padding: 0; list-style: none; }
+.result :is(.over, h2, .main) { font-family: Anton, Impact, system-ui, sans-serif; font-weight: 400; text-transform: uppercase; }
+.result .over { font-size: 1.5em; line-height: 1.1; letter-spacing: .03em; }
+.result h2 { font-size: 4.6em; line-height: 1; letter-spacing: .01em; color: var(--medal); }
+.result .main { font-size: 2.1em; line-height: 1.15; letter-spacing: .02em; }
+.result .stats { font-weight: 650; }
+.result .goals { display: flex; flex-wrap: wrap; gap: .3em 1.1em; margin: .3em 0; }
+.result .goals li { display: flex; align-items: center; gap: .45em; color: #c9d6e6; }
+.result .goals li::before { content: ''; box-sizing: border-box; width: .95em; height: .95em; border-radius: 50%; border: .16em solid var(--medal); }
+.result .goals .won { color: #fff; font-weight: 700; }
+.result .goals .won::before { background: var(--medal); }
+.result .board { padding-top: .5em; border-top: 1px solid rgba(255, 255, 255, .35); }
+.result .board li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; }
+.result .board li.line { display: block; }
+.result .board i { font-style: normal; color: #c9d6e6; }
+.result .board span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.result .board .me { font-weight: 750; color: #5dff3b; }
+.result .board .me i { color: inherit; }
+.result .note { white-space: pre-line; color: #bff8ff; }
+.result .hint { color: #c9d6e6; }
+/* A phone sideways: the list gives way to the result. */
+@media (max-height: 460px) {
+  .result { gap: .3em; padding-bottom: 1.2em; }
+  .result h2 { font-size: 3.2em; }
+  .result .board li:nth-child(n + 4) { display: none; }
+}
+/* A phone upright: a sheet along the bottom, below the rider. */
+@media (max-aspect-ratio: 4/5) {
+  .result { inset: auto 0 0 0; width: auto; padding-top: 4em; background: linear-gradient(0deg, rgba(10, 20, 36, .88), rgba(10, 20, 36, .7) 65%, rgba(10, 20, 36, 0)); }
+  .result .board li:nth-child(n + 4) { display: none; }
+}

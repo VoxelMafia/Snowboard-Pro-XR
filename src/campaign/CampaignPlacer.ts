@@ -65,9 +65,10 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     const own = super.tunnels;
     if (this.quiet !== own) {
       this.quiet = own;
-      const lay = own.tunnels.bind(own);
+      const lay = own.zoned.bind(own), fill = own.fill;
+      if (fill) own.fill = { here: (k, b) => fill.here(k, b) && !onTrack(k, b), open: fill.open };
       const laid = new Map<number, readonly Tunnel[]>();
-      own.tunnels = (k, b): readonly Tunnel[] => {
+      own.zoned = (k, b): readonly Tunnel[] => {
         const t = onTrack(k, b);
         if (!t) return lay(k, b);
         if (t.tunnels.length === 0 || this.bandOf(t.centre) !== b) return NONE;

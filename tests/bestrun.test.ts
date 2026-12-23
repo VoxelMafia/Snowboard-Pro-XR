@@ -7,6 +7,7 @@ import { BestTrack } from '../src/render/BestTrack';
 import { TrackMemory, forgetOldTracks } from '../src/living/TrackMemory';
 import { GHOSTS, GhostRiders } from '../src/render/GhostRiders';
 import { Object3D } from 'three';
+import { runsFrom } from '../src/app/WhichMountain';
 
 function memory() {
   const m = new Map<string, string>();
@@ -368,5 +369,13 @@ describe('ghost riders', () => {
     }
     expect(inside).toBeGreaterThan(100);
     expect(seen / inside).toBeGreaterThan(0.95);
+  });
+});
+
+describe('where runs are kept', () => {
+  it('the slope keeps the name it always had, the mountain has its own', () => {
+    const at = { s: 212.3, l: -199.8 };
+    expect(runsFrom(1337, false, at)).toBe('1337.212.-200');
+    expect(runsFrom(1337, true, at)).toBe('1337m2.212.-200');
   });
 });

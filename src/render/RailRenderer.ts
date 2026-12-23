@@ -275,10 +275,10 @@ export class RailRenderer {
     return null;
   }
 
-  /** A cylinder from p to q (render space). */
-  private rod(p: THREE.Vector3, q: THREE.Vector3, r: number, seg: number): THREE.BufferGeometry {
+  /** A cylinder from p to q (render space); `open`: without its caps, where both ends are out of sight. */
+  private rod(p: THREE.Vector3, q: THREE.Vector3, r: number, seg: number, open = false): THREE.BufferGeometry {
     const d = new THREE.Vector3().subVectors(q, p);
-    const g = new THREE.CylinderGeometry(r, r, d.length(), seg, 1, false);
+    const g = new THREE.CylinderGeometry(r, r, d.length(), seg, 1, open);
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(this.up, d.clone().normalize()));
     g.translate((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2);
     return g.toNonIndexed();
@@ -378,7 +378,10 @@ export class RailRenderer {
       pts.unshift(a.clone().addScaledVector(d0, -0.4).setY(a.y - 0.28), a.clone().addScaledVector(d0, -0.22).setY(a.y - 0.05));
       pts.push(b.clone().addScaledVector(d1, 0.22).setY(b.y - 0.05), b.clone().addScaledVector(d1, 0.4).setY(b.y - 0.28));
       const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
-      out.push(paint(new THREE.TubeGeometry(curve, pts.length * 5, TUBE_R, radial, false).toNonIndexed(), color));
+      // (its rings by the joints, not evenly along it: they sit where it bends, close together in the bent-down ends)
+      curve.getPointAt = curve.getPoint;
+      curve.getTangentAt = curve.getTangent;
+      out.push(paint(new THREE.TubeGeometry(curve, (pts.length - 1) * (this.detail ? 5 : 2), TUBE_R, radial, false).toNonIndexed(), color));
       pts = [];
     };
     for (let i = 0; i < ps.length; i++) {
@@ -391,7 +394,7 @@ export class RailRenderer {
       pts.push(b);
       if ((p.piece ?? i) % 2 === 0) {
         const h = p.topStart + (p.lift ?? 0) + 0.5;
-        out.push(paint(this.rod(a.clone().setY(a.y - h), a.clone().setY(a.y - TUBE_R), 0.035, seg), LEG));
+        out.push(paint(this.rod(a.clone().setY(a.y - h), a.clone().setY(a.y - TUBE_R), 0.035, seg, true), LEG));
         out.push(paint(new THREE.CylinderGeometry(0.16, 0.18, 0.05, seg).translate(a.x, a.y - p.topStart - (p.lift ?? 0) + 0.02, a.z).toNonIndexed(), LEG));
       }
       if (!r.next) flush(r.dir);

@@ -2,17 +2,11 @@ import { SUN_DIR } from './Sun';
 import * as THREE from 'three';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 import { makeBackdrop } from './Backdrop';
+import { seaDefines, seaUniforms } from './CloudSea';
+import { PALETTE } from './Palette';
 
 /** Golden-hour palette pulled from the concept art. */
-export const PALETTE = {
-  zenith: new THREE.Color(0x2f6fd0),
-  horizon: new THREE.Color(0xffd9a8),
-  sun: new THREE.Color(0xffcf94),
-  haze: new THREE.Color(0xc9d6e6),
-  shadow: new THREE.Color(0x6f8fc4),
-  rock: new THREE.Color(0x2d3340),
-  snow: new THREE.Color(0xf2f5fa),
-};
+export { PALETTE };
 
 /**
  * Sun direction (toward the sun): about 14 degrees up, ahead and to the right of the fall line,
@@ -144,7 +138,9 @@ function installSunFog(): void {
 	vec3 fogTint = mix(fogColor, fogColor * vec3(2.5, 1.48, 0.7), pow(fogSun, 4.0) * 0.9);
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint, fogFactor );`,
   );
-  C.tonemapping_fragment = fog + '\n' + C.tonemapping_fragment;
+  // (and after the haze, ground low enough goes into the sea of clouds, where there is one: CloudSea)
+  const sea = '#ifdef SEA_AT\n\tgl_FragColor.rgb = intoClouds(gl_FragColor.rgb, SEA_AT);\n#endif\n';
+  C.tonemapping_fragment = fog + '\n' + sea + C.tonemapping_fragment;
   C.fog_fragment = '';
 }
 
@@ -171,6 +167,7 @@ export class Environment {
   /** Highest point the viewer has been at (the summit): descent is measured from it. */
   topY = -Infinity;
   private readonly flareAnchor: THREE.PointLight;
+  private readonly massif: THREE.Mesh;
   /** Sky fill light and the far range's colours: the time of day drives them (living/DayCycle). */
   readonly fill = new THREE.HemisphereLight(0x8fb2f2, 0xc4d4ee, 0.85);
   readonly range = {
@@ -190,7 +187,7 @@ export class Environment {
     scene.add(this.sky);
 
     // The far massif: granite needles above snowfields, lit by the low sun and sunk in valley haze.
-    this.ranges.add(makeBackdrop(seed + 1, rangeSegments, { sunDir: SUN_DIR, ...this.range, veil: SKY_LOOK.veil }));
+    this.ranges.add(this.massif = makeBackdrop(seed + 1, rangeSegments, { sunDir: SUN_DIR, ...this.range, veil: SKY_LOOK.veil }));
     scene.add(this.ranges);
 
     // Cool sky fill from above, cool bounce from the snow: long blue shadows against the amber sun.
@@ -224,8 +221,13 @@ export class Environment {
   /** Where the range's middle height is held, scene metres (null: at the viewer's height, climbing as they come down). */
   rangeY: number | null = null;
 
-  /** For the one big mountain: the rest of the range stands further off and lower than it. */
-  lowerRange(): void { this.ranges.scale.set(2.6, 1.3, 2.6); }
+  /** For the one big mountain: the rest of the range stands further off and lower than it, its foot in the sea of clouds. */
+  lowerRange(): void {
+    this.ranges.scale.set(2.6, 1.3, 2.6);
+    const m = this.massif.material as THREE.ShaderMaterial;
+    m.defines = { ...m.defines, ...seaDefines('vAt') };
+    Object.assign(m.uniforms, seaUniforms);
+  }
 
   /** Keep infinite things around the viewer and the shadow frustum on the rider. */
   update(viewer: THREE.Vector3, focus: THREE.Vector3): void {

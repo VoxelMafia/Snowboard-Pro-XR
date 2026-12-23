@@ -94,6 +94,8 @@
 .menu .stack { display: flex; flex-direction: column; align-items: flex-start; gap: 1em; }
 .menu .row { display: flex; flex-wrap: wrap; align-items: center; gap: .6em; }
 .menu .row > p { flex: 1 1 auto; }
+.menu .together > p { flex: 0 0 auto; }
+.menu .plan[aria-pressed=true] { box-shadow: inset 0 0 0 .15em var(--neon); }
 .menu .join { display: grid; grid-template-columns: 11em auto; gap: .6em; }
 .menu .field { display: grid; grid-template-columns: auto 14em; justify-content: start; align-items: center; gap: 1em; }
 .menu .invite { display: flex; flex-wrap: wrap; align-items: center; gap: .2em 1.4em; }
@@ -156,6 +158,10 @@
   .menu .group h3, .menu .group:not(.now) { display: none; }
 }
 
+/* A low sheet's lobby: the two ways to ride without the words round them. */
+@container panel (max-height: 34em) and (max-width: 41em) {
+  .menu .together > :not(.plan), .menu .stack:not([hidden]):has(.room) ~ .note { display: none; }
+}
 /* A narrow sheet: the level's name over its tracks; a low one too: no room for the line about each. */
 @container panel (max-width: 41em) and (min-height: 27em) {
   .menu .tracks { grid-template: repeat(7, auto minmax(0, 6em)) / repeat(3, minmax(0, 1fr)); gap: .25em .4em; }
@@ -259,6 +265,7 @@
   .menu .track span, .menu .track i { font-size: .8em; }
 }
 @container menu (max-height: 300px) {
+  .menu .invite .link { display: none; }
   .menu .tracks { gap: .2em .35em; }
   .menu .track span { font-size: .75em; line-height: 1; }
   .menu .track i { font-size: 0; }
