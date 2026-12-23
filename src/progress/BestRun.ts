@@ -10,6 +10,12 @@ export const TOP = 24;
 const BUDGET = 1_200_000;
 /** A sideways jump between two samples no board makes (put back on the snow elsewhere): the track breaks. */
 const JUMP = 4;
+/**
+ * A step in lateral this big is the line crossing a ridge of the mountain (MountainShape): the other
+ * face counts its laterals from its own middle. Nothing lies between the two values: never blend them.
+ */
+const RIDGE = 5000;
+export const overRidge = (from: number, to: number): boolean => Math.abs(to - from) > RIDGE;
 /** Longest wait kept between two points, s: ghosts don't sit out a fall or a rest. */
 const MAX_WAIT = 1;
 /** Standing still this long is a stop worth noting, s; and how many falls and stops a run notes. */
@@ -151,10 +157,10 @@ export class BestRun {
       // (at the very start the rider stands and looks: that is no stop)
       if (rec.n > 0 && p.time - at.time > STOP) this.note(rec.n, p.time - at.time);
       const yaw = at.yaw + turn(at.yaw, p.yaw), flip = at.flip + turn(at.flip, p.flip);
-      this.marking &&= p.down && Math.abs(p.l - at.l) < JUMP;
+      this.marking &&= p.down && (Math.abs(p.l - at.l) < JUMP || overRidge(at.l, p.l));
       for (let s = rec.s0 + rec.n * STEP; s <= p.s && rec.n < MAX; s += STEP) {
         const i = rec.n++, f = (s - at.s) / (p.s - at.s);
-        rec.l[i] = at.l + (p.l - at.l) * f;
+        rec.l[i] = blendL(at.l, p.l, f);
         rec.t[i] = at.t + (t - at.t) * f;
         rec.y[i] = at.y + (p.y - at.y) * f;
         rec.yaw[i] = at.yaw + (yaw - at.yaw) * f;
@@ -205,6 +211,21 @@ export class BestRun {
   }
 }
 
+/** Lateral f (0..1) of the way from one sample to the next. */
+export const blendL = (from: number, to: number, f: number): number => (overRidge(from, to) ? (f < 0.5 ? from : to) : from + (to - from) * f);
+
+/** Stored lines: a step too big for one character is this one, then two that carry it. */
+const LEAP = 0x7fff, LEAP_AT = 0x100, LEAP_MID = 1 << 25, LEAP_LOW = 14;
+export const leap = (d: number): string => String.fromCharCode(LEAP, LEAP_AT + ((d + LEAP_MID) >> LEAP_LOW), LEAP_AT + ((d + LEAP_MID) & ((1 << LEAP_LOW) - 1)));
+export const isLeap = (str: string, i: number): boolean => str.charCodeAt(i) === LEAP;
+export const leapOf = (str: string, i: number): number => ((str.charCodeAt(i + 1) - LEAP_AT) << LEAP_LOW) + str.charCodeAt(i + 2) - LEAP_AT - LEAP_MID;
+/** How many points a stored string holds. */
+export function pointsOf(str: string): number {
+  let n = str.length;
+  for (let i = str.indexOf(String.fromCharCode(LEAP)); i >= 0; i = str.indexOf(String.fromCharCode(LEAP), i + 3)) n -= 2;
+  return n;
+}
+
 /**
  * Each channel is a string with one character per point: the rounded step from the point before,
  * offset into a range of plain characters (localStorage counts characters, whatever they are).
@@ -217,9 +238,11 @@ export function encode(runs: readonly RunLine[]): string {
     for (const c of NAMES) {
       let was = 0, str = '';
       for (let i = 0; i < r.n; i++) {
-        const d = Math.max(-REACH, Math.min(REACH, Math.round(r[c][i]! / CHANNELS[c]) - was));
+        let d = Math.round(r[c][i]! / CHANNELS[c]) - was;
+        const far = c === 'l' && Math.abs(d) > REACH;
+        if (!far) d = Math.max(-REACH, Math.min(REACH, d));
         was += d;
-        str += String.fromCharCode(ZERO + d);
+        str += far ? leap(d) : String.fromCharCode(ZERO + d);
       }
       o[c] = str;
     }
@@ -233,12 +256,15 @@ export function decode(raw: string | null): RunLine[] {
     const o = JSON.parse(raw) as unknown;
     if (!Array.isArray(o)) return first(o as { score: number; s0: number; d: number[]; c: number[] });
     return (o as Record<string, unknown>[]).map((e) => {
-      const n = (e['l'] as string).length, r = blank(n);
+      const n = pointsOf(e['l'] as string), r = blank(n);
       for (const c of NAMES) {
         const str = e[c] as string | undefined;
         if (str === undefined) { if (c === 'grab') r.grabs = false; continue; } // a channel added since the run was kept: zero all along
-        if (str.length !== n) throw new Error('length');
-        for (let i = 0, q = 0; i < n; i++) r[c][i] = (q += str.charCodeAt(i) - ZERO) * CHANNELS[c];
+        if (pointsOf(str) !== n) throw new Error('length');
+        for (let i = 0, k = 0, q = 0; i < n; i++, k++) {
+          if (isLeap(str, k)) { q += leapOf(str, k); k += 2; } else q += str.charCodeAt(k) - ZERO;
+          r[c][i] = q * CHANNELS[c];
+        }
       }
       if (!Number.isFinite(e['score']) || !Number.isFinite(e['s0']) || n < 2) throw new Error('head');
       const notes = e['notes'] as [number, number][] | undefined;
@@ -261,7 +287,11 @@ function first(o: { score: number; s0: number; d: number[]; c: number[] }): RunL
 
 /** A channel at point i + t (0..1), as a smooth curve through the points. */
 export function smoothAt(v: Float32Array, n: number, i: number, t: number): number {
-  const b = v[i]!, c = v[i + 1]!, a = i > 0 ? v[i - 1]! : b, d = i + 2 < n ? v[i + 2]! : c;
+  const b = v[i]!, c = v[i + 1]!;
+  if (overRidge(b, c)) return t < 0.5 ? b : c;
+  let a = i > 0 ? v[i - 1]! : b, d = i + 2 < n ? v[i + 2]! : c;
+  if (overRidge(a, b)) a = b;
+  if (overRidge(c, d)) d = c;
   return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
 }
 

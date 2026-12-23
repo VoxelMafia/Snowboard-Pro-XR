@@ -31,6 +31,8 @@ export class Weather {
   cloud = 0;
   /** 0 a few crystals .. 1 a thick powder dump. */
   snow = 0;
+  /** The clear air's haze is multiplied by this (thinner where a whole mountain is to be seen). */
+  thin = 1;
   private readonly off: number;
 
   constructor(private readonly to: WeatherTargets, seed: number, private readonly hold = -1) {
@@ -65,7 +67,7 @@ export class Weather {
     to.snowfall.snow = this.snow;
     // Heavy snow: the far peaks go (visibility drops toward a few hundred metres), the sun goes soft,
     // and the sky fill rises a little so shadows never go dead flat or dark.
-    to.fog.density = BASE_FOG * (1 + 5 * this.snow * this.snow + 0.6 * this.cloud);
+    to.fog.density = BASE_FOG * this.thin * (1 + 5 * this.snow * this.snow + 0.6 * this.cloud);
     to.sun.intensity = sunI * (1 - 0.55 * this.cloud);
     to.fill.intensity = fillI * (1 + 0.3 * this.cloud);
   }

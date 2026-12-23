@@ -60,7 +60,7 @@ export function dreamCandidates(features: FeaturePlacer): DreamSpot[] {
 export function coastTime(spot: DreamSpot, terrain: ChunkGenerator, features: FeaturePlacer, limit: number): number {
   const physics = new SnowboardPhysics(terrain, undefined, undefined, features, features);
   const w = terrain.spline.toWorldXZ(spot.s, spot.l, new Float64Array(2));
-  const h = terrain.spline.heading(spot.s);
+  const h = terrain.spline.heading(spot.s, spot.l);
   physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), spot.speed);
   const input = createInput();
   const dt = 1 / 120;

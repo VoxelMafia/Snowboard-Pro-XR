@@ -1,3 +1,4 @@
+import type { SlopeSpline } from './SlopeSpline';
 import type { ChunkGenerator, ChunkSource } from './ChunkGenerator';
 import type { Feature, FeaturePlacer } from './FeaturePlacer';
 import type { TileGrid } from './TileBaker';
@@ -12,6 +13,10 @@ export interface MountainConfig {
   /** Deep loose snow lies on this ring's ground (the near ring, which is the ground physics rides). */
   loose: boolean;
   grid: TileGrid;
+  /** The slope stood round a summit, several faces of it (MountainShape), not the plain slope. */
+  mountain?: boolean;
+  /** The far view of the whole mountain: bare ground only, in chunks this long, metres. */
+  whole?: number;
 }
 
 /** A job out, and the same message back with the buffer filled. */
@@ -25,6 +30,10 @@ export interface SectionMessage { section: true; k: number; b: number; list?: Fe
 
 /** How many section requests may be out at once (each one waits behind the tiles already queued). */
 const SECTIONS_OUT = 2;
+/** Beside a ridge: what is ridden in the next ten seconds comes first, on both faces, m. */
+const SOON = 300;
+/** How far a section's hits reach past its band, metres (FeaturePlacer's REACH, less half a band). */
+const SECTION_REACH = 66;
 
 /** Where a TerrainRenderer gets finished tiles from. */
 export interface TileSource {
@@ -84,7 +93,8 @@ export class MountainClient implements TileSource, ChunkSource {
    * Lay this placer's sections out over there, before the rider needs them: `ahead` metres down
    * the slope and `side` metres to either side (as far as the kicker view looks).
    */
-  design(placer: FeaturePlacer, ahead: number, side: number): void {
+  design(placer: FeaturePlacer, spline: SlopeSpline, ahead: number, side: number): void {
+    this.spline = spline;
     this.placer = placer;
     this.ahead = ahead;
     this.side = side;
@@ -94,25 +104,89 @@ export class MountainClient implements TileSource, ChunkSource {
   follow(s: number, l: number): void {
     this.out.s = s;
     this.out.l = l;
-    if (this.placer && !this.failed) this.aheadOf(this.placer, s, l);
+    const fp = this.placer;
+    if (!fp || this.failed) return;
+    // Near a ridge the next face is in view and soon ridden: its sections too, those by the ridge before
+    // the ones far down the rider's own face (which are asked for all the time).
+    const n = this.spline!.near(s, l, this.side, this.nearby);
+    if (n > 1) for (let q = 0; q < n; q++) this.aheadOf(fp, this.nearby[q * 2]!, this.nearby[q * 2 + 1]!, SOON);
+    this.aheadOf(fp, s, l, this.ahead);
+    for (let q = 1; q < n; q++) this.aheadOf(fp, this.nearby[q * 2]!, this.nearby[q * 2 + 1]!, this.ahead);
+    this.plantNear(fp, n);
+  }
+
+  /** Plants the trees round the rider, by a ridge on both faces, a little each frame: whoever asks what stands there gets it at once. */
+  private plantNear(fp: FeaturePlacer, n: number): void {
+    const until = performance.now() + 0.7, L = fp.sectionLength;
+    for (;;) {
+      if (!this.planting) {
+        for (let q = 0; q < n && !this.planting; q++) {
+          const k0 = Math.floor(this.nearby[q * 2]! / L), l = this.nearby[q * 2 + 1]!;
+          for (let k = k0 - 1; k <= k0 + 2 && !this.planting; k++) for (let b = fp.bandOf(l - 60); b <= fp.bandOf(l + 60); b++) {
+            if (k < 1 || fp.sectionPlanted(k, b) || !this.plantable(fp, k, b)) continue;
+            this.planting = fp.plant(k, b);
+            break;
+          }
+        }
+        if (!this.planting) return;
+      }
+      while (!this.planting.next().done) if (performance.now() > until) return;
+      this.planting = null;
+      if (performance.now() > until) return;
+    }
+  }
+  private planting: Generator<void> | null = null;
+
+  /** Is everything a planted section looks at laid out (its own hits, those reaching in, the tunnels)? What is not is asked for. */
+  private plantable(fp: FeaturePlacer, k: number, b: number): boolean {
+    let all = true;
+    for (let q = Math.max(1, k - 1); q <= k + 1; q++) for (let c = b - 1; c <= b + 1; c++) if (!fp.sectionReady(q, c) || (c === b && !fp.tunnels.ready(q, c))) { all = false; this.askSection(q, c); }
+    return all;
+  }
+
+  private readonly nearby = new Float64Array(8);
+  private spline: SlopeSpline | null = null;
+
+  /**
+   * Is every section reaching into this stretch laid out? Those that are not are asked for: ask again
+   * next frame. The snow's depth reads its section too: ground whose chunk is made but whose section is
+   * not laid out is not ready, reading it laid whole sections out in mid-ride (a quarter of a second and
+   * more for a lift a kilometre ahead).
+   */
+  laidOut(s0: number, s1: number, l0: number, l1: number): boolean {
+    const fp = this.placer;
+    if (!fp || this.failed) return true;
+    const L = fp.sectionLength, k0 = Math.max(1, Math.floor(s0 / L) - 1), k1 = Math.floor(s1 / L), b0 = fp.bandOf(l0 - SECTION_REACH), b1 = fp.bandOf(l1 + SECTION_REACH);
+    let all = true;
+    // (a tunnel reaches out of its section: one more down the slope)
+    for (let k = k0; k <= k1 + 1; k++) for (let b = b0; b <= b1; b++) if (!this.ready(fp, k, b)) { all = false; this.askSection(k, b); }
+    return all;
+  }
+
+  /** Section (k, b) with its tunnels. */
+  private ready(fp: FeaturePlacer, k: number, b: number): boolean {
+    return fp.sectionReady(k, b) && fp.tunnels.ready(k, b);
+  }
+
+  private askSection(k: number, b: number): void {
+    const key = k * 4096 + b + 2048;
+    if (this.asked.has(key)) return;
+    this.asked.add(key);
+    this.sectionsOut++;
+    this.ask.k = k; this.ask.b = b;
+    this.worker.postMessage(this.ask);
   }
 
   /** Asks for the next sections the rider will reach that are not laid out yet, nearest first. */
-  private aheadOf(fp: FeaturePlacer, s: number, l: number): void {
+  private aheadOf(fp: FeaturePlacer, s: number, l: number, ahead: number): void {
     if (this.sectionsOut >= SECTIONS_OUT) return;
     const L = fp.sectionLength, bc = fp.bandOf(l), reach = Math.max(1, fp.bandOf(l + this.side) - bc + 1);
-    const k0 = Math.max(1, Math.floor(s / L)), k1 = Math.floor((s + this.ahead) / L) + 1;
+    const k0 = Math.max(1, Math.floor((s - 80) / L)), k1 = Math.floor((s + ahead) / L) + 1;
     // Nearest first: down the slope section by section, from the rider's face outward.
     for (let k = k0; k <= k1; k++) for (let i = 0; i <= 2 * reach; i++) {
       if (this.sectionsOut >= SECTIONS_OUT) return;
       const b = bc + (i & 1 ? (i + 1) >> 1 : -(i >> 1));
-      const key = k * 4096 + b + 2048;
-      if (this.asked.has(key) || fp.sectionReady(k, b)) continue;
-      if (this.asked.size > 512) this.asked.clear();
-      this.asked.add(key);
-      this.sectionsOut++;
-      this.ask.k = k; this.ask.b = b;
-      this.worker.postMessage(this.ask);
+      if (!this.ready(fp, k, b)) this.askSection(k, b);
     }
   }
 
@@ -153,6 +227,7 @@ export class MountainClient implements TileSource, ChunkSource {
   private receive(m: MountainMessage | SectionMessage): void {
     if ('section' in m) {
       this.sectionsOut--;
+      this.asked.delete(m.k * 4096 + m.b + 2048); // (dropped later on, it can be asked for again)
       if (m.list) this.placer?.adoptSection(m.k, m.b, m.list, m.tunnels);
       return;
     }

@@ -13,7 +13,7 @@ const xz = new Float64Array(2), sl = new Float64Array(2);
 export interface Arrival { x: number; z: number; s: number; l: number; dirX: number; dirZ: number; speed: number }
 export const arrival = (): Arrival => ({ x: 0, z: 0, s: 0, l: 0, dirX: 0, dirZ: -1, speed: 0 });
 export interface CrewWorld extends GetUpWorld {
-  heading(s: number): number;
+  heading(s: number, l: number): number;
   project(x: number, z: number, hintS: number, out: Float64Array): unknown;
 }
 
@@ -23,7 +23,7 @@ export interface CrewWorld extends GetUpWorld {
  */
 export function besideFriend(w: CrewWorld, f: Motion, others: readonly Motion[], hintS: number, g: GroundSample, out: Arrival): Arrival {
   w.project(f.x, f.z, hintS, sl);
-  const h = w.heading(sl[0]!), v = Math.hypot(f.vx, f.vz);
+  const h = w.heading(sl[0]!, sl[1]!), v = Math.hypot(f.vx, f.vz);
   const dx = v > 1 ? f.vx / v : Math.sin(h), dz = v > 1 ? f.vz / v : -Math.cos(h);
   // Off the fall line, + = right; right of the way they ride is (-dz, dx).
   const angle = Math.atan2(Math.sin(Math.atan2(dx, -dz) - h), Math.cos(Math.atan2(dx, -dz) - h));
@@ -60,7 +60,7 @@ export function startSpot(w: GetUpWorld, s: number, l: number, spot: number, g: 
 /** Beside a friend who stands waiting: the nearest free place across the hill from them. */
 export function standBeside(w: CrewWorld, f: Motion, others: readonly Motion[], hintS: number, g: GroundSample, out: Arrival): Arrival {
   w.project(f.x, f.z, hintS, sl);
-  const s = Math.max(0, sl[0]!), fl = sl[1]!, h = w.heading(s);
+  const s = Math.max(0, sl[0]!), fl = sl[1]!, h = w.heading(s, fl);
   out.s = s; out.dirX = Math.sin(h); out.dirZ = -Math.cos(h); out.speed = 0;
   for (const side of [2.4, -2.4, 4.8, -4.8, 7.2, -7.2, 9.6]) {
     out.l = fl + side;

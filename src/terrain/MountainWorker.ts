@@ -1,9 +1,9 @@
 import { heliPeaks } from '../progress/Progress';
 import { makeRoads } from '../progress/RoadWorld';
 import { ChunkGenerator, type TerrainChunk } from './ChunkGenerator';
-import { type Feature, FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
+import { type Feature, SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import type { MountainConfig, MountainMessage, SectionMessage } from './MountainClient';
-import { SlopeSpline } from './SlopeSpline';
+import { bareDecorate, makeWorld } from './MountainWorld';
 import { TileBaker } from './TileBaker';
 import type { Tunnel } from './Tunnels';
 
@@ -16,16 +16,24 @@ let tile: (index: number, li: number, out: Float32Array) => void;
 let follow: (s: number, l: number) => void;
 let section: (k: number, b: number) => SectionMessage;
 
-function start({ seed, cell, width, loose, grid }: MountainConfig): void {
-  const spline = new SlopeSpline({ seed });
-  const features = new FeaturePlacer(seed);
+function start({ seed, cell, width, loose, grid, mountain = false, whole = 0 }: MountainConfig): void {
+  const world = makeWorld(seed, mountain), { spline, features, shape } = world;
+  if (whole > 0) {
+    // The far view of the whole mountain: its bare shape in big tiles, nothing laid out on it.
+    const bare = new ChunkGenerator(spline, { seed, cell, width, chunkLength: whole, decorate: bareDecorate(world), seam: shape });
+    const far = new TileBaker(bare, null, grid);
+    tile = (index, li, out) => { for (const _ of far.bake(out, index, li)) void _; };
+    chunk = () => {};
+    follow = (s, l) => { if (bare.cachedChunks > 300) bare.evictBefore(s - 20000, l, 40000); };
+    return;
+  }
   const { roads, pads, reference } = makeRoads(seed, spline, features, heliPeaks(SPAWN_S, SPAWN_L), SPAWN_S);
-  const decorate = (c: TerrainChunk, g: ChunkGenerator): void => { features.decorate(c, g); pads.decorate(c, g); roads.decorate(c, g); };
+  const decorate = (c: TerrainChunk, g: ChunkGenerator): void => { features.decorate(c, g); pads.decorate(c, g); roads.decorate(c, g); world.finish(c, g); };
   const depthAt = (s: number, l: number): number => features.snowDepth(s, l);
   // Features and rocks read the 1 m ground, whichever ring is being baked (as in the game).
-  const ground = new ChunkGenerator(spline, { seed, decorate, depthAt });
+  const ground = new ChunkGenerator(spline, { seed, decorate, depthAt, seam: shape });
   features.attach(ground);
-  const gen = loose ? ground : new ChunkGenerator(spline, { seed, cell, width, decorate });
+  const gen = loose ? ground : new ChunkGenerator(spline, { seed, cell, width, decorate, seam: shape });
   const baker = new TileBaker(gen, features, grid);
   chunk = (index, li, out) => { out.set(ground.getChunk(index, li).heights); };
   section = (k, b) => ({ section: true, k, b, list: features.section(k, b) as Feature[], tunnels: features.tunnels.tunnels(k, b) as Tunnel[] });

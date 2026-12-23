@@ -69,6 +69,22 @@ Darius: "Expand the Menu with the Auto Run in Background to a Full Screen no scr
 Review: `tools/menu/fit.mjs` finds everything on the screen at 22 sizes; `tests/helistop.test.ts`; tried in the browser with mouse, keys,
 a stand-in pad, a phone, the headset emulator, and two browsers in one room by the invite link. The helicopter costs 9 draw calls on the Quest build.
 
+## The giant mountain (2026-12-22, ?mountain=1)
+
+- [x] Four faces round one summit; today's slope is face 0 (MountainShape, MountainSpline, MountainWorld)
+- [x] Ridges without a step, nothing built on them
+- [x] The whole mountain from the air: coarse ring, haze, sea of clouds
+- [x] Ride over a ridge; the next face's ground is asked for in time
+- [x] Ghosts, best run, old tracks, car and rooms over a ridge
+- [x] Freezes near a ridge measured next to the plain slope: the next face is laid out, planted and made in the background from 300 m before it
+- [x] Full test run (same failures as without the mountain); Quest profile: the all-round ring at a third of its triangles
+- [ ] Headset total under 200k triangles, measured again
+- [x] Draft pull request
+- [x] Browser crash: the test command's own time limit closed the browser (an empty page "crashes" the same way)
+- [x] Today's side equal to the last bit
+- [x] Side ridges and gullies (Gullies.ts): ground on faces 1 to 3 beside the lines, on face 0 only seen from afar
+- [ ] Side ridges checked while riding, and what they cost on the headset
+
 ## A calm VR ride (2026-12-22)
 
 - [x] Calm or full, chosen on the page and in the headset; the first ride is one calm minute (`src/vr/VrRide.ts`)

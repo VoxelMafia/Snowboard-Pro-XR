@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { heliPeaks } from '../src/progress/Progress';
 import { makeRoads } from '../src/progress/RoadWorld';
@@ -5,6 +6,8 @@ import { CarSave } from '../src/progress/CarSave';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer, SPAWN_L, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
+import { KickerRenderer } from '../src/render/KickerRenderer';
+import { MountainClient, type MountainMessage, type SectionMessage } from '../src/terrain/MountainClient';
 
 /** The riding thread's placer, set up as main.ts sets it up. */
 function riding(seed: number): FeaturePlacer {
@@ -53,5 +56,58 @@ describe('props on the faces', () => {
       for (let k = 2; k < 12; k++) for (let b = -3; b <= 3; b++) expect(fp.section(k, b).filter((f) => f.stump)).toEqual([]);
       for (let c = 2; c < 30; c++) for (let b = -2; b <= 2; b++) for (const r of fp.rocks(c, b)) expect(r.ice === true && !r.stump).toBe(true);
     }
+  }, 120_000);
+});
+
+describe('the kicker view beside a mountain thread', () => {
+  it('waits for far sections instead of laying them out in the middle of a frame, and takes them as they come', () => {
+    const here = riding(1337), there = mountain(1337), kickers = here.kickers.bind(here), asked: string[] = [];
+    const terrain = (here as unknown as { terrain: ChunkGenerator }).terrain;
+    const view = new KickerRenderer(here, terrain, 1, new THREE.Vector4(0, -1, 0, 0), 700, 400, 12);
+    here.kickers = (k: number, b: number) => { asked.push(`${k}/${b}`); return kickers(k, b); };
+    let alive = true;
+    view.waits = () => alive;
+    // Standing on a face's edge at the summit, then a step to either side of it.
+    for (const l of [SPAWN_L, SPAWN_L - 0.01, SPAWN_L + 5]) view.update(SPAWN_S, l);
+    expect(asked).toEqual([]);
+    here.adoptSection(2, -1, there.section(2, -1) as never, there.tunnels.tunnels(2, -1) as never);
+    view.update(SPAWN_S, SPAWN_L);
+    expect(asked[0]).toBe('2/-1');
+    expect(here.sectionReady(2, 1)).toBe(false);
+    alive = false; // the thread stopped: they are laid out here again
+    for (let i = 0; i < 12; i++) view.update(SPAWN_S, SPAWN_L);
+    expect(here.sectionReady(2, 1)).toBe(true);
+  }, 60_000);
+});
+
+describe('ground read far ahead of the rider', () => {
+  it('is only ready once its section is laid out too: reading it (a lift, the poles, the car) never lays one out', () => {
+    // A stand-in for the mountain thread: it answers when told to.
+    const there = mountain(1337), ground = (there as unknown as { terrain: ChunkGenerator }).terrain, jobs: (MountainMessage | SectionMessage)[] = [];
+    let answer: (m: unknown) => void = () => undefined;
+    const real = globalThis.Worker;
+    (globalThis as { Worker: unknown }).Worker = class {
+      set onmessage(f: (e: { data: unknown }) => void) { answer = (data) => f({ data }); }
+      postMessage(m: MountainMessage | SectionMessage): void { if ('section' in m || 'tile' in m) jobs.push({ ...m }); }
+      terminate(): void { /* */ }
+    };
+    try {
+      const here = riding(1337), terrain = (here as unknown as { terrain: ChunkGenerator }).terrain, spline = terrain.spline;
+      const client = new MountainClient({ seed: 1337, cell: 1, width: 200, loose: true, grid: { rows: 1, cols: 1, cell: 1, width: 1 } } as never);
+      client.serve(terrain);
+      client.design(here, spline, 0, 0);
+      const s = 2500, l = 60, made: string[] = [], own = here.section.bind(here);
+      here.section = (k: number, b: number) => { if (k >= 1 && !here.sectionReady(k, b)) made.push(`${k}/${b}`); return own(k, b); };
+      expect(terrain.ask(s, l)).toBe(false);
+      // Its snow comes first: still not ready.
+      for (const m of jobs.splice(0).filter((j) => 'tile' in j || (jobs.push(j), false)) as MountainMessage[]) answer({ ...m, buffer: ground.getChunk(m.index, m.li).heights.slice().buffer });
+      expect(terrain.ask(s, l)).toBe(false);
+      for (let round = 0; round < 3; round++) for (const m of jobs.splice(0) as SectionMessage[]) answer({ section: true, k: m.k, b: m.b, list: there.section(m.k, m.b), tunnels: there.tunnels.tunnels(m.k, m.b) });
+      expect(terrain.ask(s, l)).toBe(true);
+      const built = terrain.syncBuilt;
+      expect(terrain.heightLocal(s, l)).toBeCloseTo(ground.heightLocal(s, l), 3);
+      expect(made).toEqual([]);
+      expect(terrain.syncBuilt).toBe(built);
+    } finally { (globalThis as { Worker: unknown }).Worker = real; }
   }, 120_000);
 });

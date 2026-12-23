@@ -59,7 +59,7 @@ export class Room {
   /** Any other binary message from a friend (snowballs: src/foot/OnFoot). */
   onData: ((f: Friend, data: DataView) => void) | null = null;
   /** The room is on another mountain (world seed): the host page moves there. */
-  onOtherMountain: ((seed: number, code: string) => void) | null = null;
+  onOtherMountain: ((seed: number, code: string, faces: boolean) => void) | null = null;
 
   private me: Station | null = null;
   private door: Station | null = null;
@@ -75,7 +75,9 @@ export class Room {
   /** Counts visits: whatever an earlier one was still waiting for is dropped. */
   private visit = 0;
 
-  constructor(private readonly network: Network, private readonly seed: number, private readonly now: () => number = () => performance.now()) {}
+  constructor(private readonly network: Network, private readonly seed: number, private readonly now: () => number = () => performance.now(),
+    /** This page rides the mountain with every face (?mountain=1), not the one slope. */
+    private readonly faces = false) {}
 
   get count(): number {
     let n = 0;
@@ -109,7 +111,7 @@ export class Room {
       wire.close();
       if (!mine()) return;
       if (answer.full) throw new RoomError('full');
-      if (answer.seed !== this.seed && this.onOtherMountain) { this.onOtherMountain(answer.seed, code); return; }
+      if ((answer.seed !== this.seed || answer.faces !== this.faces) && this.onOtherMountain) { this.onOtherMountain(answer.seed, code, answer.faces); return; }
       this.code = code;
       this.spot = answer.spot;
       const met = await Promise.all(answer.riders.map((id) => me.connect(id, code).then((w) => {
@@ -210,7 +212,7 @@ export class Room {
       const riders = [this.me!.address, ...here, ...this.arriving.keys()];
       const full = riders.length >= ROOM_SIZE;
       const spot = full ? 0 : this.freeSpot();
-      w.send(JSON.stringify({ seed: this.seed, full, spot, riders: full ? [] : riders } satisfies Answer));
+      w.send(JSON.stringify({ seed: this.seed, faces: this.faces, full, spot, riders: full ? [] : riders } satisfies Answer));
       if (!full) this.arriving.set(id, { until: now + ARRIVAL, spot });
       // They hang up once they have read it.
     };
@@ -286,13 +288,13 @@ class RoomError extends Error {
   constructor(readonly problem: RoomProblem) { super(problem); }
 }
 
-interface Answer { seed: number; full: boolean; spot: number; riders: string[] }
+interface Answer { seed: number; faces: boolean; full: boolean; spot: number; riders: string[] }
 function readAnswer(d: string | ArrayBuffer): Answer | null {
   if (typeof d !== 'string' || d.length > 2000) return null;
   try {
     const a = JSON.parse(d) as Partial<Answer> | null;
     if (!a || !Number.isFinite(a.seed) || !Array.isArray(a.riders) || a.riders.length >= ROOM_SIZE || !a.riders.every((r) => typeof r === 'string')) return null;
-    return { seed: a.seed! >>> 0, full: a.full === true, spot: Number.isInteger(a.spot) ? Math.max(0, Math.min(ROOM_SIZE - 1, a.spot!)) : 0, riders: a.riders };
+    return { seed: a.seed! >>> 0, faces: a.faces === true, full: a.full === true, spot: Number.isInteger(a.spot) ? Math.max(0, Math.min(ROOM_SIZE - 1, a.spot!)) : 0, riders: a.riders };
   } catch { return null; }
 }
 
