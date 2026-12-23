@@ -14,3 +14,9 @@ export const SCENES = [
   { name: 'track', query: 'view=third&autopilot&start=1300&lat=-80&time=0.3', wait: 7 },
   { name: 'far', query: 'view=third&autopilot&start=9000&lat=0', wait: 11 },
 ];
+
+/** The giant mountain (?mountain=1), with `--giant`: each face stands in the light of the same evening, 40 km of l apart; then from the air (metres from the rider: x, up, z). */
+export const GIANT = [
+  ...[0, 1, 2, 3].map((face) => ({ name: `face-${face}`, query: `mountain=1&view=third&autopilot&start=2200&lat=${face * 40000 - 186}`, wait: 9 })),
+  ...[['north', 0, -1], ['east', 1, 0], ['south', 0, 1], ['west', -1, 0]].map(([side, x, z]) => ({ name: `air-${side}`, query: 'mountain=1&view=third', wait: 9, air: [x * 1500, 500, z * 1500] })),
+];

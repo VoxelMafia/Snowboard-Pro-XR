@@ -32,12 +32,12 @@ vec3 boardCut(vec2 p, vec2 a, vec2 b, vec2 dir, float halfW, float halfL, float 
   // Displaced snow piles into a rim beside the cut: a low lip inside the turn, a banked
   // wall outside it, where the board pushes the snow. None before the nose or behind the tail.
   float beside = smoothstep(0.35, 0.8, abs(D.x) / max(across, 1e-3));
-  float rim = mix(0.2, 0.08 + 0.42 * max(sign(outer), 0.0), lean) * beside * body;
-  float w = 0.2 + 0.08 * lean * max(sign(outer), 0.0), wide = max(w, 0.6 * soft), off = (across - 1.05 - wide) / wide;
+  float rim = mix(0.2, 0.03 + 0.55 * max(sign(outer), 0.0), lean) * beside * body;
+  float w = 0.2 + 0.3 * lean * max(sign(outer), 0.0), wide = max(w, 1.1 * soft), off = (across - 1.05 - wide) / wide;
   float berm = exp(-off * off) * w / wide * depth * rim;
   // Sluff: the sheet of snow a turn throws lands as a rough, clumpy fan outside the track.
-  float fan = 2.6 / halfW;
-  float sluff = smoothstep(1.2, 2.2, outer) * (1.0 - smoothstep(fan * 0.35, fan, outer)) * thrown * beside;
+  float fan = (0.9 + 2.3 * thrown) / halfW;
+  float sluff = smoothstep(1.2, 2.2, outer) * (1.0 - smoothstep(fan * 0.15, fan, outer)) * thrown * beside;
   return vec3(groove, berm, sluff);
 }`;
 
@@ -51,8 +51,10 @@ export interface BoardCut { depth: number; halfWidth: number; bank: number; sluf
  */
 export function boardCut(out: BoardCut, edge: number, slip: number, speed: number, deep: number, crashed: boolean): BoardCut {
   const tilt = Math.abs(edge), onEdge = Math.min(1, tilt / 0.6) * (1 - slip);
-  out.depth = Math.min(1, 0.35 + 0.65 * deep + 0.15 * onEdge * deep);
-  out.halfWidth = crashed ? 0.42 : (0.152 + deep * 0.01) * (1 - 0.1 * onEdge);
+  // (Flat between two turns the board floats: there the track is a little narrower, and hardly shallower: deep powder stays deep.)
+  const works = Math.max(onEdge, Math.min(1, slip * 2));
+  out.depth = Math.min(1, 0.35 + 0.65 * deep + 0.15 * onEdge * deep) * (1 - 0.08 * deep * (1 - works));
+  out.halfWidth = crashed ? 0.42 : (0.152 + deep * 0.01) * (1 - 0.1 * onEdge) * (1 - 0.12 * deep * (1 - works));
   out.bank = crashed ? 0 : -Math.sign(edge) * Math.min(1, tilt / 0.5);
   out.sluff = crashed ? 0 : Math.min(1, Math.max(Math.max(0, tilt - 0.14) * 1.6, slip * 1.15)) * Math.min(1, speed / 11) * deep;
   return out;

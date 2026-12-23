@@ -42,8 +42,8 @@ describe('the first-person body in the headset is one skin', () => {
   it('jacket, shoulders and both sleeves are a single continuous surface, and so are the pants; the whole body is one draw', () => {
     const rig = new XRRig();
     const meshes: THREE.Mesh[] = [];
-    rig.body.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
-    // Two gloves and the clothes: nothing else is drawn of the rider.
+    rig.body.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && ((o as THREE.Mesh).material as THREE.Material).colorWrite) meshes.push(o as THREE.Mesh); });
+    // Two gloves and the clothes: nothing else is drawn of the rider (the helmet is only a shadow).
     expect(meshes.length).toBe(3);
 
     const shell = new BodyShell(), g = shell.geometry, pos = g.getAttribute('position');
