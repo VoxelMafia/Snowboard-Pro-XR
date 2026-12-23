@@ -1080,7 +1080,7 @@ export class Tunnels {
     }
     const along = u < rise ? smooth01(u / rise) : t.end === undefined && u > len - fall ? smooth01((len - u) / fall) : 1;
     // (wind-built, so not a perfect loaf: a little lumpy on top)
-    const lumps = t.slim ? 1 : 1 + 0.12 * valueNoise2(this.seed + 911, s * 0.06, l * 0.06);
+    const lumps = t.slim ? 1 : 1 + 0.12 * valueNoise2((t.bore ? 0 : this.seed) + 911, s * 0.06, l * 0.06);
     return t.hump * along * across * lumps;
   }
 
