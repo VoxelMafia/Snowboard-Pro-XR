@@ -299,8 +299,10 @@ export class MountainShape {
   raised(s: number, l: number): number {
     if (this.faceOf(l) !== 0) return 1;
     const e = this.inside(s, l), wide = MountainShape.wide(this.along(s, l)), ridge = 1 - smooth((e - wide) / Math.min(140, wide + 1));
-    if (ridge >= 1 || this.summit(s, l) !== this.shoulder(s, l)) return 1;
-    return Math.max(ridge, smooth((Math.abs(l - FACE_0_L) - 850) / 400) * smooth((e - 320) / 250));
+    if (ridge >= 1) return 1;
+    // (the shoulder's sides, which only end sooner here, are the slope's own snow too)
+    const peak = smooth(this.peak(l - FACE_0_L - PEAK_X, this.profile!.fAt(s) + PEAK_Z) / 30);
+    return Math.max(ridge, peak, smooth((Math.abs(l - FACE_0_L) - 850) / 400) * smooth((e - 320) / 250));
   }
 
   /** Bare rock, 0..1, for a slope this steep (ny: the normal's height): the ridges and the steep sides of the great ribs. */
