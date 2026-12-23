@@ -112,6 +112,7 @@ import { FLY_BUTTON, XRMode } from './vr/XRMode';
 import { Arrival } from './app/Arrival';
 import { ResultCard } from './score/ResultCard';
 import { Campaign } from './campaign/Campaign';
+import { behindGap, GapWatch } from './campaign/DeepGaps';
 import { campaignWorld } from './campaign/CampaignPlacer';
 import { LocalBook } from './campaign/ScoreBook';
 import { PipeAir } from './campaign/PipeAir';
@@ -526,6 +527,7 @@ const campaign = new Campaign(room, new LocalBook(browserStore()), {
   flying: () => heliRide.active,
 });
 const friendLoc = new Float64Array(2);
+const gapWatch = new GapWatch();
 /** To a track's start and back: the mountain thread lays it out before the rider is there. */
 const goingTo = new Arrival(() => { const at = campaign.bound; return !at || !mountains[0] || mountains[0].there(at.s, at.l); });
 campaign.allOpen = params.has('unlock');
@@ -918,6 +920,8 @@ function backOnBoard(turn: number, speed: number): void {
   foot.end();
   const at = getUpSpot(getUpWorld, riderS, riderL, turn, getUpGs, getUpAt);
   campaign.rescue(at);
+  // (riding freely: out of a track's gorge one stands up behind it, as on the track itself)
+  if (!campaign.track) { const on = behindGap(at[0]!, at[1]!, terrainHeight); if (on > at[0]!) at[0] = on; }
   const h = spline.heading(at[0]!, at[1]!) + at[2]!;
   spline.toWorldXZ(at[0]!, at[1]!, getUpXZ);
   physics.getUp(getUpXZ[0]!, getUpXZ[1]!, Math.sin(h), -Math.cos(h), eased() ? Math.min(speed, 4) : speed);
@@ -1235,6 +1239,7 @@ const loop = new GameLoop({
       campaign.scripted = (tooling && !params.has('count')) || saver.on; // (?count: the autopilot's runs count, for tests)
       campaign.step(dt, trackSample);
     }
+    if (!campaign.track && flow.state === 'run' && gapWatch.step(dt, riderS, riderL, physics.state.grounded && !physics.state.rail && !fallen, terrainHeight)) backOnBoard(0, 8);
     // Pulled in and stopped at the car: the run is saved (and ends without a fall).
     if (flow.state === 'run' && carSave.step(dt, riderS, riderL, physics.speed, physics.state.grounded, fallen)) loop.endRun('quit');
     // Stopped beside the waiting helicopter: the menu opens there.
