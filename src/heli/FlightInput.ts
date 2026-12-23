@@ -8,13 +8,14 @@ import { hands, type Sticks } from './Flight';
  *   Left stick / W A S D          fly forward and back, sideways (at speed it banks round that way)
  *   Right stick / arrow keys      turn, and up / down
  *   A / Space                     jump off (from high up the pilot comes down first)
+ *   A / Space twice, quickly      jump off right here, from any height
  *   X / H                         skip the flight
  *   Mouse (caught)                look: the nose follows
  *
  * A phone's glass is a pad (TouchControls), so it flies the same. In the headset the two thumbsticks
  * are the pad's, B jumps and Y skips (A and X stop everything there, XRMode); and as on the snow you go where you look. With bare hands looking is all there is:
  * it flies ahead, looking up and down climbs and sinks, looking right down at the snow stops it, and
- * a raised hand jumps.
+ * a raised hand jumps (raised twice: from any height).
  */
 export class FlightInput {
   readonly st: Sticks = hands();

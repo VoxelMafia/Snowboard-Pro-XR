@@ -83,6 +83,7 @@ import { TerrainRenderer } from './render/TerrainRenderer';
 import { TrickTracker } from './training/TrickTracker';
 import { ChunkGenerator } from './terrain/ChunkGenerator';
 import { BAND, SPAWN_L, SPAWN_S } from './terrain/FeaturePlacer';
+import { findDrop, JUMP_MOST } from './heli/Flight';
 import { HeliRide } from './heli/HeliRide';
 import { flightWorld } from './heli/FlightWorld';
 import type { Target } from './heli/Flight';
@@ -836,7 +837,7 @@ friends.settle = () => heliRide.settle(rig.board.position, origin);
 let dropAt: { s: number; l: number } | null = null;
 /** The view to go back to after the jump. */
 let heliView = view;
-const dropV = new THREE.Vector3(), dropP = new THREE.Vector3(), dropF = new THREE.Vector3();
+const dropV = new THREE.Vector3(), dropP = new THREE.Vector3(), dropF = new THREE.Vector3(), dropXZ = { x: 0, z: 0 };
 let heliHeld = true;
 const getUpWorld: GetUpWorld = { toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out), obstacleAt: (x, z, r) => features.solidAt(x, z, r), ground: terrain };
 /** Which way the rider was going when they fell, yaw. */
@@ -1057,7 +1058,10 @@ function aboard(): void {
 function jumpOff(): void {
   const s = physics.state, down = heliRide.flight.downhillAt(s.position.x, s.position.z);
   dropP.copy(s.position); dropV.copy(s.velocity); dropF.copy(heliRide.nose);
-  spline.project(dropP.x, dropP.z, riderS, loc);
+  // R starts again from the snow below. (Let go high over woods or a wall: from the nearest open place.)
+  const w = heliRide.flight.world, high = s.position.y - w.height(s.position.x, s.position.z) > JUMP_MOST;
+  const at = high && findDrop(w, dropP.x, dropP.z, dropXZ) && w.ready(dropXZ.x, dropXZ.z) ? dropXZ : dropP;
+  spline.project(at.x, at.z, riderS, loc);
   dropAt = { s: Math.max(0, loc[0]!), l: loc[1]! };
   const from = view;
   flow.begin(false);

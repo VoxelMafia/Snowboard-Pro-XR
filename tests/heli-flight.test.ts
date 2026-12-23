@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CRUISE, Flight, FlightModel, JUMP_MOST, LEAST, TAKE_OFF, TREETOPS, downhill, hands, pilotTo, topSpeed, type FlightWorld } from '../src/heli/Flight';
+import { CRUISE, Flight, FlightModel, JUMP_MOST, LEAST, LetGo, TAKE_OFF, TREETOPS, TWICE, downhill, hands, pilotTo, topSpeed, type FlightWorld } from '../src/heli/Flight';
 import { coarsen } from '../src/heli/HighView';
+import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { wrapAngle } from '../src/vr/Stance';
+import { Vector3 } from 'three';
+import { InclinedPlane } from './helpers';
 
 /** A round mountain: 30 degrees down on every side of its top at the origin. */
 const cone: FlightWorld = { height: (x, z) => 3000 - 0.58 * Math.hypot(x, z), ready: () => true, open: () => true };
@@ -135,6 +138,69 @@ describe('flying the helicopter', () => {
     for (let t = 0; t < 60; t += DT) { const d = pilotTo(m, 0, 1500, 14, st); m.step(DT, st, cone); if (d > last + 0.01) back++; last = d; }
     expect(last).toBeLessThan(3);
     expect(back * DT).toBeLessThan(4);
+  });
+});
+
+describe('jumping from any height', () => {
+  /** Presses at these times, s; when the rider let go, or NaN within 4 s. */
+  const letGo = (presses: number[], w: FlightWorld = cone, y = 170, vx = 0): number => {
+    const l = new LetGo(), left = [...presses], up = w.height(900, 0) + y;
+    for (let t = 0; t < 4; t += DT) { const jump = left.length > 0 && t >= left[0]!; if (jump) left.shift(); if (l.step(DT, jump, TWICE, w, 900, up, 0, vx, 0, 0)) return t; }
+    return NaN;
+  };
+
+  it('two quick presses let go at once, one or two slow ones never', () => {
+    expect(letGo([1, 1.25])).toBeCloseTo(1.25, 1);
+    expect(letGo([1])).toBeNaN();
+    expect(letGo([1, 1.8])).toBeNaN();
+  });
+
+  it('waits for the snow it will land on, but not for ever', () => {
+    let asked = 0;
+    const far: FlightWorld = { ...cone, ready: (x) => x < 1000 || ++asked > 60 };
+    expect(letGo([1, 1.2], far, 170, 40)).toBeGreaterThan(1.21);
+    expect(letGo([1, 1.2], { ...cone, ready: (x) => x < 1000 }, 170, 40)).toBeCloseTo(2.4, 1);
+    expect(letGo([1, 1.2], { ...cone, ready: () => false })).toBeNaN();
+  });
+
+  it('a double press leaps from the top, a single one still comes down first', () => {
+    for (const twice of [true, false]) {
+      const f = boarded(0, 900);
+      fly(f, 10);
+      fly(f, 14, { ...hands(), lift: 1 });
+      const high = f.model.clear;
+      expect(high).toBeGreaterThan(120);
+      f.step(DT, hands(), true);
+      expect(f.phase).toBe('drop');
+      fly(f, 0.2);
+      f.step(DT, hands(), true, twice);
+      expect(f.jumped).toBe(twice);
+      if (twice) expect(f.model.clear).toBeGreaterThan(high - 5);
+    }
+  });
+
+  for (const surface of ['powder', 'groomer', 'ice'] as const) it(`no fall knocks the rider out: ${surface}`, () => {
+    for (const pitch of [0, 20, 35, 50]) for (const high of [4, 30, 80, 170, 400]) for (const v of [0, 14, 42]) {
+      const ground = new InclinedPlane(pitch, surface), p = new SnowboardPhysics(ground, ARCADE_PHYSICS);
+      p.dropFrom(new Vector3(0, high, 0), new Vector3(0, 0, -1), new Vector3(2.4, 0.6, -v));
+      const still = { edge: 0, foreAft: 0, compression: 0, pop: 0, windup: 0, grab: 0, assist: 1 };
+      let t = 0;
+      while (!p.state.grounded && t < 40) { p.step(still, DT); t += DT; }
+      for (let k = 0; k < 240; k++) p.step(still, DT);
+      expect([pitch, high, v, p.state.crashed, p.state.crashReason]).toEqual([pitch, high, v, false, null]);
+      expect(Number.isFinite(p.state.position.y)).toBe(true);
+      expect(p.state.grounded || p.state.airTime < 1).toBe(true);
+    }
+  });
+
+  it('a hard slam that is no helicopter jump is still a crash, also right after one', () => {
+    const p = new SnowboardPhysics(new InclinedPlane(0, 'groomer'), ARCADE_PHYSICS), still = { edge: 0, foreAft: 0, compression: 0, pop: 0, windup: 0, grab: 0 };
+    p.dropFrom(new Vector3(0, 60, 0), new Vector3(0, 0, -1), new Vector3(0, 0, -8));
+    for (let k = 0; k < 1200 && !p.state.grounded; k++) p.step(still, DT);
+    expect(p.state.crashed).toBe(false);
+    p.state.position.y += 60;
+    for (let k = 0; k < 1200 && !p.state.crashed; k++) p.step(still, DT);
+    expect(p.state.crashReason).toBe('impact');
   });
 });
 
