@@ -85,6 +85,9 @@ export function buildMountainViews(deps: MountainViewDeps) {
     if (farView) mountains.push(farView.source = new MountainClient({ seed, cell: quality.farCell, width: 800, loose: false, grid: farView.grid, mountain }));
     if (wholeView) mountains.push(wholeView.source = new MountainClient({ seed, cell: wholeCell, width: wholeTile, loose: false, grid: wholeView.grid, mountain, whole: wholeTile }));
   }
+  // (each thread also makes its own ring's ground, for whoever looks that far: the helicopter)
+  if (farView?.source) (farView.source as MountainClient).serve(farTerrain);
+  if (wholeTerrain && wholeView?.source) (wholeView.source as MountainClient).serve(wholeTerrain);
   const railView = new RailRenderer(features, quality.name === 'desktop' ? 16 : 12, quality.name === 'desktop');
   carSave.attach(scene, terrain, quality.name === 'desktop');
   scene.add(railView.group);
@@ -97,9 +100,11 @@ export function buildMountainViews(deps: MountainViewDeps) {
   // Sections (kickers, monster, wild layer) are laid out on the mountain thread before they come into view.
   mountains[0]?.design(features, spline, (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength + 300, quality.name === 'desktop' ? 800 : 400);
   const thread = mountains[0];
-  if (mountain && thread) {
-    railView.laidOut = (s0, s1, l0, l1) => thread.laidOut(s0, s1, l0, l1);
+  if (thread) {
+    // One step across a face's edge brings a whole column of sections into the kicker view (the summit start
+    // stands right on one): laid out here they held the first pictures of a ride up for a third of a second.
     kickerView.waits = () => !thread.failed;
+    if (mountain) railView.laidOut = (s0, s1, l0, l1) => thread.laidOut(s0, s1, l0, l1);
   }
   return { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView };
 }

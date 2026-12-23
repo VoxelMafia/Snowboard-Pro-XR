@@ -67,11 +67,7 @@ export class MountainClient implements TileSource, ChunkSource {
   private sectionsOut = 0;
   private readonly ask: SectionMessage = { section: true, k: 0, b: 0 };
 
-  /** Riding the mountain with several faces. */
-  private readonly faces: boolean;
-
   constructor(config: MountainConfig, tilesOut = 3) {
-    this.faces = config.mountain === true;
     const bytes = tileLayout(config.grid).size * 4;
     for (let i = 0; i < tilesOut; i++) this.tiles.push(new ArrayBuffer(bytes));
     this.worker = new Worker(new URL('./MountainWorker.ts', import.meta.url), { type: 'module' });
@@ -153,12 +149,13 @@ export class MountainClient implements TileSource, ChunkSource {
 
   /**
    * Is every section reaching into this stretch laid out? Those that are not are asked for: ask again
-   * next frame. Only on the mountain with several faces: near a ridge two of them are in view at once,
-   * and what looks around there got ahead of this thread and laid out whole faces in mid-ride.
+   * next frame. The snow's depth reads its section too: ground whose chunk is made but whose section is
+   * not laid out is not ready, reading it laid whole sections out in mid-ride (a quarter of a second and
+   * more for a lift a kilometre ahead).
    */
   laidOut(s0: number, s1: number, l0: number, l1: number): boolean {
     const fp = this.placer;
-    if (!this.faces || !fp || this.failed) return true;
+    if (!fp || this.failed) return true;
     const L = fp.sectionLength, k0 = Math.max(1, Math.floor(s0 / L) - 1), k1 = Math.floor(s1 / L), b0 = fp.bandOf(l0 - SECTION_REACH), b1 = fp.bandOf(l1 + SECTION_REACH);
     let all = true;
     // (a tunnel reaches out of its section: one more down the slope)
@@ -168,7 +165,7 @@ export class MountainClient implements TileSource, ChunkSource {
 
   /** Section (k, b) with its tunnels. */
   private ready(fp: FeaturePlacer, k: number, b: number): boolean {
-    return fp.sectionReady(k, b) && (!this.faces || fp.tunnels.ready(k, b));
+    return fp.sectionReady(k, b) && fp.tunnels.ready(k, b);
   }
 
   private askSection(k: number, b: number): void {
