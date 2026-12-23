@@ -57,7 +57,7 @@ export function buildMountainViews(deps: MountainViewDeps) {
         ...(quality.name === 'desktop'
           ? { ahead: quality.nearAhead + quality.farAhead, startOffset: -2, yBias: 0.45, hole: nearHole }
           // (sunk where the near ring draws, so a tunnel mouth never shows this ring's closed hump)
-          : { ahead: quality.nearAhead + quality.farAhead + 2, startOffset: -2, yBias: 0.35, hole: nearHole, holeSink: quality.farCell }),
+          : { ahead: quality.nearAhead + quality.farAhead + 2, startOffset: -2, yBias: 0.35, hole: nearHole, holeSink: quality.farCell, joined: true }),
         faces,
       })
     : null;

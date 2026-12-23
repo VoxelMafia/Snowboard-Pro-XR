@@ -8,7 +8,7 @@ import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { designFlow, forgetChains } from './FlowLines';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
-import { type Tunnel, Tunnels } from './Tunnels';
+import { SECTIONS_KEPT, type Tunnel, Tunnels } from './Tunnels';
 import { designWild, TRAIL_CLEAR, TRAIL_LINING, TRAIL_LINING_P, trailAt, type Trail } from './WildLines';
 
 export type ParkKind = 'roller' | 'whoops' | 'bank' | 'sideHit' | 'tabletop' | 'stepDown' | 'box' | 'rail'
@@ -1303,12 +1303,12 @@ export class FeaturePlacer implements RailProvider {
   }
 
   private keepLaid(key: number, list: Feature[]): void {
-    if (this.laidCache.size > 256) this.laidCache.delete(this.laidCache.keys().next().value!);
+    if (this.laidCache.size > SECTIONS_KEPT) this.laidCache.delete(this.laidCache.keys().next().value!);
     this.laidCache.set(key, list);
   }
 
   private store(key: number, list: Feature[]): void {
-    if (this.cache.size > 256) {
+    if (this.cache.size > SECTIONS_KEPT) {
       const old = this.cache.keys().next().value!;
       this.cache.delete(old);
       this.kickCache.delete(old);
