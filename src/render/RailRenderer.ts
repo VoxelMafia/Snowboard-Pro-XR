@@ -67,6 +67,20 @@ class Merged {
   }
 }
 
+/** A round part (snow, bark, boulder): it keeps the normals it came with, so it is lit as one curve and not facet by facet. */
+function round(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const whole = g.toNonIndexed(), normal = whole.getAttribute('normal'), out = paint(whole, hex);
+  out.setAttribute('normal', normal);
+  out.userData.round = true;
+  return out;
+}
+
+/** Parts without an index in one geometry: flat-shaded, but for the round ones. */
+function joined(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  for (const g of parts) { g.deleteAttribute('uv'); if (!g.userData.round) g.computeVertexNormals(); }
+  return mergeGeometries(parts)!;
+}
+
 /** Vertices a part draws (its index, or its positions). */
 function count(g: THREE.BufferGeometry): number {
   const p = g.getAttribute('position');
@@ -280,19 +294,19 @@ export class RailRenderer {
     const q = new THREE.Quaternion().setFromUnitVectors(this.up, d.clone().normalize());
     const trunk = new THREE.CylinderGeometry(r1, r0, d.length(), seg, 1, true).applyQuaternion(q);
     trunk.translate((ca.x + cb.x) / 2, (ca.y + cb.y) / 2, (ca.z + cb.z) / 2);
-    out.push(paint(trunk.toNonIndexed(), BARK));
+    out.push(round(trunk, BARK));
     // Snow lying along its back.
     const cap = new THREE.CylinderGeometry(r1 * 0.85, r0 * 0.85, d.length() * 0.96, seg, 1, true, -Math.PI / 2, Math.PI)
       .scale(1, 1, 0.7).applyQuaternion(q);
     cap.translate((ca.x + cb.x) / 2, (ca.y + cb.y) / 2 + (r0 + r1) * 0.3, (ca.z + cb.z) / 2);
-    out.push(paint(cap.toNonIndexed(), SNOW));
+    out.push(round(cap, SNOW));
     // The broken tip, pale heartwood.
     out.push(paint(new THREE.CircleGeometry(r1, seg).applyQuaternion(q).translate(cb.x, cb.y, cb.z).toNonIndexed(), HEARTWOOD));
     // The drift it disappears into at the uphill end, no higher than the trunk.
     if (drifted) {
-      const drift = new THREE.SphereGeometry(1, this.detail ? 12 : 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.75, 0.2, 1.3);
+      const drift = new THREE.SphereGeometry(1, this.detail ? 24 : 10, this.detail ? 7 : 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.75, 0.2, 1.3);
       drift.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(dir.x, 0, dir.z).normalize()));
-      out.push(paint(drift.translate(a.x, a.y - 0.17, a.z).toNonIndexed(), SNOW));
+      out.push(round(drift.translate(a.x, a.y - 0.17, a.z), SNOW));
     }
     // Branch stubs sticking out sideways (never up into the slide line).
     const side = new THREE.Vector3().crossVectors(dir, this.up).normalize();
@@ -327,14 +341,13 @@ export class RailRenderer {
         // (as wide as what the board hits, its top just under the trunk)
         const seg = this.detail ? 10 : 7, foot = a.y - p.topStart;
         parts.push(paint(new THREE.SphereGeometry(1, seg, 5).scale(PROP_RADIUS, p.prop + 0.3, PROP_RADIUS * 1.15).translate(a.x, foot - 0.3, a.z).toNonIndexed(), GRANITE));
-        parts.push(paint(new THREE.SphereGeometry(1, seg, 3, 0, Math.PI * 2, 0, Math.PI * 0.42).scale(PROP_RADIUS * 0.92, p.prop + 0.36, PROP_RADIUS * 1.06).translate(a.x, foot - 0.3, a.z).toNonIndexed(), SNOW));
+        parts.push(round(new THREE.SphereGeometry(1, seg, 3, 0, Math.PI * 2, 0, Math.PI * 0.42).scale(PROP_RADIUS * 0.92, p.prop + 0.36, PROP_RADIUS * 1.06).translate(a.x, foot - 0.3, a.z), SNOW));
       }
     }
     slot.metal.geometry.dispose();
     slot.paint.geometry.dispose();
     slot.metal.geometry = new THREE.BufferGeometry();
-    slot.paint.geometry = mergeGeometries(parts.map((g) => { g.deleteAttribute('uv'); return g; }))!;
-    slot.paint.geometry.computeVertexNormals();
+    slot.paint.geometry = joined(parts);
     slot.group.visible = true;
     return true;
   }
@@ -500,8 +513,7 @@ export class RailRenderer {
     slot.metal.geometry.dispose();
     slot.paint.geometry.dispose();
     slot.metal.geometry = new THREE.BufferGeometry();
-    slot.paint.geometry = mergeGeometries(parts.map((g) => { g.deleteAttribute('uv'); return g; }))!;
-    slot.paint.geometry.computeVertexNormals();
+    slot.paint.geometry = joined(parts);
     slot.group.visible = true;
   }
 
@@ -512,8 +524,7 @@ export class RailRenderer {
       slot.metal.geometry.dispose();
       slot.paint.geometry.dispose();
       slot.metal.geometry = new THREE.BufferGeometry();
-      slot.paint.geometry = mergeGeometries(this.log(a, b, r.dir).map((g) => { g.deleteAttribute('uv'); return g; }))!;
-      slot.paint.geometry.computeVertexNormals();
+      slot.paint.geometry = joined(this.log(a, b, r.dir));
       slot.group.visible = true;
       return;
     }
