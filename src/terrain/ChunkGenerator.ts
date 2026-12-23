@@ -67,7 +67,7 @@ export interface ChunkSource {
 }
 
 /** From this far off a ridge the ground of the face behind it is made ready, metres. */
-const NEXT_FACE = 220;
+const NEXT_FACE = 300;
 
 export class ChunkGenerator implements Ground {
   readonly chunkLength: number;
@@ -181,12 +181,17 @@ export class ChunkGenerator implements Ground {
     if (!this.source || this.source.failed) return;
     const row = Math.floor(Math.max(0, s) / this.chunkLength), li = this.lateralIndex(l);
     // (Two columns either side: the boulders along a column's edge read the ground just past it.)
+    // Near a ridge the next face's ground too, where it is ridden onto (it has addresses of its own):
+    // after the rider's nearest rows, before the far ones.
+    const n = this.spline.near(s, l, NEXT_FACE, this.nearby);
     for (let i = row > 0 ? -1 : 0; i < 14; i++) {
+      if (i === 4) this.prefetchNext(n);
       this.askChunk(row + i, li);
       for (let c = 1; c <= 2; c++) { this.askChunk(row + i, li - c); this.askChunk(row + i, li + c); }
     }
-    // Near a ridge the next face's ground too, where it is ridden onto: it has addresses of its own.
-    const n = this.spline.near(s, l, NEXT_FACE, this.nearby);
+  }
+
+  private prefetchNext(n: number): void {
     for (let q = 1; q < n; q++) {
       const r0 = Math.floor(this.nearby[q * 2]! / this.chunkLength), c0 = this.lateralIndex(this.nearby[q * 2 + 1]!);
       for (let i = -5; i <= 6; i++) for (let c = c0 - 1; c <= c0 + 1; c++) {

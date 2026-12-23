@@ -30,6 +30,8 @@ export interface SectionMessage { section: true; k: number; b: number; list?: Fe
 
 /** How many section requests may be out at once (each one waits behind the tiles already queued). */
 const SECTIONS_OUT = 2;
+/** Beside a ridge: what is ridden in the next ten seconds comes first, on both faces, m. */
+const SOON = 300;
 /** How far a section's hits reach past its band, metres (FeaturePlacer's REACH, less half a band). */
 const SECTION_REACH = 66;
 
@@ -108,10 +110,41 @@ export class MountainClient implements TileSource, ChunkSource {
     this.out.l = l;
     const fp = this.placer;
     if (!fp || this.failed) return;
-    this.aheadOf(fp, s, l);
-    // Near a ridge the next face is in view and soon ridden: its sections too.
+    // Near a ridge the next face is in view and soon ridden: its sections too, those by the ridge before
+    // the ones far down the rider's own face (which are asked for all the time).
     const n = this.spline!.near(s, l, this.side, this.nearby);
-    for (let q = 1; q < n; q++) this.aheadOf(fp, this.nearby[q * 2]!, this.nearby[q * 2 + 1]!);
+    if (n > 1) for (let q = 0; q < n; q++) this.aheadOf(fp, this.nearby[q * 2]!, this.nearby[q * 2 + 1]!, SOON);
+    this.aheadOf(fp, s, l, this.ahead);
+    for (let q = 1; q < n; q++) this.aheadOf(fp, this.nearby[q * 2]!, this.nearby[q * 2 + 1]!, this.ahead);
+    this.plantNear(fp, n);
+  }
+
+  /** Plants the trees round the rider, by a ridge on both faces, a little each frame: whoever asks what stands there gets it at once. */
+  private plantNear(fp: FeaturePlacer, n: number): void {
+    const until = performance.now() + 0.7, L = fp.sectionLength;
+    for (;;) {
+      if (!this.planting) {
+        for (let q = 0; q < n && !this.planting; q++) {
+          const k0 = Math.floor(this.nearby[q * 2]! / L), l = this.nearby[q * 2 + 1]!;
+          for (let k = k0 - 1; k <= k0 + 2 && !this.planting; k++) for (let b = fp.bandOf(l - 60); b <= fp.bandOf(l + 60); b++) {
+            if (k < 1 || fp.sectionPlanted(k, b) || !this.plantable(fp, k, b)) continue;
+            this.planting = fp.plant(k, b);
+            break;
+          }
+        }
+        if (!this.planting) return;
+      }
+      while (!this.planting.next().done) if (performance.now() > until) return;
+      this.planting = null;
+      if (performance.now() > until) return;
+    }
+  }
+  private planting: Generator<void> | null = null;
+
+  /** Is everything a planted section looks at laid out (its own hits, those reaching in, the tunnels)? */
+  private plantable(fp: FeaturePlacer, k: number, b: number): boolean {
+    for (let q = Math.max(1, k - 1); q <= k + 1; q++) for (let c = b - 1; c <= b + 1; c++) if (!fp.sectionReady(q, c) || (c === b && !fp.tunnels.ready(q, c))) return false;
+    return true;
   }
 
   private readonly nearby = new Float64Array(8);
@@ -127,8 +160,14 @@ export class MountainClient implements TileSource, ChunkSource {
     if (!this.faces || !fp || this.failed) return true;
     const L = fp.sectionLength, k0 = Math.max(1, Math.floor(s0 / L) - 1), k1 = Math.floor(s1 / L), b0 = fp.bandOf(l0 - SECTION_REACH), b1 = fp.bandOf(l1 + SECTION_REACH);
     let all = true;
-    for (let k = k0; k <= k1; k++) for (let b = b0; b <= b1; b++) if (!fp.sectionReady(k, b)) { all = false; this.askSection(k, b); }
+    // (a tunnel reaches out of its section: one more down the slope)
+    for (let k = k0; k <= k1 + 1; k++) for (let b = b0; b <= b1; b++) if (!this.ready(fp, k, b)) { all = false; this.askSection(k, b); }
     return all;
+  }
+
+  /** Section (k, b) with its tunnels. */
+  private ready(fp: FeaturePlacer, k: number, b: number): boolean {
+    return fp.sectionReady(k, b) && (!this.faces || fp.tunnels.ready(k, b));
   }
 
   private askSection(k: number, b: number): void {
@@ -141,15 +180,15 @@ export class MountainClient implements TileSource, ChunkSource {
   }
 
   /** Asks for the next sections the rider will reach that are not laid out yet, nearest first. */
-  private aheadOf(fp: FeaturePlacer, s: number, l: number): void {
+  private aheadOf(fp: FeaturePlacer, s: number, l: number, ahead: number): void {
     if (this.sectionsOut >= SECTIONS_OUT) return;
     const L = fp.sectionLength, bc = fp.bandOf(l), reach = Math.max(1, fp.bandOf(l + this.side) - bc + 1);
-    const k0 = Math.max(1, Math.floor((s - 80) / L)), k1 = Math.floor((s + this.ahead) / L) + 1;
+    const k0 = Math.max(1, Math.floor((s - 80) / L)), k1 = Math.floor((s + ahead) / L) + 1;
     // Nearest first: down the slope section by section, from the rider's face outward.
     for (let k = k0; k <= k1; k++) for (let i = 0; i <= 2 * reach; i++) {
       if (this.sectionsOut >= SECTIONS_OUT) return;
       const b = bc + (i & 1 ? (i + 1) >> 1 : -(i >> 1));
-      if (!fp.sectionReady(k, b)) this.askSection(k, b);
+      if (!this.ready(fp, k, b)) this.askSection(k, b);
     }
   }
 

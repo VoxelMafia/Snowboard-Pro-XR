@@ -2411,6 +2411,15 @@ export class FeaturePlacer implements RailProvider {
     return this.treeCache.get(key)!;
   }
 
+  sectionPlanted(k: number, b: number): boolean { return this.treeCache.has(FeaturePlacer.key(k, b)); }
+
+  /** Are the trees round (s, l) planted, so that obstacleAt can answer at once? */
+  planted(s: number, l: number): boolean {
+    const k = Math.floor(s / this.sectionLength);
+    for (let q = k - 1; q <= k + 1; q++) for (let b = this.bandOf(l - 2); b <= this.bandOf(l + 2); b++) if (!this.sectionPlanted(q, b)) return false;
+    return true;
+  }
+
   /** Plant section k of band b (what trees() returns), a few rows per step so a renderer can spread it over frames. */
   *plant(k: number, b = 0): Generator<void> {
     const key = FeaturePlacer.key(k, b);

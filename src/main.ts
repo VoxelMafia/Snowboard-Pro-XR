@@ -644,7 +644,7 @@ const heli = !useMenu || params.get('heli') === '0' ? null
   : new HeliScene(snowAt, (x, z) => spline.y(spline.project(x, z, riderS + 600, heliLoc)[0]!), ghosts, living ? living.puffs : null, quality.name === 'desktop');
 if (heli) scene.add(heli.group);
 /** Where it waits on the way down; stopping beside it opens the menu there. */
-const heliStop = heli ? new HeliStop(carSave.roads, undefined, riseRound) : null;
+const heliStop = heli ? new HeliStop(carSave.roads, (s, l) => spline.open(s, l, 40), riseRound) : null;
 /** The menu in the headset. */
 const heliBoard = heli ? new HeliBoard() : null;
 if (heliBoard) scene.add(heliBoard.mesh);
@@ -675,6 +675,7 @@ features.setExtraRails(tunnelRails);
 bestTrack.under = (s, l, y) => !features.tunnels.onSystem(s, l, 2) ? false
   : terrain.ask(s, l) ? y + spline.y(s) < terrain.heightLocal(s, l) - 1 : null;
 const tunnelProps = new TunnelProps(features.tunnels, tunnelRails, terrain, spline, quality.name === 'desktop');
+if (world.shape && mountains[0]) { const thread = mountains[0]; tunnelProps.laidOut = (s0, s1, l0, l1) => thread.laidOut(s0, s1, l0, l1); }
 scene.add(tunnelProps.group);
 if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: gondola, __vehicles: vehicles });
 // Northern lights after dark (?aurora=0 off).
@@ -1078,7 +1079,8 @@ const loop = new GameLoop({
       heli?.push(physics.state.position, physics.state.velocity);
     }
     riderInTunnel = tunnelWalls(features.tunnels, spline, terrainHeight, physics.state, riderS);
-    features.tunnels.warmAhead(riderS, riderL);
+    // (on the mountain with every face its own thread lays them out, all of them)
+    if (!world.shape || !mountains[0] || mountains[0].failed) features.tunnels.warmAhead(riderS, riderL);
     touchFriends(dt);
     if (!physics.state.holding) desktop.setDropIn(false);
     telemetry.step();
@@ -2190,12 +2192,16 @@ function avyBuzz(strength: number, seconds: number): void {
 
 /** Rocks in the line ahead are felt before they are hit: looked for a few times a second, half a second down the line. */
 let rockWatch = 0;
+const rockLoc = new Float64Array(2);
 function watchRocks(dt: number): void {
   if ((rockWatch -= dt) > 0) return;
   rockWatch = 0.12;
   const s = physics.state;
   if (!s.grounded || s.holding || s.crashed || physics.speed < 5 || flow.state !== 'run') return;
   const x = s.position.x + s.velocity.x * 0.5, z = s.position.z + s.velocity.z * 0.5;
+  // (trees and snow there may not be made yet: felt a moment later then, never waited for)
+  spline.project(x + origin.x, z + origin.z, riderS, rockLoc);
+  if (!terrain.ask(rockLoc[0]!, rockLoc[1]!) || !features.planted(rockLoc[0]!, rockLoc[1]!)) return;
   if (features.obstacleAt(x + origin.x, z + origin.z, 2.5, s.position.y + s.velocity.y * 0.5 + origin.y) === 'rock') avyBuzz(0.3, 0.15);
 }
 

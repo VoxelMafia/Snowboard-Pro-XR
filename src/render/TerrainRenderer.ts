@@ -39,6 +39,8 @@ export interface TerrainRendererOptions {
   treeStride?: number;
   /** Faces the mountain has (MountainShape): near a ridge the ring also draws the ones beside the rider's. Default 1. */
   faces?: number;
+  /** Bare rings only: tiles further than this from the rider (m) are drawn with a quarter of the triangles. */
+  coarseFrom?: number;
   /** Spread tile builds over frames (the game). Off, each update finishes up to two whole tiles (tools, tests). */
   spread?: boolean;
 }
@@ -83,6 +85,29 @@ const TREE_NEAR = 70;
 /** Boulders per terrain tile, at most. */
 function copyFloats(to: Float32Array, from: Float32Array, at: number, n: number): void {
   for (let k = 0; k < n; k++) to[k] = from[at + k]!;
+}
+
+/**
+ * Triangles of a grid of ns x nl points drawn over every `step`th of them (step even, and dividing both
+ * sides). Along the outline every point is kept, so tiles of any step meet without a gap.
+ */
+export function thinGrid(ns: number, nl: number, step: number): Uint32Array {
+  const out: number[] = [], ring: number[] = [], h = ns - 1, w = nl - 1;
+  for (let i = 0; i < h; i += step) for (let j = 0; j < w; j += step) {
+    // Once round the cell; between its corners only where that side is the tile's own edge.
+    ring.length = 0;
+    const side = (i0: number, j0: number, di: number, dj: number, edge: boolean): void => {
+      for (let q = 0; q < step; q += edge ? 1 : step) ring.push((i0 + di * q) * nl + j0 + dj * q);
+    };
+    side(i, j, 0, 1, i === 0);
+    side(i, j + step, 1, 0, j + step === w);
+    side(i + step, j + step, 0, -1, i + step === h);
+    side(i + step, j, -1, 0, j === 0);
+    if (ring.length === 4) { out.push(ring[0]!, ring[1]!, ring[3]!, ring[1]!, ring[2]!, ring[3]!); continue; }
+    const hub = (i + step / 2) * nl + j + step / 2;
+    for (let r = 0; r < ring.length; r++) out.push(hub, ring[r]!, ring[(r + 1) % ring.length]!);
+  }
+  return new Uint32Array(out);
 }
 
 /** Shift n instance matrices. */
@@ -278,6 +303,8 @@ export class TerrainRenderer {
       });
     };
     for (let n = 0; n < base; n++) this.makeSlot();
+    this.coarseFrom = opts.coarseFrom ?? Infinity;
+    if (this.coarseFrom < Infinity) for (const step of [2, 4]) this.thin.push(new THREE.BufferAttribute(thinGrid(this.ns, this.nl, step), 1));
 
     this.trees = new THREE.InstancedMesh(
       spruceGeometry(),
@@ -425,10 +452,32 @@ export class TerrainRenderer {
     if (wanted.size === 0) for (const { ring: r, covered } of this.patches) {
       if (r.y < r.x) covered.set(0, 0, 0, 0); else this.extent(covered, r.x, r.y, r.z, r.w);
     }
+    if (this.thin.length > 0) this.thinOut();
     // Re-split trees into near/far LOD once the rider has moved a few metres.
     this.gen.spline.toWorldXZ(riderS, riderL, this.w);
     this.riderPos.set(this.w[0]! - this.origin.x, 0, this.w[1]! - this.origin.z);
     if (this.rebuilds !== before || this.riderPos.distanceToSquared(this.packAt) > 64) this.packTrees();
+  }
+
+  /** Tiles further off than `coarseFrom` (bare ground only) are drawn over every other point, from six times that every fourth. */
+  private readonly coarseFrom: number;
+  private readonly thin: THREE.BufferAttribute[] = [];
+
+  private thinOut(): void {
+    const len = this.tileLength, wide = this.tileWidth;
+    for (const slot of this.slots) {
+      if (slot.index < 0) continue;
+      let d = Infinity;
+      for (const p of this.patches) {
+        const at = p.at, s0 = slot.index * len, l0 = slot.li * wide;
+        // (in full only on the rider's own face: round the summit all four are beside them)
+        d = Math.min(d, Math.max(s0 - at.x, at.x - s0 - len, l0 - at.y, at.y - l0 - wide, p === this.patches[0] ? 0 : this.coarseFrom));
+      }
+      const g = slot.mesh.geometry, index = d < this.coarseFrom ? this.sharedIndex : this.thin[d < 6 * this.coarseFrom ? 0 : 1]!;
+      if (g.index === index) continue;
+      g.setIndex(index);
+      g.setDrawRange(0, index === this.sharedIndex ? this.gridIndices : index.count);
+    }
   }
 
   /** Rider row and ring extent of one face, in chunks and then tile rows (rowsPerTile chunks each). True when it moved. */

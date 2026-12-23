@@ -76,6 +76,8 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
         if (!list) laid.set(key, (list = t.tunnels.filter((q) => Math.floor(q.sa / SECTION) === k)));
         return list;
       };
+      const ready = own.ready.bind(own);
+      own.ready = (k, b): boolean => onTrack(k, b) !== null || ready(k, b); // (a track's are always there)
     }
     return own;
   }
@@ -228,6 +230,7 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     }
     return list;
   }
+  override sectionPlanted(k: number, b: number): boolean { return onTrack(k, b) ? this.stands.has(k * 65536 + b + 32768) : super.sectionPlanted(k, b); }
   override *plant(k: number, b = 0): Generator<void> {
     if (onTrack(k, b)) this.trees(k, b); else yield* super.plant(k, b);
   }

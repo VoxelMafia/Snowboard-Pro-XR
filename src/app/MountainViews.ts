@@ -63,14 +63,15 @@ export function buildMountainViews(deps: MountainViewDeps) {
   if (farView) scene.add(farView.group);
   // The whole mountain, every face of it, as bare ground in big tiles: what is seen from the air, and
   // up, down and across the mountain past the rings. Cut out (Quest: sunk) where the finer rings draw.
-  const wholeCell = desktop ? 32 : 64, wholeTile = 2048, wholeSpan = desktop ? 7 : 5;
+  // (Quest: few, big tiles for few draw calls, and the further off, the fewer of their points)
+  const wholeCell = desktop ? 32 : 64, wholeTile = desktop ? 2048 : 4096, wholeSpan = desktop ? 7 : 3, wholeReach = desktop ? 4 : 1;
   const wholeTerrain = mountain ? new ChunkGenerator(spline, { seed, cell: wholeCell, width: wholeTile, chunkLength: wholeTile, decorate: bareDecorate(world), seam: world.shape }) : null;
   const wholeView = wholeTerrain
     ? new TerrainRenderer(wholeTerrain, null, {
-        seed, behind: Math.ceil(wholeSpan / 2), ahead: Math.ceil(wholeSpan / 2), cell: wholeCell, visualWidth: wholeSpan * wholeTile, tileSplit: wholeSpan,
+        seed, behind: wholeReach, ahead: wholeReach, cell: wholeCell, visualWidth: wholeSpan * wholeTile, tileSplit: wholeSpan,
         treesPerChunk: 0, farLodOnly: true, spread: true, shadows: false, yBias: desktop ? 3 : 5, faces,
         hole: farView ? [...terrainView.coveredAll, ...farView.coveredAll] : terrainView.coveredAll,
-        ...(desktop ? {} : { holeSink: wholeCell }),
+        ...(desktop ? {} : { holeSink: wholeCell, coarseFrom: 200 }),
       })
     : null;
   if (wholeView) scene.add(wholeView.group);
