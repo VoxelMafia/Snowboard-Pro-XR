@@ -4,7 +4,7 @@ import { FACE_0_L, FACE_STRIP, FACES } from '../terrain/MountainShape';
  * Which ground this page rides: the slope as it always was, or the same slope on the mountain that falls
  * away to all sides (MountainShape). ?mountain=1 and ?mountain=0 always say; without them it is this.
  */
-const WHOLE = false;
+const WHOLE = true;
 
 /** The mountain with every face is laid out on threads of its own: a browser without them stays on the slope, unless asked. */
 export function wholeMountain(params: URLSearchParams, threads = typeof Worker !== 'undefined' && params.get('threads') !== '0', whole = WHOLE): boolean {
