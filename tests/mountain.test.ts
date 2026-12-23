@@ -68,6 +68,28 @@ describe('the mountain with every face (?mountain=1)', () => {
     expect(m.features.peaks.filter((p) => p.id !== 'tooth')).toEqual(build(false).features.peaks.filter((p) => p.id !== 'tooth'));
   });
 
+  it('fills empty sections of the other faces with a tunnel, clear of every hit and the ridges; today\'s face gets none', () => {
+    const fp = m.features, T = fp.tunnels, per = [0, 0, 0, 0];
+    let more = 0;
+    for (let f = 0; f < 4; f++) for (let k = 1; k < 9; k++) for (let q = -5; q <= 5; q++) {
+      const b = fp.bandOf(-200 + f * 40000) + q, zoned = T.zoned(k, b), all = T.tunnels(k, b);
+      per[f]! += all.length;
+      if (zoned.length > 0 || f === 0) { expect(all).toEqual(zoned); continue; }
+      for (const t of all) {
+        more++;
+        expect(t.more).toBe(true);
+        expect(m.shape.onRidge(t.sa, t.l) || m.shape.onRidge(t.sb, t.l)).toBe(false);
+        for (const h of [...fp.section(k - 1, b), ...fp.section(k, b)]) if (h.kind !== 'glade' && [t.sa, t.sb].some((mouth) => h.s < mouth + 4 && h.s + h.length > mouth - 4)) expect(Math.abs(h.lateral - t.l) - h.width / 2, `${h.kind} at ${h.s | 0} by ${t.sa | 0}`).toBeGreaterThan(6.5);
+      }
+    }
+    expect(more).toBeGreaterThan(8);
+    // (the hits lie the same whoever is asked first: the filled-in tunnels go round them, never they round a tunnel)
+    const again = build(true).features, at = (p: typeof fp): string[] => [1, 2, 3].flatMap((f) => [1, 2, 3, 4].flatMap((k) => p.section(k, p.bandOf(-200 + f * 40000)).map((h) => `${h.kind} ${h.s.toFixed(1)} ${h.lateral.toFixed(1)}`)));
+    for (const f of [1, 2, 3]) for (let k = 5; k > 0; k--) again.tunnels.tunnels(k, again.bandOf(-200 + f * 40000));
+    expect(at(again)).toEqual(at(fp));
+    for (const f of [1, 2, 3]) expect(per[f]!).toBeGreaterThan(per[0]! * 0.4);
+  }, 60000);
+
   it('turns a face without stretching it', () => {
     for (let i = 0; i < FACES; i++) {
       const c = m.shape.faces[i]!.centre, p = [[2000, 30], [2040, -25]].map(([s, l]) => m.spline.toWorldXZ(s!, c + l!, new Float64Array(2)));

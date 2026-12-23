@@ -76,6 +76,8 @@ export interface Tunnel {
    * the gallery; a second one is the sky hole: a chute from the rim down through its roof into it.
    */
   gorge?: Feature;
+  /** One of those put where the zones left a section without any (see Tunnels.fill). */
+  more?: boolean;
   /** A short straight tunnel through a slim spur of its own (the needle's eye below another's exit, or a roof kicker). */
   slim?: boolean;
   /**
@@ -184,6 +186,12 @@ const PER_BAND = 3;
  * where the long one before it leaves room.
  */
 const EDGE = 16, BAND_HALF = 100;
+/** The lines across the face a filled-in tunnel is tried on lie this far apart, m. */
+const MORE_STEP = 7, SLIM_STEP = 4;
+/** And the lengths of a slim one, m. */
+const MORE_LENS = [90, 66, 50];
+/** One's mouth lies at least this far below a drop or a kicker above it, m. */
+const DROP_CLEAR = 25;
 const TUNNEL_ZONE = (z: string | null): boolean => z !== null && z !== 'japan' && z !== 'pillows' && z !== 'railyard' && z !== 'course';
 const CLEAR = 4;
 /** Riders this fast, m/s, should be no more than MOUTH_OVER metres off the snow at a slim tunnel's mouth. */
@@ -260,7 +268,8 @@ export interface RouteAt {
 }
 
 export class Tunnels {
-  private readonly cache = new Map<number, Tunnel[]>();
+  private readonly cache = new Map<number, readonly Tunnel[]>();
+  private readonly zones = new Map<number, Tunnel[]>();
   private readonly spurs = new Map<number, Tunnel[]>();
   private readonly near: Tunnel[] = [];
   private readonly probe: Tunnel[] = [];
@@ -316,26 +325,51 @@ export class Tunnels {
   /** Section (k, b)'s tunnels as laid out on the mountain thread (the same seed, so the same list). */
   adopt(k: number, b: number, list: Tunnel[]): void {
     this.sent = true;
-    if (!this.cache.has(this.key(k, b))) this.keep(this.key(k, b), list);
+    const key = this.key(k, b);
+    if (this.cache.has(key)) return;
+    this.keep(this.cache, key, list);
+    if (!this.zones.has(key)) this.keep(this.zones, key, list.some((t) => t.more) ? list.filter((t) => !t.more) : list);
   }
   private sent = false;
 
   /** Are section (k, b)'s tunnels laid out already? */
   ready(k: number, b: number): boolean { return this.cache.has(this.key(k, b)); }
 
-  private keep(key: number, list: Tunnel[]): void {
-    if (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
-    this.cache.set(key, list);
+  private keep<T>(to: Map<number, T>, key: number, list: T): void {
+    if (to.size > 256) to.delete(to.keys().next().value!);
+    to.set(key, list);
   }
+
+  /**
+   * Where every section shall have a tunnel if its ground leaves room for one, whatever its zone (the sides of the
+   * mountain the campaign's tracks take a third of): is this section one of them, and does a tunnel lie on open ground?
+   */
+  fill: { here(k: number, b: number): boolean; open(t: Tunnel): boolean } | null = null;
+  /** Over 0 while a section's hits are being laid out: they go round the zones' tunnels, and the filled-in ones after all of them. */
+  designing = 0;
 
   tunnels(k: number, b: number): readonly Tunnel[] {
     const key = this.key(k, b);
     let list = this.cache.get(key);
-    if (list) return list;
+    if (list) return this.designing > 0 && list.length > 0 && list[0]!.more ? this.zoned(k, b) : list;
+    list = this.zoned(k, b);
+    if (list.length === 0 && k > 0 && this.fill?.here(k, b)) {
+      if (this.designing > 0) return list;
+      const t = this.fitMore(k, b, this.fill.open);
+      if (t) list = [t];
+    }
+    this.keep(this.cache, key, list);
+    return list;
+  }
+
+  /** The tunnels section (k, b) has from its zone: what its hits are laid out round. */
+  zoned(k: number, b: number): readonly Tunnel[] {
+    const key = this.key(k, b), got = this.zones.get(key);
+    if (got) return got;
     // (galleries and slim tunnels after all the spurs, on ground those left: no spur moves for them)
-    list = [...this.laid(k, b)];
+    const list = [...this.laid(k, b)];
     if (this.fp.freeZone(k, b) === 'gorge') { const g = this.fitGallery(k, b); if (g) list.push(g); } else list.push(...this.fitSlim(k, b));
-    this.keep(key, list);
+    this.keep(this.zones, key, list);
     return list;
   }
 
@@ -395,6 +429,40 @@ export class Tunnels {
     return list;
   }
 
+  /**
+   * One more tunnel, anywhere across the face where hits, roads and the tunnels already there leave room for it:
+   * the longest spur that fits, else a slim one (at the top, where the hits lie close, only that has room).
+   */
+  private fitMore(k: number, b: number, open: (t: Tunnel) => boolean): Tunnel | null {
+    const L = this.fp.sectionLength, s0 = k * L, bc = this.fp.bandCenter(b);
+    // (all that is laid there, lines and all; one of the section above may reach in, and so may the flight off its last drop)
+    const hits = [...this.fp.section(k - 1, b).filter((f) => f.s + f.length > s0 - DROP_CLEAR), ...this.fp.section(k, b)];
+    const drops = hits.filter((f) => f.kind === 'cliff' || f.kind === 'rockBand' || f.kind === 'crevasse' || f.runIn !== undefined);
+    const landed = (t: Tunnel): boolean => drops.some((f) => f.s < t.sa && f.s + f.length + DROP_CLEAR > t.sa && Math.abs(f.lateral - t.l) < f.width / 2 + this.sideOf(t));
+    const others = this.zoned(k - 1, b);
+    for (const kind of KINDS) {
+      if (kind.dig > 0 || kind.long) continue;
+      const to = s0 + L - EDGE - kind.len, room = BAND_HALF - (TUBE_W + Math.max(HUMP_MARGIN, kind.amp + 3) + HUMP_SIDE), n = Math.floor(room / MORE_STEP);
+      const first = hash2(this.seed ^ 0x51d7, this.key(k, b)) % (2 * n + 1);
+      for (let i = 0; i <= 2 * n; i++) {
+        const l = bc + (((first + i * 4) % (2 * n + 1)) - n) * MORE_STEP;
+        for (let from = s0 + 20; from <= to; ) {
+          const t = this.fit(k, b, 0, 7, kind, from, to, l, hits);
+          if (!t) break;
+          const side = this.sideOf(t);
+          if (open(t) && !others.some((q) => q.sa < t.sb + 30 && q.sb + 30 > t.sa && Math.abs(q.l - l) < this.sideOf(q) + side + 10) && !landed(t) && !this.flownOver(t, hits)) { t.more = true; return t; }
+          from = t.sa + 12;
+        }
+      }
+    }
+    const end = s0 + L - EDGE, n = Math.floor((BAND_HALF - TUBE_W - SLIM_MARGIN - SLIM_SIDE) / SLIM_STEP), first = hash2(this.seed ^ 0x2b91, this.key(k, b)) % (2 * n + 1);
+    for (const len of MORE_LENS) for (let i = 0; i <= 2 * n; i++) for (let a = s0 + 20; a + len <= end; a += 4) {
+      const t = this.slimAt(k, b, 0, a, bc + (((first + i * 9) % (2 * n + 1)) - n) * SLIM_STEP, false, len, end, hits, others);
+      if (t && open(t) && !landed(t) && !this.flownOver(t, hits)) { t.id = 2 ** 45 + (this.key(k, b) * 8 + 7) * 4 + 1; t.more = true; return t; }
+    }
+    return null;
+  }
+
   /** Near a heli drop or the summit (they stand on clean peaks)? */
   private atPeak(a: number, e: number, l: number): boolean {
     for (const p of this.fp.peaks) if (p.s > a - 140 && p.s < e + 140 && Math.abs(p.l - l) < 160) return true;
@@ -405,12 +473,12 @@ export class Tunnels {
   private fitGallery(k: number, b: number): Tunnel | null {
     const hits = this.fp.laidOut(k, b), g = hits.find((f) => f.kind === 'couloir' && f.deck > 0);
     if (!g || k < 1) return null;
-    const spurs = [...((k & 1) === 0 ? this.laid(k - 1, b) : this.tunnels(k - 1, b)), ...this.laid(k, b)];
+    const spurs = [...((k & 1) === 0 ? this.laid(k - 1, b) : this.zoned(k - 1, b)), ...this.laid(k, b)];
     const mid = (GAL_OUT + GAL_IN) / 2, amp = (GAL_OUT - GAL_IN) / 2, first = hash2(this.seed ^ 0x6a11, this.key(k, b)) & 1 ? 1 : -1;
     for (const sd of [first, -first]) for (const len of GAL_LENS) for (let a = g.s + 22; a + len <= g.s + g.length - 28; a += 6) {
       const sky0 = SKY_RAMP - SKY_DOWN;
       const main: Route = { side: sd, lifted: false, kick: NaN, from: sky0, to: sky0 + len };
-      const t: Tunnel = { id: 2 ** 45 + ((k * 64 + b + 32) * 8 + 5) * 4, sa: a - sky0, sb: a + len, l: g.lateral + sd * mid, amp, waves: 0, hump: 0, dig: 0, routes: [main], prof: null, gorge: g };
+      const t: Tunnel = { id: 2 ** 45 + (this.key(k, b) * 8 + 5) * 4, sa: a - sky0, sb: a + len, l: g.lateral + sd * mid, amp, waves: 0, hump: 0, dig: 0, routes: [main], prof: null, gorge: g };
       if (this.atPeak(t.sa, t.sb, t.l) || !this.roadClear(t.sa, t.sb, t.l, this.reachOf(t))) continue;
       if (!this.galleryFits(t, g, hits, spurs)) continue;
       const top = this.fp.heightAt(g, t.sa - g.s, g.lateral + sd * SKY_AT);
@@ -476,7 +544,7 @@ export class Tunnels {
     // (one of an even section may run on into the next; an odd section's keeps clear of it)
     const even = (k & 1) === 0, L = this.fp.sectionLength, s0 = k * L, bc = this.fp.bandCenter(b), end = s0 + (even ? 2 * L - 30 : L - 8);
     const hits = even ? [...this.fp.laidOut(k, b), ...this.fp.laidOut(k + 1, b)] : this.fp.laidOut(k, b);
-    const others = even ? [...this.laid(k - 1, b), ...this.laid(k, b), ...this.laid(k + 1, b)] : [...this.tunnels(k - 1, b), ...this.laid(k, b)];
+    const others = even ? [...this.laid(k - 1, b), ...this.laid(k, b), ...this.laid(k + 1, b)] : [...this.zoned(k - 1, b), ...this.laid(k, b)];
     // The first place that fits and whose run-in keeps fast riders on the snow; where there is none, the first that fits.
     let rough: Tunnel | null = null;
     const calm = (a: number, l: number, roof: boolean): Tunnel | null => {
@@ -527,7 +595,7 @@ export class Tunnels {
     }
     if (this.atPeak(a, e, l) || !this.smooth(a, e, l, TUBE_W, hits) || !this.roadClear(a, e, l, side)) return null;
     const route: Route = { side: -1, lifted: false, kick: NaN, from: 0, to: roof ? ROOF_LIP + 3 : len };
-    const t: Tunnel = { id: 2 ** 45 + ((k * 64 + b + 32) * 8 + 6) * 4 + n, sa: a, sb: e, l, amp: 0, waves: 0, hump: SLIM_HUMP, dig: 0, routes: [route], prof: null, slim: true };
+    const t: Tunnel = { id: 2 ** 45 + (this.key(k, b) * 8 + 6) * 4 + n, sa: a, sb: e, l, amp: 0, waves: 0, hump: SLIM_HUMP, dig: 0, routes: [route], prof: null, slim: true };
     if (roof) t.end = ROOF_LIP;
     if (roof && !(this.layBack(t) && this.roofLands(t, hits))) return null;
     return t;
@@ -570,7 +638,7 @@ export class Tunnels {
       routes.push({ side: r === 0 ? -1 : 1, lifted: r === 1, kick: r === 0 && kind.hall ? 0 : NaN });
     }
     // (unique over section, band, line and place in the band: rails and props are kept by it)
-    const t: Tunnel = { id: 2 ** 45 + ((k * 64 + b + 32) * 8 + line) * 4 + n, sa: 0, sb: 0, l, amp: kind.amp, waves: kind.waves, hump: kind.hump, dig: kind.dig, routes, prof: null };
+    const t: Tunnel = { id: 2 ** 45 + (this.key(k, b) * 8 + line) * 4 + n, sa: 0, sb: 0, l, amp: kind.amp, waves: kind.waves, hump: kind.hump, dig: kind.dig, routes, prof: null };
     // (the whole system inside the band: nothing outside it ever has to ask about it)
     if (Math.abs(l - this.fp.bandCenter(b)) + this.sideOf(t) > BAND_HALF) return null;
     if (t.dig > 0) return this.fitDug(t, kind.len, kind.max, from, to, hits);
