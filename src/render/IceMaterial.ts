@@ -46,6 +46,30 @@ export const ICE_LAYERS_GLSL = /* glsl */ `
     #endif
   }`;
 
+/**
+ * Shallow cups that wind and melting hollow out of ice, close together with sharp rims between them
+ * (scallops). One read for each: a texel holds the numbers of four neighbouring cells. q in cups;
+ * returns which way the surface tilts (xy, for a cup one metre wide and deep) and how near the rim (z, 0..1).
+ * Needs ICE_CELL(ivec2), four random numbers 0..1 a cell (SnowGrain's snowCells).
+ */
+export const ICE_CUPS_GLSL = /* glsl */ `
+  vec3 iceCups(vec2 q) {
+    vec2 i = floor(q), f = q - i;
+    vec4 a = ICE_CELL(ivec2(i)), x = vec4(f.x, f.x - 1.0, f.x, f.x - 1.0) - (a - 0.5) * 0.46, y = vec4(f.y, f.y, f.y - 1.0, f.y - 1.0) - (fract(a * 37.3) - 0.5) * 0.46, d = x * x + y * y;
+    vec3 p = d.x < d.y ? vec3(x.x, y.x, d.x) : vec3(x.y, y.y, d.y), r = d.z < d.w ? vec3(x.z, y.z, d.z) : vec3(x.w, y.w, d.w);
+    vec3 n = p.z < r.z ? p : r;
+    float next = min(p.z < r.z ? r.z : p.z, p.z < r.z ? max(d.x, d.y) : max(d.z, d.w));
+    float rim = 1.0 - smoothstep(0.0, 0.34, next - n.z);
+    return vec3(n.xy * 2.0 * (1.0 - rim * rim), rim);
+  }`;
+
+/** By moonlight colours fade: the ice is a dark grey-blue, its edges pale. */
+export const ICE_NIGHT_GLSL = /* glsl */ `
+  uniform float uIceNight;
+  vec3 iceNight(vec3 c) {
+    return mix(c, dot(c, vec3(0.30, 0.45, 0.25)) * vec3(0.56, 0.77, 1.12), uIceNight * 0.76);
+  }`;
+
 /** The game's sky as a mirror shows it (no environment map to load), and the snow below the horizon. */
 export const ICE_SKY_GLSL = /* glsl */ `
   uniform vec3 uIceZenith, uIceCool, uIceHorizon, uIceSun;
@@ -57,20 +81,115 @@ export const ICE_SKY_GLSL = /* glsl */ `
   }`;
 
 /** Where the material reads the light from: by reference, so the time of day moves it (living/DayCycle writes these objects). */
-const SKY = {
+export const ICE_SKY = {
   uIceSun: { value: SUN_DIR },
   uIceZenith: { value: PALETTE.zenith },
   uIceCool: { value: SKY_LOOK.cool },
   uIceHorizon: { value: PALETTE.horizon },
+  uIceNight: SKY_LOOK.night,
 };
 
 /** Another sun and sky than the game's own (which are bound already). Give the live objects, not copies. */
 export function setIceSky(sky: { sunDir?: THREE.Vector3; zenith?: THREE.Color; cool?: THREE.Color; horizon?: THREE.Color }): void {
-  if (sky.sunDir) SKY.uIceSun.value = sky.sunDir;
-  if (sky.zenith) SKY.uIceZenith.value = sky.zenith;
-  if (sky.cool) SKY.uIceCool.value = sky.cool;
-  if (sky.horizon) SKY.uIceHorizon.value = sky.horizon;
+  if (sky.sunDir) ICE_SKY.uIceSun.value = sky.sunDir;
+  if (sky.zenith) ICE_SKY.uIceZenith.value = sky.zenith;
+  if (sky.cool) ICE_SKY.uIceCool.value = sky.cool;
+  if (sky.horizon) ICE_SKY.uIceHorizon.value = sky.horizon;
 }
+
+/**
+ * The same ice in the terrain itself (SnowMaterial): serac faces, crevasse walls, and the walls and
+ * vaults of tunnels. That mesh says only where there is ice, how thin a tunnel's roof is and how far
+ * in one is, so the light's way is taken from those. Four pieces for SnowMaterial's four stages; they
+ * read vSnowWorld, vSnowSL (in a tunnel: metres round it and along it), vRelief.
+ */
+export const TERRAIN_ICE = {
+  pars: /* glsl */ `
+  #ifndef SNOW_DETAIL
+  #define ICE_LITE
+  #endif
+  #define ICE_NOISE(p) snowNoise(p)
+  #define ICE_CELL(i) texelFetch(uCells, (i) & 255, 0)
+  ${ICE_ABSORB_GLSL}
+  ${ICE_LAYERS_GLSL}
+  ${ICE_CUPS_GLSL}
+  ${ICE_NIGHT_GLSL}
+  ${ICE_SKY_GLSL}
+  float iceAll = 0.0, iceFrost = 0.0, iceWay = 5.0, iceCup = 0.0, iceBand = 0.5;
+  vec3 iceTilt = vec3(0.0), iceRound, iceAlong;
+  float icePx;
+  // Screen derivatives, read before any branch (inside one they are undefined at its edge): a pixel in
+  // metres, and the way round a tunnel and along it, as the mesh lays them.
+  void iceFrame() {
+    vec3 px = dFdx(vSnowWorld), py = dFdy(vSnowWorld); vec2 ax = dFdx(vSnowSL), ay = dFdy(vSnowSL);
+    float turn = ax.x * ay.y - ay.x * ax.y < 0.0 ? -1.0 : 1.0;
+    icePx = max(length(px), length(py));
+    iceRound = (px * ay.y - py * ax.y) * turn; iceAlong = (py * ax.x - px * ay.x) * turn;
+    iceRound /= max(length(iceRound), 1e-9); iceAlong /= max(length(iceAlong), 1e-9);
+  }
+  // One layer of cups on a face; ux, uy: which way the pattern runs in the world.
+  void iceCupsOn(vec2 q, vec3 ux, vec3 uy, vec2 size, float k) {
+    vec3 c = iceCups(mat2(0.87, 0.5, -0.5, 0.87) * (q / size));
+    c.xy = vec2(0.87 * c.x + 0.5 * c.y, -0.5 * c.x + 0.87 * c.y);
+    iceTilt += (ux * c.x + uy * c.y) * k;
+    iceCup += (c.y * 0.42 + c.z * 0.22 - 0.10) * k; // (one side of a cup faces the light that comes along it, and the rims stand in it)
+  }
+  // How ice looks at this place: its colour, and the globals above. tube 0..1: a tunnel's; dim: how light the mesh says it is.
+  vec3 terrainIce(float tube, float glow, float dim) {
+    vec3 p = vSnowWorld, n = normalize(vWorldGeoN);
+    float px = icePx;
+    iceBand = iceLayers(p, 0.5, px);
+    // Cups: in a tunnel a forearm long, along the wind that blows through it; on a face in the open broader and half worn away.
+    float seen = 1.0 - smoothstep(0.06, 0.22, px), way = abs(n.x) / max(abs(n.x) + abs(n.z), 1e-4), side = smoothstep(0.35, 0.65, way);
+    vec2 q = tube > 0.5 ? vSnowSL : side > 0.5 ? p.zy : p.xy;
+    vec3 grain = textureLod(uGrain, q * 0.21, log2(max(px * 54.0, 1.0))).rgb - 0.5;
+    float old = snowNoise(vec2(dot(p, vec3(0.52, 0.31, 0.44)), dot(p, vec3(-0.30, 0.47, 0.22))));
+    if (seen > 0.01) {
+      vec2 bend = vec2(old - iceBand * 0.3, iceBand * 0.4 - old * 0.7) * 1.1 + grain.xy * 0.12;
+      if (tube > 0.01) iceCupsOn(vSnowSL + bend, iceRound, iceAlong, vec2(0.30, 0.42), seen * tube);
+      if (tube < 0.99) {
+        float k = seen * (1.0 - tube) * 0.8 * smoothstep(0.25, 0.65, old);
+        if (side > 0.01) iceCupsOn(p.zy + bend, vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), vec2(0.55, 0.75), k * side);
+        if (side < 0.99) iceCupsOn(p.xy + bend, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec2(0.55, 0.75), k * (1.0 - side));
+      }
+    }
+    // White and rough where it is weathered: much of a face in the open, hardly anything in a tunnel.
+    iceFrost = smoothstep(0.50, 0.85, old * 0.72 + iceBand * 0.30 + grain.z * 0.5 - tube * 0.20) * 0.8;
+    // How much ice the light has come through: little at the mouths and under a thin roof, a lot deep in.
+    float inside = clamp(-vRelief.y, 0.0, 1.0);
+    iceWay = mix(3.2 + 2.6 * clamp(vRelief.x, -0.8, 1.0), mix(1.2 + 7.0 * inside, 0.7, glow), tube) * (1.25 - 0.5 * iceBand);
+    vec3 c = iceBody(clamp(0.44 + (iceBand - 0.5) * 0.75 + (old - 0.5) * 0.45 + grain.z * 0.35, 0.0, 1.0)) * mix(vec3(1.0), iceThrough(iceWay * 0.30), 0.7);
+    c = mix(c, vec3(0.74, 0.87, 0.95), iceFrost);
+    iceCup = 1.0 + iceCup + grain.z * 0.8;
+    c *= iceCup;
+    return c * mix(1.0, clamp(dim * 1.15 + 0.12, 0.0, 1.0), tube);
+  }`,
+  /** Its light, in place of the snow's. */
+  light: /* glsl */ `
+          if (iceAll > 0.001) {
+            #if NUM_HEMI_LIGHTS > 0
+            vec3 skyI = hemisphereLights[0].skyColor, gndI = hemisphereLights[0].groundColor;
+            #else
+            vec3 skyI = vec3(0.0), gndI = vec3(0.0);
+            #endif
+            #if NUM_DIR_LIGHTS > 0
+            vec3 sunI = directionalLights[0].color;
+            #else
+            vec3 sunI = vec3(0.0);
+            #endif
+            float inI = clamp(-vRelief.y, 0.0, 1.0);
+            vec3 ice = reflectedLight.directDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular
+              + reflectedLight.indirectDiffuse * mix(vec3(1.45, 1.30, 0.80), vec3(1.0, 1.04, 0.86), iceFrost);
+            // Daylight that has come through the ice: turquoise at the mouths and under a thin roof, deep blue far in.
+            ice += iceThrough(iceWay) * exp(-0.09 * iceWay) * (skyI * mix(0.42, 0.28, inI) + sunI * 0.075 * (1.0 - 0.6 * inI)) * (0.72 + 0.56 * iceBand) * iceCup * (1.0 - 0.6 * iceFrost);
+            ice += skyI * vec3(0.045, 0.05, 0.045) * inI * iceCup; // (and what the bubbles have scattered on the way, nearly white)
+            // The sky mirrored; in a tunnel what is mirrored is more blue ice.
+            vec3 back = mix(iceSky(reflect(-V, Nw), gndI * 0.32), iceThrough(3.0 + 3.0 * inI) * skyI * mix(0.9, 0.30, inI), smoothstep(0.0, 0.2, tunnelIce));
+            ice += back * (0.02 + 0.98 * pow(1.0 - ndv, 5.0)) * (1.0 - 0.8 * iceFrost);
+            ice = mix(ice, vec3(dot(ice, vec3(0.299, 0.587, 0.114))), 0.16); // (never the blue of a neon tube)
+            outgoingLight = mix(outgoingLight, iceNight(ice), iceAll);
+          }`,
+} as const;
 
 const VARYINGS = /* glsl */ `
   varying vec4 vIce;
@@ -84,9 +203,9 @@ const VARYINGS = /* glsl */ `
 export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0 });
   mat.name = 'glacier ice';
-  mat.customProgramCacheKey = () => `glacier-ice-v1-${opts.desktop ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `glacier-ice-v2-${opts.desktop ? 1 : 0}`;
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, SKY, { uCells: { value: snowCells() }, uGrain: { value: snowGrain() } });
+    Object.assign(shader.uniforms, ICE_SKY, { uCells: { value: snowCells() }, uGrain: { value: snowGrain() } });
     if (!opts.desktop) shader.defines = { ...(shader.defines ?? {}), ICE_LITE: '' };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nattribute vec4 aIce;\nattribute vec4 aIceB;\nattribute vec2 aIceU;${VARYINGS}`)
@@ -113,7 +232,10 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
         }
         #define ICE_NOISE(p) iceNoise(p)
         ${ICE_ABSORB_GLSL}
+        #define ICE_CELL(i) texelFetch(uCells, (i) & 255, 0)
         ${ICE_LAYERS_GLSL}
+        ${ICE_CUPS_GLSL}
+        ${ICE_NIGHT_GLSL}
         ${ICE_SKY_GLSL}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         // (Edges are smoothed by reading past a triangle's rim: on a sliver that is far past it, and light
@@ -147,7 +269,7 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
         iceFrost = max(iceFrost, iceBlown * 0.9);
         // Years: clear and white layers.
         float iceBand = iceLayers(vIceP, iceKey, icePx);
-        float iceBub = clamp(0.46 + (iceBand - 0.5) * 0.95 + (iceOld - 0.5) * 0.5 - 0.30 * iceGap, 0.0, 1.0);
+        float iceBub = clamp(0.46 + (iceBand - 0.5) * 0.80 + (iceOld - 0.5) * 0.5 - 0.30 * iceGap, 0.0, 1.0);
         vec3 iceCol = iceBody(iceBub) * mix(1.0, 0.72, smoothstep(2.0, 9.0, ice0.z * 25.5));
         // Seen into: cracks and clouds of bubbles under the surface, shifting as the eye moves.
         vec3 iceR = refract(-iceV, iceN0, 0.763);
@@ -170,6 +292,29 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
         // The light that lies in the cups and creases (without it a face in the shade is one smooth wash of colour).
         float iceCup = 1.0 + (iceT1.z * 0.9 + iceT2.z * 0.75) * (1.0 - 0.6 * iceSnow);
         iceCol *= iceCup;
+        // Close by, one size finer: cups two hands wide, hair cracks, single bubbles. Gone at 25 m, and then it costs nothing.
+        vec2 iceDimple = vec2(0.0);
+        #ifdef ICE_LITE
+        float iceFine = (1.0 - smoothstep(4.0, 10.0, iceDist)) * (1.0 - iceSnow);
+        #else
+        float iceFine = (1.0 - smoothstep(9.0, 25.0, iceDist)) * (1.0 - iceSnow);
+        #endif
+        if (iceFine > 0.01) {
+          vec2 bend = vec2(iceOld - iceBand * 0.3, iceBand * 0.4 - iceOld * 0.7) * 1.1 + iceT1.xy * 0.10;
+          vec3 cup = iceCups(mat2(0.87, 0.5, -0.5, 0.87) * ((iceUv + bend) * vec2(3.1, 2.3)) + iceKey * 50.0);
+          cup *= (smoothstep(0.36, 0.58, iceOld) * 0.85 + 0.15) * iceFine; // (here worn into the face, there hardly begun)
+          iceDimple = vec2(0.87 * cup.x + 0.5 * cup.y, -0.5 * cup.x + 0.87 * cup.y);
+          iceCol *= 1.0 + iceDimple.y * 0.30 + cup.z * 0.18 - 0.06 * iceFine;
+          #ifndef ICE_LITE
+          vec2 q = iceUv + iceIn * 0.04;
+          float hair = max(iceCracks(q * vec2(3.1, 2.4) + 17.0, iceKey), 0.8 * iceCracks(q.yx * vec2(2.1, -3.7) + 53.0, iceKey));
+          iceCol = mix(iceCol, vec3(0.86, 0.95, 0.99), hair * iceFine * 0.38);
+          vec2 c = (iceUv + iceIn * 0.09) * 21.0, ci = floor(c);
+          vec4 b = ICE_CELL(ivec2(ci));
+          float dot0 = length(c - ci - 0.2 - 0.6 * b.xy) - 0.03 - 0.17 * b.z * b.z * b.z;
+          iceCol = mix(iceCol, vec3(0.80, 0.93, 0.98), (1.0 - smoothstep(-icePx * 14.0, 0.03 + icePx * 14.0, dot0)) * step(1.02 - 0.55 * smoothstep(0.50, 0.75, iceNoise(iceUv * 1.1 + 33.0)), b.w) * (1.0 - smoothstep(0.012, 0.03, icePx)) * iceFine * (1.0 - iceFrost) * 0.5);
+          #endif
+        }
         // Down in the cracks only blue is left.
         iceCol *= mix(vec3(1.0), vec3(0.10, 0.24, 0.40), iceGap);
         iceCol = mix(iceCol, vec3(0.94, 0.96, 1.0), iceSnow);
@@ -190,6 +335,7 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
           vec2 t = iceT1.xy * 0.9 + iceT2.xy * 0.32;
           #endif
           t *= mix(1.0, 0.34, iceSnow);
+          t += iceDimple * 0.24;
           iceN = normalize(iceN0 - iceT * t.x - iceB * t.y);
           normal = normalize((viewMatrix * vec4(iceN, 0.0)).xyz);
         }`)
@@ -206,6 +352,8 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
           #endif
           float sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)));
           // (the shade's light is blue already: on blue ice it would come out like ink)
+          // (and it comes from above: what looks up is lit, what hangs over is not)
+          outgoingLight *= mix(1.0, 0.86 + 0.85 * iceN.y, (1.0 - sunlit) * (1.0 - iceSnow));
           outgoingLight *= mix(vec3(1.0), mix(vec3(1.5, 1.32, 0.76), vec3(1.0, 1.04, 0.84), iceFrost), (1.0 - sunlit) * (1.0 - iceSnow));
           float clear = (1.0 - iceSnow) * (1.0 - 0.55 * iceFrost);
           float rise = clamp(uIceSun.y, 0.05, 1.0), flatWay = sqrt(max(0.01, 1.0 - rise * rise));
@@ -230,10 +378,15 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
           // Snow on it as the slope's own is (SnowMaterial): white in the shade too, warm and soft toward the low sun.
           vec3 white = outgoingLight * vec3(0.97, 1.0, 1.08);
           float shade = dot(white, vec3(0.299, 0.587, 0.114));
-          white = mix(white, shade * vec3(0.87, 0.97, 1.17), (1.0 - sunlit) * 0.85) * mix(1.34, 1.0, sunlit);
+          white = mix(white, shade * vec3(0.82, 0.97, 1.24), (1.0 - sunlit) * 0.85) * mix(1.12, 1.0, sunlit);
           white += vec3(0.07, 0.085, 0.11) * pow(1.0 - ndv, 4.0) * (1.0 - 0.5 * sunlit) + vec3(0.09, 0.105, 0.13) * pow(1.0 - ndv, 2.0) * sunlit;
           white += vec3(1.0, 0.74, 0.42) * pow(max(dot(-iceV, uIceSun), 0.0), 3.0) * sunlit * 0.32 * (0.35 + 0.65 * (1.0 - ndv));
-          outgoingLight = mix(outgoingLight, white, iceSnow);
+          // Lying on the ice it is loose and thin at its lip, and the sky lights it from all round: in the shade a pale blue,
+          // with the sun coming through the edge. (What is drifted against the foot has no block's number: that is the slope's own snow.)
+          float cap = step(0.002, iceKey) * (1.0 - sunlit), lip = ice0.w * cap;
+          white = mix(white, shade * vec3(1.36, 1.78, 2.42), cap * 0.85);
+          white += sunC * (vec3(0.050, 0.052, 0.058) * (0.25 + 0.75 * facing) + vec3(0.008, 0.014, 0.026)) * lip;
+          outgoingLight = mix(iceNight(outgoingLight), white, iceSnow);
           #ifndef ICE_LITE
           // Glints: single crystals on frosted faces and edges that happen to mirror the sun.
           float near = 1.0 - smoothstep(35.0, 80.0, iceDist);
