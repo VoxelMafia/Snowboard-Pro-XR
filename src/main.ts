@@ -71,6 +71,7 @@ import { TrickView, parseTrickCam } from './render/TrickView';
 import { ChaseCamera } from './render/ChaseCamera';
 import { TubeCamera } from './render/TubeCamera';
 import { createRiderTrack, poseFromInput, RiderModel, type RiderPose } from './render/RiderModel';
+import { RiderShadow } from './render/RiderShadow';
 import { easeLean } from './render/RidingLean';
 import { trackToBoard } from './vr/AvatarTracking';
 import { RailRenderer } from './render/RailRenderer';
@@ -333,6 +334,9 @@ scene.add(rig.root);
 // In VR third person is a comfort 'drone' view (see XRRig).
 const riderModel = new RiderModel(quality.name === 'quest' ? 0.65 : 1);
 rig.board.add(riderModel.root);
+// The rider's own sharp sun shadow: arms, hood and folds shade the clothes, seen from outside and from their own eyes.
+const ownShade = safeLevel < 1 ? new RiderShadow(quality.name === 'quest' ? 512 : 1024) : null, ownShadeAt = new THREE.Vector3();
+if (ownShade) { rig.pov.castInto(ownShade); void riderModel.ready.then(() => riderModel.castInto(ownShade)); }
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
 const feetOut: [number, number] = [0, 0];
 const chase = new ChaseCamera();
@@ -398,6 +402,7 @@ const xr = new XRMode(renderer, camera, rig.hud, quality, () => { sound.wake(); 
   if (useMenu) { flow.begin(false); openMenu(); } else beginSitting();
 });
 scene.add(xr.rig.dolly);
+if (ownShade) xr.rig.body.castInto(ownShade);
 carSave.bindHeadset(xr.manager.head);
 /** Calm or full, chosen on the page or on the stop card in the headset; the first ride of all is one calm minute. */
 const vrRide = new VrRidePolicy(browserStore(), params.get('vrride'));
@@ -1750,6 +1755,7 @@ function renderFrame(alpha: number): void {
     renderer.info.reset();
     post.dream = flow.state === 'dream' ? 1 : 0;
   }
+  ownShade?.draw(renderer, (riderModel.root.visible ? riderModel : xr.active ? xr.rig.body : rig.pov).centre(ownShadeAt), SUN_DIR);
   if (post && !xr.active) post.render(dt);
   else renderer.render(scene, camera);
   heli?.giveBack(camera);

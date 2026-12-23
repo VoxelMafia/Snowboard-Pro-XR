@@ -6,6 +6,7 @@ import { fabric } from './Fabric';
 import { Loft, profile, superellipse } from './Loft';
 import { mergeByMaterial } from './MergeStatic';
 import { MeshBatch } from './MeshBatch';
+import { shadeByRider, type RiderShadow } from './RiderShadow';
 import type { RiderSkin } from './RiderSkin';
 import type { RiderShell } from './RiderShell';
 
@@ -687,6 +688,7 @@ export class RiderModel {
     // The hard kit left (helmet, mitts, gaiter) is dark: without the jacket's warm sheen on it, mitts read black, not grey.
     const cloth = (this.batch.mesh.material as THREE.Material).clone();
     if (cloth instanceof THREE.MeshPhysicalMaterial) { cloth.sheenColor.set(0x3a3d42); cloth.sheen = 0.5; }
+    shadeByRider(cloth);
     for (const b of [this.batch, this.povBatch]) {
       this.root.remove(b.mesh);
       b.mesh.geometry.dispose();
@@ -697,13 +699,22 @@ export class RiderModel {
     for (const mitt of this.mitts) mitt.traverse((part) => { if (part instanceof THREE.Mesh) povParts.push(part); });
     // What is left is hard kit that only moves as whole pieces.
     this.batch = new MeshBatch(this.root, parts, cloth, true);
-    this.batch.mesh.receiveShadow = false;
     this.povBatch = new MeshBatch(this.root, povParts, cloth, true);
     this.skin = skin;
     this.root.add(skin.object);
     this.setFirstPersonPartsOnly(this.firstPersonPartsOnly);
     this.update(0, this.sm);
   }
+
+  /** Let `shadow` draw the rider: the clothes whole, the hard kit with fewer triangles. Once the clothes are on (`ready`). */
+  castInto(shadow: RiderShadow): void {
+    this.skin?.object.traverse((o) => { if (o instanceof THREE.Mesh) shadow.cast(o); });
+    shadow.cast(this.batch.mesh, 0.012);
+    shadow.cast(this.povBatch.mesh, 0.012);
+  }
+
+  /** Middle of the hips, world. */
+  centre(out: THREE.Vector3): THREE.Vector3 { return this.root.localToWorld(out.copy(this.hip)); }
 
   /** Show the driver's headless jacket, articulated pants, sleeves and mitts in the camera. */
   setFirstPersonPartsOnly(on: boolean): void {

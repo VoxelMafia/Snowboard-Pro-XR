@@ -1,4 +1,4 @@
-import { SUN_DIR } from './Sun';
+import { SUN_DIR, SUN_FAR, SUN_NEAR } from './Sun';
 import * as THREE from 'three';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 import { makeBackdrop } from './Backdrop';
@@ -201,8 +201,8 @@ export class Environment {
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -shadowExtent;
     cam.right = cam.top = shadowExtent;
-    cam.near = 1;
-    cam.far = 400;
+    cam.near = SUN_NEAR;
+    cam.far = SUN_FAR;
     this.sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
     this.sun.shadow.radius = shadowMapSize >= 2048 ? 3.5 : 1.5; // wider penumbra on desktop
     this.sun.shadow.bias = -0.0004;

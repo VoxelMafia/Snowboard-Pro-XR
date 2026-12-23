@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Environment } from '../render/Environment';
+import { Environment, SUN_DIR } from '../render/Environment';
+import { RiderShadow } from '../render/RiderShadow';
+import { stableShadows } from '../render/StableShadows';
 import { bootsOf, makeBoardModel, setBoardGlow } from '../render/BoardModel';
 import { RiderModel, type RiderPose } from '../render/RiderModel';
 
@@ -10,6 +12,7 @@ import { RiderModel, type RiderPose } from '../render/RiderModel';
  * ?pose=stand|toe|heel|crouch|grab|air|windup|wobble|cycle|hold|idle|carve|heelcarve|nosepress|tailpress|spin|tuck|layout|cork|rail|boardslide|blindslide|poke|bone|shifty|land  &grab=Indy|Method|... &take (reach, hold, let go in a loop)  &switch  &sink=0..1  ?yaw=rad  ?dist=m  ?board (board only, close)
  */
 const params = new URLSearchParams(location.search);
+stableShadows();
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -26,11 +29,13 @@ ground.receiveShadow = true;
 scene.add(ground);
 
 const board = makeBoardModel();
+const ownShade = params.has('noshade') ? null : new RiderShadow(Number(params.get('shade') ?? 1024)), hips = new THREE.Vector3();
 setBoardGlow(Number(params.get('night') ?? 0)); // ?night=1 shows the edge glowing
 board.position.y = 0.002;
 const rider = new RiderModel();
 if (!params.has('board')) board.add(rider.root);
 scene.add(board);
+if (ownShade) void rider.ready.then(() => rider.castInto(ownShade));
 let tris = 0;
 board.traverse((o) => { if (o instanceof THREE.Mesh) { const g = o.geometry as THREE.BufferGeometry; tris += (g.index ? g.index.count : g.getAttribute('position').count) / 3; } });
 
@@ -125,6 +130,8 @@ renderer.setAnimationLoop(() => {
   if (lifted) board.position.y += 0.75; // air poses hang above the snow so a tweaked board is clear of it
   rider.tweakBoard(board);
   env.update(camera.position, controls.target);
+  board.updateMatrixWorld();
+  ownShade?.draw(renderer, rider.centre(hips), SUN_DIR);
   renderer.render(scene, camera);
   info.textContent = `pose ${which} | rider+board ${Math.round(tris)} tris | calls ${renderer.info.render.calls}`;
 });
