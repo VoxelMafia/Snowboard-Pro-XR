@@ -39,7 +39,6 @@ Every fifth round only makes things faster or smaller.
 ## The list (worst first)
 
 Graphics
-- [ ] First turn from the summit: for about a second the rider and the board come apart in the deep snow (frames 40 to 60 of `startpicture.mjs`).
 - [ ] The giant mountain from the air: a smooth pyramid. Side ridges that split, rock on ribs and steep steps, snow in the gullies (its shape belongs to the mountain's own thread).
 - [ ] The chase camera ends up inside a tree's boughs (`look.mjs --giant=1 --only=face-3`).
 - [ ] No contact shadow where board, rider, trees and rocks meet the snow.
@@ -129,3 +128,4 @@ Seen, next to helmet camera footage: arms and legs were tubes with flat facets, 
 - **Headset, ground beside the run.** The coarse ring only began 384 m ahead, so to the side the slope ended in a cut edge with logs hanging in the haze. It runs alongside now, as on desktop, for about 3k triangles.
 - **Headset, woven pattern.** The 2.3 m grain repeated visibly in shaded snow 100 m off. It fades out by 50 m; a turned grain ten times as wide takes over.
 - **Jump from the helicopter.** The landing froze for a moment: the first number with a thousands comma loaded the browser's language tables (25 ms), the first trick text had its whole spare buffer measured, and rails were copied into their merged meshes number by number. All three are gone; a ropeway is built in one frame and drawn in the next.
+- **Rider and board apart just after the start.** The feet were on the board all along. Slow, the board lies deep, and the track only opened behind it: from behind the slope hid all but the tail. While it lies deep the track now opens ahead of the nose.
