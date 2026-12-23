@@ -454,7 +454,7 @@ outgoingLight = mix(outgoingLight, dot(outgoingLight, vec3(0.299, 0.587, 0.114))
   // Smooth nylon against the light: the sun runs along the edge of the body and picks out the backs of the folds.
   vec3 eye = normalize(vViewPosition), sun = directionalLights[0].direction;
   float graze = 1.0 - min(1.0, abs(dot(normal, eye))), behind = 0.25 + 0.75 * smoothstep(-0.2, 0.8, -dot(eye, sun));
-  outgoingLight += directionalLights[0].color * (pastRider() * clothOpen * behind * smoothstep(-0.15, 0.55, dot(normal, sun)) * 0.16 * graze * graze * graze) * (1.0 - snowLies);
+  outgoingLight += directionalLights[0].color * (pastRider() * clothOpen * behind * smoothstep(-0.15, 0.55, dot(normal, sun)) * 0.4 * graze * graze * graze) * (1.0 - snowLies);
 }
 #endif
 #include <opaque_fragment>`);
@@ -585,7 +585,7 @@ export class BodyShell {
   private wear(): THREE.Mesh {
     // Smooth shell cloth with a soft sheen. No snow specks: on a surface this close to the eyes
     // they read as facets, and the point of the one skin is that it has none.
-    const mat = fabric({ color: 0xffffff, vertexColors: true, roughness: 0.66, sheen: 0.22, sheenColor: OUTFIT.sheen, snow: 0, bounce: 2.2, side: THREE.DoubleSide });
+    const mat = fabric({ color: 0xffffff, vertexColors: true, roughness: 0.66, sheen: 0.22, sheenColor: OUTFIT.sheen, snow: 0, bounce: 5, side: THREE.DoubleSide });
     mat.emissive.set(0x171615); // snow bounce: seen against the low sun, the body must not go to silhouette
     mat.normalMap = null; // (it needs texture coordinates; the folds do not)
     folds(mat, this.folded);
