@@ -30,6 +30,8 @@ export const LEAST = 3.4, MOST = 170, TREETOPS = 15;
 /** Height it takes off to, and height over the snow a rider jumps from; at most JUMP_MOST and JUMP_FAST. */
 export const TAKE_OFF = 26, JUMP_FROM = 4.2, JUMP_MOST = 8.5, JUMP_FAST = 14;
 const CLIMB = 13, SINK = 19;
+/** Following a face that falls away it sinks faster than that, at most this fast on the screen and in the headset; a steeper face is flown slower. */
+const FOLLOW = 30, FOLLOW_GENTLE = 22;
 /** Fastest turn in the headset, rad/s (by looking it is two thirds of this). */
 const GENTLE = 0.45;
 
@@ -84,15 +86,21 @@ export class FlightModel {
     }
     if (this.hold > 0) this.hold = Math.max(LEAST, this.hold);
 
-    // The snow ahead: a slope coming up is climbed in time.
-    let want = this.ground + Math.max(this.hold, this.hold > 0 ? this.floor : 0), rise = 0;
-    if (this.hold > 0) for (let i = 1; i <= 5; i++) {
-      const t = i * 0.7, g = w.height(this.x + this.vx * t, this.z + this.vz * t);
+    // The snow ahead: a slope coming up is climbed in time, a face falling away is followed down, and
+    // the sinking ends before the valley does. (Looking as far ahead as it takes to stop sinking.)
+    const most = this.gentle ? FOLLOW_GENTLE : FOLLOW, soft = this.gentle ? 5 : 9, v = this.speed;
+    let want = this.ground + Math.max(this.hold, this.hold > 0 ? this.floor : 0), rise = 0, steep = 0;
+    if (this.hold > 0) for (let i = 1; i <= 6; i++) {
+      const t = i * (this.gentle ? 0.8 : 0.6), g = w.height(this.x + this.vx * t, this.z + this.vz * t);
       if (g !== g) break;
-      if (i === 1) rise = (g - this.ground) / t;
+      const r = (g - this.ground) / t;
+      if (i === 1) rise = r; else if (rise < 0) rise = Math.max(rise, Math.min(0, r));
+      if (v > 3) steep = Math.max(steep, -r / v);
       want = Math.max(want, g + Math.min(this.hold, 16));
     }
-    const vy = clamp((want - this.y) * 0.9 + rise, -SINK, CLIMB), a = (this.gentle ? 5 : 9) * dt;
+    // (too high: down only as fast as it can still ease off again)
+    const off = want - this.y, back = off > 0 ? off * 0.9 : -Math.min(-off * 0.9, Math.sqrt(1.2 * soft * -off));
+    const vy = clamp(back + rise, Math.min(-SINK, Math.max(rise, -most) - 6), CLIMB), a = soft * dt;
     this.vy += clamp(vy - this.vy, -a, a);
 
     // Turning: with the turn stick, and with the slide stick too once it flies forward (then it banks round instead of slipping).
@@ -103,12 +111,12 @@ export class FlightModel {
 
     // Not enough room under it for this slope: slower, until it has climbed.
     const short = clamp(1 - (want - this.y - 3) / 22, 0.12, 1);
-    const top = topSpeed(Math.min(this.clear, this.hold)) * (this.hold > 0 ? short : 0);
+    const top = Math.min(topSpeed(Math.min(this.clear, this.hold)) * (this.hold > 0 ? short : 0), steep > 0 ? Math.max(CREEP, most / steep) : Infinity);
     const along = st.move * top * (st.move < 0 ? 0.4 : 1), across = st.slide * Math.min(top, 14) * (1 - flying);
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
     let ax = (fx * along - fz * across - this.vx) * 1.5, az = (fz * along + fx * across - this.vz) * 1.5;
-    const m = Math.hypot(ax, az), most = 8.5;
-    if (m > most) { ax *= most / m; az *= most / m; }
+    const m = Math.hypot(ax, az), hard = 8.5;
+    if (m > hard) { ax *= hard / m; az *= hard / m; }
     this.vx += ax * dt; this.vz += az * dt;
 
     this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt;
