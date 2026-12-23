@@ -5,6 +5,7 @@ import type { TileSource } from '../terrain/MountainClient';
 import { TILE, TileBaker, tileLayout, tunnelIdxCap, type TileGrid, type TileLayout } from '../terrain/TileBaker';
 import { createSnowMaterial } from './SnowMaterial';
 import { addSnowCap } from './SnowCap';
+import { JoinedTiles } from './JoinedTiles';
 import { birchGeometry, boulderGeometry, isModelDetail, seracBlockGeometry, spruceGeometry, stumpGeometry } from './Models';
 
 export interface TerrainRendererOptions {
@@ -41,6 +42,8 @@ export interface TerrainRendererOptions {
   faces?: number;
   /** Bare rings only: tiles further than this from the rider (m) are drawn with a quarter of the triangles. */
   coarseFrom?: number;
+  /** All tiles in one draw call (bare ground without cliffs and tunnels only: with `farLodOnly`, without shadows). */
+  joined?: boolean;
   /** Spread tile builds over frames (the game). Off, each update finishes up to two whole tiles (tools, tests). */
   spread?: boolean;
 }
@@ -181,6 +184,7 @@ export class TerrainRenderer {
   /** Adds one more (empty) slot, up to slotCap of them. */
   private readonly makeSlot: () => void;
   private readonly slotCap: number;
+  private readonly joined: JoinedTiles | null = null;
   readonly grid: TileGrid;
   private readonly layout: TileLayout;
   /** Where each of a slot's attributes lies in a baked tile. */
@@ -292,19 +296,25 @@ export class TerrainRenderer {
       g.setAttribute('color', new THREE.BufferAttribute(color, 3));
       g.setIndex(index);
       g.setDrawRange(0, this.gridIndices);
+      if (this.joined) for (const name in g.attributes) g.setAttribute(name, this.joined.part(name, this.slots.length));
       const mesh = new THREE.Mesh(g, mat);
       mesh.receiveShadow = true;
       mesh.visible = false;
-      this.group.add(mesh);
+      if (!this.joined) this.group.add(mesh);
       this.slots.push({
         mesh, ownIndex: null, index: -1, li: 0, attrs: ['position', 'normal', 'uv', 'aPiste', 'aRock', 'aRelief', 'color'].map((name) => g.getAttribute(name) as THREE.BufferAttribute),
         treeMats: new Float32Array(this.treeCap * 16), treeCols: new Float32Array(this.treeCap * 3), treeSL: new Float32Array(this.treeCap * 2), treeBirch: new Float32Array(this.treeCap), treeN: 0,
         rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockKind: new Float32Array(ROCK_CAP), rockN: 0,
       });
     };
-    for (let n = 0; n < base; n++) this.makeSlot();
     this.coarseFrom = opts.coarseFrom ?? Infinity;
     if (this.coarseFrom < Infinity) for (const step of [2, 4]) this.thin.push(new THREE.BufferAttribute(thinGrid(this.ns, this.nl, step), 1));
+    if (opts.joined) {
+      // (with `coarseFrom` no more than the four tiles round a corner are drawn in full)
+      this.joined = new JoinedTiles(mat, nv, count, this.thin.length > 0 ? 4 * this.gridIndices + count * this.thin[0]!.count : count * this.gridIndices);
+      this.group.add(this.joined);
+    }
+    for (let n = 0; n < base; n++) this.makeSlot();
 
     this.trees = new THREE.InstancedMesh(
       spruceGeometry(),
@@ -401,6 +411,7 @@ export class TerrainRenderer {
       moveItems(slot.treeMats, slot.treeN, dx, dy, dz);
       moveItems(slot.rockMats, slot.rockN, dx, dy, dz);
     }
+    if (this.joined) { const p = this.joined.mesh.position; p.set(p.x + dx, p.y + dy, p.z + dz); }
     this.origin.copy(o);
     this.packTrees();
   }
@@ -606,6 +617,7 @@ export class TerrainRenderer {
     (g.boundingSphere ??= new THREE.Sphere()).center.set(d[TILE.sphere]!, d[TILE.sphere + 1]!, d[TILE.sphere + 2]!);
     g.boundingSphere.radius = d[TILE.sphere + 3]!;
     this.setIndex(slot, d);
+    this.joined?.placed(this.slots.indexOf(slot), slot.mesh);
     slot.index = index;
     slot.li = li;
     slot.treeN = d[TILE.trees]!;

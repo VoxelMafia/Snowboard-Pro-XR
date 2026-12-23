@@ -71,7 +71,7 @@ export function buildMountainViews(deps: MountainViewDeps) {
         seed, behind: wholeReach, ahead: wholeReach, cell: wholeCell, visualWidth: wholeSpan * wholeTile, tileSplit: wholeSpan,
         treesPerChunk: 0, farLodOnly: true, spread: true, shadows: false, yBias: desktop ? 3 : 5, faces,
         hole: farView ? [...terrainView.coveredAll, ...farView.coveredAll] : terrainView.coveredAll,
-        ...(desktop ? {} : { holeSink: wholeCell, coarseFrom: 200 }),
+        ...(desktop ? {} : { holeSink: wholeCell, coarseFrom: 200, joined: true }),
       })
     : null;
   if (wholeView) scene.add(wholeView.group);
