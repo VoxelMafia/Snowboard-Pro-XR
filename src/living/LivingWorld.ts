@@ -31,7 +31,7 @@ export interface LivingRider {
   s: number; l: number;
   /** Board on the snow and riding (not holding at the start, not fallen). */
   riding: boolean;
-  /** In a tunnel or cave: the line there is not laid on the open snow over it later (TrackMemory). */
+  /** In a tunnel or cave: no line is laid on the open snow over it later (TrackMemory), and no snow runs off up there. */
   under?: boolean;
   /** In the air, on the way down a run. */
   flying: boolean;
@@ -93,8 +93,8 @@ export class LivingWorld {
     this.group.position.set(-origin.x, -origin.y, -origin.z);
     const speed = Math.hypot(r.vx, r.vz);
     if (this.sluff) {
-      if (r.riding) this.sluff.feed(dt, r.x, r.z, r.vx, r.vz, r.turn, r.nx, r.ny, r.nz);
-      if (this.sluff.count > 0 || r.riding) this.sluff.update(dt, this.puffs, r.x, r.z, r.vx, r.vz, r.riding);
+      if (r.riding && !r.under) this.sluff.feed(dt, r.x, r.z, r.vx, r.vz, r.turn, r.nx, r.ny, r.nz);
+      if (this.sluff.count > 0 || r.riding) this.sluff.update(dt, this.puffs, r.x, r.z, r.vx, r.vz, r.riding && !r.under);
     }
     if (this.reactions && (r.riding || r.flying)) this.reactions.pass(r.s, r.l, speed);
     if (this.memory) {

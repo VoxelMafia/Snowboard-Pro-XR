@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { wallFall, wedgeHalf, wedgeRise } from '../terrain/BackcountryKickers';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
+import { lipCrest } from '../terrain/LipRows';
 import { markKickerSite, type MarkFn } from './KickerSites';
 
 /** Cyan-blue dye: the line builders spray along a lip so it reads in flat light. */
@@ -353,7 +354,8 @@ export class KickerRenderer {
    */
   private buildPaint(f: Feature, near: boolean): Float64Array {
     // (near, on the body's top: its edge is the wedge's edge)
-    const lip = f.s + f.inRun, hw = wedgeHalf(f) - (near ? wallFall(f) - 0.02 : 0.15);
+    // (and on the edge the snow really has: a line's head kicker ends between two metres, and its line hung down the face)
+    const lip = near ? lipCrest(f) : f.s + f.inRun, hw = wedgeHalf(f) - (near ? wallFall(f) - 0.02 : 0.15);
     // (the side lines start where the ramp stands off the run-in, not on the flat in front of it)
     let foot = f.s + f.runIn!;
     while (foot < lip - 1 && this.features.kickerWedge(foot, f.lateral) < 0.12) foot += 0.25;

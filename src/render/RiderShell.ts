@@ -12,8 +12,10 @@ export class RiderShell {
   readonly object = new THREE.Group();
   readonly shell = new BodyShell(LONG_CUT, OUTFIT.pants); // colours from OutfitColors
   /** Outfit panel (0 jacket, 4 storm flap, 5 pants) and baked shade of every vertex, for the crew bake. */
-  readonly panel: Uint8Array;
-  readonly shade: Float32Array;
+  panel = new Uint8Array(0);
+  shade = new Float32Array(0);
+  /** The clothes are here and `panel` and `shade` are known. */
+  readonly ready: Promise<void>;
   private readonly axis = new THREE.Vector3();
   private readonly chest = new THREE.Vector3();
   private readonly hipFront = new THREE.Vector3();
@@ -25,16 +27,14 @@ export class RiderShell {
     mesh.castShadow = true;
     mesh.userData.shellSkin = true;
     this.object.add(mesh);
-    const g = this.shell.geometry, n = g.getAttribute('position').count, idx = g.getIndex()!;
-    this.panel = new Uint8Array(n);
-    this.shade = new Float32Array(n).fill(1);
-    const col = g.getAttribute('color') as THREE.BufferAttribute;
-    const j = this.shell.jacketIndices, p = this.shell.pantsIndices;
-    for (let i = 0; i < idx.count; i++) {
-      const v = idx.getX(i);
-      this.panel[v] = i < j ? 0 : i < j + p ? 5 : 4;
-    }
-    for (let v = 0; v < n; v++) if (this.panel[v] === 0) this.shade[v] = Math.min(1, col.getY(v) / 0.157 * 0.75 + 0.25); // hem band and collar a shade darker
+    this.ready = this.shell.ready.then(() => {
+      const c = this.shell.worn!, n = c.position.length / 3;
+      this.panel = new Uint8Array(n);
+      this.shade = new Float32Array(n).fill(1);
+      for (let i = 0; i < c.index.length; i++) this.panel[c.index[i]!] = i < c.jacket ? 0 : i < c.jacket + c.pants ? 5 : 4;
+      // Hem band and collar a shade darker, folds as deep as they lie. (The crew sees no pictures of folds.)
+      for (let v = 0; v < n; v++) this.shade[v] = (this.panel[v] === 0 ? 1 - 0.3 * c.tint[v]! : 1) * (c.folds ? 0.35 + 0.65 * c.folds.open[v]! : 1);
+    });
   }
 
   pose(j: SkinJoints): void {

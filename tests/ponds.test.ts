@@ -37,9 +37,18 @@ describe('tarns and ponds', () => {
     for (const f of ponds) {
       const sc = f.s + f.inRun + f.deck / 2;
       const water = terrain.heightLocal(sc, f.lateral);
-      // The shore's top, out across the fall line where the ground is level with the pond's flat.
-      const shore = Math.max(terrain.heightLocal(sc, f.lateral - f.width / 2 - 2), terrain.heightLocal(sc, f.lateral + f.width / 2 + 2));
-      expect(shore - water, `pond at ${f.s.toFixed(0)}/${f.lateral.toFixed(0)}`).toBeGreaterThan(POND_SINK * 0.6);
+      // The shore's top in every direction, within 8 m of the water's edge: where the ground leans the rim is narrow and falls away behind.
+      const rims: number[] = [];
+      for (let i = 0; i < 24; i++) {
+        const ds = Math.cos((i / 12) * Math.PI), dl = Math.sin((i / 12) * Math.PI);
+        let r = 0, top = -Infinity;
+        while (r < 60 && fp.waterAt(sc + ds * r, f.lateral + dl * r) > 0.02) r += 0.25;
+        for (let x = 0; x <= 8; x += 0.5) top = Math.max(top, terrain.heightLocal(sc + ds * (r + x), f.lateral + dl * (r + x)));
+        rims.push(top - water);
+      }
+      const at = `pond at ${f.s.toFixed(0)}/${f.lateral.toFixed(0)}`;
+      expect(Math.min(...rims), at).toBeGreaterThan(0); // (nowhere does the water stand over its shore; it is lowest downhill, where a skimmer rides out)
+      expect(Math.max(...rims), at).toBeGreaterThan(POND_SINK * 0.6);
     }
   }, 120000);
 

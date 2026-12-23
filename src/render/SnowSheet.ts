@@ -109,7 +109,7 @@ export class SnowSheet {
           #endif
           vSunLight = vec3(0.0);
           #if NUM_DIR_LIGHTS > 0
-            vSunLight = mix(directionalLights[ 0 ].color, vec3(dot(directionalLights[ 0 ].color, vec3(0.299, 0.587, 0.114))), 0.25) * open;
+            vSunLight = mix(directionalLights[ 0 ].color, vec3(dot(directionalLights[ 0 ].color, vec3(0.299, 0.587, 0.114))), 0.55) * open;
           #endif
           vSkyLight = ambientLightColor;
           #if NUM_HEMI_LIGHTS > 0
@@ -134,11 +134,15 @@ export class SnowSheet {
           // Lumps and streaks drawn out along the flight; they climb a little slower than the snow, so the sheet boils.
           vec3 streak = texture2D(uGrain, vec2(vUvS.x * 0.5, vUvS.y * 0.1 - vAge * 0.06)).xyz, fine = texture2D(uGrain, vec2(vUvS.x * 1.9, vUvS.y * 0.55 + vAge * 0.1)).xyz;
           vec4 lump = airLump(vAtS);
-          float n = clamp(0.5 + lump.w * 0.75 + (streak.z - 0.5) * 1.1 + (fine.z - 0.5) * 1.3, 0.0, 1.0);
+          float n = clamp(0.5 + lump.w * 0.6 + (streak.z - 0.5) * 1.3 + (fine.z - 0.5) * 1.8, 0.0, 1.0);
           // Whole at the edge; torn from the top, more every moment.
           float torn = 0.72 * vRow * vRow * vRow + vAge * (0.6 + 0.2 * (1.0 - vRow)) - 0.18;
-          float body = smoothstep(torn, torn + 0.45, n) * (1.0 - smoothstep(0.75, 1.0, vRow));
-          float thick = uLayer * body * (1.0 - 0.45 * vRow) * (1.0 - smoothstep(0.2, 1.0, vAge)) * smoothstep(0.0, 0.3, vStrong);
+          float body = smoothstep(torn, torn + 0.3, n) * (1.0 - smoothstep(0.75, 1.0, vRow));
+          // Solid white where it leaves the edge; a moment later, and toward the top, it has come apart into
+          // single grains with air between them. (Averaged away where they are finer than a pixel.)
+          float grains = (texture2D(uGrain, vec2(vUvS.x * 3.7, vUvS.y * 1.3 - vAge * 0.3)).z - 0.5) * 9.0 + (texture2D(uGrain, vec2(vUvS.x * 8.3 + 0.4, vUvS.y * 2.9)).z - 0.5) * 6.0;
+          body *= mix(1.0, smoothstep(-0.25, 0.85, grains) * 1.3, smoothstep(0.08, 0.5, vAge + 0.45 * vRow));
+          float thick = uLayer * body * (1.0 - 0.6 * vRow + 1.6 * (1.0 - vRow) * (1.0 - vRow) * (1.0 - smoothstep(0.0, 0.35, vAge))) * (1.0 - smoothstep(0.15, 0.85, vAge)) * smoothstep(0.0, 0.3, vStrong);
           if (thick < 0.01) discard;
           vec3 V = normalize(-vMv), N = normalize(cross(dFdx(vMv), dFdy(vMv)));
           if (dot(N, V) < 0.0) N = -N;
@@ -193,7 +197,7 @@ export class SnowSheet {
 
   private put(i: number, at: THREE.Vector3, out: THREE.Vector3, fwd: THREE.Vector3, vel: number, throwSpeed: number, lift: number, strength: number, skid: number, first: boolean): void {
     const wave = Math.abs((this.zig % 8) - 4) / 2 - 1, along = -0.42 * (1 - skid) + wave * 0.68 * skid;
-    const u = throwSpeed * (1 + 0.5 * this.lump), carry = vel * (0.62 - 0.2 * skid), d = this.data;
+    const u = throwSpeed * (1 + 0.5 * this.lump), carry = vel * (0.42 - 0.12 * skid), d = this.data;
     let k = i * STRIDE;
     for (let pass = 0; pass < 2; pass++) {
       d[k] = at.x + fwd.x * along + out.x * 0.12; d[k + 1] = at.y + fwd.y * along - 0.03; d[k + 2] = at.z + fwd.z * along + out.z * 0.12; d[k + 3] = this.clock.value;

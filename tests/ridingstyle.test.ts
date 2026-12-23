@@ -53,10 +53,11 @@ describe('riding style', () => {
     expect(worst).toBeLessThan(0.06); // metres a frame against the board
   });
 
-  it('stands tall on a flat board, loads to about a right angle and shoots straight off the lip', () => {
+  it('glides on bent knees, loads to about a right angle and shoots straight off the lip', () => {
     const flat = settle(riding(0)), load = settle({ ...riding(0), compression: 1 });
     for (const i of [0, 1]) {
-      expect(knee(flat, i)).toBeGreaterThan(115);
+      expect(knee(flat, i)).toBeGreaterThan(106); // ready, never locked
+      expect(knee(flat, i)).toBeLessThan(135);
       expect(knee(load, i)).toBeLessThan(105);
       expect(flat.hands[i]!.y).toBeLessThan(flat.hip.y + 0.2); // hands low and loose
     }
