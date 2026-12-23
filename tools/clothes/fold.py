@@ -132,7 +132,11 @@ def back(ids, q, b, w):
     print(' moved on average', np.linalg.norm(q - s, axis=1).mean(), 'at most', np.linalg.norm(q - s, axis=1).max(), flush=True)
     d = np.einsum('vij,vj->vi', np.linalg.pinv(M), q - s)
     final[ids] = P[ids] + d
-back(ids, q, b, w); posed['pants'] = (q, tri, ids)
+back(ids, q, b, w)
+# (under the jacket the pants stay as cut: slim, or their folds would lie outside of it before it falls)
+bare = step((along - 0.25) / 0.14)[:, None]
+final[ids] = p + (final[ids] - p) * bare
+posed['pants'] = (skinned(final[ids], b, w, bones[STEPS])[0], tri, ids)
 
 # --- jacket: over the wearer and the folded pants
 if opt.get('ONLY') != 'pants':
@@ -149,10 +153,10 @@ if opt.get('ONLY') != 'pants':
     cuff = step((a - 0.475) / 0.03) * (off < 0.12)
     neck = step((p[:, 1] - 0.655) / 0.03) * (np.hypot(p[:, 0], p[:, 2]) < 0.125)
     sack = step((-0.09 - p[:, 0]) / 0.04) * step((p[:, 1] - 0.5) / 0.05)
-    pin = np.maximum.reduce([cuff, neck, 0.12 * sack, np.full(len(p), 0.012)])
+    pin = np.maximum.reduce([cuff, neck, 0.3 * sack, np.full(len(p), 0.012)])
     arm = step((a - 0.05) / 0.1) * (off < 0.12)
-    grow = 0.05 + 0.06 * arm + 0.05 * step((a - 0.3) / 0.12) * (off < 0.12)
-    jacket = mesh_of('jacket', p, tri); moved(jacket, frames_of(p, b, w)); cloth(jacket, pin, grow, float(opt.get('BEND', 1.6)))
+    grow = 0.03 + 0.035 * arm + 0.05 * step((a - 0.3) / 0.12) * (off < 0.12)
+    jacket = mesh_of('jacket', p, tri); moved(jacket, frames_of(p, b, w)); cloth(jacket, pin, grow, float(opt.get('STIFF', 18)))
     q = run(jacket)
     back(ids, q, b, w); posed['jacket'] = (q, tri, ids)
 

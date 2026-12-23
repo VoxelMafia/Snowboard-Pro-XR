@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Environment, SUN_DIR } from '../render/Environment';
+import { swingCloth } from '../render/ClothSwing';
 import { RiderShadow } from '../render/RiderShadow';
 import { stableShadows } from '../render/StableShadows';
 import { bootsOf, makeBoardModel, setBoardGlow } from '../render/BoardModel';
@@ -117,6 +118,7 @@ renderer.setAnimationLoop(() => {
     if (wasUp && !up) rider.land(5);
     wasUp = up;
   }
+  swingCloth(dt, 0, 0, params.has('still') ? 0 : -(pose.speed ?? 0)); // (nose first, along -z)
   rider.update(dt, pose);
   rider.placeBoots(board, bootsOf(board));
   if (params.has('noboots')) for (const b of bootsOf(board)) b.visible = false;

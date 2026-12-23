@@ -673,7 +673,7 @@ export class RiderModel {
       // The clothes are built the way the first-person body is (RiderShell); ?glbRider wears models/rider.glb.
       this.ready = (new URLSearchParams(location.search).has('glbRider')
         ? import('./RiderSkin').then((m) => m.loadRiderSkin())
-        : import('./RiderShell').then((m) => new m.RiderShell())).then((skin) => this.attachSkin(skin))
+        : import('./RiderShell').then(async (m) => { const s = new m.RiderShell(); await s.ready; return s; })).then((skin) => this.attachSkin(skin))
         .catch((e) => console.warn('Rider model not loaded, using the built-in body:', e));
     }
   }
@@ -1024,8 +1024,8 @@ export class RiderModel {
 
     // Powder: sit back on the tail with knees up. Holding: sunk into the heels, chest up.
     sm.foreAft -= this.sinkS * 0.5 * k;
-    // Riding like a pro, set against photos: tall and loose on a flat board, sinking into each carve and
-    // coming up through the edge change. Heelside sits back as if onto a chair; toeside drives the
+    // Riding like a pro, set against photos: knees never locked, lower the faster it goes, sinking deep into
+    // each carve and coming up through the edge change. Heelside sits back as if onto a chair; toeside drives the
     // knees down at the snow. The legs do the work, the upper body stays quiet.
     const moving = ground * (1 - idle) * (1 - railW) * (1 - crash);
     const carve = smooth01(Math.abs(edgeA) / 0.85) * moving;
@@ -1034,7 +1034,7 @@ export class RiderModel {
     // Legs loaded for a pop, or soaking up a landing: folded over the knees, hands low in front.
     const load = Math.max(sm.compression, this.landC) * ground * (1 - idle) * (1 - crash);
     const powder = this.sinkS * moving;
-    const crouch = clamp01(0.14 - idle * 0.02 + heelC * 0.2 + toeC * 0.3 + air * 0.08 + spinF * 0.2 + tight * 0.14 - opened * 0.08 - pop * 0.4 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.3 + hold * 0.22
+    const crouch = clamp01(0.14 - idle * 0.02 + moving * smooth01(this.speed / 11) * 0.08 + heelC * 0.3 + toeC * 0.36 + air * 0.08 + spinF * 0.2 + tight * 0.14 - opened * 0.08 - pop * 0.4 + smooth01(this.speed / 22) * 0.05 * ground + Math.max(sm.compression, this.bodyC * 0.6) * 0.5 + this.stumbleC * 0.2 + air * 0.2 + g * 0.75 + this.sinkS * 0.3 + hold * 0.22
       + this.kickC * 0.5 + this.landC * 0.4 + drag * 0.1 + Math.abs(press) * 0.2 + railW * 0.3
       - layout * 0.4);
     const hipY = ANKLE_Y + (THIGH + SHIN) * (0.96 - crouch * 0.5);
@@ -1367,10 +1367,10 @@ export class RiderModel {
     for (let i = 0; i < 2; i++) {
       const sgn = i === 0 ? -1 : 1; // 0 = nose side
       this.sh.copy(this.hip).addScaledVector(this.up, SHOULDER_Y).addScaledVector(this.side, sgn * SHOULDER_Z);
-      const spread = 0.2 + moving * 0.03 + load * 0.08 + pop * 0.12 * (1 - thrown) + opened * 0.14 + air * 0.25 + layout * 0.2 + railW * 0.3 - idle * 0.1;
+      const spread = 0.2 + moving * 0.09 + load * 0.08 + pop * 0.12 * (1 - thrown) + opened * 0.14 + air * 0.25 + layout * 0.2 + railW * 0.3 - idle * 0.1;
       this.hand.copy(this.sh)
         .addScaledVector(this.front, 0.22 + heelC * 0.04 + load * 0.16 + sm.edge * 0.08 + (i === 0 ? 0.08 : 0) * (1 - idle) - idle * 0.19)
-        .addScaledVector(this.up, -0.46 + moving * 0.03 + powder * (i === 0 ? 0.42 : 0.1) + pop * 0.22 * (1 - thrown) - opened * 0.1 - toeC * (i === 1 ? 0.12 : 0) + air * 0.2 + layout * 0.35 - idle * 0.06)
+        .addScaledVector(this.up, -0.46 + moving * 0.1 + powder * (i === 0 ? 0.42 : 0.1) + pop * 0.22 * (1 - thrown) - opened * 0.1 - toeC * (i === 1 ? 0.12 : 0) + air * 0.2 + layout * 0.35 - idle * 0.06)
         .addScaledVector(this.side, sgn * spread);
       this.hand.z += sgn * sm.windup * 0.15;
       // Walking: the arms swing against the legs, bent and pumping when running.

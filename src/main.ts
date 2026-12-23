@@ -71,6 +71,7 @@ import { TrickView, parseTrickCam } from './render/TrickView';
 import { ChaseCamera } from './render/ChaseCamera';
 import { TubeCamera } from './render/TubeCamera';
 import { createRiderTrack, poseFromInput, RiderModel, type RiderPose } from './render/RiderModel';
+import { swingCloth } from './render/ClothSwing';
 import { RiderShadow } from './render/RiderShadow';
 import { easeLean } from './render/RidingLean';
 import { trackToBoard } from './vr/AvatarTracking';
@@ -1457,6 +1458,7 @@ function renderFrame(alpha: number): void {
     scoreHud.update(now / 1000, on && !xr.active, on && (xr.active || scoreQuads));
   }
   // Powder: the tail stays down in the snow and the nose surfs up over the surface.
+  swingCloth(dt, s.velocity.x, s.velocity.y, s.velocity.z); // hem and hood, in either view
   rig.applyPress((view === 'third' ? riderModel.press : 0) - plane);
   // Grab tweak: the drawn board turns against the rider (boned legs, a method kicked up behind the back).
   if (view === 'third') riderModel.tweakBoard(rig.board);

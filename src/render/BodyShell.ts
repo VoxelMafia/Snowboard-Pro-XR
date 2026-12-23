@@ -5,6 +5,8 @@ import { SNOWED_GLSL, snowedUniforms } from './SnowedOn';
 import { skinOf, smin } from './GloveFingers';
 import { castSimply } from './ShadowShape';
 import { shadeByRider } from './RiderShadow';
+import { swing } from './ClothSwing';
+import { foldedCut, foldUniforms, type Cut } from './Clothes';
 
 const RED = OUTFIT.jacket, RED_DARK = OUTFIT.jacketDark, PANTS = OUTFIT.pants, FLAP = OUTFIT.yoke;
 
@@ -21,7 +23,7 @@ const THIGH = 0.45, SHIN = 0.44, HIP = 0.1;
 /** Chest depth against shoulder width. */
 const FLAT = 0.68;
 /** How far the long jacket runs on below the hips: just past the seat. */
-export const LONG_CUT = 0.1;
+export const LONG_CUT = 0.15;
 /** Rest directions of an arm and a leg on the +z side: a relaxed riding pose, so the skin turns least in the poses seen most. */
 const ARM = norm(0.3, -0.53, 0.8), LEG = norm(0.3, -0.85, 0.4);
 
@@ -119,8 +121,8 @@ let BAGGY = 1;
 /** Girth of the sleeves: 1 for the short cut, roomier in the long one. */
 let EASE = 1;
 /** Grid step of the skin against the usual one; tools/clothes meshes a finer one to fold. */
-let STEP = 1;
-export function tailorStep(step: number): void { STEP = step; }
+let STEP = 1, STEP_PANTS = 1;
+export function tailorStep(jacket: number, pants = jacket): void { STEP = jacket; STEP_PANTS = pants; }
 const trouser = (x: number, y: number, z: number, s: number): number =>
   tube(x, y, z, 0, 0, s * HIP, LEG[0], LEG[1], s * LEG[2], THIGH, THIGH + SHIN, 0.115 * BAGGY, 0.098 * BAGGY * BAGGY, 0.105 * BAGGY * BAGGY);
 
@@ -189,7 +191,8 @@ function weighPants(x: number, y: number, z: number, out: Float32Array): void {
   }
 }
 
-export interface Built { position: number[]; normal: number[]; index: number[]; color: number[]; bone: number[]; weight: number[] }
+/** tint: 0 = the garment's own colour .. 1 = its darker trim. */
+export interface Built { position: number[]; normal: number[]; index: number[]; tint: number[]; bone: number[]; weight: number[] }
 
 /** Bone shares of a point as its four strongest, summing to one. */
 function bind(share: Float32Array, b: Built): void {
@@ -207,15 +210,14 @@ function bind(share: Float32Array, b: Built): void {
 
 /** One garment's skin added to the build: meshed from its solid, coloured and bound to its bones. */
 function add(b: Built, solid: (x: number, y: number, z: number) => number, min: [number, number, number], max: [number, number, number], h: number,
-  weigh: (x: number, y: number, z: number, out: Float32Array) => void, colour: (x: number, y: number, z: number, out: THREE.Color) => void, open = false): void {
+  weigh: (x: number, y: number, z: number, out: Float32Array) => void, tint: (x: number, y: number, z: number) => number, open = false): void {
   const s = skinOf(solid, min, max, h, true);
-  const base = b.position.length / 3, share = new Float32Array(BONES), c = new THREE.Color();
+  const base = b.position.length / 3, share = new Float32Array(BONES);
   for (let i = 0; i < s.position.length; i += 3) {
     const x = s.position[i]!, y = s.position[i + 1]!, z = s.position[i + 2]!;
     b.position.push(x, y, z);
     b.normal.push(s.normal[i]!, s.normal[i + 1]!, s.normal[i + 2]!);
-    colour(x, y, z, c);
-    b.color.push(c.r, c.g, c.b);
+    b.tint.push(tint(x, y, z));
     weigh(x, y, z, share);
     bind(share, b);
   }
@@ -231,9 +233,9 @@ function add(b: Built, solid: (x: number, y: number, z: number) => number, min: 
 /** For tools/clothes only: the wearer under the long cut, moved by the same bones: what the cloth falls on. */
 export function wearer(): { chest: Built; legs: Built } {
   SKIRT = LONG_CUT; PROFILE = profileFor(SKIRT); BAGGY = 1.1; EASE = 1.12;
-  const empty = (): Built => ({ position: [], normal: [], index: [], color: [], bone: [], weight: [] });
+  const empty = (): Built => ({ position: [], normal: [], index: [], tint: [], bone: [], weight: [] });
   const chest = empty(), legs = empty(), armEnd = UPPER + FORE + 0.1, legEnd = THIGH + SHIN + 0.15;
-  const none = (): void => {};
+  const none = (): number => 0;
   add(chest, (x, y, z) => smin(Math.max(torso(x, y, z) + 0.03, 0.03 - y), sleeve(x, y, Math.abs(z), 1) + 0.03, 0.05),
     [-0.2, -0.11, -(SH + ARM[2] * armEnd)], [Math.max(0.2, ARM[0] * armEnd), 0.78, SH + ARM[2] * armEnd], 0.016, weighJacket, none);
   add(legs, (x, y, z) => pantsSolid(x, y, z) + 0.042, [-0.17, LEG[1] * legEnd, -(HIP + LEG[2] * legEnd)], [LEG[0] * legEnd + 0.1, 0.15, HIP + LEG[2] * legEnd], 0.018, weighPants, none);
@@ -243,7 +245,7 @@ export function wearer(): { chest: Built; legs: Built } {
 
 /** The storm flap down the chest: a dark band lying on the jacket's own surface, bound like the cloth under it. */
 function flap(b: Built): void {
-  const base = b.position.length / 3, share = new Float32Array(BONES), c = new THREE.Color(FLAP);
+  const base = b.position.length / 3, share = new Float32Array(BONES);
   const rows = 22, e = 0.002;
   for (let j = 0; j <= rows; j++) for (let i = 0; i < 2; i++) {
     const y = 0.04 - SKIRT + ((0.615 + SKIRT) * j) / rows, z = (i === 0 ? -1 : 1) * (0.016 - 0.004 * (j / rows));
@@ -253,18 +255,109 @@ function flap(b: Built): void {
     const g = norm(jacketSolid(x + e, y, z) - jacketSolid(x - e, y, z), jacketSolid(x, y + e, z) - jacketSolid(x, y - e, z), jacketSolid(x, y, z + e) - jacketSolid(x, y, z - e));
     b.position.push(x + g[0] * 0.004, y + g[1] * 0.004, z + g[2] * 0.004);
     b.normal.push(g[0], g[1], g[2]);
-    b.color.push(c.r, c.g, c.b);
+    b.tint.push(0);
     weighJacket(x, y, z, share);
     bind(share, b);
     if (j > 0 && i === 1) { const a = base + j * 2; b.index.push(a - 2, a - 1, a + 1, a - 2, a + 1, a); }
   }
 }
 
+/** Jacket, pants and storm flap meshed from their solids, without folds yet. */
+export function sew(skirt: number): Cut {
+  SKIRT = skirt; PROFILE = profileFor(skirt); BAGGY = skirt > 0 ? 1.1 : 1; EASE = skirt > 0 ? 1.12 : 1;
+  const b: Built = { position: [], normal: [], index: [], tint: [], bone: [], weight: [] };
+  // Each box holds its limbs whole, rounded ends and all, or an end would be cut open.
+  const armEnd = UPPER + FORE, pad = 0.05 + (skirt > 0 ? 0.045 : 0.035);
+  add(b, jacketSolid, [-0.2 - (skirt > 0 ? 0.08 : 0), -0.11 - skirt, -(SH + ARM[2] * armEnd + pad)], [Math.max(0.2, ARM[0] * armEnd + pad), 0.78, SH + ARM[2] * armEnd + pad], 0.022 * STEP, weighJacket,
+    (x, y, z) => {
+      // Turned hem band and collar a shade darker.
+      const band = Math.max(1 - smooth((y + skirt - 0.03) / 0.014), Math.hypot(x / 0.9, z) < 0.115 ? smooth((y - (L0 - 0.012)) / 0.012) : 0);
+      let seam = 0;
+      if (skirt > 0) {
+        // Long cut's details: cuffs, a chest pocket, hand pocket flaps, the hood's rim and a back yoke.
+        sleeve(x, y, Math.abs(z), 1);
+        const cuff = smooth((along - (UPPER + FORE - 0.05)) / 0.01);
+        const line = (d: number, w = 0.006): number => 1 - smooth(Math.abs(d) / w);
+        const pocket = x > 0.05 && Math.abs(z) > 0.04 && Math.abs(z) < 0.14 && y > 0.42 && y < 0.52 ? Math.max(line(y - 0.52), line(Math.abs(z) - 0.14), line(Math.abs(z) - 0.04)) : 0;
+        const flap = x > 0.08 && Math.abs(z) > 0.06 && Math.abs(z) < 0.2 ? line(y - (0.2 + 0.25 * (Math.abs(z) - 0.06)) + skirt * 0, 0.008) : 0;
+        const rim = x < -0.02 && y > L0 - 0.02 ? 1 - smooth(Math.abs(Math.hypot(x + 0.03, z * 0.9) - 0.122) / 0.03) : 0;
+        const yoke = x < -0.05 ? line(y - 0.5) : 0;
+        seam = Math.min(1, 1.4 * Math.max(cuff, pocket, flap, rim * 0.8, yoke * 0.7));
+      }
+      return Math.max(band, seam);
+    }, true);
+  const jacket = b.index.length;
+  const jacketEnd = b.position.length / 3;
+  const legEnd = THIGH + SHIN, cuff = 0.105 + 0.04;
+  add(b, pantsSolid, [-0.17, LEG[1] * legEnd - cuff, -(HIP + LEG[2] * legEnd + cuff)], [LEG[0] * legEnd + cuff, 0.15, HIP + LEG[2] * legEnd + cuff], 0.03 * STEP_PANTS, weighPants, () => 0);
+  const trousers = b.index.length - jacket;
+  // Under the long jacket the pants are cut slim: a thigh driven up in a crouch must not come through it.
+  for (let i = jacketEnd * 3; skirt > 0 && i < b.position.length; i += 3) {
+    const slim = 0.035 * (1 - smooth((b.position[i]! * LEG[0] + b.position[i + 1]! * LEG[1] + Math.abs(b.position[i + 2]!) * LEG[2] - 0.04 - skirt) / 0.16));
+    for (let a = 0; a < 3; a++) b.position[i + a] = b.position[i + a]! - slim * b.normal[i + a]!;
+  }
+  flap(b);
+  SKIRT = 0; PROFILE = SHORT; BAGGY = 1; EASE = 1;
+  return {
+    position: Float32Array.from(b.position), normal: Float32Array.from(b.normal), index: Uint32Array.from(b.index), tint: Float32Array.from(b.tint),
+    bone: Uint8Array.from(b.bone), weight: Float32Array.from(b.weight), jacket, pants: trousers,
+  };
+}
+
+/**
+ * How far each joint is bent, from the bone matrices: both elbows, both knees (radians between the two halves of
+ * the limb), both hips (how far the thigh points up the body, -1..1). The rest build's +z limb first.
+ */
+export function bendsOf(B: Float32Array, out: Float32Array): Float32Array {
+  const dot = (a: number, da: readonly number[], b: number, db: readonly number[], side: number): number => {
+    let uu = 0, vv = 0, uv = 0;
+    for (let r = 0; r < 3; r++) {
+      const i = a * 12 + r * 3, k = b * 12 + r * 3;
+      const u = B[i]! * da[0]! + B[i + 1]! * da[1]! + B[i + 2]! * da[2]! * side, v = B[k]! * db[0]! + B[k + 1]! * db[1]! + B[k + 2]! * db[2]! * side;
+      uu += u * u; vv += v * v; uv += u * v;
+    }
+    return Math.max(-1, Math.min(1, uv / Math.sqrt(uu * vv || 1)));
+  };
+  for (let i = 0; i < 2; i++) {
+    const side = i === 0 ? 1 : -1, arm = 2 + i * 4, leg = PELVIS + 1 + i * 4;
+    out[i] = Math.acos(dot(arm + 1, ARM, arm + 3, ARM, side));
+    out[2 + i] = Math.acos(dot(leg + 1, LEG, leg + 3, LEG, side));
+    out[4 + i] = dot(PELVIS, UP, leg + 1, LEG, side);
+  }
+  return out;
+}
+const UP = [0, 1, 0] as const;
+
+const vec = (d: readonly number[]): string => `vec3(${d.map((v) => v.toFixed(4)).join(', ')})`;
 /** Bone matrix b as 3 vec4: rows of the 3x3 (row major) then the translation (BodyShell.bone). */
 const SKIN_GLSL = /* glsl */ `
 uniform vec4 uBone[${BONES * 3}];
+uniform float uFold[${BONES}];
+uniform vec3 uHem, uHood;
+uniform vec2 uGust;
 attribute vec4 aBone;
 attribute vec4 aWeight;
+attribute vec3 aFoldA, aFoldB;
+bool ofPants() { return aBone.x >= ${PELVIS}.0 && aBone.x < ${SKP}.0; }
+/** 0..1: hanging as the cloth does riding tall .. folded deep. */
+float foldMix() {
+  float f = 0.0;
+  for (int k = 0; k < 4; k++) f += aWeight[k] * uFold[int(aBone[k] + 0.5)];
+  return f;
+}
+/** The loose ends in the wind (ClothSwing), in the cut's own pose. */
+vec3 loose(vec3 p) {
+  vec3 o = normalize(vec3(p.x + 1e-4, 0.0, p.z * ${FLAT}));
+  if (ofPants()) {
+    float t = dot(vec3(p.xy, abs(p.z)), ${vec(LEG)});
+    return o * uGust.x * 0.5 * smoothstep(0.3, 0.6, t) * (1.0 - smoothstep(0.76, 0.86, t)) * sin(uGust.y * 1.3 - t * 26.0 + p.z * 3.0);
+  }
+  // Away from the body the hem hangs free; the side the wind presses on lies against it.
+  float h = clamp((0.14 - p.y) / ${(0.14 + LONG_CUT).toFixed(3)}, 0.0, 1.0), lee = dot(uHem, o), away = smoothstep(-0.03, 0.03, lee);
+  h *= h;
+  vec3 s = h * (uHem * mix(0.2, 1.0, away) + vec3(0.0, 0.5 * max(lee, 0.0), 0.0) + o * uGust.x * (0.35 + away) * sin(uGust.y - p.z * 17.0 + p.y * 11.0));
+  return s + uHood * smoothstep(-0.05, -0.16, p.x) * smoothstep(0.5, 0.64, p.y);
+}
 void shellSkin(out mat3 m, out vec3 t) {
   m = mat3(0.0); t = vec3(0.0);
   for (int k = 0; k < 4; k++) {
@@ -277,63 +370,82 @@ void shellSkin(out mat3 m, out vec3 t) {
   }
 }`;
 
-/** How many times finer the folds are along a limb than round it, and round it (1/m). */
-const FOLD_ALONG = 6.5, FOLD_ROUND = 1.9;
-const vec = (d: readonly number[]): string => `vec3(${d.map((v) => v.toFixed(4)).join(', ')})`;
+/** Where the sleeve runs, for the seams. */
+const SHOULDER = vec([0, L0 - DROP, SH]);
 
 /**
- * Folds in the cloth: rings that run round the sleeves and pant legs, broken up as cloth breaks them,
- * deepest where a limb bends and where the pants stack up on the boots. They lie in the rest shape and
- * turn with the bones. Read from the block of noise the snow in the air is torn with (SnowAir): the
- * shell has no seams to hide and needs no texture coordinates.
+ * The cloth close up: folds from the pictures of a simulated jacket and pants (Clothes), one for riding tall and
+ * one for deep, mixed as the joints bend; how open each fold lies to the sky; and the seams, drawn where the
+ * cut has them. They lie in the cut's own pose and turn with the bones.
  */
-function folds(mat: THREE.MeshPhysicalMaterial): void {
+function folds(mat: THREE.MeshPhysicalMaterial, folded: { value: number }): void {
   const before = mat.onBeforeCompile.bind(mat);
   mat.onBeforeCompile = (sh, r) => {
     before(sh, r);
-    Object.assign(sh.uniforms, snowedUniforms());
+    Object.assign(sh.uniforms, snowedUniforms(), foldUniforms, { uFolded: folded });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFold; varying mat3 vFoldTurn; varying float vCrease; varying vec4 vShin;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vFoldUv; varying mat3 vFoldTurn; varying float vFoldMix; varying vec4 vShin; varying vec4 vCut;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
-  bool pants = aBone.x >= ${PELVIS}.0 && aBone.x < ${SKP}.0;
-  float side = position.z < 0.0 ? -1.0 : 1.0;
-  vec3 dir = pants ? ${vec(LEG)} : ${vec(ARM)};
+  bool pants = ofPants();
   vec3 p = vec3(position.xy, abs(position.z));
-  // Rest place -> fold place: stretched along the limb. The same matrix, turned over, brings a slope back.
-  mat3 F = mat3(${FOLD_ROUND.toFixed(2)}) + ${(FOLD_ALONG - FOLD_ROUND).toFixed(2)} * outerProduct(dir, dir);
-  vFold = F * p + (pants ? 0.37 : 0.0) + 0.21 * side;
-  vFoldTurn = normalMatrix * shM * mat3(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, side) * F;
-  float bend = 0.0;
-  for (int k = 0; k < 4; k++) {
-    float b = aBone[k];
-    if (b == 4.0 || b == 8.0 || b == ${PELVIS + 3}.0 || b == ${PELVIS + 7}.0) bend += aWeight[k];
-    else if (b == 2.0 || b == 6.0 || b == ${PELVIS + 1}.0 || b == ${PELVIS + 5}.0) bend += 0.6 * aWeight[k];
-  }
-  float stack = pants ? smoothstep(0.62, 0.86, dot(p, dir)) : smoothstep(0.42, 0.5, dot(p - vec3(0.0, ${(L0 - DROP).toFixed(3)}, ${SH.toFixed(3)}), dir));
-  vShin = vec4(p + side, pants ? smoothstep(0.55, 0.9, dot(p, dir)) : 0.0);
-  vCrease = 0.4 + 0.6 * min(1.0, bend + stack);
+  vFoldUv = uv;
+  vFoldTurn = normalMatrix * shM;
+  vFoldMix = foldMix();
+  vShin = vec4(p + (position.z < 0.0 ? -1.0 : 1.0), pants ? smoothstep(0.55, 0.9, dot(p, ${vec(LEG)})) : 0.0);
+  vCut = vec4(position, pants ? 0.0 : 1.0);
 }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform highp sampler3D uLumps;\nvarying vec3 vFold; varying mat3 vFoldTurn; varying float vCrease; varying vec4 vShin;\nfloat foldDeep = 0.0, snowLies = 0.0;' + SNOWED_GLSL)
+      .replace('#include <common>', `#include <common>
+uniform highp sampler3D uLumps; uniform sampler2D uFoldA, uFoldB, uFoldOpen; uniform float uFolded;
+varying vec2 vFoldUv; varying mat3 vFoldTurn; varying float vFoldMix; varying vec4 vShin; varying vec4 vCut;
+float clothOpen = 1.0, snowLies = 0.0;
+/** A line of width w where d crosses nought, as soft as the pixel is wide. */
+float seamAt(float d, float w) { float e = fwidth(d) + 1e-5; return (1.0 - smoothstep(w, w + 1.5 * e, abs(d))) * min(1.0, w / e); }
+${SNOWED_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+if (uFolded > 0.5) {
+  vec3 p = vec3(vCut.xy, abs(vCut.z));
+  float seam = 0.0;
+  if (vCut.w > 0.98) {
+    float sleeve = dot(p - ${SHOULDER}, ${vec(ARM)}), out3 = length(p - ${SHOULDER} - ${vec(ARM)} * sleeve);
+    bool arm = p.y > 0.2 && sleeve > 0.1 && out3 < 0.12;
+    if (arm) seam = max(seamAt(sleeve - ${(UPPER + FORE - 0.075).toFixed(3)}, 0.0014), seamAt(sleeve - ${(UPPER + FORE - 0.068).toFixed(3)}, 0.0014));
+    else {
+      seam = max(seamAt(p.y + ${(LONG_CUT - 0.035).toFixed(3)}, 0.0014), seamAt(p.y + ${(LONG_CUT - 0.043).toFixed(3)}, 0.0014));
+      if (p.x < -0.03) seam = max(seam, seamAt(p.y - 0.47 + 0.35 * p.z * p.z, 0.0018)); // yoke
+      if (p.x > 0.05) {
+        float hand = p.y - 0.13 - 0.9 * (p.z - 0.1), chest = max(abs(p.z - 0.095) - 0.05, abs(p.y - 0.47) - 0.045);
+        if (p.z > 0.09 && p.z < 0.19) seam = max(seam, max(seamAt(hand, 0.0035), 0.6 * seamAt(hand - 0.02, 0.0012)));
+        if (vCut.z > 0.0) seam = max(seam, seamAt(chest, 0.0016));
+      }
+    }
+  } else if (vCut.w < 0.02) {
+    float t = dot(p, ${vec(LEG)});
+    seam = max(0.8 * seamAt(t - 0.36, 0.0014), 0.8 * seamAt(t - 0.56, 0.0014)) * step(0.0, p.x - 0.35 * t); // knee panel
+    seam = max(seam, 0.8 * seamAt(p.x - 0.353 * t - 0.01, 0.0014) * step(0.12, p.z - 0.47 * t + 0.1)); // side seam
+  }
+  diffuseColor.rgb *= 1.0 - 0.62 * seam;
+}
 // Thrown snow sticks to the shins, thickest over the boots.
 if (vShin.w > 0.0) { snowLies = snowed(vShin.xyz, 0.85 * vShin.w); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.83, 0.88), 0.85 * snowLies); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{
-  // (far off a fold is finer than a pixel: smooth cloth)
-  float near = 1.0 - smoothstep(0.03, 0.12, length(fwidth(vFold)));
+if (uFolded > 0.5) {
+  // (far off the patterns' pictures run into each other: there the coarse folds do)
+  float near = 1.0 - smoothstep(0.004, 0.011, length(fwidth(vFoldUv)));
   if (near > 0.0) {
-    vec4 a = texture(uLumps, vFold) - 0.5, b = texture(uLumps, vFold.yzx * 2.3 + 0.4) - 0.5;
-    // A fold is a rounded roll with a sharp valley beside it.
-    float roll = a.w * 2.0 / sqrt(a.w * a.w * 4.0 + 0.012);
-    vec3 slope = a.xyz * roll * 0.34 + b.zxy * 0.05;
-    normal = normalize(normal + vFoldTurn * slope * vCrease * near * faceDirection);
-    foldDeep = near * vCrease * (1.0 - smoothstep(0.0, 0.16, abs(a.w)));
+    vec3 fold = mix(texture2D(uFoldA, vFoldUv).xyz, texture2D(uFoldB, vFoldUv).xyz, vFoldMix) * 2.0 - 1.0;
+    normal = normalize(mix(normal, normalize(vFoldTurn * fold) * faceDirection, near));
   }
+  vec2 o = texture2D(uFoldOpen, vFoldUv).rg;
+  clothOpen = mix(o.x, o.y, vFoldMix);
 }`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+reflectedLight.indirectDiffuse *= clothOpen;
+reflectedLight.indirectSpecular *= clothOpen;
+reflectedLight.directDiffuse *= 0.55 + 0.45 * clothOpen;`)
       .replace('#include <opaque_fragment>', `// Black dye takes little of the light's colour: a low sun must not turn the cloth brown. (Dyed in a colour it keeps it.)
-outgoingLight = mix(outgoingLight, dot(outgoingLight, vec3(0.299, 0.587, 0.114)) * vec3(0.96, 0.98, 1.08), 0.7 * (1.0 - snowLies) * (1.0 - smoothstep(0.03, 0.12, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b))))) * (1.0 - 0.45 * foldDeep);
+outgoingLight = mix(outgoingLight, dot(outgoingLight, vec3(0.299, 0.587, 0.114)) * vec3(0.96, 0.98, 1.08), 0.7 * (1.0 - snowLies) * (1.0 - smoothstep(0.03, 0.12, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)))));
 #include <opaque_fragment>`);
   };
   const key = mat.customProgramCacheKey.bind(mat);
@@ -344,14 +456,14 @@ outgoingLight = mix(outgoingLight, dot(outgoingLight, vec3(0.299, 0.587, 0.114))
  * Skin a BodyShell material on the graphics card: rest vertices through the weighted bones, the
  * normal through the same matrices (as the CPU path does, then normalised). One program for all shells.
  */
-function shellSkin<M extends THREE.Material>(mat: M, bones: { value: Float32Array }, normals = true): M {
+function shellSkin<M extends THREE.Material>(mat: M, own: Record<string, THREE.IUniform>, normals = true): M {
   const before = mat.onBeforeCompile.bind(mat);
   mat.onBeforeCompile = (sh, r) => {
     before(sh, r);
-    sh.uniforms.uBone = bones;
+    Object.assign(sh.uniforms, own);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n' + SKIN_GLSL)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifndef SHELL_SKINNED\nmat3 shM; vec3 shT; shellSkin(shM, shT);\n#endif\ntransformed = shM * transformed + shT;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifndef SHELL_SKINNED\nmat3 shM; vec3 shT; shellSkin(shM, shT);\n#endif\ntransformed += mix(aFoldA, aFoldB, foldMix()) + loose(position);\ntransformed = shM * transformed + shT;');
     if (normals) { // (the depth pass has no normals: its <beginnormal_vertex> sits behind a define that is off)
       sh.vertexShader = '#define SHELL_SKINNED\n' + sh.vertexShader.replace('#include <beginnormal_vertex>',
         '#include <beginnormal_vertex>\nmat3 shM; vec3 shT; shellSkin(shM, shT);\nobjectNormal = shM * objectNormal;\nobjectNormal *= inversesqrt(max(dot(objectNormal, objectNormal), 1e-12));');
@@ -372,18 +484,23 @@ function shellSkin<M extends THREE.Material>(mat: M, bones: { value: Float32Arra
 export class BodyShell {
   readonly mesh: THREE.Mesh;
   readonly geometry: THREE.BufferGeometry;
-  /** The first this-many indices are the jacket with its sleeves; the pants follow, then the chest flap. */
-  readonly jacketIndices: number;
-  readonly pantsIndices: number;
+  /** The cloth is on: at once for a plain cut, once it is loaded for the folded one. */
+  readonly ready: Promise<void> = Promise.resolve();
+  private readonly like: BodyShell | null = null;
+  private cut: Cut | null = null;
   /** Metres the jacket runs on below its hem point (see the constructor). */
   readonly skirt: number;
-  private readonly restPos: Float32Array;
-  private readonly restNrm: Float32Array;
-  private readonly boneOf: Uint8Array;
-  private readonly weight: Float32Array;
   /** Bone matrices: 3x3 (row major) and translation, 12 numbers a bone. */
   readonly bone = new Float32Array(BONES * 12);
   private readonly boneUniform = { value: this.bone };
+  /** How far from the riding folds (0) to the deep ones (1) the cloth at each bone is. */
+  private readonly foldOf = { value: new Float32Array(BONES) };
+  private readonly folded = { value: 0 };
+  private readonly bend = new Float32Array(6);
+  /** The loose ends (ClothSwing), turned into the cut's own pose. */
+  private readonly hem = { value: new THREE.Vector3() };
+  private readonly hood = { value: new THREE.Vector3() };
+  private readonly gust = { value: new THREE.Vector2() };
   /**
    * Pose the vertex arrays here on the CPU as well (the crew bake reads the posed shape back). Drawn
    * meshes leave this off: the graphics card poses them, and nothing is sent but 22 bones a frame.
@@ -419,59 +536,38 @@ export class BodyShell {
   constructor(skirt = 0, pantsColour = PANTS, like?: BodyShell) {
     this.skirt = like ? like.skirt : skirt;
     if (like) {
-      this.geometry = like.geometry; this.jacketIndices = like.jacketIndices; this.pantsIndices = like.pantsIndices;
-      this.restPos = like.restPos; this.restNrm = like.restNrm; this.boneOf = like.boneOf; this.weight = like.weight;
+      this.geometry = like.geometry; this.like = like; this.ready = like.ready;
       this.mesh = this.wear();
       return;
     }
     this.geometry = new THREE.BufferGeometry();
-    SKIRT = skirt; PROFILE = profileFor(skirt); BAGGY = skirt > 0 ? 1.1 : 1; EASE = skirt > 0 ? 1.12 : 1;
-    const b: Built = { position: [], normal: [], index: [], color: [], bone: [], weight: [] };
-    const red = new THREE.Color(RED), dark = new THREE.Color(RED_DARK), pants = new THREE.Color(pantsColour);
-    // Each box holds its limbs whole, rounded ends and all, or an end would be cut open.
-    const armEnd = UPPER + FORE, pad = 0.05 + 0.045;
-    add(b, jacketSolid, [-0.2 - (skirt > 0 ? 0.08 : 0), -0.11 - skirt, -(SH + ARM[2] * armEnd + pad)], [Math.max(0.2, ARM[0] * armEnd + pad), 0.78, SH + ARM[2] * armEnd + pad], 0.022 * STEP, weighJacket,
-      (x, y, z, c) => {
-        // Turned hem band and collar a shade darker.
-        const band = Math.max(1 - smooth((y + skirt - 0.03) / 0.014), Math.hypot(x / 0.9, z) < 0.115 ? smooth((y - (L0 - 0.012)) / 0.012) : 0);
-        let seam = 0;
-        if (skirt > 0) {
-          // Long cut's details: cuffs, a chest pocket, hand pocket flaps, the hood's rim and a back yoke.
-          sleeve(x, y, Math.abs(z), 1);
-          const cuff = smooth((along - (UPPER + FORE - 0.05)) / 0.01);
-          const line = (d: number, w = 0.006): number => 1 - smooth(Math.abs(d) / w);
-          const pocket = x > 0.05 && Math.abs(z) > 0.04 && Math.abs(z) < 0.14 && y > 0.42 && y < 0.52 ? Math.max(line(y - 0.52), line(Math.abs(z) - 0.14), line(Math.abs(z) - 0.04)) : 0;
-          const flap = x > 0.08 && Math.abs(z) > 0.06 && Math.abs(z) < 0.2 ? line(y - (0.2 + 0.25 * (Math.abs(z) - 0.06)) + skirt * 0, 0.008) : 0;
-          const rim = Math.abs(Math.hypot((x + 0.085) / 0.085, (y - (L0 - 0.02)) / 0.095, z / 0.125) - 1) < 0.08 && x < -0.05 ? 1 : 0;
-          const yoke = x < -0.05 ? line(y - 0.5) : 0;
-          seam = Math.min(1, 1.4 * Math.max(cuff, pocket, flap, rim * 0.8, yoke * 0.7));
-        }
-        c.copy(red).lerp(dark, Math.max(band, seam));
-      }, true);
-    this.jacketIndices = b.index.length;
-    const jacketEnd = b.position.length / 3;
-    const legEnd = THIGH + SHIN, cuff = 0.105 + 0.04;
-    add(b, pantsSolid, [-0.17, LEG[1] * legEnd - cuff, -(HIP + LEG[2] * legEnd + cuff)], [LEG[0] * legEnd + cuff, 0.15, HIP + LEG[2] * legEnd + cuff], 0.03 * STEP, weighPants, (_x, _y, _z, c) => { c.copy(pants); });
-    this.pantsIndices = b.index.length - this.jacketIndices;
-    // Under the long jacket the pants are cut slim: a thigh driven up in a crouch must not come through it.
-    for (let i = jacketEnd * 3; skirt > 0 && i < b.position.length; i += 3) {
-      const slim = 0.035 * (1 - smooth((b.position[i]! * LEG[0] + b.position[i + 1]! * LEG[1] + Math.abs(b.position[i + 2]!) * LEG[2] - 0.14) / 0.16));
-      for (let a = 0; a < 3; a++) b.position[i + a] = b.position[i + a]! - slim * b.normal[i + a]!;
-    }
-    flap(b);
-    SKIRT = 0; PROFILE = SHORT; BAGGY = 1; EASE = 1;
-    this.restPos = Float32Array.from(b.position);
-    this.restNrm = Float32Array.from(b.normal);
-    this.boneOf = Uint8Array.from(b.bone);
-    this.weight = Float32Array.from(b.weight);
-    // The rest shape, posed on the graphics card from the bone matrices (shellSkin below).
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(b.position), 3));
-    this.geometry.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(b.normal), 3));
-    this.geometry.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(b.color), 3));
-    this.geometry.setAttribute('aBone', new THREE.BufferAttribute(this.boneOf, 4));
-    this.geometry.setAttribute('aWeight', new THREE.BufferAttribute(this.weight, 4));
-    this.geometry.setIndex(b.index);
+    const cut = skirt > 0 ? foldedCut() : null;
+    // (until the folded cut is here the shell has bones, but nothing to draw)
+    if (cut) this.ready = cut.catch((e) => { console.warn('Folded clothes not loaded, wearing the plain cut:', e); return sew(skirt); }).then((c) => this.dress(c, pantsColour));
+    else this.dress(sew(skirt), pantsColour);
     this.mesh = this.wear();
+  }
+
+  /** The first this-many indices are the jacket with its sleeves; the pants follow, then the chest flap. */
+  get jacketIndices(): number { return this.worn!.jacket; }
+  get pantsIndices(): number { return this.worn!.pants; }
+  /** The cut this shell wears; null until it is loaded. */
+  get worn(): Cut | null { return this.like ? this.like.worn : this.cut; }
+
+  private dress(cut: Cut, pantsColour: number): void {
+    const g = this.geometry, set = (name: string, a: Float32Array | Uint8Array, wide: number): void => { g.setAttribute(name, new THREE.BufferAttribute(a, wide)); };
+    this.cut = cut;
+    const n = cut.position.length / 3, colour = new Float32Array(n * 3), jacket = new THREE.Color(RED), trim = new THREE.Color(RED_DARK), c = new THREE.Color();
+    const paint = (from: number, to: number, own: THREE.Color, other: THREE.Color): void => {
+      for (let i = from; i < to; i++) { const v = cut.index[i]!; c.copy(own).lerp(other, cut.tint[v]!).toArray(colour, v * 3); }
+    };
+    const end = cut.jacket + cut.pants, pants = new THREE.Color(pantsColour), flap = new THREE.Color(FLAP);
+    paint(0, cut.jacket, jacket, trim); paint(cut.jacket, end, pants, pants); paint(end, cut.index.length, flap, flap);
+    // The rest shape, posed on the graphics card from the bone matrices (shellSkin below). (Copies: a shell posed on the CPU writes into them.)
+    set('position', cut.position.slice(), 3); set('normal', cut.normal.slice(), 3); set('color', colour, 3);
+    set('aBone', cut.bone, 4); set('aWeight', cut.weight, 4);
+    if (cut.folds) { set('aFoldA', cut.folds.a, 3); set('aFoldB', cut.folds.b, 3); set('uv', cut.folds.uv, 2); }
+    g.setIndex(new THREE.BufferAttribute(cut.index, 1));
   }
 
   /** The mesh that is drawn: the cloth's geometry, moved by this shell's own bones. */
@@ -481,18 +577,21 @@ export class BodyShell {
     const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: OUTFIT.sheen, snow: 0, side: THREE.DoubleSide });
     mat.emissive.set(0x171615); // snow bounce: seen against the low sun, the body must not go to silhouette
     mat.normalMap = null; // (it needs texture coordinates; the folds do not)
-    folds(mat);
-    shellSkin(mat, this.boneUniform);
+    folds(mat, this.folded);
+    const own = { uBone: this.boneUniform, uFold: this.foldOf, uHem: this.hem, uHood: this.hood, uGust: this.gust };
+    shellSkin(mat, own);
     shadeByRider(mat);
     const mesh = new THREE.Mesh(this.geometry, mat);
     mesh.frustumCulled = false; // posed every frame right at the camera
     mesh.receiveShadow = true;
     // Its sun shadow is posed the same way (the depth pass would otherwise draw the rest shape).
-    mesh.customDepthMaterial = shellSkin(new THREE.MeshDepthMaterial(), this.boneUniform, false);
+    mesh.customDepthMaterial = shellSkin(new THREE.MeshDepthMaterial(), own, false);
     // (jacket and pants are modelled each in a frame of its own: a point's strongest bone tells them apart)
-    const bone = new Uint8Array(this.boneOf.length / 4);
-    for (let v = 0; v < bone.length; v++) for (let k = 0, most = 0; k < 4; k++) if (this.weight[v * 4 + k]! > most) { most = this.weight[v * 4 + k]!; bone[v] = this.boneOf[v * 4 + k]!; }
-    castSimply(mesh, 0.05, undefined, bone);
+    castSimply(mesh, 0.05, undefined, () => {
+      const { bone: B, weight: W } = this.worn!, bone = new Uint8Array(B.length / 4);
+      for (let v = 0; v < bone.length; v++) for (let k = 0, most = 0; k < 4; k++) if (W[v * 4 + k]! > most) { most = W[v * 4 + k]!; bone[v] = B[v * 4 + k]!; }
+      return bone;
+    });
     mesh.userData.bodyShell = this;
     return mesh;
   }
@@ -600,6 +699,33 @@ export class BodyShell {
     this.limb(PELVIS + (zs > 0 ? 1 : 5), this.qp, LEG, zs, this.r0.set(0, 0, zs * HIP), THIGH, SHIN, hip, knee, ankle, girth);
   }
 
+  /** Which folds the cloth has now, and where its loose ends are. */
+  private hang(): void {
+    const folds = this.worn?.folds, f = this.foldOf.value, B = this.bone;
+    this.folded.value = folds ? 1 : 0;
+    if (folds) {
+      const x = bendsOf(B, this.bend), [ride, deep] = folds.bends;
+      for (let i = 0; i < 6; i++) x[i] = Math.max(0, Math.min(1, (x[i]! - ride[i]!) / (deep[i]! - ride[i]! || 1)));
+      const body = (x[4]! + x[5]!) / 2;
+      f.fill(body);
+      for (let i = 0; i < 2; i++) {
+        f.fill(x[i]!, 2 + i * 4, 6 + i * 4);
+        const leg = PELVIS + 1 + i * 4;
+        f[leg] = x[4 + i]!; f[leg + 1] = (x[4 + i]! + x[2 + i]!) / 2; f[leg + 2] = f[leg + 3] = x[2 + i]!;
+      }
+    }
+    this.turn(swing.hem, this.hem.value, PELVIS);
+    this.turn(swing.hood, this.hood.value, 1);
+    this.gust.value.set(swing.gust, swing.phase);
+  }
+
+  /** A direction in the world, seen from the cut's own pose at bone b. */
+  private turn(from: THREE.Vector3, to: THREE.Vector3, b: number): void {
+    const e = this.mesh.matrixWorld.elements, B = this.bone, o = b * 12;
+    const x = e[0]! * from.x + e[1]! * from.y + e[2]! * from.z, y = e[4]! * from.x + e[5]! * from.y + e[6]! * from.z, z = e[8]! * from.x + e[9]! * from.y + e[10]! * from.z;
+    to.set(B[o]! * x + B[o + 3]! * y + B[o + 6]! * z, B[o + 1]! * x + B[o + 4]! * y + B[o + 7]! * z, B[o + 2]! * x + B[o + 5]! * y + B[o + 8]! * z);
+  }
+
   /** Move the skin to the bones set since the last call. */
   commit(visible = true): void {
     this.mesh.visible = visible;
@@ -612,12 +738,19 @@ export class BodyShell {
       for (let i = 0; i < 12; i++) B0[d + i] = B0[o + i]!;
       for (let i = 0; i < 3; i++) B0[d + i * 3 + 2] = B0[d + i * 3 + 2]! * s;
     }
+    this.hang();
     if (!this.cpu) return;
     const pos = this.geometry.getAttribute('position') as THREE.BufferAttribute, nrm = this.geometry.getAttribute('normal') as THREE.BufferAttribute;
-    const P = pos.array as Float32Array, N = nrm.array as Float32Array, P0 = this.restPos, N0 = this.restNrm, I = this.boneOf, W = this.weight, B = this.bone;
+    const P = pos.array as Float32Array, N = nrm.array as Float32Array, { position: P0, normal: N0, bone: I, weight: W, folds } = this.worn!, B = this.bone, F = this.foldOf.value;
     for (let i = 0, n = P0.length / 3; i < n; i++) {
       const i3 = i * 3, i4 = i * 4;
-      const x = P0[i3]!, y = P0[i3 + 1]!, z = P0[i3 + 2]!, nx = N0[i3]!, ny = N0[i3 + 1]!, nz = N0[i3 + 2]!;
+      let x = P0[i3]!, y = P0[i3 + 1]!, z = P0[i3 + 2]!;
+      if (folds) {
+        let f = 0;
+        for (let k = 0; k < 4; k++) f += W[i4 + k]! * F[I[i4 + k]!]!;
+        x += folds.a[i3]! * (1 - f) + folds.b[i3]! * f; y += folds.a[i3 + 1]! * (1 - f) + folds.b[i3 + 1]! * f; z += folds.a[i3 + 2]! * (1 - f) + folds.b[i3 + 2]! * f;
+      }
+      const nx = N0[i3]!, ny = N0[i3 + 1]!, nz = N0[i3 + 2]!;
       let px = 0, py = 0, pz = 0, qx = 0, qy = 0, qz = 0;
       if (W[i4]! === 1) {
         // Most of the skin hangs from one bone.

@@ -6,7 +6,7 @@
  */
 import fs from 'node:fs'; import path from 'node:path';
 import * as THREE from 'three';
-import { BodyShell, LONG_CUT, tailorStep, wearer, type Built } from '../../src/render/BodyShell';
+import { bendsOf, LONG_CUT, sew, tailorStep, wearer, type Built } from '../../src/render/BodyShell';
 import { RiderModel, type RiderPose } from '../../src/render/RiderModel';
 import { RiderShell } from '../../src/render/RiderShell';
 import type { SkinJoints } from '../../src/render/RiderSkin';
@@ -47,15 +47,15 @@ const bones = (to: Joints): number[][] => Array.from({ length: STEPS + 1 }, (_, 
     knees: v(cut.knees, to.knees), feet: v(cut.feet, to.feet), elbows: v(cut.elbows, to.elbows), hands: v(cut.hands, to.hands), hipJs: v(cut.hipJs, to.hipJs) });
   return Array.from(shell.shell.bone);
 });
-const garment = (step: number): Record<string, unknown> => {
-  tailorStep(step); const s = new BodyShell(LONG_CUT); tailorStep(1);
-  const g = s.geometry, a = (n: string) => Array.from(g.getAttribute(n).array);
-  return { position: a('position'), normal: a('normal'), color: a('color'), bone: a('aBone'), weight: a('aWeight'), index: Array.from(g.index!.array), jacket: s.jacketIndices, pants: s.pantsIndices };
+const garment = (jacket: number, pants: number): Record<string, unknown> => {
+  tailorStep(jacket, pants); const c = sew(LONG_CUT); tailorStep(1);
+  return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'number' ? v : Array.from(v as ArrayLike<number>)]));
 };
 const plain = (b: Built): Record<string, unknown> => ({ position: b.position, bone: b.bone, weight: b.weight, index: b.index });
 const w = wearer();
 fs.mkdirSync(out, { recursive: true });
-const all = { steps: STEPS, fine: garment(0.5), game: garment(1), chest: plain(w.chest), legs: plain(w.legs), ride: bones(ride), deep: bones(deep) };
+const all = { steps: STEPS, fine: garment(0.7, 0.5), game: garment(1, 1), chest: plain(w.chest), legs: plain(w.legs), ride: bones(ride), deep: bones(deep), rideBends: [] as number[], deepBends: [] as number[] };
+for (const p of ['ride', 'deep'] as const) all[`${p}Bends`] = Array.from(bendsOf(Float32Array.from(all[p][STEPS]!), new Float32Array(6)));
 fs.writeFileSync(path.join(out, 'cut.json'), JSON.stringify(all));
 for (const k of ['fine', 'game', 'chest', 'legs'] as const) console.log(k, (all[k].position as number[]).length / 3, 'points');
 console.log('cut pose off by', Math.max(...bones(cut)[STEPS]!.map((v, i) => Math.abs(v - (i % 12 === 0 || i % 12 === 4 || i % 12 === 8 ? 1 : 0)))));
