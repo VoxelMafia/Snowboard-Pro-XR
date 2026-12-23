@@ -130,6 +130,8 @@ export interface Track {
   /** Depth of the trenches across the track. */
   readonly cut: Float32Array;
   readonly shapes: readonly Shape[];
+  /** Lips shaped into the snow to be flown (hop): metres down the mountain, and how far either side of the middle line. */
+  readonly lips: readonly { s: number; half: number }[];
   readonly features: readonly Feature[];
   readonly trees: readonly TreeStand[];
   readonly posts: readonly { s: number; dl: number; scale: number }[];
@@ -161,6 +163,7 @@ export class TrackBuilder {
   private readonly cuts: number[] = [];
   private readonly rk: number[] = [];
   private readonly shapes: Shape[] = [];
+  private readonly lips: { s: number; half: number }[] = [];
   private readonly rails: RailPlan[] = [];
   private readonly feats: Feature[] = [];
   private readonly stands: TreeStand[] = [];
@@ -413,6 +416,20 @@ export class TrackBuilder {
     return this;
   }
 
+  /**
+   * A small lip in snow that is laid already, `back` metres above here: h metres high, a second in the air at full
+   * speed. Unlike a kicker it fits into a tunnel and a turn (best where the line goes over from one bend to the next).
+   * As high over `half` metres either side, gone 3 metres further out.
+   */
+  hop(back: number, h = 1.4, half = 9): this {
+    const RAMP = 12;
+    this.lips.push({ s: this.s - back, half: half + 2 });
+    return this.shape(RAMP + 3, (u, d) => {
+      const x = u - RAMP, a = Math.max(0, Math.min(1, (half + 3 - Math.abs(d)) / 3));
+      return h * a * a * (3 - 2 * a) * (x < 0 ? Math.max(0, u / RAMP) ** 2 : Math.max(0, 1 - x / 1.5));
+    }, -back - RAMP);
+  }
+
   /** Forest beside the track over len metres, from `clear` metres off the middle line outward. */
   trees(len: number, density: number, clear: number, o: { birch?: boolean; big?: number; ahead?: number } = {}): this {
     const s0 = this.s + (o.ahead ?? 0);
@@ -489,7 +506,7 @@ export class TrackBuilder {
     this.rails.forEach((r, q) => this.lay(r, q, feats, id, centre, off, mid, cut));
     return {
       def, n, centre, start: def.at, finish: def.at + this.end, from, count, off, mid, half, left, right, bank, pipe, pack, ice, rock, cut,
-      shapes: this.shapes, features: feats, trees: this.stands, posts: this.posts, zones: this.zones, glows: this.glows, hits: this.hits, par,
+      shapes: this.shapes, lips: this.lips, features: feats, trees: this.stands, posts: this.posts, zones: this.zones, glows: this.glows, hits: this.hits, par,
       tunnels: this.bores.map((p, q) => this.bored(p, q, centre, mid)),
     };
   }

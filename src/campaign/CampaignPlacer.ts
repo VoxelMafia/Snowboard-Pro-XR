@@ -82,6 +82,12 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     }
     return own;
   }
+  /** The lips shaped into a track's snow are there to be flown, like a kicker's. */
+  override lipAt(s: number, l: number): boolean {
+    const t = trackOn(s, l);
+    if (t) for (const p of t.lips) if (Math.abs(s - p.s) < 1.5 && Math.abs(l - t.centre - t.mid[Math.round(p.s - t.from)]!) < p.half) return true;
+    return super.lipAt(s, l);
+  }
   /** Roads and all else that keeps features off are the endless mountain's. */
   override setKeepOut(test: ((s: number, l: number, margin: number) => boolean) | null): void {
     super.setKeepOut(test && ((s, l, m) => !trackOn(s, l) && test(s, l, m)));
