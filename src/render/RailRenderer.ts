@@ -169,6 +169,9 @@ export class RailRenderer {
     this.dirty = true;
   }
 
+  /** Seen from the helicopter: nothing here is ridden in the next moment, so everything waits for the snow under it (made on the spot it stops the picture). */
+  aloft = false;
+
   update(riderS: number, riderL = 0): void {
     // The nearest ones get the pooled slots: whatever the rider can reach is always drawn.
     const near = this.near, nearD = this.nearD;
@@ -211,7 +214,7 @@ export class RailRenderer {
       if (this.slotOf(f.id)) continue;
       const slot = this.slotOf(-1);
       if (!slot) break;
-      const soon = !(nearD[i]! >= 120);
+      const soon = !this.aloft && !(nearD[i]! >= 120);
       // Far ahead it can wait until the snow under it has been made.
       if (!soon && !this.features.groundReady(f)) { this.waiting = true; continue; }
       if (f.snag) {

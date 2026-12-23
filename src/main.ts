@@ -1269,6 +1269,7 @@ function renderFrame(alpha: number): void {
   terrain.prefetch(riderS, riderL);
   terrainView.update(riderS, riderL);
   farView?.update(riderS, riderL);
+  railView.aloft = heliRide.active;
   railView.update(riderS, riderL);
   kickerView.update(riderS, riderL);
   tunnelProps.update(riderS, riderL);
