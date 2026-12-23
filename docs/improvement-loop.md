@@ -160,3 +160,14 @@ The bar: Snowbody, which Darius called "insane" for its snow, snow wind, trail a
 - **Ripples like a fingerprint.** With the closer chase camera the small ripples beside the track closed into whorls. Two causes: the waves of the tile spread too far in direction (that closes crests into rings), and the small tile covered the whole patch evenly. Now the directions lie closer together, a slow noise shifts the place where the tile is read (crests bend, draw together and spread, and no tile shows its repeat), a second one gathers the ripples in groups, and the small ones fade within 7 m of the eye. Bending them with the grain tile instead of the noise was tried: its fine octaves tear the crests into squiggles.
 - **Cost** of that (PC, 1920x1080, five readings each in turn): 3.88 ms a picture against 3.85; headset profile in Chrome 2.04 against 2.06. Not measured on a headset.
 - **Freezes** (over 50 ms, four versions, two rides of a minute each): round 8 added none. In every version, the one before round 8 too, one of 100 to 140 ms came a second after the start: `heliRide.prepare()` building your helicopter, in games that start without the menu (links, test rides). It is built behind the start picture now, only its shaders wait: 0 freezes in 3 of 3 rides of 12 s, against 2 in each of the old version. One of 508 ms in the live version came once in 8 rides, with no shader, texture or long drawing call in it; not explained.
+
+### Polish of the live version (2026-12-23)
+
+Darius: "polish all the latest build is the new holy grail". All four sides ridden by day and at dusk, flaws ranked, worked off from the top; nothing he likes retuned.
+
+- **Speckles, fine lines, steps on the ice.** On slopes turned from the sun the drawn-in bumps still caught it, and the shadow map drew its steps there. The sun now fades out with the real slope.
+- **Spray.** The foot of the sheet was a ruled line along the track; it settles in lumps right behind the board, and the sheet grows in and runs out. The "cotton balls" were `living/SnowPuffs`: sunlit over a slope in the shade, and too solid.
+- **Snow wind** takes the brightness of its place: no blue streaks in the shade.
+- **Far peaks.** The range round the giant mountain is stretched, and the snow off its crests was stretched with it, into flat strips. A banner keeps its own proportions now.
+- **Menu helicopter.** The rotor's smear jumped in brightness at every blade: a line across the sky.
+- Drawing cost not measured yet, not tried on a headset.

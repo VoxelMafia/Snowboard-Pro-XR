@@ -138,3 +138,16 @@ Review: numbers and reasons in `docs/improvement-loop.md`, round 8.
 - [ ] Ridden in a real headset
 
 Review: numbers and reasons in `docs/improvement-loop.md`, round 9.
+
+## Polish of the live version (2026-12-23)
+
+- [x] Ride all four sides, day and dusk, and rank the flaws
+- [x] Speckles, fine lines, steps on the ice
+- [x] Spray without a ruled edge, loose snow as a veil
+- [x] Flat strips across the far peaks, lines from the menu's rotor
+- [ ] Higher clouds: Darius picks 450 m or 300 m below the rider
+- [ ] Skip the snow tiles that lie wholly under the clouds
+- [ ] Drawing cost, old against new
+- [ ] Ridden in a real headset
+
+Review: reasons in `docs/improvement-loop.md`, "Polish of the live version".
