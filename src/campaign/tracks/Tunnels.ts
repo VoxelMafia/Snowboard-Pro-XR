@@ -127,26 +127,26 @@ const mouths = (t: TrackBuilder, len: number, was: { floor: number; wall: number
 export const TUNNELS: readonly TrackDef[] = [
   {
     id: 'skylight', level: 5, name: 'Skylight', highlight: 'Out of the dark into the sun', scoring: 'both',
-    points: [2100, 5500, 10500], times: [66, 58, 54], hue: 190, day: 0.3, face: 3, off: 400, at: 3520,
+    points: [4200, 13000, 25000], times: [67.5, 59.5, 55.5], hue: 190, day: 0.3, face: 3, off: 400, at: 3520,
     build(t) {
       t.floor(15).walls(5).packed(1).trees(1500, 0.3, 44, { ahead: -40 });
-      t.run(14, 20, 40).run(56, 30);
+      t.run(14, 20, 40).run(56, 30).hop(14, 1);
       // The first one is short: in, a bend, out.
       gully(t).tunnel((q) => q.run(26).turn(18, 64).run(22), { w: 8, h: 7.5, hump: 11.5, fall: 12 });
       t.packed(0).run(16).kick({ h: 1.6, up: 2, half: 11 }, 'First light');
       sink(t, 9, 70, 190).run(16);
-      turns(t.walls(8), 15, [-40, 96]).walls(5).run(24);
+      turns(t.walls(8), 15, [-40, 96]).walls(5).run(24).hop(165, 1).hop(72);
       t.packed(1);
       // The long one is a hall, and at its end lies a small step to learn from.
-      gully(t).tunnel((q) => { q.run(24); weave(q, [[46, 104, 0], [-46, 104, 0]]).run(24, 29, 120); }, { w: 9.5, h: 9, cup: 3, hump: 13, fall: 12 });
+      gully(t).tunnel((q) => { q.run(24); weave(q, [[46, 104, 0], [-46, 104, 0]]).run(24, 29, 120).hop(180).hop(76); }, { w: 9.5, h: 9, cup: 3, hump: 13, fall: 12 });
       brink(t).packed(0).drop(4, 'Window');
       sink(t, 7, 45, 170).run(40);
       t.kick({ h: 2, up: 3, half: 11 }, 'Terrace');
       sink(t, 11, 80, 220).run(10);
       // Quiet, then the dark.
-      t.packed(1).run(40);
+      t.packed(1).run(40).hop(78);
       const from = t.s;
-      gully(t).tunnel((q) => q.run(24).turn(30, 88).run(12).run(44, 29, 150), { w: 8, h: 8, hump: 12, fall: 12 });
+      gully(t).tunnel((q) => q.run(24).turn(30, 88).run(12).run(44, 29, 150).hop(150), { w: 8, h: 8, hump: 12, fall: 12 });
       brink(t).packed(0).drop(12, 'Skylight');
       sink(sink(t, 5, 30, 150), 15, 120, 360);
       t.highlight(t.s - from).packed(0).run(40, 40).run(20).finish();
@@ -154,20 +154,20 @@ export const TUNNELS: readonly TrackDef[] = [
   },
   {
     id: 'corkscrew', level: 5, name: 'Corkscrew', highlight: 'Tighter and tighter, then the lip', scoring: 'both',
-    points: [1600, 4500, 8000], times: [63.5, 55.5, 51.5], hue: 265, day: 0.62, face: 3, off: -400, at: 5740,
+    points: [2500, 7500, 14000], times: [64.5, 56.5, 52.5], hue: 265, day: 0.62, face: 3, off: -400, at: 5740,
     build(t) {
       const TUBE = { w: 9, h: 10, cup: 3.5, hump: 14, fall: 12 };
       t.floor(15).walls(6).packed(1).trees(1600, 0.3, 46, { ahead: -40 });
       t.run(14, 22, 40).run(20, 30);
       t.packed(0).kick({ h: 1.5, up: 3, half: 11 }, 'Drop-in').packed(1).run(20);
-      gully(t).tunnel((q) => { q.run(20); weave(q, [[-44, 100, 0], [44, 100, 0]]).run(18, 26); }, TUBE);
+      gully(t).tunnel((q) => { q.run(20); weave(q, [[-44, 100, 0], [44, 100, 0]]).run(18, 26).hop(168).hop(68); }, TUBE);
       brink(t).packed(0).drop(4, 'Breather');
       sink(sink(t, 2.5, 14, 70), 5, 60, 170).run(6);
       turns(t.walls(9), 15, [-40, 96]).walls(6).run(8);
       t.kick({ h: 2, up: 4, half: 12 }, 'Thread');
-      sink(t, 12, 80, 210).packed(1).run(12);
+      sink(t, 12, 80, 210).packed(1).run(12).hop(45);
       const from = t.s;
-      gully(t).tunnel((q) => { q.run(20); weave(q, [[34, 100, 8], [-30, 88, 8], [25.5, 76, 6], [-20, 64, 6], [14.5, 54, 0]]).run(26, 28, 150); }, TUBE);
+      gully(t).tunnel((q) => { q.run(20); weave(q, [[34, 100, 8], [-30, 88, 8], [25.5, 76, 6], [-20, 64, 6], [14.5, 54, 0]]).run(26, 28, 150).hop(386).hop(284).hop(194); }, TUBE);
       brink(t, 0.45).packed(0).drop(8, 'Spit-out');
       sink(sink(t, 4, 30, 150), 11, 120, 340);
       t.highlight(t.s - from).packed(0).run(50, 41).packed(1).run(40).finish();
@@ -175,29 +175,29 @@ export const TUNNELS: readonly TrackDef[] = [
   },
   {
     id: 'three-mouths', level: 5, name: 'Three Mouths', highlight: 'Three ways out, high in the air', scoring: 'both',
-    points: [2200, 5000, 7800], times: [65.5, 57.5, 53], hue: 40, day: 0.2, face: 3, off: 400, at: 5740,
+    points: [3000, 7500, 12000], times: [66.5, 58.5, 54], hue: 40, day: 0.2, face: 3, off: 400, at: 5740,
     build(t) {
       t.floor(16).walls(5).packed(1).trees(1600, 0.3, 58, { ahead: -40 });
       t.run(14, 22, 40).run(40, 28).packed(0).run(10);
       t.kick({ h: 1.8, up: 3, half: 11 }, 'Knock');
       sink(t, 5, 40, 120).run(20);
-      turns(t.walls(8), 16, [36, 92]).walls(5).run(10).packed(1).run(34);
-      gully(t).tunnel((q) => q.run(20).turn(-36, 96).run(32, 30, 150), { w: 8.5, h: 8, hump: 12, fall: 12 });
+      turns(t.walls(8), 16, [36, 92]).walls(5).run(10).hop(56).packed(1).run(34);
+      gully(t).tunnel((q) => q.run(20).turn(-36, 96).run(32, 30, 150).hop(80), { w: 8.5, h: 8, hump: 12, fall: 12 });
       brink(t).packed(0).drop(4, 'Peephole');
       sink(sink(t, 2, 25, 90), 9, 88, 215).run(12);
-      turns(t.walls(8), 16, [-32, 94], [32, 94]).walls(5).run(10);
+      turns(t.walls(8), 16, [-32, 94], [32, 94]).walls(5).run(10).hop(104);
       t.kick({ h: 2, up: 4, half: 11 }, 'Echo');
       sink(t, 11, 80, 210).run(20);
-      t.packed(1).floor(22).run(70);
+      t.packed(1).floor(22).run(70).hop(66);
       const from = t.s, len = 260, swing = (x: number): number => bend(x * 2) * bend(2 - x * 2), edge = (x: number): number => 0.25 * Math.max(0, 1 - ((1 - x) * len) / 8) ** 2; // (see brink)
       mouths(t, len, { floor: 22, wall: 5 }, 25, [
         // Short and steep: straight down, then flat out.
         { at: (x) => -15 - 4 * bend(x), up: (x) => -7 * swing(x) + edge(x) },
-        // Four rolls, then smooth to the edge.
-        { at: () => 0, up: (x) => { const u = x * len - 50; return u < 0 ? 0 : u > 128 ? edge(x) : 0.8 * Math.sin((Math.PI * u) / 32) ** 2; } },
+        // Two rolls, then smooth to the edge.
+        { at: () => 0, up: (x) => { const u = x * len - 120; return u < 0 ? 0 : u > 64 ? edge(x) : 0.8 * Math.sin((Math.PI * u) / 32) ** 2; } },
         // Round, and it comes out higher up: a little slower, but the longest flight.
         { at: (x) => 15 + 7 * bend(x) + 13 * swing(x), up: (x) => 3 * bend(x / 0.6) + edge(x) },
-      ], { w: 6, h: 7, hump: 11, fall: 12 }, (q) => { q.run(len - 44).run(44, 30, 150); });
+      ], { w: 6, h: 7, hump: 11, fall: 12 }, (q) => { q.run(len - 44).run(44, 30, 150).hop(190, 1.4, 26); });
       t.packed(0).floor(32).drop(8, 'Three ways out');
       sink(sink(t, 3, 30, 150), 14, 120, 360);
       // (deeper below the high one)

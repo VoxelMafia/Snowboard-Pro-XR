@@ -75,7 +75,7 @@ function drift(t: TrackBuilder, ahead: number, h: number, half: number, up = 16)
 export const HALFPIPE: readonly TrackDef[] = [
   {
     id: 'glow-pipe', level: 3, name: 'Glow Pipe', highlight: 'The last wall, the highest', scoring: 'points',
-    points: [20000, 38000, 100000], hue: 172, day: 0.72, face: 2, off: -400, at: 1300,
+    points: [23000, 41500, 104000], hue: 172, day: 0.72, face: 2, off: -400, at: 1300,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.4, 52, { ahead: -40 });
       t.run(12, 14).run(36, 26).kick({ h: 2, up: 9, half: 8 }, 'Drop-in').run(8, 30);
@@ -86,12 +86,12 @@ export const HALFPIPE: readonly TrackDef[] = [
       t.glow(len, { ahead: -150 }).glow(150, { hue: 322 });
       t.highlight(150, 10);
       t.icy(0).walls(4).run(50);
-      t.kick({ h: 2.2, up: 8, half: 8 }, 'Out of the pipe').run(50).finish();
+      t.kick({ h: 2.2, up: 8, half: 8 }, 'Out of the pipe').run(50).hops([920, 1210]).finish();
     },
   },
   {
     id: 'double-barrel', level: 3, name: 'Double Barrel', highlight: 'Over the spine into the next pipe', scoring: 'points',
-    points: [10000, 21000, 85000], hue: 208, day: 0.2, face: 2, off: 400, at: 1300,
+    points: [12000, 24000, 88000], hue: 208, day: 0.2, face: 2, off: 400, at: 1300,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.4, 58, { ahead: -40 });
       t.run(12, 14).run(30, 26).rollers(2, 16, 0.8).run(10, 32);
@@ -101,12 +101,12 @@ export const HALFPIPE: readonly TrackDef[] = [
       for (const u of [150, 270, 390, 510, 620]) drift(t, u - len, 1.9, 5);
       t.highlight(170, 10);
       t.icy(0).walls(4).run(50);
-      t.kick({ h: 2.2, up: 8, half: 9 }, 'Out').run(50).finish();
+      t.kick({ h: 2.2, up: 8, half: 9 }, 'Out').run(50).hops([90, 820]).finish();
     },
   },
   {
     id: 'the-wall', level: 3, name: 'The Wall', highlight: 'Ride up the end wall and fly', scoring: 'points',
-    points: [2000, 3000, 5900], hue: 14, day: 0.44, face: 2, off: -400, at: 3520,
+    points: [3200, 5000, 10000], hue: 14, day: 0.44, face: 2, off: -400, at: 3520,
     build(t) {
       t.floor(17).walls(5).trees(1600, 0.55, 74, { ahead: -40 });
       t.run(14, 18, 40).run(34, 26).kick({ h: 1.6, up: 8, half: 7 }, 'Into the gully').run(16);
@@ -130,7 +130,7 @@ export const HALFPIPE: readonly TrackDef[] = [
       drift(t, 38, 2.6, 12, 20);
       t.run(34, 14).run(76, 38);
       t.highlight(96, 10);
-      t.run(54).finish();
+      t.run(54).hops([165, 640, 1200]).finish();
     },
   },
 ];

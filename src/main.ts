@@ -519,13 +519,8 @@ const campaign = new Campaign(room, new LocalBook(browserStore()), {
   flying: () => heliRide.active,
 });
 const friendLoc = new Float64Array(2);
-/** To a track's start and back: what physics and the rails' view look at round it, the rider's own ground first. */
-const goingTo = new Arrival(() => {
-  const at = campaign.bound, thread = mountains[0];
-  if (!at || !thread) return true;
-  terrain.ask(at.s, at.l);
-  return thread.laidOut(at.s - 34, at.s + 60, at.l - 30, at.l + 30) && thread.laidOut(at.s - 220, at.s + 350, at.l - 250, at.l + 250);
-});
+/** To a track's start and back: the mountain thread lays it out before the rider is there. */
+const goingTo = new Arrival(() => { const at = campaign.bound; return !at || !mountains[0] || mountains[0].there(at.s, at.l); });
 campaign.allOpen = params.has('unlock');
 const trackMarks = new TrackMarks(spline, features);
 scene.add(trackMarks.group);
