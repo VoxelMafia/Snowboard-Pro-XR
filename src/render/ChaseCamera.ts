@@ -169,6 +169,9 @@ export class ChaseCamera {
   /** How steeply the snow climbs behind the rider, rise over run. */
   private gradeS = 0;
   private sinkS = 0;
+  /** Where the mouse points, away from the line of travel, rad (+ = left): the camera turns round the rider until that is ahead. */
+  gaze = 0;
+  private gazeS = 0;
   /** Swing the camera round the rider by this much, rad (the dream line's side and quarter shots). */
   orbitBias = 0;
   /**
@@ -356,7 +359,7 @@ export class ChaseCamera {
     this.airBlend += ((air ? 1 : 0) - this.airBlend) * ease(air ? 3 : 1.5 + 6 * this.land);
 
     // Landing: the harder the rider comes down, the further the camera drops with them, then rises again.
-    if (!this.primed) { this.lastY = rider.y; this.wasAir = air; this.fallS = 0; this.land = this.landS = 0; this.turnS = this.leanS = 0; this.lastTravel.set(0, 0, 0); this.airTime = this.birdSize = this.birdS = 0; this.sinkS = travel.y * speed; }
+    if (!this.primed) { this.lastY = rider.y; this.wasAir = air; this.fallS = 0; this.land = this.landS = 0; this.turnS = this.leanS = 0; this.lastTravel.set(0, 0, 0); this.airTime = this.birdSize = this.birdS = this.gazeS = 0; this.sinkS = travel.y * speed; }
     if (dt > 0) this.fallS += (Math.max(0, (this.lastY - rider.y) / dt) - this.fallS) * ease(8);
     this.lastY = rider.y;
     if (this.wasAir && !air) this.land = Math.max(this.land, Math.min(1, Math.max(0.15, (this.fallS - 1) / 6)));
@@ -411,13 +414,16 @@ export class ChaseCamera {
     // (from the air view's height the swing is smaller: the landing stays in the picture)
     const trickShot = this.trickS * (1 - (1 - TRICK_LEFT) * bird);
     this.orbit = this.orbitSide * trickShot * 0.6 + this.orbitBias;
+    this.gazeS += ((air ? 0 : this.gaze) - this.gazeS) * ease(10);
+    if (this.gaze === 0 && Math.abs(this.gazeS) < 1e-4) this.gazeS = 0;
     // Carve lean: the sideways pull of the turn (speed x turn rate, in g) banks the camera into it
     // and sinks it toward the snow, like the rider. None in the air, where the line is a straight arc.
     const pull = air || this.flat ? 0 : Math.max(-1, Math.min(1, this.turnS * this.speedS / 9.81 / 0.9));
     this.leanS += (pull - this.leanS) * ease(air ? 2 : 4);
     let dist = c.distance + sp * c.speedPull + this.airBlend * c.airPull - trickShot * 0.9;
     if (c.alongSlope > 0 && !this.film) {
-      const rise = air ? 0 : ground(rider.x - this.heading.x * dist, rider.z - this.heading.z * dist) - rider.y;
+      this.back.copy(this.heading).applyAxisAngle(UP, this.gazeS); // (behind the way the mouse looks, where the camera stands)
+      const rise = air ? 0 : ground(rider.x - this.back.x * dist, rider.z - this.back.z * dist) - rider.y;
       const grade = Math.min(1.5, Math.max(0, rise / dist)) * c.alongSlope;
       this.gradeS = this.primed ? this.gradeS + (grade - this.gradeS) * ease(3) : grade;
       dist /= Math.sqrt(1 + this.gradeS * this.gradeS);
@@ -427,7 +433,7 @@ export class ChaseCamera {
     const calm = 1 - Math.min(1, this.speedS / 4);
     const height = c.height * (1 - 0.5 * calm) + sp * -0.1 + this.airBlend * 0.5 - trickShot * 0.9
       - Math.abs(this.leanS) * c.leanDrop - landed * c.landDrop;
-    this.back.copy(this.heading).applyAxisAngle(UP, this.orbit);
+    this.back.copy(this.heading).applyAxisAngle(UP, this.orbit + this.gazeS);
     this.want.copy(this.anchor).addScaledVector(this.back, -dist);
     this.want.y = this.anchor.y + height;
     if (bird > 0.001) this.climb(rider, bird, dt);
@@ -468,7 +474,7 @@ export class ChaseCamera {
     // Aim: down the line ahead, following the snow surface there (steeps look down the fall line,
     // jumps look at the landing), weighted so the rider sits in the lower third of the frame.
     const ahead = c.lookAhead + sp * 6;
-    this.tmp.copy(this.anchor).addScaledVector(this.aim, ahead);
+    this.tmp.copy(this.aim).applyAxisAngle(UP, this.gazeS).multiplyScalar(ahead).add(this.anchor);
     const groundAhead = ground(this.tmp.x, this.tmp.z);
     const surfaceY = Math.max(this.anchor.y - ahead * 0.7, Math.min(groundAhead + 1.2, this.anchor.y + 3));
     this.tmp.y = surfaceY * 0.5 + (this.anchor.y + c.aimUp) * 0.5;

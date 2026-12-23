@@ -140,6 +140,25 @@
 /* --- Corner, bar, prompts --- */
 .menu .dock { grid-area: 2 / 2 / -1 / -1; align-self: end; justify-self: end; width: min(100%, 25em); display: grid; gap: .3em; }
 .menu.inside .dock { display: none; }
+/* The keys, over the corner's choices: only with mouse or keyboard in hand, and where the screen has the height. */
+.menu .keys { padding: .7em .9em .8em; border-radius: .2em; background: rgba(8, 16, 30, .72); font-size: .92em; line-height: 1.25; }
+.menu .keys table { width: 100%; border-collapse: collapse; }
+.menu .keys :is(th, td) { padding: .2em .8em .2em 0; text-align: left; font-weight: 500; }
+.menu .keys thead th { color: var(--neon); font-weight: 650; }
+.menu .keys tbody th { white-space: nowrap; }
+.menu .keys th > * + * { margin-left: .25em; }
+.menu .keys kbd { display: inline-block; }
+.menu .keys p { display: flex; flex-wrap: wrap; gap: .4em .9em; margin-top: .55em; padding-top: .6em; border-top: 1px solid rgba(255, 255, 255, .25); color: var(--mist); }
+.menu .keys p span { display: flex; align-items: center; gap: .35em; }
+.menu .keys .mouse { display: inline-block; vertical-align: middle; width: 1.05em; height: 1.5em; box-sizing: border-box; border: .13em solid var(--snow); border-radius: .55em; background: linear-gradient(var(--snow), var(--snow)) 50% .18em / .13em .38em no-repeat; }
+.menu .keys .mouse.right { background: linear-gradient(var(--snow), var(--snow)) 100% 0 / 50% 45% no-repeat; }
+.menu:is([data-device=pad], [data-device=touch]) .keys { display: none; }
+.ride-hint {
+  position: fixed; left: 50%; bottom: calc(7vh + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 12; pointer-events: none; white-space: pre; color: #fff;
+  font: 600 clamp(16px, 2.1vh, 30px)/1.6 system-ui, sans-serif; text-shadow: 0 1px 3px rgba(8, 20, 40, .9), 0 0 14px rgba(8, 20, 40, .7); opacity: 0; transition: opacity .5s;
+}
+.ride-hint.on { opacity: 1; }
+.ride-hint kbd { display: inline-block; min-width: 1.5em; padding: 0 .4em; box-sizing: border-box; font: 700 .9em/1.6 system-ui, sans-serif; text-align: center; text-shadow: none; color: #0a1424; background: #fff; border-radius: .3em; }
 .menu .dock .choice { background: rgba(8, 16, 30, .62); grid-template-columns: minmax(0, 1fr) 1.4em 12em 1.4em; }
 .menu .bar { grid-area: bar; justify-self: end; align-self: start; display: flex; gap: .4em; }
 .menu .bar > * { display: flex; align-items: center; min-height: 2.2em; box-sizing: border-box; padding: .2em .8em; font-weight: 650; line-height: 1.2; text-decoration: none; border-radius: .2em; background: rgba(8, 16, 30, .5); }
@@ -179,6 +198,8 @@
   .menu .track i[class=''] { display: none; }
   .menu .track i:not([class=''])::before { font-size: 11px; }
 }
+
+@container menu (max-height: 640px) or (max-width: 900px) or (max-aspect-ratio: 1/1) { .menu .keys { display: none; } }
 
 /* --- Flat and tall: a page takes the whole screen --- */
 @container menu (max-height: 560px) or (max-width: 760px) or (max-aspect-ratio: 1/1) {
