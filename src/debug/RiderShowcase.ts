@@ -10,6 +10,7 @@ import { RiderModel, type RiderPose } from '../render/RiderModel';
 /**
  * Dev page (rider.html): the third-person rider and board on snow under the game's lighting.
  * &feet=front|back|both (super moves: feet out of the bindings) &look=One-foot|Can-can|No-foot|Superman  &boardoff (the board up in the hands)
+ * &shade=512&cell=0.02: the rider's own shadow as the headset draws it (texels across, and how coarse what throws it)
  * ?pose=stand|toe|heel|crouch|grab|air|windup|wobble|cycle|hold|idle|carve|heelcarve|nosepress|tailpress|spin|tuck|layout|cork|rail|boardslide|blindslide|poke|bone|shifty|land  &grab=Indy|Method|... &take (reach, hold, let go in a loop)  &switch  &sink=0..1  ?yaw=rad  ?dist=m  ?board (board only, close)
  */
 const params = new URLSearchParams(location.search);
@@ -30,7 +31,7 @@ ground.receiveShadow = true;
 scene.add(ground);
 
 const board = makeBoardModel();
-const ownShade = params.has('noshade') ? null : new RiderShadow(Number(params.get('shade') ?? 1024)), hips = new THREE.Vector3();
+const ownShade = params.has('noshade') ? null : new RiderShadow(Number(params.get('shade') ?? 1024), Number(params.get('cell') ?? 0)), hips = new THREE.Vector3();
 setBoardGlow(Number(params.get('night') ?? 0)); // ?night=1 shows the edge glowing
 board.position.y = 0.002;
 const rider = new RiderModel();

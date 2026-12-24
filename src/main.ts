@@ -349,7 +349,7 @@ scene.add(rig.root);
 const riderModel = new RiderModel(quality.name === 'quest' ? 0.65 : 1);
 rig.board.add(riderModel.root);
 // The rider's own sharp sun shadow: arms, hood and folds shade the clothes, seen from outside and from their own eyes.
-const ownShade = safeLevel < 1 ? new RiderShadow(quality.name === 'quest' ? 512 : 1024) : null, ownShadeAt = new THREE.Vector3();
+const ownShade = safeLevel < 1 ? new RiderShadow(quality.name === 'quest' ? 512 : 1024, quality.riderShadowCell) : null, ownShadeAt = new THREE.Vector3();
 if (ownShade) { rig.pov.castInto(ownShade); void riderModel.ready.then(() => riderModel.castInto(ownShade)); }
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
 const feetOut: [number, number] = [0, 0];
