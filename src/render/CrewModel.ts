@@ -102,6 +102,8 @@ export interface CrewUniforms {
   uDeck: { value: THREE.Texture | null };
   /** Night glow of the board edges, shared with the main board (setBoardGlow). */
   uGlow: { value: number };
+  /** From how near (m) a body melts away before the eye, and from where on it is solid. */
+  uLens: { value: THREE.Vector2 };
 }
 
 export function crewUniforms(riders: number): CrewUniforms {
@@ -111,6 +113,7 @@ export function crewUniforms(riders: number): CrewUniforms {
     uPalette: { value: Array.from({ length: riders * SLOTS.length }, () => new THREE.Color(0x888888)) },
     uDeck: { value: null },
     uGlow: NIGHT_GLOW,
+    uLens: { value: new THREE.Vector2(1.2, 2.8) },
   };
 }
 
@@ -141,7 +144,8 @@ export function drawOutfits(u: CrewUniforms, random: () => number = Math.random)
 
 const VERTEX_PARS = /* glsl */ `
   attribute vec4 aPose, aWeight;
-  attribute float aFade, aSlot, aWalk;
+  attribute vec2 aFade;
+  attribute float aSlot, aWalk;
   uniform highp sampler2D uPoses;
   uniform vec2 uPoseSize;
   varying float vFade;
@@ -166,8 +170,7 @@ const VERTEX_PARS = /* glsl */ `
     }
     // Walking (off the board): no board under the feet. The deck, its base and edges fold away to nothing.
     if (aWalk > 0.5 && (aSlot > ${OWN}.5 || crewP.y < 0.05)) crewP = vec3(0.0);
-    // Never in the rider's face: one right in front of the eye melts away.
-    vFade = aFade;
+    vFade = aFade.x;
   }`;
 /** A crisp dissolve instead of see-through limbs. */
 const FADE = /* glsl */ `if (vFade < 0.995 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= vFade) discard;`;
@@ -201,7 +204,7 @@ export function crewMaterial(u: CrewUniforms): THREE.Material {
     cloth(sh, renderer);
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\n${VERTEX_PARS}\nuniform vec3 uPalette[${u.uPalette.value.length}];\nvarying vec4 vDeck;\nvarying float vEdge;`)
+      .replace('#include <common>', `#include <common>\n${VERTEX_PARS}\nuniform vec2 uLens;\nuniform vec3 uPalette[${u.uPalette.value.length}];\nvarying vec4 vDeck;\nvarying float vEdge;`)
       .replace('#include <color_vertex>', `#include <color_vertex>
         int slot = int(aSlot + 0.5), dress = gl_InstanceID * ${SLOTS.length};
         if (slot < ${OWN}) vColor.rgb *= uPalette[dress + slot];
@@ -214,7 +217,8 @@ export function crewMaterial(u: CrewUniforms): THREE.Material {
       .replace('mat3(modelMatrix) * objectNormal', 'mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal')
       .replace('vSnowP = (modelMatrix * vec4(position, 1.0)).xyz', 'vSnowP = crewP') // the snow lies on the cloth, not in the world
       .replace('#include <begin_vertex>', 'vec3 transformed = crewP;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvFade *= smoothstep(1.2, 2.8, length(mvPosition.xyz));');
+      // Never in the rider's face: one right in front of the eye melts away. Their shadow stays.
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvFade *= aFade.y * smoothstep(uLens.x, uLens.y, length(mvPosition.xyz));');
     sh.fragmentShader = sh.fragmentShader
       // Thinned out, a few slivers of cloth face inwards: they take their light as the cloth around them does.
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
@@ -474,6 +478,7 @@ export class CrewCut {
   readonly mesh: THREE.InstancedMesh;
   readonly pose: THREE.InstancedBufferAttribute;
   readonly weight: THREE.InstancedBufferAttribute;
+  /** How solid each one is, and how clear of the lens (that part leaves their shadow alone). */
   private readonly fade: THREE.InstancedBufferAttribute;
   /** 1 = walking, off the board (the board folds away). */
   private readonly walk: THREE.InstancedBufferAttribute;
@@ -482,7 +487,7 @@ export class CrewCut {
 
   constructor(readonly max: number, shadows: boolean) {
     const dyn = (size: number): THREE.InstancedBufferAttribute => new THREE.InstancedBufferAttribute(new Float32Array(max * size), size).setUsage(THREE.DynamicDrawUsage);
-    this.fade = dyn(1);
+    this.fade = dyn(2);
     this.walk = dyn(1);
     this.pose = dyn(4);
     this.weight = dyn(4);
@@ -516,11 +521,11 @@ export class CrewCut {
   }
 
   /** Add a rider; their poses are written by the caller at the index returned. */
-  add(m: THREE.Matrix4, fade: number, outfit: readonly THREE.Color[], walking = false): number {
+  add(m: THREE.Matrix4, fade: number, outfit: readonly THREE.Color[], walking = false, clear = 1): number {
     const i = this.n++;
     this.walk.setX(i, walking ? 1 : 0);
     this.mesh.setMatrixAt(i, m);
-    this.fade.setX(i, fade);
+    this.fade.setXY(i, fade, clear);
     for (let c = 0; c < outfit.length; c++) this.look.uPalette.value[i * outfit.length + c]!.copy(outfit[c]!);
     return i;
   }
