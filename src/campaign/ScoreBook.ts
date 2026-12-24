@@ -15,6 +15,8 @@ export interface ScoreBook {
   /** Keep a result. Returns its place, 0 = the best, -1 = not good enough for the list. */
   add(track: TrackDef, entry: Entry): number;
   medal(id: string): Medal;
+  /** Was a run on this track ever brought over the line, medal or not? */
+  finished(id: string): boolean;
   /** Has the track's highlight ever been landed? */
   landed(id: string): boolean;
   /** Raise what is known of a track (a medal is never lost again). */
@@ -75,6 +77,7 @@ export class LocalBook implements ScoreBook {
   }
 
   medal(id: string): Medal { return this.tracks[id]?.m ?? 0; }
+  finished(id: string): boolean { return this.tracks[id] !== undefined; }
   landed(id: string): boolean { return this.tracks[id]?.h ?? false; }
   award(id: string, medal: Medal, landed: boolean): void {
     this.tracks[id] = { m: Math.max(this.medal(id), medal) as Medal, h: this.landed(id) || landed };
