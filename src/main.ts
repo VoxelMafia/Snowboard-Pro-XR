@@ -253,7 +253,8 @@ renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = safeLevel < 1 && !phone;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 stableShadows(); // (soft shadow edges without a per-pixel noise grid, the same in both eyes)
-renderer.info.autoReset = true;
+// A frame is several render calls (the rider's own shadow, then the picture): counted whole, emptied in renderFrame.
+renderer.info.autoReset = false;
 const quiet = new QuietThree(renderer);
 document.body.appendChild(renderer.domElement);
 // (over the start picture of index.html, unseen until there is a mountain on it: see reveal)
@@ -404,8 +405,6 @@ scene.add(trailToe.mesh, trailHeel.mesh);
 // Tracks are now cut into the snow itself; the cyan ribbons stay available as an accent.
 trailToe.mesh.visible = trailHeel.mesh.visible = false;
 const telemetry = new Telemetry(renderer);
-// With the post chain the last pass is a full-screen quad; count the whole frame instead.
-if (post) renderer.info.autoReset = false;
 const comfort = new Comfort();
 const overlay = new ComfortOverlay(camera);
 addEventListener('keydown', (e) => { if (e.code === 'KeyV') comfort.settings.vignette = !comfort.settings.vignette; });
@@ -1795,10 +1794,8 @@ function renderFrame(alpha: number): void {
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);
   foot.frame(dt, origin);
   if (foot.active) foot.park(rig.board, origin);
-  if (post) {
-    renderer.info.reset();
-    post.dream = flow.state === 'dream' ? 1 : 0;
-  }
+  renderer.info.reset();
+  if (post) post.dream = flow.state === 'dream' ? 1 : 0;
   ownShade?.draw(renderer, (riderModel.root.visible ? riderModel : xr.active ? xr.rig.body : rig.pov).centre(ownShadeAt), SUN_DIR);
   if (post && !xr.active) post.render(dt);
   else renderer.render(scene, camera);
