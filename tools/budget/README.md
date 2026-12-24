@@ -88,3 +88,14 @@ A long frame only counts when all three hold:
 - Tried first and dropped: merging flat squares of fine cells (a quadtree with fans). 28% saved at 1.5 cm and only
   half at 10 cm: lip and walls cut the flat parts into strips narrower than the squares, and every square beside a
   finer one is fanned into as many triangles as it saved.
+
+## Paused 2026-12-24 07:40 (Darius: "pause"): what comes next
+
+- Far kickers alone for publishing: 1f689d6 (on integration's 78c7713). The branch holds it and the newest integration.
+- Not run yet: `tests/backcountry.test.ts` and `tests/flow.test.ts` again with the ten-minute limit (three tests ran
+  out of their old 30 and 60 s on the busy PC in the full run of a98e6c3; 1,216 others passed).
+- Not counted yet: which of the near ring's trees and rocks make the canyon side's 124k to 140k triangles
+  (`quality=quest&view=first&mountain=1&start=4000&lat=79814`) and how far they stand. The count goes to the campaign
+  thread, which has the headset forests; this thread leaves the trees alone.
+- Decided: nothing is taken out of the shadow at the 91-draw-call spot near the top.
+
