@@ -1218,8 +1218,8 @@ const loop = new GameLoop({
       if (!campaign.track) vehicles?.pushRider(physics.state.position, physics.state.velocity);
       heli?.push(physics.state.position, physics.state.velocity);
     }
-    riderInTunnel = tunnelWalls(features.tunnels, spline, terrainHeight, physics.state, riderS);
-    if (world.shape && !riderInTunnel) iceWallPush(features, spline, terrainHeight, physics.state, riderS);
+    riderInTunnel = tunnelWalls(features.tunnels, spline, terrainHeight, physics.solid, riderS);
+    if (world.shape && !riderInTunnel) iceWallPush(features, spline, terrainHeight, physics.solid, riderS);
     // (on the mountain with every face its own thread lays them out, all of them)
     if (!world.shape || !mountains[0] || mountains[0].failed) features.tunnels.warmAhead(riderS, riderL);
     touchFriends(dt);

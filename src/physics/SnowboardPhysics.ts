@@ -5,7 +5,7 @@ import type { RiderInputState } from './Biomechanics';
 import { Bindings } from './Bindings';
 import { LINE_FALL, LINE_STIFFNESS, type Rail, type RailProvider } from './Rails';
 import { Effort } from './Effort';
-import { Ragdoll } from './Ragdoll';
+import { FEET, Ragdoll } from './Ragdoll';
 import { railTrickName, type RailPose } from './RailTricks';
 import { RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
@@ -2159,7 +2159,7 @@ export class SnowboardPhysics {
     s.grounded = r.contact;
     s.velocity.copy(r.comVel);
     this.tmp.copy(r.com);
-    this.tmp.y -= 0.4;
+    this.tmp.y -= FEET;
     s.position.lerp(this.tmp, Math.min(1, dt * 12));
     s.forward.copy(r.forward);
     k.slideSpeed = r.comVel.length();
@@ -2227,6 +2227,11 @@ export class SnowboardPhysics {
   /** How fast the world goes by, m/s: what the eye, the camera and the speedometer see. */
   get pace(): number {
     return this.speed * this.rush;
+  }
+
+  /** What walls push back: the rider, or after a bail the body as it lies and tumbles (the state only follows it). */
+  get solid(): { position: Vector3; velocity: Vector3 } {
+    return this.state.crashed ? this.ragdoll.solid : this.state;
   }
 
   /** Speed the forces work with (m/s). */
