@@ -16,6 +16,9 @@ const FAR = 160;
  */
 const WIDE = 260, WIDE_FAR = 560;
 
+/** A tile's kickers from fewer triangles, where its renderer carries them (TerrainRenderer's KickerFar). */
+interface Far { full: number; count: number; list: Uint32Array }
+
 /** A tile drawn coarse: its own index and how much of that was drawn, to be put back; and the coarse ones, every other and every fourth point, each made when first needed. */
 interface Coarse { own: THREE.BufferAttribute; version: number; drawn: number; index: (THREE.BufferAttribute | null)[]; count: number[]; shared: boolean }
 
@@ -24,7 +27,8 @@ interface Coarse { own: THREE.BufferAttribute; version: number; drawn: number; i
  * of it in the picture: too many for it. The ones further off are drawn with every other point of their
  * grid, or every fourth: a quarter of the triangles, or a tenth, the same light on them (the points
  * keep their normals), and the outline point for point as it was, round a tunnel or a kicker too, so
- * that no gap opens. (Kickers themselves stay as they are: with fewer points they look torn.)
+ * that no gap opens. (Kickers themselves stay as they are, with fewer points they look torn, unless the tile brings
+ * its own list for them: lip, walls and bumps as they are, only what is flat from fewer triangles. KickerPatch.)
  */
 export class HighView {
   private readonly coarse = new Map<THREE.BufferGeometry, Coarse>();
@@ -55,7 +59,7 @@ export class HighView {
         g.setIndex(c!.own);
         g.setDrawRange(0, c!.drawn);
       } else if (to !== is && !made) {
-        this.make(g, to, is > 0 ? c! : null);
+        this.make(g, to, is > 0 ? c! : null, mesh.userData.kickerFar as Far | undefined);
         made = true;
       }
     }
@@ -71,7 +75,7 @@ export class HighView {
   }
 
   /** Draw tile `g` with every other point (1) or every fourth (2). `now`: what it is drawn from already, if it is coarse. */
-  private make(g: THREE.BufferGeometry, level: number, now: Coarse | null): void {
+  private make(g: THREE.BufferGeometry, level: number, now: Coarse | null, far?: Far): void {
     const own = now ? now.own : g.index!, drawn = now ? now.drawn : g.drawRange.count, k = level - 1;
     const marked = this.wide && this.marks(g), shared = own.version === 0 && !marked;
     let c = this.coarse.get(g);
@@ -92,7 +96,7 @@ export class HighView {
       // (which tile the slot holds: its index if it has its own, and its points)
       const version = own.version * 65536 + (g.getAttribute('position') as THREE.BufferAttribute).version;
       if (c.version !== version || c.drawn !== drawn) { c.version = version; c.drawn = drawn; c.count[0] = c.count[1] = 0; }
-      if (c.count[k] === 0) this.thin(c, k, marked);
+      if (c.count[k] === 0) this.thin(c, k, marked, far);
     }
     g.setIndex(c.index[k]!);
     g.setDrawRange(0, c.count[k]!);
@@ -124,12 +128,15 @@ export class HighView {
     return this.marked(v) || this.marked(v + 1) || this.marked(v + nl) || this.marked(v + nl + 1);
   };
 
-  private thin(c: Coarse, k: number, marked: boolean): void {
+  private thin(c: Coarse, k: number, marked: boolean, far?: Far): void {
     const { ns, nl } = this.tiles.grid;
     // (worked out in a list of this class's own first: a tile's coarse list is then only as long as it has to be, a tenth
     // of the room its full one has, and a slot keeps the longest it ever needed)
     if (this.work.length < c.drawn) this.work = new Uint32Array(c.own.count);
-    const n = (c.count[k] = coarsen(c.own.array, c.drawn, ns, nl, this.work, 2 << k, marked ? this.fine : undefined));
+    let n = coarsen(c.own.array, c.drawn, ns, nl, this.work, 2 << k, marked ? this.fine : undefined);
+    // (the kickers come last in a tile's list, and so in what `coarsen` passes on as it was)
+    if (far && far.count > 0 && far.full <= n) { n -= far.full; this.work.set(far.list.subarray(0, far.count), n); n += far.count; }
+    c.count[k] = n;
     let to = c.index[k];
     if (!to || to.count < n) to = c.index[k] = new THREE.BufferAttribute(new Uint32Array(Math.min(c.own.count, Math.ceil(n * 1.25 / 4096) * 4096)), 1);
     const out = to.array as Uint32Array, work = this.work;

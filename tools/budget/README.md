@@ -15,11 +15,12 @@ and opens it in the installed Chromium, as the tools in `tools/loop` do. Take th
 | `tracelook.mjs` | Every event inside the longest marked frame of a trace written by `trace.mjs`, by process and thread |
 | `fly.mjs` | The helicopter flight (menu, Fly, climb, forward, down, jump, ride) without pictures: worst frame per part, trace and profile of every frame over 50 ms |
 | `card.mjs` | A track by link: is a long frame the result card's first drawing? (`warm` shows the card once early) |
-| `tris.mjs` | Headset setting on a ride: triangles a frame against the limit, and every draw by what it belongs to |
+| `tris.mjs` | Headset setting on a ride: triangles a frame against the limit, and every draw (triangles and draw calls) by what it belongs to |
 | `ownshade.mjs` | The rider's own fine shadow (`rider.html`), whole against simpler throwers: pictures, differences, triangles |
 | `layers.mjs` | Which snow layer shows where, each in its own colour. Two layers in one place show as a speckle |
 | `widelook.mjs` | The wide fine snow trial (`?wide=1`) against the game as it is: same frames, difference pictures |
 | `widetime.mjs` | What the wide fine snow costs a whole frame, off and on in turn |
+| `farkick.mjs` | A kicker in a far tile (headset setting), as laid against from fewer triangles: pictures 34 to 60 m from it, pixels that differ |
 
 Rides on autopilot are not repeatable: compare two builds standing still or on the same page, never by a ride.
 Build with `--minify false` for `frame.mjs` and `trace.mjs`, or the function names in the report are unreadable.
@@ -69,3 +70,21 @@ A long frame only counts when all three hold:
 - Trap: the terrain's `vSnowSL` is (l, s), not (s, l). With the two swapped the terrain never sank, both layers lay in
   one place, and the first pictures and times were of a trial that mostly showed the old snow. `layers.mjs` found it in
   one picture; a difference picture had only shown small checkered spots.
+
+## Far kickers (2026-12-24)
+
+- The counter now counts the whole frame on the headset setting too (`renderer.info.autoReset` off, emptied once in
+  `renderFrame`): readings rose by about 9,500 triangles and 2 to 4 draw calls, the rider's own shadow pass.
+- What far tiles draw besides plain snow is kickers, not tunnels. A kicker's patch is laid "as fine as fits" its
+  tile's spare vertices (3,800 on the headset), so every tile with a kicker carries about 7,000 triangles of it, 200 m
+  away as well: 17,000 a frame past 45 m on average, 39,000 at most. (Kicker vertices start right behind the tunnel's
+  used ones, not behind `tunnelCap`: a count by vertex range calls most of them "tunnel".)
+- Built, headset only (`TileGrid.kickerFar`): the baker writes a second list for the kicker patches behind the tile's
+  triangles (`KickerPatch.layFar`), and `HighView` draws it while the tile is thinned (from 45 m, back at 33 m). It
+  keeps whole rows and columns of the fine grid, taking in the row or column through the worst point until none is
+  more than 1.5 cm off each way (normals and the packed-snow mask bounded too), and zips the rim to the same grid
+  vertices. 27% of the triangles are left. One ride before and after: mean 225k to 212k, most 267k to 257k, frames
+  over 200k 93% to 79%; pictures 34 to 60 m from a kicker differ in 1 to 49 of 1.9 million pixels.
+- Tried first and dropped: merging flat squares of fine cells (a quadtree with fans). 28% saved at 1.5 cm and only
+  half at 10 cm: lip and walls cut the flat parts into strips narrower than the squares, and every square beside a
+  finer one is fanned into as many triangles as it saved.

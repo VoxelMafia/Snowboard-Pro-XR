@@ -31,6 +31,8 @@ export function buildMountainViews(deps: MountainViewDeps) {
     tileSplit: quality.nearTileSplit, rowsPerTile: quality.nearRowsPerTile,
     // Quest: the ground receives shadows but does not cast them (saves a second pass over ~40k triangles).
     groundShadows: quality.name === 'desktop',
+    // Quest: a kicker in a tile seen from far off is drawn from fewer triangles where it is flat.
+    farKickers: quality.name === 'quest',
     spread: true, faces,
   });
   scene.add(terrainView.group);

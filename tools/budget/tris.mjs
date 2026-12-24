@@ -11,7 +11,7 @@ await p.waitForFunction(() => window.__game && !document.getElementById('start')
 await p.waitForTimeout(12000);
 const r = await p.evaluate(async ([secs, limit]) => {
   const g = window.__game, R = g.renderer, st = g.physics.state, roots = [[g.terrainView?.group, 'near snow ring'], [g.farView?.group, 'middle ring'], [g.wholeView?.group, 'whole-mountain ring'], [g.railView?.group, 'rails'], [g.kickerView?.group, 'kickers'], [g.iceView?.group, 'ice']].filter((x) => x[0]);
-  const kind = new Map(), now = new Map(), sum = new Map();
+  const kind = new Map(), now = new Map(), sum = new Map(), calls = new Map();
   // every 3D object reachable from the game's parts, one or two steps deep, by the part's name
   const owner = new Map(), seen = new Set(); const note = (v, name, depth) => { if (!v || typeof v !== 'object' || seen.has(v)) return; seen.add(v);
     if (v.isObject3D) { if (!v.isScene && !v.isCamera && !owner.has(v)) owner.set(v, name); return; } if (depth <= 0 || ArrayBuffer.isView(v)) return;
@@ -27,6 +27,7 @@ const r = await p.evaluate(async ([secs, limit]) => {
 const nearRoot = g.terrainView?.group, nearNow = new Map(); let nearWorst = 0, nearList = '';
   const draw = R.renderBufferDirect.bind(R);
   R.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+    { let k = ''; try { k = (material.isMeshDepthMaterial || material.isMeshDistanceMaterial ? 'shadow map: ' : '') + nameOf(object); } catch { k = object.type; } calls.set(k, (calls.get(k) ?? 0) + 1); }
     if (object.isMesh && !object.isInstancedMesh && !material.isMeshDepthMaterial && nearRoot && object.parent === nearRoot) nearNow.set(object, 1);
     if (object.isMesh) { const idx = geometry.index, pos = geometry.attributes.position, all = idx ? idx.count : pos ? pos.count : 0, dr = geometry.drawRange;
       let a = dr.start, z = Math.min(all, dr.start + dr.count); if (group) { a = Math.max(a, group.start); z = Math.min(z, group.start + group.count); }
@@ -42,10 +43,11 @@ const nearRoot = g.terrainView?.group, nearNow = new Map(); let nearWorst = 0, n
         if (nt > nearWorst) { nearWorst = nt; rows.sort((x, y) => y[0] - x[0]); nearList = `${rows.length} tiles, ${Math.round(nt / 1000)}k at s ${s}: ` + rows.slice(0, 16).map((r) => `${(r[0] / 1000).toFixed(1)}k of ${(r[1] / 1000).toFixed(1)}k points`).join(', '); } nearNow.clear(); }
       if (tri > max) max = tri; now.clear();
       if (performance.now() - t0 > secs * 1000) done(); else requestAnimationFrame(f); }; requestAnimationFrame(f); });
-  return { frames: n, mean: Math.round(total / n), max, over, callsMax, quality: g.quality?.name, pixels: [R.domElement.width, R.domElement.height], nearList, bins: [...bins].sort((x, y) => x[0] - y[0]), mean_split: [...sum].sort((x, y) => y[1] - x[1]).slice(0, 30).map(([k, v]) => `${k} ${(v / n / 1000).toFixed(1)}k`).join(', ') };
+  return { frames: n, mean: Math.round(total / n), max, over, callsMax, quality: g.quality?.name, pixels: [R.domElement.width, R.domElement.height], nearList, bins: [...bins].sort((x, y) => x[0] - y[0]), calls_split: [...calls].sort((x, y) => y[1] - x[1]).slice(0, 40).map(([k, v]) => `${k.slice(0, 90)} ${(v / n).toFixed(1)}`).join(', '), mean_split: [...sum].sort((x, y) => y[1] - x[1]).slice(0, 30).map(([k, v]) => `${k} ${(v / n / 1000).toFixed(1)}k`).join(', ') };
 }, [+secs, +limit]);
 console.log(`${dist} ${q} ${size}: quality ${r.quality}, ${r.pixels.join('x')} pixels, ${r.frames} frames, triangles mean ${Math.round(r.mean / 1000)}k, most ${Math.round(r.max / 1000)}k, over ${limit / 1000}k in ${(100 * r.over / r.frames).toFixed(0)}% of frames, most draw calls ${r.callsMax} ${bad.join(' | ')}`);
 console.log('  near snow ring at its most:', r.nearList);
 console.log('  mean split (the counted draws, shadow maps included):', r.mean_split);
+console.log('  draw calls a frame, by what they draw:', r.calls_split);
 for (const [bin, v] of r.bins) console.log(`  s ${String(bin).padStart(5)} to ${bin + 200}: most ${Math.round(v.tri / 1000)}k (${v.calls} calls) at s ${v.s} l ${v.l}${v.air ? ', in the air' : ''}${v.split ? ' | ' + v.split : ''}`);
 await b.close(); srv.close(); process.exit(0);
