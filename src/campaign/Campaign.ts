@@ -33,7 +33,7 @@ export interface CampaignHooks {
 }
 
 const MEDALS = ['', 'Bronze', 'Silver', 'Gold'] as const;
-/** Medals in one level that open the next. */
+/** Medals in one level that open the next; out of the first one it takes only as many tracks finished (who does no tricks yet wins none there). */
 const OPENS = 2;
 /** What a first medal and a first landed highlight are worth to the rider's level. */
 const PRIZE = [0, 1000, 2500, 5000] as const, HIGHLIGHT = 1500;
@@ -111,8 +111,10 @@ export class Campaign implements Words {
     // (levels still without tracks don't stand in the way)
     let before: readonly TrackDef[] = [];
     for (let l = t.level - 1; l > 0 && before.length === 0; l--) before = TRACKS.filter((o) => o.level === l);
-    const need = Math.min(OPENS, before.length), have = before.filter((o) => this.book.medal(o.id) > 0).length;
-    return have >= need ? '' : `Win ${need - have} more medal${need - have > 1 ? 's' : ''} in ${LEVELS[before[0]!.level - 1]}`;
+    if (before.length === 0) return '';
+    const first = before[0]!.level === TRACKS[0]!.level, have = before.filter((o) => (first ? this.book.finished(o.id) : this.book.medal(o.id) > 0)).length;
+    const more = Math.min(OPENS, before.length) - have, s = more > 1 ? 's' : '';
+    return more <= 0 ? '' : `${first ? `Finish ${more} more track${s}` : `Win ${more} more medal${s}`} in ${LEVELS[before[0]!.level - 1]}`;
   }
 
   pick(id: string | null): void {
@@ -254,8 +256,8 @@ export class Campaign implements Words {
 
   /** R, Enter, a raised hand. True: the campaign sees to it (the room rides the next round together). */
   again(): boolean {
-    const asked = this.party.waiting;
-    if (!this.track || !this.party.again()) return false;
+    const asked = this.party.waiting, { track, run } = this;
+    if (!track || !this.party.again(run?.phase === 'void' && this.lastS >= track.finish)) return false;
     if (!asked) this.hooks.say('Ready', 'Waiting for the others');
     return true;
   }

@@ -87,7 +87,7 @@ export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane
     if (st.grounded) at.copy(st.velocity);
     impact = 0;
     physics.step(input, DT);
-    const inside = t.tunnels.length > 0 && tunnelWalls(features.tunnels, spline, height, st, hint);
+    const inside = t.tunnels.length > 0 && tunnelWalls(features.tunnels, spline, height, physics.solid, hint);
     o.each?.({ state: st, s: hint, l, inside, spline, features, terrain });
     if (!st.grounded && !st.crashed) help.step(DT, t, hint, loc[1]!, st.position.y, st.velocity);
     if (!st.crashed) tricks.update(DT, physics.lastCarving, physics.butter);

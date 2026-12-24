@@ -25,5 +25,5 @@ describe.each([[1337, true], [7, true], [1337, false]] as const)('seed %i, giant
       }
     }
     expect(beside).toBeGreaterThan(50);
-  }, 240_000);
+  });
 });

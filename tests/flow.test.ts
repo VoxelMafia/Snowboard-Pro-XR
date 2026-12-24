@@ -183,7 +183,7 @@ describe('getting up after a fall', () => {
     }
     expect(shut / n).toBeLessThan(0.05);
     expect(moved / n).toBeLessThan(0.1); // nearly always right where they fell
-  }, 30_000);
+  });
 });
 
 describe('DreamPolicy', () => {
@@ -235,7 +235,7 @@ describe('findDreamSpot', () => {
       expect(drops.length).toBeGreaterThan(0);
       expect(findDreamSpot(new FeaturePlacer(seed))).toEqual(spot); // deterministic
     }
-  }, 60000);
+  });
 
   it('with the terrain to test-ride, a rider who does nothing still gets seconds of dream', () => {
     for (const seed of [1337, 7]) {
@@ -245,7 +245,7 @@ describe('findDreamSpot', () => {
       expect(f.isFreeride(f.bandOf(spot.l))).toBe(true);
       expect(coastTime(spot, terrain, f, 9)).toBeGreaterThan(5);
     }
-  }, 60000);
+  });
 });
 
 describe('the real run', () => {

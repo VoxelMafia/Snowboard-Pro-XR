@@ -110,5 +110,5 @@ describe('dream line', () => {
       falls += bails;
     }
     expect(falls / 5).toBeLessThan(4);
-  }, 120000);
+  });
 });

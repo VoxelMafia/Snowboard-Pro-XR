@@ -8,6 +8,8 @@ export const COUNT = 6;
 const TELL = 1;
 /** Everybody in and somebody ready: the next round waits this long for the rest, seconds; and at most this long for one still riding. */
 const PATIENCE = 8, LIMIT = 30;
+/** A friend is connected while their mountain is still being built: the first round waits until they can see it, this long at most, seconds. */
+const LOADING = 45;
 
 export interface Result { round: number; ms: number; points: number; landed: boolean }
 
@@ -50,6 +52,7 @@ export class TrackParty {
   private readySince = 0;
   private told = 0;
   private friendsWere = 0;
+  private waited = 0;
   private inRoom = false;
   private readonly bytes = new Uint8Array(new ArrayBuffer(12));
   private readonly view = new DataView(this.bytes.buffer);
@@ -106,9 +109,12 @@ export class TrackParty {
   /** You are over the line and wait for the next round. */
   get waiting(): boolean { return this.meReady; }
 
-  /** You want another round. False: ride on your own (nobody here, no round, or you haven't finished this one). */
-  again(): boolean {
-    if (!this.online || this.code === 0 || !this.mine) return false;
+  /**
+   * You want another round. `down`: you are past the line, though your run did not count (you had jumped to a friend).
+   * False: ride on your own (nobody here, no round, or you haven't finished this one).
+   */
+  again(down = false): boolean {
+    if (!this.online || this.code === 0 || !(this.mine || down)) return false;
     if (!this.meReady) {
       this.meReady = true;
       this.room.broadcast(Uint8Array.of(READY_KIND, this.round) as Uint8Array<ArrayBuffer>);
@@ -120,13 +126,16 @@ export class TrackParty {
   frame(dt: number, first: () => number): void {
     const { room } = this;
     if (room.state !== 'in') {
-      if (this.inRoom) { this.inRoom = this.running = this.decided = false; this.round = 0; this.friendsWere = this.dropAt = 0; this.results.clear(); }
+      if (this.inRoom) { this.inRoom = this.running = this.decided = false; this.round = 0; this.friendsWere = this.dropAt = this.waited = 0; this.results.clear(); }
       return;
     }
     this.inRoom = true;
-    const friends = room.count;
-    if (room.host && friends > 0) {
-      if (this.friendsWere === 0 && !this.running) {
+    // (whoever has said where they stand has the mountain before them: connected alone, they would miss 3, 2, 1 behind the start picture)
+    let friends = 0;
+    this.waited = room.count > 0 ? this.waited + dt : 0;
+    for (const f of room.friends) if (f && (f.track.latest || this.waited > LOADING)) friends++;
+    if (room.host && room.count > 0) {
+      if (this.friendsWere === 0 && friends > 0 && !this.running) {
         // Two riders have found each other: off they go.
         if (!this.decided) { const code = first(); this.decided = true; if (code !== 0) { this.code = code; this.hooks.chosen(code); } }
         if (this.code !== 0) this.start(); else this.tell();
@@ -135,6 +144,13 @@ export class TrackParty {
       this.next(dt);
     }
     this.friendsWere = friends;
+    // Whoever has left waits for nothing, and nobody waits for them: the last one here rides again at once.
+    if (this.ready.size > 0) for (const id of this.ready) if (!room.friends.some((f) => f?.id === id)) this.ready.delete(id);
+    if (this.meReady && room.count === 0) {
+      this.mine = this.meReady = false;
+      this.results.clear();
+      this.hooks.round(0);
+    }
   }
 
   /** All in and ready: the next round. */

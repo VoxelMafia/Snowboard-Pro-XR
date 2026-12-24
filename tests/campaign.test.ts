@@ -6,7 +6,9 @@ import { levelOf, LocalBook, timed } from '../src/campaign/ScoreBook';
 import { COUNT, trackCode } from '../src/campaign/TrackParty';
 import { clock, medalFor, TrackRun } from '../src/campaign/TrackRun';
 import { HEAD, SECTION, TAIL } from '../src/campaign/TrackBuilder';
-import { trackNo, trackOn, TRACKS } from '../src/campaign/Tracks';
+import { LEVELS, trackNo, trackOn, TRACKS } from '../src/campaign/Tracks';
+import { hintFor } from '../src/campaign/StartHint';
+import { still } from '../src/net/Motion';
 import { Room } from '../src/net/Room';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer } from '../src/terrain/FeaturePlacer';
@@ -156,6 +158,7 @@ describe('the score book', () => {
     const again = new LocalBook(s);
     expect(again.top(p).map((e) => e.value)).toEqual([1200, 1200, 1100, 1000, 900, 800, 700, 600, 500, 400]);
     expect(again.top(r)[0]!.value).toBe(100);
+    expect([again.finished(p.id), again.finished('else')]).toEqual([true, false]);
     expect([again.medal(p.id), again.landed(p.id), again.points, levelOf(again.points)]).toEqual([2, true, 4000, 2]);
   });
   it('lives with damaged storage', () => {
@@ -166,13 +169,13 @@ describe('the score book', () => {
 });
 
 describe('a room on a track', () => {
-  const seat = (room: Room): { c: Campaign; log: string[]; cards: Card[] } => {
+  const seat = (room: Room): { c: Campaign; log: string[]; cards: Card[]; room: Room } => {
     const log: string[] = [], cards: Card[] = [];
     const c = new Campaign(room, new LocalBook(store()), { say: (t) => log.push(t), lift: () => log.push('lift'), restart: () => { log.push('restart'); c.startPoint(); c.begin(); }, ride: () => log.push('ride'), result: (card) => { if (card) cards.push({ ...card }); }, friendAt: () => 0, place: () => ({ s: 3000, l: 40 }), flying: () => false });
     room.onData = (f, d) => { c.party.hear(f, d); };
-    return { c, log, cards };
+    return { c, log, cards, room };
   };
-  const pass = async (seats: { c: Campaign }[], ms: number): Promise<void> => { for (let t = 0; t < ms; t += 50) { await vi.advanceTimersByTimeAsync(50); for (const s of seats) s.c.frame(0.05, ''); } };
+  const pass = async (seats: { c: Campaign; room: Room }[], ms: number): Promise<void> => { for (let t = 0; t < ms; t += 50) { await vi.advanceTimersByTimeAsync(50); for (const s of seats) { s.c.frame(0.05, ''); s.room.send(still()); } } };
   const finish = (c: Campaign, score: number): void => { const t = c.track!; c.step(0.01, { s: t.start, l: t.centre, holding: false, grounded: true, onRail: false, crashed: false, score }); c.step(0.01, { s: t.finish + 1, l: t.centre, holding: false, grounded: true, onRail: false, crashed: false, score }); };
 
   it('starts by itself when two meet, takes latecomers along, shares results and rides again when all are ready', async () => {
@@ -221,6 +224,71 @@ describe('a room on a track', () => {
       await pass([b, late], 300);
       expect([other.c.current, other.c.startPoint()]).toEqual([null, null]);
       for (const r of rooms) r.leave();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('waits for nobody who has left, and lets a rider who had jumped to a friend be ready too', async () => {
+    vi.useFakeTimers();
+    try {
+      const air = new Air(), rooms = [0, 1, 2].map((i) => { const r = new Room(air, 7); r.name = 'ABC'[i]!; return r; }), [a, b, c] = rooms.map(seat) as [ReturnType<typeof seat>, ReturnType<typeof seat>, ReturnType<typeof seat>];
+      void rooms[0]!.create();
+      await pass([a], 300);
+      void rooms[1]!.join(rooms[0]!.code);
+      await pass([a, b], COUNT * 1000 + 1500);
+      const ride = (x: Campaign, s: number): void => x.step(0.01, { s, l: x.track!.centre, holding: false, grounded: true, onRail: false, crashed: false, score: 0 });
+
+      // B jumps to A and comes down with them: no result, but ready like A.
+      ride(b.c, b.c.track!.start); b.c.spoil(); ride(b.c, b.c.track!.finish - 1);
+      expect(b.c.again()).toBe(false); // (not down yet: a restart is their own)
+      ride(b.c, b.c.track!.finish + 5);
+      finish(a.c, 900);
+      await pass([a, b], 300);
+      expect([a.c.again(), b.c.again()]).toEqual([true, true]);
+      await pass([a, b], 400);
+      expect([a.c.party.round, b.c.party.round]).toEqual([2, 2]);
+
+      // One is ready and leaves: the others ride on, long past the longest wait.
+      void rooms[2]!.join(rooms[0]!.code);
+      await pass([a, b, c], COUNT * 1000 + 1000);
+      finish(c.c, 100);
+      await pass([a, b, c], 300);
+      expect(c.c.again()).toBe(true);
+      await pass([a, b, c], 300);
+      rooms[2]!.leave();
+      await pass([a, b], 40000);
+      expect([a.c.party.round, b.c.party.round]).toEqual([2, 2]);
+
+      // B waits and A leaves: B is back at the start at once.
+      finish(b.c, 300);
+      await pass([a, b], 300);
+      expect(b.c.again()).toBe(true);
+      const n = b.log.length;
+      rooms[0]!.leave();
+      await pass([b], 300);
+      expect(b.log.slice(n)).toContain('restart');
+      expect([b.c.party.waiting, b.c.run!.phase]).toEqual([false, 'wait']);
+      for (const r of rooms) r.leave();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('waits with the countdown for a friend whose mountain is still being built, but not for ever', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const loads of [12000, Infinity]) {
+        const air = new Air(), rooms = [0, 1].map(() => new Room(air, 7)), [a, b] = rooms.map(seat) as [ReturnType<typeof seat>, ReturnType<typeof seat>];
+        void rooms[0]!.create();
+        await pass([a], 300);
+        void rooms[1]!.join(rooms[0]!.code);
+        await pass([a], Math.min(loads, 40000)); // (connected, but not a frame drawn yet)
+        expect([rooms[0]!.count, a.c.party.round, a.c.party.running]).toEqual([1, 0, false]);
+        if (loads === Infinity) { await pass([a], 6000); expect(a.c.party.round).toBe(1); }
+        else {
+          await pass([a, b], 500);
+          expect([a.c.party.round, b.c.party.round]).toEqual([1, 1]);
+          expect(b.c.party.count).toBeGreaterThan(COUNT - 1);
+        }
+        for (const r of rooms) r.leave();
+      }
     } finally { vi.useRealTimers(); }
   });
 
@@ -298,12 +366,25 @@ describe('a room on a track', () => {
     expect(back).toEqual({ s: 3000, l: 40 });
   });
 
-  it('opens a level with medals in the one before, and links name the track', () => {
+  it('says before the drop how a pipe is ridden', () => {
+    expect(TRACKS.filter((d) => hintFor(d.id)).map((d) => d.id)).toEqual(['glow-pipe', 'double-barrel']);
+    expect(hintFor(null)).toBe('');
+  });
+
+  it('opens the second level with two tracks finished, the others with medals in the one before, and links name the track', () => {
     const { c } = seat(new Room(new Air(), 7)), first = TRACKS[0]!, next = TRACKS.find((d) => d.level > first.level)!;
     expect(c.locked(first)).toBe('');
-    expect(c.locked(next)).toMatch(/^Win \d more medal/);
-    for (const d of TRACKS.filter((o) => o.level === first.level)) c.book.award(d.id, 1, false);
+    // The first level only has to be ridden to the finish, from the second on medals count.
+    const start = TRACKS.filter((o) => o.level === first.level), second = TRACKS.filter((o) => o.level === next.level), third = TRACKS.find((d) => d.level > next.level)!;
+    expect(c.locked(next)).toBe(`Finish 2 more tracks in ${LEVELS[first.level - 1]}`);
+    c.book.award(start[0]!.id, 0, false); c.book.award(start[0]!.id, 0, false);
+    expect(c.locked(next)).toBe(`Finish 1 more track in ${LEVELS[first.level - 1]}`);
+    c.book.award(start[2]!.id, 1, true);
     expect(c.locked(next)).toBe('');
+    for (const d of second) c.book.award(d.id, 0, true);
+    expect(c.locked(third)).toBe(`Win 2 more medals in ${LEVELS[next.level - 1]}`);
+    for (const d of second.slice(1)) c.book.award(d.id, 1, false);
+    expect(c.locked(third)).toBe('');
     c.open(first.id);
     expect(c.address('https://x.y/?room=ABCD')).toBe(`https://x.y/?room=ABCD&track=${first.id}`);
     expect(new Set(TRACKS.map((d) => trackCode(d.id))).size).toBe(TRACKS.length);

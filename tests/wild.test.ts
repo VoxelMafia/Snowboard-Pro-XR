@@ -89,7 +89,7 @@ describe('the wild layer: a Natural Selection face everywhere', () => {
       }
     }
     expect(cases).toEqual([]);
-  }, 60_000);
+  });
 
   it('ridden straight over hands-off, a table or hip throws the rider into the air off its lip', () => {
     // (as tests/cruise.test.ts does for the other jumps, on the mountain the game lays out: with the run attached)

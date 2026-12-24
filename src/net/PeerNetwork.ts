@@ -1,8 +1,12 @@
 import type { DataConnection, Peer } from 'peerjs';
 import { NetworkError, type Network, type Station, type Wire } from './Network';
 
-/** Longest wait for the matching server, and for a direct line to another player, ms. */
-const OPEN_TIME = 12000, CONNECT_TIME = 15000;
+/** Longest wait for the matching server, ms, try by try. It normally answers within a second: one that is silent has lost the call, and a new one gets through. */
+const OPEN_TIMES = [4000, 6000, 10000];
+/** Breath between two tries, ms: a refused call comes back at once. */
+const AGAIN = 600;
+/** Longest wait for a direct line to another player, ms. */
+const CONNECT_TIME = 15000;
 /** A line holding more than this is behind: the next position would only arrive late. */
 const BACKED_UP = 4096;
 
@@ -14,11 +18,20 @@ const BACKED_UP = 4096;
 export class PeerNetwork implements Network {
   async open(address?: string): Promise<Station> {
     const { Peer } = await import('peerjs').catch(() => { throw new NetworkError('offline'); });
-    const id = address ?? `sbxr-${crypto.randomUUID()}`;
-    const peer = new Peer(id, { debug: 0 });
+    for (let i = 0; ; i++) {
+      try { return await this.call(Peer, address ?? `sbxr-${crypto.randomUUID()}`, OPEN_TIMES[i]!); } catch (e) {
+        // (an address somebody else has stays theirs: only a call that got no answer is worth another)
+        if ((e as NetworkError).problem === 'taken' || i === OPEN_TIMES.length - 1) throw e;
+        await new Promise((r) => setTimeout(r, AGAIN));
+      }
+    }
+  }
+
+  private call(make: typeof Peer, id: string, wait: number): Promise<Station> {
+    const peer = new make(id, { debug: 0 });
     return new Promise((resolve, reject) => {
       const fail = (why: 'taken' | 'offline'): void => { clearTimeout(timer); peer.destroy(); reject(new NetworkError(why)); };
-      const timer = setTimeout(() => fail('offline'), OPEN_TIME);
+      const timer = setTimeout(() => fail('offline'), wait);
       const early = (e: { type: string }): void => fail(e.type === 'unavailable-id' ? 'taken' : 'offline');
       peer.once('error', early);
       peer.once('open', () => { clearTimeout(timer); peer.off('error', early); resolve(new PeerStation(peer, id)); });

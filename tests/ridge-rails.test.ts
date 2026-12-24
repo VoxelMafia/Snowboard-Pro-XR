@@ -23,5 +23,5 @@ describe('rails on ridges', () => {
     expect(crest / pieces).toBeGreaterThan(0.7);
     expect(looks.has('pasture')).toBe(true);
     expect(a.section(20, 0).map((f) => f.id)).toEqual(b.section(20, 0).map((f) => f.id));
-  }, 30000);
+  });
 });

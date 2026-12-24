@@ -218,7 +218,7 @@ describe('backcountry kickers', () => {
     }
     expect(bad).toEqual([]);
     expect(flown).toBe(picks.length);
-  }, 120_000);
+  });
 
   it('asking about the snow costs next to nothing and makes no garbage on the ride', () => {
     // (the physics asks many times a step: one short list per section, no searching, no new objects)

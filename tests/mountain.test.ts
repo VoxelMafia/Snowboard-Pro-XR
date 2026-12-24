@@ -57,7 +57,7 @@ describe('the mountain with every face (?mountain=1)', () => {
     expect(wide[0]).toBeGreaterThan(250);
     expect(wide[4]!).toBeGreaterThan(1000);
     expect([m.shape.asBefore(700, -1600), m.shape.asBefore(3000, FACE_0_L + FACE_STRIP), m.shape.asBefore(700, FACE_0_L + 420)]).toEqual([false, false, false]);
-  }, 60000);
+  });
 
   it('has every peak of the helicopter on today\'s face, clear of the ridges; the plain slope keeps its own', () => {
     for (const p of m.features.peaks) {
@@ -90,7 +90,7 @@ describe('the mountain with every face (?mountain=1)', () => {
     for (const f of [1, 2, 3]) for (let k = 5; k > 0; k--) again.tunnels.tunnels(k, again.bandOf(-200 + f * 40000));
     expect(at(again)).toEqual(at(fp));
     for (const f of [1, 2, 3]) expect(per[f]!).toBeGreaterThan(per[0]! * 0.4);
-  }, 60000);
+  });
 
   it('turns a face without stretching it', () => {
     for (let i = 0; i < FACES; i++) {
@@ -135,7 +135,7 @@ describe('the mountain with every face (?mountain=1)', () => {
       expect(at(3000)).toBeGreaterThan(at(1200) + 200);
     }
     console.log('drop at 150/400/1200/3000 m, every 15 deg:', drops.join('  '));
-  }, 120000);
+  });
 
   it('runs down from the summit on every side: whoever rides straight down its middle is never stopped by a climb', () => {
     for (const seed of [1337, 7]) {
@@ -193,7 +193,7 @@ describe('the mountain with every face (?mountain=1)', () => {
         expect(m.shape.onRidge(t.sa, t.l)).toBe(false);
       }
     }
-  }, 240000);
+  });
 
   it('draws both faces\' edges on the same line', () => {
     const grid: TileGrid = { seed: SEED, cell: 32, ns: 33, nl: 33, tileLength: 1024, tileWidth: 1024, yBias: 0, treeCap: 0, treeStride: 1, rockCap: 0 };
@@ -217,5 +217,18 @@ describe('the mountain with every face (?mountain=1)', () => {
     let shared = 0;
     for (let i = 0; i < 33; i++) if (p[i] && q[i]) { shared++; for (let c = 0; c < 3; c++) expect(Math.abs(p[i]![c]! - q[i]![c]!)).toBeLessThan(0.15); }
     expect(shared).toBeGreaterThan(5);
-  }, 120000);
+  });
+
+  it('shows no granite on today\'s slope beside a ridge, where the ground is as it always was, and shows it on the ridges', () => {
+    const { shape } = m;
+    let snow = 0, stone = 0;
+    // (as steep as a dune's lee side, down the first two kilometres: black stripes there)
+    for (let s = 300; s <= 2000; s += 25) for (let l = FACE_0_L - 1200; l <= FACE_0_L + 1200; l += 25) {
+      if (shape.inside(s, l) < 0) continue;
+      if (shape.asBefore(s, l)) { snow++; expect(shape.rock(s, l, 0.6), `s ${s}, l ${l}`).toBe(0); }
+    }
+    for (let s = 1200; s <= 4000; s += 100) for (const side of [-19000, 19000]) { stone++; const l = shape.hold(s, FACE_0_L + side) - Math.sign(side) * 15; expect(shape.rock(s, l, 0.55), `s ${s}, l ${l}`).toBeGreaterThan(0.5); }
+    expect(snow).toBeGreaterThan(300);
+    expect(stone).toBeGreaterThan(5);
+  });
 });
