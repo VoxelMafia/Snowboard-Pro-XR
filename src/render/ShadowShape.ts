@@ -10,13 +10,33 @@ import { BufferAttribute } from 'three';
  * one part become one, where each part is modelled in a space of its own (or what gives them, asked when they are first needed).
  */
 export function castSimply(mesh: THREE.Mesh, cell = 0.03, rest?: ArrayLike<number>, part?: ArrayLike<number> | (() => ArrayLike<number>)): void {
-  let own: THREE.BufferAttribute | null = null, simple: THREE.BufferAttribute | null = null;
-  mesh.onBeforeShadow = (_r, _o, _c, _s, geometry): void => {
-    own = geometry.index;
-    // (made when first needed: a batch has no points before that)
-    if (own) geometry.setIndex(simple ??= new BufferAttribute(simplified(own.array, rest ?? geometry.getAttribute('position').array, cell, typeof part === 'function' ? part() : part), 1));
-  };
+  shapes.set(mesh, { rest, part, made: new Map() });
+  let own: THREE.BufferAttribute | null = null;
+  mesh.onBeforeShadow = (_r, _o, _c, _s, geometry): void => { own = drawSimply(mesh, geometry, cell); };
   mesh.onAfterShadow = (_r, _o, _c, _s, geometry): void => { if (own) geometry.setIndex(own); };
+}
+
+/** What castSimply was told of a mesh, and the lists made of it, one for each `cell` asked for. */
+const shapes = new WeakMap<THREE.Mesh, { rest?: ArrayLike<number> | undefined; part?: ArrayLike<number> | (() => ArrayLike<number>) | undefined; made: Map<number, THREE.BufferAttribute> }>();
+
+/**
+ * Put the simpler list of `mesh`'s triangles in place for one draw of `geometry` (the mesh's, or one that shares its
+ * points): another shadow map, another `cell`. Returns the list that was there, to be put back after the draw; null,
+ * and nothing done, while there is none. A mesh castSimply was not told of is taken by its points as they are now.
+ */
+export function drawSimply(mesh: THREE.Mesh, geometry: THREE.BufferGeometry, cell: number): THREE.BufferAttribute | null {
+  const own = geometry.index;
+  if (!own) return null;
+  let shape = shapes.get(mesh);
+  if (!shape) shapes.set(mesh, shape = { made: new Map() });
+  let simple = shape.made.get(cell);
+  // (made when first needed: a batch has no points before that)
+  if (!simple) {
+    const { rest, part } = shape;
+    shape.made.set(cell, simple = new BufferAttribute(simplified(own.array, rest ?? geometry.getAttribute('position').array, cell, typeof part === 'function' ? part() : part), 1));
+  }
+  geometry.setIndex(simple);
+  return own;
 }
 
 /** The triangles of `index` left when all points in one cube of side `cell` (and of one `part`) are one of them. */
