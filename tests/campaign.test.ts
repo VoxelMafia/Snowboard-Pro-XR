@@ -6,7 +6,8 @@ import { levelOf, LocalBook, timed } from '../src/campaign/ScoreBook';
 import { COUNT, trackCode } from '../src/campaign/TrackParty';
 import { clock, medalFor, TrackRun } from '../src/campaign/TrackRun';
 import { HEAD, SECTION, TAIL } from '../src/campaign/TrackBuilder';
-import { trackNo, trackOn, TRACKS } from '../src/campaign/Tracks';
+import { LEVELS, trackNo, trackOn, TRACKS } from '../src/campaign/Tracks';
+import { hintFor } from '../src/campaign/StartHint';
 import { still } from '../src/net/Motion';
 import { Room } from '../src/net/Room';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
@@ -157,6 +158,7 @@ describe('the score book', () => {
     const again = new LocalBook(s);
     expect(again.top(p).map((e) => e.value)).toEqual([1200, 1200, 1100, 1000, 900, 800, 700, 600, 500, 400]);
     expect(again.top(r)[0]!.value).toBe(100);
+    expect([again.finished(p.id), again.finished('else')]).toEqual([true, false]);
     expect([again.medal(p.id), again.landed(p.id), again.points, levelOf(again.points)]).toEqual([2, true, 4000, 2]);
   });
   it('lives with damaged storage', () => {
@@ -320,12 +322,25 @@ describe('a room on a track', () => {
     expect(back).toEqual({ s: 3000, l: 40 });
   });
 
-  it('opens a level with medals in the one before, and links name the track', () => {
+  it('says before the drop how a pipe is ridden', () => {
+    expect(TRACKS.filter((d) => hintFor(d.id)).map((d) => d.id)).toEqual(['glow-pipe', 'double-barrel']);
+    expect(hintFor(null)).toBe('');
+  });
+
+  it('opens the second level with two tracks finished, the others with medals in the one before, and links name the track', () => {
     const { c } = seat(new Room(new Air(), 7)), first = TRACKS[0]!, next = TRACKS.find((d) => d.level > first.level)!;
     expect(c.locked(first)).toBe('');
-    expect(c.locked(next)).toMatch(/^Win \d more medal/);
-    for (const d of TRACKS.filter((o) => o.level === first.level)) c.book.award(d.id, 1, false);
+    // The first level only has to be ridden to the finish, from the second on medals count.
+    const start = TRACKS.filter((o) => o.level === first.level), second = TRACKS.filter((o) => o.level === next.level), third = TRACKS.find((d) => d.level > next.level)!;
+    expect(c.locked(next)).toBe(`Finish 2 more tracks in ${LEVELS[first.level - 1]}`);
+    c.book.award(start[0]!.id, 0, false); c.book.award(start[0]!.id, 0, false);
+    expect(c.locked(next)).toBe(`Finish 1 more track in ${LEVELS[first.level - 1]}`);
+    c.book.award(start[2]!.id, 1, true);
     expect(c.locked(next)).toBe('');
+    for (const d of second) c.book.award(d.id, 0, true);
+    expect(c.locked(third)).toBe(`Win 2 more medals in ${LEVELS[next.level - 1]}`);
+    for (const d of second.slice(1)) c.book.award(d.id, 1, false);
+    expect(c.locked(third)).toBe('');
     c.open(first.id);
     expect(c.address('https://x.y/?room=ABCD')).toBe(`https://x.y/?room=ABCD&track=${first.id}`);
     expect(new Set(TRACKS.map((d) => trackCode(d.id))).size).toBe(TRACKS.length);

@@ -88,6 +88,12 @@ class Free {
     if (j1 > j0) for (let i = i0; i < i1; i++) this.bad.fill(1, i * this.nl + j0, i * this.nl + j1);
     this.fresh = false;
   }
+  /** Is nothing left of the box? */
+  none(sa: number, sb: number, la: number, lb: number): boolean {
+    const i0 = Math.max(0, Math.round((sa - this.s0) / CELL)), i1 = Math.min(this.ns, Math.round((sb - this.s0) / CELL)), j0 = Math.max(0, Math.round((la - this.l0) / CELL)), j1 = Math.min(this.nl, Math.round((lb - this.l0) / CELL));
+    for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) if (!this.bad[i * this.nl + j]) return false;
+    return true;
+  }
   /** Takes all within r of a point. */
   round(s: number, l: number, r: number): void {
     const x = (s - this.s0) / CELL - 0.5, y = (l - this.l0) / CELL - 0.5, q = r / CELL;
@@ -281,6 +287,7 @@ export class GlacierFace {
     // Roads, ridges and the campaign's tracks, in patches.
     const patch: Feature = { ...PATCH }, step = 8, clear = wall ? TRACK_CLEAR : 25;
     for (let s = s0; s < s0 + L; s += step) for (let l = l0; l < l1; l += step) {
+      if (free.none(s, s + step, l, l + step)) continue;
       patch.s = s + step / 2; patch.lateral = l + step / 2; patch.width = step;
       if (!fp.wildGround(patch.s, patch.lateral, clear) || fp.blocked(patch, 2) || this.shape.own(patch.s, patch.lateral) < 0.75) free.take(s, s + step, l, l + step);
     }
@@ -319,8 +326,14 @@ export class GlacierFace {
   }
 
   /** Levels f's ground: false where that would take more than shovels, the mountain's own shape being too uneven there. */
-  private level(f: Feature): boolean {
-    const o = (s: number, l: number): number => this.fp.groundOffset(s, l), g: number[] = [];
+  private level(f: Feature, bare: Map<number, number>): boolean {
+    // (places tried lie on a grid of 2.5 by 25 cm, and one is asked for again and again as the widths are gone through)
+    const o = (s: number, l: number): number => {
+      const key = Math.round(s * 40) * 4194304 + Math.round(l * 4);
+      let v = bare.get(key);
+      if (v === undefined) bare.set(key, (v = this.fp.groundOffset(s, l)));
+      return v;
+    }, g: number[] = [];
     for (const s of [f.s, f.s + f.length / 2, f.s + f.length]) for (let q = -1; q <= 1; q++) { const l = f.lateral + (q * f.width) / 2; g.push((o(s - 5, l) + o(s, l) + o(s + 5, l) + o(s, l - 3) + o(s, l + 3)) / 5); }
     f.grade = g;
     for (let i = 1; i < 6; i++) for (let q = -2; q <= 2; q++) if (Math.abs(this.fp.levelled(f, (i / 6) * f.length, f.lateral + q * (f.width / 4 + 1))) > LEVEL) return false;
@@ -376,12 +389,12 @@ export class GlacierFace {
    */
   private flight(y: (s: number) => number, cp: number, s0: number, a: number, v: number, lip = Infinity, edge = Infinity): number {
     const vx = v * Math.cos(a), dt = 0.04;
-    let h = y(s0), vy = v * Math.sin(a), s = s0;
+    let h = y(s0), vy = v * Math.sin(a), s = s0, snow = h;
     for (let i = 0; i < 75; i++) {
-      const open = s > lip && s < edge ? 10 : 0, over = h - y(s) + open, before = s;
+      const open = s > lip && s < edge ? 10 : 0, over = h - snow + open, before = s;
       vy -= 9.81 * (1 + Math.max(0, Math.min(1, (5 - over) / 3))) * dt;
       h += vy * dt; s += (vx * dt) / cp;
-      const snow = y(s);
+      snow = y(s);
       if (before < edge && s >= edge && h + ((edge - s) / (s - before)) * vy * dt < y(edge) + CLEAR) return Infinity;
       if (i < 2 || h > snow || (s > lip && s < edge)) continue;
       const slope = (y(s + 3) - y(s - 3)) / (6 * cp);
@@ -398,7 +411,7 @@ export class GlacierFace {
     const fp = this.fp, L = fp.sectionLength, s0 = k * L, bc = fp.bandCenter(b), hits = this.around(k, b), free = this.ground(k, b, hits, false);
     let tall: Free | null = null; // (where walls may stand)
     type Laid = { f: Feature; fins: Point[][] };
-    const lines = new Map<number, (s: number) => number>(), line = (l: number): ((s: number) => number) => {
+    const bare = new Map<number, number>(), lines = new Map<number, (s: number) => number>(), line = (l: number): ((s: number) => number) => {
       let y = lines.get(l);
       if (!y) lines.set(l, (y = this.down(hits, s0 - 40, l)));
       return y;
@@ -408,19 +421,20 @@ export class GlacierFace {
       for (const form of CRACKS) for (const width of schrund ? [90, 72, 56, 42, 30, 22, 17, 14] : [44, 36, 28, 22, 17, 14]) {
         const f = this.crack(k, b, s + form[2]!, l, width, form), lip = s + f.inRun, out = Math.round(width * 0.3), side = width / 2 + 6;
         if (Math.abs(l - bc) + side > 86 || f.s + f.length > s0 + L - 20 || !free.box(s, s + f.length, l - side, l + side) || fp.tunnels.overPullout(lip, l)) continue;
-        if (!this.level(f) || ![0, -out, out].every((dl) => this.rides(f, line(l + dl), dl))) continue;
-        // Its fins: at least one has to stand, and be in sight in time.
+        // Its fins: at least one has to stand, and be in sight in time. (Asked before the ride, which costs far more.)
         const ends: Point[][] = [];
         for (const sd of [-1, 1]) for (const past of [8, 10, 13, 17, 22, 28]) {
           const c = l + sd * (width / 2 + past), fin = [-9, 1, 11].map((u, q): Point => ({ s: lip + u, l: c + (q - 1) * 1.5 * sd, h: 8, w: 6 }));
-          if (fin.every((p) => free.at(p.s, p.l, 2.5) && (tall ??= this.ground(k, b, hits, true)).at(p.s, p.l, 1))) { ends.push(fin); break; }
+          if (fin.every((p) => free.at(p.s, p.l, 2.5)) && (tall ??= this.ground(k, b, hits, true)) && fin.every((p) => tall!.at(p.s, p.l, 1))) { ends.push(fin); break; }
         }
+        if (!ends.length || !this.level(f, bare) || ![0, -out, out].every((dl) => this.rides(f, line(l + dl), dl))) continue;
         if (ends.some((fin) => [0, 10, 20].some((n) => this.seen(hits, lip - SIGHT + n, l, lip + 1, fin[1]!.l, 7)))) return { f, fins: ends };
       }
       return null;
     };
     // Down every line across the face, as many as fit one below the other; the line with the most is taken, then what is left beside it.
     const first = Math.floor(this.rnd(k, b, 11) * 41), shift = Math.floor(this.rnd(k, b, 12) * 4);
+    const none = new Set<number>();
     for (let round = 0; round < 2 && out.length < most; round++) {
       let best: Laid[] = [], score = 0;
       for (let i = 0; i < 41; i++) {
@@ -428,7 +442,9 @@ export class GlacierFace {
         for (let s = s0 + 14 + shift + PAST_POINT; s < s0 + L - 64 && got.length < most - out.length; ) {
           const last = got[got.length - 1]?.f;
           if (last && s > last.s + PACK_FAR) break;
-          const c = lay(s, l);
+          // (where none went in the first round none goes in the second: there is only less room)
+          const c = none.has(s * 1024 + i) ? null : lay(s, l);
+          if (!c) none.add(s * 1024 + i);
           if (c) { got.push(c); s += Math.ceil(c.f.length) + APART; } else s += 5;
         }
         const v = got.reduce((n, c) => n + 60 + c.f.width, 0);

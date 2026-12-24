@@ -117,6 +117,7 @@ import { campaignWorld } from './campaign/CampaignPlacer';
 import { LocalBook } from './campaign/ScoreBook';
 import { PipeAir } from './campaign/PipeAir';
 import { trackNo, TRACKS } from './campaign/Tracks';
+import { hintFor, StartHint } from './campaign/StartHint';
 import { TrackMarks } from './campaign/TrackMarks';
 import { CarSave } from './progress/CarSave';
 import { SummitDecision } from './avalanche/SummitDecision';
@@ -527,6 +528,7 @@ const campaign = new Campaign(room, new LocalBook(browserStore()), {
   flying: () => heliRide.active,
 });
 const friendLoc = new Float64Array(2);
+const startHint = new StartHint();
 const gapWatch = new GapWatch();
 /** To a track's start and back: the mountain thread lays it out before the rider is there. */
 const goingTo = new Arrival(() => { const at = campaign.bound; return !at || !mountains[0] || mountains[0].there(at.s, at.l); });
@@ -1533,7 +1535,7 @@ function renderFrame(alpha: number): void {
   riderModel.root.visible = third;
   // (seen from the helicopter, the rider has a body in either view)
   if (heli && heli.view > 0.15) { rig.pov.setVisible(false); riderModel.root.visible = true; }
-  if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail, input.grab, s.grabKind ?? '', Math.max(physics.bindings.front, physics.bindings.back, physics.bindings.board));
+  if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail, input.grab, s.grabKind ?? '', physics.bindings);
   // Following behind, the camera flies through the snow the board has just thrown: thin it out near the lens and over the rider.
   spray.setChaseView(third ? renderPos : null);
   if (third) {
@@ -2042,7 +2044,10 @@ function updateRoom(dt: number, now: number): void {
   // A start spot given (or given back): over to it, as long as you still stand at the start.
   if (flow.state === 'hold' && placedSpot !== room.spot) flow.restart();
   const fast = campaign.track && calmRide ? (easy ? '\nThis first ride stays slow. After it, tracks are faster.' : '\nTracks are faster than the calm ride.') : '';
-  if (room.state !== 'in') { xr.crewLine = fast; return; }
+  const hint = hintFor(campaign.current), standing = physics.state.holding && flow.state === 'hold';
+  startHint.update(dt, xr.active || menu.open ? '' : hint, standing);
+  const more = hint && standing && xr.active ? `\n${hint}.${fast}` : fast;
+  if (room.state !== 'in') { xr.crewLine = more; return; }
   const s = physics.state, pace = physics.speed > 0.5 ? physics.pace / physics.speed : 1;
   if (s.crashed) {
     trailP.copy(renderPos).add(physics.ragdoll.boardPos).sub(s.position);
@@ -2062,7 +2067,7 @@ function updateRoom(dt: number, now: number): void {
   mine.grab = heliRide.guest ? heliRide.berth : s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
   mine.slide = s.rail?.style === 'boardslide';
   const count = campaign.track ? Math.ceil(campaign.party.count) : 0;
-  if (s.holding) xr.crewLine = fast + (count > 0 ? `\nEverybody drops in together in ${count}.` : room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`);
+  if (s.holding) xr.crewLine = more + (count > 0 ? `\nEverybody drops in together in ${count}.` : room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`);
   // The dream is ridden alone, somewhere else.
   if (foot.active) foot.fillMotion(mine);
   if (!flow.dreaming) room.send(mine);
@@ -2167,7 +2172,7 @@ function teachKeys(dt: number): void {
   const s = physics.state, air = !s.grounded && !s.rail && !s.holding && !s.crashed;
   const mine = !menu.open && !xr.active && source === desktop && !desktop.pad.engaged && flow.state === 'run' && !heliRide.active && !foot.active;
   if (mine && s.grounded && (desktop.keys.steering || Math.abs(desktop.gaze.value) > 0.15)) steerTime += dt;
-  doing.calm = mine && s.grounded && physics.speed > 2;
+  doing.calm = mine && s.grounded && physics.speed > 2 && !startHint.on;
   doing.steered = steerTime > 0.8;
   crouchedAgo = mine && s.grounded && desktop.isDown('Space') ? 0 : crouchedAgo + dt;
   doing.jumped = mine && air && crouchedAgo < 0.3;

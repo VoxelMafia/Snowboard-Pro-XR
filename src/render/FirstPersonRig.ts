@@ -1,13 +1,18 @@
-import { grabHold } from './RiderModel';
+import { grabHold, placeBoot, strappedAnkle } from './RiderModel';
 import * as THREE from 'three';
-import { makeBoardModel, STANCE_HALF } from './BoardModel';
+import { bootsOf, makeBoardModel, STANCE_HALF } from './BoardModel';
 import { HoloHud } from './HoloHud';
 import { PovBody } from './PovBody';
+import type { Bindings } from '../physics/Bindings';
 
 /** How steeply the view follows the way down at most, as a slope: on the snow, and in a fall. */
 const LOOK_RIDING = 0.72, LOOK_FALLING = 0.5;
 /** The body hangs behind the eyes along the way travelled as long as they look no further aside than this, rad. */
 const LOOK_ASIDE = 0.9;
+/** How far a leg out of its binding reaches from the hip (a little less than it is long), metres. */
+const KICK = 0.86;
+const IDENTITY = new THREE.Quaternion();
+const smooth01 = (t: number): number => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 
 /**
  * Desktop first-person stand-in for the XR rig: eye at stance height, looking along the line of
@@ -164,7 +169,7 @@ export class FirstPersonRig {
    * The leading hand reaches down the line, the other rides out over the toe edge; both counter
    * the lean, lift in the air and shake with the snow. Each glove stays on its own side of the body.
    */
-  updatePov(dt: number, travel: THREE.Vector3, airborne: boolean, grab = 0, grabKind = '', unstrap = 0): void {
+  updatePov(dt: number, travel: THREE.Vector3, airborne: boolean, grab = 0, grabKind = '', off: Pick<Bindings, 'front' | 'back' | 'board' | 'look'> | null = null): void {
     this.time += dt;
     this.airS += ((airborne ? 1 : 0) - this.airS) * Math.min(1, dt * 6);
     const up = THREE.Object3D.DEFAULT_UP;
@@ -214,26 +219,111 @@ export class FirstPersonRig {
     if (this.tmpV.dot(this.ahead) < 0.05) this.tmpV.addScaledVector(this.ahead, 0.05 - this.tmpV.dot(this.ahead));
     this.chest.crossVectors(this.tmpV, up).normalize();
     const over = this.goesOver, feet = this.bindings(over);
+    this.superMove(dt, up, feet, airborne ? off : null);
     // Grabs: the glove goes down to the named spot on the rim and holds it; super moves take both
     // hands to the bindings first. Eased, so it reaches and lets go like the body seen from behind.
     const hold = grabHold(grabKind) ?? this.lastHold;
     if (grabHold(grabKind)) this.lastHold = hold;
     this.grabS += Math.max(-dt * 4, Math.min(dt * 4.5, (grab > 0.5 && airborne && hold ? 1 : 0) - this.grabS));
-    this.unS += Math.max(-dt * 3, Math.min(dt * 3, Math.min(1, unstrap * 3) - this.unS));
+    this.unS += Math.max(-dt * 3, Math.min(dt * 6, this.strapping - this.unS));
     const gk = this.grabS * this.grabS * (3 - 2 * this.grabS), uk = this.unS * this.unS * (3 - 2 * this.unS);
     for (let i = 0; i < 2; i++) {
       const hand = this.hands[i]!;
       this.tmpV.set(hand.x, hand.y, hand.z);
       if (uk > 0.001) this.tmpV.lerp(this.onBoard(0.04, 0.16, i === 0 ? -STANCE_HALF : STANCE_HALF), uk);
       if (gk > 0.001 && hold && hold.arm === i) this.tmpV.lerp(this.onBoard(hold.spot[0], hold.spot[1] + 0.02, hold.spot[2]), gk);
+      // Superman: both hands on the tip that leads (riding switch the tail). The board up in the hands: one near each end.
+      if (this.flyS > 0) this.tmpV.lerp(this.onBoard((i === 0 ? -0.1 : 0.1) * this.tip, 0.05, -0.72 * this.tip), this.flyS);
+      if (this.liftS > 0) this.tmpV.lerp(this.onBoard(-0.13, 0.02, i === 0 ? -0.36 : 0.36), this.liftS);
       hand.x = this.tmpV.x; hand.y = this.tmpV.y; hand.z = this.tmpV.z;
     }
     this.pov.update(this.head.position, up, this.ahead, t, this.front.multiplyScalar(-1), feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!, true, this.chest);
     // In a flip the whole body goes over with the board, about the same point as the eyes (turnView).
     if (over) { this.pov.group.quaternion.copy(this.over); this.pov.group.position.copy(this.overAt).sub(this.tmpV.copy(this.overAt).applyQuaternion(this.over)); }
     else { this.pov.group.quaternion.identity(); this.pov.group.position.set(0, 0, 0); }
+    this.bootsWithFeet();
     // Loosely open while riding, closed round the board's edge in a grab.
-    for (const i of [0, 1] as const) this.pov.fingers.pose(i, this.pov.gloves[i], 0.34 + 0.5 * Math.max(uk, hold && hold.arm === i ? gk : 0));
+    for (const i of [0, 1] as const) this.pov.fingers.pose(i, this.pov.gloves[i], 0.34 + 0.5 * Math.max(uk, this.flyS, this.liftS, hold && hold.arm === i ? gk : 0));
+  }
+
+  /** 1 while a foot goes out of its binding or back in: the hands are down at the straps. */
+  private strapping = 0;
+  /** Eased 0..1: each foot out, the body laid out behind the board (Superman), the board up in the hands. */
+  private readonly outS = [0, 0];
+  private flyS = 0;
+  private liftS = 0;
+  private bootsOut = false;
+  /** 1 with the nose leading, -1 riding switch. */
+  private tip = 1;
+  private readonly side = new THREE.Vector3();
+  private readonly held = new THREE.Vector3();
+  private readonly heldQ = new THREE.Quaternion();
+
+  /**
+   * Super moves as the rider sees them: a leg out of its binding is kicked long out in front, both of them to either
+   * side of the board; laid out behind the board (Superman) they are out of sight and the board flies under the
+   * chest; with no hand on it the board comes up in front of the chest. Before that the feet stayed strapped in here,
+   * whatever the rider did.
+   */
+  private superMove(dt: number, up: THREE.Vector3, feet: readonly THREE.Vector3[], off: Pick<Bindings, 'front' | 'back' | 'board' | 'look'> | null): void {
+    const ease = (v: number, to: number, rate: number): number => v + Math.max(-dt * rate, Math.min(dt * rate, to - v));
+    const a = off?.front ?? 0, b = off?.back ?? 0;
+    this.strapping = (a > 0 && a < 1) || (b > 0 && b < 1) ? 1 : 0;
+    this.outS[0] = ease(this.outS[0]!, a, 5); this.outS[1] = ease(this.outS[1]!, b, 5);
+    this.flyS = ease(this.flyS, off?.look === 'Superman' ? Math.min(a, b) : 0, 3.5);
+    this.liftS = ease(this.liftS, off?.board ?? 0, 3.5);
+    const fly = smooth01(this.flyS), lift = smooth01(this.liftS), away = this.pov.away;
+    // (the body's frame: ahead as it faces, and to its right)
+    this.side.crossVectors(this.front, up);
+    const ahead = this.tip = this.ahead.dot(this.front) < 0 ? -1 : 1, right = this.toe.dot(this.side) < 0 ? -1 : 1;
+    for (let i = 0; i < 2; i++) {
+      const out = smooth01(this.outS[i]!);
+      if (out <= 0) { away[i]!.set(0, 0, 0); continue; }
+      const kick = out * (1 - lift), lead = (i === 0 ? 1 : -1) * ahead > 0;
+      // Where the hips are (PovBody), and from there out: the leg that leads to the heel side, the other to the toes.
+      this.held.addVectors(feet[0]!, feet[1]!).multiplyScalar(0.5);
+      this.tmpV.copy(this.head.position).addScaledVector(up, -0.26).addScaledVector(this.front, -this.pov.setBack);
+      this.held.lerp(this.tmpV, this.pov.hipAt);
+      this.tmpV.copy(this.front).multiplyScalar(0.86 - 1.7 * fly).addScaledVector(this.side, (lead ? -0.05 - 0.2 * smooth01(this.outS[1 - i]!) : 0.36) * right).addScaledVector(up, -0.12 + 0.07 * Math.sin(this.time * 2.1 + i) + 0.3 * fly);
+      this.held.addScaledVector(this.tmpV.normalize(), KICK);
+      away[i]!.copy(this.held).sub(feet[i]!).addScaledVector(up, -0.1).multiplyScalar(kick);
+    }
+    if (fly <= 0 && lift <= 0) return;
+    // The board leaves the feet: turned back out of a flip, moved, and turned over again.
+    const over = this.goesOver ? this.over : IDENTITY;
+    this.heldQ.copy(over).invert();
+    this.held.copy(this.board.position).sub(this.overAt).applyQuaternion(this.heldQ).add(this.overAt);
+    this.heldQ.multiply(this.board.quaternion);
+    if (fly > 0) this.held.addScaledVector(up, 0.86 * fly).addScaledVector(this.front, 0.1 * fly);
+    if (lift > 0) {
+      // Across in front of the chest, the topsheet to the eyes.
+      this.held.lerp(this.tmpV.copy(this.head.position).addScaledVector(this.front, 0.62).addScaledVector(up, -0.42), lift);
+      this.tmpM.makeBasis(
+        this.tmpV.copy(up).multiplyScalar(0.86).addScaledVector(this.front, 0.5).normalize(),
+        this.tmpUp.copy(up).multiplyScalar(0.5).addScaledVector(this.front, -0.86).normalize(),
+        this.side,
+      );
+      this.lookQ.setFromRotationMatrix(this.tmpM);
+      this.heldQ.slerp(this.lookQ, lift);
+    }
+    this.board.position.copy(this.held).sub(this.overAt).applyQuaternion(over).add(this.overAt);
+    this.board.quaternion.copy(over).multiply(this.heldQ);
+    this.board.updateMatrixWorld(true);
+  }
+
+  /** The boots go with feet that are out of their bindings, and stand in them again after. */
+  private bootsWithFeet(): void {
+    const out = Math.max(this.outS[0]!, this.outS[1]!);
+    if (out <= 0 && !this.bootsOut) return;
+    this.bootsOut = out > 0;
+    this.pov.group.updateMatrixWorld(true);
+    const boots = bootsOf(this.board);
+    for (let i = 0; i < 2 && i < boots.length; i++) {
+      const k = smooth01(this.outS[i]!);
+      this.board.worldToLocal(this.pov.group.localToWorld(this.held.copy(this.pov.ankles[i]!)));
+      this.board.worldToLocal(this.pov.group.localToWorld(this.tmpV.copy(this.pov.knees[i]!))).sub(this.held).normalize();
+      placeBoot(boots[i]!, i, strappedAnkle(i, this.grabP).lerp(this.held, k), this.tmpV, k);
+    }
   }
 
   /**
