@@ -193,6 +193,23 @@ const SHOULDER_Y = 0.44 * TORSO_S;
 const SHOULDER_Z = 0.185 * TORSO_S;
 const ANKLE_Y = 0.15;
 const FOOT_Z = 0.27;
+/** The strapped-in ankle of foot i (0 = the nose side's), fixed on the board, in board space. */
+export function strappedAnkle(i: number, out: THREE.Vector3): THREE.Vector3 {
+  return out.set(ANKLE_X, ANKLE_Y, (i === 0 ? -1 : 1) * FOOT_Z);
+}
+const bootTurn = new THREE.Quaternion(), bootAnkle = new THREE.Vector3();
+/**
+ * A boot of the board model (bootsOf) on its foot, in board space: ankle where the foot is, shin the unit way from
+ * there to the knee; out 0..1: how far out of the binding it is and turns with the shin.
+ */
+export function placeBoot(boot: THREE.Object3D, i: number, ankle: THREE.Vector3, shin: THREE.Vector3, out: number): void {
+  const rest = boot.userData.rest as THREE.Vector3 | undefined, restQ = boot.userData.restQ as THREE.Quaternion | undefined;
+  if (!rest) return;
+  bootTurn.setFromUnitVectors(Y_UP, shin).slerp(Q_ID, 1 - out); // (slerpQuaternions into one of its own two lost the turn: the boots stayed level)
+  if (restQ) boot.quaternion.copy(restQ).premultiply(bootTurn);
+  // Ankle stays on the foot: position = foot - turn * (rest ankle - rest origin).
+  boot.position.copy(strappedAnkle(i, bootAnkle)).sub(rest).applyQuaternion(bootTurn).negate().add(ankle);
+}
 const TAU = Math.PI * 2;
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const smooth01 = (x: number) => { const t = clamp01(x); return t * t * (3 - 2 * t); };
@@ -730,21 +747,11 @@ export class RiderModel {
     this.root.updateMatrixWorld(true);
     board.updateMatrixWorld(true);
     for (let i = 0; i < boots.length && i < 2; i++) {
-      const boot = boots[i]!, rest = boot.userData.rest as THREE.Vector3 | undefined;
-      if (!rest) continue;
-      const sgn = i === 0 ? -1 : 1;
+      const boot = boots[i]!;
       board.worldToLocal(this.root.localToWorld(this.v.copy(this.feet[i]!)));
-      // The strapped-in ankle is fixed on the board: board space, whatever the body's root is doing
-      // (Superman lays it out flat behind the board, board-off lifts the board).
-      this.sh.set(ANKLE_X, ANKLE_Y, sgn * FOOT_Z);
       // Out of the binding the boot turns with the shin, about the ankle: its shaft runs up toward the knee.
       board.worldToLocal(this.root.localToWorld(this.bootUp.copy(this.knees[i]!))).sub(this.v).normalize();
-      this.bootQ.setFromUnitVectors(Y_UP, this.bootUp);
-      this.bootQ.slerpQuaternions(Q_ID, this.bootQ, this.outs[i]!);
-      const restQ = boot.userData.restQ as THREE.Quaternion | undefined;
-      if (restQ) boot.quaternion.copy(restQ).premultiply(this.bootQ);
-      // Ankle stays on the foot: position = foot - turn * (rest ankle - rest origin).
-      boot.position.copy(this.sh).sub(rest).applyQuaternion(this.bootQ).negate().add(this.v);
+      placeBoot(boot, i, this.v, this.bootUp, this.outs[i]!);
     }
   }
 

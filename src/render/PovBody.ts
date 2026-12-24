@@ -82,6 +82,11 @@ export class PovBody {
   setBack = 0.24;
   /** 0 = elbows hang down (the posed desktop arms); 1 = carried out to the side, the way a rider holds them with the hands up. */
   elbowOut = 0;
+  /** How far each foot is from its binding (super moves), metres: the leg goes with it, the hips stay. */
+  readonly away = [new THREE.Vector3(), new THREE.Vector3()] as const;
+  /** The ankles and knees as last posed (nose side first). */
+  readonly ankles = [new THREE.Vector3(), new THREE.Vector3()] as const;
+  readonly knees = [new THREE.Vector3(), new THREE.Vector3()] as const;
   /** Height of the hips between the feet and the base of the neck. */
   hipAt = 0.6;
   /** How far the knees are driven out along the board against forward over the toes. */
@@ -182,10 +187,11 @@ export class PovBody {
       // Hip joint to ankle, the knee driven forward over the toes and a little out along the board.
       this.c.subVectors(foot, this.mid).normalize();
       this.b.copy(this.hip).addScaledVector(this.c, HIP_HALF * k);
-      this.a.copy(foot).addScaledVector(up, 0.1);
+      this.a.copy(foot).addScaledVector(up, 0.1).add(this.away[i]!);
       this.hint.copy(facing).addScaledVector(this.c, this.kneesApart);
       this.bend(this.b, this.a, THIGH * k, SHIN * k, this.hint, this.knee);
       this.skin.leg(i, this.b, this.knee, this.a, k);
+      this.ankles[i]!.copy(this.a); this.knees[i]!.copy(this.knee);
     }
     this.arm(0, left, up, leftLeads ? 1 : -1);
     this.arm(1, right, up, leftLeads ? -1 : 1);
