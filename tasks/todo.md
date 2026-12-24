@@ -145,7 +145,7 @@ Review: numbers and reasons in `docs/improvement-loop.md`, round 9.
 - [x] Speckles, fine lines, steps on the ice
 - [x] Spray without a ruled edge, loose snow as a veil
 - [x] Flat strips across the far peaks, lines from the menu's rotor
-- [ ] Higher clouds: Darius picks 450 m or 300 m below the rider
+- [x] Higher clouds: Darius picked 450 m below the rider (300 m was the other)
 - [ ] Skip the snow tiles that lie wholly under the clouds
 - [x] Drawing cost, old against new
 - [ ] Ridden in a real headset
