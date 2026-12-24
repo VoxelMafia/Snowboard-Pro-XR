@@ -23,6 +23,7 @@ export function crests(pos: ArrayLike<number>, count: number, apart: number): Cr
  * Snow the wind tears off the high crests: from each a banner of it streams away downwind, thick where it
  * leaves the rock, wider and thinner on its way, coming and going with the gusts. One flat strip each,
  * turned to the eye about the wind, all in one draw call; the lumps in it are SnowAir's.
+ * A banner keeps its own proportions where the range is stretched (Environment.lowerRange): only its crest moves.
  */
 export function crestSnow(tops: readonly Crest[], light: Record<'uSunDir' | 'uSunCol' | 'uSkyCol' | 'uHaze' | 'uVeil' | 'uTime', THREE.IUniform>): THREE.Mesh {
   const g = new THREE.InstancedBufferGeometry(), strip = new THREE.PlaneGeometry(1, 1, 8, 1);
@@ -51,11 +52,13 @@ export function crestSnow(tops: readonly Crest[], light: Record<'uSunDir' | 'uSu
         // comes out from behind its crest, never at the eye like smoke.
         vec2 out2 = normalize(aTop.xz);
         vec3 wind = normalize(vec3(-out2.y, 0.0, out2.x) + 0.4 * vec3(out2.x, 0.0, out2.y));
-        vec3 p = aTop.xyz + wind * vAt.x + vec3(0.0, vLong * (0.06 * along - 0.09 * along * along), 0.0);
-        vec3 side = normalize(cross(mat3(modelMatrix) * wind, (modelMatrix * vec4(p, 1.0)).xyz - cameraPosition));
-        p += (side.y < 0.0 ? -side : side) * vAt.y;
-        vP = p;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        wind = normalize(mat3(modelMatrix) * wind);
+        float size = length(modelMatrix[1]);
+        vec3 p = (modelMatrix * vec4(aTop.xyz, 1.0)).xyz + (wind * vAt.x + vec3(0.0, vLong * (0.06 * along - 0.09 * along * along), 0.0)) * size;
+        vec3 side = normalize(cross(wind, p - cameraPosition));
+        p += (side.y < 0.0 ? -side : side) * vAt.y * size;
+        vP = p - cameraPosition;
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: /* glsl */ `
       ${AIR_GLSL}

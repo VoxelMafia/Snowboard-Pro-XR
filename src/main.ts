@@ -83,6 +83,7 @@ import { TerrainRenderer } from './render/TerrainRenderer';
 import { TrickTracker } from './training/TrickTracker';
 import { ChunkGenerator } from './terrain/ChunkGenerator';
 import { BAND, SPAWN_L, SPAWN_S } from './terrain/FeaturePlacer';
+import { findDrop, JUMP_MOST } from './heli/Flight';
 import { HeliRide } from './heli/HeliRide';
 import { flightWorld } from './heli/FlightWorld';
 import type { Target } from './heli/Flight';
@@ -90,6 +91,7 @@ import { TreeCrowns } from './terrain/TreeCrowns';
 import type { GroundSample } from './terrain/Ground';
 import { MountainClient } from './terrain/MountainClient';
 import { MountainAir } from './app/MountainAir';
+import { lookThrough, treesMakeWay } from './render/SeeThrough';
 import { SnowRibbon } from './terrain/SnowRibbon';
 import { Comfort, DEFAULT_COMFORT } from './vr/Comfort';
 import { ComfortOverlay } from './vr/ComfortOverlay';
@@ -110,6 +112,7 @@ import { FLY_BUTTON, XRMode } from './vr/XRMode';
 import { Arrival } from './app/Arrival';
 import { ResultCard } from './score/ResultCard';
 import { Campaign } from './campaign/Campaign';
+import { behindGap, GapWatch } from './campaign/DeepGaps';
 import { campaignWorld } from './campaign/CampaignPlacer';
 import { LocalBook } from './campaign/ScoreBook';
 import { PipeAir } from './campaign/PipeAir';
@@ -275,6 +278,7 @@ const dayHeld = params.has('time') ? Number(params.get('time')) : -1;
 const post = quality.name === 'desktop' ? new PostFX(renderer, scene, camera, SUN_DIR) : null;
 setSnowDetail(quality.name === 'desktop');
 setModelDetail(quality.name === 'desktop');
+treesMakeWay(phone || quality.name === 'desktop');
 // Board tracks cut into the snow (sampled by the snow shader).
 const trailMap = new TrailMap(quality.name === 'desktop' ? 1024 : phone ? 256 : 512, 64);
 bindTrailMap(trailMap);
@@ -335,7 +339,6 @@ const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get
 const rig = new FirstPersonRig(camera);
 // The first-person view turns with spins and flips (menu: View in spins and flips; ?trickcam=full|spins|off wins).
 const trickView = new TrickView();
-const trickPivot = new THREE.Vector3();
 rig.lookPitch = Number(params.get('pitch') ?? rig.lookPitch);
 rig.lookYaw = Number(params.get('yaw') ?? rig.lookYaw);
 scene.add(rig.root);
@@ -351,6 +354,7 @@ const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, g
 const feetOut: [number, number] = [0, 0];
 // Near and calm, with a bird's-eye view of the landing in big airs. ?camera=classic: the wide one from before.
 const chase = new ChaseCamera(params.get('camera') === 'classic' ? DEFAULT_CHASE : CLOSE_CHASE);
+if (quality.name !== 'desktop' && !phone) chase.cfg.throughTrees = false;
 const trickSide = new THREE.Vector3();
 const HEEL_GRABS = new Set(['Method', 'Melon', 'Stalefish', 'Roast beef']);
 const riderTrack = createRiderTrack();
@@ -523,6 +527,7 @@ const campaign = new Campaign(room, new LocalBook(browserStore()), {
   flying: () => heliRide.active,
 });
 const friendLoc = new Float64Array(2);
+const gapWatch = new GapWatch();
 /** To a track's start and back: the mountain thread lays it out before the rider is there. */
 const goingTo = new Arrival(() => { const at = campaign.bound; return !at || !mountains[0] || mountains[0].there(at.s, at.l); });
 campaign.allOpen = params.has('unlock');
@@ -704,6 +709,7 @@ bestTrack.under = (s, l, y) => !features.tunnels.onSystem(s, l, 2) ? false
   : terrain.ask(s, l) ? y + spline.y(s) < terrain.heightLocal(s, l) - 1 : null;
 const tunnelProps = new TunnelProps(features.tunnels, tunnelRails, terrain, spline, quality.name === 'desktop');
 if (mountains[0]) { const thread = mountains[0]; tunnelProps.laidOut = (s0, s1, l0, l1) => thread.laidOut(s0, s1, l0, l1); }
+tunnelProps.drawn = (s, l) => terrainView.drawnAt(s, l);
 scene.add(tunnelProps.group);
 // The glacier's walls of ice (only the mountain with every face has one).
 const iceView = world.shape ? new IceWallView({ walls: (k, b) => features.iceWalls(k, b), ready: (k, b) => !features.frozen(features.bandCenter(b)) || features.sectionReady(k, b) }, terrain, spline,
@@ -833,8 +839,11 @@ friends.settle = () => heliRide.settle(rig.board.position, origin);
 let dropAt: { s: number; l: number } | null = null;
 /** The view to go back to after the jump. */
 let heliView = view;
-const dropV = new THREE.Vector3(), dropP = new THREE.Vector3(), dropF = new THREE.Vector3();
+const dropV = new THREE.Vector3(), dropP = new THREE.Vector3(), dropF = new THREE.Vector3(), dropXZ = { x: 0, z: 0 };
 let heliHeld = true;
+/** Off the helicopter, the hands still on its controls: a stick held to fly forward is no front flip. */
+let flightHands = false;
+const keyDown = (code: string): boolean => desktop.isDown(code);
 const getUpWorld: GetUpWorld = { toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out), obstacleAt: (x, z, r) => features.solidAt(x, z, r), ground: terrain };
 /** Which way the rider was going when they fell, yaw. */
 let fallYaw = 0;
@@ -911,6 +920,8 @@ function backOnBoard(turn: number, speed: number): void {
   foot.end();
   const at = getUpSpot(getUpWorld, riderS, riderL, turn, getUpGs, getUpAt);
   campaign.rescue(at);
+  // (riding freely: out of a track's gorge one stands up behind it, as on the track itself)
+  if (!campaign.track) { const on = behindGap(at[0]!, at[1]!, terrainHeight); if (on > at[0]!) at[0] = on; }
   const h = spline.heading(at[0]!, at[1]!) + at[2]!;
   spline.toWorldXZ(at[0]!, at[1]!, getUpXZ);
   physics.getUp(getUpXZ[0]!, getUpXZ[1]!, Math.sin(h), -Math.cos(h), eased() ? Math.min(speed, 4) : speed);
@@ -1054,7 +1065,10 @@ function aboard(): void {
 function jumpOff(): void {
   const s = physics.state, down = heliRide.flight.downhillAt(s.position.x, s.position.z);
   dropP.copy(s.position); dropV.copy(s.velocity); dropF.copy(heliRide.nose);
-  spline.project(dropP.x, dropP.z, riderS, loc);
+  // R starts again from the snow below. (Let go high over woods or a wall: from the nearest open place.)
+  const w = heliRide.flight.world, high = s.position.y - w.height(s.position.x, s.position.z) > JUMP_MOST;
+  const at = high && findDrop(w, dropP.x, dropP.z, dropXZ) && w.ready(dropXZ.x, dropXZ.z) ? dropXZ : dropP;
+  spline.project(at.x, at.z, riderS, loc);
   dropAt = { s: Math.max(0, loc[0]!), l: loc[1]! };
   const from = view;
   flow.begin(false);
@@ -1065,12 +1079,21 @@ function jumpOff(): void {
   if (down === down) { dropV.x -= Math.sin(down) * 1.6; dropV.z -= Math.cos(down) * 1.6; }
   dropV.y += 0.6;
   physics.dropFrom(dropP, dropF, dropV);
+  flightHands = !xr.active;
   markStep();
   desktop.setDropIn(false);
   desktopGazeYaw = yawOf(dropV.x, dropV.z);
   comfort.reset(desktopGazeYaw);
   if (xr.active) comfort.blink();
   else if (from === 'third' && heliView !== 'third') { view = heliView; applyView(); }
+}
+/** Nothing asked of the rider in the air. */
+function letHang(i: typeof input): void {
+  i.edge = i.foreAft = i.pop = i.windup = i.grab = i.compression = 0;
+  if (i.flip !== undefined) i.flip = 0;
+  if (i.spin !== undefined) i.spin = 0;
+  if (i.style !== undefined) i.style = 0;
+  if (i.feet !== undefined) i.feet = 0;
 }
 /** Once a frame: the hands on the controls. True while flying (nothing else listens then). */
 function updateFlight(raised: boolean): boolean {
@@ -1175,6 +1198,10 @@ const loop = new GameLoop({
       } else desktop.setGaze(null);
       source.sample(dt, input);
       if (menu.open && !saver.on) input.edge = input.foreAft = input.pop = input.windup = input.grab = input.compression = 0;
+      if (flightHands) {
+        flightHands = !xr.active && !physics.state.grounded && heliRide.input.stillFlying(keyDown);
+        if (flightHands) letHang(input);
+      }
       // Headset start: stepping the lead foot forward into the riding stance drops in.
       if (xr.active && physics.state.holding) xr.holdInput(input);
       // Choosing a line: no drop-in until one is committed (a drop-in attempt is the commit).
@@ -1191,8 +1218,8 @@ const loop = new GameLoop({
       if (!campaign.track) vehicles?.pushRider(physics.state.position, physics.state.velocity);
       heli?.push(physics.state.position, physics.state.velocity);
     }
-    riderInTunnel = tunnelWalls(features.tunnels, spline, terrainHeight, physics.state, riderS);
-    if (world.shape && !riderInTunnel) iceWallPush(features, spline, terrainHeight, physics.state, riderS);
+    riderInTunnel = tunnelWalls(features.tunnels, spline, terrainHeight, physics.solid, riderS);
+    if (world.shape && !riderInTunnel) iceWallPush(features, spline, terrainHeight, physics.solid, riderS);
     // (on the mountain with every face its own thread lays them out, all of them)
     if (!world.shape || !mountains[0] || mountains[0].failed) features.tunnels.warmAhead(riderS, riderL);
     touchFriends(dt);
@@ -1212,6 +1239,7 @@ const loop = new GameLoop({
       campaign.scripted = (tooling && !params.has('count')) || saver.on; // (?count: the autopilot's runs count, for tests)
       campaign.step(dt, trackSample);
     }
+    if (!campaign.track && flow.state === 'run' && gapWatch.step(dt, riderS, riderL, physics.state.grounded && !physics.state.rail && !fallen, terrainHeight)) backOnBoard(0, 8);
     // Pulled in and stopped at the car: the run is saved (and ends without a fall).
     if (flow.state === 'run' && carSave.step(dt, riderS, riderL, physics.speed, physics.state.grounded, fallen)) loop.endRun('quit');
     // Stopped beside the waiting helicopter: the menu opens there.
@@ -1556,6 +1584,7 @@ function renderFrame(alpha: number): void {
   if (third && !xr.active && !foot.active && !aloft && (riderInTunnel || features.tunnels.overTube(riderS, riderL, 10))) tubeCam.keep(camera, renderPos, dt);
   if (third && !xr.active && !aloft) heliRide.handOver(camera, dt, origin);
   if (third && !xr.active && foot.active) foot.follow(camera, renderPos, dt, groundAt);
+  lookThrough(third && !xr.active && !aloft && chase.cfg.throughTrees ? camera.position : null, renderPos);
   updateHeli(dt);
   if (calmRide && !xr.stopped) {
     glide.update(dt, renderPos.x + origin.x, renderPos.z + origin.z, s.velocity.x, s.velocity.z, comfort.yaw, xr.input.stance.headHeight, glideGround);
@@ -1563,12 +1592,11 @@ function renderFrame(alpha: number): void {
     if (vrRide.firstMinute && xr.riding && !xr.paused && !s.holding && physics.speed > 1 && (minute += dt) > FIRST_SECONDS) { vrRide.minuteDone(); xr.stop('minute'); }
   }
   if (xr.active && xr.stopped !== hushed) { hushed = xr.stopped; sound.volume = settings.now.sound * (hushed ? 0.12 : 1); }
-  if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings());
-  // VR flips: the whole player space turns over about the rider's hips, as the drawn body does.
+  if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings(view === 'first' && trickView.turning));
+  // VR flips: the whole player space turns over about the rider's hips, with the board.
   if (xr.active && view === 'first' && trickView.turning) {
     const d = xr.rig.dolly;
-    trickPivot.copy(renderPos); trickPivot.y += 0.9;
-    d.position.sub(trickPivot).applyQuaternion(trickView.q).add(trickPivot);
+    d.position.sub(rig.overAt).applyQuaternion(trickView.q).add(rig.overAt);
     d.quaternion.premultiply(trickView.q);
   }
   xr.holding = s.holding && !s.crashed && !runOver && !campaign.done; // (stopped below a track's finish is no new start)

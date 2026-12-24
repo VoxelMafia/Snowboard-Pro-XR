@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { SnowPuffs } from '../living/SnowPuffs';
 import { Doing, type Motion } from '../net/Motion';
 import { wrapAngle } from '../vr/Stance';
-import { CRUISE, Flight, FlightModel, JUMP_FAST, JUMP_MOST, hands, type FlightWorld, type Target } from './Flight';
+import { CRUISE, Flight, FlightModel, JUMP_FAST, JUMP_MOST, LetGo, TWICE, TWICE_HAND, hands, type FlightWorld, type Target } from './Flight';
 import { FlightHints, headsetHint } from './FlightHints';
 import { FlightInput } from './FlightInput';
 import { HeliModel, SKID } from './HeliModel';
@@ -63,6 +63,7 @@ class Machine {
 export class HeliRide {
   readonly flight: Flight;
   readonly input = new FlightInput();
+  private readonly letGo = new LetGo();
   /** The friend whose helicopter you are on (slot), -1 = your own. */
   host = -1;
   /** Where the helicopter points (level), and its own up, for the rider on the skid. */
@@ -199,6 +200,7 @@ export class HeliRide {
 
   private begin(): void {
     this.input.reset();
+    this.letGo.reset();
     this.camYaw = NaN;
     this.camBlend = 0;
     this.flownFor = 0;
@@ -216,9 +218,11 @@ export class HeliRide {
   step(dt: number, position: THREE.Vector3, velocity: THREE.Vector3): boolean {
     const f = this.flight, m = f.model, jump = this.input.jump, skip = this.input.skip;
     this.input.jump = this.input.skip = false;
-    if (f.phase === 'guest') return this.stepGuest(jump, position, velocity);
+    const within = this.input.device === 'barehands' ? TWICE_HAND : TWICE;
+    if (f.phase === 'guest') return this.stepGuest(dt, jump, within, position, velocity);
     if (skip && f.phase !== 'drop') f.skip();
-    f.step(dt, this.input.st, jump);
+    if (f.waiting) this.letGo.reset();
+    f.step(dt, this.input.st, jump, !f.waiting && this.letGo.step(dt, jump, within, this.o.world, m.x, m.y, m.z, m.vx, m.vy, m.vz));
     // The board stands on the level skid; how the machine leans is only drawn (see frame).
     position.copy(this.place).applyQuaternion(this.tq.setFromAxisAngle(UP, m.yaw + Math.PI));
     position.x += m.x; position.y += m.y; position.z += m.z;
@@ -234,7 +238,7 @@ export class HeliRide {
     this.hints.show('');
   }
 
-  private stepGuest(jump: boolean, position: THREE.Vector3, velocity: THREE.Vector3): boolean {
+  private stepGuest(dt: number, jump: boolean, within: number, position: THREE.Vector3, velocity: THREE.Vector3): boolean {
     const f = this.o.friends[this.host]!;
     if (this.o.here(this.host) && f.doing === Doing.Flying) {
       this.machineOf(f, this.guestAt, this.guestQ);
@@ -242,7 +246,8 @@ export class HeliRide {
       position.copy(this.place).applyQuaternion(this.guestQ).add(this.guestAt);
       velocity.copy(this.guestV);
       this.nose.set(0, 0, 1).applyQuaternion(this.guestQ).setY(0).normalize();
-      if (!jump || !this.guestLow() || Math.hypot(f.vx, f.vz) > JUMP_FAST || !this.o.world.ready(position.x, position.z)) return false;
+      const off = this.letGo.step(dt, jump, within, this.o.world, position.x, position.y, position.z, f.vx, f.vy, f.vz);
+      if (!off && (!jump || !this.guestLow() || Math.hypot(f.vx, f.vz) > JUMP_FAST || !this.o.world.ready(position.x, position.z))) return false;
       this.flight.end();
       this.jumpedOff();
       return true;
@@ -432,8 +437,8 @@ export class HeliRide {
     const keys = this.hints.keys(this.input.device);
     let text = '';
     if (f.waiting) text = 'Flying ahead';
-    else if (this.guest) text = this.guestLow() ? `${keys.jump} jump off` : this.flownFor < 7 ? `${keys.jump} jumps off once it is low` : '';
-    else if (f.phase === 'drop') text = f.canJump ? `${keys.jump} jump now` : 'Going down';
+    else if (this.guest) text = this.guestLow() ? `${keys.jump} jump off` : this.flownFor < 7 ? `${keys.twice} jump off from any height` : '';
+    else if (f.phase === 'drop') text = f.canJump ? `${keys.jump} jump now` : `Going down   ·   ${keys.twice} jump from here`;
     else if (this.flownFor < (this.known ? 5 : 11)) text = keys.fly;
     if (f.target && f.phase !== 'drop' && f.toGo > 25) {
       const far = f.toGo > 950 ? `${(f.toGo / 1000).toFixed(1)} km` : `${Math.round(f.toGo / 10) * 10} m`;

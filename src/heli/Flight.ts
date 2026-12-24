@@ -29,6 +29,10 @@ export const CRUISE = 42, CREEP = 9, LOW = 8, HIGH = 38;
 export const LEAST = 3.4, MOST = 170, TREETOPS = 15;
 /** Height it takes off to, and height over the snow a rider jumps from; at most JUMP_MOST and JUMP_FAST. */
 export const TAKE_OFF = 26, JUMP_FROM = 4.2, JUMP_MOST = 8.5, JUMP_FAST = 14;
+/** Two presses this close together are one double press, s; raising a bare hand twice takes longer. */
+export const TWICE = 0.45, TWICE_HAND = 1.3;
+/** Longest the double press waits for the snow below, s. */
+const LET_GO_WAIT = 1.2;
 const CLIMB = 13, SINK = 19;
 /** Following a face that falls away it sinks faster than that, at most this fast on the screen and in the headset; a steeper face is flown slower. */
 const FOLLOW = 30, FOLLOW_GENTLE = 22;
@@ -184,6 +188,44 @@ export function findDrop(w: FlightWorld, x: number, z: number, out: { x: number;
 }
 
 /**
+ * Jump asked for twice, quickly: off the skid right here, however high it is (the first press alone
+ * still brings the machine down). It lets go at once where the snow is made all the way to where the
+ * rider will land; else it has that made first, for a moment, so the fall never stops in mid-air.
+ */
+export class LetGo {
+  /** Seconds since the last press, and since it was asked for (-1 = it was not). */
+  private since = Infinity;
+  private asked = -1;
+
+  reset(): void { this.since = Infinity; this.asked = -1; }
+
+  /** `within`: how quickly the second press must follow, s. The rest: where the rider is and how they move. True on the step they let go. */
+  step(dt: number, jump: boolean, within: number, w: FlightWorld, x: number, y: number, z: number, vx: number, vy: number, vz: number): boolean {
+    this.since += dt;
+    if (jump) {
+      if (this.since <= within && this.asked < 0) this.asked = 0;
+      this.since = 0;
+    }
+    if (this.asked < 0) return false;
+    this.asked += dt;
+    if (!snowBelow(w, x, y, z, vx, vy, vz) && !(this.asked > LET_GO_WAIT && w.ready(x, z))) return false;
+    this.reset();
+    return true;
+  }
+}
+
+/** Is the snow made under the whole fall from here? (Asking has it made.) */
+function snowBelow(w: FlightWorld, x: number, y: number, z: number, vx: number, vy: number, vz: number): boolean {
+  let all = true;
+  for (let t = 0; t <= 7; t += 0.5) {
+    const px = x + vx * t, pz = z + vz * t;
+    all = w.ready(px, pz) && all;
+    if (t > 0 && y + (vy - 4.905 * t) * t < w.height(px, pz)) break;
+  }
+  return all;
+}
+
+/**
  * off     nobody flies
  * start   the rotor comes up and it lifts off by itself
  * fly     the player's (or, left alone with somewhere to go, the pilot's)
@@ -266,13 +308,15 @@ export class Flight {
   end(): void { this.waiting = false; this.enter('off'); this.target = null; }
   guest(): void { this.power = 1; this.target = null; this.enter('guest'); }
 
-  step(dt: number, st: Sticks, jump: boolean): void {
+  /** `letGo`: off right here, from any height (LetGo). */
+  step(dt: number, st: Sticks, jump: boolean, letGo = false): void {
     this.jumped = false;
     if (this.phase === 'off' || this.phase === 'guest') return;
     this.time += dt;
     if (this.waiting && !this.arrive()) return;
     const m = this.model, touched = Math.max(Math.abs(st.move), Math.abs(st.slide), Math.abs(st.turn), Math.abs(st.lift)) > 0.15;
     this.idle = touched ? 0 : this.idle + dt;
+    if (letGo && m.clear > 2) { this.leap(); return; }
     const a = this.auto;
     if (this.phase === 'start') {
       this.power = Math.min(1, this.power + dt / 2.6);

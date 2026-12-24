@@ -28,6 +28,12 @@ const MASS = [1.2, 1.2, 1.2, 1.2, 4, 4, 16, 8, 8, 9, 9, 5, 2.5, 2.5];
 const FRICTION = [0.3, 0.3, 0.45, 0.45, 0.5, 0.5, 0.8, 0.8, 0.8, 0.8, 0.8, 0.7, 0.7, 0.7];
 /** How deep a body sinks into loose snow at most, metres. */
 const MAX_SINK = 0.45;
+/** The rider's feet, as the rest of the game knows them, are this far under the centre of mass, metres. */
+export const FEET = 0.4;
+/** Snow this far over a part while the body is above its own ground is a wall or a roof the part has got into, not its floor. */
+const OVERHEAD = 1.2;
+/** Being pushed up out of the snow gives nobody more speed than this, m/s, or than they had. */
+const PUSHED = 4;
 const ITERATIONS = 4;
 
 export interface RagdollThrow {
@@ -58,6 +64,11 @@ export class Ragdoll {
   /** Centre of mass (world) and its velocity. */
   readonly com = new Vector3();
   readonly comVel = new Vector3();
+  /**
+   * The fallen body as the walls of a tunnel or the glacier meet it: where its feet are and how it moves. What
+   * they change here, the whole body goes along with in the next step.
+   */
+  readonly solid = { position: new Vector3(), velocity: new Vector3() };
   /** Any part of the body or board is on (or in) the snow. */
   contact = false;
   /** Radians the torso has turned over so far. */
@@ -79,6 +90,8 @@ export class Ragdoll {
   private readonly cb: number[] = [];
   private readonly cmin: number[] = [];
   private readonly cmax: number[] = [];
+  /** The ground under the centre of mass: point, height, normal, loose depth. */
+  private readonly under = { x: 0, z: 0, h: 0, n: new Vector3(0, 1, 0), d: 0 };
   private readonly gs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
   private readonly ax = new Vector3();
   private readonly ay = new Vector3();
@@ -201,6 +214,7 @@ export class Ragdoll {
     }
     this.boardPos.sub(offset);
     this.com.sub(offset);
+    this.solid.position.sub(offset);
   }
 
   step(dt: number, ground: Ground, g: number): void {
@@ -209,18 +223,19 @@ export class Ragdoll {
     this.time += dt;
     this.tone = Math.max(0, 1 - this.time / 0.55);
     this.frame++;
+    this.yieldToWalls();
+    const over = this.com.y >= this.look(ground, this.com.x, this.com.y, this.com.z);
+    this.under.x = this.com.x; this.under.z = this.com.z; this.under.h = this.gs.height; this.under.n.copy(this.gs.normal); this.under.d = looseness(this.gs);
     for (let i = 0; i < N; i++) {
       const k = i * 3;
       // Ground under each part: half the body is sampled afresh each step, the rest rides its last plane.
       if (((i + this.frame) & 1) === 0 || this.gx[i] === Infinity) {
-        // Probed from just above the part, so inside a tunnel its floor holds the body, not the
-        // snow up on the roof (that would fling the body through the roof at hundreds of m/s).
-        this.gs.probeY = p[k + 1]! + 1;
-        const s = ground.sample(p[k]!, p[k + 2]!, this.gs);
-        const depth = Math.min(MAX_SINK, Math.max(0, s.depth ?? (s.surface === 'powder' ? 0.6 : 0)));
-        this.gx[i] = p[k]!; this.gz[i] = p[k + 2]!;
-        this.gh[i] = s.height - depth; this.gd[i] = depth;
-        this.gn[k] = s.normal.x; this.gn[k + 1] = s.normal.y; this.gn[k + 2] = s.normal.z;
+        const s = this.gs, wall = this.look(ground, p[k]!, p[k + 1]!, p[k + 2]!) > p[k + 1]! + OVERHEAD && over;
+        // (an arm in a tunnel's wall has the whole roof over it: it stays on the floor the body is on)
+        const u = this.under, h = wall ? u.h : s.height, n = wall ? u.n : s.normal, depth = wall ? u.d : looseness(s);
+        this.gx[i] = wall ? u.x : p[k]!; this.gz[i] = wall ? u.z : p[k + 2]!;
+        this.gh[i] = h - depth; this.gd[i] = depth;
+        this.gn[k] = n.x; this.gn[k + 1] = n.y; this.gn[k + 2] = n.z;
       }
       v[k + 1] = v[k + 1]! - g * dt;
       if (i >= HAND_F && this.tone > 0) {
@@ -261,7 +276,8 @@ export class Ragdoll {
           const f = Math.max(0, 1 - (FRICTION[i]! * pushed * idt) / vt) * rest;
           tx *= f; ty *= f; tz *= f;
         }
-        const up = Math.max(0, vn); // no bounce off snow
+        // No bounce off snow, and no launch out of it (v is still the speed before this step's pushes).
+        const up = Math.max(0, Math.min(vn, Math.max(PUSHED, Math.hypot(v[k]!, v[k + 1]!, v[k + 2]!))));
         vx = tx + nx * up; vy = ty + ny * up; vz = tz + nz * up;
       } else if (rest < 1 && this.sunk(i, p[k]!, p[k + 1]!, p[k + 2]!) > 0) {
         contact = true;
@@ -277,7 +293,27 @@ export class Ragdoll {
       this.settled = true;
       v.fill(0);
       this.comVel.set(0, 0, 0);
+      this.solid.velocity.set(0, 0, 0);
     }
+  }
+
+  /** The ground at (x, z) into gs, and its height. Seen from just above y, so inside a tunnel its floor holds the body, not the snow up on the roof. */
+  private look(ground: Ground, x: number, y: number, z: number): number {
+    this.gs.probeY = y + 1;
+    return ground.sample(x, z, this.gs).height;
+  }
+
+  /** What walls have done to `solid` since the last step is done to every part. */
+  private yieldToWalls(): void {
+    const { position: at, velocity: go } = this.solid, p = this.p, v = this.v;
+    const x = at.x - this.com.x, y = at.y + FEET - this.com.y, z = at.z - this.com.z;
+    const vx = go.x - this.comVel.x, vy = go.y - this.comVel.y, vz = go.z - this.comVel.z;
+    if (Math.abs(x) + Math.abs(y) + Math.abs(z) + Math.abs(vx) + Math.abs(vy) + Math.abs(vz) < 1e-9) return;
+    for (let k = 0; k < N * 3; k += 3) {
+      p[k] = p[k]! + x; p[k + 1] = p[k + 1]! + y; p[k + 2] = p[k + 2]! + z;
+      v[k] = v[k]! + vx; v[k + 1] = v[k + 1]! + vy; v[k + 2] = v[k + 2]! + vz;
+    }
+    this.com.set(at.x, at.y + FEET, at.z);
   }
 
   /** 0..1 how deep a part is in the loose layer over its cached ground plane. */
@@ -347,6 +383,8 @@ export class Ragdoll {
     }
     this.com.set(mx / total, my / total, mz / total);
     this.comVel.set(ux / total, uy / total, uz / total);
+    this.solid.position.copy(this.com).y -= FEET;
+    this.solid.velocity.copy(this.comVel);
     if (dt > 0) {
       // Tumbling: how far the spine has swung since the last step, in the world.
       const up = this.t.set(
@@ -375,6 +413,11 @@ export class Ragdoll {
       dx * this.ay.x + dy * this.ay.y + dz * this.ay.z,
       dx * this.az.x + dy * this.az.y + dz * this.az.z);
   }
+}
+
+/** How deep a body sinks into this snow, metres. */
+function looseness(s: GroundSample): number {
+  return Math.min(MAX_SINK, Math.max(0, s.depth ?? (s.surface === 'powder' ? 0.6 : 0)));
 }
 
 function restLength(a: number, b: number): number {

@@ -13,7 +13,12 @@ const STEEL = 0x8d98a4;
 /** Glow is drawn brighter than white so the bloom haloes it (unlit: it is the light). */
 const GLOW_GAIN = 2.6;
 
-interface Slot { group: THREE.Group; steel: THREE.Mesh; glow: THREE.Mesh; id: number }
+/** This near to the rider a rail shows even without the ice round it, m: it can be ridden before its tunnel is drawn, so it has to be seen. */
+const BARE_RAIL = 90;
+/** Steps down a tunnel at which its ice is asked for, m (a tile is longer). */
+const LOOK = 10;
+
+interface Slot { group: THREE.Group; steel: THREE.Mesh; glow: THREE.Mesh; id: number; t: Tunnel | null }
 
 /**
  * What makes a tunnel readable inside (its mouths read by their shape and their blue ice alone:
@@ -51,7 +56,7 @@ export class TunnelProps {
       g.add(s, gl);
       g.visible = false;
       this.group.add(g);
-      this.slots.push({ group: g, steel: s, glow: gl, id: -1 });
+      this.slots.push({ group: g, steel: s, glow: gl, id: -1, t: null });
     }
   }
 
@@ -67,7 +72,31 @@ export class TunnelProps {
   /** Are the sections of a stretch there to read (MountainClient.laidOut)? */
   laidOut: ((s0: number, s1: number, l0: number, l1: number) => boolean) | null = null;
 
+  /** Is the near ground, tunnels and all, drawn at a place (TerrainRenderer.drawnAt)? Farther out nothing draws a tunnel: its studs would float in the air. */
+  drawn: ((s: number, l: number) => boolean) | null = null;
+
   update(riderS: number, riderL: number): void {
+    this.lay(riderS, riderL);
+    if (!this.drawn) return;
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i]!, t = slot.t;
+      if (slot.id < 0 || !t) continue;
+      const off = Math.hypot(Math.max(0, t.sa - riderS, riderS - t.sb), Math.max(0, Math.abs(t.l - riderL) - this.tunnels.reachOf(t))), ice = this.iced(t, riderS);
+      // (inside a long one its lights are on though its far end is not made yet)
+      slot.glow.visible = ice || (off === 0 && this.drawn(riderS, riderL));
+      slot.steel.visible = ice || off < BARE_RAIL;
+    }
+  }
+
+  /** Is all of t drawn from the rider on (from its upper mouth, if they are above it)? What lies behind them is let go of first. */
+  private iced(t: Tunnel, riderS: number): boolean {
+    for (let s = Math.min(t.sb, Math.max(t.sa, riderS)); ; s = Math.min(t.sb, s + LOOK)) {
+      if (!this.drawn!(s, t.l)) return false;
+      if (s >= t.sb) return true;
+    }
+  }
+
+  private lay(riderS: number, riderL: number): void {
     if (Math.abs(riderS - this.atS) < 6 && Math.abs(riderL - this.atL) < 6) return;
     if (this.laidOut && !this.laidOut(riderS - 160, riderS + 520, riderL - 320, riderL + 320)) return;
     this.atS = riderS; this.atL = riderL;
@@ -142,7 +171,7 @@ export class TunnelProps {
     for (const g of [...steel, ...glow]) g.dispose();
     slot.group.position.set(0, 0, 0);
     slot.group.visible = true;
-    slot.id = t.id;
+    slot.id = t.id; slot.t = t;
     return true;
   }
 }

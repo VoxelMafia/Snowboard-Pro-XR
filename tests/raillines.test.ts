@@ -283,6 +283,46 @@ describe('deadfall lines in the tree worlds', () => {
     expect(sizes.size).toBeGreaterThan(3);
   }, 60000);
 
+  it('drawn: the shared buffers hold every part at its place all the way down, and only what changed is sent again', () => {
+    const { fp } = world(1337), view = new RailRenderer(fp, 12, false), o = new THREE.Vector3();
+    type Slot = { id: number; near: boolean; group: THREE.Group; metal: THREE.Mesh; paint: THREE.Mesh };
+    const { slots, merged } = view as unknown as { slots: Slot[]; merged: { mesh: THREE.Mesh }[] };
+    let sent = 0, whole = 0, fills = 0, wrong = 0, checked = 0;
+    const seen = merged.map(() => 0), card = merged.map(() => new Float32Array(0));
+    for (let i = 0; i < 300; i++) {
+      if (i === 150) view.setOrigin(o.set(30, -400, -900));
+      view.update(900 + i * 4, 0);
+      merged.forEach((m, k) => {
+        const at = m.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+        if (at.version === seen[k]! || !at.count) return;
+        // What the graphics card gets: all of a new buffer, or the marked stretch of the one it has.
+        const range = at.updateRanges[0], old = card[k]!.length === at.array.length;
+        if (old && range) card[k]!.set((at.array as Float32Array).subarray(range.start, range.start + range.count), range.start); else card[k] = (at.array as Float32Array).slice();
+        sent += old && range ? range.count : at.array.length; whole += at.array.length;
+        at.clearUpdateRanges(); seen[k] = at.version;
+        fills++;
+      });
+      if (i % 10 || (view as unknown as { dirty: boolean }).dirty) continue; // (a line just made is drawn in the next frame)
+      checked++;
+      merged.forEach((m, k) => {
+        let n = 0;
+        for (const s of slots) {
+          if (s.id < 0 || s.near !== k < 2) continue;
+          const g = (k % 2 ? s.paint : s.metal).geometry, p = g.getAttribute('position');
+          for (let j = 0; p && j < (g.index ? g.index.count : p.count); j++) {
+            const v = g.index ? g.index.getX(j) : j;
+            if (Math.abs(card[k]![n++]! - p.getX(v) - s.group.position.x) + Math.abs(card[k]![n++]! - p.getY(v) - s.group.position.y) + Math.abs(card[k]![n++]! - p.getZ(v) - s.group.position.z) > 1e-3) wrong++;
+          }
+        }
+        if (n / 3 !== m.mesh.geometry.drawRange.count && m.mesh.visible) wrong++;
+      });
+    }
+    expect(wrong).toBe(0);
+    expect(checked).toBeGreaterThan(20);
+    expect(fills).toBeGreaterThan(10);
+    expect(sent / whole).toBeLessThan(0.5);
+  }, 60000);
+
   it('drawn: a whole line is one mesh held by its first trunk, boulder included, and never more than two lines at once', () => {
     const { fp } = world(1337);
     const view = new RailRenderer(fp, 10, false);

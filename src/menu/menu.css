@@ -163,7 +163,8 @@
 .menu .bar { grid-area: bar; justify-self: end; align-self: start; display: flex; gap: .4em; }
 .menu .bar > * { display: flex; align-items: center; min-height: 2.2em; box-sizing: border-box; padding: .2em .8em; font-weight: 650; line-height: 1.2; text-decoration: none; border-radius: .2em; background: rgba(8, 16, 30, .5); }
 .menu .bar .back { display: none; }
-.menu .prompts { grid-area: prompts; align-self: end; display: flex; gap: 1.1em; white-space: nowrap; color: var(--mist); }
+/* (in two rows where one would run under the sheet) */
+.menu .prompts { grid-area: prompts; align-self: end; display: flex; flex-wrap: wrap; gap: .3em 1.1em; white-space: nowrap; color: var(--mist); }
 .menu .prompts span { display: flex; align-items: center; gap: .4em; }
 .menu .prompts span:has(+ span kbd:only-child) { margin-right: 0; }
 .menu kbd { min-width: 1.5em; padding: .1em .35em; box-sizing: border-box; font: 700 .85em/1.3 system-ui, sans-serif; text-align: center; color: var(--ink); background: var(--snow); border-radius: .3em; }

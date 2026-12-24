@@ -1,3 +1,4 @@
+import { STUCK } from './DeepGaps';
 import type { Medal } from './ScoreBook';
 import { timed } from './ScoreBook';
 import type { Track, TrackDef } from './TrackBuilder';
@@ -9,8 +10,6 @@ export interface RunSample { s: number; l: number; holding: boolean; grounded: b
 const WIDE = 60, OUT = 3;
 /** A highlight counts as landed after this long in the air or on the rail in it, seconds, and no fall. */
 const SHOWN = 0.8;
-/** On the snow at the bottom of a gap for this long, seconds: nobody gets out of there by themselves. */
-const STUCK = 1.5;
 /** Part of the gold score a landed highlight adds. */
 const BONUS = 0.1;
 

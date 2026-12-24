@@ -20,6 +20,12 @@ function world(seed = 1337, chunkLength?: number) {
   return { spline, features, roads, terrain, peaks };
 }
 
+/** Milliseconds the processor has worked for this process. */
+function worked(): number {
+  const { user, system } = (globalThis as unknown as { process: { cpuUsage(): { user: number; system: number } } }).process.cpuUsage();
+  return (user + system) / 1000;
+}
+
 function memStore() {
   const m = new Map<string, string>();
   return { get: (k: string) => m.get(k) ?? null, set: (k: string, v: string) => void m.set(k, v), m };
@@ -78,9 +84,12 @@ describe('pass roads', () => {
 
   it('keeps chunk generation cheap', () => {
     const fresh = world(99).terrain;
-    const t0 = performance.now();
+    // The work done, not the time gone by: beside the whole suite or a running game this process waits for its turn,
+    // and that is no slowdown (three times as long by the clock, 2 % more work). All its threads count, so the same
+    // room to spare as 4 s by the clock is 6.5 s here.
+    const before = worked();
     for (let i = 0; i < 40; i++) fresh.getChunk(Math.floor((SPAWN_S + 2000) / 32) - 20 + i, -1);
-    expect(performance.now() - t0).toBeLessThan(4000);
+    expect(worked() - before).toBeLessThan(6500);
   });
 });
 
