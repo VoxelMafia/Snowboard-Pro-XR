@@ -6,6 +6,8 @@ import { PovBody } from './PovBody';
 
 /** How steeply the view follows the way down at most, as a slope: on the snow, and in a fall. */
 const LOOK_RIDING = 0.72, LOOK_FALLING = 0.5;
+/** The body hangs behind the eyes along the way travelled as long as they look no further aside than this, rad. */
+const LOOK_ASIDE = 0.9;
 
 /**
  * Desktop first-person stand-in for the XR rig: eye at stance height, looking along the line of
@@ -44,6 +46,9 @@ export class FirstPersonRig {
   private readonly tmpUp = new THREE.Vector3();
   /** The level direction of travel while there was one (a fall straight down has none). */
   private readonly lastWay = new THREE.Vector3(0, 0, -1);
+  /** Level direction the eyes look in with the spin, before a flip turns them over; and where the body lies behind them. */
+  private readonly gaze = new THREE.Vector3(0, 0, -1);
+  private readonly front = new THREE.Vector3(0, 0, -1);
   private readonly target = new THREE.Vector3();
   private readonly boardQ = new THREE.Quaternion();
   private readonly toe = new THREE.Vector3();
@@ -118,7 +123,7 @@ export class FirstPersonRig {
     // In a long fall the way points almost straight down: followed all the way, the eyes ended up looking into
     // the collar of their own jacket. The steepest look still shows the landing, over the board.
     let level = Math.hypot(this.tmpV.x, this.tmpV.z);
-    if (level < 0.02) { this.tmpV.x = this.lastWay.x; this.tmpV.z = this.lastWay.z; level = 1; } else this.lastWay.set(this.tmpV.x / level, 0, this.tmpV.z / level);
+    if (level < 1e-3) { this.tmpV.x = this.lastWay.x; this.tmpV.z = this.lastWay.z; level = 1; } else this.lastWay.set(this.tmpV.x / level, 0, this.tmpV.z / level);
     this.tmpV.y = Math.max(-(airborne ? LOOK_FALLING : LOOK_RIDING) * level, this.tmpV.y);
     this.tmpV.normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, -this.lookYaw);
     this.target.copy(this.head.position).addScaledVector(this.tmpV, 10);
@@ -164,8 +169,9 @@ export class FirstPersonRig {
     this.airS += ((airborne ? 1 : 0) - this.airS) * Math.min(1, dt * 6);
     const up = THREE.Object3D.DEFAULT_UP;
     this.flat.copy(travel).addScaledVector(up, -travel.dot(up));
-    if (this.flat.lengthSq() < 1e-4) this.flat.set(0, 0, -1);
+    if (this.flat.lengthSq() < 1e-6) this.flat.copy(this.lastWay);
     this.flat.normalize();
+    this.faceFront();
     const drift = Math.sin(this.time * 1.3) * 0.015, lift = this.airS * 0.16;
     const t = this.toe, sw = this.sway;
     // The body's own frame: the nose side (the left hand's) and the toe side, level. Arms, shoulders
@@ -192,8 +198,8 @@ export class FirstPersonRig {
       const out = this.spring(i * 3, rearOut + (leadOut - rearOut) * w + wide, h);
       const toe = this.spring(i * 3 + 1, rearToe + (leadToe - rearToe) * w + wide, h);
       const y = this.spring(i * 3 + 2, rearY + (leadY - rearY) * w, h);
-      // From the base of the neck, which hangs behind the eyes along the line of travel.
-      this.tmpV.copy(this.head.position).addScaledVector(this.flat, -this.pov.setBack)
+      // From the base of the neck, which hangs behind the eyes.
+      this.tmpV.copy(this.head.position).addScaledVector(this.front, -this.pov.setBack)
         .addScaledVector(this.ahead, side * out).addScaledVector(t, toe);
       const hand = this.hands[i]!;
       hand.x = this.tmpV.x; hand.y = this.tmpV.y + y; hand.z = this.tmpV.z;
@@ -222,12 +228,31 @@ export class FirstPersonRig {
       if (gk > 0.001 && hold && hold.arm === i) this.tmpV.lerp(this.onBoard(hold.spot[0], hold.spot[1] + 0.02, hold.spot[2]), gk);
       hand.x = this.tmpV.x; hand.y = this.tmpV.y; hand.z = this.tmpV.z;
     }
-    this.pov.update(this.head.position, up, this.ahead, t, this.flat.multiplyScalar(-1), feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!, true, this.chest);
+    this.pov.update(this.head.position, up, this.ahead, t, this.front.multiplyScalar(-1), feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!, true, this.chest);
     // In a flip the whole body goes over with the board, about the same point as the eyes (turnView).
     if (over) { this.pov.group.quaternion.copy(this.over); this.pov.group.position.copy(this.overAt).sub(this.tmpV.copy(this.overAt).applyQuaternion(this.over)); }
     else { this.pov.group.quaternion.identity(); this.pov.group.position.set(0, 0, 0); }
     // Loosely open while riding, closed round the board's edge in a grab.
     for (const i of [0, 1] as const) this.pov.fingers.pose(i, this.pov.gloves[i], 0.34 + 0.5 * Math.max(uk, hold && hold.arm === i ? gk : 0));
+  }
+
+  /**
+   * Which way the body faces under the eyes (into front): along the way travelled, as it leans into it. But whoever
+   * looks far aside or back, by the mouse, in a spin or because a long fall drifts off sideways, has turned the whole neck:
+   * with the body still behind the eyes along the way travelled, they stood in front of their own collar and looked in.
+   */
+  private faceFront(): void {
+    this.front.copy(this.flat);
+    this.camera.getWorldQuaternion(this.headWQ);
+    this.tmpV.set(0, 0, -1).applyQuaternion(this.headWQ);
+    if (this.goesOver) this.tmpV.applyQuaternion(this.back.copy(this.over).invert());
+    this.tmpV.y = 0;
+    if (this.tmpV.lengthSq() > 0.01) this.gaze.copy(this.tmpV).normalize();
+    // From the gaze round to the way travelled, + = to the left.
+    const g = this.gaze, f = this.flat, off = Math.atan2(g.z * f.x - g.x * f.z, g.dot(f)), wide = Math.abs(off);
+    if (wide <= LOOK_ASIDE) return;
+    // (back to straight behind the eyes when they look right back, so it does not jump from one side to the other)
+    this.front.copy(g).applyAxisAngle(THREE.Object3D.DEFAULT_UP, Math.sign(off) * LOOK_ASIDE * (Math.PI - wide) / (Math.PI - LOOK_ASIDE));
   }
 
   /** A spot on the board as the body reaches for it (into grabP). */

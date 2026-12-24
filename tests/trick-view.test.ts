@@ -91,6 +91,34 @@ describe('own eyes in a flip', () => {
     expect(steepest).toBeGreaterThan(40);
     expect(steepest).toBeLessThan(48);
   });
+  it('keeps the collar behind the eyes wherever they look: aside, back, in a spin, in a long fall drifting off sideways', () => {
+    const rig = new FirstPersonRig(new THREE.PerspectiveCamera()), view = new TrickView(), pos = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const way = new THREE.Vector3(), board = new THREE.Vector3(), axis = new THREE.Vector3(), eye = new THREE.Vector3(), was = new THREE.Vector3();
+    const collar = (rig.pov as unknown as { neck: THREE.Vector3 }).neck; // (before the flip turns the body over)
+    const look = (drift: number, spin: number, flip: number, fall: number): void => {
+      way.set(Math.sin(drift), -fall, -Math.cos(drift)).normalize(); board.set(-Math.sin(spin), 0, -Math.cos(spin)); axis.crossVectors(board, up).normalize();
+      rig.lookYaw = drift; // the eyes stay on the same place, however the fall drifts
+      for (let i = 0; i < 60; i++) {
+        rig.update(1 / 60, pos, board, up, way, 0, 0, 0, true, 30); rig.applyFlip(flip, 0.9, axis);
+        view.update(1 / 60, true, spin, flip, axis, false); rig.turnView(view); rig.updatePov(1 / 60, way, true);
+      }
+      rig.root.updateMatrixWorld(true);
+    };
+    for (const fall of [0, 6]) for (const flip of [0, 2]) for (const [drifting, spinning] of [[1, 0], [0, 1], [1, 1]] as const) for (let a = 0; a <= 6.3; a += 0.3) {
+      look(a * drifting, a * spinning, flip, fall);
+      // (measured level, with the flip turned back)
+      const back = rig.pov.group.quaternion.clone().invert();
+      rig.camera.getWorldPosition(eye); eye.sub(rig.pov.group.position).applyQuaternion(back).sub(collar);
+      const ahead = rig.camera.getWorldDirection(new THREE.Vector3()).applyQuaternion(back).setY(0).normalize().dot(eye);
+      expect(ahead, `drift ${a * drifting} spin ${a * spinning} flip ${flip} fall ${fall}`).toBeGreaterThan(0.15);
+    }
+    // ... and comes round without a jump, also through straight back.
+    for (let a = 2.9; a <= 3.4; a += 0.02) {
+      look(a, 0, 0, 0);
+      if (a > 2.9) expect(collar.distanceTo(was)).toBeLessThan(0.03);
+      was.copy(collar);
+    }
+  });
   it('stays upright where the view does not turn with the trick', () => {
     expect(at(Math.PI, 'off').eye.distanceTo(at(0, 'off').eye)).toBeLessThan(1e-6);
   });
