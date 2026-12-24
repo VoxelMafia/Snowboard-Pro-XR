@@ -20,6 +20,8 @@ const MAX_BLOCKS = 96;
 const BETWEEN = 7, ROUND = MAX_CORNERS * (2 + BETWEEN), RINGS = 13;
 /** Room for a block's points: its rings, its middle and the snow on it. */
 const POINTS = ROUND * (RINGS + 5) + 8;
+/** A shelf goes up and down with the ground it is over, but no farther than this from its middle, m: on a steep slope it would wind round its block like a ribbon. */
+const SLANT = 1.2;
 /** What the along-the-face coordinate says on a top, where the pattern lies flat instead. */
 const LEVEL = -1e4;
 /** Blocks stand this deep in the snow under their lowest corner, m. */
@@ -261,7 +263,7 @@ export class IceMesher {
         const by = kd === 0 || kd === 3 ? before : kd === 2 ? after : own;
         qc[m] = by < own - 2 ? own - 3 - (own - Math.max(by, own - 12)) * 0.35 : own;
         sum += qt[m]!;
-        if (shelf) ql[m] = Math.max(foot + SINK + 1.2, Math.min(qt[m]! - 1.7, qg[m]! + b.shelf + 1.9 * valueNoise2(noise, (qx[m]! + a0) / 5.5, (qz[m]! + a2) / 5.5) + 0.6 * valueNoise2(noise, (qx[m]! + a0) / 1.6, (qz[m]! + a2) / 1.6)));
+        if (shelf) ql[m] = Math.max(foot + SINK + 1.2, Math.min(qt[m]! - 1.7, this.gy[i]! + Math.max(-SLANT, Math.min(SLANT, qg[m]! - this.gy[i]!)) + b.shelf + 1.9 * valueNoise2(noise, (qx[m]! + a0) / 5.5, (qz[m]! + a2) / 5.5) + 0.6 * valueNoise2(noise, (qx[m]! + a0) / 1.6, (qz[m]! + a2) / 1.6)));
         qs[m] = own >= high - 2 && level[c]! && (kd !== 3 && kd !== 0 || before >= high - 2) ? 1 : 0;
         // (which way it stands back: square to the open side it is on, so that a crack keeps its width; at a free corner halfway between the two)
         const other = kd === 2 ? e : kd === 1 ? c : o, mine = own < high - 2, its = crack[other]! < high - 2, both = mine === its;
@@ -365,25 +367,31 @@ export class IceMesher {
     const { px, py, pz, nx, ny, nz, qi, qk, qs } = this, a0 = this.anchor[0]!, a2 = this.anchor[2]!, fine = this.detail === NEAR;
     const deep = (0.5 + 1.25 * ((b.mass & 255) / 255) ** 1.5) * Math.min(1, b.r / 1.7), from = top + m + 1, rings = fine ? 5 : 3, mx = px[top + m]!, mz = pz[top + m]!;
     const jump = Math.max(fine ? 1 : 2, Math.ceil(m / 16)), q = Math.ceil(m / jump);
-    let mean = 0;
+    // The one even slope that fits the broken edge best: farther in the snow lies on that (at the height of the edge a tilted top would be a folded sheet).
+    let ice = 0, x0 = 0, z0 = 0, xx = 0, zz = 0, xz = 0, xy = 0, zy = 0, bulk = 0;
+    for (let c = 0; c < q; c++) { const j = top + c * jump; ice += py[j]! / q; x0 += px[j]! / q; z0 += pz[j]! / q; }
+    for (let c = 0; c < q; c++) { const j = top + c * jump, x = px[j]! - x0, y = py[j]! - ice, z = pz[j]! - z0; xx += x * x; zz += z * z; xz += x * z; xy += x * y; zy += z * y; }
+    const det = xx * zz - xz * xz, even = det > 1e-6 * xx * zz, ax = even ? (xy * zz - zy * xz) / det : 0, az = even ? (zy * xx - xy * xz) / det : 0;
     for (let c = 0; c < q; c++) {
       const j = top + c * jump, k = c * jump, x = px[j]!, z = pz[j]!, dx = mx - x, dz = mz - z, d = Math.hypot(dx, dz) || 1;
       const wob = 0.5 + 0.5 * valueNoise2(75, (x + a0) / 2.7, (z + a2) / 2.7), thick = deep * (0.72 + 0.5 * wob), bare = Math.min(d * 0.45, Math.max(0, 0.42 - wob) * 2.6), over = 0.1 + 0.32 * Math.min(1, thick) * wob;
-      mean += (py[j]! + thick) / q;
+      bulk += thick / q;
       for (let g = 0; g < rings; g++) {
         const p = from + g * q + c, e = fine ? g : g * 2; // 0 under the edge, 1 and 2 the lip, 3 its round, 4 well in
         // (across the edge by the way its open side looks; farther in, toward the middle)
         let out = e === 0 ? -0.15 : e === 1 ? over * 0.8 : e === 2 ? over : e === 3 ? over * 0.25 - 0.12 * thick : -0.3, up = e === 0 ? -0.16 : e === 1 ? 0.1 * thick : e === 2 ? 0.42 * thick : e === 3 ? 0.84 * thick : thick;
         if (qs[k]) { out = 0; up = e === 0 ? -0.16 : thick; }
         const inward = e === 4 ? 0.42 * d : bare;
-        px[p] = x - qi[k]! * out + (dx / d) * inward; pz[p] = z - qk[k]! * out + (dz / d) * inward; py[p] = py[j]! + up;
+        px[p] = x - qi[k]! * out + (dx / d) * inward; pz[p] = z - qk[k]! * out + (dz / d) * inward;
+        const flat = Math.min(1, inward / (0.42 * d));
+        py[p] = py[j]! + (ice + ax * (px[p]! - x0) + az * (pz[p]! - z0) - py[j]!) * flat + up + (e === 4 ? deep * 0.97 - thick : 0);
         this.clean(p);
         // (thin at the lip: the light comes through it)
         this.pe[p] = e === 1 || e === 2 ? 1 : e === 3 ? 0.4 : 0;
       }
     }
     const mid = from + rings * q;
-    px[mid] = mx; pz[mid] = mz; py[mid] = mean + 0.08 * deep;
+    px[mid] = mx; pz[mid] = mz; py[mid] = ice + ax * (mx - x0) + az * (mz - z0) + bulk + 0.08 * deep;
     nx[mid] = nz[mid] = 0; ny[mid] = 1;
     this.clean(mid);
     // Which way it looks, from the points round each one.
@@ -530,6 +538,11 @@ export class IceWallView {
   private atS = NaN;
   private atL = NaN;
   private seen = 0;
+  /** Just put down here (a start, a landing far off): the walls round the rider are made as fast as `rush` ms a frame allow, till all stand. */
+  private fresh = true;
+  private lastS = NaN;
+  private lastL = NaN;
+  private readonly rush: number;
   private job: Piece | null = null;
   private jobSlot: Slot | null = null;
   private jobNear = false;
@@ -545,6 +558,7 @@ export class IceWallView {
     this.material = makeIceMaterial({ desktop: opts.desktop });
     this.mesher = new IceMesher(terrain, spline);
     this.ahead = opts.desktop ? 700 : 450;
+    this.rush = opts.desktop ? 8 : 4;
     // (a headset may spend 15,000 triangles on ice, a desktop 60,000: see ROOM)
     this.most = opts.desktop ? [14, 5] : [6, 2];
     // (one of each at once, empty: the shader is then compiled with the others before the ride, for the picture and the shadows)
@@ -563,15 +577,17 @@ export class IceWallView {
   update(riderS: number, riderL: number): void {
     if (!(Math.abs(riderS - this.atS) < 6 && Math.abs(riderL - this.atL) < 6)) this.look(riderS, riderL);
     if (!this.job && !this.waiting) return;
-    if (!this.job && !this.next()) return;
-    const until = performance.now() + 1;
+    const until = performance.now() + (this.fresh ? this.rush : 1);
     do {
-      if (this.mesher.step()) { this.finish(); return; }
+      if (!this.job && !this.next()) { if (!this.waiting && this.atS === this.atS) this.fresh = false; return; }
+      if (this.mesher.step()) { this.finish(); if (!this.fresh) return; }
     } while (performance.now() < until);
   }
 
   /** Which pieces are in range now, and how near. */
   private look(s: number, l: number): void {
+    if (Math.abs(s - this.lastS) + Math.abs(l - this.lastL) > 300) this.fresh = true;
+    this.lastS = s; this.lastL = l;
     const { sectionLength: L, band: B } = this.opts, side = 350;
     this.seen++;
     let all = true;
@@ -608,18 +624,21 @@ export class IceWallView {
     this.waiting = true;
   }
 
-  /** Starts on the nearest piece that is not drawn as it should be; false if there is none, or its ground is not there yet. */
+  /** Starts on the nearest piece that is not drawn as it should be; false if there is none, or the ground of all that are left is not there yet. */
   private next(): boolean {
-    let far: Piece | null = null, near: Piece | null = null;
+    let far: Piece | null = null, near: Piece | null = null, missing = false;
     for (let i = 0; i < this.order.length && i < this.most[0]; i++) {
       const p = this.order[i]!;
-      if (!p.far) far ??= p;
-      if (!p.near && p.d < 160 && i < this.most[1]) near ??= p;
+      const wantFar = !p.far && !far, wantNear = !p.near && !near && p.d < 160 && i < this.most[1];
+      if (!wantFar && !wantNear) continue;
+      // (one whose ground is still being made does not hold up the others)
+      if (!this.ground(p.wall)) { missing = true; continue; }
+      if (wantFar) { far = p; break; }
+      near = p;
     }
     // (something to see first, then the fine ones)
     const p = far ?? near;
-    if (!p) { this.waiting = false; return false; }
-    if (!this.ground(p.wall)) return false;
+    if (!p) { this.waiting = missing; return false; }
     this.job = p; this.jobNear = p !== far;
     this.jobSlot = this.slot(this.jobNear);
     this.mesher.begin(p.wall, this.jobSlot.buf, this.jobNear ? (this.opts.desktop ? NEAR : NEAR_LITE) : FAR);
