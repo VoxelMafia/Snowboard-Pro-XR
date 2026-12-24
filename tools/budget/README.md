@@ -15,6 +15,11 @@ and opens it in the installed Chromium, as the tools in `tools/loop` do. Take th
 | `tracelook.mjs` | Every event inside the longest marked frame of a trace written by `trace.mjs`, by process and thread |
 | `fly.mjs` | The helicopter flight (menu, Fly, climb, forward, down, jump, ride) without pictures: worst frame per part, trace and profile of every frame over 50 ms |
 | `card.mjs` | A track by link: is a long frame the result card's first drawing? (`warm` shows the card once early) |
+| `tris.mjs` | Headset setting on a ride: triangles a frame against the limit, and every draw by what it belongs to |
+| `ownshade.mjs` | The rider's own fine shadow (`rider.html`), whole against simpler throwers: pictures, differences, triangles |
+| `layers.mjs` | Which snow layer shows where, each in its own colour. Two layers in one place show as a speckle |
+| `widelook.mjs` | The wide fine snow trial (`?wide=1`) against the game as it is: same frames, difference pictures |
+| `widetime.mjs` | What the wide fine snow costs a whole frame, off and on in turn |
 
 Rides on autopilot are not repeatable: compare two builds standing still or on the same page, never by a ride.
 Build with `--minify false` for `frame.mjs` and `trace.mjs`, or the function names in the report are unreadable.
@@ -45,3 +50,22 @@ A long frame only counts when all three hold:
   rest 1.4; post chain 0.7; half the pixels each way would save 2.2; shadows nothing measurable.
 - A dev server started in the main folder watched all `.tmp-*` worktrees and used one to two processor cores for hours;
   `vite.config.ts` now leaves those folders alone.
+
+## Headset count and the wide fine snow (2026-12-24)
+
+- The counter the 200,000 limit is checked against (`renderer.info.render.triangles`) is the last render call only. The
+  rider's own fine shadow (`RiderShadow`) is a render call of its own and was never in it: 15,000 to 25,000 a frame.
+  `tris.mjs` counts every draw, so its split adds up to more than its mean.
+- Kept, headset only (`QualityProfile.riderShadowCell`): that shadow is thrown by the clothes welded on a 3 cm grid,
+  gloves 2 cm. 11,000 fewer triangles a frame in third person, 16,000 in first. Pictures of two grabs, two flips and a
+  carve differ in 26 to 623 of 810,000 pixels, on shadow edges. Throwing only back faces changed the picture more.
+- Not done: thinning the plain near snow from 30 m instead of 45 m would save about 2,000. A headset tile's grid is only
+  about 7,000 triangles; tiles that draw 12,000 to 14,000 hold 5,000 to 7,000 of tunnel and kicker mesh, far from the
+  rider too, which no thinning touches.
+- Trial, off by default (`?wide=1`, desktop): a second powder patch, 20 cm out to 38 m, laid by depth with the terrain's
+  own points sunk under it. It works and no edge shows, but it costs 1.4 ms of a 6.5 ms frame at 1920x1080 (1.9 ms at
+  2560x1440) and the pictures are nearly the same: the track shading already reads as a rut, and the rider's own track
+  lies behind the camera. Triangles smaller than a pixel at a flat angle make the card shade the same snow several times.
+- Trap: the terrain's `vSnowSL` is (l, s), not (s, l). With the two swapped the terrain never sank, both layers lay in
+  one place, and the first pictures and times were of a trial that mostly showed the old snow. `layers.mjs` found it in
+  one picture; a difference picture had only shown small checkered spots.
