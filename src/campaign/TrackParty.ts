@@ -109,9 +109,12 @@ export class TrackParty {
   /** You are over the line and wait for the next round. */
   get waiting(): boolean { return this.meReady; }
 
-  /** You want another round. False: ride on your own (nobody here, no round, or you haven't finished this one). */
-  again(): boolean {
-    if (!this.online || this.code === 0 || !this.mine) return false;
+  /**
+   * You want another round. `down`: you are past the line, though your run did not count (you had jumped to a friend).
+   * False: ride on your own (nobody here, no round, or you haven't finished this one).
+   */
+  again(down = false): boolean {
+    if (!this.online || this.code === 0 || !(this.mine || down)) return false;
     if (!this.meReady) {
       this.meReady = true;
       this.room.broadcast(Uint8Array.of(READY_KIND, this.round) as Uint8Array<ArrayBuffer>);
@@ -141,6 +144,13 @@ export class TrackParty {
       this.next(dt);
     }
     this.friendsWere = friends;
+    // Whoever has left waits for nothing, and nobody waits for them: the last one here rides again at once.
+    if (this.ready.size > 0) for (const id of this.ready) if (!room.friends.some((f) => f?.id === id)) this.ready.delete(id);
+    if (this.meReady && room.count === 0) {
+      this.mine = this.meReady = false;
+      this.results.clear();
+      this.hooks.round(0);
+    }
   }
 
   /** All in and ready: the next round. */

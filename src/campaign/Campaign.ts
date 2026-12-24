@@ -256,8 +256,8 @@ export class Campaign implements Words {
 
   /** R, Enter, a raised hand. True: the campaign sees to it (the room rides the next round together). */
   again(): boolean {
-    const asked = this.party.waiting;
-    if (!this.track || !this.party.again()) return false;
+    const asked = this.party.waiting, { track, run } = this;
+    if (!track || !this.party.again(run?.phase === 'void' && this.lastS >= track.finish)) return false;
     if (!asked) this.hooks.say('Ready', 'Waiting for the others');
     return true;
   }
