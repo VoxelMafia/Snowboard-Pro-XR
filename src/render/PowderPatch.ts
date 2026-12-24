@@ -26,6 +26,12 @@ const STRIDE = 16;
  * the old flat surface never covers the trench and the seam cannot crack. One draw call.
  * The vertices are fixed on the slope (the patch re-centres in whole terrain cells), so the
  * trench does not swim as the rider moves.
+ *
+ * `wide`: a second, coarser patch far round the first, so that old tracks ahead are real ruts too. It is laid by
+ * depth, not by the stencil (only the first patch's pixels are skipped): the terrain sinks its own points out of
+ * the picture under it, two cells in from the patch's edge and from any cell a tunnel's or a kicker's patch lays
+ * (those keep their own shape). This patch draws only over the terrain's triangles that have such a point, so the two
+ * never lie in the same place, and its ruts fade out over those two cells.
  */
 export class PowderPatch {
   readonly mesh: THREE.Mesh;
@@ -39,13 +45,19 @@ export class PowderPatch {
   private readonly builtOrigin = new THREE.Vector3(NaN, 0, 0);
   /** Distance from the rider the patch is guaranteed to reach, metres. */
   readonly reach: number;
+  /** Wide: which of its cells a tunnel's or a kicker's patch lays, at which corners the terrain gives way, and where it lies for the terrain's shader. */
+  private readonly cut: Uint8Array;
+  private readonly own: Uint8Array;
+  private readonly box = { value: new THREE.Vector4() };
+  private readonly at = { value: new THREE.Vector2() };
 
   /**
    * @param cells terrain cells across the patch (even)
    * @param sub fine cells per terrain cell
    * @param fine metres round its middle in which all of them are drawn; further out, where no track is deep, every other one
+   * @param wide the second patch round the first (see above)
    */
-  constructor(private readonly terrain: TerrainRenderer, private readonly trail: TrailMap, seed: number, private readonly cells: number, sub: number, fine = Infinity) {
+  constructor(private readonly terrain: TerrainRenderer, private readonly trail: TrailMap, seed: number, private readonly cells: number, sub: number, fine = Infinity, private readonly wide = false) {
     const n = cells * sub + 1;
     const g = new THREE.BufferGeometry();
     // Never read (the shader makes its own): without a normal three would shade every triangle flat.
@@ -67,18 +79,41 @@ export class PowderPatch {
       k = coarsen(idx, k, n, n, out, 2, (i, j) => Math.hypot(i - mid, j - mid) * step < fine);
       g.setIndex(new THREE.BufferAttribute(out.slice(0, k), 1));
     } else g.setIndex(new THREE.BufferAttribute(idx, 1));
-    const mat = createSnowMaterial(seed, undefined, { table: this.table, cells, sub, step: terrain.grid.cell / sub });
+    const mat = createSnowMaterial(seed, undefined, { table: this.table, cells, sub, step: terrain.grid.cell / sub, wide });
     mat.stencilWrite = true;
     mat.stencilRef = 1;
-    mat.stencilFunc = THREE.AlwaysStencilFunc;
-    mat.stencilZPass = THREE.ReplaceStencilOp;
+    mat.stencilFunc = wide ? THREE.NotEqualStencilFunc : THREE.AlwaysStencilFunc;
+    if (wide) mat.stencilWriteMask = 0;
+    else mat.stencilZPass = THREE.ReplaceStencilOp;
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = -10; // before the terrain, which then skips the marked pixels
+    this.mesh.renderOrder = wide ? -9 : -10; // before the terrain, which then skips the marked pixels
     this.mesh.visible = false;
-    // The terrain draws everywhere the patch did not.
+    this.cut = new Uint8Array(wide ? cells * cells : 0);
+    this.own = new Uint8Array(wide ? (cells + 1) * (cells + 1) : 0);
     const tm = terrain.material;
+    if (wide) {
+      // The terrain's own points under this patch go down out of the picture (see the class).
+      const { ns, nl, cell } = terrain.grid, before = tm.onBeforeCompile.bind(tm), key = tm.customProgramCacheKey.bind(tm);
+      tm.onBeforeCompile = (shader, renderer) => {
+        before(shader, renderer);
+        Object.assign(shader.uniforms, { uWideTable: { value: this.table }, uWideBox: this.box, uWideAt: this.at });
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nuniform highp sampler2D uWideTable; uniform vec4 uWideBox; uniform vec2 uWideAt;')
+          .replace('vSnowSL = uv * 4.0;', /* glsl */ `vSnowSL = uv * 4.0;
+if (uWideBox.w > 0.5 && gl_VertexID < ${ns * nl}) {
+  ivec2 wc = ivec2(round(vSnowSL.yx / ${cell.toFixed(4)})) - ivec2(uWideBox.xy); // (vSnowSL is (l, s))
+  // (another face of the mountain has the same numbers somewhere else: only what lies here)
+  if (wc.x >= 0 && wc.y >= 0 && wc.x <= ${cells} && wc.y <= ${cells} && mod(texelFetch(uWideTable, ivec2(wc.y * 4 + 2, wc.x), 0).w, 2.0) > 0.5
+    && distance((modelMatrix * vec4(transformed, 1.0)).xz, uWideAt) < ${(cells * cell).toFixed(1)}) transformed.y -= 60.0;
+}`);
+      };
+      tm.customProgramCacheKey = () => `${key()}-wide${cells}`;
+      this.reach = (cells / 2 - 1) * terrain.grid.cell;
+      return;
+    }
+    // The terrain draws everywhere the patch did not.
     tm.stencilWrite = true;
     tm.stencilWriteMask = 0;
     tm.stencilRef = 1;
@@ -101,6 +136,15 @@ export class PowderPatch {
       this.builtI = this.mesh.visible ? ci : NaN;
       this.builtJ = cj;
       this.builtOrigin.copy(origin);
+    }
+    if (this.wide) {
+      // (laid by depth: any camera may look at it. With it on, the first patch's ruts run on into this one's.)
+      const on = !Number.isNaN(this.builtI) && !this.hidden;
+      this.mesh.visible = on;
+      this.box.value.set(this.builtI - this.cells / 2, this.builtJ - this.cells / 2, 0, on ? 1 : 0);
+      this.at.value.set(x, z);
+      if (on) this.trail.uniforms.uTrailPatch.value.set(x, z, this.reach - 2.5, this.reach - 0.5);
+      return;
     }
     // A camera well outside the patch could see it through a ridge in front (the stencil mark has
     // no depth), so a far drone or crash camera falls back to the shaded, flat track.
@@ -136,6 +180,27 @@ export class PowderPatch {
         }
         const off = tile!.position;
         data[to] = data[to]! + off.x; data[to + 1] = data[to + 1]! + off.y; data[to + 2] = data[to + 2]! + off.z;
+        if (this.wide && a < cells && b < cells) {
+          const boxes = tile!.userData.cut as Float32Array | undefined, col = j0 + b - li * (nl - 1);
+          let hit = 0;
+          if (boxes) for (let q = 0; q < 16 && !hit; q += 4) if (boxes[q]! >= 0 && row >= boxes[q]! && row <= boxes[q + 1]! && col >= boxes[q + 2]! && col <= boxes[q + 3]!) hit = 1;
+          this.cut[a * cells + b] = hit;
+        }
+      }
+    }
+    if (this.wide) {
+      // In the one free number of each corner: 1 where the terrain gives way to this patch (every cell within two of the
+      // corner is the plain grid's, and the patch's), plus 2 and 4 where the first and the second triangle of the cell
+      // that begins at it have such a corner: those the terrain no longer lays, and this patch does.
+      const { cut, own } = this, w = cells + 1;
+      for (let a = 0; a <= cells; a++) for (let b = 0; b <= cells; b++) {
+        let o = a >= 2 && b >= 2 && a <= cells - 2 && b <= cells - 2 ? 1 : 0;
+        for (let p = a - 2; p <= a + 1 && o; p++) for (let q = b - 2; q <= b + 1 && o; q++) if (cut[p * cells + q]) o = 0;
+        own[a * w + b] = o;
+      }
+      for (let a = 0; a <= cells; a++) for (let b = 0; b <= cells; b++) {
+        const at = a * w + b, in2 = a < cells && b < cells, side = in2 ? own[at + 1]! | own[at + w]! : 0;
+        data[at * STRIDE + 11] = own[at]! + (in2 && (own[at]! | side) ? 2 : 0) + (in2 && (own[at + w + 1]! | side) ? 4 : 0);
       }
     }
     this.table.needsUpdate = true;

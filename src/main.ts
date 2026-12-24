@@ -332,7 +332,7 @@ let plane = 0;
 /** How far the drawn board is raised from its buried physics position to the snow surface, and how deep it is then drawn (eased), m. */
 let lifted = 0, drawnDepth = 0;
 const eyePos = new THREE.Vector3();
-const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView } = buildMountainViews({
+const { terrainView, powderPatch, widePatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView } = buildMountainViews({
   scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
 });
 const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
@@ -348,7 +348,7 @@ scene.add(rig.root);
 const riderModel = new RiderModel(quality.name === 'quest' ? 0.65 : 1);
 rig.board.add(riderModel.root);
 // The rider's own sharp sun shadow: arms, hood and folds shade the clothes, seen from outside and from their own eyes.
-const ownShade = safeLevel < 1 ? new RiderShadow(quality.name === 'quest' ? 512 : 1024) : null, ownShadeAt = new THREE.Vector3();
+const ownShade = safeLevel < 1 ? new RiderShadow(quality.name === 'quest' ? 512 : 1024, quality.riderShadowCell) : null, ownShadeAt = new THREE.Vector3();
 if (ownShade) { rig.pov.castInto(ownShade); void riderModel.ready.then(() => riderModel.castInto(ownShade)); }
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
 const feetOut: [number, number] = [0, 0];
@@ -1764,6 +1764,11 @@ function renderFrame(alpha: number): void {
     // in one it lies on the roof over the rider, its track drawn up there: off in a tube too)
     powderPatch.hidden = aloft || riderInTunnel || features.tunnels.overTube(riderS, riderL, 14);
     powderPatch.update(riderS, riderL, renderPos.x, renderPos.z, origin, eyePos);
+    if (widePatch) {
+      // (it leaves a tunnel's cells alone, so its mouths stay open; only in the tube it would lie on the roof)
+      widePatch.hidden = aloft || riderInTunnel;
+      widePatch.update(riderS, riderL, renderPos.x, renderPos.z, origin, eyePos);
+    }
   }
   trailToe.update(now / 1000);
   trailHeel.update(now / 1000);
@@ -1970,7 +1975,7 @@ const layOutStart = (): boolean => {
 };
 let laid = 0; // (the tracks too, one a tick: else the first pick stops to lay them all out)
 const prebuild = setInterval(() => { if (laid < TRACKS.length) trackNo(laid++); terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); wholeView?.update(riderS, riderL); layOutStart(); }, 0);
-const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])];
+const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(widePatch ? [widePatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])];
 sound.prepare();
 void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer, scene, camera, null, snowFirst), trailMap.warm(renderer)]), new Promise((r) => setTimeout(r, 6000))])
   .catch(() => undefined)

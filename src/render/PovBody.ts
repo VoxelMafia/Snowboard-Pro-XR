@@ -286,7 +286,10 @@ export class PovBody {
 
   /** Let `shadow` draw this body: sleeves, gloves and the head shade the jacket the rider looks down on. */
   castInto(shadow: RiderShadow): void {
-    for (const m of [this.skin.mesh, ...this.gloves, this.helmet]) shadow.cast(m);
+    shadow.cast(this.skin.mesh);
+    shadow.cast(this.helmet);
+    // (fingers are 2 cm thick: no coarser than the sun's own map draws them)
+    for (const g of this.gloves) shadow.cast(g, 0, 0.02);
   }
 
   /** Middle of the hips, world. */

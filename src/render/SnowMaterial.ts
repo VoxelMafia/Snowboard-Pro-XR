@@ -274,14 +274,14 @@ const TRAIL_VERTEX_GLSL = /* glsl */ `
 export interface UnderRings { rings: readonly DrawnTiles[]; cell: number; deep: boolean }
 
 /** What PowderPatch gives its material: the terrain vertices under the patch, and how finely to split their cells. */
-export interface PatchTable { table: THREE.DataTexture; cells: number; sub: number; /** Metres between two fine vertices. */ step: number }
+export interface PatchTable { table: THREE.DataTexture; cells: number; sub: number; /** Metres between two fine vertices. */ step: number; /** PowderPatch's second, wide patch: it dives under cells other patches lay, and its ruts fade toward them and its edge. */ wide?: boolean }
 
 /**
  * The patch has no vertices of its own: each one is worked out here from the terrain triangle it
  * lies on, (a, b, d) or (b, e, d) of a cell, straight from the table. The names the rest of the
  * shader reads as attributes then mean these values.
  */
-const patchVertexGlsl = ({ cells, sub }: PatchTable): string => /* glsl */ `
+const patchVertexGlsl = ({ cells, sub, wide }: PatchTable): string => /* glsl */ `
   uniform highp sampler2D uPatchTable;
   vec3 pPosition, pNormal, pColor;
   vec2 pUv, pRelief;
@@ -293,6 +293,9 @@ const patchVertexGlsl = ({ cells, sub }: PatchTable): string => /* glsl */ `
     vec4 C = texelFetch(uPatchTable, first ? at : at + ivec2(4, 1), 0);
     return first ? C + (D - C) * f.y + (B - C) * f.x : C + (B - C) * (1.0 - f.y) + (D - C) * (1.0 - f.x);
   }
+  float pOwn = 1.0;${wide ? `
+  varying vec2 vPatchCell;
+  float patchFlag(ivec2 c) { return mod(texelFetch(uPatchTable, ivec2(c.x * 4 + 2, c.y), 0).w, 2.0); }` : ''}
   void patchVertex() {
     ivec2 g = ivec2(gl_VertexID % ${cells * sub + 1}, gl_VertexID / ${cells * sub + 1});
     ivec2 cell = min(g / ${sub}, ivec2(${cells - 1}));
@@ -301,7 +304,12 @@ const patchVertexGlsl = ({ cells, sub }: PatchTable): string => /* glsl */ `
     pPosition = p.xyz; pPiste = p.w;
     pNormal = n.xyz; pRock = n.w;
     pColor = c.xyz;
-    pUv = r.xy; pRelief = r.zw;
+    pUv = r.xy; pRelief = r.zw;${wide ? `
+    vPatchCell = vec2(g) / ${sub}.0;
+    // How much of a rut is this patch's to show: the corners' share, mixed as everything else.
+    bool first = f.x + f.y <= 1.0;
+    float B = patchFlag(cell + ivec2(1, 0)), D = patchFlag(cell + ivec2(0, 1)), C = patchFlag(first ? cell : cell + 1);
+    pOwn = first ? C + (D - C) * f.y + (B - C) * f.x : C + (B - C) * (1.0 - f.y) + (D - C) * (1.0 - f.x);` : ''}
   }
   #define position pPosition
   #define normal pNormal
@@ -330,7 +338,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
   const trails = trail !== null;
   const old = best;
   const below = under ? `-u${under.deep ? 'd' : ''}${under.cell}${under.rings.map((r) => `.${r.tileLength}x${r.tileWidth}`).join('')}` : '';
-  mat.customProgramCacheKey = () => `snow-v25-${detail ? 1 : 0}-${trails ? 1 : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${below}`;
+  mat.customProgramCacheKey = () => `snow-v25-${detail ? 1 : 0}-${trails ? 1 : 0}-${patch ? `${patch.cells}x${patch.sub}${patch.wide ? 'w' : ''}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${below}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -374,7 +382,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           (under ? `if (underFiner(vSnowSL)) transformed.y -= ${(under.deep ? 60 : 0.35 * under.cell).toFixed(2)};\n` : '') +
           (sink
             ? // The trench is real here: full depth around the rider, fading out before the patch ends.
-              'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSoft(sinkXZ, ' + trailStep.toFixed(3) + ').z * mix(' + TRENCH_POWDER + ', 0.05, vPiste) * (1.0 - clamp(abs(aRock) * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(1.25, 1.75, -aRock)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
+              'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSoft(sinkXZ, ' + trailStep.toFixed(3) + ').z * mix(' + TRENCH_POWDER + ', 0.05, vPiste) * (1.0 - clamp(abs(aRock) * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(1.25, 1.75, -aRock)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)))' + (patch?.wide ? ' * pOwn' : '') + ';\ntransformed.y += sinkY;\n'
             : '') +
           'vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldGeoN = normalize(mat3(modelMatrix) * objectNormal);',
       );
@@ -388,7 +396,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
       );
     }
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + CONTACT_GLSL + TERRAIN_ICE.pars + (under && !under.deep ? drawnParsGlsl(under.rings) + drawnGlsl(under.rings, 'underFiner', under.cell) : ''))
+      .replace('#include <common>', '#include <common>\n' + (patch?.wide ? 'uniform highp sampler2D uPatchTable;\nvarying vec2 vPatchCell;\n' : '') + NOISE_GLSL + CONTACT_GLSL + TERRAIN_ICE.pars + (under && !under.deep ? drawnParsGlsl(under.rings) + drawnGlsl(under.rings, 'underFiner', under.cell) : ''))
       .replace(
         '#include <bumpmap_pars_fragment>',
         'varying float vSmooth;\n' + THREE.ShaderChunk.bumpmap_pars_fragment.replace(/bumpScale \* texture2D/g, 'bumpScale * vPiste * (1.0 - vSmooth) * texture2D'),
@@ -403,6 +411,13 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         }
         #endif
         ${under && !under.deep ? 'if (underFiner(vSnowSL)) discard;' : ''}
+        ${patch?.wide ? /* glsl */ `{
+          // Only over the terrain's triangles that went down under this patch (PowderPatch marks them): where one stayed,
+          // both would lie in the same place and flicker through each other.
+          ivec2 pc = min(ivec2(vPatchCell), ivec2(${patch.cells - 1}));
+          vec2 pf = vPatchCell - vec2(pc);
+          if (mod(floor(texelFetch(uPatchTable, ivec2(pc.x * 4 + 2, pc.y), 0).w / (pf.x + pf.y <= 1.0 ? 2.0 : 4.0)), 2.0) < 0.5) discard;
+        }` : ''}
         float snowRelief = 0.0; // fine surface height in metres, lit in the normal stage
         float rockAmt = 0.0;
         float rockCrag = 0.5;

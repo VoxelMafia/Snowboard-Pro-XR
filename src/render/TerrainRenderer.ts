@@ -693,6 +693,9 @@ export class TerrainRenderer {
    */
   private setIndex(slot: Slot, d: Float32Array): void {
     const g = slot.mesh.geometry, cragN = d[TILE.crags]!, tris = d[TILE.tunnelTris]!;
+    // (for PowderPatch's wide patch: the boxes of grid quads this tile leaves to a tunnel's or a kicker's patch, -1 = none)
+    const cut = (slot.mesh.userData.cut ??= new Float32Array(16)) as Float32Array;
+    for (let q = 0; q < 16; q++) cut[q] = tris > 0 ? d[(q < 4 ? TILE.tunnelBox : TILE.moreBoxes - 4) + q]! : -1;
     if (tris <= 0) {
       if (g.index !== this.sharedIndex) g.setIndex(this.sharedIndex);
       g.setDrawRange(0, this.gridIndices + cragN);

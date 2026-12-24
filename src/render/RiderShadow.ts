@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { simplified } from './ShadowShape';
+import { drawSimply } from './ShadowShape';
 import { SUN_FAR, SUN_NEAR } from './Sun';
 
 /**
@@ -31,7 +31,13 @@ export class RiderShadow {
   private readonly casters: Caster[] = [];
   private readonly at = new THREE.Vector3();
 
-  constructor(private readonly size: number) {
+  /**
+   * @param coarse the headset: every thrower's points closer than this become one (metres), or 0. With 512 texels and
+   * 3 cm, a third fewer triangles a frame are drawn for this map (11 of 26 thousand, the rider seen from behind) and
+   * the shade keeps its place: in pictures of a flip and a carve, 26 to 350 of 810,000 pixels differ by more than 5%,
+   * all on shadow edges. (Shapes coarser than the cloth could shade it wrongly: at 5 cm the edges begin to move.)
+   */
+  constructor(private readonly size: number, private readonly coarse = 0) {
     const depth = new THREE.DepthTexture(size, size, THREE.UnsignedIntType);
     depth.compareFunction = THREE.LessEqualCompare;
     depth.minFilter = depth.magFilter = THREE.LinearFilter;
@@ -40,16 +46,13 @@ export class RiderShadow {
     this.scene.matrixWorldAutoUpdate = false;
   }
 
-  /** `mesh` throws a shadow from now on, whenever it is drawn. `cell`: points closer than this become one (metres). */
-  cast(mesh: THREE.Mesh, cell = 0): void {
-    let geometry = mesh.geometry;
-    if (cell > 0 && geometry.index) {
-      const g = geometry, skin = g.getAttribute('skinIndex') as THREE.BufferAttribute | undefined;
-      const part = skin ? Array.from({ length: skin.count }, (_, v) => skin.getX(v)) : undefined;
-      geometry = new THREE.BufferGeometry();
-      for (const k of Object.keys(g.attributes)) geometry.setAttribute(k, g.attributes[k]!);
-      geometry.setIndex(new THREE.BufferAttribute(simplified(g.index!.array, g.getAttribute('position').array, cell, part), 1));
-    }
+  /**
+   * `mesh` throws a shadow from now on, whenever it is drawn. `cell`: points closer than this become one (metres).
+   * `most`: and never further apart than this, however coarse the headset draws the rest (fingers).
+   */
+  cast(mesh: THREE.Mesh, cell = 0, most = Infinity): void {
+    const geometry = mesh.geometry;
+    cell = Math.min(Math.max(cell, this.coarse), most);
     const material = mesh.customDepthMaterial ? own(mesh.customDepthMaterial) : new THREE.MeshDepthMaterial();
     material.side = THREE.DoubleSide;
     material.colorWrite = false;
@@ -61,6 +64,12 @@ export class RiderShadow {
       s.bindMatrix = mesh.bindMatrix;
       s.bindMatrixInverse = mesh.bindMatrixInverse;
     } else twin = new THREE.Mesh(geometry, material);
+    if (cell > 0) {
+      // Fewer triangles, the same points: the simpler list is in place only while the twin is drawn.
+      let whole: THREE.BufferAttribute | null = null;
+      twin.onBeforeRender = (): void => { whole = drawSimply(mesh, geometry, cell); };
+      twin.onAfterRender = (): void => { if (whole) geometry.setIndex(whole); };
+    }
     twin.frustumCulled = false;
     twin.matrixWorld = mesh.matrixWorld;
     twin.matrixAutoUpdate = twin.matrixWorldAutoUpdate = false;
@@ -75,7 +84,6 @@ export class RiderShadow {
     const { twin } = this.casters.splice(i, 1)[0]!;
     this.scene.remove(twin);
     (twin.material as THREE.Material).dispose();
-    if (twin.geometry !== mesh.geometry) twin.geometry.dispose();
   }
 
   /**
