@@ -53,24 +53,27 @@ export function standIn(attributes: Readonly<Record<string, number>> = { color: 
  * widest past its middle and pointed at the tip. SpruceMaterial cuts the needle twigs into its edges
  * and lays the snow on its back (`aBough`: metres along, metres across, half width, snow load).
  * Around the trunk stands a dark core, so no light shows through the crown.
+ * `far`: 90 triangles; `distant`: 44, fewer and broader boughs with more snow, for trees a finger's width tall on a headset.
+ * (Its numbers, seed 1063 among them, were searched for the smallest difference to `far` in colour, outline and contrast at 90 to 260 m, the sun in
+ * front, beside and behind: 4 %. With `far`'s own numbers and fewer boughs it was 15 %: darker, bare at the tip and the foot.)
  */
-export function spruceGeometry(seed = 7, lod: 'near' | 'far' = 'near'): THREE.BufferGeometry {
+export function spruceGeometry(seed = 7, lod: 'near' | 'far' | 'distant' = 'near'): THREE.BufferGeometry {
   const rng = new Rng(seed);
-  const far = lod === 'far';
-  const boughs = far ? 38 : modelDetail ? 150 : 104;
+  const far = lod !== 'near', distant = lod === 'distant';
+  const boughs = distant ? 18 : far ? 38 : modelDetail ? 150 : 104;
   const rows = far ? [0.12, 1] : modelDetail ? [0, 0.34, 0.7, 1] : [0, 0.5, 1];
-  const height = 8.2, foot = 0.75, wide = far ? 1.75 : modelDetail ? 1 : 1.15;
+  const height = 8.2, foot = 0.75, wide = distant ? 2.16 : far ? 1.75 : modelDetail ? 1 : 1.15;
   const pos: number[] = [], col: number[] = [], nrm: number[] = [], bough: number[] = [];
   const base = new THREE.Color(0x12261a), tip = new THREE.Color(0x365c3f), c = new THREE.Color();
   // One bough: per row the ridge and both hanging edges; every corner with its own smooth normal.
   const point = new THREE.Vector3(), n = new THREE.Vector3();
   for (let i = 0; i < boughs; i++) {
-    const f = Math.pow((i + rng.next() * 0.6) / boughs, 0.86); // 0 = skirt, 1 = leader (denser low, where boughs are long)
+    const f = Math.pow((i + rng.next() * 0.6) / boughs, distant ? 0.95 : 0.86); // 0 = skirt, 1 = leader (denser low, where boughs are long)
     const y0 = foot + f * (height - foot - 0.35);
     const az = i * 2.39996 + (rng.next() - 0.5) * 0.7;
     const L = ((1 - f) ** 1.05 * 2.35 + 0.26) * (0.74 + rng.next() * 0.34);
     const W = (0.2 + L * 0.2) * wide * (0.85 + rng.next() * 0.3);
-    const load = 0.3 + rng.next() * 0.55;
+    const load = distant ? 0.48 + 0.25 * f + rng.next() * 0.28 : 0.3 + rng.next() * 0.55;
     // Up at the top, level in the middle, hanging at the skirt; more snow bends it further.
     const up = 0.75 * f + 0.12, bend = 0.62 + load * 0.35 - f * 0.25;
     const cs = Math.cos(az), sn = Math.sin(az), ring: number[][][] = [];
@@ -105,11 +108,11 @@ export function spruceGeometry(seed = 7, lod: 'near' | 'far' = 'near'): THREE.Bu
     out.computeVertexNormals();
     return out.setAttribute('aBough', new THREE.Float32BufferAttribute(new Float32Array(out.getAttribute('position').count * 4).fill(-1), 4));
   };
-  const inside = new THREE.ConeGeometry(far ? 0.95 : 0.75, height - 1.2, far ? 6 : 8, 1, true).translate(0, 0.9 + (height - 1.2) / 2, 0).toNonIndexed();
-  const round = inside.getAttribute('uv'), crown = solid(inside, 0x14261a);
+  const inside = new THREE.ConeGeometry(distant ? 1.02 : far ? 0.95 : 0.75, height - 1.2, distant ? 5 : far ? 6 : 8, 1, true).translate(0, 0.9 + (height - 1.2) / 2, 0).toNonIndexed();
+  const round = inside.getAttribute('uv'), crown = solid(inside, distant ? 0x565c5c : 0x14261a);
   for (let i = 0; i < round.count; i++) crown.getAttribute('aBough').setXYZW(i, round.getX(i), round.getY(i), 0, -2);
   const parts = [g, crown,
-    solid(new THREE.CylinderGeometry(far ? 0.1 : 0.16, 0.25, 2, far ? 4 : 7, 1, true).translate(0, 1, 0), 0x36261c)];
+    solid(distant ? new THREE.ConeGeometry(0.3, 2, 3, 1, true).translate(0, 1, 0) : new THREE.CylinderGeometry(far ? 0.1 : 0.16, 0.25, 2, far ? 4 : 7, 1, true).translate(0, 1, 0), 0x36261c)];
   if (!far) parts.push(solid(new THREE.ConeGeometry(0.07, 1, 5, 1, true).translate(0, height - 0.5, 0), 0x1b3324));
   return mergeGeometries(parts)!;
 }

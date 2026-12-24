@@ -13,6 +13,8 @@ export interface QualityProfile {
   nearCell: number;
   nearWidth: number;
   nearTrees: number;
+  /** Metres from which a spruce is drawn with its lightest model. */
+  distantTrees: number;
   /** Near-ring tiling: width split (2 -> 3 columns, 1 -> 2 wider columns) and chunks per tile row.
    * Fewer, bigger tiles = fewer draw calls (each tile is one, plus one more if it casts shadows). */
   nearTileSplit: number;
@@ -35,14 +37,14 @@ export interface QualityProfile {
 export const DESKTOP: QualityProfile = {
   name: 'desktop', pixelRatioCap: 1.5, shadowMapSize: 2048, shadowExtent: 56,
   // Finer 1.6 m near mesh + 8 m far ring spanning ~1.7 km wide & ~1.6 km down-valley inside the 1M triangle budget.
-  nearAhead: 22, nearCell: 1.6, nearWidth: 384, nearTrees: 130, nearTileSplit: 2, nearRowsPerTile: 1,
+  nearAhead: 22, nearCell: 1.6, nearWidth: 384, nearTrees: 130, distantTrees: Infinity, nearTileSplit: 2, nearRowsPerTile: 1,
   farAhead: 26, farCell: 8, farWidth: 1664, rangeSegments: 576,
   maxTriangles: 1_000_000, maxDrawCalls: 300, frameRates: [120, 90], foveation: 0, framebufferScale: 1,
 };
 
 export const QUEST: QualityProfile = {
   name: 'quest', pixelRatioCap: 1, shadowMapSize: 1024, shadowExtent: 25,
-  nearAhead: 6, nearCell: 2, nearWidth: 220, nearTrees: 60, nearTileSplit: 1, nearRowsPerTile: 2,
+  nearAhead: 6, nearCell: 2, nearWidth: 220, nearTrees: 60, distantTrees: 80, nearTileSplit: 1, nearRowsPerTile: 2,
   farAhead: 14, farCell: 8, farWidth: 380, rangeSegments: 192,
   maxTriangles: 200_000, maxDrawCalls: 90, frameRates: [90, 72], foveation: 1, framebufferScale: 1,
 };

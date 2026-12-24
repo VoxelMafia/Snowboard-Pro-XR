@@ -40,6 +40,8 @@ export interface TerrainRendererOptions {
   sinks?: boolean;
   /** Coarse outer ring: draw all trees with the light far-LOD mesh and skip tiny boulders. */
   farLodOnly?: boolean;
+  /** From this far off (m) spruces draw with a third, 36-triangle model (default never). */
+  distantTrees?: number;
   /** Keep every Nth tree on coarse distant rings (default 1 = every obstacle tree). */
   treeStride?: number;
   /** Faces the mountain has (MountainShape): near a ridge the ring also draws the ones beside the rider's. Default 1. */
@@ -141,6 +143,9 @@ export class TerrainRenderer {
   private readonly trees: THREE.InstancedMesh;
   /** Far LOD: trees beyond TREE_NEAR metres draw with a ~50-triangle spruce. */
   private readonly treesFar: THREE.InstancedMesh;
+  /** Trees beyond `distantTrees` metres: the headset's forests are nearly all this far off, at 90 triangles a tree too many. */
+  private readonly treesDistant: THREE.InstancedMesh | null = null;
+  private readonly distantTrees: number;
   /** Bare white mountain birches (the tree powder world): the same tree list, its own model. */
   private readonly birches: THREE.InstancedMesh;
   private readonly birchesFar: THREE.InstancedMesh;
@@ -262,6 +267,7 @@ export class TerrainRenderer {
     this.cell = opts.cell ?? 2;
     this.visualWidth = opts.visualWidth ?? 380;
     this.treesPerChunk = opts.treesPerChunk ?? 130;
+    this.distantTrees = opts.distantTrees ?? Infinity;
     // Each tile is a draw call, so tiles are wide: the near ring is 3 columns, a coarse far ring 2.
     const split = opts.tileSplit ?? 2;
     this.tileWidth = Math.max(this.cell, Math.round(this.visualWidth / split / this.cell) * this.cell);
@@ -368,6 +374,13 @@ export class TerrainRenderer {
     this.treesFar.frustumCulled = false;
     this.treesFar.count = 0;
     this.group.add(this.treesFar);
+    if (this.distantTrees < Infinity && this.treeCap > 0) {
+      const m = (this.treesDistant = new THREE.InstancedMesh(spruceGeometry(1063, 'distant'), this.treesFar.material, this.treePool));
+      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.treePool * 3).fill(1), 3);
+      m.frustumCulled = m.visible = false;
+      m.count = 0;
+      this.group.add(m);
+    }
     // (White bark in the snow's bounce light never goes dark, even against the sun.)
     const birchMat = makesWay(addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, emissive: 0x3a3c44, emissiveIntensity: 1 }), 0.55, 'birch'));
     this.birches = new THREE.InstancedMesh(birchGeometry(), birchMat, this.treePool);
@@ -729,11 +742,11 @@ export class TerrainRenderer {
     for (const u of this.under) this.seen += u.version;
     this.packAt.copy(this.riderPos);
     const near2 = isModelDetail() ? TREE_NEAR : TREE_NEAR * 0.6;
-    const r2 = this.farLodOnly ? -1 : near2 * near2;
+    const r2 = this.farLodOnly ? -1 : near2 * near2, d2 = this.distantTrees * this.distantTrees;
     const under = this.under;
     // Spruces and birches share the tree list; each goes to its own near or far mesh.
-    const meshes = [this.trees, this.treesFar, this.birches, this.birchesFar];
-    const counts = [0, 0, 0, 0];
+    const meshes = [this.trees, this.treesFar, this.birches, this.birchesFar, this.treesDistant];
+    const counts = [0, 0, 0, 0, 0];
     let total = 0;
     for (const s of this.slots) {
       if (s.index < 0 || s.treeN === 0) continue;
@@ -743,19 +756,18 @@ export class TerrainRenderer {
         for (let q = 0; q < under.length && !cut; q++) cut = under[q]!.at(sl[i * 2]!, sl[i * 2 + 1]!);
         if (cut) continue;
         const dx = m[i * 16 + 12]! - this.riderPos.x, dz = m[i * 16 + 14]! - this.riderPos.z;
-        const j = (s.treeBirch[i] ? 2 : 0) + (dx * dx + dz * dz < r2 ? 0 : 1);
+        const away = dx * dx + dz * dz, j = s.treeBirch[i] ? (away < r2 ? 2 : 3) : away < r2 ? 0 : away < d2 ? 1 : 4;
         const mesh = meshes[j]!, n = counts[j]!++;
         copyItem(mesh.instanceMatrix.array as Float32Array, n, m, i, 16);
         copyItem(mesh.instanceColor!.array as Float32Array, n, c, i, 3);
         total++;
       }
     }
-    for (let j = 0; j < 4; j++) {
-      uploadInstances(meshes[j]!, counts[j]!);
-    }
+    meshes.forEach((m, j) => { if (m) uploadInstances(m, counts[j]!); });
     // (a tree mesh with nothing in it costs no draw call)
     this.trees.visible = this.trees.count > 0 && this.treeCap > 0 && !this.farLodOnly;
     this.treesFar.visible = this.treesFar.count > 0 && this.treeCap > 0;
+    if (this.treesDistant) this.treesDistant.visible = this.treesDistant.count > 0;
     this.birches.visible = this.birches.count > 0 && !this.farLodOnly;
     this.birchesFar.visible = this.birchesFar.count > 0;
     if (this.rockCap <= 0) return;

@@ -27,7 +27,7 @@ export function buildMountainViews(deps: MountainViewDeps) {
   const { scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps } = deps;
   const mountain = world.shape !== null, faces = mountain ? FACES : 1, desktop = quality.name === 'desktop';
   const terrainView = new TerrainRenderer(terrain, features, {
-    seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees,
+    seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees, distantTrees: quality.distantTrees,
     tileSplit: quality.nearTileSplit, rowsPerTile: quality.nearRowsPerTile,
     // Quest: the ground receives shadows but does not cast them (saves a second pass over ~40k triangles).
     groundShadows: quality.name === 'desktop',
