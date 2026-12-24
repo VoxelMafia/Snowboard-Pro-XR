@@ -22,5 +22,5 @@ describe('features at a point', () => {
       }
       expect(hits).toBeGreaterThan(100);
     }
-  }, 30000);
+  });
 });

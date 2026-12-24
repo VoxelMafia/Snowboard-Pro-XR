@@ -281,7 +281,7 @@ describe('deadfall lines in the tree worlds', () => {
       });
     }
     expect(sizes.size).toBeGreaterThan(3);
-  }, 60000);
+  });
 
   it('drawn: the shared buffers hold every part at its place all the way down, and only what changed is sent again', () => {
     const { fp } = world(1337), view = new RailRenderer(fp, 12, false), o = new THREE.Vector3();

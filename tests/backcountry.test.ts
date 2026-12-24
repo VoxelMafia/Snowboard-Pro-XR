@@ -45,7 +45,7 @@ describe('the whole mountain is backcountry', () => {
         expect(fp.surfaceAt(s, l)).not.toBe('groomer');
       }
     }
-  }, 60000); // (lays every section of 8 faces down to 10 km: slow since the kickers search each face)
+  }); // (lays every section of 8 faces down to 10 km: slow since the kickers search each face)
 
   it('every band cycles the freeride zones; it is extreme from the first section', () => {
     for (const b of [-3, 0, 1, 4]) {
@@ -426,7 +426,7 @@ describe('the whole mountain is backcountry', () => {
     expect(feats).toBeGreaterThan(100); // (the rest of the face is as full as ever)
     expect(trees).toBeGreaterThan(1000);
     expect(rocks).toBeGreaterThan(20);
-  }, 60000);
+  });
 
   it('powder everywhere: over 90 percent of the surface, knee-deep or more on average', () => {
     let pow = 0, n = 0, depth = 0;

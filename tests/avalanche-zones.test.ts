@@ -54,7 +54,7 @@ describe('avalanche risk in zones', () => {
     expect(count[1]! + count[2]!).toBeGreaterThan(n * 0.5);
     expect(lowDayHigh).toBeLessThanOrEqual(lowDays * 0.05);
     expect(flips).toBeLessThanOrEqual(pairs * 0.1);
-  }, 300000);
+  });
 
   it('the trigger roll is deterministic per seed, day and zone', () => {
     const a = zoneTrigger(line(0.6), 3, 1337, 2, 5, 0, 1300, () => 0.9);

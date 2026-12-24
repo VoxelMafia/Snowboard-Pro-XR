@@ -2041,9 +2041,10 @@ if (touch) {
 }
 addEventListener('keydown', (e) => { if (e.code === 'KeyJ' && !e.repeat) jumpAsked = true; });
 
+const friendLens = new THREE.Vector3();
 /** Tell the friends where the board is (as drawn, before anything only this view adds) and draw them. */
 function updateRoom(dt: number, now: number): void {
-  friends.update(dt, now, room.friends, physics.state.position, origin);
+  friends.update(dt, now, room.friends, physics.state.position, origin, friendLens.setFromMatrixPosition(camera.matrixWorld).add(origin));
   // A start spot given (or given back): over to it, as long as you still stand at the start.
   if (flow.state === 'hold' && placedSpot !== room.spot) flow.restart();
   const fast = campaign.track && calmRide ? (easy ? '\nThis first ride stays slow. After it, tracks are faster.' : '\nTracks are faster than the calm ride.') : '';
