@@ -9,11 +9,11 @@ import { TrickView } from '../src/render/TrickView';
 const UP = new THREE.Vector3(0, 1, 0), AHEAD = new THREE.Vector3(0, 0, -1), AXIS = new THREE.Vector3(1, 0, 0);
 
 /** Rides `move` for a second in the air, flipped by `flip`, then straps in again if `back`. All as the eyes see it. */
-function own(move: Partial<Bindings>, flip = 0, back = false) {
+function own(move: Partial<Bindings>, flip = 0, back = false, nose = AHEAD) {
   const rig = new FirstPersonRig(new THREE.PerspectiveCamera()), view = new TrickView(), pos = new THREE.Vector3(3, 40, -7);
   const off = { front: 0, back: 0, board: 0, look: '' as const, ...move }, none = { front: 0, back: 0, board: 0, look: '' as const };
   for (let i = 0; i < (back ? 120 : 60); i++) {
-    rig.update(1 / 60, pos, AHEAD, UP, AHEAD, 0, 0, 0, true, 14); rig.applyFlip(flip, 0.9, AXIS);
+    rig.update(1 / 60, pos, nose, UP, AHEAD, 0, 0, 0, true, 14); rig.applyFlip(flip, 0.9, AXIS);
     view.update(1 / 60, true, 0, flip, AXIS, false); rig.turnView(view);
     rig.updatePov(1 / 60, AHEAD, true, 0, '', i < 60 ? off : none);
   }
@@ -42,6 +42,12 @@ describe('super moves in own eyes', () => {
     for (const h of up.hands) expect(h.distanceTo(up.board)).toBeLessThan(0.75);
     expect(fly.board.y).toBeGreaterThan(still.board.y + 0.4);
     for (const h of fly.hands) expect(h.z).toBeLessThan(-0.4);
+  });
+
+  it('riding switch the hands of a Superman hold the tip that leads too', () => {
+    const fly = own({ front: 1, back: 1, look: 'Superman' }, 0, false, new THREE.Vector3(0, 0, 1));
+    for (const h of fly.hands) expect(h.z).toBeLessThan(-0.4);
+    expect(fly.hands[0]!.x).toBeLessThan(fly.hands[1]!.x); // (and do not cross)
   });
 
   it('look the same all the way round a flip', () => {

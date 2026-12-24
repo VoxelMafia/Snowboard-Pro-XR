@@ -232,8 +232,8 @@ export class FirstPersonRig {
       this.tmpV.set(hand.x, hand.y, hand.z);
       if (uk > 0.001) this.tmpV.lerp(this.onBoard(0.04, 0.16, i === 0 ? -STANCE_HALF : STANCE_HALF), uk);
       if (gk > 0.001 && hold && hold.arm === i) this.tmpV.lerp(this.onBoard(hold.spot[0], hold.spot[1] + 0.02, hold.spot[2]), gk);
-      // Superman: both hands on the nose. The board up in the hands: one near each end.
-      if (this.flyS > 0) this.tmpV.lerp(this.onBoard(i === 0 ? -0.1 : 0.1, 0.05, -0.72), this.flyS);
+      // Superman: both hands on the tip that leads (riding switch the tail). The board up in the hands: one near each end.
+      if (this.flyS > 0) this.tmpV.lerp(this.onBoard((i === 0 ? -0.1 : 0.1) * this.tip, 0.05, -0.72 * this.tip), this.flyS);
       if (this.liftS > 0) this.tmpV.lerp(this.onBoard(-0.13, 0.02, i === 0 ? -0.36 : 0.36), this.liftS);
       hand.x = this.tmpV.x; hand.y = this.tmpV.y; hand.z = this.tmpV.z;
     }
@@ -253,6 +253,8 @@ export class FirstPersonRig {
   private flyS = 0;
   private liftS = 0;
   private bootsOut = false;
+  /** 1 with the nose leading, -1 riding switch. */
+  private tip = 1;
   private readonly side = new THREE.Vector3();
   private readonly held = new THREE.Vector3();
   private readonly heldQ = new THREE.Quaternion();
@@ -273,7 +275,7 @@ export class FirstPersonRig {
     const fly = smooth01(this.flyS), lift = smooth01(this.liftS), away = this.pov.away;
     // (the body's frame: ahead as it faces, and to its right)
     this.side.crossVectors(this.front, up);
-    const ahead = this.ahead.dot(this.front) < 0 ? -1 : 1, right = this.toe.dot(this.side) < 0 ? -1 : 1;
+    const ahead = this.tip = this.ahead.dot(this.front) < 0 ? -1 : 1, right = this.toe.dot(this.side) < 0 ? -1 : 1;
     for (let i = 0; i < 2; i++) {
       const out = smooth01(this.outS[i]!);
       if (out <= 0) { away[i]!.set(0, 0, 0); continue; }
