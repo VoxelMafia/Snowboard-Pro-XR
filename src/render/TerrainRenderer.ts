@@ -42,6 +42,8 @@ export interface TerrainRendererOptions {
   farLodOnly?: boolean;
   /** Keep every Nth tree on coarse distant rings (default 1 = every obstacle tree). */
   treeStride?: number;
+  /** The headset: tiles also carry their kickers from fewer triangles, for when they are drawn far off (HighView). */
+  farKickers?: boolean;
   /** Faces the mountain has (MountainShape): near a ridge the ring also draws the ones beside the rider's. Default 1. */
   faces?: number;
   /** Bare rings only: tiles further than this from the rider (m) are drawn with a quarter of the triangles. */
@@ -52,10 +54,18 @@ export interface TerrainRendererOptions {
   spread?: boolean;
 }
 
+/**
+ * A tile's kickers from fewer triangles (KickerPatch): the last `full` indices of the tile's own list are the kickers
+ * as laid, and `list` (its first `count`) draws the same from far off. count < 0: this tile has none such.
+ */
+export interface KickerFar { full: number; count: number; list: Uint32Array }
+
 interface Slot {
   mesh: THREE.Mesh;
   /** Own index buffer, made the first time a tunnel patch lands in this slot (else the shared one). */
   ownIndex: THREE.BufferAttribute | null;
+  /** The tile's kickers as drawn far off (on the mesh as userData.kickerFar), made with the own index where tiles carry them. */
+  kickerFar: KickerFar | null;
   index: number;
   /** Lateral tile column (covers l in [li * tileWidth, (li + 1) * tileWidth]). */
   li: number;
@@ -309,6 +319,7 @@ export class TerrainRenderer {
     this.grid = {
       seed: opts.seed, cell: this.cell, ns: this.ns, nl: this.nl, tileLength: this.tileLength, tileWidth: this.tileWidth,
       yBias: this.yBias, treeCap: this.treeCap, treeStride: this.treeStride, rockCap: ROCK_CAP, cragCap, tunnelCap, kickerCap,
+      kickerFar: !this.farLodOnly && !!opts.farKickers,
     };
     const at = (this.layout = tileLayout(this.grid));
     this.attrsAt = [at.position, at.normal, at.uv, at.piste, at.rock, at.relief, at.color];
@@ -330,7 +341,7 @@ export class TerrainRenderer {
       mesh.visible = false;
       if (!this.joined) this.group.add(mesh);
       this.slots.push({
-        mesh, ownIndex: null, index: -1, li: 0, attrs: ['position', 'normal', 'uv', 'aPiste', 'aRock', 'aRelief', 'color'].map((name) => g.getAttribute(name) as THREE.BufferAttribute),
+        mesh, ownIndex: null, kickerFar: null, index: -1, li: 0, attrs: ['position', 'normal', 'uv', 'aPiste', 'aRock', 'aRelief', 'color'].map((name) => g.getAttribute(name) as THREE.BufferAttribute),
         treeMats: new Float32Array(this.treeCap * 16), treeCols: new Float32Array(this.treeCap * 3), treeSL: new Float32Array(this.treeCap * 2), treeBirch: new Float32Array(this.treeCap), treeN: 0,
         rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockKind: new Float32Array(ROCK_CAP), rockN: 0,
       });
@@ -693,6 +704,10 @@ export class TerrainRenderer {
    */
   private setIndex(slot: Slot, d: Float32Array): void {
     const g = slot.mesh.geometry, cragN = d[TILE.crags]!, tris = d[TILE.tunnelTris]!;
+    // (for PowderPatch's wide patch: the boxes of grid quads this tile leaves to a tunnel's or a kicker's patch, -1 = none)
+    const cut = (slot.mesh.userData.cut ??= new Float32Array(16)) as Float32Array;
+    for (let q = 0; q < 16; q++) cut[q] = tris > 0 ? d[(q < 4 ? TILE.tunnelBox : TILE.moreBoxes - 4) + q]! : -1;
+    if (slot.kickerFar) slot.kickerFar.count = -1;
     if (tris <= 0) {
       if (g.index !== this.sharedIndex) g.setIndex(this.sharedIndex);
       g.setDrawRange(0, this.gridIndices + cragN);
@@ -715,6 +730,14 @@ export class TerrainRenderer {
     for (let c = 0; c < cragN; c++) idx[k++] = ns * nl + c;
     const at = this.layout.tunnelIdx;
     for (let q = 0; q < tris * 3; q++) idx[k++] = d[at + q]!;
+    const farN = this.grid.kickerFar ? d[TILE.kickerFar]! * 3 : -1;
+    if (farN > 0) {
+      const far = (slot.kickerFar ??= slot.mesh.userData.kickerFar = { full: 0, count: -1, list: new Uint32Array(0) });
+      // (a slot keeps the longest list it ever needed)
+      if (far.list.length < farN) far.list = new Uint32Array(Math.ceil(farN / 4096) * 4096);
+      for (let q = 0; q < farN; q++) far.list[q] = d[at + tris * 3 + q]!;
+      far.full = d[TILE.kickerTris]! * 3; far.count = farN;
+    }
     slot.ownIndex.needsUpdate = true;
     if (g.index !== slot.ownIndex) g.setIndex(slot.ownIndex);
     g.setDrawRange(0, k);

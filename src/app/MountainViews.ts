@@ -31,6 +31,8 @@ export function buildMountainViews(deps: MountainViewDeps) {
     tileSplit: quality.nearTileSplit, rowsPerTile: quality.nearRowsPerTile,
     // Quest: the ground receives shadows but does not cast them (saves a second pass over ~40k triangles).
     groundShadows: quality.name === 'desktop',
+    // Quest: a kicker in a tile seen from far off is drawn from fewer triangles where it is flat.
+    farKickers: quality.name === 'quest',
     spread: true, faces,
   });
   scene.add(terrainView.group);
@@ -38,6 +40,9 @@ export function buildMountainViews(deps: MountainViewDeps) {
   const powderPatch = params.get('trench') === '0' ? null
     : quality.name === 'desktop' ? new PowderPatch(terrainView, trailMap, seed, 14, 24) : new PowderPatch(terrainView, trailMap, seed, 8, 16, 6);
   if (powderPatch) scene.add(powderPatch.mesh);
+  // Trial (?wide=1, the computer only): fine snow far round that patch, 20 cm between points out to 38 m.
+  const widePatch = powderPatch && quality.name === 'desktop' && params.get('wide') === '1' ? new PowderPatch(terrainView, trailMap, seed, 50, 8, Infinity, true) : null;
+  if (widePatch) scene.add(widePatch.mesh);
   // Terrain LOD: a coarse far ring round the fine near ring and tucked just under its edge.
   // The far ring samples the mountain on its own coarse grid. Reading it through the 1 m physics
   // chunks generated (and then evicted) hundreds of them per row: a long stall at start and a hitch
@@ -112,5 +117,5 @@ export function buildMountainViews(deps: MountainViewDeps) {
     kickerView.waits = () => !thread.failed;
     if (mountain) railView.laidOut = (s0, s1, l0, l1) => thread.laidOut(s0, s1, l0, l1);
   }
-  return { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView };
+  return { terrainView, powderPatch, widePatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView };
 }
