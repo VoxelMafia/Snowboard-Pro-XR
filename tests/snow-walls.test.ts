@@ -49,7 +49,7 @@ describe('no wall of snow across the way', () => {
       const lip = f.s + f.inRun, y = height(lip - 0.5, f.lateral);
       for (let x = 2; x <= 14; x += 2) for (let dl = -4; dl <= 4; dl++) expect(height(lip + f.deck + x, f.lateral + dl) - (y - 0.2 * x), `kicker at ${f.s}, ${x} m out, ${dl} m aside`).toBeLessThan(0.5);
     }
-  }, 60_000);
+  });
 });
 
 it("the camera of a rider up on a tunnel's roof stands on the roof, not on the floor under it", () => {

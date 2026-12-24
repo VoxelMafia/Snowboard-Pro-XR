@@ -54,7 +54,7 @@ describe('sections laid out on the mountain thread', () => {
         expect(adopted.kickers(k, b)).toEqual(here.kickers(k, b));
       }
     }
-  }, 120_000);
+  });
 });
 
 describe('props on the faces', () => {
@@ -64,7 +64,7 @@ describe('props on the faces', () => {
       for (let k = 2; k < 12; k++) for (let b = -3; b <= 3; b++) expect(fp.section(k, b).filter((f) => f.stump)).toEqual([]);
       for (let c = 2; c < 30; c++) for (let b = -2; b <= 2; b++) for (const r of fp.rocks(c, b)) expect(r.ice === true && !r.stump).toBe(true);
     }
-  }, 120_000);
+  });
 });
 
 describe('the kicker view beside a mountain thread', () => {

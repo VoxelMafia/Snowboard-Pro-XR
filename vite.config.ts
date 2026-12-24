@@ -19,6 +19,7 @@ export default defineConfig(({ command }) => ({
     // Publish the main ride and both standalone showcase pages.
     rolldownOptions: { input: ['index.html', 'rider.html', 'models.html'] },
   },
-  // (a test that lays out kilometres of mountain takes 3 s alone and 10 s with the whole suite beside it)
-  test: { environment: 'node', testTimeout: 60000, include: ['tests/**/*.test.ts'] },
+  // Ten minutes only stop a test that hangs; how fast something is, the tests measure themselves. Laying out kilometres of
+  // mountain takes up to 40 s in one test, and several times that on a busy PC: such a test has no shorter limit of its own.
+  test: { environment: 'node', testTimeout: 600000, hookTimeout: 600000, include: ['tests/**/*.test.ts'] },
 }));
