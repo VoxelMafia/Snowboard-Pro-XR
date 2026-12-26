@@ -41,7 +41,7 @@ export function poster(name: string, gold: string, measure: (text: string) => nu
 /** The words over `rows` lines so that the longest line is as short as can be; "CORK 1080" stays together where that costs little. */
 function split(words: readonly string[], rows: number, measure: (text: string) => number): string[] {
   let best: string[] = [], least = Infinity;
-  const torn = (at: number): number => (at > 0 && /^\d/.test(words[at]!) && !/^\d/.test(words[at - 1]!) && words[at - 1] !== 'TO' ? 1 : 0);
+  const torn = (at: number): number => (at > 0 && /^\d/.test(words[at]!) && !/^\d/.test(words[at - 1]!) && words[at - 1] !== 'TO' ? 1 : at > 0 && words[at - 1] === 'TO' ? 4 : 0);
   const go = (from: number, left: number, out: string[], widest: number): void => {
     if (widest >= least) return;
     if (left === 1) {

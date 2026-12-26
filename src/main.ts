@@ -1498,7 +1498,6 @@ function renderFrame(alpha: number): void {
     wordFrame.on = on; wordFrame.s = riderS; wordFrame.l = riderL; wordFrame.tunnel = riderInTunnel; wordFrame.origin.copy(origin);
     wordFrame.view = xr.active ? 0 : Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
     wordFrame.night = Math.max(day ? day.night : 0, tunnelDark);
-    trickWords?.update(dt, wordFrame);
   }
   // Powder: the tail stays down in the snow and the nose surfs up over the surface.
   swingCloth(dt, s.velocity.x, s.velocity.y, s.velocity.z); // hem and hood, in either view
@@ -1595,6 +1594,7 @@ function renderFrame(alpha: number): void {
   if (third && !xr.active && !aloft) heliRide.handOver(camera, dt, origin);
   if (third && !xr.active && foot.active) foot.follow(camera, renderPos, dt, groundAt);
   lookThrough(third && !xr.active && !aloft && chase.cfg.throughTrees ? camera.position : null, renderPos);
+  trickWords?.update(dt, wordFrame); // (with the camera in its place)
   updateHeli(dt);
   if (calmRide && !xr.stopped) {
     glide.update(dt, renderPos.x + origin.x, renderPos.z + origin.z, s.velocity.x, s.velocity.z, comfort.yaw, xr.input.stance.headHeight, glideGround);

@@ -7,7 +7,7 @@ import type { SnowboardPhysics } from '../physics/SnowboardPhysics';
 import type { Competition } from './Competition';
 import { poster, type Poster } from './WordLayout';
 import { OUT, OUT_ALL, WordMesh, measure } from './WordMesh';
-import { Placer, gate, type Hit, type PlaceAsk, type PlaceWorld } from './WordPlace';
+import { Placer, gate, raise, type Hit, type PlaceAsk, type PlaceWorld } from './WordPlace';
 
 /** Words standing at once: the one ridden past, the next, and one to spare. */
 const WORDS = 3;
@@ -77,6 +77,8 @@ export class TrickWords {
   private placed = false;
   private lastSide = 0;
   private hint = 0;
+  /** A call made while no words are shown (a track's name as its start is reached) is still said within this many seconds. */
+  private late = 0;
   private readonly heading = new THREE.Vector3(0, 0, -1);
   private readonly was = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
@@ -99,7 +101,7 @@ export class TrickWords {
       this.group.add(mesh.group);
       this.words.push({ mesh, live: false, x: 0, y: 0, z: 0, dx: 0, dz: -1, side: 0, age: 0, leaving: -1, life: 0, near: 3, call: false });
     }
-    this.seq = c.trickSeq;
+    this.seq = 0; // (a track opened by its link has been named already)
     this.bankSeq = c.bankSeq;
     // (the first trick of a ride is as quick as the rest: the layout and the letters have run once)
     const warm = poster('FS Double Cork 1080 Tweaked Method', '+1,240 x3', measure);
@@ -128,11 +130,13 @@ export class TrickWords {
     if (!f.on || jumped) {
       if (this.group.visible || jumped) this.clear();
       this.group.visible = f.on;
+      this.late = c.trickSeq !== this.seq && c.trickKind === 'call' ? 1.5 : Math.max(0, this.late - dt);
       this.seq = c.trickSeq; this.bankSeq = c.bankSeq;
       if (!f.on) return;
     }
     this.hint = f.s;
     this.follow(dt, f);
+    if (this.late > 0 && (this.late -= dt) < 1.2) { this.late = 0; if (c.trickSeq === this.seq) this.say(f); } // (the camera has come along by then)
     if (c.trickSeq !== this.seq) { this.seq = c.trickSeq; this.say(f); }
     else if (this.banked && c.bankSeq !== this.bankSeq) { this.bankSeq = c.bankSeq; if (!st.crashed) this.say(f, true); }
     this.make();
@@ -210,6 +214,12 @@ export class TrickWords {
       this.em = Math.min(0.85, (far * view * 1.15) / Math.max(1, p.width)) * (kind === 'fall' ? 0.7 : 1) * Math.min(1.2, this.size);
       w.x = this.eye.x + lx * far; w.z = this.eye.z + lz * far;
       w.y = Math.max(this.world.ground(w.x, w.z) + 0.6, this.eye.y + 0.5 + Math.min(0, this.look.y) * far * 0.6);
+      // (from behind: over the rider's head, not behind their back)
+      const body = (st.position.x - this.eye.x) * lx + (st.position.z - this.eye.z) * lz;
+      if (body > 1.5 && body < far) {
+        const top = Math.tan(Math.min(1.2, ((f.camera as THREE.PerspectiveCamera).fov * Math.PI) / 360 + Math.asin(this.look.y))) * far * 0.92 - p.height * this.em;
+        w.y = Math.max(w.y, this.eye.y + Math.min(top, ((st.position.y + 2 - this.eye.y) * far) / body));
+      }
       w.dx = lx; w.dz = lz;
       w.life = name.length <= 3 ? 1 : 2.2;
       this.stand(w, Math.atan2(-lx, -lz), 0);
@@ -237,6 +247,7 @@ export class TrickWords {
       const at = this.placer.best;
       if (at.side === 0) this.over(w);
       else {
+        raise(this.world, a, at);
         w.x = at.x; w.y = at.y; w.z = at.z; w.side = at.side;
         this.stand(w, at.yaw, at.pitch);
       }

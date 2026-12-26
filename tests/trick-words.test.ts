@@ -15,6 +15,7 @@ describe('a trick name set as a poster', () => {
     expect(texts('FS 360')).toEqual(['FS 360']);
     expect(texts('FS Double Cork 1080 Mute', '+4,080')).toEqual(['FS DOUBLE', 'CORK 1080', 'MUTE', '+4,080']);
     expect(texts('Cab 540 (switch)').join(' ')).toBe('CAB 540 TO SWITCH');
+    expect(texts('FS 720 (switch)')).toEqual(['FS 720', 'TO SWITCH']);
   });
   it('never gets wider or longer than can be read at speed', () => {
     const p = poster('50-50 to Lipslide to Nose press to Boardslide rail full line transfer BS 270 out', '+12,480 x7', em);

@@ -114,7 +114,10 @@ export function gate(w: PlaceWorld, a: PlaceAsk, out: Place): Place {
   const ahead = Math.max(NEAR, a.speed * a.lead);
   out.x = a.x + a.dx * ahead; out.z = a.z + a.dz * ahead;
   out.y = -Infinity;
-  for (let d = -12; d <= 4; d += 4) out.y = Math.max(out.y, w.ground(out.x + a.dx * d, out.z + a.dz * d) + GATE);
+  for (let d = -4; d <= 4; d += 4) out.y = Math.max(out.y, w.ground(out.x + a.dx * d, out.z + a.dz * d) + GATE);
+  // (no higher than that on a slope that falls away, or it is out of the picture at once; but seen over a roll before it)
+  const eye = a.y + EYE;
+  for (let i = 2; i <= 6; i++) { const t = i / 6.4; out.y = Math.max(out.y, eye + (w.ground(a.x + (out.x - a.x) * t, a.z + (out.z - a.z) * t) - eye) / t + 0.4); }
   out.over = GATE;
   out.yaw = Math.atan2(-a.dx, -a.dz);
   out.pitch = 0;
@@ -127,6 +130,23 @@ export function gate(w: PlaceWorld, a: PlaceAsk, out: Place): Place {
 const LIFT = 2.6;
 /** How far the place judged last is lifted. */
 let lifted = 0;
+
+/** The place taken, looked at once more and closer: seen over its whole width, down to the points at its foot, all the way there. */
+export function raise(w: PlaceWorld, a: PlaceAsk, out: Place): void {
+  const half = a.width * 0.46, rx = Math.cos(out.yaw), rz = -Math.sin(out.yaw), from = out.y;
+  for (let e = 0; e < 3; e++) {
+    const f = e * 0.27 * out.ahead, ex = a.x + a.dx * f, ez = a.z + a.dz * f, ey = (e === 0 ? a.y : w.ground(ex, ez)) + EYE;
+    for (let k = -1; k <= 1; k++) {
+      const cx = out.x + rx * half * k, cz = out.z + rz * half * k;
+      for (let i = 1; i <= 7; i++) {
+        const t = i / 7.2;
+        out.y = Math.max(out.y, ey + (w.ground(ex + (cx - ex) * t, ez + (cz - ez) * t) - ey) / t + 0.25);
+      }
+    }
+  }
+  out.y = Math.min(out.y, from + LIFT);
+  out.over += out.y - from;
+}
 
 /** What speaks against a word `ahead` m down the line and `off` m beside it. */
 function judge(w: PlaceWorld, a: PlaceAsk, ahead: number, off: number, rs: number, rl: number, ds: number, dl: number, n: number): number {
