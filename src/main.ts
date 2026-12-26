@@ -1734,7 +1734,8 @@ function renderFrame(alpha: number): void {
   if (scoreHud) {
     const on = scoreOn && !menu.open && !flow.dreaming;
     scoreHud.update(now / 1000, on && !xr.active, on && (xr.active || scoreQuads));
-    wordFrame.on = on; wordFrame.s = riderS; wordFrame.l = riderL; wordFrame.tunnel = riderInTunnel; wordFrame.origin.copy(origin);
+    wordFrame.on = scoreParam !== false && settings.now.words && !menu.open && !flow.dreaming; // (part of the mountain: in the clear view too)
+    wordFrame.s = riderS; wordFrame.l = riderL; wordFrame.tunnel = riderInTunnel; wordFrame.origin.copy(origin);
     wordFrame.view = xr.active ? 0 : Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
     wordFrame.night = Math.max(day ? day.night : 0, tunnelDark);
   }
