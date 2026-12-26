@@ -1,3 +1,4 @@
+import { css, type Board } from '../progress/Ladder';
 import { OUTFIT, BOARD_DECKS } from './OutfitColors';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -50,11 +51,16 @@ function boardWidthAt(x: number): number {
  */
 function topsheetTexture(): THREE.Texture | null {
   if (!hasDOM) return null;
-  const W = 1024, H = 192;
   const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const g = c.getContext('2d')!;
-  const deck = BOARD_DECKS[OUTFIT.board];
+  c.width = 1024; c.height = 192;
+  paintTopsheet(c, { edge: OUTFIT.boardEdge, deck: BOARD_DECKS[OUTFIT.board] });
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+function paintTopsheet(c: HTMLCanvasElement, { edge, deck }: Board): void {
+  const W = c.width, H = c.height, g = c.getContext('2d')!;
   g.fillStyle = deck.top;
   g.fillRect(0, 0, W, H);
   // A soft diagonal sheen band, as a gloss sheet catches the sky.
@@ -74,9 +80,9 @@ function topsheetTexture(): THREE.Texture | null {
     return (0.5 + side * half / TIP_WIDTH) * H;
   };
   const u0 = inset / BOARD_LENGTH + 0.004, u1 = 1 - u0;
-  g.strokeStyle = OUTFIT.boardEdgeCss;
+  g.strokeStyle = css(edge);
   g.lineWidth = 2.5;
-  g.shadowColor = OUTFIT.boardEdgeCss;
+  g.shadowColor = css(edge);
   g.shadowBlur = 6;
   g.beginPath();
   for (let i = 0; i <= 200; i++) { const u = u0 + (u1 - u0) * i / 200; const y = across(u, -1); if (i === 0) g.moveTo(u * W, y); else g.lineTo(u * W, y); }
@@ -89,10 +95,6 @@ function topsheetTexture(): THREE.Texture | null {
   for (const u of [0.5 - STANCE_HALF / BOARD_LENGTH, 0.5 + STANCE_HALF / BOARD_LENGTH]) {
     for (let d = -3; d <= 3; d++) g.fillRect(W * u + d * 9 - 1, H - 22, 2, d === 0 ? 12 : 6);
   }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
 }
 
 /**
@@ -107,7 +109,8 @@ const SIDEWALL = new THREE.MeshStandardMaterial({ color: OUTFIT.boardEdge, emiss
  * fading in with the dark. A 1 cm sidewall alone is a hairline from a few metres away.
  */
 const GLOW = new THREE.MeshBasicMaterial({ color: OUTFIT.boardEdge, toneMapped: false, transparent: true, opacity: 0, depthWrite: false });
-GLOW.color.multiplyScalar(2.2); // over 1: bloom picks it up on desktop
+const BRIGHT = 2.2; // over 1: bloom picks it up on desktop
+GLOW.color.multiplyScalar(BRIGHT);
 
 function glowRim(deckHeight: (x: number, z: number) => number): THREE.Mesh {
   const half = BOARD_LENGTH / 2, pts: THREE.Vector3[] = [], N = 72;
@@ -207,6 +210,20 @@ export function setBoardGlow(night: number): void {
   GLOW.opacity = k;
   NIGHT_GLOW.value = k;
   for (const m of GLOW_MESHES) m.visible = k > 0.01;
+}
+
+/**
+ * The player's board in another look: its deck, and everything about it that glows. (The glow is one for all the boards
+ * drawn this way, which is only ever the player's; the crew and the friends have colours of their own.)
+ */
+export function paintBoard(board: THREE.Object3D, look: Board): void {
+  SIDEWALL.color.set(look.edge); SIDEWALL.emissive.set(look.edge);
+  GLOW.color.set(look.edge).multiplyScalar(BRIGHT);
+  UNDER.uniforms.uColor!.value.set(look.edge); POOL.uniforms.uColor!.value.set(look.edge);
+  const sheet = board.userData.topsheet as THREE.CanvasTexture | null;
+  if (!sheet) return;
+  paintTopsheet(sheet.image as HTMLCanvasElement, look);
+  sheet.needsUpdate = true;
 }
 
 /** Snow that stays lying on the topsheet: round the bindings and up on the nose, blown clean between. */
@@ -457,6 +474,7 @@ export function makeBoardModel(): THREE.Group {
   const board = new THREE.Group();
   const deck = makeDeck();
   board.add(deck.top);
+  board.userData.topsheet = (deck.top.material as THREE.MeshPhysicalMaterial).map;
   // Everything except the textured topsheet is baked into one vertex-coloured draw.
   const hardware = new THREE.Group();
   hardware.add(deck.base);

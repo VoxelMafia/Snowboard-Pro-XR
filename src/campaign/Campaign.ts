@@ -2,6 +2,7 @@ import { LIST, points as grouped, type Words } from '../score/Competition';
 import type { Friend, Room } from '../net/Room';
 import { clock, medalFor, TrackRun, type RunSample } from './TrackRun';
 import { levelOf, timed, type Medal, type ScoreBook } from './ScoreBook';
+import { ahead, news } from '../progress/Ladder';
 import type { Track, TrackDef } from './TrackBuilder';
 import { trackCode, TrackParty } from './TrackParty';
 import { LEVELS, trackIndex, trackNo, TRACKS } from './Tracks';
@@ -30,6 +31,8 @@ export interface CampaignHooks {
   place(): { s: number; l: number } | null;
   /** Is the rider up in the helicopter? */
   flying(): boolean;
+  /** Points towards the rider's level that were earned away from the tracks. */
+  more?(): number;
 }
 
 const MEDALS = ['', 'Bronze', 'Silver', 'Gold'] as const;
@@ -91,7 +94,7 @@ export class Campaign implements Words {
   }
   get current(): string | null { return this.track?.def.id ?? null; }
   get canPick(): boolean { return !this.party.guest; }
-  get rider(): { level: number; points: number } { return { level: levelOf(this.book.points), points: this.book.points }; }
+  get rider(): { level: number; points: number } { const points = this.book.points + (this.hooks.more?.() ?? 0); return { level: levelOf(points), points }; }
 
   list(): readonly TrackCard[] {
     return TRACKS.map((t) => {
@@ -264,7 +267,7 @@ export class Campaign implements Words {
 
   private finish(run: TrackRun, d: TrackDef): void {
     const { book } = this, ms = Math.round(run.time * 1000), value = timed(d) ? ms : run.points, medal = medalFor(d, run.time, run.points);
-    const before = book.medal(d.id), level = levelOf(book.points), first = run.landed && !book.landed(d.id);
+    const before = book.medal(d.id), { level } = this.rider, first = run.landed && !book.landed(d.id);
     const wasBest = book.top(d).find((e) => e.me)?.value ?? null, open = TRACKS.filter((t) => !this.locked(t)).length;
     const place = book.add(d, { name: this.room.name || 'You', value, me: true });
     let earned = timed(d) ? Math.round(3000 * Math.min(1.5, (d.times?.[2] ?? run.time) / Math.max(1, run.time))) : Math.round(run.points / 4);
@@ -273,7 +276,7 @@ export class Campaign implements Words {
     book.award(d.id, medal, run.landed);
     book.earn(earned);
     this.party.finished(ms, run.points, run.landed);
-    const now = levelOf(book.points), best = value > 0 && (wasBest === null || (timed(d) ? value < wasBest : value > wasBest));
+    const now = this.rider.level, best = value > 0 && (wasBest === null || (timed(d) ? value < wasBest : value > wasBest));
     this.hooks.say(best && wasBest !== null ? 'New best!' : medal > before ? `${MEDALS[medal]}!` : 'Finish', shown(d, value));
     this.card = {
       medal,
@@ -283,8 +286,8 @@ export class Campaign implements Words {
       stats: [run.landed ? 'Highlight landed' : '', best ? 'New best' : ''].filter(Boolean).join('  ·  '),
       goals: [0, 1, 2].map((m) => this.price(m)),
       board: '',
-      earned: `+${grouped(earned)} rider points  ·  Level ${now}${now > level ? '!' : ''}`,
-      next: TRACKS.filter((t) => !this.locked(t)).length > open ? 'New tracks are open' : '',
+      earned: [`+${grouped(earned)} rider points  ·  Level ${now}${now > level ? '!' : ''}`, news(level, now)].filter(Boolean).join('\n'),
+      next: TRACKS.filter((t) => !this.locked(t)).length > open ? 'New tracks are open' : ahead(now),
     };
     this.place = place;
     this.showCard();

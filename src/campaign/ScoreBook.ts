@@ -21,7 +21,7 @@ export interface ScoreBook {
   landed(id: string): boolean;
   /** Raise what is known of a track (a medal is never lost again). */
   award(id: string, medal: Medal, landed: boolean): void;
-  /** Points of all finished runs together. */
+  /** Points of all finished runs together (the car pays too: progress/Level.ts). */
   readonly points: number;
   earn(points: number): void;
 }

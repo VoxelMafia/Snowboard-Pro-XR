@@ -3,6 +3,7 @@ import { TRACKS } from '../campaign/Tracks';
 import type { FlagStore } from '../flow/DreamPolicy';
 import { cleanLine, cleanName } from '../net/Room';
 import { joinBest, storedBest, type Best } from '../score/Competition';
+import { joinLook, KINDS, lookIn, type Choice } from './Ladder';
 import { MARKS_KM, Progress } from './Progress';
 
 /**
@@ -19,6 +20,8 @@ export interface Save {
   readonly car: { readonly level: number; readonly saves: number; readonly bestSaved: number; readonly banked: number };
   readonly best: Best;
   readonly tracks: readonly SavedTrack[];
+  /** What the rider chose to wear. */
+  readonly look: Partial<Choice>;
 }
 export interface SavedTrack { readonly id: string; readonly medal: Medal; readonly landed: boolean; readonly finished: boolean; readonly top: readonly Entry[] }
 /** Why a text is no save: 'none' (no code in it), 'cut' (its end is missing), 'broken', or 'newer' (made by a later version of the game). */
@@ -39,6 +42,7 @@ export function keptIn(store: FlagStore, name: string): Save {
   return {
     name: cleanName(name), points: book.points, car, best: storedBest(store),
     tracks: TRACKS.map((t) => ({ id: t.id, medal: book.medal(t.id), landed: book.landed(t.id), finished: book.finished(t.id), top: book.top(t) })).filter((t) => t.finished || t.top.length > 0),
+    look: lookIn(store).chosen,
   };
 }
 
@@ -64,6 +68,7 @@ export function joined(store: FlagStore, save: Save): Map<string, string> {
   if (save.points > book.points) book.earn(save.points - book.points);
   new Progress(over, []).join(save.car);
   joinBest(over, save.best);
+  joinLook(over, save.look);
   // (written anew but the same as before, or the nothing of a device that has none either: no change)
   const bare = new Map<string, string>(), none: FlagStore = { get: () => null, set: (k, v) => { bare.set(k, v); } };
   new Progress(none, []).join({ level: 0, saves: 0, bestSaved: 0, banked: 0 });
@@ -88,6 +93,7 @@ export function writeCode(s: Save): string {
     w.number(t.top.length);
     for (const e of t.top) { w.number(Math.min(e.value, MOST_RESULT)); w.number(names.indexOf(e.name) * 2 + (e.me ? 1 : 0)); }
   }
+  for (const k of KINDS) w.text(s.look[k] ?? '');
   const sum = crc(w.bytes);
   for (let k = 0; k < 4; k++) w.bytes.push((sum >>> (8 * k)) & 255);
   let text = '';
@@ -131,7 +137,10 @@ function read(r: Reader): Save {
     // (a track of another version of the game: there is nothing to keep it for)
     if (TRACKS.some((t) => t.id === id)) tracks.push({ id, medal: (bits & 3) as Medal, landed: (bits & 4) > 0, finished: (bits & 11) > 0, top });
   }
-  return { name, points, car, best: { score, best, trick, combo }, tracks };
+  // (a code from before there were looks ends here)
+  const look: Partial<Choice> = {};
+  for (const k of KINDS) if (r.more) look[k] = r.text();
+  return { name, points, car, best: { score, best, trick, combo }, tracks, look };
 }
 
 /** Whole numbers seven bits at a time, lowest first; texts as their length and UTF-8. */
@@ -148,6 +157,7 @@ class Writer {
 class Reader {
   private at = 0;
   constructor(private readonly b: readonly number[]) {}
+  get more(): boolean { return this.at < this.b.length; }
   number(most = MOST): number {
     for (let v = 0, k = 1; ; k *= 128) {
       const c = this.b[this.at++];

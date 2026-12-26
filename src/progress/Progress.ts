@@ -1,9 +1,10 @@
 import type { FlagStore } from '../flow/DreamPolicy';
+import { carPoints, levelOf } from './Level';
 
 /**
  * The reward ladder (Darius, 2026-12-07): the car waits after 2 km first, then 4, 8, 12, 16, 21
  * (a half marathon) and 42 (a marathon). Every run has a car stop near each mark; pulling in to
- * it saves the run. The first save at a mark raises the stoked level by one.
+ * it saves the run. The first save at a mark pays most of all (Level.ts: carPoints).
  */
 export const MARKS_KM: readonly number[] = [2, 4, 8, 12, 16, 21, 42];
 
@@ -14,14 +15,14 @@ export interface HeliPeak {
   s: number;
   /** Lateral of the drop: far across the range. */
   l: number;
-  /** Stoked level that unlocks it (0 = the home summit, always open). */
+  /** Which one in the row it is (0 = the home summit, always open): it opens one rider level above that. */
   level: number;
   /** One line about the terrain below, shown on the pick card. */
   blurb: string;
 }
 
 /**
- * Peaks the helicopter can drop on. The home summit is where every sitting starts. Each stoked
+ * Peaks the helicopter can drop on. The home summit is where every sitting starts. Each rider
  * level unlocks the next peak: further across the range and further down the endless mountain,
  * where the faces are bigger. Drops sit 500 m between two pass roads, so the car marks still fall
  * on roads (the first car stop is then at least 2 km away).
@@ -42,7 +43,7 @@ export function heliPeaks(spawnS: number, spawnL: number, faces = false): HeliPe
 }
 
 export interface ProgressData {
-  /** Stoked level: how many marks have been saved at least once (0..7). */
+  /** How many marks have been saved at least once (0..7). */
   level: number;
   /** Runs saved at the car. */
   saves: number;
@@ -61,19 +62,25 @@ export interface SaveResult {
   markKm: number;
   /** Distance ridden this run, metres. */
   distance: number;
-  /** True if this save raised the stoked level. */
+  /** True if no run was ever saved at this mark or a later one before. */
   levelUp: boolean;
-  /** Level after the save. */
+  /** Marks reached after the save. */
   level: number;
+  /** The rider's level before and after it, and the points it brought. */
+  from: number;
+  rank: number;
+  earned: number;
   /** Peaks unlocked by this save (empty if none). */
   unlocked: HeliPeak[];
   /** True the first time the helicopter becomes available. */
   heliUnlocked: boolean;
 }
 
-/** The player's progress on this device: stoked level, saves and the peak picked for the next drop. */
+/** The player's progress on this device: marks reached, saves, the rider's level and the peak picked for the next drop. */
 export class Progress {
   data: ProgressData;
+  /** What the tracks have paid (ScoreBook). */
+  trackPoints: () => number = () => 0;
 
   constructor(private readonly store: FlagStore, readonly peaks: readonly HeliPeak[]) {
     this.data = Progress.parse(store.get(KEY));
@@ -110,11 +117,15 @@ export class Progress {
   }
 
   get level(): number { return this.data.level; }
-  /** The helicopter flies once the first run has been saved. */
-  get heliOpen(): boolean { return this.data.level >= 1; }
+  /** Every point the rider has, from the tracks and from the car. */
+  get points(): number { return this.trackPoints() + carPoints(this.data); }
+  /** The rider's level. */
+  get rank(): number { return levelOf(this.points); }
+  /** The helicopter flies as soon as there is a peak to fly to: from the first saved run on at the latest. */
+  get heliOpen(): boolean { return this.rank > 1; }
 
   unlocked(p: HeliPeak): boolean {
-    return p.level <= this.data.level;
+    return p.level < this.rank;
   }
 
   /** The peak the next run starts on (falls back to home if it is locked or unknown). */
@@ -133,15 +144,14 @@ export class Progress {
   /** Bank a run saved at the car stop of mark `markIndex` (index into MARKS_KM). */
   save(markIndex: number, distance: number): SaveResult {
     const d = this.data;
-    const heliBefore = this.heliOpen;
-    const before = d.level;
+    const from = this.rank, had = this.points;
     const levelUp = markIndex + 1 > d.level;
     if (levelUp) d.level = markIndex + 1;
     d.saves++;
     d.banked += distance;
     d.bestSaved = Math.max(d.bestSaved, distance);
     this.persist();
-    const unlocked = this.peaks.filter((p) => p.level > before && p.level <= d.level);
-    return { markKm: MARKS_KM[markIndex]!, distance, levelUp, level: d.level, unlocked, heliUnlocked: !heliBefore && this.heliOpen };
+    const rank = this.rank, unlocked = this.peaks.filter((p) => p.level >= from && p.level < rank);
+    return { markKm: MARKS_KM[markIndex]!, distance, levelUp, level: d.level, from, rank, earned: this.points - had, unlocked, heliUnlocked: from === 1 && rank > 1 };
   }
 }

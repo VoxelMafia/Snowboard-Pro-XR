@@ -20,7 +20,8 @@
 .menu h1, .menu h2, .menu h3, .menu .entry span, .menu .room { font-family: Anton, Impact, system-ui, sans-serif; font-weight: 400; text-transform: uppercase; }
 .menu h1 { grid-area: title; margin: 0; font-size: 1.7em; line-height: 1.2; letter-spacing: .03em; white-space: nowrap; }
 .menu h1 b { font-weight: 400; color: var(--neon); }
-.menu .rank { margin-left: 1.2em; font: 600 .59em/1 system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+.menu button.rank { margin-left: 1.2em; min-height: 0; padding: .55em .8em; vertical-align: .2em; font: 600 .59em/1 system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+.menu button.rank.new { box-shadow: inset 0 0 0 .13em var(--neon); }
 .menu h2 { margin: 0; font-size: 2.2em; line-height: 1.1; letter-spacing: .02em; }
 .menu h3 { margin: 0; font-size: 1.15em; line-height: 1.3; letter-spacing: .05em; color: var(--neon); }
 .menu p { margin: 0; }
@@ -309,3 +310,48 @@
 }
 /* The lowest: what is on this device gives way to what the save says. */
 @container menu (max-height: 300px) { .menu .save { gap: .5em; } .menu .save > h2 + p { display: none; } }
+
+/* --- The rider's level and looks: the page at the right, the rider beside it in the picture --- */
+.menu.dressing .line { display: none; }
+.menu.dressing .bar .back { display: flex; }
+.menu.dressing .panel { width: min(100%, 35em); }
+.menu.dressing .screen { background: linear-gradient(180deg, rgba(10, 20, 36, .45), rgba(10, 20, 36, 0) 16%); }
+.menu .rider { gap: .8em; }
+.menu .rung { display: grid; gap: .5em; }
+.menu .rung .meter { height: .5em; border-radius: 1em; background: rgba(255, 255, 255, .2); overflow: hidden; }
+.menu .rung .meter i { display: block; height: 100%; border-radius: 1em; background: var(--neon); }
+.menu .kind { display: flex; flex-direction: column; gap: .3em; }
+.menu .kinds { display: none; gap: .4em; }
+.menu .kinds button { flex: 1; text-align: center; padding: .3em; }
+.menu .kinds button[aria-pressed=true] { box-shadow: inset 0 -.2em var(--neon); }
+/* (too low for all three: one, behind the row of their names) */
+@container panel (max-height: 37em) {
+  .menu .kinds { display: flex; }
+  .menu .kind h3, .menu .kind:not(.now) { display: none; }
+}
+.menu .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4em; }
+.menu .look { display: grid; grid-template: 'p n' auto 'p t' auto / 1.7em minmax(0, 1fr); align-content: center; gap: 0 .55em; min-height: 3.1em; padding: .3em .6em; line-height: 1.15; }
+.menu .look > i { grid-area: p; align-self: center; width: 1.7em; height: 1.7em; box-sizing: border-box; border-radius: .25em; }
+.menu .look > .jacket { background: linear-gradient(var(--a) 76%, var(--b) 76%); box-shadow: 0 0 0 1px rgba(255, 255, 255, .45); }
+.menu .look > .board { width: 1em; justify-self: center; border-radius: 1em; background: var(--a); border: .16em solid var(--b); box-shadow: 0 0 .7em var(--b); }
+.menu .look > .trail { background: radial-gradient(circle at 24% 72%, var(--a) 14%, transparent 17%), radial-gradient(circle at 48% 40%, var(--b) 11%, transparent 14%), radial-gradient(circle at 74% 62%, var(--a) 10%, transparent 13%), radial-gradient(circle at 78% 22%, var(--b) 7%, transparent 10%), rgba(6, 12, 24, .6); }
+.menu .look > .glow { --a: var(--neon); --b: var(--snow); }
+.menu .look > span { grid-area: n; font-size: .92em; }
+.menu .look > small { grid-area: t; font-size: .85em; font-weight: 600; color: var(--neon); }
+.menu .look > small:empty { display: none; }
+.menu .look:not(:has(> small:not(:empty))) > span { grid-row: 1 / -1; align-self: center; }
+.menu .look:disabled { background: rgba(255, 255, 255, .06); }
+.menu .look:disabled > i { opacity: .55; }
+.menu .look:disabled > small { color: var(--mist); }
+.menu .look[aria-pressed=true] { box-shadow: inset 0 0 0 .15em var(--neon); }
+.menu[data-device] .look:focus > small { color: inherit; }
+@container menu (max-height: 560px) and (min-aspect-ratio: 1001/1000) {
+  .menu.dressing .panel { justify-self: end; width: 60%; box-sizing: border-box; padding: .7em .9em; background: rgba(8, 16, 30, .8); }
+}
+@container menu (max-aspect-ratio: 1/1) or ((max-width: 760px) and (min-height: 560.02px)) {
+  .menu.dressing .panel { align-self: end; width: 100%; height: min(100%, 60cqh, 32em); box-sizing: border-box; padding: .9em; background: rgba(8, 16, 30, .8); }
+}
+/* A narrow or low sheet keeps the picture and the name of a look; the lowest leaves out what is said round them. */
+@container panel (max-width: 26em) { .menu .look { grid-template-columns: 1.1em minmax(0, 1fr); padding: .25em .3em; gap: 0 .3em; font-size: .84em; } .menu .look > i { width: 1.2em; height: 1.2em; } .menu .look > .board { width: .8em; } }
+@container panel (max-height: 21em) { .menu .rider { gap: .4em; } .menu .rider > .small { display: none; } .menu .rung > h2 { font-size: 1.3em; } }
+@container panel (max-height: 15em) { .menu .rung { grid-template-columns: auto 1fr; align-items: center; } .menu .rung > p { display: none; } .menu .look { min-height: 2.6em; } }

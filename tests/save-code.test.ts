@@ -4,6 +4,7 @@ import { KEEP, LocalBook } from '../src/campaign/ScoreBook';
 import { TRACKS, trackIndex } from '../src/campaign/Tracks';
 import { BestRun, KEY, TOP, decode, encode } from '../src/progress/BestRun';
 import { runsFile } from '../src/progress/ExportRuns';
+import { Wardrobe } from '../src/progress/Ladder';
 import { Progress } from '../src/progress/Progress';
 import { joined, keptIn, readCode, writeCode, type Save } from '../src/progress/SaveCode';
 import { readFile, writeFile, type SaveFile } from '../src/progress/SaveFile';
@@ -37,7 +38,7 @@ function device(k: number, name = 'Zoë', limit = { room: Infinity }) {
     ride(runs, START, 300 * k);
   }
   const scores = new Competition({} as TrickTracker, store);
-  const desk = new SaveDesk(store, store as unknown as Storage, { book, car, scores, runs, name: () => name, keep: () => undefined });
+  const desk = new SaveDesk(store, store as unknown as Storage, { book, car, scores, runs, looks: new Wardrobe(store, () => ({ level: 1, points: 0 })), name: () => name, keep: () => undefined });
   return { store, book, car, runs, scores, desk };
 }
 function ride(runs: BestRun, key: string, score: number): void {

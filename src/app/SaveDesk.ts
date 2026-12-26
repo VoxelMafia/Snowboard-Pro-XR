@@ -1,6 +1,8 @@
-import { LocalBook, levelOf } from '../campaign/ScoreBook';
+import type { LocalBook } from '../campaign/ScoreBook';
 import type { FlagStore } from '../flow/DreamPolicy';
 import type { BestRun } from '../progress/BestRun';
+import type { Wardrobe } from '../progress/Ladder';
+import { carPoints, levelOf } from '../progress/Level';
 import type { Progress } from '../progress/Progress';
 import { joined, keptIn, readCode, writeCode, type Refused, type Save } from '../progress/SaveCode';
 import { joinedRuns, readFile, writeFile, type SaveFile } from '../progress/SaveFile';
@@ -10,7 +12,7 @@ import type { Competition } from '../score/Competition';
 export interface Offer { readonly file: SaveFile; readonly changes: ReadonlyMap<string, string>; readonly ghosts: number }
 
 /** What the game keeps in memory of the things a save changes. */
-interface Live { book: LocalBook; car: Progress; scores: Competition; runs: BestRun; name: () => string; /** The run being ridden is written down first. */ keep: () => void }
+interface Live { book: LocalBook; car: Progress; scores: Competition; runs: BestRun; looks: Wardrobe; name: () => string; /** The run being ridden is written down first. */ keep: () => void }
 
 /**
  * Carrying medals, level and best runs to another device or address: the code and the file to take along, and loading one.
@@ -64,8 +66,8 @@ export class SaveDesk {
   }
 
   private refresh(): void {
-    const { book, car, scores, runs } = this.live;
-    book.load(); car.load(); scores.load(); runs.refresh();
+    const { book, car, scores, runs, looks } = this.live;
+    book.load(); car.load(); scores.load(); runs.refresh(); looks.load();
   }
 }
 
@@ -75,6 +77,6 @@ export function deviceStorage(): Storage | null { try { return localStorage; } c
 /** "Level 4, 9 medals, 31 results". */
 export function told(s: Save): string {
   const medals = s.tracks.filter((t) => t.medal > 0).length, results = s.tracks.reduce((n, t) => n + t.top.filter((e) => e.me).length, 0);
-  return [`Level ${levelOf(s.points)}`, count(medals, 'medal'), count(results, 'track result'), s.car.level > 0 ? `car level ${s.car.level}` : ''].filter(Boolean).join(', ');
+  return [`Level ${levelOf(s.points + carPoints(s.car))}`, count(medals, 'medal'), count(results, 'track result')].join(', ');
 }
 export const count = (n: number, what: string): string => `${n || 'no'} ${what}${n === 1 ? '' : 's'}`;
