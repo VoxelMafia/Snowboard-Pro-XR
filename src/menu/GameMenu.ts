@@ -12,6 +12,7 @@ import { points, type Competition } from '../score/Competition';
 import { LIMITS, type Choices, type Settings } from './Settings';
 import { toward } from './Focus';
 import type { TodaySource, TrackCard, TrackSource } from './TrackMenu';
+import { WhereTo, type WhereSource } from './WhereTo';
 import { Choice, el, nudge } from './controls';
 import { keysPicture } from './KeysPicture';
 
@@ -29,7 +30,7 @@ const PROBLEMS: Record<RoomProblem, string> = {
   taken: 'The room could not be opened. Try again.',
   version: 'That room rides another version of the mountain. Reload the page, you and your friend, then try again.',
 };
-export type Page = 'ride' | 'today' | 'tracks' | 'friends' | 'scores' | 'settings';
+export type Page = 'ride' | 'today' | 'map' | 'tracks' | 'friends' | 'scores' | 'settings';
 /** What last touched the menu: it decides which prompts are shown and how strongly the focus is marked. */
 type Device = 'mouse' | 'keys' | 'pad' | 'touch';
 type MakeButton = (text: string, onclick: () => void, className?: string) => HTMLButtonElement;
@@ -82,6 +83,8 @@ export class GameMenu {
   private device: Device = 'mouse';
   private tracks: TrackSource | null = null;
   private days: TodaySource | null = null;
+  /** The mountain map (setMap). */
+  private where: WhereTo | null = null;
   private readonly compact = matchMedia(COMPACT);
 
   private readonly root = el('div', { className: 'menu', hidden: true });
@@ -136,14 +139,14 @@ export class GameMenu {
     // --- The entries
     const entry = (page: Page, text: string): HTMLButtonElement => el('button', { type: 'button', className: page === 'ride' ? 'entry go' : 'entry', onclick: () => (page === 'ride' ? this.start() : this.enter(page)) },
       el('span', { textContent: text }), this.subs[page] = el('small'));
-    const e = this.entries = { ride: entry('ride', 'Ride'), today: entry('today', 'Today'), tracks: entry('tracks', 'Tracks'), friends: entry('friends', 'Friends'), scores: entry('scores', 'Scores'), settings: entry('settings', 'Settings') };
+    const e = this.entries = { ride: entry('ride', 'Ride'), today: entry('today', 'Today'), map: entry('map', 'Where to?'), tracks: entry('tracks', 'Tracks'), friends: entry('friends', 'Friends'), scores: entry('scores', 'Scores'), settings: entry('settings', 'Settings') };
     this.again = button('', () => { this.onRestart?.(); this.start(); }, 'entry');
     this.again.append(el('span', { textContent: 'New run' }));
     this.fly = button('', () => { this.hide(); this.onFly?.(); }, 'entry');
     this.fly.append(el('span', { textContent: 'Fly' }));
     // On a headset's own browser the way into VR comes first.
     const first = /OculusBrowser|Quest|Pico/i.test(navigator.userAgent) ? [vr, e.ride] : [e.ride, vr];
-    this.nav.append(...first, this.fly, this.again, e.today, e.tracks, e.friends, e.scores, e.settings);
+    this.nav.append(...first, this.fly, this.again, e.today, e.map, e.tracks, e.friends, e.scores, e.settings);
     this.nav.setAttribute('aria-label', 'Menu');
     let rest = 0;
     this.nav.addEventListener('pointerover', (ev) => {
@@ -180,6 +183,7 @@ export class GameMenu {
     this.pages = {
       today: page('Line of the day', el('div', { className: 'stack' }, el('div', {}, this.line, this.lineAbout), this.lineLeft, this.lineBest,
         el('div', { className: 'row' }, this.rideLine, ...this.invites('Copy link', '', (base) => this.days?.address(base) ?? base)))),
+      map: el('section'),
       tracks: page('Tracks', el('div', { className: 'row' }, this.trackNote, this.free, ...this.invites('Copy link to this track')), this.grid),
       friends: page('Ride with friends', el('label', { className: 'field' }, 'Your name', this.name), this.outside, this.lobby, this.note),
       scores: page('Scores', this.list.root, this.scoreNote, el('table', { className: 'scores' }, el('thead', {}, this.tricks), this.scoreRows)),
@@ -237,6 +241,21 @@ export class GameMenu {
     this.days = days;
     this.draw();
   }
+
+  /** The mountain with everything on it: with one the menu has the entry "Where to?". */
+  setMap(source: WhereSource & { go(id: string, pick?: (id: string) => void): boolean }): void {
+    this.where = new WhereTo(source, (spot) => {
+      // (in a room a track is picked for everybody: back to the lobby, as from the Tracks page)
+      if (spot.kind === 'track' && this.room.state === 'in') { this.pickTrack(spot.id); return; }
+      if (source.go(spot.id, (id) => this.pickTrack(id))) this.where!.say(`Off to ${spot.name}`);
+    });
+    this.pages.map.append(this.where.root);
+    this.draw();
+  }
+
+  /** Is the mountain map the picture asked for, and is its page open? */
+  get onMap(): boolean { return this.open && this.page === 'map'; }
+  get inMap(): boolean { return this.onMap && this.inside; }
 
   get trackSource(): TrackSource | null { return this.tracks; }
 
@@ -331,7 +350,7 @@ export class GameMenu {
 
   /** The pages there are now, in order. */
   private order(): Page[] {
-    return ['ride', ...(this.days ? ['today' as const] : []), ...(this.tracks ? ['tracks' as const] : []), 'friends', 'scores', 'settings'];
+    return ['ride', ...(this.days ? ['today' as const] : []), ...(this.where ? ['map' as const] : []), ...(this.tracks ? ['tracks' as const] : []), 'friends', 'scores', 'settings'];
   }
 
   /** To a page: into it, or only to its entry. */
@@ -363,7 +382,7 @@ export class GameMenu {
   /** The focus to the first control of the page (the track picked; never a text field, that brings up a phone's keyboard), else to its entry. */
   private focusPage(): void {
     const stops = this.inside ? this.stops(this.panel).filter((s) => !(s instanceof HTMLInputElement && s.type === 'text')) : [];
-    const to = (this.dressed ? this.looks?.first : this.page === 'tracks' ? stops.find((s) => s.classList.contains('track') && s.getAttribute('aria-pressed') === 'true') : stops[0]) ?? stops[0];
+    const to = (this.dressed ? this.looks?.first : this.page === 'map' && this.inside ? this.where?.first : this.page === 'tracks' ? stops.find((s) => s.classList.contains('track') && s.getAttribute('aria-pressed') === 'true') : stops[0]) ?? stops[0];
     (to ?? (this.inside && this.compact.matches ? this.back : this.entries[this.page])).focus({ preventScroll: true });
   }
 
@@ -383,6 +402,8 @@ export class GameMenu {
       const others = all.filter((s) => s !== at && (dx !== 0 || this.panel.contains(s)));
       to = others[toward(at.getBoundingClientRect(), others.map((s) => s.getBoundingClientRect()), dx, dy)];
     }
+    // Past the last name on the right the mountain turns on.
+    if (!to && inPage && dx > 0 && this.page === 'map') { this.where!.turn(1); this.focusPage(); return; }
     if (!to && dy !== 0) {
       // Up and down else go round: the page, or the entries, the corner and the bar.
       const ring = all.filter((s) => this.panel.contains(s) === inPage);
@@ -474,6 +495,7 @@ export class GameMenu {
     for (const c of this.choices) c.draw();
 
     // The entries: which there are, which is chosen, and the small words beside them.
+    this.entries.map.hidden = !this.where;
     this.entries.tracks.hidden = !this.tracks;
     this.entries.today.hidden = !this.days;
     this.again.hidden = !this.riding;
@@ -514,6 +536,7 @@ export class GameMenu {
     this.drawToday();
     if (this.page === 'scores') this.drawScores();
     if (this.page === 'tracks') this.drawTracks();
+    if (this.page === 'map' && this.inside) this.where?.draw();
     // The button just pressed is gone (Host, Join, Leave): the keyboard and the pad go on from the first one.
     const at = document.activeElement as HTMLElement | null;
     if (at && at !== this.root && this.root.contains(at) && at.offsetParent === null) this.focusPage();
