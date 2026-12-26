@@ -135,7 +135,7 @@ const LINE_COLOUR = /* glsl */ `
 const LOOKS: Readonly<Record<string, { rock: number; rock2: number; ice: number; bands: number }>> = {
   plain: { rock: 0x4a4550, rock2: 0x6d6066, ice: 0, bands: 0 },
   glacier: { rock: 0x3f4a5c, rock2: 0x5f6d80, ice: 1, bands: 0 },
-  canyon: { rock: 0xa4542e, rock2: 0xd08a52, ice: 0, bands: 1 },
+  canyon: { rock: 0x2d3036, rock2: 0x484b54, ice: 0, bands: 1 },
 };
 
 /** Where the camera stands and which way: `turn` the heading it looks at the mountain from, the rest along its own right, up and back; `tall`: heights drawn so much bigger than widths. */
