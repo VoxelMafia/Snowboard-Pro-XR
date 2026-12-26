@@ -1385,8 +1385,9 @@ function renderFrame(alpha: number): void {
   const ownEyes = xr.active || view === 'first';
   // How deep it rides is the physics' own float now: up with speed and with the weight back, down
   // into it when slow, nose-heavy or thrown across in a slash (then back up like a cork).
-  // (From one's own eyes it lies on the floor of its own track, light straight on and deep in a turn: ownCut, as cut a frame ago.)
-  const drawnSink = Math.min(buried, ownEyes ? Math.min(0.3 - 0.08 * planing, 0.03 + 0.8 * ownCut.depth) : 0.6 - 0.42 * planing + 0.3 * physics.slash);
+  // It lies on the floor of its own track, light straight on and deep in a turn (ownCut, as cut a frame ago), or the snow
+  // closes over it: seen from behind only the tail stuck out after a landing.
+  const drawnSink = Math.min(buried, ownEyes ? Math.min(0.3 - 0.08 * planing, 0.03 + 0.8 * ownCut.depth) : Math.min(0.6 - 0.42 * planing + 0.3 * physics.slash, Math.max(0, 0.65 * ownCut.depth - 0.05)));
   // The nose lifts as it planes, further with the weight on the back foot.
   const backFoot = s.grounded ? Math.max(0, -input.foreAft * (s.velocity.dot(s.forward) < 0 ? -1 : 1)) : 0;
   const planeWant = buried > 0 ? (0.05 + 0.09 * loose) * planing + 0.12 * loose * backFoot * Math.min(1, physics.speed / 5) : 0;
@@ -1753,12 +1754,10 @@ function renderFrame(alpha: number): void {
     side.crossVectors(s.forward, gs.normal).normalize();
     const slip = speed > 0.5 ? Math.abs(s.velocity.dot(side)) / speed : 0;
     const deep = POWDER[gs.surface] ?? 0;
-    // The trench is real geometry near the rider, so it opens behind the board: under the board
-    // the snow stays up and the board keeps planing through it. From the rider's own eyes it opens
-    // just ahead of the nose instead, and the board is seen riding down in it. So it does, seen from
-    // behind, while a slow board lies deep: else the slope hides all of it but the tail, and the rider
-    // seems to float in front of that.
-    const down = ownEyes ? (deep > 0.3 ? 1 : 0) : THREE.MathUtils.smoothstep(drawnDepth, 0.2, 0.3);
+    // The trench is real geometry near the rider. In deep snow it opens just ahead of the nose, and the
+    // board is seen riding down in it: opened behind the board, the slope hid all of it but the tail,
+    // and the rider seemed to float in front of that. On firm snow it opens behind.
+    const down = deep > 0.3 ? 1 : 0;
     const back = speed <= 0.5 ? 0 : (0.2 + 0.35 * (1 - slip)) * (1 - down) - 0.8 * (1 - slip) * down;
     boardCut(ownCut, s.edgeAngle, slip, speed, deep, s.crashed);
     trailMap.update(renderer, renderPos.x - travel.x * back, renderPos.z - travel.z * back, s.forward.x, s.forward.z,
