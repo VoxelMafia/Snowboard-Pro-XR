@@ -169,6 +169,8 @@ export class FirstPersonRig {
    * The leading hand reaches down the line, the other rides out over the toe edge; both counter
    * the lean, lift in the air and shake with the snow. Each glove stays on its own side of the body.
    */
+  /** At the bar of a snowmobile: where the two hands hold it, render space. */
+  grips: readonly THREE.Vector3[] | null = null;
   updatePov(dt: number, travel: THREE.Vector3, airborne: boolean, grab = 0, grabKind = '', off: Pick<Bindings, 'front' | 'back' | 'board' | 'look'> | null = null): void {
     this.time += dt;
     this.airS += ((airborne ? 1 : 0) - this.airS) * Math.min(1, dt * 6);
@@ -235,6 +237,7 @@ export class FirstPersonRig {
       // Superman: both hands on the tip that leads (riding switch the tail). The board up in the hands: one near each end.
       if (this.flyS > 0) this.tmpV.lerp(this.onBoard((i === 0 ? -0.1 : 0.1) * this.tip, 0.05, -0.72 * this.tip), this.flyS);
       if (this.liftS > 0) this.tmpV.lerp(this.onBoard(-0.13, 0.02, i === 0 ? -0.36 : 0.36), this.liftS);
+      if (this.grips) this.tmpV.copy(this.grips[i]!);
       hand.x = this.tmpV.x; hand.y = this.tmpV.y; hand.z = this.tmpV.z;
     }
     this.pov.update(this.head.position, up, this.ahead, t, this.front.multiplyScalar(-1), feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!, true, this.chest);
@@ -243,7 +246,7 @@ export class FirstPersonRig {
     else { this.pov.group.quaternion.identity(); this.pov.group.position.set(0, 0, 0); }
     this.bootsWithFeet();
     // Loosely open while riding, closed round the board's edge in a grab.
-    for (const i of [0, 1] as const) this.pov.fingers.pose(i, this.pov.gloves[i], 0.34 + 0.5 * Math.max(uk, this.flyS, this.liftS, hold && hold.arm === i ? gk : 0));
+    for (const i of [0, 1] as const) this.pov.fingers.pose(i, this.pov.gloves[i], 0.34 + 0.5 * Math.max(this.grips ? 1 : 0, uk, this.flyS, this.liftS, hold && hold.arm === i ? gk : 0));
   }
 
   /** 1 while a foot goes out of its binding or back in: the hands are down at the straps. */

@@ -690,7 +690,8 @@ export class SnowboardPhysics {
    * with the board across it. Turning the nose downhill (lean forward / W, or twist) drops in
    * regular; turning the tail downhill drops in switch.
    */
-  resetEdgeHold(x: number, z: number, fallX: number, fallZ: number): void {
+  resetEdgeHold(x: number, z: number, fallX: number, fallZ: number, y?: number): void {
+    if (y !== undefined) this.gs.probeY = y + 1; // (in a tunnel: on its floor, not on the snow over it)
     this.reset(x, z, 1, 0, 0);
     const s = this.state;
     const n = this.gs.normal;

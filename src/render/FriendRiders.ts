@@ -1,3 +1,4 @@
+import { drivePoses } from '../sled/SledTraffic';
 import * as THREE from 'three';
 import { Doing, still, type Motion } from '../net/Motion';
 import { ARCADE_PHYSICS } from '../physics/SnowboardPhysics';
@@ -146,7 +147,7 @@ export class FriendRiders {
     for (let o = 0; o < MAX; o++) if (o !== k && this.who[o] && this.fade[o]! > 0.01 && (this.dist[o]! < this.dist[k]! || (this.dist[o] === this.dist[k] && o < k))) nearer++;
     const cut = nearer >= this.close ? this.far : this.near;
     if (cut.dressed && cut.n < cut.max) {
-      const i = cut.add(this.m.compose(pos, q, this.one), this.fade[k]!, this.outfits[k]!.uPalette.value, p.doing === Doing.Walking, this.clear[k]!);
+      const i = cut.add(this.m.compose(pos, q, this.one), this.fade[k]!, this.outfits[k]!.uPalette.value, p.doing === Doing.Walking || p.doing === Doing.Sledding, this.clear[k]!);
       this.pose(k, p, dt);
       blendPoses(this.share, k, this.want, fresh ? 1 : Math.min(1, dt * 9), cut.pose, cut.weight, i);
     }
@@ -160,6 +161,7 @@ export class FriendRiders {
     this.lastYaw[k] = yaw;
     const swung = fresh || dt <= 0 ? 0 : -Math.atan2(Math.sin(yaw - was), Math.cos(yaw - was)) / dt;
     this.spin[k] = fresh ? 0 : this.spin[k]! + (swung - this.spin[k]!) * Math.min(1, dt * 10);
+    if (p.doing === Doing.Sledding) { this.flown[k] = 0; drivePoses(w, p.edge); return; }
     if (p.doing === Doing.Standing || p.doing >= Doing.Walking) {
       const t = this.time + k * 2.1, look = 0.5 + 0.5 * Math.sin(t * 0.55), bend = Math.max(p.crouch, 0.08 + 0.07 * Math.sin(t * 2.3));
       w[CROUCH] = bend;

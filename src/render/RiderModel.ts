@@ -12,6 +12,8 @@ import type { RiderShell } from './RiderShell';
 
 /** What dresses the rider: the shell built like the first-person body, or the glb outfit. */
 type ClothesSkin = RiderSkin | RiderShell;
+import { LOCK } from '../sled/SledDrive';
+import { gripOnSeat } from '../sled/SledSeat';
 import { easeLean } from './RidingLean';
 
 /** Pose drivers, all source-agnostic: the same numbers come from keyboard, autopilot or tracked body. */
@@ -72,9 +74,14 @@ export interface RiderPose {
   boardOff?: number;
   /** Off the board, walking (src/foot): the body faces its toe side (+x) and steps that way. */
   walk?: WalkPose | null;
+  /** At the bar of a snowmobile (src/sled), standing on its running boards: the body faces its toe side (+x), which is ahead. */
+  drive?: DrivePose | null;
   /** Which super move shape the body is in or easing out of (Bindings.look). */
   superLook?: SuperKind;
 }
+
+/** Driving a snowmobile: the bar turned -1 (right) .. 1 (left), the body laid into the turn (rad, + left), and on the gas (1) or the brake (-1). */
+export interface DrivePose { steer: number; lean: number; push: number }
 
 /** A walking gait, in the board frame (x = where the walker goes, y up). */
 export interface WalkPose {
@@ -573,6 +580,12 @@ export class RiderModel {
   private boardVS = 0;
   private boardY = NaN;
   private absorbY = 0;
+  // Driving a snowmobile: how far the body has taken up the pose, and the smoothed bar, lean and gas.
+  private driven: DrivePose | null = null;
+  private driveS = 0;
+  private driveTurn = 0;
+  private driveLean = 0;
+  private drivePush = 0;
   private readonly boardW = new THREE.Vector3();
   private flipPrev = 0; private flipRate = 0;
   private spinS = 0; private dragS = 0; private pressS = 0;
@@ -1116,6 +1129,15 @@ export class RiderModel {
       const low = Math.min(walk.footY[0], walk.footY[1]);
       this.hip.set(0.03 + 0.06 * a + 0.12 * run, ANKLE_Y + (THIGH + SHIN) * (0.95 - 0.04 * a - 0.06 * run) - walk.sink + low * 0.8 - Math.abs(Math.cos(walk.phase)) * (0.025 + 0.03 * run) * a, 0);
     }
+    if (pose.drive) this.driven = pose.drive;
+    const drives = (this.driveS += ((pose.drive ? 1 : 0) - this.driveS) * (snap ? 1 : Math.min(1, dt * 14))), drive = drives > 0.01 ? this.driven : null; // (got off: eased back out of it)
+    if (drive) {
+      // Half standing over the seat, knees soft: they take the bumps, the hips go into the turn, back under the gas and against the brake.
+      this.driveTurn += (drive.steer - this.driveTurn) * (snap ? 1 : Math.min(1, dt * 12));
+      this.driveLean += (drive.lean - this.driveLean) * (snap ? 1 : Math.min(1, dt * 7));
+      this.drivePush += (drive.push - this.drivePush) * (snap ? 1 : Math.min(1, dt * 4));
+      this.hip.lerp(this.v.set(-0.13 - 0.05 * this.drivePush, 0.74 + this.absorbY * 0.8 - 0.05 * Math.abs(this.driveLean), -0.34 * this.driveLean), drives);
+    }
     const track = pose.track;
     if (track?.hip) {
       // Mirror the tracked hips (clamped so the IK legs can still reach the bindings).
@@ -1141,6 +1163,7 @@ export class RiderModel {
     this.e.set(sm.edge * 0.2, pelvisYaw, -0.06 - crouch * 0.2, 'YXZ');
     this.pelvisQ.setFromEuler(this.e);
     if (rag) this.pelvisQ.slerp(rag.pelvisQ, crash);
+    if (drive) { this.e.set(-this.driveLean * 0.5, this.driveTurn * 0.08, -0.35, 'YXZ'); this.pelvisQ.slerp(this.foldQ.setFromEuler(this.e), drives); }
     // Everything above was worked out against the untweaked board; the drawn board has moved under
     // the body, so carry the hips into its frame. The pelvis goes halfway with the legs.
     this.e.set(this.twX[0]!, this.twX[2]!, this.twX[1]!, 'YXZ');
@@ -1182,6 +1205,11 @@ export class RiderModel {
         // A step: the foot swings forward lifted and comes down on the slope under it, then pushes back flat.
         const a = Math.min(1, walk.amount), run = clamp01(walk.amount - 1), ph = walk.phase + i * Math.PI;
         this.foot.set(ANKLE_X + Math.sin(ph) * (0.26 + 0.2 * run) * a, ANKLE_Y + walk.footY[i]! - walk.sink + Math.max(0, Math.cos(ph)) * (0.1 + 0.12 * run + walk.sink * 0.5) * a, sgn * 0.12);
+      }
+      if (drive) {
+        // On the running boards, the inner knee out into the turn.
+        this.foot.lerp(this.v.set(ANKLE_X, ANKLE_Y, sgn * 0.335), drives);
+        this.hint.lerp(this.v.set(1, 0.1, sgn * 0.42 - this.driveLean * 0.8), drives);
       }
       // Super moves: a foot out of its binding is a shape, not a dangle. The free leg is boned out
       // nearly straight along a styled line from the hip (SUPER_LEGS), eased in and out, so it reads
@@ -1264,6 +1292,7 @@ export class RiderModel {
     this.e.set(this.chX[0]!, this.chX[1]! - lag * 0.8, this.chX[2]!, 'YXZ'); // past the spring: the lag is already the body's own weight
     this.chestQ.setFromEuler(this.e);
     if (rag) this.chestQ.slerp(rag.chestQ, crash);
+    if (drive) { this.e.set(-this.driveLean * 0.35, this.driveTurn * 0.22, -0.62 - 0.1 * this.drivePush, 'YXZ'); this.chestQ.slerp(this.foldQ.setFromEuler(this.e), drives); }
     if (this.tweaked) this.chestQ.premultiply(this.tweakInv);
     // Where the wrist goes: just outside the rim, the glove closing round it from above.
     if (reach > 0) {
@@ -1351,6 +1380,8 @@ export class RiderModel {
       }
       // Superman: chin up, eyes out past the nose of the board, not down at the snow.
       if (this.fly > 0.01) this.v.lerp(this.down.set(-0.35, 1, -0.1 * (1 - 2 * this.lookSwitch)).normalize(), this.fly).normalize();
+      // Driving: ahead over the bar, and through the turn.
+      if (drive) this.v.lerp(this.down.set(1, 0.16, -0.5 * this.driveTurn).normalize(), drives).normalize();
       // The neck only turns so far: keep the gaze in front of the chest.
       if (this.tweaked) this.v.applyQuaternion(this.tweakInv);
       const d = this.v.dot(this.front);
@@ -1470,6 +1501,8 @@ export class RiderModel {
         this.foot.set(0.04, 0.16, (i === 0 ? -0.24 : 0.24)).sub(this.root.position).applyQuaternion(this.rootInv);
         this.hand.lerp(this.foot, this.reachB * (1 - crash));
       }
+      // On the grips, the wrist just behind and over them.
+      if (drive) { gripOnSeat(drive.steer * LOCK, i, this.foot); this.foot.x -= 0.075; this.foot.y += 0.035; this.hand.lerp(this.foot, drives); }
       const tracked = track?.hands[i];
       if (tracked) this.hand.copy(tracked);
       // One continuous blend per arm, never a switch: the grabbing arm is a free arm for the part of the
@@ -1488,6 +1521,8 @@ export class RiderModel {
       }
       this.hint.copy(this.front).multiplyScalar(-0.6 - this.grabHint * 0.6).addScaledVector(this.up, -0.5 + this.grabHint * 0.4).addScaledVector(this.side, sgn * 0.4).normalize();
       this.grabHint = 0;
+      // (elbows up and out at the bar)
+      if (drive) this.hint.lerp(this.v.copy(this.side).multiplyScalar(sgn).addScaledVector(this.up, 0.15).addScaledVector(this.front, -0.35), drives).normalize();
       solveTwoBone(this.sh, this.hand, UPPER_ARM, FOREARM, this.hint, this.elbow);
       inertialize(this.elbow, this.elbowIn[i]!, dt, 2, 11);
       this.hand.sub(this.sh);

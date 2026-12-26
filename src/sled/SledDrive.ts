@@ -13,7 +13,7 @@ export interface SledWorld {
 }
 
 /** What the hands ask for: gas and brake 0..1, `steer` -1..1, + to the left. */
-export interface SledHands { gas: number; brake: number; steer: number }
+export interface SledHands { gas: number; brake: number; steer: number; /** To a stop and stay there: braking never backs it up. */ halt?: boolean }
 
 const G = 9.81;
 /** Flat out on packed snow and in deep powder, and backing up (m/s). */
@@ -127,9 +127,9 @@ export class SledDrive {
     const f = this.f, left = this.left;
     let vf = v.dot(f), vl = v.dot(left);
     const flat = Math.max(0.2, n.y), hold = HOLD * G * flat, gf = -G * f.y, gl = -G * left.y;
-    const gas = clamp(hands.gas, 0, 1), brake = clamp(hands.brake, 0, 1), top = TOP + (TOP_DEEP - TOP) * loose;
+    const gas = clamp(hands.gas, 0, 1), halt = hands.halt === true, brake = clamp(hands.brake, 0, 1), top = TOP + (TOP_DEEP - TOP) * loose;
     // Brake to a stop; held on, it backs up.
-    this.backFor = brake > 0.3 && gas < 0.1 && vf < 0.4 ? this.backFor + dt : 0;
+    this.backFor = !halt && brake > 0.3 && gas < 0.1 && vf < 0.4 ? this.backFor + dt : 0;
     const back = this.backFor > 0.3;
     let pull = 0, drag = 0;
     if (gas > 0.02 && !back) pull = Math.min(hold, gas * PULL * Math.max(0, 1 - Math.max(0, vf) / (top * (0.35 + 0.65 * gas))));
@@ -140,7 +140,7 @@ export class SledDrive {
     drag = Math.min(drag, hold);
     vf += (pull + gf) * dt;
     // (at rest without gas its track grips: it stays where it is left, on any slope it could climb)
-    const grip = Math.abs(vf) < 0.5 && gas < 0.05 && !back ? hold : drag;
+    const grip = Math.abs(vf) < (halt ? 1.5 : 0.5) && gas < 0.05 && !back ? hold : drag;
     vf = toward(vf, 0, grip * dt);
     // Sideways the skis and the track hold, up to a point; loose snow and full gas let the tail run out.
     const side = (17 - 7.5 * loose) * flat * (1 - 0.3 * gas * Math.abs(wish));
@@ -163,7 +163,9 @@ export class SledDrive {
     this.speed = v.dot(this.f); this.slip = v.dot(this.left);
     const flat = Math.hypot(v.x, v.z), dip = clamp(v.y / Math.max(6, flat), -0.5, 0.5) * 0.7;
     this.t.set(Math.sin(this.yaw) * dip, 1, Math.cos(this.yaw) * dip).normalize();
-    this.up.lerp(this.t, Math.min(1, dt * 1.6)).normalize();
+    this.up.lerp(this.t, Math.min(1, dt * 1.6));
+    // (off a bank the driver puts their weight across: it comes level sideways well before it lands)
+    this.up.addScaledVector(this.left, -this.up.dot(this.left) * Math.min(1, dt * 4)).normalize();
   }
 
   /** The height of the snow under the middle, and in `n` its way up under skis and track. NaN: not known. */

@@ -1,5 +1,6 @@
 /** What a rider is doing, as far as drawing them goes. */
-export const enum Doing { Standing, Riding, Air, Rail, Fallen, Walking, /** At the controls of a helicopter, on its left skid (src/heli). */ Flying, /** On the skid of a friend's: `grab` says whose and where (HeliRide). */ Aboard }
+export const enum Doing { Standing, Riding, Air, Rail, Fallen, Walking, /** At the controls of a helicopter, on its left skid (src/heli). */ Flying, /** On the skid of a friend's: `grab` says whose and where (HeliRide). */ Aboard,
+  /** Driving a snowmobile (src/sled): x..qw are the rider's own frame on it, `edge` the bar (+ left), `crouch` its springs, `grab` its colour, `slide` the brake. */ Sledding }
 /** The grab held: 0 none, else 1 + its place in CrewModel's GRAB_KINDS (all ten). */
 export type GrabLook = number;
 const GRABS = 10;
@@ -46,7 +47,7 @@ export function unpack(v: DataView, m: Motion): number {
   m.x = v.getFloat32(8); m.y = v.getFloat32(12); m.z = v.getFloat32(16);
   m.qx = v.getInt16(20) / Q; m.qy = v.getInt16(22) / Q; m.qz = v.getInt16(24) / Q; m.qw = v.getInt16(26) / Q;
   const len = Math.hypot(m.qx, m.qy, m.qz, m.qw);
-  if (doing > Doing.Aboard || (grab > GRABS && doing !== Doing.Aboard) || !(Math.abs(m.x) + Math.abs(m.y) + Math.abs(m.z) < 1e6) || len < 0.9 || len > 1.1) return NaN;
+  if (doing > Doing.Sledding || (grab > GRABS && doing !== Doing.Aboard) || !(Math.abs(m.x) + Math.abs(m.y) + Math.abs(m.z) < 1e6) || len < 0.9 || len > 1.1) return NaN;
   m.qx /= len; m.qy /= len; m.qz /= len; m.qw /= len;
   m.vx = v.getInt16(28) / V; m.vy = v.getInt16(30) / V; m.vz = v.getInt16(32) / V;
   m.rush = 1 + v.getUint8(34) / 255;

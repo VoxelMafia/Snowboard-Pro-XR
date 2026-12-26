@@ -58,6 +58,20 @@ describe('the snowmobile over the snow', () => {
     }
   });
 
+  it('left by its driver it rolls to a stop on a slope, stays there and never backs up', () => {
+    for (const yaw of [Math.PI, 0]) {
+      const d = new SledDrive(world(hill(25)));
+      d.place(0, 0, 0, yaw);
+      run(d, 2, 1);
+      const h = { gas: 0, brake: 0.6, steer: 0, halt: true };
+      for (let i = 0; i < 12 / DT; i++) d.step(DT, h);
+      expect(Math.abs(d.speed)).toBeLessThan(0.05);
+      const { x, z } = d.position;
+      for (let i = 0; i < 5 / DT; i++) d.step(DT, h);
+      expect(Math.hypot(d.position.x - x, d.position.z - z)).toBeLessThan(0.05);
+    }
+  });
+
   it('steers to the left with + and backs round the other way', () => {
     const d = new SledDrive(world(() => 0));
     d.place(0, 0, 0, 0);
