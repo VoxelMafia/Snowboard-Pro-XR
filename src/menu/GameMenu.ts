@@ -10,10 +10,10 @@ import { toward } from './Focus';
 import type { TrackCard, TrackSource } from './TrackMenu';
 import { Choice, el, nudge } from './controls';
 import { keysPicture } from './KeysPicture';
+import { gameAddress, passOn } from '../app/PassOn';
+import { DARE, type DareSource } from '../app/Dares';
 
 const NAME = 'sbx.name';
-/** Where an invite leads when the game is running on somebody's own computer, which nobody else can open. */
-const PUBLIC = 'https://voxelmafia.github.io/Snowboard-Pro-XR/';
 /** Standing invite to the game's Discord server. */
 const DISCORD = 'https://discord.gg/WHBTTWzCKG';
 const PROBLEMS: Record<RoomProblem, string> = {
@@ -70,6 +70,7 @@ export class GameMenu {
   private riding = false;
   private device: Device = 'mouse';
   private tracks: TrackSource | null = null;
+  private dares: DareSource | null = null;
   private readonly compact = matchMedia(COMPACT);
 
   private readonly root = el('div', { className: 'menu', hidden: true });
@@ -100,6 +101,10 @@ export class GameMenu {
   private readonly note = el('p', { className: 'note' });
   /** The player's level and points over all visits. */
   private readonly rank = el('span', { className: 'rank' });
+  /** A friend's dare that opened this page, or what is wrong with the link; and the buttons that send one's own. */
+  private readonly notice = el('div', { className: 'notice', hidden: true }, el('h2'), el('p'));
+  private readonly dareHere = this.dareButton(() => this.tracks?.current ?? null);
+  private readonly dareListed = this.dareButton(() => this.listed);
   private readonly scoreNote = el('p');
   /** Which list the Scores page shows: a track's best ever, or (null) this visit. */
   private readonly list: Choice;
@@ -160,9 +165,9 @@ export class GameMenu {
     });
     const page = (title: string, ...kids: Node[]): HTMLElement => el('section', {}, el('h2', { textContent: title }), ...kids);
     this.pages = {
-      tracks: page('Tracks', el('div', { className: 'row' }, this.trackNote, this.free, ...this.invites('Copy link to this track')), this.grid),
+      tracks: page('Tracks', el('div', { className: 'row' }, this.trackNote, this.free, ...this.invites('Copy link to this track'), this.dareHere), this.grid),
       friends: page('Ride with friends', el('label', { className: 'field' }, 'Your name', this.name), this.outside, this.lobby, this.note),
-      scores: page('Scores', this.list.root, this.scoreNote, el('table', { className: 'scores' }, el('thead', {}, this.tricks), this.scoreRows)),
+      scores: page('Scores', el('div', { className: 'row' }, this.list.root, this.dareListed), this.scoreNote, el('table', { className: 'scores' }, el('thead', {}, this.tricks), this.scoreRows)),
       settings: page('Settings', ...this.groups(button)),
     };
     this.panel.append(...Object.values(this.pages));
@@ -177,7 +182,7 @@ export class GameMenu {
     this.full.hidden = !document.fullscreenEnabled;
     document.addEventListener('fullscreenchange', () => this.draw());
     const bar = el('div', { className: 'bar' }, el('a', { href: DISCORD, target: '_blank', rel: 'noopener', textContent: 'Discord' }), this.full, this.back);
-    this.root.append(el('div', { className: 'screen' }, el('h1', {}, 'Snowboard ', el('b', { textContent: 'Pro XR' }), this.rank), this.nav, this.panel, dock, this.prompts, bar));
+    this.root.append(el('div', { className: 'screen' }, el('h1', {}, 'Snowboard ', el('b', { textContent: 'Pro XR' }), this.rank), this.nav, this.notice, this.panel, dock, this.prompts, bar));
 
     // Keys in here are for the menu, not for the rider behind it.
     this.root.addEventListener('keydown', (ev) => { this.key(ev); ev.stopPropagation(); });
@@ -212,6 +217,25 @@ export class GameMenu {
   setTracks(source: TrackSource | null): void {
     this.tracks = source;
     this.draw();
+  }
+
+  /** Friends dared to beat a run (see Dares). */
+  setDares(dares: DareSource): void {
+    this.dares = dares;
+    this.draw();
+  }
+
+  private dareButton(track: () => string | null): HTMLButtonElement {
+    const b = el('button', { type: 'button', textContent: DARE, hidden: true });
+    b.onclick = async () => {
+      const id = track(), link = id === null ? null : this.dares?.link(id);
+      if (!link) return;
+      const said = await passOn(link.url, link.text);
+      if (!said) return;
+      b.textContent = said;
+      setTimeout(() => { b.textContent = DARE; }, 2000);
+    };
+    return b;
   }
 
   get trackSource(): TrackSource | null { return this.tracks; }
@@ -377,7 +401,7 @@ export class GameMenu {
 
   /** The address that brings a friend here: into the room, and onto the track picked. */
   private get address(): string {
-    const own = /^(localhost$|127\.|\[::1\])/.test(location.hostname), base = own ? PUBLIC : location.origin + location.pathname;
+    const base = gameAddress();
     const here = this.room.state === 'in' ? roomLink(base, this.room.code) : base;
     return this.tracks ? this.tracks.address(here) : here;
   }
@@ -428,6 +452,12 @@ export class GameMenu {
 
     const rider = this.tracks?.rider;
     this.rank.textContent = rider ? `Level ${rider.level}, ${points(rider.points)} points` : '';
+
+    const told = this.dares?.notice ?? null;
+    this.notice.hidden = !told || this.inside || this.page !== 'ride' || room.state === 'in';
+    if (told) { this.notice.firstElementChild!.textContent = told.title; this.notice.lastElementChild!.textContent = told.text; }
+    if (this.page === 'tracks') this.dareHere.hidden = !this.dares?.has(this.tracks?.current ?? null);
+    if (this.page === 'scores') this.dareListed.hidden = !this.dares?.has(this.listed);
 
     this.panel.hidden = !this.inside;
     for (const p of Object.keys(this.pages) as (keyof typeof this.pages)[]) this.pages[p].hidden = p !== this.page;
