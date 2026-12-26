@@ -64,8 +64,9 @@ export class Competition implements Words {
   trickChain = '';
   /** What the line is: a trick, a small thing (an edge saved, a hop), a fall, or a call that is no trick (a countdown, a finish). */
   trickKind: 'trick' | 'small' | 'fall' | 'call' = 'trick';
-  /** Moves with every chain of two tricks or more that is banked; what it brought, "+4,530 x3". */
+  /** Moves with every chain of two tricks or more that is banked: "Combo x3" and what it brought, "+4,530". */
   bankSeq = 0;
+  bankName = '';
   bankText = '';
   /** Seconds left before the chain banks, as a share of the whole (0 without a chain). */
   get chainLeft(): number {
@@ -187,7 +188,7 @@ export class Competition implements Words {
   private chainTimes = 1;
   private onBank(banked: number, links: number): void {
     if (this.paused) return;
-    if (links > 1) { this.bankText = `+${points(banked)}${this.chainTimes > 1 ? ` x${this.chainTimes}` : ''}`; this.bankSeq++; }
+    if (links > 1) { this.bankName = this.chainTimes > 1 ? `Combo x${this.chainTimes}` : 'Combo'; this.bankText = `+${points(banked)}`; this.bankSeq++; }
     this.score += banked;
     if (banked > this.combo) this.combo = banked;
     this.pointsText = points(this.score);

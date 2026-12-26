@@ -123,19 +123,31 @@ export function gate(w: PlaceWorld, a: PlaceAsk, out: Place): Place {
   return out;
 }
 
+/** A roll of the ground before a word may lift it this far, m. */
+const LIFT = 2.6;
+/** How far the place judged last is lifted. */
+let lifted = 0;
+
 /** What speaks against a word `ahead` m down the line and `off` m beside it. */
 function judge(w: PlaceWorld, a: PlaceAsk, ahead: number, off: number, rs: number, rl: number, ds: number, dl: number, n: number): number {
   const rx = -a.dz, rz = a.dx, cx = a.x + a.dx * ahead + rx * off, cz = a.z + a.dz * ahead + rz * off, half = a.width * 0.46;
   const mid = w.ground(cx, cz), left = w.ground(cx - rx * half, cz - rz * half), right = w.ground(cx + rx * half, cz + rz * half);
-  const foot = footOf(left, mid, right);
+  const flat = footOf(left, mid, right);
   let cost = Math.max(0, Math.abs(right - left) - 3) * 0.4;
-  // Seen from here, and from half way?
+  // Seen down to its foot, from here and from half way? A roll in between lifts it, up to a point.
+  let foot = flat;
   for (let e = 0; e < 2; e++) {
-    const f = e * 0.45 * ahead, ex = a.x + a.dx * f, ez = a.z + a.dz * f, ey = (e === 0 ? a.y : w.ground(ex, ez)) + EYE, ty = foot + a.height * 0.3;
-    for (let i = 1; i <= 5; i++) {
-      const t = i / 6, x = ex + (cx - ex) * t, z = ez + (cz - ez) * t, y = ey + (ty - ey) * t;
-      if (w.ground(x, z) > y) { cost += 3; break; }
+    const f = e * 0.45 * ahead, ex = a.x + a.dx * f, ez = a.z + a.dz * f, ey = (e === 0 ? a.y : w.ground(ex, ez)) + EYE;
+    for (let i = 1; i <= 6; i++) {
+      const t = i / 6.4;
+      foot = Math.max(foot, ey + (w.ground(ex + (cx - ex) * t, ez + (cz - ez) * t) - ey) / t + 0.2);
     }
+  }
+  if (foot - flat > LIFT) { cost += Math.min(6, 1.5 + (foot - flat - LIFT)); foot = flat + LIFT; }
+  lifted = foot - flat;
+  cost += lifted * 0.3;
+  for (let e = 0; e < 2; e++) {
+    const f = e * 0.45 * ahead, ex = a.x + a.dx * f, ez = a.z + a.dz * f, ey = (e === 0 ? a.y : w.ground(ex, ez)) + EYE;
     for (let i = 1; i <= 7; i++) {
       const t = i / 7.5, x = ex + (cx - ex) * t, z = ez + (cz - ez) * t;
       if (w.crown(x, ey + (foot + a.height * 0.5 - ey) * t, z)) cost += 1.2;
@@ -171,7 +183,7 @@ function set(w: PlaceWorld, a: PlaceAsk, ahead: number, off: number, side: numbe
   out.x = a.x + a.dx * ahead + rx * off;
   out.z = a.z + a.dz * ahead + rz * off;
   const mid = w.ground(out.x, out.z);
-  out.y = footOf(w.ground(out.x - rx * half, out.z - rz * half), mid, w.ground(out.x + rx * half, out.z + rz * half));
+  out.y = footOf(w.ground(out.x - rx * half, out.z - rz * half), mid, w.ground(out.x + rx * half, out.z + rz * half)) + lifted;
   out.over = out.y - mid;
   // It looks at the spot of the line the rider reads it from, half way there.
   const lx = a.x + a.dx * ahead * 0.45 - out.x, lz = a.z + a.dz * ahead * 0.45 - out.z;

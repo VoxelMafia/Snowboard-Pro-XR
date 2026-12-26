@@ -145,6 +145,7 @@ export class TrickWords {
         // Ridden past: the first letters go just before it leaves the picture, the rest as the eye goes by.
         const to = (w.x - this.eye.x) * w.dx + (w.z - this.eye.z) * w.dz;
         if (w.age > w.life || to < (w.side === 0 ? w.near + 0.6 * pace : 0.3 * pace + 3)) w.leaving = 0;
+        else if (w.side === 0 && f.view > 0 && w.age > 0.9 && this.look.set(w.x, w.y + w.mesh.height * 0.8, w.z).sub(f.origin).project(f.camera).y > 1) w.leaving = 0; // (it goes up out of the picture)
       } else w.leaving += dt;
       if (w.leaving > OUT + OUT_ALL) { this.drop(w); continue; }
       w.mesh.group.position.set(w.x - f.origin.x, w.y - f.origin.y, w.z - f.origin.z);
@@ -181,7 +182,7 @@ export class TrickWords {
 
   private say(f: WordFrame, bank = false): void {
     const c = this.c, st = f.physics.state, speed = f.physics.speed, kind = bank ? 'trick' : c.trickKind;
-    const name = bank ? 'Combo' : c.trickText, gold = bank ? c.bankText : c.trickChain ? `${c.trickPoints} ${c.trickChain}` : c.trickPoints;
+    const name = bank ? c.bankName : c.trickText, gold = bank ? c.bankText : c.trickChain ? `${c.trickPoints} ${c.trickChain}` : c.trickPoints;
     if (!name || name === 'Air') return; // (a hop is no trick: it only keeps the chain alive)
     const p = poster(name, gold, measure);
     // (a fall, or a new call: what stood there is over)

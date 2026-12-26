@@ -18,9 +18,10 @@ body:has(.touchpad) .score-hud { top: calc(60px + env(safe-area-inset-top)); }
 }
 .score-hud .pts { font-size: 36px; line-height: 1.1; display: flex; justify-content: flex-end; height: 1.1em; }
 /* The points are a counter: every digit is a strip of ten that slides in its cell, units first. The strips keep their
-   distance, so the glow round one digit never shows a piece of the next. */
+   distance, so the glow round one digit never shows a piece of the next, and fade out at the cell's edge. */
 .score-hud .place, .score-hud .comma { display: none; }
-.score-hud .counts .place.on { display: block; width: .51em; height: 1.1em; clip-path: inset(-.28em -.5em); }
+.score-hud .counts .place.on { display: block; width: .51em; height: 1.1em; box-sizing: content-box; padding: .2em .5em; margin: -.2em -.5em; -webkit-mask-image: var(--slot); mask-image: var(--slot); }
+.score-hud .pts { --slot: linear-gradient(transparent, #000 .26em, #000 calc(100% - .24em), transparent); }
 .score-hud .counts .comma.on { display: block; width: .24em; }
 .score-hud .counts .plain { display: none; }
 .score-hud .strip { display: block; transition: transform .75s cubic-bezier(.2, 1.25, .35, 1) var(--turn, 0ms); }

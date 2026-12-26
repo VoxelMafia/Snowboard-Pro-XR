@@ -14,7 +14,7 @@ describe('a trick name set as a poster', () => {
   it('breaks a long name into short lines and keeps a short one whole', () => {
     expect(texts('FS 360')).toEqual(['FS 360']);
     expect(texts('FS Double Cork 1080 Mute', '+4,080')).toEqual(['FS DOUBLE', 'CORK 1080', 'MUTE', '+4,080']);
-    expect(texts('Cab 540 (switch)').join(' ')).toBe('CAB 540 SWITCH');
+    expect(texts('Cab 540 (switch)').join(' ')).toBe('CAB 540 TO SWITCH');
   });
   it('never gets wider or longer than can be read at speed', () => {
     const p = poster('50-50 to Lipslide to Nose press to Boardslide rail full line transfer BS 270 out', '+12,480 x7', em);
@@ -94,7 +94,7 @@ describe('what the words say', () => {
     const value = t.chain.value;
     for (let i = 0; i < 40; i++) t.update(0.1, false);
     expect(c.bankSeq).toBe(1);
-    expect(c.bankText).toBe(`+${c.pointsText} x2`);
+    expect([c.bankName, c.bankText]).toEqual(['Combo x2', `+${c.pointsText}`]);
     expect(c.score).toBe(value);
     expect(c.chainLeft).toBe(0);
     c.call('3');

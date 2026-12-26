@@ -16,9 +16,9 @@ const STRETCH = 1.5;
  * a compact block is taken in at a glance.
  */
 export function poster(name: string, gold: string, measure: (text: string) => number): Poster {
-  const words: string[] = [];
+  const words: string[] = []; // ("Switch BS 540 (switch)": taken off and landed switch, "to switch" on a sign without brackets)
   let chars = 0;
-  for (const w of name.toUpperCase().replace(/[()]/g, '').split(/\s+/)) {
+  for (const w of name.toUpperCase().replace('(SWITCH)', 'TO SWITCH').replace(/[()]/g, '').split(/\s+/)) {
     if (!w || (chars > 0 && (chars += w.length + 1) > MAX_CHARS)) continue;
     if (chars === 0) chars = w.length;
     words.push(w.slice(0, 18));
