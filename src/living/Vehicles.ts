@@ -167,7 +167,7 @@ export class Vehicles {
     this.sleds = new THREE.InstancedMesh(sledGeometry(), mat.clone(), n);
     this.sleds.frustumCulled = false;
     this.cat = new THREE.Mesh(catGeometry(), mat);
-    this.heli = new HeliModel(!light, false);
+    this.heli = new HeliModel(!light);
     this.heli.power = 1;
     this.heli.root.visible = false;
     // (single meshes keep frustum culling: their bounds follow the matrix; the instanced sleds move too far for theirs)
