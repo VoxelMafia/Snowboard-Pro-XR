@@ -1,5 +1,5 @@
 // node tools/loop/startpicture.mjs <dist> [frame] [out]   -> public/start.webp
-// The picture index.html shows until the mountain is there: one of the first turns of the ride behind
+// The picture behind the loading screen of index.html: one of the first turns of the ride behind
 // the menu, so it fades into the live game as if it had always run. Make it again when the summit or its light changes. 21:9, fitted by
 // height like the camera's lens, so it matches on every narrower screen.
 import fs from 'node:fs'; import { launch, serve } from './browser.mjs';

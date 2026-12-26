@@ -502,6 +502,9 @@ export class TerrainRenderer {
     this.packTrees();
   }
 
+  /** How much of the snow in range stands, 0..1. */
+  get built(): number { return this.inRange.size > 0 ? 1 - this.wanted.size / this.inRange.size : 0; }
+
   update(riderS: number, riderL = 0): void {
     const spline = this.gen.spline, inRange = this.inRange, wanted = this.wanted;
     const n = this.patches.length > 1 ? spline.charts(riderS, riderL, this.charts) : 1;

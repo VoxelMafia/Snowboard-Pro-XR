@@ -8,8 +8,240 @@
   <meta property="og:title" content="Snowboard Pro XR" /><meta property="og:description" content="Deep powder, big air, last light. Ride in your browser, with friends or in VR." />
   <meta property="og:image" content="https://voxelmafia.github.io/Snowboard-Pro-XR/share.jpg" /><meta property="og:image:type" content="image/jpeg" /><meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="A snowboarder in deep powder below jagged peaks at sundown" /><meta name="twitter:card" content="summary_large_image" />
-  <style>html,body{margin:0;height:100%;overflow:hidden;background:#000}
-  /* The first turn of the ride, there before any code is: main.ts fades the live mountain in over it (tools/loop/startpicture.mjs makes it). */
-  #start{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}</style></head>
-  <body><img id="start" src="/start.webp" alt="" /><script type="module" src="/src/main.ts"></script></body>
+  <link rel="preload" href="/src/score/fonts/anton-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <style>
+  @font-face { font-family: 'Anton Start'; src: url('/src/score/fonts/anton-latin.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: block; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a1424; }
+  /* The loading screen, there before any code is. A board carves its line across as the game loads, and the night over the
+     picture lifts with it, until the live mountain takes the picture's place (tools/loop/startpicture.mjs makes it).
+     Everything that moves is a transform or an opacity: the browser goes on moving those while the game keeps the page busy. */
+  #start {
+    --ink: #0a1424; --neon: #5dff3b; --side: max(4vw, 20px, env(safe-area-inset-left)); --low: max(5vh, 22px, env(safe-area-inset-bottom));
+    position: fixed; inset: 0; z-index: 1000; overflow: hidden; color: #fff; font: 600 clamp(15px, min(1.25vw, 2.1vh), 32px)/1.4 system-ui, sans-serif;
+    -webkit-user-select: none; user-select: none; cursor: default;
+  }
+  #start > div, #start .view > * { position: absolute; inset: 0; }
+  #start .view { background: linear-gradient(#5a5f97, #c49a92 62%, #8d93b8); }
+  #start img { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .5s; }
+  #start .night { background: linear-gradient(rgba(7, 15, 32, .88), rgba(16, 28, 58, .84) 60%, rgba(10, 20, 36, .9)); }
+  #start .foot { background: linear-gradient(0deg, rgba(10, 20, 36, .78), rgba(10, 20, 36, 0) 48%); }
+  #start .snow { inset: calc(-512px - 14vw) -14vh -14vw; animation: snow 9s linear infinite; will-change: transform; opacity: .85; }
+  #start .snow.near { inset: calc(-768px - 14vw) -14vh -14vw; animation-name: snow-near; animation-duration: 6.5s; }
+  @keyframes snow { from { transform: rotate(-14deg); } to { transform: rotate(-14deg) translateY(512px); } }
+  @keyframes snow-near { from { transform: rotate(-14deg); } to { transform: rotate(-14deg) translateY(768px); } }
+  #start .ride { inset: auto var(--side) calc(var(--low) + 1.4em); height: 5.2em; }
+  #start .ride > *, #start .done svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  #start .ride .done { inset: 0 0 0 -3em; width: auto; overflow: hidden; transform: translateX(-100%); }
+  #start .done svg { left: 3em; width: calc(100% - 3em); transform-origin: 0 0; }
+  #start .done i { position: absolute; inset: 0; transform: translateX(100%); }
+  #start path { fill: none; stroke-linecap: round; }
+  #start .ahead path { stroke: #fff; stroke-opacity: .4; stroke-width: 2; stroke-dasharray: 1 9; }
+  #start .done .glow { stroke: var(--neon); stroke-opacity: .3; stroke-width: 13; }
+  #start .done .edge { stroke: var(--neon); stroke-width: 5; }
+  #start .done .cut { stroke: #f4fff0; stroke-width: 2.2; }
+  #start .ride .board { inset: 0 auto auto 0; width: 0; height: 0; will-change: transform; }
+  #start .deck { position: absolute; left: -1.75em; top: -.46em; width: 3.5em; height: .92em; border-radius: 1em; background: var(--ink); box-shadow: 0 0 0 .16em var(--neon), 0 0 1.1em .1em var(--neon); }
+  #start .deck::before, #start .deck::after { content: ''; position: absolute; top: .16em; bottom: .16em; left: 1em; width: .22em; border-radius: .1em; background: #8fa3bb; }
+  #start .deck::after { left: auto; right: 1em; }
+  #start .spray { position: absolute; left: -1.5em; top: 0; width: .34em; height: .34em; margin: -.17em; border-radius: 50%; background: #fff; opacity: 0; animation: spray .62s ease-out infinite; }
+  @keyframes spray { 0% { opacity: .95; transform: none; } 100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(.3); } }
+  #start .words { inset: auto var(--side) calc(var(--low) + 7.2em); display: flex; align-items: flex-end; justify-content: space-between; font: 400 1em/1.2 'Anton Start', Impact, system-ui, sans-serif; letter-spacing: .03em; }
+  #start .name { font-size: min(5.6em, 11.5vw); text-transform: uppercase; white-space: nowrap; transform-origin: 0 0; text-shadow: 0 0 .5em rgba(10, 20, 36, .45); }
+  #start .name b { font-weight: 400; color: var(--neon); }
+  #start .much { font-size: min(3.4em, 9vw); }
+  #start .step { inset: auto var(--side) var(--low); }
+  #start .stop { inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; gap: 1.2em; padding: 2em; text-align: center; background: rgba(10, 20, 36, .8); }
+  #start .stop[hidden] { display: none; }
+  #start button { font: 650 1.1em/1.2 system-ui, sans-serif; padding: .8em 1.6em; color: var(--ink); background: #fff; border: 0; border-radius: .2em; cursor: pointer; }
+  #start button:focus-visible { outline: .18em solid var(--neon); outline-offset: .15em; }
+  @media (max-aspect-ratio: 1/1) { #start .name { font-size: 11.5vw; } #start .words { flex-wrap: wrap; } #start .much { font-size: 9vw; } }
+  @media (max-height: 460px) { #start .ride { height: 3.8em; } #start .words { bottom: calc(var(--low) + 5.6em); } #start .name { font-size: 3.2em; } #start .much { font-size: 2.6em; } }
+  @media (prefers-reduced-motion: reduce) { #start :is(.snow, .spray) { display: none; } }
+  </style></head>
+  <body>
+  <div id="start" role="progressbar" aria-label="Loading Snowboard Pro XR" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <div class="view"><img src="/start.webp" alt="" fetchpriority="high" /><div class="night"></div><div class="foot"></div><div class="snow"></div><div class="snow near"></div></div>
+    <div class="ride"><svg class="ahead"><path /></svg><div class="done"><i><svg><path class="glow" /><path class="edge" /><path class="cut" /></svg></i></div>
+      <div class="board"><i class="spray" style="--x:-3.4em;--y:-1.5em"></i><i class="spray" style="--x:-4.4em;--y:-.7em;animation-delay:-.13s"></i><i class="spray" style="--x:-3.8em;--y:1.3em;animation-delay:-.24s"></i><i class="spray" style="--x:-2.6em;--y:-2em;animation-delay:-.35s"></i><i class="spray" style="--x:-4.8em;--y:.5em;animation-delay:-.44s"></i><i class="spray" style="--x:-3em;--y:1.9em;animation-delay:-.53s"></i><i class="deck"></i></div></div>
+    <div class="words"><span class="name">Snowboard <b>Pro XR</b></span><span class="much" aria-hidden="true">0%</span></div>
+    <div class="step">Loading the game</div>
+    <div class="stop" hidden><p></p><button type="button">Try again</button></div>
+  </div>
+  <script>
+  /*
+   * The loading screen at work. The bar shows time: how long it has been, out of that and what is still to come. What is to
+   * come is known from the bytes loaded so far and the parts of the mountain that stand (src/app/Loading.ts reports them), and
+   * from how long this device took the last time. Between two reports the board rides on at that pace and slows down short of
+   * the next one, never past it. FILES, the game's files and their sizes, comes from tools/loading/files.ts.
+   */
+  (() => {
+    const root = document.getElementById('start'), $ = (q) => root.querySelector(q);
+    const ride = $('.ride'), done = $('.done'), inner = $('.done i'), board = $('.board'), night = $('.night'), img = $('img'), much = $('.much'), step = $('.step'), name = $('.name');
+    const KEEP = 'load.times', now = () => performance.now(), slow = matchMedia('(pointer: coarse)').matches;
+    /** ms: running the game's code, the shaders and the mountain after it, and the first pictures. */
+    let run = slow ? 2500 : 1000, build = slow ? 8000 : 5500, first = slow ? 800 : 400;
+    try { const k = JSON.parse(localStorage.getItem(KEEP)); if (k.run > 0 && k.build > 0 && k.first > 0) ({ run, build, first } = k); } catch { /* none kept */ }
+
+    // --- Snow in the air: a tile each for the far and the near flakes, sliding by its own size over and over ---
+    const flakes = (el, wide, high, n, from, to) => {
+      const c = document.createElement('canvas'), g = c.getContext('2d');
+      c.width = wide; c.height = high;
+      for (let i = 0; i < n; i++) {
+        const r = from + (to - from) * Math.random() ** 2, x = Math.random() * wide, y0 = Math.random() * high;
+        for (const dx of [-wide, 0, wide]) for (const dy of [-high, 0, high]) {
+          const f = g.createRadialGradient(x + dx, y0 + dy, 0, x + dx, y0 + dy, r);
+          f.addColorStop(0, `rgba(255, 255, 255, ${0.5 + 0.5 * (i % 5) / 4})`); f.addColorStop(0.35, 'rgba(255, 255, 255, .45)'); f.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          g.fillStyle = f; g.fillRect(x + dx - r, y0 + dy - r, 2 * r, 2 * r);
+        }
+      }
+      el.style.background = `url(${c.toDataURL()})`;
+    };
+    flakes($('.snow'), 512, 512, 34, 1.4, 3); flakes($('.near'), 768, 768, 24, 2.5, 6.5);
+    if (img.complete && img.naturalWidth) img.style.opacity = 1; else img.onload = () => { img.style.opacity = 1; };
+
+    // --- The line and what moves with it ---
+    let w = 1, h = 1, turns = 4;
+    const y = (p) => h * (0.5 + 0.3 * Math.sin(p * turns * 2 * Math.PI));
+    const lean = (p) => Math.atan2(y(p + 0.002) - y(p - 0.002), w * 0.004) * 180 / Math.PI;
+    const layOut = () => {
+      w = ride.clientWidth; h = ride.clientHeight;
+      // (the picture, 21:9 and fitted by height, was taken beside the wide menu: its helicopter is 0.097 of the width right of the middle. Put where the
+      // live one will be: as far beside this menu, or in the middle behind a small one. BESIDE and COMPACT in src/menu/GameMenu.ts)
+      const all = innerHeight * 21 / 9, beside = matchMedia('(max-height: 560px), (max-width: 760px), (max-aspect-ratio: 1/1)').matches ? 0 : 0.12;
+      img.style.objectPosition = all > innerWidth ? `${Math.max(innerWidth - all, Math.min(0, (innerWidth - all) / 2 + beside * innerWidth - 0.097 * all))}px 50%` : '';
+      turns = Math.max(2, Math.min(7, Math.round(w / h / 2.4)));
+      let d = `M0 ${y(0)}`;
+      for (let i = 1; i <= 240; i++) d += `L${(i / 240 * w).toFixed(1)} ${y(i / 240).toFixed(1)}`;
+      for (const p of root.querySelectorAll('path')) p.setAttribute('d', d);
+    };
+    /** Where the board is `t` ms into this stretch: from `a` to `b` in `ms`, after making up what it was behind (`gap`). */
+    let leg = { a: 0, b: 0.01, gap: 0, ms: 1000, from: 0 }, over = false;
+    const at = (t) => { const u = t / leg.ms; return leg.a + (leg.b - leg.a) * (u < 0.8 ? u : 1 - 0.2 * Math.exp((0.8 - u) / 0.2)) - leg.gap * Math.exp(-t / 110); };
+    const shown = () => at(now() - leg.from);
+    const place = (p) => `translate(${p * w}px, ${y(p)}px) rotate(${lean(p)}deg)`;
+    let moves = [];
+    // (where they stand without an animation too: a new one takes a frame to begin)
+    const stand = (p) => {
+      board.style.transform = place(p); done.style.transform = `translateX(${(p - 1) * w}px)`; inner.style.transform = `translateX(${(1 - p) * w}px)`;
+      night.style.opacity = 1 - p; img.style.transform = `scale(${1.09 - 0.09 * p})`;
+    };
+    /** `where`: [offset 0..1, p] over `ms`; `off`: where the board goes from there. */
+    const move = (where, ms, off) => {
+      const old = moves, to = (el, f, end) => {
+        const steps = where.map(([offset, p]) => ({ offset, ...f(p) }));
+        return el.animate([...steps, { ...(end ?? steps.at(-1)), offset: 1 }], { duration: ms, fill: 'both' });
+      };
+      moves = [
+        to(board, (p) => ({ transform: place(p) }), off),
+        to(done, (p) => ({ transform: `translateX(${(p - 1) * w}px)` })), to(inner, (p) => ({ transform: `translateX(${(1 - p) * w}px)` })),
+        to(night, (p) => ({ opacity: 1 - p })), to(img, (p) => ({ transform: `scale(${1.09 - 0.09 * p})` })),
+      ];
+      for (const m of old) m.cancel();
+    };
+    const go = (a, b, ms) => {
+      if (over) return;
+      const p = Math.max(0, shown());
+      a = Math.max(a, p); b = Math.max(b, a + 0.004);
+      leg = { a, b, gap: a - p, ms, from: now() };
+      stand(p);
+      const all = ms * 2.2;
+      move(Array.from({ length: 33 }, (_, i) => [(i / 32) ** 2, at(all * (i / 32) ** 2)]), all);
+    };
+    /** `left` ms still to come, the next report due in `next`. */
+    const report = (left, next, text) => {
+      const t = now(), all = t + left;
+      if (text && step.textContent !== text) step.textContent = text;
+      go(Math.min(0.98, t / all), Math.min(0.985, (t + next) / all), Math.max(100, next));
+    };
+    const count = () => {
+      const p = over ? 100 : Math.max(0, Math.floor(shown() * 100));
+      if (much.textContent !== `${p}%`) { much.textContent = `${p}%`; root.setAttribute('aria-valuenow', p); }
+      if (!over) setTimeout(count, 100); // (not every frame: that would have the page drawn anew each time)
+    };
+
+    // --- When it goes wrong ---
+    const stop = (text) => {
+      if (over || document.querySelector('body > pre')) return; // (the game itself has said why: src/core/ConsoleBoot.ts)
+      $('.stop p').textContent = text; $('.stop').hidden = false; $('button').focus();
+    };
+    $('button').onclick = () => location.reload();
+    let began = 0, stands = 0;
+    const broke = () => setTimeout(() => { if (!stands) stop('The game did not start in this browser.'); }, 3000);
+    addEventListener('error', broke); addEventListener('unhandledrejection', broke);
+    // The menu is already there underneath: nothing is to be chosen in it unseen.
+    const deaf = (e) => { if (!$('.stop').contains(e.target)) e.stopPropagation(); };
+    for (const k of ['keydown', 'click']) document.addEventListener(k, deaf, true);
+
+    // --- The game's end of it ---
+    let last = 0, heard = 0;
+    window.loading = {
+      /** `c` 0..1 of the mountain stands. */
+      part(c, text) {
+        const t = heard = now();
+        if (!stands) { stands = t; if (began) run = t - began; } else if (t - last < 300 && step.textContent === text) return;
+        last = t;
+        const all = c > 0.15 ? (build + (t - stands) / c) / 2 : build, left = all * (1 - c) + first;
+        report(left, Math.max(first, left * 0.3), text);
+      },
+      /** The first picture of the live mountain is on the screen, under this one; `title`: the menu's name of the game. */
+      done(title) {
+        if (over) return;
+        try { if (began && !document.hidden) localStorage.setItem(KEEP, JSON.stringify({ run: Math.round(run), build: Math.round(heard - stands), first: Math.round(now() - heard) })); } catch { /* not kept */ }
+        const p = Math.max(0, shown());
+        over = true; count(); step.textContent = '';
+        root.style.pointerEvents = 'none';
+        // The board finishes its line and shoots off; the picture gives way; the name goes to its place in the menu.
+        move(Array.from({ length: 21 }, (_, i) => [i / 40, p + (1 - p) * i / 20]), 500, { transform: `translate(${w + innerWidth * 0.4}px, ${y(1) - h}px) rotate(-14deg)` });
+        const fade = (el, delay, duration) => el.animate([{ opacity: 1 }, { opacity: 0 }], { delay, duration, fill: 'both' });
+        fade($('.view'), 250, 520); fade(ride, 280, 220); fade(much, 150, 200);
+        const to = title && title.offsetParent && title.getBoundingClientRect(), from = name.getBoundingClientRect();
+        if (to && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          title.style.visibility = 'hidden';
+          const k = parseFloat(getComputedStyle(title).fontSize) / parseFloat(getComputedStyle(name).fontSize);
+          name.animate([{ transform: 'none' }, { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${k})` }], { delay: 30, duration: 520, easing: 'cubic-bezier(.5, 0, .1, 1)', fill: 'both' });
+        } else fade(name, 150, 400);
+        for (const k of ['keydown', 'click']) document.removeEventListener(k, deaf, true);
+        removeEventListener('error', broke); removeEventListener('unhandledrejection', broke); removeEventListener('resize', fit);
+        setTimeout(() => { root.remove(); if (title) title.style.visibility = ''; }, 800);
+      },
+    };
+    const fit = () => { layOut(); go(leg.a, leg.b, leg.ms); };
+    addEventListener('resize', fit);
+    layOut(); count();
+
+    // --- The game's files ---
+    const files = window.FILES;
+    if (!files) return report(run + build, run, 'Building the mountain'); // (the dev server: the page asks for them itself)
+    const add = (tag, more) => new Promise((ok, no) => document.head.append(Object.assign(document.createElement(tag), { crossOrigin: 'anonymous', onload: ok, onerror: no }, more)));
+    const css = Promise.all(files.css.map((href) => add('link', { rel: 'stylesheet', href }).catch(() => undefined)));
+    let size = 0, got = 0, told = -1000;
+    const t0 = now();
+    const loaded = () => {
+      const t = now();
+      if (t - told < 120) return;
+      told = t;
+      const rate = t - t0 > 150 && got > 3e4 ? got / (t - t0) : 4000, left = Math.max(0, size - got) / rate;
+      report(left + run + build, Math.max(300, left));
+    };
+    /** Into the browser's cache, where the page's own request finds it, counted on the way. */
+    const pull = async (url) => {
+      const r = await fetch(url, { credentials: 'same-origin' });
+      if (!r.ok || !r.body) return;
+      for (const from = r.body.getReader(); ;) { const { done: end, value } = await from.read(); if (end) break; got += value.length; loaded(); }
+      void add('link', { rel: 'modulepreload', href: url }).catch(() => undefined);
+    };
+    for (const [, n] of files.js) size += n;
+    loaded();
+    // (the mountain's own thread asks for its code later: here already, it need not wait then)
+    for (const url of files.later) void fetch(url, { credentials: 'same-origin', priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => undefined);
+    void Promise.all(files.js.map(([url]) => pull(url).catch(() => undefined))).then(() => css).then(async () => {
+      report(run + build, run, 'Building the mountain');
+      // (on the screen first: from here the game's code keeps the page busy for a second; a page in the background gets no frames)
+      await new Promise((go) => { requestAnimationFrame(() => setTimeout(go)); setTimeout(go, 60); });
+      began = now();
+      return add('script', { type: 'module', src: files.js[0][0] });
+    }).catch(() => stop('The game could not be loaded. Is there a connection?'));
+  })();
+  </script>
+  <script type="module" src="/src/main.ts"></script></body>
 </html>
