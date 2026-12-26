@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EventBus, type LandingEvent } from '../src/core/EventBus';
 import { DesktopController } from '../src/input/DesktopController';
 import { PAD, type PadLike } from '../src/input/GamepadInput';
-import { HintPlan, type HintRide } from '../src/input/RideHints';
+import { HINTS, HintPlan, onPad, ORDER, type HintRide } from '../src/input/RideHints';
 import { createInput } from '../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { InclinedPlane } from './helpers';
@@ -208,5 +208,17 @@ describe('first-ride hints', () => {
       expect(p.step(1, still)).toBe(-1);
     }
     expect(new HintPlan(s).done).toBe(true);
+  });
+  it('each hand learns on its own: the pad is still new to someone who knows the keys', () => {
+    const s = store();
+    new HintPlan(s).step(1, { ...still, steered: true, jumped: true });
+    expect(new HintPlan(s).step(1, still)).toBe(2);
+    expect(new HintPlan(s, 'sbx.padHints').step(1, still)).toBe(0);
+    for (const hand of ['keys', 'pad', 'touch'] as const) for (const d of ORDER) expect(HINTS[hand][d], `${hand} ${d}`).toMatch(/\S/);
+  });
+  it('a PlayStation pad hears its own names', () => {
+    expect(onPad('LT', 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)')).toBe('L2');
+    expect(onPad('LT', 'Xbox 360 Controller (XInput STANDARD GAMEPAD)')).toBe('LT');
+    expect(onPad('A')).toBe('A');
   });
 });
