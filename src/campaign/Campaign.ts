@@ -321,6 +321,13 @@ export class Campaign implements Words {
     this.hooks.result(card);
   }
 
+  /** Something the result card learns a moment after the finish (the place in the world). */
+  tell(text: string): void {
+    if (!this.card || !this.done) return;
+    this.card.stats = [this.card.stats, text].filter(Boolean).join('  ·  ');
+    this.showCard();
+  }
+
   private friendIn(f: Friend, ms: number, points: number): void {
     const d = this.track?.def;
     if (!d) return;

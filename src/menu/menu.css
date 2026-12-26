@@ -104,6 +104,9 @@
 .menu .note { color: var(--mist); }
 .menu .day { display: block; font: 400 3.4em/1.1 Anton, Impact, system-ui, sans-serif; letter-spacing: .02em; text-transform: uppercase; color: var(--neon); }
 .menu .best { font-weight: 700; }
+.menu .today { flex: 1; min-height: 0; display: grid; align-content: start; gap: 1.2em 2em; }
+.menu .world table { width: 100%; max-width: 30em; }
+.menu .world p:empty { display: none; }
 .menu .scores th, .menu .scores td { padding: .28em .6em; font-size: 1em; }
 .menu :is(section, section > .row) > .choice { max-width: 26em; background: rgba(255, 255, 255, .14); }
 .menu section > p:empty { display: none; }
@@ -184,6 +187,10 @@
   .menu .groups { grid-template-columns: 1fr; }
   .menu .group h3, .menu .group:not(.now) { display: none; }
 }
+
+/* The world's list beside the line where there is width for it; only its best three where there is no height. */
+@container panel (min-width: 41em) { .menu .today:has(> .world:not([hidden])) { grid-template-columns: 1fr 1fr; } }
+@container panel (max-height: 27em) or ((max-width: 41em) and (max-height: 40em)) { .menu .world tr:nth-child(n+4):not(.me) { display: none; } }
 
 /* A low sheet's lobby: the two ways to ride without the words round them. */
 @container panel (max-height: 34em) and (max-width: 41em) {

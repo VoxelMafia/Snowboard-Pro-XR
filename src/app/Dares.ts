@@ -1,5 +1,6 @@
 import type { Campaign } from '../campaign/Campaign';
 import { isDare, readDare, trackPrint, writeDare, valueOf, type Ground, type Heard } from '../campaign/Dare';
+import type { Track } from '../campaign/TrackBuilder';
 import { shown } from '../campaign/ScoreBook';
 import { trackIndex, trackNo } from '../campaign/Tracks';
 import type { RunLine } from '../progress/BestRun';
@@ -18,6 +19,7 @@ export interface DareSource {
 
 /** On every button that sends one's own run to be beaten. */
 export const DARE = 'Challenge a friend';
+const BEAT = '#beat=';
 /** What the runs of a track are kept under. */
 export const trackKey = (id: string): string => `track.${id}`;
 
@@ -54,6 +56,17 @@ export class Dares implements DareSource {
     if (!t || !run) return null;
     const { def } = t, value = shown(def, valueOf(def, run));
     return { url: gameAddress() + writeDare(t, run, this.name(), this.ground, this.made), text: `Beat my ${value} on ${def.name}!` };
+  }
+
+  /** A run on track t as the world's list takes it: what a link carries, without a name. */
+  pack(t: Track, run: RunLine): string { return writeDare(t, run, '', this.ground, this.made).slice(BEAT.length); }
+
+  /** Ride against a run from the world's list, under this name. False: it was ridden on another version of the track. */
+  race(packed: string, name: string): boolean {
+    const heard = readDare(BEAT + packed, this.ground, this.made);
+    if (heard.kind !== 'dare') return false;
+    this.campaign.rival = { ...heard.dare, name };
+    return true;
   }
 
   /** The page was opened with this at the end of its address: to that track, the sender's ghost waiting there. */

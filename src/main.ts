@@ -116,6 +116,8 @@ import { behindGap, GapWatch } from './campaign/DeepGaps';
 import { campaignWorld } from './campaign/CampaignPlacer';
 import { LineOfDay } from './campaign/LineOfDay';
 import { LocalBook } from './campaign/ScoreBook';
+import { WorldList } from './campaign/WorldList';
+import { worldAddress } from './app/World';
 import { isDare } from './campaign/Dare';
 import { builtAt, DARE, Dares, trackKey } from './app/Dares';
 import { passOn } from './app/PassOn';
@@ -515,6 +517,8 @@ const foot = new OnFoot({
   },
 });
 const lineOfDay = new LineOfDay(browserStore());
+const worldList = worldAddress(params) ? new WorldList(worldAddress(params), browserStore(), lineOfDay) : null;
+if (worldList) worldList.onPlaced = (text) => campaign.tell(text);
 // The campaign (src/campaign): tracks that never change on the flanks of the mountain, alone or with the room.
 const campaign = new Campaign(room, new LocalBook(browserStore()), {
   say: (text, small = '') => { competition.call(text, small); if (text.length === 1 || text === 'Go!') sound.playOneShot('takeoff', text === 'Go!' ? 0.5 : 0.3, text === 'Go!' ? 1.6 : 1, 3200); },
@@ -527,7 +531,11 @@ const campaign = new Campaign(room, new LocalBook(browserStore()), {
     if (!virtualDriverMode) resultCard.show({ ...card, over: card.name, note: [card.earned, card.next].filter(Boolean).join('\n'), dare: !dares.has(campaign.current) ? '' : card.back ? `Send it back to ${card.back}` : DARE });
     if (xr.active) xr.showResult(`${card.name}  ·  ${card.title}`, [[card.main, card.stats].filter(Boolean).join('  ·  '), card.board.split('\n').slice(0, 3).join('\n'), card.earned].filter(Boolean).join('\n'));
   },
-  counted: (track, value, seconds) => lineOfDay.finished(track, value, seconds),
+  counted: (track, value, seconds) => {
+    const said = lineOfDay.finished(track, value, seconds), run = said && worldList ? bestRun.now(campaign.ghostScore(0)) : null;
+    if (run) worldList!.ridden(track, value, seconds, () => dares.pack(campaign.track!, run));
+    return said;
+  },
   friendAt: (slot) => { const p = friends.at[slot]; return p ? spline.project(p.x, p.z, riderS, friendLoc)[0]! : 0; },
   place: () => (flow.state === 'run' ? { s: riderS, l: riderL } : null),
   flying: () => heliRide.active,
@@ -2343,7 +2351,15 @@ campaign.open(params.has('today') ? lineOfDay.track.id : params.get('track'));
 if (!params.has('room')) dares.open(location.hash);
 addEventListener('hashchange', () => { if (isDare(location.hash)) location.reload(); }); // (another link opened in this window)
 goingTo.frame(true); // (the start picture is still up: the place is laid out behind it)
-menu.setTracks(campaign, lineOfDay);
+menu.setTracks(campaign, lineOfDay, worldList);
+menu.onRaceLeader = async () => {
+  const id = lineOfDay.track.id, r = await worldList?.leader();
+  if (!r) return;
+  if (!dares.race(r.run, r.name)) { worldList!.tell('That run was ridden on another version of the game.'); return; }
+  const here = campaign.current === id;
+  campaign.pick(id);
+  if (here) flow.restart(); // (it stands there already: the leader's ghost joins it at the start)
+};
 menu.setDares(dares);
 settings.onChange = (what) => {
   if (what === 'view') playView = settings.now.view;

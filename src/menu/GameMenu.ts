@@ -7,7 +7,7 @@ import { CODE_LENGTH, LETTERS, cleanCode, roomLink } from '../net/RoomCode';
 import { points, type Competition } from '../score/Competition';
 import { LIMITS, type Choices, type Settings } from './Settings';
 import { toward } from './Focus';
-import type { TodaySource, TrackCard, TrackSource } from './TrackMenu';
+import type { TodaySource, TrackCard, TrackSource, WorldSource } from './TrackMenu';
 import { Choice, el, nudge } from './controls';
 import { keysPicture } from './KeysPicture';
 import { gameAddress, passOn } from '../app/PassOn';
@@ -63,6 +63,8 @@ export class GameMenu {
   onResetGhosts: (() => void) | null = null;
   /** Settings > Export ghosts: save every kept run as a file. Returns how many runs went into it (0: none kept, no file). */
   onExportGhosts: (() => number) | null = null;
+  /** Today > Race the leader: to today's line, the leader's ghost beside the rider. */
+  onRaceLeader: (() => void) | null = null;
   page: Page = 'ride';
   /** The page is open. */
   private inside = false;
@@ -71,6 +73,7 @@ export class GameMenu {
   private device: Device = 'mouse';
   private tracks: TrackSource | null = null;
   private days: TodaySource | null = null;
+  private world: WorldSource | null = null;
   private dares: DareSource | null = null;
   private readonly compact = matchMedia(COMPACT);
 
@@ -119,6 +122,15 @@ export class GameMenu {
   private readonly lineLeft = el('p');
   private readonly lineBest = el('p', { className: 'best' });
   private readonly rideLine = el('button', { type: 'button', className: 'main', textContent: 'Ride it', onclick: () => { if (this.days) this.pickTrack(this.days.today().id); } });
+  private readonly worldRows = el('tbody');
+  private readonly worldRace = el('button', { type: 'button', textContent: 'Race the leader', onclick: () => this.onRaceLeader?.() });
+  private readonly worldAs = el('p');
+  private readonly worldJoin = el('button', { type: 'button', className: 'main', textContent: 'Join the list', onclick: () => void this.world?.join() });
+  private readonly worldOther = el('button', { type: 'button', textContent: 'Another name', onclick: () => this.world?.other() });
+  private readonly worldLeave = el('button', { type: 'button', textContent: 'Leave and delete', onclick: () => void this.world?.leave() });
+  private readonly worldNote = el('p', { className: 'note' });
+  private readonly worldList = el('div', { className: 'stack world' }, el('table', { className: 'scores' }, this.worldRows), this.worldAs,
+    el('div', { className: 'row' }, this.worldRace, this.worldJoin, this.worldOther, this.worldLeave), this.worldNote);
   private readonly free = el('button', { type: 'button', textContent: 'Free ride', onclick: () => this.pickTrack(null) });
   /** Pad buttons down last frame: each press counts once, and one held while the menu opens not at all. */
   private readonly was = { up: true, down: true, left: true, right: true, a: true, b: true, lb: true, rb: true };
@@ -171,8 +183,8 @@ export class GameMenu {
     });
     const page = (title: string, ...kids: Node[]): HTMLElement => el('section', {}, el('h2', { textContent: title }), ...kids);
     this.pages = {
-      today: page('Line of the day', el('div', { className: 'stack' }, el('div', {}, this.line, this.lineAbout), this.lineLeft, this.lineBest,
-        el('div', { className: 'row' }, this.rideLine, ...this.invites('Copy link', '', (base) => this.days?.address(base) ?? base)))),
+      today: page('Line of the day', el('div', { className: 'today' }, el('div', { className: 'stack' }, el('div', {}, this.line, this.lineAbout), this.lineLeft, this.lineBest,
+        el('div', { className: 'row' }, this.rideLine, ...this.invites('Copy link', '', (base) => this.days?.address(base) ?? base))), this.worldList)),
       tracks: page('Tracks', el('div', { className: 'row' }, this.trackNote, this.free, ...this.invites('Copy link to this track'), this.dareHere), this.grid),
       friends: page('Ride with friends', el('label', { className: 'field' }, 'Your name', this.name), this.outside, this.lobby, this.note),
       scores: page('Scores', el('div', { className: 'row' }, this.list.root, this.dareListed), this.scoreNote, el('table', { className: 'scores' }, el('thead', {}, this.tricks), this.scoreRows)),
@@ -222,10 +234,13 @@ export class GameMenu {
   /** Nothing is being read or typed. */
   get idle(): boolean { return !this.inside; }
 
-  /** The campaign's tracks: with a source the menu has a Tracks entry, with `days` one for the line of the day. */
-  setTracks(source: TrackSource | null, days: TodaySource | null = null): void {
+  /** The campaign's tracks: with a source the menu has a Tracks entry, with `days` one for the line of the day, and with `world` the world's list on its page. */
+  setTracks(source: TrackSource | null, days: TodaySource | null = null, world: WorldSource | null = null): void {
     this.tracks = source;
     this.days = days;
+    this.world = world;
+    this.worldList.hidden = !world;
+    if (world) world.onChange = () => { if (this.open) this.draw(); };
     this.draw();
   }
 
@@ -545,6 +560,20 @@ export class GameMenu {
     this.lineBest.textContent = t.runs ? `Your best today: ${t.best}, from ${t.runs} run${t.runs > 1 ? 's' : ''}` : 'You have not finished it yet today.';
     this.rideLine.disabled = !tracks.canPick;
     this.rideLine.textContent = !tracks.canPick ? 'The host picks the track' : this.room.state === 'in' ? 'Pick it for the room' : 'Ride it';
+    if (this.world && this.inside) this.drawWorld(this.world, tracks.canPick && this.room.state !== 'in');
+  }
+
+  /** The best of the world on today's line. */
+  private drawWorld(w: WorldSource, alone: boolean): void {
+    void w.look();
+    const rows = w.rows();
+    this.worldRows.replaceChildren(...rows.map((r) => el('tr', { className: r.me ? 'me' : '' }, el('td', { textContent: String(r.place) }), el('td', { textContent: r.name }), el('td', { className: 'n', textContent: r.text }))));
+    this.worldAs.textContent = w.joined ? `You ride as ${w.myName}${w.riders ? `, one of ${w.riders} in the world today` : ''}.`
+      : `${rows.length ? '' : 'The world\'s list. '}Join as ${w.myName}: this name and your best run of the day are shown to everyone, for a week at most.`;
+    this.worldRace.hidden = !rows.length || !alone; // (in a room one rides against those who are there)
+    this.worldJoin.hidden = this.worldOther.hidden = w.joined;
+    this.worldLeave.hidden = !w.joined;
+    this.worldNote.textContent = w.note;
   }
 
   /** Every track at once. */

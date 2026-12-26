@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DAY, dayOf, LineOfDay, lineOn, LINES } from '../src/campaign/LineOfDay';
+import { DAY, dayOf, lineOn, LINES } from '../src/campaign/DayPlan';
+import { LineOfDay } from '../src/campaign/LineOfDay';
 import { TRACKS, trackIndex } from '../src/campaign/Tracks';
 
 const store = () => { const m = new Map<string, string>(); return { get: (k: string) => m.get(k) ?? null, set: (k: string, v: string) => { m.set(k, v); } }; };

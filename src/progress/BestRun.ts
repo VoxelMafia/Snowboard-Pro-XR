@@ -217,14 +217,23 @@ export class BestRun {
     this.noteStood[this.notes++] = stood;
   }
 
+  /** A copy of the run so far. */
+  private taken(score: number): RunLine {
+    const { rec } = this;
+    const n = rec.n, notes = Array.from({ length: this.notes }, (_, k): RunNote => ({ i: this.noteAt[k]!, stood: this.noteStood[k]! }));
+    const run: RunLine = { ...rec, score, notes, ...(this.ground === undefined ? {} : { ground: this.ground }) };
+    for (const c of NAMES) (run as Record<Channel, Float32Array>)[c] = rec[c].slice(0, n);
+    return run;
+  }
+  /** The run so far, kept or not (null before it has begun). */
+  now(score: number): RunLine | null { return this.started && this.rec.n > 1 ? this.taken(score) : null; }
+
   /** Keep the run so far if it is one of the best from this start. Safe to call at any time, any number of times. */
   keep(score: number): boolean {
     const { rec, top } = this;
     if (!this.started || rec.n < 2 || score <= 0) return false;
     if (!this.mine && top.length >= TOP && score <= top[TOP - 1]!.score) return false;
-    const n = rec.n, notes = Array.from({ length: this.notes }, (_, k): RunNote => ({ i: this.noteAt[k]!, stood: this.noteStood[k]! }));
-    const run: RunLine = { ...rec, score, notes, ...(this.ground === undefined ? {} : { ground: this.ground }) };
-    for (const c of NAMES) (run as Record<Channel, Float32Array>)[c] = rec[c].slice(0, n);
+    const run = this.taken(score);
     if (this.mine) top.splice(top.indexOf(this.mine), 1);
     // Behind an equal score: the older run stays the one to beat.
     const i = top.findIndex((r) => r.score < score);
