@@ -426,7 +426,7 @@ function makeBinding(mats: { plate: THREE.Material; strap: THREE.Material; buckl
   // boot in one binding (no second plate), and out of the binding it goes with the boot.
   const soleGeo = new THREE.ExtrudeGeometry(footShape, { depth: 0.016, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2, curveSegments: 16 });
   soleGeo.rotateX(Math.PI / 2);
-  soleGeo.scale(0.9, 1, 0.86);
+  soleGeo.scale(0.88, 1, 0.78);
   const sole = new THREE.Mesh(soleGeo, mats.sole);
   sole.position.set(0.012, y0 + 0.045, 0);
   // Laces over the instep.
@@ -439,7 +439,14 @@ function makeBinding(mats: { plate: THREE.Material; strap: THREE.Material; buckl
     bootG.add(lace);
   }
   for (const m of [plate, disc, ...screws, heelcup, hb, hbIn, ankle, toe, ...ratchets]) { m.castShadow = true; g.add(m); }
-  for (const m of [boot.mesh, sole]) { m.castShadow = true; bootG.add(m); }
+  // The heel: a rounded counter down to the sole, and the toe box's full height (seen once the boot walks).
+  const heel = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), mats.boot);
+  heel.scale.set(0.066, 0.072, 0.053);
+  heel.position.set(-0.066, y0 + 0.1, 0);
+  const vamp = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), mats.boot);
+  vamp.scale.set(0.1, 0.045, 0.054);
+  vamp.position.set(0.06, y0 + 0.07, 0);
+  for (const m of [boot.mesh, heel, vamp, sole]) { m.castShadow = true; bootG.add(m); }
   return { g, boot: bootG };
 }
 

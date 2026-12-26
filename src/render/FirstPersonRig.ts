@@ -2,7 +2,8 @@ import { grabHold, placeBoot, strappedAnkle } from './RiderModel';
 import * as THREE from 'three';
 import { bootsOf, makeBoardModel, STANCE_HALF } from './BoardModel';
 import { HoloHud } from './HoloHud';
-import { PovBody } from './PovBody';
+import { PovBody, type PovHand } from './PovBody';
+import type { WalkBody } from './WalkBody';
 import type { Bindings } from '../physics/Bindings';
 
 /** How steeply the view follows the way down at most, as a slope: on the snow, and in a fall. */
@@ -11,7 +12,9 @@ const LOOK_RIDING = 0.72, LOOK_FALLING = 0.5;
 const LOOK_ASIDE = 0.9;
 /** How far a leg out of its binding reaches from the hip (a little less than it is long), metres. */
 const KICK = 0.86;
-const IDENTITY = new THREE.Quaternion();
+/** Walking: the eyes ahead of the walker's middle, and the height of the hips they stand at `stanceHeight` over, metres. */
+const EYE_AHEAD = 0.1, EYE_HIPS = 0.88;
+const IDENTITY = new THREE.Quaternion(), HALF_TURN = new THREE.Quaternion(0, 1, 0, 0);
 const smooth01 = (t: number): number => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 
 /**
@@ -27,7 +30,11 @@ export class FirstPersonRig {
   /** The rider's own body as seen from the helmet: the same one-piece clothes and gloves the headset draws. */
   readonly pov = new PovBody();
   private readonly feet = [new THREE.Vector3(), new THREE.Vector3()];
-  private readonly hands = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+  private readonly hands: PovHand[] = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+  /** Walking: how the gloves are turned and the elbows bent. */
+  private readonly walkQ = [new THREE.Quaternion(), new THREE.Quaternion()];
+  private readonly walkElbow = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly across = new THREE.Vector3();
   private readonly flat = new THREE.Vector3();
   /** Level direction of the board's nose side, and of the chest. */
   private readonly ahead = new THREE.Vector3();
@@ -46,6 +53,7 @@ export class FirstPersonRig {
   private armPrimed = false;
   private time = 0;
   private readonly lookQ = new THREE.Quaternion();
+  private readonly euler = new THREE.Euler();
   private readonly tmpM = new THREE.Matrix4();
   private readonly tmpV = new THREE.Vector3();
   private readonly tmpUp = new THREE.Vector3();
@@ -244,6 +252,47 @@ export class FirstPersonRig {
     this.bootsWithFeet();
     // Loosely open while riding, closed round the board's edge in a grab.
     for (const i of [0, 1] as const) this.pov.fingers.pose(i, this.pov.gloves[i], 0.34 + 0.5 * Math.max(uk, this.flyS, this.liftS, hold && hold.arm === i ? gk : 0));
+  }
+
+  /**
+   * Off the board, in place of updatePov: the eyes over the walker and the same body the others see under them
+   * (`walk`, in `frame`, which stands in the world), looking along `yaw`, `pitch` above level. The eyes go down with the knees,
+   * but only a little: the picture stays quiet to aim in while the hands do the work.
+   */
+  walkPov(walk: WalkBody, frame: THREE.Object3D, yaw: number, pitch: number): void {
+    const up = THREE.Object3D.DEFAULT_UP, q = frame.quaternion;
+    this.head.position.set(EYE_AHEAD + walk.hip.x * 0.4, this.stanceHeight + (walk.hip.y - EYE_HIPS) * 0.3, 0).applyQuaternion(q).add(frame.position);
+    this.head.quaternion.setFromEuler(this.euler.set(pitch - 0.08, yaw, 0, 'YXZ'));
+    this.front.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+    // The body's own frame: left as the hips stand, and where they and the chest face.
+    this.across.set(0, 0, -1).applyQuaternion(walk.pelvisQ).applyQuaternion(q).setY(0).normalize();
+    this.flat.crossVectors(this.across, up);
+    this.chest.set(1, 0, 0).applyQuaternion(walk.chestQ).applyQuaternion(q).setY(0).normalize();
+    for (let i = 0; i < 2; i++) {
+      this.feet[i]!.copy(walk.ankles[i]!).applyQuaternion(q).add(frame.position);
+      this.feet[i]!.y -= 0.1; // (PovBody wants the binding under the ankle)
+      const hand = this.hands[i]!, elbow = this.walkElbow[i]!;
+      // The palm, a little further than the wrist; and the elbow on the side of the arm it bends out to.
+      this.tmpV.set(0, 0, 0.06).applyQuaternion(walk.gloveQ[i]!).add(walk.hands[i]!);
+      elbow.set(0, 0.42, i === 0 ? -0.2 : 0.2).applyQuaternion(walk.chestQ).add(walk.hip).add(this.tmpV).multiplyScalar(-0.5).add(walk.elbows[i]!).applyQuaternion(q);
+      this.tmpV.applyQuaternion(q).add(frame.position);
+      hand.x = this.tmpV.x; hand.y = this.tmpV.y; hand.z = this.tmpV.z;
+      hand.elbow = elbow;
+      // (the drawn glove's fingers run along -z, the walking body's along +z)
+      hand.orientation = this.walkQ[i]!.copy(q).multiply(walk.gloveQ[i]!).multiply(HALF_TURN);
+    }
+    const pov = this.pov, set = pov.setBack;
+    pov.across = this.across;
+    pov.setBack = 0.2;
+    pov.group.quaternion.identity(); pov.group.position.set(0, 0, 0);
+    pov.update(this.head.position, up, this.across, this.flat, this.tmpUp.copy(this.front).negate(), this.feet[0]!, this.feet[1]!, this.hands[0]!, this.hands[1]!, true, this.chest);
+    pov.across = null;
+    pov.setBack = set;
+    for (const i of [0, 1] as const) {
+      pov.fingers.pose(i, pov.gloves[i], i === 1 ? 0.34 + 0.4 * walk.ballSize : 0.34);
+      this.hands[i]!.orientation = this.hands[i]!.elbow = null;
+    }
+    this.armPrimed = false; // back on the board the arms start from where they belong
   }
 
   /** 1 while a foot goes out of its binding or back in: the hands are down at the straps. */

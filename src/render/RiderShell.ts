@@ -19,6 +19,7 @@ export class RiderShell {
   private readonly axis = new THREE.Vector3();
   private readonly chest = new THREE.Vector3();
   private readonly hipFront = new THREE.Vector3();
+  private readonly hipUp = new THREE.Vector3();
   private readonly end = new THREE.Vector3();
   private readonly t = new THREE.Vector3();
 
@@ -44,7 +45,7 @@ export class RiderShell {
     if (this.axis.dot(this.t.subVectors(j.feet[0]!, j.feet[1]!)) < 0) this.axis.negate();
     this.chest.set(1, 0, 0).applyQuaternion(j.chestQ);
     this.hipFront.set(1, 0, 0).applyQuaternion(j.pelvisQ);
-    s.torso(j.hip, j.neck!, this.axis, this.chest, 1, j.hip, j.feet[0]!, j.feet[1]!, this.hipFront);
+    s.torso(j.hip, j.neck!, this.axis, this.chest, 1, j.hip, j.feet[0]!, j.feet[1]!, this.hipFront, j.afoot ? this.hipUp.set(0, 1, 0).applyQuaternion(j.pelvisQ).multiplyScalar(0.65).addScaledVector(this.t.subVectors(j.neck!, j.hip).normalize(), 0.35).normalize() : undefined);
     for (let i = 0; i < 2; i++) {
       // The sleeve ends inside the mitt's cuff, a little short of the hand.
       this.end.lerpVectors(j.hands[i]!, j.elbows[i]!, 0.1);

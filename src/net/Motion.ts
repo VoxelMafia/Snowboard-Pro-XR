@@ -2,6 +2,8 @@
 export const enum Doing { Standing, Riding, Air, Rail, Fallen, Walking, /** At the controls of a helicopter, on its left skid (src/heli). */ Flying, /** On the skid of a friend's: `grab` says whose and where (HeliRide). */ Aboard }
 /** The grab held: 0 none, else 1 + its place in CrewModel's GRAB_KINDS (all ten). */
 export type GrabLook = number;
+/** Walking, `edge` says how far a throw is wound up, from this at the first moment to 1; 0 = no throw. */
+export const WINDING = 0.1;
 const GRABS = 10;
 
 /** A rider as the others see them, in world space. */
@@ -12,7 +14,7 @@ export interface Motion {
   vx: number; vy: number; vz: number;
   /** Pace over the snow against the physics' own speed (SnowboardPhysics rush): vx..vz are the pace. */
   rush: number;
-  /** -1 heel .. 1 toe, and how far the knees are bent, 0..1. */
+  /** -1 heel .. 1 toe (walking: see WINDING), and how far the knees are bent, 0..1. */
   edge: number; crouch: number;
   doing: Doing;
   grab: GrabLook;

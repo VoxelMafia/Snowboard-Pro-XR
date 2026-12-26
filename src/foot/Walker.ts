@@ -29,10 +29,8 @@ export class Walker {
   fx = 0; fz = -1;
   /** Speed over the snow now, m/s. */
   speed = 0;
-  /** How far through the current pair of steps, radians. */
-  stride = 0;
-  /** A boot came down this step: -1 left, 1 right, 0 none. */
-  footfall = 0;
+  /** The way the body goes over the snow, m/s: a body has weight, it takes a moment to be off and to stand. */
+  vx = 0; vz = 0;
   /** Sprinting (stick pushed right out, or Shift): a heavier, faster stride. */
   running = false;
   private readonly gs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer', heightOnly: true };
@@ -42,7 +40,7 @@ export class Walker {
     this.active = true;
     this.x = x; this.z = z;
     this.y = world.ground.sample(x, z, this.gs).height;
-    this.speed = this.stride = 0;
+    this.speed = this.vx = this.vz = 0;
     this.face(yaw);
   }
 
@@ -55,21 +53,27 @@ export class Walker {
   /** One step of time: `fwd` and `strafe` are -1..1 (strafe + = to the right), `yaw` where the walker faces. */
   step(dt: number, fwd: number, strafe: number, yaw: number, world: WalkWorld, run = false): void {
     this.face(yaw);
-    this.footfall = 0;
     this.running = run && fwd > 0.5;
+    if (dt <= 0) return;
     const m = Math.hypot(fwd, strafe);
-    if (m < 0.05 || dt <= 0) { this.speed += (0 - this.speed) * Math.min(1, dt * 10); return; }
-    const k = m > 1 ? 1 / m : 1;
-    let dx = (this.fx * fwd - this.fz * strafe) * k, dz = (this.fz * fwd + this.fx * strafe) * k;
-    const push = Math.hypot(dx, dz);
-    dx /= push; dz /= push;
-    let pace = SPEED * push * (fwd < 0 ? BACK + (1 - BACK) * Math.min(1, Math.abs(strafe)) : 1);
-    // The slope just ahead: slower up it, a little quicker down, and no walking up a wall.
-    const rise = (world.ground.sample(this.x + dx * 0.5, this.z + dz * 0.5, this.gs).height - this.y) / 0.5;
-    if (rise > WALL) { this.speed += (0 - this.speed) * Math.min(1, dt * 10); return; }
-    if (this.running) pace *= RUN;
-    pace *= rise > 0 ? Math.max(0.3, 1 - rise * 1.1) : Math.min(1.25, 1 - rise * 0.4);
-    const nx = this.x + dx * pace * dt, nz = this.z + dz * pace * dt;
+    let wx = 0, wz = 0;
+    if (m >= 0.05) {
+      const k = m > 1 ? 1 / m : 1;
+      let dx = (this.fx * fwd - this.fz * strafe) * k, dz = (this.fz * fwd + this.fx * strafe) * k;
+      const push = Math.hypot(dx, dz);
+      dx /= push; dz /= push;
+      let pace = SPEED * push * (fwd < 0 ? BACK + (1 - BACK) * Math.min(1, Math.abs(strafe)) : 1);
+      // The slope just ahead: slower up it, a little quicker down, and no walking up a wall.
+      const rise = (world.ground.sample(this.x + dx * 0.5, this.z + dz * 0.5, this.gs).height - this.y) / 0.5;
+      if (rise > WALL) pace = this.vx = this.vz = 0;
+      if (this.running) pace *= RUN;
+      pace *= rise > 0 ? Math.max(0.3, 1 - rise * 1.1) : Math.min(1.25, 1 - rise * 0.4);
+      wx = dx * pace; wz = dz * pace;
+    }
+    const e = 1 - Math.exp(-dt * (m >= 0.05 ? 13 : 18));
+    this.vx += (wx - this.vx) * e; this.vz += (wz - this.vz) * e;
+    if (m < 0.05 && Math.hypot(this.vx, this.vz) < 0.05) { this.vx = this.vz = this.speed = 0; return; }
+    const nx = this.x + this.vx * dt, nz = this.z + this.vz * dt;
     // Round what stands in the way: along whichever side is free.
     let tx = this.x, tz = this.z;
     if (!world.obstacleAt(nx, nz, BODY, this.y + 0.9)) { tx = nx; tz = nz; }
@@ -79,14 +83,5 @@ export class Walker {
     this.x = tx; this.z = tz;
     this.y = world.ground.sample(tx, tz, this.gs).height;
     this.speed += (went / dt - this.speed) * Math.min(1, dt * 10);
-    // A boot comes down as its leg is furthest forward (RiderModel walk: the nose-side foot at pi/2).
-    const half = Math.floor((this.stride - Math.PI / 2) / Math.PI);
-    this.stride += went * (this.running ? 3.4 : 6); // (a foot on the snow goes back as fast as the body goes on: no skating)
-    if (Math.floor((this.stride - Math.PI / 2) / Math.PI) !== half) this.footfall = half % 2 === 0 ? -1 : 1;
-  }
-
-  /** The knees giving with every step, 0..1 (for the drawn body). */
-  get bob(): number {
-    return Math.min(1, this.speed / 2) * 0.16 * Math.abs(Math.sin(this.stride));
   }
 }

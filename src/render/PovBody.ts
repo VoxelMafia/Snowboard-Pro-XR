@@ -12,6 +12,8 @@ export interface PovHand {
   orientation?: { x: number; y: number; z: number; w: number } | null;
   /** Share of this hand's distance from the shoulder the glove is drawn at (default: the body's reachScale). */
   reach?: number;
+  /** The way the elbow bends out, where the pose knows it (default: hanging down, see PovBody.arm). */
+  elbow?: THREE.Vector3 | null;
 }
 
 /**
@@ -87,6 +89,8 @@ export class PovBody {
   /** The ankles and knees as last posed (nose side first). */
   readonly ankles = [new THREE.Vector3(), new THREE.Vector3()] as const;
   readonly knees = [new THREE.Vector3(), new THREE.Vector3()] as const;
+  /** Walking: the way from the right hip to the left one (unit); null = the feet stand side by side on the board. */
+  across: THREE.Vector3 | null = null;
   /** Height of the hips between the feet and the base of the neck. */
   hipAt = 0.6;
   /** How far the knees are driven out along the board against forward over the toes. */
@@ -185,7 +189,8 @@ export class PovBody {
       const foot = i === 0 ? footA : footB;
       if (!this.stands) break;
       // Hip joint to ankle, the knee driven forward over the toes and a little out along the board.
-      this.c.subVectors(foot, this.mid).normalize();
+      if (this.across) this.c.copy(this.across).multiplyScalar(i === 0 ? 1 : -1);
+      else this.c.subVectors(foot, this.mid).normalize();
       this.b.copy(this.hip).addScaledVector(this.c, HIP_HALF * k);
       this.a.copy(foot).addScaledVector(up, 0.1).add(this.away[i]!);
       this.hint.copy(facing).addScaledVector(this.c, this.kneesApart);
@@ -260,6 +265,7 @@ export class PovBody {
     // Tracked arms held up for balance carry the elbow higher and further out (elbowOut).
     const eo = this.elbowOut;
     this.hint.copy(up).multiplyScalar(-0.75 + 0.4 * eo).addScaledVector(this.axis, side * (0.35 + 0.3 * eo)).addScaledVector(this.chest, -0.45);
+    if (hand.elbow) this.hint.copy(hand.elbow);
     this.bend(this.b, glove.position, UPPER * ka, FORE * ka, this.hint, this.elbow);
     // Neither the elbow nor the middle of the forearm may cut through the torso: swing the elbow out.
     this.clear(this.elbow, 0.07);

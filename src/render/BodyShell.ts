@@ -305,6 +305,31 @@ export function sew(skirt: number): Cut {
 }
 
 /**
+ * The long cut as it is worn: under the jacket the pants lie close to the body, so that a seat turned against the
+ * chest never comes through the coat, and their closed ends are tucked up inside the hems, where the boots go in.
+ */
+function fitted(cut: Cut): Cut {
+  const position = cut.position.slice(), tint = cut.tint.slice(), end = THIGH + SHIN, seen = new Uint8Array(position.length / 3);
+  for (let i = cut.jacket; i < cut.jacket + cut.pants; i++) {
+    const v = cut.index[i]!, o = v * 3;
+    if (seen[v]) continue;
+    seen[v] = 1;
+    const x = position[o]!, y = position[o + 1]!, z = position[o + 2]!, s = z >= 0 ? 1 : -1;
+    const t = x * LEG[0] + y * LEG[1] + (z * s - HIP) * LEG[2];
+    // Under the coat: drawn in toward the leg's middle line, all of it at the seat, none from the hem of the coat on.
+    const slim = 0.42 * (1 - smooth((t - 0.16) / 0.22));
+    const cx = LEG[0] * Math.max(0, t), cy = LEG[1] * Math.max(0, t), cz = s * (HIP * smooth(t / 0.1 + 0.3) + LEG[2] * Math.max(0, t));
+    if (slim > 0) { position[o] = x + (cx - x) * slim; position[o + 1] = y + (cy - y) * slim * 0.5; position[o + 2] = z + (cz - z) * slim; }
+    if (t > end) {
+      const up = -1.8 * (t - end), k = 0.12;
+      position[o] = x + LEG[0] * up + (cx - x) * k; position[o + 1] = y + LEG[1] * up + (cy - y) * k; position[o + 2] = z + s * LEG[2] * up + (cz - z) * k;
+      tint[v] = smooth((t - end - 0.01) / 0.03);
+    }
+  }
+  return { ...cut, position, tint };
+}
+
+/**
  * How far each joint is bent, from the bone matrices: both elbows, both knees (radians between the two halves of
  * the limb), both hips (how far the thigh points up the body, -1..1). The rest build's +z limb first.
  */
@@ -442,6 +467,7 @@ if (uFolded > 0.5) {
   }
   vec2 o = texture2D(uFoldOpen, vFoldUv).rg;
   clothOpen = mix(o.x, o.y, vFoldMix);
+  if (vCut.w < 0.02) clothOpen = max(clothOpen, 0.6); // (the coat's shade on the pants is no dirt on them where it blows aside)
 }`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.indirectDiffuse *= clothOpen;
@@ -566,7 +592,16 @@ export class BodyShell {
   /** The cut this shell wears; null until it is loaded. */
   get worn(): Cut | null { return this.like ? this.like.worn : this.cut; }
 
-  private dress(cut: Cut, pantsColour: number): void {
+  /** Point v of the cloth before any bone has moved it, folded as in the ride, and the bones it hangs from (for the crew's friends on foot). */
+  unposed(v: number, p: THREE.Vector3, n: THREE.Vector3, bone: number[], weight: number[]): void {
+    const c = this.worn!;
+    p.fromArray(c.position, v * 3); n.fromArray(c.normal, v * 3);
+    if (c.folds) { p.x += c.folds.a[v * 3]!; p.y += c.folds.a[v * 3 + 1]!; p.z += c.folds.a[v * 3 + 2]!; }
+    for (let k = 0; k < 4; k++) { bone[k] = c.bone[v * 4 + k]!; weight[k] = c.weight[v * 4 + k]!; }
+  }
+
+  private dress(worn: Cut, pantsColour: number): void {
+    const cut = this.skirt > 0 ? fitted(worn) : worn;
     const g = this.geometry, set = (name: string, a: Float32Array | Uint8Array, wide: number): void => { g.setAttribute(name, new THREE.BufferAttribute(a, wide)); };
     this.cut = cut;
     const n = cut.position.length / 3, colour = new Float32Array(n * 3), jacket = new THREE.Color(RED), trim = new THREE.Color(RED_DARK), c = new THREE.Color();
@@ -574,7 +609,7 @@ export class BodyShell {
       for (let i = from; i < to; i++) { const v = cut.index[i]!; c.copy(own).lerp(other, cut.tint[v]!).toArray(colour, v * 3); }
     };
     const end = cut.jacket + cut.pants, pants = new THREE.Color(pantsColour), flap = new THREE.Color(FLAP);
-    paint(0, cut.jacket, jacket, trim); paint(cut.jacket, end, pants, pants); paint(end, cut.index.length, flap, flap);
+    paint(0, cut.jacket, jacket, trim); paint(cut.jacket, end, pants, new THREE.Color(0x050506)); paint(end, cut.index.length, flap, flap);
     // The rest shape, posed on the graphics card from the bone matrices (shellSkin below). (Copies: a shell posed on the CPU writes into them.)
     set('position', cut.position.slice(), 3); set('normal', cut.normal.slice(), 3); set('color', colour, 3);
     set('aBone', cut.bone, 4); set('aWeight', cut.weight, 4);
@@ -634,9 +669,9 @@ export class BodyShell {
   /**
    * Place the jacket body and the seat: hem and base of the neck, the shoulder line (toward the
    * nose-side shoulder), where the chest faces, the body's scale, the middle of the hips and the
-   * two feet (nose side first).
+   * two feet (nose side first); hipUp: the hips' own upright, where it is not the spine's.
    */
-  torso(hem: THREE.Vector3, neck: THREE.Vector3, axis: THREE.Vector3, chest: THREE.Vector3, scale: number, hip: THREE.Vector3, footA: THREE.Vector3, footB: THREE.Vector3, hipFront?: THREE.Vector3): void {
+  torso(hem: THREE.Vector3, neck: THREE.Vector3, axis: THREE.Vector3, chest: THREE.Vector3, scale: number, hip: THREE.Vector3, footA: THREE.Vector3, footB: THREE.Vector3, hipFront?: THREE.Vector3, hipUp?: THREE.Vector3): void {
     const k = this.scale = scale;
     this.y.subVectors(neck, hem);
     const len = this.y.length() || 1e-3;
@@ -650,8 +685,10 @@ export class BodyShell {
     this.neck.copy(neck);
     // The hips stand with the board, the chest opens toward the line of travel.
     this.r1.subVectors(footA, footB);
-    this.legFlip = this.frame(this.qp, this.d, hipFront ?? chest, this.r1);
+    this.legFlip = this.frame(this.qp, hipUp ?? this.d, hipFront ?? chest, this.r1);
     this.set(PELVIS, this.qp, k, k, up, this.r0.set(0, 0, 0), hip);
+    // The long coat turns with the chest above and the seat below: its waist lies half way between them.
+    if (this.skirt > 0) this.set(0, this.qa.slerpQuaternions(this.qt, this.qp, 0.5), k, len / L0, up, this.r0.set(0, 0, 0), hem);
   }
 
   /** Where a shoulder joint is once the jacket is placed. side: +1 nose-side shoulder, -1 tail-side. */

@@ -13,6 +13,7 @@ import type { RiderShell } from './RiderShell';
 /** What dresses the rider: the shell built like the first-person body, or the glb outfit. */
 type ClothesSkin = RiderSkin | RiderShell;
 import { easeLean } from './RidingLean';
+import type { Measures, WalkBody } from './WalkBody';
 
 /** Pose drivers, all source-agnostic: the same numbers come from keyboard, autopilot or tracked body. */
 export interface RiderPose {
@@ -70,65 +71,10 @@ export interface RiderPose {
   /** Super moves: 0..1 how far each foot is out of its binding [leading, trailing], and 0..1 the board up in the hands. */
   feetOut?: readonly [number, number];
   boardOff?: number;
-  /** Off the board, walking (src/foot): the body faces its toe side (+x) and steps that way. */
-  walk?: WalkPose | null;
+  /** Off the board, on foot (src/foot): the body faces its toe side (+x), y = 0 is the snow it stands on, and the pose is this one, whole. */
+  walk?: WalkBody | null;
   /** Which super move shape the body is in or easing out of (Bindings.look). */
   superLook?: SuperKind;
-}
-
-/** A walking gait, in the board frame (x = where the walker goes, y up). */
-export interface WalkPose {
-  /** Through the stride, rad: the leading (nose-side) foot is furthest forward at pi/2. */
-  phase: number;
-  /** 0 standing .. 1 a full walking stride; above 1 running. */
-  amount: number;
-  /** Snow under each foot [nose side, tail side] against under the body, m (the slope). */
-  footY: [number, number];
-  /** How deep the boots go into loose snow, m. */
-  sink: number;
-  /** A snowball wound up, 0..1 (-1: none in the hand), seconds since the last one left the hand, and the aim above level (rad). */
-  windup: number;
-  release: number;
-  pitch: number;
-}
-
-/**
- * The throwing arm (the right one; the nose side in the walking frame) at a moment of the throw, as an offset from its shoulder
- * in the walking frame (x where the walker faces, y up, z to the right), and how much it holds the arm.
- * Wind-up: the hand goes back and up behind the head, elbow high; release in front of the face; then
- * the follow-through carries it down across the body to the left hip, and it eases back to the stride.
- */
-export function throwArm(windup: number, release: number, pitch: number, out: THREE.Vector3): number {
-  if (windup >= 0) {
-    const k = smooth01(Math.min(1, 0.35 + windup));
-    out.set(-0.22 - 0.2 * k, 0.12 + 0.14 * k + pitch * 0.1, 0.2 + 0.04 * k);
-    return smooth01(Math.min(1, 0.6 + windup * 2));
-  }
-  if (release > 0.75) return 0;
-  // Whipped through in a tenth of a second, then down and across, then let go.
-  const u1 = smooth01(release / 0.08), u2 = smooth01((release - 0.08) / 0.22);
-  out.set(-0.42 + 0.95 * u1 - 0.2 * u2, 0.26 - 0.1 * u1 + pitch * 0.35 * u1 * (1 - u2) - 0.62 * u2, 0.24 - 0.1 * u1 - 0.5 * u2);
-  return 1 - smooth01((release - 0.4) / 0.35);
-}
-
-/** The chest turning with a throw (rad, + to the left): wound back right, then through past square. */
-export function walkTwist(walk: WalkPose): number {
-  if (walk.windup >= 0) return -0.55 * smooth01(Math.min(1, 0.35 + walk.windup));
-  if (walk.release > 0.8) return 0;
-  const u1 = smooth01(walk.release / 0.1);
-  return (-0.55 + 0.95 * u1) * (1 - smooth01((walk.release - 0.3) / 0.5));
-}
-
-/** The other arm: points at the target while winding up (it aims), and pulls in to the chest as the throw goes. */
-export function aimArm(windup: number, release: number, pitch: number, out: THREE.Vector3): number {
-  if (windup >= 0) {
-    out.set(0.52, 0.06 + pitch * 0.45, 0.1);
-    return smooth01(Math.min(1, 0.4 + windup * 2.5));
-  }
-  if (release > 0.7) return 0;
-  const u = smooth01(release / 0.16);
-  out.set(0.52 - 0.4 * u, 0.06 - 0.3 * u, 0.1 + 0.08 * u);
-  return 1 - smooth01((release - 0.3) / 0.4);
 }
 
 /** Tracked body parts in the board frame (x toe, y up, z tail). Null parts fall back to the procedural pose. */
@@ -193,6 +139,8 @@ const SHOULDER_Y = 0.44 * TORSO_S;
 const SHOULDER_Z = 0.185 * TORSO_S;
 const ANKLE_Y = 0.15;
 const FOOT_Z = 0.27;
+/** The rider's measures for the body on foot (WalkBody). */
+export const BODY: Measures = { thigh: THIGH, shin: SHIN, upper: UPPER_ARM, fore: FOREARM, shoulderY: SHOULDER_Y, shoulderZ: SHOULDER_Z, ankle: 0.103, ball: 0.115, heel: 0.1 };
 /** The strapped-in ankle of foot i (0 = the nose side's), fixed on the board, in board space. */
 export function strappedAnkle(i: number, out: THREE.Vector3): THREE.Vector3 {
   return out.set(ANKLE_X, ANKLE_Y, (i === 0 ? -1 : 1) * FOOT_Z);
@@ -609,7 +557,7 @@ export class RiderModel {
   private readonly pelvisQ = new THREE.Quaternion();
   private readonly chestQ = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
-  private readonly skinJoints = { hip: this.hip, pelvisQ: this.pelvisQ, chestQ: this.chestQ, knees: this.knees, feet: this.feet, elbows: this.elbows, hands: this.hands, neck: this.neck, hipJs: this.hipJs };
+  private readonly skinJoints = { hip: this.hip, pelvisQ: this.pelvisQ, chestQ: this.chestQ, knees: this.knees, feet: this.feet, elbows: this.elbows, hands: this.hands, neck: this.neck, hipJs: this.hipJs, afoot: false };
 
   /** detail: 1 = full mesh (desktop), lower = fewer rings and segments (Quest). */
   constructor(detail = 1) {
@@ -752,6 +700,21 @@ export class RiderModel {
       // Out of the binding the boot turns with the shin, about the ankle: its shaft runs up toward the knee.
       board.worldToLocal(this.root.localToWorld(this.bootUp.copy(this.knees[i]!))).sub(this.v).normalize();
       placeBoot(boot, i, this.v, this.bootUp, this.outs[i]!);
+    }
+  }
+
+  /** On foot the boots are on the feet: soles on the snow, toes where the step points. After the board was laid down (OnFoot.park). */
+  walkBoots(board: THREE.Object3D, boots: readonly THREE.Object3D[], walk: WalkBody, frame: THREE.Object3D = this.root): void {
+    frame.updateMatrixWorld(true);
+    board.updateMatrixWorld(true);
+    this.wq.copy(board.getWorldQuaternion(this.wq)).invert().multiply(frame.getWorldQuaternion(this.foldQ));
+    for (let i = 0; i < boots.length && i < 2; i++) {
+      const boot = boots[i]!, rest = boot.userData.rest as THREE.Vector3 | undefined, restQ = boot.userData.restQ as THREE.Quaternion | undefined;
+      if (!rest || !restQ) continue;
+      board.worldToLocal(frame.localToWorld(this.v.copy(walk.ankles[i]!)));
+      boot.quaternion.multiplyQuaternions(this.wq, walk.footQ[i]!);
+      strappedAnkle(i, this.bootUp).sub(rest).applyQuaternion(this.foldQ.copy(restQ).invert()).applyQuaternion(boot.quaternion);
+      boot.position.copy(this.v).sub(this.bootUp);
     }
   }
 
@@ -1110,14 +1073,10 @@ export class RiderModel {
     if (rag) this.hip.lerp(rag.hip, crash);
     const walk = pose.walk;
     if (walk) {
-      // Walking: hips over the feet, a little forward and lower the faster it goes, bobbing twice a stride,
-      // down into the snow with the boots, and a sprint leans the body into it.
-      const a = Math.min(1, walk.amount), run = clamp01(walk.amount - 1);
-      const low = Math.min(walk.footY[0], walk.footY[1]);
-      this.hip.set(0.03 + 0.06 * a + 0.12 * run, ANKLE_Y + (THIGH + SHIN) * (0.95 - 0.04 * a - 0.06 * run) - walk.sink + low * 0.8 - Math.abs(Math.cos(walk.phase)) * (0.025 + 0.03 * run) * a, 0);
+      this.hip.copy(walk.hip);
     }
     const track = pose.track;
-    if (track?.hip) {
+    if (track?.hip && !walk) {
       // Mirror the tracked hips (clamped so the IK legs can still reach the bindings).
       this.hip.x += (Math.max(-0.3, Math.min(0.3, track.hip.x)) - this.hip.x) * 0.8;
       this.hip.y += (Math.max(0.55, Math.min(1.08, track.hip.y)) - this.hip.y) * 0.8;
@@ -1141,6 +1100,7 @@ export class RiderModel {
     this.e.set(sm.edge * 0.2, pelvisYaw, -0.06 - crouch * 0.2, 'YXZ');
     this.pelvisQ.setFromEuler(this.e);
     if (rag) this.pelvisQ.slerp(rag.pelvisQ, crash);
+    if (walk) this.pelvisQ.copy(walk.pelvisQ);
     // Everything above was worked out against the untweaked board; the drawn board has moved under
     // the body, so carry the hips into its frame. The pelvis goes halfway with the legs.
     this.e.set(this.twX[0]!, this.twX[2]!, this.twX[1]!, 'YXZ');
@@ -1179,9 +1139,9 @@ export class RiderModel {
       this.hipJ.set(0, 0, sgn * 0.1).applyQuaternion(this.pelvisQ).add(this.hip);
       this.foot.set(ANKLE_X, ANKLE_Y, sgn * FOOT_Z);
       if (walk) {
-        // A step: the foot swings forward lifted and comes down on the slope under it, then pushes back flat.
-        const a = Math.min(1, walk.amount), run = clamp01(walk.amount - 1), ph = walk.phase + i * Math.PI;
-        this.foot.set(ANKLE_X + Math.sin(ph) * (0.26 + 0.2 * run) * a, ANKLE_Y + walk.footY[i]! - walk.sink + Math.max(0, Math.cos(ph)) * (0.1 + 0.12 * run + walk.sink * 0.5) * a, sgn * 0.12);
+        this.foot.copy(walk.ankles[i]!);
+        this.hint.copy(walk.kneeTo[i]!);
+        this.footIn[i]!.fill(0); this.kneeIn[i]!.fill(0); // a step is a real movement: nothing to smooth
       }
       // Super moves: a foot out of its binding is a shape, not a dangle. The free leg is boned out
       // nearly straight along a styled line from the hip (SUPER_LEGS), eased in and out, so it reads
@@ -1252,7 +1212,6 @@ export class RiderModel {
     let lean = 0.08 + tip * 0.7 + crouch * 0.32 * (1 - g) + load * 0.35 + g * this.stLean
       - layout * 0.45 + tuck * 0.3 - hold * 0.08 + drag * dragSide * 0.3 + breathe * 0.02;
     let chestYaw = pelvisYaw + lag * 0.35 - steer * 0.14 - sm.windup * 0.75 * (1 - g * 0.6) + g * this.stYaw + lead * 0.45 + unwind * 0.3 - shifty * 0.4;
-    if (walk) chestYaw += walkTwist(walk);
     // Boardslide: square to the rail when the toe side leads; twist to look back over the shoulder when blind.
     chestYaw += ((slide > 0 ? 0 : 0.9) - chestYaw) * Math.abs(slide) * railW;
     const roll = sm.edge * 0.3 * (1 - heelC * 0.65) + // heelside the shoulders stay level, toeside the back one drops toward the snow
@@ -1265,6 +1224,7 @@ export class RiderModel {
     this.chestQ.setFromEuler(this.e);
     if (rag) this.chestQ.slerp(rag.chestQ, crash);
     if (this.tweaked) this.chestQ.premultiply(this.tweakInv);
+    if (walk) this.chestQ.copy(walk.chestQ);
     // Where the wrist goes: just outside the rim, the glove closing round it from above.
     if (reach > 0) {
       const end = Math.abs(spot[0]) < 0.05;
@@ -1331,6 +1291,7 @@ export class RiderModel {
     // Head: on a real neck above the collar, looking down the line over the lead shoulder.
     this.head.position.copy(this.neck).addScaledVector(this.up, 0.115).addScaledVector(this.front, 0.015);
     if (track?.hasHead) this.v.copy(track.headDir).add(this.head.position);
+    else if (walk) this.v.copy(walk.look).add(this.head.position);
     else {
       // Over the lead shoulder, or the other one when riding switch.
       const lz = -1 + 2 * this.lookSwitch;
@@ -1379,20 +1340,6 @@ export class RiderModel {
         .addScaledVector(this.up, -0.46 + moving * 0.12 + powder * (i === 0 ? 0.42 : 0.1) + pop * 0.22 * (1 - thrown) - opened * 0.1 - toeC * (i === 1 ? 0.12 : 0) + air * 0.2 + layout * 0.35 - idle * 0.06)
         .addScaledVector(this.side, sgn * spread);
       this.hand.z += sgn * sm.windup * 0.15;
-      // Walking: the arms swing against the legs, bent and pumping when running.
-      if (walk) {
-        const a = Math.min(1, walk.amount), run = clamp01(walk.amount - 1), sw = -Math.sin(walk.phase + i * Math.PI);
-        this.hand.x += sw * (0.16 + 0.14 * run) * a + 0.05 * run;
-        this.hand.y += (0.05 + 0.1 * run) * a * Math.max(0, sw) + 0.08 * run;
-        this.hand.z = this.hand.z * 0.6;
-        // A snowball: the right arm throws, the left one aims.
-        const held = i === 0 ? throwArm(walk.windup, walk.release, walk.pitch, this.v) : aimArm(walk.windup, walk.release, walk.pitch, this.v);
-        if (held > 0) {
-          // (offsets are given to the right, which is the nose side, -z, here)
-          this.v.z = -this.v.z;
-          this.hand.lerp(this.v.add(this.sh), held);
-        }
-      }
       // Riding style (no tracked arms): the lead arm points down the line, the back arm trails loose;
       // the arms counter-swing through each edge change and settle, tilt with the turn like a
       // tightrope walker, breathe with a lazy swing when cruising, and buzz on chatter.
@@ -1498,6 +1445,8 @@ export class RiderModel {
       else inertialize(this.hand, this.handIn[i]!, dt, 3.4 + 1.6 * opened, 9 + (style.arm === i ? 30 * smooth01(this.heldT / 0.15) : 0));
       // The blend may move the glove, never stretch the arm: back inside its reach from the shoulder.
       this.hand.sub(this.sh); this.hand.setLength(Math.min(this.hand.length(), UPPER_ARM + FOREARM - 1e-3)).add(this.sh);
+      const afoot = walk && !tracked ? walk : null;
+      if (afoot) { this.elbow.copy(afoot.elbows[i]!); this.hand.copy(afoot.hands[i]!); this.elbowIn[i]!.fill(0); this.handIn[i]!.fill(0); }
       const bend = limbBend(this.sh, this.elbow, this.hand);
       this.elbows[i]!.copy(this.elbow);
       this.hands[i]!.copy(this.hand);
@@ -1520,7 +1469,9 @@ export class RiderModel {
       if (reach > 0 && style.arm === i) this.v.lerp(this.foot.subVectors(this.grip, this.wrist).normalize(), reach);
       faceToward(mitt, this.v.add(mitt.position));
       mitt.rotateZ(sgn * -1.2);
+      if (afoot) mitt.quaternion.copy(afoot.gloveQ[i]!);
     }
+    this.skinJoints.afoot = !!walk;
     this.skin?.pose(this.skinJoints);
     if (this.firstPersonPartsOnly) this.povBatch.update();
     else this.batch.update();

@@ -479,6 +479,7 @@ const ORIGIN_RADIUS = 1000;
 // --- Off the board: walking and snowballs (src/foot) -------------------------------------------
 const foot = new OnFoot({
   ground: terrain, world: { ground: terrain, obstacleAt: (x, z, r, at) => features.solidAt(x, z, r, at) }, room, friendAt: friends.at, friendShown: (k) => friends.shown(k),
+  friendBall: (k, out) => friends.ball(k, out), friendThrew: (k) => friends.threw(k), friendStruck: (k, vx, vz) => friends.struck(k, vx, vz),
   splash: (at, size) => spray.land(at, size, 0.6), isDown: (code) => desktop.isDown(code),
   feel: (kind, at, k) => {
     if (kind === 'step') { trailMap.crater(at.x, at.z, 0.14, 0.3 + 0.2 * k, at.y); sound.playOneShot('landStomp', 0.05 + 0.05 * k, 1.7, 1400); return; }
@@ -620,6 +621,7 @@ kickerView.mark = (x0, z0, x1, z1, w, d, h) => riderTracks.mark(x0, z0, x1, z1, 
 ghosts.tracks = riderTracks;
 friends.tracks = riderTracks;
 friends.firstTrack = FRIEND_TRACKS;
+friends.snow = foot.snow;
 // Ripple trails on open water behind everyone who skims a pond (slot 0 you, then RiderTracks' riders). ?wake=0 turns it off.
 const wakeAt = new Float64Array(2), wakeGs: GroundSample = { heightOnly: true, height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 const wake = params.get('wake') === '0' ? null : new WaterWake((x, z) => {
@@ -1492,7 +1494,8 @@ function renderFrame(alpha: number): void {
     scoreHud.update(now / 1000, on && !xr.active, on && (xr.active || scoreQuads));
   }
   // Powder: the tail stays down in the snow and the nose surfs up over the surface.
-  swingCloth(dt, s.velocity.x, s.velocity.y, s.velocity.z); // hem and hood, in either view
+  if (foot.active) swingCloth(dt, foot.walker.vx, 0, foot.walker.vz);
+  else swingCloth(dt, s.velocity.x, s.velocity.y, s.velocity.z); // hem and hood, in either view
   rig.applyPress((view === 'third' ? riderModel.press : 0) - plane);
   // Grab tweak: the drawn board turns against the rider (boned legs, a method kicked up behind the back).
   if (view === 'third') riderModel.tweakBoard(rig.board);
@@ -1533,7 +1536,9 @@ function renderFrame(alpha: number): void {
   riderModel.root.visible = third;
   // (seen from the helicopter, the rider has a body in either view)
   if (heli && heli.view > 0.15) { rig.pov.setVisible(false); riderModel.root.visible = true; }
-  if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail, input.grab, s.grabKind ?? '', physics.bindings);
+  const walk = foot.active ? foot.gait(dt, xr.input.stance.side === 'regular') : null;
+  if (firstPersonDesktop && walk) rig.walkPov(walk, foot.body, desktopGazeYaw, foot.pitch);
+  else if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail, input.grab, s.grabKind ?? '', physics.bindings);
   // Following behind, the camera flies through the snow the board has just thrown: thin it out near the lens and over the rider.
   spray.setChaseView(third ? renderPos : null);
   if (third) {
@@ -1564,9 +1569,9 @@ function renderFrame(alpha: number): void {
     riderPose.railLean = s.rail?.lean ?? 0;
     // Boardslide travel along the toe axis (toe = forward x up): + = toe side leading.
     riderPose.railDir = s.rail ? Math.sign(s.velocity.z * s.forward.x - s.velocity.x * s.forward.z) : 0;
-    riderPose.walk = foot.active ? foot.gait(dt) : null;
+    riderPose.walk = walk;
     riderModel.update(dt, riderPose);
-    riderModel.placeBoots(rig.board, bootsOf(rig.board));
+    if (!foot.active) riderModel.placeBoots(rig.board, bootsOf(rig.board));
     if (xr.active) xr.haptics.air(renderer.xr.getSession(), !s.grounded && !s.crashed && !s.rail, s.spinAngle);
   }
   if (third && !xr.active && aloft) heliRide.follow(camera, dt, origin, groundAt);
@@ -1593,7 +1598,7 @@ function renderFrame(alpha: number): void {
     if (vrRide.firstMinute && xr.riding && !xr.paused && !s.holding && physics.speed > 1 && (minute += dt) > FIRST_SECONDS) { vrRide.minuteDone(); xr.stop('minute'); }
   }
   if (xr.active && xr.stopped !== hushed) { hushed = xr.stopped; sound.volume = settings.now.sound * (hushed ? 0.12 : 1); }
-  if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings(view === 'first' && trickView.turning));
+  if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, walk ? foot.soles : rig.bindings(view === 'first' && trickView.turning), walk ? foot.hips : null);
   // VR flips: the whole player space turns over about the rider's hips, with the board.
   if (xr.active && view === 'first' && trickView.turning) {
     const d = xr.rig.dolly;
@@ -1792,8 +1797,11 @@ function renderFrame(alpha: number): void {
   xr.note = heliRide.note;
   // Snowballs fly in every game in the room; the board lies where it was left.
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);
-  foot.frame(dt, origin);
-  if (foot.active) foot.park(rig.board, origin);
+  foot.frame(dt, origin, !xr.active);
+  if (foot.active) {
+    foot.park(rig.board, origin);
+    if (walk) riderModel.walkBoots(rig.board, bootsOf(rig.board), walk, foot.body); // the boots go with the feet, only the board stays
+  }
   renderer.info.reset();
   if (post) post.dream = flow.state === 'dream' ? 1 : 0;
   ownShade?.draw(renderer, (riderModel.root.visible ? riderModel : xr.active ? xr.rig.body : rig.pov).centre(ownShadeAt), SUN_DIR);
