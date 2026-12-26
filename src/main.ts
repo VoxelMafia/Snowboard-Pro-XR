@@ -375,8 +375,8 @@ const groundAt = (x: number, z: number): number => terrain.sample(x + origin.x, 
 const rockAt = (x: number, y: number, z: number): boolean => features.solidAt(x + origin.x, z + origin.z, 0.7, y + origin.y) === 'rock';
 const crowns = new TreeCrowns({ project: (x, z, h, out) => spline.project(x, z, h, out), heightAt: (s, l) => terrain.heightLocal(s, l), features });
 chase.crowns = (x, y, z) => crowns.inside(x + origin.x, y + origin.y, z + origin.z);
-/** The names of tricks stand on the mountain (?bankword=1: a combo's points too). */
-const trickWords = scoreHud ? new TrickWords(competition, { spline, terrain, features, crowns }, quality.name === 'desktop', phone ? 1.2 : 1, params.get('bankword') === '1') : null;
+/** The names of tricks stand on the mountain , and so do the points of a combo (?bankword=0: only the names). */
+const trickWords = scoreHud ? new TrickWords(competition, { spline, terrain, features, crowns }, quality.name === 'desktop', phone ? 1.2 : 1, params.get('bankword') !== '0') : null;
 if (trickWords) scene.add(trickWords.group);
 const wordFrame = { on: false, physics, s: 0, l: 0, tunnel: false, origin: new THREE.Vector3(), camera, view: 0, night: 0 };
 function applyView(): void {
