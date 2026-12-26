@@ -105,7 +105,7 @@
 .menu .day { display: block; font: 400 3.4em/1.1 Anton, Impact, system-ui, sans-serif; letter-spacing: .02em; text-transform: uppercase; color: var(--neon); }
 .menu .best { font-weight: 700; }
 .menu .scores th, .menu .scores td { padding: .28em .6em; font-size: 1em; }
-.menu section > .choice { max-width: 26em; background: rgba(255, 255, 255, .14); }
+.menu :is(section, section > .row) > .choice { max-width: 26em; background: rgba(255, 255, 255, .14); }
 .menu section > p:empty { display: none; }
 .menu .scores tr.me td { color: var(--neon); }
 
@@ -138,6 +138,11 @@
 .menu .track i.silver::before { background: #dfe7ef; }
 .menu .track i.gold::before { background: #ffd23e; }
 .menu .track[aria-pressed=true] { box-shadow: inset 0 0 0 .15em var(--neon); }
+
+/* --- What a link brought: over the picture, at the right under the bar --- */
+.menu .notice { grid-area: 1 / 2 / 3 / -1; align-self: start; justify-self: end; width: min(100%, 25em); margin-top: 3.6em; box-sizing: border-box; padding: 1em 1.2em 1.1em 2.6em; background: rgba(8, 16, 30, .8); clip-path: polygon(1.5em 0, 100% 0, 100% 100%, 0 100%); pointer-events: none; }
+.menu .notice h2 { color: var(--neon); overflow-wrap: anywhere; }
+.menu .notice p { margin-top: .35em; font-weight: 600; }
 
 /* --- Corner, bar, prompts --- */
 .menu .dock { grid-area: 2 / 2 / -1 / -1; align-self: end; justify-self: end; width: min(100%, 25em); display: grid; gap: .3em; }
@@ -243,7 +248,7 @@
   .menu .track small, .menu .tracks h3 small { font-size: .77em; }
   /* Ten best and the names over them, whatever height there is. */
   .menu .scores th, .menu .scores td { padding: 0 .6em; font-size: min(1em, calc((100cqh - 3.6em) / 13)); line-height: 1.17; }
-  .menu section > .choice + p { display: none; }
+  .menu section > .choice + p, .menu section > .row:has(.choice) + p { display: none; }
   .menu .group.now { display: grid; grid-template-columns: 1fr 1fr; gap: .4em 1em; }
   .menu .field:has(~ .stack:not([hidden]) .room), .menu .stack:not([hidden]):has(.room) ~ .note { display: none; }
 }
@@ -271,6 +276,8 @@
   .menu .field { grid-template-columns: auto minmax(0, 1fr); }
   .menu .scores th, .menu .scores td { padding: .28em .3em; }
 }
+@container menu (max-height: 560px) and (min-aspect-ratio: 1001/1000) { .menu .notice { grid-area: 1 / 1 / 3 / -1; width: min(24em, 38cqw); margin-top: 3em; } }
+@container menu (max-aspect-ratio: 1/1) or ((max-width: 760px) and (min-height: 560.02px)) { .menu .notice { grid-area: 1 / 1 / 3 / -1; width: 100%; margin-top: 4.4em; } }
 /* The smallest upright phones. */
 @container menu (max-aspect-ratio: 1/1) and (max-height: 560px) {
   .menu .line { --size: min(3.6em, calc((100cqh - 18.4em) / var(--entries, 5) / 1.3)); }
