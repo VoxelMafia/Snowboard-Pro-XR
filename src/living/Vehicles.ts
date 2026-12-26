@@ -153,7 +153,7 @@ export class Vehicles {
     // (one material per kind of draw: three.js rebuilds a shared material's shader setup each time it
     // switches between plain, instanced and instance-coloured meshes, several times a frame)
     this.cat = new THREE.Mesh(catGeometry(), mat);
-    this.heli = new HeliModel(!light, false);
+    this.heli = new HeliModel(!light);
     this.heli.power = 1;
     this.heli.root.visible = false;
     // (single meshes keep frustum culling: their bounds follow the matrix)

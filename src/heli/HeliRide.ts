@@ -338,7 +338,7 @@ export class HeliRide {
     for (let k = 0; k < this.o.friends.length; k++) {
       const f = this.o.friends[k]!, here = this.o.here(k), on = here && f.doing === Doing.Flying;
       let h = this.theirs[k] ?? null;
-      if (on && !h && drawn < (this.o.desktop ? FRIENDS.desktop : FRIENDS.light)) h = this.theirs[k] = new Machine(this.build(false));
+      if (on && !h && drawn < (this.o.desktop ? FRIENDS.desktop : FRIENDS.light)) h = this.theirs[k] = new Machine(this.build(this.o.desktop));
       if (!h) continue;
       if (on) {
         drawn++;
