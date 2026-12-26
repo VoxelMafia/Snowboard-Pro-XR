@@ -94,6 +94,8 @@ import { TerrainRenderer } from './render/TerrainRenderer';
 import { TrickTracker } from './training/TrickTracker';
 import { ChunkGenerator } from './terrain/ChunkGenerator';
 import { BAND, SPAWN_L, SPAWN_S } from './terrain/FeaturePlacer';
+import { sectionsRound, START_SEED } from './terrain/StartSections';
+import startSections from 'virtual:start-sections';
 import { findDrop, JUMP_MOST } from './heli/Flight';
 import { HeliRide } from './heli/HeliRide';
 import { flightWorld } from './heli/FlightWorld';
@@ -377,6 +379,7 @@ let lifted = 0, drawnDepth = 0;
 const eyePos = new THREE.Vector3();
 const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView } = buildMountainViews({
   scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
+  laid: seed === START_SEED && world.shape && params.get('laid') !== '0' ? startSections : '',
 });
 const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
 const rig = new FirstPersonRig(camera);
@@ -2247,10 +2250,7 @@ loading.mark('code');
  */
 const layOutStart = (): boolean => {
   // (the kickers' reach: what KickerRenderer lays out, two sections an update, once the game runs)
-  const L = features.sectionLength, side = quality.name === 'desktop' ? 800 : 400;
-  const k0 = Math.max(1, Math.floor((riderS - 80) / L));
-  const k1 = Math.floor((riderS + (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength) / L);
-  const b0 = features.bandOf(riderL - side), b1 = features.bandOf(riderL + side), bc = features.bandOf(riderL);
+  const { k0, k1, b0, b1 } = sectionsRound(features, riderS, riderL, (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength, quality.name === 'desktop' ? 800 : 400), bc = features.bandOf(riderL);
   for (let d = 0; d <= k1 - k0 + Math.max(bc - b0, b1 - bc); d++) for (let k = k0; k <= Math.min(k1, k0 + d); k++) {
     const db = d - (k - k0);
     for (let i = 0; i < 2; i++) {

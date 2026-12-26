@@ -16,6 +16,8 @@ export interface MountainConfig {
   grid: TileGrid;
   /** The slope stood round a summit, several faces of it (MountainShape), not the plain slope. */
   mountain?: boolean;
+  /** The sections round the start, as the build laid them out (StartSections). */
+  laid?: string;
   /** The far view of the whole mountain: bare ground only, in chunks this long, metres. */
   whole?: number;
 }
