@@ -4,7 +4,7 @@ import { serve, launch } from '../loop/browser.mjs';
 const [dist, how = 'desktop', more = ''] = process.argv.slice(2);
 const srv = serve(dist), b = await launch();
 setTimeout(() => { console.log('TIMED OUT'); b.close().then(() => process.exit(1)); }, 170000);
-for (const sled of [1, 0]) {
+for (const sled of process.env.SWAP ? [0, 1] : [1, 0]) {
   const p = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   p.on('pageerror', (e) => console.log('ERR', e.message, e.stack?.split('\n')[1]));
   await p.goto(`http://localhost:${srv.address().port}/?dream=0&screensaver=0&menu=0&view=third${how === 'quest' ? '&quality=quest' : ''}${sled ? '' : '&sled=0&vehicles=0'}${more}`);

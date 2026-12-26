@@ -270,11 +270,4 @@ export class SledFleet {
     this.lamps.visible = this.lamps.count > 0;
     if (this.lamps.visible) this.lamps.instanceMatrix.needsUpdate = this.lit.needsUpdate = true;
   }
-
-  /** One of each drawn once out of sight, so that its shaders are made before the ride: returns how to put things back. */
-  rehearse(): () => void {
-    const all = [...this.batches.flatMap((b) => (b ? [b.mesh] : [])), this.lamps], was = all.map((o) => [o.visible, o.count] as const);
-    for (const o of all) { o.visible = true; o.count = Math.max(1, o.count); }
-    return () => all.forEach((o, i) => { [o.visible, o.count] = was[i]!; });
-  }
 }

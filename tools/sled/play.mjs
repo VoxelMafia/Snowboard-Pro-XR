@@ -16,10 +16,12 @@ await p.waitForTimeout(3000);
 const shot = (name) => p.screenshot({ path: `${dir}/${who}-${name}.jpg`, type: 'jpeg', quality: 88 });
 const btn = async (h, id, ms = 120) => { await p.evaluate(([h, i]) => window.__xrdevice.controllers[h].updateButtonValue(i, 1), [h, id]); await p.waitForTimeout(ms); await p.evaluate(([h, i]) => window.__xrdevice.controllers[h].updateButtonValue(i, 0), [h, id]); };
 const padDown = (i, v) => p.evaluate(([i, v]) => { const k = window.__pad.buttons[i]; k.pressed = v > 0; k.value = v; }, [i, v]);
-const cdp = touch ? await ctx.newCDPSession(p) : null, fingers = new Map();
+const fingers = new Map();
+// (pointer events with ids of their own: the debugger's touches lift the wrong finger when one of two goes up)
+const point = (type, f) => p.evaluate(([type, f]) => document.querySelector('.touchpad').dispatchEvent(new PointerEvent(type, { pointerId: f.id + 50, pointerType: 'touch', clientX: f.x, clientY: f.y, bubbles: true, cancelable: true })), [type, f]);
 const finger = async (id, sel) => {
-  if (sel) { const r = await p.evaluate((s) => { const e = document.querySelector(s).getBoundingClientRect(); return { x: e.x + e.width / 2, y: e.y + e.height / 2 }; }, sel); fingers.set(id, { ...r, id }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [...fingers.values()] }); }
-  else { fingers.delete(id); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [...fingers.values()] }); }
+  if (sel) { const r = await p.evaluate((s) => { const e = document.querySelector(s).getBoundingClientRect(); return { x: e.x + e.width / 2, y: e.y + e.height / 2 }; }, sel); fingers.set(id, { ...r, id }); await point('pointerdown', fingers.get(id)); }
+  else if (fingers.has(id)) { const f = fingers.get(id); fingers.delete(id); await point('pointerup', f); }
 };
 if (vr) {
   await p.getByRole('button', { name: 'VR, left foot forward' }).click();
@@ -37,8 +39,8 @@ const steer = async (v) => {
   if (who === 'keys') { await key('KeyA', v > 0); return key('KeyD', v < 0); }
   if (who === 'pad') return p.evaluate((v) => { window.__pad.axes[0] = -v; }, v);
   if (!v) return fingers.has(3) ? finger(3, null) : undefined;
-  if (!fingers.has(3)) { fingers.set(3, { x: 180, y: 250, id: 3 }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [...fingers.values()] }); }
-  fingers.set(3, { x: 180 - v * 70, y: 250, id: 3 }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [...fingers.values()] });
+  if (!fingers.has(3)) { fingers.set(3, { x: 180, y: 250, id: 3 }); await point('pointerdown', fingers.get(3)); }
+  fingers.set(3, { x: 180 - v * 70, y: 250, id: 3 }); await point('pointermove', fingers.get(3));
 };
 const state = () => p.evaluate(() => { const g = window.__game, d = g.sledRide.drive, s = g.physics.state; return JSON.stringify({ on: g.sledRide.active, flow: g.flow.state, v: +d.speed.toFixed(1), steer: +d.steer.toFixed(2), air: d.air, loose: +d.loose.toFixed(1), slip: +d.slip.toFixed(2), rolls: g.sledRide.rolling, yaw: +d.yaw.toFixed(2), hold: s.holding, grounded: s.grounded, y: +(s.position.y - g.terrain.sample(s.position.x, s.position.z, { height: 0, normal: { set() { return this; }, copy() { return this; }, x: 0, y: 1, z: 0 }, surface: '', heightOnly: true }).height).toFixed(2) }); });
 const parked = () => p.evaluate(() => JSON.stringify(window.__game.sledPark.all.map((o, i) => o.here ? [i, Math.round(o.at.x - window.__game.physics.state.position.x), Math.round(o.at.z - window.__game.physics.state.position.z), o.by] : null).filter(Boolean)));
