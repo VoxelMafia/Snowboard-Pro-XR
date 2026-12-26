@@ -48,7 +48,7 @@ export interface Place {
 /** Clear snow kept between the line and the nearest letter, m: a turn's swing goes past, never through. */
 export const BESIDE = 4.2;
 /** Nearest and farthest a word is put, m. */
-export const NEAR = 25, FAR = 62;
+export const NEAR = 25, FAR = 70;
 /** How high over the snow a word hangs over the line: the rider and the camera pass under it. */
 const GATE = 5.5;
 /** From this cost on, over the line is better than beside it. */

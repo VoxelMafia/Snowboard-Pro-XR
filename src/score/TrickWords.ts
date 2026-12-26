@@ -7,12 +7,12 @@ import type { SnowboardPhysics } from '../physics/SnowboardPhysics';
 import type { Competition } from './Competition';
 import { poster, type Poster } from './WordLayout';
 import { OUT, OUT_ALL, WordMesh, measure } from './WordMesh';
-import { Placer, gate, raise, type Hit, type PlaceAsk, type PlaceWorld } from './WordPlace';
+import { FAR, Placer, gate, raise, type Hit, type PlaceAsk, type PlaceWorld } from './WordPlace';
 
 /** Words standing at once: the one ridden past, the next, and one to spare. */
 const WORDS = 3;
 /** Seconds from a trick to its word, for a short name and for each letter past the tenth, and the most. */
-const LEAD = 1.75, LEAD_LETTER = 0.045, LEAD_MOST = 2.7;
+const LEAD = 2.1, LEAD_LETTER = 0.045, LEAD_MOST = 2.9;
 /** Places looked at in one frame. */
 const PLACES = 6;
 /** Slower than this nobody rides past anything: the word stands before them instead. */
@@ -227,9 +227,9 @@ export class TrickWords {
     }
     a.lead = Math.min(LEAD_MOST, LEAD + LEAD_LETTER * Math.max(0, name.length - 10)) * (kind === 'small' ? 0.8 : 1);
     w.life = a.lead * 1.9 + 1.2;
-    const far = Math.max(20, Math.min(62, speed * a.lead));
+    const far = Math.max(20, Math.min(FAR, speed * a.lead));
     // Capitals of about two and a half degrees where it comes up: ten times what a road sign asks for, so a glance is enough.
-    const em = Math.max(1.2, Math.min(2.2, far * 0.05)) * small * this.size;
+    const em = Math.max(1.2, Math.min(2.5, far * 0.05)) * small * this.size;
     this.em = Math.min(em, (far * view * 0.62) / Math.max(1, p.width), 11 / Math.max(1, p.width));
     if (this.inTube(f, w, p.width, p.height, far)) return;
     a.width = p.width * this.em; a.height = p.height * this.em;
