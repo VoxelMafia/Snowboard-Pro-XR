@@ -1,6 +1,8 @@
 import { OUTFIT } from './OutfitColors';
 import * as THREE from 'three';
 import type { SuperKind } from '../physics/Bindings';
+import type { Stunt } from '../physics/Stunts';
+import { StuntPose } from './StuntPose';
 import type { RiderInputState } from '../physics/Biomechanics';
 import { fabric } from './Fabric';
 import { Loft, profile, superellipse } from './Loft';
@@ -74,6 +76,8 @@ export interface RiderPose {
   walk?: WalkPose | null;
   /** Which super move shape the body is in or easing out of (Bindings.look). */
   superLook?: SuperKind;
+  /** The big ones, on rails and in the air (Bindings.stunt): laid over everything else (StuntPose). */
+  stunt?: Stunt | null;
 }
 
 /** A walking gait, in the board frame (x = where the walker goes, y up). */
@@ -284,6 +288,13 @@ function inertialize(v: THREE.Vector3, st: Float32Array, dt: number, vmax: numbe
   if (!(om < 1e3)) st.fill(0, 3, 9);
   else if (om > 1.5) { const k = 1.5 / om; st[3] = st[3]! * k; st[4] = st[4]! * k; st[5] = st[5]! * k; }
   v.x += st[3]!; v.y += st[4]!; v.z += st[5]!;
+}
+
+/** Under a pose laid over it, a leftover jump dies away and the next one starts from where the limb then is. */
+function settleOut(st: Float32Array, dt: number): void {
+  const k = Math.exp(-12 * dt);
+  for (let i = 3; i < 9; i++) st[i] = st[i]! * k;
+  st[9] = 0;
 }
 
 export function solveTwoBone(a: THREE.Vector3, t: THREE.Vector3, l1: number, l2: number, hint: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
@@ -811,6 +822,17 @@ export class RiderModel {
       board.quaternion.multiply(this.boardUpQ.setFromAxisAngle(Z_AXIS, 0.35 * up));
     }
   }
+  /** Stunts: the whole body in the frame the board has before `stuntBoard` moves it. */
+  private readonly stunt = new StuntPose();
+  private stuntRoot = false;
+
+  /** The drawn board of a stunt, in the hands or on its way there. Call after `update`: hands and board are then of the same frame. */
+  stuntBoard(board: THREE.Object3D): void {
+    if (this.stunt.w <= 0) return;
+    board.position.add(this.v.copy(this.stunt.boardP).applyQuaternion(board.quaternion));
+    board.quaternion.multiply(this.stunt.boardQ);
+  }
+
   /** 0..1 board up in the hands (board-off), as last posed. */
   private boardUp = 0;
   /** Superman: 0..1 laid out flat, whether the root is still turned, and its inverse turn. */
@@ -871,6 +893,8 @@ export class RiderModel {
 
   /** Pose the rider. dt in seconds; pose is the raw intent, smoothed here so the body has weight. */
   update(dt: number, pose: RiderPose): void {
+    // (the stunt puts the body's own frame back at the end; everything before it is worked out on the board)
+    if (this.stuntRoot) { this.root.position.set(0, 0, 0); this.root.quaternion.identity(); this.stuntRoot = false; }
     this.stageSuper(dt, pose);
     // Eased here as well, so the board travels up into the hands however the input steps.
     this.boardUp = dt === 0 ? this.boardS : this.boardUp + Math.max(-dt * 2, Math.min(dt * 2, this.boardS - this.boardUp));
@@ -1166,6 +1190,16 @@ export class RiderModel {
       this.boardO.applyQuaternion(this.unrollQ);
       this.boardO.y += TWEAK_PIVOT;
     }
+    const stunt = this.stunt;
+    stunt.update(dt, pose.crash ? null : pose.stunt, this.sky, pose.railLean ?? 0, pose.air);
+    const sw3 = stunt.w;
+    if (sw3 > 0) {
+      this.hip.lerp(stunt.hip, sw3);
+      this.pelvisQ.slerp(stunt.pelvisQ, sw3);
+      if (stunt.thump) this.landC = 1;
+      // What the ordinary body had left over of a jump fades out underneath instead of coming back later.
+      for (let i = 0; i < 2; i++) { settleOut(this.handIn[i]!, dt); settleOut(this.kneeIn[i]!, dt); settleOut(this.elbowIn[i]!, dt); settleOut(this.footIn[i]!, dt); }
+    }
     this.seat.position.set(0.015, -0.02, 0).applyQuaternion(this.pelvisQ).add(this.hip);
     this.seat.quaternion.copy(this.pelvisQ);
     this.seatC.copy(this.seat.position);
@@ -1219,6 +1253,13 @@ export class RiderModel {
         else this.hint.lerp(this.v.set(0.35, 1, 0), kick).normalize();
       }
       inertialize(this.foot, this.footIn[i]!, dt, 3, 12);
+      if (sw3 > 0) {
+        this.foot.lerp(stunt.feet[i]!, sw3);
+        const o = stunt.outs[i]! * sw3;
+        this.outs[i] = Math.max(this.outs[i]!, o);
+        // (a free leg bends the way its own hips face)
+        this.hint.lerp(this.v.set(1, 0.2, sgn * 0.25).applyQuaternion(this.pelvisQ), o).normalize();
+      }
       this.feet[i]!.copy(this.foot);
       solveTwoBone(this.hipJ, this.foot, THIGH, SHIN, this.hint, this.knee);
       inertialize(this.knee, this.kneeIn[i]!, dt, 2.5, 12);
@@ -1264,6 +1305,7 @@ export class RiderModel {
     this.e.set(this.chX[0]!, this.chX[1]! - lag * 0.8, this.chX[2]!, 'YXZ'); // past the spring: the lag is already the body's own weight
     this.chestQ.setFromEuler(this.e);
     if (rag) this.chestQ.slerp(rag.chestQ, crash);
+    if (sw3 > 0) this.chestQ.slerp(stunt.chestQ, sw3);
     if (this.tweaked) this.chestQ.premultiply(this.tweakInv);
     // Where the wrist goes: just outside the rim, the glove closing round it from above.
     if (reach > 0) {
@@ -1350,6 +1392,7 @@ export class RiderModel {
         this.v.lerp(this.down, clamp01(1 + this.down.y) * flipping).normalize();
       }
       // Superman: chin up, eyes out past the nose of the board, not down at the snow.
+      if (sw3 > 0) this.v.lerp(stunt.look, sw3).normalize();
       if (this.fly > 0.01) this.v.lerp(this.down.set(-0.35, 1, -0.1 * (1 - 2 * this.lookSwitch)).normalize(), this.fly).normalize();
       // The neck only turns so far: keep the gaze in front of the chest.
       if (this.tweaked) this.v.applyQuaternion(this.tweakInv);
@@ -1498,6 +1541,11 @@ export class RiderModel {
       else inertialize(this.hand, this.handIn[i]!, dt, 3.4 + 1.6 * opened, 9 + (style.arm === i ? 30 * smooth01(this.heldT / 0.15) : 0));
       // The blend may move the glove, never stretch the arm: back inside its reach from the shoulder.
       this.hand.sub(this.sh); this.hand.setLength(Math.min(this.hand.length(), UPPER_ARM + FOREARM - 1e-3)).add(this.sh);
+      if (sw3 > 0 && !tracked) {
+        this.hand.lerp(stunt.hands[i]!, sw3).sub(this.sh); this.hand.setLength(Math.min(this.hand.length(), UPPER_ARM + FOREARM - 1e-3)).add(this.sh);
+        this.hint.copy(this.front).multiplyScalar(-0.5).addScaledVector(this.up, -0.35).addScaledVector(this.side, sgn * 0.8).normalize();
+        this.elbow.lerp(solveTwoBone(this.sh, this.hand, UPPER_ARM, FOREARM, this.hint, this.v), sw3);
+      }
       const bend = limbBend(this.sh, this.elbow, this.hand);
       this.elbows[i]!.copy(this.elbow);
       this.hands[i]!.copy(this.hand);
@@ -1520,6 +1568,12 @@ export class RiderModel {
       if (reach > 0 && style.arm === i) this.v.lerp(this.foot.subVectors(this.grip, this.wrist).normalize(), reach);
       faceToward(mitt, this.v.add(mitt.position));
       mitt.rotateZ(sgn * -1.2);
+    }
+    if (sw3 > 0) {
+      // The body hangs from the drawn board, which goes its own way: it stays where it was worked out.
+      this.root.quaternion.copy(stunt.boardQ).invert();
+      this.root.position.copy(stunt.boardP).applyQuaternion(this.root.quaternion).negate();
+      this.stuntRoot = true;
     }
     this.skin?.pose(this.skinJoints);
     if (this.firstPersonPartsOnly) this.povBatch.update();

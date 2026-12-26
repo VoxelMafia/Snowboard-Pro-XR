@@ -1,3 +1,4 @@
+import type { StuntKind } from './Stunts';
 /**
  * "Shadow snowboarding": the board is driven by the rider's tracked body, not controllers.
  * Any input source (Quest body tracking, desktop keyboard/gamepad, scripted replay) produces a
@@ -36,6 +37,8 @@ export interface RiderInputState {
    * Absent or 0 = both strapped in.
    */
   feet?: number;
+  /** On a rail with both feet out: the stunt asked for by the body itself (a headset), over what the weight and the twist would pick. */
+  stunt?: StuntKind;
   /**
    * 0..1 balance assist: how much the body finds the balanced lean by itself instead of taking it
    * from `edge` (keyboard/gamepad set 1; tracked hips set little). Absent = 0.

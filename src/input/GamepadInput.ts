@@ -26,7 +26,9 @@ import { STOP_ACROSS, stopThrow } from './StopLaw';
  *   LB / RB        super moves, in the air: hold LB = the leading foot out of its binding, RB = the trailing one;
  *                  LB with a grab = can-can; both with a grab = no-footer, with the right stick up (the nose) = Superman;
  *                  both without a grab = the board up overhead. Let go to strap back in
- *                  (near the snow the feet strap in by themselves)
+ *                  (near the snow the feet strap in by themselves). Both with the right stick down = the board as a guitar.
+ *                  On a rail: one = a squat on one leg; both = a handstand, and then the right stick up = on one arm
+ *                  with the board held out, down = the guitar, sideways = the handstand spins (Stunts.ts)
  *   LT             brake. In the air it brakes the rotation: the body lays out long and floats round slower
  *                  (with the stick let go it opens right up for the landing)
  *   Y view   Menu restart   View next friend (in a room)   A after a fall: up at once   B skip the dream
@@ -128,6 +130,8 @@ export class GamepadRider {
   ride: PadRide | null = null;
   /** Injected in tests; the browser's pads otherwise. */
   source: () => PadLike | null = findPad;
+  /** Played by touch: on a rail either foot key takes both feet out, and the left stick may pick the stunt. */
+  eitherFoot = false;
   /** +1 regular, -1 goofy (set by DesktopController). */
   toeSign = 1;
   /** True once the player has touched the pad; stays true while it is connected. */
@@ -225,6 +229,9 @@ export class GamepadRider {
     } else if (this.wasAir) { this.steerIn = this.spunAir ? 0 : 1; this.spunAir = false; }
     this.wasAir = air && !railed;
     this.steerIn = Math.abs(lx) < 0.15 && Math.abs(lyNow) < 0.15 ? 1 : Math.min(1, this.steerIn + dt / 0.5);
+    let feet = air ? (out.feet ?? 0) | (down(PAD.LB) ? 1 : 0) | (down(PAD.RB) ? 2 : 0) : 0;
+    // (a thumb has no room for two keys and a stick: on a rail either foot key takes both feet out)
+    if (railed && feet && this.eitherFoot) feet = 3;
     // The right stick: a grab in the air, a butter on the snow. Held from one into the other it waits to be let go first.
     if (air && !railed) {
       if (!this.grabOpen && (push < 0.25 || airTime > 0.45)) this.grabOpen = true;
@@ -290,7 +297,14 @@ export class GamepadRider {
       // sideways spins the board round on it, smoothly, as far and as fast as it is pushed.
       if (lean > 0 && Math.abs(gy) > 0.35) faT = Math.sign(gy) * lean;
       pivot = lean > 0 && Math.abs(gx) > 0.25 ? Math.sign(gx) * clamp((Math.abs(gx) - 0.25) / 0.6, 0, 1) : 0;
-      if (!held) this.wound = windT; // turning the board is a flick, nothing to wind up
+      if (feet === 3) {
+        // Both feet out the stick picks the stunt (Stunts.ts): up, down, or sideways to spin. By touch the left one does too.
+        const px = this.eitherFoot && push < 0.25 ? lxNow : gx, py = this.eitherFoot && push < 0.25 ? -lyNow : gy;
+        faT = Math.abs(py) > 0.45 && Math.abs(py) >= Math.abs(px) ? Math.sign(py) : 0;
+        pivot = faT === 0 && Math.abs(px) > 0.35 ? Math.sign(px) * clamp((Math.abs(px) - 0.25) / 0.6, 0, 1) : 0;
+        spinX = 0;
+      }
+      if (!held) this.wound = feet === 3 ? 0 : windT; // turning the board is a flick, nothing to wind up
       flip = held ? this.woundFlip : 0;
     } else if (air) {
       // The board lies flat in the air unless a grab is being tweaked.
@@ -358,8 +372,8 @@ export class GamepadRider {
     // LT in the air lays the body out long: the rotation floats round slower (A / RT tucks it up: faster).
     out.style = air && !railed ? -lt : 0;
     if (grab) out.grab = 1;
-    // Super moves: the bumpers are the feet, only in the air.
-    out.feet = air && !railed ? (out.feet ?? 0) | (down(PAD.LB) ? 1 : 0) | (down(PAD.RB) ? 2 : 0) : 0;
+    // Super moves: the bumpers are the feet, in the air and on rails.
+    out.feet = feet;
     out.assist = 1;
     return true;
   }

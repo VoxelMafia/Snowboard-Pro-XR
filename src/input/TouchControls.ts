@@ -83,7 +83,7 @@ export class TouchControls {
     key('jump', 'JUMP', PAD.A, 62);
     this.brake = key('brake', 'BRAKE', PAD.LT, 46);
     this.grab = key('grab', 'GRAB', PAD.X, 46);
-    // Super moves: the feet out of the bindings (the pad's LB / RB). They only do anything in the air, and only light up there.
+    // Super moves: the feet out of the bindings (the pad's LB / RB). They only do anything in the air and on rails, and only light up there.
     key('foot foot-l', 'L FOOT', PAD.LB, 34);
     key('foot foot-r', 'R FOOT', PAD.RB, 34);
     key('small menu-key', '\u2261', -1, 30);
@@ -238,7 +238,7 @@ export class TouchControls {
     this.brake.textContent = word === 'SKIP' ? 'DOWN' : 'BRAKE';
   }
 
-  /** Once per rendered frame. `show` false hides the controls (menu up, headset on) and lets every finger go; `air`: the rider is in the air (the foot keys light up). */
+  /** Once per rendered frame. `show` false hides the controls (menu up, headset on) and lets every finger go; `air`: the rider is in the air or on a rail (the foot keys light up). */
   frame(dt: number, show: boolean, inRoom: boolean, air = false): void {
     if (show !== this.shown) {
       this.shown = show;

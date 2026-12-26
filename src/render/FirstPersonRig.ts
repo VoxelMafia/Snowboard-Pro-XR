@@ -4,6 +4,7 @@ import { bootsOf, makeBoardModel, STANCE_HALF } from './BoardModel';
 import { HoloHud } from './HoloHud';
 import { PovBody } from './PovBody';
 import type { Bindings } from '../physics/Bindings';
+import { SLAM_AT, type Stunt } from '../physics/Stunts';
 
 /** How steeply the view follows the way down at most, as a slope: on the snow, and in a fall. */
 const LOOK_RIDING = 0.72, LOOK_FALLING = 0.5;
@@ -12,6 +13,10 @@ const LOOK_ASIDE = 0.9;
 /** How far a leg out of its binding reaches from the hip (a little less than it is long), metres. */
 const KICK = 0.86;
 const IDENTITY = new THREE.Quaternion();
+/** The eyes in a handstand: this far over the board and behind the hands, m, and how much further down they look, rad. */
+const NO_STUNT = { from: '', to: '', u: 1 } as const;
+const LOW = 0.46, LOW_BACK = 0.64, LOW_LOOK = 0.18;
+type Off = Pick<Bindings, 'front' | 'back' | 'board' | 'look'> & { readonly stunt?: Stunt };
 const smooth01 = (t: number): number => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 
 /**
@@ -118,6 +123,11 @@ export class FirstPersonRig {
       .addScaledVector(this.toe, Math.sin(this.sway) * 0.35 - 0.14)
       .addScaledVector(travel, -0.15);
     this.head.position.y += (this.stanceHeight - this.squat * 0.18) * Math.cos(this.sway * 0.7) + buzz;
+    // In a handstand the eyes are down between the arms, and still look down the line the right way up.
+    const low = smooth01(this.downS);
+    if (low > 0) this.head.position.lerp(this.tmpV.copy(pos).addScaledVector(travel, -LOW_BACK).addScaledVector(THREE.Object3D.DEFAULT_UP, LOW), low);
+    this.dip = Math.max(0, this.dip - dt * 3.2);
+    this.head.position.y -= 0.2 * this.dip * this.dip * (1 - low);
     // Look along the line of travel but only half-follow the pitch of the slope: the horizon stays
     // in the upper third instead of the view staring into the snow on steep faces. The head turn is
     // a turn about the vertical (turning the head must not tip the view down the slope beside the
@@ -132,7 +142,7 @@ export class FirstPersonRig {
     this.tmpV.y = Math.max(-(airborne ? LOOK_FALLING : LOOK_RIDING) * level, this.tmpV.y);
     this.tmpV.normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, -this.lookYaw);
     this.target.copy(this.head.position).addScaledVector(this.tmpV, 10);
-    this.target.y -= 10 * Math.tan(this.lookPitch * (1 - 0.6 * calm));
+    this.target.y -= 10 * Math.tan(this.lookPitch * (1 - 0.6 * calm) + LOW_LOOK * low);
     this.tmpUp.set(0, 1, 0).applyAxisAngle(travel, -this.sway * 0.35);
     this.tmpM.lookAt(this.head.position, this.target, this.tmpUp);
     this.lookQ.setFromRotationMatrix(this.tmpM);
@@ -142,6 +152,9 @@ export class FirstPersonRig {
     this.buzz = buzz;
   }
   private buzz = 0;
+  private dip = 0;
+  /** The board hammered back on under the feet: the knees and the eyes sink into it for a moment. */
+  thump(): void { this.dip = 1; }
   private grabS = 0;
   private unS = 0;
   private lastHold: ReturnType<typeof grabHold> = undefined;
@@ -169,7 +182,7 @@ export class FirstPersonRig {
    * The leading hand reaches down the line, the other rides out over the toe edge; both counter
    * the lean, lift in the air and shake with the snow. Each glove stays on its own side of the body.
    */
-  updatePov(dt: number, travel: THREE.Vector3, airborne: boolean, grab = 0, grabKind = '', off: Pick<Bindings, 'front' | 'back' | 'board' | 'look'> | null = null): void {
+  updatePov(dt: number, travel: THREE.Vector3, airborne: boolean, grab = 0, grabKind = '', off: Off | null = null): void {
     this.time += dt;
     this.airS += ((airborne ? 1 : 0) - this.airS) * Math.min(1, dt * 6);
     const up = THREE.Object3D.DEFAULT_UP;
@@ -219,7 +232,9 @@ export class FirstPersonRig {
     if (this.tmpV.dot(this.ahead) < 0.05) this.tmpV.addScaledVector(this.ahead, 0.05 - this.tmpV.dot(this.ahead));
     this.chest.crossVectors(this.tmpV, up).normalize();
     const over = this.goesOver, feet = this.bindings(over);
-    this.superMove(dt, up, feet, airborne ? off : null);
+    const stunt = off?.stunt?.active ? off.stunt : null;
+    this.superMove(dt, up, feet, airborne && !stunt ? off : null);
+    this.stuntMove(dt, up, feet, stunt);
     // Grabs: the glove goes down to the named spot on the rim and holds it; super moves take both
     // hands to the bindings first. Eased, so it reaches and lets go like the body seen from behind.
     const hold = grabHold(grabKind) ?? this.lastHold;
@@ -235,15 +250,21 @@ export class FirstPersonRig {
       // Superman: both hands on the tip that leads (riding switch the tail). The board up in the hands: one near each end.
       if (this.flyS > 0) this.tmpV.lerp(this.onBoard((i === 0 ? -0.1 : 0.1) * this.tip, 0.05, -0.72 * this.tip), this.flyS);
       if (this.liftS > 0) this.tmpV.lerp(this.onBoard(-0.13, 0.02, i === 0 ? -0.36 : 0.36), this.liftS);
+      if (this.stuntHands[i]! > 0) this.tmpV.lerp(this.stuntAt[i]!, this.stuntHands[i]!);
       hand.x = this.tmpV.x; hand.y = this.tmpV.y; hand.z = this.tmpV.z;
     }
     this.pov.update(this.head.position, up, this.ahead, t, this.front.multiplyScalar(-1), feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!, true, this.chest);
+    if (this.downS > 0) {
+      // Upside down round the eyes: the arms come down past them to the board, the legs are up behind.
+      this.pov.group.quaternion.copy(this.turned);
+      this.pov.group.position.copy(this.head.position).sub(this.tmpV.copy(this.head.position).applyQuaternion(this.turned));
+    }
     // In a flip the whole body goes over with the board, about the same point as the eyes (turnView).
-    if (over) { this.pov.group.quaternion.copy(this.over); this.pov.group.position.copy(this.overAt).sub(this.tmpV.copy(this.overAt).applyQuaternion(this.over)); }
+    else if (over) { this.pov.group.quaternion.copy(this.over); this.pov.group.position.copy(this.overAt).sub(this.tmpV.copy(this.overAt).applyQuaternion(this.over)); }
     else { this.pov.group.quaternion.identity(); this.pov.group.position.set(0, 0, 0); }
     this.bootsWithFeet();
     // Loosely open while riding, closed round the board's edge in a grab.
-    for (const i of [0, 1] as const) this.pov.fingers.pose(i, this.pov.gloves[i], 0.34 + 0.5 * Math.max(uk, this.flyS, this.liftS, hold && hold.arm === i ? gk : 0));
+    for (const i of [0, 1] as const) this.pov.fingers.pose(i, this.pov.gloves[i], 0.34 + 0.5 * Math.max(uk, this.flyS, this.liftS, this.gripS, hold && hold.arm === i ? gk : 0));
   }
 
   /** 1 while a foot goes out of its binding or back in: the hands are down at the straps. */
@@ -311,17 +332,156 @@ export class FirstPersonRig {
     this.board.updateMatrixWorld(true);
   }
 
+  /** Stunts (Stunts.ts) as the rider sees them, 0..1: on the hands; the board out in one of them; played as a guitar; the free leg; fingers closed. */
+  private downS = 0;
+  private sideS = 0;
+  private guitarS = 0;
+  private legS = 0;
+  private gripS = 0;
+  private readonly turned = new THREE.Quaternion();
+  /** Where a stunt has each hand, in the frame the body is posed in, and how much. */
+  private readonly stuntAt = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly stuntHands = [0, 0];
+
+  /**
+   * A stunt in own eyes. The view stays level and only sinks to the board in a handstand, the gloves planted on it
+   * in front; on one arm the board stands out at the other side; the guitar hangs in front of the chest, goes up out
+   * of sight and comes down through the picture onto the feet.
+   */
+  private stuntMove(dt: number, up: THREE.Vector3, feet: readonly THREE.Vector3[], st: Stunt | null): void {
+    this.stuntWeights(dt, st);
+    if (this.stuntOut <= 0) return;
+    const { from, to, u } = st ?? NO_STUNT, down = smooth01(this.downS), side = smooth01(this.sideS), guitar = this.guitarS, leg = smooth01(this.legS);
+    this.side.crossVectors(this.front, up);
+    const right = this.toe.dot(this.side) < 0 ? -1 : 1, eye = this.head.position;
+    const over = this.goesOver && down <= 0 ? this.over : IDENTITY;
+    this.turned.setFromAxisAngle(this.front, Math.PI * down);
+    // The free leg of the squat: long out ahead over the board's end.
+    if (leg > 0) this.away[this.legI]!.copy(this.front).multiplyScalar(0.5).addScaledVector(this.side, (this.legI === 0 ? -0.05 : 0.2) * right).addScaledVector(up, 0.5).multiplyScalar(leg);
+    if (side > 0 || guitar > 0) {
+      this.heldQ.copy(over).invert();
+      this.held.copy(this.board.position).sub(this.overAt).applyQuaternion(this.heldQ).add(this.overAt);
+      this.heldQ.multiply(this.board.quaternion);
+      if (side > 0) {
+        // Standing upright beside the head, the topsheet to the eyes.
+        this.held.lerp(this.tmpV.copy(eye).addScaledVector(this.front, 0.62).addScaledVector(this.side, 0.5 * right).addScaledVector(up, 0.3), side);
+        this.tmpV.copy(this.side).multiplyScalar(0.25 * right).addScaledVector(up, 0.97).normalize(); // the nose
+        this.basis(this.tmpV, this.tmpUp.copy(this.front).negate().addScaledVector(this.side, -0.45 * right), side);
+      }
+      if (guitar > 0) {
+        const raise = to === '' && from === 'Headliner' ? smooth01((u - 0.12) / 0.32) : 0, beat = Math.abs(Math.sin(this.time * 5.2)) * (1 - raise);
+        const g = Math.min(1, guitar);
+        this.held.lerp(this.tmpV.copy(eye).addScaledVector(this.front, 0.52 - 0.07 * raise).addScaledVector(up, -0.41 - 0.035 * beat + 0.95 * raise), g);
+        const tilt = (0.42 + 0.08 * Math.sin(this.time * 2.6)) * (1 - raise);
+        this.tmpV.copy(this.side).multiplyScalar(-Math.cos(tilt) * right).addScaledVector(up, Math.sin(tilt)).normalize();
+        this.basis(this.tmpV, this.tmpUp.copy(up).multiplyScalar(0.96 - 1.66 * raise).addScaledVector(this.front, 0.22 - 0.67 * raise), g);
+      }
+      this.board.position.copy(this.held).sub(this.overAt).applyQuaternion(over).add(this.overAt);
+      this.board.quaternion.copy(over).multiply(this.heldQ);
+      this.board.updateMatrixWorld(true);
+    }
+    // Hands: planted on the topsheet ahead of the eyes; one of them on the rail, the other out with the board; at the strings.
+    this.back.copy(this.turned).invert();
+    for (let i = 0; i < 2; i++) {
+      const at = this.stuntAt[i]!, n = i === 0 ? -1 : 1;
+      if (guitar > 0 && down < 0.5) {
+        const strum = i === 1 ? 0.13 * Math.sin(this.time * 20.8) * (to === 'Headliner' && u === 1 ? 1 : 0) : 0;
+        const play = to === '' ? 0 : 1; // (going up and coming down both hands are on the rim)
+        at.copy(this.onBoard(0.11 * (1 - play * i) + strum, 0.05, i === 0 ? -0.42 : 0.34 - 0.26 * play));
+      } else {
+        // (upside down the arms stand on the other sides)
+        at.copy(eye).addScaledVector(this.front, LOW_BACK - 0.12).addScaledVector(this.side, -n * 0.11 * right).addScaledVector(up, 0.04 - LOW);
+        if (side > 0 && i === 0) at.lerp(this.tmpV.set(-0.12, 0.03, 0).applyMatrix4(this.board.matrixWorld), side);
+        else if (side > 0) at.addScaledVector(this.side, -0.15 * right * side);
+        at.sub(eye).applyQuaternion(this.back).add(eye);
+      }
+    }
+    // Feet: up in the air over a handstand, on the bare rail with the board in the hands.
+    if (down > 0) for (let i = 0; i < 2; i++) {
+      this.tmpV.copy(eye).addScaledVector(up, -1.35).addScaledVector(this.ahead, i === 0 ? 0.2 : -0.2);
+      (feet[i] as THREE.Vector3).lerp(this.tmpV, down);
+    }
+  }
+
+  /** How far each part of a stunt is in the picture. */
+  private stuntWeights(dt: number, st: Stunt | null): void {
+    const u = st ? st.u : 1, from = st?.from ?? '', to = st?.to ?? '';
+    const onHands = (k: string): boolean => k === 'Skyscraper' || k === 'Whirlybird' || k === 'Lighthouse';
+    /** How far a part of a move is, from a to b of it; a shape held on both sides stays. */
+    const part = (inn: boolean, was: boolean, a: number, b: number, c: number, d: number): number =>
+      inn ? (was ? 1 : smooth01((u - a) / (b - a))) : was ? 1 - smooth01((u - c) / (d - c)) : 0;
+    // (straight from the move, only held back from ever jumping: a fall cuts a stunt off anywhere)
+    const go = (v: number, want: number): number => v + Math.max(-dt * 7, Math.min(dt * 7, want - v));
+    this.downS = go(this.downS, part(onHands(to), onHands(from), 0.1, 0.55, 0.2, 0.55));
+    this.sideS = go(this.sideS, part(to === 'Lighthouse', from === 'Lighthouse', 0.3, 0.7, 0.3, SLAM_AT));
+    const slam = Math.max(0, (u - 0.56) / (SLAM_AT - 0.56));
+    this.guitarS = go(this.guitarS, to === '' && from === 'Headliner' ? 1 - Math.min(1, slam * slam) : part(to === 'Headliner', from === 'Headliner', 0.3, 0.65, 0.2, 0.5));
+    this.legS = go(this.legS, part(to === 'Flamingo', from === 'Flamingo', 0, 0.8, 0.1, 0.9));
+    const down = smooth01(this.downS), side = smooth01(this.sideS), guitar = this.guitarS, leg = smooth01(this.legS);
+    this.stuntHands[0] = this.stuntHands[1] = Math.max(down, side, smooth01(guitar * 1.5));
+    this.gripS = Math.max(guitar, side);
+    this.stuntOut = Math.max(down, side, guitar, leg > 0 ? 0.001 : 0);
+    this.legI = st && to === 'Flamingo' || from === 'Flamingo' ? st!.foot : this.legI;
+  }
+
+  /**
+   * A stunt in the headset's own-eyes view, after the body was posed under the head (`body`): the eyes and hands are the
+   * player's own and nothing moves them. The board comes up into the real hands, one or both; the legs kick up behind.
+   */
+  stuntInHands(dt: number, st: Stunt, body: PovBody): void {
+    if (!st.active && this.stuntOut <= 0) return;
+    this.stuntWeights(dt, st.active ? st : null);
+    const down = smooth01(this.downS), side = smooth01(this.sideS), guitar = smooth01(Math.min(1, this.guitarS)), up = THREE.Object3D.DEFAULT_UP;
+    if (side > 0 || guitar > 0) {
+      body.group.updateMatrixWorld(true);
+      const a = body.gloves[0].getWorldPosition(this.stuntAt[0]!), b = body.gloves[1].getWorldPosition(this.stuntAt[1]!);
+      this.held.copy(this.board.position); this.heldQ.copy(this.board.quaternion);
+      if (side > 0) {
+        const hand = a.y > b.y ? a : b;
+        this.held.lerp(hand, side);
+        this.basis(this.tmpV.copy(up), this.tmpUp.copy(this.toe), side);
+      }
+      if (guitar > 0) {
+        // The nose lies out along the higher hand, the strings away from the chest.
+        const neck = a.y > b.y ? a : b, body0 = neck === a ? b : a;
+        this.held.lerp(this.tmpV.copy(neck).lerp(body0, 0.55), guitar);
+        this.tmpV.subVectors(neck, body0);
+        if (this.tmpV.lengthSq() < 0.01) this.tmpV.copy(this.ahead);
+        this.basis(this.tmpV.normalize(), this.tmpUp.copy(this.toe).addScaledVector(up, 0.3), guitar);
+      }
+      this.board.position.copy(this.held); this.board.quaternion.copy(this.heldQ);
+      this.board.updateMatrixWorld(true);
+    }
+    body.group.getWorldQuaternion(this.back).invert(); // (its own space is the room's)
+    for (let i = 0; i < 2; i++) body.away[i]!.copy(this.toe).multiplyScalar(-0.75).addScaledVector(up, 0.95).multiplyScalar(down * (1 - side * 0.4)).applyQuaternion(this.back);
+    this.bootsWithFeet(body);
+  }
+
+  private stuntOut = 0;
+  private legI: 0 | 1 = 0;
+  private get away(): readonly THREE.Vector3[] { return this.pov.away; }
+
+  /** Turn the held board (heldQ) toward one with its nose along `nose` and the topsheet as near `top` as that allows. */
+  private basis(nose: THREE.Vector3, top: THREE.Vector3, k: number): void {
+    top.addScaledVector(nose, -top.dot(nose)).normalize();
+    this.grabP.copy(nose).negate(); // +z, the tail
+    this.boardX.crossVectors(top, this.grabP);
+    this.tmpM.makeBasis(this.boardX, top, this.grabP);
+    this.heldQ.slerp(this.lookQ.setFromRotationMatrix(this.tmpM), k);
+  }
+  private readonly boardX = new THREE.Vector3();
+
   /** The boots go with feet that are out of their bindings, and stand in them again after. */
-  private bootsWithFeet(): void {
-    const out = Math.max(this.outS[0]!, this.outS[1]!);
+  private bootsWithFeet(body: PovBody = this.pov): void {
+    const out = Math.max(this.outS[0]!, this.outS[1]!, this.stuntOut);
     if (out <= 0 && !this.bootsOut) return;
     this.bootsOut = out > 0;
-    this.pov.group.updateMatrixWorld(true);
+    body.group.updateMatrixWorld(true);
     const boots = bootsOf(this.board);
     for (let i = 0; i < 2 && i < boots.length; i++) {
-      const k = smooth01(this.outS[i]!);
-      this.board.worldToLocal(this.pov.group.localToWorld(this.held.copy(this.pov.ankles[i]!)));
-      this.board.worldToLocal(this.pov.group.localToWorld(this.tmpV.copy(this.pov.knees[i]!))).sub(this.held).normalize();
+      const k = Math.max(smooth01(this.outS[i]!), this.downS, this.sideS, this.guitarS, i === this.legI ? smooth01(this.legS) : 0);
+      this.board.worldToLocal(body.group.localToWorld(this.held.copy(body.ankles[i]!)));
+      this.board.worldToLocal(body.group.localToWorld(this.tmpV.copy(body.knees[i]!))).sub(this.held).normalize();
       placeBoot(boots[i]!, i, strappedAnkle(i, this.grabP).lerp(this.held, k), this.tmpV, k);
     }
   }

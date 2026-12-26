@@ -1,7 +1,8 @@
 import type { BailReason, EventBus, GameEvents, LandingEvent } from '../core/EventBus';
 import type { Feature, FeaturePlacer } from '../terrain/FeaturePlacer';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
-import { COMBO, Combo, POINTS, butterPoints, linePoints, trickPoints, type TrickFacts } from '../score/Scoring';
+import { STUNTS } from '../physics/Stunts';
+import { COMBO, Combo, POINTS, butterPoints, linePoints, stuntPoints, superPoints, trickPoints, type TrickFacts } from '../score/Scoring';
 
 export interface Callout {
   /** e.g. "BS 360 Indy", "50-50 box", "Big air". */
@@ -97,6 +98,8 @@ export class TrickTracker {
       // Flipped on the way onto it (a hop from rail to rail): named in front of what it came down in.
       const flips = e.flips ?? 0;
       const flipName = flips === 0 ? '' : `${Math.abs(flips) > 1 ? (Math.abs(flips) === 2 ? 'Double ' : 'Triple ') : ''}${flips > 0 ? 'Backflip' : 'Frontflip'} `;
+      // A super move held on the way on belongs to the rail: "Superman to Skyscraper".
+      if (e.superKind) { this.railParts.push(e.superKind); this.railPoints += superPoints(e.superKind, e.superTime ?? 0); }
       if (!carriesOn || flips !== 0) this.railParts.push(flipName + (spun ? `${turn * TrickTracker.stance > 0 ? 'FS' : 'BS'} ${quarters * 90} on ${name}` : flips !== 0 ? `to ${name}` : name));
       if (line !== this.line) {
         // Onto another line with no snow touched since the last one: a transfer.
@@ -110,8 +113,15 @@ export class TrickTracker {
       this.railPoints += POINTS.railOn + (spun ? quarters * POINTS.railSpinQuarter : 0) + (name === '50-50' ? 0 : POINTS.railAcross) + Math.abs(flips) * POINTS.railFlip;
     });
     bus.on('railTrick', (e) => {
+      // (the same stunt again is not named again; its pay is counted when it ends)
+      if (e.stunt) { if (!this.railParts.includes(e.trick)) this.railParts.push(e.trick); return; }
       this.railParts.push(e.trick);
       this.railPoints += POINTS.railChange;
+    });
+    bus.on('stuntEnd', (e) => {
+      const bit = 1 << STUNTS.indexOf(e.kind);
+      this.railPoints += stuntPoints(e.kind, e.held, (this.stuntsDone & bit) !== 0);
+      this.stuntsDone |= bit;
     });
     // Scored on the landing that follows (a rail you fall off doesn't count).
     bus.on('railExit', (e) => {
@@ -146,9 +156,12 @@ export class TrickTracker {
   }
 
   private railPoints = 0;
+  /** Stunts already paid since the last landing, a bit each (by STUNTS). */
+  private stuntsDone = 0;
   private clearRail(): void {
     this.railParts.length = 0;
     this.railPoints = 0;
+    this.stuntsDone = 0;
     this.railAcross = false;
     this.line = 0;
     this.linePiece = -1;

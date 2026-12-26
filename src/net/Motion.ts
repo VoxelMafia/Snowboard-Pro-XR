@@ -18,8 +18,12 @@ export interface Motion {
   grab: GrabLook;
   /** On a rail: across it (a slide) rather than along it (50-50). */
   slide: boolean;
+  /** With the feet out of the bindings: 0 strapped in, else CrewModel's FREE_POSES, 1 = the first. The attitude above stays the board's as it rides. */
+  free: number;
 }
-export const still = (): Motion => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, rush: 1, edge: 0, crouch: 0, doing: Doing.Standing, grab: 0, slide: false });
+/** Shapes with the feet out that are sent (CrewModel's FREE_POSES). */
+export const FREE_SHAPES = 11;
+export const still = (): Motion => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, rush: 1, edge: 0, crouch: 0, doing: Doing.Standing, grab: 0, slide: false, free: 0 });
 
 export const PACKET = 36;
 const KIND = 1, Q = 32767, V = 100;
@@ -35,7 +39,7 @@ export function pack(m: Motion, t: number, v: DataView): void {
   v.setFloat32(8, m.x); v.setFloat32(12, m.y); v.setFloat32(16, m.z);
   v.setInt16(20, Math.round(m.qx * Q)); v.setInt16(22, Math.round(m.qy * Q)); v.setInt16(24, Math.round(m.qz * Q)); v.setInt16(26, Math.round(m.qw * Q));
   v.setUint8(34, Math.round(Math.max(0, clamp(m.rush - 1, 1)) * 255));
-  v.setUint8(35, m.slide ? 1 : 0);
+  v.setUint8(35, (m.slide ? 1 : 0) | (m.free << 1)); // (an older game reads the lowest bit alone)
   v.setInt16(28, Math.round(clamp(m.vx, 300) * V)); v.setInt16(30, Math.round(clamp(m.vy, 300) * V)); v.setInt16(32, Math.round(clamp(m.vz, 300) * V));
 }
 
@@ -55,6 +59,8 @@ export function unpack(v: DataView, m: Motion): number {
   m.doing = doing;
   m.grab = grab;
   m.slide = (v.getUint8(35) & 1) === 1;
+  const free = v.getUint8(35) >> 1;
+  m.free = free <= FREE_SHAPES ? free : 0;
   return v.getUint32(4);
 }
 

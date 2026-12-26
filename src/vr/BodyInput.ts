@@ -1,3 +1,4 @@
+import type { StuntKind } from '../physics/Stunts';
 import { Biomechanics, DEFAULT_BIOMECH, createInput, type BodyPose, type RiderInputState } from '../physics/Biomechanics';
 import { GazeSteer, type GazeFrame } from '../input/GazeSteer';
 import type { InputSource } from '../input/InputSource';
@@ -454,6 +455,12 @@ export class BodyInput implements InputSource {
   /** This air a hand has had the board (lead, rear): pulled back up, it takes that foot out of its binding. */
   private hadLead = false;
   private hadRear = false;
+  /** The stunt the hands ask for (Stunts.ts): feet are out as long as it lasts. */
+  private stunt: StuntKind = '';
+  /** Seconds the hands have been neither here nor there since they last asked for it. */
+  private stuntLost = 0;
+  /** Slammed shut: nothing starts again before the hands have come up from the board. */
+  private stuntShut = false;
   private readonly grabP = { x: 0, y: 0, z: 0 };
 
   /** On a rail or a log: the shoulders turn the board on it, the weight along the board presses nose or tail. */
@@ -529,6 +536,8 @@ export class BodyInput implements InputSource {
       this.grabHold = 0;
       this.hadLead = this.hadRear = false;
       k.feet = 0;
+      this.stunt = '';
+      this.stuntShut = false;
       k.air = 0;
       k.windup = w;
       k.spinDir = Math.abs(w) > 0.05 ? Math.sign(w) : 0;
@@ -580,6 +589,7 @@ export class BodyInput implements InputSource {
       k.spot = 0;
       k.foreAft = this.latest.foreAft;
       this.backTime = 0;
+      this.railHands(dt, lead, rear);
       return;
     }
     // The head leads the rotation (+ = left, like the spin). Without it the rider is looking for
@@ -626,6 +636,33 @@ export class BodyInput implements InputSource {
     k.feet = upL && upR ? 3 : (upL && downR) || (upR && downL) ? 3 : upL ? 1 : upR ? 2 : 0;
     // (A hand lifted with the board in it is not grabbing it at the board any more.)
     if (upL && upR) k.grab = 0;
+    // Both hands up with the board, held level: overhead. One hand high and one low, the way a guitar hangs: it is played.
+    const slant = upL && upR ? Math.abs(lead!.y - rear!.y) : 0;
+    this.stunt = slant > (this.stunt === 'Headliner' ? 0.1 : 0.25) ? 'Headliner' : '';
+  }
+
+  /**
+   * Stunts on a rail: reach both hands down to the board and you stand on them. From there one hand pulled up brings
+   * the board out in it, both bring it up as a guitar; hands back down hard, or simply back to riding, slam it on.
+   */
+  private railHands(dt: number, lead: TrackedHand | null, rear: TrackedHand | null): void {
+    const t = this.tune.v, k = this.trick, lift = t.grabY + t.superLift;
+    const downL = this.reaches(lead, t.grabY), downR = this.reaches(rear, t.grabY), was = this.stunt;
+    const upL = !!lead && lead.y > lift, upR = !!rear && rear.y > lift, seen = !!lead && !!rear;
+    let now: StuntKind = '';
+    if (this.stuntShut) { if (seen && !downL && !downR) this.stuntShut = false; }
+    else if (was === 'Headliner') now = (upL || upR) && !(downL || downR) ? was : '';
+    else if (downL && downR) now = was === 'Lighthouse' ? '' : 'Skyscraper';
+    else if (was !== '' && upL && upR) now = 'Headliner';
+    else if (was !== '' && ((upL && downR) || (upR && downL))) now = 'Lighthouse';
+    // On the way from one to the next, or out of the cameras' sight for a moment, it goes on.
+    this.stuntLost = now !== '' ? 0 : this.stuntLost + dt;
+    if (now === '' && was !== '' && (was === 'Skyscraper' || !seen) && this.stuntLost < (seen ? 0.35 : 0.6)) now = was;
+    if (now === '' && was !== '') this.stuntShut = true;
+    this.stunt = now;
+    k.feet = now === '' ? 0 : 3;
+    // Coming back up from the board is no jump off the rail.
+    if (now !== '' || was !== '') this.landGuard = 0.5;
   }
 
   private reaches(hand: TrackedHand | null, below: number): boolean {
@@ -686,6 +723,7 @@ export class BodyInput implements InputSource {
     out.pivot = this.freeLook ? 0 : Math.max(-2, Math.min(2, this.scrubPivot + this.stylePivot));
     out.grab = k.grab;
     out.feet = k.feet;
+    out.stunt = this.stunt;
     out.spot = k.spot;
     // Stretched out tall = laid out in the air (crouched = tucked, through the compression).
     out.style = this.latest.style ?? 0;
@@ -697,6 +735,7 @@ export class BodyInput implements InputSource {
     this.pendingPop = 0;
     if (this.calm) {
       out.pop = out.windup = out.grab = out.feet = 0;
+      out.stunt = '';
       if (this.trick.air > 0) out.foreAft = 0;
     }
   }

@@ -6,7 +6,7 @@ const HANDS: readonly (readonly [keys: readonly string[], snow: string, air: str
   [['W', 'S'], 'Faster (W)', 'Front, back flip'],
   [['Space'], 'Jump', 'Tuck'],
   [['E', 'right'], 'Butter', 'Grab (+ direction)'],
-  [['F'], '', 'No-footer'],
+  [['F'], 'Handstand on rails (+ direction)', 'No-footer (E + S: guitar)'],
   [['Q'], 'Brake', ''],
 ];
 const REST: readonly (readonly [key: string, what: string])[] = [['R', 'New run'], ['C', 'Camera'], ['H', 'Fly'], ['U', 'Walk']];

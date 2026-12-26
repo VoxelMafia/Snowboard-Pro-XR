@@ -39,7 +39,7 @@ import { WaterWake } from './render/WaterWake';
 import { markSummit } from './render/SummitMarks';
 import { BestTrack } from './render/BestTrack';
 import { GHOSTS, GhostRiders } from './render/GhostRiders';
-import { GRAB_KINDS } from './render/CrewModel';
+import { GRAB_KINDS, freeShape, freeTurn } from './render/CrewModel';
 import { BestRun, forgetAllRuns, forgetOldRuns } from './progress/BestRun';
 import { exportRuns } from './progress/ExportRuns';
 import { forgetAllTracks, forgetOldTracks } from './living/TrackMemory';
@@ -326,6 +326,10 @@ const grindFx = new GrindFx(scene, quality.name === 'desktop' ? 360 : 180);
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
 const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
 let pendingLand = 0;
+/** The boots hit the bindings out of a stunt since the last frame. */
+let slammed = 0;
+/** The board as it rides, before a stunt takes it into the hands: what friends are sent. */
+const rodeP = new THREE.Vector3(), rodeQ = new THREE.Quaternion();
 /** A slash throws one face shot, and the next only after the board has run straight again. */
 let slashReady = true;
 let sprayHeld = false;
@@ -1004,6 +1008,8 @@ bus.on('takeoff', (e) => {
     bus.emit('lipBreak', evLipBreak);
   }
 });
+// Out of a stunt: the board is hammered back on under the feet, and the snow lying on it flies.
+bus.on('strapIn', (e) => { if (e.from !== 'Flamingo') { slammed = 1; rig.thump(); } });
 bus.on('rockTouch', (e) => {
   const st = physics.state;
   living?.reactions?.rock(st.position.x, st.position.y, st.position.z, st.velocity.x, st.velocity.z, e.strength);
@@ -1534,6 +1540,7 @@ function renderFrame(alpha: number): void {
   riderModel.root.visible = third;
   // (seen from the helicopter, the rider has a body in either view)
   if (heli && heli.view > 0.15) { rig.pov.setVisible(false); riderModel.root.visible = true; }
+  rodeP.copy(rig.board.position); rodeQ.copy(rig.board.quaternion);
   if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail, input.grab, s.grabKind ?? '', physics.bindings);
   // Following behind, the camera flies through the snow the board has just thrown: thin it out near the lens and over the rider.
   spray.setChaseView(third ? renderPos : null);
@@ -1550,6 +1557,8 @@ function renderFrame(alpha: number): void {
     riderPose.feetOut = feetOut;
     riderPose.boardOff = physics.bindings.board;
     riderPose.superLook = physics.bindings.look;
+    riderPose.stunt = foot.active || aloft ? null : physics.bindings.stunt;
+    if (physics.bindings.stunt.active) { feetOut[0] = feetOut[1] = riderPose.boardOff = riderPose.grab = riderPose.foreAft = riderPose.windup = 0; riderPose.grabKind = ''; }
     riderPose.holding = s.holding;
     riderPose.switchStance = s.switchStance;
     riderPose.sink = physics.sink;
@@ -1567,6 +1576,7 @@ function renderFrame(alpha: number): void {
     riderPose.railDir = s.rail ? Math.sign(s.velocity.z * s.forward.x - s.velocity.x * s.forward.z) : 0;
     riderPose.walk = foot.active ? foot.gait(dt) : null;
     riderModel.update(dt, riderPose);
+    riderModel.stuntBoard(rig.board);
     riderModel.placeBoots(rig.board, bootsOf(rig.board));
     if (xr.active) xr.haptics.air(renderer.xr.getSession(), !s.grounded && !s.crashed && !s.rail, s.spinAngle);
   }
@@ -1595,6 +1605,7 @@ function renderFrame(alpha: number): void {
   }
   if (xr.active && xr.stopped !== hushed) { hushed = xr.stopped; sound.volume = settings.now.sound * (hushed ? 0.12 : 1); }
   if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings(view === 'first' && trickView.turning));
+  if (xr.active && view === 'first' && !foot.active) rig.stuntInHands(dt, physics.bindings.stunt, xr.rig.body);
   // VR flips: the whole player space turns over about the rider's hips, with the board.
   if (xr.active && view === 'first' && trickView.turning) {
     const d = xr.rig.dolly;
@@ -1675,6 +1686,7 @@ function renderFrame(alpha: number): void {
     if (s.grounded && !foot.active) wake.feed(0, s.position.x, s.position.z, s.forward.x, s.forward.z); else wake.lift(0);
     wake.update(dt, origin);
   }
+  if (slammed > 0) { slammed = 0; spray.land(trailP.copy(renderPos), 9, 0.7); if (s.rail) grindFx.burst(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface); }
   spray.update(dt, gs.normal, s.velocity);
   // Sliding a rail: sparks off steel, snow and bark dust off wood, from under the board.
   if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);
@@ -1812,7 +1824,7 @@ function renderFrame(alpha: number): void {
   teachKeys(dt);
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
   touch?.grabIs(heliRide.active ? 'SKIP' : canFly() && !campaign.track ? 'HELI' : 'GRAB');
-  touch?.frame(dt, !menu.open && !xr.active && source === desktop, room.state === 'in', !heliRide.active && !physics.state.grounded && !physics.state.rail && !physics.state.holding);
+  touch?.frame(dt, !menu.open && !xr.active && source === desktop, room.state === 'in', !heliRide.active && !physics.state.grounded && !physics.state.holding);
   padPlay.frame(dt, !xr.active && source === desktop);
   if (padPlay.takeView()) pressView();
   // D-pad: the radio dial (in the menu the D-pad moves between the buttons).
@@ -2030,6 +2042,7 @@ function getUpKey(e: KeyboardEvent): void {
 addEventListener('keydown', getUpKey);
 canvas.addEventListener('mousedown', () => { flow.askUp(); foot.click(); });
 if (touch) {
+  desktop.pad.eitherFoot = true;
   touch.onTouch = () => flow.askUp();
   touch.onMenu = () => { if (flow.state === 'dream' && dreamPolicy.canSkip) flow.skip(); else callMenu(); };
 }
@@ -2051,9 +2064,11 @@ function updateRoom(dt: number, now: number): void {
     trailP.copy(renderPos).add(physics.ragdoll.boardPos).sub(s.position);
     mineQ.copy(physics.ragdoll.boardQ);
   } else {
-    trailP.copy(rig.board.position);
+    trailP.copy(rodeP);
     // The own-eyes view opens the board under the rider: not how it rides.
-    mineQ.copy(rig.board.quaternion).multiply(boardOpenQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -boardOpen));
+    mineQ.copy(rodeQ).multiply(boardOpenQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -boardOpen));
+    const round = freeTurn(physics.bindings.stunt);
+    if (round !== 0) mineQ.multiply(boardOpenQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, round));
   }
   mine.x = trailP.x + origin.x; mine.y = trailP.y + origin.y; mine.z = trailP.z + origin.z;
   mine.qx = mineQ.x; mine.qy = mineQ.y; mine.qz = mineQ.z; mine.qw = mineQ.w;
@@ -2064,6 +2079,7 @@ function updateRoom(dt: number, now: number): void {
   mine.doing = heliRide.active ? (heliRide.guest ? Doing.Aboard : Doing.Flying) : s.crashed ? Doing.Fallen : s.holding ? Doing.Standing : s.rail ? Doing.Rail : s.grounded ? Doing.Riding : Doing.Air;
   mine.grab = heliRide.guest ? heliRide.berth : s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
   mine.slide = s.rail?.style === 'boardslide';
+  mine.free = heliRide.active || foot.active || s.crashed ? 0 : freeShape(physics.bindings);
   const count = campaign.track ? Math.ceil(campaign.party.count) : 0;
   if (s.holding) xr.crewLine = more + (count > 0 ? `\nEverybody drops in together in ${count}.` : room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`);
   // The dream is ridden alone, somewhere else.
