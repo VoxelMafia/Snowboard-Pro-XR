@@ -99,7 +99,7 @@ export interface CrewUniforms {
   uPoses: { value: THREE.DataTexture };
   /** Texels per row of uPoses, and vertices per pose. */
   uPoseSize: { value: THREE.Vector2 };
-  /** Friends on foot: the bones of each one's body, three texels a bone, a row a rider (Puppet). */
+  /** Friends on foot: the bones of each one's body, a row a rider, four texels a bone: its matrix, and how deep the cloth folds there (Puppet). */
   uBones: { value: THREE.DataTexture };
   uPalette: { value: THREE.Color[] };
   uDeck: { value: THREE.Texture | null };
@@ -111,7 +111,7 @@ export interface CrewUniforms {
 
 /** Room for this many bones a rider: the clothes', the head, the gloves, the boots, and the last for what is left behind. */
 const BONE_ROOM = 32;
-const boneTexture = (riders: number): THREE.DataTexture => new THREE.DataTexture(new Float32Array(BONE_ROOM * 3 * riders * 4), BONE_ROOM * 3, riders, THREE.RGBAFormat, THREE.FloatType);
+const boneTexture = (riders: number): THREE.DataTexture => new THREE.DataTexture(new Float32Array(BONE_ROOM * 4 * riders * 4), BONE_ROOM * 4, riders, THREE.RGBAFormat, THREE.FloatType);
 const NO_BONES = boneTexture(1);
 
 export function crewUniforms(riders: number): CrewUniforms {
@@ -178,15 +178,19 @@ const VERTEX_PARS = /* glsl */ `
       // On foot: a living body, moved by its own bones instead of mixed from pictures.
       int at = ${POSE_COUNT} * int(uPoseSize.y) + gl_VertexID;
       vec4 t = texelFetch(uPoses, ivec2(at % row, at / row), 0), a = vec4(0.0), b = vec4(0.0), c = vec4(0.0);
+      at += int(uPoseSize.y);
+      vec3 deep = texelFetch(uPoses, ivec2(at % row, at / row), 0).xyz;
+      float fold = 0.0;
       for (int i = 0; i < 4; i++) {
         float w = aSkinW[i];
         if (w <= 0.0) continue;
-        int o = int(aSkinB[i] + 0.5) * 3;
+        int o = int(aSkinB[i] + 0.5) * 4;
         a += w * texelFetch(uBones, ivec2(o, gl_InstanceID), 0);
         b += w * texelFetch(uBones, ivec2(o + 1, gl_InstanceID), 0);
         c += w * texelFetch(uBones, ivec2(o + 2, gl_InstanceID), 0);
+        fold += w * texelFetch(uBones, ivec2(o + 3, gl_InstanceID), 0).x;
       }
-      vec4 p = vec4(t.xyz, 1.0);
+      vec4 p = vec4(mix(t.xyz, deep, fold), 1.0);
       vec3 n = crewNormal(t.w);
       crewP = vec3(dot(a, p), dot(b, p), dot(c, p));
       crewN = normalize(vec3(dot(a.xyz, n), dot(b.xyz, n), dot(c.xyz, n)) + 1e-6);
@@ -313,10 +317,9 @@ export async function crewSitter(detail: number): Promise<Sitter> {
   };
   const board = makeBoardModel();
   board.add(rider.root);
-  const parts: THREE.Object3D[] = [], boots = bootsOf(board) as readonly THREE.Object3D[];
-  board.traverse((o) => {
-    if (!o.visible || !(o as THREE.SkinnedMesh).isSkinnedMesh) return;
-    for (const b of (o as THREE.SkinnedMesh).skeleton.bones as THREE.Object3D[]) if ((b.parent === rider.root || boots.includes(b)) && !parts.includes(b)) parts.push(b);
+  const parts: THREE.Object3D[] = [...bootsOf(board)];
+  rider.root.traverse((o) => {
+    if (o.visible && (o as THREE.SkinnedMesh).isSkinnedMesh) for (const b of (o as THREE.SkinnedMesh).skeleton.bones as THREE.Object3D[]) if (!parts.includes(b)) parts.push(b);
   });
   return { rider, board, root: new THREE.Group().add(board), posed, shells, parts };
 }
@@ -328,7 +331,7 @@ const PUPPET_DT = 1 / 60;
  */
 export class Puppet {
   /** The bones as uBones holds them. */
-  readonly bones = new Float32Array(BONE_ROOM * 12);
+  readonly bones = new Float32Array(BONE_ROOM * 16);
   private readonly pose: RiderPose = { ...REST, walk: null };
   constructor(private readonly sitter: Sitter) {
     sitter.board.position.set(0, 0, 0);
@@ -344,12 +347,16 @@ export class Puppet {
     root.updateMatrixWorld(true);
     let o = 0;
     for (const s of shells) {
-      const b = s.bone;
-      for (let i = 0; i < b.length; i += 12) for (let r = 0; r < 3; r++) { B[o++] = b[i + r * 3]!; B[o++] = b[i + r * 3 + 1]!; B[o++] = b[i + r * 3 + 2]!; B[o++] = b[i + 9 + r]!; }
+      const b = s.bone, folds = s.foldsAt;
+      for (let i = 0, k = 0; i < b.length; i += 12, k++) {
+        for (let r = 0; r < 3; r++) { B[o++] = b[i + r * 3]!; B[o++] = b[i + r * 3 + 1]!; B[o++] = b[i + r * 3 + 2]!; B[o++] = b[i + 9 + r]!; }
+        B[o] = folds[k]!; o += 4;
+      }
     }
     for (const p of parts) {
       const e = p.matrixWorld.elements;
       for (let r = 0; r < 3; r++) { B[o++] = e[r]!; B[o++] = e[4 + r]!; B[o++] = e[8 + r]!; B[o++] = e[12 + r]!; }
+      o += 4;
     }
   }
 }
@@ -435,7 +442,7 @@ export async function bakeCrew(u: CrewUniforms, { rider, board, root, posed, she
     }
   }
 
-  const count = from.length, W = 2048, H = Math.ceil((count * (POSE_COUNT + 1)) / W);
+  const count = from.length, W = 2048, H = Math.ceil((count * (POSE_COUNT + 2)) / W);
   const data = new Float32Array(W * H * 4);
   const normalMatrix = new THREE.Matrix3(), q = new THREE.Vector3();
   for (let k = 0; k < POSE_COUNT; k++) {
@@ -460,7 +467,7 @@ export async function bakeCrew(u: CrewUniforms, { rider, board, root, posed, she
     }
   }
 
-  // The body as no bone has moved it yet, a row more, and which bones move what (friends on foot, see Puppet).
+  // The body as no bone has moved it yet, two rows more (its cloth in the folds of the ride and in deep ones), and which bones move what (friends on foot, see Puppet).
   const skinB = new Uint8Array(count * 4), skinW = new Float32Array(count * 4), bone = [0, 0, 0, 0], share = [0, 0, 0, 0];
   const cloths = shells.reduce((a, s) => a + s.bone.length / 12, 0);
   if (cloths + parts.length >= BONE_ROOM) throw new Error('crew: more bones than there is room for');
@@ -468,18 +475,20 @@ export async function bakeCrew(u: CrewUniforms, { rider, board, root, posed, she
     const [s, i] = from[v]!, shell = s.mesh.userData.bodyShell as BodyShell | undefined, skinned = s.mesh as THREE.SkinnedMesh;
     bone.fill(BONE_ROOM - 1); share.fill(0); share[0] = 1; // (what does not walk along, the board, shrinks to nothing)
     if (shell) {
-      shell.unposed(i, p, n, bone, share);
+      shell.unposed(i, p, q, n, bone, share);
       let first = 0;
       for (const other of shells) { if (other === shell) break; first += other.bone.length / 12; }
       for (let k = 0; k < 4; k++) bone[k] = bone[k]! + first;
     } else {
       p.fromBufferAttribute(s.mesh.geometry.getAttribute('position'), i);
+      q.copy(p);
       n.fromBufferAttribute(s.mesh.geometry.getAttribute('normal'), i);
-      const at = skinned.isSkinnedMesh ? parts.indexOf(skinned.skeleton.bones[skinned.geometry.getAttribute('skinIndex').getX(i)]!) : -1;
+      const at = parts.indexOf(skinned.isSkinnedMesh ? skinned.skeleton.bones[skinned.geometry.getAttribute('skinIndex').getX(i)]! : s.mesh.parent!); // (a boot is a mesh in its own frame)
       if (at >= 0) bone[0] = cloths + at;
     }
     skinB.set(bone, v * 4); skinW.set(share, v * 4);
     data.set([p.x, p.y, p.z, packNormal(n.normalize())], (POSE_COUNT * count + v) * 4);
+    data.set([q.x, q.y, q.z, 0], ((POSE_COUNT + 1) * count + v) * 4);
     if (v % 512 === 511) await breathe();
   }
 

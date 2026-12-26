@@ -81,6 +81,7 @@ function step(dt: number, i: Input): void {
   pose.walk = walk;
   rider.update(dt, pose);
   body.updateMatrixWorld(true);
+  rig.walkPov(dt, walk, body, yaw, pitch);
   board.position.set(walker.x, walker.y - 40, walker.z); // out of the picture; its boots are on the feet
   rider.walkBoots(board, bootsOf(board), walk);
 }
@@ -111,7 +112,8 @@ scene.add(rig.root);
 function show(as: As): void {
   rider.root.visible = as === 'own';
   rig.pov.setVisible(as === 'eyes');
-  if (as === 'eyes') rig.walkPov(walk, body, yaw, pitch);
+  if (as === 'eyes') ball.position.copy(body.worldToLocal(ball.position.copy(rig.ballAt)));
+  else ball.position.copy(walk.ball);
   for (const k of ['crew', 'far'] as const) {
     const cut = cuts[k];
     if (!cut) continue;

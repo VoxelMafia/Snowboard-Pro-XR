@@ -588,6 +588,8 @@ foot.onHit = (vx, vy, vz, head) => {
   tricks.bailText = head ? 'Headshot! Bonk' : 'Snowballed';
 };
 /** U, D-pad down, the boot key, a hand at the bindings: off the board when standing still, and on again anywhere. */
+/** The boots are off the board, on the walker's feet. */
+let walked = false;
 function toggleFoot(): void {
   const s = physics.state;
   if (foot.active) {
@@ -1537,7 +1539,7 @@ function renderFrame(alpha: number): void {
   // (seen from the helicopter, the rider has a body in either view)
   if (heli && heli.view > 0.15) { rig.pov.setVisible(false); riderModel.root.visible = true; }
   const walk = foot.active ? foot.gait(dt, xr.input.stance.side === 'regular') : null;
-  if (firstPersonDesktop && walk) rig.walkPov(walk, foot.body, desktopGazeYaw, foot.pitch);
+  if (firstPersonDesktop && walk) rig.walkPov(dt, walk, foot.body, desktopGazeYaw, foot.pitch);
   else if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail, input.grab, s.grabKind ?? '', physics.bindings);
   // Following behind, the camera flies through the snow the board has just thrown: thin it out near the lens and over the rider.
   spray.setChaseView(third ? renderPos : null);
@@ -1797,11 +1799,12 @@ function renderFrame(alpha: number): void {
   xr.note = heliRide.note;
   // Snowballs fly in every game in the room; the board lies where it was left.
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);
-  foot.frame(dt, origin, !xr.active);
+  foot.frame(dt, origin, !xr.active, view === 'first' ? rig.ballAt : null);
   if (foot.active) {
     foot.park(rig.board, origin);
     if (walk) riderModel.walkBoots(rig.board, bootsOf(rig.board), walk, foot.body); // the boots go with the feet, only the board stays
-  }
+    walked = true;
+  } else if (walked) { walked = false; riderModel.parkBoots(bootsOf(rig.board)); }
   renderer.info.reset();
   if (post) post.dream = flow.state === 'dream' ? 1 : 0;
   ownShade?.draw(renderer, (riderModel.root.visible ? riderModel : xr.active ? xr.rig.body : rig.pov).centre(ownShadeAt), SUN_DIR);

@@ -175,6 +175,11 @@ export class WalkBody {
   /** The ball in the hand, and how big it is (0 none .. 1). */
   readonly ball = new THREE.Vector3();
   ballSize = 0;
+  /** How deep it stands in the snow, metres. */
+  sink = 0;
+  /** What the arms are at, and how much the ball is between both hands (0..1). */
+  doing = Act.Carry;
+  both = 0;
 
   private readonly gait = new Float32Array(N);
   private readonly key = new Float32Array(N);
@@ -208,6 +213,7 @@ export class WalkBody {
 
   update(dt: number, w: WalkPose): void {
     this.time += dt;
+    this.sink = w.sink; this.doing = w.act;
     this.stride(w);
     // The act's own pose, over the stride. A body that is running keeps its hips for the running.
     const fresh = w.act !== this.act || w.t < this.actT - 1e-4;
@@ -388,7 +394,7 @@ export class WalkBody {
   /** The ball lies in the right palm; while it is being formed, between both. */
   private throwBall(w: WalkPose): void {
     this.ballSize = w.ball;
-    const both = w.act === Act.Scoop ? smooth((w.t - 0.6) / 0.18) * (1 - smooth((w.t - 1.2) / 0.15)) : w.act === Act.Pack ? 1 - smooth((w.t - 0.64) / 0.14) : 0;
+    const both = this.both = w.act === Act.Scoop ? smooth((w.t - 0.6) / 0.18) * (1 - smooth((w.t - 1.2) / 0.15)) : w.act === Act.Pack ? 1 - smooth((w.t - 0.64) / 0.14) : 0;
     this.ball.copy(this.palms[1]!).lerp(this.t.addVectors(this.palms[0]!, this.palms[1]!).multiplyScalar(0.5), both);
   }
 }

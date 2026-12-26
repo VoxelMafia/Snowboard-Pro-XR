@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { bootsOf, makeBoardModel, STANCE_HALF } from './BoardModel';
 import { HoloHud } from './HoloHud';
 import { PovBody, type PovHand } from './PovBody';
-import type { WalkBody } from './WalkBody';
+import { Act, type WalkBody } from './WalkBody';
 import type { Bindings } from '../physics/Bindings';
 
 /** How steeply the view follows the way down at most, as a slope: on the snow, and in a fall. */
@@ -14,6 +14,14 @@ const LOOK_ASIDE = 0.9;
 const KICK = 0.86;
 /** Walking: the eyes ahead of the walker's middle, and the height of the hips they stand at `stanceHeight` over, metres. */
 const EYE_AHEAD = 0.1, EYE_HIPS = 0.88;
+/**
+ * Hands that work at the hips are out of the picture of anybody who looks ahead. From their own eyes the walker holds the ball up
+ * before the chest and forms it there: ahead, up and out to the side of the eyes, metres. Whatever else they do is seen a little higher than it is.
+ */
+const HOLD_UP = [0.4, -0.27, 0.2] as const, FORM_AHEAD = 0.36, HIGHER = 0.2, THROWN = 0.2;
+/** The glove that holds the ball up: fingers ahead and in, palm to the sky (as WalkBody has gloves, but x = where the eyes look). */
+const HOLD_F = new THREE.Vector3(0.8, 0.3, -0.42).normalize(), HOLD_PALM = new THREE.Vector3(-0.12, 0.9, -0.35).addScaledVector(HOLD_F, -new THREE.Vector3(-0.12, 0.9, -0.35).dot(HOLD_F)).normalize();
+const HOLD_Q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(HOLD_F, HOLD_PALM), HOLD_PALM.clone().negate(), HOLD_F));
 const IDENTITY = new THREE.Quaternion(), HALF_TURN = new THREE.Quaternion(0, 1, 0, 0);
 const smooth01 = (t: number): number => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 
@@ -35,6 +43,10 @@ export class FirstPersonRig {
   private readonly walkQ = [new THREE.Quaternion(), new THREE.Quaternion()];
   private readonly walkElbow = [new THREE.Vector3(), new THREE.Vector3()];
   private readonly across = new THREE.Vector3();
+  /** How far each hand is up before the chest, and where that puts the ball (world). */
+  private readonly upS = [0, 0];
+  private thrownS = 0;
+  readonly ballAt = new THREE.Vector3();
   private readonly flat = new THREE.Vector3();
   /** Level direction of the board's nose side, and of the chest. */
   private readonly ahead = new THREE.Vector3();
@@ -259,15 +271,18 @@ export class FirstPersonRig {
    * (`walk`, in `frame`, which stands in the world), looking along `yaw`, `pitch` above level. The eyes go down with the knees,
    * but only a little: the picture stays quiet to aim in while the hands do the work.
    */
-  walkPov(walk: WalkBody, frame: THREE.Object3D, yaw: number, pitch: number): void {
+  walkPov(dt: number, walk: WalkBody, frame: THREE.Object3D, yaw: number, pitch: number): void {
     const up = THREE.Object3D.DEFAULT_UP, q = frame.quaternion;
-    this.head.position.set(EYE_AHEAD + walk.hip.x * 0.4, this.stanceHeight + (walk.hip.y - EYE_HIPS) * 0.3, 0).applyQuaternion(q).add(frame.position);
+    const sway = walk.hip.y + walk.sink - EYE_HIPS, throwing = walk.doing === Act.Throw || walk.doing === Act.Wind;
+    this.head.position.set(EYE_AHEAD + walk.hip.x * 0.4, this.stanceHeight - walk.sink + sway * 0.3, 0).applyQuaternion(q).add(frame.position);
     this.head.quaternion.setFromEuler(this.euler.set(pitch - 0.08, yaw, 0, 'YXZ'));
     this.front.set(-Math.sin(yaw), 0, -Math.cos(yaw));
     // The body's own frame: left as the hips stand, and where they and the chest face.
     this.across.set(0, 0, -1).applyQuaternion(walk.pelvisQ).applyQuaternion(q).setY(0).normalize();
     this.flat.crossVectors(this.across, up);
     this.chest.set(1, 0, 0).applyQuaternion(walk.chestQ).applyQuaternion(q).setY(0).normalize();
+    this.thrownS += ((walk.doing === Act.Throw ? 1 : 0) - this.thrownS) * (1 - Math.exp(-dt * 22));
+    this.ballAt.copy(walk.ball).applyQuaternion(q).add(frame.position);
     for (let i = 0; i < 2; i++) {
       this.feet[i]!.copy(walk.ankles[i]!).applyQuaternion(q).add(frame.position);
       this.feet[i]!.y -= 0.1; // (PovBody wants the binding under the ankle)
@@ -276,10 +291,28 @@ export class FirstPersonRig {
       this.tmpV.set(0, 0, 0.06).applyQuaternion(walk.gloveQ[i]!).add(walk.hands[i]!);
       elbow.set(0, 0.42, i === 0 ? -0.2 : 0.2).applyQuaternion(walk.chestQ).add(walk.hip).add(this.tmpV).multiplyScalar(-0.5).add(walk.elbows[i]!).applyQuaternion(q);
       this.tmpV.applyQuaternion(q).add(frame.position);
+      // Up into the picture.
+      const want = i === 1 ? (throwing ? 0 : walk.ballSize) : walk.both;
+      this.upS[i] = this.upS[i]! + (want - this.upS[i]!) * (1 - Math.exp(-dt * (throwing ? 16 : 9)));
+      const up2 = smooth01(this.upS[i]!), out = i === 0 ? -1 : 1, low = this.head.position.y - 0.08 - this.tmpV.y;
+      this.held.copy(this.tmpV);
+      this.tmpV.y += (HIGHER + (i === 1 ? THROWN * this.thrownS : 0)) * smooth01(low / 0.4);
+      // (what the stride and the forming do to the hand goes on up there)
+      this.goal.copy(this.head.position).addScaledVector(this.front, HOLD_UP[0] + (FORM_AHEAD - HOLD_UP[0]) * walk.both + walk.hands[i]!.x * 0.12).addScaledVector(up, HOLD_UP[1] + (walk.hands[i]!.y - walk.hip.y - 0.12) * 0.3)
+        .add(this.side.crossVectors(this.front, up).multiplyScalar(out * (HOLD_UP[2] + (Math.abs(walk.hands[i]!.z) - HOLD_UP[2]) * walk.both)));
+      this.tmpV.lerp(this.goal, up2);
+      this.held.subVectors(this.tmpV, this.held);
+      this.ballAt.addScaledVector(this.held, i === 0 ? walk.both * 0.5 : 1 - walk.both * 0.5);
       hand.x = this.tmpV.x; hand.y = this.tmpV.y; hand.z = this.tmpV.z;
       hand.elbow = elbow;
       // (the drawn glove's fingers run along -z, the walking body's along +z)
-      hand.orientation = this.walkQ[i]!.copy(q).multiply(walk.gloveQ[i]!).multiply(HALF_TURN);
+      const glove = this.walkQ[i]!.copy(q).multiply(walk.gloveQ[i]!), holds = i === 1 ? up2 * (1 - walk.both) : 0;
+      if (holds > 0) {
+        this.lookQ.setFromAxisAngle(up, yaw + Math.PI / 2);
+        glove.slerp(this.back.copy(this.lookQ).multiply(HOLD_Q), holds);
+        this.ballAt.lerp(this.goal.copy(HOLD_PALM).multiplyScalar(0.062).addScaledVector(HOLD_F, 0.02).applyQuaternion(this.lookQ).add(this.tmpV), holds);
+      }
+      hand.orientation = glove.multiply(HALF_TURN);
     }
     const pov = this.pov, set = pov.setBack;
     pov.across = this.across;
@@ -306,6 +339,7 @@ export class FirstPersonRig {
   private tip = 1;
   private readonly side = new THREE.Vector3();
   private readonly held = new THREE.Vector3();
+  private readonly goal = new THREE.Vector3();
   private readonly heldQ = new THREE.Quaternion();
 
   /**

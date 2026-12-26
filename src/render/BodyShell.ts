@@ -139,9 +139,20 @@ function pantsSolid(x: number, y: number, z: number): number {
  * thigh, knee, shin. The shoulder, elbow, hip and knee bones turn half way between their
  * neighbours, so a bent sleeve or pant leg keeps its girth instead of pinching.
  */
-const BONES = 22, PELVIS = 10;
-/** The long jacket's skirt bones: the seat, then the thigh under the jacket's +z and -z side (set in commit()). */
+const BONES = 24, PELVIS = 10;
+/**
+ * The long jacket's skirt bones: the seat, then the thigh under the jacket's +z and -z side, for the front of the
+ * coat and once more for its back (set in commit()). Strapped in, front and back go with the thigh. On foot the
+ * legs part fore and aft: the front hangs over the leg that goes ahead, the back over the one that stays behind.
+ */
 const SKP = 19;
+/**
+ * On foot: how far a thigh swings inside the coat before it takes the cloth along (radians; ahead, behind), how much further than
+ * the thigh the panel then turns (the back is bound half to the seat), and the share of it that pulls along the panel beside it.
+ */
+const SLACK = [0.42, 0] as const, DRIVE = [1.2, 2.6] as const, PULL = 0.4;
+const ACROSS = new THREE.Vector3(0, 0, 1), AHEAD = new THREE.Vector3(1, 0, 0), FACES = [1, -1] as const;
+const softMax = (a: number, b: number, k = 0.12): number => { const h = Math.max(0, k - Math.abs(a - b)) / k; return Math.max(a, b) + h * h * k * 0.25; };
 
 /** Share of each bone at a point, across a joint: a -> mid -> b as p runs 0 -> 1. */
 function across(out: Float32Array, a: number, mid: number, b: number, p: number, share: number): void {
@@ -326,7 +337,26 @@ function fitted(cut: Cut): Cut {
       tint[v] = smooth((t - end - 0.01) / 0.03);
     }
   }
-  return { ...cut, position, tint };
+  // The skirt's back half goes to the back's own bones, the strongest bone first as before.
+  const bone = cut.bone.slice(), weight = cut.weight.slice(), split: [number, number][] = [];
+  for (let v = 0; v < seen.length; v++) {
+    const front = smooth((position[v * 3]! + 0.05) / 0.1);
+    if (front >= 1) continue;
+    split.length = 0;
+    for (let k = v * 4; k < v * 4 + 4; k++) {
+      const b = bone[k]!, w = weight[k]!, panel = b === SKP + 1 || b === SKP + 2;
+      if (w <= 0) continue;
+      if (!panel) { split.push([b, w]); continue; }
+      if (front > 0) split.push([b, w * front]);
+      split.push([b + 2, w * (1 - front)]);
+    }
+    if (!split.some(([b]) => b > SKP + 2)) continue;
+    split.sort((a, b) => b[1] - a[1]);
+    split.length = Math.min(4, split.length);
+    const total = split.reduce((a, [, w]) => a + w, 0);
+    for (let k = 0; k < 4; k++) { bone[v * 4 + k] = split[k]?.[0] ?? 0; weight[v * 4 + k] = (split[k]?.[1] ?? 0) / total; }
+  }
+  return { ...cut, position, tint, bone, weight };
 }
 
 /**
@@ -532,6 +562,12 @@ export class BodyShell {
   readonly bone = new Float32Array(BONES * 12);
   private readonly boneUniform = { value: this.bone };
   /** How far from the riding folds (0) to the deep ones (1) the cloth at each bone is. */
+  get foldsAt(): Float32Array { return this.foldOf.value; }
+  /** On foot: both hip joints, and how far each thigh swings ahead and out from the seat (rest build's +z leg first, radians). */
+  private afoot = false;
+  private readonly hipAt = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly swung = [0, 0];
+  private readonly parted = [0, 0];
   private readonly foldOf = { value: new Float32Array(BONES) };
   private readonly folded = { value: 0 };
   private readonly bend = new Float32Array(6);
@@ -541,7 +577,7 @@ export class BodyShell {
   private readonly gust = { value: new THREE.Vector2() };
   /**
    * Pose the vertex arrays here on the CPU as well (the crew bake reads the posed shape back). Drawn
-   * meshes leave this off: the graphics card poses them, and nothing is sent but 22 bones a frame.
+   * meshes leave this off: the graphics card poses them, and nothing is sent but 24 bones a frame.
    */
   cpu = false;
   private readonly qt = new THREE.Quaternion();
@@ -592,11 +628,12 @@ export class BodyShell {
   /** The cut this shell wears; null until it is loaded. */
   get worn(): Cut | null { return this.like ? this.like.worn : this.cut; }
 
-  /** Point v of the cloth before any bone has moved it, folded as in the ride, and the bones it hangs from (for the crew's friends on foot). */
-  unposed(v: number, p: THREE.Vector3, n: THREE.Vector3, bone: number[], weight: number[]): void {
+  /** Point v of the cloth before any bone has moved it, in the folds of the ride (`p`) and in deep ones (`deep`), and the bones it hangs from (for the crew's friends on foot). */
+  unposed(v: number, p: THREE.Vector3, deep: THREE.Vector3, n: THREE.Vector3, bone: number[], weight: number[]): void {
     const c = this.worn!;
     p.fromArray(c.position, v * 3); n.fromArray(c.normal, v * 3);
-    if (c.folds) { p.x += c.folds.a[v * 3]!; p.y += c.folds.a[v * 3 + 1]!; p.z += c.folds.a[v * 3 + 2]!; }
+    deep.copy(p);
+    if (c.folds) { p.add(this.u.fromArray(c.folds.a, v * 3)); deep.add(this.u.fromArray(c.folds.b, v * 3)); }
     for (let k = 0; k < 4; k++) { bone[k] = c.bone[v * 4 + k]!; weight[k] = c.weight[v * 4 + k]!; }
   }
 
@@ -669,7 +706,7 @@ export class BodyShell {
   /**
    * Place the jacket body and the seat: hem and base of the neck, the shoulder line (toward the
    * nose-side shoulder), where the chest faces, the body's scale, the middle of the hips and the
-   * two feet (nose side first); hipUp: the hips' own upright, where it is not the spine's.
+   * two feet or hip joints (nose side first); hipUp: the hips' own upright, where it is not the spine's.
    */
   torso(hem: THREE.Vector3, neck: THREE.Vector3, axis: THREE.Vector3, chest: THREE.Vector3, scale: number, hip: THREE.Vector3, footA: THREE.Vector3, footB: THREE.Vector3, hipFront?: THREE.Vector3, hipUp?: THREE.Vector3): void {
     const k = this.scale = scale;
@@ -683,6 +720,7 @@ export class BodyShell {
     this.set(0, this.qt, k, len / L0, up, this.r0.set(0, 0, 0), hem);
     this.set(1, this.qt, k, k, up, this.r0.set(0, L0, 0), neck);
     this.neck.copy(neck);
+    this.afoot = !!hipUp;
     // The hips stand with the board, the chest opens toward the line of travel.
     this.r1.subVectors(footA, footB);
     this.legFlip = this.frame(this.qp, hipUp ?? this.d, hipFront ?? chest, this.r1);
@@ -746,6 +784,24 @@ export class BodyShell {
   leg(i: number, hip: THREE.Vector3, knee: THREE.Vector3, ankle: THREE.Vector3, girth: number): void {
     const zs = (i === 0 ? 1 : -1) * this.legFlip;
     this.limb(PELVIS + (zs > 0 ? 1 : 5), this.qp, LEG, zs, this.r0.set(0, 0, zs * HIP), THIGH, SHIN, hip, knee, ankle, girth);
+    if (!this.afoot) return;
+    const k = zs > 0 ? 0 : 1, t = this.y.subVectors(knee, hip).applyQuaternion(this.qc.copy(this.qp).invert());
+    this.hipAt[k]!.copy(hip);
+    this.swung[k] = Math.atan2(t.x, Math.max(-t.y, 0.02));
+    this.parted[k] = Math.atan2(t.z * zs, Math.hypot(t.x, t.y));
+  }
+
+  /** On foot the skirt hangs: down from the seat, pushed ahead by the thighs in front and out behind by them at the back. */
+  private hangSkirt(): void {
+    const down = this.y.set(0, -1, 0).applyQuaternion(this.qc.copy(this.qp).invert()), hang = Math.max(-0.4, Math.min(0.4, Math.atan2(down.x, Math.max(-down.y, 0.02))));
+    for (let k = 0; k < 2; k++) {
+      const zs = k === 0 ? 1 : -1, out = softMax(this.parted[k]! - 0.1, 0.03), mirrored = this.flip * this.legFlip < 0;
+      for (const face of FACES) {
+        const f = face > 0 ? 0 : 1, free = Math.max(-0.05, face * hang), own = softMax((face * this.swung[k]! - SLACK[f]) * DRIVE[f], free), beside = softMax((face * this.swung[1 - k]! - SLACK[f]) * DRIVE[f], free);
+        const q = this.qa.setFromAxisAngle(ACROSS, face * softMax(own, beside * PULL)).multiply(this.qb.setFromAxisAngle(AHEAD, -zs * out)).premultiply(this.qp);
+        this.set(SKP + (mirrored ? 2 - k : 1 + k) + (face > 0 ? 0 : 2), q, this.scale, this.scale, this.d.set(0, 1, 0), this.r0.set(0, 0, zs * HIP), this.hipAt[k]!);
+      }
+    }
   }
 
   /** Which folds the cloth has now, and where its loose ends are. */
@@ -782,9 +838,10 @@ export class BodyShell {
     // Skirt bones: the seat and each thigh, mirrored when the jacket's +z and the pants' +z lie on
     // opposite sides (the rest builds share their origin and up axis: hem placed at the hips).
     const s = this.flip * this.legFlip, B0 = this.bone;
-    for (let k = 0; k < 3; k++) {
-      const src = k === 0 ? PELVIS : PELVIS + ((k === 1) === (s > 0) ? 2 : 6), o = src * 12, d = (SKP + k) * 12;
-      for (let i = 0; i < 12; i++) B0[d + i] = B0[o + i]!;
+    if (this.afoot) this.hangSkirt();
+    for (let k = 0; k < 5; k++) {
+      const src = k === 0 ? PELVIS : PELVIS + ((k % 2 === 1) === (s > 0) ? 2 : 6), o = src * 12, d = (SKP + k) * 12;
+      if (k === 0 || !this.afoot) for (let i = 0; i < 12; i++) B0[d + i] = B0[o + i]!;
       for (let i = 0; i < 3; i++) B0[d + i * 3 + 2] = B0[d + i * 3 + 2]! * s;
     }
     this.hang();

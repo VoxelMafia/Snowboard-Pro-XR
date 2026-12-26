@@ -425,8 +425,8 @@ export class OnFoot {
     if (this.active) this.snowmen.fill(t);
   }
 
-  /** Once a frame: fly the balls and draw them, the one in the hand too (`inHand`: not in a headset, whose hands are the player's own). `origin` = the floating origin. */
-  frame(dt: number, origin: THREE.Vector3, inHand = true): void {
+  /** Once a frame: fly the balls and draw them, the one in the hand too (`inHand`: not in a headset, whose hands are the player's own). `origin` = the floating origin; `seenAt`: where the walker's own eyes see the ball in the hand, if not where the body has it. */
+  frame(dt: number, origin: THREE.Vector3, inHand = true, seenAt: THREE.Vector3 | null = null): void {
     this.origin = origin;
     this.clock += dt;
     if (this.active) this.snowmen.frame(dt, origin, this.walker.x, this.walker.z, this.walker.fx, this.walker.fz);
@@ -444,6 +444,7 @@ export class OnFoot {
     if (this.active && inHand && this.pose.ballSize > 0.01) {
       const r = HELD * this.pose.ballSize;
       this.at.copy(this.pose.ball).applyQuaternion(this.body.quaternion).add(this.body.position);
+      if (seenAt) this.at.copy(seenAt);
       this.m.makeScale(r, r, r).setPosition(this.at);
       this.mesh.setMatrixAt(n++, this.m);
     }

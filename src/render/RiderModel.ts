@@ -718,6 +718,11 @@ export class RiderModel {
     }
   }
 
+  /** Back in their bindings after a walk, whoever poses them next. */
+  parkBoots(boots: readonly THREE.Object3D[]): void {
+    for (const b of boots) { const { rest, restQ } = b.userData as { rest?: THREE.Vector3; restQ?: THREE.Quaternion }; if (rest && restQ) { b.position.copy(rest); b.quaternion.copy(restQ); } }
+  }
+
   /** Head pose relative to the snowboard, shared by the body and first-person camera. */
   getEyePose(position: THREE.Vector3, quaternion: THREE.Quaternion): void {
     this.root.updateMatrixWorld(true);
