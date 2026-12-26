@@ -164,6 +164,18 @@ export class MountainClient implements TileSource, ChunkSource {
     }
   }
   private planting: Generator<void> | null = null;
+  /** Are the trees from s0 to s1 between l0 and l1 planted? What is not is planted a little each frame (plantNear): for whoever builds there long before the rider comes. */
+  woods(s0: number, s1: number, l0: number, l1: number): boolean {
+    const fp = this.placer;
+    if (!fp || this.failed) return true;
+    let all = true;
+    for (let k = Math.max(1, Math.floor(s0 / fp.sectionLength)); k <= Math.floor(s1 / fp.sectionLength); k++) for (let b = fp.bandOf(l0); b <= fp.bandOf(l1); b++) {
+      if (fp.sectionPlanted(k, b)) continue;
+      all = false;
+      if (!this.planting && this.plantable(fp, k, b, SECTIONS_OUT)) this.planting = fp.plant(k, b);
+    }
+    return all;
+  }
 
   /**
    * Can a rider be put down at (s, l) without a stall? Asks for what physics and the views look at in their first

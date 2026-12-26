@@ -126,7 +126,7 @@ export class Vehicles {
   ) {
     const n = light ? 2 : 4;
     this.cat = new SnowcatModel(!light);
-    this.heli = new HeliModel(!light, false);
+    this.heli = new HeliModel(!light);
     this.heli.power = 1;
     this.heli.root.visible = false;
     this.cat.root.matrixAutoUpdate = false;

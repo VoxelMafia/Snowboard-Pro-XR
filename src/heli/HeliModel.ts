@@ -475,13 +475,16 @@ function shapes(bags: Record<Kind, Bag>, matte: Bag): Shapes {
   return made;
 }
 
+let worn: Looks | null = null;
+/** Paint, glass and the rest: one set (and one paint job) for every build. */
 function looks(): Looks {
+  if (worn) return worn;
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, map: livery(), roughness: 0.32, metalness: 0 });
   const dull = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide });
   const pane = new THREE.MeshStandardMaterial({ color: 0x0d1418, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
   mirror(paint, 0.09, 0.7, true);
   mirror(pane, 0.1, 0.95);
-  return { paint, dull, pane };
+  return (worn = { paint, dull, pane });
 }
 
 function turning(how: Detail): Turning {
@@ -493,8 +496,9 @@ function turning(how: Detail): Turning {
   return { rotor: rotorGeometry(), tail: tailRotorGeometry(), disc: cone(ROTOR.radius, 0.5, 0.035), tailDisc: cone(TAIL_R, 0.08, 0).rotateZ(Math.PI / 2), lamps: lampGeometry() };
 }
 
-/** From here on (m) the light build is drawn with a few big shapes, and back again a little nearer. */
-const FAR_OFF = 34, BACK = 6;
+/** The builds one machine is drawn in, near to far, from how far on (m) each one after the first; and back again a little nearer. */
+const DESKTOP: readonly Detail[] = ['fine', 'light', 'far'], HEADSET: readonly Detail[] = ['light', 'far'];
+const FROM = { desktop: [0, 48, 140], headset: [0, 34] } as const, BACK = 6;
 
 /** Radians a second at full power: 394 turns a minute; the tail turns five times as fast. */
 const FULL = 41;
@@ -514,16 +518,19 @@ export class HeliModel {
   private readonly hull: THREE.Mesh;
   private readonly glass: THREE.Mesh;
   private readonly inner: THREE.Mesh;
-  private far = false;
+  private level = 0;
+  private readonly hows: readonly Detail[];
+  private readonly from: readonly number[];
   private readonly lamps: THREE.ShaderMaterial;
   private turn = 0;
   private tailTurn = 0;
   private smear = 0;
   private time = 0;
 
-  /** `fine`: the desktop's build; the headset and phones get a lighter one of the same shape. */
-  constructor(private readonly fine = true, shadows = fine) {
-    const k = kit(fine ? 'fine' : 'light'), mesh = (g: THREE.BufferGeometry, m: THREE.Material, shadow = shadows): THREE.Mesh => {
+  /** `fine`: the desktop's build, lighter only with distance; the headset and phones start with the lighter one of the same shape. */
+  constructor(fine = true, shadows = fine) {
+    this.hows = fine ? DESKTOP : HEADSET; this.from = fine ? FROM.desktop : FROM.headset;
+    const k = kit(this.hows[0]!), mesh = (g: THREE.BufferGeometry, m: THREE.Material, shadow = shadows): THREE.Mesh => {
       const out = new THREE.Mesh(g, m);
       out.castShadow = shadow; out.receiveShadow = shadow;
       return out;
@@ -561,7 +568,7 @@ export class HeliModel {
     lamps.frustumCulled = false; lamps.renderOrder = 6;
     this.hull = mesh(k.body, k.paint); this.glass = this.glazed(mesh(k.glass, k.pane, false));
     this.inner = mesh(k.matte, k.dull);
-    if (!fine) kit('far'); // (made now, not in the ride)
+    for (const how of this.hows) kit(how); // (made now, not in the ride)
     this.root.add(this.hull, this.inner, this.glass, ...this.doors, this.rotor, this.tail, this.disc, this.tailDisc, lamps);
   }
 
@@ -581,23 +588,26 @@ export class HeliModel {
     this.tailTurn = (this.tailTurn + w * 5 * dt) % (Math.PI * 2);
     // The smear is drawn slower than the blades: at their true speed 60 pictures a second show a flicker.
     this.smear = (this.smear + Math.min(w, 13) * dt) % (Math.PI * 2);
+    let level = 0;
+    while (level + 1 < this.hows.length && off > this.from[level + 1]! - (this.level > level ? BACK : 0)) level++;
+    const k = kit(this.hows[level]!);
+    if (level !== this.level) {
+      this.level = level;
+      this.inner.geometry = k.matte;
+      [[k.door, k.doorGlass], [k.doorRight, k.doorRightGlass]].forEach((g, i) => g.forEach((shape, j) => { (this.doors[i]!.children[j] as THREE.Mesh).geometry = shape!; }));
+    }
     const blur = smooth(0.18, 0.5, this.power);
     this.rotor.rotation.y = this.turn;
     this.tail.rotation.x = this.tailTurn;
     // Blades that stand still hang down a little; under load they cone up. A squash of the mesh does it well enough.
     // (The light build draws the blades or their smear, never both.)
-    this.rotor.visible = this.tail.visible = blur < (this.fine ? 0.98 : 0.4);
-    this.disc.visible = this.tailDisc.visible = blur > (this.fine ? 0.01 : 0.4);
+    this.rotor.visible = this.tail.visible = blur < (this.hows[level] === 'fine' ? 0.98 : 0.4);
+    this.disc.visible = this.tailDisc.visible = blur > (this.hows[level] === 'fine' ? 0.01 : 0.4);
     this.disc.material.uniforms.uShow!.value = blur; this.disc.material.uniforms.uTurn!.value = this.smear;
     this.tailDisc.material.uniforms.uShow!.value = blur; this.tailDisc.material.uniforms.uTurn!.value = this.smear * 1.7;
     this.lamps.uniforms.uBeat!.value = Math.max(0, 1 - ((this.time * 0.9) % 1) * 5);
     this.lamps.uniforms.uPower!.value = Math.min(1, this.power * 2);
-    const shut = (this.door < 1e-3 ? 1 : 0) | (this.doorRight < 1e-3 ? 2 : 0), far = !this.fine && off > (this.far ? FAR_OFF - BACK : FAR_OFF), k = kit(this.fine ? 'fine' : far ? 'far' : 'light');
-    if (far !== this.far) {
-      this.far = far;
-      this.inner.geometry = k.matte;
-      [[k.door, k.doorGlass], [k.doorRight, k.doorRightGlass]].forEach((g, i) => g.forEach((shape, j) => { (this.doors[i]!.children[j] as THREE.Mesh).geometry = shape!; }));
-    }
+    const shut = (this.door < 1e-3 ? 1 : 0) | (this.doorRight < 1e-3 ? 2 : 0);
     this.hull.geometry = k.hulls[shut]!;
     this.glass.geometry = k.panes[shut]!;
     this.doors[0]!.visible = !(shut & 1); this.doors[1]!.visible = !(shut & 2);

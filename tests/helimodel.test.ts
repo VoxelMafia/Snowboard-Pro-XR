@@ -33,3 +33,16 @@ describe('the helicopter in the headset', () => {
     expect(drawn(m)).toBeGreaterThan(far);
   });
 });
+
+describe('the helicopter on the desktop', () => {
+  // Yours, the one flying drops, and your friends': all the full build, lighter only with distance.
+  it('is fully detailed near by, and lighter step by step', () => {
+    const m = new HeliModel(true), at = (off: number): number => { m.update(0.016, off); return drawn(m); };
+    m.power = 1;
+    const near = at(10), middle = at(80), far = at(300);
+    expect(near).toBeGreaterThan(15000);
+    expect(middle).toBeLessThan(near / 2);
+    expect(far).toBeLessThan(near / 4);
+    expect(at(10)).toBe(near);
+  });
+});
