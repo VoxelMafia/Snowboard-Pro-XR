@@ -101,6 +101,8 @@ const SLOW_OUT = 5, SLOW_IN = 3;
 const TALLER = 16;
 /** A deck can be stood on up to this far from its edge, m. */
 const RIM = 0.6;
+/** Friends riding a lift at once: each gets a carrier. */
+const GUESTS = 7;
 /** The longest ramp, m. */
 const RAMP = 24;
 /** The drawn builds, near to far, and how far each reaches (m): towers and carriers, then terminals. */
@@ -142,6 +144,9 @@ export class Ropeway implements LiftRailSource, DeckSource {
   private clock = 0;
   /** When a carrier is at the back of the top wheel and of the bottom wheel. */
   private readonly turnAt = [0, 0];
+  /** When one can be got onto at the bottom (just round the wheel) and got off at the top (just before it). */
+  private onAt = 0;
+  private offAt = 0;
   private topS = -1e9;
   private gl = 0;
   /** Everything is drawn from here (world), so that no place is so far from zero that it trembles. */
@@ -203,7 +208,7 @@ export class Ropeway implements LiftRailSource, DeckSource {
       // (only what stands near throws a shadow: the shadow picture reaches no further)
       const near = !light && k === 0, t = new LiftMesh(spec.tower(how), spec.towers, false, near), shape = spec.carrier(how);
       this.towers.push(t);
-      const c = { solid: new LiftMesh(shape.solid, this.n, false, near), glass: shape.glass ? new LiftMesh(shape.glass, this.n, true) : null };
+      const c = { solid: new LiftMesh(shape.solid, this.n + GUESTS, false, near), glass: shape.glass ? new LiftMesh(shape.glass, this.n + GUESTS, true) : null };
       this.carriers.push(c);
       this.group.add(t.mesh, c.solid.mesh); if (c.glass) this.group.add(c.glass.mesh);
     }
@@ -293,11 +298,13 @@ export class Ropeway implements LiftRailSource, DeckSource {
     const { half, gripStation: g, mouthZ, wheelZ } = this.spec, deep = mouthZ - wheelZ, N = 12, R = 16;
     const at = (x: number, z: number, d: number): void => { this.local(i, x, g, z); this.addPoint(this.p.x, this.p.y, this.p.z, this.speed(d + SLOW_IN), this.open(d), false); };
     for (let k = 0; k <= N; k++) at(-half, mouthZ - (k / N) * deep, -(k / N) * deep);
+    if (i === 0) this.offAt = this.pt[this.np - 1]! - 1;
     for (let k = 1; k < R; k++) {
       const a = (k / R) * Math.PI;
       at(-half * Math.cos(a), wheelZ - half * Math.sin(a), -deep);
       if (k === R / 2) this.turnAt[i] = this.pt[this.np - 1]!;
     }
+    if (i === 1) this.onAt = this.pt[this.np - 1]!;
     for (let k = 0; k <= N; k++) at(half, wheelZ + (k / N) * deep, -(1 - k / N) * deep);
   }
 
@@ -676,34 +683,97 @@ export class Ropeway implements LiftRailSource, DeckSource {
     }
   }
 
+  // --- Riding it (src/lifts/LiftRide) ---
+  /** The carrier the player sits in, -1 = none: its other riders stay away. */
+  ridden = -1;
+  private ticked = false;
+  /** Where locate() found a carrier's grip (world), how it hangs, how fast it goes, and how open it is. */
+  readonly carrierAt = new THREE.Vector3();
+  readonly carrierQ = new THREE.Quaternion();
+  readonly carrierV = new THREE.Vector3();
+  private carrierOpen = 0;
+
+  /** Stands somebody here on the valley terminal's deck? */
+  onValleyDeck(p: THREE.Vector3): boolean {
+    const d = this.decks[1]!, x = p.x - d.x, z = p.z - d.z, c = Math.cos(d.yaw), s = Math.sin(d.yaw);
+    return this.np > 2 && Math.abs(p.y - d.y) < 0.6 && Math.abs(x * c - z * s) < d.hw && Math.abs(x * s + z * c) < d.hd;
+  }
+  /** Seconds until carrier i is at the loop's time t. */
+  private until(i: number, t: number): number {
+    const at = (this.clock + (i / this.n) * this.loopTime) % this.loopTime;
+    return (t - at + this.loopTime) % this.loopTime;
+  }
+  /** Time passes until the next carrier can be got onto: this one. */
+  takeNext(): number {
+    let best = 0;
+    for (let i = 1; i < this.n; i++) if (this.until(i, this.onAt) < this.until(best, this.onAt)) best = i;
+    this.clock = (this.clock + this.until(best, this.onAt)) % this.loopTime;
+    this.load[best] = 0; this.half[best] = 1; this.sway[best] = 0;
+    return (this.ridden = best);
+  }
+  /** Is it time to get off carrier i? */
+  atTop(i: number): boolean { const past = this.loopTime - this.until(i, this.offAt); return past < 3; }
+  /** Where the way off the top deck begins (world x, z), and which way it leads. */
+  wayOff(out: THREE.Vector4): void {
+    const d = this.decks[2]!, x = Math.cos(d.yaw), z = -Math.sin(d.yaw);
+    out.set(d.x - x * (d.hw + 1.2), d.z - z * (d.hw + 1.2), x, z);
+  }
+  /** The lift runs on by dt now, ahead of being drawn (whoever rides it is placed first). */
+  tick(dt: number): void { this.clock = (this.clock + dt) % this.loopTime; this.ticked = true; }
+
+  /** Friends' carriers this frame: grip (world) and heading. */
+  guests = 0;
+  private readonly guestAt = new Float64Array(GUESTS * 4);
+  guest(x: number, y: number, z: number, yaw: number): void {
+    if (this.guests >= GUESTS) return;
+    this.guestAt.set([x, y, z, yaw], this.guests++ * 4);
+  }
+
   private readonly shown = new Int32Array(3);
+  /** Carrier i as it hangs now, into carrierAt and the rest; dt for its swing. */
+  locate(i: number, dt: number): void {
+    const sp = this.spec, t = (this.clock + (i / this.n) * this.loopTime) % this.loopTime;
+    // The segment holding t: a binary search over the loop, no allocation.
+    let a = 0, b = this.np - 1;
+    while (b - a > 1) { const m = (a + b) >> 1; if (this.pt[m]! <= t) a = m; else b = m; }
+    const T = this.pt[b]! - this.pt[a]!, v0 = this.pv[a]!, v1 = this.pv[b]!, w = T > 0 ? Math.min(1, (t - this.pt[a]!) / T) : 0;
+    // (evenly faster or slower between the two points)
+    const u = (w * (v0 + 0.5 * (v1 - v0) * w)) / (0.5 * (v0 + v1)), v = v0 + (v1 - v0) * w;
+    const dx = this.px[b]! - this.px[a]!, dy = this.py[b]! - this.py[a]!, dz = this.pz[b]! - this.pz[a]!;
+    this.carrierAt.set(this.px[a]! + dx * u, this.py[a]! + dy * u, this.pz[a]! + dz * u);
+    this.carrierV.set(dx, dy, dz).setLength(v);
+    // On the rope a carrier swings a little, and forward and back as it is slowed and pulled away.
+    const free = (v - sp.slow) / (sp.fast - sp.slow), push = T > 0 ? (v1 - v0) / T : 0;
+    this.sway[i]! += (push * 0.035 - this.sway[i]!) * Math.min(1, dt * 1.6);
+    this.e.set(this.sway[i]! + free * Math.sin(this.clock * 0.9 + i * 1.7) * 0.018, this.ph[a]! + (this.ph[b]! - this.ph[a]!) * u, free * Math.sin(this.clock * 1.3 + i) * 0.028);
+    this.carrierQ.setFromEuler(this.e);
+    this.carrierOpen = this.po[a]! + (this.po[b]! - this.po[a]!) * u;
+  }
+
+  /** One more carrier in the build for its distance. */
+  private putCarrier(view: LiftView, p: THREE.Vector3, q: THREE.Quaternion, open: number, load: number, i: number): void {
+    const k = this.build(this.reach, Math.hypot(view.x - p.x, view.y - p.y + this.spec.hang / 2, view.z - p.z), -1), c = this.carriers[k]!, at = this.shown[k]!++;
+    const eased = open * open * (3 - 2 * open), tint = (i % this.n) * 3;
+    this.m4.compose(this.p.copy(p).sub(this.base), q, this.one);
+    c.solid.put(at, this.m4, eased, load, i % 32); c.solid.paint(at, this.tints, tint);
+    if (c.glass) { c.glass.put(at, this.m4, eased, load, i % 32); c.glass.paint(at, this.tints, tint); }
+  }
   private moveCarriers(dt: number, view: LiftView): void {
-    const sp = this.spec, n = this.n, { shown } = this;
-    this.clock = (this.clock + dt) % this.loopTime;
-    shown.fill(0);
+    if (!this.ticked) this.tick(dt);
+    this.ticked = false;
+    const n = this.n, p = this.carrierAt, g = this.guestAt;
+    this.shown.fill(0);
+    for (let k = 0; k < this.guests; k++) this.putCarrier(view, p.set(g[k * 4]!, g[k * 4 + 1]!, g[k * 4 + 2]!), this.q.setFromEuler(this.e.set(0, g[k * 4 + 3]!, 0)), 0, 0, k * 5 + 3);
     for (let i = 0; i < n; i++) {
-      const t = (this.clock + (i / n) * this.loopTime) % this.loopTime;
-      // The segment holding t: a binary search over the loop, no allocation.
-      let a = 0, b = this.np - 1;
-      while (b - a > 1) { const m = (a + b) >> 1; if (this.pt[m]! <= t) a = m; else b = m; }
-      const T = this.pt[b]! - this.pt[a]!, v0 = this.pv[a]!, v1 = this.pv[b]!, w = T > 0 ? Math.min(1, (t - this.pt[a]!) / T) : 0;
-      // (evenly faster or slower between the two points)
-      const u = (w * (v0 + 0.5 * (v1 - v0) * w)) / (0.5 * (v0 + v1)), v = v0 + (v1 - v0) * w;
-      const x = this.px[a]! + (this.px[b]! - this.px[a]!) * u, y = this.py[a]! + (this.py[b]! - this.py[a]!) * u, z = this.pz[a]! + (this.pz[b]! - this.pz[a]!) * u;
+      this.locate(i, i === this.ridden ? 0 : dt);
       // Off and on at the wheels, but only while nobody is near enough to see a seat fill or empty.
-      const up = this.halfAt(t);
-      if (up !== this.half[i]) { this.half[i] = up; if (Math.hypot(view.x - x, view.y - y, view.z - z) > 160) this.load[i] = this.riders(up); }
-      // On the rope a carrier swings a little, and forward and back as it is slowed and pulled away.
-      const free = (v - sp.slow) / (sp.fast - sp.slow), push = T > 0 ? (v1 - v0) / T : 0;
-      this.sway[i]! += (push * 0.035 - this.sway[i]!) * Math.min(1, dt * 1.6);
-      this.e.set(this.sway[i]! + free * Math.sin(this.clock * 0.9 + i * 1.7) * 0.018, this.ph[a]! + (this.ph[b]! - this.ph[a]!) * u, free * Math.sin(this.clock * 1.3 + i) * 0.028);
-      this.q.setFromEuler(this.e);
-      this.m4.compose(this.p.set(x, y, z).sub(this.base), this.q, this.one);
-      const k = this.build(this.reach, Math.hypot(view.x - x, view.y - y + sp.hang / 2, view.z - z), -1), c = this.carriers[k]!, at = shown[k]!++;
-      const open = this.po[a]! + (this.po[b]! - this.po[a]!) * u, eased = open * open * (3 - 2 * open);
-      c.solid.put(at, this.m4, eased, this.load[i]!, i % 32); c.solid.paint(at, this.tints, i * 3);
-      if (c.glass) { c.glass.put(at, this.m4, eased, this.load[i]!, i % 32); c.glass.paint(at, this.tints, i * 3); }
+      const up = this.halfAt((this.clock + (i / n) * this.loopTime) % this.loopTime);
+      if (up !== this.half[i]) { this.half[i] = up; if (i !== this.ridden && Math.hypot(view.x - p.x, view.y - p.y, view.z - p.z) > 160) this.load[i] = this.riders(up); }
+      // (a friend's stands where this one would)
+      let taken = false;
+      for (let k = 0; k < this.guests; k++) if (i !== this.ridden && Math.hypot(g[k * 4]! - p.x, g[k * 4 + 1]! - p.y, g[k * 4 + 2]! - p.z) < 3) taken = true;
+      if (!taken) this.putCarrier(view, p, this.carrierQ, this.carrierOpen, this.load[i]!, i);
     }
-    for (let k = 0; k < this.carriers.length; k++) { const c = this.carriers[k]!; c.solid.show(shown[k]!); c.glass?.show(shown[k]!); }
+    for (let k = 0; k < this.carriers.length; k++) { const c = this.carriers[k]!; c.solid.show(this.shown[k]!); c.glass?.show(this.shown[k]!); }
   }
 }

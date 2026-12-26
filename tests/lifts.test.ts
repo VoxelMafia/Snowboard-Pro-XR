@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { cabinShape, chairShape, type Shape } from '../src/lifts/Carriers';
 import { chairBottom, chairTop, gondolaStation, type StationSpec } from '../src/lifts/Stations';
+import { LiftRide } from '../src/lifts/LiftRide';
 import { towerShape } from '../src/lifts/Towers';
 import { ChairLift } from '../src/living/ChairLift';
 import { Gondola } from '../src/living/Gondola';
@@ -10,7 +11,7 @@ import type { Ropeway } from '../src/living/Ropeway';
 import type { Ground, GroundSample } from '../src/terrain/Ground';
 
 /** A canvas nobody looks at (the signs' picture). */
-vi.stubGlobal('document', { createElement: () => {
+vi.stubGlobal('document', { body: { appendChild: () => undefined }, createElement: () => {
   const g: unknown = new Proxy({}, { get: (_t, k) => k === 'measureText' ? () => ({ width: 10 }) : String(k).startsWith('create') ? () => ({ addColorStop: () => undefined }) : () => undefined, set: () => true });
   return { width: 0, height: 0, style: {}, getContext: () => g };
 } });
@@ -96,6 +97,37 @@ describe('the gondola and the chairlift', () => {
           }
         }
       }
+    });
+
+    it(`${name}: stopping on the valley deck takes a rider up, and off at the top onto the ramp`, () => {
+      const lift = make(), way = lift.way, origin = new THREE.Vector3(), dt = 1 / 60;
+      lift.frame(dt, 0, 0, origin);
+      const ride = new LiftRide([{ way, chair: name === 'chairlift' }], false), deck = way.decks[1]!, p = new THREE.Vector3(deck.x, deck.y, deck.z);
+      // Riding across it, or standing beside it, nobody is taken.
+      for (let i = 0; i < 200; i++) { expect(ride.offer(dt, true, p, 8, false)).toBe(false); expect(ride.offer(dt, true, new THREE.Vector3(p.x + 60, p.y, p.z), 0, false)).toBe(false); }
+      let waited = 0;
+      while (!ride.offer(dt, true, p, 0.2, false)) { waited += dt; expect(waited).toBeLessThan(2); }
+      const was = ride.at.clone(), low = ride.at.y;
+      expect(Math.hypot(was.x - p.x, was.z - p.z)).toBeLessThan(14);
+      let time = 0;
+      while (!ride.carry(dt)) {
+        time += dt;
+        lift.frame(dt, 0, 0, origin);
+        expect(ride.at.distanceTo(was)).toBeLessThan(0.15); // never a jump in the view
+        expect(ride.at.y).toBeGreaterThan(height(ride.at.x, ride.at.z));
+        was.copy(ride.at);
+        expect(time).toBeLessThan(170);
+      }
+      expect(time).toBeGreaterThan(60);
+      expect(ride.at.y - low).toBeGreaterThan(100);
+      const off = new THREE.Vector4(), top = way.decks[0]!, ramp = way.decks[2]!;
+      ride.end(off);
+      expect(ride.active).toBe(false);
+      // On the deck, a step before the ramp, facing down it.
+      const c = Math.cos(top.yaw), s = Math.sin(top.yaw), x = off.x - top.x, z = off.y - top.z;
+      expect(Math.abs(x * c - z * s)).toBeLessThan(top.hw); expect(Math.abs(x * s + z * c)).toBeLessThan(top.hd);
+      expect((ramp.x - off.x) * off.z + (ramp.z - off.y) * off.w).toBeGreaterThan(0);
+      expect(way.decks.length).toBe(4);
     });
 
     it(`${name}: no tree stands in its stations, and every carrier passes over the treetops`, () => {
