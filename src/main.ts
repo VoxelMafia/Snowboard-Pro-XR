@@ -1,7 +1,7 @@
 import { bootsOf, setBoardGlow, makeGroundGlow, placeGroundGlow } from './render/BoardModel';
 import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
-import { warmScene } from './render/WarmShaders';
+import { warmScene, type Warming } from './render/WarmShaders';
 import { loading, type Ready } from './app/Loading';
 import * as THREE from 'three';
 import { Radio, stationAfter } from './audio/Radio';
@@ -94,6 +94,8 @@ import { TerrainRenderer } from './render/TerrainRenderer';
 import { TrickTracker } from './training/TrickTracker';
 import { ChunkGenerator } from './terrain/ChunkGenerator';
 import { BAND, SPAWN_L, SPAWN_S } from './terrain/FeaturePlacer';
+import { sectionsRound, START_SEED } from './terrain/StartSections';
+import startSections from 'virtual:start-sections';
 import { findDrop, JUMP_MOST } from './heli/Flight';
 import { HeliRide } from './heli/HeliRide';
 import { flightWorld } from './heli/FlightWorld';
@@ -377,6 +379,7 @@ let lifted = 0, drawnDepth = 0;
 const eyePos = new THREE.Vector3();
 const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView } = buildMountainViews({
   scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
+  laid: seed === START_SEED && world.shape && params.get('laid') !== '0' ? startSections : '',
 });
 const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
 const rig = new FirstPersonRig(camera);
@@ -2240,6 +2243,7 @@ scene.traverse((o) => {
 // boulder) freezes the ride for a tenth of a second or more. The browser compiles them side by side
 // here; if a driver is slow about it the game starts anyway. The mountain is built in the meantime.
 markStage('building the mountain and its shaders');
+loading.mark('code');
 /**
  * The park and backcountry sections round the start, one a tick, nearest first, while this thread only
  * waits on the mountain. Else the first frame lays them all out at once for the rails, tunnels and
@@ -2247,10 +2251,7 @@ markStage('building the mountain and its shaders');
  */
 const layOutStart = (): boolean => {
   // (the kickers' reach: what KickerRenderer lays out, two sections an update, once the game runs)
-  const L = features.sectionLength, side = quality.name === 'desktop' ? 800 : 400;
-  const k0 = Math.max(1, Math.floor((riderS - 80) / L));
-  const k1 = Math.floor((riderS + (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength) / L);
-  const b0 = features.bandOf(riderL - side), b1 = features.bandOf(riderL + side), bc = features.bandOf(riderL);
+  const { k0, k1, b0, b1 } = sectionsRound(features, riderS, riderL, (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength, quality.name === 'desktop' ? 800 : 400), bc = features.bandOf(riderL);
   for (let d = 0; d <= k1 - k0 + Math.max(bc - b0, b1 - bc); d++) for (let k = k0; k <= Math.min(k1, k0 + d); k++) {
     const db = d - (k - k0);
     for (let i = 0; i < 2; i++) {
@@ -2267,26 +2268,36 @@ const ready: Ready = { shaders: 0, snow: 0, laid: 0 };
 loading.tell(ready);
 let laid = 0; // (the tracks too, one a tick: else the first pick stops to lay them all out)
 const prebuild = setInterval(() => { if (laid < TRACKS.length) trackNo(laid++); terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); wholeView?.update(riderS, riderL); layOutStart(); ready.snow = terrainView.built; ready.laid = laid / TRACKS.length; loading.tell(ready); }, 0);
+let shadersLit: Promise<void>;
 const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])];
-const lit = (done: number): void => { ready.shaders = done; };
+const warm = (first: readonly THREE.Object3D[], all = true, on: Warming = {}): Promise<void> => (post ? post.warm(first, all, on) : warmScene(renderer, scene, camera, null, first, all, on));
+const later = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+// (the first frame stands still until the snow's shaders are there, so they are waited for, however long; the rest is left out of the picture until it is ready)
+const snowLit = new Promise<void>((first) => { shadersLit = warm(snowFirst, true, { first, tell: (done) => { ready.shaders = done; } }); });
+// (the clothes come over the net, after the round above has begun: a round of their own)
+const clothesLit = riderModel.ready.then(() => Promise.all([warm([riderModel.root], false), ownShade?.warm(renderer)]));
 sound.prepare();
-void Promise.race([Promise.all([post ? post.warm(snowFirst, true, lit) : warmScene(renderer, scene, camera, null, snowFirst, true, lit), trailMap.warm(renderer)]), new Promise((r) => setTimeout(r, 6000))])
+void snowLit.then(() => loading.mark('snow shaders'));
+void Promise.race([Promise.all([shadersLit!, clothesLit, trailMap.warm(renderer), ownShade?.warm(renderer)]).then(() => loading.mark('all shaders')), Promise.all([snowLit, later(6000)]), later(15000)])
   .catch(() => undefined)
   // (and the near snow round the rider: else the first frames show the coarse ring, the kickers soft
   // mounds without their walls and lines, and the rider sunk into it, until the near tiles land; and
   // every section laid out: else the first second of the ride stutters with it)
   .then(() => new Promise<void>((done) => {
     ready.shaders = 1;
+    loading.mark('shaders waited for');
     const until = performance.now() + 8000;
     const wait = (): void => {
       let ready = true; // (an error here must not leave the start picture standing for ever: the game shows it, or rides on)
       try { const c = terrainView.covered; ready = c.y > c.x && layOutStart(); } catch (e) { console.error(e); }
+      if (terrainView.covered.y > terrainView.covered.x) loading.mark('snow');
       if (ready || performance.now() > until) done(); else setTimeout(wait, 20);
     };
     wait();
   }))
   .then(() => {
     clearInterval(prebuild);
+    loading.mark('laid out');
     // (Without the menu's helicopter, one of your own: built behind the start picture, or the ride stands still for a tenth of a second while it is.)
     const mine = heli ? null : heliRide.prepare();
     framing.update(0, camera, menu.rider, true); // (beside the menu from the first picture on, as in the one of the loading screen)
@@ -2294,12 +2305,13 @@ void Promise.race([Promise.all([post ? post.warm(snowFirst, true, lit) : warmSce
     // Two frames on, the first one is on the screen: the loading screen gives way to the live mountain.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       renderer.domElement.style.opacity = '1';
+      loading.mark('live');
       loading.done();
     }));
     markStage('the first frames');
     setTimeout(() => markStage('ok'), 20000);
     // Its shaders in good time too, but not before the first pictures: they take longer.
-    if (mine) setTimeout(() => void (post ? post.warm([mine], false) : warmScene(renderer, scene, camera, null, [mine], false)).catch(() => undefined), 2500);
+    if (mine) setTimeout(() => void warm([mine], false).catch(() => undefined), 2500);
   });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;

@@ -86,6 +86,15 @@ export class RiderShadow {
     (twin.material as THREE.Material).dispose();
   }
 
+  /** Compile what draws the map (its light-less scene makes shaders of its own) before the first frame needs it. */
+  warm(renderer: THREE.WebGLRenderer): Promise<unknown> {
+    const before = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.target);
+    const done = renderer.compileAsync(this.scene, this.cam);
+    renderer.setRenderTarget(before);
+    return done;
+  }
+
   /**
    * Draw the map round `centre` (world) for light that comes from the way `sun` points. Before the picture, once
    * a frame, with the rider posed; both eyes read the same one.

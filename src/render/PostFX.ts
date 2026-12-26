@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { warmScene } from './WarmShaders';
+import { warmScene, type Warming } from './WarmShaders';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -105,9 +105,10 @@ export class PostFX {
    * included, and the chain's own full-screen materials (bloom's blurs, the grade): else these link one
    * after the other in the first frame. `all` false: just `first`, which has joined the scene since.
    */
-  async warm(first: readonly THREE.Object3D[], all = true, tell?: (done: number) => void): Promise<void> {
+  async warm(first: readonly THREE.Object3D[], all = true, on: Warming = {}): Promise<void> {
     const r = this.renderer, passes = this.composer.passes;
-    const ready: Promise<unknown>[] = [warmScene(r, this.scene, this.camera, this.composer.readBuffer, first, all, tell)];
+    let snow = (): void => undefined;
+    const snowReady = new Promise<void>((done) => { snow = done; }), ready: Promise<unknown>[] = [warmScene(r, this.scene, this.camera, this.composer.readBuffer, first, all, { ...on, first: snow })];
     if (!all) return void (await ready[0]);
     // (a quad like the passes' own: position and uv only, as normals would make another shader)
     const quad = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal'), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -131,6 +132,8 @@ export class PostFX {
       ready.push(r.compileAsync(mats, cam));
     }
     r.setRenderTarget(null);
+    // (the chain's own are in every picture, so in the first)
+    void Promise.all([snowReady, ...ready.slice(1)]).finally(() => on.first?.());
     await Promise.all(ready);
     quad.dispose();
   }
