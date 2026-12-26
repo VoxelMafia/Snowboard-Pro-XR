@@ -205,7 +205,7 @@ export class Vehicles {
     const y = (hf + hb + hr + hl) * 0.25;
     if (y !== y) return false;
     v.x = x; v.z = z; v.yaw = yaw; v.y = y;
-    this.e.set(-Math.atan2(hf - hb, 2 * len), v.yaw, Math.atan2(hr - hl, 2 * wid) * -1);
+    this.e.set(-Math.atan2(hf - hb, 2 * len), v.yaw, Math.atan2(hr - hl, 2 * wid));
     this.q.setFromEuler(this.e);
     this.p.set(x, v.y, z);
     this.m4.compose(this.p, this.q, this.one);
