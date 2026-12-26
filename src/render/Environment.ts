@@ -4,6 +4,7 @@ import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 import { makeBackdrop } from './Backdrop';
 import { seaDefines, seaUniforms } from './CloudSea';
 import { PALETTE } from './Palette';
+import { snowCells } from './SnowGrain';
 
 /** Golden-hour palette pulled from the concept art. */
 export { PALETTE };
@@ -58,8 +59,15 @@ function makeSky(): THREE.Mesh {
       uniform float uDim, uNight, uCloud, uVeil, uTime;
       varying vec3 vDir;
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      #ifdef CELLS
+      uniform highp sampler2D uCells;
+      #endif
       float vn(vec2 x) {
         vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        #ifdef CELLS
+        vec4 n = texelFetch(uCells, ivec2(i) & 255, 0);
+        return mix(mix(n.x, n.y, f.x), mix(n.z, n.w, f.x), f.y);
+        #endif
         return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
       }
       float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int o = 0; o < 5; o++) { s += vn(p) * a; p = p * 2.07 + 3.1; a *= 0.5; } return s; }
@@ -227,6 +235,21 @@ export class Environment {
     const m = this.massif.material as THREE.ShaderMaterial;
     m.defines = { ...m.defines, ...seaDefines('vAt') };
     Object.assign(m.uniforms, seaUniforms);
+  }
+
+  /**
+   * Phones: the far range and the sky are drawn after everything solid, so only where they are seen (drawn
+   * first, as usual, the snow then covers most of what was worked out), and their noise comes from a table.
+   * Before that the range alone cost the graphics chip as much as all the snow near the rider.
+   */
+  forPhone(): void {
+    this.massif.renderOrder = 20;
+    this.sky.renderOrder = 21;
+    for (const far of [this.massif, this.sky]) {
+      const m = far.material as THREE.ShaderMaterial;
+      m.defines = { ...m.defines, CELLS: '' };
+      m.uniforms.uCells = { value: snowCells() };
+    }
   }
 
   /** Keep infinite things around the viewer and the shadow frustum on the rider. */

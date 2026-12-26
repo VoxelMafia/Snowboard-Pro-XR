@@ -1,6 +1,13 @@
 <!doctype html>
 <html lang="en">
   <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" /><meta name="mobile-web-app-capable" content="yes" /><meta name="apple-mobile-web-app-capable" content="yes" /><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" /><meta name="theme-color" content="#07141d" /><meta name="description" content="A physics-driven snowboard freeride for desktop and VR." /><title>Snowboard Pro XR — Freeride</title>
+  <!-- What a shared link shows (WhatsApp, Discord, Messages ...): room and "Beat my run" links are this same page, so they show it too.
+       No og:url on purpose: an app may open that address instead of the one sent, and the room or the run in it would be lost.
+       The picture needs its full address and stays under 300 KB (tools/loop/sharepicture.mjs makes it). -->
+  <meta property="og:type" content="website" /><meta property="og:site_name" content="Snowboard Pro XR" />
+  <meta property="og:title" content="Snowboard Pro XR" /><meta property="og:description" content="Deep powder, big air, last light. Ride in your browser, with friends or in VR." />
+  <meta property="og:image" content="https://voxelmafia.github.io/Snowboard-Pro-XR/share.jpg" /><meta property="og:image:type" content="image/jpeg" /><meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="A snowboarder in deep powder below jagged peaks at sundown" /><meta name="twitter:card" content="summary_large_image" />
   <style>html,body{margin:0;height:100%;overflow:hidden;background:#000}
   /* The first turn of the ride, there before any code is: main.ts fades the live mountain in over it (tools/loop/startpicture.mjs makes it). */
   #start{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}</style></head>

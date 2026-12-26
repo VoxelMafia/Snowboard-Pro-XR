@@ -1,5 +1,6 @@
 import './touch.css';
 import { PAD, setStandInPad, type PadLike } from './GamepadInput';
+import type { Doing } from './RideHints';
 
 /**
  * Touch controls for phones and tablets. They are a pad drawn on the glass: two thumb sticks and a
@@ -49,6 +50,8 @@ export class TouchControls {
   /** A finger came down anywhere on the controls (up from a fall, wake the sound). */
   onTouch: (() => void) | null = null;
   private readonly root = document.createElement('div');
+  private readonly turn = document.createElement('div');
+  private readonly upright = matchMedia('(orientation: portrait)');
   private readonly keys: Key[] = [];
   private readonly sticks: Stick[] = [];
   private readonly friend: HTMLElement;
@@ -78,7 +81,7 @@ export class TouchControls {
     root.hidden = true;
     const add = (cls: string, text = ''): HTMLElement => { const e = document.createElement('div'); e.className = cls; e.textContent = text; root.appendChild(e); return e; };
     for (let i = 0; i < 2; i++) {
-      this.sticks.push({ ring: add('ring'), knob: add('knob'), axis: i * 2, id: -1, cx: 0, cy: 0, x: 0, y: 0, kx: 0, ky: 0, homeX: 0, homeY: 0, drawn: -1 });
+      this.sticks.push({ ring: add(i ? 'ring' : 'ring steer'), knob: add(i ? 'knob' : 'knob steer'), axis: i * 2, id: -1, cx: 0, cy: 0, x: 0, y: 0, kx: 0, ky: 0, homeX: 0, homeY: 0, drawn: -1 });
     }
     const key = (cls: string, text: string, index: number, reach: number): HTMLElement => { const el = add(`key ${cls}`, text); this.keys.push({ el, index, reach, x: 0, y: 0, id: -1 }); return el; };
     this.jump = key('jump', 'JUMP', PAD.A, 62);
@@ -93,7 +96,7 @@ export class TouchControls {
     this.friend.hidden = true;
     key('small again-key', '\u21BA', -2, 30);
     key('small foot-key', '\u{1F97E}', 13, 30); // off the board and on again (the pad's D-pad down)
-    const turn = document.createElement('div');
+    const turn = this.turn;
     turn.className = 'turn-phone';
     turn.innerHTML = '<span>\u{1F4F1}</span>Turn your phone sideways to ride<small>Tap to play upright</small>';
     turn.addEventListener('click', () => turn.remove());
@@ -227,6 +230,19 @@ export class TouchControls {
       if (!document.fullscreenElement && root.requestFullscreen) void root.requestFullscreen({ navigationUI: 'hide' }).then(lock, () => undefined);
       else lock();
     } catch { /* an iPhone has no full screen for pages */ }
+  }
+
+  /** "Turn your phone" lies over the picture: nothing can be read or steered under it. */
+  get covered(): boolean { return this.upright.matches && this.turn.isConnected; }
+
+  private asked: Doing | null = null;
+
+  /** The first ride's hint asks for this: its button (or the left stick, which is unseen until a thumb is on it) lights up. */
+  ask(what: Doing | null): void {
+    if (what === this.asked) return;
+    if (this.asked) this.root.classList.remove(`ask-${this.asked}`);
+    if (what) this.root.classList.add(`ask-${what}`);
+    this.asked = what;
   }
 
   private air = false;

@@ -169,7 +169,7 @@ export class GameMenu {
 
     // --- The quick choices in the corner, and the bar at the top
     this.time = new Choice('Time of day', (by) => this.onTime?.(by));
-    const dock = el('div', { className: 'dock' }, keysPicture(), this.time.root,
+    const dock = el('div', { className: 'dock' }, keysPicture(), keysPicture(true), this.time.root,
       this.pick('Radio', [['', 'Off'], ...STATIONS.map((s) => [s.id, s.name] as const)], () => (settings.now.radio ? settings.now.station : ''), (id) => { if (id) settings.set('station', id); settings.set('radio', id !== ''); }),
       this.camera());
     this.back = button('Back', () => this.leave(), 'back');
