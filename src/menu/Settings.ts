@@ -2,6 +2,8 @@ import { STATIONS, isStation } from '../audio/Radio';
 import type { FlagStore } from '../flow/DreamPolicy';
 
 const KEY = 'sbx.settings';
+/** What earlier visits leave on a device, also when no setting was ever changed there. */
+const TRACES = ['sbx.keyHints', 'sbx.scoreBest', 'sbx.progress.v1', 'sbx.name', 'sbx.pace2', 'sbx.dreamSeen', 'sbx.vrRunDone'];
 
 /** The player's own choices, remembered on this device. An address like ?view= or ?quality= still wins over them. */
 export interface Choices {
@@ -28,7 +30,7 @@ export interface Choices {
   /** First-person view turning with spins and flips (full), spins only, or not at all. */
   trickCam: 'full' | 'spins' | 'off';
 }
-export const DEFAULTS: Readonly<Choices> = { view: 'first', sound: 1, mouse: 1, fov: 100, autoJump: true, rumble: 1, graphics: 'auto', dream: false, radio: false, station: STATIONS[0]!.id, music: 0.6, scores: true, trickCam: 'full' };
+export const DEFAULTS: Readonly<Choices> = { view: 'third', sound: 1, mouse: 1, fov: 100, autoJump: true, rumble: 1, graphics: 'auto', dream: false, radio: false, station: STATIONS[0]!.id, music: 0.6, scores: true, trickCam: 'full' };
 export const LIMITS = { sound: [0, 1], mouse: [0.4, 2.4], fov: [80, 115], rumble: [0, 1], music: [0, 1] } as const;
 const WORDS: { readonly [K in 'view' | 'graphics' | 'trickCam']: readonly Choices[K][] } = { view: ['first', 'third'], graphics: ['auto', 'desktop', 'quest'], trickCam: ['full', 'spins', 'off'] };
 
@@ -38,8 +40,14 @@ export class Settings {
 
   constructor(private readonly store: FlagStore) {
     let saved: Partial<Record<keyof Choices, unknown>> = {};
-    try { saved = (JSON.parse(store.get(KEY) ?? '{}') ?? {}) as typeof saved; } catch { /* damaged: the defaults */ }
+    const kept = store.get(KEY);
+    try { saved = (JSON.parse(kept ?? '{}') ?? {}) as typeof saved; } catch { /* damaged: the defaults */ }
     for (const k of Object.keys(DEFAULTS) as (keyof Choices)[]) if (valid(k, saved[k])) (this.now as unknown as Record<string, unknown>)[k] = saved[k];
+    if (kept === null) {
+      // The first visit starts behind the rider. Whoever rode here before that was so keeps their own eyes.
+      if (TRACES.some((k) => store.get(k) !== null)) this.now.view = 'first';
+      store.set(KEY, JSON.stringify({ view: this.now.view }));
+    }
   }
 
   set<K extends keyof Choices>(what: K, value: Choices[K]): void {

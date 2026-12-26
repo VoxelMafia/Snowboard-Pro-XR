@@ -143,15 +143,21 @@ export class Room {
     this.onChange?.();
   }
 
+  /** What the friends know you by (their Friend.id for you); '' outside a room. */
+  get id(): string { return this.me?.address ?? ''; }
+
   /** You mind the room's door: the game host (picks the time of day for everyone). */
   get host(): boolean { return this.door !== null; }
 
-  /** Tell the others where you are; call every frame. */
-  send(m: Motion): void {
+  /**
+   * Tell the others where you are; call every frame. `at`: when you were there, ms, the frame's own clock. (Stamped as it
+   * was sent, a slow device's friend sped up and slowed down on the others' screens with the time each frame took to draw.)
+   */
+  send(m: Motion, at = this.now()): void {
     const now = this.now();
     if (this.count === 0 || now - this.sent < SEND_EVERY) return;
     this.sent = now;
-    pack(m, now, this.view);
+    pack(m, at, this.view);
     for (const f of this.friends) f?.wire.send(this.bytes, false);
   }
 
@@ -307,7 +313,7 @@ export function cleanName(text: string): string {
   return cleanLine(text, 16);
 }
 
-function cleanLine(text: string, max: number): string {
+export function cleanLine(text: string, max: number): string {
   return text.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, max);
 }
 

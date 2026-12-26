@@ -63,9 +63,13 @@ export class Snowfall {
           gl_PointSize = clamp((0.018 + s.z * 0.022) * (1.0 + 2.2 * uSnow * s.y) * projectionMatrix[1][1] * 380.0 / max(d, 0.1), 0.9 + 0.8 * uSnow, 4.5 + 4.0 * uSnow);
           vec3 viewDir = normalize(p - cameraPosition);
           float back = pow(max(dot(viewDir, uSunDir), 0.0), 5.0);
-          float glint = step(0.72, fract(sin(s.x * 91.7 + uTime * (1.8 + s.y * 2.4)) * 43758.5));
-          vAlpha = smoothstep(0.4, 1.8, d) * (1.0 - smoothstep(uBox * 0.28, uBox * 0.5, d)) * (0.28 + 0.55 * back + 0.32 * glint) * (1.0 + 1.3 * uSnow);
-          vTint = mix(vec3(0.88, 0.93, 1.0), vec3(1.65, 1.35, 1.0), back);
+          // Diamond dust: every crystal tumbles at its own pace, and for a quarter of a second in each turn a face
+          // of it throws the sun at the eye. Brightest towards the sun; gone when it snows, the sun is away then.
+          float flash = pow(0.5 + 0.5 * cos(uTime * (1.3 + s.y * 2.2) + s.x * 91.7), 60.0) * (1.0 - uSnow) * (1.0 - uNight);
+          float toSun = 0.15 + 0.85 * pow(max(dot(viewDir, uSunDir), 0.0), 2.5);
+          gl_PointSize *= 1.0 + 1.1 * flash * toSun;
+          vAlpha = smoothstep(0.4, 1.8, d) * (1.0 - smoothstep(uBox * 0.28, uBox * 0.5, d)) * (0.32 + 0.55 * back + 1.6 * flash * toSun) * (1.0 + 1.3 * uSnow);
+          vTint = mix(vec3(0.88, 0.93, 1.0), vec3(1.65, 1.35, 1.0), back) + vec3(3.2, 2.6, 1.9) * flash * toSun;
           // Night: the flakes are the glow: tiny cool lights, each breathing at its own pace like glow-worms.
           if (uNight > 0.0) {
             float breath = 0.5 + 0.5 * sin(uTime * (0.5 + s.x * 1.3) + s.z * 50.0);

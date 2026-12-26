@@ -43,6 +43,77 @@ describe('GameLoop', () => {
   });
 });
 
+describe('GameLoop on slow devices', () => {
+  /** Rides `seconds` of real time as the game sets the loop up; `frame(i)` is how long frame i takes. Returns the seconds ridden. */
+  const ride = (seconds: number, frame: (i: number) => number, room = true, cap = 0.05): number => {
+    let steps = 0, t = 0;
+    const loop = new GameLoop({ maxFrameTime: cap, step: () => steps++ });
+    loop.keepUp = room;
+    loop.frame(0);
+    for (let i = 0; t < seconds; i++) loop.frame(t += frame(i));
+    return (steps / 120) * (seconds / t);
+  };
+
+  it('rides as far in a minute at 5 frames a second as at 90, alone and in a room', () => {
+    for (const room of [true, false]) for (const fps of [90, 60, 30, 20, 15, 10, 7, 5]) {
+      expect(ride(60, () => 1 / fps, room), `${fps} fps, ${room ? 'in a room' : 'alone'}`).toBeGreaterThan(59.3);
+      expect(ride(60, () => 1 / fps, room)).toBeLessThan(60.1);
+    }
+  });
+
+  it('in a room uneven frames and hitches cost no ground either', () => {
+    const uneven = [0.06, 0.11, 0.08, 0.19, 0.07, 0.09, 0.14];
+    expect(ride(60, (i) => uneven[i % uneven.length]!)).toBeGreaterThan(59);
+    // 30 frames a second with every tenth one nearly four times as long: cut short, that is an eighth of the way lost.
+    const spiky = (i: number): number => (i % 10 === 9 ? 0.12 : 1 / 30);
+    expect(ride(60, spiky, false)).toBeLessThan(53);
+    expect(ride(60, spiky)).toBeGreaterThan(58);
+  });
+
+  it('a fast device alone rides on after a hitch exactly as before', () => {
+    const loop = new GameLoop({ maxFrameTime: 0.05, step: () => {} }), before = { last: 0, acc: 0 };
+    loop.frame(0);
+    let t = 0;
+    for (let i = 0; i < 2000; i++) {
+      t += i % 97 === 50 ? 0.4 : i % 41 === 7 ? 0.09 : 1 / 60;
+      let steps = 0;
+      before.acc += Math.min(t - before.last, 0.05);
+      before.last = t;
+      while (before.acc >= loop.dt) { before.acc -= loop.dt; steps++; }
+      expect(loop.frame(t)).toBe(steps);
+    }
+  });
+
+  it('pays a hitch back gently, and nothing for a page that was away', () => {
+    const loop = new GameLoop({ maxFrameTime: 0.05, step: () => {} });
+    loop.keepUp = true;
+    let t = 0;
+    const second = (): number => { let n = 0; for (let i = 0; i < 60; i++) n += loop.frame(t += 1 / 60); return n; };
+    loop.frame(0);
+    second();
+    expect(loop.frame(t += 0.15)).toBeLessThanOrEqual(7);
+    const after = second();
+    expect(after).toBeGreaterThan(124);
+    expect(after).toBeLessThanOrEqual(130);
+    for (let i = 0; i < 3; i++) second();
+    expect(second()).toBeLessThanOrEqual(121);
+    loop.frame(t += 20);
+    expect(second()).toBeLessThanOrEqual(121);
+  });
+
+  it('catching up settles: the frames of a slow device do not grow longer and longer', () => {
+    // Drawing takes 90 ms, a step 0.1 to 3 ms: each frame lasts as long as it draws and steps.
+    for (const step of [0.0001, 0.001, 0.003]) {
+      let t = 0, frame = 0.09, longest = 0;
+      const loop = new GameLoop({ maxFrameTime: 0.05, step: () => {} });
+      loop.keepUp = true;
+      loop.frame(0);
+      for (let i = 0; i < 600; i++) { frame = 0.09 + loop.frame(t += frame) * step; longest = Math.max(longest, frame); }
+      expect(longest).toBeLessThan(0.09 / (1 - step * 120 * 1.25) + 0.01);
+    }
+  });
+});
+
 /** Full sim: seeded terrain + seeded scripted body pose -> biomechanics -> physics. */
 function simulate(seed: number, steps: number): { hash: number[]; endedAt: number; reason: string } {
   const spline = new SlopeSpline({ seed });
