@@ -226,6 +226,30 @@ describe('positions on the wire', () => {
     }
     expect(worst).toBeLessThan(0.1);
   });
+
+  it('show a friend on a slow device at an even pace, however long each of their frames takes to draw', async () => {
+    vi.useFakeTimers();
+    const { all } = await room(2);
+    const [slow, fast] = all as [Room, Room], out = still(), t0 = Date.now();
+    let was = NaN, worst = 0, frame = t0;
+    for (let i = 0; i < 90; i++) {
+      // Ten frames a second; the position is the frame's, the message leaves 20 to 80 ms later.
+      const work = 20 + ((i * 37) % 61);
+      for (let ms = 0; ms < 100; ms += 10) {
+        if (ms === Math.floor(work / 10) * 10) slow.send(riding(((frame - t0) / 1000) * 20), frame);
+        await vi.advanceTimersByTimeAsync(10);
+        const f = fast.friends.find((x) => x)!;
+        if (!f.track.read(Date.now(), out) || i < 20) continue;
+        if (!Number.isNaN(was)) worst = Math.max(worst, Math.abs(out.x - was - 0.2));
+        was = out.x;
+      }
+      frame += 100;
+    }
+    all.forEach((r) => r.leave());
+    vi.useRealTimers();
+    // (20 m/s is 0.2 m each time; stamped as they were sent it was up to a metre off)
+    expect(worst).toBeLessThan(0.05);
+  });
 });
 
 describe('riding as a crew', () => {
