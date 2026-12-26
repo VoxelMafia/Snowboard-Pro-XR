@@ -1,12 +1,14 @@
 // What the headset's forests cost: rides a track in the light profile, stops at given seconds, and draws that very frame with several distances for the lightest tree.
 // node tools/campaign/forest.mjs <outDir> <dist> <trackId,trackId> [--at=5,15,25] [--from=0,90]   (0: never; triangles with shadow pass, and the trees' share)
+// A place on the free mountain instead of a track: name:start:lat, such as canyon:4000:79814 (seconds then count from the moment the game runs).
 import fs from 'node:fs'; import path from 'node:path'; import { serve, launch } from '../loop/browser.mjs';
 const flags = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => { const i = a.indexOf('='); return i < 0 ? [a.slice(2), '1'] : [a.slice(2, i), a.slice(i + 1)]; }));
 const [out, dist, tracks] = process.argv.slice(2).filter((a) => !a.startsWith('--')), at = (flags.at ?? '5,15,25').split(',').map(Number), from = (flags.from ?? '0,90').split(',').map(Number);
 fs.mkdirSync(out, { recursive: true });
 setTimeout(() => { console.log('GAVE UP: over the limit'); process.exit(2); }, 420000).unref();
 const srv = serve(dist), b = await launch();
-for (const track of tracks.split(',')) {
+for (const place of tracks.split(',')) {
+  const [track, start, lat] = place.split(':');
   const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
   p.on('pageerror', (e) => console.log('PAGEERR', e.message));
   await p.addInitScript(() => {
@@ -14,12 +16,12 @@ for (const track of tracks.split(',')) {
     window.requestAnimationFrame = (cb) => raf((t) => {
       if (window.__freeze) { window.requestAnimationFrame(cb); return; }
       cb(t);
-      const time = window.__game?.campaign?.run?.time; if (time !== undefined && window.__ats?.length && time >= window.__ats[0]) { window.__ats.shift(); window.__freeze = true; }
+      const time = window.__free ? (t - (window.__t0 ??= t)) / 1000 : window.__game?.campaign?.run?.time; if (time !== undefined && window.__ats?.length && time >= window.__ats[0]) { window.__ats.shift(); window.__freeze = true; }
     });
   });
-  await p.goto(`http://localhost:${srv.address().port}/?dream=0&unlock&view=third&quality=quest&menu=0&autopilot&count&track=${track}`);
+  await p.goto(`http://localhost:${srv.address().port}/?dream=0&unlock&view=third&quality=quest&menu=0&autopilot&count&${start ? `mountain=1&start=${start}&lat=${lat}` : `track=${track}`}`);
   await p.waitForFunction(() => window.__game, null, { timeout: 200000 });
-  await p.evaluate((a) => { window.__ats = a; }, [...at]);
+  await p.evaluate(([a, free]) => { window.__free = free; window.__ats = a; }, [[...at], !!start]);
   for (const t of at) { // (looked for by a clock: asking frame by frame would stand still with the frozen picture)
     if (!(await p.waitForFunction(() => window.__freeze, null, { timeout: 90000, polling: 100 }).catch(() => null))) { console.log(track, 'never came to', t); break; }
     const r = await p.evaluate((from) => {
