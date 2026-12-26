@@ -225,7 +225,7 @@ export class IceMesher {
     return gone * gone * (3 - 2 * gone) * 1.35 + chip * 0.5 + (1 - up) * 0.85 + a * 0.3;
   }
 
-  /** The same for sandstone: back by its bed, bulging and hollowed by wind and water in broad upright flutes, and narrower toward its top. */
+  /** The same for black rock: back by its bed, bulging and hollowed by wind and water in broad upright flutes, and narrower toward its top. */
   private worn(x: number, y: number, z: number, up: number): number {
     const flute = valueNoise2(81, x / 2.7, z / 2.7), hollow = valueNoise2(82, (x + z) / 6, y / 5);
     return standsBack(y) * (0.85 + 0.6 * hollow) + 0.8 * flute + 0.45 * hollow + 0.9 * up * up - 0.3;
@@ -542,7 +542,7 @@ interface Slot { mesh: THREE.Mesh; buf: IceBuffers; busy: boolean; x: number; y:
 interface Piece { wall: IceWall; d: number; seen: number; far: Slot | null; near: Slot | null }
 
 /**
- * The walls of ice and of sandstone round the rider. Each piece of a wall is one mesh from afar and a finer one close by,
+ * The walls of ice and of black rock round the rider. Each piece of a wall is one mesh from afar and a finer one close by,
  * made from the ground it stands on, a millisecond a frame, the nearest first, and only where that
  * ground is there to read. Buffers come from a pool; a frame in which nothing comes into range does
  * nothing.

@@ -31,7 +31,7 @@ export interface CragTile {
   base: number; cap: number;
   /** The way to the sun there (default: today's slope's). */
   sun?: { x: number; y: number; z: number };
-  /** Is the cliff there sandstone (the canyon side), not ice? */
+  /** Is the cliff there black rock (the canyon side), not ice? */
   sandy?: boolean;
 }
 

@@ -28,7 +28,7 @@ export function roomAddress(now: string, seed: number, faces: boolean, code: str
  * side's own when its snow, hits or tunnels change (a ghost of before would ride through them); the other sides keep
  * their runs. (Until 2026-12-23 all were m; 2: tunnels where three sides had few; 3: no climb below the summit and no
  * walls round the campaign's tracks; 4: ways out of the closed hollows; 5, the canyon alone:
- * its walls of sandstone and the rails between them.)
+ * its walls of stone and the rails between them.)
  */
 const LAID = [2, 4, 5, 4] as const;
 
