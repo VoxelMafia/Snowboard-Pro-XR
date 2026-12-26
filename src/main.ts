@@ -2238,6 +2238,7 @@ scene.traverse((o) => {
 // boulder) freezes the ride for a tenth of a second or more. The browser compiles them side by side
 // here; if a driver is slow about it the game starts anyway. The mountain is built in the meantime.
 markStage('building the mountain and its shaders');
+loading.mark('code');
 /**
  * The park and backcountry sections round the start, one a tick, nearest first, while this thread only
  * waits on the mountain. Else the first frame lays them all out at once for the rails, tunnels and
@@ -2268,23 +2269,26 @@ const prebuild = setInterval(() => { if (laid < TRACKS.length) trackNo(laid++); 
 const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])];
 const lit = (done: number): void => { ready.shaders = done; };
 sound.prepare();
-void Promise.race([Promise.all([post ? post.warm(snowFirst, true, lit) : warmScene(renderer, scene, camera, null, snowFirst, true, lit), trailMap.warm(renderer)]), new Promise((r) => setTimeout(r, 6000))])
+void Promise.race([Promise.all([post ? post.warm(snowFirst, true, lit) : warmScene(renderer, scene, camera, null, snowFirst, true, lit), trailMap.warm(renderer)]).then(() => loading.mark('all shaders')), new Promise((r) => setTimeout(r, 6000))])
   .catch(() => undefined)
   // (and the near snow round the rider: else the first frames show the coarse ring, the kickers soft
   // mounds without their walls and lines, and the rider sunk into it, until the near tiles land; and
   // every section laid out: else the first second of the ride stutters with it)
   .then(() => new Promise<void>((done) => {
     ready.shaders = 1;
+    loading.mark('shaders waited for');
     const until = performance.now() + 8000;
     const wait = (): void => {
       let ready = true; // (an error here must not leave the start picture standing for ever: the game shows it, or rides on)
       try { const c = terrainView.covered; ready = c.y > c.x && layOutStart(); } catch (e) { console.error(e); }
+      if (terrainView.covered.y > terrainView.covered.x) loading.mark('snow');
       if (ready || performance.now() > until) done(); else setTimeout(wait, 20);
     };
     wait();
   }))
   .then(() => {
     clearInterval(prebuild);
+    loading.mark('laid out');
     // (Without the menu's helicopter, one of your own: built behind the start picture, or the ride stands still for a tenth of a second while it is.)
     const mine = heli ? null : heliRide.prepare();
     framing.update(0, camera, menu.rider, true); // (beside the menu from the first picture on, as in the one of the loading screen)
@@ -2292,6 +2296,7 @@ void Promise.race([Promise.all([post ? post.warm(snowFirst, true, lit) : warmSce
     // Two frames on, the first one is on the screen: the loading screen gives way to the live mountain.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       renderer.domElement.style.opacity = '1';
+      loading.mark('live');
       loading.done();
     }));
     markStage('the first frames');
