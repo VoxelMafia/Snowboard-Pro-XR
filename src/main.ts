@@ -22,6 +22,8 @@ import { snowOn } from './render/SnowedOn';
 import { shadeContact } from './render/ContactShade';
 import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
 import { DayCycle } from './living/DayCycle';
+import { SunSide } from './app/SunSide';
+import { SUN_HOME } from './render/Sun';
 import { Weather } from './living/Weather';
 import { TimePicker } from './living/TimePicker';
 import { LivingWorld } from './living/LivingWorld';
@@ -268,7 +270,9 @@ const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowEx
 env.topY = terrain.heightLocal(SPAWN_S, SPAWN_L) + 2; // descent is measured from the peak, wherever the ride starts
 // One day per 24 km of mountain, morning to morning, always perfect weather (?day=0 keeps golden hour, ?time=0..1 holds an hour).
 const day = params.get('day') === '0' ? null
-  : new DayCycle({ sunDir: SUN_DIR, sun: env.sun, fill: env.fill, fog: (scene.fog as THREE.FogExp2).color, palette: PALETTE, sky: SKY_LOOK, range: env.range });
+  : new DayCycle({ sunDir: SUN_DIR, sunHome: SUN_HOME, sun: env.sun, fill: env.fill, fog: (scene.fog as THREE.FogExp2).color, palette: PALETTE, sky: SKY_LOOK, range: env.range });
+/** Each side of the mountain has the sun over its way down. */
+const sunSide = world.shape ? new SunSide(world.shape, env, day) : null;
 const headlamp = new Headlamp(scene);
 const groundGlow = makeGroundGlow();
 scene.add(groundGlow);
@@ -1776,7 +1780,9 @@ function renderFrame(alpha: number): void {
     mountainAir.update(origin, gs.height, now / 1000);
     if (weather) weather.thin = mountainAir.thin; else (scene.fog as THREE.FogExp2).density = 0.00085 * mountainAir.thin;
   }
-  env.update(camera.getWorldPosition(trailP), focus);
+  camera.getWorldPosition(trailP);
+  sunSide?.update(trailP.x + origin.x, trailP.z + origin.z, dt);
+  env.update(trailP, focus);
   weather?.update(now / 1000, day ? day.phase : -1, day ? day.get('sunI') : 3.6, day ? day.get('fillI') : 0.85);
   snowfall.rider(renderPos, travel);
   snowfall.update(trailP, now / 1000);

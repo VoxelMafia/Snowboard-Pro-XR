@@ -1,4 +1,4 @@
-import { SUN_DIR, SUN_FAR, SUN_NEAR } from './Sun';
+import { SUN_DIR, SUN_FAR, SUN_HOME, SUN_NEAR, turnSun } from './Sun';
 import * as THREE from 'three';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 import { makeBackdrop } from './Backdrop';
@@ -134,7 +134,12 @@ function installSunFog(): void {
   C.fog_pars_fragment = C.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth;\n\tvarying vec3 vFogView;');
   const fog = C.fog_fragment.replace(
     'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
-    `float fogSun = max(dot(normalize(vFogView), (viewMatrix * vec4(${sun}, 0.0)).xyz), 0.0);
+    `vec3 fogTo = ${sun};
+	#if NUM_DIR_LIGHTS > 0 && (defined(STANDARD) || defined(PHONG) || defined(LAMBERT))
+	// (what the sun lights knows where round the sky it stands: SunSide)
+	fogTo.xz = normalize((vec4(directionalLights[0].direction, 0.0) * viewMatrix).xz + 1e-6) * ${Math.hypot(SUN_DIR.x, SUN_DIR.z).toFixed(4)};
+	#endif
+	float fogSun = max(dot(normalize(vFogView), (viewMatrix * vec4(fogTo, 0.0)).xyz), 0.0);
 	vec3 fogTint = mix(fogColor, fogColor * vec3(2.5, 1.48, 0.7), pow(fogSun, 4.0) * 0.9);
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint, fogFactor );`,
   );
@@ -187,7 +192,7 @@ export class Environment {
     scene.add(this.sky);
 
     // The far massif: granite needles above snowfields, lit by the low sun and sunk in valley haze.
-    this.ranges.add(this.massif = makeBackdrop(seed + 1, rangeSegments, { sunDir: SUN_DIR, ...this.range, veil: SKY_LOOK.veil, time: SKY_LOOK.time }));
+    this.ranges.add(this.massif = makeBackdrop(seed + 1, rangeSegments, { sunDir: SUN_HOME, ...this.range, veil: SKY_LOOK.veil, time: SKY_LOOK.time }));
     scene.add(this.ranges);
 
     // Cool sky fill from above, cool bounce from the snow: long blue shadows against the amber sun.
@@ -239,7 +244,7 @@ export class Environment {
     if (viewer.y > this.topY) this.topY = viewer.y;
     const sunk = 1 - Math.exp(-(this.topY - viewer.y) / 2600);
     if (this.rangeY === null) this.ranges.position.y += 700 * sunk; else this.ranges.position.y = this.rangeY;
-    this.ranges.rotation.y = 0.32 * sunk;
+    this.ranges.rotation.y = 0.32 * sunk - this.turned;
     this.flareAnchor.position.copy(viewer).addScaledVector(SUN_DIR, 3000);
     // Shadow camera centred slightly ahead of the rider, snapped to whole shadow-map texels in the
     // light's own view plane (Microsoft, "Common techniques to improve shadow depth maps"). Snapping
@@ -256,4 +261,14 @@ export class Environment {
   /** The sun's shadow camera's right and up axes (as Matrix4.lookAt makes them from SUN_DIR and world up). */
   private readonly lightRight = new THREE.Vector3(0, 1, 0).cross(SUN_DIR).normalize();
   private readonly lightUp = SUN_DIR.clone().cross(this.lightRight).normalize();
+  private readonly low = SUN_DIR.clone();
+  private turned = 0;
+
+  /** The sun has gone `turn` radians round (sunTurn): the far range, lit from its own fixed side, goes with it, and so do the shadow camera's axes. */
+  turnTo(turn: number): void {
+    this.turned = turn;
+    const d = turnSun(this.low, turn, new THREE.Vector3());
+    this.lightRight.set(0, 1, 0).cross(d).normalize();
+    this.lightUp.copy(d).cross(this.lightRight).normalize();
+  }
 }
