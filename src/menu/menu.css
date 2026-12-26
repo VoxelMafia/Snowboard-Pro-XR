@@ -102,6 +102,8 @@
 .menu .room { font-size: 4.4em; line-height: 1.1; letter-spacing: .08em; color: var(--neon); -webkit-user-select: all; user-select: all; }
 .menu .link { min-width: 0; padding: .5em .8em; font-weight: 600; overflow-wrap: anywhere; border: 1px dashed rgba(255, 255, 255, .6); border-radius: .2em; -webkit-user-select: all; user-select: all; }
 .menu .note { color: var(--mist); }
+.menu .day { display: block; font: 400 3.4em/1.1 Anton, Impact, system-ui, sans-serif; letter-spacing: .02em; text-transform: uppercase; color: var(--neon); }
+.menu .best { font-weight: 700; }
 .menu .scores th, .menu .scores td { padding: .28em .6em; font-size: 1em; }
 .menu section > .choice { max-width: 26em; background: rgba(255, 255, 255, .14); }
 .menu section > p:empty { display: none; }

@@ -114,6 +114,7 @@ import { ResultCard } from './score/ResultCard';
 import { Campaign } from './campaign/Campaign';
 import { behindGap, GapWatch } from './campaign/DeepGaps';
 import { campaignWorld } from './campaign/CampaignPlacer';
+import { LineOfDay } from './campaign/LineOfDay';
 import { LocalBook } from './campaign/ScoreBook';
 import { PipeAir } from './campaign/PipeAir';
 import { trackNo, TRACKS } from './campaign/Tracks';
@@ -510,6 +511,7 @@ const foot = new OnFoot({
     if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.8, 0.15); else padPlay.pulse(0.8, 0.6, 0.15);
   },
 });
+const lineOfDay = new LineOfDay(browserStore());
 // The campaign (src/campaign): tracks that never change on the flanks of the mountain, alone or with the room.
 const campaign = new Campaign(room, new LocalBook(browserStore()), {
   say: (text, small = '') => { competition.call(text, small); if (text.length === 1 || text === 'Go!') sound.playOneShot('takeoff', text === 'Go!' ? 0.5 : 0.3, text === 'Go!' ? 1.6 : 1, 3200); },
@@ -522,6 +524,7 @@ const campaign = new Campaign(room, new LocalBook(browserStore()), {
     if (!virtualDriverMode) resultCard.show({ ...card, over: card.name, note: [card.earned, card.next].filter(Boolean).join('\n') });
     if (xr.active) xr.showResult(`${card.name}  ·  ${card.title}`, [[card.main, card.stats].filter(Boolean).join('  ·  '), card.board.split('\n').slice(0, 3).join('\n'), card.earned].filter(Boolean).join('\n'));
   },
+  counted: (track, value, seconds) => lineOfDay.finished(track, value, seconds),
   friendAt: (slot) => { const p = friends.at[slot]; return p ? spline.project(p.x, p.z, riderS, friendLoc)[0]! : 0; },
   place: () => (flow.state === 'run' ? { s: riderS, l: riderL } : null),
   flying: () => heliRide.active,
@@ -2221,7 +2224,7 @@ function updateHeli(dt: number): void {
   if (menu.open && (here || atHeli) && !saver.on && !xr.active) {
     if (heli.state === 'lent') heliRide.giveBack(); // (still on its way after a flight)
     if (atHeli) heli.open(); else if (!heli.on) heli.arrive(s.position.x, s.position.z, yawDown(riderS, riderL));
-    heli.aim(menu.page);
+    heli.aim(menu.page === 'today' ? 'tracks' : menu.page);
   } else if (heli.on) heli.leave(xr.active || saver.on);
   // The ride went on somewhere else: the dream run, the dream line, a new run from the top.
   if (heli.state !== 'off' && (flow.state === 'dream' || saver.on || (heli.view > 0 && Math.hypot(s.position.x - heli.spot.x, s.position.z - heli.spot.z) > 400))) heli.clear();
@@ -2329,9 +2332,9 @@ menu.onPlay = () => {
   if (physics.state.holding) desktop.setDropIn(true);
   campaign.play();
 };
-campaign.open(params.get('track'));
+campaign.open(params.has('today') ? lineOfDay.track.id : params.get('track'));
 goingTo.frame(true); // (the start picture is still up: the place is laid out behind it)
-menu.setTracks(campaign);
+menu.setTracks(campaign, lineOfDay);
 settings.onChange = (what) => {
   if (what === 'view') playView = settings.now.view;
   else if (what === 'scores') scoreOn = settings.now.scores;
