@@ -41,6 +41,7 @@ await p.evaluate((kind) => {
     c.matrixWorld.lookAt(eye, at, new V(0, 1, 0)); c.matrixWorld.setPosition(eye); c.matrixWorldInverse.copy(c.matrixWorld).invert();
   };
 }, kind);
+await p.keyboard.press('F3'); // (the numbers panel away)
 const shots = [];
 for (const e of eyes.length ? eyes : ['6,3,6', '-6,2,-5']) {
   await p.evaluate((e) => { window.__eye = e; }, e.split(',').map(Number));
