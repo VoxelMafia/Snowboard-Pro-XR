@@ -91,6 +91,8 @@ export const PHASES: readonly { at: number; name: string; look: readonly number[
 /** What the cycle writes to (the scene's own objects, changed in place). */
 export interface DayTargets {
   sunDir: THREE.Vector3;
+  /** The same as it stands over today's slope, whatever side is ridden. */
+  sunHome?: THREE.Vector3;
   sun: THREE.DirectionalLight;
   fill: THREE.HemisphereLight;
   fog: THREE.Color;
@@ -113,14 +115,16 @@ export class DayCycle {
   /** 0..1 through the day and the name of the hour (for tests and the debug read-out). */
   phase = 0;
   hour = 'morning';
-  private readonly azX: number;
-  private readonly azZ: number;
+  private azX: number;
+  private azZ: number;
+  private readonly homeX: number;
+  private readonly homeZ: number;
   private applied = -1;
 
   constructor(private readonly to: DayTargets | null) {
     const d = to?.sunDir, h = d ? Math.hypot(d.x, d.z) : 1;
-    this.azX = d ? d.x / h : 0.62;
-    this.azZ = d ? d.z / h : -0.785;
+    this.homeX = this.azX = d ? d.x / h : 0.62;
+    this.homeZ = this.azZ = d ? d.z / h : -0.785;
     this.set(0);
   }
 
@@ -134,6 +138,14 @@ export class DayCycle {
   ride(distance: number): void {
     const p = this.start + distance / DAY_LENGTH;
     this.set(p - Math.floor(p));
+  }
+
+  /** The sun stands this much further round, radians clockwise from above (render/Sun.sunTurn). */
+  face(turn: number): void {
+    const c = Math.cos(turn), s = Math.sin(turn);
+    this.azX = this.homeX * c - this.homeZ * s;
+    this.azZ = this.homeX * s + this.homeZ * c;
+    if (this.to) this.apply(this.to);
   }
 
   /** Set the time directly, 0..1 (0 = morning). */
@@ -152,6 +164,7 @@ export class DayCycle {
   private apply(to: DayTargets): void {
     const v = this.now, e = Math.max(2 * DEG, v[0]!), c = Math.cos(e);
     to.sunDir.set(this.azX * c, Math.sin(e), this.azZ * c);
+    to.sunHome?.set(this.homeX * c, Math.sin(e), this.homeZ * c);
     to.sun.color.setRGB(v[1]!, v[2]!, v[3]!);
     to.sun.intensity = v[4]!;
     to.fill.color.setRGB(v[5]!, v[6]!, v[7]!);

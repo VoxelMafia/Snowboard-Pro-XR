@@ -1296,7 +1296,8 @@ export class Tunnels {
     // From the rider (or, if the rider is in the snow of a wall, from just over the floor) down to snow.
     let top = Math.min(y, floor + (roof - floor) * 0.8);
     if (this.fieldAt(s, l, top, h, list) > 0) top = floor + 1;
-    if (this.fieldAt(s, l, top, h, list) > 0) return NaN;
+    // (in the corner of floor and wall, deep under the roof: still the floor, never the snow on top)
+    if (this.fieldAt(s, l, top, h, list) > 0) return h - floor > 2.5 ? floor : NaN;
     let lo = top - 0.75;
     while (this.fieldAt(s, l, lo, h, list) <= 0) {
       lo -= 0.75;
