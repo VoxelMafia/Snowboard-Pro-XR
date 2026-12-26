@@ -1,5 +1,6 @@
 import type { FlagStore } from '../flow/DreamPolicy';
 import type { TrackDef } from './TrackBuilder';
+import { points as grouped } from '../score/Competition';
 
 /** A finished run in a track's top list: points, or milliseconds on a track ridden for time. */
 export interface Entry { readonly name: string; readonly value: number; readonly me: boolean }
@@ -31,6 +32,16 @@ const LISTS = 'sbx.track.top.', CAREER = 'sbx.track.career';
 
 /** Is this track ridden for the clock (the lower the better)? */
 export const timed = (t: TrackDef): boolean => t.scoring === 'time' || t.scoring === 'race';
+
+/** A result as it is written: "12,400" or "1:02.35". */
+export const shown = (d: TrackDef, value: number): string => (timed(d) ? clock(value / 1000, true) : grouped(value));
+
+/** 83.456 -> "1:23.4" (tenths; hundredths with `fine`). */
+export function clock(seconds: number, fine = false): string {
+  const n = fine ? 100 : 10, x = Math.floor(seconds * n + 1e-6), m = Math.floor(x / (60 * n)), r = x - m * 60 * n;
+  const whole = Math.floor(r / n), part = String(r % n).padStart(fine ? 2 : 1, '0');
+  return `${m}:${String(whole).padStart(2, '0')}.${part}`;
+}
 
 /** Rider level from all points earned: each takes a little longer than the one before. */
 export const levelOf = (points: number): number => 1 + Math.floor(Math.sqrt(points / 4000));

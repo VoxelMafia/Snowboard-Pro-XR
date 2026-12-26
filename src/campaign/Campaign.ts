@@ -25,6 +25,8 @@ export interface CampaignHooks {
   ride(): void;
   /** The run is over: show this. */
   result(card: Card | null): void;
+  /** The rider finished a run that took `seconds`: what else it counted for, a few words for the card ('' nothing). */
+  counted?(track: TrackDef, value: number, seconds: number): string;
   /** Where friend `slot` is down the mountain, metres. */
   friendAt(slot: number): number;
   /** Where the rider is on the endless mountain just now, null when not riding there. */
@@ -290,6 +292,8 @@ export class Campaign implements Words {
       next: TRACKS.filter((t) => !this.locked(t)).length > open ? 'New tracks are open' : ahead(now),
     };
     this.place = place;
+    const also = this.hooks.counted?.(d, value, run.time);
+    if (also) this.card.stats = [this.card.stats, also].filter(Boolean).join('  ·  ');
     this.showCard();
   }
 
