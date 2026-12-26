@@ -24,7 +24,7 @@ fs.cpSync(dist, two, { recursive: true });
   writeWorker(two, new Set(all.filter((f) => !(f in listed))));
 }
 
-let live = one, down = false, stale = '';
+let live = one, down = false, stale = '', slow = 0;
 const asked = [];
 const server = http.createServer((q, r) => {
   if (down) { q.socket.destroy(); return; }
@@ -32,7 +32,8 @@ const server = http.createServer((q, r) => {
   if (!url.startsWith(BASE)) { r.writeHead(404); r.end(); return; }
   const name = url.slice(BASE.length) || 'index.html';
   asked.push(name);
-  fs.readFile(path.join(name === stale ? one : live, name), (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream', 'cache-control': 'max-age=600' }); r.end(e ? '' : d); });
+  const answer = () => fs.readFile(path.join(name === stale ? one : live, name), (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream', 'cache-control': 'max-age=600' }); r.end(e ? '' : d); });
+  if (slow && /SECOND00/.test(name)) setTimeout(answer, slow); else answer();
 }).listen(0);
 const home = `http://localhost:${server.address().port}${BASE}?pwa=1&screensaver=0&weather=0`;
 
@@ -114,6 +115,18 @@ try {
   say('a restart brings the new version, whole', (await second(p)) && (await wind()) === old + 1, took());
   const kept = await p.evaluate(async () => { const all = []; for (const n of await caches.keys()) for (const r of await (await caches.open(n)).keys()) all.push(r.url); return all; });
   say('the version before is cleared away', !kept.some((u) => /assets\/index-(?!SECOND00).*\.js/.test(u)) && kept.some((u) => u.endsWith('index-SECOND00.js')), `${kept.length} files`);
+
+  // --- An online start takes what is new by itself, behind the start picture
+  const starts = async (make) => { live = make; const seen = []; const see = (f) => { if (f === p.mainFrame()) seen.push(f.url()); }; p.on('framenavigated', see); const t = Date.now(); await p.goto(home); await until(p, () => !!window.__game?.menu?.open && !document.getElementById('start') && !document.querySelector('.menu').hidden); await up(p); p.off('framenavigated', see); return { ms: Date.now() - t, loads: seen.length }; };
+  const same = await starts(two), fresh = await starts(one);
+  say('an online start has the new version straight away', !(await second(p)) && fresh.loads === 2, `${fresh.ms} ms, without news ${same.ms} ms in ${same.loads} load`);
+  slow = 9000;
+  const late = await starts(two);
+  say('a slow line does not hold the start up for long', !(await second(p)) && late.loads === 1, `${late.ms} ms`);
+  await until(p, () => [...document.querySelectorAll('.menu .bar button')].some((e) => e.textContent.startsWith('Restart') && e.offsetParent !== null), 40000);
+  slow = 0;
+  await p.goto(home); await up(p);
+  say('and the next start has it', await second(p), took());
 
   // --- A half published version (the way back to the first one, with one file still of the second)
   live = one; stale = '';

@@ -125,10 +125,12 @@ describe('the game kept on the device', () => {
   });
 
   it('keeps nothing on one\'s own computer, or a test would show an older build', () => {
-    for (const host of ['localhost', '127.0.0.1', '[::1]', 'game.localhost']) expect(keeps(host, '?track=x', true)).toBe(false);
-    expect(keeps('localhost', '?pwa=1', true)).toBe(true);
-    expect(keeps('voxelmafia.github.io', '', true)).toBe(true);
-    expect(keeps('voxelmafia.github.io', '', false)).toBe(false);
+    for (const host of ['localhost', '127.0.0.1', '[::1]', 'game.localhost']) expect(keeps('http:', host, '?track=x', true)).toBe(false);
+    expect(keeps('http:', 'localhost', '?pwa=1', true)).toBe(true);
+    expect(keeps('https:', 'voxelmafia.github.io', '', true)).toBe(true);
+    expect(keeps('https:', 'voxelmafia.github.io', '', false)).toBe(false);
+    // The packed desktop app brings its files along.
+    for (const [scheme, host] of [['game:', 'snowboard'], ['file:', ''], ['chrome-extension:', 'abc']] as const) expect(keeps(scheme, host, '', true)).toBe(false);
   });
 
   it('lets the ride go on when the icon is pressed again, and follows a link', () => {

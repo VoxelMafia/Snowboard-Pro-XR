@@ -2,8 +2,8 @@
  * The game as an app on the device: kept by a service worker (tools/offline), so it starts and rides without a
  * connection, and put on the home screen where the browser offers it.
  *
- * Which version runs is settled once, as the page starts (newestVersion). From then on this window's version stays as it
- * is until the window goes: a newer one is only fetched beside it and offered in the menu.
+ * Which version runs is settled while the page starts (newestVersion, settle). From then on this window's version stays as
+ * it is until the window goes: a newer one is only fetched beside it and offered in the menu.
  */
 const BASE = import.meta.env?.BASE_URL ?? '/';
 /** Held by every window of the game for as long as it is open, so that a new version knows whether anybody is riding. */
@@ -11,6 +11,8 @@ const WINDOW = `snowboard-pro-xr window ${BASE}`;
 const TRIED = 'sbx.takeover';
 /** Longest wait for the new version to take over at the start, and for one to be fetched when a friend's room needs it, ms. */
 const TAKE_OVER = 5000, FETCH = 90000;
+/** Longest the start picture stays up for a newer version on its way, ms. On a slower line it is ready for the next start. */
+const FETCH_AT_START = 6000;
 /** The last window's lock goes a moment after its page. */
 const WINDOW_GONE = 400;
 /** Not more often than this is the server asked for a new version, ms. */
@@ -18,9 +20,9 @@ const LOOK_EVERY = 5 * 60000;
 
 /** Darius's own copy and every thread's test server: nothing may be kept there, or a test shows an older build. (?pwa tries it all the same.) */
 const own = (host: string): boolean => /^(localhost|127\.[\d.]+|\[::1\])$|\.localhost$/.test(host);
-/** Whether this page may be kept on the device. */
-export function keeps(host: string, search: string, built: boolean): boolean {
-  return built && (!own(host) || new URLSearchParams(search).has('pwa'));
+/** Whether this page may be kept on the device. Not in the packed desktop app: it brings its files along, under an address of its own (game://). */
+export function keeps(protocol: string, host: string, search: string, built: boolean): boolean {
+  return built && (own(host) ? new URLSearchParams(search).has('pwa') : protocol === 'https:');
 }
 
 /** What the build wrote into the page: a name for the ground it rides on, and when it was made (ms). '' and 0 on a dev server. */
@@ -31,23 +33,30 @@ export function versionOf(text: string | null | undefined): { world: string; mad
 export const VERSION = versionOf(typeof document === 'undefined' ? '' : document.querySelector<HTMLMetaElement>('meta[name=version]')?.content);
 
 const workers = (): ServiceWorkerContainer | null => (typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null);
-const mayKeep = (): boolean => workers() !== null && keeps(location.hostname, location.search, import.meta.env.PROD);
+const mayKeep = (): boolean => workers() !== null && keeps(location.protocol, location.hostname, location.search, import.meta.env.PROD);
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/**
- * Before anything else of the game: has a newer version been fetched, and is no other window open, then it takes over and
- * the page loads again with it (this never returns then). Costs a first visit nothing.
- */
-export async function newestVersion(): Promise<void> {
-  const sw = workers();
-  if (!sw) return;
-  if (!mayKeep()) { await letGo(sw); return; }
-  const { locks } = navigator;
-  if (!locks) return; // (a browser of before 2022: the new version comes once every window has been closed)
+/** The start picture is up: a newer version may still take over. After that this window keeps the one it has. */
+let starting = true;
+/** The newer version found while the game starts: being fetched, then taking over. */
+let coming: Promise<void> | null = null;
+let takingOver = false;
+/** It could not take over: another window is riding on the old one. */
+let held = false;
+let releaseWindow: (() => void) | null = null;
+
+/** This window counts as open from now on. */
+function holdWindow(): void {
+  void navigator.locks.request(WINDOW, { mode: 'shared' }, () => new Promise<void>((done) => { releaseWindow = done; })).catch(() => undefined);
+}
+
+/** With no other window open the fetched version takes over and the page loads again with it (then this never returns). */
+async function takeOver(sw: ServiceWorkerContainer, waiting: ServiceWorker): Promise<void> {
+  if (triedJustNow()) { held = true; return; }
+  takingOver = true;
+  releaseWindow?.();
   try {
-    const waiting = sw.controller ? (await sw.getRegistration(BASE))?.waiting : null;
-    if (!waiting) sessionStorage.removeItem(TRIED);
-    else if (!triedJustNow()) await locks.request(WINDOW, { signal: AbortSignal.timeout(WINDOW_GONE) }, async () => {
+    await navigator.locks.request(WINDOW, { signal: AbortSignal.timeout(WINDOW_GONE) }, async () => {
       sessionStorage.setItem(TRIED, String(Date.now()));
       const over = new Promise<void>((done) => sw.addEventListener('controllerchange', () => done(), { once: true }));
       waiting.postMessage('take over');
@@ -55,9 +64,49 @@ export async function newestVersion(): Promise<void> {
       location.reload();
       await new Promise(() => undefined);
     });
-  } catch { /* another window rides on the version it has, so this one takes the same */ }
-  void locks.request(WINDOW, { mode: 'shared' }, () => new Promise(() => undefined)).catch(() => undefined);
+  } catch { held = true; /* another window rides on the version it has, so this one takes the same */ }
+  takingOver = false;
+  if (releaseWindow) holdWindow();
 }
+
+/**
+ * Before anything else of the game: a newer version fetched on an earlier visit takes over at once. If there is none the
+ * server is asked while the game starts, and what is newer still takes over behind the start picture (see settle).
+ * A first visit, and a start without anything new, wait for nothing.
+ */
+export async function newestVersion(): Promise<void> {
+  const sw = workers();
+  if (!sw) return;
+  if (!mayKeep()) { await letGo(sw); return; }
+  if (!navigator.locks) return; // (a browser of before 2022: the new version comes once every window has been closed)
+  try {
+    const reg = sw.controller ? await sw.getRegistration(BASE) : undefined;
+    if (reg?.waiting) await takeOver(sw, reg.waiting); else sessionStorage.removeItem(TRIED);
+    if (reg && !held) void look(sw, reg).catch(() => undefined);
+  } catch { /* storage or workers refused: the game plays all the same */ }
+  holdWindow();
+}
+
+async function look(sw: ServiceWorkerContainer, reg: ServiceWorkerRegistration): Promise<void> {
+  await reg.update();
+  const worker = reg.installing;
+  if (!worker || !starting) return;
+  coming = new Promise<void>((done) => {
+    const see = (): void => { if (worker.state !== 'installing') done(); };
+    worker.addEventListener('statechange', see);
+    see();
+  }).then(async () => { if (starting && reg.waiting) await takeOver(sw, reg.waiting); });
+  await coming;
+}
+
+/** The game stands and the start picture could go: only a version being fetched right now is waited for, and not long. */
+export async function settle(): Promise<void> {
+  if (coming && starting) await Promise.race([coming, wait(FETCH_AT_START)]);
+  if (takingOver) await coming;
+  starting = false;
+}
+/** The player has set off from the menu already: no new version any more in this window. */
+export function setOff(): void { starting = false; }
 
 function triedJustNow(): boolean {
   try { return Date.now() - Number(sessionStorage.getItem(TRIED) ?? 0) < 30000; } catch { return true; }
@@ -160,8 +209,8 @@ export class OfflineApp implements AppState {
     try {
       const reg = this.reg = await navigator.serviceWorker.register(`${BASE}sw.js`, { scope: BASE });
       this.looked = performance.now(); // (registering asks the server)
-      // Still waiting although this page has just started: it could not take over.
-      if (reg.waiting && navigator.serviceWorker.controller) this.update = 'blocked';
+      // (fetched a little too late for this start, or it could not take over)
+      if (reg.waiting && navigator.serviceWorker.controller) this.update = held ? 'blocked' : 'ready';
       this.kept = reg.active !== null;
       this.follow(reg.installing, reg.active !== null);
       reg.addEventListener('updatefound', () => this.follow(reg.installing, reg.active !== null));

@@ -143,9 +143,9 @@ import { iceWallPush } from './terrain/IceWallPush';
 import { tunnelWalls } from './terrain/TunnelWalls';
 import { TunnelRails } from './terrain/TunnelRails';
 import { stableShadows } from './render/StableShadows';
-import { OfflineApp, VERSION, newestVersion } from './app/Offline';
+import { OfflineApp, VERSION, newestVersion, setOff, settle } from './app/Offline';
 
-await newestVersion(); // (loads the page again when a newer one is on the device: before anything is built)
+await newestVersion(); // (may load the page again with a newer one, now or until settle() below)
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
@@ -2000,6 +2000,7 @@ void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer
     };
     wait();
   }))
+  .then(settle)
   .then(() => {
     clearInterval(prebuild);
     // (Without the menu's helicopter, one of your own: built behind the start picture, or the ride stands still for a tenth of a second while it is.)
@@ -2326,6 +2327,7 @@ function openMenu(): void {
 const rideAgain = (): boolean => campaign.again() || flow.restart();
 /** Out of the menu, by whichever entry: full screen on a phone, sound (only a press may start it), the riding view. */
 function outOfMenu(): void {
+  setOff();
   touch?.goFull();
   sound.wake();
   radio.wake();
