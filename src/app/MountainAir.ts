@@ -70,7 +70,15 @@ export class MountainAir {
     seaUniforms.uSeaY.value = level - origin.y;
     seaUniforms.uSeaFrom.value.set(origin.x, origin.z);
     seaUniforms.uSeaTime.value = time;
-    seaUniforms.uSeaLight.value.copy(this.env.sun.color).multiplyScalar(this.env.sun.intensity / 3.6);
     this.env.rangeY = level - origin.y + RANGE_OVER;
+  }
+
+  /**
+   * The clouds take on the light of the scene's sun. Once a frame, after the weather: the day sets the sun anew only
+   * every half metre ridden, and the weather dims it after that. Read between the two, the clouds flickered from
+   * dimmed to undimmed with every other picture.
+   */
+  light(): void {
+    seaUniforms.uSeaLight.value.copy(this.env.sun.color).multiplyScalar(this.env.sun.intensity / 3.6);
   }
 }
