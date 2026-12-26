@@ -30,6 +30,9 @@ const BAIL_TEXT: Record<BailReason, string> = {
   boardOff: 'Board still in your hands at touchdown',
 };
 
+/** Flow at which the energy is full. */
+export const FLOW_FULL = 3;
+
 /**
  * Turns physics events into named tricks, landing verdicts, points and the flow multiplier.
  * Pure listener: it never changes the simulation, so it can't break determinism.
@@ -46,6 +49,8 @@ export class TrickTracker {
   readonly comboWindow = COMBO.window;
   /** How cleanly the rider has been riding (carving and stomps raise it). Shown in the debug panel; the points don't depend on it. */
   flow = 1;
+  /** The flow as energy, 0..1: full after about four clean landings. It lights the board and the jacket and opens the biggest moves. */
+  get energy(): number { return Math.min(1, (this.flow - 1) / (FLOW_FULL - 1)); }
   /** Perfect slams since the last landing. */
   private slams = 0;
   /** A trick was named and counted (`last`); a chain was banked for `points`; a chain was lost in a crash. */
@@ -149,6 +154,8 @@ export class TrickTracker {
       this.bailText = e.ice ? 'Hit a block of ice' : BAIL_TEXT[e.reason];
       const had = this.chain.links > 0;
       this.chain.drop(); // a bail loses the unbanked chain
+      this.flow = 1;
+      this.slams = 0;
       this.inAir = this.onRail = false;
       this.butterTime = 0;
       this.clock = e.time;

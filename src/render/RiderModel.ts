@@ -624,11 +624,11 @@ export class RiderModel {
 
   /** detail: 1 = full mesh (desktop), lower = fewer rings and segments (Quest). */
   constructor(detail = 1) {
-    const jacket = fabric({ color: 0xffffff, sheenColor: OUTFIT.sheen, repeat: [3, 5], snow: 0.4, side: THREE.DoubleSide }); // colours are painted per vertex
+    const jacket = fabric({ color: 0xffffff, sheenColor: OUTFIT.sheen, repeat: [3, 5], snow: 0.4, flow: true, side: THREE.DoubleSide }); // colours are painted per vertex
     const yoke = fabric({ color: OUTFIT.yoke, sheenColor: 0x9aa4b0, repeat: [3, 3], snow: 0.4 });
     const cord = fabric({ color: OUTFIT.piping, sheenColor: 0xffffff, repeat: [1, 1], snow: 0 });
     const pants = fabric({ color: OUTFIT.pants, sheenColor: 0xd7e2ee, repeat: [3, 6], snow: 0.3, side: THREE.DoubleSide });
-    const sleeve = fabric({ color: 0xffffff, sheenColor: OUTFIT.sheen, repeat: [2, 4], snow: 0.3, side: THREE.DoubleSide });
+    const sleeve = fabric({ color: 0xffffff, sheenColor: OUTFIT.sheen, repeat: [2, 4], snow: 0.3, flow: true, side: THREE.DoubleSide });
     const helmet = new THREE.MeshStandardMaterial({ color: 0x51555b, roughness: 0.55 });
     const glove = fabric({ color: 0x16171a, sheenColor: 0x4a5058, repeat: [3, 3], snow: 0 });
     const palm = fabric({ color: 0x3a3028, roughness: 0.65, sheen: 0.2, repeat: [2, 2], snow: 0 });
@@ -687,7 +687,7 @@ export class RiderModel {
     // batch each frame; the parts themselves are only used for posing.
     const parts: THREE.Mesh[] = [];
     this.root.traverse((o) => { if (o instanceof THREE.Mesh) parts.push(o); });
-    const cloth = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.15, sheenColor: OUTFIT.sheen, repeat: [2, 3], normalScale: 0.5, snow: 0.3, side: THREE.DoubleSide });
+    const cloth = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.15, sheenColor: OUTFIT.sheen, repeat: [2, 3], normalScale: 0.5, snow: 0.3, flow: true, side: THREE.DoubleSide });
     this.batch = new MeshBatch(this.root, parts, cloth);
     this.batch.mesh.receiveShadow = false; // casts only: low-sun self-shadow streaks read as dirt on cloth
     // Let the driver's shell enter the bottom of the POV just like a chest-mounted action camera,
@@ -715,7 +715,7 @@ export class RiderModel {
   attachSkin(skin: ClothesSkin): void {
     // The hard kit left (helmet, mitts, gaiter) is dark: without the jacket's warm sheen on it, mitts read black, not grey.
     // (A material of its own, not a clone: that one lost the light the snow throws back at the cloth beside it.)
-    const cloth = shadeByRider(fabric({ color: 0xffffff, vertexColors: true, sheen: 0.5, sheenColor: 0x3a3d42, repeat: [2, 3], normalScale: 0.5, snow: 0, side: THREE.DoubleSide }));
+    const cloth = shadeByRider(fabric({ color: 0xffffff, vertexColors: true, sheen: 0.5, sheenColor: 0x3a3d42, repeat: [2, 3], normalScale: 0.5, snow: 0, flow: true, side: THREE.DoubleSide }));
     for (const b of [this.batch, this.povBatch]) {
       this.root.remove(b.mesh);
       b.mesh.geometry.dispose();

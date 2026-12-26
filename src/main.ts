@@ -66,6 +66,7 @@ import { ResortProps } from './render/ResortProps';
 import { setModelDetail } from './render/Models';
 import { Snowfall } from './render/Snowfall';
 import { SnowSpray } from './render/SnowSpray';
+import { FLOW_GLOW } from './render/Fabric';
 import { MomentCue } from './render/MomentCue';
 import { GrindFx } from './render/GrindFx';
 import { AirAttitude } from './render/AirAttitude';
@@ -330,6 +331,9 @@ scene.add(momentCue.group);
 momentCue.warm((t) => renderer.initTexture(t));
 desktop.pad.moment = desktop.keys.moment = moment;
 if (touch) touch.moment = moment;
+/** Flow as it is drawn on the board and the jacket, eased; its flare as it fills up. ?flow=1 rides with it always full (for pictures and practice). */
+let flowShown = 0, flowFlare = 0, flowFull = false;
+const flowFree = params.get('flow') === '1';
 /** Slow motion while it shows: only alone, never in a headset (time that is not your own is what makes ill). */
 const SLOW = 0.45;
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
@@ -1244,6 +1248,7 @@ const loop = new GameLoop({
     // Frontside and backside go by which foot leads.
     TrickTracker.stance = xr.active && xr.input.stance.side !== 'regular' ? -1 : 1;
     if (!fallen) tricks.update(dt, physics.lastCarving, physics.butter);
+    physics.bindings.charged = tricks.energy >= 1 || flowFree;
     if (campaign.track && (flow.state === 'hold' || flow.state === 'run' || flow.state === 'crash')) {
       const st = physics.state;
       trackSample.holding = st.holding; trackSample.grounded = st.grounded; trackSample.onRail = st.rail !== null; trackSample.crashed = fallen; trackSample.score = tricks.score;
@@ -1595,7 +1600,8 @@ function renderFrame(alpha: number): void {
     chase.gaze = pointerLocked && source === desktop && s.grounded && !s.holding && !s.crashed ? wrapAngle(desktopGazeYaw - yawOf(travel.x, travel.z)) : 0;
     tubeCam.at(riderS, riderL, renderPos.y, riderInTunnel);
     chase.noAirView = riderInTunnel || s.crashed || foot.active; chase.film = saver.on;
-    chase.update(dt, camera, renderPos, travel, physics.pace, chaseGround, !s.grounded && !s.rail,
+    chase.update(dt * loop.rate, camera, renderPos, // (in slow motion the camera slows with the ride)
+      travel, physics.pace, chaseGround, !s.grounded && !s.rail,
       physics.jolt > 0 ? physics.joltStrength * Math.min(1, physics.jolt * 5) : 0, rockAt,
       // In the start hold the rider faces down the hill over the toe edge: the camera waits behind their back.
       s.holding && !foot.active ? physics.toeDirection(controlToe) : undefined,
@@ -1717,7 +1723,14 @@ function renderFrame(alpha: number): void {
     camGround.probeY = glowGround.probeY = gs.probeY = s.position.y + 1.5;
   }
   const dark = Math.max(day ? day.night : 0, tunnelDark);
-  setBoardGlow(dark);
+  // Flow is energy: every clean trick lights the board and the jacket a little more, full it breathes, a fall puts it out.
+  const energy = flowFree ? 1 : tricks.energy, lit = energy * energy * (3 - 2 * energy);
+  if (energy === 1 && flowShown < 0.97 && !flowFull) { flowFull = true; flowFlare = 1; } else if (energy < 0.9) flowFull = false;
+  flowFlare = Math.max(0, flowFlare - dt / 0.8);
+  flowShown += (lit - flowShown) * Math.min(1, dt * (lit < flowShown ? 6 : 2.5));
+  const flowNow = flowShown * (1 + (flowFull ? 0.12 * Math.sin(now * 0.0045) : 0)) + flowFlare * 0.6;
+  setBoardGlow(dark, flowNow);
+  FLOW_GLOW.value = flowNow;
   if (groundGlow.visible) {
     rig.board.getWorldPosition(glowAt);
     glowNose.set(0, 0, -1).transformDirection(rig.board.matrixWorld);

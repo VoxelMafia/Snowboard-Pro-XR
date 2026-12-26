@@ -1918,7 +1918,7 @@ export class SnowboardPhysics {
   private railStunt(input: RiderInputState): StuntKind {
     const feet = (input.feet ?? 0) & 3;
     if (feet === 0) return '';
-    if (feet !== 3) return 'Flamingo';
+    if (feet !== 3 || (!this.bindings.charged && !this.bindings.stunt.big)) return 'Flamingo';
     if (input.stunt) return input.stunt;
     const fa = input.foreAft;
     if (fa > 0.45) return 'Lighthouse';

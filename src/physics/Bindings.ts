@@ -56,6 +56,8 @@ export class Bindings {
   look: SuperKind = '';
   /** The big one being played, on a rail or in the air. */
   readonly stunt = new Stunt();
+  /** Full of flow (TrickTracker.energy): the biggest moves are open. Without it both feet out on a rail is the squat, and the guitar the no-footer. */
+  charged = true;
   /** The button moment as its board comes back down. */
   readonly moment = new SlamMoment();
   /** The stunt began on a rail: it belongs to that rail's trick, wherever it ends. */
@@ -92,7 +94,7 @@ export class Bindings {
     this.kind = this.look = '';
     this.front = this.back = this.board = 0;
     this.fromRail = st.active;
-    if (st.active || (feet & 3) !== 3 || out < 0.5) return;
+    if (st.active || (feet & 3) !== 3 || out < 0.5 || !this.charged) return;
     const to: StuntKind = foreAft < -0.45 ? 'Headliner' : 'Skyscraper';
     // (the feet are out already: the first part of the way is behind them)
     if (st.fits(to, left)) { st.start(to, 0.12); this.fromRail = true; }
@@ -132,7 +134,7 @@ export class Bindings {
    */
   step(feet: number, grab: boolean, airTime: number, timeToLand: number, dt: number, noseGrab = false, guitar = false, tail = false): void {
     const st = this.stunt;
-    const play = (feet & 3) === 3 && guitar;
+    const play = (feet & 3) === 3 && guitar && (this.charged || st.active);
     if (st.active || (play && airTime > MIN_AIR && st.fits('Headliner', timeToLand))) {
       if (!st.active) { this.fromRail = false; st.tail = tail; }
       st.step(play || ((feet & 3) === 3 && st.to === 'Headliner') ? 'Headliner' : '', timeToLand, dt);

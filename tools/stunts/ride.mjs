@@ -21,7 +21,7 @@ await p.addInitScript(() => {
     window.__after?.();
   });
 });
-await p.goto(`http://localhost:${srv.address().port}/?dream=0&menu=0&score=0&debug&view=${view}&start=2200&lat=14&time=0.3${more}`);
+await p.goto(`http://localhost:${srv.address().port}/?dream=0&menu=0&score=0&debug&flow=1&view=${view}&start=2200&lat=14${more.includes('time=') ? '' : '&time=0.3'}${more}`);
 await p.waitForFunction(() => window.__game && window.__sim, null, { timeout: 60000 });
 await p.waitForTimeout(2500);
 const said = await p.evaluate(async ([kind, from, to, step]) => {
@@ -32,7 +32,16 @@ const said = await p.evaluate(async ([kind, from, to, step]) => {
   if (s.holding) { s.holding = false; s.velocity.set(0, 0, -8); s.forward.set(0, 0, -1); }
   const V = s.position.constructor, dir = new V(0, 0, -1), gs = { height: 0, normal: new V(), surface: '' };
   const at = (d) => new V(s.position.x + dir.x * d, 0, s.position.z + dir.z * d);
-  let mode = 'wait', t = 0, next = from;
+  // &mirror: a friend in the room who does what you do, 2 m to the side, over the real wire format.
+  if (location.search.includes('mirror')) {
+    const wire = { peer: 'mirror', close() {}, onMessage: null, onClose: null, send(d) {
+      if (typeof d === 'string' || d[0] !== 1) return;
+      const c = d.slice().buffer, v = new DataView(c); v.setFloat32(8, v.getFloat32(8) + 2, false); setTimeout(() => wire.onMessage?.(c), 0);
+    } };
+    g.room.state = 'in'; g.room.welcome(wire);
+  }
+  let mode = 'wait', t = 0, next = from, lit = 0;
+  const m = ph.bindings.moment;
   const canvas = g.renderer.domElement;
   await new Promise((done) => {
     window.__each = () => {
@@ -58,8 +67,11 @@ const said = await p.evaluate(async ([kind, from, to, step]) => {
       press(4, on); press(5, on);
       pad.axes[2] = on && kind === 'Whirlybird' ? 1 : 0;
       pad.axes[3] = !on ? 0 : kind === 'Lighthouse' ? -1 : kind === 'Headliner' || kind === 'air' ? 1 : 0;
+      // The button moment: the right button a third of a second after it lights up.
+      lit = m.open ? lit + 1 / 60 : 0;
+      for (let i = 0; i < 4; i++) press(i, m.open && lit > 0.35 && i === m.button);
       const st = ph.bindings.stunt;
-      if (t >= next && t <= to) window.__want = `${t.toFixed(2)} ${st.from || '-'}>${st.to || '-'} ${st.u.toFixed(2)}${s.rail ? ' rail' : s.grounded ? ' snow' : ' air'}${s.crashed ? ' FALL ' + s.crashReason : ''}`;
+      if (t >= next && t <= to) window.__want = `${t.toFixed(2)} ${st.from || '-'}>${st.to || '-'} ${st.u.toFixed(2)}${s.rail ? ' rail' : s.grounded ? ' snow' : ' air'}${m.open ? ' ' + 'ABXY'[m.button] : m.hit ? ' PERFECT' : ''}${s.crashed ? ' FALL ' + s.crashReason : ''}`;
       if (t > to) { window.__each = null; window.__steps = 0; done(); }
     };
     window.__after = () => {
