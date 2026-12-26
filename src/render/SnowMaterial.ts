@@ -4,6 +4,7 @@ import { PALETTE, SKY_LOOK, SUN_DIR } from './Environment';
 import { TRAIL_Y0, type TrailMap } from './TrailMap';
 import type { BestTrack } from './BestTrack';
 import { ICE_SKY, TERRAIN_ICE } from './IceMaterial';
+import { SANDY, STRATA_GLSL, STRATA_LEVEL } from './StoneMaterial';
 import { snowCells, snowGrain, snowRipples } from './SnowGrain';
 import { CONTACT_GLSL, contactUniforms } from './ContactShade';
 import { drawnGlsl, drawnParsGlsl, type DrawnTiles } from './DrawnTiles';
@@ -228,6 +229,8 @@ const NOISE_GLSL = /* glsl */ `
     dip *= oldAmt;
     return h - dip * 0.09;
   }
+  uniform float uStrata;
+  ${STRATA_GLSL}
   // True 3D stratified alpine rock relief (no vertical cliff stretching).
   float rockRelief3D(vec3 rp) {
     float dip = dot(rp.xz, vec2(0.62, 0.78)) * 0.34 + rp.y;
@@ -360,6 +363,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
     shader.uniforms.uWindTime = SKY_LOOK.time;
     shader.uniforms.uCells = { value: snowCells() };
     Object.assign(shader.uniforms, ICE_SKY); // (glacier ice)
+    shader.uniforms.uStrata = STRATA_LEVEL;
     const sink = patch !== undefined && tr !== null;
     if (patch) shader.uniforms.uPatchTable = { value: patch.table };
     shader.vertexShader = shader.vertexShader
@@ -501,6 +505,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         }
         #endif
 
+        float sandAmt = 0.0, rockPx = max(length(dFdx(vSnowWorld)), length(dFdy(vSnowWorld)));
         // Frost-shattered scree / talus grit below cliffs and along wind-stripped rocky ribs.
         if (vRock > 0.001 || vRelief.y > 0.72) {
           vec3 rp = vSnowWorld;
@@ -541,6 +546,18 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           granite *= (0.52 + 0.78 * ledges) * (1.0 - 0.38 * rockCrevice);
           granite += vec3(0.06, 0.062, 0.065) * smoothstep(0.78, 0.95, micro) * (1.0 - rockCrevice); // quartz mineral flecks
 
+          // The canyon side's is sandstone: level beds of colour, the same as in its walls (StoneMaterial).
+          if (vSnowSL.x > ${SANDY[0].toFixed(1)} && vSnowSL.x < ${SANDY[1].toFixed(1)}) {
+            sandAmt = rockAmt;
+            float level = rp.y + uStrata + (snowNoise(rp.xz * 0.05) - 0.5) * 1.6;
+            vec4 bed = strata(level, rockPx);
+            float fineBeds = (snowNoise(vec2(level * 3.1, strike * 0.05)) * 0.6 + snowNoise(vec2(level * 9.0, strike * 0.11)) * 0.4 - 0.5) * (1.0 - smoothstep(0.06, 0.25, rockPx));
+            // (close by the grain of the sand and hollows a hand wide, laid along the face so that nothing is smeared down it)
+            vec2 on = vec2(strike, dip * 1.6);
+            float sand = (texture2D(uGrain, on * 0.19).b - 0.5) * 1.1 + (texture2D(uGrain, on * 0.83).b - 0.5) * 0.8;
+            granite = bed.rgb * (1.0 + fineBeds) * (1.0 + sand) * (0.70 + 0.42 * ledges) * (0.86 + 0.3 * micro) * (1.0 - 0.45 * rockCrevice) * (0.82 + 0.22 * bed.a);
+            granite = mix(granite, granite * vec3(0.38, 0.32, 0.34), smoothstep(0.60, 0.85, snowNoise(vec2(strike * 0.5, rp.y * 0.05))) * 0.6);
+          }
           diffuseColor.rgb = mix(diffuseColor.rgb, granite * 0.92, screeAmt * 0.82);
           diffuseColor.rgb = mix(diffuseColor.rgb, granite, rockAmt);
         }
@@ -816,6 +833,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           // brightness with only a faint cool tint (sunlit snow keeps the warm low sun).
           float shadeLum = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
           outgoingLight = mix(outgoingLight, shadeLum * vec3(0.95, 0.99, 1.06), (1.0 - sunlit) * 0.78 * (1.0 - rockAmt) * (1.0 - waterAmt));
+          outgoingLight *= mix(vec3(1.0), vec3(2.0, 1.4, 1.0), sandAmt * (1.0 - sunlit)); // (red rock in the shade is lit by red rock)
           float fres = pow(1.0 - ndv, 4.0);
           outgoingLight += vec3(0.07, 0.085, 0.11) * fres * (1.0 - 0.5 * sunlit) * (1.0 - rockAmt * 0.7);
           // Glacier ice: lit through and mirroring, in place of the snow's light.${TERRAIN_ICE.light}

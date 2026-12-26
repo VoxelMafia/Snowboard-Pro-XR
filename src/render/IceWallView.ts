@@ -3,7 +3,9 @@ import { hash2, valueNoise2 } from '../core/Rng';
 import { MAX_CORNERS, RIM, type IceBlock, type IceWall } from '../terrain/IceWalls';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
+import { BEDS_HIGH, edgesBetween, standsBack } from '../terrain/Strata';
 import { makeIceMaterial } from './IceMaterial';
+import { makeStoneMaterial, STRATA_LEVEL } from './StoneMaterial';
 import { SUN_DIR } from './Sun';
 
 type Ground = Pick<ChunkGenerator, 'ask' | 'heightLocal'>;
@@ -18,6 +20,8 @@ export const ROOM = [1900, 4600, 9500] as const;
 const MAX_BLOCKS = 96;
 /** Points round a block (a start, some between and an end on each side) and rings from its foot to its top. */
 const BETWEEN = 7, ROUND = MAX_CORNERS * (2 + BETWEEN), RINGS = 13;
+/** Stone: most edges between beds that a face shows as ledges (each takes two rings). */
+const LEDGES = (RINGS - 3) >> 1;
 /** Room for a block's points: its rings, its middle and the snow on it. */
 const POINTS = ROUND * (RINGS + 5) + 8;
 /** A shelf goes up and down with the ground it is over, but no farther than this from its middle, m: on a steep slope it would wind round its block like a ribbon. */
@@ -128,6 +132,8 @@ export class IceMesher {
   private sunTop = 1;
   private snowNow = 0;
   private keyNow = 0;
+  /** Heights of the ledges round the block being made, over the anchor. */
+  private readonly ledge = new Float64Array(LEDGES);
 
   constructor(private readonly terrain: Pick<Ground, 'heightLocal'>, private readonly spline: Frame) {}
 
@@ -219,6 +225,12 @@ export class IceMesher {
     return gone * gone * (3 - 2 * gone) * 1.35 + chip * 0.5 + (1 - up) * 0.85 + a * 0.3;
   }
 
+  /** The same for sandstone: back by its bed, bulging and hollowed by wind and water in broad upright flutes, and narrower toward its top. */
+  private worn(x: number, y: number, z: number, up: number): number {
+    const flute = valueNoise2(81, x / 2.7, z / 2.7), hollow = valueNoise2(82, (x + z) / 6, y / 5);
+    return standsBack(y) * (0.85 + 0.6 * hollow) + 0.8 * flute + 0.45 * hollow + 0.9 * up * up - 0.3;
+  }
+
   private block(i: number): void {
     const b = this.wall!.blocks[i]!, near = this.detail !== FAR, fine = this.detail === NEAR, k0 = i * MAX_CORNERS, n = this.cn[i]!;
     const mass = b.mass, key = hash2(Math.round(b.s * 64), Math.round(b.l * 64)), rnd = (q: number): number => hash2(key, q) / 4294967296;
@@ -245,7 +257,7 @@ export class IceMesher {
       for (let e = o * MAX_CORNERS, c1 = e + this.cn[o]!; e < c1; e++) for (let c = 0; c < n; c++) if (Math.abs(wx[e]! - wx[k0 + c]!) + Math.abs(wz[e]! - wz[k0 + c]!) < 0.15) flush[c] = 1;
     }
     // --- The outline: corners cut off where they show, and open sides divided, so that none is one flat sheet.
-    const small = Math.min(1, b.r / 2.6), size = fine ? 1.6 : 3, load = b.snow > 0.22, lift = (load ? 0.7 : 2.6) * Math.min(1, b.h / 8) * small;
+    const stone = this.wall!.stone === true, small = Math.min(1, b.r / (stone ? 1.8 : 2.6)), size = stone ? (fine ? 1.9 : 5.5) : fine ? 1.6 : 3, load = b.snow > 0.22, lift = (load ? 0.7 : 2.6) * Math.min(1, b.h / 8) * small;
     const shelf = b.shelf > 0 && (near || b.r > 2.4), noise = 74 + (mass & 1023), a0 = this.anchor[0]!, a2 = this.anchor[2]!;
     let m = 0, sum = 0, round = 0;
     for (let q = 0; q < n; q++) {
@@ -273,9 +285,10 @@ export class IceMesher {
         qi[m] = -ix / k; qk[m] = -iz / k;
         m++;
       };
-      put(cutA ? Math.min(0.3, ((0.12 + 0.5 * rnd(40 + c)) * small) / d) : 0, cutA ? 0 : 3);
+      const worn = stone ? 0.9 : 0; // (columns of stone are worn round)
+      put(cutA ? Math.min(0.3, ((0.12 + worn + 0.5 * rnd(40 + c)) * small) / d) : 0, cutA ? 0 : 3);
       if (free) for (let j = 1, parts = near ? Math.min(BETWEEN + 1, Math.round(d / size)) : d > 4.2 && b.h > 5 ? 2 : 1; j < parts; j++) put((j + (rnd(80 + c * 8 + j) - 0.5) * 0.6) / parts, 1);
-      if (cutB) put(1 - Math.min(0.3, ((0.12 + 0.5 * rnd(40 + e)) * small) / d), 2);
+      if (cutB) put(1 - Math.min(0.3, ((0.12 + worn + 0.5 * rnd(40 + e)) * small) / d), 2);
       round += d;
     }
     const middle = sum / m;
@@ -290,6 +303,13 @@ export class IceMesher {
     // --- Rings from the foot to the top; the last but one is the shoulder under the bevel. A shelf is two rings close together.
     let rings = !near ? (b.h > 7 && !shut ? 4 : 3) : shut ? 3 : fine ? Math.max(4, Math.min(RINGS - 2, Math.round(b.h / 1.8) + 2)) : b.h < 3 ? 3 : 5, lo = -1;
     if (shelf && !shut) { rings = Math.max(5, rings + 1); lo = Math.max(1, Math.min(rings - 4, Math.round((rings - 3) * (b.shelf / b.h)))); }
+    // (stone: two rings at every edge between two beds, one at the foot of each block for all its beds do under the snow)
+    let ledges = 0;
+    if (stone && near && !shut) {
+      ledges = edgesBetween(this.anchor[1]! + this.gy[i]! + 0.8, this.anchor[1]! + high - 1.6, fine ? LEDGES : 2, this.ledge);
+      for (let q = 0; q < ledges; q++) this.ledge[q]! -= this.anchor[1]!;
+      rings = 3 + 2 * ledges;
+    }
     const deep = near ? (0.15 + 0.35 * rnd(8)) * small : 0;
     for (let g = 0; g < rings; g++) {
       const last = g === rings - 1, shoulder = g === rings - 2;
@@ -305,11 +325,13 @@ export class IceMesher {
           else if (!shoulder) y = cut + 0.12 + (qt[j]! - 1.2 - cut) * ((g - lo - 1 + (g > lo + 1 ? jog : 0)) / (rings - 2.6 - lo));
           else y = Math.max(y, cut + 0.3);
         }
+        const ax0 = qx[j]! + a0, az0 = qz[j]! + a2;
+        if (ledges > 0 && g > 0 && !shoulder && !last) y = Math.max(foot + 0.05 * g, this.ledge[(g - 1) >> 1]! + ((g & 1) === 1 ? -0.09 : 0.09) + 0.3 * valueNoise2(83, ax0 / 2.6, az0 / 2.6));
         const t = Math.max(0, (y - this.gy[i]!) / b.h);
         let x = qx[j]! + this.ex[i]! * t, z = qz[j]! + this.ez[i]! * t;
         // How far it stands back from the plan: open faces are broken, more so higher up; the bevel at the top.
         const ax = x + this.anchor[0]!, az = z + this.anchor[2]!, room = Math.hypot(qx[j]! - this.cx[i]!, qz[j]! - this.cz[i]!) || 1;
-        const back = Math.min(room * 0.4, ((open ? this.broken(ax, y + this.anchor[1]!, az) * (0.6 + 0.5 * f) - 0.55 + 0.4 * f * f : 0) + (last ? deep * (0.6 + 1.1 * h2) : 0) + (lo >= 0 && open ? (g > lo ? Math.max(0, b.back) : Math.max(0, -b.back)) : 0)) * small);
+        const back = stone ? Math.min(room * 0.45, open ? this.worn(ax, y + this.anchor[1]!, az, f) * small + (last ? deep * (1 + 1.4 * h2) : 0) : 0) : Math.min(room * 0.4, ((open ? this.broken(ax, y + this.anchor[1]!, az) * (0.6 + 0.5 * f) - 0.55 + 0.4 * f * f : 0) + (last ? deep * (0.6 + 1.1 * h2) : 0) + (lo >= 0 && open ? (g > lo ? Math.max(0, b.back) : Math.max(0, -b.back)) : 0)) * small);
         this.pb[p] = back;
         x += qi[j]! * back; z += qk[j]! * back;
         px[p] = x; py[p] = y; pz[p] = z; this.pu[p] = qu[j]!;
@@ -319,9 +341,9 @@ export class IceMesher {
         // Light's ways out, from a hand's breadth inside.
         const ix = x - mx[c]! * 0.08, iz = z - mz[c]! * 0.08, iy = Math.min(y, high - 0.05);
         let sunward = 0;
-        for (let o = 0; o < this.count && sunward < 25; o++) sunward += this.through(o, ix, iy, iz, sunX, sunZ);
+        for (let o = stone ? this.count : 0; o < this.count && sunward < 25; o++) sunward += this.through(o, ix, iy, iz, sunX, sunZ);
         this.ph[p] = sunward;
-        this.pt[p] = this.through(i, ix, iy, iz, -mx[c]!, -mz[c]!);
+        this.pt[p] = stone ? 0 : this.through(i, ix, iy, iz, -mx[c]!, -mz[c]!);
       }
     }
     // --- The way each point looks, over its neighbours: half of it goes into the light, or the breaks read as a paper model.
@@ -468,9 +490,9 @@ export class IceMesher {
   private tri(a: number, b: number, c: number, edge: number): void {
     const v = this.plane(a, b, c);
     if (v < 0) return;
-    const { fx, fy, fz, nx, ny, nz } = this, to = this.to!;
+    const { fx, fy, fz, nx, ny, nz } = this, to = this.to!, ease = this.wall!.stone ? 1.6 : 0.6; // (stone is rounder)
     for (let q = 0; q < 3; q++) {
-      const p = q === 0 ? a : q === 1 ? b : c, x = fx + nx[p]! * 0.6, y = fy + ny[p]! * 0.6, z = fz + nz[p]! * 0.6, d = Math.hypot(x, y, z) || 1;
+      const p = q === 0 ? a : q === 1 ? b : c, x = fx + nx[p]! * ease, y = fy + ny[p]! * ease, z = fz + nz[p]! * ease, d = Math.hypot(x, y, z) || 1;
       this.put(v + q, p, x / d, y / d, z / d, edge);
       // (the first point again, a full turn on)
       if (this.wrap > 0 && this.pu[p]! < this.wrap * 0.5 && this.pu[p]! < 1.2) to.along[(v + q) * 2] = this.pu[p]! + this.wrap;
@@ -520,7 +542,7 @@ interface Slot { mesh: THREE.Mesh; buf: IceBuffers; busy: boolean; x: number; y:
 interface Piece { wall: IceWall; d: number; seen: number; far: Slot | null; near: Slot | null }
 
 /**
- * The ice walls round the rider. Each piece of a wall is one mesh from afar and a finer one close by,
+ * The walls of ice and of sandstone round the rider. Each piece of a wall is one mesh from afar and a finer one close by,
  * made from the ground it stands on, a millisecond a frame, the nearest first, and only where that
  * ground is there to read. Buffers come from a pool; a frame in which nothing comes into range does
  * nothing.
@@ -528,6 +550,7 @@ interface Piece { wall: IceWall; d: number; seen: number; far: Slot | null; near
 export class IceWallView {
   readonly group = new THREE.Group();
   readonly material: THREE.MeshStandardMaterial;
+  private readonly stone: THREE.MeshStandardMaterial;
   private readonly mesher: IceMesher;
   private readonly pieces = new Map<number, Piece>();
   private readonly order: Piece[] = [];
@@ -556,18 +579,21 @@ export class IceWallView {
     private readonly opts: { desktop: boolean; shadows: boolean; sectionLength: number; band: number },
   ) {
     this.material = makeIceMaterial({ desktop: opts.desktop });
+    this.stone = makeStoneMaterial({ desktop: opts.desktop });
     this.mesher = new IceMesher(terrain, spline);
     this.ahead = opts.desktop ? 700 : 450;
     this.rush = opts.desktop ? 8 : 4;
     // (a headset may spend 15,000 triangles on ice, a desktop 60,000: see ROOM)
-    this.most = opts.desktop ? [14, 5] : [6, 2];
+    this.most = opts.desktop ? [20, 5] : [7, 2];
     // (one of each at once, empty: the shader is then compiled with the others before the ride, for the picture and the shadows)
     this.slot(false); this.slot(true);
-    for (const s of [this.slots[0][0]!, this.slots[1][0]!]) s.busy = false;
+    this.slot(false).mesh.material = this.stone;
+    for (const list of this.slots) for (const s of list) s.busy = false;
   }
 
   setOrigin(o: THREE.Vector3): void {
     this.origin.copy(o);
+    STRATA_LEVEL.value = o.y - Math.floor(o.y / BEDS_HIGH) * BEDS_HIGH;
     for (const list of this.slots) for (const s of list) s.mesh.position.set(s.x - o.x, s.y - o.y, s.z - o.z);
   }
 
@@ -641,6 +667,7 @@ export class IceWallView {
     if (!p) { this.waiting = missing; return false; }
     this.job = p; this.jobNear = p !== far;
     this.jobSlot = this.slot(this.jobNear);
+    this.jobSlot.mesh.material = p.wall.stone ? this.stone : this.material;
     this.mesher.begin(p.wall, this.jobSlot.buf, this.jobNear ? (this.opts.desktop ? NEAR : NEAR_LITE) : FAR);
     return true;
   }

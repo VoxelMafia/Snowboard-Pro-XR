@@ -22,6 +22,8 @@ import { snowOn } from './render/SnowedOn';
 import { shadeContact } from './render/ContactShade';
 import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
 import { DayCycle } from './living/DayCycle';
+import { SunSide } from './app/SunSide';
+import { SUN_HOME } from './render/Sun';
 import { Weather } from './living/Weather';
 import { TimePicker } from './living/TimePicker';
 import { LivingWorld } from './living/LivingWorld';
@@ -273,7 +275,9 @@ if (phone) env.forPhone();
 env.topY = terrain.heightLocal(SPAWN_S, SPAWN_L) + 2; // descent is measured from the peak, wherever the ride starts
 // One day per 24 km of mountain, morning to morning, always perfect weather (?day=0 keeps golden hour, ?time=0..1 holds an hour).
 const day = params.get('day') === '0' ? null
-  : new DayCycle({ sunDir: SUN_DIR, sun: env.sun, fill: env.fill, fog: (scene.fog as THREE.FogExp2).color, palette: PALETTE, sky: SKY_LOOK, range: env.range });
+  : new DayCycle({ sunDir: SUN_DIR, sunHome: SUN_HOME, sun: env.sun, fill: env.fill, fog: (scene.fog as THREE.FogExp2).color, palette: PALETTE, sky: SKY_LOOK, range: env.range });
+/** Each side of the mountain has the sun over its way down. */
+const sunSide = world.shape ? new SunSide(world.shape, env, day) : null;
 const headlamp = new Headlamp(scene);
 const groundGlow = makeGroundGlow();
 scene.add(groundGlow);
@@ -730,8 +734,8 @@ const tunnelProps = new TunnelProps(features.tunnels, tunnelRails, terrain, spli
 if (mountains[0]) { const thread = mountains[0]; tunnelProps.laidOut = (s0, s1, l0, l1) => thread.laidOut(s0, s1, l0, l1); }
 tunnelProps.drawn = (s, l) => terrainView.drawnAt(s, l);
 scene.add(tunnelProps.group);
-// The glacier's walls of ice (only the mountain with every face has one).
-const iceView = world.shape ? new IceWallView({ walls: (k, b) => features.iceWalls(k, b), ready: (k, b) => !features.frozen(features.bandCenter(b)) || features.sectionReady(k, b) }, terrain, spline,
+// The glacier's walls of ice and the canyon's of sandstone (only the mountain with every face has them).
+const iceView = world.shape ? new IceWallView({ walls: (k, b) => features.iceWalls(k, b), ready: (k, b) => !features.walled(features.bandCenter(b)) || features.sectionReady(k, b) }, terrain, spline,
   { desktop: quality.name === 'desktop', shadows: quality.name === 'desktop', sectionLength: features.sectionLength, band: BAND }) : null;
 if (iceView) scene.add(iceView.group);
 if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: gondola, __vehicles: vehicles });
@@ -1795,7 +1799,9 @@ function renderFrame(alpha: number): void {
     mountainAir.update(origin, gs.height, now / 1000);
     if (weather) weather.thin = mountainAir.thin; else (scene.fog as THREE.FogExp2).density = 0.00085 * mountainAir.thin;
   }
-  env.update(camera.getWorldPosition(trailP), focus);
+  camera.getWorldPosition(trailP);
+  sunSide?.update(trailP.x + origin.x, trailP.z + origin.z, dt);
+  env.update(trailP, focus);
   weather?.update(now / 1000, day ? day.phase : -1, day ? day.get('sunI') : 3.6, day ? day.get('fillI') : 0.85);
   snowfall.rider(renderPos, travel);
   snowfall.update(trailP, now / 1000);

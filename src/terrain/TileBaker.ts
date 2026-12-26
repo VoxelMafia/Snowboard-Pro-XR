@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { hash2, valueNoise2 } from '../core/Rng';
-import { SUN_DIR } from '../render/Sun';
+import { SUN_HOME, sunTurn, turnSun } from '../render/Sun';
 import type { ChunkGenerator } from './ChunkGenerator';
 import type { FeaturePlacer } from './FeaturePlacer';
 import type { MountainShape } from './MountainShape';
@@ -159,13 +159,17 @@ export class TileBaker {
     slot.relief[k * 2] = slot.relief[k * 2]! * (1 - on) - shape.gully(s, l, this.cut)[1]! * on;
   }
 
+  /** The way to the sun of the face being baked (render/Sun.sunTurn). */
+  private readonly sun = SUN_HOME.clone();
+
   /** Bake tile (index, li) into `data` (layout.size floats), yielding every few rows. */
   *bake(data: Float32Array, index: number, li: number): Generator<void> {
     const slot = new TileViews(data, this.layout);
     const gen = this.gen, grid = this.grid, sp = gen.spline;
     const s0 = index * grid.tileLength;
     const l0 = li * grid.tileWidth;
-    const o = this.o;
+    const o = this.o, face = this.shape ? this.shape.faceOf(l0 + grid.tileWidth / 2) : 0;
+    turnSun(SUN_HOME, this.shape ? sunTurn(face, this.shape.faces[face]!.heading) : 0, this.sun);
     // The heightfield under the tile first (its last row reads the next chunk down).
     for (let c = Math.floor(s0 / gen.chunkLength); c <= Math.floor((s0 + this.grid.tileLength) / gen.chunkLength); c++) {
       for (let q = gen.lateralIndex(l0); q <= gen.lateralIndex(l0 + this.grid.tileWidth); q++) yield* gen.prepare(c, q);
@@ -250,11 +254,11 @@ export class TileBaker {
     // Bake a cool tint into faces turned away from the low sun + ambient sky occlusion in concave gullies,
     // couloirs and pillow pockets so landforms read with crisp 3D depth near and far.
     const nrm = slot.normal;
-    const col = slot.color;
+    const col = slot.color, sun = this.sun;
     slot.rockN = 0;
     for (let k = 0; k < ns * nl; k++) {
       if (k % (nl * 4) === 0) yield;
-      const ndl = nrm[k * 3]! * SUN_DIR.x + nrm[k * 3 + 1]! * SUN_DIR.y + nrm[k * 3 + 2]! * SUN_DIR.z;
+      const ndl = nrm[k * 3]! * sun.x + nrm[k * 3 + 1]! * sun.y + nrm[k * 3 + 2]! * sun.z;
       const lit = Math.min(1, Math.max(0, (ndl + 0.22) / 0.36));
       const sm = lit * lit * (3 - 2 * lit);
       const curv = rel[k * 2]!;
@@ -282,13 +286,15 @@ export class TileBaker {
           const bare = 0.62 * valueNoise2(this.grid.seed + 211, cs * 0.045, cl * 0.05) + 0.38 * valueNoise2(this.grid.seed + 212, cs * 0.12, cl * 0.13);
           slot.rock[k] = slot.rock[k]! * Math.min(1, Math.max(0.05, (bare + 0.12) / 0.4));
         }
+        // (the canyon side keeps its snow but where it is steep as a wall: red rock is for the cliffs)
+        if (slot.rock[k]! > 0 && this.features.sandy(cl) && !this.onRidge(slot, k)) slot.rock[k] = slot.rock[k]! * Math.min(1, Math.max(0, (0.56 - ny) / 0.14));
         slot.rock[k] = Math.max(slot.rock[k]!, this.features.rockFaceAt(cs, cl));
         // The shredverse's kickers and wall-ride walls are shaped snow: white however steep.
         if (slot.rock[k]! > 0 && this.features.snowShapedAt(cs, cl)) slot.rock[k] = 0;
       }
-      // The cliffs on the slopes are glacier ice; only the mountain's ridges are bare granite. Ice rides
+      // The cliffs on the slopes are glacier ice; only the mountain's ridges are bare granite, and the canyon side's are sandstone. Ice rides
       // the same channel, negative (short of -1, where the shader begins to see open water).
-      const steep = slot.rock[k]!, ice = Math.max(this.ice[k]!, steep > 0 && !this.onRidge(slot, k) ? steep : 0);
+      const steep = slot.rock[k]!, ice = Math.max(this.ice[k]!, steep > 0 && !this.onRidge(slot, k) && !this.features?.sandy(slot.uv[k * 2]! * 4) ? steep : 0);
       if (ice > 0.05) slot.rock[k] = -ICE_FULL * ice;
       if (this.features) {
         // Open water below that again: -1 to -2 (its shallow edge -0..-1 is a rim of ice), down to -3
@@ -314,7 +320,7 @@ export class TileBaker {
     const cragN = this.features && cragCap > 0
       ? cliffCrags(this.features, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out), {
         seed: grid.seed, cell: grid.cell, s0, l0, tileLength: grid.tileLength, tileWidth: grid.tileWidth,
-        ox: o.x, oy: o.y, oz: o.z, yBias: grid.yBias, base: ns * nl, cap: cragCap,
+        ox: o.x, oy: o.y, oz: o.z, yBias: grid.yBias, base: ns * nl, cap: cragCap, sun: this.sun, sandy: this.features!.sandy(l0 + grid.tileWidth / 2),
       }, slot)
       : 0;
     data[TILE.crags] = cragN;

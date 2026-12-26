@@ -1,4 +1,5 @@
 import { type HeliPeak, heliPeaks } from '../progress/Progress';
+import { CanyonFace } from './CanyonFace';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { characterOf } from './FaceCharacter';
 import { type Feature, FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
@@ -8,6 +9,7 @@ import type { MountainShape } from './MountainShape';
 import { MountainSpline } from './MountainSpline';
 import { SlopeSpline } from './SlopeSpline';
 import type { Tunnel, Tunnels } from './Tunnels';
+import type { WalledFace } from './WalledFace';
 
 /** Loose snow on a ridge, metres: the same from both its faces. */
 const RIDGE_SNOW = 0.5;
@@ -22,10 +24,13 @@ export class MountainPlacer extends FeaturePlacer {
   private readonly bored: Tunnels;
   /** The faces that are glaciers (FaceCharacter); null: every face as the slope always was. */
   private glacier: GlacierFace | null;
+  /** The same for those that are canyons. */
+  private canyon: CanyonFace | null;
 
   constructor(seed: number, readonly shape: MountainShape) {
     super(seed);
     this.glacier = new GlacierFace(this, shape, seed);
+    this.canyon = new CanyonFace(this, shape, seed);
     shape.shoulder = (s, l) => super.summit(s, l);
     const t = (this.bored = super.tunnels);
     // Tunnels keeps its systems by k * 64 + b + 32, which names one band only while |b| < 32: bands of
@@ -61,17 +66,25 @@ export class MountainPlacer extends FeaturePlacer {
 
   override setKeepOut(test: ((s: number, l: number, margin: number) => boolean) | null): void {
     // (beside the start a wide rock band may run out onto the ridge's edge: without it the whole section would be laid out anew)
-    this.glacier?.forget();
+    this.forget();
     super.setKeepOut((s, l, m) => this.shape.onRidge(s, l, s < 330 ? m - 20 : m) || (test !== null && test(s, l, m)));
   }
 
-  // --- The glacier -------------------------------------------------------------------------------
+  // --- The glacier and the canyon ----------------------------------------------------------------
 
+  private forget(): void { this.glacier?.forget(); this.canyon?.forget(); }
+  /** What lays the walls at lateral l, if there are any. */
+  private wallsAt(l: number): WalledFace | null {
+    const c = characterOf(this.shape.faceOf(l));
+    return c === 'glacier' ? this.glacier : c === 'canyon' ? this.canyon : null;
+  }
   override frozen(l: number): boolean { return this.glacier !== null && characterOf(this.shape.faceOf(l)) === 'glacier'; }
+  override sandy(l: number): boolean { return this.canyon !== null && characterOf(this.shape.faceOf(l)) === 'canyon'; }
+  override walled(l: number): boolean { return this.wallsAt(l) !== null; }
 
   override attach(gen: ChunkGenerator): void {
     // (what was laid out before the run was known is laid out again, as the slope's own hits are)
-    if (!this.known) { this.known = true; this.glacier?.forget(); }
+    if (!this.known) { this.known = true; this.forget(); }
     super.attach(gen);
     this.run = gen.spline;
   }
@@ -79,18 +92,19 @@ export class MountainPlacer extends FeaturePlacer {
 
   override lined(k: number, b: number): readonly Feature[] { return super.section(k, b); }
   override section(k: number, b = 0): readonly Feature[] {
-    const base = super.section(k, b);
-    return this.frozen(this.bandCenter(b)) ? this.glacier!.dress(k, b, base) : base;
+    const base = super.section(k, b), face = this.wallsAt(this.bandCenter(b));
+    return face ? face.dress(k, b, base) : base;
   }
-  override iceWalls(k: number, b: number): readonly IceWall[] { return this.frozen(this.bandCenter(b)) ? this.glacier!.walls(k, b) : NO_WALLS; }
+  override iceWalls(k: number, b: number): readonly IceWall[] { return this.wallsAt(this.bandCenter(b))?.walls(k, b) ?? NO_WALLS; }
   override sectionReady(k: number, b: number): boolean {
-    return super.sectionReady(k, b) && (!this.frozen(this.bandCenter(b)) || this.glacier!.has(k, b, super.section(k, b)));
+    return super.sectionReady(k, b) && (this.wallsAt(this.bandCenter(b))?.has(k, b, super.section(k, b)) ?? true);
   }
   override adoptSection(k: number, b: number, list: Feature[], tunnels?: Tunnel[], walls: IceWall[] = []): void {
-    if (!this.frozen(this.bandCenter(b))) { super.adoptSection(k, b, list, tunnels); return; }
-    const own = list.filter((f) => f.glacier);
-    super.adoptSection(k, b, own.length ? list.filter((f) => !f.glacier) : list, tunnels);
-    this.glacier!.adopt(k, b, super.section(k, b), own, walls);
+    const face = this.wallsAt(this.bandCenter(b));
+    if (!face) { super.adoptSection(k, b, list, tunnels); return; }
+    const own = list.filter((f) => f.glacier || f.canyon);
+    super.adoptSection(k, b, own.length ? list.filter((f) => !f.glacier && !f.canyon) : list, tunnels);
+    face.adopt(k, b, super.section(k, b), own, walls);
   }
 
   override solidAt(x: number, z: number, radius: number, at?: number): 'tree' | 'rock' | 'obstacle' | null {
@@ -101,7 +115,7 @@ export class MountainPlacer extends FeaturePlacer {
     if (!sp) return false;
     sp.project(x, z, this.iceHint, this.iceLoc);
     const s = (this.iceHint = Math.max(0, this.iceLoc[0]!)), l = this.iceLoc[1]!;
-    if (!this.frozen(l)) return false;
+    if (!this.walled(l)) return false;
     const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
     // (a wall stands inside its own section, or out over the seam to the right of it)
     for (let c = b - 1; c <= b; c++) if (this.sectionReady(k, c) && pushFromIce(this.iceWalls(k, c), s, l, at, radius, this.snowAt, this.iceOut) > 0) return true;
