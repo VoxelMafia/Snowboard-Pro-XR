@@ -70,6 +70,7 @@ export class GameMenu {
   private riding = false;
   private device: Device = 'mouse';
   private tracks: TrackSource | null = null;
+  private games: { readonly on: boolean; play(on: boolean): void } | null = null;
   private readonly compact = matchMedia(COMPACT);
 
   private readonly root = el('div', { className: 'menu', hidden: true });
@@ -145,7 +146,8 @@ export class GameMenu {
       button('Host a room', () => void room.create(), 'main'),
       el('div', { className: 'join' }, this.code, button('Join', () => this.join())));
     // What the room rides, said before anybody arrives: a track that starts by itself, or everybody free on the mountain.
-    this.plan = [button('', () => { if (this.tracks?.next === null) this.tracks.pick(this.tracks.suggested); this.draw(); }, 'plan'), button('Free ride or fly', () => { this.tracks?.pick(null); this.draw(); }, 'plan')];
+    this.plan = [button('', () => { if (this.tracks?.next === null) this.tracks.pick(this.tracks.suggested); this.draw(); }, 'plan'), button('Mini games', () => { this.tracks?.pick(null); this.games?.play(true); this.draw(); }, 'plan'),
+      button('Free ride or fly', () => { this.games?.play(false); this.tracks?.pick(null); this.draw(); }, 'plan')];
     this.together = el('div', { className: 'row together' }, this.when, ...this.plan, button('All tracks', () => this.enter('tracks')));
     this.lobby = el('div', { className: 'stack' },
       el('div', { className: 'invite' }, this.big, this.link),
@@ -211,6 +213,12 @@ export class GameMenu {
   /** The campaign's tracks: with a source the menu has a Tracks entry. */
   setTracks(source: TrackSource | null): void {
     this.tracks = source;
+    this.draw();
+  }
+
+  /** The mini games of a room: with them the lobby offers a third way to ride. */
+  setGames(games: { readonly on: boolean; play(on: boolean): void }): void {
+    this.games = games;
     this.draw();
   }
 
@@ -438,7 +446,7 @@ export class GameMenu {
     this.big.textContent = room.code;
     this.link.textContent = room.state === 'in' ? this.address.replace(/^https?:\/\//, '') : '';
     this.who.textContent = riders.length ? `With you: ${riders.map((f) => f.name).join(', ')}`
-      : `Nobody else here yet. Send a friend the link, or tell them the code.${!this.tracks ? '' : this.tracks.next ? ' The track starts by itself as soon as one arrives.' : ' Nothing starts by itself: ride or fly on, they join you.'}`;
+      : `Nobody else here yet. Send a friend the link, or tell them the code.${!this.tracks ? '' : this.tracks.next ? ' The track starts by itself as soon as one arrives.' : this.games?.on ? ' The first mini game comes once you both ride.' : ' Nothing starts by itself: ride or fly on, they join you.'}`;
     this.drawPlan(riders.length > 0);
     this.note.textContent = room.problem ? PROBLEMS[room.problem] : room.state === 'busy' ? 'Connecting…'
       : room.state === 'in' ? 'While riding, J, Select on the pad or one raised hand in VR jumps to the next friend.' : '';
@@ -475,19 +483,22 @@ export class GameMenu {
 
   /** A track, or null for the free ride down the endless mountain: alone straight into it, in a room back to the lobby. */
   private pickTrack(id: string | null): void {
+    if (id === null) this.games?.play(false);
     this.tracks?.pick(id);
     // (alone the pick starts the ride, as soon as the track's start is laid out: until then the menu stays, the tile marked)
     if (this.room.state === 'in') this.enter('friends'); else this.draw();
   }
 
-  /** The room's two ways to ride, the one that counts marked. */
+  /** The room's three ways to ride, the one that counts marked. */
   private drawPlan(met: boolean): void {
     const t = this.tracks, name = (id: string | null): string => t?.list().find((c) => c.id === id)?.name ?? '';
     this.together.hidden = !t;
     if (!t) return;
     this.when.textContent = !t.canPick ? 'The host picks:' : met ? 'You ride:' : 'When a friend arrives:';
     this.plan[0]!.textContent = `Track: ${name(t.next ?? t.suggested)}`;
-    this.plan.forEach((b, i) => { b.disabled = !t.canPick; b.setAttribute('aria-pressed', String((t.next === null) === (i === 1))); });
+    this.plan[1]!.hidden = !this.games;
+    const on = t.next !== null ? 0 : this.games?.on ? 1 : 2;
+    this.plan.forEach((b, i) => { b.disabled = !t.canPick; b.setAttribute('aria-pressed', String(i === on)); });
   }
 
   /** Every track at once. */

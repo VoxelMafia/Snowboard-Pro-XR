@@ -145,6 +145,14 @@ export class Competition implements Words {
     return lines.join('\n');
   }
 
+  /** Points won beside the tricks (a mini game). */
+  prize(won: number): void {
+    this.score += won;
+    this.pointsText = points(this.score);
+    this.news = true;
+    this.version++;
+  }
+
   /** Nothing counts (the dream line rides by itself). */
   paused = false;
 

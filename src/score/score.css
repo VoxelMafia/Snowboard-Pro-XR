@@ -10,7 +10,7 @@
 .score-hud { top: calc(12px + env(safe-area-inset-top)); right: calc(18px + env(safe-area-inset-right)); text-align: right; }
 /* A phone's menu keys sit in that corner. */
 body:has(.touchpad) .score-hud { top: calc(60px + env(safe-area-inset-top)); }
-.score-hud [hidden] { display: none; }
+.score-hud [hidden], .score-hud .row[hidden] { display: none; }
 .score-hud .pts, .score-hud .sub {
   font-family: Anton, Impact, system-ui, sans-serif; font-weight: 400; letter-spacing: .04em;
   -webkit-text-stroke: .13em #0b1a2e; paint-order: stroke fill;
