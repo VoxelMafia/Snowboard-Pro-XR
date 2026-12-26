@@ -1,7 +1,7 @@
 import { bootsOf, setBoardGlow, makeGroundGlow, placeGroundGlow } from './render/BoardModel';
 import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
-import { warmScene } from './render/WarmShaders';
+import { warmScene, type Warming } from './render/WarmShaders';
 import { loading, type Ready } from './app/Loading';
 import * as THREE from 'three';
 import { Radio, stationAfter } from './audio/Radio';
@@ -2267,10 +2267,17 @@ const ready: Ready = { shaders: 0, snow: 0, laid: 0 };
 loading.tell(ready);
 let laid = 0; // (the tracks too, one a tick: else the first pick stops to lay them all out)
 const prebuild = setInterval(() => { if (laid < TRACKS.length) trackNo(laid++); terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); wholeView?.update(riderS, riderL); layOutStart(); ready.snow = terrainView.built; ready.laid = laid / TRACKS.length; loading.tell(ready); }, 0);
+let shadersLit: Promise<void>;
 const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])];
-const lit = (done: number): void => { ready.shaders = done; };
+const warm = (first: readonly THREE.Object3D[], all = true, on: Warming = {}): Promise<void> => (post ? post.warm(first, all, on) : warmScene(renderer, scene, camera, null, first, all, on));
+const later = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+// (the first frame stands still until the snow's shaders are there, so they are waited for, however long; the rest is left out of the picture until it is ready)
+const snowLit = new Promise<void>((first) => { shadersLit = warm(snowFirst, true, { first, tell: (done) => { ready.shaders = done; } }); });
+// (the clothes come over the net, after the round above has begun: a round of their own)
+const clothesLit = riderModel.ready.then(() => Promise.all([warm([riderModel.root], false), ownShade?.warm(renderer)]));
 sound.prepare();
-void Promise.race([Promise.all([post ? post.warm(snowFirst, true, lit) : warmScene(renderer, scene, camera, null, snowFirst, true, lit), trailMap.warm(renderer)]).then(() => loading.mark('all shaders')), new Promise((r) => setTimeout(r, 6000))])
+void snowLit.then(() => loading.mark('snow shaders'));
+void Promise.race([Promise.all([shadersLit!, clothesLit, trailMap.warm(renderer), ownShade?.warm(renderer)]).then(() => loading.mark('all shaders')), Promise.all([snowLit, later(6000)]), later(15000)])
   .catch(() => undefined)
   // (and the near snow round the rider: else the first frames show the coarse ring, the kickers soft
   // mounds without their walls and lines, and the rider sunk into it, until the near tiles land; and
@@ -2303,7 +2310,7 @@ void Promise.race([Promise.all([post ? post.warm(snowFirst, true, lit) : warmSce
     markStage('the first frames');
     setTimeout(() => markStage('ok'), 20000);
     // Its shaders in good time too, but not before the first pictures: they take longer.
-    if (mine) setTimeout(() => void (post ? post.warm([mine], false) : warmScene(renderer, scene, camera, null, [mine], false)).catch(() => undefined), 2500);
+    if (mine) setTimeout(() => void warm([mine], false).catch(() => undefined), 2500);
   });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;

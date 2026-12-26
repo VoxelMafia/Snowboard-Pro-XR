@@ -5,6 +5,29 @@ const PER_FRAME = 3;
 /** The side three's shadow map draws of a surface that names none (WebGLShadowMap). */
 const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide } as const;
 
+/** What a caller may want to hear on the way. */
+export interface Warming {
+  /** How much of it is done, 0..1. */
+  tell?(done: number): void;
+  /** What the first picture cannot do without is ready. */
+  first?(): void;
+}
+
+/** Objects kept out of the picture until their shader is there: by how many rounds, and the layers they get back. */
+const held = new Map<THREE.Object3D, { by: number; mask: number }>();
+function hold(o: THREE.Object3D): void {
+  const h = held.get(o);
+  if (h) { h.by++; return; }
+  held.set(o, { by: 1, mask: o.layers.mask });
+  o.layers.mask = 0;
+}
+function release(o: THREE.Object3D): void {
+  const h = held.get(o);
+  if (!h || --h.by > 0) return;
+  held.delete(o);
+  o.layers.mask = h.mask;
+}
+
 /**
  * Compiles every material of `scene` for `target` before the first frame, hidden ones included, and
  * what each caster draws into the sun's shadow map. The browser compiles side by side, but first
@@ -13,12 +36,10 @@ const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE
  * far the longest to compile), then what is in
  * the scene now, then the rest (`rest` false: only `first`, which has joined the scene since).
  *
- * `tell` hears how much of it is done, 0..1.
- *
  * On a slow computer the ride begins before all are done. Drawing with a shader that is not ready
  * freezes the picture until it is, so until then its object is left out of it (all but the snow the first frame waits for).
  */
-export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, first: readonly THREE.Object3D[], rest = true, tell?: (done: number) => void): Promise<void> {
+export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, first: readonly THREE.Object3D[], rest = true, on: Warming = {}): Promise<void> {
   const seen = new Set<unknown>(), all: THREE.Object3D[] = [], ready: Promise<unknown>[] = [];
   const add = (o: THREE.Object3D): void => {
     if (seen.has(o) || !(o as THREE.Mesh).material) return;
@@ -31,8 +52,7 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
     scene.traverseVisible(add);
     scene.traverse(add);
   }
-  const layers = all.map((o) => o.layers.mask);
-  for (let i = needed; i < all.length; i++) all[i]!.layers.mask = 0;
+  for (let i = needed; i < all.length; i++) hold(all[i]!);
   // (one object at a time, without its children, and without counting any light a second time)
   const compile = (o: THREE.Object3D, to: THREE.WebGLRenderTarget | null): Promise<unknown> => {
     const one = { traverse: (f: (o: THREE.Object3D) => void) => f(o), traverseVisible: () => undefined } as unknown as THREE.Object3D;
@@ -59,12 +79,14 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
     if (o.castShadow && o.isMesh) {
       // The caster itself, but in its shadow material. That one is shared by many and set anew by three
       // for each caster, so it is not touched here: a copy with the same code gives the same shader.
-      const mat = (Array.isArray(o.material) ? o.material[0] : o.material) as THREE.Material, own = o.customDepthMaterial, side = mat.shadowSide ?? SHADOW_SIDE[mat.side];
-      const key = `${own?.uuid ?? ''} ${side}`;
+      const mat = (Array.isArray(o.material) ? o.material[0] : o.material) as THREE.MeshStandardMaterial, own = o.customDepthMaterial, side = mat.shadowSide ?? SHADOW_SIDE[mat.side];
+      // (three hands these on to it: with a picture on the caster it is another shader)
+      const key = `${own?.uuid ?? ''} ${side} ${mat.map?.channel} ${mat.alphaMap?.channel} ${mat.alphaTest}`;
       let depth = depths.get(key);
       if (!depth) {
         depth = own ? own.clone() : new THREE.MeshDepthMaterial();
         depth.side = side;
+        Object.assign(depth, { map: mat.map ?? null, alphaMap: mat.alphaMap ?? null, alphaTest: mat.alphaTest });
         if (own) { depth.onBeforeCompile = own.onBeforeCompile; depth.customProgramCacheKey = own.customProgramCacheKey.bind(own); }
         depths.set(key, depth);
       }
@@ -73,9 +95,11 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
       done.push(compile(Object.create(o, { material: { value: depth } }) as THREE.Mesh, shadowTarget));
       scene.fog = fog;
     }
-    ready.push(Promise.all(done).finally(() => { ask(); if (i >= needed) o.layers.mask = layers[i]!; tell?.(++told / all.length); }));
+    ready.push(Promise.all(done).finally(() => { ask(); if (i >= needed) release(o); on.tell?.(++told / all.length); }));
+    if (i === needed - 1) void Promise.all(ready).finally(() => on.first?.());
     const now = r.info.programs?.length ?? 0;
-    if (now < sent + PER_FRAME) continue;
+    // (the snow all at once: it takes the longest, so every frame it is asked for sooner is one saved)
+    if (now < sent + PER_FRAME || i < needed - 1) continue;
     sent = now;
     // (a page in the background gets no frames)
     await new Promise<void>((next) => { const t = setTimeout(next, 60); requestAnimationFrame(() => { clearTimeout(t); next(); }); });
