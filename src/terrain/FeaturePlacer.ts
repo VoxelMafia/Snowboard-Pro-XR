@@ -1243,6 +1243,10 @@ export class FeaturePlacer implements RailProvider {
   iceWalls(_k: number, _b: number): readonly IceWall[] { return NO_WALLS; }
   /** What stands in the way of anybody who does not slide along the walls of ice: obstacleAt and those walls. */
   solidAt(x: number, z: number, radius: number, at?: number): 'tree' | 'rock' | 'obstacle' | null { return this.obstacleAt(x, z, radius, at); }
+  /** Does a ball of `radius` at world (x, z), height `at`, touch a wall of ice or rock? */
+  inWall(_x: number, _z: number, _radius: number, _at?: number): boolean { return false; }
+  /** How deep that ball is in the wall (0: free of it), and in `out` the level way out, a unit vector in the world. */
+  wallPush(_x: number, _z: number, _radius: number, _at: number, _out: Vector3): number { return 0; }
 
   private readonly laidCache = new Map<number, Feature[]>();
 
