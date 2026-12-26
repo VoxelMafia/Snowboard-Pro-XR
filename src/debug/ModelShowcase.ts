@@ -9,11 +9,15 @@ import {
 } from '../render/Models';
 import { spruceMaterial } from '../render/SpruceMaterial';
 import { signGeometry, signMaterial } from '../render/Signage';
+import { SnowcatModel } from '../living/SnowcatModel';
+import { NIGHT_GLOW } from '../render/BoardModel';
+import { CarModel } from '../progress/CarModel';
 
 /**
  * Dev page (models.html): every environment model on a snow plane under the game's lighting, for
  * close-up review. ?quest shows the Quest builds; ?focus=tree|treeFar|rock|tower|chair|hut|marker|fence
- * frames one model.
+ * frames one model. ?machine=cat shows the snowcat alone, driving on the spot, ?machine=car the car (off = metres away as
+ * the detail levels see it, night = 0..1, yaw, up, near = the eye's place).
  */
 const params = new URLSearchParams(location.search);
 setModelDetail(!params.has('quest'));
@@ -86,6 +90,21 @@ park.update(0, 0);
 scene.add(park.group);
 models['park'] = [new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3)), new THREE.Vector3(-4, 0, 15), 7];
 Object.assign(models, signs);
+/** One of the machines alone, in place of all the rest. */
+const machine = ((): ((dt: number) => void) | null => {
+  const name = params.get('machine'), num = (key: string, other: number): number => Number(params.get(key) ?? other);
+  if (!name) return null;
+  for (const o of [...scene.children]) if ((o as THREE.Mesh).isMesh && o !== ground && !(o as THREE.Mesh).geometry.type.includes('Sphere') && o !== env.sun) if (o.position.lengthSq() > 0) o.visible = false;
+  park.group.visible = false;
+  const fine = !params.has('quest'), off = num('off', 0), night = num('night', 0);
+  NIGHT_GLOW.value = night;
+  if (night) { env.sun.intensity *= 1 - 0.93 * night; env.fill.intensity *= 1 - 0.85 * night; }
+  if (name === 'car') { const car = new CarModel(fine); let t = 0; scene.add(car.root); return (dt) => { t += dt; car.update(t % 0.8 < 0.45 ? 1 : 0.08, true, off); }; }
+  const cat = new SnowcatModel(fine);
+  cat.setNight(night);
+  scene.add(cat.root);
+  return (dt) => cat.update(dt, 3 * dt, off);
+})();
 const controls = new OrbitControls(camera, renderer.domElement);
 const focus = models[params.get('focus') ?? ''];
 const yaw = Number(params.get('yaw') ?? 0.6);
@@ -97,12 +116,21 @@ if (focus) {
   controls.target.set(2, 3, 0);
   camera.position.set(2 + Math.sin(yaw) * 26, 9, Math.cos(yaw) * 26);
 }
+if (machine) {
+  const far = Number(params.get('near') ?? 9), up = Number(params.get('up') ?? 0.3);
+  controls.target.set(0, Number(params.get('y') ?? 1.3), Number(params.get('z') ?? 0));
+  camera.position.set(Math.sin(yaw) * Math.cos(up) * far, controls.target.y + Math.sin(up) * far, controls.target.z + Math.cos(yaw) * Math.cos(up) * far);
+}
 controls.update();
 const info = document.createElement('div');
 info.style.cssText = 'position:fixed;left:8px;top:8px;color:#fff;font:12px monospace;text-shadow:0 0 3px #000';
 info.textContent = Object.entries(models).map(([k, [g]]) => `${k} ${g.getAttribute('position').count / 3} tris`).join(' | ') + ` | total ${tris}`;
 document.body.appendChild(info);
-renderer.setAnimationLoop(() => {
+let last = 0;
+renderer.setAnimationLoop((now) => {
+  machine?.(Math.min(0.05, (now - last) / 1000));
+  last = now;
   env.update(camera.position, controls.target);
   renderer.render(scene, camera);
+  if (machine) info.textContent = `${renderer.info.render.triangles} triangles, ${renderer.info.render.calls} calls (with the ground, the sky and the shadow)`;
 });

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { HeliModel } from '../heli/HeliModel';
 import { merge, paint } from '../render/Models';
 import type { Ground, GroundSample } from '../terrain/Ground';
+import { SnowcatModel } from './SnowcatModel';
 import type { SnowPuffs } from './SnowPuffs';
 
 /**
@@ -17,7 +18,7 @@ import type { SnowPuffs } from './SnowPuffs';
  * body and carried along at its speed if it is moving into them, never stopped dead or killed.
  * Nothing sits on the groomed corridors.
  *
- * Cost: one draw call for the snowmobiles (instanced), one for the snowcat, six for the heli (the crew's
+ * Cost: one draw call for the snowmobiles (instanced), one for the snowcat far off and three close by, six for the heli (the crew's
  * own machine: it passes a few metres from the rider), nothing allocated per frame. The headset gets
  * fewer snowmobiles and the heli's light build.
  */
@@ -53,19 +54,6 @@ function sledGeometry(): THREE.BufferGeometry {
     box(0.12, 0.08, 1.4, -0.55, 0.05, 1.0, 0x222228), box(0.12, 0.08, 1.4, 0.55, 0.05, 1.0, 0x222228), // skis
     box(0.45, 0.9, 0.35, 0, 1.35, -0.45, 0x14c8ff), // rider jacket
     box(0.32, 0.32, 0.32, 0, 1.95, -0.4, 0xffd23a), // helmet
-  ]);
-}
-
-/** Snowcat, ~7 m long: red cab, wide dark tracks, front blade, light bar. */
-function catGeometry(): THREE.BufferGeometry {
-  return merge([
-    box(1.2, 1.1, 6.4, -1.9, 0.55, 0, 0x26262c), box(1.2, 1.1, 6.4, 1.9, 0.55, 0, 0x26262c),
-    box(3.0, 1.2, 5.6, 0, 1.5, -0.2, 0xd8261c),
-    box(2.6, 1.5, 2.2, 0, 2.85, 0.9, 0xd8261c),
-    box(2.4, 0.9, 0.1, 0, 2.95, 2.02, 0x8fc4e8), // windscreen
-    box(5.4, 1.2, 0.3, 0, 0.8, 3.7, 0x9aa0a8), // blade
-    box(2.4, 0.15, 0.25, 0, 3.7, 1.0, 0xffcc33), // light bar
-    box(4.2, 0.3, 1.6, 0, 0.25, -4.0, 0x5a5a62), // tiller
   ]);
 }
 
@@ -111,7 +99,7 @@ export class Vehicles {
   private catPrevZ = NaN;
   readonly group = new THREE.Group();
   private readonly sleds: THREE.InstancedMesh;
-  private readonly cat: THREE.Mesh;
+  private readonly cat: SnowcatModel;
   private readonly heli: HeliModel;
   private readonly sledState: Mover[] = [];
   private readonly catState: Mover;
@@ -139,7 +127,7 @@ export class Vehicles {
   private readonly p = new THREE.Vector3();
   private readonly one = new THREE.Vector3(1, 1, 1);
   private seed = 1;
-  /** Lamps: sled headlights and the snowcat's light bar (the heli has its own). One batch, lit after dark. */
+  /** Lamps: sled headlights (the snowcat and the heli have their own). One batch, lit after dark. */
   private readonly lamps: THREE.InstancedMesh;
   private readonly lampColor = new THREE.Color();
   private readonly lampLocal = new THREE.Matrix4();
@@ -166,14 +154,14 @@ export class Vehicles {
     // switches between plain, instanced and instance-coloured meshes, several times a frame)
     this.sleds = new THREE.InstancedMesh(sledGeometry(), mat.clone(), n);
     this.sleds.frustumCulled = false;
-    this.cat = new THREE.Mesh(catGeometry(), mat);
+    this.cat = new SnowcatModel(!light);
     this.heli = new HeliModel(!light, false);
     this.heli.power = 1;
     this.heli.root.visible = false;
     // (single meshes keep frustum culling: their bounds follow the matrix; the instanced sleds move too far for theirs)
-    this.cat.matrixAutoUpdate = false;
-    this.group.add(this.sleds, this.cat, this.heli.root);
-    this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.3, 0.12), new THREE.MeshBasicMaterial({ toneMapped: false }), n + 1);
+    this.cat.root.matrixAutoUpdate = false;
+    this.group.add(this.sleds, this.cat.root, this.heli.root);
+    this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.3, 0.12), new THREE.MeshBasicMaterial({ toneMapped: false }), n);
     this.lamps.frustumCulled = false;
     this.lamps.setColorAt(0, this.lampColor); // (coloured from the start: else its shader is made once more in the ride)
     this.group.add(this.lamps);
@@ -216,7 +204,7 @@ export class Vehicles {
     const y = (hf + hb + hr + hl) * 0.25;
     if (y !== y) return false;
     v.x = x; v.z = z; v.yaw = yaw; v.y = y;
-    this.e.set(-Math.atan2(hf - hb, 2 * len), v.yaw, Math.atan2(hr - hl, 2 * wid) * -1);
+    this.e.set(-Math.atan2(hf - hb, 2 * len), v.yaw, Math.atan2(hr - hl, 2 * wid));
     this.q.setFromEuler(this.e);
     this.p.set(x, v.y, z);
     this.m4.compose(this.p, this.q, this.one);
@@ -419,6 +407,7 @@ export class Vehicles {
   /** 0 day .. 1 night: how strongly the lamps burn. */
   setNight(night: number): void {
     this.night = night;
+    this.cat.setNight(night);
     this.heli.setNight(night);
   }
 
@@ -511,14 +500,15 @@ export class Vehicles {
       c.s += c.dir * c.speed * dt;
       c.phase += dt * 0.05;
     }
-    if (this.onGround(c, 3, 2)) this.cat.matrix.copy(this.m4);
-    else if (c.x === 1e9) this.m4.makeScale(0, 0, 0); // (its snow is still being made)
-    else this.m4.copy(this.cat.matrix);
-    this.cat.visible = c.x !== 1e9;
+    // (while its snow is still being made it waits where it was, or is not out yet)
+    if (this.onGround(c, 3, 2)) { this.cat.root.matrix.copy(this.m4); this.cat.root.matrixWorldNeedsUpdate = true; }
+    this.cat.root.visible = c.x !== 1e9;
     const cvx = dt > 0 && this.catPrevX === this.catPrevX ? (c.x - this.catPrevX) / dt : 0, cvz = dt > 0 && this.catPrevZ === this.catPrevZ ? (c.z - this.catPrevZ) / dt : 0;
     this.catPrevX = c.x; this.catPrevZ = c.z;
     if (Math.hypot(cvx, cvz) < 40) this.body(c.x, c.z, c.yaw, 2.2, 3.4, c.y, c.y + 3.8, cvx, cvz);
-    this.lamp(this.sledState.length, 0, 3.85, 1.0, 4.6, 0xffc640, 1);
+    // Its tracks run as far as it goes (set down somewhere new, it has not driven there).
+    this.slope.toWorldXZ(riderS, riderL, this.xz);
+    this.cat.update(dt, Math.hypot(cvx, cvz) < 40 ? Math.hypot(cvx, cvz) * dt : 0, Math.hypot(this.xz[0]! - c.x, this.xz[1]! - c.z));
     this.lamps.instanceMatrix.needsUpdate = true;
     if (this.lamps.instanceColor) this.lamps.instanceColor.needsUpdate = true;
     this.flyHeli(dt, riderS, riderL, flying, vs);

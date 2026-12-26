@@ -138,3 +138,12 @@ Review: numbers and reasons in `docs/improvement-loop.md`, round 8.
 - [ ] Ridden in a real headset
 
 Review: numbers and reasons in `docs/improvement-loop.md`, round 9.
+
+## Snowcat and car rebuilt (2026-12-26)
+
+- [x] Real machines studied, numbers in project memory
+- [x] Snowcat: running tracks, blade, tiller, cab with driver, lamps, three levels of detail
+- [x] Car that saves the run: interior, roof box, boards, wheels, hazard lights, three levels of detail
+- [x] Both sit flush on sloping snow (snowcat and sleds had leaned the wrong way)
+- [x] Same solid bodies, stops, saving and road gaps as before
+- [ ] Seen in a real headset
