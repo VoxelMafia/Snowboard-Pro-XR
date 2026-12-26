@@ -1,3 +1,6 @@
+import * as THREE from 'three';
+import { TrickWords, type WordFrame, type WordWorld } from '../src/score/TrickWords';
+import type { GroundSample } from '../src/terrain/Ground';
 import { describe, expect, it } from 'vitest';
 import { EventBus, type LandingEvent } from '../src/core/EventBus';
 import { Competition } from '../src/score/Competition';
@@ -102,6 +105,24 @@ describe('what the words say', () => {
     expect([c.trickKind, c.trickText]).toEqual(['call', '3']);
     bus.emit('bail', { reason: 'edgeCatch', time: 9 });
     expect([c.trickKind, c.trickText]).toEqual(['fall', 'Caught an edge']);
+  });
+  it('words come back after a menu, and stand for tricks landed since', () => {
+    const bus = new EventBus(), spline = new SlopeSpline({ seed: 1 }), t = new TrickTracker(bus, spline, null), c = new Competition(t, store);
+    const flat = { heightLocal: () => 0, sample: (_x: number, _z: number, out: GroundSample) => { out.height = 0; return out; } };
+    const features = { tunnels: { around: () => [], nearest: () => null }, solidAt: () => null, featuresIn: () => [] };
+    const words = new TrickWords(c, { spline, terrain: flat, features, crowns: { inside: () => false } } as unknown as WordWorld, false);
+    const camera = new THREE.PerspectiveCamera(60, 16 / 9), at = new THREE.Vector3(0, 0, -50);
+    const physics = { speed: 20, state: { position: at, velocity: new THREE.Vector3(0, 0, -20), crashed: false } };
+    const f = { on: true, physics, s: 50, l: 0, tunnel: false, origin: new THREE.Vector3(), camera, view: 1, night: 0 } as unknown as WordFrame;
+    const ride = (n: number): void => { for (let i = 0; i < n; i++) { at.z -= 1 / 3; camera.position.set(0, 3, at.z + 6); words.update(1 / 60, f); } };
+    const standing = (): number => words.group.children.filter((m) => m.visible).length;
+    for (let round = 1; round <= 5; round++) {
+      f.on = true; ride(20);
+      bus.emit('land', land({ rotation: 2 * Math.PI, time: round * 20 })); ride(20);
+      expect([round, words.group.visible, standing()]).toEqual([round, true, 1]);
+      f.on = false; ride(5);
+      expect([words.group.visible, standing()]).toEqual([false, 0]);
+    }
   });
   it('points roll as digits, a clock does not', () => {
     const out = new Uint8Array(9);

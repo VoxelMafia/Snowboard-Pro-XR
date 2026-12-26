@@ -44,7 +44,7 @@ export interface WordWorld {
 
 /** What the words need to know of this frame. */
 export interface WordFrame {
-  /** Shown at all (the view with points). */
+  /** Shown at all (not under a menu, nor while the dream line rides). */
   on: boolean;
   physics: SnowboardPhysics;
   s: number; l: number;
@@ -125,11 +125,12 @@ export class TrickWords {
 
   update(dt: number, f: WordFrame): void {
     const st = f.physics.state, c = this.c;
+    const shown = this.group.visible;
+    this.group.visible = f.on; // (every frame: back again as soon as a menu closes)
     const jumped = this.was.distanceToSquared(st.position) > 3600;
     this.was.copy(st.position);
     if (!f.on || jumped) {
-      if (this.group.visible || jumped) this.clear();
-      this.group.visible = f.on;
+      if (shown || jumped) this.clear();
       this.late = c.trickSeq !== this.seq && c.trickKind === 'call' ? 1.5 : Math.max(0, this.late - dt);
       this.seq = c.trickSeq; this.bankSeq = c.bankSeq;
       if (!f.on) return;
@@ -228,9 +229,11 @@ export class TrickWords {
     a.lead = Math.min(LEAD_MOST, LEAD + LEAD_LETTER * Math.max(0, name.length - 10)) * (kind === 'small' ? 0.8 : 1);
     w.life = a.lead * 1.9 + 1.2;
     const far = Math.max(20, Math.min(FAR, speed * a.lead));
-    // Capitals of about two and a half degrees where it comes up: ten times what a road sign asks for, so a glance is enough.
-    const em = Math.max(1.2, Math.min(2.5, far * 0.05)) * small * this.size;
-    this.em = Math.min(em, (far * view * 0.62) / Math.max(1, p.width), 11 / Math.max(1, p.width));
+    // (through the rider's own eyes the picture is far wider, and everything in it smaller)
+    const wide = Math.max(1, Math.min(1.5, view / 1.25));
+    // Capitals of about three degrees where it comes up: ten times what a road sign asks for, so a glance is enough.
+    const em = Math.max(1.2, Math.min(2.8, far * 0.057)) * small * this.size * wide;
+    this.em = Math.min(em, (far * view * 0.62) / Math.max(1, p.width), (12 * wide) / Math.max(1, p.width));
     if (this.inTube(f, w, p.width, p.height, far)) return;
     a.width = p.width * this.em; a.height = p.height * this.em;
     w.dx = a.dx; w.dz = a.dz;
