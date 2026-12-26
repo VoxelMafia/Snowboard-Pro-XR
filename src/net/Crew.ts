@@ -1,5 +1,5 @@
 import type { GroundSample } from '../terrain/Ground';
-import { openRun, type GetUpWorld } from '../flow/GetUp';
+import { floorUnderRoof, openRun, underRoof, type GetUpWorld } from '../flow/GetUp';
 import { Doing, type Motion } from './Motion';
 
 /** Where a jump to a friend arrives: metres behind them and to the side, nearest first. */
@@ -10,8 +10,9 @@ const ROOM = 1.6;
 const ROLLING = 3;
 const xz = new Float64Array(2), sl = new Float64Array(2);
 
-export interface Arrival { x: number; z: number; s: number; l: number; dirX: number; dirZ: number; speed: number }
-export const arrival = (): Arrival => ({ x: 0, z: 0, s: 0, l: 0, dirX: 0, dirZ: -1, speed: 0 });
+/** `y`: height of the snow to land on, for a place under a tunnel's roof; Infinity: the top. */
+export interface Arrival { x: number; z: number; s: number; l: number; dirX: number; dirZ: number; speed: number; y: number }
+export const arrival = (): Arrival => ({ x: 0, z: 0, s: 0, l: 0, dirX: 0, dirZ: -1, speed: 0, y: Infinity });
 export interface CrewWorld extends GetUpWorld {
   heading(s: number, l: number): number;
   project(x: number, z: number, hintS: number, out: Float64Array): unknown;
@@ -19,7 +20,7 @@ export interface CrewWorld extends GetUpWorld {
 
 /**
  * Beside a riding friend: two to three metres off on the diagonal, going their way at their speed,
- * with open snow ahead and nobody else there.
+ * with open snow ahead and nobody else there. In a tunnel with them, if that is where they ride.
  */
 export function besideFriend(w: CrewWorld, f: Motion, others: readonly Motion[], hintS: number, g: GroundSample, out: Arrival): Arrival {
   w.project(f.x, f.z, hintS, sl);
@@ -28,16 +29,22 @@ export function besideFriend(w: CrewWorld, f: Motion, others: readonly Motion[],
   // Off the fall line, + = right; right of the way they ride is (-dz, dx).
   const angle = Math.atan2(Math.sin(Math.atan2(dx, -dz) - h), Math.cos(Math.atan2(dx, -dz) - h));
   const fs = sl[0]!, fl = sl[1]!, down = Math.cos(angle), across = Math.sin(angle);
+  const roofed = underRoof(w, fs, fl, f.y, g);
   let best = -1;
+  out.y = roofed ? f.y : Infinity;
   for (const [behind, side] of SPOTS) {
     const s = Math.max(0, fs - behind * down - side * across), l = fl - behind * across + side * down;
     w.toWorldXZ(s, l, xz);
     const x = xz[0]!, z = xz[1]!;
     if (others.some((o) => Math.hypot(o.x - x, o.z - z) < ROOM)) continue;
-    const open = openRun(w, s, l, angle, g);
+    // (the floor behind them lies higher)
+    const floor = roofed ? floorUnderRoof(w, s, l, f.y + behind * 0.7, g) : NaN;
+    if (roofed && floor !== floor) continue;
+    const open = openRun(w, s, l, angle, g, floor);
     if (open <= best) continue;
     best = open;
     out.x = x; out.z = z; out.s = s; out.l = l;
+    if (roofed) out.y = floor;
     if (open > 12) break;
   }
   if (best < 0) { out.x = f.x; out.z = f.z; out.s = fs; out.l = fl; }
@@ -61,7 +68,7 @@ export function startSpot(w: GetUpWorld, s: number, l: number, spot: number, g: 
 export function standBeside(w: CrewWorld, f: Motion, others: readonly Motion[], hintS: number, g: GroundSample, out: Arrival): Arrival {
   w.project(f.x, f.z, hintS, sl);
   const s = Math.max(0, sl[0]!), fl = sl[1]!, h = w.heading(s, fl);
-  out.s = s; out.dirX = Math.sin(h); out.dirZ = -Math.cos(h); out.speed = 0;
+  out.s = s; out.y = Infinity; out.dirX = Math.sin(h); out.dirZ = -Math.cos(h); out.speed = 0;
   for (const side of [2.4, -2.4, 4.8, -4.8, 7.2, -7.2, 9.6]) {
     out.l = fl + side;
     w.toWorldXZ(s, out.l, xz);

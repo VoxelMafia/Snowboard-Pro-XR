@@ -27,6 +27,21 @@ export interface Words {
 
 export interface Best { score: number; best: number; trick: string; combo: number }
 
+/** The best a device has seen. */
+export function storedBest(store: FlagStore): Best {
+  const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+  try {
+    const o = JSON.parse(store.get(KEY) ?? '{}') as Partial<Record<keyof Best, unknown>>;
+    return { score: n(o.score), best: n(o.best), trick: typeof o.trick === 'string' ? o.trick.slice(0, 40) : '', combo: n(o.combo) };
+  } catch { return { score: 0, best: 0, trick: '', combo: 0 }; } // damaged: no best yet
+}
+
+/** Another device's best joins this one's: of each the better. */
+export function joinBest(store: FlagStore, o: Best): void {
+  const p = storedBest(store);
+  store.set(KEY, JSON.stringify({ score: Math.max(p.score, o.score), best: Math.max(p.best, o.best), trick: o.best > p.best ? o.trick : p.trick, combo: Math.max(p.combo, o.combo) }));
+}
+
 /**
  * The competition every ride is: points from the first drop-in to the end of the session, counted
  * the same alone and in a room. In a room each rider tells the others their own numbers (Room
@@ -74,15 +89,17 @@ export class Competition implements Words {
   private readonly places = new Int8Array(LIST);
 
   constructor(private readonly tracker: TrickTracker, private readonly store: FlagStore) {
-    try {
-      const o = JSON.parse(store.get(KEY) ?? '{}') as Partial<Record<keyof Best, unknown>> | null;
-      const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
-      if (o && typeof o === 'object') Object.assign(this.personal, { score: n(o.score), best: n(o.best), combo: n(o.combo), trick: typeof o.trick === 'string' ? o.trick.slice(0, 40) : '' });
-    } catch { /* damaged: no best yet */ }
-    if (this.personal.score > 0) this.soloBest = `Best ${points(this.personal.score)}`;
+    this.load();
     tracker.onTrick = (c) => this.onTrick(c);
     tracker.onBank = (p) => this.onBank(p);
     tracker.onDrop = () => { this.comboText = ''; this.version++; };
+  }
+
+  /** Read this device's best (again: a save code was loaded). */
+  load(): void {
+    Object.assign(this.personal, storedBest(this.store));
+    this.soloBest = this.personal.score > 0 ? `Best ${points(this.personal.score)}` : '';
+    this.news = true;
   }
 
   /** Once a frame. Allocates nothing unless the board or the room changed. */

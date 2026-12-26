@@ -1,5 +1,6 @@
 import { isModelDetail } from './Models';
 import { OUTFIT } from './OutfitColors';
+import type { Jacket } from '../progress/Ladder';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -267,6 +268,16 @@ export function skinOf(solid: (x: number, y: number, z: number) => number, min: 
 /** The open hand the glove is modelled in (see chainPoints). */
 const OPEN = -1;
 
+/** Which points of a glove are painted in the jacket's two colours. */
+function cuffOf(g: THREE.BufferGeometry): [number[], number[]] {
+  const colour = g.getAttribute('color'), found: [number[], number[]] = [[], []], c = new THREE.Color();
+  [RED, RED_DARK].forEach((hex, k) => {
+    const [r, green, b] = Float32Array.from(c.set(hex).toArray());
+    for (let v = 0; v < colour.count; v++) if (colour.getX(v) === r && colour.getY(v) === green && colour.getZ(v) === b) found[k]!.push(v);
+  });
+  return found;
+}
+
 /**
  * One first-person snowboard glove as a single skinned mesh: palm, thumb and fingers are one
  * continuous padded surface (soft-shell back, leather palm and finger pads), with a flush
@@ -278,6 +289,8 @@ const OPEN = -1;
  */
 export class GloveSkin {
   readonly geometry: THREE.BufferGeometry;
+  /** The points that are the jacket's: its sleeve end [0] and the trim there [1]. */
+  readonly cuff: readonly [number[], number[]];
   /** The first this-many indices of the geometry are the continuous skin (palm, thumb and fingers); trim follows. */
   readonly skinIndices: number;
   /** Direction of the thumb across the palm: +1 left hand, -1 right hand. */
@@ -376,6 +389,7 @@ export class GloveSkin {
     // The fingers reach well outside the hand as modelled; never let the glove be culled by it.
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, -0.03), 0.26);
     g.boundingBox = new THREE.Box3(new THREE.Vector3(-0.2, -0.2, -0.23), new THREE.Vector3(0.2, 0.2, 0.17));
+    this.cuff = cuffOf(g);
     this.restPos = new Float32Array(pos.array as Float32Array);
     this.restNrm = new Float32Array(nrm.array as Float32Array);
 
@@ -532,6 +546,16 @@ export class GloveFingers {
 
   /** The mesh geometry of one glove; it is reshaped in place as the fingers move. */
   geometry(hand: 0 | 1): THREE.BufferGeometry { return this.skins[hand].geometry; }
+
+  /** The sleeve ends in the jacket's colours. */
+  dye(jacket: Jacket): void {
+    const c = new THREE.Color();
+    for (const { geometry, cuff } of this.skins) {
+      const colour = geometry.getAttribute('color') as THREE.BufferAttribute;
+      cuff.forEach((points, k) => { c.set(k === 0 ? jacket.main : jacket.trim); for (const v of points) colour.setXYZ(v, c.r, c.g, c.b); });
+      colour.needsUpdate = true;
+    }
+  }
 
   track(hand: 0 | 1, joints: Float32Array, glove: { position: THREE.Vector3; quaternion: THREE.Quaternion }, shift?: THREE.Vector3): void {
     this.skins[hand].track(joints, glove, shift);

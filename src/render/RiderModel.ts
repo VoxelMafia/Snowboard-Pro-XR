@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { SuperKind } from '../physics/Bindings';
 import type { RiderInputState } from '../physics/Biomechanics';
 import { fabric } from './Fabric';
+import type { Jacket } from '../progress/Ladder';
 import { Loft, profile, superellipse } from './Loft';
 import { mergeByMaterial } from './MergeStatic';
 import { MeshBatch } from './MeshBatch';
@@ -719,9 +720,18 @@ export class RiderModel {
     this.batch = new MeshBatch(this.root, parts, cloth, true);
     this.povBatch = new MeshBatch(this.root, povParts, cloth, true);
     this.skin = skin;
+    if (this.dyed && 'shell' in skin) skin.shell.dye(this.dyed);
     this.root.add(skin.object);
     this.setFirstPersonPartsOnly(this.firstPersonPartsOnly);
     this.update(0, this.sm);
+  }
+
+  private dyed: Jacket | null = null;
+
+  /** Another jacket; put on as soon as the clothes are there. */
+  dye(jacket: Jacket): void {
+    this.dyed = jacket;
+    if (this.skin && 'shell' in this.skin) this.skin.shell.dye(jacket);
   }
 
   /** Let `shadow` draw the rider: the clothes whole, the hard kit with fewer triangles. Once the clothes are on (`ready`). */

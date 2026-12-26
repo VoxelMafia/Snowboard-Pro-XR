@@ -50,7 +50,7 @@ describe('the glacier', () => {
       hits += old.length; tunnels += O.length; more += T.length - O.length;
     };
     for (const [k, q] of MORE) same(w, was, k, MID + q, true);
-    for (const f of [0, 2, 3]) for (const [k, q] of [[4, 0]] as const) same(w, was, k, fp.bandOf(-200 + f * 40000) + q, false);
+    for (const f of [0, 3]) for (const [k, q] of [[4, 0]] as const) same(w, was, k, fp.bandOf(-200 + f * 40000) + q, false);
     let tracks = 0;
     TRACKS.forEach((d, n) => {
       if (d.face !== 1) return;

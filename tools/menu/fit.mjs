@@ -1,11 +1,12 @@
 // Every page of the menu at many screen sizes: nothing may lie outside the screen, be cut off, or scroll.
-//   node tools/menu/fit.mjs <address of a running game> <folder for the pictures> [--shots=1600x900,844x390]
+//   node tools/menu/fit.mjs <address of a running game> <folder for the pictures> [--shots=1600x900,844x390] [--only=rider,ride]
 // The mountain is not waited for: only the page over it is looked at. Exits 1 when something does not fit.
 import fs from 'node:fs'; import path from 'node:path';
 import { launch } from '../loop/browser.mjs';
 
 const [url = 'http://localhost:5179/', out = '.tmp-menu-fit', ...flags] = process.argv.slice(2);
 const shots = (flags.find((f) => f.startsWith('--shots=')) ?? '').slice(8).split(',').filter(Boolean);
+const only = (flags.find((f) => f.startsWith('--only=')) ?? '').slice(7).split(',').filter(Boolean);
 const SIZES = [
   [3840, 2160], [2560, 1080], [1920, 1080], [1600, 900], [1440, 900], [1366, 768], [1280, 720], [1024, 768], [1024, 640], [800, 600], [1000, 500], // screens, windows, the headset's browser
   [932, 430], [844, 390], [740, 360], [667, 331], [568, 268], // phones sideways, with the browser's bar
@@ -61,6 +62,7 @@ p.on('pageerror', (e) => console.log('page error:', e.message));
 await p.goto(url + (url.includes('?') ? '&' : '?') + 'screensaver=0');
 await p.waitForFunction(() => window.__game?.menu?.open, null, { timeout: 180000 });
 await p.evaluate(fill);
+await p.evaluate(() => { window.requestAnimationFrame = () => 0; }); // the mountain stands still behind the page
 let wrong = 0;
 for (const [width, height] of SIZES) {
   await p.setViewportSize({ width, height });
@@ -77,13 +79,23 @@ for (const [width, height] of SIZES) {
     ['friends', () => window.__game.menu.show('friends')], ['lobby', () => window.__lobby(true)], ['scores', () => window.__game.menu.show('scores')],
     ['top', () => document.querySelector('.menu section:not([hidden]) .choice')?.click()],
     ['settings', () => { window.__lobby(false); window.__game.menu.show('settings'); }],
+    ['save', () => window.__game.menu.saveCode.onclick()],
+    // (a full save from another device, looked at: the longest thing the sheet ever says, with its two buttons)
+    ['offer', () => {
+      const field = document.querySelector('.menu .save input[type=text]'), page = window.__game.menu.save;
+      field.value = page.desk.code();
+      page.look({ file: { save: { name: 'Longname Rider 7', points: 1284000, car: { level: 7, banked: 184000 }, tracks: Array.from({ length: 21 }, () => ({ medal: 3, top: Array(10).fill({ me: true }) })) }, runs: new Map() }, changes: new Map([['a', 'b']]), ghosts: 504 });
+    }],
+    // (a level above the page's name, and everything there is to wear)
+    ['rider', () => { window.__game.menu.show('ride', false); document.querySelector('.menu .rank').click(); }],
   ]) {
+    if (only.length && !only.includes(what)) continue;
     await p.evaluate(set);
     await p.waitForTimeout(60);
-    // The settings' groups one after the other where only one is shown.
-    const tabs = what === 'settings' ? await p.locator('.menu .tabs button:visible').count() : 0;
+    // The settings' groups (and the kinds of looks) one after the other where only one is shown.
+    const tabs = what === 'settings' || what === 'rider' ? await p.locator('.menu :is(.tabs, .kinds) button:visible').count() : 0;
     for (let i = 0; i < Math.max(1, tabs); i++) {
-      if (tabs) await p.evaluate((n) => document.querySelectorAll('.menu .tabs button')[n].click(), i);
+      if (tabs) await p.evaluate((n) => [...document.querySelectorAll('.menu :is(.tabs, .kinds) button')].filter((b) => b.offsetParent)[n].click(), i);
       const r = await p.evaluate(check);
       line.push(`${what}${tabs ? i : ''} ${r.bad.length ? 'BAD' : 'ok'} (${r.button})`);
       wrong += r.bad.length;
