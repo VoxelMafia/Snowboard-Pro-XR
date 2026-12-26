@@ -147,3 +147,84 @@ describe('a lip is drawn where it is ridden', () => {
     expect(n).toBeGreaterThan(1);
   }, 180000);
 });
+
+describe('a kicker in a tile seen from far off (the headset)', () => {
+  it('is drawn from fewer triangles with the same outline, and no point of it lies further than 1.5 cm each way from where it was', () => {
+    const cell = 2, tileWidth = 220, tileLength = ground.chunkLength * 2;
+    const gen = new ChunkGenerator(spline, { seed, cell, width: 600, decorate: features.decorate, depthAt: (s, l) => features.snowDepth(s, l) });
+    const grid: TileGrid = {
+      seed, cell, ns: Math.round(tileLength / cell) + 1, nl: Math.round(tileWidth / cell) + 1, tileLength, tileWidth,
+      yBias: 0, treeCap: 0, treeStride: 1, rockCap: 0, cragCap: 64, tunnelCap: 2400, kickerCap: 1400, kickerFar: true,
+    };
+    const baker = new TileBaker(gen, features, grid), at = tileLayout(grid);
+    let tiles = 0, full = 0, far = 0, worst = 0;
+    const seen = new Set<string>();
+    for (const f of kickers(10)) {
+      const lip = f.s + f.inRun - 1, i = Math.floor(lip / tileLength), li = Math.floor(f.lateral / tileWidth);
+      if (seen.has(`${i},${li}`)) continue;
+      seen.add(`${i},${li}`);
+      const d = new Float32Array(at.size);
+      for (const _ of baker.bake(d, i, li)) void _;
+      const tris = d[TILE.tunnelTris]!, kt = d[TILE.kickerTris]!, ft = d[TILE.kickerFar]!;
+      if (kt <= 0) continue;
+      expect(ft, `tile ${i},${li}: a far list`).toBeGreaterThan(0);
+      tiles++; full += kt; far += ft;
+      const A = at.tunnelIdx + (tris - kt) * 3, B = at.tunnelIdx + tris * 3;
+      const X = (v: number): number => d[at.position + v * 3]!, Y = (v: number): number => d[at.position + v * 3 + 1]!, Z = (v: number): number => d[at.position + v * 3 + 2]!;
+      /** Edges used by one triangle only, with their direction: the patches' outline. And none by more than two. */
+      const outline = (from: number, n: number): string[] => {
+        const e = new Map<string, number>(), dir = new Map<string, string>();
+        for (let q = 0; q < n; q++) for (let z = 0; z < 3; z++) {
+          const p = d[from + q * 3 + z]!, r = d[from + q * 3 + (z + 1) % 3]!, k = p < r ? `${p}-${r}` : `${r}-${p}`;
+          expect(p).not.toBe(r);
+          e.set(k, (e.get(k) ?? 0) + 1); dir.set(k, `${p}>${r}`);
+        }
+        const out: string[] = [];
+        for (const [k, c] of e) { expect(c).toBeLessThanOrEqual(2); if (c === 1) out.push(dir.get(k)!); }
+        return out.sort();
+      };
+      expect(outline(B, ft)).toEqual(outline(A, kt));
+      // Every point of the kicker as laid: how far from the far triangles it lies.
+      const pts = new Set<number>(), used = new Set<number>();
+      for (let q = 0; q < kt * 3; q++) pts.add(d[A + q]!);
+      for (let q = 0; q < ft * 3; q++) { used.add(d[B + q]!); expect(pts.has(d[B + q]!)).toBe(true); }
+      const P = (v: number): [number, number, number] => [X(v), Y(v), Z(v)];
+      const sub = (a: number[], b: number[]): number[] => [a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!], dot = (a: number[], b: number[]): number => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+      /** Distance from p to triangle a b c (Ericson, Real-Time Collision Detection 5.1.5). */
+      const dist = (p: number[], a: number[], b: number[], c: number[]): number => {
+        const ab = sub(b, a), ac = sub(c, a), ap = sub(p, a), d1 = dot(ab, ap), d2 = dot(ac, ap);
+        const at2 = (w: number[]): number => Math.sqrt(dot(w, w));
+        if (d1 <= 0 && d2 <= 0) return at2(ap);
+        const bp = sub(p, b), d3 = dot(ab, bp), d4 = dot(ac, bp);
+        if (d3 >= 0 && d4 <= d3) return at2(bp);
+        const vc = d1 * d4 - d3 * d2;
+        if (vc <= 0 && d1 >= 0 && d3 <= 0) { const t = d1 / (d1 - d3); return at2(sub(ap, [ab[0]! * t, ab[1]! * t, ab[2]! * t])); }
+        const cp = sub(p, c), d5 = dot(ab, cp), d6 = dot(ac, cp);
+        if (d6 >= 0 && d5 <= d6) return at2(cp);
+        const vb = d5 * d2 - d1 * d6;
+        if (vb <= 0 && d2 >= 0 && d6 <= 0) { const t = d2 / (d2 - d6); return at2(sub(ap, [ac[0]! * t, ac[1]! * t, ac[2]! * t])); }
+        const va = d3 * d6 - d5 * d4;
+        if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { const t = (d4 - d3) / (d4 - d3 + d5 - d6); return at2(sub(bp, [(c[0]! - b[0]!) * t, (c[1]! - b[1]!) * t, (c[2]! - b[2]!) * t])); }
+        const den = 1 / (va + vb + vc), v = vb * den, w = vc * den;
+        return at2(sub(ap, [ab[0]! * v + ac[0]! * w, ab[1]! * v + ac[1]! * w, ab[2]! * v + ac[2]! * w]));
+      };
+      const T: number[][][] = [];
+      for (let q = 0; q < ft; q++) T.push([P(d[B + q * 3]!), P(d[B + q * 3 + 1]!), P(d[B + q * 3 + 2]!)]);
+      for (const v of pts) {
+        if (used.has(v)) continue;
+        const p = P(v);
+        let near = Infinity;
+        for (const t of T) {
+          // (a triangle whose box the point is well outside cannot be the nearest)
+          if (Math.min(t[0]![0]!, t[1]![0]!, t[2]![0]!) - p[0] > near || p[0] - Math.max(t[0]![0]!, t[1]![0]!, t[2]![0]!) > near) continue;
+          near = Math.min(near, dist(p, t[0]!, t[1]!, t[2]!));
+        }
+        worst = Math.max(worst, near);
+      }
+    }
+    expect(tiles).toBeGreaterThanOrEqual(4);
+    expect(worst).toBeLessThan(0.015 * Math.sqrt(3) + 1e-4);
+    // (measured: 27% of the triangles are left, the furthest point 1.3 cm off)
+    expect(far).toBeLessThan(full * 0.4);
+  }, 180000);
+});

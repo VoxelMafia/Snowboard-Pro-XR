@@ -330,7 +330,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
   const trails = trail !== null;
   const old = best;
   const below = under ? `-u${under.deep ? 'd' : ''}${under.cell}${under.rings.map((r) => `.${r.tileLength}x${r.tileWidth}`).join('')}` : '';
-  mat.customProgramCacheKey = () => `snow-v25-${detail ? 1 : 0}-${trails ? 1 : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${below}`;
+  mat.customProgramCacheKey = () => `snow-v26-${detail ? 1 : 0}-${trails ? 1 : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${below}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -878,7 +878,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         // The mountain's foot goes soft into the clouds lying round it.
         vec2 seaP = vSnowWorld.xz + uSeaFrom;
         float seaRag = snowNoise(seaP * 0.0021) * 220.0 + snowNoise(seaP * 0.0083) * 80.0;
-        outgoingLight = mix(uSeaHaze * 1.02, outgoingLight, smoothstep(-20.0, 520.0, vSnowWorld.y - uSeaY + seaRag - 150.0));
+        outgoingLight = mix(uSeaHaze * 1.02, outgoingLight, smoothstep(-10.0, 200.0, vSnowWorld.y - uSeaY + 0.375 * seaRag - 55.0));
         #endif
         #include <opaque_fragment>`,
       );

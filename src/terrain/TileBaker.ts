@@ -29,6 +29,8 @@ export interface TileGrid {
   tunnelCap?: number;
   /** Spare vertices after the tunnels' for the kickers' finer patches (KickerPatch): never the tunnels'. 0: none. */
   kickerCap?: number;
+  /** Also bake those patches from fewer triangles, for tiles drawn far off (the headset: KickerPatch, HighView). */
+  kickerFar?: boolean;
 }
 
 /** Where things lie in a baked tile: one Float32Array, so it crosses threads (and comes back) as one buffer. */
@@ -41,7 +43,7 @@ export interface TileLayout {
 }
 
 /** Head of a baked tile. Everything in it is placed relative to the anchor, a whole-metre world point. */
-export const TILE = { index: 0, li: 1, x: 2, y: 3, z: 4, trees: 5, rocks: 6, sphere: 7, crags: 11, tunnelTris: 12, tunnelBox: 13, tunnelVerts: 17, moreBoxes: 18, kickerTris: 30, head: 31 } as const;
+export const TILE = { index: 0, li: 1, x: 2, y: 3, z: 4, trees: 5, rocks: 6, sphere: 7, crags: 11, tunnelTris: 12, tunnelBox: 13, tunnelVerts: 17, moreBoxes: 18, kickerTris: 30, kickerFar: 31, head: 32 } as const;
 
 /** Triangle indices a tile's tunnel patch may write (its new faces and the grid quads it re-lays). */
 /**
@@ -322,7 +324,8 @@ export class TileBaker {
     let patch = this.features && tunnelCap > 0
       ? (this.mesher ??= new TunnelMesher(this.features.tunnels, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out))).mesh(tt, slot, slot.tunnelIdx.subarray(0, tunnelOwnIdx(grid)))
       : null;
-    let kickerTris = 0;
+    // (and the same patches from fewer triangles for far off, written behind all the tile's triangles: -1 = none)
+    let kickerTris = 0, kickerFar = -1;
     // The kickers' wedges, laid finer in the same slots (after a tunnel's, round it): each kicker is
     // the snow itself (KickerPatch).
     // (in slots of their own after the tunnel's, so a kicker never takes a tunnel's room, nor its box)
@@ -330,15 +333,17 @@ export class TileBaker {
     if (this.features && tunnelCap > 0 && kickerCap > 0) {
       const kp = (this.kickerPatcher ??= new KickerPatcher(this.features, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out), this.lips));
       const used = patch ? patch.verts : 0, kt = { ...tt, base: tt.base + used, cap: tunnelCap + kickerCap - used };
-      const more = kp.mesh(kt, slot, slot.tunnelIdx.subarray(patch ? patch.tris * 3 : 0), patch);
+      const more = kp.mesh(kt, slot, slot.tunnelIdx.subarray(patch ? patch.tris * 3 : 0), patch, grid.kickerFar);
       if (more) {
         kickerTris = more.tris;
+        kickerFar = more.far ?? -1;
         patch = patch
           ? { ...patch, verts: patch.verts + more.verts, tris: patch.tris + more.tris, more: [more.qi0, more.qi1, more.qj0, more.qj1, ...(more.more ?? [])] }
           : more;
       }
     }
     data[TILE.kickerTris] = kickerTris;
+    data[TILE.kickerFar] = kickerFar;
     data[TILE.tunnelTris] = patch ? patch.tris : 0;
     data[TILE.tunnelVerts] = patch ? patch.verts : 0;
     data[TILE.tunnelBox] = patch ? patch.qi0 : -1; data[TILE.tunnelBox + 1] = patch ? patch.qi1 : -1;
