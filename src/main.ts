@@ -2338,7 +2338,12 @@ menu.onPlay = () => {
 };
 campaign.open(params.get('track'));
 if (!params.has('room')) dares.open(location.hash);
-addEventListener('hashchange', () => { if (isDare(location.hash)) location.reload(); }); // (another link opened in this window)
+// Another link opened in this window (the installed game sets it): start again there, out of the room if in one.
+addEventListener('hashchange', () => {
+  if (!isDare(location.hash)) return;
+  const query = new URLSearchParams(location.search);
+  if (query.has('room')) { query.delete('room'); location.search = query.toString(); } else location.reload();
+});
 goingTo.frame(true); // (the start picture is still up: the place is laid out behind it)
 menu.setTracks(campaign);
 menu.setDares(dares);
