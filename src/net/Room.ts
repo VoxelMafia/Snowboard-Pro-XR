@@ -33,7 +33,7 @@ export interface Friend {
 }
 
 export type RoomState = 'off' | 'busy' | 'in';
-export type RoomProblem = NetworkProblem | 'full' | 'noRoom' | 'version';
+export type RoomProblem = NetworkProblem | 'full' | 'noRoom' | 'version' | 'older';
 
 /**
  * A handful of riders joined by a room code, each connected to every other. The code is an address
@@ -44,6 +44,8 @@ export class Room {
   state: RoomState = 'off';
   code = '';
   problem: RoomProblem | null = null;
+  /** On the way in: the friend's newer version of the game is being fetched first. */
+  updating = false;
   /** Friends connected, by slot. */
   readonly friends: (Friend | null)[] = new Array<Friend | null>(ROOM_SIZE - 1).fill(null);
   name = '';
@@ -60,6 +62,10 @@ export class Room {
   onData: ((f: Friend, data: DataView) => void) | null = null;
   /** The room is on another mountain (world seed): the page moves there. False: it can't, it is there already. */
   onOtherMountain: ((seed: number, code: string, faces: boolean) => boolean) | null = null;
+  /** The game this page is: a name for the ground it lays out ('': not known, then nobody minds), and when it was made. */
+  version = { world: '', made: 0 };
+  /** The room plays a newer game on other ground: the page gets it and comes back. False: it can't. */
+  onNewerGame: ((code: string, wanted: () => boolean) => Promise<boolean>) | null = null;
 
   private me: Station | null = null;
   private door: Station | null = null;
@@ -111,6 +117,14 @@ export class Room {
       wire.close();
       if (!mine()) return;
       if (answer.full) throw new RoomError('full');
+      if (answer.world && this.version.world && answer.world !== this.version.world) {
+        // (on other ground they would ride through each other's hills)
+        if (answer.made <= this.version.made) throw new RoomError('older');
+        this.updating = true;
+        this.onChange?.();
+        if (!await this.onNewerGame?.(code, mine) && mine()) throw new RoomError('version');
+        return;
+      }
       if ((answer.seed !== this.seed || answer.faces !== this.faces) && this.onOtherMountain) {
         // (there already, by its own account: the two play different versions of the game)
         if (!this.onOtherMountain(answer.seed, code, answer.faces)) throw new RoomError('version');
@@ -139,6 +153,7 @@ export class Room {
     this.code = '';
     this.spot = 0;
     this.state = 'off';
+    this.updating = false;
     this.problem = null;
     this.onChange?.();
   }
@@ -216,7 +231,7 @@ export class Room {
       const riders = [this.me!.address, ...here, ...this.arriving.keys()];
       const full = riders.length >= ROOM_SIZE;
       const spot = full ? 0 : this.freeSpot();
-      w.send(JSON.stringify({ seed: this.seed, faces: this.faces, full, spot, riders: full ? [] : riders } satisfies Answer));
+      w.send(JSON.stringify({ seed: this.seed, faces: this.faces, ...this.version, full, spot, riders: full ? [] : riders } satisfies Answer));
       if (!full) this.arriving.set(id, { until: now + ARRIVAL, spot });
       // They hang up once they have read it.
     };
@@ -292,13 +307,13 @@ class RoomError extends Error {
   constructor(readonly problem: RoomProblem) { super(problem); }
 }
 
-interface Answer { seed: number; faces: boolean; full: boolean; spot: number; riders: string[] }
+interface Answer { seed: number; faces: boolean; world: string; made: number; full: boolean; spot: number; riders: string[] }
 function readAnswer(d: string | ArrayBuffer): Answer | null {
   if (typeof d !== 'string' || d.length > 2000) return null;
   try {
     const a = JSON.parse(d) as Partial<Answer> | null;
     if (!a || !Number.isFinite(a.seed) || !Array.isArray(a.riders) || a.riders.length >= ROOM_SIZE || !a.riders.every((r) => typeof r === 'string')) return null;
-    return { seed: a.seed! >>> 0, faces: a.faces === true, full: a.full === true, spot: Number.isInteger(a.spot) ? Math.max(0, Math.min(ROOM_SIZE - 1, a.spot!)) : 0, riders: a.riders };
+    return { seed: a.seed! >>> 0, faces: a.faces === true, world: typeof a.world === 'string' ? a.world : '', made: Number.isFinite(a.made) ? a.made! : 0, full: a.full === true, spot: Number.isInteger(a.spot) ? Math.max(0, Math.min(ROOM_SIZE - 1, a.spot!)) : 0, riders: a.riders };
   } catch { return null; }
 }
 

@@ -1,6 +1,7 @@
 import './menu.css';
 import { FLUX_HOME, STATIONS, STATION_HOME } from '../audio/Radio';
 import type { FlagStore } from '../flow/DreamPolicy';
+import type { AppState } from '../app/Offline';
 import { PAD, findPad } from '../input/GamepadInput';
 import { ROOM_SIZE, cleanName, type Room, type RoomProblem } from '../net/Room';
 import { CODE_LENGTH, LETTERS, cleanCode, roomLink } from '../net/RoomCode';
@@ -24,6 +25,7 @@ const PROBLEMS: Record<RoomProblem, string> = {
   offline: 'The service that connects players can\'t be reached. Try again in a minute.',
   taken: 'The room could not be opened. Try again.',
   version: 'That room rides another version of the mountain. Reload the page, you and your friend, then try again.',
+  older: 'Your friend\'s game is an older version. Ask them to reload the page, then try again. Or host a room yourself.',
 };
 export type Page = 'ride' | 'tracks' | 'friends' | 'scores' | 'settings';
 /** What last touched the menu: it decides which prompts are shown and how strongly the focus is marked. */
@@ -82,6 +84,14 @@ export class GameMenu {
   private readonly fly: HTMLButtonElement;
   private readonly back: HTMLButtonElement;
   private readonly full: HTMLButtonElement;
+  /** The game as an app: what is on the device, on the home screen, or new (null: none of it shows). */
+  private app: AppState | null = null;
+  private readonly newer = el('button', { type: 'button', className: 'main', hidden: true, onclick: () => this.app?.restart() });
+  private readonly install = el('button', { type: 'button', textContent: 'Install app', hidden: true });
+  private readonly noNet = el('span', { className: 'no-net', textContent: 'Offline', hidden: true });
+  private readonly kept = el('p', { className: 'small', textContent: 'Kept on this device: rides without internet too.', hidden: true });
+  private readonly host: HTMLButtonElement;
+  private readonly joining: HTMLButtonElement;
   private readonly prompts = el('p', { className: 'prompts' });
   private readonly choices: { draw(): void }[] = [];
   private readonly time: Choice;
@@ -142,8 +152,8 @@ export class GameMenu {
     this.note.setAttribute('role', 'status');
     this.outside = el('div', { className: 'stack' },
       el('p', { textContent: `Host a room and you get a link to send. Up to ${ROOM_SIZE} riders share one mountain.` }),
-      button('Host a room', () => void room.create(), 'main'),
-      el('div', { className: 'join' }, this.code, button('Join', () => this.join())));
+      this.host = button('Host a room', () => void room.create(), 'main'),
+      el('div', { className: 'join' }, this.code, this.joining = button('Join', () => this.join())));
     // What the room rides, said before anybody arrives: a track that starts by itself, or everybody free on the mountain.
     this.plan = [button('', () => { if (this.tracks?.next === null) this.tracks.pick(this.tracks.suggested); this.draw(); }, 'plan'), button('Free ride or fly', () => { this.tracks?.pick(null); this.draw(); }, 'plan')];
     this.together = el('div', { className: 'row together' }, this.when, ...this.plan, button('All tracks', () => this.enter('tracks')));
@@ -176,7 +186,12 @@ export class GameMenu {
     this.full = button('', () => void this.fullScreen());
     this.full.hidden = !document.fullscreenEnabled;
     document.addEventListener('fullscreenchange', () => this.draw());
-    const bar = el('div', { className: 'bar' }, el('a', { href: DISCORD, target: '_blank', rel: 'noopener', textContent: 'Discord' }), this.full, this.back);
+    const bar = el('div', { className: 'bar' }, el('a', { href: DISCORD, target: '_blank', rel: 'noopener', textContent: 'Discord' }), this.noNet, this.newer, this.install, this.full, this.back);
+    this.install.onclick = () => {
+      if (this.app?.install !== 'hand') { this.app?.askInstall(); return; }
+      this.install.textContent = 'Tap Share, then Add to Home Screen';
+      setTimeout(() => { this.install.textContent = 'Install app'; }, 8000);
+    };
     this.root.append(el('div', { className: 'screen' }, el('h1', {}, 'Snowboard ', el('b', { textContent: 'Pro XR' }), this.rank), this.nav, this.panel, dock, this.prompts, bar));
 
     // Keys in here are for the menu, not for the rider behind it.
@@ -215,6 +230,12 @@ export class GameMenu {
   }
 
   get trackSource(): TrackSource | null { return this.tracks; }
+
+  setApp(app: AppState): void {
+    this.app = app;
+    app.onChange = () => this.draw();
+    this.draw();
+  }
 
   /** riding: a ride is waiting behind the menu, to go on with or to start over. */
   show(page: Page = 'ride', riding = this.riding, inside = page !== 'ride'): void {
@@ -433,6 +454,15 @@ export class GameMenu {
     for (const p of Object.keys(this.pages) as (keyof typeof this.pages)[]) this.pages[p].hidden = p !== this.page;
     this.full.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen';
 
+    // The new version waits for the next visit; whoever wants it now restarts. Not offered with friends in the room.
+    const { app } = this, online = app?.online ?? true;
+    this.newer.hidden = !app || app.update === 'none' || riders.length > 0;
+    this.newer.textContent = app?.update === 'blocked' ? 'New version: close other game windows' : 'New version: restart';
+    this.install.hidden = !app || app.install === 'no' || !this.newer.hidden;
+    this.noNet.hidden = online;
+    this.kept.hidden = !app?.kept;
+    this.host.disabled = this.joining.disabled = !online;
+
     this.outside.hidden = room.state !== 'off';
     this.lobby.hidden = room.state !== 'in';
     this.big.textContent = room.code;
@@ -440,7 +470,8 @@ export class GameMenu {
     this.who.textContent = riders.length ? `With you: ${riders.map((f) => f.name).join(', ')}`
       : `Nobody else here yet. Send a friend the link, or tell them the code.${!this.tracks ? '' : this.tracks.next ? ' The track starts by itself as soon as one arrives.' : ' Nothing starts by itself: ride or fly on, they join you.'}`;
     this.drawPlan(riders.length > 0);
-    this.note.textContent = room.problem ? PROBLEMS[room.problem] : room.state === 'busy' ? 'Connecting…'
+    this.note.textContent = !online && room.state !== 'in' ? 'You are offline. Rooms need the internet; riding, tracks, ghosts and scores work as always.'
+      : room.problem ? PROBLEMS[room.problem] : room.state === 'busy' ? (room.updating ? 'Your friend has a newer version. Getting it…' : 'Connecting…')
       : room.state === 'in' ? 'While riding, J, Select on the pad or one raised hand in VR jumps to the next friend.' : '';
     this.note.hidden = !this.note.textContent;
     if (this.page === 'scores') this.drawScores();
@@ -543,7 +574,7 @@ export class GameMenu {
       ['Sound', [range('Sound', 'sound'), tick('Radio', 'radio'), this.pick('Station', STATIONS.map((s) => [s.id, s.name] as const), () => now.station, (v) => settings.set('station', v)), range('Music', 'music'),
         el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', textContent: 'Nightride FM' }), ' and ', el('a', { href: FLUX_HOME, target: '_blank', rel: 'noopener', textContent: 'FluxFM' }))]],
       ['Controls', [range('Mouse speed', 'mouse'), range('Pad rumble', 'rumble'), tick('Jump by itself at lips', 'autoJump')]],
-      ['Game', [tick('Points while riding', 'scores'), tick('Start with the dream run', 'dream'), this.exportGhosts(button), this.resetGhosts(button)]],
+      ['Game', [tick('Points while riding', 'scores'), tick('Start with the dream run', 'dream'), this.exportGhosts(button), this.resetGhosts(button), this.kept]],
     ];
     const groups = all.map(([title, items]) => el('div', { className: 'group' }, el('h3', { textContent: title }), ...items));
     const open = (at: number): void => { for (let i = 0; i < all.length; i++) { groups[i]!.classList.toggle('now', i === at); tabs[i]!.setAttribute('aria-pressed', String(i === at)); } };

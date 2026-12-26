@@ -146,6 +146,34 @@ describe('a room', () => {
     vi.useRealTimers();
   });
 
+  it('gets the newer game first when the friend in the room has it, and says who has to when it is the friend', async () => {
+    vi.useFakeTimers();
+    const { air, all } = await room(1), host = all[0]!;
+    const come = async (world: string, made: number, got: boolean | null): Promise<{ r: Room; fetched: ReturnType<typeof vi.fn>; note: boolean }> => {
+      const r = new Room(air, 1337, () => Date.now()), fetched = vi.fn(async () => { await new Promise((d) => setTimeout(d, 300)); return got === true; });
+      r.version = { world, made };
+      if (got !== null) r.onNewerGame = fetched;
+      void r.join(host.code);
+      await vi.advanceTimersByTimeAsync(200);
+      const note = r.updating;
+      await vi.advanceTimersByTimeAsync(400);
+      return { r, fetched, note };
+    };
+    host.version = { world: 'B', made: 2 };
+    const behind = await come('A', 1, true);
+    expect([behind.note, behind.r.problem]).toEqual([true, null]);
+    expect(behind.fetched).toHaveBeenCalledWith(host.code, expect.any(Function));
+    const stuck = await come('A', 1, false), alone = await come('A', 1, null), ahead = await come('C', 3, true);
+    expect([stuck.r.state, stuck.r.problem, stuck.r.updating]).toEqual(['off', 'version', false]);
+    expect(alone.r.problem).toBe('version');
+    expect([ahead.r.problem, ahead.fetched.mock.calls.length]).toEqual(['older', 0]);
+    // The same ground made another day, or a game that doesn't know its ground: they ride together.
+    for (const [world, made] of [['B', 1], ['', 0]] as const) { const { r } = await come(world, made, true); expect([r.state, r.problem]).toEqual(['in', null]); r.leave(); }
+    for (const { r } of [behind, stuck, alone, ahead]) r.leave();
+    host.leave();
+    vi.useRealTimers();
+  });
+
   it('gets a page of any version onto the ground of a room of any version in one move, or stops there', () => {
     // What a page loads with: today's game without the mountain as its default, one day's with it, an old one knowing only =1.
     const pages = [(q: string) => wholeMountain(new URLSearchParams(q), true, false), (q: string) => wholeMountain(new URLSearchParams(q), true, true),

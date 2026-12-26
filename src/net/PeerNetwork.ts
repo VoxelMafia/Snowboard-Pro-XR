@@ -17,6 +17,7 @@ const BACKED_UP = 4096;
  */
 export class PeerNetwork implements Network {
   async open(address?: string): Promise<Station> {
+    if (navigator.onLine === false) throw new NetworkError('offline'); // (known at once: nothing to wait for)
     const { Peer } = await import('peerjs').catch(() => { throw new NetworkError('offline'); });
     for (let i = 0; ; i++) {
       try { return await this.call(Peer, address ?? `sbxr-${crypto.randomUUID()}`, OPEN_TIMES[i]!); } catch (e) {
