@@ -286,6 +286,7 @@ export class TrickWords {
       t = tunnels.nearest(this.loc[0]!, l, tunnels.around(this.loc[0]!, l, this.tubes, 0));
       // (level with its floor, that is, not up on its roof or beside it)
       if (t && t.sa > f.s ? Math.abs((f.l + l) / 2 - t.l) > 9 : t && Math.abs(f.physics.state.position.y - tunnels.floorAt(t, f.s, this.height, f.l)) > 4) t = null;
+      if (t && t.sa - f.s > 32) t = null; // (far off yet, small in its mouth, and the rider may well turn past it)
       if (t) s = Math.max(s, t.sa + 9);
     }
     if (!t || f.s > t.sb - 16) return false;
