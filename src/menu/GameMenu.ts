@@ -1,5 +1,7 @@
 import './menu.css';
 import { FLUX_HOME, STATIONS, STATION_HOME } from '../audio/Radio';
+import { SavePage } from './SavePage';
+import type { SaveDesk } from '../app/SaveDesk';
 import type { FlagStore } from '../flow/DreamPolicy';
 import { PAD, findPad } from '../input/GamepadInput';
 import { ROOM_SIZE, cleanName, type Room, type RoomProblem } from '../net/Room';
@@ -64,6 +66,7 @@ export class GameMenu {
   /** Settings > Export ghosts: save every kept run as a file. Returns how many runs went into it (0: none kept, no file). */
   onExportGhosts: (() => number) | null = null;
   page: Page = 'ride';
+  private save: SavePage | null = null;
   /** The page is open. */
   private inside = false;
   /** A ride is waiting behind the menu. */
@@ -109,10 +112,11 @@ export class GameMenu {
   private readonly grid = el('div', { className: 'tracks' });
   private readonly trackNote = el('p');
   private readonly free = el('button', { type: 'button', textContent: 'Free ride', onclick: () => this.pickTrack(null) });
+  private readonly saveCode = el('button', { type: 'button', textContent: 'Save code', hidden: true });
   /** Pad buttons down last frame: each press counts once, and one held while the menu opens not at all. */
   private readonly was = { up: true, down: true, left: true, right: true, a: true, b: true, lb: true, rb: true };
 
-  constructor(private readonly room: Room, private readonly settings: Settings, store: FlagStore, vr: HTMLElement, private readonly scores: Competition | null = null) {
+  constructor(private readonly room: Room, private readonly settings: Settings, private readonly store: FlagStore, vr: HTMLElement, private readonly scores: Competition | null = null) {
     const button: MakeButton = (textContent, onclick, className = '') => el('button', { type: 'button', textContent, onclick, className });
 
     // --- The entries
@@ -224,6 +228,17 @@ export class GameMenu {
     this.enter(page, inside);
   }
 
+  /** Progress to take along and to load (Settings > Save code). */
+  setSave(desk: SaveDesk): void {
+    const page = this.save = new SavePage(desk, (name) => {
+      if (name && !this.room.name) this.store.set(NAME, this.name.value = this.room.name = name);
+      this.draw();
+    });
+    this.saveCode.onclick = () => { page.show(); this.draw(); this.focusPage(); };
+    this.saveCode.hidden = false;
+    this.pages.settings.append(page.root);
+  }
+
   hide(): void {
     this.open = false;
     (document.activeElement as HTMLElement | null)?.blur();
@@ -284,6 +299,7 @@ export class GameMenu {
   /** To a page: into it, or only to its entry. */
   private enter(page: Page, inside = page !== 'ride'): void {
     this.page = page;
+    this.save?.close();
     this.inside = inside && page !== 'ride';
     this.draw();
     this.focusPage();
@@ -291,6 +307,7 @@ export class GameMenu {
 
   /** One step back: from the page to its entry, from there to Ride, from there on with the ride that waits. */
   private leave(): void {
+    if (this.inside && this.save?.close()) { this.draw(); this.saveCode.focus({ preventScroll: true }); return; }
     if (this.inside) this.inside = false;
     else if (this.page !== 'ride') this.page = 'ride'; else if (this.riding) { this.start(); return; }
     this.draw();
@@ -543,7 +560,7 @@ export class GameMenu {
       ['Sound', [range('Sound', 'sound'), tick('Radio', 'radio'), this.pick('Station', STATIONS.map((s) => [s.id, s.name] as const), () => now.station, (v) => settings.set('station', v)), range('Music', 'music'),
         el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', textContent: 'Nightride FM' }), ' and ', el('a', { href: FLUX_HOME, target: '_blank', rel: 'noopener', textContent: 'FluxFM' }))]],
       ['Controls', [range('Mouse speed', 'mouse'), range('Pad rumble', 'rumble'), tick('Jump by itself at lips', 'autoJump')]],
-      ['Game', [tick('Points while riding', 'scores'), tick('Start with the dream run', 'dream'), this.exportGhosts(button), this.resetGhosts(button)]],
+      ['Game', [tick('Points while riding', 'scores'), tick('Start with the dream run', 'dream'), this.saveCode, el('div', { className: 'pair' }, this.exportGhosts(button), this.resetGhosts(button))]],
     ];
     const groups = all.map(([title, items]) => el('div', { className: 'group' }, el('h3', { textContent: title }), ...items));
     const open = (at: number): void => { for (let i = 0; i < all.length; i++) { groups[i]!.classList.toggle('now', i === at); tabs[i]!.setAttribute('aria-pressed', String(i === at)); } };

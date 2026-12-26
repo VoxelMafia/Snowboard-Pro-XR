@@ -61,6 +61,7 @@ p.on('pageerror', (e) => console.log('page error:', e.message));
 await p.goto(url + (url.includes('?') ? '&' : '?') + 'screensaver=0');
 await p.waitForFunction(() => window.__game?.menu?.open, null, { timeout: 180000 });
 await p.evaluate(fill);
+await p.evaluate(() => { window.requestAnimationFrame = () => 0; }); // the mountain stands still behind the page
 let wrong = 0;
 for (const [width, height] of SIZES) {
   await p.setViewportSize({ width, height });
@@ -77,6 +78,13 @@ for (const [width, height] of SIZES) {
     ['friends', () => window.__game.menu.show('friends')], ['lobby', () => window.__lobby(true)], ['scores', () => window.__game.menu.show('scores')],
     ['top', () => document.querySelector('.menu section:not([hidden]) .choice')?.click()],
     ['settings', () => { window.__lobby(false); window.__game.menu.show('settings'); }],
+    ['save', () => window.__game.menu.saveCode.onclick()],
+    // (a full save from another device, looked at: the longest thing the sheet ever says, with its two buttons)
+    ['offer', () => {
+      const field = document.querySelector('.menu .save input[type=text]'), page = window.__game.menu.save;
+      field.value = page.desk.code();
+      page.look({ file: { save: { name: 'Longname Rider 7', points: 1284000, car: { level: 7 }, tracks: Array.from({ length: 21 }, () => ({ medal: 3, top: Array(10).fill({ me: true }) })) }, runs: new Map() }, changes: new Map([['a', 'b']]), ghosts: 504 });
+    }],
   ]) {
     await p.evaluate(set);
     await p.waitForTimeout(60);

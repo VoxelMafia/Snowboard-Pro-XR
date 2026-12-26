@@ -42,6 +42,7 @@ import { GHOSTS, GhostRiders } from './render/GhostRiders';
 import { GRAB_KINDS } from './render/CrewModel';
 import { BestRun, forgetAllRuns, forgetOldRuns } from './progress/BestRun';
 import { exportRuns } from './progress/ExportRuns';
+import { deviceStorage, SaveDesk } from './app/SaveDesk';
 import { forgetAllTracks, forgetOldTracks } from './living/TrackMemory';
 import { arrival, besideFriend, bump, standBeside, startSpot, type CrewWorld } from './net/Crew';
 import { Doing, still } from './net/Motion';
@@ -511,7 +512,8 @@ const foot = new OnFoot({
   },
 });
 // The campaign (src/campaign): tracks that never change on the flanks of the mountain, alone or with the room.
-const campaign = new Campaign(room, new LocalBook(browserStore()), {
+const scoreBook = new LocalBook(browserStore());
+const campaign = new Campaign(room, scoreBook, {
   say: (text, small = '') => { competition.call(text, small); if (text.length === 1 || text === 'Go!') sound.playOneShot('takeoff', text === 'Go!' ? 0.5 : 0.3, text === 'Go!' ? 1.6 : 1, 3200); },
   lift: () => backOnBoard(0, 8),
   restart: () => goingTo.then(() => { if (flow.restart() && xr.active) comfort.blink(); }),
@@ -563,6 +565,8 @@ menu.onResetGhosts = () => {
 };
 // Settings > Export ghosts: every kept run as a file, the one being ridden included.
 menu.onExportGhosts = () => { keepBest(); return exportRuns(); };
+// Settings > Save code: medals, level and best runs, to take along to another device.
+menu.setSave(new SaveDesk(browserStore(), deviceStorage(), { book: scoreBook, car: carSave.progress, scores: competition, runs: bestRun, name: () => room.name, keep: keepBest }));
 
 const crosshair = new Crosshair();
 const lookDir = new THREE.Vector3(), lookPos = new THREE.Vector3();

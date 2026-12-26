@@ -79,6 +79,17 @@ export class Progress {
     this.data = Progress.parse(store.get(KEY));
   }
 
+  /** Read what is stored again (a save code was loaded). */
+  load(): void { this.data = Progress.parse(this.store.get(KEY)); }
+
+  /** Progress from another device joins this one's: of each the better, nothing is counted twice. */
+  join(o: Omit<ProgressData, 'peak'>): void {
+    const d = this.data;
+    for (const k of ['level', 'saves', 'bestSaved', 'banked'] as const) d[k] = Math.max(d[k], o[k]);
+    d.level = Math.min(d.level, MARKS_KM.length);
+    this.persist();
+  }
+
   private static parse(raw: string | null): ProgressData {
     const d: ProgressData = { level: 0, saves: 0, bestSaved: 0, banked: 0, peak: 'home' };
     if (!raw) return d;

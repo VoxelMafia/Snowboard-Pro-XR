@@ -120,6 +120,11 @@
 .menu .small { font-size: .9em; color: var(--mist); }
 .menu .groups { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1.2em 1.6em; align-content: start; }
 .menu .group { display: flex; flex-direction: column; gap: .4em; min-width: 0; }
+/* The save code takes the place of the settings while it is open. */
+.menu section:has(> .save:not([hidden])) > :not(.save) { display: none; }
+.menu .save { max-width: 40em; align-items: stretch; }
+.menu .save .take { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.menu .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .4em; }
 .menu .tabs { display: none; gap: .4em; }
 .menu .tabs button { flex: 1; text-align: center; padding: .3em; }
 .menu .tabs button[aria-pressed=true] { box-shadow: inset 0 -.2em var(--neon); }
@@ -172,7 +177,7 @@
 .menu[data-device=touch] .prompts { visibility: hidden; }
 
 /* A sheet too small for all four groups shows one, behind the row of their names. */
-@container panel (max-width: 41em) or (max-height: 27em) {
+@container panel (max-width: 41em) or (max-height: 30em) {
   .menu .tabs { display: flex; }
   .menu .groups { grid-template-columns: 1fr; }
   .menu .group h3, .menu .group:not(.now) { display: none; }
@@ -214,7 +219,7 @@
   .menu.inside .bar .back { display: flex; }
   .menu .panel { grid-area: 2 / 1 / -1 / -1; width: 100%; margin: 0; padding: 0; background: none; clip-path: none; }
   .menu section { gap: .6em; }
-  .menu section > h2 { display: none; }
+  .menu section > h2, .menu .save > h2 { display: none; }
   .menu .stack { gap: .6em; }
 }
 @container menu (max-height: 560px) and (min-aspect-ratio: 1001/1000) {
@@ -243,6 +248,7 @@
   .menu .scores th, .menu .scores td { padding: 0 .6em; font-size: min(1em, calc((100cqh - 3.6em) / 13)); line-height: 1.17; }
   .menu section > .choice + p { display: none; }
   .menu .group.now { display: grid; grid-template-columns: 1fr 1fr; gap: .4em 1em; }
+  .menu .pair { display: contents; }
   .menu .field:has(~ .stack:not([hidden]) .room), .menu .stack:not([hidden]):has(.room) ~ .note { display: none; }
 }
 @container menu (max-aspect-ratio: 1/1) or ((max-width: 760px) and (min-height: 560.02px)) {
@@ -301,3 +307,5 @@
   .menu .rank { display: none; }
   .menu .bar a { display: none; }
 }
+/* The lowest: what is on this device gives way to what the save says. */
+@container menu (max-height: 300px) { .menu .save { gap: .5em; } .menu .save > h2 + p { display: none; } }
