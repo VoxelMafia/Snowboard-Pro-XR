@@ -7,11 +7,7 @@ import { Loft, profile, superellipse } from './Loft';
 import { mergeByMaterial } from './MergeStatic';
 import { MeshBatch } from './MeshBatch';
 import { shadeByRider, type RiderShadow } from './RiderShadow';
-import type { RiderSkin } from './RiderSkin';
 import type { RiderShell } from './RiderShell';
-
-/** What dresses the rider: the shell built like the first-person body, or the glb outfit. */
-type ClothesSkin = RiderSkin | RiderShell;
 import { easeLean } from './RidingLean';
 
 /** Pose drivers, all source-agnostic: the same numbers come from keyboard, autopilot or tracked body. */
@@ -178,7 +174,7 @@ export function poseFromInput(i: RiderInputState, air: boolean, out: RiderPose, 
   return out;
 }
 
-/** Proportions: a short-legged, big-torsoed snowboarder. tools/build_rider_outfit.py builds the skinned clothes to the same factors. */
+/** Proportions: a short-legged, big-torsoed snowboarder. */
 const LEG_S = 0.88;
 const TORSO_S = 1.1;
 const ARM_S = 0.9;
@@ -508,8 +504,8 @@ export class RiderModel {
   private readonly mitts: THREE.Group[] = [];
   private batch: MeshBatch;
   private povBatch: MeshBatch;
-  /** Clothes on a real skeleton (models/rider.glb); until it loads, and if it is missing, the built-in lofted body is drawn. */
-  private skin: ClothesSkin | null = null;
+  /** The clothes (RiderShell); until they are loaded, and if they are missing, the built-in lofted body is drawn. */
+  private skin: RiderShell | null = null;
   /** Settles once the clothes are on (or the built-in body stays). */
   readonly ready: Promise<void> = Promise.resolve();
   private readonly feet = [new THREE.Vector3(), new THREE.Vector3()];
@@ -687,21 +683,19 @@ export class RiderModel {
     this.povBatch.mesh.visible = false;
     this.update(0, this.sm); // valid before the first frame
     if (typeof document !== 'undefined' && !new URLSearchParams(location.search).has('classicRider')) {
-      // The clothes are built the way the first-person body is (RiderShell); ?glbRider wears models/rider.glb.
-      this.ready = (new URLSearchParams(location.search).has('glbRider')
-        ? import('./RiderSkin').then((m) => m.loadRiderSkin())
-        : import('./RiderShell').then(async (m) => { const s = new m.RiderShell(); await s.ready; return s; })).then((skin) => this.attachSkin(skin))
+      // The clothes are built the way the first-person body is (RiderShell); ?classicRider keeps the lofted body.
+      this.ready = import('./RiderShell').then(async (m) => { const s = new m.RiderShell(); await s.ready; this.attachSkin(s); })
         .catch((e) => console.warn('Rider model not loaded, using the built-in body:', e));
     }
   }
 
   /** Outfit panel and baked shade of every vertex of the clothes, once they are on. */
-  get skinPanels(): Pick<ClothesSkin, 'panel' | 'shade'> | null {
+  get skinPanels(): Pick<RiderShell, 'panel' | 'shade'> | null {
     return this.skin;
   }
 
   /** Swap the lofted jacket, sleeves and pants for the skinned clothes (which bring their own hood); head kit and mitts stay. */
-  attachSkin(skin: ClothesSkin): void {
+  attachSkin(skin: RiderShell): void {
     // The hard kit left (helmet, mitts, gaiter) is dark: without the jacket's warm sheen on it, mitts read black, not grey.
     // (A material of its own, not a clone: that one lost the light the snow throws back at the cloth beside it.)
     const cloth = shadeByRider(fabric({ color: 0xffffff, vertexColors: true, sheen: 0.5, sheenColor: 0x3a3d42, repeat: [2, 3], normalScale: 0.5, snow: 0, side: THREE.DoubleSide }));

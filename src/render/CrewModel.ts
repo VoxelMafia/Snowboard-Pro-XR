@@ -67,7 +67,7 @@ const SLOTS = ['shell', 'yoke', 'trim', 'shade', 'rib', 'pants', 'helmet', 'gait
 type Slot = (typeof SLOTS)[number];
 /** Painted in its own colour (skin, soles, buckles). */
 const OWN = SLOTS.length;
-/** The clothes' panels in the order RiderSkin paints them. */
+/** The clothes' panels by their number in RiderShell's `panel`. */
 const PANEL_SLOTS: readonly Slot[] = ['shell', 'yoke', 'trim', 'shade', 'rib', 'pants'];
 /** Parts of the head kit, hood, mitts and boots by the name of their material. */
 const PART_SLOTS: Readonly<Record<string, Slot>> = { helmet: 'helmet', gaiter: 'gaiter', lens: 'lens', glove: 'glove', hood: 'yoke', cord: 'trim', lace: 'deck' };
