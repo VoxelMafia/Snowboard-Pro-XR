@@ -1,5 +1,6 @@
 import { hash2, valueNoise2 } from '../core/Rng';
 import { GullyField } from './Gullies';
+import { cutTo, WAYS_SEED, WaysOut } from './WaysOut';
 
 /**
  * One mountain out of the endless slope. The slope is flat across: a wall without an end. Here it is
@@ -266,6 +267,19 @@ export class MountainShape {
     return Math.sign(g) * Math.max(side * Math.abs(g), high);
   }
 
+  private readonly ways: (WaysOut | null)[] = [];
+
+  /**
+   * h = what the mountain adds to the plain slope at (s, l), metres. The same with the ways out of its closed
+   * hollows cut into it: only on the three new sides, out where their gullies are.
+   */
+  letOut(s: number, l: number, h: number): number {
+    const i = this.faceOf(l), u = l - this.faces[i]!.centre;
+    if (i === 0 || this.seed !== WAYS_SEED || Math.abs(u) < LINES) return h;
+    const floor = (this.ways[i] ??= new WaysOut(i)).floor(s, u);
+    return floor === Infinity ? h : cutTo(h, floor - this.profile!.y(s));
+  }
+
   /** Does the mountain add nothing at (s, l) to the plain slope's own shape? (On today's face, round the line down its middle.) */
   private plain(s: number, l: number): boolean {
     return this.faceOf(l) === 0 && this.own(s, l) >= 1 && this.summit(s, l) === this.shoulder(s, l) && this.ridge(s, l) === 0 && this.ribs(s, l) === 0;
@@ -280,7 +294,7 @@ export class MountainShape {
 
   /** The mountain as made from the world position alone, over the plain slope: what stands on a ridge. */
   bareOffset(s: number, l: number): number {
-    return this.summit(s, l) + this.ridge(s, l) + this.carve(s, l);
+    return this.letOut(s, l, this.summit(s, l) + this.ridge(s, l) + this.carve(s, l));
   }
 
   private great(s: number, l: number): number {
@@ -289,7 +303,8 @@ export class MountainShape {
 
   /** The mountain as it is seen from afar, metres: summit, ridges, ribs and gullies, without the small shapes of the slope between them. */
   forms(s: number, l: number): number {
-    return this.great(s, l) + this.gully(s, l, this.cut)[0]!;
+    const y = this.profile!.y(s);
+    return y + this.letOut(s, l, this.great(s, l) - y + this.gully(s, l, this.cut)[0]!);
   }
 
   /**

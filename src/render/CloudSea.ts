@@ -42,12 +42,13 @@ export const SEA_GLSL = /* glsl */ `
   // Ground at scene position \`at\`, coloured col: under the sheet it is the cloud in front of it, and close above it still in their tops.
   vec3 intoClouds(vec3 col, vec3 at) {
     float up = at.y - uSeaY;
-    if (up > 260.0) return col;
+    if (up > 300.0) return col;
     vec3 ray = at - cameraPosition;
     vec2 hit = ray.xz * ((uSeaY - cameraPosition.y) / min(ray.y, -1.0));
     float n;
     vec3 sea = cloudSea(cameraPosition.xz + hit, length(hit), n);
-    return mix(sea, col, smoothstep(0.0, mix(40.0, 260.0, smoothstep(0.25, 0.65, n)), up));
+    // (Their ragged edge goes by where the ground is: by the point of the sheet behind it, looked at flat, it was ruled lines.)
+    return mix(sea, col, smoothstep(0.0, mix(110.0, 300.0, seaNoise((at.xz + uSeaFrom) / 600.0)), up));
   }`;
 
 export function makeSea(): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {

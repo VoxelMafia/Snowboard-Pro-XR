@@ -4,8 +4,15 @@ import type { Environment } from '../render/Environment';
 import { standInClouds } from '../render/SnowMaterial';
 import { FACE_0_L } from '../terrain/MountainShape';
 
-/** The clouds lie this far below the summit until the rider comes down near them, then always this far below the rider. */
-const SEA_LEVEL = -2500, SEA_BELOW = 1500;
+/**
+ * The clouds lie this far below the summit until the rider comes down near them, then always this far below the
+ * rider: near enough to hide the low, far ground, far enough that the run ahead is clear of them on the steepest face.
+ */
+const SEA_LEVEL = -750, SEA_BELOW = 450;
+/** The other peaks come up only part of the way with the clouds: islands in them, neither drowned nor towering over the rider. */
+const RANGE_OVER = 300;
+/** Flying higher over the snow than this, the clouds stay below the snow and do not rise with the helicopter (it has to see where it lands). */
+const FLOWN = 100;
 /** Haze (exponential, per metre) while riding, and high above the snow. */
 const HAZE_RIDE = 0.00034, HAZE_AIR = 0.00009;
 
@@ -20,6 +27,9 @@ export class MountainAir {
   private readonly sea = makeSea();
   private readonly at = new THREE.Vector3();
   private readonly orbit: number[] | null;
+  /** Height the clouds go by, world metres: the viewer's, eased. */
+  private from = NaN;
+  private last = 0;
   /** What the weather's haze is multiplied by. */
   thin = 1;
 
@@ -47,11 +57,15 @@ export class MountainAir {
     // (over ground that is not made yet its height is unknown: as if just above it)
     const high = this.orbit ? 1 : Number.isFinite(ground) ? smooth((y - ground - 60) / 900) : 0;
     this.thin = (HAZE_RIDE + (HAZE_AIR - HAZE_RIDE) * high) / 0.00085;
-    const level = Math.min(SEA_LEVEL, y - SEA_BELOW);
+    const want = this.orbit || !Number.isFinite(ground) ? y : Math.min(y, ground + FLOWN), dt = Math.min(0.1, Math.max(0, time - this.last));
+    this.last = time;
+    // (eased: flying over a cliff the snow below falls away at once. Put somewhere else, they are there with the viewer.)
+    this.from = Math.abs(want - this.from) < 300 ? this.from + (want - this.from) * (1 - Math.exp(-dt * 1.5)) : want;
+    const level = Math.min(SEA_LEVEL, this.from - SEA_BELOW);
     this.sea.position.set(eye.x, level - origin.y, eye.z);
     seaUniforms.uSeaY.value = level - origin.y;
     seaUniforms.uSeaFrom.value.set(origin.x, origin.z);
     seaUniforms.uSeaTime.value = time;
-    this.env.rangeY = level - origin.y + 700;
+    this.env.rangeY = level - origin.y + RANGE_OVER;
   }
 }
