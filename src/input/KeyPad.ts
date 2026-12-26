@@ -1,3 +1,4 @@
+import type { SlamMoment } from '../physics/SlamMoment';
 import { PAD, type PadLike, type PadRide } from './GamepadInput';
 
 /**
@@ -10,7 +11,8 @@ import { PAD, type PadLike, type PadRide } from './GamepadInput';
  *   Space           hold = crouch, let go = jump; in the air tuck, near the snow bend into the landing
  *   E, right mouse  grab. A direction pressed while it is held picks which one (none = Indy); on the snow it butters
  *   Q               brake; in the air lay out long, turn slower
- *   F               the feet: a no-footer. With W only the leading foot, with S only the trailing one, with Space the board up in the hands
+ *   F               the feet: a no-footer. With W only the leading foot, with S only the trailing one, with Space the board up in the hands;
+ *                   E + S, then F: the board as a guitar. On a rail: a handstand, W on one arm, S the guitar, A / D spinning
  *
  * One rule sorts the direction keys out: a key belongs to what was held when it went down. One already down goes on
  * turning the rider while E or F joins it; one pressed after E picks the grab and turns nothing.
@@ -21,6 +23,8 @@ const WAYS: Readonly<Record<string, Way>> = { KeyA: 'left', ArrowLeft: 'left', K
 const CODES = Object.keys(WAYS);
 export const RIGHT_MOUSE = 'Mouse2';
 const ACTIONS = new Set(['Space', 'KeyE', 'KeyQ', 'KeyF', RIGHT_MOUSE]);
+/** The keys of the button moment, in the pad's order A, B, X, Y. */
+export const MOMENT_KEYS: readonly string[] = ['Space', 'KeyQ', 'KeyE', 'KeyX'];
 export const isRideKey = (code: string): boolean => code in WAYS || ACTIONS.has(code);
 
 /** A steering key goes straight to a comfortable carve, and held sinks to the deepest edge over DEEPEN seconds. */
@@ -52,10 +56,16 @@ export class KeyPad {
     this.pad = { axes: new Float32Array(4), buttons, mapping: 'standard', connected: true };
   }
 
+  /** The button moment of a big slam: while it shows Space, Q, E and X are its own, and nothing else until let go. */
+  moment: SlamMoment | null = null;
+  private readonly eaten = new Set<string>();
+
   has(code: string): boolean { return this.held.has(code); }
 
   down(code: string): void {
-    if (this.held.has(code)) return; // (the keyboard repeats a held key)
+    if (this.held.has(code) || this.eaten.has(code)) return; // (the keyboard repeats a held key)
+    const face = MOMENT_KEYS.indexOf(code);
+    if (face >= 0 && this.moment?.guarded) { this.eaten.add(code); this.moment.press(face); return; }
     this.held.add(code);
     if (code === 'KeyE' || code === RIGHT_MOUSE) this.last = 'grab';
     else if (code === 'KeyF') this.last = 'feet';
@@ -67,12 +77,14 @@ export class KeyPad {
 
   up(code: string): void {
     this.held.delete(code);
+    this.eaten.delete(code);
     this.roles.delete(code);
   }
 
   /** Every key let go (the menu came up, the window lost the keyboard: their release is never heard). */
   letGo(): void {
     this.held.clear();
+    this.eaten.clear();
     this.roles.clear();
   }
 
@@ -87,6 +99,13 @@ export class KeyPad {
       if (WAYS[c] === neg) n = true; else if (WAYS[c] === pos) p = true;
     }
     return (p ? 1 : 0) - (n ? 1 : 0);
+  }
+
+  /** The same whatever the keys were pressed for: with the feet out on a rail there is only one thing to pick. */
+  private any(neg: Way, pos: Way): number {
+    let n = 0, p = 0;
+    for (let i = 0; i < CODES.length; i++) { const c = CODES[i]!; if (this.held.has(c)) { if (WAYS[c] === neg) n = 1; else if (WAYS[c] === pos) p = 1; } }
+    return p - n;
   }
 
   private set(i: number, v: number): void {
@@ -125,17 +144,19 @@ export class KeyPad {
     // Riding, the turn comes first: leaning forward through it must not take edge away.
     axes[1] = -lean * (side !== 0 && !air && !crouch ? 0.5 : 1);
     const gx = grab ? this.axis('grab', 'left', 'right') : 0, gy = grab ? this.axis('grab', 'down', 'up') : 0;
-    axes[2] = gx;
-    axes[3] = -gy;
+    const foot = this.axis('feet', 'down', 'up'), stunt = rail && feet;
+    // On a rail with the feet out the direction keys pick the stunt, as the right stick does.
+    axes[2] = stunt ? this.any('left', 'right') : gx;
+    axes[3] = stunt ? -this.any('down', 'up') : -gy;
+    if (stunt) axes[0] = axes[1] = this.x = 0;
 
     // A butter held over a lip is not a grab yet: only once it is a real air.
     if (!air) this.buttered = gx !== 0 || gy !== 0; else if (airTime > 0.45) this.buttered = false;
     const hands = (grab || feet) && airTime > GRAB_FROM && (ride!.timeToLand ?? 1) > GRAB_UNTIL && !this.buttered;
     const boardUp = feet && crouch && !grab;
     this.set(PAD.X, hands && !boardUp ? 1 : 0);
-    const foot = this.axis('feet', 'down', 'up');
-    this.set(PAD.LB, feet && air && foot >= 0 ? 1 : 0);
-    this.set(PAD.RB, feet && air && foot <= 0 ? 1 : 0);
+    this.set(PAD.LB, stunt || (feet && air && foot >= 0) ? 1 : 0);
+    this.set(PAD.RB, stunt || (feet && air && foot <= 0) ? 1 : 0);
 
     this.set(PAD.A, crouch ? 1 : 0);
     this.brake = !this.held.has('KeyQ') ? 0 : Math.min(1, Math.max(0.35, this.brake + dt / 0.6));

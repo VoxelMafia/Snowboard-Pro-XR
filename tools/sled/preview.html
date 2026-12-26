@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Snowmobile</title><style>body{margin:0;background:#9fb8d8}canvas{display:block}</style>
+<script type="module">
+// The snowmobile alone on snow, for pictures: ?at=yaw,pitch,distance[,x,y,z]&how=fine|light|far&steer=&squash=&night=&tint=
+import * as THREE from 'three';
+import { SledFleet, sledLook } from '/src/sled/SledFleet.ts';
+import { sledGeometry } from '/src/sled/SledShape.ts';
+import { setBoardGlow } from '/src/render/BoardModel.ts';
+const q = new URLSearchParams(location.search), n = (k, d) => +(q.get(k) ?? d), how = q.get('how') ?? 'fine', night = n('night', 0);
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+r.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(night ? 0x0a1020 : 0x9fc0ea);
+const sun = new THREE.DirectionalLight(0xffe4c8, night ? 0.3 : 3.6); sun.position.set(4, 5, 3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+for (const s of ['left', 'bottom']) sun.shadow.camera[s] = -3; for (const s of ['right', 'top']) sun.shadow.camera[s] = 3;
+scene.add(sun, new THREE.HemisphereLight(0x8fb2f2, 0xc4d4ee, night ? 0.12 : 0.85));
+const snow = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xf0f4fa, roughness: 0.9 })); snow.receiveShadow = true; scene.add(snow);
+setBoardGlow?.(night);
+const fleet = new SledFleet(true); scene.add(fleet.group); fleet.setNight(night);
+const at = (q.get('at') ?? '40,14,5').split(',').map(Number), cam = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.05, 200), [yaw, pitch, dist] = at, t = new THREE.Vector3(at[3] ?? 0, at[4] ?? 0.6, at[5] ?? 0);
+const y = yaw * Math.PI / 180, p = pitch * Math.PI / 180;
+cam.position.set(Math.sin(y) * Math.cos(p) * dist, Math.sin(p) * dist, Math.cos(y) * Math.cos(p) * dist).add(t); cam.lookAt(t);
+const look = { ...sledLook(n('tint', 0)), steer: n('steer', 0), squash: n('squash', 0), lamps: n('lamps', 1), brake: n('brake', 0) };
+const eye = cam.position.clone().add(new THREE.Vector3(0, how === 'fine' ? 0 : how === 'light' ? 40 : 400, 0));
+const draw = () => { fleet.begin(eye, new THREE.Vector3(0, -1, 0)); fleet.put(new THREE.Vector3(), new THREE.Quaternion(), look); fleet.end(); r.render(scene, cam); };
+draw(); setTimeout(() => { draw(); window.done = { tris: Object.fromEntries(['fine', 'light', 'far'].map((d) => [d, sledGeometry(d).getAttribute('position').count / 3])), calls: r.info.render.calls }; }, 600);
+</script>

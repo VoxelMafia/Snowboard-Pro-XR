@@ -237,6 +237,8 @@ export class MountainShape {
 
   /** The gullies and side ridges of the mountain, cut into its great forms. */
   private readonly field: GullyField;
+  /** Asked for points far apart only (the menu's map). */
+  sparse(): void { this.field.sparse = true; }
   private readonly cut = new Float64Array(2);
 
   /** out[0] = metres the gullies and side ridges add at (s, l), out[1] = gully bed (-1) to ridge (1). Nothing on a ridge line itself, so both faces agree there. */

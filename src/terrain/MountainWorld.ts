@@ -1,10 +1,12 @@
+import type { Vector3 } from 'three';
 import { type HeliPeak, heliPeaks } from '../progress/Progress';
 import { CanyonFace } from './CanyonFace';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { characterOf } from './FaceCharacter';
 import { type Feature, FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
+import { ForestFace } from './ForestFace';
 import { GlacierFace } from './GlacierFace';
-import { type IceWall, pushFromIce } from './IceWalls';
+import { type IceWall, inBlocks, pushFromIce } from './IceWalls';
 import type { MountainShape } from './MountainShape';
 import { MountainSpline } from './MountainSpline';
 import { SlopeSpline } from './SlopeSpline';
@@ -15,6 +17,8 @@ import type { WalledFace } from './WalledFace';
 const RIDGE_SNOW = 0.5;
 const NO_TUNNELS: readonly Tunnel[] = [];
 const NO_WALLS: readonly IceWall[] = [];
+/** The blocks of a wall stand out over its outline by less than this, m. */
+const BLOCKS_OUT = 4;
 
 /**
  * The course designer on a mountain with several faces (MountainShape). Each face is laid out as the
@@ -26,11 +30,14 @@ export class MountainPlacer extends FeaturePlacer {
   private glacier: GlacierFace | null;
   /** The same for those that are canyons. */
   private canyon: CanyonFace | null;
+  /** And the sunny forest (it has no walls, but trees and pillow lines of its own). */
+  private woods: ForestFace | null;
 
   constructor(seed: number, readonly shape: MountainShape) {
     super(seed);
     this.glacier = new GlacierFace(this, shape, seed);
     this.canyon = new CanyonFace(this, shape, seed);
+    this.woods = new ForestFace(this, shape, seed);
     shape.shoulder = (s, l) => super.summit(s, l);
     const t = (this.bored = super.tunnels);
     // Tunnels keeps its systems by k * 64 + b + 32, which names one band only while |b| < 32: bands of
@@ -70,17 +77,17 @@ export class MountainPlacer extends FeaturePlacer {
     super.setKeepOut((s, l, m) => this.shape.onRidge(s, l, s < 330 ? m - 20 : m) || (test !== null && test(s, l, m)));
   }
 
-  // --- The glacier and the canyon ----------------------------------------------------------------
+  // --- The glacier, the canyon and the forest ----------------------------------------------------------------
 
-  private forget(): void { this.glacier?.forget(); this.canyon?.forget(); }
-  /** What lays the walls at lateral l, if there are any. */
-  private wallsAt(l: number): WalledFace | null {
+  private forget(): void { this.glacier?.forget(); this.canyon?.forget(); this.woods?.forget(); }
+  /** What lays more over the slope's own hits at lateral l, if anything does. */
+  private dressAt(l: number): WalledFace | null {
     const c = characterOf(this.shape.faceOf(l));
-    return c === 'glacier' ? this.glacier : c === 'canyon' ? this.canyon : null;
+    return c === 'glacier' ? this.glacier : c === 'canyon' ? this.canyon : c === 'forest' ? this.woods : null;
   }
   override frozen(l: number): boolean { return this.glacier !== null && characterOf(this.shape.faceOf(l)) === 'glacier'; }
   override sandy(l: number): boolean { return this.canyon !== null && characterOf(this.shape.faceOf(l)) === 'canyon'; }
-  override walled(l: number): boolean { return this.wallsAt(l) !== null; }
+  override walled(l: number): boolean { const face = this.dressAt(l); return face !== null && face !== this.woods; }
 
   override attach(gen: ChunkGenerator): void {
     // (what was laid out before the run was known is laid out again, as the slope's own hits are)
@@ -92,33 +99,54 @@ export class MountainPlacer extends FeaturePlacer {
 
   override lined(k: number, b: number): readonly Feature[] { return super.section(k, b); }
   override section(k: number, b = 0): readonly Feature[] {
-    const base = super.section(k, b), face = this.wallsAt(this.bandCenter(b));
+    const base = super.section(k, b), face = this.dressAt(this.bandCenter(b));
     return face ? face.dress(k, b, base) : base;
   }
-  override iceWalls(k: number, b: number): readonly IceWall[] { return this.wallsAt(this.bandCenter(b))?.walls(k, b) ?? NO_WALLS; }
+  override iceWalls(k: number, b: number): readonly IceWall[] { return this.dressAt(this.bandCenter(b))?.walls(k, b) ?? NO_WALLS; }
   override sectionReady(k: number, b: number): boolean {
-    return super.sectionReady(k, b) && (this.wallsAt(this.bandCenter(b))?.has(k, b, super.section(k, b)) ?? true);
+    return super.sectionReady(k, b) && (this.dressAt(this.bandCenter(b))?.has(k, b, super.section(k, b)) ?? true);
   }
   override adoptSection(k: number, b: number, list: Feature[], tunnels?: Tunnel[], walls: IceWall[] = []): void {
-    const face = this.wallsAt(this.bandCenter(b));
+    const face = this.dressAt(this.bandCenter(b));
     if (!face) { super.adoptSection(k, b, list, tunnels); return; }
-    const own = list.filter((f) => f.glacier || f.canyon);
-    super.adoptSection(k, b, own.length ? list.filter((f) => !f.glacier && !f.canyon) : list, tunnels);
+    const own = list.filter((f) => f.glacier || f.canyon || f.forest);
+    super.adoptSection(k, b, own.length ? list.filter((f) => !f.glacier && !f.canyon && !f.forest) : list, tunnels);
     face.adopt(k, b, super.section(k, b), own, walls);
   }
 
   override solidAt(x: number, z: number, radius: number, at?: number): 'tree' | 'rock' | 'obstacle' | null {
-    return this.obstacleAt(x, z, radius, at) ?? (this.inIce(x, z, radius, at) ? 'rock' : null);
+    return this.obstacleAt(x, z, radius, at) ?? (this.inWall(x, z, radius, at) ? 'rock' : null);
   }
-  private inIce(x: number, z: number, radius: number, at = -Infinity): boolean {
-    const sp = this.run;
-    if (!sp) return false;
-    sp.project(x, z, this.iceHint, this.iceLoc);
-    const s = (this.iceHint = Math.max(0, this.iceLoc[0]!)), l = this.iceLoc[1]!;
-    if (!this.walled(l)) return false;
+  override inWall(x: number, z: number, radius: number, at = -Infinity): boolean {
+    return this.wallsNear(x, z) && this.outOfWalls(radius, at) > 0;
+  }
+  override wallPush(x: number, z: number, radius: number, at: number, out: Vector3): number {
+    if (!this.wallsNear(x, z)) return 0;
+    const s = this.iceLoc[0]!, l = this.iceLoc[1]!, way = this.iceOut;
+    let d = this.outOfWalls(radius, at);
+    // (where blocks stand out over the outline: on the same way, until clear of them)
+    for (let r = radius; r < BLOCKS_OUT && this.inBlocks(d > 0 ? s + way[0]! * d : s, d > 0 ? l + way[1]! * d : l, at); ) d = this.outOfWalls((r += 0.3), at);
+    if (d <= 0) return 0;
+    const hd = this.run!.heading(s, l), ns = way[0]!, nl = way[1]!;
+    out.set(Math.sin(hd) * ns + Math.cos(hd) * nl, 0, -Math.cos(hd) * ns + Math.sin(hd) * nl);
+    return d;
+  }
+  /** World (x, z) in iceLoc: is it on a face with walls? */
+  private wallsNear(x: number, z: number): boolean {
+    if (!this.run) return false;
+    this.run.project(x, z, this.iceHint, this.iceLoc);
+    this.iceHint = Math.max(0, this.iceLoc[0]!);
+    return this.walled(this.iceLoc[1]!);
+  }
+  /** pushFromIce at iceLoc. (A wall stands inside its own section, or out over the seam to the right of it.) */
+  private outOfWalls(radius: number, at: number): number {
+    const s = this.iceLoc[0]!, l = this.iceLoc[1]!, k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
+    const d = this.sectionReady(k, b) ? pushFromIce(this.iceWalls(k, b), s, l, at, radius, this.snowAt, this.iceOut) : 0;
+    return d > 0 || !this.sectionReady(k, b - 1) ? d : pushFromIce(this.iceWalls(k, b - 1), s, l, at, radius, this.snowAt, this.iceOut);
+  }
+  private inBlocks(s: number, l: number, at: number): boolean {
     const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
-    // (a wall stands inside its own section, or out over the seam to the right of it)
-    for (let c = b - 1; c <= b; c++) if (this.sectionReady(k, c) && pushFromIce(this.iceWalls(k, c), s, l, at, radius, this.snowAt, this.iceOut) > 0) return true;
+    for (let c = b - 1; c <= b; c++) if (this.sectionReady(k, c) && inBlocks(this.iceWalls(k, c), s, l, at, 0.25, this.snowAt)) return true;
     return false;
   }
   private run: ChunkGenerator['spline'] | null = null;
