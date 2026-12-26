@@ -7,7 +7,7 @@ import { FACES } from '../src/terrain/MountainShape';
 import { QUEST } from '../src/vr/QualityProfile';
 
 type Inst = { count: number; geometry: { getAttribute(n: string): { count: number }; index: { count: number } | null } };
-const MESHES = ['trees', 'treesFar', 'treesDistant', 'birches', 'birchesFar'] as const;
+const MESHES = ['trees', 'treesFar', 'treesSpeck', 'birches', 'birchesFar'] as const;
 
 it('the forests of the tracks stay inside the headset budget, and no tree goes missing for it', async () => {
   const ctx: unknown = new Proxy({}, { get: () => () => ({ data: new Uint8ClampedArray(256 * 256 * 4) }), set: () => true });
@@ -23,10 +23,10 @@ it('the forests of the tracks stay inside the headset budget, and no tree goes m
   for (const id of ['the-long-one', 'timber-line', 'pillow-drop', 'skylight']) {
     const n = TRACKS.findIndex((d) => d.id === id);
     const t = trackNo(n)!, b = Math.round(t.centre / BAND), most = [0, 0];
-    const views = [Infinity, QUEST.distantTrees].map((distantTrees) => new TerrainRenderer(terrain, fp, {
-      seed, ahead: QUEST.nearAhead, cell: QUEST.nearCell, visualWidth: QUEST.nearWidth, treesPerChunk: QUEST.nearTrees, distantTrees,
+    const views = [false, true].map((light) => { const view = new TerrainRenderer(terrain, fp, {
+      seed, ahead: QUEST.nearAhead, cell: QUEST.nearCell, visualWidth: QUEST.nearWidth, treesPerChunk: QUEST.nearTrees,
       tileSplit: QUEST.nearTileSplit, rowsPerTile: QUEST.nearRowsPerTile, groundShadows: false, spread: true, faces: FACES,
-    }));
+    }); if (!light) (view as unknown as { speckFrom: number }).speckFrom = Infinity; return view; });
     for (let s = t.start; s < t.finish; s += 400) {
       const l = fp.corridorCenter(s, b);
       const [plain, light] = views.map((view, i) => {

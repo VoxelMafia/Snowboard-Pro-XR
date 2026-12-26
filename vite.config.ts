@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { loadingFiles } from './tools/loading/files';
 
 /**
  * Threads keep their worktrees and test builds in .tmp-* folders right beside src. Watching those too kept the dev
@@ -14,6 +15,7 @@ const aside = (file: string): boolean => {
 export default defineConfig(({ command }) => ({
   // GitHub Pages serves the build from /Snowboard-Pro-XR/; dev stays at /.
   base: command === 'build' ? '/Snowboard-Pro-XR/' : '/',
+  plugins: [loadingFiles()],
   server: { watch: { ignored: [aside] } },
   build: {
     // Publish the main ride and both standalone showcase pages.

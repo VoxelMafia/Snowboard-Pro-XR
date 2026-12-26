@@ -1,3 +1,4 @@
+import type { StuntKind } from '../physics/Stunts';
 import type { SuperKind } from '../physics/Bindings';
 /**
  * What a trick is worth, and how tricks link into a combo. Pure numbers in, numbers out: no clock,
@@ -30,7 +31,9 @@ export const POINTS = {
    * Super moves (feet out of the bindings in the air): this for the move, this for each second held
    * (up to superHoldMax s). With a spin or flip in the same air the whole rotation counts superSpin more.
    */
-  oneFoot: 300, oneFootPerSecond: 200, canCan: 450, canCanPerSecond: 250, noFoot: 600, noFootPerSecond: 300, superman: 850, supermanPerSecond: 350, boardOff: 1000, boardOffPerSecond: 400, superHoldMax: 2, superSpin: 1.3,
+  oneFoot: 300, oneFootPerSecond: 200, canCan: 450, canCanPerSecond: 250, noFoot: 600, noFootPerSecond: 300, superman: 850, supermanPerSecond: 350, boardOff: 1000, boardOffPerSecond: 400, headliner: 1300, headlinerPerSecond: 500, superHoldMax: 2, superSpin: 1.3,
+  /** Stunts on a rail, feet out of the bindings (src/physics/Stunts.ts): for the shape, for each second held (up to stuntHoldMax s), and what the same one is worth again on the same rail. */
+  flamingo: 250, flamingoPerSecond: 150, skyscraper: 900, skyscraperPerSecond: 350, whirlybird: 1100, whirlybirdPerSecond: 400, lighthouse: 1300, lighthousePerSecond: 450, stuntHoldMax: 4, /** The board hammered back on in the button moment (SlamMoment.ts). */ perfectSlam: 900, stuntAgain: 0.25,
   /** An edge catch pulled back: edgeSave + edgeSaveClose x how close it was (0..1). */
   edgeSave: 40, edgeSaveClose: 60,
 } as const;
@@ -71,7 +74,20 @@ export function superPoints(kind: SuperKind | '' | undefined, held: number): num
   if (kind === 'Can-can') return Math.round(POINTS.canCan + POINTS.canCanPerSecond * h);
   if (kind === 'No-foot') return Math.round(POINTS.noFoot + POINTS.noFootPerSecond * h);
   if (kind === 'Superman') return Math.round(POINTS.superman + POINTS.supermanPerSecond * h);
+  if (kind === 'Headliner') return Math.round(POINTS.headliner + POINTS.headlinerPerSecond * h);
   return Math.round(POINTS.boardOff + POINTS.boardOffPerSecond * h);
+}
+
+/** What a stunt on a rail is worth, held for `held` s; `again`: done before on the same way to the snow. */
+export function stuntPoints(kind: StuntKind, held: number, again: boolean): number {
+  if (kind === '') return 0;
+  const h = Math.min(POINTS.stuntHoldMax, held);
+  const p = kind === 'Flamingo' ? POINTS.flamingo + POINTS.flamingoPerSecond * h
+    : kind === 'Skyscraper' ? POINTS.skyscraper + POINTS.skyscraperPerSecond * h
+    : kind === 'Whirlybird' ? POINTS.whirlybird + POINTS.whirlybirdPerSecond * h
+    : kind === 'Lighthouse' ? POINTS.lighthouse + POINTS.lighthousePerSecond * h
+    : POINTS.headliner + POINTS.headlinerPerSecond * h;
+  return Math.round(p * (again ? POINTS.stuntAgain : 1));
 }
 
 export function butterPoints(held: number): number {
@@ -97,6 +113,8 @@ export interface TrickFacts {
   /** Super move held this air ('' = none) and for how long, s. Absent = none. */
   superKind?: SuperKind | '';
   superTime?: number;
+  /** Perfect slams since the last landing. */
+  slams?: number;
 }
 
 export function trickPoints(f: TrickFacts): number {
@@ -105,7 +123,7 @@ export function trickPoints(f: TrickFacts): number {
   if (f.superKind) rotation *= POINTS.superSpin;
   let p = rotation + grabPoints(f.grabTime, f.tweak) + superPoints(f.superKind, f.superTime ?? 0);
   if (f.switchTakeoff) p *= POINTS.switchTakeoff;
-  p += f.rail + f.airTime * POINTS.airPerSecond;
+  p += f.rail + (f.slams ?? 0) * POINTS.perfectSlam + f.airTime * POINTS.airPerSecond;
   if (f.switchLanding) p *= POINTS.switchLanding;
   p *= f.stomped ? POINTS.stomp : POINTS.sketchy;
   if (f.sweetSpot) p *= POINTS.sweetSpot;

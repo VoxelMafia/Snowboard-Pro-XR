@@ -2,6 +2,7 @@ import type { FlagStore } from '../flow/DreamPolicy';
 import { ROOM_SIZE, type Room } from '../net/Room';
 import type { Callout, TrickTracker } from '../training/TrickTracker';
 import { Leaderboard } from './Leaderboard';
+import { COMBO } from './Scoring';
 
 const KEY = 'sbx.scoreBest';
 /** Lines of the leaderboard shown while riding. */
@@ -26,6 +27,21 @@ export interface Words {
 }
 
 export interface Best { score: number; best: number; trick: string; combo: number }
+
+/** The best a device has seen. */
+export function storedBest(store: FlagStore): Best {
+  const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+  try {
+    const o = JSON.parse(store.get(KEY) ?? '{}') as Partial<Record<keyof Best, unknown>>;
+    return { score: n(o.score), best: n(o.best), trick: typeof o.trick === 'string' ? o.trick.slice(0, 40) : '', combo: n(o.combo) };
+  } catch { return { score: 0, best: 0, trick: '', combo: 0 }; } // damaged: no best yet
+}
+
+/** Another device's best joins this one's: of each the better. */
+export function joinBest(store: FlagStore, o: Best): void {
+  const p = storedBest(store);
+  store.set(KEY, JSON.stringify({ score: Math.max(p.score, o.score), best: Math.max(p.best, o.best), trick: o.best > p.best ? o.trick : p.trick, combo: Math.max(p.combo, o.combo) }));
+}
 
 /**
  * The competition every ride is: points from the first drop-in to the end of the session, counted
@@ -59,6 +75,19 @@ export class Competition implements Words {
   trickSeq = 0;
   trickText = '';
   trickPoints = '';
+  /** The multiplier it brought the chain to, "x3"; '' for a trick on its own. */
+  trickChain = '';
+  /** What the line is: a trick, a small thing (an edge saved, a hop), a fall, or a call that is no trick (a countdown, a finish). */
+  trickKind: 'trick' | 'small' | 'fall' | 'call' = 'trick';
+  /** Moves with every chain of two tricks or more that is banked: "Combo x3" and what it brought, "+4,530". */
+  bankSeq = 0;
+  bankName = '';
+  bankText = '';
+  /** Seconds left before the chain banks, as a share of the whole (0 without a chain). */
+  get chainLeft(): number {
+    const c = this.tracker.chain;
+    return c.links > 1 ? Math.max(0, Math.min(1, c.timer / COMBO.window)) : 0;
+  }
   /** The short leaderboard: `listCount` lines, the local rider's at `listMine` (-1: none). */
   listCount = 0;
   listMine = -1;
@@ -74,15 +103,17 @@ export class Competition implements Words {
   private readonly places = new Int8Array(LIST);
 
   constructor(private readonly tracker: TrickTracker, private readonly store: FlagStore) {
-    try {
-      const o = JSON.parse(store.get(KEY) ?? '{}') as Partial<Record<keyof Best, unknown>> | null;
-      const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
-      if (o && typeof o === 'object') Object.assign(this.personal, { score: n(o.score), best: n(o.best), combo: n(o.combo), trick: typeof o.trick === 'string' ? o.trick.slice(0, 40) : '' });
-    } catch { /* damaged: no best yet */ }
-    if (this.personal.score > 0) this.soloBest = `Best ${points(this.personal.score)}`;
+    this.load();
     tracker.onTrick = (c) => this.onTrick(c);
-    tracker.onBank = (p) => this.onBank(p);
+    tracker.onBank = (p, links) => this.onBank(p, links);
     tracker.onDrop = () => { this.comboText = ''; this.version++; };
+  }
+
+  /** Read this device's best (again: a save code was loaded). */
+  load(): void {
+    Object.assign(this.personal, storedBest(this.store));
+    this.soloBest = this.personal.score > 0 ? `Best ${points(this.personal.score)}` : '';
+    this.news = true;
   }
 
   /** Once a frame. Allocates nothing unless the board or the room changed. */
@@ -145,6 +176,14 @@ export class Competition implements Words {
     return lines.join('\n');
   }
 
+  /** Points won beside the tricks (a mini game). */
+  prize(won: number): void {
+    this.score += won;
+    this.pointsText = points(this.score);
+    this.news = true;
+    this.version++;
+  }
+
   /** Nothing counts (the dream line rides by itself). */
   paused = false;
 
@@ -152,6 +191,8 @@ export class Competition implements Words {
   call(text: string, small = ''): void {
     this.trickText = text;
     this.trickPoints = small.toUpperCase();
+    this.trickChain = '';
+    this.trickKind = 'call';
     this.trickSeq++;
   }
 
@@ -161,13 +202,18 @@ export class Competition implements Words {
     this.trickPoints = c.points > 0 ? `+${points(c.points)}` : '';
     this.trickSeq++;
     if (c.points > this.best) { this.best = c.points; this.trick = c.trick.slice(0, 40); this.news = true; }
+    this.trickKind = c.verdict === 'BAIL' ? 'fall' : c.points > 0 && c.points < 150 ? 'small' : c.points > 0 ? 'trick' : 'call';
     const chain = this.tracker.chain;
+    this.trickChain = c.points > 0 && chain.multiplier > 1 ? `x${chain.multiplier}` : '';
+    if (chain.links > 0) this.chainTimes = chain.multiplier;
     const combo = chain.links > 1 ? `x${chain.multiplier}  ${points(chain.value)}` : '';
     if (combo !== this.comboText) { this.comboText = combo; this.version++; }
   }
 
-  private onBank(banked: number): void {
+  private chainTimes = 1;
+  private onBank(banked: number, links: number): void {
     if (this.paused) return;
+    if (links > 1) { this.bankName = this.chainTimes > 1 ? `Combo x${this.chainTimes}` : 'Combo'; this.bankText = `+${points(banked)}`; this.bankSeq++; }
     this.score += banked;
     if (banked > this.combo) this.combo = banked;
     this.pointsText = points(this.score);

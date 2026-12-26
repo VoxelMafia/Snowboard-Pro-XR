@@ -1,5 +1,7 @@
 import './touch.css';
+import type { SlamMoment } from '../physics/SlamMoment';
 import { PAD, setStandInPad, type PadLike } from './GamepadInput';
+import type { Doing } from './RideHints';
 
 /**
  * Touch controls for phones and tablets. They are a pad drawn on the glass: two thumb sticks and a
@@ -35,6 +37,8 @@ export function wantsTouch(params: URLSearchParams): boolean {
 const TRAVEL = 44; // px from the centre of a stick to its rim
 /** A thumb on glass moves less and feels no spring: the stick answers sooner than a real one (the pad's own curve comes on top). */
 const SHAPE = 0.62;
+/** How far from the middle of the glowing spot a tap still counts, px: a thumb in a hurry. */
+const SPOT_REACH = 80;
 const HOLD_AGAIN = 0.5; // s the new-run button is held before it counts
 interface Key { readonly el: HTMLElement; readonly index: number; readonly reach: number; x: number; y: number; id: number }
 interface Stick { readonly ring: HTMLElement; readonly knob: HTMLElement; readonly axis: number; id: number; cx: number; cy: number; x: number; y: number; kx: number; ky: number; homeX: number; homeY: number; drawn: number }
@@ -48,12 +52,19 @@ export class TouchControls {
   onMenu: (() => void) | null = null;
   /** A finger came down anywhere on the controls (up from a fall, wake the sound). */
   onTouch: (() => void) | null = null;
+  /** The button moment: a glowing spot at `spotX`, `spotY` on the glass to tap. */
+  moment: SlamMoment | null = null;
+  spotX = 0;
+  spotY = 0;
   private readonly root = document.createElement('div');
+  private readonly turn = document.createElement('div');
+  private readonly upright = matchMedia('(orientation: portrait)');
   private readonly keys: Key[] = [];
   private readonly sticks: Stick[] = [];
   private readonly friend: HTMLElement;
   private readonly grab: HTMLElement;
   private readonly brake: HTMLElement;
+  private readonly jump: HTMLElement;
   private readonly moves: (TypedMove | null)[] = [];
   private againId = -1;
   private againTime = 0;
@@ -77,13 +88,13 @@ export class TouchControls {
     root.hidden = true;
     const add = (cls: string, text = ''): HTMLElement => { const e = document.createElement('div'); e.className = cls; e.textContent = text; root.appendChild(e); return e; };
     for (let i = 0; i < 2; i++) {
-      this.sticks.push({ ring: add('ring'), knob: add('knob'), axis: i * 2, id: -1, cx: 0, cy: 0, x: 0, y: 0, kx: 0, ky: 0, homeX: 0, homeY: 0, drawn: -1 });
+      this.sticks.push({ ring: add(i ? 'ring' : 'ring steer'), knob: add(i ? 'knob' : 'knob steer'), axis: i * 2, id: -1, cx: 0, cy: 0, x: 0, y: 0, kx: 0, ky: 0, homeX: 0, homeY: 0, drawn: -1 });
     }
     const key = (cls: string, text: string, index: number, reach: number): HTMLElement => { const el = add(`key ${cls}`, text); this.keys.push({ el, index, reach, x: 0, y: 0, id: -1 }); return el; };
-    key('jump', 'JUMP', PAD.A, 62);
+    this.jump = key('jump', 'JUMP', PAD.A, 62);
     this.brake = key('brake', 'BRAKE', PAD.LT, 46);
     this.grab = key('grab', 'GRAB', PAD.X, 46);
-    // Super moves: the feet out of the bindings (the pad's LB / RB). They only do anything in the air, and only light up there.
+    // Super moves: the feet out of the bindings (the pad's LB / RB). They only do anything in the air and on rails, and only light up there.
     key('foot foot-l', 'L FOOT', PAD.LB, 34);
     key('foot foot-r', 'R FOOT', PAD.RB, 34);
     key('small menu-key', '\u2261', -1, 30);
@@ -92,7 +103,7 @@ export class TouchControls {
     this.friend.hidden = true;
     key('small again-key', '\u21BA', -2, 30);
     key('small foot-key', '\u{1F97E}', 13, 30); // off the board and on again (the pad's D-pad down)
-    const turn = document.createElement('div');
+    const turn = this.turn;
     turn.className = 'turn-phone';
     turn.innerHTML = '<span>\u{1F4F1}</span>Turn your phone sideways to ride<small>Tap to play upright</small>';
     turn.addEventListener('click', () => turn.remove());
@@ -138,6 +149,9 @@ export class TouchControls {
     e.preventDefault();
     this.onTouch?.();
     const x = e.clientX, y = e.clientY;
+    // The glowing spot of the button moment comes before everything else.
+    const m = this.moment;
+    if (m?.open && Math.hypot(x - this.spotX, y - this.spotY) < SPOT_REACH) { m.strike(); return; }
     // A button under the finger first (the nearest one within reach), else the stick of that half.
     let best: Key | null = null, bestD = 1e9;
     for (let i = 0; i < this.keys.length; i++) {
@@ -228,17 +242,31 @@ export class TouchControls {
     } catch { /* an iPhone has no full screen for pages */ }
   }
 
+  /** "Turn your phone" lies over the picture: nothing can be read or steered under it. */
+  get covered(): boolean { return this.upright.matches && this.turn.isConnected; }
+
+  private asked: Doing | null = null;
+
+  /** The first ride's hint asks for this: its button (or the left stick, which is unseen until a thumb is on it) lights up. */
+  ask(what: Doing | null): void {
+    if (what === this.asked) return;
+    if (this.asked) this.root.classList.remove(`ask-${this.asked}`);
+    if (what) this.root.classList.add(`ask-${what}`);
+    this.asked = what;
+  }
+
   private air = false;
   private word = 'GRAB';
 
   /** What the grab key does here: a grab, taking the helicopter at the start, or skipping the flight. */
-  grabIs(word: 'GRAB' | 'HELI' | 'SKIP'): void {
+  grabIs(word: 'GRAB' | 'HELI' | 'SKIP' | 'SLED' | 'OFF'): void {
     if (word === this.word) return;
     this.word = this.grab.textContent = word;
     this.brake.textContent = word === 'SKIP' ? 'DOWN' : 'BRAKE';
+    this.jump.textContent = word === 'OFF' ? 'GAS' : 'JUMP';
   }
 
-  /** Once per rendered frame. `show` false hides the controls (menu up, headset on) and lets every finger go; `air`: the rider is in the air (the foot keys light up). */
+  /** Once per rendered frame. `show` false hides the controls (menu up, headset on) and lets every finger go; `air`: the rider is in the air or on a rail (the foot keys light up). */
   frame(dt: number, show: boolean, inRoom: boolean, air = false): void {
     if (show !== this.shown) {
       this.shown = show;

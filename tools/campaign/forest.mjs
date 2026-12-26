@@ -26,17 +26,17 @@ for (const place of tracks.split(',')) {
   for (const t of at) { // (looked for by a clock: asking frame by frame would stand still with the frozen picture)
     if (!(await p.waitForFunction(() => window.__freeze, null, { timeout: 90000, polling: 100 }).catch(() => null))) { console.log(track, 'never came to', t); break; }
     const r = await p.evaluate(([from, sharp]) => {
-      const { terrainView: tv, renderer: R, scene, camera, quality } = window.__game, fine = R.getPixelRatio(), all = [];
-      const forest = ['trees', 'treesFar', 'treesDistant', 'birches', 'birchesFar'].map((k) => tv[k]).filter(Boolean);
+      const { terrainView: tv, renderer: R, scene, camera } = window.__game, fine = R.getPixelRatio(), all = [], usual = tv.speckFrom;
+      const forest = ['trees', 'treesFar', 'treesSpeck', 'birches', 'birchesFar'].map((k) => tv[k]).filter(Boolean);
       const draw = () => { R.info.reset(); R.render(scene, camera); return R.info.render.triangles; };
       R.info.autoReset = false; R.setPixelRatio(fine * sharp);
       for (const d of from) {
-        tv.distantTrees = d || Infinity; tv.packTrees();
+        tv.speckFrom = d || Infinity; tv.packTrees();
         const triangles = draw(), shot = R.domElement.toDataURL('image/png'), n = forest.map((m) => m.count), seen = forest.map((m) => m.visible);
         forest.forEach((m) => { m.visible = false; }); const bare = draw(); forest.forEach((m, i) => { m.visible = seen[i]; });
         all.push({ d, triangles, forest: triangles - bare, n, shot });
       }
-      const size = R.domElement.height; R.setPixelRatio(fine); R.info.autoReset = true; tv.distantTrees = quality.distantTrees; tv.packTrees();
+      const size = R.domElement.height; R.setPixelRatio(fine); R.info.autoReset = true; tv.speckFrom = usual; tv.packTrees();
       return { all, size, fov: camera.fov };
     }, [from, Number(flags.sharp ?? 1)]);
     for (const a of r.all) {
