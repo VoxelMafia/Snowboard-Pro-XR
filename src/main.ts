@@ -61,6 +61,7 @@ import { Framing } from './menu/Framing';
 import { GameMenu } from './menu/GameMenu';
 import { DreamCamera, SaverPage, Screensaver, watchInput } from './flow/Screensaver';
 import './flow/screensaver.css';
+import { RoomGames, type GameRider } from './games/RoomGames';
 import { Competition, points } from './score/Competition';
 import { ScoreHud } from './score/ScoreHud';
 import { TrickWords } from './score/TrickWords';
@@ -553,8 +554,9 @@ const foot = new OnFoot({
 const lineOfDay = new LineOfDay(browserStore());
 // The campaign (src/campaign): tracks that never change on the flanks of the mountain, alone or with the room.
 const scoreBook = new LocalBook(browserStore());
+const bigWords = (text: string, small = ''): void => { competition.call(text, small); if (text.length === 1 || text === 'Go!') sound.playOneShot('takeoff', text === 'Go!' ? 0.5 : 0.3, text === 'Go!' ? 1.6 : 1, 3200); };
 const campaign = new Campaign(room, scoreBook, {
-  say: (text, small = '') => { competition.call(text, small); if (text.length === 1 || text === 'Go!') sound.playOneShot('takeoff', text === 'Go!' ? 0.5 : 0.3, text === 'Go!' ? 1.6 : 1, 3200); },
+  say: bigWords,
   lift: () => backOnBoard(0, 8),
   restart: () => goingTo.then(() => { if (flow.restart() && xr.active) comfort.blink(); }),
   ride: () => goingTo.then(() => { if (menu.open) { menu.hide(); menu.onPlay?.(); } }),
@@ -578,6 +580,12 @@ const dress = new Dress(wardrobe, riderModel, rig.board, spray);
 wardrobe.onChange = () => dress.update();
 dress.update();
 menu.setLooks(wardrobe, (kind) => { if (kind === 'trail') spray.land(renderPos, 7, 1); });
+// Mini games by chance while friends ride the free mountain together (src/games).
+const games = new RoomGames(room, campaign.party, tricks, bus, {
+  say: bigWords, ride: () => campaign.hooks.ride(), prize: (won) => competition.prize(won), at: () => physics.state.position,
+  tick: () => { sound.playOneShot('takeoff', 0.25, 1.3, 3200); if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.35, 0.05); else padPlay.pulse(0.3, 0.2, 0.06); },
+});
+const gameRider: GameRider = { riding: false, under: false, grounded: true, rail: false, crashed: false };
 const friendLoc = new Float64Array(2);
 const startHint = new StartHint();
 const gapWatch = new GapWatch(), wedged = new Wedged();
@@ -594,7 +602,7 @@ const timePick = new TimePicker();
 let timeSentAt = 0;
 {
   const snowballs = room.onData;
-  room.onData = (f, d) => { if (!campaign.party.hear(f, d) && !(f.minds && timePick.hear(d))) snowballs?.(f, d); };
+  room.onData = (f, d) => { if (!campaign.party.hear(f, d) && !games.hear(f, d) && !(f.minds && timePick.hear(d))) snowballs?.(f, d); };
 }
 const canPickTime = (): boolean => (room.state !== 'in' || room.host) && !campaign.track;
 const pickTime = (by = 1): void => {
@@ -1548,6 +1556,11 @@ function renderFrame(alpha: number): void {
   updateRoom(dt, now);
   competition.update(room, dt);
   campaign.frame(dt, competition.comboText);
+  gameRider.under = flow.state === 'run' || flow.state === 'crash';
+  gameRider.riding = (gameRider.under || flow.state === 'hold') && !foot.active && !heliRide.active;
+  gameRider.grounded = s.grounded; gameRider.rail = !!s.rail; gameRider.crashed = s.crashed;
+  games.frame(dt, !campaign.track, gameRider);
+  if (!campaign.track) competition.over = games.words;
   goingTo.frame();
   trackMarks.update(origin);
   if (scoreHud) {
@@ -2105,7 +2118,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, (
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { campaign, origin, sound, foot, room, competition, spray, friends, menu, trickWords, saver, heli, heliStop, heliBoard, heliRide, takeHeli, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { campaign, games, origin, sound, foot, room, competition, spray, friends, menu, trickWords, saver, heli, heliStop, heliBoard, heliRide, takeHeli, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
@@ -2477,6 +2490,7 @@ campaign.open(params.has('today') ? lineOfDay.track.id : params.get('track'));
 goingTo.frame(true); // (the start picture is still up: the place is laid out behind it)
 menu.setTracks(campaign, lineOfDay);
 if (mountainMap) menu.setMap(mountainMap);
+menu.setGames(games);
 settings.onChange = (what) => {
   if (what === 'view') playView = settings.now.view;
   else if (what === 'scores') scoreOn = settings.now.scores;

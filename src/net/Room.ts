@@ -143,6 +143,9 @@ export class Room {
     this.onChange?.();
   }
 
+  /** What the friends know you by (their Friend.id for you); '' outside a room. */
+  get id(): string { return this.me?.address ?? ''; }
+
   /** You mind the room's door: the game host (picks the time of day for everyone). */
   get host(): boolean { return this.door !== null; }
 

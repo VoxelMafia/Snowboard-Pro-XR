@@ -78,7 +78,7 @@ export class Campaign implements Words {
   private lastS = 0;
   private corner = '';
 
-  constructor(private readonly room: Room, readonly book: ScoreBook, private readonly hooks: CampaignHooks) {
+  constructor(private readonly room: Room, readonly book: ScoreBook, readonly hooks: CampaignHooks) {
     this.party = new TrackParty(room, {
       chosen: (code) => this.set(code === 0 ? null : TRACKS.find((t) => trackCode(t.id) === code)?.id ?? null),
       round: (count) => { this.said = Math.ceil(count); this.hooks.ride(); this.hooks.restart(); },
