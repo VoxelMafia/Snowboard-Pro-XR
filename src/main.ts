@@ -120,6 +120,8 @@ import { trackNo, TRACKS } from './campaign/Tracks';
 import { hintFor, StartHint } from './campaign/StartHint';
 import { TrackMarks } from './campaign/TrackMarks';
 import { CarSave } from './progress/CarSave';
+import { type HeliPeak, MARKS_KM } from './progress/Progress';
+import { MountainMap } from './app/MountainMap';
 import { SummitDecision } from './avalanche/SummitDecision';
 import { AvalancheUi } from './avalanche/AvalancheUi';
 import { SlabRelease, SwimMeter } from './avalanche/SlabRelease';
@@ -530,7 +532,9 @@ const friendLoc = new Float64Array(2);
 const startHint = new StartHint();
 const gapWatch = new GapWatch();
 /** To a track's start and back: the mountain thread lays it out before the rider is there. */
-const goingTo = new Arrival(() => { const at = campaign.bound; return !at || !mountains[0] || mountains[0].there(at.s, at.l); });
+/** The peak picked on the mountain map, until the rider stands on it. */
+let headed: { s: number; l: number } | null = null;
+const goingTo = new Arrival(() => { const at = campaign.bound ?? headed; return !at || !mountains[0] || mountains[0].there(at.s, at.l); });
 campaign.allOpen = params.has('unlock');
 const trackMarks = new TrackMarks(spline, features);
 scene.add(trackMarks.group);
@@ -1797,7 +1801,8 @@ function renderFrame(alpha: number): void {
   renderer.info.reset();
   if (post) post.dream = flow.state === 'dream' ? 1 : 0;
   ownShade?.draw(renderer, (riderModel.root.visible ? riderModel : xr.active ? xr.rig.body : rig.pov).centre(ownShadeAt), SUN_DIR);
-  if (post && !xr.active) post.render(dt);
+  if (mountainMap?.frame(dt, camera.aspect, menu.onMap && !saver.on && !xr.active, menu.inMap)) mountainMap.render(renderer);
+  else if (post && !xr.active) post.render(dt);
   else renderer.render(scene, camera);
   heli?.giveBack(camera);
   updateBoard(dt);
@@ -2221,7 +2226,7 @@ function updateHeli(dt: number): void {
   if (menu.open && (here || atHeli) && !saver.on && !xr.active) {
     if (heli.state === 'lent') heliRide.giveBack(); // (still on its way after a flight)
     if (atHeli) heli.open(); else if (!heli.on) heli.arrive(s.position.x, s.position.z, yawDown(riderS, riderL));
-    heli.aim(menu.page);
+    heli.aim(menu.page === 'map' ? 'tracks' : menu.page);
   } else if (heli.on) heli.leave(xr.active || saver.on);
   // The ride went on somewhere else: the dream run, the dream line, a new run from the top.
   if (heli.state !== 'off' && (flow.state === 'dream' || saver.on || (heli.view > 0 && Math.hypot(s.position.x - heli.spot.x, s.position.z - heli.spot.z) > 400))) heli.clear();
@@ -2272,6 +2277,7 @@ function showBoard(at = 0): void {
     { text: 'New run from the summit', run: () => { closeBoard(); if (flow.restart()) comfort.blink(); } },
   ];
   if (tracks) lines.push({ text: 'Tracks', run: showTracks });
+  if (world.shape) lines.push({ text: 'Peaks', run: showPeaks });
   const radioAt = lines.length;
   lines.push({ text: 'Radio', value: now.radio ? 'On' : 'Off', run: () => { settings.set('radio', !settings.now.radio); showBoard(radioAt); } });
   lines.push({ text: 'Points while riding', value: now.scores ? 'On' : 'Off', run: () => { settings.set('scores', !settings.now.scores); showBoard(radioAt + 1); } });
@@ -2284,6 +2290,13 @@ function showTracks(): void {
   if (t.canPick) lines.push({ text: 'Free ride', run: () => { closeBoard(); t.pick(null); leaveHeli(); } });
   lines.push({ text: 'Back', run: () => showBoard() });
   heliBoard?.show('Tracks', lines, camera, lines.findIndex((l) => l.run));
+}
+/** The peaks of the mountain map, for the headset. */
+function showPeaks(): void {
+  const { progress } = carSave;
+  const lines: Line[] = progress.peaks.map((p) => ({ text: p.name, value: progress.unlocked(p) ? '' : `Car at ${MARKS_KM[p.level - 1]} km`, ...(progress.unlocked(p) ? { run: () => { closeBoard(); rideFrom(p); leaveHeli(); } } : {}) }));
+  lines.push({ text: 'Back', run: () => showBoard() });
+  heliBoard?.show('Where to?', lines, camera, 0);
 }
 /** The way down the hill at (s, l), as a turn from +z. */
 function yawDown(s: number, l: number): number {
@@ -2329,9 +2342,21 @@ menu.onPlay = () => {
   if (physics.state.holding) desktop.setDropIn(true);
   campaign.play();
 };
+/** Free from a peak's top: from the mountain map, or the helicopter's board in the headset. */
+function rideFrom(p: HeliPeak): void {
+  carSave.progress.pickPeak(p.id);
+  dropAt = null;
+  campaign.leave();
+  headed = p;
+  sittings++; // (who picks a place wants that one: no dream first)
+  goingTo.then(() => { headed = null; if (flow.restart() && xr.active) comfort.blink(); });
+  goingTo.then(() => { if (menu.open) { menu.hide(); menu.onPlay?.(); } });
+}
+const mountainMap = world.shape && useMenu ? new MountainMap(world, seed, quality.name !== 'desktop', campaign, carSave.progress, { rider: () => (flow.state === 'run' && !flow.dreaming ? { s: riderS, l: riderL } : null), peak: rideFrom }) : null;
 campaign.open(params.get('track'));
 goingTo.frame(true); // (the start picture is still up: the place is laid out behind it)
 menu.setTracks(campaign);
+if (mountainMap) menu.setMap(mountainMap);
 settings.onChange = (what) => {
   if (what === 'view') playView = settings.now.view;
   else if (what === 'scores') scoreOn = settings.now.scores;

@@ -301,3 +301,57 @@
   .menu .rank { display: none; }
   .menu .bar a { display: none; }
 }
+
+/* --- Where to? The names stand on the picture of the whole mountain, over the whole screen --- */
+.menu[data-page=map] :is(h1, .line, .dock, .prompts, .bar) { position: relative; z-index: 1; }
+.menu[data-page=map] .panel { grid-area: 1 / 1 / -1 / -1; position: relative; width: 100%; margin: 0; padding: 0; background: none; clip-path: none; }
+.menu.inside[data-page=map] .screen { background: linear-gradient(90deg, rgba(10, 20, 36, .8), rgba(10, 20, 36, .58) 20%, rgba(10, 20, 36, .16) 36%, rgba(10, 20, 36, 0) 48%), linear-gradient(180deg, rgba(10, 20, 36, .4), rgba(10, 20, 36, 0) 16%); }
+.menu .where { position: absolute; inset: 0; display: grid; grid-template: 'sides' auto 'open' minmax(0, 1fr) 'told' auto / minmax(0, 1fr); gap: .5em; padding: 4em 0 0 calc(34cqw + 1em); box-sizing: border-box; touch-action: none; cursor: grab; }
+.menu .where:active { cursor: grabbing; }
+.menu .sides { grid-area: sides; justify-self: center; display: grid; grid-template-columns: repeat(4, minmax(0, 11em)); gap: .3em; width: 100%; justify-content: center; z-index: 2; }
+.menu .sides button { display: flex; flex-direction: column; align-items: center; padding: .35em .3em; line-height: 1.2; text-align: center; background: rgba(8, 16, 30, .62); }
+.menu .sides small { font-size: .8em; font-weight: 500; opacity: .85; }
+.menu .sides [aria-pressed=true] { box-shadow: inset 0 -.2em var(--neon); }
+.menu .open { grid-area: open; pointer-events: none; }
+.menu .told { grid-area: told; justify-self: center; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 .9em; min-height: 1.4em; padding: .5em 1.1em; border-radius: .2em; background: rgba(8, 16, 30, .72); text-align: center; pointer-events: none; }
+.menu .told strong { font: 400 1.35em/1.2 Anton, Impact, system-ui, sans-serif; text-transform: uppercase; color: var(--neon); }
+.menu .told small:empty { display: none; }
+.menu .where > :is(.spot, .dot, .lead, .you) { position: absolute; left: 0; top: 0; transition: opacity .25s; }
+.menu .where.turning > :is(.spot, .dot, .lead, .you) { opacity: 0; transition: none; }
+.menu .where > .spot { min-height: 1.9em; padding: .1em .6em; display: flex; align-items: center; gap: .4em; white-space: nowrap; line-height: 1.2; background: rgba(8, 16, 30, .78); z-index: 1; }
+.menu .where > .spot.on { background: var(--snow); color: var(--ink); z-index: 2; }
+.menu .where > .spot[aria-pressed=true] { box-shadow: inset 0 0 0 .13em var(--neon); }
+.menu .where > .spot.locked { color: var(--mist); font-weight: 500; }
+.menu .where > .spot.locked.on { color: var(--ink); }
+.menu .spot i { flex: none; width: .8em; height: .8em; border-radius: 50%; background: #cd8b4f; box-shadow: 0 0 0 .12em rgba(10, 20, 36, .8); }
+.menu .spot i[class=''] { display: none; }
+.menu .spot i.silver { background: #dfe7ef; }
+.menu .spot i.gold { background: #ffd23e; }
+/* A padlock: its body, and the bow over it. */
+.menu .spot i.lock { position: relative; width: .74em; height: .56em; margin-top: .3em; border-radius: .12em; background: currentColor; box-shadow: none; }
+.menu .spot i.lock::before { content: ''; position: absolute; left: .12em; bottom: 100%; width: .5em; height: .36em; box-sizing: border-box; border: .11em solid currentColor; border-bottom: 0; border-radius: .25em .25em 0 0; }
+.menu .where > .lead { width: 1px; height: 1px; transform-origin: 0 0; background: rgba(255, 255, 255, .85); pointer-events: none; }
+.menu .where > .dot { width: 0; height: 0; cursor: pointer; }
+.menu .dot::before { content: ''; position: absolute; width: .62em; height: .62em; left: -.31em; top: -.31em; border-radius: 50%; background: var(--snow); box-shadow: 0 0 0 .16em var(--ink); }
+.menu .dot.to-peak::before { border-radius: 0; background: var(--neon); clip-path: polygon(50% 0, 100% 100%, 0 100%); width: 1em; height: .9em; left: -.5em; top: -.6em; }
+.menu .dot { filter: drop-shadow(0 0 2px var(--ink)) drop-shadow(0 0 2px var(--ink)); }
+.menu .dot.locked::before { background: var(--mist); }
+.menu .dot.on::before { background: var(--neon); }
+.menu .where > .you { width: 0; font-style: normal; font-weight: 700; font-size: .85em; text-indent: .7em; white-space: nowrap; color: var(--ink); pointer-events: none; text-shadow: 0 0 .4em #fff; }
+.menu .you::before { content: ''; position: absolute; width: .8em; height: .8em; left: -.4em; top: .3em; border-radius: 50%; background: #ff5a2a; box-shadow: 0 0 0 .2em #fff; }
+@container menu (max-height: 560px) or (max-width: 760px) or (max-aspect-ratio: 1/1) {
+  .menu.inside[data-page=map] .screen { background: linear-gradient(180deg, rgba(10, 20, 36, .5), rgba(10, 20, 36, 0) 16%); }
+  .menu[data-page=map] .panel { grid-area: 2 / 1 / -1 / -1; }
+  .menu .where { padding: 0; gap: .3em; }
+  .menu .told { padding: .3em .8em; }
+}
+@container menu (max-height: 560px) and (min-aspect-ratio: 1001/1000) {
+  .menu .sides button { flex-direction: row; justify-content: center; gap: .6em; min-height: 2em; padding: .1em .3em; }
+  .menu .sides { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .menu .where > .spot { min-height: 1.75em; }
+}
+@container menu (max-aspect-ratio: 1/1) {
+  .menu .sides span { font-size: .85em; }
+  .menu .sides small { font-size: .72em; }
+  .menu .where > .spot { font-size: .87em; padding: .1em .45em; }
+}

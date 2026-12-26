@@ -152,6 +152,13 @@ export class Campaign implements Words {
     if (this.track || (this.room.state === 'in' && this.canPick)) this.pick(null);
   }
 
+  /** To the endless mountain, and from its own start (a peak): not on from where it was left for a track. */
+  leave(): void {
+    if (!this.canPick && this.track) return;
+    if (this.canPick) this.party.choose(0);
+    this.track = this.run = this.back = null;
+  }
+
   private set(id: string | null): void {
     if (id === this.current) return;
     if (!this.track && id !== null) this.back = this.hooks.place();
