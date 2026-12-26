@@ -41,6 +41,7 @@ const PAST_POINT = 0.05;
 const SCHRUND_S = 470, SCHRUND_NEAR = 170;
 
 export class GlacierFace extends WalledFace {
+  protected override readonly minds = false;
   override forget(): void { super.forget(); this.steeps.clear(); }
 
   // --- What the ice does where ------------------------------------------------------------------------

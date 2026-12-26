@@ -280,6 +280,12 @@ export class MountainShape {
     return floor === Infinity ? h : cutTo(h, floor - this.profile!.y(s));
   }
 
+  /** How far (s, l) is from the middle of the nearest way out of a hollow, metres; Infinity where none is near. */
+  wayOff(s: number, l: number): number {
+    const i = this.faceOf(l), u = l - this.faces[i]!.centre;
+    return i === 0 || this.seed !== WAYS_SEED || Math.abs(u) < LINES ? Infinity : (this.ways[i] ??= new WaysOut(i)).off(s, u);
+  }
+
   /** Does the mountain add nothing at (s, l) to the plain slope's own shape? (On today's face, round the line down its middle.) */
   private plain(s: number, l: number): boolean {
     return this.faceOf(l) === 0 && this.own(s, l) >= 1 && this.summit(s, l) === this.shoulder(s, l) && this.ridge(s, l) === 0 && this.ribs(s, l) === 0;

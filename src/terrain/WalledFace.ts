@@ -21,6 +21,8 @@ export const RAMP = 18;
 const LANE = 12.5;
 /** A wall's blocks reach this far past half its thickness: they jut and lean, and pieces lie at its foot, m. */
 export const FOOT = 2;
+/** Half the way that stays open down every bed that lets a hollow out (WaysOut), m: between walls, and beside a rail. */
+const BED_WALL = 13, BED_RAIL = 9, BED_CUT = 6;
 /** From this far above, m, a wall has to be in sight, from an eye this high. */
 export const SIGHT = 90;
 const EYE = 1.9;
@@ -130,6 +132,8 @@ export abstract class WalledFace {
   protected readonly stone: boolean = false;
   /** Its walls stand this far from a campaign track's sections, m; its hits may come nearer. */
   protected readonly trackClear: number = 62;
+  /** Is all it lays laid clear of the ways out of the hollows (else only its walls are cut there, and its hits stay where they were before there were any)? */
+  protected readonly minds: boolean = true;
   /** Section (k, b)'s own hits, and the walls that belong to them. */
   protected abstract own(k: number, b: number): Own;
   /** The section's walls round these hits, into `lines` (which has its fins already). */
@@ -235,6 +239,11 @@ export abstract class WalledFace {
       patch.s = s + step / 2; patch.lateral = l + step / 2; patch.width = step;
       if (!fp.wildGround(patch.s, patch.lateral, clear) || fp.blocked(patch, 2) || this.shape.own(patch.s, patch.lateral) < 0.75) free.take(s, s + step, l, l + step);
     }
+    // The ways out of the hollows: a wall across one would close it again.
+    if (this.minds) for (let i = 0; i < free.ns; i++) for (let j = 0; j < free.nl; j++) {
+      const s = s0 + (i + 0.5) * CELL, l = l0 + (j + 0.5) * CELL;
+      if (this.shape.wayOff(s, l) < (wall ? BED_WALL : BED_RAIL)) free.take(s - 1, s + 1, l - 1, l + 1);
+    }
     for (const p of fp.peaks) free.take(p.s - 60, p.s + 60, p.l - 70, p.l + 70);
     if (wall) {
       free.take(s0, s0 + ENDS, l0, l1); free.take(s0 + L - ENDS, s0 + L, l0, l1);
@@ -267,8 +276,20 @@ export abstract class WalledFace {
     const lines: Point[][] = [], own = sheet.fins ? { hits: sheet.list.slice(sheet.base.length), fins: sheet.fins } : this.own(k, b);
     lines.push(...own.fins);
     if (this.open(k, b)) this.raise(k, b, [...this.around(k, b), ...own.hits], lines);
-    let n = 0;
-    return (sheet.plans = lines.map((path) => ({ id: (k * 64 + n++) * 65536 + (b + 32768), path, ...(this.stone ? { stone: true } : {}) })));
+    // (what is left of a cut wall keeps its number, so the walls that stay are the same as ever)
+    const plans: IceWallPlan[] = [];
+    let n = lines.length;
+    lines.forEach((path, i) => this.cut(path).forEach((run, q) => plans.push({ id: (k * 64 + (q === 0 ? i : n++)) * 65536 + (b + 32768), path: run, ...(this.stone ? { stone: true } : {}) })));
+    return (sheet.plans = plans);
+  }
+
+  /** What is left of a wall where the ways out of the hollows go through it: the pieces beside them. */
+  private cut(path: Point[]): Point[][] {
+    const clear = (p: Point): boolean => this.shape.wayOff(p.s, p.l) >= p.w / 2 + FOOT + BED_CUT, all = between(path);
+    if (all.every(clear)) return [path];
+    const runs: Point[][] = [[]];
+    for (const p of all) if (clear(p)) runs.at(-1)!.push(p); else if (runs.at(-1)!.length) runs.push([]);
+    return runs.filter((r) => r.length >= 4);
   }
 
   /**
