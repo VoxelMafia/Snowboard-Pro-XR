@@ -57,6 +57,7 @@ import { DreamCamera, SaverPage, Screensaver, watchInput } from './flow/Screensa
 import './flow/screensaver.css';
 import { Competition, points } from './score/Competition';
 import { ScoreHud } from './score/ScoreHud';
+import { TrickWords } from './score/TrickWords';
 import { uiAfterPress, viewAfterPress } from './score/ViewCycle';
 import { Settings } from './menu/Settings';
 import { FriendRiders } from './render/FriendRiders';
@@ -374,6 +375,10 @@ const groundAt = (x: number, z: number): number => terrain.sample(x + origin.x, 
 const rockAt = (x: number, y: number, z: number): boolean => features.solidAt(x + origin.x, z + origin.z, 0.7, y + origin.y) === 'rock';
 const crowns = new TreeCrowns({ project: (x, z, h, out) => spline.project(x, z, h, out), heightAt: (s, l) => terrain.heightLocal(s, l), features });
 chase.crowns = (x, y, z) => crowns.inside(x + origin.x, y + origin.y, z + origin.z);
+/** The names of tricks stand on the mountain (?bankword=1: a combo's points too). */
+const trickWords = scoreHud ? new TrickWords(competition, { spline, terrain, features, crowns }, quality.name === 'desktop', phone ? 1.2 : 1, params.get('bankword') === '1') : null;
+if (trickWords) scene.add(trickWords.group);
+const wordFrame = { on: false, physics, s: 0, l: 0, tunnel: false, origin: new THREE.Vector3(), camera, view: 0, night: 0 };
 function applyView(): void {
   if (xr.active) return; // the XR rig owns the camera while in a session
   if (view === 'third') scene.add(camera);
@@ -1490,6 +1495,10 @@ function renderFrame(alpha: number): void {
   if (scoreHud) {
     const on = scoreOn && !menu.open && !flow.dreaming;
     scoreHud.update(now / 1000, on && !xr.active, on && (xr.active || scoreQuads));
+    wordFrame.on = on; wordFrame.s = riderS; wordFrame.l = riderL; wordFrame.tunnel = riderInTunnel; wordFrame.origin.copy(origin);
+    wordFrame.view = xr.active ? 0 : Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
+    wordFrame.night = Math.max(day ? day.night : 0, tunnelDark);
+    trickWords?.update(dt, wordFrame);
   }
   // Powder: the tail stays down in the snow and the nose surfs up over the surface.
   swingCloth(dt, s.velocity.x, s.velocity.y, s.velocity.z); // hem and hood, in either view
@@ -2011,7 +2020,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, s
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { campaign, origin, sound, foot, room, competition, spray, friends, menu, saver, heli, heliStop, heliBoard, heliRide, takeHeli, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { campaign, origin, sound, foot, room, competition, spray, friends, menu, trickWords, saver, heli, heliStop, heliBoard, heliRide, takeHeli, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();
