@@ -436,6 +436,9 @@ function easeOnto(left: number, rate: number, ttl: number, hard: number, calm: b
   return dir * Math.max(-Math.min(hard, Math.max(40, (1.5 * (v - w)) / T)), Math.min(25, (w - v) * 6));
 }
 
+/** Trying to get going without getting anywhere for this long (s), the rider shoves the board along this hard (m/s2). */
+const BOGGED = 0.7, SHOVE = 3.5, REST = 1;
+
 /**
  * Deterministic, allocation-free board model run at a fixed timestep.
  * Frame convention: toe direction = forward x normal (the board's "right").
@@ -659,7 +662,7 @@ export class SnowboardPhysics {
     this.spinRate = this.spinPull = this.flipPull = this.skew = this.skewRate = 0;
     this.spotAim = this.flipAim = NaN;
     this.catchTimer = 0;
-    this.wobblePeak = 0;
+    this.wobblePeak = this.bogged = 0;
     this.wobble = 0;
     this.jolt = 0;
     this.body.reset();
@@ -705,6 +708,11 @@ export class SnowboardPhysics {
     s.holding = true;
     this.holdYaw = 0;
   }
+
+  /** How long the rider has tried to get going without getting anywhere, s. */
+  private bogged = 0;
+  /** The rider tries to get going and gets nowhere: about to shove the board along, at it, or taking a breath from it. */
+  get shoving(): boolean { return this.bogged !== 0 && !this.state.crashed && !this.state.holding; }
 
   /** In the air off a helicopter: however long the fall, how hard it comes down alone is no crash. */
   private dropped = false;
@@ -956,8 +964,15 @@ export class SnowboardPhysics {
         return;
       }
     }
-    if (crawl < 2 && !(this.sliding > 0 && Math.abs(pivot) > 0.3)) {
-      const ease = 1 - crawl / 2;
+    // Bogged down: come to a stop in a dip of the deep snow, a rider who leans or steers to get going
+    // shoves the board out of it, the way they steer, up over its rim.
+    const shoving = (Math.abs(input.foreAft) > 0.15 || Math.abs(input.edge) > 0.3) && !(this.sliding > 0 && Math.abs(pivot) > 0.3) && crawl < (this.bogged > BOGGED ? 3 : 0.8);
+    this.bogged = shoving ? Math.min(BOGGED + 0.8, this.bogged + dt) : this.bogged < 0 ? Math.min(0, this.bogged + dt) : Math.max(0, this.bogged - 2 * dt);
+    // (shoving as hard as they can and not moving: they let the board fall away downhill for a moment)
+    if (this.bogged >= BOGGED + 0.8 && crawl < 0.2) this.bogged = -REST;
+    const shove = Math.max(0, this.bogged - BOGGED) / 0.8;
+    if (crawl < (shove > 0 ? 3 : 2) && !(this.sliding > 0 && Math.abs(pivot) > 0.3)) {
+      const ease = Math.max(0, 1 - crawl / 2);
       const lf = s.velocity.dot(s.forward) < -0.2 || (crawl < 0.2 && s.switchStance) ? -1 : 1;
       this.tmp.set(0, -1, 0);
       this.projectOnPlane(this.tmp, n); // downhill, length = sin(slope)
@@ -965,11 +980,16 @@ export class SnowboardPhysics {
       if (steep > 0.05) {
         const turn = this.tmp.dot(this.toe) * lf / steep; // sin of the angle from the leading end to the fall line
         const ahead = this.tmp.dot(s.forward) * lf;
-        s.forward.applyAxisAngle(n, -lf * (ahead < 0 && Math.abs(turn) < 0.2 ? 1 : turn) * 1.6 * ease * dt);
+        s.forward.applyAxisAngle(n, -lf * (ahead < 0 && Math.abs(turn) < 0.2 ? 1 : turn) * 1.6 * ease * (1 - shove) * dt);
+        this.toe.crossVectors(s.forward, n).normalize();
+      }
+      if (shove > 0 && Math.abs(input.edge) > 0.1) {
+        s.forward.applyAxisAngle(n, -lf * input.edge * 1.5 * shove * dt);
         this.toe.crossVectors(s.forward, n).normalize();
       }
       const push = input.foreAft * lf;
       if (push > 0.3) s.velocity.addScaledVector(s.forward, lf * push * 2.2 * ease * dt);
+      if (shove > 0) s.velocity.addScaledVector(s.forward, lf * SHOVE * shove * Math.max(0, 1 - crawl / 3) * dt);
     }
 
     const vf = s.velocity.dot(s.forward);

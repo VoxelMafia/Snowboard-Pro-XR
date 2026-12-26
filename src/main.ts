@@ -113,6 +113,7 @@ import { browserStore, DreamPolicy } from './flow/DreamPolicy';
 import { findDreamSpot } from './flow/DreamSpot';
 import { DreamVeil } from './flow/DreamVeil';
 import { getUpSpot, type GetUpWorld } from './flow/GetUp';
+import { Wedged, wayOut } from './flow/Wedged';
 import { distanceRidden, RunFlow } from './flow/RunFlow';
 import { FLY_BUTTON, XRMode } from './vr/XRMode';
 import { Arrival } from './app/Arrival';
@@ -551,7 +552,7 @@ dress.update();
 menu.setLooks(wardrobe, (kind) => { if (kind === 'trail') spray.land(renderPos, 7, 1); });
 const friendLoc = new Float64Array(2);
 const startHint = new StartHint();
-const gapWatch = new GapWatch();
+const gapWatch = new GapWatch(), wedged = new Wedged();
 /** To a track's start and back: the mountain thread lays it out before the rider is there. */
 const goingTo = new Arrival(() => { const at = campaign.bound; return !at || !mountains[0] || mountains[0].there(at.s, at.l); });
 campaign.allOpen = params.has('unlock');
@@ -941,11 +942,11 @@ const flow = new RunFlow({
     loop.endRun('bail');
   },
 });
-/** On the board and rolling where the rider is, turned so far off the fall line. */
-function backOnBoard(turn: number, speed: number): void {
+/** On the board and rolling where the rider is (or at `there`: s, l, angle), turned so far off the fall line. */
+function backOnBoard(turn: number, speed: number, there: Float64Array | null = null): void {
   foot.end();
-  let y = physics.state.position.y;
-  const at = getUpSpot(getUpWorld, riderS, riderL, turn, getUpGs, getUpAt, y);
+  let y = there ? Infinity : physics.state.position.y;
+  const at = there ?? getUpSpot(getUpWorld, riderS, riderL, turn, getUpGs, getUpAt, y);
   campaign.rescue(at);
   // (riding freely: out of a track's gorge one stands up behind it, as on the track itself)
   if (!campaign.track) { const on = behindGap(at[0]!, at[1]!, terrainHeight); if (on > at[0]!) { at[0] = on; y = Infinity; } }
@@ -1267,6 +1268,8 @@ const loop = new GameLoop({
       campaign.step(dt, trackSample);
     }
     if (!campaign.track && flow.state === 'run' && gapWatch.step(dt, riderS, riderL, physics.state.grounded && !physics.state.rail && !fallen, terrainHeight)) backOnBoard(0, 8);
+    // (in a tunnel there is a way on, and no roof to be put on)
+    else if (!campaign.track && flow.state === 'run' && wedged.step(dt, riderS, riderL, physics.shoving && !fallen && !riderInTunnel) && wayOut(getUpWorld, riderS, riderL, getUpGs, getUpAt)) backOnBoard(getUpAt[2]!, 8, getUpAt);
     // Pulled in and stopped at the car: the run is saved (and ends without a fall).
     if (flow.state === 'run' && carSave.step(dt, riderS, riderL, physics.speed, physics.state.grounded, fallen)) loop.endRun('quit');
     // Stopped beside the waiting helicopter: the menu opens there.
