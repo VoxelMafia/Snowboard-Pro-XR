@@ -21,7 +21,7 @@ export interface ScoreBook {
   landed(id: string): boolean;
   /** Raise what is known of a track (a medal is never lost again). */
   award(id: string, medal: Medal, landed: boolean): void;
-  /** Points of all finished runs together. */
+  /** Points of all finished runs together (the car pays too: progress/Level.ts). */
   readonly points: number;
   earn(points: number): void;
 }
@@ -40,12 +40,18 @@ const number = (v: unknown): number => (typeof v === 'number' && Number.isFinite
 /** The score book on this device. */
 export class LocalBook implements ScoreBook {
   private readonly lists = new Map<string, Entry[]>();
-  private readonly tracks: Record<string, { m: Medal; h: boolean }> = {};
+  private tracks: Record<string, { m: Medal; h: boolean }> = {};
   points = 0;
 
-  constructor(private readonly store: FlagStore) {
+  constructor(private readonly store: FlagStore) { this.load(); }
+
+  /** Read what is stored (again: a save code was loaded). */
+  load(): void {
+    this.lists.clear();
+    this.tracks = {};
+    this.points = 0;
     try {
-      const o = JSON.parse(store.get(CAREER) ?? '{}') as { points?: unknown; tracks?: Record<string, { m?: unknown; h?: unknown }> };
+      const o = JSON.parse(this.store.get(CAREER) ?? '{}') as { points?: unknown; tracks?: Record<string, { m?: unknown; h?: unknown }> };
       this.points = number(o.points);
       for (const [id, t] of Object.entries(o.tracks ?? {})) this.tracks[id] = { m: Math.min(3, number(t.m)) as Medal, h: t.h === true };
     } catch { /* damaged: a new career */ }
