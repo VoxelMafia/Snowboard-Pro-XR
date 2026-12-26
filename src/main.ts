@@ -1997,6 +1997,7 @@ void Promise.race([Promise.all([post ? post.warm(snowFirst, true, lit) : warmSce
     clearInterval(prebuild);
     // (Without the menu's helicopter, one of your own: built behind the start picture, or the ride stands still for a tenth of a second while it is.)
     const mine = heli ? null : heliRide.prepare();
+    framing.update(0, camera, menu.rider, true); // (beside the menu from the first picture on, as in the one of the loading screen)
     renderer.setAnimationLoop(animate);
     // Two frames on, the first one is on the screen: the loading screen gives way to the live mountain.
     requestAnimationFrame(() => requestAnimationFrame(() => {

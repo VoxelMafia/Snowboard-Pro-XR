@@ -78,9 +78,9 @@
     const root = document.getElementById('start'), $ = (q) => root.querySelector(q);
     const ride = $('.ride'), done = $('.done'), inner = $('.done i'), board = $('.board'), night = $('.night'), img = $('img'), much = $('.much'), step = $('.step'), name = $('.name');
     const KEEP = 'load.times', now = () => performance.now(), slow = matchMedia('(pointer: coarse)').matches;
-    /** ms: running the game's code, and the shaders and the mountain after it. */
-    let run = slow ? 2500 : 1000, build = slow ? 8000 : 5500;
-    try { const k = JSON.parse(localStorage.getItem(KEEP)); if (k.run > 0 && k.build > 0) { run = k.run; build = k.build; } } catch { /* none kept */ }
+    /** ms: running the game's code, the shaders and the mountain after it, and the first pictures. */
+    let run = slow ? 2500 : 1000, build = slow ? 8000 : 5500, first = slow ? 800 : 400;
+    try { const k = JSON.parse(localStorage.getItem(KEEP)); if (k.run > 0 && k.build > 0 && k.first > 0) ({ run, build, first } = k); } catch { /* none kept */ }
 
     // --- Snow in the air: a tile each for the far and the near flakes, sliding by its own size over and over ---
     const flakes = (el, wide, high, n, from, to) => {
@@ -105,6 +105,10 @@
     const lean = (p) => Math.atan2(y(p + 0.002) - y(p - 0.002), w * 0.004) * 180 / Math.PI;
     const layOut = () => {
       w = ride.clientWidth; h = ride.clientHeight;
+      // (the picture, 21:9 and fitted by height, was taken beside the wide menu: its helicopter is 0.097 of the width right of the middle. Put where the
+      // live one will be: as far beside this menu, or in the middle behind a small one. BESIDE and COMPACT in src/menu/GameMenu.ts)
+      const all = innerHeight * 21 / 9, beside = matchMedia('(max-height: 560px), (max-width: 760px), (max-aspect-ratio: 1/1)').matches ? 0 : 0.12;
+      img.style.objectPosition = all > innerWidth ? `${Math.max(innerWidth - all, Math.min(0, (innerWidth - all) / 2 + beside * innerWidth - 0.097 * all))}px 50%` : '';
       turns = Math.max(2, Math.min(7, Math.round(w / h / 2.4)));
       let d = `M0 ${y(0)}`;
       for (let i = 1; i <= 240; i++) d += `L${(i / 240 * w).toFixed(1)} ${y(i / 240).toFixed(1)}`;
@@ -141,7 +145,7 @@
       leg = { a, b, gap: a - p, ms, from: now() };
       stand(p);
       const all = ms * 2.2;
-      move(Array.from({ length: 41 }, (_, i) => [(i / 40) ** 2, at(all * (i / 40) ** 2)]), all);
+      move(Array.from({ length: 33 }, (_, i) => [(i / 32) ** 2, at(all * (i / 32) ** 2)]), all);
     };
     /** `left` ms still to come, the next report due in `next`. */
     const report = (left, next, text) => {
@@ -152,7 +156,7 @@
     const count = () => {
       const p = over ? 100 : Math.max(0, Math.floor(shown() * 100));
       if (much.textContent !== `${p}%`) { much.textContent = `${p}%`; root.setAttribute('aria-valuenow', p); }
-      if (!over) requestAnimationFrame(count);
+      if (!over) setTimeout(count, 100); // (not every frame: that would have the page drawn anew each time)
     };
 
     // --- When it goes wrong ---
@@ -169,27 +173,27 @@
     for (const k of ['keydown', 'click']) document.addEventListener(k, deaf, true);
 
     // --- The game's end of it ---
-    let last = 0;
+    let last = 0, heard = 0;
     window.loading = {
       /** `c` 0..1 of the mountain stands. */
       part(c, text) {
-        const t = now();
-        if (!stands) { stands = t; if (began) run = t - began; } else if (t - last < 150 && step.textContent === text) return;
+        const t = heard = now();
+        if (!stands) { stands = t; if (began) run = t - began; } else if (t - last < 300 && step.textContent === text) return;
         last = t;
-        const all = c > 0.15 ? (build + (t - stands) / c) / 2 : build, left = all * (1 - c) + 250;
-        report(left, Math.max(400, left * 0.3), text);
+        const all = c > 0.15 ? (build + (t - stands) / c) / 2 : build, left = all * (1 - c) + first;
+        report(left, Math.max(first, left * 0.3), text);
       },
       /** The first picture of the live mountain is on the screen, under this one; `title`: the menu's name of the game. */
       done(title) {
         if (over) return;
-        try { if (began && !document.hidden) localStorage.setItem(KEEP, JSON.stringify({ run: Math.round(run), build: Math.round(now() - stands) })); } catch { /* not kept */ }
+        try { if (began && !document.hidden) localStorage.setItem(KEEP, JSON.stringify({ run: Math.round(run), build: Math.round(heard - stands), first: Math.round(now() - heard) })); } catch { /* not kept */ }
         const p = Math.max(0, shown());
         over = true; count(); step.textContent = '';
         root.style.pointerEvents = 'none';
         // The board finishes its line and shoots off; the picture gives way; the name goes to its place in the menu.
         move(Array.from({ length: 21 }, (_, i) => [i / 40, p + (1 - p) * i / 20]), 500, { transform: `translate(${w + innerWidth * 0.4}px, ${y(1) - h}px) rotate(-14deg)` });
         const fade = (el, delay, duration) => el.animate([{ opacity: 1 }, { opacity: 0 }], { delay, duration, fill: 'both' });
-        fade($('.view'), 250, 520); fade(ride, 330, 300); fade(much, 150, 200);
+        fade($('.view'), 250, 520); fade(ride, 280, 220); fade(much, 150, 200);
         const to = title && title.offsetParent && title.getBoundingClientRect(), from = name.getBoundingClientRect();
         if (to && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
           title.style.visibility = 'hidden';
