@@ -21,8 +21,8 @@ Trying it at home: `npx wrangler dev`, then open the game with `?world=http://lo
 ## What it keeps
 
 Per rider and day: a made-up name (a number), the best result, the packed run, and a SHA-256 print of a random key that
-the game made up. No typed name, no mail, no account, no IP address, no time of day. Nothing is sent before the player
-presses "Join the list". "Leave and delete" removes all of it at once, and a daily job removes what is older than a week.
+the game made up. No typed name, no mail, no account, no IP address, no time of day. Before the player presses
+"Join the list" the Today page only reads the list, and nothing about the player is sent. "Leave and delete" removes all of it at once, and a daily job removes what is older than a week.
 Cloudflare itself sees the IP address while it answers, as every web host does; it also counts sends per address.
 The site's privacy notice has to name the service.
 
