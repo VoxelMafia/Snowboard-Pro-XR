@@ -651,7 +651,7 @@ export class GameMenu {
       i.oninput = () => settings.set(what, Number(i.value));
       return el('label', { className: 'range' }, text, i);
     };
-    const tick = (text: string, what: 'autoJump' | 'dream' | 'radio' | 'scores' | 'words'): HTMLElement => this.pick(text, [[true, 'On'], [false, 'Off']], () => now[what], (v) => settings.set(what, v));
+    const tick = (text: string, what: 'autoJump' | 'dream' | 'radio'): HTMLElement => this.pick(text, [[true, 'On'], [false, 'Off']], () => now[what], (v) => settings.set(what, v));
     const choose = <K extends 'graphics' | 'trickCam'>(text: string, what: K, options: readonly (readonly [Choices[K], string])[]): HTMLElement => this.pick(text, options, () => now[what], (v) => settings.set(what, v));
     const all: [string, HTMLElement[]][] = [
       ['View', [this.camera(),
@@ -660,7 +660,7 @@ export class GameMenu {
       ['Sound', [range('Sound', 'sound'), tick('Radio', 'radio'), this.pick('Station', STATIONS.map((s) => [s.id, s.name] as const), () => now.station, (v) => settings.set('station', v)), range('Music', 'music'),
         el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', textContent: 'Nightride FM' }), ' and ', el('a', { href: FLUX_HOME, target: '_blank', rel: 'noopener', textContent: 'FluxFM' }))]],
       ['Controls', [range('Mouse speed', 'mouse'), range('Pad rumble', 'rumble'), tick('Jump by itself at lips', 'autoJump')]],
-      ['Game', [tick('Points while riding', 'scores'), tick('Trick names on the mountain', 'words'), tick('Start with the dream run', 'dream'), this.saveCode, el('div', { className: 'pair' }, this.exportGhosts(button), this.resetGhosts(button))]],
+      ['Game', [this.pick<'all' | 'names' | 'none'>('Text while riding', [['all', 'Points, tricks'], ['names', 'Only tricks'], ['none', 'None']], () => (now.scores ? 'all' : now.words ? 'names' : 'none'), (v) => { settings.set('words', v !== 'none'); settings.set('scores', v === 'all'); }), tick('Start with the dream run', 'dream'), this.saveCode, el('div', { className: 'pair' }, this.exportGhosts(button), this.resetGhosts(button))]],
     ];
     const groups = all.map(([title, items]) => el('div', { className: 'group' }, el('h3', { textContent: title }), ...items));
     const open = (at: number): void => { for (let i = 0; i < all.length; i++) { groups[i]!.classList.toggle('now', i === at); tabs[i]!.setAttribute('aria-pressed', String(i === at)); } };
