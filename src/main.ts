@@ -1367,7 +1367,7 @@ const trackSample = { s: 0, l: 0, holding: false, grounded: false, onRail: false
 const flowSignals = { crashed: false, settled: false, lying: false, crashTime: 0, holding: false, fatal: false };
 const loop = new GameLoop({
   // After a hitch at most 6 steps are caught up: 30 at once made the next frame late as well.
-  // A phone that draws slowly must still ride in real time (below 20 frames a second the ride ran in slow motion): it catches up to 15.
+  // A phone catches up to 15. Where every frame is that slow the loop allows more by itself: the ride keeps real time on any device.
   maxFrameTime: phone ? 0.125 : 0.05,
   step: (dt) => {
     // VR: hold the run while calibrating or while safety has paused it.
@@ -1721,7 +1721,7 @@ function renderFrame(alpha: number): void {
   // In VR the body itself turns the view through spins (input.turn): only flips are added there.
   trickView.update(dt, flying && !s.crashed, s.spinAngle, s.crashed ? 0 : attitude.flip, attitude.axis, xr.active);
   if (!xr.active && view === 'first') rig.turnView(trickView);
-  updateRoom(dt, now);
+  updateRoom(dt, frameNow);
   competition.update(room, dt);
   campaign.frame(dt, competition.comboText);
   gameRider.under = flow.state === 'run' || flow.state === 'crash';
@@ -2342,8 +2342,9 @@ if (touch) {
 addEventListener('keydown', (e) => { if (e.code === 'KeyJ' && !e.repeat) jumpAsked = true; });
 
 const friendLens = new THREE.Vector3();
-/** Tell the friends where the board is (as drawn, before anything only this view adds) and draw them. */
+/** Tell the friends where the board is (as drawn, before anything only this view adds) and draw them. `now`: the frame's own clock, which the ride runs by. */
 function updateRoom(dt: number, now: number): void {
+  loop.keepUp = room.count > 0;
   friends.update(dt, now, room.friends, physics.state.position, origin, friendLens.setFromMatrixPosition(camera.matrixWorld).add(origin));
   // A start spot given (or given back): over to it, as long as you still stand at the start.
   if (flow.state === 'hold' && placedSpot !== room.spot) flow.restart();
@@ -2382,7 +2383,7 @@ function updateRoom(dt: number, now: number): void {
   if (s.holding) xr.crewLine = more + (count > 0 ? `\nEverybody drops in together in ${count}.` : room.count ? `\nRoom ${room.code}, ${room.count + 1} riders. Raise one hand to jump to a friend.` : `\nRoom ${room.code}, waiting for friends.`);
   // The dream is ridden alone, somewhere else.
   if (foot.active) foot.fillMotion(mine);
-  if (!flow.dreaming) room.send(mine);
+  if (!flow.dreaming) room.send(mine, now);
   else if (flow.state === 'dream') flow.skip();
 }
 
