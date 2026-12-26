@@ -293,4 +293,17 @@ describe('what people type', () => {
     m.set('sbx.settings', '{"sound":"loud","view":"third"');
     expect(new Settings(store).now).toEqual(DEFAULTS);
   });
+
+  it('a first visit starts behind the rider, everyone else keeps the view they had', () => {
+    const visit = (kept: Record<string, string>) => {
+      const m = new Map(Object.entries(kept)), store = { get: (k: string) => m.get(k) ?? null, set: (k: string, v: string) => { m.set(k, v); } };
+      new Settings(store);
+      m.set('sbx.keyHints', '1,0'); // (ridden since)
+      return new Settings(store).now.view;
+    };
+    expect(visit({})).toBe('third');
+    expect(visit({ 'sbx.keyHints': '31,1' })).toBe('first'); // rode before, never touched a setting
+    expect(visit({ 'sbx.settings': JSON.stringify({ ...DEFAULTS, view: 'first' }) })).toBe('first');
+    expect(visit({ 'sbx.settings': JSON.stringify({ ...DEFAULTS, view: 'third' }) })).toBe('third');
+  });
 });

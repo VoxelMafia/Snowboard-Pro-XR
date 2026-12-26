@@ -11,8 +11,8 @@ import { Telemetry } from './debug/Telemetry';
 import { Autopilot } from './input/Autopilot';
 import { AutoPop } from './input/AutoPop';
 import { DesktopController } from './input/DesktopController';
-import { RideHints, type HintRide } from './input/RideHints';
-import { GamepadPlay } from './input/GamepadInput';
+import { RideHints, type Hand, type HintRide } from './input/RideHints';
+import { GamepadPlay, PAD } from './input/GamepadInput';
 import { TouchControls, wantsTouch } from './input/TouchControls';
 import { VirtualTestDriver } from './input/VirtualTestDriver';
 import type { InputSource } from './input/InputSource';
@@ -1810,7 +1810,7 @@ function renderFrame(alpha: number): void {
   watchRocks(dt);
   updateRescue(dt);
   xr.holdResult = carSave.card.visible;
-  teachKeys(dt);
+  teachRide(dt);
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
   touch?.grabIs(heliRide.active ? 'SKIP' : canFly() && !campaign.track ? 'HELI' : 'GRAB');
   touch?.frame(dt, !menu.open && !xr.active && source === desktop, room.state === 'in', !heliRide.active && !physics.state.grounded && !physics.state.rail && !physics.state.holding);
@@ -2162,23 +2162,30 @@ function saverDone(): void {
   input.spot = 0;
   if (!xr.active) flow.restart();
 }
-/** The first ride's hints for mouse and keys (not with a pad or in the headset). */
-const rideHints = tooling && !params.has('hints') || touch ? null : new RideHints(browserStore());
+/** The first ride's hints for whatever is in the player's hands (not in the headset). */
+const rideHints = tooling && !params.has('hints') ? null : new RideHints(browserStore());
 const doing: HintRide = { calm: false, steered: false, jumped: false, turned: false, grabbed: false, braked: false };
-let steerTime = 0, crouchedAgo = 1;
-function teachKeys(dt: number): void {
-  if (!rideHints || rideHints.plan.done && !doing.calm) return;
+let steerTime = 0, crouchedAgo = 1, hand: Hand = 'keys';
+function teachRide(dt: number): void {
+  if (!rideHints) return;
+  const pad = desktop.pad, looks = Math.abs(desktop.gaze.value) > 0.15, was = hand;
+  if (touch && (!pad.pad || pad.pad === touch.pad)) hand = 'touch';
+  else if (pad.engaged || padPlay.pressed) hand = 'pad'; // (Ride pressed in the menu with it counts too)
+  else if (looks || desktop.keys.steering || desktop.isDown('Space')) hand = 'keys';
+  if (hand !== was) steerTime = 0;
   const s = physics.state, air = !s.grounded && !s.rail && !s.holding && !s.crashed;
-  const mine = !menu.open && !xr.active && source === desktop && !desktop.pad.engaged && flow.state === 'run' && !heliRide.active && !foot.active;
-  if (mine && s.grounded && (desktop.keys.steering || Math.abs(desktop.gaze.value) > 0.15)) steerTime += dt;
-  doing.calm = mine && s.grounded && physics.speed > 2 && !startHint.on;
+  const mine = !menu.open && !xr.active && source === desktop && flow.state === 'run' && !heliRide.active && !foot.active;
+  const held = hand === 'keys' ? desktop.keys.pad : pad.pad, b = held?.buttons;
+  if (mine && s.grounded && (hand === 'keys' ? looks || desktop.keys.steering : Math.abs(held?.axes[0] ?? 0) > 0.3)) steerTime += dt;
+  doing.calm = mine && s.grounded && physics.speed > 2 && !startHint.on && !touch?.covered;
   doing.steered = steerTime > 0.8;
-  crouchedAgo = mine && s.grounded && desktop.isDown('Space') ? 0 : crouchedAgo + dt;
+  crouchedAgo = mine && s.grounded && Math.max(b?.[PAD.A]?.value ?? 0, b?.[PAD.RT]?.value ?? 0) > 0.35 ? 0 : crouchedAgo + dt;
   doing.jumped = mine && air && crouchedAgo < 0.3;
   doing.turned = mine && air && (Math.abs(input.spin ?? 0) > 0.5 || Math.abs(input.flip ?? 0) > 0.5);
   doing.grabbed = mine && air && s.grabTime > 0.15;
-  doing.braked = mine && desktop.keys.braking > 0.5;
-  rideHints.update(dt, doing);
+  doing.braked = mine && (b?.[PAD.LT]?.value ?? 0) > 0.5;
+  rideHints.update(dt, doing, hand, pad.pad?.id);
+  touch?.ask(rideHints.asks);
 }
 /** Once a frame: begin the dream line when the menu is left alone at the start, film it, and give the board back at the first touch. */
 function updateSaver(dt: number, now: number): void {
