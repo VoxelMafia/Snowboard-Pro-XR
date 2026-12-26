@@ -69,7 +69,7 @@ describe('the glacier', () => {
     for (const [k, q] of [[8, 0]] as const) same(x, y, k, MID + q, true);
     console.log('kept', hits, 'hits and', tunnels, 'tunnels; tunnels added', more);
     expect(more).toBeGreaterThan(3);
-  }, 60000);
+  });
 
   it('keeps its walls off hits, tunnels, tracks and ridges, and leaves the lane open', () => {
     let n = 0;
@@ -89,7 +89,7 @@ describe('the glacier', () => {
       }
     }
     expect(n).toBeGreaterThan(400);
-  }, 60000);
+  });
 
   it('is the same whichever section is asked for first, and as sent over by the mountain thread', () => {
     const other = build(1337).features, some = SPOTS.slice(3, 7);
@@ -138,7 +138,7 @@ describe('the glacier', () => {
       expect(hard, name).toBeLessThan(v > 20 ? 7.4 : 5.45);
     }
     console.log('landings, m/s into the snow:', rows.join('; '));
-  }, 60000);
+  });
 
   it('keeps the rider out of an ice wall and lets them slide on along it', () => {
     const [k, q] = [8, -7], b = MID + q, p = new Float64Array(2);

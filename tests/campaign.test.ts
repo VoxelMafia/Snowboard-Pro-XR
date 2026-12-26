@@ -227,6 +227,50 @@ describe('a room on a track', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('waits for nobody who has left, and lets a rider who had jumped to a friend be ready too', async () => {
+    vi.useFakeTimers();
+    try {
+      const air = new Air(), rooms = [0, 1, 2].map((i) => { const r = new Room(air, 7); r.name = 'ABC'[i]!; return r; }), [a, b, c] = rooms.map(seat) as [ReturnType<typeof seat>, ReturnType<typeof seat>, ReturnType<typeof seat>];
+      void rooms[0]!.create();
+      await pass([a], 300);
+      void rooms[1]!.join(rooms[0]!.code);
+      await pass([a, b], COUNT * 1000 + 1500);
+      const ride = (x: Campaign, s: number): void => x.step(0.01, { s, l: x.track!.centre, holding: false, grounded: true, onRail: false, crashed: false, score: 0 });
+
+      // B jumps to A and comes down with them: no result, but ready like A.
+      ride(b.c, b.c.track!.start); b.c.spoil(); ride(b.c, b.c.track!.finish - 1);
+      expect(b.c.again()).toBe(false); // (not down yet: a restart is their own)
+      ride(b.c, b.c.track!.finish + 5);
+      finish(a.c, 900);
+      await pass([a, b], 300);
+      expect([a.c.again(), b.c.again()]).toEqual([true, true]);
+      await pass([a, b], 400);
+      expect([a.c.party.round, b.c.party.round]).toEqual([2, 2]);
+
+      // One is ready and leaves: the others ride on, long past the longest wait.
+      void rooms[2]!.join(rooms[0]!.code);
+      await pass([a, b, c], COUNT * 1000 + 1000);
+      finish(c.c, 100);
+      await pass([a, b, c], 300);
+      expect(c.c.again()).toBe(true);
+      await pass([a, b, c], 300);
+      rooms[2]!.leave();
+      await pass([a, b], 40000);
+      expect([a.c.party.round, b.c.party.round]).toEqual([2, 2]);
+
+      // B waits and A leaves: B is back at the start at once.
+      finish(b.c, 300);
+      await pass([a, b], 300);
+      expect(b.c.again()).toBe(true);
+      const n = b.log.length;
+      rooms[0]!.leave();
+      await pass([b], 300);
+      expect(b.log.slice(n)).toContain('restart');
+      expect([b.c.party.waiting, b.c.run!.phase]).toEqual([false, 'wait']);
+      for (const r of rooms) r.leave();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('waits with the countdown for a friend whose mountain is still being built, but not for ever', async () => {
     vi.useFakeTimers();
     try {

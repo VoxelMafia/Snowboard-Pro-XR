@@ -15,6 +15,23 @@ const FIFTY = poseIndex('fifty'), SLIDE = poseIndex('slide');
 const NEAR = { desktop: 3, headset: 2 } as const;
 /** Out of sight: silent this long (ms), or this far away (m). */
 const SILENT = 2000, FAR = 1500;
+/** A friend this close to the lens (m), or this close to the line from it to you, is left out of the picture; back once OUT times as far. */
+const LENS = 0.9, SIGHT = 0.45, OUT = 1.35;
+/** Heights of a body the lens is kept clear of, metres over the board. */
+const BODY = [0.4, 1, 1.6] as const;
+
+interface Spot { x: number; y: number; z: number }
+/** Is the lens about to go through a friend standing at `p`, or do they stand between it and you? `was`: they were a frame ago. */
+export function inTheWay(p: Spot, lens: Spot, rider: Spot, was: boolean): boolean {
+  const wider = was ? OUT : 1, dx = rider.x - lens.x, dy = rider.y + 1 - lens.y, dz = rider.z - lens.z, long = Math.hypot(dx, dy, dz);
+  for (const up of BODY) {
+    const x = p.x - lens.x, y = p.y + up - lens.y, z = p.z - lens.z;
+    if (Math.hypot(x, y, z) < LENS * wider) return true;
+    const t = (x * dx + y * dy + z * dz) / (long * long || 1); // along the line of sight, 1 = at you
+    if (long > 1.5 && t > 0 && t < 0.85 && Math.hypot(x - dx * t, y - dy * t, z - dz * t) < SIGHT * wider) return true;
+  }
+  return false;
+}
 
 /**
  * The friends in the room, riding where they really are: the crew's body in poses picked from what
@@ -32,6 +49,9 @@ export class FriendRiders {
   readonly at: readonly Motion[] = Array.from({ length: MAX }, still);
   private readonly fade = new Float32Array(MAX);
   private readonly dist = new Float32Array(MAX);
+  /** How far out of the lens's way each one is, 0 = not drawn, 1 = solid; and whether they are in its way now. */
+  private readonly clear = new Float32Array(MAX).fill(1);
+  private readonly inWay = new Uint8Array(MAX);
   private readonly share = new Float32Array(MAX * POSE_COUNT);
   private readonly want = new Float32Array(POSE_COUNT);
   /** Seconds each has been in the air, and is still soaking up the landing. */
@@ -59,17 +79,19 @@ export class FriendRiders {
     this.close = desktop ? NEAR.desktop : NEAR.headset;
     this.near = new CrewCut(this.close, desktop);
     this.far = new CrewCut(MAX - this.close, desktop);
+    // They stand beside you for minutes: solid right up to the lens, not a mesh of dots from 2.8 m on.
+    for (const cut of [this.near, this.far]) cut.look.uLens.value.set(0.15, 0.45);
     this.group.add(this.near.mesh, this.far.mesh, this.tags.mesh);
   }
 
   /** How solidly friend `slot` is there, 0..1. */
   shown(slot: number): number { return this.fade[slot]!; }
 
-  /** Once per frame. `rider` = you, world space. */
   /** Called once everybody's place is known and before they are drawn: whoever rides on something else than the snow is put on it. */
   settle: (() => void) | null = null;
 
-  update(dt: number, now: number, friends: readonly (Friend | null)[], rider: THREE.Vector3, origin: THREE.Vector3): void {
+  /** Once per frame. `rider` = you, `lens` = what you see it through, both world space. */
+  update(dt: number, now: number, friends: readonly (Friend | null)[], rider: THREE.Vector3, origin: THREE.Vector3, lens: THREE.Vector3): void {
     this.time += dt;
     let some = 0;
     for (let k = 0; k < MAX; k++) {
@@ -88,7 +110,7 @@ export class FriendRiders {
     this.near.n = this.far.n = this.tags.n = 0;
     if (some > 0) {
       this.dressUp();
-      if (this.near.dressed) for (let k = 0; k < MAX; k++) if (this.who[k] && this.fade[k]! > 0.01) this.draw(k, dt);
+      if (this.near.dressed) for (let k = 0; k < MAX; k++) if (this.who[k] && this.fade[k]! > 0.01) { this.stepAside(k, dt, lens, rider); this.draw(k, dt); }
     }
     this.group.position.set(-origin.x, -origin.y, -origin.z);
     this.near.flush();
@@ -105,6 +127,17 @@ export class FriendRiders {
     } else this.tracks?.lift(this.firstTrack + k);
   }
 
+  /**
+   * All of a friend or nothing: gone within a blink when the lens is about to go through them or they stand
+   * right between it and you, and solid at any other distance.
+   */
+  private stepAside(k: number, dt: number, lens: THREE.Vector3, rider: THREE.Vector3): void {
+    const way = inTheWay(this.at[k]!, lens, rider, this.inWay[k] === 1), fresh = this.fade[k]! < 0.05;
+    this.inWay[k] = way ? 1 : 0;
+    const want = way ? 0 : 1;
+    this.clear[k] = fresh ? want : this.clear[k]! + Math.max(-dt * 8, Math.min(dt * 8, want - this.clear[k]!));
+  }
+
   private draw(k: number, dt: number): void {
     const p = this.at[k]!, { pos, q } = this, fresh = this.fade[k]! < 0.05;
     pos.set(p.x, p.y, p.z);
@@ -113,7 +146,7 @@ export class FriendRiders {
     for (let o = 0; o < MAX; o++) if (o !== k && this.who[o] && this.fade[o]! > 0.01 && (this.dist[o]! < this.dist[k]! || (this.dist[o] === this.dist[k] && o < k))) nearer++;
     const cut = nearer >= this.close ? this.far : this.near;
     if (cut.dressed && cut.n < cut.max) {
-      const i = cut.add(this.m.compose(pos, q, this.one), this.fade[k]!, this.outfits[k]!.uPalette.value, p.doing === Doing.Walking);
+      const i = cut.add(this.m.compose(pos, q, this.one), this.fade[k]!, this.outfits[k]!.uPalette.value, p.doing === Doing.Walking, this.clear[k]!);
       this.pose(k, p, dt);
       blendPoses(this.share, k, this.want, fresh ? 1 : Math.min(1, dt * 9), cut.pose, cut.weight, i);
     }

@@ -8,6 +8,8 @@ export interface QualityProfile {
   shadowMapSize: number;
   /** Half-size of the sun's shadow frustum, metres. */
   shadowExtent: number;
+  /** The rider's own shadow map: what throws it is drawn with points closer than this as one (metres; 0 = every triangle). */
+  riderShadowCell: number;
   /** Near terrain ring: chunks ahead, grid cell (m), rendered width (m), trees per chunk. */
   nearAhead: number;
   nearCell: number;
@@ -35,7 +37,7 @@ export interface QualityProfile {
 }
 
 export const DESKTOP: QualityProfile = {
-  name: 'desktop', pixelRatioCap: 1.5, shadowMapSize: 2048, shadowExtent: 56,
+  name: 'desktop', pixelRatioCap: 1.5, shadowMapSize: 2048, shadowExtent: 56, riderShadowCell: 0,
   // Finer 1.6 m near mesh + 8 m far ring spanning ~1.7 km wide & ~1.6 km down-valley inside the 1M triangle budget.
   nearAhead: 22, nearCell: 1.6, nearWidth: 384, nearTrees: 130, distantTrees: Infinity, nearTileSplit: 2, nearRowsPerTile: 1,
   farAhead: 26, farCell: 8, farWidth: 1664, rangeSegments: 576,
@@ -44,6 +46,7 @@ export const DESKTOP: QualityProfile = {
 
 export const QUEST: QualityProfile = {
   name: 'quest', pixelRatioCap: 1, shadowMapSize: 1024, shadowExtent: 25,
+  riderShadowCell: 0.03,
   nearAhead: 6, nearCell: 2, nearWidth: 220, nearTrees: 60, distantTrees: 80, nearTileSplit: 1, nearRowsPerTile: 2,
   farAhead: 14, farCell: 8, farWidth: 380, rangeSegments: 192,
   maxTriangles: 200_000, maxDrawCalls: 90, frameRates: [90, 72], foveation: 1, framebufferScale: 1,

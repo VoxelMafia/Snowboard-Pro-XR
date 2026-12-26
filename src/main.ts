@@ -254,7 +254,8 @@ renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = safeLevel < 1 && !phone;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 stableShadows(); // (soft shadow edges without a per-pixel noise grid, the same in both eyes)
-renderer.info.autoReset = true;
+// A frame is several render calls (the rider's own shadow, then the picture): counted whole, emptied in renderFrame.
+renderer.info.autoReset = false;
 const quiet = new QuietThree(renderer);
 document.body.appendChild(renderer.domElement);
 // (over the start picture of index.html, unseen until there is a mountain on it: see reveal)
@@ -350,7 +351,7 @@ scene.add(rig.root);
 const riderModel = new RiderModel(quality.name === 'quest' ? 0.65 : 1);
 rig.board.add(riderModel.root);
 // The rider's own sharp sun shadow: arms, hood and folds shade the clothes, seen from outside and from their own eyes.
-const ownShade = safeLevel < 1 ? new RiderShadow(quality.name === 'quest' ? 512 : 1024) : null, ownShadeAt = new THREE.Vector3();
+const ownShade = safeLevel < 1 ? new RiderShadow(quality.name === 'quest' ? 512 : 1024, quality.riderShadowCell) : null, ownShadeAt = new THREE.Vector3();
 if (ownShade) { rig.pov.castInto(ownShade); void riderModel.ready.then(() => riderModel.castInto(ownShade)); }
 const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
 const feetOut: [number, number] = [0, 0];
@@ -405,8 +406,6 @@ scene.add(trailToe.mesh, trailHeel.mesh);
 // Tracks are now cut into the snow itself; the cyan ribbons stay available as an accent.
 trailToe.mesh.visible = trailHeel.mesh.visible = false;
 const telemetry = new Telemetry(renderer);
-// With the post chain the last pass is a full-screen quad; count the whole frame instead.
-if (post) renderer.info.autoReset = false;
 const comfort = new Comfort();
 const overlay = new ComfortOverlay(camera);
 addEventListener('keydown', (e) => { if (e.code === 'KeyV') comfort.settings.vignette = !comfort.settings.vignette; });
@@ -1795,10 +1794,8 @@ function renderFrame(alpha: number): void {
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);
   foot.frame(dt, origin);
   if (foot.active) foot.park(rig.board, origin);
-  if (post) {
-    renderer.info.reset();
-    post.dream = flow.state === 'dream' ? 1 : 0;
-  }
+  renderer.info.reset();
+  if (post) post.dream = flow.state === 'dream' ? 1 : 0;
   ownShade?.draw(renderer, (riderModel.root.visible ? riderModel : xr.active ? xr.rig.body : rig.pov).centre(ownShadeAt), SUN_DIR);
   if (post && !xr.active) post.render(dt);
   else renderer.render(scene, camera);
@@ -2019,9 +2016,10 @@ if (touch) {
 }
 addEventListener('keydown', (e) => { if (e.code === 'KeyJ' && !e.repeat) jumpAsked = true; });
 
+const friendLens = new THREE.Vector3();
 /** Tell the friends where the board is (as drawn, before anything only this view adds) and draw them. */
 function updateRoom(dt: number, now: number): void {
-  friends.update(dt, now, room.friends, physics.state.position, origin);
+  friends.update(dt, now, room.friends, physics.state.position, origin, friendLens.setFromMatrixPosition(camera.matrixWorld).add(origin));
   // A start spot given (or given back): over to it, as long as you still stand at the start.
   if (flow.state === 'hold' && placedSpot !== room.spot) flow.restart();
   const fast = campaign.track && calmRide ? (easy ? '\nThis first ride stays slow. After it, tracks are faster.' : '\nTracks are faster than the calm ride.') : '';

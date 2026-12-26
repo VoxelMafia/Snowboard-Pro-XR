@@ -42,7 +42,7 @@ describe('cruising', () => {
     }
     expect(rides).toBe(242);
     expect(falls.length, falls.join('\n')).toBeLessThanOrEqual(34);
-  }, 240_000);
+  });
 
   it('still flies off a jump it is ridden over', () => {
     const jumps = new FeaturePlacer(1337).featuresIn(300, 3000, [], -300, 300)

@@ -136,29 +136,29 @@ function ride(seed: number, lateral: number | ((s: number) => number), from: num
 describe('drawing the first five kilometres never makes ground', () => {
   it('on the mountain everybody rides', () => {
     expect(ride(1337, SPAWN_L, SPAWN_S, 5000, 33, 25, 110)).toEqual([]);
-  }, 240_000);
+  });
 
   it('where guardrails stand far along a road, in sections nobody has asked for', () => {
     expect(ride(42, 0, 3700, 5000, 33, 25, 110)).toEqual([]);
-  }, 120_000);
+  });
 
   it('beside a mountain thread three times slower: rails wait for their snow', () => {
     expect(ride(1337, SPAWN_L, SPAWN_S, 900, 33, 75, 330, 10)).toEqual([]);
-  }, 120_000);
+  });
 
   it('round the giant mountain, beside a slow mountain thread: trees wait for every tunnel they look at', () => {
     expect(ride(1337, -460, SPAWN_S, 900, 33, 75, 330, 10, true).filter((m) => m.startsWith('trees'))).toEqual([]);
-  }, 120_000);
+  });
 
   // Three of the campaign's tracks, one of each kind of ground; all 21 with ALL_TRACKS=1 (a quarter of an hour).
   const all = !!(globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env.ALL_TRACKS;
   it.each(TRACKS.flatMap((d, n) => (all || ['sunset-triple', 'skylight', 'canyon-race'].includes(d.id) ? [[d.id, n] as const] : [])))('down the track %s', (_, n) => {
     const t = trackNo(n)!;
     for (const mountain of [false, true]) expect(ride(1337, (s) => t.centre + t.mid[Math.min(t.count - 1, Math.max(0, Math.round(s - t.from)))]!, t.start, t.finish, 33, 25, 110, 20, mountain), mountain ? 'on the giant mountain' : 'on the plain slope').toEqual([]);
-  }, 240_000);
+  });
 
   it.each(TRACKS.map((d, n) => [d.id, n] as const))('picking %s: its start is laid out and planted before the rider is there', (_, n) => {
     const t = trackNo(n)!;
     expect(ride(1337, () => t.centre, SPAWN_S, SPAWN_S, 15, 25, 60, 3, false, { s: t.start, l: t.centre })).toEqual([]);
-  }, 120_000);
+  });
 });
