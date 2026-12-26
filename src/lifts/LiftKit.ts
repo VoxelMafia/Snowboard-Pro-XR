@@ -201,7 +201,7 @@ function patch(m: THREE.Material, glass: boolean): void {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         ${glass ? '' : `if (vHall.w > 0.0 && !(liftSkin > ${Skin.Snow}.0 - 0.5 && vHall.y > 3.0)) {
           // A lit hall at night: warm light on floor, walls and ceiling, fading out at its open sides.
-          vec3 in3 = smoothstep(vec3(7.6, 7.2, 8.8), vec3(4.6, 5.2, 6.2), abs(vHall.xyz - vec3(0.0, 0.6, -3.0)));
+          vec3 in3 = smoothstep(vec3(7.6, 7.2, 8.8), vec3(4.6, 5.2, 6.2), abs(vHall.xyz - vec3(0.0, 0.6, -3.0))) * step(-0.12, vHall.y);
           totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.76, 0.46) * (0.55 * uNight * vHall.w * in3.x * in3.y * in3.z);
         }
         if (abs(liftSkin - ${Skin.Lamp}.0) < 0.5) totalEmissiveRadiance += diffuseColor.rgb * (0.15 + 3.2 * uNight);

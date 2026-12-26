@@ -14,6 +14,8 @@ const TREE_HEIGHT = 8.2;
 const WIDE = 1.14, TALL = 1.4;
 /** Height of a mountain birch at scale 1 with its top limbs, metres (Models.birchGeometry: a 9 m stem, limbs climbing past it). */
 const BIRCH_HEIGHT = 11;
+/** The most a tree stands out of the snow, m. */
+export function treeTop(t: { scale: number; birch?: boolean }): number { return (t.birch ? BIRCH_HEIGHT : TREE_HEIGHT) * TALL * t.scale; }
 /** The biggest tree there is (old-growth firs up to 2.1), and so how far round a point to look for one, metres. */
 const MAX_SCALE = 2.1;
 const REACH = 3.2 * MAX_SCALE * WIDE;

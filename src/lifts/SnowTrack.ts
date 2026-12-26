@@ -77,7 +77,7 @@ export class SnowRamp {
     const put = (x: number, y: number, z: number): void => { this.pos[o++] = d.x + x * c + z * s; this.pos[o++] = y; this.pos[o++] = d.z - x * s + z * c; };
     for (let k = 0; k <= STEPS; k++) {
       // (a little into the deck's edge at one end, under the slope's snow at the other)
-      const u = k / STEPS, x = (-d.hw - 0.5 + (2 * d.hw + 0.5) * u), bed = d.y + x * (d.tilt ?? 0) - 0.03 - 0.25 * Math.max(0, u - 0.9) * 10;
+      const u = k / STEPS, x = (-d.hw - 0.5 + (2 * d.hw + 0.5) * u), bed = d.y + Math.max(x, -d.hw) * (d.tilt ?? 0) - (k ? 0.03 : 0.1) - 0.25 * Math.max(0, u - 0.9) * 10;
       const snow = (z: number): number => height(d.x + x * c + z * s, d.z - x * s + z * c);
       for (const side of [-1, 1]) {
         const over = Math.max(0, bed - snow(side * (d.hd + 1))), foot = side * (d.hd + 0.35 + over * 0.9);

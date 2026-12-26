@@ -97,5 +97,37 @@ describe('the gondola and the chairlift', () => {
         }
       }
     });
+
+    it(`${name}: no tree stands in its stations, and every carrier passes over the treetops`, () => {
+      const lift = make(), way = lift.way as Ropeway, w = way as unknown as Inside, trees: [number, number, number][] = [];
+      let h = 12345;
+      const rnd = (): number => (h = (h * 16807) % 2147483647) / 2147483647;
+      // A thin wood of trees up to 18 m, everywhere.
+      for (let i = 0; i < 2600; i++) trees.push([rnd() * 6400, (rnd() - 0.5) * 520, 5 + rnd() * rnd() * 13]);
+      const each = (s0: number, s1: number, l0: number, l1: number, f: (s: number, l: number, tall: number) => void): void => { for (const [s, l, tall] of trees) if (s > s0 && s < s1 && l > l0 && l < l1) f(s, l, tall); };
+      let asked = 0;
+      way.woods = { ready: () => asked++ > 20, each };
+      const view = { x: 0, y: 1e6, z: 0, night: 0, height: 1000, fov: 60 }, origin = new THREE.Vector3(), m = new THREE.Matrix4(), dt = 0.1;
+      let lines = 0, under = 0;
+      for (let line = 0; line < 3; line++) {
+        for (let i = 0; i < 40; i++) lift.frame(dt, line * 2000, 0, origin, view);
+        const far = w.carriers.at(-1)!.solid, n = far.mesh.count;
+        lines++;
+        for (const d of [way.decks[0]!, way.decks[1]!]) for (const [s, l] of trees) {
+          const x = l - d.x, z = -s - d.z, c = Math.cos(d.yaw), k = Math.sin(d.yaw);
+          expect(Math.abs(x * c - z * k) < d.hw - 1 && Math.abs(x * k + z * c) < d.hd - 1, `${name} line ${line}: tree in a station`).toBe(false);
+        }
+        for (let i = 0; i < w.loopTime / n / dt; i++) {
+          lift.frame(dt, line * 2000, 0, origin, view);
+          for (let c = 0; c < n; c++) {
+            far.mesh.getMatrixAt(c, m);
+            const x = m.elements[12]! + w.base.x, y = m.elements[13]! + w.base.y - w.spec.hang, z = m.elements[14]! + w.base.z;
+            for (const [s, l, tall] of trees) if (Math.hypot(l - x, -s - z) < 0.9) { under++; expect(y - (height(l, -s) + tall), `${name} line ${line}`).toBeGreaterThan(0); }
+          }
+        }
+      }
+      expect(lines).toBe(3);
+      expect(under).toBeGreaterThan(5);
+    });
   }
 });

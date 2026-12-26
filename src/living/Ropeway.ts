@@ -86,13 +86,19 @@ export interface RopewaySpec {
 /** Whose eyes it is drawn for: the rider's place (world), how dark it is, the picture's height and angle. */
 export interface LiftView { x: number; y: number; z: number; night: number; height: number; fov: number }
 
+/** The trees where a line may run: whether those of a stretch are known yet, and each of them (slope coordinates, `tall` m). */
+export interface Woods {
+  ready(s0: number, s1: number, l0: number, l1: number): boolean;
+  each(s0: number, s1: number, l0: number, l1: number, tree: (s: number, l: number, tall: number) => void): void;
+}
+
 /** Points along a span of rope, and how deep it hangs for its length. */
 const SPAN = 16, SAG = 0.03;
 const MAXP = 460;
 /** Carriers are slowed from this far outside the mouth to this far inside it, m. */
 const SLOW_OUT = 5, SLOW_IN = 3;
-/** Most a tower is built higher than usual, to carry the rope over a rise, m. */
-const TALLER = 11;
+/** Most a tower is built higher than usual, to carry the rope over a rise or old trees, m. */
+const TALLER = 16;
 /** A deck can be stood on up to this far from its edge, m. */
 const RIM = 0.6;
 /** The longest ramp, m. */
@@ -160,6 +166,10 @@ export class Ropeway implements LiftRailSource, DeckSource {
   private readonly towerBuild: Int8Array;
   /** The snow under both ropes, 17 points a span. */
   private readonly under: Float64Array;
+  /** Where the grips have to pass over a treetop: rope (span x 2, + 1 for the up rope), how far along it, and how high (world). */
+  private readonly over: { rope: number; t: number; y: number }[] = [];
+  /** The trees, once somebody knows them (main.ts). */
+  woods: Woods | null = null;
   /** Per carrier: who sits in it (0 = nobody), the half of the loop it is in, its sway. */
   private readonly load: Float32Array;
   private readonly half: Int8Array;
@@ -311,6 +321,32 @@ export class Ropeway implements LiftRailSource, DeckSource {
     return low + (Math.max(low, this.spec.clear) - low) * Math.min(1, d / 30);
   }
 
+  /** Which treetops the carriers have to pass over (raise). */
+  private passTrees(): void {
+    const { len, half, hang, towers } = this.spec, reach = half + 4;
+    this.over.length = 0;
+    this.woods?.each(this.topS, this.topS + len, this.gl - reach, this.gl + reach, (s, l, tall) => {
+      this.slope.toWorldXZ(s, l, this.xz);
+      const x = this.xz[0]!, z = this.xz[1]!, need = this.height(x, z) + tall + hang + 0.5, wide = 1.3 + tall * 0.17;
+      for (let j = 0; j <= towers; j++) for (let up = 0; up < 2; up++) {
+        const e = this.spanEnds(j, up), dx = e[3]! - e[0]!, dz = e[5]! - e[2]!, d = Math.hypot(dx, dz), t = ((x - e[0]!) * dx + (z - e[2]!) * dz) / (d * d);
+        if (t < 0 || t > 1 || Math.abs((x - e[0]!) * dz - (z - e[2]!) * dx) / d > wide) continue;
+        this.over.push({ rope: j * 2 + up, t: THREE.MathUtils.clamp(t, 0.03, 0.97), y: need });
+      }
+    });
+  }
+
+  /** Trees standing in the terminals of a line at (s, l), at its towers' feet, or before a terminal, where the rope is still low. */
+  private inTheWay(s: number, l: number): number {
+    const { len, half, foot, towers } = this.spec, wide = Math.max(-foot[0], foot[1]) + 1.5;
+    let n = 0;
+    this.woods?.each(s - 14, s + len + 14, l - wide, l + wide, (ts, tl, tall) => {
+      const u = ts - s, end = Math.min(u, len - u), off = Math.abs(tl - l), k = (u / len) * (towers + 1);
+      if (end < 12 || (off < half + 1.3 + tall * 0.17 && end < 12 + tall * 8) || (off < 2.5 && Math.abs(k - Math.round(k)) * len < 2.5 * (towers + 1))) n++;
+    });
+    return n;
+  }
+
   /**
    * Towers tall enough: where the rope would hang too low over the snow the towers beside it are built
    * higher, as on a real line, so that the rope stays one clean curve from tower to tower.
@@ -322,6 +358,7 @@ export class Ropeway implements LiftRailSource, DeckSource {
       const e = this.spanEnds(j, up), ax = e[0]!, az = e[2]!, bx = e[3]!, bz = e[5]!;
       for (let k = 0; k <= SPAN; k++) this.under[(j * 2 + up) * (SPAN + 1) + k] = this.height(ax + ((bx - ax) * k) / SPAN, az + ((bz - az) * k) / SPAN);
     }
+    this.passTrees();
     for (let round = 0; round < 40; round++) {
       let worstAll = 0;
       for (let j = 0; j <= T; j++) for (let up = 0; up < 2; up++) {
@@ -331,6 +368,11 @@ export class Ropeway implements LiftRailSource, DeckSource {
           const t = k / SPAN, near = Math.min(j === 0 ? t * d : 1e9, j === T ? (1 - t) * d : 1e9);
           const lack = this.under[(j * 2 + up) * (SPAN + 1) + k]! + this.least(near) - (e[1]! + (e[4]! - e[1]!) * t - sag * 4 * t * (1 - t));
           if (lack > worst) { worst = lack; at = t; }
+        }
+        for (const o of this.over) {
+          if (o.rope !== j * 2 + up) continue;
+          const lack = o.y - (e[1]! + (e[4]! - e[1]!) * o.t - sag * 4 * o.t * (1 - o.t));
+          if (lack > worst) { worst = lack; at = o.t; }
         }
         if (at === 0) continue;
         // Shared between the two towers by how near it is to each; a terminal cannot be raised.
@@ -584,11 +626,14 @@ export class Ropeway implements LiftRailSource, DeckSource {
       const s = riderS + soonest + (more > 0 ? this.rnd() * more : 0);
       // Of a few candidate lines, the one whose terminals stand on the gentlest snow.
       let best = 1e9, bs = s, bl = 0, waiting = false;
-      for (let c = 0; c < (this.demo ? 1 : 6); c++) {
+      // (in a thick wood it looks further, until no tree stands in the way)
+      for (let c = 0; c < (this.demo ? 1 : 6) || (!this.demo && !waiting && best >= 40 && c < 20); c++) {
         const cs = s + c * 40, side = this.rnd() < 0.5 ? -1 : 1;
-        const cl = this.demo ? riderL + side * 45 : this.corridor(cs) + side * (sp.lane[0] + this.rnd() * (sp.lane[1] - sp.lane[0]));
-        if (!this.lineReady(cs, cl, sp.len)) { waiting = true; continue; }
-        const d = this.steepness(cs, cl) + this.steepness(cs + sp.len, cl);
+        const cl = this.demo ? riderL + (sp.mirror ? 45 : -45) : this.corridor(cs) + side * (sp.lane[0] + this.rnd() * (sp.lane[1] - sp.lane[0]));
+        const wide = Math.max(-sp.foot[0], sp.foot[1]) + 1.5, known = !this.woods || this.woods.ready(cs - 14, cs + sp.len + 14, cl - wide, cl + wide);
+        if (!this.lineReady(cs, cl, sp.len) || !known) { waiting = true; continue; }
+        // (a tree in the hall weighs more than any slope)
+        const d = this.steepness(cs, cl) + this.steepness(cs + sp.len, cl) + 40 * this.inTheWay(cs, cl);
         if (d < best) { best = d; bs = cs; bl = cl; }
       }
       // (the same candidates again next frame, once their snow is made)

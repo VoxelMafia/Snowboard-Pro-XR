@@ -28,6 +28,8 @@ import { LivingWorld } from './living/LivingWorld';
 import { Vehicles } from './living/Vehicles';
 import { ChairLift } from './living/ChairLift';
 import { Gondola } from './living/Gondola';
+import type { Woods } from './living/Ropeway';
+import { treeTop } from './terrain/TreeCrowns';
 import type { LiftView } from './living/Ropeway';
 import { turnWheels } from './lifts/LiftKit';
 import { DeckGround, LiftRails, type LiftRailSource } from './living/LiftRails';
@@ -696,6 +698,19 @@ if (chairLift) scene.add(chairLift.group);
 const gondola = params.get('gondola') === '0' ? null
   : new Gondola(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop', params.get('vehicledemo') === '1');
 if (gondola) scene.add(gondola.group);
+/** Their stations and towers stand clear of the trees, and their ropes pass over the tops. */
+const woods: Woods = {
+  ready: (s0, s1, l0, l1) => !mountains[0] || mountains[0].woods(s0, s1, l0, l1),
+  each: (s0, s1, l0, l1, tree) => {
+    const L = features.sectionLength;
+    for (let k = Math.max(1, Math.floor(s0 / L)); k <= Math.floor(s1 / L); k++) for (let b = features.bandOf(l0); b <= features.bandOf(l1); b++) {
+      const list = features.trees(k, b);
+      for (let i = 0; i < list.length; i++) { const t = list[i]!; if (t.s > s0 && t.s < s1 && t.l > l0 && t.l < l1) tree(t.s, t.l, treeTop(t)); }
+    }
+  },
+};
+if (chairLift) chairLift.way.woods = woods;
+if (gondola) gondola.way.woods = woods;
 const liftView: LiftView = { x: 0, y: 0, z: 0, night: 0, height: 1080, fov: 60 };
 // Both lifts can be ridden: ropes and roof edges to grind, decks and towers solid (LiftRails).
 {
