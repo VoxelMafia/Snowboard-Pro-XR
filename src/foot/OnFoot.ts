@@ -1,3 +1,4 @@
+import { snowballGeometry, snowballMaterial } from './SnowballMesh';
 import * as THREE from 'three';
 import { findPad, PAD } from '../input/GamepadInput';
 import { Doing, WINDING, type Motion } from '../net/Motion';
@@ -114,6 +115,9 @@ export class OnFoot {
   readonly ring: THREE.Mesh;
   private toggleWas = true;
   private toggleKey = false;
+  private readonly ballQ = new THREE.Quaternion();
+  private readonly ballR = new THREE.Vector3();
+  private readonly spin = new THREE.Vector3();
   private throwKey = false;
   private readonly hands = [new HandThrow(), new HandThrow()];
   private readonly reach = new BindingReach();
@@ -162,8 +166,7 @@ export class OnFoot {
   };
 
   constructor(private readonly host: FootHost) {
-    const ball = new THREE.SphereGeometry(0.09, 16, 12);
-    this.mesh = new THREE.InstancedMesh(ball, new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.85, emissive: 0x8a96a8 }), BALLS + 1 + ROOM_SIZE);
+    this.mesh = new THREE.InstancedMesh(snowballGeometry(0.09), snowballMaterial(), BALLS + 1 + ROOM_SIZE);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
@@ -438,14 +441,16 @@ export class OnFoot {
       if (!b.live[i]) continue;
       // It leaves the hand as big as the hand held it, and grows on its way: at 40 m a real snowball is not to be seen.
       const r = b.owner[i] !== ME || (this.active && inHand) ? HELD + (1 - HELD) * Math.min(1, b.age[i]! / 0.35) : 1;
-      this.m.makeScale(r, r, r).setPosition(b.x[i]! - origin.x, b.y[i]! - origin.y, b.z[i]! - origin.z);
+      // (turning on itself, each its own way)
+      const turn = b.age[i]! * (11 + (i % 5));
+      this.m.compose(this.at.set(b.x[i]! - origin.x, b.y[i]! - origin.y, b.z[i]! - origin.z), this.ballQ.setFromAxisAngle(this.spin.set(Math.sin(i * 2.4), 0.35, Math.cos(i * 2.4)).normalize(), turn), this.ballR.setScalar(r));
       this.mesh.setMatrixAt(n++, this.m);
     }
     if (this.active && inHand && this.pose.ballSize > 0.01) {
       const r = HELD * this.pose.ballSize;
       this.at.copy(this.pose.ball).applyQuaternion(this.body.quaternion).add(this.body.position);
       if (seenAt) this.at.copy(seenAt);
-      this.m.makeScale(r, r, r).setPosition(this.at);
+      this.m.compose(this.at, this.body.quaternion, this.ballR.setScalar(r));
       this.mesh.setMatrixAt(n++, this.m);
     }
     for (let k = 0; k < this.host.friendAt.length; k++) {

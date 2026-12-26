@@ -6,6 +6,7 @@ import { stableShadows } from '../render/StableShadows';
 import { BODY, RiderModel, type RiderPose } from '../render/RiderModel';
 import { CrewCut, Puppet, bakeCrew, blendPoses, crewSitter, crewUniforms, drawOutfits, poseIndex, POSE_COUNT } from '../render/CrewModel';
 import { FirstPersonRig } from '../render/FirstPersonRig';
+import { snowballGeometry, snowballMaterial } from '../foot/SnowballMesh';
 import { WalkBody } from '../render/WalkBody';
 import type { GroundSample } from '../terrain/Ground';
 
@@ -44,7 +45,7 @@ const footing = { sample: (_x: number, z: number) => { const n = Math.hypot(1, s
 
 const rider = new RiderModel(), body = new THREE.Group(), board = makeBoardModel();
 body.add(rider.root);
-const ball = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.85, emissive: 0x8a96a8 }));
+const ball = new THREE.Mesh(snowballGeometry(0.055), snowballMaterial());
 ball.castShadow = true;
 body.add(ball);
 scene.add(body, board);

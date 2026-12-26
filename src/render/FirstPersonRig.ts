@@ -18,7 +18,7 @@ const EYE_AHEAD = 0.1, EYE_HIPS = 0.88;
  * Hands that work at the hips are out of the picture of anybody who looks ahead. From their own eyes the walker holds the ball up
  * before the chest and forms it there: ahead, up and out to the side of the eyes, metres. Whatever else they do is seen a little higher than it is.
  */
-const HOLD_UP = [0.4, -0.27, 0.2] as const, FORM_AHEAD = 0.36, HIGHER = 0.2, THROWN = 0.2;
+const HOLD_UP = [0.4, -0.27, 0.2] as const, FORM_AHEAD = 0.36, HIGHER = 0.2, THROWN = 0.2, POINT_PAST = 0.24;
 /** The glove that holds the ball up: fingers ahead and in, palm to the sky (as WalkBody has gloves, but x = where the eyes look). */
 const HOLD_F = new THREE.Vector3(0.8, 0.3, -0.42).normalize(), HOLD_PALM = new THREE.Vector3(-0.12, 0.9, -0.35).addScaledVector(HOLD_F, -new THREE.Vector3(-0.12, 0.9, -0.35).dot(HOLD_F)).normalize();
 const HOLD_Q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(HOLD_F, HOLD_PALM), HOLD_PALM.clone().negate(), HOLD_F));
@@ -46,6 +46,7 @@ export class FirstPersonRig {
   /** How far each hand is up before the chest, and where that puts the ball (world). */
   private readonly upS = [0, 0];
   private thrownS = 0;
+  private aimS = 0;
   readonly ballAt = new THREE.Vector3();
   private readonly flat = new THREE.Vector3();
   /** Level direction of the board's nose side, and of the chest. */
@@ -282,6 +283,7 @@ export class FirstPersonRig {
     this.flat.crossVectors(this.across, up);
     this.chest.set(1, 0, 0).applyQuaternion(walk.chestQ).applyQuaternion(q).setY(0).normalize();
     this.thrownS += ((walk.doing === Act.Throw ? 1 : 0) - this.thrownS) * (1 - Math.exp(-dt * 22));
+    this.aimS += ((throwing ? POINT_PAST : 0) - this.aimS) * (1 - Math.exp(-dt * 9));
     this.ballAt.copy(walk.ball).applyQuaternion(q).add(frame.position);
     for (let i = 0; i < 2; i++) {
       this.feet[i]!.copy(walk.ankles[i]!).applyQuaternion(q).add(frame.position);
@@ -301,6 +303,12 @@ export class FirstPersonRig {
       this.goal.copy(this.head.position).addScaledVector(this.front, HOLD_UP[0] + (FORM_AHEAD - HOLD_UP[0]) * walk.both + walk.hands[i]!.x * 0.12).addScaledVector(up, HOLD_UP[1] + (walk.hands[i]!.y - walk.hip.y - 0.12) * 0.3)
         .add(this.side.crossVectors(this.front, up).multiplyScalar(out * (HOLD_UP[2] + (Math.abs(walk.hands[i]!.z) - HOLD_UP[2]) * walk.both)));
       this.tmpV.lerp(this.goal, up2);
+      // The arm that points at the target goes past the aim, not over it.
+      if (i === 0) {
+        this.side.crossVectors(this.front, up);
+        this.tmpV.addScaledVector(this.side, -this.aimS).addScaledVector(up, -0.35 * this.aimS);
+        elbow.addScaledVector(this.side, -this.aimS * 1.5);
+      }
       this.held.subVectors(this.tmpV, this.held);
       this.ballAt.addScaledVector(this.held, i === 0 ? walk.both * 0.5 : 1 - walk.both * 0.5);
       hand.x = this.tmpV.x; hand.y = this.tmpV.y; hand.z = this.tmpV.z;

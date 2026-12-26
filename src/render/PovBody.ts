@@ -183,7 +183,9 @@ export class PovBody {
       this.spine.subVectors(this.neck, this.hem);
       this.torsoLen = this.spine.length();
       this.spine.multiplyScalar(1 / this.torsoLen);
-      this.skin.torso(this.skin.skirt > 0 ? this.hip : this.hem, this.neck, this.axis, this.chest, k, this.hip, footA, footB, chestDir ? facing : undefined);
+      // (a walker's feet pass each other: there the hips tell left from right)
+      const a = this.across ? this.x.copy(this.hip).add(this.across) : footA, b = this.across ? this.hip : footB;
+      this.skin.torso(this.skin.skirt > 0 ? this.hip : this.hem, this.neck, this.axis, this.chest, k, this.hip, a, b, chestDir ? facing : undefined);
     }
     for (let i = 0; i < 2; i++) {
       const foot = i === 0 ? footA : footB;

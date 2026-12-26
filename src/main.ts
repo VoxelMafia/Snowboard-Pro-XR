@@ -587,9 +587,9 @@ foot.onHit = (vx, vy, vz, head) => {
   physics.knockDown('impact');
   tricks.bailText = head ? 'Headshot! Bonk' : 'Snowballed';
 };
-/** U, D-pad down, the boot key, a hand at the bindings: off the board when standing still, and on again anywhere. */
 /** The boots are off the board, on the walker's feet. */
 let walked = false;
+/** U, D-pad down, the boot key, a hand at the bindings: off the board when standing still, and on again anywhere. */
 function toggleFoot(): void {
   const s = physics.state;
   if (foot.active) {
