@@ -9,7 +9,7 @@ export const SUN_HOME = SUN_DIR.clone();
  * today's slope, this many radians further round to the right. Left where it was it stood behind both of them,
  * and all their snow lay in the mountain's own shade.
  */
-const BEFORE: Readonly<Record<number, number>> = { 2: 0.3, 3: -0.12 };
+const BEFORE: Readonly<Record<number, number>> = { 2: 0.15, 3: -0.12 };
 /** How far the sun is turned for a side that falls toward `heading`, radians clockwise from above (0: today's slope and the glacier). */
 export function sunTurn(face: number, heading: number): number {
   const more = BEFORE[face];

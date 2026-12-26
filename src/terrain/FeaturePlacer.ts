@@ -9,7 +9,7 @@ import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { designFlow, forgetChains } from './FlowLines';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
-import type { IceWall } from './IceWalls';
+import { type IceWall, pushFromIce } from './IceWalls';
 import { SECTIONS_KEPT, type Tunnel, Tunnels } from './Tunnels';
 import { designWild, TRAIL_CLEAR, TRAIL_LINING, TRAIL_LINING_P, trailAt, type Trail } from './WildLines';
 
@@ -112,6 +112,8 @@ export interface Feature {
   flow?: FlowRole;
   /** Laid by the glacier (GlacierFace), after every hit and tunnel of its section. */
   glacier?: boolean;
+  /** Laid by the canyon side (CanyonFace), as the glacier lays its own. */
+  canyon?: boolean;
   /** Its ground is levelled out (a glacier's crevasse): the bare ground's height at its upper end, half way down and at its lower end, each on its left edge, middle and right edge, m. */
   grade?: readonly number[];
   /** A glade that is a winding tree trail: its cut stays clear, close timber lines it (WildLines). */
@@ -137,6 +139,9 @@ const RAIL_CACHE = 1024;
 /** How much steeper (rise per metre) a crazy tube may fall from one piece to the next. */
 const TUBE_BEND = 0.22;
 export const PROP_RADIUS = 0.9;
+/** Of the trees a face would have, the canyon side keeps this part. */
+const FEW_PINES = 0.22;
+const AWAY = new Float64Array(2);
 /** How far a pond's water lies below its snowy shore, metres, and how wide the bank down to it is. */
 export const POND_SINK = 1.2, POND_BANK = 4;
 
@@ -1228,9 +1233,13 @@ export class FeaturePlacer implements RailProvider {
 
   /** Does lateral l lie on a face that is a glacier: no trees, its rock is ice? */
   frozen(_l: number): boolean { return false; }
+  /** Does it lie on a face with walls of its own (iceWalls), a glacier's or a canyon's? */
+  walled(_l: number): boolean { return false; }
+  /** Does it lie on the canyon side: its rock is sandstone, its trees are few? */
+  sandy(_l: number): boolean { return false; }
   /** Is the ground within `margin` metres of (s, l) the mountain's own, no track laid through it? */
   wildGround(_s: number, _l: number, _margin = 0): boolean { return true; }
-  /** The walls of ice standing in section (k, b), sent over with it by the mountain thread (sectionReady answers for both). */
+  /** The walls of ice or sandstone standing in section (k, b), sent over with it by the mountain thread (sectionReady answers for both). */
   iceWalls(_k: number, _b: number): readonly IceWall[] { return NO_WALLS; }
   /** What stands in the way of anybody who does not slide along the walls of ice: obstacleAt and those walls. */
   solidAt(x: number, z: number, radius: number, at?: number): 'tree' | 'rock' | 'obstacle' | null { return this.obstacleAt(x, z, radius, at); }
@@ -2595,6 +2604,8 @@ export class FeaturePlacer implements RailProvider {
       const cell = 7;
       const bl0 = b * BAND - BAND / 2;
       const tz = this.freeZone(k, b);
+      // (in the canyon only a pine here and there, none against its walls; those of the face to the left may stand over the seam)
+      const sandy = this.sandy(b * BAND), walls = sandy ? this.iceWalls(k, b) : NO_WALLS;
       const treeless = tz === 'bowl' || tz === 'couloirs' || tz === 'gorge' || tz === 'ridge' || tz === 'glacier' || tz === 'shredverse' || tz === 'spines' || tz === 'railyard';
       for (let s = s0; s < s0 + this.sectionLength; s += cell) {
         yield;
@@ -2629,6 +2640,10 @@ export class FeaturePlacer implements RailProvider {
             }
           }
           if (cut) continue;
+          if (sandy) {
+            p *= FEW_PINES;
+            if (tl < bl0 + 14 || pushFromIce(walls, ts, tl, -Infinity, 3, () => 0, AWAY) > 0) continue;
+          }
           // Out in the open between the pillow lines, young firs poke a metre or two out of the snow.
           const sapling = rnd(3) > p;
           if (sapling && !(tz === 'pillows' && rnd(6) < 0.06)) continue;
@@ -2636,7 +2651,7 @@ export class FeaturePlacer implements RailProvider {
           if (this.nearFeature(ts, tl, 5) || snags.some((f) => Math.hypot(f.s + 2 - ts, f.l - tl) < 8)) continue;
           const scale = sapling ? 0.24 + rnd(4) * 0.26 : oldGrowth ? 1.1 + rnd(4) * 1.0 : 0.7 + rnd(4) * 0.9;
           // Japanese tree powder is birch wood, bare and white, with a dark spruce here and there.
-          if (tz === 'japan' && rnd(5) < 0.85) {
+          if (tz === 'japan' && !sandy && rnd(5) < 0.85) {
             const bs = 0.8 + rnd(4) * 0.6;
             list.push({ s: ts, l: tl, r: 0.3 * bs, scale: bs, birch: true }); // (its stems spread from one root)
           } else list.push({ s: ts, l: tl, r: 0.35 * scale, scale });

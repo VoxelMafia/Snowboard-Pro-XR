@@ -286,13 +286,15 @@ export class TileBaker {
           const bare = 0.62 * valueNoise2(this.grid.seed + 211, cs * 0.045, cl * 0.05) + 0.38 * valueNoise2(this.grid.seed + 212, cs * 0.12, cl * 0.13);
           slot.rock[k] = slot.rock[k]! * Math.min(1, Math.max(0.05, (bare + 0.12) / 0.4));
         }
+        // (the canyon side keeps its snow but where it is steep as a wall: red rock is for the cliffs)
+        if (slot.rock[k]! > 0 && this.features.sandy(cl) && !this.onRidge(slot, k)) slot.rock[k] = slot.rock[k]! * Math.min(1, Math.max(0, (0.56 - ny) / 0.14));
         slot.rock[k] = Math.max(slot.rock[k]!, this.features.rockFaceAt(cs, cl));
         // The shredverse's kickers and wall-ride walls are shaped snow: white however steep.
         if (slot.rock[k]! > 0 && this.features.snowShapedAt(cs, cl)) slot.rock[k] = 0;
       }
-      // The cliffs on the slopes are glacier ice; only the mountain's ridges are bare granite. Ice rides
+      // The cliffs on the slopes are glacier ice; only the mountain's ridges are bare granite, and the canyon side's are sandstone. Ice rides
       // the same channel, negative (short of -1, where the shader begins to see open water).
-      const steep = slot.rock[k]!, ice = Math.max(this.ice[k]!, steep > 0 && !this.onRidge(slot, k) ? steep : 0);
+      const steep = slot.rock[k]!, ice = Math.max(this.ice[k]!, steep > 0 && !this.onRidge(slot, k) && !this.features?.sandy(slot.uv[k * 2]! * 4) ? steep : 0);
       if (ice > 0.05) slot.rock[k] = -ICE_FULL * ice;
       if (this.features) {
         // Open water below that again: -1 to -2 (its shallow edge -0..-1 is a rim of ice), down to -3
