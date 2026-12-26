@@ -31,6 +31,11 @@ export interface XRStatus {
  * frame turns the headset, body joints and hands into a TrackedBody in room space.
  */
 export class XRSessionManager {
+  /**
+   * A Windows browser with the headset on a cable or streamed to: it starts a session its own way (see start and prepare).
+   * A headset's own browser never says Windows, and nothing here changes for it. ?vr=old starts as before 2026-12-26.
+   */
+  static readonly onPC = typeof navigator !== 'undefined' && typeof location !== 'undefined' && /Windows NT/.test(navigator.userAgent) && new URLSearchParams(location.search).get('vr') !== 'old';
   readonly status: XRStatus = { active: false, frameRate: null, bodyTracking: false, handTracking: false, bothTriggersHeld: false, buttons: 0, bounded: false, inputKind: 'none', stickX: 0, stickY: 0 };
   /** Guardian polygon in room space as x/z pairs (bounded-floor), or null. */
   boundary: Float32Array | null = null;
@@ -67,6 +72,18 @@ export class XRSessionManager {
   /** Which foot leads, chosen on the page with the button that enters VR. */
   side: StanceSide = 'regular';
 
+  private readonly enter: HTMLButtonElement[] = [];
+  /**
+   * Holds the buttons back until `ready`: a session whose first frames take seconds, because the graphics programs are only
+   * compiled then, is given no frame ever after by Chrome with SteamVR, and is dark for as long in any case. (A minute at
+   * most: a graphics driver that never answers must not take VR away for good.)
+   */
+  prepare(ready: Promise<unknown>): void {
+    const texts = this.enter.map((b) => b.textContent);
+    for (const b of this.enter) { b.disabled = true; b.textContent = 'VR is getting ready'; }
+    void Promise.race([ready.catch(() => undefined), new Promise((r) => { setTimeout(r, 60000); })]).then(() => this.enter.forEach((b, i) => { b.disabled = false; b.textContent = texts[i]!; }));
+  }
+
   /** The buttons that enter VR, one for each leading foot (hidden when WebXR is unavailable). Styled by the menu (.vr-enter). */
   async makeButton(): Promise<HTMLElement> {
     const bar = document.createElement('div');
@@ -81,6 +98,7 @@ export class XRSessionManager {
         void this.start();
       };
       bar.appendChild(b);
+      this.enter.push(b);
     };
     make('regular', 'VR, left foot forward');
     make('goofy', 'VR, right foot forward');
@@ -93,8 +111,13 @@ export class XRSessionManager {
     if (!xr || this.session) return;
     const session = await xr.requestSession('immersive-vr', {
       requiredFeatures: ['local-floor'],
-      optionalFeatures: ['bounded-floor', 'hand-tracking', 'body-tracking'],
+      optionalFeatures: ['bounded-floor', 'hand-tracking', 'body-tracking', ...(XRSessionManager.onPC ? ['layers'] : [])],
     });
+    // Chrome on a PC knows layers but does not give them to the session, and three draws into one all the same: not a
+    // single frame would come. Without the method it draws the plain way.
+    if (XRSessionManager.onPC && session.enabledFeatures && !session.enabledFeatures.includes('layers')) {
+      delete (globalThis as { XRWebGLBinding?: { prototype: { createProjectionLayer?: unknown } } }).XRWebGLBinding?.prototype.createProjectionLayer;
+    }
     const r = this.renderer;
     r.xr.enabled = true;
     r.xr.setReferenceSpaceType('local-floor');
