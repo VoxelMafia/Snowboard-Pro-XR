@@ -6,10 +6,12 @@ import { RiderShadow } from '../render/RiderShadow';
 import { stableShadows } from '../render/StableShadows';
 import { bootsOf, makeBoardModel, setBoardGlow } from '../render/BoardModel';
 import { RiderModel, type RiderPose } from '../render/RiderModel';
+import { Stunt, type StuntKind } from '../physics/Stunts';
 
 /**
  * Dev page (rider.html): the third-person rider and board on snow under the game's lighting.
  * &feet=front|back|both (super moves: feet out of the bindings) &look=One-foot|Can-can|No-foot|Superman  &boardoff (the board up in the hands)
+ * &stunt=Skyscraper,Whirlybird,Lighthouse,Headliner (one after the other, then back on; &air, &switch)
  * &shade=512&cell=0.02: the rider's own shadow as the headset draws it (texels across, and how coarse what throws it)
  * ?pose=stand|toe|heel|crouch|grab|air|windup|wobble|cycle|hold|idle|carve|heelcarve|nosepress|tailpress|spin|tuck|layout|cork|rail|boardslide|blindslide|poke|bone|shifty|land  &grab=Indy|Method|... &take (reach, hold, let go in a loop)  &switch  &sink=0..1  ?yaw=rad  ?dist=m  ?board (board only, close)
  */
@@ -71,11 +73,25 @@ controls.update();
 const info = document.createElement('div');
 info.style.cssText = 'position:fixed;left:8px;top:8px;color:#fff;font:12px monospace;text-shadow:0 0 3px #000';
 document.body.appendChild(info);
-let last = performance.now(), t = 0, spun = 0, wasUp = false;
+let last = params.has('manual') ? 0 : performance.now(), t = 0, spun = 0, wasUp = false;
+const stunts = (params.get('stunt') ?? '').split(',').filter(Boolean) as StuntKind[], stunt = new Stunt();
+let stuntT = 0, stuntAt = 0;
+/** One step of the row of stunts: each held for &keep s, back on the board after the last, then over again. */
+function playStunt(dt: number): void {
+  const hold = Number(params.get('keep') ?? 0.7), i = stunts.indexOf(stunt.to);
+  stunt.tail = params.has('switch');
+  stuntT += dt;
+  let want: StuntKind = stunt.to === '' ? (stunt.closing || stuntT < 0.3 ? '' : stunts[0]!) : stunt.to;
+  if (stunt.to !== '' && stunt.held > hold) want = stunts[i + 1] ?? '';
+  if (stuntT > 0.3 && !stunt.active && stuntAt > 0) { stuntAt = 0; want = ''; stuntT = -0.8; }
+  if (stunt.active) stuntAt = 1;
+  stunt.step(want, 99, dt);
+}
 const Y_AXIS = new THREE.Vector3(0, 1, 0), spinQ = new THREE.Quaternion();
 const X_AXIS = new THREE.Vector3(1, 0, 0), Z_AXIS = new THREE.Vector3(0, 0, 1), pivot = new THREE.Vector3(), edgeQ = new THREE.Quaternion();
 renderer.setAnimationLoop(() => {
-  const now = performance.now();
+  const now = params.has('manual') ? (window as unknown as { __now?: number }).__now ?? last : performance.now(); // (&manual: a tool sets __now, ms, and every frame is one step)
+  if (params.has('manual') && now === last) return;
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now; t += dt;
   Object.assign(pose, { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false, wobble: 0, speed: 12, holding: false,
@@ -119,9 +135,16 @@ renderer.setAnimationLoop(() => {
     if (wasUp && !up) rider.land(5);
     wasUp = up;
   }
+  if (stunts.length) {
+    playStunt(dt);
+    pose.stunt = stunt;
+    pose.air = params.has('air');
+    pose.rail = pose.air ? null : 'fiftyFifty';
+    board.position.set(0, params.has('air') ? 0.75 : 0.002, 0); board.quaternion.identity(); // (the board as it rides, before the stunt moves it)
+  }
   swingCloth(dt, 0, 0, params.has('still') ? 0 : -(pose.speed ?? 0)); // (nose first, along -z)
   rider.update(dt, pose);
-  rider.placeBoots(board, bootsOf(board));
+  if (!stunts.length) rider.placeBoots(board, bootsOf(board));
   if (params.has('noboots')) for (const b of bootsOf(board)) b.visible = false;
   // &at=rad freezes the shown flip rotation (the pose still flips, so the shape stays on).
   board.quaternion.setFromAxisAngle(X_AXIS, flips ? (params.has('at') ? Number(params.get('at')) : pose.flipAngle!) : -rider.press);
@@ -130,12 +153,13 @@ renderer.setAnimationLoop(() => {
   pivot.set(0, py, pz);
   board.position.copy(pivot).sub(pivot.clone().applyQuaternion(board.quaternion)).setY(board.position.y + 0.002);
   if (which === 'spin360') { board.quaternion.premultiply(spinQ.setFromAxisAngle(Y_AXIS, spun)); board.position.y += hop; }
-  if (lifted) board.position.y += 0.75; // air poses hang above the snow so a tweaked board is clear of it
+  if (lifted || (stunts.length && params.has('air'))) board.position.y += 0.75; // air poses hang above the snow so a tweaked board is clear of it
   rider.tweakBoard(board);
+  if (stunts.length) { rider.stuntBoard(board); rider.placeBoots(board, bootsOf(board)); }
   env.update(camera.position, controls.target);
   board.updateMatrixWorld();
   ownShade?.draw(renderer, rider.centre(hips), SUN_DIR);
   renderer.render(scene, camera);
   info.textContent = `pose ${which} | rider+board ${Math.round(tris)} tris | calls ${renderer.info.render.calls}`;
 });
-(window as unknown as { __rider: unknown }).__rider = { rider, board, camera, controls, get t() { return t; } };
+(window as unknown as { __rider: unknown }).__rider = { rider, board, camera, controls, stunt, renderer, scene, draw: () => renderer.render(scene, camera), get t() { return t; } };

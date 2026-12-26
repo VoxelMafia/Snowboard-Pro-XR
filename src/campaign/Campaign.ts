@@ -78,7 +78,7 @@ export class Campaign implements Words {
   private lastS = 0;
   private corner = '';
 
-  constructor(private readonly room: Room, readonly book: ScoreBook, private readonly hooks: CampaignHooks) {
+  constructor(private readonly room: Room, readonly book: ScoreBook, readonly hooks: CampaignHooks) {
     this.party = new TrackParty(room, {
       chosen: (code) => this.set(code === 0 ? null : TRACKS.find((t) => trackCode(t.id) === code)?.id ?? null),
       round: (count) => { this.said = Math.ceil(count); this.hooks.ride(); this.hooks.restart(); },
@@ -155,6 +155,13 @@ export class Campaign implements Words {
   /** The rider takes the helicopter: back to the endless mountain, and in a room of one's own that is what is ridden. */
   fly(): void {
     if (this.track || (this.room.state === 'in' && this.canPick)) this.pick(null);
+  }
+
+  /** To the endless mountain, and from its own start (a peak): not on from where it was left for a track. */
+  leave(): void {
+    if (!this.canPick && this.track) return;
+    if (this.canPick) this.party.choose(0);
+    this.track = this.run = this.back = null;
   }
 
   private set(id: string | null): void {

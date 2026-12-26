@@ -54,17 +54,20 @@ export function standIn(attributes: Readonly<Record<string, number>> = { color: 
  * and lays the snow on its back (`aBough`: metres along, metres across, half width, snow load).
  * Around the trunk stands a dark core, so no light shows through the crown.
  */
-export function spruceGeometry(seed = 7, lod: 'near' | 'far' = 'near'): THREE.BufferGeometry {
+export function spruceGeometry(seed = 7, lod: 'near' | 'far' | 'speck' = 'near'): THREE.BufferGeometry {
   const rng = new Rng(seed);
-  const far = lod === 'far';
-  const boughs = far ? 38 : modelDetail ? 150 : 104;
+  const speck = lod === 'speck', far = lod === 'far' || speck;
+  const boughs = speck ? 17 : far ? 38 : modelDetail ? 150 : 104;
   const rows = far ? [0.12, 1] : modelDetail ? [0, 0.34, 0.7, 1] : [0, 0.5, 1];
-  const height = 8.2, foot = 0.75, wide = far ? 1.75 : modelDetail ? 1 : 1.15;
-  const pos: number[] = [], col: number[] = [], nrm: number[] = [], bough: number[] = [];
+  const height = 8.2, foot = 0.75, wide = speck ? 2.7 : far ? 1.75 : modelDetail ? 1 : 1.15;
+  let pos: number[] = [], col: number[] = [], nrm: number[] = [], bough: number[] = [];
+  // (every third bough first: with what stands before them they are the tree's plain shape, all its shadow needs)
+  const kept = [0, 1, 2].map(() => ({ pos: [] as number[], col: [] as number[], nrm: [] as number[], bough: [] as number[] }));
   const base = new THREE.Color(0x12261a), tip = new THREE.Color(0x365c3f), c = new THREE.Color();
   // One bough: per row the ridge and both hanging edges; every corner with its own smooth normal.
   const point = new THREE.Vector3(), n = new THREE.Vector3();
   for (let i = 0; i < boughs; i++) {
+    ({ pos, col, nrm, bough } = kept[i % 3]!);
     const f = Math.pow((i + rng.next() * 0.6) / boughs, 0.86); // 0 = skirt, 1 = leader (denser low, where boughs are long)
     const y0 = foot + f * (height - foot - 0.35);
     const az = i * 2.39996 + (rng.next() - 0.5) * 0.7;
@@ -95,11 +98,11 @@ export function spruceGeometry(seed = 7, lod: 'near' | 'far' = 'near'): THREE.Bu
       if (!last) { put(a); put(e); put(d); }
     }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('aBough', new THREE.Float32BufferAttribute(bough, 4));
+  const g = new THREE.BufferGeometry(), all = (of: 'pos' | 'col' | 'nrm' | 'bough'): number[] => kept.flatMap((k) => k[of]);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(all('pos'), 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(all('nrm'), 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(all('col'), 3));
+  g.setAttribute('aBough', new THREE.Float32BufferAttribute(all('bough'), 4));
   const solid = (part: THREE.BufferGeometry, hex: number): THREE.BufferGeometry => {
     const out = paint(part, hex);
     out.computeVertexNormals();
@@ -108,10 +111,12 @@ export function spruceGeometry(seed = 7, lod: 'near' | 'far' = 'near'): THREE.Bu
   const inside = new THREE.ConeGeometry(far ? 0.95 : 0.75, height - 1.2, far ? 6 : 8, 1, true).translate(0, 0.9 + (height - 1.2) / 2, 0).toNonIndexed();
   const round = inside.getAttribute('uv'), crown = solid(inside, 0x14261a);
   for (let i = 0; i < round.count; i++) crown.getAttribute('aBough').setXYZW(i, round.getX(i), round.getY(i), 0, -2);
-  const parts = [g, crown,
+  const parts = speck ? [crown] : [crown,
     solid(new THREE.CylinderGeometry(far ? 0.1 : 0.16, 0.25, 2, far ? 4 : 7, 1, true).translate(0, 1, 0), 0x36261c)];
   if (!far) parts.push(solid(new THREE.ConeGeometry(0.07, 1, 5, 1, true).translate(0, height - 0.5, 0), 0x1b3324));
-  return mergeGeometries(parts)!;
+  const tree = mergeGeometries([...parts, g])!;
+  tree.userData['plain'] = tree.getAttribute('position').count - g.getAttribute('position').count + kept[0]!.pos.length / 3;
+  return tree;
 }
 
 /**

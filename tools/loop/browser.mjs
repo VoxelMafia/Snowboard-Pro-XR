@@ -5,7 +5,7 @@ const TYPES = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/cs
 
 export function serve(dist) {
   // (built for the web address its files are not found here, and the page stays empty without a word)
-  if (/src="\/[^"]+\/assets\//.test(fs.readFileSync(path.join(dist, 'index.html'), 'utf8'))) throw new Error(`${dist} is built for the web address: build it with vite build --base ./`);
+  if (/"\/[^"]+\/assets\//.test(fs.readFileSync(path.join(dist, 'index.html'), 'utf8'))) throw new Error(`${dist} is built for the web address: build it with vite build --base ./`);
   return http.createServer((q, r) => {
     const url = decodeURIComponent(q.url.split('?')[0]);
     fs.readFile(path.join(dist, url === '/' ? 'index.html' : url), (e, d) => {

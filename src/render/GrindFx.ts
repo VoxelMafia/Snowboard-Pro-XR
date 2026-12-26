@@ -205,6 +205,19 @@ export class GrindFx {
     }
   }
 
+  /** The board hammered back onto the rail at `at`: a ring of sparks off steel, bark and snow off wood. */
+  burst(at: THREE.Vector3, dir: THREE.Vector3, speed: number, surface: RailSurface): void {
+    const metal = surface === 'metal';
+    for (let i = 0; i < 70; i++) {
+      const a = this.rnd() * Math.PI * 2, out = (metal ? 3 : 1.5) + this.rnd() * (metal ? 4.5 : 2.5), up = (metal ? 1.2 : 1) + this.rnd() * 3.2;
+      const kind = metal ? (this.rnd() < 0.3 ? KIND_FAT : KIND_SPARK) : this.rnd() < 0.4 ? KIND_BARK : KIND_SNOW;
+      const carry = speed * 0.6;
+      this.spawn(kind, at.x + Math.cos(a) * 0.15, at.y + 0.03, at.z + Math.sin(a) * 0.15,
+        dir.x * carry + Math.cos(a) * out, dir.y * carry + up, dir.z * carry + Math.sin(a) * out,
+        metal ? 0.25 + this.rnd() * 0.45 : 0.6 + this.rnd() * 0.6, metal ? 0.014 + this.rnd() * 0.014 : 0.016 + this.rnd() * 0.022);
+    }
+  }
+
   shift(dx: number, dy: number, dz: number): void {
     const p = this.pos;
     for (let k = 0; k < p.length; k += 3) { p[k] = p[k]! - dx; p[k + 1] = p[k + 1]! - dy; p[k + 2] = p[k + 2]! - dz; }

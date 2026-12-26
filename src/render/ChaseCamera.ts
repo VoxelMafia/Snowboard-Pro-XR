@@ -73,6 +73,14 @@ export const CLOSE_CHASE: ChaseCameraConfig = {
 /** Is render-space point (x, y, z) inside something solid that isn't the snow (a boulder, an outcrop)? */
 export type BlockedFn = (x: number, y: number, z: number) => boolean;
 
+/** The walls of ice and rock, in render space. */
+export interface CameraWalls {
+  /** Is p in one? */
+  on(p: THREE.Vector3): boolean;
+  /** How far p must go to stand `radius` clear of them (0: it does), and in `out` the way, a level unit vector. */
+  off(p: THREE.Vector3, radius: number, out: THREE.Vector3): number;
+}
+
 /** Render-space ground height at (x, z). */
 export type HeightFn = (x: number, z: number) => number;
 
@@ -86,6 +94,12 @@ const TREE_LEAD = 0.35;
 const HIDDEN_BRIEF = 0.1, HIDDEN_LONG = 1.2;
 /** Sliding along branches may carry the camera this far from the rider, m; pushed further, it cuts to a clear spot. */
 const SLIDE_REACH = 14;
+/**
+ * Walls of ice and rock, on the sight line from the rider to the lens: looked for every this many metres from the first
+ * distance on; the lens is given back its room at this rate, 1/s; a wall that only flicks past between the two is let pass for so long, s;
+ * and a wall beside the lens keeps this far off it, m.
+ */
+const WALL_STEP = 0.4, WALL_FROM = 0.5, WALL_BACK = 2.5, WALL_BRIEF = 0.25, WALL_ASIDE = 1.1;
 /** Ways out of a crown, tried nearest first: up, in, to the sides, and between (x = across, y = up, z = toward the rider). */
 const ESCAPES: readonly (readonly [number, number, number])[] = [
   [0, 1, 0], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 0.7, 0.7], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0.7, 0, 0.7], [-0.7, 0, 0.7], [0, 0.7, -0.7],
@@ -180,6 +194,14 @@ export class ChaseCamera {
    * Inside a tree's crown? (render space) The camera glides round crowns in its way: see roundTrees.
    */
   crowns: BlockedFn | null = null;
+  /** The walls of ice and rock, higher than the camera can rise: see roundWalls. */
+  walls: CameraWalls | null = null;
+  /** How far a wall beside the lens has moved it aside. */
+  private readonly shove = new THREE.Vector3();
+  private readonly face = new THREE.Vector3();
+  /** How far from the rider's chest a wall lets the lens be, m, and for how long one has stood between the two, s. */
+  private arm = Infinity;
+  private walled = 0;
   /** Where the camera is, off its free spot, to keep clear of trees, and where that is easing to. */
   private readonly dodge = new THREE.Vector3();
   private readonly goal = new THREE.Vector3();
@@ -291,6 +313,38 @@ export class ChaseCamera {
     this.keepOut();
   }
 
+  /**
+   * Walls of ice and rock: where one stands between the rider and the lens, the lens comes in along the sight line, at once,
+   * and goes back out slowly; one beside it moves it aside. (Rising, as over a boulder, does not clear a wall 15 m high: the
+   * picture showed its inside.)
+   */
+  private roundWalls(dt: number): void {
+    const c = this.chest, p = this.pos, len = p.distanceTo(c);
+    if (len > WALL_FROM) {
+      const want = this.arm < len ? this.arm + (len - this.arm) * (1 - Math.exp(-WALL_BACK * dt)) : len;
+      let free = WALL_FROM, d = WALL_FROM;
+      while (d < want) {
+        d = Math.min(want, d + WALL_STEP);
+        if (this.wallOn(d / len)) break;
+        free = d;
+      }
+      if (free >= want) { this.walled = 0; this.arm = len - want < 0.02 ? Infinity : want; }
+      else if (!this.wallOn(want / len) && (this.walled += dt) < WALL_BRIEF) this.arm = want;
+      else {
+        // (to the wall's face within a few centimetres, or the lens would hop from step to step along it)
+        for (let i = 0; i < 4; i++) { const mid = (free + d) / 2; if (this.wallOn(mid / len)) d = mid; else free = mid; }
+        this.arm = free;
+      }
+      if (this.arm < len) p.sub(c).multiplyScalar(this.arm / len).add(c);
+    }
+    p.add(this.shove.multiplyScalar(Math.exp(-WALL_BACK * dt)));
+    const deep = this.walls!.off(p, WALL_ASIDE, this.face);
+    if (deep > 0) { this.shove.addScaledVector(this.face, deep); p.addScaledVector(this.face, deep); }
+  }
+
+  /** Is there a wall this part of the way from the rider's chest to the lens? */
+  private wallOn(t: number): boolean { return this.walls!.on(this.probe.lerpVectors(this.chest, this.pos, t)); }
+
   /** Slide the lens out of the branches if it is in them. */
   private keepOut(): void {
     if (!this.inCrown(this.pos)) return;
@@ -338,7 +392,7 @@ export class ChaseCamera {
   }
 
   /** Snap on next update (run start, teleport, view switch). */
-  reset(): void { this.primed = this.viewSet = false; this.dodge.set(0, 0, 0); this.goal.set(0, 0, 0); this.hidden = 0; }
+  reset(): void { this.primed = this.viewSet = false; this.dodge.set(0, 0, 0); this.goal.set(0, 0, 0); this.hidden = this.walled = 0; this.arm = Infinity; this.shove.set(0, 0, 0); }
 
   /** Shift the smoothed state with the floating origin. */
   shift(dx: number, dy: number, dz: number): void {
@@ -504,10 +558,10 @@ export class ChaseCamera {
     }
     this.pos.addVectors(this.anchor, this.rel);
     this.look.addVectors(this.anchor, this.lookRel);
+    this.chest.set(rider.x, chestY, rider.z);
     const round = this.crowns && (this.flat || !c.throughTrees); // (nothing makes way in a headset)
     if (round) {
       this.snow = ground;
-      this.chest.set(rider.x, rider.y + 1.1, rider.z);
       this.roundTrees(dt, this.lead.copy(travel).multiplyScalar(speed * TREE_LEAD));
     } else this.dodge.set(0, 0, 0);
     // Hard floor, from where the camera really is after easing (on a steep face a swing across
@@ -525,6 +579,7 @@ export class ChaseCamera {
     this.floorLift += (under - this.floorLift) * ease(under > this.floorLift ? 20 : 2);
     this.pos.y += Math.max(under, this.floorLift);
     if (round) this.keepOut(); // (raised by the snow, it may have come up into a tree)
+    if (this.walls) this.roundWalls(dt);
 
     // A wider lens while standing: on a steep summit the camera sits well above the rider, and
     // board, rider and skyline only fit together at a wide angle.

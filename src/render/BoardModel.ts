@@ -110,6 +110,8 @@ const SIDEWALL = new THREE.MeshStandardMaterial({ color: OUTFIT.boardEdge, emiss
  */
 const GLOW = new THREE.MeshBasicMaterial({ color: OUTFIT.boardEdge, toneMapped: false, transparent: true, opacity: 0, depthWrite: false });
 const BRIGHT = 2.2; // over 1: bloom picks it up on desktop
+/** The player's board's own colour, before its glow. */
+const NEON = GLOW.color.clone();
 GLOW.color.multiplyScalar(BRIGHT);
 
 function glowRim(deckHeight: (x: number, z: number) => number): THREE.Mesh {
@@ -126,11 +128,13 @@ function glowRim(deckHeight: (x: number, z: number) => number): THREE.Mesh {
 }
 /** The night glow, 0..1, read by every board drawn elsewhere (the crew's shader). */
 export const NIGHT_GLOW = { value: 0 };
+/** The rider's own board: the night glow, and the flow on top of it. */
+const OWN_GLOW = { value: 0 };
 const GLOW_MESHES: THREE.Mesh[] = [];
 
 /** Neon underglow: a tight bright haze hugging the base, travelling with the board in the air too. */
 const UNDER = new THREE.ShaderMaterial({
-  uniforms: { uColor: { value: new THREE.Color(OUTFIT.boardEdge) }, uGlow: NIGHT_GLOW },
+  uniforms: { uColor: { value: new THREE.Color(OUTFIT.boardEdge) }, uGlow: OWN_GLOW },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform vec3 uColor; uniform float uGlow; varying vec2 vUv;
     void main() { vec2 d = (vUv - 0.5) * 2.0; float a = pow(max(0.0, 1.0 - length(d * vec2(1.0, 0.92))), 1.6) * uGlow * 1.3; gl_FragColor = vec4(uColor * a, 1.0); }`,
@@ -169,7 +173,7 @@ const POOL_FRAG = /* glsl */ `
     gl_FragColor = vec4(uColor * a, 1.0);
   }`;
 const POOL = new THREE.ShaderMaterial({
-  uniforms: { uColor: { value: new THREE.Color(OUTFIT.boardEdge) }, uGlow: NIGHT_GLOW, uFade: { value: 1 } },
+  uniforms: { uColor: { value: new THREE.Color(OUTFIT.boardEdge) }, uGlow: OWN_GLOW, uFade: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: POOL_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
 });
@@ -203,13 +207,16 @@ export function placeGroundGlow(m: THREE.Mesh, at: THREE.Vector3, nose: THREE.Ve
 }
 function tag(m: THREE.Mesh): THREE.Mesh { m.userData.glowEdge = true; return m; }
 
-export function setBoardGlow(night: number): void {
-  const n = Math.max(0, Math.min(1, night));
-  SIDEWALL.emissiveIntensity = 4 * n * n * (3 - 2 * n); // extreme neon in full dark
-  const k = n * n * (3 - 2 * n);
-  GLOW.opacity = k;
+export function setBoardGlow(night: number, flow = 0): void {
+  const n = Math.max(0, Math.min(1, night)), k = n * n * (3 - 2 * n);
+  // The night's glow stays as it is; flow brings it out by day too, and by night drives it past its own full.
+  const f = Math.max(0, flow), own = 1 - (1 - k) * (1 - Math.min(1, f));
+  SIDEWALL.emissiveIntensity = 4 * own * (1 + 0.6 * f); // extreme neon in full dark
+  GLOW.opacity = own;
+  GLOW.color.copy(NEON).multiplyScalar(BRIGHT * (1 + 0.8 * f));
   NIGHT_GLOW.value = k;
-  for (const m of GLOW_MESHES) m.visible = k > 0.01;
+  OWN_GLOW.value = k + 0.35 * f; // (by day a hint only: it lies over the board's own base)
+  for (const m of GLOW_MESHES) m.visible = own > 0.01;
 }
 
 /**
@@ -218,7 +225,7 @@ export function setBoardGlow(night: number): void {
  */
 export function paintBoard(board: THREE.Object3D, look: Board): void {
   SIDEWALL.color.set(look.edge); SIDEWALL.emissive.set(look.edge);
-  GLOW.color.set(look.edge).multiplyScalar(BRIGHT);
+  NEON.set(look.edge); GLOW.color.copy(NEON).multiplyScalar(BRIGHT);
   UNDER.uniforms.uColor!.value.set(look.edge); POOL.uniforms.uColor!.value.set(look.edge);
   const sheet = board.userData.topsheet as THREE.CanvasTexture | null;
   if (!sheet) return;

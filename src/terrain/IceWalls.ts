@@ -456,6 +456,21 @@ export function pushFromIce(walls: readonly IceWall[], s: number, l: number, y: 
   return deepest;
 }
 
+/** Is (s, l), height y, in one of the walls' blocks as they are drawn, leaning and hanging over, or nearer than `margin` to it? (They stand out over the eased outline here and there.) */
+export function inBlocks(walls: readonly IceWall[], s: number, l: number, y: number, margin: number, groundAt: (s: number, l: number) => number): boolean {
+  for (let i = 0; i < walls.length; i++) {
+    const w = walls[i]!, far = margin + 2;
+    if (s < w.s0 - far || s > w.s1 + far || l < w.l0 - far || l > w.l1 + far) continue;
+    for (let j = 0; j < w.blocks.length; j++) {
+      const b = w.blocks[j]!, ds = s - b.s, dl = l - b.l, reach = b.r + far;
+      if (ds * ds + dl * dl > reach * reach) continue;
+      const up = y - groundAt(b.s, b.l), u = Math.max(0, Math.min(1, up / b.h)), over = b.shelf > 0 && up > b.shelf - margin ? Math.max(0, -b.back) : 0;
+      if (outside(b, ds - b.leanS * u, dl - b.leanL * u) < margin + over && y < height(b, ds, dl, groundAt) + margin) return true;
+    }
+  }
+  return false;
+}
+
 /** Does the run end at point k (the loop of a wall in one piece comes back to its first point)? */
 function open(r: Float32Array, k: number, step: number): boolean {
   const j = k + step;
