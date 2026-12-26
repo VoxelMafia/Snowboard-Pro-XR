@@ -135,7 +135,6 @@ import { freeZoneOf } from './terrain/FreerideDesigner';
 import { findPad } from './input/GamepadInput';
 import { Crosshair } from './foot/Crosshair';
 import { OnFoot } from './foot/OnFoot';
-import { layOutStart } from './app/StartLayout';
 import { buildMountainViews } from './app/MountainViews';
 import { roomAddress, runsFrom, wholeMountain } from './app/WhichMountain';
 import { TunnelProps } from './render/TunnelProps';
@@ -1945,10 +1944,30 @@ scene.traverse((o) => {
 // boulder) freezes the ride for a tenth of a second or more. The browser compiles them side by side
 // here; if a driver is slow about it the game starts anyway. The mountain is built in the meantime.
 markStage('building the mountain and its shaders');
-// (the kickers' reach: what KickerRenderer lays out once the game runs)
-const startLaidOut = (): boolean => layOutStart(features, mountains[0], riderS, riderL, quality.name === 'desktop' ? 800 : 400, riderS + (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength);
+/**
+ * The park and backcountry sections round the start, one a tick, nearest first, while this thread only
+ * waits on the mountain. Else the first frame lays them all out at once for the rails, tunnels and
+ * kickers it draws: half a second and more frozen as the game appears. True once all are there.
+ */
+const layOutStart = (): boolean => {
+  // (the kickers' reach: what KickerRenderer lays out, two sections an update, once the game runs)
+  const L = features.sectionLength, side = quality.name === 'desktop' ? 800 : 400;
+  const k0 = Math.max(1, Math.floor((riderS - 80) / L));
+  const k1 = Math.floor((riderS + (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength) / L);
+  const b0 = features.bandOf(riderL - side), b1 = features.bandOf(riderL + side), bc = features.bandOf(riderL);
+  for (let d = 0; d <= k1 - k0 + Math.max(bc - b0, b1 - bc); d++) for (let k = k0; k <= Math.min(k1, k0 + d); k++) {
+    const db = d - (k - k0);
+    for (let i = 0; i < 2; i++) {
+      const b = i === 0 ? bc - db : bc + db;
+      if (b < b0 || b > b1 || (i === 1 && db === 0) || features.sectionReady(k, b)) continue;
+      features.section(k, b);
+      return false;
+    }
+  }
+  return true;
+};
 let laid = 0; // (the tracks too, one a tick: else the first pick stops to lay them all out)
-const prebuild = setInterval(() => { if (laid < TRACKS.length) trackNo(laid++); terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); wholeView?.update(riderS, riderL); startLaidOut(); }, 0);
+const prebuild = setInterval(() => { if (laid < TRACKS.length) trackNo(laid++); terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); wholeView?.update(riderS, riderL); layOutStart(); }, 0);
 const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])];
 sound.prepare();
 void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer, scene, camera, null, snowFirst), trailMap.warm(renderer)]), new Promise((r) => setTimeout(r, 6000))])
@@ -1960,7 +1979,7 @@ void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer
     const until = performance.now() + 8000;
     const wait = (): void => {
       let ready = true; // (an error here must not leave the start picture standing for ever: the game shows it, or rides on)
-      try { const c = terrainView.covered; ready = c.y > c.x && startLaidOut(); } catch (e) { console.error(e); }
+      try { const c = terrainView.covered; ready = c.y > c.x && layOutStart(); } catch (e) { console.error(e); }
       if (ready || performance.now() > until) done(); else setTimeout(wait, 20);
     };
     wait();
