@@ -86,10 +86,11 @@ export class GameMenu {
   private readonly full: HTMLButtonElement;
   /** The game as an app: what is on the device, on the home screen, or new (null: none of it shows). */
   private app: AppState | null = null;
+  private readonly discord = el('a', { href: DISCORD, target: '_blank', rel: 'noopener', textContent: 'Discord' });
   private readonly newer = el('button', { type: 'button', className: 'main', hidden: true, onclick: () => this.app?.restart() });
   private readonly install = el('button', { type: 'button', textContent: 'Install app', hidden: true });
   private readonly noNet = el('span', { className: 'no-net', textContent: 'Offline', hidden: true });
-  private readonly kept = el('p', { className: 'small', textContent: 'Kept on this device: rides without internet too.', hidden: true });
+  private readonly kept = el('p', { className: 'small kept', textContent: 'Kept on this device: rides without internet too.', hidden: true });
   private readonly host: HTMLButtonElement;
   private readonly joining: HTMLButtonElement;
   private readonly prompts = el('p', { className: 'prompts' });
@@ -184,13 +185,10 @@ export class GameMenu {
       this.camera());
     this.back = button('Back', () => this.leave(), 'back');
     this.full = button('', () => void this.fullScreen());
-    this.full.hidden = !document.fullscreenEnabled;
     document.addEventListener('fullscreenchange', () => this.draw());
-    const bar = el('div', { className: 'bar' }, el('a', { href: DISCORD, target: '_blank', rel: 'noopener', textContent: 'Discord' }), this.noNet, this.newer, this.install, this.full, this.back);
+    const bar = el('div', { className: 'bar' }, this.discord, this.noNet, this.newer, this.install, this.full, this.back);
     this.install.onclick = () => {
-      if (this.app?.install !== 'hand') { this.app?.askInstall(); return; }
-      this.install.textContent = 'Tap Share, then Add to Home Screen';
-      setTimeout(() => { this.install.textContent = 'Install app'; }, 8000);
+      if (this.app?.install === 'hand') alert('To install the game: tap Share, then Add to Home Screen.'); else this.app?.askInstall();
     };
     this.root.append(el('div', { className: 'screen' }, el('h1', {}, 'Snowboard ', el('b', { textContent: 'Pro XR' }), this.rank), this.nav, this.panel, dock, this.prompts, bar));
 
@@ -457,9 +455,16 @@ export class GameMenu {
     // The new version waits for the next visit; whoever wants it now restarts. Not offered with friends in the room.
     const { app } = this, online = app?.online ?? true;
     this.newer.hidden = !app || app.update === 'none' || riders.length > 0;
-    this.newer.textContent = app?.update === 'blocked' ? 'New version: close other game windows' : 'New version: restart';
-    this.install.hidden = !app || app.install === 'no' || !this.newer.hidden;
+    this.newer.textContent = app?.update === 'blocked' ? 'Update: close other windows' : 'Restart to update';
     this.noNet.hidden = online;
+    this.install.hidden = !app || app.install === 'no' || !this.newer.hidden || !online;
+    // A phone's bar holds one thing: the news where there is some, else the usual two.
+    const small = this.compact.matches;
+    if (small && app?.update === 'blocked') this.newer.hidden = true;
+    if (small && !this.newer.hidden) { this.noNet.hidden = true; this.newer.textContent = 'Update'; }
+    const news = !this.newer.hidden || !this.noNet.hidden || !this.install.hidden;
+    this.discord.hidden = small && news;
+    this.full.hidden = !document.fullscreenEnabled || (small && news);
     this.kept.hidden = !app?.kept;
     this.host.disabled = this.joining.disabled = !online;
 

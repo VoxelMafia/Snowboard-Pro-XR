@@ -50,7 +50,7 @@ self.addEventListener('fetch', (e) => {
   const path = url.pathname.slice(BASE.length) || 'index.html';
   if (!has(path)) return;
   e.respondWith((async () => {
-    const kept = await (await caches.open(CACHE)).match(placeOf(path));
+    const kept = await caches.match(placeOf(path), { cacheName: CACHE });
     // (Not there although it was: the browser cleared up. The page may then be any version, its parts only this one.)
     return kept ?? (path === 'index.html' ? fetch(request) : fetchExact(path));
   })());

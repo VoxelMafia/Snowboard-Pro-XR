@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { keeps, versionOf } from '../src/app/Offline';
+import { keeps, versionOf, whereTo } from '../src/app/Offline';
 import workerSource from '../tools/offline/worker.js?raw';
 
 const HOME = 'https://voxelmafia.github.io/Snowboard-Pro-XR/';
@@ -33,11 +33,11 @@ class Device {
     const on = new Map<string, (e: unknown) => void>(), registration = { installing: null as unknown, waiting: null as unknown }, skipWaiting = vi.fn(async () => undefined), { kept } = this;
     const cache = {
       keys: async () => [...kept.keys()].map((url) => ({ url })), put: async (url: string, r: Response) => { const body = await r.text(); kept.set(url, new Response(body, r)); },
-      match: async (url: string) => kept.get(url)?.clone(), delete: async (r: { url: string }) => kept.delete(r.url),
+      delete: async (r: { url: string }) => kept.delete(r.url),
     };
     const locks = { request: async (_: string, a: unknown, b?: unknown) => { const run = (b ?? a) as (l: unknown) => Promise<unknown>; if (b) return run({}); const mine = this.lock.then(() => run({})); this.lock = mine.catch(() => undefined); return mine; } };
     const self = { location: new URL('sw.js', HOME), registration, navigator: { locks }, skipWaiting, addEventListener: (type: string, f: (e: unknown) => void) => on.set(type, f) };
-    new Function('self', 'caches', 'fetch', `const FILES = ${JSON.stringify(list)};\n${workerSource}`)(self, { open: async () => cache }, this.fetch);
+    new Function('self', 'caches', 'fetch', `const FILES = ${JSON.stringify(list)};\n${workerSource}`)(self, { open: async () => cache, match: async (url: string) => kept.get(url)?.clone() }, this.fetch);
     const life = (type: string, more = {}): Promise<unknown> => { let done: Promise<unknown> = Promise.resolve(); on.get(type)!({ ...more, waitUntil: (p: Promise<unknown>) => { done = p; } }); return done; };
     return {
       registration, skipWaiting, install: () => life('install'), activate: () => life('activate'), tell: (data: unknown) => life('message', { data }),
@@ -129,6 +129,14 @@ describe('the game kept on the device', () => {
     expect(keeps('localhost', '?pwa=1', true)).toBe(true);
     expect(keeps('voxelmafia.github.io', '', true)).toBe(true);
     expect(keeps('voxelmafia.github.io', '', false)).toBe(false);
+  });
+
+  it('lets the ride go on when the icon is pressed again, and follows a link', () => {
+    expect(whereTo(`${HOME}?room=KRTB`, HOME)).toBeNull();
+    expect(whereTo(`${HOME}#beat=x`, `${HOME}#beat=x`)).toBeNull();
+    expect(whereTo(`${HOME}?room=KRTB`, `${HOME}#beat=x`)).toEqual({ hash: '#beat=x' });
+    expect(whereTo(HOME, `${HOME}?room=KRTB`)).toEqual({ href: `${HOME}?room=KRTB` });
+    expect(whereTo(HOME, undefined)).toBeNull();
   });
 
   it('reads the version the build wrote into the page', () => {

@@ -44,7 +44,7 @@ export function offline() {
       if (!game) this.error('offline: the build has no index.html');
       const needed = reach(bundle, game);
       for (const html of ['rider.html', 'models.html']) { const e = entry(html); if (e) for (const f of reach(bundle, e)) if (!needed.has(f)) left.add(f); }
-      for (const c of Object.values(bundle)) if (c.type === 'chunk' && c.moduleIds.length > 0 && c.moduleIds.every((m) => m.replaceAll('\\', '/').includes('/node_modules/iwer/'))) left.add(c.fileName);
+      for (const c of Object.values(bundle)) if (c.type === 'chunk' && c.facadeModuleId?.replaceAll('\\', '/').includes('/node_modules/iwer/')) left.add(c.fileName);
     },
     transformIndexHtml: {
       order: 'post',

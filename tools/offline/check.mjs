@@ -39,12 +39,14 @@ const home = `http://localhost:${server.address().port}${BASE}?pwa=1&screensaver
 let wrong = 0;
 const say = (what, ok, more = '') => { if (!ok) wrong++; console.log(`${ok ? 'ok   ' : 'WRONG'} ${what}${more ? `  (${more})` : ''}`); };
 const b = await launch(), ctx = await b.newContext({ viewport: { width: 1280, height: 720 } });
+/** Ask the page until it says yes (waitForFunction takes a promise for a yes). */
+const until = async (p, ask, ms = 60000) => { for (const end = Date.now() + ms; ; await new Promise((r) => setTimeout(r, 200))) { if (await p.evaluate(ask).catch(() => false)) return; if (Date.now() > end) throw new Error(`never came: ${ask}`); } };
 const errors = [];
 const open = async (url = home) => { const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(url); return p; };
 const up = (p) => p.waitForFunction(() => window.__game?.menu?.open && !document.getElementById('start'), null, { timeout: 60000 });
 const version = (p) => p.evaluate(() => document.querySelector('meta[name=version]').content.split(' ')[0]);
 const second = async (p) => (await version(p)) === 'SECOND00';
-const waiting = (p) => p.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.waiting, null, { timeout: 30000 });
+const waiting = (p) => until(p, async () => !!(await navigator.serviceWorker.getRegistration())?.waiting, 30000);
 const picture = async (p, name) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await p.screenshot({ path: path.join(shots, `${name}.png`) }); } };
 const button = (p, text) => p.evaluate((t) => [...document.querySelectorAll('.menu .bar button')].some((e) => e.textContent.startsWith(t) && e.offsetParent !== null), text);
 const T0 = Date.now(), took = () => `${Math.round((Date.now() - T0) / 1000)} s`;
@@ -53,8 +55,8 @@ try {
   // --- A first visit keeps the game
   let p = await open();
   await up(p);
-  await p.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated', null, { timeout: 60000 });
-  const cdp = await ctx.newCDPSession(p), { errors: faults } = await cdp.send('Page.getAppManifest'), { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
+  await until(p, async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
+  const cdp = await ctx.newCDPSession(p), { errors: faults } = await cdp.send('Page.getAppManifest'), installabilityErrors = (await cdp.send('Page.getInstallabilityErrors')).installabilityErrors.filter((e) => e.errorId !== 'in-incognito'); // (every test profile is)
   say('a browser may install it', faults.length === 0 && installabilityErrors.length === 0, [...faults, ...installabilityErrors].map((e) => e.errorId ?? e.message).join(', '));
   const size = await p.evaluate(async () => { let n = 0, files = 0; for (const name of await caches.keys()) for (const r of await (await caches.open(name)).matchAll()) { n += (await r.blob()).size; files++; } return `${files} files, ${(n / 1e6).toFixed(1)} MB`; });
   say('the game is on the device after the first visit', true, `${size}, ${took()}`);
@@ -64,7 +66,10 @@ try {
   await ctx.setOffline(true);
   await p.goto(`${home}&room=KRTB`);
   await up(p);
-  say('starts without a connection', !(await second(p)), took());
+  say('starts without a connection', !(await second(p)), `the browser says ${await p.evaluate(() => (navigator.onLine ? 'online' : 'offline'))}, ${took()}`);
+  // (the test browser cuts the line without telling the page; a real one says so)
+  const told = (on) => p.evaluate((on) => { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => on }); dispatchEvent(new Event(on ? 'online' : 'offline')); }, on);
+  await told(false);
   say('rooms say why not, and offer nothing', await p.evaluate(() => /You are offline/.test(document.querySelector('.menu .note').textContent) && [...document.querySelectorAll('.menu .stack button')].filter((e) => /^(Host|Join)/.test(e.textContent)).every((e) => e.disabled)));
   await picture(p, 'offline-friends');
   await p.evaluate(() => window.__game.menu.show('ride', false));
@@ -82,6 +87,7 @@ try {
   // --- A new version while somebody is riding
   down = false; live = two;
   await ctx.setOffline(false);
+  await told(true);
   asked.length = 0;
   await p.evaluate(async () => { (await navigator.serviceWorker.getRegistration()).update(); });
   await waiting(p);
@@ -91,18 +97,18 @@ try {
   const old = fs.statSync(path.join(one, 'audio/wind_rush.mp3')).size;
   say('the ride goes on with its own files', !(await second(p)) && (await wind()) === old);
   await p.evaluate(() => { window.__game.menu.show('ride', true); });
-  say('the menu offers the new version', await button(p, 'New version: restart'));
+  say('the menu offers the new version', await button(p, 'Restart to update'));
   await picture(p, 'new-version');
 
   // --- A second window does not take the first one's version away
   const q = await open();
   await up(q);
   say('a second window stays on the version of the first', !(await second(q)) && !(await second(p)) && (await wind()) === old);
-  say('and says why', await button(q, 'New version: close other'), took());
+  say('and says why', await button(q, 'Update: close other'), took());
   await q.close();
 
   // --- The next start has it
-  await p.evaluate(() => [...document.querySelectorAll('.menu .bar button')].find((e) => e.textContent.startsWith('New version')).click());
+  await p.evaluate(() => [...document.querySelectorAll('.menu .bar button')].find((e) => e.textContent.startsWith('Restart')).click());
   await p.waitForFunction(() => document.querySelector('meta[name=version]')?.content.startsWith('SECOND00'), null, { timeout: 20000 });
   await up(p);
   say('a restart brings the new version, whole', (await second(p)) && (await wind()) === old + 1, took());
@@ -124,8 +130,9 @@ try {
 
   // --- The own computer keeps nothing
   await p.goto(home.replace('pwa=1&', ''));
-  await p.waitForFunction(async () => !(await navigator.serviceWorker.getRegistration()) && (await caches.keys()).length === 0, null, { timeout: 30000 });
-  say('without ?pwa a page on localhost clears it all away', true);
+  await until(p, async () => !(await navigator.serviceWorker.getRegistration()) && (await caches.keys()).length === 0, 30000);
+  await up(p);
+  say('without ?pwa a page on localhost clears it all away', await p.evaluate(() => !navigator.serviceWorker.controller), took());
   say('no errors on the page', errors.length === 0, errors.join(' | '));
 } catch (e) {
   say('ran to the end', false, e.message.split('\n')[0]);

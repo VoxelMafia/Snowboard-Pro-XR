@@ -41,12 +41,13 @@ const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)
 export async function newestVersion(): Promise<void> {
   const sw = workers();
   if (!sw) return;
-  if (!mayKeep()) { void letGo(sw); return; }
+  if (!mayKeep()) { await letGo(sw); return; }
   const { locks } = navigator;
   if (!locks) return; // (a browser of before 2022: the new version comes once every window has been closed)
   try {
-    const waiting = sw.controller && !triedJustNow() ? (await sw.getRegistration(BASE))?.waiting : null;
-    if (waiting) await locks.request(WINDOW, { signal: AbortSignal.timeout(WINDOW_GONE) }, async () => {
+    const waiting = sw.controller ? (await sw.getRegistration(BASE))?.waiting : null;
+    if (!waiting) sessionStorage.removeItem(TRIED);
+    else if (!triedJustNow()) await locks.request(WINDOW, { signal: AbortSignal.timeout(WINDOW_GONE) }, async () => {
       sessionStorage.setItem(TRIED, String(Date.now()));
       const over = new Promise<void>((done) => sw.addEventListener('controllerchange', () => done(), { once: true }));
       waiting.postMessage('take over');
@@ -62,13 +63,18 @@ function triedJustNow(): boolean {
   try { return Date.now() - Number(sessionStorage.getItem(TRIED) ?? 0) < 30000; } catch { return true; }
 }
 
-/** On one's own computer nothing stays kept, whatever a test left behind. */
+/** On one's own computer nothing stays kept, whatever a test left behind: this page may be an older build, so it loads again. */
 async function letGo(sw: ServiceWorkerContainer): Promise<void> {
+  if (!sw.controller) return;
   try {
     const kept = await sw.getRegistration(BASE);
     if (!kept?.active?.scriptURL.endsWith('/sw.js')) return;
     await kept.unregister();
     await caches.delete(`snowboard-pro-xr ${BASE}`);
+    if (triedJustNow()) return;
+    sessionStorage.setItem(TRIED, String(Date.now()));
+    location.reload();
+    await new Promise(() => undefined);
   } catch { /* nothing kept */ }
 }
 
@@ -80,6 +86,23 @@ if (typeof addEventListener === 'function' && typeof document !== 'undefined') {
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offered = e as InstallPrompt; onOffer?.(); });
   addEventListener('appinstalled', () => { offered = null; onOffer?.(); });
 }
+
+/**
+ * The installed game is one window: opened again, it only comes to the front (manifest: focus-existing), and the ride in it
+ * goes on. Where the page goes for a link tapped elsewhere: null for the bare icon or where it is already, a new fragment
+ * (a run to beat) without loading, any other link as it is.
+ */
+export function whereTo(here: string, target: string | null | undefined): { hash: string } | { href: string } | null {
+  if (!target) return null;
+  const to = new URL(target), at = new URL(here);
+  if (to.href === at.href || (!to.search && !to.hash)) return null;
+  return to.hash && (!to.search || to.search === at.search) ? { hash: to.hash } : { href: to.href };
+}
+interface LaunchQueue { setConsumer(take: (launch: { targetURL?: string }) => void): void }
+if (typeof window !== 'undefined') (window as { launchQueue?: LaunchQueue }).launchQueue?.setConsumer(({ targetURL }) => {
+  const to = whereTo(location.href, targetURL);
+  if (to && 'hash' in to) location.hash = to.hash; else if (to) location.href = to.href;
+});
 
 /** What the menu shows of all this. */
 export interface AppState {
