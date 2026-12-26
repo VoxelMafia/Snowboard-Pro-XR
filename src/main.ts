@@ -28,6 +28,8 @@ import { LivingWorld } from './living/LivingWorld';
 import { Vehicles } from './living/Vehicles';
 import { ChairLift } from './living/ChairLift';
 import { Gondola } from './living/Gondola';
+import type { LiftView } from './living/Ropeway';
+import { turnWheels } from './lifts/LiftKit';
 import { DeckGround, LiftRails, type LiftRailSource } from './living/LiftRails';
 import { Aurora } from './render/Aurora';
 import { DreamMoments } from './living/DreamMoments';
@@ -694,13 +696,14 @@ if (chairLift) scene.add(chairLift.group);
 const gondola = params.get('gondola') === '0' ? null
   : new Gondola(terrain, spline, (s) => features.corridorCenter(s), quality.name !== 'desktop', params.get('vehicledemo') === '1');
 if (gondola) scene.add(gondola.group);
+const liftView: LiftView = { x: 0, y: 0, z: 0, night: 0, height: 1080, fov: 60 };
 // Both lifts can be ridden: ropes and roof edges to grind, decks and towers solid (LiftRails).
 {
   const lifts: LiftRailSource[] = [];
   if (chairLift) lifts.push(chairLift.way);
-  if (gondola) lifts.push(gondola);
+  if (gondola) lifts.push(gondola.way);
   if (lifts.length > 0) features.setExtraRails(new LiftRails(features.extraRailProvider, lifts));
-  rideGround.sources = [...(chairLift ? [chairLift.way] : []), ...(gondola ? [gondola] : [])];
+  rideGround.sources = [...(chairLift ? [chairLift.way] : []), ...(gondola ? [gondola.way] : [])];
 }
 // The tunnels: grind rails down their routes, beacons at the mouths, coloured lamps inside.
 const tunnelRails = new TunnelRails(features.extraRailProvider, features.tunnels, spline, (s, l) => terrain.ask(s, l));
@@ -1699,8 +1702,11 @@ function renderFrame(alpha: number): void {
   if (vehicles) vehicles.group.visible = !campaign.track;
   if (!campaign.track) vehicles?.frame(dt, riderS, riderL, origin, performance.now() * 0.001,
     !s.grounded && !s.crashed && !s.rail, Math.hypot(s.velocity.x, s.velocity.z));
-  chairLift?.frame(dt, riderS, riderL, origin);
-  gondola?.frame(dt, riderS, riderL, origin);
+  liftView.x = s.position.x; liftView.y = s.position.y; liftView.z = s.position.z; liftView.night = day ? day.night : 0;
+  liftView.height = renderer.getContext().drawingBufferHeight; liftView.fov = camera.fov;
+  turnWheels(dt, liftView.night);
+  chairLift?.frame(dt, riderS, riderL, origin, liftView);
+  gondola?.frame(dt, riderS, riderL, origin, liftView);
   camera.getWorldPosition(auroraAt);
   if (aurora && day) aurora.frame(now * 0.001, day.night, auroraAt);
   if (moments) {

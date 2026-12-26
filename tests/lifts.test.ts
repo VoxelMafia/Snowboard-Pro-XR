@@ -1,0 +1,101 @@
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { cabinShape, chairShape, type Shape } from '../src/lifts/Carriers';
+import { chairBottom, chairTop, gondolaStation, type StationSpec } from '../src/lifts/Stations';
+import { towerShape } from '../src/lifts/Towers';
+import { ChairLift } from '../src/living/ChairLift';
+import { Gondola } from '../src/living/Gondola';
+import { DeckGround } from '../src/living/LiftRails';
+import type { Ropeway } from '../src/living/Ropeway';
+import type { Ground, GroundSample } from '../src/terrain/Ground';
+
+/** A canvas nobody looks at (the signs' picture). */
+vi.stubGlobal('document', { createElement: () => {
+  const g: unknown = new Proxy({}, { get: (_t, k) => k === 'measureText' ? () => ({ width: 10 }) : String(k).startsWith('create') ? () => ({ addColorStop: () => undefined }) : () => undefined, set: () => true });
+  return { width: 0, height: 0, style: {}, getContext: () => g };
+} });
+
+const tris = (s: Shape): number => [s.solid, s.glass].reduce((n, g) => n + (g ? g.getAttribute('position').count / 3 : 0), 0);
+const G: StationSpec = { top: false, grip: 4.4, half: 2.2, wheelZ: -6.5, mouthZ: 4, fast: 6, slow: 1.1 }, C: StationSpec = { top: false, grip: 3.3, half: 2.6, wheelZ: -4.5, mouthZ: 5.4, fast: 5, slow: 0.9 };
+
+/** A mountainside of about 20 degrees falling toward -z, with rises, hollows and a side slope: s runs down it, l across. */
+const height = (x: number, z: number): number => z * 0.36 + x * 0.05 + 7 * Math.sin(z / 47 + x / 60) + 2.2 * Math.sin(z / 13 - x / 19);
+const hill: Ground = { sample: (x: number, z: number, out: GroundSample) => { out.height = height(x, z); return out; } };
+const slope = { toWorldXZ: (s: number, l: number, out: Float64Array) => { out[0] = l; out[1] = -s; return out; } };
+const sample = (): GroundSample => ({ height: 0, normal: new THREE.Vector3(), surface: 'powder', heightOnly: true } as GroundSample);
+/** Where a line's carriers are drawn (world), and which way they look. */
+interface Inside { carriers: { solid: { mesh: THREE.InstancedMesh; live: THREE.InstancedBufferAttribute } }[]; base: THREE.Vector3; spec: { hang: number; fast: number }; loopTime: number }
+
+describe('the gondola and the chairlift', () => {
+  it('are drawn in detail near by and with a few shapes far off', () => {
+    const all: [string, (how: 'fine' | 'light' | 'far') => Shape, number, number][] = [
+      ['cabin', cabinShape, 4500, 160], ['chair', chairShape, 3000, 80],
+      ['valley', (h) => gondolaStation(G, h, false), 5500, 700], ['summit, mirrored', (h) => gondolaStation({ ...G, top: true }, h, true), 5500, 700],
+      ['chair bottom', (h) => chairBottom(C, h), 5500, 700], ['chair top', (h) => chairTop({ ...C, top: true }, h), 5500, 700],
+      ['tower', (h) => ({ solid: towerShape({ rope: 14.3, half: 2.2, wheels: 8, speed: 6 }, h), glass: null }), 2000, 140],
+    ];
+    for (const [name, make, light, far] of all) {
+      const fine = make('fine');
+      expect(tris(fine), name).toBeGreaterThan(2 * tris(make('light')));
+      expect(tris(make('light')), name).toBeLessThan(light);
+      expect(tris(make('far')), name).toBeLessThan(far);
+      expect(fine.solid.getAttribute('position').array.every((v) => Number.isFinite(v)), name).toBe(true);
+    }
+  });
+
+  for (const [name, make] of [['gondola', () => new Gondola(hill, slope, () => 0, true)], ['chairlift', () => new ChairLift(hill, slope, () => 0, true)]] as const) {
+    it(`${name}: carriers run round smoothly, always over the snow and off each other's walls`, () => {
+      const lift = make(), way = lift.way as Ropeway, w = way as unknown as Inside, origin = new THREE.Vector3(), m = new THREE.Matrix4(), dt = 1 / 30;
+      const view = { x: 0, y: 1e6, z: 0, night: 0, height: 1000, fov: 60 };
+      for (let line = 0; line < 3; line++) {
+        const topWas = way.decks[0]!.z;
+        lift.frame(dt, line * 2400, 0, origin, view);
+        expect(way.decks[0]!.z).not.toBe(topWas);
+        const far = w.carriers.at(-1)!.solid, n = far.mesh.count, was = new Float64Array(n * 3), yaw = new Float64Array(n), floor = new DeckGround(hill), at = sample();
+        floor.sources = [way];
+        let lowest = 1e9, jump = 0, turn = 0;
+        for (let i = 0; i < (w.loopTime / n + 2) / dt; i++) {
+          lift.frame(dt, line * 2400, 0, origin, view);
+          for (let c = 0; c < n; c++) {
+            far.mesh.getMatrixAt(c, m);
+            const e = m.elements, x = e[12]! + w.base.x, y = e[13]! + w.base.y, z = e[14]! + w.base.z, h = Math.atan2(e[8]!, e[10]!);
+            lowest = Math.min(lowest, y - w.spec.hang - floor.sample(x, z, at).height);
+            if (i > 0) { jump = Math.max(jump, Math.hypot(x - was[c * 3]!, y - was[c * 3 + 1]!, z - was[c * 3 + 2]!) / dt); turn = Math.max(turn, Math.abs(Math.atan2(Math.sin(h - yaw[c]!), Math.cos(h - yaw[c]!)))); }
+            was.set([x, y, z], c * 3); yaw[c] = h;
+          }
+        }
+        expect(lowest).toBeGreaterThan(-0.06); // (a chair's footrest all but brushes the deck)
+        expect(jump).toBeLessThan(w.spec.fast * 1.05);
+        expect(turn).toBeLessThan(0.09);
+      }
+    });
+
+    it(`${name}: a rider can get from each deck to the slope over its ramp`, () => {
+      const lift = make(), way = lift.way, floor = new DeckGround(hill), at = sample();
+      for (let line = 0; line < 3; line++) {
+        lift.frame(1 / 30, line * 2400, 0, new THREE.Vector3());
+        floor.sources = [way];
+        for (const i of [0, 1]) {
+          const deck = way.decks[i]!, ramp = way.decks[2 + i]!, cx = Math.cos(ramp.yaw), cz = -Math.sin(ramp.yaw);
+          // The deck stands on the highest snow under it, not in it.
+          expect(deck.y).toBeGreaterThan(height(deck.x, deck.z));
+          let was = NaN, step = 0;
+          for (let d = -ramp.hw - 1.5; d < ramp.hw + 2; d += 0.1) {
+            const h = floor.sample(ramp.x + cx * d, ramp.z + cz * d, at).height;
+            if (d > -ramp.hw - 1.5) step = Math.max(step, Math.abs(h - was));
+            was = h;
+          }
+          expect(step, `${name} line ${line} terminal ${i}: ${(2 * ramp.hw).toFixed(0)} m at ${ramp.tilt!.toFixed(2)}`).toBeLessThan(0.45);
+          for (const r of way.rails) {
+            if (!r.solid) continue;
+            // No solid piece across the way out.
+            for (const k of [0.25, 0.5, 0.75]) {
+              const x = r.a.x + (r.b.x - r.a.x) * k - ramp.x, z = r.a.z + (r.b.z - r.a.z) * k - ramp.z, along = x * cx + z * cz, side = Math.abs(x * cz - z * cx);
+              expect(side < ramp.hd - 1.3 && Math.abs(along) < ramp.hw + 1).toBe(false);
+            }
+          }
+        }
+      }
+    });
+  }
+});
