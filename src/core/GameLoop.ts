@@ -20,6 +20,8 @@ export class GameLoop {
   readonly dt: number;
   tick = 0;
   running = true;
+  /** 1 = real time; less is slow motion (only ever when riding alone). */
+  rate = 1;
   private acc = 0;
   private last = -1;
   private readonly maxFrameTime: number;
@@ -36,7 +38,7 @@ export class GameLoop {
     this.last = nowSeconds;
     let steps = 0;
     if (this.running) {
-      this.acc += frameTime;
+      this.acc += frameTime * this.rate;
       while (this.acc >= this.dt && this.running) {
         this.opts.step(this.dt, this.tick);
         this.tick++;

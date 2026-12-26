@@ -12,6 +12,8 @@ import { RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
 
 /** Crazy tubes are solid from just above the ground lock window up to the rider's head (top above the board base, m); beside one the rider is eased out within BUMP_SOFT and held BUMP_HARD clear. */
+/** Speed a perfect slam gives, m/s, over half a second. */
+const PERFECT_PUSH = 2;
 /** Rail butter: full stick spins the board round on the rail at this rate (rad/s, a 360 in a second); below RAIL_BUTTER_DEAD the stick does nothing. */
 const RAIL_BUTTER_RATE = 2 * Math.PI, RAIL_BUTTER_DEAD = 0.2;
 /**
@@ -628,6 +630,7 @@ export class SnowboardPhysics {
   reset(x: number, z: number, forwardX: number, forwardZ: number, speed: number, fresh = true): void {
     const s = this.state;
     this.bindings.reset();
+    this.kickOn = 0;
     this.ground.sample(x, z, this.gs);
     s.position.set(x, this.gs.height, z);
     this.sink = 0;
@@ -805,7 +808,9 @@ export class SnowboardPhysics {
       this.skew += this.skewRate * dt;
       if (s.crashed || !s.grounded || (Math.abs(this.skew) < 1e-3 && Math.abs(this.skewRate) < 0.02)) this.skew = this.skewRate = 0;
     }
-    if (s.crashed) { this.stepCrash(dt); return; }
+    if (s.crashed) { this.kickOn = 0; this.stepCrash(dt); return; }
+    if (input.strike) this.bindings.moment.strike();
+    if (this.kickOn > 0 && (s.grounded || s.rail)) this.pushOn(dt);
 
     // Edge angle slews toward rider intent.
     const lean = Math.max(-1, Math.min(1, input.edge));
@@ -1921,6 +1926,16 @@ export class SnowboardPhysics {
     return Math.abs(input.pivot ?? 0) > RAIL_BUTTER_DEAD ? 'Whirlybird' : 'Skyscraper';
   }
 
+  /** The push out of a perfect slam, m/s still to come: along the rail or over the snow, never in mid-air (the landing was built for the speed of the jump). */
+  private kickOn = 0;
+  private pushOn(dt: number): void {
+    const s = this.state, more = Math.min(this.kickOn, PERFECT_PUSH * dt / 0.5);
+    this.kickOn -= more;
+    if (s.rail) { s.rail.speed += Math.sign(s.rail.speed) * more; return; }
+    const v = s.velocity.length();
+    if (v > 1) s.velocity.multiplyScalar(1 + more / v);
+  }
+
   /** Tell the rest of the game what the stunt did in this step. */
   private sayStunt(): void {
     const b = this.bindings, st = b.stunt;
@@ -1942,6 +1957,8 @@ export class SnowboardPhysics {
       this.joltStrength = Math.max(this.jolt > 0 ? this.joltStrength : 0, st.big ? 0.7 : 0.25);
       this.jolt = 0.3;
       this.evStrapIn.from = st.from;
+      this.evStrapIn.perfect = b.moment.hit;
+      if (b.moment.hit) this.kickOn = PERFECT_PUSH;
       this.evStrapIn.time = this.state.time;
       this.bus?.emit('strapIn', this.evStrapIn);
     }

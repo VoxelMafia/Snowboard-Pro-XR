@@ -1,3 +1,4 @@
+import type { SlamMoment } from '../physics/SlamMoment';
 import { PAD, type PadLike, type PadRide } from './GamepadInput';
 
 /**
@@ -22,6 +23,8 @@ const WAYS: Readonly<Record<string, Way>> = { KeyA: 'left', ArrowLeft: 'left', K
 const CODES = Object.keys(WAYS);
 export const RIGHT_MOUSE = 'Mouse2';
 const ACTIONS = new Set(['Space', 'KeyE', 'KeyQ', 'KeyF', RIGHT_MOUSE]);
+/** The keys of the button moment, in the pad's order A, B, X, Y. */
+export const MOMENT_KEYS: readonly string[] = ['Space', 'KeyQ', 'KeyE', 'KeyX'];
 export const isRideKey = (code: string): boolean => code in WAYS || ACTIONS.has(code);
 
 /** A steering key goes straight to a comfortable carve, and held sinks to the deepest edge over DEEPEN seconds. */
@@ -53,10 +56,16 @@ export class KeyPad {
     this.pad = { axes: new Float32Array(4), buttons, mapping: 'standard', connected: true };
   }
 
+  /** The button moment of a big slam: while it shows Space, Q, E and X are its own, and nothing else until let go. */
+  moment: SlamMoment | null = null;
+  private readonly eaten = new Set<string>();
+
   has(code: string): boolean { return this.held.has(code); }
 
   down(code: string): void {
-    if (this.held.has(code)) return; // (the keyboard repeats a held key)
+    if (this.held.has(code) || this.eaten.has(code)) return; // (the keyboard repeats a held key)
+    const face = MOMENT_KEYS.indexOf(code);
+    if (face >= 0 && this.moment?.guarded) { this.eaten.add(code); this.moment.press(face); return; }
     this.held.add(code);
     if (code === 'KeyE' || code === RIGHT_MOUSE) this.last = 'grab';
     else if (code === 'KeyF') this.last = 'feet';
@@ -68,12 +77,14 @@ export class KeyPad {
 
   up(code: string): void {
     this.held.delete(code);
+    this.eaten.delete(code);
     this.roles.delete(code);
   }
 
   /** Every key let go (the menu came up, the window lost the keyboard: their release is never heard). */
   letGo(): void {
     this.held.clear();
+    this.eaten.clear();
     this.roles.clear();
   }
 

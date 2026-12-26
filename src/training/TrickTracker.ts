@@ -46,6 +46,8 @@ export class TrickTracker {
   readonly comboWindow = COMBO.window;
   /** How cleanly the rider has been riding (carving and stomps raise it). Shown in the debug panel; the points don't depend on it. */
   flow = 1;
+  /** Perfect slams since the last landing. */
+  private slams = 0;
   /** A trick was named and counted (`last`); a chain was banked for `points`; a chain was lost in a crash. */
   onTrick: ((c: Callout) => void) | null = null;
   onBank: ((points: number, links: number) => void) | null = null;
@@ -118,6 +120,7 @@ export class TrickTracker {
       this.railParts.push(e.trick);
       this.railPoints += POINTS.railChange;
     });
+    bus.on('strapIn', (e) => { if (e.perfect) this.slams++; });
     bus.on('stuntEnd', (e) => {
       const bit = 1 << STUNTS.indexOf(e.kind);
       this.railPoints += stuntPoints(e.kind, e.held, (this.stuntsDone & bit) !== 0);
@@ -213,6 +216,7 @@ export class TrickTracker {
     this.tricks = 0;
     this.last = null;
     this.bailText = null;
+    this.slams = 0;
     this.clearRail();
     this.chain.reset();
     this.inAir = this.onRail = false;
@@ -249,7 +253,7 @@ export class TrickTracker {
   }
 
   private onLand(e: LandingEvent): void {
-    if (e.grade === 'bail') return;
+    if (e.grade === 'bail') { this.slams = 0; return; }
     const parts: string[] = [];
     // Back or front (flip) and frontside or backside (spin) go by the line of travel; physics counts both
     // against the board's nose, which trails riding switch.
@@ -291,6 +295,8 @@ export class TrickTracker {
     else if (parts.length === 1 && f.superKind) parts.push(e.airTime > 1 ? 'Big air' : 'Air');
     if (e.switchTakeoff && !cab) parts.unshift('Switch');
     f.airTime = e.airTime;
+    f.slams = this.slams;
+    this.slams = 0;
     f.switchTakeoff = e.switchTakeoff;
     f.switchLanding = e.switchLanding;
     f.stomped = e.grade === 'stomp';
@@ -298,6 +304,7 @@ export class TrickTracker {
     let verdict = f.stomped ? 'STOMP' : 'SKETCHY';
     const zone = this.zoneAt(e.x, e.z);
     f.sweetSpot = zone === 'sweet';
+    if (f.slams > 0) verdict += ' · PERFECT SLAM';
     if (zone === 'sweet') verdict += ' · SWEET SPOT';
     else if (zone === 'knuckle') verdict += ' · KNUCKLE';
     else if (zone === 'flat') verdict += ' · FLAT';

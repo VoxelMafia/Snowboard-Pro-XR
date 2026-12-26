@@ -24,6 +24,9 @@ const NECK = 0.09;
 /** The speed check only works with some speed under the board. */
 const grip = (speed: number): number => Math.max(0, Math.min(1, (speed - 2) / 4));
 
+/** A hand coming down this fast hammers the board on, m/s. */
+const STRIKE = 1.6;
+
 /**
  * "Shadow snowboarding" input: the rider's real body drives the board. The XR layer fills `body`
  * once per displayed frame; the pose is mapped and differentiated at that rate (so pop velocity is
@@ -455,6 +458,9 @@ export class BodyInput implements InputSource {
   /** This air a hand has had the board (lead, rear): pulled back up, it takes that foot out of its binding. */
   private hadLead = false;
   private hadRear = false;
+  /** Seconds a hard blow downward still counts for the board hammered on, and where the hands were last. */
+  private strikeLeft = 0;
+  private readonly handWas = [NaN, NaN];
   /** The stunt the hands ask for (Stunts.ts): feet are out as long as it lasts. */
   private stunt: StuntKind = '';
   /** Seconds the hands have been neither here nor there since they last asked for it. */
@@ -507,6 +513,9 @@ export class BodyInput implements InputSource {
    */
   private tricks(dt: number, grounded: boolean, headOff: number, lead: TrackedHand | null, rear: TrackedHand | null): void {
     const t = this.tune.v, k = this.trick;
+    this.blow(dt, 0, lead);
+    this.blow(dt, 1, rear);
+    this.strikeLeft = Math.max(0, this.strikeLeft - dt);
     // Wind-up: only a clear twist counts, so steering with the shoulders never loads a spin.
     let w: number;
     // The rider's own turn drives the spin (standing play): no wind-up, no spin that runs by itself.
@@ -665,6 +674,15 @@ export class BodyInput implements InputSource {
     if (now !== '' || was !== '') this.landGuard = 0.5;
   }
 
+  /** A hand coming down fast: the board being hammered on under the feet. */
+  private blow(dt: number, i: 0 | 1, hand: TrackedHand | null): void {
+    const y = hand ? hand.y : NaN, was = this.handWas[i]!;
+    this.handWas[i] = y;
+    const fall = (was - y) / Math.max(1e-3, dt);
+    // (faster than any arm: a hand found again somewhere else)
+    if (fall > STRIKE && fall < 12) this.strikeLeft = 0.25;
+  }
+
   private reaches(hand: TrackedHand | null, below: number): boolean {
     if (!hand || hand.y > below) return false;
     const p = toStance(this.stance, hand.x, hand.y, hand.z, this.grabP);
@@ -724,6 +742,7 @@ export class BodyInput implements InputSource {
     out.grab = k.grab;
     out.feet = k.feet;
     out.stunt = this.stunt;
+    out.strike = this.strikeLeft > 0;
     out.spot = k.spot;
     // Stretched out tall = laid out in the air (crouched = tucked, through the compression).
     out.style = this.latest.style ?? 0;
@@ -736,6 +755,7 @@ export class BodyInput implements InputSource {
     if (this.calm) {
       out.pop = out.windup = out.grab = out.feet = 0;
       out.stunt = '';
+      out.strike = false;
       if (this.trick.air > 0) out.foreAft = 0;
     }
   }

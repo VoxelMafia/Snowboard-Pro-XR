@@ -268,7 +268,8 @@ export class SoundSystem {
     bus.on('strapIn', (e) => {
       const big = e.from !== 'Flamingo';
       this.playOneShot(big ? 'landHeavy' : 'landStomp', big ? 0.8 : 0.35, 1.05, 6000);
-      if (big) this.playRailClank(0.8);
+      if (big) this.playRailClank(e.perfect ? 1 : 0.8);
+      if (e.perfect) this.playOneShot('landHeavy', 1, 0.7, 9000);
     });
   }
 

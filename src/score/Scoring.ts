@@ -33,7 +33,7 @@ export const POINTS = {
    */
   oneFoot: 300, oneFootPerSecond: 200, canCan: 450, canCanPerSecond: 250, noFoot: 600, noFootPerSecond: 300, superman: 850, supermanPerSecond: 350, boardOff: 1000, boardOffPerSecond: 400, headliner: 1300, headlinerPerSecond: 500, superHoldMax: 2, superSpin: 1.3,
   /** Stunts on a rail, feet out of the bindings (src/physics/Stunts.ts): for the shape, for each second held (up to stuntHoldMax s), and what the same one is worth again on the same rail. */
-  flamingo: 250, flamingoPerSecond: 150, skyscraper: 900, skyscraperPerSecond: 350, whirlybird: 1100, whirlybirdPerSecond: 400, lighthouse: 1300, lighthousePerSecond: 450, stuntHoldMax: 4, stuntAgain: 0.25,
+  flamingo: 250, flamingoPerSecond: 150, skyscraper: 900, skyscraperPerSecond: 350, whirlybird: 1100, whirlybirdPerSecond: 400, lighthouse: 1300, lighthousePerSecond: 450, stuntHoldMax: 4, /** The board hammered back on in the button moment (SlamMoment.ts). */ perfectSlam: 900, stuntAgain: 0.25,
   /** An edge catch pulled back: edgeSave + edgeSaveClose x how close it was (0..1). */
   edgeSave: 40, edgeSaveClose: 60,
 } as const;
@@ -113,6 +113,8 @@ export interface TrickFacts {
   /** Super move held this air ('' = none) and for how long, s. Absent = none. */
   superKind?: SuperKind | '';
   superTime?: number;
+  /** Perfect slams since the last landing. */
+  slams?: number;
 }
 
 export function trickPoints(f: TrickFacts): number {
@@ -121,7 +123,7 @@ export function trickPoints(f: TrickFacts): number {
   if (f.superKind) rotation *= POINTS.superSpin;
   let p = rotation + grabPoints(f.grabTime, f.tweak) + superPoints(f.superKind, f.superTime ?? 0);
   if (f.switchTakeoff) p *= POINTS.switchTakeoff;
-  p += f.rail + f.airTime * POINTS.airPerSecond;
+  p += f.rail + (f.slams ?? 0) * POINTS.perfectSlam + f.airTime * POINTS.airPerSecond;
   if (f.switchLanding) p *= POINTS.switchLanding;
   p *= f.stomped ? POINTS.stomp : POINTS.sketchy;
   if (f.sweetSpot) p *= POINTS.sweetSpot;

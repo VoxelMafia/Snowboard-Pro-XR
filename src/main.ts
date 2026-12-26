@@ -66,6 +66,7 @@ import { ResortProps } from './render/ResortProps';
 import { setModelDetail } from './render/Models';
 import { Snowfall } from './render/Snowfall';
 import { SnowSpray } from './render/SnowSpray';
+import { MomentCue } from './render/MomentCue';
 import { GrindFx } from './render/GrindFx';
 import { AirAttitude } from './render/AirAttitude';
 import { FirstPersonRig } from './render/FirstPersonRig';
@@ -323,6 +324,14 @@ const weather = params.get('weather') === '0' ? null
   : new Weather({ sky: SKY_LOOK, fog: scene.fog as THREE.FogExp2, sun: env.sun, fill: env.fill, snowfall }, seed, params.has('storm') ? Number(params.get('storm')) : -1);
 const spray = new SnowSpray(scene, quality.name === 'desktop' ? 12000 : 700);
 const grindFx = new GrindFx(scene, quality.name === 'desktop' ? 360 : 180);
+/** The button moment of a big slam (src/physics/SlamMoment.ts): its glowing button, and time holding its breath for it. */
+const moment = physics.bindings.moment, momentCue = new MomentCue(moment), cueAt = new THREE.Vector3();
+scene.add(momentCue.group);
+momentCue.warm((t) => renderer.initTexture(t));
+desktop.pad.moment = desktop.keys.moment = moment;
+if (touch) touch.moment = moment;
+/** Slow motion while it shows: only alone, never in a headset (time that is not your own is what makes ill). */
+const SLOW = 0.45;
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
 const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
 let pendingLand = 0;
@@ -1009,7 +1018,7 @@ bus.on('takeoff', (e) => {
   }
 });
 // Out of a stunt: the board is hammered back on under the feet, and the snow lying on it flies.
-bus.on('strapIn', (e) => { if (e.from !== 'Flamingo') { slammed = 1; rig.thump(); } });
+bus.on('strapIn', (e) => { if (e.from !== 'Flamingo') { slammed = e.perfect ? 2 : 1; rig.thump(); } });
 bus.on('rockTouch', (e) => {
   const st = physics.state;
   living?.reactions?.rock(st.position.x, st.position.y, st.position.z, st.velocity.x, st.velocity.z, e.strength);
@@ -1596,6 +1605,16 @@ function renderFrame(alpha: number): void {
   if (third && !xr.active && !foot.active && !aloft && (riderInTunnel || features.tunnels.overTube(riderS, riderL, 10))) tubeCam.keep(camera, renderPos, dt);
   if (third && !xr.active && !aloft) heliRide.handOver(camera, dt, origin);
   if (third && !xr.active && foot.active) foot.follow(camera, renderPos, dt, groundAt);
+  {
+    const slow = moment.open && !xr.active && room.count === 0 ? SLOW : 1;
+    loop.rate += (slow - loop.rate) * Math.min(1, dt * (slow < 1 ? 14 : 9));
+    if (slow === 1 && loop.rate > 0.98) loop.rate = 1;
+    const eye = xr.active ? xr.manager.head : camera;
+    eye.updateMatrixWorld();
+    rig.board.getWorldPosition(cueAt);
+    momentCue.update(dt, xr.active ? 'xr' : touch ? 'touch' : desktop.pad.engaged ? 'pad' : 'keys', camera, eye, cueAt);
+    if (touch) { touch.spotX = momentCue.x * innerWidth; touch.spotY = momentCue.y * innerHeight; }
+  }
   lookThrough(third && !xr.active && !aloft && chase.cfg.throughTrees ? camera.position : null, renderPos);
   updateHeli(dt);
   if (calmRide && !xr.stopped) {
@@ -1686,7 +1705,7 @@ function renderFrame(alpha: number): void {
     if (s.grounded && !foot.active) wake.feed(0, s.position.x, s.position.z, s.forward.x, s.forward.z); else wake.lift(0);
     wake.update(dt, origin);
   }
-  if (slammed > 0) { slammed = 0; spray.land(trailP.copy(renderPos), 9, 0.7); if (s.rail) grindFx.burst(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface); }
+  if (slammed > 0) { spray.land(trailP.copy(renderPos), slammed > 1 ? 15 : 9, slammed > 1 ? 1 : 0.7); slammed = 0; if (s.rail) grindFx.burst(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface); }
   spray.update(dt, gs.normal, s.velocity);
   // Sliding a rail: sparks off steel, snow and bark dust off wood, from under the board.
   if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);

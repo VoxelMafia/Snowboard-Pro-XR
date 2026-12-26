@@ -1,3 +1,4 @@
+import { SlamMoment } from './SlamMoment';
 import { Stunt, SLAM_AT, type StuntKind } from './Stunts';
 
 /**
@@ -55,6 +56,8 @@ export class Bindings {
   look: SuperKind = '';
   /** The big one being played, on a rail or in the air. */
   readonly stunt = new Stunt();
+  /** The button moment as its board comes back down. */
+  readonly moment = new SlamMoment();
   /** The stunt began on a rail: it belongs to that rail's trick, wherever it ends. */
   private fromRail = false;
   /** Seconds each move has been held this air, by RANK. */
@@ -70,6 +73,7 @@ export class Bindings {
     this.kind = this.look = '';
     this.held.fill(0);
     this.stunt.reset();
+    this.moment.reset();
     this.fromRail = false;
   }
 
@@ -100,6 +104,7 @@ export class Bindings {
     if (!st.active || st.u < 0.2) st.foot = foot;
     if (!st.active) this.fromRail = true;
     st.step(want, left, dt);
+    this.moment.step(st, left, dt);
     this.fromStunt();
   }
 
@@ -131,6 +136,7 @@ export class Bindings {
     if (st.active || (play && airTime > MIN_AIR && st.fits('Headliner', timeToLand))) {
       if (!st.active) { this.fromRail = false; st.tail = tail; }
       st.step(play || ((feet & 3) === 3 && st.to === 'Headliner') ? 'Headliner' : '', timeToLand, dt);
+      this.moment.step(st, timeToLand, dt);
       if (st.to === 'Headliner' && st.u >= 0.6 && !this.fromRail) this.held[6] = Math.max(SUPER_MIN, this.held[6]! + dt); // (once the shape is there it counts, however short the air)
       this.fromStunt();
       if (this.board > 0.9 && st.to === 'Headliner') this.kind = 'Headliner';
