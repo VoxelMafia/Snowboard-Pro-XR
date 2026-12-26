@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OUTFIT } from './OutfitColors';
 
 /** Canvas helpers run only in the browser; tests (node) get plain materials. */
 const hasDOM = typeof document !== 'undefined';
@@ -59,6 +60,8 @@ function getFabricNormal(): THREE.Texture | null {
 }
 
 export interface FabricOptions {
+  /** The rider's own cloth: its edges light up with their flow (FLOW_GLOW). */
+  flow?: boolean;
   color: number;
   roughness?: number;
   sheen?: number;
@@ -81,6 +84,10 @@ export interface FabricOptions {
  */
 const LAMP_ON_CLOTH = THREE.ShaderChunk.lights_fragment_begin.replace('getSpotLightInfo( spotLight, geometryPosition, directLight );', `$&
 		directLight.color *= 5.0 / max(5.0, max(directLight.color.r, max(directLight.color.g, directLight.color.b)));`);
+
+/** The rider's own flow on their jacket, 0..1: its edges light up in the board's neon. */
+export const FLOW_GLOW = { value: 0 };
+const FLOW_TINT = { value: new THREE.Color(OUTFIT.boardEdge) };
 
 /**
  * Matte nylon / cotton shell: physically based with a soft sheen lobe for the fabric's grazing
@@ -109,6 +116,11 @@ export function fabric(o: FabricOptions): THREE.MeshPhysicalMaterial {
   }
   const snow = o.snow ?? 0.35, bounce = o.bounce ?? 1;
   m.onBeforeCompile = (sh) => {
+    if (o.flow) {
+      sh.uniforms.uFlowGlow = FLOW_GLOW;
+      sh.uniforms.uFlowTint = FLOW_TINT;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFlowGlow;\nuniform vec3 uFlowTint;');
+    }
     if (snow > 0) {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vSnowN;\nvarying vec3 vSnowP;')
@@ -135,10 +147,11 @@ export function fabric(o: FabricOptions): THREE.MeshPhysicalMaterial {
       around += mix(sun, vec3(dot(sun, vec3(0.299, 0.587, 0.114))), 0.5) * (0.07 * (0.6 - 0.4 * wn.y)); // the sunlit slope
     #endif
     float graze = 1.0 - min(1.0, abs(dot(normal, normalize(vViewPosition)))); // (a fold turned away is not an edge)
+    ${o.flow ? 'outgoingLight += uFlowTint * uFlowGlow * (0.004 + 0.55 * graze * graze * graze);' : ''}
     outgoingLight += around * (${(0.024 * bounce).toFixed(4)} + ${bounce === 1 ? '0.22' : `mix(0.22, ${(0.22 * (0.5 + 0.5 * bounce)).toFixed(4)}, smoothstep(0.8, 2.2, length(vViewPosition)))`} * graze * graze * graze);
   }
   #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `fabric-3-${snow}-${bounce}`;
+  m.customProgramCacheKey = () => `fabric-3-${snow}-${bounce}${o.flow ? '-flow' : ''}`;
   return m;
 }

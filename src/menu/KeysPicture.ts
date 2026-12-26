@@ -8,7 +8,7 @@ const HANDS: Hands = [
   [['W', 'S'], 'Faster (W)', 'Front, back flip'],
   [['Space'], 'Jump', 'Tuck'],
   [['E', 'right'], 'Butter', 'Grab (+ direction)'],
-  [['F'], '', 'No-footer'],
+  [['F'], 'Handstand on rails (+ direction)', 'No-footer (E + S: guitar)'],
   [['Q'], 'Brake', ''],
 ];
 const REST: Rest = [['R', 'New run'], ['C', 'Camera'], ['H', 'Fly'], ['U', 'Walk']];

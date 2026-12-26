@@ -1,4 +1,5 @@
 import './touch.css';
+import type { SlamMoment } from '../physics/SlamMoment';
 import { PAD, setStandInPad, type PadLike } from './GamepadInput';
 import type { Doing } from './RideHints';
 
@@ -36,6 +37,8 @@ export function wantsTouch(params: URLSearchParams): boolean {
 const TRAVEL = 44; // px from the centre of a stick to its rim
 /** A thumb on glass moves less and feels no spring: the stick answers sooner than a real one (the pad's own curve comes on top). */
 const SHAPE = 0.62;
+/** How far from the middle of the glowing spot a tap still counts, px: a thumb in a hurry. */
+const SPOT_REACH = 80;
 const HOLD_AGAIN = 0.5; // s the new-run button is held before it counts
 interface Key { readonly el: HTMLElement; readonly index: number; readonly reach: number; x: number; y: number; id: number }
 interface Stick { readonly ring: HTMLElement; readonly knob: HTMLElement; readonly axis: number; id: number; cx: number; cy: number; x: number; y: number; kx: number; ky: number; homeX: number; homeY: number; drawn: number }
@@ -49,6 +52,10 @@ export class TouchControls {
   onMenu: (() => void) | null = null;
   /** A finger came down anywhere on the controls (up from a fall, wake the sound). */
   onTouch: (() => void) | null = null;
+  /** The button moment: a glowing spot at `spotX`, `spotY` on the glass to tap. */
+  moment: SlamMoment | null = null;
+  spotX = 0;
+  spotY = 0;
   private readonly root = document.createElement('div');
   private readonly turn = document.createElement('div');
   private readonly upright = matchMedia('(orientation: portrait)');
@@ -86,7 +93,7 @@ export class TouchControls {
     key('jump', 'JUMP', PAD.A, 62);
     this.brake = key('brake', 'BRAKE', PAD.LT, 46);
     this.grab = key('grab', 'GRAB', PAD.X, 46);
-    // Super moves: the feet out of the bindings (the pad's LB / RB). They only do anything in the air, and only light up there.
+    // Super moves: the feet out of the bindings (the pad's LB / RB). They only do anything in the air and on rails, and only light up there.
     key('foot foot-l', 'L FOOT', PAD.LB, 34);
     key('foot foot-r', 'R FOOT', PAD.RB, 34);
     key('small menu-key', '\u2261', -1, 30);
@@ -141,6 +148,9 @@ export class TouchControls {
     e.preventDefault();
     this.onTouch?.();
     const x = e.clientX, y = e.clientY;
+    // The glowing spot of the button moment comes before everything else.
+    const m = this.moment;
+    if (m?.open && Math.hypot(x - this.spotX, y - this.spotY) < SPOT_REACH) { m.strike(); return; }
     // A button under the finger first (the nearest one within reach), else the stick of that half.
     let best: Key | null = null, bestD = 1e9;
     for (let i = 0; i < this.keys.length; i++) {
@@ -254,7 +264,7 @@ export class TouchControls {
     this.brake.textContent = word === 'SKIP' ? 'DOWN' : 'BRAKE';
   }
 
-  /** Once per rendered frame. `show` false hides the controls (menu up, headset on) and lets every finger go; `air`: the rider is in the air (the foot keys light up). */
+  /** Once per rendered frame. `show` false hides the controls (menu up, headset on) and lets every finger go; `air`: the rider is in the air or on a rail (the foot keys light up). */
   frame(dt: number, show: boolean, inRoom: boolean, air = false): void {
     if (show !== this.shown) {
       this.shown = show;

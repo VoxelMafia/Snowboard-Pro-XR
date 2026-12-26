@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { makeBoardModel, NIGHT_GLOW, groundGlowGeometry, underGlowGeometry } from './BoardModel';
+import { bootsOf, makeBoardModel, NIGHT_GLOW, groundGlowGeometry, underGlowGeometry } from './BoardModel';
 import { fabric } from './Fabric';
 import type { BodyShell } from './BodyShell';
 import { MeshBatch } from './MeshBatch';
 import { RiderModel, type RiderPose } from './RiderModel';
 import { standIn } from './Models';
 import type { GrabKind } from '../core/EventBus';
+import type { Bindings } from '../physics/Bindings';
+import { Stunt, type StuntKind } from '../physics/Stunts';
 
 /**
  * The crew's body: the main rider himself (same clothes, head kit, boots, bindings and board),
@@ -13,6 +15,12 @@ import type { GrabKind } from '../core/EventBus';
  * the graphics card blends up to four of them per rider. So any number of riders is one draw, with
  * nothing to pose or upload per frame beyond a few numbers each.
  */
+/** A moment out of a stunt, to sit for: `u` of the move from one shape to the next. */
+const moment = (from: StuntKind, to: StuntKind, u = 1): Partial<RiderPose> => {
+  const stunt = new Stunt();
+  stunt.from = from; stunt.to = to; stunt.u = u;
+  return { speed: 10, rail: 'fiftyFifty', stunt };
+};
 const POSES = {
   stand: { holding: true },
   /** Standing too, looking the other way. */
@@ -40,6 +48,18 @@ const POSES = {
   /** On a rail: board along it (50-50), and across it (boardslide), as the main rider stands on one. */
   fifty: { speed: 8, compression: 0.25, rail: 'fiftyFifty' },
   slide: { speed: 8, compression: 0.25, rail: 'boardslide', railDir: 1 },
+  /** The feet out of the bindings (FREE_POSES): the stunts with the moments a body passes through on the way, and the air's super moves. */
+  squat: moment('', 'Flamingo'),
+  handsDown: moment('', 'Skyscraper', 0.3),
+  handstand: moment('', 'Skyscraper'),
+  oneArm: moment('Skyscraper', 'Lighthouse'),
+  overA: moment('Skyscraper', '', 0.4),
+  overB: moment('Skyscraper', '', 0.6),
+  guitar: moment('', 'Headliner'),
+  guitarUp: moment('Headliner', '', 0.5),
+  superman: { speed: 12, air: true, grab: 1, grabKind: 'Nose grab', feetOut: [1, 1], superLook: 'Superman' },
+  split: { speed: 12, air: true, grab: 1, grabKind: 'Indy', feetOut: [1, 1], superLook: 'No-foot' },
+  boardUp: { speed: 12, air: true, feetOut: [1, 1], boardOff: 1, superLook: 'Board-off' },
 } satisfies Record<string, Partial<RiderPose>>;
 export type CrewPose = keyof typeof POSES;
 const POSE_NAMES = Object.keys(POSES) as CrewPose[];
@@ -49,6 +69,27 @@ export const poseIndex = (p: CrewPose): number => POSE_NAMES.indexOf(p);
 export const GRAB_KINDS = ['Indy', 'Mute', 'Method', 'Melon', 'Stalefish', 'Japan', 'Crail', 'Roast beef', 'Nose grab', 'Tail grab'] as const satisfies readonly GrabKind[];
 /** The crew's pose for each of them, same order. */
 export const GRAB_POSES: readonly number[] = GRAB_KINDS.map((g) => POSE_NAMES.findIndex((n) => (POSES[n] as { grabKind?: string }).grabKind === g));
+
+/** The poses with the feet out, in the order they are sent (Motion.free, 1 = the first). */
+const FREE: readonly CrewPose[] = ['squat', 'handsDown', 'handstand', 'oneArm', 'overA', 'overB', 'guitar', 'guitarUp', 'superman', 'split', 'boardUp'];
+export const FREE_POSES: readonly number[] = FREE.map(poseIndex);
+const free = (p: CrewPose): number => FREE.indexOf(p) + 1;
+/** Which of them a rider is nearest to now; 0 = strapped in, or close to it. */
+export function freeShape(b: Pick<Bindings, 'front' | 'back' | 'board' | 'look' | 'stunt'>): number {
+  const { from, to, u, active } = b.stunt;
+  if (!active) return b.board > 0.5 ? free('boardUp') : Math.min(b.front, b.back) < 0.5 ? 0 : free(b.look === 'Superman' ? 'superman' : 'split');
+  const held = (k: StuntKind): number => k === '' ? 0 : free(k === 'Flamingo' ? 'squat' : k === 'Lighthouse' ? 'oneArm' : k === 'Headliner' ? 'guitar' : 'handstand');
+  if (to === '' && from === 'Headliner') return u < 0.2 ? free('guitar') : u < 0.62 ? free('guitarUp') : 0;
+  if (to === '' && from !== 'Flamingo') return u < 0.27 ? held(from) : u < 0.5 ? free('overA') : u < 0.66 ? free('overB') : 0;
+  if (from === '' && to === 'Skyscraper') return u < 0.1 ? 0 : u < 0.42 ? free('handsDown') : free('handstand');
+  return u < 0.4 ? held(from) : held(to);
+}
+/** Out of the guitar the rider goes once round, board and all: how far round they are, rad. */
+export function freeTurn(st: Stunt): number {
+  if (st.to !== '' || st.from !== 'Headliner') return 0;
+  const x = Math.max(0, Math.min(1, (st.u - 0.1) / 0.58));
+  return x * x * (3 - 2 * x) * 2 * Math.PI * (st.tail ? -1 : 1);
+}
 
 const SPIN_LEFT = poseIndex('spinLeft'), SPIN_RIGHT = poseIndex('spinRight');
 /**
@@ -294,10 +335,14 @@ export async function bakeCrew(u: CrewUniforms, { rider, board, root, posed }: S
   since = performance.now();
   /** Take up a pose, for long enough that the springs come to rest. */
   const stand = async (pose: Partial<RiderPose>, steps: number): Promise<void> => {
+    board.position.set(0, 0, 0);
+    board.quaternion.identity(); // (a stunt reads from it which way is up)
     for (let j = 0; j < steps; j += 4) { settle(rider, pose, 4); await breathe(); }
     board.position.set(0, 0, 0);
     board.quaternion.identity();
     rider.tweakBoard(board);
+    rider.stuntBoard(board);
+    rider.placeBoots(board, bootsOf(board));
     root.updateMatrixWorld(true);
     posed();
   };

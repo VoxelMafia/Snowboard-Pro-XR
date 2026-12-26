@@ -607,7 +607,7 @@ export class BodyShell {
   private wear(): THREE.Mesh {
     // Smooth shell cloth with a soft sheen. No snow specks: on a surface this close to the eyes
     // they read as facets, and the point of the one skin is that it has none.
-    const mat = fabric({ color: 0xffffff, vertexColors: true, roughness: 0.66, sheen: 0.22, sheenColor: OUTFIT.sheen, snow: 0, bounce: 3, side: THREE.DoubleSide });
+    const mat = fabric({ color: 0xffffff, vertexColors: true, roughness: 0.66, sheen: 0.22, sheenColor: OUTFIT.sheen, snow: 0, bounce: 3, flow: true, side: THREE.DoubleSide });
     mat.emissive.set(0x171615); // snow bounce: seen against the low sun, the body must not go to silhouette
     mat.normalMap = null; // (it needs texture coordinates; the folds do not)
     folds(mat, this.folded);

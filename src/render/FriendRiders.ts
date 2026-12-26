@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Doing, still, type Motion } from '../net/Motion';
 import { ARCADE_PHYSICS } from '../physics/SnowboardPhysics';
 import { ROOM_SIZE, type Friend } from '../net/Room';
-import { CrewCut, GRAB_POSES, POSE_COUNT, blendPoses, wrapForSpin, crewUniforms, drawOutfits, poseIndex } from './CrewModel';
+import { CrewCut, FREE_POSES, GRAB_POSES, POSE_COUNT, blendPoses, wrapForSpin, crewUniforms, drawOutfits, poseIndex } from './CrewModel';
 import type { GhostRiders } from './GhostRiders';
 import { NameTags } from './NameTags';
 import type { RiderTracks } from './RiderTracks';
@@ -148,12 +148,16 @@ export class FriendRiders {
     if (cut.dressed && cut.n < cut.max) {
       const i = cut.add(this.m.compose(pos, q, this.one), this.fade[k]!, this.outfits[k]!.uPalette.value, p.doing === Doing.Walking, this.clear[k]!);
       this.pose(k, p, dt);
-      blendPoses(this.share, k, this.want, fresh ? 1 : Math.min(1, dt * 9), cut.pose, cut.weight, i);
+      blendPoses(this.share, k, this.want, fresh ? 1 : Math.min(1, dt * (p.free > 0 || this.wasFree[k]! > 0 ? 16 : 9)), cut.pose, cut.weight, i);
     }
     this.tags.add(k, pos.x, pos.y + 2.05, pos.z, this.fade[k]!);
   }
 
+  /** Seconds since the feet were out: they come back in as quickly as they went. */
+  private readonly wasFree = new Float32Array(MAX);
+
   private pose(k: number, p: Motion, dt: number): void {
+    this.wasFree[k] = p.free > 0 ? 0.3 : Math.max(0, this.wasFree[k]! - dt);
     const w = this.want.fill(0);
     this.nose.set(0, 0, -1).applyQuaternion(this.q);
     const yaw = Math.atan2(this.nose.x, -this.nose.z), was = this.lastYaw[k]!, fresh = this.fade[k]! < 0.05;
@@ -168,6 +172,8 @@ export class FriendRiders {
       return;
     }
     if (p.doing === Doing.Fallen) { w[CROUCH] = 1; return; }
+    // Feet out of the bindings, on a rail or in the air: the body is where they are in the move, right now.
+    if (p.free > 0) { w[FREE_POSES[p.free - 1]!] = 1; return; }
     // On a rail: flat on the base, board along it (50-50) or across it (slide), as they stand on it.
     if (p.doing === Doing.Rail) { this.flown[k] = 0; w[CROUCH] = p.crouch * 0.5; w[p.slide ? SLIDE : FIFTY] = 1 - w[CROUCH]!; return; }
     if (p.doing === Doing.Air) {
