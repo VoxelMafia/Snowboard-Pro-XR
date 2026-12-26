@@ -83,6 +83,8 @@ export interface RunLine extends Readonly<Record<Channel, Float32Array>> {
   grabs: boolean;
   /** Where the rider fell or stood still, in riding order (absent: a run kept before they were noted). Only for reading a run afterwards; ghosts skip them. */
   notes?: readonly RunNote[];
+  /** On a track of the campaign: what lay there when it was ridden (trackPrint). Absent: kept before that was noted. */
+  ground?: number;
 }
 
 /** At point `i` of the line: a fall (`stood` 0), or a stop of `stood` seconds. */
@@ -118,6 +120,7 @@ export class BestRun {
   private readonly noteAt = new Int32Array(NOTES);
   private readonly noteStood = new Float32Array(NOTES);
   private lying = false;
+  private ground: number | undefined;
   /** This run's place among the kept ones: it replaces itself as it goes on. */
   private mine: RunLine | null = null;
 
@@ -126,9 +129,11 @@ export class BestRun {
   /**
    * A new drop from `key`. Returns the runs to beat there, best first. `earlier`: runs kept under another name
    * ride along too (copies: they stay where they are), those whose every point `fits` the ground of this one.
+   * `ground`: what lies there now, noted with the run (RunLine.ground).
    */
-  begin(key: string, earlier: Earlier | null = null): readonly RunLine[] {
+  begin(key: string, earlier: Earlier | null = null, ground?: number): readonly RunLine[] {
     this.key = KEY + key;
+    this.ground = ground;
     this.started = false;
     this.mine = null;
     this.top = decode(this.store.get(this.key));
@@ -141,6 +146,16 @@ export class BestRun {
     }
     return this.top.slice();
   }
+  /** The runs kept from `key`, best first. */
+  kept(key: string): readonly RunLine[] {
+    if (KEY + key === this.key) return this.top;
+    const raw = this.store.get(KEY + key);
+    if (raw !== this.asked) { this.asked = raw; this.found = decode(raw); }
+    return this.found;
+  }
+  private asked: string | null = null;
+  private found: readonly RunLine[] = [];
+
   private earlier: RunLine[] = [];
   private earlierFrom: string | null = null;
 
@@ -202,14 +217,23 @@ export class BestRun {
     this.noteStood[this.notes++] = stood;
   }
 
+  /** A copy of the run so far. */
+  private taken(score: number): RunLine {
+    const { rec } = this;
+    const n = rec.n, notes = Array.from({ length: this.notes }, (_, k): RunNote => ({ i: this.noteAt[k]!, stood: this.noteStood[k]! }));
+    const run: RunLine = { ...rec, score, notes, ...(this.ground === undefined ? {} : { ground: this.ground }) };
+    for (const c of NAMES) (run as Record<Channel, Float32Array>)[c] = rec[c].slice(0, n);
+    return run;
+  }
+  /** The run so far, kept or not (null before it has begun). */
+  now(score: number): RunLine | null { return this.started && this.rec.n > 1 ? this.taken(score) : null; }
+
   /** Keep the run so far if it is one of the best from this start. Safe to call at any time, any number of times. */
   keep(score: number): boolean {
     const { rec, top } = this;
     if (!this.started || rec.n < 2 || score <= 0) return false;
     if (!this.mine && top.length >= TOP && score <= top[TOP - 1]!.score) return false;
-    const n = rec.n, notes = Array.from({ length: this.notes }, (_, k): RunNote => ({ i: this.noteAt[k]!, stood: this.noteStood[k]! }));
-    const run: RunLine = { ...rec, score, notes };
-    for (const c of NAMES) (run as Record<Channel, Float32Array>)[c] = rec[c].slice(0, n);
+    const run = this.taken(score);
     if (this.mine) top.splice(top.indexOf(this.mine), 1);
     // Behind an equal score: the older run stays the one to beat.
     const i = top.findIndex((r) => r.score < score);
@@ -255,6 +279,7 @@ const ZERO = 0x4000, REACH = 0x3f00;
 export function encode(runs: readonly RunLine[]): string {
   return JSON.stringify(runs.map((r) => {
     const o: Record<string, unknown> = { score: r.score, s0: r.s0, timed: r.timed };
+    if (r.ground !== undefined) o['ground'] = r.ground;
     if (r.notes) o['notes'] = r.notes.map((a) => [a.i, Math.round(a.stood * 10) / 10]);
     for (const c of NAMES) {
       let was = 0, str = '';
@@ -289,6 +314,7 @@ export function decode(raw: string | null): RunLine[] {
       }
       if (!Number.isFinite(e['score']) || !Number.isFinite(e['s0']) || n < 2) throw new Error('head');
       const notes = e['notes'] as [number, number][] | undefined;
+      if (Number.isFinite(e['ground'])) r.ground = e['ground'] as number;
       if (notes) r.notes = notes.map(([i, stood]) => ({ i, stood }));
       return Object.assign(r, { score: e['score'] as number, s0: e['s0'] as number, n, timed: e['timed'] === true });
     });

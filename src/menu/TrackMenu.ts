@@ -14,6 +14,47 @@ export interface TrackCard {
   readonly locked?: string;
 }
 
+/** The line of the day: one track that everybody in the world rides for 24 hours. */
+export interface Today {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly highlight: string;
+  /** Until the next one: "5 h 12 min". */
+  readonly left: string;
+  /** One's own best on it today, as shown ('' before the first finished run), and how many runs were finished. */
+  readonly best: string;
+  readonly runs: number;
+}
+export interface TodaySource {
+  today(): Today;
+  /** The game's address with today's line in it, whatever day it is opened on. */
+  address(url: string): string;
+}
+
+/** The world's list of the line of the day, where there is a service for it. */
+export interface WorldRow { readonly place: number; readonly name: string; readonly text: string; readonly me: boolean }
+export interface WorldSource {
+  /** Called when there is something new to show. */
+  onChange: (() => void) | null;
+  /** The player takes part: before that nothing of theirs is sent. */
+  readonly joined: boolean;
+  /** The made-up name they stand there with, or would. */
+  readonly myName: string;
+  readonly riders: number;
+  /** The best ten, and the player if they stand further down. */
+  rows(): readonly WorldRow[];
+  /** What went wrong, or was done ('' nothing). */
+  readonly note: string;
+  /** Ask for the newest list (as often as one likes: it is asked for only now and then). */
+  look(): Promise<void>;
+  join(): Promise<void>;
+  /** Another name, before joining. */
+  other(): void;
+  /** Off the list, everything deleted. */
+  leave(): Promise<void>;
+}
+
 /** `text` is shown instead of the points: a race is scored by its time. */
 export interface HighScore { readonly name: string; readonly points: number; readonly me?: boolean; readonly text?: string }
 

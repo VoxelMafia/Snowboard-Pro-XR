@@ -114,7 +114,13 @@ import { ResultCard } from './score/ResultCard';
 import { Campaign } from './campaign/Campaign';
 import { behindGap, GapWatch } from './campaign/DeepGaps';
 import { campaignWorld } from './campaign/CampaignPlacer';
+import { LineOfDay } from './campaign/LineOfDay';
 import { LocalBook } from './campaign/ScoreBook';
+import { WorldList } from './campaign/WorldList';
+import { worldAddress } from './app/World';
+import { isDare } from './campaign/Dare';
+import { builtAt, DARE, Dares, trackKey } from './app/Dares';
+import { passOn } from './app/PassOn';
 import { PipeAir } from './campaign/PipeAir';
 import { trackNo, TRACKS } from './campaign/Tracks';
 import { hintFor, StartHint } from './campaign/StartHint';
@@ -510,6 +516,9 @@ const foot = new OnFoot({
     if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.8, 0.15); else padPlay.pulse(0.8, 0.6, 0.15);
   },
 });
+const lineOfDay = new LineOfDay(browserStore());
+const worldList = worldAddress(params) ? new WorldList(worldAddress(params), browserStore(), lineOfDay) : null;
+if (worldList) worldList.onPlaced = (text) => campaign.tell(text);
 // The campaign (src/campaign): tracks that never change on the flanks of the mountain, alone or with the room.
 const campaign = new Campaign(room, new LocalBook(browserStore()), {
   say: (text, small = '') => { competition.call(text, small); if (text.length === 1 || text === 'Go!') sound.playOneShot('takeoff', text === 'Go!' ? 0.5 : 0.3, text === 'Go!' ? 1.6 : 1, 3200); },
@@ -519,14 +528,21 @@ const campaign = new Campaign(room, new LocalBook(browserStore()), {
   result: (card) => {
     if (!card) { if (!runOver) resultCard.hide(); return; }
     keepBest();
-    if (!virtualDriverMode) resultCard.show({ ...card, over: card.name, note: [card.earned, card.next].filter(Boolean).join('\n') });
+    if (!virtualDriverMode) resultCard.show({ ...card, over: card.name, note: [card.earned, card.next].filter(Boolean).join('\n'), dare: !dares.has(campaign.current) ? '' : card.back ? `Send it back to ${card.back}` : DARE });
     if (xr.active) xr.showResult(`${card.name}  ·  ${card.title}`, [[card.main, card.stats].filter(Boolean).join('  ·  '), card.board.split('\n').slice(0, 3).join('\n'), card.earned].filter(Boolean).join('\n'));
+  },
+  counted: (track, value, seconds) => {
+    const said = lineOfDay.finished(track, value, seconds), run = said && worldList ? bestRun.now(campaign.ghostScore(0)) : null;
+    if (run) worldList!.ridden(track, value, seconds, () => dares.pack(campaign.track!, run));
+    return said;
   },
   friendAt: (slot) => { const p = friends.at[slot]; return p ? spline.project(p.x, p.z, riderS, friendLoc)[0]! : 0; },
   place: () => (flow.state === 'run' ? { s: riderS, l: riderL } : null),
   flying: () => heliRide.active,
 });
 const friendLoc = new Float64Array(2);
+// "Beat my run": the best run on a track as a link, and the one this page was opened with.
+const dares = new Dares(campaign, bestRun, { y: (s) => spline.y(s), over: (t, s, l) => features.over(t, s, l) }, () => room.name, builtAt());
 const startHint = new StartHint();
 const gapWatch = new GapWatch();
 /** To a track's start and back: the mountain thread lays it out before the rider is there. */
@@ -768,6 +784,7 @@ const tubeCam = new TubeCamera(features.tunnels, spline, terrain, origin);
 const chaseGround = (x: number, z: number): number => tubeCam.ground(x, z, groundAt(x, z));
 
 const resultCard = new ResultCard();
+resultCard.onDare = async () => { const link = campaign.current && dares.link(campaign.current); return link ? passOn(link.url, link.text) : ''; };
 if (virtualDriverMode) {
   telemetry.el.hidden = true;
   rig.hud.showStats = false;
@@ -870,7 +887,7 @@ const flow = new RunFlow({
     const told = placed || autopilotMode || virtualDriverMode, own = campaign.startPoint();
     // (the calm ride has its own gentle start, wherever the helicopter was left before)
     const at = campaign.track ? own! : calmRide && !told ? CALM_START : own ?? dropAt ?? (told ? { s: startS, l: startL } : carSave.startPoint());
-    const run = campaign.track ? `track.${campaign.current}` : runsFrom(seed, !!world.shape, at);
+    const run = campaign.track ? trackKey(campaign.current!) : runsFrom(seed, !!world.shape, at);
     heliRide.end();
     runStart = at;
     keepBest(); // the run left behind, before its score is cleared
@@ -879,11 +896,12 @@ const flow = new RunFlow({
     heliStop?.begin();
     // (runs from before the mountain had every face come along where its snow is still the same)
     const shape = world.shape, earlier = shape && !campaign.track ? { key: runsFrom(seed, false, at), fits: (s: number, l: number) => shape.asBefore(s, l) } : null;
-    const toBeat = bestRun.begin(run, earlier);
+    const toBeat = bestRun.begin(run, earlier, campaign.track ? dares.print(campaign.current!) : undefined);
     living?.begin(run, earlier);
-    bestTrack.show(toBeat[0] ?? null);
+    const rival = campaign.dared;
+    bestTrack.show(rival?.run ?? toBeat[0] ?? null);
     trailMap.clear(); // fresh snow: no track of the last run lies ahead of anyone
-    ghosts.show(toBeat, at.s, at.l);
+    ghosts.show(rival ? [rival.run] : toBeat, at.s, at.l, rival?.name);
     // In a room every rider has a start spot of their own, side by side across the hill.
     placedSpot = room.spot;
     if (at.s === SPAWN_S && at.l === SPAWN_L) markSummit(riderTracks, (s, l, out) => spline.toWorldXZ(s, l, out), at.s, at.l);
@@ -2221,7 +2239,7 @@ function updateHeli(dt: number): void {
   if (menu.open && (here || atHeli) && !saver.on && !xr.active) {
     if (heli.state === 'lent') heliRide.giveBack(); // (still on its way after a flight)
     if (atHeli) heli.open(); else if (!heli.on) heli.arrive(s.position.x, s.position.z, yawDown(riderS, riderL));
-    heli.aim(menu.page);
+    heli.aim(menu.page === 'today' ? 'tracks' : menu.page);
   } else if (heli.on) heli.leave(xr.active || saver.on);
   // The ride went on somewhere else: the dream run, the dream line, a new run from the top.
   if (heli.state !== 'off' && (flow.state === 'dream' || saver.on || (heli.view > 0 && Math.hypot(s.position.x - heli.spot.x, s.position.z - heli.spot.z) > 400))) heli.clear();
@@ -2329,9 +2347,20 @@ menu.onPlay = () => {
   if (physics.state.holding) desktop.setDropIn(true);
   campaign.play();
 };
-campaign.open(params.get('track'));
+campaign.open(params.has('today') ? lineOfDay.track.id : params.get('track'));
+if (!params.has('room')) dares.open(location.hash);
+addEventListener('hashchange', () => { if (isDare(location.hash)) location.reload(); }); // (another link opened in this window)
 goingTo.frame(true); // (the start picture is still up: the place is laid out behind it)
-menu.setTracks(campaign);
+menu.setTracks(campaign, lineOfDay, worldList);
+menu.onRaceLeader = async () => {
+  const id = lineOfDay.track.id, r = await worldList?.leader();
+  if (!r) return;
+  if (!dares.race(r.run, r.name)) { worldList!.tell('That run was ridden on another version of the game.'); return; }
+  const here = campaign.current === id;
+  campaign.pick(id);
+  if (here) flow.restart(); // (it stands there already: the leader's ghost joins it at the start)
+};
+menu.setDares(dares);
 settings.onChange = (what) => {
   if (what === 'view') playView = settings.now.view;
   else if (what === 'scores') scoreOn = settings.now.scores;

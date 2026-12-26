@@ -1,6 +1,7 @@
 import { STUCK } from './DeepGaps';
 import type { Medal } from './ScoreBook';
 import { timed } from './ScoreBook';
+export { clock } from './ScoreBook';
 import type { Track, TrackDef } from './TrackBuilder';
 
 /** What one physics step tells the run. */
@@ -105,11 +106,4 @@ export function medalFor(d: TrackDef, time: number, points: number): Medal {
     if ((d.scoring === 'points' || t === undefined || time <= t) && (timed(d) || p === undefined || points >= p)) return m as Medal;
   }
   return 0;
-}
-
-/** 83.456 -> "1:23.4" (tenths; hundredths with `fine`). */
-export function clock(seconds: number, fine = false): string {
-  const n = fine ? 100 : 10, x = Math.floor(seconds * n + 1e-6), m = Math.floor(x / (60 * n)), r = x - m * 60 * n;
-  const whole = Math.floor(r / n), part = String(r % n).padStart(fine ? 2 : 1, '0');
-  return `${m}:${String(whole).padStart(2, '0')}.${part}`;
 }

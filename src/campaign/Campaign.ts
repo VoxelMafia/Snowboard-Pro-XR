@@ -1,7 +1,8 @@
 import { LIST, points as grouped, type Words } from '../score/Competition';
 import type { Friend, Room } from '../net/Room';
 import { clock, medalFor, TrackRun, type RunSample } from './TrackRun';
-import { levelOf, timed, type Medal, type ScoreBook } from './ScoreBook';
+import { levelOf, shown, timed, type Medal, type ScoreBook } from './ScoreBook';
+import { timeAt, type Dare } from './Dare';
 import type { Track, TrackDef } from './TrackBuilder';
 import { trackCode, TrackParty } from './TrackParty';
 import { LEVELS, trackIndex, trackNo, TRACKS } from './Tracks';
@@ -10,8 +11,8 @@ import { LEVELS, trackIndex, trackNo, TRACKS } from './Tracks';
 export interface TrackCard { readonly id: string; readonly name: string; readonly highlight: string; readonly chapter: string; readonly medal: Medal; readonly best?: string; readonly locked?: string }
 export interface HighScore { readonly name: string; readonly points: number; readonly me: boolean; readonly text: string }
 
-/** `name` the track's, `main` the run's time or points, `goals` what bronze, silver and gold take, `stats` what else there was. */
-export interface Card { medal: Medal; name: string; title: string; main: string; stats: string; goals: readonly string[]; board: string; earned: string; next: string }
+/** `name` the track's, `main` the run's time or points, `goals` what bronze, silver and gold take, `stats` what else there was, `back` the rival just beaten. */
+export interface Card { medal: Medal; name: string; title: string; main: string; stats: string; goals: readonly string[]; board: string; earned: string; next: string; back: string }
 
 export interface CampaignHooks {
   /** Big words in front of the rider for two seconds. */
@@ -24,6 +25,8 @@ export interface CampaignHooks {
   ride(): void;
   /** The run is over: show this. */
   result(card: Card | null): void;
+  /** The rider finished a run that took `seconds`: what else it counted for, a few words for the card ('' nothing). */
+  counted?(track: TrackDef, value: number, seconds: number): string;
   /** Where friend `slot` is down the mountain, metres. */
   friendAt(slot: number): number;
   /** Where the rider is on the endless mountain just now, null when not riding there. */
@@ -40,9 +43,6 @@ const PRIZE = [0, 1000, 2500, 5000] as const, HIGHLIGHT = 1500;
 /** Seconds between two looks at the places. */
 const LOOK = 0.25;
 
-/** "12,400" or "1:02.35". */
-const shown = (d: TrackDef, value: number): string => (timed(d) ? clock(value / 1000, true) : grouped(value));
-
 /**
  * The campaign as the game sees it: which track is ridden, its run, its scores, and the room riding
  * it together. Holds the words in the corner while a track is on (Words, see Competition.over).
@@ -55,6 +55,9 @@ export class Campaign implements Words {
   scripted = false;
   /** Any track can be ridden (?unlock). */
   allOpen = false;
+
+  /** The friend's run this page was opened with (a "Beat my run" link): on its track, alone, that is what is ridden against. */
+  rival: Dare | null = null;
 
   version = 0;
   pointsText = '';
@@ -173,6 +176,11 @@ export class Campaign implements Words {
   /** Where startPoint() will say, without going there. */
   get bound(): { s: number; l: number } | null { return this.track ? { s: this.track.start, l: this.track.centre } : this.back; }
 
+  /** The rival whose ghost rides along now. */
+  get dared(): Dare | null { return this.rival && this.rival.track === this.track?.def && !this.party.online ? this.rival : null; }
+  /** Is `value` better than the rival's? */
+  private beats(r: Dare, value: number): boolean { return timed(r.track) ? value < r.value : value > r.value; }
+
   /** The rider stands at the start. */
   begin(): void {
     const { run, track } = this;
@@ -190,7 +198,13 @@ export class Campaign implements Words {
    * on the way down never one whose time is over.
    */
   private goal(): string {
-    const d = this.track!.def, run = this.run!, held = this.book.medal(d.id);
+    const d = this.track!.def, run = this.run!, rival = this.dared;
+    if (rival) {
+      // (on the way down the clock says who is ahead, points only whether they are enough already)
+      if (timed(d) && run.phase === 'ride') return behind(run.time - timeAt(rival.run, this.lastS), rival.name);
+      if (timed(d) || !this.beats(rival, run.points)) return `Beat ${rival.name}: ${shown(d, rival.value)}`;
+    }
+    const held = this.book.medal(d.id);
     let m = Math.min(2, Math.max(held, !timed(d) ? medalFor({ ...d, scoring: 'points' }, 0, run.points) : 0));
     if (d.times) while (m > 0 && run.time > d.times[m]!) m--;
     return `${MEDALS[m + 1]} ${this.price(m)}`;
@@ -274,19 +288,24 @@ export class Campaign implements Words {
     book.earn(earned);
     this.party.finished(ms, run.points, run.landed);
     const now = levelOf(book.points), best = value > 0 && (wasBest === null || (timed(d) ? value < wasBest : value > wasBest));
-    this.hooks.say(best && wasBest !== null ? 'New best!' : medal > before ? `${MEDALS[medal]}!` : 'Finish', shown(d, value));
+    const rival = this.dared, won = rival !== null && this.beats(rival, value);
+    if (rival) this.hooks.say(won ? `You beat ${rival.name}!` : `${rival.name} stays ahead`, shown(d, value));
+    else this.hooks.say(best && wasBest !== null ? 'New best!' : medal > before ? `${MEDALS[medal]}!` : 'Finish', shown(d, value));
     this.card = {
       medal,
       name: d.name,
       title: medal ? MEDALS[medal]! : 'Finish',
       main: [d.scoring === 'points' ? '' : clock(run.time, true), timed(d) ? '' : `${grouped(run.points)} points`].filter(Boolean).join('  ·  '),
-      stats: [run.landed ? 'Highlight landed' : '', best ? 'New best' : ''].filter(Boolean).join('  ·  '),
+      stats: [rival ? `${rival.name}: ${shown(d, rival.value)}` : '', run.landed ? 'Highlight landed' : '', best ? 'New best' : ''].filter(Boolean).join('  ·  '),
       goals: [0, 1, 2].map((m) => this.price(m)),
       board: '',
       earned: `+${grouped(earned)} rider points  ·  Level ${now}${now > level ? '!' : ''}`,
       next: TRACKS.filter((t) => !this.locked(t)).length > open ? 'New tracks are open' : '',
+      back: won ? rival.name : '',
     };
     this.place = place;
+    const also = this.hooks.counted?.(d, value, run.time);
+    if (also) this.card.stats = [this.card.stats, also].filter(Boolean).join('  ·  ');
     this.showCard();
   }
 
@@ -300,6 +319,13 @@ export class Campaign implements Words {
     if (this.party.online) { this.places(); card.board = Array.from({ length: this.listCount }, (_, i) => `${this.listRank[i]}. ${this.listName[i]}  ${this.listPoints[i]}${i === this.listMine ? '  <' : ''}`).join('\n'); }
     else card.board = this.book.top(d).slice(0, 5).map((e, i) => `${i + 1}. ${e.name}  ${shown(d, e.value)}${i === this.place ? '  <' : ''}`).join('\n');
     this.hooks.result(card);
+  }
+
+  /** Something the result card learns a moment after the finish (the place in the world). */
+  tell(text: string): void {
+    if (!this.card || !this.done) return;
+    this.card.stats = [this.card.stats, text].filter(Boolean).join('  ·  ');
+    this.showCard();
   }
 
   private friendIn(f: Friend, ms: number, points: number): void {
@@ -359,6 +385,9 @@ export class Campaign implements Words {
     if (n !== this.listCount || mine !== this.listMine) { this.listCount = n; this.listMine = mine; this.version++; }
   }
 }
+
+/** "0.8 s behind Alba". */
+const behind = (sec: number, name: string): string => `${Math.abs(sec).toFixed(1)} s ${sec > 0 ? 'behind' : 'ahead of'} ${name}`;
 
 /** Whoever rides on this far below the finish has read the result, metres. */
 const ON = 200;
