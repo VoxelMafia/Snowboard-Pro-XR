@@ -2,6 +2,7 @@ import { bootsOf, setBoardGlow, makeGroundGlow, placeGroundGlow } from './render
 import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
 import { warmScene } from './render/WarmShaders';
+import { loading, type Ready } from './app/Loading';
 import * as THREE from 'three';
 import { Radio, stationAfter } from './audio/Radio';
 import { SoundSystem } from './audio/SoundSystem';
@@ -257,8 +258,8 @@ stableShadows(); // (soft shadow edges without a per-pixel noise grid, the same 
 renderer.info.autoReset = false;
 const quiet = new QuietThree(renderer);
 document.body.appendChild(renderer.domElement);
-// (over the start picture of index.html, unseen until there is a mountain on it: see reveal)
-renderer.domElement.style.cssText += 'position:relative;opacity:0;transition:opacity .7s';
+// (under the loading screen of index.html, unseen until there is a mountain on it)
+renderer.domElement.style.cssText += 'position:relative;opacity:0';
 
 const scene = new THREE.Scene();
 // First person is a wide action-cam lens (?fov= to tune); the headset sets its own optics.
@@ -1969,16 +1970,21 @@ const layOutStart = (): boolean => {
   }
   return true;
 };
+/** What the loading screen shows. */
+const ready: Ready = { shaders: 0, snow: 0, laid: 0 };
+loading.tell(ready);
 let laid = 0; // (the tracks too, one a tick: else the first pick stops to lay them all out)
-const prebuild = setInterval(() => { if (laid < TRACKS.length) trackNo(laid++); terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); wholeView?.update(riderS, riderL); layOutStart(); }, 0);
+const prebuild = setInterval(() => { if (laid < TRACKS.length) trackNo(laid++); terrain.prefetch(riderS, riderL); terrainView.update(riderS, riderL); farView?.update(riderS, riderL); wholeView?.update(riderS, riderL); layOutStart(); ready.snow = terrainView.built; ready.laid = laid / TRACKS.length; loading.tell(ready); }, 0);
 const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])];
+const lit = (done: number): void => { ready.shaders = done; };
 sound.prepare();
-void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer, scene, camera, null, snowFirst), trailMap.warm(renderer)]), new Promise((r) => setTimeout(r, 6000))])
+void Promise.race([Promise.all([post ? post.warm(snowFirst, true, lit) : warmScene(renderer, scene, camera, null, snowFirst, true, lit), trailMap.warm(renderer)]), new Promise((r) => setTimeout(r, 6000))])
   .catch(() => undefined)
   // (and the near snow round the rider: else the first frames show the coarse ring, the kickers soft
   // mounds without their walls and lines, and the rider sunk into it, until the near tiles land; and
   // every section laid out: else the first second of the ride stutters with it)
   .then(() => new Promise<void>((done) => {
+    ready.shaders = 1;
     const until = performance.now() + 8000;
     const wait = (): void => {
       let ready = true; // (an error here must not leave the start picture standing for ever: the game shows it, or rides on)
@@ -1992,10 +1998,10 @@ void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer
     // (Without the menu's helicopter, one of your own: built behind the start picture, or the ride stands still for a tenth of a second while it is.)
     const mine = heli ? null : heliRide.prepare();
     renderer.setAnimationLoop(animate);
-    // Two frames on, the first one is on the screen: the live mountain fades in over the start picture.
+    // Two frames on, the first one is on the screen: the loading screen gives way to the live mountain.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       renderer.domElement.style.opacity = '1';
-      setTimeout(() => document.getElementById('start')?.remove(), 1000);
+      loading.done();
     }));
     markStage('the first frames');
     setTimeout(() => markStage('ok'), 20000);
