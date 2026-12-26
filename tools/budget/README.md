@@ -21,6 +21,7 @@ and opens it in the installed Chromium, as the tools in `tools/loop` do. Take th
 | `widelook.mjs` | The wide fine snow trial (`?wide=1`) against the game as it is: same frames, difference pictures |
 | `widetime.mjs` | What the wide fine snow costs a whole frame, off and on in turn |
 | `farkick.mjs` | A kicker in a far tile (headset setting), as laid against from fewer triangles: pictures 34 to 60 m from it, pixels that differ |
+| `inst.mjs` | Headset setting, standing: every instanced mesh that is drawn, how many of how many triangles, how far from the eye |
 
 Rides on autopilot are not repeatable: compare two builds standing still or on the same page, never by a ride.
 Build with `--minify false` for `frame.mjs` and `trace.mjs`, or the function names in the report are unreadable.
@@ -89,13 +90,13 @@ A long frame only counts when all three hold:
   half at 10 cm: lip and walls cut the flat parts into strips narrower than the squares, and every square beside a
   finer one is fanned into as many triangles as it saved.
 
-## Paused 2026-12-24 07:40 (Darius: "pause"): what comes next
+## Closing checks (2026-12-26)
 
-- Far kickers alone for publishing: 1f689d6 (on integration's 78c7713). The branch holds it and the newest integration.
-- Not run yet: `tests/backcountry.test.ts` and `tests/flow.test.ts` again with the ten-minute limit (three tests ran
-  out of their old 30 and 60 s on the busy PC in the full run of a98e6c3; 1,216 others passed).
-- Not counted yet: which of the near ring's trees and rocks make the canyon side's 124k to 140k triangles
-  (`quality=quest&view=first&mountain=1&start=4000&lat=79814`) and how far they stand. The count goes to the campaign
-  thread, which has the headset forests; this thread leaves the trees alone.
-- Decided: nothing is taken out of the shadow at the 91-draw-call spot near the top.
-
+- Far kickers alone for publishing: 1f689d6 (on integration's 78c7713).
+- `tests/backcountry.test.ts` and `tests/flow.test.ts` again with the ten-minute limit: 35 of 35 pass in 75 s. The
+  three that ran out of time in the full run of a98e6c3 were the old 30 and 60 s limits on a busy PC.
+- The canyon side (`quality=quest&view=first&mountain=1&start=4000&lat=79814`, up to 346k triangles) is the near
+  ring's far tree: standing, 1,169 trees of 90 triangles = 105k, nearest 92 m, middle 187 m, furthest 335 m, only 65
+  within 120 m; 124k to 140k on a ride. `treesFar` is one instanced mesh, never culled, so trees out of view count
+  too. Sent to the campaign thread, which has the headset forests; this thread left the trees alone.
+- Nothing is taken out of the shadow at the 91-draw-call spot near the top (coordinator's decision).
