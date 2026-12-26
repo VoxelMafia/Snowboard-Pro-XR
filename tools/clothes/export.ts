@@ -8,8 +8,7 @@ import fs from 'node:fs'; import path from 'node:path';
 import * as THREE from 'three';
 import { bendsOf, LONG_CUT, sew, tailorStep, wearer, type Built } from '../../src/render/BodyShell';
 import { RiderModel, type RiderPose } from '../../src/render/RiderModel';
-import { RiderShell } from '../../src/render/RiderShell';
-import type { SkinJoints } from '../../src/render/RiderSkin';
+import { RiderShell, type SkinJoints } from '../../src/render/RiderShell';
 
 const out = process.argv[2]!;
 const REST: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false, speed: 12, wobble: 0 };
