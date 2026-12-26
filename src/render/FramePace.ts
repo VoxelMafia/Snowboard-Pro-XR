@@ -27,6 +27,8 @@ const WINDOW = 1; // s
 const CLIMB = 4;
 /** Seconds without another try after one that failed; doubles each time. */
 const PATIENCE = 20;
+/** Slow seconds in a row before a step down (making the first shaders and snow is over sooner), and before a step up after one. */
+const SLOW = 2, SETTLE = 6;
 
 export class FramePace {
   level: number;
@@ -39,6 +41,7 @@ export class FramePace {
   /** Seconds left before the measuring starts again (after the start, a step, a pause). */
   private rest = 2.5;
   private smooth = 0;
+  private slow = 0;
   /** While stepping down: the step it began at and its frame rate (0 = not stepping down). */
   private from = 0;
   private fromFps = 0;
@@ -109,6 +112,7 @@ export class FramePace {
   private judge(): void {
     const fps = this.fps, sharp = this.ratio() > 1;
     if (fps >= (sharp ? SMOOTH : BEARABLE)) {
+      this.slow = 0;
       if (this.fromFps || this.climbed) { this.keep(); this.fromFps = 0; this.climbed = false; }
       const up = this.next(-1);
       // Even if the graphics chip did nothing but fill pixels, or as fast as the screen goes: one step sharper.
@@ -130,10 +134,11 @@ export class FramePace {
     let down = this.next(1);
     if (this.ratio(down) < 1 && fps >= BEARABLE) down = this.level;
     if (!this.fromFps) {
-      if (down === this.level) return;
+      if (down === this.level || ++this.slow < SLOW) return;
+      this.slow = 0;
       this.from = this.level;
       this.fromFps = fps;
-      this.noClimb = PATIENCE;
+      this.noClimb = Math.max(this.noClimb, SETTLE);
       // Far too slow: two steps at once.
       this.go(fps < SMOOTH * 0.6 && this.ratio(this.next(1, down)) >= 1 ? this.next(1, down) : down);
       return;

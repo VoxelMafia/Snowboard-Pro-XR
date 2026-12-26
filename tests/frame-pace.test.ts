@@ -45,7 +45,7 @@ describe('FramePace', () => {
   it('gives resolution away on a slow graphics chip until the ride is smooth, soon, and remembers it', () => {
     const slow = { ...REDMI, perMpx: 40 };
     const p = start(slow);
-    p.ride(8);
+    p.ride(9);
     expect(p.ratio).toBeLessThan(1.3);
     expect(p.ride(10)).toBeGreaterThan(45);
     expect(start(slow).ratio).toBe(p.ratio);
@@ -76,6 +76,13 @@ describe('FramePace', () => {
   it('single hitches do not cost sharpness', () => {
     const p = start(REDMI);
     p.ride(60, {}, 2);
+    expect(p.ratio).toBe(2);
+  });
+
+  it('a busy start costs little sharpness, and not for long', () => {
+    const p = start(REDMI);
+    p.ride(8, { cpu: 40 });
+    p.ride(25);
     expect(p.ratio).toBe(2);
   });
 
