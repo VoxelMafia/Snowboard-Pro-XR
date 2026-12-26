@@ -265,6 +265,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(Number(params.get('fov') ?? settings.now.fov), innerWidth / innerHeight, 0.05, 6000);
 if (scoreHud) camera.add(scoreHud.group);
 const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments, quality.name !== 'desktop');
+if (phone) env.forPhone();
 env.topY = terrain.heightLocal(SPAWN_S, SPAWN_L) + 2; // descent is measured from the peak, wherever the ride starts
 // One day per 24 km of mountain, morning to morning, always perfect weather (?day=0 keeps golden hour, ?time=0..1 holds an hour).
 const day = params.get('day') === '0' ? null
@@ -1870,6 +1871,9 @@ function renderFrame(alpha: number): void {
 
 // Debug handle for scripted ride checks (?debug only).
 if (params.has('debug')) (window as unknown as { __sim: unknown }).__sim = { physics, input, tricks, virtualDriver };
+// Phones (?debug shows these, first because a phone has room for a few lines only): the resolution step, and how much of each frame is the page's own work, ms (the rest is the graphics chip).
+telemetry.watch('pace', () => (pace ? `${pace.level} = ${pace.ratio().toFixed(2)} px (${Math.round(pace.fps)} fps)` : '-'));
+telemetry.watch('cpuMs', () => Math.round(cpuMs * 10) / 10);
 telemetry.watch('effort', () => `${physics.effort.power.toFixed(1)} W/kg, squat ${Math.round(physics.effort.squat * 100)}%, ${Math.round(physics.effort.turnsPerMinute)} turns/min, ${physics.effort.kcal(75).toFixed(1)} kcal`);
 telemetry.watch('speedKmh', () => Math.round(physics.pace * 3.6));
 telemetry.watch('edgeDeg', () => Math.round((physics.state.edgeAngle * 180) / Math.PI));
@@ -1887,9 +1891,6 @@ telemetry.watch('car', () => carSave.describe(riderS, riderL));
 telemetry.watch('flow', () => Math.round(tricks.flow * 10) / 10);
 telemetry.watch('lastTrick', () => (tricks.last ? `${tricks.last.trick} ${tricks.last.verdict}` : '-'));
 telemetry.watch('quality', () => (phone ? 'phone' : quality.name));
-// Phones (?debug shows these): the resolution step, and how much of each frame is the page's own work, ms (the rest is the graphics chip).
-telemetry.watch('pace', () => (pace ? `${pace.level} (${Math.round(pace.fps)} fps)` : '-'));
-telemetry.watch('cpuMs', () => Math.round(cpuMs * 10) / 10);
 // Budgets are per eye: without multiview, renderer.info sums both XR views.
 telemetry.watch('budget', () => {
   const views = xr.active ? 2 : 1;
@@ -2003,11 +2004,11 @@ void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  if (pace) pace.fit(); else renderer.setSize(innerWidth, innerHeight);
   post?.setSize(innerWidth, innerHeight, renderer.getPixelRatio());
 });
-/** Phones: the resolution gives way to keep the frame rate, and with it the answer to the thumbs (?pace=0..4). */
-const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, scene, () => renderer.setSize(innerWidth, innerHeight), params.get('pace')) : null;
+/** Phones: as sharp as the frame rate, and with it the answer to the thumbs, allows (?pace=0..6). */
+const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, () => renderer.setSize(innerWidth, innerHeight), params.get('pace')) : null;
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
