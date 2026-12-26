@@ -84,6 +84,8 @@ interface Slot {
   rockN: number;
   /** The tile's vertex attributes, in the order of `attrsAt`. */
   attrs: THREE.BufferAttribute[];
+  /** Height of the tile's highest point over its own place (mesh.position), metres. */
+  top: number;
 }
 
 /** Copies item i of `from` to place n of `to` (no subarray: this runs thousands of times while riding). */
@@ -104,6 +106,13 @@ const OTHER_FACE = 6;
 /** Boulders per terrain tile, at most. */
 function copyFloats(to: Float32Array, from: Float32Array, at: number, n: number): void {
   for (let k = 0; k < n; k++) to[k] = from[at + k]!;
+}
+
+/** Greatest height among `n` points (x, y, z) in `d` from `at` on. */
+function highest(d: Float32Array, at: number, n: number): number {
+  let y = -Infinity;
+  for (let k = at + 1; k < at + n * 3; k += 3) if (d[k]! > y) y = d[k]!;
+  return y;
 }
 
 /**
@@ -343,7 +352,7 @@ export class TerrainRenderer {
       this.slots.push({
         mesh, ownIndex: null, kickerFar: null, index: -1, li: 0, attrs: ['position', 'normal', 'uv', 'aPiste', 'aRock', 'aRelief', 'color'].map((name) => g.getAttribute(name) as THREE.BufferAttribute),
         treeMats: new Float32Array(this.treeCap * 16), treeCols: new Float32Array(this.treeCap * 3), treeSL: new Float32Array(this.treeCap * 2), treeBirch: new Float32Array(this.treeCap), treeN: 0,
-        rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockKind: new Float32Array(ROCK_CAP), rockN: 0,
+        rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockKind: new Float32Array(ROCK_CAP), rockN: 0, top: Infinity,
       });
     };
     this.coarseFrom = opts.coarseFrom ?? Infinity;
@@ -564,6 +573,11 @@ export class TerrainRenderer {
     }
   }
 
+  /** Tiles that lie wholly below this height (scene metres; under the sea of clouds) are not drawn. Once a frame, after `update`. */
+  hideUnder(height: number): void {
+    for (const s of this.slots) if (s.index >= 0) s.mesh.visible = s.mesh.position.y + s.top >= height;
+  }
+
   /** Rider row and ring extent of one face, in chunks and then tile rows (rowsPerTile chunks each). True when it moved. */
   private place(p: { at: THREE.Vector2; ring: THREE.Vector4; cur: number }): boolean {
     const own = p === this.patches[0], len = this.gen.chunkLength;
@@ -697,6 +711,7 @@ export class TerrainRenderer {
     }
     (g.boundingSphere ??= new THREE.Sphere()).center.set(d[TILE.sphere]!, d[TILE.sphere + 1]!, d[TILE.sphere + 2]!);
     g.boundingSphere.radius = d[TILE.sphere + 3]!;
+    slot.top = highest(d, this.attrsAt[0]!, used);
     this.setIndex(slot, d);
     this.joined?.placed(this.slots.indexOf(slot), slot.mesh);
     slot.index = index;

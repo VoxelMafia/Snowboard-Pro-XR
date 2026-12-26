@@ -172,3 +172,14 @@ Darius: "polish all the latest build is the new holy grail". All four sides ridd
 - **Higher clouds** (Darius: "the clouds could sit higher so we save terrain ?", "higher", then A of two heights). 750 m under the summit instead of 2,500, 450 m under the rider instead of 1,500; the steepest 500 m of the run fall 291 m, so the run ahead stays clear. The far peaks come up part of the way: left where they were they drowned, raised as much they towered. Under a helicopter the clouds go by the snow, not by the eye, so the landing stays in sight. In one helicopter view 626k of 1,777k snow triangles lie 100 m or more under them (389k before). They are still drawn: leaving them out is the next step.
 - **Menu helicopter.** The rotor's smear jumped in brightness at every blade: a line across the sky.
 - **Cost** (PC, 1920x1080, middle of five readings, live version against this): home side 4.32 ms a picture against 4.36, side three 4.21 against 3.96, headset profile in Chrome 2.53 against 2.63. The readings of one version differ by as much, so: no difference to be seen. Not tried on a headset.
+
+### First look, first turn, night (2026-12-26)
+
+Darius: "Polish, Perfomance, Enjoy. Be an Artist." The moments that touch a player most, pictured one by one. The weak spot in all of them was the sea of clouds.
+
+- **Cloud tops.** Flat stripes of noise by day, glaring white under a dark sky at night. Now a repeating tile of rounded heads on rounded heads (`CloudTops.ts`); the eye's ray is followed down through it in six steps, so near banks cover the hollows behind them. The sun or the moon lights them: warm crests, blue hollows, light coming through the thin tops against the sun. The sundown light itself is untouched.
+- **Snow under the clouds is left out.** A tile goes only when its highest point lies under the sheet, and comes back before it shows. Same frame with and without: 77 to 82 frames each at night and from the helicopter, no pixel more than 1 of 255 apart. Riding 63 tiles, on the headset profile 4.
+- **Rotor and spray in front of the clouds** were wiped out where no snow lay behind: the sheet was drawn after them. It is drawn first now.
+- **Crystals in the air** flickered at random. Each now tumbles and flashes for a quarter of a second, brightest towards the sun; no more of them than before.
+- **Start picture.** The cut-out rock walls of the first seconds were no terrain but the old start picture. It shows today's opening before the helicopter, so the live game fades in without a jump. `tools/loop/startpicture.mjs <dist> 20`, again after every change of the opening.
+- **Cost** (PC, 1920x1080, middle of five readings each in turn, live version against this): first look 4.21 ms a picture against 3.92, headset profile in Chrome 1.94 against 1.88. Leaving out the snow alone: riding 4.64 against 4.55, helicopter 4.80 against 4.41. Not measured on a headset.

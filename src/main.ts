@@ -1864,6 +1864,8 @@ function renderFrame(alpha: number): void {
   if (day) { if (dayHeld >= 0) day.set(dayHeld % 1); else day.ride(Math.max(0, riderS - (campaign.track?.start ?? SPAWN_S))); }
   if (mountainAir) {
     mountainAir.update(origin, gs.height, now / 1000);
+    farView?.hideUnder(mountainAir.covered);
+    wholeView?.hideUnder(mountainAir.covered);
     if (weather) weather.thin = mountainAir.thin; else (scene.fog as THREE.FogExp2).density = 0.00085 * mountainAir.thin;
   }
   camera.getWorldPosition(trailP);
