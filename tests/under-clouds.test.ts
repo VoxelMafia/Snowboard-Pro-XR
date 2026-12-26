@@ -1,6 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { MountainAir } from '../src/app/MountainAir';
+import { DayCycle } from '../src/living/DayCycle';
+import { Weather } from '../src/living/Weather';
+import { seaUniforms } from '../src/render/CloudSea';
 import type { Environment } from '../src/render/Environment';
 import { TerrainRenderer } from '../src/render/TerrainRenderer';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
@@ -64,5 +67,26 @@ describe('snow under the sea of clouds', () => {
       expect(y).toBeGreaterThan(sea.position.y);
     }
     expect(above).toBeGreaterThan(30);
+  });
+
+  it('their light goes evenly along a ride through a shower', () => {
+    const sun = new THREE.DirectionalLight(0xffffff, 3.6), fill = new THREE.HemisphereLight(), color = (): THREE.Color => new THREE.Color(), v = (): { value: number } => ({ value: 0 });
+    const day = new DayCycle({
+      sun, fill, sunDir: new THREE.Vector3(0.6, 0.25, -0.76), fog: color(), palette: { zenith: color(), horizon: color(), haze: color(), sun: color() },
+      sky: { cool: color(), glow: color(), dim: v(), night: v() }, range: { sun: color(), sky: color(), haze: color(), hazeWarm: color() },
+    });
+    const weather = new Weather({ sky: { cloud: v(), veil: v(), time: v() }, fog: new THREE.FogExp2(0), sun, fill, snowfall: { snow: 0 } }, 7, 0.5);
+    const camera = new THREE.PerspectiveCamera(), air = new MountainAir(new THREE.Scene(), { lowerRange: () => {}, rangeY: 0, sun } as unknown as Environment, camera, null);
+    // (25 m/s at 60 pictures a second: less than the half metre from which on the day sets the sun anew)
+    const seen: number[] = [];
+    for (let k = 1; k <= 120; k++) {
+      day.ride(k * 0.42);
+      air.update(new THREE.Vector3(), -5, k / 60);
+      weather.update(k / 60, day.phase, day.get('sunI'), day.get('fillI'));
+      air.light();
+      seen.push(seaUniforms.uSeaLight.value.r);
+    }
+    expect(weather.cloud).toBeGreaterThan(0.5);
+    for (let k = 1; k < seen.length; k++) expect(Math.abs(seen[k]! / seen[k - 1]! - 1)).toBeLessThan(0.002);
   });
 });
