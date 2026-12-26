@@ -145,10 +145,18 @@ const FRAG = /* glsl */ `
   // Lattice cells wrap every 512 (unchanged within +-256): h21 of a far cell lost its float
   // precision and drew regular stripes and checks across the range.
   float hc(vec2 i) { return h21(mod(i + 256.0, 512.0) - 256.0); }
+  #ifdef CELLS
+  uniform highp sampler2D uCells;
+  #endif
   // Quintic fade (Perlin's improved noise): with the cubic one the slope kinks at every lattice
   // edge, and the bump lighting drew those edges as straight creases across the snowfields.
   float vn(vec2 x) {
     vec2 i = floor(x), f = fract(x); f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    #ifdef CELLS
+    // (phones: the cell's four corners in one read of a table, not worked out for every pixel; repeats after 256)
+    vec4 n = texelFetch(uCells, ivec2(i) & 255, 0);
+    return mix(mix(n.x, n.y, f.x), mix(n.z, n.w, f.x), f.y);
+    #endif
     return mix(mix(hc(i), hc(i + vec2(1, 0)), f.x), mix(hc(i + vec2(0, 1)), hc(i + vec2(1, 1)), f.x), f.y);
   }
   // Band-limiting (iquilezles.org/articles/bandlimiting): an octave finer than about two pixels is
@@ -231,7 +239,8 @@ ${GULLY_GLSL}
     float fall = length(Ng.xz), steep = smoothstep(0.25, 0.6, fall) * smoothstep(0.2, 0.42, Ng.y), rib = 0.0;
     vec2 down = Ng.xz / max(fall, 1e-3), lean = vec2(0.0);
     float cell = 160.0, share = 0.64;
-    for (int o = 0; o < GULLIES; o++) {
+    // (all of it counts only as far as the face is steep: on the open snowfields there is nothing to work out)
+    if (steep > 0.0) for (int o = 0; o < GULLIES; o++) {
       vec2 w = gully(vP.xz / cell + float(o) * 7.7, down) * band(1.6 * fp / cell);
       vec2 side = vec2(-down.y, down.x);
       rib += w.x * share;
