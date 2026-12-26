@@ -1,5 +1,9 @@
 import './menu.css';
 import { FLUX_HOME, STATIONS, STATION_HOME } from '../audio/Radio';
+import { RiderPage } from './RiderPage';
+import { SavePage } from './SavePage';
+import type { SaveDesk } from '../app/SaveDesk';
+import type { Kind, Wardrobe } from '../progress/Ladder';
 import type { FlagStore } from '../flow/DreamPolicy';
 import { PAD, findPad } from '../input/GamepadInput';
 import { ROOM_SIZE, cleanName, type Room, type RoomProblem } from '../net/Room';
@@ -7,7 +11,7 @@ import { CODE_LENGTH, LETTERS, cleanCode, roomLink } from '../net/RoomCode';
 import { points, type Competition } from '../score/Competition';
 import { LIMITS, type Choices, type Settings } from './Settings';
 import { toward } from './Focus';
-import type { TrackCard, TrackSource } from './TrackMenu';
+import type { TodaySource, TrackCard, TrackSource } from './TrackMenu';
 import { Choice, el, nudge } from './controls';
 import { keysPicture } from './KeysPicture';
 
@@ -25,7 +29,7 @@ const PROBLEMS: Record<RoomProblem, string> = {
   taken: 'The room could not be opened. Try again.',
   version: 'That room rides another version of the mountain. Reload the page, you and your friend, then try again.',
 };
-export type Page = 'ride' | 'tracks' | 'friends' | 'scores' | 'settings';
+export type Page = 'ride' | 'today' | 'tracks' | 'friends' | 'scores' | 'settings';
 /** What last touched the menu: it decides which prompts are shown and how strongly the focus is marked. */
 type Device = 'mouse' | 'keys' | 'pad' | 'touch';
 type MakeButton = (text: string, onclick: () => void, className?: string) => HTMLButtonElement;
@@ -33,6 +37,8 @@ type MakeButton = (text: string, onclick: () => void, className?: string) => HTM
 const COMPACT = '(max-height: 560px), (max-width: 760px), (max-aspect-ratio: 1/1)';
 /** How far right of the middle the picture's subject stands beside the entries (part of the width). */
 const BESIDE = 0.12;
+/** And while the rider is dressed, with the page at the right alone on the screen. */
+const DRESSED = -0.19;
 /** The mouse rests on an entry this long before the picture turns to it (ms): crossing the others on the way does nothing. */
 const REST = 110;
 const MEDALS = ['', 'bronze', 'silver', 'gold'] as const;
@@ -64,12 +70,18 @@ export class GameMenu {
   /** Settings > Export ghosts: save every kept run as a file. Returns how many runs went into it (0: none kept, no file). */
   onExportGhosts: (() => number) | null = null;
   page: Page = 'ride';
+  private save: SavePage | null = null;
+  /** The level and what there is to wear, and whether it is open: it lies over whatever page is chosen. */
+  private looks: RiderPage | null = null;
+  private wardrobe: Wardrobe | null = null;
+  private get dressed(): boolean { return this.looks !== null && !this.looks.root.hidden; }
   /** The page is open. */
   private inside = false;
   /** A ride is waiting behind the menu. */
   private riding = false;
   private device: Device = 'mouse';
   private tracks: TrackSource | null = null;
+  private days: TodaySource | null = null;
   private readonly compact = matchMedia(COMPACT);
 
   private readonly root = el('div', { className: 'menu', hidden: true });
@@ -99,7 +111,7 @@ export class GameMenu {
   private readonly when = el('p');
   private readonly note = el('p', { className: 'note' });
   /** The player's level and points over all visits. */
-  private readonly rank = el('span', { className: 'rank' });
+  private readonly rank = el('button', { type: 'button', className: 'rank', onclick: () => this.dress() });
   private readonly scoreNote = el('p');
   /** Which list the Scores page shows: a track's best ever, or (null) this visit. */
   private readonly list: Choice;
@@ -108,24 +120,30 @@ export class GameMenu {
   private readonly scoreRows = el('tbody');
   private readonly grid = el('div', { className: 'tracks' });
   private readonly trackNote = el('p');
+  private readonly line = el('strong', { className: 'day' });
+  private readonly lineAbout = el('p');
+  private readonly lineLeft = el('p');
+  private readonly lineBest = el('p', { className: 'best' });
+  private readonly rideLine = el('button', { type: 'button', className: 'main', textContent: 'Ride it', onclick: () => { if (this.days) this.pickTrack(this.days.today().id); } });
   private readonly free = el('button', { type: 'button', textContent: 'Free ride', onclick: () => this.pickTrack(null) });
+  private readonly saveCode = el('button', { type: 'button', textContent: 'Save code', hidden: true });
   /** Pad buttons down last frame: each press counts once, and one held while the menu opens not at all. */
   private readonly was = { up: true, down: true, left: true, right: true, a: true, b: true, lb: true, rb: true };
 
-  constructor(private readonly room: Room, private readonly settings: Settings, store: FlagStore, vr: HTMLElement, private readonly scores: Competition | null = null) {
+  constructor(private readonly room: Room, private readonly settings: Settings, private readonly store: FlagStore, vr: HTMLElement, private readonly scores: Competition | null = null) {
     const button: MakeButton = (textContent, onclick, className = '') => el('button', { type: 'button', textContent, onclick, className });
 
     // --- The entries
     const entry = (page: Page, text: string): HTMLButtonElement => el('button', { type: 'button', className: page === 'ride' ? 'entry go' : 'entry', onclick: () => (page === 'ride' ? this.start() : this.enter(page)) },
       el('span', { textContent: text }), this.subs[page] = el('small'));
-    const e = this.entries = { ride: entry('ride', 'Ride'), tracks: entry('tracks', 'Tracks'), friends: entry('friends', 'Friends'), scores: entry('scores', 'Scores'), settings: entry('settings', 'Settings') };
+    const e = this.entries = { ride: entry('ride', 'Ride'), today: entry('today', 'Today'), tracks: entry('tracks', 'Tracks'), friends: entry('friends', 'Friends'), scores: entry('scores', 'Scores'), settings: entry('settings', 'Settings') };
     this.again = button('', () => { this.onRestart?.(); this.start(); }, 'entry');
     this.again.append(el('span', { textContent: 'New run' }));
     this.fly = button('', () => { this.hide(); this.onFly?.(); }, 'entry');
     this.fly.append(el('span', { textContent: 'Fly' }));
     // On a headset's own browser the way into VR comes first.
     const first = /OculusBrowser|Quest|Pico/i.test(navigator.userAgent) ? [vr, e.ride] : [e.ride, vr];
-    this.nav.append(...first, this.fly, this.again, e.tracks, e.friends, e.scores, e.settings);
+    this.nav.append(...first, this.fly, this.again, e.today, e.tracks, e.friends, e.scores, e.settings);
     this.nav.setAttribute('aria-label', 'Menu');
     let rest = 0;
     this.nav.addEventListener('pointerover', (ev) => {
@@ -160,6 +178,8 @@ export class GameMenu {
     });
     const page = (title: string, ...kids: Node[]): HTMLElement => el('section', {}, el('h2', { textContent: title }), ...kids);
     this.pages = {
+      today: page('Line of the day', el('div', { className: 'stack' }, el('div', {}, this.line, this.lineAbout), this.lineLeft, this.lineBest,
+        el('div', { className: 'row' }, this.rideLine, ...this.invites('Copy link', '', (base) => this.days?.address(base) ?? base)))),
       tracks: page('Tracks', el('div', { className: 'row' }, this.trackNote, this.free, ...this.invites('Copy link to this track')), this.grid),
       friends: page('Ride with friends', el('label', { className: 'field' }, 'Your name', this.name), this.outside, this.lobby, this.note),
       scores: page('Scores', this.list.root, this.scoreNote, el('table', { className: 'scores' }, el('thead', {}, this.tricks), this.scoreRows)),
@@ -169,7 +189,7 @@ export class GameMenu {
 
     // --- The quick choices in the corner, and the bar at the top
     this.time = new Choice('Time of day', (by) => this.onTime?.(by));
-    const dock = el('div', { className: 'dock' }, keysPicture(), this.time.root,
+    const dock = el('div', { className: 'dock' }, keysPicture(), keysPicture(true), this.time.root,
       this.pick('Radio', [['', 'Off'], ...STATIONS.map((s) => [s.id, s.name] as const)], () => (settings.now.radio ? settings.now.station : ''), (id) => { if (id) settings.set('station', id); settings.set('radio', id !== ''); }),
       this.camera());
     this.back = button('Back', () => this.leave(), 'back');
@@ -198,19 +218,23 @@ export class GameMenu {
     this.use(document.documentElement.classList.contains('touch') ? 'touch' : 'mouse');
     document.body.appendChild(this.root);
     this.compact.addEventListener('change', () => this.draw());
+    setInterval(() => { if (this.open) this.drawToday(); }, 10_000);
     room.onChange = () => { if (room.problem) { this.page = 'friends'; this.inside = true; } this.draw(); };
     this.draw();
   }
 
   /** Where the picture's subject should stand on the screen while the menu is up: part of the width right of the middle. */
-  get rider(): number { return !this.open || this.compact.matches ? 0 : BESIDE; }
+  get rider(): number { return !this.open ? 0 : this.dressed ? (innerWidth > innerHeight ? DRESSED : 0) : this.compact.matches ? 0 : BESIDE; }
+  /** What the rider is being dressed in just now; '' when the page for it is not open. */
+  get dressing(): Kind | '' { return this.open && this.dressed ? this.looks!.kind : ''; }
 
   /** Nothing is being read or typed. */
   get idle(): boolean { return !this.inside; }
 
-  /** The campaign's tracks: with a source the menu has a Tracks entry. */
-  setTracks(source: TrackSource | null): void {
+  /** The campaign's tracks: with a source the menu has a Tracks entry, with `days` one for the line of the day. */
+  setTracks(source: TrackSource | null, days: TodaySource | null = null): void {
     this.tracks = source;
+    this.days = days;
     this.draw();
   }
 
@@ -224,8 +248,37 @@ export class GameMenu {
     this.enter(page, inside);
   }
 
+  /** Progress to take along and to load (Settings > Save code). */
+  setSave(desk: SaveDesk): void {
+    const page = this.save = new SavePage(desk, (name) => {
+      if (name && !this.room.name) this.store.set(NAME, this.name.value = this.room.name = name);
+      this.draw();
+    });
+    this.saveCode.onclick = () => { page.show(); this.draw(); this.focusPage(); };
+    this.saveCode.hidden = false;
+    this.pages.settings.append(page.root);
+  }
+
+  /** What the rider wears, behind the level at the top. onWear: something was put on. */
+  setLooks(wardrobe: Wardrobe, onWear: (kind: Kind) => void): void {
+    this.wardrobe = wardrobe;
+    this.looks = new RiderPage(wardrobe, onWear);
+    this.panel.append(this.looks.root);
+    this.draw();
+  }
+
+  private dress(): void {
+    if (!this.looks) return;
+    this.save?.close();
+    this.inside = true;
+    this.looks.show();
+    this.draw();
+    this.focusPage();
+  }
+
   hide(): void {
     this.open = false;
+    this.looks?.hide();
     (document.activeElement as HTMLElement | null)?.blur();
     this.draw();
   }
@@ -278,12 +331,14 @@ export class GameMenu {
 
   /** The pages there are now, in order. */
   private order(): Page[] {
-    return this.tracks ? ['ride', 'tracks', 'friends', 'scores', 'settings'] : ['ride', 'friends', 'scores', 'settings'];
+    return ['ride', ...(this.days ? ['today' as const] : []), ...(this.tracks ? ['tracks' as const] : []), 'friends', 'scores', 'settings'];
   }
 
   /** To a page: into it, or only to its entry. */
   private enter(page: Page, inside = page !== 'ride'): void {
     this.page = page;
+    this.save?.close();
+    this.looks?.hide();
     this.inside = inside && page !== 'ride';
     this.draw();
     this.focusPage();
@@ -291,6 +346,8 @@ export class GameMenu {
 
   /** One step back: from the page to its entry, from there to Ride, from there on with the ride that waits. */
   private leave(): void {
+    if (this.dressed) { this.looks!.hide(); this.inside = false; this.draw(); this.rank.focus({ preventScroll: true }); return; }
+    if (this.inside && this.save?.close()) { this.draw(); this.saveCode.focus({ preventScroll: true }); return; }
     if (this.inside) this.inside = false;
     else if (this.page !== 'ride') this.page = 'ride'; else if (this.riding) { this.start(); return; }
     this.draw();
@@ -306,7 +363,7 @@ export class GameMenu {
   /** The focus to the first control of the page (the track picked; never a text field, that brings up a phone's keyboard), else to its entry. */
   private focusPage(): void {
     const stops = this.inside ? this.stops(this.panel).filter((s) => !(s instanceof HTMLInputElement && s.type === 'text')) : [];
-    const to = (this.page === 'tracks' ? stops.find((s) => s.classList.contains('track') && s.getAttribute('aria-pressed') === 'true') : stops[0]) ?? stops[0];
+    const to = (this.dressed ? this.looks?.first : this.page === 'tracks' ? stops.find((s) => s.classList.contains('track') && s.getAttribute('aria-pressed') === 'true') : stops[0]) ?? stops[0];
     (to ?? (this.inside && this.compact.matches ? this.back : this.entries[this.page])).focus({ preventScroll: true });
   }
 
@@ -377,24 +434,29 @@ export class GameMenu {
 
   /** The address that brings a friend here: into the room, and onto the track picked. */
   private get address(): string {
-    const own = /^(localhost$|127\.|\[::1\])/.test(location.hostname), base = own ? PUBLIC : location.origin + location.pathname;
-    const here = this.room.state === 'in' ? roomLink(base, this.room.code) : base;
+    const here = this.room.state === 'in' ? roomLink(this.base, this.room.code) : this.base;
     return this.tracks ? this.tracks.address(here) : here;
+  }
+  /** The game's own. */
+  private get base(): string {
+    const own = /^(localhost$|127\.|\[::1\])/.test(location.hostname);
+    return own ? PUBLIC : location.origin + location.pathname;
   }
 
   /** The two ways to pass the address on: the clipboard, and the device's own share sheet where it has one. */
-  private invites(text: string, className = ''): HTMLButtonElement[] {
+  private invites(text: string, className = '', to?: (base: string) => string): HTMLButtonElement[] {
+    const address = (): string => (to ? to(this.base) : this.address);
     const copy = el('button', { type: 'button', className, textContent: text });
     copy.onclick = async () => {
-      const url = this.address;
+      const url = address();
       try { await navigator.clipboard.writeText(url); } catch { prompt('Copy this link', url); return; }
       copy.textContent = 'Link copied';
       setTimeout(() => { copy.textContent = text; }, 2000);
     };
     const share = el('button', { type: 'button', textContent: 'Share', hidden: !('share' in navigator) });
     share.onclick = () => {
-      const { room } = this, what = room.state === 'in' ? `Ride with me! Room ${room.code}` : 'Ride this with me!';
-      navigator.share({ title: 'Snowboard Pro XR', text: what, url: this.address }).catch(() => undefined); // closed again
+      const { room } = this, what = to ? 'Beat me on today\'s line!' : room.state === 'in' ? `Ride with me! Room ${room.code}` : 'Ride this with me!';
+      navigator.share({ title: 'Snowboard Pro XR', text: what, url: address() }).catch(() => undefined); // closed again
     };
     return [copy, share];
   }
@@ -408,10 +470,12 @@ export class GameMenu {
     if (!this.open) return;
     this.root.dataset.page = this.page;
     this.root.classList.toggle('inside', this.inside);
+    this.root.classList.toggle('dressing', this.dressed);
     for (const c of this.choices) c.draw();
 
     // The entries: which there are, which is chosen, and the small words beside them.
     this.entries.tracks.hidden = !this.tracks;
+    this.entries.today.hidden = !this.days;
     this.again.hidden = !this.riding;
     this.fly.hidden = !this.canFly?.();
     this.entries.ride.firstElementChild!.textContent = this.riding ? 'Ride on' : 'Ride';
@@ -427,10 +491,14 @@ export class GameMenu {
     this.root.style.setProperty('--entries', String(n));
 
     const rider = this.tracks?.rider;
-    this.rank.textContent = rider ? `Level ${rider.level}, ${points(rider.points)} points` : '';
+    const fresh = this.wardrobe?.fresh.length ?? 0;
+    this.rank.textContent = rider ? `Level ${rider.level}, ${fresh ? `${fresh} new look${fresh > 1 ? 's' : ''}` : `${points(rider.points)} points`}` : '';
+    this.rank.hidden = !rider;
+    this.rank.disabled = !this.looks;
+    this.rank.classList.toggle('new', fresh > 0);
 
     this.panel.hidden = !this.inside;
-    for (const p of Object.keys(this.pages) as (keyof typeof this.pages)[]) this.pages[p].hidden = p !== this.page;
+    for (const p of Object.keys(this.pages) as (keyof typeof this.pages)[]) this.pages[p].hidden = p !== this.page || this.dressed;
     this.full.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen';
 
     this.outside.hidden = room.state !== 'off';
@@ -443,6 +511,7 @@ export class GameMenu {
     this.note.textContent = room.problem ? PROBLEMS[room.problem] : room.state === 'busy' ? 'Connecting…'
       : room.state === 'in' ? 'While riding, J, Select on the pad or one raised hand in VR jumps to the next friend.' : '';
     this.note.hidden = !this.note.textContent;
+    this.drawToday();
     if (this.page === 'scores') this.drawScores();
     if (this.page === 'tracks') this.drawTracks();
     // The button just pressed is gone (Host, Join, Leave): the keyboard and the pad go on from the first one.
@@ -488,6 +557,20 @@ export class GameMenu {
     this.when.textContent = !t.canPick ? 'The host picks:' : met ? 'You ride:' : 'When a friend arrives:';
     this.plan[0]!.textContent = `Track: ${name(t.next ?? t.suggested)}`;
     this.plan.forEach((b, i) => { b.disabled = !t.canPick; b.setAttribute('aria-pressed', String((t.next === null) === (i === 1))); });
+  }
+
+  /** The line of the day, and how long it still is that. (Called by the clock too: it moves no focus.) */
+  private drawToday(): void {
+    const t = this.days?.today(), { tracks } = this;
+    if (!t || !tracks) return;
+    this.subs.today.textContent = t.name;
+    if (this.page !== 'today') return;
+    this.line.textContent = t.name;
+    this.lineAbout.textContent = `${t.kind}: ${t.highlight}`;
+    this.lineLeft.textContent = `Everybody in the world rides this line today. The next one comes in ${t.left}.`;
+    this.lineBest.textContent = t.runs ? `Your best today: ${t.best}, from ${t.runs} run${t.runs > 1 ? 's' : ''}` : 'You have not finished it yet today.';
+    this.rideLine.disabled = !tracks.canPick;
+    this.rideLine.textContent = !tracks.canPick ? 'The host picks the track' : this.room.state === 'in' ? 'Pick it for the room' : 'Ride it';
   }
 
   /** Every track at once. */
@@ -543,7 +626,7 @@ export class GameMenu {
       ['Sound', [range('Sound', 'sound'), tick('Radio', 'radio'), this.pick('Station', STATIONS.map((s) => [s.id, s.name] as const), () => now.station, (v) => settings.set('station', v)), range('Music', 'music'),
         el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', textContent: 'Nightride FM' }), ' and ', el('a', { href: FLUX_HOME, target: '_blank', rel: 'noopener', textContent: 'FluxFM' }))]],
       ['Controls', [range('Mouse speed', 'mouse'), range('Pad rumble', 'rumble'), tick('Jump by itself at lips', 'autoJump')]],
-      ['Game', [tick('Points while riding', 'scores'), tick('Start with the dream run', 'dream'), this.exportGhosts(button), this.resetGhosts(button)]],
+      ['Game', [tick('Points while riding', 'scores'), tick('Start with the dream run', 'dream'), this.saveCode, el('div', { className: 'pair' }, this.exportGhosts(button), this.resetGhosts(button))]],
     ];
     const groups = all.map(([title, items]) => el('div', { className: 'group' }, el('h3', { textContent: title }), ...items));
     const open = (at: number): void => { for (let i = 0; i < all.length; i++) { groups[i]!.classList.toggle('now', i === at); tabs[i]!.setAttribute('aria-pressed', String(i === at)); } };

@@ -307,7 +307,7 @@ export function cleanName(text: string): string {
   return cleanLine(text, 16);
 }
 
-function cleanLine(text: string, max: number): string {
+export function cleanLine(text: string, max: number): string {
   return text.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, max);
 }
 

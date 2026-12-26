@@ -27,9 +27,10 @@ export function roomAddress(now: string, seed: number, faces: boolean, code: str
  * What the ground of each side was called when it last changed: today's slope, glacier, canyon, forest. Raise a
  * side's own when its snow, hits or tunnels change (a ghost of before would ride through them); the other sides keep
  * their runs. (Until 2026-12-23 all were m; 2: tunnels where three sides had few; 3: no climb below the summit and no
- * walls round the campaign's tracks.)
+ * walls round the campaign's tracks; 4: ways out of the closed hollows; 5, the canyon alone:
+ * its walls of stone and the rails between them.)
  */
-const LAID = [2, 3, 3, 3] as const;
+const LAID = [2, 4, 5, 4] as const;
 
 /**
  * The name runs and old tracks from a start are kept under. The slope's never changes here (its version is in
