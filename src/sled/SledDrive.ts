@@ -137,7 +137,8 @@ export class SledDrive {
     // Snow in the way, the track dragging without gas, and the brake: they slow it, never push it.
     const quick = Math.abs(vf);
     drag = 0.35 + 0.8 * loose + quick * 0.02 + (back ? 0 : (1 - gas) * (2.2 + 0.24 * quick) + brake * 10 * (1 - 0.25 * loose));
-    drag = Math.min(drag, hold);
+    // (the brake also takes up what the slope pulls: it stops in a few seconds on a steep face too)
+    drag = Math.min(drag, hold) + (back ? 0 : brake * Math.max(0, gf * Math.sign(vf)));
     vf += (pull + gf) * dt;
     // (at rest without gas its track grips: it stays where it is left, on any slope it could climb)
     const grip = Math.abs(vf) < (halt ? 1.5 : 0.5) && gas < 0.05 && !back ? hold : drag;

@@ -37,6 +37,8 @@ export interface SledHost {
 /** From how far one gets on, m, and how slowly it must go to get off, m/s. */
 export const REACH = 5;
 const SLOW = 1;
+/** Asked to get off, nobody waits longer than this for it to stop, s. */
+const PATIENCE = 6;
 /** Bodies less hard than this into something are not worth a jolt, m/s. */
 const JOLT = 3;
 const HOP = 0.55;
@@ -83,6 +85,7 @@ export class SledRide {
   /** For how long that one has as good as stood, s. */
   private rolled = 0;
   private leaving = false;
+  private leavingFor = 0;
   private readonly was = new THREE.Vector3();
   private readonly wasQ = new THREE.Quaternion();
   private wasSquash = 0;
@@ -206,7 +209,8 @@ export class SledRide {
     this.joltIn -= dt;
     if (d.bumped > JOLT && this.joltIn <= 0) { this.joltIn = 0.4; this.o.bump(Math.min(1, d.bumped / 14)); }
     this.groove();
-    return this.leaving && !d.air && Math.abs(d.speed) < SLOW;
+    this.leavingFor = this.leaving ? this.leavingFor + dt : 0;
+    return this.leaving && !d.air && (Math.abs(d.speed) < SLOW || this.leavingFor > PATIENCE);
   }
 
   /** Fixed step while you ride your board: the one you have just left rolls out. */

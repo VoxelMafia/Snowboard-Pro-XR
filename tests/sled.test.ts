@@ -72,6 +72,20 @@ describe('the snowmobile over the snow', () => {
     }
   });
 
+  it('brakes to a stop within a few seconds going down a steep face, in deep snow too', () => {
+    for (const loose of [0, 1]) for (const deg of [20, 38]) {
+      const d = new SledDrive(world(hill(deg), { loose: () => loose }));
+      d.place(0, 0, 0, Math.PI);
+      run(d, 5, 1);
+      expect(d.speed).toBeGreaterThan(18);
+      const h = { gas: 0, brake: 1, steer: 0, halt: true };
+      const v = d.speed;
+      let t = 0;
+      for (; t < 10 && Math.abs(d.speed) >= 1; t += DT) d.step(DT, h);
+      expect(v / t).toBeGreaterThan(6); // m/s², as hard as on the flat or nearly
+    }
+  });
+
   it('steers to the left with + and backs round the other way', () => {
     const d = new SledDrive(world(() => 0));
     d.place(0, 0, 0, 0);
