@@ -28,7 +28,7 @@ export class Gondola {
     this.way = new Ropeway({
       len: 560, towers: 4, gripStation: GRIP, gripTower: TOWER, half: HALF,
       fast: FAST, slow: SLOW, carriers: 12, clear: 6, hang: 4.35, opensOut: false,
-      mouthZ: MOUTH_Z, wheelZ: WHEEL_Z, foot: [-16, 6.7, -10.7, 4.7], level: [-16, 6, -10, 6.5], mirror: true,
+      mouthZ: MOUTH_Z, wheelZ: WHEEL_Z, foot: [-16, 6.7, -10.7, 4.7], level: [-16, 6, -10, 9], mirror: true,
       terminal: (top, how, mirrored) => gondolaStation({ ...station, top }, how, mirrored),
       tower: (how) => towerShape({ rope: TOWER + 0.3, half: HALF, wheels: 8, speed: FAST }, how), carrier: cabinShape,
       colors: [0xff3b6b, 0xffb000, 0x19c3ff, 0x8a4dff, 0x2fe07a, 0xff6a1a, 0xff4fd8, 0x00d6c0],
