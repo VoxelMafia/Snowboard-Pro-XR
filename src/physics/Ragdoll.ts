@@ -30,7 +30,7 @@ const FRICTION = [0.3, 0.3, 0.45, 0.45, 0.5, 0.5, 0.8, 0.8, 0.8, 0.8, 0.8, 0.7, 
 const MAX_SINK = 0.45;
 /** The rider's feet, as the rest of the game knows them, are this far under the centre of mass, metres. */
 export const FEET = 0.4;
-/** Snow this far over a part while the body is above its own ground is a wall or a roof the part has got into, not its floor. */
+/** Snow this far over a part while the body is on its own ground is a wall or a roof the part has got into, not its floor. */
 const OVERHEAD = 1.2;
 /** Being pushed up out of the snow gives nobody more speed than this, m/s, or than they had. */
 const PUSHED = 4;
@@ -93,6 +93,9 @@ export class Ragdoll {
   /** The ground under the centre of mass: point, height, normal, loose depth. */
   private readonly under = { x: 0, z: 0, h: 0, n: new Vector3(0, 1, 0), d: 0 };
   private readonly gs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
+  private readonly high: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer', heightOnly: true };
+  /** The body is under a roof: in a tunnel. */
+  private roofed = false;
   private readonly ax = new Vector3();
   private readonly ay = new Vector3();
   private readonly az = new Vector3();
@@ -199,7 +202,8 @@ export class Ragdoll {
     this.time = 0;
     this.tumble = 0;
     this.settled = false;
-    this.contact = false;
+    this.contact = this.roofed = false;
+    this.under.x = pos.x; this.under.h = pos.y; this.under.z = pos.z;
     this.lastUp.copy(normal);
     this.solve();
     this.publish(0);
@@ -212,6 +216,7 @@ export class Ragdoll {
       this.p[k] = this.p[k]! - offset.x; this.p[k + 1] = this.p[k + 1]! - offset.y; this.p[k + 2] = this.p[k + 2]! - offset.z;
       this.gx[i] = Infinity;
     }
+    this.under.x -= offset.x; this.under.h -= offset.y; this.under.z -= offset.z;
     this.boardPos.sub(offset);
     this.com.sub(offset);
     this.solid.position.sub(offset);
@@ -224,8 +229,21 @@ export class Ragdoll {
     this.tone = Math.max(0, 1 - this.time / 0.55);
     this.frame++;
     this.yieldToWalls();
-    const over = this.com.y >= this.look(ground, this.com.x, this.com.y, this.com.z);
-    this.under.x = this.com.x; this.under.z = this.com.z; this.under.h = this.gs.height; this.under.n.copy(this.gs.normal); this.under.d = looseness(this.gs);
+    const had = Math.hypot(this.solid.velocity.x, this.solid.velocity.y, this.solid.velocity.z);
+    if (this.frame === 1) {
+      // (a fall begins over the floor the board was on or over)
+      this.under.h = this.look(ground, this.under.x, this.under.h, this.under.z); this.under.n.copy(this.gs.normal); this.under.d = looseness(this.gs);
+      this.roofed = this.top(ground, this.under.x, this.under.z) > this.under.h + OVERHEAD;
+    }
+    const floor = this.look(ground, this.com.x, this.com.y, this.com.z);
+    // Lying in the wall of a tunnel, the only snow known there is the roof's, high above: the body keeps to
+    // the floor it was on till the wall has pushed it out, or its parts would be torn up to the roof.
+    // (sunk into its floor's powder, the body is still on it)
+    const buried = floor > this.com.y + OVERHEAD, walled = this.roofed && buried, over = walled || !buried;
+    if (!walled) {
+      this.under.x = this.com.x; this.under.z = this.com.z; this.under.h = floor; this.under.n.copy(this.gs.normal); this.under.d = looseness(this.gs);
+      this.roofed = this.top(ground, this.com.x, this.com.z) > floor + OVERHEAD;
+    }
     for (let i = 0; i < N; i++) {
       const k = i * 3;
       // Ground under each part: half the body is sampled afresh each step, the rest rides its last plane.
@@ -288,6 +306,14 @@ export class Ragdoll {
     }
     this.contact = contact;
     this.publish(dt);
+    // Nor does the snow throw the whole body: part in a wall, part out of it, it is freed, not flung.
+    const has = this.comVel.length(), most = had + PUSHED;
+    if (has > most) {
+      const f = most / has;
+      for (let k = 0; k < N * 3; k++) v[k] = v[k]! * f;
+      this.comVel.multiplyScalar(f);
+      this.solid.velocity.copy(this.comVel);
+    }
     this.quiet = contact && fastest < 0.5 * 0.5 && this.comVel.lengthSq() < 0.3 * 0.3 ? this.quiet + dt : 0;
     if (this.quiet > 0.3 || this.time > 9) {
       this.settled = true;
@@ -301,6 +327,12 @@ export class Ragdoll {
   private look(ground: Ground, x: number, y: number, z: number): number {
     this.gs.probeY = y + 1;
     return ground.sample(x, z, this.gs).height;
+  }
+
+  /** The height of the snow on top at (x, z), whatever is under it. */
+  private top(ground: Ground, x: number, z: number): number {
+    this.high.probeY = undefined;
+    return ground.sample(x, z, this.high).height;
   }
 
   /** What walls have done to `solid` since the last step is done to every part. */

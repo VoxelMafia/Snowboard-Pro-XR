@@ -152,13 +152,17 @@
 .menu .keys p span { display: flex; align-items: center; gap: .35em; }
 .menu .keys .mouse { display: inline-block; vertical-align: middle; width: 1.05em; height: 1.5em; box-sizing: border-box; border: .13em solid var(--snow); border-radius: .55em; background: linear-gradient(var(--snow), var(--snow)) 50% .18em / .13em .38em no-repeat; }
 .menu .keys .mouse.right { background: linear-gradient(var(--snow), var(--snow)) 100% 0 / 50% 45% no-repeat; }
-.menu:is([data-device=pad], [data-device=touch]) .keys { display: none; }
+.menu[data-device=touch] .keys, .menu[data-device=pad] .keys:not(.for-pad), .menu:not([data-device=pad]) .keys.for-pad { display: none; }
 .ride-hint {
   position: fixed; left: 50%; bottom: calc(7vh + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 12; pointer-events: none; white-space: pre; color: #fff;
   font: 600 clamp(16px, 2.1vh, 30px)/1.6 system-ui, sans-serif; text-shadow: 0 1px 3px rgba(8, 20, 40, .9), 0 0 14px rgba(8, 20, 40, .7); opacity: 0; transition: opacity .5s;
 }
 .ride-hint.on { opacity: 1; }
 .ride-hint kbd { display: inline-block; min-width: 1.5em; padding: 0 .4em; box-sizing: border-box; font: 700 .9em/1.6 system-ui, sans-serif; text-align: center; text-shadow: none; color: #0a1424; background: #fff; border-radius: .3em; }
+.ride-hint[data-hand=pad] kbd { border-radius: 1em; }
+/* (on the glass: under the rider, between the thumb on the left and the buttons on the right; upright above them) */
+.ride-hint[data-hand=touch] { left: 44%; bottom: calc(12px + env(safe-area-inset-bottom)); }
+@media (orientation: portrait) { .ride-hint[data-hand=touch] { left: 50%; bottom: calc(290px + env(safe-area-inset-bottom)); } }
 .menu .dock .choice { background: rgba(8, 16, 30, .62); grid-template-columns: minmax(0, 1fr) 1.4em 12em 1.4em; }
 .menu .bar { grid-area: bar; justify-self: end; align-self: start; display: flex; gap: .4em; }
 .menu .bar > * { display: flex; align-items: center; min-height: 2.2em; box-sizing: border-box; padding: .2em .8em; font-weight: 650; line-height: 1.2; text-decoration: none; border-radius: .2em; background: rgba(8, 16, 30, .5); }

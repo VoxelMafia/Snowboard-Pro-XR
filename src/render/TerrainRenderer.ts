@@ -42,6 +42,8 @@ export interface TerrainRendererOptions {
   farLodOnly?: boolean;
   /** Keep every Nth tree on coarse distant rings (default 1 = every obstacle tree). */
   treeStride?: number;
+  /** The headset: tiles also carry their kickers from fewer triangles, for when they are drawn far off (HighView). */
+  farKickers?: boolean;
   /** Faces the mountain has (MountainShape): near a ridge the ring also draws the ones beside the rider's. Default 1. */
   faces?: number;
   /** Bare rings only: tiles further than this from the rider (m) are drawn with a quarter of the triangles. */
@@ -52,10 +54,18 @@ export interface TerrainRendererOptions {
   spread?: boolean;
 }
 
+/**
+ * A tile's kickers from fewer triangles (KickerPatch): the last `full` indices of the tile's own list are the kickers
+ * as laid, and `list` (its first `count`) draws the same from far off. count < 0: this tile has none such.
+ */
+export interface KickerFar { full: number; count: number; list: Uint32Array }
+
 interface Slot {
   mesh: THREE.Mesh;
   /** Own index buffer, made the first time a tunnel patch lands in this slot (else the shared one). */
   ownIndex: THREE.BufferAttribute | null;
+  /** The tile's kickers as drawn far off (on the mesh as userData.kickerFar), made with the own index where tiles carry them. */
+  kickerFar: KickerFar | null;
   index: number;
   /** Lateral tile column (covers l in [li * tileWidth, (li + 1) * tileWidth]). */
   li: number;
@@ -309,6 +319,7 @@ export class TerrainRenderer {
     this.grid = {
       seed: opts.seed, cell: this.cell, ns: this.ns, nl: this.nl, tileLength: this.tileLength, tileWidth: this.tileWidth,
       yBias: this.yBias, treeCap: this.treeCap, treeStride: this.treeStride, rockCap: ROCK_CAP, cragCap, tunnelCap, kickerCap,
+      kickerFar: !this.farLodOnly && !!opts.farKickers,
     };
     const at = (this.layout = tileLayout(this.grid));
     this.attrsAt = [at.position, at.normal, at.uv, at.piste, at.rock, at.relief, at.color];
@@ -330,7 +341,7 @@ export class TerrainRenderer {
       mesh.visible = false;
       if (!this.joined) this.group.add(mesh);
       this.slots.push({
-        mesh, ownIndex: null, index: -1, li: 0, attrs: ['position', 'normal', 'uv', 'aPiste', 'aRock', 'aRelief', 'color'].map((name) => g.getAttribute(name) as THREE.BufferAttribute),
+        mesh, ownIndex: null, kickerFar: null, index: -1, li: 0, attrs: ['position', 'normal', 'uv', 'aPiste', 'aRock', 'aRelief', 'color'].map((name) => g.getAttribute(name) as THREE.BufferAttribute),
         treeMats: new Float32Array(this.treeCap * 16), treeCols: new Float32Array(this.treeCap * 3), treeSL: new Float32Array(this.treeCap * 2), treeBirch: new Float32Array(this.treeCap), treeN: 0,
         rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockKind: new Float32Array(ROCK_CAP), rockN: 0,
       });
@@ -421,6 +432,29 @@ export class TerrainRenderer {
     return index * 65536 + (li + 32768);
   }
 
+  /**
+   * Does the snow stand at (s, l) and `ahead` metres down from there, for somebody about to be put down there? What is
+   * missing is made before everything else: ask again next frame. (Till then the coarser ring is drawn there, and in
+   * it no tunnel has a mouth, or walls.)
+   */
+  there(s: number, l: number, ahead = 90): boolean {
+    const g = this.goal, len = this.tileLength, wide = this.tileWidth;
+    g.i0 = Math.floor(Math.max(0, s - 10) / len); g.i1 = Math.floor((s + ahead) / len);
+    g.c0 = Math.floor((l - 15) / wide); g.c1 = Math.floor((l + 15) / wide);
+    g.frames = 3;
+    let all = true;
+    for (let i = g.i0; i <= g.i1; i++) for (let c = g.c0; c <= g.c1; c++) {
+      if (this.tileMesh(i, c) || this.gen.spline.beyond(i * len, (i + 1) * len, c * wide, (c + 1) * wide)) continue;
+      all = false;
+      const k = TerrainRenderer.key(i, c);
+      this.inRange.add(k);
+      this.wanted.add(k);
+    }
+    return all;
+  }
+  /** The tiles `there` was last asked about, and for how many more frames they go first. */
+  private readonly goal = { i0: 0, i1: 0, c0: 0, c1: 0, frames: 0 };
+
   /** Call when the render origin moves; shift cached tiles and instances without rebuilding them. */
   setOrigin(o: THREE.Vector3): void {
     const dx = this.origin.x - o.x;
@@ -452,6 +486,7 @@ export class TerrainRenderer {
       else if (q < n) p.at.set(this.charts[q * 2]!, this.charts[q * 2 + 1]!);
       if (this.place(p)) moved = true;
     }
+    if (this.goal.frames > 0) this.goal.frames--;
     const cur = this.patches[0]!.cur;
     // What is in range, and missing, only changes when the rider crosses into another tile.
     if (moved) {
@@ -550,12 +585,15 @@ export class TerrainRenderer {
   /** Nearest tile still missing and not already asked for, as its key; -1 when there is none. */
   private nearest(share = 0): number {
     let best = -1, bd = Infinity;
+    const g = this.goal;
     for (const k of this.wanted) {
       if (this.pending.has(k) || this.share(k) !== share) continue;
       // (only the tile's own face has it near: by the others' addresses it is tens of kilometres off)
       let d = Infinity;
       // (and the rider's own face goes first: it is ridden, the game waits for it, and round the summit all four lie side by side)
       for (const p of this.patches) d = Math.min(d, Math.abs(Math.floor(k / 65536) - p.cur) * 2 + Math.abs((k % 65536) - 32768 - Math.floor(p.at.y / this.tileWidth)) + (p === this.patches[0] ? 0 : OTHER_FACE));
+      const i = Math.floor(k / 65536), c = (k % 65536) - 32768;
+      if (g.frames > 0 && i >= g.i0 && i <= g.i1 && c >= g.c0 && c <= g.c1) d = i - g.i1 - 1;
       if (d < bd) { bd = d; best = k; }
     }
     return best;
@@ -693,6 +731,7 @@ export class TerrainRenderer {
    */
   private setIndex(slot: Slot, d: Float32Array): void {
     const g = slot.mesh.geometry, cragN = d[TILE.crags]!, tris = d[TILE.tunnelTris]!;
+    if (slot.kickerFar) slot.kickerFar.count = -1;
     if (tris <= 0) {
       if (g.index !== this.sharedIndex) g.setIndex(this.sharedIndex);
       g.setDrawRange(0, this.gridIndices + cragN);
@@ -715,6 +754,14 @@ export class TerrainRenderer {
     for (let c = 0; c < cragN; c++) idx[k++] = ns * nl + c;
     const at = this.layout.tunnelIdx;
     for (let q = 0; q < tris * 3; q++) idx[k++] = d[at + q]!;
+    const farN = this.grid.kickerFar ? d[TILE.kickerFar]! * 3 : -1;
+    if (farN > 0) {
+      const far = (slot.kickerFar ??= slot.mesh.userData.kickerFar = { full: 0, count: -1, list: new Uint32Array(0) });
+      // (a slot keeps the longest list it ever needed)
+      if (far.list.length < farN) far.list = new Uint32Array(Math.ceil(farN / 4096) * 4096);
+      for (let q = 0; q < farN; q++) far.list[q] = d[at + tris * 3 + q]!;
+      far.full = d[TILE.kickerTris]! * 3; far.count = farN;
+    }
     slot.ownIndex.needsUpdate = true;
     if (g.index !== slot.ownIndex) g.setIndex(slot.ownIndex);
     g.setDrawRange(0, k);

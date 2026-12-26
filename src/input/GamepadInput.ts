@@ -37,6 +37,7 @@ export interface PadActuatorLike {
   playEffect?(type: string, params: { startDelay?: number; duration: number; weakMagnitude: number; strongMagnitude: number }): unknown;
 }
 export interface PadLike {
+  readonly id?: string;
   readonly axes: ArrayLike<number>;
   readonly buttons: ArrayLike<PadButtonLike>;
   readonly mapping?: string;
