@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SUN_DIR } from '../render/Environment';
+import { CarModel, HAZARDS } from './CarModel';
 import type { CarStop } from './CarRun';
 import { LOT_DEPTH, ROAD_HALF, type PassRoads } from './Roads';
 
@@ -34,64 +34,6 @@ function colored(g: THREE.BufferGeometry, c: THREE.ColorRepresentation): THREE.B
   return geo;
 }
 
-function part(g: THREE.BufferGeometry, c: THREE.ColorRepresentation, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): THREE.BufferGeometry {
-  g.rotateX(rx); g.rotateY(ry); g.rotateZ(rz);
-  g.translate(x, y, z);
-  return colored(g, c);
-}
-
-/**
- * A generic, slightly battered old 4x4 station wagon (no badges): the rider's car. Built along +Z
- * (nose at +Z). Two draw calls: the painted body with snow, glass and tyres in one vertex-coloured
- * mesh, and the lamps in an unlit mesh that blinks.
- */
-function buildCar(): { body: THREE.Mesh; lamps: THREE.Mesh; hazard: THREE.Vector3[] } {
-  const paint = 0x2f4a35, dark = 0x141618, glass = 0x1d2733, snow = 0xf4f8ff, chrome = 0x8d969c, rust = 0x5a3b26;
-  const parts: THREE.BufferGeometry[] = [];
-  // Lower body and the cabin set back on it.
-  parts.push(part(new RoundedBoxGeometry(1.86, 0.92, 4.62, 3, 0.16), paint, 0, 0.88, 0));
-  parts.push(part(new RoundedBoxGeometry(1.74, 0.78, 2.9, 3, 0.14), paint, 0, 1.68, -0.42));
-  // Glass band all round the cabin, a touch inset.
-  parts.push(part(new THREE.BoxGeometry(1.765, 0.5, 2.6), glass, 0, 1.72, -0.42));
-  parts.push(part(new THREE.BoxGeometry(1.5, 0.52, 0.06), glass, 0, 1.72, 1.0, -0.42));
-  // Bumpers, sills, wheel arches and a grille.
-  parts.push(part(new RoundedBoxGeometry(1.96, 0.26, 0.34, 2, 0.08), dark, 0, 0.55, 2.3));
-  parts.push(part(new RoundedBoxGeometry(1.96, 0.26, 0.34, 2, 0.08), dark, 0, 0.55, -2.3));
-  parts.push(part(new THREE.BoxGeometry(1.3, 0.34, 0.05), dark, 0, 0.95, 2.32));
-  for (const sx of [-1, 1]) {
-    parts.push(part(new THREE.BoxGeometry(0.05, 0.16, 2.4), dark, sx * 0.95, 0.5, 0));
-    for (const sz of [-1, 1]) {
-      parts.push(part(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 14), dark, sx * 0.84, 0.4, sz * 1.42, 0, 0, Math.PI / 2));
-      parts.push(part(new THREE.CylinderGeometry(0.2, 0.2, 0.31, 8), chrome, sx * 0.85, 0.4, sz * 1.42, 0, 0, Math.PI / 2));
-      parts.push(part(new THREE.TorusGeometry(0.47, 0.07, 5, 12, Math.PI), dark, sx * 0.94, 0.44, sz * 1.42, 0, Math.PI / 2, 0));
-    }
-    parts.push(part(new THREE.BoxGeometry(0.04, 0.05, 2.2), rust, sx * 0.94, 1.18, 0.1)); // trim line
-  }
-  // Spare wheel on the tailgate, roof rack and a roof box.
-  parts.push(part(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 14), dark, 0, 1.25, -2.42, Math.PI / 2));
-  for (const sx of [-1, 1]) parts.push(part(new THREE.BoxGeometry(0.05, 0.05, 2.5), chrome, sx * 0.78, 2.12, -0.45));
-  parts.push(part(new RoundedBoxGeometry(1.0, 0.36, 1.9, 2, 0.12), 0x23272b, 0, 2.3, -0.5));
-  // Fresh snow: a thick cap on the roof box and roof, drifts on the bonnet and the windscreen sill.
-  parts.push(part(new RoundedBoxGeometry(1.12, 0.22, 2.0, 2, 0.1), snow, 0, 2.54, -0.5));
-  parts.push(part(new RoundedBoxGeometry(1.7, 0.12, 2.7, 2, 0.06), snow, 0, 2.1, -0.42));
-  parts.push(part(new RoundedBoxGeometry(1.7, 0.14, 1.05, 2, 0.07), snow, 0, 1.38, 1.65));
-  parts.push(part(new RoundedBoxGeometry(1.6, 0.08, 0.3, 2, 0.04), snow, 0, 1.47, 1.05));
-  const body = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.18 }));
-  body.castShadow = true;
-  body.receiveShadow = true;
-  // Lamps: headlights (warm white), and amber indicators at the four corners that flash as hazards.
-  const lp: THREE.BufferGeometry[] = [];
-  const hazard: THREE.Vector3[] = [];
-  for (const sx of [-1, 1]) {
-    lp.push(part(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 12), 0xfff1d0, sx * 0.62, 0.98, 2.32, Math.PI / 2));
-    lp.push(part(new THREE.BoxGeometry(0.2, 0.12, 0.05), 0xff8a10, sx * 0.86, 0.98, 2.31));
-    lp.push(part(new THREE.BoxGeometry(0.18, 0.3, 0.05), 0xff8a10, sx * 0.86, 1.05, -2.32));
-    hazard.push(new THREE.Vector3(sx * 0.86, 0.98, 2.38), new THREE.Vector3(sx * 0.86, 1.05, -2.38));
-  }
-  const lamps = new THREE.Mesh(mergeGeometries(lp)!, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
-  return { body, lamps, hazard };
-}
-
 function smokeTexture(): THREE.Texture | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
@@ -120,6 +62,8 @@ function smokeTexture(): THREE.Texture | null {
 
 /** Metres at which the flare's stick, the poles and (in the headset) the car itself are thinner than a pixel or lost behind their own beacons. */
 const FLARE_FAR = 250, POLES_FAR = 900, CAR_FAR = 1500;
+/** From the middle of the car to its wheels (m). */
+const WHEEL_X = 0.75, WHEEL_Z = 1.4;
 
 /**
  * Everything that leads the rider to the car without a word on screen:
@@ -132,8 +76,7 @@ const FLARE_FAR = 250, POLES_FAR = 900, CAR_FAR = 1500;
 export class CarView {
   readonly group = new THREE.Group();
   private readonly car = new THREE.Group();
-  private readonly body: THREE.Object3D;
-  private readonly lamps: THREE.Mesh;
+  private readonly model: CarModel;
   private readonly beacons: THREE.Points;
   private readonly beaconMat: THREE.ShaderMaterial;
   private readonly smoke: THREE.Points;
@@ -153,6 +96,10 @@ export class CarView {
   private readonly v = new THREE.Vector3();
   private readonly sc = new THREE.Vector3(1, 1, 1);
   private lastLot = '';
+  /** How the snow under the wheels tilts the car, and how far it lies above the snow under its middle. */
+  private pitch = 0;
+  private roll = 0;
+  private lift = 0;
   private poleKey = NaN;
   private poleJob: Generator<void> | null = null;
   private readonly poleMats = new Float32Array(POLES * 16);
@@ -160,14 +107,12 @@ export class CarView {
   private readonly poleNext = new THREE.Vector3();
 
   constructor(private readonly roads: PassRoads, private readonly world: CarWorld, private readonly detail = true) {
-    const car = buildCar();
-    this.car.add(car.body, car.lamps);
-    this.body = car.body;
-    this.lamps = car.lamps;
+    this.model = new CarModel(detail);
+    this.car.add(this.model.root);
     this.group.add(this.car);
     // Beacons: one point per hazard lamp, a fixed size on screen however far away.
-    const bp = new Float32Array(car.hazard.length * 3);
-    car.hazard.forEach((p, i) => p.toArray(bp, i * 3));
+    const bp = new Float32Array(HAZARDS.length * 3);
+    HAZARDS.forEach((p, i) => p.toArray(bp, i * 3));
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.BufferAttribute(bp, 3));
     this.beaconMat = new THREE.ShaderMaterial({
@@ -309,6 +254,12 @@ export class CarView {
         // The car stands in the pull-out, nose along the road; the flare burns at the lot's uphill corner.
         this.world.toWorld(lot.carS, carL, this.w);
         this.carWorld.set(this.w[0]!, this.world.height(lot.carS, carL), this.w[1]!);
+        // (nose toward +l, its left side uphill)
+        const nose = this.world.height(lot.carS, carL + WHEEL_Z), tail = this.world.height(lot.carS, carL - WHEEL_Z);
+        const down = this.world.height(lot.carS + WHEEL_X, carL), up = this.world.height(lot.carS - WHEEL_X, carL);
+        this.pitch = -Math.atan2(nose - tail, 2 * WHEEL_Z);
+        this.roll = Math.atan2(down - up, 2 * WHEEL_X);
+        this.lift = (nose + tail + down + up) / 4 - this.carWorld.y;
         this.world.toWorld(fs, fl, this.w);
         this.flareWorld.set(this.w[0]!, this.world.height(fs, fl), this.w[1]!);
         // Seed the column so it is already standing when it first comes into view.
@@ -316,18 +267,19 @@ export class CarView {
       }
       // Too far off to be a pixel wide, they cost the headset a draw call each: the beacons and the smoke show the way.
       this.flare.visible = Math.hypot(this.flareWorld.x - x, this.flareWorld.z - z) < FLARE_FAR;
-      this.body.visible = this.lamps.visible = this.detail || Math.hypot(this.carWorld.x - x, this.carWorld.z - z) < CAR_FAR;
+      const off = Math.hypot(this.carWorld.x - x, this.carWorld.z - z);
+      this.model.root.visible = this.detail || off < CAR_FAR;
       const h = this.world.heading(lot.carS, carL);
       this.car.position.copy(this.carWorld).sub(origin);
-      this.car.position.y -= 0.12; // wheels sunk into the fresh snow
-      this.car.rotation.set(0, Math.PI / 2 - h + 0.06, 0); // nose along the road (+lateral)
+      this.car.position.y += this.lift - 0.12; // wheels sunk into the fresh snow
+      this.car.rotation.set(this.pitch, Math.PI / 2 - h + 0.06, this.roll, 'YXZ'); // nose along the road (+lateral)
       this.flare.position.copy(this.flareWorld).sub(origin);
       this.flare.position.y += 0.1;
       this.flare.rotation.set(0.3, 0, 0.2);
       // Hazards: on 0.45 s, off 0.35 s (stay lit once saved, as the engine idles).
       const on = saved || (this.time % 0.8) < 0.45 ? 1 : 0.08;
       this.beaconMat.uniforms.uOn!.value = on;
-      (this.lamps.material as THREE.MeshBasicMaterial).color.setScalar(0.35 + 0.65 * on);
+      this.model.update(on, !saved, off);
       this.updateSmoke(dt);
     }
     this.updatePoles(riderS, riderL, origin);
