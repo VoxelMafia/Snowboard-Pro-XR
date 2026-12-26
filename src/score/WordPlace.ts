@@ -131,8 +131,8 @@ const LIFT = 2.6;
 /** How far the place judged last is lifted. */
 let lifted = 0;
 
-/** The place taken, looked at once more and closer: seen over its whole width, down to the points at its foot, all the way there. */
-export function raise(w: PlaceWorld, a: PlaceAsk, out: Place): void {
+/** The place taken, looked at once more and closer: seen over its whole width, down to the points at its foot, all the way there. Answers what it still lacks in height, m: a wall beside the line hides it. */
+export function raise(w: PlaceWorld, a: PlaceAsk, out: Place): number {
   const half = a.width * 0.46, rx = Math.cos(out.yaw), rz = -Math.sin(out.yaw), from = out.y;
   for (let e = 0; e < 3; e++) {
     const f = e * 0.27 * out.ahead, ex = a.x + a.dx * f, ez = a.z + a.dz * f, ey = (e === 0 ? a.y : w.ground(ex, ez)) + EYE;
@@ -144,8 +144,10 @@ export function raise(w: PlaceWorld, a: PlaceAsk, out: Place): void {
       }
     }
   }
-  out.y = Math.min(out.y, from + LIFT);
+  const lacks = Math.max(0, out.y - from - LIFT);
+  out.y -= lacks;
   out.over += out.y - from;
+  return lacks;
 }
 
 /** What speaks against a word `ahead` m down the line and `off` m beside it. */

@@ -245,9 +245,8 @@ export class TrickWords {
       if (!this.placer.look(a, PLACES)) return;
       this.placed = true;
       const at = this.placer.best;
-      if (at.side === 0) this.over(w);
+      if (at.side === 0 || raise(this.world, a, at) > 0.6) this.over(w);
       else {
-        raise(this.world, a, at);
         w.x = at.x; w.y = at.y; w.z = at.z; w.side = at.side;
         this.stand(w, at.yaw, at.pitch);
       }
