@@ -8,6 +8,7 @@ import { designKickers, growKickers, KICKER_WALL, designMonster, kickerProfile, 
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { designFlow, forgetChains } from './FlowLines';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
+import { pillowStairs } from './PillowStairs';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
 import { type IceWall, pushFromIce } from './IceWalls';
 import { SECTIONS_KEPT, type Tunnel, Tunnels } from './Tunnels';
@@ -114,6 +115,12 @@ export interface Feature {
   glacier?: boolean;
   /** Laid by the canyon side (CanyonFace), as the glacier lays its own. */
   canyon?: boolean;
+  /** Laid by the sunny forest side (ForestFace). */
+  forest?: boolean;
+  /** A pillow line built as a staircase: how many tiers of pillows it drops down (PillowStairs). */
+  tiers?: number;
+  /** A glade that names every tree of its own: s, l and scale of each. */
+  timber?: Float32Array;
   /** Its ground is levelled out (a glacier's crevasse): the bare ground's height at its upper end, half way down and at its lower end, each on its left edge, middle and right edge, m. */
   grade?: readonly number[];
   /** A glade that is a winding tree trail: its cut stays clear, close timber lines it (WildLines). */
@@ -1856,6 +1863,7 @@ export class FeaturePlacer implements RailProvider {
       case 'glade':
         return 0;
       case 'pillows': {
+        if (f.tiers) return pillowStairs(f, u, dl);
         let hmax = 0;
         const hh = hash2(this.seed ^ 0x9111, f.id);
         for (let i = 0; i < f.count; i++) {
@@ -2602,7 +2610,7 @@ export class FeaturePlacer implements RailProvider {
     if (k >= 1 && !this.frozen(b * BAND)) {
       const d = this.difficulty(k);
       const s0 = k * this.sectionLength;
-      const glades = this.section(k, b).filter((f) => f.kind === 'glade');
+      const glades = this.section(k, b).filter((f) => f.kind === 'glade' && !f.timber);
       // A snag stands alone against the sky: the living trees keep their distance.
       const snags = this.section(k, b).filter((f) => f.snag).map((f) => this.snagFoot(f));
       const cell = 7;
@@ -2660,6 +2668,17 @@ export class FeaturePlacer implements RailProvider {
             list.push({ s: ts, l: tl, r: 0.3 * bs, scale: bs, birch: true }); // (its stems spread from one root)
           } else list.push({ s: ts, l: tl, r: 0.35 * scale, scale });
         }
+      }
+    }
+    // The forest side's own: islands of old firs, round the trees that stood there before.
+    if (k >= 1) for (const { timber } of this.section(k, b)) if (timber) {
+      const before = list.length;
+      for (let i = 0; i < timber.length; i += 3) {
+        const s = timber[i]!, l = timber[i + 1]!, scale = timber[i + 2]!;
+        if (this.keepOut?.(s, l, 3)) continue;
+        let clear = true;
+        for (let q = 0; q < before && clear; q++) clear = Math.abs(list[q]!.s - s) > 5 || Math.abs(list[q]!.l - l) > 5;
+        if (clear) list.push({ s, l, r: 0.35 * scale, scale });
       }
     }
     // No trunk over a tunnel or in front of its mouths.

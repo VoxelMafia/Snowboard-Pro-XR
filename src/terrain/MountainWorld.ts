@@ -4,6 +4,7 @@ import { CanyonFace } from './CanyonFace';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { characterOf } from './FaceCharacter';
 import { type Feature, FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
+import { ForestFace } from './ForestFace';
 import { GlacierFace } from './GlacierFace';
 import { type IceWall, inBlocks, pushFromIce } from './IceWalls';
 import type { MountainShape } from './MountainShape';
@@ -29,11 +30,14 @@ export class MountainPlacer extends FeaturePlacer {
   private glacier: GlacierFace | null;
   /** The same for those that are canyons. */
   private canyon: CanyonFace | null;
+  /** And the sunny forest (it has no walls, but trees and pillow lines of its own). */
+  private woods: ForestFace | null;
 
   constructor(seed: number, readonly shape: MountainShape) {
     super(seed);
     this.glacier = new GlacierFace(this, shape, seed);
     this.canyon = new CanyonFace(this, shape, seed);
+    this.woods = new ForestFace(this, shape, seed);
     shape.shoulder = (s, l) => super.summit(s, l);
     const t = (this.bored = super.tunnels);
     // Tunnels keeps its systems by k * 64 + b + 32, which names one band only while |b| < 32: bands of
@@ -73,17 +77,17 @@ export class MountainPlacer extends FeaturePlacer {
     super.setKeepOut((s, l, m) => this.shape.onRidge(s, l, s < 330 ? m - 20 : m) || (test !== null && test(s, l, m)));
   }
 
-  // --- The glacier and the canyon ----------------------------------------------------------------
+  // --- The glacier, the canyon and the forest ----------------------------------------------------------------
 
-  private forget(): void { this.glacier?.forget(); this.canyon?.forget(); }
-  /** What lays the walls at lateral l, if there are any. */
-  private wallsAt(l: number): WalledFace | null {
+  private forget(): void { this.glacier?.forget(); this.canyon?.forget(); this.woods?.forget(); }
+  /** What lays more over the slope's own hits at lateral l, if anything does. */
+  private dressAt(l: number): WalledFace | null {
     const c = characterOf(this.shape.faceOf(l));
-    return c === 'glacier' ? this.glacier : c === 'canyon' ? this.canyon : null;
+    return c === 'glacier' ? this.glacier : c === 'canyon' ? this.canyon : c === 'forest' ? this.woods : null;
   }
   override frozen(l: number): boolean { return this.glacier !== null && characterOf(this.shape.faceOf(l)) === 'glacier'; }
   override sandy(l: number): boolean { return this.canyon !== null && characterOf(this.shape.faceOf(l)) === 'canyon'; }
-  override walled(l: number): boolean { return this.wallsAt(l) !== null; }
+  override walled(l: number): boolean { const face = this.dressAt(l); return face !== null && face !== this.woods; }
 
   override attach(gen: ChunkGenerator): void {
     // (what was laid out before the run was known is laid out again, as the slope's own hits are)
@@ -95,18 +99,18 @@ export class MountainPlacer extends FeaturePlacer {
 
   override lined(k: number, b: number): readonly Feature[] { return super.section(k, b); }
   override section(k: number, b = 0): readonly Feature[] {
-    const base = super.section(k, b), face = this.wallsAt(this.bandCenter(b));
+    const base = super.section(k, b), face = this.dressAt(this.bandCenter(b));
     return face ? face.dress(k, b, base) : base;
   }
-  override iceWalls(k: number, b: number): readonly IceWall[] { return this.wallsAt(this.bandCenter(b))?.walls(k, b) ?? NO_WALLS; }
+  override iceWalls(k: number, b: number): readonly IceWall[] { return this.dressAt(this.bandCenter(b))?.walls(k, b) ?? NO_WALLS; }
   override sectionReady(k: number, b: number): boolean {
-    return super.sectionReady(k, b) && (this.wallsAt(this.bandCenter(b))?.has(k, b, super.section(k, b)) ?? true);
+    return super.sectionReady(k, b) && (this.dressAt(this.bandCenter(b))?.has(k, b, super.section(k, b)) ?? true);
   }
   override adoptSection(k: number, b: number, list: Feature[], tunnels?: Tunnel[], walls: IceWall[] = []): void {
-    const face = this.wallsAt(this.bandCenter(b));
+    const face = this.dressAt(this.bandCenter(b));
     if (!face) { super.adoptSection(k, b, list, tunnels); return; }
-    const own = list.filter((f) => f.glacier || f.canyon);
-    super.adoptSection(k, b, own.length ? list.filter((f) => !f.glacier && !f.canyon) : list, tunnels);
+    const own = list.filter((f) => f.glacier || f.canyon || f.forest);
+    super.adoptSection(k, b, own.length ? list.filter((f) => !f.glacier && !f.canyon && !f.forest) : list, tunnels);
     face.adopt(k, b, super.section(k, b), own, walls);
   }
 
