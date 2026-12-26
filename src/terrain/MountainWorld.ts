@@ -1,10 +1,11 @@
+import type { Vector3 } from 'three';
 import { type HeliPeak, heliPeaks } from '../progress/Progress';
 import { CanyonFace } from './CanyonFace';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { characterOf } from './FaceCharacter';
 import { type Feature, FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import { GlacierFace } from './GlacierFace';
-import { type IceWall, pushFromIce } from './IceWalls';
+import { type IceWall, inBlocks, pushFromIce } from './IceWalls';
 import type { MountainShape } from './MountainShape';
 import { MountainSpline } from './MountainSpline';
 import { SlopeSpline } from './SlopeSpline';
@@ -15,6 +16,8 @@ import type { WalledFace } from './WalledFace';
 const RIDGE_SNOW = 0.5;
 const NO_TUNNELS: readonly Tunnel[] = [];
 const NO_WALLS: readonly IceWall[] = [];
+/** The blocks of a wall stand out over its outline by less than this, m. */
+const BLOCKS_OUT = 4;
 
 /**
  * The course designer on a mountain with several faces (MountainShape). Each face is laid out as the
@@ -108,17 +111,38 @@ export class MountainPlacer extends FeaturePlacer {
   }
 
   override solidAt(x: number, z: number, radius: number, at?: number): 'tree' | 'rock' | 'obstacle' | null {
-    return this.obstacleAt(x, z, radius, at) ?? (this.inIce(x, z, radius, at) ? 'rock' : null);
+    return this.obstacleAt(x, z, radius, at) ?? (this.inWall(x, z, radius, at) ? 'rock' : null);
   }
-  private inIce(x: number, z: number, radius: number, at = -Infinity): boolean {
-    const sp = this.run;
-    if (!sp) return false;
-    sp.project(x, z, this.iceHint, this.iceLoc);
-    const s = (this.iceHint = Math.max(0, this.iceLoc[0]!)), l = this.iceLoc[1]!;
-    if (!this.walled(l)) return false;
+  override inWall(x: number, z: number, radius: number, at = -Infinity): boolean {
+    return this.wallsNear(x, z) && this.outOfWalls(radius, at) > 0;
+  }
+  override wallPush(x: number, z: number, radius: number, at: number, out: Vector3): number {
+    if (!this.wallsNear(x, z)) return 0;
+    const s = this.iceLoc[0]!, l = this.iceLoc[1]!, way = this.iceOut;
+    let d = this.outOfWalls(radius, at);
+    // (where blocks stand out over the outline: on the same way, until clear of them)
+    for (let r = radius; r < BLOCKS_OUT && this.inBlocks(d > 0 ? s + way[0]! * d : s, d > 0 ? l + way[1]! * d : l, at); ) d = this.outOfWalls((r += 0.3), at);
+    if (d <= 0) return 0;
+    const hd = this.run!.heading(s, l), ns = way[0]!, nl = way[1]!;
+    out.set(Math.sin(hd) * ns + Math.cos(hd) * nl, 0, -Math.cos(hd) * ns + Math.sin(hd) * nl);
+    return d;
+  }
+  /** World (x, z) in iceLoc: is it on a face with walls? */
+  private wallsNear(x: number, z: number): boolean {
+    if (!this.run) return false;
+    this.run.project(x, z, this.iceHint, this.iceLoc);
+    this.iceHint = Math.max(0, this.iceLoc[0]!);
+    return this.walled(this.iceLoc[1]!);
+  }
+  /** pushFromIce at iceLoc. (A wall stands inside its own section, or out over the seam to the right of it.) */
+  private outOfWalls(radius: number, at: number): number {
+    const s = this.iceLoc[0]!, l = this.iceLoc[1]!, k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
+    const d = this.sectionReady(k, b) ? pushFromIce(this.iceWalls(k, b), s, l, at, radius, this.snowAt, this.iceOut) : 0;
+    return d > 0 || !this.sectionReady(k, b - 1) ? d : pushFromIce(this.iceWalls(k, b - 1), s, l, at, radius, this.snowAt, this.iceOut);
+  }
+  private inBlocks(s: number, l: number, at: number): boolean {
     const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
-    // (a wall stands inside its own section, or out over the seam to the right of it)
-    for (let c = b - 1; c <= b; c++) if (this.sectionReady(k, c) && pushFromIce(this.iceWalls(k, c), s, l, at, radius, this.snowAt, this.iceOut) > 0) return true;
+    for (let c = b - 1; c <= b; c++) if (this.sectionReady(k, c) && inBlocks(this.iceWalls(k, c), s, l, at, 0.25, this.snowAt)) return true;
     return false;
   }
   private run: ChunkGenerator['spline'] | null = null;

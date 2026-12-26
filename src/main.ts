@@ -381,10 +381,14 @@ let wasXR = false;
 let desktopView = view;
 const camGround: GroundSample = { heightOnly: true, height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 const groundAt = (x: number, z: number): number => terrain.sample(x + origin.x, z + origin.z, camGround).height - origin.y;
-/** Chase camera: is this render-space point inside a boulder or outcrop? */
-const rockAt = (x: number, y: number, z: number): boolean => features.solidAt(x + origin.x, z + origin.z, 0.7, y + origin.y) === 'rock';
+/** Chase camera: is this render-space point inside a boulder or outcrop? (it rises over those; for walls see chase.walls) */
+const rockAt = (x: number, y: number, z: number): boolean => features.obstacleAt(x + origin.x, z + origin.z, 0.7, y + origin.y) === 'rock';
 const crowns = new TreeCrowns({ project: (x, z, h, out) => spline.project(x, z, h, out), heightAt: (s, l) => terrain.heightLocal(s, l), features });
 chase.crowns = (x, y, z) => crowns.inside(x + origin.x, y + origin.y, z + origin.z);
+chase.walls = {
+  on: (p) => features.inWall(p.x + origin.x, p.z + origin.z, 0.1, p.y + origin.y),
+  off: (p, radius, out) => features.wallPush(p.x + origin.x, p.z + origin.z, radius, p.y + origin.y, out),
+};
 function applyView(): void {
   if (xr.active) return; // the XR rig owns the camera while in a session
   if (view === 'third') scene.add(camera);
