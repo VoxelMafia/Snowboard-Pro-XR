@@ -1,7 +1,7 @@
 /**
- * The beds of the canyon side's sandstone, by absolute height: every wall and cliff there shows the same
- * beds at the same level, as in Bryce or Moab. Hard ones stand out as ledges, the soft ones between them
- * wear back; each has its colour.
+ * The beds of the canyon side's black volcanic rock, by absolute height: every wall and cliff there shows the same
+ * beds at the same level, flow of lava over flow. The hard flows stand out as ledges, the slag and the thin ashy
+ * soils between them (greyer) wear back; each has its colour.
  */
 
 /** One bed: how thick, m, how hard (0..1), its colour (sRGB). */
@@ -9,10 +9,10 @@ type Bed = readonly [number, number, number];
 
 /** From the bottom up; over the last the first begins again. */
 export const BEDS: readonly Bed[] = [
-  [3.6, 0.75, 0xb7704f], [2.2, 0.2, 0x9a5a45], [5.0, 0.9, 0xc4835c], [1.4, 0.1, 0xdcbd9e],
-  [3.8, 0.55, 0xb0664a], [2.6, 0.25, 0x895042], [4.6, 1.0, 0xcf9568], [1.2, 0.15, 0xe2caae],
-  [3.0, 0.6, 0xb87150], [1.8, 0.2, 0x955644], [5.4, 0.85, 0xc78a62], [2.0, 0.3, 0xd6ae90],
-  [3.4, 0.6, 0xa9624a], [1.6, 0.1, 0x824c40], [4.2, 0.95, 0xcd9a72], [2.2, 0.25, 0xa3604a],
+  [3.6, 0.75, 0x2d3036], [2.2, 0.2, 0x454850], [5.0, 0.9, 0x23262c], [1.4, 0.1, 0x524c4d],
+  [3.8, 0.55, 0x33363d], [2.6, 0.25, 0x484b54], [4.6, 1.0, 0x1f2228], [1.2, 0.15, 0x5c5f68],
+  [3.0, 0.6, 0x30333a], [1.8, 0.2, 0x42454e], [5.4, 0.85, 0x272a30], [2.0, 0.3, 0x4b4748],
+  [3.4, 0.6, 0x343740], [1.6, 0.1, 0x4e525b], [4.2, 0.95, 0x21242a], [2.2, 0.25, 0x40434b],
 ];
 /** Where each bed ends, m over the lowest, and how high they are together. */
 export const TOPS: readonly number[] = BEDS.map((_, i) => BEDS.slice(0, i + 1).reduce((h, b) => h + b[0], 0));

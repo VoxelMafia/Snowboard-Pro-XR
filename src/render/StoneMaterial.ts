@@ -3,7 +3,7 @@ import { BEDS, BEDS_HIGH, TOPS } from '../terrain/Strata';
 import { ICE_SKY, WALL_SNOW_GLSL } from './IceMaterial';
 import { snowCells, snowGrain } from './SnowGrain';
 
-/** The canyon side's laterals, m (FaceCharacter, MountainShape.faceOf): between them the terrain's rock is sandstone. */
+/** The canyon side's laterals, m (FaceCharacter, MountainShape.faceOf): between them the terrain's rock is black rock. */
 export const SANDY = [59800, 99800] as const;
 
 /** How high over the lowest bed the world's origin lies, m: the beds stay where they are when the origin moves (IceWallView.setOrigin). */
@@ -13,7 +13,7 @@ const num = (v: number): string => v.toFixed(3);
 const colour = new THREE.Color();
 
 /**
- * The canyon side's beds of sandstone (terrain/Strata) at height y, m over the lowest: their colour (rgb), and how hard the
+ * The canyon side's beds of black rock (terrain/Strata) at height y, m over the lowest: their colour (rgb), and how hard the
  * bed is (a). px: size of a pixel, m, over which two beds blend. From so far that the beds are finer than that, their mean.
  */
 export const STRATA_GLSL = /* glsl */ `
@@ -30,13 +30,13 @@ export const STRATA_GLSL = /* glsl */ `
   }`;
 
 /**
- * Sandstone for the canyon side's walls (IceWallView, on the same buffers as the ice): beds of colour at one height
+ * Black rock for the canyon side's walls (IceWallView, on the same buffers as the ice): beds of colour at one height
  * through all walls, dark streaks where water ran down, snow on every ledge. aIceB = down in a joint, snow, -, height over the foot.
  */
 export function makeStoneMaterial(opts: { desktop: boolean }): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0 });
-  mat.name = 'sandstone';
-  mat.customProgramCacheKey = () => `sandstone-v1-${opts.desktop ? 1 : 0}`;
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0 });
+  mat.name = 'black rock';
+  mat.customProgramCacheKey = () => `black-rock-v1-${opts.desktop ? 1 : 0}`;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uIceSun: ICE_SKY.uIceSun, uCells: { value: snowCells() }, uGrain: { value: snowGrain() }, uStrata: STRATA_LEVEL });
     const varyings = /* glsl */ `
@@ -80,7 +80,7 @@ export function makeStoneMaterial(opts: { desktop: boolean }): THREE.MeshStandar
         // (the beds wave a little along a wall)
         float stoneY = vStoneW.y + uStrata + (stoneNoise(vStoneP.xz * 0.11) - 0.5) * 0.7 + stoneG.z * 0.12;
         vec4 bed = strata(stoneY, stonePx);
-        // Thin layers in each bed, as sand was laid on sand.
+        // Thin layers in each bed.
         // Upright cracks, where the frost has got in: the face between them stands out a little.
         float split = stoneNoise(vec2(stoneUv.x * 0.9 + (stoneNoise(stoneUv * vec2(0.5, 0.22) + 3.0) - 0.5) * 1.6, floor(stoneY / 3.7) * 7.3)), crack = stoneFlat ? 0.0 : (1.0 - smoothstep(0.0, 0.05 + stonePx, abs(split - 0.5))) * (1.0 - smoothstep(0.1, 0.4, stonePx));
         float thin = stoneNoise(vec2(stoneY * 3.1, dot(vStoneP.xz, vec2(0.05, 0.04)))) - 0.5, thinOn = 1.0 - smoothstep(0.08, 0.25, stonePx);
@@ -89,12 +89,12 @@ export function makeStoneMaterial(opts: { desktop: boolean }): THREE.MeshStandar
         #endif
         vec3 stoneCol = bed.rgb * (1.0 + thin * 0.55 * thinOn) * (1.0 + stoneG.z * 0.7);
         stoneCol *= (0.84 + 0.32 * stoneOld) * (1.0 - 0.55 * crack);
-        // Water has run down the face: dark varnish in streaks, pale salt beside them.
+        // Water has run down the face: wet black streaks, a pale bloom of lime and lichen beside them.
         float run = stoneNoise(vec2(stoneUv.x * 1.15, vStoneP.y * 0.07)) * 0.65 + stoneNoise(vec2(stoneUv.x * 3.4 + 9.0, vStoneP.y * 0.13)) * 0.35;
         float steep = 1.0 - smoothstep(0.25, 0.6, abs(stoneN.y));
         if (!stoneFlat) {
-          stoneCol = mix(stoneCol, stoneCol * vec3(0.36, 0.30, 0.32), smoothstep(0.58, 0.82, run) * 0.75 * steep);
-          stoneCol = mix(stoneCol, stoneCol * 1.18 + vec3(0.05, 0.035, 0.025), smoothstep(0.36, 0.18, run) * 0.55 * steep);
+          stoneCol = mix(stoneCol, stoneCol * vec3(0.46, 0.46, 0.50), smoothstep(0.58, 0.82, run) * 0.75 * steep);
+          stoneCol = mix(stoneCol, stoneCol * 1.15 + vec3(0.020, 0.019, 0.018), smoothstep(0.36, 0.18, run) * 0.55 * steep);
         }
         // Down in the joints hardly any light is left; under the ledges less.
         stoneCol *= mix(1.0, 0.24, stoneB.x) * (0.80 + 0.24 * bed.a);
@@ -113,8 +113,10 @@ export function makeStoneMaterial(opts: { desktop: boolean }): THREE.MeshStandar
           float sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)));
           float ndv = clamp(dot(stoneN, stoneV), 0.0, 1.0);
           vec3 snow = wallSnow(outgoingLight, sunlit, ndv, stoneV);
-          // In the shade red rock is lit by red rock and by the snow under it, not by the blue sky alone.
-          vec3 rock = outgoingLight * mix(vec3(1.0), vec3(2.1, 1.45, 1.0) * (1.0 + 0.25 * stoneN.y), 1.0 - sunlit);
+          // In the shade the snow under it lights the rock, not the blue sky alone: black stone keeps its shape there.
+          vec3 rock = outgoingLight * mix(vec3(1.0), vec3(2.9, 2.75, 2.6) * (1.0 - 0.2 * stoneN.y), 1.0 - sunlit);
+          // (and its fine glassy grain mirrors a little sky, more where one looks along the face)
+          rock += vec3(0.020, 0.024, 0.034) * (0.35 + 1.8 * pow(1.0 - ndv, 3.0)) * (1.0 + stoneG.z * 1.6) * (1.0 - 0.8 * stoneB.x);
           outgoingLight = mix(rock, snow, stoneSnow);
         }
         #include <opaque_fragment>`);

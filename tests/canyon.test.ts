@@ -131,7 +131,7 @@ describe('the canyon side', () => {
     console.log('most triangles of a piece: afar, headset, desktop:', most.join(', '));
   }, 60000);
 
-  it('is where the snow shader looks for sandstone', () => {
+  it('is where the snow shader looks for black rock', () => {
     const c = w.shape.faces[2]!.centre;
     expect(SANDY).toEqual([c - 20000, c + 20000]);
     expect(fp.sandy(c)).toBe(true);

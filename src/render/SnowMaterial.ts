@@ -333,7 +333,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
   const trails = trail !== null;
   const old = best;
   const below = under ? `-u${under.deep ? 'd' : ''}${under.cell}${under.rings.map((r) => `.${r.tileLength}x${r.tileWidth}`).join('')}` : '';
-  mat.customProgramCacheKey = () => `snow-v26-${detail ? 1 : 0}-${trails ? 1 : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${below}`;
+  mat.customProgramCacheKey = () => `snow-v27-${detail ? 1 : 0}-${trails ? 1 : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${below}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -546,17 +546,17 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           granite *= (0.52 + 0.78 * ledges) * (1.0 - 0.38 * rockCrevice);
           granite += vec3(0.06, 0.062, 0.065) * smoothstep(0.78, 0.95, micro) * (1.0 - rockCrevice); // quartz mineral flecks
 
-          // The canyon side's is sandstone: level beds of colour, the same as in its walls (StoneMaterial).
+          // The canyon side's is black volcanic rock: level beds, the same as in its walls (StoneMaterial).
           if (vSnowSL.x > ${SANDY[0].toFixed(1)} && vSnowSL.x < ${SANDY[1].toFixed(1)}) {
             sandAmt = rockAmt;
             float level = rp.y + uStrata + (snowNoise(rp.xz * 0.05) - 0.5) * 1.6;
             vec4 bed = strata(level, rockPx);
             float fineBeds = (snowNoise(vec2(level * 3.1, strike * 0.05)) * 0.6 + snowNoise(vec2(level * 9.0, strike * 0.11)) * 0.4 - 0.5) * (1.0 - smoothstep(0.06, 0.25, rockPx));
-            // (close by the grain of the sand and hollows a hand wide, laid along the face so that nothing is smeared down it)
+            // (close by the grain of the stone and hollows a hand wide, laid along the face so that nothing is smeared down it)
             vec2 on = vec2(strike, dip * 1.6);
-            float sand = (texture2D(uGrain, on * 0.19).b - 0.5) * 1.1 + (texture2D(uGrain, on * 0.83).b - 0.5) * 0.8;
-            granite = bed.rgb * (1.0 + fineBeds) * (1.0 + sand) * (0.70 + 0.42 * ledges) * (0.86 + 0.3 * micro) * (1.0 - 0.45 * rockCrevice) * (0.82 + 0.22 * bed.a);
-            granite = mix(granite, granite * vec3(0.38, 0.32, 0.34), smoothstep(0.60, 0.85, snowNoise(vec2(strike * 0.5, rp.y * 0.05))) * 0.6);
+            float grit = (texture2D(uGrain, on * 0.19).b - 0.5) * 1.1 + (texture2D(uGrain, on * 0.83).b - 0.5) * 0.8;
+            granite = bed.rgb * (1.0 + fineBeds) * (1.0 + grit) * (0.70 + 0.42 * ledges) * (0.86 + 0.3 * micro) * (1.0 - 0.45 * rockCrevice) * (0.82 + 0.22 * bed.a);
+            granite = mix(granite, granite * vec3(0.48, 0.48, 0.52), smoothstep(0.60, 0.85, snowNoise(vec2(strike * 0.5, rp.y * 0.05))) * 0.6);
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, granite * 0.92, screeAmt * 0.82);
           diffuseColor.rgb = mix(diffuseColor.rgb, granite, rockAmt);
@@ -833,7 +833,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           // brightness with only a faint cool tint (sunlit snow keeps the warm low sun).
           float shadeLum = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
           outgoingLight = mix(outgoingLight, shadeLum * vec3(0.95, 0.99, 1.06), (1.0 - sunlit) * 0.78 * (1.0 - rockAmt) * (1.0 - waterAmt));
-          outgoingLight *= mix(vec3(1.0), vec3(2.0, 1.4, 1.0), sandAmt * (1.0 - sunlit)); // (red rock in the shade is lit by red rock)
+          outgoingLight *= mix(vec3(1.0), vec3(2.9, 2.75, 2.6), sandAmt * (1.0 - sunlit)); // (black rock in the shade is lit by the snow round it)
           float fres = pow(1.0 - ndv, 4.0);
           outgoingLight += vec3(0.07, 0.085, 0.11) * fres * (1.0 - 0.5 * sunlit) * (1.0 - rockAmt * 0.7);
           // Glacier ice: lit through and mirroring, in place of the snow's light.${TERRAIN_ICE.light}

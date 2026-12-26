@@ -1235,11 +1235,11 @@ export class FeaturePlacer implements RailProvider {
   frozen(_l: number): boolean { return false; }
   /** Does it lie on a face with walls of its own (iceWalls), a glacier's or a canyon's? */
   walled(_l: number): boolean { return false; }
-  /** Does it lie on the canyon side: its rock is sandstone, its trees are few? */
+  /** Does it lie on the canyon side: its rock is black rock, its trees are few? */
   sandy(_l: number): boolean { return false; }
   /** Is the ground within `margin` metres of (s, l) the mountain's own, no track laid through it? */
   wildGround(_s: number, _l: number, _margin = 0): boolean { return true; }
-  /** The walls of ice or sandstone standing in section (k, b), sent over with it by the mountain thread (sectionReady answers for both). */
+  /** The walls of ice or black rock standing in section (k, b), sent over with it by the mountain thread (sectionReady answers for both). */
   iceWalls(_k: number, _b: number): readonly IceWall[] { return NO_WALLS; }
   /** What stands in the way of anybody who does not slide along the walls of ice: obstacleAt and those walls. */
   solidAt(x: number, z: number, radius: number, at?: number): 'tree' | 'rock' | 'obstacle' | null { return this.obstacleAt(x, z, radius, at); }

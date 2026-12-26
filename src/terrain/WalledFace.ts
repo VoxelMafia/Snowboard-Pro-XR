@@ -5,7 +5,7 @@ import { SECTIONS_KEPT } from './Tunnels';
 import { trailAt } from './WildLines';
 
 /**
- * A face of the giant mountain with walls of its own on it (GlacierFace's ice, CanyonFace's sandstone).
+ * A face of the giant mountain with walls of its own on it (GlacierFace's ice, CanyonFace's black rock).
  * They are laid after every hit, flow line and tunnel, only on ground those left free: nothing laid
  * before them moves. Every section is laid out alone, from what the sections round it have (never from
  * their walls), so it does not matter which is asked for first. Reads the seed-made ground only.
@@ -128,7 +128,7 @@ export abstract class WalledFace {
 
   constructor(protected readonly fp: FeaturePlacer, protected readonly shape: MountainShape, protected readonly seed: number) {}
 
-  /** Are its walls of sandstone (else of ice)? */
+  /** Are its walls of black rock (else of ice)? */
   protected readonly stone: boolean = false;
   /** Its walls stand this far from a campaign track's sections, m; its hits may come nearer. */
   protected readonly trackClear: number = 62;

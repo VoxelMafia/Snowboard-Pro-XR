@@ -41,7 +41,7 @@ export interface IceWallPlan {
   id: number;
   /** Middle line: height and thickness at each point, 8 to 20 m apart. */
   path: readonly { s: number; l: number; h: number; w: number }[];
-  /** Sandstone (CanyonFace), not ice: broad upright columns with level tops, wide joints between them, nothing fallen off them. */
+  /** Black rock (CanyonFace), not ice: broad upright columns with level tops, wide joints between them, nothing fallen off them. */
   stone?: boolean;
 }
 
@@ -59,7 +59,7 @@ export interface IceWall {
    * metres over the cut to the next piece). NaN between runs. What a rider slides along.
    */
   rim: Float32Array;
-  /** Of sandstone. */
+  /** Of black rock. */
   stone?: boolean;
 }
 

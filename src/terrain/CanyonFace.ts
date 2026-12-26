@@ -4,7 +4,7 @@ import { gather, type IceWall } from './IceWalls';
 import { between, CELL, ENDS, FOOT, type Free, type Gorge, LEFT, OVER, type Own, type Point, SIGHT, smooth, WalledFace } from './WalledFace';
 
 /**
- * The canyon side: red sandstone in deep snow, as in Bryce or Moab. Wherever the hits leave room
+ * The canyon side: black volcanic rock in deep snow, laid as fins and columns stand in Bryce or Moab. Wherever the hits leave room
  * for it a gorge is cut, two walls to ride between with steel rails down its floor; round it and between stand fins of
  * rock along the fall line and lone columns (hoodoos) to weave through. (How it is laid without moving
  * a hit: WalledFace.)
