@@ -320,7 +320,7 @@ export class TileBaker {
     const cragN = this.features && cragCap > 0
       ? cliffCrags(this.features, (s, l) => this.height(s, l), (s, l, out) => sp.toWorldXZ(s, l, out), {
         seed: grid.seed, cell: grid.cell, s0, l0, tileLength: grid.tileLength, tileWidth: grid.tileWidth,
-        ox: o.x, oy: o.y, oz: o.z, yBias: grid.yBias, base: ns * nl, cap: cragCap, sun: this.sun,
+        ox: o.x, oy: o.y, oz: o.z, yBias: grid.yBias, base: ns * nl, cap: cragCap, sun: this.sun, sandy: this.features!.sandy(l0 + grid.tileWidth / 2),
       }, slot)
       : 0;
     data[TILE.crags] = cragN;

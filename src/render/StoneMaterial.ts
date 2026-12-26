@@ -100,7 +100,7 @@ export function makeStoneMaterial(opts: { desktop: boolean }): THREE.MeshStandar
         stoneCol *= mix(1.0, 0.24, stoneB.x) * (0.80 + 0.24 * bed.a);
         // Snow: what lies on it (cushion, drift), what stays on ledges, what is blown against the foot.
         float stoneSnow = max(stoneB.y, smoothstep(0.42, 0.66, stoneN.y + stoneG.z * 0.4 + (stoneOld - 0.5) * 0.2));
-        stoneSnow = max(stoneSnow, smoothstep(1.5, 0.2, stoneB.w * 25.5 + (stoneNoise(stoneUv * 0.7 + 5.0) - 0.4) * 2.2) * 0.9);
+        stoneSnow = max(stoneSnow, smoothstep(1.0, 0.1, stoneB.w * 25.5 + (stoneNoise(stoneUv * 0.7 + 5.0) - 0.4) * 1.8) * 0.8);
         diffuseColor.rgb = mix(stoneCol, vec3(0.94, 0.96, 1.0), stoneSnow);`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         {

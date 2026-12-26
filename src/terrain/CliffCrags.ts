@@ -31,6 +31,8 @@ export interface CragTile {
   base: number; cap: number;
   /** The way to the sun there (default: today's slope's). */
   sun?: { x: number; y: number; z: number };
+  /** Is the cliff there sandstone (the canyon side), not ice? */
+  sandy?: boolean;
 }
 
 /** Vertices one block takes: 12 triangles with the face broken at mid height, 8 without. */
@@ -44,8 +46,7 @@ export function cliffCrags(
   fp: FeaturePlacer, height: (s: number, l: number) => number, toWorldXZ: (s: number, l: number, out: Float64Array) => void,
   t: CragTile, out: CragBuffers,
 ): number {
-  // (on the canyon side they are sandstone)
-  const fine = t.cell < 1.9, sun = t.sun ?? SUN_DIR, sandy = fp.sandy(t.l0 + t.tileWidth / 2);
+  const fine = t.cell < 1.9, sun = t.sun ?? SUN_DIR;
   const per = cragBlockVerts(fine);
   const bw = fine ? 3 : 3.8;
   // The drawn ramp can reach this far past the lip: the wall has to stand in front of it.
@@ -76,7 +77,7 @@ export function cliffCrags(
       out.normal[k * 3] = nx; out.normal[k * 3 + 1] = ny; out.normal[k * 3 + 2] = nz;
       out.uv[k * 2] = l / 4; out.uv[k * 2 + 1] = s / 4;
       out.piste[k] = 0;
-      out.rock[k] = (sandy ? 1.2 : -ICE_FULL) * ice * (i < 4 ? 0.25 : 1);
+      out.rock[k] = (t.sandy ? 1.2 : -ICE_FULL) * ice * (i < 4 ? 0.25 : 1);
       // How much ice the light comes through: little at the brow, which glows, a lot at the foot.
       out.relief[k * 2] = (cy - P[i * 3 + 1]!) / half * 0.8; out.relief[k * 2 + 1] = 0;
       out.color[k * 3] = 0.92 * (0.73 + 0.27 * sm); out.color[k * 3 + 1] = 0.94 * (0.81 + 0.19 * sm); out.color[k * 3 + 2] = 0.96;
