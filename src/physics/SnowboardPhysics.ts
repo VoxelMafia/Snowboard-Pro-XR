@@ -622,9 +622,11 @@ export class SnowboardPhysics {
   ) {}
 
   /** Place the board on the ground at (x, z) with a horizontal heading and speed along it. */
-  reset(x: number, z: number, forwardX: number, forwardZ: number, speed: number, fresh = true): void {
+  reset(x: number, z: number, forwardX: number, forwardZ: number, speed: number, fresh = true, y = Infinity): void {
     const s = this.state;
     this.bindings.reset();
+    // (at height y: in a tunnel its floor; left out, the snow on top)
+    this.gs.probeY = y < Infinity ? y + 1 : undefined;
     this.ground.sample(x, z, this.gs);
     s.position.set(x, this.gs.height, z);
     this.sink = 0;
@@ -678,9 +680,9 @@ export class SnowboardPhysics {
   }
 
   /** Back on the board after a fall, rolling: the run (its clock and the work done) goes on. */
-  getUp(x: number, z: number, forwardX: number, forwardZ: number, speed: number, rush = 1): void {
+  getUp(x: number, z: number, forwardX: number, forwardZ: number, speed: number, rush = 1, y = Infinity): void {
     const time = this.state.time;
-    this.reset(x, z, forwardX, forwardZ, speed, false);
+    this.reset(x, z, forwardX, forwardZ, speed, false, y);
     this.rush = rush;
     this.state.time = time;
   }
@@ -690,8 +692,8 @@ export class SnowboardPhysics {
    * with the board across it. Turning the nose downhill (lean forward / W, or twist) drops in
    * regular; turning the tail downhill drops in switch.
    */
-  resetEdgeHold(x: number, z: number, fallX: number, fallZ: number): void {
-    this.reset(x, z, 1, 0, 0);
+  resetEdgeHold(x: number, z: number, fallX: number, fallZ: number, y = Infinity): void {
+    this.reset(x, z, 1, 0, 0, true, y);
     const s = this.state;
     const n = this.gs.normal;
     // Toe edge faces downhill: forward = up x fall (toe = forward x normal).

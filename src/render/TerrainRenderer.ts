@@ -432,6 +432,29 @@ export class TerrainRenderer {
     return index * 65536 + (li + 32768);
   }
 
+  /**
+   * Does the snow stand at (s, l) and `ahead` metres down from there, for somebody about to be put down there? What is
+   * missing is made before everything else: ask again next frame. (Till then the coarser ring is drawn there, and in
+   * it no tunnel has a mouth, or walls.)
+   */
+  there(s: number, l: number, ahead = 90): boolean {
+    const g = this.goal, len = this.tileLength, wide = this.tileWidth;
+    g.i0 = Math.floor(Math.max(0, s - 10) / len); g.i1 = Math.floor((s + ahead) / len);
+    g.c0 = Math.floor((l - 15) / wide); g.c1 = Math.floor((l + 15) / wide);
+    g.frames = 3;
+    let all = true;
+    for (let i = g.i0; i <= g.i1; i++) for (let c = g.c0; c <= g.c1; c++) {
+      if (this.tileMesh(i, c) || this.gen.spline.beyond(i * len, (i + 1) * len, c * wide, (c + 1) * wide)) continue;
+      all = false;
+      const k = TerrainRenderer.key(i, c);
+      this.inRange.add(k);
+      this.wanted.add(k);
+    }
+    return all;
+  }
+  /** The tiles `there` was last asked about, and for how many more frames they go first. */
+  private readonly goal = { i0: 0, i1: 0, c0: 0, c1: 0, frames: 0 };
+
   /** Call when the render origin moves; shift cached tiles and instances without rebuilding them. */
   setOrigin(o: THREE.Vector3): void {
     const dx = this.origin.x - o.x;
@@ -463,6 +486,7 @@ export class TerrainRenderer {
       else if (q < n) p.at.set(this.charts[q * 2]!, this.charts[q * 2 + 1]!);
       if (this.place(p)) moved = true;
     }
+    if (this.goal.frames > 0) this.goal.frames--;
     const cur = this.patches[0]!.cur;
     // What is in range, and missing, only changes when the rider crosses into another tile.
     if (moved) {
@@ -561,12 +585,15 @@ export class TerrainRenderer {
   /** Nearest tile still missing and not already asked for, as its key; -1 when there is none. */
   private nearest(share = 0): number {
     let best = -1, bd = Infinity;
+    const g = this.goal;
     for (const k of this.wanted) {
       if (this.pending.has(k) || this.share(k) !== share) continue;
       // (only the tile's own face has it near: by the others' addresses it is tens of kilometres off)
       let d = Infinity;
       // (and the rider's own face goes first: it is ridden, the game waits for it, and round the summit all four lie side by side)
       for (const p of this.patches) d = Math.min(d, Math.abs(Math.floor(k / 65536) - p.cur) * 2 + Math.abs((k % 65536) - 32768 - Math.floor(p.at.y / this.tileWidth)) + (p === this.patches[0] ? 0 : OTHER_FACE));
+      const i = Math.floor(k / 65536), c = (k % 65536) - 32768;
+      if (g.frames > 0 && i >= g.i0 && i <= g.i1 && c >= g.c0 && c <= g.c1) d = i - g.i1 - 1;
       if (d < bd) { bd = d; best = k; }
     }
     return best;

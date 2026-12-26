@@ -447,10 +447,11 @@ xr.onChoice = (what) => {
   // On from a standstill: a view that starts at speed out of the dark is the worst jolt there is.
   const s = physics.state;
   if (!xr.riding || atHeli || runOver || flow.state !== 'run' || foot.active || s.crashed || s.holding || rescueHeld()) return;
-  getUpSpot(getUpWorld, riderS, riderL, 0, getUpGs, getUpAt);
+  const y = s.position.y;
+  getUpSpot(getUpWorld, riderS, riderL, 0, getUpGs, getUpAt, y);
   const h = spline.heading(getUpAt[0]!, getUpAt[1]!);
   spline.toWorldXZ(getUpAt[0]!, getUpAt[1]!, getUpXZ);
-  physics.resetEdgeHold(getUpXZ[0]!, getUpXZ[1]!, Math.sin(h), -Math.cos(h));
+  physics.resetEdgeHold(getUpXZ[0]!, getUpXZ[1]!, Math.sin(h), -Math.cos(h), y);
   physics.state.time = rideTime;
   markStep();
   tricks.reset();
@@ -845,7 +846,7 @@ let heliHeld = true;
 /** Off the helicopter, the hands still on its controls: a stick held to fly forward is no front flip. */
 let flightHands = false;
 const keyDown = (code: string): boolean => desktop.isDown(code);
-const getUpWorld: GetUpWorld = { toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out), obstacleAt: (x, z, r) => features.solidAt(x, z, r), ground: terrain };
+const getUpWorld: GetUpWorld = { toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out), obstacleAt: (x, z, r, at) => features.solidAt(x, z, r, at), ground: terrain };
 /** Which way the rider was going when they fell, yaw. */
 let fallYaw = 0;
 /** The start spot last stood on (Room.spot). */
@@ -919,13 +920,14 @@ const flow = new RunFlow({
 /** On the board and rolling where the rider is, turned so far off the fall line. */
 function backOnBoard(turn: number, speed: number): void {
   foot.end();
-  const at = getUpSpot(getUpWorld, riderS, riderL, turn, getUpGs, getUpAt);
+  let y = physics.state.position.y;
+  const at = getUpSpot(getUpWorld, riderS, riderL, turn, getUpGs, getUpAt, y);
   campaign.rescue(at);
   // (riding freely: out of a track's gorge one stands up behind it, as on the track itself)
-  if (!campaign.track) { const on = behindGap(at[0]!, at[1]!, terrainHeight); if (on > at[0]!) at[0] = on; }
+  if (!campaign.track) { const on = behindGap(at[0]!, at[1]!, terrainHeight); if (on > at[0]!) { at[0] = on; y = Infinity; } }
   const h = spline.heading(at[0]!, at[1]!) + at[2]!;
   spline.toWorldXZ(at[0]!, at[1]!, getUpXZ);
-  physics.getUp(getUpXZ[0]!, getUpXZ[1]!, Math.sin(h), -Math.cos(h), eased() ? Math.min(speed, 4) : speed);
+  physics.getUp(getUpXZ[0]!, getUpXZ[1]!, Math.sin(h), -Math.cos(h), eased() ? Math.min(speed, 4) : speed, 1, y);
   markStep();
   tricks.bailText = null;
   desktopGazeYaw = yawOf(Math.sin(h), -Math.cos(h));
@@ -1823,7 +1825,7 @@ function renderFrame(alpha: number): void {
   else if (dial !== 0 && !menu.open) { if (dial === 2) settings.set('radio', !settings.now.radio); else if (dial === 3) headlamp.toggle(); else settings.set('station', stationAfter(settings.now.station, dial)); }
   const jump = padPlay.takeFriend(), hail = xr.takeHail();
   if (jump || (hail && !heliRide.active)) jumpAsked = true;
-  if (jumpAsked) jumpToFriend();
+  if (jumpAsked) jumpToFriend(dt);
   updateSaver(dt, now);
   if (menu.open) {
     crosshair.show(false);
@@ -2018,6 +2020,11 @@ const mineQ = new THREE.Quaternion();
 const crewWorld: CrewWorld = { ...getUpWorld, heading: (s, l) => spline.heading(s, l), project: (x, z, hint, out) => spline.project(x, z, hint, out) };
 const landing = arrival();
 let jumpAsked = false;
+/** How long the jump asked for has waited for the snow at the friend's place, s. */
+let jumpWait = 0;
+/** Once that snow stands: how much longer it waits for what is laid out round it, s. */
+let jumpLeft = 0;
+const jumpSL = new Float64Array(2);
 /** The friend jumped to last (slot), so that the next press goes to the next one. */
 let jumpedTo = -1;
 let bumpQuiet = 0;
@@ -2091,17 +2098,31 @@ function touchFriends(dt: number): void {
 }
 
 /** J, Select or a raised hand: to the next friend, on the diagonal behind them, at their speed. */
-function jumpToFriend(): void {
+function jumpToFriend(dt: number): void {
   const to = room.after(jumpedTo);
-  if (!to || menu.open || flow.dreaming || runOver || slide.swimming || rescueHeld() || (xr.active && !xr.riding)) { jumpAsked = false; return; }
+  if (!to || menu.open || flow.dreaming || runOver || slide.swimming || rescueHeld() || (xr.active && !xr.riding)) { jumpAsked = false; jumpWait = 0; return; }
   // Fallen: on your feet first.
   if (flow.state === 'crash') { flow.askUp(); return; }
+  const f = friends.at[to.slot]!;
+  // Not before the snow stands where they ride: till then a tunnel there has no walls and no way out. A
+  // slow machine takes seconds over it; what is laid out round it may take a little longer still.
+  if (f.doing < Doing.Flying) {
+    spline.project(f.x, f.z, riderS, jumpSL);
+    const s = jumpSL[0]!, l = jumpSL[1]!, thread = mountains[0], before = jumpWait;
+    thread?.aim(s, l);
+    const snow = terrainView.there(s, l);
+    if (!snow) jumpLeft = 0.7; else jumpLeft -= dt;
+    if ((!snow || (thread && !thread.there(s, l) && jumpLeft > 0)) && (jumpWait += dt) < 6) {
+      if (before <= 0.4 && jumpWait > 0.4) competition.call(`On the way to ${to.name}`);
+      return;
+    }
+  }
+  jumpWait = 0;
   jumpAsked = false;
   jumpedTo = to.slot;
   foot.end();
   keepBest();
   runJumped = true;
-  const f = friends.at[to.slot]!;
   // Flying: onto the skid beside them, if there is room.
   if (f.doing >= Doing.Flying) { boardFriend(to.slot); return; }
   if (heliRide.active) return;
@@ -2114,7 +2135,7 @@ function jumpToFriend(): void {
     physics.state.time = time;
   } else {
     const at = besideFriend(crewWorld, f, others, riderS, getUpGs, landing);
-    physics.getUp(at.x, at.z, at.dirX, at.dirZ, at.speed, f.rush);
+    physics.getUp(at.x, at.z, at.dirX, at.dirZ, at.speed, f.rush, at.y);
   }
   riderS = landing.s;
   riderL = landing.l;
