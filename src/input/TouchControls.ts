@@ -64,6 +64,7 @@ export class TouchControls {
   private readonly friend: HTMLElement;
   private readonly grab: HTMLElement;
   private readonly brake: HTMLElement;
+  private readonly jump: HTMLElement;
   private readonly moves: (TypedMove | null)[] = [];
   private againId = -1;
   private againTime = 0;
@@ -90,7 +91,7 @@ export class TouchControls {
       this.sticks.push({ ring: add(i ? 'ring' : 'ring steer'), knob: add(i ? 'knob' : 'knob steer'), axis: i * 2, id: -1, cx: 0, cy: 0, x: 0, y: 0, kx: 0, ky: 0, homeX: 0, homeY: 0, drawn: -1 });
     }
     const key = (cls: string, text: string, index: number, reach: number): HTMLElement => { const el = add(`key ${cls}`, text); this.keys.push({ el, index, reach, x: 0, y: 0, id: -1 }); return el; };
-    key('jump', 'JUMP', PAD.A, 62);
+    this.jump = key('jump', 'JUMP', PAD.A, 62);
     this.brake = key('brake', 'BRAKE', PAD.LT, 46);
     this.grab = key('grab', 'GRAB', PAD.X, 46);
     // Super moves: the feet out of the bindings (the pad's LB / RB). They only do anything in the air and on rails, and only light up there.
@@ -258,10 +259,11 @@ export class TouchControls {
   private word = 'GRAB';
 
   /** What the grab key does here: a grab, taking the helicopter at the start, or skipping the flight. */
-  grabIs(word: 'GRAB' | 'HELI' | 'SKIP'): void {
+  grabIs(word: 'GRAB' | 'HELI' | 'SKIP' | 'SLED' | 'OFF'): void {
     if (word === this.word) return;
     this.word = this.grab.textContent = word;
     this.brake.textContent = word === 'SKIP' ? 'DOWN' : 'BRAKE';
+    this.jump.textContent = word === 'OFF' ? 'GAS' : 'JUMP';
   }
 
   /** Once per rendered frame. `show` false hides the controls (menu up, headset on) and lets every finger go; `air`: the rider is in the air or on a rail (the foot keys light up). */

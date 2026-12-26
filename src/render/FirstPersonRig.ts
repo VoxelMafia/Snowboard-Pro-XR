@@ -177,6 +177,8 @@ export class FirstPersonRig {
     return p.sub(this.overAt).applyQuaternion(this.back.copy(this.over).invert()).add(this.overAt);
   }
 
+  /** At the bar of a snowmobile: where the two hands hold it, render space. */
+  grips: readonly THREE.Vector3[] | null = null;
   /**
    * Desktop: pose the visible body under the camera, after flips and presses have moved the board.
    * The leading hand reaches down the line, the other rides out over the toe edge; both counter
@@ -251,6 +253,7 @@ export class FirstPersonRig {
       if (this.flyS > 0) this.tmpV.lerp(this.onBoard((i === 0 ? -0.1 : 0.1) * this.tip, 0.05, -0.72 * this.tip), this.flyS);
       if (this.liftS > 0) this.tmpV.lerp(this.onBoard(-0.13, 0.02, i === 0 ? -0.36 : 0.36), this.liftS);
       if (this.stuntHands[i]! > 0) this.tmpV.lerp(this.stuntAt[i]!, this.stuntHands[i]!);
+      if (this.grips) this.tmpV.copy(this.grips[i]!);
       hand.x = this.tmpV.x; hand.y = this.tmpV.y; hand.z = this.tmpV.z;
     }
     this.pov.update(this.head.position, up, this.ahead, t, this.front.multiplyScalar(-1), feet[0]!, feet[1]!, this.hands[0]!, this.hands[1]!, true, this.chest);
@@ -264,7 +267,7 @@ export class FirstPersonRig {
     else { this.pov.group.quaternion.identity(); this.pov.group.position.set(0, 0, 0); }
     this.bootsWithFeet();
     // Loosely open while riding, closed round the board's edge in a grab.
-    for (const i of [0, 1] as const) this.pov.fingers.pose(i, this.pov.gloves[i], 0.34 + 0.5 * Math.max(uk, this.flyS, this.liftS, this.gripS, hold && hold.arm === i ? gk : 0));
+    for (const i of [0, 1] as const) this.pov.fingers.pose(i, this.pov.gloves[i], 0.34 + 0.5 * Math.max(this.grips ? 1 : 0, uk, this.flyS, this.liftS, this.gripS, hold && hold.arm === i ? gk : 0));
   }
 
   /** 1 while a foot goes out of its binding or back in: the hands are down at the straps. */

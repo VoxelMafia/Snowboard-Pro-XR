@@ -60,6 +60,10 @@ const POSES = {
   superman: { speed: 12, air: true, grab: 1, grabKind: 'Nose grab', feetOut: [1, 1], superLook: 'Superman' },
   split: { speed: 12, air: true, grab: 1, grabKind: 'Indy', feetOut: [1, 1], superLook: 'No-foot' },
   boardUp: { speed: 12, air: true, feetOut: [1, 1], boardOff: 1, superLook: 'Board-off' },
+  /** At the bar of a snowmobile: straight on, and laid into a turn either way (the board folded away). */
+  drive: { speed: 8, drive: { steer: 0, lean: 0, push: 0.4 } },
+  driveLeft: { speed: 8, drive: { steer: 1, lean: 0.45, push: 0.2 } },
+  driveRight: { speed: 8, drive: { steer: -1, lean: -0.45, push: 0.2 } },
 } satisfies Record<string, Partial<RiderPose>>;
 export type CrewPose = keyof typeof POSES;
 const POSE_NAMES = Object.keys(POSES) as CrewPose[];
