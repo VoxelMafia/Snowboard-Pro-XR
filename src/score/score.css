@@ -16,8 +16,26 @@ body:has(.touchpad) .score-hud { top: calc(60px + env(safe-area-inset-top)); }
   -webkit-text-stroke: .13em #0b1a2e; paint-order: stroke fill;
   text-shadow: 0 .09em .12em rgba(0, 0, 0, .7), 0 0 6px rgba(255, 255, 255, .85), 0 0 16px rgba(70, 140, 215, .8), 0 0 30px rgba(70, 140, 215, .4);
 }
-.score-hud .pts { font-size: 36px; line-height: 1.1; }
-.score-hud .sub { min-height: 22px; font-size: 19px; opacity: .95; -webkit-text-stroke-width: .16em; }
+.score-hud .pts { font-size: 36px; line-height: 1.1; display: flex; justify-content: flex-end; height: 1.1em; }
+/* The points are a counter: every digit is a strip of ten that slides in its cell, units first. The strips keep their
+   distance, so the glow round one digit never shows a piece of the next, and fade out at the cell's edge. */
+.score-hud .place, .score-hud .comma { display: none; }
+.score-hud .counts .place.on { display: block; width: .51em; height: 1.1em; box-sizing: content-box; padding: .2em .5em; margin: -.2em -.5em; -webkit-mask-image: var(--slot); mask-image: var(--slot); }
+.score-hud .pts { --slot: linear-gradient(transparent, #000 .26em, #000 calc(100% - .24em), transparent); }
+.score-hud .counts .comma.on { display: block; width: .24em; }
+.score-hud .counts .plain { display: none; }
+.score-hud .strip { display: block; transition: transform .75s cubic-bezier(.2, 1.25, .35, 1) var(--turn, 0ms); }
+.score-hud .strip i { display: block; height: 1.7em; font-style: normal; text-align: center; }
+.score-hud .pts[data-won="0"] { animation: won-a 1.1s ease-out; }
+.score-hud .pts[data-won="1"] { animation: won-b 1.1s ease-out; }
+@keyframes won-a { 0% { color: #ffbe32; transform: scale(1.1); } 30% { color: #ffbe32; } 100% { color: #fff; transform: none; } }
+@keyframes won-b { 0% { color: #ffbe32; transform: scale(1.1); } 30% { color: #ffbe32; } 100% { color: #fff; transform: none; } }
+.score-hud .pts { transform-origin: 100% 50%; }
+.score-hud .sub { min-height: 22px; font-size: 19px; -webkit-text-stroke-width: .16em; }
+.score-hud .sub b { font-weight: 400; color: #ffc545; margin-right: .45em; }
+/* The time left to link the next trick. */
+.score-hud .bar { height: 2px; width: 84px; margin: 3px 0 0 auto; border-radius: 1px; background: #ffc545; box-shadow: 0 0 0 1px rgba(11, 26, 46, .55), 0 0 8px rgba(255, 197, 69, .8); transform-origin: 100% 50%; }
+@media (prefers-reduced-motion: reduce) { .score-hud .strip { transition: none; } .score-hud .pts[data-won] { animation: none; } }
 .score-hud .list { margin-top: 6px; font-size: 13px; }
 .score-hud .row { display: grid; grid-template-columns: 1.4em minmax(0, 9.5em) 4.6em; gap: 0 .5em; opacity: .72; }
 .score-hud .row.me { opacity: 1; font-weight: 700; }

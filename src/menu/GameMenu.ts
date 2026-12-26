@@ -489,7 +489,7 @@ export class GameMenu {
     this.root.hidden = !this.open;
     document.body.classList.toggle('menu-open', this.open);
     if (!this.open) return;
-    this.root.dataset.page = this.page;
+    this.root.dataset.page = this.dressed ? 'rider' : this.page; // (the map's page is laid out over the whole screen, the rider's is not)
     this.root.classList.toggle('inside', this.inside);
     this.root.classList.toggle('dressing', this.dressed);
     for (const c of this.choices) c.draw();

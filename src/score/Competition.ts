@@ -2,6 +2,7 @@ import type { FlagStore } from '../flow/DreamPolicy';
 import { ROOM_SIZE, type Room } from '../net/Room';
 import type { Callout, TrickTracker } from '../training/TrickTracker';
 import { Leaderboard } from './Leaderboard';
+import { COMBO } from './Scoring';
 
 const KEY = 'sbx.scoreBest';
 /** Lines of the leaderboard shown while riding. */
@@ -74,6 +75,19 @@ export class Competition implements Words {
   trickSeq = 0;
   trickText = '';
   trickPoints = '';
+  /** The multiplier it brought the chain to, "x3"; '' for a trick on its own. */
+  trickChain = '';
+  /** What the line is: a trick, a small thing (an edge saved, a hop), a fall, or a call that is no trick (a countdown, a finish). */
+  trickKind: 'trick' | 'small' | 'fall' | 'call' = 'trick';
+  /** Moves with every chain of two tricks or more that is banked: "Combo x3" and what it brought, "+4,530". */
+  bankSeq = 0;
+  bankName = '';
+  bankText = '';
+  /** Seconds left before the chain banks, as a share of the whole (0 without a chain). */
+  get chainLeft(): number {
+    const c = this.tracker.chain;
+    return c.links > 1 ? Math.max(0, Math.min(1, c.timer / COMBO.window)) : 0;
+  }
   /** The short leaderboard: `listCount` lines, the local rider's at `listMine` (-1: none). */
   listCount = 0;
   listMine = -1;
@@ -91,7 +105,7 @@ export class Competition implements Words {
   constructor(private readonly tracker: TrickTracker, private readonly store: FlagStore) {
     this.load();
     tracker.onTrick = (c) => this.onTrick(c);
-    tracker.onBank = (p) => this.onBank(p);
+    tracker.onBank = (p, links) => this.onBank(p, links);
     tracker.onDrop = () => { this.comboText = ''; this.version++; };
   }
 
@@ -169,6 +183,8 @@ export class Competition implements Words {
   call(text: string, small = ''): void {
     this.trickText = text;
     this.trickPoints = small.toUpperCase();
+    this.trickChain = '';
+    this.trickKind = 'call';
     this.trickSeq++;
   }
 
@@ -178,13 +194,18 @@ export class Competition implements Words {
     this.trickPoints = c.points > 0 ? `+${points(c.points)}` : '';
     this.trickSeq++;
     if (c.points > this.best) { this.best = c.points; this.trick = c.trick.slice(0, 40); this.news = true; }
+    this.trickKind = c.verdict === 'BAIL' ? 'fall' : c.points > 0 && c.points < 150 ? 'small' : c.points > 0 ? 'trick' : 'call';
     const chain = this.tracker.chain;
+    this.trickChain = c.points > 0 && chain.multiplier > 1 ? `x${chain.multiplier}` : '';
+    if (chain.links > 0) this.chainTimes = chain.multiplier;
     const combo = chain.links > 1 ? `x${chain.multiplier}  ${points(chain.value)}` : '';
     if (combo !== this.comboText) { this.comboText = combo; this.version++; }
   }
 
-  private onBank(banked: number): void {
+  private chainTimes = 1;
+  private onBank(banked: number, links: number): void {
     if (this.paused) return;
+    if (links > 1) { this.bankName = this.chainTimes > 1 ? `Combo x${this.chainTimes}` : 'Combo'; this.bankText = `+${points(banked)}`; this.bankSeq++; }
     this.score += banked;
     if (banked > this.combo) this.combo = banked;
     this.pointsText = points(this.score);
