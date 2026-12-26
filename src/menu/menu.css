@@ -31,6 +31,7 @@
 .menu button { cursor: pointer; min-height: 2.5em; padding: .3em 1em; font-weight: 650; text-align: left; border: 0; border-radius: .2em; background: rgba(255, 255, 255, .14); }
 .menu button:disabled { cursor: default; color: var(--mist); }
 .menu button.main { background: var(--snow); color: var(--ink); }
+.menu button.main:disabled { background: rgba(255, 255, 255, .14); color: var(--mist); }
 .menu input[type=text] { width: 100%; min-width: 0; min-height: 2.5em; padding: .3em .9em; border: 1px solid rgba(255, 255, 255, .5); border-radius: .2em; background: rgba(6, 12, 24, .7); -webkit-user-select: text; user-select: text; }
 .menu input::placeholder { color: #a9b8ca; opacity: 1; }
 .menu .code { text-transform: uppercase; letter-spacing: .2em; font-weight: 700; }
@@ -294,6 +295,8 @@
   .menu .track i[class=''] { display: none; }
   .menu .track i:not([class=''])::before { font-size: 10px; }
 }
+/* (a low, wide window has no room left under the settings) */
+@container menu (max-height: 560px) and (min-width: 940px) { .menu .kept { display: none; } }
 @container menu (max-height: 340px) {
   .menu .stack { gap: .35em; }
 }

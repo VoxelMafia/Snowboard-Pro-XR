@@ -143,6 +143,9 @@ import { iceWallPush } from './terrain/IceWallPush';
 import { tunnelWalls } from './terrain/TunnelWalls';
 import { TunnelRails } from './terrain/TunnelRails';
 import { stableShadows } from './render/StableShadows';
+import { OfflineApp, VERSION, newestVersion } from './app/Offline';
+
+await newestVersion(); // (loads the page again when a newer one is on the device: before anything is built)
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
@@ -305,6 +308,16 @@ room.onOtherMountain = (other, code, faces) => {
   const to = roomAddress(location.search, other, faces, code);
   if (to) location.search = to;
   return to !== null;
+};
+room.version = VERSION;
+/** The game kept on this device: rides without a connection, and newer versions fetched beside it. */
+const app = new OfflineApp();
+room.onNewerGame = async (code, wanted) => {
+  if (!await app.fetchNewer() || !wanted()) return false;
+  const to = new URLSearchParams(location.search);
+  to.set('room', code);
+  if (`?${to}` === location.search) location.reload(); else location.search = `?${to}`;
+  return true;
 };
 addEventListener('pagehide', () => room.leave());
 const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0, crashed: false };
@@ -470,6 +483,8 @@ if (params.get('emulate')) {
 const vrButton = await xr.manager.makeButton();
 vrButton.prepend(rideButton(vrRide));
 const menu = new GameMenu(room, settings, browserStore(), vrButton, competition);
+menu.setApp(app);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && menu.open) app.look(); });
 if (!useMenu) { document.body.appendChild(vrButton); Object.assign(vrButton.style, { position: 'fixed', bottom: '20px', left: '20px', zIndex: '20' }); }
 
 // --- Floating origin: render space = world - origin, re-centred every 1 km. ---------------
@@ -1996,6 +2011,7 @@ void Promise.race([Promise.all([post ? post.warm(snowFirst) : warmScene(renderer
       setTimeout(() => document.getElementById('start')?.remove(), 1000);
     }));
     markStage('the first frames');
+    void app.start();
     setTimeout(() => markStage('ok'), 20000);
     // Its shaders in good time too, but not before the first pictures: they take longer.
     if (mine) setTimeout(() => void (post ? post.warm([mine], false) : warmScene(renderer, scene, camera, null, [mine], false)).catch(() => undefined), 2500);
@@ -2304,6 +2320,7 @@ function openMenu(): void {
   applyView();
   desktop.letGo();
   menu.show(room.state === 'in' ? 'friends' : 'ride', !(flow.state === 'hold' && physics.state.holding));
+  app.look();
 }
 /** Another go from the top: alone at once, on a track with friends when they are in. */
 const rideAgain = (): boolean => campaign.again() || flow.restart();

@@ -19,6 +19,9 @@ const fill = () => {
   const names = ['Sunset Triple', 'Timber Line', 'Twin Lips', 'Crevasse', 'The Long One', 'Hip King', 'Glow Pipe', 'Double Barrel', 'The Wall', 'Gorge Rail', 'Ropeway', 'Neon Tubes', 'Skylight', 'Corkscrew', 'Three Mouths', 'Boardercross', 'Canyon Race', 'Avalanche Race', 'Spine Wall', 'Pillow Drop', 'The Last Line'];
   const levels = ['Slopestyle', 'Big Air', 'Halfpipe', 'Rails and tubes', 'Bobsled tunnels', 'Races', 'Freeride finals'];
   let current = 't6';
+  // The game as an app, with what it can have to say in the bar.
+  window.__app = (now) => menu.setApp?.({ online: true, update: 'none', kept: true, install: 'no', onChange: null, askInstall() {}, restart() {}, ...now });
+  window.__app({});
   menu.setTracks({ list: () => names.map((name, i) => ({ id: `t${i}`, name, chapter: levels[Math.floor(i / 3)], highlight: 'Tighter and tighter, then the lip', medal: i < 9 ? i % 4 : 0, best: i < 9 ? '128,400' : '', locked: i > 11 ? `Win 2 more medals in ${levels[Math.floor(i / 3) - 1]}` : '' })),
     get current() { return current; }, canPick: true, pick: (id) => { current = id; }, address: (url) => `${url}&track=${current}`, get next() { return current; }, suggested: 't6', rider: { level: 27, points: 1284000 },
     top: () => Array.from({ length: 10 }, (_, i) => ({ name: `Longname Rider ${i}`, points: 128400 - 900 * i, me: i === 3 })) });
@@ -67,7 +70,10 @@ for (const [width, height] of SIZES) {
   const line = [];
   for (const [what, set] of [
     ['ride', () => { window.__lobby(false); window.__game.menu.show('ride', false); }], ['paused', () => window.__game.menu.show('ride', true)],
+    ['offline', () => { window.__app({ online: false }); window.__game.menu.show('ride', false); }], ['offline friends', () => window.__game.menu.show('friends')],
+    ['update', () => { window.__app({ update: 'ready' }); window.__game.menu.show('ride', false); }], ['update held', () => window.__app({ online: false, update: 'blocked' })], ['install', () => window.__app({ install: 'ask' })],
     ['vr', () => {
+      window.__app({});
       const vr = document.querySelector('.vr-enter'); vr.hidden = false;
       // (the switch for the kind of VR ride, where the build has none yet)
       if (!vr.querySelector('.vr-ride')) vr.insertAdjacentHTML('afterbegin', '<button type="button" class="vr-ride"><strong>VR ride: calm</strong><span>From behind the rider, slower, sitting down. Your first ride lasts one minute. Press for the full ride.</span></button>');
