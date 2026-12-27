@@ -25,6 +25,18 @@ export class Wedged {
   }
 }
 
+/** Slower than this (m/s) and touched by the ice within this long (s): the slope holds them against it. */
+const STILL = 2, TOUCHED = 0.25;
+
+/** Watches a rider at the walls of ice: step() is true while the slope holds one there who neither brakes nor falls. No key has to be pressed for it: nobody stands still on a slope of their own will without braking. */
+export class Pinned {
+  private touched = 0;
+  step(dt: number, touching: boolean, speed: number, state: { grounded: boolean; crashed: boolean; holding: boolean }): boolean {
+    this.touched = touching ? TOUCHED : this.touched - dt;
+    return this.touched > 0 && speed < STILL && state.grounded && !state.crashed && !state.holding;
+  }
+}
+
 /** How far a way out may lie, how much lower, and how much its snow has to fall away from there, metres. */
 const REACH = 64, STEP = 4, LOWER = 2, FALLS = 3, RUN = 18;
 const xz = new Float64Array(2);
