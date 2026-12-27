@@ -97,7 +97,7 @@ function own(c: Cave, u: number): number { return smooth((u - 1) / EASE_IN) * sm
 function cup(e: number): number { const q = Math.max(0, (e - CUP_FLAT) / (1 - CUP_FLAT)); return CUP * q * q; }
 
 /** Half-width of a volume's vault. */
-function wide(c: Cave, a: Lane, u: number): number { return read(a.w, u) + SIDE + (CUT_SIDE - SIDE) * (1 - smooth((u - 36) / 64) * smooth((c.len - 14 - u) / 30)); }
+export function wide(c: Cave, a: Lane, u: number): number { return read(a.w, u) + SIDE + (CUT_SIDE - SIDE) * (1 - smooth((u - 36) / 64) * smooth((c.len - 14 - u) / 30)); }
 
 /** A tube's floor at x, m over the run. */
 function tubeFloor(a: Lane, u: number, x: number): number { return read(a.f, u) + cup(Math.abs(x - read(a.c, u)) / read(a.w, u)); }

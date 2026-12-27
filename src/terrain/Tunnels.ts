@@ -7,6 +7,7 @@ import type { Feature, FeaturePlacer } from './FeaturePlacer';
 import { SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import { FREE_LINES } from './FreerideDesigner';
 import { type Cave, caveField, caveFloor, caveSnow, overCut, read, wayAt } from './halls/Cave';
+import { fromCuts } from './halls/HallCuts';
 
 /**
  * Laid-out sections kept, the oldest dropped first. Beside a ridge of the mountain about 270 are wanted at once (two
@@ -311,6 +312,10 @@ export class Tunnels {
       routes: c.ways.map((w, q) => ({ side: q === 0 ? -1 : 1, lifted: false, kick: NaN, from: w.lane.from, to: w.lane.to })),
     }));
   }
+  /** The halls on this mountain. */
+  get halls(): readonly Cave[] { return this.caves.map((t) => t.cave!); }
+  /** The floor of the way everybody comes into hall t by, at s, m. */
+  hallFloor(t: Tunnel, s: number): number { return this.fp.runY(s) + read(t.cave!.ways[0]!.lane.f, s - t.sa); }
   /** The snow on a tunnel's floor at (s, l): blown in and soft, or as a hall has it. */
   caveSnow(s: number, l: number): GroundSample['surface'] { const t = this.caveAt(s, l); return t ? caveSnow(t.cave!, s) : 'powder'; }
   /** The hall whose air reaches (s, l), if any. */
@@ -1131,6 +1136,7 @@ export class Tunnels {
 
   /** How far (s) lies in from the system's nearer end, m (a roof kicker's far end is its hole). */
   fromMouth(t: Tunnel, s: number): number {
+    if (t.cave) return fromCuts(t.cave, s - t.sa);
     return Math.min(s - t.sa - (t.routes[0]!.from ?? 0), t.end !== undefined ? t.sa + t.end - s : t.sb - s);
   }
 

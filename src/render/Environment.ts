@@ -231,6 +231,9 @@ export class Environment {
     scene.add(this.flareAnchor);
   }
 
+  /** Sky, range and flare: what is never seen from deep inside a hall. (The flare's own light stays: the number of lights is built into every shader.) */
+  get far(): THREE.Object3D[] { return [this.sky, this.ranges, ...this.flareAnchor.children]; }
+
   /** Where the range's middle height is held, scene metres (null: at the viewer's height, climbing as they come down). */
   rangeY: number | null = null;
 

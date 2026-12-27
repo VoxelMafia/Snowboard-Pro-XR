@@ -170,6 +170,7 @@ import { OnFoot } from './foot/OnFoot';
 import { buildMountainViews } from './app/MountainViews';
 import { roomAddress, runsFrom, wholeMountain } from './app/WhichMountain';
 import { TunnelProps } from './render/TunnelProps';
+import { HallMesh } from './render/HallMesh';
 import { IceWallView } from './render/IceWallView';
 import { iceWallPush } from './terrain/IceWallPush';
 import { tunnelWalls } from './terrain/TunnelWalls';
@@ -832,6 +833,12 @@ if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: 
 const aurora = params.get('aurora') === '0' ? null : new Aurora(SUN_DIR);
 if (aurora) scene.add(aurora.mesh);
 if (params.has('debug')) (window as unknown as { __aurora: unknown }).__aurora = aurora;
+// The halls under the snow (?halls=1): their own mesh, and the world outside left out while the rider is deep in one.
+const halls = new HallMesh({
+  scene, halls: features.tunnels.halls, runY: (s) => features.runY(s), spline, material: terrainView.material, cell: quality.nearCell, thread: mountains[0] ?? null,
+  outside: [terrainView.group, farView?.group, wholeView?.group, kickerView.group, railView.group, iceView?.group, mountainAir?.sea, ...env.far,
+    resort.group, living?.group, vehicles?.group, heli?.group, chairLift?.group, gondola?.group, snowfall.points],
+});
 const auroraAt = new THREE.Vector3();
 // Shooting stars after dark (?moments=0 off). The glitter after a long air is off: Darius took it out.
 const moments = params.get('moments') === '0' ? null : new DreamMoments(quality.name !== 'desktop' ? 160 : 320);
@@ -2213,6 +2220,7 @@ function renderFrame(alpha: number): void {
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);
   foot.frame(dt, origin);
   if (foot.active) foot.park(rig.board, origin);
+  halls.frame(riderS, riderL, s.position.y, camera.getWorldPosition(eyePos), origin);
   renderer.info.reset();
   if (post) post.dream = flow.state === 'dream' ? 1 : 0;
   ownShade?.draw(renderer, (riderModel.root.visible ? riderModel : xr.active ? xr.rig.body : rig.pov).centre(ownShadeAt), SUN_DIR);

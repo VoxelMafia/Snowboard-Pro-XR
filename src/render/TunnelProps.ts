@@ -140,6 +140,7 @@ export class TunnelProps {
       const route = t.routes[r]!;
       for (let u = (route.from ?? 0) + 10; u < (route.to ?? len) - (t.end !== undefined ? 24 : 8); u += 12) {
         if (route.sky && (u < 28 || u > route.sky.down)) continue; // (a chute's open top and its way into the gallery stay dark)
+        if (t.cave && u > t.cave.room.from && u < t.cave.room.to) continue; // (a hall's lanes have no walls to set them in)
         const s = t.sa + u, p = tn.at(t, route, s), c = p.c, w = p.w, cosA = p.cosA, hall = p.hall;
         const f = floorOf(r, s);
         for (const sd of [-1, 1]) {
