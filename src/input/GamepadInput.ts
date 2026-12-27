@@ -126,8 +126,16 @@ export const DEFAULT_PAD: PadTuning = {
   deadzone: 0.16, curve: 3, even: 0.5, edgeRate: 8, chargeTime: 0.4, windTime: 0.4, corkSpin: 0.8, brakeAngle: STOP_ACROSS, airEdge: 0.3, autoSpot: 0.7,
   maxEdge: 0.85, smooth: 0.03, press: 0.4, steer: 0.3, butterAt: 0.35,
 };
-/** Thrown rotation: seconds of held stick for the hardest throw, and seconds a wind-up outlasts the stick (thumb and jump button are never let go at once). */
-const THROW_WIND = 0.55, THROW_KEEP = 0.18;
+/** Thrown rotation: seconds of held stick for the hardest spin and flip, and seconds a wind-up outlasts the stick (thumb and jump button are never let go at once). */
+const THROW_WIND = 0.55, THROW_WIND_FLIP = 0.35, THROW_KEEP = 0.35;
+/**
+ * Nobody hits the lip to the frame. A jump held up to it (let go at most LATE_JUMP s before, or pressed that soon after)
+ * may still be wound up for LATE s of the air, faster than on the snow (LATE_WIND s for all of a spin, LATE_FLIP for a flip); and one let go too early,
+ * that only gave a hop, is remembered for EARLY s: the next lip throws it.
+ */
+const LATE = 0.35, LATE_JUMP = 0.25, LATE_WIND = 0.3, LATE_FLIP = 0.15, EARLY = 0.8, HOP = 0.5;
+/** Holding the stick forward this long is riding fast, not winding up a frontflip, s. */
+const HABIT = 0.7;
 /** How far the stick alone pulls a thrown rider's arms in or out, of a full tuck. */
 const ARMS = 0.4;
 
@@ -145,6 +153,12 @@ export class GamepadRider {
   /** Spins and flips are thrown from the take-off (RiderInputState.thrown) instead of driven in the air. */
   throws = false;
   private keep = 0;
+  /** Seconds since the jump was last held, and whether that was close enough to this take-off to belong to it; what the last jump threw, and how long ago. */
+  private jumpAge = 9;
+  private jumpTook = false;
+  private lastSpin = 0;
+  private lastFlip = 0;
+  private lastAge = 9;
   /** True once the player has touched the pad; stays true while it is connected. */
   engaged = false;
   /** Pad seen this sample (may still be untouched). */
@@ -209,6 +223,17 @@ export class GamepadRider {
     for (let i = 0; i < 4; i++) if (fresh & (1 << i)) m.press(i);
   }
 
+  /** On the snow after a jump let go too early: its throw is still wound up. */
+  private early = false;
+  private remember(dt: number, air: boolean, railed: boolean, pop: number, held: boolean, airTime: number): void {
+    this.lastAge += dt;
+    if (pop > 0) { this.lastSpin = this.wound; this.lastFlip = this.woundFlip; this.lastAge = 0; }
+    // A real air, a turn that came round, or a new wind-up: that one is done with.
+    if (railed || held || (air && (airTime > HOP || Math.abs(this.ride?.state.spinAngle ?? 0) > 1))) this.lastAge = 9;
+    this.early = !air && !railed && pop === 0 && this.lastAge < EARLY;
+    if (this.early) { this.wound = this.lastSpin; this.woundFlip = this.lastFlip; }
+  }
+
   /** Merge the pad into `out` (already filled by the keyboard). Returns true when the pad is driving. */
   apply(dt: number, out: RiderInputState): boolean {
     const pad = (this.pad = this.source());
@@ -217,6 +242,7 @@ export class GamepadRider {
       this.engaged = this.wasEngaged = false;
       this.edge = this.foreAft = this.crouch = this.wound = this.woundFlip = 0;
       this.crouchHeld = false;
+      this.jumpAge = this.lastAge = 9;
       return false;
     }
     const t = this.tune, b = pad.buttons, ride = this.ride, st = ride?.state;
@@ -295,34 +321,43 @@ export class GamepadRider {
     }
     if (held && !this.crouchHeld) this.bentInAir = air && !railed;
     this.crouchHeld = held;
+    this.jumpAge = held ? 0 : this.jumpAge + dt;
+    if (!air) this.jumpTook = false;
+    else if (airTime < LATE_JUMP && this.jumpAge < LATE_JUMP) this.jumpTook = true;
+    // The take-off is not over yet: this jump may still be wound up.
+    const late = this.throws && air && !railed && airTime < LATE && this.jumpTook;
 
     // Spin: the stick winds the shoulders (+ wind-up spins left, so stick right is negative).
     // The longer it is held before the pop, the more spin goes into the take-off.
     // A spin takes a clear push, past half way: up to there the stick only steers, on the snow and over every bump.
-    const wide = clamp((Math.hypot(lxNow, lyNow) - 0.55) / (this.throws ? 0.4 : 0.3), 0, 1), tiltL = sector(lxNow, lyNow);
+    // (A flip is thrown by a shorter push than a spin: up and down the stick does not steer.)
+    const tiltL = sector(lxNow, lyNow), far = Math.hypot(lxNow, lyNow);
+    const wide = clamp(!this.throws ? (far - 0.55) / 0.3 : tiltL > 0 ? (far - 0.4) / 0.35 : (far - 0.55) / 0.4, 0, 1);
     this.leanTime = Math.abs(lyNow) < 0.3 ? 0 : this.leanTime + dt;
     if (!held && !air && pop === 0) this.flipOpen = false;
-    else if (this.leanTime < 0.3) this.flipOpen = true;
+    else if (this.leanTime < (this.throws ? HABIT : 0.3) || (this.throws && lyNow > 0)) this.flipOpen = true;
     const flipL = this.flipOpen && tiltL > 0 && (held || (air && !railed)) ? Math.sign(lyNow) * -wide : 0;
     const ry = flipL;
     const side = tiltL < 2 ? Math.sign(lxNow) * wide : 0;
     let spinX = 0;
     if (railed) spinX = Math.abs(lx) > 0.4 ? lx : 0; // (the right stick butters the board round instead, below)
-    else if (air) spinX = this.spinOpen ? side : 0;
+    else if (air) spinX = this.spinOpen || late ? side : 0;
     else if (held) spinX = side;
     const turnL = Math.max(Math.abs(spinX), Math.abs(flipL));
     if (ry !== 0) spinX *= t.corkSpin;
     if (air && (spinX !== 0 || ry !== 0)) this.spunAir = true;
     const windT = -spinX;
-    const k = Math.min(1, dt / (this.throws ? THROW_WIND : t.windTime));
+    const k = Math.min(1, dt / (late ? LATE_WIND : this.throws ? THROW_WIND : t.windTime));
+    const kf = this.throws ? Math.min(1, dt / (late ? LATE_FLIP : THROW_WIND_FLIP)) : k;
     this.keep = this.throws && turnL === 0 ? this.keep + dt : 0;
     // (In the air a throw is spent: what the stick does there is no wind-up. Only a jump let go a touch late still has it.)
-    const kept = this.throws && (air && !railed ? st!.airTime < 0.3 : this.keep > 0 && this.keep < THROW_KEEP && (held || pop > 0));
+    const kept = this.throws && (air && !railed ? airTime < LATE && !(late && turnL > 0) : this.keep > 0 && this.keep < THROW_KEEP && (held || pop > 0));
     if (kept) { /* as it was */ }
     else this.wound = windT === 0 ? this.wound * Math.max(0, 1 - dt * 10) : clamp(this.wound + Math.sign(windT - this.wound) * Math.min(Math.abs(windT - this.wound), k), -1, 1);
 
     if (kept) { /* as it was */ }
-    else this.woundFlip = ry === 0 ? this.woundFlip * Math.max(0, 1 - dt * 10) : clamp(this.woundFlip + clamp(-ry - this.woundFlip, -k, k), -1, 1);
+    else this.woundFlip = ry === 0 ? this.woundFlip * Math.max(0, 1 - dt * 10) : clamp(this.woundFlip + clamp(-ry - this.woundFlip, -kf, kf), -1, 1);
+    if (this.throws) this.remember(dt, air, railed, pop, held, airTime);
     let flip = 0;
 
     if (railed) {
@@ -365,7 +400,7 @@ export class GamepadRider {
       // Forward is always toward the end that leads (also riding switch): the charge, which rides faster.
       faT *= t.press * (1 - lean) * this.steerIn * this.lead;
       faT += (gy < -0.2 ? -1 : 1) * lean * this.lead;
-      if (!held && pop === 0) this.wound = this.woundFlip = 0;
+      if (!held && pop === 0 && !this.early) this.wound = this.woundFlip = 0;
       flip = this.woundFlip;
       // The instant answer: the feet turn the board a little the moment the stick moves; the edge then carries the turn.
       // Only when slow, where the edge alone turns lazily. At cruising speed the carve answers by itself and a
@@ -401,10 +436,10 @@ export class GamepadRider {
     if (Math.abs(this.foreAft) > 0.01) out.foreAft = this.foreAft;
     out.compression = Math.max(out.compression, this.crouch);
     out.pop = Math.max(out.pop, pop);
-    if (Math.abs(this.wound) > 0.01 && !(thrown && pop === 0)) out.windup = this.wound;
+    if (Math.abs(this.wound) > 0.01 && !(thrown && pop === 0 && !late)) out.windup = this.wound;
     out.thrown = this.throws;
     out.spin = air && !railed && !thrown ? windT : 0;
-    if (thrown) { flip = pop > 0 ? this.woundFlip : 0; spot = 0; }
+    if (thrown) { flip = pop > 0 || late ? this.woundFlip : 0; spot = 0; }
     // Stick down = backflip. Seen down the line of travel: riding switch the board's own nose points back up the hill.
     out.flip = Math.abs(flip) > 0.01 ? flip * this.lead : 0;
     out.pivot = pivot;

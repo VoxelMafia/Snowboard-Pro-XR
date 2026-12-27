@@ -35,7 +35,7 @@ export interface TrackRide {
 export interface RideNow { state: SnowboardPhysics['state']; s: number; l: number; inside: boolean; spline: SlopeSpline; features: ReturnType<typeof campaignWorld>['features']; terrain: ChunkGenerator }
 
 /** A pad rider holding a line down a track: `lane` metres off the middle, tucked (`tuck`) or checking to `keep` m/s. */
-export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane?: number; keep?: number; weave?: number; pop?: boolean; style?: boolean; trace?: string[]; /** Thrown tricks: the stick as it is wound up in the crouch here (metres from the start), or null. */ wind?: (s: number) => readonly [number, number] | null; each?: (now: RideNow) => void } = {}): TrackRide {
+export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane?: number; keep?: number; weave?: number; pop?: boolean; style?: boolean; trace?: string[]; /** Thrown tricks: the stick as it is wound up in the crouch here (metres from the start), or null. */ wind?: (s: number) => readonly [number, number] | null; /** Thrown tricks, the thumbs as they are, on the snow and in the air (metres from the start): stick, and jump held; null = just riding. */ hands?: (s: number) => readonly [number, number, boolean] | null; each?: (now: RideNow) => void } = {}): TrackRide {
   const seed = o.seed ?? 1337, world = campaignWorld(seed, o.mountain ?? true), { spline, features } = world, face = spline.heading(t.start, t.centre);
   const terrain = new ChunkGenerator(spline, { seed, seam: world.shape, decorate: (c, g) => { features.decorate(c, g); world.finish(c, g); }, surfaceAt: (s, l) => features.surfaceAt(s, l), depthAt: (s, l) => features.snowDepth(s, l), lipAt: (s, l) => features.lipAt(s, l), floorUnder: (s, l, y, h) => features.tunnels.floorUnder(s, l, y, h, height), tubeSnow: (s, l) => features.tubeSnow(s, l) }), height = (s: number, l: number): number => terrain.heightLocal(s, l);
   features.attach(terrain);
@@ -45,7 +45,7 @@ export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane
   const pad = new GamepadRider();
   pad.source = () => ({ axes, buttons, mapping: 'standard', connected: true });
   pad.ride = physics;
-  pad.throws = !!o.wind;
+  pad.throws = !!(o.wind || o.hands);
   const carve = new SetupCarve();
   const input = createInput(), loc = new Float64Array(2), at = new Vector3();
   const mid = (s: number): number => t.centre + t.mid[Math.max(0, Math.min(t.count - 1, Math.round(s - t.from)))]! + (o.lane ?? 0);
@@ -87,6 +87,8 @@ export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane
     const wound = st.grounded || st.rail ? o.wind?.(hint - t.start) : null;
     if (wound) { axes[0] = wound[0]; axes[1] = wound[1]; }
     if (o.wind) { buttons[0]!.pressed = !!wound; buttons[0]!.value = wound ? 1 : 0; }
+    const own = o.hands?.(hint - t.start);
+    if (own) { axes[0] = own[0]; axes[1] = own[1]; buttons[0]!.pressed = own[2]; buttons[0]!.value = own[2] ? 1 : 0; } else if (o.hands) buttons[0]!.pressed = !!(buttons[0]!.value = 0);
     if (o.style) pilot.sample(DT, input); else pad.apply(DT, input);
     carve.apply(DT, st, input);
     auto.apply(DT, st, terrain, input);
