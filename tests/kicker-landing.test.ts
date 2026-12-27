@@ -8,11 +8,25 @@ import { fly, flown } from '../src/terrain/KickerLanding';
 const world = campaignWorld(1337, false), { spline, features } = world, LAST = 9;
 const terrain = new ChunkGenerator(spline, { seed: 1337, seam: world.shape, decorate: (c, g) => { features.decorate(c, g); world.finish(c, g); }, depthAt: (s, l) => features.snowDepth(s, l) });
 features.attach(terrain);
-const grown: Feature[] = [];
-for (let k = 1; k <= LAST; k++) for (let b = -2; b <= 1; b++) for (const f of features.kickers(k, b)) if (f.land) grown.push(f);
+const grown: Feature[] = [], flow: Feature[] = [];
+for (let k = 1; k <= LAST; k++) for (let b = -2; b <= 1; b++) for (const f of features.kickers(k, b)) { if (f.land) grown.push(f); if (f.flow) flow.push(f); }
 const snow = (l: number) => (s: number): number => terrain.heightLocal(s, l);
 
 describe('kickers with a built landing', () => {
+  it('none is almost flat: each stands tall and throws the rider clearly out of the run-in (one into a tunnel stays under its roof)', () => {
+    const open = flow.filter((f) => f.flow !== 'entry' && f.flow !== 'needle');
+    expect(open.length).toBeGreaterThan(20);
+    for (const f of open) {
+      const ramp = f.inRun - f.runIn!;
+      expect(f.height, `kicker at ${f.s + f.inRun}/${f.lateral}`).toBeGreaterThanOrEqual(1.6);
+      if (f.height >= 2.2) expect((f.rampPow! * f.height) / ramp).toBeGreaterThan(0.3); // 17 degrees
+    }
+    // (here and there the snow below takes no longer flight)
+    const low = open.filter((f) => f.height < 2.2);
+    expect(low.length, low.map((f) => `${f.s + f.inRun}/${f.lateral}`).join(' ')).toBeLessThanOrEqual(Math.ceil(open.length * 0.05));
+    expect(open.map((f) => f.height).sort((a, b) => a - b)[open.length >> 1]!).toBeGreaterThanOrEqual(2.5);
+  });
+
   it('there are plenty, bigger than the small ones were, each with a long landing', () => {
     expect(grown.length).toBeGreaterThan(10);
     for (const f of grown) { expect(f.height).toBeGreaterThan(1.1); expect(f.land!.length).toBeGreaterThan(24); }
@@ -22,13 +36,14 @@ describe('kickers with a built landing', () => {
     const hits: number[] = [], airs: number[] = [];
     for (const f of grown) for (const dl of [0, -2, 2]) for (const v of [14, 18, 22, 26]) {
       const lip = f.s + f.inRun, y = snow(f.lateral + dl), cp = Math.cos(spline.pitch(lip)), top = y(lip - 0.02);
-      fly(y, cp, lip, top, Math.atan((top - y(lip - 1.52)) / (1.5 * cp)) + 0.07, v, true);
+      fly(y, cp, lip, top, Math.atan((top - y(lip - 1.52)) / (1.5 * cp)) + 0.09, v);
       hits.push(flown.hit); airs.push(flown.far);
     }
     hits.sort((a, b) => a - b); airs.sort((a, b) => a - b);
-    expect(hits[hits.length >> 1]!).toBeLessThan(6);
-    expect(hits[Math.floor(hits.length * 0.95)]!).toBeLessThan(10);
-    expect(airs[airs.length >> 1]!).toBeGreaterThan(9);
+    // (a fall ends in powder only from 22 m/s on)
+    expect(hits[hits.length >> 1]!).toBeLessThan(10.5);
+    expect(hits[Math.floor(hits.length * 0.95)]!).toBeLessThan(19);
+    expect(airs[airs.length >> 1]!).toBeGreaterThan(25);
   });
 
   it('whoever rides by beside the lip meets no step', () => {

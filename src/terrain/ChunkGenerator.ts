@@ -6,6 +6,8 @@ import type { SlopeSpline } from './SlopeSpline';
 
 /** How deep the powder lies on a tunnel's floor, m (deep enough to plane and spray, not to bog down). */
 const CAVE_POWDER = 0.35;
+/** Two steps of a quarter metre that rise more differently than this lie either side of a kicker's cut edge, m. */
+const EDGE_STEP = 0.15;
 
 export interface ChunkOptions {
   seed: number;
@@ -31,7 +33,9 @@ export interface ChunkOptions {
   /** The snow on a tunnel's floor at (s, l), where it is not the soft powder the wind blows in (absent, or 'powder'). */
   tubeSnow?: (s: number, l: number) => SurfaceType;
   /** Is this point the take-off of a built jump? */
-  lipAt?: (s: number, l: number) => boolean;
+  lipAt?: (s: number, l: number) => boolean | 'track';
+  /** Snow standing on the heightfield (see ChunkGenerator.wedgeAt): for a generator that is handed its chunks and never decorates one itself. */
+  wedgeAt?: (s: number, l: number) => number;
   /** Is (s, l) on a lip nobody is to pop off by itself? */
   softLipAt?: (s: number, l: number) => boolean;
   /** Where two faces of the mountain meet (MountainShape): heights there are worked out exactly, so both sides agree. */
@@ -101,6 +105,7 @@ export class ChunkGenerator implements Ground {
     this.decorateSteps = opts.decorateSteps;
     this.surfaceAt = opts.surfaceAt;
     this.depthAt = opts.depthAt;
+    this.wedgeAt = opts.wedgeAt ?? null;
     this.lipAt = opts.lipAt;
     this.softLipAt = opts.softLipAt;
     this.floorUnder = opts.floorUnder;
@@ -112,7 +117,9 @@ export class ChunkGenerator implements Ground {
 
   private readonly surfaceAt: ((s: number, l: number) => SurfaceType) | undefined;
   private readonly depthAt: ((s: number, l: number) => number) | undefined;
-  private readonly lipAt: ((s: number, l: number) => boolean) | undefined;
+  /** What stands on the heightfield with edges sharper than its grid, m: the kickers' wedges (FeaturePlacer.kickerWedge; its decorate pass sets this). */
+  wedgeAt: ((s: number, l: number) => number) | null;
+  private readonly lipAt: ((s: number, l: number) => boolean | 'track') | undefined;
   private readonly softLipAt: ((s: number, l: number) => boolean) | undefined;
   private readonly floorUnder: ((s: number, l: number, y: number, h: number) => number) | undefined;
   private readonly tubeSnow: ((s: number, l: number) => SurfaceType) | undefined;
@@ -312,8 +319,8 @@ export class ChunkGenerator implements Ground {
     // The snowpack is the top of the rideable surface, not only a drag coefficient.
     // This same height feeds collision, normals, and the renderer so deep powder has visible,
     // carveable volume instead of the rider appearing to skim a bare heightfield.
-    const depth = this.depthAt?.(s, l) ?? 0;
-    return this.spline.y(s) + this.offsetAt(s, l) + depth;
+    const depth = this.depthAt?.(s, l) ?? 0, ground = this.offsetAt(s, l); // (first: laying a chunk out says whose wedges stand on it)
+    return this.spline.y(s) + ground + depth + (this.wedgeAt === null ? 0 : this.wedgeAt(s, l));
   }
 
   sample(x: number, z: number, out: GroundSample): GroundSample {
@@ -342,7 +349,7 @@ export class ChunkGenerator implements Ground {
     return out;
   }
 
-  builtLip(x: number, z: number): boolean {
+  builtLip(x: number, z: number): boolean | 'track' {
     if (!this.lipAt) return false;
     const loc = this.spline.project(x, z, this.hintS, this.local);
     return this.lipAt(loc[0]!, loc[1]!);
@@ -369,13 +376,27 @@ export class ChunkGenerator implements Ground {
     return out.set(dhdl * tz - rz * dhdx, rz * tx - rx * tz, rx * dhdx - dhdl * tx).normalize();
   }
 
+  /**
+   * How much the snow rises from `es`, `el` before (s, l) to as far past it (`w`: the kicker's wedge there, m). Where the
+   * wedge's cut edge lies in between, only the side up to it counts, twice: taken across it, the last hand's breadth of a
+   * lip seemed to point down its cut face, and whoever touched it there was turned down into the ground.
+   */
+  private rise(w: number, s: number, l: number, es: number, el: number): number {
+    const past = this.heightLocal(s + es, l + el), before = this.heightLocal(s - es, l - el);
+    if (this.wedgeAt === null) return past - before;
+    const up = this.wedgeAt(s + es, l + el) - w, down = w - this.wedgeAt(s - es, l - el);
+    if (Math.abs(up - down) < EDGE_STEP) return past - before;
+    const here = this.heightLocal(s, l);
+    return 2 * (Math.abs(up) < Math.abs(down) ? past - here : here - before);
+  }
+
   /** World-space unit normal from local finite differences. */
   normalLocal(s: number, l: number, out: Vector3): Vector3 {
     const e = 0.25;
     const sp = this.spline;
     // dh per horizontal metre along the fall line (s is arc length, horizontal = s*cos(pitch)).
-    const dhdx = (this.heightLocal(s + e, l) - this.heightLocal(s - e, l)) / (2 * e * Math.cos(sp.pitch(s)));
-    const dhdl = (this.heightLocal(s, l + e) - this.heightLocal(s, l - e)) / (2 * e);
+    const w = this.wedgeAt === null ? 0 : this.wedgeAt(s, l);
+    const dhdx = this.rise(w, s, l, e, 0) / (2 * e * Math.cos(sp.pitch(s))), dhdl = this.rise(w, s, l, 0, e) / (2 * e);
     const a = sp.axes(s, l, this.axes);
     const tx = a[0]!, tz = a[1]!; // downhill (horizontal)
     const rx = a[2]!, rz = a[3]!; // lateral (horizontal)

@@ -184,7 +184,7 @@ const { spline, features } = world;
 const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S);
 const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); world.finish(c, g); };
 const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); yield* carSave.decorateSteps(c, g); world.finish(c, g); };
-const terrain = new ChunkGenerator(spline, { seed, decorate, decorateSteps, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l), softLipAt: (s, l) => features.softLipAt(s, l), seam: world.shape,
+const terrain = new ChunkGenerator(spline, { seed, decorate, decorateSteps, wedgeAt: features.kickerWedge, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l), softLipAt: (s, l) => features.softLipAt(s, l), seam: world.shape,
   depthAt: (s, l) => features.snowDepth(s, l),
   floorUnder: (s, l, y, h) => features.tunnels.floorUnder(s, l, y, h, terrainHeight), tubeSnow: (s, l) => features.tubeSnow(s, l),
 });

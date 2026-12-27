@@ -31,6 +31,8 @@ const RAIL_HOP = 1.8, RAIL_HOP_BLOCK = 0.3, RAIL_FLIP_SLOP = (50 * Math.PI) / 18
  */
 const THROW_OPEN = 0.5, THROW_TRIM = 0.2, CARVE_THROW = 0.6, FLIP_HARDEST = 1.8;
 const TUBE_POP = 0.75, BUMP_LOW = 0.36, BUMP_HIGH = 1.9, BUMP_SOFT = 0.9, BUMP_HARD = 0.4;
+/** The most a board that runs off a built lip is turned up to the way the lip points, rise per metre. */
+const LIP_LATE = 0.3;
 const DEG = Math.PI / 180;
 
 /** Slowest a board planes across open water, m/s (pond-skim riders hit it far faster). */
@@ -1241,7 +1243,7 @@ export class SnowboardPhysics {
     // A ledge whose drop exceeds what one step of travel could follow always launches.
     const ledge = gap > (groomer ? 1.6 : c.ledgeDrop) + speed * this.rush * dt * 0.7;
     let fly = (gap > -0.005 && s.velocity.dot(this.gs.normal) > 0.25) || (flyOff && gap > 0) || ledge;
-    if (fly && c.hopFollow > 0 && !ledge && this.followsHop(c.hopFollow)) fly = false;
+    if (fly && c.hopFollow > 0 && !ledge && this.followsHop(c.hopFollow) && this.ground.builtLip?.(s.position.x, s.position.z) !== true) fly = false;
     if (fly && c.glue > 0 && !ledge && !this.lipAhead(c.glue)) fly = false;
     if (fly) {
       this.leaveGround(input, true);
@@ -1340,6 +1342,29 @@ export class SnowboardPhysics {
     return false;
   }
 
+  /**
+   * Run off a built lip, the board leaves the way its last metre points. The legs take on a bend in the snow a little
+   * late (cfg.soak), so without this it left a kicker up to 13 degrees flatter than the kicker was shaped. The speed stays.
+   */
+  private alongLip(): void {
+    const { position: p, velocity: v } = this.state, vh = Math.hypot(v.x, v.z);
+    if (vh < 1) return;
+    const dx = v.x / vh, dz = v.z / vh;
+    // The steepest metre of the last two and a bit: the board may already hang over the edge. (Never far from the way it
+    // goes: whoever comes across a kicker from its side is not thrown up along the wall.)
+    const h = this.behind, own = v.y / vh;
+    let rise = own;
+    for (let i = 0; i < h.length; i++) {
+      h[i] = this.ground.sample(p.x - dx * i * 0.25, p.z - dz * i * 0.25, this.lipGs).height;
+      if (i >= 4) rise = Math.max(rise, h[i - 4]! - h[i]!);
+    }
+    rise = Math.min(rise, own + LIP_LATE);
+    const k = v.length() / Math.hypot(1, rise);
+    v.set(dx * k, rise * k, dz * k);
+  }
+  /** The snow's height every quarter metre back from the board (alongLip). */
+  private readonly behind = new Float64Array(10);
+
   private leaveGround(input: RiderInputState, fromLip: boolean): void {
     const s = this.state;
     // Take-off starts at the top of the snow layer, not from the board's submerged resting point.
@@ -1358,7 +1383,11 @@ export class SnowboardPhysics {
     this.grabTweak = 0;
     this.takeoffSwitch = s.switchStance;
     this.popUsed = false;
-    this.ownAir = (input.pop > 0 && !input.autoPop) || Math.abs(input.windup) > 0.3;
+    // (off a lip that was built to be flown the air is the rider's own as well: with their weight doubled they were
+    // pulled back down onto the kicker's landing right behind the lip. A campaign track's landings are laid out for that weight.)
+    const built = this.ground.builtLip?.(s.position.x, s.position.z) === true;
+    if (built && fromLip) this.alongLip();
+    this.ownAir = built || (input.pop > 0 && !input.autoPop) || Math.abs(input.windup) > 0.3;
     // Wind-up released at take-off becomes spin momentum. Rolling off a lip without popping only
     // carries a little of it (a speed-check pivot shouldn't launch an accidental 180); popping
     // (here or in coyote time) commits the full spin.
