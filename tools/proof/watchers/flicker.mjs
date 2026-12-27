@@ -310,8 +310,11 @@ export const plants = [{
   name: 'far ridges fight for depth, as they did before their fix',
   place: at('powder-ahead'),
   plant: (g) => {
+    // (src/render/FarDepth.ts taken out again: one stretch of depths for all, from 5 cm before the eye, both sides drawn)
     Object.defineProperty(g.camera, 'near', { get: () => 0.05, set() {} });
-    g.scene.traverse((o) => { const u = o.material?.uniforms; if (u?.uHazeWarm && u.uSunCol) { o.material.side = 2; o.material.needsUpdate = true; } });
+    const gl = g.renderer.getContext(); gl.depthRange(0, 1); gl.depthRange = () => {};
+    g.scene.traverse((o) => { const m = o.material; if (!m?.vertexShader?.includes('gl_Position.z = gl_Position.w - ')) return;
+      m.vertexShader = m.vertexShader.replace(/gl_Position\.z = gl_Position\.w - [^;]*;/g, ''); m.side = 2; m.needsUpdate = true; });
   },
   expect: 'flicker/range',
 }, {

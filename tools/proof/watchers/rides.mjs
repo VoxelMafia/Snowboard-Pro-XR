@@ -1,10 +1,10 @@
 // Rides the real physics on the real mountain without a browser, some hundred times faster than the clock, on lines
 // nobody took before, and reports what a player would call broken: dead stops, jumps, traps, falls for nothing, dull stretches.
-// The rides themselves are in ../rides/ride.ts. A fault counts only when other riders sent over the same spot meet it too.
+// The rides themselves are in ../headless/ride.ts. A fault counts only when other riders sent over the same spot meet it too.
 import { setFlagsFromString } from 'node:v8'; import { runInNewContext } from 'node:vm';
 import { runnerImport } from 'vite';
 
-const FILE = decodeURIComponent(new URL('../rides/ride.ts', import.meta.url).pathname).replace(/^\/(?=[a-z]:)/i, '');
+const FILE = decodeURIComponent(new URL('../headless/ride.ts', import.meta.url).pathname).replace(/^\/(?=[a-z]:)/i, '');
 let loaded;
 const rides = () => (loaded ??= runnerImport(FILE, { configFile: false, logLevel: 'error' }).then((r) => r.module));
 

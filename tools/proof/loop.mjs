@@ -48,6 +48,7 @@ function send(job) {
     // (a group of its own, so that its browser goes with it)
     const p = spawn(process.execPath, [fileURLToPath(import.meta.url), '--look'], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     let said = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { said = (said + d).slice(-6000); if (arg.loud !== undefined) process.stdout.write(d); });
+    
     const stop = setTimeout(() => { said += '\ntook too long'; try { process.platform === 'win32' ? execFileSync('taskkill', ['/pid', String(p.pid), '/t', '/f']) : process.kill(-p.pid, 'SIGKILL'); } catch { /* gone already */ } }, PATIENCE);
     p.stdin.end(JSON.stringify({ ...job, answer }));
     p.on('close', () => {

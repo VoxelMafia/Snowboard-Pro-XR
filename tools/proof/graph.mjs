@@ -42,6 +42,6 @@ export function graph(root) {
   return { reach, print, next };
 }
 
-/** A test that looks through whole folders, or runs other programs, stands on everything. */
-export const looksAround = (root, f) => /readdirSync|import\.meta\.glob|child_process/.test(fs.readFileSync(path.join(root, f), 'utf8'));
+/** A test that reads files or runs other programs may stand on anything: it is never left out. */
+export const looksAround = (root, f) => /node:fs|import\.meta\.glob|child_process/.test(fs.readFileSync(path.join(root, f), 'utf8'));
 export const allTests = (root) => fs.readdirSync(path.join(root, 'tests'), { recursive: true }).map((f) => 'tests/' + slash(String(f))).filter((f) => f.endsWith('.test.ts')).sort();

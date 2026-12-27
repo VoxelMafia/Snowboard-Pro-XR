@@ -1,5 +1,7 @@
 # Every pull request into integration, and integration itself: all tests, the type check and the build. Publishes nothing.
 # A pull request is tested as it would be once merged, so with everything that is on integration by then.
+# A test that passed before with every file it stands on exactly as now is not run again (tools/proof/tests.mjs); the last
+# check fails unless every single test has passed in this very state, now or before.
 name: Tests
 on:
   pull_request:
@@ -13,23 +15,72 @@ concurrency:
   group: tests-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 jobs:
+  plan:
+    name: What is there to test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.plan.outputs.parts }}
+    env:
+      PROOF_PASSED: ${{ github.workspace }}/.proof/passed.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache/restore@v4
+        with:
+          path: .proof/passed.json
+          key: passed-${{ github.run_id }}
+          restore-keys: passed-
+      - id: plan
+        run: |
+          mkdir -p .proof && [ -f .proof/passed.json ] || echo '{}' > .proof/passed.json
+          node tools/proof/tests.mjs --all --list
+          echo "parts=$(node tools/proof/tests.mjs --all --parts)" >> "$GITHUB_OUTPUT"
+      # (all parts have to share the work out by the same list)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plan
+          path: .proof/passed.json
+          include-hidden-files: true
+          retention-days: 1
+          overwrite: true
   tests:
-    name: Tests, part ${{ matrix.part }} of 6
+    name: Tests, part ${{ matrix.part }}
+    needs: plan
+    if: needs.plan.outputs.parts != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       # (one red part must not hide what the others would have found)
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    env:
+      PROOF_PASSED: ${{ github.workspace }}/.proof/passed.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: .proof
       - run: npm ci
-      - run: npx vitest run --shard=${{ matrix.part }}/6
+      - run: node tools/proof/tests.mjs --all --part=${{ matrix.part }}
+      - if: always()
+        run: echo "name=passed-$(echo '${{ matrix.part }}' | tr / -)" >> "$GITHUB_ENV"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.name }}
+          path: .proof/passed.json
+          include-hidden-files: true
+          retention-days: 1
+          overwrite: true
   build:
     name: Type check and build
     runs-on: ubuntu-latest
@@ -42,12 +93,28 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-  # One line to look at: green only when every part above is.
+  # One line to look at: green only when the build is, and every test has passed in this very state.
   all:
     name: All green
-    needs: [tests, build]
+    needs: [plan, tests, build]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      PROOF_PASSED: ${{ github.workspace }}/.proof/passed.json
     steps:
-      - run: test "${{ needs.tests.result }} ${{ needs.build.result }}" = "success success"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/passed
+      - id: count
+        run: node tools/proof/tests.mjs --all --merge=/tmp/passed
+      - if: always() && steps.count.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: .proof/passed.json
+          key: passed-${{ github.run_id }}-${{ github.run_attempt }}
+      - run: test "${{ needs.plan.result }} ${{ needs.build.result }}" = "success success" && test "${{ needs.tests.result }}" != "failure" && test "${{ needs.tests.result }}" != "cancelled"
