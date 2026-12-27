@@ -23,6 +23,25 @@ describe('the old ropeway on the mountain', () => {
     expect(Math.max(...ss) - Math.min(...ss)).toBeLessThan(5);
   });
 
+  it('the ruin at its top stands on the snow, on a side slope too: nobody rides through below it', () => {
+    const hanging: string[] = []; let ruins = 0;
+    // (side 2, 6 to 9 km: two of them hung 3 and 5 m in the air until 2026-12-28)
+    for (let k = 23; k <= 34; k++) for (let b = features.bandOf(lineOf(2)!.centre - 900); b <= features.bandOf(lineOf(2)!.centre + 900); b++) for (const f of features.section(k, b)) {
+      const r = f.look === 'cable' && f.piece === 0 ? features.railFor(f) : null;
+      if (!r?.mast?.crib) continue;
+      ruins++;
+      masts.look(r.a.x + 100, r.a.z); masts.look(r.a.x, r.a.z);
+      const o = solids.sources[0]!.solids.find((q) => q.stand && Math.hypot(q.x - r.a.x, q.z - r.a.z) < 3)!, c = Math.cos(o.yaw), s = Math.sin(o.yaw);
+      for (const u of [-o.hw, o.hw]) for (const v of [-o.hd, o.hd]) {
+        const x = o.x + u * c + v * s, z = o.z - u * s + v * c;
+        spline.project(x, z, f.s, at);
+        if (o.y0 > ground.sample(x, z, { height: 0, normal: { set() {} } as never, surface: 'powder', heightOnly: true }).height + 0.3) hanging.push(`${Math.round(f.s)}, ${Math.round(f.lateral)}`);
+      }
+    }
+    expect(ruins).toBeGreaterThan(8);
+    expect(hanging).toEqual([]);
+  }, 60000);
+
   it('no way of a dream line leads into one', () => {
     const near: string[] = [];
     for (const def of LINES) {

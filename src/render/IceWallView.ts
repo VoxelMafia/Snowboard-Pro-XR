@@ -3,7 +3,7 @@ import { hash2, valueNoise2 } from '../core/Rng';
 import { MAX_CORNERS, RIM, type IceBlock, type IceWall } from '../terrain/IceWalls';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
-import { BEDS_HIGH, edgesBetween, standsBack } from '../terrain/Strata';
+import { BEDS_HIGH, edgesBetween, worn } from '../terrain/Strata';
 import { makeIceMaterial } from './IceMaterial';
 import { makeStoneMaterial, STRATA_LEVEL } from './StoneMaterial';
 import { SUN_DIR } from './Sun';
@@ -57,6 +57,8 @@ const clamp01 = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 1 : v);
 
 /** From here on, m out from a wall's outline, somebody can be riding (their half width, IceWallPush). */
 const RIDDEN = 0.45;
+/** A wall's stone is looked for from so far before its outline to so far behind it, m. */
+const BEFORE = 1.5, BEHIND = 2.6;
 
 /**
  * Turns a piece of a wall into triangles, one block or one stretch of drift at a time (step), so the
@@ -237,12 +239,6 @@ export class IceMesher {
     return gone * gone * (3 - 2 * gone) * 1.35 + chip * 0.5 + (1 - up) * 0.85 + a * 0.3;
   }
 
-  /** The same for black rock: back by its bed, bulging and hollowed by wind and water in broad upright flutes, and narrower toward its top. */
-  private worn(x: number, y: number, z: number, up: number): number {
-    const flute = valueNoise2(81, x / 2.7, z / 2.7), hollow = valueNoise2(82, (x + z) / 6, y / 5);
-    return standsBack(y) * (0.85 + 0.6 * hollow) + 0.8 * flute + 0.45 * hollow + 0.3 * up * up - 0.3;
-  }
-
   private block(i: number): void {
     const b = this.wall!.blocks[i]!, near = this.detail !== FAR, fine = this.detail === NEAR, k0 = i * MAX_CORNERS, n = this.cn[i]!;
     const mass = b.mass, key = hash2(Math.round(b.s * 64), Math.round(b.l * 64)), rnd = (q: number): number => hash2(key, q) / 4294967296;
@@ -261,6 +257,8 @@ export class IceMesher {
         // (black rock is one mass: its snow runs on over every joint where both tops meet at much the same height)
         level[c] = this.wall!.stone ? (Math.abs(this.topOf(i, k0 + c, k0 + e) - this.topOf(o, k0 + c, k0 + e)) < 0.9 ? 1 : 0) : this.wall!.blocks[o]!.mass === mass && Math.abs(this.ty[o]! - high) < 1.1 ? 1 : 0;
       }
+      // (black rock goes on in the wall's next piece: no slit between the two)
+      if ((b.shut >> c) & 1) { crack[c] = Math.max(crack[c]!, high); level[c] = 1; }
       if (crack[c]! < high - 2) shut = false; else first = c; // (round from a shut side: the pattern's seam is out of sight there)
       foot = Math.min(foot, this.wg[k0 + c]!);
     }
@@ -298,10 +296,10 @@ export class IceMesher {
         qi[m] = -ix / k; qk[m] = -iz / k;
         m++;
       };
-      const worn = stone ? 0.35 : 0; // (columns of stone are worn round)
-      put(cutA ? Math.min(0.3, ((0.12 + worn + 0.5 * rnd(40 + c)) * small) / d) : 0, cutA ? 0 : 3);
+      const blunt = stone ? 0.35 : 0; // (columns of stone are worn round)
+      put(cutA ? Math.min(0.3, ((0.12 + blunt + 0.5 * rnd(40 + c)) * small) / d) : 0, cutA ? 0 : 3);
       if (free) for (let j = 1, parts = near ? Math.min(BETWEEN + 1, Math.round(d / size)) : d > 4.2 && b.h > 5 ? 2 : 1; j < parts; j++) put((j + (rnd(80 + c * 8 + j) - 0.5) * 0.6) / parts, 1);
-      if (cutB) put(1 - Math.min(0.3, ((0.12 + worn + 0.5 * rnd(40 + e)) * small) / d), 2);
+      if (cutB) put(1 - Math.min(0.3, ((0.12 + blunt + 0.5 * rnd(40 + e)) * small) / d), 2);
       round += d;
     }
     const middle = sum / m;
@@ -344,7 +342,7 @@ export class IceMesher {
         let x = qx[j]! + this.ex[i]! * t, z = qz[j]! + this.ez[i]! * t;
         // How far it stands back from the plan: open faces are broken, more so higher up; the bevel at the top.
         const ax = x + this.anchor[0]!, az = z + this.anchor[2]!, room = Math.hypot(qx[j]! - this.cx[i]!, qz[j]! - this.cz[i]!) || 1;
-        const back = stone ? Math.min(room * 0.45, open ? this.worn(ax, y + this.anchor[1]!, az, f) * small + (last ? deep * (1 + 1.4 * h2) : 0) : 0) : Math.min(room * 0.4, ((open ? this.broken(ax, y + this.anchor[1]!, az) * (0.6 + 0.5 * f) - 0.55 + 0.4 * f * f : 0) + (last ? deep * (0.6 + 1.1 * h2) : 0) + (lo >= 0 && open ? (g > lo ? Math.max(0, b.back) : Math.max(0, -b.back)) : 0)) * small);
+        const back = stone ? Math.min(room * 0.45, open ? worn(ax, y + this.anchor[1]!, az, f) * small + (last ? deep * (1 + 1.4 * h2) : 0) : 0) : Math.min(room * 0.4, ((open ? this.broken(ax, y + this.anchor[1]!, az) * (0.6 + 0.5 * f) - 0.55 + 0.4 * f * f : 0) + (last ? deep * (0.6 + 1.1 * h2) : 0) + (lo >= 0 && open ? (g > lo ? Math.max(0, b.back) : Math.max(0, -b.back)) : 0)) * small);
         this.pb[p] = back;
         x += qi[j]! * back; z += qk[j]! * back;
         px[p] = x; py[p] = y; pz[p] = z; this.pu[p] = qu[j]!;
@@ -470,16 +468,45 @@ export class IceMesher {
     return false;
   }
 
+  /** How thick the stone is behind the place behind() was last asked for, m. */
+  private thick = 0;
+  /** How far behind its outline at (s, l), which looks along (ns, nl) there, the face of a wall of stone really is, m. */
+  private behind(s: number, l: number, ns: number, nl: number): number {
+    const blocks = this.wall!.blocks;
+    let most = 0;
+    // (a rider is as wide as that: the farthest of three places side by side)
+    for (let q = -1; q <= 1; q++) {
+      const s0 = s + ns * BEFORE - nl * q * RIDDEN, l0 = l + nl * BEFORE + ns * q * RIDDEN;
+      let least = BEFORE + BEHIND, till0 = 0;
+      for (let i = 0; i < blocks.length; i++) {
+        const b = blocks[i]!, u = s0 - b.s, v = l0 - b.l, m = b.plan, n = m.length;
+        if (u * u + v * v > (b.r + BEFORE + BEHIND) ** 2) continue;
+        // Into the convex plan along (-ns, -nl): in past the last of the sides it faces, out by the first of the others.
+        let into = 0, till = Infinity;
+        for (let c = 0; c < n && into <= till; c += 2) {
+          const e = c + 2 === n ? 0 : c + 2, ds = m[e]! - m[c]!, dl = m[e + 1]! - m[c + 1]!, over = (u - m[c]!) * dl - (v - m[c + 1]!) * ds, along = -ns * dl + nl * ds;
+          if (Math.abs(along) < 1e-6) { if (over > 0) till = -1; } else if (along < 0) into = Math.max(into, -over / along); else till = Math.min(till, -over / along);
+        }
+        if (into <= till && into < least) { least = into; till0 = till; }
+      }
+      if (till0 > 0) most = Math.max(most, least - BEFORE);
+      if (q === 0) this.thick = till0 > 0 ? till0 - least : 0;
+    }
+    this.spline.toWorldXZ(s, l, this.w);
+    return most + Math.max(0, worn(this.w[0]!, this.terrain.heightLocal(s, l) + 0.8, this.w[1]!, 0.2));
+  }
+
   /** One cut through the drift at rim point k: from inside the ice down to under the snow in front. */
   private bank(k: number, from: number, rows: number): void {
     const r = this.wall!.rim, s = r[k]!, l = r[k + 1]!, ns = r[k + 2]!, nl = r[k + 3]!, a = this.anchor;
     // (deeper and shallower along the wall, by the place itself so that pieces meet)
     const wave = 0.5 + 0.32 * Math.sin(s * 0.23 + l * 0.31) + 0.18 * Math.sin(s * 0.61 - l * 0.47 + 1.3), high = this.wall!.stone ? 0.8 + 1.7 * wave * wave : 0.35 + 1.15 * wave * wave;
     // (it leans on the rock and is under the snow where a rider can be: what they ride on, with the track they cut, is the slope's own)
-    const out = this.bankOut, up = this.bankUp, wide = RIDDEN + 0.15;
-    out[0] = -1.3; up[0] = high;
-    if (rows > 3) { out[1] = -0.2; up[1] = 0.12 + 0.28 * high; }
-    out[rows - 2] = RIDDEN - 0.2; up[rows - 2] = 0.08;
+    // (the outline runs closed and eased, up to some metres before stone, and nothing keeps a rider off that until the stone itself)
+    const out = this.bankOut, up = this.bankUp, in_ = this.wall!.stone ? this.behind(s, l, ns, nl) : 0, wide = RIDDEN + 0.15 - in_;
+    out[0] = -(this.wall!.stone ? Math.min(1.3, 0.4 * this.thick) : 1.3) - in_; up[0] = high;
+    if (rows > 3) { out[1] = Math.max(-0.2 - in_, out[0]!); up[1] = 0.12 + 0.28 * high; }
+    out[rows - 2] = RIDDEN - 0.2 - in_; up[rows - 2] = 0.08;
     out[rows - 1] = wide; up[rows - 1] = -0.25;
     for (let q = 0; q < rows; q++) {
       const p = from + q, so = s + ns * out[q]!, lo = l + nl * out[q]!;

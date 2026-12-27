@@ -114,7 +114,7 @@ describe('the sunny forest side', () => {
       jumps++;
       for (const q of [k - 1, k, k + 1]) for (const t of fp.trees(q, b)) {
         const up = f.s - t.s, down = t.s - f.s - f.length;
-        if (Math.abs(t.l - f.lateral) < t.r + 2.5 && up < 40 && down < 48) bad.push(`jump at ${f.s | 0}: trunk ${up > 0 ? `${up | 0} m above` : `${down | 0} m below`}`);
+        if (Math.abs(t.l - f.lateral) < t.r + 3 && up < 40 && down < 90) bad.push(`jump at ${f.s | 0}: trunk ${up > 0 ? `${up | 0} m above` : `${down | 0} m below`}`);
       }
     }
     expect(jumps).toBeGreaterThan(5);
