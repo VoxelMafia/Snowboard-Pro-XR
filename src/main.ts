@@ -327,7 +327,7 @@ const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : phone 
 const weather = params.get('weather') === '0' ? null
   : new Weather({ sky: SKY_LOOK, fog: scene.fog as THREE.FogExp2, sun: env.sun, fill: env.fill, snowfall }, seed, params.has('storm') ? Number(params.get('storm')) : -1);
 const spray = new SnowSpray(scene, quality.name === 'desktop' ? 12000 : 700);
-const grindFx = new GrindFx(scene, quality.name === 'desktop' ? 360 : 180);
+const grindFx = new GrindFx(scene, quality.name === 'desktop' ? 640 : 280);
 /** The button moment of a big slam (src/physics/SlamMoment.ts): its glowing button, and time holding its breath for it. */
 const moment = physics.bindings.moment, momentCue = new MomentCue(moment);
 scene.add(momentCue.group);
@@ -938,7 +938,7 @@ const focus = new THREE.Vector3();
 const lastTrail = new THREE.Vector3(Infinity, 0, 0);
 let lastNow = performance.now(), frameNow = lastNow;
 
-const thrown = makeSnowThrown({ ride, physics, features, foot, sledRide, renderer, camera, origin, gs, spray, grindFx, trailMap, trailToe, trailHeel, lastTrail, wake, powderPatch });
+const thrown = makeSnowThrown({ ride, physics, features, foot, sledRide, renderer, camera, origin, gs, spray, grindFx, trailMap, trailToe, trailHeel, lastTrail, wake, powderPatch, stoneUnder: (s, l, y) => terrainView.stoneUnder(s, l, y) });
 const glow = makeGlow({ ride, tricks, menu, xr, camera, origin, terrain, board: rig.board, riderModel, groundGlow, glowGround, headlamp, always: flowFree });
 const drawn = makeBoardDrawn({ ride, last, physics, input, xr, gs, rig, riderModel, foot, liftRide, heliRide, sledRide, cut: thrown.cut });
 const cameras = makeCameras({

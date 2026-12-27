@@ -2784,7 +2784,7 @@ export class FeaturePlacer implements RailProvider {
         const f = built[i]!;
         if (!f.stump) continue;
         const ds = f.s + f.length / 2 - s, dl = f.lateral - l, rr = 0.45 + radius;
-        if (ds * ds + dl * dl < rr * rr && this.below(y, f.s + f.length / 2, f.lateral, f.stump * 0.58)) return this.touch(f.s + f.length / 2, f.lateral, 0.45, f.stump * 0.58);
+        if (ds * ds + dl * dl < rr * rr && this.below(y, f.s + f.length / 2, f.lateral, f.stump * 0.58)) return this.touch(f.s + f.length / 2, f.lateral, 0.45, f.stump * 0.58, null, true);
       }
     }
     // Rocks: rows around the rider only (each row is one terrain chunk long).
@@ -2838,8 +2838,8 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /** The rock obstacleAt last found, as a body to ride over (world space; reused). */
-  readonly touchedRock: RockBody = { x: 0, z: 0, radius: 0, top: 0, ice: false, block: null };
-  private touch(s: number, l: number, radius: number, height: number, block: BlockFaces | null = null): 'rock' {
+  readonly touchedRock: RockBody = { x: 0, z: 0, radius: 0, top: 0, ice: false, wood: false, block: null };
+  private touch(s: number, l: number, radius: number, height: number, block: BlockFaces | null = null, wood = false): 'rock' {
     const k = this.touchedRock;
     if (this.spline && this.terrain) {
       this.spline.toWorldXZ(s, l, this.w);
@@ -2848,6 +2848,7 @@ export class FeaturePlacer implements RailProvider {
     }
     k.radius = radius;
     k.ice = block !== null;
+    k.wood = wood;
     k.block = block;
     return 'rock';
   }

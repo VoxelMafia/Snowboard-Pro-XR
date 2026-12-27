@@ -342,7 +342,7 @@ export interface ObstacleProvider {
 }
 
 /** A rock as the board meets it: a dome of `radius` round (x, z) that tops out at height `top` (world). */
-export interface RockBody { x: number; z: number; radius: number; top: number; /** Glacier ice, not granite. */ ice?: boolean; /** A cut block instead of a dome: its faces (terrain/SeracBlock). */ block?: BlockFaces | null }
+export interface RockBody { x: number; z: number; radius: number; top: number; /** Glacier ice, not granite. */ ice?: boolean; /** A tree's stump. */ wood?: boolean; /** A cut block instead of a dome: its faces (terrain/SeracBlock). */ block?: BlockFaces | null }
 
 export interface RailContact {
   rail: Rail;
@@ -525,6 +525,8 @@ export class SnowboardPhysics {
   private easeSide = 0;
   private leftRailTime = 0;
   private rockRest = 0;
+  /** The boulder the board last slid on (no ice, no stump): when (state.time), and the way out of it. */
+  readonly stone = { time: -1, normal: new Vector3(0, 1, 0) };
   private readonly railPose: RailPose = { across: false, touch: 0, leadOver: true, crossed: true };
   private readonly evRock: GameEvents['rockTouch'] = { strength: 0, speed: 0, time: 0 };
   private readonly evRailTrick: GameEvents['railTrick'] = { trick: '', time: 0, stunt: '' };
@@ -707,6 +709,7 @@ export class SnowboardPhysics {
     this.flipMomentum = this.groundFlip = this.squareLeft = this.turnDone = 0;
     this.bendTime = this.bendFrom = this.bendNow = 0;
     this.leftRailTime = this.rockRest = 0;
+    this.stone.time = -1;
     this.dropped = false;
   }
 
@@ -2362,6 +2365,7 @@ export class SnowboardPhysics {
       this.bail('rock', !!k.ice);
       return;
     }
+    if (!k.ice && !k.wood) { this.stone.time = s.time; this.stone.normal.set(nx * nh, ny, nz * nh); }
     const over = ny > STANDS;
     if (over && s.grounded) { this.leaveGround(input, true); s.spinMomentum = this.flipMomentum = this.thrownSpin = this.thrownFlip = 0; }
     if (into > 0) {
