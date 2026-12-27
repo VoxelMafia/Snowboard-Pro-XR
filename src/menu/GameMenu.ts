@@ -208,6 +208,8 @@ export class GameMenu {
     this.full.hidden = !document.fullscreenEnabled;
     document.addEventListener('fullscreenchange', () => this.draw());
     const bar = el('div', { className: 'bar' }, el('a', { href: DISCORD, target: '_blank', rel: 'noopener', textContent: 'Discord' }), this.full, this.back);
+    // (upright, the entries make room for the notice above them)
+    new ResizeObserver(() => this.root.style.setProperty('--told', `${this.notice.offsetHeight}px`)).observe(this.notice);
     this.root.append(el('div', { className: 'screen' }, el('h1', {}, 'Snowboard ', el('b', { textContent: 'Pro XR' }), this.rank), this.nav, this.notice, this.panel, dock, this.prompts, bar));
 
     // Keys in here are for the menu, not for the rider behind it.
@@ -640,7 +642,7 @@ export class GameMenu {
     if (!t) return;
     const chosen = this.room.state === 'in' ? t.next : t.current;
     const list = t.list(), tiles = (): HTMLElement[] => [...this.grid.querySelectorAll<HTMLElement>('.track')], had = tiles().indexOf(document.activeElement as HTMLElement);
-    this.trackNote.textContent = !t.canPick ? 'The host picks the track.' : this.room.state === 'in' ? 'Pick the track for everybody in the room.' : 'Pick a track and drop in.';
+    this.trackNote.textContent = !t.canPick ? 'The host picks the track.' : this.room.state === 'in' ? 'Pick the track for everybody in the room.' : this.dareHere.hidden ? 'Pick a track and drop in.' : ''; // (the button takes its place)
     const tile = (c: TrackCard): HTMLElement => {
       const b = el('button', { type: 'button', className: 'track', disabled: !t.canPick || !!c.locked, onclick: () => this.pickTrack(c.id) },
         el('span', { textContent: c.name }), el('i', { className: MEDALS[c.medal ?? 0] ?? '', textContent: c.best ?? '' }), el('small', { textContent: c.highlight }));

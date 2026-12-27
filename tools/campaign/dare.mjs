@@ -15,6 +15,8 @@ const open = async (what, url, o = {}, store = null) => {
   await p.waitForFunction(() => window.__game, null, { timeout: 90000 });
   return p;
 };
+/** The menu is up and the loading screen gone. */
+const menuUp = async (p) => { await p.waitForFunction(() => window.__game?.menu.open && !document.getElementById('start'), null, { timeout: 60000 }); await p.waitForTimeout(1200); };
 const shot = (p, n) => p.screenshot({ path: path.join(out, `dare-${n}.jpg`), type: 'jpeg', quality: 85 });
 const now = (p) => p.evaluate(() => { const g = window.__game, c = g.campaign; return { track: c.current, rival: c.dared?.name, corner: c.bestText, run: c.run?.phase, time: +(c.run?.time ?? 0).toFixed(1), me: Math.round(c.lastS ?? 0), ghost: Math.round(g.ghosts.at(0)), seen: +g.ghosts.shown(0).toFixed(2), menu: g.menu.open, notice: document.querySelector('.notice:not([hidden])')?.textContent ?? '' }; });
 let hash = '';
@@ -34,7 +36,7 @@ let hash = '';
 const jobs = {
   async menu() {
     const p = await open('menu', hash);
-    await p.waitForFunction(() => window.__game.menu.open); await p.waitForTimeout(2500);
+    await menuUp(p);
     console.log('menu', JSON.stringify(await now(p))); await shot(p, 'menu');
     // Dropping in as a player does, then the same window gets another link.
     await p.getByRole('button', { name: /^Ride/ }).first().click(); await p.waitForTimeout(1500); await shot(p, 'start');
@@ -69,7 +71,7 @@ const jobs = {
   async phone() {
     for (const [n, width, height] of [['flat', 844, 390], ['tall', 390, 844]]) {
       const p = await open(n, hash, { viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36' });
-      await p.waitForFunction(() => window.__game.menu.open); await p.waitForTimeout(1500); await shot(p, `phone-${n}`);
+      await menuUp(p); await shot(p, `phone-${n}`);
       console.log(n, JSON.stringify(await now(p)));
       await p.context().close();
     }
@@ -78,7 +80,7 @@ const jobs = {
     // A track that has changed since: the print in the bytes is another one (and the sum over them fits).
     const old = await (async () => { const raw = Uint8Array.from(atob(hash.slice(6).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)); raw[11] ^= 85; let h = 0x811c9dc5; for (let i = 3; i < raw.length; i++) for (let k = 0; k < 4; k++) h = Math.imul(h ^ (k ? 0 : raw[i]), 0x01000193) >>> 0; h = (h ^ (h >>> 24)) & 0xffffff; raw[0] = h >>> 16; raw[1] = (h >>> 8) & 255; raw[2] = h & 255; return '#beat=' + Buffer.from(raw).toString('base64url'); })();
     for (const [n, h] of [['old', old], ['half', hash.slice(0, 300)]]) {
-      const p = await open(n, h); await p.waitForFunction(() => window.__game.menu.open); await p.waitForTimeout(1500); await shot(p, n);
+      const p = await open(n, h); await menuUp(p); await shot(p, n);
       console.log(n, JSON.stringify(await now(p))); await p.context().close();
     }
   },

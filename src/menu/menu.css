@@ -107,7 +107,7 @@
 .menu .best { font-weight: 700; }
 .menu .scores th, .menu .scores td { padding: .28em .6em; font-size: 1em; }
 .menu :is(section, section > .row) > .choice { max-width: 26em; background: rgba(255, 255, 255, .14); }
-.menu section > p:empty { display: none; }
+.menu :is(section, .row) > p:empty { display: none; }
 .menu .scores tr.me td { color: var(--neon); }
 
 /* Every setting is one line: its name, and what it is set to between two arrows or on a slider. */
@@ -272,8 +272,8 @@
   .menu h1 { font-size: 1.25em; }
   .menu .rank { display: block; margin: .5em 0 0; font-size: .8em; }
   .menu .screen { grid-template-columns: auto minmax(0, 1fr); }
-  .menu .line { align-self: end; --size: min(3.6em, calc((100cqh - 15em) / var(--entries, 5) / 1.3)); }
-  .menu .line:has(> .vr-enter:not([hidden])) { --size: min(3.6em, calc((100cqh - 19em) / (var(--entries, 5) - 1) / 1.3)); }
+  .menu .line { align-self: end; --size: min(3.6em, calc((100cqh - 15em - var(--told, 0px)) / var(--entries, 5) / 1.3)); }
+  .menu .line:has(> .vr-enter:not([hidden])) { --size: min(3.6em, calc((100cqh - 19em - var(--told, 0px)) / (var(--entries, 5) - 1) / 1.3)); }
   .menu .line > .vr-enter { height: 3.9em; }
   .menu .vr-enter button { padding: .1em .6em; }
   .menu .dock { grid-area: dock; width: 100%; }
@@ -288,12 +288,23 @@
   .menu .scores th, .menu .scores td { padding: .28em .3em; }
 }
 @container menu (max-height: 560px) and (min-aspect-ratio: 1001/1000) { .menu .notice { grid-area: 1 / 1 / 3 / -1; width: min(24em, 38cqw); margin-top: 3em; } }
-@container menu (max-aspect-ratio: 1/1) or ((max-width: 760px) and (min-height: 560.02px)) { .menu .notice { grid-area: 1 / 1 / 3 / -1; width: 100%; margin-top: 4.4em; } }
+/* (no room beside the entries: one strip over them) */
+@container menu (max-height: 560px) and (max-width: 800px) and (min-aspect-ratio: 1001/1000) {
+  .menu .notice { grid-area: 2 / 1 / 3 / -1; width: 100%; margin-top: 0; display: flex; align-items: center; gap: 1em; padding: .25em 1em .3em 2.2em; line-height: 1.25; }
+  .menu .notice h2 { flex-shrink: 0; max-width: 45%; font-size: 1.2em; }
+  .menu .notice p { margin: 0; }
+  .menu .line { align-self: end; --size: min(2.5em, calc((100cqh - 8.6em - var(--told, 0px)) / var(--rows) / 1.3)); }
+}
+@container menu (max-height: 300px) { .menu .notice p { display: none; } }
+@container menu (max-aspect-ratio: 1/1) or ((max-width: 760px) and (min-height: 560.02px)) { .menu .notice { grid-area: 2 / 1 / 3 / -1; width: 100%; margin-top: 0; padding: .6em 1em .7em 2.2em; } }
 /* The smallest upright phones. */
 @container menu (max-aspect-ratio: 1/1) and (max-height: 560px) {
   .menu .line { --size: min(3.6em, calc((100cqh - 18.4em) / var(--entries, 5) / 1.3)); }
-  .menu .line:has(> .vr-enter:not([hidden])) { --size: min(3.6em, calc((100cqh - 22em) / (var(--entries, 5) - 1) / 1.3)); }
-  .menu :is(.track small, .panel .note, .rank) { display: none; }
+  .menu .notice { padding: .3em 1em .3em 2em; }
+  .menu .notice h2 { font-size: 1.2em; }
+  .menu .screen:has(> .notice:not([hidden])) .line { --size: min(3.6em, calc((100cqh - 14.5em - var(--told, 0px)) / var(--entries, 5) / 1.3)); }
+  .menu .line:has(> .vr-enter:not([hidden])) { --size: min(3.6em, calc((100cqh - 22em - var(--told, 0px)) / (var(--entries, 5) - 1) / 1.3)); }
+  .menu :is(.track small, .panel .note, .rank, .notice p) { display: none; }
   .menu .track { grid-template: 't i' 1fr / minmax(0, 1fr) auto; align-items: center; padding: 0 .4em; }
   .menu .track span { font-size: .8em; line-height: 1; }
   .menu .track i { font-size: 0; }
