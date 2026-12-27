@@ -3,6 +3,7 @@ import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
 import { warmBehind } from './render/WarmShaders';
 import * as THREE from 'three';
+import { DESKTOP } from './app/Desktop';
 import { Radio, stationAfter } from './audio/Radio';
 import { SoundSystem } from './audio/SoundSystem';
 import { EventBus } from './core/EventBus';
@@ -158,8 +159,8 @@ const useMenu = !tooling && params.get('menu') !== '0';
 const settings = new Settings(browserStore());
 // Automatic jump on ledges, cliff lips and kicker take-offs (?autojump=0 turns it off; scripted drivers ride without it).
 const autoPop = new AutoPop();
-/** ?throw=1: spins and flips are wound up in the crouch and thrown from the take-off, on trial. */
-const throws = params.get('throw') === '1', setupCarve = new SetupCarve();
+/** Spins and flips are wound up in the crouch and thrown from the take-off (?throw=0: driven in the air, as before). */
+const throws = params.get('throw') !== '0', setupCarve = new SetupCarve();
 autoPop.cleanAir = !autopilotMode && !virtualDriverMode;
 /** Where the rider is and how the ride stands: all that the parts of the game share about it. */
 const ride = new Ride();
@@ -197,7 +198,7 @@ if (virtualDriverMode) sound.muted = true;
 sound.volume = settings.now.sound;
 // Synthwave radio: a live stream beside the game's own sound (off in tools). M mutes both.
 const radio = new Radio();
-const setRadio = (): void => { radio.volume = settings.now.music; radio.tune(settings.now.radio && !tooling, settings.now.station); };
+const setRadio = (): void => { radio.volume = settings.now.music; radio.tune(settings.now.radio && !tooling && !DESKTOP, settings.now.station); };
 setRadio();
 addEventListener('keydown', (e) => {
   if (e.repeat) return;

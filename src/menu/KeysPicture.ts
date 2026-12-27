@@ -4,9 +4,11 @@ type Hands = readonly (readonly [keys: readonly string[], snow: string, air: str
 type Rest = readonly (readonly [key: string, what: string])[];
 /** The keys on one small picture (menu.css: .keys): what the hands do, and what comes of it on the snow and in the air. */
 const HANDS: Hands = [
-  [['mouse', 'A', 'D'], 'Steer', 'Spin (A, D)'],
-  [['W', 'S'], 'Faster (W)', 'Front, back flip'],
-  [['Space'], 'Jump', 'Tuck'],
+  [['mouse', 'A', 'D'], 'Steer', ''],
+  [['W'], 'Faster', ''],
+  [['Space'], 'Hold, let go: jump', 'Turn faster'],
+  [['Space', 'A', 'D'], 'Hold, let go: spin', ''],
+  [['Space', 'W', 'S'], 'Hold, let go: front, back flip', ''],
   [['E', 'right'], 'Butter', 'Grab (+ direction)'],
   [['F'], 'Handstand on rails (+ direction)', 'No-footer (E + S: guitar)'],
   [['Q'], 'Brake', ''],
@@ -15,8 +17,9 @@ const REST: Rest = [['R', 'New run'], ['C', 'Camera'], ['H', 'Fly'], ['U', 'Walk
 
 /** The same for a pad: shown instead while one is in the player's hands. */
 const PAD_HANDS: Hands = [
-  [['Left stick'], 'Steer', 'Spin, flip'],
-  [['A'], 'Jump', 'Tuck'],
+  [['Left stick'], 'Steer', ''],
+  [['A'], 'Hold, let go: jump', 'Turn faster'],
+  [['A', 'Left stick'], 'Hold, let go: spin, flip', ''],
   [['Right stick'], 'Butter', 'Grab'],
   [['LB', 'RB'], '', 'Feet out'],
   [['LT'], 'Brake', 'Slow the spin'],
