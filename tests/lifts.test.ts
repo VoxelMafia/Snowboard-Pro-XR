@@ -8,6 +8,7 @@ import { ChairLift } from '../src/living/ChairLift';
 import { Gondola } from '../src/living/Gondola';
 import { DeckGround } from '../src/living/LiftRails';
 import type { Ropeway } from '../src/living/Ropeway';
+import { RIDER, Solids } from '../src/physics/Solids';
 import type { Ground, GroundSample } from '../src/terrain/Ground';
 
 /** A canvas nobody looks at (the signs' picture). */
@@ -44,7 +45,7 @@ describe('the gondola and the chairlift', () => {
     }
   });
 
-  for (const [name, make] of [['gondola', () => new Gondola(hill, slope, () => 0, true)], ['chairlift', () => new ChairLift(hill, slope, () => 0, true)]] as const) {
+  for (const [name, make] of [['gondola', (on: Ground = hill) => new Gondola(on, slope, () => 0, true)], ['chairlift', (on: Ground = hill) => new ChairLift(on, slope, () => 0, true)]] as const) {
     it(`${name}: carriers run round smoothly, always over the snow and off each other's walls`, () => {
       const lift = make(), way = lift.way as Ropeway, w = way as unknown as Inside, origin = new THREE.Vector3(), m = new THREE.Matrix4(), dt = 1 / 30;
       const view = { x: 0, y: 1e6, z: 0, night: 0, height: 1000, fov: 60 };
@@ -71,8 +72,51 @@ describe('the gondola and the chairlift', () => {
       }
     });
 
+    it(`${name}: the rope hangs between uneven towers, bends down over each of them, and the line slants and turns a little`, () => {
+      const lift = make(), way = lift.way, w = way as unknown as { towerX: Float64Array; towerZ: Float64Array; towerY: Float64Array; towerYaw: Float64Array; px: Float64Array; py: Float64Array; pz: Float64Array; np: number; spec: { half: number }; st: { x: number; z: number; yaw: number }[] };
+      for (let line = 0; line < 4; line++) {
+        lift.frame(1 / 30, line * 2400, 0, new THREE.Vector3());
+        const T = w.towerX.length, spans: number[] = [], tall: number[] = [];
+        for (let k = 0; k < T; k++) {
+          tall.push(w.towerY[k]! - height(w.towerX[k]!, w.towerZ[k]!));
+          if (k > 0) spans.push(Math.hypot(w.towerX[k]! - w.towerX[k - 1]!, w.towerZ[k]! - w.towerZ[k - 1]!));
+        }
+        expect(Math.max(...spans) - Math.min(...spans), `${name} ${line}`).toBeGreaterThan(12);
+        expect(Math.max(...tall) - Math.min(...tall), `${name} ${line}`).toBeGreaterThan(1.5);
+        // Along the rope the way only ever bends down at a tower, and up between them.
+        let bends = 0;
+        for (let i = 1; i + 1 < w.np; i++) {
+          const near = Math.min(...Array.from(w.towerX, (x, k) => Math.abs(Math.hypot(w.px[i]! - x, w.pz[i]! - w.towerZ[k]!) - w.spec.half) + (Math.hypot(w.px[i]! - x, w.pz[i]! - w.towerZ[k]!) > 4 ? 9 : 0)));
+          if (near > 0.01) continue;
+          const a = Math.hypot(w.px[i]! - w.px[i - 1]!, w.pz[i]! - w.pz[i - 1]!), b = Math.hypot(w.px[i + 1]! - w.px[i]!, w.pz[i + 1]! - w.pz[i]!);
+          expect((w.py[i + 1]! - w.py[i]!) / b - (w.py[i]! - w.py[i - 1]!) / a).toBeLessThan(0.02); // (in the deepest hollow a tower may have to hold it down)
+          bends++;
+        }
+        expect(bends).toBe(2 * T);
+        // From above: slantwise, and one turn no wheels would refuse.
+        expect(Math.abs(w.st[0]!.x - w.st[1]!.x)).toBeGreaterThan(20);
+        const turn = Math.abs(Math.atan2(Math.sin(w.st[0]!.yaw - w.st[1]!.yaw + Math.PI), Math.cos(w.st[0]!.yaw - w.st[1]!.yaw + Math.PI)));
+        expect(turn).toBeGreaterThan(0.05); expect(turn).toBeLessThan(0.095);
+      }
+    });
+
+    it(`${name}: is drawn once unseen while it waits for its snow, then not at all until it has its place`, () => {
+      let made = false;
+      const lift = make({ ...hill, ask: () => made }), way = lift.way, origin = new THREE.Vector3(), seen = new Set<THREE.BufferGeometry>();
+      const drawn = (): THREE.InstancedMesh[] => way.group.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && o.visible && o.count > 0);
+      for (let i = 0; i < 12; i++) { lift.frame(1 / 60, 0, 0, origin); for (const m of drawn()) seen.add(m.geometry); }
+      // (two builds of towers and carriers, and of the two stations: more than one shape each)
+      expect(seen.size).toBeGreaterThanOrEqual(8);
+      expect(drawn()).toHaveLength(0);
+      made = true;
+      lift.frame(1 / 60, 0, 0, origin);
+      const now = drawn();
+      expect(now.filter((m) => m.count === 1).length).toBeGreaterThanOrEqual(2); // both stations
+      expect(now.some((m) => m.count > 4)).toBe(true); // the carriers
+    });
+
     it(`${name}: a rider can get from each deck to the slope over its ramp`, () => {
-      const lift = make(), way = lift.way, floor = new DeckGround(hill), at = sample();
+      const lift = make(), way = lift.way, floor = new DeckGround(hill), solids = new Solids(), at = sample();
       for (let line = 0; line < 3; line++) {
         lift.frame(1 / 30, line * 2400, 0, new THREE.Vector3());
         floor.sources = [way];
@@ -87,13 +131,13 @@ describe('the gondola and the chairlift', () => {
             was = h;
           }
           expect(step, `${name} line ${line} terminal ${i}: ${(2 * ramp.hw).toFixed(0)} m at ${ramp.tilt!.toFixed(2)}`).toBeLessThan(0.45);
-          for (const r of way.rails) {
-            if (!r.solid) continue;
-            // No solid piece across the way out.
-            for (const k of [0.25, 0.5, 0.75]) {
-              const x = r.a.x + (r.b.x - r.a.x) * k - ramp.x, z = r.a.z + (r.b.z - r.a.z) * k - ramp.z, along = x * cx + z * cz, side = Math.abs(x * cz - z * cx);
-              expect(side < ramp.hd - 1.3 && Math.abs(along) < ramp.hw + 1).toBe(false);
-            }
+          // Nothing solid in the way out: a body going down it is never held up.
+          solids.sources = [way];
+          for (const side of [0, ramp.hd - 0.8, 0.8 - ramp.hd]) for (let d = -ramp.hw - 0.5; d < ramp.hw + 2; d += 0.1) {
+            const x = ramp.x + cx * d - cz * side, z = ramp.z + cz * d + cx * side, body = { position: new THREE.Vector3(x, floor.sample(x, z, at).height, z), velocity: new THREE.Vector3(cx * 5, 0, cz * 5) };
+            expect(solids.push(body, RIDER), `${name} line ${line} terminal ${i} at ${d.toFixed(1)}, ${side.toFixed(1)}`).toBeLessThan(1e-9);
+            // (over its end, where the snow lies lower, a little on the way they go: that is no hindrance)
+            expect((body.position.x - x) * cx + (body.position.z - z) * cz).toBeGreaterThan(-1e-9);
           }
         }
       }
@@ -137,7 +181,7 @@ describe('the gondola and the chairlift', () => {
       let h = 12345;
       const rnd = (): number => (h = (h * 16807) % 2147483647) / 2147483647;
       // A thin wood of trees up to 18 m, everywhere.
-      for (let i = 0; i < 2600; i++) trees.push([rnd() * 6400, (rnd() - 0.5) * 520, 5 + rnd() * rnd() * 13]);
+      for (let i = 0; i < 4000; i++) trees.push([rnd() * 6400, (rnd() - 0.5) * 520, 5 + rnd() * rnd() * 13]);
       const each = (s0: number, s1: number, l0: number, l1: number, f: (s: number, l: number, tall: number) => void): void => { for (const [s, l, tall] of trees) if (s > s0 && s < s1 && l > l0 && l < l1) f(s, l, tall); };
       let asked = 0;
       way.woods = { ready: () => asked++ > 20, each };

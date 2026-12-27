@@ -52,9 +52,9 @@ describe('a dream line as data', () => {
   });
 
   it('is there only when the address asks for it', () => {
-    expect(trialsFrom(new URLSearchParams(''))).toEqual({ lines: false, halls: false });
-    expect(trialsFrom(new URLSearchParams('lines=1'))).toEqual({ lines: true, halls: true });
-    expect(trialsFrom(new URLSearchParams('halls=1'))).toEqual({ lines: false, halls: true });
+    expect(trialsFrom(new URLSearchParams(''))).toEqual({ lines: false, halls: false, winds: false });
+    expect(trialsFrom(new URLSearchParams('lines=1'))).toEqual({ lines: true, halls: true, winds: false });
+    expect(trialsFrom(new URLSearchParams('halls=1'))).toEqual({ lines: false, halls: true, winds: false });
     expect(trialName({ lines: false, halls: false })).toBe('');
     expect('lineSnow' in campaignWorld(1337, true).features).toBe(false);
     expect('lineSnow' in campaignWorld(1337, true, { lines: true }).features).toBe(true);

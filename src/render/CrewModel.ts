@@ -4,6 +4,7 @@ import { fabric } from './Fabric';
 import type { BodyShell } from './BodyShell';
 import { MeshBatch } from './MeshBatch';
 import { RiderModel, type RiderPose } from './RiderModel';
+import type { WalkBody } from './WalkBody';
 import { standIn } from './Models';
 import type { GrabKind } from '../core/EventBus';
 import type { Bindings } from '../physics/Bindings';
@@ -143,6 +144,8 @@ export interface CrewUniforms {
   uPoses: { value: THREE.DataTexture };
   /** Texels per row of uPoses, and vertices per pose. */
   uPoseSize: { value: THREE.Vector2 };
+  /** Friends on foot: the bones of each one's body, a row a rider, four texels a bone: its matrix, and how deep the cloth folds there (Puppet). */
+  uBones: { value: THREE.DataTexture };
   uPalette: { value: THREE.Color[] };
   uDeck: { value: THREE.Texture | null };
   /** Night glow of the board edges, shared with the main board (setBoardGlow). */
@@ -151,10 +154,16 @@ export interface CrewUniforms {
   uLens: { value: THREE.Vector2 };
 }
 
+/** Room for this many bones a rider: the clothes', the head, the gloves, the boots, and the last for what is left behind. */
+const BONE_ROOM = 32;
+const boneTexture = (riders: number): THREE.DataTexture => new THREE.DataTexture(new Float32Array(BONE_ROOM * 4 * riders * 4), BONE_ROOM * 4, riders, THREE.RGBAFormat, THREE.FloatType);
+const NO_BONES = boneTexture(1);
+
 export function crewUniforms(riders: number): CrewUniforms {
   return {
     uPoses: { value: new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType) },
     uPoseSize: { value: new THREE.Vector2(1, 0) },
+    uBones: { value: NO_BONES },
     uPalette: { value: Array.from({ length: riders * SLOTS.length }, () => new THREE.Color(0x888888)) },
     uDeck: { value: null },
     uGlow: NIGHT_GLOW,
@@ -191,31 +200,57 @@ const VERTEX_PARS = /* glsl */ `
   attribute vec4 aPose, aWeight;
   attribute vec2 aFade;
   attribute float aSlot, aWalk;
-  uniform highp sampler2D uPoses;
+  attribute vec4 aSkinB, aSkinW;
+  uniform highp sampler2D uPoses, uBones;
   uniform vec2 uPoseSize;
   varying float vFade;
   vec3 crewP, crewN;
+  /** The normal, folded onto an octahedron: two 12-bit numbers in one. */
+  vec3 crewNormal(float w) {
+    vec2 o = vec2(floor(w / 4096.0), mod(w, 4096.0)) / 2047.5 - 1.0;
+    vec3 n = vec3(o, 1.0 - abs(o.x) - abs(o.y));
+    float f = max(-n.z, 0.0);
+    n.x += n.x >= 0.0 ? -f : f;
+    n.y += n.y >= 0.0 ? -f : f;
+    return normalize(n);
+  }
   void crewPose() {
     crewP = vec3(0.0);
     crewN = vec3(0.0);
     int row = int(uPoseSize.x);
+    vFade = aFade.x;
+    if (aWalk > 1.5) {
+      // On foot: a living body, moved by its own bones instead of mixed from pictures.
+      int at = ${POSE_COUNT} * int(uPoseSize.y) + gl_VertexID;
+      vec4 t = texelFetch(uPoses, ivec2(at % row, at / row), 0), a = vec4(0.0), b = vec4(0.0), c = vec4(0.0);
+      at += int(uPoseSize.y);
+      vec3 deep = texelFetch(uPoses, ivec2(at % row, at / row), 0).xyz;
+      float fold = 0.0;
+      for (int i = 0; i < 4; i++) {
+        float w = aSkinW[i];
+        if (w <= 0.0) continue;
+        int o = int(aSkinB[i] + 0.5) * 4;
+        a += w * texelFetch(uBones, ivec2(o, gl_InstanceID), 0);
+        b += w * texelFetch(uBones, ivec2(o + 1, gl_InstanceID), 0);
+        c += w * texelFetch(uBones, ivec2(o + 2, gl_InstanceID), 0);
+        fold += w * texelFetch(uBones, ivec2(o + 3, gl_InstanceID), 0).x;
+      }
+      vec4 p = vec4(mix(t.xyz, deep, fold), 1.0);
+      vec3 n = crewNormal(t.w);
+      crewP = vec3(dot(a, p), dot(b, p), dot(c, p));
+      crewN = normalize(vec3(dot(a.xyz, n), dot(b.xyz, n), dot(c.xyz, n)) + 1e-6);
+      return;
+    }
     for (int i = 0; i < 4; i++) {
       float w = aWeight[i];
       if (w <= 0.0) continue;
       int at = int(aPose[i]) * int(uPoseSize.y) + gl_VertexID;
       vec4 t = texelFetch(uPoses, ivec2(at % row, at / row), 0);
       crewP += w * t.xyz;
-      // The normal, folded onto an octahedron: two 12-bit numbers in one.
-      vec2 o = vec2(floor(t.w / 4096.0), mod(t.w, 4096.0)) / 2047.5 - 1.0;
-      vec3 n = vec3(o, 1.0 - abs(o.x) - abs(o.y));
-      float f = max(-n.z, 0.0);
-      n.x += n.x >= 0.0 ? -f : f;
-      n.y += n.y >= 0.0 ? -f : f;
-      crewN += w * normalize(n);
+      crewN += w * crewNormal(t.w);
     }
     // Walking (off the board): no board under the feet. The deck, its base and edges fold away to nothing.
     if (aWalk > 0.5 && (aSlot > ${OWN}.5 || crewP.y < 0.05)) crewP = vec3(0.0);
-    vFade = aFade.x;
   }`;
 /** A crisp dissolve instead of see-through limbs. */
 const FADE = /* glsl */ `if (vFade < 0.995 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= vFade) discard;`;
@@ -311,7 +346,7 @@ async function breathe(): Promise<void> {
 }
 
 /** The one who stands for the pictures: a rider of their own, dressed, on a board. */
-export interface Sitter { rider: RiderModel; board: THREE.Group; root: THREE.Group; posed: () => void }
+export interface Sitter { rider: RiderModel; board: THREE.Group; root: THREE.Group; posed: () => void; shells: readonly BodyShell[]; /** The hard kit that goes with the body off the board: head, gloves, boots. */ parts: readonly THREE.Object3D[] }
 
 /** Making one takes a fifth of a second, so every cut is baked from the same. */
 export async function crewSitter(detail: number): Promise<Sitter> {
@@ -327,7 +362,48 @@ export async function crewSitter(detail: number): Promise<Sitter> {
   };
   const board = makeBoardModel();
   board.add(rider.root);
-  return { rider, board, root: new THREE.Group().add(board), posed };
+  const parts: THREE.Object3D[] = [...bootsOf(board)];
+  rider.root.traverse((o) => {
+    if (o.visible && (o as THREE.SkinnedMesh).isSkinnedMesh) for (const b of (o as THREE.SkinnedMesh).skeleton.bones as THREE.Object3D[]) if (!parts.includes(b)) parts.push(b);
+  });
+  return { rider, board, root: new THREE.Group().add(board), posed, shells, parts };
+}
+
+const PUPPET_DT = 1 / 60;
+/**
+ * The sitter once the pictures are taken: takes up the pose of a friend on foot (WalkBody), for the
+ * graphics card to put the friend's own copy of the body into. One does for all, one after the other.
+ */
+export class Puppet {
+  /** The bones as uBones holds them. */
+  readonly bones = new Float32Array(BONE_ROOM * 16);
+  private readonly pose: RiderPose = { ...REST, walk: null };
+  constructor(private readonly sitter: Sitter) {
+    sitter.board.position.set(0, 0, 0);
+    sitter.board.quaternion.identity();
+    settle(sitter.rider, {}, 60);
+  }
+
+  take(walk: WalkBody): void {
+    const { rider, board, root, shells, parts } = this.sitter, B = this.bones;
+    this.pose.walk = walk;
+    rider.update(PUPPET_DT, this.pose);
+    rider.walkBoots(board, bootsOf(board), walk);
+    root.updateMatrixWorld(true);
+    let o = 0;
+    for (const s of shells) {
+      const b = s.bone, folds = s.foldsAt;
+      for (let i = 0, k = 0; i < b.length; i += 12, k++) {
+        for (let r = 0; r < 3; r++) { B[o++] = b[i + r * 3]!; B[o++] = b[i + r * 3 + 1]!; B[o++] = b[i + r * 3 + 2]!; B[o++] = b[i + 9 + r]!; }
+        B[o] = folds[k]!; o += 4;
+      }
+    }
+    for (const p of parts) {
+      const e = p.matrixWorld.elements;
+      for (let r = 0; r < 3; r++) { B[o++] = e[r]!; B[o++] = e[4 + r]!; B[o++] = e[8 + r]!; B[o++] = e[12 + r]!; }
+      o += 4;
+    }
+  }
 }
 
 /**
@@ -335,7 +411,7 @@ export async function crewSitter(detail: number): Promise<Sitter> {
  * start). `weld` (metres) thins out the hard parts: studs, laces and buckles nobody sees from afar;
  * `clothWeld` does the same for the clothes.
  */
-export async function bakeCrew(u: CrewUniforms, { rider, board, root, posed }: Sitter, weld: number, clothWeld = 0): Promise<THREE.BufferGeometry> {
+export async function bakeCrew(u: CrewUniforms, { rider, board, root, posed, shells, parts }: Sitter, weld: number, clothWeld = 0): Promise<THREE.BufferGeometry> {
   since = performance.now();
   /** Take up a pose, for long enough that the springs come to rest. */
   const stand = async (pose: Partial<RiderPose>, steps: number): Promise<void> => {
@@ -415,7 +491,7 @@ export async function bakeCrew(u: CrewUniforms, { rider, board, root, posed }: S
     }
   }
 
-  const count = from.length, W = 2048, H = Math.ceil((count * POSE_COUNT) / W);
+  const count = from.length, W = 2048, H = Math.ceil((count * (POSE_COUNT + 2)) / W);
   const data = new Float32Array(W * H * 4);
   const normalMatrix = new THREE.Matrix3(), q = new THREE.Vector3();
   for (let k = 0; k < POSE_COUNT; k++) {
@@ -440,6 +516,31 @@ export async function bakeCrew(u: CrewUniforms, { rider, board, root, posed }: S
     }
   }
 
+  // The body as no bone has moved it yet, two rows more (its cloth in the folds of the ride and in deep ones), and which bones move what (friends on foot, see Puppet).
+  const skinB = new Uint8Array(count * 4), skinW = new Float32Array(count * 4), bone = [0, 0, 0, 0], share = [0, 0, 0, 0];
+  const cloths = shells.reduce((a, s) => a + s.bone.length / 12, 0);
+  if (cloths + parts.length >= BONE_ROOM) throw new Error('crew: more bones than there is room for');
+  for (let v = 0; v < count; v++) {
+    const [s, i] = from[v]!, shell = s.mesh.userData.bodyShell as BodyShell | undefined, skinned = s.mesh as THREE.SkinnedMesh;
+    bone.fill(BONE_ROOM - 1); share.fill(0); share[0] = 1; // (what does not walk along, the board, shrinks to nothing)
+    if (shell) {
+      shell.unposed(i, p, q, n, bone, share);
+      let first = 0;
+      for (const other of shells) { if (other === shell) break; first += other.bone.length / 12; }
+      for (let k = 0; k < 4; k++) bone[k] = bone[k]! + first;
+    } else {
+      p.fromBufferAttribute(s.mesh.geometry.getAttribute('position'), i);
+      q.copy(p);
+      n.fromBufferAttribute(s.mesh.geometry.getAttribute('normal'), i);
+      const at = parts.indexOf(skinned.isSkinnedMesh ? skinned.skeleton.bones[skinned.geometry.getAttribute('skinIndex').getX(i)]! : s.mesh.parent!); // (a boot is a mesh in its own frame)
+      if (at >= 0) bone[0] = cloths + at;
+    }
+    skinB.set(bone, v * 4); skinW.set(share, v * 4);
+    data.set([p.x, p.y, p.z, packNormal(n.normalize())], (POSE_COUNT * count + v) * 4);
+    data.set([q.x, q.y, q.z, 0], ((POSE_COUNT + 1) * count + v) * 4);
+    if (v % 512 === 511) await breathe();
+  }
+
   const geo = new THREE.BufferGeometry();
   const colour = new Float32Array(count * 3), slot = new Float32Array(count), uv = new Float32Array(count * 2);
   for (let v = 0; v < count; v++) {
@@ -457,6 +558,8 @@ export async function bakeCrew(u: CrewUniforms, { rider, board, root, posed }: S
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   geo.setAttribute('color', new THREE.BufferAttribute(colour, 3));
   geo.setAttribute('aSlot', new THREE.BufferAttribute(slot, 1));
+  geo.setAttribute('aSkinB', new THREE.BufferAttribute(skinB, 4));
+  geo.setAttribute('aSkinW', new THREE.BufferAttribute(skinW, 4));
   geo.setIndex(index);
   const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
   tex.needsUpdate = true;
@@ -487,8 +590,8 @@ export function crewGroundGlow(u: CrewUniforms, crew: THREE.InstancedMesh, under
   const S = SLOTS.length, E = SLOTS.indexOf('edge');
   const mat = new THREE.ShaderMaterial({
     uniforms: { uPalette: u.uPalette, uGlow: u.uGlow },
-    vertexShader: `uniform vec3 uPalette[${u.uPalette.value.length}]; attribute float aFade; varying vec2 vUv; varying vec3 vC;
-      void main() { vUv = uv; vC = uPalette[gl_InstanceID * ${S} + ${E}] * aFade; 
+    vertexShader: `uniform vec3 uPalette[${u.uPalette.value.length}]; attribute float aFade, aWalk; varying vec2 vUv; varying vec3 vC;
+      void main() { vUv = uv; vC = uPalette[gl_InstanceID * ${S} + ${E}] * aFade * (aWalk > 0.5 ? 0.0 : 1.0); // (no board, no glow)
         // Lie flat on the slope, not tipped with the edge: keep the board's heading and pitch, drop its roll,
         // and sit a little low so a carving board's pool sinks into the snow rather than floating over it.
         vec3 f = normalize(mat3(instanceMatrix)[2]);
@@ -506,7 +609,7 @@ export function crewGroundGlow(u: CrewUniforms, crew: THREE.InstancedMesh, under
   // A rider faded out (run over, slot empty) takes its pool with it: share the crew's fade.
   const geo = under ? underGlowGeometry() : groundGlowGeometry();
   const fade = crew.geometry.getAttribute('aFade');
-  if (fade) geo.setAttribute('aFade', fade);
+  if (fade) geo.setAttribute('aFade', fade).setAttribute('aWalk', crew.geometry.getAttribute('aWalk'));
   const pool = new THREE.InstancedMesh(geo, mat, crew.count);
   pool.instanceMatrix = crew.instanceMatrix;
   pool.frustumCulled = false;
@@ -529,8 +632,10 @@ export class CrewCut {
   readonly weight: THREE.InstancedBufferAttribute;
   /** How solid each one is, and how clear of the lens (that part leaves their shadow alone). */
   private readonly fade: THREE.InstancedBufferAttribute;
-  /** 1 = walking, off the board (the board folds away). */
+  /** Off the board: 1 = as pictured, the board folded away, 2 = walking on bones of their own (`bones`). */
   private readonly walk: THREE.InstancedBufferAttribute;
+  private readonly bones: THREE.DataTexture;
+  private walkers = false;
   dressed = false;
   n = 0;
 
@@ -541,7 +646,8 @@ export class CrewCut {
     this.pose = dyn(4);
     this.weight = dyn(4);
     this.look = crewUniforms(Math.max(max, WARDROBE));
-    this.mesh = new THREE.InstancedMesh(this.attach(standIn({ uv: 2, color: 3, aSlot: 1 })), crewMaterial(this.look), max);
+    this.look.uBones.value = this.bones = boneTexture(max);
+    this.mesh = new THREE.InstancedMesh(this.attach(standIn({ uv: 2, color: 3, aSlot: 1, aSkinB: 4, aSkinW: 4 })), crewMaterial(this.look), max);
     this.mesh.add(crewGroundGlow(this.look, this.mesh)); // neon pool under each board at night
     this.mesh.add(crewGroundGlow(this.look, this.mesh, true)); // and the underglow riding with it
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -554,7 +660,7 @@ export class CrewCut {
   /** Wear this body: its baked poses (`poses`, unless baked into this cut's own look) and vertices, with this mesh's riders. */
   wear(body: THREE.BufferGeometry, poses?: CrewUniforms): void {
     const g = new THREE.BufferGeometry();
-    for (const name of ['position', 'normal', 'uv', 'color', 'aSlot']) g.setAttribute(name, body.getAttribute(name));
+    for (const name of ['position', 'normal', 'uv', 'color', 'aSlot', 'aSkinB', 'aSkinW']) g.setAttribute(name, body.getAttribute(name));
     g.setIndex(body.index);
     this.mesh.geometry = this.attach(g);
     if (poses && poses !== this.look) {
@@ -579,7 +685,16 @@ export class CrewCut {
     return i;
   }
 
+  /** Rider `i` (as added, `walking`) is on foot, standing as the puppet does now. */
+  walkAs(i: number, puppet: Puppet): void {
+    this.walk.setX(i, 2);
+    (this.bones.image.data as Float32Array).set(puppet.bones, i * puppet.bones.length);
+    this.walkers = true;
+  }
+
   flush(): void {
+    if (this.walkers) this.bones.needsUpdate = true;
+    this.walkers = false;
     this.mesh.count = this.n;
     this.mesh.visible = this.n > 0;
     if (this.n === 0) return;

@@ -109,9 +109,13 @@ export class XRRig {
   reversed = false;
   private gestureTime = 0;
   private readonly dir = new THREE.Vector3();
+  private readonly acrossV = new THREE.Vector3();
 
-  /** boardPos: render-space board contact point. travelYaw: comfort-smoothed yaw of travel. */
-  update(boardPos: THREE.Vector3, travelYaw: number, stance: Stance, body: TrackedBody, dt = 1 / 72, bindings?: THREE.Vector3[]): void {
+  /**
+   * boardPos: render-space board contact point. travelYaw: comfort-smoothed yaw of travel. bindings: where the feet are,
+   * nose side first. walking: where the hips face off the board (unit, level), whose feet pass each other.
+   */
+  update(boardPos: THREE.Vector3, travelYaw: number, stance: Stance, body: TrackedBody, dt = 1 / 72, bindings?: THREE.Vector3[], walking?: THREE.Vector3 | null): void {
     const ax = stanceAxes(stance, this.axes);
     const noseYaw = yawOf(ax.nx, ax.nz);
     // The room direction the line of travel is drawn along: where this rider looks when riding
@@ -155,6 +159,11 @@ export class XRRig {
         // for a regular rider, to the left for a goofy one.
         const nx = this.footA.x - this.footB.x, nz = this.footA.z - this.footB.z, nl = Math.hypot(nx, nz);
         if (nl > 1e-3) this.toeV.set(-nz / nl, 0, nx / nl).multiplyScalar(stance.side === 'regular' ? 1 : -1);
+        this.body.across = null;
+        if (walking) {
+          this.toeV.copy(walking).applyAxisAngle(THREE.Object3D.DEFAULT_UP, -yaw);
+          this.body.across = this.acrossV.set(this.toeV.z, 0, -this.toeV.x).multiplyScalar(stance.side === 'regular' ? 1 : -1);
+        }
       } else {
         this.footA.set(stance.cx + ax.nx * 0.295, 0.16, stance.cz + ax.nz * 0.295);
         this.footB.set(stance.cx - ax.nx * 0.295, 0.16, stance.cz - ax.nz * 0.295);

@@ -43,7 +43,8 @@ export class Snowballs {
   readonly vx = new Float32Array(BALLS); readonly vy = new Float32Array(BALLS); readonly vz = new Float32Array(BALLS);
   readonly owner = new Int8Array(BALLS);
   readonly live = new Uint8Array(BALLS);
-  private readonly age = new Float32Array(BALLS);
+  /** Seconds in the air. */
+  readonly age = new Float32Array(BALLS);
   /** Balls in the air. */
   count = 0;
 

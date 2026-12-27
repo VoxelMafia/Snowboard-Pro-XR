@@ -1,19 +1,23 @@
 import * as THREE from 'three';
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { Rail } from '../physics/Rails';
+import type { Solid, SolidSource } from '../physics/Solids';
 import type { Detail } from '../render/Shapes';
 import type { Shape } from '../lifts/Carriers';
 import { LiftMesh } from '../lifts/LiftKit';
 import { RopeView } from '../lifts/Rope';
+import { Route, setTowers, TURN } from '../lifts/Route';
 import { SnowRamp, SnowTrack } from '../lifts/SnowTrack';
-import { bound, edgeRail, ropeRails, wallRails, type Deck, type DeckSource, type LiftRailSource } from './LiftRails';
+import { bound, edgeRail, ropeRails, type Deck, type DeckSource, type LiftRailSource } from './LiftRails';
 
 /**
- * A detachable ropeway up the fall line beside the rider's line: a top and a bottom terminal, towers
+ * A detachable ropeway up the slope beside the rider's line: a top and a bottom terminal, towers
  * between, and carriers (gondola cabins, chairs) going round a loop. On the line they run fast and
  * swing a little; at a terminal they slow down, come off the rope and crawl along the rail round the
  * bull wheel, doors or bars open, and are brought up to speed again on the way out (see
- * knowledge-ropeways.md). Gondola.ts and ChairLift.ts say what the terminals, towers and carriers look
+ * knowledge-ropeways.md). Its rope hangs between the towers, the more the longer the span,
+ * bends over each of them and runs slantwise across the slope with one gentle turn (lifts/Route); the
+ * ground says where the towers stand and how tall they are. Gondola.ts and ChairLift.ts say what the terminals, towers and carriers look
  * like and where riders come and go; this class lays the line out and moves it.
  *
  * Nothing is taken away where it can be seen: a line is only set out again once its bottom terminal
@@ -30,6 +34,9 @@ type Rect = readonly [x0: number, x1: number, z0: number, z1: number];
 /** Middle of a deck's edge as built (x, z), which way is out (x, z), and how wide a ramp has room there, m. */
 export type RampEdge = readonly [x: number, z: number, outX: number, outZ: number, wide: number];
 
+/** Something solid in a terminal: its middle, width along x and depth along z, from y0 to y1 over the floor, as built. A `shape` (over the middle) has to be the same on both sides. */
+export type StationSolid = Pick<Solid, 'shape' | 'thick' | 'stand'> & { x: number; z: number; w: number; d: number; y0: number; y1: number };
+
 export interface RopewaySpec {
   /** Line length down the fall line, terminal to terminal, and towers between. */
   len: number;
@@ -37,6 +44,8 @@ export interface RopewaySpec {
   /** Carrier grip height over the terminal floor, and over the snow at a tower. */
   gripStation: number;
   gripTower: number;
+  /** The longest span between two towers, m. */
+  longest: number;
   /** Half the distance between the down rope and the up rope. */
   half: number;
   /** Carrier speed on the rope and through a terminal, m/s. */
@@ -54,6 +63,8 @@ export interface RopewaySpec {
   opensOut: boolean;
   /** Terminal footprint, as built (riders' side on -x): solid from the snow, and its floor a deck. */
   foot: Rect;
+  /** The top one's, if it is another. */
+  footTop?: Rect;
   /** What of the snow under it the floor is levelled by. */
   level: Rect;
   /** Mirror a terminal so the riders' side faces the groomed corridor (the gondola can; a chairlift's sides are fixed by its ropes). */
@@ -63,11 +74,9 @@ export interface RopewaySpec {
   rampBottom: readonly RampEdge[];
   /** Steel copings to grind on each terminal (local x, y, z0, z1: a piece along z). */
   copings: readonly (readonly [number, number, number, number])[];
-  /** Buildings on each terminal's deck (local x, z, width, depth), top then bottom: solid to a rider on the deck. */
-  solidsTop: readonly (readonly [number, number, number, number])[];
-  solidsBottom: readonly (readonly [number, number, number, number])[];
-  /** Half the length of a tower foot's solid cross, m. */
-  towerFoot: number;
+  /** What stands on each terminal's floor and over it, top then bottom: solid. */
+  solidsTop: readonly StationSolid[];
+  solidsBottom: readonly StationSolid[];
   /** Lateral distance from the groomed corridor, m. */
   lane: readonly [number, number];
   /** The first line's top is this far ahead of the start: at least, and up to this much more. */
@@ -92,15 +101,31 @@ export interface Woods {
   each(s0: number, s1: number, l0: number, l1: number, tree: (s: number, l: number, tall: number) => void): void;
 }
 
-/** Points along a span of rope, and how deep it hangs for its length. */
-const SPAN = 16, SAG = 0.03;
+/**
+ * Points along a span of rope; how deep the down rope and the up rope hang (m for a span's length in m,
+ * squared: the pull along the rope is the same everywhere, so twice the span hangs four times as deep).
+ * Most riders go up: that rope carries more. And how far from a tower's middle it lies on the wheels, m.
+ */
+const SPAN = 16, HANGS = [0.00042, 0.00055] as const, WHEELS = 2;
+/** The rope bends down over a tower by at least this much (rise per metre), or it would lift off the wheels. */
+const PRESS = 0.03;
+/** A tower may be this part lower than usual. */
+const LOWER = 0.2;
+/** Points along a route whose place on the slope is known. */
+const KNOTS = 12;
+/** How far down a span of d metres its point k lies, 0..1: at both ends the rope lies on the wheels. */
+const along = (k: number, d: number): number => (k <= 0 ? 0 : k >= SPAN ? 1 : (WHEELS + ((d - 2 * WHEELS) * (k - 1)) / (SPAN - 2)) / d);
+/** Always the same number, 0..1, for a place. */
+const chance = (a: number, b: number): number => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
 const MAXP = 460;
 /** Carriers are slowed from this far outside the mouth to this far inside it, m. */
 const SLOW_OUT = 5, SLOW_IN = 3;
 /** Most a tower is built higher than usual, to carry the rope over a rise or old trees, m. */
-const TALLER = 16;
+const TALLER = 20;
 /** A deck can be stood on up to this far from its edge, m. */
 const RIM = 0.6;
+/** Foundations reach down past any snow round them, m. */
+const DEEP = 60;
 /** Friends riding a lift at once: each gets a carrier. */
 const GUESTS = 7;
 /** The longest ramp, m. */
@@ -109,12 +134,14 @@ const RAMP = 24;
 const DESKTOP: readonly Detail[] = ['fine', 'light', 'far'], HEADSET: readonly Detail[] = ['light', 'far'];
 const REACH = { desktop: [55, 230, 1e9], headset: [42, 1e9] }, REACH_TERMINAL = { desktop: [80, 280, 1e9], headset: [75, 1e9] };
 
-export class Ropeway implements LiftRailSource, DeckSource {
+export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
   /** The two terminal decks and then their ramps, to ride on (DeckGround). */
   readonly decks: Deck[] = [0, 1, 2, 3].map(() => ({ x: 0, y: -1e9, z: 0, yaw: 0, hw: 0, hd: 0, tilt: 0 }));
   readonly group = new THREE.Group();
-  /** What can be ridden: ropes, copings, solid deck edges and tower feet (LiftRails). */
+  /** What can be ridden: ropes and copings (LiftRails). */
   readonly rails: Rail[] = [];
+  /** What nobody passes through: the foundations, all that stands on them, the roofs, the ramps' sides and the towers (Solids). */
+  readonly solids: Solid[] = [];
   boundX = 0;
   boundZ = 1e9;
   boundR = 0;
@@ -148,7 +175,11 @@ export class Ropeway implements LiftRailSource, DeckSource {
   private onAt = 0;
   private offAt = 0;
   private topS = -1e9;
-  private gl = 0;
+  /** Lateral of the two terminals, and the way between them; the places of its knots on the slope. */
+  private readonly gl = [0, 0];
+  private readonly route = new Route();
+  private readonly knotS = new Float64Array(KNOTS);
+  private readonly knotL = new Float64Array(KNOTS);
   /** Everything is drawn from here (world), so that no place is so far from zero that it trembles. */
   private readonly base = new THREE.Vector3();
   private readonly gs: GroundSample = { height: 0, normal: new THREE.Vector3(), surface: 'powder' as GroundSample['surface'], heightOnly: true };
@@ -168,6 +199,9 @@ export class Ropeway implements LiftRailSource, DeckSource {
   private readonly towerZ: Float64Array;
   private readonly towerYaw: Float64Array;
   private readonly taller: Float64Array;
+  /** How steeply the rope runs over it (down the line), and how far it sinks between the ends of its wheels. */
+  private readonly tilt: Float64Array;
+  private readonly dip: Float64Array;
   private readonly towerBuild: Int8Array;
   /** The snow under both ropes, 17 points a span. */
   private readonly under: Float64Array;
@@ -213,7 +247,7 @@ export class Ropeway implements LiftRailSource, DeckSource {
       this.group.add(t.mesh, c.solid.mesh); if (c.glass) this.group.add(c.glass.mesh);
     }
     this.towerX = new Float64Array(spec.towers); this.towerY = new Float64Array(spec.towers); this.towerZ = new Float64Array(spec.towers);
-    this.towerYaw = new Float64Array(spec.towers); this.taller = new Float64Array(spec.towers); this.towerBuild = new Int8Array(spec.towers).fill(-1);
+    this.towerYaw = new Float64Array(spec.towers); this.taller = new Float64Array(spec.towers); this.tilt = new Float64Array(spec.towers); this.dip = new Float64Array(spec.towers); this.towerBuild = new Int8Array(spec.towers).fill(-1);
     this.under = new Float64Array((spec.towers + 1) * 2 * (SPAN + 1));
     this.load = new Float32Array(this.n); this.half = new Int8Array(this.n); this.sway = new Float32Array(this.n);
     const hue = new THREE.Color();
@@ -223,23 +257,63 @@ export class Ropeway implements LiftRailSource, DeckSource {
   }
   private readonly tints: Float32Array;
 
+  private foot(i: number): Rect { return (i === 0 ? this.spec.footTop : undefined) ?? this.spec.foot; }
+
   /** The snow there is built (heights come from the terrain workers a moment after start). */
   private ready(s: number, l: number): boolean {
     return this.ground.ask ? this.ground.ask(s, l) : true;
   }
 
+  /** The route from (s, l0) to (s + len, l1) with its one turn, and where on the slope it runs. */
+  private setRoute(s: number, l0: number, l1: number): void {
+    const { len } = this.spec, w = this.xz, luck = chance(s, l0), more = chance(l1, s);
+    this.slope.toWorldXZ(s, l0, w);
+    const ax = w[0]!, az = w[1]!;
+    this.slope.toWorldXZ(s + len, l1, w);
+    this.route.lay(ax, az, w[0]!, w[1]!, (luck < 0.5 ? -1 : 1) * TURN * (0.75 + 0.25 * more), 0.4 + 0.2 * ((luck * 2) % 1));
+    let a = s, b = l0;
+    for (let k = 0; k < KNOTS; k++) {
+      this.route.at(k / (KNOTS - 1), w);
+      const x = w[0]!, z = w[1]!;
+      a = s + (k / (KNOTS - 1)) * len;
+      // (from the last one's lateral, two steps of Newton's)
+      for (let i = 0; i < 2; i++) {
+        this.slope.toWorldXZ(a + 1, b, w);
+        const sx = w[0]!, sz = w[1]!;
+        this.slope.toWorldXZ(a, b + 1, w);
+        const lx = w[0]!, lz = w[1]!;
+        this.slope.toWorldXZ(a, b, w);
+        const ox = w[0]!, oz = w[1]!, p = sx - ox, q = lx - ox, u = sz - oz, v = lz - oz, det = p * v - q * u;
+        if (Math.abs(det) < 1e-6) break;
+        a += ((x - ox) * v - q * (z - oz)) / det; b += (p * (z - oz) - u * (x - ox)) / det;
+      }
+      this.knotS[k] = a; this.knotL[k] = b;
+    }
+  }
+  /** The route's lateral at distance s down the slope. */
+  private lateral(s: number): number {
+    let k = 1;
+    while (k < KNOTS - 1 && this.knotS[k]! < s) k++;
+    const a = this.knotS[k - 1]!, b = this.knotS[k]!;
+    return this.knotL[k - 1]! + ((this.knotL[k]! - this.knotL[k - 1]!) * THREE.MathUtils.clamp(s - a, -20, b - a + 20)) / (b - a);
+  }
+  private leftmost(): number { let l = Infinity; for (let k = 0; k < KNOTS; k++) l = Math.min(l, this.knotL[k]!); return l; }
+  private rightmost(): number { let l = -Infinity; for (let k = 0; k < KNOTS; k++) l = Math.max(l, this.knotL[k]!); return l; }
+  /** The nearest the route comes to the groomed corridor, m. */
+  private clearOf(): number { let d = Infinity; for (let k = 0; k < KNOTS; k++) d = Math.min(d, Math.abs(this.knotL[k]! - this.corridor(this.knotS[k]!))); return d; }
+
   /**
-   * Is the snow along the line (s to s + len at l) and round both ends made yet? What is not is asked
+   * Is the snow along the route (from s down) and round both ends made yet? What is not is asked
    * for in the background. Laying a line out on snow not yet made used to make it on the spot: a
    * second or more frozen while the menu was up or the ride began.
    */
-  private lineReady(s: number, l: number, len: number): boolean {
+  private lineReady(s: number, len: number): boolean {
     const g = this.ground;
     if (!g.ask) return true;
     let ok = true;
-    for (let d = -32; d <= len + 32; d += 16) if (!g.ask(s + d, l)) ok = false;
+    for (let d = -32; d <= len + 32; d += 16) if (!g.ask(s + d, this.lateral(s + d))) ok = false;
     for (let e = 0; e < 2; e++) {
-      const at = s + e * len;
+      const at = s + e * len, l = this.lateral(at);
       for (let a = -32; a <= 32; a += 16) if (!g.ask(at + a, l - 32) || !g.ask(at + a, l + 32)) ok = false;
     }
     return ok;
@@ -332,7 +406,8 @@ export class Ropeway implements LiftRailSource, DeckSource {
   private passTrees(): void {
     const { len, half, hang, towers } = this.spec, reach = half + 4;
     this.over.length = 0;
-    this.woods?.each(this.topS, this.topS + len, this.gl - reach, this.gl + reach, (s, l, tall) => {
+    this.woods?.each(this.topS, this.topS + len, this.leftmost() - reach, this.rightmost() + reach, (s, l, tall) => {
+      if (Math.abs(l - this.lateral(s)) > reach + 4) return;
       this.slope.toWorldXZ(s, l, this.xz);
       const x = this.xz[0]!, z = this.xz[1]!, need = this.height(x, z) + tall + hang + 0.5, wide = 1.3 + tall * 0.17;
       for (let j = 0; j <= towers; j++) for (let up = 0; up < 2; up++) {
@@ -343,36 +418,35 @@ export class Ropeway implements LiftRailSource, DeckSource {
     });
   }
 
-  /** Trees standing in the terminals of a line at (s, l), at its towers' feet, or before a terminal, where the rope is still low. */
-  private inTheWay(s: number, l: number): number {
-    const { len, half, foot, towers } = this.spec, wide = Math.max(-foot[0], foot[1]) + 1.5;
+  /** Trees standing in the terminals of the route from s down, or before a terminal, where the rope is still low. (Towers keep clear of them: place.) */
+  private inTheWay(s: number): number {
+    const { len, half, foot } = this.spec, wide = Math.max(-foot[0], foot[1]) + 1.5;
     let n = 0;
-    this.woods?.each(s - 14, s + len + 14, l - wide, l + wide, (ts, tl, tall) => {
-      const u = ts - s, end = Math.min(u, len - u), off = Math.abs(tl - l), k = (u / len) * (towers + 1);
-      if (end < 12 || (off < half + 1.3 + tall * 0.17 && end < 12 + tall * 8) || (off < 2.5 && Math.abs(k - Math.round(k)) * len < 2.5 * (towers + 1))) n++;
+    this.woods?.each(s - 14, s + len + 14, this.leftmost() - wide, this.rightmost() + wide, (ts, tl, tall) => {
+      const u = ts - s, end = Math.min(u, len - u), off = Math.abs(tl - this.lateral(ts));
+      if (off < wide && (end < 12 || (off < half + 1.3 + tall * 0.17 && end < 12 + tall * 8))) n++;
     });
     return n;
   }
 
   /**
    * Towers tall enough: where the rope would hang too low over the snow the towers beside it are built
-   * higher, as on a real line, so that the rope stays one clean curve from tower to tower.
+   * higher, as on a real line, so that the rope stays one clean curve from tower to tower; and one in a hollow, until the rope lies on its wheels.
    */
   private raise(): void {
-    const { towers } = this.spec, T = towers;
-    this.taller.fill(0);
+    const T = this.spec.towers;
     for (let j = 0; j <= T; j++) for (let up = 0; up < 2; up++) {
-      const e = this.spanEnds(j, up), ax = e[0]!, az = e[2]!, bx = e[3]!, bz = e[5]!;
-      for (let k = 0; k <= SPAN; k++) this.under[(j * 2 + up) * (SPAN + 1) + k] = this.height(ax + ((bx - ax) * k) / SPAN, az + ((bz - az) * k) / SPAN);
+      const e = this.spanEnds(j, up), ax = e[0]!, az = e[2]!, bx = e[3]!, bz = e[5]!, d = Math.hypot(bx - ax, bz - az);
+      for (let k = 0; k <= SPAN; k++) { const t = along(k, d); this.under[(j * 2 + up) * (SPAN + 1) + k] = this.height(ax + (bx - ax) * t, az + (bz - az) * t); }
     }
     this.passTrees();
     for (let round = 0; round < 40; round++) {
       let worstAll = 0;
       for (let j = 0; j <= T; j++) for (let up = 0; up < 2; up++) {
-        const e = this.spanEnds(j, up), d = Math.hypot(e[3]! - e[0]!, e[5]! - e[2]!), sag = d * SAG;
+        const e = this.spanEnds(j, up), d = Math.hypot(e[3]! - e[0]!, e[5]! - e[2]!), sag = d * d * HANGS[up]!;
         let worst = 0.02, at = 0;
         for (let k = 1; k < SPAN; k++) {
-          const t = k / SPAN, near = Math.min(j === 0 ? t * d : 1e9, j === T ? (1 - t) * d : 1e9);
+          const t = along(k, d), near = Math.min(j === 0 ? t * d : 1e9, j === T ? (1 - t) * d : 1e9);
           const lack = this.under[(j * 2 + up) * (SPAN + 1) + k]! + this.least(near) - (e[1]! + (e[4]! - e[1]!) * t - sag * 4 * t * (1 - t));
           if (lack > worst) { worst = lack; at = t; }
         }
@@ -391,9 +465,32 @@ export class Ropeway implements LiftRailSource, DeckSource {
           if (more > 0.001) { this.taller[t]! += more; this.towerY[t]! += more; worstAll = Math.max(worstAll, more); }
         }
       }
+      for (let k = 0; k < T; k++) {
+        this.lean(k, 0);
+        if (this.press >= PRESS) continue;
+        const more = Math.min(TALLER - this.taller[k]!, (PRESS - this.press) / this.stiff);
+        if (more > 0.001) { this.taller[k]! += more; this.towerY[k]! += more; worstAll = Math.max(worstAll, more); }
+      }
       if (worstAll < 0.01) break;
     }
+    for (let k = 0; k < T; k++) {
+      this.lean(k, 0);
+      const a = this.steep, b = this.press;
+      this.lean(k, 1);
+      this.tilt[k] = (a + this.steep) / 2; this.dip[k] = (Math.max(0, b) + Math.max(0, this.press)) * (WHEELS / 8);
+    }
   }
+  /** How the down (0) or up (1) rope lies on tower k: how steeply it runs over it, how much it bends down there, and how much more per metre the tower is higher. */
+  private lean(k: number, up: number): void {
+    let e = this.spanEnds(k, up);
+    const d0 = Math.hypot(e[3]! - e[0]!, e[5]! - e[2]!), into = (e[4]! - e[1]!) / d0 + 4 * d0 * HANGS[up]!;
+    e = this.spanEnds(k + 1, up);
+    const d1 = Math.hypot(e[3]! - e[0]!, e[5]! - e[2]!), out = (e[4]! - e[1]!) / d1 - 4 * d1 * HANGS[up]!;
+    this.steep = (into + out) / 2; this.press = into - out; this.stiff = 1 / d0 + 1 / d1;
+  }
+  private steep = 0;
+  private press = 0;
+  private stiff = 1;
 
   /**
    * The rope from terminal `from`'s mouth to the other's over the towers. Leaving a terminal on its
@@ -404,12 +501,14 @@ export class Ropeway implements LiftRailSource, DeckSource {
     let total = 0, gone = 0;
     for (let j = 0; j <= towers; j++) { const e = this.spanEnds(j, up); total += Math.hypot(e[3]! - e[0]!, e[5]! - e[2]!); }
     for (let i = 0; i <= towers; i++) {
-      const j = up ? towers - i : i, e = this.spanEnds(j, up), d = Math.hypot(e[3]! - e[0]!, e[5]! - e[2]!), sag = d * SAG;
+      const j = up ? towers - i : i, e = this.spanEnds(j, up), d = Math.hypot(e[3]! - e[0]!, e[5]! - e[2]!), sag = d * d * HANGS[up]!;
       for (let k = 1; k <= SPAN; k++) {
-        const kk = up ? SPAN - k : k, t = kk / SPAN;
+        const kk = up ? SPAN - k : k, t = along(kk, d);
         let y = e[1]! + (e[4]! - e[1]!) * t - sag * 4 * t * (1 - t);
         if (k < SPAN) y = Math.max(y, this.under[(j * 2 + up) * (SPAN + 1) + kk]! + hang + 0.25);
-        const here = gone + (d * k) / SPAN, near = Math.min(here, total - here);
+        const here = gone + d * (up ? 1 - t : t), near = Math.min(here, total - here);
+        // (over the wheels it goes round, not in a sharp bend)
+        if (k === SPAN && i < towers) y -= this.dip[up ? j - 1 : j]!;
         // (the last point is the next terminal's first: it is laid there)
         if (i === towers && k === SPAN) { this.ropeEnd = true; continue; }
         // A chair's bar goes down on its way up from the bottom and up again before the top.
@@ -421,27 +520,28 @@ export class Ropeway implements LiftRailSource, DeckSource {
   /** The next point ends a rope, though a terminal lays it. */
   private ropeEnd = false;
 
-  /** Lay out a line whose top terminal stands at `topS` and bottom terminal len further down, at lateral `l`. */
-  private place(topS: number, l: number): void {
+  /** Lay out a line whose top terminal stands at `topS`, lateral `l0`, and bottom terminal len further down at `l1`. */
+  private place(topS: number, l0: number, l1: number): void {
     const sp = this.spec;
     this.topS = topS;
-    this.gl = l;
+    this.gl[0] = l0; this.gl[1] = l1;
+    this.setRoute(topS, l0, l1);
     const botS = topS + sp.len;
     // Terminal frames: each faces the other along the line.
     for (let i = 0; i < 2; i++) {
-      const s = i === 0 ? topS : botS, f = this.st[i]!;
-      this.slope.toWorldXZ(s, l, this.xz);
+      const f = this.st[i]!;
+      this.route.at(i, this.xz);
       f.x = this.xz[0]!; f.z = this.xz[1]!;
-      this.slope.toWorldXZ(i === 0 ? s + 20 : s - 20, l, this.xz);
+      this.route.at(i === 0 ? 0.04 : 0.96, this.xz);
       f.yaw = Math.atan2(this.xz[0]! - f.x, this.xz[1]! - f.z);
       f.y = 0;
     }
     // Riders' side: toward the groomed corridor, where riders come from and go to (if it may be mirrored).
-    const toward = this.corridor(topS) >= l ? 1 : -1;
-    this.slope.toWorldXZ(topS, l + 1, this.xz);
-    const latX = this.xz[0]! - this.st[0]!.x, latZ = this.xz[1]! - this.st[0]!.z;
+    const toward = this.corridor(topS) >= l0 ? 1 : -1;
     for (let i = 0; i < 2; i++) {
-      const f = this.st[i]!, minusX = -(Math.cos(f.yaw) * latX - Math.sin(f.yaw) * latZ) >= 0 ? 1 : -1, flip = sp.mirror && minusX !== toward;
+      const f = this.st[i]!;
+      this.slope.toWorldXZ(i === 0 ? topS : botS, this.gl[i]! + 1, this.xz);
+      const latX = this.xz[0]! - f.x, latZ = this.xz[1]! - f.z, minusX = -(Math.cos(f.yaw) * latX - Math.sin(f.yaw) * latZ) >= 0 ? 1 : -1, flip = sp.mirror && minusX !== toward;
       this.riderSide[i] = flip ? 1 : -1;
       // Its floor is level with the highest snow under it: riders come in level from uphill, no snow
       // stands in the hall, and carriers leave the valley over the rising slope, not into it. Downhill
@@ -459,7 +559,7 @@ export class Ropeway implements LiftRailSource, DeckSource {
     this.base.set(this.st[0]!.x, this.st[0]!.y, this.st[0]!.z);
     for (let i = 0; i < 2; i++) {
       // Its foundation goes down to the lowest snow round it.
-      const f = this.st[i]!, [x0, x1, z0, z1] = sp.foot;
+      const f = this.st[i]!, [x0, x1, z0, z1] = this.foot(i);
       let lo = f.y;
       for (let a = 0; a <= 4; a++) for (let b = 0; b <= 4; b++) { this.local(i, -this.riderSide[i]! * (x0 - 2.5 + ((x1 - x0 + 5) * a) / 4), 0, z0 - 2.5 + ((z1 - z0 + 5) * b) / 4); lo = Math.min(lo, this.height(this.p.x, this.p.z)); }
       this.e.set(0, f.yaw, 0); this.q.setFromEuler(this.e);
@@ -467,15 +567,7 @@ export class Ropeway implements LiftRailSource, DeckSource {
       const t = this.terminals[i]!;
       for (const m of [t.solid, t.glass]) { m.put(0, this.m4, f.y - lo + 1, 0, 0, sp.lit); m.mesh.boundingSphere!.set(this.p, 30); m.show(1); }
     }
-    for (let k = 0; k < sp.towers; k++) {
-      const s = topS + ((k + 1) / (sp.towers + 1)) * sp.len;
-      this.slope.toWorldXZ(s, l, this.xz);
-      const x = this.xz[0]!, z = this.xz[1]!;
-      this.slope.toWorldXZ(s + 5, l, this.xz);
-      this.towerX[k] = x; this.towerZ[k] = z; this.towerY[k] = this.height(x, z) + sp.gripTower;
-      this.towerYaw[k] = Math.atan2(this.xz[0]! - x, this.xz[1]! - z);
-      this.towerBuild[k] = -1;
-    }
+    this.standTowers();
     this.raise();
     // The loop: round the top wheel, down to the bottom, round its wheel, back up.
     this.np = 0;
@@ -501,6 +593,50 @@ export class Ropeway implements LiftRailSource, DeckSource {
     for (let i = 0; i < this.n; i++) { const t = (this.clock + (i / this.n) * this.loopTime) % this.loopTime; this.half[i] = this.halfAt(t); this.load[i] = this.riders(this.half[i]!); this.sway[i] = 0; }
   }
 
+  /** The towers where the ground is best for them, each as low as it may be (raise makes them taller), looking down the line. */
+  private standTowers(): void {
+    const sp = this.spec, D = this.route.length, us = new Float64Array(sp.towers), feet: number[] = [], over: number[] = [];
+    const point = (u: number): Float64Array => this.route.at(u / D, this.xz);
+    this.woods?.each(this.topS, this.topS + sp.len, this.leftmost() - 8, this.rightmost() + 8, (s, l, tall) => {
+      const off = Math.abs(l - this.lateral(s));
+      if (off > 8) return;
+      this.slope.toWorldXZ(s, l, this.xz);
+      const x = this.xz[0]!, z = this.xz[1]!;
+      feet.push(x, z);
+      if (off < sp.half + 1.3 + tall * 0.17) over.push(((s - this.topS) / sp.len) * D, this.height(x, z) + tall + sp.hang + 0.5);
+    });
+    // Short at the stations; between them long and short by turns, never the same.
+    const wishes = Array.from({ length: sp.towers + 1 }, (_, k) => (k === 0 || k === sp.towers ? 30 + 22 * chance(k, this.topS) : 0)), odd = chance(this.topS, 3) < 0.5 ? 0 : 1;
+    const parts = wishes.map((w, k) => (w > 0 ? 0 : (k % 2 === odd ? 1.25 : 0.75) + 0.3 * (chance(k + 9, this.topS) - 0.5))), rest = D - 2 * sp.mouthZ - wishes[0]! - wishes[sp.towers]!, all = parts.reduce((a, b) => a + b, 0);
+    for (let k = 1; k < sp.towers; k++) wishes[k] = (rest * parts[k]!) / all;
+    setTowers(D, (u) => { point(u); return this.height(this.xz[0]!, this.xz[1]!); }, {
+      towers: sp.towers, grip: sp.gripTower, longest: sp.longest, mouth: sp.mouthZ,
+      y0: this.st[0]!.y + sp.gripStation, y1: this.st[1]!.y + sp.gripStation,
+      sag: (d) => d * d * HANGS[1], least: (d) => this.least(d),
+      over, wish: (k) => wishes[k]!,
+      against: (u) => {
+        point(u);
+        let bad = 0;
+        for (let k = 0; k < feet.length; k += 2) if (Math.hypot(feet[k]! - this.xz[0]!, feet[k + 1]! - this.xz[1]!) < 3) bad += 400;
+        return bad;
+      },
+    }, us);
+    for (let k = 0; k < sp.towers; k++) {
+      point(us[k]!);
+      this.towerX[k] = this.xz[0]!; this.towerZ[k] = this.xz[1]!;
+      this.taller[k] = -LOWER * sp.gripTower;
+      this.towerY[k] = this.height(this.xz[0]!, this.xz[1]!) + sp.gripTower + this.taller[k]!;
+      this.towerBuild[k] = -1;
+    }
+    // Each looks midway between the spans on its two sides: there the rope turns.
+    for (let k = 0; k < sp.towers; k++) {
+      const x = this.towerX[k]!, z = this.towerZ[k]!, a = this.st[0]!, b = this.st[1]!, last = k === sp.towers - 1;
+      const x0 = k ? this.towerX[k - 1]! : a.x, z0 = k ? this.towerZ[k - 1]! : a.z, x1 = last ? b.x : this.towerX[k + 1]!, z1 = last ? b.z : this.towerZ[k + 1]!;
+      const d0 = Math.hypot(x - x0, z - z0), d1 = Math.hypot(x1 - x, z1 - z);
+      this.towerYaw[k] = Math.atan2((x - x0) / d0 + (x1 - x) / d1, (z - z0) / d0 + (z1 - z) / d1);
+    }
+  }
+
   /** Which way a carrier looks at each point: along the loop, turned evenly between points. */
   private headings(): void {
     const n = this.np - 1; // (the last point is the first again)
@@ -520,40 +656,35 @@ export class Ropeway implements LiftRailSource, DeckSource {
     return this.luck < (up ? 0.12 : 0.86) ? 0 : 0.05 + 0.95 * ((this.luck * 57.3) % 1);
   }
 
-  private readonly corners: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
-  /** Solid walls round terminal i's rectangle, as built or mirrored; `onDeck` ones stand on the floor. */
-  private walls(i: number, x0: number, x1: number, z0: number, z1: number, floorY: number, onDeck = false, open?: (x: number, z: number) => boolean): void {
-    if (this.riderSide[i]! > 0) { const x = x0; x0 = -x1; x1 = -x; }
-    const cx = [x0, x1, x1, x0], cz = [z0, z0, z1, z1];
-    for (let k = 0; k < 4; k++) { this.local(i, cx[k]!, 0, cz[k]!); this.corners[k * 2] = this.p.x; this.corners[k * 2 + 1] = this.p.z; }
-    wallRails(this.rails, this.corners, floorY, onDeck ? () => floorY : (x, z) => this.height(x, z), open);
-  }
-
-  /** The rideable pieces of this line, rebuilt only when it is set out again. */
+  /** The rideable and the solid pieces of this line, rebuilt only when it is set out again. */
   private buildRails(): void {
     const sp = this.spec, out = this.rails, a = new THREE.Vector3(), b = new THREE.Vector3();
-    out.length = 0;
+    out.length = this.solids.length = 0;
     ropeRails(this.px, this.py, this.pz, this.onRope, this.np, 9, out, sp.ropeLine);
-    const [fx0, fx1, fz0, fz1] = sp.foot;
     for (let i = 0; i < 2; i++) {
+      const [fx0, fx1, fz0, fz1] = this.foot(i);
       for (const [x, y, z0, z1] of sp.copings) {
         a.copy(this.local(i, x, y, z0)); b.copy(this.local(i, x, y, z1));
-        out.push(edgeRail(a, b, false));
+        out.push(edgeRail(a, b));
       }
-      // The terminal's walls from the snow, and the buildings on its deck.
-      const ramp = this.decks[2 + i]!, cr = Math.cos(ramp.yaw), sr = Math.sin(ramp.yaw);
-      this.walls(i, fx0, fx1, fz0, fz1, this.st[i]!.y, false, (x, z) => Math.abs((x - ramp.x) * cr - (z - ramp.z) * sr) < ramp.hw + 1 && Math.abs((x - ramp.x) * sr + (z - ramp.z) * cr) < ramp.hd);
-      this.rampWalls(ramp);
-      const dk = this.decks[i]!;
-      this.local(i, (-this.riderSide[i]! * (fx0 + fx1)) / 2, 0, (fz0 + fz1) / 2);
-      dk.x = this.p.x; dk.z = this.p.z; dk.y = this.st[i]!.y; dk.yaw = this.st[i]!.yaw; dk.hw = (fx1 - fx0) / 2 - RIM; dk.hd = (fz1 - fz0) / 2 - RIM; // (inside the walls: a rider held at a wall never stands on it)
-      for (const [x, z, w, d] of i === 0 ? sp.solidsTop : sp.solidsBottom) this.walls(i, x - w / 2, x + w / 2, z - d / 2, z + d / 2, this.st[i]!.y, true);
+      // Its foundation from the snow up, the ramp, and what is built on the floor.
+      const f = this.st[i]!, m = -this.riderSide[i]!, ramp = this.decks[2 + i]!, tilt = ramp.tilt!, dk = this.decks[i]!;
+      const put = (x: number, z: number, w: number, d: number, y0: number, y1: number, more?: StationSolid): void => {
+        this.local(i, m * x, 0, z);
+        this.solids.push({ x: this.p.x, z: this.p.z, yaw: f.yaw, hw: w / 2, hd: d / 2, y0: f.y + y0, y1: f.y + y1, shape: more?.shape, thick: more?.thick, stand: more?.stand });
+      };
+      put((fx0 + fx1) / 2, (fz0 + fz1) / 2, fx1 - fx0, fz1 - fz0, -DEEP, 0);
+      this.solids.push({ x: ramp.x, z: ramp.z, yaw: ramp.yaw, hw: ramp.hw, hd: ramp.hd, y0: ramp.y - DEEP, y1: ramp.y, shape: (u) => u * tilt });
+      for (const o of i === 0 ? sp.solidsTop : sp.solidsBottom) put(o.x, o.z, o.w, o.d, o.y0, o.y1, o);
+      this.local(i, (m * (fx0 + fx1)) / 2, 0, (fz0 + fz1) / 2);
+      dk.x = this.p.x; dk.z = this.p.z; dk.y = this.st[i]!.y; dk.yaw = this.st[i]!.yaw; dk.hw = (fx1 - fx0) / 2 - RIM; dk.hd = (fz1 - fz0) / 2 - RIM; // (inside its sides: a rider held at one never stands on it)
     }
-    // Tower feet: two short crossed solid pieces at hip height, so a rider glances off the mast.
+    // The towers: concrete foot, mast, and the girder across under the ropes (src/lifts/Towers).
     for (let k = 0; k < sp.towers; k++) {
-      const x = this.towerX[k]!, z = this.towerZ[k]!, y = this.height(x, z) + 1, r = sp.towerFoot;
-      a.set(x - r, y, z); b.set(x + r, y, z); out.push(edgeRail(a, b, true));
-      a.set(x, y, z - r); b.set(x, y, z + r); out.push(edgeRail(a, b, true));
+      const x = this.towerX[k]!, z = this.towerZ[k]!, yaw = this.towerYaw[k]!, rope = this.towerY[k]!, foot = rope - this.taller[k]! - sp.gripTower - 0.3;
+      this.solids.push({ x, z, yaw, hw: 0.8, hd: 0.8, y0: foot - DEEP, y1: foot + 0.62 });
+      this.solids.push({ x, z, yaw, hw: 0.4, hd: 0.4, y0: foot, y1: rope - 0.7 });
+      this.solids.push({ x, z, yaw, hw: sp.half - 0.2, hd: 0.21, y0: rope - 1.1, y1: rope - 0.7 });
     }
     bound(out, this);
   }
@@ -583,27 +714,12 @@ export class Ropeway implements LiftRailSource, DeckSource {
     }
   }
 
-  /** The ramp's two sides, solid where it stands over the snow. */
-  private rampWalls(d: Deck): void {
-    const c = Math.cos(d.yaw), s = Math.sin(d.yaw), n = Math.max(1, Math.round(d.hw / 1.25)), a = new THREE.Vector3(), b = new THREE.Vector3();
-    const at = (x: number, z: number, o: THREE.Vector3): number => {
-      o.set(d.x + x * c + z * s, 0, d.z - x * s + z * c);
-      const floor = d.y + x * d.tilt!, snow = this.height(o.x, o.z);
-      o.y = Math.min(floor, snow) + 1;
-      return floor - snow;
-    };
-    for (const z of [-d.hd, d.hd]) for (let k = 0; k < n; k++) {
-      const g0 = at(-d.hw + (2 * d.hw * k) / n, z, a), g1 = at(-d.hw + (2 * d.hw * (k + 1)) / n, z, b);
-      if (g0 > 0.5 || g1 > 0.5) this.rails.push(edgeRail(a, b, true));
-    }
-  }
-
   /** The ramp's snow, and from its foot a groomed track: from the top out and down onto the run, into the bottom from the slope above. */
   private layTrack(i: number): void {
     const d = this.decks[2 + i]!, ground = (x: number, z: number): number => this.height(x, z);
     this.ramps.lay(i, d, ground);
     const x0 = d.x + (d.hw - 1) * Math.cos(d.yaw), z0 = d.z - (d.hw - 1) * Math.sin(d.yaw), s = i === 0 ? this.topS : this.topS + this.spec.len;
-    this.slope.toWorldXZ(s + (i === 0 ? 45 : -45), this.gl + (this.corridor(s) >= this.gl ? 1 : -1) * 30, this.xz);
+    this.slope.toWorldXZ(s + (i === 0 ? 45 : -45), this.gl[i]! + (this.corridor(s) >= this.gl[i]! ? 1 : -1) * 30, this.xz);
     this.track.lay(i, x0, z0, this.xz[0]!, this.xz[1]!, ground);
   }
 
@@ -614,10 +730,15 @@ export class Ropeway implements LiftRailSource, DeckSource {
     return k;
   }
 
-  /** Every build of every part is drawn once, as nothing, while the line is still far: none is sent to the graphics card first in mid-ride. */
+  /** Every build of every part is drawn once, as nothing, while the line is still far: none is sent to the graphics card first in mid-ride. Then none is drawn until the line has its place. */
   private warmUp(): void {
     const t = this.warm++, deep = this.hows.length;
-    if (t >= deep * 2 + 1) return;
+    if (t > deep * 2) {
+      if (t > deep * 2 + 1) return;
+      for (const m of this.towers) m.show(0);
+      for (const c of [...this.terminals, ...this.carriers]) { c.solid.show(0); c.glass?.show(0); }
+      return;
+    }
     for (const s of this.terminals) {
       const wear = s.wear[t >= deep ? s.wear.length - 1 : 0]![t % deep]!;
       s.solid.mesh.geometry = wear.solid; if (wear.glass) s.glass.mesh.geometry = wear.glass;
@@ -632,20 +753,24 @@ export class Ropeway implements LiftRailSource, DeckSource {
       const seed0 = this.seed, more = this.demo ? 0 : fresh ? sp.first[1] : 300;
       const s = riderS + soonest + (more > 0 ? this.rnd() * more : 0);
       // Of a few candidate lines, the one whose terminals stand on the gentlest snow.
-      let best = 1e9, bs = s, bl = 0, waiting = false;
+      let best = 1e9, bs = s, bl = 0, bb = 0, waiting = false;
       // (in a thick wood it looks further, until no tree stands in the way)
       for (let c = 0; c < (this.demo ? 1 : 6) || (!this.demo && !waiting && best >= 40 && c < 20); c++) {
         const cs = s + c * 40, side = this.rnd() < 0.5 ? -1 : 1;
         const cl = this.demo ? riderL + (sp.mirror ? 45 : -45) : this.corridor(cs) + side * (sp.lane[0] + this.rnd() * (sp.lane[1] - sp.lane[0]));
-        const wide = Math.max(-sp.foot[0], sp.foot[1]) + 1.5, known = !this.woods || this.woods.ready(cs - 14, cs + sp.len + 14, cl - wide, cl + wide);
-        if (!this.lineReady(cs, cl, sp.len) || !known) { waiting = true; continue; }
-        // (a tree in the hall weighs more than any slope)
-        const d = this.steepness(cs, cl) + this.steepness(cs + sp.len, cl) + 40 * this.inTheWay(cs, cl);
-        if (d < best) { best = d; bs = cs; bl = cl; }
+        // Slantwise: to the near or the far end of its lane at the bottom, whichever lies further across the slope.
+        const [n0, n1] = sp.lane, end = this.corridor(cs + sp.len), in4 = ((n1 - n0) / 4) * chance(cl, cs), x0 = end + side * (n0 + in4), x1 = end + side * (n1 - in4);
+        const cb = this.demo ? cl + Math.sign(cl - riderL) * 25 : Math.abs(x0 - cl) > Math.abs(x1 - cl) ? x0 : x1;
+        this.setRoute(cs, cl, cb);
+        const wide = Math.max(-sp.foot[0], sp.foot[1]) + 1.5, known = !this.woods || this.woods.ready(cs - 14, cs + sp.len + 14, this.leftmost() - wide, this.rightmost() + wide);
+        if (!this.lineReady(cs, sp.len) || !known) { waiting = true; continue; }
+        // (a tree in the hall weighs more than any slope, and so does a line over the run)
+        const d = this.steepness(cs, cl) + this.steepness(cs + sp.len, cb) + 40 * this.inTheWay(cs) + (this.demo ? 0 : 4 * Math.max(0, n0 - 20 - this.clearOf()));
+        if (d < best) { best = d; bs = cs; bl = cl; bb = cb; }
       }
       // (the same candidates again next frame, once their snow is made)
       if (waiting) this.seed = seed0;
-      else this.place(bs, bl);
+      else this.place(bs, bl, bb);
     }
     this.group.position.subVectors(this.base, origin);
     if (this.np < 2) { this.warmUp(); return; }
@@ -677,7 +802,7 @@ export class Ropeway implements LiftRailSource, DeckSource {
         if (this.towerBuild[k] !== b) continue;
         this.e.set(0, this.towerYaw[k]!, 0); this.q.setFromEuler(this.e);
         this.p.set(this.towerX[k]!, this.towerY[k]! - this.taller[k]! - sp.gripTower - 0.3, this.towerZ[k]!).sub(this.base);
-        m.put(n++, this.m4.compose(this.p, this.q, this.one), this.taller[k]!, 0, k + 1);
+        m.put(n++, this.m4.compose(this.p, this.q, this.one), this.taller[k]! - this.dip[k]!, this.tilt[k]!, k + 1);
       }
       m.show(n);
     }

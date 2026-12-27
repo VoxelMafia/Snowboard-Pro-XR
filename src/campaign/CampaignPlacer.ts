@@ -305,7 +305,7 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
         out.push(f.birch && rnd(6) < 0.8 ? { s: ts, l: tl, r: 0.3 * bare, scale: bare, birch: true } : { s: ts, l: tl, r: 0.35 * scale, scale });
       }
     }
-    return t.tunnels.length ? out.filter((q) => !this.tunnels.overTube(q.s, q.l, q.r + 1)) : out;
+    return t.tunnels.length || this.tunnels.halls.length ? out.filter((q) => !(t.tunnels.length && this.tunnels.overTube(q.s, q.l, q.r + 1)) && !this.tunnels.inClearing(q.s, q.l, q.r)) : out;
   }
   override rocks(c: number, b = 0): readonly Rock[] { return trackOn((c + 0.5) * ROW, b * BAND) ? NONE : super.rocks(c, b); }
   override *layRocks(c: number, b: number): Generator<void> { if (!trackOn((c + 0.5) * ROW, b * BAND)) yield* super.layRocks(c, b); }
@@ -321,7 +321,8 @@ class DreamMountain extends withLines(CampaignMountain) {}
 
 /** The world the game rides in, tracks and all: the same on every thread. `mountain`: the giant mountain, else the slope without an end. `trials`: what is only there when the address asks for it. */
 export function campaignWorld(seed: number, mountain: boolean, trials: Trials = {}): World<CampaignPlacer | CampaignMountain> {
-  const world = makeWorld<CampaignPlacer | CampaignMountain>(seed, mountain, (sd) => new CampaignPlacer(sd), (sd, shape) => (trials.lines ? new DreamMountain(sd, shape) : new CampaignMountain(sd, shape)));
-  if (mountain && trials.halls) world.features.tunnels.open(hallsOn(seed));
+  const world = makeWorld<CampaignPlacer | CampaignMountain>(seed, mountain, (sd) => new CampaignPlacer(sd), (sd, shape) => (trials.lines ? new DreamMountain(sd, shape) : new CampaignMountain(sd, shape)), trials.winds);
+  if (mountain && trials.winds) world.features.tunnels.sweeping = true;
+  if (mountain && (trials.halls || trials.winds)) world.features.tunnels.open(hallsOn(seed, trials.winds));
   return world;
 }

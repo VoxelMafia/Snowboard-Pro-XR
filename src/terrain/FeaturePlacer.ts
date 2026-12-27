@@ -2527,7 +2527,7 @@ export class FeaturePlacer implements RailProvider {
       }
     }
     // Nothing lies over a tunnel or in front of its mouths (it would hang in the air over the opening).
-    if (list.length) list = list.filter((r) => !this.tunnels.overTube(r.s, r.l, r.r));
+    if (list.length) list = list.filter((r) => !this.tunnels.overTube(r.s, r.l, r.r) && !this.tunnels.inClearing(r.s, r.l, r.r));
     // Never more than a renderer can draw: thin an over-full row evenly rather than cut its end off.
     // (Granite stays as sparse as it always was; only an icefall fills a row.)
     const cap = list.some((r) => r.ice) ? ROCKS_PER_ROW : GRANITE_PER_ROW;
@@ -2687,7 +2687,7 @@ export class FeaturePlacer implements RailProvider {
     }
     // No trunk over a tunnel or in front of its mouths.
     let kept = 0;
-    for (const tr of list) if (!this.tunnels.overTube(tr.s, tr.l, tr.r)) list[kept++] = tr;
+    for (const tr of list) if (!this.tunnels.overTube(tr.s, tr.l, tr.r) && !this.tunnels.inClearing(tr.s, tr.l, tr.r)) list[kept++] = tr;
     list.length = kept;
     // (More than the widest far ring shows at once, about 90: a smaller cache is planted over and over.)
     if (this.treeCache.size > 256) this.treeCache.delete(this.treeCache.keys().next().value!);
@@ -2927,6 +2927,7 @@ export class FeaturePlacer implements RailProvider {
       const look = ps[i]!.look ?? 'trunk';
       rail.surface = look === 'trunk' || look === 'pasture' ? 'wood' : 'metal';
       rail.solid = look === 'tubeOrange' || look === 'tubePurple';
+      if (look === 'cable' && (i === 0 || ps[i]!.topEnd > 5)) rail.mast = { end: ps[i]!.topEnd > 5 ? ps[i]!.topEnd : 0, crib: i === 0 ? ps[i]!.topStart : 0 };
       rails.push(rail);
       if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
       this.railCache.set(rail.id, rail);

@@ -1,5 +1,6 @@
 import { campaignWorld } from '../src/campaign/CampaignPlacer';
 import { EventBus } from '../src/core/EventBus';
+import type { Trials } from '../src/dream/Trials';
 import { AutoPop } from '../src/input/AutoPop';
 import { GamepadRider } from '../src/input/GamepadInput';
 import { createInput } from '../src/physics/Biomechanics';
@@ -21,8 +22,8 @@ export interface HallRide {
 }
 
 /** The mountain with its halls, laid once: riders share it. */
-export function hallWorld() {
-  const seed = 1337, world = campaignWorld(seed, true, { halls: true }), { spline, features } = world;
+export function hallWorld(trials: Trials = { halls: true }) {
+  const seed = 1337, world = campaignWorld(seed, true, trials), { spline, features } = world;
   const height = (s: number, l: number): number => terrain.heightLocal(s, l);
   const terrain = new ChunkGenerator(spline, { seed, seam: world.shape, decorate: (c, g) => { features.decorate(c, g); world.finish(c, g); }, surfaceAt: (s, l) => features.surfaceAt(s, l), depthAt: (s, l) => features.snowDepth(s, l), lipAt: (s, l) => features.lipAt(s, l), floorUnder: (s, l, y, h) => features.tunnels.floorUnder(s, l, y, h, height), tubeSnow: (s, l) => features.tubeSnow(s, l) });
   features.attach(terrain);

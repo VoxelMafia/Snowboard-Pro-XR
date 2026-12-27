@@ -323,6 +323,31 @@ describe('deadfall lines in the tree worlds', () => {
     expect(sent / whole).toBeLessThan(0.5);
   }, 60000);
 
+  it('drawn: what the board can reach does not wait for the far mountain to be laid out, and nothing drawn goes away meanwhile', () => {
+    const { fp } = world(1337), view = new RailRenderer(fp, 40, false), S = 900;
+    type Slot = { id: number };
+    const ids = (): number[] => (view as unknown as { slots: Slot[] }).slots.map((s) => s.id).filter((id) => id >= 0);
+    // How far ahead of the rider the mountain is laid out, m.
+    let laid = 0;
+    view.laidOut = (_s0, s1) => s1 <= S + laid;
+    const frames = (): void => { for (let i = 0; i < 40; i++) view.update(S, 0); };
+    frames();
+    expect(ids()).toEqual([]);
+    laid = 100;
+    frames();
+    const near = ids(), reach = fp.featuresIn(S - 40, S + 40, [], -20, 20).filter((f) => (f.kind === 'rail' || f.kind === 'box') && !f.stump && !f.line && f.s + f.length > S - 40);
+    expect(near.length).toBeGreaterThan(0);
+    expect(reach.length).toBeGreaterThan(0);
+    for (const f of reach) expect(near).toContain(f.id);
+    laid = 1000;
+    frames();
+    const all = ids();
+    expect(all.some((id) => !near.includes(id))).toBe(true);
+    laid = 100;
+    view.update(S + 4, 0);
+    expect(ids()).toEqual(all);
+  });
+
   it('drawn: a whole line is one mesh held by its first trunk, boulder included, and never more than two lines at once', () => {
     const { fp } = world(1337);
     const view = new RailRenderer(fp, 10, false);

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SUN_DIR } from '../render/Environment';
 import { CarModel, HAZARDS } from './CarModel';
+import type { Solid, SolidSource } from '../physics/Solids';
 import type { CarStop } from './CarRun';
 import { LOT_DEPTH, ROAD_HALF, type PassRoads } from './Roads';
 
@@ -73,7 +74,12 @@ const WHEEL_X = 0.75, WHEEL_Z = 1.4;
  *  - orange-tipped road marker poles along the pass road's outer edge near the rider, so the road
  *    (and its gap kickers) can be read before it arrives.
  */
-export class CarView {
+export class CarView implements SolidSource {
+  /** The car itself: body and bonnet, and the cabin with what is on its roof (CarModel). */
+  readonly solids: Solid[] = [];
+  boundX = 0;
+  boundZ = 1e9;
+  readonly boundR = 4;
   readonly group = new THREE.Group();
   private readonly car = new THREE.Group();
   private readonly model: CarModel;
@@ -238,6 +244,7 @@ export class CarView {
     const lot = stop?.lot ?? null;
     this.group.visible = true;
     this.car.visible = this.smoke.visible = this.flare.visible = !!lot;
+    this.boundZ = 1e9; // (solid only where it stands)
     if (lot) {
       const key = `${lot.road}:${lot.index}`;
       const carL = lot.l + 4;
@@ -260,6 +267,7 @@ export class CarView {
         this.pitch = -Math.atan2(nose - tail, 2 * WHEEL_Z);
         this.roll = Math.atan2(down - up, 2 * WHEEL_X);
         this.lift = (nose + tail + down + up) / 4 - this.carWorld.y;
+        this.setSolid(Math.PI / 2 - this.world.heading(lot.carS, carL) + 0.06);
         this.world.toWorld(fs, fl, this.w);
         this.flareWorld.set(this.w[0]!, this.world.height(fs, fl), this.w[1]!);
         // Seed the column so it is already standing when it first comes into view.
@@ -267,6 +275,7 @@ export class CarView {
       }
       // Too far off to be a pixel wide, they cost the headset a draw call each: the beacons and the smoke show the way.
       this.flare.visible = Math.hypot(this.flareWorld.x - x, this.flareWorld.z - z) < FLARE_FAR;
+      this.boundX = this.carWorld.x; this.boundZ = this.carWorld.z;
       const off = Math.hypot(this.carWorld.x - x, this.carWorld.z - z);
       this.model.root.visible = this.detail || off < CAR_FAR;
       const h = this.world.heading(lot.carS, carL);
@@ -311,6 +320,14 @@ export class CarView {
   }
 
   /** Poles along the outer edge of the next road (and the one after) for a stretch either side of the rider. */
+  private setSolid(yaw: number): void {
+    const { x, y, z } = this.carWorld, base = y + this.lift - 0.12, nose = -Math.tan(this.pitch), side = Math.tan(this.roll), c = Math.cos(yaw), s = Math.sin(yaw);
+    this.solids.length = 0;
+    for (const [mid, hw, hd, high] of [[0, 0.95, 2.35, 1.25], [-0.85, 0.85, 1.5, 2.1]] as const) {
+      this.solids.push({ x: x + s * mid, z: z + c * mid, yaw, hw, hd, y0: base - 1, y1: base + high, shape: (u, v) => (v + mid) * nose + u * side, stand: true });
+    }
+  }
+
   private updatePoles(riderS: number, riderL: number, origin: THREE.Vector3): void {
     const n0 = Math.max(1, this.roads.nearestRoad(riderS + 300));
     const lc = Math.round(riderL / POLE_SPACING);

@@ -5,6 +5,7 @@ import type { RiderInputState } from '../physics/Biomechanics';
 import type { SnowboardPhysics } from '../physics/SnowboardPhysics';
 import { bootsOf } from '../render/BoardModel';
 import { createRiderTrack, poseFromInput, type RiderModel, type RiderPose } from '../render/RiderModel';
+import type { WalkBody } from '../render/WalkBody';
 import type { SledRide } from '../sled/SledRide';
 import { trackToBoard } from '../vr/AvatarTracking';
 import type { XRMode } from '../vr/XRMode';
@@ -23,11 +24,13 @@ export function makeRiderPosed(deps: RiderPosedDeps) {
   const riderTrack = createRiderTrack();
 
   return {
-    /** `flip`: how far the board is turned over; `drawnForward`: where its nose is drawn. */
-    frame(dt: number, drawnEdge: number, flip: number, drawnForward: THREE.Vector3, aloft: boolean, onSled: boolean): void {
+    /** `flip`: how far the board is turned over; `drawnForward`: where its nose is drawn; `walk`: the walker's body, null on the board. */
+    frame(dt: number, drawnEdge: number, flip: number, drawnForward: THREE.Vector3, aloft: boolean, onSled: boolean, walk: WalkBody | null): void {
       const s = physics.state, borne = aloft || onSled;
       riderPose.track = xr.active && !ride.calm && !s.crashed && !onSled ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;
       poseFromInput(input, !s.grounded, riderPose, physics.speed, physics.wobble);
+      // Winding up a flip shows as well: back over the tail for a backflip, over the nose for a frontflip.
+      if (input.thrown && s.grounded && input.flip) riderPose.foreAft = Math.max(-1, Math.min(1, riderPose.foreAft - input.flip * 0.7));
       riderPose.body = physics.body;
       riderPose.chatter = physics.chatter;
       riderPose.crash = s.crashed ? physics.crash : null;
@@ -58,10 +61,9 @@ export function makeRiderPosed(deps: RiderPosedDeps) {
       riderPose.railLean = s.rail?.lean ?? 0;
       // Boardslide travel along the toe axis (toe = forward x up): + = toe side leading.
       riderPose.railDir = s.rail ? Math.sign(s.velocity.z * s.forward.x - s.velocity.x * s.forward.z) : 0;
-      riderPose.walk = foot.active ? foot.gait(dt) : null;
+      riderPose.walk = walk;
       riderModel.update(dt, riderPose);
-      riderModel.stuntBoard(board);
-      riderModel.placeBoots(board, bootsOf(board));
+      if (!foot.active) { riderModel.stuntBoard(board); riderModel.placeBoots(board, bootsOf(board)); }
       if (xr.active) xr.haptics.air(renderer.xr.getSession(), !s.grounded && !s.crashed && !s.rail, s.spinAngle);
     },
   };
