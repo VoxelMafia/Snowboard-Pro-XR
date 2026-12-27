@@ -7,6 +7,8 @@ const MOVED = 5;
 const MOST = 48;
 /** Height of one box of a pylon, m. */
 const SLICE = 2;
+/** The crib at the cable's top: so far beside the anchor, half its width and length, and how deep its walls go into the lowest snow under it, m. */
+export const CRIB = { beside: 2.4, wide: 1.3, long: 1.1, deep: 0.3 };
 
 /**
  * What holds up the cable of the old material ropeway, solid: its lattice pylons and the timber crib of
@@ -41,7 +43,7 @@ export class RailMasts implements SolidSource {
           this.put(r, 0, yaw, half, half, foot + (tall * k) / n, foot + (tall * (k + 1)) / n, false);
         }
       }
-      if (m.crib > 0) this.put(r, 2.4, yaw, 1.4, 1.2, r.a.y - m.crib - 1, r.a.y - m.crib + 1.35, true);
+      if (m.crib > 0) this.put(r, CRIB.beside, yaw, CRIB.wide + 0.1, CRIB.long + 0.1, Math.min(r.a.y - m.crib - 1, m.foot - CRIB.deep), r.a.y - m.crib + 1.35, true);
     }
   }
 

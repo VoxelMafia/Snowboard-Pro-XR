@@ -100,6 +100,9 @@ const SLIDE_REACH = 14;
  * and a wall beside the lens keeps this far off it, m.
  */
 const WALL_STEP = 0.4, WALL_FROM = 0.5, WALL_BACK = 2.5, WALL_BRIEF = 0.25, WALL_ASIDE = 1.1;
+/** The highest snow under the lens and close round it. */
+const snowRound = (ground: (x: number, z: number) => number, x: number, z: number, r = 0.8): number =>
+  Math.max(ground(x, z), ground(x + r, z), ground(x - r, z), ground(x, z + r), ground(x, z - r));
 /** Ways out of a crown, tried nearest first: up, in, to the sides, and between (x = across, y = up, z = toward the rider). */
 const ESCAPES: readonly (readonly [number, number, number])[] = [
   [0, 1, 0], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 0.7, 0.7], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0.7, 0, 0.7], [-0.7, 0, 0.7], [0, 0.7, -0.7],
@@ -567,8 +570,8 @@ export class ChaseCamera {
     // Hard floor, from where the camera really is after easing (on a steep face a swing across
     // the slope carries it into the wall uphill): clear of the snow under and around the lens, and
     // with the sight line to the chest above the snow. Rises at once, settles back slowly.
-    const px = this.pos.x, pz = this.pos.z, r = 0.8;
-    let floor = Math.max(ground(px, pz), ground(px + r, pz), ground(px - r, pz), ground(px, pz + r), ground(px, pz - r)) + c.clearance * 0.6;
+    const px = this.pos.x, pz = this.pos.z;
+    let floor = snowRound(ground, px, pz) + c.clearance * 0.6;
     for (let i = 1; i < OCCLUSION_SAMPLES; i++) {
       const t = i / OCCLUSION_SAMPLES;
       const h = ground(px + (rider.x - px) * t, pz + (rider.z - pz) * t) + c.clearance * 0.4;
@@ -579,7 +582,11 @@ export class ChaseCamera {
     this.floorLift += (under - this.floorLift) * ease(under > this.floorLift ? 20 : 2);
     this.pos.y += Math.max(under, this.floorLift);
     if (round) this.keepOut(); // (raised by the snow, it may have come up into a tree)
-    if (this.walls) this.roundWalls(dt);
+    if (this.walls) {
+      this.roundWalls(dt);
+      // (moved aside from a wall on a steep slope, the lens would go into the snow beside it and see through it from below)
+      if (this.pos.x !== px || this.pos.z !== pz) this.pos.y = Math.max(this.pos.y, snowRound(ground, this.pos.x, this.pos.z) + c.clearance * 0.4);
+    }
 
     // A wider lens while standing: on a steep summit the camera sits well above the rider, and
     // board, rider and skyline only fit together at a wide angle.

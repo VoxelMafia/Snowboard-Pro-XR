@@ -5,6 +5,10 @@ const PER_FRAME = 3;
 /** The side three's shadow map draws of a surface that names none (WebGLShadowMap). */
 const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide } as const;
 
+/** Ice and rock take the driver the longest after the snow (2.6 s against 2 s and less, all made side by side). */
+const LONG = new Set(['glacier ice', 'black rock']);
+const isLong = (o: THREE.Object3D): boolean => { const m = (o as THREE.Mesh).material; return LONG.has((Array.isArray(m) ? m[0] : m)?.name ?? ''); };
+
 /** What a caller may want to hear on the way. */
 export interface Warming {
   /** How much of it is done, 0..1. */
@@ -61,6 +65,8 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
   if (rest) {
     scene.traverseVisible(add);
     scene.traverse(add);
+    // (the driver works on a few at a time: the longest of them asked last would be waited for alone at the end)
+    all.push(...all.splice(needed).sort((a, b) => Number(isLong(b)) - Number(isLong(a))));
   }
   if (on.hide !== false) for (let i = needed; i < all.length; i++) hold(all[i]!);
   // (one object at a time, without its children, and without counting any light a second time)
@@ -130,6 +136,20 @@ export function drawAhead(scene: THREE.Scene, without: readonly THREE.Object3D[]
     for (const o of culled) o.frustumCulled = true;
     without.forEach((o, i) => { o.visible = shown[i]!; });
   }
+}
+
+/** Once the graphics card is through with all it was given so far. (Not longer than `most` ms: a lost one never answers.) */
+export function drawnOut(r: THREE.WebGLRenderer, most = 3000): Promise<void> {
+  const gl = r.getContext() as WebGL2RenderingContext, sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), until = performance.now() + most;
+  gl.flush();
+  return new Promise((done) => {
+    const ask = (): void => {
+      if (sync && gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() < until) { setTimeout(ask, 10); return; }
+      gl.deleteSync(sync);
+      done();
+    };
+    setTimeout(ask, 10);
+  });
 }
 
 /**

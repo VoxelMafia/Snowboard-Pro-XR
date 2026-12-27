@@ -3,6 +3,7 @@
  * beds at the same level, flow of lava over flow. The hard flows stand out as ledges, the slag and the thin ashy
  * soils between them (greyer) wear back; each has its colour.
  */
+import { valueNoise2 } from '../core/Rng';
 
 /** One bed: how thick, m, how hard (0..1), its colour (sRGB). */
 type Bed = readonly [number, number, number];
@@ -30,6 +31,12 @@ function bedAt(y: number): number {
 
 /** How far the stone at height y stands back behind the hardest bed, m. */
 export const standsBack = (y: number): number => (1 - BEDS[bedAt(y)]![1]) * WORN;
+
+/** How far the open face of a column stands back behind its plan at a place, m (below zero: out in front of it): back by its bed, bulging and hollowed by wind and water in broad upright flutes, and narrower toward its top (up 0..1). */
+export function worn(x: number, y: number, z: number, up: number): number {
+  const flute = valueNoise2(81, x / 2.7, z / 2.7), hollow = valueNoise2(82, (x + z) / 6, y / 5);
+  return standsBack(y) * (0.85 + 0.6 * hollow) + 0.8 * flute + 0.45 * hollow + 0.3 * up * up - 0.3;
+}
 
 /** Writes the `most` clearest edges between beds that lie over y0 and under y1 into `out`, from the bottom up; how many there are. */
 export function edgesBetween(y0: number, y1: number, most: number, out: Float64Array): number {
