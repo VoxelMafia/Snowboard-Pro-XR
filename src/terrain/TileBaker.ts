@@ -9,6 +9,7 @@ import { cliffCrags, ICE_FULL } from './CliffCrags';
 import { TunnelMesher } from './TunnelMesher';
 import { KickerPatcher } from './KickerPatch';
 import { LipRows } from './LipRows';
+import { bedded, rockHash, tipX, tipZ } from './SeracBlock';
 
 /** The shape of one ring's tiles. Plain numbers, so it can be sent to the mountain thread. */
 export interface TileGrid {
@@ -132,6 +133,7 @@ export class TileBaker {
     return this.shape !== null && this.shape.inside(s, l) < 400 && this.shape.raised(s, l) > 0.3;
   }
 
+  private readonly heightAt = (s: number, l: number): number => this.height(s, l);
   private height(s: number, l: number): number {
     return this.gen.heightLocal(s, l);
   }
@@ -378,7 +380,7 @@ export class TileBaker {
         for (let i = 0; i < list.length && slot.rockN < this.grid.rockCap; i++) {
           const r = list[i]!;
           if (r.s < s0 || r.s >= s1 || r.l < l0 || r.l >= l1) continue;
-          const h = hash2(this.grid.seed ^ 0x51c3, Math.round(r.s * 10) * 4099 + Math.round(r.l * 10));
+          const h = rockHash(this.grid.seed, r);
           this.gen.spline.toWorldXZ(r.s, r.l, this.w);
           if (r.stump) {
             // Stood upright on the snow, as tall as the feature says, a little thicker or thinner.
@@ -392,17 +394,8 @@ export class TileBaker {
             slot.rockCols[n * 3] = slot.rockCols[n * 3 + 1] = slot.rockCols[n * 3 + 2] = 0.94 + ((h >>> 16) & 15) / 15 * 0.08;
             continue;
           }
-          // Bedded in the snow: on a steep face the downhill side of a boulder set at the surface
-          // hangs in the air, so it sinks by half the drop of the ground across its own width.
-          const hr = this.height(r.s, r.l);
-          const fall = Math.max(Math.abs(this.height(r.s + r.scale, r.l) - this.height(r.s - r.scale, r.l)), Math.abs(this.height(r.s, r.l + r.scale) - this.height(r.s, r.l - r.scale))) * 0.5;
-          this.v.set(this.w[0]! - this.o.x, hr - r.scale * Math.min(0.8, 0.35 + 0.5 * fall / Math.max(0.2, r.scale)) - this.o.y - this.grid.yBias, this.w[1]! - this.o.z);
-          // Varied geological dip & tilt so outcrops cleave at natural bedding angles.
-          // (Ice blocks tumbled down the icefall, so they lie further askew.)
-          const tip = r.ice ? 0.6 : 0.24;
-          const rx = (((h >>> 4) & 63) / 63 - 0.5) * tip;
-          const rz = (((h >>> 10) & 63) / 63 - 0.5) * tip;
-          this.q.setFromEuler(this.eul.set(rx, r.yaw, rz));
+          this.v.set(this.w[0]! - this.o.x, this.height(r.s, r.l) - bedded(r, this.heightAt) - this.o.y - this.grid.yBias, this.w[1]! - this.o.z);
+          this.q.setFromEuler(this.eul.set(tipX(h, !!r.ice), r.yaw, tipZ(h, !!r.ice)));
           this.sc.set(r.sx, r.sy, r.scale);
           const n = slot.rockN++;
           this.m4.compose(this.v, this.q, this.sc).toArray(slot.rockMats, n * 16);

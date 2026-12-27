@@ -53,6 +53,8 @@ export class SnowTrack {
 
 /** Pieces along a ramp and points across it: its bed, and a bank of snow down to the slope on both sides. */
 const STEPS = 12, BED = [-1, -0.5, 0, 0.5, 1], ROW = BED.length + 4;
+/** A bank reaches out no further than this, m. */
+const BANK = 12;
 
 /** Snow ramps between a lift's deck and the slope (LiftRails.Deck with a tilt). */
 export class SnowRamp {
@@ -80,8 +82,11 @@ export class SnowRamp {
       const u = k / STEPS, x = (-d.hw - 0.5 + (2 * d.hw + 0.5) * u), bed = d.y + Math.max(x, -d.hw) * (d.tilt ?? 0) - (k ? 0.03 : 0.1) - 0.25 * Math.max(0, u - 0.9) * 10;
       const snow = (z: number): number => height(d.x + x * c + z * s, d.z - x * s + z * c);
       for (const side of [-1, 1]) {
-        const over = Math.max(0, bed - snow(side * (d.hd + 1))), foot = side * (d.hd + 0.35 + over * 0.9);
-        const bank = (): void => put(x, Math.min(bed, snow(foot)) - 0.2, foot), rim = (): void => put(x, bed - 0.08, side * (d.hd + 0.25));
+        // (the bank goes down as steeply as it is ridden, DeckGround, until it is well under the slope's snow)
+        const fall = d.bank ?? 1;
+        let wide = 1;
+        for (let n = 0; n < 8; n++) wide = Math.min(BANK, Math.max(0.35, (bed - snow(side * (d.hd + wide)) + 0.2) / fall));
+        const bank = (): void => put(x, bed - wide * fall, side * (d.hd + wide)), rim = (): void => put(x, bed - 0.25 * fall, side * (d.hd + 0.25));
         if (side < 0) { bank(); rim(); for (const a of BED) put(x, bed + 0.015 * Math.sin(x * 1.9 + a * 3), a * d.hd); } else { rim(); bank(); }
       }
     }

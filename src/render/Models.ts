@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../core/Rng';
+import { FOOT, SERAC_SEED, seracCuts, SIZE } from '../terrain/SeracBlock';
 
 /**
  * Procedural, vertex-coloured models for the mountain (trees, rocks) and the resort (lift, huts,
@@ -254,27 +255,15 @@ export function stumpGeometry(lod: 'near' | 'far' = 'near'): THREE.BufferGeometr
 /**
  * A tumbled serac block of glacier ice: ice breaks along the glacier's layering into rough
  * cuboids, so the shape is a box sliced flat on every side with a corner or two snapped off,
- * not a rounded boulder. Same footprint and height as boulderGeometry (it shares its sizing and
- * collision), unit radius, standing from about -0.3 to 0.96.
+ * not a rounded boulder (terrain/SeracBlock says how it is cut, and what the rider meets). Unit radius, standing from about -0.3 to 0.96.
  */
-export function seracBlockGeometry(seed = 11, lod: 'near' | 'far' = 'near'): THREE.BufferGeometry {
+export function seracBlockGeometry(seed = SERAC_SEED, lod: 'near' | 'far' = 'near'): THREE.BufferGeometry {
   const rng = new Rng(seed);
   const n = lod === 'far' ? 1 : modelDetail ? 3 : 2;
   const g = new THREE.BoxGeometry(2, 2, 2, n, n, n).toNonIndexed();
   const p = g.getAttribute('position');
   const v = new THREE.Vector3();
-  // A slanted top and three snapped-off corners, each a clean fracture plane.
-  const planes: { nx: number; ny: number; nz: number; d: number }[] = [
-    { nx: (rng.next() - 0.5) * 0.5, ny: 1, nz: (rng.next() - 0.5) * 0.5, d: 0.82 },
-  ];
-  for (let i = 0; i < 3; i++) {
-    const sx = rng.next() < 0.5 ? -1 : 1, sz = rng.next() < 0.5 ? -1 : 1, sy = i === 2 ? -1 : 1;
-    planes.push({ nx: sx * (0.7 + rng.next() * 0.6), ny: sy * (0.6 + rng.next() * 0.6), nz: sz * (0.7 + rng.next() * 0.6), d: 1.25 + rng.next() * 0.25 });
-  }
-  for (const pl of planes) {
-    const len = Math.hypot(pl.nx, pl.ny, pl.nz);
-    pl.nx /= len; pl.ny /= len; pl.nz /= len;
-  }
+  const planes = seracCuts(rng);
   const cache = new Map<string, [number, number, number]>();
   const edge = new Float32Array(p.count);
   for (let i = 0; i < p.count; i++) {
@@ -291,7 +280,7 @@ export function seracBlockGeometry(seed = 11, lod: 'near' | 'far' = 'near'): THR
         const dot = v.x * pl.nx + v.y * pl.ny + v.z * pl.nz;
         if (dot > pl.d) { v.x -= pl.nx * (dot - pl.d); v.y -= pl.ny * (dot - pl.d); v.z -= pl.nz * (dot - pl.d); }
       }
-      out = [v.x * 0.95, v.y * 0.62 + 0.34, v.z * 0.8];
+      out = [v.x * SIZE[0], v.y * SIZE[1] + FOOT, v.z * SIZE[2]];
       cache.set(key, out);
     }
     p.setXYZ(i, out[0], out[1], out[2]);
