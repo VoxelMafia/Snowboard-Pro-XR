@@ -2,7 +2,8 @@
 // Which way of finishing a shader lets the browser keep it for the next visit? A bare page makes 40 small ones, twice in one
 // profile, and tells how many the second visit found. A way is any of these words joined by "+", done in this order:
 // big (each takes the driver longer), slowly (one every 20 ms), wait (2 s before anything is asked), poll (asked every 10 ms
-// whether they are ready), info (error text asked), status, uniforms, draw, busy (the page works on for 2 s after linking).
+// whether they are ready), info (error text asked), status, uniforms, draw, again (the same shaders
+// made four times more), single (each finished before the next is begun), busy (the page works on for 2 s after linking).
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
 import { visit } from './browser.mjs';
 const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<canvas></canvas>'); }).listen(0);
@@ -17,12 +18,16 @@ for (const way of words.filter((w) => !w.startsWith('--'))) {
     await p.goto(`http://localhost:${srv.address().port}/`);
     await p.evaluate(async (way) => {
       const does = way.split('+'), gl = document.querySelector('canvas').getContext('webgl2'), ready = gl.getExtension('KHR_parallel_shader_compile'), all = [], rest = (ms) => new Promise((r) => setTimeout(r, ms));
-      for (let i = 0; i < 40; i++) {
+      const make = (i) => {
         const program = gl.createProgram(), work = does.includes('big') ? Array.from({ length: 60 }, (_, k) => `o += sin(o.yzxw * ${k}.${i + 1}) * cos(o * u);`).join('\n') : '';
         for (const [type, text] of [[gl.VERTEX_SHADER, `#version 300 es\nin vec4 a; void main() { gl_Position = a * ${i}.5; }`], [gl.FRAGMENT_SHADER, `#version 300 es\nprecision highp float; uniform float u; out vec4 o; void main() { o = vec4(${i}.5 * u);\n${work} }`]]) {
           const shader = gl.createShader(type); gl.shaderSource(shader, text); gl.compileShader(shader); gl.attachShader(program, shader);
         }
-        gl.linkProgram(program); all.push(program);
+        gl.linkProgram(program); return program;
+      };
+      for (let i = 0; i < 40; i++) {
+        all.push(make(i));
+        if (does.includes('single')) gl.getProgramParameter(all[i], gl.LINK_STATUS);
         if (does.includes('slowly')) await rest(20);
       }
       if (does.includes('busy')) { const until = performance.now() + 2000; while (performance.now() < until); }
@@ -35,6 +40,7 @@ for (const way of words.filter((w) => !w.startsWith('--'))) {
         gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(12), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
         for (const x of all) { gl.useProgram(x); gl.drawArrays(gl.TRIANGLES, 0, 3); }
       }
+      if (does.includes('again')) for (let k = 0; k < 4; k++) { const more = all.map((_, i) => make(i)); await rest(500); for (const x of more) gl.getProgramParameter(x, gl.LINK_STATUS); }
       gl.flush(); await rest(2500);
     }, way);
     const all = new Promise((done) => s.once('Tracing.tracingComplete', done)); await s.send('Tracing.end'); await all;
