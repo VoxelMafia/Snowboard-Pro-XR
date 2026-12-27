@@ -31,11 +31,13 @@ export interface JumpDef extends Beside {
   /** Snow kept for its landing, m past the lip (78 at most), and the banks its sides ease out over, m left and right. */
   room?: number; edges?: readonly [number, number];
 }
-/** A line of steel tubes `pieces` times 10 m long, ridden onto without a hop. `turn`: it ends this far to the right of where it starts, m. */
-export interface TubeDef extends Beside { kind: 'tube'; s: number; pieces: number; turn?: number; look?: 'tubeOrange' | 'tubePurple' }
+/** A line of steel tubes (or fallen logs, 'trunk') `pieces` times 10 m long, ridden onto without a hop. `turn`: it ends this far to the right of where it starts, m. */
+export interface TubeDef extends Beside { kind: 'tube'; s: number; pieces: number; turn?: number; look?: 'tubeOrange' | 'tubePurple' | 'trunk' }
 /** A soft roll across the way. */
 export interface RollDef extends Beside { kind: 'roll'; s: number; length: number; height: number; width?: number }
-export type HitDef = JumpDef | TubeDef | RollDef;
+/** A staircase of snow pillows, each of its `tiers` 9 m further down. Without a height it is as tall as its slope takes. */
+export interface PillowsDef extends Beside { kind: 'pillows'; s: number; tiers: number; width?: number; height?: number }
+export type HitDef = JumpDef | TubeDef | RollDef | PillowsDef;
 
 /** A shallow dish that brings the ways together: deepest in its middle, gone at `long` / 2 and `wide` / 2 from it. */
 export interface BowlDef { kind: 'bowl'; s: number; off: number; long: number; wide: number; deep: number }

@@ -2,12 +2,14 @@ import { LAND_HALF } from '../terrain/BackcountryKickers';
 import { BAND, type Feature, type FeaturePlacer } from '../terrain/FeaturePlacer';
 import { CLEAR_AT, GROWN, GROWN_INTO, HEIGHTS, LAND_BANK, LAND_OFF, LAND_TOP, RAMP, TRACK, WIDTH } from '../terrain/FlowLines';
 import { shapeLanding } from '../terrain/KickerLanding';
-import type { HitDef, JumpDef, RollDef, TubeDef } from './Line';
+import type { HitDef, JumpDef, PillowsDef, RollDef, TubeDef } from './Line';
 import type { LinePlan } from './LinePlan';
 import type { WayPlan } from './WayPlan';
 
 /** Length of one tube, m; a jump's landing and the banks beside it where it says nothing, m. */
 export const PIECE = 10;
+/** Length of one tier of pillows, m (the forest's own). */
+const TIER = 9;
 const ROOM = 48, EDGES: readonly [number, number] = [6, 6];
 /** Snow of a kicker past its landing (FlowLines keeps as much), m, and the wedge that stands where no landing fits. */
 const BARE = 30, SMALL = HEIGHTS[2]!;
@@ -32,7 +34,12 @@ export function placed(plan: LinePlan): Placed[] {
 
 /** Builds one: a list, for a line of tubes is a piece of rail every PIECE metres. */
 export function build(fp: FeaturePlacer, h: Placed): Feature[] {
-  return h.def.kind === 'jump' ? [jump(fp, h.def, h)] : h.def.kind === 'tube' ? tubes(h.def, h) : [roll(h.def, h)];
+  switch (h.def.kind) {
+    case 'jump': return [jump(fp, h.def, h)];
+    case 'tube': return tubes(h.def, h);
+    case 'roll': return [roll(h.def, h)];
+    case 'pillows': return [pillows(fp, h.def, h)];
+  }
 }
 
 /** Gives the hits their ids (section k, band b): a number of their own, out of the way of all others'. */
@@ -102,3 +109,11 @@ function tubes(d: TubeDef, { l }: Placed): Feature[] {
 }
 
 const roll = (d: RollDef, { l }: Placed): Feature => blank('roller', d.s, l, d.length, d.width ?? 9, d.height);
+
+function pillows(fp: FeaturePlacer, d: PillowsDef, { l }: Placed): Feature {
+  const length = d.tiers * TIER, y = snowDown(fp, d.s, d.s + length, l), fall = (y(d.s) - y(d.s + length)) / length;
+  // (the steeper the hill, the taller the pillows can be before their tops lean back up it: ForestFace)
+  const f = blank('pillows', d.s, l, length, d.width ?? 13, d.height ?? Math.min(2.9, Math.max(1.5, (fall - 0.05) * TIER * 0.5)));
+  f.count = d.tiers * 2; f.tiers = d.tiers;
+  return f;
+}

@@ -73,8 +73,10 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
   it('shows a split in time: its ways are in sight, and a rider who changes over still gets there', () => {
     for (const { p, i } of splits) {
       if (p.hall) continue; // (in a hall the hall itself shows them)
-      const ways = waysOf(i), at = ways[0]!.from, before = i > 0 ? waysOf(i - 1)[0]! : null, from = Math.max(plan.from, at - (p.seen ?? SEEN) * PACE), l = before ? before.off(from) : ways[0]!.off(at);
-      for (const w of ways) {
+      const ways = waysOf(i), at = ways[0]!.from, from = Math.max(plan.from, at - (p.seen ?? SEEN) * PACE);
+      // (from every way a rider may be on there: that can be a split of its own)
+      const on = plan.ways.filter((w) => w.from <= from && w.to > from), ls = on.length ? on.map((w) => w.off(from)) : [ways[0]!.off(at)];
+      for (const l of ls) for (const w of ways) {
         // (seen: some of its first 60 m, over whatever stands between, from any of the spots a rider comes by in that second)
         let seen = false;
         for (let a = from; a <= from + PACE && !seen; a += 5) for (let s = at + 10; s <= at + 60 && !seen; s += 10) {
@@ -82,7 +84,7 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
           seen = true;
           for (let t = 0.04; t < 1 && seen; t += 0.04) seen = snow(a + (s - a) * t, l + (w.off(s) - l) * t) < y0 + (y1 - y0) * t;
         }
-        expect(seen, `${nameOf(plan, w)} is not seen from ${from.toFixed(0)}`).toBe(true);
+        expect(seen, `${nameOf(plan, w)} is not seen from ${from.toFixed(0)}, ${l.toFixed(0)}`).toBe(true);
         // Changing over: LAST seconds before the split and as long again after it, at the pace steering takes sideways (45 m in 3.6 s).
         const reach = ((p.last ?? LAST) + 1) * 12, there = Math.min(w.to, at + PACE);
         for (const o of ways) expect(Math.abs(o.off(there) - w.off(there)), `${p.name}: from ${o.def.kind} over to ${w.def.kind}`).toBeLessThan(reach);
