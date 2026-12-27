@@ -90,12 +90,40 @@ describe('thrown rotation', () => {
     expect(last).toBeGreaterThan(690);
   });
 
-  it('nothing wound up is a straight air, whatever the stick does up there', () => {
+  it('nothing wound up is a straight air, whatever the stick does up there once the take-off is over', () => {
     for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.75, 0.75]] as const) {
-      const r = ride(big, (n) => (n.air > 0.05 ? { x, y } : n.d > LIP - 14 && n.d < LIP ? { a: true } : {}));
+      const r = ride(big, (n) => (n.air > 0.4 ? { x, y } : n.air > 0 ? {} : n.d > LIP - 14 && n.d < LIP ? { a: true } : {}));
       expect(r.bails).toEqual([]);
       expect(Math.abs(r.turns)).toBeLessThan(12);
       expect(Math.abs(r.flips)).toBeLessThan(5);
+    }
+  });
+
+  it('without a jump the stick throws nothing, not at the lip and not from a stick held forward for speed', () => {
+    for (const hands of [(n: Now): Do => (n.air > 0 ? { y: 1 } : {}), (n: Now): Do => (n.air > 0 ? { x: 1 } : {}), (): Do => ({ y: -1 }), (n: Now): Do => ({ y: -1, a: n.d > LIP - 10 && n.d < LIP })]) {
+      const r = ride({ ...big, auto: false }, hands);
+      expect(r.bails).toEqual([]);
+      expect(Math.abs(r.turns)).toBeLessThan(12);
+      expect(Math.abs(r.flips)).toBeLessThan(5);
+    }
+  });
+
+  it('a throw a touch too late, too early, too short or in the wrong order still goes round, without a jerk', () => {
+    const jump = (n: Now): boolean => n.d > LIP - 14 && n.d < LIP;
+    const sloppy: [string, (n: Now, x: number, y: number) => Do][] = [
+      ['stick just after the lip', (n, x, y) => ({ a: jump(n), ...(n.air > 0.08 && n.air < 0.5 ? { x, y } : {}) })],
+      ['stick and jump just after the lip', (n, x, y) => (n.air > 0.08 && n.air < 0.35 ? { x, y, a: true } : {})],
+      ['stick let go before the jump', (n, x, y) => ({ a: jump(n), ...(n.d > LIP - 14 && n.d < LIP - 4 ? { x, y } : {}) })],
+      ['stick long before the jump', (n, x, y) => ({ a: jump(n), ...(n.d > LIP - 30 && n.d < LIP ? { x, y } : {}) })],
+      ['jump let go on the ramp', (n, x, y) => (n.d > LIP - 18 && n.d < LIP - 6 ? { x, y, a: true } : {})],
+      ['only the last metres', (n, x, y) => (n.d > LIP - 4 && n.d < LIP ? { x, y, a: true } : {})],
+    ];
+    for (const [name, hands] of sloppy) for (const [x, y] of [[0, 1], [1, 0]] as const) {
+      const r = ride({ ...big, auto: false }, (n) => hands(n, x, y));
+      console.info(`${name}: ${r.turns.toFixed(0)} / ${r.flips.toFixed(0)}, jerk ${r.maxJump.toFixed(2)}`);
+      expect(r.bails, name).toEqual([]);
+      if (y) expect(r.flips, name).toBeGreaterThan(330); else expect(r.turns, name).toBeLessThan(-150);
+      expect(r.maxJump, name).toBeLessThan(0.6);
     }
   });
 
