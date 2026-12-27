@@ -37,6 +37,8 @@ import { treeTop } from './terrain/TreeCrowns';
 import type { LiftView } from './living/Ropeway';
 import { turnWheels } from './lifts/LiftKit';
 import { DeckGround, LiftRails, type LiftRailSource } from './living/LiftRails';
+import { FALLEN, RIDER, Solids, type Body } from './physics/Solids';
+import { RailMasts } from './terrain/RailMasts';
 import { Aurora } from './render/Aurora';
 import { DreamMoments } from './living/DreamMoments';
 import { PostFX } from './render/PostFX';
@@ -239,6 +241,9 @@ addEventListener('keydown', (e) => {
 });
 /** The snow, with the lift terminals' decks to ride on laid over it (sources set once the lifts exist). */
 const rideGround = new DeckGround(terrain);
+/** What is built on the mountain and nobody passes through: stations, towers, the old ropeway, the car (sources set once they exist). */
+const built = rideGround.solids = new Solids();
+const masts = new RailMasts(features);
 const physics = new SnowboardPhysics(rideGround, ARCADE_PHYSICS, bus, features, features);
 const input = createInput();
 const desktop = new DesktopController();
@@ -425,7 +430,7 @@ const rockAt = (x: number, y: number, z: number): boolean => features.obstacleAt
 const crowns = new TreeCrowns({ project: (x, z, h, out) => spline.project(x, z, h, out), heightAt: (s, l) => terrain.heightLocal(s, l), features });
 chase.crowns = (x, y, z) => crowns.inside(x + origin.x, y + origin.y, z + origin.z);
 chase.walls = {
-  on: (p) => features.inWall(p.x + origin.x, p.z + origin.z, 0.1, p.y + origin.y),
+  on: (p) => features.inWall(p.x + origin.x, p.z + origin.z, 0.1, p.y + origin.y) || built.hits(p.x + origin.x, p.z + origin.z, 0.2, p.y + origin.y),
   off: (p, radius, out) => features.wallPush(p.x + origin.x, p.z + origin.z, radius, p.y + origin.y, out),
 };
 /** The names of tricks stand on the mountain, and so do the points of a combo (?bankword=0: only the names). */
@@ -542,7 +547,7 @@ const ORIGIN_RADIUS = 1000;
 /** The snowmobiles that stand waiting on the mountain (src/sled); made with the rest of them below. */
 let sledPark: SledPark | null = null;
 const foot = new OnFoot({
-  ground: terrain, world: { ground: terrain, obstacleAt: (x, z, r, at) => features.solidAt(x, z, r, at) ?? (sledPark?.hits(x, z, r) ? 'obstacle' : null) }, room, friendAt: friends.at, friendShown: (k) => friends.shown(k),
+  ground: rideGround, world: { ground: rideGround, obstacleAt: (x, z, r, at) => features.solidAt(x, z, r, at) ?? (sledPark?.hits(x, z, r) || built.hits(x, z, r, at) ? 'obstacle' : null) }, room, friendAt: friends.at, friendShown: (k) => friends.shown(k),
   splash: (at, size) => spray.land(at, size, 0.6), isDown: (code) => desktop.isDown(code),
   feel: (kind, at, k) => {
     if (kind === 'step') { trailMap.crater(at.x, at.z, 0.14, 0.3 + 0.2 * k, at.y); sound.playOneShot('landStomp', 0.05 + 0.05 * k, 1.7, 1400); return; }
@@ -668,7 +673,7 @@ foot.onHit = (vx, vy, vz, head) => {
   if (foot.active) {
     // Down where you walked: the fall begins from the snow under your feet.
     const w = foot.walker;
-    physics.reset(w.x, w.z, w.fz, -w.fx, 0);
+    physics.reset(w.x, w.z, w.fz, -w.fx, 0, true, w.y);
     foot.end();
     markStep();
   }
@@ -685,7 +690,7 @@ function toggleFoot(): void {
   const s = physics.state;
   if (foot.active) {
     const w = foot.walker, h = spline.heading(riderS, riderL);
-    physics.resetEdgeHold(w.x, w.z, Math.sin(h), -Math.cos(h));
+    physics.resetEdgeHold(w.x, w.z, Math.sin(h), -Math.cos(h), w.y);
     physics.state.time = rideTime;
     foot.end();
     markStep();
@@ -804,13 +809,14 @@ if (gondola) gondola.way.woods = woods;
 /** Up on either of them: stop on the valley station's deck (src/lifts/LiftRide). */
 const liftRide = new LiftRide([...(chairLift ? [{ way: chairLift.way, chair: true }] : []), ...(gondola ? [{ way: gondola.way, chair: false }] : [])], !!touch);
 const liftView: LiftView = { x: 0, y: 0, z: 0, night: 0, height: 1080, fov: 60 };
-// Both lifts can be ridden: ropes and roof edges to grind, decks and towers solid (LiftRails).
+// Both lifts can be ridden: ropes and roof edges to grind (LiftRails), decks and roofs to stand on, all of it solid (Solids).
 {
   const lifts: LiftRailSource[] = [];
   if (chairLift) lifts.push(chairLift.way);
   if (gondola) lifts.push(gondola.way);
   if (lifts.length > 0) features.setExtraRails(new LiftRails(features.extraRailProvider, lifts));
-  rideGround.sources = [...(chairLift ? [chairLift.way] : []), ...(gondola ? [gondola.way] : [])];
+  const ways = rideGround.sources = [...(chairLift ? [chairLift.way] : []), ...(gondola ? [gondola.way] : [])];
+  built.sources = [...ways, masts, trackMarks, ...(carSave.view ? [carSave.view] : [])];
 }
 // The tunnels: grind rails down their routes, beacons at the mouths, coloured lamps inside.
 const tunnelRails = new TunnelRails(features.extraRailProvider, features.tunnels, spline, (s, l) => terrain.ask(s, l));
@@ -973,7 +979,14 @@ let heliHeld = true;
 /** Off the helicopter, the hands still on its controls: a stick held to fly forward is no front flip. */
 let flightHands = false;
 const keyDown = (code: string): boolean => desktop.isDown(code);
-const getUpWorld: GetUpWorld = { toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out), obstacleAt: (x, z, r, at) => features.solidAt(x, z, r, at) ?? (sledPark?.hits(x, z, r) ? 'obstacle' : null), ground: terrain };
+const getUpWorld: GetUpWorld = { toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out), obstacleAt: (x, z, r, at) => features.solidAt(x, z, r, at) ?? (sledPark?.hits(x, z, r) || built.hits(x, z, r, at) ? 'obstacle' : null), ground: terrain };
+/** Does the rider stand or lie on something built, a deck or a roof? They get up there, not in the snow beside it. */
+function onBuilt(): boolean {
+  const p = physics.state.position;
+  builtGs.probeY = p.y + 1;
+  return p.y > terrain.sample(p.x, p.z, builtGs).height + 0.4 && rideGround.sample(p.x, p.z, builtGs).height > p.y - 0.6 && built.hits(p.x, p.z, 0);
+}
+const builtGs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer', heightOnly: true };
 /** Which way the rider was going when they fell, yaw. */
 let fallYaw = 0;
 /** The start spot last stood on (Room.spot). */
@@ -1053,7 +1066,8 @@ function backOnBoard(turn: number, speed: number, there: Float64Array | null = n
   offSled();
   foot.end();
   let y = there ? Infinity : physics.state.position.y;
-  const at = there ?? getUpSpot(getUpWorld, riderS, riderL, turn, getUpGs, getUpAt, y);
+  const at = there ?? getUpAt;
+  if (!there) { if (onBuilt()) { at[0] = riderS; at[1] = riderL; at[2] = turn; } else getUpSpot(getUpWorld, riderS, riderL, turn, getUpGs, getUpAt, y); }
   campaign.rescue(at);
   // (riding freely: out of a track's gorge one stands up behind it, as on the track itself)
   if (!campaign.track) { const on = behindGap(at[0]!, at[1]!, terrainHeight); if (on > at[0]!) { at[0] = on; y = Infinity; } }
@@ -1505,6 +1519,7 @@ const loop = new GameLoop({
       const st = physics.state;
       const off = sledRide!.step(dt, st.position, st.velocity);
       vehicles?.pushRider(sledRide!.drive.position, sledRide!.drive.velocity);
+      meetBuildings(dt, sledRide!.drive, SLED);
       st.forward.copy(sledRide!.nose);
       st.time += dt; // (the ghosts ride on)
       riderInTunnel = sledWorld.inTunnel;
@@ -1556,7 +1571,7 @@ const loop = new GameLoop({
       campaign.gate(input, physics.state.holding);
       if (dropNext && physics.state.holding) input.pop = 1;
       dropNext = false;
-      if (autoPop.cleanAir) autoPop.apply(dt, physics.state, terrain, input);
+      if (autoPop.cleanAir) autoPop.apply(dt, physics.state, rideGround, input);
     }
     physics.step(input, dt);
     if (eased() && !physics.state.crashed) easySpeed(physics.state.velocity, vrRide.topSpeed, dt);
@@ -1567,6 +1582,7 @@ const loop = new GameLoop({
     }
     riderInTunnel = tunnelWalls(features.tunnels, spline, terrainHeight, physics.solid, riderS);
     if (world.shape && !riderInTunnel) iceWallPush(features, spline, terrainHeight, physics.solid, riderS);
+    if (!physics.state.rail) meetBuildings(dt, physics.solid, physics.state.crashed ? FALLEN : RIDER);
     // (on the mountain with every face its own thread lays them out, all of them)
     if (!world.shape || !mountains[0] || mountains[0].failed) features.tunnels.warmAhead(riderS, riderL);
     touchFriends(dt);
@@ -1712,7 +1728,8 @@ function renderFrame(alpha: number): void {
   renderPos.lerpVectors(prevPos, s.position, alpha).sub(origin);
   const aloft = heliRide.active || liftRide.active, onSled = driving(), borne = aloft || onSled;
   gs.ifReady = glowGround.ifReady = camGround.ifReady = borne; // (it flies faster than the snow under it may be made: never wait for it)
-  terrain.sample(s.position.x, s.position.z, gs);
+  gs.probeY ??= s.position.y + 1.5;
+  rideGround.sample(s.position.x, s.position.z, gs); // (a deck or a roof they ride on is no powder)
   // (not made yet: as high as the coarser rings have it, never an unknown that would end up in the haze or the camera)
   if (aloft && gs.height !== gs.height) { const h = heliRide.flight.world.height(s.position.x, s.position.z); gs.height = h === h ? h : s.position.y - 40; gs.normal.set(0, 1, 0); }
   if (onSled && gs.height !== gs.height) { gs.height = s.position.y; gs.normal.copy(sledRide!.drive.up); }
@@ -2465,6 +2482,20 @@ const jumpSL = new Float64Array(2);
 /** The friend jumped to last (slot), so that the next press goes to the next one. */
 let jumpedTo = -1;
 let bumpQuiet = 0;
+/** A snowmobile and its driver, as walls meet them. */
+const SLED: Body = { r: 0.9, low: 0.5, high: 1.7 };
+/** Out of whatever is built there again. A hard hit is heard and felt like any other knock; it is never a fall. */
+function meetBuildings(dt: number, body: { position: THREE.Vector3; velocity: THREE.Vector3 }, size: Body): void {
+  masts.look(body.position.x, body.position.z);
+  const hit = built.push(body, size);
+  builtQuiet = Math.max(0, builtQuiet - dt);
+  if (hit < 2.5 || builtQuiet > 0) return;
+  builtQuiet = 0.6;
+  evBump.strength = Math.min(1, hit / 14);
+  evBump.time = physics.state.time;
+  bus.emit('stumble', evBump);
+}
+let builtQuiet = 0;
 const evBump = { cause: 'tree' as const, strength: 0, time: 0 };
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && !e.repeat && !pointerLocked && !(flow.state === 'dream' && dreamPolicy.canSkip)) callMenu(); });
 /** Up from a fall: any key pressed anew, but for the menu (Esc) and a new run (R), or a click. */

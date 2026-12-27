@@ -35,12 +35,16 @@ export class Walker {
   footfall = 0;
   /** Sprinting (stick pushed right out, or Shift): a heavier, faster stride. */
   running = false;
+  /** How fast they fall, m/s. */
+  private fall = 0;
   private readonly gs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer', heightOnly: true };
 
-  /** Off the board at (x, z), facing `yaw`. */
-  begin(x: number, z: number, yaw: number, world: WalkWorld): void {
+  /** Off the board at (x, z), facing `yaw`; `y` = how high the rider stood (on a roof, in a tunnel). */
+  begin(x: number, z: number, yaw: number, world: WalkWorld, y?: number): void {
     this.active = true;
     this.x = x; this.z = z;
+    this.fall = 0;
+    this.gs.probeY = y === undefined ? undefined : y + 1;
     this.y = world.ground.sample(x, z, this.gs).height;
     this.speed = this.stride = 0;
     this.face(yaw);
@@ -58,6 +62,8 @@ export class Walker {
     this.footfall = 0;
     this.running = run && fwd > 0.5;
     const m = Math.hypot(fwd, strafe);
+    this.gs.probeY = this.y + 1;
+    if (dt > 0) this.stand(dt, world);
     if (m < 0.05 || dt <= 0) { this.speed += (0 - this.speed) * Math.min(1, dt * 10); return; }
     const k = m > 1 ? 1 / m : 1;
     let dx = (this.fx * fwd - this.fz * strafe) * k, dz = (this.fz * fwd + this.fx * strafe) * k;
@@ -77,12 +83,19 @@ export class Walker {
     else if (!world.obstacleAt(this.x, nz, BODY, this.y + 0.9)) tz = nz;
     const went = Math.hypot(tx - this.x, tz - this.z);
     this.x = tx; this.z = tz;
-    this.y = world.ground.sample(tx, tz, this.gs).height;
     this.speed += (went / dt - this.speed) * Math.min(1, dt * 10);
     // A boot comes down as its leg is furthest forward (RiderModel walk: the nose-side foot at pi/2).
     const half = Math.floor((this.stride - Math.PI / 2) / Math.PI);
     this.stride += went * (this.running ? 3.4 : 6); // (a foot on the snow goes back as fast as the body goes on: no skating)
     if (Math.floor((this.stride - Math.PI / 2) / Math.PI) !== half) this.footfall = half % 2 === 0 ? -1 : 1;
+  }
+
+  /** Down to what is underfoot: at once down a slope, falling where it breaks off (a deck's edge, a roof). */
+  private stand(dt: number, world: WalkWorld): void {
+    const h = world.ground.sample(this.x, this.z, this.gs).height;
+    if (this.y - h < 0.4) { this.y = h; this.fall = 0; return; }
+    this.fall += 9.81 * dt;
+    this.y = Math.max(h, this.y - this.fall * dt);
   }
 
   /** The knees giving with every step, 0..1 (for the drawn body). */
