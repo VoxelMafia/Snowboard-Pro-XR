@@ -350,6 +350,9 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
     bumpMap: corduroyTexture(seed),
     bumpScale: 0.65,
     vertexColors: true,
+    // (Both sides throw shadows. With its back alone, three's default, a thin wall's shadow began at the far side of
+    // it, and the sun shone through under its foot.)
+    shadowSide: THREE.DoubleSide,
   });
   const detail = snowDetail;
   const trails = trail !== null;
