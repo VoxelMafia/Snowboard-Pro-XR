@@ -29,9 +29,16 @@ export function trackNo(n: number): Track | null {
   }
   return t;
 }
+/**
+ * Where a track lies. A class and not a bare { l, at, n }: V8 files bare objects by the names of
+ * their fields, so another { l, .. } made anywhere, with a broken number in l, puts these out of
+ * date, and trackOn (asked many times a step) is then compiled anew for ever. The canyon's joints
+ * did that on 2026-12-27: a physics step cost five times as much.
+ */
+class TrackLine { constructor(readonly l: number, readonly at: number, readonly n: number) {} }
 /** The tracks of each face by the line they lie on, from the top down. */
-const lines: { l: number; at: number; n: number }[][] = [];
-TRACKS.forEach((d, n) => (lines[d.face] ??= []).push({ l: faceLine(d.face, d.off), at: d.at, n }));
+const lines: TrackLine[][] = [];
+TRACKS.forEach((d, n) => (lines[d.face] ??= []).push(new TrackLine(faceLine(d.face, d.off), d.at, n)));
 for (const of of lines) of?.sort((a, b) => a.l - b.l || a.at - b.at);
 /** The track that has the section of the mountain (s, l) lies in, null where it is the endless mountain's. */
 export function trackOn(s: number, l: number): Track | null {

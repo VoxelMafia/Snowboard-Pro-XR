@@ -70,6 +70,9 @@ export const CLOSE_CHASE: ChaseCameraConfig = {
   airPull: 0.6, aimUp: 1, boardLow: 0.37, alongSlope: 1, shake: 0.4, wheel: true, airReach: 5.6, throughTrees: true,
 };
 
+/** Strong turns come round twice as fast: the camera swings after them quicker, the rider still well ahead of it. */
+export const STRONG_CHASE: Partial<ChaseCameraConfig> = { headingRate: 3.4, aimRate: 6.5 };
+
 /** Is render-space point (x, y, z) inside something solid that isn't the snow (a boulder, an outcrop)? */
 export type BlockedFn = (x: number, y: number, z: number) => boolean;
 
