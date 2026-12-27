@@ -1,0 +1,68 @@
+# Who owns what
+
+`src/main.ts` had grown to 3,100 lines that everybody had to touch. It is being taken apart, one area at a time.
+This is the map: where a thing lives, and where something new goes. Change it with the code.
+
+## Something new
+
+| It is … | It goes … |
+| --- | --- |
+| a feature of its own (a place with its sound and light, a sight, a sign, a helper) | one file in `src/extras/`. The build finds it, `main.ts` is not touched. How: `src/extras/README.md` |
+| ground: halls, tunnels, kickers, walls, trees | `src/terrain/` (what a side of the mountain is made of: `FaceCharacter`, `GlacierFace`, `CanyonFace`, `ForestFace`) or a track in `src/campaign/tracks/`. Never an extra: the threads that build the mountain and the build's own start sections must lay out the very same ground |
+| something solid | the features' `solidAt` / `wallPush`, so that riding, walking, driving and getting up all know it |
+| a setting | `src/menu/Settings.ts` |
+| a trick, a move, how the ride feels | `src/physics/`, told to the rest by an event on the bus (`src/core/EventBus.ts`) |
+| what the rider looks like | `src/render/RiderModel.ts` and its parts |
+| a change to one of the areas below | the module of that area |
+
+An extra has three moments: `placed` (the rider was put down somewhere new), `step` (120 times a second while riding)
+and `frame` (once a picture, everything in its place, just before it is drawn). What it can see is `src/app/Game.ts`.
+Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main.ts`.
+
+## The areas
+
+"In main.ts" means: not moved yet. Each is moved in a pull request of its own that changes nothing in the game.
+
+| Area | Lives in | Goes to |
+| --- | --- | --- |
+| Hooks for new features | `src/app/Extras.ts`, `src/app/Game.ts`, `src/extras/` | |
+| The ground the rider sees, its threads | `src/app/MountainViews.ts` | |
+| Waiting for a far place to be laid out | `src/app/Arrival.ts` | |
+| Loading screen: what it shows, when it goes | `src/app/Loading.ts` | |
+| Mountain map in the menu | `src/app/MountainMap.ts` | |
+| Save code | `src/app/SaveDesk.ts` | |
+| Where the rider is and how the ride stands (s, l, view, look, over, …) | `src/app/Ride.ts`, one object: `ride.s`, `ride.view` | |
+| Avalanches: zones, slab, swim, rescue, rocks felt ahead | `src/app/Avalanches.ts` (the go/no-go on the summit: still main.ts) | |
+| Up on the gondola and the chairlift | `src/app/LiftUp.ts` | |
+| Driving the snowmobile | `src/app/Driving.ts` | |
+| Flying the helicopter yourself | `src/app/Flying.ts` | |
+| The helicopter behind the menu and on the way down, its board in the headset | `src/app/HeliMenu.ts` | |
+| What lives beside the ride: running snow, sleds and snowcat, lifts, tunnel lamps, ice walls, northern lights | `src/app/Scenery.ts` | |
+| Off the board: walking, throwing, knocked over | `src/app/Walking.ts` (the walker: `src/foot`) | |
+| Looking about with the mouse, and steering by it | `src/app/Looking.ts` (the headset: `src/vr`) | |
+| Friends: what is sent, bumping, the jump to a friend | `src/app/Friends.ts` (`crew` in main.ts) | |
+| Snow thrown up, ripples, sparks, the track the board cuts | `src/app/SnowThrown.ts` | |
+| Glow of board and jacket, its light on the snow, headlamp | `src/app/Glow.ts` | |
+| The rider's pose seen from outside | `src/app/RiderPosed.ts` | |
+| Where and how the board is drawn: depth, slope, rail, air | `src/app/BoardDrawn.ts` (`drawn` in main.ts) | |
+| The cameras behind the rider and on every ride, slow motion | `src/app/Cameras.ts` (the views themselves: `src/render/ChaseCamera.ts`, `src/render/TubeCamera.ts`) | |
+| Dream line: the game rides by itself at the menu | `src/app/DreamLine.ts` | |
+| The first ride's hints | `src/app/Teaching.ts` | |
+| Numbers for `?debug` and `?diag` | `src/app/Watches.ts` | |
+| The campaign as it is ridden, the line of the day, friends' mini games, the way to a picked place | `src/app/CampaignRide.ts` (`tracks` in main.ts; the tracks and their rules: `src/campaign/`) | |
+| The best runs: kept, forgotten, shown as ghosts and as a track in the snow | `src/app/RunsKept.ts` (`runs` in main.ts; the files: `src/progress/ExportRuns.ts`) | |
+| The end of a run: its card on the page and in the headset | `src/app/Results.ts` (`results` in main.ts; the card itself: `src/score/ResultCard.ts`) | |
+| "Beat my run": a run as a link to a friend, the link a page was opened with | `src/app/Dares.ts` (the link itself: `src/campaign/Dare.ts`, `src/progress/RunPack.ts`; passing it on: `src/app/PassOn.ts`) | |
+| Start: shaders warmed, the place laid out, first pictures | `src/app/Start.ts` | |
+| Order of a step and of a picture, who listens to the buttons first | main.ts | stays |
+
+## Rules
+
+- `main.ts` makes the parts, in the order the start needs, and calls them in the order a frame needs. That order is
+  written out there line by line and never left to chance or to a priority number.
+- A module says what it needs in its own `…Deps` interface and gets it from `main.ts`. It never imports `main.ts`.
+- What is made later than the module itself comes in as a function (`driving: () => boolean`).
+- Nothing that runs in a step or a frame allocates: no `{}`, `[]`, closures, spread or `clone()`.
+- Moving code and changing it are two pull requests. A move is proven with
+  `node tools/loop/same.mjs <old build> <new build>` (builds made with `vite build --base ./`): both ride the same
+  scenes, and every frame has to be the same to the last digit.

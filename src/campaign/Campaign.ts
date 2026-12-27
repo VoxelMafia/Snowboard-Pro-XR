@@ -12,8 +12,8 @@ import { LEVELS, trackIndex, trackNo, TRACKS } from './Tracks';
 export interface TrackCard { readonly id: string; readonly name: string; readonly highlight: string; readonly chapter: string; readonly medal: Medal; readonly best?: string; readonly locked?: string }
 export interface HighScore { readonly name: string; readonly points: number; readonly me: boolean; readonly text: string }
 
-/** `name` the track's, `main` the run's time or points, `goals` what bronze, silver and gold take, `stats` what else there was, `back` the rival just beaten. */
-export interface Card { medal: Medal; name: string; title: string; main: string; stats: string; goals: readonly string[]; board: string; earned: string; next: string; back: string }
+/** `id` and `name` the track's, `main` the run's time or points, `goals` what bronze, silver and gold take, `stats` what else there was, `back` the rival just beaten. */
+export interface Card { medal: Medal; id: string; name: string; title: string; main: string; stats: string; goals: readonly string[]; board: string; earned: string; next: string; back: string }
 
 export interface CampaignHooks {
   /** Big words in front of the rider for two seconds. */
@@ -303,6 +303,7 @@ export class Campaign implements Words {
     else this.hooks.say(best && wasBest !== null ? 'New best!' : medal > before ? `${MEDALS[medal]}!` : 'Finish', shown(d, value));
     this.card = {
       medal,
+      id: d.id,
       name: d.name,
       title: medal ? MEDALS[medal]! : 'Finish',
       main: [d.scoring === 'points' ? '' : clock(run.time, true), timed(d) ? '' : `${grouped(run.points)} points`].filter(Boolean).join('  ·  '),

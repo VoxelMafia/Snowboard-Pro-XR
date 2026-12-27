@@ -56,6 +56,17 @@ export class Dares implements DareSource {
     return { url: gameAddress() + writeDare(t, run, this.name(), this.ground, this.made), text: `Beat my ${value} on ${def.name}!` };
   }
 
+  /** The page is there: its own link, and any other opened in this window later on (the installed game does that). */
+  arrive(inRoom: boolean): void {
+    if (!inRoom) this.open(location.hash);
+    addEventListener('hashchange', () => {
+      if (!isDare(location.hash)) return;
+      // (start again there, out of the room if in one)
+      const query = new URLSearchParams(location.search);
+      if (query.has('room')) { query.delete('room'); location.search = query.toString(); } else location.reload();
+    });
+  }
+
   /** The page was opened with this at the end of its address: to that track, the sender's ghost waiting there. */
   open(hash: string): void {
     if (!isDare(hash)) return;

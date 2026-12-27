@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PALETTE } from './Palette';
 import { SUN_DIR } from './Sun';
 import { cloudTops } from './CloudTops';
+import { inFarDepths } from './FarDepth';
 
 /**
  * The sea of clouds round the foot of the one big mountain (app/MountainAir): a flat sheet, always far
@@ -111,5 +112,5 @@ export function makeSea(): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
   m.frustumCulled = false;
   // (after sky, range and aurora, before all else that lets light through: drawn after a rotor or flying snow it wiped them out)
   m.renderOrder = -0.5;
-  return m;
+  return inFarDepths(m);
 }
