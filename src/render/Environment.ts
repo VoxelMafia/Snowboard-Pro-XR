@@ -2,6 +2,7 @@ import { SUN_DIR, SUN_FAR, SUN_HOME, SUN_NEAR, turnSun } from './Sun';
 import * as THREE from 'three';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 import { makeBackdrop } from './Backdrop';
+import { inFarDepths, keepFarDepths } from './FarDepth';
 import { seaDefines, seaUniforms } from './CloudSea';
 import { PALETTE } from './Palette';
 import { snowCells } from './SnowGrain';
@@ -123,7 +124,7 @@ function makeSky(): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), mat);
   m.frustumCulled = false;
   m.renderOrder = -10;
-  return m;
+  return inFarDepths(m);
 }
 
 /**
@@ -180,6 +181,9 @@ export class Environment {
   /** Highest point the viewer has been at (the summit): descent is measured from it. */
   topY = -Infinity;
   private readonly flareAnchor: THREE.PointLight;
+  private readonly flare: Lensflare | null = null;
+  /** The glare's own drawing, hidden by ground alone. */
+  private readonly overPeaks: Lensflare['onBeforeRender'];
   private readonly massif: THREE.Mesh;
   /** Sky fill light and the far range's colours: the time of day drives them (living/DayCycle). */
   readonly fill = new THREE.HemisphereLight(0x8fb2f2, 0xc4d4ee, 0.85);
@@ -193,6 +197,7 @@ export class Environment {
   constructor(scene: THREE.Scene, seed: number, shadowMapSize = 2048, private readonly shadowExtent = 45, rangeSegments = 512, lensFlare = true) {
     // Exponential haze reads as aerial perspective: near terrain stays crisp, mid-distance softens.
     installSunFog();
+    keepFarDepths(scene);
     scene.fog = new THREE.FogExp2(new THREE.Color(0.40, 0.54, 0.80), 0.00085);
     scene.background = PALETTE.haze;
 
@@ -227,7 +232,9 @@ export class Environment {
     flare.addElement(new LensflareElement(ring, 50, 0.45, new THREE.Color(0.35, 0.6, 0.6)));
     flare.addElement(new LensflareElement(ring, 70, 0.7, new THREE.Color(0.5, 0.35, 0.6)));
     flare.addElement(new LensflareElement(ring, 30, 0.95, new THREE.Color(0.35, 0.6, 0.6)));
-    if (lensFlare) this.flareAnchor.add(flare);
+    // (the range's peaks hide it, some of which stand nearer than the anchor)
+    this.overPeaks = flare.onBeforeRender;
+    if (lensFlare) this.flareAnchor.add(this.flare = inFarDepths(flare));
     scene.add(this.flareAnchor);
   }
 
@@ -237,6 +244,8 @@ export class Environment {
   /** For the one big mountain: the rest of the range stands further off and lower than it, its foot in the sea of clouds. */
   lowerRange(): void {
     this.ranges.scale.set(2.6, 1.3, 2.6);
+    // (from there on its peaks stand behind the glare's anchor: a sun going down behind them glows over them)
+    if (this.flare) this.flare.onBeforeRender = this.overPeaks;
     const m = this.massif.material as THREE.ShaderMaterial;
     m.defines = { ...m.defines, ...seaDefines('vAt') };
     Object.assign(m.uniforms, seaUniforms);
