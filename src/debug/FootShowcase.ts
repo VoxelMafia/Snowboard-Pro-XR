@@ -63,6 +63,7 @@ const SCENES: Record<string, (t: number) => Input> = {
   uphill: () => ({ fwd: 1, slope: 0.45 }), downhill: () => ({ fwd: 1, slope: -0.45 }), across: () => ({ slope: 0.45, fwd: 1, turn: 0 }),
   throw: (t) => hold(0.2, 0.9, t), tap: (t) => hold(0.2, 0.26, t), high: (t) => ({ ...hold(0.2, 0.9, t), pitch: 0.5 }),
   walkthrow: (t) => ({ fwd: 1, ...hold(0.2, 0.9, t) }), runthrow: (t) => ({ fwd: 1, run: true, ...hold(0.2, 0.9, t) }),
+  throwup: (t) => ({ slope: 0.9, ...hold(0.2, 0.9, t) }), throwdown: (t) => ({ slope: -0.9, ...hold(0.2, 0.9, t) }), // a face as steep as the summit's
   scoop: () => ({}), hitfront: (t) => (t > 0.1 && t < 0.117 ? { hit: [-1, 0] } : {}), hitback: (t) => (t > 0.1 && t < 0.117 ? { hit: [1, 0] } : {}), hitside: (t) => (t > 0.1 && t < 0.117 ? { hit: [0, 1] } : {}),
 };
 let yaw = 0, charge = -1, pitch = 0;
