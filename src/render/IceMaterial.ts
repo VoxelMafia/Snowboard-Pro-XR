@@ -121,7 +121,7 @@ export const TERRAIN_ICE = {
   // Screen derivatives, read before any branch (inside one they are undefined at its edge): a pixel in
   // metres, and the way round a tunnel and along it, as the mesh lays them.
   void iceFrame() {
-    vec3 px = dFdx(vSnowWorld), py = dFdy(vSnowWorld); vec2 ax = dFdx(vSnowSL), ay = dFdy(vSnowSL);
+    vec3 px = dFdx(vSnowWorld), py = dFdy(vSnowWorld); vec2 ax = dFdx(vSnowNear), ay = dFdy(vSnowNear);
     float turn = ax.x * ay.y - ay.x * ax.y < 0.0 ? -1.0 : 1.0;
     icePx = max(length(px), length(py));
     iceRound = (px * ay.y - py * ax.y) * turn; iceAlong = (py * ax.x - px * ay.x) * turn;
