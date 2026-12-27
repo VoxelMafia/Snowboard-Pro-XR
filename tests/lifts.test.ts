@@ -118,7 +118,7 @@ describe('the gondola and the chairlift', () => {
       let made = false;
       const lift = make({ ...hill, ask: () => made }), way = lift.way, origin = new THREE.Vector3(), seen = new Set<THREE.BufferGeometry>();
       const drawn = (): THREE.InstancedMesh[] => way.group.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && o.visible && o.count > 0);
-      for (let i = 0; i < 12; i++) { lift.frame(1 / 60, 0, 0, origin); for (const m of drawn()) seen.add(m.geometry); }
+      for (let i = 0; i < 12; i++) { lift.frame(1 / 60, 0, 0, origin); for (const m of drawn()) { seen.add(m.geometry); expect(m.count).toBe(1); } }
       // (two builds of towers and carriers, and of the two stations: more than one shape each)
       expect(seen.size).toBeGreaterThanOrEqual(8);
       expect(drawn()).toHaveLength(0);
