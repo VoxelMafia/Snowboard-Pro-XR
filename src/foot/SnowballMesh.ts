@@ -41,4 +41,22 @@ export function snowballGeometry(radius: number): THREE.BufferGeometry {
   return g;
 }
 
-export const snowballMaterial = (): THREE.Material => new THREE.MeshStandardMaterial({ color: 0xf4f8ff, vertexColors: true, roughness: 0.9, emissive: 0x2c3442 });
+/**
+ * The most light a ball throws back, linear: a little under white. The headlamp half a metre behind it would make it a
+ * second sun, blinding whoever holds it (the lamp is set for the snow metres ahead). Held back all over alike it would be
+ * a white disc, so what is held back most keeps its dents and gets darker towards its edge.
+ */
+const BRIGHTEST = 0.7;
+
+export function snowballMaterial(): THREE.Material {
+  const m = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, vertexColors: true, roughness: 0.9, emissive: 0x2c3442 });
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      vec3 thrown = reflectedLight.directDiffuse + reflectedLight.directSpecular;
+      float calm = min(1.0, ${BRIGHTEST} / max(max(thrown.r, thrown.g), max(thrown.b, 1e-4)));
+      calm *= mix(diffuseColor.r * diffuseColor.r * (0.25 + 0.75 * saturate(dot(normal, normalize(vViewPosition)))), 1.0, calm);
+      reflectedLight.directDiffuse *= calm;
+      reflectedLight.directSpecular *= calm;`);
+  };
+  return m;
+}

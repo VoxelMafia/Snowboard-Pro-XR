@@ -22,6 +22,8 @@ export const seaUniforms = {
   uSeaLight: { value: new THREE.Color(1, 0.775, 0.578) },
   /** Their tops, one repeating tile (CloudTops). Made when first drawn into. */
   uSeaTops: { value: null as THREE.Texture | null },
+  /** Falling snow between the eye and them (0..1) and the day's light: the sky's own (SKY_LOOK). */
+  uSeaVeil: { value: 0 }, uSeaDim: { value: 1 },
 };
 
 /** `at`: the name of the varying that holds the fragment's scene position. */
@@ -36,7 +38,7 @@ export const SEA_GLSL = /* glsl */ `
   #define SEA_LOD 0.00022
   #define SEA_TILT_A 1.1
   #define SEA_TILT_B 1.2
-  uniform float uSeaY, uSeaTime; uniform vec2 uSeaFrom; uniform vec3 uSeaSun, uSeaHaze, uSeaBright, uSeaLight; uniform sampler2D uSeaTops;
+  uniform float uSeaY, uSeaTime, uSeaVeil, uSeaDim; uniform vec2 uSeaFrom; uniform vec3 uSeaSun, uSeaHaze, uSeaBright, uSeaLight; uniform sampler2D uSeaTops;
   float seaHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float seaNoise(vec2 x) {
     vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -75,7 +77,9 @@ export const SEA_GLSL = /* glsl */ `
     float through = pow(into, 5.0) * smoothstep(0.35, 0.85, top.z);
     vec3 col = uSeaHaze * mix(vec3(0.30, 0.40, 0.68), vec3(0.72, 0.78, 0.92), smoothstep(0.05, 0.85, top.z));
     col += uSeaLight * (lit * mix(0.95, 0.55, smoothstep(0.25, 0.8, uSeaSun.y)) + through * 0.9);
-    return mix(col, mix(uSeaHaze, uSeaBright, 0.35 * pow(into, 3.0)), smoothstep(7000.0, 32000.0, d) * 0.85);
+    col = mix(col, mix(uSeaHaze, uSeaBright, 0.35 * pow(into, 3.0)), smoothstep(7000.0, 32000.0, d) * 0.85);
+    // Snow falls before them as before the sky (Environment: the same white), more of it the farther off they are.
+    return mix(col, mix(uSeaHaze, vec3(0.97, 0.98, 1.0), 0.45) * (0.5 + 0.55 * uSeaDim), uSeaVeil * mix(0.55, 0.95, smoothstep(2000.0, 14000.0, d)));
   }
   // Ground at scene position \`at\`, coloured col: under the sheet it is the cloud in front of it, and close above it still in their tops.
   vec3 intoClouds(vec3 col, vec3 at) {

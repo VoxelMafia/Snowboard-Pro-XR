@@ -282,6 +282,8 @@ const ROLL_FROM = -7, ROLL_TO = 10;
 const SUMMIT_H = 150; // high enough to look down into the valley (the north-star view)
 /** How far a band's features can reach past its centre (lane spread + widest build). */
 const REACH = 165;
+/** How many sections before its own the planting of a section reads (plantReady). */
+const PLANT_BACK = 2;
 /** Length of the stretch whose features featuresAt keeps at hand, m. */
 const WIN = 32;
 
@@ -970,7 +972,10 @@ export class FeaturePlacer implements RailProvider {
     const cx = x / Math.max(r, 1e-6), cy = y / Math.max(r, 1e-6), axial = cx * cx;
     const out1 = (q - 1) * R * Math.hypot(cx * f.deck / 2, cy * w);
     const bank = x > 0 ? f.landing : f.inRun;
-    out.blend = smooth(1 - (out1 - 1.5) / (PB + (bank - PB) * axial)) * smooth(u / 2) * smooth((f.length - u) / 2) * smooth((w + PB - dl) / 2);
+    // The bank above the water keeps most of the face's own fall and only gives it up low down: eased in
+    // evenly it stood as a wall there, and whoever came off its edge dropped onto the flat.
+    const t = Math.max(0, Math.min(1, 1 - (out1 - 1.5) / (PB + (bank - PB) * axial))), even = smooth(t);
+    out.blend = (cx < 0 ? even + (t ** 1.5 - even) * axial : even) * smooth(u / 2) * smooth((f.length - u) / 2) * smooth((w + PB - dl) / 2);
     const inDeck = u >= f.inRun && u <= f.inRun + f.deck;
     // (soft over a couple of metres: the 2 m mesh draws a smooth shore; a lobe that would reach past
     // the levelled flat fades out before its edge instead of being cut straight)
@@ -2297,12 +2302,15 @@ export class FeaturePlacer implements RailProvider {
       }
       yield;
     }
-    // Ponds last: level the ground under the water to one flat sheet (the face's own height at
-    // its centre, the same on every chunk and level of detail) and ease the banks into it.
+    // Ponds last: level the ground under the water to one flat sheet (one height for every chunk
+    // and level of detail) and ease the banks into it.
     for (const f of inside) {
       if (f.kind !== 'pond' || !this.pondFits(f, gen)) continue;
       const sc = f.s + f.inRun + f.deck / 2;
-      const level = gen.spline.y(sc) + gen.baseOffset(sc, f.lateral) + this.mountainRelief(sc, f.lateral);
+      // (as much dug above as banked up below: on a face that eases off, the height at its centre alone put
+      // the water at the foot of a wall)
+      const H = (s: number): number => gen.spline.y(s) + gen.baseOffset(s, f.lateral) + this.mountainRelief(s, f.lateral);
+      const level = Math.max(H(sc), (H(f.s) + H(f.s + f.length)) / 2);
       for (let i = 0; i < chunk.ns; i++) {
         const s = s0 + i * gen.cell;
         if (s <= f.s || s >= f.s + f.length) continue;
@@ -2638,6 +2646,24 @@ export class FeaturePlacer implements RailProvider {
   }
 
   sectionPlanted(k: number, b: number): boolean { return this.treeCache.has(FeaturePlacer.key(k, b)); }
+
+  /**
+   * Is all laid out that planting section k of band b reads, so that plant() makes none of it on the spot (a section
+   * takes 60 to 120 ms)? `missing` hears of each section that is not. From two sections before k: a tree in its first
+   * metres asks what stands round it (nearFeature), and that reads the section before the one it looks back into.
+   * The rider's own face has those behind him; a face beside a ridge, planted because it is in view, has not.
+   */
+  plantReady(k: number, b: number, missing?: (k: number, b: number) => void): boolean {
+    let all = true;
+    for (let q = Math.max(1, k - PLANT_BACK); q <= k + 1; q++) for (let c = b - 1; c <= b + 1; c++) {
+      if (this.sectionReady(q, c) && (c !== b || q < k - 1 || this.tunnels.ready(q, c))) continue;
+      all = false;
+      missing?.(q, c);
+    }
+    // (its last row of trees may stand just past its end, where the tunnels one section on are asked about)
+    if (!this.tunnels.ready(k + 2, b)) { all = false; missing?.(k + 2, b); }
+    return all;
+  }
 
   /** Are the trees round (s, l) planted, so that obstacleAt can answer at once? */
   planted(s: number, l: number): boolean {
