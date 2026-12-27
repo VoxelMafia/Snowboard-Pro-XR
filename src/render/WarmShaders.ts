@@ -11,6 +11,8 @@ export interface Warming {
   tell?(done: number): void;
   /** What the first picture cannot do without is ready. */
   first?(): void;
+  /** False: nothing is left out of the picture meanwhile (warmBehind). */
+  hide?: boolean;
 }
 
 /** Objects kept out of the picture until their shader is there: by how many rounds, and the layers they get back. */
@@ -28,6 +30,9 @@ function release(o: THREE.Object3D): void {
   o.layers.mask = h.mask;
 }
 
+/** (A page in the background gets no frames.) */
+const nextFrame = (): Promise<void> => new Promise((next) => { const t = setTimeout(next, 60); requestAnimationFrame(() => { clearTimeout(t); next(); }); });
+
 /**
  * Compiles every material of `scene` for `target` before the first frame, hidden ones included, and
  * what each caster draws into the sun's shadow map. The browser compiles side by side, but first
@@ -37,7 +42,8 @@ function release(o: THREE.Object3D): void {
  * the scene now, then the rest (`rest` false: only `first`, which has joined the scene since).
  *
  * On a slow computer the ride begins before all are done. Drawing with a shader that is not ready
- * freezes the picture until it is, so until then its object is left out of it (all but the snow the first frame waits for).
+ * freezes the picture until it is, so until then its object is left out of it (all but the snow the first frame waits for;
+ * `hide` false: nothing is, see warmBehind).
  */
 export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, first: readonly THREE.Object3D[], rest = true, on: Warming = {}): Promise<void> {
   const seen = new Set<unknown>(), all: THREE.Object3D[] = [], ready: Promise<unknown>[] = [];
@@ -52,7 +58,7 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
     scene.traverseVisible(add);
     scene.traverse(add);
   }
-  for (let i = needed; i < all.length; i++) hold(all[i]!);
+  if (on.hide !== false) for (let i = needed; i < all.length; i++) hold(all[i]!);
   // (one object at a time, without its children, and without counting any light a second time)
   const compile = (o: THREE.Object3D, to: THREE.WebGLRenderTarget | null): Promise<unknown> => {
     const one = { traverse: (f: (o: THREE.Object3D) => void) => f(o), traverseVisible: () => undefined } as unknown as THREE.Object3D;
@@ -95,15 +101,38 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
       done.push(compile(Object.create(o, { material: { value: depth } }) as THREE.Mesh, shadowTarget));
       scene.fog = fog;
     }
-    ready.push(Promise.all(done).finally(() => { ask(); if (i >= needed) release(o); on.tell?.(++told / all.length); }));
+    ready.push(Promise.all(done).finally(() => { ask(); if (i >= needed && on.hide !== false) release(o); on.tell?.(++told / all.length); }));
     if (i === needed - 1) void Promise.all(ready).finally(() => on.first?.());
     const now = r.info.programs?.length ?? 0;
     // (the snow all at once: it takes the longest, so every frame it is asked for sooner is one saved)
     if (now < sent + PER_FRAME || i < needed - 1) continue;
     sent = now;
-    // (a page in the background gets no frames)
-    await new Promise<void>((next) => { const t = setTimeout(next, 60); requestAnimationFrame(() => { clearTimeout(t); next(); }); });
+    await nextFrame();
   }
   await Promise.all(ready);
   shadowTarget.dispose();
+}
+
+/**
+ * The same for a second way of drawing, straight to the display (what VR does), while the game goes on being drawn the
+ * first way (through PostFX): nothing is hidden, because the picture uses other shaders than those compiled here.
+ */
+export async function warmBehind(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+  await warmScene(r, scene, camera, null, [], true, { hide: false });
+  // (three asks a material's present shader whether it is ready, and here that is the picture's again by then)
+  const asked = new Set<THREE.WebGLProgram>();
+  for (;;) {
+    const left = ((r.info.programs ?? []) as (THREE.WebGLProgram & { isReady(): boolean })[]).filter((p) => !asked.has(p));
+    if (left.length === 0) return;
+    // A driver's answers take some milliseconds each: a few a frame, or the menu stands still for seconds.
+    const until = performance.now() + 4;
+    for (const p of left) {
+      if (!p.isReady()) continue;
+      asked.add(p);
+      p.getUniforms();
+      p.getAttributes();
+      if (performance.now() > until) break;
+    }
+    await nextFrame();
+  }
 }

@@ -1,7 +1,7 @@
 import { bootsOf, setBoardGlow, makeGroundGlow, placeGroundGlow } from './render/BoardModel';
 import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
-import { warmScene, type Warming } from './render/WarmShaders';
+import { warmBehind, warmScene, type Warming } from './render/WarmShaders';
 import { loading, type Ready } from './app/Loading';
 import * as THREE from 'three';
 import { Radio, stationAfter } from './audio/Radio';
@@ -136,6 +136,7 @@ import { TO_RIDER } from './sled/SledSeat';
 import { SledTraffic } from './sled/SledTraffic';
 import { mountainWorld } from './sled/SledWorld';
 import { FLY_BUTTON, XRMode } from './vr/XRMode';
+import { XRSessionManager } from './vr/XRSessionManager';
 import { Arrival } from './app/Arrival';
 import { ResultCard } from './score/ResultCard';
 import { Campaign } from './campaign/Campaign';
@@ -526,6 +527,9 @@ if (params.get('emulate')) {
   (window as unknown as { __xrdevice: unknown }).__xrdevice = device;
 }
 const vrButton = await xr.manager.makeButton();
+/** VR on a PC draws with shaders of its own (no PostFX there): they are made behind the menu, before anyone can enter. */
+let vrShaders: (() => void) | null = null;
+if (post && XRSessionManager.onPC && !vrButton.hidden) xr.manager.prepare(new Promise<void>((go) => { vrShaders = go; }).then(() => warmBehind(renderer, scene, camera)));
 vrButton.prepend(rideButton(vrRide));
 const menu = new GameMenu(room, settings, browserStore(), vrButton, competition);
 if (!useMenu) { document.body.appendChild(vrButton); Object.assign(vrButton.style, { position: 'fixed', bottom: '20px', left: '20px', zIndex: '20' }); }
@@ -2430,6 +2434,7 @@ void Promise.race([Promise.all([shadersLit!, clothesLit, trailMap.warm(renderer)
     }));
     markStage('the first frames');
     setTimeout(() => markStage('ok'), 20000);
+    if (vrShaders) setTimeout(vrShaders, 2500);
     // Its shaders in good time too, but not before the first pictures: they take longer.
     if (mine) setTimeout(() => void warm([mine], false).catch(() => undefined), 2500);
   });
