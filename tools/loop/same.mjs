@@ -15,6 +15,8 @@ const SCENES = [
   // (the mouse captured as a click would, looked about with, then let go by Esc)
   { name: 'mouse', query: 'menu=0&view=third&start=1300&lat=-80', frames: 1100, call: [[20, 'const c = document.querySelector("canvas"); window.__hold = (on) => { Object.defineProperty(document, "pointerLockElement", { value: on ? c : null, configurable: true }); document.dispatchEvent(new Event("pointerlockchange")); }; window.__move = (x, y) => c.dispatchEvent(new MouseEvent("mousemove", { movementX: x, movementY: y })); __hold(true)'], [150, '__move(300, 0)'], [260, '__move(-500, 40)'], [420, '__move(150, -60)'], [620, '__move(400, 0)'], [760, '__move(-300, 100)'], [1000, '__hold(false)']], keys: [[30, 'KeyW', 30], [330, 'Space', 30], [500, 'KeyC', 3], [560, 'Space', 30]] },
   { name: 'walk', query: 'menu=0&view=third&start=1300&lat=-80', frames: 600, keys: [[20, 'KeyU', 3], [60, 'KeyW', 120], [200, 'KeyA', 60], [300, 'KeyU', 3], [360, 'KeyW', 30]] },
+  // (a ball thrown on foot, then knocked over by a friend's)
+  { name: 'snowball', query: 'menu=0&view=third&start=1300&lat=-80', frames: 700, call: [[90, '__game.foot.click()'], [180, '__game.foot.onHit(6, 0, 4, true)'], [620, '__game.foot.onHit(-6, 0, 4, false)']], keys: [[20, 'KeyU', 3], [60, 'KeyW', 60], [420, 'Space', 5], [520, 'KeyW', 30]] },
   { name: 'menu', query: '', frames: 900, call: [[60, '__game.menu.hide(); __game.menu.onPlay()'], [400, '__game.menu.onRestart()'], [500, '__game.flow.askUp()']], keys: [[200, 'KeyD', 60], [600, 'Escape', 3], [700, 'KeyA', 30]] },
   { name: 'saver', query: 'screensaver=2', frames: 900, keys: [[700, 'KeyX', 3]] },
   { name: 'dream', query: 'menu=0&dream=1&hints', frames: 700, keys: [[60, 'KeyD', 60], [300, 'Space', 30], [500, 'Enter', 5]] },
@@ -46,15 +48,15 @@ const inPage = ([last, keys, calls, xr]) => {
   Date.now = () => 1.8e12 + (now || 0);
   Math.random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const key = (type, code) => dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
-  // Where everything on the mountain stands and whether it shows (sleds, lifts, snow, lamps, friends), in one number.
-  // (not the tiles of the ground nor how many trees one holds: when they come goes by the wall clock)
+  // Where everything on the mountain stands (sleds, lifts, snow, lamps, friends), in one number.
+  // (not the ground, its rails and kickers, nor what shows of them: when a piece comes goes by the wall clock)
   const placed = (g) => {
-    const tiles = new Set([g.terrainView?.group, g.farView?.group, g.wholeView?.group]);
+    const tiles = new Set([g.terrainView?.group, g.farView?.group, g.wholeView?.group, g.railView?.group, g.kickerView?.group, g.iceView?.group]);
     let sum = 0, n = 0;
     const add = (o) => {
       if (tiles.has(o)) return;
       const p = o.position, q = o.quaternion;
-      sum += (p.x + 2 * p.y + 3 * p.z + 5 * q.x + 7 * q.y + 11 * q.z + (o.visible ? 13 : 0)) * (1 + ++n % 97);
+      sum += (p.x + 2 * p.y + 3 * p.z + 5 * q.x + 7 * q.y + 11 * q.z) * (1 + ++n % 97);
       for (const c of o.children) add(c);
     };
     add(g.scene);
