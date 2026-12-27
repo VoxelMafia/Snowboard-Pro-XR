@@ -21,7 +21,11 @@ export function graph(root) {
     for (const [, , p] of code.matchAll(/(['"`])((?:\.{1,2}\/|src\/|tools\/|public\/|docs\/|tests\/)[^'"`\n?$]*)[^'"`\n]*\1/g)) {
       const at = slash(path.normalize(p.startsWith('.') ? path.join(path.dirname(f), p) : p));
       const from = p.startsWith('.') ? [at, slash(path.normalize(p))] : [at];
-      for (const a of from) { const hit = ENDS.map((e) => a + e).find(isFile); if (hit && !hit.startsWith('..')) out.add(hit); }
+      for (const a of from) {
+        const hit = ENDS.map((e) => a + e).find(isFile); 
+        // (packages: the lock file stands for them, whether they are installed here or not)
+        if (hit && !hit.startsWith('..') && !hit.startsWith('node_modules/')) out.add(hit);
+      }
     }
     return out;
   }
