@@ -336,6 +336,8 @@ export function wedgeAcross(f: Feature, dl: number): number {
 export const LAND_HALF = 4.5;
 /** Metres below the lip over which a landing opens out from the wedge's width to that. */
 export const LAND_OPEN = 30;
+/** Its sides ease off this much wider with every metre: slower, and on a cross slope it stands there as a wall; faster, and it rises like a step before whoever rides by. */
+export const LAND_SIDES = 0.3;
 /** The snow heaped up for f's landing v metres past its lip, along its middle, m. */
 export function landingRise(f: Feature, v: number): number {
   const land = f.land;

@@ -53,6 +53,17 @@ describe('kickers with a built landing', () => {
     }
   });
 
+  it('its sides ease off into the hill: hardly one stands there as a wall, on a cross slope either', () => {
+    // (the most the snow falls over one metre to the side, along the first 30 m of the landing)
+    const steep = grown.map((f) => {
+      let most = 0;
+      for (let v = 2; v <= 30; v++) for (let d = 2; d <= 14; d += 0.5) for (const side of [-1, 1]) most = Math.max(most, terrain.heightLocal(f.s + f.inRun + v, f.lateral + side * d) - terrain.heightLocal(f.s + f.inRun + v, f.lateral + side * (d + 1)));
+      return most;
+    });
+    console.info(`landing sides, m down in a metre: ${steep.map((x) => x.toFixed(1)).sort().join(' ')}`);
+    expect(steep.filter((x) => x > 2).length).toBeLessThanOrEqual(Math.floor(grown.length * 0.35));
+  });
+
   it('the landing ends in the hill, and a tree in its way stands beside it', () => {
     for (const f of grown) {
       expect(f.land![f.land!.length - 1]).toBe(0);
