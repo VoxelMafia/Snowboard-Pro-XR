@@ -5,6 +5,7 @@ import { type Feature, SPAWN_S } from './FeaturePlacer';
 import type { IceWall } from './IceWalls';
 import type { MountainConfig, MountainMessage, SectionMessage } from './MountainClient';
 import { bareDecorate } from './MountainWorld';
+import { adoptStart } from './StartSections';
 import { TileBaker } from './TileBaker';
 import type { Tunnel } from './Tunnels';
 
@@ -17,7 +18,7 @@ let tile: (index: number, li: number, out: Float32Array) => void;
 let follow: (s: number, l: number) => void;
 let section: (k: number, b: number) => SectionMessage;
 
-function start({ seed, cell, width, loose, grid, mountain = false, whole = 0 }: MountainConfig): void {
+function start({ seed, cell, width, loose, grid, mountain = false, laid = '', whole = 0 }: MountainConfig): void {
   const world = campaignWorld(seed, mountain), { spline, features, shape } = world;
   if (whole > 0) {
     // The far view of the whole mountain: its bare shape in big tiles, nothing laid out on it.
@@ -34,6 +35,7 @@ function start({ seed, cell, width, loose, grid, mountain = false, whole = 0 }: 
   // Features and rocks read the 1 m ground, whichever ring is being baked (as in the game).
   const ground = new ChunkGenerator(spline, { seed, decorate, depthAt, seam: shape });
   features.attach(ground);
+  if (laid) adoptStart(features, laid);
   const gen = loose ? ground : new ChunkGenerator(spline, { seed, cell, width, decorate, seam: shape });
   const baker = new TileBaker(gen, features, grid);
   chunk = (index, li, out) => { out.set(gen.getChunk(index, li).heights); };

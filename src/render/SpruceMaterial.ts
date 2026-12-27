@@ -4,7 +4,7 @@ import * as THREE from 'three';
  * Boughs of a winter spruce (Models.spruceGeometry): needle twigs hang from the edge of every bough,
  * settled snow lies along its back and breaks off in clumps, and the underside is dark. `aBough` is
  * metres along the bough, metres across it, its half width there, and how much snow it carries
- * (-1: bark, no needles; -2: the inside of the crown, turns round it, up it). Twigs too small for the pixel melt into their mean colour.
+ * (-1: bark, no needles; -2: the inside of the crown: turns round it, up it, more snow than usual). Twigs too small for the pixel melt into their mean colour.
  */
 export function spruceMaterial(far = false): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
@@ -60,9 +60,9 @@ export function spruceMaterial(far = false): THREE.MeshStandardMaterial {
           float row = vBough.y * 15.0, tier = floor(row), low = fract(row);
           float turn = vBough.x * 9.0 + twigHash(vec2(tier, 3.0)) * 5.0, off = abs(fract(turn) - 0.5) * 2.0;
           float load = twigHash(vec2(floor(turn), tier) + vTree.x * 7.0);
-          float lie = low - 0.3 - off * off * 0.45 + (load - 0.5) * 0.5;
+          float lie = low - 0.3 - off * off * 0.45 + (load - 0.5) * 0.5 + vBough.z;
           float soft = clamp(fwidth(row) * 0.8, 0.06, 0.6);
-          float snow = smoothstep(-soft, soft, lie) * 0.6;
+          float snow = smoothstep(-soft, soft, lie) * (0.6 + vBough.z);
           diffuseColor.rgb = mix(diffuseColor.rgb * (0.7 + 1.1 * low), vec3(0.84, 0.88, 0.95), snow);
         }`);
   };

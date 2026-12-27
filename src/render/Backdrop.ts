@@ -145,10 +145,18 @@ const FRAG = /* glsl */ `
   // Lattice cells wrap every 512 (unchanged within +-256): h21 of a far cell lost its float
   // precision and drew regular stripes and checks across the range.
   float hc(vec2 i) { return h21(mod(i + 256.0, 512.0) - 256.0); }
+  #ifdef CELLS
+  uniform highp sampler2D uCells;
+  #endif
   // Quintic fade (Perlin's improved noise): with the cubic one the slope kinks at every lattice
   // edge, and the bump lighting drew those edges as straight creases across the snowfields.
   float vn(vec2 x) {
     vec2 i = floor(x), f = fract(x); f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    #ifdef CELLS
+    // (phones: the cell's four corners in one read of a table, not worked out for every pixel; repeats after 256)
+    vec4 n = texelFetch(uCells, ivec2(i) & 255, 0);
+    return mix(mix(n.x, n.y, f.x), mix(n.z, n.w, f.x), f.y);
+    #endif
     return mix(mix(hc(i), hc(i + vec2(1, 0)), f.x), mix(hc(i + vec2(0, 1)), hc(i + vec2(1, 1)), f.x), f.y);
   }
   // Band-limiting (iquilezles.org/articles/bandlimiting): an octave finer than about two pixels is
@@ -206,18 +214,25 @@ ${GULLY_GLSL}
     // Metres one pixel covers here: how fine a noise octave may still be drawn (band()).
     float fp = length(fwidth(vP));
 
+    // Rock under the sea of clouds is all cloud in the end (intoClouds): nothing of its own is worked out there.
+    bool under = false;
+    #ifdef SEA_AT
+    under = vAt.y < uSeaY;
+    #endif
+
     // Geological relief: tilted gneiss/granite strata, sharp fracture dihedrals, and avalanche fluting.
-    float strata = fbm(vec2(dip * 0.016, dot(vP.xz, vec2(-0.77, 0.64)) * 0.0045), 0.021 * fp);
-    float crag = ridged(vP.xz * 0.0052 + strata * 0.35, 0.0052 * fp);
-    float sastrugi = fbm(vP.xz * 0.011, 0.011 * fp);
+    float strata = under ? 0.5 : fbm(vec2(dip * 0.016, dot(vP.xz, vec2(-0.77, 0.64)) * 0.0045), 0.021 * fp);
+    float crag = under ? 0.5 : ridged(vP.xz * 0.0052 + strata * 0.35, 0.0052 * fp);
+    float sastrugi = under ? 0.5 : fbm(vP.xz * 0.011, 0.011 * fp);
     // Along the faces: arc length round the range at 3 km (the faces look in at the viewer). Made
     // from the surface normal, it was kilometres of position times every kink of the normal and
     // drew the triangles' edges as zigzag stripes across the snowfields. The arc's seam (due -x)
     // hides in a narrow wedge where a second arc, seamed due +x, takes over.
     float az = atan(vP.z, vP.x);
     float seam = smoothstep(2.75, 3.05, abs(az));
-    float strataFine, dihedral;
-    if (seam <= 0.0) faceNoise(az * 3000.0, dip, strata, crag, fp, strataFine, dihedral);
+    float strataFine = 0.5, dihedral = 0.5;
+    if (under) {}
+    else if (seam <= 0.0) faceNoise(az * 3000.0, dip, strata, crag, fp, strataFine, dihedral);
     else if (seam >= 1.0) faceNoise((az - sign(az) * 3.14159265) * 3000.0, dip, strata, crag, fp, strataFine, dihedral);
     else {
       float sf2, dh2;
@@ -228,10 +243,11 @@ ${GULLY_GLSL}
 
     // Ribs and gullies finer than the shape holds, down the fall line, each size turned by the one before.
     // (Not on the towers' own walls: those are cut in flat facets, each with a fall line of its own.)
-    float fall = length(Ng.xz), steep = smoothstep(0.25, 0.6, fall) * smoothstep(0.2, 0.42, Ng.y), rib = 0.0;
+    float fall = length(Ng.xz), steep = under ? 0.0 : smoothstep(0.25, 0.6, fall) * smoothstep(0.2, 0.42, Ng.y), rib = 0.0;
     vec2 down = Ng.xz / max(fall, 1e-3), lean = vec2(0.0);
     float cell = 160.0, share = 0.64;
-    for (int o = 0; o < GULLIES; o++) {
+    // (all of it counts only as far as the face is steep: on the open snowfields there is nothing to work out)
+    if (steep > 0.0) for (int o = 0; o < GULLIES; o++) {
       vec2 w = gully(vP.xz / cell + float(o) * 7.7, down) * band(1.6 * fp / cell);
       vec2 side = vec2(-down.y, down.x);
       rib += w.x * share;
@@ -260,9 +276,16 @@ ${GULLY_GLSL}
       // steep they truly are counts too, or it is a white cone)
       hold -= max(0.0, Ng.y - abs(normalize(cross(dpx, dpy)).y) - 0.12) * 1.3;
     #endif
-    // (the snow line's soft width grows to a pixel's worth of change: a hard step aliased into jaggies)
-    float aw = max(0.015, fwidth(hold));
-    float snow = smoothstep(0.65 - aw, 0.65 + aw, hold);
+    // Thin snow lies in the rock's own grain, it does not end at a line (height-blended splatting,
+    // gamedeveloper.com/programming/advanced-terrain-texture-splatting): gullies, cracks and ledges fill first,
+    // the stone between them stands out last. So the edge frays out along the face, and a dust of snow hangs on
+    // in the walls above it. (stone: how far the rock stands out here; all of it noises already worked out above.)
+    float stone = strataFine - 0.5 + (dihedral - 0.55) * 0.55 + (crag - 0.5) * 0.45 + rib * STREAKS * steep;
+    float lie = hold - 0.65 - stone * 0.2;
+    // (its soft width grows to a pixel's worth of change: a hard step aliased into jaggies)
+    float aw = max(0.035, fwidth(lie));
+    float dust = smoothstep(0.08, 0.5, Ng.y + curv * 0.15) * (1.0 - smoothstep(-0.42, -0.02, stone)) * 0.72;
+    float snow = max(smoothstep(-aw, aw, lie), dust);
 
     // Bump normal from blended rock/snow relief (faded slightly at extreme distance to prevent aliasing).
     // (their slopes are blended, not their heights: the step between the two at the snow line drew a dark
@@ -507,7 +530,7 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
     // the viewer stands, only flickered through their own crests)
     side: THREE.BackSide,
     fog: false,
-    defines: { OCTAVES: detail ? 5 : 3, GULLIES: detail ? 3 : 2, BUMP: detail ? '72.0' : '48.0' },
+    defines: { OCTAVES: detail ? 5 : 3, GULLIES: detail ? 3 : 2, BUMP: detail ? '72.0' : '48.0', STREAKS: detail ? '0.6' : '0.5' },
     uniforms: {
       uSunDir: { value: colors.sunDir },
       uSunCol: { value: colors.sun },

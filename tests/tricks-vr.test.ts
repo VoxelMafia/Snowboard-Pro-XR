@@ -30,6 +30,8 @@ interface Moves {
   nose?: (n: Now) => number;
   /** Height of the lead hand above the floor, metres (default 0.9, in front of the chest). */
   reach?: (n: Now) => number;
+  /** The rear hand's (the same default). */
+  rear?: (n: Now) => number;
   /** Duck of the head, metres. */
   duck?: (n: Now) => number;
   /**
@@ -42,7 +44,7 @@ interface Moves {
 }
 
 /** A seated rider in the headset rides a jump: regular, calibrated, room following the line. */
-function jump(o: { rise?: number; drop?: number; speed?: number; auto?: boolean; goofy?: boolean; standing?: boolean; tune?: Record<string, number>; /** A fallen tree instead of the kicker. */ log?: boolean } & Moves) {
+function jump(o: { rise?: number; drop?: number; speed?: number; auto?: boolean; goofy?: boolean; standing?: boolean; tune?: Record<string, number>; /** A fallen tree instead of the kicker. */ log?: boolean; /** Its length, m. */ long?: number } & Moves) {
   const ground = new ProfileGround(14, o.log ? () => 0 : booter(o.rise ?? 1.2, o.drop ?? 2));
   const bus = new EventBus(), slides: string[] = [];
   bus.on('railLock', (e) => slides.push(e.trick ?? e.style));
@@ -50,7 +52,7 @@ function jump(o: { rise?: number; drop?: number; speed?: number; auto?: boolean;
   let superKind = '', grade = '';
   bus.on('land', (e) => { if (!superKind) { superKind = e.superKind ?? ''; grade = e.grade; } });
   const trunk = (d: number, up: number) => new Vector3(0, ground.height(d) + up, -d);
-  const physics = o.log ? new SnowboardPhysics(ground, ARCADE_PHYSICS, bus, new StaticRails([makeRail(1, 'rail', trunk(30, 0.1), trunk(42, 0.6))])) : new SnowboardPhysics(ground, undefined, bus);
+  const physics = o.log ? new SnowboardPhysics(ground, ARCADE_PHYSICS, bus, new StaticRails([makeRail(1, 'rail', trunk(30, 0.1), trunk(30 + (o.long ?? 12), 0.6))])) : new SnowboardPhysics(ground, undefined, bus);
   const speed = o.speed ?? 13;
   physics.reset(0, 0, 0, -1, speed);
   physics.state.velocity.set(0, -speed * Math.sin(14 * DEG), -speed * Math.cos(14 * DEG));
@@ -101,7 +103,7 @@ function jump(o: { rise?: number; drop?: number; speed?: number; auto?: boolean;
       else {
         const a = (tw ?? 0) + turn;
         const dx = -Math.sin(a) * 0.3, dz = -Math.cos(a) * 0.3;
-        const lead = { x: dx, y: o.reach?.(now) ?? 0.9, z: dz }, rear = { x: -dx, y: 0.9, z: -dz };
+        const lead = { x: dx, y: o.reach?.(now) ?? 0.9, z: dz }, rear = { x: -dx, y: o.rear?.(now) ?? 0.9, z: -dz };
         body.body.left = o.goofy ? rear : lead;
         body.body.right = o.goofy ? lead : rear;
       }
@@ -327,6 +329,23 @@ describe('tricks from the body (standing in the room): the air spin is the rider
     const late = jump({ log: true, standing: true, twist: () => 0, turn: ({ log, since }) => 90 * DEG * (log > 0 ? ease(log) : since > 0 ? 1 - smooth((since - 1.6) / 0.5) : 0) });
     expect(late.crashed).toBeNull();
     expect(late.slides).toEqual(['50-50', 'Boardslide']);
+  });
+
+  it('on a log both hands down at the board is a handstand; one pulled up, both up, and slammed down: the others and back on', () => {
+    // (seconds on the log: down, the lead hand up, the rear one too, then hard down to the board and back to riding)
+    const at = (t: number, ...keys: [number, number][]) => { let y = 0.9; for (const [from, to] of keys) if (t >= from) y = to; return y; };
+    const r = jump({ log: true, long: 110, twist: () => 0, reach: ({ log }) => at(log, [0.2, 0.3], [1.5, 1.1], [4.2, 0.3], [4.5, 0.9]), rear: ({ log }) => at(log, [0.2, 0.3], [2.9, 1.0], [4.2, 0.3], [4.5, 0.9]) });
+    expect(r.crashed).toBeNull();
+    expect(r.slides).toEqual(['50-50', 'Skyscraper', 'Lighthouse', 'Headliner']);
+    const plain = jump({ log: true, long: 110, twist: () => 0, reach: () => 1.05, rear: () => 1.1 }); // arms up for balance
+    expect(plain.slides).toEqual(['50-50']);
+  });
+
+  it('in the air the board pulled up with both hands is held overhead, and played when one hand hangs lower', () => {
+    const up = (lead: number, rear: number) => jump({ drop: 3.2, twist: () => 0, reach: ({ air }) => (air > 0.08 && air < 0.22 ? 0.3 : air >= 0.22 ? lead : 0.9), rear: ({ air }) => (air > 0.08 && air < 0.22 ? 0.3 : air >= 0.22 ? rear : 0.9) });
+    const level = up(1.05, 1.05), slanted = up(1.3, 0.95);
+    expect([level.superKind, slanted.superKind]).toEqual(['Board-off', 'Headliner']);
+    for (const r of [level, slanted]) expect(r.crashed).not.toBe('boardOff'); // (this air ends hard with any trick)
   });
 
   it('turn all the way round and it is a 360, landed forward; no hands seen, the head alone turns the board', () => {

@@ -264,6 +264,13 @@ export class SoundSystem {
     bus.on('railLock', (e) => {
       this.playRailClank(e.kind === 'rail' ? 1 : 0.45);
     });
+    // The boots hammered back into the bindings: a deep thud with the click of the board on top.
+    bus.on('strapIn', (e) => {
+      const big = e.from !== 'Flamingo';
+      this.playOneShot(big ? 'landHeavy' : 'landStomp', big ? 0.8 : 0.35, 1.05, 6000);
+      if (big) this.playRailClank(e.perfect ? 1 : 0.8);
+      if (e.perfect) this.playOneShot('landHeavy', 1, 0.7, 9000);
+    });
   }
 
   /** Where a sound made elsewhere (the helicopter's rotor) joins the mix; null before the page may play any. */
