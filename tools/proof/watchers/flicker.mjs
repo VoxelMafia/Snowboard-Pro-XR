@@ -38,7 +38,8 @@ const FIXED = [
   { id: 'start', query: 'view=third' },
   { id: 'start-first', query: 'view=first' },
   { id: 'powder-ahead', query: q('start=2200&lat=14'), yaw: 0 },
-  { id: 'shower-riding', query: q('start=2200&lat=14', 'autopilot=1&storm=0.8'), yaw: 0, riding: true },
+  // (not 0.8: in a heavy storm falling snow veils the clouds since PR 180, and hides what their light does)
+  { id: 'shower-riding', query: q('start=2200&lat=14', 'autopilot=1&storm=0.5'), yaw: 0, riding: true },
   { id: 'powder-left', query: q('start=2200&lat=14', 'time=0.16'), yaw: 90 },
   { id: 'powder-right', query: q('start=2200&lat=14', 'time=0.16'), yaw: -90 },
   { id: 'powder-back', query: q('start=2200&lat=14', 'time=0.16'), yaw: 180 },
@@ -338,11 +339,11 @@ export const plants = [{
   plant: (g) => {
     let sea; g.scene.traverse((o) => { if (o.material?.uniforms?.uSeaLight) sea = o.material.uniforms; });
     const info = g.renderer.info, reset = info.reset.bind(info); let ridden = 0, was = null;
-    // (the day set the sun anew every half metre; the clouds read it before the shower had dimmed it to 0.45)
+    // (the day set the sun anew every half metre; the clouds read it before the shower had dimmed it to 0.56, living/Weather)
     info.reset = () => {
       reset();
       const p = g.physics.state.position; ridden += was ? Math.hypot(p.x - was.x, p.z - was.z) : 0; was = p.clone();
-      if (ridden >= 0.48) { ridden = 0; sea.uSeaLight.value.multiplyScalar(1 / 0.45); }
+      if (ridden >= 0.48) { ridden = 0; sea.uSeaLight.value.multiplyScalar(1 / 0.56); }
     };
   },
   expect: 'flicker/clouds-light',
@@ -352,7 +353,7 @@ export const plants = [{
   plant: (g) => {
     let sea; g.scene.traverse((o) => { if (o.material?.uniforms?.uSeaLight) sea = o.material.uniforms; });
     const info = g.renderer.info, reset = info.reset.bind(info);
-    info.reset = () => { reset(); if (Math.sin(performance.now() / 1000 * 2 * Math.PI * 1.7) > 0) sea.uSeaLight.value.multiplyScalar(1 / 0.45); };
+    info.reset = () => { reset(); if (Math.sin(performance.now() / 1000 * 2 * Math.PI * 1.7) > 0) sea.uSeaLight.value.multiplyScalar(1 / 0.48); };
   },
   expect: 'flicker/clouds-light',
 }, {
