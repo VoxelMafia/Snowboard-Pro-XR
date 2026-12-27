@@ -129,8 +129,7 @@ import { Wedged, wayOut } from './flow/Wedged';
 import { distanceRidden, RunFlow } from './flow/RunFlow';
 import { LOCK } from './sled/SledDrive';
 import { SledFleet } from './sled/SledFleet';
-import { SledInput } from './sled/SledInput';
-import { SledPark, type ParkedSled } from './sled/SledPark';
+import { SledPark } from './sled/SledPark';
 import { SledRide } from './sled/SledRide';
 import { TO_RIDER } from './sled/SledSeat';
 import { SledTraffic } from './sled/SledTraffic';
@@ -139,6 +138,8 @@ import { FLY_BUTTON, XRMode } from './vr/XRMode';
 import { XRSessionManager } from './vr/XRSessionManager';
 import { Arrival } from './app/Arrival';
 import { makeAvalanches } from './app/Avalanches';
+import { makeDriving } from './app/Driving';
+import { makeLiftUp } from './app/LiftUp';
 import { Ride } from './app/Ride';
 import { extraFiles, Extras } from './app/Extras';
 import type { Game } from './app/Game';
@@ -934,11 +935,8 @@ const sledRide = sledPark ? new SledRide({
   mark: (x0, z0, x1, z1, w, d, h) => riderTracks.mark(x0, z0, x1, z1, w, d, h),
   bump: (k) => { if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.3 + 0.6 * k, 0.12); else padPlay.pulse(0.3 + 0.6 * k, 0.2 + 0.4 * k, 0.12); },
 }) : null;
-/** The view to go back to after the drive, where on the mountain it began, and the key that is still held. */
-let sledView = ride.view, sledFromS = 0, sledHeld = true;
 /** Off the helicopter: the snowmobiles stay where they are, though a new run begins. */
 let sledsStay = false;
-const sledAt = new THREE.Vector3();
 /** The view to go back to after the jump. */
 let heliView = ride.view;
 const dropV = new THREE.Vector3(), dropP = new THREE.Vector3(), dropF = new THREE.Vector3(), dropXZ = { x: 0, z: 0 };
@@ -1196,198 +1194,16 @@ function jumpOff(): void {
   if (xr.active) comfort.blink();
   else if (from === 'third' && heliView !== 'third') { ride.view = heliView; applyView(); }
 }
-// --- Up again on the gondola or the chairlift (src/lifts/LiftRide) ---
-const liftOff = new THREE.Vector4(), liftV = new THREE.Vector3(), liftF = new THREE.Vector3();
-let liftFromS = 0, viewBeforeLift: 'first' | 'third' = 'third';
-/** Free to be taken along: riding the mountain for yourself. (Not in the calm VR ride, whose view stays close to the snow.) */
-function canLift(): boolean {
-  return flow.state === 'run' && !ride.over && !campaign.track && !ride.calm && !menu.open && !saver.on && !foot.active && !heliRide.active && !driving() && !summit.active && avalanches.slide.phase === 'none' && !avalanches.held()
-    && !autopilotMode && !virtualDriverMode && !physics.state.crashed && !physics.state.rail && physics.state.grounded && !(xr.active && (!xr.riding || xr.stopped || xr.paused));
-}
-/** Set down somewhere else at once, behind a blink: nothing may follow from where the rider was. */
-function liftBlink(yaw: number): void {
-  markStep();
-  trailToe.break(); trailHeel.break(); trailMap.lift();
-  lastTrail.set(Infinity, 0, 0);
-  tricks.bailText = null;
-  chase.reset();
-  ride.look = yaw;
-  comfort.reset(yaw);
-  comfort.blink();
-}
-/** Once a frame, after the ride's own controls: the way on, and while aboard the two buttons. True while aboard (nothing else listens then). */
-function updateLift(dt: number, raised: boolean): boolean {
-  const s = physics.state;
-  if (!liftRide.active) {
-    if (!liftRide.offer(dt, canLift(), s.position, physics.speed, xr.active)) return false;
-    // (a line with a ride up in it is no best run)
-    keepBest();
-    ride.jumped = true;
-    liftFromS = ride.s;
-    viewBeforeLift = ride.view;
-    if (!xr.active && ride.view !== 'third') { ride.view = 'third'; applyView(); }
-    placeOnLift();
-    liftBlink(yawOf(liftRide.ahead.x, liftRide.ahead.z) - 0.62);
-    return true;
-  }
-  if (xr.active) {
-    ride.xrButtonsWas = xr.manager.status.buttons;
-    if (xr.stopped) { liftRide.input.reset(); return true; }
-    liftRide.input.headset(renderer.xr.getSession(), 0, 0, raised);
-  } else liftRide.input.flat(keyDown, 0);
-  liftRide.tell(xr.active);
-  if (liftRide.jumps) jumpOffLift();
-  else if (desktop.isDown('KeyR') || padPlay.restart) flow.restart();
-  return true;
-}
-function placeOnLift(): void {
-  const s = physics.state;
-  s.position.copy(liftRide.at);
-  s.velocity.copy(liftRide.velocity);
-  // The board lies across, toes ahead.
-  s.forward.crossVectors(THREE.Object3D.DEFAULT_UP, liftRide.ahead).normalize();
-  s.holding = s.grounded = s.crashed = false;
-  s.rail = null;
-  s.edgeAngle = 0;
-  markStep();
-}
-/** Before the frame's rider is placed: along with the carrier, and off at the top. */
-function carryLift(dt: number): void {
-  if (flow.state !== 'run') { leaveLift(); return; }
-  const waits = goingTo.waiting || menu.open && room.count === 0 || xr.active && (!xr.riding || xr.stopped || xr.paused);
-  if (!liftRide.carry(waits ? 0 : dt)) { placeOnLift(); return; }
-  liftRide.end(liftOff);
-  // Rolling off onto the ramp.
-  physics.getUp(liftOff.x, liftOff.y, liftOff.z, liftOff.w, 3.2);
-  afterLift();
-  liftBlink(yawOf(liftOff.z, liftOff.w));
-}
-/** Off a chair on its way: down the hill, clear of the rope. */
-function jumpOffLift(): void {
-  liftF.copy(liftRide.ahead).negate();
-  liftV.copy(liftRide.velocity).multiplyScalar(0.3).addScaledVector(liftF, 4);
-  liftV.x += liftRide.ahead.z * 2; liftV.z -= liftRide.ahead.x * 2;
-  liftV.y = 0.4;
-  liftRide.end();
-  const time = physics.state.time;
-  physics.dropFrom(physics.state.position, liftF, liftV);
-  physics.state.time = time;
-  ride.flightHands = !xr.active;
-  afterLift();
-  liftBlink(yawOf(liftV.x, liftV.z));
-}
-/** Whatever ends the ride up: off it, wherever the rider is put next. */
-function leaveLift(): void { if (liftRide.active) { liftRide.end(); afterLift(); } }
-function afterLift(): void {
-  const s = physics.state;
-  spline.project(s.position.x, s.position.z, ride.s, loc);
-  // Ridden metres only: the way up does not count against them.
-  ride.fromS += Math.max(0, loc[0]!) - liftFromS;
-  if (!xr.active && viewBeforeLift !== 'third' && ride.view === 'third') { ride.view = viewBeforeLift; applyView(); }
-}
-// --- The snowmobile: on to one that stands waiting, over the mountain, and off it again (src/sled) ---
-function driving(): boolean { return sledRide !== null && sledRide.active; }
-/** Not in the calm VR ride (it is as strong a motion as flying) nor on a track, nor while a slide runs. */
-function canDrive(): boolean {
-  const s = physics.state;
-  return !ride.calm && !campaign.track && !ride.atHeli && !ride.over && !menu.open && !saver.on && !summit.active && !flow.dreaming && !heliRide.active && !liftRide.active && !avalanches.held()
-    && (flow.state === 'run' || flow.state === 'hold') && (avalanches.slide.phase === 'none' || avalanches.slide.phase === 'armed') && (foot.active || (!s.crashed && !s.rail && s.grounded && physics.speed < 5));
-}
-/** The one within reach, or null. */
-function sledNear(): ParkedSled | null {
-  if (!sledRide || !canDrive()) return null;
-  if (foot.active) return sledRide.near(foot.walker.x, renderPos.y + origin.y, foot.walker.z);
-  const p = physics.state.position;
-  return sledRide.near(p.x, p.y, p.z);
-}
-function takeSled(p: ParkedSled): void {
-  if (!sledRide) return;
-  const s = physics.state, time = s.time;
-  tricks.bank();
-  keepBest();
-  ride.jumped = true; // (the way driven is no line to ride against)
-  if (avalanches.slide.phase === 'armed') avalanches.slide.reset();
-  if (!xr.active) sledRide.cut(camera, origin);
-  sledRide.take(p, rig.board, riderModel.root, renderPos, origin, xr.active);
-  foot.end();
-  sledFromS = ride.s;
-  const n = sledRide.nose;
-  physics.resetEdgeHold(p.at.x, p.at.z, n.x, n.z, p.at.y);
-  s.time = time;
-  s.holding = false;
-  s.edgeAngle = 0;
-  s.position.copy(sledRide.drive.position);
-  s.forward.copy(n);
-  markStep();
-  desktop.setDropIn(false);
-  trailToe.break(); trailHeel.break(); trailMap.lift();
-  tricks.bailText = null;
-  ride.look = yawOf(n.x, n.z);
-  comfort.reset(ride.look);
-  sledView = ride.view;
-  if (xr.active) comfort.blink();
-  else if (ride.view !== 'third') { ride.view = 'third'; applyView(); }
-}
-/** Whatever ends it: the rider is off it, wherever they are put next. */
-function offSled(): void {
-  if (!sledRide?.active) return;
-  if (!xr.active) sledRide.cut(camera, origin);
-  sledRide.end(origin, xr.active);
-  ride.fromS += ride.s - sledFromS; // (ridden metres only)
-  sledHeld = ride.heliHeld = true;
-  if (!xr.active && ride.view === 'third' && sledView !== 'third') { ride.view = sledView; applyView(); } else chase.reset();
-}
-/** Stopped and off: beside it on the board, on the edge, looking down the hill. */
-function leaveSled(): void {
-  const s = physics.state, time = s.time;
-  sledRide!.offAt(sledAt);
-  offSled();
-  const h = spline.heading(ride.s, ride.l);
-  physics.resetEdgeHold(sledAt.x, sledAt.z, Math.sin(h), -Math.cos(h), sledAt.y);
-  s.time = time;
-  markStep();
-  desktop.setDropIn(false);
-  ride.look = yawOf(Math.sin(h), -Math.cos(h));
-  comfort.reset(ride.look);
-  if (xr.active) comfort.blink();
-}
-/** Once a frame: the hands on the bar. True while driving (nothing else listens then). */
-function updateSled(): boolean {
-  if (!sledRide || heliRide.active) return false;
-  const session = xr.active ? renderer.xr.getSession() : null, bare = xr.active && SledInput.bare(session);
-  // H, X on the pad, a click of the left stick in the headset; with bare hands both down at the boots.
-  const held = xr.active ? xr.riding && !xr.stopped && (xr.manager.status.buttons & FLY_BUTTON) !== 0 : desktop.isDown('KeyH') || (findPad()?.buttons[2]?.pressed ?? false);
-  const fresh = held && !sledHeld;
-  sledHeld = held;
-  if (!sledRide.active) {
-    const near = sledNear();
-    ride.sledOffer = near !== null;
-    if (near) sledRide.input.device = bare ? 'barehands' : xr.active ? 'headset' : desktop.pad.engaged ? 'pad' : 'keys';
-    if (!near || !(fresh || (bare && foot.takeToggle(frameDt, xr.input.body)))) return false;
-    takeSled(near);
-    ride.heliHeld = true;
-    ride.xrButtonsWas = xr.manager.status.buttons;
-    return true;
-  }
-  ride.sledOffer = false;
-  ride.heliHeld = true;
-  ride.xrButtonsWas = xr.active ? xr.manager.status.buttons : 0;
-  if (xr.stopped) { sledRide.input.release(); return true; }
-  if (foot.takeToggle(frameDt, xr.active ? xr.input.body : null) || fresh) sledRide.askOff();
-  const yaw = yawOf(sledRide.nose.x, sledRide.nose.z);
-  if (xr.active) {
-    camera.getWorldDirection(lookDir);
-    sledRide.input.headset(session, wrapAngle(yawOf(lookDir.x, lookDir.z) - yaw), Math.asin(Math.max(-1, Math.min(1, lookDir.y))), sledRide.drive.speed);
-  } else {
-    // The caught mouse looks ahead of the nose, never far from it; the hands take the look along.
-    sledRide.input.flat(keyDown, ride.mouse ? wrapAngle(ride.look - yaw) : 0);
-    if (!ride.mouse || sledRide.input.turned) ride.look = yaw;
-    else ride.look = yaw + Math.max(-1.1, Math.min(1.1, wrapAngle(ride.look - yaw)));
-  }
-  if (desktop.isDown('KeyR') || padPlay.restart) flow.restart();
-  return true;
-}
-let frameDt = 0;
+// --- Carried along: the snowmobile (src/app/Driving), and up again on the gondola or the chairlift (src/app/LiftUp) ---
+const cutTracks = (): void => { trailToe.break(); trailHeel.break(); trailMap.lift(); };
+const { driving, takeSled, offSled, leaveSled, updateSled } = makeDriving({
+  ride, sledRide, physics, flow, spline, tricks, campaign, menu, saver, foot, heliRide, liftRide, summit, xr, renderer, camera, origin, chase, comfort, rig, riderModel, desktop, padPlay,
+  slide: () => avalanches.slide, rescueHeld: () => avalanches.held(), keyDown, keepBest, markStep, applyView, cutTracks,
+});
+const { updateLift, carryLift, leaveLift } = makeLiftUp({
+  ride, liftRide, physics, flow, spline, tricks, campaign, room, menu, saver, foot, heliRide, summit, goingTo, xr, renderer, chase, comfort, desktop, padPlay,
+  scripted: autopilotMode || virtualDriverMode, driving, slide: () => avalanches.slide, rescueHeld: () => avalanches.held(), keyDown, keepBest, markStep, applyView, cutTracks, forgetTrail: () => { lastTrail.set(Infinity, 0, 0); },
+});
 
 /** Nothing asked of the rider in the air. */
 function letHang(i: typeof input): void {
@@ -1611,7 +1427,6 @@ function renderFrame(alpha: number): void {
   // frame the code got going, which made everything following the rider tremble by a centimetre or two.
   const dt = Math.min(0.1, Math.max(0, frameNow - lastNow) / 1000);
   lastNow = frameNow;
-  frameDt = dt;
   const s = physics.state;
   if (liftRide.active) carryLift(dt);
 
@@ -2221,7 +2036,7 @@ function renderFrame(alpha: number): void {
     if (!saver.on && !saver.padQuiet) menu.pad();
     return;
   }
-  if (updateSled()) { crosshair.show(false); heliRide.offer(false); return; }
+  if (updateSled(dt)) { crosshair.show(false); heliRide.offer(false); return; }
   if (updateFlight(hail) || updateLift(dt, hail)) return;
   if (foot.takeToggle(dt, xr.active ? xr.input.body : null)) toggleFoot();
   crosshair.show(foot.active && !xr.active);
