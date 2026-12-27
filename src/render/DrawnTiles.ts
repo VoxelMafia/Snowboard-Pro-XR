@@ -37,27 +37,33 @@ export class DrawnTiles {
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
 const place = (row: number, col: number): number => (mod(row, ROWS) * COLS + mod(col, COLS)) * 2;
 
-const f = (x: number): string => x.toFixed(4);
+/** The most rings one may lie under. */
+const RINGS = 2;
 
-/** GLSL: the tables of `rings`, and `bool <name>(vec2 lateralAndS)`: is there finer snow there and `inset` metres all round? */
-export function drawnGlsl(rings: readonly DrawnTiles[], name: string, inset: number): string {
-  const all = rings.map((r, q) => {
-    // (no further apart than a tile is long: none in between is passed over)
-    const ns = Math.ceil((2 * inset) / r.tileLength) + 1, nl = Math.ceil((2 * inset) / r.tileWidth) + 1, one: string[] = [];
-    for (let i = 0; i < ns; i++) for (let j = 0; j < nl; j++) {
-      one.push(`drawnTile${q}(p + vec2(${f(-inset + (2 * inset * j) / (nl - 1))}, ${f(-inset + (2 * inset * i) / (ns - 1))}))`);
-    }
-    return `(${one.join(' && ')})`;
-  });
-  return `bool ${name}(vec2 p) { return ${all.join(' || ')}; }\n`;
+/** GLSL: `bool underFiner(vec2 lateralAndS, uDrawnVertex or uDrawnPixel)`: is there finer snow there and an inset all round? One text for every ring. */
+export const DRAWN_GLSL = /* glsl */ `
+uniform highp sampler2D uDrawn0, uDrawn1;
+uniform vec2 uDrawnTile[${RINGS}]; // how long and wide the tiles of each finer ring are, m
+uniform vec3 uDrawnVertex[${RINGS}], uDrawnPixel[${RINGS}]; // inset, m, and how many points to look at down the slope and across (0: no such ring)
+bool drawnAll(highp sampler2D table, vec2 size, vec3 look, vec2 p) {
+  int ns = int(look.y), nl = int(look.z);
+  for (int k = 0; k < ns * nl; k++) {
+    vec2 q = p + look.x * (2.0 * vec2(k % nl, k / nl) / vec2(nl - 1, ns - 1) - 1.0), tile = floor(q.yx / size);
+    if (texelFetch(table, ivec2(tile.y - ${COLS}.0 * floor(tile.y / ${COLS}.0), tile.x - ${ROWS}.0 * floor(tile.x / ${ROWS}.0)), 0).xy != tile) return false;
+  }
+  return ns > 0;
 }
+bool underFiner(vec2 p, vec3 look[${RINGS}]) { return drawnAll(uDrawn0, uDrawnTile[0], look[0], p) || drawnAll(uDrawn1, uDrawnTile[1], look[1], p); }
+`;
 
-export function drawnParsGlsl(rings: readonly DrawnTiles[]): string {
-  return rings.map((r, q) => /* glsl */ `
-uniform highp sampler2D uDrawn${q};
-bool drawnTile${q}(vec2 p) {
-  vec2 tile = floor(vec2(p.y / ${f(r.tileLength)}, p.x / ${f(r.tileWidth)}));
-  return texelFetch(uDrawn${q}, ivec2(tile.y - ${COLS}.0 * floor(tile.y / ${COLS}.0), tile.x - ${ROWS}.0 * floor(tile.x / ${ROWS}.0)), 0).xy == tile;
-}
-`).join('');
+/** Its uniforms, for a ring lying under `rings`: `vertex` and `pixel` metres of finer snow all round. */
+export function drawnUniforms(rings: readonly DrawnTiles[], vertex: number, pixel: number): Record<string, THREE.IUniform> {
+  if (rings.length > RINGS) throw new Error(`a ring under ${rings.length} others`);
+  const all = Array.from({ length: RINGS }, (_, q) => rings[q]);
+  // (no further apart than a tile is long: none in between is passed over)
+  const look = (inset: number): THREE.Vector3[] => all.map((r) => (r ? new THREE.Vector3(inset, Math.ceil((2 * inset) / r.tileLength) + 1, Math.ceil((2 * inset) / r.tileWidth) + 1) : new THREE.Vector3()));
+  return {
+    uDrawn0: { value: all[0]?.table ?? null }, uDrawn1: { value: all[1]?.table ?? null },
+    uDrawnTile: { value: all.map((r) => new THREE.Vector2(r?.tileLength ?? 1, r?.tileWidth ?? 1)) }, uDrawnVertex: { value: look(vertex) }, uDrawnPixel: { value: look(pixel) },
+  };
 }

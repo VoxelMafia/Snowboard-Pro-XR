@@ -1,7 +1,7 @@
 import { makeGroundGlow } from './render/BoardModel';
 import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
-import { warmBehind, warmScene, type Warming } from './render/WarmShaders';
+import { drawAhead, warmBehind, warmScene, type Warming } from './render/WarmShaders';
 import { loading, type Ready } from './app/Loading';
 import * as THREE from 'three';
 import { Radio, stationAfter } from './audio/Radio';
@@ -111,6 +111,7 @@ import { makeRiderPosed } from './app/RiderPosed';
 import { LastStep, makeBoardDrawn } from './app/BoardDrawn';
 import { makeCameras } from './app/Cameras';
 import { makeScenery } from './app/Scenery';
+import { makeFoot, makeWalking } from './app/Walking';
 import { makeSnowThrown, POWDER } from './app/SnowThrown';
 import { makeAvalanches } from './app/Avalanches';
 import { makeDriving } from './app/Driving';
@@ -145,7 +146,6 @@ import { type ZoneRisk, slideEndsRun, avalancheModes } from './avalanche/ZoneRis
 import { freeZoneOf } from './terrain/FreerideDesigner';
 import { findPad } from './input/GamepadInput';
 import { Crosshair } from './foot/Crosshair';
-import { OnFoot } from './foot/OnFoot';
 import { buildMountainViews } from './app/MountainViews';
 import { roomAddress, runsFrom, wholeMountain } from './app/WhichMountain';
 import { iceWallPush } from './terrain/IceWallPush';
@@ -483,38 +483,8 @@ const ORIGIN_RADIUS = 1000;
 // --- Off the board: walking and snowballs (src/foot) -------------------------------------------
 /** The snowmobiles that stand waiting on the mountain (src/sled); made with the rest of them below. */
 let sledPark: SledPark | null = null;
-const foot = new OnFoot({
-  ground: terrain, world: { ground: terrain, obstacleAt: (x, z, r, at) => features.solidAt(x, z, r, at) ?? (sledPark?.hits(x, z, r) ? 'obstacle' : null) }, room, friendAt: friends.at, friendShown: (k) => friends.shown(k),
-  splash: (at, size) => spray.land(at, size, 0.6), isDown: (code) => desktop.isDown(code),
-  feel: (kind, at, k) => {
-    if (kind === 'step') { trailMap.crater(at.x, at.z, 0.14, 0.3 + 0.2 * k, at.y); sound.playOneShot('landStomp', 0.05 + 0.05 * k, 1.7, 1400); return; }
-    if (kind === 'splash') { trailMap.crater(at.x, at.z, 0.3, 0.5, at.y); sound.playOneShot('landStomp', 0.12 * k + 0.04, 1.5, 2200); return; }
-    if (kind === 'hit') { sound.playOneShot('landStomp', 0.25 + 0.35 * k, 1.15, 3000); return; }
-    // The throw: a whoosh, and the arm's effort in the hands.
-    sound.playOneShot('takeoff', 0.18 + 0.22 * k, 1.35 + 0.2 * k, 4200);
-    if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.2 + 0.3 * k, 0.05); else padPlay.pulse(0.25 + 0.35 * k, 0, 0.06);
-  },
-  scored: (slot, how) => {
-    // A hit: called out like a trick, marked on the crosshair, and felt; a headshot the loudest.
-    const name = slot >= 0 ? room.friends[slot]?.name ?? 'Friend' : 'Snowman';
-    hitCall.trick = how === 'head' ? `HEADSHOT ${name}!` : how === 'down' ? `${name} down!` : `Hit ${name}! One more`;
-    hitCall.verdict = how === 'head' ? 'BONK' : how === 'down' ? 'DOWN' : 'HIT';
-    hitCall.time = physics.state.time;
-    tricks.onTrick?.(hitCall);
-    crosshair.flash(how, name.toUpperCase());
-    if (how === 'head') sound.playOneShot('landStomp', 0.6, 2.1, 5000);
-    const k = how === 'hit' ? 0.6 : 1;
-    if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.7 * k, 0.12 * k); else padPlay.pulse(0.6 * k, 0.35 * k, 0.12 * k);
-  },
-  stung: () => {
-    // One hit taken: a jolt, a stagger, and a warning.
-    hitCall.trick = 'Hit! One more and you go down';
-    hitCall.verdict = 'OUCH';
-    hitCall.time = physics.state.time;
-    tricks.onTrick?.(hitCall);
-    sound.playOneShot('landStomp', 0.5, 0.9, 2600);
-    if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.8, 0.15); else padPlay.pulse(0.8, 0.6, 0.15);
-  },
+const foot = makeFoot({
+  terrain, features, room, friends, spray, desktop, trailMap, sound, xr, renderer, physics, tricks, sledPark: () => sledPark, padPlay: () => padPlay, crosshair: () => crosshair,
 });
 const lineOfDay = new LineOfDay(browserStore());
 // The campaign (src/campaign): tracks that never change on the flanks of the mountain, alone or with the room.
@@ -594,51 +564,12 @@ menu.onExportGhosts = () => { keepBest(); return exportRuns(); };
 menu.setSave(new SaveDesk(browserStore(), deviceStorage(), { book: scoreBook, car: carSave.progress, scores: competition, runs: bestRun, looks: wardrobe, name: () => room.name, keep: keepBest }));
 
 const crosshair = new Crosshair();
-const lookDir = new THREE.Vector3(), lookPos = new THREE.Vector3();
-const hitCall = { trick: '', verdict: 'HIT', points: 0, time: 0 };
+const lookDir = new THREE.Vector3();
 scene.add(foot.mesh, foot.body, foot.arc, foot.snowmen.mesh, foot.snowmen.noses);
-foot.onHit = (vx, vy, vz, head) => {
-  const s = physics.state;
-  if (s.crashed || ride.over || menu.open || liftRide.active || flow.dreaming || avalanches.held() || (flow.state !== 'run' && flow.state !== 'hold')) return;
-  if (driving()) {
-    // Off the snowmobile, which rolls on without a rider.
-    const p = s.position, n = sledRide!.nose, speed = physics.speed;
-    offSled();
-    physics.reset(p.x, p.z, n.x, n.z, speed);
-    markStep();
-  }
-  if (foot.active) {
-    // Down where you walked: the fall begins from the snow under your feet.
-    const w = foot.walker;
-    physics.reset(w.x, w.z, w.fz, -w.fx, 0);
-    foot.end();
-    markStep();
-  }
-  // Knocked over the way the ball flew.
-  const m = Math.hypot(vx, vz) || 1;
-  // A headshot lifts you off your feet: the comedy is in the flight.
-  const shove = head ? 5.5 : 3;
-  s.velocity.x += (vx / m) * shove; s.velocity.z += (vz / m) * shove; s.velocity.y += head ? 3 : 1;
-  physics.knockDown('impact');
-  tricks.bailText = head ? 'Headshot! Bonk' : 'Snowballed';
-};
-/** U, D-pad down, the boot key, a hand at the bindings: off the board when standing still, and on again anywhere. */
-function toggleFoot(): void {
-  const s = physics.state;
-  if (foot.active) {
-    const w = foot.walker, h = spline.heading(ride.s, ride.l);
-    physics.resetEdgeHold(w.x, w.z, Math.sin(h), -Math.cos(h));
-    physics.state.time = rideTime;
-    foot.end();
-    markStep();
-    desktop.setDropIn(false);
-    if (xr.active) comfort.blink();
-    return;
-  }
-  if (s.crashed || s.rail || !s.grounded || physics.speed > 1.5 || ride.over || flow.dreaming || avalanches.held() || saver.on || (flow.state !== 'run' && flow.state !== 'hold')) return;
-  foot.unstrap(rig.board, riderModel.root, s.position, xr.active ? yawOf(travel.x, travel.z) : ride.look);
-  if (xr.active) comfort.blink();
-}
+const { toggleFoot, updateFoot } = makeWalking({
+  foot, ride, physics, spline, tricks, menu, liftRide: () => liftRide, sledRide: () => sledRide, flow: () => flow, saver, xr, comfort, rig, riderModel, desktop, camera, origin,
+  driving: () => driving(), offSled: () => offSled(), markStep, rescueHeld: () => avalanches.held(), rideTime: () => rideTime,
+});
 
 // --- Run state ----------------------------------------------------------------------------
 const loc = new Float64Array(2);
@@ -1353,15 +1284,7 @@ function renderFrame(alpha: number): void {
   if (pilot.update(hail) || updateLift(dt, hail)) return;
   if (foot.takeToggle(dt, xr.active ? xr.input.body : null)) toggleFoot();
   crosshair.show(foot.active && !xr.active);
-  if (foot.active) {
-    if (xr.active) {
-      camera.getWorldDirection(trailP);
-      foot.walkHeadset(dt, xr.input.body, yawOf(trailP.x, trailP.z), xr.manager.status.stickX, xr.manager.status.stickY, xr.rig.dolly);
-    } else {
-      foot.setLook(camera.getWorldPosition(lookPos), camera.getWorldDirection(lookDir), origin);
-      ride.look = foot.walkFlat(dt, ride.look, ride.mouse);
-    }
-  }
+  updateFoot(dt);
   if (s.holding && padPlay.skip) callMenu();
   if (padPlay.takeFirstUse() && ride.view === 'first' && !params.has('view') && !xr.active) toggleView();
   const pressUp = desktop.isDown('Enter') || padPlay.up;
@@ -1466,11 +1389,13 @@ const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : [])
 const warm = (first: readonly THREE.Object3D[], all = true, on: Warming = {}): Promise<void> => (post ? post.warm(first, all, on) : warmScene(renderer, scene, camera, null, first, all, on));
 const later = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 // (the first frame stands still until the snow's shaders are there, so they are waited for, however long; the rest is left out of the picture until it is ready)
-const snowLit = new Promise<void>((first) => { shadersLit = warm(snowFirst, true, { first, tell: (done) => { ready.shaders = done; } }); });
+let restLit: Promise<void>, waiting = true;
+const snowLit = new Promise<void>((first) => { restLit = new Promise((rest) => { shadersLit = warm(snowFirst, true, { first, rest, tell: (done) => { ready.shaders = done; } }); }); });
 // (the clothes come over the net, after the round above has begun: a round of their own)
 const clothesLit = riderModel.ready.then(() => Promise.all([warm([riderModel.root], false), ownShade?.warm(renderer)]));
+void Promise.all([restLit!, clothesLit]).then(() => { if (waiting) drawAhead(scene, snowFirst, () => { if (post) post.render(0); else renderer.render(scene, camera); loading.mark('drawn ahead'); }); }).catch(console.error);
 sound.prepare();
-void snowLit.then(() => loading.mark('snow shaders'));
+void snowLit.then(() => { waiting = false; loading.mark('snow shaders'); });
 void Promise.race([Promise.all([shadersLit!, clothesLit, trailMap.warm(renderer), ownShade?.warm(renderer)]).then(() => loading.mark('all shaders')), Promise.all([snowLit, later(6000)]), later(15000)])
   .catch(() => undefined)
   // (and the near snow round the rider: else the first frames show the coarse ring, the kickers soft
@@ -1494,6 +1419,7 @@ void Promise.race([Promise.all([shadersLit!, clothesLit, trailMap.warm(renderer)
     // (Without the menu's helicopter, one of your own: built behind the start picture, or the ride stands still for a tenth of a second while it is.)
     const mine = heli ? null : heliRide.prepare();
     framing.update(0, camera, menu.rider, true); // (beside the menu from the first picture on, as in the one of the loading screen)
+    waiting = false;
     renderer.setAnimationLoop(animate);
     // Two frames on, the first one is on the screen: the loading screen gives way to the live mountain.
     requestAnimationFrame(() => requestAnimationFrame(() => {

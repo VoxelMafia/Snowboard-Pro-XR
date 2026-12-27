@@ -85,9 +85,9 @@ export function rideLine(w: RideWorld, line: (s: number) => number, from: number
     physics.step(input, DT);
     if (tunnelWalls(features.tunnels, spline, height, physics.solid, hint)) ride.under += DT;
     else {
-      // (walls stand from the moment their section is laid: the game lays them ahead, here they are laid on the way)
+      // (walls stand once they are laid with their section, which laying its hits alone does not do: the game lays them ahead, here it happens on the way)
       const k = Math.floor(hint / features.sectionLength), b = Math.round(l / BAND);
-      if (k !== atK || b !== atB) { atK = k; atB = b; for (let c = b - 1; c <= b + 1; c++) features.section(k, c); }
+      if (k !== atK || b !== atB) { atK = k; atB = b; for (let c = b - 1; c <= b + 1; c++) features.iceWalls(k, c); }
       iceWallPush(features, spline, height, physics.solid, hint);
     }
     const on = st.grounded || !!st.rail;
