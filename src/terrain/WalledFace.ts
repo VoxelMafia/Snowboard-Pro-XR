@@ -28,7 +28,8 @@ export const SIGHT = 90;
 const EYE = 1.9;
 
 const NO_WALLS: readonly IceWall[] = [];
-export interface Point { s: number; l: number; h: number; w: number }
+/** `on` (first or last of a path): the wall does not end there but goes on in the next section, from the very same point. `g`: height of the snow, m, where the crest is to run on in one line whatever the ground does. */
+export interface Point { s: number; l: number; h: number; w: number; on?: boolean; g?: number }
 /** Where a gorge begins, how long it is, and the line half way between its walls. */
 export interface Gorge { sa: number; long: number; mid: (s: number) => number }
 /** What a face adds to a section's hits, and walls that belong to those. */
@@ -182,6 +183,12 @@ export abstract class WalledFace {
     return sheet;
   }
 
+  /** The face's own hits in section (k, b), and the walls that belong to them. */
+  protected laid(k: number, b: number): { hits: readonly Feature[]; fins: readonly Point[][] } {
+    const { list, base, fins } = this.sheet(k, b, this.fp.lined(k, b));
+    return { hits: list.slice(base.length), fins: fins ?? this.own(k, b).fins };
+  }
+
   private keep(key: number, sheet: Sheet): void {
     if (this.sheets.size > SECTIONS_KEPT && !this.sheets.has(key)) this.sheets.delete(this.sheets.keys().next().value!);
     this.sheets.set(key, sheet);
@@ -209,9 +216,9 @@ export abstract class WalledFace {
     return out.filter((f) => f.s < (k + 1) * L + 60 && f.s + f.length > k * L - 60);
   }
 
-  /** The section's ground: `wall` as a wall needs it (clear of run-ins, flights and run-outs), else as a crevasse or a rail does. `lane`: half the way down that stays open, m. */
-  protected ground(k: number, b: number, hits: readonly Feature[], wall: boolean, lane = LANE): Free {
-    const fp = this.fp, L = fp.sectionLength, s0 = k * L, bc = fp.bandCenter(b), free = new Free(s0, bc - BAND / 2, L), l0 = free.l0, l1 = l0 + BAND + OVER;
+  /** The section's ground: `wall` as a wall needs it (clear of run-ins, flights and run-outs), else as a crevasse or a rail does. `lane`: half the way down that stays open, m. `reach`: from and to where, m past the section's start (walls that go on from section to section), and no edge of it is kept free. `closer`: how much nearer than others a wall may come to the sides of plain hits, m. */
+  protected ground(k: number, b: number, hits: readonly Feature[], wall: boolean, lane = LANE, reach?: readonly [number, number], closer = 0): Free {
+    const fp = this.fp, s0 = k * fp.sectionLength + (reach ? reach[0] : 0), L = reach ? reach[1] - reach[0] : fp.sectionLength, bc = fp.bandCenter(b), free = new Free(s0, bc - BAND / 2, L), l0 = free.l0, l1 = l0 + BAND + OVER;
     for (const f of hits) {
       if (f.kind === 'glade') {
         // (the trees are gone, so a glade is open ground, but a trail through one stays a line)
@@ -219,7 +226,7 @@ export abstract class WalledFace {
         continue;
       }
       const [before, after, side] = berth(f), skew = Math.abs(f.skew ?? 0) / 2;
-      if (wall) free.take(f.s - before, f.s + f.length + after, f.lateral - side - skew, f.lateral + side + skew);
+      if (wall) { const beside = (side < f.width / 2 + 7 ? Math.max(side - closer, f.width / 2 + 4) : side) + skew; free.take(f.s - before, f.s + f.length + after, f.lateral - beside, f.lateral + beside); }
       // (riders come off a crevasse straight, so beside one there need be no more than its own edge)
       else { const near = f.sculpt || f.kind === 'couloir' || f.kind === 'halfpipe' ? side - 2 : f.width / 2 + 3; free.take(f.s - 12, f.s + f.length + (f.runIn !== undefined || f.kind === 'cliff' ? 26 : 12), f.lateral - near - skew, f.lateral + near + skew); }
     }
@@ -245,7 +252,7 @@ export abstract class WalledFace {
       if (this.shape.wayOff(s, l) < (wall ? BED_WALL : BED_RAIL)) free.take(s - 1, s + 1, l - 1, l + 1);
     }
     for (const p of fp.peaks) free.take(p.s - 60, p.s + 60, p.l - 70, p.l + 70);
-    if (wall) {
+    if (wall && !reach) {
       free.take(s0, s0 + ENDS, l0, l1); free.take(s0 + L - ENDS, s0 + L, l0, l1);
       free.take(s0, s0 + L, l0, l0 + LEFT);
     }
@@ -279,7 +286,7 @@ export abstract class WalledFace {
     // (what is left of a cut wall keeps its number, so the walls that stay are the same as ever)
     const plans: IceWallPlan[] = [];
     let n = lines.length;
-    lines.forEach((path, i) => this.cut(path).forEach((run, q) => plans.push({ id: (k * 64 + (q === 0 ? i : n++)) * 65536 + (b + 32768), path: run, ...(this.stone ? { stone: true } : {}) })));
+    lines.forEach((path, i) => this.cut(path).forEach((run, q) => plans.push({ id: (k * 64 + (q === 0 ? i : n++)) * 65536 + (b + 32768), path: run, ...(this.stone ? { stone: true } : {}), ...(path[0]!.on || path.at(-1)!.on ? { on: [path[0]!.on === true && run[0]!.s === path[0]!.s, path.at(-1)!.on === true && run.at(-1)!.s === path.at(-1)!.s] as const } : {}) })));
     return (sheet.plans = plans);
   }
 
