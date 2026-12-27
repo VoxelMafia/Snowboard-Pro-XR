@@ -28,9 +28,11 @@ export function roomAddress(now: string, seed: number, faces: boolean, code: str
  * side's own when its snow, hits or tunnels change (a ghost of before would ride through them); the other sides keep
  * their runs. (Until 2026-12-23 all were m; 2: tunnels where three sides had few; 3: no climb below the summit and no
  * walls round the campaign's tracks; 4: ways out of the closed hollows; 5: the canyon's
- * walls of stone and the rails between them, the forest's timber and pillow lines; 6: the canyon's walls joined to long ones.)
+ * walls of stone and the rails between them, the forest's timber and pillow lines. The canyon's
+ * walls were joined to long ones later without a new number: snow, hits and tunnels stayed, so its runs do too, and a ghost
+ * of before goes through a wall here and there.)
  */
-const LAID = [2, 4, 6, 5] as const;
+const LAID = [2, 4, 5, 5] as const;
 
 /**
  * The name runs and old tracks from a start are kept under. The slope's never changes here (its version is in
