@@ -74,10 +74,13 @@ export function setSnowDetail(on: boolean): void {
  */
 const TRAIL_KERNEL_GLSL = /* glsl */ `
   vec3 trailSoft(vec2 w, float d) {
-    float n = trailH(w + vec2(0.0, d)), s = trailH(w - vec2(0.0, d)), e = trailH(w + vec2(d, 0.0)), o = trailH(w - vec2(d, 0.0));
-    float ne = trailH(w + vec2(d, d)), no = trailH(w + vec2(-d, d)), se = trailH(w + vec2(d, -d)), so = trailH(w - vec2(d, d));
-    float h = (trailH(w) + 0.607 * (n + s + e + o) + 0.368 * (ne + no + se + so)) / 4.9;
-    return vec3(0.607 * (e - o) + 0.368 * (ne + se - no - so), 0.607 * (n - s) + 0.368 * (ne + no - se - so), h * 2.686 * d) / (2.686 * d);
+    vec3 a = vec3(0.0);
+    for (int k = 0; k < 9; k++) {
+      vec2 o = vec2(k % 3 - 1, k / 3 - 1);
+      float q = dot(o, o), h = trailH(w + o * d) * (q > 1.5 ? 0.368 : q > 0.5 ? 0.607 : 1.0);
+      a += vec3(o * h, h);
+    }
+    return vec3(a.xy, a.z / 4.9 * 2.686 * d) / (2.686 * d);
   }`;
 /** The same for the light profile's pixels, in five reads. */
 const TRAIL_KERNEL_LIGHT_GLSL = /* glsl */ `
@@ -112,7 +115,7 @@ const NOISE_GLSL = /* glsl */ `
   // x = height (berm - groove), y = sluff (rough thrown snow).
   vec2 trailT(vec2 w) {
     vec2 uv = (w - uTrailCenter) / uTrailSize + 0.5;
-    vec3 t = texture2D(uTrailMap, uv).rgb;
+    vec3 t = textureLod(uTrailMap, uv, 0.0).rgb;
     float inside = step(0.0, uv.x) * step(0.0, uv.y) * step(uv.x, 1.0) * step(uv.y, 1.0);
     return vec2(t.g - t.r, t.b) * inside;
   }
@@ -262,7 +265,7 @@ const TRAIL_VERTEX_GLSL = /* glsl */ `
   uniform vec4 uTrailPatch;
   float trailH(vec2 w) {
     vec2 uv = (w - uTrailCenter) / uTrailSize + 0.5;
-    vec2 t = texture2D(uTrailMap, uv).rg;
+    vec2 t = textureLod(uTrailMap, uv, 0.0).rg;
     float inside = step(0.0, uv.x) * step(0.0, uv.y) * step(uv.x, 1.0) * step(uv.y, 1.0);
     return (t.g - t.r) * inside;
   }
@@ -323,6 +326,8 @@ const PATCH_VERTEX_GLSL = /* glsl */ `
 `;
 
 /**
+ * What is read at several points in a row stands in a loop, not written out: the driver takes in every call as a copy of
+ * its own, and seconds over it on a first visit (tools/loop/compile.mjs measures them).
  * `patch`: the dense mesh PowderPatch lays over the terrain around the rider. It shades exactly
  * like the terrain but its vertices really sink into the board's track.
  * `holes` (sMin, sMax, lMin, lMax in slope coordinates): pixels inside are not drawn. `under`: see UnderRings.
@@ -339,7 +344,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v28-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v29-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -473,8 +478,11 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
             #ifdef SNOW_BEST
             if (bl.w > 0.5) oldAmt = smoothstep(12.0, 30.0, abs(bl.x));
             #endif
-            float dipSun, h0 = powderField(vSnowSL, fine, close, oldAmt, softDip);
-            float h1 = powderField(vSnowSL + dS, fine, close, oldAmt, dipSun);
+            float h0 = 0.0, h1 = 0.0;
+            for (int k = 0; k < 2; k++) {
+              float dipK, hK = powderField(k == 0 ? vSnowSL : vSnowSL + dS, fine, close, oldAmt, dipK);
+              if (k == 0) { h0 = hK; softDip = dipK; } else h1 = hK;
+            }
             // How far the sun's ray climbs over one step, on this slope (capped close by, so the pillows still read on a face turned to the sun; further off they were dark spots on a bright slope).
             float ndl = clamp(dot(normalize(vWorldGeoN), uSnowSun), 0.16, mix(0.3, 0.8, smoothstep(12.0, 55.0, dc)));
             float rise = stepM * ndl / sqrt(1.0 - ndl * ndl);
@@ -744,31 +752,28 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           float fadePiste = vPiste * (1.0 - vSmooth) * snowMask * (1.0 - smoothstep(14.0, 52.0, camD));
           if (fadePiste > 0.01) {
             float ep = 0.06;
-            float p0 = pisteTrackField(vSnowSL, w);
-            float px = pisteTrackField(vSnowSL + vec2(ep * 0.25, 0.0), w + vec2(ep, 0.0));
-            float pz = pisteTrackField(vSnowSL + vec2(0.0, ep * 0.25), w + vec2(0.0, ep));
-            gw += vec3(px - p0, 0.0, pz - p0) / ep * 0.075 * fadePiste;
+            vec2 g = vec2(0.0);
+            for (int k = 0; k < 3; k++) { vec2 o = vec2(k == 1, k == 2); g += pisteTrackField(vSnowSL + o * ep * 0.25, w + o * ep) * (k == 0 ? vec2(-1.0) : o); }
+            gw += vec3(g.x, 0.0, g.y) / ep * 0.075 * fadePiste;
           }
 
           // 2. Mid-scale soft snow dunes (0..480 m).
           float fadeMid = snowMask * (1.0 - smoothstep(160.0, 480.0, camD));
           if (fadeMid > 0.005) {
             float e2 = 0.42;
-            float d0 = snowDriftField(w);
-            float dx = snowDriftField(w + vec2(e2, 0.0));
-            float dz = snowDriftField(w + vec2(0.0, e2));
+            vec2 g = vec2(0.0);
+            for (int k = 0; k < 3; k++) { vec2 o = vec2(k == 1, k == 2); g += snowDriftField(w + o * e2) * (k == 0 ? vec2(-1.0) : o); }
             float strength = mix(0.2, 0.06, vPiste);
-            gw += vec3(dx - d0, 0.0, dz - d0) / e2 * strength * fadeMid;
+            gw += vec3(g.x, 0.0, g.y) / e2 * strength * fadeMid;
           }
 
           // 3. Macro snow pillows & avalanche sluff fluting on mid/far mountain faces (25..1700 m).
           float fadeFar = snowMask * (1.0 - vPiste) * smoothstep(18.0, 95.0, camD) * (1.0 - smoothstep(900.0, 1800.0, camD));
           if (fadeFar > 0.005) {
             float e3 = 2.4;
-            float m0 = snowMacroField(w);
-            float mx = snowMacroField(w + vec2(e3, 0.0));
-            float mz = snowMacroField(w + vec2(0.0, e3));
-            gw += vec3(mx - m0, 0.0, mz - m0) / e3 * 0.75 * fadeFar;
+            vec2 g = vec2(0.0);
+            for (int k = 0; k < 3; k++) { vec2 o = vec2(k == 1, k == 2); g += snowMacroField(w + o * e3) * (k == 0 ? vec2(-1.0) : o); }
+            gw += vec3(g.x, 0.0, g.y) / e3 * 0.75 * fadeFar;
           }
 
           // 4. True 3D chiseled rock relief on cliffs & outcrops (never stretches vertically, visible near & mid-far).
@@ -776,12 +781,9 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           if (rockFade > 0.005) {
             float er = mix(0.14, 0.65, smoothstep(20.0, 260.0, camD));
             vec3 rp = vSnowWorld;
-            float h0 = rockRelief3D(rp);
-            vec3 rg = vec3(
-              rockRelief3D(rp + vec3(er, 0.0, 0.0)) - h0,
-              rockRelief3D(rp + vec3(0.0, er, 0.0)) - h0,
-              rockRelief3D(rp + vec3(0.0, 0.0, er)) - h0
-            ) / er;
+            vec3 rg = vec3(0.0);
+            for (int k = 0; k < 4; k++) { vec3 o = vec3(k == 1, k == 2, k == 3); rg += rockRelief3D(rp + o * er) * (k == 0 ? vec3(-1.0) : o); }
+            rg /= er;
             // Project gradient onto the surface tangent plane so steep rock faces get crisp 3D ledges & dihedrals.
             rg -= vWorldGeoN * dot(rg, vWorldGeoN);
             gw += rg * 0.85 * rockFade;
@@ -894,7 +896,8 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
             vec3 H = normalize(uSnowSun + V);
             // One crystal per cell; the cells double in size with distance, so as many show on every metre of screen.
             float wide = log2(max(length(gwx), 1e-4) * 26.0 + 0.03), level = floor(wide), into = wide - level;
-            float g = crystal(vSnowWorld.xz, gwx, gwy, exp2(level), H) * (1.0 - into) + crystal(vSnowWorld.xz, gwx, gwy, exp2(level + 1.0), H);
+            float g = 0.0;
+            for (int k = 0; k < 2; k++) g += crystal(vSnowWorld.xz, gwx, gwy, exp2(level + float(k)), H) * (k == 0 ? 1.0 - into : 1.0);
             float lobe = 0.12 + pow(max(dot(Nw, H), 0.0), 5.0);
             outgoingLight += vec3(1.0, 0.95, 0.88) * min(g, 1.0) * lobe * lookOn * min(glow * 9.0, 5.0) * (1.0 - smoothstep(60.0, 140.0, length(cameraPosition - vSnowWorld)));
           }

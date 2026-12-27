@@ -1,5 +1,5 @@
 // node tools/loop/compile.mjs <name=dist> [<name=dist> ...] [--rounds=2] [--longer=100000] [--edits=file.mjs]
-// How long the graphics driver takes over a build's big shaders, all new, each linked alone and all at once (ms, the middle of the rounds): what a first
+// How long the graphics driver takes over a build's big shaders, all new, each linked alone and all at once (ms, the quickest of the rounds: a busy computer only ever adds): what a first
 // visit waits for (tools/loop/start.mjs) without all else that runs then. The sources are those the game itself hands over at its start.
 // --edits: a module whose default export is { name: (fragment, vertex) => [fragment, vertex] }: each is tried on the first big shader,
 // to see what a part of it costs.
@@ -44,5 +44,5 @@ const link = (some) => p.evaluate(async (some) => {
 const runs = [...jobs.map((j) => ({ name: j.name, some: [j] })), ...builds.map((one) => { const name = one.slice(0, one.indexOf('=')), some = jobs.filter((j) => j.of === name); return { name: `${name}, all ${some.length} at once`, some }; })];
 for (const j of runs) j.ms = [];
 for (let n = 0; n < rounds; n++) for (const j of n % 2 ? [...runs].reverse() : runs) { const r = await link(j.some); j.ms.push(r.ms); if (r.log) j.log = r.log.slice(0, 300); }
-for (const j of runs) console.log(`${String([...j.ms].sort((x, y) => x - y)[j.ms.length >> 1]).padStart(6)}  ${j.name.padEnd(24)} (${j.ms.join(', ')})${j.log ? '  FAILED ' + j.log : ''}`);
+for (const j of runs) console.log(`${String(Math.min(...j.ms)).padStart(6)}  ${j.name.padEnd(24)} (${j.ms.join(', ')})${j.log ? '  FAILED ' + j.log : ''}`);
 await b.close();
