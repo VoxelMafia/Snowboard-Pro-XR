@@ -933,7 +933,10 @@ export class FeaturePlacer implements RailProvider {
     const cx = x / Math.max(r, 1e-6), cy = y / Math.max(r, 1e-6), axial = cx * cx;
     const out1 = (q - 1) * R * Math.hypot(cx * f.deck / 2, cy * w);
     const bank = x > 0 ? f.landing : f.inRun;
-    out.blend = smooth(1 - (out1 - 1.5) / (PB + (bank - PB) * axial)) * smooth(u / 2) * smooth((f.length - u) / 2) * smooth((w + PB - dl) / 2);
+    // The bank above the water keeps most of the face's own fall and only gives it up low down: eased in
+    // evenly it stood as a wall there, and whoever came off its edge dropped onto the flat.
+    const t = Math.max(0, Math.min(1, 1 - (out1 - 1.5) / (PB + (bank - PB) * axial))), even = smooth(t);
+    out.blend = (cx < 0 ? even + (t ** 1.75 - even) * axial : even) * smooth(u / 2) * smooth((f.length - u) / 2) * smooth((w + PB - dl) / 2);
     const inDeck = u >= f.inRun && u <= f.inRun + f.deck;
     // (soft over a couple of metres: the 2 m mesh draws a smooth shore; a lobe that would reach past
     // the levelled flat fades out before its edge instead of being cut straight)
@@ -2257,12 +2260,15 @@ export class FeaturePlacer implements RailProvider {
       }
       yield;
     }
-    // Ponds last: level the ground under the water to one flat sheet (the face's own height at
-    // its centre, the same on every chunk and level of detail) and ease the banks into it.
+    // Ponds last: level the ground under the water to one flat sheet (one height for every chunk
+    // and level of detail) and ease the banks into it.
     for (const f of inside) {
       if (f.kind !== 'pond' || !this.pondFits(f, gen)) continue;
       const sc = f.s + f.inRun + f.deck / 2;
-      const level = gen.spline.y(sc) + gen.baseOffset(sc, f.lateral) + this.mountainRelief(sc, f.lateral);
+      // (as much dug above as banked up below: on a face that eases off, the height at its centre alone put
+      // the water at the foot of a wall)
+      const H = (s: number): number => gen.spline.y(s) + gen.baseOffset(s, f.lateral) + this.mountainRelief(s, f.lateral);
+      const level = Math.max(H(sc), (H(f.s) + H(f.s + f.length)) / 2);
       for (let i = 0; i < chunk.ns; i++) {
         const s = s0 + i * gen.cell;
         if (s <= f.s || s >= f.s + f.length) continue;

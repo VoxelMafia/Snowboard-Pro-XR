@@ -52,6 +52,17 @@ describe('tarns and ponds', () => {
     }
   }, 120000);
 
+  it('no pond lies at the foot of a wall: the bank above the water can be ridden and landed on', () => {
+    // (54 degrees at the worst until 2026-12-27, and most riders who came off its edge crashed onto the flat)
+    for (const f of ponds) {
+      let steepest = 0;
+      for (let u = 0; u <= f.inRun; u++) {
+        steepest = Math.max(steepest, (terrain.heightLocal(f.s + u, f.lateral) - terrain.heightLocal(f.s + u + 6, f.lateral)) / 6);
+      }
+      expect(Math.atan(steepest) * 180 / Math.PI, `bank above the pond at ${f.s.toFixed(0)}/${f.lateral.toFixed(0)}`).toBeLessThan(48);
+    }
+  }, 60000);
+
   it('every shore is lobed and its own, and the middle is the deep part', () => {
     const shapes = new Set<string>();
     for (const f of ponds) {
