@@ -80,6 +80,7 @@ const parkFeatures = [
 ];
 const fakePlacer = {
   featuresIn: () => parkFeatures as unknown as Feature[],
+  snowUnder: (_x: number, _z: number, _s: number, up: THREE.Vector3) => { up.set(0, 1, 0); return 0; },
   railFor: (f: Feature) => {
     const p = parkFeatures.find((x) => x.id === f.id)!;
     return makeRail(p.id, p.kind as 'rail' | 'box', p.a, p.b);

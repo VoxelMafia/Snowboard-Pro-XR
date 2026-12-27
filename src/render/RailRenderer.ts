@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Rail } from '../physics/Rails';
 import { PROP_RADIUS, type Feature, type FeaturePlacer, type Snag } from '../terrain/FeaturePlacer';
 import { paint, standIn } from './Models';
+import { PROP_SNOW as SNOW, snowOnProps } from './PropSnow';
 
 interface Slot {
   group: THREE.Group;
@@ -116,7 +117,7 @@ function count(g: THREE.BufferGeometry): number {
   return !p ? 0 : g.index ? g.index.count : p.count;
 }
 
-const SNOW = 0xf2f5fa, SKID = 0x262a31, DECK = 0xe9eef2, SKIRT = 0x1d3550, STRIPE = 0x3fd6e0;
+const SKID = 0x262a31, DECK = 0xe9eef2, SKIRT = 0x1d3550, STRIPE = 0x3fd6e0;
 const BARK = 0x66503d, HEARTWOOD = 0xc4a47a, GRANITE = 0x70747a;
 /**
  * Lines (deadfall, fences, cable) drawn at once on desktop: each is one mesh. A bowl alone holds a
@@ -179,7 +180,7 @@ export class RailRenderer {
 
   constructor(private readonly features: FeaturePlacer, count = 10, private readonly detail = true, private readonly linesInView = detail ? LINES_IN_VIEW : LINES_IN_VIEW_LOW) {
     const steel = new THREE.MeshStandardMaterial({ color: 0xc9d1d9, metalness: 0.55, roughness: 0.32 }) // no env map: keep it readable;
-    const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
+    const painted = snowOnProps(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 }));
     this.nearD = new Float64Array(count);
     for (let i = 0; i < count; i++) {
       const g = new THREE.Group();
@@ -277,7 +278,7 @@ export class RailRenderer {
       if (f.snag) {
         const snag = this.features.snagFor(f);
         if (!snag) continue;
-        this.buildSnag(slot, snag);
+        this.buildSnag(slot, snag, f.s);
       } else if (f.line) {
         if (!this.buildLine(slot, f)) continue;
       } else {
@@ -338,8 +339,29 @@ export class RailRenderer {
     return paint(g, hex);
   }
 
+  private readonly slope = new THREE.Vector3();
+  /**
+   * Snow drifted round something at p (render space; reaching up to there and `over` more): a swell on the slope itself, `wide` and
+   * `long` metres to each side, that runs out along the slope and is lit like it at its rim, so that it has no edge.
+   */
+  private drift(p: THREE.Vector3, along: THREE.Vector3, wide: number, long: number, over: number, s: number): THREE.BufferGeometry {
+    const n = this.slope, y0 = this.features.snowUnder(p.x + this.origin.x, p.z + this.origin.z, s, n) - this.origin.y;
+    const high = Math.max(0.06, p.y - y0 + over), gx = -n.x / n.y, gz = -n.z / n.y;
+    const d = Math.hypot(along.x, along.z) || 1, ax = along.x / d, az = along.z / d;
+    const rings = this.detail ? 6 : 3, seg = this.detail ? 20 : 10, disc = new THREE.RingGeometry(0, 1, seg, rings), at = disc.getAttribute('position'), nor = disc.getAttribute('normal');
+    for (let i = 0; i < at.count; i++) {
+      // (across, along: 0 in the middle, 1 at the rim; the swell is (1 - r2)^2 high, which ends level)
+      const u = at.getX(i), v = at.getY(i), low = Math.max(0, 1 - u * u - v * v), x = -az * u * wide + ax * v * long, z = ax * u * wide + az * v * long;
+      const rise = -4 * high * low, du = rise * u / wide, dv = rise * v / long;
+      at.setXYZ(i, p.x + x, y0 + gx * x + gz * z + high * low * low - 0.015, p.z + z);
+      n.set(-gx + az * du - ax * dv, 1, -gz - ax * du - az * dv).normalize();
+      nor.setXYZ(i, n.x, n.y, n.z);
+    }
+    return round(disc, SNOW);
+  }
+
   /** A fallen trunk from root end a to tip b (render space; a and b on its top line). */
-  private log(a: THREE.Vector3, b: THREE.Vector3, dir: THREE.Vector3, drifted = true, out: THREE.BufferGeometry[] = []): THREE.BufferGeometry[] {
+  private log(a: THREE.Vector3, b: THREE.Vector3, dir: THREE.Vector3, s: number, drifted = true, out: THREE.BufferGeometry[] = []): THREE.BufferGeometry[] {
     const r0 = 0.27, r1 = 0.17; // root end, tip
     const ca = a.clone().setY(a.y - r0), cb = b.clone().setY(b.y - r1);
     const d = new THREE.Vector3().subVectors(cb, ca);
@@ -355,12 +377,8 @@ export class RailRenderer {
     out.push(round(cap, SNOW));
     // The broken tip, pale heartwood.
     out.push(paint(new THREE.CircleGeometry(r1, seg).applyQuaternion(q).translate(cb.x, cb.y, cb.z).toNonIndexed(), HEARTWOOD));
-    // The drift it disappears into at the uphill end, no higher than the trunk.
-    if (drifted) {
-      const drift = new THREE.SphereGeometry(1, this.detail ? 24 : 10, this.detail ? 7 : 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.75, 0.2, 1.3);
-      drift.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(dir.x, 0, dir.z).normalize()));
-      out.push(round(drift.translate(a.x, a.y - 0.17, a.z), SNOW));
-    }
+    // The drift it disappears into at the uphill end, over the trunk's root and no higher.
+    if (drifted) out.push(this.drift(a, dir, 0.75, 1.3, 0.05, s));
     // Branch stubs sticking out sideways (never up into the slide line).
     const side = new THREE.Vector3().crossVectors(dir, this.up).normalize();
     for (const [t, sd] of [[0.35, 1], [0.55, -1], [0.78, 1]] as const) {
@@ -389,7 +407,7 @@ export class RailRenderer {
       if (look === 'avyFence') this.fenceBay(a, b, r.dir, p.topStart, p.topEnd, i === ps.length - 1, parts);
       else if (look === 'pasture') this.pastureBay(a, b, r.dir, p.topStart, p.topEnd, i === ps.length - 1, parts);
       else if (look === 'cable') this.cableSpan(a, b, p.topStart, p.topEnd, i === 0, i === ps.length - 1, parts);
-      else this.log(a, b, r.dir, !r.prev, parts);
+      else this.log(a, b, r.dir, p.s, !r.prev, parts);
       if (p.prop) {
         // (as wide as what the board hits, its top just under the trunk)
         const seg = this.detail ? 10 : 7, foot = a.y - p.topStart;
@@ -536,7 +554,7 @@ export class RailRenderer {
   }
 
   /** A dead snag: a bleached trunk leaning from its foot to a broken top, limbs snapped short. */
-  private buildSnag(slot: Slot, snag: Snag): void {
+  private buildSnag(slot: Slot, snag: Snag, s: number): void {
     const o = this.origin;
     const a = snag.base.clone().sub(o), b = snag.tip.clone().sub(o);
     const d = new THREE.Vector3().subVectors(b, a);
@@ -558,7 +576,7 @@ export class RailRenderer {
     parts.push(trunk);
     // Snow lying along the top of the lean, and drifted round the foot.
     parts.push(paint(this.rod(a.clone().lerp(b, 0.12).add(new THREE.Vector3(0, 0.16, 0)), a.clone().lerp(b, 0.62).add(new THREE.Vector3(0, 0.1, 0)), 0.1, 5), SNOW));
-    parts.push(paint(new THREE.SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.1, 0.6, 1.1).translate(a.x, a.y + 0.35, a.z).toNonIndexed(), SNOW));
+    parts.push(this.drift(a, dir, 1.3, 1.3, 0.95, s)); // (its foot is half a metre under the snow)
     // Snapped limbs: short, stiff, pointing up and out, alternating round the trunk.
     const side = new THREE.Vector3().crossVectors(dir, this.up).normalize();
     for (const [t, sd, l] of [[0.3, 1, 1.5], [0.42, -1, 1.2], [0.55, 1, 1.9], [0.68, -1, 1.1], [0.8, 1, 0.8], [0.9, -1, 0.6]] as const) {
@@ -580,7 +598,7 @@ export class RailRenderer {
       slot.metal.geometry.dispose();
       slot.paint.geometry.dispose();
       slot.metal.geometry = new THREE.BufferGeometry();
-      slot.paint.geometry = joined(this.log(a, b, r.dir));
+      slot.paint.geometry = joined(this.log(a, b, r.dir, f.s));
       slot.group.visible = true;
       return;
     }
@@ -616,7 +634,7 @@ export class RailRenderer {
         const base = foot.clone();
         base.y = snowAt(t) + 0.02;
         pnt.push(this.slab(base, 0.4, 0.08, 0.7, dir, false, SKID));
-        pnt.push(paint(new THREE.SphereGeometry(1, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.4, 0.1, 0.5).translate(base.x, snowAt(t) - 0.01, base.z), SNOW));
+        pnt.push(this.drift(base, dir, 0.5, 0.7, 0.08, f.s + f.length * t));
       }
     } else {
       const w = 0.5, deck = 0.04;
@@ -640,7 +658,7 @@ export class RailRenderer {
       }
       for (const t of [0, 1]) {
         const e = at(t);
-        pnt.push(paint(new THREE.SphereGeometry(1, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.6, 0.18, 0.6).translate(e.x, snowAt(t) - 0.04, e.z), SNOW));
+        pnt.push(this.drift(e.setY(snowAt(t)), dir, 0.8, 0.8, 0.14, f.s + f.length * t));
       }
     }
     for (const g of metal) { g.deleteAttribute('uv'); }
@@ -648,8 +666,7 @@ export class RailRenderer {
     slot.paint.geometry.dispose();
     slot.metal.geometry = mergeGeometries(metal.map((g) => { g.deleteAttribute('normal'); return g; }))!;
     slot.metal.geometry.computeVertexNormals();
-    slot.paint.geometry = mergeGeometries(pnt)!;
-    slot.paint.geometry.computeVertexNormals();
+    slot.paint.geometry = joined(pnt);
     slot.group.visible = true;
   }
 }

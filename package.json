@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check": "node tools/proof/tests.mjs",
+    "speed": "node tools/proof/speed.mjs"
   },
   "dependencies": {
     "peerjs": "^1.5.5",

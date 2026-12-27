@@ -28,7 +28,7 @@ const grip = (speed: number): number => Math.max(0, Math.min(1, (speed - 2) / 4)
  * Thrown rotation: how far the shoulders come round (from where the coil starts to count, over this much more) for the
  * hardest throw, the same for a head alone (it also just looks about), and how long after take-off the body may still swing through, s.
  */
-const SWING = 20 * DEG, SWING_FULL = 55 * DEG, HEAD_SWING = 40 * DEG, SWING_AIR = 0.3;
+const SWING = 20 * DEG, SWING_FULL = 55 * DEG, HEAD_SWING = 40 * DEG, SWING_AIR = 0.42;
 /** A hand coming down this fast hammers the board on, m/s. */
 const STRIKE = 1.6;
 
@@ -75,6 +75,8 @@ export class BodyInput implements InputSource {
   /** Hand-reach grab activation is enabled only while both controller triggers are held. */
   autoGrab = false;
   private crouchWindow = 0;
+  /** The same for a throw: a coil outlasts the crouch a little longer, legs and shoulders are never quite together. */
+  private coilWindow = 0;
   /** Head direction steers: the gap between the gaze and the line of travel becomes an edge command. */
   readonly gaze = new GazeSteer();
   private readonly gazeFrame: GazeFrame = { gazeYaw: 0, travelYaw: 0, boardYaw: 0, forwardSign: 1, slip: 0, lateralSpeed: 0, speed: 0 };
@@ -459,8 +461,8 @@ export class BodyInput implements InputSource {
     this.jumping = this.mapper.status.rise > this.jumpCap;
     // Safety: an ollie comes from extending out of a crouch, never from leaving the floor. So a pop
     // only counts if the rider was crouched a moment ago, and never while the head is above the cap.
-    if (this.latest.compression > 0.3) this.crouchWindow = 0.35;
-    else this.crouchWindow = Math.max(0, this.crouchWindow - dt);
+    if (this.latest.compression > 0.3) { this.crouchWindow = 0.35; this.coilWindow = 0.5; }
+    else { this.crouchWindow = Math.max(0, this.crouchWindow - dt); this.coilWindow = Math.max(0, this.coilWindow - dt); }
     // Coming back up out of an absorbed landing is not an ollie either.
     this.landGuard = Math.max(0, this.landGuard - dt);
     if (this.jumping || this.crouchWindow <= 0 || this.landGuard > 0) this.latest.pop = 0;
@@ -705,7 +707,7 @@ export class BodyInput implements InputSource {
    * is the coil, which goes the other way when it is let go. Standing tall there is none: looking and steering turn the shoulders too.
    */
   private thrownNow(): number {
-    if (this.crouchWindow <= 0 && this.latest.compression <= 0.3 && this.trick.air === 0) return 0;
+    if (this.coilWindow <= 0 && this.latest.compression <= 0.3 && this.trick.air === 0) return 0;
     const seen = this.shoulderTrust >= 1, from = seen ? SWING : HEAD_SWING;
     const by = Math.abs(this.swing) > from ? this.swing : seen && Math.abs(this.shoulder) > SWING ? -this.shoulder : 0;
     return by === 0 ? 0 : Math.sign(by) * Math.min(1, (Math.abs(by) - from) / SWING_FULL + 0.15);
