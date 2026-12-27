@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { farDepth, inFarDepths } from './FarDepth';
 import { AIR_GLSL, airUniforms } from './SnowAir';
 
 /** Where snow blows off a mountain: the tops of a heightfield that stand clear of all round them. */
@@ -23,9 +24,10 @@ export function crests(pos: ArrayLike<number>, count: number, apart: number): Cr
  * Snow the wind tears off the high crests: from each a banner of it streams away downwind, thick where it
  * leaves the rock, wider and thinner on its way, coming and going with the gusts. One flat strip each,
  * turned to the eye about the wind, all in one draw call; the lumps in it are SnowAir's.
+ * `r0`: the range's inner edge (FarDepth: it is hidden by the range's own depths).
  * A banner keeps its own proportions where the range is stretched (Environment.lowerRange): only its crest moves.
  */
-export function crestSnow(tops: readonly Crest[], light: Record<'uSunDir' | 'uSunCol' | 'uSkyCol' | 'uHaze' | 'uVeil' | 'uTime', THREE.IUniform>): THREE.Mesh {
+export function crestSnow(tops: readonly Crest[], r0: number, light: Record<'uSunDir' | 'uSunCol' | 'uSkyCol' | 'uHaze' | 'uVeil' | 'uTime', THREE.IUniform>): THREE.Mesh {
   const g = new THREE.InstancedBufferGeometry(), strip = new THREE.PlaneGeometry(1, 1, 8, 1);
   g.setAttribute('position', strip.getAttribute('position'));
   g.setIndex(strip.index);
@@ -59,6 +61,7 @@ export function crestSnow(tops: readonly Crest[], light: Record<'uSunDir' | 'uSu
         p += (side.y < 0.0 ? -side : side) * vAt.y * size;
         vP = p - cameraPosition;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        ${farDepth(r0)}
       }`,
     fragmentShader: /* glsl */ `
       ${AIR_GLSL}
@@ -90,5 +93,5 @@ export function crestSnow(tops: readonly Crest[], light: Record<'uSunDir' | 'uSu
   const m = new THREE.Mesh(g, mat);
   m.frustumCulled = false;
   m.renderOrder = -4;
-  return m;
+  return inFarDepths(m);
 }
