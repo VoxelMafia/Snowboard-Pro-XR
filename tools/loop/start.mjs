@@ -1,8 +1,9 @@
-// node tools/loop/start.mjs <runs> <name=dist> [<name=dist> ...] [--query=...] [--size=1920x1080] [--ready] [--later]
+// node tools/loop/start.mjs <runs> <name=dist> [<name=dist> ...] [--query=...] [--size=1920x1080] [--ready] [--later | --again]
 // Where the time of a first visit goes: each build started <runs> times, in turn, in a fresh profile with every shader new.
 // --later: of a later visit instead, each in a profile of its own that was there twice before (compiled code and shaders are
 // kept by then). A new profile a round, because what the browser keeps differs from one to the next. Tells what is in its store of
 // shaders (it holds 6 MB), how often the browser looked there in vain, and which big shaders were made anew.
+// --again: of the second visit in a browser that stayed open.
 // The middle of the runs, ms from opening the page: code run, shaders, snow and hits ready, live, and the last freeze after it.
 // A name with "+hidden" at its end keeps the loading screen from being drawn, one with "+store" gives that store 200 MB,
 // one with "+idle" has the browser open at an empty page of the same address for 5 s first. --ready lists the slowest shaders of each build's last run.
@@ -54,6 +55,11 @@ for (let n = 0; n < +runs; n++) for (const one of n % 2 ? [...all].reverse() : a
     let last = 0; const tick = () => { const t = performance.now(); if (last && t - last > 50) S.gaps.push([Math.round(last), Math.round(t - last)]); last = t;
       if (!S.live && [...document.querySelectorAll('canvas')].some((c) => c.style.opacity === '1')) S.live = Math.round(t); requestAnimationFrame(tick); }; requestAnimationFrame(tick);
   }, { mark: (1e4 + Math.random() * 1e6).toFixed(3), hidden: one.name.endsWith('+hidden'), later });
+  if (flags.includes('--again')) {
+    await p.goto(`http://localhost:${one.srv.address().port}/?${flag('query', '')}`);
+    await p.waitForFunction(() => window.__s.live, null, { timeout: 90000, polling: 100 });
+    await p.waitForTimeout(8000);
+  }
   if (one.name.endsWith('+idle')) { await p.route('**/none', (r) => r.fulfill({ contentType: 'text/html', body: '<p>nothing' })); await p.goto(`http://localhost:${one.srv.address().port}/none`); await p.waitForTimeout(5000); }
   await p.goto(`http://localhost:${one.srv.address().port}/?${flag('query', '')}`);
   await p.waitForFunction(() => window.__s.live, null, { timeout: 60000, polling: 100 });
