@@ -66,7 +66,7 @@ export class HallMesher extends SurfaceNets {
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (let i = i0 - 1; i <= i1 + 1; i++) {
       const u = i * cell - c.sa, zero = read(c.ways[0]!.lane.f, u);
-      for (const a of [c.room, ...c.ways.map((w) => w.lane)]) {
+      for (const { a } of c.airs) {
         if (u < a.from - 4 || u > a.to + 4) continue;
         const m = read(a.c, u), w = wide(c, a, u), f = read(a.f, u) - zero;
         x0 = Math.min(x0, m - w); x1 = Math.max(x1, m + w); y0 = Math.min(y0, f); y1 = Math.max(y1, f + read(a.ht, u));
@@ -97,7 +97,7 @@ export class HallMesher extends SurfaceNets {
 
   /** The light of the mouths on vertex v, at u, x and `over` metres over the run. */
   private mouths(o: TunnelBuffers, v: number, u: number, x: number, over: number): void {
-    const c = this.c, end = c.room.to;
+    const c = this.c, end = c.room.lane.to;
     if (c.ways.length < 2) return;
     const along = smooth01((u - end + SPILL) / SPILL) * (LEFT + (1 - LEFT) * smooth01((end + FULL + SPENT - u) / SPENT)) * smooth01((c.roofed[1] - LAST - u) / 40);
     if (along <= 0) return;

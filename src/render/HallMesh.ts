@@ -110,8 +110,8 @@ export class HallMesh {
   /** Is the eye at u, x and `over` metres over the run in one of c's volumes or its open cuts, below the snow round it? (From there none of the hill over the hall is seen.) */
   private below(c: Cave, u: number, x: number, over: number): boolean {
     if (u < 25 || u > c.len - 5) return false;
-    for (let i = -1; i < c.ways.length; i++) {
-      const a = i < 0 ? c.room : c.ways[i]!.lane;
+    for (let i = 0; i < c.airs.length; i++) {
+      const a = c.airs[i]!.a;
       if (u > a.from && u < a.to && Math.abs(x - read(a.c, u)) < wide(c, a, u) + 1 && over < read(a.f, u) + read(a.ht, u) + 1) return true;
     }
     return false;

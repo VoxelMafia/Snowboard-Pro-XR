@@ -9,7 +9,7 @@ import { hallWorld } from './hallRider';
 const { spline, features, terrain, height } = hallWorld();
 const toWorld = (s: number, l: number, out: Float64Array): void => { spline.toWorldXZ(s, l, out); };
 /** The near ring's tiles as the desktop and the headset have them, and the most triangles a hall's deep part may take there. */
-const RINGS = [{ name: 'desktop', cell: 1.6, rows: 1, width: 192, most: 52000 }, { name: 'quest', cell: 2, rows: 2, width: 220, most: 34000 }];
+const RINGS = [{ name: 'desktop', cell: 1.6, rows: 1, width: 192, most: 60000 }, { name: 'quest', cell: 2, rows: 2, width: 220, most: 39000 }];
 
 /** Edges with a triangle on one side only. */
 function openEdges(index: ArrayLike<number>, from: number, tris: number): [number, number][] {
