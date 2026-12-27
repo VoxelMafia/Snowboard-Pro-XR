@@ -365,7 +365,8 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
         }
         // Down in the cracks only blue is left.
         iceCol *= mix(vec3(1.0), vec3(0.10, 0.24, 0.40), iceGap);
-        iceCol = mix(iceCol, vec3(0.94, 0.96, 1.0), iceSnow);
+        // (snow keeps the light in its own hollows, as on the slope: in the shade it was one flat plate)
+        iceCol = mix(iceCol, vec3(0.94, 0.96, 1.0) * (0.93 + iceT1.z * 0.8 + iceT2.z * 0.4 + (iceOld - 0.5) * 0.45), iceSnow);
         diffuseColor.rgb = iceCol;`)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
         #ifdef ICE_LITE
@@ -382,7 +383,7 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
           #else
           vec2 t = iceT1.xy * 0.9 + iceT2.xy * 0.32;
           #endif
-          t *= mix(1.0, 0.34, iceSnow);
+          t *= mix(1.0, 0.85, iceSnow);
           t += iceDimple * 0.24;
           iceN = normalize(iceN0 - iceT * t.x - iceB * t.y);
           normal = normalize((viewMatrix * vec4(iceN, 0.0)).xyz);
