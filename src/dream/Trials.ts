@@ -10,7 +10,25 @@ export function trialsFrom(params: URLSearchParams): Trials {
   const lines = params.get('lines') === '1';
   return { lines, halls: lines ? params.get('halls') !== '0' : params.get('halls') === '1',
     // (a campaign track is cut to the metre for the straight mountain, and a room's friends are on it)
-    winds: params.get('winds') === '1' && !params.has('track') && !params.has('room') };
+    winds: params.get('winds') === '1' && !params.has('track') && !params.has('room') && !params.has('host') };
+}
+
+/**
+ * Where a page that was opened with ?winds=1 has to go before track `id` is ridden (null: before the free mountain is):
+ * its new query, or null to stay. A track's times and ghosts are those of the straight mountain, so it is never ridden on the bent one.
+ */
+export function trackAddress(now: string, id: string | null): string | null {
+  const q = new URLSearchParams(now);
+  if (q.get('winds') !== '1' || q.has('room') || q.has('host') || q.has('track') === (id !== null)) return null;
+  if (id === null) q.delete('track'); else q.set('track', id);
+  return `?${q}`;
+}
+/** The same for a room: into `code`, or to open one ('', ?host=1). Friends are on the straight mountain. */
+export function meetAddress(now: string, code: string): string | null {
+  const q = new URLSearchParams(now);
+  if (!trialsFrom(q).winds) return null;
+  if (code) q.set('room', code); else q.set('host', '1');
+  return `?${q}`;
 }
 /** A name for the snow that is ridden with these on: runs kept on other snow are other runs. */
 export const trialName = (t: Trials): string => (t.lines ? 'lines' : '') + (t.halls ? 'halls' : '') + (t.winds ? 'winds' : '');

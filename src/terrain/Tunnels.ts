@@ -444,16 +444,26 @@ export class Tunnels {
       if (hits.some((f) => {
         if (AREA_KINDS.has(f.kind) || f.s - 6 > t.sb + CLEAR || f.s + Math.max(2, f.length) + 6 < t.sa - CLEAR) return false;
         const off = Math.abs(f.lateral - t.l) - f.width / 2;
-        return SHAPED_KINDS.has(f.kind) ? off < wide + CLEAR && off >= was : SINKING_KINDS.has(f.kind) && off < amp + TUBE_W + 3 + CLEAR;
+        return SHAPED_KINDS.has(f.kind) && off < wide + CLEAR && off >= was;
       })) continue;
       if (others.some((q) => q.id !== t.id && q.sa < t.sb + 12 && q.sb > t.sa - 12 && Math.abs(q.l - t.l) < this.sideOf(q) + wide + 4)) continue;
       if (!this.roadClear(t.sa, t.sb, t.l, wide)) continue;
       for (const turn of [first, -first] as (1 | -1)[]) {
         w.sweep = { turn, dips: DIPS };
-        if (this.smoothAlong(w)) return w;
+        if (!this.sinksBy(w, hits) && this.smoothAlong(w)) return w;
       }
     }
     return t;
+  }
+
+  /** Does a sweep's own line come so near a hit that sinks below the bare ground that its roof would open there? */
+  private sinksBy(t: Tunnel, hits: readonly Feature[]): boolean {
+    for (const f of hits) {
+      if (!SINKING_KINDS.has(f.kind)) continue;
+      const to = Math.min(t.sb, f.s + Math.max(2, f.length) + 6 + CLEAR);
+      for (let s = Math.max(t.sa, f.s - 6 - CLEAR); s <= to; s += 4) if (Math.abs(f.lateral - this.lineOf(t, s)) - f.width / 2 < TUBE_W + 3 + CLEAR) return true;
+    }
+    return false;
   }
 
   /** Is the ground along a sweep's own line fit for a tube: no hard lean across it, no step in it? */

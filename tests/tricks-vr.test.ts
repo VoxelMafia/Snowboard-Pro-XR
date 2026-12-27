@@ -180,6 +180,10 @@ describe('tricks from the body (seated, headset and hands)', () => {
     show('thrown flip', flip);
     expect(flip.crashed).toBeNull();
     expect(flip.flip).toBeGreaterThan(330);
+    const late = jump({ standing: true, throws: true, duck: crouched, twist: () => 0, pitch: ({ since }) => (since > 0.25 && since < 0.7 ? 40 * DEG : 0) });
+    show('thrown flip, late', late);
+    expect(late.crashed).toBeNull();
+    expect(late.flip).toBeGreaterThan(330);
   });
 
   it('no wind-up, no trick: straight airs stay straight, with or without hands, also when steering or braking with the shoulders', () => {

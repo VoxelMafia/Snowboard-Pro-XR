@@ -48,7 +48,8 @@ export interface RadioAudio {
   addEventListener(type: string, listener: () => void): void;
 }
 
-export type RadioState = 'off' | 'waiting' | 'connecting' | 'on' | 'retry';
+/** offline: the device has no connection; it plays on by itself when there is one again. */
+export type RadioState = 'off' | 'waiting' | 'connecting' | 'on' | 'retry' | 'offline';
 const RETRY_FIRST = 2000, RETRY_MAX = 30000;
 
 /**
@@ -75,7 +76,7 @@ export class Radio {
     const gesture = (): void => { if (this._state === 'waiting') this.start(); };
     window.addEventListener('pointerdown', gesture, { passive: true });
     window.addEventListener('keydown', gesture);
-    window.addEventListener('online', () => { if (this._state === 'retry') { this.wait = RETRY_FIRST; this.start(); } });
+    window.addEventListener('online', () => { if (this._state === 'retry' || this._state === 'offline') { this.wait = RETRY_FIRST; this.start(); } });
   }
 
   get state(): RadioState { return this._state; }
@@ -125,6 +126,7 @@ export class Radio {
   private start(): void {
     const a = this.element(), turn = ++this.turn;
     this.clear();
+    if (navigator.onLine === false) { this._state = 'offline'; return; }
     this._state = 'connecting';
     a.src = this.station.url;
     a.play().catch((e: unknown) => {
@@ -149,6 +151,7 @@ export class Radio {
 
   private retry(): void {
     if (this.timer !== null) return;
+    if (navigator.onLine === false) { this._state = 'offline'; return; }
     this._state = 'retry';
     this.timer = setTimeout(this.again, this.wait);
     this.wait = Math.min(RETRY_MAX, this.wait * 2);
