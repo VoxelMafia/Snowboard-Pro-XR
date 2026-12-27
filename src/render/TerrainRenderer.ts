@@ -9,6 +9,7 @@ import { addSnowCap } from './SnowCap';
 import { DrawnTiles } from './DrawnTiles';
 import { JoinedTiles } from './JoinedTiles';
 import { birchGeometry, boulderGeometry, isModelDetail, seracBlockGeometry, spruceGeometry, stumpGeometry } from './Models';
+import { makeIceMaterial } from './IceMaterial';
 import { makesWay } from './SeeThrough';
 import { spruceMaterial } from './SpruceMaterial';
 
@@ -458,12 +459,8 @@ export class TerrainRenderer {
     const rockPool = Math.max(1, ROCK_CAP * count);
     this.rocks = new THREE.InstancedMesh(boulderGeometry(3), rockMat, rockPool);
     this.rocksFar = new THREE.InstancedMesh(boulderGeometry(3, 'far'), rockMat, rockPool);
-    // Glacier ice: glassy, cold, faintly lit from within where the sun comes through it, with
-    // the snow that fell on the blocks after they tumbled still lying on their tops.
-    const iceMat = addSnowCap(
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0, flatShading: true, emissive: 0x1d5a80, emissiveIntensity: 0.45 }),
-      0.8, 'ice',
-    );
+    // Glacier ice: the same as in the ice walls.
+    const iceMat = makeIceMaterial({ desktop: isModelDetail() });
     this.iceBlocks = new THREE.InstancedMesh(seracBlockGeometry(), iceMat, rockPool);
     this.iceBlocksFar = new THREE.InstancedMesh(seracBlockGeometry(undefined, 'far'), iceMat, rockPool);
     const stumpMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
