@@ -7,11 +7,14 @@ import { LINES, lineOf } from '../../src/dream/Lines';
 import { lightOf, lightOff } from '../../src/dream/SplitLights';
 import type { WayPlan } from '../../src/dream/WayPlan';
 import { BAND, type Feature } from '../../src/terrain/FeaturePlacer';
+import { pushFromIce } from '../../src/terrain/IceWalls';
 import { TUBE_W, type Tunnel } from '../../src/terrain/Tunnels';
 import { type LineRide, rideLine, type RideWorld, rideWorld } from './lineRider';
 
 /** Speed a line is read and measured at, m/s; the height of a rider's eyes, m. */
 const PACE = 25, EYE = 1.7;
+/** Room every way leaves to a wall of ice or rock, m. */
+const WALL = 2.5;
 /** Speeds a rider comes to a split with, m/s. */
 export const ENTRY: readonly number[] = [18, 25, 32];
 
@@ -144,6 +147,16 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
         for (const t of was.features.tunnels.tunnels(q, b)) expect(t.sa > a.sb + 24 || t.sb < a.sa - 24 || Math.abs(t.l - a.l) > side + T.sideOf(t), `${at}: by the tunnel at ${t.sa.toFixed(0)}`).toBe(true);
       }
     }
+  });
+
+  it('keeps every way clear of the walls of ice and rock: nobody who follows one runs into them', () => {
+    const wrong: string[] = [], push = new Float64Array(2);
+    for (const w of plan.ways) for (let s = w.from; s <= w.to; s++) {
+      const l = plan.centre + w.off(s), k = Math.floor(s / 260), b = Math.round(l / BAND);
+      // (a wall may stand out over the seam to the next band)
+      for (let c = b - 1; c <= b + 1; c++) if (pushFromIce(now.features.iceWalls(k, c), s, l, ridden(w, s), WALL, height, push) > 0) { wrong.push(`${nameOf(plan, w)} at ${s}, ${w.off(s).toFixed(0)}`); s += 20; break; }
+    }
+    expect(wrong).toEqual([]);
   });
 
   it('puts its new hits on free ground, and leaves the ways out and the tracks alone', () => {

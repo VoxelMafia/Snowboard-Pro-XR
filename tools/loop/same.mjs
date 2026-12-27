@@ -12,6 +12,8 @@ const SCENES = [
   { name: 'autopilot', query: 'menu=0&view=third&autopilot&start=2200&lat=14', frames: 1500 },
   { name: 'eyes', query: 'menu=0&view=first&autopilot&start=5000&lat=40&time=0.6', frames: 900 },
   { name: 'keys', query: 'menu=0&view=third&start=1300&lat=-80', frames: 1500, keys: [[10, 'KeyT', 3], [30, 'KeyW', 30], [120, 'KeyA', 40], [180, 'KeyD', 60], [260, 'Space', 30], [292, 'KeyQ', 40], [300, 'KeyG', 20], [420, 'KeyC', 3], [500, 'KeyC', 3], [600, 'Space', 25], [626, 'KeyS', 40], [760, 'KeyU', 3], [900, 'KeyS', 90], [1100, 'KeyR', 30], [1200, 'KeyW', 30]] },
+  // (the mouse captured as a click would, looked about with, then let go by Esc)
+  { name: 'mouse', query: 'menu=0&view=third&start=1300&lat=-80', frames: 1100, call: [[20, 'const c = document.querySelector("canvas"); window.__hold = (on) => { Object.defineProperty(document, "pointerLockElement", { value: on ? c : null, configurable: true }); document.dispatchEvent(new Event("pointerlockchange")); }; window.__move = (x, y) => c.dispatchEvent(new MouseEvent("mousemove", { movementX: x, movementY: y })); __hold(true)'], [150, '__move(300, 0)'], [260, '__move(-500, 40)'], [420, '__move(150, -60)'], [620, '__move(400, 0)'], [760, '__move(-300, 100)'], [1000, '__hold(false)']], keys: [[30, 'KeyW', 30], [330, 'Space', 30], [500, 'KeyC', 3], [560, 'Space', 30]] },
   { name: 'walk', query: 'menu=0&view=third&start=1300&lat=-80', frames: 600, keys: [[20, 'KeyU', 3], [60, 'KeyW', 120], [200, 'KeyA', 60], [300, 'KeyU', 3], [360, 'KeyW', 30]] },
   { name: 'menu', query: '', frames: 900, call: [[60, '__game.menu.hide(); __game.menu.onPlay()'], [400, '__game.menu.onRestart()'], [500, '__game.flow.askUp()']], keys: [[200, 'KeyD', 60], [600, 'Escape', 3], [700, 'KeyA', 30]] },
   { name: 'saver', query: 'screensaver=2', frames: 900, keys: [[700, 'KeyX', 3]] },
@@ -44,11 +46,25 @@ const inPage = ([last, keys, calls, xr]) => {
   Date.now = () => 1.8e12 + (now || 0);
   Math.random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const key = (type, code) => dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+  // Where everything on the mountain stands and whether it shows (sleds, lifts, snow, lamps, friends), in one number.
+  // (not the tiles of the ground nor how many trees one holds: when they come goes by the wall clock)
+  const placed = (g) => {
+    const tiles = new Set([g.terrainView?.group, g.farView?.group, g.wholeView?.group]);
+    let sum = 0, n = 0;
+    const add = (o) => {
+      if (tiles.has(o)) return;
+      const p = o.position, q = o.quaternion;
+      sum += (p.x + 2 * p.y + 3 * p.z + 5 * q.x + 7 * q.y + 11 * q.z + (o.visible ? 13 : 0)) * (1 + ++n % 97);
+      for (const c of o.children) add(c);
+    };
+    add(g.scene);
+    return sum;
+  };
   const note = (g) => {
     const s = g.physics.state, m = g.camera.matrixWorld.elements;
     trace.push([up, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z, s.edgeAngle, s.spinAngle, s.flipAngle, s.grounded, s.crashed, s.holding, g.flow.state, g.tricks.score,
       m[0], m[5], m[10], m[12], m[13], m[14], g.camera.fov, g.camera.near, g.riderModel.root.visible, g.riderModel.root.matrixWorld.elements[12], g.scene.fog.density, g.menu.open, g.foot.active, g.heliRide.active, !!g.sledRide?.active, g.origin.x,
-      g.scene.children.length, (window.__lifts?.way.ridden ?? -1) >= 0].map((v) => (typeof v === 'number' ? v : String(v))).join(' '));
+      g.scene.children.length, (window.__lifts?.way.ridden ?? -1) >= 0, g.xr.active && g.xr.riding, up % 20 ? 0 : placed(g)].map((v) => (typeof v === 'number' ? v : String(v))).join(' '));
   };
   // (once the ride is on, the next frame comes as soon as the last is done, not at the screen's pace)
   const next = new MessageChannel(), waiting = [];
@@ -61,7 +77,7 @@ const inPage = ([last, keys, calls, xr]) => {
       shown = t; now = (now || 1000) + 1000 / 60;
       const g = window.__game;
       // (from the very first frame the game draws; how long it loads before that is chance)
-      if (up < 0 && g && performance.getEntriesByName('start: laid out').length > 0) { up = 0; seed = 7; now = 600000; if (xr) { const enter = document.querySelector('.vr-enter button'); enter.disabled = false; enter.click(); } }
+      if (up < 0 && g && performance.getEntriesByName('start: laid out').length > 0) { up = 0; seed = 7; now = 600000; if (xr) void g.xr.manager.start(); }
       if (up >= 0) {
         if (up > 0) note(g);
         for (const [at, code, held] of keys) { if (up === at) key('keydown', code); if (up === at + held) key('keyup', code); }
@@ -91,7 +107,7 @@ const seen = (trace) => {
     const v = line.split(' ');
     if (v.length < 30) { all.add(line); continue; }
     all.add(v[13]); all.add(v[23] === 'true' ? 'rider seen' : 'own eyes');
-    for (const [i, name] of [[11, 'crashed'], [26, 'menu'], [27, 'on foot'], [28, 'flying'], [29, 'driving'], [32, 'up a lift']]) if (v[i] === 'true') all.add(name);
+    for (const [i, name] of [[11, 'crashed'], [26, 'menu'], [27, 'on foot'], [28, 'flying'], [29, 'driving'], [32, 'up a lift'], [33, 'in the headset']]) if (v[i] === 'true') all.add(name);
   }
   return [...all].join(', ');
 };
