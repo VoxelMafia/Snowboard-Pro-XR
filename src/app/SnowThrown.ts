@@ -65,7 +65,7 @@ export function makeSnowThrown(deps: SnowThrownDeps) {
       const edge = Math.abs(s.edgeAngle);
       const skid = Math.abs(Math.sin(physics.lastSlip));
       // (A slash in deep snow throws its wall of snow whatever the speed.)
-      const strength = Math.max(Math.min(1, Math.max(Math.max(0, edge - 0.14) * 1.6, skid * 1.15)) * Math.min(1, speed / 11), speed > 1 ? physics.slash : 0);
+      const strength = Math.max(Math.min(1, Math.max(Math.max(0, edge - 0.14) * 1.6, skid * 1.15)) * Math.min(1, speed / 11) * (1 + 0.35 * physics.drive), speed > 1 ? physics.slash : 0);
       if (strength > 0.02) {
         const spraySign = Math.abs(s.edgeAngle) > 0.06 ? -Math.sign(s.edgeAngle) : 1;
         side.crossVectors(s.forward, gs.normal).normalize().multiplyScalar(spraySign);
