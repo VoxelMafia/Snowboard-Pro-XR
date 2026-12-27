@@ -30,7 +30,7 @@ export interface Rail {
   /** A fallen trunk: how much thicker than a tube it is, m. A body passing at its height is turned aside by it too (0: nothing to run into). */
   thick: number;
   /** The old ropeway's cable: how high its lower end hangs on a pylon, and its upper one by the ruined station's crib, m over the snow (0 = none there). */
-  mast?: { end: number; crib: number };
+  mast?: { end: number; crib: number; /** The lowest snow under that crib, world height: its walls reach down to there. */ foot: number };
 }
 
 export type RailSurface = 'metal' | 'wood';
