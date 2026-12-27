@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { SnowPuffs } from '../living/SnowPuffs';
-import { pushOut } from '../living/Vehicles';
+import { overBase, pushOut } from '../living/Vehicles';
 import { Doing, type Motion } from '../net/Motion';
 import type { DrivePose } from '../render/RiderModel';
 import { wrapAngle } from '../vr/Stance';
@@ -43,6 +43,12 @@ const PATIENCE = 6;
 const JOLT = 3;
 const HOP = 0.55;
 const STOP: SledHands = { gas: 0, brake: 0.6, steer: 0, halt: true }, OFF: SledHands = { gas: 0, brake: 1, steer: 0, halt: true };
+
+/** Puts a rider who is inside the snowmobile at `at` back outside; true on a hit. */
+function meets(pos: THREE.Vector3, vel: THREE.Vector3, at: THREE.Vector3, q: THREE.Quaternion, yaw: number, vx: number, vz: number): boolean {
+  const up = overBase(pos, at.x, at.y, at.z, q);
+  return up > -0.5 && up < BODY.top && pushOut(pos, vel, at.x, at.z, yaw, BODY.hw, BODY.hd, vx, vz);
+}
 
 /** The one of a friend in the room. */
 class Theirs {
@@ -240,12 +246,8 @@ export class SledRide {
   /** Put a rider at `pos` (world) who is inside one of them back outside; true on a hit. */
   pushRider(pos: THREE.Vector3, vel: THREE.Vector3): boolean {
     let hit = false;
-    for (const p of this.o.park.all) {
-      if (p.here && pos.y > p.at.y - 0.5 && pos.y < p.at.y + BODY.top && pushOut(pos, vel, p.at.x, p.at.z, p.yaw, BODY.hw, BODY.hd, 0, 0)) hit = true;
-    }
-    for (const t of this.theirs) {
-      if (t.on && pos.y > t.at.y - 0.5 && pos.y < t.at.y + BODY.top && pushOut(pos, vel, t.at.x, t.at.z, t.yaw, BODY.hw, BODY.hd, t.v.x, t.v.z)) hit = true;
-    }
+    for (const p of this.o.park.all) if (p.here && meets(pos, vel, p.at, p.q, p.yaw, 0, 0)) hit = true;
+    for (const t of this.theirs) if (t.on && meets(pos, vel, t.at, t.q, t.yaw, t.v.x, t.v.z)) hit = true;
     return hit;
   }
 

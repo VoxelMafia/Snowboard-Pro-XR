@@ -54,9 +54,10 @@ const fade = (b, a, d, hold = 0) => b.map((v, i) => { const t = i / R; return v 
 function save(name, x, peak, rms) {
   let top = 0, sum = 0;
   for (const v of x) { top = Math.max(top, Math.abs(v)); sum += v * v; }
-  // Loops by how loud they are, single hits by their peak; what sticks out is rounded off.
+  // Loops by how loud they are, single hits by their peak. Only what sticks out of a loop is rounded off: a hit pressed
+  // against the ceiling sounds broken.
   const g = rms ? rms / Math.sqrt(sum / x.length) : peak / top;
-  const pcm = Int16Array.from(x, (v) => 32767 * 0.95 * Math.tanh((v * g) / 0.95));
+  const pcm = Int16Array.from(x, (v) => 32767 * (rms ? 0.95 * Math.tanh((v * g) / 0.95) : v * g));
   const end = Math.min(400, pcm.length);
   if (!rms) for (let i = 0; i < end; i++) pcm[pcm.length - 1 - i] *= i / end;
   const raw = path.join(os.tmpdir(), `${name}.raw`);
@@ -92,29 +93,31 @@ function grinding(s, piece) {
   return x.slice(step, step + Math.round(s * R));
 }
 const board = [[142, 0.03, 1], [231, 0.024, 0.8], [388, 0.016, 0.55], [610, 0.01, 0.3]];
+/** Skateboard trucks screech where a snowboard's wide base hums: the shrill part (from 1 kHz up) goes down, the body comes up. */
+const dull = (x, f = 1000) => { const low = filt(filt(x, 'low', f), 'low', f * 2.4), body = filt(x, 'band', 430, 0.7); return low.map((v, i) => v + 0.9 * body[i] + 0.13 * x[i]); };
 
 seed = 11; // Scraping along.
-save('rail_scrape', grinding(5.4, 0.36), 0, 0.15);
+save('rail_scrape', dull(grinding(5.4, 0.36)), 0, 0.14);
 seed = 12; // The tube singing under it, in the notes the recorded rail has. They stay: the speed only decides how loud.
 {
-  const s = 5.4, drive = filt(grinding(s, 0.36), 'high', 400);
-  const x = modes(drive, [[193, 0.05, 0.5], [290, 0.07, 0.9], [689, 0.05, 0.5], [1162, 0.05, 0.6], [1356, 0.05, 0.6], [1905, 0.04, 0.5], [2174, 0.04, 0.6], [2490, 0.05, 0.8], [2648, 0.04, 0.6], [3789, 0.03, 0.4], [4920, 0.02, 0.3]]);
+  const s = 5.4, drive = filt(grinding(s, 0.36), 'high', 150);
+  const x = modes(drive, [[193, 0.05, 1], [290, 0.06, 1], [434, 0.05, 0.6], [689, 0.04, 0.5], [1162, 0.03, 0.25], [1356, 0.025, 0.2], [2174, 0.02, 0.06], [2490, 0.02, 0.05]]);
   save('rail_ring', x, 0, 0.13);
 }
 for (const [k, from] of [[1, 12.075], [2, 4.085]]) {
   seed = 20 + k; // Getting on: the recorded clank, and a snowboard's wide wooden slap under it (a skateboard has none).
-  const x = cut(from, from + 0.75), slap = modes(hit(0.3, 2.2, 1), board);
+  const x = dull(cut(from, from + 0.75), 1500), slap = modes(hit(0.3, 2.2, 1), board);
   let at = 0;
   while (Math.abs(x[at]) < 0.15 * top(x)) at++;
-  const y = add(buf(0.7), x.slice(Math.max(0, at - 40)), 1.5 / top(x));
+  const y = add(buf(0.7), x.slice(Math.max(0, at - 40)), 1 / top(x));
   add(y, slap, 0.5 / top(slap));
   // A long free tube rings on longer than the short rail in the recording.
-  const on = modes(hit(0.7, 0.35, 3), [[290, 0.2, 0.7], [689, 0.17, 0.7], [1162, 0.16, 1], [1356, 0.13, 0.7], [2174, 0.1, 0.7], [2490, 0.09, 0.7], [3789, 0.06, 0.4]].map(([f, d, g]) => [f * (k === 1 ? 1 : 1.07), d, g]));
+  const on = modes(hit(0.7, 0.35, 3), [[290, 0.2, 1], [434, 0.16, 0.7], [689, 0.14, 0.7], [1162, 0.1, 0.45], [1356, 0.08, 0.3], [2174, 0.05, 0.12], [2490, 0.04, 0.1]].map(([f, d, g]) => [f * (k === 1 ? 1 : 1.07), d, g]));
   add(y, on, 0.42 / top(on));
-  save(`rail_on_${k}`, fade(y, 0.0003, 0.2, 0.2), 2.1);
+  save(`rail_on_${k}`, fade(y, 0.001, 0.2, 0.2), 0.95);
 }
 // Off the end: the last of the grind, let go, and the rail ringing after it.
-save('rail_off', fade(cut(5.52, 6.3), 0.012, 0.2, 0.1), 0.75);
+save('rail_off', fade(dull(cut(5.52, 6.3)), 0.02, 0.2, 0.1), 0.7);
 
 // ---- Wood --------------------------------------------------------------------------------------------------------
 const trunk = [[118, 0.045, 1], [204, 0.035, 0.9], [357, 0.022, 0.6], [590, 0.012, 0.4], [930, 0.006, 0.25]];
@@ -139,26 +142,26 @@ seed = 42;
 const weight = (s, from, to, d) => { let p = 0; return fade(fill(s, (t) => { p += (2 * Math.PI * (to + (from - to) * Math.exp(-t / 0.035))) / R; return Math.sin(p); }), 0.003, d); };
 for (const k of [1, 2]) {
   seed = 50 + k; // Deep powder: no crack at all, a soft whump, and the snow thrown up settling.
-  const s = 1.1, x = weight(s, 92 + 8 * k, 44, 0.11), n = fill(s, noise);
+  const s = 1.1, x = weight(s, 120 + 8 * k, 74, 0.08).map((v) => v * 0.45), n = fill(s, noise);
   // (the whump sits at 200 to 700 Hz as well: a headset's or a laptop's speakers play nothing of the deep part)
-  add(x, fade(filt(filt(n, 'low', 700), 'high', 150), 0.007, 0.085, 0.01), 4.2);
+  add(x, fade(filt(filt(n, 'low', 620), 'high', 130), 0.012, 0.09, 0.01), 4.2);
   add(x, fade(filt(filt(fill(s, noise), 'low', 1700), 'high', 300), 0.028, 0.17, 0.02), 1.5);
   add(x, times(fade(filt(filt(grains(s, 2600), 'band', 3200, 0.6), 'high', 1200), 0.07, 0.24, 0.05), sway(s, 14, 0.4)), 1.1);
-  save(`land_powder_${k}`, x, 0.92);
+  save(`land_powder_${k}`, filt(x, 'high', 60), 0.8);
 }
 for (const k of [1, 2]) {
   seed = 60 + k; // Firm snow: the flat board slaps, the crust crunches under the edges.
   const s = 0.8, slap = modes(hit(s, 1.3, 2), board.map(([f, d, g]) => [f * (0.94 + 0.08 * k), d * 1.25, g]));
-  const top = slap.reduce((a, v) => Math.max(a, Math.abs(v)), 0), x = add(weight(s, 118, 55, 0.07), slap, 0.95 / top);
+  const top = slap.reduce((a, v) => Math.max(a, Math.abs(v)), 0), x = add(weight(s, 140, 82, 0.05).map((v) => v * 0.5), slap, 0.8 / top);
   add(x, fade(filt(fill(s, noise), 'band', 330, 0.6), 0.003, 0.065), 2.2);
-  add(x, fade(filt(fill(s, noise), 'band', 1700, 0.5), 0.0008, 0.034), 1);
-  add(x, fade(modes(grains(s, 1500), [[1900, 0.002, 1], [3300, 0.0015, 0.9], [5200, 0.001, 0.7]]), 0.004, 0.13, 0.03), 0.6);
-  save(`land_firm_${k}`, x, 0.92);
+  add(x, fade(filt(fill(s, noise), 'band', 1100, 0.5), 0.002, 0.034), 0.8);
+  add(x, fade(modes(grains(s, 1500), [[1100, 0.003, 1], [1900, 0.002, 0.8], [3300, 0.0015, 0.4]]), 0.006, 0.13, 0.03), 0.5);
+  save(`land_firm_${k}`, filt(x, 'high', 60), 0.8);
 }
-seed = 71; // Under both when it comes from high up: felt more than heard.
+seed = 71; // Under both when it comes from high up. Nothing much under 60 Hz: small speakers only rattle on it.
 {
-  const s = 1.2, x = weight(s, 84, 34, 0.24);
-  add(x, fade(filt(fill(s, noise), 'low', 130), 0.006, 0.2), 3.2);
-  add(x, fade(filt(fill(s, noise), 'band', 260, 0.7), 0.004, 0.09), 2.6);
-  save('land_big', x, 0.95);
+  const s = 1.2, x = weight(s, 128, 66, 0.13).map((v) => v * 0.8);
+  add(x, fade(filt(fill(s, noise), 'low', 240), 0.01, 0.16), 3);
+  add(x, fade(filt(fill(s, noise), 'band', 330, 0.7), 0.008, 0.11), 2.4);
+  save('land_big', filt(filt(x, 'high', 58), 'high', 45), 0.8);
 }

@@ -29,6 +29,14 @@ const sample = (): GroundSample => ({ height: 0, normal: new THREE.Vector3(), su
 interface Inside { carriers: { solid: { mesh: THREE.InstancedMesh; live: THREE.InstancedBufferAttribute } }[]; base: THREE.Vector3; spec: { hang: number; fast: number }; loopTime: number }
 
 describe('the gondola and the chairlift', () => {
+  // (three gives a lit mesh without normals another shader, so the one made behind the loading screen would not be the one drawn)
+  it('have normals in all that is lit before they stand anywhere', () => {
+    for (const lift of [new Gondola(hill, slope, () => 0, true), new ChairLift(hill, slope, () => 0, true)]) lift.group.traverse((o) => {
+      const m = o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+      // (three points: the glass of a station that has none)
+      if (m.isMesh && m.material.isMeshStandardMaterial && !m.material.flatShading && m.geometry.getAttribute('position').count > 3) expect(Object.keys(m.geometry.attributes)).toContain('normal');
+    });
+  });
   it('are drawn in detail near by and with a few shapes far off', () => {
     const all: [string, (how: 'fine' | 'light' | 'far') => Shape, number, number][] = [
       ['cabin', cabinShape, 4500, 160], ['chair', chairShape, 3000, 80],

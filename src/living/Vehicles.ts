@@ -70,8 +70,22 @@ export function pushOut(pos: THREE.Vector3, vel: THREE.Vector3, x: number, z: nu
   return true;
 }
 
+/**
+ * How high `pos` is over the plane a thing at (x, y, z), tilted by q, stands on, m. (On a slope a long body's lower end lies
+ * metres under its middle: measured from the middle, a rider coming from below went straight through that end.)
+ */
+export function overBase(pos: THREE.Vector3, x: number, y: number, z: number, q: THREE.Quaternion): number {
+  const up = 1 - 2 * (q.x * q.x + q.z * q.z);
+  return pos.y - y + (2 * (q.x * q.y - q.w * q.z) * (pos.x - x) + 2 * (q.y * q.z + q.w * q.x) * (pos.z - z)) / Math.max(0.3, up);
+}
+
+/** The snowcat's shape in boxes: how far ahead of its middle each one's middle is, half width, half length, height. The blade in front and the tiller behind reach far in under the cab, so that nobody is pushed from one into the next. */
+const CAT = [[-0.3, 2.15, 3, 3.1], [2.7, 2.5, 1.7, 1.2], [-2.15, 2.1, 2.15, 0.75]] as const;
+/** Numbers of a body in the list. */
+const BODY = 11;
+
 export class Vehicles {
-  /** Solid bodies this frame: x, z, yaw, half width, half length, base y, top y, velocity x, z (world). */
+  /** Solid bodies this frame: x, z, yaw, half width, half length, base y, height, velocity x, z (world), and how its base rises along x and z. */
   private readonly bodies: Float64Array;
   private nBodies = 0;
   private catPrevX = NaN;
@@ -103,6 +117,7 @@ export class Vehicles {
   private readonly xz = new Float64Array(2);
   private readonly m4 = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
+  private readonly catQ = new THREE.Quaternion();
   private readonly e = new THREE.Euler(0, 0, 0, 'YXZ');
   private readonly p = new THREE.Vector3();
   private readonly one = new THREE.Vector3(1, 1, 1);
@@ -132,7 +147,7 @@ export class Vehicles {
     this.cat.root.matrixAutoUpdate = false;
     this.group.add(this.cat.root, this.heli.root);
     for (let i = 0; i < n; i++) this.sledState.push({ s: -1e9, l: 0, dir: 1, speed: 0, phase: 0, x: 0, y: 0, z: 0, yaw: 0 });
-    this.bodies = new Float64Array((n + 2) * 9);
+    this.bodies = new Float64Array((n + CAT.length + 1) * BODY);
     this.catState = { s: -1e9, l: 0, dir: -1, speed: 3, phase: 0, x: 0, y: 0, z: 0, yaw: 0 };
   }
 
@@ -339,11 +354,13 @@ export class Vehicles {
     }
   }
 
-  private body(x: number, z: number, yaw: number, hw: number, hd: number, y0: number, y1: number, vx: number, vz: number): void {
-    const o = this.nBodies * 9;
-    if (o + 9 > this.bodies.length) return;
-    const b = this.bodies;
-    b[o] = x; b[o + 1] = z; b[o + 2] = yaw; b[o + 3] = hw; b[o + 4] = hd; b[o + 5] = y0; b[o + 6] = y1; b[o + 7] = vx; b[o + 8] = vz;
+  /** One more solid box, `ahead` m in front of (x, y, z), standing on the plane q tilts (none: level). */
+  private body(x: number, z: number, yaw: number, hw: number, hd: number, y: number, tall: number, vx: number, vz: number, q: THREE.Quaternion | null = null, ahead = 0): void {
+    const o = this.nBodies * BODY;
+    if (o + BODY > this.bodies.length) return;
+    const b = this.bodies, up = q ? Math.max(0.3, 1 - 2 * (q.x * q.x + q.z * q.z)) : 1, dx = Math.sin(yaw) * ahead, dz = Math.cos(yaw) * ahead;
+    const gx = q ? -2 * (q.x * q.y - q.w * q.z) / up : 0, gz = q ? -2 * (q.y * q.z + q.w * q.x) / up : 0;
+    b[o] = x + dx; b[o + 1] = z + dz; b[o + 2] = yaw; b[o + 3] = hw; b[o + 4] = hd; b[o + 5] = y + gx * dx + gz * dz; b[o + 6] = tall; b[o + 7] = vx; b[o + 8] = vz; b[o + 9] = gx; b[o + 10] = gz;
     this.nBodies++;
   }
 
@@ -351,8 +368,8 @@ export class Vehicles {
   pushRider(pos: THREE.Vector3, vel: THREE.Vector3): boolean {
     let hit = false;
     for (let k = 0; k < this.nBodies; k++) {
-      const b = this.bodies, o = k * 9;
-      if (pos.y < b[o + 5]! - 0.5 || pos.y > b[o + 6]!) continue;
+      const b = this.bodies, o = k * BODY, up = pos.y - b[o + 5]! - b[o + 9]! * (pos.x - b[o]!) - b[o + 10]! * (pos.z - b[o + 1]!);
+      if (up < -0.5 || up > b[o + 6]!) continue;
       if (pushOut(pos, vel, b[o]!, b[o + 1]!, b[o + 2]!, b[o + 3]!, b[o + 4]!, b[o + 7]!, b[o + 8]!)) hit = true;
     }
     return hit;
@@ -395,7 +412,7 @@ export class Vehicles {
         if (first) this.onGround(v, 1.2, 0.6);
         this.sledOut?.(i, v.x, v.y, v.z, this.q, v.yaw, v.speed, dt, true);
       } else if (first) this.sledOut?.(i, 0, 0, 0, this.q, 0, 0, dt, false);
-      this.body(v.x, v.z, v.yaw, 0.7, 1.5, v.y, v.y + 1.4, Math.sin(v.yaw) * v.speed, Math.cos(v.yaw) * v.speed);
+      this.body(v.x, v.z, v.yaw, 0.7, 1.5, v.y, 1.4, Math.sin(v.yaw) * v.speed, Math.cos(v.yaw) * v.speed, this.q);
       if (this.puffs && v.x !== 1e9 && this.rnd() < dt * 14) {
         const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
         this.puffs.puff(v.x - fx * 1.6, v.y + 0.3, v.z - fz * 1.6, -fx * 3, 2.5, -fz * 3, 0.8, 2.2, 1.2);
@@ -453,11 +470,11 @@ export class Vehicles {
       c.phase += dt * 0.05;
     }
     // (while its snow is still being made it waits where it was, or is not out yet)
-    if (this.onGround(c, 3, 2)) { this.cat.root.matrix.copy(this.m4); this.cat.root.matrixWorldNeedsUpdate = true; }
+    if (this.onGround(c, 3, 2)) { this.cat.root.matrix.copy(this.m4); this.catQ.copy(this.q); this.cat.root.matrixWorldNeedsUpdate = true; }
     this.cat.root.visible = c.x !== 1e9;
     const cvx = dt > 0 && this.catPrevX === this.catPrevX ? (c.x - this.catPrevX) / dt : 0, cvz = dt > 0 && this.catPrevZ === this.catPrevZ ? (c.z - this.catPrevZ) / dt : 0;
     this.catPrevX = c.x; this.catPrevZ = c.z;
-    if (Math.hypot(cvx, cvz) < 40) this.body(c.x, c.z, c.yaw, 2.2, 3.4, c.y, c.y + 3.8, cvx, cvz);
+    if (Math.hypot(cvx, cvz) < 40) for (const [ahead, hw, hd, tall] of CAT) this.body(c.x, c.z, c.yaw, hw, hd, c.y, tall, cvx, cvz, this.catQ, ahead);
     // Its tracks run as far as it goes (set down somewhere new, it has not driven there).
     this.slope.toWorldXZ(riderS, riderL, this.xz);
     this.cat.update(dt, Math.hypot(cvx, cvz) < 40 ? Math.hypot(cvx, cvz) * dt : 0, Math.hypot(this.xz[0]! - c.x, this.xz[1]! - c.z));
@@ -478,7 +495,7 @@ export class Vehicles {
     this.heli.update(dt, Math.hypot(this.xz[0]! - hx, this.xz[1]! - hz));
     const alt = hy - this.height(hx, hz);
     // Set down (or hovering low): solid round its cabin and skids; up in the air, out of reach.
-    if (alt < 4) this.body(hx, hz, this.heliYaw, 1.5, 3, hy, hy + 3.5, this.hv.x, this.hv.z);
+    if (alt < 4) this.body(hx, hz, this.heliYaw, 1.5, 3, hy, 3.5, this.hv.x, this.hv.z);
     if (this.puffs && alt < 32 && this.rnd() < dt * 10) {
       const g = this.height(hx, hz);
       if (g === g) this.puffs.puff(hx + (this.rnd() - 0.5) * 10, g + 0.5, hz + (this.rnd() - 0.5) * 10, (this.rnd() - 0.5) * 8, 1, (this.rnd() - 0.5) * 8, 2, 5, 2);
