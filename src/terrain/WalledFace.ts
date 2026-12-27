@@ -23,6 +23,8 @@ const LANE = 12.5;
 export const FOOT = 2;
 /** Half the way that stays open down every bed that lets a hollow out (WaysOut), m: between walls, and beside a rail. */
 const BED_WALL = 13, BED_RAIL = 9, BED_CUT = 6;
+/** A wall's gap reaches so far to either side of where it has to be, m. */
+export const GAP = FOOT + BED_CUT;
 /** From this far above, m, a wall has to be in sight, from an eye this high. */
 export const SIGHT = 90;
 const EYE = 1.9;
@@ -288,18 +290,19 @@ export abstract class WalledFace {
     if (this.open(k, b)) this.raise(k, b, [...this.around(k, b), ...own.hits], lines);
     // (what is left of a cut wall keeps its number, so the walls that stay are the same as ever)
     const plans: IceWallPlan[] = [];
+    const gaps = this.dams(lines);
     let n = lines.length;
-    lines.forEach((path, i) => this.cut(path).forEach((run, q) => plans.push({ id: (k * 64 + (q === 0 ? i : n++)) * 65536 + (b + 32768), path: run, ...(this.stone ? { stone: true } : {}), ...(path[0]!.on || path.at(-1)!.on ? { on: [path[0]!.on === true && run[0]!.s === path[0]!.s, path.at(-1)!.on === true && run.at(-1)!.s === path.at(-1)!.s] as const } : {}) })));
+    lines.forEach((path, i) => this.cut(path, gaps).forEach((run, q) => plans.push({ id: (k * 64 + (q === 0 ? i : n++)) * 65536 + (b + 32768), path: run, ...(this.stone ? { stone: true } : {}), ...(path[0]!.on || path.at(-1)!.on ? { on: [path[0]!.on === true && run[0]!.s === path[0]!.s, path.at(-1)!.on === true && run.at(-1)!.s === path.at(-1)!.s] as const } : {}) })));
     return (sheet.plans = plans);
   }
 
-  /** Where along a wall (`path`, a point every few metres) it would shut the way down and has to have a gap. */
-  protected dams(_path: readonly Point[]): readonly Point[] { return NO_DAMS; }
+  /** Where the section's walls would shut the way down and have to have a gap. */
+  protected dams(_lines: readonly (readonly Point[])[]): readonly Point[] { return NO_DAMS; }
 
   /** What is left of a wall where the ways out of the hollows, and its own gaps, go through it: the pieces beside them. */
-  private cut(path: Point[]): Point[][] {
-    const all = between(path), gaps = this.dams(all);
-    const clear = (p: Point): boolean => this.shape.wayOff(p.s, p.l) >= p.w / 2 + FOOT + BED_CUT && gaps.every((g) => Math.hypot(p.s - g.s, p.l - g.l) >= FOOT + BED_CUT);
+  private cut(path: Point[], gaps: readonly Point[]): Point[][] {
+    const all = between(path);
+    const clear = (p: Point): boolean => this.shape.wayOff(p.s, p.l) >= p.w / 2 + FOOT + BED_CUT && gaps.every((g) => Math.hypot(p.s - g.s, p.l - g.l) >= GAP);
     if (all.every(clear)) return [path];
     const runs: Point[][] = [[]];
     for (const p of all) if (clear(p)) runs.at(-1)!.push(p); else if (runs.at(-1)!.length) runs.push([]);

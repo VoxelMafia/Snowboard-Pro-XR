@@ -3,8 +3,9 @@ import { lineOf } from '../dream/Lines';
 import { BAND, type Feature } from './FeaturePlacer';
 import { gather, type IceWall } from './IceWalls';
 import { read } from './halls/Cave';
+import { drain } from './Drains';
 import { closing, type Joint, joints, PASS, rimKey, rims } from './CanyonRims';
-import { between, CELL, FOOT, type Free, type Gorge, LEFT, type Own, type Point, smooth, WalledFace } from './WalledFace';
+import { between, CELL, FOOT, type Free, GAP, type Gorge, LEFT, type Own, type Point, smooth, WalledFace } from './WalledFace';
 
 /**
  * The canyon side: black volcanic rock in deep snow, laid as fins and columns stand in Bryce or Moab. Wherever the hits leave room
@@ -29,8 +30,8 @@ const FLIES = 30;
 const THIN = 5;
 /** And so far off the line before a hall's way in and after its way out, m: how far to either side, up and down. */
 const BY_MOUTH = 18, BEFORE = 70, AFTER = 100;
-/** A wall is open where it would hold a rider in a dip deeper than this, m; beyond its ends so far on nothing may stand in the way out. */
-const DAM = 1.6, ROUND_END = 10;
+/** A wall is open where it would hold a rider in a dip deeper than this, m; past a seam it is taken to go on for so far. */
+const DAM = 1.6, ON = 24;
 /** Most lines of rail in a section. */
 const LINES = 3;
 
@@ -154,30 +155,48 @@ export class CanyonFace extends WalledFace {
   }
 
   /**
-   * Where a wall stands across the lowest way down: the snow along its foot dips there, rises again to both hands before it comes
-   * to an end of the wall, and does not run off away from it. Whoever came down into that would not come out.
+   * Where walls shut the way down: from every dip along their feet water is let run over the snow. Where it stands before it gets
+   * round them, whoever comes down there would not come out. There the wall is open where the water would go without it.
    */
-  protected override dams(path: readonly Point[]): readonly Point[] {
-    const out: Point[] = [], n = path.length, past = Math.ceil(ROUND_END / 4), snow = (s: number, l: number): number => this.fp.runY(s) + this.fp.groundOffset(s, l);
-    if (n < 3) return out;
-    // (the middle line, and straight on past both ends: that is where riders go round it, or where the next section has it)
-    const at = (i: number, off: number): number => {
-      const c = Math.max(0, Math.min(n - 1, i)), a = path[Math.max(0, c - 1)]!, b = path[Math.min(n - 1, c + 1)]!, p = path[c]!, d = Math.hypot(b.s - a.s, b.l - a.l) || 1, us = (b.s - a.s) / d, ul = (b.l - a.l) / d;
-      return snow(p.s + us * 4 * (i - c) - ul * off, p.l + ul * 4 * (i - c) + us * off);
+  protected override dams(lines: readonly (readonly Point[])[]): readonly Point[] {
+    const gaps: Point[] = [], all = lines.map((path) => between(path)), snow = (s: number, l: number): number => this.fp.runY(s) + this.fp.groundOffset(s, l);
+    // (over a seam a wall goes on straight)
+    const rock = all.flatMap((path, i) => {
+      const a = path[0]!, z = path[path.length - 1]!, more: Point[] = [];
+      for (let u = 4; u <= ON; u += 4) { if (lines[i]![0]!.on) more.push({ ...a, s: a.s - u }); if (lines[i]!.at(-1)!.on) more.push({ ...z, s: z.s + u }); }
+      return [...path, ...more];
+    });
+    const open = (p: Point): boolean => gaps.some((g) => Math.hypot(p.s - g.s, p.l - g.l) < GAP);
+    const wall = (s: number, l: number): Point | null => {
+      let best: Point | null = null, near = Infinity;
+      for (const p of rock) { const d = Math.hypot(p.s - s, p.l - l) - p.w / 2 - FOOT; if (d < Math.min(0, near) && !open(p)) { near = d; best = p; } }
+      return best;
     };
-    for (const side of [-1, 1]) {
-      const foot: number[] = [];
-      for (let i = -past; i < n + past; i++) foot.push(at(i, side * (path[Math.max(0, Math.min(n - 1, i))]!.w / 2 + FOOT)));
-      for (let q = past; q < n + past; q++) {
-        const y = foot[q]!, i = q - past, w = path[i]!.w / 2 + FOOT;
-        if (foot[q - 1]! < y || foot[q + 1]! <= y) continue;
-        // How far up it is to either hand before it goes down again below this.
-        const rise = (step: number): number => { let top = 0; for (let e = q + step; e >= 0 && e < foot.length && foot[e]! >= y; e += step) top = Math.max(top, foot[e]! - y); return top; };
-        if (Math.min(rise(-1), rise(1)) < DAM || at(i, side * (w + 6)) < y || at(i, side * (w + 14)) < y) continue;
-        out.push(path[i]!);
+    const solid = (s: number, l: number): boolean => wall(s, l) !== null;
+    for (const path of all) for (const side of [-1, 1]) {
+      const foot = path.map((p, i) => {
+        const a = path[Math.max(0, i - 1)]!, b = path[Math.min(path.length - 1, i + 1)]!, d = Math.hypot(b.s - a.s, b.l - a.l) || 1;
+        // (in a bend, or where another wall is near, a little farther off)
+        let s = 0, l = 0;
+        for (let more = 0; more <= 6 && (more === 0 || solid(s, l)); more += 1.5) { const off = side * (p.w / 2 + FOOT + 0.5 + more); s = p.s - ((b.l - a.l) / d) * off; l = p.l + ((b.s - a.s) / d) * off; }
+        return { s, l, y: snow(s, l) };
+      });
+      for (let i = 0; i < foot.length; i++) {
+        const { s, l, y } = foot[i]!;
+        if ((i > 0 && foot[i - 1]!.y < y) || (i + 1 < foot.length && foot[i + 1]!.y <= y) || solid(s, l)) continue;
+        // (one gap may only let it run as far as the next wall)
+        for (let tries = 0; tries < 4 && drain(s, l, snow, solid, DAM).depth > DAM; tries++) {
+          const free = drain(s, l, snow, null), n = gaps.length;
+          // (the mountain has shallow dips of its own)
+          if (free.depth > DAM / 2 && drain(s, l, snow, solid, free.depth + DAM).depth <= free.depth + DAM) break;
+          const across: Point[] = [];
+          for (let q = 0; q < free.way.length; q += 2) { const p = wall(free.way[q]!, free.way[q + 1]!); if (p) across.push(p); else if (across.length > 0) break; }
+          gaps.push(...across);
+          if (gaps.length === n) break;
+        }
       }
     }
-    return out;
+    return gaps;
   }
 
   /** How high its rock stands so far down. */

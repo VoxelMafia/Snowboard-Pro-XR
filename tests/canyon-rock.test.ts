@@ -158,7 +158,7 @@ describe("the canyon's rock", () => {
   }, 120000);
 
   it('never dams the way down: whoever comes down into a dip beside a wall gets on from there', () => {
-    // (as far round as it takes to come out lower down; the first two were shut in, 20 and 11 m deep)
+    // (as far round as it takes to come out lower down; the first four were shut in, up to 20 m deep, the second by a wall down the floor of its gully)
     const G = 2, N = 64, h = new Float64Array(N * N), wall = new Uint8Array(N * N), out = new Vector3();
     // Water runs in from everywhere until it stands still: where it stands over the snow nobody comes out.
     const fill = (walls: boolean): Float64Array => {
@@ -176,7 +176,7 @@ describe("the canyon's rock", () => {
       }
       return full;
     };
-    for (const [s0, l0] of [[11022, 78492], [1938, 78758], [2044, 78838], [2300, 79800]] as const) {
+    for (const [s0, l0] of [[11022, 78492], [11805, 78506], [1938, 78758], [2044, 78838], [2300, 79800]] as const) {
       for (const k of [-1, 0, 1]) for (const b of [-1, 0, 1]) fp.iceWalls(Math.floor(s0 / 260) + k, Math.round(l0 / 200) + b);
       for (let c = 0; c < N * N; c++) {
         const s = s0 + (Math.floor(c / N) - N / 2) * G, l = l0 + ((c % N) - N / 2) * G;
