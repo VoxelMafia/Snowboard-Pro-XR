@@ -8,6 +8,7 @@ import { SANDY, STRATA_GLSL, STRATA_LEVEL } from './StoneMaterial';
 import { snowCells, snowGrain, snowRipples } from './SnowGrain';
 import { CONTACT_GLSL, contactUniforms } from './ContactShade';
 import { DRAWN_GLSL, drawnUniforms, type DrawnTiles } from './DrawnTiles';
+import { FACE_STRIP } from '../terrain/MountainShape';
 import { SEA_GLSL, seaDefines, seaUniforms } from './CloudSea';
 
 /** Corduroy groomer bump texture: fine ridges across the lateral axis plus micro-grain. Generated once. */
@@ -99,6 +100,7 @@ const NOISE_GLSL = /* glsl */ `
   #endif
   varying vec3 vWorldGeoN;
   varying vec2 vSnowSL;
+  varying vec2 vSnowNear; // the same, small: the way from pixel to pixel is read from this one
   uniform vec3 uSnowSun;
   #ifdef SNOW_HOLE
   uniform vec4 uSnowHole;
@@ -352,7 +354,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v31-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v32-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -389,12 +391,15 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n' + (under ? '' : PATCH_VERTEX_GLSL) + '#include <common>\nuniform float uTrailStep;\nvarying float vPiste;\nvarying float vSmooth;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;' + (sink ? TRAIL_VERTEX_GLSL : '') +
+        'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n' + (under ? '' : PATCH_VERTEX_GLSL) + '#include <common>\nuniform float uTrailStep;\nvarying float vPiste;\nvarying float vSmooth;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;\nvarying vec2 vSnowNear;' + (sink ? TRAIL_VERTEX_GLSL : '') +
           (under ? '\nuniform float uSinkUnder;\n' + DRAWN_GLSL + (under.deep ? 'uniform float uHallRim;\n' + HALL_GLSL : '') : ''),
       )
       .replace(
         '#include <begin_vertex>',
         '#include <begin_vertex>\nvSmooth = step(1.5, aPiste);\nvPiste = aPiste - 2.0 * vSmooth;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
+          // (A side of the mountain lies tens of kilometres across, where a float knows only steps of 8 mm: about a pixel close by,
+          // and its slope from pixel to pixel came out as blocky speckle on the snow.)
+          `vSnowNear = vec2(vSnowSL.x - ${FACE_STRIP}.0 * floor(vSnowSL.x / ${FACE_STRIP}.0 + 0.5), vSnowSL.y);\n` +
           (under ? `if (underFiner(vSnowSL, uDrawnVertex)${under.deep ? ' || inHall(vSnowSL, uHallRim)' : ''}) transformed.y -= uSinkUnder;\n` : '') +
           (sink
             ? // The trench is real here: full depth around the rider, fading out before the patch ends.
@@ -467,7 +472,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           // at its edge (neighbouring pixels take the other way) and gave a NaN pixel now and then,
           // which the bloom spread into a black frame.
           vec2 wx = dFdx(vSnowWorld.xz), wy = dFdy(vSnowWorld.xz);
-          vec2 slx = dFdx(vSnowSL), sly = dFdy(vSnowSL);
+          vec2 slx = dFdx(vSnowNear), sly = dFdy(vSnowNear);
           float fadeC = (1.0 - vPiste) * (1.0 - clamp(abs(vRock) * 3.0, 0.0, 1.0)) * (1.0 - smoothstep(60.0, 190.0, dc)) * snowTop;
           if (fadeC > 0.01) {
             // The step grows with distance so the shadow never gets thinner than a pixel.
@@ -702,7 +707,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         vec2 windTilt = vec2(0.0);
         {
           float rd = length(cameraPosition - vSnowWorld);
-          vec2 rwx = dFdx(vSnowWorld.xz), rwy = dFdy(vSnowWorld.xz), rsx = dFdx(vSnowSL), rsy = dFdy(vSnowSL);
+          vec2 rwx = dFdx(vSnowWorld.xz), rwy = dFdy(vSnowWorld.xz), rsx = dFdx(vSnowNear), rsy = dFdy(vSnowNear);
           float rdet = rwx.x * rwy.y - rwx.y * rwy.x;
           float bare = (1.0 - vPiste) * (1.0 - vSmooth) * (1.0 - rockAmt) * (1.0 - waterAmt) * (1.0 - min(1.0, trailCut * 5.0)) * (1.0 - trailRim) * (1.0 - smoothstep(70.0, 220.0, rd));
           if (bare > 0.01 && abs(rdet) > 1e-12) {
