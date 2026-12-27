@@ -14,18 +14,27 @@ export function serve(dist) {
   }).listen(0);
 }
 
-/** playwright-core and Chromium as npx and Playwright leave them on this PC; PW_CORE and CHROME override. */
+/** playwright-core and Chromium as npx and Playwright leave them on the PC, or as a cloud machine has them; PW_CORE and CHROME override. */
 async function chromium() {
   const npx = path.join(process.env.LOCALAPPDATA ?? os.homedir(), 'npm-cache/_npx');
-  const core = process.env.PW_CORE ?? fs.readdirSync(npx).map((d) => path.join(npx, d, 'node_modules/playwright-core/index.mjs')).find((f) => fs.existsSync(f));
-  return (await import(pathToFileURL(core).href)).chromium;
+  const found = [process.env.PW_CORE, 'node_modules/playwright-core/index.mjs', '/opt/node-tools/node_modules/playwright-core/index.mjs',
+    ...(fs.existsSync(npx) ? fs.readdirSync(npx).map((d) => path.join(npx, d, 'node_modules/playwright-core/index.mjs')) : [])].find((f) => f && fs.existsSync(f));
+  if (!found) throw new Error('playwright-core is not here: npm i --no-save playwright-core');
+  return (await import(pathToFileURL(path.resolve(found)).href)).chromium;
 }
 function chrome() {
   if (process.env.CHROME) return process.env.CHROME;
+  const own = ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((f) => fs.existsSync(f));
+  if (own) return own;
   const root = path.join(process.env.LOCALAPPDATA ?? os.homedir(), 'ms-playwright');
   const dir = fs.readdirSync(root).filter((d) => /^chromium-\d+$/.test(d)).sort().at(-1);
   return path.join(root, dir, 'chrome-win64/chrome.exe');
 }
+/** On the PC the graphics card draws; anywhere else the processor does (right pictures, no meaningful frame times). */
+export const CARD = process.platform === 'win32';
 export async function launch(extra = []) {
-  return (await chromium()).launch({ executablePath: chrome(), headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', ...extra] });
+  const fast = '/opt/swiftshader-llvm-fast/vk_swiftshader_icd.json';
+  if (!CARD && fs.existsSync(fast)) process.env.VK_DRIVER_FILES ??= fast;
+  const draw = CARD ? ['--use-angle=d3d11', '--enable-gpu'] : ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  return (await chromium()).launch({ executablePath: chrome(), headless: true, args: [...draw, '--ignore-gpu-blocklist', '--mute-audio', ...extra] });
 }
