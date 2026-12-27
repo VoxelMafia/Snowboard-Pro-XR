@@ -658,16 +658,20 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           float depthM = mix(${TRENCH_POWDER}, 0.05, vPiste) * dry * snowTopT;
           // (Read a few centimetres beside itself, this way and that as the grain of the snow goes: the
           // map is far too coarse for the ragged edge a board breaks into powder. Gone in the distance, as the grain is.)
-          vec2 trailAt = vSnowWorld.xz + (texture2D(uGrain, vSnowWorld.xz / 1.3).xy - 0.502) * 0.22;
+          // (On a steep wall a step across the map is several down the wall: all that is read over the ground counts less by as much.)
+          float level = clamp(vWorldGeoN.y, 0.0, 1.0);
+          vec2 trailAt = vSnowWorld.xz + (texture2D(uGrain, vSnowWorld.xz / 1.3).xy - 0.502) * 0.22 * level;
           vec2 t0 = trailT(trailAt);
           vec3 soft = trailSoft(trailAt, uTrailStep);
           float h0 = soft.z;
-          normal = normalize(normal - (viewMatrix * vec4(soft.x * depthM, 0.0, soft.y * depthM, 0.0)).xyz);
+          normal = normalize(normal - (viewMatrix * vec4(soft.x, 0.0, soft.y, 0.0)).xyz * depthM * level);
           trailCut = max(-h0, 0.0) * mix(1.0, 0.4, vPiste) * dry * snowTopT;
           // The low sun cannot reach the trench floor behind its sunward wall: two reads toward the
           // sun tell how far the snow there stands above the ray.
           vec2 sunXZ = uSnowSun.xz / max(length(uSnowSun.xz), 1e-3);
           float sunRise = uSnowSun.y / max(length(uSnowSun.xz), 1e-3);
+          // (and a wall that faces the sun falls away under its ray)
+          sunRise += max(0.0, dot(vWorldGeoN.xz, sunXZ)) / max(level, 0.1) * (1.0 - smoothstep(0.5, 0.8, level));
           float wall = max((trailH(vSnowWorld.xz + sunXZ * 0.2) - h0) * depthM - sunRise * 0.2, (trailH(vSnowWorld.xz + sunXZ * 0.4) - h0) * depthM - sunRise * 0.4);
           trailShade = smoothstep(-0.04, 0.28, wall) * dry * snowTopT;
           // What a turn throws out lies beside the track in crumbs, thick at the rim and ever fewer away
