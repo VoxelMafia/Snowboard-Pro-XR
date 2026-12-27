@@ -1,7 +1,9 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../src/core/EventBus';
 import { createInput } from '../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
+import { wallFall, wedgeHalf } from '../src/terrain/BackcountryKickers';
 import type { Feature } from '../src/terrain/FeaturePlacer';
 import { hallWorld } from './hallRider';
 
@@ -49,6 +51,20 @@ describe('a built take-off', () => {
     expect(n).toBeGreaterThan(40);
     expect(held.length, held.join('\n')).toBeLessThanOrEqual(Math.ceil(n * 0.08));
   }, 60000);
+
+  it('is lit and ridden as a ramp to its very edge: nobody touching it there is turned down its cut face or its wall', () => {
+    const n = new Vector3(), m = new Vector3(), off: string[] = [];
+    for (const f of some) {
+      const lip = f.s + f.inRun, edge = wedgeHalf(f) - wallFall(f);
+      for (const [s, l] of [[lip - 0.05, f.lateral], [lip - 0.2, f.lateral], [lip - 1, f.lateral + edge - 0.05], [lip - 1, f.lateral - edge + 0.05]] as const) {
+        // (against the ramp half a metre further in)
+        terrain.normalLocal(s, l, n); terrain.normalLocal(Math.min(s, lip - 0.6), f.lateral + Math.sign(l - f.lateral) * Math.max(0, Math.abs(l - f.lateral) - 0.5), m);
+        const turned = (n.angleTo(m) * 180) / Math.PI;
+        if (turned > 12) off.push(`${lip}/${f.lateral.toFixed(0)}, ${(lip - s).toFixed(2)} m before the lip, ${(l - f.lateral).toFixed(1)} m aside: ${turned.toFixed(0)} degrees`);
+      }
+    }
+    expect(off).toEqual([]);
+  });
 });
 
 describe('the glowing line on a lip', () => {

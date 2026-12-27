@@ -6,6 +6,8 @@ import type { SlopeSpline } from './SlopeSpline';
 
 /** How deep the powder lies on a tunnel's floor, m (deep enough to plane and spray, not to bog down). */
 const CAVE_POWDER = 0.35;
+/** Two steps of a quarter metre that rise more differently than this lie either side of a kicker's cut edge, m. */
+const EDGE_STEP = 0.15;
 
 export interface ChunkOptions {
   seed: number;
@@ -374,13 +376,27 @@ export class ChunkGenerator implements Ground {
     return out.set(dhdl * tz - rz * dhdx, rz * tx - rx * tz, rx * dhdx - dhdl * tx).normalize();
   }
 
+  /**
+   * How much the snow rises from `es`, `el` before (s, l) to as far past it (`w`: the kicker's wedge there, m). Where the
+   * wedge's cut edge lies in between, only the side up to it counts, twice: taken across it, the last hand's breadth of a
+   * lip seemed to point down its cut face, and whoever touched it there was turned down into the ground.
+   */
+  private rise(w: number, s: number, l: number, es: number, el: number): number {
+    const past = this.heightLocal(s + es, l + el), before = this.heightLocal(s - es, l - el);
+    if (this.wedgeAt === null) return past - before;
+    const up = this.wedgeAt(s + es, l + el) - w, down = w - this.wedgeAt(s - es, l - el);
+    if (Math.abs(up - down) < EDGE_STEP) return past - before;
+    const here = this.heightLocal(s, l);
+    return 2 * (Math.abs(up) < Math.abs(down) ? past - here : here - before);
+  }
+
   /** World-space unit normal from local finite differences. */
   normalLocal(s: number, l: number, out: Vector3): Vector3 {
     const e = 0.25;
     const sp = this.spline;
     // dh per horizontal metre along the fall line (s is arc length, horizontal = s*cos(pitch)).
-    const dhdx = (this.heightLocal(s + e, l) - this.heightLocal(s - e, l)) / (2 * e * Math.cos(sp.pitch(s)));
-    const dhdl = (this.heightLocal(s, l + e) - this.heightLocal(s, l - e)) / (2 * e);
+    const w = this.wedgeAt === null ? 0 : this.wedgeAt(s, l);
+    const dhdx = this.rise(w, s, l, e, 0) / (2 * e * Math.cos(sp.pitch(s))), dhdl = this.rise(w, s, l, 0, e) / (2 * e);
     const a = sp.axes(s, l, this.axes);
     const tx = a[0]!, tz = a[1]!; // downhill (horizontal)
     const rx = a[2]!, rz = a[3]!; // lateral (horizontal)
