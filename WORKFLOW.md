@@ -19,3 +19,22 @@ Several Claude threads work on this game at once. These rules keep them from tri
    with `cmd /c rmdir <worktree>\node_modules` (no `/s`), then `git worktree remove`. `F:\hcint` and `F:\hc95` belong to the
    publish thread: leave them alone.
 8. **Dev server ports:** Darius plays the frozen build on 5173; threads pick their own free port.
+
+## Releases and the installed game
+
+The live game installs as an app and is kept on the device by a service worker (`tools/offline`, page side in
+`src/app/Offline.ts`). `vite build` writes `dist/sw.js` with the fingerprint of every file.
+
+- **Change nothing in `dist` after the build.** One file that differs from its fingerprint keeps every player on the
+  version before.
+- **An online start takes a new version by itself**: the server is asked while the game loads, and what is newer takes
+  over behind the loading screen (it waits up to 6 seconds for the files, on a slower line the next start has it). Only
+  another open window of the game, or a game already standing, keeps the old one; the menu then offers "Restart to
+  update". To be sure which version a browser shows, compare `<meta name="version">` with the live page's.
+- **The packed desktop app keeps nothing**: it brings its files along. Only pages from https are kept.
+- **Going back to a version from before this support** (older than December 26, 2026) needs
+  `tools/offline/retire.js` published with it as `public/sw.js`. Without it installed games stay where they are. Going
+  back to any later version needs nothing special.
+- **Rooms** compare the ground: the hash in `MountainWorker`'s file name. A release that changes it makes the older
+  side of a room fetch the newer game first; a release that does not lets old and new ride together.
+- **localhost keeps nothing.** `?pwa=1` turns it on for a test. Check: `npx vite build && node tools/offline/check.mjs dist`.
