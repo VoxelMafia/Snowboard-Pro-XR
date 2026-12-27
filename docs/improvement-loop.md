@@ -35,6 +35,7 @@ Every fifth round only makes things faster or smaller.
 | Desktop, 1080p | 60 frames a second, no frame over 25 ms after the first ten seconds |
 | Headset | 90 draw calls and 200,000 triangles per eye, nothing allocated per frame |
 | Page open to riding | under 5 s on a normal PC, first visit included (round 2: 6 to 7.5 s) |
+| A step of the ride | on no side of the mountain 1.5 times as dear as on integration (`npm run speed`) |
 | Snow in the air | never hides the way ahead, none while standing |
 
 ## The list (worst first)

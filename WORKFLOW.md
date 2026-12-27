@@ -22,3 +22,30 @@ Several Claude threads work on this game at once. These rules keep them from tri
 9. **Test only what you touched:** `npm run check` runs the tests your change can reach and none that passed before in the
    same state. The full run is GitHub's job, on every pull request into integration. `npm run check -- --list` shows which.
 10. **The next thing to fix** stands on top of `FINDINGS.md` on the branch `proof-memory`; see `docs/improvement-loop.md`.
+11. **What a step of the ride costs:** GitHub compares it with integration on every pull request that touches `src/`, side by
+   side of the mountain, and shows "Speed of the ride" red from 1.5 times on. By hand: `npm run speed`. All other tests stay
+   green when the ride gets slower, so look at this one before you merge.
+
+## Releases and the installed game
+
+The live game installs as an app and is kept on the device by a service worker (`tools/offline`, page side in
+`src/app/Offline.ts`). `vite build` writes `dist/sw.js` with the fingerprint of every file.
+
+- **Change nothing in `dist` after the build.** One file that differs from its fingerprint keeps every player on the
+  version before.
+- **An online start takes a new version by itself**: the server is asked while the game loads, and what is newer takes
+  over behind the loading screen (it waits up to 6 seconds for the files, on a slower line the next start has it). Only
+  another open window of the game, or a game already standing, keeps the old one; the menu then offers "Restart to
+  update". To be sure which version a browser shows, compare `<meta name="version">` with the live page's.
+- **The packed desktop app keeps nothing**: it brings its files along. Only pages from https are kept.
+- **After publishing**: `node tools/offline/live.mjs` holds every file of the live game against its fingerprint.
+- **The way out**, should keeping the game on devices itself go wrong: `offline({ keep: false })` in `vite.config.ts`,
+  and publish. The game stays as it is, nothing is kept any more, and installed games let go of what they kept the next
+  time they start with a connection. A game that never gets a connection again rides on with what it has.
+- **Going back to an earlier version** needs nothing special as long as it has this support. One from before it (older
+  than December 27, 2026) needs `tools/offline/retire.js` published with it as `public/sw.js`. Without that, installed
+  games stay on the version they have.
+- **Rooms** compare the ground: the hash in `MountainWorker`'s file name. A release that changes it makes the older
+  side of a room fetch the newer game first; a release that does not lets old and new ride together.
+- **localhost keeps nothing.** `?pwa=1` turns it on for a test. Check: `npx vite build && node tools/offline/check.mjs dist`
+  (with the way out: also `OFFLINE=no npx vite build --outDir dist-off`, then `--off=dist-off`).

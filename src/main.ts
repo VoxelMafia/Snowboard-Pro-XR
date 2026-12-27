@@ -127,7 +127,7 @@ import type { Game } from './app/Game';
 import { makeHeliMenu } from './app/HeliMenu';
 import { behindGap, GapWatch } from './campaign/DeepGaps';
 import { campaignWorld } from './campaign/CampaignPlacer';
-import { trialsFrom } from './dream/Trials';
+import { meetAddress, trialsFrom } from './dream/Trials';
 import { StartHint } from './campaign/StartHint';
 import { CarSave } from './progress/CarSave';
 import { MountainMap } from './app/MountainMap';
@@ -143,6 +143,9 @@ import { roomAddress, wholeMountain } from './app/WhichMountain';
 import { iceWallPush } from './terrain/IceWallPush';
 import { tunnelWalls } from './terrain/TunnelWalls';
 import { stableShadows } from './render/StableShadows';
+import { OfflineApp, VERSION, newestVersion, setOff } from './app/Offline';
+
+await newestVersion(); // (may load the page again with a newer one, now or until settle() below)
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1337) >>> 0;
@@ -267,7 +270,7 @@ const day = params.get('day') === '0' ? null
   : new DayCycle({ sunDir: SUN_DIR, sunHome: SUN_HOME, sun: env.sun, fill: env.fill, fog: (scene.fog as THREE.FogExp2).color, palette: PALETTE, sky: SKY_LOOK, range: env.range });
 ride.day = day;
 /** Each side of the mountain has the sun over its way down. */
-const sunSide = world.shape ? new SunSide(world.shape, env, day) : null;
+const sunSide = world.shape ? new SunSide(world.shape, spline, env, day) : null;
 const headlamp = new Headlamp(scene);
 const groundGlow = makeGroundGlow();
 scene.add(groundGlow);
@@ -296,6 +299,21 @@ room.onOtherMountain = (other, code, faces) => {
   if (to) location.search = to;
   return to !== null;
 };
+room.elsewhere = (code) => {
+  const to = meetAddress(location.search, code);
+  if (to) location.search = to;
+  return to !== null;
+};
+room.version = VERSION;
+/** The game kept on this device: rides without a connection, and newer versions fetched beside it. */
+const app = new OfflineApp();
+room.onNewerGame = async (code, wanted) => {
+  if (!await app.fetchNewer() || !wanted()) return false;
+  const to = new URLSearchParams(location.search);
+  to.set('room', code);
+  if (`?${to}` === location.search) location.reload(); else location.search = `?${to}`;
+  return true;
+};
 addEventListener('pagehide', () => room.leave());
 let rideTime = 0;
 // Closing the page or taking the headset off mid-run must not lose it.
@@ -319,7 +337,7 @@ const flowFree = params.get('flow') === '1';
 const eyePos = new THREE.Vector3();
 const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView } = buildMountainViews({
   scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
-  laid: seed === START_SEED && world.shape && params.get('laid') !== '0' ? startSections : '',
+  laid: seed === START_SEED && world.shape && !trialsFrom(params).winds && params.get('laid') !== '0' ? startSections : '',
 });
 const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
 const rig = new FirstPersonRig(camera);
@@ -462,6 +480,8 @@ let vrShaders: (() => void) | null = null;
 if (post && XRSessionManager.onPC && !vrButton.hidden) xr.manager.prepare(new Promise<void>((go) => { vrShaders = go; }).then(() => warmBehind(renderer, scene, camera)));
 vrButton.prepend(rideButton(vrRide));
 const menu = new GameMenu(room, settings, browserStore(), vrButton, competition);
+menu.setApp(app);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && menu.open) app.look(); });
 if (!useMenu) { document.body.appendChild(vrButton); Object.assign(vrButton.style, { position: 'fixed', bottom: '20px', left: '20px', zIndex: '20' }); }
 
 // --- Floating origin: render space = world - origin, re-centred every 1 km. ---------------
@@ -1256,7 +1276,7 @@ const animate = (t: number, frame?: XRFrame): void => {
 // --- The start: shaders made and the place laid out behind the loading screen, then the first picture (app/Start) ---
 startGame({
   renderer, scene, camera, post, quality, terrain, terrainView, powderPatch, farView, wholeView, features, trailMap, ownShade, riderModel,
-  ride, sound, menu, framing, heliRide, heli: !!heli, vrShaders, animate,
+  ride, sound, menu, framing, heliRide, heli: !!heli, vrShaders, app, animate,
 });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -1317,9 +1337,11 @@ function openMenu(): void {
   applyView();
   desktop.letGo();
   menu.show(room.state === 'in' ? 'friends' : 'ride', !(flow.state === 'hold' && physics.state.holding));
+  app.look();
 }
 /** Out of the menu, by whichever entry: full screen on a phone, sound (only a press may start it), the riding view. */
 function outOfMenu(): void {
+  setOff();
   touch?.goFull();
   sound.wake();
   radio.wake();
@@ -1357,6 +1379,7 @@ settings.onChange = (what) => {
   else if (what === 'rumble' && !params.has('rumble')) padPlay.gain = settings.now.rumble;
 };
 if (useMenu && cleanCode(params.get('room'))) menu.join(params.get('room')!);
+else if (useMenu && params.has('host')) menu.openRoom();
 
 /** The summit go/no-go per frame: hover from gaze / mouse / stick, commit, then drop in on the chosen line. */
 function updateSummit(dt: number): void {

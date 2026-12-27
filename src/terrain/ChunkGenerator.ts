@@ -90,6 +90,7 @@ export class ChunkGenerator implements Ground {
     return this.chunks.size;
   }
   private readonly local = new Float64Array(2);
+  private readonly axes = new Float64Array(4);
 
   constructor(readonly spline: SlopeSpline, opts: ChunkOptions) {
     this.seed = opts.seed >>> 0;
@@ -364,8 +365,7 @@ export class ChunkGenerator implements Ground {
     const e = 0.25, sp = this.spline;
     const dhdx = (this.under(s + e, l, y) - this.under(s - e, l, y)) / (2 * e * Math.cos(sp.pitch(s)));
     const dhdl = (this.under(s, l + e, y) - this.under(s, l - e, y)) / (2 * e);
-    const hd = sp.heading(s, l);
-    const tx = Math.sin(hd), tz = -Math.cos(hd), rx = Math.cos(hd), rz = Math.sin(hd);
+    const a = sp.axes(s, l, this.axes), tx = a[0]!, tz = a[1]!, rx = a[2]!, rz = a[3]!;
     return out.set(dhdl * tz - rz * dhdx, rz * tx - rx * tz, rx * dhdx - dhdl * tx).normalize();
   }
 
@@ -376,9 +376,9 @@ export class ChunkGenerator implements Ground {
     // dh per horizontal metre along the fall line (s is arc length, horizontal = s*cos(pitch)).
     const dhdx = (this.heightLocal(s + e, l) - this.heightLocal(s - e, l)) / (2 * e * Math.cos(sp.pitch(s)));
     const dhdl = (this.heightLocal(s, l + e) - this.heightLocal(s, l - e)) / (2 * e);
-    const hd = sp.heading(s, l);
-    const tx = Math.sin(hd), tz = -Math.cos(hd); // downhill (horizontal)
-    const rx = Math.cos(hd), rz = Math.sin(hd); // lateral (horizontal)
+    const a = sp.axes(s, l, this.axes);
+    const tx = a[0]!, tz = a[1]!; // downhill (horizontal)
+    const rx = a[2]!, rz = a[3]!; // lateral (horizontal)
     // n = Tl x Ts, Tl=(rx,dhdl,rz), Ts=(tx,dhdx,tz)
     const nx = dhdl * tz - rz * dhdx;
     const ny = rz * tx - rx * tz;

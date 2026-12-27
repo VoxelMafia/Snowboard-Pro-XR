@@ -111,6 +111,8 @@ const SPAN = 16, HANGS = [0.00042, 0.00055] as const, WHEELS = 2;
 const PRESS = 0.03;
 /** A tower may be this part lower than usual. */
 const LOWER = 0.2;
+/** Places along a span where the snow under it is known: every few metres, so that no bump is missed. */
+const UNDER = 48;
 /** Points along a route whose place on the slope is known. */
 const KNOTS = 12;
 /** How far down a span of d metres its point k lies, 0..1: at both ends the rope lies on the wheels. */
@@ -120,10 +122,14 @@ const chance = (a: number, b: number): number => { const v = Math.sin(a * 12.989
 const MAXP = 460;
 /** Carriers are slowed from this far outside the mouth to this far inside it, m. */
 const SLOW_OUT = 5, SLOW_IN = 3;
+/** So far from a station (m) a carrier has climbed over the heads of those who ride under it. */
+const RISE = 14;
 /** Most a tower is built higher than usual, to carry the rope over a rise or old trees, m. */
 const TALLER = 20;
 /** A deck can be stood on up to this far from its edge, m. */
 const RIM = 0.6;
+/** The groomed tracks and ramps at the stations are a pixel or two from this far, m: not drawn. */
+const TRACKS = 350;
 /** Foundations reach down past any snow round them, m. */
 const DEEP = 60;
 /** Friends riding a lift at once: each gets a carrier. */
@@ -203,7 +209,7 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
   private readonly tilt: Float64Array;
   private readonly dip: Float64Array;
   private readonly towerBuild: Int8Array;
-  /** The snow under both ropes, 17 points a span. */
+  /** The snow under both ropes, UNDER + 1 points a span. */
   private readonly under: Float64Array;
   /** Where the grips have to pass over a treetop: rope (span x 2, + 1 for the up rope), how far along it, and how high (world). */
   private readonly over: { rope: number; t: number; y: number }[] = [];
@@ -248,7 +254,7 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
     }
     this.towerX = new Float64Array(spec.towers); this.towerY = new Float64Array(spec.towers); this.towerZ = new Float64Array(spec.towers);
     this.towerYaw = new Float64Array(spec.towers); this.taller = new Float64Array(spec.towers); this.tilt = new Float64Array(spec.towers); this.dip = new Float64Array(spec.towers); this.towerBuild = new Int8Array(spec.towers).fill(-1);
-    this.under = new Float64Array((spec.towers + 1) * 2 * (SPAN + 1));
+    this.under = new Float64Array((spec.towers + 1) * 2 * (UNDER + 1));
     this.load = new Float32Array(this.n); this.half = new Int8Array(this.n); this.sway = new Float32Array(this.n);
     const hue = new THREE.Color();
     this.tints = new Float32Array(this.n * 3);
@@ -399,7 +405,7 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
   /** The least height of the rope over the snow, `d` metres from the nearer terminal's mouth. */
   private least(d: number): number {
     const low = this.spec.hang + 0.45;
-    return low + (Math.max(low, this.spec.clear) - low) * Math.min(1, d / 30);
+    return low + (Math.max(low, this.spec.clear) - low) * Math.min(1, d / RISE);
   }
 
   /** Which treetops the carriers have to pass over (raise). */
@@ -436,8 +442,8 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
   private raise(): void {
     const T = this.spec.towers;
     for (let j = 0; j <= T; j++) for (let up = 0; up < 2; up++) {
-      const e = this.spanEnds(j, up), ax = e[0]!, az = e[2]!, bx = e[3]!, bz = e[5]!, d = Math.hypot(bx - ax, bz - az);
-      for (let k = 0; k <= SPAN; k++) { const t = along(k, d); this.under[(j * 2 + up) * (SPAN + 1) + k] = this.height(ax + (bx - ax) * t, az + (bz - az) * t); }
+      const e = this.spanEnds(j, up), ax = e[0]!, az = e[2]!, bx = e[3]!, bz = e[5]!;
+      for (let k = 0; k <= UNDER; k++) { const t = k / UNDER; this.under[(j * 2 + up) * (UNDER + 1) + k] = this.height(ax + (bx - ax) * t, az + (bz - az) * t); }
     }
     this.passTrees();
     for (let round = 0; round < 40; round++) {
@@ -445,9 +451,9 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
       for (let j = 0; j <= T; j++) for (let up = 0; up < 2; up++) {
         const e = this.spanEnds(j, up), d = Math.hypot(e[3]! - e[0]!, e[5]! - e[2]!), sag = d * d * HANGS[up]!;
         let worst = 0.02, at = 0;
-        for (let k = 1; k < SPAN; k++) {
-          const t = along(k, d), near = Math.min(j === 0 ? t * d : 1e9, j === T ? (1 - t) * d : 1e9);
-          const lack = this.under[(j * 2 + up) * (SPAN + 1) + k]! + this.least(near) - (e[1]! + (e[4]! - e[1]!) * t - sag * 4 * t * (1 - t));
+        for (let k = 1; k < UNDER; k++) {
+          const t = k / UNDER, near = Math.min(j === 0 ? t * d : 1e9, j === T ? (1 - t) * d : 1e9);
+          const lack = this.under[(j * 2 + up) * (UNDER + 1) + k]! + this.least(near) - (e[1]! + (e[4]! - e[1]!) * t - sag * 4 * t * (1 - t));
           if (lack > worst) { worst = lack; at = t; }
         }
         for (const o of this.over) {
@@ -505,7 +511,7 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
       for (let k = 1; k <= SPAN; k++) {
         const kk = up ? SPAN - k : k, t = along(kk, d);
         let y = e[1]! + (e[4]! - e[1]!) * t - sag * 4 * t * (1 - t);
-        if (k < SPAN) y = Math.max(y, this.under[(j * 2 + up) * (SPAN + 1) + kk]! + hang + 0.25);
+        if (k < SPAN) y = Math.max(y, this.height(e[0]! + (e[3]! - e[0]!) * t, e[2]! + (e[5]! - e[2]!) * t) + hang + 0.25);
         const here = gone + d * (up ? 1 - t : t), near = Math.min(here, total - here);
         // (over the wheels it goes round, not in a sharp bend)
         if (k === SPAN && i < towers) y -= this.dip[up ? j - 1 : j]!;
@@ -730,7 +736,7 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
     return k;
   }
 
-  /** Every build of every part is drawn once, as nothing, while the line is still far: none is sent to the graphics card first in mid-ride. Then none is drawn until the line has its place. */
+  /** One of every build of every part is drawn, as nothing (all of them would be 150,000 triangles in one headset picture), while the line is still far: none is sent to the graphics card first in mid-ride. Then none is drawn until the line has its place. */
   private warmUp(): void {
     const t = this.warm++, deep = this.hows.length;
     if (t > deep * 2) {
@@ -738,6 +744,10 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
       for (const m of this.towers) m.show(0);
       for (const c of [...this.terminals, ...this.carriers]) { c.solid.show(0); c.glass?.show(0); }
       return;
+    }
+    if (t === 0) {
+      for (const m of this.towers) m.show(1);
+      for (const c of this.carriers) { c.solid.show(1); c.glass?.show(1); }
     }
     for (const s of this.terminals) {
       const wear = s.wear[t >= deep ? s.wear.length - 1 : 0]![t % deep]!;
@@ -775,6 +785,8 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
     this.group.position.subVectors(this.base, origin);
     if (this.np < 2) { this.warmUp(); return; }
     this.rope.see(view.height, view.fov, view.night);
+    const a = this.st[0]!, b = this.st[1]!;
+    this.track.mesh.visible = this.ramps.mesh.visible = Math.min(Math.hypot(view.x - a.x, view.y - a.y, view.z - a.z), Math.hypot(view.x - b.x, view.y - b.y, view.z - b.z)) < TRACKS;
     for (let i = 0; i < 2; i++) {
       const t = this.terminals[i]!, f = this.st[i]!, k = this.build(this.reachTerminal, Math.hypot(view.x - f.x, view.y - f.y, view.z - f.z), t.shown);
       if (k === t.shown) continue;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LineDef } from '../../src/dream/Line';
 import { LinePlan } from '../../src/dream/LinePlan';
-import { trialsFrom, trialName } from '../../src/dream/Trials';
+import { meetAddress, trackAddress, trialsFrom, trialName } from '../../src/dream/Trials';
 import { curve } from '../../src/dream/WayPlan';
 import { campaignWorld } from '../../src/campaign/CampaignPlacer';
 
@@ -51,10 +51,20 @@ describe('a dream line as data', () => {
     expect(plan.cut(490, c + 12)).toBe(true);
   });
 
+  it('never rides a track or meets friends on the bent mountain', () => {
+    const winds = (q: string | null): boolean | undefined => trialsFrom(new URLSearchParams(q!)).winds;
+    expect(winds('?winds=1')).toBe(true);
+    for (const to of [trackAddress('?winds=1', 'boardercross'), meetAddress('?winds=1', 'KRTB'), meetAddress('?winds=1', '')]) expect(winds(to)).toBe(false);
+    // (the free ride picked on a track's page goes back to it; nobody is sent anywhere twice, nor without ?winds=1)
+    expect(winds(trackAddress('?winds=1&track=boardercross', null))).toBe(true);
+    for (const [now, id] of [['?winds=1&track=a', 'b'], ['?winds=1', null], ['', 'a'], ['?track=a', null], ['?winds=1&room=KRTB', 'a']] as const) expect(trackAddress(now, id)).toBeNull();
+    for (const now of ['', '?winds=1&room=KRTB', '?winds=1&host=1']) expect(meetAddress(now, 'KRTB')).toBeNull();
+  });
+
   it('is there only when the address asks for it', () => {
-    expect(trialsFrom(new URLSearchParams(''))).toEqual({ lines: false, halls: false });
-    expect(trialsFrom(new URLSearchParams('lines=1'))).toEqual({ lines: true, halls: true });
-    expect(trialsFrom(new URLSearchParams('halls=1'))).toEqual({ lines: false, halls: true });
+    expect(trialsFrom(new URLSearchParams(''))).toEqual({ lines: false, halls: false, winds: false });
+    expect(trialsFrom(new URLSearchParams('lines=1'))).toEqual({ lines: true, halls: true, winds: false });
+    expect(trialsFrom(new URLSearchParams('halls=1'))).toEqual({ lines: false, halls: true, winds: false });
     expect(trialName({ lines: false, halls: false })).toBe('');
     expect('lineSnow' in campaignWorld(1337, true).features).toBe(false);
     expect('lineSnow' in campaignWorld(1337, true, { lines: true }).features).toBe(true);

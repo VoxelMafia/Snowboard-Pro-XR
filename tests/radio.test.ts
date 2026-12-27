@@ -98,4 +98,28 @@ describe('synthwave radio', () => {
     expect(a.plays).toBe(3);
     vi.useRealTimers();
   });
+
+  it('is quiet without a connection, calls nobody, and plays on by itself when there is one again', async () => {
+    const net = { onLine: false }, page = new EventTarget();
+    vi.stubGlobal('navigator', net);
+    vi.stubGlobal('window', page);
+    vi.useFakeTimers();
+    const a = new FakeAudio(), r = new Radio(() => a);
+    r.tune(true, 'nightride');
+    vi.advanceTimersByTime(120000);
+    expect([r.state, a.plays]).toEqual(['offline', 0]);
+    net.onLine = true;
+    page.dispatchEvent(new Event('online'));
+    a.emit('playing');
+    expect([r.state, a.plays]).toEqual(['on', 1]);
+    net.onLine = false;
+    a.emit('error');
+    vi.advanceTimersByTime(120000);
+    expect([r.state, a.plays]).toEqual(['offline', 1]);
+    r.tune(false, 'nightride');
+    page.dispatchEvent(new Event('online'));
+    expect([r.state, a.plays]).toEqual(['off', 1]);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 });

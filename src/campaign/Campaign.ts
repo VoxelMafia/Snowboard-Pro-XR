@@ -36,6 +36,8 @@ export interface CampaignHooks {
   flying(): boolean;
   /** Points towards the rider's level that were earned away from the tracks. */
   more?(): number;
+  /** Is this ridden on other ground than this page's? Then the page goes there by itself. */
+  elsewhere?(id: string | null): boolean;
 }
 
 const MEDALS = ['', 'Bronze', 'Silver', 'Gold'] as const;
@@ -124,7 +126,7 @@ export class Campaign implements Words {
   }
 
   pick(id: string | null): void {
-    if (!this.canPick) return;
+    if (!this.canPick || this.hooks.elsewhere?.(id)) return;
     this.party.choose(trackCode(id));
     this.set(id);
     if (this.room.state !== 'in') this.hooks.ride();
@@ -138,7 +140,7 @@ export class Campaign implements Words {
 
   /** The page was opened with ?track=. */
   open(id: string | null): void {
-    if (trackIndex(id) < 0) return;
+    if (trackIndex(id) < 0 || this.hooks.elsewhere?.(id)) return;
     this.party.choose(trackCode(id));
     this.set(id);
   }
@@ -155,7 +157,11 @@ export class Campaign implements Words {
 
   /** The rider takes the helicopter: back to the endless mountain, and in a room of one's own that is what is ridden. */
   fly(): void {
-    if (this.track || (this.room.state === 'in' && this.canPick)) this.pick(null);
+    if (!this.canPick || (!this.track && this.room.state !== 'in')) return;
+    // (on this page's ground, whichever it is: the helicopter is in the air)
+    this.party.choose(0);
+    this.set(null);
+    if (this.room.state !== 'in') this.hooks.ride();
   }
 
   /** To the endless mountain, and from its own start (a peak): not on from where it was left for a track. */

@@ -1,0 +1,124 @@
+# Measuring where a frame goes
+
+Tools of the detail-budget work (December 2026). Each takes a finished build (`npx vite build --base=./ --outDir <dist>`)
+and opens it in the installed Chromium, as the tools in `tools/loop` do. Take the PC's measuring turn first.
+
+| Tool | Answers |
+| --- | --- |
+| `bands.mjs` | Triangles per ring and distance band, their size on screen, time of each ring drawn alone |
+| `same.mjs` | Same page, far snow thinned against full: pictures, difference picture, noise floor |
+| `frame.mjs` | Whole frames on an autopilot ride: frame times, the riding thread's profile, every long frame with what ran in it, where the rider was and what had just happened |
+| `spin.mjs` | Standing still with the camera turning: worst frames, draw calls |
+| `first.mjs` | Page open until every ring is complete, longest frames on the way |
+| `parts.mjs` | A whole frame with one part switched off at a time. Needs a build with `post` added to `__game` in `src/main.ts` |
+| `trace.mjs` | The browser's own trace during a ride: what the graphics process does inside a long frame |
+| `tracelook.mjs` | Every event inside the longest marked frame of a trace written by `trace.mjs`, by process and thread |
+| `fly.mjs` | The helicopter flight (menu, Fly, climb, forward, down, jump, ride) without pictures: worst frame per part, trace and profile of every frame over 50 ms |
+| `card.mjs` | A track by link: is a long frame the result card's first drawing? (`warm` shows the card once early) |
+| `tris.mjs` | Headset setting on a ride: triangles a frame against the limit, and every draw (triangles and draw calls) by what it belongs to |
+| `ownshade.mjs` | The rider's own fine shadow (`rider.html`), whole against simpler throwers: pictures, differences, triangles |
+| `layers.mjs` | Which snow layer shows where, each in its own colour. Two layers in one place show as a speckle |
+| `farkick.mjs` | A kicker in a far tile (headset setting), as laid against from fewer triangles: pictures 34 to 60 m from it, pixels that differ |
+| `inst.mjs` | Headset setting, standing: every instanced mesh that is drawn, how many of how many triangles, how far from the eye |
+| `dotlook.mjs` | The headset's lightest tree against the light one, same standing game: outline, colour, contrast where the far trees are, triangles each way, pictures |
+
+Rides on autopilot are not repeatable: compare two builds standing still or on the same page, never by a ride.
+Build with `--minify false` for `frame.mjs` and `trace.mjs`, or the function names in the report are unreadable.
+
+## Before you chase a freeze
+
+A long frame only counts when all three hold:
+
+1. No screenshot fell into the timing window (a screenshot stalls a headless page by 50 ms to over a second).
+2. The whole PC was quiet. `frame.mjs` and `fly.mjs` print how busy all cores were beside every long frame. With other
+   work on the PC a sampled profile blames whatever small function happened to run (`uniformMatrix4fv`, `summit`).
+3. It repeats at the same place or in the same function in a second run.
+
+## What was found (2026-12-23 and 24)
+
+- Live and kept: plain snow beyond 260 m is drawn with fewer triangles on desktop while riding (`src/heli/HighView.ts`).
+  It is off in helicopter flight; the double ground seen from the helicopter was the rings' cut-out (fixed in 4119258).
+- Dropped: far rings as one draw call each on desktop (stutter of 100 to 250 ms when the camera turns, 70 to 100 MB).
+- Riding has no freezes: 200 s down the giant mountain on 8715d23 without one frame over 50 ms (worst 30 ms), the slope
+  the same. Reported half-second freezes were screenshots inside timing windows and other threads' work on the PC.
+- One frame of 200 to 370 ms on a track ridden by link with `menu=0`: the result card's first drawing. The browser's
+  graphics process compiles for 260 ms to draw that HTML (`DawnPlatformImpl::RunWorkerTask` inside a raster flush), and the
+  game's own drawing waits behind it. Picked in the menu, as a visitor does, the finish is smooth: the menu has drawn
+  the same type and effects before. Smaller ones of the same kind: 80 ms after pressing Fly, 60 ms after the jump.
+- Rails and fallen trees sent their whole shared buffers for every change: 1,400 to 1,700 MB a minute from 2.4 km, about
+  500 MB with the bug hunt's patch 0013. On an RX 5700 XT a frame sending 10 MB costs 40 ms at worst.
+- A frame at 2.2 km on a quiet PC, 1920x1080: 6.6 ms; three rings and the powder patch 2.9; rider, sky, far peaks and the
+  rest 1.4; post chain 0.7; half the pixels each way would save 2.2; shadows nothing measurable.
+- A dev server started in the main folder watched all `.tmp-*` worktrees and used one to two processor cores for hours;
+  `vite.config.ts` now leaves those folders alone.
+
+## Headset count and the wide fine snow (2026-12-24)
+
+- The counter the 200,000 limit is checked against (`renderer.info.render.triangles`) is the last render call only. The
+  rider's own fine shadow (`RiderShadow`) is a render call of its own and was never in it: 15,000 to 25,000 a frame.
+  `tris.mjs` counts every draw, so its split adds up to more than its mean.
+- Kept, headset only (`QualityProfile.riderShadowCell`): that shadow is thrown by the clothes welded on a 3 cm grid,
+  gloves 2 cm. 11,000 fewer triangles a frame in third person, 16,000 in first. Pictures of two grabs, two flips and a
+  carve differ in 26 to 623 of 810,000 pixels, on shadow edges. Throwing only back faces changed the picture more.
+- Not done: thinning the plain near snow from 30 m instead of 45 m would save about 2,000. A headset tile's grid is only
+  about 7,000 triangles; tiles that draw 12,000 to 14,000 hold 5,000 to 7,000 of tunnel and kicker mesh, far from the
+  rider too, which no thinning touches.
+- Trial, off by default (`?wide=1`, desktop): a second powder patch, 20 cm out to 38 m, laid by depth with the terrain's
+  own points sunk under it. It works and no edge shows, but it costs 1.4 ms of a 6.5 ms frame at 1920x1080 (1.9 ms at
+  2560x1440) and the pictures are nearly the same: the track shading already reads as a rut, and the rider's own track
+  lies behind the camera. Triangles smaller than a pixel at a flat angle make the card shade the same snow several times.
+- Trap: the terrain's `vSnowSL` is (l, s), not (s, l). With the two swapped the terrain never sank, both layers lay in
+  one place, and the first pictures and times were of a trial that mostly showed the old snow. `layers.mjs` found it in
+  one picture; a difference picture had only shown small checkered spots.
+
+## Far kickers (2026-12-24)
+
+- The counter now counts the whole frame on the headset setting too (`renderer.info.autoReset` off, emptied once in
+  `renderFrame`): readings rose by about 9,500 triangles and 2 to 4 draw calls, the rider's own shadow pass.
+- What far tiles draw besides plain snow is kickers, not tunnels. A kicker's patch is laid "as fine as fits" its
+  tile's spare vertices (3,800 on the headset), so every tile with a kicker carries about 7,000 triangles of it, 200 m
+  away as well: 17,000 a frame past 45 m on average, 39,000 at most. (Kicker vertices start right behind the tunnel's
+  used ones, not behind `tunnelCap`: a count by vertex range calls most of them "tunnel".)
+- Built, headset only (`TileGrid.kickerFar`): the baker writes a second list for the kicker patches behind the tile's
+  triangles (`KickerPatch.layFar`), and `HighView` draws it while the tile is thinned (from 45 m, back at 33 m). It
+  keeps whole rows and columns of the fine grid, taking in the row or column through the worst point until none is
+  more than 1.5 cm off each way (normals and the packed-snow mask bounded too), and zips the rim to the same grid
+  vertices. 27% of the triangles are left. One ride before and after: mean 225k to 212k, most 267k to 257k, frames
+  over 200k 93% to 79%; pictures 34 to 60 m from a kicker differ in 1 to 49 of 1.9 million pixels.
+- Tried first and dropped: merging flat squares of fine cells (a quadtree with fans). 28% saved at 1.5 cm and only
+  half at 10 cm: lip and walls cut the flat parts into strips narrower than the squares, and every square beside a
+  finer one is fanned into as many triangles as it saved.
+
+## Closing checks (2026-12-26)
+
+- Far kickers alone for publishing: 1f689d6 (on integration's 78c7713).
+- `tests/backcountry.test.ts` and `tests/flow.test.ts` again with the ten-minute limit: 35 of 35 pass in 75 s. The
+  three that ran out of time in the full run of a98e6c3 were the old 30 and 60 s limits on a busy PC.
+- The canyon side (`quality=quest&view=first&mountain=1&start=4000&lat=79814`, up to 346k triangles) is the near
+  ring's far tree: standing, 1,169 trees of 90 triangles = 105k, nearest 92 m, middle 187 m, furthest 335 m, only 65
+  within 120 m; 124k to 140k on a ride. `treesFar` is one instanced mesh, never culled, so trees out of view count
+  too. Sent to the campaign thread, which has the headset forests; this thread left the trees alone.
+- Nothing is taken out of the shadow at the 91-draw-call spot near the top (coordinator's decision).
+
+## 2026-12-27: the wide fine snow trial is out of the branch
+
+The trial (`?wide=1`, commit 4962203) was not worth its 1.4 ms and clashed with the quicker snow shader (PR 82), so
+the branch now carries integration's snow files unchanged. The code and its two tools (`widelook.mjs`,
+`widetime.mjs`) are in the history at 4962203 and d01d9da.
+
+## Far trees on the headset (2026-12-27)
+
+- The "canyon spot" (`start=4000&lat=79814`) is not the canyon's own pines (those are a fifth of what grew there,
+  `FEW_PINES`): its 1,169 trees are the forests of two campaign tracks 400 m left and right (bands 398 and 400,
+  sections 15 and 16), and nearly all of them are hidden behind the spine the rider stands beside. With the
+  44-triangle tree from 80 m (PR 53) they were 51k standing, 59k riding, of 241k to 247k.
+- Far trees are seldom seen at all: past 130 m they fill 0.1 to 0.6% of the picture even when the camera looks at
+  the forest, because the convex slope and nearer trees hide them. Hidden triangles still cost their vertices.
+- Built: a third headset tree, `spruceGeometry(…, 'dot')`, 20 triangles, from `TREE_DOT` = 130 m. Trees alone on a
+  20 s ride: canyon spot 58.8k to 33.7k, Timber Line 128k to 87k (frame 323k to 282k), The Long One 133k to 91k
+  (298k to 256k), forest side 28k to 24k. Desktop draws what it drew (1,045,4xx both ways).
+- Not done, on purpose: leaving out hidden trees (a horizon test costs the processor more at every repack than the
+  hidden vertices cost the graphics card), and thinning the forest (Darius: dense enough as it is).
+- Seen on the way: on one headset ride at the canyon spot (s 4129, in the air) two instanced meshes with
+  `aCol aMove aLive aTint` drew 135k triangles and the frame had 95 draw calls. Not trees; reported.
+- `dotlook.mjs` may not fake the clock: with `performance.now` frozen between frames today's start never finishes.

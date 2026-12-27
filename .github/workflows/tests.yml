@@ -93,6 +93,24 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+  # Warns when a step of the ride costs 1.5 times as much as without the pull request, on any side of the mountain.
+  # Not part of "All green": red here means look before you merge.
+  speed:
+    name: Speed of the ride
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # (the pull request as merged, and integration as its first parent)
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node tools/proof/speed.mjs --base=HEAD^1
   # One line to look at: green only when the build is, and every test has passed in this very state.
   all:
     name: All green

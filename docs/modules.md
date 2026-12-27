@@ -30,6 +30,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | The ground the rider sees, its threads | `src/app/MountainViews.ts` | |
 | Waiting for a far place to be laid out | `src/app/Arrival.ts` | |
 | Loading screen: what it shows, when it goes | `src/app/Loading.ts` | |
+| The game kept on the device, its versions, "Install app" | `src/app/Offline.ts` (the service worker: `tools/offline`) | |
 | Mountain map in the menu | `src/app/MountainMap.ts` | |
 | Save code | `src/app/SaveDesk.ts` | |
 | Where the rider is and how the ride stands (s, l, view, look, over, …) | `src/app/Ride.ts`, one object: `ride.s`, `ride.view` | |
