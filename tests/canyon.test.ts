@@ -12,6 +12,7 @@ import { SANDY } from '../src/render/StoneMaterial';
 import type { CanyonFace } from '../src/terrain/CanyonFace';
 import { ChunkGenerator, type TerrainChunk } from '../src/terrain/ChunkGenerator';
 import { BAND, type Feature, SPAWN_S } from '../src/terrain/FeaturePlacer';
+import { iceWallPush } from '../src/terrain/IceWallPush';
 import type { IceBlock } from '../src/terrain/IceWalls';
 import type { Point } from '../src/terrain/WalledFace';
 
@@ -151,6 +152,30 @@ describe('the canyon side', () => {
     expect(riding.sectionReady(k, b)).toBe(true);
     expect(riding.section(k, b)).toEqual(fp.section(k, b));
     expect(riding.iceWalls(k, b)).toEqual(fp.iceWalls(k, b));
+  }, 60000);
+
+  it('carries whoever comes into a wall from the air out of it, and never sets them down metres away', () => {
+    const height = (s: number, l: number): number => w.ground.heightLocal(s, l), p = new Float64Array(2);
+    let most = 0, long = 0, met = 0;
+    for (const [k, q] of SPOTS.slice(0, 6)) for (const x of fp.iceWalls(k, MID + q)) {
+      const b = x.blocks[x.blocks.length >> 1]!, hd = w.spline.heading(b.s, b.l);
+      if (b.h < 5) continue;
+      // Flying down the slope at 25 m/s, in the middle of the wall, below its top.
+      w.spline.toWorldXZ(b.s, b.l, p);
+      const st = { position: new Vector3(p[0]!, height(b.s, b.l) + b.h * 0.5, p[1]!), velocity: new Vector3(Math.sin(hd) * 25, 0, -Math.cos(hd) * 25) }, was = new Vector3();
+      let n = 0;
+      for (; n < 240; n++) {
+        const v = st.velocity.length();
+        was.copy(st.position);
+        if (!iceWallPush(fp, w.spline, height, st, b.s)) break;
+        most = Math.max(most, st.position.distanceTo(was) - v / 120);
+      }
+      met++; long = Math.max(long, n);
+    }
+    console.log(`${met} walls, longest way out ${(long / 120).toFixed(2)} s`);
+    expect(met).toBeGreaterThan(10);
+    expect(most).toBeLessThan(0.11);
+    expect(long).toBeLessThan(120);
   }, 60000);
 
   it('has rails that can be ridden onto from the snow', () => {
