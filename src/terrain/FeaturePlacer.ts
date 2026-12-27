@@ -2824,6 +2824,17 @@ export class FeaturePlacer implements RailProvider {
 
   // --- RailProvider ------------------------------------------------------------------------
 
+  /** Height of the snow at a world place near s, and how it lies there (0 and level without a terrain). */
+  snowUnder(x: number, z: number, near: number, normal: Vector3): number {
+    const t = this.terrain;
+    normal.set(0, 1, 0);
+    if (!t || !this.spline) return 0;
+    this.spline.project(x, z, near, this.loc);
+    const s = this.loc[0]!, l = this.loc[1]!;
+    t.normalLocal(s, l, normal);
+    return t.heightLocal(s, l);
+  }
+
   /** The terrain under a feature already exists (so asking for its rail or snag generates nothing); if not, it is on its way. */
   groundReady(f: Feature): boolean {
     const t = this.terrain;
