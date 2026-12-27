@@ -47,17 +47,24 @@ const inPage = ([last, keys, calls, xr]) => {
   Math.random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const key = (type, code) => dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
   // Where everything on the mountain stands and whether it shows (sleds, lifts, snow, lamps, friends), in one number.
-  // (not how many trees or stones a tile holds: tiles are laid out by the wall clock)
-  const placed = (scene) => {
+  // (not the tiles of the ground nor how many trees one holds: when they come goes by the wall clock)
+  const placed = (g) => {
+    const tiles = new Set([g.terrainView?.group, g.farView?.group, g.wholeView?.group]);
     let sum = 0, n = 0;
-    scene.traverse((o) => { n++; const p = o.position, q = o.quaternion; sum += (p.x + 2 * p.y + 3 * p.z + 5 * q.x + 7 * q.y + 11 * q.z + (o.visible ? 13 : 0)) * (1 + n % 97); });
+    const add = (o) => {
+      if (tiles.has(o)) return;
+      const p = o.position, q = o.quaternion;
+      sum += (p.x + 2 * p.y + 3 * p.z + 5 * q.x + 7 * q.y + 11 * q.z + (o.visible ? 13 : 0)) * (1 + ++n % 97);
+      for (const c of o.children) add(c);
+    };
+    add(g.scene);
     return sum;
   };
   const note = (g) => {
     const s = g.physics.state, m = g.camera.matrixWorld.elements;
     trace.push([up, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z, s.edgeAngle, s.spinAngle, s.flipAngle, s.grounded, s.crashed, s.holding, g.flow.state, g.tricks.score,
       m[0], m[5], m[10], m[12], m[13], m[14], g.camera.fov, g.camera.near, g.riderModel.root.visible, g.riderModel.root.matrixWorld.elements[12], g.scene.fog.density, g.menu.open, g.foot.active, g.heliRide.active, !!g.sledRide?.active, g.origin.x,
-      g.scene.children.length, (window.__lifts?.way.ridden ?? -1) >= 0, g.xr.active && g.xr.riding, up % 20 ? 0 : placed(g.scene)].map((v) => (typeof v === 'number' ? v : String(v))).join(' '));
+      g.scene.children.length, (window.__lifts?.way.ridden ?? -1) >= 0, g.xr.active && g.xr.riding, up % 20 ? 0 : placed(g)].map((v) => (typeof v === 'number' ? v : String(v))).join(' '));
   };
   // (once the ride is on, the next frame comes as soon as the last is done, not at the screen's pace)
   const next = new MessageChannel(), waiting = [];
