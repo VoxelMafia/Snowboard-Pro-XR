@@ -225,6 +225,12 @@ export const WALL_SNOW_GLSL = /* glsl */ `
     white = mix(white, wallShade(c) * vec3(0.82, 0.97, 1.24), (1.0 - sunlit) * 0.85) * mix(1.12, 1.0, sunlit);
     white += vec3(0.07, 0.085, 0.11) * pow(1.0 - ndv, 4.0) * (1.0 - 0.5 * sunlit) + vec3(0.09, 0.105, 0.13) * pow(1.0 - ndv, 2.0) * sunlit;
     return white + vec3(1.0, 0.74, 0.42) * pow(max(dot(-eye, uIceSun), 0.0), 3.0) * sunlit * 0.32 * (0.35 + 0.65 * (1.0 - ndv));
+  }
+  /** What is drifted against a wall's foot runs out into the slope: in the shade it is as the slope is there (SnowMaterial: change both together), not as blue as what lies on a wall. */
+  vec3 driftSnow(vec3 c, float sunlit, float ndv, vec3 eye) {
+    vec3 own = c * vec3(0.94, 0.97, 1.04);
+    own = mix(own, dot(own, vec3(0.299, 0.587, 0.114)) * vec3(0.95, 0.99, 1.06), 0.78) + vec3(0.07, 0.085, 0.11) * pow(1.0 - ndv, 4.0);
+    return mix(own * vec3(0.97, 1.0, 1.08), wallSnow(c, sunlit, ndv, eye), sunlit);
   }`;
 
 /** The ice walls' material. `desktop`: two layers inside, fine years, glints; else (headset) the same look with fewer reads. */
@@ -404,7 +410,7 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
           float fres = 0.018 + 0.982 * pow(1.0 - ndv, 5.0);
           vec3 r = reflect(-iceV, iceN);
           outgoingLight += iceSky(r, gndC * 0.32) * fres * (1.0 - iceSnow) * (1.0 - 0.8 * iceFrost) * (1.0 - 0.85 * iceGap);
-          vec3 white = wallSnow(outgoingLight, sunlit, ndv, iceV);
+          vec3 white = iceKey < 0.002 ? driftSnow(outgoingLight, sunlit, ndv, iceV) : wallSnow(outgoingLight, sunlit, ndv, iceV);
           float shade = wallShade(outgoingLight);
           // Lying on the ice it is loose and thin at its lip, and the sky lights it from all round: in the shade a pale blue,
           // with the sun coming through the edge. (What is drifted against the foot has no block's number: that is the slope's own snow.)

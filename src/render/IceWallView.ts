@@ -55,6 +55,9 @@ export class IceBuffers {
 const byte = (v: number): number => (v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v));
 const clamp01 = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 1 : v);
 
+/** From here on, m out from a wall's outline, somebody can be riding (their half width, IceWallPush). */
+const RIDDEN = 0.45;
+
 /**
  * Turns a piece of a wall into triangles, one block or one stretch of drift at a time (step), so the
  * work can be spread over frames. Nothing is allocated after construction.
@@ -104,6 +107,9 @@ export class IceMesher {
   private readonly nx = new Float64Array(POINTS);
   private readonly ny = new Float64Array(POINTS);
   private readonly nz = new Float64Array(POINTS);
+  /** Of a cut through the drift: how far out from the wall's outline each point is, and how high over the snow. */
+  private readonly bankOut = new Float64Array(5);
+  private readonly bankUp = new Float64Array(5);
   // Round a block: which side each point is on, how far along it, and how high its top stands out.
   private readonly side = new Uint8Array(ROUND);
   private readonly kind = new Uint8Array(ROUND); // 0 start, 1 between, 2 end of a side
@@ -448,7 +454,7 @@ export class IceMesher {
 
   /** The next stretch of snow drifted against the foot, along the wall's outline; true when there is no more. */
   private drift(): boolean {
-    const r = this.wall!.rim, fine = this.detail === NEAR, hop = fine ? 1 : 2, rows = fine ? 4 : 3;
+    const r = this.wall!.rim, fine = this.detail === NEAR, hop = this.detail === FAR ? 2 : 1, rows = fine ? 5 : this.detail === NEAR_LITE ? 4 : 3;
     this.snowNow = 255; this.keyNow = 0;
     for (let done = 0; done < 8; done++) {
       const k = this.rimAt;
@@ -469,11 +475,19 @@ export class IceMesher {
     const r = this.wall!.rim, s = r[k]!, l = r[k + 1]!, ns = r[k + 2]!, nl = r[k + 3]!, a = this.anchor;
     // (deeper and shallower along the wall, by the place itself so that pieces meet)
     const wave = 0.5 + 0.32 * Math.sin(s * 0.23 + l * 0.31) + 0.18 * Math.sin(s * 0.61 - l * 0.47 + 1.3), stone = this.wall!.stone === true, high = stone ? 0.8 + 1.7 * wave * wave : 0.35 + 1.15 * wave * wave, wide = stone ? 2.2 + 2 * wave : 1.3 + 1.7 * wave;
+    // (steep against the rock, and next to nothing from where a rider can be: the snow drawn is the snow ridden, or they sink out of sight in it)
+    const out = this.bankOut, up = this.bankUp;
+    out[0] = -1.3; up[0] = high; out[rows - 1] = wide; up[rows - 1] = -0.22;
+    // (one more on the way out where it is seen from near: a stretch right across a hollow would lie over it)
+    const foot = rows > 3 ? rows - 3 : 1;
+    out[foot] = RIDDEN; up[foot] = 0.1;
+    if (rows > 3) { out[foot + 1] = (RIDDEN + wide) / 2; up[foot + 1] = 0.05; }
+    if (foot > 1) { out[1] = -0.2; up[1] = 0.12 + 0.28 * high; }
     for (let q = 0; q < rows; q++) {
-      const t = q / (rows - 1), out = -1.3 + (1.3 + wide) * t, up = high * (1 - t) * (1 - t) + (q === rows - 1 ? -0.22 : 0.02), p = from + q;
-      this.spline.toWorldXZ(s + ns * out, l + nl * out, this.w);
+      const p = from + q, so = s + ns * out[q]!, lo = l + nl * out[q]!;
+      this.spline.toWorldXZ(so, lo, this.w);
       this.px[p] = this.w[0]! - a[0]!; this.pz[p] = this.w[1]! - a[2]!;
-      this.py[p] = this.terrain.heightLocal(s + ns * out, l + nl * out) + up - a[1]!;
+      this.py[p] = this.terrain.heightLocal(so, lo) + up[q]! - a[1]!;
     }
     // Lit as the ground under its outer end lies, tilted out by the drift's own fall, which is nothing there: it runs into the slope without an edge.
     const g = this.terrain, so = s + ns * wide, lo = l + nl * wide, w = this.w, h = g.heightLocal(so, lo);
@@ -486,7 +500,7 @@ export class IceMesher {
     const gx = (ah * bz - bh * az) / det, gz = (bh * ax - ah * bx) / det;
     const dx = this.px[from + rows - 1]! - this.px[from]!, dz = this.pz[from + rows - 1]! - this.pz[from]!, d = Math.hypot(dx, dz) || 1;
     for (let q = 0; q < rows; q++) {
-      const p = from + q, fall = (2 * high * (1 - q / (rows - 1))) / (1.3 + wide), nx = (dx / d) * fall - gx, nz = (dz / d) * fall - gz, f = Math.hypot(nx, 1, nz);
+      const p = from + q, fall = q > foot ? 0 : q === foot ? 0.12 : (up[q]! - up[q + 1]!) / (out[q + 1]! - out[q]!), nx = (dx / d) * fall - gx, nz = (dz / d) * fall - gz, f = Math.hypot(nx, 1, nz);
       this.nx[p] = nx / f; this.ny[p] = 1 / f; this.nz[p] = nz / f;
       this.clean(p);
     }
