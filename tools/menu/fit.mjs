@@ -77,6 +77,9 @@ for (const [width, height] of SIZES) {
     // (what a friend's link brought, at its longest)
     ['dared', () => { window.__app({}); const m = window.__game.menu; m.setDares({ notice: { title: 'Beat Longname Rider 7', text: '1,284,000 points on Avalanche Race. The ghost of that run rides with you.' }, has: () => false, link: () => null }); m.show('ride', false); }],
     ['told', () => { const m = window.__game.menu; m.setDares({ notice: { title: 'Old link', text: 'Avalanche Race has changed since Longname Rider 7 rode it, so the ghost no longer fits. Ride the track all the same, and ask for a new link.' }, has: () => true, link: () => null }); m.show('ride', false); }],
+    // (the ride just stopped, with the button that sends it to a friend; paused as well, where one more entry stands)
+    ['stopped', () => { const m = window.__game.menu; m.setDares({ notice: { title: '1,284,000 points', text: 'Your last run: 12.4 km down the mountain. Can a friend beat it?', send: true }, has: () => true, link: () => null, last: () => null }); m.show('ride', false); }],
+    ['stopped paused', () => window.__game.menu.show('ride', true)],
     ['vr', () => {
       window.__game.menu.setDares({ notice: null, has: () => true, link: () => null }); // (from here on with the button that sends one's own)
       const vr = document.querySelector('.vr-enter'); vr.hidden = false;
@@ -84,6 +87,7 @@ for (const [width, height] of SIZES) {
       if (!vr.querySelector('.vr-ride')) vr.insertAdjacentHTML('afterbegin', '<button type="button" class="vr-ride"><strong>VR ride: calm</strong><span>From behind the rider, slower, sitting down. Your first ride lasts one minute. Press for the full ride.</span></button>');
       window.__game.menu.show('ride', false);
     }],
+    ['vr stopped', () => { const m = window.__game.menu; m.setDares({ notice: { title: '1,284,000 points', text: 'Your last run: 12.4 km down the mountain. Can a friend beat it?', send: true }, has: () => true, link: () => null, last: () => null }); m.show('ride', true); }],
     ['tracks', () => { document.querySelector('.vr-enter').hidden = true; window.__game.menu.show('tracks', false); }],
     ['friends', () => window.__game.menu.show('friends')], ['lobby', () => window.__lobby(true)], ['scores', () => window.__game.menu.show('scores')],
     ['top', () => document.querySelector('.menu section:not([hidden]) .choice')?.click()],

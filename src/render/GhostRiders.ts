@@ -122,6 +122,8 @@ export class GhostRiders {
 
   /** A rival rides alone (show's `rival`): its own run in its own time, whoever is ahead, under its name. */
   private racing = false;
+  /** One friend's ride goes along, under its name. */
+  private named = false;
   private readonly tag = new NameTags(1);
 
   /** Seconds since the rider dropped in, and since the ghosts took their places. */
@@ -171,10 +173,14 @@ export class GhostRiders {
     this.puppet = new Puppet(sitter);
   }
 
-  /** A new drop at (s, l): these runs (best first) wait there and ride along. `rival`: it is a race against the first one, of this name. */
-  show(runs: readonly RunLine[], s: number, l: number, rival = ''): void {
-    this.racing = rival !== '';
-    if (this.racing) { runs = runs.slice(0, 1); this.tag.write(0, rival); }
+  /**
+   * A new drop at (s, l): these runs (best first) wait there and ride along. `rival`: only the first one does, under this name;
+   * `strict`: as a race against it, in its real time (else it waits for the rider like any other).
+   */
+  show(runs: readonly RunLine[], s: number, l: number, rival = '', strict = true): void {
+    this.named = rival !== '';
+    this.racing = this.named && strict;
+    if (this.named) { runs = runs.slice(0, 1); this.tag.write(0, rival); }
     this.tag.n = 0;
     this.tag.flush();
     drawOutfits(this.wardrobe);
@@ -263,7 +269,7 @@ export class GhostRiders {
       if (!cut.dressed || cut.n >= cut.max) { this.fade[k] = 0; this.drawn[k] = 0; continue; }
       const fresh = this.fade[k]! < 0.05;
       this.place(k, this.runs[k]!, this.point[k]!, this.frac[k]!, frame, this.ride - this.waits(k));
-      if (this.racing) this.tag.add(0, this.pos.x, this.pos.y + 2.05, this.pos.z, this.fade[k]!);
+      if (this.named) this.tag.add(0, this.pos.x, this.pos.y + 2.05, this.pos.z, this.fade[k]!);
       const at = cut.add(this.m, this.fade[k]!, this.outfit[k]!);
       blendPoses(this.share, k, this.want, fresh ? 1 : Math.min(1, frame * 8), cut.pose, cut.weight, at);
       if (this.cuts && this.fade[k]! > 0.5) this.tracks?.ride(k, this.pos.x, this.pos.z, this.fwd.x, this.fwd.z, this.edge, this.pos.y);
