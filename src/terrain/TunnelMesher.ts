@@ -103,7 +103,7 @@ export class TunnelMesher extends SurfaceNets {
       dark = smooth01((from - 3) / 16);
     }
     o.uv[v * 2] = u / 4; o.uv[v * 2 + 1] = s / 4;
-    iceSkin(o, v, -yr, under, dark, over, tn?.cave ? HALL_DUSK : undefined);
+    iceSkin(o, v, -yr, under, dark, over, tn?.cave ? HALL_DUSK : undefined, tn?.cave ? HALL_ICE : undefined);
     if (tn?.cave) { const c = tn.cave, q = s - tn.sa; lightRoof(o.relief, o.rock, v, roofLight(c, q, l - c.l, y - this.tunnels.hallFloor(tn, s) + read(c.ways[0]!.lane.f, q))); }
   }
 }
@@ -116,12 +116,14 @@ export function hallGrain(l: number, up: number, inside = 1): number { return l 
 
 /** The walls are all ice this far over the floor, m. */
 const ICE_FROM = 1.6;
+/** A hall's are over a longer way, two cells and more: so the line between snow and ice runs even, however the mesh steps up the wall. */
+export const HALL_ICE = 3.4;
 
 /**
  * The shading of vertex v of a tunnel or hall, `buried` metres under the snow; `under`: 0..1 under its
- * vault, `dark`: 0..1 how far in from its mouths, `over`: metres over its floor (NaN: none there), `dusk`: how much of the light that takes. The normal is written already.
+ * vault, `dark`: 0..1 how far in from its mouths, `over`: metres over its floor (NaN: none there), `dusk`: how much of the light that takes, `from`: where the walls are all ice, over the floor. The normal is written already.
  */
-export function iceSkin(o: TunnelBuffers, v: number, buried: number, under: number, dark: number, over: number, dusk = 0.72): void {
+export function iceSkin(o: TunnelBuffers, v: number, buried: number, under: number, dark: number, over: number, dusk = 0.72, from = ICE_FROM): void {
   const ny = o.normal[v * 3 + 1]!;
   o.piste[v] = 0;
   // Inside: blue glacier ice on walls and vault; the ridden floor stays snow. The ice is the
@@ -132,7 +134,7 @@ export function iceSkin(o: TunnelBuffers, v: number, buried: number, under: numb
   // The floor and its banked powder U stay snow. Where the ice begins goes by the height over the floor,
   // which rises evenly from one vertex to the next: by the normal, which turns within a single cell of the
   // mesh, the border came out as saw teeth.
-  const ice = depth * (over === over ? Math.min(1, Math.max(0, over / ICE_FROM)) : 1 - smooth01((ny - 0.2) / 0.3));
+  const ice = depth * (over === over ? Math.min(1, Math.max(0, over / from)) : 1 - smooth01((ny - 0.2) / 0.3));
   const glow = smooth01((4 - buried) / 3) * (1 - smooth01((ny + 0.1) / 0.5));
   o.rock[v] = -0.95 * ice;
   o.relief[v * 2] = (2 + glow) * smooth01((buried - 0.3) / 1.2) * under;
