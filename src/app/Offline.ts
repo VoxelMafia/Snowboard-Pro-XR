@@ -99,9 +99,9 @@ async function look(sw: ServiceWorkerContainer, reg: ServiceWorkerRegistration):
   await coming;
 }
 
-/** The game stands and the start picture could go: only a version being fetched right now is waited for, and not long. */
-export async function settle(): Promise<void> {
-  if (coming && starting) await Promise.race([coming, wait(FETCH_AT_START)]);
+/** The game stands and the start picture could go: only a version being fetched right now is waited for, and not long; `waiting` is told so. */
+export async function settle(waiting: () => void): Promise<void> {
+  if (coming && starting) { waiting(); await Promise.race([coming, wait(FETCH_AT_START)]); }
   if (takingOver) await coming;
   starting = false;
 }

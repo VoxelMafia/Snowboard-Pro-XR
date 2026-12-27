@@ -13,10 +13,12 @@ const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE
  * far the longest to compile), then what is in
  * the scene now, then the rest (`rest` false: only `first`, which has joined the scene since).
  *
+ * `tell` hears how much of it is done, 0..1.
+ *
  * On a slow computer the ride begins before all are done. Drawing with a shader that is not ready
  * freezes the picture until it is, so until then its object is left out of it (all but the snow the first frame waits for).
  */
-export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, first: readonly THREE.Object3D[], rest = true): Promise<void> {
+export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, first: readonly THREE.Object3D[], rest = true, tell?: (done: number) => void): Promise<void> {
   const seen = new Set<unknown>(), all: THREE.Object3D[] = [], ready: Promise<unknown>[] = [];
   const add = (o: THREE.Object3D): void => {
     if (seen.has(o) || !(o as THREE.Mesh).material) return;
@@ -50,6 +52,7 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
       p.getAttributes();
     }
   };
+  let told = 0;
   let sent = r.info.programs?.length ?? 0;
   for (let i = 0; i < all.length; i++) {
     const o = all[i] as THREE.Mesh, done = [compile(o, target)];
@@ -70,7 +73,7 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
       done.push(compile(Object.create(o, { material: { value: depth } }) as THREE.Mesh, shadowTarget));
       scene.fog = fog;
     }
-    ready.push(Promise.all(done).finally(() => { ask(); if (i >= needed) o.layers.mask = layers[i]!; }));
+    ready.push(Promise.all(done).finally(() => { ask(); if (i >= needed) o.layers.mask = layers[i]!; tell?.(++told / all.length); }));
     const now = r.info.programs?.length ?? 0;
     if (now < sent + PER_FRAME) continue;
     sent = now;

@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { loadingFiles } from './tools/loading/files';
 import { offline } from './tools/offline/plugin.mjs';
 
 /**
@@ -15,7 +16,7 @@ const aside = (file: string): boolean => {
 export default defineConfig(({ command }) => ({
   // GitHub Pages serves the build from /Snowboard-Pro-XR/; dev stays at /.
   base: command === 'build' ? '/Snowboard-Pro-XR/' : '/',
-  plugins: [offline()],
+  plugins: [loadingFiles(), offline()],
   server: { watch: { ignored: [aside] } },
   build: {
     // Publish the main ride and both standalone showcase pages.

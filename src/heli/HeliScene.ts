@@ -61,12 +61,18 @@ export class HeliScene {
   yaw = 0;
   private down = 0;
   private point: Point = 'ride';
+  private close = false;
+  /** Where the camera stands round the rider, and where it is on its way to (rad, 0 = straight down the hill). */
+  private orbit = 0;
+  private round = 0;
+  /** The picture of the rider, in the helicopter's frame like the others: worked out every frame it is up. */
+  private readonly rider = { eye: [0, 0, 0] as [number, number, number], look: [0, 0, 0] as [number, number, number], fov: 34, hover: 1.1, act: 'strap', doors: [0, 1] } satisfies Shot;
   private readonly hover: Hover = { x: 0, y: 0, z: 0, yaw: 0, q: new THREE.Quaternion() };
   private time = 0;
   /** Since the camera set off for this picture (s), and where it set off from: bearing, distance, height round the mast. */
   private moved = Infinity;
-  private readonly from = { a: 0, r: 0, y: 0, look: new THREE.Vector3(), fov: 45, lift: 0 };
-  private readonly now = { a: 0, r: 0, y: 0, look: new THREE.Vector3(), fov: 45 };
+  private readonly from = { a: 0, r: 0, y: 0, look: new THREE.Vector3(), fov: 45, lift: 0, wide: 1 };
+  private readonly now = { a: 0, r: 0, y: 0, look: new THREE.Vector3(), fov: 45, wide: 1 };
   private lift = 0;
   private gone = 0;
   /** Where it waits next, and the way down the hill from there. */
@@ -134,11 +140,25 @@ export class HeliScene {
   /** Look at it as this point of the menu does. */
   aim(point: Point): void {
     if (point === this.point) return;
-    Object.assign(this.from, { a: this.now.a, r: this.now.r, y: this.now.y, fov: this.now.fov });
+    if (!this.close) this.turn();
+    this.point = point;
+  }
+
+  /** Look at the rider instead, close, whatever the point: at the jacket ('front') or down on the board ('back'); '' = no more. */
+  set portrait(from: '' | 'front' | 'back') {
+    if (from) this.round = ROUND[from];
+    if ((from !== '') === this.close) return;
+    this.turn();
+    this.close = from !== '';
+    this.orbit = this.round;
+  }
+
+  /** The view leaves for another picture. */
+  private turn(): void {
+    Object.assign(this.from, { a: this.now.a, r: this.now.r, y: this.now.y, fov: this.now.fov, wide: this.now.wide });
     this.from.look.copy(this.now.look);
     this.from.lift = this.lift;
     this.moved = this.time > 0 && this.state === 'hover' ? 0 : Infinity;
-    this.point = point;
   }
 
   /** Fly on to (x, z) and wait there on its skids; false if it can't now. Far from the rider it is simply there. */
@@ -172,7 +192,7 @@ export class HeliScene {
     if (this.state !== 'wait') return;
     this.state = 'hover';
     const s = SHOTS[this.point];
-    Object.assign(this.from, { a: Math.atan2(s.eye[0], s.eye[2]), r: Math.hypot(s.eye[0], s.eye[2]), y: s.eye[1], fov: s.fov, lift: 0 });
+    Object.assign(this.from, { a: Math.atan2(s.eye[0], s.eye[2]), r: Math.hypot(s.eye[0], s.eye[2]), y: s.eye[1], fov: s.fov, lift: 0, wide: 1 });
     this.from.look.set(...s.look);
     this.moved = 0;
   }
@@ -223,7 +243,8 @@ export class HeliScene {
       return;
     }
     this.time += dt;
-    const shot = SHOTS[this.point], h = this.hover, t = this.time;
+    if (this.close) this.pose(dt, rider, aspect);
+    const shot: Shot = this.close ? this.rider : SHOTS[this.point], h = this.hover, t = this.time;
     this.moved += dt;
     const k = smooth(this.moved / MOVE);
     if (this.state === 'hover') {
@@ -334,10 +355,23 @@ export class HeliScene {
     }
   }
 
+  /** The rider at the start, from where `orbit` is by now. */
+  private pose(dt: number, rider: THREE.Vector3, aspect: number): void {
+    this.orbit += (this.round - this.orbit) * Math.min(1, dt * 2.6);
+    const a = this.down + this.orbit, y = this.ground(rider.x, rider.z), tall = Math.min(1, Math.max(0, (1.25 - aspect) / 0.8)), far = 4.5 + 3 * tall;
+    this.local(rider.x + Math.sin(a) * far, y + 2.1, rider.z + Math.cos(a) * far, this.rider.eye);
+    this.local(rider.x, y + 0.8 - 1.3 * tall, rider.z, this.rider.look);
+  }
+  /** A point of the world in the helicopter's frame. */
+  private local(x: number, y: number, z: number, out: [number, number, number]): void {
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), dx = x - this.spot.x, dz = z - this.spot.z;
+    out[0] = dx * c - dz * s; out[1] = y - this.spot.y; out[2] = dx * s + dz * c;
+  }
+
   /** Where the camera is in this picture: it swings round the mast from one to the next, never through the hull. */
   private film(shot: Shot, k: number, origin: THREE.Vector3, aspect: number): void {
     const { now, from } = this, t = this.time;
-    const a = Math.atan2(shot.eye[0], shot.eye[2]), r = Math.hypot(shot.eye[0], shot.eye[2]);
+    const a = Math.atan2(shot.eye[0], shot.eye[2]), r = Math.hypot(shot.eye[0], shot.eye[2]), wide = this.close ? 0 : 1;
     if (this.moved < MOVE) {
       const arc = Math.sin(Math.PI * k);
       now.a = from.a + angle(a - from.a) * k;
@@ -345,13 +379,15 @@ export class HeliScene {
       now.y = from.y + (shot.eye[1] - from.y) * k;
       now.look.set(...shot.look).sub(from.look).multiplyScalar(k).add(from.look);
       now.fov = from.fov + (shot.fov - from.fov) * k;
+      now.wide = from.wide + (wide - from.wide) * k;
     } else {
-      now.a = a; now.r = r; now.y = shot.eye[1]; now.look.set(...shot.look); now.fov = shot.fov;
+      now.a = a; now.r = r; now.y = shot.eye[1]; now.look.set(...shot.look); now.fov = shot.fov; now.wide = wide;
     }
     // On an upright screen: further back, and the helicopter over the words.
-    const tall = Math.min(1, Math.max(0, (1.25 - aspect) / 0.8)), near = r < 5, back = 1 + tall * (near ? 0.7 : 0.55);
+    // (`wide` 0: the rider's picture sees to that itself, and is so far from the mast that less of a sway will do)
+    const tall = now.wide * Math.min(1, Math.max(0, (1.25 - aspect) / 0.8)), hand = 0.2 + 0.8 * now.wide, near = r < 5, back = 1 + tall * (near ? 0.7 : 0.55);
     // A hand holds it: it breathes.
-    const sway = Math.sin(t * 0.31) * 0.035 + Math.sin(t * 0.83) * 0.006, rr = (now.r + Math.sin(t * 0.23) * now.r * 0.02) * back;
+    const sway = (Math.sin(t * 0.31) * 0.035 + Math.sin(t * 0.83) * 0.006) * hand, rr = (now.r + Math.sin(t * 0.23) * now.r * 0.02 * hand) * back;
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw), ex = Math.sin(now.a + sway) * rr, ez = Math.cos(now.a + sway) * rr;
     const lookY = now.look.y - tall * (near ? 0.9 : 2.4);
     this.eye.set(this.spot.x + ex * c + ez * s, this.spot.y + now.y + Math.sin(t * 0.41) * 0.04, this.spot.z - ex * s + ez * c);
@@ -397,4 +433,6 @@ function parked(down: number): number {
   return angle(down - Math.atan2(s.look[0] - s.eye[0], s.look[2] - s.eye[2]) + 0.12);
 }
 const NONE = [0, 0] as const;
+/** On the side the rider's chest is turned to; the board stands on its heel edge, so its deck is only seen from up the hill. */
+const ROUND = { front: 0.55, back: 2.6 } as const;
 const UNIT = new THREE.Vector3();

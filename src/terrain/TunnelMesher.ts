@@ -34,6 +34,8 @@ export interface TunnelPatch {
   qi0: number; qi1: number; qj0: number; qj1: number;
   /** Further boxes of grid quads replaced (qi0, qi1, qj0, qj1 each): the kickers' patches (KickerPatch). */
   more?: number[];
+  /** Triangles of the kickers' patches as drawn from far off, written behind all of `tris` (KickerPatch); -1 or absent: none. */
+  far?: number;
 }
 
 const W = new Float64Array(2);

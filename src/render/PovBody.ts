@@ -106,7 +106,7 @@ export class PovBody {
   private readonly m = new THREE.Matrix4();
 
   constructor() {
-    const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: OUTFIT.sheen, repeat: [3, 2], normalScale: 0.35, snow: 0.12, side: THREE.DoubleSide });
+    const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: OUTFIT.sheen, repeat: [3, 2], normalScale: 0.35, snow: 0.12, flow: true, side: THREE.DoubleSide });
     // Snow bounce: the body is mostly seen against the low sun, and must not go to silhouette.
     mat.emissive.set(0x171615);
     shadeByRider(mat);
