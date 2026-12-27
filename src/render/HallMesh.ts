@@ -8,7 +8,7 @@ import { HALL_OPEN } from './SnowMaterial';
 
 /** A hall is made when the rider is this near above it, and let go of again this far off, m. */
 const MAKE = 700, DROP = 1100;
-/** Outside, a hall's inside is drawn from this near its mouths, and down the way in no further than one sees from above it, m. */
+/** Outside, a hall's inside is drawn from this near its mouths, and down the way in no further than one sees from above it, m. (Down in the cut one sees to its far end: there all of it is drawn.) */
 const NEAR = 260, SEEN = 200;
 /**
  * The light in the mouths. Deep in a hall the world outside is not drawn: each mouth is closed by a
@@ -77,12 +77,12 @@ export class HallMesh {
     HALL_OPEN.set(1, 0, 1, 0);
     for (let i = 0; i < this.live.length; i++) {
       const h = this.live[i]!, c = h.cave, u = s - c.sa, eu = es - c.sa, a = c.roofed[0], b = c.roofed[1];
-      const inside = this.under(c, s, l, y + 1, 2) && this.under(c, es, el, ey, 8), near = Math.abs(l - c.l) < NEAR;
+      const inside = this.under(c, s, l, y + 1, 2) && this.under(c, es, el, ey, 8), near = Math.abs(l - c.l) < NEAR, sunk = this.below(c, eu, el - c.l, ey - this.o.runY(es));
       for (let k = 0; k < h.pieces.length; k++) {
         const m = h.pieces[k], from = h.u0[k]!;
-        if (m) m.visible = inside || (near && ((eu < a && eu > a - NEAR && from - Math.max(eu, 0) < SEEN) || (eu > b - 20 && eu < b + NEAR)));
+        if (m) m.visible = inside || sunk || (near && ((eu < a && eu > a - NEAR && from - Math.max(eu, 0) < SEEN) || (eu > b - 20 && eu < b + NEAR)));
       }
-      if (this.below(c, eu, el - c.l, ey - this.o.runY(es))) HALL_OPEN.set(c.sa + a, c.sa + b, c.l + c.left, c.l + c.right);
+      if (sunk) HALL_OPEN.set(c.sa + a, c.sa + b, c.l + c.left, c.l + c.right);
       let at = 0;
       if (inside) {
         const lo = Math.min(u, eu), hi = Math.max(u, eu);
