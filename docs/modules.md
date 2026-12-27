@@ -35,8 +35,8 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Avalanches: zones, slab, swim, rescue, rocks felt ahead | `src/app/Avalanches.ts` (the go/no-go on the summit: still main.ts) | |
 | Up on the gondola and the chairlift | main.ts | `src/app/LiftUp.ts` |
 | Driving the snowmobile | main.ts | `src/app/Driving.ts` |
-| Flying the helicopter yourself | main.ts | `src/app/Flying.ts` |
-| The helicopter behind the menu, its board in the headset | main.ts | `src/app/HeliMenu.ts` |
+| Flying the helicopter yourself | `src/app/Flying.ts` | |
+| The helicopter behind the menu and on the way down, its board in the headset | `src/app/HeliMenu.ts` | |
 | Friends: what is sent, bumping, the jump to a friend | main.ts | `src/app/Friends.ts` |
 | Snow thrown up, tracks, sparks | main.ts, `renderFrame` | `src/app/SnowThrown.ts` |
 | The rider and board as drawn, the cameras | main.ts, `renderFrame` | `src/app/RiderDrawn.ts` |
