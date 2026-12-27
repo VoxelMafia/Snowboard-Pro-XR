@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Bag, PLAIN, type Detail } from '../render/Shapes';
+import { snowGrain, snowRipples } from '../render/SnowGrain';
 import { DECALS, NUMBER_COLS, NUMBER_H, NUMBER_W, liftPicture, type Decal } from './LiftPicture';
 
 /**
@@ -165,35 +166,63 @@ const HEAD = `
   void liftMove(inout vec3 p, inout vec3 n) {
     float k = floor(aMove.w / 100.0), a = aMove.w - k * 100.0 - 50.0, open = aLive.x;
     if (k < 0.5) return;
-    if (k < 1.5 || (k > 7.5 && k < 8.5)) { p.yz = aMove.yz + liftTurn(p.yz - aMove.yz, a * uClock); n.yz = liftTurn(n.yz, a * uClock); if (k > 7.0) p.y += open; }
+    if (k < 1.5 || (k > 7.5 && k < 8.5)) { p.yz = aMove.yz + liftTurn(p.yz - aMove.yz, a * uClock); n.yz = liftTurn(n.yz, a * uClock); if (k > 7.0) p.y += open + aLive.y * aMove.z; }
     else if (k < 2.5) { p.zx = aMove.zx + liftTurn(p.zx - aMove.zx, a * uClock); n.zx = liftTurn(n.zx, a * uClock); }
     else if (k < 3.5) { p.yz = aMove.yz + liftTurn(p.yz - aMove.yz, a * open); n.yz = liftTurn(n.yz, a * open); }
     else if (k < 4.5) { p.x += aMove.x * smoothstep(0.0, 0.25, open); p.z += aMove.z * smoothstep(0.15, 1.0, open); }
     else if (k < 5.5) { if (aLive.y <= 0.0 || fract(aLive.y * (7.13 + a * 3.77)) > 0.62) p = aMove.xyz; }
     else if (k < 6.5) p.y = aMove.y + p.y * open;
-    else if (k < 7.5) p.y += open;
+    else if (k < 7.5) p.y += open + aLive.y * p.z;
     else p.y *= 1.0 + open / aMove.y;
   }`;
+
+/**
+ * Snow on roofs and decks looks like the snow of the slope beside it (render/SnowMaterial: change both together): its
+ * grain and wind ripples out of the same pictures, and its light in the shade. All of it is part of the one shader the
+ * lifts have, behind their skin number: a shader of its own would be one more to wait for at the start.
+ */
+const IS_SNOW = `abs(liftSkin - ${Skin.Snow}.0) < 0.5`;
+const SNOW_SHAPE = `vec2 snowDx = dFdx(vHall.xz), snowDy = dFdy(vHall.xz);
+        if (${IS_SNOW}) {
+          // (each picture turned another way, so that their repeats never line up; the ripples to the wind, in patches, and fainter than on the open slope: a roof is no ridge)
+          const mat2 A = mat2(0.80, 0.60, -0.60, 0.80), B = mat2(0.94, -0.34, 0.34, 0.94), W = mat2(0.42, 0.907, -0.907, 0.42);
+          float away = length(vViewPosition);
+          vec3 wide = snowTile(uGrain, B / 23.0, snowDx, snowDy);
+          vec2 g = snowTile(uGrain, mat2(1.0 / 0.7), snowDx, snowDy).xy * 0.21 * (1.0 - smoothstep(6.0, 22.0, away));
+          g += snowTile(uGrain, A / 3.7, snowDx, snowDy).xy * A * 0.15 + wide.xy * B * 0.20;
+          g += snowTile(uRipples, W / 5.4, snowDx, snowDy).xy * W * 0.17 * smoothstep(-0.02, 0.2, wide.z) * (1.0 - smoothstep(70.0, 220.0, away));
+          vec3 side = normalize(vSide), up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+          normal = normalize(normal - side * g.x - cross(side, up) * g.y);
+        }`;
+const SNOW_LIGHT = `if (${IS_SNOW}) {
+          vec3 lit = outgoingLight - totalEmissiveRadiance, white = vec3(0.299, 0.587, 0.114);
+          float edge = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, white));
+          lit *= mix(vec3(0.94, 0.97, 1.04), vec3(1.0), sunlit);
+          lit = mix(lit, dot(lit, white) * vec3(0.95, 0.99, 1.06), (1.0 - sunlit) * 0.78); // (snow is white: the sky alone would dye it blue)
+          lit += vec3(0.07, 0.085, 0.11) * pow(edge, 4.0) * (1.0 - 0.5 * sunlit);
+          outgoingLight = lit * vec3(0.97, 1.0, 1.08) + vec3(0.09, 0.105, 0.13) * edge * edge * sunlit + totalEmissiveRadiance;
+        }`;
 
 function patch(m: THREE.Material, glass: boolean): void {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uClock = LIFT.uClock; sh.uniforms.uNight = LIFT.uNight;
+    if (!glass) { sh.uniforms.uGrain = { value: snowGrain() }; sh.uniforms.uRipples = { value: snowRipples() }; }
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\n${HEAD}\nvarying vec4 vLift; varying vec3 vOwn; varying vec4 vHall;`)
+      .replace('#include <common>', `#include <common>\n${HEAD}\nvarying vec4 vLift; varying vec3 vOwn; varying vec4 vHall; varying vec3 vSide;`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         vec3 liftAt = position; liftMove(liftAt, objectNormal);
         float liftSkin = floor(aCol.a * 255.0 + 0.5);
         vLift = vec4(aCol.rgb * aCol.rgb, liftSkin);
         float who = aMove.w - floor(aMove.w / 100.0) * 100.0 - 50.0;
         vOwn = liftSkin > ${Skin.Clothes}.0 - 0.5 ? 0.12 + 0.55 * pow(vec3(0.5) + 0.5 * cos(6.2831853 * (fract(aLive.y * 13.7 + who * 0.37) + vec3(0.0, 0.33, 0.67))), vec3(1.6)) : aTint;`)
-      .replace('#include <begin_vertex>', 'vec3 transformed = liftAt; vHall = vec4(position, aLive.w);');
+      .replace('#include <begin_vertex>', 'vec3 transformed = liftAt; vHall = vec4(position, aLive.w); vSide = (modelViewMatrix * vec4(instanceMatrix[0].xyz, 0.0)).xyz;');
     if (!glass) sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
         if (abs(aCol.a * 255.0 - ${Skin.Number}.0) < 0.5) vMapUv += vec2(mod(aLive.z, ${NUMBER_COLS}.0) * ${NUMBER_W.toFixed(6)}, -floor(aLive.z / ${NUMBER_COLS}.0) * ${NUMBER_H.toFixed(6)});`);
     const own = `vec3 liftCol = vLift.rgb; float liftSkin = floor(vLift.a + 0.5);
         if (abs(liftSkin - ${Skin.Own}.0) < 0.5 || abs(liftSkin - ${Skin.Clothes}.0) < 0.5) liftCol *= vOwn;
         diffuseColor.rgb *= liftCol;`;
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight; varying vec4 vLift; varying vec3 vOwn; varying vec4 vHall;')
+      .replace('#include <common>', '#include <common>\nuniform float uNight; varying vec4 vLift; varying vec3 vOwn; varying vec4 vHall; varying vec3 vSide;\nuniform sampler2D uGrain, uRipples;\nvec3 snowTile(sampler2D t, mat2 m, vec2 dx, vec2 dy) { return textureGrad(t, m * vHall.xz, m * dx, m * dy).xyz - 0.502; }')
       .replace('#include <color_fragment>', `#include <color_fragment>\n${own}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         bool liftShines = liftSkin > ${Skin.Gloss}.0 - 0.5 && liftSkin < ${Skin.Own}.0 + 0.5;
@@ -218,6 +247,12 @@ function patch(m: THREE.Material, glass: boolean): void {
           ${glass ? 'diffuseColor.a = min(1.0, diffuseColor.a + f * 0.8); totalEmissiveRadiance += vec3(1.0, 0.72, 0.38) * 0.16 * uNight;' : ''}
         }
         #endif`);
+    if (!glass) sh.fragmentShader = sh.fragmentShader
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SNOW_SHAPE}`)
+      // (On snow turned away from the sun no grain catches it: each stands in the shade of the next.)
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );',
+        `getDirectionalLightInfo( directionalLight, directLight );\n\t\tif (${IS_SNOW}) directLight.color *= smoothstep(-0.02, 0.1, dot(nonPerturbedNormal, directLight.direction));`))
+      .replace('#include <opaque_fragment>', `${SNOW_LIGHT}\n#include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => `lift ${glass}`;
 }
@@ -243,7 +278,7 @@ export function liftLooks(): LiftLooks {
 /** One shape drawn up to `max` times, each with its own place, state (aLive) and colour (aTint). */
 export class LiftMesh {
   readonly mesh: THREE.InstancedMesh;
-  /** open (or depth, or extra height), who sits in it (0 = nobody), its number, how brightly it is lit inside at night. */
+  /** open (or depth, or extra height), who sits in it (0 = nobody; a tower: how steeply the rope runs over its wheels), its number, how brightly it is lit inside at night. */
   readonly live: THREE.InstancedBufferAttribute;
   readonly tint: THREE.InstancedBufferAttribute;
 

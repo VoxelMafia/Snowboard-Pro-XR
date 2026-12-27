@@ -44,7 +44,7 @@ interface Moves {
 }
 
 /** A seated rider in the headset rides a jump: regular, calibrated, room following the line. */
-function jump(o: { rise?: number; drop?: number; speed?: number; auto?: boolean; goofy?: boolean; standing?: boolean; tune?: Record<string, number>; /** A fallen tree instead of the kicker. */ log?: boolean; /** Its length, m. */ long?: number } & Moves) {
+function jump(o: { rise?: number; drop?: number; speed?: number; auto?: boolean; goofy?: boolean; standing?: boolean; /** Thrown rotation. */ throws?: boolean; tune?: Record<string, number>; /** A fallen tree instead of the kicker. */ log?: boolean; /** Its length, m. */ long?: number } & Moves) {
   const ground = new ProfileGround(14, o.log ? () => 0 : booter(o.rise ?? 1.2, o.drop ?? 2));
   const bus = new EventBus(), slides: string[] = [];
   bus.on('railLock', (e) => slides.push(e.trick ?? e.style));
@@ -62,6 +62,7 @@ function jump(o: { rise?: number; drop?: number; speed?: number; auto?: boolean;
   const g = o.goofy ? -1 : 1; // goofy: the mirror image, toes -X, looking over the right shoulder
   body.stance = { ...defaultStance(), side: o.goofy ? 'goofy' : 'regular', toeYaw: -g * Math.PI / 2, headHeight: 1.2, hipHeight: 1.2 * 0.53 };
   body.seated = !o.standing;
+  body.throws = o.throws ?? false;
   body.body.head.y = 1.2;
   body.body.head.fx = -Math.sin(-35 * DEG * g);
   body.body.head.fz = -Math.cos(-35 * DEG * g);
@@ -147,6 +148,40 @@ const wind = (deg: number) => ({ d }: Now) => (d > 35 ? deg * DEG * Math.min(1, 
 const show = (name: string, r: ReturnType<typeof jump>) => console.info(`${name}: air ${r.air.toFixed(2)} s, spin ${r.spin.toFixed(0)}, flip ${r.flip.toFixed(0)}, grab ${r.grab.toFixed(2)} ${r.kind}, land ${r.landYaw.toFixed(1)} off, ${r.switch ? 'switch' : 'forward'}, ${r.crashed ?? 'ok'}`);
 
 describe('tricks from the body (seated, headset and hands)', () => {
+  // A pro's throw: down into the crouch with the shoulders coiled against the spin, then up and swinging through at the lip.
+  const crouched = ({ d }: Now) => (d > 30 && d < 39.2 ? 0.28 * Math.min(1, (d - 30) / 2) : 0);
+  const swing = (coil: number, through: number) => ({ d, since }: Now) => (since > 0 ? through * DEG : d < 31 ? 0 : d < 38 ? -coil * DEG * Math.min(1, (d - 31) / 3) : (-coil + (coil + through) * Math.min(1, (d - 38) / 2)) * DEG);
+
+  it('thrown, standing: shoulders coiled in the crouch and swung through at the lip are the whole spin, whatever they do in the air', () => {
+    for (const goofy of [false, true]) for (const dir of [1, -1]) {
+      const r = jump({ standing: true, throws: true, goofy, duck: crouched, twist: swing(45 * dir, 35 * dir) });
+      const back = jump({ standing: true, throws: true, goofy, duck: crouched, twist: (n) => (n.air > 0.4 ? -60 * dir * DEG : swing(45 * dir, 35 * dir)(n)) });
+      show(`thrown ${goofy ? 'goofy ' : ''}${dir}`, r);
+      expect(r.crashed).toBeNull();
+      expect(back.crashed).toBeNull();
+      expect(r.spin * dir).toBeGreaterThan(300);
+      expect(back.spin).toBeCloseTo(r.spin, -1);
+    }
+    const small = jump({ standing: true, throws: true, duck: crouched, twist: swing(15, 20) });
+    show('thrown small', small);
+    expect(small.spin).toBeGreaterThan(150);
+    expect(small.spin).toBeLessThan(400);
+  });
+
+  it('thrown: looking about, steering and straight airs throw nothing; the head back at the lip is one whole backflip', () => {
+    for (const o of [{}, { duck: crouched }, { duck: crouched, twist: () => 0, head: ({ air }: Now) => (air > 0.4 ? 60 * DEG : 0) }, { twist: () => 0, head: ({ d }: Now) => (d > 33 && d < 40 ? 25 * DEG : 0) }]) {
+      const r = jump({ standing: true, throws: true, ...o });
+      show('thrown nothing', r);
+      expect(r.crashed).toBeNull();
+      expect(Math.abs(r.spin)).toBeLessThan(20);
+      expect(r.flip).toBeLessThan(5);
+    }
+    const flip = jump({ standing: true, throws: true, duck: crouched, twist: () => 0, pitch: ({ since }) => (since > 0 && since < 0.5 ? 40 * DEG : 0) });
+    show('thrown flip', flip);
+    expect(flip.crashed).toBeNull();
+    expect(flip.flip).toBeGreaterThan(330);
+  });
+
   it('no wind-up, no trick: straight airs stay straight, with or without hands, also when steering or braking with the shoulders', () => {
     for (const [name, moves] of [
       ['head only', {}],

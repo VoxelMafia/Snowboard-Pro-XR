@@ -32,6 +32,8 @@ import { STOP_ACROSS, stopThrow } from './StopLaw';
  *                  with the board held out, down = the guitar, sideways = the handstand spins (Stunts.ts)
  *   LT             brake. In the air it brakes the rotation: the body lays out long and floats round slower
  *                  (with the stick let go it opens right up for the landing)
+ *   Thrown rotation (`throws`): the crouch winds the left stick up, the take-off lets it go as one throw, and in
+ *   the air the stick starts, stops and turns back nothing: pushed on into the spin it only pulls the arms in, against it opens them
  *   Y view   Menu restart   View next friend (in a room)   A after a fall: up at once   B skip the dream
  */
 
@@ -124,6 +126,10 @@ export const DEFAULT_PAD: PadTuning = {
   deadzone: 0.16, curve: 3, even: 0.5, edgeRate: 8, chargeTime: 0.4, windTime: 0.4, corkSpin: 0.8, brakeAngle: STOP_ACROSS, airEdge: 0.3, autoSpot: 0.7,
   maxEdge: 0.85, smooth: 0.03, press: 0.4, steer: 0.3, butterAt: 0.35,
 };
+/** Thrown rotation: seconds of held stick for the hardest throw, and seconds a wind-up outlasts the stick (thumb and jump button are never let go at once). */
+const THROW_WIND = 0.55, THROW_KEEP = 0.18;
+/** How far the stick alone pulls a thrown rider's arms in or out, of a full tuck. */
+const ARMS = 0.4;
 
 /** Maps one pad frame onto rider intent. No allocation per sample. */
 export class GamepadRider {
@@ -136,6 +142,9 @@ export class GamepadRider {
   eitherFoot = false;
   /** +1 regular, -1 goofy (set by DesktopController). */
   toeSign = 1;
+  /** Spins and flips are thrown from the take-off (RiderInputState.thrown) instead of driven in the air. */
+  throws = false;
+  private keep = 0;
   /** True once the player has touched the pad; stays true while it is connected. */
   engaged = false;
   /** Pad seen this sample (may still be untouched). */
@@ -290,7 +299,7 @@ export class GamepadRider {
     // Spin: the stick winds the shoulders (+ wind-up spins left, so stick right is negative).
     // The longer it is held before the pop, the more spin goes into the take-off.
     // A spin takes a clear push, past half way: up to there the stick only steers, on the snow and over every bump.
-    const wide = clamp((Math.hypot(lxNow, lyNow) - 0.55) / 0.3, 0, 1), tiltL = sector(lxNow, lyNow);
+    const wide = clamp((Math.hypot(lxNow, lyNow) - 0.55) / (this.throws ? 0.4 : 0.3), 0, 1), tiltL = sector(lxNow, lyNow);
     this.leanTime = Math.abs(lyNow) < 0.3 ? 0 : this.leanTime + dt;
     if (!held && !air && pop === 0) this.flipOpen = false;
     else if (this.leanTime < 0.3) this.flipOpen = true;
@@ -305,10 +314,15 @@ export class GamepadRider {
     if (ry !== 0) spinX *= t.corkSpin;
     if (air && (spinX !== 0 || ry !== 0)) this.spunAir = true;
     const windT = -spinX;
-    const k = Math.min(1, dt / t.windTime);
-    this.wound = windT === 0 ? this.wound * Math.max(0, 1 - dt * 10) : clamp(this.wound + Math.sign(windT - this.wound) * Math.min(Math.abs(windT - this.wound), k), -1, 1);
+    const k = Math.min(1, dt / (this.throws ? THROW_WIND : t.windTime));
+    this.keep = this.throws && turnL === 0 ? this.keep + dt : 0;
+    // (In the air a throw is spent: what the stick does there is no wind-up. Only a jump let go a touch late still has it.)
+    const kept = this.throws && (air && !railed ? st!.airTime < 0.3 : this.keep > 0 && this.keep < THROW_KEEP && (held || pop > 0));
+    if (kept) { /* as it was */ }
+    else this.wound = windT === 0 ? this.wound * Math.max(0, 1 - dt * 10) : clamp(this.wound + Math.sign(windT - this.wound) * Math.min(Math.abs(windT - this.wound), k), -1, 1);
 
-    this.woundFlip = ry === 0 ? this.woundFlip * Math.max(0, 1 - dt * 10) : clamp(this.woundFlip + clamp(-ry - this.woundFlip, -k, k), -1, 1);
+    if (kept) { /* as it was */ }
+    else this.woundFlip = ry === 0 ? this.woundFlip * Math.max(0, 1 - dt * 10) : clamp(this.woundFlip + clamp(-ry - this.woundFlip, -k, k), -1, 1);
     let flip = 0;
 
     if (railed) {
@@ -326,8 +340,9 @@ export class GamepadRider {
         pivot = faT === 0 && Math.abs(px) > 0.35 ? Math.sign(px) * clamp((Math.abs(px) - 0.25) / 0.6, 0, 1) : 0;
         spinX = 0;
       }
-      if (!held) this.wound = feet === 3 ? 0 : windT; // turning the board is a flick, nothing to wind up
-      flip = held ? this.woundFlip : 0;
+      const thrown = this.throws && pop > 0; // (let go this very step: the wind-up goes with it)
+      if (!held && !thrown) this.wound = feet === 3 ? 0 : windT; // turning the board is a flick, nothing to wind up
+      flip = held || thrown ? this.woundFlip : 0;
     } else if (air) {
       // The board lies flat in the air unless a grab is being tweaked.
       // Only in a real air: the board skips over bumps all the time, and steering must not cut out there.
@@ -361,7 +376,7 @@ export class GamepadRider {
       edgeT *= (1 - lean) * this.steerIn;
       pivot *= this.steerIn;
       // Pushed right over in the crouch the stick winds the spin, and the board runs straight at the lip.
-      if (held) { edgeT *= 1 - turnL; pivot *= 1 - turnL; faT *= 1 - Math.abs(flipL); }
+      if (held) { const off = this.throws ? Math.min(1, turnL * 3) : turnL; edgeT *= 1 - off; pivot *= 1 - off; faT *= 1 - Math.abs(flipL); }
       if (lt > 0 && ride.speed > 1.5) {
         // Brake: swing the board heel-side across the line of travel and stand on the heel edge.
         const f = st.forward, v = st.velocity;
@@ -380,19 +395,23 @@ export class GamepadRider {
     this.edge += clamp(edgeT - this.edge, -step, step);
     this.foreAft += (faT - this.foreAft) * Math.min(1, dt * 10);
 
+    const thrown = this.throws && air && !railed;
     // Merge: whatever the pad is doing wins over idle keys.
     if (Math.abs(this.edge) > 0.01 || lx !== 0) out.edge = clamp(this.edge, -1, 1);
     if (Math.abs(this.foreAft) > 0.01) out.foreAft = this.foreAft;
     out.compression = Math.max(out.compression, this.crouch);
     out.pop = Math.max(out.pop, pop);
-    if (Math.abs(this.wound) > 0.01) out.windup = this.wound;
-    out.spin = air && !railed ? windT : 0;
+    if (Math.abs(this.wound) > 0.01 && !(thrown && pop === 0)) out.windup = this.wound;
+    out.thrown = this.throws;
+    out.spin = air && !railed && !thrown ? windT : 0;
+    if (thrown) { flip = pop > 0 ? this.woundFlip : 0; spot = 0; }
     // Stick down = backflip. Seen down the line of travel: riding switch the board's own nose points back up the hill.
     out.flip = Math.abs(flip) > 0.01 ? flip * this.lead : 0;
     out.pivot = pivot;
     out.spot = spot;
     // LT in the air lays the body out long: the rotation floats round slower (A / RT tucks it up: faster).
     out.style = air && !railed ? -lt : 0;
+    if (thrown && lt === 0) out.style = clamp(-side * Math.sign(st!.spinAngle ?? 0), -1, 1) * ARMS;
     if (grab) out.grab = 1;
     // Super moves: the bumpers are the feet, in the air and on rails.
     out.feet = feet;
