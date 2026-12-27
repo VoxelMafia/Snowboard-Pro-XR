@@ -1,8 +1,10 @@
-/** Where a link leads when the game is running on somebody's own computer, which nobody else can open. */
+import { DESKTOP } from './Desktop';
+
+/** Where a link leads when the game is running on somebody's own computer, or as a program: nobody else can open that address. */
 const PUBLIC = 'https://voxelmafia.github.io/Snowboard-Pro-XR/';
 
 /** The game's own address, for links to friends. */
-export const gameAddress = (): string => (/^(localhost$|127\.|\[::1\])/.test(location.hostname) ? PUBLIC : location.origin + location.pathname);
+export const gameAddress = (): string => (DESKTOP || /^(localhost$|127\.|\[::1\])/.test(location.hostname) ? PUBLIC : location.origin + location.pathname);
 
 /** The device has a share sheet of its own, and it is the way things are passed on there (a phone, a tablet). */
 export const hasSheet = (): boolean => 'share' in navigator && matchMedia('(pointer: coarse)').matches;

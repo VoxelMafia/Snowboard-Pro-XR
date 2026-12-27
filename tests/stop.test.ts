@@ -4,6 +4,7 @@ import { createInput } from '../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { BodyInput } from '../src/vr/BodyInput';
 import { yawOf } from '../src/vr/Stance';
+import type { GroundSample } from '../src/terrain/Ground';
 import { InclinedPlane } from './helpers';
 
 const DEG = Math.PI / 180;
@@ -43,6 +44,12 @@ function lookAcross(seated: boolean, side: number, surface: 'groomer' | 'powder'
   return { t, across, dist: from ? physics.state.position.distanceTo(from) : 0, holding: physics.state.holding, crashed: physics.state.crashReason };
 }
 
+/** A slope of 20 degrees under 0.9 m of powder. */
+class DeepPlane extends InclinedPlane {
+  constructor() { super(20, 'powder'); }
+  override sample(x: number, z: number, out: GroundSample): GroundSample { super.sample(x, z, out); out.depth = 0.9; return out; }
+}
+
 describe('the stop in the headset', () => {
   it('looking across the slope throws the board across the line and stops short, seated and standing, either way', () => {
     for (const seated of [true, false]) for (const side of [1, -1]) for (const surface of ['groomer', 'powder'] as const) {
@@ -54,5 +61,25 @@ describe('the stop in the headset', () => {
       expect(r.across).toBeLessThan(0.75);
       expect(r.dist).toBeLessThan(45);
     }
+  });
+
+  it('leaves the board in the deep snow it stopped in, and rides on from there without a hop', () => {
+    const physics = new SnowboardPhysics(new DeepPlane(), ARCADE_PHYSICS), input = createInput(), s = physics.state;
+    physics.reset(0, 0, 0, -1, 12);
+    // Height of the deck over the snow's surface, as the picture shows it: what the physics sank it is added again.
+    const ground = new DeepPlane(), at: GroundSample = { height: 0, normal: new Vector3(), surface: 'powder' };
+    const over = (): number => s.position.y - ground.sample(s.position.x, s.position.z, at).height;
+    input.pivot = 1; input.edge = 0.8;
+    let last = over(), worst = 0;
+    const step = (): void => { physics.step(input, 1 / 120); const now = over(); worst = Math.max(worst, Math.abs(now - last)); last = now; };
+    for (let i = 0; i < 10 * 120 && !s.holding; i++) step();
+    expect(s.holding).toBe(true);
+    expect(physics.sinkDistance).toBeGreaterThan(0.2);
+    for (let i = 0; i < 120; i++) step();
+    expect(last).toBeCloseTo(-physics.sinkDistance, 3);
+    input.pivot = 0; input.edge = 0; input.pop = 1; step(); input.pop = 0; input.foreAft = 0.3;
+    expect(s.holding).toBe(false);
+    for (let i = 0; i < 60; i++) { step(); expect(s.grounded).toBe(true); }
+    expect(worst).toBeLessThan(0.05);
   });
 });

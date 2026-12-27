@@ -461,8 +461,8 @@ export class TerrainRenderer {
     this.rocksFar = new THREE.InstancedMesh(boulderGeometry(3, 'far'), rockMat, rockPool);
     // Glacier ice: the same as in the ice walls.
     const iceMat = makeIceMaterial({ desktop: isModelDetail() });
-    this.iceBlocks = new THREE.InstancedMesh(seracBlockGeometry(11), iceMat, rockPool);
-    this.iceBlocksFar = new THREE.InstancedMesh(seracBlockGeometry(11, 'far'), iceMat, rockPool);
+    this.iceBlocks = new THREE.InstancedMesh(seracBlockGeometry(), iceMat, rockPool);
+    this.iceBlocksFar = new THREE.InstancedMesh(seracBlockGeometry(undefined, 'far'), iceMat, rockPool);
     const stumpMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
     this.stumps = new THREE.InstancedMesh(stumpGeometry(), stumpMat, rockPool);
     this.stumpsFar = new THREE.InstancedMesh(stumpGeometry('far'), stumpMat, rockPool);

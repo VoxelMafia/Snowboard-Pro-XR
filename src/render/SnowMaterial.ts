@@ -592,8 +592,9 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         // Glacier ice (aRock -1..0): serac faces and crevasse walls, the clear ice of render/IceMaterial.
         // Open water (aRock -2..-1, and below -2 how deep it is, 0..1 more): a tarn mirroring the sky,
         // rimmed with ice, turquoise over its shallow shelf and dark blue where it is deep.
-        // (the shore wanders a little between the mesh's vertices, so a small tarn is not a polygon)
-        float shoreWob = vRock < -0.001 ? (snowNoise(vSnowWorld.xz * 0.55) * 0.6 + snowNoise(vSnowWorld.xz * 1.9 + 7.3) * 0.4 - 0.5) * 0.7 : 0.0;
+        // (the shore wanders a little between the mesh's vertices, so a small tarn is not a polygon;
+        // up a tunnel's walls the same wander would run down in streaks)
+        float shoreWob = vRock < -0.001 && vRelief.x < 1.2 ? (snowNoise(vSnowWorld.xz * 0.55) * 0.6 + snowNoise(vSnowWorld.xz * 1.9 + 7.3) * 0.4 - 0.5) * 0.7 : 0.0;
         float waterAmt = smoothstep(1.25, 1.75, -vRock + shoreWob);
         // Tunnel ice (ice with aRelief.x 2..3): the ice of a tunnel's walls; the further past 2 the
         // thinner the roof, and the more daylight comes through it.
@@ -841,7 +842,11 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           vec3 Nw = inverseTransformDirection(normal, viewMatrix);
           // Clamped at 1 too: looking straight along the normal the dot comes out a hair above 1, and
           // pow(1.0 - ndv, 3.2) of that tiny negative number is NaN (one pixel, then a black frame).
-          float ndv = clamp(dot(Nw, V), 0.0, 1.0);
+          float ndv = dot(Nw, V);
+          // (A track's rim is tilted by its map, not by the mesh: its light can face away from an eye that still sees it.
+          // All of that counted as seen edge-on and shone as one flat grey plate, so it keeps to half of what the mesh shows.)
+          float seen = 0.5 * dot(normalize(vWorldGeoN), V), bent = ndv - seen;
+          ndv = clamp(mix(ndv, 0.5 * (ndv + seen + sqrt(bent * bent + 0.02)), max(trailRim, min(1.0, trailCut * 4.0))), 0.0, 1.0);
           vec2 gwx = dFdx(vSnowWorld.xz), gwy = dFdy(vSnowWorld.xz);
           // How much direct sun reaches this pixel (falls to 0 in cast shadows).
           float sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)));

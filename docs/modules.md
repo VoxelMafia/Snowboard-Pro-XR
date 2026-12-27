@@ -33,6 +33,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | The game kept on the device, its versions, "Install app" | `src/app/Offline.ts` (the service worker: `tools/offline`) | |
 | Mountain map in the menu | `src/app/MountainMap.ts` | |
 | Save code | `src/app/SaveDesk.ts` | |
+| The game as a Windows app: `DESKTOP`, full screen, Quit | `src/app/Desktop.ts` (window and packing: `desktop/`) | |
 | Where the rider is and how the ride stands (s, l, view, look, over, …) | `src/app/Ride.ts`, one object: `ride.s`, `ride.view` | |
 | Avalanches: zones, slab, swim, rescue, rocks felt ahead | `src/app/Avalanches.ts` (the go/no-go on the summit: still main.ts) | |
 | What is built and solid: stations, towers, the old ropeway, the parked car | `src/app/Buildings.ts` (`buildings` in main.ts) | |

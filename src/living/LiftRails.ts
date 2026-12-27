@@ -83,7 +83,21 @@ export class LiftRails implements RailProvider {
 }
 
 /** A level floor to ride on: a world rectangle (centre, yaw, half sizes) at height y. */
-export interface Deck { x: number; z: number; yaw: number; hw: number; hd: number; y: number; /** Rise per metre along its own x (a ramp). */ tilt?: number }
+export interface Deck { x: number; z: number; yaw: number; hw: number; hd: number; y: number; /** Rise per metre along its own x (a ramp). */ tilt?: number; /** Snow is banked up to it all round, falling this much per metre. */ bank?: number }
+
+/** A ramp's bank reaches out no further than this, m. */
+export const BANK_REACH = 12;
+
+/** How far out from a ramp's edge at (along, across), going (ou, ov), its bank is well under the slope's snow, m; BANK_REACH if it does not get there. */
+export function bankFoot(d: Deck, along: number, across: number, ou: number, ov: number, height: (x: number, z: number) => number): number {
+  const c = Math.cos(d.yaw), s = Math.sin(d.yaw), bed = d.y + along * (d.tilt ?? 0), fall = d.bank ?? 1;
+  let wide = 0.35;
+  for (; wide < BANK_REACH; wide += 0.5) {
+    const u = along + ou * wide, v = across + ov * wide;
+    if (bed - wide * fall < height(d.x + u * c + v * s, d.z - u * s + v * c) - 0.2) return wide;
+  }
+  return BANK_REACH;
+}
 
 export interface DeckSource { readonly decks: readonly Deck[] }
 
@@ -105,10 +119,15 @@ export class DeckGround implements Ground {
         const d = ds[k]!;
         const tilt = d.tilt ?? 0;
         if (!(d.y + Math.abs(tilt) * d.hw > out.height)) continue;
-        const dx = x - d.x, dz = z - d.z, c = Math.cos(d.yaw), s = Math.sin(d.yaw), along = dx * c - dz * s;
-        if (Math.abs(along) > d.hw || Math.abs(dx * s + dz * c) > d.hd || !(d.y + along * tilt > out.height)) continue;
-        out.height = d.y + along * tilt;
-        if (!out.heightOnly) { out.normal.set(-tilt * c, 1, tilt * s).normalize(); out.surface = 'groomer'; out.depth = 0; }
+        const dx = x - d.x, dz = z - d.z, c = Math.cos(d.yaw), s = Math.sin(d.yaw), along = dx * c - dz * s, across = dx * s + dz * c;
+        // (how far past its edges: there the bank falls away from the nearest of it, round the corners too)
+        const on = Math.max(-d.hw, Math.min(d.hw, along)), pu = along - on, pv = across - Math.max(-d.hd, Math.min(d.hd, across)), past = Math.hypot(pu, pv);
+        const bank = d.bank ?? 0, y = d.y + on * tilt - past * bank;
+        if (past > (bank ? BANK_REACH : 0) || !(y > out.height)) continue;
+        out.height = y;
+        if (out.heightOnly) continue;
+        const gu = (pu ? 0 : tilt) - (past ? (bank * pu) / past : 0), gv = past ? (-bank * pv) / past : 0;
+        out.normal.set(-(gu * c + gv * s), 1, gu * s - gv * c).normalize(); out.surface = 'groomer'; out.depth = 0;
       }
     }
     if (this.solids && out.probeY !== undefined) this.solids.roof(x, z, out);

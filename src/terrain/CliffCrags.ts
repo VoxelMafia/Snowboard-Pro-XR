@@ -39,7 +39,9 @@ export interface CragTile {
 export const cragBlockVerts = (fine: boolean): number => (fine ? 36 : 24);
 
 const P = new Float64Array(8 * 3); // a block's corners, tile-relative
-const W = new Float64Array(2);
+const W = new Float64Array(2), W2 = new Float64Array(2);
+const N = new Float64Array(4 * 3); // the snow's normal at a brow's corners (0 to 3)
+const S = new Float64Array(4 * 2); // and where in the snow they lie (s, l)
 
 /** Writes the blocks of every cliff whose face lies in the tile. Returns the vertices written. */
 export function cliffCrags(
@@ -59,7 +61,7 @@ export function cliffCrags(
   };
   let cx = 0, cy = 0, cz = 0, half = 1; // block centre, to turn normals outward, and half its height
   /** `ice`: how bare the triangle's corners are; one at the brow (0 to 3) is mostly under the snow that hangs over it. */
-  const tri = (a: number, b: number, c: number, ice: number, s: number, l: number): void => {
+  const tri = (a: number, b: number, c: number, ice: number, s: number, l: number, snow = false): void => {
     const ax = P[a * 3]!, ay = P[a * 3 + 1]!, az = P[a * 3 + 2]!;
     const ux = P[b * 3]! - ax, uy = P[b * 3 + 1]! - ay, uz = P[b * 3 + 2]! - az;
     const vx = P[c * 3]! - ax, vy = P[c * 3 + 1]! - ay, vz = P[c * 3 + 2]! - az;
@@ -68,11 +70,11 @@ export function cliffCrags(
     nx /= len; ny /= len; nz /= len;
     const mx = ax + (ux + vx) / 3 - cx, my = ay + (uy + vy) / 3 - cy, mz = az + (uz + vz) / 3 - cz;
     if (nx * mx + ny * my + nz * mz < 0) { nx = -nx; ny = -ny; nz = -nz; }
-    // The same low-sun bake the snow around it gets (TileBaker).
-    const lit = Math.min(1, Math.max(0, (nx * sun.x + ny * sun.y + nz * sun.z + 0.22) / 0.36));
-    const sm = lit * lit * (3 - 2 * lit);
     for (let q = 0; q < 3; q++) {
       const i = q === 0 ? a : q === 1 ? b : c, k = t.base + n;
+      if (snow) { nx = N[i * 3]!; ny = N[i * 3 + 1]!; nz = N[i * 3 + 2]!; s = S[i * 2]!; l = S[i * 2 + 1]!; }
+      // The same low-sun bake the snow around it gets (TileBaker).
+      const lit = Math.min(1, Math.max(0, (nx * sun.x + ny * sun.y + nz * sun.z + 0.22) / 0.36)), sm = lit * lit * (3 - 2 * lit);
       out.pos[k * 3] = P[i * 3]!; out.pos[k * 3 + 1] = P[i * 3 + 1]!; out.pos[k * 3 + 2] = P[i * 3 + 2]!;
       out.normal[k * 3] = nx; out.normal[k * 3 + 1] = ny; out.normal[k * 3 + 2] = nz;
       out.uv[k * 2] = l / 4; out.uv[k * 2 + 1] = s / 4;
@@ -83,6 +85,22 @@ export function cliffCrags(
       out.color[k * 3] = 0.92 * (0.73 + 0.27 * sm); out.color[k * 3 + 1] = 0.94 * (0.81 + 0.19 * sm); out.color[k * 3 + 2] = 0.96;
       n++;
     }
+  };
+
+  /**
+   * The snow at a brow's corner: the slope's own at the lip, bent over by `down` (metres a metre). Every block takes it from
+   * the same ground, so the snow rolls over the edge in one piece: each lit flat as it lies, they were a row of plates.
+   */
+  const snowAt = (i: number, face: number, s: number, l: number, down: number): void => {
+    toWorldXZ(face - 0.3, l, W); toWorldXZ(face - 1.9, l, W2);
+    const ax = W[0]! - W2[0]!, az = W[1]! - W2[1]!, ay = height(face - 0.3, l) - height(face - 1.9, l) - down * 1.6;
+    toWorldXZ(face - 0.3, l + 1.6, W); toWorldXZ(face - 0.3, l - 1.6, W2);
+    const bx = W[0]! - W2[0]!, bz = W[1]! - W2[1]!, by = height(face - 0.3, l + 1.6) - height(face - 0.3, l - 1.6);
+    let nx = by * az - bz * ay, ny = bz * ax - bx * az, nz = bx * ay - by * ax;
+    const len = (Math.hypot(nx, ny, nz) || 1) * (ny < 0 ? -1 : 1);
+    nx /= len; ny /= len; nz /= len;
+    N[i * 3] = nx; N[i * 3 + 1] = ny; N[i * 3 + 2] = nz;
+    S[i * 2] = s; S[i * 2 + 1] = l;
   };
 
   const k0 = Math.floor((t.s0 - 120) / fp.sectionLength), k1 = Math.floor((t.s0 + t.tileLength) / fp.sectionLength);
@@ -128,8 +146,9 @@ export function cliffCrags(
           toWorldXZ(face + uf * 0.4, lc, W);
           cx = W[0]! - t.ox; cz = W[1]! - t.oz; cy = (lipL + footL) / 2 - t.oy - t.yBias; half = Math.max(1, Math.abs(lipL - footL) / 2 + 0.5);
           // Brow: ice where it is steep, a snow shelf where it is not.
-          const brow = slope > 0.8 ? 1 : 0.12;
-          tri(0, 1, 3, brow, sm, lc); tri(0, 3, 2, brow, sm, lc);
+          const snow = slope <= 0.8, brow = snow ? 0.12 : 1;
+          if (snow) { snowAt(0, face, face - 0.3, lL, 0); snowAt(1, face, face - 0.3, lR, 0); snowAt(2, face, face + ufL, lL, 0.5); snowAt(3, face, face + ufR, lR, 0.5); }
+          tri(0, 1, 3, brow, sm, lc, snow); tri(0, 3, 2, brow, sm, lc, snow);
           if (!fine) {
             tri(2, 3, 5, 1, sm, lc); tri(2, 5, 4, 1, sm, lc);
             tri(0, 2, 4, 1, sm, lL); tri(0, 4, 6, 1, sm, lL);

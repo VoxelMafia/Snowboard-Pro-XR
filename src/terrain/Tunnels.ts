@@ -1353,6 +1353,9 @@ export class Tunnels {
   }
   private readonly surface: HeightFn = (s, l) => this.fp.surfaceHeight(s, l);
 
+  /** The floor of a hall under (s, l, y), ground h there, or NaN where no part of it is round them. */
+  hallFloorUnder(t: Tunnel, s: number, l: number, y: number, h: number): number { return caveFloor(t.cave!, s, l, y, h, this.fp.runY(s)); }
+
   /** A route's floor at (s, l): the ground it is laid on (baseOf), plus its rise. */
   floorAt(t: Tunnel, s: number, height: HeightFn, l = t.l, r: Route = this.routeNear(t, s, l)): number {
     if (t.cave) {

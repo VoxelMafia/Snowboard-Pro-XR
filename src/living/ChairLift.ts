@@ -50,11 +50,11 @@ export class ChairLift {
     this.way = new Ropeway({
       len: 620, towers: 8, gripStation: GRIP, gripTower: TOWER, longest: 112, half: HALF,
       fast: FAST, slow: SLOW, carriers: 48, clear: 7.75, hang: 3.35, opensOut: true,
-      mouthZ: MOUTH_Z, wheelZ: WHEEL_Z, foot: [-9.4, 9.1, -12, 8], footTop: [-9.2, 9, -12, 6], level: [-9, 9, -10, 8.5], mirror: false,
+      mouthZ: MOUTH_Z, wheelZ: WHEEL_Z, foot: [-10, 9.2, -12, 8], footTop: [-9.2, 9, -12, 6], level: [-9, 9, -10, 8.5], mirror: false,
       terminal: (top, how) => (top ? chairTop : chairBottom)({ ...station, top }, how),
       tower: (how) => towerShape({ rope: TOWER + 0.3, half: HALF, wheels: 6, speed: FAST }, how), carrier: chairShape,
       colors: [0xffb000, 0x19c3ff, 0xff3b6b, 0x2fe07a, 0x8a4dff, 0xff6a1a],
-      rampTop: [[-9.2, 0.5, -1, 0, 9], [-6.7, 6, 0, 1, 4.2]], rampBottom: [[9.1, -1.2, 1, 0, 5], [6.8, 8, 0, 1, 4], [6.4, -12, 0, -1, 4.6]],
+      rampTop: [[-9.2, 0.5, -1, 0, 9], [-6.7, 6, 0, 1, 4.2]], rampBottom: [[9.2, -1.2, 1, 0, 5], [6.8, 8, 0, 1, 4], [6.4, -12, 0, -1, 4.6]],
       copings: [[-(HALF + 0.85), GRIP + 2.03, -8, 5], [HALF + 0.85, GRIP + 2.03, -8, 5]],
       // And the fence, the queue's lanes, the boards in their rack, the big maps. (The gate's arms give way.)
       solidsTop: [...HOUSING, ...hut(5.5, 1.5), { x: -4.15, z: -4.25, w: 0.08, d: 5.5, y0: 0, y1: 1 }, { x: 7.6, z: -5.5, w: 0.12, d: 2.7, y0: 0.5, y1: 2.5 }],
