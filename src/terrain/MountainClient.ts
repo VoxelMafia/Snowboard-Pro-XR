@@ -16,6 +16,8 @@ export interface MountainConfig {
   grid: TileGrid;
   /** The slope stood round a summit, several faces of it (MountainShape), not the plain slope. */
   mountain?: boolean;
+  /** The sections round the start, as the build laid them out (StartSections). */
+  laid?: string;
   /** The far view of the whole mountain: bare ground only, in chunks this long, metres. */
   whole?: number;
 }
@@ -164,6 +166,18 @@ export class MountainClient implements TileSource, ChunkSource {
     }
   }
   private planting: Generator<void> | null = null;
+  /** Are the trees from s0 to s1 between l0 and l1 planted? What is not is planted a little each frame (plantNear): for whoever builds there long before the rider comes. */
+  woods(s0: number, s1: number, l0: number, l1: number): boolean {
+    const fp = this.placer;
+    if (!fp || this.failed) return true;
+    let all = true;
+    for (let k = Math.max(1, Math.floor(s0 / fp.sectionLength)); k <= Math.floor(s1 / fp.sectionLength); k++) for (let b = fp.bandOf(l0); b <= fp.bandOf(l1); b++) {
+      if (fp.sectionPlanted(k, b)) continue;
+      all = false;
+      if (!this.planting && this.plantable(fp, k, b, SECTIONS_OUT)) this.planting = fp.plant(k, b);
+    }
+    return all;
+  }
 
   /**
    * Can a rider be put down at (s, l) without a stall? Asks for what physics and the views look at in their first
@@ -173,7 +187,7 @@ export class MountainClient implements TileSource, ChunkSource {
   there(s: number, l: number): boolean {
     const fp = this.placer;
     if (!fp || this.failed) return true;
-    this.goal.s = s; this.goal.l = l; this.goal.frames = 3;
+    this.aim(s, l);
     this.ground?.ask(s, l);
     if (!this.laidOut(s - 34, s + 60, l - 30, l + 30) || !this.laidOut(s - 220, s + 350, l - 250, l + 250)) return false;
     this.nearby[0] = s; this.nearby[1] = l; this.near = 1;
@@ -182,6 +196,9 @@ export class MountainClient implements TileSource, ChunkSource {
     for (let k = Math.max(1, k0 - 1); k <= k0 + 2; k++) for (let b = fp.bandOf(l - 60); b <= fp.bandOf(l + 60); b++) if (!fp.sectionPlanted(k, b)) return false;
     return true;
   }
+
+  /** Somebody is about to be put down at (s, l): what is asked for there comes first, for the next three frames. */
+  aim(s: number, l: number): void { this.goal.s = s; this.goal.l = l; this.goal.frames = 3; }
 
   /** Is everything a planted section looks at laid out (its own hits, those reaching in, the tunnels)? What is not is asked for, while fewer than `most` are out. */
   private plantable(fp: FeaturePlacer, k: number, b: number, most: number): boolean {

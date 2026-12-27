@@ -15,7 +15,7 @@ export interface GroundSample {
    * Height of whoever asks (the rider), if it matters: under a tunnel's spur the ground is the
    * tube's floor for a rider inside it, the spur's top for one riding over it. Left out: the top.
    */
-  probeY?: number;
+  probeY?: number | undefined;
   /**
    * Far from the rider: where the snow is not made yet, leave the height NaN and have it made in
    * the background, rather than make it on the spot (a whole chunk, 15 to 90 ms in one frame).

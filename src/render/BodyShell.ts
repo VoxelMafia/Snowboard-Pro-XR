@@ -1,3 +1,4 @@
+import type { Jacket } from '../progress/Ladder';
 import { OUTFIT } from './OutfitColors';
 import * as THREE from 'three';
 import { fabric } from './Fabric';
@@ -500,6 +501,8 @@ export class BodyShell {
   readonly ready: Promise<void> = Promise.resolve();
   private readonly like: BodyShell | null = null;
   private cut: Cut | null = null;
+  /** The jacket's colours, once they are others than OUTFIT's (dye). */
+  private dyed: Jacket | null = null;
   /** Metres the jacket runs on below its hem point (see the constructor). */
   readonly skirt: number;
   /** Bone matrices: 3x3 (row major) and translation, 12 numbers a bone. */
@@ -566,15 +569,33 @@ export class BodyShell {
   /** The cut this shell wears; null until it is loaded. */
   get worn(): Cut | null { return this.like ? this.like.worn : this.cut; }
 
+  /** Another jacket in the same cut (Ladder's looks). Also for a cloth that is not loaded yet. */
+  dye(jacket: Jacket): void {
+    if (this.like) { this.like.dye(jacket); return; }
+    this.dyed = jacket;
+    const colour = this.geometry.getAttribute('color') as THREE.BufferAttribute | undefined;
+    if (!this.cut || !colour) return;
+    this.paint(this.cut, colour.array as Float32Array);
+    colour.needsUpdate = true;
+  }
+
+  /** Colour of every point: the jacket with its trim, the storm flap, and (only where given) the pants. */
+  private paint(cut: Cut, colour: Float32Array, pantsColour?: number): void {
+    const own = this.dyed ?? { main: RED, trim: RED_DARK, flap: FLAP }, c = new THREE.Color(), end = cut.jacket + cut.pants;
+    const paint = (from: number, to: number, hex: number, other = hex): void => {
+      const a = new THREE.Color(hex), b = new THREE.Color(other);
+      for (let i = from; i < to; i++) { const v = cut.index[i]!; c.copy(a).lerp(b, cut.tint[v]!).toArray(colour, v * 3); }
+    };
+    paint(0, cut.jacket, own.main, own.trim);
+    if (pantsColour !== undefined) paint(cut.jacket, end, pantsColour);
+    paint(end, cut.index.length, own.flap);
+  }
+
   private dress(cut: Cut, pantsColour: number): void {
     const g = this.geometry, set = (name: string, a: Float32Array | Uint8Array, wide: number): void => { g.setAttribute(name, new THREE.BufferAttribute(a, wide)); };
     this.cut = cut;
-    const n = cut.position.length / 3, colour = new Float32Array(n * 3), jacket = new THREE.Color(RED), trim = new THREE.Color(RED_DARK), c = new THREE.Color();
-    const paint = (from: number, to: number, own: THREE.Color, other: THREE.Color): void => {
-      for (let i = from; i < to; i++) { const v = cut.index[i]!; c.copy(own).lerp(other, cut.tint[v]!).toArray(colour, v * 3); }
-    };
-    const end = cut.jacket + cut.pants, pants = new THREE.Color(pantsColour), flap = new THREE.Color(FLAP);
-    paint(0, cut.jacket, jacket, trim); paint(cut.jacket, end, pants, pants); paint(end, cut.index.length, flap, flap);
+    const colour = new Float32Array(cut.position.length);
+    this.paint(cut, colour, pantsColour);
     // The rest shape, posed on the graphics card from the bone matrices (shellSkin below). (Copies: a shell posed on the CPU writes into them.)
     set('position', cut.position.slice(), 3); set('normal', cut.normal.slice(), 3); set('color', colour, 3);
     set('aBone', cut.bone, 4); set('aWeight', cut.weight, 4);
@@ -586,7 +607,7 @@ export class BodyShell {
   private wear(): THREE.Mesh {
     // Smooth shell cloth with a soft sheen. No snow specks: on a surface this close to the eyes
     // they read as facets, and the point of the one skin is that it has none.
-    const mat = fabric({ color: 0xffffff, vertexColors: true, roughness: 0.66, sheen: 0.22, sheenColor: OUTFIT.sheen, snow: 0, bounce: 3, side: THREE.DoubleSide });
+    const mat = fabric({ color: 0xffffff, vertexColors: true, roughness: 0.66, sheen: 0.22, sheenColor: OUTFIT.sheen, snow: 0, bounce: 3, flow: true, side: THREE.DoubleSide });
     mat.emissive.set(0x171615); // snow bounce: seen against the low sun, the body must not go to silhouette
     mat.normalMap = null; // (it needs texture coordinates; the folds do not)
     folds(mat, this.folded);

@@ -207,6 +207,19 @@ const VARYINGS = /* glsl */ `
   varying vec3 vIceN;
   varying vec2 vIceU;`;
 
+/**
+ * Snow lying on a wall, lit as the slope's own is (SnowMaterial): white in the shade too, warm and soft toward the low sun.
+ * `c`: as three has lit it; `eye`: the way to the eye. Needs uIceSun.
+ */
+export const WALL_SNOW_GLSL = /* glsl */ `
+  float wallShade(vec3 c) { return dot(c * vec3(0.97, 1.0, 1.08), vec3(0.299, 0.587, 0.114)); }
+  vec3 wallSnow(vec3 c, float sunlit, float ndv, vec3 eye) {
+    vec3 white = c * vec3(0.97, 1.0, 1.08);
+    white = mix(white, wallShade(c) * vec3(0.82, 0.97, 1.24), (1.0 - sunlit) * 0.85) * mix(1.12, 1.0, sunlit);
+    white += vec3(0.07, 0.085, 0.11) * pow(1.0 - ndv, 4.0) * (1.0 - 0.5 * sunlit) + vec3(0.09, 0.105, 0.13) * pow(1.0 - ndv, 2.0) * sunlit;
+    return white + vec3(1.0, 0.74, 0.42) * pow(max(dot(-eye, uIceSun), 0.0), 3.0) * sunlit * 0.32 * (0.35 + 0.65 * (1.0 - ndv));
+  }`;
+
 /** The ice walls' material. `desktop`: two layers inside, fine years, glints; else (headset) the same look with fewer reads. */
 export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0 });
@@ -244,7 +257,8 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
         ${ICE_LAYERS_GLSL}
         ${ICE_CUPS_GLSL}
         ${ICE_NIGHT_GLSL}
-        ${ICE_SKY_GLSL}`)
+        ${ICE_SKY_GLSL}
+        ${WALL_SNOW_GLSL}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         // (Edges are smoothed by reading past a triangle's rim: on a sliver that is far past it, and light
         // that has gone minus ten metres through ice is a pixel as bright as the sun. So all are held in.)
@@ -383,12 +397,8 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
           float fres = 0.018 + 0.982 * pow(1.0 - ndv, 5.0);
           vec3 r = reflect(-iceV, iceN);
           outgoingLight += iceSky(r, gndC * 0.32) * fres * (1.0 - iceSnow) * (1.0 - 0.8 * iceFrost) * (1.0 - 0.85 * iceGap);
-          // Snow on it as the slope's own is (SnowMaterial): white in the shade too, warm and soft toward the low sun.
-          vec3 white = outgoingLight * vec3(0.97, 1.0, 1.08);
-          float shade = dot(white, vec3(0.299, 0.587, 0.114));
-          white = mix(white, shade * vec3(0.82, 0.97, 1.24), (1.0 - sunlit) * 0.85) * mix(1.12, 1.0, sunlit);
-          white += vec3(0.07, 0.085, 0.11) * pow(1.0 - ndv, 4.0) * (1.0 - 0.5 * sunlit) + vec3(0.09, 0.105, 0.13) * pow(1.0 - ndv, 2.0) * sunlit;
-          white += vec3(1.0, 0.74, 0.42) * pow(max(dot(-iceV, uIceSun), 0.0), 3.0) * sunlit * 0.32 * (0.35 + 0.65 * (1.0 - ndv));
+          vec3 white = wallSnow(outgoingLight, sunlit, ndv, iceV);
+          float shade = wallShade(outgoingLight);
           // Lying on the ice it is loose and thin at its lip, and the sky lights it from all round: in the shade a pale blue,
           // with the sun coming through the edge. (What is drifted against the foot has no block's number: that is the slope's own snow.)
           float cap = step(0.002, iceKey) * (1.0 - sunlit), lip = ice0.w * cap;

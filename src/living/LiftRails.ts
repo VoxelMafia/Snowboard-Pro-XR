@@ -87,9 +87,9 @@ export class LiftRails implements RailProvider {
 /**
  * Solid walls round a rectangle (world corners in order, x/z pairs): each at body height over the
  * lower of the snow there and the floor on top, so a rider on the snow outside meets the wall, and a
- * rider level with the floor (an uphill side dug in) rides on over the edge.
+ * rider level with the floor (an uphill side dug in) rides on over the edge. None where it is `open` (a ramp).
  */
-export function wallRails(out: Rail[], corners: readonly number[], floorY: number, groundAt: (x: number, z: number) => number): void {
+export function wallRails(out: Rail[], corners: readonly number[], floorY: number, groundAt: (x: number, z: number) => number, open?: (x: number, z: number) => boolean): void {
   const a = new THREE.Vector3(), b = new THREE.Vector3();
   for (let k = 0; k < 4; k++) {
     const ax = corners[k * 2]!, az = corners[k * 2 + 1]!, bx = corners[((k + 1) % 4) * 2]!, bz = corners[((k + 1) % 4) * 2 + 1]!;
@@ -97,6 +97,7 @@ export function wallRails(out: Rail[], corners: readonly number[], floorY: numbe
     const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2.5));
     for (let j = 0; j < n; j++) {
       const x0 = ax + ((bx - ax) * j) / n, z0 = az + ((bz - az) * j) / n, x1 = ax + ((bx - ax) * (j + 1)) / n, z1 = az + ((bz - az) * (j + 1)) / n;
+      if (open && open((x0 + x1) / 2, (z0 + z1) / 2)) continue;
       const g0 = groundAt(x0, z0), g1 = groundAt(x1, z1);
       // (where the floor stands less than half a metre over the snow there is no wall: the board steps up onto it)
       if (floorY - g0 < 0.5 && floorY - g1 < 0.5) continue;
@@ -110,7 +111,7 @@ export function wallRails(out: Rail[], corners: readonly number[], floorY: numbe
 
 
 /** A level floor to ride on: a world rectangle (centre, yaw, half sizes) at height y. */
-export interface Deck { x: number; z: number; yaw: number; hw: number; hd: number; y: number }
+export interface Deck { x: number; z: number; yaw: number; hw: number; hd: number; y: number; /** Rise per metre along its own x (a ramp). */ tilt?: number }
 
 export interface DeckSource { readonly decks: readonly Deck[] }
 
@@ -129,11 +130,12 @@ export class DeckGround implements Ground {
       const ds = this.sources[i]!.decks;
       for (let k = 0; k < ds.length; k++) {
         const d = ds[k]!;
-        if (!(d.y > out.height)) continue;
-        const dx = x - d.x, dz = z - d.z, c = Math.cos(d.yaw), s = Math.sin(d.yaw);
-        if (Math.abs(dx * c - dz * s) > d.hw || Math.abs(dx * s + dz * c) > d.hd) continue;
-        out.height = d.y;
-        if (!out.heightOnly) { out.normal.set(0, 1, 0); out.surface = 'groomer'; out.depth = 0; }
+        const tilt = d.tilt ?? 0;
+        if (!(d.y + Math.abs(tilt) * d.hw > out.height)) continue;
+        const dx = x - d.x, dz = z - d.z, c = Math.cos(d.yaw), s = Math.sin(d.yaw), along = dx * c - dz * s;
+        if (Math.abs(along) > d.hw || Math.abs(dx * s + dz * c) > d.hd || !(d.y + along * tilt > out.height)) continue;
+        out.height = d.y + along * tilt;
+        if (!out.heightOnly) { out.normal.set(-tilt * c, 1, tilt * s).normalize(); out.surface = 'groomer'; out.depth = 0; }
       }
     }
     return out;

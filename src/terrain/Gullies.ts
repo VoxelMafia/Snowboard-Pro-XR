@@ -74,8 +74,12 @@ export class GullyField {
   /** base: the height of the slope they are cut into. */
   constructor(private readonly seed: number, private readonly base: (s: number, l: number) => number) {}
 
+  /** Asked for points far apart (the menu's map): each worked out by itself, instead of 256 of the lattice round it. */
+  sparse = false;
+
   /** out[0] = metres to add at (s, l), out[1] = gully (-1) to ridge (1). */
   at(s: number, l: number, out: Float64Array): Float64Array {
+    if (this.sparse) return this.cut(s, l, out);
     const x = s / STEP, y = l / STEP, ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
     let h = 0, r = 0;
     for (let i = 0; i < 4; i++) {
@@ -90,6 +94,11 @@ export class GullyField {
     return out;
   }
 
+  private cut(s: number, l: number, out: Float64Array): Float64Array {
+    const D = 30;
+    return gullies(this.seed, s, l, (this.base(s + D, l) - this.base(s - D, l)) / (2 * D), (this.base(s, l + D) - this.base(s, l - D)) / (2 * D), out);
+  }
+
   private block(bx: number, by: number): Float32Array {
     const key = bx * 65536 + by + 32768;
     if (key === this.lastKey) return this.last!;
@@ -97,10 +106,9 @@ export class GullyField {
     if (!d) {
       if (this.blocks.size > 3000) this.blocks.delete(this.blocks.keys().next().value!);
       d = new Float32Array(SIDE * SIDE * 2);
-      const D = 30;
       for (let i = 0; i < SIDE; i++) for (let j = 0; j < SIDE; j++) {
         const s = (bx * SIDE + i) * STEP, l = (by * SIDE + j) * STEP, k = (i * SIDE + j) * 2;
-        gullies(this.seed, s, l, (this.base(s + D, l) - this.base(s - D, l)) / (2 * D), (this.base(s, l + D) - this.base(s, l - D)) / (2 * D), this.g);
+        this.cut(s, l, this.g);
         d[k] = this.g[0]!; d[k + 1] = this.g[1]!;
       }
       this.blocks.set(key, d);
