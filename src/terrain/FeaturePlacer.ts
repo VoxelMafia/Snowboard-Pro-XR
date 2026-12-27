@@ -699,7 +699,10 @@ export class FeaturePlacer implements RailProvider {
           // A monster's run-in and wedge are packed smooth, its landing one even sheet of deep powder.
           const m = monsterBlend(f, u, dl);
           // (packed in from the powder over its first 16 m: the rider rises out of the deep snow onto the track, no step)
-          if (m > 0) { if (u < f.inRun + 1) pack = Math.max(pack, m * smooth(Math.min(1, u / 16))); else add = Math.max(add, 0.4 * m); }
+          // (and back to powder over the metres behind the lip: at once, it stood a step of 0.85 m in the way of whoever rides off beside it)
+          const past = u - f.inRun - 1;
+          if (m > 0 && past < 4) pack = Math.max(pack, m * smooth(Math.min(1, u / 16)) * (past < 0 ? 1 : 1 - smooth(past / 4)));
+          if (m > 0 && past > 0) add = Math.max(add, 0.4 * m * smooth(past / 8));
           continue;
         }
         if (Math.abs(dl) > half + 8) continue;
