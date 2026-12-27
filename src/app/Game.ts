@@ -16,26 +16,7 @@ import type { World } from '../terrain/MountainWorld';
 import type { TrickTracker } from '../training/TrickTracker';
 import type { QualityProfile } from '../vr/QualityProfile';
 import type { XRMode } from '../vr/XRMode';
-
-/**
- * Where the rider is and how the ride stands, as of this frame. To be read; whoever wants to move the
- * rider does it through physics or the run's flow.
- */
-export interface RideNow {
-  /** Down the mountain and across it, metres. */
-  readonly s: number;
-  readonly l: number;
-  /** Where the rider is drawn, in render space (world minus Game.origin), and the way they are going. */
-  readonly at: THREE.Vector3;
-  readonly travel: THREE.Vector3;
-  readonly view: 'first' | 'third';
-  /** Under a spur, in its tube. */
-  readonly inTunnel: boolean;
-  /** How dark it is round the rider, 0 day .. 1 night or deep in a tunnel. */
-  readonly dark: number;
-  /** The run has ended, its result is on the screen. */
-  readonly over: boolean;
-}
+import type { Ride } from './Ride';
 
 /** What the game is made of, for features that hook themselves in (Extras) and for the modules main.ts is split into. */
 export interface Game {
@@ -56,7 +37,8 @@ export interface Game {
   readonly tricks: TrickTracker;
   readonly flow: RunFlow;
   readonly foot: OnFoot;
-  readonly ride: RideNow;
+  /** Where the rider is and how the ride stands. An extra only reads it: the rider is moved through physics or the flow. */
+  readonly ride: Ride;
 
   readonly competition: Competition;
   readonly campaign: Campaign;
