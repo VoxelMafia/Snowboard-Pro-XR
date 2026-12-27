@@ -209,13 +209,13 @@ export class MountainClient implements TileSource, ChunkSource {
   aim(s: number, l: number): void { this.goal.s = s; this.goal.l = l; this.goal.frames = 3; }
 
   /** Is everything a planted section looks at laid out (its own hits, those reaching in, the tunnels)? What is not is asked for, while fewer than `most` are out. */
+  /** Is all there that planting section (k, b) reads? What is not is asked for, while fewer than `most` sections are on their way. */
   private plantable(fp: FeaturePlacer, k: number, b: number, most: number): boolean {
-    let all = true;
-    for (let q = Math.max(1, k - 1); q <= k + 1; q++) for (let c = b - 1; c <= b + 1; c++) if (!fp.sectionReady(q, c) || (c === b && !fp.tunnels.ready(q, c))) { all = false; if (this.sectionsOut < most) this.askSection(q, c); }
-    // (its last row of trees may stand just past its end, where the tunnels one section on are asked about)
-    if (!fp.tunnels.ready(k + 2, b)) { all = false; if (this.sectionsOut < most) this.askSection(k + 2, b); }
-    return all;
+    this.askMost = most;
+    return fp.plantReady(k, b, this.askMissing);
   }
+  private askMost = 0;
+  private readonly askMissing = (k: number, b: number): void => { if (this.sectionsOut < this.askMost) this.askSection(k, b); };
 
   private readonly nearby = new Float64Array(8);
   private spline: SlopeSpline | null = null;

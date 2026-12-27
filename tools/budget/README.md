@@ -167,3 +167,20 @@ the branch now carries integration's snow files unchanged. The code and its two 
   none with a triangle missing; no tree missing either.
 - What is left over 200k without a trade that shows: nothing large. Rider about 40k with shadow passes 15k, near
   snow 31k to 40k, trees in view 16k to 49k, middle and whole-mountain rings 34k to 50k, far peaks 8k to 18k.
+
+## Desktop riding: freezes and the hitch by a ridge (2026-12-27)
+
+- Rides: `LONG=24 node tools/budget/frame.mjs <dist> "<query>" 150 1920x1080 sync` on the four sides (`start=2200&lat=14`,
+  `start=2700&lat=39000`, `start=3000&lat=79814`, `start=3000&lat=119800`). `LONG` is new: from which length a frame
+  is listed with what ran in it.
+- Freezes of 1 to 2 s came at a different place in every ride and only while all 12 cores were full. With the PC
+  quiet every side holds 60 a second and the game takes 1.1 to 2.4 cores. What filled them: builds, installs and
+  test runs of other threads. They now run at low priority.
+- The game's own hitch, canyon side: one frame of 143 to 203 ms near s 4450 to 4950. `sections.mjs` (new) lists
+  every section laid out on the riding thread in mid-ride with who asked: `plantNear` planting the face beside
+  the ridge read the section two before the one it planted (67 to 117 ms each). Fixed in
+  `FeaturePlacer.plantReady`; test `tests/plant-ready.test.ts`.
+- Before and after in one sitting, canyon side, 150 s: worst frame 159 ms to 27 ms, frames over 50 ms 2 to 0;
+  sections laid out in mid-ride 1 and 2 (two rides) to 0 and 0.
+- `sent.mjs` (new) names what is sent to the graphics card and for which object: 10 MB a second, half of it new
+  ground once per tile. Not a cause of slow frames.

@@ -275,6 +275,8 @@ const ROLL_FROM = -7, ROLL_TO = 10;
 const SUMMIT_H = 150; // high enough to look down into the valley (the north-star view)
 /** How far a band's features can reach past its centre (lane spread + widest build). */
 const REACH = 165;
+/** How many sections before its own the planting of a section reads (plantReady). */
+const PLANT_BACK = 2;
 /** Length of the stretch whose features featuresAt keeps at hand, m. */
 const WIN = 32;
 
@@ -2597,6 +2599,24 @@ export class FeaturePlacer implements RailProvider {
   }
 
   sectionPlanted(k: number, b: number): boolean { return this.treeCache.has(FeaturePlacer.key(k, b)); }
+
+  /**
+   * Is all laid out that planting section k of band b reads, so that plant() makes none of it on the spot (a section
+   * takes 60 to 120 ms)? `missing` hears of each section that is not. From two sections before k: a tree in its first
+   * metres asks what stands round it (nearFeature), and that reads the section before the one it looks back into.
+   * The rider's own face has those behind him; a face beside a ridge, planted because it is in view, has not.
+   */
+  plantReady(k: number, b: number, missing?: (k: number, b: number) => void): boolean {
+    let all = true;
+    for (let q = Math.max(1, k - PLANT_BACK); q <= k + 1; q++) for (let c = b - 1; c <= b + 1; c++) {
+      if (this.sectionReady(q, c) && (c !== b || q < k - 1 || this.tunnels.ready(q, c))) continue;
+      all = false;
+      missing?.(q, c);
+    }
+    // (its last row of trees may stand just past its end, where the tunnels one section on are asked about)
+    if (!this.tunnels.ready(k + 2, b)) { all = false; missing?.(k + 2, b); }
+    return all;
+  }
 
   /** Are the trees round (s, l) planted, so that obstacleAt can answer at once? */
   planted(s: number, l: number): boolean {
