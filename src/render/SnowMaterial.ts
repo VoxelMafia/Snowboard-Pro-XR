@@ -247,6 +247,15 @@ const NOISE_GLSL = /* glsl */ `
   }
   uniform float uStrata;
   ${STRATA_GLSL}
+  // How much a face looks east, up and south. The grain of the stone is laid on from those three sides and mixed:
+  // laid on from one side only, it is smeared over every face that lies along that side.
+  vec3 rockSides(vec3 n) { n *= n; n *= n; return n / (n.x + n.y + n.z); }
+  float rockGrain(vec3 p, vec3 side) { return snowNoise(p.zy) * side.x + snowNoise(p.xz) * side.y + snowNoise(p.xy) * side.z; }
+  float rockGrit(vec3 p, vec3 side) { return texture2D(uGrain, p.zy).b * side.x + texture2D(uGrain, p.xz).b * side.y + texture2D(uGrain, p.xy).b * side.z - 0.5; }
+  vec3 rockTilt(vec3 p, vec3 side) {
+    vec2 e = texture2D(uGrain, p.zy).xy - 0.502, u = texture2D(uGrain, p.xz).xy - 0.502, z = texture2D(uGrain, p.xy).xy - 0.502;
+    return vec3(0.0, e.y, e.x) * side.x + vec3(u.x, 0.0, u.y) * side.y + vec3(z, 0.0) * side.z;
+  }
   // True 3D stratified alpine rock relief (no vertical cliff stretching).
   float rockRelief3D(vec3 rp) {
     float dip = dot(rp.xz, vec2(0.62, 0.78)) * 0.34 + rp.y;
@@ -254,8 +263,7 @@ const NOISE_GLSL = /* glsl */ `
     float strata = snowNoise(vec2(dip * 1.05, strike * 0.16));
     float ledges = snowNoise(vec2(dip * 3.4 + strata * 1.8, strike * 0.45));
     float joints = 1.0 - abs(snowNoise(vec2(strike * 0.85 + strata * 0.9, rp.y * 0.38)) * 2.0 - 1.0);
-    float crags = snowNoise(vec2(strike * 2.4 + rp.x * 1.3, rp.y * 1.9 + rp.z * 0.9));
-    return strata * 0.38 + ledges * 0.28 + joints * joints * 0.42 + crags * 0.22;
+    return strata * 0.38 + ledges * 0.28 + joints * joints * 0.42;
   }
 `;
 
@@ -301,7 +309,14 @@ const HALL_GLSL = /* glsl */ `uniform vec4 uHallOpen;\nbool inHall(vec2 p, float
 export interface UnderRings { rings: readonly DrawnTiles[]; cell: number; deep: boolean }
 
 /** What PowderPatch gives its material: the terrain vertices under the patch, and how finely to split their cells. */
-export interface PatchTable { table: THREE.DataTexture; cells: number; sub: number; /** Metres between two fine vertices. */ step: number }
+/** Boxes a patch can leave out at a time. */
+export const PATCH_CUTS = 3;
+const NO_CUTS = Array.from({ length: PATCH_CUTS }, () => new THREE.Vector4());
+export interface PatchTable {
+  table: THREE.DataTexture; cells: number; sub: number; /** Metres between two fine vertices. */ step: number;
+  /** Boxes of it that are not drawn: first and last row, first and last column of fine cells. */
+  cuts?: readonly THREE.Vector4[];
+}
 
 /**
  * The patch has no vertices of its own: each one is worked out here from the terrain triangle it
@@ -312,6 +327,8 @@ export interface PatchTable { table: THREE.DataTexture; cells: number; sub: numb
 const PATCH_VERTEX_GLSL = /* glsl */ `
   uniform highp sampler2D uPatchTable;
   uniform ivec2 uPatch; // cells across the patch, and fine cells in each; 0: this is the terrain
+  uniform vec4 uPatchCut[${PATCH_CUTS}];
+  bool patchCut = false; // a vertex inside a box that is left out
   vec3 pPosition, pNormal, pColor;
   vec2 pUv, pRelief;
   float pPiste, pRock;
@@ -331,6 +348,10 @@ const PATCH_VERTEX_GLSL = /* glsl */ `
     ivec2 g = ivec2(gl_VertexID % across, gl_VertexID / across);
     ivec2 cell = min(g / uPatch.y, ivec2(uPatch.x - 1));
     vec2 f = vec2(g - cell * uPatch.y) / float(uPatch.y);
+    for (int q = 0; q < ${PATCH_CUTS}; q++) {
+      vec4 cut = uPatchCut[q];
+      if (float(g.x) > cut.x && float(g.x) < cut.y && float(g.y) > cut.z && float(g.y) < cut.w) patchCut = true;
+    }
     vec4 p = patchMix(0, cell, f), n = patchMix(1, cell, f), c = patchMix(2, cell, f), r = patchMix(3, cell, f);
     pPosition = p.xyz; pPiste = p.w;
     pNormal = n.xyz; pRock = n.w;
@@ -365,7 +386,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v33-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v34-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -397,7 +418,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
     Object.assign(shader.uniforms, ICE_SKY); // (glacier ice)
     shader.uniforms.uStrata = STRATA_LEVEL;
     const sink = !under && tr !== null;
-    if (!under) Object.assign(shader.uniforms, { uPatchTable: { value: patch?.table ?? null }, uPatch: { value: new THREE.Vector2(patch?.cells ?? 0, patch?.sub ?? 0) } });
+    if (!under) Object.assign(shader.uniforms, { uPatchTable: { value: patch?.table ?? null }, uPatch: { value: new THREE.Vector2(patch?.cells ?? 0, patch?.sub ?? 0) }, uPatchCut: { value: patch?.cuts ?? NO_CUTS } });
     shader.uniforms.uTrailStep = { value: trailStep };
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -427,6 +448,8 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         '#include <worldpos_vertex>\n#ifdef USE_SHADOWMAP\nworldPosition.y -= sinkY;\n#endif',
       );
     }
+    // (all four numbers 0: whichever way its triangles are clipped, they come out as lines, nothing of them is drawn)
+    if (!under) shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nif (patchCut) gl_Position = vec4(0.0);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + CONTACT_GLSL + TERRAIN_ICE.pars + 'uniform float uTrailStep;\n' + (under && !under.deep ? DRAWN_GLSL + HALL_GLSL : ''))
       .replace(
@@ -547,13 +570,13 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         float sandAmt = 0.0, rockPx = max(length(dFdx(vSnowWorld)), length(dFdy(vSnowWorld)));
         // Frost-shattered scree / talus grit below cliffs and along wind-stripped rocky ribs.
         if (vRock > 0.001 || vRelief.y > 0.72) {
-          vec3 rp = vSnowWorld;
+          vec3 rp = vSnowWorld, side = rockSides(vWorldGeoN);
           float dip = dot(rp.xz, vec2(0.62, 0.78)) * 0.34 + rp.y;
           float strike = dot(rp.xz, vec2(-0.78, 0.62));
           rockStrata = snowNoise(vec2(dip * 1.05, strike * 0.16));
           float ledges = snowNoise(vec2(dip * 3.4 + rockStrata * 1.8, strike * 0.45));
           float joints = 1.0 - abs(snowNoise(vec2(strike * 0.85 + rockStrata * 0.9, rp.y * 0.38)) * 2.0 - 1.0);
-          float micro = snowNoise(vec2(strike * 6.5 + rp.x * 3.1, rp.y * 5.8 + rp.z * 2.7));
+          float micro = rockGrain(rp * 6.3, side);
           #ifdef SNOW_SEA
           // (from the air the fine ledges are far smaller than a pixel: they give way to beds tens of metres thick)
           float rockFar = smoothstep(500.0, 1800.0, length(cameraPosition - vSnowWorld));
@@ -591,9 +614,8 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
             float level = rp.y + uStrata + (snowNoise(rp.xz * 0.05) - 0.5) * 1.6;
             vec4 bed = strata(level, rockPx);
             float fineBeds = (snowNoise(vec2(level * 3.1, strike * 0.05)) * 0.6 + snowNoise(vec2(level * 9.0, strike * 0.11)) * 0.4 - 0.5) * (1.0 - smoothstep(0.06, 0.25, rockPx));
-            // (close by the grain of the stone and hollows a hand wide, laid along the face so that nothing is smeared down it)
-            vec2 on = vec2(strike, dip * 1.6);
-            float grit = (texture2D(uGrain, on * 0.19).b - 0.5) * 1.1 + (texture2D(uGrain, on * 0.83).b - 0.5) * 0.8;
+            // (close by the grain of the stone and hollows a hand wide)
+            float grit = rockGrit(rp * 0.19, side) * 1.1 + rockGrit(rp * 0.83, side) * 0.8;
             granite = bed.rgb * (1.0 + fineBeds) * (1.0 + grit) * (0.70 + 0.42 * ledges) * (0.86 + 0.3 * micro) * (1.0 - 0.45 * rockCrevice) * (0.82 + 0.22 * bed.a);
             granite = mix(granite, granite * vec3(0.48, 0.48, 0.52), smoothstep(0.60, 0.85, snowNoise(vec2(strike * 0.5, rp.y * 0.05))) * 0.6);
           }
@@ -766,7 +788,9 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           g += vec2(0.94 * g3.x - 0.34 * g3.y, 0.34 * g3.x + 0.94 * g3.y) * 0.66 * (1.0 - smoothstep(300.0, 900.0, dg));
           float loose = (1.0 - 0.65 * vPiste) * (1.0 - vSmooth) * (1.0 - rockAmt) * (1.0 - waterAmt) * (1.0 - 0.6 * trailCut);
           g = g * 0.3 * loose + windTilt;
-          normal = normalize(normal - (viewMatrix * vec4(g.x, 0.0, g.y, 0.0)).xyz);
+          vec3 gw = vec3(g.x, 0.0, g.y);
+          if (rockAmt > 0.01 && dg < 120.0) gw += rockTilt(vSnowWorld / 3.1, rockSides(vWorldGeoN)) * 1.2 * rockAmt * (1.0 - smoothstep(50.0, 120.0, dg));
+          normal = normalize(normal - (viewMatrix * vec4(gw, 0.0)).xyz);
         }
         #endif
         #ifdef SNOW_DETAIL
@@ -820,18 +844,16 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           float rockFade = max(rockAmt, screeAmt * 0.5) * (1.0 - smoothstep(180.0, 650.0, camD));
           if (rockFade > 0.005) {
             float er = mix(0.14, 0.65, smoothstep(20.0, 260.0, camD));
-            vec3 rp = vSnowWorld;
+            vec3 rp = vSnowWorld, side = rockSides(vWorldGeoN);
             vec3 rg = vec3(0.0);
             for (int k = 0; k < 4; k++) { vec3 o = vec3(k == 1, k == 2, k == 3); rg += rockRelief3D(rp + o * er) * (k == 0 ? vec3(-1.0) : o); }
-            rg /= er;
+            rg = rg / er + rockTilt(rp / 1.3, side) * 1.1 + rockTilt(rp / 5.9, side) * 1.3;
             // Project gradient onto the surface tangent plane so steep rock faces get crisp 3D ledges & dihedrals.
             rg -= vWorldGeoN * dot(rg, vWorldGeoN);
             gw += rg * 0.85 * rockFade;
           }
 
           normal = normalize(normal - (viewMatrix * vec4(gw, 0.0)).xyz);
-          // Extra crisp micro-facet bevels on nearby rock crags.
-          normal = normalize(normal - vec3(dFdx(rockCrag), dFdy(rockCrag), 0.0) * rockAmt * 2.8 * (1.0 - smoothstep(35.0, 120.0, camD)));
         }
         #endif
         if (iceAll > 0.001) normal = normalize(mix(normal, nonPerturbedNormal - (viewMatrix * vec4(iceTilt, 0.0)).xyz * 0.22, iceAll)); // (ice has its own cups, not the snow's grain)`,

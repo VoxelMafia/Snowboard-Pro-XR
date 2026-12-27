@@ -71,7 +71,7 @@ export function tileLayout(g: TileGrid): TileLayout {
 }
 
 /** Views into a baked tile (the baker writes through them). */
-class TileViews {
+export class TileViews {
   readonly pos: Float32Array; readonly normal: Float32Array; readonly uv: Float32Array; readonly piste: Float32Array;
   readonly rock: Float32Array; readonly relief: Float32Array; readonly color: Float32Array; readonly dye: Uint8Array;
   readonly treeMats: Float32Array; readonly treeCols: Float32Array; readonly treeSL: Float32Array; readonly treeBirch: Float32Array;
@@ -163,6 +163,31 @@ export class TileBaker {
     slot.relief[k * 2] = slot.relief[k * 2]! * (1 - on) - shape.gully(s, l, this.cut)[1]! * on;
   }
 
+  /**
+   * The slope and hollowness at the tile's edges, by the ground on both sides of them: from its own triangles alone each
+   * tile bent the light at the edge its own way, and wherever the ground curves the seam showed as a straight line.
+   */
+  private edges(slot: TileViews): void {
+    const { ns, nl, cell } = this.grid, sp = this.gen.spline, bend = 1 / Math.max(2.5, cell * 1.45), v = this.v, p = this.near;
+    for (let k = 0; k < ns * nl; k++) {
+      const i = Math.floor(k / nl), j = k % nl;
+      if (this.held[k] || (i > 0 && i < ns - 1 && j > 0 && j < nl - 1)) continue;
+      const s = slot.uv[k * 2 + 1]! * 4, l = slot.uv[k * 2]! * 4;
+      for (let q = 0; q < 4; q++) {
+        const ss = s + (q === 0 ? cell : q === 1 ? -cell : 0), ll = sp.hold(ss, l + (q === 2 ? cell : q === 3 ? -cell : 0));
+        sp.toWorldXZ(ss, ll, this.w);
+        p[q * 3] = this.w[0]!; p[q * 3 + 1] = this.height(ss, ll); p[q * 3 + 2] = this.w[1]!;
+      }
+      const ax = p[0]! - p[3]!, ay = p[1]! - p[4]!, az = p[2]! - p[5]!, bx = p[6]! - p[9]!, by = p[7]! - p[10]!, bz = p[8]! - p[11]!;
+      // (right x down the slope = up)
+      v.set(by * az - bz * ay, bz * ax - bx * az, bx * ay - by * ax).normalize();
+      if (v.y < 0) v.negate();
+      v.toArray(slot.normal, k * 3);
+      slot.relief[k * 2] = Math.max(-1.2, Math.min(1.2, (p[1]! + p[4]! + p[7]! + p[10]! - 4 * this.height(s, l)) * bend));
+    }
+  }
+  private readonly near = new Float64Array(12);
+
   /** The way to the sun of the face being baked (render/Sun.sunTurn). */
   private readonly sun = SUN_HOME.clone();
 
@@ -176,8 +201,9 @@ export class TileBaker {
     const o = this.o, face = this.shape ? this.shape.faceOf(l0 + grid.tileWidth / 2) : 0;
     turnSun(SUN_HOME, this.shape ? sunTurn(face, this.shape.faces[face]!.heading) : 0, this.sun);
     // The heightfield under the tile first (its last row reads the next chunk down).
-    for (let c = Math.floor(s0 / gen.chunkLength); c <= Math.floor((s0 + this.grid.tileLength) / gen.chunkLength); c++) {
-      for (let q = gen.lateralIndex(l0); q <= gen.lateralIndex(l0 + this.grid.tileWidth); q++) yield* gen.prepare(c, q);
+    // (and a cell round it, for the slope at its edges)
+    for (let c = Math.floor((s0 - grid.cell) / gen.chunkLength); c <= Math.floor((s0 + grid.tileLength + grid.cell) / gen.chunkLength); c++) {
+      for (let q = gen.lateralIndex(l0 - grid.cell); q <= gen.lateralIndex(l0 + grid.tileWidth + grid.cell); q++) yield* gen.prepare(c, q);
     }
     this.lips?.read(s0, s0 + grid.tileLength, l0, l0 + grid.tileWidth, 2 * grid.cell);
     sp.toWorldXZ(s0, l0, this.w);
@@ -252,6 +278,8 @@ export class TileBaker {
       gen.normalLocal(slot.uv[k * 2 + 1]! * 4, slot.uv[k * 2]! * 4, this.v).toArray(slot.normal, k * 3);
       rel[k * 2] = 0;
     }
+    yield;
+    this.edges(slot);
     // (the ring next to it a little too: else its edge shows from the air as a line across the face)
     if (this.shape && grid.cell >= 8) for (let k = 0; k < ns * nl; k++) {
       if (k % (nl * 4) === 0) yield;

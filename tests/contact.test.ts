@@ -127,6 +127,15 @@ describe('rock', () => {
       expect(high).toBeGreaterThan(0.3);
     }
   });
+  it('sliding over granite is noted for the sparks; over ice or a stump it is not', () => {
+    const k = rock(0.2, 0.45);
+    expect(hit(k, 12).r.physics.stone.time).toBeGreaterThan(0);
+    for (const soft of [{ ...k, ice: true }, { ...k, wood: true }]) {
+      const { r } = hit(soft, 12);
+      expect(r.touches()).toBeGreaterThan(0);
+      expect(r.physics.stone.time).toBe(-1);
+    }
+  });
   it('the flank of a tall one is slashed: it turns the rider off, with a scrape', () => {
     const { r } = hit(rock(1.1, 2.5), 10);
     expect(r.bails).toEqual([]);

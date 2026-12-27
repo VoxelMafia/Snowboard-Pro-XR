@@ -16,6 +16,9 @@ import type { Ride } from './Ride';
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
 export const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
 
+/** How near a wall counts as touching it, m: a little more than the rider's half width there (terrain/IceWallPush). */
+const WALL_REACH = 0.5;
+
 export interface SnowThrownDeps {
   ride: Ride; physics: SnowboardPhysics; features: FeaturePlacer; foot: OnFoot; sledRide: SledRide | null;
   renderer: THREE.WebGLRenderer; camera: THREE.Camera; origin: THREE.Vector3;
@@ -23,11 +26,13 @@ export interface SnowThrownDeps {
   gs: GroundSample;
   spray: SnowSpray; grindFx: GrindFx; trailMap: TrailMap; trailToe: SnowRibbon; trailHeel: SnowRibbon; lastTrail: THREE.Vector3;
   wake: WaterWake | null; powderPatch: PowderPatch | null;
+  /** How much bare stone is drawn at slope (s, l), 0..1, under somebody at height y (render space). */
+  stoneUnder: (s: number, l: number, y: number) => number;
 }
 
 /** What the board does to the snow: spray, clouds, sparks and ripples (spray), and the track it cuts (tracks). */
 export function makeSnowThrown(deps: SnowThrownDeps) {
-  const { ride, physics, features, foot, sledRide, renderer, camera, origin, gs, spray, grindFx, trailMap, trailToe, trailHeel, lastTrail, wake, powderPatch } = deps;
+  const { ride, physics, features, foot, sledRide, renderer, camera, origin, gs, spray, grindFx, trailMap, trailToe, trailHeel, lastTrail, wake, powderPatch, stoneUnder } = deps;
   const renderPos = ride.at, travel = ride.travel;
   const side = new THREE.Vector3(), trailP = new THREE.Vector3(), eyePos = new THREE.Vector3();
   const ownCut = { depth: 0, halfWidth: 0, bank: 0, sluff: 0 };
@@ -37,6 +42,40 @@ export function makeSnowThrown(deps: SnowThrownDeps) {
   /** A slash throws one face shot, and the next only after the board has run straight again. */
   let slashReady = true;
   let sprayHeld = false;
+  let onRail = false;
+  const stoneAt = new THREE.Vector3(), stoneOut = new THREE.Vector3();
+
+  /** The edge on something hard: sparks off a steel rail, off bare rock, a boulder, the canyon's walls; bark dust off a trunk. */
+  function strike(dt: number, onSled: boolean, landed: number): void {
+    const s = physics.state;
+    grindFx.ownEyes = ride.view === 'first';
+    if (s.rail) {
+      const { rail, speed, touch } = s.rail, across = s.rail.style === 'boardslide';
+      if (!onRail && Math.abs(speed) > 3) grindFx.burst(renderPos, rail.dir, speed, rail.surface, 26);
+      onRail = true;
+      grindFx.grind(renderPos, rail.dir, speed, rail.surface, across || Math.abs(touch) > 0.3 ? 1 : 0.3, dt, across ? 0.12 : 0.6);
+      return;
+    }
+    onRail = false;
+    if (s.crashed || s.holding || onSled || ride.over || foot.active) return;
+    // (a boulder is slid over in short hops: a touch counts for a moment)
+    if (s.time - physics.stone.time < 0.06) {
+      grindFx.stone(stoneAt.copy(renderPos).addScaledVector(physics.stone.normal, -0.1), s.velocity, physics.stone.normal, 1, 1, dt);
+      return;
+    }
+    if (ride.inTunnel) return;
+    // The canyon's walls: whoever slides along one is held a hand's breadth from it.
+    if (features.sandy(ride.l) && features.wallPush(s.position.x, s.position.z, WALL_REACH, s.position.y, stoneOut) > 0) {
+      grindFx.stone(stoneAt.copy(renderPos).addScaledVector(stoneOut, -0.3), s.velocity, stoneOut, 1, 0.7, dt);
+      return;
+    }
+    if (!s.grounded) return;
+    // Bare rock in the ground: as much as is drawn there. (A little of it only shows as grit in the snow.)
+    const bare = Math.min(1, Math.max(0, (stoneUnder(ride.s, ride.l, renderPos.y) - 0.25) / 0.35));
+    if (bare <= 0) return;
+    if (landed > 4) grindFx.burst(renderPos, travel, physics.speed, 'stone', Math.round(bare * Math.min(60, landed * 6)));
+    grindFx.stone(renderPos, s.velocity, gs.normal, bare, Math.min(1, 0.3 + Math.abs(s.edgeAngle) + Math.abs(Math.sin(physics.lastSlip))), dt);
+  }
 
   /** `drawnSink`: how deep the board is drawn in the snow, m; `plane`: its nose-up pitch in powder, rad. */
   function throwSpray(dt: number, now: number, onSled: boolean, drawnSink: number, plane: number): void {
@@ -65,7 +104,7 @@ export function makeSnowThrown(deps: SnowThrownDeps) {
       const edge = Math.abs(s.edgeAngle);
       const skid = Math.abs(Math.sin(physics.lastSlip));
       // (A slash in deep snow throws its wall of snow whatever the speed.)
-      const strength = Math.max(Math.min(1, Math.max(Math.max(0, edge - 0.14) * 1.6, skid * 1.15)) * Math.min(1, speed / 11), speed > 1 ? physics.slash : 0);
+      const strength = Math.max(Math.min(1, Math.max(Math.max(0, edge - 0.14) * 1.6, skid * 1.15)) * Math.min(1, speed / 11) * (1 + 0.35 * physics.drive), speed > 1 ? physics.slash : 0);
       if (strength > 0.02) {
         const spraySign = Math.abs(s.edgeAngle) > 0.06 ? -Math.sign(s.edgeAngle) : 1;
         side.crossVectors(s.forward, gs.normal).normalize().multiplyScalar(spraySign);
@@ -96,6 +135,7 @@ export function makeSnowThrown(deps: SnowThrownDeps) {
     // ride or the fall left in the air is gone: it hung in front of a rider standing still.
     if (s.holding && !sprayHeld) spray.clear();
     sprayHeld = s.holding;
+    const landed = pendingLand;
     if (!s.crashed) snowOn(dt, POWDER[gs.surface] ?? 0, physics.speed, !s.grounded, pendingLand);
     pendingLand = 0;
     if (wake) {
@@ -104,9 +144,8 @@ export function makeSnowThrown(deps: SnowThrownDeps) {
     }
     if (slammed > 0) { spray.land(trailP.copy(renderPos), slammed > 1 ? 15 : 9, slammed > 1 ? 1 : 0.7); slammed = 0; if (s.rail) grindFx.burst(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface); }
     spray.update(dt, gs.normal, s.velocity);
-    // Sliding a rail: sparks off steel, snow and bark dust off wood, from under the board.
-    if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);
-    grindFx.update(dt);
+    strike(dt, onSled, landed);
+    grindFx.update(dt, s.velocity);
   }
 
   function tracks(dt: number, now: number, aloft: boolean, onSled: boolean): void {
@@ -132,6 +171,9 @@ export function makeSnowThrown(deps: SnowThrownDeps) {
       const down = deep > 0.3 ? 1 : 0;
       const back = speed <= 0.5 ? 0 : (0.2 + 0.35 * (1 - slip)) * (1 - down) - 0.8 * (1 - slip) * down;
       boardCut(ownCut, s.edgeAngle, slip, speed, deep, s.crashed);
+      // (Standing, the snow gives way only as far as the board lies in it: at a new start that is right on
+      // top, and a full-depth cut left it hanging over a hole.)
+      if (down && s.holding) ownCut.depth = Math.min(ownCut.depth, (physics.sinkDistance + 0.05) / 0.65);
       trailMap.update(renderer, renderPos.x - travel.x * back, renderPos.z - travel.z * back, s.forward.x, s.forward.z,
         ownCut.depth, ownCut.halfWidth, s.crashed ? 0.5 : 0.45, dt, ownCut.bank, ownCut.sluff,
         renderPos.y, -gs.normal.x / Math.max(0.2, gs.normal.y), -gs.normal.z / Math.max(0.2, gs.normal.y));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain JavaScript, as the tools run without a build
-import { choose, ranked, take } from '../tools/proof/memory.mjs';
+import { choose, ranked, report, take } from '../tools/proof/memory.mjs';
 
 const fresh = (): any => ({ round: 0, places: {}, findings: {} });
 const watchers = [{ name: 'a', places: () => ['1', '2', '3'].map((id) => ({ id })) }, { name: 'b', places: () => [{ id: 'x' }] }];
@@ -33,5 +33,12 @@ describe('what the loop remembers', () => {
     const m = fresh();
     look(m, '1', 1, ['a/hole']); take(m, { watcher: 'a', place: '1', at: 2, ms: 1, build: 'v', findings: [], error: 'took too long' });
     expect(ranked(m)).toHaveLength(1); expect(m.places['a/1'].looks).toBe(1);
+  });
+
+  it('says on top of the list which watcher no longer sees', () => {
+    const m: any = { round: 1, places: {}, findings: {}, blind: [] };
+    expect(report(m)).not.toContain('Blind');
+    m.blind = [{ watcher: 'states', name: 'trick words stay hidden', seen: false, instead: [] }];
+    expect(report(m)).toContain('- states: trick words stay hidden (instead: nothing)');
   });
 });

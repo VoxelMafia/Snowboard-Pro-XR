@@ -27,6 +27,9 @@ export class TunnelMesher extends SurfaceNets {
     return this.tunnels.solid(s, l, yr, h, this.list, this.height);
   }
 
+  /** The rim round a hall's openings. */
+  protected override edge(s: number, l: number, yr: number, h: number): number { return this.list[0]?.cave ? this.tunnels.hallRim(this.list[0], s, l, yr + h, h) : NaN; }
+
   /**
    * Mesh the tunnels reaching into a tile. Writes vertices from `t.base`, triangle indices into
    * `idx` (grid vertices by their own index). Returns null when no tunnel reaches the tile, or when
@@ -43,6 +46,7 @@ export class TunnelMesher extends SurfaceNets {
     const add = (list: Tunnel[], box: NetBox): void => {
       if (box.a0 > box.a1 || box.b0 > box.b1) return;
       this.list = list;
+      this.blades = !list[0]?.cave; // (the ice between two bored ways, where they part)
       const verts = all?.verts ?? 0, tris = all?.tris ?? 0;
       const p = this.lay({ ...t, base: t.base + verts, cap: t.cap - verts }, box, out, idx.subarray(tris * 3));
       if (!p) return;

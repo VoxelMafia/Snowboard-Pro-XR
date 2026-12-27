@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createSnowMaterial } from './SnowMaterial';
+import { createSnowMaterial, PATCH_CUTS } from './SnowMaterial';
 import { coarsen } from '../heli/HighView';
 import { wedgeHalf } from '../terrain/BackcountryKickers';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
@@ -12,7 +12,58 @@ const FIELDS = [
 ] as const;
 const STRIDE = 16;
 /** Kickers left out of the patch at a time: more never stand under it. */
-const HOLES = 3;
+const HOLES = PATCH_CUTS;
+/** How far past the cell's corners its fine snow can reach, m: the trench sunk into it, and where a headset's two eyes stand apart from the one camera asked about. */
+const CELL_SLACK = 1.2;
+/** The four ways the triangles are listed in for `look`: along the fall line, across it, and along both diagonals (in fine cells; the last from n - 1 so that none is below 0). */
+const ALONG = [(i: number, _j: number) => i, (_i: number, j: number) => j, (i: number, j: number) => i + j, (i: number, j: number, n: number) => i - j + n - 1] as const;
+const seen = new THREE.Matrix4(), sides = new Float64Array(16), bounds = new Float64Array(8), part = { start: 0, count: 0 };
+
+/** The triangles of a patch `n` points across, listed four times: `index` (each list `count` long), and what `stretch` needs to find its way in them. */
+export interface ViewLists { index: Uint16Array | Uint32Array; count: number; n: number; from: Uint32Array; back: number[] }
+
+/**
+ * `src`'s first `count` indices (triangles over a grid of n x n points) four times over, each time in the order of the
+ * triangles' furthest point along one of ALONG's directions. `from[list * (2n + 1) + at]`: where in that list the
+ * triangles begin whose furthest point lies at `at` or beyond; `back[list]`: how far a triangle reaches back from it.
+ */
+export function listByDirections(src: ArrayLike<number>, count: number, n: number): ViewLists {
+  const tris = count / 3, far = new Int32Array(tris), order = new Uint32Array(tris), span = 2 * n + 1;
+  const index = n * n < 65536 ? new Uint16Array(4 * count) : new Uint32Array(4 * count), from = new Uint32Array(4 * span), back = [0, 0, 0, 0];
+  for (let q = 0; q < 4; q++) {
+    const along = ALONG[q]!;
+    for (let t = 0; t < tris; t++) {
+      let most = -Infinity, least = Infinity;
+      for (let c = 0; c < 3; c++) { const a = src[t * 3 + c]!, at = along(Math.floor(a / n), a % n, n); most = Math.max(most, at); least = Math.min(least, at); }
+      far[t] = most; order[t] = t;
+      back[q] = Math.max(back[q]!, most - least);
+    }
+    order.sort((a, b) => far[a]! - far[b]! || a - b);
+    let at = 0;
+    for (let o = 0; o < tris; o++) {
+      const t = order[o]!;
+      for (; at <= far[t]!; at++) from[q * span + at] = o * 3;
+      for (let c = 0; c < 3; c++) index[q * count + o * 3 + c] = src[t * 3 + c]!;
+    }
+    for (; at < span; at++) from[q * span + at] = count;
+  }
+  return { index, count, n, from, back };
+}
+
+/**
+ * The shortest stretch of one of the lists that holds every triangle touching the band `within` gives for it: lowest
+ * and highest point along each of the four directions, in fine cells (the fourth without its n - 1). Into `out`, as
+ * the place in `index` and the number of indices.
+ */
+export function stretch(lists: ViewLists, within: ArrayLike<number>, out: { start: number; count: number }): void {
+  const { count, n, from, back } = lists, span = 2 * n + 1;
+  out.start = 0; out.count = count;
+  for (let q = 0; q < 4; q++) {
+    const shift = q === 3 ? n - 1 : 0, lo = within[q * 2]! + shift, hi = within[q * 2 + 1]! + shift;
+    const first = from[q * span + Math.max(0, lo)]!, end = from[q * span + Math.min(span - 1, hi + back[q]! + 1)]!;
+    if (end - first < out.count) { out.start = q * count + first; out.count = end - first; }
+  }
+}
 
 /**
  * Real depth for the board's track. The terrain mesh is far too coarse (2 m cells) to sink a
@@ -33,6 +84,11 @@ const HOLES = 3;
  *
  * Kickers are left out: the terrain lays its own grid finer there (KickerPatch), and the plain grid under this one would
  * put a melted wedge over the sharp one just as the rider comes to it. Their snow is packed, no trench is cut in it.
+ *
+ * On the headset (`fine` given) only the part in the picture is drawn, still in one draw call and
+ * with nothing sent: the triangles are listed four times, each time in the order of a direction
+ * across the patch, and `look` draws the stretch of one list that holds every cell in the picture.
+ * Looking ahead from over the board that is about half of them.
  */
 export class PowderPatch {
   readonly mesh: THREE.Mesh;
@@ -43,9 +99,13 @@ export class PowderPatch {
   /** Hidden by the game (near a tunnel, whose mouths the plain grid would close). */
   hidden = false;
   private builtJ = NaN;
-  /** What of the slope the patch leaves out: sMin, sMax, lMin, lMax each. */
+  /** What the patch leaves out, in its fine cells: first and last row, first and last column each. */
   private readonly holes = Array.from({ length: HOLES }, () => new THREE.Vector4());
   private readonly builtOrigin = new THREE.Vector3(NaN, 0, 0);
+  /** Headset: the triangles listed four ways, for `look`. */
+  private readonly lists: ViewLists | null = null;
+  /** The terrain cells under the patch as balls: middle and radius, four numbers each. */
+  private readonly balls: Float32Array;
   /** Distance from the rider the patch is guaranteed to reach, metres. */
   readonly reach: number;
 
@@ -54,11 +114,14 @@ export class PowderPatch {
    * @param sub fine cells per terrain cell
    * @param fine metres round its middle in which all of them are drawn; further out, where no track is deep, every other one
    */
-  constructor(private readonly terrain: TerrainRenderer, private readonly trail: TrailMap, seed: number, private readonly cells: number, sub: number, fine = Infinity, private readonly features: FeaturePlacer | null = null) {
+  constructor(private readonly terrain: TerrainRenderer, private readonly trail: TrailMap, seed: number, private readonly cells: number, private readonly sub: number, fine = Infinity, private readonly features: FeaturePlacer | null = null) {
     const n = cells * sub + 1;
     const g = new THREE.BufferGeometry();
-    // Never read (the shader makes its own): without a normal three would shade every triangle flat.
-    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(3), 3));
+    // Not used (the shader makes its own), but there, and for every vertex: without a normal three would shade every triangle
+    // flat, without a position it makes the terrain's shader a second time, seconds in the driver on a first visit; and the
+    // shader is the terrain's, which reads both, so a browser may refuse to draw where one is too short.
+    const none = new THREE.BufferAttribute(new Int8Array(n * n * 4), 4);
+    g.setAttribute('position', none); g.setAttribute('normal', none);
     this.data = new Float32Array((cells + 1) * (cells + 1) * STRIDE);
     this.table = new THREE.DataTexture(this.data, (cells + 1) * STRIDE / 4, cells + 1, THREE.RGBAFormat, THREE.FloatType);
     const idx = new Uint32Array((n - 1) * (n - 1) * 6);
@@ -71,12 +134,15 @@ export class PowderPatch {
         idx[k++] = b; idx[k++] = e; idx[k++] = d;
       }
     }
+    this.balls = new Float32Array(cells * cells * 4);
     if (fine < Infinity) {
       const out = new Uint32Array(idx.length), step = terrain.grid.cell / sub, mid = n / 2 - 1.5;
       k = coarsen(idx, k, n, n, out, 2, (i, j) => Math.hypot(i - mid, j - mid) * step < fine);
-      g.setIndex(new THREE.BufferAttribute(out.slice(0, k), 1));
+      this.lists = listByDirections(out, k, n);
+      g.setIndex(new THREE.BufferAttribute(this.lists.index, 1));
+      g.setDrawRange(0, k);
     } else g.setIndex(new THREE.BufferAttribute(idx, 1));
-    const mat = createSnowMaterial(seed, features ? this.holes : undefined, { table: this.table, cells, sub, step: terrain.grid.cell / sub });
+    const mat = createSnowMaterial(seed, undefined, { table: this.table, cells, sub, step: terrain.grid.cell / sub, cuts: this.holes });
     mat.stencilWrite = true;
     mat.stencilRef = 1;
     mat.stencilFunc = THREE.AlwaysStencilFunc;
@@ -119,6 +185,40 @@ export class PowderPatch {
     this.trail.uniforms.uTrailPatch.value.set(x, z, on ? this.reach - 2.5 : 0, on ? this.reach - 0.5 : 0);
   }
 
+  /**
+   * Headset only: the camera's world matrix and projection as the picture will be taken (in a session the one that
+   * takes in both eyes). Draws the shortest stretch of a list that holds every terrain cell in the picture. Every
+   * frame, after `update`.
+   */
+  look(world: THREE.Matrix4, projection: THREE.Matrix4): void {
+    const { lists, cells, balls } = this;
+    if (!lists || !this.mesh.visible) return;
+    // The picture's four sides as planes, facing in (near and far are left out: the patch is 16 m across).
+    const e = seen.copy(world).invert().premultiply(projection).elements;
+    for (let q = 0; q < 4; q++) {
+      const sign = q & 1 ? -1 : 1, row = q >> 1;
+      const x = e[3]! + sign * e[row]!, y = e[7]! + sign * e[4 + row]!, z = e[11]! + sign * e[8 + row]!, w = e[15]! + sign * e[12 + row]!, len = Math.hypot(x, y, z) || 1;
+      sides[q * 4] = x / len; sides[q * 4 + 1] = y / len; sides[q * 4 + 2] = z / len; sides[q * 4 + 3] = w / len;
+    }
+    // How far the cells in the picture reach along each of the four directions, in cells.
+    for (let q = 0; q < 8; q += 2) { bounds[q] = Infinity; bounds[q + 1] = -Infinity; }
+    for (let a = 0; a < cells; a++) for (let b = 0; b < cells; b++) {
+      const o = (a * cells + b) * 4, x = balls[o]!, y = balls[o + 1]!, z = balls[o + 2]!, r = balls[o + 3]!;
+      let inside = true;
+      for (let q = 0; q < 16 && inside; q += 4) inside = sides[q]! * x + sides[q + 1]! * y + sides[q + 2]! * z + sides[q + 3]! >= -r;
+      if (!inside) continue;
+      bounds[0] = Math.min(bounds[0]!, a); bounds[1] = Math.max(bounds[1]!, a + 1);
+      bounds[2] = Math.min(bounds[2]!, b); bounds[3] = Math.max(bounds[3]!, b + 1);
+      bounds[4] = Math.min(bounds[4]!, a + b); bounds[5] = Math.max(bounds[5]!, a + b + 2);
+      bounds[6] = Math.min(bounds[6]!, a - b - 1); bounds[7] = Math.max(bounds[7]!, a + 1 - b);
+    }
+    const g = this.mesh.geometry;
+    if (bounds[1]! < 0) { g.setDrawRange(0, 0); return; } // (none of it in the picture)
+    for (let q = 0; q < 8; q++) bounds[q] = bounds[q]! * this.sub;
+    stretch(lists, bounds, part);
+    g.setDrawRange(part.start, part.count);
+  }
+
   /** Fill the table with the corners of the terrain cells around cell (ci, cj). False when a tile under it is not built yet. */
   private build(ci: number, cj: number): boolean {
     const { ns, nl } = this.terrain.grid;
@@ -149,6 +249,15 @@ export class PowderPatch {
     }
     this.table.needsUpdate = true;
     this.cut(i0, j0);
+    // Each cell as a ball round its four corners.
+    const { balls } = this, row = (cells + 1) * STRIDE;
+    for (let a = 0; a < cells; a++) for (let b = 0; b < cells; b++) {
+      const at = (a * (cells + 1) + b) * STRIDE, o = (a * cells + b) * 4;
+      let x = 0, y = 0, z = 0, r = 0;
+      for (let q = 0; q < 4; q++) { const c = at + (q & 1) * STRIDE + (q >> 1) * row; x += data[c]! / 4; y += data[c + 1]! / 4; z += data[c + 2]! / 4; }
+      for (let q = 0; q < 4; q++) { const c = at + (q & 1) * STRIDE + (q >> 1) * row; r = Math.max(r, Math.sqrt((data[c]! - x) ** 2 + (data[c + 1]! - y) ** 2 + (data[c + 2]! - z) ** 2)); }
+      balls[o] = x; balls[o + 1] = y; balls[o + 2] = z; balls[o + 3] = r + CELL_SLACK;
+    }
     return true;
   }
 
@@ -156,19 +265,19 @@ export class PowderPatch {
   private cut(i0: number, j0: number): void {
     const fp = this.features;
     if (!fp) return;
-    const { cell } = this.terrain.grid, size = this.cells * cell, s0 = i0 * cell, l0 = j0 * cell;
+    const { cell } = this.terrain.grid, { cells, sub } = this, s0 = i0 * cell, l0 = j0 * cell, size = cells * cell;
     let n = 0;
     for (let k = Math.floor(s0 / fp.sectionLength) - 1; k <= Math.floor((s0 + size) / fp.sectionLength); k++) {
       for (let b = fp.bandOf(l0) - 1; b <= fp.bandOf(l0 + size) + 1; b++) {
         for (const f of fp.kickers(k, b)) {
           if (f.runIn === undefined || n === HOLES) continue;
           const lip = f.s + f.inRun, hw = wedgeHalf(f);
-          const a = Math.floor((f.s + f.runIn - cell) / cell) * cell, z = (Math.floor((lip + 0.8 + cell) / cell) + 1) * cell;
-          const l = Math.floor((f.lateral - hw - cell) / cell) * cell, r = (Math.floor((f.lateral + hw + cell) / cell) + 1) * cell;
-          if (z > s0 && a < s0 + size && r > l0 && l < l0 + size) this.holes[n++]!.set(a, z, l, r);
+          const a = Math.floor((f.s + f.runIn - cell) / cell) - i0, z = Math.floor((lip + 0.8 + cell) / cell) + 1 - i0;
+          const l = Math.floor((f.lateral - hw - cell) / cell) - j0, r = Math.floor((f.lateral + hw + cell) / cell) + 1 - j0;
+          if (z > 0 && a < cells && r > 0 && l < cells) this.holes[n++]!.set(a, z, l, r).multiplyScalar(sub);
         }
       }
     }
-    while (n < HOLES) this.holes[n++]!.set(0, -1, 0, -1);
+    while (n < HOLES) this.holes[n++]!.set(0, 0, 0, 0);
   }
 }

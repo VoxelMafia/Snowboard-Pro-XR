@@ -1,7 +1,7 @@
 import { makeGroundGlow } from './render/BoardModel';
 import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
-import { warmBehind } from './render/WarmShaders';
+import { warmBehind, warmScene } from './render/WarmShaders';
 import * as THREE from 'three';
 import { DESKTOP } from './app/Desktop';
 import { Radio, stationAfter } from './audio/Radio';
@@ -18,7 +18,7 @@ import { TouchControls, wantsTouch } from './input/TouchControls';
 import { VirtualTestDriver } from './input/VirtualTestDriver';
 import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
-import { ARCADE_PHYSICS, SnowboardPhysics } from './physics/SnowboardPhysics';
+import { ARCADE_PHYSICS, SnowboardPhysics, STRONG_TURNS } from './physics/SnowboardPhysics';
 import { shadeContact } from './render/ContactShade';
 import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
 import { DayCycle } from './living/DayCycle';
@@ -62,7 +62,7 @@ import { MomentCue } from './render/MomentCue';
 import { GrindFx } from './render/GrindFx';
 import { FirstPersonRig } from './render/FirstPersonRig';
 import { TrickView, parseTrickCam } from './render/TrickView';
-import { ChaseCamera, CLOSE_CHASE, DEFAULT_CHASE } from './render/ChaseCamera';
+import { ChaseCamera, CLOSE_CHASE, DEFAULT_CHASE, STRONG_CHASE } from './render/ChaseCamera';
 import { RiderModel } from './render/RiderModel';
 import { swingCloth } from './render/ClothSwing';
 import { RiderShadow } from './render/RiderShadow';
@@ -161,6 +161,8 @@ const settings = new Settings(browserStore());
 const autoPop = new AutoPop();
 /** Spins and flips are wound up in the crouch and thrown from the take-off (?throw=0: driven in the air, as before). */
 const throws = params.get('throw') !== '0', setupCarve = new SetupCarve();
+/** ?turns=1: strong turns, on trial (Darius compares them with today's): quicker onto the edge, tighter and harder at speed. */
+const strongTurns = params.get('turns') === '1';
 autoPop.cleanAir = !autopilotMode && !virtualDriverMode;
 /** Where the rider is and how the ride stands: all that the parts of the game share about it. */
 const ride = new Ride();
@@ -208,11 +210,12 @@ addEventListener('keydown', (e) => {
 });
 /** The snow, with the lift terminals' decks to ride on laid over it (sources set once the lifts exist). */
 const rideGround = new DeckGround(terrain);
-const physics = new SnowboardPhysics(rideGround, ARCADE_PHYSICS, bus, features, features);
+const physics = new SnowboardPhysics(rideGround, strongTurns ? STRONG_TURNS : ARCADE_PHYSICS, bus, features, features);
 const buildings = makeBuildings({ rideGround, terrain, features, physics, bus });
 const input = createInput();
 const desktop = new DesktopController();
 desktop.throws = throws;
+desktop.strongTurns = strongTurns;
 /** Phones and tablets: a pad drawn on the glass, read as the pad (?touch=1 shows it anywhere). */
 const touch = !tooling && wantsTouch(params) ? new TouchControls() : null;
 const virtualDriver = virtualDriverMode ? new VirtualTestDriver(physics, spline, features, bus, terrain) : null;
@@ -327,7 +330,7 @@ const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : phone 
 const weather = params.get('weather') === '0' ? null
   : new Weather({ sky: SKY_LOOK, fog: scene.fog as THREE.FogExp2, sun: env.sun, fill: env.fill, snowfall }, seed, params.has('storm') ? Number(params.get('storm')) : -1);
 const spray = new SnowSpray(scene, quality.name === 'desktop' ? 12000 : 700);
-const grindFx = new GrindFx(scene, quality.name === 'desktop' ? 360 : 180);
+const grindFx = new GrindFx(scene, quality.name === 'desktop' ? 640 : 280);
 /** The button moment of a big slam (src/physics/SlamMoment.ts): its glowing button, and time holding its breath for it. */
 const moment = physics.bindings.moment, momentCue = new MomentCue(moment);
 scene.add(momentCue.group);
@@ -341,6 +344,14 @@ const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, 
   laid: seed === START_SEED && world.shape && !trialsFrom(params).winds && params.get('laid') !== '0' ? startSections : '',
 });
 const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
+// The snow's shaders are what a first visit waits for longest: asked for here, the driver makes them while the rest of the
+// game is put together (app/Start asks again with everything else, and finds them under way). Only once all that is written
+// into them is set (MountainAir adds the sea of clouds): asked for sooner it would be another shader, made for nothing.
+{
+  const snow = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])], on = { hide: false, atOnce: true };
+  void (post ? post.warm(snow, false, on) : warmScene(renderer, scene, camera, null, snow, false, on)).catch(console.error);
+  performance.mark('start: snow asked');
+}
 const rig = new FirstPersonRig(camera);
 // The first-person view turns with spins and flips (menu: View in spins and flips; ?trickcam=full|spins|off wins).
 const trickView = new TrickView();
@@ -357,6 +368,7 @@ const ownShade = safeLevel < 1 ? new RiderShadow(quality.name === 'quest' ? 512 
 if (ownShade) { rig.pov.castInto(ownShade); void riderModel.ready.then(() => riderModel.castInto(ownShade)); }
 // Near and calm, with a bird's-eye view of the landing in big airs. ?camera=classic: the wide one from before.
 const chase = new ChaseCamera(params.get('camera') === 'classic' ? DEFAULT_CHASE : CLOSE_CHASE);
+if (strongTurns) Object.assign(chase.cfg, STRONG_CHASE);
 if (quality.name !== 'desktop' && !phone) chase.cfg.throughTrees = false;
 const firstPersonParent = camera.parent!;
 let firstPersonFov = camera.fov;
@@ -423,6 +435,7 @@ const xr = new XRMode(renderer, camera, rig.hud, quality, () => { sound.wake(); 
   if (useMenu) { flow.begin(false); openMenu(); } else beginSitting();
 });
 xr.input.throws = throws;
+xr.input.strong = strongTurns;
 scene.add(xr.rig.dolly);
 if (ownShade) xr.rig.body.castInto(ownShade);
 carSave.bindHeadset(xr.manager.head);
@@ -938,7 +951,7 @@ const focus = new THREE.Vector3();
 const lastTrail = new THREE.Vector3(Infinity, 0, 0);
 let lastNow = performance.now(), frameNow = lastNow;
 
-const thrown = makeSnowThrown({ ride, physics, features, foot, sledRide, renderer, camera, origin, gs, spray, grindFx, trailMap, trailToe, trailHeel, lastTrail, wake, powderPatch });
+const thrown = makeSnowThrown({ ride, physics, features, foot, sledRide, renderer, camera, origin, gs, spray, grindFx, trailMap, trailToe, trailHeel, lastTrail, wake, powderPatch, stoneUnder: (s, l, y) => terrainView.stoneUnder(s, l, y) });
 const glow = makeGlow({ ride, tricks, menu, xr, camera, origin, terrain, board: rig.board, riderModel, groundGlow, glowGround, headlamp, always: flowFree });
 const drawn = makeBoardDrawn({ ride, last, physics, input, xr, gs, rig, riderModel, foot, liftRide, heliRide, sledRide, cut: thrown.cut });
 const cameras = makeCameras({
@@ -1169,14 +1182,15 @@ function renderFrame(alpha: number): void {
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);
   walking.frame(dt, walk);
   extras.frame(dt);
-  // Headset: far trees only where the picture is. In a session that is the camera of both eyes: three has the head's
-  // place for this picture already, in the rig's space (its place in the world it works out as it draws, a frame late
-  // for a head that turns fast).
-  if (renderer.xr.isPresenting) {
-    const eyes = renderer.xr.getCamera(), rig = camera.parent;
-    if (rig) { rig.updateWorldMatrix(true, false); lookFrom.multiplyMatrices(rig.matrixWorld, eyes.matrix); } else lookFrom.copy(eyes.matrix);
-    terrainView.look(lookFrom, eyes.projectionMatrix);
-  } else { camera.updateWorldMatrix(true, false); terrainView.look(camera.matrixWorld, camera.projectionMatrix); }
+  // Headset: far trees and the track's fine snow only where the picture is. In a session that is the camera of both
+  // eyes: three has the head's place for this picture already, in the rig's space (its place in the world it works out
+  // as it draws, a frame late for a head that turns fast).
+  const eyes = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera, under = camera.parent;
+  if (eyes === camera) { camera.updateWorldMatrix(true, false); lookFrom.copy(camera.matrixWorld); }
+  else if (under) { under.updateWorldMatrix(true, false); lookFrom.multiplyMatrices(under.matrixWorld, eyes.matrix); }
+  else lookFrom.copy(eyes.matrix);
+  terrainView.look(lookFrom, eyes.projectionMatrix);
+  powderPatch?.look(lookFrom, eyes.projectionMatrix);
   renderer.info.reset();
   if (post) post.dream = flow.state === 'dream' ? 1 : 0;
   ownShade?.draw(renderer, (riderModel.root.visible ? riderModel : xr.active ? xr.rig.body : rig.pov).centre(ownShadeAt), SUN_DIR);
@@ -1298,7 +1312,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, (
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { extras: extras.on, campaign, games, origin, sound, foot, room, competition, spray, friends, menu, trickWords, saver, heli, heliStop, heliBoard, heliRide, sledRide, sledPark, takeSled, takeHeli: pilot.take, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { ride.view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { powderPatch, extras: extras.on, campaign, games, origin, sound, foot, room, competition, spray, friends, menu, trickWords, saver, heli, heliStop, heliBoard, heliRide, sledRide, sledPark, takeSled, takeHeli: pilot.take, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { ride.view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const crew = makeFriends({
