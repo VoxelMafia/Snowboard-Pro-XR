@@ -28,7 +28,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Hooks for new features | `src/app/Extras.ts`, `src/app/Game.ts`, `src/extras/` | |
 | The ground the rider sees, its threads | `src/app/MountainViews.ts` | |
 | Waiting for a far place to be laid out | `src/app/Arrival.ts` | |
-| Loading screen | `src/app/Loading.ts` | |
+| Loading screen: what it shows, when it goes | `src/app/Loading.ts` | |
 | Mountain map in the menu | `src/app/MountainMap.ts` | |
 | Save code | `src/app/SaveDesk.ts` | |
 | Where the rider is and how the ride stands (s, l, view, look, over, …) | `src/app/Ride.ts`, one object: `ride.s`, `ride.view` | |
@@ -49,7 +49,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Dream line: the game rides by itself at the menu | `src/app/DreamLine.ts` | |
 | The first ride's hints | `src/app/Teaching.ts` | |
 | Numbers for `?debug` and `?diag` | `src/app/Watches.ts` | |
-| Start: shaders warmed, first pictures | main.ts | `src/app/Start.ts` (last: other work is open there) |
+| Start: shaders warmed, the place laid out, first pictures | `src/app/Start.ts` | |
 | Order of a step and of a picture, who listens to the buttons first | main.ts | stays |
 
 ## Rules
