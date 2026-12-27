@@ -31,7 +31,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Loading screen | `src/app/Loading.ts` | |
 | Mountain map in the menu | `src/app/MountainMap.ts` | |
 | Save code | `src/app/SaveDesk.ts` | |
-| Where the rider is and how the ride stands (s, l, view, look, over, …) | main.ts, many single variables | `src/app/Ride.ts`, one object |
+| Where the rider is and how the ride stands (s, l, view, look, over, …) | `src/app/Ride.ts`, one object: `ride.s`, `ride.view` | |
 | Avalanches: zones, slab, swim, rescue, rocks felt ahead | main.ts, its end | `src/app/Avalanches.ts` |
 | Up on the gondola and the chairlift | main.ts | `src/app/LiftUp.ts` |
 | Driving the snowmobile | main.ts | `src/app/Driving.ts` |
