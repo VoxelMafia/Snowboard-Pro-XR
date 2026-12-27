@@ -181,12 +181,12 @@ export interface World<F extends FeaturePlacer = FeaturePlacer> {
   finish(chunk: TerrainChunk, gen: ChunkGenerator): void;
 }
 
-export function makeWorld(seed: number, mountain: boolean): World;
+export function makeWorld(seed: number, mountain: boolean, winding?: boolean): World;
 /** The same with another designer on it, one for the plain slope and one for the mountain (the campaign lays its tracks this way). */
-export function makeWorld<F extends FeaturePlacer>(seed: number, mountain: boolean, slope: (seed: number) => F, faces: (seed: number, shape: MountainShape) => F): World<F>;
-export function makeWorld(seed: number, mountain: boolean, slope = (sd: number) => new FeaturePlacer(sd), faces = (sd: number, sh: MountainShape): FeaturePlacer => new MountainPlacer(sd, sh)): World {
-  if (!mountain) return { spline: new SlopeSpline({ seed }), features: slope(seed), shape: null, finish: () => {} };
-  const spline = new MountainSpline({ seed }), shape = spline.shape;
+export function makeWorld<F extends FeaturePlacer>(seed: number, mountain: boolean, slope: (seed: number) => F, faces: (seed: number, shape: MountainShape) => F, winding?: boolean): World<F>;
+export function makeWorld(seed: number, mountain: boolean, slopeOr: ((seed: number) => FeaturePlacer) | boolean = false, faces = (sd: number, sh: MountainShape): FeaturePlacer => new MountainPlacer(sd, sh), wind = false): World {
+  if (!mountain) return { spline: new SlopeSpline({ seed }), features: typeof slopeOr === 'function' ? slopeOr(seed) : new FeaturePlacer(seed), shape: null, finish: () => {} };
+  const spline = new MountainSpline({ seed }, wind || slopeOr === true), shape = spline.shape;
   return { spline, features: faces(seed, shape), shape, finish: (c, g) => finishRidges(shape, c, g) };
 }
 
