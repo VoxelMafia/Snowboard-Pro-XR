@@ -5,11 +5,13 @@ import { AutoPop } from '../../src/input/AutoPop';
 import { GamepadRider } from '../../src/input/GamepadInput';
 import type { Trials } from '../../src/dream/Trials';
 import { createInput } from '../../src/physics/Biomechanics';
+import { DeckGround } from '../../src/living/LiftRails';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../../src/physics/SnowboardPhysics';
 import { makeRoads } from '../../src/progress/RoadWorld';
 import { ChunkGenerator, type TerrainChunk } from '../../src/terrain/ChunkGenerator';
 import { BAND, SPAWN_S } from '../../src/terrain/FeaturePlacer';
 import { iceWallPush } from '../../src/terrain/IceWallPush';
+import { RockWalls } from '../../src/terrain/RockWalls';
 import { tunnelWalls } from '../../src/terrain/TunnelWalls';
 
 const DT = 1 / 120;
@@ -45,7 +47,8 @@ export interface LineRide {
 
 /** A pad rider who keeps to `line` (l at every s) from `from` to `to`, m, at whatever speed the snow gives. */
 export function rideLine(w: RideWorld, line: (s: number) => number, from: number, to: number, o: { v?: number; pop?: boolean; keep?: number; marks?: readonly number[]; look?: number; hands?: boolean; each?: (s: number, l: number, t: number, st: SnowboardPhysics['state']) => void } = {}): LineRide {
-  const { spline, features, ground } = w, bus = new EventBus(), physics = new SnowboardPhysics(ground, ARCADE_PHYSICS, bus, features, features), st = physics.state, height = (s: number, at: number): number => ground.heightLocal(s, at);
+  const { spline, features, ground } = w, floor = new DeckGround(ground), bus = new EventBus(), physics = new SnowboardPhysics(floor, ARCADE_PHYSICS, bus, features, features), st = physics.state, height = (s: number, at: number): number => ground.heightLocal(s, at);
+  const rock = floor.rock = physics.ragdoll.rock = new RockWalls(features, spline, height);
   const auto = new AutoPop(); auto.enabled = o.pop ?? true;
   const axes = [0, 0, 0, 0], buttons = Array.from({ length: 12 }, () => ({ pressed: false, value: 0 })), pad = new GamepadRider();
   pad.source = () => ({ axes, buttons, mapping: 'standard', connected: true });
@@ -89,6 +92,7 @@ export function rideLine(w: RideWorld, line: (s: number) => number, from: number
       const k = Math.floor(hint / features.sectionLength), b = Math.round(l / BAND);
       if (k !== atK || b !== atB) { atK = k; atB = b; for (let c = b - 1; c <= b + 1; c++) features.iceWalls(k, c); }
       iceWallPush(features, spline, height, physics.solid, hint);
+      rock.hold(physics, hint);
     }
     const on = st.grounded || !!st.rail;
     if (was && !on) { off = clock; offS = hint; offV = v; }

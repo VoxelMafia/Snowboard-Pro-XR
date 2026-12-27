@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { TRIES, wayOut, Wedged } from '../src/flow/Wedged';
+import { TRIES, TRIES_AT_ROCK, wayOut, Wedged } from '../src/flow/Wedged';
 import type { GetUpWorld } from '../src/flow/GetUp';
 import { createInput } from '../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
@@ -57,6 +57,13 @@ describe('wedged in for good', () => {
     expect(go(100, true, TRIES - 0.5)).toBe(0);
     expect(go(110, true, TRIES - 0.5)).toBe(0);
     expect(go(110, true, 1)).toBe(1);
+  });
+  it('helps whoever stands against rock a little sooner', () => {
+    const w = new Wedged();
+    let secs = 0;
+    while (!w.step(1 / 60, 100, 0, true, true) && secs < 10) secs += 1 / 60;
+    expect(secs).toBeGreaterThan(TRIES_AT_ROCK - 0.1);
+    expect(secs).toBeLessThan(TRIES);
   });
   it('lets the rider out onto open snow just below the wall that holds them, never up the hill', () => {
     // A slope of 35 degrees with a wall of ice across it, 3 m thick, from 40 m left to 40 m right.

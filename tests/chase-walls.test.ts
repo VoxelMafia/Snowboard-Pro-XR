@@ -45,6 +45,19 @@ describe('chase camera and walls of ice and rock', () => {
     expect(r.near).toBeGreaterThan(1.2);
   });
 
+  it('moved aside from a wall on a steep slope, it stays over the snow', () => {
+    const chase = new ChaseCamera(CLOSE_CHASE), cam = new THREE.PerspectiveCamera(), out = new THREE.Vector3(), rider = new THREE.Vector3(), travel = new THREE.Vector3(0, 0, 1);
+    // The snow climbs at 60 degrees from the wall's foot, and the outline runs in front of the stone there.
+    const ground = (x: number): number => Math.max(0, x - 2.4) * 1.7;
+    chase.walls = { on: (p) => deep(p, 0.1, out) > 0, off: (p, r, o) => deep(p, r + 1.5, o) };
+    let least = Infinity;
+    for (let f = 0; f < 150; f++) {
+      chase.update(1 / 60, cam, rider.set(2.5, 0.2, -13 + f * 0.06), travel, 3.6, ground);
+      if (f > 5) least = Math.min(least, cam.position.y - ground(cam.position.x));
+    }
+    expect(least).toBeGreaterThan(0.25);
+  });
+
   it('finds its way out of the blocks as they are drawn, on the glacier and in the canyon', () => {
     const { spline, features, shape } = campaignWorld(1337, true), at = new Float64Array(2), out = new THREE.Vector3();
     const snow = (s: number, l: number): number => features.surfaceHeight(s, l);
