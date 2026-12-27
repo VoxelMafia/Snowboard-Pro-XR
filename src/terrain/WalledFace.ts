@@ -30,6 +30,9 @@ const EYE = 1.9;
 const NO_WALLS: readonly IceWall[] = [];
 /** `on` (first or last of a path): the wall does not end there but goes on in the next section, from the very same point. `g`: height of the snow, m, where the crest is to run on in one line whatever the ground does. */
 export interface Point { s: number; l: number; h: number; w: number; on?: boolean; g?: number }
+/** How high a short piece of stone stands, over its length, and the shortest there is, m. */
+const OUTCROP = 0.3, STUMP = 16;
+const NO_DAMS: readonly Point[] = [];
 /** Where a gorge begins, how long it is, and the line half way between its walls. */
 export interface Gorge { sa: number; long: number; mid: (s: number) => number }
 /** What a face adds to a section's hits, and walls that belong to those. */
@@ -290,13 +293,22 @@ export abstract class WalledFace {
     return (sheet.plans = plans);
   }
 
-  /** What is left of a wall where the ways out of the hollows go through it: the pieces beside them. */
+  /** Where along a wall (`path`, a point every few metres) it would shut the way down and has to have a gap. */
+  protected dams(_path: readonly Point[]): readonly Point[] { return NO_DAMS; }
+
+  /** What is left of a wall where the ways out of the hollows, and its own gaps, go through it: the pieces beside them. */
   private cut(path: Point[]): Point[][] {
-    const clear = (p: Point): boolean => this.shape.wayOff(p.s, p.l) >= p.w / 2 + FOOT + BED_CUT, all = between(path);
+    const all = between(path), gaps = this.dams(all);
+    const clear = (p: Point): boolean => this.shape.wayOff(p.s, p.l) >= p.w / 2 + FOOT + BED_CUT && gaps.every((g) => Math.hypot(p.s - g.s, p.l - g.l) >= FOOT + BED_CUT);
     if (all.every(clear)) return [path];
     const runs: Point[][] = [[]];
     for (const p of all) if (clear(p)) runs.at(-1)!.push(p); else if (runs.at(-1)!.length) runs.push([]);
-    return runs.filter((r) => r.length >= 4);
+    // (of stone a short piece left standing by itself is an outcrop, no tower, and a stump is none at all)
+    const alone = (r: readonly Point[]): boolean => !(r[0] === all[0] && path[0]!.on) && !(r.at(-1) === all.at(-1) && path.at(-1)!.on);
+    return runs.filter((r) => r.length >= 4 && !(this.stone && alone(r) && r.at(-1)!.s - r[0]!.s < STUMP)).map((r) => {
+      const most = OUTCROP * Math.hypot(r.at(-1)!.s - r[0]!.s, r.at(-1)!.l - r[0]!.l);
+      return this.stone && alone(r) && r.some((p) => p.h > most) ? r.map((p) => ({ ...p, h: Math.min(p.h, most) })) : r;
+    });
   }
 
   /**
@@ -391,7 +403,7 @@ export function between(path: readonly Point[]): Point[] {
   const out: Point[] = [path[0]!];
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1]!, b = path[i]!, n = Math.ceil(Math.hypot(b.s - a.s, b.l - a.l) / 4);
-    for (let q = 1; q <= n; q++) { const t = q / n; out.push({ s: a.s + (b.s - a.s) * t, l: a.l + (b.l - a.l) * t, h: a.h + (b.h - a.h) * t, w: a.w + (b.w - a.w) * t }); }
+    for (let q = 1; q <= n; q++) { const t = q / n; out.push({ s: a.s + (b.s - a.s) * t, l: a.l + (b.l - a.l) * t, h: a.h + (b.h - a.h) * t, w: a.w + (b.w - a.w) * t, ...(a.g !== undefined && b.g !== undefined ? { g: a.g + (b.g - a.g) * t } : {}) }); }
   }
   return out;
 }

@@ -1,6 +1,8 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../src/core/EventBus';
+import { wayOut, Wedged } from '../src/flow/Wedged';
+import type { GetUpWorld } from '../src/flow/GetUp';
 import { DeckGround } from '../src/living/LiftRails';
 import { createInput } from '../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
@@ -109,6 +111,106 @@ describe("the canyon's rock", () => {
     expect(met).toBeGreaterThan(10);
     expect(most).toBeLessThan(0.5);
     expect(long).toBeLessThan(180);
+  }, 60000);
+
+  it('keeps nobody: not in a crack, not between a slope and a wall, not where they were put inside it', () => {
+    const floor = new DeckGround(w.ground), ph = new SnowboardPhysics(floor, ARCADE_PHYSICS, new EventBus(), fp, fp), st = ph.state, input = createInput(), rock = floor.rock = ph.ragdoll.rock = newRock(), kept: string[] = [], out = new Float64Array(3);
+    const world: GetUpWorld = { toWorldXZ: (s, l, o) => w.spline.toWorldXZ(s, l, o), obstacleAt: (x, z, r, y) => fp.solidAt(x, z, r, y), ground: w.ground }, g = { height: 0, normal: new Vector3(), surface: 'powder' as const, depth: 0, heightOnly: false };
+    let rides = 0, helped = 0, inside = 0;
+    /** Rides on from (s, l) that way, leaning ahead or steering to and fro, until 6 m away from wherever they stood still. */
+    const ride = (s: number, l: number, ds: number, dl: number, v: number, steer: boolean, free: boolean): void => {
+      w.spline.toWorldXZ(s, l, p); w.spline.toWorldXZ(s + ds, l + dl, q);
+      at(rock, p[0]!, p[1]!, s);
+      if (free && rock.meet(p[0]!, H(s, l), p[1]!, 0.4) > 0) return;
+      ph.reset(p[0]!, p[1]!, q[0]! - p[0]!, q[1]! - p[1]!, v);
+      rides++;
+      const wedged = new Wedged();
+      let hint = s, slow = 0, stood = 0, as = 0, al = 0;
+      for (let t = 1; t < 14 * 120; t++) {
+        input.foreAft = steer ? 0.2 : 0.8; input.edge = steer && stood ? (Math.floor((t - stood) / 240) % 2 ? -0.8 : 0.8) : 0;
+        ph.step(input, 1 / 120);
+        w.spline.project(st.position.x, st.position.z, hint, q); hint = q[0]!;
+        rock.hold(ph, hint);
+        if (st.crashed) return;
+        if (free && rock.meet(st.position.x, st.position.y, st.position.z, 0.05) > 0.4) inside++;
+        slow = ph.speed < 0.7 ? slow + 1 : 0;
+        if (!stood && slow > 40) { stood = t; as = hint; al = q[1]!; }
+        if (stood ? Math.hypot(hint - as, q[1]! - al) > 6 : t > 7 * 120) return;
+        if (t % 2 === 0 && wedged.step(1 / 60, hint, q[1]!, ph.shoving || ph.atRock, ph.atRock)) { if (!wayOut(world, hint, q[1]!, g, out)) break; helped++; return; }
+      }
+      kept.push(`${s.toFixed(0)}, ${l.toFixed(0)}`);
+    };
+    // Where riders got stuck on 2026-12-27.
+    for (const v of [0, 5, 10]) for (const [s, l, ds, dl, free] of [[1770, 79005, 1, -0.8, true], [1772, 78993, 1, 0, true], [1803, 78878, 1, 0, true], [1804, 78874, 1, 0, false], [1772, 78989, 1, 0, false], [6359, 78694, 1, 0, false]] as const) {
+      fp.iceWalls(Math.floor(s / 260), Math.round(l / 200));
+      ride(s, l, ds, dl, v, v === 5, free);
+    }
+    for (const b of [395, MID, 403]) for (const k of [3, 9, 15]) for (const wall of fp.iceWalls(k, b)) {
+      for (const [s, l, ns, nl] of faces(wall, 60)) ride(s + ns, l + nl, 1, 0, 6, rides % 2 === 0, true);
+      const mid = wall.blocks[wall.blocks.length >> 1]!;
+      ride(mid.s, mid.l, 1, 0, 6, rides % 2 === 0, false);
+    }
+    console.log(`${rides} rides close to the rock, ${helped} helped out of where they stood, kept: ${kept.join('; ') || 'nobody'}; ${inside} steps in the rock`);
+    expect(rides).toBeGreaterThan(80);
+    expect(kept).toEqual([]);
+    expect(inside).toBeLessThan(rides / 10);
+    expect(helped).toBeLessThan(rides * 0.3);
+  }, 120000);
+
+  it('never dams the way down: whoever comes down into a dip beside a wall gets on from there', () => {
+    // (as far round as it takes to come out lower down; the first two were shut in, 20 and 11 m deep)
+    const G = 2, N = 64, h = new Float64Array(N * N), wall = new Uint8Array(N * N), out = new Vector3();
+    // Water runs in from everywhere until it stands still: where it stands over the snow nobody comes out.
+    const fill = (walls: boolean): Float64Array => {
+      const full = h.map((y, c) => (c < N || c >= N * (N - 1) || c % N === 0 || c % N === N - 1 ? y : Infinity));
+      for (let again = true; again;) {
+        again = false;
+        for (let i = 1; i < N - 1; i++) for (let j = 1; j < N - 1; j++) {
+          const c = i * N + j;
+          if (walls && wall[c]) continue;
+          let low = Infinity;
+          for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const d = c + a * N + b; if (d !== c && !(walls && wall[d])) low = Math.min(low, full[d]!); }
+          const y = Math.max(h[c]!, low);
+          if (y < full[c]! - 1e-6) { full[c] = y; again = true; }
+        }
+      }
+      return full;
+    };
+    for (const [s0, l0] of [[11022, 78492], [1938, 78758], [2044, 78838], [2300, 79800]] as const) {
+      for (const k of [-1, 0, 1]) for (const b of [-1, 0, 1]) fp.iceWalls(Math.floor(s0 / 260) + k, Math.round(l0 / 200) + b);
+      for (let c = 0; c < N * N; c++) {
+        const s = s0 + (Math.floor(c / N) - N / 2) * G, l = l0 + ((c % N) - N / 2) * G;
+        h[c] = H(s, l); w.spline.toWorldXZ(s, l, p);
+        wall[c] = fp.wallPush(p[0]!, p[1]!, 0.4, h[c]! + 0.6, out) > 0 ? 1 : 0;
+      }
+      const now = fill(true), bare = fill(false);
+      let shut = 0;
+      for (let c = 0; c < N * N; c++) if (!wall[c] && now[c]! - bare[c]! > 1.5) shut++;
+      expect(shut, `cells shut in at ${s0}, ${l0}`).toBeLessThan(12);
+    }
+  }, 60000);
+
+  it('lets whoever falls off the top of it fall beside it, not down inside its edge', () => {
+    const floor = new DeckGround(w.ground), ph = new SnowboardPhysics(floor, ARCADE_PHYSICS, new EventBus(), fp, fp), st = ph.state, input = createInput(), rock = floor.rock = ph.ragdoll.rock = newRock(), to = new Vector3();
+    const g = { height: 0, normal: new Vector3(0, 1, 0), surface: 'powder' as const, depth: 0, probeY: 1e6 };
+    let drops = 0, long = 0;
+    for (const [S, L] of [[15653, 79899], [5790, 79850]] as const) {
+      for (const b of [-1, 0, 1]) fp.iceWalls(Math.floor(S / 260), Math.round(L / 200) + b);
+      for (let a = -14; a <= 14; a += 2) for (let c = -14; c <= 14; c += 2) {
+        w.spline.toWorldXZ(S + a, L + c, p); w.spline.toWorldXZ(S + a + 1, L + c, q);
+        at(rock, p[0]!, p[1]!, S + a);
+        g.probeY = 1e6;
+        const top = floor.sample(p[0]!, p[1]!, g).height, dx = q[0]! - p[0]!, dz = q[1]! - p[1]!;
+        if (top - H(S + a, L + c) < 1) continue;
+        ph.dropFrom(new Vector3(p[0]!, top + 1.5, p[1]!), to.set(dx, 0, dz).clone(), new Vector3(dx * 1.5, -5, dz * 1.5));
+        drops++;
+        let deep = 0;
+        for (let t = 0; t < 180 && !st.crashed; t++) { ph.step(input, 1 / 120); rock.hold(ph, S + a); if (t > 30 && rock.meet(st.position.x, st.position.y + 0.85, st.position.z, 0.02) > 0.4) deep++; }
+        if (deep > 12) long++;
+      }
+    }
+    expect(drops).toBeGreaterThan(50);
+    expect(long).toBe(0);
   }, 60000);
 
   it('has no drift drawn over whoever stands against it', () => {

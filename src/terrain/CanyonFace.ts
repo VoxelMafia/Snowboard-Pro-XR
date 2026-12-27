@@ -4,7 +4,7 @@ import { BAND, type Feature } from './FeaturePlacer';
 import { gather, type IceWall } from './IceWalls';
 import { read } from './halls/Cave';
 import { closing, type Joint, joints, PASS, rimKey, rims } from './CanyonRims';
-import { between, CELL, type Free, type Gorge, LEFT, type Own, type Point, smooth, WalledFace } from './WalledFace';
+import { between, CELL, FOOT, type Free, type Gorge, LEFT, type Own, type Point, smooth, WalledFace } from './WalledFace';
 
 /**
  * The canyon side: black volcanic rock in deep snow, laid as fins and columns stand in Bryce or Moab. Wherever the hits leave room
@@ -29,6 +29,8 @@ const FLIES = 30;
 const THIN = 5;
 /** And so far off the line before a hall's way in and after its way out, m: how far to either side, up and down. */
 const BY_MOUTH = 18, BEFORE = 70, AFTER = 100;
+/** A wall is open where it would hold a rider in a dip deeper than this, m; beyond its ends so far on nothing may stand in the way out. */
+const DAM = 1.6, ROUND_END = 10;
 /** Most lines of rail in a section. */
 const LINES = 3;
 
@@ -149,6 +151,33 @@ export class CanyonFace extends WalledFace {
     for (const p of path) p.g = snow(p.s, p.l);
     const even = path.map((p, i) => { let sum = 0, n = 0; for (let q = -2; q <= 2; q++) { const a = path[Math.max(0, i - Math.abs(q))]!, b = path[Math.min(path.length - 1, i + Math.abs(q))]!, whole = i - Math.abs(q) >= 0 && i + Math.abs(q) < path.length; if (whole) { sum += (a.g! + b.g!) / 2; n++; } } return sum / n - p.g!; });
     path.forEach((p, i) => { if (!p.on) p.h = Math.max(0.65 * p.h, Math.min(1.5 * p.h, p.h + even[i]!)); });
+  }
+
+  /**
+   * Where a wall stands across the lowest way down: the snow along its foot dips there, rises again to both hands before it comes
+   * to an end of the wall, and does not run off away from it. Whoever came down into that would not come out.
+   */
+  protected override dams(path: readonly Point[]): readonly Point[] {
+    const out: Point[] = [], n = path.length, past = Math.ceil(ROUND_END / 4), snow = (s: number, l: number): number => this.fp.runY(s) + this.fp.groundOffset(s, l);
+    if (n < 3) return out;
+    // (the middle line, and straight on past both ends: that is where riders go round it, or where the next section has it)
+    const at = (i: number, off: number): number => {
+      const c = Math.max(0, Math.min(n - 1, i)), a = path[Math.max(0, c - 1)]!, b = path[Math.min(n - 1, c + 1)]!, p = path[c]!, d = Math.hypot(b.s - a.s, b.l - a.l) || 1, us = (b.s - a.s) / d, ul = (b.l - a.l) / d;
+      return snow(p.s + us * 4 * (i - c) - ul * off, p.l + ul * 4 * (i - c) + us * off);
+    };
+    for (const side of [-1, 1]) {
+      const foot: number[] = [];
+      for (let i = -past; i < n + past; i++) foot.push(at(i, side * (path[Math.max(0, Math.min(n - 1, i))]!.w / 2 + FOOT)));
+      for (let q = past; q < n + past; q++) {
+        const y = foot[q]!, i = q - past, w = path[i]!.w / 2 + FOOT;
+        if (foot[q - 1]! < y || foot[q + 1]! <= y) continue;
+        // How far up it is to either hand before it goes down again below this.
+        const rise = (step: number): number => { let top = 0; for (let e = q + step; e >= 0 && e < foot.length && foot[e]! >= y; e += step) top = Math.max(top, foot[e]! - y); return top; };
+        if (Math.min(rise(-1), rise(1)) < DAM || at(i, side * (w + 6)) < y || at(i, side * (w + 14)) < y) continue;
+        out.push(path[i]!);
+      }
+    }
+    return out;
   }
 
   /** How high its rock stands so far down. */

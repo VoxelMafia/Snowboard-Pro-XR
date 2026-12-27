@@ -35,6 +35,8 @@ const KNEE = 0.55, HEAD = 1.4;
 const STEP = 1 / 120, OUT = 12;
 /** A rider needs so much room about them, m (a ball of that radius), or a gap in the rock is none; ROLLS: how often that ball is moved to find its place; and how fast they are let out of one, m/s. */
 const ROOM = 1.5, ROLLS = 8, OUT_OF_CRACK = 4;
+/** Somebody who comes down faster than this, m/s, is put out to where it is free so far below their feet too at most, m. */
+const FALLS = 6, MOST_SUNK = 4;
 /** The board's nose and tail reach this far from its middle, and are this thick, m. */
 const NOSE = 0.72, TIP = 0.1;
 /** A body whose middle, given way by so much, has its way free for so far, m, has only caught an edge of the rock with its shoulder. */
@@ -315,9 +317,14 @@ export class RockWalls {
     return false;
   }
 
+  /** How far somebody in the air comes down while they are pushed out, m. */
+  private sinks = 0;
+
   /** The shortest level way out of all the rock round (x, z): nx, nz, and how far that is, m. Whoever goes it finds the same way again from where they have got to. */
   private wayOut(x: number, y: number, z: number): number {
     let best = FAR_IN;
+    // (whoever falls has the rock beside them by the time they are out of it, not what lies lower than their feet now)
+    y -= this.sinks;
     for (let i = 0; i < WAYS; i++) {
       const ux = Math.cos((i * 2 * Math.PI) / WAYS), uz = Math.sin((i * 2 * Math.PI) / WAYS);
       // (a crack no wider than a rider leads nowhere)
@@ -382,9 +389,10 @@ export class RockWalls {
     if (this.used === 0) return false;
     const p = body.position, v = body.velocity;
     let hit = false;
+    this.sinks = v.y < -FALLS ? Math.min(MOST_SUNK, -v.y * 0.25) : 0;
     // (in a corner it is out of the one wall into the other: a few times over)
     for (let i = 0; i < 4; i++) {
-      const deep = this.roll(p.x, p.y, p.z, r), out = this.inCrack ? OUT_OF_CRACK : OUT;
+      const deep = this.roll(p.x, p.y, p.z, r), out = this.inCrack ? Math.min(OUT, OUT_OF_CRACK + Math.max(0, v.length() - 2)) : OUT;
       if (deep <= 1e-4) break;
       const nx = this.nx, nz = this.nz, vn = v.x * nx + v.z * nz, vh = Math.hypot(v.x, v.z);
       hit = true;
@@ -401,6 +409,7 @@ export class RockWalls {
       if (vn < 0) struck(nx, nz, -vn, false);
       if (d < deep) break;
     }
+    this.sinks = 0;
     return hit;
   }
 
