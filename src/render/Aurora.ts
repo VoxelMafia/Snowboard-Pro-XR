@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { inFarDepths } from './FarDepth';
 
 /**
  * Northern lights over the mountains after dark (see knowledge-dream-world.md): curtains that are
@@ -75,6 +76,7 @@ export class Aurora {
     this.mesh = new THREE.Mesh(g, this.mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -1;
+    inFarDepths(this.mesh);
     this.mesh.visible = false;
   }
 

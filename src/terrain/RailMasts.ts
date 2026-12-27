@@ -4,7 +4,9 @@ import type { Solid, SolidSource } from '../physics/Solids';
 /** Looked round again after this far, m (the rails are known well further than that). */
 const MOVED = 5;
 /** Most of them near one place. */
-const MOST = 24;
+const MOST = 48;
+/** Height of one box of a pylon, m. */
+const SLICE = 2;
 
 /**
  * What holds up the cable of the old material ropeway, solid: its lattice pylons and the timber crib of
@@ -31,10 +33,13 @@ export class RailMasts implements SolidSource {
       const r = near[i]!, m = r.mast;
       if (!m) continue;
       const yaw = Math.atan2(r.dir.x, r.dir.z), h = m.end;
-      // The pylon under its lower end, drawn in toward the head.
+      // The pylon under its lower end: slices of its taper, each as wide as the steel is at its middle.
       if (h > 0) {
-        this.put(r, 0, yaw, 0.35 + h * 0.09, 0.35 + h * 0.09, r.b.y - h - 1, r.b.y - h * 0.55, false);
-        this.put(r, 0, yaw, 0.35 + h * 0.03, 0.35 + h * 0.03, r.b.y - h * 0.55, r.b.y - 0.35, false);
+        const n = Math.ceil(h / SLICE), foot = r.b.y - h - 0.9, tall = h + 0.6;
+        for (let k = 0; k < n; k++) {
+          const half = 0.35 + h * 0.12 + ((0.3 - 0.35 - h * 0.12) * (k + 0.5)) / n;
+          this.put(r, 0, yaw, half, half, foot + (tall * k) / n, foot + (tall * (k + 1)) / n, false);
+        }
       }
       if (m.crib > 0) this.put(r, 2.4, yaw, 1.4, 1.2, r.a.y - m.crib - 1, r.a.y - m.crib + 1.35, true);
     }

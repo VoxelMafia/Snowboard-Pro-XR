@@ -117,6 +117,8 @@ export interface Feature {
   canyon?: boolean;
   /** Laid by the sunny forest side (ForestFace). */
   forest?: boolean;
+  /** Laid by a dream line (src/dream), after everything else. */
+  dream?: boolean;
   /** A pillow line built as a staircase: how many tiers of pillows it drops down (PillowStairs). */
   tiers?: number;
   /** A glade that names every tree of its own: s, l and scale of each. */
@@ -2163,6 +2165,8 @@ export class FeaturePlacer implements RailProvider {
     }
     return this.atNow;
   }
+  /** The hits near the last points asked about are looked up afresh (another set of them counts from here on). */
+  protected forgetNear(): void { this.atS = NaN; this.winSt[0] = this.winSt[1] = NaN; }
   private readonly winList: Feature[][] = [[], []];
   private readonly winNow: (readonly Feature[])[] = [NONE, NONE];
   private readonly winSt = [NaN, NaN];
