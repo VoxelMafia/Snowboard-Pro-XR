@@ -144,6 +144,7 @@ import { ResultCard } from './score/ResultCard';
 import { Campaign } from './campaign/Campaign';
 import { behindGap, GapWatch } from './campaign/DeepGaps';
 import { campaignWorld } from './campaign/CampaignPlacer';
+import { trialName, trialsFrom } from './dream/Trials';
 import { LineOfDay } from './campaign/LineOfDay';
 import { LocalBook } from './campaign/ScoreBook';
 import { PipeAir } from './campaign/PipeAir';
@@ -208,7 +209,7 @@ const dreamPolicy = new DreamPolicy(browserStore());
 
 // --- Simulation -----------------------------------------------------------------------------
 /** ?mountain=1: the slope stood round one summit, falling away in every direction (MountainShape). Else the slope as it was. */
-const world = campaignWorld(seed, wholeMountain(params));
+const world = campaignWorld(seed, wholeMountain(params), trialsFrom(params));
 const { spline, features } = world;
 // Pass roads with road gaps, the wandering car that saves the run, and heli-drop peaks (src/progress).
 const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S);
@@ -1002,7 +1003,7 @@ const flow = new RunFlow({
     const told = placed || autopilotMode || virtualDriverMode, own = campaign.startPoint();
     // (the calm ride has its own gentle start, wherever the helicopter was left before)
     const at = campaign.track ? own! : calmRide && !told ? CALM_START : own ?? dropAt ?? (told ? { s: startS, l: startL } : carSave.startPoint());
-    const run = campaign.track ? `track.${campaign.current}` : runsFrom(seed, !!world.shape, at);
+    const run = campaign.track ? `track.${campaign.current}` : runsFrom(seed, !!world.shape, at) + trialName(trialsFrom(params));
     heliRide.end();
     leaveLift();
     runStart = at;
