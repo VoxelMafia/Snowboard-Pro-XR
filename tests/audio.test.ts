@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { EventBus } from '../src/core/EventBus';
 import { computeSoundMix, SoundSystem, type RideAudioState } from '../src/audio/SoundSystem';
 import { landingMix, railMix, type LandingMix, type RailMix } from '../src/audio/Contact';
-import { weave } from '../src/audio/weave';
 import { FirstPersonRig } from '../src/render/FirstPersonRig';
 
 const baseState: RideAudioState = {
@@ -92,21 +91,6 @@ describe('SoundSystem acoustic mix', () => {
     expect(land('powder', 9, 2).big).toBeGreaterThan(0.5);
     // Down a steep slope the snow is hardly hit at all: after a long flight it is heard all the same.
     expect(land('powder', 0.5, 2).powder).toBeGreaterThan(0.7);
-  });
-
-  it('weaves a short clip into a long even loop without a seam', () => {
-    // Three seconds of noise that swells: loud at its end, quiet at its start.
-    const rate = 8000, clip = new Float32Array(3 * rate);
-    let dice = 1;
-    for (let i = 0; i < clip.length; i++) { dice = (dice * 16807) % 2147483647; clip[i] = (dice / 1073741823.5 - 1) * (0.05 + (0.3 * i) / clip.length); }
-    const loop = weave(clip, rate)!, other = weave(clip, rate, 0.29)!;
-    expect(loop.length / rate).toBeGreaterThan(6);
-    const loud = (from: number): number => { let e = 0; for (let i = 0; i < 2000; i++) e += loop[(from + i) % loop.length]! ** 2; return Math.sqrt(e / 2000); };
-    const all = Array.from({ length: loop.length / 400 }, (_, k) => loud(k * 400));
-    expect(Math.max(...all) / Math.min(...all)).toBeLessThan(3.5); // (the clip itself: 7)
-    expect(loud(loop.length - 1000) / loud(loop.length / 2)).toBeGreaterThan(0.4);
-    expect(other).not.toEqual(loop);
-    expect(weave(new Float32Array(rate), rate)).toBeNull();
   });
 
   it('poses the first-person body, its gloves and its shadow without NaNs', () => {

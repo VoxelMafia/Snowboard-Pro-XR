@@ -1,6 +1,5 @@
 import type { EventBus } from '../core/EventBus';
 import type { SurfaceType } from '../physics/SurfaceModel';
-import { weave } from './weave';
 import { landingMix, railMix, type LandingMix, type RailMix } from './Contact';
 
 /** Physics & environment snapshot fed to the sound engine each render frame. */
@@ -192,8 +191,8 @@ const LOOP_FILES: Record<LoopId, string> = {
   woodSlide: 'audio/wood_slide.mp3',
 };
 
-/** Loops that come from all round: each ear gets its own order of the pieces. */
-const WIDE: ReadonlySet<string> = new Set<LoopId>(['glide', 'powder', 'wind']);
+/** Loops whose end is blended into their start here, so any recording can take their place (public/audio/README.md). */
+const BLENDED: ReadonlySet<string> = new Set<LoopId>(['railScrape', 'railRing', 'woodSlide']);
 
 const SHOT_FILES: Record<ShotId, string> = {
   dropIn: 'audio/drop_in.mp3',
@@ -219,19 +218,21 @@ interface LoopChannel {
   filter: BiquadFilterNode;
   panner: StereoPannerNode | null;
   gain: GainNode;
-  /** The loudness last asked for. */
-  asked: number;
 }
 
-/** The loop that plays: woven from the clip, for both ears apart when it comes from all round. */
-function loopOf(ctx: AudioContext, clip: AudioBuffer, wide: boolean): AudioBuffer {
-  const data = clip.getChannelData(0), left = weave(data, clip.sampleRate), right = wide ? weave(data, clip.sampleRate, 0.29) : null;
-  if (!left) return clip;
-  const to = ctx.createBuffer(right ? 2 : 1, left.length, clip.sampleRate);
-  // (panned to the middle, one channel comes out 3 dB quieter on each side, two do not)
-  if (right) for (let i = 0; i < left.length; i++) { left[i]! *= Math.SQRT1_2; right[i]! *= Math.SQRT1_2; }
-  to.getChannelData(0).set(left);
-  if (right) to.getChannelData(1).set(right);
+/** The loop's last tenth of a second blended into its first, and the silence an MP3 has at both ends left out. */
+function blendLoop(ctx: AudioContext, from: AudioBuffer): AudioBuffer {
+  const rate = from.sampleRate, skip = Math.round(0.05 * rate), over = Math.round(0.1 * rate), n = from.length - 2 * skip - over;
+  if (n < 2 * over) return from;
+  const to = ctx.createBuffer(from.numberOfChannels, n, rate);
+  for (let c = 0; c < from.numberOfChannels; c++) {
+    const a = from.getChannelData(c), b = to.getChannelData(c);
+    b.set(a.subarray(skip, skip + n));
+    for (let i = 0; i < over; i++) {
+      const t = (i / over) * Math.PI * 0.5;
+      b[i] = a[skip + i]! * Math.sin(t) + a[skip + n + i]! * Math.cos(t);
+    }
+  }
   return to;
 }
 
@@ -244,9 +245,7 @@ export class SoundSystem {
   private master: GainNode | null = null;
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly loops = new Map<LoopId, LoopChannel>();
-  /** Everything that goes on and on: a landing pushes it down for a moment, so the hit is heard. */
-  private bed: GainNode | null = null;
-  /** All single hits, held under the ceiling together: a landing is up to four clips in the same moment. */
+  /** Rails and landings, held under the ceiling together: a landing is up to four clips in the same moment. */
   private hits: DynamicsCompressorNode | null = null;
   /** The snow under the board, as of the last frame. */
   private surface: SurfaceType = 'powder';
@@ -366,9 +365,7 @@ export class SoundSystem {
 
       this.master = this.ctx.createGain();
       this.master.gain.value = this._muted ? 0 : 0.9 * this._volume;
-      this.bed = this.ctx.createGain();
-      comp.connect(this.bed);
-      this.bed.connect(this.master);
+      comp.connect(this.master);
       this.master.connect(this.ctx.destination);
       this.hits = this.ctx.createDynamicsCompressor();
       this.hits.threshold.value = -12;
@@ -397,7 +394,7 @@ export class SoundSystem {
           filter.connect(gain);
         }
         gain.connect(comp);
-        this.loops.set(id, { source: null, filter, panner, gain, asked: 0 });
+        this.loops.set(id, { source: null, filter, panner, gain });
       }
     }
   }
@@ -430,7 +427,7 @@ export class SoundSystem {
           if (!res.ok || !this.ctx) return;
           const arr = await res.arrayBuffer();
           const buf = await this.ctx.decodeAudioData(arr);
-          this.buffers.set(key, key in LOOP_FILES ? loopOf(this.ctx, buf, WIDE.has(key)) : buf);
+          this.buffers.set(key, BLENDED.has(key) ? blendLoop(this.ctx, buf) : buf);
         } catch {
           // Keep running gracefully if an asset fails to fetch offline.
         }
@@ -449,6 +446,11 @@ export class SoundSystem {
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
       src.loop = true;
+      // Trim LAME MP3 encoder lead-in/lead-out padding for 100% seamless gapless wraparound.
+      if (buf.duration > 0.25 && !BLENDED.has(id)) {
+        src.loopStart = 0.032;
+        src.loopEnd = Math.max(0.15, buf.duration - 0.038);
+      }
       // Stagger initial phases so loops never align artificially.
       const offset = (buf.duration * 0.5) * Math.random();
       src.connect(ch.filter);
@@ -462,15 +464,15 @@ export class SoundSystem {
     const now = this.ctx.currentTime;
     if (now - this.lastShotAt < 0.035) return;
     this.lastShotAt = now;
-    this.layer(id, volume, rate, cutoffHz);
+    this.layer(id, volume, rate, cutoffHz, 0.025, this.master);
   }
 
   /** One clip, also several in the same moment; `from`: where in it to begin, s (the start of an MP3 is silent, so a hit would come late). */
-  private layer(id: ShotId, volume: number, rate: number, cutoffHz: number, from = 0.025): void {
+  private layer(id: ShotId, volume: number, rate: number, cutoffHz: number, from = 0.025, into: AudioNode | null = this.hits): void {
     if (!this.ctx || this.ctx.state !== 'running' || this._muted) return;
     const now = this.ctx.currentTime;
     const buf = this.buffers.get(id);
-    if (!buf || !this.hits || volume <= 0.01) return;
+    if (!buf || !into || volume <= 0.01) return;
 
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
@@ -490,7 +492,7 @@ export class SoundSystem {
 
     src.connect(flt);
     flt.connect(g);
-    g.connect(this.hits);
+    g.connect(into);
     src.start(now, from);
   }
 
@@ -506,7 +508,6 @@ export class SoundSystem {
     this.layer('landBig', m.big, 0.95 + Math.random() * 0.1, 6000);
     if (m.heavy) this.layer('landHeavy', m.footage, 0.92 + Math.random() * 0.1, 7000, HEAVY_HIT);
     else this.layer('landStomp', m.footage, 0.96 + Math.random() * 0.1, 6700);
-    this.dip(m.dip);
   }
 
   /** The board comes down on steel or wood. */
@@ -514,16 +515,6 @@ export class SoundSystem {
     this.take = !this.take;
     if (wood) this.layer('woodOn', 0.85 * strength, 0.92 + Math.random() * 0.16, 7000);
     else this.layer(this.take ? 'railOn1' : 'railOn2', 0.95 * strength, 0.95 + Math.random() * 0.1, 7000);
-    this.dip(0.3 * strength);
-  }
-
-  /** Wind and slide step back by `much` for a tenth of a second. */
-  private dip(much: number): void {
-    if (!this.ctx || this.ctx.state !== 'running' || !this.bed) return;
-    const g = this.bed.gain, now = this.ctx.currentTime;
-    g.cancelScheduledValues(now);
-    g.setTargetAtTime(1 - much, now, 0.008);
-    g.setTargetAtTime(1, now + 0.1, 0.14);
   }
 
   /** Reused every frame by update(). */
@@ -535,9 +526,7 @@ export class SoundSystem {
     const ch = this.loops.get(id);
     if (!ch) return;
     const tau = 0.045;
-    // Quick to come, slower to go: over bumps the board leaves the snow for a moment again and again, and must not stutter.
-    ch.gain.gain.setTargetAtTime(gain, t, gain < ch.asked ? 0.085 : 0.035);
-    ch.asked = gain;
+    ch.gain.gain.setTargetAtTime(gain, t, tau);
     ch.filter.frequency.setTargetAtTime(clamp(cutoff, 200, 14000), t, tau);
     if (ch.source) ch.source.playbackRate.setTargetAtTime(rate, t, 0.06);
     if (ch.panner) ch.panner.pan.setTargetAtTime(pan, t, 0.06);

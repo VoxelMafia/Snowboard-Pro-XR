@@ -25,8 +25,6 @@ export interface LandingMix {
   footage: number;
   heavy: boolean;
   cutoff: number;
-  /** How far wind and slide step back for it. */
-  dip: number;
 }
 
 const unit = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -68,6 +66,5 @@ export function landingMix(surface: SurfaceType, impact: number, air: number, sk
   out.heavy = impact >= 4.8 || sketchy;
   out.footage = (out.heavy ? 0.2 : 0.12) + 0.28 * force;
   out.cutoff = 2200 + 5000 * force;
-  out.dip = 0.25 + 0.35 * force;
   return out;
 }
