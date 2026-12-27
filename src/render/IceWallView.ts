@@ -583,8 +583,8 @@ export class IceWallView {
     this.mesher = new IceMesher(terrain, spline);
     this.ahead = opts.desktop ? 700 : 450;
     this.rush = opts.desktop ? 8 : 4;
-    // (a headset may spend 15,000 triangles on ice, a desktop 60,000: see ROOM)
-    this.most = opts.desktop ? [20, 5] : [7, 2];
+    // (a headset may spend 15,000 triangles on walls, a desktop 60,000: see ROOM. A canyon's run on to where they can be seen from afar, and a piece of them is some 700 triangles there)
+    this.most = opts.desktop ? [48, 5] : [14, 2];
     // (one of each at once, empty: the shader is then compiled with the others before the ride, for the picture and the shadows)
     this.slot(false); this.slot(true);
     this.slot(false).mesh.material = this.stone;
@@ -626,7 +626,8 @@ export class IceWallView {
         if (w.s1 < s - 150 || w.s0 > s + this.ahead || dl > side) continue;
         let p = this.pieces.get(w.id);
         if (!p) { p = { wall: w, d: 0, seen: 0, far: null, near: null }; this.pieces.set(w.id, p); this.order.push(p); }
-        p.seen = this.seen; p.d = Math.hypot(ds, dl);
+        // (those left behind count for twice as far: the room is for what lies ahead)
+        p.seen = this.seen; p.d = Math.hypot(w.s1 < s ? ds * 2 : ds, dl);
       }
     }
     let keep = 0;

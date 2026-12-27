@@ -41,8 +41,10 @@ export interface IceWallPlan {
   id: number;
   /** Middle line: height and thickness at each point, 8 to 20 m apart. */
   path: readonly { s: number; l: number; h: number; w: number }[];
-  /** Black rock (CanyonFace), not ice: broad upright columns with level tops, wide joints between them, nothing fallen off them. */
+  /** Black rock (CanyonFace), not ice: broad upright columns with level tops, wide joints between them, stepping down to the snow at the ends and the feet. */
   stone?: boolean;
+  /** Whether it goes on past its first and its last point, in the next section: cut straight there, and as thick as the plan says. */
+  on?: readonly [boolean, boolean];
 }
 
 /** A piece of a wall that is drawn as one, with its bounds. */
@@ -78,6 +80,9 @@ const CRACK = 0.3;
 /** Blocks stand back behind the eased outline by up to this much, m. */
 const STANDS_BACK = 2.6;
 
+/** A wall that ends at both its ends. */
+const NOWHERE = [false, false] as const;
+
 const rnd = (seed: number, i: number): number => hash2(seed, i) / 4294967296;
 const clamp01 = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t);
 const ease = (t: number): number => { t = clamp01(t); return t * t * (3 - 2 * t); };
@@ -87,7 +92,7 @@ interface Line { len: number; n: number; s: Float64Array; l: Float64Array; h: Fl
 /** One place on it. */
 interface Spot { s: number; l: number; h: number; w: number; ts: number; tl: number }
 
-function trace(path: IceWallPlan['path'], low: number): Line {
+function trace(path: IceWallPlan['path'], low: number, long: number, on: readonly [boolean, boolean]): Line {
   // (through the points in a smooth curve: a corner in the line would show as a fan of thin blocks)
   const fs: number[] = [], fl: number[] = [], fh: number[] = [], fw: number[] = [], at: number[] = [];
   let run = 0;
@@ -116,9 +121,9 @@ function trace(path: IceWallPlan['path'], low: number): Line {
     o.ts[i] = ds / d; o.tl[i] = dl / d;
   }
   // Both ends run out into low broken blocks, whatever the plan says.
-  const run0 = Math.min(18, o.len * 0.3);
+  const run0 = Math.min(long, o.len * (on[0] || on[1] ? 0.9 : long > 18 ? 0.4 : 0.3));
   for (let i = 0; i < n; i++) {
-    const e = ease(Math.min(i * step, run - i * step) / run0);
+    const e = ease(Math.min(on[0] ? run0 : i * step, on[1] ? run0 : run - i * step) / run0);
     o.h[i]! *= low + (1 - low) * e;
     o.w[i]! *= 0.36 + 0.64 * e;
   }
@@ -193,7 +198,9 @@ function blockOf(poly: number[], least: number): IceBlock | null {
 
 /** Breaks a wall into its blocks; one IceWall for every 50 m or so of it. */
 export function buildIceWall(seed: number, plan: IceWallPlan): IceWall[] {
-  const stone = plan.stone === true, key = hash2(seed ^ 0x1cea11, plan.id), line = trace(plan.path, stone ? 0.34 : 0.13), rowsAt = (w: number): number => Math.max(1, Math.min(3, Math.round(w / (stone ? 7.5 : 5.6))));
+  const stone = plan.stone === true, key = hash2(seed ^ 0x1cea11, plan.id), goes = plan.on ?? NOWHERE, line = trace(plan.path, stone ? 0.1 : 0.13, stone ? 34 : 18, goes), rowsAt = (w: number): number => Math.max(1, Math.min(3, Math.round(w / (stone ? 6.6 : 5.6))));
+  /** 0 at an end that goes on over a seam, 1 from 10 m before it: there both sections' walls are the same. */
+  const free = (u: number): number => Math.min(goes[0] ? clamp01(u / 10) : 1, goes[1] ? clamp01((line.len - u) / 10) : 1);
   // --- Masses along each row, and the sites of their blocks.
   const sites: Site[] = [];
   for (let row = 0; row < 3; row++) {
@@ -207,7 +214,11 @@ export function buildIceWall(seed: number, plan: IceWallPlan): IceWall[] {
       let h = c.h * (0.9 + 0.32 * wave + 0.1 * (rnd(k, 4) - 0.5) + (rows === 3 && row === 1 ? 0.08 : 0));
       if (front && low > 0.12) h *= 0.36 + 0.34 * rnd(k, 5); else if (lone) h *= 0.46 + 0.52 * rnd(k, 5);
       // (a canyon's wall is as high as its hardest bed, but for a few columns worn off lower and some that stand over it)
-      if (stone) h = c.h * (0.9 + 0.2 * wave + (rnd(k, 4) < 0.24 ? -0.42 * rnd(k, 5) : lone ? 0.3 * rnd(k, 5) : 0));
+      if (stone) {
+        h = c.h * (0.9 + 0.2 * wave + (rnd(k, 4) < 0.24 ? -0.42 * rnd(k, 5) : lone ? 0.2 * rnd(k, 5) : 0));
+        // (its foot is a bench of columns worn off low, for long stretches on the one hand or the other)
+        if (front && low > -0.15) h *= 0.24 + 0.34 * rnd(k, 23);
+      }
       else if (rnd(k, 6) < 0.3 * (1 - end)) h *= 0.55;
       // Cracks slant: the masses lean along the wall, much the same way over a stretch, now and then against it.
       const along = 0.27 * valueNoise2(key ^ 991, um / 24, 4) + (rnd(k, 7) < 0.3 ? 0.5 : 0.18) * (rnd(k, 8) - 0.5);
@@ -238,16 +249,16 @@ export function buildIceWall(seed: number, plan: IceWallPlan): IceWall[] {
     // The two faces of the wall: one plane for the whole mass; one block in four has lost a slab of it.
     const at = Math.min(a.u, line.len - a.u) < 20 || Math.abs(ts * spot(line, m.u).tl - tl * spot(line, m.u).ts) > 0.25 ? here : spot(line, m.u);
     for (const q of [0, 1] as const) {
-      const side = q ? 1 : -1, c = rnd(a.key, 21 + q), lost = a.of > 1 && c < 0.2, jut = m.jut[q] - (lost ? 0.35 + 3.4 * c : 0), turn = m.turn[q] + (lost ? (rnd(a.key, 31 + q) - 0.5) * 0.5 : 0);
-      const co = Math.cos(turn), si = Math.sin(turn), ns = side * (-at.tl * co - at.ts * si), nl = side * (at.ts * co - at.tl * si), half = Math.max(0.9, at.w / 2 + jut * Math.min(1, at.w / 7));
+      const side = q ? 1 : -1, c = rnd(a.key, 21 + q), lost = a.of > 1 && c < 0.2, jut = m.jut[q] - (lost ? 0.35 + 3.4 * c : 0), turn = (m.turn[q] + (lost ? (rnd(a.key, 31 + q) - 0.5) * 0.5 : 0)) * free(a.u);
+      const co = Math.cos(turn), si = Math.sin(turn), ns = side * (-at.tl * co - at.ts * si), nl = side * (at.ts * co - at.tl * si), half = Math.max(0.9, at.w / 2 + jut * Math.min(1, at.w / 7) * free(a.u));
       p = clip(p, ns, nl, (at.s - side * at.tl * half) * ns + (at.l + side * at.ts * half) * nl);
     }
     // The ends, never cut square.
-    for (const end of [0, 1]) {
+    for (const end of [0, 1] as const) {
       if (Math.abs(a.u - end * line.len) > 14) continue;
-      const e = spot(line, end * line.len), dir = end ? 1 : -1, turn = (rnd(m.key, 41 + end) - 0.5) * 0.9, co = Math.cos(turn), si = Math.sin(turn);
-      const ns = dir * (e.ts * co - e.tl * si), nl = dir * (e.tl * co + e.ts * si);
-      p = clip(p, ns, nl, e.s * ns + e.l * nl + 0.2);
+      const e = spot(line, end * line.len), dir = end ? 1 : -1, turn = goes[end] ? 0 : (rnd(m.key, 41 + end) - 0.5) * 0.9, co = Math.cos(turn), si = Math.sin(turn);
+      const ns = goes[end] ? dir : dir * (e.ts * co - e.tl * si), nl = goes[end] ? 0 : dir * (e.tl * co + e.ts * si);
+      p = clip(p, ns, nl, e.s * ns + e.l * nl + (goes[end] ? -0.02 : 0.2));
     }
     for (const b of sites) {
       const ds = b.s - a.s, dl = b.l - a.l, d = Math.hypot(ds, dl);
@@ -291,7 +302,17 @@ export function buildIceWall(seed: number, plan: IceWallPlan): IceWall[] {
     }
   };
   measure();
-  // --- Fallen pieces lying at the foot, on both sides: lumps, and now and then a slab toppled against the wall.
+  // --- Stumps of columns at a stone wall's foot, grown together with it: the rock steps down into the snow.
+  if (stone) for (let q = 0; q < 2; q++) for (let u = 3 + 5 * rnd(key, 70 + q), i = 0; u < line.len - 2; i++) {
+    const k = hash2(key ^ 0xfa11, i * 2 + q), sg = q ? 1 : -1, r = 1.5 + 1.5 * rnd(k, 1), at = spot(line, u), face = sides[q]!, i0 = Math.round((u / line.len) * m), v = sg * (Math.min(face[i0]!, face[Math.max(0, i0 - 2)]! + 1, face[Math.min(m, i0 + 2)]! + 1) + r * (0.25 * rnd(k, 3) - 0.2)), p: number[] = [];
+    if (valueNoise2(key ^ 79, u / 16, q * 9) > 0.02 && free(u) === 1 && at.h > 3) {
+      for (let j = 0; j < 6; j++) { const w = ((j + 0.4 * rnd(k, 20 + j)) / 6) * Math.PI * 2; p.push(at.s - at.tl * v + Math.cos(w) * r, at.l + at.ts * v + Math.sin(w) * r); }
+      const b = blockOf(p, 0.25);
+      if (b) { b.h = Math.min(at.h * 0.5, r * (0.6 + 1.7 * rnd(k, 4) ** 2)); b.mass = k; b.tiltS = (rnd(k, 5) - 0.5) * 0.2; b.tiltL = (rnd(k, 6) - 0.5) * 0.2; b.snow = 0.6 + 0.4 * rnd(k, 9); blocks.push({ b, u }); }
+    }
+    u += r * (1.5 + 2.6 * rnd(k, 2));
+  }
+  // --- Fallen pieces lying at the foot of ice, on both sides: lumps, and now and then a slab toppled against the wall.
   for (let q = stone ? 2 : 0; q < 2; q++) {
     for (let u = 4 + 8 * rnd(key, 70 + q), i = 0; u < line.len - 3; i++) {
       const k = hash2(key ^ 0xfa11, i * 2 + q), sg = q ? 1 : -1, slab = rnd(k, 10) < 0.3, r = slab ? 1.8 + 1.1 * rnd(k, 1) : 0.8 + 1.4 * rnd(k, 1) ** 1.8;
@@ -310,7 +331,7 @@ export function buildIceWall(seed: number, plan: IceWallPlan): IceWall[] {
     }
   }
   measure();
-  const loop = outline(line, sides, m, reach);
+  const loop = outline(line, sides, m, reach, goes);
   // --- Cut into pieces, each a drawn thing of its own.
   const count = Math.max(1, Math.round(line.len / PIECE)), out: IceWall[] = [];
   for (let i = 0; i < count; i++) {
@@ -342,7 +363,7 @@ function leave(b: IceBlock, s: number, l: number, ds: number, dl: number): numbe
 }
 
 /** The whole wall's outline as one loop of (s, l, out s, out l, u). */
-function outline(line: Line, sides: readonly [Float64Array, Float64Array], m: number, reach: (s: number, l: number, ds: number, dl: number) => number): Float64Array {
+function outline(line: Line, sides: readonly [Float64Array, Float64Array], m: number, reach: (s: number, l: number, ds: number, dl: number) => number, on: readonly [boolean, boolean]): Float64Array {
   const eased = sides.map((a) => {
     // (over the blocks that stand out, not the ones that stand back; then the corners taken off)
     let v = Float64Array.from(a, (x, i) => Math.max(x, a[Math.max(0, i - 1)]! - 1.1, a[Math.min(m, i + 1)]! - 1.1));
@@ -350,10 +371,18 @@ function outline(line: Line, sides: readonly [Float64Array, Float64Array], m: nu
     blur(); blur(); blur();
     // (into a deep bay it goes along: nobody is to be stopped by air)
     for (let k = 0; k < 3; k++) { v = Float64Array.from(v, (x, i) => Math.min(x, a[i]! + 0.95)); blur(); }
+    // (over a seam the outline goes on where the next section's does)
+    for (const end of [0, 1] as const) if (on[end]) for (let i = 0; i <= m; i++) { const u = (i / m) * line.len, t = ease((end ? line.len - u : u) / 9); v[i] = v[i]! * t + (spot(line, u).w / 2 + CRACK / 2) * (1 - t); }
     return v;
   });
   const pts: number[] = [];
   const cap = (end: 0 | 1): void => {
+    // (open to the next section, a hand's breadth past the seam: NaN, which `stretch` breaks the run at)
+    if (on[end]) {
+      const past = (sg: number): void => { const c = spot(line, end * line.len), v = eased[sg > 0 ? 1 : 0]![end * m]! * sg; pts.push(c.s + (end ? 0.3 : -0.3), c.l + v, 0, 0, end * line.len); };
+      past(end ? 1 : -1); pts.push(NaN, NaN, 0, 0, NaN); past(end ? -1 : 1);
+      return;
+    }
     const c = spot(line, end * line.len), d = end ? 1 : -1, r = reach(c.s, c.l, d * c.ts, d * c.tl);
     const e = Math.max(0.3, r === r ? r : 0.3);
     pts.push(c.s + d * c.ts * e, c.l + d * c.tl * e, 0, 0, end * line.len);
@@ -368,7 +397,9 @@ function outline(line: Line, sides: readonly [Float64Array, Float64Array], m: nu
   cap(0);
   const o = Float64Array.from(pts), n = o.length / 5;
   for (let i = 0; i < n; i++) {
-    const a = ((i + n - 1) % n) * 5, b = ((i + 1) % n) * 5, ds = o[b]! - o[a]!, dl = o[b + 1]! - o[a + 1]!, d = Math.hypot(ds, dl) || 1;
+    let a = ((i + n - 1) % n) * 5, b = ((i + 1) % n) * 5;
+    if (o[a] !== o[a]) a = i * 5; else if (o[b] !== o[b]) b = i * 5;
+    const ds = o[b]! - o[a]!, dl = o[b + 1]! - o[a + 1]!, d = Math.hypot(ds, dl) || 1;
     o[i * 5 + 2] = -dl / d; o[i * 5 + 3] = ds / d;
   }
   return o;
