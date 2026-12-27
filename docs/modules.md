@@ -9,7 +9,8 @@ This is the map: where a thing lives, and where something new goes. Change it wi
 | --- | --- |
 | a feature of its own (a place with its sound and light, a sight, a sign, a helper) | one file in `src/extras/`. The build finds it, `main.ts` is not touched. How: `src/extras/README.md` |
 | ground: halls, tunnels, kickers, walls, trees | `src/terrain/` (what a side of the mountain is made of: `FaceCharacter`, `GlacierFace`, `CanyonFace`, `ForestFace`) or a track in `src/campaign/tracks/`. Never an extra: the threads that build the mountain and the build's own start sections must lay out the very same ground |
-| something solid | the features' `solidAt` / `wallPush`, so that riding, walking, driving and getting up all know it |
+| a building (stations, towers, a hut) | its own `SolidSource` (`src/physics/Solids.ts`), told to `buildings.add` (`src/app/Buildings.ts`): walls nobody passes and roofs to ride on, for riding, walking, driving, getting up and the camera |
+| something else solid | the features' `solidAt` / `wallPush`, so that riding, walking, driving and getting up all know it |
 | a setting | `src/menu/Settings.ts` |
 | a trick, a move, how the ride feels | `src/physics/`, told to the rest by an event on the bus (`src/core/EventBus.ts`) |
 | what the rider looks like | `src/render/RiderModel.ts` and its parts |
@@ -33,6 +34,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Save code | `src/app/SaveDesk.ts` | |
 | Where the rider is and how the ride stands (s, l, view, look, over, …) | `src/app/Ride.ts`, one object: `ride.s`, `ride.view` | |
 | Avalanches: zones, slab, swim, rescue, rocks felt ahead | `src/app/Avalanches.ts` (the go/no-go on the summit: still main.ts) | |
+| What is built and solid: stations, towers, the old ropeway, the parked car | `src/app/Buildings.ts` (`buildings` in main.ts) | |
 | Up on the gondola and the chairlift | `src/app/LiftUp.ts` | |
 | Driving the snowmobile | `src/app/Driving.ts` | |
 | Flying the helicopter yourself | `src/app/Flying.ts` | |

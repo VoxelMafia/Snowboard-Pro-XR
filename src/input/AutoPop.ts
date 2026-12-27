@@ -58,7 +58,7 @@ export class AutoPop {
   private freeFlip = false;
   private heldSign = 0;
   /** For the points where only the height counts. */
-  private readonly far: GroundSample = { heightOnly: true, height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
+  private readonly far: GroundSample = { heightOnly: true, ahead: true, height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
   private readonly g: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'groomer' };
 
   reset(): void {

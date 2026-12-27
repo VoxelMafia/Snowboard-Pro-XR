@@ -8,6 +8,7 @@ import { ChairLift } from '../src/living/ChairLift';
 import { Gondola } from '../src/living/Gondola';
 import { DeckGround } from '../src/living/LiftRails';
 import type { Ropeway } from '../src/living/Ropeway';
+import { RIDER, Solids } from '../src/physics/Solids';
 import type { Ground, GroundSample } from '../src/terrain/Ground';
 
 /** A canvas nobody looks at (the signs' picture). */
@@ -72,7 +73,7 @@ describe('the gondola and the chairlift', () => {
     });
 
     it(`${name}: a rider can get from each deck to the slope over its ramp`, () => {
-      const lift = make(), way = lift.way, floor = new DeckGround(hill), at = sample();
+      const lift = make(), way = lift.way, floor = new DeckGround(hill), solids = new Solids(), at = sample();
       for (let line = 0; line < 3; line++) {
         lift.frame(1 / 30, line * 2400, 0, new THREE.Vector3());
         floor.sources = [way];
@@ -87,13 +88,13 @@ describe('the gondola and the chairlift', () => {
             was = h;
           }
           expect(step, `${name} line ${line} terminal ${i}: ${(2 * ramp.hw).toFixed(0)} m at ${ramp.tilt!.toFixed(2)}`).toBeLessThan(0.45);
-          for (const r of way.rails) {
-            if (!r.solid) continue;
-            // No solid piece across the way out.
-            for (const k of [0.25, 0.5, 0.75]) {
-              const x = r.a.x + (r.b.x - r.a.x) * k - ramp.x, z = r.a.z + (r.b.z - r.a.z) * k - ramp.z, along = x * cx + z * cz, side = Math.abs(x * cz - z * cx);
-              expect(side < ramp.hd - 1.3 && Math.abs(along) < ramp.hw + 1).toBe(false);
-            }
+          // Nothing solid in the way out: a body going down it is never held up.
+          solids.sources = [way];
+          for (const side of [0, ramp.hd - 0.8, 0.8 - ramp.hd]) for (let d = -ramp.hw - 0.5; d < ramp.hw + 2; d += 0.1) {
+            const x = ramp.x + cx * d - cz * side, z = ramp.z + cz * d + cx * side, body = { position: new THREE.Vector3(x, floor.sample(x, z, at).height, z), velocity: new THREE.Vector3(cx * 5, 0, cz * 5) };
+            expect(solids.push(body, RIDER), `${name} line ${line} terminal ${i} at ${d.toFixed(1)}, ${side.toFixed(1)}`).toBe(0);
+            // (over its end, where the snow lies lower, a little on the way they go: that is no hindrance)
+            expect((body.position.x - x) * cx + (body.position.z - z) * cz).toBeGreaterThan(-1e-9);
           }
         }
       }

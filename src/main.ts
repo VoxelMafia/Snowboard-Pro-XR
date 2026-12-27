@@ -103,6 +103,7 @@ import { makeLooking } from './app/Looking';
 import { makeRiderPosed } from './app/RiderPosed';
 import { LastStep, makeBoardDrawn } from './app/BoardDrawn';
 import { makeCameras } from './app/Cameras';
+import { makeBuildings } from './app/Buildings';
 import { makeScenery } from './app/Scenery';
 import { makeFoot, makeWalking } from './app/Walking';
 import { makeSnowThrown, POWDER } from './app/SnowThrown';
@@ -200,6 +201,7 @@ addEventListener('keydown', (e) => {
 /** The snow, with the lift terminals' decks to ride on laid over it (sources set once the lifts exist). */
 const rideGround = new DeckGround(terrain);
 const physics = new SnowboardPhysics(rideGround, ARCADE_PHYSICS, bus, features, features);
+const buildings = makeBuildings({ rideGround, terrain, features, physics, bus });
 const input = createInput();
 const desktop = new DesktopController();
 /** Phones and tablets: a pad drawn on the glass, read as the pad (?touch=1 shows it anywhere). */
@@ -347,7 +349,7 @@ const rockAt = (x: number, y: number, z: number): boolean => features.obstacleAt
 const crowns = new TreeCrowns({ project: (x, z, h, out) => spline.project(x, z, h, out), heightAt: (s, l) => terrain.heightLocal(s, l), features });
 chase.crowns = (x, y, z) => crowns.inside(x + origin.x, y + origin.y, z + origin.z);
 chase.walls = {
-  on: (p) => features.inWall(p.x + origin.x, p.z + origin.z, 0.1, p.y + origin.y),
+  on: (p) => features.inWall(p.x + origin.x, p.z + origin.z, 0.1, p.y + origin.y) || buildings.hits(p.x + origin.x, p.z + origin.z, 0.2, p.y + origin.y),
   off: (p, radius, out) => features.wallPush(p.x + origin.x, p.z + origin.z, radius, p.y + origin.y, out),
 };
 /** The names of tricks stand on the mountain, and so do the points of a combo (?bankword=0: only the names). */
@@ -464,7 +466,7 @@ const ORIGIN_RADIUS = 1000;
 /** The snowmobiles that stand waiting on the mountain (src/sled); made with the rest of them below. */
 let sledPark: SledPark | null = null;
 const foot = makeFoot({
-  terrain, features, room, friends, spray, desktop, trailMap, sound, xr, renderer, physics, tricks, sledPark: () => sledPark, padPlay: () => padPlay, crosshair: () => crosshair,
+  rideGround, buildings, features, room, friends, spray, desktop, trailMap, sound, xr, renderer, physics, tricks, sledPark: () => sledPark, padPlay: () => padPlay, crosshair: () => crosshair,
 });
 // The campaign as it is ridden, and friends' mini games (app/CampaignRide).
 const tracks = makeCampaignRide({
@@ -473,6 +475,7 @@ const tracks = makeCampaignRide({
   flow: () => flow, heliRide: () => heliRide, liftRide: () => liftRide, padPlay: () => padPlay, result: (card) => results.track(card),
 });
 const { campaign, scoreBook, lineOfDay, games, goingTo, bigWords, again: rideAgain, rideFrom } = tracks;
+buildings.add(tracks.marks);
 // What the levels bring: jackets, boards, snow trails (progress/Ladder). Chosen in the menu, worn in every view.
 const wardrobe = new Wardrobe(browserStore(), () => campaign.rider);
 wardrobe.allOpen = params.has('unlock');
@@ -537,7 +540,7 @@ const wake = params.get('wake') === '0' ? null : new WaterWake((x, z) => {
 if (wake) { scene.add(wake.mesh); riderTracks.wake = wake; }
 const rememberRide = params.get('remember') === '1' || !(autopilotMode || virtualDriverMode);
 const { living, vehicles, heli, heliStop, heliBoard, liftRide, tunnelProps, iceView, ...scenery } = makeScenery({
-  params, quality, useMenu, touch: !!touch, scene, camera, renderer, origin, spline, features, terrain, rideGround, mountains, whole: !!world.shape,
+  params, quality, useMenu, touch: !!touch, scene, camera, renderer, origin, spline, features, terrain, rideGround, buildings, mountains, whole: !!world.shape,
   physics, ride, carSave, campaign, room, friends, ghosts, bestTrack, riderTracks, bus, day, rememberRide, drawnAt: (s, l) => terrainView.drawnAt(s, l),
   flow: () => flow, sledPark: () => sledPark, normal: () => gs.normal, sluff: () => thrown.cut.sluff, buzz: (strength, time) => avalanches.buzz(strength, time),
 });
@@ -633,7 +636,7 @@ const sledRide = sledPark ? new SledRide({
   bump: (k) => { if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.3 + 0.6 * k, 0.12); else padPlay.pulse(0.3 + 0.6 * k, 0.2 + 0.4 * k, 0.12); },
 }) : null;
 const keyDown = (code: string): boolean => desktop.isDown(code);
-const getUpWorld: GetUpWorld = { toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out), obstacleAt: (x, z, r, at) => features.solidAt(x, z, r, at) ?? (sledPark?.hits(x, z, r) ? 'obstacle' : null), ground: terrain };
+const getUpWorld: GetUpWorld = { toWorldXZ: (s, l, out) => spline.toWorldXZ(s, l, out), obstacleAt: (x, z, r, at) => features.solidAt(x, z, r, at) ?? (sledPark?.hits(x, z, r) || buildings.hits(x, z, r, at) ? 'obstacle' : null), ground: terrain };
 /** Which way the rider was going when they fell, yaw. */
 let fallYaw = 0;
 /** The start spot last stood on (Room.spot). */
@@ -704,7 +707,8 @@ function backOnBoard(turn: number, speed: number, there: Float64Array | null = n
   offSled();
   foot.end();
   let y = there ? Infinity : physics.state.position.y;
-  const at = there ?? getUpSpot(getUpWorld, ride.s, ride.l, turn, getUpGs, getUpAt, y);
+  const at = there ?? getUpAt;
+  if (!there) { if (buildings.under()) { at[0] = ride.s; at[1] = ride.l; at[2] = turn; } else getUpSpot(getUpWorld, ride.s, ride.l, turn, getUpGs, getUpAt, y); }
   campaign.rescue(at);
   // (riding freely: out of a track's gorge one stands up behind it, as on the track itself)
   if (!campaign.track) { const on = behindGap(at[0]!, at[1]!, terrainHeight); if (on > at[0]!) { at[0] = on; y = Infinity; } }
@@ -818,6 +822,7 @@ const loop = new GameLoop({
       const st = physics.state;
       const off = sledRide!.step(dt, st.position, st.velocity);
       vehicles?.pushRider(sledRide!.drive.position, sledRide!.drive.velocity);
+      buildings.meetSled(dt, sledRide!.drive);
       st.forward.copy(sledRide!.nose);
       st.time += dt; // (the ghosts ride on)
       ride.inTunnel = sledWorld.inTunnel;
@@ -847,7 +852,7 @@ const loop = new GameLoop({
       campaign.gate(input, physics.state.holding);
       if (dropNext && physics.state.holding) input.pop = 1;
       dropNext = false;
-      if (autoPop.cleanAir) autoPop.apply(dt, physics.state, terrain, input);
+      if (autoPop.cleanAir) autoPop.apply(dt, physics.state, rideGround, input);
     }
     physics.step(input, dt);
     if (eased() && !physics.state.crashed) easySpeed(physics.state.velocity, vrRide.topSpeed, dt);
@@ -858,6 +863,7 @@ const loop = new GameLoop({
     }
     ride.inTunnel = tunnelWalls(features.tunnels, spline, terrainHeight, physics.solid, ride.s);
     if (world.shape && !ride.inTunnel) iceWallPush(features, spline, terrainHeight, physics.solid, ride.s);
+    buildings.meetRider(dt);
     extras.step(dt);
     // (on the mountain with every face its own thread lays them out, all of them)
     if (!world.shape || !mountains[0] || mountains[0].failed) features.tunnels.warmAhead(ride.s, ride.l);
@@ -971,7 +977,8 @@ function renderFrame(alpha: number): void {
   renderPos.lerpVectors(prevPos, s.position, alpha).sub(origin);
   const aloft = heliRide.active || liftRide.active, onSled = driving(), borne = aloft || onSled;
   gs.ifReady = glowGround.ifReady = camGround.ifReady = borne; // (it flies faster than the snow under it may be made: never wait for it)
-  terrain.sample(s.position.x, s.position.z, gs);
+  gs.probeY = s.position.y + 1.5;
+  rideGround.sample(s.position.x, s.position.z, gs); // (a deck or a roof they ride on is no powder)
   // (not made yet: as high as the coarser rings have it, never an unknown that would end up in the haze or the camera)
   if (aloft && gs.height !== gs.height) { const h = heliRide.flight.world.height(s.position.x, s.position.z); gs.height = h === h ? h : s.position.y - 40; gs.normal.set(0, 1, 0); }
   if (onSled && gs.height !== gs.height) { gs.height = s.position.y; gs.normal.copy(sledRide!.drive.up); }

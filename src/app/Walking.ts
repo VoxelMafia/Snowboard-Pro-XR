@@ -17,17 +17,18 @@ import type { SnowSpray } from '../render/SnowSpray';
 import type { TrailMap } from '../render/TrailMap';
 import type { SledPark } from '../sled/SledPark';
 import type { SledRide } from '../sled/SledRide';
-import type { ChunkGenerator } from '../terrain/ChunkGenerator';
+import type { DeckGround } from '../living/LiftRails';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
 import type { TrickTracker } from '../training/TrickTracker';
 import type { Comfort } from '../vr/Comfort';
 import { yawOf } from '../vr/Stance';
 import type { XRMode } from '../vr/XRMode';
+import type { Buildings } from './Buildings';
 import type { Ride } from './Ride';
 
 export interface FootDeps {
-  terrain: ChunkGenerator; features: FeaturePlacer; room: Room; friends: FriendRiders; spray: SnowSpray; desktop: DesktopController; trailMap: TrailMap;
+  rideGround: DeckGround; buildings: Buildings; features: FeaturePlacer; room: Room; friends: FriendRiders; spray: SnowSpray; desktop: DesktopController; trailMap: TrailMap;
   sound: SoundSystem; xr: XRMode; renderer: THREE.WebGLRenderer; physics: SnowboardPhysics; tricks: TrickTracker;
   // Made later than this:
   sledPark: () => SledPark | null; padPlay: () => GamepadPlay; crosshair: () => Crosshair;
@@ -35,10 +36,10 @@ export interface FootDeps {
 
 /** The walker and their snowballs (src/foot): what they walk on, and how a throw, a hit and a step sound and feel. */
 export function makeFoot(deps: FootDeps): OnFoot {
-  const { terrain, features, room, friends, spray, desktop, trailMap, sound, xr, renderer, physics, tricks, sledPark, padPlay, crosshair } = deps;
+  const { rideGround, buildings, features, room, friends, spray, desktop, trailMap, sound, xr, renderer, physics, tricks, sledPark, padPlay, crosshair } = deps;
   const hitCall = { trick: '', verdict: 'HIT', points: 0, time: 0 };
   return new OnFoot({
-    ground: terrain, world: { ground: terrain, obstacleAt: (x, z, r, at) => features.solidAt(x, z, r, at) ?? (sledPark()?.hits(x, z, r) ? 'obstacle' : null) }, room, friendAt: friends.at, friendShown: (k) => friends.shown(k),
+    ground: rideGround, world: { ground: rideGround, obstacleAt: (x, z, r, at) => features.solidAt(x, z, r, at) ?? (sledPark()?.hits(x, z, r) || buildings.hits(x, z, r, at) ? 'obstacle' : null) }, room, friendAt: friends.at, friendShown: (k) => friends.shown(k),
     splash: (at, size) => spray.land(at, size, 0.6), isDown: (code) => desktop.isDown(code),
     feel: (kind, at, k) => {
       if (kind === 'step') { trailMap.crater(at.x, at.z, 0.14, 0.3 + 0.2 * k, at.y); sound.playOneShot('landStomp', 0.05 + 0.05 * k, 1.7, 1400); return; }
@@ -102,7 +103,7 @@ export function makeWalking(deps: WalkingDeps) {
     if (foot.active) {
       // Down where you walked: the fall begins from the snow under your feet.
       const w = foot.walker;
-      physics.reset(w.x, w.z, w.fz, -w.fx, 0);
+      physics.reset(w.x, w.z, w.fz, -w.fx, 0, true, w.y);
       foot.end();
       markStep();
     }
@@ -119,7 +120,7 @@ export function makeWalking(deps: WalkingDeps) {
     const s = physics.state;
     if (foot.active) {
       const w = foot.walker, h = spline.heading(ride.s, ride.l);
-      physics.resetEdgeHold(w.x, w.z, Math.sin(h), -Math.cos(h));
+      physics.resetEdgeHold(w.x, w.z, Math.sin(h), -Math.cos(h), w.y);
       physics.state.time = rideTime();
       foot.end();
       markStep();
