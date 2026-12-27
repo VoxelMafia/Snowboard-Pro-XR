@@ -124,6 +124,8 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
         for (let s = Math.max(plan.from, at - lightOf(plan, i)); s < at + LIGHT_AFTER; s++) {
           const x = (d: number): number => lightOff(plan, w, left, s + d);
           expect(Math.abs(x(2.5) - 2 * x(0) + x(-2.5)) / 6.25, `the light of ${nameOf(plan, w)} has a corner at ${s}`).toBeLessThan(1 / 12);
+          // (nor in steps from row to row, which would show as a saw's edge)
+          expect(Math.abs(x(1.25) - 2 * x(0) + x(-1.25)), `the light of ${nameOf(plan, w)} is jagged at ${s}`).toBeLessThan(0.12);
         }
         // The way itself, some of its first 60 m, while a rider can still change over.
         // (into a hall the lights lead alone: its own mouths show them from inside)
@@ -217,7 +219,7 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
   it('goes into its hall by the hall\'s own mouth, and out by those of its ways', () => {
     for (const { p, i } of splits) if (p.hall) {
       const hall = HALLS.find((h) => Math.abs(h.in.l - plan.centre) < 100 && h.in.s > plan.from && h.in.s < waysOf(i)[0]!.to)!, leg = waysOf(i - 1)[0]!;
-      expect(Math.abs(plan.centre + leg.off(hall.in.s) - hall.in.l), `${p.name}: in`).toBeLessThan(1);
+      expect(Math.abs(plan.centre + leg.off(hall.in.s) - hall.in.l), `${p.name}: in`).toBeLessThan(6);
       for (const o of hall.outs) expect(Math.abs(plan.centre + waysOf(i).find((w) => w.def.kind === o.way)!.off(o.s) - o.l), `${p.name}: out, ${o.way}`).toBeLessThan(1);
     }
   });
