@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { caveCrease, caveField } from '../src/terrain/halls/Cave';
+import { caveCrease, caveField, read } from '../src/terrain/halls/Cave';
 import { cutRows, cutSpan, deepRows, fromCuts } from '../src/terrain/halls/HallCuts';
 import { HallMesher, hallPieces, type HallPiece } from '../src/terrain/halls/HallMesher';
 import { hallsOn } from '../src/terrain/halls/Halls';
@@ -75,6 +75,23 @@ describe.each(RINGS)('the halls as the $name draws them', ({ cell, rows, width, 
     const rows = [...on.values()];
     expect(rows.length).toBeGreaterThan(100);
     expect(rows.filter((q) => q < 2).length).toBeLessThan(rows.length * 0.02);
+  });
+
+  it('a kicker inside has its lip as one line of corners across its lane', () => {
+    for (const c of hallsOn(1337)) for (const lip of c.lips ?? []) {
+      const mesher = new HallMesher((s) => features.runY(s), toWorld), n = hallPieces(c, cell), at = new Float64Array(2), on: number[] = [];
+      for (let k = 0; k < n; k++) {
+        const p = mesher.piece(c, k, cell);
+        for (let v = 0; v < p.verts; v++) {
+          spline.project(p.pos[v * 3]! + p.x, p.pos[v * 3 + 2]! + p.z, c.sa + 250, at);
+          const x = at[1]! - c.l;
+          if (Math.abs(at[0]! - c.sa - lip.u) < 0.02 && Math.abs(x - lip.x) < 6 && Math.abs(p.pos[v * 3 + 1]! + p.y - features.runY(at[0]!) - read(c.ways[lip.lane]!.lane.f, lip.u)) < 2) on.push(x);
+        }
+      }
+      on.sort((a, b) => a - b);
+      expect(on.length).toBeGreaterThan(10 / cell);
+      for (let i = 1; i < on.length; i++) expect(on[i]! - on[i - 1]!).toBeLessThan(cell * 1.6);
+    }
   });
 
   it('every tile that meets an open cut lays it, and nothing gapes but at the cut rows', () => {
