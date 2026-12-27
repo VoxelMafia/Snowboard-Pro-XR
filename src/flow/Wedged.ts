@@ -3,6 +3,8 @@ import { openRun, type GetUpWorld } from './GetUp';
 
 /** Trying this long (s) without getting further than ROUND (m): nobody gets out of there by themselves. */
 export const TRIES = 4;
+/** ...and this long (s) for one whom rock stops: held against it by the slope, no shove gets a board out. */
+export const TRIES_AT_ROCK = 3;
 const ROUND = 6;
 
 /**
@@ -13,11 +15,11 @@ export class Wedged {
   private s = NaN;
   private l = NaN;
   private tried = 0;
-  step(dt: number, s: number, l: number, trying: boolean): boolean {
+  step(dt: number, s: number, l: number, trying: boolean, atRock = false): boolean {
     if (!(Math.hypot(s - this.s, l - this.l) < ROUND)) { this.s = s; this.l = l; this.tried = 0; }
     if (!trying) return false;
     this.tried += dt;
-    if (this.tried <= TRIES) return false;
+    if (this.tried <= (atRock ? TRIES_AT_ROCK : TRIES)) return false;
     this.tried = 0;
     return true;
   }

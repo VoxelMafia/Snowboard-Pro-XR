@@ -21,7 +21,7 @@ export interface Body { position: Vector3; velocity: Vector3 }
 export type Struck = (nx: number, nz: number, into: number, clip: boolean) => void;
 
 /** SnowboardPhysics, as far as the rock has to do with it. */
-export interface Rider { readonly state: { readonly position: Vector3; readonly forward: Vector3; readonly rail: unknown; readonly crashed: boolean; readonly grounded: boolean }; readonly solid: Body; readonly struck: Struck }
+export interface Rider { readonly state: { readonly position: Vector3; readonly velocity: Vector3; readonly forward: Vector3; readonly rail: unknown; readonly crashed: boolean; readonly grounded: boolean }; readonly solid: Body; readonly struck: Struck; readonly pastRock: Vector3; readonly steers: number }
 
 /** The rider's half width, m, and that of the middle of a fallen body. */
 export const RIDER_WIDE = 0.45, FALLEN_WIDE = 0.2;
@@ -33,10 +33,14 @@ const LOW = 1.5;
 const KNEE = 0.55, HEAD = 1.4;
 /** Seconds of a physics step, and how fast one who came down inside the rock is let out of it, m/s. */
 const STEP = 1 / 120, OUT = 12;
+/** A rider needs so much room about them, m (a ball of that radius), or a gap in the rock is none; ROLLS: how often that ball is moved to find its place; and how fast they are let out of one, m/s. */
+const ROOM = 1.5, ROLLS = 8, OUT_OF_CRACK = 4;
 /** The board's nose and tail reach this far from its middle, and are this thick, m. */
 const NOSE = 0.72, TIP = 0.1;
 /** A body whose middle, given way by so much, has its way free for so far, m, has only caught an edge of the rock with its shoulder. */
 const PAST = 0.9, SLIM = 0.1, GIVES = 0.6;
+/** Who is stopped looks so far to either side for a way past the rock, and wants the slope open for so far below, m. */
+const ASIDE = 14, BELOW = 3;
 /** Pieces of wall kept, the most columns of one, and from how near they are laid out, m (at once where they are nearer than AT_ONCE). */
 const SLOTS = 14, COLUMNS = 96, NEAR = 45, AT_ONCE = 12;
 /** Looked for again after so far, m. */
@@ -84,6 +88,7 @@ export class RockWalls {
 
   /** Keeps the rock round (x, z) at hand. Once a step; `hintS`: about where that is down the run. */
   look(x: number, z: number, hintS: number): void {
+    this.lost++;
     if (!this.more && Math.abs(x - this.lastX) + Math.abs(z - this.lastZ) < MOVED) return;
     this.lastX = x; this.lastZ = z; this.more = false;
     this.spline.project(x, z, hintS, this.at);
@@ -328,6 +333,50 @@ export class RockWalls {
   /** How deep a ball of radius r about (x, y, z) is in the rock (the parts of a fallen body: Ragdoll). */
   around(x: number, y: number, z: number, r: number): number { return this.used === 0 ? 0 : this.meet(x, y - ONTO, z, r); }
 
+  /**
+   * meet() for a body that takes ROOM to turn round in, not just its own width r: a crack narrower than that is closed to it, at
+   * the faces beside the crack, and a corner in the rock is as round as a ball of that size rolls through it. On an open face and
+   * round an edge it is the same as meet().
+   */
+  private roll(x: number, y: number, z: number, r: number): number {
+    let cx = x, cz = z, deep = 0, d = 0;
+    this.inCrack = false;
+    for (let i = 0; i < ROLLS; i++) {
+      d = this.meet(cx, y, cz, ROOM);
+      if (d <= 0.01) break;
+      if (i === 0) deep = d - (ROOM - r);
+      cx += this.nx * d; cz += this.nz * d;
+    }
+    let far = Math.hypot(cx - x, cz - z);
+    // (handed from one side to the other: a crack, or a hollow inside the wall. The nearest place with room, then.)
+    if (d > 0.01) {
+      // (and by the way they are going out already)
+      far = FAR_IN;
+      const on = this.lost < 4 && Math.abs(x - this.lostX) + Math.abs(z - this.lostZ) < 1;
+      for (let i = 0; i < WAYS; i++) {
+        if (on && i > 0) break;
+        const ux = on ? this.wayX : Math.cos((i * 2 * Math.PI) / WAYS), uz = on ? this.wayZ : Math.sin((i * 2 * Math.PI) / WAYS);
+        let t = 0.2;
+        while (t < far) { const more = this.meet(x + ux * t, y, z + uz * t, ROOM); if (more <= 0.01) break; t += Math.max(0.2, Math.min(0.6, more * 0.5)); }
+        if (t < far) { far = t; cx = x + ux * t; cz = z + uz * t; }
+      }
+      this.wayX = (cx - x) / far; this.wayZ = (cz - z) / far;
+      this.lost = 0; this.lostX = x; this.lostZ = z;
+    }
+    if (far - (ROOM - r) <= 1e-4) return 0;
+    this.nx = (cx - x) / far; this.nz = (cz - z) / far;
+    this.inCrack = deep < far - (ROOM - r) - 0.05;
+    return far - (ROOM - r);
+  }
+  /** Steps since somebody was last in a crack, where that was and which way out they went. */
+  private lost = 99;
+  private lostX = 0;
+  private lostZ = 0;
+  private wayX = 0;
+  private wayZ = 0;
+  /** What roll() found was a crack or a corner, not a face. */
+  private inCrack = false;
+
   /** Puts a body of radius r back out of the rock it has got into; `struck` takes the speed out of it. True where it touched. */
   push(body: Body, r: number, struck: Struck): boolean {
     if (this.used === 0) return false;
@@ -335,19 +384,19 @@ export class RockWalls {
     let hit = false;
     // (in a corner it is out of the one wall into the other: a few times over)
     for (let i = 0; i < 4; i++) {
-      const deep = this.meet(p.x, p.y, p.z, r);
+      const deep = this.roll(p.x, p.y, p.z, r), out = this.inCrack ? OUT_OF_CRACK : OUT;
       if (deep <= 1e-4) break;
       const nx = this.nx, nz = this.nz, vn = v.x * nx + v.z * nz, vh = Math.hypot(v.x, v.z);
       hit = true;
       // Past the edge, by the side its middle is on?
       const side = nx * -v.z + nz * v.x >= 0 ? 1 : -1, gx = p.x - (v.z / vh) * side * GIVES, gz = p.z + (v.x / vh) * side * GIVES;
-      if (-vn > 0.35 * vh && vh > 2 && this.meet(gx, p.y, gz, SLIM) <= 0 && this.meet(gx + (v.x / vh) * PAST, p.y, gz + (v.z / vh) * PAST, SLIM) <= 0) {
+      if (-vn > 0.35 * vh && vh > 2 && this.roll(gx, p.y, gz, SLIM) <= 0 && this.roll(gx + (v.x / vh) * PAST, p.y, gz + (v.z / vh) * PAST, SLIM) <= 0) {
         const d = Math.min(deep, (OUT + 0.3 * vh) * STEP);
         p.x += (-v.z / vh) * side * d; p.z += (v.x / vh) * side * d;
         struck((-v.z / vh) * side, (v.x / vh) * side, -vn, true);
         break;
       }
-      const d = Math.min(deep, (OUT + Math.max(0, -vn)) * STEP);
+      const d = Math.min(deep, (out + Math.max(0, -vn)) * STEP);
       p.x += nx * d; p.z += nz * d;
       if (vn < 0) struck(nx, nz, -vn, false);
       if (d < deep) break;
@@ -358,15 +407,45 @@ export class RockWalls {
   /** A rider's step, after the physics': the rock round them, and them out of it. What it does to them is SnowboardPhysics.struck. */
   hold(physics: Rider, hintS: number): void {
     const s = physics.state;
+    this.hint = hintS;
     this.look(physics.solid.position.x, physics.solid.position.z, hintS);
     if (this.used === 0 || s.rail) return;
     // (a fallen body is held by its parts, Ragdoll: this is for what they leave)
-    this.push(physics.solid, s.crashed ? FALLEN_WIDE : RIDER_WIDE, physics.struck);
-    if (!s.crashed && s.grounded) this.board(s.position, s.forward);
+    const hit = this.push(physics.solid, s.crashed ? FALLEN_WIDE : RIDER_WIDE, physics.struck), v = s.velocity;
+    if (!hit || s.crashed || v.x * v.x + v.z * v.z > 4) { if (--this.wait < -30) { physics.pastRock.set(0, 0, 0); this.wait = 0; } } else if (this.wait <= 0) { this.wait = 30; this.past(s.position, s.forward, physics.steers, physics.pastRock); }
+    else this.wait--;
+    if (!s.crashed && s.grounded) this.board(s.position, s.forward, v, physics.struck);
   }
 
+  /** Steps until the way past the rock is looked for again. */
+  private wait = 0;
+  /** The way along the rock to where the slope below is open again, for one stopped at p by rock below them: the nearer, or by the side they steer to if that is not much farther. */
+  private past(p: Vector3, forward: Vector3, steers: number, out: Vector3): void {
+    out.set(0, 0, 0);
+    // Straight down the slope from here, and across it to the right of that.
+    this.spline.project(p.x, p.z, this.hint, this.at);
+    const s = this.at[0]!, l = this.at[1]!, h = this.height(s, l), ds = h - this.height(s + 1, l), dl = h - this.height(s, l + 1), d = Math.hypot(ds, dl);
+    if (d < 0.05) return;
+    this.spline.toWorldXZ(s + ds / d, l + dl / d, this.w);
+    const long = Math.hypot(this.w[0]! - p.x, this.w[1]! - p.z), dx = (this.w[0]! - p.x) / long, dz = (this.w[1]! - p.z) / long, rx = -dz, rz = dx;
+    // (steering is by the way they look: up the slope it is the other way round)
+    const wish = steers * (forward.x * dx + forward.z * dz < -0.3 ? -1 : 1);
+    let least = Infinity;
+    for (let side = -1; side <= 1; side += 2) for (let a = 0.5; a <= ASIDE; a += 0.5) {
+      const x = p.x + rx * side * a, z = p.z + rz * side * a;
+      let open = true;
+      for (let q = 0; q <= BELOW && open; q += 0.75) open = this.meet(x + dx * q, p.y + (this.heightAt(x + dx * q, z + dz * q, s) - h), z + dz * q, ROOM) <= 0.05;
+      if (!open) continue;
+      const far = a + (side === wish ? -4 : 0);
+      if (far < least) { least = far; out.set(rx * side, 0, rz * side); }
+      break;
+    }
+  }
+  private hint = 0;
+  private heightAt(x: number, z: number, s: number): number { this.spline.project(x, z, s, this.at); return this.height(this.at[0]!, this.at[1]!); }
+
   /** The nose and the tail of a board on the snow do not go into the rock either: it is turned just so far that they lie against it, or stopped. */
-  board(position: Vector3, forward: Vector3): void {
+  board(position: Vector3, forward: Vector3, velocity: Vector3, struck: Struck): void {
     if (this.used === 0) return;
     for (let end = 1; end >= -1; end -= 2) {
       const h = Math.hypot(forward.x, forward.z);
@@ -378,6 +457,9 @@ export class RockWalls {
       forward.x = x * c - z * s; forward.z = x * s + z * c;
       const back = d * along * along;
       position.x += this.nx * back; position.z += this.nz * back;
+      // (end on into the rock: that is the hit, the rider's own width behind it never gets there)
+      const nx = this.nx, nz = this.nz, into = -(velocity.x * nx + velocity.z * nz);
+      if (into > 0 && along * along > 0.5) struck(nx, nz, into, false);
     }
   }
 
