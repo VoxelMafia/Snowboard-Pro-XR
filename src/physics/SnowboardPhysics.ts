@@ -28,7 +28,7 @@ const RAIL_HOP = 1.8, RAIL_HOP_BLOCK = 0.3, RAIL_FLIP_SLOP = (50 * Math.PI) / 18
  * the arms can trim it in the air (share of its speed), the most a carve into the lip adds (rad/s), and the hardest
  * a flip can be thrown to get round in a short flight (times flipRate).
  */
-const THROW_OPEN = 0.35, THROW_TRIM = 0.2, CARVE_THROW = 0.6, FLIP_HARDEST = 1.8;
+const THROW_OPEN = 0.5, THROW_TRIM = 0.2, CARVE_THROW = 0.6, FLIP_HARDEST = 1.8;
 const TUBE_POP = 0.75, BUMP_LOW = 0.36, BUMP_HIGH = 1.9, BUMP_SOFT = 0.9, BUMP_HARD = 0.4;
 const DEG = Math.PI / 180;
 
@@ -1573,7 +1573,7 @@ export class SnowboardPhysics {
       const dir = Math.sign(this.flipMomentum), one = 2 * Math.PI, done = s.flipAngle * dir;
       let turns = Math.round((v * T * 0.95 + done) / one);
       // Half a flip is no trick: thrown hard enough, it goes all the way round if the air is there for it at all.
-      if (turns === 0 && v > 0.45 * c.flipRate) turns = 1;
+      if (turns === 0 && v > 0.25 * c.flipRate) turns = 1;
       const need = (turns * one - done) / (T * 0.88);
       if (turns === 0 || need > c.flipRate * FLIP_HARDEST) { this.flipMomentum = 0; if (start) this.flipSpeed = 0; }
       else {
