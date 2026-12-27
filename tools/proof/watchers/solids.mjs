@@ -189,10 +189,16 @@ function install(g, cfg) {
     if (w.above) physics.dropFrom(at.set(w.x, w.y, w.z), dir, vel.set(w.dx * 1.5, -w.speed, w.dz * 1.5));
     else physics.reset(w.x, w.z, w.dx, w.dz, w.speed, true, w.y);
   };
+  const sl = new Float64Array(2);
   /** What main.ts does to the rider after each step. (What of it can't be reached from here shows in the running game.) */
   const after = () => {
     if (st.crashed || st.rail) return;
     HANDLES.vehicles?.pushRider?.(st.position, st.velocity); g.sledRide?.pushRider?.(st.position, st.velocity); g.heli?.push?.(st.position, st.velocity);
+    // (the canyon's rock is solid as it is drawn, everything else at its outline)
+    if (g.rockWalls) {
+      g.spline.project(st.position.x, st.position.z, T.s ?? Number(new URLSearchParams(location.search).get('start') ?? 0), sl);
+      if (g.features.sandy(sl[1])) { g.rockWalls.hold(physics, sl[0]); return; }
+    }
     const d = g.features.wallPush?.(st.position.x, st.position.z, 0.45, st.position.y, out) ?? 0;
     if (d > 0) { st.position.addScaledVector(out, d); const vn = st.velocity.dot(out); if (vn < 0) st.velocity.addScaledVector(out, -vn); }
   };
@@ -251,6 +257,9 @@ function install(g, cfg) {
   /** The rider stands at world (x, z) and waits. */
   T.rest = (x, z) => { const [s, l] = T.where(x, z), h = g.spline.heading(s, l); physics.resetEdgeHold(x, z, Math.sin(h), -Math.cos(h)); T.s = s; };
 
+  /** Is (x, y, z) in the middle of a wall of rock? Nobody comes to stand there, so nobody is thrown from there: a high wall is hollow, and its far side would look like something in the way. */
+  const inRock = (x, y, z) => (g.rockWalls?.meet(x, y, z, 0.05) ?? 0) > 0;
+
   /** Where a body would meet something hard round the place: throws at it from above and from the sides. */
   T.targets = () => {
     const { x: cx, z: cz, r, hard } = T.now, list = [], first = (ax, ay, az, bx, by, bz) => { let t = 2, thing = null; hard.ray(ax, ay, az, bx, by, bz, (h, u) => { if (u < t) { t = u; thing = h; } }); return thing && { thing, t }; };
@@ -263,12 +272,13 @@ function install(g, cfg) {
         const h = hi - top.t * (cfg.high - cfg.low);
         let broad = true;
         for (const [a, b] of [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]) { const e = first(x + a, h + 0.5, z + b, x + a, h - 0.5, z + b); broad = broad && e?.thing === top.thing; }
-        if (broad) list.push({ thing: top.thing, above: true, x, y: h + 0.7, z, dx: 0, dz: -1, speed: cfg.fall, time: 0.55, tall: h - y });
+        if (broad && !inRock(x, h + 0.7, z)) list.push({ thing: top.thing, above: true, x, y: h + 0.7, z, dx: 0, dz: -1, speed: cfg.fall, time: 0.55, tall: h - y });
       }
     }
     for (let i = -r + 2; i <= r - 2; i += 1) for (let j = -r + 2; j <= r - 2; j += 1) {
       if (i * i + j * j > (r - 2) ** 2) continue;
       const x = cx + i, z = cz + j, y = ground(x, z, undefined);
+      if (inRock(x, y, z)) continue;
       for (let k = 0; k < 8; k++) {
         const a = (k * Math.PI) / 4 + ((i * 7 + j * 13) % 5) * 0.15, dx = Math.sin(a), dz = Math.cos(a), L = 2.2;
         const mid = first(x, y + cfg.middle, z, x + dx * L, y + cfg.middle, z + dz * L);
@@ -284,7 +294,8 @@ function install(g, cfg) {
         if (n >= cfg.wide) list.push({ thing: mid.thing, above: false, x, y, z, dx, dz, speed: cfg.run, time: (mid.t * L + 1.6) / cfg.run, tall: 0 });
       }
     }
-    return list;
+    // (nobody comes to stand inside a block, so nobody is thrown from in there: it would only push them out of its far side)
+    return list.filter((w) => w.above || !g.features.obstacleAt(w.x, w.z, 0.3, w.y));
   };
   /** Throws spread over each thing; the ones they went through, best proof first. */
   T.sweep = () => {

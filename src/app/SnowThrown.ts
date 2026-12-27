@@ -16,9 +16,6 @@ import type { Ride } from './Ride';
 /** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
 export const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
 
-/** How near a wall counts as touching it, m: a little more than the rider's half width there (terrain/IceWallPush). */
-const WALL_REACH = 0.5;
-
 export interface SnowThrownDeps {
   ride: Ride; physics: SnowboardPhysics; features: FeaturePlacer; foot: OnFoot; sledRide: SledRide | null;
   renderer: THREE.WebGLRenderer; camera: THREE.Camera; origin: THREE.Vector3;
@@ -43,7 +40,7 @@ export function makeSnowThrown(deps: SnowThrownDeps) {
   let slashReady = true;
   let sprayHeld = false;
   let onRail = false;
-  const stoneAt = new THREE.Vector3(), stoneOut = new THREE.Vector3();
+  const stoneAt = new THREE.Vector3();
 
   /** The edge on something hard: sparks off a steel rail, off bare rock, a boulder, the canyon's walls; bark dust off a trunk. */
   function strike(dt: number, onSled: boolean, landed: number): void {
@@ -60,16 +57,11 @@ export function makeSnowThrown(deps: SnowThrownDeps) {
     if (s.crashed || s.holding || onSled || ride.over || foot.active) return;
     // (a boulder is slid over in short hops: a touch counts for a moment)
     if (s.time - physics.stone.time < 0.06) {
-      grindFx.stone(stoneAt.copy(renderPos).addScaledVector(physics.stone.normal, -0.1), s.velocity, physics.stone.normal, 1, 1, dt);
+      // (upright: one of the canyon's walls, half a rider's width away)
+      grindFx.stone(stoneAt.copy(renderPos).addScaledVector(physics.stone.normal, physics.stone.normal.y > 0 ? -0.1 : -0.4), s.velocity, physics.stone.normal, 1, 1, dt);
       return;
     }
-    if (ride.inTunnel) return;
-    // The canyon's walls: whoever slides along one is held a hand's breadth from it.
-    if (features.sandy(ride.l) && features.wallPush(s.position.x, s.position.z, WALL_REACH, s.position.y, stoneOut) > 0) {
-      grindFx.stone(stoneAt.copy(renderPos).addScaledVector(stoneOut, -0.3), s.velocity, stoneOut, 1, 0.7, dt);
-      return;
-    }
-    if (!s.grounded) return;
+    if (ride.inTunnel || !s.grounded) return;
     // Bare rock in the ground: as much as is drawn there. (A little of it only shows as grit in the snow.)
     const bare = Math.min(1, Math.max(0, (stoneUnder(ride.s, ride.l, renderPos.y) - 0.25) / 0.35));
     if (bare <= 0) return;

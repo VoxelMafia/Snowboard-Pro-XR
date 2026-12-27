@@ -22,6 +22,8 @@ const LIMITS = {
 const PROBES = ['careful', 'fast', 'straight', 'trick', 'clumsy', 'careful'], AGREE = 2;
 /** Of six who can ride, so many fall at the same spot: nobody gets past it (elsewhere 0 to 3). */
 const NOBODY = 5;
+/** ... unless so many of eight who come from 40 m further up do get past (two ponds under a wall of snow: 1 and 3; a harmless ridge: 5). */
+const PASS = 5;
 /** Longest stretch of a kilometre with nothing on it, s: the middle place has 7, the worst 21. */
 const DULL = 35;
 /** Processor time of one step of a ride over ground already laid, µs (24 to 160), and bytes left behind by one (20 to 139 thousand:
@@ -111,7 +113,13 @@ async function watch(ctx, place) {
   for (const f of drops.slice(0, 3)) {
     const n = send(f.from, (r) => r.falls.some((q) => q.why === f.why && Math.hypot(q.s - f.s, q.l - f.l) < 30), { wide: true, riders: ['careful', 'fast', 'straight', 'careful', 'fast', 'careful'], plan: { track: f.track, lane: f.lane, seconds: 6, once: true } });
     ctx.log(`fall ${f.why} s ${f.s.toFixed(0)} l ${f.l.toFixed(0)} at ${f.v.toFixed(0)} m/s: ${n} of 6 others`);
-    if (n >= NOBODY) report('nobody', f.s, f.l, { share: n / 6, what: `${n + 1} of 7 fall (${f.why})`, from: f.from, facts: { why: f.why, speed: Math.round(f.v) } });
+    // (they all share the first one's flight: who comes from 40 m further up may well pass, and then the ground is not to blame)
+    if (n < NOBODY) continue;
+    const passed = f.track || place.tunnels ? 0 : [-12, -8, -4, 0, 0, 4, 8, 12].filter((off, i) => {
+      const r = run({ who: ['careful', 'fast', 'straight', 'trick'][i % 4], seed: seed(), from: { s: Math.max(212, f.from.s - 40), l: f.from.l + off, v: i < 4 ? 9 : 14, yaw: 0 }, to: f.s + 40, seconds: 20, once: true });
+      return !r.falls.length && r.end.s > f.s + 30;
+    }).length;
+    if (passed < PASS) report('nobody', f.s, f.l, { share: n / 6, what: `${n + 1} of 7 fall (${f.why})`, from: f.from, facts: { why: f.why, speed: Math.round(f.v), passed: `${passed} of 8 from 40 m further up` } });
   }
 
   if (place.track === undefined && !place.tunnels) {
@@ -123,13 +131,16 @@ async function watch(ctx, place) {
     for (let i = 0; i < 3 && hits.length; i++) {
       const f = hits.splice(Math.floor(rng.next() * hits.length), 1)[0], lip = f.s + f.inRun; let there = 0, landed = 0; const speeds = [], ends = [];
       for (const [who, v] of [['careful', 9], ['straight', 9], ['straight', 14], ['fast', 14], ['straight', 19], ['careful', 14]]) {
-        let at = 0, last = 0;
-        const r = run({ who, seed: seed(), line: f.lateral, from: { s: Math.max(212, f.s - 40), l: f.lateral, v, yaw: 0 }, to: lip + 160, seconds: 25, once: true, each: (p, a, b) => { if (last < lip && a >= lip && Math.abs(b - f.lateral) < f.width / 2 + 1 && p.speed > 3) at = p.speed; last = a; } });
-        if (at) { there++; speeds.push(Math.round(at)); const [fell] = r.falls; if (fell && !r.airs.some((a) => fell.t - a.t > 1)) ends.push(`${fell.why} ${Math.round(fell.s - lip)} m past the lip`); else landed++; }
+        // (landed is who then rides on for a second: a tree 100 m further on is not the jump's doing)
+        let at = 0, last = 0, on = 0, then = 0;
+        const r = run({ who, seed: seed(), line: f.lateral, from: { s: Math.max(212, f.s - 40), l: f.lateral, v, yaw: 0 }, to: lip + 160, seconds: 25, once: true, each: (p, a, b, t) => { if (last < lip && a >= lip && Math.abs(b - f.lateral) < f.width / 2 + 1 && p.speed > 3) at = p.speed; if (at && p.state.grounded && !p.state.crashed) on += t - then; last = a; then = t; } });
+        if (at) { there++; speeds.push(Math.round(at)); const [fell] = r.falls; if (fell && on < 1) ends.push(`${fell.why} ${Math.round(fell.s - lip)} m past the lip`); else landed++; }
       }
       const facts = { lip: Math.round(lip), height: +f.height.toFixed(1), speeds, landed: `${landed} of ${there}`, ends }, from = { s: Math.max(212, f.s - 40), l: f.lateral };
-      if (there === 0) report('hit-shut', lip, f.lateral, { what: 'none of 6 riders sent straight at it gets there', from, facts });
-      else if (landed === 0 && there >= 4) report('hit-dead', lip, f.lateral, { what: `all ${there} who flew it fell`, from, facts });
+      // (from 40 m above a cross slope may carry everybody off: from close by, and from either side, somebody has to get there)
+      const near = () => [0, -15, 15].some((off) => { let at = false, last = 0; const s = Math.max(212, f.s - 20); run({ who: 'straight', seed: seed(), line: f.lateral, from: { s, l: f.lateral + off, v: 9, yaw: Math.atan2(-off, lip - s) }, to: lip + 5, seconds: 15, once: true, each: (p, a, b) => { at ||= last < lip && a >= lip && Math.abs(b - f.lateral) < f.width / 2 + 1 && p.speed > 3; last = a; } }); return at; });
+      if (there === 0 && !near()) report('hit-shut', lip, f.lateral, { what: 'none of 9 riders sent at it gets there', from, facts });
+      if (landed === 0 && there >= 4) report('hit-dead', lip, f.lateral, { what: `all ${there} who flew it fell`, from, facts });
     }
   }
 

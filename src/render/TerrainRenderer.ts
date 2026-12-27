@@ -8,6 +8,7 @@ import { createSnowMaterial } from './SnowMaterial';
 import { addSnowCap } from './SnowCap';
 import { DrawnTiles } from './DrawnTiles';
 import { JoinedTiles } from './JoinedTiles';
+import { birchBark } from './BirchBark';
 import { birchGeometry, boulderGeometry, isModelDetail, seracBlockGeometry, spruceGeometry, stumpGeometry } from './Models';
 import { makeIceMaterial } from './IceMaterial';
 import { makesWay } from './SeeThrough';
@@ -55,6 +56,9 @@ export interface TerrainRendererOptions {
   spread?: boolean;
 }
 
+/** Where a tile's kickers stand in its own list of triangles (on the mesh as userData.kickers; null: it has none). */
+export interface KickerPart { index: THREE.BufferAttribute; start: number; count: number }
+
 /**
  * A tile's kickers from fewer triangles (KickerPatch): the last `full` indices of the tile's own list are the kickers
  * as laid, and `list` (its first `count`) draws the same from far off. count < 0: this tile has none such.
@@ -88,6 +92,9 @@ interface Slot {
   /** Height of the tile's highest point over its own place (mesh.position), metres. */
   top: number;
 }
+
+/** The attribute that carries the kickers' marked edges (terrain/Dye). */
+const DYE = 'aDye';
 
 /** Copies item i of `from` to place n of `to` (no subarray: this runs thousands of times while riding). */
 function copyItem(to: Float32Array, n: number, from: Float32Array, i: number, size: number): void {
@@ -265,7 +272,7 @@ export class TerrainRenderer {
   readonly grid: TileGrid;
   private readonly layout: TileLayout;
   /** Where each of a slot's attributes lies in a baked tile. */
-  private readonly attrsAt: readonly number[];
+  private readonly attrsAt: number[];
   private readonly wanted = new Set<number>();
   private readonly inRange = new Set<number>();
   private readonly tileWidth: number;
@@ -363,6 +370,7 @@ export class TerrainRenderer {
     };
     const at = (this.layout = tileLayout(this.grid));
     this.attrsAt = [at.position, at.normal, at.uv, at.piste, at.rock, at.relief, at.color];
+    if (kickerCap > 0) this.attrsAt.push(at.dye);
     this.makeSlot = () => {
       const g = new THREE.BufferGeometry();
       const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), piste = new Float32Array(nv), color = new Float32Array(nv * 3), rock = new Float32Array(nv), relief = new Float32Array(nv * 2);
@@ -373,6 +381,14 @@ export class TerrainRenderer {
       g.setAttribute('aRock', new THREE.BufferAttribute(rock, 1));
       g.setAttribute('aRelief', new THREE.BufferAttribute(relief, 2));
       g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+      // (the kickers' blue edges, terrain/Dye: only where kickers are drawn finer. Without it the snow has none)
+      const names = ['position', 'normal', 'uv', 'aPiste', 'aRock', 'aRelief', 'color'];
+      if (kickerCap > 0) {
+        const dye = new THREE.BufferAttribute(new Uint8Array(nv * 4), 4, true);
+        dye.name = DYE;
+        g.setAttribute(DYE, dye);
+        names.push(DYE);
+      }
       g.setIndex(index);
       g.setDrawRange(0, this.gridIndices);
       if (this.joined) for (const name in g.attributes) g.setAttribute(name, this.joined.part(name, this.slots.length));
@@ -381,7 +397,7 @@ export class TerrainRenderer {
       mesh.visible = false;
       if (!this.joined) this.group.add(mesh);
       this.slots.push({
-        mesh, ownIndex: null, kickerFar: null, index: -1, li: 0, attrs: ['position', 'normal', 'uv', 'aPiste', 'aRock', 'aRelief', 'color'].map((name) => g.getAttribute(name) as THREE.BufferAttribute),
+        mesh, ownIndex: null, kickerFar: null, index: -1, li: 0, attrs: names.map((name) => g.getAttribute(name) as THREE.BufferAttribute),
         treeMats: new Float32Array(this.treeCap * 16), treeCols: new Float32Array(this.treeCap * 3), treeSL: new Float32Array(this.treeCap * 2), treeBirch: new Float32Array(this.treeCap), treeN: 0,
         rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockKind: new Float32Array(ROCK_CAP), rockN: 0, top: Infinity,
       });
@@ -436,7 +452,7 @@ export class TerrainRenderer {
     this.treesDot.count = 0;
     this.group.add(this.treesDot);
     // (White bark in the snow's bounce light never goes dark, even against the sun.)
-    const birchMat = makesWay(addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, emissive: 0x3a3c44, emissiveIntensity: 1 }), 0.55, 'birch'));
+    const birchMat = makesWay(birchBark(addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, emissive: 0x3a3c44, emissiveIntensity: 1 }), 0.55, 'birch')));
     this.birches = new THREE.InstancedMesh(birchGeometry(), birchMat, this.treePool);
     this.birchesFar = new THREE.InstancedMesh(birchGeometry(5, 'far'), birchMat, this.treePool);
     for (const m of [this.birches, this.birchesFar]) {
@@ -798,7 +814,8 @@ export class TerrainRenderer {
     const tv = d[TILE.tunnelVerts]!, used = this.ns * this.nl + (tv > 0 ? this.cragCap + tv : d[TILE.crags]!);
     for (let i = 0; i < slot.attrs.length; i++) {
       const a = slot.attrs[i]!, n = used * a.itemSize;
-      copyFloats(a.array as Float32Array, d, this.attrsAt[i]!, n);
+      if (a.name === DYE) (a.array as Uint8Array).set(new Uint8Array(d.buffer, d.byteOffset + 4 * this.attrsAt[i]!, n));
+      else copyFloats(a.array as Float32Array, d, this.attrsAt[i]!, n);
       a.clearUpdateRanges();
       a.addUpdateRange(0, n);
       a.needsUpdate = true;
@@ -841,6 +858,7 @@ export class TerrainRenderer {
   private setIndex(slot: Slot, d: Float32Array): void {
     const g = slot.mesh.geometry, cragN = d[TILE.crags]!, tris = d[TILE.tunnelTris]!;
     if (slot.kickerFar) slot.kickerFar.count = -1;
+    slot.mesh.userData.kickers = null;
     if (tris <= 0) {
       if (g.index !== this.sharedIndex) g.setIndex(this.sharedIndex);
       g.setDrawRange(0, this.gridIndices + cragN);
@@ -871,6 +889,7 @@ export class TerrainRenderer {
       for (let q = 0; q < farN; q++) far.list[q] = d[at + tris * 3 + q]!;
       far.full = d[TILE.kickerTris]! * 3; far.count = farN;
     }
+    if (d[TILE.kickerTris]! > 0) slot.mesh.userData.kickers = { index: slot.ownIndex, start: k - d[TILE.kickerTris]! * 3, count: d[TILE.kickerTris]! * 3 } satisfies KickerPart;
     slot.ownIndex.needsUpdate = true;
     if (g.index !== slot.ownIndex) g.setIndex(slot.ownIndex);
     g.setDrawRange(0, k);

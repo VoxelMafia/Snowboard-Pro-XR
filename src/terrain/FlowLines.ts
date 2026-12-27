@@ -27,11 +27,16 @@ const RUN_SPEEDS: readonly number[] = [16, 18, 22, 26], RUN_OVER = 0.3, RUN_LAST
 export const HEIGHTS: readonly number[] = [1.5, 1.3, 1.1, 0.8], RAMP = 14, POW = 1.8, TRACK = 5, WIDTH = 9.5, LANDING = 30, MIN_LANDING = 3;
 /**
  * Then each popper is built as big as its spot takes, with a landing shaped for it (KickerLanding). It is flown at
- * GROWN metres per second, down its middle and LAND_OFF metres to either side, and lands at each no harder than INTO allows; at CLEAR_AT riders must be down before the next hit
- * of their line. The landing's snow lies even LAND_HALF metres to either side and eases into the hill over LAND_EDGES
+ * GROWN metres per second, down its middle and LAND_OFF metres to either side, and lands at each no harder than
+ * GROWN_INTO: what the crews' kickers ask of a rider (a fall ends in powder from 22 m/s on). At CLEAR_AT riders must be
+ * down before the next hit of their line. The landing's snow lies even LAND_HALF metres to either side and eases into the hill over LAND_EDGES
  * (each side the widest that keeps off the hits there), heaped at most LAND_BANK of the narrower as high.
  */
-export const GROWN: readonly number[] = [10, 14, 18, 20, 22, 24, 26, 28, 30, 32, 34], GROWN_INTO: readonly number[] = [5.4, 5.4, 5.4, 5.6, 5.8, 6.3, 6.8, 7.3, 7.8, 8.3, 8.9], CLEAR_AT = 33, LAND_OFF = 2.5, LAND_MOST = 78, SHORTEST = 24;
+export const GROWN: readonly number[] = [10, 14, 18, 20, 22, 24, 26, 28, 30, 32, 34], GROWN_INTO: readonly number[] = [10, 12, 14, 15, 16.5, 18, 19.5, 22, 24, 26, 28], CLEAR_AT = 14, LAND_OFF = 2.5, LAND_MOST = 78, SHORTEST = 24;
+/** No popper stays lower than this, m, where riders of the usual speeds (the first USUAL of GROWN) come down whole: faster ones, on a face so broken that nothing takes them softly, have less of a flight off a low one but no better landing. */
+const LEAST = 2.2, USUAL = 5;
+/** Heights tried for a kicker into a tunnel, m, and the room a rider needs under its roof as they fly in. */
+const INTO_MOUTH: readonly number[] = [2.4, 2.1, 1.8, 1.5, 1.2], HEADROOM = 2.3;
 export const LAND_EDGES: readonly number[] = [10, 8.5, 7, 6, 5, 4, 3.25], LAND_BANK = 0.5, LAND_TOP = 3.4;
 /** The lip this far past a tunnel's exit (over a second to see it), and this far before a mouth it sends the rider into. */
 const EXIT_LIP = 30, ENTRY_LIP = 20;
@@ -398,8 +403,8 @@ function bankFree(fp: FeaturePlacer, b: number, f: Feature, near: readonly Featu
  * and its new snow only where nothing else lies. `flow`: the flow hits round it.
  */
 function grow(fp: FeaturePlacer, b: number, f: Feature, flow: readonly Feature[]): void {
-  // (a kicker into a tunnel is tuned to its mouth; a gorge's rim has no room to heap snow on)
-  if (f.runIn === undefined || f.flow === 'entry' || f.flow === 'needle' || f.flow === 'rim') return;
+  if (f.runIn === undefined) return;
+  if (f.flow === 'entry' || f.flow === 'needle') { growInto(fp, b, f); return; }
   const L = fp.sectionLength, k = Math.floor(f.s / L), lip = f.s + f.inRun, l = f.lateral, side = beside(fp, b, l), near = [...flow];
   for (let q = Math.max(1, k - 1); q <= k + 1; q++) for (const g of over(fp, q, b, side, l)) if (g.kind !== 'glade') near.push(g);
   // Down to the end of its section, or to the next hit on its line.
@@ -410,6 +415,8 @@ function grow(fp: FeaturePlacer, b: number, f: Feature, flow: readonly Feature[]
   room = Math.max(0, Math.min(room, Math.floor(next) - 3));
   const edges: [number, number] = [0, 0], spot = blank('stepDown', f.flow!, lip, l, room, 0, 0);
   // (a shorter landing where the hits beside a long one leave it no width)
+  // (a gorge's rim has none to heap snow on)
+  if (f.flow === 'rim') room = 0;
   for (; room >= SHORTEST; room -= 10) {
     for (const sd of [0, 1]) edges[sd] = LAND_EDGES.find((e) => bankFree(fp, b, f, near, lip, room, sd ? 1 : -1, e)) ?? 0;
     spot.length = room; spot.width = 2 * (LAND_HALF + Math.max(edges[0], edges[1]));
@@ -421,13 +428,33 @@ function grow(fp: FeaturePlacer, b: number, f: Feature, flow: readonly Feature[]
     const bare = groundAt(fp, b, lip, l, true, bareLine(lip - 60, 220));
     return (s) => bare(s) + fp.landingSnow(s, l, s - lip, foot - s);
   };
-  const made = shapeLanding(snow(l), [snow(l - LAND_OFF), snow(l + LAND_OFF)], Math.cos(fp.pitchAt(lip)), lip, RAMP, f.height, room, Math.min(LAND_TOP, LAND_BANK * edge), GROWN, GROWN_INTO, CLEAR_AT, next - 6);
+  const y = snow(l), aside = [snow(l - LAND_OFF), snow(l + LAND_OFF)], cp = Math.cos(fp.pitchAt(lip)), most = Math.min(LAND_TOP, LAND_BANK * edge);
+  const made = shapeLanding(y, aside, cp, lip, RAMP, Math.max(LEAST, f.height), room, most, GROWN, GROWN_INTO, CLEAR_AT, next - 6)
+    ?? shapeLanding(y, aside, cp, lip, RAMP, f.height, room, most, GROWN.slice(0, USUAL), GROWN_INTO, 0, 0, LEAST);
   if (!made) return;
   f.height = made.height; f.rampPow = made.pow;
   if (!made.land.length) return;
   f.land = made.land; f.landEdge = edges; f.bareLength = f.length;
   f.landing = Math.max(f.landing, made.land.length - 1);
   f.length = f.inRun + 1 + f.landing;
+}
+
+/** Builds the kicker f into a tunnel as high as a rider still flies in under its roof, whatever their speed. */
+function growInto(fp: FeaturePlacer, b: number, f: Feature): void {
+  const L = fp.sectionLength, lip = f.s + f.inRun, l = f.lateral, k = Math.floor(lip / L), cp = Math.cos(fp.pitchAt(lip));
+  let into: Tunnel | null = null, mouth = Infinity;
+  for (let q = Math.max(1, k - 1); q <= k + 1; q++) for (const t of fp.tunnels.tunnels(q, b)) {
+    const m = mouthIn(fp, t);
+    if (m.s > lip && m.s < mouth && m.s < lip + 40 && Math.abs(m.l - l) < 8) { into = t; mouth = m.s; }
+  }
+  if (!into) return;
+  const y = groundAt(fp, b, lip, l, false, bareLine(lip - 60, 220)), y0 = y(lip), run = (y0 - y(lip - 6)) / (6 * cp), x = (mouth - lip) * cp;
+  const roof = y(mouth) + fp.tunnels.at(into, into.routes[0]!, mouth).ht - HEADROOM;
+  for (const H of INTO_MOUTH) {
+    if (H <= f.height) return;
+    const a = Math.atan(run + (2 * H) / (RAMP * cp)) + 0.09;
+    if (GROWN.every((v) => y0 + H + x * Math.tan(a) - (4.905 * x * x) / (v * Math.cos(a)) ** 2 < roof)) { f.height = H; f.rampPow = 2; return; }
+  }
 }
 
 /** The flow hits lying in section k of face b. */

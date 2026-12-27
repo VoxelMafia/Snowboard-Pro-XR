@@ -62,7 +62,7 @@ import { MomentCue } from './render/MomentCue';
 import { GrindFx } from './render/GrindFx';
 import { FirstPersonRig } from './render/FirstPersonRig';
 import { TrickView, parseTrickCam } from './render/TrickView';
-import { ChaseCamera, CLOSE_CHASE, DEFAULT_CHASE, STRONG_CHASE } from './render/ChaseCamera';
+import { ChaseCamera, CLOSE_CHASE, DEFAULT_CHASE } from './render/ChaseCamera';
 import { RiderModel } from './render/RiderModel';
 import { swingCloth } from './render/ClothSwing';
 import { RiderShadow } from './render/RiderShadow';
@@ -145,6 +145,7 @@ import { Crosshair } from './foot/Crosshair';
 import { buildMountainViews } from './app/MountainViews';
 import { roomAddress, wholeMountain } from './app/WhichMountain';
 import { iceWallPush } from './terrain/IceWallPush';
+import { RockWalls } from './terrain/RockWalls';
 import { tunnelWalls } from './terrain/TunnelWalls';
 import { stableShadows } from './render/StableShadows';
 import { OfflineApp, VERSION, newestVersion, setOff } from './app/Offline';
@@ -187,7 +188,7 @@ const { spline, features } = world;
 const carSave = new CarSave(seed, spline, features, browserStore(), SPAWN_S);
 const decorate = (c: Parameters<typeof features.decorate>[0], g: Parameters<typeof features.decorate>[1]): void => { features.decorate(c, g); carSave.decorate(c, g); world.finish(c, g); };
 const decorateSteps = function* (c: Parameters<typeof decorate>[0], g: Parameters<typeof decorate>[1]): Generator<void> { yield* features.decorateSteps(c, g); yield* carSave.decorateSteps(c, g); world.finish(c, g); };
-const terrain = new ChunkGenerator(spline, { seed, decorate, decorateSteps, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l), softLipAt: (s, l) => features.softLipAt(s, l), seam: world.shape,
+const terrain = new ChunkGenerator(spline, { seed, decorate, decorateSteps, wedgeAt: features.kickerWedge, surfaceAt: (s, l) => features.surfaceAt(s, l), lipAt: (s, l) => features.lipAt(s, l), softLipAt: (s, l) => features.softLipAt(s, l), seam: world.shape,
   depthAt: (s, l) => features.snowDepth(s, l),
   floorUnder: (s, l, y, h) => features.tunnels.floorUnder(s, l, y, h, terrainHeight), tubeSnow: (s, l) => features.tubeSnow(s, l),
 });
@@ -214,6 +215,7 @@ addEventListener('keydown', (e) => {
 /** The snow, with the lift terminals' decks to ride on laid over it (sources set once the lifts exist). */
 const rideGround = new DeckGround(terrain);
 const physics = new SnowboardPhysics(rideGround, strongTurns ? STRONG_TURNS : ARCADE_PHYSICS, bus, features, features);
+const rockWalls = rideGround.rock = physics.ragdoll.rock = new RockWalls(features, spline, (s, l) => terrain.heightLocal(s, l));
 const buildings = makeBuildings({ rideGround, terrain, features, physics, bus });
 const input = createInput();
 const desktop = new DesktopController();
@@ -372,7 +374,6 @@ const ownShade = safeLevel < 1 ? new RiderShadow(quality.name === 'quest' ? 512 
 if (ownShade) { rig.pov.castInto(ownShade); void riderModel.ready.then(() => riderModel.castInto(ownShade)); }
 // Near and calm, with a bird's-eye view of the landing in big airs. ?camera=classic: the wide one from before.
 const chase = new ChaseCamera(params.get('camera') === 'classic' ? DEFAULT_CHASE : CLOSE_CHASE);
-if (strongTurns) Object.assign(chase.cfg, STRONG_CHASE);
 if (quality.name !== 'desktop' && !phone) chase.cfg.throughTrees = false;
 const firstPersonParent = camera.parent!;
 let firstPersonFov = camera.fov;
@@ -923,7 +924,7 @@ const loop = new GameLoop({
       heli?.push(physics.state.position, physics.state.velocity);
     }
     ride.inTunnel = tunnelWalls(features.tunnels, spline, terrainHeight, physics.solid, ride.s);
-    if (world.shape && !ride.inTunnel) iceWallPush(features, spline, terrainHeight, physics.solid, ride.s);
+    if (world.shape && !ride.inTunnel) { iceWallPush(features, spline, terrainHeight, physics.solid, ride.s); rockWalls.hold(physics, ride.s); }
     buildings.meetRider(dt);
     extras.step(dt);
     // (on the mountain with every face its own thread lays them out, all of them)
@@ -938,7 +939,7 @@ const loop = new GameLoop({
     tracks.step(dt, fallen);
     if (!campaign.track && flow.state === 'run' && gapWatch.step(dt, ride.s, ride.l, physics.state.grounded && !physics.state.rail && !fallen, terrainHeight)) backOnBoard(0, 8);
     // (in a tunnel there is a way on, and no roof to be put on)
-    else if (!campaign.track && flow.state === 'run' && wedged.step(dt, ride.s, ride.l, physics.shoving && !fallen && !ride.inTunnel) && wayOut(getUpWorld, ride.s, ride.l, getUpGs, getUpAt)) backOnBoard(getUpAt[2]!, 8, getUpAt);
+    else if (!campaign.track && flow.state === 'run' && wedged.step(dt, ride.s, ride.l, (physics.shoving || physics.atRock || rockWalls.held) && !fallen && !ride.inTunnel, physics.atRock || rockWalls.held) && wayOut(getUpWorld, ride.s, ride.l, getUpGs, getUpAt)) backOnBoard(getUpAt[2]!, 8, getUpAt);
     // Pulled in and stopped at the car: the run is saved (and ends without a fall).
     if (flow.state === 'run' && carSave.step(dt, ride.s, ride.l, physics.speed, physics.state.grounded, fallen)) loop.endRun('quit');
     // Stopped beside the waiting helicopter: the menu opens there.
@@ -1182,6 +1183,7 @@ function renderFrame(alpha: number): void {
   env.update(trailP, focus);
   weather?.update(now / 1000, day ? day.phase : -1, day ? day.get('sunI') : 3.6, day ? day.get('fillI') : 0.85);
   mountainAir?.light();
+  snowfall.under = ride.tunnelDark;
   snowfall.rider(renderPos, travel);
   snowfall.update(trailP, now / 1000);
   const a = audioState;
@@ -1333,7 +1335,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, (
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { powderPatch, extras: extras.on, ride, lastRun: runs.lastRun, campaign, games, origin, sound, foot, room, competition, spray, friends, menu, trickWords, saver, heli, heliStop, heliBoard, heliRide, sledRide, sledPark, takeSled, takeHeli: pilot.take, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { ride.view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { rockWalls, powderPatch, extras: extras.on, ride, lastRun: runs.lastRun, campaign, games, origin, sound, foot, room, competition, spray, friends, menu, trickWords, saver, heli, heliStop, heliBoard, heliRide, sledRide, sledPark, takeSled, takeHeli: pilot.take, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { ride.view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const crew = makeFriends({

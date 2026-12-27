@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { caveField } from '../src/terrain/halls/Cave';
-import { cutRows, cutSpan, deepRows } from '../src/terrain/halls/HallCuts';
+import { caveCrease, caveField, read } from '../src/terrain/halls/Cave';
+import { cutRows, cutSpan, deepRows, fromCuts } from '../src/terrain/halls/HallCuts';
 import { HallMesher, hallPieces, type HallPiece } from '../src/terrain/halls/HallMesher';
 import { hallsOn } from '../src/terrain/halls/Halls';
 import { TILE, TileBaker, type TileGrid, tileLayout } from '../src/terrain/TileBaker';
@@ -48,18 +48,50 @@ describe.each(RINGS)('the halls as the $name draws them', ({ cell, rows, width, 
         const run = features.runY(at[0]!);
         if (caveField(c, at[0]!, at[1]!, y, run + 1e4, run) > 0) wrong++;
       }
-      // (ice thinner than a cell has each triangle twice, once for either side: one of the two always faces away)
-      const twin = (q: number, k: number): boolean => k >= 0 && k < p.tris && p.index[q * 3] === p.index[k * 3] && p.index[q * 3 + 1] === p.index[k * 3 + 2] && p.index[q * 3 + 2] === p.index[k * 3 + 1];
       for (let q = 0; q < p.tris; q++) {
         const [a, b, d] = [p.index[q * 3]!, p.index[q * 3 + 1]!, p.index[q * 3 + 2]!], P = p.pos, N = p.normal;
-        if ([-2, -1, 1, 2].some((k) => twin(q, q + k))) continue;
         const e = [0, 1, 2].map((i) => P[b * 3 + i]! - P[a * 3 + i]!), f = [0, 1, 2].map((i) => P[d * 3 + i]! - P[a * 3 + i]!);
         const g = [e[1]! * f[2]! - e[2]! * f[1]!, e[2]! * f[0]! - e[0]! * f[2]!, e[0]! * f[1]! - e[1]! * f[0]!], m = [0, 1, 2].map((i) => N[a * 3 + i]! + N[b * 3 + i]! + N[d * 3 + i]!);
-        if (g[0]! * m[0]! + g[1]! * m[1]! + g[2]! * m[2]! < -0.5 * Math.hypot(...g)) wrong++;
+        // (two rows of corners on the crease at a wall's foot: a triangle of no width between them)
+        if (Math.hypot(...g) > 0.04 && g[0]! * m[0]! + g[1]! * m[1]! + g[2]! * m[2]! < -0.5 * Math.hypot(...g)) wrong++;
       }
     });
     expect(wrong).toBeLessThan(tris * 0.001);
     expect(tris).toBeLessThan(most);
+  });
+
+  it.each(hallsOn(1337).map((c, i) => [i, c] as const))('hall %i: the mesh has corners on the crease at the foot of its walls all the way', (_i, c) => {
+    const mesher = new HallMesher((s) => features.runY(s), toWorld), n = hallPieces(c, cell), at = new Float64Array(2), on = new Map<number, number>();
+    for (let k = 0; k < n; k++) {
+      const p = mesher.piece(c, k, cell);
+      for (let v = 0; v < p.verts; v++) {
+        spline.project(p.pos[v * 3]! + p.x, p.pos[v * 3 + 2]! + p.z, c.sa + 250, at);
+        const row = Math.floor((at[0]! - c.sa) / cell);
+        if (fromCuts(c, at[0]! - c.sa) < 30) continue;
+        on.set(row, (on.get(row) ?? 0) + (Math.abs(caveCrease(c, at[0]!, at[1]!, p.pos[v * 3 + 1]! + p.y, features.runY(at[0]!))) < 0.02 ? 1 : 0));
+      }
+    }
+    // (else the line between snow and ice there runs in saw teeth; two walls, so two corners a row)
+    const rows = [...on.values()];
+    expect(rows.length).toBeGreaterThan(100);
+    expect(rows.filter((q) => q < 2).length).toBeLessThan(rows.length * 0.02);
+  });
+
+  it('a kicker inside has its lip as one line of corners across its lane', () => {
+    for (const c of hallsOn(1337)) for (const lip of c.lips ?? []) {
+      const mesher = new HallMesher((s) => features.runY(s), toWorld), n = hallPieces(c, cell), at = new Float64Array(2), on: number[] = [];
+      for (let k = 0; k < n; k++) {
+        const p = mesher.piece(c, k, cell);
+        for (let v = 0; v < p.verts; v++) {
+          spline.project(p.pos[v * 3]! + p.x, p.pos[v * 3 + 2]! + p.z, c.sa + 250, at);
+          const x = at[1]! - c.l;
+          if (Math.abs(at[0]! - c.sa - lip.u) < 0.02 && Math.abs(x - lip.x) < 6 && Math.abs(p.pos[v * 3 + 1]! + p.y - features.runY(at[0]!) - read(c.ways[lip.lane]!.lane.f, lip.u)) < 2) on.push(x);
+        }
+      }
+      on.sort((a, b) => a - b);
+      expect(on.length).toBeGreaterThan(10 / cell);
+      for (let i = 1; i < on.length; i++) expect(on[i]! - on[i - 1]!).toBeLessThan(cell * 1.6);
+    }
   });
 
   it('every tile that meets an open cut lays it, and nothing gapes but at the cut rows', () => {

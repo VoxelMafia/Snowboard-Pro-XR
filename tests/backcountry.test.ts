@@ -384,9 +384,9 @@ describe('the whole mountain is backcountry', () => {
       expect(fp.waterAt(f.s - 1, f.lateral)).toBe(0);
       expect(fp.trees(Math.floor(sc / 260), b).every((tr) => Math.hypot(tr.s - sc, tr.l - f.lateral) > Math.min(f.deck, f.width) / 2)).toBe(true);
       // Skim: run in from the bank at speed and plane right across.
-      const go = (speed: number) => {
+      const go = (speed: number, from: number) => {
         const physics = new SnowboardPhysics(wet, undefined, new EventBus(), fp, fp);
-        spline.toWorldXZ(f.s + f.inRun - 3, f.lateral, w);
+        spline.toWorldXZ(from, f.lateral, w);
         const h = spline.heading(f.s + f.inRun);
         physics.reset(w[0]!, w[1]!, Math.sin(h), -Math.cos(h), speed);
         const input = createInput();
@@ -399,8 +399,11 @@ describe('the whole mountain is backcountry', () => {
         }
         return { past, reason: physics.state.crashReason };
       };
-      expect(go(16), `${z} skim`).toEqual({ past: true, reason: null });
-      expect(go(3).reason, `${z} stall`).toBe('sink');
+      expect(go(16, f.s + f.inRun - 3), `${z} skim`).toEqual({ past: true, reason: null });
+      // (from the water's edge: rolling in down the bank is fast enough to skim)
+      let shore = f.s + f.inRun;
+      while (fp.surfaceAt(shore, f.lateral) !== 'water') shore += 0.25;
+      expect(go(3, shore).reason, `${z} stall`).toBe('sink');
     }
   }, 60000);
 

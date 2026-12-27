@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { fabric } from './Fabric';
 import { SNOWED_GLSL, snowedUniforms } from './SnowedOn';
 import { skinOf, smin } from './GloveFingers';
+import { boneNumbers } from './BoneNumbers';
 import { castSimply } from './ShadowShape';
 import { shadeByRider } from './RiderShadow';
 import { swing } from './ClothSwing';
@@ -664,13 +665,13 @@ export class BodyShell {
 
   private dress(worn: Cut, pantsColour: number): void {
     const cut = this.skirt > 0 ? fitted(worn) : worn;
-    const g = this.geometry, set = (name: string, a: Float32Array | Uint8Array, wide: number): void => { g.setAttribute(name, new THREE.BufferAttribute(a, wide)); };
+    const g = this.geometry, set = (name: string, a: Float32Array, wide: number): void => { g.setAttribute(name, new THREE.BufferAttribute(a, wide)); };
     this.cut = cut;
     const colour = new Float32Array(cut.position.length);
     this.paint(cut, colour, pantsColour);
     // The rest shape, posed on the graphics card from the bone matrices (shellSkin below). (Copies: a shell posed on the CPU writes into them.)
     set('position', cut.position.slice(), 3); set('normal', cut.normal.slice(), 3); set('color', colour, 3);
-    set('aBone', cut.bone, 4); set('aWeight', cut.weight, 4);
+    g.setAttribute('aBone', boneNumbers(cut.bone)); set('aWeight', cut.weight, 4);
     if (cut.folds) { set('aFoldA', cut.folds.a, 3); set('aFoldB', cut.folds.b, 3); set('uv', cut.folds.uv, 2); }
     g.setIndex(new THREE.BufferAttribute(cut.index, 1));
   }

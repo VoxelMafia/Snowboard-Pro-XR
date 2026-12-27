@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Rail } from '../physics/Rails';
+import { CRIB } from '../terrain/RailMasts';
 import { PROP_RADIUS, type Feature, type FeaturePlacer, type Snag } from '../terrain/FeaturePlacer';
 import { paint, standIn } from './Models';
 import { PROP_SNOW as SNOW, snowOnProps } from './PropSnow';
@@ -406,7 +407,7 @@ export class RailRenderer {
       const look = p.look ?? 'trunk';
       if (look === 'avyFence') this.fenceBay(a, b, r.dir, p.topStart, p.topEnd, i === ps.length - 1, parts);
       else if (look === 'pasture') this.pastureBay(a, b, r.dir, p.topStart, p.topEnd, i === ps.length - 1, parts);
-      else if (look === 'cable') this.cableSpan(a, b, p.topStart, p.topEnd, i === 0, i === ps.length - 1, parts);
+      else if (look === 'cable') this.cableSpan(a, b, p.topStart, p.topEnd, r.mast && i === 0 ? r.mast.foot - o.y : null, i === ps.length - 1, parts);
       else this.log(a, b, r.dir, p.s, !r.prev, parts);
       if (p.prop) {
         // (as wide as what the board hits, its top just under the trunk)
@@ -514,7 +515,7 @@ export class RailRenderer {
    * highest a timber pylon stands under it (two legs splayed across the cable, a cross beam, the
    * saddle); at the top a low ruined station holds its anchor, at the foot a post holds its end.
    */
-  private cableSpan(a: THREE.Vector3, b: THREE.Vector3, ha: number, hb: number, first: boolean, last: boolean, out: THREE.BufferGeometry[]): void {
+  private cableSpan(a: THREE.Vector3, b: THREE.Vector3, ha: number, hb: number, crib: number | null, last: boolean, out: THREE.BufferGeometry[]): void {
     const seg = this.detail ? 6 : 4;
     out.push(paint(this.rod(a, b, 0.035, seg), 0x3a3d42));
     out.push(paint(this.rod(a.clone().setY(a.y + 0.03), b.clone().setY(b.y + 0.03), 0.02, 3), SNOW));
@@ -544,11 +545,13 @@ export class RailRenderer {
       out.push(paint(this.rod(head, p.clone().setY(p.y - 0.04), 0.09, 5), RUST_DARK)); // the saddle
     };
     if (hb > 5) pylon(b, hb);
-    if (first) {
-      // The ruined top station: a low timber crib, half drifted in, beside the cable's anchor.
-      const c = a.clone().addScaledVector(across, 2.4).setY(a.y - ha + 0.35); // (beside the anchor, never in the way onto it)
-      out.push(this.slab(c, 2.6, 1.5, 2.2, d, false, DEADWOOD_DARK));
-      out.push(this.slab(c.clone().setY(c.y + 0.85), 2.9, 0.3, 2.5, d, false, SNOW));
+    if (crib !== null) {
+      // The ruined top station: a low timber crib, half drifted in, beside the cable's anchor, its walls down to
+      // the lowest snow under it (on a cross slope it hung in the air, and riders went through below it).
+      const top = a.y - ha + 1.1, foot = Math.min(top - 1.5, crib - CRIB.deep);
+      const c = a.clone().addScaledVector(across, CRIB.beside); // (beside the anchor, never in the way onto it)
+      out.push(this.slab(c.clone().setY((top + foot) / 2), CRIB.wide * 2, top - foot, CRIB.long * 2, d, false, DEADWOOD_DARK));
+      out.push(this.slab(c.clone().setY(top + 0.1), CRIB.wide * 2 + 0.3, 0.3, CRIB.long * 2 + 0.3, d, false, SNOW));
     }
     if (last) this.post(b, hb, 0.22, d, DEADWOOD_DARK, out);
   }

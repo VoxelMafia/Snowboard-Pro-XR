@@ -29,8 +29,10 @@ export interface Rail {
   solid: boolean;
   /** A fallen trunk: how much thicker than a tube it is, m. A body passing at its height is turned aside by it too (0: nothing to run into). */
   thick: number;
+  /** Nothing eases a rider round it: who rides into it hits it (the canyon). */
+  bare: boolean;
   /** The old ropeway's cable: how high its lower end hangs on a pylon, and its upper one by the ruined station's crib, m over the snow (0 = none there). */
-  mast?: { end: number; crib: number };
+  mast?: { end: number; crib: number; /** The lowest snow under that crib, world height: its walls reach down to there. */ foot: number };
 }
 
 export type RailSurface = 'metal' | 'wood';
@@ -56,7 +58,7 @@ export function makeRail(id: number, kind: 'rail' | 'box', a: Vector3, b: Vector
     length,
     friction: kind === 'box' ? 0.07 : 0.045,
     capture: kind === 'box' ? 0.4 : 0.28,
-    line: 0, piece: 0, pieces: 1, next: null, prev: null, surface: 'metal', solid: false, thick: 0,
+    line: 0, piece: 0, pieces: 1, next: null, prev: null, surface: 'metal', solid: false, bare: false, thick: 0,
   };
 }
 

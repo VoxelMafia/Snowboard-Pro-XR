@@ -15,6 +15,7 @@ import { getUpSpot, type GetUpWorld } from '../../../src/flow/GetUp';
 import { Wedged, wayOut } from '../../../src/flow/Wedged';
 import { AutoPop } from '../../../src/input/AutoPop';
 import { GamepadRider, PAD } from '../../../src/input/GamepadInput';
+import { DeckGround } from '../../../src/living/LiftRails';
 import { createInput } from '../../../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../../../src/physics/SnowboardPhysics';
 import { GuardRails } from '../../../src/progress/GuardRails';
@@ -23,6 +24,7 @@ import { ChunkGenerator, type TerrainChunk } from '../../../src/terrain/ChunkGen
 import { type Feature, SPAWN_S } from '../../../src/terrain/FeaturePlacer';
 import type { GroundSample } from '../../../src/terrain/Ground';
 import { iceWallPush } from '../../../src/terrain/IceWallPush';
+import { RockWalls } from '../../../src/terrain/RockWalls';
 import { START_SEED } from '../../../src/terrain/StartSections';
 import type { Tunnel } from '../../../src/terrain/Tunnels';
 import { tunnelWalls } from '../../../src/terrain/TunnelWalls';
@@ -139,7 +141,8 @@ export function ride(g: Ground, o: Plan): Ride {
     get touchedRock() { return features.touchedRock; }, hitObstacle: (x: number, z: number, r: number) => features.hitObstacle(x, z, r),
     obstacleAt: (x: number, z: number, r: number, at?: number) => (tamper.solid!(s, l) ? 'obstacle' as const : features.obstacleAt(x, z, r, at)),
   };
-  const physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, bus, features, solids), st = physics.state;
+  const floor = new DeckGround(terrain), physics = new SnowboardPhysics(floor, ARCADE_PHYSICS, bus, features, solids), st = physics.state;
+  const rock = floor.rock = physics.ragdoll.rock = new RockWalls(features, spline, height);
   physics.bindings.moment.random = () => rng.next();
   const auto = new AutoPop(), pipe = new PipeAir(spline, terrain), wedged = new Wedged(), gaps = new GapWatch(), input = createInput(), pad = new GamepadRider();
   const axes = [0, 0, 0, 0], buttons = Array.from({ length: 12 }, () => ({ pressed: false, value: 0 })), held = { axes, buttons, mapping: 'standard', connected: true };
@@ -290,7 +293,7 @@ export function ride(g: Ground, o: Plan): Ride {
     if (!Number.isFinite(st.position.x + st.position.y + st.position.z + st.velocity.length() + st.edgeAngle)) { say('nan', 'the rider is nowhere (NaN)'); break; }
     const px = st.position.x, pz = st.position.z, vx = st.velocity.x, vz = st.velocity.z;
     const inside = tunnelWalls(features.tunnels, spline, height, physics.solid, s);
-    if (!inside) iceWallPush(features, spline, height, physics.solid, s);
+    if (!inside) { iceWallPush(features, spline, height, physics.solid, s); rock.hold(physics, s); }
     if (px !== st.position.x || pz !== st.position.z || vx !== st.velocity.x || vz !== st.velocity.z) pushed = clock;
     spline.project(st.position.x, st.position.z, s, loc); s = Math.max(0, loc[0]!); l = loc[1]!;
     if (t && !st.grounded && !st.crashed) pipe.step(DT, t, s, l, st.position.y, st.velocity);

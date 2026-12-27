@@ -20,11 +20,11 @@ export { SUN_DIR };
 export const SKY_LOOK = {
   cool: new THREE.Color(0.46, 0.66, 1.0),
   glow: new THREE.Color(1.0, 0.62, 0.30),
-  dim: { value: 1 },
+  dim: seaUniforms.uSeaDim,
   night: { value: 0 },
   /** Weather (living/Weather): cloud cover 0..1, falling-snow veil 0..1, seconds for drifting clouds. */
   cloud: { value: 0 },
-  veil: { value: 0 },
+  veil: seaUniforms.uSeaVeil,
   time: { value: 0 },
 };
 

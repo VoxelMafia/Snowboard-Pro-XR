@@ -307,7 +307,7 @@ describe('lift stations are solid', () => {
 
   it('the old ropeway: its pylons and the ruin at its top are solid, and the cable runs free over them', () => {
     const y = (z: number): number => height(0, z), rail = makeRail(1, 'rail', new THREE.Vector3(0, y(0) + 2.5, 0), new THREE.Vector3(0, y(-16) + 6, -16));
-    rail.mast = { end: 6, crib: 2.5 };
+    rail.mast = { end: 6, crib: 2.5, foot: 0 };
     const masts = new RailMasts(new StaticRails([rail])), solids = new Solids(), at = (x: number, up: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y(z) + up, z);
     solids.sources = [masts];
     masts.look(0, -8);

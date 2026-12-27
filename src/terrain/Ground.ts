@@ -28,8 +28,11 @@ export interface GroundSample {
 export interface Ground {
   /** Sample at world (x, z). Must not allocate. */
   sample(x: number, z: number, out: GroundSample): GroundSample;
-  /** Is (x, z) on the take-off of a jump placed to be flown? (Any other edge of the same shape may be ridden down.) */
-  builtLip?(x: number, z: number): boolean;
+  /**
+   * Is (x, z) on the take-off of a jump placed to be flown? (Any other edge of the same shape may be ridden down.)
+   * 'track': on one of a campaign track, whose landings are laid out for the flight of a rider who weighs double near the snow.
+   */
+  builtLip?(x: number, z: number): boolean | 'track';
   /** Is (x, z) on a lip that is to be flown just as the speed carries it, without a jump of its own (a glacier's crevasse)? */
   softLip?(x: number, z: number): boolean;
   /** Is the snow at slope (s, l) made yet? If not, it is asked for in the background. Cheap. */

@@ -282,6 +282,8 @@ export function designLineKicker(fp: FeaturePlacer, k: number, b: number, top: n
 
 /** A built ramp runs this much longer than the one it was sized and flown as, its lip this share as steep. */
 export const RAMP_LONGER = 1.35, LIP_KEEP = 0.89;
+/** At the head of a line a little flatter still: whoever comes in at 20 m/s flies past its own landing, onto the line's next hits. */
+const HEAD_KEEP = 0.78;
 /** The shortest run-in track left once the ramp has grown up into it, m. */
 const MIN_TRACK = 7;
 
@@ -294,27 +296,55 @@ function lengthen(f: Feature): void {
   const ramp = f.inRun - f.runIn!, grow = Math.min((RAMP_LONGER - 1) * ramp, Math.max(0, f.runIn! - MIN_TRACK));
   f.runIn! -= grow;
   // (curve h = H (r/ramp)^p: its lip slope p H / ramp is LIP_KEEP of the short ramp's 2 H / ramp)
-  f.rampPow = 2 * LIP_KEEP * (ramp + grow) / ramp;
+  f.rampPow = 2 * (f.head ? HEAD_KEEP : LIP_KEEP) * (ramp + grow) / ramp;
 }
 
-/** The wedge along the run: 0 on the run-in track, curving up to the lip, cut off behind it. */
+/** The straight lip at the top of a crew's transition, m: the last metres of a take-off do not bend, or they tip the rider backwards (a kick at the end). */
+const LIP_STRAIGHT = 1.5;
+/** Behind the lip the wedge is cut straight down, over this many metres. */
+export const LIP_FACE = 0.35;
+
+/**
+ * The wedge along the run: 0 on the run-in track, one even bend up from it, then a short straight lip, cut
+ * off behind it. The lip points where the curve h = height (r / ramp)^rampPow, which it was sized and flown
+ * as, points at its end.
+ */
 export function kickerProfile(f: Feature, u: number): number {
   const r = u - f.runIn!, ramp = f.inRun - f.runIn!;
   if (r <= 0) return 0;
-  if (r < ramp) return f.height * (r / ramp) ** (f.rampPow ?? 2);
-  return r < ramp + 0.8 ? f.height * (1 - (r - ramp) / 0.8) : 0;
+  if (r > ramp) return r < ramp + LIP_FACE ? f.height * (1 - (r - ramp) / LIP_FACE) : 0;
+  // (a campaign track's own kickers keep the snow that medals, best runs and ghosts were ridden on, to the end: straight
+  // from one whole metre of s to the next)
+  if (f.wedge !== undefined) {
+    const curve = (x: number): number => (x <= 0 ? 0 : f.height * (x / ramp) ** (f.rampPow ?? 2)), i = Math.floor(f.s + u) - f.s, a = curve(i - f.runIn!);
+    return a + (curve(i + 1 - f.runIn!) - a) * (u - i);
+  }
+  // (`up` rise per metre at the lip; the bend is as long as brings the straight end up to it and to the height)
+  const p = f.rampPow ?? 2, up = (p * f.height) / ramp, straight = Math.min(0.5 * (ramp / p), Math.max(LIP_STRAIGHT, (2 * ramp) / p - ramp)), bend = 2 * (ramp / p - straight), left = ramp - r;
+  if (left <= straight) return f.height - up * left;
+  const x = bend - (left - straight);
+  return x <= 0 ? 0 : (up * x * x) / (2 * bend);
+}
+
+/** How much of a kicker's wedge stands `dl` metres off its middle, 0..1: all of it between its walls, which drop straight to the snow beside it. */
+export function wedgeAcross(f: Feature, dl: number): number {
+  const x = (wedgeHalf(f) - Math.abs(dl)) / wallFall(f);
+  return x <= 0 ? 0 : x >= 1 ? 1 : x;
 }
 
 /** A built landing's snow lies even this far to either side of the kicker's middle, m. */
 export const LAND_HALF = 4.5;
 /** Metres below the lip over which a landing opens out from the wedge's width to that. */
 export const LAND_OPEN = 30;
+/** Its sides ease off this much wider with every metre: slower, and on a cross slope it stands there as a wall; faster, and it rises like a step before whoever rides by. */
+export const LAND_SIDES = 0.3;
 /** The snow heaped up for f's landing v metres past its lip, along its middle, m. */
 export function landingRise(f: Feature, v: number): number {
   const land = f.land;
   if (!land || v < 0 || v >= land.length - 1) return 0;
   const i = Math.floor(v);
-  return land[i]! + (land[i + 1]! - land[i]!) * (v - i);
+  // (it comes up behind the wedge's cut face: whole at the lip it stood over it as a sharp comb)
+  return (land[i]! + (land[i + 1]! - land[i]!) * (v - i)) * Math.min(1, v / LIP_FACE);
 }
 
 // --- Monster kickers ---------------------------------------------------------------------------
@@ -333,7 +363,7 @@ const M_START = 8, M_LEN = 246, M_LIP = 105;
 export const M_TRACK = 8, M_WEDGE = 10, M_LAND = 16, M_EDGE = 28;
 /** How far a monster's wedge walls fall away to the sides, metres. */
 /** A monster wedge's side walls fall over the last M_WALL metres inside M_WEDGE (crisp, like a crew-cut kicker's). */
-const M_WALL = 1.2;
+const M_WALL = 0.6;
 /** The cut face under the lip, metres; the knuckle's first slope (rise per metre). */
 const M_KNUCKLE = 0.25;
 /**
@@ -553,8 +583,7 @@ export function monsterGround(f: Feature, u: number): number {
 export function monsterWedge(f: Feature, u: number, dl: number): number {
   const t = f.sculpt!, i = Math.max(0, Math.min(M_LEN - 1, Math.floor(u))), o = M_LEN + 1;
   const h = t[o + i]! + (t[o + i + 1]! - t[o + i]!) * (u - i), ad = Math.abs(dl);
-  // (its walls fall away over the last M_WALL inside the wedge, like any kicker's: KickerRenderer draws them crisp from M_WEDGE)
-  return h <= 0 || ad >= M_WEDGE ? 0 : ad <= M_WEDGE - M_WALL ? h : h * smooth01(1 - (ad - M_WEDGE + M_WALL) / M_WALL);
+  return h <= 0 || ad >= M_WEDGE ? 0 : h * wedgeAcross(f, dl);
 }
 
 /** Half the width of a kicker's wedge (a monster's landing is wider than its wedge). */
@@ -569,8 +598,8 @@ export function wedgeHalf(f: Feature): number {
 export function wallFall(f: Feature): number {
   return f.sculpt ? M_WALL : KICKER_WALL;
 }
-/** A backcountry kicker's side walls fall over this many metres. */
-export const KICKER_WALL = 0.45;
+/** A backcountry kicker's side walls fall over this many metres: cut with a shovel, near upright. */
+export const KICKER_WALL = 0.3;
 /** How high a kicker's wedge stands over the ground under it at u metres along it. */
 export function wedgeRise(f: Feature, u: number): number {
   return f.sculpt ? monsterWedge(f, u, 0) : kickerProfile(f, u);

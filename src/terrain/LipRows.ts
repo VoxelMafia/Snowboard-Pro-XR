@@ -1,13 +1,15 @@
-import { wedgeHalf } from './BackcountryKickers';
+import { LIP_FACE, wallFall, wedgeHalf } from './BackcountryKickers';
 import type { Feature, FeaturePlacer } from './FeaturePlacer';
 
 /**
- * Where a take-off's edge stands in the snow the rider rides: on the last whole metre at or before its
- * lip (the ridden snow has a height every metre; a lip a hand's breadth short of the next one ends on that),
- * or the first one after it where a table's deck or a hip's landing carries on level from the lip.
+ * Where a take-off's edge stands in the snow the rider rides: a crew's kicker ends exactly at its lip
+ * (FeaturePlacer.kickerWedge), any other on the last whole metre at or before it (the heightfield has a height
+ * every metre; a lip a hand's breadth short of the next one ends on that), or the first one after it where a
+ * table's deck or a hip's landing carries on level from the lip.
  */
 export function lipCrest(f: Feature): number {
   const lip = f.s + f.inRun;
+  if (f.runIn !== undefined) return lip;
   return f.kind === 'tabletop' || f.kind === 'hip' ? Math.ceil(lip - 0.1) : Math.floor(lip + 0.1);
 }
 
@@ -44,10 +46,28 @@ export class LipRows {
       if (d <= -step / 2 || d > 1.5 * step + 1) continue;
       if (Math.abs(l - f.lateral) >= (f.runIn === undefined ? f.width / 2 + 3 : wedgeHalf(f))) continue;
       if (d <= step / 2) return c;
+      // (a kicker's face is cut straight down; a monster's runs out into its landing)
+      if (fine) { if (!f.sculpt && d <= 1.5 * step) return c + LIP_FACE; continue; }
       // (a table's deck and a hip's landing carry on from the edge: only a step has a face)
       if (f.kind === 'tabletop' || f.kind === 'hip') continue;
       if (step >= 1 ? d <= 1.5 * step : d > 1 - step / 2 && d <= 1 + step / 2) return c + 1;
     }
     return s;
+  }
+
+  /**
+   * The lateral a vertex of a kicker's patch at (s, l), in columns `step` metres apart, is drawn at: the column nearest
+   * the top edge of a side wall stands on it, the next one out at the wall's foot, so both walls are cut alike and straight.
+   */
+  across(s: number, l: number, step: number): number {
+    for (const f of this.hits) {
+      if (f.runIn === undefined || s < f.s + f.runIn - 0.5 || s > f.s + f.inRun + 1.5 * step + LIP_FACE) continue;
+      const foot = wedgeHalf(f), edge = foot - wallFall(f), dl = l - f.lateral, d = Math.abs(dl) - edge - 1e-6, side = dl < 0 ? -1 : 1;
+      if (d <= -step / 2 || d > Math.max(1.5 * step, foot - edge)) continue;
+      // (a wall wider than a column: those in between lie on it where they are)
+      if (d <= step / 2) return f.lateral + side * edge;
+      if (d > foot - edge - step / 2 || foot - edge < step) return f.lateral + side * foot;
+    }
+    return l;
   }
 }
