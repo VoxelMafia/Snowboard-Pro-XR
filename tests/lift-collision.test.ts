@@ -187,6 +187,45 @@ describe('lift stations are solid', () => {
     }
   });
 
+  it('the snow banked up to a ramp is ground: landed on, and ridden up onto from the side', () => {
+    for (const kind of ['gondola', 'chair'] as const) for (const top of [true, false]) {
+      const d = new Scene(kind, top).way.decks[top ? 2 : 3]!, c = Math.cos(d.yaw), sn = Math.sin(d.yaw);
+      const place = (u: number, v: number): THREE.Vector3 => new THREE.Vector3(d.x + u * c + v * sn, 0, d.z - u * sn + v * c);
+      const meshes = (new Scene(kind, top).way as unknown as { ramps: { pos: Float64Array } }).ramps.pos;
+      let tried = 0;
+      for (const side of [-1, 1]) for (const u of [-0.7, -0.3, 0.1]) {
+        const g = new Scene(kind, top), s = g.physics.state, gs: GroundSample = { height: 0, normal: new THREE.Vector3(), surface: 'groomer' };
+        const bed = d.y + u * d.hw * d.tilt!, on = place(u * d.hw, side * (d.hd + 1)), out = place(u * d.hw, side * (d.hd + 6)), up = place(0, side).sub(place(0, 0));
+        if (bed - height(on.x, on.z) < 1.5) continue; // (the bank is low here)
+        tried++;
+        const bank = g.ground.sample(on.x, on.z, gs).height;
+        expect(bed - bank).toBeCloseTo(d.bank!, 5);
+        expect(gs.normal.dot(up)).toBeGreaterThan(0.5); // it leans outward
+        // It is where it is drawn: some corner of the bank's foot is under the snow, none of it hangs in the air.
+        for (let i = 0; i < meshes.length; i += 3) {
+          const x = meshes[i]! - d.x, z = meshes[i + 2]! - d.z, along = x * c - z * sn, across = x * sn + z * c;
+          if (Math.abs(along) > d.hw || Math.abs(across) < d.hd + 0.3 || Math.abs(across) > d.hd + 12 || Math.abs(meshes[i + 1]! - d.y) > 12) continue;
+          expect(meshes[i + 1]!).toBeLessThan(height(meshes[i]!, meshes[i + 2]!) + 0.05);
+        }
+        // Dropped onto it.
+        g.physics.dropFrom(on.clone().setY(bank + 2), up.clone().negate(), new THREE.Vector3(0, -5, 0));
+        let deep = 0;
+        const watch = (): void => { deep = Math.max(deep, g.ground.sample(s.position.x, s.position.z, gs).height - s.position.y); };
+        g.run(1, watch);
+        expect(deep, `${kind} ${side} ${u}`).toBeLessThan(0.45);
+        // Ridden at from the side.
+        for (const speed of [5, 11, 18]) {
+          g.physics.reset(out.x, out.z, -up.x, -up.z, speed, false, height(out.x, out.z));
+          deep = 0;
+          g.run(1.2, watch);
+          expect(deep, `${kind} ${side} ${u} at ${speed} m/s`).toBeLessThan(0.45);
+        }
+        expect(g.falls, `${kind} ${side} ${u}`).toBe(0);
+      }
+      if (top) expect(tried, kind).toBeGreaterThan(0);
+    }
+  });
+
   it('towers are solid all the way up', () => {
     const g = new Scene('gondola', true), w = g.way as unknown as { towerX: Float64Array; towerY: Float64Array; towerZ: Float64Array };
     for (const up of [0.2, 3, 8]) {

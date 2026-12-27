@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import type { BailReason, EventBus, GameEvents, GrabKind, LandingEvent } from '../core/EventBus';
 import type { Ground, GroundSample } from '../terrain/Ground';
+import { type BlockFaces, type BlockMeeting, meetBlock, STANDS } from '../terrain/SeracBlock';
 import type { RiderInputState } from './Biomechanics';
 import { Bindings } from './Bindings';
 import type { StuntKind } from './Stunts';
@@ -341,7 +342,7 @@ export interface ObstacleProvider {
 }
 
 /** A rock as the board meets it: a dome of `radius` round (x, z) that tops out at height `top` (world). */
-export interface RockBody { x: number; z: number; radius: number; top: number; /** Glacier ice, not granite. */ ice?: boolean }
+export interface RockBody { x: number; z: number; radius: number; top: number; /** Glacier ice, not granite. */ ice?: boolean; /** A cut block instead of a dome: its faces (terrain/SeracBlock). */ block?: BlockFaces | null }
 
 export interface RailContact {
   rail: Rail;
@@ -2327,21 +2328,30 @@ export class SnowboardPhysics {
    * A rock is a solid dome, not a wall: the board climbs what is below the knees, slides over the top,
    * or is turned along the flank. Only speed straight into it that legs and body cannot take is a crash.
    */
+  private readonly met: BlockMeeting = { y: 0, top: 0, nx: 0, ny: 0, nz: 0, out: 0 };
   private touchRock(k: RockBody, input: RiderInputState, dt: number): void {
     const s = this.state, c = this.cfg;
-    const reach = k.radius + 0.3;
     const vh = Math.hypot(s.velocity.x, s.velocity.z);
-    let nx = s.position.x - k.x, nz = s.position.z - k.z;
-    const d = Math.hypot(nx, nz);
-    if (d > 1e-3) { nx /= d; nz /= d; }
-    else { nx = -s.velocity.x / Math.max(vh, 0.1); nz = -s.velocity.z / Math.max(vh, 0.1); }
     const y = s.position.y + (s.grounded ? this.sinkDistance : 0);
-    const tall = Math.max(0.05, k.top - this.gs.height);
-    const x = Math.min(1, d / reach), root = Math.sqrt(Math.max(0.02, 1 - x * x));
-    const dome = this.gs.height + tall * root;
+    // Its height under the rider, its top, the way out of it, and how far that is sideways.
+    let dome: number, top: number, nx: number, nz: number, up: number, out: number;
+    if (k.block) {
+      const m = this.met;
+      if (!meetBlock(k.block, s.position.x, y, s.position.z, 0.3, 0.05, m)) return;
+      dome = m.y; top = m.top; nx = m.nx; nz = m.nz; up = m.ny; out = Math.min(0.25, m.out);
+    } else {
+      const reach = k.radius + 0.3;
+      nx = s.position.x - k.x; nz = s.position.z - k.z;
+      const d = Math.hypot(nx, nz);
+      if (d > 1e-3) { nx /= d; nz /= d; }
+      else { nx = -s.velocity.x / Math.max(vh, 0.1); nz = -s.velocity.z / Math.max(vh, 0.1); }
+      const tall = Math.max(0.05, k.top - this.gs.height);
+      const x = Math.min(1, d / reach), root = Math.sqrt(Math.max(0.02, 1 - x * x));
+      dome = this.gs.height + tall * root; top = k.top; up = 1 / Math.hypot(1, (tall * x) / (reach * root)); out = reach - d;
+    }
     if (y > dome + 0.05) return; // flying over it
-    const climb = Math.max(0, Math.min(1, (1.3 - (k.top - y)) / 0.7));
-    const ny = Math.max(1 / Math.hypot(1, (tall * x) / (reach * root)), 0.9 * climb);
+    const climb = Math.max(0, Math.min(1, (1.3 - (top - y)) / 0.7));
+    const ny = Math.max(up, 0.9 * climb);
     const nh = Math.sqrt(Math.max(0, 1 - ny * ny));
     const into = -(s.velocity.x * nx * nh + s.velocity.z * nz * nh + s.velocity.y * ny);
     // Legs take a push from below far better than the body takes one from the front.
@@ -2351,7 +2361,7 @@ export class SnowboardPhysics {
       this.bail('rock', !!k.ice);
       return;
     }
-    const over = ny > 0.35;
+    const over = ny > STANDS;
     if (over && s.grounded) { this.leaveGround(input, true); s.spinMomentum = this.flipMomentum = this.thrownSpin = this.thrownFlip = 0; }
     if (into > 0) {
       const was = Math.atan2(s.velocity.x, s.velocity.z);
@@ -2367,7 +2377,7 @@ export class SnowboardPhysics {
     }
     // Out of the stone: up onto it where it can be ridden, sideways off a face.
     if (over) s.position.y += (dome - s.position.y) * Math.min(1, dt * 30);
-    else { s.position.x += nx * (reach - d); s.position.z += nz * (reach - d); }
+    else { s.position.x += nx * out; s.position.z += nz * out; }
     if (this.rockRest <= 0) {
       const e = this.evRock;
       e.strength = Math.max(0.15, Math.min(1, into / limit));

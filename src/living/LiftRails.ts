@@ -83,7 +83,7 @@ export class LiftRails implements RailProvider {
 }
 
 /** A level floor to ride on: a world rectangle (centre, yaw, half sizes) at height y. */
-export interface Deck { x: number; z: number; yaw: number; hw: number; hd: number; y: number; /** Rise per metre along its own x (a ramp). */ tilt?: number }
+export interface Deck { x: number; z: number; yaw: number; hw: number; hd: number; y: number; /** Rise per metre along its own x (a ramp). */ tilt?: number; /** Snow is banked up to it on both sides, falling this much per metre. */ bank?: number }
 
 export interface DeckSource { readonly decks: readonly Deck[] }
 
@@ -105,10 +105,13 @@ export class DeckGround implements Ground {
         const d = ds[k]!;
         const tilt = d.tilt ?? 0;
         if (!(d.y + Math.abs(tilt) * d.hw > out.height)) continue;
-        const dx = x - d.x, dz = z - d.z, c = Math.cos(d.yaw), s = Math.sin(d.yaw), along = dx * c - dz * s;
-        if (Math.abs(along) > d.hw || Math.abs(dx * s + dz * c) > d.hd || !(d.y + along * tilt > out.height)) continue;
-        out.height = d.y + along * tilt;
-        if (!out.heightOnly) { out.normal.set(-tilt * c, 1, tilt * s).normalize(); out.surface = 'groomer'; out.depth = 0; }
+        const dx = x - d.x, dz = z - d.z, c = Math.cos(d.yaw), s = Math.sin(d.yaw), along = dx * c - dz * s, across = dx * s + dz * c;
+        const past = Math.max(0, Math.abs(across) - d.hd), bank = d.bank ?? 0, y = d.y + along * tilt - past * bank;
+        if (Math.abs(along) > d.hw || (past > 0 && !bank) || !(y > out.height)) continue;
+        out.height = y;
+        if (out.heightOnly) continue;
+        const side = past > 0 ? (across > 0 ? bank : -bank) : 0;
+        out.normal.set(side * s - tilt * c, 1, tilt * s + side * c).normalize(); out.surface = 'groomer'; out.depth = 0;
       }
     }
     if (this.solids && out.probeY !== undefined) this.solids.roof(x, z, out);

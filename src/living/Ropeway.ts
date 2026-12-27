@@ -136,13 +136,15 @@ const DEEP = 60;
 const GUESTS = 7;
 /** The longest ramp, m. */
 const RAMP = 24;
+/** Snow is banked up to a ramp this steeply on both sides, m per m: ridden up onto as well as down. */
+const BANK = 0.9;
 /** The drawn builds, near to far, and how far each reaches (m): towers and carriers, then terminals. */
 const DESKTOP: readonly Detail[] = ['fine', 'light', 'far'], HEADSET: readonly Detail[] = ['light', 'far'];
 const REACH = { desktop: [55, 230, 1e9], headset: [42, 1e9] }, REACH_TERMINAL = { desktop: [80, 280, 1e9], headset: [75, 1e9] };
 
 export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
   /** The two terminal decks and then their ramps, to ride on (DeckGround). */
-  readonly decks: Deck[] = [0, 1, 2, 3].map(() => ({ x: 0, y: -1e9, z: 0, yaw: 0, hw: 0, hd: 0, tilt: 0 }));
+  readonly decks: Deck[] = [0, 1, 2, 3].map(() => ({ x: 0, y: -1e9, z: 0, yaw: 0, hw: 0, hd: 0, tilt: 0, bank: 0 }));
   readonly group = new THREE.Group();
   /** What can be ridden: ropes and copings (LiftRails). */
   readonly rails: Rail[] = [];
@@ -715,7 +717,7 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
       // (the ramp's own +x leads away from the terminal)
       const c = Math.cos(f.yaw), s = Math.sin(f.yaw), wx = m * ox * c + oz * s, wz = -m * ox * s + oz * c;
       d.x = this.p.x; d.z = this.p.z; d.yaw = Math.atan2(-wz, wx); d.hw = long / 2; d.hd = wide / 2;
-      d.y = f.y - (grade * long) / 2; d.tilt = -grade;
+      d.y = f.y - (grade * long) / 2; d.tilt = -grade; d.bank = BANK;
       if (best < 0.32) return;
     }
   }
