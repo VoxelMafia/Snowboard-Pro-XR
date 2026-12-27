@@ -614,10 +614,15 @@ export class Ropeway implements LiftRailSource, DeckSource {
     return k;
   }
 
-  /** Every build of every part is drawn once, as nothing, while the line is still far: none is sent to the graphics card first in mid-ride. */
+  /** Every build of every part is drawn once, as nothing, while the line is still far: none is sent to the graphics card first in mid-ride. Then none is drawn until the line has its place. */
   private warmUp(): void {
     const t = this.warm++, deep = this.hows.length;
-    if (t >= deep * 2 + 1) return;
+    if (t > deep * 2) {
+      if (t > deep * 2 + 1) return;
+      for (const m of this.towers) m.show(0);
+      for (const c of [...this.terminals, ...this.carriers]) { c.solid.show(0); c.glass?.show(0); }
+      return;
+    }
     for (const s of this.terminals) {
       const wear = s.wear[t >= deep ? s.wear.length - 1 : 0]![t % deep]!;
       s.solid.mesh.geometry = wear.solid; if (wear.glass) s.glass.mesh.geometry = wear.glass;
