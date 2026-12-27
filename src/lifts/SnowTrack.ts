@@ -29,6 +29,7 @@ export class SnowTrack {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); // (filled as it is laid, but there from the start: without one its shader, made ahead, is another)
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 4)); g.setIndex(index);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
     this.mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: corduroy(), vertexColors: true, roughness: 0.92, side: THREE.DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
@@ -86,6 +87,7 @@ export class SnowRamp {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setIndex(index);
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); // (as above)
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
     this.mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xf1f5fb, roughness: 0.88, side: THREE.DoubleSide }));
     this.mesh.receiveShadow = true;
