@@ -162,7 +162,7 @@ export class MountainPlacer extends FeaturePlacer {
   override mountainRelief(s: number, l: number): number {
     const h = super.mountainRelief(s, l) + this.shape.ridge(s, l) + this.shape.ribs(s, l) + this.shape.carve(s, l, this.laying);
     // (the hits were laid out before the hollows had their ways out, and stay where they are)
-    return this.laying ? h : this.shape.letOut(s, l, h);
+    return this.laying ? h : this.shape.letOut(s, l, h) + this.shape.bends(s, l);
   }
 
   override snowDepth(s: number, l: number): number {

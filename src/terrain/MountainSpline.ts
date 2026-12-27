@@ -21,6 +21,7 @@ export class MountainSpline extends SlopeSpline {
     super(opts);
     this.winding = winding ? new Winding() : null;
     this.shape = new MountainShape(opts.seed);
+    this.shape.winding = this.winding;
     this.shape.bind({ y: (s) => this.y(s), sAt: (f) => this.sAt(f), fAt: (s) => -this.z(s) });
   }
 

@@ -19,6 +19,10 @@ const WIDE = 0.55, WIDE_LONG = 2300, SHORT = 0.17, SHORT_LONG = 1370;
 const CORE = 300;
 /** The tilt has faded away this far out, as a share of the way down (the ridges stand at 0.78 at least), and this far at most. */
 const EDGE = 0.66, EDGE_MAX = 1700;
+/** A shoulder stands on the inside of every bend: so high in the sharpest, m; it begins BESIDE m off the line, has its crest CREST m off and has run out OUTER m off. On the outside the snow curls up this share of it. */
+const TALL = 40, BESIDE = 45, CREST = 270, OUTER = 660, CURL = 0.35;
+/** Radians a metre the line turns where it turns hardest. */
+const SHARPEST = 0.0022;
 /** Past here the mountain winds no more, metres. (Nobody has ridden a quarter of it.) */
 const END = 80000;
 
@@ -43,6 +47,20 @@ export class Winding {
     if (r <= FROM) return 0;
     const x = r - FROM, on = smooth(x / BUILD) * (1 - smooth((r - END + 4000) / 3000));
     return on * (WIDE * Math.sin((x * 2 * Math.PI) / WIDE_LONG) + SHORT * Math.sin((x * 2 * Math.PI) / SHORT_LONG));
+  }
+
+  /**
+   * What the bends add to the ground f metres down a face and u metres right of its middle, m. The mountain has a
+   * reason to turn: a shoulder comes down from the side it turns to, the way goes round its foot, and what lies
+   * behind it is seen only from there. Nothing beside the line itself, nor out where the gullies begin.
+   */
+  shoulder(f: number, u: number): number {
+    const a = Math.abs(u);
+    if (a <= BESIDE || a >= OUTER || f <= FROM) return 0;
+    const bend = ((this.swing(f + 20) - this.swing(f - 20)) / 40 / SHARPEST) * Math.sign(u), tall = TALL * Math.min(1, Math.abs(bend)) * (bend > 0 ? 1 : CURL);
+    // (its crest wanders, or it would stand there like a dam)
+    const crest = CREST + 45 * Math.sin(f / 97 + (u > 0 ? 0 : 2)) + 25 * Math.sin(f / 41);
+    return tall * (a < crest ? smooth((a - BESIDE) / (crest - BESIDE)) : 1 - smooth((a - crest) / (OUTER - crest)));
   }
 
   /** The same against the ring it crosses there. */

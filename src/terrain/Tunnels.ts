@@ -90,6 +90,8 @@ export interface Tunnel {
   more?: boolean;
   /** An arch of a dream line (src/dream/arches.ts), there after everything else is laid out. */
   dream?: boolean;
+  /** One that sweeps wide (Tunnels.sweeping): which way it swings first, and how far its floor dips on the way, m. */
+  sweep?: { turn: 1 | -1; dips: number };
   /** A short straight tunnel through a slim spur of its own (the needle's eye below another's exit, or a roof kicker). */
   slim?: boolean;
   /**
@@ -192,6 +194,16 @@ const KINDS = [
   { len: 140, max: 140, amp: 8, waves: 2, hump: 16, dig: 0, routes: 1, hall: false, long: false },
   { len: 78, max: 78, amp: 6, waves: 1, hump: 16, dig: 0, routes: 1, hall: false, long: false },
 ] as const;
+/**
+ * Tunnels.sweeping: a spur of this length swings so far off its line (the first of these there is room for), in
+ * so many curves. As laid out (KINDS) it swings 8 m in a tube 13 m wide, and a rider looks straight through it. No
+ * curve is tighter than 60 m: BANK_MAX holds 18 m/s there.
+ */
+const SWEEPS: Readonly<Record<number, { waves: number; amps: readonly number[] }>> = {
+  340: { waves: 3, amps: [21, 17, 13] }, 210: { waves: 2, amps: [18, 15, 12] }, 140: { waves: 1, amps: [26, 20, 15, 11] }, 78: { waves: 1, amps: [10, 8] },
+};
+/** And its floor dips so far, m, about this often, m. */
+const DIPS = 1.8, DIP_LONG = 62;
 /** Systems a section's band may hold side by side (on free lines far enough apart). */
 const PER_BAND = 3;
 /**
@@ -239,6 +251,15 @@ const DUG_OFFSETS = [-60, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 60];
 
 /** Ground heights: the ridden snow surface. */
 export type HeightFn = (s: number, l: number) => number;
+
+/** A spur that sweeps wide, as it was laid out. */
+function asLaid(t: Tunnel): Tunnel {
+  if (!t.sweep) return t;
+  const kind = KINDS.find((q) => q.dig === 0 && q.len === t.sb - t.sa)!, w = { ...t, amp: kind.amp, waves: kind.waves, prof: null };
+  delete w.sweep;
+  return w;
+}
+const NONE: readonly Tunnel[] = [];
 
 function smooth01(x: number): number { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); }
 /** 0..1 with no kink in its curve either (a gallery's sweep). */
@@ -364,7 +385,7 @@ export class Tunnels {
     const key = this.key(k, b);
     if (this.cache.has(key)) return;
     this.keep(this.cache, key, list);
-    if (!this.zones.has(key)) this.keep(this.zones, key, list.some((t) => t.more) ? list.filter((t) => !t.more) : list);
+    if (!this.zones.has(key)) this.keep(this.zones, key, list.some((t) => t.more || t.sweep) ? list.filter((t) => !t.more).map(asLaid) : list);
   }
   private sent = false;
 
@@ -403,9 +424,52 @@ export class Tunnels {
       const u = again ? this.fitMore(k, b, fill.open, 2, list) : null;
       if (u) list = [...list, u];
     }
+    if (this.sweeping && this.designing === 0 && list.length > 0) { const all = list; list = all.map((t) => this.swept(k, b, t, all)); }
     this.keep(this.cache, key, list);
     return list;
   }
+
+  /** Do the spurs wind in wide sweeps (?winds=1)? Set before anything is laid out. */
+  sweeping = false;
+
+  /** A spur in as wide a sweep as the hits, roads and tunnels beside it leave room for. (A copy: hits are laid out round it as it was.) */
+  private swept(k: number, b: number, t: Tunnel, all: readonly Tunnel[]): Tunnel {
+    const to = SWEEPS[t.sb - t.sa];
+    if (!to || t.slim || t.gorge || t.bore || t.dig > 0 || t.hump <= 0) return t;
+    const hits = t.more ? this.fp.lined(k, b) : [...this.fp.laidOut(k, b), ...this.fp.laidOut(k + 1, b)], others = [...(k > 0 ? this.zoned(k - 1, b) : NONE), ...all, ...this.zoned(k + 1, b)];
+    const first = hash2(this.seed ^ 0x5e3d, this.key(k, b)) & 1 ? 1 : -1, was = this.spurHalf(t);
+    for (const amp of to.amps) {
+      const w: Tunnel = { ...t, amp, waves: to.waves, prof: null }, wide = this.spurHalf(w);
+      if (Math.abs(t.l - this.fp.bandCenter(b)) + wide > BAND_HALF) continue;
+      if (hits.some((f) => {
+        if (AREA_KINDS.has(f.kind) || f.s - 6 > t.sb + CLEAR || f.s + Math.max(2, f.length) + 6 < t.sa - CLEAR) return false;
+        const off = Math.abs(f.lateral - t.l) - f.width / 2;
+        return SHAPED_KINDS.has(f.kind) ? off < wide + CLEAR && off >= was : SINKING_KINDS.has(f.kind) && off < amp + TUBE_W + 3 + CLEAR;
+      })) continue;
+      if (others.some((q) => q.id !== t.id && q.sa < t.sb + 12 && q.sb > t.sa - 12 && Math.abs(q.l - t.l) < this.sideOf(q) + wide + 4)) continue;
+      if (!this.roadClear(t.sa, t.sb, t.l, wide)) continue;
+      for (const turn of [first, -first] as (1 | -1)[]) {
+        w.sweep = { turn, dips: DIPS };
+        if (this.smoothAlong(w)) return w;
+      }
+    }
+    return t;
+  }
+
+  /** Is the ground along a sweep's own line fit for a tube: no hard lean across it, no step in it? */
+  private smoothAlong(t: Tunnel): boolean {
+    let was = NaN;
+    for (let u = 0; u <= t.sb - t.sa; u += 6) {
+      const s = t.sa + u, c = this.lineOf(t, s), y = this.laidAt(s, c);
+      if (Math.abs(this.laidAt(s, c + TUBE_W) - this.laidAt(s, c - TUBE_W)) > 2 * TUBE_W * 0.45) return false;
+      if (!Number.isNaN(was) && (was - y) / (6 * Math.cos(this.fp.pitchAt(s))) > Math.tan(MAX_GRADE)) return false;
+      was = y;
+    }
+    return true;
+  }
+
+  /** Where a spur's floor is measured at s: down its line, or along the curves of one that sweeps wide of it. */
+  private lineOf(t: Tunnel, s: number): number { return t.sweep ? t.l + this.weave(t, Math.max(0, Math.min(t.sb - t.sa, s - t.sa))) : t.l; }
 
   /** The tunnels section (k, b) has from its zone: what its hits are laid out round. */
   zoned(k: number, b: number): readonly Tunnel[] {
@@ -999,7 +1063,7 @@ export class Tunnels {
     const prof = (t.prof ??= this.profileOf(t));
     const x = Math.min(len / PROF_STEP, Math.max(0, u / PROF_STEP)) + PROF_PAD, i = Math.min(Math.floor(x), prof.length / 2 - 2), f = x - i;
     const even = prof[i * 2]! + (prof[i * 2 + 2]! - prof[i * 2]!) * f, old = prof[i * 2 + 1]! + (prof[i * 2 + 3]! - prof[i * 2 + 1]!) * f;
-    const laid = Math.min(Math.max(even, old - CHORD_DIG), old + Math.max(0, this.humpOf(t, s, t.l) - TUBE_H - 2));
+    const laid = Math.min(Math.max(even, old - CHORD_DIG), old + Math.max(0, this.humpOf(t, s, this.lineOf(t, s)) - TUBE_H - 2));
     return snow + (laid - snow) * w;
   }
 
@@ -1014,7 +1078,8 @@ export class Tunnels {
     const a = new Float64Array(n), b = new Float64Array(n), out = new Float64Array(2 * n);
     for (let i = 0; i < n; i++) {
       const s = t.sa + (i - PROF_PAD) * PROF_STEP;
-      a[i] = out[i * 2 + 1] = this.fp.surfaceHeight(s, t.l) - this.humpOf(t, s, t.l);
+      const l = this.lineOf(t, s);
+      a[i] = out[i * 2 + 1] = this.fp.surfaceHeight(s, l) - this.humpOf(t, s, l);
     }
     for (let pass = 0; pass < 2; pass++) {
       const src = pass === 0 ? a : b, dst = pass === 0 ? b : a;
@@ -1074,6 +1139,7 @@ export class Tunnels {
     const sep = 2 * t.amp * Math.abs(sn), ends = smooth01((u - 12) / 36) * smooth01((len - u - 12) / 36);
     const cross = t.amp > 0 && t.routes.length > 1 ? smooth01((SEP_FREE - sep) / (SEP_FREE - 2 * TUBE_W - 2)) * ends : 0;
     o.rise = t.dig > 0 ? (r.lifted ? UP : -DIVE) * cross : r.lifted ? LIFT * cross : 0;
+    if (t.sweep) o.rise -= t.sweep.dips * (0.5 - 0.5 * Math.cos((2 * Math.PI * Math.round(len / DIP_LONG) * u) / len));
     o.w = TUBE_W; o.ht = TUBE_H; o.hall = 0;
     if (t.dig > 0) {
       // The exit kicker: up out of the open cut at the end and off its lip, out over the slope.
@@ -1157,7 +1223,7 @@ export class Tunnels {
     const len = t.sb - t.sa;
     if (t.amp <= 0) return 0;
     const env = smooth01(u / WEAVE_IN) * smooth01((len - u) / WEAVE_IN);
-    return t.amp * Math.sin((Math.PI * t.waves * u) / len) * env;
+    return (t.sweep ? t.sweep.turn : 1) * t.amp * Math.sin((Math.PI * t.waves * u) / len) * env;
   }
 
   /** The bank's lift at l: the tube tilts round a line just inside its middle (pivoting at the inside wall raised the outside roof up under the snow's skin), m. */
