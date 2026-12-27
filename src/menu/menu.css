@@ -168,9 +168,9 @@
 .menu[data-device=touch] .keys, .menu[data-device=pad] .keys:not(.for-pad), .menu:not([data-device=pad]) .keys.for-pad { display: none; }
 .ride-hint {
   position: fixed; left: 50%; bottom: calc(7vh + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 12; pointer-events: none; white-space: pre; color: #fff;
-  font: 600 clamp(16px, 2.1vh, 30px)/1.6 system-ui, sans-serif; text-shadow: 0 1px 3px rgba(8, 20, 40, .9), 0 0 14px rgba(8, 20, 40, .7); opacity: 0; transition: opacity .5s;
+  font: 600 clamp(16px, 2.1vh, 30px)/1.6 system-ui, sans-serif; text-shadow: 0 1px 3px rgba(8, 20, 40, .9), 0 0 14px rgba(8, 20, 40, .7); opacity: 0; transition: opacity .15s;
 }
-.ride-hint.on { opacity: 1; }
+.ride-hint.on { opacity: 1; transition: opacity .5s; }
 .ride-hint kbd { display: inline-block; min-width: 1.5em; padding: 0 .4em; box-sizing: border-box; font: 700 .9em/1.6 system-ui, sans-serif; text-align: center; text-shadow: none; color: #0a1424; background: #fff; border-radius: .3em; }
 .ride-hint[data-hand=pad] kbd { border-radius: 1em; }
 /* (on the glass: under the rider, between the thumb on the left and the buttons on the right; upright above them) */
