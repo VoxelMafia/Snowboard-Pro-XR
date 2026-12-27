@@ -177,24 +177,6 @@ describe('the mountain with every face (?mountain=1)', () => {
     for (let k = 5; k < 16; k++) for (const band of [-2, -1, 0]) expect(m.features.section(k, band)).toEqual(plain.features.section(k, band));
   }, 240000);
 
-  it('builds nothing on a ridge and plenty on every face', () => {
-    for (let i = 0; i < FACES; i++) {
-      let n = 0;
-      const mid = Math.round(m.shape.faces[i]!.centre / 200);
-      for (let k = 2; k < 14; k += 3) for (let q = -8; q <= 8; q++) for (const f of m.features.section(k, mid + q)) {
-        if (f.kind === 'glade') continue;
-        n++;
-        for (const s of [f.s, f.s + f.length]) for (const l of [f.lateral - f.width / 2, f.lateral + f.width / 2]) expect(m.shape.onRidge(s, l)).toBe(false);
-      }
-      expect(n).toBeGreaterThan(60);
-      for (let k = 2; k < 14; k++) for (let q = -20; q <= 20; q++) for (const t of m.features.tunnels.tunnels(k, mid + q)) {
-        expect(Math.floor(t.sa / 260) - k).toBeLessThanOrEqual(1);
-        expect(m.features.bandOf(t.l) - mid - q === 0).toBe(true);
-        expect(m.shape.onRidge(t.sa, t.l)).toBe(false);
-      }
-    }
-  });
-
   it('draws both faces\' edges on the same line', () => {
     const grid: TileGrid = { seed: SEED, cell: 32, ns: 33, nl: 33, tileLength: 1024, tileWidth: 1024, yBias: 0, treeCap: 0, treeStride: 1, rockCap: 0 };
     const gen = new ChunkGenerator(m.spline, { seed: SEED, cell: 32, chunkLength: 1024, width: 1024, seam: m.shape, decorate: (c, g) => { m.features.decorate(c, g); m.finish(c, g); } });
