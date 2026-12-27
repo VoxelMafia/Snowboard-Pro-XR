@@ -288,7 +288,8 @@ export class PovBody {
     // The hand may be turned any way at the wrist: the sleeve's end lies along the forearm, not along the hand.
     this.z.set(0, 0, WRIST).applyQuaternion(glove.quaternion).add(glove.position);
     this.c.subVectors(this.elbow, this.z).normalize().applyQuaternion(this.back.copy(glove.quaternion).invert());
-    this.fingers.bend(i as 0 | 1, this.c);
+    const girth = Math.min(1.1, ka);
+    this.fingers.bend(i as 0 | 1, this.c, girth);
     this.c.multiplyScalar(CUFF_BACK - WRIST).applyQuaternion(glove.quaternion).add(this.z);
     // The forearm is the part the rider sees: it keeps its length whatever the reach, the pushes
     // out of the torso or the bend of the wrist did to the elbow. Any slack goes to the upper arm.
@@ -297,7 +298,7 @@ export class PovBody {
     // Only a hand far beyond the arm's reach (a tracking glitch) lets it give, and then only a little.
     const over = this.b.distanceTo(glove.position) / (ARM * ka);
     this.elbow.setLength((FORE - CUFF_BACK) * ka * Math.min(1.2, Math.max(1, Math.sqrt(over)))).add(this.c);
-    this.skin.arm(side, this.elbow, this.c, Math.min(1.1, ka));
+    this.skin.arm(side, this.elbow, this.c, girth);
   }
 
   /** Show or hide the whole body (third person: the avatar stands in). */
