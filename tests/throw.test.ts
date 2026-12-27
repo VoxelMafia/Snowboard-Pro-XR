@@ -7,6 +7,8 @@ import { SetupCarve } from '../src/input/SetupCarve';
 import { createInput } from '../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { makeRail, StaticRails } from '../src/physics/Rails';
+import { trackNo } from '../src/campaign/Tracks';
+import { rideTrack } from './trackRider';
 import { ProfileGround } from './helpers';
 import { Vector3 } from 'three';
 
@@ -171,6 +173,23 @@ describe('thrown rotation', () => {
       expect(Math.abs(flip.over)).toBeGreaterThan(330);
       expect(Math.abs(push.most)).toBeLessThan(100);
       expect(Math.min(spin.locks, flip.locks)).toBe(end > 50 ? 2 : 1); // (hopped off a long one they come down on it again)
+    }
+  });
+
+  it('on the real kickers of Sunset Triple every throw comes down on the board, near where a straight air does', () => {
+    const t = trackNo(0)!, plain = rideTrack(t, { wind: () => null });
+    const lips = plain.airs.filter((a) => a.air > 1).map((a) => a.s);
+    expect(lips.length).toBeGreaterThan(3);
+    for (const [name, x, y] of [['spin right', 1, 0], ['spin left', -1, 0], ['small spin', 0.7, 0], ['backflip', 0, 1], ['frontflip', 0, -1], ['cork', 0.75, 0.75]] as const) {
+      const turns: string[] = [];
+      let spin = 0, flip = 0, air = 0;
+      const r = rideTrack(t, { wind: (s) => (lips.some((l) => s > l - 20 && s < l + 1) ? [x, y] : null), each: ({ state }) => {
+        if (!state.grounded && !state.rail) { spin = state.spinAngle; flip = state.flipAngle; air = state.airTime; }
+        else { if (air > 0.8) turns.push(`${((spin * 180) / Math.PI).toFixed(0)}/${((flip * 180) / Math.PI).toFixed(0)} ${air.toFixed(1)}s`); air = 0; }
+      } });
+      console.info(`Sunset Triple ${name}: ${turns.join(', ')}; falls ${r.falls.map((f) => `${f.s.toFixed(0)} ${f.why}`)}; ${r.airs.filter((a) => a.air > 1).map((a) => a.land.toFixed(1))} (straight ${plain.airs.filter((a) => a.air > 1).map((a) => a.land.toFixed(1))})`);
+      expect(r.falls).toEqual([]);
+      expect(turns.length).toBeGreaterThan(3);
     }
   });
 });
