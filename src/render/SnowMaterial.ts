@@ -592,8 +592,9 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         // Glacier ice (aRock -1..0): serac faces and crevasse walls, the clear ice of render/IceMaterial.
         // Open water (aRock -2..-1, and below -2 how deep it is, 0..1 more): a tarn mirroring the sky,
         // rimmed with ice, turquoise over its shallow shelf and dark blue where it is deep.
-        // (the shore wanders a little between the mesh's vertices, so a small tarn is not a polygon)
-        float shoreWob = vRock < -0.001 ? (snowNoise(vSnowWorld.xz * 0.55) * 0.6 + snowNoise(vSnowWorld.xz * 1.9 + 7.3) * 0.4 - 0.5) * 0.7 : 0.0;
+        // (the shore wanders a little between the mesh's vertices, so a small tarn is not a polygon;
+        // up a tunnel's walls the same wander would run down in streaks)
+        float shoreWob = vRock < -0.001 && vRelief.x < 1.2 ? (snowNoise(vSnowWorld.xz * 0.55) * 0.6 + snowNoise(vSnowWorld.xz * 1.9 + 7.3) * 0.4 - 0.5) * 0.7 : 0.0;
         float waterAmt = smoothstep(1.25, 1.75, -vRock + shoreWob);
         // Tunnel ice (ice with aRelief.x 2..3): the ice of a tunnel's walls; the further past 2 the
         // thinner the roof, and the more daylight comes through it.

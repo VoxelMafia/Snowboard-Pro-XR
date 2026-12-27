@@ -83,13 +83,14 @@ export class TunnelMesher extends SurfaceNets {
     // Texture: across the floor by l as the grid has it; up the walls and over the vault unrolled
     // round the tube (else the snow's grain would stream down the walls in long streaks).
     const tn = this.tunnels.nearest(s, l, this.list);
-    let u = l, under = 0, dark = 0;
+    let u = l, under = 0, dark = 0, over = 0;
     if (tn) {
       const from = this.tunnels.fromMouth(tn, s), inside = smooth01((-yr - 0.5) / 2);
-      if (tn.cave) { u = hallGrain(l, y - this.tunnels.hallFloor(tn, s), inside); under = 1; }
+      if (tn.cave) { u = hallGrain(l, y - this.tunnels.hallFloor(tn, s), inside); under = 1; over = y - this.tunnels.hallFloorUnder(tn, s, l, y, y - yr); }
       else {
         const route = this.tunnels.routeNear(tn, s, l), up = y - this.tunnels.floorAt(tn, s, this.height, l, route);
         const ra = this.tunnels.at(tn, route, s), c = ra.c, w = ra.w;
+        over = up;
         u = l + (c + Math.atan2(l - c, Math.max(0.01, up)) * TUBE_W - l) * smooth01(up / 1.5) * inside;
         // (under the vault, between its mouths: the rounded rims outside it face the open sky)
         under = 1 - smooth01((Math.abs(l - c) - w - 0.5) / 2);
@@ -98,7 +99,7 @@ export class TunnelMesher extends SurfaceNets {
       dark = smooth01((from - 3) / 16);
     }
     o.uv[v * 2] = u / 4; o.uv[v * 2 + 1] = s / 4;
-    iceSkin(o, v, -yr, under, dark, tn?.cave ? HALL_DUSK : undefined);
+    iceSkin(o, v, -yr, under, dark, over, tn?.cave ? HALL_DUSK : undefined);
     if (tn?.cave) { const c = tn.cave, q = s - tn.sa; lightRoof(o.relief, o.rock, v, roofLight(c, q, l - c.l, y - this.tunnels.hallFloor(tn, s) + read(c.ways[0]!.lane.f, q))); }
   }
 }
@@ -109,11 +110,14 @@ export class TunnelMesher extends SurfaceNets {
  */
 export function hallGrain(l: number, up: number, inside = 1): number { return l + 0.9 * up * smooth01(up / 3) * inside; }
 
+/** The walls are all ice this far over the floor, m. */
+const ICE_FROM = 1.6;
+
 /**
  * The shading of vertex v of a tunnel or hall, `buried` metres under the snow; `under`: 0..1 under its
- * vault, `dark`: 0..1 how far in from its mouths, `dusk`: how much of the light that takes. The normal is written already.
+ * vault, `dark`: 0..1 how far in from its mouths, `over`: metres over its floor (NaN: none there), `dusk`: how much of the light that takes. The normal is written already.
  */
-export function iceSkin(o: TunnelBuffers, v: number, buried: number, under: number, dark: number, dusk = 0.72): void {
+export function iceSkin(o: TunnelBuffers, v: number, buried: number, under: number, dark: number, over: number, dusk = 0.72): void {
   const ny = o.normal[v * 3 + 1]!;
   o.piste[v] = 0;
   // Inside: blue glacier ice on walls and vault; the ridden floor stays snow. The ice is the
@@ -121,7 +125,10 @@ export function iceSkin(o: TunnelBuffers, v: number, buried: number, under: numb
   // glowing as far past 2 as the roof is thin enough for daylight to come through it). Both fade
   // in smoothly from the mouths' rims, so no triangle mixes two kinds of surface.
   const depth = smooth01((buried - 0.8) / 2.6) * under;
-  const ice = depth * (1 - smooth01((ny - 0.2) / 0.3)); // (the floor and its banked powder U stay snow)
+  // The floor and its banked powder U stay snow. Where the ice begins goes by the height over the floor,
+  // which rises evenly from one vertex to the next: by the normal, which turns within a single cell of the
+  // mesh, the border came out as saw teeth.
+  const ice = depth * (over === over ? Math.min(1, Math.max(0, over / ICE_FROM)) : 1 - smooth01((ny - 0.2) / 0.3));
   const glow = smooth01((4 - buried) / 3) * (1 - smooth01((ny + 0.1) / 0.5));
   o.rock[v] = -0.95 * ice;
   o.relief[v * 2] = (2 + glow) * smooth01((buried - 0.3) / 1.2) * under;
