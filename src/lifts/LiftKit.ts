@@ -166,13 +166,13 @@ const HEAD = `
   void liftMove(inout vec3 p, inout vec3 n) {
     float k = floor(aMove.w / 100.0), a = aMove.w - k * 100.0 - 50.0, open = aLive.x;
     if (k < 0.5) return;
-    if (k < 1.5 || (k > 7.5 && k < 8.5)) { p.yz = aMove.yz + liftTurn(p.yz - aMove.yz, a * uClock); n.yz = liftTurn(n.yz, a * uClock); if (k > 7.0) p.y += open; }
+    if (k < 1.5 || (k > 7.5 && k < 8.5)) { p.yz = aMove.yz + liftTurn(p.yz - aMove.yz, a * uClock); n.yz = liftTurn(n.yz, a * uClock); if (k > 7.0) p.y += open + aLive.y * aMove.z; }
     else if (k < 2.5) { p.zx = aMove.zx + liftTurn(p.zx - aMove.zx, a * uClock); n.zx = liftTurn(n.zx, a * uClock); }
     else if (k < 3.5) { p.yz = aMove.yz + liftTurn(p.yz - aMove.yz, a * open); n.yz = liftTurn(n.yz, a * open); }
     else if (k < 4.5) { p.x += aMove.x * smoothstep(0.0, 0.25, open); p.z += aMove.z * smoothstep(0.15, 1.0, open); }
     else if (k < 5.5) { if (aLive.y <= 0.0 || fract(aLive.y * (7.13 + a * 3.77)) > 0.62) p = aMove.xyz; }
     else if (k < 6.5) p.y = aMove.y + p.y * open;
-    else if (k < 7.5) p.y += open;
+    else if (k < 7.5) p.y += open + aLive.y * p.z;
     else p.y *= 1.0 + open / aMove.y;
   }`;
 
@@ -278,7 +278,7 @@ export function liftLooks(): LiftLooks {
 /** One shape drawn up to `max` times, each with its own place, state (aLive) and colour (aTint). */
 export class LiftMesh {
   readonly mesh: THREE.InstancedMesh;
-  /** open (or depth, or extra height), who sits in it (0 = nobody), its number, how brightly it is lit inside at night. */
+  /** open (or depth, or extra height), who sits in it (0 = nobody; a tower: how steeply the rope runs over its wheels), its number, how brightly it is lit inside at night. */
   readonly live: THREE.InstancedBufferAttribute;
   readonly tint: THREE.InstancedBufferAttribute;
 
