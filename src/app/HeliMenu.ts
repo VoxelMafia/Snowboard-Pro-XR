@@ -17,6 +17,7 @@ import type { World } from '../terrain/MountainWorld';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
 import type { Comfort } from '../vr/Comfort';
 import type { XRMode } from '../vr/XRMode';
+import { DESKTOP } from './Desktop';
 import type { Ride } from './Ride';
 
 /** What the helicopter behind the menu needs; names match main.ts. */
@@ -102,8 +103,8 @@ export function makeHeliMenu(deps: HeliMenuDeps) {
     if (tracks) lines.push({ text: 'Tracks', run: showTracks });
     if (world.shape) lines.push({ text: 'Peaks', run: showPeaks });
     const radioAt = lines.length;
-    lines.push({ text: 'Radio', value: now.radio ? 'On' : 'Off', run: () => { settings.set('radio', !settings.now.radio); showBoard(radioAt); } });
-    lines.push({ text: 'Points while riding', value: now.scores ? 'On' : 'Off', run: () => { settings.set('scores', !settings.now.scores); showBoard(radioAt + 1); } });
+    if (!DESKTOP) lines.push({ text: 'Radio', value: now.radio ? 'On' : 'Off', run: () => { settings.set('radio', !settings.now.radio); showBoard(radioAt); } });
+    lines.push({ text: 'Points while riding', value: now.scores ? 'On' : 'Off', run: () => { settings.set('scores', !settings.now.scores); showBoard(DESKTOP ? radioAt : radioAt + 1); } });
     heliBoard?.show('Helicopter', lines, camera, at);
   }
   function showTracks(): void {
