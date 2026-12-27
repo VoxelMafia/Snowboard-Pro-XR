@@ -58,6 +58,18 @@ export class WaysOut {
     }
     return low;
   }
+
+  /** How far (s, u) is from the middle of the nearest way, metres (Infinity where none is near). */
+  off(s: number, u: number): number {
+    const list = this.cells.get(Math.floor(s / CELL) * 4096 + Math.floor(u / CELL) + 2048), p = this.pieces;
+    let near = Infinity;
+    if (list) for (let i = 0; i < list.length; i++) {
+      const k = list[i]! * 6, ds = p[k + 3]! - p[k]!, du = p[k + 4]! - p[k + 1]!, as = s - p[k]!, au = u - p[k + 1]!;
+      const t = Math.max(0, Math.min(1, (as * ds + au * du) / (ds * ds + du * du + 1e-9)));
+      near = Math.min(near, Math.hypot(as - ds * t, au - du * t));
+    }
+    return near;
+  }
 }
 
 /** The lower of the two, with the edge between them rounded. */

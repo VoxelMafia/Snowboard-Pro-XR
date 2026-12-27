@@ -34,5 +34,16 @@ html.touch canvas { touch-action: none; }
 .touchpad .foot-r { right: calc(26px + env(safe-area-inset-right)); }
 .touchpad.air .foot { opacity: 1; }
 
+/* The first ride's hints point at what they talk about: the stick under the left thumb, or the button. */
+.touchpad:is(.ask-steered, .ask-turned) .steer { visibility: visible; opacity: 1; }
+.touchpad:is(.ask-steered, .ask-turned) .knob.steer:not(.on) { animation: thumb 2.4s ease-in-out infinite; }
+.touchpad.ask-jumped .jump, .touchpad.ask-grabbed .grab, .touchpad.ask-braked .brake { opacity: 1; border-color: #fff; animation: ask 1.2s ease-in-out infinite alternate; }
+@keyframes thumb { 0%, 50%, 100% { translate: 0; } 25% { translate: -30px; } 75% { translate: 30px; } }
+@keyframes ask { to { box-shadow: 0 0 0 7px rgba(255, 255, 255, .28); } }
+@media (prefers-reduced-motion: reduce) {
+  .touchpad .knob.steer:not(.on) { animation: none !important; }
+  .touchpad .key { animation: none !important; box-shadow: none; }
+}
+
 /* Behind the menu nothing asks for the phone to be turned: the menu fits upright too. */
 body.menu-open .turn-phone { display: none !important; }

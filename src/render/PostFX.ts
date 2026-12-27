@@ -105,9 +105,9 @@ export class PostFX {
    * included, and the chain's own full-screen materials (bloom's blurs, the grade): else these link one
    * after the other in the first frame. `all` false: just `first`, which has joined the scene since.
    */
-  async warm(first: readonly THREE.Object3D[], all = true): Promise<void> {
+  async warm(first: readonly THREE.Object3D[], all = true, tell?: (done: number) => void): Promise<void> {
     const r = this.renderer, passes = this.composer.passes;
-    const ready: Promise<unknown>[] = [warmScene(r, this.scene, this.camera, this.composer.readBuffer, first, all)];
+    const ready: Promise<unknown>[] = [warmScene(r, this.scene, this.camera, this.composer.readBuffer, first, all, tell)];
     if (!all) return void (await ready[0]);
     // (a quad like the passes' own: position and uv only, as normals would make another shader)
     const quad = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal'), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);

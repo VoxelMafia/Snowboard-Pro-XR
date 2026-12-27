@@ -1,11 +1,13 @@
 import * as THREE from 'three';
+import { points } from '../score/Competition';
+import { between } from './Ladder';
 import { MARKS_KM, type HeliPeak, type Progress, type SaveResult } from './Progress';
 
 const W = 1024, H = 576;
 
 /**
- * The card after pulling in at the car (never shown while riding): the run is saved, the stoked
- * ladder (2, 4, 8, 12, 16, 21, 42 km) fills up, and once the helicopter is open the peaks of the
+ * The card after pulling in at the car (never shown while riding): the run is saved, the row of
+ * marks (2, 4, 8, 12, 16, 21, 42 km) fills up, the rider's level rises, and once the helicopter is open the peaks of the
  * range sit in a row to pick the next drop from. One canvas, shown as a page overlay on the flat
  * screen and as a floating card in the headset, so both play the same.
  *  - Desktop: left/right (or A/D, mouse wheel), Enter or click to fly.
@@ -150,11 +152,21 @@ export class SaveCard {
     // Title.
     g.fillStyle = '#fff4e2';
     g.font = '800 58px system-ui, sans-serif';
-    g.fillText(res.levelUp ? `STOKED LEVEL ${res.level}` : 'RUN SAVED', 40, 84);
+    const up = res.rank > res.from;
+    g.fillText(up ? `LEVEL ${res.rank}` : 'RUN SAVED', 40, 84);
+    // What the level brought to wear (its peaks say so themselves, below).
+    const looks = between(res.from, res.rank).filter((r) => r.kind !== 'peak').map((r) => r.text).join(', ');
+    if (looks) {
+      g.fillStyle = '#ffb347';
+      g.font = '700 26px system-ui, sans-serif';
+      g.textAlign = 'right';
+      g.fillText(`New: ${looks}`, W - 40, 84, W - 480);
+      g.textAlign = 'left';
+    }
     g.font = '500 28px system-ui, sans-serif';
     g.fillStyle = '#ffd59a';
     const km = (res.distance / 1000).toFixed(1);
-    g.fillText(res.levelUp ? `Run saved at the car  ·  ${km} km` : `${km} km to the car  ·  Stoked level ${res.level}`, 42, 126);
+    g.fillText(`${up ? 'Run saved at the car  ·  ' : ''}${km} km  ·  +${points(res.earned)} rider points${up ? '' : `  ·  Level ${res.rank}`}`, 42, 126);
     // Ladder.
     const x0 = 70, x1 = W - 70, y = 196;
     g.strokeStyle = 'rgba(255,255,255,0.18)';
@@ -209,7 +221,7 @@ export class SaveCard {
         wrap(g, p.name, cx, 432, tw - 16, 20);
         g.font = '600 15px system-ui, sans-serif';
         g.fillStyle = open ? (isNew ? '#ffb347' : 'rgba(255,255,255,0.6)') : 'rgba(255,255,255,0.35)';
-        const tag = !open ? `Stoked ${p.level}` : isNew ? 'NEW' : p.level === 0 ? 'Home' : '';
+        const tag = !open ? `Level ${p.level + 1}` : isNew ? 'NEW' : p.level === 0 ? 'Home' : '';
         if (tag) g.fillText(tag, cx - g.measureText(tag).width / 2, 494);
       });
       // What lies below the picked peak.

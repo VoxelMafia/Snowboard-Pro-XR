@@ -7,7 +7,7 @@ const MAX = 7500;
 /** Runs kept per start: every one rides along as a ghost (GhostRiders draws the few nearest in sight). */
 export const TOP = 24;
 /** Characters kept per start at most (localStorage holds about five million in all): the lowest runs go first. */
-const BUDGET = 1_200_000;
+export const BUDGET = 1_200_000;
 /** A sideways jump between two samples no board makes (put back on the snow elsewhere): the track breaks. */
 const JUMP = 4;
 /**
@@ -27,7 +27,8 @@ const STOP = 2, NOTES = 256;
  * rider can still export those runs; older ones are dropped (see forgetOldRuns). TrackMemory's old
  * tracks go with them.
  */
-const KEY = 'sbx.best.v3.', BEFORE = 'sbx.best.v2.';
+export const KEY = 'sbx.best.v3.';
+const BEFORE = 'sbx.best.v2.';
 
 /** Remove every entry under `family` but those of the versions in `keep` (e.g. 'sbx.best.', 'sbx.best.v2.'): they free their space. */
 export function forgetOlder(storage: Pick<Storage, 'length' | 'key' | 'removeItem'>, family: string, ...keep: string[]): number {
@@ -150,6 +151,14 @@ export class BestRun {
     this.mine = null;
   }
 
+  /** The kept runs changed in the storage (a save file was loaded): read them again. The run being ridden goes on. */
+  refresh(): void {
+    if (!this.key) return;
+    const mine = this.mine && sameRun(this.mine);
+    this.top = decode(this.store.get(this.key));
+    this.mine = this.top.find((r) => sameRun(r) === mine) ?? null;
+  }
+
   /** Where the rider is now. Call every frame of the run. */
   record(p: RideSample): void {
     const { rec, at } = this;
@@ -225,7 +234,7 @@ export class BestRun {
 
 /** Runs of a start under another name, and where the ground is still the one they were ridden on. */
 export interface Earlier { key: string; fits(s: number, l: number): boolean }
-const sameRun = (r: RunLine): string => `${r.score}/${r.s0}/${r.n}/${r.t[r.n - 1]!.toFixed(2)}`;
+export const sameRun = (r: RunLine): string => `${r.score}/${r.s0}/${r.n}/${r.t[r.n - 1]!.toFixed(2)}`;
 /** Does the whole line lie where it fits? (Looked at every 8 m or so.) */
 export function fitting(line: { s0: number; n: number; l: Float32Array }, step: number, fits: Earlier['fits']): boolean {
   for (let i = 0; i < line.n; i += 4) if (!fits(line.s0 + i * step, line.l[i]!)) return false;

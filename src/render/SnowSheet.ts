@@ -71,7 +71,8 @@ export class SnowSheet {
         attribute vec4 aAt0, aThrow0, aCarry0, aAt1, aThrow1, aCarry1;
         uniform float uClock, uCover;
         uniform vec2 uNear;
-        uniform vec3 uRider;
+        uniform vec3 uRider, uHueA, uHueB;
+        uniform float uHue;
         varying vec2 vUvS;
         varying float vAge, vRow, vStrong, vA;
         varying vec3 vMv, vAtS, vSunLight, vSkyLight;
@@ -123,6 +124,9 @@ export class SnowSheet {
             getSpotLightInfo(spotLights[ 0 ], mv.xyz, lamp);
             vSkyLight += lamp.color * 0.6;
           #endif
+          vec3 hue = mix(uHueA, uHueB, 0.5 + 0.5 * sin(aAt0.w * 3.0 + position.y * 2.5)), tone = mix(vec3(1.0), hue, uHue * (0.62 + 0.33 * position.y)); // (SnowSpray.dye)
+          vSunLight *= tone;
+          vSkyLight = vSkyLight * tone + hue * (uHue * 0.25 * position.y);
         }`,
       fragmentShader: /* glsl */ `
         uniform sampler2D uGrain;

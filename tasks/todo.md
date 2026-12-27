@@ -146,8 +146,20 @@ Review: numbers and reasons in `docs/improvement-loop.md`, round 9.
 - [x] Spray without a ruled edge, loose snow as a veil
 - [x] Flat strips across the far peaks, lines from the menu's rotor
 - [x] Higher clouds: Darius picked 450 m below the rider (300 m was the other)
-- [ ] Skip the snow tiles that lie wholly under the clouds
+- [x] Skip the snow tiles that lie wholly under the clouds
 - [x] Drawing cost, old against new
 - [ ] Ridden in a real headset
 
 Review: reasons in `docs/improvement-loop.md`, "Polish of the live version".
+
+## First look, first turn, night (2026-12-26)
+
+- [x] Picture the moments: first look, first turns, morning, night
+- [x] Sea of clouds with real tops, lit by sun and moon
+- [x] Crystals flash in the low sun
+- [x] Start picture of today's opening
+- [x] Drawing cost, old against new
+- [ ] Jump against the sun
+- [ ] Ridden in a real headset
+
+Review: `docs/improvement-loop.md`, "First look, first turn, night".

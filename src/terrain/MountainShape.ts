@@ -237,6 +237,8 @@ export class MountainShape {
 
   /** The gullies and side ridges of the mountain, cut into its great forms. */
   private readonly field: GullyField;
+  /** Asked for points far apart only (the menu's map). */
+  sparse(): void { this.field.sparse = true; }
   private readonly cut = new Float64Array(2);
 
   /** out[0] = metres the gullies and side ridges add at (s, l), out[1] = gully bed (-1) to ridge (1). Nothing on a ridge line itself, so both faces agree there. */
@@ -278,6 +280,12 @@ export class MountainShape {
     if (i === 0 || this.seed !== WAYS_SEED || Math.abs(u) < LINES) return h;
     const floor = (this.ways[i] ??= new WaysOut(i)).floor(s, u);
     return floor === Infinity ? h : cutTo(h, floor - this.profile!.y(s));
+  }
+
+  /** How far (s, l) is from the middle of the nearest way out of a hollow, metres; Infinity where none is near. */
+  wayOff(s: number, l: number): number {
+    const i = this.faceOf(l), u = l - this.faces[i]!.centre;
+    return i === 0 || this.seed !== WAYS_SEED || Math.abs(u) < LINES ? Infinity : (this.ways[i] ??= new WaysOut(i)).off(s, u);
   }
 
   /** Does the mountain add nothing at (s, l) to the plain slope's own shape? (On today's face, round the line down its middle.) */

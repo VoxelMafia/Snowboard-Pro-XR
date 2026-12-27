@@ -46,6 +46,21 @@ describe('the ways out of the closed hollows', () => {
     expect(y.every((d) => d === 0)).toBe(true);
   });
 
+  // (seven that walls stood across once, on the glacier and the canyon side)
+  it('stay open: no wall of ice or stone stands in one', () => {
+    const { features, spline, shape } = campaignWorld(1337, true);
+    features.attach(new ChunkGenerator(spline, { seed: 1337, seam: shape }));
+    let n = 0;
+    for (const way of WAYS.filter((w) => w[0] !== 3 && [7070, 4350, 8950, 5890, 5480, 12380, 12620].includes(w[1]!))) for (let i = 1; i + 5 < way.length; i += 3) for (let t = 0; t < 1; t += 0.125) {
+      const s = way[i]! + (way[i + 3]! - way[i]!) * t, l = middle(way[0]!) + way[i + 1]! + (way[i + 4]! - way[i + 1]!) * t, k = Math.floor(s / features.sectionLength);
+      for (let b = features.bandOf(l - 14) - 1; b <= features.bandOf(l + 14); b++) for (const w of features.iceWalls(k, b)) for (const x of w.blocks) {
+        n++;
+        if (Math.hypot(x.s - s, x.l - l) - x.r < 3) expect.fail(`the way from ${way[1]}, ${way[2]} on side ${way[0]} meets a wall at ${x.s | 0}, ${(x.l - middle(way[0]!)) | 0}`);
+      }
+    }
+    expect(n).toBeGreaterThan(500);
+  }, 60000);
+
   it('are cut only into the mountain they were worked out on', () => {
     const other = snow(42), [face, s, u] = WAYS[0]!;
     expect(other.shape.letOut(s!, middle(face!) + u!, 0)).toBe(0);

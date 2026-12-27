@@ -1,6 +1,5 @@
 import type { FlagStore } from '../flow/DreamPolicy';
 
-const KEY = 'sbx.keyHints';
 /** Riding seconds a hint waits to be followed before the next one has its turn (it comes back on the next visit), and visits it does that for. */
 const PATIENCE = 14, VISITS = 3;
 
@@ -16,15 +15,42 @@ export interface HintRide {
   grabbed: boolean;
   braked: boolean;
 }
-type Doing = Exclude<keyof HintRide, 'calm'>;
-/** `[key]` is drawn as a key. */
-export const HINTS: readonly (readonly [doing: Doing, text: string])[] = [
-  ['steered', 'Mouse or [A] [D]  steer'],
-  ['jumped', 'Hold [Space], let go  jump'],
-  ['turned', 'In the air  [A] [D] spin   [W] [S] flip'],
-  ['grabbed', 'In the air  hold [E]  grab'],
-  ['braked', 'Hold [Q]  brake'],
-];
+export type Doing = Exclude<keyof HintRide, 'calm'>;
+/** What the player rides with: the keys and the mouse, a pad, or the thumbs on the glass. */
+export type Hand = 'keys' | 'pad' | 'touch';
+/** The order things are taught in, the same for every hand. */
+export const ORDER: readonly Doing[] = ['steered', 'jumped', 'turned', 'grabbed', 'braked'];
+/** `[key]` is drawn as a key or a button. */
+export const HINTS: Readonly<Record<Hand, Readonly<Record<Doing, string>>>> = {
+  keys: {
+    steered: 'Mouse or [A] [D]  steer',
+    jumped: 'Hold [Space], let go  jump',
+    turned: 'In the air  [A] [D] spin   [W] [S] flip',
+    grabbed: 'In the air  hold [E]  grab',
+    braked: 'Hold [Q]  brake',
+  },
+  pad: {
+    steered: 'Left stick  steer',
+    jumped: 'Hold [A], let go  jump',
+    turned: 'In the air  left stick  spin and flip',
+    grabbed: 'In the air  right stick  grab',
+    braked: 'Hold [LT]  brake',
+  },
+  touch: {
+    steered: 'Slide your left thumb  steer',
+    jumped: 'Hold [JUMP], let go  jump',
+    turned: 'In the air  left thumb  spin and flip',
+    grabbed: 'In the air  hold [GRAB]  grab',
+    braked: 'Hold [BRAKE]  brake',
+  },
+};
+/** Where each hand's known hints are kept: someone who rides with the keys still has the pad to learn. */
+const KEYS: Readonly<Record<Hand, string>> = { keys: 'sbx.keyHints', pad: 'sbx.padHints', touch: 'sbx.touchHints' };
+
+/** What a button is called on the pad in the player's hands: a PlayStation pad has the same buttons under other names. */
+export function onPad(button: string, id = ''): string {
+  return /054c|dualsense|dualshock/i.test(id) ? { A: '\u2715', LT: 'L2' }[button] ?? button : button;
+}
 
 /** Which hint is due: one at a time, in order, each gone for good once its key was used. */
 export class HintPlan {
@@ -34,60 +60,65 @@ export class HintPlan {
   private waited = 0;
   private at = -1;
 
-  constructor(private readonly store: FlagStore) {
-    const [known, visits] = (store.get(KEY) ?? '').split(',').map(Number);
+  constructor(private readonly store: FlagStore, private readonly key = KEYS.keys) {
+    const [known, visits] = (store.get(key) ?? '').split(',').map(Number);
     this.known = known || 0;
     this.visits = visits || 0;
   }
 
   /** Every hint followed, or shown often enough. */
-  get done(): boolean { return this.visits >= VISITS || this.known === (1 << HINTS.length) - 1; }
+  get done(): boolean { return this.visits >= VISITS || this.known === (1 << ORDER.length) - 1; }
 
   /** The index of the hint to show now, or -1. */
   step(dt: number, ride: HintRide): number {
     if (this.done) return -1;
-    for (let i = 0; i < HINTS.length; i++) if (ride[HINTS[i]![0]] && !(this.known & 1 << i)) { this.known |= 1 << i; this.save(this.visits); }
+    for (let i = 0; i < ORDER.length; i++) if (ride[ORDER[i]!] && !(this.known & 1 << i)) { this.known |= 1 << i; this.save(this.visits); }
     const open = this.known | this.skipped;
     let next = 0;
-    while (next < HINTS.length && open & 1 << next) next++;
+    while (next < ORDER.length && open & 1 << next) next++;
     if (next !== this.at) { this.at = next; this.waited = 0; }
-    if (next >= HINTS.length || !ride.calm) return -1;
+    if (next >= ORDER.length || !ride.calm) return -1;
     this.waited += dt;
     if (this.waited > PATIENCE) {
       // (the last one passed over: this visit has shown them all)
-      if ((this.skipped |= 1 << next, (this.known | this.skipped) === (1 << HINTS.length) - 1)) this.save(this.visits + 1);
+      if ((this.skipped |= 1 << next, (this.known | this.skipped) === (1 << ORDER.length) - 1)) this.save(this.visits + 1);
       return -1;
     }
     return next;
   }
 
-  private save(visits: number): void { this.store.set(KEY, `${this.known},${visits}`); }
+  private save(visits: number): void { this.store.set(this.key, `${this.known},${visits}`); }
 }
 
-/** One quiet line low on the screen while the first ride teaches the keys. */
+/** One quiet line low on the screen while the first ride teaches the controls. */
 export class RideHints {
   private readonly el = document.createElement('div');
-  private shown = -1;
-  readonly plan: HintPlan;
+  private readonly plans: Readonly<Record<Hand, HintPlan>>;
+  private hand: Hand = 'keys';
+  /** What is asked for right now, null = nothing (the touch buttons light up with it). */
+  asks: Doing | null = null;
 
   constructor(store: FlagStore) {
-    this.plan = new HintPlan(store);
+    this.plans = { keys: new HintPlan(store), pad: new HintPlan(store, KEYS.pad), touch: new HintPlan(store, KEYS.touch) };
     this.el.className = 'ride-hint';
     document.body.appendChild(this.el);
   }
 
-  update(dt: number, ride: HintRide): void { this.show(this.plan.step(dt, ride)); }
-
-  /** -1 hides it. */
-  show(hint: number): void {
-    if (hint === this.shown) return;
-    this.shown = hint;
-    if (hint >= 0) this.el.replaceChildren(...HINTS[hint]![1].split(/(\[[^\]]+\])/).filter(Boolean).map((part) => {
-      if (part[0] !== '[') return document.createTextNode(part);
-      const k = document.createElement('kbd');
-      k.textContent = part.slice(1, -1);
-      return k;
-    }));
-    this.el.classList.toggle('on', hint >= 0);
+  /** `padId`: the name the browser gives the pad. */
+  update(dt: number, ride: HintRide, hand: Hand, padId?: string): void {
+    const i = this.plans[hand].step(dt, ride), asks = i < 0 ? null : ORDER[i]!;
+    if (asks === this.asks && hand === this.hand) return;
+    this.asks = asks;
+    this.hand = hand;
+    if (asks) {
+      this.el.dataset.hand = hand;
+      this.el.replaceChildren(...HINTS[hand][asks].split(/(\[[^\]]+\])/).filter(Boolean).map((part) => {
+        if (part[0] !== '[') return document.createTextNode(part);
+        const k = document.createElement('kbd');
+        k.textContent = hand === 'pad' ? onPad(part.slice(1, -1), padId) : part.slice(1, -1);
+        return k;
+      }));
+    }
+    this.el.classList.toggle('on', asks !== null);
   }
 }
