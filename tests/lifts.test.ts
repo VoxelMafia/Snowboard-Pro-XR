@@ -105,6 +105,8 @@ describe('the gondola and the chairlift', () => {
       const ride = new LiftRide([{ way, chair: name === 'chairlift' }], false), deck = way.decks[1]!, p = new THREE.Vector3(deck.x, deck.y, deck.z);
       // Riding across it, or standing beside it, nobody is taken.
       for (let i = 0; i < 200; i++) { expect(ride.offer(dt, true, p, 8, false)).toBe(false); expect(ride.offer(dt, true, new THREE.Vector3(p.x + 60, p.y, p.z), 0, false)).toBe(false); }
+      // (the lesson in steering keeps quiet while the lift's own line stands there, and only then)
+      expect(ride.speaks).toBe(false); ride.offer(dt, true, p, 8, false); expect(ride.speaks).toBe(true);
       let waited = 0;
       while (!ride.offer(dt, true, p, 0.2, false)) { waited += dt; expect(waited).toBeLessThan(2); }
       const was = ride.at.clone(), low = ride.at.y;
@@ -122,7 +124,7 @@ describe('the gondola and the chairlift', () => {
       expect(ride.at.y - low).toBeGreaterThan(100);
       const off = new THREE.Vector4(), top = way.decks[0]!, ramp = way.decks[2]!;
       ride.end(off);
-      expect(ride.active).toBe(false);
+      expect(ride.active).toBe(false); expect(ride.speaks).toBe(false);
       // On the deck, a step before the ramp, facing down it.
       const c = Math.cos(top.yaw), s = Math.sin(top.yaw), x = off.x - top.x, z = off.y - top.z;
       expect(Math.abs(x * c - z * s)).toBeLessThan(top.hw); expect(Math.abs(x * s + z * c)).toBeLessThan(top.hd);

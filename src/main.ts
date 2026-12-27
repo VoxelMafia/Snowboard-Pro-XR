@@ -2627,7 +2627,7 @@ function teachRide(dt: number): void {
   else if (looks || desktop.keys.steering || desktop.isDown('Space')) hand = 'keys';
   if (hand !== was) steerTime = 0;
   const s = physics.state, air = !s.grounded && !s.rail && !s.holding && !s.crashed;
-  const mine = !menu.open && !xr.active && source === desktop && flow.state === 'run' && !heliRide.active && !foot.active && !driving() && !sledOffer;
+  const mine = !menu.open && !xr.active && source === desktop && flow.state === 'run' && !heliRide.active && !foot.active && !driving() && !sledOffer && !liftRide.speaks;
   const held = hand === 'keys' ? desktop.keys.pad : pad.pad, b = held?.buttons;
   if (mine && s.grounded && (hand === 'keys' ? looks || desktop.keys.steering : Math.abs(held?.axes[0] ?? 0) > 0.3)) steerTime += dt;
   doing.calm = mine && s.grounded && physics.speed > 2 && !startHint.on && !touch?.covered;

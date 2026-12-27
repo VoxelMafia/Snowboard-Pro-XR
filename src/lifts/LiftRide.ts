@@ -51,12 +51,15 @@ export class LiftRide {
 
   get active(): boolean { return this.line !== null; }
   get chair(): boolean { return this.line?.chair ?? false; }
+  /** On a valley deck or on the way up: the line low on the screen belongs to the lift, the riding lesson waits. */
+  speaks = false;
 
   /** On the snow, `can` = free to be taken along. True once somebody has stopped on a valley deck long enough: they are aboard. */
   offer(dt: number, can: boolean, p: THREE.Vector3, speed: number, headset: boolean): boolean {
     let on: LiftLine | null = null;
     if (can) for (const l of this.lines) if (l.way.onValleyDeck(p)) on = l;
     const what = on?.chair ? 'chair' : 'cabin';
+    this.speaks = on !== null;
     this.stood = on && speed < STILL ? this.stood + dt : 0;
     this.hints.show(on && !headset ? `Stop here: the next ${what} takes you up` : '');
     this.note = on && headset ? { title: on.chair ? 'Chairlift' : 'Gondola', body: `Stop here: the next ${what}\ntakes you up.` } : null;
@@ -101,7 +104,7 @@ export class LiftRide {
   end(out?: THREE.Vector4): void {
     if (out) this.line?.way.wayOff(out);
     if (this.line) this.line.way.ridden = -1;
-    this.line = null; this.i = -1; this.stood = 0; this.note = null;
+    this.line = null; this.i = -1; this.stood = 0; this.note = null; this.speaks = false;
     this.hints.show('');
     this.input.reset();
   }
