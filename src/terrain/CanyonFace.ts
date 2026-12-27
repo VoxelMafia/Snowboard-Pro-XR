@@ -2,6 +2,7 @@ import { hash2 } from '../core/Rng';
 import { lineOf } from '../dream/Lines';
 import { BAND, type Feature } from './FeaturePlacer';
 import { gather, type IceWall } from './IceWalls';
+import { read } from './halls/Cave';
 import { closing, type Joint, joints, PASS, rimKey, rims } from './CanyonRims';
 import { between, CELL, type Free, type Gorge, LEFT, type Own, type Point, smooth, WalledFace } from './WalledFace';
 
@@ -22,6 +23,8 @@ const LEAN = 0.4, BREAK = 0.35, STEEP = 1.1;
 const OFF_LANE = 5.5;
 /** Walls keep this far off the middle of the dream line's ways, m. */
 const BY_WAY = 6;
+/** And so far off the line before a hall's way in and after its way out, m: how far to either side, up and down. */
+const BY_MOUTH = 18, BEFORE = 70, AFTER = 100;
 /** Most lines of rail in a section. */
 const LINES = 3;
 
@@ -141,6 +144,11 @@ export class CanyonFace extends WalledFace {
     if (line) for (const way of line.ways) for (let s = Math.max(way.from, free.s0); s < Math.min(way.to, sb); s += CELL) {
       const l = line.centre + way.off(s);
       free.take(s, s + CELL, l - BY_WAY, l + BY_WAY);
+    }
+    // (over a hall's roof a wall may stand, not where riders come up to its way in, nor where they come out)
+    for (const h of this.fp.tunnels.halls) for (let u = -BEFORE; u < h.len + AFTER; u += CELL) {
+      const s = h.sa + u, l = h.l + read(h.ways[0]!.lane.c, u);
+      if ((u < h.roofed[0] || u > h.roofed[1]) && s + CELL > free.s0 && s < sb) free.take(s, s + CELL, l - BY_MOUTH, l + BY_MOUTH);
     }
     return free;
   }
