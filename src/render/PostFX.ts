@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { warmScene, type Warming } from './WarmShaders';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -61,7 +62,7 @@ const BRIGHTEST = 200;
 
 /**
  * Desktop post chain: HDR scene (MSAA) -> bloom on the brightest highlights (sun, snow glints) ->
- * tone mapping -> grade. Not used in XR or on the Quest profile, which render straight to the display.
+ * tone mapping -> grade -> smooth edges. Not used in XR or on the Quest profile, which render straight to the display.
  */
 export class PostFX {
   private readonly composer: EffectComposer;
@@ -98,6 +99,15 @@ export class PostFX {
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
+    // The four samples of a pixel are averaged before the tone mapping: next to sunlit snow (far brighter than the screen can show)
+    // a dark edge comes out as snow or as dark, with nothing between, a staircase. This evens out what is left of it in the finished picture.
+    // Only strong edges: the grain of the snow stays sharp, and a glint (one pixel brighter than all round it) is left as it is.
+    const edges = new FXAAPass(), swap = (from: string, to: string): void => { edges.material.fragmentShader = edges.material.fragmentShader.replace(from, to); };
+    swap('_ContrastThreshold = 0.0312', '_ContrastThreshold = 0.08');
+    swap('_RelativeThreshold = 0.063', '_RelativeThreshold = 0.125');
+    swap('_SubpixelBlending = 1.0', '_SubpixelBlending = 0.6');
+    swap('return l.contrast < threshold;', 'return l.contrast < threshold || l.m > 0.02 + max( max( max( l.n, l.e ), max( l.s, l.w ) ), max( max( l.ne, l.nw ), max( l.se, l.sw ) ) );');
+    this.composer.addPass(edges);
   }
 
   /**
