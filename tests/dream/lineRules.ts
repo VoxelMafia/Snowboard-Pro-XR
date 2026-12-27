@@ -4,7 +4,7 @@ import { APART, LAST, type LineDef, type SplitDef } from '../../src/dream/Line';
 import { PIECE, placed } from '../../src/dream/LineHits';
 import { EDGE, HALF, type LinePlan } from '../../src/dream/LinePlan';
 import { LINES, lineOf } from '../../src/dream/Lines';
-import { lightOf, lightOff } from '../../src/dream/SplitLights';
+import { LIGHT_AFTER, lightOf, lightOff } from '../../src/dream/SplitLights';
 import type { WayPlan } from '../../src/dream/WayPlan';
 import { BAND, type Feature } from '../../src/terrain/FeaturePlacer';
 import { pushFromIce } from '../../src/terrain/IceWalls';
@@ -105,6 +105,11 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
         const left = ways.filter((o) => o.off(at + 45) < w.off(at + 45)).length - (ways.length - 1) / 2;
         // The light of a way runs along with the rider from its beginning: some of its next 20 to 60 m is in sight.
         inSight(Math.max(plan.from, at - lightOf(plan, i) + 10), (a) => [20, 30, 40, 50, 60].map((d) => [a + d, lightOff(plan, w, left, a + d)] as const), 0.1, `the light of ${nameOf(plan, w)}`);
+        // It flows: over any 5 m it turns no harder than a board carves (a 12 m radius at the least).
+        for (let s = Math.max(plan.from, at - lightOf(plan, i)); s < at + LIGHT_AFTER; s++) {
+          const x = (d: number): number => lightOff(plan, w, left, s + d);
+          expect(Math.abs(x(2.5) - 2 * x(0) + x(-2.5)) / 6.25, `the light of ${nameOf(plan, w)} has a corner at ${s}`).toBeLessThan(1 / 12);
+        }
         // The way itself, some of its first 60 m, while a rider can still change over.
         // (into a hall the lights lead alone: its own mouths show them from inside)
         // (and one that simply runs straight on has not to be looked for)
