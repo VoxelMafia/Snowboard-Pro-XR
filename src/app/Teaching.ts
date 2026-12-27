@@ -46,7 +46,8 @@ export function makeTeaching(deps: TeachingDeps) {
     doing.steered = steerTime > 0.8;
     crouchedAgo = mine && s.grounded && Math.max(b?.[PAD.A]?.value ?? 0, b?.[PAD.RT]?.value ?? 0) > 0.35 ? 0 : crouchedAgo + dt;
     doing.jumped = mine && air && crouchedAgo < 0.3;
-    doing.turned = mine && air && (Math.abs(input.spin ?? 0) > 0.5 || Math.abs(input.flip ?? 0) > 0.5);
+    // (A thrown one is done by itself: seen by the rider going round.)
+    doing.turned = mine && air && (input.thrown ? Math.abs(s.spinAngle) > 2 || Math.abs(s.flipAngle) > 2 : Math.abs(input.spin ?? 0) > 0.5 || Math.abs(input.flip ?? 0) > 0.5);
     doing.grabbed = mine && air && s.grabTime > 0.15;
     doing.braked = mine && (b?.[PAD.LT]?.value ?? 0) > 0.5;
     rideHints.update(dt, doing, hand, pad.pad?.id);

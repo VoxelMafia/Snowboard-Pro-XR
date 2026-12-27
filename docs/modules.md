@@ -33,6 +33,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | The game kept on the device, its versions, "Install app" | `src/app/Offline.ts` (the service worker: `tools/offline`) | |
 | Mountain map in the menu | `src/app/MountainMap.ts` | |
 | Save code | `src/app/SaveDesk.ts` | |
+| The game as a Windows app: `DESKTOP`, full screen, Quit | `src/app/Desktop.ts` (window and packing: `desktop/`) | |
 | Where the rider is and how the ride stands (s, l, view, look, over, …) | `src/app/Ride.ts`, one object: `ride.s`, `ride.view` | |
 | Avalanches: zones, slab, swim, rescue, rocks felt ahead | `src/app/Avalanches.ts` (the go/no-go on the summit: still main.ts) | |
 | What is built and solid: stations, towers, the old ropeway, the parked car | `src/app/Buildings.ts` (`buildings` in main.ts) | |
@@ -45,7 +46,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Looking about with the mouse, and steering by it | `src/app/Looking.ts` (the headset: `src/vr`) | |
 | Friends: what is sent, bumping, the jump to a friend | `src/app/Friends.ts` (`crew` in main.ts) | |
 | Snow thrown up, ripples, sparks, the track the board cuts | `src/app/SnowThrown.ts` | |
-| Thrown spins and flips (`?throw=1`, on trial) | wound up, also a little early or late: `src/input/GamepadInput.ts`, `src/vr/BodyInput.ts`; the carve into the lip: `src/input/SetupCarve.ts`; the throw: `planThrow` in `src/physics/SnowboardPhysics.ts` | |
+| Thrown spins and flips (`?throw=0` = driven in the air, as before) | wound up, also a little early or late: `src/input/GamepadInput.ts`, `src/vr/BodyInput.ts`; the carve into the lip: `src/input/SetupCarve.ts`; the throw: `planThrow` in `src/physics/SnowboardPhysics.ts` | |
 | Glow of board and jacket, its light on the snow, headlamp | `src/app/Glow.ts` | |
 | The rider's pose seen from outside | `src/app/RiderPosed.ts` | |
 | Where and how the board is drawn: depth, slope, rail, air | `src/app/BoardDrawn.ts` (`drawn` in main.ts) | |

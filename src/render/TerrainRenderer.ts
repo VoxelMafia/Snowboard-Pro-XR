@@ -107,6 +107,13 @@ const TREE_SPECK = 80;
 const TREE_DOT = 130;
 /** ...but on the headset no more of them than this, the nearest (a timber stand on the forest side has twice as many that near). */
 const NEAR_MOST = 26;
+/**
+ * Headset: the trees that cast no shadow are packed only where the camera looks (`look`). The cone they are kept in is
+ * wider than the picture by LOOK_TURN, rad, and every tree counts as LOOK_MOVE metres larger than it is: the camera may
+ * turn and move that far before the trees are packed again, and no tree in the picture is missing. (LOOK_SLACK more:
+ * a headset's two eyes need not look quite the same way.)
+ */
+const LOOK_TURN = 0.26, LOOK_SLACK = 0.03, LOOK_MOVE = 8;
 /** Missing tiles of a face the rider isn't on wait as if they lay this much further off (rows count two, columns one). */
 const OTHER_FACE = 6;
 /** Boulders per terrain tile, at most. */
@@ -184,6 +191,17 @@ export class TerrainRenderer {
   private readonly stumps: THREE.InstancedMesh;
   private readonly stumpsFar: THREE.InstancedMesh;
   private readonly packAt = new THREE.Vector3(Infinity, 0, 0);
+  /** Where the camera is and looks, and the half angle of the cone round its picture (π: all round, as long as `look` was never called). */
+  private readonly lookEye = new THREE.Vector3();
+  private readonly lookDir = new THREE.Vector3(0, 0, -1);
+  private lookCone = Math.PI;
+  /** ...as the trees were last packed for. */
+  private readonly packEye = new THREE.Vector3();
+  private readonly packDir = new THREE.Vector3(0, 0, -1);
+  private packCone = Math.PI;
+  /** A tree as a ball: its middle's height over its foot and its radius, for a tree of scale 1 (the largest of the tree models). */
+  private treeMid = 0;
+  private treeBall = 0;
   private readonly riderPos = new THREE.Vector3();
   private readonly ahead: number;
   private readonly behind: number;
@@ -428,6 +446,14 @@ export class TerrainRenderer {
       m.visible = false;
       this.group.add(m);
     }
+    for (const m of [this.treesFar, this.treesSpeck, this.treesDot, this.birchesFar]) {
+      m.geometry.computeBoundingBox();
+      this.treeMid = Math.max(this.treeMid, m.geometry.boundingBox!.max.y / 2);
+    }
+    for (const m of [this.treesFar, this.treesSpeck, this.treesDot, this.birchesFar]) {
+      const b = m.geometry.boundingBox!, wide = Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z);
+      this.treeBall = Math.max(this.treeBall, Math.hypot(wide * Math.SQRT2, Math.max(this.treeMid - b.min.y, b.max.y - this.treeMid)));
+    }
     const rockMat = addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, flatShading: true }), 0.3, 'rock', true);
     const rockPool = Math.max(1, ROCK_CAP * count);
     this.rocks = new THREE.InstancedMesh(boulderGeometry(3), rockMat, rockPool);
@@ -510,7 +536,26 @@ export class TerrainRenderer {
     }
     if (this.joined) { const p = this.joined.mesh.position; p.set(p.x + dx, p.y + dy, p.z + dz); }
     this.origin.copy(o);
+    this.lookEye.x += dx; this.lookEye.y += dy; this.lookEye.z += dz; // (the camera moves with the rest)
     this.packTrees();
+  }
+
+  /**
+   * Headset only: where the picture is taken from. Trees outside it are then left out of the pack (those that cast a
+   * shadow stay), which draws about half of a forest's far trees. Every frame, with the camera's world matrix as the
+   * picture will be taken and its projection (in a headset: the one that takes in both eyes); the trees are packed again
+   * only when it has turned or moved further than they were packed for.
+   */
+  look(world: THREE.Matrix4, projection: THREE.Matrix4): void {
+    if (isModelDetail()) return;
+    const e = world.elements, p = projection.elements;
+    this.lookEye.set(e[12]!, e[13]!, e[14]!);
+    this.lookDir.set(-e[8]!, -e[9]!, -e[10]!).normalize();
+    // (the picture's corner furthest off its middle: in a headset both eyes' pictures as one, and not the same to every side)
+    const x = Math.max(Math.abs(1 + p[8]!), Math.abs(1 - p[8]!)) / p[0]!, y = Math.max(Math.abs(1 + p[9]!), Math.abs(1 - p[9]!)) / p[5]!;
+    this.lookCone = Math.min(Math.PI, Math.atan(Math.hypot(x, y)) + LOOK_TURN + LOOK_SLACK);
+    if (this.lookCone > this.packCone + 0.01 || this.lookDir.dot(this.packDir) < Math.cos(LOOK_TURN) ||
+      this.lookEye.distanceToSquared(this.packEye) > (LOOK_MOVE - 1) * (LOOK_MOVE - 1)) this.packTrees(); // (a metre short: a frame's way at speed)
   }
 
   /** How much of the snow in range stands, 0..1. */
@@ -841,6 +886,10 @@ export class TerrainRenderer {
     this.seen = 0;
     for (const u of this.under) this.seen += u.version;
     this.packAt.copy(this.riderPos);
+    this.packEye.copy(this.lookEye); this.packDir.copy(this.lookDir); this.packCone = this.lookCone;
+    const look = this.lookCone < Math.PI, cosC = Math.cos(this.lookCone), sinC = Math.sin(this.lookCone);
+    const ex = this.lookEye.x, ey = this.lookEye.y, ez = this.lookEye.z, gx = this.lookDir.x, gy = this.lookDir.y, gz = this.lookDir.z;
+    const mid = this.treeMid, ball = this.treeBall;
     const near2 = isModelDetail() ? TREE_NEAR : TREE_NEAR * 0.6;
     const r2 = this.farLodOnly ? -1 : near2 * near2, tree2 = r2 < 0 || isModelDetail() ? r2 : this.crowd(r2);
     const under = this.under;
@@ -857,6 +906,14 @@ export class TerrainRenderer {
         if (cut) continue;
         const dx = m[i * 16 + 12]! - this.riderPos.x, dz = m[i * 16 + 14]! - this.riderPos.z;
         const d2 = dx * dx + dz * dz, j = s.treeBirch[i] ? (d2 < r2 ? 2 : 3) : d2 < tree2 ? 0 : d2 < speck2 ? 1 : d2 < dot2 ? 4 : 5;
+        if (look && j !== 0 && j !== 2) {
+          // Out of the picture's cone by more than its own size (near spruces and birches stay: their shadows reach into it).
+          const o = i * 16, ux = m[o + 4]!, uy = m[o + 5]!, uz = m[o + 6]!, rx = m[o]!, ry = m[o + 1]!, rz = m[o + 2]!;
+          const size = Math.sqrt(Math.max(ux * ux + uy * uy + uz * uz, rx * rx + ry * ry + rz * rz));
+          const vx = m[o + 12]! + ux * mid - ex, vy = m[o + 13]! + uy * mid - ey, vz = m[o + 14]! + uz * mid - ez;
+          const along = vx * gx + vy * gy + vz * gz, off = Math.sqrt(Math.max(0, vx * vx + vy * vy + vz * vz - along * along));
+          if (off * cosC - along * sinC > ball * size + LOOK_MOVE) continue;
+        }
         const mesh = meshes[j]!, n = counts[j]!++;
         copyItem(mesh.instanceMatrix.array as Float32Array, n, m, i, 16);
         copyItem(mesh.instanceColor!.array as Float32Array, n, c, i, 3);

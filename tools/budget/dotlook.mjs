@@ -26,6 +26,7 @@ for (const no of [0]) {
     R.info.autoReset = false; R.setPixelRatio(R.getPixelRatio() * Math.max(1, 25 / (R.domElement.height / R.getPixelRatio() / c.fov)));
     const draw = () => { R.info.reset(); R.render(g.scene, c); return R.info.render.triangles; };
     const data = async () => { const i = new Image(); await new Promise((ok) => { i.onload = ok; i.src = R.domElement.toDataURL('image/png'); }); const cv = document.createElement('canvas'); cv.width = i.width; cv.height = i.height; const x = cv.getContext('2d'); x.drawImage(i, 0, 0); return { px: x.getImageData(0, 0, cv.width, cv.height).data, url: i.src, w: i.width, h: i.height }; };
+    tv.look = () => {}; tv.lookCone = Math.PI; // (trees all round, also where the game's own camera does not look)
     // where the far trees stand, left and right of the way the rider looks
     tv.dotFrom = from; tv.packTrees();
     const eye = c.getWorldPosition(new V()), fwd = c.getWorldDirection(new V()), side = new V(-fwd.z, 0, fwd.x), mid = [new V(), new V()], n = [0, 0], t = new V();

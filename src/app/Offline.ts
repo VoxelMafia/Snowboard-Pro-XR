@@ -20,7 +20,7 @@ const LOOK_EVERY = 5 * 60000;
 
 /** Darius's own copy and every thread's test server: nothing may be kept there, or a test shows an older build. (?pwa tries it all the same.) */
 const own = (host: string): boolean => /^(localhost|127\.[\d.]+|\[::1\])$|\.localhost$/.test(host);
-/** Whether this page may be kept on the device. Not in the packed desktop app: it brings its files along, under an address of its own (game://). */
+/** Whether this page may be kept on the device. Not in the packed desktop app: it brings its files along, under an address of its own (desktop/). */
 export function keeps(protocol: string, host: string, search: string, built: boolean): boolean {
   return built && (own(host) ? new URLSearchParams(search).has('pwa') : protocol === 'https:');
 }
