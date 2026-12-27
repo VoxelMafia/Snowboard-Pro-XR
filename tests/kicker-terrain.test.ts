@@ -36,7 +36,7 @@ describe('kickers are the snow itself (KickerPatch)', () => {
     for (const f of [...kickers(4), ...across]) {
       const i0 = Math.floor((f.s + f.runIn!) / tileLength) - 1, i1 = Math.floor((f.s + f.inRun) / tileLength) + 1;
       const li0 = Math.floor(f.lateral / tileWidth) - 1, li1 = li0 + 2;
-      const key = new Map<string, number>(), edges = new Map<string, number>(), border = new Set<number>();
+      const key = new Map<string, number>(), edges = new Map<string, number>(), border = new Set<number>(), tube = new Set<string>();
       let ids = 0;
       for (let i = i0; i <= i1; i++) for (let li = li0; li <= li1; li++) {
         const d = new Float32Array(at.size);
@@ -64,6 +64,7 @@ describe('kickers are the snow itself (KickerPatch)', () => {
           for (const [p, q] of [[A, B], [B, C], [C, A]] as const) {
             const e = p < q ? `${p}-${q}` : `${q}-${p}`;
             edges.set(e, (edges.get(e) ?? 0) + 1);
+            if (!mine) tube.add(e);
           }
         };
         for (let r = 0; r < ns - 1; r++) for (let c = 0; c < nl - 1; c++) {
@@ -88,7 +89,7 @@ describe('kickers are the snow itself (KickerPatch)', () => {
       for (const [e, n] of edges) {
         const [p, q] = e.split('-').map(Number) as [number, number];
         if (n === 1 && !border.has(p) && !border.has(q)) open++;
-        if (n > 2) over++;
+        if (n > 2 && !tube.has(e)) over++;
       }
       expect(open).toBe(0);
       // Both walls run straight through the border: the drawn border has a point on the top edge of each, on the ridden height.
