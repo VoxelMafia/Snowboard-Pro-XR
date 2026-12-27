@@ -47,6 +47,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Friends: what is sent, bumping, the jump to a friend | `src/app/Friends.ts` (`crew` in main.ts) | |
 | Snow thrown up, ripples, sparks, the track the board cuts | `src/app/SnowThrown.ts` | |
 | Thrown spins and flips (`?throw=0` = driven in the air, as before) | wound up, also a little early or late: `src/input/GamepadInput.ts`, `src/vr/BodyInput.ts`; the carve into the lip: `src/input/SetupCarve.ts`; the throw: `planThrow` in `src/physics/SnowboardPhysics.ts` | |
+| Strong turns, on trial (`?turns=1`) | the board: `STRONG_TURNS` in `src/physics/SnowboardPhysics.ts`; thumb and keys: `STRONG_PAD` in `src/input/GamepadInput.ts`, `src/input/KeyPad.ts`; the look: `strong` in `src/vr/BodyInput.ts`; the camera: `STRONG_CHASE` in `src/render/ChaseCamera.ts` | |
 | Glow of board and jacket, its light on the snow, headlamp | `src/app/Glow.ts` | |
 | The rider's pose seen from outside | `src/app/RiderPosed.ts` | |
 | Where and how the board is drawn: depth, slope, rail, air | `src/app/BoardDrawn.ts` (`drawn` in main.ts) | |
@@ -60,6 +61,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | "Beat my run": a run as a link to a friend, the link a page was opened with | `src/app/Dares.ts` (the link itself: `src/campaign/Dare.ts`, `src/progress/RunPack.ts`; passing it on: `src/app/PassOn.ts`) | |
 | Stop anywhere and send that ride to a friend: the last ride kept, as a link, the contest against a friend's | `src/progress/LastRun.ts` (kept through `runs.keep()`), `src/campaign/OpenDare.ts` (the link), `src/app/Rivalry.ts` (corner words, verdict), `src/app/StopLine.ts` (the line on the snow; the menu, the stop card in the headset and the helicopter's board ask `Dares.own`) | |
 | Start: shaders warmed, the place laid out, first pictures | `src/app/Start.ts` | |
+| Sounds: which plays when (`SoundSystem.ts`), how loud on rails and at landings (`Contact.ts`), the files and whose they are (`public/audio/README.md`) | `src/audio/` | |
 | Order of a step and of a picture, who listens to the buttons first | main.ts | stays |
 
 ## Rules

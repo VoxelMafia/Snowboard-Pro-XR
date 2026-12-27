@@ -185,6 +185,24 @@ export function caveField(c: Cave, s: number, l: number, y: number, h: number, r
   return d;
 }
 
+/**
+ * Which side of the rim round an opening (s, l, y) lies on, where the snow outside and a vault under it meet in one edge:
+ * below 0 on the snow's, above on the vault's, 0 on the edge itself, m. NaN where a floor is nearer, or no vault.
+ */
+export function caveRim(c: Cave, s: number, l: number, y: number, h: number, run: number): number {
+  const u = s - c.sa, x = l - c.l, open = h - y, over = y - run, k = own(c, u);
+  let d = Infinity, rim = NaN;
+  for (let i = 0; i < c.airs.length; i++) {
+    const o = c.airs[i]!, a = o.a;
+    if (u < a.from - 6 || u > a.to + 6) continue;
+    const v = vault(c, a, o.room !== null, u, x, over);
+    if (v >= d) continue;
+    const floor = h + (run + floorOf(c, o, u, x) - h) * k;
+    d = v; rim = Math.min(floor, h) - y > smin(open, v, BLEND) ? NaN : open - v;
+  }
+  return rim;
+}
+
 /** The floor under a rider at (s, l, y), m, or NaN where no part of the cave is round them. */
 export function caveFloor(c: Cave, s: number, l: number, y: number, h: number, run: number): number {
   const u = s - c.sa, x = l - c.l;

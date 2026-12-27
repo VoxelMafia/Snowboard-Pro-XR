@@ -104,4 +104,20 @@ describe('the sunny forest side', () => {
     expect(falls).toBeLessThanOrEqual(rides * 0.05);
     expect(through).toBeGreaterThanOrEqual(rides * 0.9);
   }, 60000);
+
+  it('a jump is in the open: no trunk straight above its run-in or straight below its landing', () => {
+    const bad: string[] = [];
+    let jumps = 0;
+    // (section 3 has the jump nobody landed, 44 the one nobody reached)
+    for (const [k, b] of [[3, fp.bandOf(119653)], [44, fp.bandOf(121152)], [8, MID - 4], [12, MID - 4], [12, MID], [20, MID - 5], [30, MID + 6]] as const) for (const f of fp.section(k, b)) {
+      if (f.runIn === undefined) continue;
+      jumps++;
+      for (const q of [k - 1, k, k + 1]) for (const t of fp.trees(q, b)) {
+        const up = f.s - t.s, down = t.s - f.s - f.length;
+        if (Math.abs(t.l - f.lateral) < t.r + 2.5 && up < 40 && down < 48) bad.push(`jump at ${f.s | 0}: trunk ${up > 0 ? `${up | 0} m above` : `${down | 0} m below`}`);
+      }
+    }
+    expect(jumps).toBeGreaterThan(5);
+    expect(bad).toEqual([]);
+  }, 60000);
 });

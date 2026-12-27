@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EventBus, type GameEvents } from '../src/core/EventBus';
 import { createInput } from '../src/physics/Biomechanics';
-import { linkRails, makeRail, StaticRails } from '../src/physics/Rails';
+import { linkRails, makeRail, type Rail, StaticRails } from '../src/physics/Rails';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { GUARD_HEIGHT, GUARD_MIN, GuardRails } from '../src/progress/GuardRails';
 import { makeRoads } from '../src/progress/RoadWorld';
@@ -375,5 +375,42 @@ describe('a tube is solid at body height', () => {
     expect(rm.closest).toBeGreaterThan(0.38);
     const high = pieces.find((p) => above(p) > 2.6);
     if (high) expect(ride(high).drift, 'cruised straight under').toBeLessThan(0.6);
+  }, 120000);
+});
+
+describe('a fallen trunk is solid at body height', () => {
+  const { fp, terrain, spline } = world(1337), loc = new Float64Array(2), w = new Float64Array(2);
+  /** Trunks of the deadfall lines and lone ones, with the height of their middle over the snow. */
+  const trunks: { p: Feature; r: Rail; up: number }[] = [];
+  for (let k = 2; k < 11; k++) for (let b = -3; b <= 1; b++) for (const p of fp.section(k, b)) {
+    if (p.kind !== 'rail' || p.stump || !(p.natural || p.line) || (p.look && p.look !== 'trunk')) continue;
+    const r = fp.railFor(p)!, x = (r.a.x + r.b.x) / 2, z = (r.a.z + r.b.z) / 2;
+    spline.project(x, z, p.s, loc);
+    trunks.push({ p, r, up: (r.a.y + r.b.y) / 2 - terrain.heightLocal(loc[0]!, loc[1]!) });
+  }
+  /** Sends a rider at the middle of a trunk, `turn` off its line: do they get to the other side of it below its top, and do they get onto it? */
+  const send = (r: Rail, turn: number, speed: number): { through: boolean; onto: boolean } => {
+    const dh = Math.hypot(r.dir.x, r.dir.z), dx = r.dir.x / dh, dz = r.dir.z / dh, vx = dx * Math.cos(turn) - dz * Math.sin(turn), vz = dz * Math.cos(turn) + dx * Math.sin(turn);
+    const physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, new EventBus<GameEvents>(), fp), s = physics.state, input = createInput();
+    w[0] = (r.a.x + r.b.x) / 2 - vx * 5; w[1] = (r.a.z + r.b.z) / 2 - vz * 5;
+    physics.reset(w[0]!, w[1]!, vx, vz, speed);
+    let was = 0, through = false, onto = false;
+    for (let i = 0; i < 120 && !s.crashed; i++) {
+      physics.step(input, 1 / 120);
+      if (s.rail) { onto = true; break; }
+      const px = s.position.x - r.a.x, pz = s.position.z - r.a.z, along = px * dx + pz * dz, side = -px * dz + pz * dx;
+      const h = r.a.y + r.dir.y * (along / dh) - s.position.y - (s.grounded ? physics.sinkDistance : 0);
+      const beside = along > 0.3 && along < r.length * dh - 0.3 && h > 0.45 && h < 1.9;
+      if (beside && was * side < 0) through = true;
+      was = beside ? side : 0;
+    }
+    return { through, onto };
+  };
+
+  it('nobody rides through one from the side, slowly, fast or slanting', () => {
+    const raised = trunks.filter((t) => t.up > 0.6 && t.up < 1.6), bad: string[] = [];
+    expect(raised.length).toBeGreaterThan(20);
+    for (const { p, r } of raised) for (const [turn, speed] of [[Math.PI / 2, 8], [-Math.PI / 2, 20], [0.8, 14]] as const) if (send(r, turn, speed).through) bad.push(`s=${p.s.toFixed(0)} l=${p.lateral.toFixed(0)} at ${turn.toFixed(1)}`);
+    expect(bad).toEqual([]);
   }, 120000);
 });

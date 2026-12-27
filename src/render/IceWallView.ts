@@ -55,6 +55,9 @@ export class IceBuffers {
 const byte = (v: number): number => (v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v));
 const clamp01 = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 1 : v);
 
+/** From here on, m out from a wall's outline, somebody can be riding (their half width, IceWallPush). */
+const RIDDEN = 0.45;
+
 /**
  * Turns a piece of a wall into triangles, one block or one stretch of drift at a time (step), so the
  * work can be spread over frames. Nothing is allocated after construction.
@@ -104,6 +107,9 @@ export class IceMesher {
   private readonly nx = new Float64Array(POINTS);
   private readonly ny = new Float64Array(POINTS);
   private readonly nz = new Float64Array(POINTS);
+  /** Of a cut through the drift: how far out from the wall's outline each point is, and how high over the snow. */
+  private readonly bankOut = new Float64Array(4);
+  private readonly bankUp = new Float64Array(4);
   // Round a block: which side each point is on, how far along it, and how high its top stands out.
   private readonly side = new Uint8Array(ROUND);
   private readonly kind = new Uint8Array(ROUND); // 0 start, 1 between, 2 end of a side
@@ -180,6 +186,12 @@ export class IceMesher {
     }
   }
 
+  /** How high block j's top lies half way between two corners, over the anchor. */
+  private topOf(j: number, a: number, e: number): number {
+    const b = this.wall!.blocks[j]!, x = (this.wx[a]! + this.wx[e]!) / 2 - this.cx[j]!, z = (this.wz[a]! + this.wz[e]!) / 2 - this.cz[j]!, sx = this.sx[j]!, sz = this.sz[j]!;
+    return this.ty[j]! + (b.tiltS * (x * sx + z * sz)) / (sx * sx + sz * sz) + b.tiltL * (x * this.lx[j]! + z * this.lz[j]!);
+  }
+
   /** Metres of block j in the way of the level ray from (x, y, z) toward (dx, dz). */
   private through(j: number, x: number, y: number, z: number, dx: number, dz: number): number {
     const t = Math.max(0, (y - this.gy[j]!) / (this.ty[j]! - this.gy[j]!));
@@ -228,7 +240,7 @@ export class IceMesher {
   /** The same for black rock: back by its bed, bulging and hollowed by wind and water in broad upright flutes, and narrower toward its top. */
   private worn(x: number, y: number, z: number, up: number): number {
     const flute = valueNoise2(81, x / 2.7, z / 2.7), hollow = valueNoise2(82, (x + z) / 6, y / 5);
-    return standsBack(y) * (0.85 + 0.6 * hollow) + 0.8 * flute + 0.45 * hollow + 0.9 * up * up - 0.3;
+    return standsBack(y) * (0.85 + 0.6 * hollow) + 0.8 * flute + 0.45 * hollow + 0.3 * up * up - 0.3;
   }
 
   private block(i: number): void {
@@ -246,7 +258,8 @@ export class IceMesher {
         // (where the two lean apart, the crack is wide open from some height on: what is over that is a face like the others)
         const o = this.by, apart = (this.ex[i]! * mx[c]! + this.ez[i]! * mz[c]!) / b.h - (this.ex[o]! * mx[c]! + this.ez[o]! * mz[c]!) / (this.ty[o]! - this.gy[o]!);
         if (apart < -0.02) crack[c] = Math.min(crack[c]!, this.gy[i]! + 1.4 / -apart);
-        level[c] = this.wall!.blocks[o]!.mass === mass && Math.abs(this.ty[o]! - high) < 1.1 ? 1 : 0;
+        // (black rock is one mass: its snow runs on over every joint where both tops meet at much the same height)
+        level[c] = this.wall!.stone ? (Math.abs(this.topOf(i, k0 + c, k0 + e) - this.topOf(o, k0 + c, k0 + e)) < 0.9 ? 1 : 0) : this.wall!.blocks[o]!.mass === mass && Math.abs(this.ty[o]! - high) < 1.1 ? 1 : 0;
       }
       if (crack[c]! < high - 2) shut = false; else first = c; // (round from a shut side: the pattern's seam is out of sight there)
       foot = Math.min(foot, this.wg[k0 + c]!);
@@ -285,7 +298,7 @@ export class IceMesher {
         qi[m] = -ix / k; qk[m] = -iz / k;
         m++;
       };
-      const worn = stone ? 0.9 : 0; // (columns of stone are worn round)
+      const worn = stone ? 0.35 : 0; // (columns of stone are worn round)
       put(cutA ? Math.min(0.3, ((0.12 + worn + 0.5 * rnd(40 + c)) * small) / d) : 0, cutA ? 0 : 3);
       if (free) for (let j = 1, parts = near ? Math.min(BETWEEN + 1, Math.round(d / size)) : d > 4.2 && b.h > 5 ? 2 : 1; j < parts; j++) put((j + (rnd(80 + c * 8 + j) - 0.5) * 0.6) / parts, 1);
       if (cutB) put(1 - Math.min(0.3, ((0.12 + worn + 0.5 * rnd(40 + e)) * small) / d), 2);
@@ -387,7 +400,7 @@ export class IceMesher {
    */
   private cushion(b: IceBlock, m: number, top: number): void {
     const { px, py, pz, nx, ny, nz, qi, qk, qs } = this, a0 = this.anchor[0]!, a2 = this.anchor[2]!, fine = this.detail === NEAR;
-    const deep = (0.5 + 1.25 * ((b.mass & 255) / 255) ** 1.5) * Math.min(1, b.r / 1.7), from = top + m + 1, rings = fine ? 5 : 3, mx = px[top + m]!, mz = pz[top + m]!;
+    const deep = (this.wall!.stone ? 0.7 : 0.5 + 1.25 * ((b.mass & 255) / 255) ** 1.5) * Math.min(1, b.r / 1.7), from = top + m + 1, rings = fine ? 5 : 3, mx = px[top + m]!, mz = pz[top + m]!;
     const jump = Math.max(fine ? 1 : 2, Math.ceil(m / 16)), q = Math.ceil(m / jump);
     // The one even slope that fits the broken edge best: farther in the snow lies on that (at the height of the edge a tilted top would be a folded sheet).
     let ice = 0, x0 = 0, z0 = 0, xx = 0, zz = 0, xz = 0, xy = 0, zy = 0, bulk = 0;
@@ -441,7 +454,7 @@ export class IceMesher {
 
   /** The next stretch of snow drifted against the foot, along the wall's outline; true when there is no more. */
   private drift(): boolean {
-    const r = this.wall!.rim, fine = this.detail === NEAR, hop = fine ? 1 : 2, rows = fine ? 4 : 3;
+    const r = this.wall!.rim, fine = this.detail === NEAR, hop = this.detail === FAR ? 2 : 1, rows = this.detail === FAR ? 3 : 4;
     this.snowNow = 255; this.keyNow = 0;
     for (let done = 0; done < 8; done++) {
       const k = this.rimAt;
@@ -461,12 +474,18 @@ export class IceMesher {
   private bank(k: number, from: number, rows: number): void {
     const r = this.wall!.rim, s = r[k]!, l = r[k + 1]!, ns = r[k + 2]!, nl = r[k + 3]!, a = this.anchor;
     // (deeper and shallower along the wall, by the place itself so that pieces meet)
-    const wave = 0.5 + 0.32 * Math.sin(s * 0.23 + l * 0.31) + 0.18 * Math.sin(s * 0.61 - l * 0.47 + 1.3), high = 0.35 + 1.15 * wave * wave, wide = 1.3 + 1.7 * wave;
+    const wave = 0.5 + 0.32 * Math.sin(s * 0.23 + l * 0.31) + 0.18 * Math.sin(s * 0.61 - l * 0.47 + 1.3), high = this.wall!.stone ? 0.8 + 1.7 * wave * wave : 0.35 + 1.15 * wave * wave;
+    // (it leans on the rock and is under the snow where a rider can be: what they ride on, with the track they cut, is the slope's own)
+    const out = this.bankOut, up = this.bankUp, wide = RIDDEN + 0.15;
+    out[0] = -1.3; up[0] = high;
+    if (rows > 3) { out[1] = -0.2; up[1] = 0.12 + 0.28 * high; }
+    out[rows - 2] = RIDDEN - 0.2; up[rows - 2] = 0.08;
+    out[rows - 1] = wide; up[rows - 1] = -0.25;
     for (let q = 0; q < rows; q++) {
-      const t = q / (rows - 1), out = -1.3 + (1.3 + wide) * t, up = high * (1 - t) * (1 - t) + (q === rows - 1 ? -0.22 : 0.02), p = from + q;
-      this.spline.toWorldXZ(s + ns * out, l + nl * out, this.w);
+      const p = from + q, so = s + ns * out[q]!, lo = l + nl * out[q]!;
+      this.spline.toWorldXZ(so, lo, this.w);
       this.px[p] = this.w[0]! - a[0]!; this.pz[p] = this.w[1]! - a[2]!;
-      this.py[p] = this.terrain.heightLocal(s + ns * out, l + nl * out) + up - a[1]!;
+      this.py[p] = this.terrain.heightLocal(so, lo) + up[q]! - a[1]!;
     }
     // Lit as the ground under its outer end lies, tilted out by the drift's own fall, which is nothing there: it runs into the slope without an edge.
     const g = this.terrain, so = s + ns * wide, lo = l + nl * wide, w = this.w, h = g.heightLocal(so, lo);
@@ -479,7 +498,7 @@ export class IceMesher {
     const gx = (ah * bz - bh * az) / det, gz = (bh * ax - ah * bx) / det;
     const dx = this.px[from + rows - 1]! - this.px[from]!, dz = this.pz[from + rows - 1]! - this.pz[from]!, d = Math.hypot(dx, dz) || 1;
     for (let q = 0; q < rows; q++) {
-      const p = from + q, fall = (2 * high * (1 - q / (rows - 1))) / (1.3 + wide), nx = (dx / d) * fall - gx, nz = (dz / d) * fall - gz, f = Math.hypot(nx, 1, nz);
+      const p = from + q, fall = q === rows - 1 ? 0 : q === rows - 2 ? 0.2 : (up[q]! - up[q + 1]!) / (out[q + 1]! - out[q]!), nx = (dx / d) * fall - gx, nz = (dz / d) * fall - gz, f = Math.hypot(nx, 1, nz);
       this.nx[p] = nx / f; this.ny[p] = 1 / f; this.nz[p] = nz / f;
       this.clean(p);
     }
@@ -590,8 +609,8 @@ export class IceWallView {
     this.mesher = new IceMesher(terrain, spline);
     this.ahead = opts.desktop ? 700 : 450;
     this.rush = opts.desktop ? 8 : 4;
-    // (a headset may spend 15,000 triangles on ice, a desktop 60,000: see ROOM)
-    this.most = opts.desktop ? [20, 5] : [7, 2];
+    // (a headset may spend 15,000 triangles on walls, a desktop 60,000: see ROOM. A canyon's run on to where they can be seen from afar, and a piece of them is some 700 triangles there)
+    this.most = opts.desktop ? [48, 5] : [14, 2];
     // (one of each at once, empty: the shader is then compiled with the others before the ride, for the picture and the shadows)
     this.slot(false); this.slot(true);
     this.slot(false).mesh.material = this.stone;
@@ -633,7 +652,8 @@ export class IceWallView {
         if (w.s1 < s - 150 || w.s0 > s + this.ahead || dl > side) continue;
         let p = this.pieces.get(w.id);
         if (!p) { p = { wall: w, d: 0, seen: 0, far: null, near: null }; this.pieces.set(w.id, p); this.order.push(p); }
-        p.seen = this.seen; p.d = Math.hypot(ds, dl);
+        // (those left behind count for twice as far: the room is for what lies ahead)
+        p.seen = this.seen; p.d = Math.hypot(w.s1 < s ? ds * 2 : ds, dl);
       }
     }
     let keep = 0;
