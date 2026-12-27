@@ -8,7 +8,7 @@ const FORGET = 60 * 864e5;
 
 export function load(file) {
   const m = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  return { round: 0, places: {}, findings: {}, ...m };
+  return { round: 0, places: {}, findings: {}, blind: [], ...m };
 }
 export function save(file, m) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(m, null, 1)); }
 
@@ -66,6 +66,9 @@ export function report(m, accepted = {}, live = 'https://voxelmafia.github.io/Sn
   ].join('\n');
   const broke = places.filter(([, p]) => p.error);
   return [`# What the loop found`, '', `Round ${m.round}, ${places.length} places looked at so far. ${open.length} open, ${done.length} gone. Worst first.`, '',
+    // (a watcher that sees nothing looks just like a game without faults)
+    ...(m.blind?.length ? ['## Blind: mend these first', '', 'Faults planted on purpose that nobody saw in the last round. The game has probably changed under the watcher.', '',
+      ...m.blind.map((e) => `- ${e.watcher}: ${e.name} (instead: ${[].concat(e.instead).map((k) => `\`${k}\``).join(', ') || 'nothing'})`), ''] : []),
     ...open.map(row), ...(done.length ? ['## Gone', '', ...done.slice(0, 30).map((f) => `- ${f.title} (\`${f.key}\`, last seen ${day(f.last)})`), ''] : []),
     ...(broke.length ? ['## Looks that broke off', '', ...broke.slice(0, 20).map(([id, p]) => `- \`${id}\`: ${p.error}`), ''] : [])].join('\n');
 }
