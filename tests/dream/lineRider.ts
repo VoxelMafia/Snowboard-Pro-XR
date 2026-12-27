@@ -8,7 +8,8 @@ import { createInput } from '../../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../../src/physics/SnowboardPhysics';
 import { makeRoads } from '../../src/progress/RoadWorld';
 import { ChunkGenerator, type TerrainChunk } from '../../src/terrain/ChunkGenerator';
-import { SPAWN_S } from '../../src/terrain/FeaturePlacer';
+import { BAND, SPAWN_S } from '../../src/terrain/FeaturePlacer';
+import { iceWallPush } from '../../src/terrain/IceWallPush';
 import { tunnelWalls } from '../../src/terrain/TunnelWalls';
 
 const DT = 1 / 120;
@@ -56,7 +57,7 @@ export function rideLine(w: RideWorld, line: (s: number) => number, from: number
   bus.on('land', (e) => { into = e.impactSpeed; });
   const place = (s: number, at: number, v: number): void => { spline.toWorldXZ(s, at, loc); const h = spline.heading(s, at); physics.reset(loc[0]!, loc[1]!, Math.sin(h), -Math.cos(h), v); };
   place(from, l, o.v ?? 8);
-  let off = -1, offS = 0, offV = 0, rail = -1, railS = 0, still = 0;
+  let atK = -1, atB = 0, off = -1, offS = 0, offV = 0, rail = -1, railS = 0, still = 0;
   for (; clock < 400; clock += DT) {
     spline.project(st.position.x, st.position.z, hint, loc);
     hint = Math.max(0, loc[0]!); l = loc[1]!;
@@ -83,6 +84,12 @@ export function rideLine(w: RideWorld, line: (s: number) => number, from: number
     v0.copy(st.velocity); into = 0;
     physics.step(input, DT);
     if (tunnelWalls(features.tunnels, spline, height, physics.solid, hint)) ride.under += DT;
+    else {
+      // (walls stand from the moment their section is laid: the game lays them ahead, here they are laid on the way)
+      const k = Math.floor(hint / features.sectionLength), b = Math.round(l / BAND);
+      if (k !== atK || b !== atB) { atK = k; atB = b; for (let c = b - 1; c <= b + 1; c++) features.section(k, c); }
+      iceWallPush(features, spline, height, physics.solid, hint);
+    }
     const on = st.grounded || !!st.rail;
     if (was && !on) { off = clock; offS = hint; offV = v; }
     if (!was && on && off >= 0) { if (clock - off > 0.5) ride.hits.push({ kind: 'air', s: offS, end: hint, t: off, long: clock - off, v: offV, into }); off = -1; }
