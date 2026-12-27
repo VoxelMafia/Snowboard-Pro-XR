@@ -100,6 +100,20 @@ describe('the gondola and the chairlift', () => {
       }
     });
 
+    it(`${name}: away from the stations riders pass under every carrier, also after a small jump`, () => {
+      const lift = make(), w = lift.way as unknown as { px: Float64Array; py: Float64Array; pz: Float64Array; np: number; spec: { hang: number }; st: { x: number; z: number }[] };
+      for (let line = 0; line < 6; line++) {
+        lift.frame(1 / 30, line * 2400, 0, new THREE.Vector3());
+        let lowest = 1e9;
+        for (let i = 0; i + 1 < w.np; i++) for (let u = 0; u < 1; u += 0.05) {
+          const at = (p: Float64Array): number => p[i]! + (p[i + 1]! - p[i]!) * u, x = at(w.px), z = at(w.pz);
+          if (w.st.some((t) => Math.hypot(t.x - x, t.z - z) < 22)) continue;
+          lowest = Math.min(lowest, at(w.py) - w.spec.hang - height(x, z));
+        }
+        expect(lowest, `${name} line ${line}`).toBeGreaterThan(4);
+      }
+    });
+
     it(`${name}: is drawn once unseen while it waits for its snow, then not at all until it has its place`, () => {
       let made = false;
       const lift = make({ ...hill, ask: () => made }), way = lift.way, origin = new THREE.Vector3(), seen = new Set<THREE.BufferGeometry>();
