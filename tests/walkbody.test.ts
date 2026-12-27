@@ -56,6 +56,14 @@ describe('the body on foot', () => {
     }
   });
 
+  it('no leg folds up under a throw on a steep slope', () => {
+    for (const slope of [-1, -0.7, 0, 0.7, 1]) {
+      let least = 9;
+      play(3.4, thrown({}), (r, t) => { if (t > 2 && t < 3.1) for (const a of r.b.ankles) least = Math.min(least, a.distanceTo(r.b.hip) / (BODY.thigh + BODY.shin)); }, slope);
+      expect(least, `slope ${slope}`).toBeGreaterThan(0.62);
+    }
+  });
+
   it('the ball leaves from where the hand is', () => {
     for (const input of [thrown({}), thrown({ fwd: 1 }), thrown({ fwd: 1, run: true }), (t: number) => ({ hold: t > 2 && t < 2.05 })]) {
       const was = new Vector3(), aim = new Vector3(...RELEASE).setZ(releaseSide(input(2.1).hold ? 1 : 0)), at = new Vector3();

@@ -113,6 +113,8 @@ export class FootMotion {
   private act(a: Act): void { this.pose.act = a; this.pose.t = 0; }
 
   private hx = 0; private hz = 0; private hyaw = 0;
+  /** How far the feet go apart for what the arms do, 1 = as on the level: up or down a steep slope the step is short, or one leg folds up under the body. */
+  private brace = 1;
   /** Where foot i wants to stand while the body is not going anywhere. */
   private home(i: number, w: Treader, s: Step): void {
     const p = this.pose, side = i === 0 ? -1 : 1;
@@ -123,6 +125,7 @@ export class FootMotion {
       else if (p.t < 0.34) { x = s.x * w.fx + s.z * w.fz - (w.x * w.fx + w.z * w.fz); x = clamp(x, -0.24, 0); z = 0.1; yaw = -0.5; }
       else { x = 0.02; z = 0.13; yaw = -0.2; }
     } else if (p.act === Act.Scoop && p.t < 0.8) { x = i === 0 ? 0.16 : -0.14; z = side * 0.14; yaw = -side * 0.2; }
+    x *= this.brace;
     this.hx = w.x + w.fx * x - w.fz * z; this.hz = w.z + w.fz * x + w.fx * z; this.hyaw = w.yaw + yaw;
   }
 
@@ -145,7 +148,8 @@ export class FootMotion {
     // Which way the body goes, seen from where it faces: + = to the left.
     if (this.going) p.way += wrap(Math.atan2(w.fz * -dx + w.fx * dz, w.fx * dx + w.fz * dz) * -1 - p.way) * ease(dt, 10);
     p.pitch = pitch;
-    const sink = p.sink += (ground.sample(w.x, w.z).sink - p.sink) * Math.min(1, dt * 4);
+    const here = ground.sample(w.x, w.z), sink = p.sink += (here.sink - p.sink) * Math.min(1, dt * 4), hill = (here.nx * w.fx + here.nz * w.fz) / Math.max(0.3, here.ny);
+    this.brace += (1 / (1 + 2 * hill * hill) - this.brace) * ease(dt, 6);
     this.arms(dt, charge, v);
 
     const L = strideLength(v), b = stanceShare(v), S = b * L, turns = v / L;
