@@ -19,6 +19,8 @@ export function share({ shaders, snow, laid }: Ready): number {
 
 export const loading = {
   tell(r: Ready): void { screen?.part(share(r), r.shaders < 1 ? 'Lighting the snow' : 'Laying out your line'); },
+  /** How far the start is, for tools/loop/start.mjs: the first time each is reached. */
+  mark(what: string): void { if (typeof performance !== 'undefined' && performance.getEntriesByName(`start: ${what}`).length === 0) performance.mark(`start: ${what}`); },
   /** The live mountain is on the screen, under the loading screen: give way to it. */
   done(): void {
     if (screen) screen.done(document.querySelector<HTMLElement>('.menu:not([hidden]) h1'));
