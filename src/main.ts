@@ -1205,6 +1205,8 @@ watchRide({ telemetry, renderer, quality, phone, physics, spline, terrain, terra
 const game: Game = {
   params, seed, quality, settings, tooling, world, spline, features, terrain, bus, physics, tricks, flow, foot, competition, campaign, room,
   renderer, scene, camera, origin, xr, menu, sound, ride, say: bigWords, feel: (strength, seconds) => avalanches.buzz(strength, seconds),
+  ground: { material: terrainView.material, thread: mountains[0] ?? null },
+  outside: [terrainView.group, farView?.group, wholeView?.group, kickerView.group, railView.group, mountainAir?.sea, ...env.far, resort.group, snowfall.points, ...scenery.outside],
 };
 // (before the shaders are warmed and the first run begins)
 const extras = new Extras(extraFiles(), game);

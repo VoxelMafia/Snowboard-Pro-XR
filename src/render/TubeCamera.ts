@@ -43,7 +43,7 @@ export class TubeCamera {
     this.hint = s; this.y = y; this.inside = inside;
     if (inside) {
       const t = this.tunnels.nearest(s, l, this.tunnels.around(s, l, this.list, 4));
-      this.tube = t && (t.bore || t.hump > 0) ? t : null;
+      this.tube = t && (t.bore || t.hump > 0 || t.cave) ? t : null;
     } else if (this.tube && (s < this.tube.sa || s > this.tube.sb + OUT || this.onTop(this.tube, s, l, y))) this.tube = null;
   }
 
@@ -92,7 +92,7 @@ export class TubeCamera {
     if (!this.snow(p) && this.slid < 1e-3) return this.b;
     this.spline.project(p.x + this.origin.x, p.z + this.origin.z, this.hint, this.loc);
     const s = this.loc[0]!, l = this.loc[1]!, t = this.tube ?? this.tunnels.nearest(s, l, this.tunnels.around(s, l, this.list, 4));
-    if (!t || !(t.bore || t.hump > 0) || s < t.sa || s > t.sb) return this.b;
+    if (!t || !(t.bore || t.hump > 0 || t.cave) || s < t.sa || s > t.sb) return this.b;
     const dl = this.tunnels.at(t, this.tunnels.routeNear(t, s, l), s).c - l, hd = this.spline.heading(s, l);
     this.b.x += Math.cos(hd) * dl; this.b.z += Math.sin(hd) * dl;
     return this.b;

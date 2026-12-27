@@ -190,6 +190,8 @@ export function makeScenery(deps: SceneryDeps) {
 
   return {
     living, vehicles, heli, heliStop, heliBoard, liftRide, tunnelProps, iceView,
+    /** All of it that stands under the open sky (Game.outside). */
+    outside: [living?.group, vehicles?.group, heli?.group, chairLift?.group, gondola?.group, iceView?.group],
 
     frame(dt: number, now: number, onSled: boolean, underWay: boolean): void {
       const s = physics.state;
