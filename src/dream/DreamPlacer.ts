@@ -4,6 +4,7 @@ import { BAND, type Feature, type FeaturePlacer, type Tree } from '../terrain/Fe
 import type { IceWall } from '../terrain/IceWalls';
 import type { MountainShape } from '../terrain/MountainShape';
 import type { Tunnel, Tunnels } from '../terrain/Tunnels';
+import { archesOf } from './arches';
 import { bandOf, build, number, type Placed, placed } from './LineHits';
 import type { LinePlan } from './LinePlan';
 import { LINE_SEED, lineAt, lineOf, LINES } from './Lines';
@@ -29,6 +30,7 @@ export const withLines = <T extends new (...args: any[]) => FeaturePlacer & { re
   private readonly lineLists = new Map<number, { base: readonly Feature[]; list: readonly Feature[] }>();
   private readonly lineKicks = new Map<number, { base: readonly Feature[]; list: readonly Feature[] }>();
   private readonly lineWoods = new Map<number, { base: readonly Tree[]; list: readonly Tree[] }>();
+  private readonly lineArches = new Map<number, { base: readonly Tunnel[]; list: readonly Tunnel[] }>();
   /** Every line's hits by the section that keeps them. */
   private readonly lineSpots = new Map<LinePlan, Map<number, Placed[]>>();
 
@@ -152,7 +154,7 @@ export const withLines = <T extends new (...args: any[]) => FeaturePlacer & { re
     const own = list.filter((f) => f.dream);
     // (what the build laid out round the start knows of no line: then its hits are built here, once)
     if (own.length && !this.lineHits.has(keyOf(k, b))) this.lineHits.set(keyOf(k, b), own);
-    super.adoptSection(k, b, own.length ? list.filter((f) => !f.dream) : list, tunnels, walls);
+    super.adoptSection(k, b, own.length ? list.filter((f) => !f.dream) : list, tunnels?.some((t) => t.dream) ? tunnels.filter((t) => !t.dream) : tunnels, walls);
   }
   override iceWalls(k: number, b: number): readonly IceWall[] {
     if (!this.lineHits || !this.lineFor(b * BAND) || super.sectionReady(k, b)) return super.iceWalls(k, b);
@@ -170,12 +172,26 @@ export const withLines = <T extends new (...args: any[]) => FeaturePlacer & { re
       this.lineTunnels = own;
       const lay = own.tunnels.bind(own);
       own.tunnels = (k, b) => {
-        if (own.ready(k, b) || !this.lineFor(b * BAND)) return lay(k, b);
-        this.lineBegin();
-        try { return lay(k, b); } finally { this.lineEnd(); }
+        const line = this.lineFor(b * BAND);
+        if (!line) return lay(k, b);
+        let base: readonly Tunnel[];
+        if (own.ready(k, b)) base = lay(k, b);
+        else { this.lineBegin(); try { base = lay(k, b); } finally { this.lineEnd(); } }
+        // (the mountain's hits and walls go round its own tunnels only: they stay where they were without the arches)
+        if (!line.def.arches || this.lineOff > 0 || this.lineBuilding) return base;
+        return this.withArches(line, k, b, base);
       };
     }
     return own;
+  }
+
+  /** Section (k, b)'s tunnels and the line's arches in it: joined once, for this is asked many times a step. */
+  private withArches(line: LinePlan, k: number, b: number, base: readonly Tunnel[]): readonly Tunnel[] {
+    const key = keyOf(k, b), got = this.lineArches.get(key);
+    if (got && got.base === base) return got.list;
+    const own = archesOf(line.def, line.centre, this.sectionLength, k, b), list = own.length ? [...base, ...own] : base;
+    this.lineArches.set(key, { base, list });
+    return list;
   }
 
   override trees(k: number, b = 0): readonly Tree[] {

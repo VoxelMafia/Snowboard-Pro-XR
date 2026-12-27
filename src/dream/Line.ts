@@ -1,3 +1,5 @@
+import type { ArchDef } from './arches';
+
 /**
  * What a dream line is, as plain data: one ride of about 4 km down the middle of a side that keeps
  * splitting into three ways and meeting again. A side's line is one file in lines/, like the
@@ -85,6 +87,8 @@ export interface LineDef {
   face: number;
   /** Legs and splits in riding order: each begins where the one before it ends. */
   parts: readonly PartDef[];
+  /** Snow arches: one way runs over them, another through. */
+  arches?: readonly ArchDef[];
   /** Trees of the line's own, three numbers each: s, metres right of the middle, and size (1: some 10 m tall). They keep off every way. */
   trees?: readonly number[];
 }

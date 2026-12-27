@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { FeaturePlacer } from '../terrain/FeaturePlacer';
+import { TUBE_W, type Tunnel } from '../terrain/Tunnels';
 import type { WayKind } from './Line';
 import type { LinePlan } from './LinePlan';
 import { lineAt } from './Lines';
@@ -21,7 +23,7 @@ const OVER = 0.06;
 export interface LightWorld {
   spline: { toWorldXZ(s: number, l: number, out: Float64Array): unknown };
   terrain: { heightLocal(s: number, l: number): number };
-  features: { sectionReady(k: number, b: number): boolean; bandOf(l: number): number; readonly sectionLength: number };
+  features: Pick<FeaturePlacer, 'sectionReady' | 'bandOf' | 'sectionLength' | 'tunnels'>;
 }
 
 /** Where a way's light lies at s, m right of the side's middle: beside the other ways' on the way to the split, on its own way after it. */
@@ -50,6 +52,8 @@ export class SplitLights {
   /** The rider's place along the light, m: it goes out under the board. */
   private readonly on = { value: 0 };
   private readonly strand = Array.from({ length: MOST }, () => ({ way: null as WayPlan | null, lane: 0, side: 0, half: 0 }));
+  private readonly tubes: Tunnel[] = [];
+  private readonly height = (s: number, l: number): number => this.w.terrain.heightLocal(s, l);
   private plan: LinePlan | null = null;
   /** The part of the line that is shown or being made (-1: none), its points done so far, and where it begins, m. */
   private part = -1;
@@ -147,6 +151,14 @@ export class SplitLights {
     out[0] = this.loc[0]!; out[1] = this.w.terrain.heightLocal(s, l); out[2] = this.loc[1]!;
   }
 
+  /** The floor of the tunnel at (s, l), for a way that runs through it; NaN where there is none. */
+  private floor(s: number, l: number): number {
+    const T = this.w.features.tunnels, t = T.around(s, l, this.tubes)[0];
+    if (!t || s < t.sa || s > t.sb) return NaN;
+    const r = t.routes[0]!;
+    return Math.abs(T.at(t, r, s).c - l) < TUBE_W ? T.floorAt(t, s, this.height, l, r) : NaN;
+  }
+
   /** The next few points, once the snow they lie on is laid out. */
   private lay(): void {
     const { features, terrain, spline } = this.w, plan = this.plan!, p = this.pos.array as Float32Array;
@@ -155,10 +167,11 @@ export class SplitLights {
       if (!g.way) { p.fill(0, this.made * 6, this.made * 6 + 6); continue; }
       const l = plan.centre + lightOff(plan, g.way, g.lane, s) + g.side;
       if (!features.sectionReady(Math.floor(s / features.sectionLength), features.bandOf(l))) return;
+      const floor = g.way.def.level === 'under' && s > g.way.from ? this.floor(s, l) : NaN;
       for (let e = 0; e < 2; e++) {
         const at = l + (e * 2 - 1) * g.half, i = this.made * 6 + e * 3;
         spline.toWorldXZ(s, at, this.loc);
-        p[i] = this.loc[0]! - this.at[0]!; p[i + 1] = terrain.heightLocal(s, at) + OVER - this.at[1]!; p[i + 2] = this.loc[1]! - this.at[2]!;
+        p[i] = this.loc[0]! - this.at[0]!; p[i + 1] = (floor === floor ? floor : terrain.heightLocal(s, at)) + OVER - this.at[1]!; p[i + 2] = this.loc[1]! - this.at[2]!;
       }
     }
     if (this.made >= MOST * ROWS) this.pos.needsUpdate = true;
