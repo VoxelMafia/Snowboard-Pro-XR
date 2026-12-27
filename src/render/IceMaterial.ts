@@ -303,7 +303,8 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
         iceFrost = max(iceFrost, smoothstep(0.42, 0.95, ice0.w + iceT1.z * 0.7 + iceT2.z * 0.4) * 0.75);
         iceFrost *= 1.0 - 0.75 * iceGap;
         // Snow: what lies on it, what the wind left on ledges, what is blown against the foot.
-        float iceUp = smoothstep(0.50, 0.72, iceN0.y + iceT1.z * 0.25);
+        // (A slanting side holds less than a top: snow on it stood as a grey plate in the blue.)
+        float iceUp = smoothstep(0.50, 0.72, iceN0.y + iceT1.z * 0.25 - (iceFlat ? 0.0 : 0.25));
         iceSnow = max(iceSnow, iceUp * smoothstep(0.30, 0.55, iceOld + 0.25));
         float iceBlown = smoothstep(1.9, 0.2, iceFoot + (iceNoise(iceUv * 0.7 + 5.0) - 0.4) * 2.4);
         iceFrost = max(iceFrost, iceBlown * 0.9);
