@@ -1,2 +1,2 @@
 import type { Plugin } from 'vite';
-export function offline(): Plugin;
+export function offline(options?: { keep?: boolean }): Plugin;

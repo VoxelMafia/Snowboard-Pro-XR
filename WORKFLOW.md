@@ -32,9 +32,14 @@ The live game installs as an app and is kept on the device by a service worker (
   another open window of the game, or a game already standing, keeps the old one; the menu then offers "Restart to
   update". To be sure which version a browser shows, compare `<meta name="version">` with the live page's.
 - **The packed desktop app keeps nothing**: it brings its files along. Only pages from https are kept.
-- **Going back to a version from before this support** (older than December 26, 2026) needs
-  `tools/offline/retire.js` published with it as `public/sw.js`. Without it installed games stay where they are. Going
-  back to any later version needs nothing special.
+- **After publishing**: `node tools/offline/live.mjs` holds every file of the live game against its fingerprint.
+- **The way out**, should keeping the game on devices itself go wrong: `offline({ keep: false })` in `vite.config.ts`,
+  and publish. The game stays as it is, nothing is kept any more, and installed games let go of what they kept the next
+  time they start with a connection. A game that never gets a connection again rides on with what it has.
+- **Going back to an earlier version** needs nothing special as long as it has this support. One from before it (older
+  than December 27, 2026) needs `tools/offline/retire.js` published with it as `public/sw.js`. Without that, installed
+  games stay on the version they have.
 - **Rooms** compare the ground: the hash in `MountainWorker`'s file name. A release that changes it makes the older
   side of a room fetch the newer game first; a release that does not lets old and new ride together.
-- **localhost keeps nothing.** `?pwa=1` turns it on for a test. Check: `npx vite build && node tools/offline/check.mjs dist`.
+- **localhost keeps nothing.** `?pwa=1` turns it on for a test. Check: `npx vite build && node tools/offline/check.mjs dist`
+  (with the way out: also `OFFLINE=no npx vite build --outDir dist-off`, then `--off=dist-off`).

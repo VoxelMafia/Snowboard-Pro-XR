@@ -1,10 +1,10 @@
-// The game as an app, in a real browser: kept, ridden without a server, brought up to date, never mixed.
-//   node tools/offline/check.mjs <finished build for the web address (vite build)> [--shots=folder]
+// The game as an app, in a real browser: kept, ridden without a server, brought up to date, never mixed, and given up again.
+//   node tools/offline/check.mjs <finished build for the web address (vite build)> [--shots=folder] [--off=<the same built with OFFLINE=no>]
 // Serves the build under /Snowboard-Pro-XR/ as GitHub Pages does, and a second version made from it. Exits 1 when something is wrong.
 import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
 import { launch } from '../loop/browser.mjs'; import { writeWorker } from './plugin.mjs';
 
-const [dist, ...flags] = process.argv.slice(2), shots = flags.find((f) => f.startsWith('--shots='))?.slice(8);
+const [dist, ...flags] = process.argv.slice(2), shots = flags.find((f) => f.startsWith('--shots='))?.slice(8), off = flags.find((f) => f.startsWith('--off='))?.slice(6);
 const BASE = '/Snowboard-Pro-XR/', TYPES = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.webp': 'image/webp' };
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'sbx-offline-')), one = path.join(work, 'one'), two = path.join(work, 'two');
 fs.cpSync(dist, one, { recursive: true });
@@ -147,6 +147,16 @@ try {
   await until(p, async () => !(await navigator.serviceWorker.getRegistration()) && (await caches.keys()).length === 0, 30000);
   await up(p);
   say('without ?pwa a page on localhost clears it all away', await p.evaluate(() => !navigator.serviceWorker.controller), took());
+  // --- The way out: a build that keeps nothing (made with OFFLINE=no) takes the place of one that does
+  if (off) {
+    live = one;
+    await p.goto(home); await up(p);
+    await until(p, async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
+    const out = await starts(off), gone = () => p.evaluate(async () => !navigator.serviceWorker.controller && !(await navigator.serviceWorker.getRegistration()) && (await caches.keys()).length === 0 && !document.querySelector('.menu .kept:not([hidden])'));
+    say('switched off, the next online start lets go of everything', out.loads === 2 && await gone(), `${out.ms} ms in ${out.loads} loads`);
+    const after = await starts(off);
+    say('and it stays that way', after.loads === 1 && await gone(), took());
+  }
   say('no errors on the page', errors.length === 0, errors.join(' | '));
 } catch (e) {
   say('ran to the end', false, e.message.split('\n')[0]);
