@@ -119,10 +119,10 @@ try {
   // --- An online start takes what is new by itself, behind the start picture
   const starts = async (make) => { live = make; const seen = []; const see = (f) => { if (f === p.mainFrame()) seen.push(f.url()); }; p.on('framenavigated', see); const t = Date.now(); await p.goto(home); await until(p, () => !!window.__game?.menu?.open && !document.getElementById('start') && !document.querySelector('.menu').hidden); await up(p); p.off('framenavigated', see); return { ms: Date.now() - t, loads: seen.length }; };
   const same = await starts(two), fresh = await starts(one);
-  say('an online start has the new version straight away', !(await second(p)) && fresh.loads === 2, `${fresh.ms} ms, without news ${same.ms} ms in ${same.loads} load`);
-  slow = 9000;
+  say('an online start has the new version straight away', !(await second(p)) && fresh.loads === 2, `${fresh.ms} ms in ${fresh.loads} loads, without news ${same.ms} ms in ${same.loads}`);
+  slow = 25000;
   const late = await starts(two);
-  say('a slow line does not hold the start up for long', !(await second(p)) && late.loads === 1, `${late.ms} ms`);
+  say('a slow line does not hold the start up for long', !(await second(p)) && late.loads === 1, `${late.ms} ms in ${late.loads} load`);
   await until(p, () => [...document.querySelectorAll('.menu .bar button')].some((e) => e.textContent.startsWith('Restart') && e.offsetParent !== null), 40000);
   slow = 0;
   await p.goto(home); await up(p);

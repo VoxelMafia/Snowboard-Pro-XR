@@ -26,8 +26,11 @@ The live game installs as an app and is kept on the device by a service worker (
 
 - **Change nothing in `dist` after the build.** One file that differs from its fingerprint keeps every player on the
   version before.
-- **Look at a release with a fresh browser profile**, or read the live `sw.js`. A browser that has been there before
-  still starts the old version once, fetches the new one meanwhile and offers "Restart to update" in the menu.
+- **An online start takes a new version by itself**: the server is asked while the game loads, and what is newer takes
+  over behind the loading screen (it waits up to 6 seconds for the files, on a slower line the next start has it). Only
+  another open window of the game, or a game already standing, keeps the old one; the menu then offers "Restart to
+  update". To be sure which version a browser shows, compare `<meta name="version">` with the live page's.
+- **The packed desktop app keeps nothing**: it brings its files along. Only pages from https are kept.
 - **Going back to a version from before this support** (older than December 26, 2026) needs
   `tools/offline/retire.js` published with it as `public/sw.js`. Without it installed games stay where they are. Going
   back to any later version needs nothing special.

@@ -13,8 +13,8 @@ const TRIED = 'sbx.takeover';
 const TAKE_OVER = 5000, FETCH = 90000;
 /** Longest the start picture stays up for a newer version on its way, ms. On a slower line it is ready for the next start. */
 const FETCH_AT_START = 6000;
-/** The last window's lock goes a moment after its page. */
-const WINDOW_GONE = 400;
+/** The last window's lock goes a moment after its page: so often is it asked for, this many ms apart. (Counted, not timed: a page busy building the mountain misses a time limit.) */
+const ASKS = 8, ASK_AGAIN = 50;
 /** Not more often than this is the server asked for a new version, ms. */
 const LOOK_EVERY = 5 * 60000;
 
@@ -43,30 +43,39 @@ let coming: Promise<void> | null = null;
 let takingOver = false;
 /** It could not take over: another window is riding on the old one. */
 let held = false;
-let releaseWindow: (() => void) | null = null;
+let releaseWindow: (() => Promise<unknown>) | null = null;
 
 /** This window counts as open from now on. */
 function holdWindow(): void {
-  void navigator.locks.request(WINDOW, { mode: 'shared' }, () => new Promise<void>((done) => { releaseWindow = done; })).catch(() => undefined);
+  let letLoose = (): void => undefined;
+  const open = new Promise<void>((done) => { letLoose = done; });
+  const lock = navigator.locks.request(WINDOW, { mode: 'shared' }, () => open).catch(() => undefined);
+  releaseWindow = () => { letLoose(); return lock; };
 }
 
 /** With no other window open the fetched version takes over and the page loads again with it (then this never returns). */
 async function takeOver(sw: ServiceWorkerContainer, waiting: ServiceWorker): Promise<void> {
   if (triedJustNow()) { held = true; return; }
   takingOver = true;
-  releaseWindow?.();
+  const holding = releaseWindow !== null;
+  await releaseWindow?.();
+  held = true; // (unless it works out: another window rides on the version it has, so this one takes the same)
   try {
-    await navigator.locks.request(WINDOW, { signal: AbortSignal.timeout(WINDOW_GONE) }, async () => {
-      sessionStorage.setItem(TRIED, String(Date.now()));
-      const over = new Promise<void>((done) => sw.addEventListener('controllerchange', () => done(), { once: true }));
-      waiting.postMessage('take over');
-      await Promise.race([over, wait(TAKE_OVER)]);
-      location.reload();
-      await new Promise(() => undefined);
-    });
-  } catch { held = true; /* another window rides on the version it has, so this one takes the same */ }
+    for (let i = 0; i < ASKS; i++) {
+      if (i) await wait(ASK_AGAIN);
+      await navigator.locks.request(WINDOW, { ifAvailable: true }, async (lock) => {
+        if (!lock) return;
+        sessionStorage.setItem(TRIED, String(Date.now()));
+        const over = new Promise<void>((done) => sw.addEventListener('controllerchange', () => done(), { once: true }));
+        waiting.postMessage('take over');
+        await Promise.race([over, wait(TAKE_OVER)]);
+        location.reload();
+        await new Promise(() => undefined);
+      });
+    }
+  } catch { /* storage or locks refused: the version it has, then */ }
   takingOver = false;
-  if (releaseWindow) holdWindow();
+  if (holding) holdWindow();
 }
 
 /**
@@ -89,7 +98,7 @@ export async function newestVersion(): Promise<void> {
 
 async function look(sw: ServiceWorkerContainer, reg: ServiceWorkerRegistration): Promise<void> {
   await reg.update();
-  const worker = reg.installing;
+  const worker = reg.installing ?? reg.waiting; // (few and small files may be here already)
   if (!worker || !starting) return;
   coming = new Promise<void>((done) => {
     const see = (): void => { if (worker.state !== 'installing') done(); };
