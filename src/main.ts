@@ -786,7 +786,7 @@ function backOnBoard(turn: number, speed: number, there: Float64Array | null = n
 }
 /** Start (or, on entering or leaving VR, re-start) from the top: the dream only ever opens the first run of a visit. */
 function beginSitting(): void {
-  ride.dropAt = null;
+  if (ride.dropAt && !dares.begin(ride.dropAt)) ride.dropAt = null; // (a friend's ride to beat waits at its own start, in the headset too)
   flow.begin(dreamPolicy.shouldDream({
     override: dreamOverride(), tooling, vr: xr.active, firstRun: sittings++ === 0,
   }));
