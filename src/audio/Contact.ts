@@ -25,8 +25,6 @@ export interface LandingMix {
   footage: number;
   heavy: boolean;
   cutoff: number;
-  /** How far wind and slide step back for it. */
-  dip: number;
 }
 
 const unit = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -41,13 +39,13 @@ export function railMix(s: RideAudioState, out: RailMix): RailMix {
   const on = s.rail && !s.crashed && !s.runOver ? ease(0.3, 2.5, speed) * (1 - unit(s.veil) * 0.55) : 0;
   const drive = on * Math.sqrt(unit(speed / 20));
   const wood = s.railSurface === 'wood';
-  out.scrape = wood ? 0 : drive * (0.62 + 0.3 * across);
+  out.scrape = wood ? 0 : drive * (0.6 + 0.16 * across);
   // A closed box rings less than an open tube.
-  out.ring = wood ? 0 : drive * (0.3 + 0.28 * across) * (s.rail === 'box' ? 0.45 : 1);
-  out.wood = wood ? drive * (0.75 + 0.2 * across) : 0;
+  out.ring = wood ? 0 : drive * (0.26 + 0.14 * across) * (s.rail === 'box' ? 0.45 : 1);
+  out.wood = wood ? drive * (0.66 + 0.12 * across) : 0;
   out.rate = 0.78 + 0.5 * unit(speed / 24);
-  out.cutoff = 2200 + 9000 * unit(speed / 20);
-  out.ringCutoff = 1500 + 5000 * unit(speed / 20);
+  out.cutoff = 2600 + 4000 * unit(speed / 20);
+  out.ringCutoff = 1400 + 1800 * unit(speed / 20);
   return out;
 }
 
@@ -63,11 +61,10 @@ export function landingMix(surface: SurfaceType, impact: number, air: number, sk
   const force = unit(Math.max(impact / 9, Math.min(0.75, air * 0.32)) + (sketchy ? 0.1 : 0));
   const loud = 0.3 + 0.7 * Math.sqrt(force);
   out.powder = loud * Math.sqrt(soft) * 0.95;
-  out.firm = loud * Math.sqrt(1 - soft) * 0.9;
+  out.firm = loud * Math.sqrt(1 - soft);
   out.big = ease(0.4, 0.95, force) * 0.8;
   out.heavy = impact >= 4.8 || sketchy;
   out.footage = (out.heavy ? 0.2 : 0.12) + 0.28 * force;
-  out.cutoff = 2600 + 9000 * force;
-  out.dip = 0.25 + 0.35 * force;
+  out.cutoff = 2200 + 5000 * force;
   return out;
 }

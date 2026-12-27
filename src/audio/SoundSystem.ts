@@ -245,8 +245,8 @@ export class SoundSystem {
   private master: GainNode | null = null;
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly loops = new Map<LoopId, LoopChannel>();
-  /** Everything that goes on and on: a landing pushes it down for a moment, so the hit is heard. */
-  private bed: GainNode | null = null;
+  /** Rails and landings, held under the ceiling together: a landing is up to four clips in the same moment. */
+  private hits: DynamicsCompressorNode | null = null;
   /** The snow under the board, as of the last frame. */
   private surface: SurfaceType = 'powder';
   /** Takes turns between two takes of the same hit. */
@@ -365,10 +365,19 @@ export class SoundSystem {
 
       this.master = this.ctx.createGain();
       this.master.gain.value = this._muted ? 0 : 0.9 * this._volume;
-      this.bed = this.ctx.createGain();
-      comp.connect(this.bed);
-      this.bed.connect(this.master);
+      comp.connect(this.master);
       this.master.connect(this.ctx.destination);
+      this.hits = this.ctx.createDynamicsCompressor();
+      this.hits.threshold.value = -12;
+      this.hits.knee.value = 10;
+      this.hits.ratio.value = 6;
+      this.hits.attack.value = 0.002;
+      this.hits.release.value = 0.14;
+      // (the browser's compressor turns everything up by what it could have taken away: down again by that)
+      const down = this.ctx.createGain();
+      down.gain.value = 0.66;
+      this.hits.connect(down);
+      down.connect(this.master);
 
       for (const id of Object.keys(LOOP_FILES) as LoopId[]) {
         const filter = this.ctx.createBiquadFilter();
@@ -455,15 +464,15 @@ export class SoundSystem {
     const now = this.ctx.currentTime;
     if (now - this.lastShotAt < 0.035) return;
     this.lastShotAt = now;
-    this.layer(id, volume, rate, cutoffHz);
+    this.layer(id, volume, rate, cutoffHz, 0.025, this.master);
   }
 
   /** One clip, also several in the same moment; `from`: where in it to begin, s (the start of an MP3 is silent, so a hit would come late). */
-  private layer(id: ShotId, volume: number, rate: number, cutoffHz: number, from = 0.025): void {
+  private layer(id: ShotId, volume: number, rate: number, cutoffHz: number, from = 0.025, into: AudioNode | null = this.hits): void {
     if (!this.ctx || this.ctx.state !== 'running' || this._muted) return;
     const now = this.ctx.currentTime;
     const buf = this.buffers.get(id);
-    if (!buf || !this.master || volume <= 0.01) return;
+    if (!buf || !into || volume <= 0.01) return;
 
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
@@ -475,15 +484,22 @@ export class SoundSystem {
 
     const g = this.ctx.createGain();
     g.gain.value = clamp(volume, 0, 1);
+    if (from > 0.03) {
+      // Begun in the middle of a clip: eased in over some thousandths of a second, or it cracks.
+      g.gain.setValueAtTime(0, now);
+      g.gain.linearRampToValueAtTime(clamp(volume, 0, 1), now + 0.012);
+    }
 
     src.connect(flt);
     flt.connect(g);
-    g.connect(this.master);
+    g.connect(into);
     src.start(now, from);
   }
 
   /** The board comes down on snow: what it lands in, over the clip from the footage. */
   private land(impact: number, air: number, sketchy: boolean): void {
+    // (a fall right after it has a clip of its own: not both on top of each other)
+    if (this.ctx) this.lastShotAt = this.ctx.currentTime;
     const m = landingMix(this.surface, impact, air, sketchy, this.landing);
     this.take = !this.take;
     const rate = 0.94 + Math.random() * 0.12;
@@ -492,24 +508,13 @@ export class SoundSystem {
     this.layer('landBig', m.big, 0.95 + Math.random() * 0.1, 6000);
     if (m.heavy) this.layer('landHeavy', m.footage, 0.92 + Math.random() * 0.1, 7000, HEAVY_HIT);
     else this.layer('landStomp', m.footage, 0.96 + Math.random() * 0.1, 6700);
-    this.dip(m.dip);
   }
 
   /** The board comes down on steel or wood. */
   private railOn(wood: boolean, strength: number): void {
     this.take = !this.take;
     if (wood) this.layer('woodOn', 0.85 * strength, 0.92 + Math.random() * 0.16, 7000);
-    else this.layer(this.take ? 'railOn1' : 'railOn2', 0.75 * strength, 0.95 + Math.random() * 0.1, 12000);
-    this.dip(0.3 * strength);
-  }
-
-  /** Wind and slide step back by `much` for a tenth of a second. */
-  private dip(much: number): void {
-    if (!this.ctx || this.ctx.state !== 'running' || !this.bed) return;
-    const g = this.bed.gain, now = this.ctx.currentTime;
-    g.cancelScheduledValues(now);
-    g.setTargetAtTime(1 - much, now, 0.008);
-    g.setTargetAtTime(1, now + 0.1, 0.14);
+    else this.layer(this.take ? 'railOn1' : 'railOn2', 0.95 * strength, 0.95 + Math.random() * 0.1, 7000);
   }
 
   /** Reused every frame by update(). */
