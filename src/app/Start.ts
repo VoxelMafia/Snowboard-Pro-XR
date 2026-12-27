@@ -89,23 +89,8 @@ export function startGame(deps: StartDeps): void {
   const snowLit = new Promise<void>((first) => { restLit = new Promise((rest) => { shadersLit = warm(snowFirst, true, { first, rest, tell: (done) => { ready.shaders = done; } }); }); });
   // (the clothes come over the net, after the round above has begun: a round of their own)
   const clothesLit = riderModel.ready.then(() => Promise.all([warm([riderModel.root], false), ownShade?.warm(renderer)]));
-  // All of it is drawn once before the first picture, which else stands still for it; with the snow, where that is there
-  // already. (What has no shader yet is left out by itself, see warmScene.) A part of it goes ahead while the others are
-  // still being made, and the start waits until the graphics card is through: else it is only put off into the first pictures.
-  const drawOnce = (): void => drawAhead(scene, snowThere ? [] : snowFirst, () => { if (post) post.render(0); else renderer.render(scene, camera); });
-  let drawnAt = 0;
-  const parts = setInterval(() => {
-    if (ready.shaders < drawnAt + 0.2) return;
-    drawnAt = ready.shaders;
-    try { drawOnce(); renderer.getContext().flush(); } catch (e) { clearInterval(parts); console.error(e); }
-    loading.mark(`drawn at ${Math.round(drawnAt * 100)} %`);
-  }, 250);
-  const drawnOnce = Promise.all([restLit!, clothesLit]).finally(() => clearInterval(parts)).then(() => {
-    if (!waiting) return;
-    drawOnce();
-    loading.mark('drawn ahead');
-    return drawnOut(renderer).then(() => loading.mark('drawn'));
-  }).catch(console.error);
+  // (all of it is drawn once before the first picture, which else stands still for it; with the snow, where that is there already. The start waits until the graphics card is through with it: else the work is only put off into the first pictures)
+  const drawnOnce = Promise.all([restLit!, clothesLit]).then(() => { if (!waiting) return; drawAhead(scene, snowThere ? [] : snowFirst, () => { if (post) post.render(0); else renderer.render(scene, camera); loading.mark('drawn ahead'); }); return drawnOut(renderer).then(() => loading.mark('drawn')); }).catch(console.error);
   sound.prepare();
   void snowLit.then(() => { snowThere = true; loading.mark('snow shaders'); });
   void Promise.race([Promise.all([shadersLit!, drawnOnce, trailMap.warm(renderer), ownShade?.warm(renderer)]).then(() => loading.mark('all shaders')), Promise.all([snowLit, later(6000)]), later(15000)])
@@ -133,7 +118,6 @@ export function startGame(deps: StartDeps): void {
       const mine = heli ? null : heliRide.prepare();
       framing.update(0, camera, menu.rider, true); // (beside the menu from the first picture on, as in the one of the loading screen)
       waiting = false;
-      clearInterval(parts);
       renderer.setAnimationLoop(animate);
       // Two frames on, the first one is on the screen: the loading screen gives way to the live mountain.
       requestAnimationFrame(() => requestAnimationFrame(() => {
