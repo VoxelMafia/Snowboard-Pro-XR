@@ -157,3 +157,19 @@ describe('the snowcat on a slope', () => {
     }
   });
 });
+
+describe('the snowcat on a slope', () => {
+  it('is solid from the blade to the tiller, whichever end lies lower', () => {
+    const v = new Vehicles(ground, slope, () => 0, null, true), o = new THREE.Vector3(), pos = new THREE.Vector3(), vel = new THREE.Vector3();
+    for (let i = 0; i < 30; i++) v.frame(1 / 60, 0, 0, o, i / 60, false, 0);
+    const c = (v as unknown as { catState: { x: number; z: number; yaw: number } }).catState, si = Math.sin(c.yaw), co = Math.cos(c.yaw);
+    // (snow under a board that comes along the ground, wherever round the cat it is; along: ahead of its middle, aside: to its left)
+    const met = (along: number, aside: number, over = 0): boolean => { const x = c.x + si * along + co * aside, z = c.z + co * along - si * aside; return v.pushRider(pos.set(x, snowAt(z) + over, z), vel.set(0, 0, 0)); };
+    for (const along of [-4, -3.4, -2, 0, 2, 3.4, 4.2]) expect(met(along, 0.3), `${along} m ahead`).toBe(true);
+    for (const along of [-6, 6]) expect(met(along, 0)).toBe(false);
+    expect(met(4, 2.3)).toBe(true); // the blade is wider than the tracks
+    expect(met(0, 2.7)).toBe(false);
+    // Low over the tiller or the blade is past it, over the cab only above its lamps.
+    expect(met(-4, 0, 1)).toBe(false); expect(met(4.2, 0, 1.5)).toBe(false); expect(met(0, 0, 2.5)).toBe(true); expect(met(0, 0, 3.4)).toBe(false);
+  });
+});
