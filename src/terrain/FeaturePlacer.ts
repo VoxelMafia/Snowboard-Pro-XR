@@ -687,7 +687,7 @@ export class FeaturePlacer implements RailProvider {
    * same to the side walls: 1 on their edge, 2 a metre in, 0.5 at their foot; out[2]: 0..1, how much there is to mark (the ramp stands clear of its run-in). All 0 off a kicker.
    */
   kickerEdge(s: number, l: number, out: Float32Array): Float32Array {
-    out[0] = out[1] = out[2] = 0;
+    out[0] = out[1] = out[2] = out[3] = 0;
     if (this.resortMode) return out;
     const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
     for (let near = 0; near < 2; near++) {
@@ -698,9 +698,9 @@ export class FeaturePlacer implements RailProvider {
         if (u <= f.runIn! || u >= f.inRun + 1) continue;
         const v = beyond(f.inRun - u, LIP_FACE), x = beyond(wedgeHalf(f) - wall - Math.abs(l - f.lateral), wall);
         if (v <= -1 || x <= -1) continue;
-        const up = Math.min(1, Math.max(0, (wedgeRise(f, Math.min(u, f.inRun)) - 0.1) / 0.25));
-        if (up <= out[2]!) continue;
-        out[0] = 1 + Math.min(1, v); out[1] = 1 + Math.min(1, x); out[2] = up;
+        const rise = wedgeRise(f, Math.min(u, f.inRun)), up = Math.min(1, Math.max(0, (rise - 0.1) / 0.25));
+        if (rise <= out[3]!) continue;
+        out[0] = 1 + Math.min(1, v); out[1] = 1 + Math.min(1, x); out[2] = up; out[3] = rise;
       }
     }
     return out;
@@ -751,9 +751,9 @@ export class FeaturePlacer implements RailProvider {
           continue;
         }
         if (Math.abs(dl) > half + 8) continue;
-        const v = u - f.inRun; // metres past the lip
+        const v = u - f.inRun, below = f.wedge === undefined ? DEEP_BELOW : DEEP_BESIDE; // metres past the lip (a campaign track keeps the snow its times were ridden on)
         // (packed firm on the run-in, ramp and lip; back to powder over the cut face and the knuckle)
-        if (v < DEEP_BESIDE) firm = Math.max(firm, this.kickerWorked(f, Math.min(u, f.inRun - 0.01), dl, 1.5) * (v <= 0 ? 1 : 1 - smooth(v / (DEEP_BELOW + (DEEP_BESIDE - DEEP_BELOW) * smooth((Math.abs(dl) - wedgeHalf(f) + 1) / 1.5)))));
+        if (v < DEEP_BESIDE) firm = Math.max(firm, this.kickerWorked(f, Math.min(u, f.inRun - 0.01), dl, 1.5) * (v <= 0 ? 1 : 1 - smooth(v / (below + (DEEP_BESIDE - below) * smooth((Math.abs(dl) - wedgeHalf(f) + 1) / 1.5)))));
         if (v > 1.5) add = Math.max(add, 0.4 * smooth((v - 1.5) / 8) * smooth((f.length - u) / 10) * this.fade(dl, half + 2, 6));
       }
     }
@@ -2080,7 +2080,7 @@ export class FeaturePlacer implements RailProvider {
       if (f.kind !== 'tabletop' && f.kind !== 'stepDown' && f.kind !== 'stepUp' && f.kind !== 'hip') continue;
       // (hardly past it: whoever came down right behind a lip was thrown up again as if they stood on it)
       const past = s - f.s - f.inRun;
-      if (Math.abs(l - f.lateral) < wedgeHalf(f) + 0.5 && past > -1.5 && past < 0.75) return true;
+      if (Math.abs(l - f.lateral) < wedgeHalf(f) + 0.5 && past > -1.5 && past < (f.wedge === undefined ? 0.75 : 1.5)) return true;
     }
     // (and the kickers in the tunnels: the ice halls' and the dug systems' exits)
     return this.tunnels.lipAt(s, l);

@@ -28,6 +28,8 @@ const BUILDS: readonly (readonly [number, number])[] = [[4.2, 2], [3.8, 2], [3.4
 const SHARES: readonly number[] = [0.29, 0.36, 0.43, 0.5, 0.57];
 /** Steepest snow, radians (55 degrees); how far a landing's end eases into the hill, m; how much of the lip still stands over the snow behind it, and how fast the heap may rise from there. */
 const STEEP = 0.96, OUT = 7, FACE = 0.6, RISE = 0.2;
+/** On flat ground too a landing falls away from the lip by RISE, from this far over it, m: else its snow stood level across the flight. */
+const UNDER = 0.2;
 const G = 9.81;
 /**
  * How riders leave a lip, measured on the ridden physics: how much steeper than it points, radians. Rolled off
@@ -92,7 +94,7 @@ export function shapeLanding(y: (s: number) => number, beside: readonly ((s: num
           if (v <= last + 2 || q === FURTHEST) slope = Math.min(slope, Math.tan(Math.max(-STEEP, Math.atan2(vy, vx) + Math.asin(Math.min(0.95, (share * mix(speeds, into, v)) / Math.hypot(vx, vy))))));
         }
         const g = hill[i - 1]!;
-        h = Math.max(g, Math.min(h - slope * cp, g + most, g + Math.max(0, height - 1) * (1 - FACE) + RISE * x));
+        h = Math.max(g, Math.min(h - slope * cp, g + most, g + Math.max(0, height - 1) * (1 - FACE) + RISE * x, top0 + UNDER - RISE * x));
         heap[i - 1] = h - g;
         top = Math.max(top, h - g);
       }

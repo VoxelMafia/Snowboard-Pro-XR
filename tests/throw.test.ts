@@ -206,7 +206,7 @@ describe('thrown rotation', () => {
 
   it('on the real kickers of Sunset Triple every throw comes down on the board, near where a straight air does', () => {
     const t = trackNo(0)!, plain = rideTrack(t, { wind: () => null });
-    const lips = plain.airs.filter((a) => a.air > 1).map((a) => a.s);
+    const lips = plain.airs.filter((a) => a.air > 0.98).map((a) => a.s); // (one of its four big ones is in the air for a second to the step)
     expect(lips.length).toBeGreaterThan(3);
     for (const [name, x, y] of [['spin right', 1, 0], ['spin left', -1, 0], ['small spin', 0.7, 0], ['backflip', 0, 1], ['frontflip', 0, -1], ['cork', 0.75, 0.75]] as const) {
       const turns: string[] = [];
