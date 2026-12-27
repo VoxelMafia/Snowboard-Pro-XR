@@ -15,6 +15,8 @@ export interface Warming {
   rest?(): void;
   /** False: nothing is left out of the picture meanwhile (warmBehind). */
   hide?: boolean;
+  /** All at once, not a few a frame: while the page is busy anyway. */
+  atOnce?: boolean;
 }
 
 /** Objects kept out of the picture until their shader is there: by how many rounds, and the layers they get back. */
@@ -107,7 +109,7 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
     if (i === needed - 1) void Promise.all(ready).finally(() => on.first?.());
     const now = r.info.programs?.length ?? 0;
     // (the snow all at once: it takes the longest, so every frame it is asked for sooner is one saved)
-    if (now < sent + PER_FRAME || i < needed - 1) continue;
+    if (on.atOnce || now < sent + PER_FRAME || i < needed - 1) continue;
     sent = now;
     await nextFrame();
   }
