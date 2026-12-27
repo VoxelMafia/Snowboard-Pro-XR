@@ -57,13 +57,16 @@ export function standIn(attributes: Readonly<Record<string, number>> = { color: 
  * (Its numbers, seed 1063 among them, were searched for the smallest difference to `far` in colour, outline and contrast at 80 to 220 m, as sharp
  * as a headset shows them, the sun in front, beside and behind: 4 %. With `far`'s own numbers and fewer boughs it was 15 %: darker, bare at the tip
  * and the foot. The missing boughs' snow lies on the dark core: a grey core did as well on average, but showed as grey once the picture was sharp.)
+ * `dot`: 20, for trees further off still: eight broad snowy boughs round a four-sided core that reaches down to the snow, no trunk. (Of four
+ * shapes with 16 to 29 triangles this one was closest to `speck` in colour and contrast where a far forest is in view, 0.5 to 1.3 % and 1 to 3 %;
+ * tools/budget/dotlook.mjs. Six boughs showed as tiers, twelve gained nothing.)
  */
-export function spruceGeometry(seed = 7, lod: 'near' | 'far' | 'speck' = 'near'): THREE.BufferGeometry {
+export function spruceGeometry(seed = 7, lod: 'near' | 'far' | 'speck' | 'dot' = 'near'): THREE.BufferGeometry {
   const rng = new Rng(seed);
-  const speck = lod === 'speck', far = lod === 'far' || speck;
-  const boughs = speck ? 18 : far ? 38 : modelDetail ? 150 : 104;
+  const dot = lod === 'dot', speck = lod === 'speck' || dot, far = lod === 'far' || speck;
+  const boughs = dot ? 8 : speck ? 18 : far ? 38 : modelDetail ? 150 : 104;
   const rows = far ? [0.12, 1] : modelDetail ? [0, 0.34, 0.7, 1] : [0, 0.5, 1];
-  const height = 8.2, foot = 0.75, wide = speck ? 2.21 : far ? 1.75 : modelDetail ? 1 : 1.15;
+  const height = 8.2, foot = 0.75, wide = dot ? 3.4 : speck ? 2.21 : far ? 1.75 : modelDetail ? 1 : 1.15;
   let pos: number[] = [], col: number[] = [], nrm: number[] = [], bough: number[] = [];
   // (every third bough first: with what stands before them they are the tree's plain shape, all its shadow needs)
   const kept = [0, 1, 2].map(() => ({ pos: [] as number[], col: [] as number[], nrm: [] as number[], bough: [] as number[] }));
@@ -77,7 +80,7 @@ export function spruceGeometry(seed = 7, lod: 'near' | 'far' | 'speck' = 'near')
     const az = i * 2.39996 + (rng.next() - 0.5) * 0.7;
     const L = ((1 - f) ** 1.05 * 2.35 + 0.26) * (0.74 + rng.next() * 0.34);
     const W = (0.2 + L * 0.2) * wide * (0.85 + rng.next() * 0.3);
-    const load = speck ? 0.52 + 0.23 * f + rng.next() * 0.28 : 0.3 + rng.next() * 0.55;
+    const load = dot ? 0.55 + 0.2 * f + rng.next() * 0.2 : speck ? 0.52 + 0.23 * f + rng.next() * 0.28 : 0.3 + rng.next() * 0.55;
     // Up at the top, level in the middle, hanging at the skirt; more snow bends it further.
     const up = 0.75 * f + 0.12, bend = 0.62 + load * 0.35 - f * 0.25;
     const cs = Math.cos(az), sn = Math.sin(az), ring: number[][][] = [];
@@ -112,11 +115,13 @@ export function spruceGeometry(seed = 7, lod: 'near' | 'far' | 'speck' = 'near')
     out.computeVertexNormals();
     return out.setAttribute('aBough', new THREE.Float32BufferAttribute(new Float32Array(out.getAttribute('position').count * 4).fill(-1), 4));
   };
-  const inside = new THREE.ConeGeometry(speck ? 1.07 : far ? 0.95 : 0.75, height - 1.2, speck ? 5 : far ? 6 : 8, 1, true).translate(0, 0.9 + (height - 1.2) / 2, 0).toNonIndexed();
+  // (the lightest tree has no trunk: its core reaches down to the snow)
+  const low = dot ? 0.25 : 0.9, tall = height - 0.3 - low;
+  const inside = new THREE.ConeGeometry(dot ? 1.25 : speck ? 1.07 : far ? 0.95 : 0.75, tall, dot ? 4 : speck ? 5 : far ? 6 : 8, 1, true).translate(0, low + tall / 2, 0).toNonIndexed();
   const round = inside.getAttribute('uv'), crown = solid(inside, 0x14261a);
-  for (let i = 0; i < round.count; i++) crown.getAttribute('aBough').setXYZW(i, round.getX(i), round.getY(i), speck ? 0.07 : 0, -2);
-  const parts = [crown,
-    solid((speck ? new THREE.ConeGeometry(0.3, 2, 3, 1, true) : new THREE.CylinderGeometry(far ? 0.1 : 0.16, 0.25, 2, far ? 4 : 7, 1, true)).translate(0, 1, 0), 0x36261c)];
+  for (let i = 0; i < round.count; i++) crown.getAttribute('aBough').setXYZW(i, round.getX(i), round.getY(i), dot ? 0.12 : speck ? 0.07 : 0, -2);
+  const parts = [crown];
+  if (!dot) parts.push(solid((speck ? new THREE.ConeGeometry(0.3, 2, 3, 1, true) : new THREE.CylinderGeometry(far ? 0.1 : 0.16, 0.25, 2, far ? 4 : 7, 1, true)).translate(0, 1, 0), 0x36261c));
   if (!far) parts.push(solid(new THREE.ConeGeometry(0.07, 1, 5, 1, true).translate(0, height - 0.5, 0), 0x1b3324));
   const tree = mergeGeometries([...parts, g])!;
   tree.userData['plain'] = tree.getAttribute('position').count - g.getAttribute('position').count + kept[0]!.pos.length / 3;

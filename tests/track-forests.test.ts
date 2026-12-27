@@ -7,7 +7,7 @@ import { FACES } from '../src/terrain/MountainShape';
 import { QUEST } from '../src/vr/QualityProfile';
 
 type Inst = { count: number; geometry: { getAttribute(n: string): { count: number }; index: { count: number } | null } };
-const MESHES = ['trees', 'treesFar', 'treesSpeck', 'birches', 'birchesFar'] as const;
+const MESHES = ['trees', 'treesFar', 'treesSpeck', 'treesDot', 'birches', 'birchesFar'] as const;
 
 it('the forests of the tracks stay inside the headset budget, and no tree goes missing for it', async () => {
   const ctx: unknown = new Proxy({}, { get: () => () => ({ data: new Uint8ClampedArray(256 * 256 * 4) }), set: () => true });
@@ -19,7 +19,7 @@ it('the forests of the tracks stay inside the headset budget, and no tree goes m
   const terrain = new ChunkGenerator(spline, { seed, seam: shape, decorate: (c, g) => { fp.decorate(c, g); finish(c, g); }, surfaceAt: (s, l) => fp.surfaceAt(s, l), depthAt: (s, l) => fp.snowDepth(s, l), lipAt: (s, l) => fp.lipAt(s, l) });
   fp.attach(terrain);
   const tris = (m: Inst) => m.count * ((m.geometry.index?.count ?? m.geometry.getAttribute('position').count) / 3);
-  // (the three with the most trees, and Skylight; all 21 take four minutes: 140,000 triangles at most, once 278,000)
+  // (the three with the most trees, and Skylight; all 21 take four minutes: 101,000 triangles at most with the two lighter trees, 268,000 without)
   for (const id of ['the-long-one', 'timber-line', 'pillow-drop', 'skylight']) {
     const n = TRACKS.findIndex((d) => d.id === id);
     const t = trackNo(n)!, b = Math.round(t.centre / BAND), most = [0, 0];
@@ -39,8 +39,8 @@ it('the forests of the tracks stay inside the headset budget, and no tree goes m
       });
       expect(light, `${t.def.id} at ${s | 0}`).toBe(plain);
     }
-    expect(most[1], id).toBeLessThan(QUEST.maxTriangles * 0.75);
-    expect(most[1], id).toBeLessThan(most[0]! * 0.6);
+    expect(most[1], id).toBeLessThan(QUEST.maxTriangles * 0.55);
+    expect(most[1], id).toBeLessThan(most[0]! * 0.42);
   }
   setModelDetail(true);
 }, 600_000);

@@ -103,6 +103,8 @@ function copyItem(to: Float32Array, n: number, from: Float32Array, i: number, si
 const TREE_NEAR = 70;
 /** The headset draws a spruce further off than this with half the triangles of the light one, m. */
 const TREE_SPECK = 80;
+/** ...and further off than this with the lightest one, 20 triangles, m: a tree is then under 5 degrees tall, 110 pixels of a headset. */
+const TREE_DOT = 130;
 /** ...but on the headset no more of them than this, the nearest (a timber stand on the forest side has twice as many that near). */
 const NEAR_MOST = 26;
 /** Missing tiles of a face the rider isn't on wait as if they lay this much further off (rows count two, columns one). */
@@ -167,6 +169,9 @@ export class TerrainRenderer {
   /** Those beyond TREE_SPECK on the headset (elsewhere always empty). */
   private readonly treesSpeck: THREE.InstancedMesh;
   private readonly speckFrom = isModelDetail() ? Infinity : TREE_SPECK;
+  /** Those beyond TREE_DOT on the headset (elsewhere always empty). */
+  private readonly treesDot: THREE.InstancedMesh;
+  private readonly dotFrom = isModelDetail() ? Infinity : TREE_DOT;
   /** Bare white mountain birches (the tree powder world): the same tree list, its own model. */
   private readonly birches: THREE.InstancedMesh;
   private readonly birchesFar: THREE.InstancedMesh;
@@ -406,6 +411,11 @@ export class TerrainRenderer {
     this.treesSpeck.frustumCulled = this.treesSpeck.visible = false;
     this.treesSpeck.count = 0;
     this.group.add(this.treesSpeck);
+    this.treesDot = new THREE.InstancedMesh(spruceGeometry(1063, 'dot'), this.treesFar.material, isModelDetail() ? 1 : this.treePool);
+    this.treesDot.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.treesDot.count * 3).fill(1), 3);
+    this.treesDot.frustumCulled = this.treesDot.visible = false;
+    this.treesDot.count = 0;
+    this.group.add(this.treesDot);
     // (White bark in the snow's bounce light never goes dark, even against the sun.)
     const birchMat = makesWay(addSnowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, emissive: 0x3a3c44, emissiveIntensity: 1 }), 0.55, 'birch'));
     this.birches = new THREE.InstancedMesh(birchGeometry(), birchMat, this.treePool);
@@ -824,8 +834,8 @@ export class TerrainRenderer {
   private readonly nearBest = new Float64Array(NEAR_MOST + 1);
 
   /**
-    * Pack every live tile's trees into the two LOD instanced meshes (full spruce within TREE_NEAR
-    * of the rider, light spruce beyond); only packed instances are drawn.
+    * Pack every live tile's trees into the LOD instanced meshes (full spruce within TREE_NEAR
+    * of the rider, light spruce beyond, on the headset lighter ones still from TREE_SPECK and TREE_DOT); only packed instances are drawn.
     */
   private packTrees(): void {
     this.seen = 0;
@@ -835,8 +845,8 @@ export class TerrainRenderer {
     const r2 = this.farLodOnly ? -1 : near2 * near2, tree2 = r2 < 0 || isModelDetail() ? r2 : this.crowd(r2);
     const under = this.under;
     // Spruces and birches share the tree list; each goes to its own near or far mesh.
-    const meshes = [this.trees, this.treesFar, this.birches, this.birchesFar, this.treesSpeck];
-    const counts = [0, 0, 0, 0, 0], speck2 = this.speckFrom * this.speckFrom;
+    const meshes = [this.trees, this.treesFar, this.birches, this.birchesFar, this.treesSpeck, this.treesDot];
+    const counts = [0, 0, 0, 0, 0, 0], speck2 = this.speckFrom * this.speckFrom, dot2 = this.dotFrom * this.dotFrom;
     let total = 0;
     for (const s of this.slots) {
       if (s.index < 0 || s.treeN === 0) continue;
@@ -846,20 +856,21 @@ export class TerrainRenderer {
         for (let q = 0; q < under.length && !cut; q++) cut = under[q]!.at(sl[i * 2]!, sl[i * 2 + 1]!);
         if (cut) continue;
         const dx = m[i * 16 + 12]! - this.riderPos.x, dz = m[i * 16 + 14]! - this.riderPos.z;
-        const d2 = dx * dx + dz * dz, j = s.treeBirch[i] ? (d2 < r2 ? 2 : 3) : d2 < tree2 ? 0 : d2 < speck2 ? 1 : 4;
+        const d2 = dx * dx + dz * dz, j = s.treeBirch[i] ? (d2 < r2 ? 2 : 3) : d2 < tree2 ? 0 : d2 < speck2 ? 1 : d2 < dot2 ? 4 : 5;
         const mesh = meshes[j]!, n = counts[j]!++;
         copyItem(mesh.instanceMatrix.array as Float32Array, n, m, i, 16);
         copyItem(mesh.instanceColor!.array as Float32Array, n, c, i, 3);
         total++;
       }
     }
-    for (let j = 0; j < 5; j++) {
+    for (let j = 0; j < 6; j++) {
       uploadInstances(meshes[j]!, counts[j]!);
     }
     // (a tree mesh with nothing in it costs no draw call)
     this.trees.visible = this.trees.count > 0 && this.treeCap > 0 && !this.farLodOnly;
     this.treesFar.visible = this.treesFar.count > 0 && this.treeCap > 0;
     this.treesSpeck.visible = this.treesSpeck.count > 0;
+    this.treesDot.visible = this.treesDot.count > 0;
     this.birches.visible = this.birches.count > 0 && !this.farLodOnly;
     this.birchesFar.visible = this.birchesFar.count > 0;
     if (this.rockCap <= 0) return;

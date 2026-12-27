@@ -20,6 +20,7 @@ and opens it in the installed Chromium, as the tools in `tools/loop` do. Take th
 | `layers.mjs` | Which snow layer shows where, each in its own colour. Two layers in one place show as a speckle |
 | `farkick.mjs` | A kicker in a far tile (headset setting), as laid against from fewer triangles: pictures 34 to 60 m from it, pixels that differ |
 | `inst.mjs` | Headset setting, standing: every instanced mesh that is drawn, how many of how many triangles, how far from the eye |
+| `dotlook.mjs` | The headset's lightest tree against the light one, same standing game: outline, colour, contrast where the far trees are, triangles each way, pictures |
 
 Rides on autopilot are not repeatable: compare two builds standing still or on the same page, never by a ride.
 Build with `--minify false` for `frame.mjs` and `trace.mjs`, or the function names in the report are unreadable.
@@ -104,3 +105,20 @@ A long frame only counts when all three hold:
 The trial (`?wide=1`, commit 4962203) was not worth its 1.4 ms and clashed with the quicker snow shader (PR 82), so
 the branch now carries integration's snow files unchanged. The code and its two tools (`widelook.mjs`,
 `widetime.mjs`) are in the history at 4962203 and d01d9da.
+
+## Far trees on the headset (2026-12-27)
+
+- The "canyon spot" (`start=4000&lat=79814`) is not the canyon's own pines (those are a fifth of what grew there,
+  `FEW_PINES`): its 1,169 trees are the forests of two campaign tracks 400 m left and right (bands 398 and 400,
+  sections 15 and 16), and nearly all of them are hidden behind the spine the rider stands beside. With the
+  44-triangle tree from 80 m (PR 53) they were 51k standing, 59k riding, of 241k to 247k.
+- Far trees are seldom seen at all: past 130 m they fill 0.1 to 0.6% of the picture even when the camera looks at
+  the forest, because the convex slope and nearer trees hide them. Hidden triangles still cost their vertices.
+- Built: a third headset tree, `spruceGeometry(…, 'dot')`, 20 triangles, from `TREE_DOT` = 130 m. Trees alone on a
+  20 s ride: canyon spot 58.8k to 33.7k, Timber Line 128k to 87k (frame 323k to 282k), The Long One 133k to 91k
+  (298k to 256k), forest side 28k to 24k. Desktop draws what it drew (1,045,4xx both ways).
+- Not done, on purpose: leaving out hidden trees (a horizon test costs the processor more at every repack than the
+  hidden vertices cost the graphics card), and thinning the forest (Darius: dense enough as it is).
+- Seen on the way: on one headset ride at the canyon spot (s 4129, in the air) two instanced meshes with
+  `aCol aMove aLive aTint` drew 135k triangles and the frame had 95 draw calls. Not trees; reported.
+- `dotlook.mjs` may not fake the clock: with `performance.now` frozen between frames today's start never finishes.
