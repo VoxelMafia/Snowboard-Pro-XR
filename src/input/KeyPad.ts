@@ -30,7 +30,7 @@ export const isRideKey = (code: string): boolean => code in WAYS || ACTIONS.has(
 /** A steering key goes straight to a comfortable carve, and held sinks to the deepest edge over DEEPEN seconds. */
 const CARVE = 0.74, DEEPEN = 0.9;
 /** The same for strong turns, and how fast the key pushes the stick over and brings it back (or across), per second. */
-const STRONG_CARVE = 0.84, STRONG_DEEPEN = 0.45, PUSH = 4.5, BACK = 8, STRONG_PUSH = 9, STRONG_BACK = 14;
+const STRONG_CARVE = 0.8, STRONG_DEEPEN = 0.6, PUSH = 4.5, BACK = 8, STRONG_PUSH = 6.3, STRONG_BACK = 9.5;
 /** In the crouch a short press still steers (below where the stick winds a spin); held this long it winds: pressed in the crouch, or brought into it from a turn. */
 const STEER_ONLY = 0.52, WIND = 0.15, WIND_TURN = 0.45;
 /** Seconds in the air before the hands go down, and before the snow when they let go. */
