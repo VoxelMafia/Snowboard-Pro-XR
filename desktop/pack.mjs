@@ -23,12 +23,12 @@ const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const app = read(path.join(here, 'app.json')), { version } = read(path.join(root, 'package.json'));
 const out = path.join(here, 'dist', app.name), game = path.join(out, 'package.nw');
 /** The web's alone: its show pages, the outfit nobody wears (not ours to pass on), and what keeps the page on a device (Steam brings updates). */
-const WEB_ONLY = ['rider.html', 'models.html', 'models/rider.glb', 'sw.js', 'manifest.webmanifest'];
+const WEB_ONLY = ['rider.html', 'models.html', 'models/rider.glb', 'sw.js', 'manifest.webmanifest', 'icons'];
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.cpSync(nwjs, out, { recursive: true, filter: (f) => !/[\\/](chromedriver|nwjc)\.exe$/.test(f) });
 execFileSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--mode', 'desktop', '--base', '/', '--outDir', game], { cwd: root, stdio: 'inherit' });
-for (const f of WEB_ONLY) fs.rmSync(path.join(game, f), { force: true });
+for (const f of WEB_ONLY) fs.rmSync(path.join(game, f), { recursive: true, force: true });
 fs.copyFileSync(path.join(here, 'icon.ico'), path.join(game, 'icon.ico'));
 fs.writeFileSync(path.join(game, 'shell.js'), `const LINKS = ${JSON.stringify(app.links)};\n${fs.readFileSync(path.join(here, 'shell.js'), 'utf8')}`);
 
