@@ -267,7 +267,7 @@ const day = params.get('day') === '0' ? null
   : new DayCycle({ sunDir: SUN_DIR, sunHome: SUN_HOME, sun: env.sun, fill: env.fill, fog: (scene.fog as THREE.FogExp2).color, palette: PALETTE, sky: SKY_LOOK, range: env.range });
 ride.day = day;
 /** Each side of the mountain has the sun over its way down. */
-const sunSide = world.shape ? new SunSide(world.shape, env, day) : null;
+const sunSide = world.shape ? new SunSide(world.shape, spline, env, day) : null;
 const headlamp = new Headlamp(scene);
 const groundGlow = makeGroundGlow();
 scene.add(groundGlow);
@@ -319,7 +319,7 @@ const flowFree = params.get('flow') === '1';
 const eyePos = new THREE.Vector3();
 const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView } = buildMountainViews({
   scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
-  laid: seed === START_SEED && world.shape && params.get('laid') !== '0' ? startSections : '',
+  laid: seed === START_SEED && world.shape && !trialsFrom(params).winds && params.get('laid') !== '0' ? startSections : '',
 });
 const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
 const rig = new FirstPersonRig(camera);

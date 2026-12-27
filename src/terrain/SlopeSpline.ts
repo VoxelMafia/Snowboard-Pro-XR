@@ -163,8 +163,17 @@ export class SlopeSpline {
     return out;
   }
 
+  /** What one horizontal metre down the run (out[0], out[1] = x, z) and one across it (out[2], out[3]) are in the world at (s, l). */
+  axes(s: number, l: number, out: Float64Array): Float64Array {
+    const h = this.heading(s, l), sin = Math.sin(h), cos = Math.cos(h);
+    out[0] = sin; out[1] = -cos; out[2] = cos; out[3] = sin;
+    return out;
+  }
+
   // --- One slope or several faces (MountainSpline) --------------------------------------------
 
+  /** The face under a world point. */
+  faceAt(_x: number, _z: number): number { return 0; }
   /** l held to the face it is on (the plain slope has no edge). */
   hold(_s: number, l: number): number { return l; }
   /** Is (s, l) out on its face, clear of the ridges by `margin`? */

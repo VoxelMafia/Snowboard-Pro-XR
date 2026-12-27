@@ -1,5 +1,6 @@
 import { hash2, valueNoise2 } from '../core/Rng';
 import { GullyField } from './Gullies';
+import type { Winding } from './Winding';
 import { cutTo, WAYS_SEED, WaysOut } from './WaysOut';
 
 /**
@@ -80,6 +81,15 @@ export class MountainShape {
 
   /** Height of the plain slope's own start (FeaturePlacer.summit), which the summit runs out into. */
   shoulder: (s: number, l: number) => number = () => 0;
+
+  /** How the world this mountain stands in is bent (MountainSpline.winding), null if it is not. */
+  winding: Winding | null = null;
+  /** What its bends add to the ground at (s, l), m: 0 on the line down a face, on its ridges and where nothing winds. */
+  bends(s: number, l: number): number {
+    if (!this.winding) return 0;
+    const u = l - this.faces[this.faceOf(l)]!.centre;
+    return Math.abs(u) > 700 ? 0 : this.winding.shoulder(this.profile!.fAt(s), u) * this.own(s, l);
+  }
 
   bind(profile: Profile): void { this.profile = profile; }
 
@@ -312,7 +322,7 @@ export class MountainShape {
   /** The mountain as it is seen from afar, metres: summit, ridges, ribs and gullies, without the small shapes of the slope between them. */
   forms(s: number, l: number): number {
     const y = this.profile!.y(s);
-    return y + this.letOut(s, l, this.great(s, l) - y + this.gully(s, l, this.cut)[0]!);
+    return y + this.letOut(s, l, this.great(s, l) - y + this.gully(s, l, this.cut)[0]!) + this.bends(s, l);
   }
 
   /**
