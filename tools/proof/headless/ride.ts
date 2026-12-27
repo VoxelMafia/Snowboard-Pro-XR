@@ -12,7 +12,7 @@ import { trackNo, trackOn, TRACKS } from '../../../src/campaign/Tracks';
 import { EventBus, type BailReason } from '../../../src/core/EventBus';
 import { hash2, Rng } from '../../../src/core/Rng';
 import { getUpSpot, type GetUpWorld } from '../../../src/flow/GetUp';
-import { Pinned, Wedged, wayOut } from '../../../src/flow/Wedged';
+import * as help from '../../../src/flow/Wedged';
 import { AutoPop } from '../../../src/input/AutoPop';
 import { GamepadRider, PAD } from '../../../src/input/GamepadInput';
 import { DeckGround } from '../../../src/living/LiftRails';
@@ -144,7 +144,9 @@ export function ride(g: Ground, o: Plan): Ride {
   const floor = new DeckGround(terrain), physics = new SnowboardPhysics(floor, ARCADE_PHYSICS, bus, features, solids), st = physics.state;
   const rock = floor.rock = physics.ragdoll.rock = new RockWalls(features, spline, height);
   physics.bindings.moment.random = () => rng.next();
-  const auto = new AutoPop(), pipe = new PipeAir(spline, terrain), wedged = new Wedged(), pinned = new Pinned(), gaps = new GapWatch(), input = createInput(), pad = new GamepadRider();
+  // (speed.mjs also rides the version before with this file: that one may not have it yet)
+  const pinned = 'Pinned' in help ? new help.Pinned() : null;
+  const auto = new AutoPop(), pipe = new PipeAir(spline, terrain), wedged = new help.Wedged(), gaps = new GapWatch(), input = createInput(), pad = new GamepadRider();
   const axes = [0, 0, 0, 0], buttons = Array.from({ length: 12 }, () => ({ pressed: false, value: 0 })), held = { axes, buttons, mapping: 'standard', connected: true };
   pad.source = () => held; pad.ride = physics;
   const up: GetUpWorld = { toWorldXZ: (a, b, out) => spline.toWorldXZ(a, b, out), obstacleAt: (x, z, r, at) => features.solidAt(x, z, r, at), ground: terrain };
@@ -294,7 +296,7 @@ export function ride(g: Ground, o: Plan): Ride {
     const px = st.position.x, pz = st.position.z, vx = st.velocity.x, vz = st.velocity.z;
     const inside = tunnelWalls(features.tunnels, spline, height, physics.solid, s);
     let held = false;
-    if (!inside) { held = pinned.step(DT, iceWallPush(features, spline, height, physics.solid, s), physics.speed, physics.state); rock.hold(physics, s); held ||= rock.held; }
+    if (!inside) { const ice = iceWallPush(features, spline, height, physics.solid, s); held = pinned?.step(DT, ice, physics.speed, physics.state) ?? false; rock.hold(physics, s); held ||= rock.held; }
     if (px !== st.position.x || pz !== st.position.z || vx !== st.velocity.x || vz !== st.velocity.z) pushed = clock;
     spline.project(st.position.x, st.position.z, s, loc); s = Math.max(0, loc[0]!); l = loc[1]!;
     if (t && !st.grounded && !st.crashed) pipe.step(DT, t, s, l, st.position.y, st.velocity);
@@ -354,7 +356,7 @@ export function ride(g: Ground, o: Plan): Ride {
     }
     if (t) { if (inGap(t, s) && st.grounded && v < 3 && still > 2) backUp(0, 8); continue; }
     if (gaps.step(DT, s, l, st.grounded && !st.rail, height)) backUp(0, 8);
-    else if (wedged.step(DT, s, l, (physics.shoving || physics.atRock || held) && !inside, physics.atRock || held) && wayOut(up, s, l, gs, spot)) { say('lifted-out', 'cannot get going for 4 s and is put down elsewhere by the game'); backUp(spot[2]!, 8, true); }
+    else if (wedged.step(DT, s, l, (physics.shoving || physics.atRock || held) && !inside, physics.atRock || held) && help.wayOut(up, s, l, gs, spot)) { say('lifted-out', 'cannot get going for 4 s and is put down elsewhere by the game'); backUp(spot[2]!, 8, true); }
   }
   worth();
   log.sec = clock; log.steps = n; log.end = { s, l };

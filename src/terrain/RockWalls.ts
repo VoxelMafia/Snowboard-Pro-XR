@@ -455,7 +455,7 @@ export class RockWalls {
     // (for a while longer than it touches: slipping round takes it off the rock)
     this.touch = this.board(s.position, s.forward, v, physics.struck) || hit ? TOUCHED : this.touch - 1;
     if (slow && (this.left > 0 || this.touch > 0)) this.slip(s.position, v); else this.left = 0;
-    this.held = slow && this.left <= 0 && this.touch > 0;
+    this.held = slow && (this.left > 0 || this.touch > 0);
   }
 
   /** One whom a jutting column has stopped, though the way on down along the wall is free beside it, slips round it. */
@@ -486,7 +486,7 @@ export class RockWalls {
   /** The way on along the wall, past what is slipped round. */
   private readonly on = new Vector3();
   private touch = 0;
-  /** The slope holds a rider against the rock, stopped, and there is no way round it: whoever does not brake and stays there needs help. */
+  /** The slope holds a rider against the rock, stopped, or slipping round it without getting away: whoever does not brake and stays there needs help. */
   held = false;
   private idle = 0;
 
