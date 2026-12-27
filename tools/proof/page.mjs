@@ -17,6 +17,9 @@ function address(dist) {
 /** Known noise of a machine without a graphics card or a network. */
 const NOISE = /ReadPixels|toNonIndexed|AudioContext|KHR_par|404|ERR_|Failed to load|peerjs|play\(\)|GPU stall|swiftshader/i;
 
+/** So long a page may take over one answer, ms. */
+const PATIENCE = 240000;
+
 function clock({ seed }) {
   const raf = window.requestAnimationFrame.bind(window), real = performance.now.bind(performance);
   const P = window.__proof = { frames: 0, stop: 4, draw: false, before: [], after: [], real };
@@ -52,6 +55,8 @@ function clock({ seed }) {
  */
 export async function openGame(browser, dist, query = '', { seed = 7, size = [640, 360], menu = false, touch = false } = {}) {
   const context = await browser.newContext({ viewport: { width: size[0], height: size[1] }, hasTouch: touch });
+  // (a page that draws answers late on a machine without a graphics card: the 30 s Playwright gives it are not enough)
+  context.setDefaultTimeout(PATIENCE);
   const page = await context.newPage(), complaints = [];
   const hear = (kind, text) => { if (!NOISE.test(text) && complaints.length < 50) complaints.push({ kind, text: text.slice(0, 400) }); };
   page.on('pageerror', (e) => hear('error', `${e.message} ${(e.stack ?? '').split('\n').slice(1, 3).join(' | ')}`));
@@ -62,7 +67,7 @@ export async function openGame(browser, dist, query = '', { seed = 7, size = [64
   if (!menu && !q.has('menu')) q.set('menu', '0');
   const url = `${await address(dist)}/?${q}`;
   await page.goto(url);
-  await page.waitForFunction(() => window.__game && window.__proof.frames >= window.__proof.stop, null, { timeout: 240000, polling: 100 });
+  await page.waitForFunction(() => window.__game && window.__proof.frames >= window.__proof.stop, null, { timeout: PATIENCE, polling: 100 });
 
   const game = {
     page, complaints, query: String(q), url,

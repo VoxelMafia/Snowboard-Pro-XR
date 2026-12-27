@@ -52,16 +52,16 @@ function send(job) {
     const stop = setTimeout(() => { said += '\ntook too long'; try { process.platform === 'win32' ? execFileSync('taskkill', ['/pid', String(p.pid), '/t', '/f']) : process.kill(-p.pid, 'SIGKILL'); } catch { /* gone already */ } }, PATIENCE);
     p.stdin.end(JSON.stringify({ ...job, answer }));
     p.on('close', () => {
-      clearTimeout(stop); let r = { error: said.trim().split('\n').filter((l) => /error|too long/i.test(l)).at(-1)?.slice(0, 300) ?? 'broke off without a word' };
+      clearTimeout(stop); const lines = said.trim().split('\n'); let r = { error: (lines.find((l) => /took too long|Error: /.test(l)) ?? lines.findLast((l) => /error/i.test(l)))?.slice(0, 300) ?? 'broke off without a word' };
       if (fs.existsSync(answer)) { r = { findings: JSON.parse(fs.readFileSync(answer, 'utf8')) }; fs.rmSync(answer); }
       ok({ ...r, ms: Date.now() - t, said });
     });
   });
 }
-/** Several at once, until the list is empty or the time is over. */
+/** Several at once, until the list is empty or the time is over. What `done` gives back is sent too. */
 async function sendAll(jobs, side, until, done) {
   const left = [...jobs];
-  await Promise.all(Array.from({ length: side }, async () => { while (left.length && Date.now() < until) { const j = left.shift(); done(j, await send(j)); } }));
+  await Promise.all(Array.from({ length: side }, async () => { while (left.length && Date.now() < until) { const j = left.shift(), more = done(j, await send(j)); if (more) left.push(more); } }));
 }
 function build() {
   if (arg.dist) return path.resolve(arg.dist);
@@ -98,6 +98,8 @@ if (arg.list !== undefined) {
   const dist = build(), all = (await modules()).filter((m) => !arg.prove || m.watcher.name === arg.prove).flatMap((m) => m.plants.map((p, plant) => ({ watcher: m.watcher.name, place: p.place, plant, expect: p.expect, name: p.name })));
   const [part, of] = (arg.part ?? '1/1').split('/').map(Number); let blind = 0;
   await sendAll(all.filter((_, i) => i % of === part - 1).map((j) => ({ ...j, dist, out: pictures, seed: 7 })), jobs, Infinity, (j, r) => {
+    // (a look that broke off says nothing about the watcher's eyes: once more. One that saw nothing counts as it is)
+    if (r.error && !j.again) { console.log(`again  ${j.watcher}: ${j.name} broke off (${Math.round(r.ms / 1000)} s): ${r.error}`); return { ...j, again: true }; }
     const hit = r.findings?.some((f) => f.key.startsWith(j.expect)); if (!hit) blind++;
     console.log(`${hit ? 'seen  ' : 'MISSED'} ${j.watcher}: ${j.name} (${Math.round(r.ms / 1000)} s)${hit ? '' : ` ${r.error ?? JSON.stringify(r.findings.map((f) => f.key))}`}`);
   });
