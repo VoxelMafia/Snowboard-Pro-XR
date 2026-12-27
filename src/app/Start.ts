@@ -9,7 +9,7 @@ import type { PostFX } from '../render/PostFX';
 import type { RiderModel } from '../render/RiderModel';
 import type { RiderShadow } from '../render/RiderShadow';
 import type { TrailMap } from '../render/TrailMap';
-import { drawAhead, warmScene, type Warming } from '../render/WarmShaders';
+import { drawAhead, drawnOut, warmScene, type Warming } from '../render/WarmShaders';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
 import { sectionsRound } from '../terrain/StartSections';
@@ -85,14 +85,15 @@ export function startGame(deps: StartDeps): void {
   const warm = (first: readonly THREE.Object3D[], all = true, on: Warming = {}): Promise<void> => (post ? post.warm(first, all, on) : warmScene(renderer, scene, camera, null, first, all, on));
   const later = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
   // (the first frame stands still until the snow's shaders are there, so they are waited for, however long; the rest is left out of the picture until it is ready)
-  let restLit: Promise<void>, waiting = true;
+  let restLit: Promise<void>, waiting = true, snowThere = false;
   const snowLit = new Promise<void>((first) => { restLit = new Promise((rest) => { shadersLit = warm(snowFirst, true, { first, rest, tell: (done) => { ready.shaders = done; } }); }); });
   // (the clothes come over the net, after the round above has begun: a round of their own)
   const clothesLit = riderModel.ready.then(() => Promise.all([warm([riderModel.root], false), ownShade?.warm(renderer)]));
-  void Promise.all([restLit!, clothesLit]).then(() => { if (waiting) drawAhead(scene, snowFirst, () => { if (post) post.render(0); else renderer.render(scene, camera); loading.mark('drawn ahead'); }); }).catch(console.error);
+  // (all of it is drawn once before the first picture, which else stands still for it; with the snow, where that is there already. The start waits until the graphics card is through with it: else the work is only put off into the first pictures)
+  const drawnOnce = Promise.all([restLit!, clothesLit]).then(() => { if (!waiting) return; drawAhead(scene, snowThere ? [] : snowFirst, () => { if (post) post.render(0); else renderer.render(scene, camera); loading.mark('drawn ahead'); }); return drawnOut(renderer).then(() => loading.mark('drawn')); }).catch(console.error);
   sound.prepare();
-  void snowLit.then(() => { waiting = false; loading.mark('snow shaders'); });
-  void Promise.race([Promise.all([shadersLit!, clothesLit, trailMap.warm(renderer), ownShade?.warm(renderer)]).then(() => loading.mark('all shaders')), Promise.all([snowLit, later(6000)]), later(15000)])
+  void snowLit.then(() => { snowThere = true; loading.mark('snow shaders'); });
+  void Promise.race([Promise.all([shadersLit!, drawnOnce, trailMap.warm(renderer), ownShade?.warm(renderer)]).then(() => loading.mark('all shaders')), Promise.all([snowLit, later(6000)]), later(15000)])
     .catch(() => undefined)
     // (and the near snow round the rider: else the first frames show the coarse ring, the kickers soft
     // mounds without their walls and lines, and the rider sunk into it, until the near tiles land; and

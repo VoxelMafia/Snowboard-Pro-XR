@@ -5,7 +5,7 @@
 // shaders (it holds 6 MB), how often the browser looked there in vain, and which big shaders were made anew.
 // The middle of the runs, ms from opening the page: code run, shaders, snow and hits ready, live, and the last freeze after it.
 // A name with "+hidden" at its end keeps the loading screen from being drawn, one with "+store" gives that store 200 MB,
-// one with "+idle" has the browser open at an empty page of the same address for 5 s first. --ready lists the slowest shaders of each build's last run.
+// one with "+idle" has the browser open at an empty page of the same address for 5 s first. --ready lists the slowest shaders of each build's last run, and those ready last.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { launch, serve, visit } from './browser.mjs';
 const flags = process.argv.slice(2).filter((a) => a.startsWith('--')), [runs, ...builds] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
@@ -71,7 +71,8 @@ const mid = (a) => a.sort((x, y) => x - y)[a.length >> 1];
 console.log('\nThe middle of', runs);
 for (const one of all) {
   console.log(one.name.padEnd(16), Object.keys(one.runs.at(-1)).map((k) => `${k} ${mid(one.runs.map((r) => r[k] ?? 0))}`).join(' | '));
-  if (flags.includes('--ready')) console.log(one.slow.sort((x, y) => y[1] - y[0] - x[1] + x[0]).slice(0, 25).map((x) => `   ${x[1] - x[0]} ms, asked ${x[0]}, ready ${x[1]}, ${x[2] || '?'}, ${x[3]} long`).join('\n'));
+  const told = (l) => l.map((x) => `   ${x[1] - x[0]} ms, asked ${x[0]}, ready ${x[1]}, ${x[2] || '?'}, ${x[3]} long`).join('\n');
+  if (flags.includes('--ready')) console.log(`${told([...one.slow].sort((x, y) => y[1] - y[0] - x[1] + x[0]).slice(0, 25))}\n  ready last:\n${told([...one.slow].sort((x, y) => y[1] - x[1]).slice(0, 25))}`);
   one.srv.close();
   for (const dir of one.dirs) fs.rmSync(dir, { recursive: true, force: true });
 }
