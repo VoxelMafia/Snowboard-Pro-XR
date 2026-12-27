@@ -35,6 +35,16 @@ describe('the sunset side under its line', () => {
     }
   });
 
+  it('puts nothing into a chute: they are narrow, and are ridden as they are', () => {
+    for (let k = 1; k * 260 < plan.to; k++) for (let b = -3; b <= 0; b++) for (const f of own(now.features, k, b)) {
+      for (let q = Math.max(1, k - 1); q <= k; q++) for (let c = b - 1; c <= b + 1; c++) for (const g of was.features.section(q, c)) {
+        if (g.kind !== 'couloir' && g.kind !== 'halfpipe') continue;
+        const clear = f.s > g.s + g.length || f.s + f.length < g.s || Math.abs(f.lateral - g.lateral) > (f.width + g.width) / 2;
+        expect(clear, `${f.kind} at ${f.s.toFixed(0)}, ${(f.lateral - plan.centre).toFixed(0)} in a ${g.kind} at ${g.s.toFixed(0)}`).toBe(true);
+      }
+    }
+  });
+
   it('has the same snow to the last digit wherever no new hit stands', () => compare(now, was, plan.to + 60, under), 120000);
 
   it('is the same with the start the build laid out, which knows no line', () => {
