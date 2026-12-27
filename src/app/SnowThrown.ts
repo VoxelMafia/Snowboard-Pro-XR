@@ -48,6 +48,7 @@ export function makeSnowThrown(deps: SnowThrownDeps) {
   /** The edge on something hard: sparks off a steel rail, off bare rock, a boulder, the canyon's walls; bark dust off a trunk. */
   function strike(dt: number, onSled: boolean, landed: number): void {
     const s = physics.state;
+    grindFx.ownEyes = ride.view === 'first';
     if (s.rail) {
       const { rail, speed, touch } = s.rail, across = s.rail.style === 'boardslide';
       if (!onRail && Math.abs(speed) > 3) grindFx.burst(renderPos, rail.dir, speed, rail.surface, 26);
@@ -70,7 +71,7 @@ export function makeSnowThrown(deps: SnowThrownDeps) {
     }
     if (!s.grounded) return;
     // Bare rock in the ground: as much as is drawn there. (A little of it only shows as grit in the snow.)
-    const bare = Math.min(1, Math.max(0, (stoneUnder(ride.s, ride.l, renderPos.y) - 0.3) / 0.4));
+    const bare = Math.min(1, Math.max(0, (stoneUnder(ride.s, ride.l, renderPos.y) - 0.25) / 0.35));
     if (bare <= 0) return;
     if (landed > 4) grindFx.burst(renderPos, travel, physics.speed, 'stone', Math.round(bare * Math.min(60, landed * 6)));
     grindFx.stone(renderPos, s.velocity, gs.normal, bare, Math.min(1, 0.3 + Math.abs(s.edgeAngle) + Math.abs(Math.sin(physics.lastSlip))), dt);

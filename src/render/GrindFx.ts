@@ -28,6 +28,7 @@ import type { RailSurface } from '../physics/Rails';
 export type GrindSurface = RailSurface | 'stone';
 
 const SHUTTER = 0.026; // s of path a spark streak shows (eye persistence / motion blur)
+const CHIP_SHUTTER = 0.003; // (a chip is seen as what it is, not as a streak)
 /** How much of the rider's own way the eye goes along with (all of it: a spark flying beside the board would be a dot). */
 const FOLLOW = 0.9;
 /** Half the width a spark is never drawn under, per metre away: about a pixel. */
@@ -35,7 +36,7 @@ const FINEST = 0.0011;
 /** Of a spark's light, how far the soft one round the contact is drawn in front of it, m: the rail and the snow must not cut it in half. */
 const HALO_FRONT = 0.45;
 /** On stone the edge catches once every so many metres. */
-const HUMP = 0.8;
+const HUMP = 1.3;
 
 const VERT = /* glsl */ `
 attribute vec2 corner;
@@ -121,6 +122,8 @@ export class GrindFx {
   private readonly baseW: Float32Array;
   private readonly kind: Uint8Array;
   private readonly attrs: THREE.InstancedBufferAttribute[];
+  /** The picture is taken from the rider's own eyes. */
+  ownEyes = false;
   private next = FIRST;
   private owed = 0;
   private seed = 1;
@@ -183,9 +186,9 @@ export class GrindFx {
     this.baseW[i] = w;
     this.kind[i] = kind;
     const c = this.col, q = i * 4;
-    if (kind === KIND_SNOW) { const v = 0.85 + this.rnd() * 0.15; c[q] = v; c[q + 1] = v; c[q + 2] = v * 1.03; c[q + 3] = 1; this.shape[i * 2 + 1] = 0.01; }
-    else if (kind === KIND_BARK) { const v = 0.6 + this.rnd() * 0.5; c[q] = 0.34 * v; c[q + 1] = 0.22 * v; c[q + 2] = 0.12 * v; c[q + 3] = 1; this.shape[i * 2 + 1] = 0.01; }
-    else if (kind === KIND_GRIT) { const v = 0.05 + this.rnd() * 0.12; c[q] = v; c[q + 1] = v; c[q + 2] = v * 1.08; c[q + 3] = 1; this.shape[i * 2 + 1] = 0.01; }
+    if (kind === KIND_SNOW) { const v = 0.85 + this.rnd() * 0.15; c[q] = v; c[q + 1] = v; c[q + 2] = v * 1.03; c[q + 3] = 1; this.shape[i * 2 + 1] = CHIP_SHUTTER; }
+    else if (kind === KIND_BARK) { const v = 0.6 + this.rnd() * 0.5; c[q] = 0.34 * v; c[q + 1] = 0.22 * v; c[q + 2] = 0.12 * v; c[q + 3] = 1; this.shape[i * 2 + 1] = CHIP_SHUTTER; }
+    else if (kind === KIND_GRIT) { const v = 0.05 + this.rnd() * 0.12; c[q] = v; c[q + 1] = v; c[q + 2] = v * 1.08; c[q + 3] = 1; this.shape[i * 2 + 1] = CHIP_SHUTTER; }
     else { heat(1, c, q); this.shape[i * 2 + 1] = SHUTTER; }
     this.shape[i * 2] = w;
     this.live = true;
@@ -224,20 +227,20 @@ export class GrindFx {
    * One spark off an edge that goes along (dx, dy, dz) at `v` m/s, off a surface facing (nx, ny, nz): some are thrown back
    * off the contact, some torn along with the edge for a way, all of them slower than the board. So they stream back
    * from it, most of them low and close to its line, a few out to the sides. One in five flies out beside the board at
-   * about its speed: those the rider sees with their own eyes, the tail is behind their back.
+   * about its speed. In the rider's own eyes the tail is behind their back: there more of them do, off the nose and a little ahead. `last`: how long they glow (struck off stone they are smaller, and out sooner).
    */
-  private spark(x: number, y: number, z: number, dx: number, dy: number, dz: number, v: number, nx: number, ny: number, nz: number, drive: number, load: number): void {
-    const beside = this.rnd() < 0.2, u = this.rnd() * 2 - 1;
-    const along = v * (beside ? 0.75 + this.rnd() * 0.4 : this.rnd() * 0.95 - 0.25);
+  private spark(x: number, y: number, z: number, dx: number, dy: number, dz: number, v: number, nx: number, ny: number, nz: number, drive: number, load: number, last = 1): void {
+    const own = this.ownEyes, beside = this.rnd() < (own ? 0.4 : 0.2), u = this.rnd() * 2 - 1;
+    const along = v * (beside ? (own ? 0.95 + this.rnd() * 0.4 : 0.75 + this.rnd() * 0.3) : this.rnd() * 0.95 - 0.25);
     const out = beside ? Math.sign(u) * (1.2 + Math.abs(u) * (1 + 2.4 * drive)) : u * Math.abs(u) * (1.6 + 2.6 * drive);
     const up = 0.3 + this.rnd() * this.rnd() * (1.8 + 2 * drive);
-    if (beside) { const fore = this.rnd() * 0.5; x += dx * fore; y += dy * fore; z += dz * fore; }
+    if (beside) { const fore = own ? 0.3 + this.rnd() * 0.5 : this.rnd() * 0.5; x += dx * fore; y += dy * fore; z += dz * fore; }
     // (across: the way crossed with the surface)
     const cx = dy * nz - dz * ny, cy = dz * nx - dx * nz, cz = dx * ny - dy * nx;
     const fat = this.rnd() < 0.1;
     this.spawn(fat ? KIND_FAT : KIND_SPARK, x, y, z,
       dx * along + cx * out + nx * up, dy * along + cy * out + ny * up, dz * along + cz * out + nz * up,
-      fat ? 0.45 + this.rnd() * 0.35 : 0.16 + this.rnd() * 0.32 * (0.6 + drive),
+      last * (fat ? 0.45 + this.rnd() * 0.35 : 0.16 + this.rnd() * 0.32 * (0.6 + drive)),
       (fat ? 0.026 : 0.014 + this.rnd() * 0.01) * (0.8 + 0.4 * load));
   }
 
@@ -264,7 +267,7 @@ export class GrindFx {
       this.struck = this.rnd() < bare ? 0.35 + 0.65 * this.rnd() : 0;
     }
     if (this.struck <= 0.02) return;
-    this.owed += dt * drive * this.struck * this.count * 1.5;
+    this.owed += dt * drive * this.struck * this.count * 2.2;
     this.shine(at, (0.3 + 0.7 * drive) * this.struck);
     const dx = way.x / v, dy = way.y / v, dz = way.z / v;
     while (this.owed >= 1) {
@@ -274,7 +277,7 @@ export class GrindFx {
         const carry = v * (0.1 + this.rnd() * 0.4), a = this.rnd() * Math.PI * 2, out = 0.3 + this.rnd() * 1.6, up = 0.8 + this.rnd() * 2.2;
         this.spawn(KIND_GRIT, x, y, z, dx * carry + Math.cos(a) * out + normal.x * up, dy * carry + normal.y * up, dz * carry + Math.sin(a) * out + normal.z * up,
           0.4 + this.rnd() * 0.5, 0.008 + this.rnd() * 0.012);
-      } else this.spark(x, y, z, dx, dy, dz, v, normal.x, normal.y, normal.z, drive, load);
+      } else this.spark(x, y, z, dx, dy, dz, v, normal.x, normal.y, normal.z, drive, load, 0.7);
     }
     this.struck *= Math.exp(-13 * dt);
   }

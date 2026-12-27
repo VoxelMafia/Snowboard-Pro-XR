@@ -4,10 +4,10 @@ import { GrindFx } from '../src/render/GrindFx';
 
 describe('grind sparks and dust', () => {
   it('steel throws many short sparks back off the contact; wood a few slow flakes; all gone soon after', () => {
-    const fx = new GrindFx(new THREE.Scene(), 160);
+    const fx = new GrindFx(new THREE.Scene(), 640);
     const at = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(0, -0.3, -1).normalize();
     const live = (): number => { const p = fx.points.geometry.getAttribute('iPos'); let n = 0; for (let i = 0; i < p.count; i++) if (p.getY(i) > -1e4) n++; return n; };
-    for (let i = 0; i < 12; i++) { at.addScaledVector(dir, 12 / 60); fx.grind(at, dir, 12, 'metal', 1, 1 / 60); fx.update(1 / 60); }
+    for (let i = 0; i < 30; i++) { at.addScaledVector(dir, 12 / 60); fx.grind(at, dir, 12, 'metal', 1, 1 / 60); fx.update(1 / 60); }
     const sparks = live();
     expect(sparks).toBeGreaterThan(20);
     // To whoever rides along they stream back: behind the contact, against the way of travel (+z here), and to both sides.
@@ -38,7 +38,7 @@ describe('grind sparks and dust', () => {
     };
     const full = ride(1, 14), some = ride(0.3, 14);
     expect(full.most).toBeGreaterThan(40);
-    expect(full.least).toBeLessThan(full.most * 0.6);
+    expect(full.least).toBeLessThan(full.most * 0.7); // (what an earlier strike threw still glows in the pause)
     expect(some.least).toBeLessThan(full.least);
     expect(ride(0, 14).most).toBe(0);
     expect(ride(1, 0.5).most).toBe(0);
