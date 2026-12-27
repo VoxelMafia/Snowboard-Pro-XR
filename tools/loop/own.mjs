@@ -9,20 +9,22 @@ const flag = (k, d) => flags.find((a) => a.startsWith(`--${k}=`))?.slice(k.lengt
 const srv = serve(dist), runs = [];
 for (let n = 0; n < +flag('runs', 3); n++) {
   const b = await launch(), p = await b.newPage({ viewport: { width: 1920, height: 1080 } }), c = await p.context().newCDPSession(p);
+  // (a few ms under a name of their own: where the page's clock stands in the profile)
+  await p.addInitScript(() => { window.__zero = performance.now(); (function zeroHere() { while (performance.now() < window.__zero + 4); })(); });
   await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 500 }); await c.send('Profiler.start');
   await p.goto(`http://localhost:${srv.address().port}/?${flag('query', '')}`, { waitUntil: 'commit' });
   await p.waitForFunction((mark) => performance.getEntriesByName(mark).length, until, { timeout: 90000, polling: 50 });
-  const { profile } = await c.send('Profiler.stop'), marks = await p.evaluate(() => ({ at: performance.now(), marks: performance.getEntriesByType('mark').map((m) => [m.name, m.startTime]), loaded: performance.getEntriesByType('resource').map((r) => [r.name.split('/').at(-1), r.startTime, r.responseEnd]) }));
+  const { profile } = await c.send('Profiler.stop'), marks = await p.evaluate(() => ({ zero: window.__zero, marks: performance.getEntriesByType('mark').map((m) => [m.name, m.startTime]) }));
   await b.close();
   runs.push({ profile, ...marks });
 }
 srv.close();
-const lines = new Map(), own = new Map(), add = (map, k, n, ms) => { if (!map.has(k)) map.set(k, []); const l = map.get(k); l[n] = (l[n] ?? 0) + ms; };
-runs.forEach(({ profile, at, marks }, n) => {
+const lines = new Map(), at = new Map(), own = new Map(), add = (map, k, n, ms) => { if (!map.has(k)) map.set(k, []); const l = map.get(k); l[n] = (l[n] ?? 0) + ms; };
+runs.forEach(({ profile, zero, marks }, n) => {
   const nodes = new Map(profile.nodes.map((x) => [x.id, x])), up = new Map();
   for (const x of profile.nodes) for (const k of x.children ?? []) up.set(k, x.id);
-  // (the profile's clock against the page's: it ends a moment after the page was asked, near enough for a cut at the mark)
-  const end = marks.find(([m]) => m === until)[1], shift = profile.endTime / 1000 - at;
+  const end = marks.find(([m]) => m === until)[1], zeros = new Set(profile.nodes.filter((x) => x.callFrame.functionName === 'zeroHere').map((x) => x.id));
+  const first = profile.samples.findIndex((id) => zeros.has(id)), shift = (profile.startTime + profile.timeDeltas.slice(0, first + 1).reduce((a, x) => a + x, 0)) / 1000 - zero;
   let t = profile.startTime / 1000;
   profile.samples.forEach((id, i) => {
     t += profile.timeDeltas[i] / 1000;
@@ -35,10 +37,16 @@ runs.forEach(({ profile, at, marks }, n) => {
     const top = nodes.get(k).callFrame;
     add(lines, up.has(k) ? `${top.functionName || '(top of the file)'} ${path.basename(top.url)}:${top.lineNumber + 1}` : `${nodes.get(below ?? id).callFrame.functionName || '(top of the file)'}`, n, ms);
   });
+  // (which line of a file's top level took it, where no function did; over the whole recording)
+  for (const x of profile.nodes) if (x.callFrame.functionName === '' && /^http/.test(x.callFrame.url)) {
+    const file = path.basename(x.callFrame.url), text = fs.existsSync(path.join(dist, 'assets', file)) ? fs.readFileSync(path.join(dist, 'assets', file), 'utf8').split('\n') : [];
+    const tick = (profile.endTime - profile.startTime) / 1000 / profile.samples.length;
+    for (const { line, ticks } of x.positionTicks ?? []) add(at, `${file}:${line}  ${(text[line - 1] ?? '').trim().slice(0, 110)}`, n, ticks * tick);
+  }
   console.log(`run ${n + 1}: "${until}" at ${end.toFixed(0)} ms`);
 });
 const middle = (l) => { const v = Array.from(runs, (_, n) => l[n] ?? 0).sort((a, b) => a - b); return v[v.length >> 1]; };
-for (const [title, map] of [['called from the top of a file', lines], ['on its own', own]]) {
+for (const [title, map] of [['called from the top of a file', lines], ['on its own', own], ['on its own, line of the top of a file', at]]) {
   console.log(`\n${title}, ms:`);
   for (const [k, ms] of [...map].map(([k, l]) => [k, middle(l)]).sort((a, b) => b[1] - a[1]).slice(0, +flag('top', 40)).filter((x) => x[1] > 5)) console.log(`${ms.toFixed(0).padStart(6)}  ${k}`);
 }
