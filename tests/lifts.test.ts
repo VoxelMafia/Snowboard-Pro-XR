@@ -45,7 +45,7 @@ describe('the gondola and the chairlift', () => {
     }
   });
 
-  for (const [name, make] of [['gondola', () => new Gondola(hill, slope, () => 0, true)], ['chairlift', () => new ChairLift(hill, slope, () => 0, true)]] as const) {
+  for (const [name, make] of [['gondola', (on: Ground = hill) => new Gondola(on, slope, () => 0, true)], ['chairlift', (on: Ground = hill) => new ChairLift(on, slope, () => 0, true)]] as const) {
     it(`${name}: carriers run round smoothly, always over the snow and off each other's walls`, () => {
       const lift = make(), way = lift.way as Ropeway, w = way as unknown as Inside, origin = new THREE.Vector3(), m = new THREE.Matrix4(), dt = 1 / 30;
       const view = { x: 0, y: 1e6, z: 0, night: 0, height: 1000, fov: 60 };
@@ -70,6 +70,21 @@ describe('the gondola and the chairlift', () => {
         expect(jump).toBeLessThan(w.spec.fast * 1.05);
         expect(turn).toBeLessThan(0.09);
       }
+    });
+
+    it(`${name}: is drawn once unseen while it waits for its snow, then not at all until it has its place`, () => {
+      let made = false;
+      const lift = make({ ...hill, ask: () => made }), way = lift.way, origin = new THREE.Vector3(), seen = new Set<THREE.BufferGeometry>();
+      const drawn = (): THREE.InstancedMesh[] => way.group.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && o.visible && o.count > 0);
+      for (let i = 0; i < 12; i++) { lift.frame(1 / 60, 0, 0, origin); for (const m of drawn()) seen.add(m.geometry); }
+      // (two builds of towers and carriers, and of the two stations: more than one shape each)
+      expect(seen.size).toBeGreaterThanOrEqual(8);
+      expect(drawn()).toHaveLength(0);
+      made = true;
+      lift.frame(1 / 60, 0, 0, origin);
+      const now = drawn();
+      expect(now.filter((m) => m.count === 1).length).toBeGreaterThanOrEqual(2); // both stations
+      expect(now.some((m) => m.count > 4)).toBe(true); // the carriers
     });
 
     it(`${name}: a rider can get from each deck to the slope over its ramp`, () => {
