@@ -9,7 +9,7 @@ import { LINE_FALL, LINE_STIFFNESS, type Rail, type RailProvider } from './Rails
 import { Effort } from './Effort';
 import { FEET, Ragdoll } from './Ragdoll';
 import { railTrickName, type RailPose } from './RailTricks';
-import { RiderBody } from './RiderBody';
+import { DEFAULT_BODY, RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
 
 /** Crazy tubes are solid from just above the ground lock window up to the rider's head (top above the board base, m); beside one the rider is eased out within BUMP_SOFT and held BUMP_HARD clear. */
@@ -167,6 +167,13 @@ export interface PhysicsConfig {
    * so the same drop lands softer. Adds to what `stompImpact` takes by itself (0 = off).
    */
   legWork: number;
+  /**
+   * Strong turns: how much more side force a board driven deep onto its edge takes than its grip says (0 = none,
+   * 0.7 = 1.7 times). It comes in with the edge angle, so a light steer stays the calm correction it was.
+   */
+  carveForce: number;
+  /** How fast the body falls into the turn and comes over to the other side, 1/s. */
+  bodyLean: number;
   /** Gentle help onto rails and logs, metres: how far beside one the board still finds it and is eased onto its line (0 = only what it really touches). */
   railAssist: number;
   /** The same help onto a line of pieces (Rail.line) when coming down out of the air, metres. A piece on its own keeps `railAssist`. */
@@ -243,6 +250,8 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   soak: 0,
   airHold: 1,
   legWork: 0,
+  carveForce: 0,
+  bodyLean: 10,
   railAssist: 0,
   railLineAssist: 0,
   railLineGain: 0.6,
@@ -318,6 +327,19 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   railLineAssist: 0.8,
   rockImpact: 8,
   rush: 0.35,
+};
+
+/**
+ * Strong turns (Darius 2026-12-27: "turning more direct, more responsive, more powerful, faster, stronger turns"; ?turns=1).
+ * Racers and hard carvers stand about 3 g; the board held under 2, so at 70 km/h a turn took over a second to come round.
+ */
+export const STRONG_TURNS: PhysicsConfig = {
+  ...ARCADE_PHYSICS,
+  carveForce: 0.6,
+  bodyLean: 14,
+  edgeRate: 15,
+  edgeEase: 28,
+  yawSlew: 36,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -554,7 +576,9 @@ export class SnowboardPhysics {
   jolt = 0;
   joltStrength = 0;
   /** The rider's centre of mass on spring legs: lean, tip, fore/aft weight, leg load, `body.com` offset. */
-  readonly body = new RiderBody();
+  readonly body: RiderBody;
+  /** 0..1 how hard the edge is driven into a strong turn (cfg.carveForce); the snow flies further for it. */
+  drive = 0;
   /** How hard the rider's legs are working (workout / training read-out). */
   readonly effort = new Effort();
   /** 0..1 edge chatter: a hard-loaded edge skipping on ice or crust (sound, rumble and model hook). */
@@ -650,7 +674,10 @@ export class SnowboardPhysics {
     private readonly bus?: EventBus<GameEvents>,
     private readonly rails?: RailProvider,
     private readonly obstacles?: ObstacleProvider,
-  ) {}
+  ) {
+    // (Legs that ride a stronger turn also stand up to it: the push that would tip the rider out of it grows with the force.)
+    this.body = new RiderBody({ ...DEFAULT_BODY, leanRate: cfg.bodyLean, resist: DEFAULT_BODY.resist * (1 + 1.6 * cfg.carveForce) });
+  }
 
   /** Place the board on the ground at (x, z) with a horizontal heading and speed along it. */
   reset(x: number, z: number, forwardX: number, forwardZ: number, speed: number, fresh = true, y = Infinity): void {
@@ -1083,6 +1110,10 @@ export class SnowboardPhysics {
     // edge angle builds, so a small lean is a small correction and not a full-rate turn.
     const biteT = Math.min(1, Math.abs(s.edgeAngle) / c.edgeBite);
     const bite = biteT * biteT * (3 - 2 * biteT);
+    // Driven deep onto its edge the board takes more than its grip says (carveForce).
+    const deepT = Math.max(0, Math.min(1, (Math.abs(s.edgeAngle) - 0.05) / 0.7));
+    this.drive = c.carveForce > 0 ? deepT * deepT * (3 - 2 * deepT) * Math.min(1, speed / 10) : 0;
+    const force = 1 + c.carveForce * deepT * deepT * (3 - 2 * deepT);
     let decel = (surf.base * gn + surf.plough * speed * speed + this.deepSnow(lead, speed, dt, slip)) * c.snowDrag + c.drag * speed * speed;
     // Charging: weight toward the leading end, low over the nose, lets the board run.
     decel *= 1 - c.leanGlide * Math.max(0, Math.min(1, lead / 0.4));
@@ -1100,7 +1131,7 @@ export class SnowboardPhysics {
       // Weight on the nose makes it bite and tightens the arc (turn-in); weight back lets it run wider.
       const tight = 1 - c.slowTighten * Math.max(0, 1 - speed / 10);
       let boardYaw = (Math.abs(vf) / (carveRadius(c.sidecutRadius, s.edgeAngle) * tight)) * (1 + 0.25 * lead) * bite;
-      const maxLat = g * grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle)));
+      const maxLat = g * grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle))) * force;
       // Speed-shaped: at speed the board asks only for the arc its edge holds, so it carves clean instead of drifting.
       if (c.speedShape > 0 && speed > 0.1) boardYaw = Math.min(boardYaw, (maxLat / speed) * (1 + (1 - c.speedShape) * 4));
       const velYaw = speed > 0.1 ? Math.min(boardYaw, maxLat / speed) : boardYaw;
@@ -1131,7 +1162,7 @@ export class SnowboardPhysics {
         // ...easing off as the slip grows, so a hard skid settles at a controllable ~30 deg drift.
         // A weighted nose with a light tail pivots faster; sitting back slows the pivot.
         const want = Math.min(Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle), c.skidTurnRate) * Math.max(0, 1 - slip / (35 * DEG)) * (1 + 0.4 * lead) * bite;
-        const maxLat = g * grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle)));
+        const maxLat = g * grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle))) * force;
         const velYaw = Math.min(want, (0.8 * maxLat) / speed);
         // (With the nose following the travel, the board does not out-turn it here either.)
         yawB = sgn * (c.noseFollow > 0 && this.sliding <= 0 ? velYaw : want);

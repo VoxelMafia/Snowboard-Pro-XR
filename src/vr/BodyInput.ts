@@ -108,6 +108,11 @@ export class BodyInput implements InputSource {
    * they swing round into it, and how far and fast they do is the throw. The room does not have to be turned round in.
    */
   throws = false;
+  /**
+   * Strong turns (STRONG_TURNS in the physics): the look and the lean reach the edge quicker. How far to look for a full
+   * turn stays the rider's own setting, and the calm ride stays calm.
+   */
+  strong = false;
   /** The shoulders' swing of the last moment, rad, + = left (without hands the head's), and the hardest since take-off. */
   private swing = 0;
   private revTime = 0;
@@ -271,7 +276,8 @@ export class BodyInput implements InputSource {
     // (Calm: a wider cone to look about in, and a gentler pull beyond it.)
     this.gaze.freeLook = (this.calm ? Math.max(10, t.free) : t.free) * DEG;
     this.gaze.fullTurn = (this.calm ? Math.max(50, t.full) : t.full) * DEG;
-    this.gaze.rate = t.gazeRate;
+    const quick = this.strong && !this.calm;
+    this.gaze.rate = t.gazeRate * (quick ? 1.5 : 1);
     this.gaze.lead = t.gazeLead;
     const f = this.gazeFrame;
     const side = this.stance.side === 'regular' ? 1 : -1;
@@ -445,6 +451,8 @@ export class BodyInput implements InputSource {
     if (this.freeLook || !grounded) this.gaze.release(dt);
     else {
       this.latest.edge = Math.max(-1, Math.min(1, bodyEdge + this.gaze.update(dt, f, bodyEdge)));
+      // Looking right across the slope is a stop, not a turn: a strong turn would have come half round to the look before the brake is on.
+      if (quick && hard === 0) this.latest.edge *= 1 - across;
       // Full brake: the uphill edge, whichever way the board was swung.
       if (hard > 0 && Math.abs(lateralSpeed) > 0.4) this.latest.edge += (-Math.sign(lateralSpeed) * 0.9 - this.latest.edge) * hard;
     }
@@ -454,7 +462,8 @@ export class BodyInput implements InputSource {
     const want = grounded ? this.latest.edge : 0;
     const move = Math.abs(want - this.edgeOut);
     const calm = 30 - 26 * t.hold;
-    const rate = grounded ? calm + (34 - calm) * Math.min(1, move / 0.3) : 14;
+    const snap = quick ? 48 : 34;
+    const rate = grounded ? calm + (snap - calm) * Math.min(1, move / (quick ? 0.2 : 0.3)) : 14;
     this.edgeOut += (want - this.edgeOut) * Math.min(1, dt * rate);
     if (!this.autoGrab) this.latest.grab = 0;
     this.tricks(dt, grounded, headLine, lead, rear);

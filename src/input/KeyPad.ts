@@ -29,6 +29,8 @@ export const isRideKey = (code: string): boolean => code in WAYS || ACTIONS.has(
 
 /** A steering key goes straight to a comfortable carve, and held sinks to the deepest edge over DEEPEN seconds. */
 const CARVE = 0.74, DEEPEN = 0.9;
+/** The same for strong turns, and how fast the key pushes the stick over and brings it back (or across), per second. */
+const STRONG_CARVE = 0.84, STRONG_DEEPEN = 0.45, PUSH = 4.5, BACK = 8, STRONG_PUSH = 9, STRONG_BACK = 14;
 /** In the crouch a short press still steers (below where the stick winds a spin); held this long it winds: pressed in the crouch, or brought into it from a turn. */
 const STEER_ONLY = 0.52, WIND = 0.15, WIND_TURN = 0.45;
 /** Seconds in the air before the hands go down, and before the snow when they let go. */
@@ -38,6 +40,8 @@ export class KeyPad {
   readonly pad: PadLike & { readonly axes: Float32Array; readonly buttons: { pressed: boolean; value: number }[] };
   /** The keys steer right now (the mouse look goes along instead of steering). */
   steering = false;
+  /** Strong turns: a key is a firm push of the stick, not a slow one. */
+  strong = false;
   private readonly held = new Set<string>();
   private readonly roles = new Map<string, Role>();
   private last: 'grab' | 'feet' = 'grab';
@@ -134,9 +138,10 @@ export class KeyPad {
     this.crouched = snowCrouch;
     this.steering = side !== 0 && !air;
 
+    const carve = this.strong ? STRONG_CARVE : CARVE;
     const all = air || rail || snowCrouch && this.windLeft <= 0;
-    const want = side * (all ? 1 : snowCrouch ? STEER_ONLY : CARVE + (1 - CARVE) * Math.min(1, this.sideTime / DEEPEN));
-    const rate = (all ? 12 : side === 0 || side * this.x < 0 ? 8 : 4.5) * dt;
+    const want = side * (all ? 1 : snowCrouch ? STEER_ONLY : carve + (1 - carve) * Math.min(1, this.sideTime / (this.strong ? STRONG_DEEPEN : DEEPEN)));
+    const rate = (all ? 12 : side === 0 || side * this.x < 0 ? (this.strong ? STRONG_BACK : BACK) : this.strong ? STRONG_PUSH : PUSH) * dt;
     this.x += Math.max(-rate, Math.min(rate, want - this.x));
 
     const axes = this.pad.axes;
