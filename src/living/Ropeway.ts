@@ -8,7 +8,7 @@ import { LiftMesh } from '../lifts/LiftKit';
 import { RopeView } from '../lifts/Rope';
 import { Route, setTowers, TURN } from '../lifts/Route';
 import { SnowRamp, SnowTrack } from '../lifts/SnowTrack';
-import { bound, edgeRail, ropeRails, type Deck, type DeckSource, type LiftRailSource } from './LiftRails';
+import { BANK_REACH, bankFoot, bound, edgeRail, ropeRails, type Deck, type DeckSource, type LiftRailSource } from './LiftRails';
 
 /**
  * A detachable ropeway up the slope beside the rider's line: a top and a bottom terminal, towers
@@ -136,13 +136,18 @@ const DEEP = 60;
 const GUESTS = 7;
 /** The longest ramp, m. */
 const RAMP = 24;
+/** Snow is banked up to a ramp this steeply on both sides, m per m: ridden up onto as well as down. */
+const BANK = 0.9;
+/** Where round a ramp that is looked at, and which way out from there: its sides, its corners, its lower end. */
+const WAYS = [-1, 1].flatMap((v) => [[-1, v, 0, v], [0, v, 0, v], [1, v, 0, v], [1, v, 1, 0], [1, v, 0.7, 0.7 * v], [-1, v, -0.7, 0.7 * v]] as const);
+const EDGE = { stand: true };
 /** The drawn builds, near to far, and how far each reaches (m): towers and carriers, then terminals. */
 const DESKTOP: readonly Detail[] = ['fine', 'light', 'far'], HEADSET: readonly Detail[] = ['light', 'far'];
 const REACH = { desktop: [55, 230, 1e9], headset: [42, 1e9] }, REACH_TERMINAL = { desktop: [80, 280, 1e9], headset: [75, 1e9] };
 
 export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
   /** The two terminal decks and then their ramps, to ride on (DeckGround). */
-  readonly decks: Deck[] = [0, 1, 2, 3].map(() => ({ x: 0, y: -1e9, z: 0, yaw: 0, hw: 0, hd: 0, tilt: 0 }));
+  readonly decks: Deck[] = [0, 1, 2, 3].map(() => ({ x: 0, y: -1e9, z: 0, yaw: 0, hw: 0, hd: 0, tilt: 0, bank: 0 }));
   readonly group = new THREE.Group();
   /** What can be ridden: ropes and copings (LiftRails). */
   readonly rails: Rail[] = [];
@@ -675,12 +680,13 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
       }
       // Its foundation from the snow up, the ramp, and what is built on the floor.
       const f = this.st[i]!, m = -this.riderSide[i]!, ramp = this.decks[2 + i]!, tilt = ramp.tilt!, dk = this.decks[i]!;
-      const put = (x: number, z: number, w: number, d: number, y0: number, y1: number, more?: StationSolid): void => {
+      const put = (x: number, z: number, w: number, d: number, y0: number, y1: number, more?: Pick<StationSolid, 'shape' | 'thick' | 'stand'>): void => {
         this.local(i, m * x, 0, z);
         this.solids.push({ x: this.p.x, z: this.p.z, yaw: f.yaw, hw: w / 2, hd: d / 2, y0: f.y + y0, y1: f.y + y1, shape: more?.shape, thick: more?.thick, stand: more?.stand });
       };
-      put((fx0 + fx1) / 2, (fz0 + fz1) / 2, fx1 - fx0, fz1 - fz0, -DEEP, 0);
-      this.solids.push({ x: ramp.x, z: ramp.z, yaw: ramp.yaw, hw: ramp.hw, hd: ramp.hd, y0: ramp.y - DEEP, y1: ramp.y, shape: (u) => u * tilt });
+      put((fx0 + fx1) / 2, (fz0 + fz1) / 2, fx1 - fx0, fz1 - fz0, -DEEP, 0, EDGE); // (whoever comes down on its very edge stands there too)
+      // (clear of its edges: whoever rides up the bank is not held at them)
+      this.solids.push({ x: ramp.x, z: ramp.z, yaw: ramp.yaw, hw: ramp.hw - 0.4, hd: ramp.hd - 0.4, y0: ramp.y - DEEP, y1: ramp.y, shape: (u) => u * tilt });
       for (const o of i === 0 ? sp.solidsTop : sp.solidsBottom) put(o.x, o.z, o.w, o.d, o.y0, o.y1, o);
       this.local(i, (m * (fx0 + fx1)) / 2, 0, (fz0 + fz1) / 2);
       dk.x = this.p.x; dk.z = this.p.z; dk.y = this.st[i]!.y; dk.yaw = this.st[i]!.yaw; dk.hw = (fx1 - fx0) / 2 - RIM; dk.hd = (fz1 - fz0) / 2 - RIM; // (inside its sides: a rider held at one never stands on it)
@@ -716,8 +722,11 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
       const c = Math.cos(f.yaw), s = Math.sin(f.yaw), wx = m * ox * c + oz * s, wz = -m * ox * s + oz * c;
       d.x = this.p.x; d.z = this.p.z; d.yaw = Math.atan2(-wz, wx); d.hw = long / 2; d.hd = wide / 2;
       d.y = f.y - (grade * long) / 2; d.tilt = -grade;
-      if (best < 0.32) return;
+      if (best < 0.32) break;
     }
+    // (where the slope drops away beside it, the bank is steeper: it has to meet the snow)
+    const snow = (x: number, z: number): number => this.height(x, z);
+    for (d.bank = BANK; d.bank < 2.5; d.bank *= 1.25) if (WAYS.every(([u, v, ou, ov]) => bankFoot(d, u * d.hw, v * d.hd, ou, ov, snow) < BANK_REACH)) break;
   }
 
   /** The ramp's snow, and from its foot a groomed track: from the top out and down onto the run, into the bottom from the slope above. */
