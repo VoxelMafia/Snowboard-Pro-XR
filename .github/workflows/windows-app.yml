@@ -1,0 +1,63 @@
+# The game as a Windows app, packed anew with every version that goes live, so that its riders stand on the same mountain
+# as the web's (rooms compare the ground). It goes into one draft release, which only those who may push here can see.
+# A pull request that changes the packing is packed too, and nothing of it is kept.
+name: Windows app
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/windows-app.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+# One at a time and never broken off while it puts the package up; of those that wait only the newest is packed.
+concurrency:
+  group: windows-app-${{ github.event.pull_request.number || 'live' }}
+env:
+  NWJS: nwjs-v0.123.0-win-x64
+  NWJS_FROM: https://dl.nwjs.io/v0.123.0
+  NWJS_SHA256: b477834f887bb7797f5595ca98a90e051f61442d57599db61f87ef2d9d17b177
+jobs:
+  pack:
+    name: Pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - id: nwjs
+        uses: actions/cache@v4
+        with:
+          path: nwjs.zip
+          key: ${{ env.NWJS }}
+      - if: steps.nwjs.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 4 -o nwjs.zip "$NWJS_FROM/$NWJS.zip"
+      - run: echo "$NWJS_SHA256  nwjs.zip" | sha256sum -c - && unzip -q nwjs.zip -d "$RUNNER_TEMP"
+      - run: npm ci && npm ci --prefix desktop
+      - run: node desktop/pack.mjs "$RUNNER_TEMP/$NWJS"
+      - name: Is everything in it?
+        id: app
+        run: |
+          cd "desktop/dist/Snowboard Pro XR"
+          test -s "Snowboard Pro XR.exe" && test -s nw.dll && test -s package.nw/shell.js && test ! -e nw.exe && test ! -e package.nw/sw.js
+          grep -q 'http-equiv="Content-Security-Policy"' package.nw/index.html
+          echo "version=$(grep -oP '<meta name="version" content="\K[^"]+' package.nw/index.html)" | tee -a "$GITHUB_OUTPUT"
+      - run: cd desktop/dist && zip -qr ../../Snowboard-Pro-XR-Windows.zip "Snowboard Pro XR" && ls -lh ../../Snowboard-Pro-XR-Windows.zip
+      - name: Put it into the draft release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.app.outputs.version }}
+        run: |
+          test -n "$VERSION"
+          notes="Unpack the zip and start \"Snowboard Pro XR.exe\". Game: ${GITHUB_SHA:0:7}, ground and time: $VERSION."
+          gh release view windows-app > /dev/null 2>&1 || gh release create windows-app --draft --target "$GITHUB_SHA" --title 'Windows app' --notes "$notes"
+          gh release upload windows-app Snowboard-Pro-XR-Windows.zip --clobber
+          gh release edit windows-app --target "$GITHUB_SHA" --notes "$notes"

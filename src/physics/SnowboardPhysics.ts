@@ -770,7 +770,8 @@ export class SnowboardPhysics {
     const c = this.cfg;
     this.ground.sample(s.position.x, s.position.z, this.gs);
     const n = this.gs.normal;
-    s.position.y = this.gs.height;
+    // (it stays as deep in the snow as it stopped, and rides on from there: at a new start that is right on top)
+    s.position.y = this.gs.height - this.sinkDistance;
     s.velocity.set(0, 0, 0);
     s.edgeAngle += (-0.5 - s.edgeAngle) * Math.min(1, dt * 6); // the heel edge holds
     // Standing on the heel edge: the body sits back over it, balanced against the slope.

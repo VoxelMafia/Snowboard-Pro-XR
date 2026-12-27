@@ -239,6 +239,14 @@ describe('monster kickers', () => {
   for (const b of BANDS) for (let k = 1; k <= LAST; k++) for (const f of fp.section(k, b)) if (f.sculpt) monsters.push({ f, k, b });
   const tag = (f: Feature): string => `monster s=${f.s.toFixed(0)} l=${f.lateral.toFixed(0)}`;
 
+  it('the snow runs out of the packed track past a giant lip without a step, also beside it', () => {
+    let worst = 0;
+    for (const { f } of monsters) for (let dl = -f.width / 2 - 4; dl <= f.width / 2 + 4; dl += 2) for (let u = f.inRun - 1; u < f.inRun + 12; u += 0.05) {
+      worst = Math.max(worst, Math.abs(fp.snowDepth(f.s + u + 0.05, f.lateral + dl) - fp.snowDepth(f.s + u, f.lateral + dl)));
+    }
+    expect(worst).toBeLessThan(0.06); // (it was a wall of 0.85 m, and whoever rode off beside the lip was thrown up it in one step)
+  });
+
   it('rides in off the powder with no step up: the snow under a monster run-in bends in gently', () => {
     const bad: string[] = [];
     for (const { f } of monsters) for (const dl of [0, -2, 2]) {
