@@ -14,8 +14,8 @@ import { tunnelWalls } from '../../src/terrain/TunnelWalls';
 
 const DT = 1 / 120;
 
-/** The free ride's world, as the game builds it: with the dream lines, or (`trials` empty) without. */
-export function rideWorld(trials: Trials = { lines: true }, seed = 1337) {
+/** The free ride's world, as the game builds it: with the dream lines and the halls, or (`trials` empty) without. */
+export function rideWorld(trials: Trials = { lines: true, halls: true }, seed = 1337) {
   const world = campaignWorld(seed, true, trials), { spline, features } = world;
   const { roads, pads } = makeRoads(seed, spline, features, features.peaks, SPAWN_S);
   const decorate = (c: TerrainChunk, g: ChunkGenerator): void => { features.decorate(c, g); pads.decorate(c, g); roads.decorate(c, g); world.finish(c, g); };

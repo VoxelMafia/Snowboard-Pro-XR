@@ -8,6 +8,7 @@ import { LIGHT_AFTER, lightOf, lightOff } from '../../src/dream/SplitLights';
 import type { WayPlan } from '../../src/dream/WayPlan';
 import { BAND, type Feature } from '../../src/terrain/FeaturePlacer';
 import { pushFromIce } from '../../src/terrain/IceWalls';
+import { HALLS } from '../../src/terrain/halls/Halls';
 import { TUBE_W, type Tunnel } from '../../src/terrain/Tunnels';
 import { type LineRide, rideLine, type RideWorld, rideWorld } from './lineRider';
 
@@ -27,6 +28,13 @@ const nameOf = (plan: LinePlan, w: WayPlan): string => { const p = plan.def.part
 
 /** One rider down one way, a few metres into the next part. `hands: false`: nobody steers. */
 export function rideWay(w: RideWorld, plan: LinePlan, way: WayPlan, v: number, more: Parameters<typeof rideLine>[4] = {}): LineRide {
+  const part = plan.def.parts[way.part]!, leg = plan.ways.find((a) => a.part === way.part - 1);
+  // (a split in a hall is come to under the snow: from the top of the leg that leads in, and timed from where it parts)
+  if (part.part === 'split' && part.hall && leg) {
+    const r = rideLine(w, (s) => plan.centre + (s < way.from ? leg : way).off(s), leg.from, way.to, { v, ...more, marks: [way.from] });
+    r.time -= r.passed[0]!;
+    return r;
+  }
   return rideLine(w, (s) => plan.centre + way.off(s), way.from, way.to, { v, ...more });
 }
 
@@ -42,13 +50,19 @@ function around(w: RideWorld, plan: LinePlan): { k: number; b: number }[] {
  * `rides: false` leaves out the slow ones (while a line is being laid out).
  */
 export function lineRules(face: number, { rides = true }: { rides?: boolean } = {}): void {
-  const def: LineDef = LINES.find((d) => d.face === face)!, plan = lineOf(face)!, now = rideWorld(), was = rideWorld({});
+  const def: LineDef = LINES.find((d) => d.face === face)!, plan = lineOf(face)!, now = rideWorld(), was = rideWorld({ halls: true });
   const splits = def.parts.flatMap((p, i) => (p.part === 'split' ? [{ p: p as SplitDef, i }] : [])), waysOf = (i: number): WayPlan[] => plan.ways.filter((w) => w.part === i);
   const moved = (s: number, l: number): number => (now.features as unknown as { lineSnow(s: number, l: number): number }).lineSnow(s, l);
-  const height = (s: number, l: number): number => now.ground.heightLocal(s, l), snow = (s: number, off: number): number => height(s, plan.centre + off);
+  const height = (s: number, l: number): number => now.ground.heightLocal(s, l), open = (s: number, off: number): number => height(s, plan.centre + off);
+  /** The snow, or the floor of the hall under it. */
+  const walked = (s: number, off: number): number => {
+    const T = now.features.tunnels, l = plan.centre + off, t = T.caveAt(s, l);
+    return t ? T.floorAt(t, s, height, l) : height(s, l);
+  };
   /** What way `w` rides on: the snow, or the floor of the tunnel it runs through. */
   const ridden = (w: WayPlan, s: number): number => {
-    const h = snow(s, w.off(s)), T = now.features.tunnels, l = plan.centre + w.off(s), t = w.def.level === 'under' ? T.around(s, l, [])[0] : undefined;
+    if (w.def.level === 'under' && now.features.tunnels.caveAt(s, plan.centre + w.off(s))) return walked(s, w.off(s));
+    const h = open(s, w.off(s)), T = now.features.tunnels, l = plan.centre + w.off(s), t = w.def.level === 'under' ? T.around(s, l, [])[0] : undefined;
     return t && s >= t.sa && s <= t.sb && Math.abs(T.at(t, t.routes[0]!, s).c - l) < TUBE_W ? Math.min(h, T.floorAt(t, s, height, l, t.routes[0]!)) : h;
   };
 
@@ -88,6 +102,7 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
       const ways = waysOf(i), at = ways[0]!.from, last = p.last ?? LAST;
       /** Is one of `spots` (s, off) in sight, `up` metres over the snow, from anywhere a rider comes by in the second after `from`? */
       const inSight = (from: number, spots: (l: number) => readonly (readonly [number, number])[], up: number, what: string): void => {
+        const snow = p.hall ? walked : open;
         // (from every way a rider may be on there: that can be a split of its own)
         const on = plan.ways.filter((w) => w.from <= from && w.to > from), ls = on.length ? on.map((w) => w.off(from)) : [ways[0]!.off(at)];
         for (const l of ls) {
@@ -158,6 +173,8 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
     const wrong: string[] = [], push = new Float64Array(2);
     for (const w of plan.ways) for (let s = w.from; s <= w.to; s++) {
       const l = plan.centre + w.off(s), k = Math.floor(s / 260), b = Math.round(l / BAND);
+      // (whoever is in a hall has the walls high over their head, as main.ts has it)
+      if (now.features.tunnels.caveAt(s, l) && open(s, w.off(s)) - ridden(w, s) > 6) continue;
       // (a wall may stand out over the seam to the next band)
       for (let c = b - 1; c <= b + 1; c++) if (pushFromIce(now.features.iceWalls(k, c), s, l, ridden(w, s), WALL, height, push) > 0) { wrong.push(`${nameOf(plan, w)} at ${s}, ${w.off(s).toFixed(0)}`); s += 20; break; }
     }
@@ -195,6 +212,14 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
     // Trees of its own keep off every way.
     const t = def.trees ?? [];
     for (let i = 0; i < t.length; i += 3) for (const w of plan.ways) if (t[i]! > w.from && t[i]! < w.to) expect(Math.abs(t[i + 1]! - w.off(t[i]!)), `a tree at ${t[i]}, ${t[i + 1]} on ${nameOf(plan, w)}`).toBeGreaterThan((w.def.half ?? HALF) - EDGE / 2);
+  });
+
+  it('goes into its hall by the hall\'s own mouth, and out by those of its ways', () => {
+    for (const { p, i } of splits) if (p.hall) {
+      const hall = HALLS.find((h) => Math.abs(h.in.l - plan.centre) < 100 && h.in.s > plan.from && h.in.s < waysOf(i)[0]!.to)!, leg = waysOf(i - 1)[0]!;
+      expect(Math.abs(plan.centre + leg.off(hall.in.s) - hall.in.l), `${p.name}: in`).toBeLessThan(1);
+      for (const o of hall.outs) expect(Math.abs(plan.centre + waysOf(i).find((w) => w.def.kind === o.way)!.off(o.s) - o.l), `${p.name}: out, ${o.way}`).toBeLessThan(1);
+    }
   });
 
   if (!rides) return;
