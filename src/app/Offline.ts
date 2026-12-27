@@ -33,8 +33,14 @@ export function versionOf(text: string | null | undefined): { world: string; mad
 export const VERSION = versionOf(typeof document === 'undefined' ? '' : document.querySelector<HTMLMetaElement>('meta[name=version]')?.content);
 
 const workers = (): ServiceWorkerContainer | null => (typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null);
-const mayKeep = (): boolean => workers() !== null && keeps(location.protocol, location.hostname, location.search, import.meta.env.PROD);
+const mayKeep = (): boolean => workers() !== null && keeps(location.protocol, location.hostname, location.search, import.meta.env.PROD && import.meta.env.VITE_KEEP !== 'no');
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** Until a version is no longer in this state. */
+const past = (worker: ServiceWorker, state: ServiceWorkerState): Promise<void> => new Promise((done) => {
+  const see = (): void => { if (worker.state !== state) done(); };
+  worker.addEventListener('statechange', see);
+  see();
+});
 
 /** The start picture is up: a newer version may still take over. After that this window keeps the one it has. */
 let starting = true;
@@ -54,7 +60,7 @@ function holdWindow(): void {
 }
 
 /** With no other window open the fetched version takes over and the page loads again with it (then this never returns). */
-async function takeOver(sw: ServiceWorkerContainer, waiting: ServiceWorker): Promise<void> {
+async function takeOver(waiting: ServiceWorker): Promise<void> {
   if (triedJustNow()) { held = true; return; }
   takingOver = true;
   const holding = releaseWindow !== null;
@@ -66,9 +72,8 @@ async function takeOver(sw: ServiceWorkerContainer, waiting: ServiceWorker): Pro
       await navigator.locks.request(WINDOW, { ifAvailable: true }, async (lock) => {
         if (!lock) return;
         sessionStorage.setItem(TRIED, String(Date.now()));
-        const over = new Promise<void>((done) => sw.addEventListener('controllerchange', () => done(), { once: true }));
         waiting.postMessage('take over');
-        await Promise.race([over, wait(TAKE_OVER)]);
+        await Promise.race([past(waiting, 'installed'), wait(TAKE_OVER)]);
         location.reload();
         await new Promise(() => undefined);
       });
@@ -90,21 +95,19 @@ export async function newestVersion(): Promise<void> {
   if (!navigator.locks) return; // (a browser of before 2022: the new version comes once every window has been closed)
   try {
     const reg = sw.controller ? await sw.getRegistration(BASE) : undefined;
-    if (reg?.waiting) await takeOver(sw, reg.waiting); else sessionStorage.removeItem(TRIED);
-    if (reg && !held) void look(sw, reg).catch(() => undefined);
+    if (reg?.waiting) await takeOver(reg.waiting); else sessionStorage.removeItem(TRIED);
+    if (reg && !held) void look(reg).catch(() => undefined);
   } catch { /* storage or workers refused: the game plays all the same */ }
   holdWindow();
 }
 
-async function look(sw: ServiceWorkerContainer, reg: ServiceWorkerRegistration): Promise<void> {
+async function look(reg: ServiceWorkerRegistration): Promise<void> {
+  const before = reg.active;
   await reg.update();
-  const worker = reg.installing ?? reg.waiting; // (few and small files may be here already)
+  // (few and small files may be here already; and the worker that ends all this, tools/offline/retire.js, waits for nobody)
+  const worker = reg.installing ?? reg.waiting ?? (reg.active === before ? null : reg.active);
   if (!worker || !starting) return;
-  coming = new Promise<void>((done) => {
-    const see = (): void => { if (worker.state !== 'installing') done(); };
-    worker.addEventListener('statechange', see);
-    see();
-  }).then(async () => { if (starting && reg.waiting) await takeOver(sw, reg.waiting); });
+  coming = past(worker, 'installing').then(async () => { if (starting && worker.state !== 'redundant') await takeOver(worker); });
   await coming;
 }
 

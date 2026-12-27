@@ -17,6 +17,7 @@ const aside = (file: string): boolean => {
 export default defineConfig(({ command }) => ({
   // GitHub Pages serves the build from /Snowboard-Pro-XR/; dev stays at /.
   base: command === 'build' ? '/Snowboard-Pro-XR/' : '/',
+  // (offline({ keep: false }) is the way out: the same game, and installed ones let go of what they kept. WORKFLOW.md, "Releases")
   plugins: [startSections(), loadingFiles(), offline()],
   server: { watch: { ignored: [aside] } },
   build: {

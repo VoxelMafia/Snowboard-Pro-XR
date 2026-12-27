@@ -30,13 +30,18 @@ export function writeWorker(out, left = new Set()) {
   fs.writeFileSync(path.join(out, 'sw.js'), `const FILES = ${JSON.stringify(list, null, 1)};\n${fs.readFileSync(new URL('./worker.js', import.meta.url), 'utf8')}`);
 }
 
-/** @returns {import('vite').Plugin} */
-export function offline() {
+/**
+ * `keep: false` is the way out: the same game, but nothing is kept on a device any more, and what is kept there goes
+ * (retire.js) the next time the game starts with a connection.
+ * @returns {import('vite').Plugin}
+ */
+export function offline({ keep = process.env.OFFLINE !== 'no' } = {}) {
   let root = '', out = '';
   /** What the game itself never asks for: the two showcase pages' own parts, and the headset emulator for tests. */
   const left = new Set();
   return {
     name: 'offline', apply: 'build', enforce: 'post',
+    config: () => ({ define: { 'import.meta.env.VITE_KEEP': JSON.stringify(keep ? 'yes' : 'no') } }),
     configResolved(c) { root = c.root; out = path.resolve(c.root, c.build.outDir); },
     generateBundle(_, bundle) {
       left.clear();
@@ -57,6 +62,6 @@ export function offline() {
         return [{ tag: 'meta', attrs: { name: 'version', content: `${world} ${madeAt(root)}` }, injectTo: 'head' }];
       },
     },
-    closeBundle() { writeWorker(out, left); },
+    closeBundle() { if (keep) writeWorker(out, left); else fs.copyFileSync(new URL('./retire.js', import.meta.url), path.join(out, 'sw.js')); },
   };
 }
