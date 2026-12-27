@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import source from '../src/audio/SoundSystem.ts?raw';
 import { EventBus } from '../src/core/EventBus';
 import { computeSoundMix, SoundSystem, type RideAudioState } from '../src/audio/SoundSystem';
+import { landingMix, railMix, type LandingMix, type RailMix } from '../src/audio/Contact';
 import { FirstPersonRig } from '../src/render/FirstPersonRig';
 
 const baseState: RideAudioState = {
@@ -67,6 +69,36 @@ describe('SoundSystem acoustic mix', () => {
     const sound = new SoundSystem(bus);
     expect(sound.state).toBe('standby');
     sound.update(baseState);
+  });
+
+  it('steel sings and scrapes, louder and higher with speed; wood does neither; off the rail it is quiet', () => {
+    const mix = (s: Partial<RideAudioState>): RailMix => railMix({ ...baseState, grounded: false, rail: 'rail', railSurface: 'metal', ...s }, {} as RailMix);
+    const slow = mix({ railSpeed: 4 }), fast = mix({ railSpeed: 18 }), across = mix({ railSpeed: 18, railAcross: 1 }), wood = mix({ railSpeed: 18, railSurface: 'wood' });
+    expect(fast.scrape).toBeGreaterThan(slow.scrape * 1.5);
+    expect(fast.rate).toBeGreaterThan(slow.rate);
+    expect(across.ring).toBeGreaterThan(fast.ring);
+    expect(mix({ railSpeed: -18 }).scrape).toBe(fast.scrape); // (against the way the rail was laid)
+    expect([wood.scrape, wood.ring]).toEqual([0, 0]);
+    expect(wood.wood).toBeGreaterThan(0.4);
+    for (const off of [mix({ rail: null }), mix({ crashed: true }), mix({ runOver: true })]) expect(off.scrape + off.ring + off.wood).toBe(0);
+  });
+
+  it('a landing sounds like the snow it is in, and harder the harder it is', () => {
+    const land = (surface: RideAudioState['surface'], impact: number, air: number): LandingMix => landingMix(surface, impact, air, false, {} as LandingMix);
+    expect(land('powder', 3, 1).firm).toBe(0);
+    expect(land('ice', 3, 1).powder).toBe(0);
+    expect(land('powder', 8, 1).powder).toBeGreaterThan(land('powder', 1, 0.3).powder);
+    expect(land('powder', 0.5, 0.3).big).toBe(0);
+    expect(land('powder', 9, 2).big).toBeGreaterThan(0.5);
+    // Down a steep slope the snow is hardly hit at all: after a long flight it is heard all the same.
+    expect(land('powder', 0.5, 2).powder).toBeGreaterThan(0.7);
+  });
+
+  it('has a file for every sound', () => {
+    const there = Object.keys(import.meta.glob('../public/audio/*.mp3', { query: '?url' }));
+    const files = [...source.matchAll(/'(audio\/[^']+\.mp3)'/g)].map((m) => m[1]!);
+    expect(files.length).toBeGreaterThan(20);
+    for (const f of files) expect(there).toContain(`../public/${f}`);
   });
 
   it('poses the first-person body, its gloves and its shadow without NaNs', () => {

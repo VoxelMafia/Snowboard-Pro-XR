@@ -1158,7 +1158,9 @@ function renderFrame(alpha: number): void {
   a.speed = physics.pace; a.grounded = s.grounded; a.holding = s.holding; a.crashed = s.crashed;
   a.crashSlideSpeed = physics.crash.slideSpeed; a.runOver = ride.over; a.edgeAngle = s.edgeAngle;
   a.slipAngle = physics.lastSlip; a.carving = physics.lastCarving; a.surface = gs.surface;
-  a.chatter = physics.chatter; a.wobble = physics.wobble; a.rail = s.rail ? s.rail.rail.kind : null; a.veil = flow.veil;
+  a.chatter = physics.chatter; a.wobble = physics.wobble; a.rail = s.rail ? s.rail.rail.kind : null;
+  if (s.rail) { a.railSurface = s.rail.rail.surface; a.railSpeed = s.rail.speed; a.railAcross = Math.max(Math.abs(Math.sin(s.rail.yaw)), Math.abs(s.rail.touch) * 1.6); }
+  a.veil = flow.veil;
   if (onSled) { a.edgeAngle = a.slipAngle = a.chatter = a.wobble = 0; a.carving = false; }
   sound.update(a);
 
