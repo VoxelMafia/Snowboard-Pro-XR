@@ -29,14 +29,20 @@ Several Claude threads work on this game at once. These rules keep them from tri
 ## Releases and the installed game
 
 The live game installs as an app and is kept on the device by a service worker (`tools/offline`, page side in
-`src/app/Offline.ts`). `vite build` writes `dist/sw.js` with the fingerprint of every file.
+`src/app/Offline.ts`). `vite build` writes it with the fingerprint of every file, under a name of the version's own
+(`dist/sw-….js`, and once more as `sw.js` for games from before December 27, 2026), and that name into
+`dist/the-newest-version-of-the-game.txt`.
 
 - **Change nothing in `dist` after the build.** One file that differs from its fingerprint keeps every player on the
   version before.
-- **An online start takes a new version by itself**: the server is asked while the game loads, and what is newer takes
-  over behind the loading screen (it waits up to 6 seconds for the files, on a slower line the next start has it). Only
+- **An online start takes a new version by itself**: the page asks the server first of all (`tools/offline/ask.js`), and
+  what is newer takes over behind the loading screen (it waits a few seconds for the files, on a slower line the next
+  start has it). Only
   another open window of the game, or a game already standing, keeps the old one; the menu then offers "Restart to
   update". To be sure which version a browser shows, compare `<meta name="version">` with the live page's.
+- **GitHub hands out copies for ten minutes** after a release, whatever a request says, and a `?…` behind the address
+  changes nothing. The game goes past them with an address spelled differently each time (`fresh()`), and so does
+  `live.mjs`. Somebody whose browser does not keep the game yet can still get the version before for up to ten minutes.
 - **The packed desktop app keeps nothing**: it brings its files along. Only pages from https are kept.
 - **After publishing**: `node tools/offline/live.mjs` holds every file of the live game against its fingerprint.
 - **The way out**, should keeping the game on devices itself go wrong: `offline({ keep: false })` in `vite.config.ts`,

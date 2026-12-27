@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { keeps, versionOf, whereTo } from '../src/app/Offline';
+import { fresh, keeps, versionOf, whereTo } from '../src/app/Offline';
 import workerSource from '../tools/offline/worker.js?raw';
 
 const HOME = 'https://voxelmafia.github.io/Snowboard-Pro-XR/';
@@ -20,7 +20,7 @@ class Device {
   }
 
   private readonly fetch = async (to: string | Request, how?: { integrity?: string }): Promise<Response> => {
-    const path = new URL(typeof to === 'string' ? to : to.url, HOME).pathname.replace('/Snowboard-Pro-XR/', '') || 'index.html';
+    const path = decodeURIComponent(new URL(typeof to === 'string' ? to : to.url, HOME).pathname).replace('/Snowboard-Pro-XR/', '') || 'index.html';
     if (!this.online) throw new TypeError('no connection');
     this.loads.push(path);
     const text = this.server.get(path);
@@ -121,7 +121,7 @@ describe('the game kept on the device', () => {
     await d.publish(TWO);
     expect(await w.get('./')).toBe('page 2'); // (whose own parts are not on this worker's list: they come from the net)
     expect(await w.get('assets/index-b.js')).toBeNull();
-    await expect(w.get('models/clothes.bin')).rejects.toThrow('integrity');
+    await expect(w.get('models/clothes.bin')).rejects.toThrow('not this version');
   });
 
   it('keeps nothing on one\'s own computer, or a test would show an older build', () => {
@@ -139,6 +139,13 @@ describe('the game kept on the device', () => {
     expect(whereTo(`${HOME}?room=KRTB`, `${HOME}#beat=x`)).toEqual({ hash: '#beat=x' });
     expect(whereTo(HOME, `${HOME}?room=KRTB`)).toEqual({ href: `${HOME}?room=KRTB` });
     expect(whereTo(HOME, undefined)).toBeNull();
+  });
+
+  it('asks for the same file under ever another address, past the copies on the way', () => {
+    const name = 'the-newest-version-of-the-game.txt', asked = Array.from({ length: 200 }, () => fresh(name));
+    expect(new Set(asked).size).toBe(200);
+    for (const a of asked) expect(new URL(a, HOME).pathname).toBe(`/Snowboard-Pro-XR/${a}`); // (no browser spells it back)
+    for (const a of asked) expect(decodeURIComponent(a)).toBe(name);
   });
 
   it('reads the version the build wrote into the page', () => {

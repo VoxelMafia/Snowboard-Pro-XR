@@ -18,8 +18,12 @@ const placeOf = (path) => `${self.location.origin}${BASE}kept/${encodeURICompone
 
 /** One file of exactly this version from the net, or an error. */
 async function fetchExact(path) {
-  const r = await fetch(BASE + path, { integrity: `sha256-${FILES[path]}`, cache: 'no-cache' });
-  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  const from = (address) => fetch(BASE + address, { integrity: `sha256-${FILES[path]}`, cache: 'no-cache' }).catch(() => null);
+  // GitHub's servers hand out a copy for ten minutes, however new the file behind it is, and go by the address as it is
+  // written (fresh() in src/app/Offline.ts says more). So each file is asked for in a spelling of its own first.
+  let r = await from(path.replace(/[a-z]/gi, (c) => (Math.random() < 0.5 ? c : `%${c.charCodeAt(0).toString(16)}`)));
+  if (!r?.ok) r = await from(path);
+  if (!r?.ok) throw new Error(`${path}: ${r ? r.status : 'not this version, or no connection'}`);
   // (a fresh answer: its address is then the one the page asked for, and nothing of the way it came is kept)
   return new Response(r.body, { headers: { 'content-type': r.headers.get('content-type') ?? 'application/octet-stream' } });
 }

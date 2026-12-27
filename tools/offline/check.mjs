@@ -2,7 +2,7 @@
 //   node tools/offline/check.mjs <finished build for the web address (vite build)> [--shots=folder] [--off=<the same built with OFFLINE=no>]
 // Serves the build under /Snowboard-Pro-XR/ as GitHub Pages does, and a second version made from it. Exits 1 when something is wrong.
 import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
-import { launch } from '../loop/browser.mjs'; import { writeWorker } from './plugin.mjs';
+import { launch } from '../loop/browser.mjs'; import { NEWEST, writeWorker } from './plugin.mjs';
 
 const [dist, ...flags] = process.argv.slice(2), shots = flags.find((f) => f.startsWith('--shots='))?.slice(8), off = flags.find((f) => f.startsWith('--off='))?.slice(6);
 const BASE = '/Snowboard-Pro-XR/', TYPES = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.webp': 'image/webp' };
@@ -13,10 +13,10 @@ fs.cpSync(dist, two, { recursive: true });
 {
   const files = fs.readdirSync(path.join(two, 'assets')), page = path.join(two, 'index.html');
   const main = /assets\/(index-[\w-]+\.js)/.exec(fs.readFileSync(page, 'utf8'))[1], ground = files.find((f) => /^MountainWorker-.*\.js$/.test(f));
-  const names = [[main, 'index-SECOND00.js'], [ground, 'MountainWorker-SECOND00.js']];
+  const made = Date.now(), names = [[main, 'index-SECOND00.js'], [ground, 'MountainWorker-SECOND00.js']];
   for (const f of files.filter((f) => /\.(js|css)$/.test(f))) { const at = path.join(two, 'assets', f), was = fs.readFileSync(at, 'utf8'), now = names.reduce((t, [a, b]) => t.replaceAll(a, b), was); if (now !== was) fs.writeFileSync(at, now); }
   for (const [a, b] of names) fs.renameSync(path.join(two, 'assets', a), path.join(two, 'assets', b));
-  fs.writeFileSync(page, names.reduce((t, [a, b]) => t.replaceAll(a, b), fs.readFileSync(page, 'utf8')).replace(/(name="version" content=")[^"]+/, `$1SECOND00 ${Date.now()}`));
+  fs.writeFileSync(page, names.reduce((t, [a, b]) => t.replaceAll(a, b), fs.readFileSync(page, 'utf8')).replace(/(name="version" content=")[^"]+/, `$1SECOND00 ${made}`).replace(/OWN = '[^']+'/, `OWN = 'sw-SECOND00-${made}.js'`));
   fs.appendFileSync(path.join(two, 'audio/wind_rush.mp3'), 'x');
   // (what the build left out stays out)
   const listed = JSON.parse(/const FILES = (\{[\s\S]*?\n\});/.exec(fs.readFileSync(path.join(one, 'sw.js'), 'utf8'))[1]);
@@ -24,16 +24,21 @@ fs.cpSync(dist, two, { recursive: true });
   writeWorker(two, new Set(all.filter((f) => !(f in listed))));
 }
 
-let live = one, down = false, stale = '', slow = 0;
+let live = one, down = false, slow = 0;
 const asked = [];
+/** What GitHub's servers on the way do: a copy of each answer for ten minutes, by the address as it is written, without the "?". */
+const copies = new Map();
 const server = http.createServer((q, r) => {
   if (down) { q.socket.destroy(); return; }
-  const url = decodeURIComponent(q.url.split('?')[0]);
-  if (!url.startsWith(BASE)) { r.writeHead(404); r.end(); return; }
+  const written = q.url.split('?')[0], url = decodeURIComponent(written);
+  if (!written.startsWith(BASE)) { r.writeHead(404); r.end(); return; }
   const name = url.slice(BASE.length) || 'index.html';
   asked.push(name);
-  const answer = () => fs.readFile(path.join(name === stale ? one : live, name), (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream', 'cache-control': 'max-age=600' }); r.end(e ? '' : d); });
-  if (slow && /SECOND00/.test(name)) setTimeout(answer, slow); else answer();
+  const send = ({ e, d }) => { r.writeHead(e ? 404 : 200, { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream', 'cache-control': 'max-age=600' }); r.end(e ? '' : d); };
+  const copy = copies.get(written);
+  if (copy && copy.till > Date.now()) { send(copy); return; }
+  const answer = () => fs.readFile(path.join(live, name), (e, d) => { copies.set(written, { e, d, till: Date.now() + 600000 }); send({ e, d }); });
+  if (slow && /^assets\/.*SECOND00/.test(name)) setTimeout(answer, slow); else answer();
 }).listen(0);
 const home = `http://localhost:${server.address().port}${BASE}?pwa=1&screensaver=0&weather=0`;
 
@@ -48,6 +53,8 @@ const up = (p) => p.waitForFunction(() => window.__game?.menu?.open && !document
 const version = (p) => p.evaluate(() => document.querySelector('meta[name=version]').content.split(' ')[0]);
 const second = async (p) => (await version(p)) === 'SECOND00';
 const waiting = (p) => until(p, async () => !!(await navigator.serviceWorker.getRegistration())?.waiting, 30000);
+/** Has the page fetch the version that is live now, as its menu does every few minutes. */
+const bring = (p) => p.evaluate((name) => void navigator.serviceWorker.register(name).catch(() => undefined), fs.readFileSync(path.join(live, NEWEST), 'utf8'));
 const picture = async (p, name) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await p.screenshot({ path: path.join(shots, `${name}.png`) }); } };
 const button = (p, text) => p.evaluate((t) => [...document.querySelectorAll('.menu .bar button')].some((e) => e.textContent.startsWith(t) && e.offsetParent !== null), text);
 const T0 = Date.now(), took = () => `${Math.round((Date.now() - T0) / 1000)} s`;
@@ -90,9 +97,9 @@ try {
   await ctx.setOffline(false);
   await told(true);
   asked.length = 0;
-  await p.evaluate(async () => { (await navigator.serviceWorker.getRegistration()).update(); });
+  await bring(p);
   await waiting(p);
-  const got = asked.filter((f) => f !== 'sw.js');
+  const got = asked.filter((f) => !/^sw.*\.js$/.test(f));
   say('a new version loads only what changed', got.length > 0 && got.length <= 14 && !got.includes('models/rider.glb'), got.join(' '));
   const wind = () => p.evaluate(async () => (await (await fetch('audio/wind_rush.mp3')).arrayBuffer()).byteLength);
   const old = fs.statSync(path.join(one, 'audio/wind_rush.mp3')).size;
@@ -118,9 +125,12 @@ try {
 
   // --- An online start takes what is new by itself, behind the start picture
   const starts = async (make) => { live = make; const seen = []; const see = (f) => { if (f === p.mainFrame()) seen.push(f.url()); }; p.on('framenavigated', see); const t = Date.now(); await p.goto(home); await until(p, () => !!window.__game?.menu?.open && !document.getElementById('start') && !document.querySelector('.menu').hidden); await up(p); p.off('framenavigated', see); return { ms: Date.now() - t, loads: seen.length }; };
-  const same = await starts(two), fresh = await starts(one);
+  const plain = async () => { const texts = []; for (const f of ['', 'sw.js', NEWEST]) texts.push(await (await fetch(home.split('?')[0] + f)).text()); return texts.every((t) => t.includes('SECOND00')); };
+  copies.clear();
+  const same = await starts(two), before = await plain(), fresh = await starts(one);
+  say('the servers on the way still hand out the version before', before && await plain());
   say('an online start has the new version straight away', !(await second(p)) && fresh.loads === 2, `${fresh.ms} ms in ${fresh.loads} loads, without news ${same.ms} ms in ${same.loads}`);
-  slow = 25000;
+  slow = 25000; copies.clear(); // (ten minutes later)
   const late = await starts(two);
   say('a slow line does not hold the start up for long', !(await second(p)) && late.loads === 1, `${late.ms} ms in ${late.loads} load`);
   await until(p, () => [...document.querySelectorAll('.menu .bar button')].some((e) => e.textContent.startsWith('Restart') && e.offsetParent !== null), 40000);
@@ -129,10 +139,9 @@ try {
   say('and the next start has it', await second(p), took());
 
   // --- A half published version (the way back to the first one, with one file still of the second)
-  live = one; stale = '';
   const mixed = 'audio/wind_rush.mp3', half = path.join(work, 'half');
   fs.cpSync(one, half, { recursive: true }); fs.copyFileSync(path.join(two, mixed), path.join(half, mixed)); live = half;
-  const end = await p.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); const seen = new Promise((done) => r.addEventListener('updatefound', () => { const w = r.installing; w.addEventListener('statechange', () => { if (w.state !== 'installing') done(w.state); }); })); r.update().catch(() => undefined); return Promise.race([seen, new Promise((d) => setTimeout(() => d('nothing'), 15000))]); });
+  const end = await p.evaluate(async (name) => { const r = await navigator.serviceWorker.getRegistration(); const seen = new Promise((done) => r.addEventListener('updatefound', () => { const w = r.installing; w.addEventListener('statechange', () => { if (w.state !== 'installing') done(w.state); }); })); navigator.serviceWorker.register(name).catch(() => undefined); return Promise.race([seen, new Promise((d) => setTimeout(() => d('nothing'), 15000))]); }, fs.readFileSync(path.join(half, NEWEST), 'utf8'));
   say('a half published version is not taken', end === 'redundant' && (await second(p)), end);
 
   // --- A friend's newer room fetches the version and comes back with the code
@@ -149,13 +158,16 @@ try {
   say('without ?pwa a page on localhost clears it all away', await p.evaluate(() => !navigator.serviceWorker.controller), took());
   // --- The way out: a build that keeps nothing (made with OFFLINE=no) takes the place of one that does
   if (off) {
-    live = one;
+    live = one; copies.clear();
     await p.goto(home); await up(p);
     await until(p, async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
-    const out = await starts(off), gone = () => p.evaluate(async () => !navigator.serviceWorker.controller && !(await navigator.serviceWorker.getRegistration()) && (await caches.keys()).length === 0 && !document.querySelector('.menu .kept:not([hidden])'));
-    say('switched off, the next online start lets go of everything', out.loads === 2 && await gone(), `${out.ms} ms in ${out.loads} loads`);
+    const out = await starts(off), left = () => p.evaluate(async () => ({ worker: !!navigator.serviceWorker.controller || !!(await navigator.serviceWorker.getRegistration()), files: (await caches.keys()).length, said: !!document.querySelector('.menu .kept:not([hidden])') })), none = (l) => !l.worker && !l.files && !l.said;
+    const l1 = await left();
+    say('switched off, the next online start lets go of the files', out.loads === 2 && !l1.files, `${out.ms} ms in ${out.loads} loads, ${JSON.stringify(l1)}`);
+    copies.clear(); // (ten minutes later: until then the page itself may still be an old copy, now that it comes from the net)
     const after = await starts(off);
-    say('and it stays that way', after.loads === 1 && await gone(), took());
+    const l2 = await left();
+    say('and nothing is kept any more', after.loads === 1 && none(l2), `${JSON.stringify(l2)}, ${took()}`);
   }
   say('no errors on the page', errors.length === 0, errors.join(' | '));
 } catch (e) {
