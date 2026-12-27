@@ -241,7 +241,18 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
         vIce = aIce; vIceB = aIceB; vIceU = aIceU;
         vIceP = transformed;
         vIceN = mat3(modelMatrix) * objectNormal;
-        vIceV = cameraPosition - (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+        vIceV = cameraPosition - (modelMatrix * vec4(transformed, 1.0)).xyz;
+        #ifdef USE_INSTANCING
+        // One block for many (seracBlockGeometry, a metre in size): its ways through the ice and its pattern grow
+        // with it. The pattern is counted from its own middle, and its number comes from how it lies.
+        float iceBig = length(instanceMatrix[0].xyz);
+        vIce.xyz *= iceBig; vIceB.w *= iceBig;
+        vIceB.z = 0.01 + 0.98 * fract(dot(instanceMatrix[0].xyz, vec3(7.13, 3.71, 5.37)));
+        if (vIceU.x > -100.0) vIceU.x *= iceBig;
+        vIceP = mat3(instanceMatrix) * transformed;
+        vIceN = (vec4(transformedNormal, 0.0) * viewMatrix).xyz;
+        vIceV = cameraPosition - (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        #endif`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
         ${VARYINGS}
