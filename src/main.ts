@@ -158,8 +158,8 @@ const useMenu = !tooling && params.get('menu') !== '0';
 const settings = new Settings(browserStore());
 // Automatic jump on ledges, cliff lips and kicker take-offs (?autojump=0 turns it off; scripted drivers ride without it).
 const autoPop = new AutoPop();
-/** ?throw=1: spins and flips are wound up in the crouch and thrown from the take-off, on trial. */
-const throws = params.get('throw') === '1', setupCarve = new SetupCarve();
+/** Spins and flips are wound up in the crouch and thrown from the take-off (?throw=0: driven in the air, as before). */
+const throws = params.get('throw') !== '0', setupCarve = new SetupCarve();
 autoPop.cleanAir = !autopilotMode && !virtualDriverMode;
 /** Where the rider is and how the ride stands: all that the parts of the game share about it. */
 const ride = new Ride();

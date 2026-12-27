@@ -199,6 +199,14 @@ describe('first-ride hints', () => {
     expect(p.step(1, { ...still, braked: true })).toBe(-1);
     expect(new HintPlan(s).done).toBe(true);
   });
+  it('who learned to spin in the air is told once more how it is thrown, and nothing else', () => {
+    const s = store();
+    s.set('sbx.keyHints', '31,0');
+    const p = new HintPlan(s);
+    expect(p.step(1, still)).toBe(2);
+    p.step(1, { ...still, turned: true });
+    expect(new HintPlan(s).done).toBe(true);
+  });
   it('one nobody follows makes way for the next, and after three visits there are none', () => {
     const s = store();
     for (let visit = 0; visit < 3; visit++) {
