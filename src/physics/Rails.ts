@@ -32,7 +32,7 @@ export interface Rail {
   /** Nothing eases a rider round it: who rides into it hits it (the canyon). */
   bare: boolean;
   /** The old ropeway's cable: how high its lower end hangs on a pylon, and its upper one by the ruined station's crib, m over the snow (0 = none there). */
-  mast?: { end: number; crib: number };
+  mast?: { end: number; crib: number; /** The lowest snow under that crib, world height: its walls reach down to there. */ foot: number };
 }
 
 export type RailSurface = 'metal' | 'wood';

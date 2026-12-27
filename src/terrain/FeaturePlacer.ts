@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { CellNoise, hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
+import { CRIB } from './RailMasts';
 import type { RockBody } from '../physics/SnowboardPhysics';
 import type { SurfaceType } from '../physics/SurfaceModel';
 import { type HeliPeak, heliPeaks } from '../progress/Progress';
@@ -3051,7 +3052,16 @@ export class FeaturePlacer implements RailProvider {
       rail.solid = look === 'tubeOrange' || look === 'tubePurple';
       if (look === 'trunk') rail.thick = TRUNK;
       rail.bare = this.sandy(ps[i]!.lateral);
-      if (look === 'cable' && (i === 0 || ps[i]!.topEnd > 5)) rail.mast = { end: ps[i]!.topEnd > 5 ? ps[i]!.topEnd : 0, crib: i === 0 ? ps[i]!.topStart : 0 };
+      if (look === 'cable' && (i === 0 || ps[i]!.topEnd > 5)) {
+        let foot = Infinity;
+        const flat = Math.hypot(rail.dir.x, rail.dir.z), dx = rail.dir.x / flat, dz = rail.dir.z / flat, at = this.w;
+        if (i === 0) for (const along of [-CRIB.long, 0, CRIB.long]) for (const across of [-CRIB.wide, 0, CRIB.wide]) {
+          const out = CRIB.beside + across;
+          sp.project(a.x + dx * along - dz * out, a.z + dz * along + dx * out, ps[0]!.s, at);
+          foot = Math.min(foot, t.heightLocal(at[0]!, at[1]!));
+        }
+        rail.mast = { end: ps[i]!.topEnd > 5 ? ps[i]!.topEnd : 0, crib: i === 0 ? ps[i]!.topStart : 0, foot };
+      }
       rails.push(rail);
       if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
       this.railCache.set(rail.id, rail);
