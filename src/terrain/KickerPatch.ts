@@ -173,6 +173,10 @@ export class KickerPatcher {
         // Attributes the grid smooths over its cell (tint, relief) from the grid round it.
         if (ws > 0 || wl > 0) bilerpVertex(out, v, gi * nl + gj, nl, ws, wl);
         this.laid(t, out, v, s0 + (qi0 * n + p) * (cell / n), l0 + (qj0 * n + q) * (cell / n), cell / n);
+        // (over the box's outer cell the snow goes over into the grid's own coarser one: all at once, a dig as deep as the
+        // grid does not draw it ended in a hard crest. Not where the kicker goes on in the tile beyond.)
+        const edge = Math.min(qi0 > 0 ? p : n, qi1 < ns - 2 ? P - 1 - p : n, qj0 > 0 ? q : n, qj1 < nl - 2 ? Q - 1 - q : n) / n;
+        if (edge < 1) easeVertex(out, v, gi * nl + gj, nl, ws, wl, edge);
       }
     }
     let tris = tri0;
@@ -388,6 +392,13 @@ function bilerpVertex(o: TunnelBuffers, v: number, a: number, nl: number, ws: nu
   const w0 = (1 - ws) * (1 - wl), w1 = (1 - ws) * wl, w2 = ws * (1 - wl), w3 = ws * wl;
   for (let c = 0; c < 3; c++) o.color[v * 3 + c] = o.color[a * 3 + c]! * w0 + o.color[b * 3 + c]! * w1 + o.color[d * 3 + c]! * w2 + o.color[e * 3 + c]! * w3;
   for (let c = 0; c < 2; c++) o.relief[v * 2 + c] = o.relief[a * 2 + c]! * w0 + o.relief[b * 2 + c]! * w1 + o.relief[d * 2 + c]! * w2 + o.relief[e * 2 + c]! * w3;
+}
+
+/** Vertex v let down (`k` 1: not at all, 0: wholly) onto the grid quad whose first vertex is a (row stride nl), at (ws, wl) in it, as the grid draws that quad. */
+function easeVertex(o: TunnelBuffers, v: number, a: number, nl: number, ws: number, wl: number, k: number): void {
+  const b = a + 1, d = a + nl, e = d + 1, lower = ws + wl <= 1, wa = lower ? 1 - ws - wl : 0, we = lower ? 0 : ws + wl - 1, wb = lower ? wl : 1 - ws, wd = lower ? ws : 1 - wl;
+  const y = o.pos, off = y[v * 3 + 1]! - (y[a * 3 + 1]! * wa + y[b * 3 + 1]! * wb + y[d * 3 + 1]! * wd + y[e * 3 + 1]! * we);
+  y[v * 3 + 1] = y[v * 3 + 1]! - off * (1 - k);
 }
 
 /** Vertex v on the line between a and b, `w` of the way. */

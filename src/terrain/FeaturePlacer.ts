@@ -5,7 +5,7 @@ import type { RockBody } from '../physics/SnowboardPhysics';
 import type { SurfaceType } from '../physics/SurfaceModel';
 import { type HeliPeak, heliPeaks } from '../progress/Progress';
 import { landingLevel } from './KickerLanding';
-import { designKickers, growKickers, designMonster, kickerProfile, LAND_HALF, LIP_FACE, M_FACE, wallFall, wedgeAcross, wedgeRise, LAND_OPEN, landingRise, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
+import { designKickers, growKickers, designMonster, kickerProfile, LAND_HALF, LAND_SIDES, LIP_FACE, M_FACE, wallFall, wedgeAcross, wedgeRise, LAND_OPEN, landingRise, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { designFlow, forgetChains } from './FlowLines';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
@@ -642,7 +642,7 @@ export class FeaturePlacer implements RailProvider {
   private landingHeight(f: Feature, u: number, l: number, dl: number, wedge: boolean): number {
     // (it starts behind the lip no wider than the wedge and opens out below it: whoever rides by beside the wedge meets no step)
     const v = u - f.inRun, open = smooth(v / LAND_OPEN), w = Math.min(LAND_HALF, wedgeHalf(f) - 1);
-    const bank = this.fade(dl, w + (LAND_HALF - w) * open, 1.5 + (f.landEdge![dl < 0 ? 0 : 1] - 1.5) * open), level = Math.max(this.kickerWorked(f, u, dl, 2.5), bank * landingLevel(v, f.land!.length - 1));
+    const bank = this.fade(dl, w + (LAND_HALF - w) * open, Math.min(f.landEdge![dl < 0 ? 0 : 1], 1.5 + LAND_SIDES * v)), level = Math.max(this.kickerWorked(f, u, dl, 2.5), bank * landingLevel(v, f.land!.length - 1));
     const h = (wedge ? kickerProfile(f, u) * wedgeAcross(f, dl) : 0) + landingRise(f, v) * bank;
     // (the dig on the high side runs out over the next metres, as in flightCut: ended at the lip it left a wall as tall as the cut)
     const cut = v < CUT_OUT ? smooth((CUT_OUT - v) / (CUT_OUT - 6)) * this.fade(dl, wedgeHalf(f) + 0.4, CUT_EDGE) : 0;
