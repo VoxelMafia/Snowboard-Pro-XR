@@ -113,6 +113,28 @@ describe("the canyon's rock", () => {
     expect(long).toBeLessThan(180);
   }, 60000);
 
+  it('lets whoever rides along it slide on, past the columns that jut out of it, also with no key pressed', () => {
+    const floor = new DeckGround(w.ground), ph = new SnowboardPhysics(floor, ARCADE_PHYSICS, new EventBus(), fp, fp), st = ph.state, input = createInput(), rock = floor.rock = ph.ragdoll.rock = newRock();
+    // (at s 1790 columns jut half a metre to two and a half out of the wall: met head on, they stopped four riders of these six)
+    for (const [s, l, dl, v] of [[1772, 78993, 0, 11], [1778, 78992, 0, 11], [1772, 78993, 0.1, 11], [1772, 78993, -0.1, 11], [1772, 78993, 0, 6], [1772, 78994, -0.05, 14]] as const) {
+      w.spline.toWorldXZ(s, l, p); w.spline.toWorldXZ(s + 1, l + dl, q);
+      at(rock, p[0]!, p[1]!, s);
+      ph.reset(p[0]!, p[1]!, q[0]! - p[0]!, q[1]! - p[1]!, v);
+      let hint: number = s, slow = 0, jump = 0;
+      for (let t = 0; t < 120 * 9 && !st.crashed; t++) {
+        const x = st.position.x, z = st.position.z, fast = ph.speed;
+        ph.step(input, 1 / 120);
+        w.spline.project(st.position.x, st.position.z, hint, q); hint = q[0]!;
+        rock.hold(ph, hint);
+        if (ph.speed < 0.7) slow++;
+        jump = Math.max(jump, Math.hypot(st.position.x - x, st.position.z - z) - Math.max(fast, ph.speed) / 120);
+      }
+      expect(st.crashed || hint > s + 40, `from ${s}, ${l} at ${v} m/s: came to ${hint.toFixed(0)}`).toBe(true);
+      expect(slow / 120).toBeLessThan(2);
+      expect(jump).toBeLessThan(0.35);
+    }
+  }, 60000);
+
   it('keeps nobody: not in a crack, not between a slope and a wall, not where they were put inside it', () => {
     const floor = new DeckGround(w.ground), ph = new SnowboardPhysics(floor, ARCADE_PHYSICS, new EventBus(), fp, fp), st = ph.state, input = createInput(), rock = floor.rock = ph.ragdoll.rock = newRock(), kept: string[] = [], out = new Float64Array(3);
     const world: GetUpWorld = { toWorldXZ: (s, l, o) => w.spline.toWorldXZ(s, l, o), obstacleAt: (x, z, r, y) => fp.solidAt(x, z, r, y), ground: w.ground }, g = { height: 0, normal: new Vector3(), surface: 'powder' as const, depth: 0, heightOnly: false };
@@ -136,7 +158,7 @@ describe("the canyon's rock", () => {
         slow = ph.speed < 0.7 ? slow + 1 : 0;
         if (!stood && slow > 40) { stood = t; as = hint; al = q[1]!; }
         if (stood ? Math.hypot(hint - as, q[1]! - al) > 6 : t > 7 * 120) return;
-        if (t % 2 === 0 && wedged.step(1 / 60, hint, q[1]!, ph.shoving || ph.atRock, ph.atRock)) { if (!wayOut(world, hint, q[1]!, g, out)) break; helped++; return; }
+        if (t % 2 === 0 && wedged.step(1 / 60, hint, q[1]!, ph.shoving || ph.atRock || rock.held, ph.atRock || rock.held)) { if (!wayOut(world, hint, q[1]!, g, out)) break; helped++; return; }
       }
       kept.push(`${s.toFixed(0)}, ${l.toFixed(0)}`);
     };

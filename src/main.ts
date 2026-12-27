@@ -923,7 +923,7 @@ const loop = new GameLoop({
     tracks.step(dt, fallen);
     if (!campaign.track && flow.state === 'run' && gapWatch.step(dt, ride.s, ride.l, physics.state.grounded && !physics.state.rail && !fallen, terrainHeight)) backOnBoard(0, 8);
     // (in a tunnel there is a way on, and no roof to be put on)
-    else if (!campaign.track && flow.state === 'run' && wedged.step(dt, ride.s, ride.l, (physics.shoving || physics.atRock) && !fallen && !ride.inTunnel, physics.atRock) && wayOut(getUpWorld, ride.s, ride.l, getUpGs, getUpAt)) backOnBoard(getUpAt[2]!, 8, getUpAt);
+    else if (!campaign.track && flow.state === 'run' && wedged.step(dt, ride.s, ride.l, (physics.shoving || physics.atRock || rockWalls.held) && !fallen && !ride.inTunnel, physics.atRock || rockWalls.held) && wayOut(getUpWorld, ride.s, ride.l, getUpGs, getUpAt)) backOnBoard(getUpAt[2]!, 8, getUpAt);
     // Pulled in and stopped at the car: the run is saved (and ends without a fall).
     if (flow.state === 'run' && carSave.step(dt, ride.s, ride.l, physics.speed, physics.state.grounded, fallen)) loop.endRun('quit');
     // Stopped beside the waiting helicopter: the menu opens there.

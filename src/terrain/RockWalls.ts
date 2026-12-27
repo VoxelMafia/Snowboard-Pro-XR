@@ -1,4 +1,4 @@
-import type { Vector3 } from 'three';
+import { Vector3 } from 'three';
 import { hash2, valueNoise2 } from '../core/Rng';
 import { BAND, type FeaturePlacer } from './FeaturePlacer';
 import type { GroundSample } from './Ground';
@@ -21,7 +21,7 @@ export interface Body { position: Vector3; velocity: Vector3 }
 export type Struck = (nx: number, nz: number, into: number, clip: boolean) => void;
 
 /** SnowboardPhysics, as far as the rock has to do with it. */
-export interface Rider { readonly state: { readonly position: Vector3; readonly velocity: Vector3; readonly forward: Vector3; readonly rail: unknown; readonly crashed: boolean; readonly grounded: boolean }; readonly solid: Body; readonly struck: Struck; readonly pastRock: Vector3; readonly steers: number }
+export interface Rider { readonly state: { readonly position: Vector3; readonly velocity: Vector3; readonly forward: Vector3; readonly rail: unknown; readonly crashed: boolean; readonly grounded: boolean; readonly holding: boolean }; readonly solid: Body; readonly struck: Struck; readonly pastRock: Vector3; readonly steers: number }
 
 /** The rider's half width, m, and that of the middle of a fallen body. */
 export const RIDER_WIDE = 0.45, FALLEN_WIDE = 0.2;
@@ -35,6 +35,10 @@ const KNEE = 0.55, HEAD = 1.4;
 const STEP = 1 / 120, OUT = 12;
 /** A rider needs so much room about them, m (a ball of that radius), or a gap in the rock is none; ROLLS: how often that ball is moved to find its place; and how fast they are let out of one, m/s. */
 const ROOM = 1.5, ROLLS = 8, OUT_OF_CRACK = 4;
+/** Who rides along a wall (into it no more than ALONG of their speed) goes round what juts out of it by so much at most, m, if they meet that with more than JUTS_AT of their speed. */
+const ALONG = 0.5, JUT = 2.6, JUTS_AT = 0.35;
+/** One stopped by it slips round it so fast, m/s, and out by so much at most, m. */
+const SLIPS = 2.5, SLIPS_BY = 4, TOUCHED = 30;
 /** Somebody who comes down faster than this, m/s, is put out to where it is free so far below their feet too at most, m. */
 const FALLS = 6, MOST_SUNK = 4;
 /** The board's nose and tail reach this far from its middle, and are this thick, m. */
@@ -384,6 +388,27 @@ export class RockWalls {
   /** What roll() found was a crack or a corner, not a face. */
   private inCrack = false;
 
+  /**
+   * Into the side of a column that juts out of a wall, by one who rides along that wall: they go round it, out as far as it takes,
+   * and it costs them speed once. How the wall runs is for its eased outline to say. False: it is the wall itself they ride into.
+   */
+  private round(p: Vector3, v: Vector3, nx: number, nz: number, into: number, r: number, struck: Struck): boolean {
+    const o = this.out, vh = Math.hypot(v.x, v.z);
+    if (this.features.wallPush(p.x, p.z, r + 0.6, p.y, o) <= 0) return false;
+    const on = v.x * o.x + v.z * o.z;
+    if (-on > ALONG * vh) return false;
+    const tx = v.x - o.x * on, tz = v.z - o.z * on, t = Math.hypot(tx, tz), ux = tx / t, uz = tz / t;
+    let d = 0.2;
+    while (d <= JUT && !(this.roll(p.x + o.x * d, p.y, p.z + o.z * d, r) <= 0 && this.roll(p.x + o.x * d + ux * PAST, p.y, p.z + o.z * d + uz * PAST, r) <= 0)) d += 0.2;
+    if (d > JUT) return false;
+    const by = Math.min(d, (OUT + 0.3 * vh) * STEP);
+    p.x += o.x * by; p.z += o.z * by;
+    if (on < 0) { v.x = tx; v.z = tz; }
+    struck(nx, nz, Math.min(into, t), true);
+    return true;
+  }
+  private readonly out = new Vector3();
+
   /** Puts a body of radius r back out of the rock it has got into; `struck` takes the speed out of it. True where it touched. */
   push(body: Body, r: number, struck: Struck): boolean {
     if (this.used === 0) return false;
@@ -404,6 +429,7 @@ export class RockWalls {
         struck((-v.z / vh) * side, (v.x / vh) * side, -vn, true);
         break;
       }
+      if (-vn > JUTS_AT * vh && vh > 2 && this.round(p, v, nx, nz, -vn, r, struck)) break;
       const d = Math.min(deep, (out + Math.max(0, -vn)) * STEP);
       p.x += nx * d; p.z += nz * d;
       if (vn < 0) struck(nx, nz, -vn, false);
@@ -423,8 +449,46 @@ export class RockWalls {
     const hit = this.push(physics.solid, s.crashed ? FALLEN_WIDE : RIDER_WIDE, physics.struck), v = s.velocity;
     if (!hit || s.crashed || v.x * v.x + v.z * v.z > 4) { if (--this.wait < -30) { physics.pastRock.set(0, 0, 0); this.wait = 0; } } else if (this.wait <= 0) { this.wait = 30; this.past(s.position, s.forward, physics.steers, physics.pastRock); }
     else this.wait--;
-    if (!s.crashed && s.grounded) this.board(s.position, s.forward, v, physics.struck);
+    this.held = false;
+    if (s.crashed || !s.grounded) return;
+    const slow = !s.holding && (this.left > 0 || v.x * v.x + v.z * v.z < 4);
+    // (for a while longer than it touches: slipping round takes it off the rock)
+    this.touch = this.board(s.position, s.forward, v, physics.struck) || hit ? TOUCHED : this.touch - 1;
+    if (slow && (this.left > 0 || this.touch > 0)) this.slip(s.position, v); else this.left = 0;
+    this.held = slow && this.left <= 0 && this.touch > 0;
   }
+
+  /** One whom a jutting column has stopped, though the way on down along the wall is free beside it, slips round it. */
+  private slip(p: Vector3, v: Vector3): void {
+    if (this.left <= 0) {
+      if (--this.idle > 0) return;
+      this.idle = 15;
+      const o = this.out;
+      if (this.features.wallPush(p.x, p.z, RIDER_WIDE + 0.6, p.y, o) <= 0) return;
+      this.spline.project(p.x, p.z, this.hint, this.at);
+      const h = this.spline.heading(this.at[0]!, this.at[1]!), down = -o.z * Math.sin(h) - o.x * Math.cos(h) > 0 ? 1 : -1, ux = -o.z * down, uz = o.x * down;
+      this.on.set(ux, 0, uz);
+      let d = 0;
+      while (d <= SLIPS_BY && !(this.free(p, o, d, ux * 0.5, uz * 0.5) && this.free(p, o, d, ux * PAST, uz * PAST))) d += 0.2;
+      if (d > SLIPS_BY) return;
+      this.left = Math.max(0.05, d);
+    }
+    const by = Math.min(this.left, SLIPS * STEP);
+    p.x += this.out.x * by; p.z += this.out.z * by;
+    this.left -= by;
+    // (the slope does not draw them back in meanwhile, and at the end they are on their way past it)
+    const go = Math.max(this.left > 0 ? 0 : SLIPS, v.x * this.on.x + v.z * this.on.z);
+    v.x = this.on.x * go; v.z = this.on.z * go;
+  }
+  /** Is there room for a rider `d` out along `o` from p, and (ux, uz) on from there? */
+  private free(p: Vector3, o: Vector3, d: number, ux: number, uz: number): boolean { return this.roll(p.x + o.x * d + ux, p.y, p.z + o.z * d + uz, RIDER_WIDE) <= 0; }
+  private left = 0;
+  /** The way on along the wall, past what is slipped round. */
+  private readonly on = new Vector3();
+  private touch = 0;
+  /** The slope holds a rider against the rock, stopped, and there is no way round it: whoever does not brake and stays there needs help. */
+  held = false;
+  private idle = 0;
 
   /** Steps until the way past the rock is looked for again. */
   private wait = 0;
@@ -454,22 +518,25 @@ export class RockWalls {
   private heightAt(x: number, z: number, s: number): number { this.spline.project(x, z, s, this.at); return this.height(this.at[0]!, this.at[1]!); }
 
   /** The nose and the tail of a board on the snow do not go into the rock either: it is turned just so far that they lie against it, or stopped. */
-  board(position: Vector3, forward: Vector3, velocity: Vector3, struck: Struck): void {
-    if (this.used === 0) return;
+  board(position: Vector3, forward: Vector3, velocity: Vector3, struck: Struck): boolean {
+    if (this.used === 0) return false;
+    let hit = false;
     for (let end = 1; end >= -1; end -= 2) {
       const h = Math.hypot(forward.x, forward.z);
-      if (h < 0.1) return;
+      if (h < 0.1) return hit;
       const fx = forward.x / h, fz = forward.z / h, deep = this.meet(position.x + fx * NOSE * end, position.y, position.z + fz * NOSE * end, TIP);
       if (deep <= 1e-4) continue;
+      hit = true;
       const along = this.nx * fx + this.nz * fz, side = this.nz * fx - this.nx * fz, d = Math.min(deep, OUT * STEP), turn = (end * d * side) / NOSE;
       const c = Math.cos(turn), s = Math.sin(turn), x = forward.x, z = forward.z;
       forward.x = x * c - z * s; forward.z = x * s + z * c;
       const back = d * along * along;
       position.x += this.nx * back; position.z += this.nz * back;
       // (end on into the rock: that is the hit, the rider's own width behind it never gets there)
-      const nx = this.nx, nz = this.nz, into = -(velocity.x * nx + velocity.z * nz);
-      if (into > 0 && along * along > 0.5) struck(nx, nz, into, false);
+      const nx = this.nx, nz = this.nz, into = -(velocity.x * nx + velocity.z * nz), vh = Math.hypot(velocity.x, velocity.z);
+      if (into > 0 && along * along > 0.5 && !(vh > 2 && into > JUTS_AT * vh && this.round(position, velocity, nx, nz, into, RIDER_WIDE, struck))) struck(nx, nz, into, false);
     }
+    return hit;
   }
 
   /** The top of a column under somebody at out.probeY - 1, if it is higher than what is there already: ground to ride on. */
