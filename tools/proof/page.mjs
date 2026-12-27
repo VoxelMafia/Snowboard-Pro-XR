@@ -19,28 +19,25 @@ const NOISE = /ReadPixels|toNonIndexed|AudioContext|KHR_par|404|ERR_|Failed to l
 
 function clock({ seed }) {
   const raf = window.requestAnimationFrame.bind(window), real = performance.now.bind(performance);
-  const P = window.__proof = { frames: 0, stop: 2, draw: true, before: [], after: [], real };
+  const P = window.__proof = { frames: 0, stop: 4, draw: false, before: [], after: [], real };
   // Inside a frame of the ride time runs on (work in slices would else never end), but never into the next frame: a
   // picture that takes a second to draw is still 1/60 s of the ride.
   const FRAME = 1000 / 60 - 0.1;
-  let now = 0, last = -1, at = 0, most = 0, dice = seed, riding = false;
+  let now = 0, last = -1, at = 0, most = 0, dice = seed, up = false;
+  // While the game is loading its clock is the real one: it waits for its threads by it, and gives up waiting by it.
+  // (this mark is set right before the first picture of the ride, src/app/Start.ts)
+  const isUp = () => (up ||= !!window.__game && performance.getEntriesByName('start: laid out').length > 0);
   Math.random = () => { dice = (dice * 16807) % 2147483647; return dice / 2147483647; };
-  performance.now = () => (now ? (most = Math.max(most, now + (riding ? Math.min(FRAME, real() - at) : real() - at))) : real());
+  performance.now = () => (up ? (most = Math.max(most, now + Math.min(FRAME, real() - at))) : real());
   window.requestAnimationFrame = (cb) => raf((t) => {
-    if (window.__game && P.frames >= P.stop) { at = real(); window.requestAnimationFrame(cb); return; }
-    if (t !== last) {
-      last = t; const waited = window.__game ? 0 : real() - at;
-      now = Math.max((now || real()) + (window.__game ? 1000 / 60 : Math.max(1000 / 60, waited)), most); at = real();
-      if (window.__game) {
-        if (!P.frames) { stub(); riding = true; }
-        P.frames++;
-        for (const f of P.before) f(window.__game, P.frames);
-        cb(now);
-        for (const f of P.after) f(window.__game, P.frames);
-        return;
-      }
-    }
+    if (!isUp()) { cb(t); return; }
+    if (P.frames >= P.stop) { at = real(); window.requestAnimationFrame(cb); return; }
+    if (t === last) { cb(now); return; }
+    if (!P.frames) stub();
+    last = t; now = Math.max((now || real()) + 1000 / 60, most); at = real(); P.frames++;
+    for (const f of P.before) f(window.__game, P.frames);
     cb(now);
+    for (const f of P.after) f(window.__game, P.frames);
   });
   // Without drawing the scene's matrices still move on, so whoever asks where a thing is gets the truth.
   function stub() {

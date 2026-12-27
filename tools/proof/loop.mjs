@@ -15,7 +15,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(H
 const arg = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => { const i = a.indexOf('='); return i < 0 ? [a.slice(2), ''] : [a.slice(2, i), a.slice(i + 1)]; }));
 const home = path.resolve(arg.home ?? path.join(ROOT, '.proof')), file = path.join(home, 'memory.json'), pictures = path.join(home, 'pictures');
 /** One look may take so long before it is given up, ms. */
-const PATIENCE = 6 * 60000;
+const PATIENCE = 8 * 60000;
 
 const names = fs.readdirSync(path.join(HERE, 'watchers')).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4)).sort();
 const modules = async () => Promise.all(names.map((n) => import(pathToFileURL(path.join(HERE, 'watchers', `${n}.mjs`)).href)));
