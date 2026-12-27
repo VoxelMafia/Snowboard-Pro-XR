@@ -12,8 +12,8 @@ Several Claude threads work on this game at once. These rules keep them from tri
 4. **Only the publish thread merges** into integration and pushes master and Pages. Other threads hand their
    finished commits (branch + hashes) to the coordinator, who passes them on.
 5. **Rebase before handing over** if integration moved: `git fetch origin && git rebase origin/integration`.
-6. **Keep main.ts thin.** New systems get their own module (see `src/app/`) and are wired into main.ts in a
-   line or two.
+6. **Keep main.ts thin.** A new feature is one file in `src/extras/` and does not touch main.ts at all; who owns what
+   stands in `docs/modules.md`.
 7. **Never recursive-delete a worktree that holds a `node_modules` junction.** Remove the junction first with
    `rmdir <worktree>\node_modules` (no `/s`), then `git worktree remove`. `F:\hcint` and `F:\hc95` belong to the
    publish thread: leave them alone.
