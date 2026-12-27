@@ -117,11 +117,11 @@ export class TubeCamera {
     return this.b;
   }
 
-  /** Is render-space p in the snow of a tube's walls or vault (with a margin)? */
+  /** Is render-space p in the snow of a tube's walls or vault (with a margin: a hall's ice bulges, and the picture's near edge cut through it in a tight bend)? */
   private snow(p: THREE.Vector3): boolean {
     this.spline.project(p.x + this.origin.x, p.z + this.origin.z, this.hint, this.loc);
     const s = this.loc[0]!, l = this.loc[1]!, h = this.terrain.heightLocal(s, l), list = this.tunnels.around(s, l, this.list, 4);
-    return list.length > 0 && this.tunnels.solid(s, l, p.y + this.origin.y - h, h, list) > -0.4;
+    return list.length > 0 && this.tunnels.solid(s, l, p.y + this.origin.y - h, h, list) > (this.tube?.cave ? -1 : -0.4);
   }
 
   /** Turn the camera just as far to the side as the rider needs to stay in the picture. */
