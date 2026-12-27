@@ -4,6 +4,10 @@
  * It runs before the game, which finds it as `shell` (src/app/Desktop.ts). pack.mjs puts it and LINKS into the package.
  */
 (() => {
+  // The web page's switches, for whoever tries something out: "Snowboard Pro XR.exe" "?throw=1&winds=1"
+  const asked = nw.App.argv.find((a) => /^\?[\w=&.,-]+$/.test(a));
+  if (asked && !location.search) { location.replace(asked); return; }
+
   const { Shell } = nw, win = nw.Window.get(), full = () => win.isFullscreen, tellers = [];
   const toggleFull = () => win.toggleFullscreen();
   const tell = () => { for (const t of tellers) t(full()); };
