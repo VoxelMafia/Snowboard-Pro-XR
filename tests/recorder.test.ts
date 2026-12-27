@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BodyInput } from '../src/vr/BodyInput';
 import { RIDE_FIELDS, RideRecorder, decodeRide } from '../src/vr/RideRecorder';
 import { replayRide } from '../src/vr/RideReplay';
@@ -78,3 +78,21 @@ describe('ride recorder', () => {
 });
 
 const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+
+it('shows its save button after VR for a minute, not for good', () => {
+  vi.useFakeTimers();
+  const button = { style: { display: 'none' }, textContent: '' };
+  vi.stubGlobal('document', { body: { appendChild() {} }, createElement: () => button });
+  try {
+    const r = new RideRecorder();
+    r.attach({} as never);
+    (r as unknown as { count: number }).count = 5;
+    r.sessionEnded();
+    expect(button.style.display).toBe('block');
+    vi.advanceTimersByTime(61000);
+    expect(button.style.display).toBe('none');
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
