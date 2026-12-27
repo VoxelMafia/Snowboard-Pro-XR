@@ -21,7 +21,8 @@ const nwjs = process.argv[2] ?? process.env.NWJS ?? '';
 if (!fs.existsSync(path.join(nwjs, 'nw.exe'))) throw new Error('Where is NW.js? node desktop/pack.mjs <its folder>');
 const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const app = read(path.join(here, 'app.json')), { version } = read(path.join(root, 'package.json'));
-const out = path.join(here, 'dist', app.name), game = path.join(out, 'package.nw');
+// (packed beside the finished one and swapped at the end: a pack that fails, or a game that is running, costs nobody theirs)
+const done = path.join(here, 'dist', app.name), out = `${done}.new`, old = `${done}.old`, game = path.join(out, 'package.nw');
 /** The web's alone: its show pages, the outfit nobody wears (not ours to pass on), and what keeps the page on a device (Steam brings updates). */
 const WEB_ONLY = ['rider.html', 'models.html', 'models/rider.glb', 'sw.js', 'manifest.webmanifest', 'icons'];
 
@@ -63,4 +64,8 @@ info.outputToResourceEntries(res.entries);
 res.outputResource(exe);
 fs.writeFileSync(path.join(out, `${app.name}.exe`), Buffer.from(exe.generate()));
 fs.rmSync(path.join(out, 'nw.exe'));
-console.log(out);
+fs.rmSync(old, { recursive: true, force: true });
+try { if (fs.existsSync(done)) fs.renameSync(done, old); } catch { throw new Error(`The game is running. Close it and pack again; the new one waits in ${out}`); }
+fs.renameSync(out, done);
+fs.rmSync(old, { recursive: true, force: true });
+console.log(done);
