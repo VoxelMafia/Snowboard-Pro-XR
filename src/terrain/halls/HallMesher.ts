@@ -1,6 +1,6 @@
 import { SurfaceNets, smooth01, type TunnelBuffers, type TunnelTile } from '../SurfaceNets';
 import { HALL_DUSK, hallGrain, iceSkin } from '../TunnelMesher';
-import { type Cave, caveField, read, wide } from './Cave';
+import { type Cave, caveField, read, wide, wayAt, type WayName } from './Cave';
 import { deepRows, fromCuts } from './HallCuts';
 
 /** One stretch of a hall's deep part, ready to be drawn. Positions are from the anchor (x, y, z), a whole-metre world point. */
@@ -19,6 +19,15 @@ const PIECE = 60;
 const CAP = 12000;
 /** Deep under the snow the snow's height does not matter, only that it is far off. */
 const HIGH = 1e4;
+
+/**
+ * The daylight that comes up a room's ways and lies on the ice and snow round their mouths, so each is
+ * seen from across the room and told from the next: how much of it (r, g, b) comes over white, near
+ * the hues of the studs along them (TunnelProps).
+ */
+const MOUTH: Record<WayName, readonly [number, number, number]> = { calm: [0.08, 0.42, 0.55], big: [0.30, 0.20, 0.68], wild: [0.72, 0.40, -0.25] };
+/** It begins this far before the room's end, is full from there on for so many metres, falls over so many to this part of it, and is gone so many before the open cuts, m. */
+const SPILL = 40, FULL = 30, SPENT = 60, LEFT = 0.4, LAST = 25;
 
 /** How many pieces a hall's deep part comes in. */
 export function hallPieces(c: Cave, cell: number): number { const [a, b] = deepRows(c, cell); return Math.max(1, Math.round((b - a) / PIECE)); }
@@ -80,8 +89,28 @@ export class HallMesher extends SurfaceNets {
   }
 
   protected paint(o: TunnelBuffers, v: number, s: number, l: number, _y: number, yr: number): void {
+    const u = s - this.c.sa;
     o.uv[v * 2] = hallGrain(l, yr) / 4; o.uv[v * 2 + 1] = s / 4;
-    iceSkin(o, v, HIGH, 1, smooth01((fromCuts(this.c, s - this.c.sa) - 3) / 16), HALL_DUSK);
+    iceSkin(o, v, HIGH, 1, smooth01((fromCuts(this.c, u) - 3) / 16), HALL_DUSK);
+    this.mouths(o, v, u, l - this.c.l, yr + read(this.c.ways[0]!.lane.f, u));
+  }
+
+  /** The light of the mouths on vertex v, at u, x and `over` metres over the run. */
+  private mouths(o: TunnelBuffers, v: number, u: number, x: number, over: number): void {
+    const c = this.c, end = c.room.to;
+    if (c.ways.length < 2) return;
+    const along = smooth01((u - end + SPILL) / SPILL) * (LEFT + (1 - LEFT) * smooth01((end + FULL + SPENT - u) / SPENT)) * smooth01((c.roofed[1] - LAST - u) / 40);
+    if (along <= 0) return;
+    // (the snow takes less of it than the ice; and where the room has ended none comes through the ice from the way beside)
+    const take = 0.65 + 0.35 * Math.min(1, -o.rock[v]!), apart = smooth01((u - end - 4) / 12);
+    const own = apart > 0 ? wayAt(c, c.sa + u, c.l + x) : -1;
+    for (let i = 0; i < c.ways.length; i++) {
+      const a = c.ways[i]!.lane, hue = MOUTH[c.ways[i]!.name], w = wide(c, a, u), ht = read(a.ht, u);
+      // (all of a mouth's own rim, and off into the room for most of its width again)
+      const off = Math.hypot((x - read(a.c, u)) / w, (over - read(a.f, u) - ht * 0.4) / (ht * 0.6));
+      const near = smooth01((1.8 - off) / 0.7), g = along * (near + ((i === own ? 1 : 0) - near) * apart);
+      for (let k = 0; k < 3; k++) { const q = v * 3 + k; o.color[q] = o.color[q]! + ((1 + hue[k]!) * take - o.color[q]!) * g; }
+    }
   }
 }
 

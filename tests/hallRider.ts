@@ -32,8 +32,9 @@ export function hallWorld() {
 /**
  * Drops a pad rider `above` metres over a hall's way in, `side` metres off its middle and turned `turn` rad to
  * the right, at `v` m/s. `line`: where to steer, m right of the hall's own line at u metres in (null: hands off, all the way).
+ * `beyond`: ride on this many metres past the end. `each` is called after every step.
  */
-export function rideHall(w: ReturnType<typeof hallWorld>, c: Cave, o: { v: number; side?: number; turn?: number; above?: number; line?: ((u: number) => number) | null; pop?: boolean; trace?: boolean }): HallRide {
+export function rideHall(w: ReturnType<typeof hallWorld>, c: Cave, o: { v: number; side?: number; turn?: number; above?: number; line?: ((u: number) => number) | null; pop?: boolean; trace?: boolean; beyond?: number; each?: (r: { state: typeof SnowboardPhysics.prototype.state; s: number; l: number; inside: boolean }) => void }): HallRide {
   const { spline, features, terrain, height } = w, bus = new EventBus();
   const physics = new SnowboardPhysics(terrain, ARCADE_PHYSICS, bus, features, features), st = physics.state;
   const auto = new AutoPop(); auto.enabled = o.pop ?? true;
@@ -57,7 +58,8 @@ export function rideHall(w: ReturnType<typeof hallWorld>, c: Cave, o: { v: numbe
     const u = s - c.sa, x = l - c.l, v = physics.speed, under = height(s, l) - st.position.y;
     if (u > 70 && u < 90 && under > 5) ride.went = true;
     if (!ride.went && u > 90) break;
-    if (u >= c.len + 4) { ride.time = t; ride.out = v; ride.way = under < 3 ? c.ways[wayAt(c, c.sa + c.len, l)]!.name : 'under the snow'; break; }
+    if (u >= c.len + 4 && !ride.way) { ride.time = t; ride.out = v; ride.way = under < 3 ? c.ways[wayAt(c, c.sa + c.len, l)]!.name : 'under the snow'; }
+    if (u >= c.len + 4 + (o.beyond ?? 0)) break;
     if (st.crashed) { ride.falls.push(`${why} u${u.toFixed(0)} x${x.toFixed(1)} v${v.toFixed(1)}`); break; }
     if (u > 5 && v < ride.slowest) ride.slowest = v;
     input.edge = input.foreAft = input.compression = input.pop = input.windup = input.grab = 0;
@@ -70,7 +72,8 @@ export function rideHall(w: ReturnType<typeof hallWorld>, c: Cave, o: { v: numbe
     auto.apply(DT, st, terrain, input);
     const was = st.grounded;
     physics.step(input, DT);
-    tunnelWalls(features.tunnels, spline, height, physics.solid, s);
+    const inside = tunnelWalls(features.tunnels, spline, height, physics.solid, s);
+    o.each?.({ state: st, s, l, inside });
     if (was && !st.grounded) { off = t; offU = u; }
     if (!was && st.grounded && off >= 0) { if (t - off > 0.4) ride.airs.push(`u${offU.toFixed(0)}-${u.toFixed(0)} ${(t - off).toFixed(1)}s hit ${impact.toFixed(1)}`); off = -1; }
     if (o.trace && u - marked >= 10) { marked = u; ride.trace.push(`${t.toFixed(1)}s u${u.toFixed(0)} x${x.toFixed(1)} v${v.toFixed(1)} under ${under.toFixed(1)} ${st.grounded ? 'snow' : 'air'}`); }

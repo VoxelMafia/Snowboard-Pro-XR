@@ -4,6 +4,7 @@ import { deepRows } from '../terrain/halls/HallCuts';
 import { HallMesher, type HallPiece, hallPieces } from '../terrain/halls/HallMesher';
 import type { MountainClient } from '../terrain/MountainClient';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
+import { HALL_OPEN } from './SnowMaterial';
 
 /** A hall is made when the rider is this near above it, and let go of again this far off, m. */
 const MAKE = 700, DROP = 1100;
@@ -73,6 +74,7 @@ export class HallMesh {
     this.o.spline.project(eye.x + origin.x, eye.z + origin.z, s, this.w);
     const es = this.w[0]!, el = this.w[1]!, ey = eye.y + origin.y;
     let deep = false, bright = 0;
+    HALL_OPEN.set(1, 0, 1, 0);
     for (let i = 0; i < this.live.length; i++) {
       const h = this.live[i]!, c = h.cave, u = s - c.sa, eu = es - c.sa, a = c.roofed[0], b = c.roofed[1];
       const inside = this.under(c, s, l, y + 1, 2) && this.under(c, es, el, ey, 8), near = Math.abs(l - c.l) < NEAR;
@@ -80,6 +82,7 @@ export class HallMesh {
         const m = h.pieces[k], from = h.u0[k]!;
         if (m) m.visible = inside || (near && ((eu < a && eu > a - NEAR && from - Math.max(eu, 0) < SEEN) || (eu > b - 20 && eu < b + NEAR)));
       }
+      if (this.below(c, eu, el - c.l, ey - this.o.runY(es))) HALL_OPEN.set(c.sa + a, c.sa + b, c.l + c.left, c.l + c.right);
       let at = 0;
       if (inside) {
         const lo = Math.min(u, eu), hi = Math.max(u, eu);
@@ -102,6 +105,16 @@ export class HallMesh {
     if (u < c.roofed[0] || u > c.roofed[1]) return false;
     const run = this.o.runY(s);
     return caveField(c, s, l, y, run + HIGH, run) < slack;
+  }
+
+  /** Is the eye at u, x and `over` metres over the run in one of c's volumes or its open cuts, below the snow round it? (From there none of the hill over the hall is seen.) */
+  private below(c: Cave, u: number, x: number, over: number): boolean {
+    if (u < 25 || u > c.len - 5) return false;
+    for (let i = -1; i < c.ways.length; i++) {
+      const a = i < 0 ? c.room : c.ways[i]!.lane;
+      if (u > a.from && u < a.to && Math.abs(x - read(a.c, u)) < wide(c, a, u) + 1 && over < read(a.f, u) + read(a.ht, u) + 1) return true;
+    }
+    return false;
   }
 
   /** (Every frame while it lasts: some of what stands outside turns itself on again each frame.) */

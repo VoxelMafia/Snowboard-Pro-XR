@@ -268,6 +268,14 @@ const TRAIL_VERTEX_GLSL = /* glsl */ `
   }
   ${TRAIL_KERNEL_GLSL}`;
 
+/** So far down a coarse ring is sunk under a finer one, m: under the floor of the deepest ice hall too (75 m under the snow; at 60 the coarse ground cut through its ways). */
+const SUNK = 160;
+/**
+ * The hall the eye is in, in slope coordinates (sMin, sMax, lMin, lMax; none: empty). A coarser ring is taken away over all
+ * of it, not only under the finer ones: where it comes up to the snow at their edge it stood across the hall like a curtain.
+ */
+export const HALL_OPEN = new THREE.Vector4(1, 0, 1, 0);
+const openGlsl = (cell: number): string => `uniform vec4 uHallOpen;\nbool inHall(vec2 p) { return p.y > uHallOpen.x - ${cell.toFixed(1)} && p.y < uHallOpen.y + ${cell.toFixed(1)} && p.x > uHallOpen.z - ${cell.toFixed(1)} && p.x < uHallOpen.w + ${cell.toFixed(1)}; }\n`;
 /**
  * The finer rings a coarser one lies under, the size of its own cells, and how to keep it out of the picture where they
  * draw: `deep`, by its vertices, one cell in from the edge so that no sunk triangle reaches past the finer snow (a tunnel's
@@ -333,7 +341,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
   const trails = trail !== null;
   const old = best;
   const below = under ? `-u${under.deep ? 'd' : ''}${under.cell}${under.rings.map((r) => `.${r.tileLength}x${r.tileWidth}`).join('')}` : '';
-  mat.customProgramCacheKey = () => `snow-v27-${detail ? 1 : 0}-${trails ? 1 : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${below}`;
+  mat.customProgramCacheKey = () => `snow-v28-${detail ? 1 : 0}-${trails ? 1 : 0}-${patch ? `${patch.cells}x${patch.sub}` : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${below}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -342,6 +350,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
       shader.uniforms.uSnowHoles = { value: holes };
       shader.defines = { ...(shader.defines ?? {}), SNOW_HOLES: holes.length };
     }
+    if (under) shader.uniforms.uHallOpen = { value: HALL_OPEN };
     under?.rings.forEach((r, q) => { shader.uniforms[`uDrawn${q}`] = { value: r.table }; });
     const tr = trail;
     if (tr) {
@@ -370,12 +379,12 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
       .replace(
         '#include <common>',
         (patch ? patchVertexGlsl(patch) : '') + '#include <common>\n' + (patch ? '' : 'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n') + 'varying float vPiste;\nvarying float vSmooth;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;' + (sink ? TRAIL_VERTEX_GLSL : '') +
-          (under ? '\n' + drawnParsGlsl(under.rings) + drawnGlsl(under.rings, 'underFiner', under.deep ? under.cell : 0.5) : ''),
+          (under ? '\n' + drawnParsGlsl(under.rings) + drawnGlsl(under.rings, 'underFiner', under.deep ? under.cell : 0.5) + (under.deep ? openGlsl(1.5 * under.cell) : '') : ''),
       )
       .replace(
         '#include <begin_vertex>',
         '#include <begin_vertex>\nvSmooth = step(1.5, aPiste);\nvPiste = aPiste - 2.0 * vSmooth;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
-          (under ? `if (underFiner(vSnowSL)) transformed.y -= ${(under.deep ? 60 : 0.35 * under.cell).toFixed(2)};\n` : '') +
+          (under ? `if (underFiner(vSnowSL)${under.deep ? ' || inHall(vSnowSL)' : ''}) transformed.y -= ${(under.deep ? SUNK : 0.35 * under.cell).toFixed(2)};\n` : '') +
           (sink
             ? // The trench is real here: full depth around the rider, fading out before the patch ends.
               'vec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nfloat sinkY = trailSoft(sinkXZ, ' + trailStep.toFixed(3) + ').z * mix(' + TRENCH_POWDER + ', 0.05, vPiste) * (1.0 - clamp(abs(aRock) * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(1.25, 1.75, -aRock)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n'
@@ -392,7 +401,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
       );
     }
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + CONTACT_GLSL + TERRAIN_ICE.pars + (under && !under.deep ? drawnParsGlsl(under.rings) + drawnGlsl(under.rings, 'underFiner', under.cell) : ''))
+      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + CONTACT_GLSL + TERRAIN_ICE.pars + (under && !under.deep ? drawnParsGlsl(under.rings) + drawnGlsl(under.rings, 'underFiner', under.cell) + openGlsl(0) : ''))
       .replace(
         '#include <bumpmap_pars_fragment>',
         'varying float vSmooth;\n' + THREE.ShaderChunk.bumpmap_pars_fragment.replace(/bumpScale \* texture2D/g, 'bumpScale * vPiste * (1.0 - vSmooth) * texture2D'),
@@ -406,7 +415,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           if (vSnowSL.y > ho.x && vSnowSL.y < ho.y && vSnowSL.x > ho.z && vSnowSL.x < ho.w) discard;
         }
         #endif
-        ${under && !under.deep ? 'if (underFiner(vSnowSL)) discard;' : ''}
+        ${under && !under.deep ? 'if (underFiner(vSnowSL) || inHall(vSnowSL)) discard;' : ''}
         float snowRelief = 0.0; // fine surface height in metres, lit in the normal stage
         float rockAmt = 0.0;
         float rockCrag = 0.5;
@@ -837,6 +846,10 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           float fres = pow(1.0 - ndv, 4.0);
           outgoingLight += vec3(0.07, 0.085, 0.11) * fres * (1.0 - 0.5 * sunlit) * (1.0 - rockAmt * 0.7);
           // Glacier ice: lit through and mirroring, in place of the snow's light.${TERRAIN_ICE.light}
+          // Daylight that falls on it from an opening near by (a hall's mouths): what the mesh's colour has over white.
+          #if NUM_HEMI_LIGHTS > 0
+          outgoingLight += max(vColor.rgb - 1.0, vec3(0.0)) * hemisphereLights[0].skyColor;
+          #endif
           // Open water mirrors the sky, more so the flatter you look across it (Fresnel).
           outgoingLight = mix(outgoingLight, vec3(0.46, 0.62, 0.78), waterAmt * (0.1 + 0.65 * pow(1.0 - ndv, 3.0)));
           // Fluffy powder: light scatters inside the top layer, glowing warm gold toward the low sun
