@@ -17,6 +17,7 @@ import type { GamepadPlay } from '../input/GamepadInput';
 import type { LiftRide } from '../lifts/LiftRide';
 import type { GameMenu } from '../menu/GameMenu';
 import type { Room } from '../net/Room';
+import type { SolidSource } from '../physics/Solids';
 import type { SnowboardPhysics } from '../physics/SnowboardPhysics';
 import type { CarSave } from '../progress/CarSave';
 import { carPoints } from '../progress/Level';
@@ -84,6 +85,8 @@ export function makeCampaignRide(deps: CampaignRideDeps) {
   const trackSample = { s: 0, l: 0, holding: false, grounded: false, onRail: false, crashed: false, score: 0 }, trackLoc = new Float64Array(2), pipeAir = new PipeAir(spline, terrain);
   return {
     campaign, scoreBook, lineOfDay, games, goingTo, bigWords,
+    /** The masts of the start and the finish, solid. */
+    marks: trackMarks as SolidSource,
     /** Another go from the top: alone at once, on a track with friends when they are in. */
     again: (): boolean => campaign.again() || flow().restart(),
     /** A run begins, on a track or on the free mountain. */

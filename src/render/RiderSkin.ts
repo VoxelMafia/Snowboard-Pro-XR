@@ -17,6 +17,8 @@ export interface SkinJoints {
   /** Base of the neck and the two hip joints (read by RiderShell). */
   neck?: THREE.Vector3;
   hipJs?: THREE.Vector3[];
+  /** On foot: the seat stands upright by itself under a leaning back. */
+  afoot?: boolean;
 }
 
 // Panel ids painted by tools/build_rider_outfit.py (vertex colour g = id / 5, r = baked shade). Panel 5: the pants. Colours from OutfitColors.
