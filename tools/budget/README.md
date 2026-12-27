@@ -18,8 +18,6 @@ and opens it in the installed Chromium, as the tools in `tools/loop` do. Take th
 | `tris.mjs` | Headset setting on a ride: triangles a frame against the limit, and every draw (triangles and draw calls) by what it belongs to |
 | `ownshade.mjs` | The rider's own fine shadow (`rider.html`), whole against simpler throwers: pictures, differences, triangles |
 | `layers.mjs` | Which snow layer shows where, each in its own colour. Two layers in one place show as a speckle |
-| `widelook.mjs` | The wide fine snow trial (`?wide=1`) against the game as it is: same frames, difference pictures |
-| `widetime.mjs` | What the wide fine snow costs a whole frame, off and on in turn |
 | `farkick.mjs` | A kicker in a far tile (headset setting), as laid against from fewer triangles: pictures 34 to 60 m from it, pixels that differ |
 | `inst.mjs` | Headset setting, standing: every instanced mesh that is drawn, how many of how many triangles, how far from the eye |
 
@@ -100,3 +98,9 @@ A long frame only counts when all three hold:
   within 120 m; 124k to 140k on a ride. `treesFar` is one instanced mesh, never culled, so trees out of view count
   too. Sent to the campaign thread, which has the headset forests; this thread left the trees alone.
 - Nothing is taken out of the shadow at the 91-draw-call spot near the top (coordinator's decision).
+
+## 2026-12-27: the wide fine snow trial is out of the branch
+
+The trial (`?wide=1`, commit 4962203) was not worth its 1.4 ms and clashed with the quicker snow shader (PR 82), so
+the branch now carries integration's snow files unchanged. The code and its two tools (`widelook.mjs`,
+`widetime.mjs`) are in the history at 4962203 and d01d9da.

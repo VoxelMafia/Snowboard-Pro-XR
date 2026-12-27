@@ -1,5 +1,8 @@
 import { hash2, valueNoise2 } from '../core/Rng';
+import { withLines } from '../dream/DreamPlacer';
+import type { Trials } from '../dream/Trials';
 import { baseOffsetOf } from '../terrain/ChunkGenerator';
+import { hallsOn } from '../terrain/halls/Halls';
 import { BAND, FeaturePlacer, type Feature, type Rock, type Tree } from '../terrain/FeaturePlacer';
 import type { GroundSample } from '../terrain/Ground';
 import type { MountainShape } from '../terrain/MountainShape';
@@ -188,7 +191,7 @@ const withTracks = <T extends new (...args: any[]) => FeaturePlacer>(Mountain: T
     return this.inside(s, l, ICE) > 0.6 ? 'ice' : this.inside(s, l, PACK) > 0.5 ? 'groomer' : 'powder';
   }
   /** The snow on a tunnel's floor: the track's where it is a track's, else what the wind blew in. */
-  tubeSnow(s: number, l: number): GroundSample['surface'] { return trackOn(s, l) ? this.surfaceAt(s, l) : 'powder'; }
+  tubeSnow(s: number, l: number): GroundSample['surface'] { return trackOn(s, l) ? this.surfaceAt(s, l) : this.tunnels.caveSnow(s, l); }
   override snowDepth(s: number, l: number): number {
     let d = super.snowDepth(s, l);
     const own = this.trackShare(s, l);
@@ -313,7 +316,12 @@ export class CampaignPlacer extends withTracks(FeaturePlacer) {}
 /** The giant mountain with the campaign's tracks on it. */
 export class CampaignMountain extends withTracks(MountainPlacer) {}
 
-/** The world the game rides in, tracks and all: the same on every thread. `mountain`: the giant mountain, else the slope without an end. */
-export function campaignWorld(seed: number, mountain: boolean): World<CampaignPlacer | CampaignMountain> {
-  return makeWorld<CampaignPlacer | CampaignMountain>(seed, mountain, (sd) => new CampaignPlacer(sd), (sd, shape) => new CampaignMountain(sd, shape));
+/** The same with the dream lines (src/dream). */
+class DreamMountain extends withLines(CampaignMountain) {}
+
+/** The world the game rides in, tracks and all: the same on every thread. `mountain`: the giant mountain, else the slope without an end. `trials`: what is only there when the address asks for it. */
+export function campaignWorld(seed: number, mountain: boolean, trials: Trials = {}): World<CampaignPlacer | CampaignMountain> {
+  const world = makeWorld<CampaignPlacer | CampaignMountain>(seed, mountain, (sd) => new CampaignPlacer(sd), (sd, shape) => (trials.lines ? new DreamMountain(sd, shape) : new CampaignMountain(sd, shape)));
+  if (mountain && trials.halls) world.features.tunnels.open(hallsOn(seed));
+  return world;
 }

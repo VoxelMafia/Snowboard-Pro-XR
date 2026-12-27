@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { trialsFrom } from '../dream/Trials';
 import type { CarSave } from '../progress/CarSave';
 import { KickerRenderer } from '../render/KickerRenderer';
 import { PowderPatch } from '../render/PowderPatch';
@@ -28,6 +29,7 @@ export interface MountainViewDeps {
 /** The ground the rider sees: near and far terrain rings, the mountain threads, rails and kickers. */
 export function buildMountainViews(deps: MountainViewDeps) {
   const { scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps, laid } = deps;
+  const trials = trialsFrom(params);
   const mountain = world.shape !== null, faces = mountain ? FACES : 1, desktop = quality.name === 'desktop';
   const terrainView = new TerrainRenderer(terrain, features, {
     seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees,
@@ -43,9 +45,6 @@ export function buildMountainViews(deps: MountainViewDeps) {
   const powderPatch = params.get('trench') === '0' ? null
     : quality.name === 'desktop' ? new PowderPatch(terrainView, trailMap, seed, 14, 24) : new PowderPatch(terrainView, trailMap, seed, 8, 16, 6);
   if (powderPatch) scene.add(powderPatch.mesh);
-  // Trial (?wide=1, the computer only): fine snow far round that patch, 20 cm between points out to 38 m.
-  const widePatch = powderPatch && quality.name === 'desktop' && params.get('wide') === '1' ? new PowderPatch(terrainView, trailMap, seed, 50, 8, Infinity, true) : null;
-  if (widePatch) scene.add(widePatch.mesh);
   // Terrain LOD: a coarse far ring round the fine near ring and tucked just under its edge.
   // The far ring samples the mountain on its own coarse grid. Reading it through the 1 m physics
   // chunks generated (and then evicted) hundreds of them per row: a long stall at start and a hitch
@@ -87,7 +86,7 @@ export function buildMountainViews(deps: MountainViewDeps) {
   // physics rides on. (?threads=0: all of it on the riding thread, as in browsers without workers.)
   features.attach(terrain);
   if (laid) adoptStart(features, laid);
-  const mountains = params.get('threads') === '0' || typeof Worker === 'undefined' ? [] : [new MountainClient({ seed, cell: 1, width: 200, loose: true, grid: terrainView.grid, mountain, laid })];
+  const mountains = params.get('threads') === '0' || typeof Worker === 'undefined' ? [] : [new MountainClient({ seed, cell: 1, width: 200, loose: true, grid: terrainView.grid, mountain, laid, trials })];
   if (mountains[0]) {
     mountains[0].serve(terrain);
     terrainView.source = mountains[0];
@@ -100,8 +99,8 @@ export function buildMountainViews(deps: MountainViewDeps) {
       view.helpers = more;
       mountains.push(lead, ...more);
     };
-    if (farView) ring(farView, farTerrain, { seed, cell: quality.farCell, width: 800, loose: false, grid: farView.grid, mountain, laid });
-    if (wholeView) ring(wholeView, wholeTerrain!, { seed, cell: wholeCell, width: wholeTile, loose: false, grid: wholeView.grid, mountain, whole: wholeTile });
+    if (farView) ring(farView, farTerrain, { seed, cell: quality.farCell, width: 800, loose: false, grid: farView.grid, mountain, laid, trials });
+    if (wholeView) ring(wholeView, wholeTerrain!, { seed, cell: wholeCell, width: wholeTile, loose: false, grid: wholeView.grid, mountain, whole: wholeTile, trials });
   }
   const railView = new RailRenderer(features, quality.name === 'desktop' ? 16 : 12, quality.name === 'desktop');
   carSave.attach(scene, terrain, quality.name === 'desktop');
@@ -121,5 +120,5 @@ export function buildMountainViews(deps: MountainViewDeps) {
     kickerView.waits = () => !thread.failed;
     if (mountain) railView.laidOut = (s0, s1, l0, l1) => thread.laidOut(s0, s1, l0, l1);
   }
-  return { terrainView, powderPatch, widePatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView };
+  return { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView };
 }

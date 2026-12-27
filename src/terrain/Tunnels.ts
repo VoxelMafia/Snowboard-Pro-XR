@@ -2,9 +2,12 @@ import { hash2, valueNoise2 } from '../core/Rng';
 import { landingHit, thrownOver } from './Flight';
 import { BANK, FILL, LOT_DEPTH, PassRoads, ROAD_HALF } from '../progress/Roads';
 import type { TerrainChunk } from './ChunkGenerator';
+import type { GroundSample } from './Ground';
 import type { Feature, FeaturePlacer } from './FeaturePlacer';
 import { SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import { FREE_LINES } from './FreerideDesigner';
+import { type Cave, caveField, caveFloor, caveSnow, overCut, read, wayAt } from './halls/Cave';
+import { fromCuts } from './halls/HallCuts';
 
 /**
  * Laid-out sections kept, the oldest dropped first. Beside a ridge of the mountain about 270 are wanted at once (two
@@ -85,6 +88,8 @@ export interface Tunnel {
   gorge?: Feature;
   /** One of those put where the zones left a section without any (see Tunnels.fill). */
   more?: boolean;
+  /** An arch of a dream line (src/dream/arches.ts), there after everything else is laid out. */
+  dream?: boolean;
   /** A short straight tunnel through a slim spur of its own (the needle's eye below another's exit, or a roof kicker). */
   slim?: boolean;
   /**
@@ -98,6 +103,8 @@ export interface Tunnel {
    * The tube's half-width and height, how far its floor curves up the walls, and the spur's rise and fall, m.
    */
   bore?: { w: number; ht: number; cup: number; rise: number; fall: number };
+  /** A hall under the snow with several ways out (halls/Cave): it answers for its own air, floor and walls. */
+  cave?: Cave;
   /** Its landing: the spur's lift down its centre line from the lip, every BACK_STEP m: one straight slope to the ground at its foot. */
   back?: Float64Array;
 }
@@ -201,6 +208,8 @@ const MORE_LENS = [90, 66, 50];
 const DROP_CLEAR = 25;
 const TUNNEL_ZONE = (z: string | null): boolean => z !== null && z !== 'japan' && z !== 'pillows' && z !== 'railyard' && z !== 'course';
 const CLEAR = 4;
+/** The deepest floor in a hall's open cuts (what lies under its whole roof is meshed for itself, halls/HallMesh), m. */
+const CAVE_CUT_DEEP = 22;
 /** Riders this fast, m/s, should be no more than MOUTH_OVER metres off the snow at a slim tunnel's mouth. */
 const MOUTH_SPEEDS: readonly number[] = [24, 29], MOUTH_OVER = 1;
 /** Rider speeds a roof kicker's flight is tried at (its climb brakes the fastest to about 26 m/s), and the hardest it may land, m/s into the slope. */
@@ -297,10 +306,30 @@ export class Tunnels {
 
   constructor(private readonly fp: FeaturePlacer, private readonly seed: number) {}
 
+  /** The halls (halls/Cave). No section holds them: whatever is laid out on the snow does not know of them, and stays where it is. */
+  private caves: readonly Tunnel[] = [];
+  open(caves: readonly Cave[]): void {
+    this.caves = caves.map((c, i) => ({
+      id: 2 ** 46 + i, sa: c.sa, sb: c.sa + c.len, l: c.l + (c.left + c.right) / 2, amp: 0, waves: 0, hump: 0, dig: 0, prof: null, cave: c,
+      routes: c.lanes.map((a, q) => ({ side: q === 0 ? -1 : 1, lifted: false, kick: NaN, from: a.from, to: a.to })),
+    }));
+  }
+  /** The halls on this mountain. */
+  get halls(): readonly Cave[] { return this.caves.map((t) => t.cave!); }
+  /** The floor of the way everybody comes into hall t by, at s, m. */
+  hallFloor(t: Tunnel, s: number): number { return this.fp.runY(s) + read(t.cave!.ways[0]!.lane.f, s - t.sa); }
+  /** The snow on a tunnel's floor at (s, l): blown in and soft, or as a hall has it. */
+  caveSnow(s: number, l: number): GroundSample['surface'] { const t = this.caveAt(s, l); return t ? caveSnow(t.cave!, s) : 'powder'; }
+  /** The hall whose air reaches (s, l), if any. */
+  caveAt(s: number, l: number, pad = 0): Tunnel | null {
+    for (let i = 0; i < this.caves.length; i++) { const t = this.caves[i]!; if (s > t.sa - pad && s < t.sb + pad && Math.abs(l - t.l) < this.halfWidth(t) + pad) return t; }
+    return null;
+  }
+
   private key(k: number, b: number): number { return k * 64 + (b + 32); }
 
   /** How far the system's tubes reach to either side of its line, m. */
-  halfWidth(t: Tunnel): number { return t.bore ? t.amp + t.bore.w + FLARE : t.amp + (t.routes.some((r) => !Number.isNaN(r.kick)) ? HALL_W : TUBE_W); }
+  halfWidth(t: Tunnel): number { return t.cave ? (t.cave.right - t.cave.left) / 2 : t.bore ? t.amp + t.bore.w + FLARE : t.amp + (t.routes.some((r) => !Number.isNaN(r.kick)) ? HALL_W : TUBE_W); }
 
   /** How far the field can differ from the plain heightfield to either side of the line (and past the mouths), m. */
   reachOf(t: Tunnel): number { return this.halfWidth(t) + 2 * PIPE + BLEND + 1; }
@@ -871,7 +900,7 @@ export class Tunnels {
         if (d < near) { near = d; best = t; }
       }
     }
-    return best;
+    return best ?? this.caveAt(s, l, pad + BLEND);
   }
 
   /** Systems whose field reaches s, l. */
@@ -894,12 +923,13 @@ export class Tunnels {
         }
       }
     }
+    for (const t of this.caves) { const r = this.reachOf(t); if (t.sb + r > s0 && t.sa - r < s1 && t.l + r > l0 && t.l - r < l1) out.push(t); }
     return out;
   }
 
   /** How far under the snow a floor can lie: the spur's highest lift, m. */
   // (a spur's: two spurs' lifts can stack where they overlap, and its floor may cut under the old snow)
-  maxDepth(t: Tunnel): number { return t.bore ? t.hump * 1.13 + 3 : t.gorge ? t.gorge.height + 5 : t.dig > 0 ? t.dig + DIVE + HALL_DIVE + 12 : 2 * t.hump * 1.13 + CHORD_DIG; }
+  maxDepth(t: Tunnel): number { return t.cave ? CAVE_CUT_DEEP : t.bore ? t.hump * 1.13 + 3 : t.gorge ? t.gorge.height + 5 : t.dig > 0 ? t.dig + DIVE + HALL_DIVE + 12 : 2 * t.hump * 1.13 + CHORD_DIG; }
 
   /** The bare ground at (s, l): the run's line, the snowfield and the landforms, before any hit or snow. */
   private bareAt(s: number, l: number, slot = 0): number {
@@ -1005,6 +1035,11 @@ export class Tunnels {
     // and under each other and meet again at one exit.
     const th = (Math.PI * t.waves * u) / len, sn = Math.sin(th);
     o.bank = 0; o.cup = 0;
+    if (t.cave) {
+      const a = t.cave.lanes[Math.max(0, t.routes.indexOf(r))]!, q = Math.max(a.from, Math.min(a.to, u));
+      o.c = t.cave.l + read(a.c, q); o.cosA = 1; o.rise = 0; o.w = read(a.w, q); o.ht = read(a.ht, q); o.hall = 0;
+      return o;
+    }
     if (t.bore) {
       const c0 = pathAt(r.path!, u - 1), c2 = pathAt(r.path!, u + 1), dc = (c2 - c0) / 2;
       o.c = t.l + pathAt(r.path!, u); o.cosA = 1 / Math.sqrt(1 + dc * dc);
@@ -1103,6 +1138,7 @@ export class Tunnels {
 
   /** How far (s) lies in from the system's nearer end, m (a roof kicker's far end is its hole). */
   fromMouth(t: Tunnel, s: number): number {
+    if (t.cave) return fromCuts(t.cave, s - t.sa);
     return Math.min(s - t.sa - (t.routes[0]!.from ?? 0), t.end !== undefined ? t.sa + t.end - s : t.sb - s);
   }
 
@@ -1145,6 +1181,7 @@ export class Tunnels {
   overTube(s: number, l: number, r = 0): boolean {
     const t = this.systemAt(s, l, 8 + r);
     if (!t) return false;
+    if (t.cave) return overCut(t.cave, s, l, r);
     const ss = Math.min(t.sb, Math.max(t.sa, s));
     for (const ro of t.routes) {
       if (!this.runs(t, ro, ss, 6)) continue;
@@ -1211,6 +1248,7 @@ export class Tunnels {
 
   /** The nearest route of t to (s, l) (by lateral distance to its centre line). */
   routeNear(t: Tunnel, s: number, l: number): Route {
+    if (t.cave) return t.routes[wayAt(t.cave, s, l)]!;
     let best = t.routes[0]!, bd = Infinity;
     for (const r of t.routes) {
       if (r.sky && !this.runs(t, r, s)) continue;
@@ -1235,6 +1273,11 @@ export class Tunnels {
 
   /** A route's floor at (s, l): the ground it is laid on (baseOf), plus its rise. */
   floorAt(t: Tunnel, s: number, height: HeightFn, l = t.l, r: Route = this.routeNear(t, s, l)): number {
+    if (t.cave) {
+      const h = height(s, l), run = this.fp.runY(s), a = t.cave.lanes[t.routes.indexOf(r)]!;
+      const f = caveFloor(t.cave, s, l, run + read(a.f, s - t.sa), h, run);
+      return f === f ? f : run + read(a.f, s - t.sa);
+    }
     const p = this.at(t, r, s), c = p.c, rise = p.rise, lift = this.tilt(p, l) + this.cupOf(p, l);
     return this.baseOf(t, s, l, height(s, l), c) + rise + lift;
   }
@@ -1247,6 +1290,7 @@ export class Tunnels {
    * The routes' air is the union of theirs.
    */
   tubeField(t: Tunnel, s: number, l: number, y: number, h: number): number {
+    if (t.cave) return caveField(t.cave, s, l, y, h, this.fp.runY(s));
     let d = h - y;
     for (let i = 0; i < t.routes.length; i++) {
       const r = t.routes[i]!, cap = Math.max(t.sa + (r.sky ? -3 : r.from ?? 0) - s, s - t.sa - (r.to ?? t.sb - t.sa));
@@ -1280,6 +1324,10 @@ export class Tunnels {
     const list = this.around(s, l, this.probe, BLEND + 1);
     if (list.length === 0) return NaN;
     const t = list[0]!;
+    if (t.cave) {
+      const f = caveFloor(t.cave, s, l, y, h, this.fp.runY(s));
+      return f < h - 0.05 ? f : NaN;
+    }
     if (s < t.sa - BLEND || s > t.sb + BLEND) return NaN;
     const ss = Math.min(t.sb, Math.max(t.sa, s));
     // The route the rider is in: under its vault, over its floor (the highest such, where two stack).
@@ -1342,6 +1390,7 @@ export class Tunnels {
   lipAt(s: number, l: number): boolean {
     const t = this.systemAt(s, l, 0);
     if (!t) return false;
+    if (t.cave) return false; // (asked without a height: the snow over a hall is no lip because its floor is one)
     const u = s - t.sa;
     if (t.end !== undefined) return Math.abs(u - t.end) <= 1.5 && Math.abs(l - t.l) < ROOF_W - 0.5;
     for (const r of t.routes) {
