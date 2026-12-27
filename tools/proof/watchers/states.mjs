@@ -366,7 +366,9 @@ async function probe(game, h, view, quick = false) {
   let jump = null;
   for (let go = 0; go < 3 && !quick; go++) { // (a landing may go wrong by itself, a turn be no trick: once more)
     await S(() => { const s = window.__st; s.put(13); }); await game.ride(0.25); await S(() => { window.__st.bank(); window.__st.begin(); });
-    await h.hold('jump', 0.4); await S(() => window.__st.boost(5)); await h.hold(h.trick, 0.55);
+    // (a spin is thrown: wound up while the jump is held, and let go with it; a hand in the headset grabs in the air)
+    if (view.worn) { await h.hold('jump', 0.4); await S(() => window.__st.boost(5)); await h.hold(h.trick, 0.55); }
+    else { await h.down('jump'); await game.ride(0.1); await h.down(h.trick); await game.ride(0.4); await S(() => window.__st.boost(5)); await h.up('jump'); await game.ride(0.15); await h.up(h.trick); await game.ride(0.4); }
     for (let t = 0; t < 2 && (await state(game)).air; t += 0.1) await game.ride(0.1);
     await game.ride(1.3);
     const bank = await S(() => window.__st.bank()); await game.ride(0.05);
