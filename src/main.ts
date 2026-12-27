@@ -138,6 +138,8 @@ import { mountainWorld } from './sled/SledWorld';
 import { FLY_BUTTON, XRMode } from './vr/XRMode';
 import { XRSessionManager } from './vr/XRSessionManager';
 import { Arrival } from './app/Arrival';
+import { extraFiles, Extras } from './app/Extras';
+import type { Game } from './app/Game';
 import { ResultCard } from './score/ResultCard';
 import { Campaign } from './campaign/Campaign';
 import { behindGap, GapWatch } from './campaign/DeepGaps';
@@ -170,7 +172,6 @@ import { OnFoot } from './foot/OnFoot';
 import { buildMountainViews } from './app/MountainViews';
 import { roomAddress, runsFrom, wholeMountain } from './app/WhichMountain';
 import { TunnelProps } from './render/TunnelProps';
-import { HallMesh } from './render/HallMesh';
 import { IceWallView } from './render/IceWallView';
 import { iceWallPush } from './terrain/IceWallPush';
 import { tunnelWalls } from './terrain/TunnelWalls';
@@ -833,12 +834,6 @@ if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: 
 const aurora = params.get('aurora') === '0' ? null : new Aurora(SUN_DIR);
 if (aurora) scene.add(aurora.mesh);
 if (params.has('debug')) (window as unknown as { __aurora: unknown }).__aurora = aurora;
-// The halls under the snow (?halls=1): their own mesh, and the world outside left out while the rider is deep in one.
-const halls = new HallMesh({
-  scene, halls: features.tunnels.halls, runY: (s) => features.runY(s), spline, material: terrainView.material, cell: quality.nearCell, thread: mountains[0] ?? null,
-  outside: [terrainView.group, farView?.group, wholeView?.group, kickerView.group, railView.group, iceView?.group, mountainAir?.sea, ...env.far,
-    resort.group, living?.group, vehicles?.group, heli?.group, chairLift?.group, gondola?.group, snowfall.points],
-});
 const auroraAt = new THREE.Vector3();
 // Shooting stars after dark (?moments=0 off). The glitter after a long air is off: Darius took it out.
 const moments = params.get('moments') === '0' ? null : new DreamMoments(quality.name !== 'desktop' ? 160 : 320);
@@ -925,6 +920,7 @@ function placeRider(atS: number, atL: number, speed: number): void {
   runOver = false;
   resultCard.hide();
   loop.restart();
+  extras.placed(atS, atL);
 }
 
 // The sitting: an optional dream run on the wildest face, waking on the summit for the real one-life run.
@@ -1575,6 +1571,7 @@ const loop = new GameLoop({
     }
     riderInTunnel = tunnelWalls(features.tunnels, spline, terrainHeight, physics.solid, riderS);
     if (world.shape && !riderInTunnel) iceWallPush(features, spline, terrainHeight, physics.solid, riderS);
+    extras.step(dt);
     // (on the mountain with every face its own thread lays them out, all of them)
     if (!world.shape || !mountains[0] || mountains[0].failed) features.tunnels.warmAhead(riderS, riderL);
     touchFriends(dt);
@@ -2220,7 +2217,7 @@ function renderFrame(alpha: number): void {
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);
   foot.frame(dt, origin);
   if (foot.active) foot.park(rig.board, origin);
-  halls.frame(riderS, riderL, s.position.y, camera.getWorldPosition(eyePos), origin);
+  extras.frame(dt);
   renderer.info.reset();
   if (post) post.dream = flow.state === 'dream' ? 1 : 0;
   ownShade?.draw(renderer, (riderModel.root.visible ? riderModel : xr.active ? xr.rig.body : rig.pov).centre(ownShadeAt), SUN_DIR);
@@ -2338,6 +2335,21 @@ telemetry.watch('vignette', () => Math.round(comfort.vignette * 100) / 100);
 telemetry.watch('air', () => (physics.state.rail ? 'rail' : physics.state.grounded ? 'ground' : 'air'));
 telemetry.watch('audio', () => sound.state);
 telemetry.watch('radio', () => radio.state);
+
+/** What features hooked in from outside this file see of the game (src/app/Game.ts). */
+const game: Game = {
+  params, seed, quality, settings, tooling, world, spline, features, terrain, bus, physics, tricks, flow, foot, competition, campaign, room,
+  renderer, scene, camera, origin, xr, menu, sound, say: bigWords, feel: avyBuzz,
+  ground: { material: terrainView.material, thread: mountains[0] ?? null },
+  outside: [terrainView.group, farView?.group, wholeView?.group, kickerView.group, railView.group, iceView?.group, mountainAir?.sea, ...env.far,
+    resort.group, living?.group, vehicles?.group, heli?.group, chairLift?.group, gondola?.group, snowfall.points],
+  ride: {
+    at: renderPos, travel, get s() { return riderS; }, get l() { return riderL; }, get view() { return view; },
+    get inTunnel() { return riderInTunnel; }, get dark() { return Math.max(day ? day.night : 0, tunnelDark); }, get over() { return runOver; },
+  },
+};
+// (before the shaders are warmed and the first run begins)
+const extras = new Extras(extraFiles(), game);
 
 applyView();
 // The menu stands over the summit, where the rider waits; Play begins the visit.
@@ -2458,7 +2470,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, (
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { campaign, games, origin, sound, foot, room, competition, spray, friends, menu, trickWords, saver, heli, heliStop, heliBoard, heliRide, sledRide, sledPark, takeSled, takeHeli, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { extras: extras.on, campaign, games, origin, sound, foot, room, competition, spray, friends, menu, trickWords, saver, heli, heliStop, heliBoard, heliRide, sledRide, sledPark, takeSled, takeHeli, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const mine = still();

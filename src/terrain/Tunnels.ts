@@ -88,6 +88,8 @@ export interface Tunnel {
   gorge?: Feature;
   /** One of those put where the zones left a section without any (see Tunnels.fill). */
   more?: boolean;
+  /** An arch of a dream line (src/dream/arches.ts), there after everything else is laid out. */
+  dream?: boolean;
   /** A short straight tunnel through a slim spur of its own (the needle's eye below another's exit, or a roof kicker). */
   slim?: boolean;
   /**

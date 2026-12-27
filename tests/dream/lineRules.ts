@@ -1,11 +1,13 @@
 import { expect, it } from 'vitest';
 import { trackOn } from '../../src/campaign/Tracks';
-import { APART, LAST, type LineDef, SEEN, type SplitDef } from '../../src/dream/Line';
+import { APART, LAST, type LineDef, type SplitDef } from '../../src/dream/Line';
 import { PIECE, placed } from '../../src/dream/LineHits';
 import { EDGE, HALF, type LinePlan } from '../../src/dream/LinePlan';
 import { LINES, lineOf } from '../../src/dream/Lines';
+import { lightOf, lightOff } from '../../src/dream/SplitLights';
 import type { WayPlan } from '../../src/dream/WayPlan';
 import { BAND, type Feature } from '../../src/terrain/FeaturePlacer';
+import { TUBE_W, type Tunnel } from '../../src/terrain/Tunnels';
 import { type LineRide, rideLine, type RideWorld, rideWorld } from './lineRider';
 
 /** Speed a line is read and measured at, m/s; the height of a rider's eyes, m. */
@@ -14,6 +16,8 @@ const PACE = 25, EYE = 1.7;
 export const ENTRY: readonly number[] = [18, 25, 32];
 
 const plain = (f: Feature): Feature => ({ ...f, big: undefined });
+/** (its floor is worked out when first asked for) */
+const bored = (t: Tunnel): Tunnel => ({ ...t, prof: null });
 
 /** What a way is called in a failed test. */
 const nameOf = (plan: LinePlan, w: WayPlan): string => { const p = plan.def.parts[w.part]!; return `${p.part === 'split' ? p.name : `leg ${w.part}`}, ${w.def.kind}${w.def.level ? ` ${w.def.level}` : ''}`; };
@@ -38,7 +42,12 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
   const def: LineDef = LINES.find((d) => d.face === face)!, plan = lineOf(face)!, now = rideWorld(), was = rideWorld({});
   const splits = def.parts.flatMap((p, i) => (p.part === 'split' ? [{ p: p as SplitDef, i }] : [])), waysOf = (i: number): WayPlan[] => plan.ways.filter((w) => w.part === i);
   const moved = (s: number, l: number): number => (now.features as unknown as { lineSnow(s: number, l: number): number }).lineSnow(s, l);
-  const snow = (s: number, off: number): number => now.ground.heightLocal(s, plan.centre + off);
+  const height = (s: number, l: number): number => now.ground.heightLocal(s, l), snow = (s: number, off: number): number => height(s, plan.centre + off);
+  /** What way `w` rides on: the snow, or the floor of the tunnel it runs through. */
+  const ridden = (w: WayPlan, s: number): number => {
+    const h = snow(s, w.off(s)), T = now.features.tunnels, l = plan.centre + w.off(s), t = w.def.level === 'under' ? T.around(s, l, [])[0] : undefined;
+    return t && s >= t.sa && s <= t.sb && Math.abs(T.at(t, t.routes[0]!, s).c - l) < TUBE_W ? Math.min(h, T.floorAt(t, s, height, l, t.routes[0]!)) : h;
+  };
 
   it('is one line: every part begins where the one before it ends, and it always goes down', () => {
     for (let i = 0; i < def.parts.length; i++) {
@@ -50,7 +59,8 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
         expect(Math.abs(w.off(s + 1) - w.off(s)), `${nameOf(plan, w)} turns too hard at ${s}`).toBeLessThan(0.6);
       }
     }
-    for (const w of plan.ways) for (let s = w.from; s < w.to - 40; s += 10) expect(snow(s, w.off(s)) - snow(s + 40, w.off(s + 40)), `${nameOf(plan, w)} does not fall at ${s}`).toBeGreaterThan(2);
+    // (a big or a wild way may climb a hit on the way: that they keep their speed is for the rides to show)
+    for (const w of plan.ways) for (let s = w.from; s < w.to - 40; s += 10) expect(ridden(w, s) - ridden(w, s + 40), `${nameOf(plan, w)} does not fall at ${s}`).toBeGreaterThan(w.def.kind === 'calm' ? 2 : -4);
   });
 
   it('parts into two or three ways, one of them calm, that a rider can tell apart', () => {
@@ -70,24 +80,36 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
     }
   });
 
-  it('shows a split in time: its ways are in sight, and a rider who changes over still gets there', () => {
+  it('shows a split in time: its lights first, then its ways, and a rider who changes over still gets there', () => {
     for (const { p, i } of splits) {
-      if (p.hall) continue; // (in a hall the hall itself shows them)
-      const ways = waysOf(i), at = ways[0]!.from, from = Math.max(plan.from, at - (p.seen ?? SEEN) * PACE);
-      // (from every way a rider may be on there: that can be a split of its own)
-      const on = plan.ways.filter((w) => w.from <= from && w.to > from), ls = on.length ? on.map((w) => w.off(from)) : [ways[0]!.off(at)];
-      for (const l of ls) for (const w of ways) {
-        // (seen: some of its first 60 m, over whatever stands between, from any of the spots a rider comes by in that second)
-        let seen = false;
-        for (let a = from; a <= from + PACE && !seen; a += 5) for (let s = at + 10; s <= at + 60 && !seen; s += 10) {
-          const y0 = snow(a, l) + EYE, y1 = snow(s, w.off(s)) + 1;
-          seen = true;
-          for (let t = 0.04; t < 1 && seen; t += 0.04) seen = snow(a + (s - a) * t, l + (w.off(s) - l) * t) < y0 + (y1 - y0) * t;
+      const ways = waysOf(i), at = ways[0]!.from, last = p.last ?? LAST;
+      /** Is one of `spots` (s, off) in sight, `up` metres over the snow, from anywhere a rider comes by in the second after `from`? */
+      const inSight = (from: number, spots: (l: number) => readonly (readonly [number, number])[], up: number, what: string): void => {
+        // (from every way a rider may be on there: that can be a split of its own)
+        const on = plan.ways.filter((w) => w.from <= from && w.to > from), ls = on.length ? on.map((w) => w.off(from)) : [ways[0]!.off(at)];
+        for (const l of ls) {
+          let seen = false;
+          for (let a = from; a <= from + PACE && !seen; a += 5) for (const [s, off] of spots(a)) {
+            const y0 = snow(a, l) + EYE, y1 = snow(s, off) + up;
+            seen = true;
+            for (let t = 0.04; t < 1 && seen; t += 0.04) seen = snow(a + (s - a) * t, l + (off - l) * t) < y0 + (y1 - y0) * t;
+            if (seen) break;
+          }
+          expect(seen, `${what} is not seen from ${from.toFixed(0)}, ${l.toFixed(0)}`).toBe(true);
         }
-        expect(seen, `${nameOf(plan, w)} is not seen from ${from.toFixed(0)}, ${l.toFixed(0)}`).toBe(true);
-        // Changing over: LAST seconds before the split and as long again after it, at the pace steering takes sideways (45 m in 3.6 s).
-        const reach = ((p.last ?? LAST) + 1) * 12, there = Math.min(w.to, at + PACE);
-        for (const o of ways) expect(Math.abs(o.off(there) - w.off(there)), `${p.name}: from ${o.def.kind} over to ${w.def.kind}`).toBeLessThan(reach);
+      };
+      for (const w of ways) {
+        const left = ways.filter((o) => o.off(at + 45) < w.off(at + 45)).length - (ways.length - 1) / 2;
+        // The light of a way runs along with the rider from its beginning: some of its next 20 to 60 m is in sight.
+        inSight(Math.max(plan.from, at - lightOf(plan, i) + 10), (a) => [20, 30, 40, 50, 60].map((d) => [a + d, lightOff(plan, w, left, a + d)] as const), 0.1, `the light of ${nameOf(plan, w)}`);
+        // The way itself, some of its first 60 m, while a rider can still change over.
+        // (into a hall the lights lead alone: its own mouths show them from inside)
+        // (and one that simply runs straight on has not to be looked for)
+        const straight = Math.abs(w.off(at + 60) - w.off(at)) < HALF / 2 && Math.abs(w.off(at + 60) - w.off(at + 30)) < HALF / 2;
+        if (!p.hall && !straight) inSight(Math.max(plan.from, at - last * PACE), () => [10, 20, 30, 40, 50, 60].map((d) => [at + d, w.off(at + d)] as const), 1, nameOf(plan, w));
+        // Changing over: from `last` seconds before the split to a second after it, at the pace steering takes sideways (45 m in 3.6 s).
+        const there = Math.min(w.to, at + PACE);
+        for (const o of ways) expect(Math.abs(o.off(there) - w.off(there)), `${p.name}: from ${o.def.kind} over to ${w.def.kind}`).toBeLessThan((last + 1) * 12);
       }
     }
   });
@@ -96,7 +118,7 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
     for (const { k, b } of around(now, plan)) {
       const at = `section ${k}, band ${b}`, a = now.features.section(k, b).filter((f) => !f.dream), o = was.features.section(k, b);
       expect(a.map(plain), at).toEqual(o.map(plain));
-      expect(now.features.tunnels.tunnels(k, b), at).toEqual(was.features.tunnels.tunnels(k, b));
+      expect(now.features.tunnels.tunnels(k, b).filter((t) => !t.dream).map(bored), at).toEqual(was.features.tunnels.tunnels(k, b).map(bored));
       expect(now.features.iceWalls(k, b), at).toEqual(was.features.iceWalls(k, b));
       const same = (s: number, l: number, what: string): void => { expect(Math.abs(moved(s, l)), `${at}: snow moved under a ${what} at ${s.toFixed(0)}, ${(l - plan.centre).toFixed(0)}`).toBeLessThan(0.05); };
       for (const f of o) {
@@ -109,8 +131,29 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
     }
   });
 
+  it('stands its arches over open ground: no hit is lifted by one, and no tunnel is near', () => {
+    const T = now.features.tunnels;
+    for (const { k, b } of around(now, plan)) for (const a of T.tunnels(k, b)) if (a.dream) {
+      const at = `arch at ${a.sa}`, side = T.sideOf(a);
+      for (let q = k - 1; q <= k + 1; q++) {
+        for (const f of was.features.section(q, b)) {
+          // (the gully it spans, and trees)
+          if (f.kind === 'couloir' || f.kind === 'glade' || f.s + f.length < a.sa || f.s > a.sb) continue;
+          expect(Math.abs(f.lateral - a.l) - f.width / 2 - Math.abs(f.skew ?? 0) / 2, `${at}: a ${f.kind} at ${f.s.toFixed(0)}, ${(f.lateral - plan.centre).toFixed(0)}`).toBeGreaterThan(side - 3);
+        }
+        for (const t of was.features.tunnels.tunnels(q, b)) expect(t.sa > a.sb + 24 || t.sb < a.sa - 24 || Math.abs(t.l - a.l) > side + T.sideOf(t), `${at}: by the tunnel at ${t.sa.toFixed(0)}`).toBe(true);
+      }
+    }
+  });
+
   it('puts its new hits on free ground, and leaves the ways out and the tracks alone', () => {
-    const roads = now.features;
+    const roads = now.features, tubes = was.features.tunnels;
+    /** How far lateral l stays off the ice of a tunnel's ways between s and end, m. */
+    const clearOf = (t: Tunnel, l: number, s: number, end: number): number => {
+      let by = Infinity;
+      for (const r of t.routes) for (let u = Math.max(t.sa, s - 4); u <= Math.min(t.sb, end + 4); u += 2) { const q = tubes.at(t, r, u); by = Math.min(by, Math.abs(q.c - l) - q.w); }
+      return by;
+    };
     for (const { def: h, l, s, way } of placed(plan)) {
       const at = `${h.kind} at ${s.toFixed(0)}, ${(l - plan.centre).toFixed(0)}`, k = Math.floor(s / 260), b = Math.round(l / BAND), own = now.features.section(k, b).filter((f) => f.dream && f.s >= s - 0.1 && f.s < s + (h.kind === 'tube' ? h.pieces * PIECE - 1 : 1) && Math.abs(f.lateral - l) < 12 + Math.abs(h.kind === 'tube' ? h.turn ?? 0 : 0));
       expect(own.length, `${at}: built`).toBe(h.kind === 'tube' ? h.pieces : 1);
@@ -127,7 +170,7 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
           const by = Math.abs(f.lateral - l) - f.width / 2 - half - Math.abs(f.skew ?? 0) / 2;
           expect(by > 0 || f.s > end || f.s + f.length < s, `${at}: on a ${f.kind} at ${f.s.toFixed(0)}, ${(f.lateral - plan.centre).toFixed(0)}`).toBe(true);
         }
-        for (const t of was.features.tunnels.tunnels(q, c)) expect(t.sa > end + 4 || t.sb < s - 4 || Math.abs(t.l - l) > was.features.tunnels.sideOf(t) + half || way.def.level === 'over', `${at}: over a tunnel at ${t.sa.toFixed(0)}`).toBe(true);
+        for (const t of was.features.tunnels.tunnels(q, c)) expect(t.sa > end + 4 || t.sb < s - 4 || clearOf(t, l, s, end) > half + 4 || way.def.level === 'over', `${at}: over a tunnel at ${t.sa.toFixed(0)}`).toBe(true);
         for (const w of was.features.iceWalls(q, c)) for (const x of w.blocks) expect(Math.abs(x.l - l) - x.r > half - 1 || x.s - x.r > end + 12 || x.s + x.r < s - 12, `${at}: by a wall at ${x.s.toFixed(0)}, ${(x.l - plan.centre).toFixed(0)}`).toBe(true);
       }
     }
