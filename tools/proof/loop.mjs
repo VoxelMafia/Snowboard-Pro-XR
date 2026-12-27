@@ -112,7 +112,7 @@ if (arg.list !== undefined) {
     const there = watchers.find((x) => x.name === w)?.places(+(/^(?:new-|ride-|chain-)(\d+)/.exec(id)?.[1] ?? round)) ?? [];
     picks = there.filter((p) => !id || p.id === id).map((place) => ({ watcher: w, place }));
     if (!picks.length) { console.log(`no such place; ${w} knows: ${there.map((p) => p.id).join(' ') || names.join(' ')}`); process.exit(2); }
-  } else picks = choose(m, watchers, Math.ceil(minutes * jobs * of * 1.5), round).filter((_, i) => i % of === part - 1);
+  } else picks = choose(m, watchers, Math.ceil(minutes * jobs * of * 1.5), round).filter((_, i) => (i + Math.floor(i / of)) % of === part - 1); // (shifted each time: the watchers take turns in the list, and no machine shall get one of them only)
   const looks = [];
   await sendAll(picks.map((p) => ({ ...p, dist, out: pictures, seed: round })), jobs, arg.only ? Infinity : Date.now() + minutes * 60000, (j, r) => {
     console.log(`${j.watcher}/${j.place.id} (${Math.round(r.ms / 1000)} s): ${r.error ? `broke off: ${r.error}` : r.findings.length ? r.findings.map((f) => f.key).join(', ') : 'nothing'}`);
