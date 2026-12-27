@@ -15,7 +15,7 @@ export interface Warming {
   rest?(): void;
   /** False: nothing is left out of the picture meanwhile (warmBehind). */
   hide?: boolean;
-  /** All at once, not a few a frame: while the page is busy anyway. */
+  /** All at once, not a few a frame: while the page is busy putting the game together. */
   atOnce?: boolean;
 }
 
@@ -53,6 +53,9 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
   const seen = new Set<unknown>(), all: THREE.Object3D[] = [], ready: Promise<unknown>[] = [];
   const add = (o: THREE.Object3D): void => {
     if (seen.has(o) || !(o as THREE.Mesh).material) return;
+    // (clothes still on their way over the net: without normals three would make them a flat shader, which is never drawn)
+    const { geometry: g, material: m } = o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    if (m.isMeshStandardMaterial && g && Object.keys(g.attributes).length === 0) return;
     seen.add(o);
     all.push(o);
   };

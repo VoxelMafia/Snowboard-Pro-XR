@@ -344,14 +344,12 @@ const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, 
   laid: seed === START_SEED && world.shape && !trialsFrom(params).winds && params.get('laid') !== '0' ? startSections : '',
 });
 const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
-// The snow's shaders are what a first visit waits for longest: asked for here, the driver makes them while the rest of the
-// game is put together (app/Start asks again with everything else, and finds them under way). Only once all that is written
-// into them is set (MountainAir adds the sea of clouds): asked for sooner it would be another shader, made for nothing.
-{
-  const snow = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])], on = { hide: false, atOnce: true };
-  void (post ? post.warm(snow, false, on) : warmScene(renderer, scene, camera, null, snow, false, on)).catch(console.error);
-  performance.mark('start: snow asked');
-}
+// The shaders are what a start waits for longest, the snow's above all: asked for here, the driver makes them while the rest
+// of the game is put together (app/Start asks for all of them again, and finds these under way). Only once all that is
+// written into them is set (MountainAir adds the sea of clouds): asked for sooner it would be another shader, made for nothing.
+const askAhead = (...what: THREE.Object3D[]): void => { const on = { hide: false, atOnce: true }; void (post ? post.warm(what, false, on) : warmScene(renderer, scene, camera, null, what, false, on)).catch(console.error); };
+askAhead(terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : []), scene);
+performance.mark('start: snow asked');
 const rig = new FirstPersonRig(camera);
 // The first-person view turns with spins and flips (menu: View in spins and flips; ?trickcam=full|spins|off wins).
 const trickView = new TrickView();
@@ -587,6 +585,8 @@ const { living, vehicles, heli, heliStop, heliBoard, liftRide, tunnelProps, iceV
   physics, ride, carSave, campaign, room, friends, ghosts, bestTrack, riderTracks, bus, day, rememberRide, drawnAt: (s, l) => terrainView.drawnAt(s, l),
   flow: () => flow, sledPark: () => sledPark, normal: () => gs.normal, sluff: () => thrown.cut.sluff, buzz: (strength, time) => avalanches.buzz(strength, time),
 });
+askAhead(scene); // (the lifts, the vehicles, the living world)
+performance.mark('start: scenery asked');
 const evLipBreak = { time: 0 };
 /** The last physics step, for the picture between two steps (src/app/BoardDrawn). */
 const last = new LastStep(physics), prevPos = last.pos;
