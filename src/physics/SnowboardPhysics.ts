@@ -35,6 +35,8 @@ const STONE_RUBS = 0.35, STONE_BOUNCE = 0.15, STONE_CLIPS = 0.25, STONE_FALL = 1
 const TUBE_POP = 0.75, BUMP_LOW = 0.36, BUMP_HIGH = 1.9, BUMP_SOFT = 0.9, BUMP_HARD = 0.4, BUMP_OUT = 6;
 /** The most a board that runs off a built lip is turned up to the way the lip points, rise per metre. */
 const LIP_LATE = 0.3;
+/** Snow this far under the board's path one metre on is an edge, not a roll: it is flown off, m. */
+const EDGE = 1.2;
 const DEG = Math.PI / 180;
 
 /** Slowest a board planes across open water, m/s (pond-skim riders hit it far faster). */
@@ -1354,6 +1356,8 @@ export class SnowboardPhysics {
     if (this.ground.builtLip?.(s.position.x, s.position.z)) return true;
     const dx = s.velocity.x / vh, dz = s.velocity.z / vh, rise = s.velocity.y / vh;
     const y = s.position.y + this.sinkDistance;
+    // An edge: no legs reach down a wall, however fast (the reach below did from 27 m/s on, and the board ran down a 3 m drop in four steps).
+    if (y + rise - this.ground.sample(s.position.x + dx, s.position.z + dz, this.gsAhead).height > EDGE) return true;
     const h14 = this.ground.sample(s.position.x - dx * 14, s.position.z - dz * 14, this.gsAhead).height;
     const h8 = this.ground.sample(s.position.x - dx * 8, s.position.z - dz * 8, this.gsAhead).height;
     if (rise > 0 || rise - (h8 - h14) / 6 > 0.3) sharp *= 0.5;
