@@ -82,6 +82,8 @@ export interface BlockMeeting {
   y: number; top: number;
   /** The face the body is least deep in: the way out of it, and how far that is sideways, m. */
   nx: number; ny: number; nz: number; out: number;
+  /** ... and how deep it is in behind that face, m. */
+  deep: number;
 }
 
 /** Is a body of that radius, feet at (x, y, z), in the block (y -Infinity: at any height)? `over`: so far above it still counts, m. */
@@ -99,6 +101,6 @@ export function meetBlock(f: BlockFaces, x: number, y: number, z: number, radius
     const deep = left - ny * (flat ? y : y + MIDDLE);
     if (deep < least) { least = deep; o.nx = side > 1e-6 ? nx / side : 0; o.ny = Math.max(0, ny); o.nz = side > 1e-6 ? nz / side : 0; o.out = Math.max(0, deep) / Math.max(0.3, side); }
   }
-  o.y = hi; o.top = top;
+  o.y = hi; o.top = top; o.deep = any ? 0 : least;
   return true;
 }

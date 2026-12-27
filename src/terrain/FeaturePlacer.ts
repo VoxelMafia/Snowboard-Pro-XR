@@ -2787,7 +2787,7 @@ export class FeaturePlacer implements RailProvider {
     // Rocks: rows around the rider only (each row is one terrain chunk long).
     const cl = this.terrain ? this.terrain.chunkLength : 32;
     const c = Math.floor(s / cl), c0 = this.bandOf(l - ROCK_REACH), c1 = this.bandOf(l + ROCK_REACH);
-    let ice: Rock | null = null, high = -Infinity;
+    let ice: Rock | null = null, deep = -Infinity;
     for (let q = c - 1; q <= c + 1; q++) for (let b = c0; b <= c1; b++) {
       const rocks = this.granite(q, b);
       for (let i = 0; i < rocks.length; i++) {
@@ -2796,10 +2796,10 @@ export class FeaturePlacer implements RailProvider {
         if (ds > ROCK_REACH || ds < -ROCK_REACH) continue;
         const dl = r.l - l;
         if (r.ice) {
-          // (its corners reach further than its sides; where blocks lie on each other, the highest is the one to get over)
+          // (its corners reach further than its sides; where blocks lie together, the one the body is deepest in is the one to get out of)
           const far = 1.05 * Math.hypot(r.sx, r.scale) + radius;
-          if (ds * ds + dl * dl >= far * far || !meetBlock(this.facesOf(r), x, y, z, radius, 0.3, this.met) || !(this.met.y > high)) continue;
-          ice = r; high = this.met.y;
+          if (ds * ds + dl * dl >= far * far || !meetBlock(this.facesOf(r), x, y, z, radius, 0.3, this.met) || !(this.met.deep > deep)) continue;
+          ice = r; deep = this.met.deep;
           continue;
         }
         const rr = r.r + radius;
@@ -2811,7 +2811,7 @@ export class FeaturePlacer implements RailProvider {
     return ice && this.touch(ice.s, ice.l, ice.r, ice.sy - 0.35 * ice.scale, this.facesOf(ice));
   }
 
-  private readonly met: BlockMeeting = { y: 0, top: 0, nx: 0, ny: 0, nz: 0, out: 0 };
+  private readonly met: BlockMeeting = { y: 0, top: 0, nx: 0, ny: 0, nz: 0, out: 0, deep: 0 };
   private readonly faces = new WeakMap<Rock, BlockFaces>();
   /** A block of ice as it lies in the world; worked out when somebody first comes near it. */
   private facesOf(r: Rock): BlockFaces {

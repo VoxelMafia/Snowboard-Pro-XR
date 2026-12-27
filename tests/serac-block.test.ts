@@ -27,7 +27,7 @@ function lay(r: Block): { faces: BlockFaces; drawn: THREE.Mesh; points: THREE.Ve
 }
 
 function rider(faces: BlockFaces) {
-  const bus = new EventBus<GameEvents>(), met: BlockMeeting = { y: 0, top: 0, nx: 0, ny: 0, nz: 0, out: 0 }, touchedRock: RockBody = { x: 0, z: 0, radius: 0, top: 0, ice: true, block: faces };
+  const bus = new EventBus<GameEvents>(), met: BlockMeeting = { y: 0, top: 0, nx: 0, ny: 0, nz: 0, out: 0, deep: 0 }, touchedRock: RockBody = { x: 0, z: 0, radius: 0, top: 0, ice: true, block: faces };
   const ice: ObstacleProvider = { touchedRock, hitObstacle: () => false, obstacleAt: (x, z, r, y = -Infinity) => (meetBlock(faces, x, y, z, r, 0.3, met) ? 'rock' : null) };
   let falls = 0;
   bus.on('bail', () => { falls++; });

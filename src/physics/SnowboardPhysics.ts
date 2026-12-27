@@ -2328,7 +2328,7 @@ export class SnowboardPhysics {
    * A rock is a solid dome, not a wall: the board climbs what is below the knees, slides over the top,
    * or is turned along the flank. Only speed straight into it that legs and body cannot take is a crash.
    */
-  private readonly met: BlockMeeting = { y: 0, top: 0, nx: 0, ny: 0, nz: 0, out: 0 };
+  private readonly met: BlockMeeting = { y: 0, top: 0, nx: 0, ny: 0, nz: 0, out: 0, deep: 0 };
   private touchRock(k: RockBody, input: RiderInputState, dt: number): void {
     const s = this.state, c = this.cfg;
     const vh = Math.hypot(s.velocity.x, s.velocity.z);
