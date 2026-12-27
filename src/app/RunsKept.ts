@@ -16,6 +16,7 @@ import type { FeaturePlacer } from '../terrain/FeaturePlacer';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
 import type { TrickTracker } from '../training/TrickTracker';
 import type { QualityProfile } from '../vr/QualityProfile';
+import { trackKey, type Dares } from './Dares';
 import type { Ride } from './Ride';
 import { runsFrom } from './WhichMountain';
 
@@ -27,12 +28,12 @@ export interface RunsKeptDeps {
   /** A tool rides: its runs are not kept. */
   toolRides: boolean;
   // Made later than this:
-  tricks: () => TrickTracker; campaign: () => Campaign; living: () => LivingWorld | null; rememberRide: () => boolean;
+  tricks: () => TrickTracker; campaign: () => Campaign; dares: () => Dares; living: () => LivingWorld | null; rememberRide: () => boolean;
 }
 
 /** The best runs from each start and on each track: kept, and there again as ghosts and as a track in the snow. */
 export function makeRunsKept(deps: RunsKeptDeps) {
-  const { params, seed, quality, spline, terrain, features, scene, camera, trailMap, physics, ride, shape, toolRides, tricks, campaign, living, rememberRide } = deps;
+  const { params, seed, quality, spline, terrain, features, scene, camera, trailMap, physics, ride, shape, toolRides, tricks, campaign, dares, living, rememberRide } = deps;
   // The highest-scoring run from this start stays in the snow as an older, half-filled track.
   const bestTrack = new BestTrack();
   bindBestTrack(bestTrack);
@@ -56,14 +57,17 @@ export function makeRunsKept(deps: RunsKeptDeps) {
     },
     /** A run begins at `at`: what is to beat from there comes along. */
     begin(at: { s: number; l: number }): void {
-      const run = campaign().track ? `track.${campaign().current}` : runsFrom(seed, !!shape, at) + trialName(trialsFrom(params));
+      const track = campaign().track ? campaign().current! : null;
+      const run = track ? trackKey(track) : runsFrom(seed, !!shape, at) + trialName(trialsFrom(params));
       // (runs from before the mountain had every face come along where its snow is still the same)
-      const earlier = shape && !campaign().track ? { key: runsFrom(seed, false, at), fits: (s: number, l: number) => shape.asBefore(s, l) } : null;
-      const toBeat = bestRun.begin(run, earlier);
+      const earlier = shape && !track ? { key: runsFrom(seed, false, at), fits: (s: number, l: number) => shape.asBefore(s, l) } : null;
+      const toBeat = bestRun.begin(run, earlier, track ? dares().print(track) : undefined);
       living()?.begin(run, earlier);
-      bestTrack.show(toBeat[0] ?? null);
+      // (a friend's run from a link rides alone, in place of one's own)
+      const rival = campaign().dared;
+      bestTrack.show(rival?.run ?? toBeat[0] ?? null);
       trailMap.clear(); // fresh snow: no track of the last run lies ahead of anyone
-      ghosts.show(toBeat, at.s, at.l);
+      ghosts.show(rival ? [rival.run] : toBeat, at.s, at.l, rival?.name);
     },
     /** Once a picture while the run is on: where the rider is and what they do. */
     record(): void {

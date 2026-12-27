@@ -7,10 +7,12 @@ import { ResultCard } from '../score/ResultCard';
 import type { TrickTracker } from '../training/TrickTracker';
 import type { Comfort } from '../vr/Comfort';
 import type { XRMode } from '../vr/XRMode';
+import { DARE, type Dares } from './Dares';
+import { passOn } from './PassOn';
 import type { Ride } from './Ride';
 
 export interface ResultsDeps {
-  ride: Ride; carSave: CarSave; competition: Competition; room: Room; tricks: TrickTracker; xr: XRMode; comfort: Comfort;
+  ride: Ride; carSave: CarSave; competition: Competition; room: Room; tricks: TrickTracker; dares: Dares; xr: XRMode; comfort: Comfort;
   trailToe: { break(): void }; trailHeel: { break(): void };
   /** False: the page shows no card (the virtual test driver). */
   shown: boolean;
@@ -22,15 +24,19 @@ export interface ResultsDeps {
 
 /** The end of a run: its card on the page and in the headset, on a track and on the free mountain. */
 export function makeResults(deps: ResultsDeps) {
-  const { ride, carSave, competition, room, tricks, xr, comfort, trailToe, trailHeel, shown, keepBest, debrief } = deps;
+  const { ride, carSave, competition, room, tricks, dares, xr, comfort, trailToe, trailHeel, shown, keepBest, debrief } = deps;
   const card = new ResultCard();
+  /** The track whose result is on the card. */
+  let track: string | null = null;
+  card.onDare = async () => { const link = track && dares.link(track); return link ? passOn(link.url, link.text) : ''; };
   return {
     hide(): void { card.hide(); },
     /** A track's card (null: away with it). */
     track(result: Card | null): void {
       if (!result) { if (!ride.over) card.hide(); return; }
       keepBest();
-      if (shown) card.show({ ...result, over: result.name, note: [result.earned, result.next].filter(Boolean).join('\n') });
+      track = result.id;
+      if (shown) card.show({ ...result, over: result.name, note: [result.earned, result.next].filter(Boolean).join('\n'), dare: !dares.has(track) ? '' : result.back ? `Send it back to ${result.back}` : DARE });
       if (xr.active) xr.showResult(`${result.name}  ·  ${result.title}`, [[result.main, result.stats].filter(Boolean).join('  ·  '), result.board.split('\n').slice(0, 3).join('\n'), result.earned].filter(Boolean).join('\n'));
     },
     /** The run is over, on the free mountain or by a fall. */

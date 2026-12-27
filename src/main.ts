@@ -117,6 +117,7 @@ import { watchRide } from './app/Watches';
 import { Ride } from './app/Ride';
 import { startGame } from './app/Start';
 import { makeCampaignRide } from './app/CampaignRide';
+import { builtAt, Dares } from './app/Dares';
 import { makeResults } from './app/Results';
 import { makeRunsKept } from './app/RunsKept';
 import { extraFiles, Extras } from './app/Extras';
@@ -279,7 +280,7 @@ bindTrailMap(trailMap);
 // The best runs from each start, kept as ghosts and as a track in the snow (app/RunsKept).
 const runs = makeRunsKept({
   params, seed, quality, spline, terrain, features, scene, camera, trailMap, physics, ride, shape: world.shape, toolRides: autopilotMode || virtualDriverMode,
-  tricks: () => tricks, campaign: () => campaign, living: () => living, rememberRide: () => rememberRide,
+  tricks: () => tricks, campaign: () => campaign, dares: () => dares, living: () => living, rememberRide: () => rememberRide,
 });
 const { bestRun, bestTrack, ghosts, keep: keepBest } = runs;
 // Riding with friends (src/net): up to eight in a room, joined by a code or ?room=CODE.
@@ -475,6 +476,8 @@ const tracks = makeCampaignRide({
   flow: () => flow, heliRide: () => heliRide, liftRide: () => liftRide, padPlay: () => padPlay, result: (card) => results.track(card),
 });
 const { campaign, scoreBook, lineOfDay, games, goingTo, bigWords, again: rideAgain, rideFrom } = tracks;
+// "Beat my run": the best run on a track as a link, and the one this page was opened with (app/Dares).
+const dares = new Dares(campaign, bestRun, { y: (s) => spline.y(s), over: (t, s, l) => features.over(t, s, l) }, () => room.name, builtAt());
 buildings.add(tracks.marks);
 // What the levels bring: jackets, boards, snow trails (progress/Ladder). Chosen in the menu, worn in every view.
 const wardrobe = new Wardrobe(browserStore(), () => campaign.rider);
@@ -553,7 +556,7 @@ const controlToe = new THREE.Vector3();
 const gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 
 const results = makeResults({
-  ride, carSave, competition, room, tricks, xr, comfort, trailToe, trailHeel, shown: !virtualDriverMode, keepBest, debrief: () => avalanches.debrief(),
+  ride, carSave, competition, room, tricks, dares, xr, comfort, trailToe, trailHeel, shown: !virtualDriverMode, keepBest, debrief: () => avalanches.debrief(),
 });
 if (virtualDriverMode) {
   telemetry.el.hidden = true;
@@ -1333,6 +1336,9 @@ menu.onPlay = () => {
 };
 const mountainMap = world.shape && useMenu ? new MountainMap(world, seed, quality.name !== 'desktop', campaign, carSave.progress, { rider: () => (flow.state === 'run' && !flow.dreaming ? { s: ride.s, l: ride.l } : null), peak: rideFrom }) : null;
 tracks.open();
+dares.arrive(params.has('room'));
+goingTo.frame(true); // (to the link's track the same way: behind the start picture)
+menu.setDares(dares);
 if (mountainMap) menu.setMap(mountainMap);
 menu.setGames(games);
 settings.onChange = (what) => {
