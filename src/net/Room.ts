@@ -61,6 +61,9 @@ export class Room {
   /** The room is on another mountain (world seed): the page moves there. False: it can't, it is there already. */
   onOtherMountain: ((seed: number, code: string, faces: boolean) => boolean) | null = null;
 
+  /** This page's ground is none that friends share: it goes where they are, into room `code` or ('') to open one. False: it stays. */
+  elsewhere: ((code: string) => boolean) | null = null;
+
   private me: Station | null = null;
   private door: Station | null = null;
   private claiming = false;
@@ -87,6 +90,7 @@ export class Room {
 
   /** Open a new room and wait in it. */
   async create(): Promise<void> {
+    if (this.elsewhere?.('')) return;
     await this.enter(async (mine) => {
       for (let i = 0; ; i++) {
         const code = makeCode();
@@ -98,6 +102,7 @@ export class Room {
   }
 
   async join(code: string): Promise<void> {
+    if (this.elsewhere?.(code)) return;
     await this.enter(async (mine, me) => {
       const wire = await me.connect(DOOR + code, me.address).catch((e: unknown) => {
         throw e instanceof NetworkError && e.problem === 'missing' ? new RoomError('noRoom') : e;
