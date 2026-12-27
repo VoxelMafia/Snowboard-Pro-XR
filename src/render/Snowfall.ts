@@ -7,21 +7,21 @@ import { SKY_LOOK, SUN_DIR } from './Environment';
  */
 export class Snowfall {
   readonly points: THREE.Points;
-  private readonly uniforms: { uTime: { value: number }; uOrigin: { value: THREE.Vector3 }; uSnow: { value: number }; uRider: { value: THREE.Vector3 }; uRiderDir: { value: THREE.Vector3 } };
+  private readonly uniforms: { uTime: { value: number }; uOrigin: { value: THREE.Vector3 }; uSnow: { value: number }; uUnder: { value: number }; uRider: { value: THREE.Vector3 }; uRiderDir: { value: THREE.Vector3 } };
 
   constructor(scene: THREE.Scene, count: number, box = 36) {
     const seeds = new Float32Array(count * 3);
     for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
-    this.uniforms = { uTime: { value: 0 }, uOrigin: { value: new THREE.Vector3() }, uSnow: { value: 0.15 }, uRider: { value: new THREE.Vector3(0, -1e5, 0) }, uRiderDir: { value: new THREE.Vector3(0, 0, -1) } };
+    this.uniforms = { uTime: { value: 0 }, uOrigin: { value: new THREE.Vector3() }, uSnow: { value: 0.15 }, uUnder: { value: 0 }, uRider: { value: new THREE.Vector3(0, -1e5, 0) }, uRiderDir: { value: new THREE.Vector3(0, 0, -1) } };
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       fog: false,
       uniforms: { ...this.uniforms, uBox: { value: box }, uSunDir: { value: SUN_DIR }, uPx: { value: 1 }, uNight: SKY_LOOK.night },
       vertexShader: /* glsl */ `
-        uniform float uTime, uBox, uNight, uSnow;
+        uniform float uTime, uBox, uNight, uSnow, uUnder;
         uniform vec3 uOrigin, uSunDir, uRider, uRiderDir;
         varying float vAlpha;
         varying vec3 vTint;
@@ -31,7 +31,8 @@ export class Snowfall {
           // heavier snow falls a little faster in bigger, softer flakes. Idle flakes cost no pixels.
           float rank = fract(s.x * 7.13 + s.y * 3.71 + s.z * 1.93);
           // At night only every other glow-worm is out: a looser field.
-          if (rank > mix(0.06 + 0.94 * uSnow, 0.5, uNight)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vAlpha = 0.0; vTint = vec3(0.0); return; }
+          // Under a roof of ice no snow falls: it thins out over the first metres behind the mouth, where the wind still carries it in.
+          if (rank > mix((0.06 + 0.94 * uSnow) * (1.0 - uUnder), 0.5, uNight)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vAlpha = 0.0; vTint = vec3(0.0); return; }
           // Bluebird alpine diamond dust & wind-whipped ridge spindrift (Reels 04, 08, 14):
           // fine ice crystals drift laterally on mountain gusts rather than heavy vertical snowballs.
           float fall = (0.28 + s.y * 0.36) * (1.0 + 1.6 * uSnow);
@@ -98,6 +99,9 @@ export class Snowfall {
 
   /** How hard it snows, 0 (a few drifting crystals) .. 1 (a thick, quiet powder dump). */
   set snow(v: number) { this.uniforms.uSnow.value = v; }
+
+  /** How far under a roof of ice the rider is, 0 (in the open) .. 1 (deep in a tunnel or hall): there it does not snow. */
+  set under(v: number) { this.uniforms.uUnder.value = v; }
 
   /** Where the rider is and which way they are going (unit): the night glow-worms keep that line free. */
   rider(at: THREE.Vector3, dir: THREE.Vector3): void {
