@@ -8,6 +8,7 @@ import { SANDY, STRATA_GLSL, STRATA_LEVEL } from './StoneMaterial';
 import { snowCells, snowGrain, snowRipples } from './SnowGrain';
 import { CONTACT_GLSL, contactUniforms } from './ContactShade';
 import { DRAWN_GLSL, drawnUniforms, type DrawnTiles } from './DrawnTiles';
+import { FACE_STRIP } from '../terrain/MountainShape';
 import { SEA_GLSL, seaDefines, seaUniforms } from './CloudSea';
 
 /** Corduroy groomer bump texture: fine ridges across the lateral axis plus micro-grain. Generated once. */
@@ -99,6 +100,7 @@ const NOISE_GLSL = /* glsl */ `
   #endif
   varying vec3 vWorldGeoN;
   varying vec2 vSnowSL;
+  varying vec2 vSnowNear; // the same, small: the way from pixel to pixel is read from this one
   uniform vec3 uSnowSun;
   #ifdef SNOW_HOLE
   uniform vec4 uSnowHole;
@@ -352,7 +354,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v31-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v32-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -389,12 +391,15 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n' + (under ? '' : PATCH_VERTEX_GLSL) + '#include <common>\nuniform float uTrailStep;\nvarying float vPiste;\nvarying float vSmooth;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;' + (sink ? TRAIL_VERTEX_GLSL : '') +
+        'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n' + (under ? '' : PATCH_VERTEX_GLSL) + '#include <common>\nuniform float uTrailStep;\nvarying float vPiste;\nvarying float vSmooth;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;\nvarying vec2 vSnowNear;' + (sink ? TRAIL_VERTEX_GLSL : '') +
           (under ? '\nuniform float uSinkUnder;\n' + DRAWN_GLSL + (under.deep ? 'uniform float uHallRim;\n' + HALL_GLSL : '') : ''),
       )
       .replace(
         '#include <begin_vertex>',
         '#include <begin_vertex>\nvSmooth = step(1.5, aPiste);\nvPiste = aPiste - 2.0 * vSmooth;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
+          // (A side of the mountain lies tens of kilometres across, where a float knows only steps of 8 mm: about a pixel close by,
+          // and its slope from pixel to pixel came out as blocky speckle on the snow.)
+          `vSnowNear = vec2(vSnowSL.x - ${FACE_STRIP}.0 * floor(vSnowSL.x / ${FACE_STRIP}.0 + 0.5), vSnowSL.y);\n` +
           (under ? `if (underFiner(vSnowSL, uDrawnVertex)${under.deep ? ' || inHall(vSnowSL, uHallRim)' : ''}) transformed.y -= uSinkUnder;\n` : '') +
           (sink
             ? // The trench is real here: full depth around the rider, fading out before the patch ends.
@@ -467,7 +472,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           // at its edge (neighbouring pixels take the other way) and gave a NaN pixel now and then,
           // which the bloom spread into a black frame.
           vec2 wx = dFdx(vSnowWorld.xz), wy = dFdy(vSnowWorld.xz);
-          vec2 slx = dFdx(vSnowSL), sly = dFdy(vSnowSL);
+          vec2 slx = dFdx(vSnowNear), sly = dFdy(vSnowNear);
           float fadeC = (1.0 - vPiste) * (1.0 - clamp(abs(vRock) * 3.0, 0.0, 1.0)) * (1.0 - smoothstep(60.0, 190.0, dc)) * snowTop;
           if (fadeC > 0.01) {
             // The step grows with distance so the shadow never gets thinner than a pixel.
@@ -587,8 +592,9 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         // Glacier ice (aRock -1..0): serac faces and crevasse walls, the clear ice of render/IceMaterial.
         // Open water (aRock -2..-1, and below -2 how deep it is, 0..1 more): a tarn mirroring the sky,
         // rimmed with ice, turquoise over its shallow shelf and dark blue where it is deep.
-        // (the shore wanders a little between the mesh's vertices, so a small tarn is not a polygon)
-        float shoreWob = vRock < -0.001 ? (snowNoise(vSnowWorld.xz * 0.55) * 0.6 + snowNoise(vSnowWorld.xz * 1.9 + 7.3) * 0.4 - 0.5) * 0.7 : 0.0;
+        // (the shore wanders a little between the mesh's vertices, so a small tarn is not a polygon;
+        // up a tunnel's walls the same wander would run down in streaks)
+        float shoreWob = vRock < -0.001 && vRelief.x < 1.2 ? (snowNoise(vSnowWorld.xz * 0.55) * 0.6 + snowNoise(vSnowWorld.xz * 1.9 + 7.3) * 0.4 - 0.5) * 0.7 : 0.0;
         float waterAmt = smoothstep(1.25, 1.75, -vRock + shoreWob);
         // Tunnel ice (ice with aRelief.x 2..3): the ice of a tunnel's walls; the further past 2 the
         // thinner the roof, and the more daylight comes through it.
@@ -653,16 +659,20 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           float depthM = mix(${TRENCH_POWDER}, 0.05, vPiste) * dry * snowTopT;
           // (Read a few centimetres beside itself, this way and that as the grain of the snow goes: the
           // map is far too coarse for the ragged edge a board breaks into powder. Gone in the distance, as the grain is.)
-          vec2 trailAt = vSnowWorld.xz + (texture2D(uGrain, vSnowWorld.xz / 1.3).xy - 0.502) * 0.22;
+          // (On a steep wall a step across the map is several down the wall: all that is read over the ground counts less by as much.)
+          float level = clamp(vWorldGeoN.y, 0.0, 1.0);
+          vec2 trailAt = vSnowWorld.xz + (texture2D(uGrain, vSnowWorld.xz / 1.3).xy - 0.502) * 0.22 * level;
           vec2 t0 = trailT(trailAt);
           vec3 soft = trailSoft(trailAt, uTrailStep);
           float h0 = soft.z;
-          normal = normalize(normal - (viewMatrix * vec4(soft.x * depthM, 0.0, soft.y * depthM, 0.0)).xyz);
+          normal = normalize(normal - (viewMatrix * vec4(soft.x, 0.0, soft.y, 0.0)).xyz * depthM * level);
           trailCut = max(-h0, 0.0) * mix(1.0, 0.4, vPiste) * dry * snowTopT;
           // The low sun cannot reach the trench floor behind its sunward wall: two reads toward the
           // sun tell how far the snow there stands above the ray.
           vec2 sunXZ = uSnowSun.xz / max(length(uSnowSun.xz), 1e-3);
           float sunRise = uSnowSun.y / max(length(uSnowSun.xz), 1e-3);
+          // (and a wall that faces the sun falls away under its ray)
+          sunRise += max(0.0, dot(vWorldGeoN.xz, sunXZ)) / max(level, 0.1) * (1.0 - smoothstep(0.5, 0.8, level));
           float wall = max((trailH(vSnowWorld.xz + sunXZ * 0.2) - h0) * depthM - sunRise * 0.2, (trailH(vSnowWorld.xz + sunXZ * 0.4) - h0) * depthM - sunRise * 0.4);
           trailShade = smoothstep(-0.04, 0.28, wall) * dry * snowTopT;
           // What a turn throws out lies beside the track in crumbs, thick at the rim and ever fewer away
@@ -702,7 +712,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         vec2 windTilt = vec2(0.0);
         {
           float rd = length(cameraPosition - vSnowWorld);
-          vec2 rwx = dFdx(vSnowWorld.xz), rwy = dFdy(vSnowWorld.xz), rsx = dFdx(vSnowSL), rsy = dFdy(vSnowSL);
+          vec2 rwx = dFdx(vSnowWorld.xz), rwy = dFdy(vSnowWorld.xz), rsx = dFdx(vSnowNear), rsy = dFdy(vSnowNear);
           float rdet = rwx.x * rwy.y - rwx.y * rwy.x;
           float bare = (1.0 - vPiste) * (1.0 - vSmooth) * (1.0 - rockAmt) * (1.0 - waterAmt) * (1.0 - min(1.0, trailCut * 5.0)) * (1.0 - trailRim) * (1.0 - smoothstep(70.0, 220.0, rd));
           if (bare > 0.01 && abs(rdet) > 1e-12) {
@@ -832,7 +842,11 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           vec3 Nw = inverseTransformDirection(normal, viewMatrix);
           // Clamped at 1 too: looking straight along the normal the dot comes out a hair above 1, and
           // pow(1.0 - ndv, 3.2) of that tiny negative number is NaN (one pixel, then a black frame).
-          float ndv = clamp(dot(Nw, V), 0.0, 1.0);
+          float ndv = dot(Nw, V);
+          // (A track's rim is tilted by its map, not by the mesh: its light can face away from an eye that still sees it.
+          // All of that counted as seen edge-on and shone as one flat grey plate, so it keeps to half of what the mesh shows.)
+          float seen = 0.5 * dot(normalize(vWorldGeoN), V), bent = ndv - seen;
+          ndv = clamp(mix(ndv, 0.5 * (ndv + seen + sqrt(bent * bent + 0.02)), max(trailRim, min(1.0, trailCut * 4.0))), 0.0, 1.0);
           vec2 gwx = dFdx(vSnowWorld.xz), gwy = dFdy(vSnowWorld.xz);
           // How much direct sun reaches this pixel (falls to 0 in cast shadows).
           float sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)));

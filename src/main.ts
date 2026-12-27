@@ -3,6 +3,7 @@ import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
 import { warmBehind } from './render/WarmShaders';
 import * as THREE from 'three';
+import { DESKTOP } from './app/Desktop';
 import { Radio, stationAfter } from './audio/Radio';
 import { SoundSystem } from './audio/SoundSystem';
 import { EventBus } from './core/EventBus';
@@ -158,8 +159,8 @@ const useMenu = !tooling && params.get('menu') !== '0';
 const settings = new Settings(browserStore());
 // Automatic jump on ledges, cliff lips and kicker take-offs (?autojump=0 turns it off; scripted drivers ride without it).
 const autoPop = new AutoPop();
-/** ?throw=1: spins and flips are wound up in the crouch and thrown from the take-off, on trial. */
-const throws = params.get('throw') === '1', setupCarve = new SetupCarve();
+/** Spins and flips are wound up in the crouch and thrown from the take-off (?throw=0: driven in the air, as before). */
+const throws = params.get('throw') !== '0', setupCarve = new SetupCarve();
 autoPop.cleanAir = !autopilotMode && !virtualDriverMode;
 /** Where the rider is and how the ride stands: all that the parts of the game share about it. */
 const ride = new Ride();
@@ -197,7 +198,7 @@ if (virtualDriverMode) sound.muted = true;
 sound.volume = settings.now.sound;
 // Synthwave radio: a live stream beside the game's own sound (off in tools). M mutes both.
 const radio = new Radio();
-const setRadio = (): void => { radio.volume = settings.now.music; radio.tune(settings.now.radio && !tooling, settings.now.station); };
+const setRadio = (): void => { radio.volume = settings.now.music; radio.tune(settings.now.radio && !tooling && !DESKTOP, settings.now.station); };
 setRadio();
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
@@ -334,7 +335,7 @@ momentCue.warm((t) => renderer.initTexture(t));
 desktop.pad.moment = desktop.keys.moment = moment;
 if (touch) touch.moment = moment;
 const flowFree = params.get('flow') === '1';
-const eyePos = new THREE.Vector3();
+const eyePos = new THREE.Vector3(), lookFrom = new THREE.Matrix4();
 const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView } = buildMountainViews({
   scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
   laid: seed === START_SEED && world.shape && !trialsFrom(params).winds && params.get('laid') !== '0' ? startSections : '',
@@ -1168,6 +1169,14 @@ function renderFrame(alpha: number): void {
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);
   walking.frame(dt, walk);
   extras.frame(dt);
+  // Headset: far trees only where the picture is. In a session that is the camera of both eyes: three has the head's
+  // place for this picture already, in the rig's space (its place in the world it works out as it draws, a frame late
+  // for a head that turns fast).
+  if (renderer.xr.isPresenting) {
+    const eyes = renderer.xr.getCamera(), rig = camera.parent;
+    if (rig) { rig.updateWorldMatrix(true, false); lookFrom.multiplyMatrices(rig.matrixWorld, eyes.matrix); } else lookFrom.copy(eyes.matrix);
+    terrainView.look(lookFrom, eyes.projectionMatrix);
+  } else { camera.updateWorldMatrix(true, false); terrainView.look(camera.matrixWorld, camera.projectionMatrix); }
   renderer.info.reset();
   if (post) post.dream = flow.state === 'dream' ? 1 : 0;
   ownShade?.draw(renderer, (riderModel.root.visible ? riderModel : xr.active ? xr.rig.body : rig.pov).centre(ownShadeAt), SUN_DIR);

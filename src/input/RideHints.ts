@@ -25,21 +25,21 @@ export const HINTS: Readonly<Record<Hand, Readonly<Record<Doing, string>>>> = {
   keys: {
     steered: 'Mouse or [A] [D]  steer',
     jumped: 'Hold [Space], let go  jump',
-    turned: 'In the air  [A] [D] spin   [W] [S] flip',
+    turned: 'Hold [Space] with [A] [D] or [W] [S], let go  spin, flip',
     grabbed: 'In the air  hold [E]  grab',
     braked: 'Hold [Q]  brake',
   },
   pad: {
     steered: 'Left stick  steer',
     jumped: 'Hold [A], let go  jump',
-    turned: 'In the air  left stick  spin and flip',
+    turned: 'Hold [A], push the left stick, let go  spin, flip',
     grabbed: 'In the air  right stick  grab',
     braked: 'Hold [LT]  brake',
   },
   touch: {
     steered: 'Slide your left thumb  steer',
     jumped: 'Hold [JUMP], let go  jump',
-    turned: 'In the air  left thumb  spin and flip',
+    turned: 'Hold [JUMP], push your left thumb, let go  spin, flip',
     grabbed: 'In the air  hold [GRAB]  grab',
     braked: 'Hold [BRAKE]  brake',
   },
@@ -61,9 +61,11 @@ export class HintPlan {
   private at = -1;
 
   constructor(private readonly store: FlagStore, private readonly key = KEYS.keys) {
-    const [known, visits] = (store.get(key) ?? '').split(',').map(Number);
+    const [known, visits, thrown] = (store.get(key) ?? '').split(',').map(Number);
     this.known = known || 0;
     this.visits = visits || 0;
+    // Learned before spins and flips were thrown from the take-off: that one hint is new again, for one more visit.
+    if (this.known && !thrown) { this.known &= ~(1 << ORDER.indexOf('turned')); this.visits = Math.min(this.visits, VISITS - 1); }
   }
 
   /** Every hint followed, or shown often enough. */
@@ -87,7 +89,7 @@ export class HintPlan {
     return next;
   }
 
-  private save(visits: number): void { this.store.set(this.key, `${this.known},${visits}`); }
+  private save(visits: number): void { this.store.set(this.key, `${this.known},${visits},1`); }
 }
 
 /** One quiet line low on the screen while the first ride teaches the controls. */

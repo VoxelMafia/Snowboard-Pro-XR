@@ -1,6 +1,6 @@
 import { SurfaceNets, smooth01, type TunnelBuffers, type TunnelTile } from '../SurfaceNets';
 import { HALL_DUSK, hallGrain, iceSkin } from '../TunnelMesher';
-import { type Cave, caveField, type Lane, read, wide, wayAt, type WayName } from './Cave';
+import { type Cave, caveField, caveFloor, type Lane, read, wide, wayAt, type WayName } from './Cave';
 import { deepRows, fromCuts } from './HallCuts';
 import { lightRoof, offMiddle, roofLight } from './RoofLight';
 
@@ -94,9 +94,9 @@ export class HallMesher extends SurfaceNets {
   }
 
   protected paint(o: TunnelBuffers, v: number, s: number, l: number, _y: number, yr: number): void {
-    const u = s - this.c.sa;
+    const u = s - this.c.sa, y = this.base(s) + yr, run = this.bottom;
     o.uv[v * 2] = hallGrain(l, yr) / 4; o.uv[v * 2 + 1] = s / 4;
-    iceSkin(o, v, HIGH, 1, smooth01((fromCuts(this.c, u) - 3) / 16), HALL_DUSK);
+    iceSkin(o, v, HIGH, 1, smooth01((fromCuts(this.c, u) - 3) / 16), y - caveFloor(this.c, s, l, y, run + HIGH, run), HALL_DUSK);
     const x = l - this.c.l, over = yr + read(this.c.ways[0]!.lane.f, u);
     lightRoof(o.relief, o.rock, v, roofLight(this.c, u, x, over));
     this.mouths(o, v, u, x, over);
