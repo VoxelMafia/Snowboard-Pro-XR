@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { valueNoise2 } from '../core/Rng';
 import { SEA_GLSL } from './CloudSea';
 import { crestSnow, crests } from './CrestSnow';
+import { farDepth, inFarDepths } from './FarDepth';
 import { GULLY_GLSL, gully } from './Gullies';
 import { buildCrags } from './RockCrags';
 import { drawInView } from './RoundView';
@@ -128,6 +129,7 @@ const VERT = /* glsl */ `
     vN = normal;
     vShade = aShade;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    ${farDepth(R0)}
   }`;
 
 const FRAG = /* glsl */ `
@@ -543,8 +545,9 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
   const m = new THREE.Mesh(g, mat);
   m.frustumCulled = false;
   drawInView(m);
+  inFarDepths(m);
   m.renderOrder = -5;
   const { uSunDir, uSunCol, uSkyCol, uHaze, uVeil } = mat.uniforms as Record<string, THREE.IUniform>;
-  m.add(crestSnow(crests(posAll, detail ? 24 : 8, detail ? 0.15 : 0.4), { uSunDir: uSunDir!, uSunCol: uSunCol!, uSkyCol: uSkyCol!, uHaze: uHaze!, uVeil: uVeil!, uTime: colors.time ?? { value: 0 } }));
+  m.add(crestSnow(crests(posAll, detail ? 24 : 8, detail ? 0.15 : 0.4), R0, { uSunDir: uSunDir!, uSunCol: uSunCol!, uSkyCol: uSkyCol!, uHaze: uHaze!, uVeil: uVeil!, uTime: colors.time ?? { value: 0 } }));
   return m;
 }

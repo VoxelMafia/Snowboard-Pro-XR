@@ -1,0 +1,53 @@
+# Every pull request into integration, and integration itself: all tests, the type check and the build. Publishes nothing.
+# A pull request is tested as it would be once merged, so with everything that is on integration by then.
+name: Tests
+on:
+  pull_request:
+    branches: [integration]
+  push:
+    branches: [integration]
+permissions:
+  contents: read
+# A newer push to the same pull request ends the run of the one before. Each state of integration is tested to its end.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    name: Tests, part ${{ matrix.part }} of 6
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      # (one red part must not hide what the others would have found)
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run --shard=${{ matrix.part }}/6
+  build:
+    name: Type check and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+  # One line to look at: green only when every part above is.
+  all:
+    name: All green
+    needs: [tests, build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.tests.result }} ${{ needs.build.result }}" = "success success"

@@ -11,6 +11,8 @@ export interface Warming {
   tell?(done: number): void;
   /** What the first picture cannot do without is ready. */
   first?(): void;
+  /** All the others are. */
+  rest?(): void;
   /** False: nothing is left out of the picture meanwhile (warmBehind). */
   hide?: boolean;
 }
@@ -109,8 +111,23 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
     sent = now;
     await nextFrame();
   }
+  void Promise.all(ready.slice(needed)).finally(() => on.rest?.());
   await Promise.all(ready);
   shadowTarget.dispose();
+}
+
+/**
+ * Draws the scene once behind the loading screen, all but `without` (whose shaders are still being made): what stands in
+ * it goes to the graphics card now, while the page waits anyway, and not in the first picture, which stood still for it.
+ */
+export function drawAhead(scene: THREE.Scene, without: readonly THREE.Object3D[], draw: () => void): void {
+  const culled: THREE.Object3D[] = [], shown = without.map((o) => o.visible);
+  scene.traverseVisible((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
+  for (const o of without) o.visible = false;
+  try { draw(); } finally {
+    for (const o of culled) o.frustumCulled = true;
+    without.forEach((o, i) => { o.visible = shown[i]!; });
+  }
 }
 
 /**

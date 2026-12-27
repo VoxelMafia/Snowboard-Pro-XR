@@ -35,6 +35,17 @@ describe('the sunset side under its line', () => {
     }
   });
 
+  it('parts the same way every time: wild to the left, the crest straight on, calm to the right, and none crosses another', () => {
+    plan.def.parts.forEach((p, i) => {
+      if (p.part !== 'split') return;
+      const [wild, big, calm] = (['wild', 'big', 'calm'] as const).map((kind) => plan.ways.find((w) => w.part === i && w.def.kind === kind)!);
+      for (let s = wild!.from + 20; s < wild!.from + 150; s += 5) {
+        expect(big!.off(s) - wild!.off(s), `${p.name}, wild at ${s}`).toBeGreaterThan(0);
+        expect(calm!.off(s) - big!.off(s), `${p.name}, calm at ${s}`).toBeGreaterThan(0);
+      }
+    });
+  });
+
   it('puts nothing into a chute: they are narrow, and are ridden as they are', () => {
     for (let k = 1; k * 260 < plan.to; k++) for (let b = -3; b <= 0; b++) for (const f of own(now.features, k, b)) {
       for (let q = Math.max(1, k - 1); q <= k; q++) for (let c = b - 1; c <= b + 1; c++) for (const g of was.features.section(q, c)) {
