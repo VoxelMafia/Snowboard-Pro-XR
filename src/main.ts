@@ -26,21 +26,17 @@ import { Weather } from './living/Weather';
 import { TimePicker } from './living/TimePicker';
 import { DeckGround } from './living/LiftRails';
 import { PostFX } from './render/PostFX';
-import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
+import { bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap } from './render/TrailMap';
 import { RiderTracks } from './render/RiderTracks';
 import { WaterWake } from './render/WaterWake';
 import { markSummit } from './render/SummitMarks';
 import { BestTrack } from './render/BestTrack';
 import { GHOSTS, GhostRiders } from './render/GhostRiders';
-import { GRAB_KINDS } from './render/CrewModel';
-import { BestRun, forgetAllRuns, forgetOldRuns } from './progress/BestRun';
 import { exportRuns } from './progress/ExportRuns';
 import { Wardrobe } from './progress/Ladder';
-import { carPoints } from './progress/Level';
 import { Dress } from './render/Dress';
 import { deviceStorage, SaveDesk } from './app/SaveDesk';
-import { forgetAllTracks, forgetOldTracks } from './living/TrackMemory';
 import { startSpot } from './net/Crew';
 import { PeerNetwork } from './net/PeerNetwork';
 import { Room } from './net/Room';
@@ -49,7 +45,6 @@ import { Framing } from './menu/Framing';
 import { GameMenu } from './menu/GameMenu';
 import { DreamCamera, SaverPage, Screensaver, watchInput } from './flow/Screensaver';
 import './flow/screensaver.css';
-import { RoomGames, type GameRider } from './games/RoomGames';
 import { Competition, points } from './score/Competition';
 import { ScoreHud } from './score/ScoreHud';
 import { TrickWords } from './score/TrickWords';
@@ -95,7 +90,7 @@ import { findDreamSpot } from './flow/DreamSpot';
 import { DreamVeil } from './flow/DreamVeil';
 import { getUpSpot, type GetUpWorld } from './flow/GetUp';
 import { Wedged, wayOut } from './flow/Wedged';
-import { distanceRidden, RunFlow } from './flow/RunFlow';
+import { RunFlow } from './flow/RunFlow';
 import { SledFleet } from './sled/SledFleet';
 import { SledPark } from './sled/SledPark';
 import { SledRide } from './sled/SledRide';
@@ -103,7 +98,6 @@ import { SledTraffic } from './sled/SledTraffic';
 import { mountainWorld } from './sled/SledWorld';
 import { XRMode } from './vr/XRMode';
 import { XRSessionManager } from './vr/XRSessionManager';
-import { Arrival } from './app/Arrival';
 import { makeGlow } from './app/Glow';
 import { makeLooking } from './app/Looking';
 import { makeRiderPosed } from './app/RiderPosed';
@@ -121,22 +115,18 @@ import { makeTeaching } from './app/Teaching';
 import { watchRide } from './app/Watches';
 import { Ride } from './app/Ride';
 import { startGame } from './app/Start';
+import { makeCampaignRide } from './app/CampaignRide';
+import { makeResults } from './app/Results';
+import { makeRunsKept } from './app/RunsKept';
 import { extraFiles, Extras } from './app/Extras';
 import { makeFlying } from './app/Flying';
 import type { Game } from './app/Game';
 import { makeHeliMenu } from './app/HeliMenu';
-import { ResultCard } from './score/ResultCard';
-import { Campaign } from './campaign/Campaign';
 import { behindGap, GapWatch } from './campaign/DeepGaps';
 import { campaignWorld } from './campaign/CampaignPlacer';
-import { trialName, trialsFrom } from './dream/Trials';
-import { LineOfDay } from './campaign/LineOfDay';
-import { LocalBook } from './campaign/ScoreBook';
-import { PipeAir } from './campaign/PipeAir';
+import { trialsFrom } from './dream/Trials';
 import { StartHint } from './campaign/StartHint';
-import { TrackMarks } from './campaign/TrackMarks';
 import { CarSave } from './progress/CarSave';
-import type { HeliPeak } from './progress/Progress';
 import { MountainMap } from './app/MountainMap';
 import { SummitDecision } from './avalanche/SummitDecision';
 import { AvalancheUi } from './avalanche/AvalancheUi';
@@ -146,7 +136,7 @@ import { freeZoneOf } from './terrain/FreerideDesigner';
 import { findPad } from './input/GamepadInput';
 import { Crosshair } from './foot/Crosshair';
 import { buildMountainViews } from './app/MountainViews';
-import { roomAddress, runsFrom, wholeMountain } from './app/WhichMountain';
+import { roomAddress, wholeMountain } from './app/WhichMountain';
 import { iceWallPush } from './terrain/IceWallPush';
 import { tunnelWalls } from './terrain/TunnelWalls';
 import { stableShadows } from './render/StableShadows';
@@ -284,19 +274,12 @@ treesMakeWay(phone || quality.name === 'desktop');
 // Board tracks cut into the snow (sampled by the snow shader).
 const trailMap = new TrailMap(quality.name === 'desktop' ? 1024 : phone ? 256 : 512, 64);
 bindTrailMap(trailMap);
-// The highest-scoring run from this start stays in the snow as an older, half-filled track.
-const bestTrack = new BestTrack();
-bindBestTrack(bestTrack);
-try { forgetOldRuns(localStorage); forgetOldTracks(localStorage); } catch { /* no storage: nothing kept anyway */ }
-const bestRun = new BestRun(browserStore());
-/** Every kept best run rides along as a ghost, waiting with the rider at the start; the few nearest in sight are drawn. */
-const ghosts = new GhostRiders(spline, terrain, quality.name === 'desktop');
-ghosts.builtSnow = (s, l) => (terrain.ask(s, l) && features.kickerAt(s, l)?.land ? terrain.heightLocal(s, l) : NaN);
-// The headset's crew is a lighter cut of the same body: buckles, laces and folds nobody sees at their distance.
-void ghosts.dress();
-ghosts.view = camera;
-ghosts.floor = (s, l, y) => (features.tunnels.onSystem(s, l) ? features.tunnels.floorUnder(s, l, y + 1.5, terrain.heightLocal(s, l)) : NaN);
-scene.add(ghosts.group);
+// The best runs from each start, kept as ghosts and as a track in the snow (app/RunsKept).
+const runs = makeRunsKept({
+  params, seed, quality, spline, terrain, features, scene, camera, trailMap, physics, ride, shape: world.shape, toolRides: autopilotMode || virtualDriverMode,
+  tricks: () => tricks, campaign: () => campaign, living: () => living, rememberRide: () => rememberRide,
+});
+const { bestRun, bestTrack, ghosts, keep: keepBest } = runs;
 // Riding with friends (src/net): up to eight in a room, joined by a code or ?room=CODE.
 const room = new Room(new PeerNetwork(), seed, undefined, world.shape !== null);
 const friends = new FriendRiders(ghosts, quality.name === 'desktop');
@@ -307,9 +290,7 @@ room.onOtherMountain = (other, code, faces) => {
   return to !== null;
 };
 addEventListener('pagehide', () => room.leave());
-const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0, crashed: false };
 let rideTime = 0;
-const keepBest = (): void => { if (!ride.jumped && !autopilotMode && !virtualDriverMode) bestRun.keep(campaign.ghostScore(tricks.score)); if (!ride.jumped && rememberRide) living?.memory?.keep(); };
 // Closing the page or taking the headset off mid-run must not lose it.
 addEventListener('pagehide', keepBest);
 document.addEventListener('visibilitychange', () => { if (document.hidden) keepBest(); });
@@ -485,28 +466,13 @@ let sledPark: SledPark | null = null;
 const foot = makeFoot({
   terrain, features, room, friends, spray, desktop, trailMap, sound, xr, renderer, physics, tricks, sledPark: () => sledPark, padPlay: () => padPlay, crosshair: () => crosshair,
 });
-const lineOfDay = new LineOfDay(browserStore());
-// The campaign (src/campaign): tracks that never change on the flanks of the mountain, alone or with the room.
-const scoreBook = new LocalBook(browserStore());
-const bigWords = (text: string, small = ''): void => { competition.call(text, small); if (text.length === 1 || text === 'Go!') sound.playOneShot('takeoff', text === 'Go!' ? 0.5 : 0.3, text === 'Go!' ? 1.6 : 1, 3200); };
-const campaign = new Campaign(room, scoreBook, {
-  say: bigWords,
-  lift: () => backOnBoard(0, 8),
-  restart: () => goingTo.then(() => { if (flow.restart() && xr.active) comfort.blink(); }),
-  ride: () => goingTo.then(() => { if (menu.open) { menu.hide(); menu.onPlay?.(); } }),
-  result: (card) => {
-    if (!card) { if (!ride.over) resultCard.hide(); return; }
-    keepBest();
-    if (!virtualDriverMode) resultCard.show({ ...card, over: card.name, note: [card.earned, card.next].filter(Boolean).join('\n') });
-    if (xr.active) xr.showResult(`${card.name}  ·  ${card.title}`, [[card.main, card.stats].filter(Boolean).join('  ·  '), card.board.split('\n').slice(0, 3).join('\n'), card.earned].filter(Boolean).join('\n'));
-  },
-  counted: (track, value, seconds) => lineOfDay.finished(track, value, seconds),
-  friendAt: (slot) => { const p = friends.at[slot]; return p ? spline.project(p.x, p.z, ride.s, friendLoc)[0]! : 0; },
-  place: () => (flow.state === 'run' ? { s: ride.s, l: ride.l } : null),
-  flying: () => heliRide.active,
-  more: () => carPoints(carSave.progress.data),
+// The campaign as it is ridden, and friends' mini games (app/CampaignRide).
+const tracks = makeCampaignRide({
+  params, tooling, room, friends, competition, sound, bus, tricks, physics, ride, menu, xr, comfort, carSave, renderer, scene, origin, spline, terrain, features, foot, saver, mountains,
+  backOnBoard, placePicked: () => { sittings++; }, // (who picks a place wants that one: no dream first)
+  flow: () => flow, heliRide: () => heliRide, liftRide: () => liftRide, padPlay: () => padPlay, result: (card) => results.track(card),
 });
-carSave.progress.trackPoints = () => scoreBook.points;
+const { campaign, scoreBook, lineOfDay, games, goingTo, bigWords, again: rideAgain, rideFrom } = tracks;
 // What the levels bring: jackets, boards, snow trails (progress/Ladder). Chosen in the menu, worn in every view.
 const wardrobe = new Wardrobe(browserStore(), () => campaign.rider);
 wardrobe.allOpen = params.has('unlock');
@@ -514,22 +480,8 @@ const dress = new Dress(wardrobe, riderModel, rig.board, spray);
 wardrobe.onChange = () => dress.update();
 dress.update();
 menu.setLooks(wardrobe, (kind) => { if (kind === 'trail') spray.land(renderPos, 7, 1); });
-// Mini games by chance while friends ride the free mountain together (src/games).
-const games = new RoomGames(room, campaign.party, tricks, bus, {
-  say: bigWords, ride: () => campaign.hooks.ride(), prize: (won) => competition.prize(won), at: () => physics.state.position,
-  tick: () => { sound.playOneShot('takeoff', 0.25, 1.3, 3200); if (xr.active) xr.haptics.warn(renderer.xr.getSession(), 0.35, 0.05); else padPlay.pulse(0.3, 0.2, 0.06); },
-});
-const gameRider: GameRider = { riding: false, under: false, grounded: true, rail: false, crashed: false };
-const friendLoc = new Float64Array(2);
 const startHint = new StartHint();
 const gapWatch = new GapWatch(), wedged = new Wedged();
-/** To a track's start and back: the mountain thread lays it out before the rider is there. */
-/** The peak picked on the mountain map, until the rider stands on it. */
-let headed: { s: number; l: number } | null = null;
-const goingTo = new Arrival(() => { const at = campaign.bound ?? headed; return !at || !mountains[0] || mountains[0].there(at.s, at.l); });
-campaign.allOpen = params.has('unlock');
-const trackMarks = new TrackMarks(spline, features);
-scene.add(trackMarks.group);
 // The time of day, picked at the start before the drop (T, D-pad up, Y/B in the headset, the menu).
 // In a room only the host picks; the hour goes to everyone. The day then runs on with the distance.
 const timePick = new TimePicker();
@@ -548,15 +500,7 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyT' && !e.repeat) pickTim
 menu.onTime = pickTime;
 menu.timeOfDay(timePick.name, '');
 menu.onRestart = () => { flow.restart(); };
-// Settings > Reset ghosts: every kept run and remembered track goes; scores and progress stay.
-menu.onResetGhosts = () => {
-  try { forgetAllRuns(localStorage); forgetAllTracks(localStorage); } catch { /* no storage: nothing kept */ }
-  bestRun.forget();
-  if (living?.memory) living.memory.lines = [];
-  ghosts.show([], ride.start.s, ride.start.l);
-  bestTrack.show(null);
-  trailMap.clear();
-};
+menu.onResetGhosts = runs.forget;
 // Settings > Export ghosts: every kept run as a file, the one being ridden included.
 menu.onExportGhosts = () => { keepBest(); return exportRuns(); };
 // Settings > Save code: medals, level and best runs, to take along to another device.
@@ -604,7 +548,9 @@ function markStep(): void { last.mark(); }
 const controlToe = new THREE.Vector3();
 const gs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 
-const resultCard = new ResultCard();
+const results = makeResults({
+  ride, carSave, competition, room, tricks, xr, comfort, trailToe, trailHeel, shown: !virtualDriverMode, keepBest, debrief: () => avalanches.debrief(),
+});
 if (virtualDriverMode) {
   telemetry.el.hidden = true;
   rig.hud.showStats = false;
@@ -642,7 +588,7 @@ function placeRider(atS: number, atL: number, speed: number): void {
   chase.reset();
   lastTrail.set(Infinity, 0, 0);
   ride.over = false;
-  resultCard.hide();
+  results.hide();
   loop.restart();
   extras.placed(atS, atL);
 }
@@ -713,7 +659,6 @@ const flow = new RunFlow({
     const told = placed || autopilotMode || virtualDriverMode, own = campaign.startPoint();
     // (the calm ride has its own gentle start, wherever the helicopter was left before)
     const at = campaign.track ? own! : ride.calm && !told ? CALM_START : own ?? ride.dropAt ?? (told ? { s: startS, l: startL } : carSave.startPoint());
-    const run = campaign.track ? `track.${campaign.current}` : runsFrom(seed, !!world.shape, at) + trialName(trialsFrom(params));
     heliRide.end();
     leaveLift();
     ride.start = at;
@@ -721,13 +666,7 @@ const flow = new RunFlow({
     ride.jumped = false;
     ride.atHeli = false;
     heliStop?.begin();
-    // (runs from before the mountain had every face come along where its snow is still the same)
-    const shape = world.shape, earlier = shape && !campaign.track ? { key: runsFrom(seed, false, at), fits: (s: number, l: number) => shape.asBefore(s, l) } : null;
-    const toBeat = bestRun.begin(run, earlier);
-    living?.begin(run, earlier);
-    bestTrack.show(toBeat[0] ?? null);
-    trailMap.clear(); // fresh snow: no track of the last run lies ahead of anyone
-    ghosts.show(toBeat, at.s, at.l);
+    runs.begin(at);
     // In a room every rider has a start spot of their own, side by side across the hill.
     placedSpot = room.spot;
     if (at.s === SPAWN_S && at.l === SPAWN_L) markSummit(riderTracks, (s, l, out) => spline.toWorldXZ(s, l, out), at.s, at.l);
@@ -735,11 +674,9 @@ const flow = new RunFlow({
     if (campaign.track || ride.calm) sledPark?.clear(); else if (!pilot.jumping) { sledRide?.forget(); sledPark?.begin(at.s, at.l); }
     placeRider(at.s, startSpot(getUpWorld, at.s, at.l, room.spot, getUpGs), autopilotMode || virtualDriverMode ? 6 : -1);
     if (flatSource instanceof Autopilot) { flatSource.line = campaign.track ? (s) => campaign.run!.middle(s) : null; flatSource.stylish = autoPop.cleanAir = campaign.track !== null; setAutoPop(); }
-    trackMarks.show(campaign.track);
     timePick.own = campaign.track?.def.day ?? -1;
     if (weather) weather.own = campaign.track ? campaign.track.def.snow ?? 0 : -1;
-    competition.over = campaign.track ? campaign : null;
-    campaign.begin();
+    tracks.begin();
     ride.easy = !campaign.track || vrRide.firstMinute;
     setAutoPop();
     if (campaign.track || ((placed || autopilotMode || virtualDriverMode) && !params.has('car')) || ride.calm) carSave.idle(); else carSave.beginRun(at.s, at.l);
@@ -859,7 +796,6 @@ function fallYawAt(s: number, l: number): number { const h = spline.heading(s, l
 const INTO_LINE = 0.55;
 /** Speed back on the board, m/s: most of the speed the fall began at is kept, so the line rolls on instead of starting from a stand. */
 function getUpSpeed(fallSpeed: number): number { return Math.max(8, Math.min(15, fallSpeed * 0.7)); }
-const trackSample = { s: 0, l: 0, holding: false, grounded: false, onRail: false, crashed: false, score: 0 }, trackLoc = new Float64Array(2), pipeAir = new PipeAir(spline, terrain);
 const flowSignals = { crashed: false, settled: false, lying: false, crashTime: 0, holding: false, fatal: false };
 const loop = new GameLoop({
   // After a hitch at most 6 steps are caught up: 30 at once made the next frame late as well.
@@ -932,17 +868,7 @@ const loop = new GameLoop({
     TrickTracker.stance = xr.active && xr.input.stance.side !== 'regular' ? -1 : 1;
     if (!fallen) tricks.update(dt, physics.lastCarving, physics.butter);
     physics.bindings.charged = tricks.energy >= 1 || flowFree;
-    if (campaign.track && (flow.state === 'hold' || flow.state === 'run' || flow.state === 'crash')) {
-      const st = physics.state;
-      trackSample.holding = st.holding; trackSample.grounded = st.grounded; trackSample.onRail = st.rail !== null; trackSample.crashed = fallen; trackSample.score = tricks.score;
-      spline.project(st.position.x, st.position.z, ride.s, trackLoc);
-      trackSample.s = trackLoc[0]!; trackSample.l = trackLoc[1]!;
-      // (a combo ridden over the finish line counts: there is no more snow to end it on)
-      if (trackSample.s >= campaign.track.finish && !fallen && !campaign.done) { tricks.bank(); trackSample.score = tricks.score; }
-      if (!st.grounded && !st.crashed) pipeAir.step(dt, campaign.track, trackSample.s, trackSample.l, st.position.y, st.velocity);
-      campaign.scripted = (tooling && !params.has('count')) || saver.on; // (?count: the autopilot's runs count, for tests)
-      campaign.step(dt, trackSample);
-    }
+    tracks.step(dt, fallen);
     if (!campaign.track && flow.state === 'run' && gapWatch.step(dt, ride.s, ride.l, physics.state.grounded && !physics.state.rail && !fallen, terrainHeight)) backOnBoard(0, 8);
     // (in a tunnel there is a way on, and no roof to be put on)
     else if (!campaign.track && flow.state === 'run' && wedged.step(dt, ride.s, ride.l, physics.shoving && !fallen && !ride.inTunnel) && wayOut(getUpWorld, ride.s, ride.l, getUpGs, getUpAt)) backOnBoard(getUpAt[2]!, 8, getUpAt);
@@ -965,23 +891,7 @@ const loop = new GameLoop({
     if (!avalanches.slide.swimming) flow.update(dt, flowSignals);
   },
   render: (a) => renderFrame(a),
-  onRunEnd: () => {
-    ride.over = true;
-    keepBest();
-    ride.overAt = performance.now();
-    if (carSave.runEnded(xr.active)) {
-      // Saved at the car: its own card (marks, level, heli peaks) replaces the result line.
-      if (xr.active) { comfort.resume(); xr.showResult('Run saved', 'Look at a peak, raise a hand to fly'); }
-      return;
-    }
-    competition.update(room, 1);
-    const ended = { title: tricks.bailText ?? 'Run over', stats: `${points(distanceRidden(ride.s, ride.fromS))} m  ·  ${points(tricks.score)} points`, board: competition.summary(), note: avalanches.debrief() };
-    if (!virtualDriverMode) resultCard.show(ended);
-    // In the headset the page can't be seen: the card floats in front of the rider and the view comes back.
-    if (xr.active) { comfort.resume(); xr.showResult(ended.title, [ended.stats, ended.board, ended.note].filter(Boolean).join('\n')); }
-    trailToe.break();
-    trailHeel.break();
-  },
+  onRunEnd: results.runOver,
 });
 
 // --- Per-frame (render) ----------------------------------------------------------------------
@@ -1015,20 +925,7 @@ function renderFrame(alpha: number): void {
   const underWay = !ride.over && (flow.state === 'run' || flow.state === 'crash');
   const rideDt = Math.max(0, s.time - rideTime);
   rideTime = s.time;
-  if (underWay) {
-    rideSample.s = ride.s;
-    rideSample.l = ride.l;
-    rideSample.down = s.grounded && !s.rail && !s.crashed;
-    rideSample.crashed = s.crashed;
-    rideSample.time = s.time;
-    rideSample.y = s.position.y + physics.sinkDistance - spline.y(ride.s);
-    rideSample.yaw = Math.atan2(s.forward.x, -s.forward.z);
-    rideSample.flip = s.flipAngle;
-    rideSample.edge = s.edgeAngle;
-    rideSample.grab = s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
-    rideSample.rail = s.rail ? (s.rail.style === 'boardslide' ? 2 : 1) : 0;
-    if (!ride.jumped) bestRun.record(rideSample);
-  }
+  if (underWay) runs.record();
   // The best line lies behind the best ghost as it rides it, and nowhere without one (in a room, or a line kept untimed).
   bestTrack.update(ride.s, room.count === 0 ? ghosts.lineEnd() : -Infinity);
   // Well behind what anything still asks about (an avalanche's crown, zones just ridden through): a
@@ -1116,14 +1013,7 @@ function renderFrame(alpha: number): void {
   if (!xr.active && ride.view === 'first') rig.turnView(trickView);
   crew.update(dt, frameNow);
   competition.update(room, dt);
-  campaign.frame(dt, competition.comboText);
-  gameRider.under = flow.state === 'run' || flow.state === 'crash';
-  gameRider.riding = (gameRider.under || flow.state === 'hold') && !foot.active && !heliRide.active && !liftRide.active;
-  gameRider.grounded = s.grounded; gameRider.rail = !!s.rail; gameRider.crashed = s.crashed;
-  games.frame(dt, !campaign.track, gameRider);
-  if (!campaign.track) competition.over = games.words;
-  goingTo.frame();
-  trackMarks.update(origin);
+  tracks.frame(dt);
   if (scoreHud) {
     const on = scoreOn && !menu.open && !flow.dreaming;
     scoreHud.update(now / 1000, on && !xr.active, on && (xr.active || scoreQuads));
@@ -1407,8 +1297,6 @@ function openMenu(): void {
   desktop.letGo();
   menu.show(room.state === 'in' ? 'friends' : 'ride', !(flow.state === 'hold' && physics.state.holding));
 }
-/** Another go from the top: alone at once, on a track with friends when they are in. */
-const rideAgain = (): boolean => campaign.again() || flow.restart();
 /** Out of the menu, by whichever entry: full screen on a phone, sound (only a press may start it), the riding view. */
 function outOfMenu(): void {
   touch?.goFull();
@@ -1431,20 +1319,8 @@ menu.onPlay = () => {
   if (physics.state.holding) desktop.setDropIn(true);
   campaign.play();
 };
-/** Free from a peak's top: from the mountain map, or the helicopter's board in the headset. */
-function rideFrom(p: HeliPeak): void {
-  carSave.progress.pickPeak(p.id);
-  ride.dropAt = null;
-  campaign.leave();
-  headed = p;
-  sittings++; // (who picks a place wants that one: no dream first)
-  goingTo.then(() => { headed = null; if (flow.restart() && xr.active) comfort.blink(); });
-  goingTo.then(() => { if (menu.open) { menu.hide(); menu.onPlay?.(); } });
-}
 const mountainMap = world.shape && useMenu ? new MountainMap(world, seed, quality.name !== 'desktop', campaign, carSave.progress, { rider: () => (flow.state === 'run' && !flow.dreaming ? { s: ride.s, l: ride.l } : null), peak: rideFrom }) : null;
-campaign.open(params.has('today') ? lineOfDay.track.id : params.get('track'));
-goingTo.frame(true); // (the start picture is still up: the place is laid out behind it)
-menu.setTracks(campaign, lineOfDay);
+tracks.open();
 if (mountainMap) menu.setMap(mountainMap);
 menu.setGames(games);
 settings.onChange = (what) => {
