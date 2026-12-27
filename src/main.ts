@@ -144,7 +144,6 @@ import { ResultCard } from './score/ResultCard';
 import { Campaign } from './campaign/Campaign';
 import { behindGap, GapWatch } from './campaign/DeepGaps';
 import { campaignWorld } from './campaign/CampaignPlacer';
-import { SplitLights } from './dream/SplitLights';
 import { trialName, trialsFrom } from './dream/Trials';
 import { LineOfDay } from './campaign/LineOfDay';
 import { LocalBook } from './campaign/ScoreBook';
@@ -830,8 +829,6 @@ scene.add(tunnelProps.group);
 const iceView = world.shape ? new IceWallView({ walls: (k, b) => features.iceWalls(k, b), ready: (k, b) => !features.walled(features.bandCenter(b)) || features.sectionReady(k, b) }, terrain, spline,
   { desktop: quality.name === 'desktop', shadows: quality.name === 'desktop', sectionLength: features.sectionLength, band: BAND }) : null;
 if (iceView) scene.add(iceView.group);
-const splitLights = world.shape && trialsFrom(params).lines ? new SplitLights({ spline, terrain, features }) : null;
-if (splitLights) scene.add(splitLights.mesh);
 if (params.has('debug')) Object.assign(window, { __lifts: chairLift, __gondola: gondola, __vehicles: vehicles });
 // Northern lights after dark (?aurora=0 off).
 const aurora = params.get('aurora') === '0' ? null : new Aurora(SUN_DIR);
@@ -1715,7 +1712,6 @@ function renderFrame(alpha: number): void {
   kickerView.update(riderS, riderL);
   tunnelProps.update(riderS, riderL);
   iceView?.update(riderS, riderL);
-  splitLights?.update(dt, riderS, riderL, origin);
   carSave.frame(dt, riderS, riderL, origin, xr.active);
 
   renderPos.lerpVectors(prevPos, s.position, alpha).sub(origin);
