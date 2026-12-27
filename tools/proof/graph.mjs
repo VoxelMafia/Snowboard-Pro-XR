@@ -22,10 +22,15 @@ export function graph(root) {
       const at = slash(path.normalize(p.startsWith('.') ? path.join(path.dirname(f), p) : p));
       const from = p.startsWith('.') ? [at, slash(path.normalize(p))] : [at];
       for (const a of from) {
-        const hit = ENDS.map((e) => a + e).find(isFile); 
+        const hit = ENDS.map((e) => a + e).find(isFile);
         // (packages: the lock file stands for them, whether they are installed here or not)
         if (hit && !hit.startsWith('..') && !hit.startsWith('node_modules/')) out.add(hit);
       }
+    }
+    // (import.meta.glob: whatever lies in that folder now)
+    for (const [, dir, end] of code.matchAll(/import\.meta\.glob[^(]*\(\s*['"](\.{1,2}\/[^'"*]*)\*+(?:\/\*)?([^'"*]*)['"]/g)) {
+      const at = slash(path.normalize(path.join(path.dirname(f), dir)));
+      for (const n of fs.readdirSync(path.join(root, at), { recursive: true }).map((x) => slash(String(x))).sort()) if (n.endsWith(end) && isFile(at + n)) out.add(at + n);
     }
     return out;
   }
