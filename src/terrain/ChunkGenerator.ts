@@ -32,6 +32,8 @@ export interface ChunkOptions {
   tubeSnow?: (s: number, l: number) => SurfaceType;
   /** Is this point the take-off of a built jump? */
   lipAt?: (s: number, l: number) => boolean;
+  /** Snow standing on the heightfield (see ChunkGenerator.wedgeAt): for a generator that is handed its chunks and never decorates one itself. */
+  wedgeAt?: (s: number, l: number) => number;
   /** Is (s, l) on a lip nobody is to pop off by itself? */
   softLipAt?: (s: number, l: number) => boolean;
   /** Where two faces of the mountain meet (MountainShape): heights there are worked out exactly, so both sides agree. */
@@ -101,6 +103,7 @@ export class ChunkGenerator implements Ground {
     this.decorateSteps = opts.decorateSteps;
     this.surfaceAt = opts.surfaceAt;
     this.depthAt = opts.depthAt;
+    this.wedgeAt = opts.wedgeAt ?? null;
     this.lipAt = opts.lipAt;
     this.softLipAt = opts.softLipAt;
     this.floorUnder = opts.floorUnder;
@@ -112,6 +115,8 @@ export class ChunkGenerator implements Ground {
 
   private readonly surfaceAt: ((s: number, l: number) => SurfaceType) | undefined;
   private readonly depthAt: ((s: number, l: number) => number) | undefined;
+  /** What stands on the heightfield with edges sharper than its grid, m: the kickers' wedges (FeaturePlacer.kickerWedge; its decorate pass sets this). */
+  wedgeAt: ((s: number, l: number) => number) | null;
   private readonly lipAt: ((s: number, l: number) => boolean) | undefined;
   private readonly softLipAt: ((s: number, l: number) => boolean) | undefined;
   private readonly floorUnder: ((s: number, l: number, y: number, h: number) => number) | undefined;
@@ -312,8 +317,8 @@ export class ChunkGenerator implements Ground {
     // The snowpack is the top of the rideable surface, not only a drag coefficient.
     // This same height feeds collision, normals, and the renderer so deep powder has visible,
     // carveable volume instead of the rider appearing to skim a bare heightfield.
-    const depth = this.depthAt?.(s, l) ?? 0;
-    return this.spline.y(s) + this.offsetAt(s, l) + depth;
+    const depth = this.depthAt?.(s, l) ?? 0, ground = this.offsetAt(s, l); // (first: laying a chunk out says whose wedges stand on it)
+    return this.spline.y(s) + ground + depth + (this.wedgeAt === null ? 0 : this.wedgeAt(s, l));
   }
 
   sample(x: number, z: number, out: GroundSample): GroundSample {

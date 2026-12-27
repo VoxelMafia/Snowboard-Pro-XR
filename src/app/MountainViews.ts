@@ -43,13 +43,13 @@ export function buildMountainViews(deps: MountainViewDeps) {
   scene.add(terrainView.group);
   // Real trench geometry under the rider (?trench=0 falls back to the shaded flat track).
   const powderPatch = params.get('trench') === '0' ? null
-    : quality.name === 'desktop' ? new PowderPatch(terrainView, trailMap, seed, 14, 24) : new PowderPatch(terrainView, trailMap, seed, 8, 16, 6);
+    : quality.name === 'desktop' ? new PowderPatch(terrainView, trailMap, seed, 14, 24, Infinity, features) : new PowderPatch(terrainView, trailMap, seed, 8, 16, 6, features);
   if (powderPatch) scene.add(powderPatch.mesh);
   // Terrain LOD: a coarse far ring round the fine near ring and tucked just under its edge.
   // The far ring samples the mountain on its own coarse grid. Reading it through the 1 m physics
   // chunks generated (and then evicted) hundreds of them per row: a long stall at start and a hitch
   // every time a far row streamed in.
-  const farTerrain = new ChunkGenerator(spline, { seed, cell: quality.farCell, width: 800, decorate, decorateSteps, seam: world.shape });
+  const farTerrain = new ChunkGenerator(spline, { seed, cell: quality.farCell, width: 800, decorate, decorateSteps, wedgeAt: features.kickerWedge, seam: world.shape });
   const farView = quality.farAhead > 0 && safeLevel < 2
     ? new TerrainRenderer(farTerrain, features, {
         // The wide far ring runs alongside the near ring too, or the slope ends in the air beside the rider.
@@ -106,9 +106,8 @@ export function buildMountainViews(deps: MountainViewDeps) {
   carSave.attach(scene, terrain, quality.name === 'desktop');
   scene.add(railView.group);
   // Backcountry kickers: blue paint on every lip, and a snow wedge where the coarse far ring would lose one.
-  const kickerView = new KickerRenderer(features, terrain, quality.nearCell, terrainView.covered,
+  const kickerView = new KickerRenderer(features, terrain, terrainView.covered,
     (quality.nearAhead + Math.max(0, quality.farAhead)) * terrain.chunkLength, quality.name === 'desktop' ? 800 : 400, quality.name === 'desktop' ? 24 : 12, terrainView);
-  kickerView.useSnow(terrainView.material);
   scene.add(kickerView.group);
   // The caves' vaults and snow lids: they push, never kill.
   // Sections (kickers, monster, wild layer) are laid out on the mountain thread before they come into view.

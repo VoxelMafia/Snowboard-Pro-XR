@@ -19,6 +19,8 @@ import type { HeightFn } from './Tunnels';
 export interface TunnelBuffers {
   pos: Float32Array; normal: Float32Array; uv: Float32Array; piste: Float32Array;
   rock: Float32Array; relief: Float32Array; color: Float32Array;
+  /** The kickers' marked edges, four bytes a vertex (terrain/Dye). */
+  dye?: Uint8Array;
 }
 
 export interface TunnelTile {

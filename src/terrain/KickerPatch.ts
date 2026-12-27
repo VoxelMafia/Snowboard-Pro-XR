@@ -1,5 +1,6 @@
 import { wedgeHalf } from './BackcountryKickers';
 import type { FeaturePlacer } from './FeaturePlacer';
+import { packDye } from './Dye';
 import type { LipRows } from './LipRows';
 import type { TunnelBuffers, TunnelPatch, TunnelTile } from './TunnelMesher';
 
@@ -24,11 +25,14 @@ const FINE = 0.3;
  */
 const FAR_ERR = 0.015;
 /** And while the light on it stays (the normals within this of the drawn surface's, as a length), and the packed snow's edge. */
-const FAR_TURN = 0.06, FAR_PACK = 0.08;
+const FAR_TURN = 0.06, FAR_PACK = 0.08, FAR_DYE = 16;
 /** Kickers laid finer in one tile at most (each its own box). */
 export const MAX_BOXES = 4;
 const W = new Float64Array(2);
 const W2 = new Float64Array(2);
+const E = new Float32Array(3);
+/** Two steps of 0.1 m that differ by more than this lie either side of an edge, m. */
+const BREAK = 0.12;
 
 /** New vertices, and triangles at most, of a box of Ni x Nj grid quads laid n times as fine. */
 const vertsOf = (Ni: number, Nj: number, n: number): number => (Ni * n - 1) * (Nj * n - 1);
@@ -153,7 +157,7 @@ export class KickerPatcher {
         if (onGridRow && onGridCol) {
           node[p * Q + q] = gi * nl + gj;
           // (a grid vertex inside the box: only the patch uses it, so it takes the fine normal and mask)
-          if (p > 0 && p < P - 1 && q > 0 && q < Q - 1) this.writeSurface(t, out, gi * nl + gj, this.row(s0 + gi * cell, l0 + gj * cell, cell / n), l0 + gj * cell);
+          if (p > 0 && p < P - 1 && q > 0 && q < Q - 1) this.laid(t, out, gi * nl + gj, s0 + gi * cell, l0 + gj * cell, cell / n);
           continue;
         }
         // (the box's edge carries only the grid's own vertices: the ring inside is zipped to them)
@@ -164,7 +168,7 @@ export class KickerPatcher {
         // Attributes the grid smooths over its cell (tint, relief) from the grid round it.
         const i0 = Math.min(ns - 2, gi), j0 = Math.min(nl - 2, gj), ws = (p % n) / n, wl = (q % n) / n;
         bilerpVertex(out, v, i0 * nl + j0, nl, ws, wl);
-        this.writeSurface(t, out, v, this.row(s, l, cell / n), l);
+        this.laid(t, out, v, s, l, cell / n);
       }
     }
     let tris = tri0;
@@ -207,7 +211,7 @@ export class KickerPatcher {
    * in, until none is off by more than allowed.
    */
   private layFar(o: TunnelBuffers, P: number, Q: number, n: number): void {
-    const node = this.node, pos = o.pos, nrm = o.normal, pack = o.piste;
+    const node = this.node, pos = o.pos, nrm = o.normal, pack = o.piste, dye = o.dye;
     if (this.keep.length < P + Q) { this.keep = new Uint8Array(P + Q); this.rows = new Int32Array(P + Q); this.cols = new Int32Array(P + Q); }
     const keep = this.keep, R = this.rows, C = this.cols;
     keep.fill(0, 0, P + Q);
@@ -226,6 +230,8 @@ export class KickerPatcher {
         m = Math.max(m, Math.abs(pos[k * 3 + x]! - (pos[a * 3 + x]! * wa + pos[b * 3 + x]! * wb + pos[d * 3 + x]! * wd + pos[e * 3 + x]! * we)) / FAR_ERR,
           Math.abs(nrm[k * 3 + x]! - (nrm[a * 3 + x]! * wa + nrm[b * 3 + x]! * wb + nrm[d * 3 + x]! * wd + nrm[e * 3 + x]! * we)) / FAR_TURN);
       }
+      // (and the blue edge keeps its width)
+      if (dye) for (let x = 0; x < 3; x++) m = Math.max(m, Math.abs(dye[k * 4 + x]! - (dye[a * 4 + x]! * wa + dye[b * 4 + x]! * wb + dye[d * 4 + x]! * wd + dye[e * 4 + x]! * we)) / FAR_DYE);
       return m;
     };
     let nr = 0, nc = 0;
@@ -282,7 +288,12 @@ export class KickerPatcher {
     this.farN = at;
   }
 
-  private row(s: number, l: number, step: number): number { return this.lips ? this.lips.at(s, l, step, true) : s; }
+  /** The fine node at (s, l) of rows and columns `step` metres apart, moved onto the kicker's edges where one runs close by. */
+  private laid(t: TunnelTile, o: TunnelBuffers, v: number, s: number, l: number, step: number): void {
+    if (!this.lips) { this.writeSurface(t, o, v, s, l); return; }
+    const across = this.lips.across(s, l, step);
+    this.writeSurface(t, o, v, this.lips.at(s, across, step, true), across);
+  }
 
   /** Position, normal and packed-snow mask of an inner fine node, from the ridden height. */
   private writeSurface(t: TunnelTile, o: TunnelBuffers, v: number, s: number, l: number): void {
@@ -290,9 +301,11 @@ export class KickerPatcher {
     this.toWorldXZ(s, l, W);
     const x = W[0]!, z = W[1]!;
     o.pos[v * 3] = x - t.ox; o.pos[v * 3 + 1] = h - t.oy - t.yBias; o.pos[v * 3 + 2] = z - t.oz;
-    // Normal from the height itself, a fine step either way (no shading line where the grid takes over).
+    // Normal from the height itself, a fine step either way (no shading line where the grid takes over). Beside an edge
+    // only the step that keeps off the wall counts: the ramp is lit flat right up to it. (The walls and the face are lit
+    // by their own triangles: SnowMaterial.)
     const e = 0.1;
-    const gs = (this.height(s + e, l) - this.height(s - e, l)) / (2 * e), gl = (this.height(s, l + e) - this.height(s, l - e)) / (2 * e);
+    const gs = slope(this.height(s - e, l), h, this.height(s + e, l)) / e, gl = slope(this.height(s, l - e), h, this.height(s, l + e)) / e;
     this.toWorldXZ(s + 1, l, W2);
     let tsx = W2[0]! - x, tsz = W2[1]! - z;
     const ts = Math.hypot(tsx, tsz) || 1; tsx /= ts; tsz /= ts;
@@ -306,11 +319,18 @@ export class KickerPatcher {
     const nn = Math.hypot(nx, ny, nz) || 1;
     o.normal[v * 3] = nx / nn; o.normal[v * 3 + 1] = ny / nn; o.normal[v * 3 + 2] = nz / nn;
     o.uv[v * 2] = l / 4; o.uv[v * 2 + 1] = s / 4;
-    // Packed and hand-smoothed on the ramp and walls (2 + amount: no corduroy, see TileBaker).
+    // Packed and hand-smoothed on the ramp and walls (below 0: no corduroy, see TileBaker).
     const g = this.features.groomed(s, l), kp = this.features.kickerPacked(s, l);
-    o.piste[v] = kp > g ? 2 + kp : g;
+    o.piste[v] = kp > g ? -kp : g;
     o.rock[v] = 0;
+    if (o.dye) packDye(o.dye, v, this.features.kickerEdge(s, l, E));
   }
+}
+
+/** What the height does over a step, from its values a step before, at and a step after a point: where it breaks on one side, the other side's. */
+function slope(before: number, at: number, after: number): number {
+  const a = at - before, b = after - at;
+  return Math.abs(a - b) < BREAK ? (a + b) / 2 : Math.abs(a) < Math.abs(b) ? a : b;
 }
 
 /** Tint and relief of the grid cell whose first vertex is a (row stride nl), at (ws, wl) in it. */

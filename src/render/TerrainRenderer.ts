@@ -88,6 +88,9 @@ interface Slot {
   top: number;
 }
 
+/** The attribute that carries the kickers' marked edges (terrain/Dye). */
+const DYE = 'aDye';
+
 /** Copies item i of `from` to place n of `to` (no subarray: this runs thousands of times while riding). */
 function copyItem(to: Float32Array, n: number, from: Float32Array, i: number, size: number): void {
   for (let k = 0; k < size; k++) to[n * size + k] = from[i * size + k]!;
@@ -264,7 +267,7 @@ export class TerrainRenderer {
   readonly grid: TileGrid;
   private readonly layout: TileLayout;
   /** Where each of a slot's attributes lies in a baked tile. */
-  private readonly attrsAt: readonly number[];
+  private readonly attrsAt: number[];
   private readonly wanted = new Set<number>();
   private readonly inRange = new Set<number>();
   private readonly tileWidth: number;
@@ -362,6 +365,7 @@ export class TerrainRenderer {
     };
     const at = (this.layout = tileLayout(this.grid));
     this.attrsAt = [at.position, at.normal, at.uv, at.piste, at.rock, at.relief, at.color];
+    if (kickerCap > 0) this.attrsAt.push(at.dye);
     this.makeSlot = () => {
       const g = new THREE.BufferGeometry();
       const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), piste = new Float32Array(nv), color = new Float32Array(nv * 3), rock = new Float32Array(nv), relief = new Float32Array(nv * 2);
@@ -372,6 +376,14 @@ export class TerrainRenderer {
       g.setAttribute('aRock', new THREE.BufferAttribute(rock, 1));
       g.setAttribute('aRelief', new THREE.BufferAttribute(relief, 2));
       g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+      // (the kickers' blue edges, terrain/Dye: only where kickers are drawn finer. Without it the snow has none)
+      const names = ['position', 'normal', 'uv', 'aPiste', 'aRock', 'aRelief', 'color'];
+      if (kickerCap > 0) {
+        const dye = new THREE.BufferAttribute(new Uint8Array(nv * 4), 4, true);
+        dye.name = DYE;
+        g.setAttribute(DYE, dye);
+        names.push(DYE);
+      }
       g.setIndex(index);
       g.setDrawRange(0, this.gridIndices);
       if (this.joined) for (const name in g.attributes) g.setAttribute(name, this.joined.part(name, this.slots.length));
@@ -380,7 +392,7 @@ export class TerrainRenderer {
       mesh.visible = false;
       if (!this.joined) this.group.add(mesh);
       this.slots.push({
-        mesh, ownIndex: null, kickerFar: null, index: -1, li: 0, attrs: ['position', 'normal', 'uv', 'aPiste', 'aRock', 'aRelief', 'color'].map((name) => g.getAttribute(name) as THREE.BufferAttribute),
+        mesh, ownIndex: null, kickerFar: null, index: -1, li: 0, attrs: names.map((name) => g.getAttribute(name) as THREE.BufferAttribute),
         treeMats: new Float32Array(this.treeCap * 16), treeCols: new Float32Array(this.treeCap * 3), treeSL: new Float32Array(this.treeCap * 2), treeBirch: new Float32Array(this.treeCap), treeN: 0,
         rockMats: new Float32Array(ROCK_CAP * 16), rockCols: new Float32Array(ROCK_CAP * 3), rockKind: new Float32Array(ROCK_CAP), rockN: 0, top: Infinity,
       });
@@ -780,7 +792,8 @@ export class TerrainRenderer {
     const tv = d[TILE.tunnelVerts]!, used = this.ns * this.nl + (tv > 0 ? this.cragCap + tv : d[TILE.crags]!);
     for (let i = 0; i < slot.attrs.length; i++) {
       const a = slot.attrs[i]!, n = used * a.itemSize;
-      copyFloats(a.array as Float32Array, d, this.attrsAt[i]!, n);
+      if (a.name === DYE) (a.array as Uint8Array).set(new Uint8Array(d.buffer, d.byteOffset + 4 * this.attrsAt[i]!, n));
+      else copyFloats(a.array as Float32Array, d, this.attrsAt[i]!, n);
       a.clearUpdateRanges();
       a.addUpdateRange(0, n);
       a.needsUpdate = true;

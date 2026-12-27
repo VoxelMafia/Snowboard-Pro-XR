@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { createSnowMaterial } from './SnowMaterial';
 import { coarsen } from '../heli/HighView';
+import { wedgeHalf } from '../terrain/BackcountryKickers';
+import type { FeaturePlacer } from '../terrain/FeaturePlacer';
 import type { TerrainRenderer } from './TerrainRenderer';
 import type { TrailMap } from './TrailMap';
 
@@ -9,6 +11,8 @@ const FIELDS = [
   ['position', 3, 0], ['aPiste', 1, 3], ['normal', 3, 4], ['aRock', 1, 7], ['color', 3, 8], ['uv', 2, 12], ['aRelief', 2, 14],
 ] as const;
 const STRIDE = 16;
+/** Kickers left out of the patch at a time: more never stand under it. */
+const HOLES = 3;
 
 /**
  * Real depth for the board's track. The terrain mesh is far too coarse (2 m cells) to sink a
@@ -26,6 +30,9 @@ const STRIDE = 16;
  * the old flat surface never covers the trench and the seam cannot crack. One draw call.
  * The vertices are fixed on the slope (the patch re-centres in whole terrain cells), so the
  * trench does not swim as the rider moves.
+ *
+ * Kickers are left out: the terrain lays its own grid finer there (KickerPatch), and the plain grid under this one would
+ * put a melted wedge over the sharp one just as the rider comes to it. Their snow is packed, no trench is cut in it.
  */
 export class PowderPatch {
   readonly mesh: THREE.Mesh;
@@ -36,6 +43,8 @@ export class PowderPatch {
   /** Hidden by the game (near a tunnel, whose mouths the plain grid would close). */
   hidden = false;
   private builtJ = NaN;
+  /** What of the slope the patch leaves out: sMin, sMax, lMin, lMax each. */
+  private readonly holes = Array.from({ length: HOLES }, () => new THREE.Vector4());
   private readonly builtOrigin = new THREE.Vector3(NaN, 0, 0);
   /** Distance from the rider the patch is guaranteed to reach, metres. */
   readonly reach: number;
@@ -45,7 +54,7 @@ export class PowderPatch {
    * @param sub fine cells per terrain cell
    * @param fine metres round its middle in which all of them are drawn; further out, where no track is deep, every other one
    */
-  constructor(private readonly terrain: TerrainRenderer, private readonly trail: TrailMap, seed: number, private readonly cells: number, sub: number, fine = Infinity) {
+  constructor(private readonly terrain: TerrainRenderer, private readonly trail: TrailMap, seed: number, private readonly cells: number, sub: number, fine = Infinity, private readonly features: FeaturePlacer | null = null) {
     const n = cells * sub + 1;
     const g = new THREE.BufferGeometry();
     // Never read (the shader makes its own): without a normal three would shade every triangle flat.
@@ -67,7 +76,7 @@ export class PowderPatch {
       k = coarsen(idx, k, n, n, out, 2, (i, j) => Math.hypot(i - mid, j - mid) * step < fine);
       g.setIndex(new THREE.BufferAttribute(out.slice(0, k), 1));
     } else g.setIndex(new THREE.BufferAttribute(idx, 1));
-    const mat = createSnowMaterial(seed, undefined, { table: this.table, cells, sub, step: terrain.grid.cell / sub });
+    const mat = createSnowMaterial(seed, features ? this.holes : undefined, { table: this.table, cells, sub, step: terrain.grid.cell / sub });
     mat.stencilWrite = true;
     mat.stencilRef = 1;
     mat.stencilFunc = THREE.AlwaysStencilFunc;
@@ -139,6 +148,27 @@ export class PowderPatch {
       }
     }
     this.table.needsUpdate = true;
+    this.cut(i0, j0);
     return true;
+  }
+
+  /** Leaves out the kickers that stand under the patch, by the very cells the terrain lays finer (KickerPatcher.collect). */
+  private cut(i0: number, j0: number): void {
+    const fp = this.features;
+    if (!fp) return;
+    const { cell } = this.terrain.grid, size = this.cells * cell, s0 = i0 * cell, l0 = j0 * cell;
+    let n = 0;
+    for (let k = Math.floor(s0 / fp.sectionLength) - 1; k <= Math.floor((s0 + size) / fp.sectionLength); k++) {
+      for (let b = fp.bandOf(l0) - 1; b <= fp.bandOf(l0 + size) + 1; b++) {
+        for (const f of fp.kickers(k, b)) {
+          if (f.runIn === undefined || n === HOLES) continue;
+          const lip = f.s + f.inRun, hw = wedgeHalf(f);
+          const a = Math.floor((f.s + f.runIn - cell) / cell) * cell, z = (Math.floor((lip + 0.8 + cell) / cell) + 1) * cell;
+          const l = Math.floor((f.lateral - hw - cell) / cell) * cell, r = (Math.floor((f.lateral + hw + cell) / cell) + 1) * cell;
+          if (z > s0 && a < s0 + size && r > l0 && l < l0 + size) this.holes[n++]!.set(a, z, l, r);
+        }
+      }
+    }
+    while (n < HOLES) this.holes[n++]!.set(0, -1, 0, -1);
   }
 }
