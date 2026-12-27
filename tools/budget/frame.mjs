@@ -1,6 +1,7 @@
 // node tools/budget/frame.mjs <dist> "<query>" [secs] [WxH] [free|sync]
 // A whole frame while riding on autopilot: how long, and where the riding thread spends it.
 // free: no frame limit (the time between frames is then what one frame costs: script + drawing + graphics card).
+// LONG=<ms> in the environment: from which length a frame is listed with what ran in it (40).
 // Prints frame times, frames over 25 / 50 ms with what ran in them, busy share of the riding thread, and the functions that take most.
 import { serve, launch } from '../loop/browser.mjs';
 const [dist, q = '', secs = '40', size = '1920x1080', mode = 'free', ride = 'ride'] = process.argv.slice(2), [w, h] = size.split('x').map(Number);
@@ -20,11 +21,11 @@ import os from 'node:os';
 const cpuNow = () => { let idle = 0, all = 0; for (const c of os.cpus()) { for (const k in c.times) all += c.times[k]; idle += c.times.idle; } return [idle, all]; };
 const load = []; let cpuWas = cpuNow(); const tie = Date.now() - at0;
 const meter = setInterval(() => { const c = cpuNow(); load.push([Date.now() - tie, 100 * (1 - (c[0] - cpuWas[0]) / Math.max(1, c[1] - cpuWas[1]))]); cpuWas = c; }, 500);
-const r = await p.evaluate(async (secs) => {
+const r = await p.evaluate(async ([secs, long]) => {
   const g = window.__game, st = g.physics.state, ft = [], big = []; let prog = -1, flowWas = ''; const ev = []; const loc = [0, 0]; let sWas = 0; const where = () => { try { g.spline.project(st.position.x, st.position.z, sWas, loc); sWas = Math.max(0, loc[0]); return `s ${Math.round(loc[0])} l ${Math.round(loc[1])}`; } catch { return '?'; } };
   let sentWas = window.__sent; const sent0 = window.__sent, sends0 = window.__sends; let sentMax = 0; let last = performance.now(), t0 = last, tri = 0, calls = 0, triSum = 0, n = 0, falls = 0, was = false;
   const re0 = [g.terrainView, g.farView, g.wholeView].map((v) => (v ? v.rebuilds : 0)), p0 = st.position.clone();
-  await new Promise((done) => { const f = () => { const t = performance.now(), d = t - last; last = t; ft.push(d); { const sd = window.__sent - sentWas; sentWas = window.__sent; if (sd > sentMax) sentMax = sd; if (d > 40 && big.length < 60) big.push([t - d, t, where(), sd]); }
+  await new Promise((done) => { const f = () => { const t = performance.now(), d = t - last; last = t; ft.push(d); { const sd = window.__sent - sentWas; sentWas = window.__sent; if (sd > sentMax) sentMax = sd; if (d > long && big.length < 60) big.push([t - d, t, where(), sd]); }
     { const pr = g.renderer.info.programs.length, fs = g.flow.state + (st.crashed ? '/down' : ''); if (pr !== prog || fs !== flowWas) { if (ev.length < 200) ev.push([+((t - t0) / 1000).toFixed(1), fs, pr, where()]); prog = pr; flowWas = fs; } }
     const i = g.renderer.info.render; tri = Math.max(tri, i.triangles); calls = Math.max(calls, i.calls); triSum += i.triangles; n++;
     if (st.crashed && !was) falls++; was = st.crashed;
@@ -32,7 +33,7 @@ const r = await p.evaluate(async (secs) => {
   const s = ft.slice().sort((a, c) => a - c), at = (x) => +s[Math.min(s.length - 1, (s.length * x) | 0)].toFixed(2);
   return { frames: n, fps: +(n / secs).toFixed(1), median: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1), over25: ft.filter((d) => d > 25).length, over50: ft.filter((d) => d > 50).length, trisMax: tri, trisMean: Math.round(triSum / n), callsMax: calls,
     tiles: [g.terrainView, g.farView, g.wholeView].map((v, k) => (v ? v.rebuilds - re0[k] : 0)), metres: Math.round(st.position.distanceTo(p0)), falls, syncBuilt: g.terrain.syncBuilt, heapMB: Math.round(performance.memory.usedJSHeapSize / 1e6), sentMB: +((window.__sent - sent0) / 1e6).toFixed(1), sends: window.__sends - sends0, sentMaxMB: +(sentMax / 1e6).toFixed(2), big, ev, t0 };
-}, +secs);
+}, [+secs, +(process.env.LONG ?? 40)]);
 const { profile } = await c.send('Profiler.stop'); clearInterval(meter);
 const busyAt = (t) => { let best = null; for (const l of load) if (!best || Math.abs(l[0] - t) < Math.abs(best[0] - t)) best = l; return best ? Math.round(best[1]) : -1; };
 const by = new Map(profile.nodes.map((n) => [n.id, n])), par = new Map(); for (const n of profile.nodes) for (const k of n.children ?? []) par.set(k, n.id);
