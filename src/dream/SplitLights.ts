@@ -6,7 +6,7 @@ import type { LinePlan } from './LinePlan';
 import { lineAt } from './Lines';
 import type { WayPlan } from './WayPlan';
 
-/** A split's light begins this far above it (8 s at the 21 m/s its snow gives) and runs this far into its ways, m. */
+/** A split's light begins this far above it where it says nothing (8 s at the 21 m/s its snow gives; also the most) and runs this far into its ways, m. */
 export const LIGHT_BEFORE = 175, LIGHT_AFTER = 70;
 /** A row of points every STEP metres. */
 const STEP = 2.5, ROWS = (LIGHT_BEFORE + LIGHT_AFTER) / STEP + 1;
@@ -24,6 +24,12 @@ export interface LightWorld {
   spline: { toWorldXZ(s: number, l: number, out: Float64Array): unknown };
   terrain: { heightLocal(s: number, l: number): number };
   features: Pick<FeaturePlacer, 'sectionReady' | 'bandOf' | 'sectionLength' | 'tunnels'>;
+}
+
+/** How far above split `part` its light begins, m. */
+export function lightOf(plan: LinePlan, part: number): number {
+  const p = plan.def.parts[part]!;
+  return Math.min(LIGHT_BEFORE, (p.part === 'split' ? p.light : undefined) ?? LIGHT_BEFORE);
 }
 
 /** Where a way's light lies at s, m right of the side's middle: beside the other ways' on the way to the split, on its own way after it. */
@@ -59,6 +65,8 @@ export class SplitLights {
   private part = -1;
   private made = 0;
   private from = 0;
+  /** How long it is, m. */
+  private readonly long = { value: LIGHT_BEFORE + LIGHT_AFTER };
 
   constructor(private readonly w: LightWorld) {
     const verts = MOST * ROWS * 2, geo = new THREE.BufferGeometry(), idx: number[] = [];
@@ -74,7 +82,7 @@ export class SplitLights {
     geo.setAttribute('along', new THREE.BufferAttribute(along, 2));
     geo.setIndex(idx);
     this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-      uniforms: { uTime: this.time, uOn: this.on }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { uTime: this.time, uOn: this.on, uLong: this.long }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       vertexShader: /* glsl */`
         attribute vec3 hue; attribute vec2 along; varying vec3 vHue; varying vec2 vAlong;
         void main() {
@@ -85,9 +93,9 @@ export class SplitLights {
           gl_Position = projectionMatrix * p;
         }`,
       fragmentShader: /* glsl */`
-        uniform float uTime; uniform float uOn; varying vec3 vHue; varying vec2 vAlong;
+        uniform float uTime; uniform float uOn; uniform float uLong; varying vec3 vHue; varying vec2 vAlong;
         void main() {
-          float ends = smoothstep(0.0, 30.0, vAlong.x) * (1.0 - smoothstep(${(LIGHT_BEFORE + LIGHT_AFTER - 40).toFixed(1)}, ${(LIGHT_BEFORE + LIGHT_AFTER).toFixed(1)}, vAlong.x));
+          float ends = smoothstep(0.0, 30.0, vAlong.x) * (1.0 - smoothstep(uLong - 40.0, uLong, vAlong.x));
           float edge = 1.0 - smoothstep(0.35, 1.0, abs(vAlong.y));
           float run = 0.72 + 0.28 * smoothstep(0.2, 0.9, 0.5 + 0.5 * sin(vAlong.x * 0.42 - uTime * 7.0));
           float near = smoothstep(uOn + 2.0, uOn + 10.0, vAlong.x);
@@ -127,7 +135,7 @@ export class SplitLights {
     if (!plan || part < 0) return;
     let n = 0, ways = 0;
     for (const g of this.strand) g.way = null;
-    for (const way of plan.ways) if (way.part === part) { ways++; this.from = Math.max(plan.from, way.from - LIGHT_BEFORE); }
+    for (const way of plan.ways) if (way.part === part) { ways++; this.from = Math.max(plan.from, way.from - lightOf(plan, part)); this.long.value = way.from + LIGHT_AFTER - this.from; }
     const hue = this.mesh.geometry.getAttribute('hue') as THREE.BufferAttribute;
     for (const way of plan.ways) {
       if (way.part !== part) continue;

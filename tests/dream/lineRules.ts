@@ -4,7 +4,7 @@ import { APART, LAST, type LineDef, type SplitDef } from '../../src/dream/Line';
 import { PIECE, placed } from '../../src/dream/LineHits';
 import { EDGE, HALF, type LinePlan } from '../../src/dream/LinePlan';
 import { LINES, lineOf } from '../../src/dream/Lines';
-import { LIGHT_BEFORE, lightOff } from '../../src/dream/SplitLights';
+import { lightOf, lightOff } from '../../src/dream/SplitLights';
 import type { WayPlan } from '../../src/dream/WayPlan';
 import { BAND, type Feature } from '../../src/terrain/FeaturePlacer';
 import { TUBE_W, type Tunnel } from '../../src/terrain/Tunnels';
@@ -100,8 +100,8 @@ export function lineRules(face: number, { rides = true }: { rides?: boolean } = 
       };
       for (const w of ways) {
         const left = ways.filter((o) => o.off(at + 45) < w.off(at + 45)).length - (ways.length - 1) / 2;
-        // The light of a way runs along with the rider from LIGHT_BEFORE on: some of its next 20 to 60 m is in sight.
-        inSight(Math.max(plan.from, at - LIGHT_BEFORE + 10), (a) => [20, 30, 40, 50, 60].map((d) => [a + d, lightOff(plan, w, left, a + d)] as const), 0.1, `the light of ${nameOf(plan, w)}`);
+        // The light of a way runs along with the rider from its beginning: some of its next 20 to 60 m is in sight.
+        inSight(Math.max(plan.from, at - lightOf(plan, i) + 10), (a) => [20, 30, 40, 50, 60].map((d) => [a + d, lightOff(plan, w, left, a + d)] as const), 0.1, `the light of ${nameOf(plan, w)}`);
         // The way itself, some of its first 60 m, while a rider can still change over.
         // (into a hall the lights lead alone: its own mouths show them from inside)
         // (and one that simply runs straight on has not to be looked for)

@@ -73,6 +73,8 @@ export interface SplitDef {
   hall?: boolean;
   /** Seconds before it that it is seen, and until which it can still be changed (SEEN and LAST when absent: less where the ways lie close together and each is safe). */
   seen?: number; last?: number;
+  /** Metres above it that its light in the snow begins (175 when absent: less where splits follow each other closely). */
+  light?: number;
   /** Stretch over which a rider may go over from one way to another anywhere (a crest between two flanks), not only where the line parts. */
   open?: Stretch;
 }
