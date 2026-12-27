@@ -102,7 +102,7 @@ function copyItem(to: Float32Array, n: number, from: Float32Array, i: number, si
 /** Trees closer than this (m, horizontal) draw with the full-detail spruce. */
 const TREE_NEAR = 70;
 /** The headset draws a spruce further off than this with half the triangles of the light one, m. */
-const TREE_SPECK = 170;
+const TREE_SPECK = 80;
 /** ...but on the headset no more of them than this, the nearest (a timber stand on the forest side has twice as many that near). */
 const NEAR_MOST = 26;
 /** Missing tiles of a face the rider isn't on wait as if they lay this much further off (rows count two, columns one). */
@@ -166,6 +166,7 @@ export class TerrainRenderer {
   private readonly treesFar: THREE.InstancedMesh;
   /** Those beyond TREE_SPECK on the headset (elsewhere always empty). */
   private readonly treesSpeck: THREE.InstancedMesh;
+  private readonly speckFrom = isModelDetail() ? Infinity : TREE_SPECK;
   /** Bare white mountain birches (the tree powder world): the same tree list, its own model. */
   private readonly birches: THREE.InstancedMesh;
   private readonly birchesFar: THREE.InstancedMesh;
@@ -400,7 +401,7 @@ export class TerrainRenderer {
     this.treesFar.frustumCulled = false;
     this.treesFar.count = 0;
     this.group.add(this.treesFar);
-    this.treesSpeck = new THREE.InstancedMesh(spruceGeometry(7, 'speck'), this.treesFar.material, isModelDetail() ? 1 : this.treePool);
+    this.treesSpeck = new THREE.InstancedMesh(spruceGeometry(1063, 'speck'), this.treesFar.material, isModelDetail() ? 1 : this.treePool);
     this.treesSpeck.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.treesSpeck.count * 3).fill(1), 3);
     this.treesSpeck.frustumCulled = this.treesSpeck.visible = false;
     this.treesSpeck.count = 0;
@@ -835,7 +836,7 @@ export class TerrainRenderer {
     const under = this.under;
     // Spruces and birches share the tree list; each goes to its own near or far mesh.
     const meshes = [this.trees, this.treesFar, this.birches, this.birchesFar, this.treesSpeck];
-    const counts = [0, 0, 0, 0, 0], speck2 = isModelDetail() ? Infinity : TREE_SPECK * TREE_SPECK;
+    const counts = [0, 0, 0, 0, 0], speck2 = this.speckFrom * this.speckFrom;
     let total = 0;
     for (const s of this.slots) {
       if (s.index < 0 || s.treeN === 0) continue;
