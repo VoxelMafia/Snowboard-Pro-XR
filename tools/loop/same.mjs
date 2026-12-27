@@ -29,7 +29,7 @@ const SCENES = [
   { name: 'briefing', query: 'menu=0&view=third&brief=1&avy=1', frames: 500, keys: [[60, 'Enter', 5], [200, 'KeyD', 40]] },
   { name: 'track', query: 'menu=0&view=third&autopilot&track=sunset-triple&count', frames: 1200 },
   // (put down shortly before a track's finish: its card, the run kept, and again with it as a ghost)
-  { name: 'finish', query: 'menu=0&view=third&autopilot&track=sunset-triple&count', frames: 1400, call: [[200, '{ const g = __game, t = g.campaign.track, s = t.finish - 60, l = g.campaign.run.middle(s), w = [0, 0], h = g.spline.heading(s, l); g.spline.toWorldXZ(s, l, w); g.physics.reset(w[0], w[1], Math.sin(h), -Math.cos(h), 15); }']], keys: [[900, 'KeyR', 30]] },
+  { name: 'finish', query: 'menu=0&view=third&track=sunset-triple', frames: 1400, call: [[200, '{ const g = __game, t = g.campaign.track, s = t.finish - 60, l = g.campaign.run.middle(s), w = [0, 0], h = g.spline.heading(s, l); g.spline.toWorldXZ(s, l, w); g.physics.reset(w[0], w[1], Math.sin(h), -Math.cos(h), 15); g.tricks.score += 9000; }']], keys: [[20, 'KeyW', 60], [900, 'KeyR', 30]] },
   // (the end of a run on the free mountain, another go, and all ghosts taken away)
   { name: 'over', query: 'menu=0&view=third&start=1300&lat=-80', frames: 1100, keys: [[20, 'KeyW', 200], [500, 'KeyR', 30]], call: [[400, '__game.flow.hooks.showResult()'], [800, '__game.menu.onResetGhosts()']] },
   { name: 'quest', query: 'menu=0&view=third&quality=quest&autopilot&start=2200&lat=14', frames: 600 },
@@ -68,7 +68,7 @@ const inPage = ([last, keys, calls, xr]) => {
   };
   // The result card's words, and how much is kept of the best runs.
   const card = () => { const c = document.querySelector('.result.on'); return c ? c.textContent.replace(/\s+/g, ' ') : ''; };
-  const kept = () => { let n = 0; for (let i = 0; i < localStorage.length; i++) n += localStorage.getItem(localStorage.key(i)).length; return n; };
+  const kept = () => { let n = 0; for (let i = 0; i < localStorage.length; i++) if (/^sbx\.(best|track)/.test(localStorage.key(i))) n += localStorage.getItem(localStorage.key(i)).length; return n; };
   const note = (g) => {
     const s = g.physics.state, m = g.camera.matrixWorld.elements;
     trace.push([up, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z, s.edgeAngle, s.spinAngle, s.flipAngle, s.grounded, s.crashed, s.holding, g.flow.state, g.tricks.score,
