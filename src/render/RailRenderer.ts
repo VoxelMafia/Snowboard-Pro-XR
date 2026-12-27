@@ -19,6 +19,8 @@ interface Slot {
 const SHADOW_NEAR = 70;
 /** Nearer than this the board can reach a rail, metres: its physics asks for it, made or not. */
 const REACHED = 40;
+/** How far ahead, and to either side, rails are drawn, metres; and while not all of that is laid out yet, those near the rider alone. */
+const AHEAD = 350, SIDE = 250, AHEAD_FIRST = 90, SIDE_FIRST = 60;
 
 const ATTRS = ['position', 'normal', 'color'] as const;
 
@@ -221,17 +223,21 @@ export class RailRenderer {
     const near = this.near, nearD = this.nearD;
     // What is in range hardly changes within a few metres.
     if (!this.waiting && Math.abs(riderS - this.atS) < 3 && Math.abs(riderL - this.atL) < 3) { if (this.dirty) this.redraw(); return; }
-    // (sections still being laid out on the mountain thread: what was drawn stays until they are here)
-    if (this.laidOut && !this.laidOut(riderS - 220, riderS + 350, riderL - 250, riderL + 250)) return;
+    // Sections still being laid out on the mountain thread: what was drawn stays until they are here. But what the board
+    // can reach is drawn as soon as its own are: physics rides it from then on, and waiting for all of them took seconds
+    // on a busy machine, with rails to hit that nobody saw.
+    const all = !this.laidOut || this.laidOut(riderS - 220, riderS + AHEAD, riderL - SIDE, riderL + SIDE);
+    if (!all && !this.laidOut!(riderS - 220, riderS + AHEAD_FIRST, riderL - SIDE_FIRST, riderL + SIDE_FIRST)) return;
+    const ahead = all ? AHEAD : AHEAD_FIRST, side = all ? SIDE : SIDE_FIRST;
     this.atS = riderS;
     this.atL = riderL;
-    this.waiting = false;
+    this.waiting = !all;
     // Building a line and drawing it into the merged meshes each take a while: far ahead, one a frame.
     const due = this.dirty;
     let later = false;
     // (from further back than the rest: a line's first piece holds the whole line, up to the
     // ropeway cable's 192 m, so a long line never vanishes under the rider partway down it)
-    const list = this.features.featuresIn(riderS - 220, riderS + 350, this.scratch, riderL - 250, riderL + 250);
+    const list = this.features.featuresIn(riderS - 220, riderS + ahead, this.scratch, riderL - side, riderL + side);
     let n = 0;
     for (let i = 0; i < list.length; i++) {
       const f = list[i]!;
@@ -254,19 +260,20 @@ export class RailRenderer {
       nearD[kept++] = nearD[i]!;
     }
     n = kept;
-    for (let i = 0; i < this.slots.length; i++) {
+    if (all) for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i]!;
       if (s.id >= 0 && !has(near, n, s.id)) { s.id = -1; s.group.visible = false; this.dirty = true; }
     }
     for (let i = 0; i < n; i++) {
       const f = near[i]!;
       if (this.slotOf(f.id)) continue;
-      const slot = this.slotOf(-1);
-      if (!slot) break;
       const soon = !this.aloft && !(nearD[i]! >= 120);
       // It waits until the snow under it has been made; within the board's reach the physics has built it already.
-      // (Far ahead it also waits while another far-off line is on its way to the picture.)
-      if ((!soon && due) || ((this.aloft || nearD[i]! >= REACHED) && !this.features.groundReady(f))) { this.waiting = true; continue; }
+      // (Far ahead it also waits while another far-off line is on its way to the picture; and while the mountain is
+      // still being laid out, also in reach: a line's snow made on the spot would stop the picture.)
+      if ((!soon && due) || ((this.aloft || !all || nearD[i]! >= REACHED) && !this.features.groundReady(f))) { this.waiting = true; continue; }
+      const slot = this.slotOf(-1) ?? (all ? null : this.spare(near, n));
+      if (!slot) break;
       if (f.snag) {
         const snag = this.features.snagFor(f);
         if (!snag) continue;
@@ -290,10 +297,22 @@ export class RailRenderer {
       if (s.id < 0) continue;
       let d = Infinity;
       for (let j = 0; j < n; j++) if (near[j]!.id === s.id) { d = nearD[j]!; break; }
+      if (!all && d === Infinity) continue;
       const close = d < SHADOW_NEAR;
       if (close !== s.near) { s.near = close; this.dirty = true; }
     }
     if (this.dirty && !later) this.redraw();
+  }
+
+  /** A slot that holds none of the nearest `n`, emptied. */
+  private spare(near: readonly Feature[], n: number): Slot | null {
+    for (let i = 0; i < this.slots.length; i++) {
+      const s = this.slots[i]!;
+      if (has(near, n, s.id)) continue;
+      s.id = -1; s.group.visible = false; this.dirty = true;
+      return s;
+    }
+    return null;
   }
 
   private slotOf(id: number): Slot | null {

@@ -2,6 +2,7 @@ import { SurfaceNets, smooth01, type TunnelBuffers, type TunnelTile } from '../S
 import { HALL_DUSK, hallGrain, iceSkin } from '../TunnelMesher';
 import { type Cave, caveField, type Lane, read, wide, wayAt, type WayName } from './Cave';
 import { deepRows, fromCuts } from './HallCuts';
+import { lightRoof, offMiddle, roofLight } from './RoofLight';
 
 /** One stretch of a hall's deep part, ready to be drawn. Positions are from the anchor (x, y, z), a whole-metre world point. */
 export interface HallPiece {
@@ -96,7 +97,9 @@ export class HallMesher extends SurfaceNets {
     const u = s - this.c.sa;
     o.uv[v * 2] = hallGrain(l, yr) / 4; o.uv[v * 2 + 1] = s / 4;
     iceSkin(o, v, HIGH, 1, smooth01((fromCuts(this.c, u) - 3) / 16), HALL_DUSK);
-    this.mouths(o, v, u, l - this.c.l, yr + read(this.c.ways[0]!.lane.f, u));
+    const x = l - this.c.l, over = yr + read(this.c.ways[0]!.lane.f, u);
+    lightRoof(o.relief, o.rock, v, roofLight(this.c, u, x, over));
+    this.mouths(o, v, u, x, over);
   }
 
   /** The light of the mouths, the gallery and the hall behind on vertex v, at u, x and `over` metres over the run. */
@@ -108,7 +111,7 @@ export class HallMesher extends SurfaceNets {
     const apart = smooth01((u - end - 4) / 12), own = apart > 0 ? wayAt(c, c.sa + u, c.l + x) : -1;
     if (along > 0) for (let i = 0; i < c.ways.length; i++) {
       // (all of a mouth's own rim, and off into the room for most of its width again)
-      const near = smooth01((1.8 - this.off(c.ways[i]!.lane, u, x, over)) / 0.7);
+      const near = smooth01((1.8 - offMiddle(c, c.ways[i]!.lane, u, x, over)) / 0.7);
       this.shine(o, v, MOUTH[c.ways[i]!.name], along * (near + ((i === own ? 1 : 0) - near) * apart));
     }
     if (!g) return;
@@ -117,18 +120,12 @@ export class HallMesher extends SurfaceNets {
       let lit = Math.max(ALONG, smooth01((a.from + OPENING + 40 - u) / 40));
       for (let i = 0; i < g.windows.length; i++) { const w = g.windows[i]!; lit = Math.max(lit, smooth01((u - w.from + 10) / 10) * smooth01((w.to + 10 - u) / 10)); }
       lit *= smooth01((u - a.from + 8) / 16) * smooth01((a.to + 8 - u) / 30);
-      let off = this.off(a, u, x, over);
-      for (let i = 0; i < g.windows.length; i++) { const w = g.windows[i]!; if (u > w.from - 2 && u < w.to + 2) off = Math.min(off, this.off(w, u, x, over)); }
+      let off = offMiddle(c, a, u, x, over);
+      for (let i = 0; i < g.windows.length; i++) { const w = g.windows[i]!; if (u > w.from - 2 && u < w.to + 2) off = Math.min(off, offMiddle(c, w, u, x, over)); }
       this.shine(o, v, GALLERY, lit * smooth01((1.45 - off) / 0.4) * (own < 0 || own >= c.ways.length ? 1 : 1 - apart));
     }
     // The hall behind: plain daylight under its dome, so it stands open and wide before whoever comes out of the narrow.
-    if (u > hall.from - 4 && u < hall.to) this.shine(o, v, HALL, 0.75 * smooth01((u - hall.from + 4) / 20) * smooth01((hall.to - u) / 50) * smooth01((1.25 - this.off(hall, u, x, over)) / 0.25));
-  }
-
-  /** How far (u, x, over) is from the middle of a volume: 1 on its walls, about. */
-  private off(a: Lane, u: number, x: number, over: number): number {
-    const ht = read(a.ht, u);
-    return Math.hypot((x - read(a.c, u)) / wide(this.c, a, u), (over - read(a.f, u) - ht * 0.4) / (ht * 0.6));
+    if (u > hall.from - 4 && u < hall.to) this.shine(o, v, HALL, 0.75 * smooth01((u - hall.from + 4) / 20) * smooth01((hall.to - u) / 50) * smooth01((1.25 - offMiddle(c, hall, u, x, over)) / 0.25));
   }
 
   private shine(o: TunnelBuffers, v: number, hue: readonly [number, number, number], g: number): void {

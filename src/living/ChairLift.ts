@@ -48,7 +48,7 @@ export class ChairLift {
   constructor(ground: Ground, slope: { toWorldXZ(s: number, l: number, out: Float64Array): Float64Array }, corridor: (s: number) => number, light: boolean, demo = false) {
     const station: StationSpec = { top: true, grip: GRIP, half: HALF, wheelZ: WHEEL_Z, mouthZ: MOUTH_Z, fast: FAST, slow: SLOW };
     this.way = new Ropeway({
-      len: 620, towers: 7, gripStation: GRIP, gripTower: TOWER, half: HALF,
+      len: 620, towers: 7, gripStation: GRIP, gripTower: TOWER, longest: 128, half: HALF,
       fast: FAST, slow: SLOW, carriers: 48, clear: 6.5, hang: 3.35, opensOut: true,
       mouthZ: MOUTH_Z, wheelZ: WHEEL_Z, foot: [-9.4, 9.1, -12, 8], footTop: [-9.2, 9, -12, 6], level: [-9, 9, -10, 8.5], mirror: false,
       terminal: (top, how) => (top ? chairTop : chairBottom)({ ...station, top }, how),

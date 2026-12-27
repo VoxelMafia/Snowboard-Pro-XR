@@ -2,6 +2,7 @@ import type { Environment } from '../render/Environment';
 import { SUN_DIR, sunTurn, turnSun } from '../render/Sun';
 import type { DayCycle } from '../living/DayCycle';
 import type { MountainShape } from '../terrain/MountainShape';
+import type { SlopeSpline } from '../terrain/SlopeSpline';
 
 /** How fast the sun goes round where a rider crosses a ridge to a side with another light, radians a second. */
 const PACE = 0.5;
@@ -15,11 +16,11 @@ export class SunSide {
   private z = NaN;
   private readonly home = SUN_DIR.clone();
 
-  constructor(private readonly shape: MountainShape, private readonly env: Environment, private readonly day: DayCycle | null) {}
+  constructor(private readonly shape: MountainShape, private readonly spline: SlopeSpline, private readonly env: Environment, private readonly day: DayCycle | null) {}
 
   /** (x, z): where the viewer is in the world. */
   update(x: number, z: number, dt: number): void {
-    const f = this.shape.faceAt(x, z), to = sunTurn(f, this.shape.faces[f]!.heading), leap = !(Math.hypot(x - this.x, z - this.z) < LEAP);
+    const f = this.spline.faceAt(x, z), to = sunTurn(f, this.shape.faces[f]!.heading), leap = !(Math.hypot(x - this.x, z - this.z) < LEAP);
     this.x = x; this.z = z;
     let d = (to - this.turn) % (2 * Math.PI);
     if (d === 0) return;

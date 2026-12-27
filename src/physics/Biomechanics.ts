@@ -59,6 +59,11 @@ export interface RiderInputState {
    */
   turn?: number;
   /**
+   * Rotation is thrown: what `windup` and `flip` hold at the take-off, and in the first moment after it,
+   * is all the turning there is. In the air nothing starts a new one, stops it or turns it back. Absent = as before.
+   */
+  thrown?: boolean;
+  /**
    * Style in the air, -1 = laid out long (turns slower, floats round) .. +1 = tucked up small (turns
    * faster). Absent or 0 = only `compression` tucks. A tracked body gives it by how tall it stands,
    * the pad by its triggers.
