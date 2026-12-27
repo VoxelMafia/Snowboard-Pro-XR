@@ -1,15 +1,20 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { campaignWorld } from '../src/campaign/CampaignPlacer';
 import { TRACKS, trackNo, trackOn } from '../src/campaign/Tracks';
+import { lineOf } from '../src/dream/Lines';
 import { EventBus } from '../src/core/EventBus';
 import { createInput } from '../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { makeRoads } from '../src/progress/RoadWorld';
 import { FAR, IceBuffers, IceMesher, NEAR, NEAR_LITE, ROOM } from '../src/render/IceWallView';
 import { SANDY } from '../src/render/StoneMaterial';
+import type { CanyonFace } from '../src/terrain/CanyonFace';
 import { ChunkGenerator, type TerrainChunk } from '../src/terrain/ChunkGenerator';
 import { BAND, type Feature, SPAWN_S } from '../src/terrain/FeaturePlacer';
+import { iceWallPush } from '../src/terrain/IceWallPush';
 import type { IceBlock } from '../src/terrain/IceWalls';
+import type { Point } from '../src/terrain/WalledFace';
 
 /** The game's world as tests/glacier.test.ts builds it; `rock` false: its canyon side as plain a slope as it was. */
 function build(seed: number, rock = true) {
@@ -73,7 +78,8 @@ describe('the canyon side', () => {
         expect(near(x, fp.corridorCenter(x.s, b)), `${at} in the lane`).toBeGreaterThanOrEqual(12);
         expect(w.shape.onRidge(x.s, x.l), at).toBe(false);
         expect(trackOn(x.s, x.l), at).toBe(null);
-        expect(x.s - x.r > k * 260 && x.s + x.r < (k + 1) * 260, at).toBe(true);
+        // (whoever is up against a wall asks the section they are in for it: a wall that goes on over a seam is cut there)
+        for (let i = 0; i < x.plan.length; i += 2) expect(x.s + x.plan[i]! >= k * 260 && x.s + x.plan[i]! <= (k + 1) * 260, at).toBe(true);
         // (solid through and through, whichever drawn piece it was gathered into)
         const p = new Float64Array(2);
         w.spline.toWorldXZ(x.s, x.l, p);
@@ -81,6 +87,56 @@ describe('the canyon side', () => {
       }
     }
     expect(n).toBeGreaterThan(80);
+  });
+
+  it('has long walls that go on from section to section, and no towers standing alone', () => {
+    const face = (fp as unknown as { canyon: Pick<CanyonFace, 'plans'> & { laid(k: number, b: number): { fins: Point[][] } } }).canyon, p = new Float64Array(2), out = new Vector3();
+    let joined = 0, longest = 0;
+    for (let b = MID - 1; b <= MID + 1; b++) {
+      const runs = new Map<number, number>();
+      for (let k = 1; k < 16; k++) for (const plan of face.plans(k, b)) {
+        const a = plan.path[0]!, e = plan.path.at(-1)!, long = e.s - a.s, high = Math.max(...plan.path.map((q) => q.h));
+        // (a short piece is low, unless it goes on or stands along the gorge, whose walls are broken by its hits)
+        if (!plan.on && !face.laid(k, b).fins.some((g) => g.some((q) => Math.hypot(q.s - a.s, q.l - a.l) < 1))) expect(high, `wall at ${a.s | 0}, ${a.l | 0}`).toBeLessThan(0.36 * (long + 3));
+        expect(long, `wall at ${a.s | 0}, ${a.l | 0}`).toBeGreaterThan(12);
+        const run = long + (plan.on?.[0] ? runs.get(Math.round(a.l)) ?? NaN : 0);
+        expect(run, `wall over the seam at ${a.s | 0}, ${a.l | 0}`).toBeGreaterThan(0);
+        longest = Math.max(longest, run);
+        if (!plan.on?.[1]) continue;
+        runs.set(Math.round(e.l), run);
+        joined++;
+        // Whoever slides along it over the seam is neither caught there nor let in nor thrown off.
+        const seam = (k + 1) * 260;
+        fp.iceWalls(k, b); fp.iceWalls(k + 1, b);
+        for (const side of [-1, 1]) {
+          let l = e.l + side * (e.w / 2 + 6), was = NaN;
+          for (let s = seam - 7; s < seam + 7; s += 0.2) {
+            l -= side * 0.6;
+            for (let i = 0; i < 4; i++) {
+              w.spline.toWorldXZ(s, l, p);
+              const d = fp.wallPush(p[0]!, p[1]!, 0.4, -Infinity, out);
+              if (d <= 0) break;
+              const h = w.spline.heading(s, l);
+              l += d * (Math.cos(h) * out.x + Math.sin(h) * out.z);
+            }
+            expect((l - e.l) * side, `beside the wall at ${s.toFixed(1)}, ${l.toFixed(1)}`).toBeGreaterThan(1);
+            if (Math.abs(s - seam) < 3) expect(Math.abs(l - was), `step at ${s.toFixed(1)}, ${l.toFixed(1)}`).toBeLessThan(0.7);
+            was = l;
+          }
+        }
+      }
+    }
+    console.log(joined, 'walls go on over a seam; the longest is', Math.round(longest), 'm');
+    expect(joined).toBeGreaterThan(8);
+    expect(longest).toBeGreaterThan(400);
+  });
+
+  it('keeps its walls off the dream line, whether that is laid or not', () => {
+    const line = lineOf(2)!;
+    for (let k = 1; k < 17; k++) for (const x of fp.iceWalls(k, MID).flatMap((o) => o.blocks)) for (const way of line.ways) {
+      if (x.s < way.from || x.s > way.to) continue;
+      expect(near(x, line.centre + way.off(x.s)), `block at ${x.s | 0}, ${x.l | 0}`).toBeGreaterThan(2.5);
+    }
   });
 
   it('is the same whichever section is asked for first, and as sent over by the mountain thread', () => {
@@ -96,6 +152,30 @@ describe('the canyon side', () => {
     expect(riding.sectionReady(k, b)).toBe(true);
     expect(riding.section(k, b)).toEqual(fp.section(k, b));
     expect(riding.iceWalls(k, b)).toEqual(fp.iceWalls(k, b));
+  }, 60000);
+
+  it('carries whoever comes into a wall from the air out of it, and never sets them down metres away', () => {
+    const height = (s: number, l: number): number => w.ground.heightLocal(s, l), p = new Float64Array(2);
+    let most = 0, long = 0, met = 0;
+    for (const [k, q] of SPOTS.slice(0, 6)) for (const x of fp.iceWalls(k, MID + q)) {
+      const b = x.blocks[x.blocks.length >> 1]!, hd = w.spline.heading(b.s, b.l);
+      if (b.h < 5) continue;
+      // Flying down the slope at 25 m/s, in the middle of the wall, below its top.
+      w.spline.toWorldXZ(b.s, b.l, p);
+      const st = { position: new Vector3(p[0]!, height(b.s, b.l) + b.h * 0.5, p[1]!), velocity: new Vector3(Math.sin(hd) * 25, 0, -Math.cos(hd) * 25) }, was = new Vector3();
+      let n = 0;
+      for (; n < 240; n++) {
+        const v = st.velocity.length();
+        was.copy(st.position);
+        if (!iceWallPush(fp, w.spline, height, st, b.s)) break;
+        most = Math.max(most, st.position.distanceTo(was) - v / 120);
+      }
+      met++; long = Math.max(long, n);
+    }
+    console.log(`${met} walls, longest way out ${(long / 120).toFixed(2)} s`);
+    expect(met).toBeGreaterThan(10);
+    expect(most).toBeLessThan(0.11);
+    expect(long).toBeLessThan(120);
   }, 60000);
 
   it('has rails that can be ridden onto from the snow', () => {
@@ -130,6 +210,36 @@ describe('the canyon side', () => {
     }
     console.log('most triangles of a piece: afar, headset, desktop:', most.join(', '));
   }, 60000);
+
+  it('has snow drifted against its walls that hides nobody who rides along them, as on the glacier', () => {
+    const m = new IceMesher(w.ground, w.spline), p = new Float64Array(2), GLACIER = fp.bandOf(w.shape.faces[1]!.centre);
+    for (const [name, mid, at] of [['canyon', MID, SPOTS.slice(0, 4)], ['glacier', GLACIER, [[8, -7], [8, -2], [12, 3], [16, 5]]]] as [string, number, [number, number][]][]) for (const d of [NEAR, NEAR_LITE] as const) {
+      let most = -1, where = '', seen = 0;
+      for (const [k, q] of at) for (const x of fp.iceWalls(k, mid + q)) {
+        const buf = new IceBuffers(ROOM[d]), r = x.rim, P = buf.pos;
+        m.begin({ ...x, blocks: [] }, buf, d); // (the drift alone)
+        while (!m.step());
+        for (let i = 0; i + 5 < r.length; i += 10) for (const out of [0.45, 0.8, 1.3, 2, 3]) {
+          if (r[i + 4] !== 1) continue;
+          const s = r[i]! + r[i + 2]! * out, l = r[i + 1]! + r[i + 3]! * out, snow = w.ground.heightLocal(s, l);
+          w.spline.toWorldXZ(s, l, p);
+          if (fp.solidAt(p[0]!, p[1]!, 0.4, snow) !== null) continue;
+          const X = p[0]! - m.anchor[0]!, Z = p[1]! - m.anchor[2]!;
+          for (let c = 0; c < buf.n * 3; c += 9) {
+            const ax = P[c]! - X, az = P[c + 2]! - Z, bx = P[c + 3]! - X, bz = P[c + 5]! - Z, cx = P[c + 6]! - X, cz = P[c + 8]! - Z;
+            const u = bx * cz - bz * cx, v = cx * az - cz * ax, z = ax * bz - az * bx, all = u + v + z;
+            if (Math.abs(all) < 1e-6 || u / all < 0 || v / all < 0 || z / all < 0) continue;
+            const over = (P[c + 1]! * u + P[c + 4]! * v + P[c + 7]! * z) / all + m.anchor[1]! - snow;
+            seen++;
+            if (over > most) { most = over; where = `s ${s.toFixed(0)}, l ${l.toFixed(0)}, ${out} m from the wall`; }
+          }
+        }
+      }
+      console.log(`${name}, detail ${d}: ${seen} places, drawn snow at most ${most.toFixed(2)} m over the ridden (${where})`);
+      expect(seen, name).toBeGreaterThan(200);
+      expect(most, `${name} at ${where}`).toBeLessThan(0.05);
+    }
+  }, 120000);
 
   it('is where the snow shader looks for black rock', () => {
     const c = w.shape.faces[2]!.centre;

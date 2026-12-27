@@ -9,6 +9,7 @@ import { addSnowCap } from './SnowCap';
 import { DrawnTiles } from './DrawnTiles';
 import { JoinedTiles } from './JoinedTiles';
 import { birchGeometry, boulderGeometry, isModelDetail, seracBlockGeometry, spruceGeometry, stumpGeometry } from './Models';
+import { makeIceMaterial } from './IceMaterial';
 import { makesWay } from './SeeThrough';
 import { spruceMaterial } from './SpruceMaterial';
 
@@ -458,14 +459,10 @@ export class TerrainRenderer {
     const rockPool = Math.max(1, ROCK_CAP * count);
     this.rocks = new THREE.InstancedMesh(boulderGeometry(3), rockMat, rockPool);
     this.rocksFar = new THREE.InstancedMesh(boulderGeometry(3, 'far'), rockMat, rockPool);
-    // Glacier ice: glassy, cold, faintly lit from within where the sun comes through it, with
-    // the snow that fell on the blocks after they tumbled still lying on their tops.
-    const iceMat = addSnowCap(
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0, flatShading: true, emissive: 0x1d5a80, emissiveIntensity: 0.45 }),
-      0.8, 'ice',
-    );
-    this.iceBlocks = new THREE.InstancedMesh(seracBlockGeometry(11), iceMat, rockPool);
-    this.iceBlocksFar = new THREE.InstancedMesh(seracBlockGeometry(11, 'far'), iceMat, rockPool);
+    // Glacier ice: the same as in the ice walls.
+    const iceMat = makeIceMaterial({ desktop: isModelDetail() });
+    this.iceBlocks = new THREE.InstancedMesh(seracBlockGeometry(), iceMat, rockPool);
+    this.iceBlocksFar = new THREE.InstancedMesh(seracBlockGeometry(undefined, 'far'), iceMat, rockPool);
     const stumpMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
     this.stumps = new THREE.InstancedMesh(stumpGeometry(), stumpMat, rockPool);
     this.stumpsFar = new THREE.InstancedMesh(stumpGeometry('far'), stumpMat, rockPool);
@@ -489,6 +486,27 @@ export class TerrainRenderer {
   /** True if the near ring draws the tile holding slope point (s, l) (built and shown). */
   drawnAt(s: number, l: number): boolean {
     return this.drawn.at(s, l);
+  }
+
+  /**
+   * How much bare stone this ring draws at slope point (s, l), 0..1 (ice and water are none), under somebody at height `y`
+   * (render space): nothing if what is drawn there lies well below them (a roof, a bridge).
+   */
+  stoneUnder(s: number, l: number, y: number): number {
+    if (!this.drawn.at(s, l)) return 0;
+    const i = Math.floor(s / this.tileLength), c = Math.floor(l / this.tileWidth);
+    for (let q = 0; q < this.slots.length; q++) {
+      const slot = this.slots[q]!;
+      if (slot.index !== i || slot.li !== c) continue;
+      const u = (s - i * this.tileLength) / this.cell, v = (l - c * this.tileWidth) / this.cell;
+      const a = Math.min(this.ns - 2, Math.floor(u)), b = Math.min(this.nl - 2, Math.floor(v)), fu = u - a, fv = v - b;
+      const k = a * this.nl + b, rock = slot.attrs[4]!.array, at = slot.attrs[0]!.array;
+      const stone = (rock[k]! * (1 - fv) + rock[k + 1]! * fv) * (1 - fu) + (rock[k + this.nl]! * (1 - fv) + rock[k + this.nl + 1]! * fv) * fu;
+      if (stone <= 0) return 0;
+      const top = Math.max(at[k * 3 + 1]!, at[k * 3 + 4]!, at[(k + this.nl) * 3 + 1]!, at[(k + this.nl) * 3 + 4]!) + slot.mesh.position.y;
+      return y > top + 1 ? 0 : Math.min(1, stone);
+    }
+    return 0;
   }
 
   private static key(index: number, li: number): number {

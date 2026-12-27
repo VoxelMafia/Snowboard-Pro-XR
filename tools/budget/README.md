@@ -146,3 +146,24 @@ the branch now carries integration's snow files unchanged. The code and its two 
 - In the emulated session `renderer.info` counts both eyes: about 420k a picture where the desktop page with the
   headset setting says 210k. The 200k limit is checked on the desktop page.
 - Next largest part out of the picture: `PowderPatch` behind the head (about half of 20.5k).
+
+## Fine snow only where the picture is (2026-12-27)
+
+- `PowderPatch` drew all its 20,522 triangles every frame on the headset, also the half behind the head. Its vertices
+  exist only on the graphics card, so there is nothing to cull by hand and nothing to send.
+- Now its index holds the same triangles four times (`listByDirections`), each list in the order of the triangles'
+  furthest point along one direction: down the slope, across it, both diagonals. `PowderPatch.look` finds which of
+  the 64 terrain cells (2 m, as balls with 1.2 m of slack for the trench and the eyes) touch the picture's four sides
+  and draws the shortest stretch of one list that holds them (`stretch`, `setDrawRange`). One draw call as before.
+- Sheet alone on rides: 20.5k to 13.2k (canyon spot), 13.0k (Timber Line), 10.2k (forest side), 17.3k seen from
+  behind the rider (The Long One). Whole frame: 200k to 197k, 245k to 237k, 222k to 209k, 215k to 209k.
+- `viewlook.mjs` (now also the fine snow, and one more tilt of 70 degrees down): 20 picture pairs each at Timber
+  Line and the canyon spot, 0 pixels differ; behind the rider on the forest side 2 pixels by one step in one pair,
+  the same two as before this change (they come with the trees).
+- Trap: the whole sheet drawn in another of its four orders already differs from the first in 100 to 800 of 1.6
+  million pixels by one step of 255 on the canvas (not in a render target of our own, with or without
+  multisampling). So the comparison draws "all" in the order `look` chose.
+- `viewxr.mjs` (now also the fine snow): 1,202 pictures with the head swinging, 27,164 cells in the eyes' pictures,
+  none with a triangle missing; no tree missing either.
+- What is left over 200k without a trade that shows: nothing large. Rider about 40k with shadow passes 15k, near
+  snow 31k to 40k, trees in view 16k to 49k, middle and whole-mountain rings 34k to 50k, far peaks 8k to 18k.

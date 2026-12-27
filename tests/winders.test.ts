@@ -19,6 +19,17 @@ describe.each(WINDERS.map((c) => [c.sa, c] as const))('the winding tunnel at s %
     expect(thin).toEqual([]);
   });
 
+  it('has no wall before its way in, or where riders come out', () => {
+    const f = w.features, L = f.sectionLength, near: string[] = [];
+    for (let k = Math.floor((c.sa - 80) / L); k <= (c.sa + c.len + 100) / L; k++) for (let b = f.bandOf(c.l) - 1; b <= f.bandOf(c.l) + 1; b++) for (const wall of f.iceWalls(k, b)) for (const e of wall.blocks) {
+      const u = e.s - c.sa;
+      if (u < -60 || u > c.len + 90 || (u > c.roofed[0] && u < c.roofed[1])) continue;
+      const off = Math.abs(e.l - c.l - read(lane.c, u));
+      if (off < 14 + e.r) near.push(`u ${u.toFixed(0)}: ${off.toFixed(0)} m off`);
+    }
+    expect(near).toEqual([]);
+  });
+
   it('cannot be seen through', () => {
     let straight = 0;
     for (let u = 80; u < c.len - 80; u += 10) for (let to = u + 10; to < c.len - 80; to += 10) {

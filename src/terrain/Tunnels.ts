@@ -6,7 +6,7 @@ import type { GroundSample } from './Ground';
 import type { Feature, FeaturePlacer } from './FeaturePlacer';
 import { SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import { FREE_LINES } from './FreerideDesigner';
-import { type Cave, caveField, caveFloor, caveSnow, onClearing, overCut, read, wayAt } from './halls/Cave';
+import { type Cave, caveField, caveFloor, caveRim, caveSnow, onClearing, overCut, read, wayAt } from './halls/Cave';
 import { fromCuts } from './halls/HallCuts';
 
 /**
@@ -1353,6 +1353,8 @@ export class Tunnels {
   }
   private readonly surface: HeightFn = (s, l) => this.fp.surfaceHeight(s, l);
 
+  /** Which side of the rim round a hall's mouths (s, l, y) lies on (halls/Cave, caveRim). */
+  hallRim(t: Tunnel, s: number, l: number, y: number, h: number): number { return caveRim(t.cave!, s, l, y, h, this.fp.runY(s)); }
   /** The floor of a hall under (s, l, y), ground h there, or NaN where no part of it is round them. */
   hallFloorUnder(t: Tunnel, s: number, l: number, y: number, h: number): number { return caveFloor(t.cave!, s, l, y, h, this.fp.runY(s)); }
 

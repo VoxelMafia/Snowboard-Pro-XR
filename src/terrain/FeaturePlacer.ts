@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { CellNoise, hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
+import type { RockBody } from '../physics/SnowboardPhysics';
 import type { SurfaceType } from '../physics/SurfaceModel';
 import { type HeliPeak, heliPeaks } from '../progress/Progress';
 import { landingLevel } from './KickerLanding';
@@ -11,6 +12,7 @@ import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { pillowStairs } from './PillowStairs';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
 import { type IceWall, pushFromIce } from './IceWalls';
+import { bedded, blockFaces, type BlockFaces, type BlockMeeting, meetBlock } from './SeracBlock';
 import { SECTIONS_KEPT, type Tunnel, Tunnels } from './Tunnels';
 import { designWild, TRAIL_CLEAR, TRAIL_LINING, TRAIL_LINING_P, trailAt, type Trail } from './WildLines';
 
@@ -147,7 +149,11 @@ const MONSTER_PACKED = 0.22;
 const RAIL_CACHE = 1024;
 /** How much steeper (rise per metre) a crazy tube may fall from one piece to the next. */
 const TUBE_BEND = 0.22;
+/** What a fallen trunk (0.17 to 0.27 m in radius) is thicker than a tube, m. */
+const TRUNK = 0.12;
 export const PROP_RADIUS = 0.9;
+/** No tree stands straight above a backcountry kicker's run-in for so far, nor straight below its landing, so far to either side of its middle, m. */
+const LINE_IN = 42, LINE_OUT = 50, LINE_HALF = 2.6;
 /** Of the trees a face would have, the canyon side keeps this part. */
 const FEW_PINES = 0.22;
 const AWAY = new Float64Array(2);
@@ -201,7 +207,7 @@ export interface Rock {
   yaw: number;
   /** Collision radius at board height, metres. */
   r: number;
-  /** A tumbled serac block of glacier ice rather than granite (drawn blue, hit the same). */
+  /** A tumbled serac block of glacier ice rather than granite: hit as it is cut and lies (SeracBlock), not as a dome. */
   ice?: boolean;
   /** A stump feature's trunk (FeatureKind 'rail' with `stump`): solid up to `sy`, its cap is a rail. */
   stump?: boolean;
@@ -213,6 +219,8 @@ const LOOSE_ROCK = false;
 export const ROCKS_PER_ROW = 24;
 /** Granite stays as sparse as ever; the rest of a row's budget is for icefall blocks. */
 const GRANITE_PER_ROW = 8;
+/** No boulder and no block of ice reaches further from its middle than this, a body beside it included, m. */
+const ROCK_REACH = 7;
 
 /** A tree trunk the rider can hit. */
 export interface Tree {
@@ -699,7 +707,10 @@ export class FeaturePlacer implements RailProvider {
           // A monster's run-in and wedge are packed smooth, its landing one even sheet of deep powder.
           const m = monsterBlend(f, u, dl);
           // (packed in from the powder over its first 16 m: the rider rises out of the deep snow onto the track, no step)
-          if (m > 0) { if (u < f.inRun + 1) pack = Math.max(pack, m * smooth(Math.min(1, u / 16))); else add = Math.max(add, 0.4 * m); }
+          // (and back to powder over the metres behind the lip: at once, it stood a step of 0.85 m in the way of whoever rides off beside it)
+          const past = u - f.inRun - 1;
+          if (m > 0 && past < 4) pack = Math.max(pack, m * smooth(Math.min(1, u / 16)) * (past < 0 ? 1 : 1 - smooth(past / 4)));
+          if (m > 0 && past > 0) add = Math.max(add, 0.4 * m * smooth(past / 8));
           continue;
         }
         if (Math.abs(dl) > half + 8) continue;
@@ -2570,7 +2581,7 @@ export class FeaturePlacer implements RailProvider {
       const u = ((h >>> 10) & 255) / 255;
       const scale = 0.55 + u * u * 3.3;
       const sx = scale * (0.8 + ((h >>> 18) & 31) / 52), sy = scale * (0.75 + ((h >>> 23) & 31) / 50);
-      out.push({ s, l, scale, sx, sy, yaw: ((h >>> 3) & 127) * 0.0495, r: 0.85 * Math.max(sx, scale), ice: true }); // (a block's square corners reach further than a boulder's)
+      out.push({ s, l, scale, sx, sy, yaw: ((h >>> 3) & 127) * 0.0495, r: 0.85 * Math.max(sx, scale), ice: true });
     }
   }
 
@@ -2604,6 +2615,15 @@ export class FeaturePlacer implements RailProvider {
       if (this.bandOf(x) === b && !this.nearFeature(s, x, 5) && Math.abs(x - this.corridorCenter(s, b)) >= this.corridorHalf(s) + 5) return x;
     }
     return l;
+  }
+
+  /** Would a trunk of face b stand in line with a backcountry kicker, where riders come at it or ride out of it straight on? */
+  private inJumpLine(t: Tree, b: number): boolean {
+    const L = this.sectionLength;
+    for (let k = Math.floor((t.s - LINE_OUT) / L); k <= Math.floor((t.s + LINE_IN) / L); k++) for (const f of this.kickers(k, b)) {
+      if (t.s > f.s - LINE_IN && t.s < f.s + f.length + LINE_OUT && Math.abs(t.l - f.lateral) < LINE_HALF + t.r) return true;
+    }
+    return false;
   }
 
   /** Plant section k of band b (what trees() returns), a few rows per step so a renderer can spread it over frames. */
@@ -2685,9 +2705,9 @@ export class FeaturePlacer implements RailProvider {
         if (clear) list.push({ s, l, r: 0.35 * scale, scale });
       }
     }
-    // No trunk over a tunnel or in front of its mouths.
+    // No trunk over a tunnel, in front of its mouths or in line with a jump.
     let kept = 0;
-    for (const tr of list) if (!this.tunnels.overTube(tr.s, tr.l, tr.r) && !this.tunnels.inClearing(tr.s, tr.l, tr.r)) list[kept++] = tr;
+    for (const tr of list) if (!this.tunnels.overTube(tr.s, tr.l, tr.r) && !this.tunnels.inClearing(tr.s, tr.l, tr.r) && !this.inJumpLine(tr, b)) list[kept++] = tr;
     list.length = kept;
     // (More than the widest far ring shows at once, about 90: a smaller cache is planted over and over.)
     if (this.treeCache.size > 256) this.treeCache.delete(this.treeCache.keys().next().value!);
@@ -2777,25 +2797,47 @@ export class FeaturePlacer implements RailProvider {
         const f = built[i]!;
         if (!f.stump) continue;
         const ds = f.s + f.length / 2 - s, dl = f.lateral - l, rr = 0.45 + radius;
-        if (ds * ds + dl * dl < rr * rr && this.below(y, f.s + f.length / 2, f.lateral, f.stump * 0.58)) return this.touch(f.s + f.length / 2, f.lateral, 0.45, f.stump * 0.58);
+        if (ds * ds + dl * dl < rr * rr && this.below(y, f.s + f.length / 2, f.lateral, f.stump * 0.58)) return this.touch(f.s + f.length / 2, f.lateral, 0.45, f.stump * 0.58, null, true);
       }
     }
     // Rocks: rows around the rider only (each row is one terrain chunk long).
     const cl = this.terrain ? this.terrain.chunkLength : 32;
-    const c = Math.floor(s / cl);
-    for (let q = c - 1; q <= c + 1; q++) for (let b = b0; b <= b1; b++) {
+    const c = Math.floor(s / cl), c0 = this.bandOf(l - ROCK_REACH), c1 = this.bandOf(l + ROCK_REACH);
+    let ice: Rock | null = null, deep = -Infinity;
+    for (let q = c - 1; q <= c + 1; q++) for (let b = c0; b <= c1; b++) {
       const rocks = this.granite(q, b);
       for (let i = 0; i < rocks.length; i++) {
         const r = rocks[i]!;
         const ds = r.s - s;
-        if (ds > 6 || ds < -6) continue;
-        const dl = r.l - l, rr = r.r + radius;
+        if (ds > ROCK_REACH || ds < -ROCK_REACH) continue;
+        const dl = r.l - l;
+        if (r.ice) {
+          // (its corners reach further than its sides; where blocks lie together, the one the body is deepest in is the one to get out of)
+          const far = 1.05 * Math.hypot(r.sx, r.scale) + radius;
+          if (ds * ds + dl * dl >= far * far || !meetBlock(this.facesOf(r), x, y, z, radius, 0.3, this.met) || !(this.met.deep > deep)) continue;
+          ice = r; deep = this.met.deep;
+          continue;
+        }
+        const rr = r.r + radius;
         // The boulder model stands about sy tall and is sunk 0.35 x scale into the snow (stumps are
         // tested above, straight from their features).
-        if (ds * ds + dl * dl < rr * rr && this.below(y, r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return this.touch(r.s, r.l, r.r, r.sy - 0.35 * r.scale, r.ice);
+        if (ds * ds + dl * dl < rr * rr && this.below(y, r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return this.touch(r.s, r.l, r.r, r.sy - 0.35 * r.scale);
       }
     }
-    return null;
+    return ice && this.touch(ice.s, ice.l, ice.r, ice.sy - 0.35 * ice.scale, this.facesOf(ice));
+  }
+
+  private readonly met: BlockMeeting = { y: 0, top: 0, nx: 0, ny: 0, nz: 0, out: 0, deep: 0 };
+  private readonly faces = new WeakMap<Rock, BlockFaces>();
+  /** A block of ice as it lies in the world; worked out when somebody first comes near it. */
+  private facesOf(r: Rock): BlockFaces {
+    let f = this.faces.get(r);
+    if (!f) {
+      const t = this.terrain!, w = this.spline!.toWorldXZ(r.s, r.l, this.w);
+      const x = w[0]!, z = w[1]!, y = t.heightLocal(r.s, r.l) - bedded(r, (s, l) => t.heightLocal(s, l));
+      this.faces.set(r, (f = blockFaces(r, this.seed, x, y, z)));
+    }
+    return f;
   }
 
   /**
@@ -2809,8 +2851,8 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /** The rock obstacleAt last found, as a body to ride over (world space; reused). */
-  readonly touchedRock = { x: 0, z: 0, radius: 0, top: 0, ice: false };
-  private touch(s: number, l: number, radius: number, height: number, ice = false): 'rock' {
+  readonly touchedRock: RockBody = { x: 0, z: 0, radius: 0, top: 0, ice: false, wood: false, block: null };
+  private touch(s: number, l: number, radius: number, height: number, block: BlockFaces | null = null, wood = false): 'rock' {
     const k = this.touchedRock;
     if (this.spline && this.terrain) {
       this.spline.toWorldXZ(s, l, this.w);
@@ -2818,7 +2860,9 @@ export class FeaturePlacer implements RailProvider {
       k.top = this.terrain.heightLocal(s, l) + height;
     }
     k.radius = radius;
-    k.ice = ice;
+    k.ice = block !== null;
+    k.wood = wood;
+    k.block = block;
     return 'rock';
   }
 
@@ -2938,6 +2982,7 @@ export class FeaturePlacer implements RailProvider {
       const look = ps[i]!.look ?? 'trunk';
       rail.surface = look === 'trunk' || look === 'pasture' ? 'wood' : 'metal';
       rail.solid = look === 'tubeOrange' || look === 'tubePurple';
+      if (look === 'trunk') rail.thick = TRUNK;
       if (look === 'cable' && (i === 0 || ps[i]!.topEnd > 5)) rail.mast = { end: ps[i]!.topEnd > 5 ? ps[i]!.topEnd : 0, crib: i === 0 ? ps[i]!.topStart : 0 };
       rails.push(rail);
       if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
@@ -2974,7 +3019,7 @@ export class FeaturePlacer implements RailProvider {
       a.y += up; b.y += up * 0.5;
     }
     const rail = makeRail(f.id, f.kind, a, b);
-    if (f.natural) rail.surface = 'wood'; // (a fallen tree; park rails and boxes are steel)
+    if (f.natural) { rail.surface = 'wood'; if (!f.stump) rail.thick = TRUNK; } // (a fallen tree; park rails and boxes are steel)
     if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
     this.railCache.set(f.id, rail);
     return rail;

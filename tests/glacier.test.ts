@@ -9,7 +9,7 @@ import { makeRoads } from '../src/progress/RoadWorld';
 import { ChunkGenerator, type TerrainChunk } from '../src/terrain/ChunkGenerator';
 import { BAND, type Feature, type FeaturePlacer, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import { iceWallPush } from '../src/terrain/IceWallPush';
-import type { IceBlock } from '../src/terrain/IceWalls';
+import { type IceBlock, inBlocks, pushFromIce } from '../src/terrain/IceWalls';
 
 /** The game's world with the mountain on, attached as MountainWorker.start does it, its ground read as in main.ts. `ice` false: its glacier as plain a slope as it was. */
 function build(seed: number, ice = true) {
@@ -161,5 +161,27 @@ describe('the glacier', () => {
     // On the plain faces, and high over the wall, there is nothing.
     st.position.y += 80; st.position.x = p[0]!; st.position.z = p[1]!;
     expect(iceWallPush(fp, w.spline, height, st, x.s)).toBe(false);
+  }, 30000);
+
+  it('nobody stands with their head in a block that leans out over them', () => {
+    const height = (s: number, l: number): number => fp.surfaceHeight(s, l), p = new Float64Array(2), way = new Float64Array(2), at = new Float64Array(2), EYES = 1.55;
+    let under = 0;
+    for (const [k, q] of SPOTS) for (const walls of [fp.iceWalls(k, MID + q)]) for (const x of walls.flatMap((m) => m.blocks)) for (let a = 0; a < 12; a++) {
+      // Just clear of the foot of the wall, the eyes in the ice.
+      const s = x.s + (x.r + 0.6) * Math.cos(a * 0.5236), l = x.l + (x.r + 0.6) * Math.sin(a * 0.5236), y = height(s, l);
+      if (Math.floor(s / 260) !== k || !inBlocks(walls, s, l, y + EYES, 0, height) || pushFromIce(walls, s, l, y, 0.45, height, way) > 0) continue;
+      under++;
+      w.spline.toWorldXZ(s, l, p);
+      const st = { position: new Vector3(p[0]!, y, p[1]!), velocity: new Vector3() }, was = new Vector3();
+      for (let i = 0; i < 90; i++) {
+        was.copy(st.position);
+        iceWallPush(fp, w.spline, height, st, s);
+        expect(st.position.distanceTo(was)).toBeLessThan(0.11); // (aside, never from one place to another)
+        w.spline.project(st.position.x, st.position.z, s, at);
+        st.position.y = height(at[0]!, at[1]!);
+      }
+      expect(inBlocks(walls, at[0]!, at[1]!, st.position.y + EYES, 0, height), `at ${s.toFixed(1)}, ${l.toFixed(1)}`).toBe(false);
+    }
+    expect(under).toBeGreaterThan(3);
   }, 30000);
 });

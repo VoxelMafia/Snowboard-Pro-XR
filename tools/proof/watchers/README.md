@@ -41,3 +41,6 @@ A finding:
 
 Rules: a clean game gives no finding (a watcher that cries wolf gets ignored, so raise a limit rather than explain it away);
 thresholds stand at the top of the file with the measured value of the clean game beside them; no change to `src/`.
+
+Every round on GitHub starts by putting all planted faults in. The game changes under the watchers (PR 124 made spins thrown from
+the take-off, and the trick words were watched by nobody), so what is missed stands on top of `FINDINGS.md`: mend that first.

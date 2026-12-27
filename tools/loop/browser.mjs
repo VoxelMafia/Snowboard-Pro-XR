@@ -32,9 +32,12 @@ function chrome() {
 }
 /** On the PC the graphics card draws; anywhere else the processor does (right pictures, no meaningful frame times). */
 export const CARD = process.platform === 'win32';
-export async function launch(extra = []) {
+export async function launch(extra = []) { return (await chromium()).launch(options(extra)); }
+/** The same with a profile kept in `dir`: what a browser keeps from visit to visit (files, compiled code, shaders) is there the next time. */
+export async function visit(dir, viewport, extra = []) { return (await chromium()).launchPersistentContext(dir, { ...options(extra), viewport }); }
+function options(extra) {
   const fast = '/opt/swiftshader-llvm-fast/vk_swiftshader_icd.json';
   if (!CARD && fs.existsSync(fast)) process.env.VK_DRIVER_FILES ??= fast;
   const draw = CARD ? ['--use-angle=d3d11', '--enable-gpu'] : ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
-  return (await chromium()).launch({ executablePath: chrome(), headless: true, args: [...draw, '--ignore-gpu-blocklist', '--mute-audio', ...extra] });
+  return { executablePath: chrome(), headless: true, args: [...draw, '--ignore-gpu-blocklist', '--mute-audio', ...extra] };
 }

@@ -20,7 +20,7 @@ jobs:
   look:
     name: ${{ github.event_name == 'pull_request' && 'Planted faults' || 'Look' }}, part ${{ matrix.part }} of 4
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -36,7 +36,10 @@ jobs:
       - run: npm ci && npm i --no-save playwright-core@1.63.0
       - name: What the loop knows so far
         run: mkdir -p .proof && (git fetch --depth 1 origin proof-memory && git show FETCH_HEAD:memory.json > .proof/memory.json) || rm -f .proof/memory.json
-      - if: github.event_name == 'pull_request'
+      # (before each round too: the game changes under the watchers, and one that sees nothing any more looks like a clean game;
+      # what was missed stands on top of the list)
+      - name: Do the watchers still see
+        continue-on-error: ${{ github.event_name != 'pull_request' }}
         run: node tools/proof/loop.mjs --prove --part=${{ matrix.part }}/4 --jobs=2
       - if: github.event_name != 'pull_request'
         env:
@@ -49,6 +52,7 @@ jobs:
           include-hidden-files: true
           path: |
             .proof/looks.json
+            .proof/eyes.json
             .proof/pictures
           retention-days: 5
   remember:

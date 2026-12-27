@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import type { BailReason, EventBus, GameEvents, GrabKind, LandingEvent } from '../core/EventBus';
 import type { Ground, GroundSample } from '../terrain/Ground';
+import { type BlockFaces, type BlockMeeting, meetBlock, STANDS } from '../terrain/SeracBlock';
 import type { RiderInputState } from './Biomechanics';
 import { Bindings } from './Bindings';
 import type { StuntKind } from './Stunts';
@@ -8,7 +9,7 @@ import { LINE_FALL, LINE_STIFFNESS, type Rail, type RailProvider } from './Rails
 import { Effort } from './Effort';
 import { FEET, Ragdoll } from './Ragdoll';
 import { railTrickName, type RailPose } from './RailTricks';
-import { RiderBody } from './RiderBody';
+import { DEFAULT_BODY, RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
 
 /** Crazy tubes are solid from just above the ground lock window up to the rider's head (top above the board base, m); beside one the rider is eased out within BUMP_SOFT and held BUMP_HARD clear. */
@@ -166,6 +167,13 @@ export interface PhysicsConfig {
    * so the same drop lands softer. Adds to what `stompImpact` takes by itself (0 = off).
    */
   legWork: number;
+  /**
+   * Strong turns: how much more side force a board driven deep onto its edge takes than its grip says (0 = none,
+   * 0.7 = 1.7 times). It comes in with the edge angle, so a light steer stays the calm correction it was.
+   */
+  carveForce: number;
+  /** How fast the body falls into the turn and comes over to the other side, 1/s. */
+  bodyLean: number;
   /** Gentle help onto rails and logs, metres: how far beside one the board still finds it and is eased onto its line (0 = only what it really touches). */
   railAssist: number;
   /** The same help onto a line of pieces (Rail.line) when coming down out of the air, metres. A piece on its own keeps `railAssist`. */
@@ -242,6 +250,8 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   soak: 0,
   airHold: 1,
   legWork: 0,
+  carveForce: 0,
+  bodyLean: 10,
   railAssist: 0,
   railLineAssist: 0,
   railLineGain: 0.6,
@@ -319,6 +329,19 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   rush: 0.35,
 };
 
+/**
+ * Strong turns (Darius 2026-12-27: "turning more direct, more responsive, more powerful, faster, stronger turns"; ?turns=1).
+ * Racers and hard carvers stand about 3 g; the board held under 2, so at 70 km/h a turn took over a second to come round.
+ */
+export const STRONG_TURNS: PhysicsConfig = {
+  ...ARCADE_PHYSICS,
+  carveForce: 0.6,
+  bodyLean: 14,
+  edgeRate: 15,
+  edgeEase: 28,
+  yawSlew: 36,
+};
+
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
 export function carveRadius(sidecutRadius: number, edgeAngle: number): number {
   return sidecutRadius * Math.cos(Math.abs(edgeAngle));
@@ -341,7 +364,7 @@ export interface ObstacleProvider {
 }
 
 /** A rock as the board meets it: a dome of `radius` round (x, z) that tops out at height `top` (world). */
-export interface RockBody { x: number; z: number; radius: number; top: number; /** Glacier ice, not granite. */ ice?: boolean }
+export interface RockBody { x: number; z: number; radius: number; top: number; /** Glacier ice, not granite. */ ice?: boolean; /** A tree's stump. */ wood?: boolean; /** A cut block instead of a dome: its faces (terrain/SeracBlock). */ block?: BlockFaces | null }
 
 export interface RailContact {
   rail: Rail;
@@ -524,6 +547,8 @@ export class SnowboardPhysics {
   private easeSide = 0;
   private leftRailTime = 0;
   private rockRest = 0;
+  /** The boulder the board last slid on (no ice, no stump): when (state.time), and the way out of it. */
+  readonly stone = { time: -1, normal: new Vector3(0, 1, 0) };
   private readonly railPose: RailPose = { across: false, touch: 0, leadOver: true, crossed: true };
   private readonly evRock: GameEvents['rockTouch'] = { strength: 0, speed: 0, time: 0 };
   private readonly evRailTrick: GameEvents['railTrick'] = { trick: '', time: 0, stunt: '' };
@@ -551,7 +576,9 @@ export class SnowboardPhysics {
   jolt = 0;
   joltStrength = 0;
   /** The rider's centre of mass on spring legs: lean, tip, fore/aft weight, leg load, `body.com` offset. */
-  readonly body = new RiderBody();
+  readonly body: RiderBody;
+  /** 0..1 how hard the edge is driven into a strong turn (cfg.carveForce); the snow flies further for it. */
+  drive = 0;
   /** How hard the rider's legs are working (workout / training read-out). */
   readonly effort = new Effort();
   /** 0..1 edge chatter: a hard-loaded edge skipping on ice or crust (sound, rumble and model hook). */
@@ -647,7 +674,10 @@ export class SnowboardPhysics {
     private readonly bus?: EventBus<GameEvents>,
     private readonly rails?: RailProvider,
     private readonly obstacles?: ObstacleProvider,
-  ) {}
+  ) {
+    // (Legs that ride a stronger turn also stand up to it: the push that would tip the rider out of it grows with the force.)
+    this.body = new RiderBody({ ...DEFAULT_BODY, leanRate: cfg.bodyLean, resist: DEFAULT_BODY.resist * (1 + 1.6 * cfg.carveForce) });
+  }
 
   /** Place the board on the ground at (x, z) with a horizontal heading and speed along it. */
   reset(x: number, z: number, forwardX: number, forwardZ: number, speed: number, fresh = true, y = Infinity): void {
@@ -706,6 +736,7 @@ export class SnowboardPhysics {
     this.flipMomentum = this.groundFlip = this.squareLeft = this.turnDone = 0;
     this.bendTime = this.bendFrom = this.bendNow = 0;
     this.leftRailTime = this.rockRest = 0;
+    this.stone.time = -1;
     this.dropped = false;
   }
 
@@ -770,7 +801,8 @@ export class SnowboardPhysics {
     const c = this.cfg;
     this.ground.sample(s.position.x, s.position.z, this.gs);
     const n = this.gs.normal;
-    s.position.y = this.gs.height;
+    // (it stays as deep in the snow as it stopped, and rides on from there: at a new start that is right on top)
+    s.position.y = this.gs.height - this.sinkDistance;
     s.velocity.set(0, 0, 0);
     s.edgeAngle += (-0.5 - s.edgeAngle) * Math.min(1, dt * 6); // the heel edge holds
     // Standing on the heel edge: the body sits back over it, balanced against the slope.
@@ -1078,6 +1110,10 @@ export class SnowboardPhysics {
     // edge angle builds, so a small lean is a small correction and not a full-rate turn.
     const biteT = Math.min(1, Math.abs(s.edgeAngle) / c.edgeBite);
     const bite = biteT * biteT * (3 - 2 * biteT);
+    // Driven deep onto its edge the board takes more than its grip says (carveForce).
+    const deepT = Math.max(0, Math.min(1, (Math.abs(s.edgeAngle) - 0.05) / 0.7));
+    this.drive = c.carveForce > 0 ? deepT * deepT * (3 - 2 * deepT) * Math.min(1, speed / 10) : 0;
+    const force = 1 + c.carveForce * deepT * deepT * (3 - 2 * deepT);
     let decel = (surf.base * gn + surf.plough * speed * speed + this.deepSnow(lead, speed, dt, slip)) * c.snowDrag + c.drag * speed * speed;
     // Charging: weight toward the leading end, low over the nose, lets the board run.
     decel *= 1 - c.leanGlide * Math.max(0, Math.min(1, lead / 0.4));
@@ -1095,7 +1131,7 @@ export class SnowboardPhysics {
       // Weight on the nose makes it bite and tightens the arc (turn-in); weight back lets it run wider.
       const tight = 1 - c.slowTighten * Math.max(0, 1 - speed / 10);
       let boardYaw = (Math.abs(vf) / (carveRadius(c.sidecutRadius, s.edgeAngle) * tight)) * (1 + 0.25 * lead) * bite;
-      const maxLat = g * grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle)));
+      const maxLat = g * grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle))) * force;
       // Speed-shaped: at speed the board asks only for the arc its edge holds, so it carves clean instead of drifting.
       if (c.speedShape > 0 && speed > 0.1) boardYaw = Math.min(boardYaw, (maxLat / speed) * (1 + (1 - c.speedShape) * 4));
       const velYaw = speed > 0.1 ? Math.min(boardYaw, maxLat / speed) : boardYaw;
@@ -1126,7 +1162,7 @@ export class SnowboardPhysics {
         // ...easing off as the slip grows, so a hard skid settles at a controllable ~30 deg drift.
         // A weighted nose with a light tail pivots faster; sitting back slows the pivot.
         const want = Math.min(Math.abs(vf) / carveRadius(c.sidecutRadius, s.edgeAngle), c.skidTurnRate) * Math.max(0, 1 - slip / (35 * DEG)) * (1 + 0.4 * lead) * bite;
-        const maxLat = g * grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle)));
+        const maxLat = g * grip * gripLoad * (c.gripBase * bite + Math.tan(Math.abs(s.edgeAngle))) * force;
         const velYaw = Math.min(want, (0.8 * maxLat) / speed);
         // (With the nose following the travel, the board does not out-turn it here either.)
         yawB = sgn * (c.noseFollow > 0 && this.sliding <= 0 ? velYaw : want);
@@ -1926,9 +1962,9 @@ export class SnowboardPhysics {
       // (from the air a line is found from further below and above too: a transfer across a gap
       // comes in on the last rail's line, which the next one need not continue exactly)
       const air = r.line !== 0 && !s.grounded;
-      // (a tube a little above the board pops the rider up onto it: under it at knee height, the
+      // (a tube or a trunk a little above the board pops the rider up onto it: under it at knee height, the
       // board takes it instead of the shins going through it)
-      if (dy < (air ? -0.7 : r.solid ? -TUBE_POP : -0.45) || dy > (air ? 0.6 : 0.35)) continue;
+      if (dy < (air ? -0.7 : r.solid || r.thick > 0 ? -TUBE_POP : -0.45) || dy > (air ? 0.6 : 0.35)) continue;
       // The board reaches as far to the side as it lies across: its edges when straight, nose and tail when turned.
       const across = Math.abs(-s.forward.x * dz + s.forward.z * dx);
       if (Math.abs(side) > Math.max(r.capture, 0.6 * across) + reach) continue;
@@ -1942,6 +1978,7 @@ export class SnowboardPhysics {
    * and the head) is turned aside around it, never drawn riding through it. Within 0.9 m of its line
    * the rider is eased out sideways, and held at least 0.4 m clear. Higher up the rider cruises under
    * it; lower down the board meets it (a lock, or an ollie over).
+   * A fallen trunk raised off the snow turns a rider aside the same way, by as much more as it is thicker.
    */
   private bumpTubes(dt: number): void {
     if (!this.rails) return;
@@ -1950,7 +1987,7 @@ export class SnowboardPhysics {
     const base = s.position.y + (s.grounded ? this.sinkDistance : 0);
     for (let i = 0; i < list.length; i++) {
       const r = list[i]!;
-      if (!r.solid) continue;
+      if (!r.solid && r.thick === 0) continue;
       const dirH = Math.hypot(r.dir.x, r.dir.z);
       if (dirH < 1e-6) continue;
       const dx = r.dir.x / dirH, dz = r.dir.z / dirH;
@@ -1958,19 +1995,23 @@ export class SnowboardPhysics {
       const alongH = px * dx + pz * dz, lenH = r.length * dirH;
       if (alongH < -0.15 || alongH > lenH + 0.15) continue;
       const h = r.a.y + r.dir.y * Math.max(0, Math.min(r.length, alongH / dirH)) - base;
-      if (h < BUMP_LOW || h > BUMP_HIGH) continue;
-      const side = -px * dz + pz * dx, d = Math.abs(side);
-      if (d >= BUMP_SOFT) continue;
+      // (whoever rides along a trunk no higher than the knees gets up onto it: see tryRailLock)
+      const vh = Math.hypot(s.velocity.x, s.velocity.z), onto = r.thick > 0 && Math.abs(s.velocity.x * dx + s.velocity.z * dz) >= vh * Math.cos(40 * DEG);
+      if (h < (onto ? TUBE_POP : BUMP_LOW) || h > BUMP_HIGH + r.thick) continue;
+      const side = -px * dz + pz * dx, d = Math.abs(side), soft = BUMP_SOFT + r.thick, hard = BUMP_HARD + r.thick;
+      if (d >= soft) continue;
       // (dead on its line: out to the side the rider is already heading for)
       const vSide = -s.velocity.x * dz + s.velocity.z * dx;
       const sgn = d > 0.01 ? Math.sign(side) : vSide !== 0 ? Math.sign(vSide) : 1;
       // Turned aside: the sideways speed builds the deeper in, and never toward the tube.
-      const want = sgn * (BUMP_SOFT - d) * 6;
+      const want = sgn * (soft - d) * 6;
       const dv = sgn > 0 ? Math.max(0, Math.min(want - vSide, 40 * dt)) : Math.min(0, Math.max(want - vSide, -40 * dt));
       s.velocity.x -= dz * dv;
       s.velocity.z += dx * dv;
-      if (d < BUMP_HARD) {
-        const corr = sgn * BUMP_HARD - side;
+      if (d < hard) {
+        let corr = sgn * hard - side;
+        // (come down on it from the air: eased out of a trunk, not set down beside it in one step)
+        if (r.thick > 0) { const most = (12 + Math.abs(vSide)) * dt; corr = Math.max(-most, Math.min(most, corr)); }
         s.position.x -= dz * corr;
         s.position.z += dx * corr;
       }
@@ -2327,21 +2368,30 @@ export class SnowboardPhysics {
    * A rock is a solid dome, not a wall: the board climbs what is below the knees, slides over the top,
    * or is turned along the flank. Only speed straight into it that legs and body cannot take is a crash.
    */
+  private readonly met: BlockMeeting = { y: 0, top: 0, nx: 0, ny: 0, nz: 0, out: 0, deep: 0 };
   private touchRock(k: RockBody, input: RiderInputState, dt: number): void {
     const s = this.state, c = this.cfg;
-    const reach = k.radius + 0.3;
     const vh = Math.hypot(s.velocity.x, s.velocity.z);
-    let nx = s.position.x - k.x, nz = s.position.z - k.z;
-    const d = Math.hypot(nx, nz);
-    if (d > 1e-3) { nx /= d; nz /= d; }
-    else { nx = -s.velocity.x / Math.max(vh, 0.1); nz = -s.velocity.z / Math.max(vh, 0.1); }
     const y = s.position.y + (s.grounded ? this.sinkDistance : 0);
-    const tall = Math.max(0.05, k.top - this.gs.height);
-    const x = Math.min(1, d / reach), root = Math.sqrt(Math.max(0.02, 1 - x * x));
-    const dome = this.gs.height + tall * root;
+    // Its height under the rider, its top, the way out of it, and how far that is sideways.
+    let dome: number, top: number, nx: number, nz: number, up: number, out: number;
+    if (k.block) {
+      const m = this.met;
+      if (!meetBlock(k.block, s.position.x, y, s.position.z, 0.3, 0.05, m)) return;
+      dome = m.y; top = m.top; nx = m.nx; nz = m.nz; up = m.ny; out = Math.min(0.25, m.out);
+    } else {
+      const reach = k.radius + 0.3;
+      nx = s.position.x - k.x; nz = s.position.z - k.z;
+      const d = Math.hypot(nx, nz);
+      if (d > 1e-3) { nx /= d; nz /= d; }
+      else { nx = -s.velocity.x / Math.max(vh, 0.1); nz = -s.velocity.z / Math.max(vh, 0.1); }
+      const tall = Math.max(0.05, k.top - this.gs.height);
+      const x = Math.min(1, d / reach), root = Math.sqrt(Math.max(0.02, 1 - x * x));
+      dome = this.gs.height + tall * root; top = k.top; up = 1 / Math.hypot(1, (tall * x) / (reach * root)); out = reach - d;
+    }
     if (y > dome + 0.05) return; // flying over it
-    const climb = Math.max(0, Math.min(1, (1.3 - (k.top - y)) / 0.7));
-    const ny = Math.max(1 / Math.hypot(1, (tall * x) / (reach * root)), 0.9 * climb);
+    const climb = Math.max(0, Math.min(1, (1.3 - (top - y)) / 0.7));
+    const ny = Math.max(up, 0.9 * climb);
     const nh = Math.sqrt(Math.max(0, 1 - ny * ny));
     const into = -(s.velocity.x * nx * nh + s.velocity.z * nz * nh + s.velocity.y * ny);
     // Legs take a push from below far better than the body takes one from the front.
@@ -2351,7 +2401,8 @@ export class SnowboardPhysics {
       this.bail('rock', !!k.ice);
       return;
     }
-    const over = ny > 0.35;
+    if (!k.ice && !k.wood) { this.stone.time = s.time; this.stone.normal.set(nx * nh, ny, nz * nh); }
+    const over = ny > STANDS;
     if (over && s.grounded) { this.leaveGround(input, true); s.spinMomentum = this.flipMomentum = this.thrownSpin = this.thrownFlip = 0; }
     if (into > 0) {
       const was = Math.atan2(s.velocity.x, s.velocity.z);
@@ -2367,7 +2418,7 @@ export class SnowboardPhysics {
     }
     // Out of the stone: up onto it where it can be ridden, sideways off a face.
     if (over) s.position.y += (dome - s.position.y) * Math.min(1, dt * 30);
-    else { s.position.x += nx * (reach - d); s.position.z += nz * (reach - d); }
+    else { s.position.x += nx * out; s.position.z += nz * out; }
     if (this.rockRest <= 0) {
       const e = this.evRock;
       e.strength = Math.max(0.15, Math.min(1, into / limit));

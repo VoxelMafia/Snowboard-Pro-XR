@@ -91,18 +91,23 @@ if (arg.list !== undefined) {
     m.round = Math.max(m.round, round); for (const l of looks) take(m, l);
     const from = path.join(arg.merge, path.dirname(f), 'pictures'); if (fs.existsSync(from)) fs.cpSync(from, pictures, { recursive: true });
   }
+  const tried = fs.readdirSync(arg.merge, { recursive: true }).map(String).filter((x) => x.endsWith('eyes.json')).flatMap((f) => JSON.parse(fs.readFileSync(path.join(arg.merge, f), 'utf8')));
+  if (tried.length) m.blind = tried.filter((e) => !e.seen);
   save(file, m); list(m);
   // (pictures of what is no longer on the list go)
   const kept = new Set(ranked(m, accepted).map((f) => f.picture)); for (const p of fs.readdirSync(pictures)) if (!kept.has(p)) fs.rmSync(path.join(pictures, p));
 } else if (arg.prove !== undefined) {
   const dist = build(), all = (await modules()).filter((m) => !arg.prove || m.watcher.name === arg.prove).flatMap((m) => m.plants.map((p, plant) => ({ watcher: m.watcher.name, place: p.place, plant, expect: p.expect, name: p.name })));
-  const [part, of] = (arg.part ?? '1/1').split('/').map(Number); let blind = 0;
-  await sendAll(all.filter((_, i) => i % of === part - 1).map((j) => ({ ...j, dist, out: pictures, seed: 7 })), jobs, Infinity, (j, r) => {
+  const [part, of] = (arg.part ?? '1/1').split('/').map(Number), eyes = [], planted = path.join(home, 'planted'); let blind = 0; // (its pictures never among those of real finds)
+  fs.mkdirSync(planted, { recursive: true });
+  await sendAll(all.filter((_, i) => i % of === part - 1).map((j) => ({ ...j, dist, out: planted, seed: 7 })), jobs, Infinity, (j, r) => {
     // (a look that broke off says nothing about the watcher's eyes: once more. One that saw nothing counts as it is)
     if (r.error && !j.again) { console.log(`again  ${j.watcher}: ${j.name} broke off (${Math.round(r.ms / 1000)} s): ${r.error}`); return { ...j, again: true }; }
     const hit = r.findings?.some((f) => f.key.startsWith(j.expect)); if (!hit) blind++;
+    eyes.push({ watcher: j.watcher, name: j.name, seen: !!hit, at: Date.now(), instead: r.error ?? r.findings.map((f) => f.key).slice(0, 5) });
     console.log(`${hit ? 'seen  ' : 'MISSED'} ${j.watcher}: ${j.name} (${Math.round(r.ms / 1000)} s)${hit ? '' : ` ${r.error ?? JSON.stringify(r.findings.map((f) => f.key))}`}`);
   });
+  fs.writeFileSync(path.join(home, 'eyes.json'), JSON.stringify(eyes));
   console.log(blind ? `${blind} planted faults were missed` : 'every planted fault was seen');
   process.exit(blind ? 1 : 0);
 } else {

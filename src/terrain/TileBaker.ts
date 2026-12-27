@@ -9,6 +9,7 @@ import { cliffCrags, ICE_FULL } from './CliffCrags';
 import { TunnelMesher } from './TunnelMesher';
 import { KickerPatcher } from './KickerPatch';
 import { LipRows } from './LipRows';
+import { bedded, rockHash, tipX, tipZ } from './SeracBlock';
 
 /** The shape of one ring's tiles. Plain numbers, so it can be sent to the mountain thread. */
 export interface TileGrid {
@@ -69,7 +70,7 @@ export function tileLayout(g: TileGrid): TileLayout {
 }
 
 /** Views into a baked tile (the baker writes through them). */
-class TileViews {
+export class TileViews {
   readonly pos: Float32Array; readonly normal: Float32Array; readonly uv: Float32Array; readonly piste: Float32Array;
   readonly rock: Float32Array; readonly relief: Float32Array; readonly color: Float32Array;
   readonly treeMats: Float32Array; readonly treeCols: Float32Array; readonly treeSL: Float32Array; readonly treeBirch: Float32Array;
@@ -132,6 +133,7 @@ export class TileBaker {
     return this.shape !== null && this.shape.inside(s, l) < 400 && this.shape.raised(s, l) > 0.3;
   }
 
+  private readonly heightAt = (s: number, l: number): number => this.height(s, l);
   private height(s: number, l: number): number {
     return this.gen.heightLocal(s, l);
   }
@@ -159,6 +161,31 @@ export class TileBaker {
     slot.relief[k * 2] = slot.relief[k * 2]! * (1 - on) - shape.gully(s, l, this.cut)[1]! * on;
   }
 
+  /**
+   * The slope and hollowness at the tile's edges, by the ground on both sides of them: from its own triangles alone each
+   * tile bent the light at the edge its own way, and wherever the ground curves the seam showed as a straight line.
+   */
+  private edges(slot: TileViews): void {
+    const { ns, nl, cell } = this.grid, sp = this.gen.spline, bend = 1 / Math.max(2.5, cell * 1.45), v = this.v, p = this.near;
+    for (let k = 0; k < ns * nl; k++) {
+      const i = Math.floor(k / nl), j = k % nl;
+      if (this.held[k] || (i > 0 && i < ns - 1 && j > 0 && j < nl - 1)) continue;
+      const s = slot.uv[k * 2 + 1]! * 4, l = slot.uv[k * 2]! * 4;
+      for (let q = 0; q < 4; q++) {
+        const ss = s + (q === 0 ? cell : q === 1 ? -cell : 0), ll = sp.hold(ss, l + (q === 2 ? cell : q === 3 ? -cell : 0));
+        sp.toWorldXZ(ss, ll, this.w);
+        p[q * 3] = this.w[0]!; p[q * 3 + 1] = this.height(ss, ll); p[q * 3 + 2] = this.w[1]!;
+      }
+      const ax = p[0]! - p[3]!, ay = p[1]! - p[4]!, az = p[2]! - p[5]!, bx = p[6]! - p[9]!, by = p[7]! - p[10]!, bz = p[8]! - p[11]!;
+      // (right x down the slope = up)
+      v.set(by * az - bz * ay, bz * ax - bx * az, bx * ay - by * ax).normalize();
+      if (v.y < 0) v.negate();
+      v.toArray(slot.normal, k * 3);
+      slot.relief[k * 2] = Math.max(-1.2, Math.min(1.2, (p[1]! + p[4]! + p[7]! + p[10]! - 4 * this.height(s, l)) * bend));
+    }
+  }
+  private readonly near = new Float64Array(12);
+
   /** The way to the sun of the face being baked (render/Sun.sunTurn). */
   private readonly sun = SUN_HOME.clone();
 
@@ -171,8 +198,9 @@ export class TileBaker {
     const o = this.o, face = this.shape ? this.shape.faceOf(l0 + grid.tileWidth / 2) : 0;
     turnSun(SUN_HOME, this.shape ? sunTurn(face, this.shape.faces[face]!.heading) : 0, this.sun);
     // The heightfield under the tile first (its last row reads the next chunk down).
-    for (let c = Math.floor(s0 / gen.chunkLength); c <= Math.floor((s0 + this.grid.tileLength) / gen.chunkLength); c++) {
-      for (let q = gen.lateralIndex(l0); q <= gen.lateralIndex(l0 + this.grid.tileWidth); q++) yield* gen.prepare(c, q);
+    // (and a cell round it, for the slope at its edges)
+    for (let c = Math.floor((s0 - grid.cell) / gen.chunkLength); c <= Math.floor((s0 + grid.tileLength + grid.cell) / gen.chunkLength); c++) {
+      for (let q = gen.lateralIndex(l0 - grid.cell); q <= gen.lateralIndex(l0 + grid.tileWidth + grid.cell); q++) yield* gen.prepare(c, q);
     }
     this.lips?.read(s0, s0 + grid.tileLength, l0, l0 + grid.tileWidth, 2 * grid.cell);
     sp.toWorldXZ(s0, l0, this.w);
@@ -245,6 +273,8 @@ export class TileBaker {
       gen.normalLocal(slot.uv[k * 2 + 1]! * 4, slot.uv[k * 2]! * 4, this.v).toArray(slot.normal, k * 3);
       rel[k * 2] = 0;
     }
+    yield;
+    this.edges(slot);
     // (the ring next to it a little too: else its edge shows from the air as a line across the face)
     if (this.shape && grid.cell >= 8) for (let k = 0; k < ns * nl; k++) {
       if (k % (nl * 4) === 0) yield;
@@ -378,7 +408,7 @@ export class TileBaker {
         for (let i = 0; i < list.length && slot.rockN < this.grid.rockCap; i++) {
           const r = list[i]!;
           if (r.s < s0 || r.s >= s1 || r.l < l0 || r.l >= l1) continue;
-          const h = hash2(this.grid.seed ^ 0x51c3, Math.round(r.s * 10) * 4099 + Math.round(r.l * 10));
+          const h = rockHash(this.grid.seed, r);
           this.gen.spline.toWorldXZ(r.s, r.l, this.w);
           if (r.stump) {
             // Stood upright on the snow, as tall as the feature says, a little thicker or thinner.
@@ -392,17 +422,8 @@ export class TileBaker {
             slot.rockCols[n * 3] = slot.rockCols[n * 3 + 1] = slot.rockCols[n * 3 + 2] = 0.94 + ((h >>> 16) & 15) / 15 * 0.08;
             continue;
           }
-          // Bedded in the snow: on a steep face the downhill side of a boulder set at the surface
-          // hangs in the air, so it sinks by half the drop of the ground across its own width.
-          const hr = this.height(r.s, r.l);
-          const fall = Math.max(Math.abs(this.height(r.s + r.scale, r.l) - this.height(r.s - r.scale, r.l)), Math.abs(this.height(r.s, r.l + r.scale) - this.height(r.s, r.l - r.scale))) * 0.5;
-          this.v.set(this.w[0]! - this.o.x, hr - r.scale * Math.min(0.8, 0.35 + 0.5 * fall / Math.max(0.2, r.scale)) - this.o.y - this.grid.yBias, this.w[1]! - this.o.z);
-          // Varied geological dip & tilt so outcrops cleave at natural bedding angles.
-          // (Ice blocks tumbled down the icefall, so they lie further askew.)
-          const tip = r.ice ? 0.6 : 0.24;
-          const rx = (((h >>> 4) & 63) / 63 - 0.5) * tip;
-          const rz = (((h >>> 10) & 63) / 63 - 0.5) * tip;
-          this.q.setFromEuler(this.eul.set(rx, r.yaw, rz));
+          this.v.set(this.w[0]! - this.o.x, this.height(r.s, r.l) - bedded(r, this.heightAt) - this.o.y - this.grid.yBias, this.w[1]! - this.o.z);
+          this.q.setFromEuler(this.eul.set(tipX(h, !!r.ice), r.yaw, tipZ(h, !!r.ice)));
           this.sc.set(r.sx, r.sy, r.scale);
           const n = slot.rockN++;
           this.m4.compose(this.v, this.q, this.sc).toArray(slot.rockMats, n * 16);
