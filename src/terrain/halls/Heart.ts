@@ -1,4 +1,4 @@
-import { type Cave, type Lane, through } from './Cave';
+import { type Cave, cave, type Lane, through } from './Cave';
 
 /**
  * The Heart: the ice hall under the glacier, 2.4 km down. The way in opens left of the gully at
@@ -17,8 +17,8 @@ const table = (r: number, ...at: readonly (readonly [number, number])[]): Float6
 
 const calm: Lane = {
   from: 0, to: LEN,
-  c: table(12, [0, -40], [36, -41], [100, -50.5], [250, -63.5], [300, -65], [400, -74], [LEN, -74]),
-  f: table(10, [0, -13.5], [20, -19], [46, -30.5], [116, -49], [196, -58.5], [286, -64.5], [305, -64.5], [380, -57.5], [396, -55], [462, -44.5], [LEN, -30.5]),
+  c: table(12, [0, -40], [36, -41], [100, -50.5], [250, -63.5], [300, -65], [380, -74], [LEN, -74]),
+  f: table(10, [0, -13.5], [20, -19], [46, -30.5], [116, -49], [196, -58.5], [286, -64.5], [330, -64.5], [380, -61.5], [402, -58], [462, -44.5], [LEN, -30.5]),
   w: table(6, [0, 14], [26, 13], [56, 10], [100, W], [160, W], [250, 9.5], [290, 9.5], [325, W], [LEN, W]),
   ht: table(6, [0, 13], [44, 13], [74, H], [160, H], [250, 11], [290, 10], [330, H], [LEN, H]),
 };
@@ -55,11 +55,33 @@ const room: Lane = {
   ht: table(8, [0, H], [84, H], [116, 16], [170, 26], [225, 26], [268, 22], [LEN, 22]),
 };
 
-export const HEART: Cave = {
-  sa: 2604, l: 39800, len: LEN, left: -88, right: 2,
+/**
+ * The gallery, high in the left wall: whoever carves up the bank as they come in stays up there while
+ * the room's floor sinks away beside them. Two windows to drop back in by; at its end it opens under
+ * the roof of the second hall, which the calm way runs through, a jump over its floor.
+ */
+const gallery: Lane = {
+  from: 108, to: 336,
+  c: table(8, [0, -64], [110, -64], [140, -70], [176, -80], [240, -81], [264, -84], [300, -86], [LEN, -86]),
+  f: table(14, [0, -36], [100, -46], [128, -51], [156, -53.5], [190, -55], [250, -56.5], [330, -59.5], [LEN, -70]),
+  w: table(6, [0, 5.5], [LEN, 5.5]),
+  ht: table(6, [0, 7], [LEN, 7]),
+};
+/** (its lower edge slants out into the room: whoever is half through is led out, not into the ice; and not on too long a slant, or the ice there is a blade too thin to draw) */
+const window = (from: number, to: number): Lane => ({ from, to, c: table(3, [0, -72.5], [to - 12, -72.5], [to, -61], [LEN, -63]), f: gallery.f, w: table(6, [0, 6.5], [LEN, 6.5]), ht: table(6, [0, 5.5], [LEN, 5.5]) });
+const second: Lane = {
+  from: 326, to: 444,
+  c: table(8, [0, -82], [366, -82], [440, -74], [LEN, -74]),
+  f: calm.f,
+  w: table(8, [0, 12], [326, 12], [350, 20], [366, 20], [440, 5], [LEN, 5]),
+  ht: table(8, [0, 14], [326, 14], [350, 18], [385, 18], [440, 11], [LEN, 11]),
+};
+
+export const HEART: Cave = cave({
+  sa: 2604, l: 39800, len: LEN, left: -106, right: 2,
   ways: [{ name: 'calm', lane: calm }, { name: 'big', lane: big }, { name: 'wild', lane: wild }],
-  room, flat: 5,
-  part: [170, 250],
+  room: { lane: room, lanes: [calm, big, wild], part: [170, 250] }, flat: 5,
+  gallery: { lane: gallery, windows: [window(184, 222), window(232, 264)], hall: { lane: second, lanes: [calm], part: [356, 432] } },
   soft: [100, 285],
   roofed: [72, 462],
-};
+});

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
+import { inRoom } from '../terrain/halls/Cave';
 import { RAIL_TOP, type TunnelRails } from '../terrain/TunnelRails';
 import { EXIT_AT, TUBE_W, type Tunnel, type Tunnels } from '../terrain/Tunnels';
 import { merge, paint, standIn } from './Models';
@@ -9,6 +10,8 @@ import { merge, paint, standIn } from './Models';
 const SLOTS_DESKTOP = 4, SLOTS_QUEST = 3;
 /** Route colours inside: the lower route ice-cyan, the lifted one violet, a hall's third way gold (so a rider knows which way they took). */
 const ROUTE_GLOW = [0x47e6ff, 0xb46bff, 0xffc861] as const;
+/** A hall's gallery: rose, as the light in its windows. */
+const GALLERY_GLOW = 0xff5c98;
 const STEEL = 0x8d98a4;
 /** Glow is drawn brighter than white so the bloom haloes it (unlit: it is the light). */
 const GLOW_GAIN = 2.6;
@@ -114,6 +117,19 @@ export class TunnelProps {
     }
   }
 
+  private readonly spot = new Float64Array(2);
+  /** Where a hall's wall stands to one side of a lane, up over the snow banked on it, into `spot` (l, y); false where there is none: a window, a room beside. */
+  private shoulder(t: Tunnel, s: number, c: number, f: number, w: number, ht: number, sd: number): boolean {
+    const list = [t];
+    for (let d = w * 0.5; d < w + 3.5; d += 0.2) {
+      const l = c + sd * d, y = f + ht * 0.45 + d * 0.35, h = this.terrain.heightLocal(s, l);
+      if (this.tunnels.solid(s, l, y - h, h, list) < -0.05) continue;
+      this.spot[0] = l; this.spot[1] = y;
+      return d > w * 0.5;
+    }
+    return false;
+  }
+
   private build(t: Tunnel, slot: Slot): boolean {
     const tn = this.tunnels, tr = this.terrain;
     // Every chunk the props read must be made already (asking puts it on its way): reading one that
@@ -140,9 +156,13 @@ export class TunnelProps {
       const route = t.routes[r]!;
       for (let u = (route.from ?? 0) + 10; u < (route.to ?? len) - (t.end !== undefined ? 24 : 8); u += 12) {
         if (route.sky && (u < 28 || u > route.sky.down)) continue; // (a chute's open top and its way into the gallery stay dark)
-        if (t.cave && u > t.cave.room.from && u < t.cave.room.to) continue; // (a hall's lanes have no walls to set them in)
+        if (t.cave && inRoom(t.cave, r, u)) continue; // (a hall's lanes have no walls to set them in)
         const s = t.sa + u, p = tn.at(t, route, s), c = p.c, w = p.w, cosA = p.cosA, hall = p.hall;
         const f = floorOf(r, s);
+        if (t.cave) {
+          for (const sd of [-1, 1]) if (this.shoulder(t, s, c, f, w, p.ht, sd)) glow.push(orb(at(s, this.spot[0]!, this.spot[1]!, v), 0.2, r < t.cave.ways.length ? ROUTE_GLOW[r]! : GALLERY_GLOW));
+          continue;
+        }
         for (const sd of [-1, 1]) {
           glow.push(orb(at(s, c + (sd * (w - 0.35)) / cosA, f + 1.1, v), 0.16, ROUTE_GLOW[r % 3]!));
           if (hall > 0.5) glow.push(orb(at(s, c + (sd * (w * 0.8)) / cosA, f + 5, v), 0.28, ROUTE_GLOW[r % 3]!));

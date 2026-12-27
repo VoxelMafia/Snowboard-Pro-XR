@@ -311,7 +311,7 @@ export class Tunnels {
   open(caves: readonly Cave[]): void {
     this.caves = caves.map((c, i) => ({
       id: 2 ** 46 + i, sa: c.sa, sb: c.sa + c.len, l: c.l + (c.left + c.right) / 2, amp: 0, waves: 0, hump: 0, dig: 0, prof: null, cave: c,
-      routes: c.ways.map((w, q) => ({ side: q === 0 ? -1 : 1, lifted: false, kick: NaN, from: w.lane.from, to: w.lane.to })),
+      routes: c.lanes.map((a, q) => ({ side: q === 0 ? -1 : 1, lifted: false, kick: NaN, from: a.from, to: a.to })),
     }));
   }
   /** The halls on this mountain. */
@@ -1036,7 +1036,7 @@ export class Tunnels {
     const th = (Math.PI * t.waves * u) / len, sn = Math.sin(th);
     o.bank = 0; o.cup = 0;
     if (t.cave) {
-      const a = t.cave.ways[Math.max(0, t.routes.indexOf(r))]!.lane, q = Math.max(a.from, Math.min(a.to, u));
+      const a = t.cave.lanes[Math.max(0, t.routes.indexOf(r))]!, q = Math.max(a.from, Math.min(a.to, u));
       o.c = t.cave.l + read(a.c, q); o.cosA = 1; o.rise = 0; o.w = read(a.w, q); o.ht = read(a.ht, q); o.hall = 0;
       return o;
     }
@@ -1274,7 +1274,7 @@ export class Tunnels {
   /** A route's floor at (s, l): the ground it is laid on (baseOf), plus its rise. */
   floorAt(t: Tunnel, s: number, height: HeightFn, l = t.l, r: Route = this.routeNear(t, s, l)): number {
     if (t.cave) {
-      const h = height(s, l), run = this.fp.runY(s), a = t.cave.ways[t.routes.indexOf(r)]!.lane;
+      const h = height(s, l), run = this.fp.runY(s), a = t.cave.lanes[t.routes.indexOf(r)]!;
       const f = caveFloor(t.cave, s, l, run + read(a.f, s - t.sa), h, run);
       return f === f ? f : run + read(a.f, s - t.sa);
     }
