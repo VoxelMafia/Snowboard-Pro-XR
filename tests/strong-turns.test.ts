@@ -11,6 +11,8 @@ import { wrapAngle, yawOf } from '../src/vr/Stance';
 import { InclinedPlane } from './helpers';
 
 // Darius 2026-12-27: "turning more direct, more responsive, more powerful, faster, stronger turns" (?turns=1).
+// The first version came round in 0.6 of the time at 3 g, and was "little bit too less fluent and too strong too nervous".
+// So these hold it between the two: clearly quicker than the normal turns, and not much more restless.
 const DT = 1 / 120, DEG = Math.PI / 180;
 type Hands = 'pad' | 'keys';
 const SPEEDS = [8, 14, 20, 26];
@@ -80,30 +82,48 @@ function vr(strong: boolean, look: (t: number, right: number) => number, seconds
 }
 
 describe('strong turns', () => {
-  it('come round in well under three quarters of the time, on pad and keys, and keep their speed', () => {
+  it('come round clearly sooner, on pad and keys, and keep their speed', () => {
     for (const hands of ['pad', 'keys'] as const) for (const v of SPEEDS) {
       const was = comeRound(false, hands, v, 45), now = comeRound(true, hands, v, 45);
       console.info(`${hands} ${(v * 3.6).toFixed(0)} km/h: 45 deg in ${was.t.toFixed(2)} -> ${now.t.toFixed(2)} s, speed kept ${was.kept.toFixed(2)} -> ${now.kept.toFixed(2)}`);
-      expect(now.t / was.t).toBeLessThan(0.72);
+      expect(now.t / was.t).toBeLessThan(0.88);
+      expect(now.t / was.t).toBeGreaterThan(0.65);
       // (Slow on a steep slope the board only gains speed, and a shorter turn has less time for it.)
       expect(now.kept).toBeGreaterThan(Math.min(1, was.kept) - 0.02);
       expect(now.slip).toBeLessThan(8);
     }
   });
 
-  it('answer sooner: the line bends 10 degrees in two thirds of the time', () => {
-    for (const hands of ['pad', 'keys'] as const) for (const v of SPEEDS) expect(comeRound(true, hands, v, 10).t / comeRound(false, hands, v, 10).t).toBeLessThan(0.75);
+  it('answer sooner: the line has bent 10 degrees before it does in a normal turn', () => {
+    for (const hands of ['pad', 'keys'] as const) for (const v of SPEEDS) expect(comeRound(true, hands, v, 10).t / comeRound(false, hands, v, 10).t).toBeLessThan(0.95);
   });
 
-  it('hold about three times the body weight at speed, no more', () => {
+  it('hold more than two times the body weight at speed, and well under three', () => {
     for (const v of [14, 20, 26]) {
       const r = rig(true, 'pad', v);
       let last = r.right(), g = 0;
       r.steer(1);
       r.step(0.8, () => { const now = r.right(); g = Math.max(g, ((now - last) / DT) * r.physics.speed / 9.81); last = now; });
-      expect(g).toBeGreaterThan(2.6);
-      expect(g).toBeLessThan(3.6);
+      expect(g).toBeGreaterThan(2);
+      expect(g).toBeLessThan(2.8);
     }
+  });
+
+  it('are not nervous: linked turns swing the ride about hardly more roughly, and a tap on a key stays a small correction', () => {
+    for (const hands of ['pad', 'keys'] as const) for (const v of [14, 20, 26]) {
+      const rough = (strong: boolean): number => {
+        const r = rig(strong, hands, v);
+        let last = r.right(), rate = 0, sum = 0, n = 0;
+        for (let k = 0; k < 9; k++) {
+          r.steer(k % 2 ? -1 : 1);
+          r.step(0.8, () => { const now = r.right(), w = (now - last) / DT; sum += ((w - rate) / DT) ** 2; n++; last = now; rate = w; });
+        }
+        return Math.sqrt(sum / n);
+      };
+      expect(rough(true) / rough(false)).toBeLessThan(1.7); // (the first version: over 2 on the keys)
+    }
+    const tap = (strong: boolean): number => { const r = rig(strong, 'keys', 20); r.steer(1); r.step(0.12); r.steer(0); r.step(1); return r.right() / DEG; };
+    expect(tap(true)).toBeLessThan(4.5);
   });
 
   it('can be linked as fast as the thumb goes, on piste and in powder, without a fall or a skid', () => {
@@ -131,7 +151,7 @@ describe('strong turns', () => {
     const was = at(false), now = at(true), reach = (l: number[]): number => l.findIndex((a) => a > 35) * DT - 0.5;
     console.info(`headset: 35 of 50 deg in ${reach(was.log).toFixed(2)} -> ${reach(now.log).toFixed(2)} s, furthest ${Math.max(...was.log).toFixed(0)} -> ${Math.max(...now.log).toFixed(0)}`);
     expect(now.crashed).toBeNull();
-    expect(reach(now.log)).toBeLessThan(reach(was.log) * 0.85);
+    expect(reach(now.log)).toBeLessThan(reach(was.log) * 0.9);
     expect(Math.max(...now.log)).toBeLessThan(56);
     const end = now.log.slice(-120);
     expect(Math.max(...end) - Math.min(...end)).toBeLessThan(3);

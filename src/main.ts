@@ -62,7 +62,7 @@ import { MomentCue } from './render/MomentCue';
 import { GrindFx } from './render/GrindFx';
 import { FirstPersonRig } from './render/FirstPersonRig';
 import { TrickView, parseTrickCam } from './render/TrickView';
-import { ChaseCamera, CLOSE_CHASE, DEFAULT_CHASE, STRONG_CHASE } from './render/ChaseCamera';
+import { ChaseCamera, CLOSE_CHASE, DEFAULT_CHASE } from './render/ChaseCamera';
 import { RiderModel } from './render/RiderModel';
 import { swingCloth } from './render/ClothSwing';
 import { RiderShadow } from './render/RiderShadow';
@@ -368,7 +368,6 @@ const ownShade = safeLevel < 1 ? new RiderShadow(quality.name === 'quest' ? 512 
 if (ownShade) { rig.pov.castInto(ownShade); void riderModel.ready.then(() => riderModel.castInto(ownShade)); }
 // Near and calm, with a bird's-eye view of the landing in big airs. ?camera=classic: the wide one from before.
 const chase = new ChaseCamera(params.get('camera') === 'classic' ? DEFAULT_CHASE : CLOSE_CHASE);
-if (strongTurns) Object.assign(chase.cfg, STRONG_CHASE);
 if (quality.name !== 'desktop' && !phone) chase.cfg.throughTrees = false;
 const firstPersonParent = camera.parent!;
 let firstPersonFov = camera.fov;
