@@ -14,7 +14,7 @@ for (const way of process.argv.slice(2)) {
     await p.evaluate(async (way) => {
       const does = way.split('+'), gl = document.querySelector('canvas').getContext('webgl2'), ready = gl.getExtension('KHR_parallel_shader_compile'), all = [], rest = (ms) => new Promise((r) => setTimeout(r, ms));
       for (let i = 0; i < 40; i++) {
-        const program = gl.createProgram(), work = does.includes('big') ? Array.from({ length: 300 }, (_, k) => `o += sin(o.yzxw * ${k}.${i + 1}) * cos(o * u);`).join('\n') : '';
+        const program = gl.createProgram(), work = does.includes('big') ? Array.from({ length: 60 }, (_, k) => `o += sin(o.yzxw * ${k}.${i + 1}) * cos(o * u);`).join('\n') : '';
         for (const [type, text] of [[gl.VERTEX_SHADER, `#version 300 es\nin vec4 a; void main() { gl_Position = a * ${i}.5; }`], [gl.FRAGMENT_SHADER, `#version 300 es\nprecision highp float; uniform float u; out vec4 o; void main() { o = vec4(${i}.5 * u);\n${work} }`]]) {
           const shader = gl.createShader(type); gl.shaderSource(shader, text); gl.compileShader(shader); gl.attachShader(program, shader);
         }
