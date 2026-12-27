@@ -2,6 +2,7 @@ import { SUN_DIR, SUN_FAR, SUN_HOME, SUN_NEAR, turnSun } from './Sun';
 import * as THREE from 'three';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 import { makeBackdrop } from './Backdrop';
+import { inFarDepths, keepFarDepths } from './FarDepth';
 import { seaDefines, seaUniforms } from './CloudSea';
 import { PALETTE } from './Palette';
 import { snowCells } from './SnowGrain';
@@ -123,7 +124,7 @@ function makeSky(): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), mat);
   m.frustumCulled = false;
   m.renderOrder = -10;
-  return m;
+  return inFarDepths(m);
 }
 
 /**
@@ -193,6 +194,7 @@ export class Environment {
   constructor(scene: THREE.Scene, seed: number, shadowMapSize = 2048, private readonly shadowExtent = 45, rangeSegments = 512, lensFlare = true) {
     // Exponential haze reads as aerial perspective: near terrain stays crisp, mid-distance softens.
     installSunFog();
+    keepFarDepths(scene);
     scene.fog = new THREE.FogExp2(new THREE.Color(0.40, 0.54, 0.80), 0.00085);
     scene.background = PALETTE.haze;
 
