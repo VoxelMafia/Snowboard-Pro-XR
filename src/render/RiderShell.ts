@@ -1,7 +1,20 @@
 import * as THREE from 'three';
 import { BodyShell, LONG_CUT } from './BodyShell';
 import { OUTFIT } from './OutfitColors';
-import type { SkinJoints } from './RiderSkin';
+
+/** Joints solved by RiderModel each frame, in the rider frame (x = chest front / toe side, y = up, z = along the board; index 0 = nose-side limb). */
+export interface SkinJoints {
+  hip: THREE.Vector3;
+  pelvisQ: THREE.Quaternion;
+  chestQ: THREE.Quaternion;
+  knees: THREE.Vector3[];
+  feet: THREE.Vector3[];
+  elbows: THREE.Vector3[];
+  hands: THREE.Vector3[];
+  /** Base of the neck and the two hip joints. */
+  neck?: THREE.Vector3;
+  hipJs?: THREE.Vector3[];
+}
 
 /**
  * The third-person rider dressed the way the first-person body is: one smooth skinned surface for
