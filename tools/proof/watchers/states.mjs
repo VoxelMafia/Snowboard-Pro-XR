@@ -110,7 +110,9 @@ function kit(g) {
   const count = S.count = { takeoff: 0, land: 0, bail: 0, dropIn: 0, railLock: 0, trick: 0, shots: 0, bank: 0 };
   S.ears = () => Object.fromEntries(Object.entries(bus.handlers).map(([k, l]) => [k, l.length]));
   S.first = S.ears(); // (before our own)
-  for (const k of ['takeoff', 'land', 'bail', 'dropIn', 'railLock']) { bus.on(k, () => { count[k]++; }); S.first[k] = (S.first[k] ?? 0) + 1; }
+  /** So much faster up with the next take-off: there before the game plans a throw by its flight. */
+  S.lift = 0;
+  for (const k of ['takeoff', 'land', 'bail', 'dropIn', 'railLock']) { bus.on(k, () => { count[k]++; if (k === 'takeoff') { g.physics.state.velocity.y += S.lift; S.lift = 0; } }); S.first[k] = (S.first[k] ?? 0) + 1; }
   const shot = g.sound.playOneShot.bind(g.sound); g.sound.playOneShot = (...q) => { count.shots++; return shot(...q); };
   for (const k of ['onTrick', 'onBank']) { const f = g.tricks[k]; g.tricks[k] = (...q) => { count[k === 'onTrick' ? 'trick' : 'bank']++; return f?.(...q); }; }
   // Listeners put on the page and never taken off again.
@@ -242,8 +244,17 @@ function hands(game, view) {
   h.hold = async (what, s) => { await h.down(what); await game.ride(s); await h.up(what); await game.ride(1 / 30); };
   h.wornOff = () => game.eval((g) => { void g.xr.manager.current?.end(); });
   h.tap = (what) => h.hold(what, what === 'again' && view.touch ? 0.65 : 0.1);
-  /** What makes a trick of a jump: a spin, in the headset a grab. */
-  h.trick = view.worn ? 'grab' : 'steer';
+  /**
+   * A jump with a trick, as a player throws it: the spin is wound up in the crouch and let go with the jump (PR 124; what is
+   * steered in the air turns nobody any more). In the headset a grab, once in the air.
+   */
+  h.leap = async () => {
+    if (!view.worn) await h.down('steer');
+    await h.down('jump'); await game.ride(view.worn ? 0.4 : 0.7);
+    await game.eval(() => { window.__st.lift = 5; }); await h.up('jump');
+    if (view.worn) await h.hold('grab', 0.55); else { await game.ride(0.1); await h.up('steer'); await game.ride(0.5); }
+    await game.eval(() => { window.__st.lift = 0; });
+  };
   h.click = async (re) => {
     const at = await game.eval((_g, r) => window.__st.button(r), re); if (!at) throw new Stuck(`no button ${re} in the menu`);
     if (view.touch) await page.touchscreen.tap(...at); else await page.mouse.click(...at);
@@ -366,7 +377,7 @@ async function probe(game, h, view, quick = false) {
   let jump = null;
   for (let go = 0; go < 3 && !quick; go++) { // (a landing may go wrong by itself, a turn be no trick: once more)
     await S(() => { const s = window.__st; s.put(13); }); await game.ride(0.25); await S(() => { window.__st.bank(); window.__st.begin(); });
-    await h.hold('jump', 0.4); await S(() => window.__st.boost(5)); await h.hold(h.trick, 0.55);
+    await h.leap();
     for (let t = 0; t < 2 && (await state(game)).air; t += 0.1) await game.ride(0.1);
     await game.ride(1.3);
     const bank = await S(() => window.__st.bank()); await game.ride(0.05);
@@ -391,8 +402,10 @@ function judge(q, base, view) {
   if (q.steer.clock < q.steer.frames / 120) bad('clock', 'the ride\'s clock stands', 0.6, { seconds: q.steer.clock });
   if (j) {
     if (!j.d.takeoff && !j.words) bad('input-jump', 'there is no way into the air', 1, {}); // (off a bump just before the count is a jump too)
-    else if (!j.words || !j.d.trick) bad('trick-missing', 'a spin landed is no trick any more', 0.9, { landings: j.d.land });
-    else if (j.seen < LIMIT.seen && j.text !== 'Air') bad('word-missing', `the name of the trick ${j.live ? 'stands where nobody sees it' : 'does not come'}`, 0.9, { frames: j.seen, standing: j.live, last: j.why });
+    // (three spins thrown and not one of them named: either the game lost them or our hands no longer know how to throw; without a
+    // word here the next check would go blind and nobody would hear of it, as it did with PR 124)
+    else if (!j.words || !j.d.trick || j.text === 'Air') bad('trick-missing', 'a spin landed is no trick any more', 0.9, { landings: j.d.land, named: j.text });
+    else if (j.seen < LIMIT.seen) bad('word-missing', `the name of the trick ${j.live ? 'stands where nobody sees it' : 'does not come'}`, 0.9, { frames: j.seen, standing: j.live, last: j.why });
     if (j.d.trick > j.d.land + 2 * j.d.railLock || j.words > j.d.trick) bad('counted-twice', 'one jump is counted as two', 0.7, { landings: j.d.land, tricks: j.d.trick, names: j.words });
     if (j.bank.got !== j.bank.v) bad('points-twice', 'the points of one jump are not what was won', 0.7, j.bank);
     if (view.points && j.digits !== j.pointsText.replace(/,/g, '')) bad('points-screen', 'the points on the screen are not the points won', 0.7, { shown: j.digits, won: j.pointsText });
@@ -497,7 +510,7 @@ async function shoot(game, h, jump, file) {
   try {
     if (await game.eval((g) => !g.menu.open && g.flow.state === 'run')) {
       await game.eval(() => window.__st.put(13)); await game.ride(jump ? 0.25 : SETTLE);
-      if (jump) { await h.hold('jump', 0.4); await game.eval(() => window.__st.boost(5)); await h.hold(h.trick, 0.55); for (let t = 0; t < 2 && (await state(game)).air; t += 0.1) await game.ride(0.1); await game.ride(0.5); }
+      if (jump) { await h.leap(); for (let t = 0; t < 2 && (await state(game)).air; t += 0.1) await game.ride(0.1); await game.ride(0.5); }
     }
     fs.writeFileSync(file, await game.picture());
   } catch { /* a page that is gone has no picture */ }
