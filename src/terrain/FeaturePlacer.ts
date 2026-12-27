@@ -148,6 +148,8 @@ const RAIL_CACHE = 1024;
 /** How much steeper (rise per metre) a crazy tube may fall from one piece to the next. */
 const TUBE_BEND = 0.22;
 export const PROP_RADIUS = 0.9;
+/** No tree stands straight above a backcountry kicker's run-in for so far, nor straight below its landing, so far to either side of its middle, m. */
+const LINE_IN = 42, LINE_OUT = 50, LINE_HALF = 2.6;
 /** Of the trees a face would have, the canyon side keeps this part. */
 const FEW_PINES = 0.22;
 const AWAY = new Float64Array(2);
@@ -2606,6 +2608,15 @@ export class FeaturePlacer implements RailProvider {
     return l;
   }
 
+  /** Would a trunk of face b stand in line with a backcountry kicker, where riders come at it or ride out of it straight on? */
+  private inJumpLine(t: Tree, b: number): boolean {
+    const L = this.sectionLength;
+    for (let k = Math.floor((t.s - LINE_OUT) / L); k <= Math.floor((t.s + LINE_IN) / L); k++) for (const f of this.kickers(k, b)) {
+      if (t.s > f.s - LINE_IN && t.s < f.s + f.length + LINE_OUT && Math.abs(t.l - f.lateral) < LINE_HALF + t.r) return true;
+    }
+    return false;
+  }
+
   /** Plant section k of band b (what trees() returns), a few rows per step so a renderer can spread it over frames. */
   *plant(k: number, b = 0): Generator<void> {
     const key = FeaturePlacer.key(k, b);
@@ -2685,9 +2696,9 @@ export class FeaturePlacer implements RailProvider {
         if (clear) list.push({ s, l, r: 0.35 * scale, scale });
       }
     }
-    // No trunk over a tunnel or in front of its mouths.
+    // No trunk over a tunnel, in front of its mouths or in line with a jump.
     let kept = 0;
-    for (const tr of list) if (!this.tunnels.overTube(tr.s, tr.l, tr.r) && !this.tunnels.inClearing(tr.s, tr.l, tr.r)) list[kept++] = tr;
+    for (const tr of list) if (!this.tunnels.overTube(tr.s, tr.l, tr.r) && !this.tunnels.inClearing(tr.s, tr.l, tr.r) && !this.inJumpLine(tr, b)) list[kept++] = tr;
     list.length = kept;
     // (More than the widest far ring shows at once, about 90: a smaller cache is planted over and over.)
     if (this.treeCache.size > 256) this.treeCache.delete(this.treeCache.keys().next().value!);
