@@ -31,17 +31,23 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Loading screen | `src/app/Loading.ts` | |
 | Mountain map in the menu | `src/app/MountainMap.ts` | |
 | Save code | `src/app/SaveDesk.ts` | |
-| Where the rider is and how the ride stands (s, l, view, look, over, …) | main.ts, many single variables | `src/app/Ride.ts`, one object |
-| Avalanches: zones, slab, swim, rescue, rocks felt ahead | main.ts, its end | `src/app/Avalanches.ts` |
-| Up on the gondola and the chairlift | main.ts | `src/app/LiftUp.ts` |
-| Driving the snowmobile | main.ts | `src/app/Driving.ts` |
-| Flying the helicopter yourself | main.ts | `src/app/Flying.ts` |
-| The helicopter behind the menu, its board in the headset | main.ts | `src/app/HeliMenu.ts` |
-| Friends: what is sent, bumping, the jump to a friend | main.ts | `src/app/Friends.ts` |
-| Snow thrown up, tracks, sparks | main.ts, `renderFrame` | `src/app/SnowThrown.ts` |
-| The rider and board as drawn, the cameras | main.ts, `renderFrame` | `src/app/RiderDrawn.ts` |
-| Dream line and first ride's hints | main.ts | `src/app/DreamLine.ts`, `src/app/Teaching.ts` |
-| Numbers for `?debug` | main.ts | `src/app/Watches.ts` |
+| Where the rider is and how the ride stands (s, l, view, look, over, …) | `src/app/Ride.ts`, one object: `ride.s`, `ride.view` | |
+| Avalanches: zones, slab, swim, rescue, rocks felt ahead | `src/app/Avalanches.ts` (the go/no-go on the summit: still main.ts) | |
+| Up on the gondola and the chairlift | `src/app/LiftUp.ts` | |
+| Driving the snowmobile | `src/app/Driving.ts` | |
+| Flying the helicopter yourself | `src/app/Flying.ts` | |
+| The helicopter behind the menu and on the way down, its board in the headset | `src/app/HeliMenu.ts` | |
+| What lives beside the ride: running snow, sleds and snowcat, lifts, tunnel lamps, ice walls, northern lights | `src/app/Scenery.ts` | |
+| Looking about with the mouse, and steering by it | `src/app/Looking.ts` (the headset: `src/vr`) | |
+| Friends: what is sent, bumping, the jump to a friend | `src/app/Friends.ts` (`crew` in main.ts) | |
+| Snow thrown up, ripples, sparks, the track the board cuts | `src/app/SnowThrown.ts` | |
+| Glow of board and jacket, its light on the snow, headlamp | `src/app/Glow.ts` | |
+| The rider's pose seen from outside | `src/app/RiderPosed.ts` | |
+| Where and how the board is drawn: depth, slope, rail, air | `src/app/BoardDrawn.ts` (`drawn` in main.ts) | |
+| The cameras behind the rider and on every ride, slow motion | `src/app/Cameras.ts` (the views themselves: `src/render/ChaseCamera.ts`, `src/render/TubeCamera.ts`) | |
+| Dream line: the game rides by itself at the menu | `src/app/DreamLine.ts` | |
+| The first ride's hints | `src/app/Teaching.ts` | |
+| Numbers for `?debug` and `?diag` | `src/app/Watches.ts` | |
 | Start: shaders warmed, first pictures | main.ts | `src/app/Start.ts` (last: other work is open there) |
 | Order of a step and of a picture, who listens to the buttons first | main.ts | stays |
 
