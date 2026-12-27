@@ -23,6 +23,10 @@ const LEAN = 0.4, BREAK = 0.35, STEEP = 1.1;
 const OFF_LANE = 5.5;
 /** Walls keep this far off the middle of the dream line's ways, m. */
 const BY_WAY = 6;
+/** How far down a flight carries a rider past where the way over a gap began to bend, m. */
+const FLIES = 30;
+/** ...and the wall beside that is at least so thick, m. */
+const THIN = 5;
 /** And so far off the line before a hall's way in and after its way out, m: how far to either side, up and down. */
 const BY_MOUTH = 18, BEFORE = 70, AFTER = 100;
 /** Most lines of rail in a section. */
@@ -108,10 +112,35 @@ export class CanyonFace extends WalledFace {
   /** Its long walls, in what ground the hits, the rails and the gorge leave. */
   protected override raise(k: number, b: number, hits: readonly Feature[], lines: Point[][]): void {
     const L = this.fp.sectionLength, s0 = k * L, free = this.rock(k, b, hits, [0, L]), gorge = lines.length;
+    for (let i = 0; i < gorge; i++) {
+      const path = lines[i] = lines[i]!.map((p) => this.besideFlight(p));
+      // (it begins and ends where there is room for it)
+      while (path.length > 2 && path[0]!.w < THIN / 2) path.shift();
+      while (path.length > 2 && path[path.length - 1]!.w < THIN / 2) path.pop();
+    }
     for (const p of lines.flatMap(between)) free.round(p.s, p.l, p.w / 2 + PASS);
     for (const path of rims(free, s0, L, this.over(k, b), this.over(k + 1, b), rimKey(this.seed, b), this.big(k))) lines.push(this.eased(path));
     closing(lines.slice(gorge));
     for (const path of lines) this.level(path);
+  }
+
+  /** A gorge's wall gives way where riders come down: over a gap they fly straight on while the dream line's way bends. */
+  private besideFlight(p: Point): Point {
+    const line = lineOf(2);
+    if (line) for (const way of line.ways) {
+      if (way.def.level !== 'over' || p.s < way.from || p.s > way.to) continue;
+      const l = line.centre + way.off(p.s), was = line.centre + way.off(Math.max(way.from, p.s - FLIES));
+      if (Math.abs(was - l) < 2) continue;
+      const lo = Math.min(l, was) - BY_WAY, hi = Math.max(l, was) + BY_WAY, a = p.l - p.w / 2, b = p.l + p.w / 2;
+      if (b <= lo || a >= hi) continue;
+      // Thinner, or over to the other side as far as the next way there lets it: between the two it is as low as it is thin.
+      const side = p.l < (lo + hi) / 2 ? -1 : 1, edge = side < 0 ? lo : hi;
+      let far = Math.max(side < 0 ? edge - a : b - edge, THIN);
+      for (const o of line.ways) if (o !== way && p.s >= o.from && p.s <= o.to) { const room = (line.centre + o.off(p.s) - edge) * side; if (room > 0) far = Math.min(far, room - BY_WAY - 1); }
+      far = Math.max(1.2, far);
+      p = { ...p, l: edge + (side * far) / 2, w: far, h: Math.min(p.h, 3 * far) };
+    }
+    return p;
   }
 
   /** Its crest falls with the slope in one long line: over a dip in the ground the wall is taller, over a hump lower. */

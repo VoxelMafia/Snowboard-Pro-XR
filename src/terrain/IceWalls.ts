@@ -35,6 +35,8 @@ export interface IceBlock {
   /** Height over the snow at which the mass's face is broken by a shelf (0: none), and how far what is over it stands back, m (below zero: it hangs over). */
   shelf: number;
   back: number;
+  /** Stone: a bit for every side of its plan that the next piece of the wall stands against, about as high: rock goes on there, no face. */
+  shut: number;
 }
 
 export interface IceWallPlan {
@@ -199,7 +201,7 @@ function blockOf(poly: number[], least: number): IceBlock | null {
     plan[i * 2] = p[i * 2]! - cs; plan[i * 2 + 1] = p[i * 2 + 1]! - cl;
     r = Math.max(r, Math.hypot(plan[i * 2]!, plan[i * 2 + 1]!));
   }
-  return { s: cs, l: cl, plan, h: 1, tiltS: 0, tiltL: 0, leanS: 0, leanL: 0, snow: 0, r, mass: 0, shelf: 0, back: 0 };
+  return { s: cs, l: cl, plan, h: 1, tiltS: 0, tiltL: 0, leanS: 0, leanL: 0, snow: 0, r, mass: 0, shelf: 0, back: 0, shut: 0 };
 }
 
 /** Breaks a wall into its blocks; one IceWall for every 50 m or so of it. */
@@ -344,6 +346,7 @@ export function buildIceWall(seed: number, plan: IceWallPlan): IceWall[] {
     const ua = i === 0 ? -Infinity : (i / count) * line.len, ub = i === count - 1 ? Infinity : ((i + 1) / count) * line.len;
     const own = blocks.filter((x) => x.u >= ua && x.u < ub).map((x) => x.b);
     if (!own.length) continue;
+    if (stone) for (const b of own) b.shut = goesOn(b, blocks, own, line, goes);
     const w: IceWall = { id: plan.id * PIECES + i, s0: Infinity, s1: -Infinity, l0: Infinity, l1: -Infinity, blocks: own, rim: stretch(loop, ua, ub), ...(stone ? { stone } : {}) };
     for (const b of own) for (let c = 0; c < b.plan.length; c += 2) {
       const s = b.s + b.plan[c]!, l = b.l + b.plan[c + 1]!;
@@ -353,6 +356,18 @@ export function buildIceWall(seed: number, plan: IceWallPlan): IceWall[] {
     out.push(w);
   }
   return out;
+}
+
+/** The sides of b that a block of another piece stands against, or at a seam the wall in the next section, a bit each. */
+function goesOn(b: IceBlock, all: readonly { b: IceBlock }[], own: readonly IceBlock[], line: Line, goes: readonly [boolean, boolean]): number {
+  const p = b.plan, n = p.length;
+  let bits = 0;
+  for (let i = 0; i < n; i += 2) {
+    const j = (i + 2) % n, ex = p[j]! - p[i]!, ey = p[j + 1]! - p[i + 1]!, e = Math.hypot(ex, ey) || 1, ns = ey / e, nl = -ex / e, s = b.s + (p[i]! + p[j]!) / 2, l = b.l + (p[i + 1]! + p[j + 1]!) / 2;
+    const seam = (goes[0] && ns < -0.98 && s - line.s[0]! < 0.1) || (goes[1] && ns > 0.98 && line.s[line.n - 1]! - s < 0.1);
+    if (seam || all.some(({ b: o }) => Math.hypot(o.s - s, o.l - l) < o.r + 1 && o.h > b.h - 2 && outside(o, s + ns * 0.9 - o.s, l + nl * 0.9 - o.l) < 0 && !own.includes(o))) bits |= 1 << (i / 2);
+  }
+  return bits;
 }
 
 /** Where the ray from (s, l) leaves the block, its cracks closed; NaN if it misses. */

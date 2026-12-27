@@ -2983,6 +2983,7 @@ export class FeaturePlacer implements RailProvider {
       rail.surface = look === 'trunk' || look === 'pasture' ? 'wood' : 'metal';
       rail.solid = look === 'tubeOrange' || look === 'tubePurple';
       if (look === 'trunk') rail.thick = TRUNK;
+      rail.bare = this.sandy(ps[i]!.lateral);
       if (look === 'cable' && (i === 0 || ps[i]!.topEnd > 5)) rail.mast = { end: ps[i]!.topEnd > 5 ? ps[i]!.topEnd : 0, crib: i === 0 ? ps[i]!.topStart : 0 };
       rails.push(rail);
       if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);

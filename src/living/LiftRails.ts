@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
 import type { Solids } from '../physics/Solids';
 import type { Ground, GroundSample } from '../terrain/Ground';
+import type { RockWalls } from '../terrain/RockWalls';
 
 /**
  * The gondola and the chairlift as things to ride (Darius: grindable, with collision):
@@ -109,6 +110,8 @@ export interface DeckSource { readonly decks: readonly Deck[] }
 export class DeckGround implements Ground {
   sources: readonly DeckSource[] = [];
   solids: Solids | null = null;
+  /** The canyon's walls: their tops are ground too. */
+  rock: RockWalls | null = null;
   constructor(private readonly inner: Ground) {}
 
   sample(x: number, z: number, out: GroundSample): GroundSample {
@@ -130,7 +133,7 @@ export class DeckGround implements Ground {
         out.normal.set(-(gu * c + gv * s), 1, gu * s - gv * c).normalize(); out.surface = 'groomer'; out.depth = 0;
       }
     }
-    if (this.solids && out.probeY !== undefined) this.solids.roof(x, z, out);
+    if (out.probeY !== undefined) { this.solids?.roof(x, z, out); this.rock?.roof(x, z, out); }
     return out;
   }
 

@@ -142,6 +142,7 @@ import { Crosshair } from './foot/Crosshair';
 import { buildMountainViews } from './app/MountainViews';
 import { roomAddress, wholeMountain } from './app/WhichMountain';
 import { iceWallPush } from './terrain/IceWallPush';
+import { RockWalls } from './terrain/RockWalls';
 import { tunnelWalls } from './terrain/TunnelWalls';
 import { stableShadows } from './render/StableShadows';
 import { OfflineApp, VERSION, newestVersion, setOff } from './app/Offline';
@@ -211,6 +212,7 @@ addEventListener('keydown', (e) => {
 /** The snow, with the lift terminals' decks to ride on laid over it (sources set once the lifts exist). */
 const rideGround = new DeckGround(terrain);
 const physics = new SnowboardPhysics(rideGround, strongTurns ? STRONG_TURNS : ARCADE_PHYSICS, bus, features, features);
+const rockWalls = rideGround.rock = physics.ragdoll.rock = new RockWalls(features, spline, (s, l) => terrain.heightLocal(s, l));
 const buildings = makeBuildings({ rideGround, terrain, features, physics, bus });
 const input = createInput();
 const desktop = new DesktopController();
@@ -906,7 +908,7 @@ const loop = new GameLoop({
       heli?.push(physics.state.position, physics.state.velocity);
     }
     ride.inTunnel = tunnelWalls(features.tunnels, spline, terrainHeight, physics.solid, ride.s);
-    if (world.shape && !ride.inTunnel) iceWallPush(features, spline, terrainHeight, physics.solid, ride.s);
+    if (world.shape && !ride.inTunnel) { iceWallPush(features, spline, terrainHeight, physics.solid, ride.s); rockWalls.hold(physics, ride.s); }
     buildings.meetRider(dt);
     extras.step(dt);
     // (on the mountain with every face its own thread lays them out, all of them)
