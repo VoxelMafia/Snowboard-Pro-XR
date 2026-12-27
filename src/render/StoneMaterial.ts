@@ -112,7 +112,7 @@ export function makeStoneMaterial(opts: { desktop: boolean }): THREE.MeshStandar
       .replace('#include <opaque_fragment>', /* glsl */ `{
           float sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)));
           float ndv = clamp(dot(stoneN, stoneV), 0.0, 1.0);
-          vec3 snow = stoneB.z < 0.002 ? driftSnow(outgoingLight, sunlit, ndv, stoneV) : wallSnow(outgoingLight, sunlit, ndv, stoneV);
+          vec3 snow = wallSnow(outgoingLight, sunlit, ndv, stoneV);
           // In the shade the snow under it lights the rock, not the blue sky alone: black stone keeps its shape there.
           vec3 rock = outgoingLight * mix(vec3(1.0), vec3(2.9, 2.75, 2.6) * (1.0 - 0.2 * stoneN.y), 1.0 - sunlit);
           // (and its fine glassy grain mirrors a little sky, more where one looks along the face)
