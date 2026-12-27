@@ -1475,7 +1475,7 @@ export class Tunnels {
 
   /** The lips of a system's own kickers: where each stands (s, middle l) and the route it lies on. */
   lips(t: Tunnel): { s: number; l: number; route: number }[] {
-    if (t.cave) return (t.cave.lips ?? []).map((p) => ({ s: t.sa + p.u, l: t.l + p.x, route: 0 }));
+    if (t.cave) return (t.cave.lips ?? []).map((p) => ({ s: t.sa + p.u, l: t.cave!.l + p.x, route: p.lane }));
     if (t.end !== undefined) return []; // (its jump stands on the roof, under the open sky)
     const out: { s: number; l: number; route: number }[] = [];
     t.routes.forEach((r, route) => {

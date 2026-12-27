@@ -13,7 +13,9 @@ const ROUTE_GLOW = [0x47e6ff, 0xb46bff, 0xffc861] as const;
 /** A hall's gallery: rose, as the light in its windows. */
 const GALLERY_GLOW = 0xff5c98;
 /** The line along a kicker's lip in here: the dye of those out on the snow, lit up. Its width, and how far it runs from the lip's middle at most, m. */
-const KICKER_GLOW = 0x22b4f0, LIP_WIDE = 0.18, LIP_MOST = 7;
+const KICKER_GLOW = 0x1284ff, LIP_WIDE = 0.22, LIP_MOST = 7;
+/** It lies this far before the edge, m: the ice's mesh rounds the last metre off, and on the edge itself the line hung in the air. */
+const LIP_BACK = 0.9;
 /** How dark it has to be round a lip for that line (Tunnels.darkAt). */
 const LIP_DARK = 0.3;
 const STEEL = 0x8d98a4;
@@ -186,7 +188,7 @@ export class TunnelProps {
       while (l1 < p.l + LIP_MOST && breaks(l1 + 0.25)) l1 += 0.25;
       const n = Math.ceil((l1 - l0) / 0.5);
       if (n < 4) continue;
-      for (let i = 0; i <= n; i++) for (const back of [0.02, 0.02 + LIP_WIDE]) {
+      for (let i = 0; i <= n; i++) for (const back of [LIP_BACK, LIP_BACK + LIP_WIDE]) {
         const l = l0 + ((l1 - l0) * i) / n, s = p.s - back;
         line.push(at(s, l, floor(s, l) + 0.04, new THREE.Vector3()));
       }
