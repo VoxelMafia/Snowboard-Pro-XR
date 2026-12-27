@@ -1,6 +1,7 @@
-// node tools/loop/own.mjs <dist> [--until="snow asked"] [--runs=3] [--top=40] [--query=...]
+// node tools/loop/own.mjs <dist> [--until="snow asked"] [--runs=3] [--top=40] [--idle] [--query=...]
 // What the page itself is busy with from opening it until a mark of the start: each line of the main script that takes over 5 ms,
 // with all it calls, and the functions that take most on their own (middle of the runs, a new browser each).
+// --idle: the browser has stood open at an empty page for 5 s first, as a player's has (else its graphics process starts up meanwhile).
 // Build with: vite build --base ./ --minify false (else the names are gone).
 import fs from 'node:fs'; import path from 'node:path';
 import { serve, launch } from './browser.mjs';
@@ -9,6 +10,7 @@ const flag = (k, d) => flags.find((a) => a.startsWith(`--${k}=`))?.slice(k.lengt
 const srv = serve(dist), runs = [];
 for (let n = 0; n < +flag('runs', 3); n++) {
   const b = await launch(), p = await b.newPage({ viewport: { width: 1920, height: 1080 } }), c = await p.context().newCDPSession(p);
+  if (flags.includes('--idle')) { await p.route('**/none', (x) => x.fulfill({ contentType: 'text/html', body: '<p>nothing' })); await p.goto(`http://localhost:${srv.address().port}/none`); await p.waitForTimeout(5000); }
   // (a few ms under a name of their own: where the page's clock stands in the profile)
   await p.addInitScript(() => { window.__zero = performance.now(); (function zeroHere() { while (performance.now() < window.__zero + 4); })(); });
   await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 500 }); await c.send('Profiler.start');
