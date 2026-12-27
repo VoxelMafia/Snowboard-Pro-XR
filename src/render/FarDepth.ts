@@ -18,10 +18,13 @@ export const farDepth = (r0: number): string => `gl_Position.z = gl_Position.w -
 
 type Seen = Pick<THREE.Object3D, 'onBeforeRender' | 'onAfterRender'>;
 
-/** Drawn into the far stretch of the depths: the range itself, and whatever lies "at the far plane" (z = w). */
+/**
+ * Drawn into the far stretch of the depths: the range itself, and whatever lies "at the far plane" (z = w). It is open
+ * before the object's own onBeforeRender too: the sun's glare draws there, to see whether anything hides the sun.
+ */
 export function inFarDepths<T extends Seen>(o: T): T {
   const before = o.onBeforeRender;
-  o.onBeforeRender = function (this: unknown, ...a): void { before.apply(this as never, a); a[0].getContext().depthRange(FROM, 1); };
+  o.onBeforeRender = function (this: unknown, ...a): void { a[0].getContext().depthRange(FROM, 1); before.apply(this as never, a); };
   o.onAfterRender = (r): void => r.getContext().depthRange(0, FROM);
   return o;
 }

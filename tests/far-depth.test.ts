@@ -38,6 +38,20 @@ describe('the far range has depths of its own', () => {
     }
   });
 
+  it('is open for what draws in its own onBeforeRender: the glare of the sun, hidden by ground and range alike', () => {
+    const flare = new THREE.Object3D();
+    let open: number[] = [], drawnIn: number[] = [];
+    flare.onBeforeRender = (): void => { drawnIn = open; };
+    inFarDepths(flare);
+    const r = { getContext: () => ({ depthRange: (a: number, b: number) => { open = [a, b]; } }) };
+    (flare.onBeforeRender as unknown as (...a: unknown[]) => void)(r);
+    expect(drawnIn[0]).toBeGreaterThan(0.9);
+    expect(drawnIn[1]).toBe(1);
+    // (the sun 3 km out, seen by the camera that begins furthest off, against the range's furthest ridge)
+    const sun = 1 - (2 * 0.25) / 3000, ridge = 1 - (1500 * 0.3 * 2.6) / 15100;
+    expect(sun).toBeGreaterThan(ridge);
+  });
+
   it('three.js still draws the shadow maps after the scene is announced and before its first object', () => {
     const at = ['scene.onBeforeRender( _this', 'shadowMap.render( shadowsArray, scene, camera )', 'renderScene( currentRenderList, scene, camera )', 'scene.onAfterRender( _this'].map((t) => renderer.indexOf(t));
     expect(at[0]).toBeGreaterThan(0);

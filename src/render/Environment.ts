@@ -229,7 +229,8 @@ export class Environment {
     flare.addElement(new LensflareElement(ring, 50, 0.45, new THREE.Color(0.35, 0.6, 0.6)));
     flare.addElement(new LensflareElement(ring, 70, 0.7, new THREE.Color(0.5, 0.35, 0.6)));
     flare.addElement(new LensflareElement(ring, 30, 0.95, new THREE.Color(0.35, 0.6, 0.6)));
-    if (lensFlare) this.flareAnchor.add(flare);
+    // (the sun stands behind every mountain: near the end of all depths, whatever the anchor's own distance)
+    if (lensFlare) this.flareAnchor.add(inFarDepths(flare));
     scene.add(this.flareAnchor);
   }
 
