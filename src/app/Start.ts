@@ -16,6 +16,7 @@ import { sectionsRound } from '../terrain/StartSections';
 import type { QualityProfile } from '../vr/QualityProfile';
 import { loading, type Ready } from './Loading';
 import type { buildMountainViews } from './MountainViews';
+import { settle, type OfflineApp } from './Offline';
 import type { Ride } from './Ride';
 
 export interface StartDeps extends Pick<ReturnType<typeof buildMountainViews>, 'terrainView' | 'powderPatch' | 'farView' | 'wholeView'> {
@@ -26,6 +27,8 @@ export interface StartDeps extends Pick<ReturnType<typeof buildMountainViews>, '
   heli: boolean;
   /** Lets the shaders of VR on a PC be made, once the game runs (null: none are needed). */
   vrShaders: (() => void) | null;
+  /** Keeps the game on the device, from the first pictures on. */
+  app: OfflineApp;
   /** A picture of the running game. */
   animate(t: number, frame?: XRFrame): void;
 }
@@ -46,7 +49,7 @@ function shareDepth(scene: THREE.Scene): void {
 
 /** From the last line of main.ts's making to the first picture of the live mountain, behind the loading screen. */
 export function startGame(deps: StartDeps): void {
-  const { renderer, scene, camera, post, quality, terrain, terrainView, powderPatch, farView, wholeView, features, trailMap, ownShade, riderModel, ride, sound, menu, framing, heliRide, heli, vrShaders, animate } = deps;
+  const { renderer, scene, camera, post, quality, terrain, terrainView, powderPatch, farView, wholeView, features, trailMap, ownShade, riderModel, ride, sound, menu, framing, heliRide, heli, vrShaders, app, animate } = deps;
   shareDepth(scene);
   // Shaders first: a material compiled when it first comes into view (the first birch, the first
   // boulder) freezes the ride for a tenth of a second or more. The browser compiles them side by side
@@ -106,6 +109,7 @@ export function startGame(deps: StartDeps): void {
       };
       wait();
     }))
+    .then(() => settle(() => { loading.newer = true; }))
     .then(() => {
       clearInterval(prebuild);
       loading.mark('laid out');
@@ -121,6 +125,7 @@ export function startGame(deps: StartDeps): void {
         loading.done();
       }));
       markStage('the first frames');
+      void app.start();
       setTimeout(() => markStage('ok'), 20000);
       if (vrShaders) setTimeout(vrShaders, 2500);
       // Its shaders in good time too, but not before the first pictures: they take longer.

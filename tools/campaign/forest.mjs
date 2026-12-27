@@ -27,7 +27,7 @@ for (const place of tracks.split(',')) {
     if (!(await p.waitForFunction(() => window.__freeze, null, { timeout: 90000, polling: 100 }).catch(() => null))) { console.log(track, 'never came to', t); break; }
     const r = await p.evaluate(([from, sharp]) => {
       const { terrainView: tv, renderer: R, scene, camera } = window.__game, fine = R.getPixelRatio(), all = [], usual = tv.speckFrom;
-      const forest = ['trees', 'treesFar', 'treesSpeck', 'birches', 'birchesFar'].map((k) => tv[k]).filter(Boolean);
+      const forest = ['trees', 'treesFar', 'treesSpeck', 'treesDot', 'birches', 'birchesFar'].map((k) => tv[k]).filter(Boolean);
       const draw = () => { R.info.reset(); R.render(scene, camera); return R.info.render.triangles; };
       R.info.autoReset = false; R.setPixelRatio(fine * sharp);
       for (const d of from) {

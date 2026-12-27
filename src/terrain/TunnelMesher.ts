@@ -1,4 +1,6 @@
+import { read } from './halls/Cave';
 import { cutRows, cutSpan } from './halls/HallCuts';
+import { lightRoof, roofLight } from './halls/RoofLight';
 import { type NetBox, smooth01, SurfaceNets, type TunnelBuffers, type TunnelPatch, type TunnelTile } from './SurfaceNets';
 import { BLEND, TUBE_W, type HeightFn, type Tunnel, type Tunnels } from './Tunnels';
 
@@ -97,6 +99,7 @@ export class TunnelMesher extends SurfaceNets {
     }
     o.uv[v * 2] = u / 4; o.uv[v * 2 + 1] = s / 4;
     iceSkin(o, v, -yr, under, dark, tn?.cave ? HALL_DUSK : undefined);
+    if (tn?.cave) { const c = tn.cave, q = s - tn.sa; lightRoof(o.relief, o.rock, v, roofLight(c, q, l - c.l, y - this.tunnels.hallFloor(tn, s) + read(c.ways[0]!.lane.f, q))); }
   }
 }
 

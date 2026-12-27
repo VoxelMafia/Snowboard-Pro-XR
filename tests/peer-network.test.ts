@@ -44,6 +44,13 @@ describe('the way to the matching server', () => {
     r.leave();
   });
 
+  it('knows at once that there is no connection', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    const r = await host(10);
+    expect([r.state, r.problem, made.length]).toEqual(['off', 'offline', 0]);
+    vi.unstubAllGlobals();
+  });
+
   it('calls again when a call gets lost or is refused, and leaves no dead call behind', async () => {
     calls.push('silent', 'refused');
     const r = await host(8000);

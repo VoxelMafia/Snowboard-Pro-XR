@@ -49,8 +49,8 @@ export class Gondola {
   constructor(ground: Ground, slope: { toWorldXZ(s: number, l: number, out: Float64Array): Float64Array }, corridor: (s: number) => number, light: boolean, demo = false) {
     const station = { grip: GRIP, half: HALF, wheelZ: WHEEL_Z, mouthZ: MOUTH_Z, fast: FAST, slow: SLOW };
     this.way = new Ropeway({
-      len: 560, towers: 4, gripStation: GRIP, gripTower: TOWER, half: HALF,
-      fast: FAST, slow: SLOW, carriers: 12, clear: 6, hang: 4.35, opensOut: false,
+      len: 560, towers: 6, gripStation: GRIP, gripTower: TOWER, longest: 136, half: HALF,
+      fast: FAST, slow: SLOW, carriers: 12, clear: 8.75, hang: 4.35, opensOut: false,
       mouthZ: MOUTH_Z, wheelZ: WHEEL_Z, foot: [-16, 6.7, -10.7, 4.7], level: [-16, 6, -10, 9], mirror: true,
       terminal: (top, how, mirrored) => gondolaStation({ ...station, top }, how, mirrored),
       tower: (how) => towerShape({ rope: TOWER + 0.3, half: HALF, wheels: 8, speed: FAST }, how), carrier: cabinShape,

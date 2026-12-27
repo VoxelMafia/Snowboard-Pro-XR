@@ -53,6 +53,8 @@ export interface CaveDef {
   flat: number;
   /** The stretch whose floor is soft powder (it holds everybody at one speed); the rest is firm. */
   soft: readonly [number, number];
+  /** No tree or boulder stands so far before the way in and after the way out, m (none asked: only the cuts are kept free). */
+  clearing?: readonly [number, number];
   /** The stretch under a whole roof: outside of it the open cuts, meshed with the snow around them. */
   roofed: readonly [number, number];
 }
@@ -224,6 +226,15 @@ export function inRoom(c: Cave, i: number, u: number): boolean {
 
 /** The snow on the cave's floor. */
 export function caveSnow(c: Cave, s: number): GroundSample['surface'] { const u = s - c.sa; return u > c.soft[0] && u < c.soft[1] ? 'powder' : 'groomer'; }
+
+/** Is (s, l), give or take r, on the cleared snow before the way in or after a way out? */
+export function onClearing(c: Cave, s: number, l: number, r: number): boolean {
+  const u = s - c.sa, x = l - c.l, [before, after] = c.clearing!;
+  if (u < -before - r || u > c.len + after + r || (u > c.roofed[0] && u < c.roofed[1])) return false;
+  const q = Math.max(0, Math.min(c.len, u));
+  for (const { lane } of c.ways) if (q >= lane.from && q <= lane.to && Math.abs(x - read(lane.c, q)) < 8 + r) return true;
+  return false;
+}
 
 /** Is (s, l) over an open cut or just before a mouth, with a margin r? */
 export function overCut(c: Cave, s: number, l: number, r: number): boolean {

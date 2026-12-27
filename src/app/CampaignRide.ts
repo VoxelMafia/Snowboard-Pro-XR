@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { SoundSystem } from '../audio/SoundSystem';
+import { trackAddress } from '../dream/Trials';
 import { Campaign, type Card } from '../campaign/Campaign';
 import type { CampaignPlacer } from '../campaign/CampaignPlacer';
 import { LineOfDay } from '../campaign/LineOfDay';
@@ -67,6 +68,11 @@ export function makeCampaignRide(deps: CampaignRideDeps) {
     place: () => (flow().state === 'run' ? { s: ride.s, l: ride.l } : null),
     flying: () => heliRide().active,
     more: () => carPoints(carSave.progress.data),
+    elsewhere: (id) => {
+      const to = trackAddress(location.search, id);
+      if (to) location.search = to;
+      return to !== null;
+    },
   });
   carSave.progress.trackPoints = () => scoreBook.points;
   // Mini games by chance while friends ride the free mountain together (src/games).

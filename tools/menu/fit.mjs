@@ -20,6 +20,9 @@ const fill = () => {
   const names = ['Sunset Triple', 'Timber Line', 'Twin Lips', 'Crevasse', 'The Long One', 'Hip King', 'Glow Pipe', 'Double Barrel', 'The Wall', 'Gorge Rail', 'Ropeway', 'Neon Tubes', 'Skylight', 'Corkscrew', 'Three Mouths', 'Boardercross', 'Canyon Race', 'Avalanche Race', 'Spine Wall', 'Pillow Drop', 'The Last Line'];
   const levels = ['Slopestyle', 'Big Air', 'Halfpipe', 'Rails and tubes', 'Bobsled tunnels', 'Races', 'Freeride finals'];
   let current = 't6';
+  // The game as an app, with what it can have to say in the bar.
+  window.__app = (now) => menu.setApp?.({ online: true, update: 'none', kept: true, install: 'no', onChange: null, askInstall() {}, restart() {}, ...now });
+  window.__app({});
   menu.setTracks({ list: () => names.map((name, i) => ({ id: `t${i}`, name, chapter: levels[Math.floor(i / 3)], highlight: 'Tighter and tighter, then the lip', medal: i < 9 ? i % 4 : 0, best: i < 9 ? '128,400' : '', locked: i > 11 ? `Win 2 more medals in ${levels[Math.floor(i / 3) - 1]}` : '' })),
     get current() { return current; }, canPick: true, pick: (id) => { current = id; }, address: (url) => `${url}&track=${current}`, get next() { return current; }, suggested: 't6', rider: { level: 27, points: 1284000 },
     top: () => Array.from({ length: 10 }, (_, i) => ({ name: `Longname Rider ${i}`, points: 128400 - 900 * i, me: i === 3 })) });
@@ -69,8 +72,10 @@ for (const [width, height] of SIZES) {
   const line = [];
   for (const [what, set] of [
     ['ride', () => { window.__lobby(false); window.__game.menu.show('ride', false); }], ['paused', () => window.__game.menu.show('ride', true)],
+    ['offline', () => { window.__app({ online: false }); window.__game.menu.show('ride', false); }], ['offline friends', () => window.__game.menu.show('friends')],
+    ['update', () => { window.__app({ update: 'ready' }); window.__game.menu.show('ride', false); }], ['update held', () => window.__app({ update: 'blocked' })], ['update held offline', () => window.__app({ online: false, update: 'blocked' })], ['install', () => window.__app({ install: 'ask' })],
     // (what a friend's link brought, at its longest)
-    ['dared', () => { const m = window.__game.menu; m.setDares({ notice: { title: 'Beat Longname Rider 7', text: '1,284,000 points on Avalanche Race. The ghost of that run rides with you.' }, has: () => false, link: () => null }); m.show('ride', false); }],
+    ['dared', () => { window.__app({}); const m = window.__game.menu; m.setDares({ notice: { title: 'Beat Longname Rider 7', text: '1,284,000 points on Avalanche Race. The ghost of that run rides with you.' }, has: () => false, link: () => null }); m.show('ride', false); }],
     ['told', () => { const m = window.__game.menu; m.setDares({ notice: { title: 'Old link', text: 'Avalanche Race has changed since Longname Rider 7 rode it, so the ghost no longer fits. Ride the track all the same, and ask for a new link.' }, has: () => true, link: () => null }); m.show('ride', false); }],
     ['vr', () => {
       window.__game.menu.setDares({ notice: null, has: () => true, link: () => null }); // (from here on with the button that sends one's own)

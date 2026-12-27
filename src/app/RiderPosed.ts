@@ -29,6 +29,8 @@ export function makeRiderPosed(deps: RiderPosedDeps) {
       const s = physics.state, borne = aloft || onSled;
       riderPose.track = xr.active && !ride.calm && !s.crashed && !onSled ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;
       poseFromInput(input, !s.grounded, riderPose, physics.speed, physics.wobble);
+      // Winding up a flip shows as well: back over the tail for a backflip, over the nose for a frontflip.
+      if (input.thrown && s.grounded && input.flip) riderPose.foreAft = Math.max(-1, Math.min(1, riderPose.foreAft - input.flip * 0.7));
       riderPose.body = physics.body;
       riderPose.chatter = physics.chatter;
       riderPose.crash = s.crashed ? physics.crash : null;
