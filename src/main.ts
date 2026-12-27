@@ -10,6 +10,7 @@ import { GameLoop } from './core/GameLoop';
 import { Telemetry } from './debug/Telemetry';
 import { Autopilot } from './input/Autopilot';
 import { AutoPop } from './input/AutoPop';
+import { SetupCarve } from './input/SetupCarve';
 import { DesktopController } from './input/DesktopController';
 import { GamepadPlay } from './input/GamepadInput';
 import { TouchControls, wantsTouch } from './input/TouchControls';
@@ -154,6 +155,8 @@ const useMenu = !tooling && params.get('menu') !== '0';
 const settings = new Settings(browserStore());
 // Automatic jump on ledges, cliff lips and kicker take-offs (?autojump=0 turns it off; scripted drivers ride without it).
 const autoPop = new AutoPop();
+/** ?throw=1: spins and flips are wound up in the crouch and thrown from the take-off, on trial. */
+const throws = params.get('throw') === '1', setupCarve = new SetupCarve();
 autoPop.cleanAir = !autopilotMode && !virtualDriverMode;
 /** Where the rider is and how the ride stands: all that the parts of the game share about it. */
 const ride = new Ride();
@@ -205,6 +208,7 @@ const physics = new SnowboardPhysics(rideGround, ARCADE_PHYSICS, bus, features, 
 const buildings = makeBuildings({ rideGround, terrain, features, physics, bus });
 const input = createInput();
 const desktop = new DesktopController();
+desktop.throws = throws;
 /** Phones and tablets: a pad drawn on the glass, read as the pad (?touch=1 shows it anywhere). */
 const touch = !tooling && wantsTouch(params) ? new TouchControls() : null;
 const virtualDriver = virtualDriverMode ? new VirtualTestDriver(physics, spline, features, bus, terrain) : null;
@@ -399,6 +403,7 @@ const xr = new XRMode(renderer, camera, rig.hud, quality, () => { sound.wake(); 
   sound.volume = settings.now.sound;
   if (useMenu) { flow.begin(false); openMenu(); } else beginSitting();
 });
+xr.input.throws = throws;
 scene.add(xr.rig.dolly);
 if (ownShade) xr.rig.body.castInto(ownShade);
 carSave.bindHeadset(xr.manager.head);
@@ -856,6 +861,7 @@ const loop = new GameLoop({
       campaign.gate(input, physics.state.holding);
       if (dropNext && physics.state.holding) input.pop = 1;
       dropNext = false;
+      setupCarve.apply(dt, physics.state, input);
       if (autoPop.cleanAir) autoPop.apply(dt, physics.state, rideGround, input);
     }
     physics.step(input, dt);
@@ -1019,8 +1025,8 @@ function renderFrame(alpha: number): void {
   drawn.lay(dt, alpha, flying, aloft, onSled);
   trickView.mode = parseTrickCam(params.get('trickcam')) ?? settings.now.trickCam;
   if (ride.calm) trickView.mode = 'off'; // the calm ride never turns the view with a trick
-  // In VR the body itself turns the view through spins (input.turn): only flips are added there.
-  trickView.update(dt, flying && !s.crashed, s.spinAngle, s.crashed ? 0 : drawn.attitude.flip, drawn.attitude.axis, xr.active);
+  // In VR the body itself turns the view through spins (input.turn): only flips are added there. (Thrown, the body stays and the view goes round.)
+  trickView.update(dt, flying && !s.crashed, s.spinAngle, s.crashed ? 0 : drawn.attitude.flip, drawn.attitude.axis, xr.active && !input.thrown);
   if (!xr.active && ride.view === 'first') rig.turnView(trickView);
   crew.update(dt, frameNow);
   competition.update(room, dt);

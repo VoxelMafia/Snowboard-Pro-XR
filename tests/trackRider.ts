@@ -6,6 +6,7 @@ import { PipeAir } from '../src/campaign/PipeAir';
 import { AutoPop } from '../src/input/AutoPop';
 import { Autopilot } from '../src/input/Autopilot';
 import { GamepadRider } from '../src/input/GamepadInput';
+import { SetupCarve } from '../src/input/SetupCarve';
 import { createInput } from '../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { TrickTracker } from '../src/training/TrickTracker';
@@ -34,7 +35,7 @@ export interface TrackRide {
 export interface RideNow { state: SnowboardPhysics['state']; s: number; l: number; inside: boolean; spline: SlopeSpline; features: ReturnType<typeof campaignWorld>['features']; terrain: ChunkGenerator }
 
 /** A pad rider holding a line down a track: `lane` metres off the middle, tucked (`tuck`) or checking to `keep` m/s. */
-export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane?: number; keep?: number; weave?: number; pop?: boolean; style?: boolean; trace?: string[]; each?: (now: RideNow) => void } = {}): TrackRide {
+export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane?: number; keep?: number; weave?: number; pop?: boolean; style?: boolean; trace?: string[]; /** Thrown tricks: the stick as it is wound up in the crouch here (metres from the start), or null. */ wind?: (s: number) => readonly [number, number] | null; each?: (now: RideNow) => void } = {}): TrackRide {
   const seed = o.seed ?? 1337, world = campaignWorld(seed, o.mountain ?? true), { spline, features } = world, face = spline.heading(t.start, t.centre);
   const terrain = new ChunkGenerator(spline, { seed, seam: world.shape, decorate: (c, g) => { features.decorate(c, g); world.finish(c, g); }, surfaceAt: (s, l) => features.surfaceAt(s, l), depthAt: (s, l) => features.snowDepth(s, l), lipAt: (s, l) => features.lipAt(s, l), floorUnder: (s, l, y, h) => features.tunnels.floorUnder(s, l, y, h, height), tubeSnow: (s, l) => features.tubeSnow(s, l) }), height = (s: number, l: number): number => terrain.heightLocal(s, l);
   features.attach(terrain);
@@ -44,6 +45,8 @@ export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane
   const pad = new GamepadRider();
   pad.source = () => ({ axes, buttons, mapping: 'standard', connected: true });
   pad.ride = physics;
+  pad.throws = !!o.wind;
+  const carve = new SetupCarve();
   const input = createInput(), loc = new Float64Array(2), at = new Vector3();
   const mid = (s: number): number => t.centre + t.mid[Math.max(0, Math.min(t.count - 1, Math.round(s - t.from)))]! + (o.lane ?? 0);
   const ride: TrackRide = { time: NaN, falls: [], airs: [], mean: 0, max: 0, pace: [], wide: 0, rail: 0, score: 0 };
@@ -81,7 +84,11 @@ export function rideTrack(t: Track, o: { mountain?: boolean; seed?: number; lane
     axes[1] = o.keep && v > o.keep && st.grounded ? 0.8 : 0;
     if (o.keep && v > o.keep && st.grounded && !st.rail) axes[0] = Math.max(-1, Math.min(1, axes[0]! + 0.7 * Math.sin(clock * 3)));
     input.edge = input.foreAft = input.compression = input.pop = input.windup = input.grab = 0;
+    const wound = st.grounded || st.rail ? o.wind?.(hint - t.start) : null;
+    if (wound) { axes[0] = wound[0]; axes[1] = wound[1]; }
+    if (o.wind) { buttons[0]!.pressed = !!wound; buttons[0]!.value = wound ? 1 : 0; }
     if (o.style) pilot.sample(DT, input); else pad.apply(DT, input);
+    carve.apply(DT, st, input);
     auto.apply(DT, st, terrain, input);
     const was = st.grounded || !!st.rail;
     if (st.grounded) at.copy(st.velocity);

@@ -115,7 +115,7 @@ export const TERRAIN_ICE = {
   ${ICE_CUPS_GLSL}
   ${ICE_NIGHT_GLSL}
   ${ICE_SKY_GLSL}
-  float iceAll = 0.0, iceFrost = 0.0, iceWay = 5.0, iceCup = 0.0, iceBand = 0.5, iceOpen = 0.0, iceFar = 0.0; // (iceOpen: a face out in the open, not a tunnel's; iceFar: seen from afar)
+  float iceAll = 0.0, iceFrost = 0.0, iceWay = 5.0, iceCup = 0.0, iceBand = 0.5, iceOpen = 0.0, iceFar = 0.0, iceRim = 0.0, iceThin = 0.0; // (iceOpen: a face out in the open, not a tunnel's; iceFar: seen from afar; iceRim: on the rim of a cup; iceThin: a hall's roof with daylight behind it)
   vec3 iceTilt = vec3(0.0), iceRound, iceAlong;
   float icePx;
   // Screen derivatives, read before any branch (inside one they are undefined at its edge): a pixel in
@@ -132,6 +132,7 @@ export const TERRAIN_ICE = {
     vec3 c = iceCups(mat2(0.87, 0.5, -0.5, 0.87) * (q / size));
     c.xy = vec2(0.87 * c.x + 0.5 * c.y, -0.5 * c.x + 0.87 * c.y);
     iceTilt += (ux * c.x + uy * c.y) * k;
+    iceRim += c.z * k;
     iceCup += (c.y * 0.42 + c.z * 0.22 - 0.10) * k; // (one side of a cup faces the light that comes along it, and the rims stand in it)
   }
   // How ice looks at this place: its colour, and the globals above. tube 0..1: a tunnel's; dim: how light the mesh says it is.
@@ -166,6 +167,11 @@ export const TERRAIN_ICE = {
     // How much ice the light has come through: little at the mouths and under a thin roof, a lot deep in.
     float inside = clamp(-vRelief.y, 0.0, 1.0);
     iceWay = mix(3.2 + 2.6 * clamp(vRelief.x, -0.8, 1.0), mix(1.2 + 7.0 * inside, 0.7, glow), tube) * (1.25 - 0.5 * iceBand);
+    // A hall's roof lets the day through: a few metres of ice in some places, more in others, tens of metres wide, folded with the years.
+    iceThin = clamp(-vRelief.y - 1.0, 0.0, 1.0) * tube;
+    float thick = smoothstep(0.32, 0.68, big * 0.6 + mid * 0.4);
+    iceWay = mix(iceWay, (2.9 + 6.0 * thick) * (1.3 - 0.6 * iceBand), iceThin);
+    iceFrost *= 1.0 - 0.8 * iceThin;
     vec3 c = iceBody(clamp(0.44 + (0.95 - fresh) * 0.35 * iceOpen + (iceBand - 0.5) * 0.75 + (old - 0.5) * 0.45 + grain.z * 0.35, 0.0, 1.0)) * mix(vec3(1.0), iceThrough(iceWay * 0.30), 0.7);
     c = mix(c, vec3(0.74, 0.87, 0.95), iceFrost);
     iceCup = 1.0 + iceCup + grain.z * 0.8;
@@ -189,12 +195,13 @@ export const TERRAIN_ICE = {
             vec3 ice = reflectedLight.directDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular
               + reflectedLight.indirectDiffuse * mix(mix(vec3(1.45, 1.30, 0.80), mix(vec3(1.25, 1.12, 0.86), vec3(1.25, 1.03, 0.90), iceFar), iceOpen), vec3(1.0, 1.04, 0.86), iceFrost);
             // Daylight that has come through the ice: turquoise at the mouths and under a thin roof, deep blue far in.
-            ice += iceThrough(iceWay) * exp(-0.09 * iceWay) * (skyI * mix(mix(0.42, 0.30, iceOpen) - 0.20 * iceFar, 0.28, inI) + sunI * 0.075 * (1.0 - 0.6 * inI)) * (0.72 + 0.56 * iceBand) * iceCup * (1.0 - 0.6 * iceFrost);
+            // (Through a hall's thin roof a lot of it: each cup is a window, thinnest in its middle, its rims stand dark before the light.)
+            ice += iceThrough(iceWay) * exp(-0.09 * iceWay) * (1.0 + iceThin * 4.0 * (1.2 - min(iceRim, 1.0))) * (skyI * mix(mix(0.42, 0.30, iceOpen) - 0.20 * iceFar, 0.28, inI) + sunI * 0.075 * (1.0 - 0.6 * inI)) * (0.72 + 0.56 * iceBand) * iceCup * (1.0 - 0.6 * iceFrost);
             ice += skyI * vec3(0.045, 0.05, 0.045) * inI * iceCup; // (and what the bubbles have scattered on the way, nearly white)
             // The sky mirrored; in a tunnel what is mirrored is more blue ice.
             vec3 back = mix(iceSky(reflect(-V, Nw), gndI * 0.32), iceThrough(3.0 + 3.0 * inI) * skyI * mix(0.9, 0.30, inI), smoothstep(0.0, 0.2, tunnelIce));
             ice += back * (0.02 + 0.98 * pow(1.0 - ndv, 5.0)) * (1.0 - 0.8 * iceFrost);
-            ice = mix(ice, vec3(dot(ice, vec3(0.299, 0.587, 0.114))), 0.16 + 0.06 * iceOpen + 0.28 * iceFar); // (never the blue of a neon tube)
+            ice = mix(ice, vec3(dot(ice, vec3(0.299, 0.587, 0.114))), 0.16 + 0.06 * iceOpen + 0.28 * iceFar - 0.08 * iceThin); // (never the blue of a neon tube)
             outgoingLight = mix(outgoingLight, iceNight(ice), iceAll);
           }`,
 } as const;

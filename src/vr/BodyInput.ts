@@ -24,6 +24,11 @@ const NECK = 0.09;
 /** The speed check only works with some speed under the board. */
 const grip = (speed: number): number => Math.max(0, Math.min(1, (speed - 2) / 4));
 
+/**
+ * Thrown rotation: how far the shoulders come round (from where the coil starts to count, over this much more) for the
+ * hardest throw, the same for a head alone (it also just looks about), and how long after take-off the body may still swing through, s.
+ */
+const SWING = 20 * DEG, SWING_FULL = 55 * DEG, HEAD_SWING = 40 * DEG, SWING_AIR = 0.3;
 /** A hand coming down this fast hammers the board on, m/s. */
 const STRIKE = 1.6;
 
@@ -92,9 +97,17 @@ export class BodyInput implements InputSource {
    * never). Otherwise, as for a rider sitting on a chair that does not turn, a wind-up spins.
    */
   get ownSpin(): boolean {
+    if (this.throws) return false;
     const m = this.tune.v.bodySpin;
     return !this.calm && this.mapper.status.source === 'head' && (m >= 1.5 || (m >= 0.5 && !this.seated));
   }
+  /**
+   * Spins and flips are thrown (RiderInputState.thrown): crouched, the shoulders coil up against the spin; coming up
+   * they swing round into it, and how far and fast they do is the throw. The room does not have to be turned round in.
+   */
+  throws = false;
+  /** The shoulders' swing of the last moment, rad, + = left (without hands the head's), and the hardest since take-off. */
+  private swing = 0;
   private revTime = 0;
   private handsSeen = false;
   /** The rider has turned round: wherever they come down is their new centre. */
@@ -367,6 +380,7 @@ export class BodyInput implements InputSource {
     const withLook = Math.max(0, headLine * Math.sign(this.shoulder));
     const openBy = Math.max(0, Math.abs(this.shoulder) - withLook - 35 * DEG) / (40 * DEG);
     this.open = Math.min(1, openBy) * this.shoulderTrust;
+    if (this.throws && this.latest.compression > 0.3) this.open = 0; // coiled up for a throw, not braking
     const bodyEdge = Math.max(-1, Math.min(1, leanEdge + this.snakeEdge));
     // The view trails the board through a turn (comfort smoothing), so the line of travel runs
     // ahead of the middle of the view. While the lean is carrying that turn the trailing is not
@@ -454,7 +468,7 @@ export class BodyInput implements InputSource {
   }
 
   /** What the trick layer hands to the physics this frame (see tricks()). */
-  readonly trick = { windup: 0, foreAft: 0, compression: 0, grab: 0, spot: 0, spinDir: 0, air: 0, turn: 0, feet: 0 };
+  readonly trick = { windup: 0, foreAft: 0, compression: 0, grab: 0, spot: 0, spinDir: 0, air: 0, turn: 0, feet: 0, flip: 0 };
   /** This air a hand has had the board (lead, rear): pulled back up, it takes that foot out of its binding. */
   private hadLead = false;
   private hadRear = false;
@@ -520,7 +534,10 @@ export class BodyInput implements InputSource {
     let w: number;
     // The rider's own turn drives the spin (standing play): no wind-up, no spin that runs by itself.
     const own = this.ownSpin;
-    if (own) w = 0;
+    const step = Number.isNaN(this.lineStep) ? this.headStep : this.lineStep;
+    this.swing = (this.swing + step) * Math.exp(-dt / 0.3);
+    if (this.throws) w = this.thrownNow();
+    else if (own) w = 0;
     else if (this.mapper.status.source === 'head') {
       w = this.shoulderTrust >= 1 ? Math.sign(this.shoulder) * Math.min(1, Math.max(0, Math.abs(this.shoulder) - t.wind * DEG) / (t.windSpan * DEG)) : 0;
       this.windTime = w !== 0 ? this.windTime + dt : 0;
@@ -547,7 +564,7 @@ export class BodyInput implements InputSource {
       k.feet = 0;
       this.stunt = '';
       this.stuntShut = false;
-      k.air = 0;
+      k.air = k.flip = 0;
       k.windup = w;
       k.spinDir = Math.abs(w) > 0.05 ? Math.sign(w) : 0;
       k.spot = 0;
@@ -601,11 +618,17 @@ export class BodyInput implements InputSource {
       this.railHands(dt, lead, rear);
       return;
     }
+    if (this.throws) {
+      // Only the moment of the take-off counts; after it the throw turns by itself, and the look is free to find the landing.
+      const open = k.air < SWING_AIR, sw = Math.abs(this.swing) > (this.shoulderTrust >= 1 ? SWING : HEAD_SWING);
+      k.windup = open && sw ? w : 0;
+      k.spot = 0;
+    }
     // The head leads the rotation (+ = left, like the spin). Without it the rider is looking for
     // the landing: after a moment's commitment the spin is eased off and the board squared up.
     const into = !own && headOff * k.spinDir > t.headLead * DEG;
-    k.windup = into ? k.spinDir : 0;
-    const spotting = !own && k.air > t.spotDelay && !into;
+    if (!this.throws) k.windup = into ? k.spinDir : 0;
+    const spotting = !own && !this.throws && k.air > t.spotDelay && !into;
     k.spot = Math.max(0, Math.min(1, k.spot + (spotting ? dt : -dt) / 0.25));
 
     // Flips. A lean along the board has to be a real throw (the physics starts a flip at 0.45).
@@ -622,6 +645,9 @@ export class BodyInput implements InputSource {
     const mayFlip = k.air > 0.08 && !(own && Math.abs(this.turnRaw) > 25 * DEG);
     this.backTime = back > 0 && mayFlip ? this.backTime + dt : 0;
     if (this.backTime > 0.1) flip = -(0.6 + 0.4 * Math.min(1, back));
+    // Thrown: the head goes back (or the weight over the nose) at the take-off, and the flip goes round by itself.
+    k.flip = this.throws && k.air < SWING_AIR + 0.05 && Math.abs(flip) > 0.45 ? -flip : 0;
+    if (this.throws) flip = 0;
     // Not flipping, the board lies level in the air: weight moving about does not rock it.
     k.foreAft = Math.abs(flip) > 0.45 ? flip : 0;
     if (Math.abs(flip) > 0.45) k.compression = Math.max(k.compression, 0.7); // tuck: a flip needs the speed
@@ -672,6 +698,17 @@ export class BodyInput implements InputSource {
     k.feet = now === '' ? 0 : 3;
     // Coming back up from the board is no jump off the rail.
     if (now !== '' || was !== '') this.landGuard = 0.5;
+  }
+
+  /**
+   * The throw as it stands, -1..1, + = left. Swinging through on the way up it is that swing; crouched and still it
+   * is the coil, which goes the other way when it is let go. Standing tall there is none: looking and steering turn the shoulders too.
+   */
+  private thrownNow(): number {
+    if (this.crouchWindow <= 0 && this.latest.compression <= 0.3 && this.trick.air === 0) return 0;
+    const seen = this.shoulderTrust >= 1, from = seen ? SWING : HEAD_SWING;
+    const by = Math.abs(this.swing) > from ? this.swing : seen && Math.abs(this.shoulder) > SWING ? -this.shoulder : 0;
+    return by === 0 ? 0 : Math.sign(by) * Math.min(1, (Math.abs(by) - from) / SWING_FULL + 0.15);
   }
 
   /** A hand coming down fast: the board being hammered on under the feet. */
@@ -748,6 +785,9 @@ export class BodyInput implements InputSource {
     out.style = this.latest.style ?? 0;
     if (this.ownSpin) out.turn = k.turn;
     else delete out.turn;
+    out.thrown = this.throws && !this.calm;
+    if (out.thrown) out.flip = k.flip;
+    else delete out.flip;
     out.assist = this.assist;
     // Deliver a pop exactly once to the physics, even if several physics steps share one frame.
     out.pop = this.pendingPop;
