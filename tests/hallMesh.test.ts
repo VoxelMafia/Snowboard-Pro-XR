@@ -9,7 +9,7 @@ import { hallWorld } from './hallRider';
 const { spline, features, terrain, height } = hallWorld();
 const toWorld = (s: number, l: number, out: Float64Array): void => { spline.toWorldXZ(s, l, out); };
 /** The near ring's tiles as the desktop and the headset have them, and the most triangles a hall's deep part may take there. */
-const RINGS = [{ name: 'desktop', cell: 1.6, rows: 1, width: 192, most: 52000 }, { name: 'quest', cell: 2, rows: 2, width: 220, most: 34000 }];
+const RINGS = [{ name: 'desktop', cell: 1.6, rows: 1, width: 192, most: 60000 }, { name: 'quest', cell: 2, rows: 2, width: 220, most: 39000 }];
 
 /** Edges with a triangle on one side only. */
 function openEdges(index: ArrayLike<number>, from: number, tris: number): [number, number][] {
@@ -48,8 +48,11 @@ describe.each(RINGS)('the halls as the $name draws them', ({ cell, rows, width, 
         const run = features.runY(at[0]!);
         if (caveField(c, at[0]!, at[1]!, y, run + 1e4, run) > 0) wrong++;
       }
+      // (ice thinner than a cell has each triangle twice, once for either side: one of the two always faces away)
+      const twin = (q: number, k: number): boolean => k >= 0 && k < p.tris && p.index[q * 3] === p.index[k * 3] && p.index[q * 3 + 1] === p.index[k * 3 + 2] && p.index[q * 3 + 2] === p.index[k * 3 + 1];
       for (let q = 0; q < p.tris; q++) {
         const [a, b, d] = [p.index[q * 3]!, p.index[q * 3 + 1]!, p.index[q * 3 + 2]!], P = p.pos, N = p.normal;
+        if ([-2, -1, 1, 2].some((k) => twin(q, q + k))) continue;
         const e = [0, 1, 2].map((i) => P[b * 3 + i]! - P[a * 3 + i]!), f = [0, 1, 2].map((i) => P[d * 3 + i]! - P[a * 3 + i]!);
         const g = [e[1]! * f[2]! - e[2]! * f[1]!, e[2]! * f[0]! - e[0]! * f[2]!, e[0]! * f[1]! - e[1]! * f[0]!], m = [0, 1, 2].map((i) => N[a * 3 + i]! + N[b * 3 + i]! + N[d * 3 + i]!);
         if (g[0]! * m[0]! + g[1]! * m[1]! + g[2]! * m[2]! < -0.5 * Math.hypot(...g)) wrong++;

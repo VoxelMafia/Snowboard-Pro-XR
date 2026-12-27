@@ -1,6 +1,6 @@
 import { SurfaceNets, smooth01, type TunnelBuffers, type TunnelTile } from '../SurfaceNets';
 import { HALL_DUSK, hallGrain, iceSkin } from '../TunnelMesher';
-import { type Cave, caveField, read, wide, wayAt, type WayName } from './Cave';
+import { type Cave, caveField, type Lane, read, wide, wayAt, type WayName } from './Cave';
 import { deepRows, fromCuts } from './HallCuts';
 
 /** One stretch of a hall's deep part, ready to be drawn. Positions are from the anchor (x, y, z), a whole-metre world point. */
@@ -23,11 +23,14 @@ const HIGH = 1e4;
 /**
  * The daylight that comes up a room's ways and lies on the ice and snow round their mouths, so each is
  * seen from across the room and told from the next: how much of it (r, g, b) comes over white, near
- * the hues of the studs along them (TunnelProps).
+ * the hues of the studs along them (TunnelProps). The gallery has one of its own, rose, where it opens and in its windows.
  */
 const MOUTH: Record<WayName, readonly [number, number, number]> = { calm: [0.08, 0.42, 0.55], big: [0.30, 0.20, 0.68], wild: [0.72, 0.40, -0.25] };
+const GALLERY: readonly [number, number, number] = [0.62, -0.17, 0.03], HALL: readonly [number, number, number] = [0.10, 0.16, 0.20];
 /** It begins this far before the room's end, is full from there on for so many metres, falls over so many to this part of it, and is gone so many before the open cuts, m. */
 const SPILL = 40, FULL = 30, SPENT = 60, LEFT = 0.4, LAST = 25;
+/** The gallery's: over so many metres from where it opens, then this part of it between its windows, m. */
+const OPENING = 50, ALONG = 0.45;
 
 /** How many pieces a hall's deep part comes in. */
 export function hallPieces(c: Cave, cell: number): number { const [a, b] = deepRows(c, cell); return Math.max(1, Math.round((b - a) / PIECE)); }
@@ -39,6 +42,7 @@ export function hallPieces(c: Cave, cell: number): number { const [a, b] = deepR
  * out up there neither costs it anything nor changes it.
  */
 export class HallMesher extends SurfaceNets {
+  protected override thin = true;
   private c!: Cave;
   private bottom = 0;
 
@@ -66,7 +70,7 @@ export class HallMesher extends SurfaceNets {
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (let i = i0 - 1; i <= i1 + 1; i++) {
       const u = i * cell - c.sa, zero = read(c.ways[0]!.lane.f, u);
-      for (const a of [c.room, ...c.ways.map((w) => w.lane)]) {
+      for (const { a } of c.airs) {
         if (u < a.from - 4 || u > a.to + 4) continue;
         const m = read(a.c, u), w = wide(c, a, u), f = read(a.f, u) - zero;
         x0 = Math.min(x0, m - w); x1 = Math.max(x1, m + w); y0 = Math.min(y0, f); y1 = Math.max(y1, f + read(a.ht, u));
@@ -78,7 +82,7 @@ export class HallMesher extends SurfaceNets {
     // (its first row of cells is the last of the piece before: the faces between them belong to this one, and both have the same vertices there)
     const t: TunnelTile = { cell, s0, l0, ns: i1 - i0 + 1, nl: j1 - j0 + 1, ox: Math.round(w[0]!), oy: Math.round(this.base(s0)), oz: Math.round(w[1]!), yBias: 0, base: 0, cap: CAP };
     const out: TunnelBuffers = { pos: new Float32Array(CAP * 3), normal: new Float32Array(CAP * 3), uv: new Float32Array(CAP * 2), piste: new Float32Array(CAP), rock: new Float32Array(CAP), relief: new Float32Array(CAP * 2), color: new Float32Array(CAP * 3) };
-    const index = new Uint32Array(CAP * 6 + 6);
+    const index = new Uint32Array(CAP * 7);
     const got = this.lay(t, { a0: 1, a1: t.ns - 1, b0: 1, b1: t.nl - 1, m0: Math.floor(y0 / cell) - 2, m1: Math.ceil(y1 / cell) + 1, cut: 0 }, out, index);
     const v = got?.verts ?? 0, tris = got?.tris ?? 0;
     return {
@@ -95,22 +99,42 @@ export class HallMesher extends SurfaceNets {
     this.mouths(o, v, u, l - this.c.l, yr + read(this.c.ways[0]!.lane.f, u));
   }
 
-  /** The light of the mouths on vertex v, at u, x and `over` metres over the run. */
+  /** The light of the mouths, the gallery and the hall behind on vertex v, at u, x and `over` metres over the run. */
   private mouths(o: TunnelBuffers, v: number, u: number, x: number, over: number): void {
-    const c = this.c, end = c.room.to;
+    const c = this.c, end = c.room.lane.to, g = c.gallery;
     if (c.ways.length < 2) return;
     const along = smooth01((u - end + SPILL) / SPILL) * (LEFT + (1 - LEFT) * smooth01((end + FULL + SPENT - u) / SPENT)) * smooth01((c.roofed[1] - LAST - u) / 40);
-    if (along <= 0) return;
-    // (the snow takes less of it than the ice; and where the room has ended none comes through the ice from the way beside)
-    const take = 0.65 + 0.35 * Math.min(1, -o.rock[v]!), apart = smooth01((u - end - 4) / 12);
-    const own = apart > 0 ? wayAt(c, c.sa + u, c.l + x) : -1;
-    for (let i = 0; i < c.ways.length; i++) {
-      const a = c.ways[i]!.lane, hue = MOUTH[c.ways[i]!.name], w = wide(c, a, u), ht = read(a.ht, u);
+    // (where the room has ended none comes through the ice from the way beside)
+    const apart = smooth01((u - end - 4) / 12), own = apart > 0 ? wayAt(c, c.sa + u, c.l + x) : -1;
+    if (along > 0) for (let i = 0; i < c.ways.length; i++) {
       // (all of a mouth's own rim, and off into the room for most of its width again)
-      const off = Math.hypot((x - read(a.c, u)) / w, (over - read(a.f, u) - ht * 0.4) / (ht * 0.6));
-      const near = smooth01((1.8 - off) / 0.7), g = along * (near + ((i === own ? 1 : 0) - near) * apart);
-      for (let k = 0; k < 3; k++) { const q = v * 3 + k; o.color[q] = o.color[q]! + ((1 + hue[k]!) * take - o.color[q]!) * g; }
+      const near = smooth01((1.8 - this.off(c.ways[i]!.lane, u, x, over)) / 0.7);
+      this.shine(o, v, MOUTH[c.ways[i]!.name], along * (near + ((i === own ? 1 : 0) - near) * apart));
     }
+    if (!g) return;
+    const a = g.lane, hall = g.hall.lane;
+    if (u > a.from - 8 && u < a.to + 8) {
+      let lit = Math.max(ALONG, smooth01((a.from + OPENING + 40 - u) / 40));
+      for (let i = 0; i < g.windows.length; i++) { const w = g.windows[i]!; lit = Math.max(lit, smooth01((u - w.from + 10) / 10) * smooth01((w.to + 10 - u) / 10)); }
+      lit *= smooth01((u - a.from + 8) / 16) * smooth01((a.to + 8 - u) / 30);
+      let off = this.off(a, u, x, over);
+      for (let i = 0; i < g.windows.length; i++) { const w = g.windows[i]!; if (u > w.from - 2 && u < w.to + 2) off = Math.min(off, this.off(w, u, x, over)); }
+      this.shine(o, v, GALLERY, lit * smooth01((1.45 - off) / 0.4) * (own < 0 || own >= c.ways.length ? 1 : 1 - apart));
+    }
+    // The hall behind: plain daylight under its dome, so it stands open and wide before whoever comes out of the narrow.
+    if (u > hall.from - 4 && u < hall.to) this.shine(o, v, HALL, 0.75 * smooth01((u - hall.from + 4) / 20) * smooth01((hall.to - u) / 50) * smooth01((1.25 - this.off(hall, u, x, over)) / 0.25));
+  }
+
+  /** How far (u, x, over) is from the middle of a volume: 1 on its walls, about. */
+  private off(a: Lane, u: number, x: number, over: number): number {
+    const ht = read(a.ht, u);
+    return Math.hypot((x - read(a.c, u)) / wide(this.c, a, u), (over - read(a.f, u) - ht * 0.4) / (ht * 0.6));
+  }
+
+  private shine(o: TunnelBuffers, v: number, hue: readonly [number, number, number], g: number): void {
+    // (the snow takes less of it than the ice)
+    const take = 0.65 + 0.35 * Math.min(1, -o.rock[v]!);
+    for (let k = 0; k < 3; k++) { const q = v * 3 + k; o.color[q] = o.color[q]! + ((1 + hue[k]!) * take - o.color[q]!) * g; }
   }
 }
 

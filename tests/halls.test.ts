@@ -10,8 +10,8 @@ const along = (i: number) => (u: number): number => read(laneOf(u < 100 ? 0 : i)
 
 describe('the Heart', () => {
   it('has snow over its whole roof', () => {
-    for (const lane of [...HEART.ways.map((e) => e.lane), HEART.room]) {
-      const inRoom = lane === HEART.room;
+    for (const { a: lane, room } of HEART.airs) {
+      const inRoom = room !== null;
       for (let u = Math.max(HEART.roofed[0], lane.from); u <= Math.min(HEART.roofed[1], lane.to); u += 6) for (let q = -0.9; q < 0.95; q += 0.3) {
         const s = HEART.sa + u, l = HEART.l + read(lane.c, u) + q * (read(lane.w, u) + 2);
         const vault = w.features.runY(s) + read(lane.f, u) + read(lane.ht, u) * (inRoom ? Math.sqrt(1 - q * q) : Math.cbrt(1 - Math.abs(q) ** 3));
@@ -27,6 +27,25 @@ describe('the Heart', () => {
       for (const r of rides) { expect(r.falls).toEqual([]); expect(r.out).toBeGreaterThan(26); }
       const times = rides.map((r) => r.time);
       expect(Math.max(...times) - Math.min(...times)).toBeLessThan(2);
+    }
+  });
+
+  it('lets riders up into the gallery, back in by either window, or on into the second hall', () => {
+    const up = HEART.gallery!, calm = laneOf(0), [near, far] = up.windows;
+    for (const v of [18, 33]) {
+      const plain = rideHall(w, HEART, { v, line: along(0) }).time;
+      for (const leave of [near!.from + 8, far!.from + 6, up.lane.to]) {
+        let high = 0;
+        const r = rideHall(w, HEART, { v, line: (u) => read(u > 78 && u < leave ? up.lane.c : calm.c, u), each: ({ s, l, state }) => {
+          const u = s - HEART.sa;
+          if (u > 150 && u < 330 && l - HEART.l < -72 && state.position.y > w.features.runY(s) + read(up.lane.f, u) - 1) high = u;
+        } });
+        expect(r.falls).toEqual([]);
+        expect(high, `left it at ${leave}`).toBeGreaterThan(Math.min(leave - 6, 325));
+        expect(high).toBeLessThan(leave + 30);
+        expect(r.way).toBe('calm');
+        expect(Math.abs(r.time - plain)).toBeLessThan(2);
+      }
     }
   });
 

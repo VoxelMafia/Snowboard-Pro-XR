@@ -11,15 +11,19 @@ const w = hallWorld(), last = HEART.ways.length - 1;
 /** Speed, way in, way out, and metres of weaving about it. The late ones cross over only between the pillars. */
 const rides = [...HEART.ways.flatMap((_, k) => [[18, k, k, 4], [33, k, k, 0]] as const), [33, 0, 1, 0], [33, 1, last, 0], [18, last, 1, 0], [18, 1, 0, 0]] as const;
 
+/** Up into the gallery, and out of it where? By a window, or off its end into the second hall. */
+const up = HEART.gallery!, leave = [up.windows[0]!.from + 8, up.windows[1]!.from + 6, up.lane.to];
+const high = [18, 33].flatMap((v) => leave.map((u) => [v, 0, 0, 0, u] as const));
+
 describe('camera in the Heart', () => {
-  it.each(rides)('at %i m/s toward way %i, out by %i, weaving %i m: in the air, the rider in the picture, no hop', (v, from, to, weave) => {
+  it.each([...rides.map((r) => [...r, 0] as const), ...high])('at %i m/s toward way %i, out by %i, weaving %i m, in the gallery to %i: in the air, the rider in the picture, no hop', (v, from, to, weave, off) => {
     const at = new Float64Array(2), p = new Vector3(), travel = new Vector3(0, 0, -1), q = new Vector3();
     const height = (x: number, z: number, s: number): number => { w.spline.project(x, z, s, at); return w.height(at[0]!, at[1]!); };
-    const cams = [DEFAULT_CHASE, CLOSE_CHASE].map((cfg) => ({ chase: new ChaseCamera(cfg), cam: new PerspectiveCamera(66, 16 / 9, 0.05, 6000), tube: new TubeCamera(w.features.tunnels, w.spline, w.terrain, new Vector3()), rel: new Vector3(), last: new Vector3(), was: false, buried: 0, out: 0, near: Infinity, hop: 0, turn: 0, note: [] as string[], face: new Vector3() }));
+    const cams = [DEFAULT_CHASE, CLOSE_CHASE].map((cfg) => ({ chase: new ChaseCamera(cfg), cam: new PerspectiveCamera(66, 16 / 9, 0.05, 6000), tube: new TubeCamera(w.features.tunnels, w.spline, w.terrain, new Vector3()), rel: new Vector3(), last: new Vector3(), pos: new Vector3(), step: new Vector3(), was: false, buried: 0, out: 0, near: Infinity, hop: 0, turn: 0, note: [] as string[], face: new Vector3() }));
     const walls = { on: (c: Vector3) => w.features.inWall(c.x, c.z, 0.1, c.y), off: (c: Vector3, r: number, o: Vector3) => w.features.wallPush(c.x, c.z, r, c.y, o) };
     let step = 0;
     const lane = (k: number, u: number): number => read(HEART.ways[k]!.lane.c, u);
-    const line = (u: number): number => lane(u < 100 ? 0 : u < 200 ? from : to, u) + weave * Math.sin(u / 14);
+    const line = (u: number): number => u > 78 && u < off ? read(up.lane.c, u) : lane(u < 100 ? 0 : u < 200 ? from : to, u) + weave * Math.sin(u / 14);
     const ride = rideHall(w, HEART, { v, line, beyond: 45, each: ({ state: st, s, l, inside }) => {
       if (step++ % 2) return;
       const u = s - HEART.sa;
@@ -42,10 +46,13 @@ describe('camera in the Heart', () => {
         c.near = Math.min(c.near, cam.position.distanceTo(p.set(r.x, r.y + 1.1, r.z)));
         c.rel.subVectors(cam.position, r); cam.getWorldDirection(q);
         if (c.was) {
-          const hop = c.rel.distanceTo(c.last), turn = q.angleTo(c.face);
+          // (against the rider, unless it is they who drop, over a window's sill, and the camera moves on as before)
+          p.subVectors(cam.position, c.pos);
+          const hop = Math.min(c.rel.distanceTo(c.last), p.distanceTo(c.step)), turn = q.angleTo(c.face);
           if (hop > c.hop) { c.hop = hop; if (hop > 0.4) c.note.push(`hop ${hop.toFixed(2)} u${u.toFixed(0)}`); }
           if (turn > c.turn) { c.turn = turn; if (turn > 0.07) c.note.push(`turn ${turn.toFixed(2)} u${u.toFixed(0)}`); }
         }
+        c.step.subVectors(cam.position, c.pos); c.pos.copy(cam.position);
         c.last.copy(c.rel); c.face.copy(q); c.was = true;
       }
     } });
