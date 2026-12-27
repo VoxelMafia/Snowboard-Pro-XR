@@ -1,15 +1,19 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { campaignWorld } from '../src/campaign/CampaignPlacer';
 import { TRACKS, trackNo, trackOn } from '../src/campaign/Tracks';
+import { lineOf } from '../src/dream/Lines';
 import { EventBus } from '../src/core/EventBus';
 import { createInput } from '../src/physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { makeRoads } from '../src/progress/RoadWorld';
 import { FAR, IceBuffers, IceMesher, NEAR, NEAR_LITE, ROOM } from '../src/render/IceWallView';
 import { SANDY } from '../src/render/StoneMaterial';
+import type { CanyonFace } from '../src/terrain/CanyonFace';
 import { ChunkGenerator, type TerrainChunk } from '../src/terrain/ChunkGenerator';
 import { BAND, type Feature, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import type { IceBlock } from '../src/terrain/IceWalls';
+import type { Point } from '../src/terrain/WalledFace';
 
 /** The game's world as tests/glacier.test.ts builds it; `rock` false: its canyon side as plain a slope as it was. */
 function build(seed: number, rock = true) {
@@ -73,7 +77,8 @@ describe('the canyon side', () => {
         expect(near(x, fp.corridorCenter(x.s, b)), `${at} in the lane`).toBeGreaterThanOrEqual(12);
         expect(w.shape.onRidge(x.s, x.l), at).toBe(false);
         expect(trackOn(x.s, x.l), at).toBe(null);
-        expect(x.s - x.r > k * 260 && x.s + x.r < (k + 1) * 260, at).toBe(true);
+        // (whoever is up against a wall asks the section they are in for it: a wall that goes on over a seam is cut there)
+        for (let i = 0; i < x.plan.length; i += 2) expect(x.s + x.plan[i]! >= k * 260 && x.s + x.plan[i]! <= (k + 1) * 260, at).toBe(true);
         // (solid through and through, whichever drawn piece it was gathered into)
         const p = new Float64Array(2);
         w.spline.toWorldXZ(x.s, x.l, p);
@@ -81,6 +86,56 @@ describe('the canyon side', () => {
       }
     }
     expect(n).toBeGreaterThan(80);
+  });
+
+  it('has long walls that go on from section to section, and no towers standing alone', () => {
+    const face = (fp as unknown as { canyon: Pick<CanyonFace, 'plans'> & { laid(k: number, b: number): { fins: Point[][] } } }).canyon, p = new Float64Array(2), out = new Vector3();
+    let joined = 0, longest = 0;
+    for (let b = MID - 1; b <= MID + 1; b++) {
+      const runs = new Map<number, number>();
+      for (let k = 1; k < 16; k++) for (const plan of face.plans(k, b)) {
+        const a = plan.path[0]!, e = plan.path.at(-1)!, long = e.s - a.s, high = Math.max(...plan.path.map((q) => q.h));
+        // (a short piece is low, unless it goes on or stands along the gorge, whose walls are broken by its hits)
+        if (!plan.on && !face.laid(k, b).fins.some((g) => g.some((q) => Math.hypot(q.s - a.s, q.l - a.l) < 1))) expect(high, `wall at ${a.s | 0}, ${a.l | 0}`).toBeLessThan(0.36 * (long + 3));
+        expect(long, `wall at ${a.s | 0}, ${a.l | 0}`).toBeGreaterThan(12);
+        const run = long + (plan.on?.[0] ? runs.get(Math.round(a.l)) ?? NaN : 0);
+        expect(run, `wall over the seam at ${a.s | 0}, ${a.l | 0}`).toBeGreaterThan(0);
+        longest = Math.max(longest, run);
+        if (!plan.on?.[1]) continue;
+        runs.set(Math.round(e.l), run);
+        joined++;
+        // Whoever slides along it over the seam is neither caught there nor let in nor thrown off.
+        const seam = (k + 1) * 260;
+        fp.iceWalls(k, b); fp.iceWalls(k + 1, b);
+        for (const side of [-1, 1]) {
+          let l = e.l + side * (e.w / 2 + 6), was = NaN;
+          for (let s = seam - 7; s < seam + 7; s += 0.2) {
+            l -= side * 0.6;
+            for (let i = 0; i < 4; i++) {
+              w.spline.toWorldXZ(s, l, p);
+              const d = fp.wallPush(p[0]!, p[1]!, 0.4, -Infinity, out);
+              if (d <= 0) break;
+              const h = w.spline.heading(s, l);
+              l += d * (Math.cos(h) * out.x + Math.sin(h) * out.z);
+            }
+            expect((l - e.l) * side, `beside the wall at ${s.toFixed(1)}, ${l.toFixed(1)}`).toBeGreaterThan(1);
+            if (Math.abs(s - seam) < 3) expect(Math.abs(l - was), `step at ${s.toFixed(1)}, ${l.toFixed(1)}`).toBeLessThan(0.7);
+            was = l;
+          }
+        }
+      }
+    }
+    console.log(joined, 'walls go on over a seam; the longest is', Math.round(longest), 'm');
+    expect(joined).toBeGreaterThan(8);
+    expect(longest).toBeGreaterThan(400);
+  });
+
+  it('keeps its walls off the dream line, whether that is laid or not', () => {
+    const line = lineOf(2)!;
+    for (let k = 1; k < 17; k++) for (const x of fp.iceWalls(k, MID).flatMap((o) => o.blocks)) for (const way of line.ways) {
+      if (x.s < way.from || x.s > way.to) continue;
+      expect(near(x, line.centre + way.off(x.s)), `block at ${x.s | 0}, ${x.l | 0}`).toBeGreaterThan(2.5);
+    }
   });
 
   it('is the same whichever section is asked for first, and as sent over by the mountain thread', () => {

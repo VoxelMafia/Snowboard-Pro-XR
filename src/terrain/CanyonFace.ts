@@ -1,7 +1,9 @@
 import { hash2 } from '../core/Rng';
+import { lineOf } from '../dream/Lines';
 import { BAND, type Feature } from './FeaturePlacer';
 import { gather, type IceWall } from './IceWalls';
-import { between, CELL, ENDS, FOOT, type Free, type Gorge, LEFT, OVER, type Own, type Point, SIGHT, smooth, WalledFace } from './WalledFace';
+import { closing, type Joint, joints, PASS, rimKey, rims } from './CanyonRims';
+import { between, CELL, type Free, type Gorge, LEFT, type Own, type Point, smooth, WalledFace } from './WalledFace';
 
 /**
  * The canyon side: black volcanic rock in deep snow, laid as fins and columns stand in Bryce or Moab. Wherever the hits leave room
@@ -18,8 +20,8 @@ const PIECE = 9, LEAST = 3, MOST = 9;
 const LEAN = 0.4, BREAK = 0.35, STEEP = 1.1;
 /** Beside the lane down a gorge's middle a rail keeps this far off it, m: whoever does not want it rides past. */
 const OFF_LANE = 5.5;
-/** Between two walls there is this much room to ride through, m, and between the columns of a group. */
-const PASS = 12, GAP = 6.5;
+/** Walls keep this far off the middle of the dream line's ways, m. */
+const BY_WAY = 6;
 /** Most lines of rail in a section. */
 const LINES = 3;
 
@@ -37,7 +39,7 @@ export class CanyonFace extends WalledFace {
   protected override own(k: number, b: number): Own {
     const hits: Feature[] = [], fins: Point[][] = [];
     if (k < 1 || !this.open(k, b)) return { hits, fins };
-    const around = this.around(k, b), rnd = (i: number): number => this.rnd(k, b, i), big = 0.85 + 0.35 * this.fp.difficulty(k);
+    const around = this.around(k, b), rnd = (i: number): number => this.rnd(k, b, i), big = this.big(k);
     let gorge: Gorge | null = null;
     // (as broad as the walls go there)
     const rock = this.ground(k, b, around, true);
@@ -100,38 +102,47 @@ export class CanyonFace extends WalledFace {
     return path;
   }
 
-  /** Fins along the fall line, and hoodoos in what room is left. */
+  /** Its long walls, in what ground the hits, the rails and the gorge leave. */
   protected override raise(k: number, b: number, hits: readonly Feature[], lines: Point[][]): void {
-    const fp = this.fp, L = fp.sectionLength, s0 = k * L, free = this.ground(k, b, hits, true), rnd = (i: number): number => this.rnd(k, b, 200 + i), big = 0.85 + 0.35 * fp.difficulty(k);
-    const taken = (path: readonly Point[], ramp = PASS): void => { for (const p of between(path)) free.round(p.s, p.l, p.w / 2 + ramp); };
-    const add = (path: Point[]): void => { lines.push(this.eased(path)); taken(path); };
-    const shown = (p: Point): boolean => this.seen(hits, p.s - SIGHT, p.l, p.s, p.l, p.h * 0.8);
-    lines.forEach(taken);
-    // (the broadest first; then slimmer ones in what those leave)
-    [11 + 2 * rnd(20), 9.5, 8, 7, 6.5, 6.5].forEach((w, i) => {
-      const h = (17 + 9 * rnd(50 + i)) * big, path = this.thread(free, w / 2 + FOOT, 22, 40 + 60 * rnd(30 + i), rnd(40 + i));
-      if (path) add(path.map((p) => ({ ...p, h, w })));
-    });
-    for (let i = 0, n = 0; i < 120 && n < 4; i++) {
-      const w = 5.5 + 3 * rnd(1000 + i), h = (12 + 10 * rnd(1300 + i)) * big, half = 5 + 3 * rnd(1500 + i), t = (rnd(2200 + i) - 0.5) * 6;
-      const s = s0 + ENDS + 12 + rnd(1600 + i) * (L - 2 * ENDS - 24), l = free.l0 + LEFT + 8 + rnd(1900 + i) * (BAND + OVER - LEFT - 16);
-      const path: Point[] = [-1, 0, 1].map((q) => ({ s: s + q * half, l: l + q * t, h, w }));
-      if (!between(path).every((p) => free.at(p.s, p.l, p.w / 2 + FOOT)) || !shown(path[0]!)) continue;
-      add(path);
-      n++;
+    const L = this.fp.sectionLength, s0 = k * L, free = this.rock(k, b, hits, [0, L]), gorge = lines.length;
+    for (const p of lines.flatMap(between)) free.round(p.s, p.l, p.w / 2 + PASS);
+    for (const path of rims(free, s0, L, this.over(k, b), this.over(k + 1, b), rimKey(this.seed, b), this.big(k))) lines.push(this.eased(path));
+    closing(lines.slice(gorge));
+    for (const path of lines) this.level(path);
+  }
+
+  /** Its crest falls with the slope in one long line: over a dip in the ground the wall is taller, over a hump lower. */
+  private level(path: Point[]): void {
+    const snow = (s: number, l: number): number => this.fp.runY(s) + this.fp.groundOffset(s, l);
+    for (const p of path) p.g = snow(p.s, p.l);
+    const even = path.map((p, i) => { let sum = 0, n = 0; for (let q = -2; q <= 2; q++) { const a = path[Math.max(0, i - Math.abs(q))]!, b = path[Math.min(path.length - 1, i + Math.abs(q))]!, whole = i - Math.abs(q) >= 0 && i + Math.abs(q) < path.length; if (whole) { sum += (a.g! + b.g!) / 2; n++; } } return sum / n - p.g!; });
+    path.forEach((p, i) => { if (!p.on) p.h = Math.max(0.65 * p.h, Math.min(1.5 * p.h, p.h + even[i]!)); });
+  }
+
+  /** How high its rock stands so far down. */
+  private big(k: number): number { return 0.85 + 0.35 * this.fp.difficulty(k); }
+
+  /** Where walls go on over the seam above section k: the same whichever of the two sections asks. */
+  private over(k: number, b: number): readonly Joint[] {
+    if (k < 2 || !this.open(k - 1, b) || !this.open(k, b)) return [];
+    const s = k * this.fp.sectionLength, up = this.laid(k - 1, b), down = this.laid(k, b), reach = 32;
+    const free = this.rock(k, b, [...this.around(k - 1, b), ...this.around(k, b), ...up.hits, ...down.hits], [-reach, reach]);
+    for (const p of [...up.fins, ...down.fins].flatMap(between)) free.round(p.s, p.l, p.w / 2 + PASS);
+    const all = joints(free, s, rimKey(this.seed, b), this.big(k));
+    for (const j of all) this.eased([{ s, l: j.l, w: j.w, h: j.h }]).forEach((p) => { j.h = p.h; });
+    return all;
+  }
+
+  /** The ground for rock, from and to so far past the section's start: clear of the dream line's ways too, whether they are laid or not. */
+  private rock(k: number, b: number, hits: readonly Feature[], reach: readonly [number, number]): Free {
+    const free = this.ground(k, b, hits, true, undefined, reach, 2), sb = free.s0 + free.ns * CELL;
+    free.take(free.s0, sb, free.l0, free.l0 + LEFT);
+    const line = lineOf(2);
+    if (line) for (const way of line.ways) for (let s = Math.max(way.from, free.s0); s < Math.min(way.to, sb); s += CELL) {
+      const l = line.centre + way.off(s);
+      free.take(s, s + CELL, l - BY_WAY, l + BY_WAY);
     }
-    // Hoodoos: slender columns in loose groups, room between them for whoever weaves through.
-    for (let g = 0, n = 0; g < 240 && n < 16; g++) {
-      const sm = s0 + ENDS + 8 + rnd(9000 + g) * (L - 2 * ENDS - 16), lm = free.l0 + LEFT + 6 + rnd(9300 + g) * (BAND + OVER - LEFT - 12);
-      if (free.room(sm, lm) < 4) continue;
-      for (let i = 0; i < 9 && n < 16; i++) {
-        const q = 10000 + g * 16 + i, far = i === 0 ? 0 : 6 + 22 * rnd(q), turn = rnd(q + 4000) * 6.3, w = 3.6 + 1.8 * rnd(q + 8000), h = (9 + 11 * rnd(q + 12000)) * big, s = sm + far * Math.cos(turn), l = lm + far * Math.sin(turn);
-        const path: Point[] = [-1, 1].map((e) => ({ s: s + e * 2.4, l, h, w }));
-        if (!path.every((p) => free.at(p.s, p.l, w / 2 + 1.5)) || !shown(path[0]!)) continue;
-        lines.push(this.eased(path)); taken(path, GAP);
-        n++;
-      }
-    }
+    return free;
   }
 }
 
