@@ -65,7 +65,8 @@ export function shapeLanding(y: (s: number) => number, beside: readonly ((s: num
     return (ground === y ? g : g + (y(s) - g) * landingLevel(v, len)) + heap[i]! + (heap[i + 1]! - heap[i]!) * (v - i);
   };
   const snow = on(y), lines = [snow, ...beside.map(on)];
-  const aim = (height: number, pow: number): number => Math.atan(run + (height * (1 - (1 - 1.5 / ramp) ** pow)) / (1.5 * cp));
+  // (the last metres of a wedge are straight, and point where its curve would at the lip: kickerProfile)
+  const aim = (height: number, pow: number): number => Math.atan(run + (pow * height) / (ramp * cp));
   for (const [height, pow] of BUILDS) {
     if (height < least) return null;
     if (height > tallest) continue;

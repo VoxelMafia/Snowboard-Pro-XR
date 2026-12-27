@@ -333,7 +333,8 @@ export function landingRise(f: Feature, v: number): number {
   const land = f.land;
   if (!land || v < 0 || v >= land.length - 1) return 0;
   const i = Math.floor(v);
-  return land[i]! + (land[i + 1]! - land[i]!) * (v - i);
+  // (it comes up behind the wedge's cut face: whole at the lip it stood over it as a sharp comb)
+  return (land[i]! + (land[i + 1]! - land[i]!) * (v - i)) * Math.min(1, v / LIP_FACE);
 }
 
 // --- Monster kickers ---------------------------------------------------------------------------

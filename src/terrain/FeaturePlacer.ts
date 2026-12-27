@@ -189,6 +189,11 @@ const LIFT_SPAN = 1150;
 const TOWER_GAP = 70;
 /** How far past its lip the cut beside a kicker runs out, and how wide it fades to its sides, m (flightCut). */
 const CUT_OUT = 26, CUT_EDGE = 3.5;
+/**
+ * The packed snow turns back to powder over this many metres past a lip: at once below the wedge itself, where the riders come
+ * down who fall short or come over it from above (on packed snow they fell), slower beside it, where they ride by (a step there threw them up).
+ */
+const DEEP_BELOW = 1.2, DEEP_BESIDE = 4;
 /** Rails on ridges (railsOnRidges): crests tried and lines laid per section, and how much of a crest (FeaturePlacer.ridge) counts. */
 const RIDGE_TRIES = 12, RIDGE_LINES = 2, RIDGE_CREST = 0.65;
 
@@ -635,7 +640,11 @@ export class FeaturePlacer implements RailProvider {
     const v = u - f.inRun, open = smooth(v / LAND_OPEN), w = Math.min(LAND_HALF, wedgeHalf(f) - 1);
     const bank = this.fade(dl, w + (LAND_HALF - w) * open, 1.5 + (f.landEdge![dl < 0 ? 0 : 1] - 1.5) * open), level = Math.max(this.kickerWorked(f, u, dl, 2.5), bank * landingLevel(v, f.land!.length - 1));
     const h = (wedge ? kickerProfile(f, u) * wedgeAcross(f, dl) : 0) + landingRise(f, v) * bank;
-    return level > 0 ? h + (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * level : h;
+    // (the dig on the high side runs out over the next metres, as in flightCut: ended at the lip it left a wall as tall as the cut)
+    const cut = v < CUT_OUT ? smooth((CUT_OUT - v) / (CUT_OUT - 6)) * this.fade(dl, wedgeHalf(f) + 0.4, CUT_EDGE) : 0;
+    if (level <= 0 && cut <= 0) return h;
+    const across = this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l);
+    return h + across * (across < 0 ? Math.max(level, cut) : level);
   }
 
   /**
@@ -714,7 +723,7 @@ export class FeaturePlacer implements RailProvider {
   /** The snow down a kicker's middle, v metres past its lip (before it: its packed track) and `left` metres above the end of its landing, m (see kickerSnow). */
   landingSnow(s: number, l: number, v: number, left: number): number {
     const d = this.looseSnow(s, l) + (v > 1.5 ? 0.4 * smooth((v - 1.5) / 8) * smooth(left / 10) : 0);
-    return v < 4 ? d + (Math.min(d, PACKED) - d) * (v < 0 ? 1 : 1 - smooth(v / 4)) : d;
+    return v < DEEP_BELOW ? d + (Math.min(d, PACKED) - d) * (v < 0 ? 1 : 1 - smooth(v / DEEP_BELOW)) : d;
   }
 
   private kickerSnow(s: number, l: number, depth: number): number {
@@ -740,7 +749,7 @@ export class FeaturePlacer implements RailProvider {
         if (Math.abs(dl) > half + 8) continue;
         const v = u - f.inRun; // metres past the lip
         // (packed firm on the run-in, ramp and lip; back to powder over the cut face and the knuckle)
-        if (v < 4) firm = Math.max(firm, this.kickerWorked(f, Math.min(u, f.inRun - 0.01), dl, 1.5) * (v < 0 ? 1 : 1 - smooth(v / 4)));
+        if (v < DEEP_BESIDE) firm = Math.max(firm, this.kickerWorked(f, Math.min(u, f.inRun - 0.01), dl, 1.5) * (v <= 0 ? 1 : 1 - smooth(v / (DEEP_BELOW + (DEEP_BESIDE - DEEP_BELOW) * smooth((Math.abs(dl) - wedgeHalf(f) + 1) / 1.5)))));
         if (v > 1.5) add = Math.max(add, 0.4 * smooth((v - 1.5) / 8) * smooth((f.length - u) / 10) * this.fade(dl, half + 2, 6));
       }
     }
