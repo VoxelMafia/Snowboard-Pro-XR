@@ -108,8 +108,8 @@ export class IceMesher {
   private readonly ny = new Float64Array(POINTS);
   private readonly nz = new Float64Array(POINTS);
   /** Of a cut through the drift: how far out from the wall's outline each point is, and how high over the snow. */
-  private readonly bankOut = new Float64Array(5);
-  private readonly bankUp = new Float64Array(5);
+  private readonly bankOut = new Float64Array(4);
+  private readonly bankUp = new Float64Array(4);
   // Round a block: which side each point is on, how far along it, and how high its top stands out.
   private readonly side = new Uint8Array(ROUND);
   private readonly kind = new Uint8Array(ROUND); // 0 start, 1 between, 2 end of a side
@@ -454,7 +454,7 @@ export class IceMesher {
 
   /** The next stretch of snow drifted against the foot, along the wall's outline; true when there is no more. */
   private drift(): boolean {
-    const r = this.wall!.rim, fine = this.detail === NEAR, hop = this.detail === FAR ? 2 : 1, rows = fine ? 5 : this.detail === NEAR_LITE ? 4 : 3;
+    const r = this.wall!.rim, fine = this.detail === NEAR, hop = this.detail === FAR ? 2 : 1, rows = this.detail === FAR ? 3 : 4;
     this.snowNow = 255; this.keyNow = 0;
     for (let done = 0; done < 8; done++) {
       const k = this.rimAt;
@@ -474,15 +474,13 @@ export class IceMesher {
   private bank(k: number, from: number, rows: number): void {
     const r = this.wall!.rim, s = r[k]!, l = r[k + 1]!, ns = r[k + 2]!, nl = r[k + 3]!, a = this.anchor;
     // (deeper and shallower along the wall, by the place itself so that pieces meet)
-    const wave = 0.5 + 0.32 * Math.sin(s * 0.23 + l * 0.31) + 0.18 * Math.sin(s * 0.61 - l * 0.47 + 1.3), stone = this.wall!.stone === true, high = stone ? 0.8 + 1.7 * wave * wave : 0.35 + 1.15 * wave * wave, wide = stone ? 2.2 + 2 * wave : 1.3 + 1.7 * wave;
-    // (steep against the rock, and next to nothing from where a rider can be: the snow drawn is the snow ridden, or they sink out of sight in it)
-    const out = this.bankOut, up = this.bankUp;
-    out[0] = -1.3; up[0] = high; out[rows - 1] = wide; up[rows - 1] = -0.22;
-    // (one more on the way out where it is seen from near: a stretch right across a hollow would lie over it)
-    const foot = rows > 3 ? rows - 3 : 1;
-    out[foot] = RIDDEN; up[foot] = 0.1;
-    if (rows > 3) { out[foot + 1] = (RIDDEN + wide) / 2; up[foot + 1] = 0.05; }
-    if (foot > 1) { out[1] = -0.2; up[1] = 0.12 + 0.28 * high; }
+    const wave = 0.5 + 0.32 * Math.sin(s * 0.23 + l * 0.31) + 0.18 * Math.sin(s * 0.61 - l * 0.47 + 1.3), high = this.wall!.stone ? 0.8 + 1.7 * wave * wave : 0.35 + 1.15 * wave * wave;
+    // (it leans on the rock and is under the snow where a rider can be: what they ride on, with the track they cut, is the slope's own)
+    const out = this.bankOut, up = this.bankUp, wide = RIDDEN + 0.15;
+    out[0] = -1.3; up[0] = high;
+    if (rows > 3) { out[1] = -0.2; up[1] = 0.12 + 0.28 * high; }
+    out[rows - 2] = RIDDEN - 0.2; up[rows - 2] = 0.08;
+    out[rows - 1] = wide; up[rows - 1] = -0.25;
     for (let q = 0; q < rows; q++) {
       const p = from + q, so = s + ns * out[q]!, lo = l + nl * out[q]!;
       this.spline.toWorldXZ(so, lo, this.w);
@@ -500,7 +498,7 @@ export class IceMesher {
     const gx = (ah * bz - bh * az) / det, gz = (bh * ax - ah * bx) / det;
     const dx = this.px[from + rows - 1]! - this.px[from]!, dz = this.pz[from + rows - 1]! - this.pz[from]!, d = Math.hypot(dx, dz) || 1;
     for (let q = 0; q < rows; q++) {
-      const p = from + q, fall = q > foot ? 0 : q === foot ? 0.12 : (up[q]! - up[q + 1]!) / (out[q + 1]! - out[q]!), nx = (dx / d) * fall - gx, nz = (dz / d) * fall - gz, f = Math.hypot(nx, 1, nz);
+      const p = from + q, fall = q === rows - 1 ? 0 : q === rows - 2 ? 0.2 : (up[q]! - up[q + 1]!) / (out[q + 1]! - out[q]!), nx = (dx / d) * fall - gx, nz = (dz / d) * fall - gz, f = Math.hypot(nx, 1, nz);
       this.nx[p] = nx / f; this.ny[p] = 1 / f; this.nz[p] = nz / f;
       this.clean(p);
     }
