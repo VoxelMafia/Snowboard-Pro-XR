@@ -8,14 +8,15 @@ import type { LineDef } from '../Line';
  */
 export const CANYON_LINE: LineDef = {
   id: 'canyon', name: 'Over and Under', face: 2,
-  arches: [{ s: 1476, off: -1, long: 66, hump: 10.5 }],
+  // (left of the tower that carries the old cable across the gorge at 1454: past it, straight into the mouth)
+  arches: [{ s: 1476, off: -6, long: 66, hump: 10.5 }],
   parts: [
     { part: 'leg', way: { kind: 'calm', path: [[300, 41], [392, 43], [456, 55], [560, 67], [640, 48], [710, 40], [790, 20], [850, 26], [950, 24], [1094, -14], [1165, -14], [1288, 0]], cut: [[370, 420]] } },
     // Under: the floor, the gap over the crevasse, the chute below. Over: along the left rim, or up the right one and across the arch.
     { part: 'split', name: 'The Gorge', seen: 6.5, ways: [
-      { kind: 'calm', level: 'under', path: [[1288, 0], [1400, -3], [1540, -3], [1600, -0.6], [1750, -0.6], [1836, -14]], firm: [[1305, 1400]] },
-      { kind: 'big', level: 'over', path: [[1288, 0], [1362, -28], [1530, -28], [1580, -35], [1780, -35], [1836, -14]] },
-      { kind: 'wild', level: 'over', path: [[1288, 0], [1350, 20], [1380, 24], [1450, 22], [1530, -6], [1600, -34], [1780, -34], [1836, -14]] },
+      { kind: 'calm', level: 'under', path: [[1288, 0], [1400, -6], [1540, -6], [1600, -0.6], [1750, -0.6], [1836, -14]], firm: [[1305, 1400]] },
+      { kind: 'big', level: 'over', path: [[1288, 0], [1370, -32], [1530, -29], [1590, -36], [1780, -36], [1836, -14]] },
+      { kind: 'wild', level: 'over', path: [[1288, 0], [1350, 20], [1380, 24], [1450, 22], [1540, -10], [1600, -34], [1780, -34], [1836, -14]] },
     ] },
     { part: 'leg', way: { kind: 'calm', path: [[1836, -14], [1870, -21], [2010, -21], [2050, -13], [2085, -13]] } },
     // Between the two tunnels, up through the roof of the right one, or through the left one.
