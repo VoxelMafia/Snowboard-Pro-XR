@@ -19,6 +19,12 @@ Several Claude threads work on this game at once. These rules keep them from tri
    with `cmd /c rmdir <worktree>\node_modules` (no `/s`), then `git worktree remove`. `F:\hcint` and `F:\hc95` belong to the
    publish thread: leave them alone.
 8. **Dev server ports:** Darius plays the frozen build on 5173; threads pick their own free port.
+9. **Test only what you touched:** `npm run check` runs the tests your change can reach and none that passed before in the
+   same state. The full run is GitHub's job, on every pull request into integration. `npm run check -- --list` shows which.
+10. **The next thing to fix** stands on top of `FINDINGS.md` on the branch `proof-memory`; see `docs/improvement-loop.md`.
+11. **What a step of the ride costs:** GitHub compares it with integration on every pull request that touches `src/`, side by
+   side of the mountain, and shows "Speed of the ride" red from 1.5 times on. By hand: `npm run speed`. All other tests stay
+   green when the ride gets slower, so look at this one before you merge.
 
 ## Releases and the installed game
 
