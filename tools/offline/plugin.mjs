@@ -16,18 +16,6 @@ function reach(bundle, from, seen = new Set()) {
   return seen;
 }
 
-/**
- * The worker lies under a name of its version's own too, and that name in a small file: how a game that is there already
- * hears of a newer one (newest() in src/app/Offline.ts). As plain sw.js for the games from before December 27, 2026, 15:00.
- */
-export const NEWEST = 'the-newest-version-of-the-game.txt';
-const ownName = (world, made) => `sw-${world}-${made}.js`;
-function writeAs(out, name, text) {
-  for (const f of fs.readdirSync(out)) if (/^sw-.*\.js$/.test(f)) fs.rmSync(path.join(out, f));
-  for (const f of ['sw.js', name]) fs.writeFileSync(path.join(out, f), text);
-  fs.writeFileSync(path.join(out, NEWEST), name);
-}
-
 /** The service worker for a finished build in `out`, without the files in `left`. Nothing in `out` may change after this: a file that differs from its fingerprint keeps everybody on the version before. */
 export function writeWorker(out, left = new Set()) {
   const files = {};
@@ -35,12 +23,11 @@ export function writeWorker(out, left = new Set()) {
     if (!f.isFile()) continue;
     const at = path.join(f.parentPath, f.name), name = path.relative(out, at).replaceAll('\\', '/');
     // (the pictures only an install dialog or a shared link shows stay out too)
-    if (left.has(name) || /^(sw(-.*)?\.js|rider\.html|models\.html|share\.jpg|icons\/ride\.webp)$|\.(md|map|txt)$/.test(name)) continue;
+    if (left.has(name) || /^(sw\.js|rider\.html|models\.html|share\.jpg|icons\/ride\.webp)$|\.(md|map|txt)$/.test(name)) continue;
     files[name] = crypto.createHash('sha256').update(fs.readFileSync(at)).digest('base64');
   }
   const list = Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));
-  const [, world, made] = /<meta name="version" content="(\S+) (\d+)"/.exec(fs.readFileSync(path.join(out, 'index.html'), 'utf8'));
-  writeAs(out, ownName(world, made), `const FILES = ${JSON.stringify(list, null, 1)};\n${fs.readFileSync(new URL('./worker.js', import.meta.url), 'utf8')}`);
+  fs.writeFileSync(path.join(out, 'sw.js'), `const FILES = ${JSON.stringify(list, null, 1)};\n${fs.readFileSync(new URL('./worker.js', import.meta.url), 'utf8')}`);
 }
 
 /**
@@ -72,10 +59,13 @@ export function offline({ keep = process.env.OFFLINE !== 'no' } = {}) {
         // The mountain's thread holds everything that shapes the ground: two games with the same one ride the same snow.
         const world = Object.keys(bundle ?? {}).map((f) => /MountainWorker-([\w-]+)\.js$/.exec(f)?.[1]).find(Boolean);
         if (!world) throw new Error('offline: no MountainWorker in the build, so rooms cannot tell versions apart');
-        const made = madeAt(root), ask = `const BASE = ${JSON.stringify(base)}, NEWEST = '${NEWEST}', OWN = '${ownName(world, made)}';\n${fs.readFileSync(new URL('./ask.js', import.meta.url), 'utf8').replace(/^\s*\/\/.*\r?\n/gm, '')}`;
-        return [{ tag: 'meta', attrs: { name: 'version', content: `${world} ${made}` }, injectTo: 'head' }, ...(keep ? [{ tag: 'script', children: `{\n${ask}}`, injectTo: 'head' }] : [])];
+        const ask = fs.readFileSync(new URL('./ask.js', import.meta.url), 'utf8').replace(/^\s*\/\/.*\r?\n/gm, '');
+        return [
+          { tag: 'meta', attrs: { name: 'version', content: `${world} ${madeAt(root)}` }, injectTo: 'head' },
+          ...(keep ? [{ tag: 'script', children: `{ const BASE = ${JSON.stringify(base)};\n${ask}}`, injectTo: 'head' }] : []),
+        ];
       },
     },
-    closeBundle() { if (keep) writeWorker(out, left); else writeAs(out, 'sw-off.js', fs.readFileSync(new URL('./retire.js', import.meta.url), 'utf8')); },
+    closeBundle() { if (keep) writeWorker(out, left); else fs.copyFileSync(new URL('./retire.js', import.meta.url), path.join(out, 'sw.js')); },
   };
 }

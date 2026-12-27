@@ -11,8 +11,8 @@ const WINDOW = `snowboard-pro-xr window ${BASE}`;
 const TRIED = 'sbx.takeover';
 /** Longest wait for the new version to take over at the start, and for one to be fetched when a friend's room needs it, ms. */
 const TAKE_OVER = 5000, FETCH = 90000;
-/** So long after the game heard of a newer version may the start picture still be up for it, ms. On a slower line it is ready for the next start. */
-const FETCH_AT_START = 5000;
+/** Longest the start picture stays up for a newer version on its way, ms. On a slower line it is ready for the next start. */
+const FETCH_AT_START = 3000;
 /** The last window's lock goes a moment after its page: so often is it asked for, this many ms apart. (Counted, not timed: a page busy building the mountain misses a time limit.) */
 const ASKS = 8, ASK_AGAIN = 50;
 /** Not more often than this is the server asked for a new version, ms. */
@@ -42,47 +42,10 @@ const past = (worker: ServiceWorker, state: ServiceWorkerState): Promise<void> =
   see();
 });
 
-/**
- * An address no server on the way has a copy for. GitHub's keep one for ten minutes, whatever has been published since and
- * whatever the request says, and ignore what stands behind a "?". They do go by the address as it is written, though: a
- * letter written as its number makes it another one that leads to the same file (measured on 2026-12-27).
- */
-export const fresh = (path: string): string => path.replace(/[a-z]/gi, (c) => (Math.random() < 0.5 ? c : `%${c.charCodeAt(0).toString(16)}`));
-/** The file that names the newest version's worker (tools/offline/plugin.mjs). A long name, so there are millions of spellings. */
-const NEWEST = 'the-newest-version-of-the-game.txt';
-const OWN_WORKER = `sw-${VERSION.world}-${VERSION.made}.js`;
-
-/** What the page has asked for before any of this code was there (tools/offline/ask.js): the same as newest(), '' for no answer. */
-let asked = typeof window === 'undefined' ? undefined : (window as { newest?: Promise<string> }).newest;
-
-/** The newest version's worker on the server, or an error without a connection. */
-async function newest(): Promise<string> {
-  const early = await asked;
-  asked = undefined;
-  if (early) return early;
-  for (const path of [fresh(NEWEST), NEWEST]) {
-    const r = await fetch(BASE + path, { cache: 'no-store' });
-    const name = r.ok ? (await r.text()).trim() : '';
-    if (/^sw-[\w-]+\.js$/.test(name)) return name;
-    if (r.status >= 500) throw new Error(`the server says ${r.status}`);
-  }
-  return 'sw.js'; // (a version from before there was such a file)
-}
-
-/** Starts fetching the newest version, if this page is an older one (`known` is told then): the worker that does it, or has done it already. */
-async function fetchNewest(reg: ServiceWorkerRegistration, known?: () => void): Promise<ServiceWorker | null> {
-  const name = await newest(), before = reg.active;
-  if (name === OWN_WORKER && navigator.serviceWorker.controller) return null;
-  known?.();
-  await navigator.serviceWorker.register(BASE + name, { scope: BASE });
-  // (few and small files may be here already; and the worker that ends all this, tools/offline/retire.js, waits for nobody)
-  return reg.installing ?? reg.waiting ?? (reg.active === before ? null : reg.active);
-}
-
 /** The start picture is up: a newer version may still take over. After that this window keeps the one it has. */
 let starting = true;
 /** The newer version found while the game starts: being fetched, then taking over. */
-let coming: Promise<void> | null = null, comingSince = 0;
+let coming: Promise<void> | null = null;
 let takingOver = false;
 /** It could not take over: another window is riding on the old one. */
 let held = false;
@@ -122,7 +85,7 @@ async function takeOver(waiting: ServiceWorker): Promise<void> {
 
 /**
  * Before anything else of the game: a newer version fetched on an earlier visit takes over at once. If there is none the
- * server is asked while the game starts, and what is newer still takes over behind the start picture (see settle).
+ * server is asked as the page opens (tools/offline/ask.js), and what is newer still takes over behind the start picture (see settle).
  * A first visit, and a start without anything new, wait for nothing.
  */
 export async function newestVersion(): Promise<void> {
@@ -132,31 +95,25 @@ export async function newestVersion(): Promise<void> {
   if (!navigator.locks) return; // (a browser of before 2022: the new version comes once every window has been closed)
   try {
     const reg = sw.controller ? await sw.getRegistration(BASE) : undefined;
-    if (reg?.waiting) await takeOver(reg.waiting);
-    // (tools/offline/retire.js has come while the page was loading: this page is one of the kept, and they are gone)
-    else if (sw.controller && (!reg || sw.controller.scriptURL.endsWith('/sw-off.js')) && !triedJustNow()) {
-      sessionStorage.setItem(TRIED, String(Date.now()));
-      location.reload();
-      await new Promise(() => undefined);
-    } else sessionStorage.removeItem(TRIED);
-    if (reg && !held) void look(reg).catch(() => undefined);
+    if (reg?.waiting) await takeOver(reg.waiting); else sessionStorage.removeItem(TRIED);
+    if (!held) void look().catch(() => undefined);
   } catch { /* storage or workers refused: the game plays all the same */ }
   holdWindow();
 }
 
-async function look(reg: ServiceWorkerRegistration): Promise<void> {
-  let all: () => void = () => undefined;
-  const known = (): void => { comingSince = performance.now(); coming = new Promise((done) => { all = done; }); };
-  try {
-    const worker = await fetchNewest(reg, known);
-    if (worker) await past(worker, 'installing');
-    if (worker && starting && worker.state !== 'redundant') await takeOver(worker);
-  } finally { all(); }
+/** What the page asked the server before any of the game's code was there (tools/offline/ask.js): the newer version's worker, or null. */
+const asked = typeof window === 'undefined' ? undefined : (window as { newest?: Promise<ServiceWorker | null> }).newest;
+
+async function look(): Promise<void> {
+  const worker = await asked;
+  if (!worker || !starting) return;
+  coming = past(worker, 'installing').then(async () => { if (starting && worker.state !== 'redundant') await takeOver(worker); });
+  await coming;
 }
 
 /** The game stands and the start picture could go: only a version being fetched right now is waited for, and not long; `waiting` is told so. */
 export async function settle(waiting: () => void): Promise<void> {
-  if (coming && starting) { waiting(); await Promise.race([coming, wait(Math.max(0, comingSince + FETCH_AT_START - performance.now()))]); }
+  if (coming && starting) { waiting(); await Promise.race([coming, wait(FETCH_AT_START)]); }
   if (takingOver) await coming;
   starting = false;
 }
@@ -172,8 +129,8 @@ async function letGo(sw: ServiceWorkerContainer): Promise<void> {
   if (!sw.controller) return;
   try {
     const kept = await sw.getRegistration(BASE);
-    if (!/\/sw(-[\w-]+)?\.js$/.test(kept?.active?.scriptURL ?? '')) return;
-    await kept!.unregister();
+    if (!kept?.active?.scriptURL.endsWith('/sw.js')) return;
+    await kept.unregister();
     await caches.delete(`snowboard-pro-xr ${BASE}`);
     if (triedJustNow()) return;
     sessionStorage.setItem(TRIED, String(Date.now()));
@@ -262,16 +219,13 @@ export class OfflineApp implements AppState {
   async start(): Promise<void> {
     if (!mayKeep()) return;
     try {
-      // (a game kept already has asked for a newer version as it started: newestVersion)
-      const { serviceWorker } = navigator, kept = await serviceWorker.getRegistration(BASE);
-      const reg = this.reg = kept?.active && serviceWorker.controller ? kept : await serviceWorker.register(BASE + await newest(), { scope: BASE });
-      this.looked = performance.now();
+      const reg = this.reg = await navigator.serviceWorker.register(`${BASE}sw.js`, { scope: BASE });
+      this.looked = performance.now(); // (registering asks the server)
       // (fetched a little too late for this start, or it could not take over)
       if (reg.waiting && navigator.serviceWorker.controller) this.update = held ? 'blocked' : 'ready';
       this.kept = reg.active !== null;
       this.follow(reg.installing, reg.active !== null);
       reg.addEventListener('updatefound', () => this.follow(reg.installing, reg.active !== null));
-      if (!navigator.locks) void fetchNewest(reg).catch(() => undefined); // (nobody has asked yet)
       this.onChange?.();
       // The browser may clear up what is kept when space runs short; for an app on the home screen it can be asked not to.
       if (this.asApp) void navigator.storage?.persist?.();
@@ -293,7 +247,7 @@ export class OfflineApp implements AppState {
   look(): void {
     if (!this.reg || !this.online || performance.now() - this.looked < LOOK_EVERY) return;
     this.looked = performance.now();
-    void fetchNewest(this.reg).catch(() => undefined);
+    void this.reg.update().catch(() => undefined);
   }
 
   /** The newest version is here and the page may start again with it. False: there is none, or it can't start now. */
@@ -306,7 +260,7 @@ export class OfflineApp implements AppState {
       return reg.active !== null;
     }
     if (this.update === 'none') {
-      try { await fetchNewest(reg); } catch { return false; }
+      try { await reg.update(); } catch { return false; }
       const until = performance.now() + FETCH;
       while (this.now() === 'none' && reg.installing && performance.now() < until) await wait(200);
       // (its last change of state is told a moment after it has gone from "installing")
