@@ -13,10 +13,8 @@ To put in a clip of your own, save it as an MP3 under the name of the one it rep
 | `land_big` | under both after a big drop | made |
 | all others | riding, wind, take-off, the footage's own landings | Darius's GoPro footage |
 
-- Loops (`rail_scrape`, `rail_ring`, `wood_slide`, `glide_groomer`, `carve_edge`, `powder_surf`, `crud_chatter`, `wind_rush`):
-  two seconds or more of steady sound. The game weaves a longer loop without a seam from it (`src/audio/weave.ts`).
-- Hits: the hit within the first hundredths of a second, or it comes late. How loud: peaks at about 0.8 of full, never pressed against the ceiling.
-- Steel: little above 2 kHz (it soon hurts). Landings: little below 60 Hz (small speakers rattle).
+- Loops (`rail_scrape`, `rail_ring`, `wood_slide`): two seconds or more of steady sliding. The game blends the end into the start by itself.
+- Hits: the hit within the first hundredths of a second, or it comes late. How loud: peaks near full.
 - Which sound plays how loud: `src/audio/Contact.ts` (rails, landings) and `computeSoundMix` in `src/audio/SoundSystem.ts`.
 
 Recording 1: "skateboard grinding on metal rail.wav" by 21100495, https://freesound.org/people/21100495/sounds/655371/,
