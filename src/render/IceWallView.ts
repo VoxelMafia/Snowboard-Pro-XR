@@ -468,12 +468,19 @@ export class IceMesher {
       this.px[p] = this.w[0]! - a[0]!; this.pz[p] = this.w[1]! - a[2]!;
       this.py[p] = this.terrain.heightLocal(s + ns * out, l + nl * out) + up - a[1]!;
     }
+    // Lit as the ground under its outer end lies, tilted out by the drift's own fall, which is nothing there: it runs into the slope without an edge.
+    const g = this.terrain, so = s + ns * wide, lo = l + nl * wide, w = this.w, h = g.heightLocal(so, lo);
+    this.spline.toWorldXZ(so, lo, w);
+    const x = w[0]!, z = w[1]!;
+    this.spline.toWorldXZ(so + 1, lo, w);
+    const ax = w[0]! - x, az = w[1]! - z, ah = g.heightLocal(so + 1, lo) - h;
+    this.spline.toWorldXZ(so, lo + 1, w);
+    const bx = w[0]! - x, bz = w[1]! - z, bh = g.heightLocal(so, lo + 1) - h, det = ax * bz - az * bx || 1;
+    const gx = (ah * bz - bh * az) / det, gz = (bh * ax - ah * bx) / det;
     const dx = this.px[from + rows - 1]! - this.px[from]!, dz = this.pz[from + rows - 1]! - this.pz[from]!, d = Math.hypot(dx, dz) || 1;
     for (let q = 0; q < rows; q++) {
-      // (the slope of the drift, and of the ground under it across the wall)
-      const p = from + q, i0 = from + Math.max(0, q - 1), i1 = from + Math.min(rows - 1, q + 1), run = ((this.px[i1]! - this.px[i0]!) * dx + (this.pz[i1]! - this.pz[i0]!) * dz) / d;
-      const g = -(this.py[i1]! - this.py[i0]!) / Math.max(0.05, run), f = Math.hypot(1, g);
-      this.nx[p] = (dx / d) * (g / f); this.ny[p] = 1 / f; this.nz[p] = (dz / d) * (g / f);
+      const p = from + q, fall = (2 * high * (1 - q / (rows - 1))) / (1.3 + wide), nx = (dx / d) * fall - gx, nz = (dz / d) * fall - gz, f = Math.hypot(nx, 1, nz);
+      this.nx[p] = nx / f; this.ny[p] = 1 / f; this.nz[p] = nz / f;
       this.clean(p);
     }
   }
