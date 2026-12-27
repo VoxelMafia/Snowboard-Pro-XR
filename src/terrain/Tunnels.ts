@@ -6,7 +6,7 @@ import type { GroundSample } from './Ground';
 import type { Feature, FeaturePlacer } from './FeaturePlacer';
 import { SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import { FREE_LINES } from './FreerideDesigner';
-import { type Cave, caveField, caveFloor, caveSnow, overCut, read, wayAt } from './halls/Cave';
+import { type Cave, caveField, caveFloor, caveSnow, onClearing, overCut, read, wayAt } from './halls/Cave';
 import { fromCuts } from './halls/HallCuts';
 
 /**
@@ -1255,6 +1255,12 @@ export class Tunnels {
       if (dug - p.rise - p.ht > 4) continue;
       if (Math.abs(l - p.c) < p.w + 4 + r) return true;
     }
+    return false;
+  }
+
+  /** Is (s, l) on the way in to a winding tunnel or out of one, where no tree or boulder may stand? */
+  inClearing(s: number, l: number, r = 0): boolean {
+    for (let i = 0; i < this.caves.length; i++) { const c = this.caves[i]!.cave!; if (c.clearing && onClearing(c, s, l, r)) return true; }
     return false;
   }
 
