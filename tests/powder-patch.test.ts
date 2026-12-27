@@ -20,7 +20,12 @@ describe('the dense snow round the rider', () => {
       let last = 0;
       for (let i = 0; i < index.length; i++) last = Math.max(last, index[i]!);
       expect(last).toBeGreaterThan(1000);
-      for (const name of ['position', 'normal']) expect(g.getAttribute(name).count, name).toBeGreaterThan(last);
+      for (const name of ['position', 'normal']) {
+        const a = g.getAttribute(name);
+        expect(a.count, name).toBeGreaterThan(last);
+        // (else Direct3D takes it for integers, and the driver makes the shader once more as it is first drawn)
+        expect(a.array instanceof Float32Array || a.normalized, name).toBe(true);
+      }
     }
   });
 });
