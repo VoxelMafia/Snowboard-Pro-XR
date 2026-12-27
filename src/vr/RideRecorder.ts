@@ -37,6 +37,7 @@ export class RideRecorder {
   /** Set by the headset mode each frame: share of the full render size being drawn. */
   renderScale = 1;
   private button: HTMLButtonElement | null = null;
+  private hiding: ReturnType<typeof setTimeout> | undefined;
 
   constructor(seconds = 240, rate = 90) {
     this.seconds = seconds;
@@ -93,7 +94,8 @@ export class RideRecorder {
   }
 
   /**
-   * A "Save ride" button on the page, shown after leaving VR when there is something to save. It
+   * A "Save ride" button on the page, shown for a while after leaving VR when there is something to save
+   * (it lay over the picture for as long as the game was played on in the page). It
    * downloads the recording (on the Quest: into Downloads), ready to upload to the project chat.
    * The recording lives in memory only: save before reloading the page.
    */
@@ -112,6 +114,7 @@ export class RideRecorder {
       a.download = `ride-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.sbxr`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      b.style.display = 'none';
     };
     document.body.appendChild(b);
     this.button = b;
@@ -120,6 +123,8 @@ export class RideRecorder {
   /** Session over: show the save button. */
   sessionEnded(): void {
     this.label(true);
+    clearTimeout(this.hiding);
+    this.hiding = setTimeout(() => { if (this.button) this.button.style.display = 'none'; }, 60000);
   }
 
   private label(show = false): void {

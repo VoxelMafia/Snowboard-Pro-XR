@@ -12,7 +12,7 @@ import { railTrickName, type RailPose } from './RailTricks';
 import { RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
 
-/** Crazy tubes are solid from just above the ground lock window up to the rider's head (top above the board base, m); beside one the rider is eased out within BUMP_SOFT and held BUMP_HARD clear. */
+/** Crazy tubes are solid from just above the ground lock window up to the rider's head (top above the board base, m); beside one the rider is eased out within BUMP_SOFT and held BUMP_HARD clear. In the canyon, where it is hit, it lets the rider out again at BUMP_OUT, m/s. */
 /** Speed a perfect slam gives, m/s, over half a second. */
 const PERFECT_PUSH = 2;
 /** Rail butter: full stick spins the board round on the rail at this rate (rad/s, a 360 in a second); below RAIL_BUTTER_DEAD the stick does nothing. */
@@ -344,7 +344,7 @@ export interface ObstacleProvider {
 }
 
 /** A rock as the board meets it: a dome of `radius` round (x, z) that tops out at height `top` (world). */
-export interface RockBody { x: number; z: number; radius: number; top: number; /** Glacier ice, not granite. */ ice?: boolean; /** A cut block instead of a dome: its faces (terrain/SeracBlock). */ block?: BlockFaces | null }
+export interface RockBody { x: number; z: number; radius: number; top: number; /** Glacier ice, not granite. */ ice?: boolean; /** A tree's stump. */ wood?: boolean; /** A cut block instead of a dome: its faces (terrain/SeracBlock). */ block?: BlockFaces | null }
 
 export interface RailContact {
   rail: Rail;
@@ -527,6 +527,8 @@ export class SnowboardPhysics {
   private easeSide = 0;
   private leftRailTime = 0;
   private rockRest = 0;
+  /** The boulder the board last slid on (no ice, no stump): when (state.time), and the way out of it. */
+  readonly stone = { time: -1, normal: new Vector3(0, 1, 0) };
   private readonly railPose: RailPose = { across: false, touch: 0, leadOver: true, crossed: true };
   private readonly evRock: GameEvents['rockTouch'] = { strength: 0, speed: 0, time: 0 };
   private readonly evRailTrick: GameEvents['railTrick'] = { trick: '', time: 0, stunt: '' };
@@ -709,6 +711,7 @@ export class SnowboardPhysics {
     this.flipMomentum = this.groundFlip = this.squareLeft = this.turnDone = 0;
     this.bendTime = this.bendFrom = this.bendNow = 0;
     this.leftRailTime = this.rockRest = 0;
+    this.stone.time = -1;
     this.dropped = false;
   }
 
@@ -1930,9 +1933,9 @@ export class SnowboardPhysics {
       // (from the air a line is found from further below and above too: a transfer across a gap
       // comes in on the last rail's line, which the next one need not continue exactly)
       const air = r.line !== 0 && !s.grounded;
-      // (a tube a little above the board pops the rider up onto it: under it at knee height, the
+      // (a tube or a trunk a little above the board pops the rider up onto it: under it at knee height, the
       // board takes it instead of the shins going through it)
-      if (dy < (air ? -0.7 : r.solid ? -TUBE_POP : -0.45) || dy > (air ? 0.6 : 0.35)) continue;
+      if (dy < (air ? -0.7 : r.solid || r.thick > 0 ? -TUBE_POP : -0.45) || dy > (air ? 0.6 : 0.35)) continue;
       // The board reaches as far to the side as it lies across: its edges when straight, nose and tail when turned.
       const across = Math.abs(-s.forward.x * dz + s.forward.z * dx);
       if (Math.abs(side) > Math.max(r.capture, 0.6 * across) + reach) continue;
@@ -1945,8 +1948,9 @@ export class SnowboardPhysics {
    * A crazy tube is solid steel: a rider passing under it at body height (its top between the knees
    * and the head) is turned aside around it, never drawn riding through it. Within 0.9 m of its line
    * the rider is eased out sideways, and held at least 0.4 m clear. Higher up the rider cruises under
-   * it; lower down the board meets it (a lock, or an ollie over). In the canyon nothing eases anybody round it:
-   * who rides into it hits it (Rail.bare).
+   * it; lower down the board meets it (a lock, or an ollie over).
+   * A fallen trunk raised off the snow turns a rider aside the same way, by as much more as it is thicker.
+   * In the canyon nothing eases anybody round either: who rides into it hits it (Rail.bare).
    */
   private bumpTubes(dt: number): void {
     if (!this.rails) return;
@@ -1955,7 +1959,7 @@ export class SnowboardPhysics {
     const base = s.position.y + (s.grounded ? this.sinkDistance : 0);
     for (let i = 0; i < list.length; i++) {
       const r = list[i]!;
-      if (!r.solid) continue;
+      if (!r.solid && r.thick === 0) continue;
       const dirH = Math.hypot(r.dir.x, r.dir.z);
       if (dirH < 1e-6) continue;
       const dx = r.dir.x / dirH, dz = r.dir.z / dirH;
@@ -1963,26 +1967,32 @@ export class SnowboardPhysics {
       const alongH = px * dx + pz * dz, lenH = r.length * dirH;
       if (alongH < -0.15 || alongH > lenH + 0.15) continue;
       const h = r.a.y + r.dir.y * Math.max(0, Math.min(r.length, alongH / dirH)) - base;
-      if (h < BUMP_LOW || h > BUMP_HIGH) continue;
-      const side = -px * dz + pz * dx, d = Math.abs(side);
-      if (d >= (r.bare ? BUMP_HARD : BUMP_SOFT)) continue;
+      // (whoever rides along a trunk no higher than the knees gets up onto it: see tryRailLock)
+      const vh = Math.hypot(s.velocity.x, s.velocity.z), onto = r.thick > 0 && Math.abs(s.velocity.x * dx + s.velocity.z * dz) >= vh * Math.cos(40 * DEG);
+      if (h < (onto ? TUBE_POP : BUMP_LOW) || h > BUMP_HIGH + r.thick) continue;
+      const side = -px * dz + pz * dx, d = Math.abs(side), hard = BUMP_HARD + r.thick, soft = r.bare ? hard : BUMP_SOFT + r.thick;
+      if (d >= soft) continue;
       // (dead on its line: out to the side the rider is already heading for)
       const vSide = -s.velocity.x * dz + s.velocity.z * dx;
       const sgn = d > 0.01 ? Math.sign(side) : vSide !== 0 ? Math.sign(vSide) : 1;
       if (r.bare) {
-        const out = sgn * Math.min(BUMP_HARD - d, (BUMP_OUT + Math.abs(vSide)) * dt);
+        const out = sgn * Math.min(hard - d, (BUMP_OUT + Math.abs(vSide)) * dt);
         s.position.x -= dz * out; s.position.z += dx * out;
+        const sparks = this.stone.time;
         if (vSide * sgn < 0) this.struck(-dz * sgn, dx * sgn, -vSide * sgn, false);
+        if (r.surface === 'wood') this.stone.time = sparks;
         if (s.crashed) return;
         continue;
       }
       // Turned aside: the sideways speed builds the deeper in, and never toward the tube.
-      const want = sgn * (BUMP_SOFT - d) * 6;
+      const want = sgn * (soft - d) * 6;
       const dv = sgn > 0 ? Math.max(0, Math.min(want - vSide, 40 * dt)) : Math.min(0, Math.max(want - vSide, -40 * dt));
       s.velocity.x -= dz * dv;
       s.velocity.z += dx * dv;
-      if (d < BUMP_HARD) {
-        const corr = sgn * BUMP_HARD - side;
+      if (d < hard) {
+        let corr = sgn * hard - side;
+        // (come down on it from the air: eased out of a trunk, not set down beside it in one step)
+        if (r.thick > 0) { const most = (12 + Math.abs(vSide)) * dt; corr = Math.max(-most, Math.min(most, corr)); }
         s.position.x -= dz * corr;
         s.position.z += dx * corr;
       }
@@ -2372,6 +2382,7 @@ export class SnowboardPhysics {
       this.bail('rock', !!k.ice);
       return;
     }
+    if (!k.ice && !k.wood) { this.stone.time = s.time; this.stone.normal.set(nx * nh, ny, nz * nh); }
     const over = ny > STANDS;
     if (over && s.grounded) { this.leaveGround(input, true); s.spinMomentum = this.flipMomentum = this.thrownSpin = this.thrownFlip = 0; }
     if (into > 0) {
@@ -2402,6 +2413,7 @@ export class SnowboardPhysics {
    */
   readonly struck = (nx: number, nz: number, into: number, clip: boolean): void => {
     const s = this.state, c = this.cfg, v = this.solid.velocity;
+    this.stone.time = s.time; this.stone.normal.set(nx, 0, nz);
     if (clip) {
       // An edge caught with the shoulder: it costs speed and balance once, and the ride goes on.
       if (this.rockRest <= 0) {

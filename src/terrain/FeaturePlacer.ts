@@ -149,7 +149,11 @@ const MONSTER_PACKED = 0.22;
 const RAIL_CACHE = 1024;
 /** How much steeper (rise per metre) a crazy tube may fall from one piece to the next. */
 const TUBE_BEND = 0.22;
+/** What a fallen trunk (0.17 to 0.27 m in radius) is thicker than a tube, m. */
+const TRUNK = 0.12;
 export const PROP_RADIUS = 0.9;
+/** No tree stands straight above a backcountry kicker's run-in for so far, nor straight below its landing, so far to either side of its middle, m. */
+const LINE_IN = 42, LINE_OUT = 50, LINE_HALF = 2.6;
 /** Of the trees a face would have, the canyon side keeps this part. */
 const FEW_PINES = 0.22;
 const AWAY = new Float64Array(2);
@@ -2613,6 +2617,15 @@ export class FeaturePlacer implements RailProvider {
     return l;
   }
 
+  /** Would a trunk of face b stand in line with a backcountry kicker, where riders come at it or ride out of it straight on? */
+  private inJumpLine(t: Tree, b: number): boolean {
+    const L = this.sectionLength;
+    for (let k = Math.floor((t.s - LINE_OUT) / L); k <= Math.floor((t.s + LINE_IN) / L); k++) for (const f of this.kickers(k, b)) {
+      if (t.s > f.s - LINE_IN && t.s < f.s + f.length + LINE_OUT && Math.abs(t.l - f.lateral) < LINE_HALF + t.r) return true;
+    }
+    return false;
+  }
+
   /** Plant section k of band b (what trees() returns), a few rows per step so a renderer can spread it over frames. */
   *plant(k: number, b = 0): Generator<void> {
     const key = FeaturePlacer.key(k, b);
@@ -2692,9 +2705,9 @@ export class FeaturePlacer implements RailProvider {
         if (clear) list.push({ s, l, r: 0.35 * scale, scale });
       }
     }
-    // No trunk over a tunnel or in front of its mouths.
+    // No trunk over a tunnel, in front of its mouths or in line with a jump.
     let kept = 0;
-    for (const tr of list) if (!this.tunnels.overTube(tr.s, tr.l, tr.r) && !this.tunnels.inClearing(tr.s, tr.l, tr.r)) list[kept++] = tr;
+    for (const tr of list) if (!this.tunnels.overTube(tr.s, tr.l, tr.r) && !this.tunnels.inClearing(tr.s, tr.l, tr.r) && !this.inJumpLine(tr, b)) list[kept++] = tr;
     list.length = kept;
     // (More than the widest far ring shows at once, about 90: a smaller cache is planted over and over.)
     if (this.treeCache.size > 256) this.treeCache.delete(this.treeCache.keys().next().value!);
@@ -2784,7 +2797,7 @@ export class FeaturePlacer implements RailProvider {
         const f = built[i]!;
         if (!f.stump) continue;
         const ds = f.s + f.length / 2 - s, dl = f.lateral - l, rr = 0.45 + radius;
-        if (ds * ds + dl * dl < rr * rr && this.below(y, f.s + f.length / 2, f.lateral, f.stump * 0.58)) return this.touch(f.s + f.length / 2, f.lateral, 0.45, f.stump * 0.58);
+        if (ds * ds + dl * dl < rr * rr && this.below(y, f.s + f.length / 2, f.lateral, f.stump * 0.58)) return this.touch(f.s + f.length / 2, f.lateral, 0.45, f.stump * 0.58, null, true);
       }
     }
     // Rocks: rows around the rider only (each row is one terrain chunk long).
@@ -2838,8 +2851,8 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /** The rock obstacleAt last found, as a body to ride over (world space; reused). */
-  readonly touchedRock: RockBody = { x: 0, z: 0, radius: 0, top: 0, ice: false, block: null };
-  private touch(s: number, l: number, radius: number, height: number, block: BlockFaces | null = null): 'rock' {
+  readonly touchedRock: RockBody = { x: 0, z: 0, radius: 0, top: 0, ice: false, wood: false, block: null };
+  private touch(s: number, l: number, radius: number, height: number, block: BlockFaces | null = null, wood = false): 'rock' {
     const k = this.touchedRock;
     if (this.spline && this.terrain) {
       this.spline.toWorldXZ(s, l, this.w);
@@ -2848,6 +2861,7 @@ export class FeaturePlacer implements RailProvider {
     }
     k.radius = radius;
     k.ice = block !== null;
+    k.wood = wood;
     k.block = block;
     return 'rock';
   }
@@ -2968,7 +2982,8 @@ export class FeaturePlacer implements RailProvider {
       const look = ps[i]!.look ?? 'trunk';
       rail.surface = look === 'trunk' || look === 'pasture' ? 'wood' : 'metal';
       rail.solid = look === 'tubeOrange' || look === 'tubePurple';
-      rail.bare = rail.solid && this.sandy(ps[i]!.lateral);
+      if (look === 'trunk') rail.thick = TRUNK;
+      rail.bare = this.sandy(ps[i]!.lateral);
       if (look === 'cable' && (i === 0 || ps[i]!.topEnd > 5)) rail.mast = { end: ps[i]!.topEnd > 5 ? ps[i]!.topEnd : 0, crib: i === 0 ? ps[i]!.topStart : 0 };
       rails.push(rail);
       if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
@@ -3005,7 +3020,7 @@ export class FeaturePlacer implements RailProvider {
       a.y += up; b.y += up * 0.5;
     }
     const rail = makeRail(f.id, f.kind, a, b);
-    if (f.natural) rail.surface = 'wood'; // (a fallen tree; park rails and boxes are steel)
+    if (f.natural) { rail.surface = 'wood'; if (!f.stump) rail.thick = TRUNK; } // (a fallen tree; park rails and boxes are steel)
     if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
     this.railCache.set(f.id, rail);
     return rail;

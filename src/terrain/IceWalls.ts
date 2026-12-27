@@ -516,6 +516,8 @@ export function inBlocks(walls: readonly IceWall[], s: number, l: number, y: num
     for (let j = 0; j < w.blocks.length; j++) {
       const b = w.blocks[j]!, ds = s - b.s, dl = l - b.l, reach = b.r + far;
       if (ds * ds + dl * dl > reach * reach) continue;
+      // (too far from its foot for even its top to lean this far: the snow under it need not be asked)
+      if (outside(b, ds, dl) > margin + Math.hypot(b.leanS, b.leanL) + Math.max(0, -b.back)) continue;
       const up = y - groundAt(b.s, b.l), u = Math.max(0, Math.min(1, up / b.h)), over = b.shelf > 0 && up > b.shelf - margin ? Math.max(0, -b.back) : 0;
       if (outside(b, ds - b.leanS * u, dl - b.leanL * u) < margin + over && y < height(b, ds, dl, groundAt) + margin) return true;
     }

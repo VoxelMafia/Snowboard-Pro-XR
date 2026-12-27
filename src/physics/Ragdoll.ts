@@ -215,6 +215,7 @@ export class Ragdoll {
     this.contact = this.roofed = false;
     this.under.x = pos.x; this.under.h = pos.y; this.under.z = pos.z;
     this.lastUp.copy(normal);
+    this.wd.fill(-Infinity);
     this.solve();
     this.publish(0);
   }

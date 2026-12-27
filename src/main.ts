@@ -329,7 +329,7 @@ const snowfall = new Snowfall(scene, quality.name === 'desktop' ? 12000 : phone 
 const weather = params.get('weather') === '0' ? null
   : new Weather({ sky: SKY_LOOK, fog: scene.fog as THREE.FogExp2, sun: env.sun, fill: env.fill, snowfall }, seed, params.has('storm') ? Number(params.get('storm')) : -1);
 const spray = new SnowSpray(scene, quality.name === 'desktop' ? 12000 : 700);
-const grindFx = new GrindFx(scene, quality.name === 'desktop' ? 360 : 180);
+const grindFx = new GrindFx(scene, quality.name === 'desktop' ? 640 : 280);
 /** The button moment of a big slam (src/physics/SlamMoment.ts): its glowing button, and time holding its breath for it. */
 const moment = physics.bindings.moment, momentCue = new MomentCue(moment);
 scene.add(momentCue.group);
@@ -940,7 +940,7 @@ const focus = new THREE.Vector3();
 const lastTrail = new THREE.Vector3(Infinity, 0, 0);
 let lastNow = performance.now(), frameNow = lastNow;
 
-const thrown = makeSnowThrown({ ride, physics, features, foot, sledRide, renderer, camera, origin, gs, spray, grindFx, trailMap, trailToe, trailHeel, lastTrail, wake, powderPatch });
+const thrown = makeSnowThrown({ ride, physics, features, foot, sledRide, renderer, camera, origin, gs, spray, grindFx, trailMap, trailToe, trailHeel, lastTrail, wake, powderPatch, stoneUnder: (s, l, y) => terrainView.stoneUnder(s, l, y) });
 const glow = makeGlow({ ride, tricks, menu, xr, camera, origin, terrain, board: rig.board, riderModel, groundGlow, glowGround, headlamp, always: flowFree });
 const drawn = makeBoardDrawn({ ride, last, physics, input, xr, gs, rig, riderModel, foot, liftRide, heliRide, sledRide, cut: thrown.cut });
 const cameras = makeCameras({
@@ -1171,14 +1171,15 @@ function renderFrame(alpha: number): void {
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);
   walking.frame(dt, walk);
   extras.frame(dt);
-  // Headset: far trees only where the picture is. In a session that is the camera of both eyes: three has the head's
-  // place for this picture already, in the rig's space (its place in the world it works out as it draws, a frame late
-  // for a head that turns fast).
-  if (renderer.xr.isPresenting) {
-    const eyes = renderer.xr.getCamera(), rig = camera.parent;
-    if (rig) { rig.updateWorldMatrix(true, false); lookFrom.multiplyMatrices(rig.matrixWorld, eyes.matrix); } else lookFrom.copy(eyes.matrix);
-    terrainView.look(lookFrom, eyes.projectionMatrix);
-  } else { camera.updateWorldMatrix(true, false); terrainView.look(camera.matrixWorld, camera.projectionMatrix); }
+  // Headset: far trees and the track's fine snow only where the picture is. In a session that is the camera of both
+  // eyes: three has the head's place for this picture already, in the rig's space (its place in the world it works out
+  // as it draws, a frame late for a head that turns fast).
+  const eyes = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera, under = camera.parent;
+  if (eyes === camera) { camera.updateWorldMatrix(true, false); lookFrom.copy(camera.matrixWorld); }
+  else if (under) { under.updateWorldMatrix(true, false); lookFrom.multiplyMatrices(under.matrixWorld, eyes.matrix); }
+  else lookFrom.copy(eyes.matrix);
+  terrainView.look(lookFrom, eyes.projectionMatrix);
+  powderPatch?.look(lookFrom, eyes.projectionMatrix);
   renderer.info.reset();
   if (post) post.dream = flow.state === 'dream' ? 1 : 0;
   ownShade?.draw(renderer, (riderModel.root.visible ? riderModel : xr.active ? xr.rig.body : rig.pov).centre(ownShadeAt), SUN_DIR);
@@ -1300,7 +1301,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, (
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { extras: extras.on, campaign, games, origin, sound, foot, room, competition, spray, friends, menu, trickWords, saver, heli, heliStop, heliBoard, heliRide, sledRide, sledPark, takeSled, takeHeli: pilot.take, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { ride.view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { powderPatch, extras: extras.on, campaign, games, origin, sound, foot, room, competition, spray, friends, menu, trickWords, saver, heli, heliStop, heliBoard, heliRide, sledRide, sledPark, takeSled, takeHeli: pilot.take, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { ride.view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const crew = makeFriends({

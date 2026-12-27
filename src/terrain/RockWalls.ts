@@ -52,6 +52,8 @@ const C = 14 + LEDGES, GROUND = 2, TOP = 3, RISE_X = 4, RISE_Z = 5, REACH = 6, S
 const FACES = 24, SAME = 0.2;
 /** Whoever is no deeper than this behind a face goes back out through it, m. */
 const SHALLOW = 0.6;
+/** How many ways out are tried from deeper in, and how far at most, m. */
+const WAYS = 16, FAR_IN = 30;
 /** Numbers of a side of its plan: the way it looks (x, z), how far out it lies along that, how high another column stands against it, and the corner it begins at (x, z). */
 const E = 6;
 /** Numbers of a point of its outline: place (x, z), the way it wears back, whether it does, and how far that can go. */
@@ -246,7 +248,7 @@ export class RockWalls {
    * flush catches nobody.
    */
   meet(x: number, y: number, z: number, r: number): number {
-    let deepest = 0;
+    let deepest = 0, inner = 0, own: Slot | null = null, column = 0;
     for (let i = 0; i < SLOTS; i++) {
       const slot = this.slots[i]!;
       if (!slot.wall) continue;
@@ -261,7 +263,8 @@ export class RockWalls {
         for (let e = s0; e < s1; e += E) { const d = x * sd[e]! + z * sd[e + 1]! - sd[e + 2]!; if (d > plan) plan = d; }
         if (plan > r + JUTS) continue;
         // The nearest place on its faces, and whether its middle is behind them: then they run round it. (Worn back, the
-        // faces at a corner may cross each other, so which way the nearest one looks says nothing.)
+        // faces at a corner may cross each other, so which way the nearest one looks says nothing; the loop they make there
+        // runs the other way round.)
         const face = this.face(slot, j, y), n = k[c + POINTS]!;
         let least = Infinity, ox = 0, oz = 0, round = 0, ax = face[n * 2 - 2]! - x, az = face[n * 2 - 1]! - z;
         for (let o = 0; o < n; o++) {
@@ -274,18 +277,52 @@ export class RockWalls {
           ax = bx; az = bz;
         }
         least = Math.sqrt(least);
-        const inside = plan < 0 && round !== 0;
-        let deep = inside ? r + least : r - least;
+        const inside = round > 0;
+        const deep = inside ? r + least : r - least;
         if (deep <= deepest) continue;
-        if (inside && least > SHALLOW) {
-          // (come down inside it from the air: out through the nearest side that no other column stands against)
-          let cost = Infinity;
-          for (let e = s0; e < s1; e += E) { const d = r - (x * sd[e]! + z * sd[e + 1]! - sd[e + 2]!), q = sd[e + 3]! < y + HEAD ? d : d + 8; if (q < cost) { cost = q; deep = d; ox = sd[e]!; oz = sd[e + 1]!; } }
-        } else { const f = (inside ? -1 : 1) / Math.max(1e-6, least); ox *= f; oz *= f; }
-        if (deep > deepest) { deepest = deep; this.nx = ox; this.nz = oz; }
+        const f = (inside ? -1 : 1) / Math.max(1e-6, least);
+        deepest = deep; this.nx = ox * f; this.nz = oz * f;
+        inner = inside ? least : 0; own = slot; column = j;
       }
     }
+    // Come down in the middle of the rock from the air, or in a joint where one column would only hand it on to the next: the shortest way out of them all.
+    if ((inner > SHALLOW && this.covers(x, y, z, null, 0)) || (inner > 0 && (this.covers(x + this.nx * (inner + 0.05), y, z + this.nz * (inner + 0.05), own, column) || this.covers(x + this.nx * (inner + r), y, z + this.nz * (inner + r), own, column)))) deepest = r + this.wayOut(x, y, z);
+    // (and out of a notch too narrow for it, where one side would hand it to the other for good)
+    else if (deepest > 0 && inner === 0 && this.covers(x + this.nx * (r + deepest), y, z + this.nz * (r + deepest), own, column)) this.wayOut(x, y, z);
     return deepest;
+  }
+
+  /** Is (x, z) in the plan of a column that stands higher than one with its feet at y gets up onto? (Not asked: column `not` of `own`.) */
+  private covers(x: number, y: number, z: number, own: Slot | null, not: number): boolean {
+    for (let i = 0; i < SLOTS; i++) {
+      const slot = this.slots[i]!;
+      if (!slot.wall) continue;
+      const sx = x - slot.x, sz = z - slot.z, k = slot.cols, sd = slot.sides;
+      if (sx * sx + sz * sz > slot.r * slot.r) continue;
+      for (let j = 0; j < slot.n; j++) {
+        const c = j * C, dx = x - k[c]!, dz = z - k[c + 1]!, reach = k[c + REACH]!;
+        if (dx * dx + dz * dz > reach * reach || (slot === own && j === not)) continue;
+        let inside = true;
+        for (let e = j * MAX_CORNERS * E, end = e + k[c + CORNERS]! * E; e < end && inside; e += E) inside = x * sd[e]! + z * sd[e + 1]! <= sd[e + 2]!;
+        if (inside && y + ONTO < this.top(k, c, x, z)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** The shortest level way out of all the rock round (x, z): nx, nz, and how far that is, m. Whoever goes it finds the same way again from where they have got to. */
+  private wayOut(x: number, y: number, z: number): number {
+    let best = FAR_IN;
+    for (let i = 0; i < WAYS; i++) {
+      const ux = Math.cos((i * 2 * Math.PI) / WAYS), uz = Math.sin((i * 2 * Math.PI) / WAYS);
+      // (a crack no wider than a rider leads nowhere)
+      let d = 0;
+      for (let t = 0.3; t < best + 0.6 && t - d < 0.95; t += 0.3) if (this.covers(x + ux * t, y, z + uz * t, null, 0)) d = t;
+      if (d >= best) continue;
+      while (this.covers(x + ux * (d + 0.1), y, z + uz * (d + 0.1), null, 0)) d += 0.1;
+      if (d < best) { best = d; this.nx = ux; this.nz = uz; }
+    }
+    return best;
   }
 
   /** How deep a ball of radius r about (x, y, z) is in the rock (the parts of a fallen body: Ragdoll). */

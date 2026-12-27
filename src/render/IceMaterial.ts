@@ -149,7 +149,8 @@ export const TERRAIN_ICE = {
     iceBand = iceLayers(p + vec3(0.0, ((big - 0.5) * 16.0 + (mid - 0.5) * 5.0) * iceOpen, 0.0), 0.5, px);
     iceBand = mix(iceBand, 0.5, iceOpen * mix(0.25, 0.80, iceFar));
     // Cups: in a tunnel a forearm long, along the wind that blows through it; on a face in the open broader and half worn away.
-    float seen = 1.0 - smoothstep(0.06, 0.22, px), way = abs(n.x) / max(abs(n.x) + abs(n.z), 1e-4), side = smoothstep(0.35, 0.65, way);
+    // (Gone before a cup is five pixels wide: smaller, a far face looked laid with little tiles.)
+    float seen = 1.0 - smoothstep(0.03, 0.11, px), way = abs(n.x) / max(abs(n.x) + abs(n.z), 1e-4), side = smoothstep(0.35, 0.65, way);
     vec2 q = tube > 0.5 ? vSnowSL : side > 0.5 ? p.zy : p.xy;
     vec3 grain = textureLod(uGrain, q * 0.21, log2(max(px * 54.0, 1.0))).rgb - 0.5;
     float old = snowNoise(vec2(dot(p, vec3(0.52, 0.31, 0.44)), dot(p, vec3(-0.30, 0.47, 0.22))));
@@ -247,7 +248,18 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
         vIce = aIce; vIceB = aIceB; vIceU = aIceU;
         vIceP = transformed;
         vIceN = mat3(modelMatrix) * objectNormal;
-        vIceV = cameraPosition - (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+        vIceV = cameraPosition - (modelMatrix * vec4(transformed, 1.0)).xyz;
+        #ifdef USE_INSTANCING
+        // One block for many (seracBlockGeometry, a metre in size): its ways through the ice and its pattern grow
+        // with it. The pattern is counted from its own middle, and its number comes from how it lies.
+        float iceBig = length(instanceMatrix[0].xyz);
+        vIce.xyz *= iceBig; vIceB.w *= iceBig;
+        vIceB.z = 0.01 + 0.98 * fract(dot(instanceMatrix[0].xyz, vec3(7.13, 3.71, 5.37)));
+        if (vIceU.x > -100.0) vIceU.x *= iceBig;
+        vIceP = mat3(instanceMatrix) * transformed;
+        vIceN = (vec4(transformedNormal, 0.0) * viewMatrix).xyz;
+        vIceV = cameraPosition - (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        #endif`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
         ${VARYINGS}
@@ -298,7 +310,8 @@ export function makeIceMaterial(opts: { desktop: boolean }): THREE.MeshStandardM
         iceFrost = max(iceFrost, smoothstep(0.42, 0.95, ice0.w + iceT1.z * 0.7 + iceT2.z * 0.4) * 0.75);
         iceFrost *= 1.0 - 0.75 * iceGap;
         // Snow: what lies on it, what the wind left on ledges, what is blown against the foot.
-        float iceUp = smoothstep(0.50, 0.72, iceN0.y + iceT1.z * 0.25);
+        // (A slanting side holds less than a top: snow on it stood as a grey plate in the blue.)
+        float iceUp = smoothstep(0.50, 0.72, iceN0.y + iceT1.z * 0.25 - (iceFlat ? 0.0 : 0.25));
         iceSnow = max(iceSnow, iceUp * smoothstep(0.30, 0.55, iceOld + 0.25));
         float iceBlown = smoothstep(1.9, 0.2, iceFoot + (iceNoise(iceUv * 0.7 + 5.0) - 0.4) * 2.4);
         iceFrost = max(iceFrost, iceBlown * 0.9);
