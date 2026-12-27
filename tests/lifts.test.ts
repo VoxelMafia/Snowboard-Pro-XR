@@ -107,7 +107,7 @@ describe('the gondola and the chairlift', () => {
         let lowest = 1e9;
         for (let i = 0; i + 1 < w.np; i++) for (let u = 0; u < 1; u += 0.05) {
           const at = (p: Float64Array): number => p[i]! + (p[i + 1]! - p[i]!) * u, x = at(w.px), z = at(w.pz);
-          if (w.st.some((t) => Math.hypot(t.x - x, t.z - z) < 35)) continue;
+          if (w.st.some((t) => Math.hypot(t.x - x, t.z - z) < 22)) continue;
           lowest = Math.min(lowest, at(w.py) - w.spec.hang - height(x, z));
         }
         expect(lowest, `${name} line ${line}`).toBeGreaterThan(4);

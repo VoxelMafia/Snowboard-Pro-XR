@@ -122,6 +122,8 @@ const chance = (a: number, b: number): number => { const v = Math.sin(a * 12.989
 const MAXP = 460;
 /** Carriers are slowed from this far outside the mouth to this far inside it, m. */
 const SLOW_OUT = 5, SLOW_IN = 3;
+/** So far from a station (m) a carrier has climbed over the heads of those who ride under it. */
+const RISE = 14;
 /** Most a tower is built higher than usual, to carry the rope over a rise or old trees, m. */
 const TALLER = 20;
 /** A deck can be stood on up to this far from its edge, m. */
@@ -401,7 +403,7 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
   /** The least height of the rope over the snow, `d` metres from the nearer terminal's mouth. */
   private least(d: number): number {
     const low = this.spec.hang + 0.45;
-    return low + (Math.max(low, this.spec.clear) - low) * Math.min(1, d / 30);
+    return low + (Math.max(low, this.spec.clear) - low) * Math.min(1, d / RISE);
   }
 
   /** Which treetops the carriers have to pass over (raise). */
