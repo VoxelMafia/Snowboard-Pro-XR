@@ -667,10 +667,14 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         // The blue a crew sprays along a kicker's lip and side edges, in the snow itself: colour in the packed grains, a little
         // uneven and soft toward the ramp, sharp where the edge is. It has no light of its own.
         vec2 dyeTo = vDye.xy * ${DYE_SCALE.toFixed(1)} - 1.0; // metres in from the lip and from the sides
-        float dyeAt = min(dyeTo.x, dyeTo.y), dyed = 0.0;
+        float dyeAt = min(dyeTo.x, dyeTo.y), dyed = 0.0, dyePx = fwidth(dyeAt);
+        // (A pixel cut by the edge is worked out at its middle, which can lie past it, in the air: there the ramp was taken for its
+        // wall and the wall for the ramp, and the edge was a row of dashes. Which of the two it is, the lie of its triangle tells.)
+        vec3 dyeFace = cross(dFdx(vSnowWorld), dFdy(vSnowWorld));
+        float dyeEdge = dyeAt + (abs(dyeFace.y) > 0.5 * length(dyeFace) ? dyePx : -dyePx - max(dyeAt, 0.0));
         if (vDye.z > 0.0) {
-          float dyePx = fwidth(dyeAt), grit = snowNoise(vSnowSL * 9.0);
-          dyed = vDye.z * clamp(dyeAt / max(dyePx, 1e-4) + 0.5, 0.0, 1.0) * (1.0 - smoothstep(DYE_WIDE - 0.05, DYE_WIDE + max(0.03, dyePx), dyeAt + (grit - 0.5) * 0.05));
+          float grit = snowNoise(vSnowSL * 9.0);
+          dyed = vDye.z * clamp(dyeEdge / max(dyePx, 1e-4) + 0.5, 0.0, 1.0) * (1.0 - smoothstep(DYE_WIDE - 0.05, DYE_WIDE + max(0.03, dyePx), dyeAt + (grit - 0.5) * 0.05));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${dyeRgb()}), dyed * (0.84 + 0.14 * grit));
         }`,
       )
@@ -697,7 +701,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           vec4 inXY = vec4(dFdx(dyeTo), dFdy(dyeTo)); // (each by itself: at the corner of face and wall the smaller one changes over)
           vec2 inX = dyeTo.x < dyeTo.y ? inXY.xz : inXY.yw;
           vec3 wallFlat = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
-          if (dyeAt < 0.0 && dyeAt > -0.5) {
+          if (dyeEdge < 0.0 && dyeAt > -0.5) {
             float wallDet = wallX.x * wallY.y - wallX.y * wallY.x;
             normal = wallFlat;
             if (abs(wallDet) > 1e-12) {
@@ -971,7 +975,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
             if (gust > 0.01) {
               wp.y += 0.45 * sin(wp.x * 0.31 - uWindTime * 1.1) + 0.2 * sin(wp.x * 0.83 - uWindTime * 2.3 + wp.y * 0.4);
               float wisp = texture2D(uGrain, vec2((wp.x - uWindTime * 9.0) / 13.0, wp.y / 3.4)).z * 0.55 + texture2D(uGrain, vec2((wp.x - uWindTime * 12.0) / 8.0, wp.y / 2.1 + 0.37)).z * 0.45;
-              float veil = smoothstep(0.48, 0.64, wisp) * gust * driftOn * mix(0.22, 0.5, pow(1.0 - ndv, 2.0));
+              float veil = smoothstep(0.48, 0.64, wisp) * gust * driftOn * mix(0.22, 0.5, pow(1.0 - ndv, 2.0)) * (1.0 - 0.8 * dyed); // (thin over a lip's blue: seen flat it broke the line into pieces)
               // (In the shade as white as the snow it runs over: the sky's own light made it blue patches.)
               vec3 airy = reflectedLight.indirectDiffuse * 1.75;
               airy = mix(airy, dot(airy, vec3(0.299, 0.587, 0.114)) * vec3(0.95, 0.99, 1.06), 0.78);
