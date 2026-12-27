@@ -16,7 +16,7 @@ const NEAR = 260, SEEN = 200;
  * LIT metres, from BLIND past the cut's end; then the world goes. On the way out the world is back
  * WAKE metres before the light starts to thin, all behind it, and the light is gone CLEAR metres before the opening.
  */
-const BLIND = 14, LIT = 34, WAKE = 45, THIN = 90, CLEAR = 30;
+const BLIND = 14, LIT = 34, WAKE = 25, THIN = 75, CLEAR = 30;
 /** How much brighter than the haze that light is. */
 const GLARE = 1.5;
 const HIGH = 1e4;
@@ -110,8 +110,8 @@ export class HallMesh {
   /** Is the eye at u, x and `over` metres over the run in one of c's volumes or its open cuts, below the snow round it? (From there none of the hill over the hall is seen.) */
   private below(c: Cave, u: number, x: number, over: number): boolean {
     if (u < 25 || u > c.len - 5) return false;
-    for (let i = -1; i < c.ways.length; i++) {
-      const a = i < 0 ? c.room : c.ways[i]!.lane;
+    for (let i = 0; i < c.airs.length; i++) {
+      const a = c.airs[i]!.a;
       if (u > a.from && u < a.to && Math.abs(x - read(a.c, u)) < wide(c, a, u) + 1 && over < read(a.f, u) + read(a.ht, u) + 1) return true;
     }
     return false;

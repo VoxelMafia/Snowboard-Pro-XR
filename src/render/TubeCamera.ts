@@ -8,6 +8,8 @@ const OUT = 14;
 const ROOF = 7;
 /** The rider stays inside this fraction of the picture's half width. */
 const SIDE = 0.55;
+/** In a hall the camera's rise or fall changes by no more than this in a second, m/s: a step of it, 8 cm a frame. */
+const JERK = 5;
 const UP = new THREE.Vector3(0, 1, 0);
 
 /**
@@ -22,6 +24,9 @@ export class TubeCamera {
   private hint = 0;
   private slid = 0;
   private near = 0;
+  private held = 0;
+  private eyeY = NaN;
+  private eyeV = NaN;
   private readonly list: Tunnel[] = [];
   private readonly loc = new Float64Array(2);
   private readonly p = new THREE.Vector3();
@@ -66,6 +71,7 @@ export class TubeCamera {
 
   /** Each frame after the chase: put `camera` into the tube's air, the rider (board at `rider`) in its picture. */
   keep(camera: THREE.PerspectiveCamera, rider: THREE.Vector3, dt: number): void {
+    this.settle(camera.position, dt);
     const was = this.a.copy(camera.position), ease = Math.exp(-2.5 * dt);
     // (a winding tube first: across to the route's line where the camera stands, round the bend behind the rider...)
     this.slid = this.air(was, this.slid * ease, this.across(was));
@@ -74,6 +80,19 @@ export class TubeCamera {
     this.near = this.air(this.a.copy(camera.position), this.near * ease, this.b.set(rider.x, rider.y + 1.1, rider.z));
     camera.position.lerp(this.b, this.near);
     this.aim(camera, rider);
+  }
+
+  /**
+   * In a hall the floor breaks off, at a window's sill and a gallery's end: the chase looks over such an edge at a few
+   * points between it and the rider, and jerked up and down as the edge passed them. Such a jerk is taken up here and let go of softly.
+   */
+  private settle(p: THREE.Vector3, dt: number): void {
+    if (!this.tube?.cave) { this.eyeY = NaN; return; }
+    const y = p.y + this.origin.y, step = y + this.held - this.eyeY, most = JERK * dt;
+    if (Number.isNaN(this.eyeY) || Math.abs(step) > 3) { this.held = 0; this.eyeV = NaN; this.eyeY = y; return; }
+    const next = Number.isNaN(this.eyeV) ? step : Math.max(this.eyeV - most, Math.min(this.eyeV + most, step));
+    this.held = (this.held + next - step) * Math.exp(-6 * dt);
+    this.eyeV = next; p.y += this.held; this.eyeY = p.y + this.origin.y;
   }
 
   /** The least way from p toward `to` (0..1, from `least` on) that stands in the air. */
