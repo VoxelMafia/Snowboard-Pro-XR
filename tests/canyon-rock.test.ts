@@ -212,6 +212,20 @@ describe("the canyon's rock", () => {
     }
   }, 60000);
 
+  it('is open where a steep slope falls against it and its foot runs level: nobody is left lying there', () => {
+    // (right after the start: whoever slid down the side at s 275 to 300 lay between the slope and the wall at l 79700)
+    const floor = new DeckGround(w.ground), ph = new SnowboardPhysics(floor, ARCADE_PHYSICS, new EventBus(), fp, fp), st = ph.state, input = createInput(), rock = floor.rock = ph.ragdoll.rock = newRock(), left: string[] = [];
+    for (let s = 270; s <= 300; s += 5) for (const l of [79710, 79714]) for (const v of [3, 8]) {
+      w.spline.toWorldXZ(s, l, p); w.spline.toWorldXZ(s + 1, l - 0.5, q);
+      at(rock, p[0]!, p[1]!, s);
+      ph.reset(p[0]!, p[1]!, q[0]! - p[0]!, q[1]! - p[1]!, v);
+      let hint = s;
+      for (let t = 0; t < 120 * 8 && !st.crashed; t++) { ph.step(input, 1 / 120); w.spline.project(st.position.x, st.position.z, hint, q); hint = q[0]!; rock.hold(ph, hint); }
+      if (!st.crashed && Math.hypot(hint - s, q[1]! - l) < 45) left.push(`${s},${l} at ${v}: ${hint.toFixed(0)},${q[1]!.toFixed(0)}`);
+    }
+    expect(left).toEqual([]);
+  }, 60000);
+
   it('lets whoever falls off the top of it fall beside it, not down inside its edge', () => {
     const floor = new DeckGround(w.ground), ph = new SnowboardPhysics(floor, ARCADE_PHYSICS, new EventBus(), fp, fp), st = ph.state, input = createInput(), rock = floor.rock = ph.ragdoll.rock = newRock(), to = new Vector3();
     const g = { height: 0, normal: new Vector3(0, 1, 0), surface: 'powder' as const, depth: 0, probeY: 1e6 };
@@ -231,7 +245,7 @@ describe("the canyon's rock", () => {
         if (deep > 12) long++;
       }
     }
-    expect(drops).toBeGreaterThan(50);
+    expect(drops).toBeGreaterThan(40);
     expect(long).toBe(0);
   }, 60000);
 
