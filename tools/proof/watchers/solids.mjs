@@ -59,7 +59,7 @@ function install(g, cfg) {
         seen.add(v);
         if (v.isObject3D) { named.set(v, way.join('/')); continue; }
         const keys = Object.keys(v);
-        if (keys.length > 200) continue; // (the snow's own renderer has more than 80)
+        if (keys.length > 80) continue;
         for (const k of keys) { let c; try { c = v[k]; } catch { continue; } if (c && typeof c === 'object') next.push([c, PLAIN.test(k) ? way : [...way, k]]); }
       }
       row = next;
