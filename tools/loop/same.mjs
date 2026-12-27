@@ -48,7 +48,7 @@ const inPage = ([last, keys, calls, xr]) => {
     const s = g.physics.state, m = g.camera.matrixWorld.elements;
     trace.push([up, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z, s.edgeAngle, s.spinAngle, s.flipAngle, s.grounded, s.crashed, s.holding, g.flow.state, g.tricks.score,
       m[0], m[5], m[10], m[12], m[13], m[14], g.camera.fov, g.camera.near, g.riderModel.root.visible, g.riderModel.root.matrixWorld.elements[12], g.scene.fog.density, g.menu.open, g.foot.active, g.heliRide.active, !!g.sledRide?.active, g.origin.x,
-      g.scene.children.length, (window.__lifts?.way.ridden ?? -1) >= 0].map((v) => (typeof v === 'number' ? v : String(v))).join(' '));
+      g.scene.children.length, (window.__lifts?.way.ridden ?? -1) >= 0, g.xr.active && g.xr.riding].map((v) => (typeof v === 'number' ? v : String(v))).join(' '));
   };
   // (once the ride is on, the next frame comes as soon as the last is done, not at the screen's pace)
   const next = new MessageChannel(), waiting = [];
@@ -61,7 +61,7 @@ const inPage = ([last, keys, calls, xr]) => {
       shown = t; now = (now || 1000) + 1000 / 60;
       const g = window.__game;
       // (from the very first frame the game draws; how long it loads before that is chance)
-      if (up < 0 && g && performance.getEntriesByName('start: laid out').length > 0) { up = 0; seed = 7; now = 600000; if (xr) { const enter = document.querySelector('.vr-enter button'); enter.disabled = false; enter.click(); } }
+      if (up < 0 && g && performance.getEntriesByName('start: laid out').length > 0) { up = 0; seed = 7; now = 600000; if (xr) void g.xr.manager.start(); }
       if (up >= 0) {
         if (up > 0) note(g);
         for (const [at, code, held] of keys) { if (up === at) key('keydown', code); if (up === at + held) key('keyup', code); }
@@ -91,7 +91,7 @@ const seen = (trace) => {
     const v = line.split(' ');
     if (v.length < 30) { all.add(line); continue; }
     all.add(v[13]); all.add(v[23] === 'true' ? 'rider seen' : 'own eyes');
-    for (const [i, name] of [[11, 'crashed'], [26, 'menu'], [27, 'on foot'], [28, 'flying'], [29, 'driving'], [32, 'up a lift']]) if (v[i] === 'true') all.add(name);
+    for (const [i, name] of [[11, 'crashed'], [26, 'menu'], [27, 'on foot'], [28, 'flying'], [29, 'driving'], [32, 'up a lift'], [33, 'in the headset']]) if (v[i] === 'true') all.add(name);
   }
   return [...all].join(', ');
 };
