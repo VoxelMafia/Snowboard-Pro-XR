@@ -9,6 +9,7 @@ import type { Settings } from '../menu/Settings';
 import type { Room } from '../net/Room';
 import type { SnowboardPhysics } from '../physics/SnowboardPhysics';
 import type { Competition } from '../score/Competition';
+import type { MountainClient } from '../terrain/MountainClient';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
@@ -31,6 +32,10 @@ export interface Game {
   readonly spline: SlopeSpline;
   readonly features: FeaturePlacer;
   readonly terrain: ChunkGenerator;
+  /** The near ground as drawn: its snow, and a thread that lays out ground (null: none on this device). */
+  readonly ground: { readonly material: THREE.Material; readonly thread: MountainClient | null };
+  /** All that stands under the open sky, for who hides it while the rider is deep under the snow. */
+  readonly outside: readonly (THREE.Object3D | null | undefined)[];
 
   readonly bus: EventBus;
   readonly physics: SnowboardPhysics;

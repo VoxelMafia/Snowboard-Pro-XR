@@ -28,6 +28,10 @@ const SCENES = [
   { name: 'rescue', query: 'menu=0&view=third&start=2200&lat=14&rescue=1', frames: 1500, keys: [[10, 'KeyW', 40], [400, 'KeyW', 300], [720, 'KeyA', 30], [800, 'Space', 5], [900, 'Space', 5]] },
   { name: 'briefing', query: 'menu=0&view=third&brief=1&avy=1', frames: 500, keys: [[60, 'Enter', 5], [200, 'KeyD', 40]] },
   { name: 'track', query: 'menu=0&view=third&autopilot&track=sunset-triple&count', frames: 1200 },
+  // (put down shortly before a track's finish: its card, the run kept, and again with it as a ghost)
+  { name: 'finish', query: 'menu=0&view=third&track=sunset-triple', frames: 1400, call: [[200, '{ const g = __game, t = g.campaign.track, s = t.finish - 60, l = g.campaign.run.middle(s), w = [0, 0], h = g.spline.heading(s, l); g.spline.toWorldXZ(s, l, w); g.physics.reset(w[0], w[1], Math.sin(h), -Math.cos(h), 15); g.tricks.score += 9000; }']], keys: [[20, 'KeyW', 60], [900, 'KeyR', 30]] },
+  // (the end of a run on the free mountain, another go, and all ghosts taken away)
+  { name: 'over', query: 'menu=0&view=third&start=1300&lat=-80', frames: 1100, keys: [[20, 'KeyW', 200], [500, 'KeyR', 30]], call: [[400, '__game.flow.hooks.showResult()'], [800, '__game.menu.onResetGhosts()']] },
   { name: 'quest', query: 'menu=0&view=third&quality=quest&autopilot&start=2200&lat=14', frames: 600 },
   { name: 'phone', query: 'menu=0&touch=1&quality=phone&view=third&start=2200&lat=14', frames: 600, keys: [[20, 'KeyW', 30], [100, 'KeyD', 60]] },
   { name: 'headset', query: 'menu=0&emulate=1&dream=0&vrride=full', frames: 1500, xr: true, call: [[600, '__xrdevice.position.z -= 0.15; __xrdevice.position.x -= 0.15'], [900, '__xrdevice.position.x += 0.1'], [1200, '__xrdevice.position.x -= 0.2']] },
@@ -62,11 +66,15 @@ const inPage = ([last, keys, calls, xr]) => {
     add(g.scene);
     return sum;
   };
+  // The result card's words, and how much is kept of the best runs.
+  const card = () => { const c = document.querySelector('.result.on'); return c ? c.textContent.replace(/\s+/g, ' ') : ''; };
+  const kept = () => { let n = 0; for (let i = 0; i < localStorage.length; i++) if (/^sbx\.(best|track)/.test(localStorage.key(i))) n += localStorage.getItem(localStorage.key(i)).length; return n; };
   const note = (g) => {
     const s = g.physics.state, m = g.camera.matrixWorld.elements;
     trace.push([up, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z, s.edgeAngle, s.spinAngle, s.flipAngle, s.grounded, s.crashed, s.holding, g.flow.state, g.tricks.score,
       m[0], m[5], m[10], m[12], m[13], m[14], g.camera.fov, g.camera.near, g.riderModel.root.visible, g.riderModel.root.matrixWorld.elements[12], g.scene.fog.density, g.menu.open, g.foot.active, g.heliRide.active, !!g.sledRide?.active, g.origin.x,
-      g.scene.children.length, (window.__lifts?.way.ridden ?? -1) >= 0, g.xr.active && g.xr.riding, up % 20 ? 0 : placed(g)].map((v) => (typeof v === 'number' ? v : String(v))).join(' '));
+      g.scene.children.length, (window.__lifts?.way.ridden ?? -1) >= 0, g.xr.active && g.xr.riding, up % 20 ? 0 : placed(g), g.bestTrack.uniforms.uBestWin.value.x,
+      up % 20 ? 0 : `${card()}|${kept()}`.replaceAll(' ', '_')].map((v) => (typeof v === 'number' ? v : String(v))).join(' '));
   };
   // (once the ride is on, the next frame comes as soon as the last is done, not at the screen's pace)
   const next = new MessageChannel(), waiting = [];
@@ -109,6 +117,7 @@ const seen = (trace) => {
     const v = line.split(' ');
     if (v.length < 30) { all.add(line); continue; }
     all.add(v[13]); all.add(v[23] === 'true' ? 'rider seen' : 'own eyes');
+    if (v[36]?.length > 1 && !v[36].startsWith('|')) all.add('result card');
     for (const [i, name] of [[11, 'crashed'], [26, 'menu'], [27, 'on foot'], [28, 'flying'], [29, 'driving'], [32, 'up a lift'], [33, 'in the headset']]) if (v[i] === 'true') all.add(name);
   }
   return [...all].join(', ');

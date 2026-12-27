@@ -28,7 +28,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Hooks for new features | `src/app/Extras.ts`, `src/app/Game.ts`, `src/extras/` | |
 | The ground the rider sees, its threads | `src/app/MountainViews.ts` | |
 | Waiting for a far place to be laid out | `src/app/Arrival.ts` | |
-| Loading screen | `src/app/Loading.ts` | |
+| Loading screen: what it shows, when it goes | `src/app/Loading.ts` | |
 | Mountain map in the menu | `src/app/MountainMap.ts` | |
 | Save code | `src/app/SaveDesk.ts` | |
 | Where the rider is and how the ride stands (s, l, view, look, over, …) | `src/app/Ride.ts`, one object: `ride.s`, `ride.view` | |
@@ -49,8 +49,22 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Dream line: the game rides by itself at the menu | `src/app/DreamLine.ts` | |
 | The first ride's hints | `src/app/Teaching.ts` | |
 | Numbers for `?debug` and `?diag` | `src/app/Watches.ts` | |
-| Start: shaders warmed, first pictures | main.ts | `src/app/Start.ts` (last: other work is open there) |
+| The campaign as it is ridden, the line of the day, friends' mini games, the way to a picked place | `src/app/CampaignRide.ts` (`tracks` in main.ts; the tracks and their rules: `src/campaign/`) | |
+| The best runs: kept, forgotten, shown as ghosts and as a track in the snow | `src/app/RunsKept.ts` (`runs` in main.ts; the files: `src/progress/ExportRuns.ts`) | |
+| The end of a run: its card on the page and in the headset | `src/app/Results.ts` (`results` in main.ts; the card itself: `src/score/ResultCard.ts`) | |
+| Start: shaders warmed, the place laid out, first pictures | `src/app/Start.ts` | |
 | Order of a step and of a picture, who listens to the buttons first | main.ts | stays |
+
+## Where open work goes
+
+"Beat my run" (#56) was written before the split. Its changes to `main.ts` belong here now:
+
+| Its part | Goes to |
+| --- | --- |
+| `new Dares(…)`, `dares.open(…)` and the listener for a new link | `main.ts` makes it, right after `makeCampaignRide`; opened beside `tracks.open()` |
+| The key of a track's runs, the print of the track, the rival's run in place of one's own (ghosts, track in the snow) | `begin()` in `src/app/RunsKept.ts` |
+| The button "Beat my run" or "Send it back" on a track's card, `onDare` | `track()` in `src/app/Results.ts` |
+| The list of dares in the menu | `main.ts`, beside `tracks.open()` |
 
 ## Rules
 

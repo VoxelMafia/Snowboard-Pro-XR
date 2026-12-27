@@ -2,6 +2,8 @@ import type { Trials } from '../dream/Trials';
 import type { SlopeSpline } from './SlopeSpline';
 import type { ChunkGenerator, ChunkSource } from './ChunkGenerator';
 import { BAND, type Feature, type FeaturePlacer } from './FeaturePlacer';
+import type { Cave } from './halls/Cave';
+import type { HallPiece } from './halls/HallMesher';
 import type { IceWall } from './IceWalls';
 import type { TileGrid } from './TileBaker';
 import { tileLayout } from './TileBaker';
@@ -33,6 +35,9 @@ export interface MountainMessage { tile: boolean; index: number; li: number; s: 
  * (its kickers, monster and wild layer) takes tens of milliseconds, too long for a riding frame.
  */
 export interface SectionMessage { section: true; k: number; b: number; list?: Feature[]; tunnels?: Tunnel[]; walls?: IceWall[] }
+
+/** A stretch of a hall's deep part (halls/HallMesher): asked for with the hall and the piece's number, sent back with it. */
+export interface HallMessage { hall: Cave; k: number; cell: number; got?: HallPiece }
 
 /**
  * How many jobs the thread itself holds, one in work and one to go on with. It takes them in the order they come, so the
@@ -102,7 +107,7 @@ export class MountainClient implements TileSource, ChunkSource {
     const bytes = tileLayout(config.grid).size * 4;
     for (let i = 0; i < tilesOut; i++) this.tiles.push(new ArrayBuffer(bytes));
     this.worker = new Worker(new URL('./MountainWorker.ts', import.meta.url), { type: 'module' });
-    this.worker.onmessage = (e: MessageEvent<MountainMessage | SectionMessage>) => this.receive(e.data);
+    this.worker.onmessage = (e: MessageEvent<MountainMessage | SectionMessage | HallMessage>) => { if ('hall' in e.data) this.hallDone(e.data); else this.receive(e.data); };
     this.worker.onerror = (e) => {
       console.warn('mountain thread stopped, building on the riding thread', e.message);
       this.failed = true;
@@ -333,6 +338,14 @@ export class MountainClient implements TileSource, ChunkSource {
     this.transfer[0] = buffer;
     this.worker.postMessage(m, this.transfer);
   }
+
+  /** One piece of a hall at a time, long before it is needed: beside the queue, for no snow waits on it. */
+  askHall(hall: Cave, k: number, cell: number, done: (p: HallPiece) => void): void {
+    this.hallTaker = done;
+    this.worker.postMessage({ hall, k, cell } satisfies HallMessage);
+  }
+  private hallTaker: ((p: HallPiece) => void) | null = null;
+  private hallDone(m: HallMessage): void { this.hallTaker?.(m.got!); }
 
   private receive(m: MountainMessage | SectionMessage): void {
     this.sent--;

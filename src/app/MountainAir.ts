@@ -24,7 +24,7 @@ const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 
  * lower and further off, standing out of the same clouds.
  */
 export class MountainAir {
-  private readonly sea = makeSea();
+  readonly sea = makeSea();
   private readonly at = new THREE.Vector3();
   private readonly orbit: number[] | null;
   /** Height the clouds go by, world metres: the viewer's, eased. */

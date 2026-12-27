@@ -30,12 +30,14 @@ export const GLACIER_LINE: LineDef = {
       ],
     },
     { part: 'leg', way: { kind: 'calm', path: [[2070, -20], [2098, -14.1], [2158, -14.1], [2170, -17.1], [2202, -31.9], [2226, -36.9], [2542, -37], [2560, -40]] } },
+    // Into the Heart: down through the snow, everybody by the same mouth.
+    { part: 'leg', way: { kind: 'calm', level: 'under', path: [[2560, -40], [2604, -40], [2640, -41], [2672, -45], [2700, -49]] } },
     {
-      // Over the Heart: left the giant's step, middle the open snow (and the way into the hall), right the gully with its two gaps.
+      // In the hall (terrain/halls/Heart.ts): left the smooth way, middle the kicker into its own mouth, right up the wall. Out in the open between the rails, and together again.
       part: 'split', name: 'The Heart', hall: true, ways: [
-        { kind: 'big', path: [[2560, -40], [2580, -46.9], [2600, -54], [2624, -64], [2800, -65], [2860, -47], [2953, -42], [3100, -42], [3240, -50], [3290, -51]], firm: [[2820, 2880]] },
-        { kind: 'calm', path: [[2560, -40], [2608, -39.9], [2644, -32.5], [2692, -29], [3116, -29], [3180, -43], [3205, -40], [3235, -28], [3290, -48]] },
-        { kind: 'wild', path: [[2560, -40], [2624, -14], [2660, -3], [2842, 0], [2881, 14], [2922, 8], [3033, 1], [3080, -3], [3196, -10], [3290, -48]], firm: [[2570, 2710], [2780, 2880]] },
+        { kind: 'calm', level: 'under', path: [[2700, -49], [2724, -52.5], [2854, -63.5], [2904, -65], [3004, -74], [3115, -74], [3148, -62.1], [3204, -48.5], [3290, -49]] },
+        { kind: 'big', level: 'under', path: [[2700, -48], [2734, -43], [2764, -41], [2904, -41], [2944, -42], [3115, -42], [3196, -42.1], [3232, -48.9], [3290, -49]] },
+        { kind: 'wild', level: 'under', path: [[2700, -47], [2734, -34], [2770, -23], [2804, -19], [2890, -17.5], [3004, -12], [3184, -12], [3196, -13.1], [3208, -17.1], [3248, -36.5], [3290, -48]] },
       ],
     },
     { part: 'leg', way: { kind: 'calm', path: [[3290, -49], [3330, -54], [3370, -59]] } },
