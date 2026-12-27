@@ -3,6 +3,7 @@ import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer, type Feature } from '../src/terrain/FeaturePlacer';
 import { lipCrest } from '../src/terrain/LipRows';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
+import { wallFall, wedgeHalf } from '../src/terrain/BackcountryKickers';
 import { TILE, TileBaker, tileLayout, type TileGrid } from '../src/terrain/TileBaker';
 
 const seed = 1337;
@@ -29,7 +30,10 @@ describe('kickers are the snow itself (KickerPatch)', () => {
     };
     const baker = new TileBaker(gen, features, grid), at = tileLayout(grid);
     let patched = 0;
-    for (const f of kickers(4)) {
+    // (the first few, and some that stand across the border of two tiles)
+    const across = kickers(60).filter((f) => { const e = Math.floor((f.s + f.inRun) / tileLength) * tileLength, d = f.s + f.inRun - e; return d > 1 && d < f.inRun - f.runIn! - 2; }).slice(0, 4);
+    expect(across.length).toBe(4);
+    for (const f of [...kickers(4), ...across]) {
       const i0 = Math.floor((f.s + f.runIn!) / tileLength) - 1, i1 = Math.floor((f.s + f.inRun) / tileLength) + 1;
       const li0 = Math.floor(f.lateral / tileWidth) - 1, li1 = li0 + 2;
       const key = new Map<string, number>(), edges = new Map<string, number>(), border = new Set<number>();
@@ -53,9 +57,10 @@ describe('kickers are the snow itself (KickerPatch)', () => {
           }
           return id;
         };
+        let mine = true;
         const face = (a: number, b: number, c: number): void => {
           const A = vid(a), B = vid(b), C = vid(c);
-          expect(A !== B && B !== C && A !== C).toBe(true);
+          if (mine) expect(A !== B && B !== C && A !== C).toBe(true);
           for (const [p, q] of [[A, B], [B, C], [C, A]] as const) {
             const e = p < q ? `${p}-${q}` : `${q}-${p}`;
             edges.set(e, (edges.get(e) ?? 0) + 1);
@@ -68,6 +73,7 @@ describe('kickers are the snow itself (KickerPatch)', () => {
           face(a, b, dd); face(b, e, dd);
         }
         for (let q = 0; q < tris; q++) {
+          mine = q >= tris - d[TILE.kickerTris]!; // (a tunnel's own triangles, before them, may be slivers)
           const o = at.tunnelIdx + q * 3;
           face(d[o]!, d[o + 1]!, d[o + 2]!);
           // every patch vertex sits on the height the rider rides (no add-on surface)
@@ -85,6 +91,21 @@ describe('kickers are the snow itself (KickerPatch)', () => {
         if (n > 2) over++;
       }
       expect(open).toBe(0);
+      // Both walls run straight through the border: the drawn border has a point on the top edge of each, on the ridden height.
+      if (across.includes(f)) {
+        const s = Math.floor((f.s + f.inRun) / tileLength) * tileLength, i = s / tileLength;
+        for (const side of [-1, 1]) {
+          const l = f.lateral + side * (wedgeHalf(f) - wallFall(f)), li = Math.floor(l / tileWidth), d = new Float32Array(at.size), w = new Float64Array(2);
+          for (const _ of baker.bake(d, i, li)) void _;
+          spline.toWorldXZ(s, l, w);
+          let near = Infinity;
+          for (let q = 0; q < d[TILE.tunnelTris]! * 3; q++) {
+            const v = at.position + d[at.tunnelIdx + q]! * 3;
+            near = Math.min(near, Math.hypot(d[v]! + d[TILE.x]! - w[0]!, d[v + 1]! + d[TILE.y]! - gen.heightLocal(s, l), d[v + 2]! + d[TILE.z]! - w[1]!));
+          }
+          expect(near, `${f.s} ${f.lateral}`).toBeLessThan(0.02);
+        }
+      }
       expect(over).toBe(0);
     }
     expect(patched).toBeGreaterThanOrEqual(4);

@@ -3,7 +3,7 @@ import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
 import { inRoom } from '../terrain/halls/Cave';
 import { RAIL_TOP, type TunnelRails } from '../terrain/TunnelRails';
-import { EXIT_AT, TUBE_W, type Tunnel, type Tunnels } from '../terrain/Tunnels';
+import type { Tunnel, Tunnels } from '../terrain/Tunnels';
 import { merge, paint, standIn } from './Models';
 
 /** Tunnel systems drawn with their props at once (one slot each). */
@@ -12,6 +12,8 @@ const SLOTS_DESKTOP = 4, SLOTS_QUEST = 3;
 const ROUTE_GLOW = [0x47e6ff, 0xb46bff, 0xffc861] as const;
 /** A hall's gallery: rose, as the light in its windows. */
 const GALLERY_GLOW = 0xff5c98;
+/** The line along a kicker's lip in here: the dye of those out on the snow, lit up. Its width, and how far it runs from the lip's middle at most, m. */
+const KICKER_GLOW = 0x22b4f0, LIP_WIDE = 0.18, LIP_MOST = 7;
 const STEEL = 0x8d98a4;
 /** Glow is drawn brighter than white so the bloom haloes it (unlit: it is the light). */
 const GLOW_GAIN = 2.6;
@@ -28,6 +30,7 @@ interface Slot { group: THREE.Group; steel: THREE.Mesh; glow: THREE.Mesh; id: nu
  * no lamps out on the snow):
  * - inside, glowing studs set into both walls every 12 m, cyan down one route and violet down the
  *   other, brighter round the ice hall, so the split reads at once and the walls catch the light;
+ * - a glowing blue line along the lip of every kicker in there;
  * - the grind rails of TunnelRails: a steel round bar on short posts, glowing caps at both ends.
  * One merged mesh per system for the steel and one for the glow, in a small pool, built when the
  * system comes into range (at most one a frame); nothing is made per frame.
@@ -168,11 +171,23 @@ export class TunnelProps {
           if (hall > 0.5) glow.push(orb(at(s, c + (sd * (w * 0.8)) / cosA, f + 5, v), 0.28, ROUTE_GLOW[r % 3]!));
         }
       }
-      // The exit kicker's lip, marked like a park lip.
-      if (t.dig > 0 && r === 0) {
-        const s = t.sb - EXIT_AT, c = tn.at(t, route, s).c, f = floorOf(r, s);
-        for (const sd of [-1, 1]) glow.push(orb(at(s, c + sd * (TUBE_W - 1), f + 0.3, v), 0.2, 0xffc861));
+    }
+    // Its kickers' lips: the blue line of the kickers out on the snow, but glowing. Only in here: out there it is dye (Darius, 2026-12-27).
+    for (const p of tn.lips(t)) {
+      const floor = (s: number, l: number): number => t.dig > 0 ? tn.dugFloor(t, t.routes[p.route]!, s) : tn.floorAt(t, s, (a, b) => tr.heightLocal(a, b), l, t.routes[p.route]!);
+      const y0 = floor(p.s, p.l), line: THREE.Vector3[] = [];
+      // (as wide as the floor breaks off behind it, and never up the walls)
+      const breaks = (l: number): boolean => { const y = floor(p.s, l); return Math.abs(y - y0) < 0.8 && y - floor(p.s + 2.5, l) > 0.6; };
+      let l0 = p.l, l1 = p.l;
+      while (l0 > p.l - LIP_MOST && breaks(l0 - 0.25)) l0 -= 0.25;
+      while (l1 < p.l + LIP_MOST && breaks(l1 + 0.25)) l1 += 0.25;
+      const n = Math.ceil((l1 - l0) / 0.5);
+      if (n < 4) continue;
+      for (let i = 0; i <= n; i++) for (const back of [0.02, 0.02 + LIP_WIDE]) {
+        const l = l0 + ((l1 - l0) * i) / n, s = p.s - back;
+        line.push(at(s, l, floor(s, l) + 0.04, new THREE.Vector3()));
       }
+      glow.push(ribbon(line, KICKER_GLOW));
     }
     // Rails: steel round bar on short posts, glowing end caps.
     for (const rail of this.rails.railsOf(t)) {
@@ -197,6 +212,20 @@ export class TunnelProps {
   }
 }
 
+/** A flat band from pairs of points, its first edge and its second, seen from above. */
+function ribbon(pairs: readonly THREE.Vector3[], hex: number): THREE.BufferGeometry {
+  const at: number[] = [], put = (p: THREE.Vector3): void => { at.push(p.x, p.y, p.z); };
+  for (let i = 0; i + 3 < pairs.length; i += 2) {
+    const [a, b, c, d] = [pairs[i]!, pairs[i + 1]!, pairs[i + 2]!, pairs[i + 3]!];
+    // (whichever way round faces up)
+    const up = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) > 0;
+    for (const p of up ? [a, b, c, c, b, d] : [a, c, b, b, c, d]) put(p);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  return shine(paint(g, hex));
+}
+
 /** A vertical post standing on `foot`. */
 function cylinder(foot: THREE.Vector3, r: number, h: number, hex: number): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(r, r, h, 6, 1);
@@ -216,7 +245,11 @@ function bar(a: THREE.Vector3, b: THREE.Vector3, r: number, hex: number): THREE.
 
 /** A glowing lamp at c (its colour above white: it is drawn unlit, into the bloom). */
 function orb(c: THREE.Vector3, r: number, hex: number): THREE.BufferGeometry {
-  const g = paint(new THREE.IcosahedronGeometry(r, 1).translate(c.x, c.y, c.z), hex);
+  return shine(paint(new THREE.IcosahedronGeometry(r, 1).translate(c.x, c.y, c.z), hex));
+}
+
+/** Makes painted geometry bright enough to glow. */
+function shine(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const col = g.getAttribute('color') as THREE.BufferAttribute;
   const a = col.array as Float32Array;
   for (let i = 0; i < a.length; i++) a[i] = a[i]! * GLOW_GAIN;

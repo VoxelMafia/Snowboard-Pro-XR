@@ -311,6 +311,8 @@ export function kickerProfile(f: Feature, u: number): number {
   const r = u - f.runIn!, ramp = f.inRun - f.runIn!;
   if (r <= 0) return 0;
   if (r > ramp) return r < ramp + LIP_FACE ? f.height * (1 - (r - ramp) / LIP_FACE) : 0;
+  // (a campaign track's own kickers keep their curve to the end: medals, best runs and ghosts were ridden on it)
+  if (f.wedge !== undefined) return f.height * (r / ramp) ** (f.rampPow ?? 2);
   // (`up` rise per metre at the lip; the bend is as long as brings the straight end up to it and to the height)
   const p = f.rampPow ?? 2, up = (p * f.height) / ramp, straight = Math.min(0.5 * (ramp / p), Math.max(LIP_STRAIGHT, (2 * ramp) / p - ramp)), bend = 2 * (ramp / p - straight), left = ramp - r;
   if (left <= straight) return f.height - up * left;

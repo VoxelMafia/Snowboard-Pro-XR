@@ -31,7 +31,7 @@ export interface ChunkOptions {
   /** The snow on a tunnel's floor at (s, l), where it is not the soft powder the wind blows in (absent, or 'powder'). */
   tubeSnow?: (s: number, l: number) => SurfaceType;
   /** Is this point the take-off of a built jump? */
-  lipAt?: (s: number, l: number) => boolean;
+  lipAt?: (s: number, l: number) => boolean | 'track';
   /** Snow standing on the heightfield (see ChunkGenerator.wedgeAt): for a generator that is handed its chunks and never decorates one itself. */
   wedgeAt?: (s: number, l: number) => number;
   /** Is (s, l) on a lip nobody is to pop off by itself? */
@@ -117,7 +117,7 @@ export class ChunkGenerator implements Ground {
   private readonly depthAt: ((s: number, l: number) => number) | undefined;
   /** What stands on the heightfield with edges sharper than its grid, m: the kickers' wedges (FeaturePlacer.kickerWedge; its decorate pass sets this). */
   wedgeAt: ((s: number, l: number) => number) | null;
-  private readonly lipAt: ((s: number, l: number) => boolean) | undefined;
+  private readonly lipAt: ((s: number, l: number) => boolean | 'track') | undefined;
   private readonly softLipAt: ((s: number, l: number) => boolean) | undefined;
   private readonly floorUnder: ((s: number, l: number, y: number, h: number) => number) | undefined;
   private readonly tubeSnow: ((s: number, l: number) => SurfaceType) | undefined;
@@ -347,7 +347,7 @@ export class ChunkGenerator implements Ground {
     return out;
   }
 
-  builtLip(x: number, z: number): boolean {
+  builtLip(x: number, z: number): boolean | 'track' {
     if (!this.lipAt) return false;
     const loc = this.spline.project(x, z, this.hintS, this.local);
     return this.lipAt(loc[0]!, loc[1]!);

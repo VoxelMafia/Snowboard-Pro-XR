@@ -1243,7 +1243,7 @@ export class SnowboardPhysics {
     // A ledge whose drop exceeds what one step of travel could follow always launches.
     const ledge = gap > (groomer ? 1.6 : c.ledgeDrop) + speed * this.rush * dt * 0.7;
     let fly = (gap > -0.005 && s.velocity.dot(this.gs.normal) > 0.25) || (flyOff && gap > 0) || ledge;
-    if (fly && c.hopFollow > 0 && !ledge && this.followsHop(c.hopFollow) && !this.ground.builtLip?.(s.position.x, s.position.z)) fly = false;
+    if (fly && c.hopFollow > 0 && !ledge && this.followsHop(c.hopFollow) && this.ground.builtLip?.(s.position.x, s.position.z) !== true) fly = false;
     if (fly && c.glue > 0 && !ledge && !this.lipAhead(c.glue)) fly = false;
     if (fly) {
       this.leaveGround(input, true);
@@ -1384,8 +1384,8 @@ export class SnowboardPhysics {
     this.takeoffSwitch = s.switchStance;
     this.popUsed = false;
     // (off a lip that was built to be flown the air is the rider's own as well: with their weight doubled they were
-    // pulled back down onto the kicker's landing right behind the lip)
-    const built = this.ground.builtLip?.(s.position.x, s.position.z) ?? false;
+    // pulled back down onto the kicker's landing right behind the lip. A campaign track's landings are laid out for that weight.)
+    const built = this.ground.builtLip?.(s.position.x, s.position.z) === true;
     if (built && fromLip) this.alongLip();
     this.ownAir = built || (input.pop > 0 && !input.autoPop) || Math.abs(input.windup) > 0.3;
     // Wind-up released at take-off becomes spin momentum. Rolling off a lip without popping only

@@ -134,7 +134,7 @@ export class DeckGround implements Ground {
     return out;
   }
 
-  builtLip(x: number, z: number): boolean {
+  builtLip(x: number, z: number): boolean | 'track' {
     return this.inner.builtLip ? this.inner.builtLip(x, z) : false;
   }
 

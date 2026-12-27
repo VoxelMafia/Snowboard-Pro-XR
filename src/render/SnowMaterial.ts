@@ -328,7 +328,7 @@ const PATCH_VERTEX_GLSL = /* glsl */ `
   uniform highp sampler2D uPatchTable;
   uniform ivec2 uPatch; // cells across the patch, and fine cells in each; 0: this is the terrain
   uniform vec4 uPatchCut[${PATCH_CUTS}];
-  bool patchCut = false; // a vertex inside a box that is left out
+  bool patchCut = false; // in a terrain cell that is left out
   vec3 pPosition, pNormal, pColor;
   vec2 pUv, pRelief;
   float pPiste, pRock;
@@ -344,13 +344,15 @@ const PATCH_VERTEX_GLSL = /* glsl */ `
       pPosition = position; pPiste = aPiste; pNormal = normal; pRock = aRock; pColor = color; pUv = uv; pRelief = aRelief;
       return;
     }
-    int across = uPatch.x * uPatch.y + 1;
-    ivec2 g = ivec2(gl_VertexID % across, gl_VertexID / across);
+    // (every terrain cell has its own vertices, so that a cell can be left out whole: no triangle hangs between two)
+    int row = uPatch.y + 1, own = gl_VertexID / (row * row), at = gl_VertexID % (row * row);
+    ivec2 owner = ivec2(own % uPatch.x, own / uPatch.x), g = owner * uPatch.y + ivec2(at % row, at / row);
     ivec2 cell = min(g / uPatch.y, ivec2(uPatch.x - 1));
     vec2 f = vec2(g - cell * uPatch.y) / float(uPatch.y);
     for (int q = 0; q < ${PATCH_CUTS}; q++) {
       vec4 cut = uPatchCut[q];
-      if (float(g.x) > cut.x && float(g.x) < cut.y && float(g.y) > cut.z && float(g.y) < cut.w) patchCut = true;
+      vec2 o = vec2(owner) + 0.5;
+      if (o.y > cut.x && o.y < cut.y && o.x > cut.z && o.x < cut.w) patchCut = true;
     }
     vec4 p = patchMix(0, cell, f), n = patchMix(1, cell, f), c = patchMix(2, cell, f), r = patchMix(3, cell, f);
     pPosition = p.xyz; pPiste = p.w;
@@ -386,7 +388,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v34-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v35-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -448,8 +450,8 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         '#include <worldpos_vertex>\n#ifdef USE_SHADOWMAP\nworldPosition.y -= sinkY;\n#endif',
       );
     }
-    // (all four numbers 0: whichever way its triangles are clipped, they come out as lines, nothing of them is drawn)
-    if (!under) shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nif (patchCut) gl_Position = vec4(0.0);');
+    // (all of the cell's vertices in one point behind the picture's far end: nothing of them is drawn)
+    if (!under) shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nif (patchCut) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + CONTACT_GLSL + TERRAIN_ICE.pars + 'uniform float uTrailStep;\n' + (under && !under.deep ? DRAWN_GLSL + HALL_GLSL : ''))
       .replace(

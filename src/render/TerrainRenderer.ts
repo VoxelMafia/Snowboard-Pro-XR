@@ -55,6 +55,9 @@ export interface TerrainRendererOptions {
   spread?: boolean;
 }
 
+/** Where a tile's kickers stand in its own list of triangles (on the mesh as userData.kickers; null: it has none). */
+export interface KickerPart { index: THREE.BufferAttribute; start: number; count: number }
+
 /**
  * A tile's kickers from fewer triangles (KickerPatch): the last `full` indices of the tile's own list are the kickers
  * as laid, and `list` (its first `count`) draws the same from far off. count < 0: this tile has none such.
@@ -854,6 +857,7 @@ export class TerrainRenderer {
   private setIndex(slot: Slot, d: Float32Array): void {
     const g = slot.mesh.geometry, cragN = d[TILE.crags]!, tris = d[TILE.tunnelTris]!;
     if (slot.kickerFar) slot.kickerFar.count = -1;
+    slot.mesh.userData.kickers = null;
     if (tris <= 0) {
       if (g.index !== this.sharedIndex) g.setIndex(this.sharedIndex);
       g.setDrawRange(0, this.gridIndices + cragN);
@@ -884,6 +888,7 @@ export class TerrainRenderer {
       for (let q = 0; q < farN; q++) far.list[q] = d[at + tris * 3 + q]!;
       far.full = d[TILE.kickerTris]! * 3; far.count = farN;
     }
+    if (d[TILE.kickerTris]! > 0) slot.mesh.userData.kickers = { index: slot.ownIndex, start: k - d[TILE.kickerTris]! * 3, count: d[TILE.kickerTris]! * 3 } satisfies KickerPart;
     slot.ownIndex.needsUpdate = true;
     if (g.index !== slot.ownIndex) g.setIndex(slot.ownIndex);
     g.setDrawRange(0, k);

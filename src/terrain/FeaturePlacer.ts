@@ -2075,7 +2075,7 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /** The last and first steps around the lip of a jump placed to be flown (cliffs, pillows and rollers are terrain, not jumps). */
-  lipAt(s: number, l: number): boolean {
+  lipAt(s: number, l: number): boolean | 'track' {
     for (const f of this.featuresAt(s, l)) {
       if (f.kind !== 'tabletop' && f.kind !== 'stepDown' && f.kind !== 'stepUp' && f.kind !== 'hip') continue;
       // (hardly past it: whoever came down right behind a lip was thrown up again as if they stood on it)

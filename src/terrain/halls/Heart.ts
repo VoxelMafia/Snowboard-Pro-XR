@@ -82,6 +82,6 @@ export const HEART: Cave = cave({
   ways: [{ name: 'calm', lane: calm }, { name: 'big', lane: big }, { name: 'wild', lane: wild }],
   room: { lane: room, lanes: [calm, big, wild], part: [170, 250] }, flat: 5,
   gallery: { lane: gallery, windows: [window(184, 222), window(232, 264)], hall: { lane: second, lanes: [calm], part: [356, 432] } },
-  soft: [100, 285],
+  soft: [100, 285], lips: [{ u: LIP, x: -41 }],
   roofed: [72, 462],
 });
