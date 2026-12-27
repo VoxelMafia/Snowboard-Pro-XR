@@ -2,12 +2,13 @@ import { faceOf } from '../campaign/Region';
 import type { LineDef } from './Line';
 import { LinePlan } from './LinePlan';
 import { GLACIER_LINE } from './lines/Glacier';
+import { SUNSET_LINE } from './lines/Sunset';
 
 /** The mountain the lines are laid on: hits that only fit one snow stand on no other. (It is the game's own seed.) */
 export const LINE_SEED = 1337;
 
 /** Every side's line. A side without one is as it was. */
-export const LINES: readonly LineDef[] = [GLACIER_LINE];
+export const LINES: readonly LineDef[] = [SUNSET_LINE, GLACIER_LINE];
 
 const plans: (LinePlan | null | undefined)[] = [];
 /** Side `face`'s line, laid out the first time it is asked for; null where there is none. */
