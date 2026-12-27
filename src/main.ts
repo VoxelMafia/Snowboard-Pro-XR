@@ -91,7 +91,7 @@ import { browserStore, DreamPolicy } from './flow/DreamPolicy';
 import { findDreamSpot } from './flow/DreamSpot';
 import { DreamVeil } from './flow/DreamVeil';
 import { getUpSpot, type GetUpWorld } from './flow/GetUp';
-import { Wedged, wayOut } from './flow/Wedged';
+import { Pinned, Wedged, wayOut } from './flow/Wedged';
 import { RunFlow } from './flow/RunFlow';
 import { SledFleet } from './sled/SledFleet';
 import { SledPark } from './sled/SledPark';
@@ -527,7 +527,7 @@ wardrobe.onChange = () => dress.update();
 dress.update();
 menu.setLooks(wardrobe, (kind) => { if (kind === 'trail') spray.land(renderPos, 7, 1); });
 const startHint = new StartHint();
-const gapWatch = new GapWatch(), wedged = new Wedged();
+const gapWatch = new GapWatch(), wedged = new Wedged(), pinned = new Pinned();
 // The time of day, picked at the start before the drop (T, D-pad up, Y/B in the headset, the menu).
 // In a room only the host picks; the hour goes to everyone. The day then runs on with the distance.
 const timePick = new TimePicker();
@@ -907,7 +907,8 @@ const loop = new GameLoop({
       heli?.push(physics.state.position, physics.state.velocity);
     }
     ride.inTunnel = tunnelWalls(features.tunnels, spline, terrainHeight, physics.solid, ride.s);
-    if (world.shape && !ride.inTunnel) { iceWallPush(features, spline, terrainHeight, physics.solid, ride.s); rockWalls.hold(physics, ride.s); }
+    let held = false;
+    if (world.shape && !ride.inTunnel) { held = pinned.step(dt, iceWallPush(features, spline, terrainHeight, physics.solid, ride.s), physics.speed, physics.state); rockWalls.hold(physics, ride.s); held ||= rockWalls.held; }
     buildings.meetRider(dt);
     extras.step(dt);
     // (on the mountain with every face its own thread lays them out, all of them)
@@ -922,7 +923,7 @@ const loop = new GameLoop({
     tracks.step(dt, fallen);
     if (!campaign.track && flow.state === 'run' && gapWatch.step(dt, ride.s, ride.l, physics.state.grounded && !physics.state.rail && !fallen, terrainHeight)) backOnBoard(0, 8);
     // (in a tunnel there is a way on, and no roof to be put on)
-    else if (!campaign.track && flow.state === 'run' && wedged.step(dt, ride.s, ride.l, (physics.shoving || physics.atRock || rockWalls.held) && !fallen && !ride.inTunnel, physics.atRock || rockWalls.held) && wayOut(getUpWorld, ride.s, ride.l, getUpGs, getUpAt)) backOnBoard(getUpAt[2]!, 8, getUpAt);
+    else if (!campaign.track && flow.state === 'run' && wedged.step(dt, ride.s, ride.l, (physics.shoving || physics.atRock || held) && !fallen && !ride.inTunnel, physics.atRock || held) && wayOut(getUpWorld, ride.s, ride.l, getUpGs, getUpAt)) backOnBoard(getUpAt[2]!, 8, getUpAt);
     // Pulled in and stopped at the car: the run is saved (and ends without a fall).
     if (flow.state === 'run' && carSave.step(dt, ride.s, ride.l, physics.speed, physics.state.grounded, fallen)) loop.endRun('quit');
     // Stopped beside the waiting helicopter: the menu opens there.
