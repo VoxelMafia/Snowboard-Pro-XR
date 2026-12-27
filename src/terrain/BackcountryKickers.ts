@@ -282,6 +282,8 @@ export function designLineKicker(fp: FeaturePlacer, k: number, b: number, top: n
 
 /** A built ramp runs this much longer than the one it was sized and flown as, its lip this share as steep. */
 export const RAMP_LONGER = 1.35, LIP_KEEP = 0.89;
+/** At the head of a line a little flatter still: whoever comes in at 20 m/s flies past its own landing, onto the line's next hits. */
+const HEAD_KEEP = 0.78;
 /** The shortest run-in track left once the ramp has grown up into it, m. */
 const MIN_TRACK = 7;
 
@@ -294,7 +296,7 @@ function lengthen(f: Feature): void {
   const ramp = f.inRun - f.runIn!, grow = Math.min((RAMP_LONGER - 1) * ramp, Math.max(0, f.runIn! - MIN_TRACK));
   f.runIn! -= grow;
   // (curve h = H (r/ramp)^p: its lip slope p H / ramp is LIP_KEEP of the short ramp's 2 H / ramp)
-  f.rampPow = 2 * LIP_KEEP * (ramp + grow) / ramp;
+  f.rampPow = 2 * (f.head ? HEAD_KEEP : LIP_KEEP) * (ramp + grow) / ramp;
 }
 
 /** The straight lip at the top of a crew's transition, m: the last metres of a take-off do not bend, or they tip the rider backwards (a kick at the end). */
