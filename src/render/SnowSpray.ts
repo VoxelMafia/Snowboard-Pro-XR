@@ -59,6 +59,8 @@ export class SnowSpray {
    * thrown now carries it along in its size, as the rider is soon on another slope.
    */
   private sunny = 800;
+  /** The colours the snow is seen in, and how much of them (0: it is snow). */
+  private readonly hue = { uHueA: { value: new THREE.Color(1, 1, 1) }, uHueB: { value: new THREE.Color(1, 1, 1) }, uHue: { value: 0 } };
 
   constructor(scene: THREE.Scene, private readonly cap: number) {
     this.rate = cap < 1000 ? 0.4 : 4.5;
@@ -86,7 +88,7 @@ export class SnowSpray {
         ...airUniforms(), uClock: this.clock, uSunDir: { value: SUN_DIR }, uPuffs: { value: puffAtlas() }, uMaxPx: { value: 0.33 }, uPx: this.px,
         uNear: { value: this.near }, uRider: { value: this.subject }, uCover: { value: 0 },
         /** How thick a puff looks (few and large on the light profile) and how bright a crystal flashes (over 1 it blooms, where there is bloom). */
-        uRide: { value: this.ride }, uDense: { value: 0.6 }, uFlash: { value: light ? 1.5 : 7 },
+        ...this.hue, uRide: { value: this.ride }, uDense: { value: 0.6 }, uFlash: { value: light ? 1.5 : 7 },
       },
       vertexShader: /* glsl */ `
         #include <common>
@@ -104,7 +106,8 @@ export class SnowSpray {
         uniform vec2 uNear;
         uniform vec3 uRider;
         uniform float uCover;
-        uniform vec3 uRide;
+        uniform vec3 uRide, uHueA, uHueB;
+        uniform float uHue;
         varying vec3 vStreak;
         varying float vA, vChunk, vWear;
         varying vec3 vSunLight, vSkyLight, vSunSide;
@@ -192,6 +195,10 @@ export class SnowSpray {
           float toSun = max(dot(normalize(at - cameraPosition), uSunDir), 0.0);
           float flash = step(0.9, fract(sin(seed * 81.17 + floor(uClock * 22.0) * 4.1414) * 43758.5453));
           vSkyLight += vSunLight * (flash * chunk * uFlash * (0.15 + 0.85 * toSun * toSun));
+          // A look of the player's (Ladder): the crumbs in its colours, with a light of their own; the dust a little paler.
+          vec3 hue = mix(uHueA, uHueB, fract(seed * 5.13)), tone = mix(vec3(1.0), hue, uHue * mix(0.72, 1.0, chunk));
+          vSunLight *= tone;
+          vSkyLight = vSkyLight * tone + hue * (uHue * mix(0.12, 0.9 + 2.5 * flash, chunk));
         }`,
       fragmentShader: /* glsl */ `
         varying vec3 vStreak;
@@ -255,7 +262,7 @@ export class SnowSpray {
       mat.uniformsNeedUpdate = true;
     };
     scene.add(this.points);
-    this.sheet = new SnowSheet(scene, this.clock, { uNear: mat.uniforms.uNear!, uRider: mat.uniforms.uRider!, uCover: mat.uniforms.uCover! }, light);
+    this.sheet = new SnowSheet(scene, this.clock, { uNear: mat.uniforms.uNear!, uRider: mat.uniforms.uRider!, uCover: mat.uniforms.uCover!, ...this.hue }, light);
   }
 
   /** A puff that hangs and drifts (see the class comment). */
@@ -433,6 +440,12 @@ export class SnowSpray {
       this.near.set(0.6, 2.4); // (from the eyes, snow within reach of the hands thins: it veils, never blinds)
       u.uCover!.value = 0;
     }
+  }
+
+  /** The snow thrown from now on is seen in these two colours; null: as snow. */
+  dye(colours: readonly [number, number] | null): void {
+    this.hue.uHue.value = colours ? 1 : 0;
+    if (colours) { this.hue.uHueA.value.set(colours[0]); this.hue.uHueB.value.set(colours[1]); }
   }
 
   /** Everything in the air is gone at once (the rider stands: at the start, or up again after a fall). */

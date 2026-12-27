@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import './score.css';
 import { LIST, type Competition, type Words } from './Competition';
-import { TrickText3D } from './TrickText3D';
+import { RollingPoints, digitsOf } from './RollingPoints';
 
-/** Seconds a trick's name stays, and the seconds it then takes to fade. */
-const SHOW = 2, FADE = 0.6;
-/** Where the headset's two quads float, metres from the eyes (camera space): the points up and to the right, the trick name up in the middle. */
+/** How far from the eyes the headset's points float, up and to the right, m. */
 const DEPTH = 1.7;
 const BOARD_W = 640, BOARD_H = 352;
 /** Anton (SIL OFL, bundled in ./fonts): heavy condensed sports type for points and trick names. */
@@ -19,32 +17,47 @@ function el(tag: string, className: string, parent: HTMLElement): HTMLElement {
   return e;
 }
 
+/** Digits of the page's counter, and the steps the combo's hairline runs down in (written out once: no text is made while riding). */
+const PLACES = 9, STEPS = 90;
+const BAR = Array.from({ length: STEPS + 1 }, (_, i) => `scaleX(${(i / STEPS).toFixed(3)})`);
+const ROLL = Array.from({ length: 10 }, (_, i) => `translateY(${(-i * 1.7).toFixed(1)}em)`);
+
 /**
- * Points (always), the trick just landed (two seconds, then it fades) and, in a room, the short
- * leaderboard: small glowing white type with nothing behind it. On a screen it is page text; in
- * the headset, where the page isn't drawn, the same words are painted on two quads that ride with
- * the head. Either is written only when the words change (Competition counts that); per frame
- * there are a few comparisons and one opacity.
+ * Points (always; the digits roll to a new number and glow gold for a moment), the combo being
+ * built with a gold hairline that runs down with the time left to link the next trick, and, in a room,
+ * the short leaderboard: small glowing white type with nothing behind it. (The names of the tricks
+ * stand out on the mountain: TrickWords.) On a screen it is page text, rolled by the browser's own
+ * transitions; in the headset, where the page isn't drawn, a rolling counter and a painted quad ride with
+ * the head. Either is written only when the words change (Competition counts that).
  */
 export class ScoreHud {
-  /** The headset's quads: put this on the camera. */
+  /** The headset's counter and board: put this on the camera. */
   readonly group = new THREE.Group();
   private readonly root: HTMLElement;
   private readonly pts: HTMLElement;
-  private readonly sub: HTMLElement;
+  /** The rolling digits, units first: their cells and the strips that slide in them; and the same place for a text that is no number (a clock). */
+  private readonly places: HTMLElement[] = [];
+  private readonly strips: HTMLElement[] = [];
+  private readonly plain: HTMLElement;
+  private readonly times: HTMLElement;
+  private readonly sum: HTMLElement;
+  private readonly bar: HTMLElement;
+  private barStep = -1;
+  private readonly digits = new Uint8Array(PLACES);
+  private flips = 0;
+  private lastPoints = '0';
+  private lastQuad = '0';
+  private readonly commas: HTMLElement[] = [];
   private readonly rows: HTMLElement[] = [];
   private readonly cells: HTMLElement[] = [];
   private readonly boardG: CanvasRenderingContext2D;
   private readonly boardTex: THREE.CanvasTexture;
   private readonly boardMesh: THREE.Mesh;
-  /** The trick name as extruded 3D type, on the page and in the headset alike. */
-  private readonly trick3d = new TrickText3D();
+  private readonly rolling: RollingPoints;
   /** What each of the two has drawn last. */
   private pageVersion = -1;
   private quadVersion = -1;
-  private trickSeqShown = 0;
-  private seq = 0;
-  private trickAt = -Infinity;
+  private last = 0;
   private pageOn = false;
   /** Whose words were drawn last. */
   private words: Words | null = null;
@@ -53,7 +66,20 @@ export class ScoreHud {
     this.root = el('div', 'score-hud', document.body);
     this.root.hidden = true;
     this.pts = el('div', 'pts', this.root);
-    this.sub = el('div', 'sub', this.root);
+    for (let i = PLACES - 1; i >= 0; i--) {
+      if (i % 3 === 2 && i < PLACES - 1) this.commas.push(el('span', 'comma', this.pts));
+      const cell = el('span', 'place', this.pts), strip = el('span', 'strip', cell);
+      for (let d = 0; d < 10; d++) el('i', '', strip).textContent = String(d);
+      this.places[i] = cell; this.strips[i] = strip;
+      cell.style.setProperty('--turn', `${i * 45}ms`);
+    }
+    for (const c of this.commas) c.textContent = ',';
+    this.plain = el('span', 'plain', this.pts);
+    const sub = el('div', 'sub', this.root);
+    this.times = el('b', '', sub);
+    this.sum = el('span', '', sub);
+    this.bar = el('div', 'bar', this.root);
+    this.bar.style.transform = BAR[0]!;
     const list = el('div', 'list', this.root);
     for (let i = 0; i < LIST; i++) {
       const row = el('div', 'row', list);
@@ -61,9 +87,8 @@ export class ScoreHud {
       this.rows.push(row);
       for (let k = 0; k < 3; k++) this.cells.push(el('span', '', row));
     }
-    this.seq = this.trickSeqShown = c.trickSeq;
     // The headset's canvases are drawn once per change: draw them again when the display font arrives.
-    void document.fonts.load(`64px ${FONT}`).then(() => { this.quadVersion = -1; });
+    void document.fonts.load(`64px ${FONT}`).then(() => { this.quadVersion = -1; this.rolling.paint(); });
 
     const quad = (w: number, h: number, width: number): { g: CanvasRenderingContext2D; tex: THREE.CanvasTexture; mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial } => {
       const canvas = document.createElement('canvas');
@@ -78,44 +103,55 @@ export class ScoreHud {
       return { g: canvas.getContext('2d')!, tex, mesh, mat };
     };
     const board = quad(BOARD_W, BOARD_H, 0.64);
-    // About 18 degrees right and 10 up; and 13 degrees above the line of sight, clear of the slope ahead.
+    // About 18 degrees right and 10 up, clear of the slope ahead and of the words standing on it.
     board.mesh.position.set(0.56, 0.3, -DEPTH);
-    this.trick3d.group.position.set(0, 0.4, -DEPTH);
-    this.group.add(this.trick3d.group);
+    this.rolling = new RollingPoints(0.058, (g, text, x, y) => { g.font = `400 76px ${FONT}`; this.glow(g, text, x, y, 10); });
+    this.rolling.mesh.position.set(0.86, 0.405, -DEPTH + 0.002);
+    this.group.add(this.rolling.mesh);
     this.boardG = board.g; this.boardTex = board.tex; this.boardMesh = board.mesh;
     this.group.visible = false;
   }
 
   /** Once a frame. `time` in seconds (any steady clock); `page`: show the page text; `quads`: show the headset's. */
   update(time: number, page: boolean, quads: boolean): void {
-    const c = this.c;
-    if (c.trickSeq !== this.seq) { this.seq = c.trickSeq; this.trickAt = time; }
-    const age = time - this.trickAt;
+    const c = this.c, dt = Math.min(0.1, Math.max(0, time - this.last));
+    this.last = time;
     if (page !== this.pageOn) {
       this.pageOn = page;
       this.root.hidden = !page;
     }
-    this.group.visible = page || quads;
-    this.boardMesh.visible = quads;
+    this.group.visible = quads;
     const w = c.over ?? c;
     if (w !== this.words) { this.words = w; this.pageVersion = this.quadVersion = -1; }
+    const left = c.chainLeft;
     if (page) {
       if (this.pageVersion !== w.version) { this.pageVersion = w.version; this.writePage(w); }
-    }
-    if (page || quads) {
-      if (this.trickSeqShown !== this.seq) { this.trickSeqShown = this.seq; this.trick3d.set(c.trickText, c.trickPoints); }
-      this.trick3d.size = quads ? 1 : 1.7;
-      this.trick3d.group.position.y = quads ? 0.4 : 0.52;
-      this.trick3d.update(age, SHOW, FADE);
+      const step = Math.ceil(left * STEPS);
+      if (step !== this.barStep) { this.barStep = step; this.bar.style.transform = BAR[step]!; }
     }
     if (quads) {
       if (this.quadVersion !== w.version) { this.quadVersion = w.version; this.paintBoard(w); }
+      this.rolling.update(dt, left);
     }
   }
 
   private writePage(c: Words): void {
-    this.pts.textContent = c.pointsText;
-    this.sub.textContent = c.comboText || c.bestText;
+    const n = digitsOf(c.pointsText, this.digits);
+    this.pts.classList.toggle('counts', n > 0);
+    if (n > 0) {
+      for (let i = 0; i < PLACES; i++) {
+        this.places[i]!.classList.toggle('on', i < n);
+        this.strips[i]!.style.transform = ROLL[i < n ? this.digits[i]! : 0]!;
+      }
+      // (written highest first: 6 to 8, then 3 to 5)
+      for (let i = 0; i < this.commas.length; i++) this.commas[i]!.classList.toggle('on', n > (this.commas.length - i) * 3);
+    } else this.plain.textContent = c.pointsText;
+    // More points than before: gold for a moment. (Two names for the one animation: changing the name starts it again.)
+    if (n > 0 && c.pointsText !== this.lastPoints && c.pointsText !== '0') this.pts.dataset['won'] = String(this.flips ^= 1);
+    this.lastPoints = c.pointsText;
+    const cut = c.comboText.startsWith('x') ? c.comboText.indexOf('  ') : -1;
+    this.times.textContent = cut > 0 ? c.comboText.slice(0, cut) : '';
+    this.sum.textContent = cut > 0 ? c.comboText.slice(cut + 2) : c.comboText || c.bestText;
     for (let i = 0; i < LIST; i++) {
       const row = this.rows[i]!, on = i < c.listCount;
       row.hidden = !on;
@@ -154,7 +190,9 @@ export class ScoreHud {
     g.globalAlpha = 1;
     g.textAlign = 'right';
     g.font = `400 66px ${FONT}`;
-    this.glow(g, c.pointsText, right, 72, 9);
+    const rolls = this.rolling.set(c.pointsText, c.pointsText !== this.lastQuad && c.pointsText !== '0');
+    this.lastQuad = c.pointsText;
+    if (!rolls) this.glow(g, c.pointsText, right, 72, 9);
     g.font = `400 36px ${FONT}`;
     this.glow(g, c.comboText || c.bestText, right, 116, 6);
     for (let i = 0; i < c.listCount; i++) {

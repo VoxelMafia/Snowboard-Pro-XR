@@ -1,3 +1,4 @@
+import type { StuntKind } from '../physics/Stunts';
 import type { SuperKind } from '../physics/Bindings';
 export type RunEndReason = 'crash' | 'edgeCatch' | 'bail' | 'quit';
 
@@ -48,9 +49,13 @@ export interface GameEvents {
   /** A hit or mistake the rider is riding out (clipped a tree, landed a little short of the rotation). */
   stumble: { cause: BailReason; strength: number; time: number };
   /** The board locked onto a rail or log. `trick`: what it is doing there ("Lipslide"); `spinOn`: rad turned on the way on (+ = left). */
-  railLock: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; time: number; trick?: string; spinOn?: number; /** Whole flips made in the air before getting on (+ = backflip), e.g. hopping from one rail to the next. */ flips?: number; /** What it is: steel or wood (for the sound of it). */ surface?: 'metal' | 'wood'; /** On a line of pieces: its id, the piece got on and how many it has. */ line?: number; piece?: number; pieces?: number };
+  railLock: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; time: number; trick?: string; spinOn?: number; /** Whole flips made in the air before getting on (+ = backflip), e.g. hopping from one rail to the next. */ flips?: number; /** The super move held in the air on the way on, and for how long, s. */ superKind?: SuperKind; superTime?: number; /** What it is: steel or wood (for the sound of it). */ surface?: 'metal' | 'wood'; /** On a line of pieces: its id, the piece got on and how many it has. */ line?: number; piece?: number; pieces?: number };
   /** Moved into another slide or press while still on the rail. */
-  railTrick: { trick: string; time: number };
+  railTrick: { trick: string; time: number; /** A stunt with the feet out (Stunts.ts): paid by how long it is held, when it ends. */ stunt?: StuntKind };
+  /** A stunt on or off a rail is over: how long the shape was held, s. */
+  stuntEnd: { kind: StuntKind; held: number; time: number };
+  /** The boots are hammered back into the bindings out of a stunt; `perfect`: timed to the moment. */
+  strapIn: { from: StuntKind; perfect: boolean; time: number };
   /** The board touched rock and rode on: tapped, slashed or slid over it. `strength` 0..1 from the speed into it. */
   rockTouch: { strength: number; speed: number; time: number };
   railExit: { kind: 'rail' | 'box'; style: 'fiftyFifty' | 'boardslide'; distance: number; time: number; /** On a line of pieces: its id, the piece left, how many it has, and whether the board ran off that piece's far end (not hopped off early). */ line?: number; piece?: number; pieces?: number; end?: boolean };

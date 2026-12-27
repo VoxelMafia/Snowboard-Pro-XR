@@ -1,5 +1,5 @@
 // "Beat my run" links in the browser: Alba sends her best run from the menu, Bo opens the link on a desktop, a phone and in the emulated headset.
-// node tools/campaign/dare.mjs <outDir> <dist> <runs.json> [track] [part,part...]   (runs.json: localStorage entries with a kept run on the track; parts: menu, ride, phone, odd, vr)
+// node tools/campaign/dare.mjs <outDir> <dist> <runs.json> [track] [part,part...]   (runs.json: localStorage entries with a kept run on the track; parts: menu, ride, card, phone, odd, vr)
 import fs from 'node:fs'; import path from 'node:path'; import { serve, launch } from '../loop/browser.mjs';
 const [out, dist, kept, track = 'canyon-race', parts = 'menu,ride,phone,odd,vr'] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
@@ -50,6 +50,21 @@ const jobs = {
     await p.waitForFunction(() => window.__game.campaign.done, null, { timeout: 15000 }); await p.waitForTimeout(700); await shot(p, 'finish');
     console.log('finish', JSON.stringify(await now(p)), await p.evaluate(() => document.querySelector('.result')?.innerText.replace(/\n+/g, ' | ')));
     await p.context().close();
+  },
+  async card() {
+    // The ghost seen from behind it, then the finish of a rider who has a run to send: on a desktop and on a phone.
+    for (const [n, o] of [['desk', {}], ['touch', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }]]) {
+      const p = await open(n, n === 'desk' ? `?autopilot&count&view=third${hash}` : `?view=third${hash}`, o, { ...JSON.parse(fs.readFileSync(kept, 'utf8')), 'sbx.name': 'Bo' });
+      const put = (at, v) => p.evaluate(([at, v]) => { const g = window.__game, t = g.campaign.track, s = at === 'end' ? t.finish - 30 : g.ghosts.at(0) - 14, l = g.campaign.run.middle(s) + (at === 'end' ? 0 : 2), xz = new Float64Array(2), h = g.spline.heading(s, l), time = g.physics.state.time; g.spline.toWorldXZ(s, l, xz); g.physics.reset(xz[0], xz[1], Math.sin(h), -Math.cos(h), v); g.physics.state.time = time; }, [at, v]);
+      if (n === 'touch') { await p.waitForFunction(() => window.__game.menu.open); await p.getByRole('button', { name: /^Ride/ }).first().tap(); } // (as a player: the test rider has no touch controls)
+      await p.waitForFunction(() => window.__game.campaign.run?.time > 5, null, { timeout: 40000 });
+      await put('ghost', 17); await p.waitForTimeout(900); await shot(p, `ghost-${n}`); console.log(n, JSON.stringify(await now(p)));
+      await put('end', 17); await p.waitForFunction(() => window.__game.campaign.done, null, { timeout: 15000 }); await p.waitForTimeout(900); await shot(p, `card-${n}`);
+      console.log(n, await p.evaluate(() => `${document.querySelector('.result')?.innerText.replace(/\n+/g, ' | ')} / ${document.querySelector('.result-dare')?.textContent}`));
+      if (n === 'desk') { await p.keyboard.press('l'); await p.waitForTimeout(400); console.log('sent', (await p.evaluate(() => navigator.clipboard.readText())).length, 'characters'); }
+      else { const at = await p.locator('.result-dare').boundingBox(); console.log('button', JSON.stringify(at)); }
+      await p.context().close();
+    }
   },
   async phone() {
     for (const [n, width, height] of [['flat', 844, 390], ['tall', 390, 844]]) {

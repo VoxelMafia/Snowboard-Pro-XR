@@ -14,6 +14,24 @@ export interface TrackCard {
   readonly locked?: string;
 }
 
+/** The line of the day: one track that everybody in the world rides for 24 hours. */
+export interface Today {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly highlight: string;
+  /** Until the next one: "5 h 12 min". */
+  readonly left: string;
+  /** One's own best on it today, as shown ('' before the first finished run), and how many runs were finished. */
+  readonly best: string;
+  readonly runs: number;
+}
+export interface TodaySource {
+  today(): Today;
+  /** The game's address with today's line in it, whatever day it is opened on. */
+  address(url: string): string;
+}
+
 /** `text` is shown instead of the points: a race is scored by its time. */
 export interface HighScore { readonly name: string; readonly points: number; readonly me?: boolean; readonly text?: string }
 

@@ -17,6 +17,14 @@ import type { TunnelBuffers, TunnelPatch, TunnelTile } from './TunnelMesher';
 
 /** Spacing the fine grid aims for, metres (fine enough for a wall falling over KICKER_WALL). */
 const FINE = 0.3;
+/**
+ * Far off (`far` of `mesh`) rows and columns of the fine grid are left out while no point of it then lies further
+ * from the drawn surface than this, metres, each way. Under a pixel of the headset (a 25th of a degree) from 22 m
+ * on; tiles change at 33 to 45 m.
+ */
+const FAR_ERR = 0.015;
+/** And while the light on it stays (the normals within this of the drawn surface's, as a length), and the packed snow's edge. */
+const FAR_TURN = 0.06, FAR_PACK = 0.08;
 /** Kickers laid finer in one tile at most (each its own box). */
 export const MAX_BOXES = 4;
 const W = new Float64Array(2);
@@ -32,6 +40,12 @@ export class KickerPatcher {
   private readonly boxes = new Float64Array(MAX_BOXES * 4);
   /** How many of the boxes, the first ones, hold a full-sized kicker (the flow lines' small poppers come after them). */
   private big = 0;
+  /** The far list while the boxes are laid, how much of it is written (-1: it is not wanted), and the rows and columns of a box it keeps. */
+  private farList = new Float32Array(0);
+  private farN = -1;
+  private keep = new Uint8Array(0);
+  private rows = new Int32Array(0);
+  private cols = new Int32Array(0);
 
   constructor(
     private readonly features: FeaturePlacer,
@@ -84,10 +98,16 @@ export class KickerPatcher {
    * Lays the patch for the kicker in this tile. Writes vertices from `t.base` and triangle indices
    * into `idx`; null when no kicker's wedge is in the tile or it would not fit (the tile then keeps
    * its plain grid, which still carries the wedge, coarser).
+   *
+   * `far`: also write, behind those triangles in `idx`, the same patches from fewer triangles for a tile seen from
+   * far off (the patch's `far` says how many; -1: there is no room behind them, or it would save too little). They
+   * use the same vertices and the same outline, and lip, walls and every bump stay where they are to within FAR_ERR:
+   * only rows and columns of points that lie on the surface the others span are left out.
    */
-  mesh(t: TunnelTile, out: TunnelBuffers, idx: Float32Array, avoid: TunnelPatch | null = null): TunnelPatch | null {
+  mesh(t: TunnelTile, out: TunnelBuffers, idx: Float32Array, avoid: TunnelPatch | null = null, far = false): TunnelPatch | null {
     const nb = this.collect(t, avoid);
     if (nb === 0) return null;
+    this.farN = far ? 0 : -1;
     // Every kicker gets its share of the spare vertices and indices, the big ones before the poppers, but
     // leaves what those after it need to be laid finer at all; one that would not fit keeps the plain
     // grid (a box then reported as empty, -1).
@@ -105,7 +125,12 @@ export class KickerPatcher {
       if (first < 0) first = k; else more.push(B[k * 4]!, B[k * 4 + 1]!, B[k * 4 + 2]!, B[k * 4 + 3]!);
     }
     if (first < 0) return null;
-    return { verts, tris, qi0: B[first * 4]!, qi1: B[first * 4 + 1]!, qj0: B[first * 4 + 2]!, qj1: B[first * 4 + 3]!, more };
+    let farTris = -1;
+    if (this.farN > 0 && this.farN < tris * 3 * 0.85 && tris * 3 + this.farN <= idx.length) {
+      idx.set(this.farList.subarray(0, this.farN), tris * 3);
+      farTris = this.farN / 3;
+    }
+    return { verts, tris, qi0: B[first * 4]!, qi1: B[first * 4 + 1]!, qj0: B[first * 4 + 2]!, qj1: B[first * 4 + 3]!, more, far: farTris };
   }
 
   /** One box laid finer: vertices from t.base + v0, triangles from tri0. [verts, tris] or null if it would not fit. */
@@ -172,7 +197,89 @@ export class KickerPatcher {
         }
       }
     }
+    if (this.farN >= 0) this.layFar(out, P, Q, n);
     return [verts, tris - tri0];
+  }
+
+  /**
+   * The box just laid (`node`, P x Q fine nodes, n to a grid cell) once more into the far list, over some of its rows
+   * and columns only. From the ring's own four on, the row or column through the point that is furthest off is taken
+   * in, until none is off by more than allowed.
+   */
+  private layFar(o: TunnelBuffers, P: number, Q: number, n: number): void {
+    const node = this.node, pos = o.pos, nrm = o.normal, pack = o.piste;
+    if (this.keep.length < P + Q) { this.keep = new Uint8Array(P + Q); this.rows = new Int32Array(P + Q); this.cols = new Int32Array(P + Q); }
+    const keep = this.keep, R = this.rows, C = this.cols;
+    keep.fill(0, 0, P + Q);
+    keep[1] = keep[P - 2] = keep[P + 1] = keep[P + Q - 2] = 1;
+    /**
+     * How far node (p, q) is off the two triangles over the kept nodes round it (rows p0, p1; columns q0, q1), as a
+     * share of what is allowed: where it lies, how it is lit, how packed its snow is.
+     */
+    const off = (p: number, q: number, p0: number, p1: number, q0: number, q1: number): number => {
+      const k = node[p * Q + q]!, a = node[p0 * Q + q0]!, b = node[p0 * Q + q1]!, d = node[p1 * Q + q0]!, e = node[p1 * Q + q1]!;
+      const fu = p1 > p0 ? (p - p0) / (p1 - p0) : 0, fv = q1 > q0 ? (q - q0) / (q1 - q0) : 0;
+      // (split as the grid splits its quads: a b d, b e d)
+      const lower = fu + fv <= 1, wa = lower ? 1 - fu - fv : 0, we = lower ? 0 : fu + fv - 1, wb = lower ? fv : 1 - fu, wd = lower ? fu : 1 - fv;
+      let m = Math.abs(pack[k]! - (pack[a]! * wa + pack[b]! * wb + pack[d]! * wd + pack[e]! * we)) / FAR_PACK;
+      for (let x = 0; x < 3; x++) {
+        m = Math.max(m, Math.abs(pos[k * 3 + x]! - (pos[a * 3 + x]! * wa + pos[b * 3 + x]! * wb + pos[d * 3 + x]! * wd + pos[e * 3 + x]! * we)) / FAR_ERR,
+          Math.abs(nrm[k * 3 + x]! - (nrm[a * 3 + x]! * wa + nrm[b * 3 + x]! * wb + nrm[d * 3 + x]! * wd + nrm[e * 3 + x]! * we)) / FAR_TURN);
+      }
+      return m;
+    };
+    let nr = 0, nc = 0;
+    for (;;) {
+      nr = nc = 0;
+      for (let p = 1; p < P - 1; p++) if (keep[p]) R[nr++] = p;
+      for (let q = 1; q < Q - 1; q++) if (keep[P + q]) C[nc++] = q;
+      let worst = 1, wp = -1, wq = -1, wr = 0, wc = 0;
+      for (let r = 0; r < nr - 1; r++) for (let c = 0; c < nc - 1; c++) {
+        const p0 = R[r]!, p1 = R[r + 1]!, q0 = C[c]!, q1 = C[c + 1]!;
+        if (p1 - p0 === 1 && q1 - q0 === 1) continue;
+        // (each node once: a cell's far sides belong to the next one, but for the last)
+        for (let p = p0; p < p1 || (p === p1 && r === nr - 2); p++) for (let q = q0; q < q1 || (q === q1 && c === nc - 2); q++) {
+          if ((p === p0 || p === p1) && (q === q0 || q === q1)) continue;
+          const m = off(p, q, p0, p1, q0, q1);
+          if (m > worst) { worst = m; wp = p; wq = q; wr = r; wc = c; }
+        }
+      }
+      if (wp < 0) break;
+      // Its column, if it is further off the kept points of its own row than off those of its own column (or lies on a kept row).
+      const p0 = R[wr]!, p1 = R[wr + 1]!, q0 = C[wc]!, q1 = C[wc + 1]!;
+      const alongRow = keep[P + wq] ? 0 : off(wp, wq, wp, wp, q0, q1), alongCol = keep[wp] ? 0 : off(wp, wq, p0, p1, wq, wq);
+      if (keep[wp] || (!keep[P + wq] && alongRow >= alongCol)) keep[P + wq] = 1; else keep[wp] = 1;
+    }
+    const zip = 2 * (nr + nc) + 2 * ((P - 1) / n + (Q - 1) / n) + 8, need = this.farN + ((nr - 1) * (nc - 1) * 2 + zip) * 3;
+    if (this.farList.length < need) { const grown = new Float32Array(need * 2); grown.set(this.farList.subarray(0, this.farN)); this.farList = grown; }
+    const far = this.farList;
+    let at = this.farN;
+    // A triangle of nodes (p, q), wound as the grid's (a b d) whatever order it is given in.
+    const tri = (pa: number, qa: number, pb: number, qb: number, pc: number, qc: number): void => {
+      if ((pb - pa) * (qc - qa) - (qb - qa) * (pc - pa) > 0) { const tp = pb, tq = qb; pb = pc; qb = qc; pc = tp; qc = tq; }
+      far[at++] = node[pa * Q + qa]!; far[at++] = node[pb * Q + qb]!; far[at++] = node[pc * Q + qc]!;
+    };
+    for (let r = 0; r < nr - 1; r++) for (let c = 0; c < nc - 1; c++) {
+      const p0 = R[r]!, p1 = R[r + 1]!, q0 = C[c]!, q1 = C[c + 1]!;
+      tri(p0, q0, p0, q1, p1, q0); tri(p0, q1, p1, q1, p1, q0);
+    }
+    // Each side: the box edge's grid vertices zipped to the kept nodes of the first row inside.
+    for (let side = 0; side < 4; side++) {
+      const last = (side < 2 ? Q : P) - 1, K = side < 2 ? C : R, m = side < 2 ? nc : nr;
+      const oRow = side < 2 ? (side === 0 ? 0 : P - 1) : (side === 2 ? 0 : Q - 1), iRow = side < 2 ? (side === 0 ? 1 : P - 2) : (side === 2 ? 1 : Q - 2);
+      let out = 0, i = 0;
+      while (out < last || i < m - 1) {
+        const [ap, aq] = side < 2 ? [oRow, out] : [out, oRow], [bp, bq] = side < 2 ? [iRow, K[i]!] : [K[i]!, iRow];
+        if (out < last && (i >= m - 1 || out + n <= K[i + 1]!)) {
+          const [cp, cq] = side < 2 ? [oRow, out + n] : [out + n, oRow];
+          tri(ap, aq, cp, cq, bp, bq); out += n;
+        } else {
+          const [cp, cq] = side < 2 ? [iRow, K[i + 1]!] : [K[i + 1]!, iRow];
+          tri(ap, aq, cp, cq, bp, bq); i++;
+        }
+      }
+    }
+    this.farN = at;
   }
 
   private row(s: number, l: number, step: number): number { return this.lips ? this.lips.at(s, l, step, true) : s; }

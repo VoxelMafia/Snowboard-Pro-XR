@@ -3,6 +3,7 @@ import type { BailReason, EventBus, GameEvents, GrabKind, LandingEvent } from '.
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { RiderInputState } from './Biomechanics';
 import { Bindings } from './Bindings';
+import type { StuntKind } from './Stunts';
 import { LINE_FALL, LINE_STIFFNESS, type Rail, type RailProvider } from './Rails';
 import { Effort } from './Effort';
 import { FEET, Ragdoll } from './Ragdoll';
@@ -11,6 +12,8 @@ import { RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
 
 /** Crazy tubes are solid from just above the ground lock window up to the rider's head (top above the board base, m); beside one the rider is eased out within BUMP_SOFT and held BUMP_HARD clear. */
+/** Speed a perfect slam gives, m/s, over half a second. */
+const PERFECT_PUSH = 2;
 /** Rail butter: full stick spins the board round on the rail at this rate (rad/s, a 360 in a second); below RAIL_BUTTER_DEAD the stick does nothing. */
 const RAIL_BUTTER_RATE = 2 * Math.PI, RAIL_BUTTER_DEAD = 0.2;
 /**
@@ -436,6 +439,9 @@ function easeOnto(left: number, rate: number, ttl: number, hard: number, calm: b
   return dir * Math.max(-Math.min(hard, Math.max(40, (1.5 * (v - w)) / T)), Math.min(25, (w - v) * 6));
 }
 
+/** Trying to get going without getting anywhere for this long (s), the rider shoves the board along this hard (m/s2). */
+const BOGGED = 0.7, SHOVE = 3.5, REST = 1;
+
 /**
  * Deterministic, allocation-free board model run at a fixed timestep.
  * Frame convention: toe direction = forward x normal (the board's "right").
@@ -514,7 +520,9 @@ export class SnowboardPhysics {
   private rockRest = 0;
   private readonly railPose: RailPose = { across: false, touch: 0, leadOver: true, crossed: true };
   private readonly evRock: GameEvents['rockTouch'] = { strength: 0, speed: 0, time: 0 };
-  private readonly evRailTrick: GameEvents['railTrick'] = { trick: '', time: 0 };
+  private readonly evRailTrick: GameEvents['railTrick'] = { trick: '', time: 0, stunt: '' };
+  private readonly evStuntEnd: GameEvents['stuntEnd'] = { kind: '', held: 0, time: 0 };
+  private readonly evStrapIn: GameEvents['strapIn'] = { from: '', perfect: false, time: 0 };
   /** How much of the rider's own turn (RiderInputState.turn) the board has followed this air. */
   private turnDone = 0;
   /** 0..1 how close the rider is to catching an edge (for wobble animation, rumble, sound). */
@@ -622,9 +630,12 @@ export class SnowboardPhysics {
   ) {}
 
   /** Place the board on the ground at (x, z) with a horizontal heading and speed along it. */
-  reset(x: number, z: number, forwardX: number, forwardZ: number, speed: number, fresh = true): void {
+  reset(x: number, z: number, forwardX: number, forwardZ: number, speed: number, fresh = true, y = Infinity): void {
     const s = this.state;
     this.bindings.reset();
+    this.kickOn = 0;
+    // (at height y: in a tunnel its floor; left out, the snow on top)
+    this.gs.probeY = y < Infinity ? y + 1 : undefined;
     this.ground.sample(x, z, this.gs);
     s.position.set(x, this.gs.height, z);
     this.sink = 0;
@@ -657,7 +668,7 @@ export class SnowboardPhysics {
     this.spinRate = this.spinPull = this.flipPull = this.skew = this.skewRate = 0;
     this.spotAim = this.flipAim = NaN;
     this.catchTimer = 0;
-    this.wobblePeak = 0;
+    this.wobblePeak = this.bogged = 0;
     this.wobble = 0;
     this.jolt = 0;
     this.body.reset();
@@ -678,9 +689,9 @@ export class SnowboardPhysics {
   }
 
   /** Back on the board after a fall, rolling: the run (its clock and the work done) goes on. */
-  getUp(x: number, z: number, forwardX: number, forwardZ: number, speed: number, rush = 1): void {
+  getUp(x: number, z: number, forwardX: number, forwardZ: number, speed: number, rush = 1, y = Infinity): void {
     const time = this.state.time;
-    this.reset(x, z, forwardX, forwardZ, speed, false);
+    this.reset(x, z, forwardX, forwardZ, speed, false, y);
     this.rush = rush;
     this.state.time = time;
   }
@@ -690,8 +701,8 @@ export class SnowboardPhysics {
    * with the board across it. Turning the nose downhill (lean forward / W, or twist) drops in
    * regular; turning the tail downhill drops in switch.
    */
-  resetEdgeHold(x: number, z: number, fallX: number, fallZ: number): void {
-    this.reset(x, z, 1, 0, 0);
+  resetEdgeHold(x: number, z: number, fallX: number, fallZ: number, y = Infinity): void {
+    this.reset(x, z, 1, 0, 0, true, y);
     const s = this.state;
     const n = this.gs.normal;
     // Toe edge faces downhill: forward = up x fall (toe = forward x normal).
@@ -703,6 +714,11 @@ export class SnowboardPhysics {
     s.holding = true;
     this.holdYaw = 0;
   }
+
+  /** How long the rider has tried to get going without getting anywhere, s. */
+  private bogged = 0;
+  /** The rider tries to get going and gets nowhere: about to shove the board along, at it, or taking a breath from it. */
+  get shoving(): boolean { return this.bogged !== 0 && !this.state.crashed && !this.state.holding; }
 
   /** In the air off a helicopter: however long the fall, how hard it comes down alone is no crash. */
   private dropped = false;
@@ -802,7 +818,9 @@ export class SnowboardPhysics {
       this.skew += this.skewRate * dt;
       if (s.crashed || !s.grounded || (Math.abs(this.skew) < 1e-3 && Math.abs(this.skewRate) < 0.02)) this.skew = this.skewRate = 0;
     }
-    if (s.crashed) { this.stepCrash(dt); return; }
+    if (s.crashed) { this.kickOn = 0; this.stepCrash(dt); return; }
+    if (input.strike) this.bindings.moment.strike();
+    if (this.kickOn > 0 && (s.grounded || s.rail)) this.pushOn(dt);
 
     // Edge angle slews toward rider intent.
     const lean = Math.max(-1, Math.min(1, input.edge));
@@ -954,8 +972,15 @@ export class SnowboardPhysics {
         return;
       }
     }
-    if (crawl < 2 && !(this.sliding > 0 && Math.abs(pivot) > 0.3)) {
-      const ease = 1 - crawl / 2;
+    // Bogged down: come to a stop in a dip of the deep snow, a rider who leans or steers to get going
+    // shoves the board out of it, the way they steer, up over its rim.
+    const shoving = (Math.abs(input.foreAft) > 0.15 || Math.abs(input.edge) > 0.3) && !(this.sliding > 0 && Math.abs(pivot) > 0.3) && crawl < (this.bogged > BOGGED ? 3 : 0.8);
+    this.bogged = shoving ? Math.min(BOGGED + 0.8, this.bogged + dt) : this.bogged < 0 ? Math.min(0, this.bogged + dt) : Math.max(0, this.bogged - 2 * dt);
+    // (shoving as hard as they can and not moving: they let the board fall away downhill for a moment)
+    if (this.bogged >= BOGGED + 0.8 && crawl < 0.2) this.bogged = -REST;
+    const shove = Math.max(0, this.bogged - BOGGED) / 0.8;
+    if (crawl < (shove > 0 ? 3 : 2) && !(this.sliding > 0 && Math.abs(pivot) > 0.3)) {
+      const ease = Math.max(0, 1 - crawl / 2);
       const lf = s.velocity.dot(s.forward) < -0.2 || (crawl < 0.2 && s.switchStance) ? -1 : 1;
       this.tmp.set(0, -1, 0);
       this.projectOnPlane(this.tmp, n); // downhill, length = sin(slope)
@@ -963,11 +988,16 @@ export class SnowboardPhysics {
       if (steep > 0.05) {
         const turn = this.tmp.dot(this.toe) * lf / steep; // sin of the angle from the leading end to the fall line
         const ahead = this.tmp.dot(s.forward) * lf;
-        s.forward.applyAxisAngle(n, -lf * (ahead < 0 && Math.abs(turn) < 0.2 ? 1 : turn) * 1.6 * ease * dt);
+        s.forward.applyAxisAngle(n, -lf * (ahead < 0 && Math.abs(turn) < 0.2 ? 1 : turn) * 1.6 * ease * (1 - shove) * dt);
+        this.toe.crossVectors(s.forward, n).normalize();
+      }
+      if (shove > 0 && Math.abs(input.edge) > 0.1) {
+        s.forward.applyAxisAngle(n, -lf * input.edge * 1.5 * shove * dt);
         this.toe.crossVectors(s.forward, n).normalize();
       }
       const push = input.foreAft * lf;
       if (push > 0.3) s.velocity.addScaledVector(s.forward, lf * push * 2.2 * ease * dt);
+      if (shove > 0) s.velocity.addScaledVector(s.forward, lf * SHOVE * shove * Math.max(0, 1 - crawl / 3) * dt);
     }
 
     const vf = s.velocity.dot(s.forward);
@@ -1368,7 +1398,10 @@ export class SnowboardPhysics {
       this.grabTimes.set(s.grabKind, (this.grabTimes.get(s.grabKind) ?? 0) + dt);
       if (s.grabTime > 0.15) this.grabTweak = Math.max(this.grabTweak, Math.abs(input.edge), Math.abs(input.foreAft), Math.abs(input.windup));
     } else s.grabKind = '';
-    this.bindings.step(input.feet ?? 0, input.grab > 0.5, s.airTime, this.timeToLand, dt, s.grabKind === 'Nose grab');
+    // (Both feet out, the stick picks by up and down as it is pushed, whichever end leads: up the Superman, down the guitar.)
+    const pick = input.grab > 0.5 && Math.abs(input.edge) <= 0.35 ? input.foreAft : 0;
+    this.bindings.step(input.feet ?? 0, input.grab > 0.5, s.airTime, this.timeToLand, dt, pick > 0.5, pick < -0.5 || input.stunt === 'Headliner', s.switchStance);
+    this.sayStunt();
     this.stepFlip(input, dt);
     this.landingAssist(input, dt);
     this.readyLegs(input, dt);
@@ -1748,7 +1781,7 @@ export class SnowboardPhysics {
       // The board reaches as far to the side as it lies across: its edges when straight, nose and tail when turned.
       const across = Math.abs(-s.forward.x * dz + s.forward.z * dx);
       if (Math.abs(side) > Math.max(r.capture, 0.6 * across) + reach) continue;
-      this.lockRail(r, along, side, dx, dz);
+      this.lockRail(r, along, side, dx, dz, input);
       return;
     }
   }
@@ -1810,7 +1843,7 @@ export class SnowboardPhysics {
     if (s.grounded) s.forward.applyAxisAngle(this.gs.normal, -dv / vh);
   }
 
-  private lockRail(r: Rail, along: number, side: number, dx: number, dz: number): void {
+  private lockRail(r: Rail, along: number, side: number, dx: number, dz: number, input: RiderInputState): void {
     const s = this.state;
     const rc: RailContact = this.railContact ?? {
       rail: r, along: 0, speed: 0, style: 'fiftyFifty', lean: 0, leanRate: 0, entryAlong: 0, entrySpeed: 0, carried: 0,
@@ -1852,7 +1885,8 @@ export class SnowboardPhysics {
     this.trickTime = 0;
     this.swivelReady = false;
     s.rail = rc;
-    this.bindings.ground(); // (a rail is ridden strapped in)
+    this.bindings.bestInto(this.evRailLock);
+    this.bindings.lock(input.feet ?? 0, input.foreAft, this.lineLeft(rc));
     s.grounded = false;
     s.airTime = 0;
     s.spinMomentum = this.flipMomentum = 0;
@@ -1891,6 +1925,65 @@ export class SnowboardPhysics {
     s.position.x -= (d.z / h) * off;
     s.position.z += (d.x / h) * off;
     s.position.y += rc.above;
+  }
+
+  /** Seconds until the board runs off the line it is on, every piece still to come counted. */
+  private lineLeft(rc: RailContact): number {
+    const way = rc.speed >= 0;
+    let m = way ? rc.rail.length - rc.along : rc.along;
+    let n = way ? rc.rail.next : rc.rail.prev;
+    for (let i = 0; n && i < 40 && m < 120; i++) { m += n.length; n = way ? n.next : n.prev; }
+    return m / Math.max(1, Math.abs(rc.speed));
+  }
+
+  /** The stunt asked for on a rail: one foot, or both and then where the weight and the twist go. */
+  private railStunt(input: RiderInputState): StuntKind {
+    const feet = (input.feet ?? 0) & 3;
+    if (feet === 0) return '';
+    if (feet !== 3 || (!this.bindings.charged && !this.bindings.stunt.big)) return 'Flamingo';
+    if (input.stunt) return input.stunt;
+    const fa = input.foreAft;
+    if (fa > 0.45) return 'Lighthouse';
+    if (fa < -0.45) return 'Headliner';
+    return Math.abs(input.pivot ?? 0) > RAIL_BUTTER_DEAD ? 'Whirlybird' : 'Skyscraper';
+  }
+
+  /** The push out of a perfect slam, m/s still to come: along the rail or over the snow, never in mid-air (the landing was built for the speed of the jump). */
+  private kickOn = 0;
+  private pushOn(dt: number): void {
+    const s = this.state, more = Math.min(this.kickOn, PERFECT_PUSH * dt / 0.5);
+    this.kickOn -= more;
+    if (s.rail) { s.rail.speed += Math.sign(s.rail.speed) * more; return; }
+    const v = s.velocity.length();
+    if (v > 1) s.velocity.multiplyScalar(1 + more / v);
+  }
+
+  /** Tell the rest of the game what the stunt did in this step. */
+  private sayStunt(): void {
+    const b = this.bindings, st = b.stunt;
+    if (st.reached && b.onRail) {
+      this.evRailTrick.trick = st.reached;
+      this.evRailTrick.stunt = st.reached;
+      this.evRailTrick.time = this.state.time;
+      this.bus?.emit('railTrick', this.evRailTrick);
+      this.evRailTrick.stunt = '';
+    }
+    if (st.ended && b.onRail) {
+      this.evStuntEnd.kind = st.ended;
+      this.evStuntEnd.held = st.endedHeld;
+      this.evStuntEnd.time = this.state.time;
+      this.bus?.emit('stuntEnd', this.evStuntEnd);
+    }
+    if (st.slam) {
+      // The slam goes through the picture, not through the ride.
+      this.joltStrength = Math.max(this.jolt > 0 ? this.joltStrength : 0, st.big ? 0.7 : 0.25);
+      this.jolt = 0.3;
+      this.evStrapIn.from = st.from;
+      this.evStrapIn.perfect = b.moment.hit;
+      if (b.moment.hit) this.kickOn = PERFECT_PUSH;
+      this.evStrapIn.time = this.state.time;
+      this.bus?.emit('strapIn', this.evStrapIn);
+    }
   }
 
   private stepRail(input: RiderInputState, dt: number): void {
@@ -1933,6 +2026,15 @@ export class SnowboardPhysics {
       return;
     }
 
+    // Feet out of the bindings: the handstand and the rest of them.
+    const stunt = this.bindings.stunt;
+    if (!stunt.active) stunt.tail = Math.cos(rc.yawTo) * (rc.speed < 0 ? -1 : 1) < 0;
+    this.bindings.slide(this.railStunt(input), ((input.feet ?? 0) & 1) !== 0 ? 0 : 1, this.lineLeft(rc), dt);
+    this.sayStunt();
+    // With the board in the hands, or about to be, it is not lying across the rail either.
+    const apart = stunt.to === 'Lighthouse' || stunt.to === 'Headliner' || stunt.from === 'Lighthouse' || stunt.from === 'Headliner';
+    if (apart) { rc.yawTo = this.straightFrom(rc.yaw, rc.speed); this.railButter = 0; this.swivelReady = false; }
+
     // The board turns on the rail. A twist swings it a quarter turn (in the crouch it is being wound up
     // for the way off instead), and a tracked rider's own turn takes it along.
     if (Math.abs(input.windup) < 0.3) this.swivelReady = true; // one push, one quarter turn
@@ -1943,7 +2045,7 @@ export class SnowboardPhysics {
       rc.yaw += input.turn - this.turnDone;
       this.turnDone = input.turn;
       if (Math.abs(rc.yaw - rc.yawTo) > 50 * DEG) rc.yawTo = Math.round(rc.yaw / quarter) * quarter;
-    } else if (Math.abs(input.pivot ?? 0) > RAIL_BUTTER_DEAD) {
+    } else if (Math.abs(input.pivot ?? 0) > RAIL_BUTTER_DEAD && !apart) {
       // A rail butter: pressed on the rail, the board spins round freely as far as it is held (the
       // right stick, like a butter on the snow), and settles on the nearest quarter when let go.
       const step = -(input.pivot ?? 0) * RAIL_BUTTER_RATE * dt;
@@ -1953,7 +2055,7 @@ export class SnowboardPhysics {
       turning = true;
       this.railButter += Math.abs(step);
       const done = Math.floor(this.railButter / Math.PI) * 180;
-      if (done >= 360 && done > this.railButterSaid) {
+      if (done >= 360 && done > this.railButterSaid && !stunt.big) {
         this.railButterSaid = done;
         this.evRailTrick.trick = `Rail Butter ${done}`;
         this.evRailTrick.time = s.time;
@@ -1976,11 +2078,12 @@ export class SnowboardPhysics {
     // Weight toward an end moves the board until that end carries it: a press along the rail, a nose or tail slide across it.
     const across = Math.abs(Math.sin(rc.yawTo)) > 0.5;
     const rest = across && !rc.crossed ? Math.sign(rc.touch) * 0.42 : 0;
-    const touchTo = Math.abs(input.foreAft) > 0.45 ? Math.sign(input.foreAft) * 0.5 : rest;
+    const touchTo = stunt.big ? 0 : Math.abs(input.foreAft) > 0.45 ? Math.sign(input.foreAft) * 0.5 : rest;
     rc.touch += (touchTo - rc.touch) * Math.min(1, dt * 8);
     rc.side *= Math.exp(-dt * 14);
     rc.above *= Math.exp(-dt * 18);
-    if (!leaving) {
+    if (stunt.big) { rc.style = across ? 'boardslide' : 'fiftyFifty'; this.trickTime = 0; }
+    else if (!leaving) {
       rc.style = across ? 'boardslide' : 'fiftyFifty';
       const name = this.railName(rc);
       // Held for a moment it is a trick of its own, not the board passing through on its way.
