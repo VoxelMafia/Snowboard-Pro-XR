@@ -151,7 +151,7 @@ export const TUNNELS: readonly TrackDef[] = [
       const from = t.s;
       gully(t).tunnel((q) => q.run(24).turn(30, 88).run(12).run(44, 29, 150).hop(150), { w: 8, h: 8, hump: 12, fall: 12 });
       brink(t).packed(0).drop(12, 'Skylight');
-      sink(sink(t, 5, 30, 150), 15, 120, 360);
+      sink(sink(t, 5, 30, 150), 15, 150, 400);
       t.highlight(t.s - from).packed(0).run(40, 40).run(20).finish();
     },
   },

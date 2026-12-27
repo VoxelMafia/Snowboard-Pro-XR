@@ -149,7 +149,9 @@ describe('backcountry kickers', () => {
         let last = fp.snowDepth(f.s - 2, f.lateral + dl);
         for (let u = -2 + 0.25; u < f.length + 2; u += 0.25) {
           const d = fp.snowDepth(f.s + u, f.lateral + dl);
-          expect(Math.abs(d - last), `${tag(f)} u=${u} dl=${dl}`).toBeLessThan(0.16);
+          // (right under the lip's cut face the powder is back within a good metre)
+          const under = u > f.inRun && u <= f.inRun + 1.5;
+          expect(Math.abs(d - last), `${tag(f)} u=${u} dl=${dl}`).toBeLessThan(under ? 0.4 : 0.16);
           last = d;
         }
       }

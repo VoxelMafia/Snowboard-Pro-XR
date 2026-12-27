@@ -5,7 +5,7 @@ import type { RockBody } from '../physics/SnowboardPhysics';
 import type { SurfaceType } from '../physics/SurfaceModel';
 import { type HeliPeak, heliPeaks } from '../progress/Progress';
 import { landingLevel } from './KickerLanding';
-import { designKickers, growKickers, KICKER_WALL, designMonster, kickerProfile, LAND_HALF, LAND_OPEN, landingRise, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
+import { designKickers, growKickers, designMonster, kickerProfile, LAND_HALF, LIP_FACE, M_FACE, wallFall, wedgeAcross, wedgeRise, LAND_OPEN, landingRise, wedgeHalf, M_EDGE, M_LAND, M_WEDGE, monsterBlend, monsterGround, monsterSlot, monsterWedge, SEAM_REACH } from './BackcountryKickers';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { designFlow, forgetChains } from './FlowLines';
 import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
@@ -193,6 +193,11 @@ const LIFT_SPAN = 1150;
 const TOWER_GAP = 70;
 /** How far past its lip the cut beside a kicker runs out, and how wide it fades to its sides, m (flightCut). */
 const CUT_OUT = 26, CUT_EDGE = 3.5;
+/**
+ * The packed snow turns back to powder over this many metres past a lip: at once below the wedge itself, where the riders come
+ * down who fall short or come over it from above (on packed snow they fell), slower beside it, where they ride by (a step there threw them up).
+ */
+const DEEP_BELOW = 1.2, DEEP_BESIDE = 4;
 /** Rails on ridges (railsOnRidges): crests tried and lines laid per section, and how much of a crest (FeaturePlacer.ridge) counts. */
 const RIDGE_TRIES = 12, RIDGE_LINES = 2, RIDGE_CREST = 0.65;
 
@@ -245,6 +250,8 @@ const BLIND: ReadonlySet<FeatureKind> = new Set(['cliff', 'rockBand', 'stepDown'
 /** Sections per pacing wave: build-up, peak, then a breather section before the next wave. */
 export const WAVE = 4;
 
+/** Metres inside an edge as they are; outside it 0.5 at the foot of the wall `wall` metres wide, and on from there. */
+const beyond = (x: number, wall: number): number => (x >= 0 ? x : x > -wall ? (0.5 * x) / wall : x + wall - 0.5);
 const NONE: readonly Feature[] = [];
 const NO_WALLS: readonly IceWall[] = [];
 
@@ -615,13 +622,13 @@ export class FeaturePlacer implements RailProvider {
    * the slope on its high side and builds it up on the low one: the rider comes in flat-based
    * and leaves the lip square however the face leans.
    */
-  private kickerHeight(f: Feature, u: number, l: number): number {
+  private kickerHeight(f: Feature, u: number, l: number, wedge = true): number {
     if (f.sculpt) return 0; // (a monster's snow is shaped in decorateSteps, after everything else)
     const dl = l - f.lateral, half = wedgeHalf(f), ad = Math.abs(dl);
-    if (f.land && u > f.inRun) return this.landingHeight(f, u, l, dl, half);
+    if (f.land && u > f.inRun) return this.landingHeight(f, u, l, dl, wedge);
     if (ad >= half + 4) return 0;
     // (clean-cut side walls, the way a crew shapes it: they throw a crisp shadow beside the ramp)
-    let h = kickerProfile(f, u) * this.fade(dl, half - KICKER_WALL, KICKER_WALL); // (all inside the drawn wall: KickerRenderer leans it out from half)
+    let h = wedge ? kickerProfile(f, u) * wedgeAcross(f, dl) : 0;
     const m = this.kickerWorked(f, u, dl, 2.5);
     if (m > 0) h += (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * m;
     // The snow dug out of the track is thrown up either side: two low berms line the run-in and
@@ -632,12 +639,16 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /** Past the lip of a kicker with a built landing: the wedge's cut face, and the landing, heaped up and level across. */
-  private landingHeight(f: Feature, u: number, l: number, dl: number, half: number): number {
+  private landingHeight(f: Feature, u: number, l: number, dl: number, wedge: boolean): number {
     // (it starts behind the lip no wider than the wedge and opens out below it: whoever rides by beside the wedge meets no step)
     const v = u - f.inRun, open = smooth(v / LAND_OPEN), w = Math.min(LAND_HALF, wedgeHalf(f) - 1);
     const bank = this.fade(dl, w + (LAND_HALF - w) * open, 1.5 + (f.landEdge![dl < 0 ? 0 : 1] - 1.5) * open), level = Math.max(this.kickerWorked(f, u, dl, 2.5), bank * landingLevel(v, f.land!.length - 1));
-    const h = Math.max(kickerProfile(f, u) * this.fade(dl, half - KICKER_WALL, KICKER_WALL), landingRise(f, v) * bank);
-    return level > 0 ? h + (this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l)) * level : h;
+    const h = (wedge ? kickerProfile(f, u) * wedgeAcross(f, dl) : 0) + landingRise(f, v) * bank;
+    // (the dig on the high side runs out over the next metres, as in flightCut: ended at the lip it left a wall as tall as the cut)
+    const cut = v < CUT_OUT ? smooth((CUT_OUT - v) / (CUT_OUT - 6)) * this.fade(dl, wedgeHalf(f) + 0.4, CUT_EDGE) : 0;
+    if (level <= 0 && cut <= 0) return h;
+    const across = this.mountainRelief(f.s + u, f.lateral) - this.mountainRelief(f.s + u, l);
+    return h + across * (across < 0 ? Math.max(level, cut) : level);
   }
 
   /**
@@ -651,9 +662,10 @@ export class FeaturePlacer implements RailProvider {
    */
   /**
    * How much of the snow at (s, l) is a kicker's wedge standing on its ground (the rest is the
-   * ground). The terrain is drawn without it: KickerRenderer draws the wedge itself, crisp.
+   * ground), m. The heightfield is laid without it (decorateSteps) and ChunkGenerator adds it at the very
+   * point it is asked for: on a grid of a metre the walls came out ragged and the lip a hand's breadth off.
    */
-  kickerWedge(s: number, l: number): number {
+  readonly kickerWedge = (s: number, l: number): number => {
     if (this.resortMode) return 0;
     const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
     for (let near = 0; near < 2; near++) {
@@ -661,12 +673,37 @@ export class FeaturePlacer implements RailProvider {
       const list = this.kickers(k, b - near);
       for (let i = 0; i < list.length; i++) {
         const f = list[i]!, u = s - f.s, dl = l - f.lateral;
-        if (u <= 0 || u >= f.inRun + 0.5) continue;
-        const h = f.sculpt ? monsterWedge(f, u, dl) : Math.abs(dl) >= wedgeHalf(f) ? 0 : kickerProfile(f, u) * this.fade(dl, wedgeHalf(f) - KICKER_WALL, KICKER_WALL);
+        if (u <= f.runIn! || u >= f.inRun + (f.sculpt ? M_FACE : LIP_FACE)) continue;
+        const h = f.sculpt ? monsterWedge(f, u, dl) : kickerProfile(f, u) * wedgeAcross(f, dl);
         if (h > 0) return h;
       }
     }
     return 0;
+  };
+
+  /**
+   * Where on a kicker (s, l) lies, for the blue its crew sprayed along its edges into the snow (render/SnowMaterial).
+   * out[0] tells the way to the lip: 1 on it, a metre up the ramp 2, at the foot of the face behind it 0.5; out[1] the
+   * same to the side walls: 1 on their edge, 2 a metre in, 0.5 at their foot; out[2]: 0..1, how much there is to mark (the ramp stands clear of its run-in). All 0 off a kicker.
+   */
+  kickerEdge(s: number, l: number, out: Float32Array): Float32Array {
+    out[0] = out[1] = out[2] = out[3] = 0;
+    if (this.resortMode) return out;
+    const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
+    for (let near = 0; near < 2; near++) {
+      if (near === 1 && l - b * BAND >= SEAM_REACH - BAND / 2) break; // (see kickerAt)
+      const list = this.kickers(k, b - near);
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i]!, u = s - f.s, wall = wallFall(f);
+        if (u <= f.runIn! || u >= f.inRun + 1) continue;
+        const v = beyond(f.inRun - u, LIP_FACE), x = beyond(wedgeHalf(f) - wall - Math.abs(l - f.lateral), wall);
+        if (v <= -1 || x <= -1) continue;
+        const rise = wedgeRise(f, Math.min(u, f.inRun)), up = Math.min(1, Math.max(0, (rise - 0.1) / 0.25));
+        if (rise <= out[3]!) continue;
+        out[0] = 1 + Math.min(1, v); out[1] = 1 + Math.min(1, x); out[2] = up; out[3] = rise;
+      }
+    }
+    return out;
   }
 
   kickerPacked(s: number, l: number): number {
@@ -690,7 +727,7 @@ export class FeaturePlacer implements RailProvider {
   /** The snow down a kicker's middle, v metres past its lip (before it: its packed track) and `left` metres above the end of its landing, m (see kickerSnow). */
   landingSnow(s: number, l: number, v: number, left: number): number {
     const d = this.looseSnow(s, l) + (v > 1.5 ? 0.4 * smooth((v - 1.5) / 8) * smooth(left / 10) : 0);
-    return v < 4 ? d + (Math.min(d, PACKED) - d) * (v < 0 ? 1 : 1 - smooth(v / 4)) : d;
+    return v < DEEP_BELOW ? d + (Math.min(d, PACKED) - d) * (v < 0 ? 1 : 1 - smooth(v / DEEP_BELOW)) : d;
   }
 
   private kickerSnow(s: number, l: number, depth: number): number {
@@ -714,9 +751,9 @@ export class FeaturePlacer implements RailProvider {
           continue;
         }
         if (Math.abs(dl) > half + 8) continue;
-        const v = u - f.inRun; // metres past the lip
+        const v = u - f.inRun, below = f.wedge === undefined ? DEEP_BELOW : DEEP_BESIDE; // metres past the lip (a campaign track keeps the snow its times were ridden on)
         // (packed firm on the run-in, ramp and lip; back to powder over the cut face and the knuckle)
-        if (v < 4) firm = Math.max(firm, this.kickerWorked(f, Math.min(u, f.inRun - 0.01), dl, 1.5) * (v < 0 ? 1 : 1 - smooth(v / 4)));
+        if (v < DEEP_BESIDE) firm = Math.max(firm, this.kickerWorked(f, Math.min(u, f.inRun - 0.01), dl, 1.5) * (v <= 0 ? 1 : 1 - smooth(v / (below + (DEEP_BESIDE - below) * smooth((Math.abs(dl) - wedgeHalf(f) + 1) / 1.5)))));
         if (v > 1.5) add = Math.max(add, 0.4 * smooth((v - 1.5) / 8) * smooth((f.length - u) / 10) * this.fade(dl, half + 2, 6));
       }
     }
@@ -933,7 +970,10 @@ export class FeaturePlacer implements RailProvider {
     const cx = x / Math.max(r, 1e-6), cy = y / Math.max(r, 1e-6), axial = cx * cx;
     const out1 = (q - 1) * R * Math.hypot(cx * f.deck / 2, cy * w);
     const bank = x > 0 ? f.landing : f.inRun;
-    out.blend = smooth(1 - (out1 - 1.5) / (PB + (bank - PB) * axial)) * smooth(u / 2) * smooth((f.length - u) / 2) * smooth((w + PB - dl) / 2);
+    // The bank above the water keeps most of the face's own fall and only gives it up low down: eased in
+    // evenly it stood as a wall there, and whoever came off its edge dropped onto the flat.
+    const t = Math.max(0, Math.min(1, 1 - (out1 - 1.5) / (PB + (bank - PB) * axial))), even = smooth(t);
+    out.blend = (cx < 0 ? even + (t ** 1.5 - even) * axial : even) * smooth(u / 2) * smooth((f.length - u) / 2) * smooth((w + PB - dl) / 2);
     const inDeck = u >= f.inRun && u <= f.inRun + f.deck;
     // (soft over a couple of metres: the 2 m mesh draws a smooth shore; a lobe that would reach past
     // the levelled flat fades out before its edge instead of being cut straight)
@@ -2038,10 +2078,12 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /** The last and first steps around the lip of a jump placed to be flown (cliffs, pillows and rollers are terrain, not jumps). */
-  lipAt(s: number, l: number): boolean {
+  lipAt(s: number, l: number): boolean | 'track' {
     for (const f of this.featuresAt(s, l)) {
       if (f.kind !== 'tabletop' && f.kind !== 'stepDown' && f.kind !== 'stepUp' && f.kind !== 'hip') continue;
-      if (Math.abs(l - f.lateral) < wedgeHalf(f) + 0.5 && Math.abs(s - f.s - f.inRun) < 1.5) return true;
+      // (hardly past it: whoever came down right behind a lip was thrown up again as if they stood on it)
+      const past = s - f.s - f.inRun;
+      if (Math.abs(l - f.lateral) < wedgeHalf(f) + 0.5 && past > -1.5 && past < (f.wedge === undefined ? 0.75 : 1.5)) return true;
     }
     // (and the kickers in the tunnels: the ice halls' and the dug systems' exits)
     return this.tunnels.lipAt(s, l);
@@ -2228,6 +2270,7 @@ export class FeaturePlacer implements RailProvider {
   /** The same work a row at a time (ChunkGenerator.prepare). */
   *decorateSteps(chunk: TerrainChunk, gen: ChunkGenerator): Generator<void> {
     this.attach(gen);
+    gen.wedgeAt = this.kickerWedge;
     const s0 = chunk.s0, s1 = chunk.s0 + gen.chunkLength;
     const l0 = chunk.l0, l1 = chunk.l0 + gen.width;
     for (let i = 0; i < chunk.ns; i++) {
@@ -2251,18 +2294,21 @@ export class FeaturePlacer implements RailProvider {
         if (u <= 0 || u >= f.length) continue;
         const ease = eased ? this.wallEase(f, u) : 1;
         for (let j = 0; j < chunk.nl; j++) {
-          const l = l0 + j * gen.cell, add = this.heightAt(f, u, l) * ease + this.flightCut(f, u, l);
+          const l = l0 + j * gen.cell, add = (f.runIn === undefined ? this.heightAt(f, u, l) * ease : this.kickerHeight(f, u, l, false)) + this.flightCut(f, u, l);
           if (add !== 0) chunk.heights[i * chunk.nl + j] = chunk.heights[i * chunk.nl + j]! + add;
         }
       }
       yield;
     }
-    // Ponds last: level the ground under the water to one flat sheet (the face's own height at
-    // its centre, the same on every chunk and level of detail) and ease the banks into it.
+    // Ponds last: level the ground under the water to one flat sheet (one height for every chunk
+    // and level of detail) and ease the banks into it.
     for (const f of inside) {
       if (f.kind !== 'pond' || !this.pondFits(f, gen)) continue;
       const sc = f.s + f.inRun + f.deck / 2;
-      const level = gen.spline.y(sc) + gen.baseOffset(sc, f.lateral) + this.mountainRelief(sc, f.lateral);
+      // (as much dug above as banked up below: on a face that eases off, the height at its centre alone put
+      // the water at the foot of a wall)
+      const H = (s: number): number => gen.spline.y(s) + gen.baseOffset(s, f.lateral) + this.mountainRelief(s, f.lateral);
+      const level = Math.max(H(sc), (H(f.s) + H(f.s + f.length)) / 2);
       for (let i = 0; i < chunk.ns; i++) {
         const s = s0 + i * gen.cell;
         if (s <= f.s || s >= f.s + f.length) continue;
@@ -2289,7 +2335,7 @@ export class FeaturePlacer implements RailProvider {
           const dl = l0 + j * gen.cell - f.lateral, m = monsterBlend(f, u, dl) * smooth(Math.min(1, u / 16));
           if (m <= 0) continue;
           const k = i * chunk.nl + j;
-          chunk.heights[k] = chunk.heights[k]! + (ground - chunk.heights[k]!) * m + monsterWedge(f, u, dl);
+          chunk.heights[k] = chunk.heights[k]! + (ground - chunk.heights[k]!) * m;
         }
       }
       yield;

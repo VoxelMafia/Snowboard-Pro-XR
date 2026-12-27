@@ -71,7 +71,7 @@ describe('the kicker view beside a mountain thread', () => {
   it('waits for far sections instead of laying them out in the middle of a frame, and takes them as they come', () => {
     const here = riding(1337), there = mountain(1337), kickers = here.kickers.bind(here), asked: string[] = [];
     const terrain = (here as unknown as { terrain: ChunkGenerator }).terrain;
-    const view = new KickerRenderer(here, terrain, 1, new THREE.Vector4(0, -1, 0, 0), 700, 400, 12);
+    const view = new KickerRenderer(here, terrain, new THREE.Vector4(0, -1, 0, 0), 700, 400, 12);
     here.kickers = (k: number, b: number) => { asked.push(`${k}/${b}`); return kickers(k, b); };
     let alive = true;
     view.waits = () => alive;

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { createSnowMaterial } from './SnowMaterial';
+import { createSnowMaterial, PATCH_CUTS } from './SnowMaterial';
 import { coarsen } from '../heli/HighView';
-import type { TerrainRenderer } from './TerrainRenderer';
+import { wedgeHalf } from '../terrain/BackcountryKickers';
+import type { FeaturePlacer } from '../terrain/FeaturePlacer';
+import type { KickerPart, TerrainRenderer } from './TerrainRenderer';
 import type { TrailMap } from './TrailMap';
 
 /** Where each terrain attribute goes in the table: four texels of four numbers per terrain vertex (see patchVertexGlsl). */
@@ -9,10 +11,28 @@ const FIELDS = [
   ['position', 3, 0], ['aPiste', 1, 3], ['normal', 3, 4], ['aRock', 1, 7], ['color', 3, 8], ['uv', 2, 12], ['aRelief', 2, 14],
 ] as const;
 const STRIDE = 16;
+/** Kickers left out of the patch at a time: more never stand under it. */
+const HOLES = PATCH_CUTS;
+/** Tiles under the patch whose kickers are laid into the depth buffer before it. */
+const SOLIDS = 4;
 /** How far past the cell's corners its fine snow can reach, m: the trench sunk into it, and where a headset's two eyes stand apart from the one camera asked about. */
 const CELL_SLACK = 1.2;
 /** The four ways the triangles are listed in for `look`: along the fall line, across it, and along both diagonals (in fine cells; the last from n - 1 so that none is below 0). */
 const ALONG = [(i: number, _j: number) => i, (_i: number, j: number) => j, (i: number, j: number) => i + j, (i: number, j: number, n: number) => i - j + n - 1] as const;
+/**
+ * From points of a grid of n x n to vertices of the terrain cells they lie in, `sub` fine cells across each: a cell has
+ * all its corners to itself, so the shader can leave out a whole one (patchVertex counts the same way). In place.
+ */
+export function ownCells(index: Uint16Array | Uint32Array, n: number, cells: number, sub: number): void {
+  const row = sub + 1;
+  for (let t = 0; t < index.length; t += 3) {
+    let i = Infinity, j = Infinity;
+    for (let c = 0; c < 3; c++) { const a = index[t + c]!; i = Math.min(i, Math.floor(a / n)); j = Math.min(j, a % n); }
+    const ci = Math.floor(i / sub), cj = Math.floor(j / sub);
+    for (let c = 0; c < 3; c++) { const a = index[t + c]!; index[t + c] = (ci * cells + cj) * row * row + (Math.floor(a / n) - ci * sub) * row + (a % n) - cj * sub; }
+  }
+}
+
 const seen = new THREE.Matrix4(), sides = new Float64Array(16), bounds = new Float64Array(8), part = { start: 0, count: 0 };
 
 /** The triangles of a patch `n` points across, listed four times: `index` (each list `count` long), and what `stretch` needs to find its way in them. */
@@ -78,6 +98,11 @@ export function stretch(lists: ViewLists, within: ArrayLike<number>, out: { star
  * The vertices are fixed on the slope (the patch re-centres in whole terrain cells), so the
  * trench does not swim as the rider moves.
  *
+ * Kickers are left out: the terrain lays its own grid finer there (KickerPatch), and the plain grid under this one would
+ * put a melted wedge over the sharp one just as the rider comes to it. Their snow is packed, no trench is cut in it.
+ * Before the patch they go into the depth buffer, nothing seen of them (`solid`): else the snow behind a kicker would mark
+ * its pixels as the patch's, and the terrain leave the kicker out there.
+ *
  * On the headset (`fine` given) only the part in the picture is drawn, still in one draw call and
  * with nothing sent: the triangles are listed four times, each time in the order of a direction
  * across the patch, and `look` draws the stretch of one list that holds every cell in the picture.
@@ -92,6 +117,10 @@ export class PowderPatch {
   /** Hidden by the game (near a tunnel, whose mouths the plain grid would close). */
   hidden = false;
   private builtJ = NaN;
+  /** What the patch leaves out, in terrain cells: first row and the one after the last, the same for the columns. */
+  private readonly holes = Array.from({ length: HOLES }, () => new THREE.Vector4());
+  /** The kickers of the tiles under the patch, for the depth alone: the tiles' own points and triangles. */
+  private readonly solid: THREE.Mesh[] = [];
   private readonly builtOrigin = new THREE.Vector3(NaN, 0, 0);
   /** Headset: the triangles listed four ways, for `look`. */
   private readonly lists: ViewLists | null = null;
@@ -105,7 +134,7 @@ export class PowderPatch {
    * @param sub fine cells per terrain cell
    * @param fine metres round its middle in which all of them are drawn; further out, where no track is deep, every other one
    */
-  constructor(private readonly terrain: TerrainRenderer, private readonly trail: TrailMap, seed: number, private readonly cells: number, sub: number, fine = Infinity) {
+  constructor(private readonly terrain: TerrainRenderer, private readonly trail: TrailMap, seed: number, private readonly cells: number, private readonly sub: number, fine = Infinity, private readonly features: FeaturePlacer | null = null) {
     const n = cells * sub + 1;
     const g = new THREE.BufferGeometry();
     // Not used (the shader makes its own), but there, and for every vertex: without a normal three would shade every triangle
@@ -113,7 +142,7 @@ export class PowderPatch {
     // shader is the terrain's, which reads both, so a browser may refuse to draw where one is too short.
     // Normalized: whole numbers read as they are go to Direct3D as integers, for which the driver makes the terrain's shader
     // once more, at the first draw and on every visit.
-    const none = new THREE.BufferAttribute(new Int8Array(n * n * 4), 4, true);
+    const none = new THREE.BufferAttribute(new Int8Array((cells * (sub + 1)) ** 2 * 4), 4, true);
     g.setAttribute('position', none); g.setAttribute('normal', none);
     g.boundingSphere = new THREE.Sphere(); // (three would look for it in a hundred thousand points at the first draw)
     this.data = new Float32Array((cells + 1) * (cells + 1) * STRIDE);
@@ -133,10 +162,11 @@ export class PowderPatch {
       const out = new Uint32Array(idx.length), step = terrain.grid.cell / sub, mid = n / 2 - 1.5;
       k = coarsen(idx, k, n, n, out, 2, (i, j) => Math.hypot(i - mid, j - mid) * step < fine);
       this.lists = listByDirections(out, k, n);
+      ownCells(this.lists.index, n, cells, sub);
       g.setIndex(new THREE.BufferAttribute(this.lists.index, 1));
       g.setDrawRange(0, k);
-    } else g.setIndex(new THREE.BufferAttribute(idx, 1));
-    const mat = createSnowMaterial(seed, undefined, { table: this.table, cells, sub, step: terrain.grid.cell / sub });
+    } else { ownCells(idx, n, cells, sub); g.setIndex(new THREE.BufferAttribute(idx, 1)); }
+    const mat = createSnowMaterial(seed, undefined, { table: this.table, cells, sub, step: terrain.grid.cell / sub, cuts: this.holes });
     mat.stencilWrite = true;
     mat.stencilRef = 1;
     mat.stencilFunc = THREE.AlwaysStencilFunc;
@@ -146,6 +176,17 @@ export class PowderPatch {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -10; // before the terrain, which then skips the marked pixels
     this.mesh.visible = false;
+    // (a hair behind the drawn kicker, whose own pixels must still pass)
+    const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4, fog: false });
+    if (features) for (let q = 0; q < SOLIDS; q++) {
+      const solid = new THREE.Mesh(new THREE.BufferGeometry(), unseen);
+      solid.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+      solid.frustumCulled = false;
+      solid.renderOrder = -11;
+      solid.visible = false;
+      this.mesh.add(solid);
+      this.solid.push(solid);
+    }
     // The terrain draws everywhere the patch did not.
     const tm = terrain.material;
     tm.stencilWrite = true;
@@ -208,8 +249,7 @@ export class PowderPatch {
     }
     const g = this.mesh.geometry;
     if (bounds[1]! < 0) { g.setDrawRange(0, 0); return; } // (none of it in the picture)
-    const sub = (lists.n - 1) / cells;
-    for (let q = 0; q < 8; q++) bounds[q] = bounds[q]! * sub;
+    for (let q = 0; q < 8; q++) bounds[q] = bounds[q]! * this.sub;
     stretch(lists, bounds, part);
     g.setDrawRange(part.start, part.count);
   }
@@ -221,6 +261,7 @@ export class PowderPatch {
     const i0 = ci - cells / 2, j0 = cj - cells / 2;
     if (i0 < 0) return false;
     let tile: THREE.Mesh | null = null, ti = NaN, tj = NaN;
+    for (const m of this.solid) m.visible = false;
     for (let a = 0; a <= cells; a++) {
       // The far edge is the last row (column) of the tile the cells before it lie on.
       const gi = i0 + Math.min(a, cells - 1), index = Math.floor(gi / (ns - 1));
@@ -231,6 +272,7 @@ export class PowderPatch {
           tile = this.terrain.tileMesh(index, li);
           if (!tile) return false;
           ti = index; tj = li;
+          this.lay(tile);
           for (let q = 0; q < FIELDS.length; q++) src[q] = tile.geometry.getAttribute(FIELDS[q]![0]).array as Float32Array;
         }
         const v = row * nl + j0 + b - li * (nl - 1), to = (a * (cells + 1) + b) * STRIDE;
@@ -243,6 +285,7 @@ export class PowderPatch {
       }
     }
     this.table.needsUpdate = true;
+    this.cut(i0, j0);
     // Each cell as a ball round its four corners.
     const { balls } = this, row = (cells + 1) * STRIDE;
     for (let a = 0; a < cells; a++) for (let b = 0; b < cells; b++) {
@@ -253,5 +296,43 @@ export class PowderPatch {
       balls[o] = x; balls[o + 1] = y; balls[o + 2] = z; balls[o + 3] = r + CELL_SLACK;
     }
     return true;
+  }
+
+  /** Lays a tile's kickers into the depth buffer, if it has any. */
+  private lay(tile: THREE.Mesh): void {
+    const part = tile.userData.kickers as KickerPart | null | undefined, from = tile.geometry.getAttribute('position');
+    if (!part) return;
+    let free: THREE.Mesh | null = null;
+    for (const m of this.solid) {
+      if (m.visible && m.geometry.getAttribute('position') === from) return;
+      if (!m.visible) free ??= m;
+    }
+    if (!free) return;
+    free.geometry.setAttribute('position', from);
+    if (free.geometry.index !== part.index) free.geometry.setIndex(part.index);
+    free.geometry.setDrawRange(part.start, part.count);
+    free.position.copy(tile.position);
+    free.updateMatrix();
+    free.visible = true;
+  }
+
+  /** Leaves out the kickers that stand under the patch, by the very cells the terrain lays finer (KickerPatcher.collect). */
+  private cut(i0: number, j0: number): void {
+    const fp = this.features;
+    if (!fp) return;
+    const { cell } = this.terrain.grid, { cells } = this, s0 = i0 * cell, l0 = j0 * cell, size = cells * cell;
+    let n = 0;
+    for (let k = Math.floor(s0 / fp.sectionLength) - 1; k <= Math.floor((s0 + size) / fp.sectionLength); k++) {
+      for (let b = fp.bandOf(l0) - 1; b <= fp.bandOf(l0 + size) + 1; b++) {
+        for (const f of fp.kickers(k, b)) {
+          if (f.runIn === undefined || n === HOLES) continue;
+          const lip = f.s + f.inRun, hw = wedgeHalf(f);
+          const a = Math.floor((f.s + f.runIn - cell) / cell) - i0, z = Math.floor((lip + 0.8 + cell) / cell) + 1 - i0;
+          const l = Math.floor((f.lateral - hw - cell) / cell) - j0, r = Math.floor((f.lateral + hw + cell) / cell) + 1 - j0;
+          if (z > 0 && a < cells && r > 0 && l < cells) this.holes[n++]!.set(a, z, l, r);
+        }
+      }
+    }
+    while (n < HOLES) this.holes[n++]!.set(0, 0, 0, 0);
   }
 }

@@ -8,6 +8,7 @@ import { SANDY, STRATA_GLSL, STRATA_LEVEL } from './StoneMaterial';
 import { snowCells, snowGrain, snowRipples } from './SnowGrain';
 import { CONTACT_GLSL, contactUniforms } from './ContactShade';
 import { DRAWN_GLSL, drawnUniforms, type DrawnTiles } from './DrawnTiles';
+import { DYE_RISE, DYE_SCALE } from '../terrain/Dye';
 import { FACE_STRIP } from '../terrain/MountainShape';
 import { SEA_GLSL, seaDefines, seaUniforms } from './CloudSea';
 
@@ -90,8 +91,18 @@ const TRAIL_KERNEL_LIGHT_GLSL = /* glsl */ `
     return vec3((e - o) / (2.0 * d), (n - s) / (2.0 * d), (trailH(w) + 0.607 * (n + s + e + o)) / 3.428);
   }`;
 
+/** Cyan-blue dye: the line builders spray along a take-off's edges so it reads in flat light; and how wide it is, m. */
+export const KICKER_DYE = 0x22b4f0, DYE_WIDTH = 0.18;
+const dyeRgb = (): string => { const c = new THREE.Color(KICKER_DYE); return [c.r, c.g, c.b].map((x) => x.toFixed(4)).join(', '); };
+
 const NOISE_GLSL = /* glsl */ `
-  varying float vPiste;
+  #define DYE_WIDE ${DYE_WIDTH.toFixed(3)}
+  // (groomed 0..1, packed and smoothed by hand 0..-1: no corduroy, and on the way to powder none either)
+  varying float vPack;
+  #define vPiste abs(vPack)
+  #define vSmooth smoothstep(0.0, 0.12, -vPack)
+  // Where on a kicker (terrain/Dye, FeaturePlacer.kickerEdge): the way to its lip, to its side walls, and how much there is to mark.
+  varying vec4 vDye;
   varying float vRock;
   varying vec2 vRelief; // x = concavity (+gully / -crest), y = wind/ridge exposure [0..1]
   varying vec3 vSnowWorld;
@@ -298,7 +309,14 @@ const HALL_GLSL = /* glsl */ `uniform vec4 uHallOpen;\nbool inHall(vec2 p, float
 export interface UnderRings { rings: readonly DrawnTiles[]; cell: number; deep: boolean }
 
 /** What PowderPatch gives its material: the terrain vertices under the patch, and how finely to split their cells. */
-export interface PatchTable { table: THREE.DataTexture; cells: number; sub: number; /** Metres between two fine vertices. */ step: number }
+/** Boxes a patch can leave out at a time. */
+export const PATCH_CUTS = 3;
+const NO_CUTS = Array.from({ length: PATCH_CUTS }, () => new THREE.Vector4());
+export interface PatchTable {
+  table: THREE.DataTexture; cells: number; sub: number; /** Metres between two fine vertices. */ step: number;
+  /** Boxes of it that are not drawn: first and last row, first and last column of fine cells. */
+  cuts?: readonly THREE.Vector4[];
+}
 
 /**
  * The patch has no vertices of its own: each one is worked out here from the terrain triangle it
@@ -309,6 +327,8 @@ export interface PatchTable { table: THREE.DataTexture; cells: number; sub: numb
 const PATCH_VERTEX_GLSL = /* glsl */ `
   uniform highp sampler2D uPatchTable;
   uniform ivec2 uPatch; // cells across the patch, and fine cells in each; 0: this is the terrain
+  uniform vec4 uPatchCut[${PATCH_CUTS}];
+  bool patchCut = false; // in a terrain cell that is left out
   vec3 pPosition, pNormal, pColor;
   vec2 pUv, pRelief;
   float pPiste, pRock;
@@ -324,10 +344,16 @@ const PATCH_VERTEX_GLSL = /* glsl */ `
       pPosition = position; pPiste = aPiste; pNormal = normal; pRock = aRock; pColor = color; pUv = uv; pRelief = aRelief;
       return;
     }
-    int across = uPatch.x * uPatch.y + 1;
-    ivec2 g = ivec2(gl_VertexID % across, gl_VertexID / across);
+    // (every terrain cell has its own vertices, so that a cell can be left out whole: no triangle hangs between two)
+    int row = uPatch.y + 1, own = gl_VertexID / (row * row), at = gl_VertexID % (row * row);
+    ivec2 owner = ivec2(own % uPatch.x, own / uPatch.x), g = owner * uPatch.y + ivec2(at % row, at / row);
     ivec2 cell = min(g / uPatch.y, ivec2(uPatch.x - 1));
     vec2 f = vec2(g - cell * uPatch.y) / float(uPatch.y);
+    for (int q = 0; q < ${PATCH_CUTS}; q++) {
+      vec4 cut = uPatchCut[q];
+      vec2 o = vec2(owner) + 0.5;
+      if (o.y > cut.x && o.y < cut.y && o.x > cut.z && o.x < cut.w) patchCut = true;
+    }
     vec4 p = patchMix(0, cell, f), n = patchMix(1, cell, f), c = patchMix(2, cell, f), r = patchMix(3, cell, f);
     pPosition = p.xyz; pPiste = p.w;
     pNormal = n.xyz; pRock = n.w;
@@ -365,7 +391,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v32-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v36-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -397,24 +423,24 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
     Object.assign(shader.uniforms, ICE_SKY); // (glacier ice)
     shader.uniforms.uStrata = STRATA_LEVEL;
     const sink = !under && tr !== null;
-    if (!under) Object.assign(shader.uniforms, { uPatchTable: { value: patch?.table ?? null }, uPatch: { value: new THREE.Vector2(patch?.cells ?? 0, patch?.sub ?? 0) } });
+    if (!under) Object.assign(shader.uniforms, { uPatchTable: { value: patch?.table ?? null }, uPatch: { value: new THREE.Vector2(patch?.cells ?? 0, patch?.sub ?? 0) }, uPatchCut: { value: patch?.cuts ?? NO_CUTS } });
     shader.uniforms.uTrailStep = { value: trailStep };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\n' + (under ? '' : PATCH_VERTEX_GLSL) + '#include <common>\nuniform float uTrailStep;\nvarying float vPiste;\nvarying float vSmooth;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;\nvarying vec2 vSnowNear;' + (sink ? TRAIL_VERTEX_GLSL : '') +
+        'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\nattribute vec4 aDye;\n' + (under ? '' : PATCH_VERTEX_GLSL) + '#include <common>\nuniform float uTrailStep;\nvarying float vPack;\nvarying vec4 vDye;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;\nvarying vec2 vSnowNear;' + (sink ? TRAIL_VERTEX_GLSL : '') +
           (under ? '\nuniform float uSinkUnder;\n' + DRAWN_GLSL + (under.deep ? 'uniform float uHallRim;\n' + HALL_GLSL : '') : ''),
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvSmooth = step(1.5, aPiste);\nvPiste = aPiste - 2.0 * vSmooth;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
+        '#include <begin_vertex>\nvPack = aPiste;\nvDye = aDye;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
           // (A side of the mountain lies tens of kilometres across, where a float knows only steps of 8 mm: about a pixel close by,
           // and its slope from pixel to pixel came out as blocky speckle on the snow.)
           `vSnowNear = vec2(vSnowSL.x - ${FACE_STRIP}.0 * floor(vSnowSL.x / ${FACE_STRIP}.0 + 0.5), vSnowSL.y);\n` +
           (under ? `if (underFiner(vSnowSL, uDrawnVertex)${under.deep ? ' || inHall(vSnowSL, uHallRim)' : ''}) transformed.y -= uSinkUnder;\n` : '') +
           (sink
             ? // The trench is real here: full depth around the rider, fading out before the patch ends.
-              'float sinkY = 0.0;\nif (uPatch.x > 0) {\nvec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nsinkY = trailSoft(sinkXZ, uTrailStep).z * mix(' + TRENCH_POWDER + ', 0.05, vPiste) * (1.0 - clamp(abs(aRock) * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(1.25, 1.75, -aRock)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n}\n'
+              'float sinkY = 0.0;\nif (uPatch.x > 0) {\nvec2 sinkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nsinkY = trailSoft(sinkXZ, uTrailStep).z * mix(' + TRENCH_POWDER + ', 0.05, abs(aPiste)) * (1.0 - clamp(abs(aRock) * 2.5, 0.0, 1.0)) * (1.0 - smoothstep(1.25, 1.75, -aRock)) * (1.0 - smoothstep(uTrailPatch.z, uTrailPatch.w, length(sinkXZ - uTrailPatch.xy)));\ntransformed.y += sinkY;\n}\n'
             : '') +
           'vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldGeoN = normalize(mat3(modelMatrix) * objectNormal);',
       );
@@ -427,11 +453,13 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         '#include <worldpos_vertex>\n#ifdef USE_SHADOWMAP\nworldPosition.y -= sinkY;\n#endif',
       );
     }
+    // (all of the cell's vertices in one point behind the picture's far end: nothing of them is drawn)
+    if (!under) shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nif (patchCut) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + CONTACT_GLSL + TERRAIN_ICE.pars + 'uniform float uTrailStep;\n' + (under && !under.deep ? DRAWN_GLSL + HALL_GLSL : ''))
       .replace(
         '#include <bumpmap_pars_fragment>',
-        'varying float vSmooth;\n' + THREE.ShaderChunk.bumpmap_pars_fragment.replace(/bumpScale \* texture2D/g, 'bumpScale * vPiste * (1.0 - vSmooth) * texture2D'),
+        THREE.ShaderChunk.bumpmap_pars_fragment.replace(/bumpScale \* texture2D/g, 'bumpScale * vPiste * (1.0 - vSmooth) * texture2D'),
       )
       .replace(
         '#include <color_fragment>',
@@ -632,7 +660,16 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           iceGlaze = max(iceGlaze, max(iceAmt, waterAmt));
         }
         // Blue ice tint.
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.89, 0.95, 1.03), iceGlaze * (1.0 - rockAmt) * (1.0 - iceAll) * 0.55);`,
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.89, 0.95, 1.03), iceGlaze * (1.0 - rockAmt) * (1.0 - iceAll) * 0.55);
+        // The blue a crew sprays along a kicker's lip and side edges, in the snow itself: colour in the packed grains, a little
+        // uneven and soft toward the ramp, sharp where the edge is. It has no light of its own.
+        vec2 dyeTo = vDye.xy * ${DYE_SCALE.toFixed(1)} - 1.0; // metres in from the lip and from the sides
+        float dyeAt = min(dyeTo.x, dyeTo.y), dyed = 0.0;
+        if (vDye.z > 0.0) {
+          float dyePx = fwidth(dyeAt), grit = snowNoise(vSnowSL * 9.0);
+          dyed = vDye.z * clamp(dyeAt / max(dyePx, 1e-4) + 0.5, 0.0, 1.0) * (1.0 - smoothstep(DYE_WIDE - 0.05, DYE_WIDE + max(0.03, dyePx), dyeAt + (grit - 0.5) * 0.05));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${dyeRgb()}), dyed * (0.84 + 0.14 * grit));
+        }`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -650,6 +687,22 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>
+          // A kicker's side walls and cut face are lit as the flat cuts they are: smoothed over their corners, they looked melted.
+          // (worked out from how high the wedge stands: where a wall runs out low, its two triangles to a step lie at different
+          // slants, and lit each by its own the wall's end was a row of teeth)
+          vec2 wallX = dFdx(vSnowWorld.xz), wallY = dFdy(vSnowWorld.xz);
+          vec4 inXY = vec4(dFdx(dyeTo), dFdy(dyeTo)); // (each by itself: at the corner of face and wall the smaller one changes over)
+          vec2 inX = dyeTo.x < dyeTo.y ? inXY.xz : inXY.yw;
+          vec3 wallFlat = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+          if (dyeAt < 0.0 && dyeAt > -0.5) {
+            float wallDet = wallX.x * wallY.y - wallX.y * wallY.x;
+            normal = wallFlat;
+            if (abs(wallDet) > 1e-12) {
+              vec2 rise = vec2(inX.x * wallY.y - inX.y * wallX.y, inX.y * wallX.x - inX.x * wallY.x) / wallDet * (vDye.w * ${(2 * DYE_RISE).toFixed(1)});
+              vec3 ground = normalize(vWorldGeoN);
+              normal = normalize((viewMatrix * vec4(ground.xz / max(ground.y, 0.2) - rise, 1.0, 0.0).xzyw).xyz);
+            }
+          }
         float trailCut = 0.0;
         float trailShade = 0.0;
         float trailRim = 0.0;
@@ -873,7 +926,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           // Snow is white: in shade the blue sky would dye it saturated blue. Pull shade toward its own
           // brightness with only a faint cool tint (sunlit snow keeps the warm low sun).
           float shadeLum = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
-          outgoingLight = mix(outgoingLight, shadeLum * vec3(0.95, 0.99, 1.06), (1.0 - sunlit) * 0.78 * (1.0 - rockAmt) * (1.0 - waterAmt));
+          outgoingLight = mix(outgoingLight, shadeLum * vec3(0.95, 0.99, 1.06), (1.0 - sunlit) * 0.78 * (1.0 - dyed) * (1.0 - rockAmt) * (1.0 - waterAmt));
           outgoingLight *= mix(vec3(1.0), vec3(2.9, 2.75, 2.6), sandAmt * (1.0 - sunlit)); // (black rock in the shade is lit by the snow round it)
           float fres = pow(1.0 - ndv, 4.0);
           outgoingLight += vec3(0.07, 0.085, 0.11) * fres * (1.0 - 0.5 * sunlit) * (1.0 - rockAmt * 0.7);
