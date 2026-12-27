@@ -115,7 +115,7 @@ function carve(pos: Float32Array, rings: number, segments: number, seed: number,
 
 const VERT = /* glsl */ `
   invariant gl_Position;
-  attribute vec3 aShade; // x = ray-marched sun visibility, y = sky AO, z = topographic curvature (+gully / -arete)
+  attribute vec3 aShade; // x = ray-marched sun visibility, y = sky AO (+2 on rock towers), z = topographic curvature (+gully / -arete)
   varying vec3 vP;
   varying vec3 vN;
   varying vec3 vShade;
@@ -210,7 +210,8 @@ ${GULLY_GLSL}
     float d = length(vP);
     vec3 V = vP / d;
     float sunVis = vShade.x;
-    float skyAO = vShade.y;
+    bool tower = vShade.y > 1.5; // (a facet of a rock tower: 2 on top)
+    float skyAO = tower ? vShade.y - 2.0 : vShade.y;
     float curv = vShade.z; // > 0 in concave couloirs/cirques, < 0 on convex aretes/ribs
 
     float dip = dot(vP.xz, vec2(0.64, 0.77)) * 0.28 + vP.y;
@@ -289,6 +290,9 @@ ${GULLY_GLSL}
     float aw = max(0.035, fwidth(lie));
     float dust = smoothstep(0.08, 0.5, Ng.y + curv * 0.15) * (1.0 - smoothstep(-0.42, -0.02, stone)) * 0.72;
     float snow = max(smoothstep(-aw, aw, lie), dust);
+    // A tower's ledge (some 16 m wide) seen from its side is soon thinner than a pixel: bright as it is before the
+    // dark wall, it broke into dashes that blinked with every turn of the view. It greys out as it gets that thin.
+    if (tower) snow *= mix(0.3, 1.0, smoothstep(0.4, 1.8, 16.0 * abs(dot(Ng, V)) / (d * length(fwidth(V)))));
 
     // Bump normal from blended rock/snow relief (faded slightly at extreme distance to prevent aliasing).
     // (their slopes are blended, not their heights: the step between the two at the snow line drew a dark
@@ -516,6 +520,7 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
   nrmAll.set(crags.nrm.subarray(0, cv * 3), nv * 3);
   shadeAll.set(shade);
   shadeAll.set(crags.shade.subarray(0, cv * 3), nv * 3);
+  for (let v = nv; v < nv + cv; v++) shadeAll[v * 3 + 1]! += 2; // (marks them as towers for the shader)
   const idxAll = new Uint32Array(idx.length + cv);
   idxAll.set(idx);
   for (let c = 0; c < cv; c++) idxAll[idx.length + c] = nv + c;

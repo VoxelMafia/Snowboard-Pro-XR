@@ -6,9 +6,10 @@ const SECTORS = 36, TURN = Math.PI * 2;
 /**
  * For a ring that stands all round the viewer: sorts its triangles by compass direction and draws only
  * those in view, still in one call (the list stands there twice, so a view across the seam is one stretch too).
+ * `farFirst`: in every direction the furthest are drawn first, so of all drawn over a pixel the nearest is the last.
  */
-export function drawInView(mesh: THREE.Mesh): void {
-  const g = mesh.geometry, at = g.getAttribute('position'), src = g.index!.array, n = src.length / 3;
+export function drawInView(mesh: THREE.Mesh, farFirst = false): void {
+  const g = mesh.geometry, at = g.getAttribute('position'), src = farFirst ? byDistance(g) : g.index!.array, n = src.length / 3;
   const of = new Uint8Array(n), start = new Uint32Array(SECTORS * 2 + 1);
   for (let t = 0; t < n; t++) {
     let x = 0, z = 0;
@@ -36,6 +37,17 @@ export function drawInView(mesh: THREE.Mesh): void {
     const a = (first + SECTORS) % SECTORS;
     g.setDrawRange(start[a]! * 3, (start[a + count]! - start[a]!) * 3);
   };
+}
+
+/** The triangles of a ring, the furthest from its middle first. */
+function byDistance(g: THREE.BufferGeometry): Uint32Array {
+  const at = g.getAttribute('position'), src = g.index!.array, n = src.length / 3, key = new Float64Array(n), out = new Uint32Array(n * 3);
+  // (distance in tenths of a metre and the triangle's number in one figure: sorted as plain numbers, ten times as fast)
+  const N = 2 ** 24;
+  for (let t = 0; t < n; t++) { let far = 0; for (let k = 0; k < 3; k++) far += Math.hypot(at.getX(src[t * 3 + k]!), at.getZ(src[t * 3 + k]!)) / 3; key[t] = -Math.round(far * 10) * N - t; }
+  key.sort();
+  for (let q = 0; q < n; q++) { const t = -key[q]! % N; for (let k = 0; k < 3; k++) out[q * 3 + k] = src[t * 3 + k]!; }
+  return out;
 }
 
 function sectorOf(angle: number): number {

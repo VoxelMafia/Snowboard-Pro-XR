@@ -20,19 +20,18 @@ describe('the far range sorts itself', () => {
     expect(scene(12060)).toBe(scene(12000));
   });
 
-  it('is laid back right after it is drawn: before the sky, behind the snow', () => {
-    const m = range(), back = m.getObjectByName('range-back') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  it('is laid back to the depths of the scene right after it is drawn, the nearest last', () => {
+    const m = range(), back = m.getObjectByName('range-back') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>, g = back.geometry;
     expect(back.renderOrder).toBeGreaterThan(m.renderOrder);
     expect(back.renderOrder).toBeLessThan(-4);
-    expect(back.geometry).toBe(m.geometry);
     expect(back.material.depthFunc).toBe(THREE.AlwaysDepth);
     expect(back.material.colorWrite).toBe(false);
-    const c = Number(back.material.vertexShader.match(/gl_Position\.w \* ([\d.]+);/)![1]);
-    for (let w = 100; w < 15000; w += 77) {
-      const d = stored(F32(w * F32(c)), w);
-      expect(d).toBeLessThan(2 ** 24 - 1);
-      expect(d).toBeGreaterThan(2 ** 24 - 12);
-    }
+    expect(g.index!.count).toBe(m.geometry.index!.count);
+    const at = g.getAttribute('position'), idx = g.index!.array, n = idx.length / 6, away = (t: number): number => { let r = 0; for (let k = 0; k < 3; k++) r += Math.hypot(at.getX(idx[t * 3 + k]!), at.getZ(idx[t * 3 + k]!)) / 3; return r; };
+    // (36 directions one after the other, each from far to near: only from one to the next it goes out again)
+    let out = 0;
+    for (let t = 1; t < n; t++) if (away(t) > away(t - 1) + 0.11) out++;
+    expect(out).toBeLessThanOrEqual(35);
   });
 
   it('on phones is drawn only where nothing solid hides it, and takes its mark away again', () => {
@@ -44,11 +43,12 @@ describe('the far range sorts itself', () => {
     expect(back.renderOrder).toBeGreaterThan(m.renderOrder);
     expect(back.renderOrder).toBeLessThan(21); // (the sky)
     expect(mark.material.depthFunc).toBe(THREE.LessEqualDepth);
+    expect(mark.geometry).toBe(back.geometry);
     expect(mark.material.stencilZPass).toBe(THREE.ReplaceStencilOp);
     expect(own.stencilFunc).toBe(THREE.EqualStencilFunc);
     expect(back.material.stencilZPass).toBe(THREE.ZeroStencilOp);
     // (bit 1 is the powder patch's)
     for (const x of [mark.material, own, back.material]) expect(x.stencilWriteMask & 1).toBe(0);
-    expect(mark.onBeforeRender).toBe(m.onBeforeRender);
+    expect(mark.onBeforeRender).toBe(back.onBeforeRender);
   });
 });
