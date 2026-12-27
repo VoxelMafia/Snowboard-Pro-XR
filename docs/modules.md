@@ -37,6 +37,8 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Driving the snowmobile | `src/app/Driving.ts` | |
 | Flying the helicopter yourself | `src/app/Flying.ts` | |
 | The helicopter behind the menu and on the way down, its board in the headset | `src/app/HeliMenu.ts` | |
+| What lives beside the ride: running snow, sleds and snowcat, lifts, tunnel lamps, ice walls, northern lights | `src/app/Scenery.ts` | |
+| Looking about with the mouse, and steering by it | `src/app/Looking.ts` (the headset: `src/vr`) | |
 | Friends: what is sent, bumping, the jump to a friend | `src/app/Friends.ts` (`crew` in main.ts) | |
 | Snow thrown up, ripples, sparks, the track the board cuts | `src/app/SnowThrown.ts` | |
 | Glow of board and jacket, its light on the snow, headlamp | `src/app/Glow.ts` | |
