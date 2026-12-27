@@ -30,7 +30,7 @@ export const GLACIER_LINE: LineDef = {
       ],
     },
     { part: 'leg', way: { kind: 'calm', path: [[2070, -20], [2098, -14.1], [2158, -14.1], [2170, -17.1], [2202, -31.9], [2226, -36.9], [2542, -37], [2560, -40]] } },
-    // Into the Heart: down through the snow, everybody by the same mouth, a little left of its middle: so the lights inside only ever bend right.
+    // Into the Heart: down through the snow, everybody by the same mouth, a little left of its middle.
     { part: 'leg', way: { kind: 'calm', level: 'under', path: [[2560, -40], [2604, -44.5], [2640, -46.5], [2690, -48.5]] } },
     {
       // In the hall (terrain/halls/Heart.ts): left the smooth way, middle the kicker into its own mouth, right up the wall. Out in the open between the rails, and together again.
