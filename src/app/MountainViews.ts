@@ -10,6 +10,7 @@ import type { FeaturePlacer } from '../terrain/FeaturePlacer';
 import { MountainClient, type MountainConfig } from '../terrain/MountainClient';
 import { FACES } from '../terrain/MountainShape';
 import { bareDecorate, type World } from '../terrain/MountainWorld';
+import { adoptStart } from '../terrain/StartSections';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
 import type { QualityProfile } from '../vr/QualityProfile';
 
@@ -20,11 +21,13 @@ export interface MountainViewDeps {
   world: World; spline: SlopeSpline; features: FeaturePlacer; terrain: ChunkGenerator; trailMap: TrailMap; carSave: CarSave;
   decorate: NonNullable<ConstructorParameters<typeof ChunkGenerator>[1]['decorate']>;
   decorateSteps: NonNullable<ConstructorParameters<typeof ChunkGenerator>[1]['decorateSteps']>;
+  /** The sections round the start as the build laid them out, for this very mountain; or empty. */
+  laid: string;
 }
 
 /** The ground the rider sees: near and far terrain rings, the mountain threads, rails and kickers. */
 export function buildMountainViews(deps: MountainViewDeps) {
-  const { scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps } = deps;
+  const { scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps, laid } = deps;
   const mountain = world.shape !== null, faces = mountain ? FACES : 1, desktop = quality.name === 'desktop';
   const terrainView = new TerrainRenderer(terrain, features, {
     seed, ahead: quality.nearAhead, cell: quality.nearCell, visualWidth: quality.nearWidth, treesPerChunk: quality.nearTrees,
@@ -80,7 +83,8 @@ export function buildMountainViews(deps: MountainViewDeps) {
   // The mountain is built on threads of its own, one per ring, and the near one also makes the ground
   // physics rides on. (?threads=0: all of it on the riding thread, as in browsers without workers.)
   features.attach(terrain);
-  const mountains = params.get('threads') === '0' || typeof Worker === 'undefined' ? [] : [new MountainClient({ seed, cell: 1, width: 200, loose: true, grid: terrainView.grid, mountain })];
+  if (laid) adoptStart(features, laid);
+  const mountains = params.get('threads') === '0' || typeof Worker === 'undefined' ? [] : [new MountainClient({ seed, cell: 1, width: 200, loose: true, grid: terrainView.grid, mountain, laid })];
   if (mountains[0]) {
     mountains[0].serve(terrain);
     terrainView.source = mountains[0];
@@ -93,7 +97,7 @@ export function buildMountainViews(deps: MountainViewDeps) {
       view.helpers = more;
       mountains.push(lead, ...more);
     };
-    if (farView) ring(farView, farTerrain, { seed, cell: quality.farCell, width: 800, loose: false, grid: farView.grid, mountain });
+    if (farView) ring(farView, farTerrain, { seed, cell: quality.farCell, width: 800, loose: false, grid: farView.grid, mountain, laid });
     if (wholeView) ring(wholeView, wholeTerrain!, { seed, cell: wholeCell, width: wholeTile, loose: false, grid: wholeView.grid, mountain, whole: wholeTile });
   }
   const railView = new RailRenderer(features, quality.name === 'desktop' ? 16 : 12, quality.name === 'desktop');

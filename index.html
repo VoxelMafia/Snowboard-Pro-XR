@@ -83,18 +83,15 @@
     try { const k = JSON.parse(localStorage.getItem(KEEP)); if (k.run > 0 && k.build > 0 && k.first > 0) ({ run, build, first } = k); } catch { /* none kept */ }
 
     // --- Snow in the air: a tile each for the far and the near flakes, sliding by its own size over and over ---
+    // (as an SVG: drawn on a canvas and read back as a PNG, the first canvas of the page held everything up for half a second)
     const flakes = (el, wide, high, n, from, to) => {
-      const c = document.createElement('canvas'), g = c.getContext('2d');
-      c.width = wide; c.height = high;
+      let all = '';
       for (let i = 0; i < n; i++) {
-        const r = from + (to - from) * Math.random() ** 2, x = Math.random() * wide, y0 = Math.random() * high;
-        for (const dx of [-wide, 0, wide]) for (const dy of [-high, 0, high]) {
-          const f = g.createRadialGradient(x + dx, y0 + dy, 0, x + dx, y0 + dy, r);
-          f.addColorStop(0, `rgba(255, 255, 255, ${0.5 + 0.5 * (i % 5) / 4})`); f.addColorStop(0.35, 'rgba(255, 255, 255, .45)'); f.addColorStop(1, 'rgba(255, 255, 255, 0)');
-          g.fillStyle = f; g.fillRect(x + dx - r, y0 + dy - r, 2 * r, 2 * r);
-        }
+        const r = from + (to - from) * Math.random() ** 2, x = r + Math.random() * (wide - 2 * r), y0 = r + Math.random() * (high - 2 * r);
+        all += `<circle cx="${x.toFixed(1)}" cy="${y0.toFixed(1)}" r="${r.toFixed(1)}" fill="url(#f)" opacity="${0.5 + 0.5 * (i % 5) / 4}"/>`;
       }
-      el.style.background = `url(${c.toDataURL()})`;
+      const glow = '<radialGradient id="f"><stop stop-color="#fff"/><stop offset=".35" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>';
+      el.style.background = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${wide}" height="${high}">${glow}${all}</svg>`)}")`;
     };
     flakes($('.snow'), 512, 512, 34, 1.4, 3); flakes($('.near'), 768, 768, 24, 2.5, 6.5);
     if (img.complete && img.naturalWidth) img.style.opacity = 1; else img.onload = () => { img.style.opacity = 1; };
