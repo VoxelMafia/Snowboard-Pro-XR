@@ -106,7 +106,7 @@ export interface Woods {
  * squared: the pull along the rope is the same everywhere, so twice the span hangs four times as deep).
  * Most riders go up: that rope carries more. And how far from a tower's middle it lies on the wheels, m.
  */
-const SPAN = 16, HANGS = [0.00034, 0.00044] as const, WHEELS = 2;
+const SPAN = 16, HANGS = [0.00042, 0.00055] as const, WHEELS = 2;
 /** The rope bends down over a tower by at least this much (rise per metre), or it would lift off the wheels. */
 const PRESS = 0.03;
 /** A tower may be this part lower than usual. */
