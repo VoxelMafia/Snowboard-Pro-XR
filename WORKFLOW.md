@@ -6,7 +6,8 @@ Several Claude threads work on this game at once. These rules keep them from tri
    `F:\SnowboardProXR` only mirrors `origin/master`; nobody commits on it.
 2. **One branch and one worktree per thread.** Start from the latest integration:
    `git fetch origin && git worktree add -b claude/project-thread-<id> ../SnowboardProXR-<topic> origin/integration`.
-   Link packages instead of installing: `New-Item -ItemType Junction -Path <worktree>\node_modules -Target F:\SnowboardProXR\node_modules`.
+   Install its own packages there (`npm ci`). Never link `node_modules` by junction or symlink: on 16 December 2026
+   deleting a folder with such a link emptied the shared packages of every thread.
 3. **Stage by explicit path.** `git add src/foo.ts tests/foo.test.ts`, never `git add -A` or `.`; other threads'
    files may sit in the same tree.
 4. **Only the publish thread merges** into integration and pushes master and Pages. Other threads hand their
@@ -14,7 +15,7 @@ Several Claude threads work on this game at once. These rules keep them from tri
 5. **Rebase before handing over** if integration moved: `git fetch origin && git rebase origin/integration`.
 6. **Keep main.ts thin.** A new feature is one file in `src/extras/` and does not touch main.ts at all; who owns what
    stands in `docs/modules.md`.
-7. **Never recursive-delete a worktree that holds a `node_modules` junction.** Remove the junction first with
-   `rmdir <worktree>\node_modules` (no `/s`), then `git worktree remove`. `F:\hcint` and `F:\hc95` belong to the
+7. **Look for links before deleting a worktree.** An old one may still hold a `node_modules` junction: remove that first
+   with `cmd /c rmdir <worktree>\node_modules` (no `/s`), then `git worktree remove`. `F:\hcint` and `F:\hc95` belong to the
    publish thread: leave them alone.
 8. **Dev server ports:** Darius plays the frozen build on 5173; threads pick their own free port.
