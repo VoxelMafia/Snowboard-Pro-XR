@@ -132,6 +132,20 @@ export function drawAhead(scene: THREE.Scene, without: readonly THREE.Object3D[]
   }
 }
 
+/** Once the graphics card is through with all it was given so far. (Not longer than `most` ms: a lost one never answers.) */
+export function drawnOut(r: THREE.WebGLRenderer, most = 3000): Promise<void> {
+  const gl = r.getContext() as WebGL2RenderingContext, sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), until = performance.now() + most;
+  gl.flush();
+  return new Promise((done) => {
+    const ask = (): void => {
+      if (sync && gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() < until) { setTimeout(ask, 10); return; }
+      gl.deleteSync(sync);
+      done();
+    };
+    setTimeout(ask, 10);
+  });
+}
+
 /**
  * The same for a second way of drawing, straight to the display (what VR does), while the game goes on being drawn the
  * first way (through PostFX): nothing is hidden, because the picture uses other shaders than those compiled here.

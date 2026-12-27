@@ -9,7 +9,7 @@ import type { PostFX } from '../render/PostFX';
 import type { RiderModel } from '../render/RiderModel';
 import type { RiderShadow } from '../render/RiderShadow';
 import type { TrailMap } from '../render/TrailMap';
-import { drawAhead, warmScene, type Warming } from '../render/WarmShaders';
+import { drawAhead, drawnOut, warmScene, type Warming } from '../render/WarmShaders';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
 import { sectionsRound } from '../terrain/StartSections';
@@ -89,8 +89,8 @@ export function startGame(deps: StartDeps): void {
   const snowLit = new Promise<void>((first) => { restLit = new Promise((rest) => { shadersLit = warm(snowFirst, true, { first, rest, tell: (done) => { ready.shaders = done; } }); }); });
   // (the clothes come over the net, after the round above has begun: a round of their own)
   const clothesLit = riderModel.ready.then(() => Promise.all([warm([riderModel.root], false), ownShade?.warm(renderer)]));
-  // (all of it is drawn once before the first picture, which else stands still for it; with the snow, where that is there already)
-  const drawnOnce = Promise.all([restLit!, clothesLit]).then(() => { if (waiting) drawAhead(scene, snowThere ? [] : snowFirst, () => { if (post) post.render(0); else renderer.render(scene, camera); loading.mark('drawn ahead'); }); }).catch(console.error);
+  // (all of it is drawn once before the first picture, which else stands still for it; with the snow, where that is there already. The start waits until the graphics card is through with it: else the work is only put off into the first pictures)
+  const drawnOnce = Promise.all([restLit!, clothesLit]).then(() => { if (!waiting) return; drawAhead(scene, snowThere ? [] : snowFirst, () => { if (post) post.render(0); else renderer.render(scene, camera); loading.mark('drawn ahead'); }); return drawnOut(renderer).then(() => loading.mark('drawn')); }).catch(console.error);
   sound.prepare();
   void snowLit.then(() => { snowThere = true; loading.mark('snow shaders'); });
   void Promise.race([Promise.all([shadersLit!, drawnOnce, trailMap.warm(renderer), ownShade?.warm(renderer)]).then(() => loading.mark('all shaders')), Promise.all([snowLit, later(6000)]), later(15000)])
