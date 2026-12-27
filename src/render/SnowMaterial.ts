@@ -720,6 +720,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
               vec3 ground = normalize(vWorldGeoN);
               normal = normalize((viewMatrix * vec4(ground.xz / max(ground.y, 0.2) - rise, 1.0, 0.0).xzyw).xyz);
             }
+            nonPerturbedNormal = normal; // (what the sun is measured by below)
           }
         float trailCut = 0.0;
         float trailShade = 0.0;
@@ -907,7 +908,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           'getDirectionalLightInfo( directionalLight, directLight );',
           'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= 1.0 - smoothstep(0.1, 0.6, -vRelief.y);\n' +
           // (Nor down in a track on a slope turned away from the sun: its wall may face the sun, the snow round it is in the way.)
-          '\t\tfloat sunOn = dot(normalize(vWorldGeoN), uSnowSun);\n' +
+          '\t\tfloat sunOn = dot(nonPerturbedNormal, directLight.direction);\n' +
           '\t\tdirectLight.color *= 1.0 - min(1.0, trailCut * 4.0) * (1.0 - smoothstep(0.0, 0.14, sunOn));\n' +
           // (Nor on the small shapes of such a slope, grain and ripples: each stands in the shade of the next. Lit all the
           // same they were harsh speckles on the dark snow, and the shadow map's own steps showed on them as fine lines.)

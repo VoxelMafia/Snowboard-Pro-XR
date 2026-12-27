@@ -32,6 +32,8 @@ const THIN = 5;
 const BY_MOUTH = 18, BEFORE = 70, AFTER = 100;
 /** A wall is open where it would hold a rider in a dip deeper than this, m; past a seam it is taken to go on for so far. */
 const DAM = 1.6, ON = 24;
+/** ...and where the snow falls against it steeper than the first, while along its foot it falls less than the second. */
+const INTO = 0.7, LEVEL = 0.12;
 /** Most lines of rail in a section. */
 const LINES = 3;
 
@@ -179,8 +181,10 @@ export class CanyonFace extends WalledFace {
         // (in a bend, or where another wall is near, a little farther off)
         let s = 0, l = 0;
         for (let more = 0; more <= 6 && (more === 0 || solid(s, l)); more += 1.5) { const off = side * (p.w / 2 + FOOT + 0.5 + more); s = p.s - ((b.l - a.l) / d) * off; l = p.l + ((b.s - a.s) / d) * off; }
-        return { s, l, y: snow(s, l) };
+        const long = Math.hypot(s - p.s, l - p.l) || 1;
+        return { s, l, y: snow(s, l), up: snow(s + ((s - p.s) / long) * 4, l + ((l - p.l) / long) * 4) - snow(s, l) };
       });
+      this.trough(path, foot, gaps);
       for (let i = 0; i < foot.length; i++) {
         const { s, l, y } = foot[i]!;
         if ((i > 0 && foot[i - 1]!.y < y) || (i + 1 < foot.length && foot[i + 1]!.y <= y) || solid(s, l)) continue;
@@ -197,6 +201,18 @@ export class CanyonFace extends WalledFace {
       }
     }
     return gaps;
+  }
+
+  /**
+   * Where a steep slope falls straight against a wall and its foot runs on level, whoever slides down there lies in a trough with
+   * no way on but back up. There too the wall is open.
+   */
+  private trough(path: readonly Point[], foot: readonly { s: number; l: number; y: number; up: number }[], gaps: Point[]): void {
+    const level = (i: number): boolean => {
+      const a = foot[Math.max(0, i - 2)]!, b = foot[Math.min(foot.length - 1, i + 2)]!;
+      return foot[i]!.up > 4 * INTO && Math.abs(a.y - b.y) < LEVEL * Math.hypot(a.s - b.s, a.l - b.l);
+    };
+    for (let i = 0; i < foot.length; i++) if (level(i) && (i === 0 || i === foot.length - 1 || (level(i - 1) && level(i + 1)))) gaps.push(path[i]!);
   }
 
   /** How high its rock stands so far down. */

@@ -36,13 +36,13 @@ export function writeWorker(out, left = new Set()) {
  * @returns {import('vite').Plugin}
  */
 export function offline({ keep = process.env.OFFLINE !== 'no' } = {}) {
-  let root = '', out = '';
+  let root = '', out = '', base = '/';
   /** What the game itself never asks for: the two showcase pages' own parts, and the headset emulator for tests. */
   const left = new Set();
   return {
     name: 'offline', apply: 'build', enforce: 'post',
     config: () => ({ define: { 'import.meta.env.VITE_KEEP': JSON.stringify(keep ? 'yes' : 'no') } }),
-    configResolved(c) { root = c.root; out = path.resolve(c.root, c.build.outDir); },
+    configResolved(c) { root = c.root; base = c.base; out = path.resolve(c.root, c.build.outDir); },
     generateBundle(_, bundle) {
       left.clear();
       const entry = (html) => Object.values(bundle).find((c) => c.type === 'chunk' && c.isEntry && c.facadeModuleId?.replaceAll('\\', '/').endsWith(`/${html}`))?.fileName;
@@ -59,7 +59,11 @@ export function offline({ keep = process.env.OFFLINE !== 'no' } = {}) {
         // The mountain's thread holds everything that shapes the ground: two games with the same one ride the same snow.
         const world = Object.keys(bundle ?? {}).map((f) => /MountainWorker-([\w-]+)\.js$/.exec(f)?.[1]).find(Boolean);
         if (!world) throw new Error('offline: no MountainWorker in the build, so rooms cannot tell versions apart');
-        return [{ tag: 'meta', attrs: { name: 'version', content: `${world} ${madeAt(root)}` }, injectTo: 'head' }];
+        const ask = fs.readFileSync(new URL('./ask.js', import.meta.url), 'utf8').replace(/^\s*\/\/.*\r?\n/gm, '');
+        return [
+          { tag: 'meta', attrs: { name: 'version', content: `${world} ${madeAt(root)}` }, injectTo: 'head' },
+          ...(keep ? [{ tag: 'script', children: `{ const BASE = ${JSON.stringify(base)};\n${ask}}`, injectTo: 'head' }] : []),
+        ];
       },
     },
     closeBundle() { if (keep) writeWorker(out, left); else fs.copyFileSync(new URL('./retire.js', import.meta.url), path.join(out, 'sw.js')); },
