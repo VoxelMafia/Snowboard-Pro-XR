@@ -176,6 +176,8 @@ export interface PhysicsConfig {
    * 0.7 = 1.7 times). It comes in with the edge angle, so a light steer stays the calm correction it was.
    */
   carveForce: number;
+  /** How quickly that force builds up in a held turn, 1/s: a turn begins softly and closes as the rider leans into it. */
+  carveBuild: number;
   /** How fast the body falls into the turn and comes over to the other side, 1/s. */
   bodyLean: number;
   /** Gentle help onto rails and logs, metres: how far beside one the board still finds it and is eased onto its line (0 = only what it really touches). */
@@ -255,6 +257,7 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   airHold: 1,
   legWork: 0,
   carveForce: 0,
+  carveBuild: 5,
   bodyLean: 10,
   railAssist: 0,
   railLineAssist: 0,
@@ -336,14 +339,17 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
 /**
  * Strong turns (Darius 2026-12-27: "turning more direct, more responsive, more powerful, faster, stronger turns"; ?turns=1).
  * Racers and hard carvers stand about 3 g; the board held under 2, so at 70 km/h a turn took over a second to come round.
+ * His word on the first version, at 3 g and all of it at once: "little bit too less fluent and too strong too nervous".
+ * So it is about 2.4 g now, and builds up through the turn instead of being there from the start.
  */
 export const STRONG_TURNS: PhysicsConfig = {
   ...ARCADE_PHYSICS,
-  carveForce: 0.6,
-  bodyLean: 14,
-  edgeRate: 15,
-  edgeEase: 28,
-  yawSlew: 36,
+  carveForce: 0.35,
+  carveBuild: 3.5,
+  bodyLean: 11,
+  edgeRate: 10,
+  edgeEase: 20,
+  yawSlew: 18,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -587,6 +593,8 @@ export class SnowboardPhysics {
   readonly body: RiderBody;
   /** 0..1 how hard the edge is driven into a strong turn (cfg.carveForce); the snow flies further for it. */
   drive = 0;
+  /** The same without regard to speed: how far the turn's force has built up. */
+  private press = 0;
   /** How hard the rider's legs are working (workout / training read-out). */
   readonly effort = new Effort();
   /** 0..1 edge chatter: a hard-loaded edge skipping on ice or crust (sound, rumble and model hook). */
@@ -701,7 +709,7 @@ export class SnowboardPhysics {
     this.projectOnPlane(s.forward, this.gs.normal).normalize();
     s.velocity.copy(s.forward).multiplyScalar(speed);
     s.edgeAngle = 0;
-    this.edgeVel = 0;
+    this.edgeVel = this.press = this.drive = 0;
     this.soaking = false;
     s.grounded = true;
     s.crashed = false;
@@ -1130,8 +1138,11 @@ export class SnowboardPhysics {
     const bite = biteT * biteT * (3 - 2 * biteT);
     // Driven deep onto its edge the board takes more than its grip says (carveForce).
     const deepT = Math.max(0, Math.min(1, (Math.abs(s.edgeAngle) - 0.05) / 0.7));
-    this.drive = c.carveForce > 0 ? deepT * deepT * (3 - 2 * deepT) * Math.min(1, speed / 10) : 0;
-    const force = 1 + c.carveForce * deepT * deepT * (3 - 2 * deepT);
+    // It builds up through the turn, and is let go of quicker than it came.
+    const deep = c.carveForce > 0 ? deepT * deepT * (3 - 2 * deepT) : 0;
+    this.press += (deep - this.press) * Math.min(1, dt * (deep > this.press ? c.carveBuild : 12));
+    this.drive = this.press * Math.min(1, speed / 10);
+    const force = 1 + c.carveForce * this.press;
     let decel = (surf.base * gn + surf.plough * speed * speed + this.deepSnow(lead, speed, dt, slip)) * c.snowDrag + c.drag * speed * speed;
     // Charging: weight toward the leading end, low over the nose, lets the board run.
     decel *= 1 - c.leanGlide * Math.max(0, Math.min(1, lead / 0.4));

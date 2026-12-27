@@ -391,7 +391,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v36-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v37-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -480,6 +480,9 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         // The open snow surface, not a tunnel's walls, vault or deep floor (those come dimmed in the
         // vertex colour and turn away from the sky): only the open surface carries board tracks.
         float snowTop = smoothstep(0.55, 0.8, vColor.b) * smoothstep(0.15, 0.45, vWorldGeoN.y);
+        // (A hall's floor is too bright for that to tell. What lies or blows on the snow over a roof, boot prints and the wind's
+        // wisps, stays out from under it.)
+        float underSky = 1.0 - smoothstep(1.2, 2.0, vRelief.x);
         float iceGlaze = smoothstep(0.78, 0.98, vRelief.y) * (1.0 - vPiste) * clamp(-vRelief.x * 0.45 + 0.45, 0.0, 1.0) * 0.2; // a hint only: it snowed on the ridges too
         #ifndef SNOW_DETAIL
         {
@@ -716,7 +719,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           float trailA = texelFetch(uTrailMap, clamp(ivec2(((vSnowWorld.xz - uTrailCenter) / uTrailSize + 0.5) * vec2(trailN)), ivec2(0), trailN - 1), 0).a;
           float snowTopT = trailA > 0.5
             ? (1.0 - smoothstep(2.0, 3.5, abs(vSnowWorld.y - uTrailLevel + ${TRAIL_Y0}.0 - trailA))) * smoothstep(0.15, 0.45, vWorldGeoN.y)
-            : snowTop;
+            : snowTop * underSky;
           // Board tracks: a trough up to ~90 cm deep in powder, a few cm on corduroy; none in rock or water, nor on walls and ceilings.
           float dry = (1.0 - rockAmt) * (1.0 - waterAmt) * (1.0 - iceAll); // (no trench in hard ice)
           float depthM = mix(${TRENCH_POWDER}, 0.05, vPiste) * dry * snowTopT;
@@ -960,7 +963,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           // Snow wind: in gusts, fine snow runs over the ground in long, winding wisps. It lies as a pale
           // veil over the snow's own shapes, takes the light of the place it passes, and is thickest seen flat.
           float driftD = length(cameraPosition - vSnowWorld);
-          float driftOn = (1.0 - rockAmt) * (1.0 - waterAmt) * snowTop * (1.0 - smoothstep(60.0, 190.0, driftD));
+          float driftOn = (1.0 - rockAmt) * (1.0 - waterAmt) * snowTop * underSky * (1.0 - smoothstep(60.0, 190.0, driftD));
           if (driftOn > 0.01) {
             vec2 wp = vec2(dot(vSnowSL, WIND), WIND.x * vSnowSL.y - WIND.y * vSnowSL.x);
             float gust = smoothstep(0.38, 0.66, snowNoise(vec2((wp.x - uWindTime * 6.0) / 38.0, wp.y / 21.0)));

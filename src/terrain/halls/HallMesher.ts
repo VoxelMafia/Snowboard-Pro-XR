@@ -1,6 +1,6 @@
 import { SurfaceNets, smooth01, type TunnelBuffers, type TunnelTile } from '../SurfaceNets';
-import { HALL_DUSK, hallGrain, iceSkin } from '../TunnelMesher';
-import { type Cave, caveField, caveFloor, type Lane, read, wide, wayAt, type WayName } from './Cave';
+import { HALL_DUSK, HALL_ICE, hallGrain, iceSkin } from '../TunnelMesher';
+import { type Cave, caveCrease, caveField, caveFloor, type Lane, read, wide, wayAt, type WayName } from './Cave';
 import { deepRows, fromCuts } from './HallCuts';
 import { lightRoof, offMiddle, roofLight } from './RoofLight';
 
@@ -43,7 +43,7 @@ export function hallPieces(c: Cave, cell: number): number { const [a, b] = deepR
  * out up there neither costs it anything nor changes it.
  */
 export class HallMesher extends SurfaceNets {
-  protected override thin = true;
+  protected override twoLights = false;
   private c!: Cave;
   private bottom = 0;
 
@@ -60,6 +60,10 @@ export class HallMesher extends SurfaceNets {
   }
 
   protected F(s: number, l: number, yr: number): number { const y = this.base(s) + yr, run = this.bottom; return caveField(this.c, s, l, y, run + HIGH, run); }
+  /** The foot of the walls: with its corners beside it, the line between snow and ice ran in saw teeth. */
+  protected override edge(s: number, l: number, yr: number): number { const y = this.base(s) + yr; return caveCrease(this.c, s, l, y, this.bottom); }
+  /** (Toward the open cuts, whose mesh is the tiles' and knows no such line, it lets go bit by bit.) */
+  protected override hold(s: number): number { return smooth01((fromCuts(this.c, s - this.c.sa) - 4) / 24); }
   protected override plain(): boolean { return false; }
 
   /** Piece k of the hall. */
@@ -96,7 +100,7 @@ export class HallMesher extends SurfaceNets {
   protected paint(o: TunnelBuffers, v: number, s: number, l: number, _y: number, yr: number): void {
     const u = s - this.c.sa, y = this.base(s) + yr, run = this.bottom;
     o.uv[v * 2] = hallGrain(l, yr) / 4; o.uv[v * 2 + 1] = s / 4;
-    iceSkin(o, v, HIGH, 1, smooth01((fromCuts(this.c, u) - 3) / 16), y - caveFloor(this.c, s, l, y, run + HIGH, run), HALL_DUSK);
+    iceSkin(o, v, HIGH, 1, smooth01((fromCuts(this.c, u) - 3) / 16), y - caveFloor(this.c, s, l, y, run + HIGH, run), HALL_DUSK, HALL_ICE);
     const x = l - this.c.l, over = yr + read(this.c.ways[0]!.lane.f, u);
     lightRoof(o.relief, o.rock, v, roofLight(this.c, u, x, over));
     this.mouths(o, v, u, x, over);
