@@ -27,6 +27,8 @@ export interface Rail {
   surface: RailSurface;
   /** A free-standing steel tube (crazy rails): solid to a body passing at its height, not only a slide. */
   solid: boolean;
+  /** A fallen trunk: how much thicker than a tube it is, m. A body passing at its height is turned aside by it too (0: nothing to run into). */
+  thick: number;
   /** The old ropeway's cable: how high its lower end hangs on a pylon, and its upper one by the ruined station's crib, m over the snow (0 = none there). */
   mast?: { end: number; crib: number };
 }
@@ -54,7 +56,7 @@ export function makeRail(id: number, kind: 'rail' | 'box', a: Vector3, b: Vector
     length,
     friction: kind === 'box' ? 0.07 : 0.045,
     capture: kind === 'box' ? 0.4 : 0.28,
-    line: 0, piece: 0, pieces: 1, next: null, prev: null, surface: 'metal', solid: false,
+    line: 0, piece: 0, pieces: 1, next: null, prev: null, surface: 'metal', solid: false, thick: 0,
   };
 }
 

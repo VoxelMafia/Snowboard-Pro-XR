@@ -1928,9 +1928,9 @@ export class SnowboardPhysics {
       // (from the air a line is found from further below and above too: a transfer across a gap
       // comes in on the last rail's line, which the next one need not continue exactly)
       const air = r.line !== 0 && !s.grounded;
-      // (a tube a little above the board pops the rider up onto it: under it at knee height, the
+      // (a tube or a trunk a little above the board pops the rider up onto it: under it at knee height, the
       // board takes it instead of the shins going through it)
-      if (dy < (air ? -0.7 : r.solid ? -TUBE_POP : -0.45) || dy > (air ? 0.6 : 0.35)) continue;
+      if (dy < (air ? -0.7 : r.solid || r.thick > 0 ? -TUBE_POP : -0.45) || dy > (air ? 0.6 : 0.35)) continue;
       // The board reaches as far to the side as it lies across: its edges when straight, nose and tail when turned.
       const across = Math.abs(-s.forward.x * dz + s.forward.z * dx);
       if (Math.abs(side) > Math.max(r.capture, 0.6 * across) + reach) continue;
@@ -1944,6 +1944,7 @@ export class SnowboardPhysics {
    * and the head) is turned aside around it, never drawn riding through it. Within 0.9 m of its line
    * the rider is eased out sideways, and held at least 0.4 m clear. Higher up the rider cruises under
    * it; lower down the board meets it (a lock, or an ollie over).
+   * A fallen trunk raised off the snow turns a rider aside the same way, by as much more as it is thicker.
    */
   private bumpTubes(dt: number): void {
     if (!this.rails) return;
@@ -1952,7 +1953,7 @@ export class SnowboardPhysics {
     const base = s.position.y + (s.grounded ? this.sinkDistance : 0);
     for (let i = 0; i < list.length; i++) {
       const r = list[i]!;
-      if (!r.solid) continue;
+      if (!r.solid && r.thick === 0) continue;
       const dirH = Math.hypot(r.dir.x, r.dir.z);
       if (dirH < 1e-6) continue;
       const dx = r.dir.x / dirH, dz = r.dir.z / dirH;
@@ -1960,19 +1961,23 @@ export class SnowboardPhysics {
       const alongH = px * dx + pz * dz, lenH = r.length * dirH;
       if (alongH < -0.15 || alongH > lenH + 0.15) continue;
       const h = r.a.y + r.dir.y * Math.max(0, Math.min(r.length, alongH / dirH)) - base;
-      if (h < BUMP_LOW || h > BUMP_HIGH) continue;
-      const side = -px * dz + pz * dx, d = Math.abs(side);
-      if (d >= BUMP_SOFT) continue;
+      // (whoever rides along a trunk no higher than the knees gets up onto it: see tryRailLock)
+      const vh = Math.hypot(s.velocity.x, s.velocity.z), onto = r.thick > 0 && Math.abs(s.velocity.x * dx + s.velocity.z * dz) >= vh * Math.cos(40 * DEG);
+      if (h < (onto ? TUBE_POP : BUMP_LOW) || h > BUMP_HIGH + r.thick) continue;
+      const side = -px * dz + pz * dx, d = Math.abs(side), soft = BUMP_SOFT + r.thick, hard = BUMP_HARD + r.thick;
+      if (d >= soft) continue;
       // (dead on its line: out to the side the rider is already heading for)
       const vSide = -s.velocity.x * dz + s.velocity.z * dx;
       const sgn = d > 0.01 ? Math.sign(side) : vSide !== 0 ? Math.sign(vSide) : 1;
       // Turned aside: the sideways speed builds the deeper in, and never toward the tube.
-      const want = sgn * (BUMP_SOFT - d) * 6;
+      const want = sgn * (soft - d) * 6;
       const dv = sgn > 0 ? Math.max(0, Math.min(want - vSide, 40 * dt)) : Math.min(0, Math.max(want - vSide, -40 * dt));
       s.velocity.x -= dz * dv;
       s.velocity.z += dx * dv;
-      if (d < BUMP_HARD) {
-        const corr = sgn * BUMP_HARD - side;
+      if (d < hard) {
+        let corr = sgn * hard - side;
+        // (come down on it from the air: eased out of a trunk, not set down beside it in one step)
+        if (r.thick > 0) { const most = (12 + Math.abs(vSide)) * dt; corr = Math.max(-most, Math.min(most, corr)); }
         s.position.x -= dz * corr;
         s.position.z += dx * corr;
       }

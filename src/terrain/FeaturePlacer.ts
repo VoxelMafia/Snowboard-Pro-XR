@@ -149,6 +149,8 @@ const MONSTER_PACKED = 0.22;
 const RAIL_CACHE = 1024;
 /** How much steeper (rise per metre) a crazy tube may fall from one piece to the next. */
 const TUBE_BEND = 0.22;
+/** What a fallen trunk (0.17 to 0.27 m in radius) is thicker than a tube, m. */
+const TRUNK = 0.12;
 export const PROP_RADIUS = 0.9;
 /** Of the trees a face would have, the canyon side keeps this part. */
 const FEW_PINES = 0.22;
@@ -2968,6 +2970,7 @@ export class FeaturePlacer implements RailProvider {
       const look = ps[i]!.look ?? 'trunk';
       rail.surface = look === 'trunk' || look === 'pasture' ? 'wood' : 'metal';
       rail.solid = look === 'tubeOrange' || look === 'tubePurple';
+      if (look === 'trunk') rail.thick = TRUNK;
       if (look === 'cable' && (i === 0 || ps[i]!.topEnd > 5)) rail.mast = { end: ps[i]!.topEnd > 5 ? ps[i]!.topEnd : 0, crib: i === 0 ? ps[i]!.topStart : 0 };
       rails.push(rail);
       if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
@@ -3004,7 +3007,7 @@ export class FeaturePlacer implements RailProvider {
       a.y += up; b.y += up * 0.5;
     }
     const rail = makeRail(f.id, f.kind, a, b);
-    if (f.natural) rail.surface = 'wood'; // (a fallen tree; park rails and boxes are steel)
+    if (f.natural) { rail.surface = 'wood'; if (!f.stump) rail.thick = TRUNK; } // (a fallen tree; park rails and boxes are steel)
     if (this.railCache.size > RAIL_CACHE) this.railCache.delete(this.railCache.keys().next().value!);
     this.railCache.set(f.id, rail);
     return rail;
