@@ -7,8 +7,8 @@ import { merge, paint, standIn } from './Models';
 
 /** Tunnel systems drawn with their props at once (one slot each). */
 const SLOTS_DESKTOP = 4, SLOTS_QUEST = 3;
-/** Route colours inside: the lower route ice-cyan, the lifted one violet (so a rider knows which way they took). */
-const ROUTE_GLOW = [0x47e6ff, 0xb46bff] as const;
+/** Route colours inside: the lower route ice-cyan, the lifted one violet, a hall's third way gold (so a rider knows which way they took). */
+const ROUTE_GLOW = [0x47e6ff, 0xb46bff, 0xffc861] as const;
 const STEEL = 0x8d98a4;
 /** Glow is drawn brighter than white so the bloom haloes it (unlit: it is the light). */
 const GLOW_GAIN = 2.6;
@@ -143,8 +143,8 @@ export class TunnelProps {
         const s = t.sa + u, p = tn.at(t, route, s), c = p.c, w = p.w, cosA = p.cosA, hall = p.hall;
         const f = floorOf(r, s);
         for (const sd of [-1, 1]) {
-          glow.push(orb(at(s, c + (sd * (w - 0.35)) / cosA, f + 1.1, v), 0.16, ROUTE_GLOW[r % 2]!));
-          if (hall > 0.5) glow.push(orb(at(s, c + (sd * (w * 0.8)) / cosA, f + 5, v), 0.28, ROUTE_GLOW[r % 2]!));
+          glow.push(orb(at(s, c + (sd * (w - 0.35)) / cosA, f + 1.1, v), 0.16, ROUTE_GLOW[r % 3]!));
+          if (hall > 0.5) glow.push(orb(at(s, c + (sd * (w * 0.8)) / cosA, f + 5, v), 0.28, ROUTE_GLOW[r % 3]!));
         }
       }
       // The exit kicker's lip, marked like a park lip.
