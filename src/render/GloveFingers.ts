@@ -265,6 +265,11 @@ export function skinOf(solid: (x: number, y: number, z: number) => number, min: 
   return { position, normal, index };
 }
 
+/** Where the wrist bends, m behind the middle of the palm, and how far the sleeve's end goes with the forearm there, rad. */
+export const WRIST = 0.05;
+const WRIST_MOST = 1.1;
+const BEHIND = new THREE.Vector3(0, 0, 1), NOT_BENT = new THREE.Quaternion();
+
 /** The open hand the glove is modelled in (see chainPoints). */
 const OPEN = -1;
 
@@ -293,6 +298,9 @@ export class GloveSkin {
   readonly cuff: readonly [number[], number[]];
   /** The first this-many indices of the geometry are the continuous skin (palm, thumb and fingers); trim follows. */
   readonly skinIndices: number;
+  /** From this point on it is the sleeve's end: hem, tab and the dark inside, which lie along the forearm. */
+  private readonly sleeveFrom: number;
+  private readonly bent = new THREE.Quaternion();
   /** Direction of the thumb across the palm: +1 left hand, -1 right hand. */
   private readonly t: number;
   private readonly rest = new Float32Array(60);
@@ -375,10 +383,11 @@ export class GloveSkin {
     parts.push(tint(new THREE.BoxGeometry(0.014, 0.0016, 0.008), RED, trs(-t * 0.012, 0.0192, 0.04, 0, 0, t * 0.12)));
     // Short stretch cuff, slim on the wrist: it runs up under the jacket.
     parts.push(paint(new THREE.CylinderGeometry(0.031, 0.034, 0.07, 24, 1, true), () => SHELL_HI, trs(0, 0, 0.078, Math.PI / 2, 0, 0, 1, 1, 0.82)));
-    // The jacket's own cuff, over the glove: a rolled hem and a storm tab.
-    const hem = new THREE.LatheGeometry([[0.038, 0.002], [0.042, 0], [0.047, 0.0015], [0.0495, 0.006], [0.0505, 0.014], [0.051, 0.05]].map(([r, y]) => new THREE.Vector2(r, y)), 28);
-    parts.push(paint(hem, (x, y, z) => (Math.hypot(x, z) < 0.045 ? SLEEVE_IN : y < 0.008 ? RED_DARK : RED), trs(0, 0, 0.062, Math.PI / 2, 0, 0)));
-    parts.push(tint(new THREE.BoxGeometry(0.02, 0.002, 0.016), RED_DARK, trs(0, 0.051, 0.082, 0, 0, 0)));
+    // The jacket's own cuff, over the glove: a rolled hem and a storm tab. (Slimmer than the sleeve it lies in, or the two show through each other.)
+    const sleeve = parts.length;
+    const hem = new THREE.LatheGeometry([[0.034, 0.002], [0.037, 0], [0.041, 0.0015], [0.0435, 0.006], [0.0445, 0.014], [0.045, 0.05]].map(([r, y]) => new THREE.Vector2(r, y)), 28);
+    parts.push(paint(hem, (x, y, z) => (Math.hypot(x, z) < 0.0395 ? SLEEVE_IN : y < 0.008 ? RED_DARK : RED), trs(0, 0, 0.062, Math.PI / 2, 0, 0)));
+    parts.push(tint(new THREE.BoxGeometry(0.02, 0.002, 0.016), RED_DARK, trs(0, 0.045, 0.082, 0, 0, 0)));
     // The dark inside of the sleeve round the wrist.
     parts.push(tint(new THREE.RingGeometry(0.027, 0.044, 28), SLEEVE_IN, trs(0, 0, 0.066, 0, Math.PI, 0)));
     for (const p of parts) if (p.index === null) p.setIndex([...Array(p.getAttribute('position').count).keys()]);
@@ -390,6 +399,7 @@ export class GloveSkin {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, -0.03), 0.26);
     g.boundingBox = new THREE.Box3(new THREE.Vector3(-0.2, -0.2, -0.23), new THREE.Vector3(0.2, 0.2, 0.17));
     this.cuff = cuffOf(g);
+    this.sleeveFrom = parts.slice(0, sleeve).reduce((n, p) => n + p.getAttribute('position').count, 0);
     this.restPos = new Float32Array(pos.array as Float32Array);
     this.restNrm = new Float32Array(nrm.array as Float32Array);
 
@@ -410,7 +420,7 @@ export class GloveSkin {
         w[best] = -1;
       }
       for (let k = 0; k < 4; k++) this.skin.weight[i * 4 + k] = sum > 0 ? this.skin.weight[i * 4 + k]! / sum : k === 0 ? 1 : 0;
-      if (!(this.skin.index[i * 4] === 0 && this.skin.weight[i * 4]! > 0.9999)) moving.push(i);
+      if (i < this.sleeveFrom && !(this.skin.index[i * 4] === 0 && this.skin.weight[i * 4]! > 0.9999)) moving.push(i);
     }
     this.moving = Uint32Array.from(moving);
     for (let b = 0; b < 15; b++) this.axes(rest, b, this.frame, b * 13);
@@ -533,6 +543,27 @@ export class GloveSkin {
     this.apply(p);
   }
 
+  /**
+   * Bend the wrist: the sleeve's end lies along the forearm, whichever way the hand is turned. `forearm` runs from the
+   * wrist toward the elbow in the glove's own frame (unit); it comes back as the way the sleeve's end really lies.
+   */
+  bend(forearm: THREE.Vector3): void {
+    const angle = Math.acos(Math.max(-1, Math.min(1, forearm.z)));
+    this.q.setFromUnitVectors(BEHIND, forearm);
+    if (angle > WRIST_MOST) { this.q.slerp(NOT_BENT, 1 - WRIST_MOST / angle); forearm.copy(BEHIND).applyQuaternion(this.q); }
+    if (this.q.angleTo(this.bent) < 2e-3) return;
+    this.bent.copy(this.q);
+    const pos = this.geometry.getAttribute('position') as THREE.BufferAttribute, nrm = this.geometry.getAttribute('normal') as THREE.BufferAttribute;
+    for (let i = this.sleeveFrom; i < pos.count; i++) {
+      this.v.fromArray(this.restPos, i * 3); this.v.z -= WRIST;
+      this.v.applyQuaternion(this.bent); this.v.z += WRIST;
+      pos.setXYZ(i, this.v.x, this.v.y, this.v.z);
+      this.v.fromArray(this.restNrm, i * 3).applyQuaternion(this.bent);
+      nrm.setXYZ(i, this.v.x, this.v.y, this.v.z);
+    }
+    pos.needsUpdate = nrm.needsUpdate = true;
+  }
+
   /** Tip of a finger as last posed (0 thumb .. 4 little finger), in the parent's space. */
   tip(finger: number, out: THREE.Vector3): THREE.Vector3 {
     const o = (finger * 4 + 3) * 3;
@@ -560,6 +591,9 @@ export class GloveFingers {
   track(hand: 0 | 1, joints: Float32Array, glove: { position: THREE.Vector3; quaternion: THREE.Quaternion }, shift?: THREE.Vector3): void {
     this.skins[hand].track(joints, glove, shift);
   }
+
+  /** The sleeve's end along the forearm (GloveSkin.bend). */
+  bend(hand: 0 | 1, forearm: THREE.Vector3): void { this.skins[hand].bend(forearm); }
 
   pose(hand: 0 | 1, glove: { position: THREE.Vector3; quaternion: THREE.Quaternion }, curl: number): void {
     this.skins[hand].pose(curl, glove);

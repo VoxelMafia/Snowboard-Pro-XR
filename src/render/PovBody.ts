@@ -4,7 +4,7 @@ import { fabric } from './Fabric';
 import { povGloves, povShell } from './PovClothes';
 import { castSimply } from './ShadowShape';
 import { shadeByRider, type RiderShadow } from './RiderShadow';
-import type { GloveFingers } from './GloveFingers';
+import { WRIST, type GloveFingers } from './GloveFingers';
 
 /** A hand in the body's parent space; the orientation is optional (tracked wrists have one). */
 export interface PovHand {
@@ -108,6 +108,7 @@ export class PovBody {
   private readonly y = new THREE.Vector3();
   private readonly z = new THREE.Vector3();
   private readonly m = new THREE.Matrix4();
+  private readonly back = new THREE.Quaternion();
 
   constructor() {
     const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: OUTFIT.sheen, repeat: [3, 2], normalScale: 0.35, snow: 0.12, flow: true, side: THREE.DoubleSide });
@@ -284,7 +285,11 @@ export class PovBody {
       glove.quaternion.setFromRotationMatrix(this.m);
     }
     // Upper arm shoulder to elbow, forearm on into the cuff.
-    this.c.set(0, 0, CUFF_BACK).applyQuaternion(glove.quaternion).add(glove.position);
+    // The hand may be turned any way at the wrist: the sleeve's end lies along the forearm, not along the hand.
+    this.z.set(0, 0, WRIST).applyQuaternion(glove.quaternion).add(glove.position);
+    this.c.subVectors(this.elbow, this.z).normalize().applyQuaternion(this.back.copy(glove.quaternion).invert());
+    this.fingers.bend(i as 0 | 1, this.c);
+    this.c.multiplyScalar(CUFF_BACK - WRIST).applyQuaternion(glove.quaternion).add(this.z);
     // The forearm is the part the rider sees: it keeps its length whatever the reach, the pushes
     // out of the torso or the bend of the wrist did to the elbow. Any slack goes to the upper arm.
     this.elbow.sub(this.c);
