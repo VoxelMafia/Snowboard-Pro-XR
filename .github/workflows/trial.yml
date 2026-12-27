@@ -1,0 +1,14 @@
+name: Trial
+on: { push: { branches: [claude/proof-loop-trial] } }
+permissions: { contents: read }
+jobs:
+  speed:
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { now: [2e44575, d56b5c9, b0aa1f1] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: git rm -rq --cached src && rm -rf src && git checkout ${{ matrix.now }} -- src && node tools/proof/speed.mjs --base=d56b5c9~1
