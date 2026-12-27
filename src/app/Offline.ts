@@ -12,7 +12,7 @@ const TRIED = 'sbx.takeover';
 /** Longest wait for the new version to take over at the start, and for one to be fetched when a friend's room needs it, ms. */
 const TAKE_OVER = 5000, FETCH = 90000;
 /** Longest the start picture stays up for a newer version on its way, ms. On a slower line it is ready for the next start. */
-const FETCH_AT_START = 6000;
+const FETCH_AT_START = 3000;
 /** The last window's lock goes a moment after its page: so often is it asked for, this many ms apart. (Counted, not timed: a page busy building the mountain misses a time limit.) */
 const ASKS = 8, ASK_AGAIN = 50;
 /** Not more often than this is the server asked for a new version, ms. */
@@ -85,7 +85,7 @@ async function takeOver(waiting: ServiceWorker): Promise<void> {
 
 /**
  * Before anything else of the game: a newer version fetched on an earlier visit takes over at once. If there is none the
- * server is asked while the game starts, and what is newer still takes over behind the start picture (see settle).
+ * server is asked as the page opens (tools/offline/ask.js), and what is newer still takes over behind the start picture (see settle).
  * A first visit, and a start without anything new, wait for nothing.
  */
 export async function newestVersion(): Promise<void> {
@@ -96,16 +96,16 @@ export async function newestVersion(): Promise<void> {
   try {
     const reg = sw.controller ? await sw.getRegistration(BASE) : undefined;
     if (reg?.waiting) await takeOver(reg.waiting); else sessionStorage.removeItem(TRIED);
-    if (reg && !held) void look(reg).catch(() => undefined);
+    if (!held) void look().catch(() => undefined);
   } catch { /* storage or workers refused: the game plays all the same */ }
   holdWindow();
 }
 
-async function look(reg: ServiceWorkerRegistration): Promise<void> {
-  const before = reg.active;
-  await reg.update();
-  // (few and small files may be here already; and the worker that ends all this, tools/offline/retire.js, waits for nobody)
-  const worker = reg.installing ?? reg.waiting ?? (reg.active === before ? null : reg.active);
+/** What the page asked the server before any of the game's code was there (tools/offline/ask.js): the newer version's worker, or null. */
+const asked = typeof window === 'undefined' ? undefined : (window as { newest?: Promise<ServiceWorker | null> }).newest;
+
+async function look(): Promise<void> {
+  const worker = await asked;
   if (!worker || !starting) return;
   coming = past(worker, 'installing').then(async () => { if (starting && worker.state !== 'redundant') await takeOver(worker); });
   await coming;

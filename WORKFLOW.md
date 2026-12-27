@@ -33,8 +33,9 @@ The live game installs as an app and is kept on the device by a service worker (
 
 - **Change nothing in `dist` after the build.** One file that differs from its fingerprint keeps every player on the
   version before.
-- **An online start takes a new version by itself**: the server is asked while the game loads, and what is newer takes
-  over behind the loading screen (it waits up to 6 seconds for the files, on a slower line the next start has it). Only
+- **An online start takes a new version by itself**: the page asks the server first of all (`tools/offline/ask.js`), and
+  what is newer takes over behind the loading screen (it waits a few seconds for the files, on a slower line the next
+  start has it). GitHub handed out each of three releases on 2026-12-27 within about 15 seconds of its upload. Only
   another open window of the game, or a game already standing, keeps the old one; the menu then offers "Restart to
   update". To be sure which version a browser shows, compare `<meta name="version">` with the live page's.
 - **The packed desktop app keeps nothing**: it brings its files along. Only pages from https are kept.
