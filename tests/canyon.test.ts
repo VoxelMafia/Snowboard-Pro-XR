@@ -214,7 +214,7 @@ describe('the canyon side', () => {
   it('has snow drifted against its walls that hides nobody who rides along them, as on the glacier', () => {
     const m = new IceMesher(w.ground, w.spline), p = new Float64Array(2), GLACIER = fp.bandOf(w.shape.faces[1]!.centre);
     for (const [name, mid, at] of [['canyon', MID, SPOTS.slice(0, 4)], ['glacier', GLACIER, [[8, -7], [8, -2], [12, 3], [16, 5]]]] as [string, number, [number, number][]][]) for (const d of [NEAR, NEAR_LITE] as const) {
-      let most = 0, where = '', seen = 0;
+      let most = -1, where = '', seen = 0;
       for (const [k, q] of at) for (const x of fp.iceWalls(k, mid + q)) {
         const buf = new IceBuffers(ROOM[d]), r = x.rim, P = buf.pos;
         m.begin({ ...x, blocks: [] }, buf, d); // (the drift alone)
@@ -237,7 +237,7 @@ describe('the canyon side', () => {
       }
       console.log(`${name}, detail ${d}: ${seen} places, drawn snow at most ${most.toFixed(2)} m over the ridden (${where})`);
       expect(seen, name).toBeGreaterThan(200);
-      expect(most, `${name} at ${where}`).toBeLessThan(0.3);
+      expect(most, `${name} at ${where}`).toBeLessThan(0.05);
     }
   }, 120000);
 
