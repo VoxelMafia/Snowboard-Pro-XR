@@ -46,6 +46,7 @@ export class TunnelMesher extends SurfaceNets {
     const add = (list: Tunnel[], box: NetBox): void => {
       if (box.a0 > box.a1 || box.b0 > box.b1) return;
       this.list = list;
+      this.blades = !list[0]?.cave; // (the ice between two bored ways, where they part)
       const verts = all?.verts ?? 0, tris = all?.tris ?? 0;
       const p = this.lay({ ...t, base: t.base + verts, cap: t.cap - verts }, box, out, idx.subarray(tris * 3));
       if (!p) return;
