@@ -140,6 +140,7 @@ try {
   await p.evaluate(() => void window.__game.room.onNewerGame('KRTB', () => true));
   await p.waitForFunction(() => location.search.includes('room=KRTB') && !document.querySelector('meta[name=version]')?.content.startsWith('SECOND00'), null, { timeout: 30000 });
   say('a friend\'s other version is fetched, and the page comes back into the room', true, took());
+  await up(p); // (else the next page still counts as loaded again a moment ago, and does not do it once more)
 
   // --- The own computer keeps nothing
   await p.goto(home.replace('pwa=1&', ''));

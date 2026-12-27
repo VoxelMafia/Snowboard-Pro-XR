@@ -581,8 +581,8 @@ export class GameMenu {
 
     // The new version waits for the next visit; whoever wants it now restarts. Not offered with friends in the room.
     const { app } = this, online = app?.online ?? true;
-    this.newer.hidden = !app || app.update === 'none' || riders.length > 0;
-    this.newer.textContent = app?.update === 'blocked' ? 'Update: close other windows' : 'Restart to update';
+    this.newer.hidden = !app || app.update === 'none' || riders.length > 0 || (app.update === 'blocked' && !online);
+    this.newer.textContent = app?.update === 'blocked' ? 'Update: close other tabs' : 'Restart to update';
     this.noNet.hidden = online;
     this.install.hidden = !app || app.install === 'no' || !this.newer.hidden || !online;
     // A phone's bar holds one thing: the news where there is some, else the usual two.
@@ -590,7 +590,7 @@ export class GameMenu {
     if (small && app?.update === 'blocked') this.newer.hidden = true;
     if (small && !this.newer.hidden) { this.noNet.hidden = true; this.newer.textContent = 'Update'; }
     const news = !this.newer.hidden || !this.noNet.hidden || !this.install.hidden;
-    this.discord.hidden = small && news;
+    this.discord.hidden = !this.newer.hidden || (small && news); // (in a 4:3 window its place is needed too)
     this.full.hidden = !document.fullscreenEnabled || (small && news);
     this.kept.hidden = !app?.kept;
     this.host.disabled = this.joining.disabled = !online;

@@ -73,7 +73,7 @@ for (const [width, height] of SIZES) {
   for (const [what, set] of [
     ['ride', () => { window.__lobby(false); window.__game.menu.show('ride', false); }], ['paused', () => window.__game.menu.show('ride', true)],
     ['offline', () => { window.__app({ online: false }); window.__game.menu.show('ride', false); }], ['offline friends', () => window.__game.menu.show('friends')],
-    ['update', () => { window.__app({ update: 'ready' }); window.__game.menu.show('ride', false); }], ['update held', () => window.__app({ online: false, update: 'blocked' })], ['install', () => window.__app({ install: 'ask' })],
+    ['update', () => { window.__app({ update: 'ready' }); window.__game.menu.show('ride', false); }], ['update held', () => window.__app({ update: 'blocked' })], ['update held offline', () => window.__app({ online: false, update: 'blocked' })], ['install', () => window.__app({ install: 'ask' })],
     // (what a friend's link brought, at its longest)
     ['dared', () => { window.__app({}); const m = window.__game.menu; m.setDares({ notice: { title: 'Beat Longname Rider 7', text: '1,284,000 points on Avalanche Race. The ghost of that run rides with you.' }, has: () => false, link: () => null }); m.show('ride', false); }],
     ['told', () => { const m = window.__game.menu; m.setDares({ notice: { title: 'Old link', text: 'Avalanche Race has changed since Longname Rider 7 rode it, so the ghost no longer fits. Ride the track all the same, and ask for a new link.' }, has: () => true, link: () => null }); m.show('ride', false); }],
