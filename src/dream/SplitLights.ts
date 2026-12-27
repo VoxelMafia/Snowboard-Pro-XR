@@ -9,16 +9,16 @@ import type { WayPlan } from './WayPlan';
 /** A split's light begins this far above it where it says nothing (8 s at the 21 m/s its snow gives; also the most) and runs this far into its ways, m. */
 export const LIGHT_BEFORE = 175, LIGHT_AFTER = 70;
 /** A row of points every STEP metres. */
-const STEP = 2.5, ROWS = (LIGHT_BEFORE + LIGHT_AFTER) / STEP + 1;
+const STEP = 1.25, ROWS = (LIGHT_BEFORE + LIGHT_AFTER) / STEP + 1;
 /** Strands side by side: one for the calm way, two for the big one, three for the wild one. */
 const STRANDS: Record<WayKind, number> = { calm: 1, big: 2, wild: 3 }, MOST = 6;
 /** Their width, the middles of neighbours apart, and how far apart the ways' lights lie before they part, m. */
 const WIDE: Record<WayKind, number> = { calm: 1.1, big: 0.55, wild: 0.36 }, APART = 1.1, LANE = 4.2;
 const COLOUR: Record<WayKind, readonly [number, number, number]> = { calm: [0.02, 0.5, 0.95], big: [1, 0.42, 0.02], wild: [0.92, 0.05, 0.55] };
 /** Points put on the snow in one frame, and how far before its light a split's is begun, m. */
-const A_FRAME = 40, EARLY = 450;
+const A_FRAME = 30, EARLY = 450;
 /** Light lies this high over the snow, m. */
-const OVER = 0.06;
+const OVER = 0.06, BRIDGE = 0.2;
 
 export interface LightWorld {
   spline: { toWorldXZ(s: number, l: number, out: Float64Array): unknown };
@@ -32,13 +32,28 @@ export function lightOf(plan: LinePlan, part: number): number {
   return Math.min(LIGHT_BEFORE, (p.part === 'split' ? p.light : undefined) ?? LIGHT_BEFORE);
 }
 
-/** Where a way's light lies at s, m right of the side's middle: beside the other ways' on the way to the split, on its own way after it. */
-export function lightOff(plan: LinePlan, way: WayPlan, lane: number, s: number): number {
+/** The line it follows, before its corners are rounded: the middle of the part before it down to the split, then its own way. */
+function rough(plan: LinePlan, way: WayPlan, lane: number, s: number): number {
   const at = way.from;
   let mid = way.off(s);
   if (s < at) for (let i = 0; i < plan.ways.length; i++) { const w = plan.ways[i]!; if (w.from <= s && w.to > s && (w.def.kind === 'calm' || w.part !== way.part)) { mid = w.off(s); break; } }
   const t = Math.max(0, Math.min(1, (s - at) / 45));
   return mid + lane * LANE * (1 - t * t * (3 - 2 * t));
+}
+
+/** Corners are rounded over this much to either side, m, read this many times: no bend is tighter than a turn a rider makes. */
+const ROUND = 20, READS = 8;
+/**
+ * Where a way's light lies at s, m right of the side's middle: beside the other ways' on the way to the split, on its own
+ * way after it. One smooth curve all along, also where one part ends a few metres beside the next one's beginning.
+ */
+export function lightOff(plan: LinePlan, way: WayPlan, lane: number, s: number): number {
+  let sum = 0, all = 0;
+  for (let i = -READS; i <= READS; i++) {
+    const near = 1 - (i / (READS + 1)) ** 2, w = near * near;
+    sum += w * rough(plan, way, lane, s + (i / READS) * ROUND); all += w;
+  }
+  return sum / all;
 }
 
 /**
@@ -59,6 +74,7 @@ export class SplitLights {
   private readonly on = { value: 0 };
   private readonly strand = Array.from({ length: MOST }, () => ({ way: null as WayPlan | null, lane: 0, side: 0, half: 0 }));
   private readonly tubes: Tunnel[] = [];
+  private readonly snow = new Float64Array(ROWS);
   private readonly height = (s: number, l: number): number => this.w.terrain.heightLocal(s, l);
   private plan: LinePlan | null = null;
   /** The part of the line that is shown or being made (-1: none), its points done so far, and where it begins, m. */
@@ -167,21 +183,35 @@ export class SplitLights {
     return Math.abs(T.at(t, r, s).c - l) < TUBE_W ? T.floorAt(t, s, this.height, l, r) : NaN;
   }
 
+  /** Every strand lies on the snow like a ribbon: over a small dent it runs on, never deeper than the snow nor more than BRIDGE over it. */
+  private settle(p: Float32Array): void {
+    for (let q = 0; q < MOST; q++) for (let e = 0; e < 2; e++) {
+      const first = q * ROWS * 6 + e * 3 + 1;
+      for (let r = 0; r < ROWS; r++) this.snow[r] = p[first + r * 6]!;
+      for (let r = 2; r + 2 < ROWS; r++) {
+        const h = this.snow, y = h[r]!, even = (h[r - 2]! + 2 * h[r - 1]! + 3 * y + 2 * h[r + 1]! + h[r + 2]!) / 9;
+        p[first + r * 6] = Math.max(y, Math.min(y + BRIDGE, even));
+      }
+    }
+  }
+
   /** The next few points, once the snow they lie on is laid out. */
   private lay(): void {
     const { features, terrain, spline } = this.w, plan = this.plan!, p = this.pos.array as Float32Array;
     for (let n = 0; n < A_FRAME && this.made < MOST * ROWS; n++, this.made++) {
       const q = Math.floor(this.made / ROWS), r = this.made - q * ROWS, g = this.strand[q]!, s = this.from + r * STEP;
       if (!g.way) { p.fill(0, this.made * 6, this.made * 6 + 6); continue; }
-      const l = plan.centre + lightOff(plan, g.way, g.lane, s) + g.side;
-      if (!features.sectionReady(Math.floor(s / features.sectionLength), features.bandOf(l))) return;
-      const floor = g.way.def.level === 'under' && s > g.way.from ? this.floor(s, l) : NaN;
+      // (as wide as it is measured across its own direction, and its strands as far apart)
+      const mid = lightOff(plan, g.way, g.lane, s), lean = lightOff(plan, g.way, g.lane, s + 1) - mid, c = 1 / Math.sqrt(1 + lean * lean);
+      if (!features.sectionReady(Math.floor(s / features.sectionLength), features.bandOf(plan.centre + mid))) return;
       for (let e = 0; e < 2; e++) {
-        const at = l + (e * 2 - 1) * g.half, i = this.made * 6 + e * 3;
-        spline.toWorldXZ(s, at, this.loc);
-        p[i] = this.loc[0]! - this.at[0]!; p[i + 1] = (floor === floor ? floor : terrain.heightLocal(s, at)) + OVER - this.at[1]!; p[i + 2] = this.loc[1]! - this.at[2]!;
+        const x = (g.side + (e * 2 - 1) * g.half) * c, u = s - lean * x, at = plan.centre + mid + x, i = this.made * 6 + e * 3;
+        const floor = g.way.def.level === 'under' && u > g.way.from ? this.floor(u, at) : NaN;
+        spline.toWorldXZ(u, at, this.loc);
+        p[i] = this.loc[0]! - this.at[0]!; p[i + 1] = (floor === floor ? floor : terrain.heightLocal(u, at)) + OVER - this.at[1]!; p[i + 2] = this.loc[1]! - this.at[2]!;
       }
     }
+    if (this.made >= MOST * ROWS) this.settle(p);
     if (this.made >= MOST * ROWS) this.pos.needsUpdate = true;
   }
 }
