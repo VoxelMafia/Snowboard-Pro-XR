@@ -41,6 +41,13 @@ function rough(plan: LinePlan, way: WayPlan, lane: number, s: number): number {
   return mid + lane * LANE * (1 - t * t * (3 - 2 * t));
 }
 
+/** Does way `way`, or at s above it the part everybody comes by, run under the snow at s? */
+function under(plan: LinePlan, way: WayPlan, s: number): boolean {
+  if (s > way.from) return way.def.level === 'under';
+  for (let i = 0; i < plan.ways.length; i++) { const w = plan.ways[i]!; if (w.from < s && w.to >= s && w.def.level === 'under') return plan.def.parts[w.part]!.part === 'leg'; }
+  return false;
+}
+
 /** Corners are rounded over this much to either side, m, read this many times: no bend is tighter than a turn a rider makes. */
 const ROUND = 20, READS = 8;
 /**
@@ -175,10 +182,11 @@ export class SplitLights {
     out[0] = this.loc[0]!; out[1] = this.w.terrain.heightLocal(s, l); out[2] = this.loc[1]!;
   }
 
-  /** The floor of the tunnel at (s, l), for a way that runs through it; NaN where there is none. */
+  /** The floor of the tunnel or hall at (s, l), for a way that runs through it; NaN where there is none. */
   private floor(s: number, l: number): number {
     const T = this.w.features.tunnels, t = T.around(s, l, this.tubes)[0];
     if (!t || s < t.sa || s > t.sb) return NaN;
+    if (t.cave) return T.floorAt(t, s, this.height, l);
     const r = t.routes[0]!;
     return Math.abs(T.at(t, r, s).c - l) < TUBE_W ? T.floorAt(t, s, this.height, l, r) : NaN;
   }
@@ -206,7 +214,7 @@ export class SplitLights {
       if (!features.sectionReady(Math.floor(s / features.sectionLength), features.bandOf(plan.centre + mid))) return;
       for (let e = 0; e < 2; e++) {
         const x = (g.side + (e * 2 - 1) * g.half) * c, u = s - lean * x, at = plan.centre + mid + x, i = this.made * 6 + e * 3;
-        const floor = g.way.def.level === 'under' && u > g.way.from ? this.floor(u, at) : NaN;
+        const floor = under(plan, g.way, u) ? this.floor(u, at) : NaN;
         spline.toWorldXZ(u, at, this.loc);
         p[i] = this.loc[0]! - this.at[0]!; p[i + 1] = (floor === floor ? floor : terrain.heightLocal(u, at)) + OVER - this.at[1]!; p[i + 2] = this.loc[1]! - this.at[2]!;
       }

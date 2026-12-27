@@ -69,7 +69,7 @@ export interface LegDef { part: 'leg'; way: WayDef; snow?: readonly SnowDef[] }
 /** Where the line parts, into two or three ways, and meets again. */
 export interface SplitDef {
   part: 'split'; name: string; ways: readonly WayDef[]; snow?: readonly SnowDef[];
-  /** Its ways run through an ice hall (terrain/halls), whose snow and signs are its own. */
+  /** It lies in an ice hall (terrain/halls): the leg before it leads in by the hall's one mouth, its ways lead out by their own. */
   hall?: boolean;
   /** Seconds before it that it is seen, and until which it can still be changed (SEEN and LAST when absent: less where the ways lie close together and each is safe). */
   seen?: number; last?: number;
