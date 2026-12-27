@@ -205,6 +205,22 @@ export function caveRim(c: Cave, s: number, l: number, y: number, h: number, run
   return rim;
 }
 
+/**
+ * Which side of the crease along the foot of the walls (s, l, y) lies on, where the floor and the vault over it meet: below 0 on
+ * the floor's, above on the vault's, 0 on the crease, m.
+ */
+export function caveCrease(c: Cave, s: number, l: number, y: number, run: number): number {
+  const u = s - c.sa, x = l - c.l, over = y - run;
+  let d = Infinity, crease = NaN;
+  for (let i = 0; i < c.airs.length; i++) {
+    const o = c.airs[i]!, a = o.a;
+    if (u < a.from - 6 || u > a.to + 6) continue;
+    const v = vault(c, a, o.room !== null, u, x, over), down = floorOf(c, o, u, x) - over, g = Math.max(v, down);
+    if (g < d) { d = g; crease = v - down; }
+  }
+  return crease;
+}
+
 /** The floor under a rider at (s, l, y), m, or NaN where no part of the cave is round them. */
 export function caveFloor(c: Cave, s: number, l: number, y: number, h: number, run: number): number {
   const u = s - c.sa, x = l - c.l;

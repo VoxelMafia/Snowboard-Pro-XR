@@ -48,9 +48,6 @@ export interface NetBox {
   cut: -1 | 0 | 1;
 }
 
-/** Three corners' normals that add up to less than this (of 3) disagree. */
-const THIN = 1.9;
-
 /**
  * A vertex goes no further than so many cells to reach a sharp edge; the vertex of a cell with both the edge's sides in it so
  * many: a thin lip sticks out that far past the last crossing. (All that far, and two rows of them end up on the edge.)
@@ -113,8 +110,6 @@ export abstract class SurfaceNets {
 
   constructor(protected readonly height: HeightFn, protected readonly toWorldXZ: (s: number, l: number, out: Float64Array) => void) {}
 
-  /** Are there places where the ice is thinner than a cell? There a triangle is laid to be seen from both sides. */
-  protected thin = false;
   /**
    * Are there walls only centimetres thin? A corner lands on either side of such a one, so it has one corner a cell for both,
    * and each triangle that folds over is turned round on its own.
@@ -130,6 +125,10 @@ export abstract class SurfaceNets {
    * Where it is above 0, the side takes its light from its own slope right up to the edge (EDGE_ROUND).
    */
   protected edge(_s: number, _l: number, _yr: number, _h: number): number { return NaN; }
+  /** How firmly a vertex near a sharp edge is put onto it, 0..1. */
+  protected hold(_s: number): number { return 1; }
+  /** Does the light turn at once along a sharp edge? (Else only its line is drawn sharp.) */
+  protected twoLights = true;
   /** The shading channels of the vertex v at (s, l, y), y' over the base; its normal is in N. */
   protected abstract paint(o: TunnelBuffers, v: number, s: number, l: number, y: number, yr: number): void;
 
@@ -217,10 +216,10 @@ export abstract class SurfaceNets {
       }
       if (verts >= cap) { overflow = true; cellVert[c] = -1; return -1; }
       const s = sOf(la + cs / cn), l = lOf(lb + cl / cn), yr = yOf(lm + cy / cn);
-      const sharp = this.ontoEdge(s, l, yr, cell),
-        P = sharp ? this.P : this.project(s, l, yr, cell * 0.5);
+      const sharp = this.ontoEdge(s, l, yr, cell), k = sharp ? this.hold(s) : 0, at = this.P;
+      const P = k === 1 ? at : k > 0 ? this.project(s + (at[0]! - s) * k, l + (at[1]! - l) * k, yr + (at[2]! - yr) * k, cell * 0.5) : this.project(s, l, yr, cell * 0.5);
       const v = t.base + verts++;
-      twin[v - t.base] = sharp ? 0 : -1;
+      twin[v - t.base] = sharp && this.twoLights ? 0 : -1;
       this.writeVertex(t, out, v, P[0]!, P[1]!, P[2]!);
       vat[(v - t.base) * 3] = P[0]!; vat[(v - t.base) * 3 + 1] = P[1]!; vat[(v - t.base) * 3 + 2] = P[2]!;
       cellVert[c] = v;
@@ -283,13 +282,6 @@ export abstract class SurfaceNets {
       }
       for (let q = 0; q < 6; q++) idx[tris * 3 + q] = tri[q]!;
       tris += 2;
-      // (thin ice, whose corners disagree about which way is out: no triangle there has a right side)
-      if (this.thin) for (let q = 0; q < 6; q += 3) {
-        const p = tri[q]!, r = tri[q + 1]!, w = tri[q + 2]!;
-        if (tris * 3 + 3 > maxIdx || Math.hypot(nrm[p * 3]! + nrm[r * 3]! + nrm[w * 3]!, nrm[p * 3 + 1]! + nrm[r * 3 + 1]! + nrm[w * 3 + 1]!, nrm[p * 3 + 2]! + nrm[r * 3 + 2]! + nrm[w * 3 + 2]!) > THIN) continue;
-        idx[tris * 3] = p; idx[tris * 3 + 1] = w; idx[tris * 3 + 2] = r;
-        tris++;
-      }
     };
 
     for (let la = 1; la < NA - 1; la++) {
