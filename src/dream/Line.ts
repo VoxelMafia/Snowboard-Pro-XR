@@ -1,3 +1,5 @@
+import type { ArchDef } from './arches';
+
 /**
  * What a dream line is, as plain data: one ride of about 4 km down the middle of a side that keeps
  * splitting into three ways and meeting again. A side's line is one file in lines/, like the
@@ -31,11 +33,13 @@ export interface JumpDef extends Beside {
   /** Snow kept for its landing, m past the lip (78 at most), and the banks its sides ease out over, m left and right. */
   room?: number; edges?: readonly [number, number];
 }
-/** A line of steel tubes `pieces` times 10 m long, ridden onto without a hop. `turn`: it ends this far to the right of where it starts, m. */
-export interface TubeDef extends Beside { kind: 'tube'; s: number; pieces: number; turn?: number; look?: 'tubeOrange' | 'tubePurple' }
+/** A line of steel tubes (or fallen logs, 'trunk') `pieces` times 10 m long, ridden onto without a hop. `turn`: it ends this far to the right of where it starts, m. */
+export interface TubeDef extends Beside { kind: 'tube'; s: number; pieces: number; turn?: number; look?: 'tubeOrange' | 'tubePurple' | 'trunk' }
 /** A soft roll across the way. */
 export interface RollDef extends Beside { kind: 'roll'; s: number; length: number; height: number; width?: number }
-export type HitDef = JumpDef | TubeDef | RollDef;
+/** A staircase of snow pillows, each of its `tiers` 9 m further down. Without a height it is as tall as its slope takes. */
+export interface PillowsDef extends Beside { kind: 'pillows'; s: number; tiers: number; width?: number; height?: number }
+export type HitDef = JumpDef | TubeDef | RollDef | PillowsDef;
 
 /** A shallow dish that brings the ways together: deepest in its middle, gone at `long` / 2 and `wide` / 2 from it. */
 export interface BowlDef { kind: 'bowl'; s: number; off: number; long: number; wide: number; deep: number }
@@ -69,6 +73,8 @@ export interface SplitDef {
   hall?: boolean;
   /** Seconds before it that it is seen, and until which it can still be changed (SEEN and LAST when absent: less where the ways lie close together and each is safe). */
   seen?: number; last?: number;
+  /** Metres above it that its light in the snow begins (175 when absent: less where splits follow each other closely). */
+  light?: number;
   /** Stretch over which a rider may go over from one way to another anywhere (a crest between two flanks), not only where the line parts. */
   open?: Stretch;
 }
@@ -83,6 +89,8 @@ export interface LineDef {
   face: number;
   /** Legs and splits in riding order: each begins where the one before it ends. */
   parts: readonly PartDef[];
+  /** Snow arches: one way runs over them, another through. */
+  arches?: readonly ArchDef[];
   /** Trees of the line's own, three numbers each: s, metres right of the middle, and size (1: some 10 m tall). They keep off every way. */
   trees?: readonly number[];
 }

@@ -1,6 +1,7 @@
 import { faceOf } from '../campaign/Region';
 import type { LineDef } from './Line';
 import { LinePlan } from './LinePlan';
+import { CANYON_LINE } from './lines/Canyon';
 import { GLACIER_LINE } from './lines/Glacier';
 import { SUNSET_LINE } from './lines/Sunset';
 
@@ -8,7 +9,7 @@ import { SUNSET_LINE } from './lines/Sunset';
 export const LINE_SEED = 1337;
 
 /** Every side's line. A side without one is as it was. */
-export const LINES: readonly LineDef[] = [SUNSET_LINE, GLACIER_LINE];
+export const LINES: readonly LineDef[] = [SUNSET_LINE, GLACIER_LINE, CANYON_LINE];
 
 const plans: (LinePlan | null | undefined)[] = [];
 /** Side `face`'s line, laid out the first time it is asked for; null where there is none. */
