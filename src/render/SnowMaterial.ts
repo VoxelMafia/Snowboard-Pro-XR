@@ -817,8 +817,6 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           }
 
           normal = normalize(normal - (viewMatrix * vec4(gw, 0.0)).xyz);
-          // Extra crisp micro-facet bevels on nearby rock crags.
-          normal = normalize(normal - vec3(dFdx(rockCrag), dFdy(rockCrag), 0.0) * rockAmt * 2.8 * (1.0 - smoothstep(35.0, 120.0, camD)));
         }
         #endif
         if (iceAll > 0.001) normal = normalize(mix(normal, nonPerturbedNormal - (viewMatrix * vec4(iceTilt, 0.0)).xyz * 0.22, iceAll)); // (ice has its own cups, not the snow's grain)`,
