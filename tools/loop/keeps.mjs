@@ -1,4 +1,4 @@
-// node tools/loop/keeps.mjs <way> [<way> ...]
+// node tools/loop/keeps.mjs <way> [<way> ...] [--<switch for the browser> ...]
 // Which way of finishing a shader lets the browser keep it for the next visit? A bare page makes 40 small ones, twice in one
 // profile, and tells how many the second visit found. A way is any of these words joined by "+", done in this order:
 // big (each takes the driver longer), slowly (one every 20 ms), wait (2 s before anything is asked), poll (asked every 10 ms
@@ -6,10 +6,14 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
 import { visit } from './browser.mjs';
 const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<canvas></canvas>'); }).listen(0);
-for (const way of process.argv.slice(2)) {
+const words = process.argv.slice(2), switches = words.filter((w) => w.startsWith('--'));
+for (const way of words.filter((w) => !w.startsWith('--'))) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'keeps-')), told = [];
   for (let n = 0; n < 2; n++) {
-    const c = await visit(dir, { width: 200, height: 200 }), p = await c.newPage();
+    const c = await visit(dir, { width: 200, height: 200 }, switches), p = await c.newPage(), s = await c.browser().newBrowserCDPSession();
+    let sent = 0; // (what the graphics process hands to the browser to be kept)
+    s.on('Tracing.dataCollected', (d) => { for (const e of d.value) if (e.name === 'GpuHostImpl::StoreBlobToDisk' && e.ph !== 'E') sent++; });
+    await s.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['gpu'] } });
     await p.goto(`http://localhost:${srv.address().port}/`);
     await p.evaluate(async (way) => {
       const does = way.split('+'), gl = document.querySelector('canvas').getContext('webgl2'), ready = gl.getExtension('KHR_parallel_shader_compile'), all = [], rest = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -33,13 +37,17 @@ for (const way of process.argv.slice(2)) {
       }
       gl.flush(); await rest(2500);
     }, way);
+    const all = new Promise((done) => s.once('Tracing.tracingComplete', done)); await s.send('Tracing.end'); await all;
     const h = await c.newPage(); await h.goto('chrome://histograms/#ProgramCache'); await h.locator('input[type=checkbox]').first().check();
     for (let i = 0; i < 2; i++) { await h.locator('#refresh').click(); await h.waitForTimeout(500); }
     const text = await h.evaluate(() => document.body.innerText), count = (k) => +(text.match(new RegExp(`^${k} .*?\\((\\d+) = `, 'm'))?.[1] ?? 0);
+    const pieces = () => fs.readFileSync(path.join(dir, 'Default/GPUCache/index')).readInt32LE(8), open = pieces();
     told.push(`found ${count(1)}, not found ${count(0)}, programs taken from it ${text.match(/ProgramCacheHitTimeUS recorded (\d+)/)?.[1] ?? 0}`);
     await c.close();
+    told[n] += `, handed over to be kept ${sent}, in the store ${open}, after closing ${pieces()}`;
   }
   fs.rmSync(dir, { recursive: true, force: true });
-  console.log(`${way}: first visit ${told[0]} | second visit ${told[1]}`);
+  const memory = `${(os.freemem() / 2 ** 30).toFixed(1)} of ${(os.totalmem() / 2 ** 30).toFixed(0)} GB free`;
+  console.log(`${way} (${memory}): first visit ${told[0]} | second visit ${told[1]}`);
 }
 srv.close();
