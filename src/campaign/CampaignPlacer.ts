@@ -1,4 +1,6 @@
 import { hash2, valueNoise2 } from '../core/Rng';
+import { withLines } from '../dream/DreamPlacer';
+import type { Trials } from '../dream/Trials';
 import { baseOffsetOf } from '../terrain/ChunkGenerator';
 import { BAND, FeaturePlacer, type Feature, type Rock, type Tree } from '../terrain/FeaturePlacer';
 import type { GroundSample } from '../terrain/Ground';
@@ -313,7 +315,10 @@ export class CampaignPlacer extends withTracks(FeaturePlacer) {}
 /** The giant mountain with the campaign's tracks on it. */
 export class CampaignMountain extends withTracks(MountainPlacer) {}
 
-/** The world the game rides in, tracks and all: the same on every thread. `mountain`: the giant mountain, else the slope without an end. */
-export function campaignWorld(seed: number, mountain: boolean): World<CampaignPlacer | CampaignMountain> {
-  return makeWorld<CampaignPlacer | CampaignMountain>(seed, mountain, (sd) => new CampaignPlacer(sd), (sd, shape) => new CampaignMountain(sd, shape));
+/** The same with the dream lines (src/dream). */
+class DreamMountain extends withLines(CampaignMountain) {}
+
+/** The world the game rides in, tracks and all: the same on every thread. `mountain`: the giant mountain, else the slope without an end. `trials`: what is only there when the address asks for it. */
+export function campaignWorld(seed: number, mountain: boolean, trials: Trials = {}): World<CampaignPlacer | CampaignMountain> {
+  return makeWorld<CampaignPlacer | CampaignMountain>(seed, mountain, (sd) => new CampaignPlacer(sd), (sd, shape) => (trials.lines ? new DreamMountain(sd, shape) : new CampaignMountain(sd, shape)));
 }

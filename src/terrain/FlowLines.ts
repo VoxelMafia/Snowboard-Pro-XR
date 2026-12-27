@@ -24,15 +24,15 @@ const ROLL = 7.5;
 /** An open popper throws a rider who is on its snow: at these speeds, m/s, no roll above may have them still more than RUN_OVER metres over its ramp RUN_LAST metres before the lip, on its middle or RUN_SIDE metres to either side. */
 const RUN_SPEEDS: readonly number[] = [16, 18, 22, 26], RUN_OVER = 0.3, RUN_LAST = 3, RUN_SIDE = 4;
 /** A popper: height, ramp (h = H (r / RAMP)^POW: its lip points 6 to 11 degrees out of the slope), packed track before it, width, and the snow it keeps for landing (down to MIN_LANDING where its section ends sooner: the ground past that is still looked over). */
-const HEIGHTS: readonly number[] = [1.5, 1.3, 1.1, 0.8], RAMP = 14, POW = 1.8, TRACK = 5, WIDTH = 9.5, LANDING = 30, MIN_LANDING = 3;
+export const HEIGHTS: readonly number[] = [1.5, 1.3, 1.1, 0.8], RAMP = 14, POW = 1.8, TRACK = 5, WIDTH = 9.5, LANDING = 30, MIN_LANDING = 3;
 /**
  * Then each popper is built as big as its spot takes, with a landing shaped for it (KickerLanding). It is flown at
  * GROWN metres per second, down its middle and LAND_OFF metres to either side, and lands at each no harder than INTO allows; at CLEAR_AT riders must be down before the next hit
  * of their line. The landing's snow lies even LAND_HALF metres to either side and eases into the hill over LAND_EDGES
  * (each side the widest that keeps off the hits there), heaped at most LAND_BANK of the narrower as high.
  */
-const GROWN: readonly number[] = [10, 14, 18, 20, 22, 24, 26, 28, 30, 32, 34], GROWN_INTO: readonly number[] = [5.4, 5.4, 5.4, 5.6, 5.8, 6.3, 6.8, 7.3, 7.8, 8.3, 8.9], CLEAR_AT = 33, LAND_OFF = 2.5, LAND_MOST = 78, SHORTEST = 24;
-const LAND_EDGES: readonly number[] = [10, 8.5, 7, 6, 5, 4, 3.25], LAND_BANK = 0.5, LAND_TOP = 3.4;
+export const GROWN: readonly number[] = [10, 14, 18, 20, 22, 24, 26, 28, 30, 32, 34], GROWN_INTO: readonly number[] = [5.4, 5.4, 5.4, 5.6, 5.8, 6.3, 6.8, 7.3, 7.8, 8.3, 8.9], CLEAR_AT = 33, LAND_OFF = 2.5, LAND_MOST = 78, SHORTEST = 24;
+export const LAND_EDGES: readonly number[] = [10, 8.5, 7, 6, 5, 4, 3.25], LAND_BANK = 0.5, LAND_TOP = 3.4;
 /** The lip this far past a tunnel's exit (over a second to see it), and this far before a mouth it sends the rider into. */
 const EXIT_LIP = 30, ENTRY_LIP = 20;
 /** Two tunnels on one line nearer than this: one popper from the first into the second, no hits between. */
