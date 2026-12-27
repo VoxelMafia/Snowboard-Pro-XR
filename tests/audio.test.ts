@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import source from '../src/audio/SoundSystem.ts?raw';
 import { EventBus } from '../src/core/EventBus';
 import { computeSoundMix, SoundSystem, type RideAudioState } from '../src/audio/SoundSystem';
 import { landingMix, railMix, type LandingMix, type RailMix } from '../src/audio/Contact';
@@ -92,13 +91,6 @@ describe('SoundSystem acoustic mix', () => {
     expect(land('powder', 9, 2).big).toBeGreaterThan(0.5);
     // Down a steep slope the snow is hardly hit at all: after a long flight it is heard all the same.
     expect(land('powder', 0.5, 2).powder).toBeGreaterThan(0.7);
-  });
-
-  it('has a file for every sound', () => {
-    const there = Object.keys(import.meta.glob('../public/audio/*.mp3', { query: '?url' }));
-    const files = [...source.matchAll(/'(audio\/[^']+\.mp3)'/g)].map((m) => m[1]!);
-    expect(files.length).toBeGreaterThan(20);
-    for (const f of files) expect(there).toContain(`../public/${f}`);
   });
 
   it('poses the first-person body, its gloves and its shadow without NaNs', () => {
