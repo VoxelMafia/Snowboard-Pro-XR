@@ -132,6 +132,9 @@ export function makeSnowThrown(deps: SnowThrownDeps) {
       const down = deep > 0.3 ? 1 : 0;
       const back = speed <= 0.5 ? 0 : (0.2 + 0.35 * (1 - slip)) * (1 - down) - 0.8 * (1 - slip) * down;
       boardCut(ownCut, s.edgeAngle, slip, speed, deep, s.crashed);
+      // (Standing, the snow gives way only as far as the board lies in it: at a new start that is right on
+      // top, and a full-depth cut left it hanging over a hole.)
+      if (down && s.holding) ownCut.depth = Math.min(ownCut.depth, (physics.sinkDistance + 0.05) / 0.65);
       trailMap.update(renderer, renderPos.x - travel.x * back, renderPos.z - travel.z * back, s.forward.x, s.forward.z,
         ownCut.depth, ownCut.halfWidth, s.crashed ? 0.5 : 0.45, dt, ownCut.bank, ownCut.sluff,
         renderPos.y, -gs.normal.x / Math.max(0.2, gs.normal.y), -gs.normal.z / Math.max(0.2, gs.normal.y));
