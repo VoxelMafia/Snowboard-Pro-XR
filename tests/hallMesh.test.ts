@@ -96,6 +96,14 @@ describe.each(RINGS)('the halls as the $name draws them', ({ cell, rows, width, 
           const a = r * grid.nl + q; all.push(a, a + 1, a + grid.nl, a + 1, a + grid.nl + 1, a + grid.nl);
         }
         for (let q = 0; q < d[TILE.tunnelTris]! * 3; q++) all.push(d[at.tunnelIdx + q]!);
+        // (along a mouth's sharp rim either side has corners of its own, on the very same points)
+        const spot = new Map<string, number>();
+        for (let q = 0; q < all.length; q++) {
+          const v = all[q]!, k = [0, 1, 2].map((i) => d[at.position + v * 3 + i]!).join();
+          if (v < first) continue;
+          if (!spot.has(k)) spot.set(k, v);
+          all[q] = spot.get(k)!;
+        }
         for (const [a, b] of openEdges(all, 0, all.length / 3)) {
           const [sa, la] = sl(a), [sb, lb] = sl(b), s = (sa + sb) / 2, l = (la + lb) / 2;
           if (Math.min(s - s0, s0 + len - s, l - l0, l0 + width - l) < cell * 1.2) continue; // (the tile's own rim)

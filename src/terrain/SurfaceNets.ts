@@ -49,6 +49,14 @@ export interface NetBox {
 /** Three corners' normals that add up to less than this (of 3) disagree. */
 const THIN = 1.9;
 
+/**
+ * A vertex goes no further than so many cells to reach a sharp edge; the vertex of a cell with both the edge's sides in it so
+ * many: a thin lip sticks out that far past the last crossing. (All that far, and two rows of them end up on the edge.)
+ */
+const EDGE_REACH = 0.75, LIP_REACH = 1.3;
+/** From where `edge` is this much the side beyond a sharp edge has its own slope and no more of the edge's rounding, m. */
+const EDGE_ROUND = 2;
+
 export const smooth01 = (x: number): number => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
 const W = new Float64Array(2);
@@ -61,9 +69,14 @@ export abstract class SurfaceNets {
   private colH = new Float64Array(0);
   private readonly tri = new Int32Array(6);
   private readonly P = new Float64Array(3);
+  private readonly D = new Float64Array(6);
+  private readonly A = new Float64Array(3);
+  private readonly B = new Float64Array(3);
   protected readonly N = new Float64Array(3);
   /** Each patch vertex's (s, l, height over the base), by its index past the tile's base. */
   private at = new Float64Array(0);
+  /** Each patch vertex on a sharp edge: its second self for the edge's other side (0: none yet), else -1. */
+  private twin = new Int32Array(0);
 
   constructor(protected readonly height: HeightFn, protected readonly toWorldXZ: (s: number, l: number, out: Float64Array) => void) {}
 
@@ -73,6 +86,12 @@ export abstract class SurfaceNets {
   protected abstract F(s: number, l: number, yr: number, h: number): number;
   /** Is the field f at y' just the plain base's? Between such points the grid's own vertices stand. */
   protected plain(f: number, yr: number): boolean { return Math.abs(f + yr) < 1e-6; }
+  /**
+   * Which side of a sharp edge of the field (s, l, y') lies on: 0 on the edge, NaN where there is none. A cell with such an
+   * edge in it gets its vertex on that edge, so the edge is drawn as the line it is, whatever way it runs through the cells.
+   * Where it is above 0, the side takes its light from its own slope right up to the edge (EDGE_ROUND).
+   */
+  protected edge(_s: number, _l: number, _yr: number, _h: number): number { return NaN; }
   /** The shading channels of the vertex v at (s, l, y), y' over the base; its normal is in N. */
   protected abstract paint(o: TunnelBuffers, v: number, s: number, l: number, y: number, yr: number): void;
 
@@ -117,6 +136,8 @@ export abstract class SurfaceNets {
     const cap = t.cap, maxIdx = idx.length;
     if (this.at.length < cap * 3) this.at = new Float64Array(cap * 3);
     const vat = this.at;
+    if (this.twin.length < cap) this.twin = new Int32Array(cap);
+    const twin = this.twin;
     /** Vertex v's (s, l, height over the ground) into C at o: a patch vertex as laid, a grid vertex on its node. */
     const C = new Float64Array(3);
     const coordsAdd = (v: number): void => {
@@ -157,8 +178,10 @@ export abstract class SurfaceNets {
       }
       if (cn === 0) { cellVert[c] = -1; return -1; }
       if (verts >= cap) { overflow = true; cellVert[c] = -1; return -1; }
-      const P = this.project(sOf(la + cs / cn), lOf(lb + cl / cn), yOf(lm + cy / cn), cell * 0.5);
+      const s = sOf(la + cs / cn), l = lOf(lb + cl / cn), yr = yOf(lm + cy / cn);
+      const sharp = this.ontoEdge(s, l, yr, cell), P = sharp ? this.P : this.project(s, l, yr, cell * 0.5);
       const v = t.base + verts++;
+      twin[v - t.base] = sharp ? 0 : -1;
       this.writeVertex(t, out, v, P[0]!, P[1]!, P[2]!);
       vat[(v - t.base) * 3] = P[0]!; vat[(v - t.base) * 3 + 1] = P[1]!; vat[(v - t.base) * 3 + 2] = P[2]!;
       cellVert[c] = v;
@@ -277,6 +300,34 @@ export abstract class SurfaceNets {
         }
       }
     }
+    // Along a sharp edge the light turns at once: the triangles beyond it get corners of their own there. (With one normal
+    // for both sides the lit one ran out into the dark one, in teeth as long as the triangles happen to be.)
+    for (let q = 0; q < tris && !overflow; q++) {
+      let n = 0;
+      for (let k = 0; k < 3; k++) { const v = idx[q * 3 + k]! - t.base; if (v >= 0 && twin[v]! >= 0) n++; }
+      if (n === 0) continue;
+      C.fill(0);
+      for (let k = 0; k < 3; k++) coordsAdd(idx[q * 3 + k]!);
+      const s = C[0]! / 3, l = C[1]! / 3, a = idx[q * 3]! * 3, b = idx[q * 3 + 1]! * 3, c = idx[q * 3 + 2]! * 3, p = out.pos, D = this.D;
+      this.edgeSlope(s, l, this.height(s, l) + C[2]! / 3);
+      this.toWorldXZ(s, l, W);
+      this.toWorldAxes(s, l, W[0]!, W[1]!, D[0]!, D[1]!, D[2]!, NC);
+      // (it lies beyond if it faces the way `edge` grows)
+      const ux = p[b]! - p[a]!, uy = p[b + 1]! - p[a + 1]!, uz = p[b + 2]! - p[a + 2]!, vx = p[c]! - p[a]!, vy = p[c + 1]! - p[a + 1]!, vz = p[c + 2]! - p[a + 2]!;
+      if (!((uy * vz - uz * vy) * NC[0]! + (uz * vx - ux * vz) * NC[1]! + (ux * vy - uy * vx) * NC[2]! > 0)) continue;
+      for (let k = 0; k < 3; k++) {
+        const v = idx[q * 3 + k]! - t.base;
+        if (v < 0 || twin[v]! < 0) continue;
+        if (twin[v] === 0) {
+          if (verts >= cap) { overflow = true; break; }
+          const w = twin[v] = verts++;
+          twin[w] = -1;
+          for (let i = 0; i < 3; i++) vat[w * 3 + i] = vat[v * 3 + i]!;
+          this.writeVertex(t, out, t.base + w, vat[v * 3]!, vat[v * 3 + 1]!, vat[v * 3 + 2]!, true);
+        }
+        idx[q * 3 + k] = t.base + twin[v]!;
+      }
+    }
     if (overflow) return null;
     return { verts, tris, qi0: A0 - 1, qi1: A1 - 1, qj0: B0 - 1, qj1: B1 - 1 };
   }
@@ -314,6 +365,37 @@ export abstract class SurfaceNets {
     return P;
   }
 
+  /**
+   * Put a vertex onto the sharp edge that runs through its cell, if one does: Newton's steps toward where both the field and
+   * `edge` are 0, by the shortest way. False (and P of no use) when there is none within reach of where it was.
+   */
+  private ontoEdge(s0: number, l0: number, yr0: number, cell: number): boolean {
+    const P = this.P, D = this.D, e = 0.1;
+    let far = 0;
+    P[0] = s0; P[1] = l0; P[2] = yr0;
+    for (let it = 0; it < 8; it++) {
+      const s = P[0]!, l = P[1]!, y = P[2]!, h = this.height(s, l), r = this.edge(s, l, y, h);
+      if (!(Math.abs(r) < 3 * cell)) return false;
+      if (it === 0) far = cell * (Math.abs(r) < 0.35 * cell ? LIP_REACH : EDGE_REACH);
+      const f = this.F(s, l, y, h);
+      if (Math.abs(f) < 0.004 && Math.abs(r) < 0.01) return true;
+      let ff = 0, fr = 0, rr = 0;
+      for (let k = 0; k < 3; k++) {
+        const ds = k === 0 ? e : 0, dl = k === 1 ? e : 0, dy = k === 2 ? e : 0;
+        const ha = k < 2 ? this.height(s + ds, l + dl) : h, hb = k < 2 ? this.height(s - ds, l - dl) : h;
+        const gf = (this.F(s + ds, l + dl, y + dy, ha) - this.F(s - ds, l - dl, y - dy, hb)) / (2 * e);
+        const gr = (this.edge(s + ds, l + dl, y + dy, ha) - this.edge(s - ds, l - dl, y - dy, hb)) / (2 * e);
+        D[k] = gf; D[k + 3] = gr; ff += gf * gf; fr += gf * gr; rr += gr * gr;
+      }
+      const det = ff * rr - fr * fr;
+      if (!(det > 1e-4)) return false;
+      const a = (f * rr - r * fr) / det, b = (r * ff - f * fr) / det;
+      for (let k = 0; k < 3; k++) P[k] = P[k]! - a * D[k]! - b * D[k + 3]!;
+      if (!(Math.max(Math.abs(P[0]! - s0), Math.abs(P[1]! - l0), Math.abs(P[2]! - yr0)) < far)) return false;
+    }
+    return false;
+  }
+
   /** Field over real height y (for the gradient): G(s, l, y) = F(s, l, y - h(s, l)). */
   private G(s: number, l: number, y: number): number {
     const h = this.height(s, l);
@@ -326,23 +408,54 @@ export abstract class SurfaceNets {
     const gs = (this.G(s + e, l, y) - this.G(s - e, l, y)) / (2 * e);
     const gl = (this.G(s, l + e, y) - this.G(s, l - e, y)) / (2 * e);
     const gy = (this.G(s, l, y + e) - this.G(s, l, y - e)) / (2 * e);
+    this.toWorldAxes(s, l, x, z, -gs, -gl, -gy, o);
+  }
+
+  /** The direction (gs, gl, gy) along s, l and the height at (s, l) (scene x, z), taken to the world, of length 1. */
+  private toWorldAxes(s: number, l: number, x: number, z: number, gs: number, gl: number, gy: number, o: Float64Array): void {
     this.toWorldXZ(s + 1, l, W2);
     let tsx = W2[0]! - x, tsz = W2[1]! - z;
     const ts = Math.hypot(tsx, tsz) || 1; tsx /= ts; tsz /= ts;
     this.toWorldXZ(s, l + 1, W2);
     let tlx = W2[0]! - x, tlz = W2[1]! - z;
     const tl = Math.hypot(tlx, tlz) || 1; tlx /= tl; tlz /= tl;
-    let nx = -(gs * tsx + gl * tlx), ny = -gy, nz = -(gs * tsz + gl * tlz);
-    const nn = Math.hypot(nx, ny, nz) || 1; nx /= nn; ny /= nn; nz /= nn;
-    o[0] = nx; o[1] = ny; o[2] = nz;
+    const nx = gs * tsx + gl * tlx, nz = gs * tsz + gl * tlz, nn = Math.hypot(nx, gy, nz) || 1;
+    o[0] = nx / nn; o[1] = gy / nn; o[2] = nz / nn;
   }
 
-  private writeVertex(t: TunnelTile, o: TunnelBuffers, v: number, s: number, l: number, yr: number): void {
+  /** Which way `edge` grows at (s, l, y), and how fast, along s, l and the height: into D. */
+  private edgeSlope(s: number, l: number, y: number): void {
+    const e = 0.1;
+    for (let k = 0; k < 3; k++) {
+      const ds = k === 0 ? e : 0, dl = k === 1 ? e : 0, dy = k === 2 ? e : 0, ha = this.height(s + ds, l + dl), hb = this.height(s - ds, l - dl);
+      // (no edge a step further: none that way)
+      this.D[k] = (this.edge(s + ds, l + dl, y + dy - ha, ha) - this.edge(s - ds, l - dl, y - dy - hb, hb)) / (2 * e) || 0;
+    }
+  }
+
+  /** `beyond`: on a sharp edge, seen from the side where `edge` is above 0: the normal is that side's own, from a little way in. */
+  private writeVertex(t: TunnelTile, o: TunnelBuffers, v: number, s: number, l: number, yr: number, beyond = false): void {
     const h = this.height(s, l), y = h + yr;
     this.toWorldXZ(s, l, W);
     const x = W[0]!, z = W[1]!;
     o.pos[v * 3] = x - t.ox; o.pos[v * 3 + 1] = y - t.oy - t.yBias; o.pos[v * 3 + 2] = z - t.oz;
-    this.normalAt(s, l, y, x, z, this.N);
+    const N = this.N;
+    this.normalAt(s, l, y, x, z, N);
+    if (beyond) {
+      this.edgeSlope(s, l, y);
+      const [gs, gl, gy] = this.D as unknown as [number, number, number], k = EDGE_ROUND / Math.max(0.5, gs * gs + gl * gl + gy * gy), A = this.A, B = this.B;
+      const side = (k: number, o: Float64Array): void => {
+        const s1 = s + gs * k, l1 = l + gl * k, P = this.project(s1, l1, y + gy * k - this.height(s1, l1), EDGE_ROUND);
+        this.toWorldXZ(P[0]!, P[1]!, W);
+        this.normalAt(P[0]!, P[1]!, this.height(P[0]!, P[1]!) + P[2]!, W[0]!, W[1]!, o);
+      };
+      side(-k, A); side(k, B);
+      // (the wider the edge's angle, the rounder it stays: only a thin lip is a crease)
+      const w = smooth01((0.2 - A[0]! * B[0]! - A[1]! * B[1]! - A[2]! * B[2]!) / 0.7);
+      for (let i = 0; i < 3; i++) N[i] = N[i]! + (B[i]! - N[i]!) * w;
+      const n = Math.hypot(N[0]!, N[1]!, N[2]!) || 1;
+      for (let i = 0; i < 3; i++) N[i] = N[i]! / n;
+    }
     o.normal[v * 3] = this.N[0]!; o.normal[v * 3 + 1] = this.N[1]!; o.normal[v * 3 + 2] = this.N[2]!;
     this.paint(o, v, s, l, y, yr);
   }
