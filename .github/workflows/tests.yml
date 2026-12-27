@@ -93,6 +93,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # (whole numbers handed to a float input: Direct3D browsers make that shader again at its first draw, and the picture stands still)
+      - name: No shader is made twice
+        run: |
+          npm i --no-save playwright-core@1.63.0
+          npx vite build --base ./ --outDir /tmp/once
+          node tools/loop/remade.mjs /tmp/once
+          node tools/loop/remade.mjs /tmp/once "--query=view=first&menu=0&dream=0&autopilot"
   # Warns when a step of the ride costs 1.5 times as much as without the pull request, on any side of the mountain.
   # Not part of "All green": red here means look before you merge.
   speed:
