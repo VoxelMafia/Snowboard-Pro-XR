@@ -181,7 +181,9 @@ export class OnFoot {
     if (this.active) return;
     this.parked.copy(pos);
     this.parkedQ.copy(board.quaternion);
-    this.walker.begin(pos.x - Math.sin(yaw) * 0.6, pos.z - Math.cos(yaw) * 0.6, yaw, this.host.world);
+    // (a step off it, unless something stands there)
+    const x = pos.x - Math.sin(yaw) * 0.6, z = pos.z - Math.cos(yaw) * 0.6, free = !this.host.world.obstacleAt(x, z, 0.4, pos.y + 0.9);
+    this.walker.begin(free ? x : pos.x, free ? z : pos.z, yaw, this.host.world, pos.y);
     this.bodyHome = board;
     this.bodyPart = part;
     this.body.add(part);
@@ -473,6 +475,7 @@ export class OnFoot {
     const w = this.walker, p = this.pose, g = this.host.ground;
     p.phase = w.stride;
     this.since += dt;
+    this.feet.probeY = w.y + 1;
     p.windup = this.charge; p.release = this.since; p.pitch = this.pitch;
     // A smooth start and stop, and the stride grows into a run.
     const want = Math.min(1, w.speed / 1.6) + (w.running ? Math.max(0, (w.speed - 3.5) / 2.5) : 0);

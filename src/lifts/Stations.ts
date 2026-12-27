@@ -270,11 +270,11 @@ function post(b: LiftBag, what: 'wait' | 'load' | 'stand' | 'bar' | 'caution', w
   b.is(Skin.Snow).add(new THREE.BoxGeometry(w, 0.06, 0.09).rotateY(yaw).translate(x + Math.sin(yaw) * 0.05, up + h + 0.05, z + Math.cos(yaw) * 0.05), SNOW);
 }
 
-/** What both chairlift terminals share: housing, wheel, the drive house behind it. */
-function chairTerminal(s: StationSpec, how: Detail, x0: number, x1: number): { b: LiftBag; g: LiftBag } {
+/** What both chairlift terminals share: housing, wheel, the drive house behind it, on a snow deck out to z1 toward the line. */
+function chairTerminal(s: StationSpec, how: Detail, x0: number, x1: number, z1: number): { b: LiftBag; g: LiftBag } {
   const b = new LiftBag(how), g = new LiftBag(how), dz = s.wheelZ - 5.25, dx = 0;
-  foundation(b, x0 + 0.3, x1 - 0.3, -11.7, 7.7);
-  snowDeck(b, x0, x1, -12, 8);
+  foundation(b, x0 + 0.3, x1 - 0.3, -11.7, z1 - 0.3);
+  snowDeck(b, x0, x1, -12, z1);
   housing(b, g, s);
   machinery(b, s, 1.0);
   b.is(Skin.Dull).box(1.3, 0.4, 1.3, 0, 0.2, s.wheelZ, CONCRETE);
@@ -291,7 +291,7 @@ function chairTerminal(s: StationSpec, how: Detail, x0: number, x1: number): { b
 
 /** Bottom terminal: queue lanes, gates, the loading carpet and the line where the chair picks riders up, on +x where the chairs leave. */
 export function chairBottom(s: StationSpec, how: Detail): Shape {
-  const { b, g } = chairTerminal(s, how, -10, 9.2), lx = s.half;
+  const { b, g } = chairTerminal(s, how, -10, 9.2, 8), lx = s.half;
   // Riders come from the outer side: chairs swing round the wheel behind, where nobody may stand.
   const gate = lx + 1.75, z0 = -2.9, z1 = 0.5;
   for (const z of [z0, (z0 + z1) / 2, z1]) fence(b, gate + 0.1, z, z === (z0 + z1) / 2 ? 7.4 : 8.7, z);
@@ -317,7 +317,7 @@ export function chairBottom(s: StationSpec, how: Detail): Shape {
 
 /** Top terminal: riders stand up at the line under the arriving chairs (-x) and slide off to the ramp at the deck's edge (Ropeway). */
 export function chairTop(s: StationSpec, how: Detail): Shape {
-  const { b, g } = chairTerminal(s, how, -9.2, 9);
+  const { b, g } = chairTerminal(s, how, -9.2, 9, 6) /* (the chairs swing down the hill past it) */;
   if (how !== 'far') b.is(Skin.Satin).decal('stripes', 2.6, 0.22, -s.half, 0.01, 2.2, 0, -Math.PI / 2);
   fence(b, -s.half - 1.55, -1.5, -s.half - 1.55, -7);
   post(b, 'stand', 1.1, 0.3, -s.half - 1.7, 1.9, 0);

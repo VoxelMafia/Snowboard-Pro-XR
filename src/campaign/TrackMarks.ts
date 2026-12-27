@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Solid, SolidSource } from '../physics/Solids';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
 import { pipeLip } from './Pipe';
 import type { Track } from './TrackBuilder';
@@ -12,9 +13,13 @@ const MOST = 96;
 /**
  * What shows the way down a track: bamboo poles with a flag in the track's colour along both sides,
  * two lit masts at the start and a lit frame at the finish, seen from far off. Thin poles that give way: nobody
- * runs into them. Four draw calls, laid out once per track from its own plan.
+ * runs into them. The masts stand firm (the finish's beam lets through whoever flies over the line). Four draw calls, laid out once per track from its own plan.
  */
-export class TrackMarks {
+export class TrackMarks implements SolidSource {
+  readonly solids: Solid[] = [];
+  readonly boundX = 0;
+  readonly boundZ = 0;
+  readonly boundR = Infinity;
   readonly group = new THREE.Group();
   private readonly poles: THREE.InstancedMesh;
   private readonly flags: THREE.InstancedMesh;
@@ -42,6 +47,7 @@ export class TrackMarks {
   show(t: Track | null): void {
     if (t === this.shown) return;
     this.shown = t;
+    this.solids.length = 0;
     this.group.visible = t !== null;
     if (!t) return;
     const color = new THREE.Color().setHSL(t.def.hue / 360, 0.95, 0.55);
@@ -72,6 +78,7 @@ export class TrackMarks {
     for (const [s, h, thick] of [[t.start, FRAME.start, 0.2], [t.finish, FRAME.finish, 0.5]] as const) {
       const a = spot(s, -1, BESIDE).clone(), b = spot(s, 1, BESIDE).clone(), top = Math.max(a.y, b.y) + h;
       q.setFromEuler(new THREE.Euler(0, across, 0));
+      for (const e of [a, b]) this.solids.push({ x: e.x + this.base.x, z: e.z + this.base.z, yaw: across, hw: thick / 2, hd: thick / 2, y0: e.y + this.base.y - 1, y1: top + this.base.y });
       for (const e of [a, b]) this.frames.setMatrixAt(k++, m.compose(p.set(e.x, (e.y - 1 + top) / 2, e.z), q, size.set(thick, top - e.y + 1, thick)));
       // (nothing across the start: it would hang in the face of whoever drops in under it)
       if (s === t.finish) this.frames.setMatrixAt(k++, m.compose(p.set((a.x + b.x) / 2, top, (a.z + b.z) / 2), q, size.set(Math.hypot(b.x - a.x, b.z - a.z) + thick, thick * 2.4, thick)));

@@ -36,6 +36,7 @@ import type { SlopeSpline } from '../terrain/SlopeSpline';
 import { treeTop } from '../terrain/TreeCrowns';
 import { TunnelRails } from '../terrain/TunnelRails';
 import type { QualityProfile } from '../vr/QualityProfile';
+import type { Buildings } from './Buildings';
 import type { Ride } from './Ride';
 
 export interface SceneryDeps {
@@ -43,7 +44,7 @@ export interface SceneryDeps {
   /** The menu is on (no helicopter without it), and the game is played by touch. */
   useMenu: boolean; touch: boolean;
   scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; origin: THREE.Vector3;
-  spline: SlopeSpline; features: FeaturePlacer; terrain: ChunkGenerator; rideGround: DeckGround; mountains: readonly MountainClient[];
+  spline: SlopeSpline; features: FeaturePlacer; terrain: ChunkGenerator; rideGround: DeckGround; buildings: Buildings; mountains: readonly MountainClient[];
   /** The mountain with every face, not only the old slope. */
   whole: boolean;
   physics: SnowboardPhysics; ride: Ride; carSave: CarSave; campaign: Campaign; bus: EventBus; day: DayCycle | null;
@@ -65,7 +66,7 @@ export interface SceneryDeps {
  */
 export function makeScenery(deps: SceneryDeps) {
   const {
-    params, quality, useMenu, touch, scene, camera, renderer, origin, spline, features, terrain, rideGround, mountains, whole,
+    params, quality, useMenu, touch, scene, camera, renderer, origin, spline, features, terrain, rideGround, buildings, mountains, whole,
     physics, ride, carSave, campaign, bus, day, room, friends, ghosts, bestTrack, riderTracks, rememberRide, drawnAt, flow, sledPark, normal, sluff, buzz,
   } = deps;
   const travel = ride.travel;
@@ -148,13 +149,15 @@ export function makeScenery(deps: SceneryDeps) {
   /** Up on either of them: stop on the valley station's deck (src/lifts/LiftRide). */
   const liftRide = new LiftRide([...(chairLift ? [{ way: chairLift.way, chair: true }] : []), ...(gondola ? [{ way: gondola.way, chair: false }] : [])], touch);
   const liftView: LiftView = { x: 0, y: 0, z: 0, night: 0, height: 1080, fov: 60 };
-  // Both lifts can be ridden: ropes and roof edges to grind, decks and towers solid (LiftRails).
+  // Both lifts can be ridden: ropes and roof edges to grind (LiftRails), decks and roofs to stand on, all of it solid (Buildings).
   {
     const lifts: LiftRailSource[] = [];
     if (chairLift) lifts.push(chairLift.way);
     if (gondola) lifts.push(gondola.way);
     if (lifts.length > 0) features.setExtraRails(new LiftRails(features.extraRailProvider, lifts));
-    rideGround.sources = [...(chairLift ? [chairLift.way] : []), ...(gondola ? [gondola.way] : [])];
+    const ways = rideGround.sources = [...(chairLift ? [chairLift.way] : []), ...(gondola ? [gondola.way] : [])];
+    buildings.add(...ways);
+    if (carSave.view) buildings.add(carSave.view);
   }
   // The tunnels: grind rails down their routes, beacons at the mouths, coloured lamps inside.
   const tunnelRails = new TunnelRails(features.extraRailProvider, features.tunnels, spline, (s, l) => terrain.ask(s, l));
