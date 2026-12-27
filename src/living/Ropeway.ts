@@ -124,6 +124,8 @@ const SLOW_OUT = 5, SLOW_IN = 3;
 const TALLER = 20;
 /** A deck can be stood on up to this far from its edge, m. */
 const RIM = 0.6;
+/** The groomed tracks and ramps at the stations are a pixel or two from this far, m: not drawn. */
+const TRACKS = 350;
 /** Foundations reach down past any snow round them, m. */
 const DEEP = 60;
 /** Friends riding a lift at once: each gets a carrier. */
@@ -730,7 +732,7 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
     return k;
   }
 
-  /** Every build of every part is drawn once, as nothing, while the line is still far: none is sent to the graphics card first in mid-ride. Then none is drawn until the line has its place. */
+  /** One of every build of every part is drawn, as nothing (all of them would be 150,000 triangles in one headset picture), while the line is still far: none is sent to the graphics card first in mid-ride. Then none is drawn until the line has its place. */
   private warmUp(): void {
     const t = this.warm++, deep = this.hows.length;
     if (t > deep * 2) {
@@ -738,6 +740,10 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
       for (const m of this.towers) m.show(0);
       for (const c of [...this.terminals, ...this.carriers]) { c.solid.show(0); c.glass?.show(0); }
       return;
+    }
+    if (t === 0) {
+      for (const m of this.towers) m.show(1);
+      for (const c of this.carriers) { c.solid.show(1); c.glass?.show(1); }
     }
     for (const s of this.terminals) {
       const wear = s.wear[t >= deep ? s.wear.length - 1 : 0]![t % deep]!;
@@ -775,6 +781,8 @@ export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
     this.group.position.subVectors(this.base, origin);
     if (this.np < 2) { this.warmUp(); return; }
     this.rope.see(view.height, view.fov, view.night);
+    const a = this.st[0]!, b = this.st[1]!;
+    this.track.mesh.visible = this.ramps.mesh.visible = Math.min(Math.hypot(view.x - a.x, view.y - a.y, view.z - a.z), Math.hypot(view.x - b.x, view.y - b.y, view.z - b.z)) < TRACKS;
     for (let i = 0; i < 2; i++) {
       const t = this.terminals[i]!, f = this.st[i]!, k = this.build(this.reachTerminal, Math.hypot(view.x - f.x, view.y - f.y, view.z - f.z), t.shown);
       if (k === t.shown) continue;
