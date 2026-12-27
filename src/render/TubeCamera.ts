@@ -10,6 +10,8 @@ const ROOF = 7;
 const SIDE = 0.55;
 /** In a hall the camera's rise or fall changes by no more than this in a second, m/s: a step of it, 8 cm a frame. */
 const JERK = 5;
+/** The camera keeps so far off a hall's ice (a gallery under the vault has less room), m: closer, the picture's near edge cut a bulging wall open. */
+const AIR_HALL = 0.8, AIR_GALLERY = 0.6;
 const UP = new THREE.Vector3(0, 1, 0);
 
 /**
@@ -117,11 +119,11 @@ export class TubeCamera {
     return this.b;
   }
 
-  /** Is render-space p in the snow of a tube's walls or vault (with a margin: a hall's ice bulges, and the picture's near edge cut through it in a tight bend)? */
+  /** Is render-space p in the snow of a tube's walls or vault (with a margin)? */
   private snow(p: THREE.Vector3): boolean {
     this.spline.project(p.x + this.origin.x, p.z + this.origin.z, this.hint, this.loc);
-    const s = this.loc[0]!, l = this.loc[1]!, h = this.terrain.heightLocal(s, l), list = this.tunnels.around(s, l, this.list, 4);
-    return list.length > 0 && this.tunnels.solid(s, l, p.y + this.origin.y - h, h, list) > (this.tube?.cave ? -1 : -0.4);
+    const s = this.loc[0]!, l = this.loc[1]!, h = this.terrain.heightLocal(s, l), list = this.tunnels.around(s, l, this.list, 4), c = this.tube?.cave;
+    return list.length > 0 && this.tunnels.solid(s, l, p.y + this.origin.y - h, h, list) > -(c ? (c.gallery ? AIR_GALLERY : AIR_HALL) : 0.4);
   }
 
   /** Turn the camera just as far to the side as the rider needs to stay in the picture. */

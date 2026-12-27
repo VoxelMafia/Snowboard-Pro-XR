@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { read } from '../src/terrain/halls/Cave';
 import { WINDERS } from '../src/terrain/halls/Winders';
 import { hallWorld, rideHall } from './hallRider';
+import { watchCamera } from './watchCamera';
 
 const w = hallWorld({ winds: true });
 
@@ -39,4 +40,9 @@ describe.each(WINDERS.map((c) => [c.sa, c] as const))('the winding tunnel at s %
     // (the snow leans at the canyon's: whoever lets the board run there may slide past the way in)
     expect(rides.filter((r) => r.startsWith('hands') && out(r)).length, all).toBeGreaterThanOrEqual(2);
   });
+
+  it.each([[18, 3], [30, 0]])('keeps the camera in the air and the rider in the picture, at %i m/s weaving %i m', (v, weave) => {
+    // (the chase's own swing, 5 degrees in a picture, comes once in two of the six rides: it has nothing to do with the walls)
+    expect(watchCamera(w, c, v, (u) => read(lane.c, u) + weave * Math.sin(u / 14), 0.09)).toBe('calm');
+  }, 60_000);
 });
