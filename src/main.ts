@@ -4,6 +4,7 @@ import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
 import { warmBehind, warmScene } from './render/WarmShaders';
 import { loading, type Ready } from './app/Loading';
 import * as THREE from 'three';
+import { DESKTOP } from './app/Desktop';
 import { Radio, stationAfter } from './audio/Radio';
 import { SoundSystem } from './audio/SoundSystem';
 import { EventBus } from './core/EventBus';
@@ -227,7 +228,7 @@ if (virtualDriverMode) sound.muted = true;
 sound.volume = settings.now.sound;
 // Synthwave radio: a live stream beside the game's own sound (off in tools). M mutes both.
 const radio = new Radio();
-const setRadio = (): void => { radio.volume = settings.now.music; radio.tune(settings.now.radio && !tooling, settings.now.station); };
+const setRadio = (): void => { radio.volume = settings.now.music; radio.tune(settings.now.radio && !tooling && !DESKTOP, settings.now.station); };
 setRadio();
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
@@ -2740,8 +2741,8 @@ function showBoard(at = 0): void {
   if (tracks) lines.push({ text: 'Tracks', run: showTracks });
   if (world.shape) lines.push({ text: 'Peaks', run: showPeaks });
   const radioAt = lines.length;
-  lines.push({ text: 'Radio', value: now.radio ? 'On' : 'Off', run: () => { settings.set('radio', !settings.now.radio); showBoard(radioAt); } });
-  lines.push({ text: 'Points while riding', value: now.scores ? 'On' : 'Off', run: () => { settings.set('scores', !settings.now.scores); showBoard(radioAt + 1); } });
+  if (!DESKTOP) lines.push({ text: 'Radio', value: now.radio ? 'On' : 'Off', run: () => { settings.set('radio', !settings.now.radio); showBoard(radioAt); } });
+  lines.push({ text: 'Points while riding', value: now.scores ? 'On' : 'Off', run: () => { settings.set('scores', !settings.now.scores); showBoard(DESKTOP ? radioAt : radioAt + 1); } });
   heliBoard?.show('Helicopter', lines, camera, at);
 }
 function showTracks(): void {

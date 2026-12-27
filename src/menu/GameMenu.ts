@@ -1,4 +1,5 @@
 import './menu.css';
+import { DESKTOP, FullScreen, quit } from '../app/Desktop';
 import { FLUX_HOME, STATIONS, STATION_HOME } from '../audio/Radio';
 import { RiderPage } from './RiderPage';
 import { SavePage } from './SavePage';
@@ -98,6 +99,7 @@ export class GameMenu {
   private readonly fly: HTMLButtonElement;
   private readonly back: HTMLButtonElement;
   private readonly full: HTMLButtonElement;
+  private readonly fullScreen: FullScreen;
   private readonly prompts = el('p', { className: 'prompts' });
   private readonly choices: { draw(): void }[] = [];
   private readonly time: Choice;
@@ -196,13 +198,13 @@ export class GameMenu {
     // --- The quick choices in the corner, and the bar at the top
     this.time = new Choice('Time of day', (by) => this.onTime?.(by));
     const dock = el('div', { className: 'dock' }, keysPicture(), keysPicture(true), this.time.root,
-      this.pick('Radio', [['', 'Off'], ...STATIONS.map((s) => [s.id, s.name] as const)], () => (settings.now.radio ? settings.now.station : ''), (id) => { if (id) settings.set('station', id); settings.set('radio', id !== ''); }),
+      ...DESKTOP ? [] : [this.pick('Radio', [['', 'Off'], ...STATIONS.map((s) => [s.id, s.name] as const)], () => (settings.now.radio ? settings.now.station : ''), (id) => { if (id) settings.set('station', id); settings.set('radio', id !== ''); })],
       this.camera());
     this.back = button('Back', () => this.leave(), 'back');
-    this.full = button('', () => void this.fullScreen());
-    this.full.hidden = !document.fullscreenEnabled;
-    document.addEventListener('fullscreenchange', () => this.draw());
-    const bar = el('div', { className: 'bar' }, el('a', { href: DISCORD, target: '_blank', rel: 'noopener', textContent: 'Discord' }), this.full, this.back);
+    const full = this.fullScreen = new FullScreen(() => this.draw());
+    this.full = button('', () => void full.toggle());
+    this.full.hidden = !full.possible;
+    const bar = el('div', { className: 'bar' }, el('a', { href: DISCORD, target: '_blank', rel: 'noopener', textContent: 'Discord' }), this.full, ...DESKTOP ? [button('Quit', quit)] : [], this.back);
     this.root.append(el('div', { className: 'screen' }, el('h1', {}, 'Snowboard ', el('b', { textContent: 'Pro XR' }), this.rank), this.nav, this.panel, dock, this.prompts, bar));
 
     // Keys in here are for the menu, not for the rider behind it.
@@ -455,10 +457,6 @@ export class GameMenu {
     else this.join();
   }
 
-  private async fullScreen(): Promise<void> {
-    try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch { /* the browser said no */ }
-  }
-
   // --- Invites ------------------------------------------------------------------------------------
 
   /** The address that brings a friend here: into the room, and onto the track picked. */
@@ -468,7 +466,7 @@ export class GameMenu {
   }
   /** The game's own. */
   private get base(): string {
-    const own = /^(localhost$|127\.|\[::1\])/.test(location.hostname);
+    const own = DESKTOP || /^(localhost$|127\.|\[::1\])/.test(location.hostname);
     return own ? PUBLIC : location.origin + location.pathname;
   }
 
@@ -529,7 +527,7 @@ export class GameMenu {
 
     this.panel.hidden = !this.inside;
     for (const p of Object.keys(this.pages) as (keyof typeof this.pages)[]) this.pages[p].hidden = p !== this.page || this.dressed;
-    this.full.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen';
+    this.full.textContent = this.fullScreen.on ? 'Leave full screen' : 'Full screen';
 
     this.outside.hidden = room.state !== 'off';
     this.lobby.hidden = room.state !== 'in';
@@ -657,8 +655,8 @@ export class GameMenu {
       ['View', [this.camera(),
         choose('Spins and flips', 'trickCam', [['full', 'Turn the view'], ['spins', 'Only spins do'], ['off', 'Stay level']]),
         range('Field of view', 'fov'), choose('Graphics, next visit', 'graphics', [['auto', 'Automatic'], ['desktop', 'Full'], ['quest', 'Light']])]],
-      ['Sound', [range('Sound', 'sound'), tick('Radio', 'radio'), this.pick('Station', STATIONS.map((s) => [s.id, s.name] as const), () => now.station, (v) => settings.set('station', v)), range('Music', 'music'),
-        el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', textContent: 'Nightride FM' }), ' and ', el('a', { href: FLUX_HOME, target: '_blank', rel: 'noopener', textContent: 'FluxFM' }))]],
+      ['Sound', [range('Sound', 'sound'), ...DESKTOP ? [] : [tick('Radio', 'radio'), this.pick('Station', STATIONS.map((s) => [s.id, s.name] as const), () => now.station, (v) => settings.set('station', v)), range('Music', 'music'),
+        el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', textContent: 'Nightride FM' }), ' and ', el('a', { href: FLUX_HOME, target: '_blank', rel: 'noopener', textContent: 'FluxFM' }))]]],
       ['Controls', [range('Mouse speed', 'mouse'), range('Pad rumble', 'rumble'), tick('Jump by itself at lips', 'autoJump')]],
       ['Game', [this.pick<'all' | 'names' | 'none'>('Text while riding', [['all', 'Points, tricks'], ['names', 'Only tricks'], ['none', 'None']], () => (now.scores ? 'all' : now.words ? 'names' : 'none'), (v) => { settings.set('words', v !== 'none'); settings.set('scores', v === 'all'); }), tick('Start with the dream run', 'dream'), this.saveCode, el('div', { className: 'pair' }, this.exportGhosts(button), this.resetGhosts(button))]],
     ];
