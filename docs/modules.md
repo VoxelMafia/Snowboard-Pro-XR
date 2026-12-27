@@ -9,7 +9,8 @@ This is the map: where a thing lives, and where something new goes. Change it wi
 | --- | --- |
 | a feature of its own (a place with its sound and light, a sight, a sign, a helper) | one file in `src/extras/`. The build finds it, `main.ts` is not touched. How: `src/extras/README.md` |
 | ground: halls, tunnels, kickers, walls, trees | `src/terrain/` (what a side of the mountain is made of: `FaceCharacter`, `GlacierFace`, `CanyonFace`, `ForestFace`) or a track in `src/campaign/tracks/`. Never an extra: the threads that build the mountain and the build's own start sections must lay out the very same ground |
-| something solid | the features' `solidAt` / `wallPush`, so that riding, walking, driving and getting up all know it |
+| a building (stations, towers, a hut) | its own `SolidSource` (`src/physics/Solids.ts`), told to `buildings.add` (`src/app/Buildings.ts`): walls nobody passes and roofs to ride on, for riding, walking, driving, getting up and the camera |
+| something else solid | the features' `solidAt` / `wallPush`, so that riding, walking, driving and getting up all know it |
 | a setting | `src/menu/Settings.ts` |
 | a trick, a move, how the ride feels | `src/physics/`, told to the rest by an event on the bus (`src/core/EventBus.ts`) |
 | what the rider looks like | `src/render/RiderModel.ts` and its parts |
@@ -34,6 +35,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Save code | `src/app/SaveDesk.ts` | |
 | Where the rider is and how the ride stands (s, l, view, look, over, …) | `src/app/Ride.ts`, one object: `ride.s`, `ride.view` | |
 | Avalanches: zones, slab, swim, rescue, rocks felt ahead | `src/app/Avalanches.ts` (the go/no-go on the summit: still main.ts) | |
+| What is built and solid: stations, towers, the old ropeway, the parked car | `src/app/Buildings.ts` (`buildings` in main.ts) | |
 | Up on the gondola and the chairlift | `src/app/LiftUp.ts` | |
 | Driving the snowmobile | `src/app/Driving.ts` | |
 | Flying the helicopter yourself | `src/app/Flying.ts` | |
@@ -53,19 +55,9 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | The campaign as it is ridden, the line of the day, friends' mini games, the way to a picked place | `src/app/CampaignRide.ts` (`tracks` in main.ts; the tracks and their rules: `src/campaign/`) | |
 | The best runs: kept, forgotten, shown as ghosts and as a track in the snow | `src/app/RunsKept.ts` (`runs` in main.ts; the files: `src/progress/ExportRuns.ts`) | |
 | The end of a run: its card on the page and in the headset | `src/app/Results.ts` (`results` in main.ts; the card itself: `src/score/ResultCard.ts`) | |
+| "Beat my run": a run as a link to a friend, the link a page was opened with | `src/app/Dares.ts` (the link itself: `src/campaign/Dare.ts`, `src/progress/RunPack.ts`; passing it on: `src/app/PassOn.ts`) | |
 | Start: shaders warmed, the place laid out, first pictures | `src/app/Start.ts` | |
 | Order of a step and of a picture, who listens to the buttons first | main.ts | stays |
-
-## Where open work goes
-
-"Beat my run" (#56) was written before the split. Its changes to `main.ts` belong here now:
-
-| Its part | Goes to |
-| --- | --- |
-| `new Dares(…)`, `dares.open(…)` and the listener for a new link | `main.ts` makes it, right after `makeCampaignRide`; opened beside `tracks.open()` |
-| The key of a track's runs, the print of the track, the rival's run in place of one's own (ghosts, track in the snow) | `begin()` in `src/app/RunsKept.ts` |
-| The button "Beat my run" or "Send it back" on a track's card, `onDare` | `track()` in `src/app/Results.ts` |
-| The list of dares in the menu | `main.ts`, beside `tracks.open()` |
 
 ## Rules
 

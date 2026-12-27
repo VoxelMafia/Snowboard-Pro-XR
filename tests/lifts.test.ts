@@ -8,6 +8,7 @@ import { ChairLift } from '../src/living/ChairLift';
 import { Gondola } from '../src/living/Gondola';
 import { DeckGround } from '../src/living/LiftRails';
 import type { Ropeway } from '../src/living/Ropeway';
+import { RIDER, Solids } from '../src/physics/Solids';
 import type { Ground, GroundSample } from '../src/terrain/Ground';
 
 /** A canvas nobody looks at (the signs' picture). */
@@ -44,7 +45,7 @@ describe('the gondola and the chairlift', () => {
     }
   });
 
-  for (const [name, make] of [['gondola', () => new Gondola(hill, slope, () => 0, true)], ['chairlift', () => new ChairLift(hill, slope, () => 0, true)]] as const) {
+  for (const [name, make] of [['gondola', (on: Ground = hill) => new Gondola(on, slope, () => 0, true)], ['chairlift', (on: Ground = hill) => new ChairLift(on, slope, () => 0, true)]] as const) {
     it(`${name}: carriers run round smoothly, always over the snow and off each other's walls`, () => {
       const lift = make(), way = lift.way as Ropeway, w = way as unknown as Inside, origin = new THREE.Vector3(), m = new THREE.Matrix4(), dt = 1 / 30;
       const view = { x: 0, y: 1e6, z: 0, night: 0, height: 1000, fov: 60 };
@@ -71,8 +72,23 @@ describe('the gondola and the chairlift', () => {
       }
     });
 
+    it(`${name}: is drawn once unseen while it waits for its snow, then not at all until it has its place`, () => {
+      let made = false;
+      const lift = make({ ...hill, ask: () => made }), way = lift.way, origin = new THREE.Vector3(), seen = new Set<THREE.BufferGeometry>();
+      const drawn = (): THREE.InstancedMesh[] => way.group.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && o.visible && o.count > 0);
+      for (let i = 0; i < 12; i++) { lift.frame(1 / 60, 0, 0, origin); for (const m of drawn()) seen.add(m.geometry); }
+      // (two builds of towers and carriers, and of the two stations: more than one shape each)
+      expect(seen.size).toBeGreaterThanOrEqual(8);
+      expect(drawn()).toHaveLength(0);
+      made = true;
+      lift.frame(1 / 60, 0, 0, origin);
+      const now = drawn();
+      expect(now.filter((m) => m.count === 1).length).toBeGreaterThanOrEqual(2); // both stations
+      expect(now.some((m) => m.count > 4)).toBe(true); // the carriers
+    });
+
     it(`${name}: a rider can get from each deck to the slope over its ramp`, () => {
-      const lift = make(), way = lift.way, floor = new DeckGround(hill), at = sample();
+      const lift = make(), way = lift.way, floor = new DeckGround(hill), solids = new Solids(), at = sample();
       for (let line = 0; line < 3; line++) {
         lift.frame(1 / 30, line * 2400, 0, new THREE.Vector3());
         floor.sources = [way];
@@ -87,13 +103,13 @@ describe('the gondola and the chairlift', () => {
             was = h;
           }
           expect(step, `${name} line ${line} terminal ${i}: ${(2 * ramp.hw).toFixed(0)} m at ${ramp.tilt!.toFixed(2)}`).toBeLessThan(0.45);
-          for (const r of way.rails) {
-            if (!r.solid) continue;
-            // No solid piece across the way out.
-            for (const k of [0.25, 0.5, 0.75]) {
-              const x = r.a.x + (r.b.x - r.a.x) * k - ramp.x, z = r.a.z + (r.b.z - r.a.z) * k - ramp.z, along = x * cx + z * cz, side = Math.abs(x * cz - z * cx);
-              expect(side < ramp.hd - 1.3 && Math.abs(along) < ramp.hw + 1).toBe(false);
-            }
+          // Nothing solid in the way out: a body going down it is never held up.
+          solids.sources = [way];
+          for (const side of [0, ramp.hd - 0.8, 0.8 - ramp.hd]) for (let d = -ramp.hw - 0.5; d < ramp.hw + 2; d += 0.1) {
+            const x = ramp.x + cx * d - cz * side, z = ramp.z + cz * d + cx * side, body = { position: new THREE.Vector3(x, floor.sample(x, z, at).height, z), velocity: new THREE.Vector3(cx * 5, 0, cz * 5) };
+            expect(solids.push(body, RIDER), `${name} line ${line} terminal ${i} at ${d.toFixed(1)}, ${side.toFixed(1)}`).toBe(0);
+            // (over its end, where the snow lies lower, a little on the way they go: that is no hindrance)
+            expect((body.position.x - x) * cx + (body.position.z - z) * cz).toBeGreaterThan(-1e-9);
           }
         }
       }

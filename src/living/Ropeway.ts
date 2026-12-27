@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import type { Ground, GroundSample } from '../terrain/Ground';
 import type { Rail } from '../physics/Rails';
+import type { Solid, SolidSource } from '../physics/Solids';
 import type { Detail } from '../render/Shapes';
 import type { Shape } from '../lifts/Carriers';
 import { LiftMesh } from '../lifts/LiftKit';
 import { RopeView } from '../lifts/Rope';
 import { SnowRamp, SnowTrack } from '../lifts/SnowTrack';
-import { bound, edgeRail, ropeRails, wallRails, type Deck, type DeckSource, type LiftRailSource } from './LiftRails';
+import { bound, edgeRail, ropeRails, type Deck, type DeckSource, type LiftRailSource } from './LiftRails';
 
 /**
  * A detachable ropeway up the fall line beside the rider's line: a top and a bottom terminal, towers
@@ -29,6 +30,9 @@ type Rect = readonly [x0: number, x1: number, z0: number, z1: number];
 
 /** Middle of a deck's edge as built (x, z), which way is out (x, z), and how wide a ramp has room there, m. */
 export type RampEdge = readonly [x: number, z: number, outX: number, outZ: number, wide: number];
+
+/** Something solid in a terminal: its middle, width along x and depth along z, from y0 to y1 over the floor, as built. A `shape` (over the middle) has to be the same on both sides. */
+export type StationSolid = Pick<Solid, 'shape' | 'thick' | 'stand'> & { x: number; z: number; w: number; d: number; y0: number; y1: number };
 
 export interface RopewaySpec {
   /** Line length down the fall line, terminal to terminal, and towers between. */
@@ -54,6 +58,8 @@ export interface RopewaySpec {
   opensOut: boolean;
   /** Terminal footprint, as built (riders' side on -x): solid from the snow, and its floor a deck. */
   foot: Rect;
+  /** The top one's, if it is another. */
+  footTop?: Rect;
   /** What of the snow under it the floor is levelled by. */
   level: Rect;
   /** Mirror a terminal so the riders' side faces the groomed corridor (the gondola can; a chairlift's sides are fixed by its ropes). */
@@ -63,11 +69,9 @@ export interface RopewaySpec {
   rampBottom: readonly RampEdge[];
   /** Steel copings to grind on each terminal (local x, y, z0, z1: a piece along z). */
   copings: readonly (readonly [number, number, number, number])[];
-  /** Buildings on each terminal's deck (local x, z, width, depth), top then bottom: solid to a rider on the deck. */
-  solidsTop: readonly (readonly [number, number, number, number])[];
-  solidsBottom: readonly (readonly [number, number, number, number])[];
-  /** Half the length of a tower foot's solid cross, m. */
-  towerFoot: number;
+  /** What stands on each terminal's floor and over it, top then bottom: solid. */
+  solidsTop: readonly StationSolid[];
+  solidsBottom: readonly StationSolid[];
   /** Lateral distance from the groomed corridor, m. */
   lane: readonly [number, number];
   /** The first line's top is this far ahead of the start: at least, and up to this much more. */
@@ -101,6 +105,8 @@ const SLOW_OUT = 5, SLOW_IN = 3;
 const TALLER = 16;
 /** A deck can be stood on up to this far from its edge, m. */
 const RIM = 0.6;
+/** Foundations reach down past any snow round them, m. */
+const DEEP = 60;
 /** Friends riding a lift at once: each gets a carrier. */
 const GUESTS = 7;
 /** The longest ramp, m. */
@@ -109,12 +115,14 @@ const RAMP = 24;
 const DESKTOP: readonly Detail[] = ['fine', 'light', 'far'], HEADSET: readonly Detail[] = ['light', 'far'];
 const REACH = { desktop: [55, 230, 1e9], headset: [42, 1e9] }, REACH_TERMINAL = { desktop: [80, 280, 1e9], headset: [75, 1e9] };
 
-export class Ropeway implements LiftRailSource, DeckSource {
+export class Ropeway implements LiftRailSource, DeckSource, SolidSource {
   /** The two terminal decks and then their ramps, to ride on (DeckGround). */
   readonly decks: Deck[] = [0, 1, 2, 3].map(() => ({ x: 0, y: -1e9, z: 0, yaw: 0, hw: 0, hd: 0, tilt: 0 }));
   readonly group = new THREE.Group();
-  /** What can be ridden: ropes, copings, solid deck edges and tower feet (LiftRails). */
+  /** What can be ridden: ropes and copings (LiftRails). */
   readonly rails: Rail[] = [];
+  /** What nobody passes through: the foundations, all that stands on them, the roofs, the ramps' sides and the towers (Solids). */
+  readonly solids: Solid[] = [];
   boundX = 0;
   boundZ = 1e9;
   boundR = 0;
@@ -222,6 +230,8 @@ export class Ropeway implements LiftRailSource, DeckSource {
     this.group.add(this.rope.mesh, this.track.mesh, this.ramps.mesh);
   }
   private readonly tints: Float32Array;
+
+  private foot(i: number): Rect { return (i === 0 ? this.spec.footTop : undefined) ?? this.spec.foot; }
 
   /** The snow there is built (heights come from the terrain workers a moment after start). */
   private ready(s: number, l: number): boolean {
@@ -459,7 +469,7 @@ export class Ropeway implements LiftRailSource, DeckSource {
     this.base.set(this.st[0]!.x, this.st[0]!.y, this.st[0]!.z);
     for (let i = 0; i < 2; i++) {
       // Its foundation goes down to the lowest snow round it.
-      const f = this.st[i]!, [x0, x1, z0, z1] = sp.foot;
+      const f = this.st[i]!, [x0, x1, z0, z1] = this.foot(i);
       let lo = f.y;
       for (let a = 0; a <= 4; a++) for (let b = 0; b <= 4; b++) { this.local(i, -this.riderSide[i]! * (x0 - 2.5 + ((x1 - x0 + 5) * a) / 4), 0, z0 - 2.5 + ((z1 - z0 + 5) * b) / 4); lo = Math.min(lo, this.height(this.p.x, this.p.z)); }
       this.e.set(0, f.yaw, 0); this.q.setFromEuler(this.e);
@@ -520,40 +530,35 @@ export class Ropeway implements LiftRailSource, DeckSource {
     return this.luck < (up ? 0.12 : 0.86) ? 0 : 0.05 + 0.95 * ((this.luck * 57.3) % 1);
   }
 
-  private readonly corners: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
-  /** Solid walls round terminal i's rectangle, as built or mirrored; `onDeck` ones stand on the floor. */
-  private walls(i: number, x0: number, x1: number, z0: number, z1: number, floorY: number, onDeck = false, open?: (x: number, z: number) => boolean): void {
-    if (this.riderSide[i]! > 0) { const x = x0; x0 = -x1; x1 = -x; }
-    const cx = [x0, x1, x1, x0], cz = [z0, z0, z1, z1];
-    for (let k = 0; k < 4; k++) { this.local(i, cx[k]!, 0, cz[k]!); this.corners[k * 2] = this.p.x; this.corners[k * 2 + 1] = this.p.z; }
-    wallRails(this.rails, this.corners, floorY, onDeck ? () => floorY : (x, z) => this.height(x, z), open);
-  }
-
-  /** The rideable pieces of this line, rebuilt only when it is set out again. */
+  /** The rideable and the solid pieces of this line, rebuilt only when it is set out again. */
   private buildRails(): void {
     const sp = this.spec, out = this.rails, a = new THREE.Vector3(), b = new THREE.Vector3();
-    out.length = 0;
+    out.length = this.solids.length = 0;
     ropeRails(this.px, this.py, this.pz, this.onRope, this.np, 9, out, sp.ropeLine);
-    const [fx0, fx1, fz0, fz1] = sp.foot;
     for (let i = 0; i < 2; i++) {
+      const [fx0, fx1, fz0, fz1] = this.foot(i);
       for (const [x, y, z0, z1] of sp.copings) {
         a.copy(this.local(i, x, y, z0)); b.copy(this.local(i, x, y, z1));
-        out.push(edgeRail(a, b, false));
+        out.push(edgeRail(a, b));
       }
-      // The terminal's walls from the snow, and the buildings on its deck.
-      const ramp = this.decks[2 + i]!, cr = Math.cos(ramp.yaw), sr = Math.sin(ramp.yaw);
-      this.walls(i, fx0, fx1, fz0, fz1, this.st[i]!.y, false, (x, z) => Math.abs((x - ramp.x) * cr - (z - ramp.z) * sr) < ramp.hw + 1 && Math.abs((x - ramp.x) * sr + (z - ramp.z) * cr) < ramp.hd);
-      this.rampWalls(ramp);
-      const dk = this.decks[i]!;
-      this.local(i, (-this.riderSide[i]! * (fx0 + fx1)) / 2, 0, (fz0 + fz1) / 2);
-      dk.x = this.p.x; dk.z = this.p.z; dk.y = this.st[i]!.y; dk.yaw = this.st[i]!.yaw; dk.hw = (fx1 - fx0) / 2 - RIM; dk.hd = (fz1 - fz0) / 2 - RIM; // (inside the walls: a rider held at a wall never stands on it)
-      for (const [x, z, w, d] of i === 0 ? sp.solidsTop : sp.solidsBottom) this.walls(i, x - w / 2, x + w / 2, z - d / 2, z + d / 2, this.st[i]!.y, true);
+      // Its foundation from the snow up, the ramp, and what is built on the floor.
+      const f = this.st[i]!, m = -this.riderSide[i]!, ramp = this.decks[2 + i]!, tilt = ramp.tilt!, dk = this.decks[i]!;
+      const put = (x: number, z: number, w: number, d: number, y0: number, y1: number, more?: StationSolid): void => {
+        this.local(i, m * x, 0, z);
+        this.solids.push({ x: this.p.x, z: this.p.z, yaw: f.yaw, hw: w / 2, hd: d / 2, y0: f.y + y0, y1: f.y + y1, shape: more?.shape, thick: more?.thick, stand: more?.stand });
+      };
+      put((fx0 + fx1) / 2, (fz0 + fz1) / 2, fx1 - fx0, fz1 - fz0, -DEEP, 0);
+      this.solids.push({ x: ramp.x, z: ramp.z, yaw: ramp.yaw, hw: ramp.hw, hd: ramp.hd, y0: ramp.y - DEEP, y1: ramp.y, shape: (u) => u * tilt });
+      for (const o of i === 0 ? sp.solidsTop : sp.solidsBottom) put(o.x, o.z, o.w, o.d, o.y0, o.y1, o);
+      this.local(i, (m * (fx0 + fx1)) / 2, 0, (fz0 + fz1) / 2);
+      dk.x = this.p.x; dk.z = this.p.z; dk.y = this.st[i]!.y; dk.yaw = this.st[i]!.yaw; dk.hw = (fx1 - fx0) / 2 - RIM; dk.hd = (fz1 - fz0) / 2 - RIM; // (inside its sides: a rider held at one never stands on it)
     }
-    // Tower feet: two short crossed solid pieces at hip height, so a rider glances off the mast.
+    // The towers: concrete foot, mast, and the girder across under the ropes (src/lifts/Towers).
     for (let k = 0; k < sp.towers; k++) {
-      const x = this.towerX[k]!, z = this.towerZ[k]!, y = this.height(x, z) + 1, r = sp.towerFoot;
-      a.set(x - r, y, z); b.set(x + r, y, z); out.push(edgeRail(a, b, true));
-      a.set(x, y, z - r); b.set(x, y, z + r); out.push(edgeRail(a, b, true));
+      const x = this.towerX[k]!, z = this.towerZ[k]!, yaw = this.towerYaw[k]!, rope = this.towerY[k]!, foot = rope - this.taller[k]! - sp.gripTower - 0.3;
+      this.solids.push({ x, z, yaw, hw: 0.8, hd: 0.8, y0: foot - DEEP, y1: foot + 0.62 });
+      this.solids.push({ x, z, yaw, hw: 0.4, hd: 0.4, y0: foot, y1: rope - 0.7 });
+      this.solids.push({ x, z, yaw, hw: sp.half - 0.2, hd: 0.21, y0: rope - 1.1, y1: rope - 0.7 });
     }
     bound(out, this);
   }
@@ -583,21 +588,6 @@ export class Ropeway implements LiftRailSource, DeckSource {
     }
   }
 
-  /** The ramp's two sides, solid where it stands over the snow. */
-  private rampWalls(d: Deck): void {
-    const c = Math.cos(d.yaw), s = Math.sin(d.yaw), n = Math.max(1, Math.round(d.hw / 1.25)), a = new THREE.Vector3(), b = new THREE.Vector3();
-    const at = (x: number, z: number, o: THREE.Vector3): number => {
-      o.set(d.x + x * c + z * s, 0, d.z - x * s + z * c);
-      const floor = d.y + x * d.tilt!, snow = this.height(o.x, o.z);
-      o.y = Math.min(floor, snow) + 1;
-      return floor - snow;
-    };
-    for (const z of [-d.hd, d.hd]) for (let k = 0; k < n; k++) {
-      const g0 = at(-d.hw + (2 * d.hw * k) / n, z, a), g1 = at(-d.hw + (2 * d.hw * (k + 1)) / n, z, b);
-      if (g0 > 0.5 || g1 > 0.5) this.rails.push(edgeRail(a, b, true));
-    }
-  }
-
   /** The ramp's snow, and from its foot a groomed track: from the top out and down onto the run, into the bottom from the slope above. */
   private layTrack(i: number): void {
     const d = this.decks[2 + i]!, ground = (x: number, z: number): number => this.height(x, z);
@@ -614,10 +604,15 @@ export class Ropeway implements LiftRailSource, DeckSource {
     return k;
   }
 
-  /** Every build of every part is drawn once, as nothing, while the line is still far: none is sent to the graphics card first in mid-ride. */
+  /** Every build of every part is drawn once, as nothing, while the line is still far: none is sent to the graphics card first in mid-ride. Then none is drawn until the line has its place. */
   private warmUp(): void {
     const t = this.warm++, deep = this.hows.length;
-    if (t >= deep * 2 + 1) return;
+    if (t > deep * 2) {
+      if (t > deep * 2 + 1) return;
+      for (const m of this.towers) m.show(0);
+      for (const c of [...this.terminals, ...this.carriers]) { c.solid.show(0); c.glass?.show(0); }
+      return;
+    }
     for (const s of this.terminals) {
       const wear = s.wear[t >= deep ? s.wear.length - 1 : 0]![t % deep]!;
       s.solid.mesh.geometry = wear.solid; if (wear.glass) s.glass.mesh.geometry = wear.glass;

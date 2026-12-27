@@ -65,7 +65,7 @@ p.on('pageerror', (e) => console.log('page error:', e.message));
 await p.goto(url + (url.includes('?') ? '&' : '?') + 'screensaver=0');
 await p.waitForFunction(() => window.__game?.menu?.open, null, { timeout: 180000 });
 await p.evaluate(fill);
-await p.evaluate(() => { window.requestAnimationFrame = () => 0; }); // the mountain stands still behind the page
+await p.evaluate(() => { document.getElementById('start')?.remove(); window.requestAnimationFrame = () => 0; }); // the mountain stands still behind the page
 let wrong = 0;
 for (const [width, height] of SIZES) {
   await p.setViewportSize({ width, height });
@@ -74,8 +74,11 @@ for (const [width, height] of SIZES) {
     ['ride', () => { window.__lobby(false); window.__game.menu.show('ride', false); }], ['paused', () => window.__game.menu.show('ride', true)],
     ['offline', () => { window.__app({ online: false }); window.__game.menu.show('ride', false); }], ['offline friends', () => window.__game.menu.show('friends')],
     ['update', () => { window.__app({ update: 'ready' }); window.__game.menu.show('ride', false); }], ['update held', () => window.__app({ online: false, update: 'blocked' })], ['install', () => window.__app({ install: 'ask' })],
+    // (what a friend's link brought, at its longest)
+    ['dared', () => { window.__app({}); const m = window.__game.menu; m.setDares({ notice: { title: 'Beat Longname Rider 7', text: '1,284,000 points on Avalanche Race. The ghost of that run rides with you.' }, has: () => false, link: () => null }); m.show('ride', false); }],
+    ['told', () => { const m = window.__game.menu; m.setDares({ notice: { title: 'Old link', text: 'Avalanche Race has changed since Longname Rider 7 rode it, so the ghost no longer fits. Ride the track all the same, and ask for a new link.' }, has: () => true, link: () => null }); m.show('ride', false); }],
     ['vr', () => {
-      window.__app({});
+      window.__game.menu.setDares({ notice: null, has: () => true, link: () => null }); // (from here on with the button that sends one's own)
       const vr = document.querySelector('.vr-enter'); vr.hidden = false;
       // (the switch for the kind of VR ride, where the build has none yet)
       if (!vr.querySelector('.vr-ride')) vr.insertAdjacentHTML('afterbegin', '<button type="button" class="vr-ride"><strong>VR ride: calm</strong><span>From behind the rider, slower, sitting down. Your first ride lasts one minute. Press for the full ride.</span></button>');

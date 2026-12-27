@@ -12,8 +12,8 @@ export const LIGHT_BEFORE = 175, LIGHT_AFTER = 70;
 const STEP = 1.25, ROWS = (LIGHT_BEFORE + LIGHT_AFTER) / STEP + 1;
 /** Strands side by side: one for the calm way, two for the big one, three for the wild one. */
 const STRANDS: Record<WayKind, number> = { calm: 1, big: 2, wild: 3 }, MOST = 6;
-/** Their width, the middles of neighbours apart, and how far apart the ways' lights lie before they part, m. */
-const WIDE: Record<WayKind, number> = { calm: 1.1, big: 0.55, wild: 0.36 }, APART = 1.1, LANE = 4.2;
+/** Their width, the middles of neighbours apart, and how far apart the ways' lights lie before they part (in a hall's mouth closer, off its curved sides), m. */
+const WIDE: Record<WayKind, number> = { calm: 1.1, big: 0.55, wild: 0.36 }, APART = 1.1, LANE = 4.2, IN_HALL = 2.7;
 const COLOUR: Record<WayKind, readonly [number, number, number]> = { calm: [0.02, 0.5, 0.95], big: [1, 0.42, 0.02], wild: [0.92, 0.05, 0.55] };
 /** Points put on the snow in one frame, and how far before its light a split's is begun, m. */
 const A_FRAME = 30, EARLY = 450;
@@ -38,7 +38,8 @@ function rough(plan: LinePlan, way: WayPlan, lane: number, s: number): number {
   let mid = way.off(s);
   if (s < at) for (let i = 0; i < plan.ways.length; i++) { const w = plan.ways[i]!; if (w.from <= s && w.to > s && (w.def.kind === 'calm' || w.part !== way.part)) { mid = w.off(s); break; } }
   const t = Math.max(0, Math.min(1, (s - at) / 45));
-  return mid + lane * LANE * (1 - t * t * (3 - 2 * t));
+  const part = plan.def.parts[way.part]!, apart = part.part === 'split' && part.hall ? IN_HALL : LANE;
+  return mid + lane * apart * (1 - t * t * (3 - 2 * t));
 }
 
 /** Does way `way`, or at s above it the part everybody comes by, run under the snow at s? */
@@ -48,8 +49,8 @@ function under(plan: LinePlan, way: WayPlan, s: number): boolean {
   return false;
 }
 
-/** Corners are rounded over this much to either side, m, read this many times: no bend is tighter than a turn a rider makes. */
-const ROUND = 20, READS = 8;
+/** Corners are rounded over this much to either side, m, read this many times (once a row: read further apart, a corner comes out as a stair): no bend is tighter than a turn a rider makes. */
+const ROUND = 20, READS = ROUND / STEP;
 /**
  * Where a way's light lies at s, m right of the side's middle: beside the other ways' on the way to the split, on its own
  * way after it. One smooth curve all along, also where one part ends a few metres beside the next one's beginning.
@@ -210,7 +211,7 @@ export class SplitLights {
       const q = Math.floor(this.made / ROWS), r = this.made - q * ROWS, g = this.strand[q]!, s = this.from + r * STEP;
       if (!g.way) { p.fill(0, this.made * 6, this.made * 6 + 6); continue; }
       // (as wide as it is measured across its own direction, and its strands as far apart)
-      const mid = lightOff(plan, g.way, g.lane, s), lean = lightOff(plan, g.way, g.lane, s + 1) - mid, c = 1 / Math.sqrt(1 + lean * lean);
+      const mid = lightOff(plan, g.way, g.lane, s), lean = (lightOff(plan, g.way, g.lane, s + STEP) - mid) / STEP, c = 1 / Math.sqrt(1 + lean * lean);
       if (!features.sectionReady(Math.floor(s / features.sectionLength), features.bandOf(plan.centre + mid))) return;
       for (let e = 0; e < 2; e++) {
         const x = (g.side + (e * 2 - 1) * g.half) * c, u = s - lean * x, at = plan.centre + mid + x, i = this.made * 6 + e * 3;
