@@ -19,3 +19,6 @@ Several Claude threads work on this game at once. These rules keep them from tri
    with `cmd /c rmdir <worktree>\node_modules` (no `/s`), then `git worktree remove`. `F:\hcint` and `F:\hc95` belong to the
    publish thread: leave them alone.
 8. **Dev server ports:** Darius plays the frozen build on 5173; threads pick their own free port.
+9. **Test only what you touched:** `npm run check` runs the tests your change can reach and none that passed before in the
+   same state. The full run is GitHub's job, on every pull request into integration. `npm run check -- --list` shows which.
+10. **The next thing to fix** stands on top of `FINDINGS.md` on the branch `proof-memory`; see `docs/improvement-loop.md`.

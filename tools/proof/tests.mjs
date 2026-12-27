@@ -28,10 +28,10 @@ const GUESS = 15000;
 if (arg.merge) {
   const m = read();
   for (const f of fs.readdirSync(arg.merge, { recursive: true }).map(String).filter((x) => x.endsWith('.json'))) {
-    const n = JSON.parse(fs.readFileSync(path.join(arg.merge, f), 'utf8'));
+    const n = { passed: {}, ms: {}, failed: [], ran: [], ...JSON.parse(fs.readFileSync(path.join(arg.merge, f), 'utf8')) };
     // (a part knows the new time of what it ran; what it only read is the old one)
-    Object.assign(m.passed, n.passed); for (const [t, ms] of Object.entries(n.ms)) if (m.ms[t] === undefined || n.ran?.includes(t)) m.ms[t] = ms;
-    m.failed = [...new Set([...m.failed.filter((t) => !n.ran?.includes(t)), ...n.failed])];
+    Object.assign(m.passed, n.passed); for (const [t, ms] of Object.entries(n.ms)) if (m.ms[t] === undefined || n.ran.includes(t)) m.ms[t] = ms;
+    m.failed = [...new Set([...m.failed.filter((t) => !n.ran.includes(t)), ...n.failed])];
   }
   write(m);
 }

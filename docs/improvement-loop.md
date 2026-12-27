@@ -14,11 +14,12 @@ This file is the working method. It has no last step: every round ends by pickin
 
 ## One round
 
+0. **Take the list.** Every three hours four machines on GitHub ride the newest integration at the places looked at least, and rank what they find: [FINDINGS.md on the branch proof-memory](https://github.com/VoxelMafia/Snowboard-Pro-XR/blob/proof-memory/FINDINGS.md). Its first line is the next thing to fix, unless looking (1) shows something worse. After the fix: `node tools/proof/loop.mjs --only=<watcher>/<place>` has to say "nothing". How it works: `tools/proof/watchers/README.md`.
 1. **Look.** `node tools/loop/look.mjs <out> <old build> <new build>` rides to the same twelve places in both builds, with the same clock and the same dice, and lays the pictures side by side (`--giant=1`: the giant mountain, each face in its own light and from the air); `node tools/loop/turn.mjs <out> <old build> <new build>` rides one turn with the same keys at the same frames and looks at it from behind, beside, in front and above; `node tools/loop/load.mjs <build>` opens the page as a first-time visitor and lists every freeze. Ride it by hand too: at least the first kilometre.
 2. **Rank.** Write down everything that breaks the illusion or the fun. Take the *worst* one: what a new player would notice first, weighed by how long it is on screen. Not the most interesting one.
 3. **Learn.** Look up how the best do it (real footage, papers, other games). Save what was learnt in project memory.
 4. **Fix the cause.** Smallest change that removes it. Desktop and headset get the same picture where the budget allows.
-5. **Prove it.** The same pictures, old and new. Frame times on both profiles no worse. Type check clean, no test that passed before fails now.
+5. **Prove it.** `npm run check` (only the tests the change can touch, and none twice in the same state). A fault that all tests let through gets a planted fault in a watcher or a test of its own, or it comes back. The same pictures, old and new. Frame times on both profiles no worse. Type check clean, no test that passed before fails now.
 6. **Ship.** Own branch, pull request, handed to the thread that publishes. One finished thing per round, so every round can go live alone.
 7. **Log it** below, move the leftovers to the list, and start again at 1.
 

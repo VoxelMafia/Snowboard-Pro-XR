@@ -16,14 +16,14 @@ const SHEET = { size: 16, base: 2, part: 0.02, cell: 4, need: 3, drift: { base: 
 /**
  * From which share of a zone on, or from which share of the worst spot on (16 x 16 pixels, or 4 x 4 squares), it is a finding.
  * The game as it was on 2026-12-27, 28 places, the most seen anywhere (share, spot), beside the faults put in:
- *   fine   range 1.6% 9% (0.2 to 0.9% as a rule), before its fix 3.7% 17%, detail finer than a pixel 23% 45%
- *          range in first person 2.4% 16%: depth begins 5 cm before the eye there, so its crests still fight a little
+ *   fine   range 0.1% 2%, in first person 0.2% 1%. This is the real one: the version before PR 93 (96939bd), whose far
+ *          mountains flickered for a player, has 0.6 to 0.7% 6% and in first person 1.3 to 2.2% 14%
  *          slope 1.3% 23%, near 0.0% 5%, rider 0.3% 7%, clouds 0.8% 10%, sky 0.3% 7%; a thing that blinks: spot 72%
  *          trees 5.9% 35%: twigs of far trees finer than a pixel of these small pictures (fewer at 1280 x 720)
  *   sheet  0% everywhere; clouds before their fix 62 to 94%, spot 100%
  */
 const LIMITS = {
-  fine: { range: [0.025, 0.4], rangeFirst: [0.045, 0.4], near: [0.03, 0.4], slope: [0.03, 0.4], rider: [0.03, 0.4], trees: [0.15, 0.6], other: [0.01, 0.4] },
+  fine: { range: [0.003, 0.4], rangeFirst: [0.006, 0.4], near: [0.03, 0.4], slope: [0.03, 0.4], rider: [0.03, 0.4], trees: [0.15, 0.6], other: [0.01, 0.4] },
   sheet: { other: [0.05, 0.5] },
 };
 /** Fewer pixels (or squares) than this are nobody's flicker. */
