@@ -108,8 +108,11 @@ export class PowderPatch {
   constructor(private readonly terrain: TerrainRenderer, private readonly trail: TrailMap, seed: number, private readonly cells: number, sub: number, fine = Infinity) {
     const n = cells * sub + 1;
     const g = new THREE.BufferGeometry();
-    // Never read (the shader makes its own): without a normal three would shade every triangle flat.
-    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(3), 3));
+    // Not used (the shader makes its own), but there, and for every vertex: without a normal three would shade every triangle
+    // flat, without a position it makes the terrain's shader a second time, seconds in the driver on a first visit; and the
+    // shader is the terrain's, which reads both, so a browser may refuse to draw where one is too short.
+    const none = new THREE.BufferAttribute(new Int8Array(n * n * 4), 4);
+    g.setAttribute('position', none); g.setAttribute('normal', none);
     this.data = new Float32Array((cells + 1) * (cells + 1) * STRIDE);
     this.table = new THREE.DataTexture(this.data, (cells + 1) * STRIDE / 4, cells + 1, THREE.RGBAFormat, THREE.FloatType);
     const idx = new Uint32Array((n - 1) * (n - 1) * 6);

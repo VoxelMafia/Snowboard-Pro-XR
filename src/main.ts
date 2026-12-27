@@ -1,7 +1,7 @@
 import { makeGroundGlow } from './render/BoardModel';
 import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
-import { warmBehind } from './render/WarmShaders';
+import { warmBehind, warmScene } from './render/WarmShaders';
 import * as THREE from 'three';
 import { DESKTOP } from './app/Desktop';
 import { Radio, stationAfter } from './audio/Radio';
@@ -341,6 +341,14 @@ const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, 
   laid: seed === START_SEED && world.shape && !trialsFrom(params).winds && params.get('laid') !== '0' ? startSections : '',
 });
 const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
+// The snow's shaders are what a first visit waits for longest: asked for here, the driver makes them while the rest of the
+// game is put together (app/Start asks again with everything else, and finds them under way). Only once all that is written
+// into them is set (MountainAir adds the sea of clouds): asked for sooner it would be another shader, made for nothing.
+{
+  const snow = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])], on = { hide: false, atOnce: true };
+  void (post ? post.warm(snow, false, on) : warmScene(renderer, scene, camera, null, snow, false, on)).catch(console.error);
+  performance.mark('start: snow asked');
+}
 const rig = new FirstPersonRig(camera);
 // The first-person view turns with spins and flips (menu: View in spins and flips; ?trickcam=full|spins|off wins).
 const trickView = new TrickView();
