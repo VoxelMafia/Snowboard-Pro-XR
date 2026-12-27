@@ -47,9 +47,10 @@ const inPage = ([last, keys, calls, xr]) => {
   Math.random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const key = (type, code) => dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
   // Where everything on the mountain stands and whether it shows (sleds, lifts, snow, lamps, friends), in one number.
+  // (not how many trees or stones a tile holds: tiles are laid out by the wall clock)
   const placed = (scene) => {
     let sum = 0, n = 0;
-    scene.traverse((o) => { n++; const p = o.position, q = o.quaternion; sum += (p.x + 2 * p.y + 3 * p.z + 5 * q.x + 7 * q.y + 11 * q.z + (o.visible ? 13 : 0) + (o.count ?? 0)) * (1 + n % 97); });
+    scene.traverse((o) => { n++; const p = o.position, q = o.quaternion; sum += (p.x + 2 * p.y + 3 * p.z + 5 * q.x + 7 * q.y + 11 * q.z + (o.visible ? 13 : 0)) * (1 + n % 97); });
     return sum;
   };
   const note = (g) => {
