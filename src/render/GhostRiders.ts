@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { STEP, TOP, smoothAt, turn, type RunLine } from '../progress/BestRun';
-import { CrewCut, GRAB_POSES, POSE_COUNT, bakeCrew, crewSitter, blendPoses, wrapForSpin, crewUniforms, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
+import { CrewCut, GRAB_POSES, POSE_COUNT, Puppet, bakeCrew, crewSitter, blendPoses, wrapForSpin, crewUniforms, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
 import type { RiderTracks } from './RiderTracks';
 import type { GroundSample } from '../terrain/Ground';
 
@@ -154,12 +154,16 @@ export class GhostRiders {
   /** The coarser body, for whoever is further off. */
   get coarse(): CrewCut { return this.far; }
 
+  /** Poses friends on foot, once both bodies are built. */
+  puppet: Puppet | null = null;
+
   /** Build their bodies from the main rider's own model, the full one first. Until then they stay out of sight. */
   async dress(): Promise<void> {
     const { detail, body: [w, c], coarse: [cw, cc] } = this.kind;
     const sitter = await crewSitter(detail);
     this.near.wear(await bakeCrew(this.near.look, sitter, w, c), this.near.look);
     this.far.wear(await bakeCrew(this.far.look, sitter, cw, cc), this.far.look);
+    this.puppet = new Puppet(sitter);
   }
 
   /** A new drop at (s, l): these runs (best first) wait there and ride along. */

@@ -10,11 +10,13 @@ import type { LiftRide } from '../lifts/LiftRide';
 import type { GameMenu } from '../menu/GameMenu';
 import type { Room } from '../net/Room';
 import type { SnowboardPhysics } from '../physics/SnowboardPhysics';
+import { bootsOf } from '../render/BoardModel';
 import type { FirstPersonRig } from '../render/FirstPersonRig';
 import type { FriendRiders } from '../render/FriendRiders';
 import type { RiderModel } from '../render/RiderModel';
 import type { SnowSpray } from '../render/SnowSpray';
 import type { TrailMap } from '../render/TrailMap';
+import type { WalkBody } from '../render/WalkBody';
 import type { SledPark } from '../sled/SledPark';
 import type { SledRide } from '../sled/SledRide';
 import type { DeckGround } from '../living/LiftRails';
@@ -40,6 +42,7 @@ export function makeFoot(deps: FootDeps): OnFoot {
   const hitCall = { trick: '', verdict: 'HIT', points: 0, time: 0 };
   return new OnFoot({
     ground: rideGround, world: { ground: rideGround, obstacleAt: (x, z, r, at) => features.solidAt(x, z, r, at) ?? (sledPark()?.hits(x, z, r) || buildings.hits(x, z, r, at) ? 'obstacle' : null) }, room, friendAt: friends.at, friendShown: (k) => friends.shown(k),
+    friendBall: (k, out) => friends.ball(k, out), friendThrew: (k) => friends.threw(k), friendStruck: (k, vx, vz) => friends.struck(k, vx, vz),
     splash: (at, size) => spray.land(at, size, 0.6), isDown: (code) => desktop.isDown(code),
     feel: (kind, at, k) => {
       if (kind === 'step') { trailMap.crater(at.x, at.z, 0.14, 0.3 + 0.2 * k, at.y); sound.playOneShot('landStomp', 0.05 + 0.05 * k, 1.7, 1400); return; }
@@ -145,5 +148,21 @@ export function makeWalking(deps: WalkingDeps) {
     }
   }
 
-  return { toggleFoot, updateFoot };
+  /** The walker's body in this picture, null on the board. */
+  function stride(dt: number): WalkBody | null {
+    return foot.active ? foot.gait(dt, xr.input.stance.side === 'regular') : null;
+  }
+  /** The boots are off the board, on the walker's feet. */
+  let walked = false;
+  /** Once a picture, everything in its place: the balls, the board where it was left, and the boots with the feet that wear them. */
+  function frame(dt: number, walk: WalkBody | null): void {
+    foot.frame(dt, origin, !xr.active, ride.view === 'first' ? rig.ballAt : null);
+    if (foot.active) {
+      foot.park(rig.board, origin);
+      if (walk) riderModel.walkBoots(rig.board, bootsOf(rig.board), walk, foot.body);
+      walked = true;
+    } else if (walked) { walked = false; riderModel.parkBoots(bootsOf(rig.board)); }
+  }
+
+  return { toggleFoot, updateFoot, stride, frame };
 }

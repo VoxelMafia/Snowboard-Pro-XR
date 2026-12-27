@@ -4,7 +4,7 @@ import { fabric } from './Fabric';
 import { povGloves, povShell } from './PovClothes';
 import { castSimply } from './ShadowShape';
 import { shadeByRider, type RiderShadow } from './RiderShadow';
-import type { GloveFingers } from './GloveFingers';
+import { WRIST, type GloveFingers } from './GloveFingers';
 
 /** A hand in the body's parent space; the orientation is optional (tracked wrists have one). */
 export interface PovHand {
@@ -12,6 +12,8 @@ export interface PovHand {
   orientation?: { x: number; y: number; z: number; w: number } | null;
   /** Share of this hand's distance from the shoulder the glove is drawn at (default: the body's reachScale). */
   reach?: number;
+  /** The way the elbow bends out, where the pose knows it (default: hanging down, see PovBody.arm). */
+  elbow?: THREE.Vector3 | null;
 }
 
 /**
@@ -87,6 +89,8 @@ export class PovBody {
   /** The ankles and knees as last posed (nose side first). */
   readonly ankles = [new THREE.Vector3(), new THREE.Vector3()] as const;
   readonly knees = [new THREE.Vector3(), new THREE.Vector3()] as const;
+  /** Walking: the way from the right hip to the left one (unit); null = the feet stand side by side on the board. */
+  across: THREE.Vector3 | null = null;
   /** Height of the hips between the feet and the base of the neck. */
   hipAt = 0.6;
   /** How far the knees are driven out along the board against forward over the toes. */
@@ -104,6 +108,7 @@ export class PovBody {
   private readonly y = new THREE.Vector3();
   private readonly z = new THREE.Vector3();
   private readonly m = new THREE.Matrix4();
+  private readonly back = new THREE.Quaternion();
 
   constructor() {
     const mat = fabric({ color: 0xffffff, vertexColors: true, sheen: 0.22, sheenColor: OUTFIT.sheen, repeat: [3, 2], normalScale: 0.35, snow: 0.12, flow: true, side: THREE.DoubleSide });
@@ -179,13 +184,16 @@ export class PovBody {
       this.spine.subVectors(this.neck, this.hem);
       this.torsoLen = this.spine.length();
       this.spine.multiplyScalar(1 / this.torsoLen);
-      this.skin.torso(this.skin.skirt > 0 ? this.hip : this.hem, this.neck, this.axis, this.chest, k, this.hip, footA, footB, chestDir ? facing : undefined);
+      // (a walker's feet pass each other: there the hips tell left from right)
+      const a = this.across ? this.x.copy(this.hip).add(this.across) : footA, b = this.across ? this.hip : footB;
+      this.skin.torso(this.skin.skirt > 0 ? this.hip : this.hem, this.neck, this.axis, this.chest, k, this.hip, a, b, chestDir ? facing : undefined);
     }
     for (let i = 0; i < 2; i++) {
       const foot = i === 0 ? footA : footB;
       if (!this.stands) break;
       // Hip joint to ankle, the knee driven forward over the toes and a little out along the board.
-      this.c.subVectors(foot, this.mid).normalize();
+      if (this.across) this.c.copy(this.across).multiplyScalar(i === 0 ? 1 : -1);
+      else this.c.subVectors(foot, this.mid).normalize();
       this.b.copy(this.hip).addScaledVector(this.c, HIP_HALF * k);
       this.a.copy(foot).addScaledVector(up, 0.1).add(this.away[i]!);
       this.hint.copy(facing).addScaledVector(this.c, this.kneesApart);
@@ -260,6 +268,7 @@ export class PovBody {
     // Tracked arms held up for balance carry the elbow higher and further out (elbowOut).
     const eo = this.elbowOut;
     this.hint.copy(up).multiplyScalar(-0.75 + 0.4 * eo).addScaledVector(this.axis, side * (0.35 + 0.3 * eo)).addScaledVector(this.chest, -0.45);
+    if (hand.elbow) this.hint.copy(hand.elbow);
     this.bend(this.b, glove.position, UPPER * ka, FORE * ka, this.hint, this.elbow);
     // Neither the elbow nor the middle of the forearm may cut through the torso: swing the elbow out.
     this.clear(this.elbow, 0.07);
@@ -276,7 +285,12 @@ export class PovBody {
       glove.quaternion.setFromRotationMatrix(this.m);
     }
     // Upper arm shoulder to elbow, forearm on into the cuff.
-    this.c.set(0, 0, CUFF_BACK).applyQuaternion(glove.quaternion).add(glove.position);
+    // The hand may be turned any way at the wrist: the sleeve's end lies along the forearm, not along the hand.
+    this.z.set(0, 0, WRIST).applyQuaternion(glove.quaternion).add(glove.position);
+    this.c.subVectors(this.elbow, this.z).normalize().applyQuaternion(this.back.copy(glove.quaternion).invert());
+    const girth = Math.min(1.1, ka);
+    this.fingers.bend(i as 0 | 1, this.c, girth);
+    this.c.multiplyScalar(CUFF_BACK - WRIST).applyQuaternion(glove.quaternion).add(this.z);
     // The forearm is the part the rider sees: it keeps its length whatever the reach, the pushes
     // out of the torso or the bend of the wrist did to the elbow. Any slack goes to the upper arm.
     this.elbow.sub(this.c);
@@ -284,7 +298,7 @@ export class PovBody {
     // Only a hand far beyond the arm's reach (a tracking glitch) lets it give, and then only a little.
     const over = this.b.distanceTo(glove.position) / (ARM * ka);
     this.elbow.setLength((FORE - CUFF_BACK) * ka * Math.min(1.2, Math.max(1, Math.sqrt(over)))).add(this.c);
-    this.skin.arm(side, this.elbow, this.c, Math.min(1.1, ka));
+    this.skin.arm(side, this.elbow, this.c, girth);
   }
 
   /** Show or hide the whole body (third person: the avatar stands in). */

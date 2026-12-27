@@ -512,7 +512,7 @@ menu.setSave(new SaveDesk(browserStore(), deviceStorage(), { book: scoreBook, ca
 const crosshair = new Crosshair();
 const lookDir = new THREE.Vector3();
 scene.add(foot.mesh, foot.body, foot.arc, foot.snowmen.mesh, foot.snowmen.noses);
-const { toggleFoot, updateFoot } = makeWalking({
+const { toggleFoot, updateFoot, ...walking } = makeWalking({
   foot, ride, physics, spline, tricks, menu, liftRide: () => liftRide, sledRide: () => sledRide, flow: () => flow, saver, xr, comfort, rig, riderModel, desktop, camera, origin,
   driving: () => driving(), offSled: () => offSled(), markStep, rescueHeld: () => avalanches.held(), rideTime: () => rideTime,
 });
@@ -531,6 +531,7 @@ kickerView.mark = (x0, z0, x1, z1, w, d, h) => riderTracks.mark(x0, z0, x1, z1, 
 ghosts.tracks = riderTracks;
 friends.tracks = riderTracks;
 friends.firstTrack = FRIEND_TRACKS;
+friends.snow = foot.snow;
 // Ripple trails on open water behind everyone who skims a pond (slot 0 you, then RiderTracks' riders). ?wake=0 turns it off.
 const wakeAt = new Float64Array(2), wakeGs: GroundSample = { heightOnly: true, height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
 const wake = params.get('wake') === '0' ? null : new WaterWake((x, z) => {
@@ -1029,7 +1030,8 @@ function renderFrame(alpha: number): void {
     wordFrame.view = xr.active ? 0 : Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
     wordFrame.night = ride.dark;
   }
-  swingCloth(dt, s.velocity.x, s.velocity.y, s.velocity.z); // hem and hood, in either view
+  if (foot.active) swingCloth(dt, foot.walker.vx, 0, foot.walker.vz);
+  else swingCloth(dt, s.velocity.x, s.velocity.y, s.velocity.z); // hem and hood, in either view
   drawn.bend(onSled);
   // VR: hold both hands above the head (or press C) to switch views, with a comfort blink.
   if (xr.active && xr.rig.toggleRequested) {
@@ -1053,11 +1055,13 @@ function renderFrame(alpha: number): void {
   if (heli && heli.view > 0.15) { rig.pov.setVisible(false); riderModel.root.visible = true; }
   drawn.rodeP.copy(rig.board.position); drawn.rodeQ.copy(rig.board.quaternion);
   rig.grips = onSled ? sledRide!.grips : null;
-  if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail, input.grab, s.grabKind ?? '', physics.bindings);
+  const walk = walking.stride(dt);
+  if (firstPersonDesktop && walk) rig.walkPov(dt, walk, foot.body, ride.look, foot.pitch);
+  else if (firstPersonDesktop) rig.updatePov(dt, travel, !s.grounded && !s.rail, input.grab, s.grabKind ?? '', physics.bindings);
   // Following behind, the camera flies through the snow the board has just thrown: thin it out near the lens and over the rider.
   spray.setChaseView(third ? renderPos : null);
   if (third) {
-    posed.frame(dt, drawn.edge, drawn.attitude.flip, drawn.forward, aloft, onSled);
+    posed.frame(dt, drawn.edge, drawn.attitude.flip, drawn.forward, aloft, onSled, walk);
   }
   cameras.frame(dt, third, aloft, onSled);
   lookThrough(third && !xr.active && !aloft && chase.cfg.throughTrees ? camera.position : null, renderPos);
@@ -1069,7 +1073,7 @@ function renderFrame(alpha: number): void {
     if (vrRide.firstMinute && xr.riding && !xr.paused && !s.holding && physics.speed > 1 && (minute += dt) > FIRST_SECONDS) { vrRide.minuteDone(); xr.stop('minute'); }
   }
   if (xr.active && xr.stopped !== hushed) { hushed = xr.stopped; sound.volume = settings.now.sound * (hushed ? 0.12 : 1); }
-  if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, rig.bindings(ride.view === 'first' && trickView.turning));
+  if (xr.active) xr.rig.update(renderPos, comfort.yaw, xr.input.stance, xr.input.body, dt, walk ? foot.soles : rig.bindings(ride.view === 'first' && trickView.turning), walk ? foot.hips : null);
   if (xr.active && ride.view === 'first' && !foot.active) rig.stuntInHands(dt, physics.bindings.stunt, xr.rig.body);
   // VR flips: the whole player space turns over about the rider's hips, with the board.
   if (xr.active && ride.view === 'first' && trickView.turning) {
@@ -1133,8 +1137,7 @@ function renderFrame(alpha: number): void {
   xr.note = liftRide.note ?? heliRide.note ?? sledRide?.note ?? null;
   // Snowballs fly in every game in the room; the board lies where it was left.
   foot.setMe(room.state === 'in' && (flow.state === 'run' || flow.state === 'hold') && !s.crashed, s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z);
-  foot.frame(dt, origin);
-  if (foot.active) foot.park(rig.board, origin);
+  walking.frame(dt, walk);
   extras.frame(dt);
   renderer.info.reset();
   if (post) post.dream = flow.state === 'dream' ? 1 : 0;
