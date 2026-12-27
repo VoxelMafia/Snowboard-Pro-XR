@@ -1,0 +1,16 @@
+// The world's list of the line of the day (server/README.md). Nothing secret belongs in here: the repository is public.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "snowboard-day",
+  "main": "server/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // The tracks' facts are read from the game each time this is put online.
+  "build": { "command": "npm run day-tables" },
+  // The database in the EU: its id is a name, not a key. It comes from Darius's account.
+  "d1_databases": [{ "binding": "DB", "database_name": "snowboard-day", "database_id": "00000000-0000-0000-0000-000000000000" }],
+  "ratelimits": [{ "name": "GATE", "namespace_id": "1", "simple": { "limit": 30, "period": 60 } }],
+  "triggers": { "crons": ["17 0 * * *"] },
+  "observability": { "enabled": false }
+}

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { STEP, TOP, smoothAt, turn, type RunLine } from '../progress/BestRun';
+import { NameTags } from './NameTags';
 import { CrewCut, GRAB_POSES, POSE_COUNT, bakeCrew, crewSitter, blendPoses, wrapForSpin, crewUniforms, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
 import type { RiderTracks } from './RiderTracks';
 import type { GroundSample } from '../terrain/Ground';
@@ -119,6 +120,10 @@ export class GhostRiders {
   private readonly spin = new Float32Array(GHOSTS);
   private readonly back = new THREE.Vector3();
 
+  /** A rival rides alone (show's `rival`): its own run in its own time, whoever is ahead, under its name. */
+  private racing = false;
+  private readonly tag = new NameTags(1);
+
   /** Seconds since the rider dropped in, and since the ghosts took their places. */
   private ride = 0;
   private idle = 0;
@@ -142,7 +147,7 @@ export class GhostRiders {
     this.kind = desktop ? DRAWN.desktop : DRAWN.headset;
     this.near = new CrewCut(this.kind.near, desktop);
     this.far = new CrewCut(this.kind.far, false);
-    this.group.add(this.near.mesh, this.far.mesh);
+    this.group.add(this.near.mesh, this.far.mesh, this.tag.mesh);
     const per = this.wardrobe.uPalette.value.length / GHOSTS;
     this.outfit = Array.from({ length: GHOSTS }, (_, k) => this.wardrobe.uPalette.value.slice(k * per, (k + 1) * per));
   }
@@ -162,8 +167,12 @@ export class GhostRiders {
     this.far.wear(await bakeCrew(this.far.look, sitter, cw, cc), this.far.look);
   }
 
-  /** A new drop at (s, l): these runs (best first) wait there and ride along. */
-  show(runs: readonly RunLine[], s: number, l: number): void {
+  /** A new drop at (s, l): these runs (best first) wait there and ride along. `rival`: it is a race against the first one, of this name. */
+  show(runs: readonly RunLine[], s: number, l: number, rival = ''): void {
+    this.racing = rival !== '';
+    if (this.racing) { runs = runs.slice(0, 1); this.tag.write(0, rival); }
+    this.tag.n = 0;
+    this.tag.flush();
     drawOutfits(this.wardrobe);
     this.ride = 0;
     this.idle = 0;
@@ -224,7 +233,7 @@ export class GhostRiders {
       const i = this.point[k]!, f = this.frac[k]!, n = run.n;
       if (i >= n - 2 && f >= 1) continue; // its run is over
       // Roughly where it is: enough to tell how near, and whether it can be seen.
-      const j = Math.min(1, Math.max(0, (this.ride - ENTRY[k]!.wait) / JOIN)), away = 1 - j * j * (3 - 2 * j);
+      const j = Math.min(1, Math.max(0, (this.ride - this.waits(k)) / JOIN)), away = 1 - j * j * (3 - 2 * j);
       const s = run.s0 + (i + f) * STEP, o = k * 3;
       this.spline.toWorldXZ(s + away * (this.startS + WAIT[k]![0] - run.s0), smoothAt(run.l, n, i, f) + away * (this.startL + WAIT[k]![1] - run.l[0]!), this.xz);
       const x = this.wpos[o] = this.xz[0]!, z = this.wpos[o + 2] = this.xz[1]!;
@@ -242,14 +251,15 @@ export class GhostRiders {
     this.pick(frame);
     // Draw them, nearest first: the closest few in the full body, the next in the coarser cut.
     const { near, far } = this;
-    near.n = far.n = 0;
+    near.n = far.n = this.tag.n = 0;
     for (let r = 0; r < GHOSTS; r++) {
       const k = this.nth(r);
       if (k < 0) break;
       const cut = near.n < near.max && near.dressed ? near : far;
       if (!cut.dressed || cut.n >= cut.max) { this.fade[k] = 0; this.drawn[k] = 0; continue; }
       const fresh = this.fade[k]! < 0.05;
-      this.place(k, this.runs[k]!, this.point[k]!, this.frac[k]!, frame, this.ride - ENTRY[k]!.wait);
+      this.place(k, this.runs[k]!, this.point[k]!, this.frac[k]!, frame, this.ride - this.waits(k));
+      if (this.racing) this.tag.add(0, this.pos.x, this.pos.y + 2.05, this.pos.z, this.fade[k]!);
       const at = cut.add(this.m, this.fade[k]!, this.outfit[k]!);
       blendPoses(this.share, k, this.want, fresh ? 1 : Math.min(1, frame * 8), cut.pose, cut.weight, at);
       if (this.cuts && this.fade[k]! > 0.5) this.tracks?.ride(k, this.pos.x, this.pos.z, this.fwd.x, this.fwd.z, this.edge, this.pos.y);
@@ -260,18 +270,22 @@ export class GhostRiders {
     this.group.position.set(-origin.x, -origin.y, -origin.z);
     near.flush();
     far.flush();
+    this.tag.flush();
   }
+
+  /** Seconds after the rider ghost k drops in: a rival goes with them. */
+  private waits(k: number): number { return this.racing ? 0 : ENTRY[k]!.wait; }
 
   /** Ghost k's own clock on: its own time near the rider, waiting when far ahead, hurrying when behind. */
   private advance(k: number, run: RunLine, dt: number, riderS: number): void {
     const { t, n } = run, band = BAND[k]!;
     let i = this.point[k]!;
     const lead = run.s0 + i * STEP - riderS;
-    const rate = lead > band.hi ? Math.max(0, 1 - (lead - band.hi) / WAIT_REACH) : lead < band.lo ? Math.min(2.5, 1 + (band.lo - lead) / 30) : 1;
-    const riding = this.ride - ENTRY[k]!.wait;
+    const rate = this.racing ? 1 : lead > band.hi ? Math.max(0, 1 - (lead - band.hi) / WAIT_REACH) : lead < band.lo ? Math.min(2.5, 1 + (band.lo - lead) / 30) : 1;
+    const riding = this.ride - this.waits(k);
     let T = this.clock[k]! + (riding > 0 ? Math.min(dt, riding) * rate : 0);
     // Left behind and out of sight (a faster rider): pick the line up again down the hill ahead, where it can be seen coming into view.
-    if (lead < (this.drawn[k] ? -150 : -40)) {
+    if (!this.racing && lead < (this.drawn[k] ? -150 : -40)) {
       i = Math.min(n - 2, Math.max(0, Math.floor((riderS + band.lo + 30 - run.s0) / STEP)));
       T = t[i]!;
       this.fade[k] = 0;

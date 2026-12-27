@@ -8,3 +8,7 @@ tools/cloudflared.exe
 # Scratch folders of the working threads and the local play build (never committed)
 .tmp-*
 .npm-cache/
+
+# What the world list's service is built from (npm run day-tables), and its local database
+server/.made/
+.wrangler/
