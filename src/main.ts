@@ -1,7 +1,7 @@
 import { bootsOf, setBoardGlow, makeGroundGlow, placeGroundGlow } from './render/BoardModel';
 import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
-import { warmBehind, warmScene, type Warming } from './render/WarmShaders';
+import { drawAhead, warmBehind, warmScene, type Warming } from './render/WarmShaders';
 import { loading, type Ready } from './app/Loading';
 import * as THREE from 'three';
 import { Radio, stationAfter } from './audio/Radio';
@@ -2397,11 +2397,13 @@ const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : [])
 const warm = (first: readonly THREE.Object3D[], all = true, on: Warming = {}): Promise<void> => (post ? post.warm(first, all, on) : warmScene(renderer, scene, camera, null, first, all, on));
 const later = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 // (the first frame stands still until the snow's shaders are there, so they are waited for, however long; the rest is left out of the picture until it is ready)
-const snowLit = new Promise<void>((first) => { shadersLit = warm(snowFirst, true, { first, tell: (done) => { ready.shaders = done; } }); });
+let restLit: Promise<void>, waiting = true;
+const snowLit = new Promise<void>((first) => { restLit = new Promise((rest) => { shadersLit = warm(snowFirst, true, { first, rest, tell: (done) => { ready.shaders = done; } }); }); });
 // (the clothes come over the net, after the round above has begun: a round of their own)
 const clothesLit = riderModel.ready.then(() => Promise.all([warm([riderModel.root], false), ownShade?.warm(renderer)]));
+void Promise.all([restLit!, clothesLit]).then(() => { if (waiting) drawAhead(scene, snowFirst, () => { if (post) post.render(0); else renderer.render(scene, camera); loading.mark('drawn ahead'); }); }).catch(console.error);
 sound.prepare();
-void snowLit.then(() => loading.mark('snow shaders'));
+void snowLit.then(() => { waiting = false; loading.mark('snow shaders'); });
 void Promise.race([Promise.all([shadersLit!, clothesLit, trailMap.warm(renderer), ownShade?.warm(renderer)]).then(() => loading.mark('all shaders')), Promise.all([snowLit, later(6000)]), later(15000)])
   .catch(() => undefined)
   // (and the near snow round the rider: else the first frames show the coarse ring, the kickers soft
@@ -2425,6 +2427,7 @@ void Promise.race([Promise.all([shadersLit!, clothesLit, trailMap.warm(renderer)
     // (Without the menu's helicopter, one of your own: built behind the start picture, or the ride stands still for a tenth of a second while it is.)
     const mine = heli ? null : heliRide.prepare();
     framing.update(0, camera, menu.rider, true); // (beside the menu from the first picture on, as in the one of the loading screen)
+    waiting = false;
     renderer.setAnimationLoop(animate);
     // Two frames on, the first one is on the screen: the loading screen gives way to the live mountain.
     requestAnimationFrame(() => requestAnimationFrame(() => {
