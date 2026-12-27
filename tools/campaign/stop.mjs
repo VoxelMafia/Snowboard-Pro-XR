@@ -3,7 +3,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import { serve, launch } from '../loop/browser.mjs';
 const [out, dist, parts = 'ride,phone,vr,vrstop'] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
-setTimeout(() => { console.log('GAVE UP: over the limit'); process.exit(2); }, 240000).unref();
+setTimeout(() => { console.log('GAVE UP: over the limit'); process.exit(2); }, 300000).unref();
 const srv = serve(dist), U = `http://localhost:${srv.address().port}/`, b = await launch(['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows']);
 const PHONE = { hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36' };
 const open = async (what, url, name, o = {}) => {
@@ -35,7 +35,7 @@ let url = '';
   await p.keyboard.press('l'); await p.waitForTimeout(400); await shot(p, 'copied');
   url = await p.evaluate(() => navigator.clipboard.readText());
   console.log('link:', url.length, 'characters', url.slice(0, 80));
-  await p.keyboard.press('Escape'); await p.waitForTimeout(300); if (!(await p.evaluate(() => window.__game.menu.open))) { await p.keyboard.press('Escape'); await p.waitForTimeout(300); }
+  await p.evaluate(() => document.exitPointerLock()); await p.waitForTimeout(500); if (!(await p.evaluate(() => window.__game.menu.open))) await p.keyboard.press('Escape'); // (a real Esc lets the mouse go, a sent one does not)
   await p.waitForTimeout(1500); await shot(p, 'menu'); console.log('menu', JSON.stringify(await now(p)));
   await p.locator('.menu .notice button').click(); await p.waitForTimeout(300); console.log('button says', await p.locator('.menu .notice button').textContent());
   // A new run at once: the ride before is still there to send.
@@ -44,6 +44,15 @@ let url = '';
   await p.context().close();
 }
 const hash = url.slice(url.indexOf('#'));
+/** Seated in the emulated headset, left foot forward: the stance taken, the countdown over, a lean to start. */
+const intoVr = async (p) => {
+    await p.evaluate(() => { const g = window.__game, d = window.__xrdevice, look = (a) => d.quaternion.set(0, Math.sin(a / 2), 0, Math.cos(a / 2)); d.position.set(0, 1.2, 0); look(0); setInterval(() => look(g.xr.riding || g.xr.phase === 'countdown' ? Math.PI / 2 : 0), 100); });
+  await p.getByRole('button', { name: /VR, left/ }).click();
+  await p.waitForFunction(() => window.__game.xr.riding, null, { timeout: 60000 }); await p.waitForTimeout(1000);
+  await p.evaluate(() => window.__xrdevice.position.set(-0.25, 1.17, 0));
+  await p.waitForFunction(() => !window.__game.physics.state.holding, null, { timeout: 20000 }).catch(() => console.log('did not start by leaning'));
+  await p.evaluate(() => window.__xrdevice.position.set(0, 1.2, 0));
+};
 const jobs = {
   async ride() {
     const p = await open('ride', `?dream=0${hash}`, 'Bo');
@@ -62,16 +71,19 @@ const jobs = {
       const p = await open(n, `?dream=0${hash}`, 'Bo', { viewport: { width, height }, ...PHONE });
       await menuUp(p); await shot(p, `phone-${n}`); console.log(n, JSON.stringify(await now(p)));
       await p.getByRole('button', { name: /^Ride/ }).first().tap(); await down(p, 130); await earn(p, 700);
-      await p.evaluate(() => { const q = window.__game.physics; setInterval(() => q.state.velocity.multiplyScalar(0.8), 16); });
-      await p.waitForFunction(() => document.querySelector('.result-dare.on'), null, { timeout: 20000 }).catch(() => console.log(n, 'no button'));
+      if (n === 'flat') {
+        const key = await p.locator('.touchpad .brake').boundingBox(), cdp = await p.context().newCDPSession(p);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: key.x + key.width / 2, y: key.y + key.height / 2 }] });
+        await p.waitForFunction(() => document.querySelector('.result-dare.on'), null, { timeout: 20000 }).catch(async () => console.log(n, 'no button', JSON.stringify(await now(p))));
+        console.log(n, 'button', await p.locator('.result-dare').textContent());
+      }
       await p.waitForTimeout(400); await shot(p, `phone-${n}-stopped`);
-      await p.evaluate(() => window.__game.menu.open || document.querySelector('.touchpad')); await p.context().close();
+      await p.context().close();
     }
   },
   async vrstop() {
     const p = await open('vrstop', '?dream=0&quality=quest&emulate=1&seated=1&vrride=full', 'Bo');
-    await p.evaluate(() => { const g = window.__game, d = window.__xrdevice, look = (a) => d.quaternion.set(0, Math.sin(a / 2), 0, Math.cos(a / 2)); d.position.set(0, 1.2, 0); look(0); setInterval(() => look(g.xr.riding || g.xr.phase === 'countdown' ? Math.PI / 2 : 0), 100); });
-    await p.getByRole('button', { name: /VR, left/ }).click();
+    await intoVr(p);
     await down(p, 150); await earn(p, 1800); await p.waitForTimeout(300);
     await p.evaluate(() => window.__game.xr.stop('asked')); await p.waitForTimeout(1200); await shot(p, 'vr-card');
     await p.evaluate(() => window.__game.xr.onChoice('dare')); await p.waitForTimeout(900); await shot(p, 'vr-copied');
@@ -81,8 +93,7 @@ const jobs = {
   },
   async vr() {
     const p = await open('vr', `?dream=0&quality=quest&emulate=1&seated=1&vrride=full${hash}`, 'Bo');
-    await p.evaluate(() => { const g = window.__game, d = window.__xrdevice, look = (a) => d.quaternion.set(0, Math.sin(a / 2), 0, Math.cos(a / 2)); d.position.set(0, 1.2, 0); look(0); setInterval(() => look(g.xr.riding || g.xr.phase === 'countdown' ? Math.PI / 2 : 0), 100); });
-    await p.getByRole('button', { name: /VR, left/ }).click();
+    await intoVr(p);
     await down(p, 60); await shot(p, 'vr'); console.log('vr', JSON.stringify(await now(p)));
     await p.context().close();
   },
