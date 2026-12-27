@@ -7,8 +7,8 @@ import * as THREE from 'three';
  * (-1: bark, no needles; -2: the inside of the crown: turns round it, up it, more snow than usual). Twigs too small for the pixel melt into their mean colour.
  */
 export function spruceMaterial(far = false): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
-  mat.customProgramCacheKey = () => `spruce-1-${far}`;
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, alphaToCoverage: true });
+  mat.customProgramCacheKey = () => `spruce-2-${far}`;
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aBough;\nvarying vec4 vBough;\nvarying vec2 vTree;')
@@ -41,7 +41,9 @@ export function spruceMaterial(far = false): THREE.MeshStandardMaterial {
           float own = twigHash(vec2(floor(q), side + vBough.w * 91.0));
           float fine = 1.0 - smoothstep(0.02, 0.07, px);
           float reach = half_ * mix(${far ? '1.0' : '0.84'}, 0.52 + 0.34 * own + 0.26 * saw, fine);
-          if (across > reach) discard;
+          // (the cut runs through the pixel: as much of it as the twig covers is drawn, so its edge is no staircase)
+          diffuseColor.a = clamp((reach - across) / max(fwidth(across), 1e-5) + 0.5, 0.0, 1.0);
+          if (diffuseColor.a <= 0.0) discard;
           float needle = 1.0 - abs(fract(q * 5.0 + across * 30.0) - 0.5) * 2.0;
           needle = mix(0.5, needle, 1.0 - smoothstep(0.004, 0.014, px));
           diffuseColor.rgb *= 0.62 + 0.42 * saw * fine + 0.3 * needle + 0.25 * across / half_;
