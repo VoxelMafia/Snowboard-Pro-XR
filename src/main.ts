@@ -1164,6 +1164,7 @@ function renderFrame(alpha: number): void {
   env.update(trailP, focus);
   weather?.update(now / 1000, day ? day.phase : -1, day ? day.get('sunI') : 3.6, day ? day.get('fillI') : 0.85);
   mountainAir?.light();
+  snowfall.under = ride.tunnelDark;
   snowfall.rider(renderPos, travel);
   snowfall.update(trailP, now / 1000);
   const a = audioState;
