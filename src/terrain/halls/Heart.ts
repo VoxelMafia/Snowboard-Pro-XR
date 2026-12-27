@@ -62,13 +62,13 @@ const room: Lane = {
  */
 const gallery: Lane = {
   from: 108, to: 336,
-  c: table(8, [0, -64], [110, -64], [140, -70], [176, -80], [260, -81], [300, -84], [LEN, -86]),
+  c: table(8, [0, -64], [110, -64], [140, -70], [176, -80], [240, -81], [264, -84], [300, -86], [LEN, -86]),
   f: table(14, [0, -36], [100, -46], [128, -51], [156, -53.5], [190, -55], [250, -56.5], [330, -59.5], [LEN, -70]),
   w: table(6, [0, 5.5], [LEN, 5.5]),
   ht: table(6, [0, 7], [LEN, 7]),
 };
-/** (its lower edge slants out into the room: whoever is half through is led out, not into the ice) */
-const window = (from: number, to: number): Lane => ({ from, to, c: table(3, [0, -72.5], [to - 20, -72.5], [to, -63], [LEN, -63]), f: gallery.f, w: table(6, [0, 6.5], [LEN, 6.5]), ht: table(6, [0, 5.5], [LEN, 5.5]) });
+/** (its lower edge slants out into the room: whoever is half through is led out, not into the ice; and not on too long a slant, or the ice there is a blade too thin to draw) */
+const window = (from: number, to: number): Lane => ({ from, to, c: table(3, [0, -72.5], [to - 12, -72.5], [to, -61], [LEN, -63]), f: gallery.f, w: table(6, [0, 6.5], [LEN, 6.5]), ht: table(6, [0, 5.5], [LEN, 5.5]) });
 const second: Lane = {
   from: 326, to: 444,
   c: table(8, [0, -82], [366, -82], [440, -74], [LEN, -74]),

@@ -16,7 +16,7 @@ const NEAR = 260, SEEN = 200;
  * LIT metres, from BLIND past the cut's end; then the world goes. On the way out the world is back
  * WAKE metres before the light starts to thin, all behind it, and the light is gone CLEAR metres before the opening.
  */
-const BLIND = 14, LIT = 34, WAKE = 45, THIN = 90, CLEAR = 30;
+const BLIND = 14, LIT = 34, WAKE = 25, THIN = 75, CLEAR = 30;
 /** How much brighter than the haze that light is. */
 const GLARE = 1.5;
 const HIGH = 1e4;

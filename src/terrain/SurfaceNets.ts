@@ -46,6 +46,9 @@ export interface NetBox {
   cut: -1 | 0 | 1;
 }
 
+/** Three corners' normals that add up to less than this (of 3) disagree. */
+const THIN = 1.9;
+
 export const smooth01 = (x: number): number => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
 const W = new Float64Array(2);
@@ -64,6 +67,8 @@ export abstract class SurfaceNets {
 
   constructor(protected readonly height: HeightFn, protected readonly toWorldXZ: (s: number, l: number, out: Float64Array) => void) {}
 
+  /** Are there places where the ice is thinner than a cell? There a triangle is laid to be seen from both sides. */
+  protected thin = false;
   /** The field at (s, l, y') with the base h there: positive in snow and ice, negative in air. */
   protected abstract F(s: number, l: number, yr: number, h: number): number;
   /** Is the field f at y' just the plain base's? Between such points the grid's own vertices stand. */
@@ -224,6 +229,13 @@ export abstract class SurfaceNets {
       }
       for (let q = 0; q < 6; q++) idx[tris * 3 + q] = tri[q]!;
       tris += 2;
+      // (thin ice: a cell with both its faces in it has one vertex for the two, and no triangle there has a right side)
+      if (this.thin) for (let q = 0; q < 6; q += 3) {
+        const p = tri[q]!, r = tri[q + 1]!, w = tri[q + 2]!;
+        if (tris * 3 + 3 > maxIdx || Math.hypot(nrm[p * 3]! + nrm[r * 3]! + nrm[w * 3]!, nrm[p * 3 + 1]! + nrm[r * 3 + 1]! + nrm[w * 3 + 1]!, nrm[p * 3 + 2]! + nrm[r * 3 + 2]! + nrm[w * 3 + 2]!) > THIN) continue;
+        idx[tris * 3] = p; idx[tris * 3 + 1] = w; idx[tris * 3 + 2] = r;
+        tris++;
+      }
     };
 
     for (let la = 1; la < NA - 1; la++) {
