@@ -1,3 +1,4 @@
+import type { Trials } from '../dream/Trials';
 import type { SlopeSpline } from './SlopeSpline';
 import type { ChunkGenerator, ChunkSource } from './ChunkGenerator';
 import { BAND, type Feature, type FeaturePlacer } from './FeaturePlacer';
@@ -20,6 +21,8 @@ export interface MountainConfig {
   laid?: string;
   /** The far view of the whole mountain: bare ground only, in chunks this long, metres. */
   whole?: number;
+  /** What the address asks for that is not on every mountain yet (dream lines, ice halls). */
+  trials?: Trials;
 }
 
 /** A job out, and the same message back with the buffer filled. */

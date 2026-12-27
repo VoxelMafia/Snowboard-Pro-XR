@@ -18,8 +18,8 @@ let tile: (index: number, li: number, out: Float32Array) => void;
 let follow: (s: number, l: number) => void;
 let section: (k: number, b: number) => SectionMessage;
 
-function start({ seed, cell, width, loose, grid, mountain = false, laid = '', whole = 0 }: MountainConfig): void {
-  const world = campaignWorld(seed, mountain), { spline, features, shape } = world;
+function start({ seed, cell, width, loose, grid, mountain = false, laid = '', whole = 0, trials }: MountainConfig): void {
+  const world = campaignWorld(seed, mountain, trials), { spline, features, shape } = world;
   if (whole > 0) {
     // The far view of the whole mountain: its bare shape in big tiles, nothing laid out on it.
     const bare = new ChunkGenerator(spline, { seed, cell, width, chunkLength: whole, decorate: bareDecorate(world), seam: shape });
