@@ -207,6 +207,16 @@
     addEventListener('resize', fit);
     layOut(); count();
 
+    // --- The graphics card ---
+    // A page's first WebGL context takes the browser half a second, in which the page stands still. So one is made on a thread
+    // beside it while the files are still coming, and given back at once: the game's own then takes a few ms.
+    // (after the first picture of this screen, which the graphics process has to bring too)
+    requestAnimationFrame(() => setTimeout(() => {
+      try {
+        new Worker(URL.createObjectURL(new Blob(["try { new OffscreenCanvas(1, 1).getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); } catch { /* not here: the game asks itself */ } close();"], { type: 'text/javascript' })));
+      } catch { /* no threads: the same */ }
+    }));
+
     // --- The game's files ---
     const files = window.FILES;
     if (!files) return report(run + build, run, 'Building the mountain'); // (the dev server: the page asks for them itself)

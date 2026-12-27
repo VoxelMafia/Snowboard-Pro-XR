@@ -31,26 +31,29 @@ if (typeof window !== 'undefined') {
     addEventListener('error', (e) => sayOnScreen(`The game hit an error: ${e.message}\n${(e.filename ?? '').split('/').pop() ?? ''}:${e.lineno}`));
     addEventListener('unhandledrejection', (e) => sayOnScreen(`The game hit an error: ${String((e.reason as Error | undefined)?.message ?? e.reason)}`));
   }
+}
 
-  // Three.js needs WebGL 2. Edge on Xbox One only offers WebGL 1 (the browser gets a reduced
-  // graphics level there); Series X|S offer WebGL 2. Say so instead of dying on a blank page.
-  const probe = document.createElement('canvas');
-  let why = '';
-  probe.addEventListener('webglcontextcreationerror', (e) => { why = (e as WebGLContextEvent).statusMessage || why; });
-  const gl = probe.getContext('webgl2');
-  // Given back at once: left to the garbage collector it went seconds later, in the middle of the
-  // shaders being compiled, and the page stood still until the graphics process had time for it.
-  gl?.getExtension('WEBGL_lose_context')?.loseContext();
-  if (!gl) {
-    // A fresh canvas for the second question: the answer must not depend on the first.
-    const old = document.createElement('canvas');
-    old.addEventListener('webglcontextcreationerror', (e) => { why = (e as WebGLContextEvent).statusMessage || why; });
-    sayOnScreen((old.getContext('webgl')
+/**
+ * The renderer, made by `make`. Three.js needs WebGL 2. Edge on Xbox One only offers WebGL 1 (the browser gets a reduced
+ * graphics level there); Series X|S offer WebGL 2. Say so instead of dying on a blank page. (Not asked beforehand: a
+ * page's first context takes the browser half a second, index.html has it made beside the page.)
+ */
+export function orSayWhy<T>(make: () => T): T {
+  try { return make(); } catch (e) {
+    let why = '';
+    // (a fresh canvas for each question: the answer must not depend on the first)
+    const offers = (kind: string): boolean => {
+      const probe = document.createElement('canvas');
+      probe.addEventListener('webglcontextcreationerror', (x) => { why = (x as WebGLContextEvent).statusMessage || why; });
+      return probe.getContext(kind) !== null;
+    };
+    if (!offers('webgl2')) sayOnScreen((offers('webgl')
       ? 'This browser only offers WebGL 1, and the game needs WebGL 2.\nEdge on Xbox One is limited to WebGL 1. Xbox Series X|S, a PC or a Quest headset can run the game.'
       : 'This browser is giving out no WebGL right now, which the game needs to draw the mountain.\n'
         + 'On an Xbox the browser switches WebGL off after its graphics process has crashed, until it is restarted:\n'
         + 'quit any running game, then quit Edge completely (Menu button on its tile, Quit) or restart the console, and open the game again.')
       + (why ? `\n\nBrowser says: ${why}` : '') + `\n\n${ua}`);
+    throw e;
   }
 }
 
