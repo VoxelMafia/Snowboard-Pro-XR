@@ -2078,7 +2078,9 @@ export class FeaturePlacer implements RailProvider {
   lipAt(s: number, l: number): boolean {
     for (const f of this.featuresAt(s, l)) {
       if (f.kind !== 'tabletop' && f.kind !== 'stepDown' && f.kind !== 'stepUp' && f.kind !== 'hip') continue;
-      if (Math.abs(l - f.lateral) < wedgeHalf(f) + 0.5 && Math.abs(s - f.s - f.inRun) < 1.5) return true;
+      // (hardly past it: whoever came down right behind a lip was thrown up again as if they stood on it)
+      const past = s - f.s - f.inRun;
+      if (Math.abs(l - f.lateral) < wedgeHalf(f) + 0.5 && past > -1.5 && past < 0.75) return true;
     }
     // (and the kickers in the tunnels: the ice halls' and the dug systems' exits)
     return this.tunnels.lipAt(s, l);
