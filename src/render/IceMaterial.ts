@@ -149,7 +149,8 @@ export const TERRAIN_ICE = {
     iceBand = iceLayers(p + vec3(0.0, ((big - 0.5) * 16.0 + (mid - 0.5) * 5.0) * iceOpen, 0.0), 0.5, px);
     iceBand = mix(iceBand, 0.5, iceOpen * mix(0.25, 0.80, iceFar));
     // Cups: in a tunnel a forearm long, along the wind that blows through it; on a face in the open broader and half worn away.
-    float seen = 1.0 - smoothstep(0.06, 0.22, px), way = abs(n.x) / max(abs(n.x) + abs(n.z), 1e-4), side = smoothstep(0.35, 0.65, way);
+    // (Gone before a cup is five pixels wide: smaller, a far face looked laid with little tiles.)
+    float seen = 1.0 - smoothstep(0.03, 0.11, px), way = abs(n.x) / max(abs(n.x) + abs(n.z), 1e-4), side = smoothstep(0.35, 0.65, way);
     vec2 q = tube > 0.5 ? vSnowSL : side > 0.5 ? p.zy : p.xy;
     vec3 grain = textureLod(uGrain, q * 0.21, log2(max(px * 54.0, 1.0))).rgb - 0.5;
     float old = snowNoise(vec2(dot(p, vec3(0.52, 0.31, 0.44)), dot(p, vec3(-0.30, 0.47, 0.22))));
