@@ -94,7 +94,7 @@ function grinding(s, piece) {
 }
 const board = [[142, 0.03, 1], [231, 0.024, 0.8], [388, 0.016, 0.55], [610, 0.01, 0.3]];
 /** Skateboard trucks screech where a snowboard's wide base hums: the shrill part (from 1 kHz up) goes down, the body comes up. */
-const dull = (x, f = 1000) => { const low = filt(filt(x, 'low', f), 'low', f * 2.4), body = filt(x, 'band', 430, 0.7); return low.map((v, i) => v + 0.9 * body[i] + 0.13 * x[i]); };
+const dull = (x, f = 1000) => { const low = filt(filt(x, 'low', f), 'low', f * 2.4), body = filt(x, 'band', 430, 0.7); return low.map((v, i) => v + 0.9 * body[i] + 0.22 * x[i]); };
 
 seed = 11; // Scraping along.
 save('rail_scrape', dull(grinding(5.4, 0.36)), 0, 0.14);
