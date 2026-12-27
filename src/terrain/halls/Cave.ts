@@ -53,6 +53,8 @@ export interface CaveDef {
   flat: number;
   /** The stretch whose floor is soft powder (it holds everybody at one speed); the rest is firm. */
   soft: readonly [number, number];
+  /** Kickers' lips on its floor: how far in, the middle of each across, m, and the lane each lies on. */
+  lips?: readonly { u: number; x: number; lane: number }[];
   /** No tree or boulder stands so far before the way in and after the way out, m (none asked: only the cuts are kept free). */
   clearing?: readonly [number, number];
   /** The stretch under a whole roof: outside of it the open cuts, meshed with the snow around them. */
@@ -77,6 +79,8 @@ export function cave(d: CaveDef): Cave {
   };
 }
 
+/** A floor that breaks off by this much within a metre has a sharp lip, m. */
+const LIP_FROM = 0.5;
 /** How far the open cuts' floors take to go over into the snow outside, m. */
 const EASE_IN = 26, EASE_OUT = 26;
 /** How softly the vault blends into the snow at the mouths, how round its rim is there, and the floor's curve up into the walls, m. */
@@ -201,6 +205,34 @@ export function caveRim(c: Cave, s: number, l: number, y: number, h: number, run
     d = v; rim = Math.min(floor, h) - y > smin(open, v, BLEND) ? NaN : open - v;
   }
   return rim;
+}
+
+/**
+ * Which side of the nearest sharp line of the floor (s, l, y) lies on, 0 on it, m: the crease along the foot of the walls, where floor
+ * and vault meet (above 0 the vault's side), the crest between two ways that part, where one's bank meets the other's, or a kicker's lip.
+ */
+export function caveCrease(c: Cave, s: number, l: number, y: number, run: number): number {
+  const u = s - c.sa, x = l - c.l, over = y - run;
+  let d = Infinity, crease = NaN;
+  for (let i = 0; i < c.airs.length; i++) {
+    const o = c.airs[i]!, a = o.a;
+    if (u < a.from - 6 || u > a.to + 6) continue;
+    const v = vault(c, a, o.room !== null, u, x, over), down = floorOf(c, o, u, x) - over, g = Math.max(v, down);
+    if (g < d) { d = g; crease = v - down; }
+  }
+  if (u <= c.room.part[0]) return crease;
+  let low = Infinity, next = Infinity, turn = 1;
+  for (let i = 0; i < c.room.lanes.length; i++) {
+    const f = tubeFloor(c.room.lanes[i]!, u, x);
+    if (f < low) { next = low; low = f; turn = 1; } else if (f < next) { next = f; turn = -1; }
+  }
+  const crest = (low - next) * turn;
+  if (Math.abs(crest) < Math.abs(crease)) crease = crest;
+  for (const p of c.lips ?? []) {
+    // (only as wide as the floor breaks off behind it: a table falls to its next metre)
+    if (Math.abs(u - p.u) < Math.abs(crease) && roomFloor(c, c.room, p.u, x) - roomFloor(c, c.room, p.u + 1, x) > LIP_FROM) crease = u - p.u;
+  }
+  return crease;
 }
 
 /** The floor under a rider at (s, l, y), m, or NaN where no part of the cave is round them. */

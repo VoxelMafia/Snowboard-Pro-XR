@@ -277,7 +277,7 @@ export class BodyInput implements InputSource {
     this.gaze.freeLook = (this.calm ? Math.max(10, t.free) : t.free) * DEG;
     this.gaze.fullTurn = (this.calm ? Math.max(50, t.full) : t.full) * DEG;
     const quick = this.strong && !this.calm;
-    this.gaze.rate = t.gazeRate * (quick ? 1.5 : 1);
+    this.gaze.rate = t.gazeRate * (quick ? 1.2 : 1);
     this.gaze.lead = t.gazeLead;
     const f = this.gazeFrame;
     const side = this.stance.side === 'regular' ? 1 : -1;
@@ -462,8 +462,8 @@ export class BodyInput implements InputSource {
     const want = grounded ? this.latest.edge : 0;
     const move = Math.abs(want - this.edgeOut);
     const calm = 30 - 26 * t.hold;
-    const snap = quick ? 48 : 34;
-    const rate = grounded ? calm + (snap - calm) * Math.min(1, move / (quick ? 0.2 : 0.3)) : 14;
+    const snap = quick ? 40 : 34;
+    const rate = grounded ? calm + (snap - calm) * Math.min(1, move / (quick ? 0.25 : 0.3)) : 14;
     this.edgeOut += (want - this.edgeOut) * Math.min(1, dt * rate);
     if (!this.autoGrab) this.latest.grab = 0;
     this.tricks(dt, grounded, headLine, lead, rear);

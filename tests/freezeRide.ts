@@ -69,7 +69,7 @@ export function ride(seed: number, lateral: number | ((s: number) => number), fr
     const lane = typeof lateral === 'number' ? (at: number) => lateral + 25 * Math.sin(at / 60) : lateral;
     let s = from, l = typeof lateral === 'number' ? lateral : lateral(from);
     const origin = new THREE.Vector3(), corridor = (a: number): number => features.corridorCenter(a);
-    const rails = new RailRenderer(features, 12, false), kickers = new KickerRenderer(features, terrain, 2, new THREE.Vector4(0, -1, 0, 0), 26 * 32, 400, 12);
+    const rails = new RailRenderer(features, 12, false), kickers = new KickerRenderer(features, terrain, new THREE.Vector4(0, -1, 0, 0), 26 * 32, 400, 12);
     kickers.waits = () => !client.failed;
     const tubes = new TunnelProps(features.tunnels, new TunnelRails(features.extraRailProvider, features.tunnels, spline, (a, b) => terrain.ask(a, b)), terrain, spline, false);
     tubes.laidOut = (s0, s1, l0, l1) => client.laidOut(s0, s1, l0, l1);

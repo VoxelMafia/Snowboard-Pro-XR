@@ -1473,6 +1473,18 @@ export class Tunnels {
     return smooth01((this.fromMouth(t, s) - 3) / 12) * smooth01((h - y - 1) / 3);
   }
 
+  /** The lips of a system's own kickers: where each stands (s, middle l) and the route it lies on. */
+  lips(t: Tunnel): { s: number; l: number; route: number }[] {
+    if (t.cave) return (t.cave.lips ?? []).map((p) => ({ s: t.sa + p.u, l: t.cave!.l + p.x, route: p.lane }));
+    if (t.end !== undefined) return []; // (its jump stands on the roof, under the open sky)
+    const out: { s: number; l: number; route: number }[] = [];
+    t.routes.forEach((r, route) => {
+      if (!Number.isNaN(r.kick)) out.push({ s: t.sa + r.kick, l: this.at(t, r, t.sa + r.kick).c, route });
+      if (t.dig > 0 && route === 0) out.push({ s: t.sb - EXIT_AT, l: this.at(t, r, t.sb - EXIT_AT).c, route });
+    });
+    return out;
+  }
+
   /** The take-off of a hall's kicker or a dug system's exit kicker: a rider leaving it is meant to fly. */
   lipAt(s: number, l: number): boolean {
     const t = this.systemAt(s, l, 0);

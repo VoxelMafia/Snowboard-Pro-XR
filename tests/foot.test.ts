@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
+import { ShaderLib, Vector3, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
 import { HandThrow, BindingReach } from '../src/foot/HandThrow';
 import { BallTargets, BALLS, ME, MISS, Snowballs, aimAt, arcTo } from '../src/foot/Snowballs';
+import { snowballMaterial } from '../src/foot/SnowballMesh';
 import { Walker, type WalkWorld } from '../src/foot/Walker';
 import type { GroundSample } from '../src/terrain/Ground';
 
@@ -123,5 +124,16 @@ describe('snowball shooter', () => {
     expect(lookHits(0, 1.7, 0, 1, 0, 0, t, 70, p)).toBe(0);
     expect(p[1]).toBeCloseTo(1.7);
     expect(lookHits(0, 1.7, 0, 0, 0, 1, t, 70, p)).toBe(-1);
+  });
+});
+
+describe('a snowball in the light of the headlamp', () => {
+  it('its light is held back after all lamps have been added up, before the picture is made of it', () => {
+    const shader = { fragmentShader: ShaderLib.physical.fragmentShader } as WebGLProgramParametersWithUniforms;
+    snowballMaterial().onBeforeCompile(shader, null as unknown as WebGLRenderer);
+    const f = shader.fragmentShader, lamps = f.indexOf('#include <lights_fragment_end>'), held = f.indexOf('reflectedLight.directDiffuse *= calm'), sum = f.indexOf('vec3 totalDiffuse');
+    expect(lamps).toBeGreaterThan(0);
+    expect(held).toBeGreaterThan(lamps);
+    expect(sum).toBeGreaterThan(held);
   });
 });

@@ -126,8 +126,8 @@ export const DEFAULT_PAD: PadTuning = {
   deadzone: 0.16, curve: 3, even: 0.5, edgeRate: 8, chargeTime: 0.4, windTime: 0.4, corkSpin: 0.8, brakeAngle: STOP_ACROSS, airEdge: 0.3, autoSpot: 0.7,
   maxEdge: 0.85, smooth: 0.03, press: 0.4, steer: 0.3, butterAt: 0.35,
 };
-/** Strong turns (STRONG_TURNS in the physics): the thumb reaches the board at once, half a push is more of a turn, and the rim is a deeper edge. */
-export const STRONG_PAD: Partial<PadTuning> = { even: 0.7, edgeRate: 13, smooth: 0.025, maxEdge: 0.92 };
+/** Strong turns (STRONG_TURNS in the physics): the thumb reaches the board a little sooner, half a push is more of a turn, and the rim is a deeper edge. */
+export const STRONG_PAD: Partial<PadTuning> = { even: 0.6, edgeRate: 9, smooth: 0.03, maxEdge: 0.88 };
 /** Thrown rotation: seconds of held stick for the hardest spin and flip, and seconds a wind-up outlasts the stick (thumb and jump button are never let go at once). */
 const THROW_WIND = 0.55, THROW_WIND_FLIP = 0.35, THROW_KEEP = 0.35;
 /**

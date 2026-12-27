@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { boneNumbers } from './BoneNumbers';
 import { castSimply } from './ShadowShape';
 
 interface Source {
@@ -85,7 +86,7 @@ export class MeshBatch {
       this.bake(s, this.rootInv.copy(part.matrixWorld).invert());
       for (let v = s.base; v < s.base + s.count; v++) { skinIndex[v * 4] = partOf[v] = i; skinWeight[v * 4] = 1; }
     }
-    geo.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
+    geo.setAttribute('skinIndex', boneNumbers(skinIndex));
     geo.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
     const mesh = new THREE.SkinnedMesh(geo, material);
     castSimply(mesh, undefined, undefined, partOf);

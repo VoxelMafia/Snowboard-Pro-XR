@@ -284,7 +284,8 @@ function install(g, cfg) {
         if (n >= cfg.wide) list.push({ thing: mid.thing, above: false, x, y, z, dx, dz, speed: cfg.run, time: (mid.t * L + 1.6) / cfg.run, tall: 0 });
       }
     }
-    return list;
+    // (nobody comes to stand inside a block, so nobody is thrown from in there: it would only push them out of its far side)
+    return list.filter((w) => w.above || !g.features.obstacleAt(w.x, w.z, 0.3, w.y));
   };
   /** Throws spread over each thing; the ones they went through, best proof first. */
   T.sweep = () => {

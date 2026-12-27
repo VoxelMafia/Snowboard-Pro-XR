@@ -31,6 +31,8 @@ const RAIL_HOP = 1.8, RAIL_HOP_BLOCK = 0.3, RAIL_FLIP_SLOP = (50 * Math.PI) / 18
  */
 const THROW_OPEN = 0.5, THROW_TRIM = 0.2, CARVE_THROW = 0.6, FLIP_HARDEST = 1.8;
 const TUBE_POP = 0.75, BUMP_LOW = 0.36, BUMP_HIGH = 1.9, BUMP_SOFT = 0.9, BUMP_HARD = 0.4;
+/** The most a board that runs off a built lip is turned up to the way the lip points, rise per metre. */
+const LIP_LATE = 0.3;
 const DEG = Math.PI / 180;
 
 /** Slowest a board planes across open water, m/s (pond-skim riders hit it far faster). */
@@ -172,6 +174,8 @@ export interface PhysicsConfig {
    * 0.7 = 1.7 times). It comes in with the edge angle, so a light steer stays the calm correction it was.
    */
   carveForce: number;
+  /** How quickly that force builds up in a held turn, 1/s: a turn begins softly and closes as the rider leans into it. */
+  carveBuild: number;
   /** How fast the body falls into the turn and comes over to the other side, 1/s. */
   bodyLean: number;
   /** Gentle help onto rails and logs, metres: how far beside one the board still finds it and is eased onto its line (0 = only what it really touches). */
@@ -251,6 +255,7 @@ export const DEFAULT_PHYSICS: PhysicsConfig = {
   airHold: 1,
   legWork: 0,
   carveForce: 0,
+  carveBuild: 5,
   bodyLean: 10,
   railAssist: 0,
   railLineAssist: 0,
@@ -332,14 +337,17 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
 /**
  * Strong turns (Darius 2026-12-27: "turning more direct, more responsive, more powerful, faster, stronger turns"; ?turns=1).
  * Racers and hard carvers stand about 3 g; the board held under 2, so at 70 km/h a turn took over a second to come round.
+ * His word on the first version, at 3 g and all of it at once: "little bit too less fluent and too strong too nervous".
+ * So it is about 2.4 g now, and builds up through the turn instead of being there from the start.
  */
 export const STRONG_TURNS: PhysicsConfig = {
   ...ARCADE_PHYSICS,
-  carveForce: 0.6,
-  bodyLean: 14,
-  edgeRate: 15,
-  edgeEase: 28,
-  yawSlew: 36,
+  carveForce: 0.35,
+  carveBuild: 3.5,
+  bodyLean: 11,
+  edgeRate: 10,
+  edgeEase: 20,
+  yawSlew: 18,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */
@@ -579,6 +587,8 @@ export class SnowboardPhysics {
   readonly body: RiderBody;
   /** 0..1 how hard the edge is driven into a strong turn (cfg.carveForce); the snow flies further for it. */
   drive = 0;
+  /** The same without regard to speed: how far the turn's force has built up. */
+  private press = 0;
   /** How hard the rider's legs are working (workout / training read-out). */
   readonly effort = new Effort();
   /** 0..1 edge chatter: a hard-loaded edge skipping on ice or crust (sound, rumble and model hook). */
@@ -693,7 +703,7 @@ export class SnowboardPhysics {
     this.projectOnPlane(s.forward, this.gs.normal).normalize();
     s.velocity.copy(s.forward).multiplyScalar(speed);
     s.edgeAngle = 0;
-    this.edgeVel = 0;
+    this.edgeVel = this.press = this.drive = 0;
     this.soaking = false;
     s.grounded = true;
     s.crashed = false;
@@ -1112,8 +1122,11 @@ export class SnowboardPhysics {
     const bite = biteT * biteT * (3 - 2 * biteT);
     // Driven deep onto its edge the board takes more than its grip says (carveForce).
     const deepT = Math.max(0, Math.min(1, (Math.abs(s.edgeAngle) - 0.05) / 0.7));
-    this.drive = c.carveForce > 0 ? deepT * deepT * (3 - 2 * deepT) * Math.min(1, speed / 10) : 0;
-    const force = 1 + c.carveForce * deepT * deepT * (3 - 2 * deepT);
+    // It builds up through the turn, and is let go of quicker than it came.
+    const deep = c.carveForce > 0 ? deepT * deepT * (3 - 2 * deepT) : 0;
+    this.press += (deep - this.press) * Math.min(1, dt * (deep > this.press ? c.carveBuild : 12));
+    this.drive = this.press * Math.min(1, speed / 10);
+    const force = 1 + c.carveForce * this.press;
     let decel = (surf.base * gn + surf.plough * speed * speed + this.deepSnow(lead, speed, dt, slip)) * c.snowDrag + c.drag * speed * speed;
     // Charging: weight toward the leading end, low over the nose, lets the board run.
     decel *= 1 - c.leanGlide * Math.max(0, Math.min(1, lead / 0.4));
@@ -1241,7 +1254,7 @@ export class SnowboardPhysics {
     // A ledge whose drop exceeds what one step of travel could follow always launches.
     const ledge = gap > (groomer ? 1.6 : c.ledgeDrop) + speed * this.rush * dt * 0.7;
     let fly = (gap > -0.005 && s.velocity.dot(this.gs.normal) > 0.25) || (flyOff && gap > 0) || ledge;
-    if (fly && c.hopFollow > 0 && !ledge && this.followsHop(c.hopFollow)) fly = false;
+    if (fly && c.hopFollow > 0 && !ledge && this.followsHop(c.hopFollow) && this.ground.builtLip?.(s.position.x, s.position.z) !== true) fly = false;
     if (fly && c.glue > 0 && !ledge && !this.lipAhead(c.glue)) fly = false;
     if (fly) {
       this.leaveGround(input, true);
@@ -1340,6 +1353,29 @@ export class SnowboardPhysics {
     return false;
   }
 
+  /**
+   * Run off a built lip, the board leaves the way its last metre points. The legs take on a bend in the snow a little
+   * late (cfg.soak), so without this it left a kicker up to 13 degrees flatter than the kicker was shaped. The speed stays.
+   */
+  private alongLip(): void {
+    const { position: p, velocity: v } = this.state, vh = Math.hypot(v.x, v.z);
+    if (vh < 1) return;
+    const dx = v.x / vh, dz = v.z / vh;
+    // The steepest metre of the last two and a bit: the board may already hang over the edge. (Never far from the way it
+    // goes: whoever comes across a kicker from its side is not thrown up along the wall.)
+    const h = this.behind, own = v.y / vh;
+    let rise = own;
+    for (let i = 0; i < h.length; i++) {
+      h[i] = this.ground.sample(p.x - dx * i * 0.25, p.z - dz * i * 0.25, this.lipGs).height;
+      if (i >= 4) rise = Math.max(rise, h[i - 4]! - h[i]!);
+    }
+    rise = Math.min(rise, own + LIP_LATE);
+    const k = v.length() / Math.hypot(1, rise);
+    v.set(dx * k, rise * k, dz * k);
+  }
+  /** The snow's height every quarter metre back from the board (alongLip). */
+  private readonly behind = new Float64Array(10);
+
   private leaveGround(input: RiderInputState, fromLip: boolean): void {
     const s = this.state;
     // Take-off starts at the top of the snow layer, not from the board's submerged resting point.
@@ -1358,7 +1394,11 @@ export class SnowboardPhysics {
     this.grabTweak = 0;
     this.takeoffSwitch = s.switchStance;
     this.popUsed = false;
-    this.ownAir = (input.pop > 0 && !input.autoPop) || Math.abs(input.windup) > 0.3;
+    // (off a lip that was built to be flown the air is the rider's own as well: with their weight doubled they were
+    // pulled back down onto the kicker's landing right behind the lip. A campaign track's landings are laid out for that weight.)
+    const built = this.ground.builtLip?.(s.position.x, s.position.z) === true;
+    if (built && fromLip) this.alongLip();
+    this.ownAir = built || (input.pop > 0 && !input.autoPop) || Math.abs(input.windup) > 0.3;
     // Wind-up released at take-off becomes spin momentum. Rolling off a lip without popping only
     // carries a little of it (a speed-check pivot shouldn't launch an accidental 180); popping
     // (here or in coyote time) commits the full spin.
