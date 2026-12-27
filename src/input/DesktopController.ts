@@ -22,6 +22,9 @@ export class DesktopController implements InputSource {
   /** Toe-side sign: +1 regular. Flip for goofy stance mapping. */
   toeSign = 1;
 
+  /** Thrown rotation, for keys, pad and touch alike. */
+  set throws(on: boolean) { this.pad.throws = this.keyRider.throws = on; }
+
   /** Where the rider is looking against where the board is going, or null for no gaze steering. */
   setGaze(frame: GazeFrame | null): void { this.gazeFrame = frame; }
 
