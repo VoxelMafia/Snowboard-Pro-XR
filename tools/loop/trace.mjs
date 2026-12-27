@@ -34,6 +34,12 @@ for (const build of builds) {
     if (e.ph === 'X') slices.push({ k, name: e.name, t: (e.ts - zero) / 1000, d: (e.dur ?? 0) / 1000 });
     else if (e.ph === 'B') { if (!open.has(k)) open.set(k, []); open.get(k).push(e); } else if (e.ph === 'E') { const b = open.get(k)?.pop(); if (b) slices.push({ k, name: b.name, t: (b.ts - zero) / 1000, d: (e.ts - b.ts) / 1000 }); }
   }
+  // (how evenly pictures reach the screen: the loading screen moves without the page, but not without the graphics process)
+  const swaps = slices.filter((x) => x.name === 'Display::DrawAndSwap').map((x) => x.t).sort((a, b) => a - b);
+  for (const [span, a, b] of [['while loading', swaps[0], 0], ['the 2 s after', 0, 2000]]) {
+    const gaps = swaps.map((t, i) => [t, (swaps[i + 1] ?? t) - t]).filter(([t, d]) => t >= a && t < b && d > 50);
+    console.log(`  no new picture for over 50 ms, ${span}: ${gaps.reduce((sum, [, d]) => sum + d, 0).toFixed(0)} ms in ${gaps.length}, longest ${Math.max(0, ...gaps.map(([, d]) => d)).toFixed(0)}: ${gaps.map(([t, d]) => `${t.toFixed(0)}+${d.toFixed(0)}`).join(' ')}`);
+  }
   const byThread = Map.groupBy(slices.filter((x) => x.t + x.d > from && x.t < to), (x) => x.k);
   const busy = [...byThread].map(([k, l]) => { let end = from, sum = 0; for (const x of l.sort((a, b) => a.t - b.t || b.d - a.d)) { const a = Math.max(end, x.t), b = Math.min(to, x.t + x.d); if (b > a) { sum += b - a; end = b; } } return { k, l, sum }; }).filter((x) => x.sum > 100).sort((a, b) => b.sum - a.sum).slice(0, 8);
   for (const { k, l, sum } of busy) {
