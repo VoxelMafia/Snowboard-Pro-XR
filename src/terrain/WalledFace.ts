@@ -28,8 +28,8 @@ export const SIGHT = 90;
 const EYE = 1.9;
 
 const NO_WALLS: readonly IceWall[] = [];
-/** `on` (first or last of a path): the wall does not end there but goes on in the next section, from the very same point. */
-export interface Point { s: number; l: number; h: number; w: number; on?: boolean }
+/** `on` (first or last of a path): the wall does not end there but goes on in the next section, from the very same point. `g`: height of the snow, m, where the crest is to run on in one line whatever the ground does. */
+export interface Point { s: number; l: number; h: number; w: number; on?: boolean; g?: number }
 /** Where a gorge begins, how long it is, and the line half way between its walls. */
 export interface Gorge { sa: number; long: number; mid: (s: number) => number }
 /** What a face adds to a section's hits, and walls that belong to those. */

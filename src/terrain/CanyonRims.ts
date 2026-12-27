@@ -112,8 +112,8 @@ function line(free: Free, cells: readonly number[], from: number, key: number, b
     w *= 1 - 0.22 * Math.max(0, valueNoise2(key ^ 5, s / 26, l / 40));
     path.push({ s, l, w: Math.max(THIN, w), h: 0 });
   }
-  // (a short one is an outcrop, never a tower: no higher than a quarter of its length)
-  const most = a || b ? Infinity : 0.27 * n * CELL;
+  // (a short one is an outcrop, never a tower: no higher than a fifth of its length)
+  const most = a || b ? Infinity : 0.2 * n * CELL;
   for (const p of path) p.h = Math.min(most, high(key, p.s, p.l, p.w, big));
   // (over a seam it goes on as the next section has it)
   const join = (j: Joint, s: number, end: 0 | 1): void => {

@@ -108,6 +108,15 @@ export class CanyonFace extends WalledFace {
     for (const p of lines.flatMap(between)) free.round(p.s, p.l, p.w / 2 + PASS);
     for (const path of rims(free, s0, L, this.over(k, b), this.over(k + 1, b), rimKey(this.seed, b), this.big(k))) lines.push(this.eased(path));
     closing(lines.slice(gorge));
+    for (const path of lines) this.level(path);
+  }
+
+  /** Its crest falls with the slope in one long line: over a dip in the ground the wall is taller, over a hump lower. */
+  private level(path: Point[]): void {
+    const snow = (s: number, l: number): number => this.fp.runY(s) + this.fp.groundOffset(s, l);
+    for (const p of path) p.g = snow(p.s, p.l);
+    const even = path.map((p, i) => { let sum = 0, n = 0; for (let q = -2; q <= 2; q++) { const a = path[Math.max(0, i - Math.abs(q))]!, b = path[Math.min(path.length - 1, i + Math.abs(q))]!, whole = i - Math.abs(q) >= 0 && i + Math.abs(q) < path.length; if (whole) { sum += (a.g! + b.g!) / 2; n++; } } return sum / n - p.g!; });
+    path.forEach((p, i) => { if (!p.on) p.h = Math.max(0.65 * p.h, Math.min(1.5 * p.h, p.h + even[i]!)); });
   }
 
   /** How high its rock stands so far down. */
