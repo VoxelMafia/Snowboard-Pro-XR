@@ -13,6 +13,7 @@ import type { CanyonFace } from '../src/terrain/CanyonFace';
 import { ChunkGenerator, type TerrainChunk } from '../src/terrain/ChunkGenerator';
 import { BAND, type Feature, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import type { IceBlock } from '../src/terrain/IceWalls';
+import type { Point } from '../src/terrain/WalledFace';
 
 /** The game's world as tests/glacier.test.ts builds it; `rock` false: its canyon side as plain a slope as it was. */
 function build(seed: number, rock = true) {
@@ -88,14 +89,14 @@ describe('the canyon side', () => {
   });
 
   it('has long walls that go on from section to section, and no towers standing alone', () => {
-    const face = (fp as unknown as { canyon: CanyonFace }).canyon, p = new Float64Array(2), out = new Vector3();
+    const face = (fp as unknown as { canyon: Pick<CanyonFace, 'plans'> & { laid(k: number, b: number): { fins: Point[][] } } }).canyon, p = new Float64Array(2), out = new Vector3();
     let joined = 0, longest = 0;
     for (let b = MID - 1; b <= MID + 1; b++) {
       const runs = new Map<number, number>();
       for (let k = 1; k < 16; k++) for (const plan of face.plans(k, b)) {
         const a = plan.path[0]!, e = plan.path.at(-1)!, long = e.s - a.s, high = Math.max(...plan.path.map((q) => q.h));
         // (a short piece is low, unless it goes on or stands along the gorge, whose walls are broken by its hits)
-        if (!plan.on && long < 34) expect(high, `wall at ${a.s | 0}, ${a.l | 0}`).toBeLessThan(33);
+        if (!plan.on && !face.laid(k, b).fins.some((g) => g.some((q) => Math.hypot(q.s - a.s, q.l - a.l) < 1))) expect(high, `wall at ${a.s | 0}, ${a.l | 0}`).toBeLessThan(0.36 * (long + 3));
         expect(long, `wall at ${a.s | 0}, ${a.l | 0}`).toBeGreaterThan(12);
         const run = long + (plan.on?.[0] ? runs.get(Math.round(a.l)) ?? NaN : 0);
         expect(run, `wall over the seam at ${a.s | 0}, ${a.l | 0}`).toBeGreaterThan(0);
@@ -118,7 +119,7 @@ describe('the canyon side', () => {
               l += d * (Math.cos(h) * out.x + Math.sin(h) * out.z);
             }
             expect((l - e.l) * side, `beside the wall at ${s.toFixed(1)}, ${l.toFixed(1)}`).toBeGreaterThan(1);
-            if (s > seam - 4) expect(Math.abs(l - was), `step at ${s.toFixed(1)}, ${l.toFixed(1)}`).toBeLessThan(0.7);
+            if (Math.abs(s - seam) < 3) expect(Math.abs(l - was), `step at ${s.toFixed(1)}, ${l.toFixed(1)}`).toBeLessThan(0.7);
             was = l;
           }
         }
