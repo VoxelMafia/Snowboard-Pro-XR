@@ -38,8 +38,10 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Flying the helicopter yourself | `src/app/Flying.ts` | |
 | The helicopter behind the menu and on the way down, its board in the headset | `src/app/HeliMenu.ts` | |
 | Friends: what is sent, bumping, the jump to a friend | `src/app/Friends.ts` (`crew` in main.ts) | |
-| Snow thrown up, tracks, sparks | main.ts, `renderFrame` | `src/app/SnowThrown.ts` |
-| The rider and board as drawn, the cameras | main.ts, `renderFrame` | `src/app/RiderDrawn.ts` |
+| Snow thrown up, ripples, sparks, the track the board cuts | `src/app/SnowThrown.ts` | |
+| Glow of board and jacket, its light on the snow, headlamp | `src/app/Glow.ts` | |
+| The rider's pose seen from outside | `src/app/RiderPosed.ts` | |
+| Where the board is drawn, the cameras | main.ts, `renderFrame` | `src/app/BoardDrawn.ts`, `src/app/Cameras.ts` |
 | Dream line: the game rides by itself at the menu | `src/app/DreamLine.ts` | |
 | The first ride's hints | `src/app/Teaching.ts` | |
 | Numbers for `?debug` and `?diag` | `src/app/Watches.ts` | |

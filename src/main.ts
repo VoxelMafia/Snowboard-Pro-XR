@@ -1,4 +1,4 @@
-import { bootsOf, setBoardGlow, makeGroundGlow, placeGroundGlow } from './render/BoardModel';
+import { makeGroundGlow } from './render/BoardModel';
 import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
 import { warmBehind, warmScene, type Warming } from './render/WarmShaders';
@@ -18,7 +18,6 @@ import { VirtualTestDriver } from './input/VirtualTestDriver';
 import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
 import { ARCADE_PHYSICS, SnowboardPhysics } from './physics/SnowboardPhysics';
-import { snowOn } from './render/SnowedOn';
 import { shadeContact } from './render/ContactShade';
 import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
 import { DayCycle } from './living/DayCycle';
@@ -40,7 +39,7 @@ import { Aurora } from './render/Aurora';
 import { DreamMoments } from './living/DreamMoments';
 import { PostFX } from './render/PostFX';
 import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
-import { TrailMap, boardCut } from './render/TrailMap';
+import { TrailMap } from './render/TrailMap';
 import { RiderTracks } from './render/RiderTracks';
 import { WaterWake } from './render/WaterWake';
 import { markSummit } from './render/SummitMarks';
@@ -77,7 +76,6 @@ import { ResortProps } from './render/ResortProps';
 import { setModelDetail } from './render/Models';
 import { Snowfall } from './render/Snowfall';
 import { SnowSpray } from './render/SnowSpray';
-import { FLOW_GLOW } from './render/Fabric';
 import { MomentCue } from './render/MomentCue';
 import { GrindFx } from './render/GrindFx';
 import { AirAttitude } from './render/AirAttitude';
@@ -85,11 +83,10 @@ import { FirstPersonRig } from './render/FirstPersonRig';
 import { TrickView, parseTrickCam } from './render/TrickView';
 import { ChaseCamera, CLOSE_CHASE, DEFAULT_CHASE } from './render/ChaseCamera';
 import { TubeCamera } from './render/TubeCamera';
-import { createRiderTrack, poseFromInput, RiderModel, type RiderPose } from './render/RiderModel';
+import { RiderModel } from './render/RiderModel';
 import { swingCloth } from './render/ClothSwing';
 import { RiderShadow } from './render/RiderShadow';
 import { easeLean } from './render/RidingLean';
-import { trackToBoard } from './vr/AvatarTracking';
 import { TrickTracker } from './training/TrickTracker';
 import { ChunkGenerator } from './terrain/ChunkGenerator';
 import { BAND, SPAWN_L, SPAWN_S } from './terrain/FeaturePlacer';
@@ -127,6 +124,9 @@ import { mountainWorld } from './sled/SledWorld';
 import { XRMode } from './vr/XRMode';
 import { XRSessionManager } from './vr/XRSessionManager';
 import { Arrival } from './app/Arrival';
+import { makeGlow } from './app/Glow';
+import { makeRiderPosed } from './app/RiderPosed';
+import { makeSnowThrown, POWDER } from './app/SnowThrown';
 import { makeAvalanches } from './app/Avalanches';
 import { makeDriving } from './app/Driving';
 import { makeLiftUp } from './app/LiftUp';
@@ -293,8 +293,6 @@ const headlamp = new Headlamp(scene);
 const groundGlow = makeGroundGlow();
 scene.add(groundGlow);
 const glowGround: GroundSample = { heightOnly: false, height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'groomer' };
-const glowAt = new THREE.Vector3(), glowNose = new THREE.Vector3();
-const lampAt = new THREE.Vector3(), lampQ = new THREE.Quaternion();
 const dayHeld = params.has('time') ? Number(params.get('time')) : -1;
 // Desktop: HDR bloom + grade. XR and the Quest profile render straight to the display.
 const post = quality.name === 'desktop' ? new PostFX(renderer, scene, camera, SUN_DIR) : null;
@@ -347,21 +345,11 @@ scene.add(momentCue.group);
 momentCue.warm((t) => renderer.initTexture(t));
 desktop.pad.moment = desktop.keys.moment = moment;
 if (touch) touch.moment = moment;
-/** Flow as it is drawn on the board and the jacket, eased; its flare as it fills up. ?flow=1 rides with it always full (for pictures and practice). */
-let flowShown = 0, flowFlare = 0, flowFull = false;
 const flowFree = params.get('flow') === '1';
 /** Slow motion while it shows: only alone, never in a headset (time that is not your own is what makes ill). */
 const SLOW = 0.45;
-/** How deep and loose the snow is under the board, 0 (ice/groomer) .. 1 (bottomless powder). */
-const POWDER: Record<string, number> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
-let pendingLand = 0;
-/** The boots hit the bindings out of a stunt since the last frame. */
-let slammed = 0;
 /** The board as it rides, before a stunt takes it into the hands: what friends are sent. */
 const rodeP = new THREE.Vector3(), rodeQ = new THREE.Quaternion();
-/** A slash throws one face shot, and the next only after the board has run straight again. */
-let slashReady = true;
-let sprayHeld = false;
 /** Smoothed nose-up pitch of the board planing in powder, rad. */
 let plane = 0;
 /** How far the drawn board is raised from its buried physics position to the snow surface, and how deep it is then drawn (eased), m. */
@@ -386,14 +374,11 @@ rig.board.add(riderModel.root);
 // The rider's own sharp sun shadow: arms, hood and folds shade the clothes, seen from outside and from their own eyes.
 const ownShade = safeLevel < 1 ? new RiderShadow(quality.name === 'quest' ? 512 : 1024, quality.riderShadowCell) : null, ownShadeAt = new THREE.Vector3();
 if (ownShade) { rig.pov.castInto(ownShade); void riderModel.ready.then(() => riderModel.castInto(ownShade)); }
-const riderPose: RiderPose = { edge: 0, foreAft: 0, compression: 0, windup: 0, grab: 0, air: false };
-const feetOut: [number, number] = [0, 0];
 // Near and calm, with a bird's-eye view of the landing in big airs. ?camera=classic: the wide one from before.
 const chase = new ChaseCamera(params.get('camera') === 'classic' ? DEFAULT_CHASE : CLOSE_CHASE);
 if (quality.name !== 'desktop' && !phone) chase.cfg.throughTrees = false;
 const trickSide = new THREE.Vector3();
 const HEEL_GRABS = new Set(['Method', 'Melon', 'Stalefish', 'Roast beef']);
-const riderTrack = createRiderTrack();
 const firstPersonParent = camera.parent!;
 let firstPersonFov = camera.fov;
 // First person is the desktop riding view; ?view=third remains available for follow-cam runs.
@@ -684,7 +669,6 @@ function toggleFoot(): void {
 
 // --- Run state ----------------------------------------------------------------------------
 const loc = new Float64Array(2);
-const ownCut = { depth: 0, halfWidth: 0, bank: 0, sluff: 0 };
 /** Everyone else's tracks in the snow: slot k ghost k, from FRIEND_TRACKS on the friends in the room. */
 const FRIEND_TRACKS = GHOSTS, trackAt = new Float64Array(2);
 const riderTracks = new RiderTracks((x, z) => {
@@ -1093,7 +1077,7 @@ bus.on('takeoff', (e) => {
   }
 });
 // Out of a stunt: the board is hammered back on under the feet, and the snow lying on it flies.
-bus.on('strapIn', (e) => { if (e.from !== 'Flamingo') { slammed = e.perfect ? 2 : 1; rig.thump(); } });
+bus.on('strapIn', (e) => { if (e.from !== 'Flamingo') { thrown.slam(e.perfect); rig.thump(); } });
 bus.on('rockTouch', (e) => {
   const st = physics.state;
   living?.reactions?.rock(st.position.x, st.position.y, st.position.z, st.velocity.x, st.velocity.z, e.strength);
@@ -1102,7 +1086,7 @@ bus.on('dropIn', () => riderModel.kick(0.5));
 bus.on('edgeSave', () => riderModel.kick(0.35));
 bus.on('land', (e) => {
   riderModel.land(e.impactSpeed);
-  pendingLand = Math.max(pendingLand, 1 + e.impactSpeed);
+  thrown.landed(e.impactSpeed);
   living?.reactions?.land(ride.s, ride.l, e.impactSpeed, physics.state.velocity.x, physics.state.velocity.z);
 });
 // The headset controllers feel what the pad feels (RideHaptics): no landing thump, one hit for a real fall.
@@ -1295,11 +1279,14 @@ const loop = new GameLoop({
 
 // --- Per-frame (render) ----------------------------------------------------------------------
 const renderPos = ride.at, travel = ride.travel;
-const side = new THREE.Vector3();
 const trailP = new THREE.Vector3();
 const focus = new THREE.Vector3();
 const lastTrail = new THREE.Vector3(Infinity, 0, 0);
 let lastNow = performance.now(), frameNow = lastNow;
+
+const thrown = makeSnowThrown({ ride, physics, features, foot, sledRide, renderer, camera, origin, gs, spray, grindFx, trailMap, trailToe, trailHeel, lastTrail, wake, powderPatch });
+const glow = makeGlow({ ride, tricks, menu, xr, camera, origin, terrain, board: rig.board, riderModel, groundGlow, glowGround, headlamp, always: flowFree });
+const posed = makeRiderPosed({ ride, physics, input, xr, renderer, riderModel, board: rig.board, foot, liftRide, sledRide });
 
 function renderFrame(alpha: number): void {
   const now = performance.now();
@@ -1397,7 +1384,7 @@ function renderFrame(alpha: number): void {
   // into it when slow, nose-heavy or thrown across in a slash (then back up like a cork).
   // It lies on the floor of its own track, light straight on and deep in a turn (ownCut, as cut a frame ago), or the snow
   // closes over it: seen from behind only the tail stuck out after a landing.
-  const drawnSink = Math.min(buried, ownEyes ? Math.min(0.3 - 0.08 * planing, 0.03 + 0.8 * ownCut.depth) : Math.min(0.6 - 0.42 * planing + 0.3 * physics.slash, Math.max(0, 0.65 * ownCut.depth - 0.05)));
+  const drawnSink = Math.min(buried, ownEyes ? Math.min(0.3 - 0.08 * planing, 0.03 + 0.8 * thrown.cut.depth) : Math.min(0.6 - 0.42 * planing + 0.3 * physics.slash, Math.max(0, 0.65 * thrown.cut.depth - 0.05)));
   // The nose lifts as it planes, further with the weight on the back foot.
   const backFoot = s.grounded ? Math.max(0, -input.foreAft * (s.velocity.dot(s.forward) < 0 ? -1 : 1)) : 0;
   const planeWant = buried > 0 ? (0.05 + 0.09 * loose) * planing + 0.12 * loose * backFoot * Math.min(1, physics.speed / 5) : 0;
@@ -1571,43 +1558,7 @@ function renderFrame(alpha: number): void {
   // Following behind, the camera flies through the snow the board has just thrown: thin it out near the lens and over the rider.
   spray.setChaseView(third ? renderPos : null);
   if (third) {
-    riderPose.track = xr.active && !ride.calm && !s.crashed && !onSled ? trackToBoard(xr.input.stance, xr.input.body, riderTrack) : null;
-    poseFromInput(input, !s.grounded, riderPose, physics.speed, physics.wobble);
-    riderPose.body = physics.body;
-    riderPose.chatter = physics.chatter;
-    riderPose.crash = s.crashed ? physics.crash : null;
-    riderPose.rag = s.crashed ? physics.ragdoll : null;
-    riderPose.grabKind = s.grabKind;
-    // Super moves: which feet are out of their bindings, and the board up in the hands.
-    feetOut[0] = physics.bindings.front; feetOut[1] = physics.bindings.back;
-    riderPose.feetOut = feetOut;
-    riderPose.boardOff = physics.bindings.board;
-    riderPose.superLook = physics.bindings.look;
-    riderPose.stunt = foot.active || aloft ? null : physics.bindings.stunt;
-    if (physics.bindings.stunt.active) { feetOut[0] = feetOut[1] = riderPose.boardOff = riderPose.grab = riderPose.foreAft = riderPose.windup = 0; riderPose.grabKind = ''; }
-    riderPose.holding = s.holding;
-    riderPose.switchStance = s.switchStance;
-    riderPose.sink = physics.sink;
-    riderPose.edgeAngle = drawnEdge;
-    riderPose.spinRate = physics.spinRate;
-    riderPose.airStyle = physics.airStyle;
-    riderPose.landIn = physics.timeToLand;
-    if (foot.active) { riderPose.holding = false; riderPose.edgeAngle = riderPose.edge = riderPose.foreAft = riderPose.windup = riderPose.grab = 0; riderPose.sink = 0; riderPose.air = false; riderPose.speed = 0; riderPose.compression = 0; riderPose.body = null; riderPose.boardOff = 0; }
-    riderPose.drive = onSled ? sledRide!.pose : null;
-    if (onSled) riderPose.body = null;
-    if (borne) { riderPose.holding = riderPose.air = false; riderPose.speed = 0; riderPose.compression = 0.12; riderPose.edgeAngle = riderPose.edge = riderPose.foreAft = riderPose.windup = riderPose.grab = 0; riderPose.sink = 0; }
-    riderPose.sit = liftRide.active ? 1 : 0;
-    riderPose.landYaw = Math.atan2(drawnForward.z * s.velocity.x - drawnForward.x * s.velocity.z, drawnForward.x * s.velocity.x + drawnForward.z * s.velocity.z);
-    riderPose.flipAngle = attitude.flip;
-    riderPose.rail = s.rail?.style ?? null;
-    riderPose.railLean = s.rail?.lean ?? 0;
-    // Boardslide travel along the toe axis (toe = forward x up): + = toe side leading.
-    riderPose.railDir = s.rail ? Math.sign(s.velocity.z * s.forward.x - s.velocity.x * s.forward.z) : 0;
-    riderPose.walk = foot.active ? foot.gait(dt) : null;
-    riderModel.update(dt, riderPose);
-    riderModel.stuntBoard(rig.board);
-    riderModel.placeBoots(rig.board, bootsOf(rig.board));
-    if (xr.active) xr.haptics.air(renderer.xr.getSession(), !s.grounded && !s.crashed && !s.rail, s.spinAngle);
+    posed.frame(dt, drawnEdge, attitude.flip, drawnForward, aloft, onSled);
   }
   if (third && !xr.active && liftRide.active) liftRide.follow(camera, ride.mouse ? ride.look : NaN, origin, groundAt);
   else if (third && !xr.active && aloft) heliRide.follow(camera, dt, origin, groundAt);
@@ -1668,97 +1619,14 @@ function renderFrame(alpha: number): void {
   hudData.calloutAge = callout ? s.time - callout.time : undefined;
   rig.hud.update(dt, hudData);
 
-  // Twin carve trails from the two edges, glowing brighter on a clean carve.
-  if (s.grounded && !onSled && !ride.over && !s.crashed && renderPos.distanceToSquared(lastTrail) > 0.09) {
-    side.crossVectors(s.forward, gs.normal).normalize();
-    const glow = physics.lastCarving ? 0.6 + Math.min(0.4, Math.abs(s.edgeAngle)) : 0.25;
-    trailP.copy(renderPos).addScaledVector(gs.normal, 0.06);
-    trailToe.push(trailP.addScaledVector(side, 0.16), side, glow, now / 1000);
-    trailP.addScaledVector(side, -0.32);
-    trailHeel.push(trailP, side, glow, now / 1000);
-    lastTrail.copy(renderPos);
-  }
-  // Snow spray: a sheet off the edge while carving, a puff on landing.
-  if (s.crashed && s.grounded && physics.crash.slideSpeed > 1) {
-    // The fall: a body ploughing through the snow throws up a cloud until it stops.
-    side.crossVectors(s.forward, gs.normal).normalize();
-    spray.plow(renderPos, travel, side, physics.crash.slideSpeed * 1.5, 0.8, dt, 1);
-    if (physics.crash.time < 0.1) {
-      spray.land(renderPos, 2 + physics.crash.speed * 0.5, POWDER[gs.surface] ?? 0);
-      trailMap.crater(renderPos.x, renderPos.z, 0.8, 0.9, renderPos.y);
-    }
-  } else if (s.grounded && !onSled && !ride.over && !s.holding && !foot.active) {
-    const speed = s.velocity.length();
-    const edge = Math.abs(s.edgeAngle);
-    const skid = Math.abs(Math.sin(physics.lastSlip));
-    // (A slash in deep snow throws its wall of snow whatever the speed.)
-    const strength = Math.max(Math.min(1, Math.max(Math.max(0, edge - 0.14) * 1.6, skid * 1.15)) * Math.min(1, speed / 11), speed > 1 ? physics.slash : 0);
-    if (strength > 0.02) {
-      const spraySign = Math.abs(s.edgeAngle) > 0.06 ? -Math.sign(s.edgeAngle) : 1;
-      side.crossVectors(s.forward, gs.normal).normalize().multiplyScalar(spraySign);
-      spray.carve(renderPos, side, s.forward, speed, strength, dt, POWDER[gs.surface] ?? 0, skid);
-      // Face shot: once per slash, as it bites.
-      if (physics.slash > 0.6 && slashReady && (POWDER[gs.surface] ?? 0) > 0.3) {
-        slashReady = false;
-        spray.faceShot(renderPos, s.velocity, side, physics.slash);
-      }
-    }
-    const deep = POWDER[gs.surface] ?? 0;
-    if (deep > 0.3 && speed > 2) {
-      side.crossVectors(s.forward, gs.normal).normalize();
-      spray.plow(renderPos, s.forward, side, speed, deep, dt);
-      // Bow wave: powder peeling off both sides of the planing nose.
-      trailP.copy(renderPos).addScaledVector(s.forward, 0.62);
-      trailP.y += drawnSink + 0.04;
-      spray.bow(trailP, s.forward, side, speed, deep * Math.min(1, plane / 0.1), dt, physics.slash);
-    }
-    if (pendingLand > 0) {
-      spray.land(renderPos, pendingLand, deep > 0.3 ? deep : 0);
-      // A landing punches a bowl into loose snow, wider and deeper the harder it hits.
-      if (deep > 0.3) trailMap.crater(renderPos.x, renderPos.z, 0.5 + Math.min(0.5, pendingLand * 0.05), Math.min(1, 0.4 + pendingLand * 0.06), renderPos.y);
-    }
-  }
-  if (physics.slash < 0.4) slashReady = true;
-  // Standing (at the start, or up again after a fall) the board throws nothing, and the cloud the
-  // ride or the fall left in the air is gone: it hung in front of a rider standing still.
-  if (s.holding && !sprayHeld) spray.clear();
-  sprayHeld = s.holding;
-  if (!s.crashed) snowOn(dt, POWDER[gs.surface] ?? 0, physics.speed, !s.grounded, pendingLand);
-  pendingLand = 0;
-  if (wake) {
-    if (s.grounded && !foot.active) wake.feed(0, s.position.x, s.position.z, s.forward.x, s.forward.z); else wake.lift(0);
-    wake.update(dt, origin);
-  }
-  if (slammed > 0) { spray.land(trailP.copy(renderPos), slammed > 1 ? 15 : 9, slammed > 1 ? 1 : 0.7); slammed = 0; if (s.rail) grindFx.burst(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface); }
-  spray.update(dt, gs.normal, s.velocity);
-  // Sliding a rail: sparks off steel, snow and bark dust off wood, from under the board.
-  if (s.rail) grindFx.grind(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface, s.rail.style === 'boardslide' || Math.abs(s.rail.touch) > 0.3 ? 1 : 0.3, dt);
-  grindFx.update(dt);
+  thrown.spray(dt, now, onSled, drawnSink, plane);
   vehicles?.setNight(day ? day.night : 0);
   {
     // How dark it is round the rider: deep in a tunnel, as dark as night (eased, so no flicker).
     ride.tunnelDark += ((aloft ? 0 : features.tunnels.darkAt(ride.s, ride.l, s.position.y + 1, terrain.heightLocal(ride.s, ride.l))) - ride.tunnelDark) * Math.min(1, dt * 4);
     camGround.probeY = glowGround.probeY = gs.probeY = s.position.y + 1.5;
   }
-  const dark = ride.dark;
-  // Flow is energy: every clean trick lights the board and the jacket a little more, full it breathes, a fall puts it out.
-  const energy = flowFree ? 1 : tricks.energy, lit = energy * energy * (3 - 2 * energy);
-  if (energy === 1 && flowShown < 0.97 && !flowFull) { flowFull = true; flowFlare = 1; } else if (energy < 0.9) flowFull = false;
-  flowFlare = Math.max(0, flowFlare - dt / 0.8);
-  flowShown += (lit - flowShown) * Math.min(1, dt * (lit < flowShown ? 6 : 2.5));
-  const flowNow = flowShown * (1 + (flowFull ? 0.12 * Math.sin(now * 0.0045) : 0)) + flowFlare * 0.6;
-  setBoardGlow(menu.dressing ? 1 : dark, flowNow); // (chosen by its glow, whatever the hour)
-  FLOW_GLOW.value = flowNow;
-  if (onSled) groundGlow.visible = false; // (the board lies on the rack)
-  if (groundGlow.visible) {
-    rig.board.getWorldPosition(glowAt);
-    glowNose.set(0, 0, -1).transformDirection(rig.board.matrixWorld);
-    terrain.sample(glowAt.x + origin.x, glowAt.z + origin.z, glowGround);
-    placeGroundGlow(groundGlow, glowAt, glowNose, glowGround.height - origin.y, glowGround.normal);
-  }
-  if (ride.view === 'third') riderModel.getEyePose(lampAt, lampQ);
-  else { const eye = xr.active ? xr.manager.head : camera; eye.getWorldPosition(lampAt); eye.getWorldQuaternion(lampQ); }
-  headlamp.update(lampAt, lampQ, ride.view === 'third' ? 1 : -1, dark);
+  glow.frame(dt, now, onSled);
   // (none on a track: it is the same every ride, and a sled across a jump would not be fair)
   if (vehicles) vehicles.group.visible = !campaign.track;
   if (!campaign.track && !ride.calm) sledPark?.update(ride.s, ride.l, s.position.x, s.position.z);
@@ -1784,7 +1652,7 @@ function renderFrame(alpha: number): void {
     lr.riding = s.grounded && !onSled && !s.rail && !s.crashed && !s.holding && !ride.over && onRun;
     lr.under = ride.inTunnel;
     lr.flying = !s.grounded && !s.crashed && onRun;
-    lr.turn = ownCut.sluff; // (as the board cut the snow a frame ago)
+    lr.turn = thrown.cut.sluff; // (as the board cut the snow a frame ago)
     lr.nx = gs.normal.x; lr.ny = gs.normal.y; lr.nz = gs.normal.z;
     if (day) living.lightFrom(day);
     // ?livingdemo=1 (screenshots): snow set running just ahead of the rider and a tree letting go beside the line.
@@ -1805,43 +1673,7 @@ function renderFrame(alpha: number): void {
   }
   if (onSled) shadeContact(sledRide!.at, sledRide!.q, sledRide!.high ? 0.5 : 1);
   else shadeContact(rig.board.position, rig.board.quaternion, foot.active || s.crashed ? 0 : 1);
-  // Cut the board's track: wider when skidding sideways, nothing while airborne.
-  // (Walking: the walker is no board, and cuts no trench. In a tunnel or cave the track is cut too:
-  // the map keeps the height of the snow it lies on, so it shows on the tube's floor only, never on
-  // the spur's top over it.)
-  if (onSled) {
-    // The track's own wide groove, right behind it.
-    const d = sledRide!.drive, n = sledRide!.nose, at = sledRide!.at;
-    if (d.air) trailMap.lift();
-    trailMap.update(renderer, at.x - n.x * 0.9, at.z - n.z * 0.9, n.x, n.z, d.air || Math.abs(d.speed) < 0.2 ? 0 : 0.3 + 0.6 * d.loose, 0.21, 0.45, dt, 0, 0.35 * d.loose * Math.min(1, Math.abs(d.speed) / 12),
-      at.y, -gs.normal.x / Math.max(0.2, gs.normal.y), -gs.normal.z / Math.max(0.2, gs.normal.y));
-  } else if (s.grounded && !ride.over && !foot.active) {
-    const speed = s.velocity.length();
-    side.crossVectors(s.forward, gs.normal).normalize();
-    const slip = speed > 0.5 ? Math.abs(s.velocity.dot(side)) / speed : 0;
-    const deep = POWDER[gs.surface] ?? 0;
-    // The trench is real geometry near the rider. In deep snow it opens just ahead of the nose, and the
-    // board is seen riding down in it: opened behind the board, the slope hid all of it but the tail,
-    // and the rider seemed to float in front of that. On firm snow it opens behind.
-    const down = deep > 0.3 ? 1 : 0;
-    const back = speed <= 0.5 ? 0 : (0.2 + 0.35 * (1 - slip)) * (1 - down) - 0.8 * (1 - slip) * down;
-    boardCut(ownCut, s.edgeAngle, slip, speed, deep, s.crashed);
-    trailMap.update(renderer, renderPos.x - travel.x * back, renderPos.z - travel.z * back, s.forward.x, s.forward.z,
-      ownCut.depth, ownCut.halfWidth, s.crashed ? 0.5 : 0.45, dt, ownCut.bank, ownCut.sluff,
-      renderPos.y, -gs.normal.x / Math.max(0.2, gs.normal.y), -gs.normal.z / Math.max(0.2, gs.normal.y));
-  } else {
-    trailMap.lift();
-    trailMap.update(renderer, renderPos.x, renderPos.z, s.forward.x, s.forward.z, 0, 0.18, 0.45, dt, 0, 0, renderPos.y);
-  }
-  if (powderPatch) {
-    camera.getWorldPosition(eyePos);
-    // (the patch re-lays the plain grid near the rider: near a tunnel it would close its mouths, and
-    // in one it lies on the roof over the rider, its track drawn up there: off in a tube too)
-    powderPatch.hidden = aloft || ride.inTunnel || features.tunnels.overTube(ride.s, ride.l, 14);
-    powderPatch.update(ride.s, ride.l, renderPos.x, renderPos.z, origin, eyePos);
-  }
-  trailToe.update(now / 1000);
-  trailHeel.update(now / 1000);
+  thrown.tracks(dt, now, aloft, onSled);
 
   focus.copy(renderPos).addScaledVector(travel, 15);
   timePick.update(dt);
