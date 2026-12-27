@@ -41,7 +41,11 @@ export function makeRunsKept(deps: RunsKeptDeps) {
   const bestRun = new BestRun(browserStore());
   /** Every kept best run rides along as a ghost, waiting with the rider at the start; the few nearest in sight are drawn. */
   const ghosts = new GhostRiders(spline, terrain, quality.name === 'desktop');
-  ghosts.builtSnow = (s, l) => (terrain.ask(s, l) && features.kickerAt(s, l)?.land ? terrain.heightLocal(s, l) : NaN);
+  ghosts.builtSnow = (s, l) => {
+    // (built up, or a giant whose lip was lowered)
+    const f = terrain.ask(s, l) ? features.kickerAt(s, l) : null;
+    return f && (f.land || f.sculpt) ? terrain.heightLocal(s, l) : NaN;
+  };
   // The headset's crew is a lighter cut of the same body: buckles, laces and folds nobody sees at their distance.
   void ghosts.dress();
   ghosts.view = camera;

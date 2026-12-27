@@ -380,17 +380,18 @@ const M_STEEP = 0.36;
 const M_DIG = 10;
 /** The most a monster's face may lean across (rise per metre, read 30 m to either side of its line). */
 const M_LEAN = 0.25;
+/** The steepest a landing is shaped (rise per metre of s, about 50 degrees where the face is steep): steeper does not hold snow. */
+const M_LAND_MAX = 1;
 /** A take-off: m/s along the lip, m/s of jump on top, the hardest it may land (m/s into the slope). */
 type TakeOff = readonly [v: number, jump: number, into: number];
 /** The take-offs a face is judged by, whether it takes a monster at all. */
 const M_JUDGE: readonly TakeOff[] = [[14, 0, 13], [18, 0, 13], [22, 0, 14]];
 /**
  * What riders really bring to a monster's lip, measured on the ridden physics at all 88 of them: v^2 = M_PULL times the
- * metres its run-in falls, from a slow start, M_FAST (m^2/s^2) more for who comes in fast; and M_JUMP m/s of jump.
+ * metres its run-in falls, from a slow start, M_FAST (m^2/s^2) more for who comes in fast; M_JUMP m/s of jump, with which
+ * they leave about M_LEAVE radians steeper than the lip points; and the hardest any of them may land.
  */
-const M_PULL = 8.5, M_FAST = 150, M_JUMP = 3.5;
-/** The hardest they may land: rolling off slower, rolling off, jumping, jumping fast. */
-const M_HARDEST = 14.5;
+const M_PULL = 8.5, M_FAST = 190, M_JUMP = 3.5, M_LEAVE = 0.12, M_HARDEST = 14.5;
 /** How long the last monsterFlight() was in the air, seconds. */
 let mAir = 0;
 /**
@@ -398,8 +399,7 @@ let mAir = 0;
  * riders: `cp` metres of map in a metre of s, the air they meet, landings shaped for take-offs up to `fastest` (m/s)
  * that leave `leave` radians steeper than the lip.
  */
-const M_LEAVE = 0.12;
-const mFly = { cp: 1, leave: 0, air: false, fastest: 26 };
+const mFly = { cp: 1, leave: 0, air: false, fastest: 26, steep: M_LAND_MAX, dig: M_DIG };
 /** Monster profile: absolute snow height every metre (scratch while designing). */
 const mT = new Float64Array(M_LEN + 1);
 /** The mountain under it, every metre (scratch while designing). */
@@ -416,7 +416,7 @@ const mB = new Float64Array(M_LEN + 1);
  * at E m/s straight into it); then a run-out graded to meet the mountain at the end. Returns the
  * run-out's grade (rise per metre); the landing's length is left in mLand.
  */
-function monsterProfile(ground: (u: number) => number, gA: number, H: number, up: number, E: number, lift: number): number {
+function monsterProfile(ground: (u: number) => number, gA: number, H: number, up: number, E: number, lift: number, out: number): number {
   // (a curved transition, then a short straight lip at its last angle: the cheese wedge builders shape, so the lip does not kick)
   const lr = transition(H, up, gA), rs = M_LIP - lr - M_STRAIGHT, ls = M_LIP - M_STRAIGHT;
   const lipTop = mB[M_LIP]! + H, k2 = (up + gA) / (2 * lr);
@@ -433,7 +433,7 @@ function monsterProfile(ground: (u: number) => number, gA: number, H: number, up
   // arc passes through this point) meets snow laid at the slope that takes it at E.
   const cp = mFly.cp, rises = Math.tan(Math.atan(up / cp) + mFly.leave), ca = 1 / Math.hypot(1, rises), sa = rises * ca;
   let u = land0, y = top0 - lipTop, slope = -M_KNUCKLE;
-  for (; u < M_LEN - 30; u++) {
+  for (; u < M_LEN - out; u++) {
     const x = (u - M_LIP) * cp, rise = x * rises - y;
     let next = slope;
     if (rise > 0) {
@@ -441,7 +441,7 @@ function monsterProfile(ground: (u: number) => number, gA: number, H: number, up
       if (v2 > mFly.fastest * mFly.fastest) break;
       const vx = Math.sqrt(v2) * ca, vy = Math.sqrt(v2) * sa - (G * x) / vx;
       // (into the snow at E: (s vx - vy) / hypot(1, s) = E, for the slope s, found by halving)
-      let lo = -M_LAND_MAX / cp, hi = 0;
+      let lo = -mFly.steep / cp, hi = 0;
       for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if ((m * vx - vy) / Math.hypot(1, m) > E) hi = m; else lo = m; }
       next = ((lo + hi) / 2) * cp;
     }
@@ -452,12 +452,12 @@ function monsterProfile(ground: (u: number) => number, gA: number, H: number, up
   }
   const land1 = u, gL = -slope;
   mLand = land1 - land0;
-  // (the run-out bends from the landing's last slope to gR over its first 20 m: gR is what brings it onto the mountain at the end)
-  const at1 = mT[land1]!, rest = M_LEN - land1;
-  const gR = (at1 - ground(M_LEN) - 10 * gL) / (rest - 10);
+  // (the run-out bends from the landing's last slope to gR over its first `bend` metres: gR is what brings it onto the mountain at the end)
+  const at1 = mT[land1]!, rest = M_LEN - land1, bend = Math.min(20, rest * 0.6);
+  const gR = (at1 - ground(M_LEN) - (bend / 2) * gL) / (rest - bend / 2);
   for (let w = land1 + 1; w <= M_LEN; w++) {
     const z = w - land1;
-    mT[w] = at1 - (z < 20 ? gL * z + ((gR - gL) * z * z) / 40 : gL * 20 + (gR - gL) * 10 + gR * (z - 20));
+    mT[w] = at1 - (z < bend ? gL * z + ((gR - gL) * z * z) / (2 * bend) : ((gL + gR) * bend) / 2 + gR * (z - bend));
   }
   // Eased onto the mountain: the first 14 m from the ground into the run-in, the last 20 m onto it.
   for (let w = 0; w <= M_LEN; w++) {
@@ -469,9 +469,6 @@ function monsterProfile(ground: (u: number) => number, gA: number, H: number, up
 }
 /** The landing's length in the last monsterProfile(), metres. */
 let mLand = 0;
-/** The steepest a landing is shaped (rise per metre of s, about 50 degrees where the face is steep): steeper does not hold snow. */
-const M_LAND_MAX = 1;
-
 /** The straight lip at the top of a monster's transition, metres (a crew's 1.5 m of flat-faced lip). */
 const M_STRAIGHT = 1.5;
 /** Length of the curved transition that, with the straight lip, stands H over the run-in's line and leaves at `up`. */
@@ -504,34 +501,36 @@ function monsterFlight(v: number, jump: number, up: number): number {
 }
 
 /** Heights tried, and how far the lips point up (rise per metre of s): out of a steep run-in one that points level still throws far. */
-const M_HEIGHTS: readonly number[] = [9, 8, 6.5, 5], M_LIPS: readonly number[] = [0.3, 0.2, 0.1, 0.03], M_LOWER: readonly number[] = [0.25, 0.2, 0.15, 0.1, 0.05, 0, -0.05, -0.1, -0.15, -0.2];
-/** Height, lip, landing (see monsterProfile). */
-type MonsterShape = readonly [H: number, up: number, E: number, lift: number];
-/** How much harder than they may the take-offs land on the profile in mT, all together, m/s; mAir is left as the second one's. */
-function tooHard(offs: readonly TakeOff[], up: number): number {
-  let over = 0, air = 0;
+const M_HEIGHTS: readonly number[] = [9, 8, 6.5, 5], M_LIPS: readonly number[] = [0.3, 0.2, 0.1, 0.03], M_LOWER: readonly number[] = [0.4, 0.35, 0.3, 0.25, 0.2, 0.15, 0.1, 0.05, 0, -0.05, -0.1, -0.15, -0.2];
+/** Metres left below a landing for its run-out, at least: a longer landing leaves less. */
+const M_OUTS: readonly number[] = [30, 23];
+/** Height, lip, landing, metres left for the run-out at least (see monsterProfile). */
+type MonsterShape = readonly [H: number, up: number, E: number, lift: number, out: number];
+/** Does every take-off land on the profile in mT? (mAir is then the second one's flight.) */
+function landsAll(offs: readonly TakeOff[], up: number): boolean {
+  let air = 0;
   for (let i = 0; i < offs.length; i++) {
     const [v, jump, into] = offs[i]!;
-    over += Math.max(0, Math.min(99, monsterFlight(v, jump, up)) - into);
+    if (monsterFlight(v, jump, up) > into) return false;
     if (i === 1) air = mAir;
   }
   mAir = air;
-  return over;
+  return true;
 }
 /** Of the shapes the ground takes and that land every take-off, the one the second of them flies longest on; null where there is none. */
-function fitMonster(ground: (u: number) => number, gA: number, heights: readonly number[], lips: readonly number[], offs: readonly TakeOff[]): MonsterShape | null {
+function fitMonster(ground: (u: number) => number, gA: number, heights: readonly number[], lips: readonly number[], outs: readonly number[], offs: readonly TakeOff[]): MonsterShape | null {
   let pick: MonsterShape | null = null, longest = 0;
-  for (const H of heights) for (const up of lips) for (const E of [9, 10.5]) for (const lift of [0, 0.4 * H, 0.75 * H]) {
+  for (const H of heights) for (const up of lips) for (const E of [9, 10.5]) for (const lift of [0, 0.4 * H, 0.75 * H]) for (const out of outs) {
     // (under the wedge the ground is the run-in's line carried on: a hollow there would leave a trench beside the wedge)
     const lt = transition(H, up, gA);
     if (!(lt > 6 && lt < 60)) continue;
-    const gR = monsterProfile(ground, gA, H, up, E, lift);
+    const gR = monsterProfile(ground, gA, H, up, E, lift, out);
     if (gR < M_OUT_MIN || gR > M_OUT_MAX) continue;
     let dig = 0;
     const rs = M_LIP - lt - M_STRAIGHT;
     for (let u = 0; u <= M_LEN; u += 2) dig = Math.max(dig, Math.abs((u > rs && u <= M_LIP + M_FACE ? mB[u]! : mT[u]!) - ground(u)));
-    if (dig > M_DIG || tooHard(offs, up) > 0) continue;
-    if (mAir > longest + 0.05) { longest = mAir; pick = [H, up, E, lift]; }
+    if (dig > mFly.dig || !landsAll(offs, up)) continue;
+    if (mAir > longest + 0.05) { longest = mAir; pick = [H, up, E, lift, out]; }
   }
   return pick;
 }
@@ -539,8 +538,8 @@ function fitMonster(ground: (u: number) => number, gA: number, heights: readonly
 /**
  * Designs section k of face b's monster kicker, or null where the face will not take one. The
  * shape is fitted to the mountain (the run-in's grade and the landing's length take up how much it
- * falls) and flown at every speed a rider can bring before it is built: of the shapes that take
- * every landing, the one that flies longest at 18 m/s.
+ * falls) and flown before it is built, at the speeds its own run-in brings riders to: of the shapes
+ * that take every landing, the one that flies longest.
  */
 export function designMonster(fp: FeaturePlacer, k: number, b: number, cost: (l: number) => number): Feature | null {
   const fs = k * fp.sectionLength + M_START, fall = fp.corridorCenter(fs + M_LIP, b);
@@ -571,24 +570,24 @@ export function designMonster(fp: FeaturePlacer, k: number, b: number, cost: (l:
   // (how steeply the run-in falls into the wedge: the transition curves up out of that)
   const gA = (mB[M_LIP - 30]! - mB[M_LIP]!) / 30;
   // Whether a monster stands here, a face was always judged by round numbers: that stays, so none goes and none moves.
-  mFly.cp = 1; mFly.leave = 0; mFly.air = false; mFly.fastest = 26;
-  const plain = fitMonster(ground, gA, M_HEIGHTS, M_LIPS, M_JUDGE);
+  mFly.cp = 1; mFly.leave = 0; mFly.air = false; mFly.fastest = 26; mFly.steep = M_LAND_MAX; mFly.dig = M_DIG;
+  const plain = fitMonster(ground, gA, M_HEIGHTS, M_LIPS, M_OUTS.slice(0, 1), M_JUDGE);
   if (!plain) return null;
   // Then the riders its own run-in sends fly it, and where they land it stays as it is. Else its lip is lowered until they
   // do, as tall as before where that will do (they came in faster than judged and flew past the landing onto level snow).
   let pick = plain;
   const v2 = M_PULL * (A - ground(M_LIP)), v = Math.sqrt(v2), fast = Math.sqrt(v2 + M_FAST);
   const riders: readonly TakeOff[] = [[0.8 * v, 0, M_HARDEST], [v, M_JUMP, M_HARDEST], [fast, 0, M_HARDEST], [fast, M_JUMP, M_HARDEST]];
-  monsterProfile(ground, gA, plain[0], plain[1], plain[2], plain[3]);
+  monsterProfile(ground, gA, ...plain);
   mFly.cp = Math.cos(fp.pitchAt(fs + M_LIP)); mFly.air = true;
-  if (tooHard(riders, plain[1]) > 0) {
-    mFly.leave = M_LEAVE; mFly.fastest = fast + 2;
-    pick = fitMonster(ground, gA, [plain[0]], M_LOWER, riders) ?? fitMonster(ground, gA, M_HEIGHTS, M_LOWER, riders) ?? plain;
+  if (!landsAll(riders, plain[1])) {
+    mFly.leave = M_LEAVE; mFly.fastest = fast + 2; mFly.steep = 1.15; mFly.dig = 14;
+    pick = fitMonster(ground, gA, [plain[0]], M_LOWER, M_OUTS, riders) ?? fitMonster(ground, gA, M_HEIGHTS.filter((H) => H > plain[0]), M_LOWER, M_OUTS, riders) ?? plain;
   }
-  if (pick === plain) mFly.cp = 1, mFly.leave = 0, mFly.fastest = 26;
+  if (pick === plain) mFly.cp = 1, mFly.leave = 0, mFly.fastest = 26, mFly.steep = M_LAND_MAX, mFly.dig = M_DIG;
   {
-    const [H, up, E, lift] = pick;
-    monsterProfile(ground, gA, H, up, E, lift);
+    const [H, up] = pick;
+    monsterProfile(ground, gA, ...pick);
     const ll = mLand;
     // Stored as the shaped ground (the run-in line carried on under the wedge) and, after it, the
     // wedge standing on it: the ground runs out wide into the face, the wedge has cut walls. Where
@@ -619,7 +618,8 @@ export function monsterBlend(f: Feature, u: number, dl: number): number {
   const ad = Math.abs(dl);
   // (and eased in and out along its length: the snow it was designed on is not quite the snow that
   // is there at its ends once the hits and landforms around it are shaped, so a hard edge left a wall)
-  const ends = smooth01(Math.min(1, (f.length - u) / 24));
+  // (and beside the landing over a longer way: where it stands over a gully its side else ended like a wall)
+  const ends = smooth01(Math.min(1, (f.length - u) / (24 + 12 * smooth01((ad - 8) / 8))));
   return ends * (ad <= half ? 1 : ad >= half + M_EDGE ? 0 : smooth01(1 - (ad - half) / M_EDGE));
 }
 
