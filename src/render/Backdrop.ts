@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { valueNoise2 } from '../core/Rng';
 import { SEA_GLSL } from './CloudSea';
 import { crestSnow, crests } from './CrestSnow';
+import { layBack, OWN_DEPTH_GLSL } from './FarDepth';
 import { GULLY_GLSL, gully } from './Gullies';
 import { buildCrags } from './RockCrags';
 import { drawInView } from './RoundView';
@@ -113,6 +114,7 @@ function carve(pos: Float32Array, rings: number, segments: number, seed: number,
 }
 
 const VERT = /* glsl */ `
+  invariant gl_Position;
   attribute vec3 aShade; // x = ray-marched sun visibility, y = sky AO, z = topographic curvature (+gully / -arete)
   varying vec3 vP;
   varying vec3 vN;
@@ -128,6 +130,7 @@ const VERT = /* glsl */ `
     vN = normal;
     vShade = aShade;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    ${OWN_DEPTH_GLSL}
   }`;
 
 const FRAG = /* glsl */ `
@@ -544,6 +547,7 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
   m.frustumCulled = false;
   drawInView(m);
   m.renderOrder = -5;
+  layBack(m);
   const { uSunDir, uSunCol, uSkyCol, uHaze, uVeil } = mat.uniforms as Record<string, THREE.IUniform>;
   m.add(crestSnow(crests(posAll, detail ? 24 : 8, detail ? 0.15 : 0.4), { uSunDir: uSunDir!, uSunCol: uSunCol!, uSkyCol: uSkyCol!, uHaze: uHaze!, uVeil: uVeil!, uTime: colors.time ?? { value: 0 } }));
   return m;

@@ -2,6 +2,7 @@ import { SUN_DIR, SUN_FAR, SUN_HOME, SUN_NEAR, turnSun } from './Sun';
 import * as THREE from 'three';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 import { makeBackdrop } from './Backdrop';
+import { afterSolids } from './FarDepth';
 import { seaDefines, seaUniforms } from './CloudSea';
 import { PALETTE } from './Palette';
 import { snowCells } from './SnowGrain';
@@ -248,7 +249,7 @@ export class Environment {
    * Before that the range alone cost the graphics chip as much as all the snow near the rider.
    */
   forPhone(): void {
-    this.massif.renderOrder = 20;
+    afterSolids(this.massif, 20);
     this.sky.renderOrder = 21;
     for (const far of [this.massif, this.sky]) {
       const m = far.material as THREE.ShaderMaterial;
