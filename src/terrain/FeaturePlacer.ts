@@ -936,7 +936,7 @@ export class FeaturePlacer implements RailProvider {
     // The bank above the water keeps most of the face's own fall and only gives it up low down: eased in
     // evenly it stood as a wall there, and whoever came off its edge dropped onto the flat.
     const t = Math.max(0, Math.min(1, 1 - (out1 - 1.5) / (PB + (bank - PB) * axial))), even = smooth(t);
-    out.blend = (cx < 0 ? even + (t ** 1.75 - even) * axial : even) * smooth(u / 2) * smooth((f.length - u) / 2) * smooth((w + PB - dl) / 2);
+    out.blend = (cx < 0 ? even + (t ** 1.5 - even) * axial : even) * smooth(u / 2) * smooth((f.length - u) / 2) * smooth((w + PB - dl) / 2);
     const inDeck = u >= f.inRun && u <= f.inRun + f.deck;
     // (soft over a couple of metres: the 2 m mesh draws a smooth shore; a lobe that would reach past
     // the levelled flat fades out before its edge instead of being cut straight)
