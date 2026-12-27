@@ -841,7 +841,11 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           vec3 Nw = inverseTransformDirection(normal, viewMatrix);
           // Clamped at 1 too: looking straight along the normal the dot comes out a hair above 1, and
           // pow(1.0 - ndv, 3.2) of that tiny negative number is NaN (one pixel, then a black frame).
-          float ndv = clamp(dot(Nw, V), 0.0, 1.0);
+          float ndv = dot(Nw, V);
+          // (A track's rim is tilted by its map, not by the mesh: its light can face away from an eye that still sees it.
+          // All of that counted as seen edge-on and shone as one flat grey plate, so it keeps to half of what the mesh shows.)
+          float seen = 0.5 * dot(normalize(vWorldGeoN), V), bent = ndv - seen;
+          ndv = clamp(mix(ndv, 0.5 * (ndv + seen + sqrt(bent * bent + 0.02)), max(trailRim, min(1.0, trailCut * 4.0))), 0.0, 1.0);
           vec2 gwx = dFdx(vSnowWorld.xz), gwy = dFdy(vSnowWorld.xz);
           // How much direct sun reaches this pixel (falls to 0 in cast shadows).
           float sunlit = smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)));
