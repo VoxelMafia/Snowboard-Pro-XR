@@ -343,6 +343,14 @@ export class GameMenu {
     this.onPlay?.();
   }
 
+  /** The page was opened to open a room (?host=1). */
+  host(): void {
+    this.page = 'friends';
+    this.inside = true;
+    this.draw();
+    void this.room.create();
+  }
+
   join(text = this.code.value): void {
     const code = cleanCode(text);
     this.page = 'friends';

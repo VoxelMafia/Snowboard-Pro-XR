@@ -127,7 +127,7 @@ import type { Game } from './app/Game';
 import { makeHeliMenu } from './app/HeliMenu';
 import { behindGap, GapWatch } from './campaign/DeepGaps';
 import { campaignWorld } from './campaign/CampaignPlacer';
-import { trialsFrom } from './dream/Trials';
+import { meetAddress, trialsFrom } from './dream/Trials';
 import { StartHint } from './campaign/StartHint';
 import { CarSave } from './progress/CarSave';
 import { MountainMap } from './app/MountainMap';
@@ -293,6 +293,11 @@ const friends = new FriendRiders(ghosts, quality.name === 'desktop');
 scene.add(friends.group);
 room.onOtherMountain = (other, code, faces) => {
   const to = roomAddress(location.search, other, faces, code);
+  if (to) location.search = to;
+  return to !== null;
+};
+room.elsewhere = (code) => {
+  const to = meetAddress(location.search, code);
   if (to) location.search = to;
   return to !== null;
 };
@@ -1357,6 +1362,7 @@ settings.onChange = (what) => {
   else if (what === 'rumble' && !params.has('rumble')) padPlay.gain = settings.now.rumble;
 };
 if (useMenu && cleanCode(params.get('room'))) menu.join(params.get('room')!);
+else if (useMenu && params.has('host')) menu.host();
 
 /** The summit go/no-go per frame: hover from gaze / mouse / stick, commit, then drop in on the chosen line. */
 function updateSummit(dt: number): void {
