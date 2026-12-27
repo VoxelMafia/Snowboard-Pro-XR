@@ -53,8 +53,8 @@ export interface CaveDef {
   flat: number;
   /** The stretch whose floor is soft powder (it holds everybody at one speed); the rest is firm. */
   soft: readonly [number, number];
-  /** Kickers' lips on its floor: how far in, and the middle of each across, m. */
-  lips?: readonly { u: number; x: number }[];
+  /** Kickers' lips on its floor: how far in, the middle of each across, m, and the lane each lies on. */
+  lips?: readonly { u: number; x: number; lane: number }[];
   /** No tree or boulder stands so far before the way in and after the way out, m (none asked: only the cuts are kept free). */
   clearing?: readonly [number, number];
   /** The stretch under a whole roof: outside of it the open cuts, meshed with the snow around them. */
