@@ -33,6 +33,20 @@ const TAU = Math.PI * 2;
 /** Viewer height used for the "is it on screen" test: the range rises up to 700 m as the rider descends. */
 const EYE_Y = -300;
 
+/**
+ * How much wider than high the range is drawn on the one big mountain (Environment.lowerRange), and the eye's height over
+ * its middle there: what a ledge's thickness is measured from. A pixel is about 0.0015 rad.
+ */
+const FLAT = 0.5, LEDGE_EYE_Y = 200, THIN = 0.0007, THICK = 0.003;
+
+/** The narrowest a triangle looks from the middle, radians. */
+export function thickness(p: ArrayLike<number>, k: number): number {
+  const u = (q: number): number => Math.atan2(p[k + q * 3 + 2]!, p[k + q * 3]!), w = (q: number): number => (p[k + q * 3 + 1]! - LEDGE_EYE_Y) * FLAT / Math.hypot(p[k + q * 3]!, p[k + q * 3 + 2]!);
+  const round = (d: number): number => d - TAU * Math.round(d / TAU);
+  const bu = round(u(1) - u(0)), bw = w(1) - w(0), cu = round(u(2) - u(0)), cw = w(2) - w(0);
+  return Math.abs(bu * cw - bw * cu) / Math.max(1e-9, Math.hypot(bu, bw), Math.hypot(cu, cw), Math.hypot(cu - bu, cw - bw));
+}
+
 interface Site { x: number; z: number; score: number; crest: boolean; gx: number; gz: number; }
 
 export function buildCrags(seed: number, f: CragField, maxTris: number, detail: boolean): CragMesh {
@@ -99,6 +113,14 @@ export function buildCrags(seed: number, f: CragField, maxTris: number, detail: 
     pos[k] = ax; pos[k + 1] = ay; pos[k + 2] = az;
     pos[k + 3] = bx; pos[k + 4] = by; pos[k + 5] = bz;
     pos[k + 6] = cx; pos[k + 7] = cy; pos[k + 8] = cz;
+    // A ledge thinner than a pixel cannot be drawn as a white line: it came and went in dashes with every turn of the
+    // head. The thinner it looks, the more it is wall like the faces round it: rock with a dust of snow.
+    if (ny > 0.35) {
+      const t = Math.min(1, Math.max(0, (thickness(pos, k) - THIN) / (THICK - THIN))), wall = 1 - t * t * (3 - 2 * t), m = Math.hypot(mx, mz) || 1;
+      nx += (mx / m - nx) * wall; ny += (0.15 - ny) * wall; nz += (mz / m - nz) * wall;
+      const n = Math.hypot(nx, ny, nz);
+      nx /= n; ny /= n; nz /= n;
+    }
     for (let q = 0; q < 3; q++) {
       nrm[k + q * 3] = nx; nrm[k + q * 3 + 1] = ny; nrm[k + q * 3 + 2] = nz;
       shade[k + q * 3] = vis; shade[k + q * 3 + 1] = ao; shade[k + q * 3 + 2] = -0.45;

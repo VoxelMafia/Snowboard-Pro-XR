@@ -31,6 +31,13 @@
 .result .board .me i { color: inherit; }
 .result .note { white-space: pre-line; color: #bff8ff; }
 .result .hint { color: #c9d6e6; }
+/* Over the touch controls, in the middle below the rider, between the stick and the buttons. */
+.result-dare { display: none; }
+html.touch .result-dare.on {
+  display: block; position: fixed; z-index: 11; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); min-height: 44px; padding: 8px 20px; border: 0; border-radius: 4px;
+  font: 700 16px/1.2 system-ui, sans-serif; color: #0a1424; background: #fff; touch-action: manipulation;
+}
+body.menu-open .result-dare { display: none !important; }
 /* A phone sideways: the list gives way to the result. */
 @media (max-height: 460px) {
   .result { gap: .3em; padding-bottom: 1.2em; }
@@ -42,3 +49,4 @@
   .result { inset: auto 0 0 0; width: auto; padding-top: 4em; background: linear-gradient(0deg, rgba(10, 20, 36, .88), rgba(10, 20, 36, .7) 65%, rgba(10, 20, 36, 0)); }
   .result .board li:nth-child(n + 4) { display: none; }
 }
+@media (max-aspect-ratio: 4/5) { html.touch .result-dare.on { bottom: auto; top: calc(68px + env(safe-area-inset-top)); } }

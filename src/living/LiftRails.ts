@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
+import type { Solids } from '../physics/Solids';
 import type { Ground, GroundSample } from '../terrain/Ground';
 
 /**
  * The gondola and the chairlift as things to ride (Darius: grindable, with collision):
  * - their haul ropes are steel lines to grind, piece by piece along the sag;
- * - the wheel housings' roof edges are steel copings;
- * - the terminal decks' edges and the tower feet are solid: at body height they turn the rider
- *   aside (the physics' tube bump) instead of letting them pass through, and never end the run.
+ * - the roofs' edges are steel copings.
+ * What is solid of them, roofs to stand on included, is in physics/Solids.
  *
  * Each lift rebuilds its list only when it is set out again; `near` reuses one array.
  */
@@ -44,11 +44,9 @@ export function ropeRails(
   return line;
 }
 
-/** A straight steel piece (a coping, a deck edge); `solid` turns a body at its height aside. */
-export function edgeRail(a: THREE.Vector3, b: THREE.Vector3, solid: boolean): Rail {
-  const r = makeRail(nextId++, 'rail', a, b);
-  r.solid = solid;
-  return r;
+/** A straight steel piece: a coping. */
+export function edgeRail(a: THREE.Vector3, b: THREE.Vector3): Rail {
+  return makeRail(nextId++, 'rail', a, b);
 }
 
 /** Bounding circle of a list of rails into src (x, z, r). */
@@ -84,32 +82,6 @@ export class LiftRails implements RailProvider {
   }
 }
 
-/**
- * Solid walls round a rectangle (world corners in order, x/z pairs): each at body height over the
- * lower of the snow there and the floor on top, so a rider on the snow outside meets the wall, and a
- * rider level with the floor (an uphill side dug in) rides on over the edge. None where it is `open` (a ramp).
- */
-export function wallRails(out: Rail[], corners: readonly number[], floorY: number, groundAt: (x: number, z: number) => number, open?: (x: number, z: number) => boolean): void {
-  const a = new THREE.Vector3(), b = new THREE.Vector3();
-  for (let k = 0; k < 4; k++) {
-    const ax = corners[k * 2]!, az = corners[k * 2 + 1]!, bx = corners[((k + 1) % 4) * 2]!, bz = corners[((k + 1) % 4) * 2 + 1]!;
-    // In pieces of about 2.5 m, so each follows the snow along a wall that stands on a slope.
-    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2.5));
-    for (let j = 0; j < n; j++) {
-      const x0 = ax + ((bx - ax) * j) / n, z0 = az + ((bz - az) * j) / n, x1 = ax + ((bx - ax) * (j + 1)) / n, z1 = az + ((bz - az) * (j + 1)) / n;
-      if (open && open((x0 + x1) / 2, (z0 + z1) / 2)) continue;
-      const g0 = groundAt(x0, z0), g1 = groundAt(x1, z1);
-      // (where the floor stands less than half a metre over the snow there is no wall: the board steps up onto it)
-      if (floorY - g0 < 0.5 && floorY - g1 < 0.5) continue;
-      a.set(x0, Math.min(g0, floorY) + 1, z0);
-      b.set(x1, Math.min(g1, floorY) + 1, z1);
-      out.push(edgeRail(a, b, true));
-    }
-  }
-}
-
-
-
 /** A level floor to ride on: a world rectangle (centre, yaw, half sizes) at height y. */
 export interface Deck { x: number; z: number; yaw: number; hw: number; hd: number; y: number; /** Rise per metre along its own x (a ramp). */ tilt?: number }
 
@@ -117,11 +89,12 @@ export interface DeckSource { readonly decks: readonly Deck[] }
 
 /**
  * The ground the rider's physics stands on, with the lift terminals' decks laid over the snow: where
- * a deck stands above the snow the board rides on the deck (its walls from the snow are bump rails,
- * so a rider coming from below meets the wall rather than stepping up onto it).
+ * a deck stands above the snow the board rides on the deck (its foundation is solid, so a rider coming
+ * from below meets it rather than stepping up onto it). A roof is ground only to who is above it.
  */
 export class DeckGround implements Ground {
   sources: readonly DeckSource[] = [];
+  solids: Solids | null = null;
   constructor(private readonly inner: Ground) {}
 
   sample(x: number, z: number, out: GroundSample): GroundSample {
@@ -138,10 +111,15 @@ export class DeckGround implements Ground {
         if (!out.heightOnly) { out.normal.set(-tilt * c, 1, tilt * s).normalize(); out.surface = 'groomer'; out.depth = 0; }
       }
     }
+    if (this.solids && out.probeY !== undefined) this.solids.roof(x, z, out);
     return out;
   }
 
   builtLip(x: number, z: number): boolean {
     return this.inner.builtLip ? this.inner.builtLip(x, z) : false;
+  }
+
+  softLip(x: number, z: number): boolean {
+    return this.inner.softLip ? this.inner.softLip(x, z) : false;
   }
 }

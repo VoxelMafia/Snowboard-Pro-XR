@@ -24,7 +24,7 @@ export interface CrewWorld extends GetUpWorld {
  */
 export function besideFriend(w: CrewWorld, f: Motion, others: readonly Motion[], hintS: number, g: GroundSample, out: Arrival): Arrival {
   w.project(f.x, f.z, hintS, sl);
-  const h = w.heading(sl[0]!, sl[1]!), v = Math.hypot(f.vx, f.vz);
+  const h = w.heading(sl[0]!, sl[1]!), v = f.doing === Doing.Walking ? 0 : Math.hypot(f.vx, f.vz);
   const dx = v > 1 ? f.vx / v : Math.sin(h), dz = v > 1 ? f.vz / v : -Math.cos(h);
   // Off the fall line, + = right; right of the way they ride is (-dz, dx).
   const angle = Math.atan2(Math.sin(Math.atan2(dx, -dz) - h), Math.cos(Math.atan2(dx, -dz) - h));
