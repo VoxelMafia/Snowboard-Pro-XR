@@ -21,6 +21,8 @@ and opens it in the installed Chromium, as the tools in `tools/loop` do. Take th
 | `farkick.mjs` | A kicker in a far tile (headset setting), as laid against from fewer triangles: pictures 34 to 60 m from it, pixels that differ |
 | `inst.mjs` | Headset setting, standing: every instanced mesh that is drawn, how many of how many triangles, how far from the eye |
 | `dotlook.mjs` | The headset's lightest tree against the light one, same standing game: outline, colour, contrast where the far trees are, triangles each way, pictures |
+| `viewlook.mjs` | Headset: trees drawn only where the camera looks against all of them, the camera turned round and tilted; every pair must be the same picture |
+| `viewxr.mjs` | The same inside the emulated headset session: the head swings fast, every tree in either eye's picture must be drawn |
 
 Rides on autopilot are not repeatable: compare two builds standing still or on the same page, never by a ride.
 Build with `--minify false` for `frame.mjs` and `trace.mjs`, or the function names in the report are unreadable.
@@ -122,3 +124,25 @@ the branch now carries integration's snow files unchanged. The code and its two 
 - Seen on the way: on one headset ride at the canyon spot (s 4129, in the air) two instanced meshes with
   `aCol aMove aLive aTint` drew 135k triangles and the frame had 95 draw calls. Not trees; reported.
 - `dotlook.mjs` may not fake the clock: with `performance.now` frozen between frames today's start never finishes.
+
+## Trees only where the head looks (2026-12-27)
+
+- What a headset frame was made of after the lighter trees (mean of a 20 s ride): trees 24k to 91k, near snow 31k to
+  40k, middle ring 23k, whole-mountain ring 11k to 27k, far peaks 8k to 18k, the track's fine snow sheet
+  (`PowderPatch`) 20.5k, the rider about 40k and their shadow passes about 15k. The rings and far peaks are already
+  drawn only where the camera looks (`JoinedTiles`, tile by tile). The tree meshes were not: one instanced mesh a
+  level for the whole ring, never culled.
+- Built: `TerrainRenderer.look(world, projection)`, headset only. The trees that cast no shadow (all but the nearest
+  26 spruces) are packed only if their ball touches a cone round the picture: the picture's furthest corner plus
+  `LOOK_TURN` 15 degrees, every tree counted `LOOK_MOVE` 8 m larger. They are packed again when the camera has turned
+  15 degrees or moved 7 m. No extra draw call, nothing sent that was not sent before; one pack costs what it did.
+- Rides before and after, whole frame: Timber Line 282k to 245k, The Long One 256k to 215k, canyon spot 230k to 200k,
+  forest side 224k to 222k (few trees there).
+- `viewlook.mjs`: 32 picture pairs each at Timber Line, the canyon spot and the forest side, 0 pixels differ.
+- Trap found by `viewxr.mjs`: in a session three works out the eyes' place in the world only as it draws, so the game's
+  camera is one picture late. With the head at 290 degrees a second 143 of 1.3 million trees in the eyes' pictures were
+  missing. The head's place for the coming picture is in `renderer.xr.getCamera().matrix` (rig space) before the game's
+  frame runs; `main.ts` multiplies it with the rig's world matrix. After that: 0 missing in 1,800 pictures.
+- In the emulated session `renderer.info` counts both eyes: about 420k a picture where the desktop page with the
+  headset setting says 210k. The 200k limit is checked on the desktop page.
+- Next largest part out of the picture: `PowderPatch` behind the head (about half of 20.5k).
