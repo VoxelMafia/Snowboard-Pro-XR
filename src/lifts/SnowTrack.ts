@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Deck } from '../living/LiftRails';
+import { bankFoot, type Deck } from '../living/LiftRails';
 
 /** Pieces along a track, points across it, how wide it is (m) and how far apart the groomer's ridges are. */
 const ALONG = 48, ACROSS = [-1, -0.72, 0, 0.72, 1], WIDE = 2.1, RIDGE = 0.11;
@@ -51,18 +51,39 @@ export class SnowTrack {
   }
 }
 
-/** Pieces along a ramp and points across it: its bed, and a bank of snow down to the slope on both sides. */
-const STEPS = 12, BED = [-1, -0.5, 0, 0.5, 1], ROW = BED.length + 4;
+/** Pieces along a ramp and points across it. */
+const STEPS = 12, BED = [-1, -0.5, 0, 0.5, 1], ROW = BED.length, FLAT = (STEPS + 1) * ROW;
+/** Once round a ramp's edge: the point of its bed there and which way out is; at a corner the bank turns in a few steps. */
+const RIM: readonly { at: number; u: number; v: number }[] = (() => {
+  const out: { at: number; u: number; v: number }[] = [];
+  const corner = (at: number, from: number): void => { for (let k = 1; k < 4; k++) { const a = from - (k * Math.PI) / 8; out.push({ at, u: Math.cos(a), v: Math.sin(a) }); } };
+  for (let k = 0; k <= STEPS; k++) out.push({ at: k * ROW + ROW - 1, u: 0, v: 1 });
+  corner(FLAT - 1, Math.PI / 2);
+  for (let a = ROW - 1; a >= 0; a--) out.push({ at: STEPS * ROW + a, u: 1, v: 0 });
+  corner(STEPS * ROW, 0);
+  for (let k = STEPS; k >= 0; k--) out.push({ at: k * ROW, u: 0, v: -1 });
+  corner(0, -Math.PI / 2);
+  for (let a = 0; a < ROW; a++) out.push({ at: a, u: -1, v: 0 });
+  corner(ROW - 1, -Math.PI);
+  return out;
+})();
+const POINTS = FLAT + 2 * RIM.length;
 
-/** Snow ramps between a lift's deck and the slope (LiftRails.Deck with a tilt). */
+/** Snow ramps between a lift's deck and the slope (LiftRails.Deck with a tilt): a bed, and banks down to the slope's snow all round it. */
 export class SnowRamp {
   readonly mesh: THREE.Mesh;
   private readonly pos: Float64Array;
 
   constructor(count: number) {
-    const n = count * (STEPS + 1) * ROW, index: number[] = [];
+    const n = count * POINTS, index: number[] = [], quad = (a: number, b: number, c: number, d: number): void => { index.push(a, b, c, c, b, d); };
     this.pos = new Float64Array(n * 3);
-    for (let t = 0, i = 0; t < count; t++) for (let k = 0; k <= STEPS; k++) for (let a = 0; a < ROW; a++, i++) if (k < STEPS && a + 1 < ROW) index.push(i, i + ROW, i + 1, i + 1, i + ROW, i + ROW + 1);
+    for (let i = 0; i < n; i += POINTS) {
+      for (let k = 0; k < STEPS; k++) for (let a = 0; a + 1 < ROW; a++) quad(i + k * ROW + a, i + (k + 1) * ROW + a, i + k * ROW + a + 1, i + (k + 1) * ROW + a + 1);
+      for (let j = 0; j < RIM.length; j++) {
+        const m = (j + 1) % RIM.length, r = i + FLAT, f = r + RIM.length;
+        quad(i + RIM[j]!.at, i + RIM[m]!.at, r + j, r + m); quad(r + j, r + m, f + j, f + m);
+      }
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setIndex(index);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
@@ -70,20 +91,16 @@ export class SnowRamp {
     this.mesh.receiveShadow = true;
   }
 
-  /** Ramp `t` over deck `d`, leading away from the terminal along its own +x. */
+  /** Ramp `t` over deck `d`, leading away from the terminal along its own +x. It is drawn where it is ridden (DeckGround), a touch lower. */
   lay(t: number, d: Deck, height: (x: number, z: number) => number): void {
-    const c = Math.cos(d.yaw), s = Math.sin(d.yaw);
-    let o = t * (STEPS + 1) * ROW * 3;
-    const put = (x: number, y: number, z: number): void => { this.pos[o++] = d.x + x * c + z * s; this.pos[o++] = y; this.pos[o++] = d.z - x * s + z * c; };
-    for (let k = 0; k <= STEPS; k++) {
-      // (a little into the deck's edge at one end, under the slope's snow at the other)
-      const u = k / STEPS, x = (-d.hw - 0.5 + (2 * d.hw + 0.5) * u), bed = d.y + Math.max(x, -d.hw) * (d.tilt ?? 0) - (k ? 0.03 : 0.1) - 0.25 * Math.max(0, u - 0.9) * 10;
-      const snow = (z: number): number => height(d.x + x * c + z * s, d.z - x * s + z * c);
-      for (const side of [-1, 1]) {
-        const over = Math.max(0, bed - snow(side * (d.hd + 1))), foot = side * (d.hd + 0.35 + over * 0.9);
-        const bank = (): void => put(x, Math.min(bed, snow(foot)) - 0.2, foot), rim = (): void => put(x, bed - 0.08, side * (d.hd + 0.25));
-        if (side < 0) { bank(); rim(); for (const a of BED) put(x, bed + 0.015 * Math.sin(x * 1.9 + a * 3), a * d.hd); } else { rim(); bank(); }
-      }
+    const c = Math.cos(d.yaw), s = Math.sin(d.yaw), fall = d.bank ?? 1;
+    const put = (i: number, u: number, y: number, v: number): void => { const o = (t * POINTS + i) * 3; this.pos[o] = d.x + u * c + v * s; this.pos[o + 1] = y - 0.03; this.pos[o + 2] = d.z - u * s + v * c; };
+    const along = (i: number): number => (Math.floor(i / ROW) / STEPS) * 2 * d.hw - d.hw, across = (i: number): number => BED[i % ROW]! * d.hd, bed = (u: number): number => d.y + u * (d.tilt ?? 0);
+    for (let i = 0; i < FLAT; i++) put(i, along(i), bed(along(i)) + 0.015 * Math.sin(along(i) * 1.9 + (i % ROW) * 1.5), across(i));
+    for (let j = 0; j < RIM.length; j++) {
+      const r = RIM[j]!, u = along(r.at), v = across(r.at), foot = bankFoot(d, u, v, r.u, r.v, height);
+      put(FLAT + j, u + r.u * 0.25, bed(u) - 0.25 * fall, v + r.v * 0.25);
+      put(FLAT + RIM.length + j, u + r.u * foot, bed(u) - foot * fall, v + r.v * foot);
     }
   }
 

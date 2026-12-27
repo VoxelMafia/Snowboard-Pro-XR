@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { CellNoise, hash2, valueNoise2 } from '../core/Rng';
 import { linkRails, makeRail, type Rail, type RailProvider } from '../physics/Rails';
+import type { RockBody } from '../physics/SnowboardPhysics';
 import type { SurfaceType } from '../physics/SurfaceModel';
 import { type HeliPeak, heliPeaks } from '../progress/Progress';
 import { landingLevel } from './KickerLanding';
@@ -11,6 +12,7 @@ import { designFreeride, freeZoneOf, type FreeZone } from './FreerideDesigner';
 import { pillowStairs } from './PillowStairs';
 import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from './ParkDesigner';
 import { type IceWall, pushFromIce } from './IceWalls';
+import { bedded, blockFaces, type BlockFaces, type BlockMeeting, meetBlock } from './SeracBlock';
 import { SECTIONS_KEPT, type Tunnel, Tunnels } from './Tunnels';
 import { designWild, TRAIL_CLEAR, TRAIL_LINING, TRAIL_LINING_P, trailAt, type Trail } from './WildLines';
 
@@ -201,7 +203,7 @@ export interface Rock {
   yaw: number;
   /** Collision radius at board height, metres. */
   r: number;
-  /** A tumbled serac block of glacier ice rather than granite (drawn blue, hit the same). */
+  /** A tumbled serac block of glacier ice rather than granite: hit as it is cut and lies (SeracBlock), not as a dome. */
   ice?: boolean;
   /** A stump feature's trunk (FeatureKind 'rail' with `stump`): solid up to `sy`, its cap is a rail. */
   stump?: boolean;
@@ -213,6 +215,8 @@ const LOOSE_ROCK = false;
 export const ROCKS_PER_ROW = 24;
 /** Granite stays as sparse as ever; the rest of a row's budget is for icefall blocks. */
 const GRANITE_PER_ROW = 8;
+/** No boulder and no block of ice reaches further from its middle than this, a body beside it included, m. */
+const ROCK_REACH = 7;
 
 /** A tree trunk the rider can hit. */
 export interface Tree {
@@ -2573,7 +2577,7 @@ export class FeaturePlacer implements RailProvider {
       const u = ((h >>> 10) & 255) / 255;
       const scale = 0.55 + u * u * 3.3;
       const sx = scale * (0.8 + ((h >>> 18) & 31) / 52), sy = scale * (0.75 + ((h >>> 23) & 31) / 50);
-      out.push({ s, l, scale, sx, sy, yaw: ((h >>> 3) & 127) * 0.0495, r: 0.85 * Math.max(sx, scale), ice: true }); // (a block's square corners reach further than a boulder's)
+      out.push({ s, l, scale, sx, sy, yaw: ((h >>> 3) & 127) * 0.0495, r: 0.85 * Math.max(sx, scale), ice: true });
     }
   }
 
@@ -2785,20 +2789,42 @@ export class FeaturePlacer implements RailProvider {
     }
     // Rocks: rows around the rider only (each row is one terrain chunk long).
     const cl = this.terrain ? this.terrain.chunkLength : 32;
-    const c = Math.floor(s / cl);
-    for (let q = c - 1; q <= c + 1; q++) for (let b = b0; b <= b1; b++) {
+    const c = Math.floor(s / cl), c0 = this.bandOf(l - ROCK_REACH), c1 = this.bandOf(l + ROCK_REACH);
+    let ice: Rock | null = null, deep = -Infinity;
+    for (let q = c - 1; q <= c + 1; q++) for (let b = c0; b <= c1; b++) {
       const rocks = this.granite(q, b);
       for (let i = 0; i < rocks.length; i++) {
         const r = rocks[i]!;
         const ds = r.s - s;
-        if (ds > 6 || ds < -6) continue;
-        const dl = r.l - l, rr = r.r + radius;
+        if (ds > ROCK_REACH || ds < -ROCK_REACH) continue;
+        const dl = r.l - l;
+        if (r.ice) {
+          // (its corners reach further than its sides; where blocks lie together, the one the body is deepest in is the one to get out of)
+          const far = 1.05 * Math.hypot(r.sx, r.scale) + radius;
+          if (ds * ds + dl * dl >= far * far || !meetBlock(this.facesOf(r), x, y, z, radius, 0.3, this.met) || !(this.met.deep > deep)) continue;
+          ice = r; deep = this.met.deep;
+          continue;
+        }
+        const rr = r.r + radius;
         // The boulder model stands about sy tall and is sunk 0.35 x scale into the snow (stumps are
         // tested above, straight from their features).
-        if (ds * ds + dl * dl < rr * rr && this.below(y, r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return this.touch(r.s, r.l, r.r, r.sy - 0.35 * r.scale, r.ice);
+        if (ds * ds + dl * dl < rr * rr && this.below(y, r.s, r.l, r.sy - 0.35 * r.scale + 0.3)) return this.touch(r.s, r.l, r.r, r.sy - 0.35 * r.scale);
       }
     }
-    return null;
+    return ice && this.touch(ice.s, ice.l, ice.r, ice.sy - 0.35 * ice.scale, this.facesOf(ice));
+  }
+
+  private readonly met: BlockMeeting = { y: 0, top: 0, nx: 0, ny: 0, nz: 0, out: 0, deep: 0 };
+  private readonly faces = new WeakMap<Rock, BlockFaces>();
+  /** A block of ice as it lies in the world; worked out when somebody first comes near it. */
+  private facesOf(r: Rock): BlockFaces {
+    let f = this.faces.get(r);
+    if (!f) {
+      const t = this.terrain!, w = this.spline!.toWorldXZ(r.s, r.l, this.w);
+      const x = w[0]!, z = w[1]!, y = t.heightLocal(r.s, r.l) - bedded(r, (s, l) => t.heightLocal(s, l));
+      this.faces.set(r, (f = blockFaces(r, this.seed, x, y, z)));
+    }
+    return f;
   }
 
   /**
@@ -2812,8 +2838,8 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /** The rock obstacleAt last found, as a body to ride over (world space; reused). */
-  readonly touchedRock = { x: 0, z: 0, radius: 0, top: 0, ice: false };
-  private touch(s: number, l: number, radius: number, height: number, ice = false): 'rock' {
+  readonly touchedRock: RockBody = { x: 0, z: 0, radius: 0, top: 0, ice: false, block: null };
+  private touch(s: number, l: number, radius: number, height: number, block: BlockFaces | null = null): 'rock' {
     const k = this.touchedRock;
     if (this.spline && this.terrain) {
       this.spline.toWorldXZ(s, l, this.w);
@@ -2821,7 +2847,8 @@ export class FeaturePlacer implements RailProvider {
       k.top = this.terrain.heightLocal(s, l) + height;
     }
     k.radius = radius;
-    k.ice = ice;
+    k.ice = block !== null;
+    k.block = block;
     return 'rock';
   }
 

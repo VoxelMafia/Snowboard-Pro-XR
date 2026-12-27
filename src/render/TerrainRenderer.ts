@@ -464,8 +464,8 @@ export class TerrainRenderer {
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0, flatShading: true, emissive: 0x1d5a80, emissiveIntensity: 0.45 }),
       0.8, 'ice',
     );
-    this.iceBlocks = new THREE.InstancedMesh(seracBlockGeometry(11), iceMat, rockPool);
-    this.iceBlocksFar = new THREE.InstancedMesh(seracBlockGeometry(11, 'far'), iceMat, rockPool);
+    this.iceBlocks = new THREE.InstancedMesh(seracBlockGeometry(), iceMat, rockPool);
+    this.iceBlocksFar = new THREE.InstancedMesh(seracBlockGeometry(undefined, 'far'), iceMat, rockPool);
     const stumpMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
     this.stumps = new THREE.InstancedMesh(stumpGeometry(), stumpMat, rockPool);
     this.stumpsFar = new THREE.InstancedMesh(stumpGeometry('far'), stumpMat, rockPool);

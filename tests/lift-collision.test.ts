@@ -9,7 +9,7 @@ import { Walker, type WalkWorld } from '../src/foot/Walker';
 import { RailMasts } from '../src/terrain/RailMasts';
 import { ChairLift } from '../src/living/ChairLift';
 import { Gondola } from '../src/living/Gondola';
-import { DeckGround } from '../src/living/LiftRails';
+import { type Deck, DeckGround } from '../src/living/LiftRails';
 import type { Ropeway } from '../src/living/Ropeway';
 import { pushOut } from '../src/living/Vehicles';
 import type { Ground, GroundSample } from '../src/terrain/Ground';
@@ -27,6 +27,9 @@ const height = (_x: number, z: number): number => z * FALL;
 const hill: Ground = { sample: (x: number, z: number, out: GroundSample) => { out.height = height(x, z); if (!out.heightOnly) { out.normal.copy(N); out.surface = 'powder'; } return out; } };
 const slope = { toWorldXZ: (s: number, l: number, out: Float64Array) => { out[0] = l; out[1] = -s; return out; } };
 const DT = 1 / 120;
+
+/** Is (x, z) on that deck, or within `more` of it? */
+const within = (d: Deck, x: number, z: number, more: number): boolean => { const c = Math.cos(d.yaw), s = Math.sin(d.yaw), dx = x - d.x, dz = z - d.z; return Math.abs(dx * c - dz * s) < d.hw + more && Math.abs(dx * s + dz * c) < d.hd + more; };
 
 const lifts = new Map<string, Ropeway>();
 function liftOf(kind: 'gondola' | 'chair'): Ropeway {
@@ -184,6 +187,93 @@ describe('lift stations are solid', () => {
       let in_ = 0;
       g.run(2, (p) => { if (p.y < -0.6 && p.z < (kind === 'gondola' ? 4.6 : 5.9) && p.z > -9 && Math.abs(p.x) < 6) in_++; });
       expect(in_, `${kind} ${x}`).toBe(0);
+    }
+  });
+
+  it('a ramp is ridden exactly where it is drawn, down to the snow all round it, also across a steep slope', () => {
+    for (const lean of [0, 0.45, -0.45]) {
+      const high = (x: number, z: number): number => z * FALL + x * lean;
+      const steep: Ground = { sample: (x, z, out) => { out.height = high(x, z); if (!out.heightOnly) out.normal.set(-lean, 1, -FALL).normalize(); return out; } };
+      for (const Lift of [Gondola, ChairLift]) {
+        const lift = new Lift(steep, slope, () => 0, true);
+        lift.frame(1 / 30, 0, 0, new THREE.Vector3());
+        const way = lift.way as unknown as { decks: Deck[]; ramps: { pos: Float64Array; mesh: THREE.Mesh } }, pos = way.ramps.pos, index = way.ramps.mesh.geometry.index!.array, ground = new DeckGround(steep);
+        ground.sources = [way];
+        const gs: GroundSample = { height: 0, normal: new THREE.Vector3(), surface: 'groomer', heightOnly: true }, at = (x: number, z: number): number => ground.sample(x, z, gs).height;
+        // In the middle of every triangle that lies over the snow and beside the deck.
+        let seen = 0;
+        for (let i = 0; i < index.length; i += 3) {
+          const m = [0, 1, 2].map((k) => (pos[index[i]! * 3 + k]! + pos[index[i + 1]! * 3 + k]! + pos[index[i + 2]! * 3 + k]!) / 3);
+          if (m[1]! < high(m[0]!, m[2]!) + 0.1 || way.decks.slice(0, 2).some((d) => Math.abs(m[1]! - d.y) < 30 && Math.hypot(m[0]! - d.x, m[2]! - d.z) < Math.hypot(d.hw, d.hd) && within(d, m[0]!, m[2]!, 1))) continue;
+          seen++;
+          expect(Math.abs(at(m[0]!, m[2]!) - m[1]!), `${lift.constructor.name} leaning ${lean}`).toBeLessThan(0.5);
+        }
+        expect(seen).toBeGreaterThan(40);
+        // And no step in it anywhere: whoever rides up onto it or off it is never lifted at one stroke.
+        for (const d of way.decks.slice(2)) for (let a = 0; a < 360; a += 5) {
+          const c = Math.cos((a * Math.PI) / 180), sn = Math.sin((a * Math.PI) / 180);
+          let was = NaN;
+          for (let r = 0; r < 30; r += 0.1) {
+            const x = d.x + r * c, z = d.z + r * sn;
+            if (way.decks.slice(0, 2).some((o) => within(o, x, z, 0.8))) { was = NaN; continue; }
+            const y = at(x, z);
+            if (!Number.isNaN(was)) expect(Math.abs(y - was), `${lift.constructor.name} leaning ${lean}, ${a} degrees, ${r.toFixed(1)} m out`).toBeLessThan(0.1 * (d.bank! + 1));
+            was = y;
+          }
+        }
+      }
+    }
+  });
+
+  it('a station is solid as wide as its deck is drawn', () => {
+    for (const kind of ['gondola', 'chair'] as const) for (const top of [true, false]) {
+      const g = new Scene(kind, top), foot = (g.way as unknown as { foot(i: number): number[] }).foot(top ? 0 : 1);
+      const shape = (g.way as unknown as { terminals: { solid: { mesh: THREE.Mesh } }[] }).terminals[top ? 0 : 1]!.solid.mesh.geometry.getAttribute('position');
+      for (let i = 0; i < shape.count; i++) {
+        if (shape.getY(i) > 0.1) continue;
+        // (built mirrored, if it stands mirrored)
+        const x = g.m * shape.getX(i), z = shape.getZ(i);
+        expect(x > foot[0]! - 0.05 && x < foot[1]! + 0.05 && z > foot[2]! - 0.05 && z < foot[3]! + 0.05, `${kind} ${top}: ${x.toFixed(2)}, ${z.toFixed(2)}`).toBe(true);
+      }
+    }
+  });
+
+  it('the snow banked up to a ramp is ground: landed on, and ridden up onto from the side', () => {
+    for (const kind of ['gondola', 'chair'] as const) for (const top of [true, false]) {
+      const d = new Scene(kind, top).way.decks[top ? 2 : 3]!, c = Math.cos(d.yaw), sn = Math.sin(d.yaw);
+      const place = (u: number, v: number): THREE.Vector3 => new THREE.Vector3(d.x + u * c + v * sn, 0, d.z - u * sn + v * c);
+      const meshes = (new Scene(kind, top).way as unknown as { ramps: { pos: Float64Array } }).ramps.pos;
+      let tried = 0;
+      for (const side of [-1, 1]) for (const u of [-0.7, -0.3, 0.1]) {
+        const g = new Scene(kind, top), s = g.physics.state, gs: GroundSample = { height: 0, normal: new THREE.Vector3(), surface: 'groomer' };
+        const bed = d.y + u * d.hw * d.tilt!, on = place(u * d.hw, side * (d.hd + 1)), out = place(u * d.hw, side * (d.hd + 6)), up = place(0, side).sub(place(0, 0));
+        if (bed - height(on.x, on.z) < 1.5) continue; // (the bank is low here)
+        tried++;
+        const bank = g.ground.sample(on.x, on.z, gs).height;
+        expect(bed - bank).toBeCloseTo(d.bank!, 5);
+        expect(gs.normal.dot(up)).toBeGreaterThan(0.5); // it leans outward
+        // It is where it is drawn: some corner of the bank's foot is under the snow, none of it hangs in the air.
+        for (let i = 0; i < meshes.length; i += 3) {
+          const x = meshes[i]! - d.x, z = meshes[i + 2]! - d.z, along = x * c - z * sn, across = x * sn + z * c;
+          if (Math.abs(along) > d.hw || Math.abs(across) < d.hd + 0.3 || Math.abs(across) > d.hd + 12 || Math.abs(meshes[i + 1]! - d.y) > 12) continue;
+          expect(meshes[i + 1]!).toBeLessThan(height(meshes[i]!, meshes[i + 2]!) + 0.05);
+        }
+        // Dropped onto it.
+        g.physics.dropFrom(on.clone().setY(bank + 2), up.clone().negate(), new THREE.Vector3(0, -5, 0));
+        let deep = 0;
+        const watch = (): void => { deep = Math.max(deep, g.ground.sample(s.position.x, s.position.z, gs).height - s.position.y); };
+        g.run(1, watch);
+        expect(deep, `${kind} ${side} ${u}`).toBeLessThan(0.45);
+        // Ridden at from the side.
+        for (const speed of [5, 11, 18]) {
+          g.physics.reset(out.x, out.z, -up.x, -up.z, speed, false, height(out.x, out.z));
+          deep = 0;
+          g.run(1.2, watch);
+          expect(deep, `${kind} ${side} ${u} at ${speed} m/s`).toBeLessThan(0.45);
+        }
+        expect(g.falls, `${kind} ${side} ${u}`).toBe(0);
+      }
+      if (top) expect(tried, kind).toBeGreaterThan(0);
     }
   });
 
