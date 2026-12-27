@@ -5,6 +5,9 @@ const PER_FRAME = 3;
 /** The side three's shadow map draws of a surface that names none (WebGLShadowMap). */
 const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide } as const;
 
+/** (A page in the background gets no frames.) */
+const nextFrame = (): Promise<void> => new Promise((next) => { const t = setTimeout(next, 60); requestAnimationFrame(() => { clearTimeout(t); next(); }); });
+
 /**
  * Compiles every material of `scene` for `target` before the first frame, hidden ones included, and
  * what each caster draws into the sun's shadow map. The browser compiles side by side, but first
@@ -16,9 +19,10 @@ const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE
  * `tell` hears how much of it is done, 0..1.
  *
  * On a slow computer the ride begins before all are done. Drawing with a shader that is not ready
- * freezes the picture until it is, so until then its object is left out of it (all but the snow the first frame waits for).
+ * freezes the picture until it is, so until then its object is left out of it (all but the snow the first frame waits for;
+ * `hide` false: nothing is, see warmBehind).
  */
-export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, first: readonly THREE.Object3D[], rest = true, tell?: (done: number) => void): Promise<void> {
+export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, first: readonly THREE.Object3D[], rest = true, tell?: (done: number) => void, hide = true): Promise<void> {
   const seen = new Set<unknown>(), all: THREE.Object3D[] = [], ready: Promise<unknown>[] = [];
   const add = (o: THREE.Object3D): void => {
     if (seen.has(o) || !(o as THREE.Mesh).material) return;
@@ -26,11 +30,12 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
     all.push(o);
   };
   for (const f of first) f.traverse(add);
-  const needed = rest ? all.length : 0;
+  let needed = rest ? all.length : 0;
   if (rest) {
     scene.traverseVisible(add);
     scene.traverse(add);
   }
+  if (!hide) needed = all.length;
   const layers = all.map((o) => o.layers.mask);
   for (let i = needed; i < all.length; i++) all[i]!.layers.mask = 0;
   // (one object at a time, without its children, and without counting any light a second time)
@@ -77,9 +82,32 @@ export async function warmScene(r: THREE.WebGLRenderer, scene: THREE.Scene, came
     const now = r.info.programs?.length ?? 0;
     if (now < sent + PER_FRAME) continue;
     sent = now;
-    // (a page in the background gets no frames)
-    await new Promise<void>((next) => { const t = setTimeout(next, 60); requestAnimationFrame(() => { clearTimeout(t); next(); }); });
+    await nextFrame();
   }
   await Promise.all(ready);
   shadowTarget.dispose();
+}
+
+/**
+ * The same for a second way of drawing, straight to the display (what VR does), while the game goes on being drawn the
+ * first way (through PostFX): nothing is hidden, because the picture uses other shaders than those compiled here.
+ */
+export async function warmBehind(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+  await warmScene(r, scene, camera, null, [], true, undefined, false);
+  // (three asks a material's present shader whether it is ready, and here that is the picture's again by then)
+  const asked = new Set<THREE.WebGLProgram>();
+  for (;;) {
+    const left = ((r.info.programs ?? []) as (THREE.WebGLProgram & { isReady(): boolean })[]).filter((p) => !asked.has(p));
+    if (left.length === 0) return;
+    // A driver's answers take some milliseconds each: a few a frame, or the menu stands still for seconds.
+    const until = performance.now() + 4;
+    for (const p of left) {
+      if (!p.isReady()) continue;
+      asked.add(p);
+      p.getUniforms();
+      p.getAttributes();
+      if (performance.now() > until) break;
+    }
+    await nextFrame();
+  }
 }
