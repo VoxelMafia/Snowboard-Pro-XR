@@ -111,8 +111,11 @@ export class PowderPatch {
     // Not used (the shader makes its own), but there, and for every vertex: without a normal three would shade every triangle
     // flat, without a position it makes the terrain's shader a second time, seconds in the driver on a first visit; and the
     // shader is the terrain's, which reads both, so a browser may refuse to draw where one is too short.
-    const none = new THREE.BufferAttribute(new Int8Array(n * n * 4), 4);
+    // Normalized: whole numbers read as they are go to Direct3D as integers, for which the driver makes the terrain's shader
+    // once more, at the first draw and on every visit.
+    const none = new THREE.BufferAttribute(new Int8Array(n * n * 4), 4, true);
     g.setAttribute('position', none); g.setAttribute('normal', none);
+    g.boundingSphere = new THREE.Sphere(); // (three would look for it in a hundred thousand points at the first draw)
     this.data = new Float32Array((cells + 1) * (cells + 1) * STRIDE);
     this.table = new THREE.DataTexture(this.data, (cells + 1) * STRIDE / 4, cells + 1, THREE.RGBAFormat, THREE.FloatType);
     const idx = new Uint32Array((n - 1) * (n - 1) * 6);
