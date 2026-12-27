@@ -1,5 +1,6 @@
 import type { EventBus } from '../core/EventBus';
 import type { SurfaceType } from '../physics/SurfaceModel';
+import { landingMix, railMix, type LandingMix, type RailMix } from './Contact';
 
 /** Physics & environment snapshot fed to the sound engine each render frame. */
 export interface RideAudioState {
@@ -29,6 +30,12 @@ export interface RideAudioState {
   wobble: number;
   /** Active park feature contact, or null. */
   rail: 'rail' | 'box' | null;
+  /** What that is made of (steel when not said). */
+  railSurface?: 'metal' | 'wood';
+  /** Speed along it, m/s (the ride's speed when not said). */
+  railSpeed?: number;
+  /** How much of the board drags across it: 0 = straight along it, 1 = fully sideways or on nose or tail. */
+  railAcross?: number;
   /** Dream whiteout / fade veil, 0..1 (gently softens highs during dream transition). */
   veil: number;
 }
@@ -54,9 +61,6 @@ export interface SoundMixTargets {
   windGain: number;
   windRate: number;
   windCutoff: number;
-
-  railGain: number;
-  railPitch: number;
 }
 
 const SURFACE_HARDNESS: Readonly<Record<SurfaceType, number>> = {
@@ -154,17 +158,12 @@ export function computeSoundMix(s: RideAudioState, out?: SoundMixTargets): Sound
   const windRate = clamp(0.76 + speedNorm * 0.44 + (airBoost - 1) * 0.12, 0.72, 1.42);
   const windCutoff = 380 + windSpeedCurve * 1450 * airBoost;
 
-  // 6. Park rail / box slide layer.
-  const railGain = s.rail && !s.crashed ? smoothstep(1.0, 6.0, activeSpeed) * 0.36 * veilDuck : 0;
-  const railPitch = clamp(0.85 + speedNorm * 0.45, 0.8, 1.5);
-
-  if (!out) return { glideGain, glideRate, glideCutoff, carveGain, carveRate, carveCutoff, carvePan, powderGain, powderRate, powderCutoff, crudGain, crudRate, windGain, windRate, windCutoff, railGain, railPitch };
+  if (!out) return { glideGain, glideRate, glideCutoff, carveGain, carveRate, carveCutoff, carvePan, powderGain, powderRate, powderCutoff, crudGain, crudRate, windGain, windRate, windCutoff };
   out.glideGain = glideGain; out.glideRate = glideRate; out.glideCutoff = glideCutoff;
   out.carveGain = carveGain; out.carveRate = carveRate; out.carveCutoff = carveCutoff; out.carvePan = carvePan;
   out.powderGain = powderGain; out.powderRate = powderRate; out.powderCutoff = powderCutoff;
   out.crudGain = crudGain; out.crudRate = crudRate;
   out.windGain = windGain; out.windRate = windRate; out.windCutoff = windCutoff;
-  out.railGain = railGain; out.railPitch = railPitch;
   return out;
 }
 
@@ -175,11 +174,11 @@ const RUN_OVER: Readonly<SoundMixTargets> = {
   powderGain: 0, powderRate: 0.9, powderCutoff: 1600,
   crudGain: 0, crudRate: 0.9,
   windGain: 0.02, windRate: 0.8, windCutoff: 450,
-  railGain: 0, railPitch: 1,
 };
 
-type LoopId = 'glide' | 'carve' | 'powder' | 'crud' | 'wind';
-export type ShotId = 'dropIn' | 'takeoff' | 'landStomp' | 'landHeavy';
+type LoopId = 'glide' | 'carve' | 'powder' | 'crud' | 'wind' | 'railScrape' | 'railRing' | 'woodSlide';
+export type ShotId = 'dropIn' | 'takeoff' | 'landStomp' | 'landHeavy'
+  | 'railOn1' | 'railOn2' | 'railOff' | 'woodOn' | 'landPowder1' | 'landPowder2' | 'landFirm1' | 'landFirm2' | 'landBig';
 
 const LOOP_FILES: Record<LoopId, string> = {
   glide: 'audio/glide_groomer.mp3',
@@ -187,20 +186,54 @@ const LOOP_FILES: Record<LoopId, string> = {
   powder: 'audio/powder_surf.mp3',
   crud: 'audio/crud_chatter.mp3',
   wind: 'audio/wind_rush.mp3',
+  railScrape: 'audio/rail_scrape.mp3',
+  railRing: 'audio/rail_ring.mp3',
+  woodSlide: 'audio/wood_slide.mp3',
 };
+
+/** Loops whose end is blended into their start here, so any recording can take their place (public/audio/README.md). */
+const BLENDED: ReadonlySet<string> = new Set<LoopId>(['railScrape', 'railRing', 'woodSlide']);
 
 const SHOT_FILES: Record<ShotId, string> = {
   dropIn: 'audio/drop_in.mp3',
   takeoff: 'audio/takeoff_pop.mp3',
   landStomp: 'audio/land_stomp.mp3',
   landHeavy: 'audio/land_heavy.mp3',
+  railOn1: 'audio/rail_on_1.mp3',
+  railOn2: 'audio/rail_on_2.mp3',
+  railOff: 'audio/rail_off.mp3',
+  woodOn: 'audio/wood_on.mp3',
+  landPowder1: 'audio/land_powder_1.mp3',
+  landPowder2: 'audio/land_powder_2.mp3',
+  landFirm1: 'audio/land_firm_1.mp3',
+  landFirm2: 'audio/land_firm_2.mp3',
+  landBig: 'audio/land_big.mp3',
 };
+
+/** Where in the clip from the footage the board comes down, s: before it there is a third of a second of flight. */
+const HEAVY_HIT = 0.3;
 
 interface LoopChannel {
   source: AudioBufferSourceNode | null;
   filter: BiquadFilterNode;
   panner: StereoPannerNode | null;
   gain: GainNode;
+}
+
+/** The loop's last tenth of a second blended into its first, and the silence an MP3 has at both ends left out. */
+function blendLoop(ctx: AudioContext, from: AudioBuffer): AudioBuffer {
+  const rate = from.sampleRate, skip = Math.round(0.05 * rate), over = Math.round(0.1 * rate), n = from.length - 2 * skip - over;
+  if (n < 2 * over) return from;
+  const to = ctx.createBuffer(from.numberOfChannels, n, rate);
+  for (let c = 0; c < from.numberOfChannels; c++) {
+    const a = from.getChannelData(c), b = to.getChannelData(c);
+    b.set(a.subarray(skip, skip + n));
+    for (let i = 0; i < over; i++) {
+      const t = (i / over) * Math.PI * 0.5;
+      b[i] = a[skip + i]! * Math.sin(t) + a[skip + n + i]! * Math.cos(t);
+    }
+  }
+  return to;
 }
 
 /**
@@ -212,10 +245,13 @@ export class SoundSystem {
   private master: GainNode | null = null;
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly loops = new Map<LoopId, LoopChannel>();
-  private railGainNode: GainNode | null = null;
-  private railOscA: OscillatorNode | null = null;
-  private railOscB: OscillatorNode | null = null;
-  private railFilter: BiquadFilterNode | null = null;
+  /** Everything that goes on and on: a landing pushes it down for a moment, so the hit is heard. */
+  private bed: GainNode | null = null;
+  /** The snow under the board, as of the last frame. */
+  private surface: SurfaceType = 'powder';
+  /** Takes turns between two takes of the same hit. */
+  private take = false;
+  private readonly landing = {} as LandingMix;
   private loading = false;
   private loaded = false;
   private _muted = false;
@@ -244,13 +280,7 @@ export class SoundSystem {
       this.playOneShot('takeoff', e.popped ? 0.55 : 0.34, e.popped ? 1.06 : 0.94, 5200);
     });
     bus.on('land', (e) => {
-      const imp = clamp(e.impactSpeed, 0.5, 14);
-      const norm = clamp(imp / 9, 0.15, 1);
-      if (imp >= 4.8 || e.grade === 'sketchy') {
-        this.playOneShot('landHeavy', 0.35 + norm * 0.55, 0.92 + Math.random() * 0.1, 3800 + norm * 3200);
-      } else {
-        this.playOneShot('landStomp', 0.25 + norm * 0.52, 0.96 + Math.random() * 0.1, 4200 + norm * 2500);
-      }
+      this.land(e.impactSpeed, e.airTime, e.grade === 'sketchy');
     });
     bus.on('edgeSave', (e) => {
       this.playOneShot('takeoff', 0.22 + 0.28 * clamp(e.peak, 0, 1), 0.82, 3200);
@@ -262,13 +292,17 @@ export class SoundSystem {
       this.playOneShot('landHeavy', 0.82, 0.84, 3400);
     });
     bus.on('railLock', (e) => {
-      this.playRailClank(e.kind === 'rail' ? 1 : 0.45);
+      this.railOn(e.surface === 'wood', 1);
+    });
+    bus.on('railExit', () => {
+      if (this.railWood) this.layer('takeoff', 0.3, 0.8, 1800);
+      else this.layer('railOff', 0.5, 0.95 + Math.random() * 0.1, 9000);
     });
     // The boots hammered back into the bindings: a deep thud with the click of the board on top.
     bus.on('strapIn', (e) => {
       const big = e.from !== 'Flamingo';
       this.playOneShot(big ? 'landHeavy' : 'landStomp', big ? 0.8 : 0.35, 1.05, 6000);
-      if (big) this.playRailClank(e.perfect ? 1 : 0.8);
+      if (big) this.railOn(false, e.perfect ? 0.8 : 0.6);
       if (e.perfect) this.playOneShot('landHeavy', 1, 0.7, 9000);
     });
   }
@@ -331,7 +365,9 @@ export class SoundSystem {
 
       this.master = this.ctx.createGain();
       this.master.gain.value = this._muted ? 0 : 0.9 * this._volume;
-      comp.connect(this.master);
+      this.bed = this.ctx.createGain();
+      comp.connect(this.bed);
+      this.bed.connect(this.master);
       this.master.connect(this.ctx.destination);
 
       for (const id of Object.keys(LOOP_FILES) as LoopId[]) {
@@ -351,29 +387,6 @@ export class SoundSystem {
         gain.connect(comp);
         this.loops.set(id, { source: null, filter, panner, gain });
       }
-
-      // Subtle resonant steel/box slide layer blended with snow scrape on park features.
-      this.railFilter = this.ctx.createBiquadFilter();
-      this.railFilter.type = 'bandpass';
-      this.railFilter.frequency.value = 620;
-      this.railFilter.Q.value = 4.5;
-      this.railGainNode = this.ctx.createGain();
-      this.railGainNode.gain.value = 0;
-      this.railOscA = this.ctx.createOscillator();
-      this.railOscB = this.ctx.createOscillator();
-      this.railOscA.type = 'triangle';
-      this.railOscB.type = 'sawtooth';
-      this.railOscA.frequency.value = 392;
-      this.railOscB.frequency.value = 587;
-      const oscMix = this.ctx.createGain();
-      oscMix.gain.value = 0.18;
-      this.railOscA.connect(oscMix);
-      this.railOscB.connect(oscMix);
-      oscMix.connect(this.railFilter);
-      this.railFilter.connect(this.railGainNode);
-      this.railGainNode.connect(comp);
-      this.railOscA.start();
-      this.railOscB.start();
     }
   }
 
@@ -405,7 +418,7 @@ export class SoundSystem {
           if (!res.ok || !this.ctx) return;
           const arr = await res.arrayBuffer();
           const buf = await this.ctx.decodeAudioData(arr);
-          this.buffers.set(key, buf);
+          this.buffers.set(key, BLENDED.has(key) ? blendLoop(this.ctx, buf) : buf);
         } catch {
           // Keep running gracefully if an asset fails to fetch offline.
         }
@@ -425,7 +438,7 @@ export class SoundSystem {
       src.buffer = buf;
       src.loop = true;
       // Trim LAME MP3 encoder lead-in/lead-out padding for 100% seamless gapless wraparound.
-      if (buf.duration > 0.25) {
+      if (buf.duration > 0.25 && !BLENDED.has(id)) {
         src.loopStart = 0.032;
         src.loopEnd = Math.max(0.15, buf.duration - 0.038);
       }
@@ -442,8 +455,15 @@ export class SoundSystem {
     const now = this.ctx.currentTime;
     if (now - this.lastShotAt < 0.035) return;
     this.lastShotAt = now;
+    this.layer(id, volume, rate, cutoffHz);
+  }
+
+  /** One clip, also several in the same moment; `from`: where in it to begin, s (the start of an MP3 is silent, so a hit would come late). */
+  private layer(id: ShotId, volume: number, rate: number, cutoffHz: number, from = 0.025): void {
+    if (!this.ctx || this.ctx.state !== 'running' || this._muted) return;
+    const now = this.ctx.currentTime;
     const buf = this.buffers.get(id);
-    if (!buf || !this.master) return;
+    if (!buf || !this.master || volume <= 0.01) return;
 
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
@@ -459,28 +479,43 @@ export class SoundSystem {
     src.connect(flt);
     flt.connect(g);
     g.connect(this.master);
-    src.start(now, 0.025); // skip MP3 encoder pre-delay so transient hits on frame 0
+    src.start(now, from);
   }
 
-  private playRailClank(metalness: number): void {
-    if (!this.ctx || this.ctx.state !== 'running' || !this.master || this._muted) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'triangle';
-    const baseF = metalness > 0.7 ? 740 : 280;
-    osc.frequency.setValueAtTime(baseF * 1.25, now);
-    osc.frequency.exponentialRampToValueAtTime(baseF, now + 0.09);
-    g.gain.setValueAtTime(0.22 * metalness + 0.08, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    osc.connect(g);
-    g.connect(this.master);
-    osc.start(now);
-    osc.stop(now + 0.15);
+  /** The board comes down on snow: what it lands in, over the clip from the footage. */
+  private land(impact: number, air: number, sketchy: boolean): void {
+    const m = landingMix(this.surface, impact, air, sketchy, this.landing);
+    this.take = !this.take;
+    const rate = 0.94 + Math.random() * 0.12;
+    this.layer(this.take ? 'landPowder1' : 'landPowder2', m.powder, rate, m.cutoff);
+    this.layer(this.take ? 'landFirm1' : 'landFirm2', m.firm, rate, m.cutoff);
+    this.layer('landBig', m.big, 0.95 + Math.random() * 0.1, 6000);
+    if (m.heavy) this.layer('landHeavy', m.footage, 0.92 + Math.random() * 0.1, 7000, HEAVY_HIT);
+    else this.layer('landStomp', m.footage, 0.96 + Math.random() * 0.1, 6700);
+    this.dip(m.dip);
+  }
+
+  /** The board comes down on steel or wood. */
+  private railOn(wood: boolean, strength: number): void {
+    this.take = !this.take;
+    if (wood) this.layer('woodOn', 0.85 * strength, 0.92 + Math.random() * 0.16, 7000);
+    else this.layer(this.take ? 'railOn1' : 'railOn2', 0.75 * strength, 0.95 + Math.random() * 0.1, 12000);
+    this.dip(0.3 * strength);
+  }
+
+  /** Wind and slide step back by `much` for a tenth of a second. */
+  private dip(much: number): void {
+    if (!this.ctx || this.ctx.state !== 'running' || !this.bed) return;
+    const g = this.bed.gain, now = this.ctx.currentTime;
+    g.cancelScheduledValues(now);
+    g.setTargetAtTime(1 - much, now, 0.008);
+    g.setTargetAtTime(1, now + 0.1, 0.14);
   }
 
   /** Reused every frame by update(). */
   private readonly mix = {} as SoundMixTargets;
+  private readonly rail = {} as RailMix;
+  private railWood = false;
 
   private apply(id: LoopId, t: number, gain: number, rate: number, cutoff: number, pan = 0): void {
     const ch = this.loops.get(id);
@@ -494,6 +529,8 @@ export class SoundSystem {
 
   /** Update continuous audio stems each render frame. */
   update(state: RideAudioState): void {
+    this.surface = state.surface;
+    if (state.rail) this.railWood = state.railSurface === 'wood';
     if (!this.ctx || this.ctx.state !== 'running') return;
     const mix = computeSoundMix(state, this.mix);
     const t = this.ctx.currentTime;
@@ -504,12 +541,9 @@ export class SoundSystem {
     this.apply('crud', t, mix.crudGain, mix.crudRate, 4600);
     this.apply('wind', t, mix.windGain, mix.windRate, mix.windCutoff);
 
-    if (this.railGainNode && this.railFilter && this.railOscA && this.railOscB) {
-      const isRail = state.rail === 'rail';
-      this.railGainNode.gain.setTargetAtTime(mix.railGain, t, 0.03);
-      this.railFilter.frequency.setTargetAtTime((isRail ? 920 : 410) * mix.railPitch, t, 0.04);
-      this.railOscA.frequency.setTargetAtTime((isRail ? 430 : 195) * mix.railPitch, t, 0.05);
-      this.railOscB.frequency.setTargetAtTime((isRail ? 648 : 292) * mix.railPitch, t, 0.05);
-    }
+    const r = railMix(state, this.rail);
+    this.apply('railScrape', t, r.scrape, r.rate, r.cutoff);
+    this.apply('railRing', t, r.ring, 1, r.ringCutoff);
+    this.apply('woodSlide', t, r.wood, r.rate, r.cutoff);
   }
 }

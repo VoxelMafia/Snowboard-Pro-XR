@@ -1,7 +1,7 @@
 import { makeGroundGlow } from './render/BoardModel';
 import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
-import { warmBehind } from './render/WarmShaders';
+import { warmBehind, warmScene } from './render/WarmShaders';
 import * as THREE from 'three';
 import { DESKTOP } from './app/Desktop';
 import { Radio, stationAfter } from './audio/Radio';
@@ -18,7 +18,7 @@ import { TouchControls, wantsTouch } from './input/TouchControls';
 import { VirtualTestDriver } from './input/VirtualTestDriver';
 import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
-import { ARCADE_PHYSICS, SnowboardPhysics } from './physics/SnowboardPhysics';
+import { ARCADE_PHYSICS, SnowboardPhysics, STRONG_TURNS } from './physics/SnowboardPhysics';
 import { shadeContact } from './render/ContactShade';
 import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
 import { DayCycle } from './living/DayCycle';
@@ -62,7 +62,7 @@ import { MomentCue } from './render/MomentCue';
 import { GrindFx } from './render/GrindFx';
 import { FirstPersonRig } from './render/FirstPersonRig';
 import { TrickView, parseTrickCam } from './render/TrickView';
-import { ChaseCamera, CLOSE_CHASE, DEFAULT_CHASE } from './render/ChaseCamera';
+import { ChaseCamera, CLOSE_CHASE, DEFAULT_CHASE, STRONG_CHASE } from './render/ChaseCamera';
 import { RiderModel } from './render/RiderModel';
 import { swingCloth } from './render/ClothSwing';
 import { RiderShadow } from './render/RiderShadow';
@@ -162,6 +162,8 @@ const settings = new Settings(browserStore());
 const autoPop = new AutoPop();
 /** Spins and flips are wound up in the crouch and thrown from the take-off (?throw=0: driven in the air, as before). */
 const throws = params.get('throw') !== '0', setupCarve = new SetupCarve();
+/** ?turns=1: strong turns, on trial (Darius compares them with today's): quicker onto the edge, tighter and harder at speed. */
+const strongTurns = params.get('turns') === '1';
 autoPop.cleanAir = !autopilotMode && !virtualDriverMode;
 /** Where the rider is and how the ride stands: all that the parts of the game share about it. */
 const ride = new Ride();
@@ -209,12 +211,13 @@ addEventListener('keydown', (e) => {
 });
 /** The snow, with the lift terminals' decks to ride on laid over it (sources set once the lifts exist). */
 const rideGround = new DeckGround(terrain);
-const physics = new SnowboardPhysics(rideGround, ARCADE_PHYSICS, bus, features, features);
+const physics = new SnowboardPhysics(rideGround, strongTurns ? STRONG_TURNS : ARCADE_PHYSICS, bus, features, features);
 const rockWalls = rideGround.rock = physics.ragdoll.rock = new RockWalls(features, spline, (s, l) => terrain.heightLocal(s, l));
 const buildings = makeBuildings({ rideGround, terrain, features, physics, bus });
 const input = createInput();
 const desktop = new DesktopController();
 desktop.throws = throws;
+desktop.strongTurns = strongTurns;
 /** Phones and tablets: a pad drawn on the glass, read as the pad (?touch=1 shows it anywhere). */
 const touch = !tooling && wantsTouch(params) ? new TouchControls() : null;
 const virtualDriver = virtualDriverMode ? new VirtualTestDriver(physics, spline, features, bus, terrain) : null;
@@ -343,6 +346,14 @@ const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, 
   laid: seed === START_SEED && world.shape && !trialsFrom(params).winds && params.get('laid') !== '0' ? startSections : '',
 });
 const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
+// The snow's shaders are what a first visit waits for longest: asked for here, the driver makes them while the rest of the
+// game is put together (app/Start asks again with everything else, and finds them under way). Only once all that is written
+// into them is set (MountainAir adds the sea of clouds): asked for sooner it would be another shader, made for nothing.
+{
+  const snow = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])], on = { hide: false, atOnce: true };
+  void (post ? post.warm(snow, false, on) : warmScene(renderer, scene, camera, null, snow, false, on)).catch(console.error);
+  performance.mark('start: snow asked');
+}
 const rig = new FirstPersonRig(camera);
 // The first-person view turns with spins and flips (menu: View in spins and flips; ?trickcam=full|spins|off wins).
 const trickView = new TrickView();
@@ -359,6 +370,7 @@ const ownShade = safeLevel < 1 ? new RiderShadow(quality.name === 'quest' ? 512 
 if (ownShade) { rig.pov.castInto(ownShade); void riderModel.ready.then(() => riderModel.castInto(ownShade)); }
 // Near and calm, with a bird's-eye view of the landing in big airs. ?camera=classic: the wide one from before.
 const chase = new ChaseCamera(params.get('camera') === 'classic' ? DEFAULT_CHASE : CLOSE_CHASE);
+if (strongTurns) Object.assign(chase.cfg, STRONG_CHASE);
 if (quality.name !== 'desktop' && !phone) chase.cfg.throughTrees = false;
 const firstPersonParent = camera.parent!;
 let firstPersonFov = camera.fov;
@@ -425,6 +437,7 @@ const xr = new XRMode(renderer, camera, rig.hud, quality, () => { sound.wake(); 
   if (useMenu) { flow.begin(false); openMenu(); } else beginSitting();
 });
 xr.input.throws = throws;
+xr.input.strong = strongTurns;
 scene.add(xr.rig.dolly);
 if (ownShade) xr.rig.body.castInto(ownShade);
 carSave.bindHeadset(xr.manager.head);
@@ -1160,7 +1173,9 @@ function renderFrame(alpha: number): void {
   a.speed = physics.pace; a.grounded = s.grounded; a.holding = s.holding; a.crashed = s.crashed;
   a.crashSlideSpeed = physics.crash.slideSpeed; a.runOver = ride.over; a.edgeAngle = s.edgeAngle;
   a.slipAngle = physics.lastSlip; a.carving = physics.lastCarving; a.surface = gs.surface;
-  a.chatter = physics.chatter; a.wobble = physics.wobble; a.rail = s.rail ? s.rail.rail.kind : null; a.veil = flow.veil;
+  a.chatter = physics.chatter; a.wobble = physics.wobble; a.rail = s.rail ? s.rail.rail.kind : null;
+  if (s.rail) { a.railSurface = s.rail.rail.surface; a.railSpeed = s.rail.speed; a.railAcross = Math.max(Math.abs(Math.sin(s.rail.yaw)), Math.abs(s.rail.touch) * 1.6); }
+  a.veil = flow.veil;
   if (onSled) { a.edgeAngle = a.slipAngle = a.chatter = a.wobble = 0; a.carving = false; }
   sound.update(a);
 

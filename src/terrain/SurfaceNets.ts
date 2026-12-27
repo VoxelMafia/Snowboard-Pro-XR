@@ -57,6 +57,38 @@ const EDGE_REACH = 0.75, LIP_REACH = 1.3;
 /** From where `edge` is this much the side beyond a sharp edge has its own slope and no more of the edge's rounding, m. */
 const EDGE_ROUND = 2;
 
+/** How many sheets of surface one cell can hold. */
+const SHEETS = 4;
+/**
+ * Which sheet of the surface each of a cell's 12 edges is crossed by, for every one of the 256 ways its 8 corners can lie in
+ * snow or air (bit set: snow): 0..3, or -1 where the edge is not crossed. A wall thinner than a cell has two sheets in it, and
+ * each needs a vertex of its own: with one for both, the wall's sides hung on the same points and stuck out through each other.
+ * Corner q lies at (q & 1, q >> 1 & 1, q >> 2) in s, l and height; the edges are numbered as in `lay`.
+ */
+const SHEET_OF: Int8Array = (() => {
+  const out = new Int8Array(256 * 12).fill(-1);
+  const ends = Array.from({ length: 12 }, (_, e): readonly [number, number] => {
+    const u = e & 1, v = (e >> 1) & 1, from = e < 4 ? u * 2 + v * 4 : e < 8 ? u + v * 4 : u + v * 2;
+    return [from, from + (1 << (e >> 2))];
+  });
+  // Each face's edges: those with both ends on it.
+  const faces = Array.from({ length: 6 }, (_, f) => { const on = (q: number): boolean => ((q >> (f >> 1)) & 1) === (f & 1); return ends.flatMap(([a, b], e) => (on(a) && on(b) ? [e] : [])); });
+  for (let c = 0; c < 256; c++) {
+    const snow = (q: number): boolean => ((c >> q) & 1) === 1, root = Array.from({ length: 12 }, (_, e) => e);
+    const top = (e: number): number => (root[e] === e ? e : top(root[e]!));
+    const cut = (e: number): boolean => snow(ends[e]![0]) !== snow(ends[e]![1]);
+    for (const face of faces) {
+      const x = face.filter(cut);
+      if (x.length === 2) root[top(x[0]!)] = top(x[1]!);
+      // (snow at two corners across from each other: it holds together, and the surface goes round each corner of air)
+      if (x.length === 4) for (const e of x) for (const g of x) if (e < g && ends[e]!.some((q) => !snow(q) && ends[g]!.includes(q))) root[top(e)] = top(g);
+    }
+    const seen: number[] = [];
+    for (let e = 0; e < 12; e++) if (cut(e)) { const r = top(e); if (!seen.includes(r)) seen.push(r); out[c * 12 + e] = seen.indexOf(r); }
+  }
+  return out;
+})();
+
 export const smooth01 = (x: number): number => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
 const W = new Float64Array(2);
@@ -66,7 +98,6 @@ export abstract class SurfaceNets {
   private field = new Float32Array(0);
   private pure = new Uint8Array(0);
   private cellVert = new Int32Array(0);
-  private colH = new Float64Array(0);
   private readonly tri = new Int32Array(6);
   private readonly P = new Float64Array(3);
   private readonly D = new Float64Array(6);
@@ -82,6 +113,11 @@ export abstract class SurfaceNets {
 
   /** Are there places where the ice is thinner than a cell? There a triangle is laid to be seen from both sides. */
   protected thin = false;
+  /**
+   * Are there walls only centimetres thin? A corner lands on either side of such a one, so it has one corner a cell for both,
+   * and each triangle that folds over is turned round on its own.
+   */
+  protected blades = false;
   /** The field at (s, l, y') with the base h there: positive in snow and ice, negative in air. */
   protected abstract F(s: number, l: number, yr: number, h: number): number;
   /** Is the field f at y' just the plain base's? Between such points the grid's own vertices stand. */
@@ -107,10 +143,9 @@ export abstract class SurfaceNets {
     const NA = A1 - A0 + 3, NB = B1 - B0 + 3, NM = M1 - M0 + 1;
     const n = NA * NB * NM;
     if (this.field.length < n) { this.field = new Float32Array(n); this.pure = new Uint8Array(n); }
-    if (this.colH.length < NA * NB) this.colH = new Float64Array(NA * NB);
-    const nc = (NA - 1) * (NB - 1) * (NM - 1);
+    const nc = (NA - 1) * (NB - 1) * (NM - 1) * SHEETS;
     if (this.cellVert.length < nc) this.cellVert = new Int32Array(nc);
-    const field = this.field, pure = this.pure, colH = this.colH, cellVert = this.cellVert;
+    const field = this.field, pure = this.pure, cellVert = this.cellVert;
     const sOf = (la: number): number => (I0 + A0 - 1 + la - 0.5) * cell;
     const lOf = (lb: number): number => (J0 + B0 - 1 + lb - 0.5) * cell;
     const yOf = (lm: number): number => (M0 + lm + 0.5) * dz;
@@ -119,7 +154,6 @@ export abstract class SurfaceNets {
       const s = sOf(la);
       for (let lb = 0; lb < NB; lb++) {
         const l = lOf(lb), h = this.height(s, l);
-        colH[la * NB + lb] = h;
         for (let lm = 0; lm < NM; lm++) {
           const yr = yOf(lm), f = this.F(s, l, yr, h), k = (la * NB + lb) * NM + lm;
           field[k] = f;
@@ -149,9 +183,11 @@ export abstract class SurfaceNets {
     let overflow = false;
     const sample = (la: number, lb: number, lm: number): number => field[(la * NB + lb) * NM + lm]!;
 
-    // The vertex of cell (node i, j; level m) in lattice-sample terms: la = i - A0 + 1, lb = j - B0 + 1.
-    const vertexOf = (la: number, lb: number, lm: number): number => {
-      const c = (la * (NB - 1) + lb) * (NM - 1) + lm;
+    // The vertex of cell (node i, j; level m) for the sheet that crosses its edge `by`, in lattice-sample terms: la = i - A0 + 1, lb = j - B0 + 1.
+    const vertexOf = (la: number, lb: number, lm: number, by: number): number => {
+      let kind = 0;
+      for (let q = 0; q < 8; q++) if (sample(la + (q & 1), lb + ((q >> 1) & 1), lm + (q >> 2)) > 0) kind |= 1 << q;
+      const sheet = this.blades ? 0 : SHEET_OF[kind * 12 + by]!, c = ((la * (NB - 1) + lb) * (NM - 1) + lm) * SHEETS + sheet;
       const got = cellVert[c]!;
       if (got !== -2) return got;
       const i = la + A0 - 1, j = lb + B0 - 1;
@@ -166,20 +202,21 @@ export abstract class SurfaceNets {
       // Surface Nets: the mean of the cell's edge crossings.
       let cs = 0, cl = 0, cy = 0, cn = 0;
       for (let e = 0; e < 12; e++) {
+        const on = SHEET_OF[kind * 12 + e]!;
+        if (on < 0 || (on !== sheet && !this.blades)) continue;
         const axis = e >> 2, u = e & 1, v = (e >> 1) & 1;
         let a0: number, b0: number, m0: number, a1: number, b1: number, m1: number;
         if (axis === 0) { a0 = 0; a1 = 1; b0 = b1 = u; m0 = m1 = v; }
         else if (axis === 1) { b0 = 0; b1 = 1; a0 = a1 = u; m0 = m1 = v; }
         else { m0 = 0; m1 = 1; a0 = a1 = u; b0 = b1 = v; }
         const f0 = sample(la + a0, lb + b0, lm + m0), f1 = sample(la + a1, lb + b1, lm + m1);
-        if ((f0 > 0) === (f1 > 0)) continue;
         const w = f0 / (f0 - f1);
         cs += a0 + (a1 - a0) * w; cl += b0 + (b1 - b0) * w; cy += m0 + (m1 - m0) * w; cn++;
       }
-      if (cn === 0) { cellVert[c] = -1; return -1; }
       if (verts >= cap) { overflow = true; cellVert[c] = -1; return -1; }
       const s = sOf(la + cs / cn), l = lOf(lb + cl / cn), yr = yOf(lm + cy / cn);
-      const sharp = this.ontoEdge(s, l, yr, cell), P = sharp ? this.P : this.project(s, l, yr, cell * 0.5);
+      const sharp = this.ontoEdge(s, l, yr, cell),
+        P = sharp ? this.P : this.project(s, l, yr, cell * 0.5);
       const v = t.base + verts++;
       twin[v - t.base] = sharp ? 0 : -1;
       this.writeVertex(t, out, v, P[0]!, P[1]!, P[2]!);
@@ -189,28 +226,21 @@ export abstract class SurfaceNets {
     };
 
     const tri = this.tri;
-    const P0 = new Float64Array(3), P1 = new Float64Array(3);
-    const latticePoint = (la: number, lb: number, lm: number, o: Float64Array): void => {
-      const s = sOf(la), l = lOf(lb);
-      this.toWorldXZ(s, l, W);
-      o[0] = W[0]!; o[1] = colH[la * NB + lb]! + yOf(lm); o[2] = W[1]!;
-    };
-    /** One quad v0 v1 v2 v3 (cyclic) across a crossed lattice edge, facing from snow into air. */
-    const quad = (v0: number, v1: number, v2: number, v3: number, solidFirst: boolean,
-      la0: number, lb0: number, lm0: number, la1: number, lb1: number, lm1: number): void => {
+    /**
+     * One quad v0 v1 v2 v3 across a crossed lattice edge, facing from snow into air: laid in this order when the edge's first end
+     * is in the snow, else turned round. That order alone says which way it faces, however it is bent: so any two triangles
+     * agree at the edge they share, and the surface has no hole that a wrongly turned one would leave. (Not so with `blades`.)
+     */
+    const quad = (v0: number, v1: number, v2: number, v3: number, solidFirst: boolean): void => {
       if (v0 < 0 || v1 < 0 || v2 < 0 || v3 < 0) return;
       if (tris * 3 + 6 > maxIdx) { overflow = true; return; }
-      latticePoint(la0, lb0, lm0, P0); latticePoint(la1, lb1, lm1, P1);
-      const sgn = solidFirst ? 1 : -1;
-      const ax = (P1[0]! - P0[0]!) * sgn, ay = (P1[1]! - P0[1]!) * sgn, az = (P1[2]! - P0[2]!) * sgn;
-      // Facing from snow into air by the quad as a whole (its diagonals' cross), wound to match.
       const pos = out.pos, nrm = out.normal;
       const cross = (a0: number, a1: number, b0: number, b1: number, rx: number, ry: number, rz: number): number => {
         const dx = pos[a1 * 3]! - pos[a0 * 3]!, dy = pos[a1 * 3 + 1]! - pos[a0 * 3 + 1]!, dz = pos[a1 * 3 + 2]! - pos[a0 * 3 + 2]!;
         const ex = pos[b1 * 3]! - pos[b0 * 3]!, ey = pos[b1 * 3 + 1]! - pos[b0 * 3 + 1]!, ez = pos[b1 * 3 + 2]! - pos[b0 * 3 + 2]!;
         return (dy * ez - dz * ey) * rx + (dz * ex - dx * ez) * ry + (dx * ey - dy * ex) * rz;
       };
-      if (cross(v0, v2, v1, v3, ax, ay, az) < 0) { const k = v1; v1 = v3; v3 = k; }
+      if (!solidFirst) { const k = v1; v1 = v3; v3 = k; }
       /** Twice the area of triangle p q r. */
       const area = (p: number, q: number, r: number): number => {
         const dx = pos[q * 3]! - pos[p * 3]!, dy = pos[q * 3 + 1]! - pos[p * 3 + 1]!, dz = pos[q * 3 + 2]! - pos[p * 3 + 2]!;
@@ -238,21 +268,20 @@ export abstract class SurfaceNets {
         return cross(p, q, p, r, NC[0]!, NC[1]!, NC[2]!);
       };
       // The grid's own split (v0 v1 v3, v1 v2 v3), unless one of its triangles folds over into the
-      // snow: then the other diagonal; and a triangle that folds either way is turned round on its
-      // own. (A folded triangle is culled from the tunnel side and showed as a hole in its wall.)
+      // snow and none does with the other diagonal.
       const gridOk = face(v0, v1, v3) > 0 && face(v1, v2, v3) > 0;
       if (!gridOk && face(v0, v1, v2) > 0 && face(v0, v2, v3) > 0) {
         tri[0] = v0; tri[1] = v1; tri[2] = v2; tri[3] = v0; tri[4] = v2; tri[5] = v3;
       } else {
         tri[0] = v0; tri[1] = v1; tri[2] = v3; tri[3] = v1; tri[4] = v2; tri[5] = v3;
-        if (!gridOk) {
+        if (!gridOk && this.blades) {
           if (face(v0, v1, v3) < 0) { tri[1] = v3; tri[2] = v1; }
           if (face(v1, v2, v3) < 0) { tri[4] = v3; tri[5] = v2; }
         }
       }
       for (let q = 0; q < 6; q++) idx[tris * 3 + q] = tri[q]!;
       tris += 2;
-      // (thin ice: a cell with both its faces in it has one vertex for the two, and no triangle there has a right side)
+      // (thin ice, whose corners disagree about which way is out: no triangle there has a right side)
       if (this.thin) for (let q = 0; q < 6; q += 3) {
         const p = tri[q]!, r = tri[q + 1]!, w = tri[q + 2]!;
         if (tris * 3 + 3 > maxIdx || Math.hypot(nrm[p * 3]! + nrm[r * 3]! + nrm[w * 3]!, nrm[p * 3 + 1]! + nrm[r * 3 + 1]! + nrm[w * 3 + 1]!, nrm[p * 3 + 2]! + nrm[r * 3 + 2]! + nrm[w * 3 + 2]!) > THIN) continue;
@@ -271,8 +300,7 @@ export abstract class SurfaceNets {
             const f0 = sample(la, lb, lm), f1 = sample(la, lb, lm + 1);
             if ((f0 > 0) === (f1 > 0)) continue;
             // Cells round it: (a-1, b-1) (a-1, b) (a, b) (a, b-1), the grid's a, b, e, d.
-            quad(vertexOf(la - 1, lb - 1, lm), vertexOf(la - 1, lb, lm), vertexOf(la, lb, lm), vertexOf(la, lb - 1, lm),
-              f0 > 0, la, lb, lm, la, lb, lm + 1);
+            quad(vertexOf(la - 1, lb - 1, lm, 11), vertexOf(la - 1, lb, lm, 9), vertexOf(la, lb, lm, 8), vertexOf(la, lb - 1, lm, 10), f0 > 0);
           }
         }
       }
@@ -286,15 +314,13 @@ export abstract class SurfaceNets {
           if (lb >= 1 && a >= 0 && a <= ns - 2 && b >= 1 && b <= nl - 1) {
             const f0 = sample(la, lb, lm), f1 = sample(la + 1, lb, lm);
             if ((f0 > 0) !== (f1 > 0)) {
-              quad(vertexOf(la, lb - 1, lm - 1), vertexOf(la, lb, lm - 1), vertexOf(la, lb, lm), vertexOf(la, lb - 1, lm),
-                f0 > 0, la, lb, lm, la + 1, lb, lm);
+              quad(vertexOf(la, lb - 1, lm - 1, 3), vertexOf(la, lb - 1, lm, 1), vertexOf(la, lb, lm, 0), vertexOf(la, lb, lm - 1, 2), f0 > 0);
             }
           }
           if (la >= 1 && a >= 1 && a <= ns - 1 && b >= 0 && b <= nl - 2) {
             const f0 = sample(la, lb, lm), f1 = sample(la, lb + 1, lm);
             if ((f0 > 0) !== (f1 > 0)) {
-              quad(vertexOf(la - 1, lb, lm - 1), vertexOf(la, lb, lm - 1), vertexOf(la, lb, lm), vertexOf(la - 1, lb, lm),
-                f0 > 0, la, lb, lm, la, lb + 1, lm);
+              quad(vertexOf(la - 1, lb, lm - 1, 7), vertexOf(la, lb, lm - 1, 6), vertexOf(la, lb, lm, 4), vertexOf(la - 1, lb, lm, 5), f0 > 0);
             }
           }
         }

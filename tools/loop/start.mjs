@@ -1,18 +1,31 @@
-// node tools/loop/start.mjs <runs> <name=dist> [<name=dist> ...] [--query=...] [--size=1920x1080] [--ready]
+// node tools/loop/start.mjs <runs> <name=dist> [<name=dist> ...] [--query=...] [--size=1920x1080] [--ready] [--later]
 // Where the time of a first visit goes: each build started <runs> times, in turn, in a fresh profile with every shader new.
+// --later: of a later visit instead, in a profile that was there twice before (compiled code and shaders are kept by then).
 // The middle of the runs, ms from opening the page: code run, shaders, snow and hits ready, live, and the last freeze after it.
 // A name with "+hidden" at its end keeps the loading screen from being drawn. --ready lists the slowest shaders of each build's last run.
-import { launch, serve } from './browser.mjs';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { launch, serve, visit } from './browser.mjs';
 const flags = process.argv.slice(2).filter((a) => a.startsWith('--')), [runs, ...builds] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const flag = (k, d) => flags.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d, [width, height] = flag('size', '1920x1080').split('x').map(Number);
-const all = builds.map((b) => ({ name: b.slice(0, b.indexOf('=')), srv: serve(b.slice(b.indexOf('=') + 1)), runs: [], slow: [] }));
+const all = builds.map((b) => ({ name: b.slice(0, b.indexOf('=')), srv: serve(b.slice(b.indexOf('=') + 1)), runs: [], slow: [], dir: '' }));
+const later = flags.includes('--later');
+if (later) for (const one of all) {
+  one.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'start-'));
+  for (let n = 0; n < 2; n++) {
+    const c = await visit(one.dir, { width, height }), p = await c.newPage();
+    await p.goto(`http://localhost:${one.srv.address().port}/?${flag('query', '')}`);
+    await p.waitForFunction(() => performance.getEntriesByName('start: live').length, null, { timeout: 60000, polling: 100 });
+    await p.waitForTimeout(12000); // (the shaders of the headset and of things further on come after the start)
+    await c.close();
+  }
+}
 for (let n = 0; n < +runs; n++) for (const one of n % 2 ? [...all].reverse() : all) {
-  const b = await launch(), p = await b.newPage({ viewport: { width, height } });
+  const b = later ? await visit(one.dir, { width, height }) : await launch(), p = await b.newPage(later ? {} : { viewport: { width, height } });
   p.on('pageerror', (e) => console.log(one.name, 'page error:', e.message));
-  await p.addInitScript(({ mark, hidden }) => {
+  await p.addInitScript(({ mark, hidden, later }) => {
     // (the graphics driver keeps compiled shaders of its own on disk: a number of this run's in every shader makes them all new)
     const P = WebGL2RenderingContext.prototype, src = P.shaderSource, link = P.linkProgram, S = window.__s = { gaps: [], progs: [], live: 0 }, pend = [];
-    P.shaderSource = function (sh, text) {
+    if (!later) P.shaderSource = function (sh, text) {
       const end = text.lastIndexOf('}'), vert = this.getShaderParameter(sh, this.SHADER_TYPE) === this.VERTEX_SHADER;
       src.call(this, sh, text.slice(0, end) + (vert ? `\nif (gl_Position.x == ${mark}) gl_Position.y += 1.0;\n` : `\nif (gl_FragCoord.x == -${mark}) discard;\n`) + text.slice(end));
     };
@@ -21,7 +34,7 @@ for (let n = 0; n < +runs; n++) for (const one of n % 2 ? [...all].reverse() : a
     if (hidden) addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '#start { display: none !important }' })));
     let last = 0; const tick = () => { const t = performance.now(); if (last && t - last > 50) S.gaps.push([Math.round(last), Math.round(t - last)]); last = t;
       if (!S.live && [...document.querySelectorAll('canvas')].some((c) => c.style.opacity === '1')) S.live = Math.round(t); requestAnimationFrame(tick); }; requestAnimationFrame(tick);
-  }, { mark: (1e4 + Math.random() * 1e6).toFixed(3), hidden: one.name.endsWith('+hidden') });
+  }, { mark: (1e4 + Math.random() * 1e6).toFixed(3), hidden: one.name.endsWith('+hidden'), later });
   await p.goto(`http://localhost:${one.srv.address().port}/?${flag('query', '')}`);
   await p.waitForFunction(() => window.__s.live, null, { timeout: 60000, polling: 100 });
   await p.waitForTimeout(+flag('after', '7000'));
@@ -38,4 +51,5 @@ for (const one of all) {
   console.log(one.name.padEnd(16), Object.keys(one.runs.at(-1)).map((k) => `${k} ${mid(one.runs.map((r) => r[k] ?? 0))}`).join(' | '));
   if (flags.includes('--ready')) console.log(one.slow.sort((x, y) => y[1] - y[0] - x[1] + x[0]).slice(0, 25).map((x) => `   ${x[1] - x[0]} ms, asked ${x[0]}, ready ${x[1]}, ${x[2] || '?'}, ${x[3]} long`).join('\n'));
   one.srv.close();
+  if (later) fs.rmSync(one.dir, { recursive: true, force: true });
 }
