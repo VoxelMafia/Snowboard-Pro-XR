@@ -38,6 +38,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Flying the helicopter yourself | `src/app/Flying.ts` | |
 | The helicopter behind the menu and on the way down, its board in the headset | `src/app/HeliMenu.ts` | |
 | What lives beside the ride: running snow, sleds and snowcat, lifts, tunnel lamps, ice walls, northern lights | `src/app/Scenery.ts` | |
+| Off the board: walking, throwing, knocked over | `src/app/Walking.ts` (the walker: `src/foot`) | |
 | Looking about with the mouse, and steering by it | `src/app/Looking.ts` (the headset: `src/vr`) | |
 | Friends: what is sent, bumping, the jump to a friend | `src/app/Friends.ts` (`crew` in main.ts) | |
 | Snow thrown up, ripples, sparks, the track the board cuts | `src/app/SnowThrown.ts` | |
