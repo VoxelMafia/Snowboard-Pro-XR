@@ -28,7 +28,7 @@ const WEB_ONLY = ['rider.html', 'models.html', 'models/rider.glb', 'sw.js', 'man
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.cpSync(nwjs, out, { recursive: true, filter: (f) => !/[\\/](chromedriver|nwjc)\.exe$/.test(f) });
-execFileSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--mode', 'desktop', '--base', '/', '--outDir', game], { cwd: root, stdio: 'inherit' });
+execFileSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--mode', 'desktop', '--base', '/', '--outDir', game], { cwd: root, stdio: 'inherit', env: { ...process.env, OFFLINE: 'no' } });
 for (const f of WEB_ONLY) fs.rmSync(path.join(game, f), { recursive: true, force: true });
 fs.copyFileSync(path.join(here, 'icon.ico'), path.join(game, 'icon.ico'));
 fs.writeFileSync(path.join(game, 'shell.js'), `const LINKS = ${JSON.stringify(app.links)};\n${fs.readFileSync(path.join(here, 'shell.js'), 'utf8')}`);
