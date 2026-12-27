@@ -108,7 +108,7 @@ export class TileBaker {
   /** 1 for a vertex pulled in to its face's ridge line (its own triangles may have no area to light it by). */
   private readonly held: Uint8Array;
   private readonly w = new Float64Array(2);
-  private readonly edge = new Float32Array(3);
+  private readonly edge = new Float32Array(4);
   private readonly m4 = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly eul = new THREE.Euler();

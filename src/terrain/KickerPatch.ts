@@ -34,7 +34,7 @@ const FAR_TURN = 0.06, FAR_PACK = 0.08, FAR_DYE = 16;
 export const MAX_BOXES = 4;
 const W = new Float64Array(2);
 const W2 = new Float64Array(2);
-const E = new Float32Array(3);
+const E = new Float32Array(4);
 /** Two steps of 0.1 m that differ by more than this lie either side of an edge, m. */
 const BREAK = 0.12;
 

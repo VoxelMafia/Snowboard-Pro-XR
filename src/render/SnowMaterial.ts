@@ -8,7 +8,7 @@ import { SANDY, STRATA_GLSL, STRATA_LEVEL } from './StoneMaterial';
 import { snowCells, snowGrain, snowRipples } from './SnowGrain';
 import { CONTACT_GLSL, contactUniforms } from './ContactShade';
 import { DRAWN_GLSL, drawnUniforms, type DrawnTiles } from './DrawnTiles';
-import { DYE_SCALE } from '../terrain/Dye';
+import { DYE_RISE, DYE_SCALE } from '../terrain/Dye';
 import { FACE_STRIP } from '../terrain/MountainShape';
 import { SEA_GLSL, seaDefines, seaUniforms } from './CloudSea';
 
@@ -102,7 +102,7 @@ const NOISE_GLSL = /* glsl */ `
   #define vPiste abs(vPack)
   #define vSmooth smoothstep(0.0, 0.12, -vPack)
   // Where on a kicker (terrain/Dye, FeaturePlacer.kickerEdge): the way to its lip, to its side walls, and how much there is to mark.
-  varying vec3 vDye;
+  varying vec4 vDye;
   varying float vRock;
   varying vec2 vRelief; // x = concavity (+gully / -crest), y = wind/ridge exposure [0..1]
   varying vec3 vSnowWorld;
@@ -388,7 +388,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
   const detail = snowDetail;
   const trails = trail !== null;
   const old = best;
-  mat.customProgramCacheKey = () => `snow-v35-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
+  mat.customProgramCacheKey = () => `snow-v36-${detail ? 1 : 0}-${trails ? 1 : 0}-${old ? 1 : 0}${sea ? '-sea' : ''}${holes ? `-m${holes.length}` : ''}${under ? `-under${under.deep ? '-deep' : ''}` : ''}`;
   /** How far apart the track is read, m: never less than the patch's mesh can follow. */
   const trailStep = Math.max(0.12, patch?.step ?? 0);
   mat.onBeforeCompile = (shader) => {
@@ -425,12 +425,12 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\nattribute vec4 aDye;\n' + (under ? '' : PATCH_VERTEX_GLSL) + '#include <common>\nuniform float uTrailStep;\nvarying float vPack;\nvarying vec3 vDye;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;\nvarying vec2 vSnowNear;' + (sink ? TRAIL_VERTEX_GLSL : '') +
+        'attribute float aPiste;\nattribute float aRock;\nattribute vec2 aRelief;\nattribute vec4 aDye;\n' + (under ? '' : PATCH_VERTEX_GLSL) + '#include <common>\nuniform float uTrailStep;\nvarying float vPack;\nvarying vec4 vDye;\nvarying float vRock;\nvarying vec2 vRelief;\nvarying vec3 vSnowWorld;\nvarying vec3 vWorldGeoN;\nvarying vec2 vSnowSL;\nvarying vec2 vSnowNear;' + (sink ? TRAIL_VERTEX_GLSL : '') +
           (under ? '\nuniform float uSinkUnder;\n' + DRAWN_GLSL + (under.deep ? 'uniform float uHallRim;\n' + HALL_GLSL : '') : ''),
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvPack = aPiste;\nvDye = aDye.xyz;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
+        '#include <begin_vertex>\nvPack = aPiste;\nvDye = aDye;\nvRock = aRock;\nvRelief = aRelief;\nvSnowSL = uv * 4.0;\n' +
           // (A side of the mountain lies tens of kilometres across, where a float knows only steps of 8 mm: about a pixel close by,
           // and its slope from pixel to pixel came out as blocky speckle on the snow.)
           `vSnowNear = vec2(vSnowSL.x - ${FACE_STRIP}.0 * floor(vSnowSL.x / ${FACE_STRIP}.0 + 0.5), vSnowSL.y);\n` +
@@ -685,7 +685,21 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>
           // A kicker's side walls and cut face are lit as the flat cuts they are: smoothed over their corners, they looked melted.
-          if (vDye.z > 0.05 && dyeAt < 0.0 && dyeAt > -0.5) normal = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+          // (worked out from how high the wedge stands: where a wall runs out low, its two triangles to a step lie at different
+          // slants, and lit each by its own the wall's end was a row of teeth)
+          vec2 wallX = dFdx(vSnowWorld.xz), wallY = dFdy(vSnowWorld.xz);
+          vec4 inXY = vec4(dFdx(dyeTo), dFdy(dyeTo)); // (each by itself: at the corner of face and wall the smaller one changes over)
+          vec2 inX = dyeTo.x < dyeTo.y ? inXY.xz : inXY.yw;
+          vec3 wallFlat = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+          if (dyeAt < 0.0 && dyeAt > -0.5) {
+            float wallDet = wallX.x * wallY.y - wallX.y * wallY.x;
+            normal = wallFlat;
+            if (abs(wallDet) > 1e-12) {
+              vec2 rise = vec2(inX.x * wallY.y - inX.y * wallX.y, inX.y * wallX.x - inX.x * wallY.x) / wallDet * (vDye.w * ${(2 * DYE_RISE).toFixed(1)});
+              vec3 ground = normalize(vWorldGeoN);
+              normal = normalize((viewMatrix * vec4(ground.xz / max(ground.y, 0.2) - rise, 1.0, 0.0).xzyw).xyz);
+            }
+          }
         float trailCut = 0.0;
         float trailShade = 0.0;
         float trailRim = 0.0;
