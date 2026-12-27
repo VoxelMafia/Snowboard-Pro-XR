@@ -138,6 +138,7 @@ import { mountainWorld } from './sled/SledWorld';
 import { FLY_BUTTON, XRMode } from './vr/XRMode';
 import { XRSessionManager } from './vr/XRSessionManager';
 import { Arrival } from './app/Arrival';
+import { makeAvalanches } from './app/Avalanches';
 import { Ride } from './app/Ride';
 import { extraFiles, Extras } from './app/Extras';
 import type { Game } from './app/Game';
@@ -156,15 +157,8 @@ import { type HeliPeak, MARKS_KM } from './progress/Progress';
 import { MountainMap } from './app/MountainMap';
 import { SummitDecision } from './avalanche/SummitDecision';
 import { AvalancheUi } from './avalanche/AvalancheUi';
-import { SlabRelease, SwimMeter } from './avalanche/SlabRelease';
-import { Rescue, planBurial } from './avalanche/Rescue';
-import { RescueView } from './avalanche/RescueView';
-import { Rng } from './core/Rng';
-import { AvalancheFx, FX_DESKTOP, FX_QUEST } from './avalanche/AvalancheFx';
-import { lineAt } from './avalanche/LineChoice';
 import { makeSnowpack } from './avalanche/Snowpack';
-import { ZoneRisk, slideEndsRun, zoneTrigger, avalancheModes, SECTION, BAND_W } from './avalanche/ZoneRisk';
-import { triggerChance } from './avalanche/SlabRelease';
+import { type ZoneRisk, slideEndsRun, avalancheModes } from './avalanche/ZoneRisk';
 import { freeZoneOf } from './terrain/FreerideDesigner';
 import { findPad } from './input/GamepadInput';
 import { Crosshair } from './foot/Crosshair';
@@ -500,7 +494,7 @@ xr.onChoice = (what) => {
   xr.resume();
   // On from a standstill: a view that starts at speed out of the dark is the worst jolt there is.
   const s = physics.state;
-  if (!xr.riding || ride.atHeli || ride.over || flow.state !== 'run' || foot.active || s.crashed || s.holding || rescueHeld()) return;
+  if (!xr.riding || ride.atHeli || ride.over || flow.state !== 'run' || foot.active || s.crashed || s.holding || avalanches.held()) return;
   const y = s.position.y;
   getUpSpot(getUpWorld, ride.s, ride.l, 0, getUpGs, getUpAt, y);
   const h = spline.heading(getUpAt[0]!, getUpAt[1]!);
@@ -653,7 +647,7 @@ const hitCall = { trick: '', verdict: 'HIT', points: 0, time: 0 };
 scene.add(foot.mesh, foot.body, foot.arc, foot.snowmen.mesh, foot.snowmen.noses);
 foot.onHit = (vx, vy, vz, head) => {
   const s = physics.state;
-  if (s.crashed || ride.over || menu.open || liftRide.active || flow.dreaming || rescueHeld() || (flow.state !== 'run' && flow.state !== 'hold')) return;
+  if (s.crashed || ride.over || menu.open || liftRide.active || flow.dreaming || avalanches.held() || (flow.state !== 'run' && flow.state !== 'hold')) return;
   if (driving()) {
     // Off the snowmobile, which rolls on without a rider.
     const p = s.position, n = sledRide!.nose, speed = physics.speed;
@@ -689,7 +683,7 @@ function toggleFoot(): void {
     if (xr.active) comfort.blink();
     return;
   }
-  if (s.crashed || s.rail || !s.grounded || physics.speed > 1.5 || ride.over || flow.dreaming || rescueHeld() || saver.on || (flow.state !== 'run' && flow.state !== 'hold')) return;
+  if (s.crashed || s.rail || !s.grounded || physics.speed > 1.5 || ride.over || flow.dreaming || avalanches.held() || saver.on || (flow.state !== 'run' && flow.state !== 'hold')) return;
   foot.unstrap(rig.board, riderModel.root, s.position, xr.active ? yawOf(travel.x, travel.z) : ride.look);
   if (xr.active) comfort.blink();
 }
@@ -906,8 +900,7 @@ const veil = new DreamVeil();
 // Avalanche stage 1: the summit bulletin, the guided line choice and the debrief (?avy=0 turns it off).
 const briefing = avalancheModes(params).briefing;
 const avyDay = 0;
-let zoneWas = -1;
-/** Risk flags on the zones (created with the slope world below; the first sitting may run before it). */
+/** Risk flags on the zones (avalanches.zoneRisk, made at the end of this file; the first sitting begins before it). */
 let zoneRisk: ZoneRisk | null = null;
 const avalanche = params.get('avy') === '1' || !(autopilotMode || virtualDriverMode || params.has('start') || params.has('lat') || params.get('avy') === '0');
 const avyUi = new AvalancheUi();
@@ -1208,7 +1201,7 @@ const liftOff = new THREE.Vector4(), liftV = new THREE.Vector3(), liftF = new TH
 let liftFromS = 0, viewBeforeLift: 'first' | 'third' = 'third';
 /** Free to be taken along: riding the mountain for yourself. (Not in the calm VR ride, whose view stays close to the snow.) */
 function canLift(): boolean {
-  return flow.state === 'run' && !ride.over && !campaign.track && !ride.calm && !menu.open && !saver.on && !foot.active && !heliRide.active && !driving() && !summit.active && slide.phase === 'none' && !rescueHeld()
+  return flow.state === 'run' && !ride.over && !campaign.track && !ride.calm && !menu.open && !saver.on && !foot.active && !heliRide.active && !driving() && !summit.active && avalanches.slide.phase === 'none' && !avalanches.held()
     && !autopilotMode && !virtualDriverMode && !physics.state.crashed && !physics.state.rail && physics.state.grounded && !(xr.active && (!xr.riding || xr.stopped || xr.paused));
 }
 /** Set down somewhere else at once, behind a blink: nothing may follow from where the rider was. */
@@ -1297,8 +1290,8 @@ function driving(): boolean { return sledRide !== null && sledRide.active; }
 /** Not in the calm VR ride (it is as strong a motion as flying) nor on a track, nor while a slide runs. */
 function canDrive(): boolean {
   const s = physics.state;
-  return !ride.calm && !campaign.track && !ride.atHeli && !ride.over && !menu.open && !saver.on && !summit.active && !flow.dreaming && !heliRide.active && !liftRide.active && !rescueHeld()
-    && (flow.state === 'run' || flow.state === 'hold') && (slide.phase === 'none' || slide.phase === 'armed') && (foot.active || (!s.crashed && !s.rail && s.grounded && physics.speed < 5));
+  return !ride.calm && !campaign.track && !ride.atHeli && !ride.over && !menu.open && !saver.on && !summit.active && !flow.dreaming && !heliRide.active && !liftRide.active && !avalanches.held()
+    && (flow.state === 'run' || flow.state === 'hold') && (avalanches.slide.phase === 'none' || avalanches.slide.phase === 'armed') && (foot.active || (!s.crashed && !s.rail && s.grounded && physics.speed < 5));
 }
 /** The one within reach, or null. */
 function sledNear(): ParkedSled | null {
@@ -1313,7 +1306,7 @@ function takeSled(p: ParkedSled): void {
   tricks.bank();
   keepBest();
   ride.jumped = true; // (the way driven is no line to ride against)
-  if (slide.phase === 'armed') slide.reset();
+  if (avalanches.slide.phase === 'armed') avalanches.slide.reset();
   if (!xr.active) sledRide.cut(camera, origin);
   sledRide.take(p, rig.board, riderModel.root, renderPos, origin, xr.active);
   foot.end();
@@ -1491,7 +1484,7 @@ const loop = new GameLoop({
     }
     sledRide?.roll(dt);
     // On foot in a rescue, or walking about: the board is off, the walker is moved per frame.
-    if (rescueHeld() || foot.active) return;
+    if (avalanches.held() || foot.active) return;
     const fallen = physics.state.crashed;
     if (!fallen) {
       if (source === desktop && ride.mouse) {
@@ -1569,7 +1562,7 @@ const loop = new GameLoop({
     // Pulled in and stopped at the car: the run is saved (and ends without a fall).
     if (flow.state === 'run' && carSave.step(dt, ride.s, ride.l, physics.speed, physics.state.grounded, fallen)) loop.endRun('quit');
     // Stopped beside the waiting helicopter: the menu opens there.
-    if (heliStop && !campaign.track && !ride.calm && flow.state === 'run' && !menu.open && !saver.on && slide.phase === 'none') {
+    if (heliStop && !campaign.track && !ride.calm && flow.state === 'run' && !menu.open && !saver.on && avalanches.slide.phase === 'none') {
       heliRider.s = ride.s; heliRider.l = ride.l; heliRider.speed = physics.speed; heliRider.grounded = physics.state.grounded; heliRider.crashed = fallen;
       if (heliStop.update(dt, heliRider, carSave.active ? carSave.run.current?.road ?? null : null)) stopAtHeli();
     }
@@ -1580,9 +1573,9 @@ const loop = new GameLoop({
     flowSignals.lying = physics.state.grounded && k.slideSpeed < 1;
     flowSignals.crashTime = k.time;
     flowSignals.holding = physics.state.holding;
-    flowSignals.fatal = slideEndsRun(slide.phase) || virtualDriverMode;
+    flowSignals.fatal = slideEndsRun(avalanches.slide.phase) || virtualDriverMode;
     // Caught in a slide: the run waits for the swim (on top, ride on; buried, the fall plays out).
-    if (!slide.swimming) flow.update(dt, flowSignals);
+    if (!avalanches.slide.swimming) flow.update(dt, flowSignals);
   },
   render: (a) => renderFrame(a),
   onRunEnd: () => {
@@ -1595,7 +1588,7 @@ const loop = new GameLoop({
       return;
     }
     competition.update(room, 1);
-    const ended = { title: tricks.bailText ?? 'Run over', stats: `${points(distanceRidden(ride.s, ride.fromS))} m  ·  ${points(tricks.score)} points`, board: competition.summary(), note: avyDebrief() };
+    const ended = { title: tricks.bailText ?? 'Run over', stats: `${points(distanceRidden(ride.s, ride.fromS))} m  ·  ${points(tricks.score)} points`, board: competition.summary(), note: avalanches.debrief() };
     if (!virtualDriverMode) resultCard.show(ended);
     // In the headset the page can't be seen: the card floats in front of the rider and the view comes back.
     if (xr.active) { comfort.resume(); xr.showResult(ended.title, [ended.stats, ended.board, ended.note].filter(Boolean).join('\n')); }
@@ -2110,10 +2103,10 @@ function renderFrame(alpha: number): void {
     if (sl) {
       if (lr.riding && sl.push.lengthSq() > 0) s.velocity.addScaledVector(sl.push, dt);
       sluffBuzz -= dt;
-      if (sl.chasing > 0.08 && sluffBuzz <= 0) { sluffBuzz = 0.1; avyBuzz(0.12 + 0.5 * sl.chasing, 0.1); }
+      if (sl.chasing > 0.08 && sluffBuzz <= 0) { sluffBuzz = 0.1; avalanches.buzz(0.12 + 0.5 * sl.chasing, 0.1); }
     }
     const tr = living.reactions;
-    if (tr && tr.dumped > 0) { evTreeDump.strength = tr.dumped; bus.emit('treeDump', evTreeDump); avyBuzz(0.15 + 0.3 * tr.dumped, 0.08); }
+    if (tr && tr.dumped > 0) { evTreeDump.strength = tr.dumped; bus.emit('treeDump', evTreeDump); avalanches.buzz(0.15 + 0.3 * tr.dumped, 0.08); }
   }
   if (onSled) shadeContact(sledRide!.at, sledRide!.q, sledRide!.high ? 0.5 : 1);
   else shadeContact(rig.board.position, rig.board.quaternion, foot.active || s.crashed ? 0 : 1);
@@ -2201,9 +2194,7 @@ function renderFrame(alpha: number): void {
 
   if (ride.over && (autopilotMode || virtualDriverMode) && now - ride.overAt > 1500) flow.restart();
   updateSummit(dt);
-  updateSlide(dt);
-  watchRocks(dt);
-  updateRescue(dt);
+  avalanches.update(dt);
   xr.holdResult = carSave.card.visible;
   teachRide(dt);
   // The pad: Y swaps the view, and picking it up moves to the chase camera it is made for.
@@ -2259,7 +2250,7 @@ function renderFrame(alpha: number): void {
   if (xrNew & (1 << 11) && !menu.open) settings.set('station', stationAfter(settings.now.station, 1));
   ride.xrButtonsWas = xrButtons;
   // R / Menu: a new run from the summit, at any time.
-  if (ride.over || campaign.done ? desktop.isDown('KeyR') || pressUp || padPlay.restart : flow.state !== 'hold' && !rescueHeld() && (desktop.isDown('KeyR') || padPlay.restart)) rideAgain();
+  if (ride.over || campaign.done ? desktop.isDown('KeyR') || pressUp || padPlay.restart : flow.state !== 'hold' && !avalanches.held() && (desktop.isDown('KeyR') || padPlay.restart)) rideAgain();
   // No keyboard in the headset: a raised hand, a pinch or a trigger on the result card.
   if (xr.takeRestart() && !campaign.again() && flow.restart()) comfort.blink(); // (waiting for the room: nobody is moved yet)
   // A dream already seen can be left early.
@@ -2309,7 +2300,7 @@ telemetry.watch('radio', () => radio.state);
 /** What features hooked in from outside this file see of the game (src/app/Game.ts). */
 const game: Game = {
   params, seed, quality, settings, tooling, world, spline, features, terrain, bus, physics, tricks, flow, foot, competition, campaign, room,
-  renderer, scene, camera, origin, xr, menu, sound, ride, say: bigWords, feel: avyBuzz,
+  renderer, scene, camera, origin, xr, menu, sound, ride, say: bigWords, feel: (strength, seconds) => avalanches.buzz(strength, seconds),
 };
 // (before the shaders are warmed and the first run begins)
 const extras = new Extras(extraFiles(), game);
@@ -2532,7 +2523,7 @@ function touchFriends(dt: number): void {
 /** J, Select or a raised hand: to the next friend, on the diagonal behind them, at their speed. */
 function jumpToFriend(dt: number): void {
   const to = room.after(jumpedTo);
-  if (!to || menu.open || flow.dreaming || ride.over || slide.swimming || rescueHeld() || (xr.active && !xr.riding)) { jumpAsked = false; jumpWait = 0; return; }
+  if (!to || menu.open || flow.dreaming || ride.over || avalanches.slide.swimming || avalanches.held() || (xr.active && !xr.riding)) { jumpAsked = false; jumpWait = 0; return; }
   // Fallen: on your feet first.
   if (flow.state === 'crash') { flow.askUp(); return; }
   const f = friends.at[to.slot]!;
@@ -2576,7 +2567,7 @@ function jumpToFriend(dt: number): void {
   ride.look = yawOf(landing.dirX, landing.dirZ);
   // Ridden metres only: the leap itself doesn't count.
   ride.fromS += ride.s - from;
-  if (slide.phase !== 'none') slide.reset();
+  if (avalanches.slide.phase !== 'none') avalanches.slide.reset();
   markStep();
   tricks.bailText = null;
   trailToe.break();
@@ -2846,281 +2837,9 @@ function updateSummit(dt: number): void {
   if (xr.active) comfort.blink();
 }
 
-// --- Avalanche stage 2: the slab the rider can trigger, the chase and the swim ------------------
-const slide = new SlabRelease();
-const swim = new SwimMeter();
-const slopeAt = new Float64Array(2);
-const slopeWorld = {
-  toWorldXZ: (a: number, l: number, out: Float64Array) => spline.toWorldXZ(a, l, out),
-  ground: terrain,
-  // (asked where it will be read: beside a ridge the same place has its address on the next face)
-  ask: (a: number, l: number) => { spline.toWorldXZ(a, l, slopeAt); spline.project(slopeAt[0]!, slopeAt[1]!, a, slopeAt); return terrain.ask(slopeAt[0]!, slopeAt[1]!); },
-  zoneAt: (a: number, l: number) => freeZoneOf(features, Math.floor(a / features.sectionLength), features.bandOf(l)),
-};
-// No markers on the mountain in play (?flags=1 shows the debug flag poles).
-zoneRisk = new ZoneRisk(slopeWorld, (b) => features.isFreeride(b), params.get('flags') === '1');
-zoneRisk.setDay(makeSnowpack(seed, avyDay));
-if (zoneRisk.mesh) scene.add(zoneRisk.mesh);
-const avyFx = new AvalancheFx(slopeWorld, quality.name === 'desktop' ? FX_DESKTOP : FX_QUEST);
-avyFx.attachVeil(camera);
-const avyEye = new THREE.Vector3();
-scene.add(avyFx.group);
-/** ?slide=1: a slab breaks ~25 m after every drop-in (testing and screenshots). */
-const forceSlide = params.get('slide') === '1' || params.get('rescue') === '1';
-const evWhumpf = { strength: 1 };
-const evSlab = { width: 0 };
-/** At the drop-in (the flow entering 'run'): will this line slide today? */
-let slideFlowWas = '';
-function armSlide(): void {
-  zoneWas = -1;
-  const z = campaign.track?.zones.find((x) => x.kind === 'slide');
-  if (z && !eased()) { slide.chase(z.s0, campaign.run!.middle(z.s0), z.s1); return; }
-  if (!briefing && !forceSlide) { slide.reset(); return; }
-  const line = summit.chosen;
-  if (!line && !forceSlide) { slide.reset(); return; }
-  const sp = summit.snowpack ?? makeSnowpack(seed, 0);
-  slide.arm(line ?? lineAt(slopeWorld, sp, ride.s, ride.l), sp, seed, ride.s, forceSlide);
-}
-
-/** Result card text: the go/no-go call and, if the slope went, what happened in the slide. */
-function avyDebrief(): string {
-  // Freeride: no lesson card (the briefing and its debrief only with ?brief=1).
-  if (!briefing) {
-    // Buried: the card says what happened; no lesson outside the guided mode.
-    const d = slideEndsRun(slide.phase) ? slide.debrief() : null;
-    return [d?.text ?? '', rescue.debrief()].filter(Boolean).join('\n');
-  }
-  const d = slide.debrief();
-  return [summit.debriefText(), d ? `${d.text} Lesson: ${d.concept}.` : '', rescue.debrief()].filter(Boolean).join('\n');
-}
-
-/** Danger close by: the same deep, soft rumble on the pad and on the headset controllers. */
-function avyBuzz(strength: number, seconds: number): void {
-  if (xr.active) xr.haptics.warn(renderer.xr.getSession(), strength, seconds);
-  else padPlay.warn(strength, seconds);
-}
-
-/** Rocks in the line ahead are felt before they are hit: looked for a few times a second, half a second down the line. */
-let rockWatch = 0;
-const rockLoc = new Float64Array(2);
-function watchRocks(dt: number): void {
-  if ((rockWatch -= dt) > 0) return;
-  rockWatch = 0.12;
-  const s = physics.state;
-  if (!s.grounded || s.holding || s.crashed || driving() || physics.speed < 5 || flow.state !== 'run') return;
-  // (the physics runs in world space: no `origin` here, or the warning looks a kilometre off after a kilometre)
-  const x = s.position.x + s.velocity.x * 0.5, z = s.position.z + s.velocity.z * 0.5;
-  // (trees and snow there may not be made yet: felt a moment later then, never waited for)
-  spline.project(x, z, ride.s, rockLoc);
-  if (!terrain.ask(rockLoc[0]!, rockLoc[1]!) || !features.planted(rockLoc[0]!, rockLoc[1]!)) return;
-  if (features.obstacleAt(x, z, 2.5, s.position.y + s.velocity.y * 0.5) === 'rock') avyBuzz(0.3, 0.15);
-}
-
-function updateSlide(dt: number): void {
-  if (flow.state === 'hold' && slide.phase !== 'none') slide.reset();
-  if (flow.state === 'run' && slideFlowWas !== 'run' && slideFlowWas !== 'crash' && !driving()) armSlide(); // (getting up from a fall is the same run)
-  // Freeride: riding into a zone rolls its release from the zone's risk and the slope under the board.
-  if (flow.state === 'run' && !briefing && !forceSlide && !campaign.track && !ride.calm && !driving() && zoneRisk?.snowpack && (slide.phase === 'none' || (slide.phase === 'armed' && slide.triggerS === Infinity))) {
-    const k = Math.floor(ride.s / SECTION), b = Math.round(ride.l / BAND_W), key = k * 4096 + b;
-    if (key !== zoneWas && features.isFreeride(b)) {
-      // The roll waits until the zone is rated and the snow under the line is there (a few frames):
-      // rating it on the spot made whole chunks of snow at once and stalled the frame.
-      const level = zoneRisk.peek(k, b);
-      if (level === undefined) zoneRisk.prefetch(ride.s - SECTION, ride.l);
-      else if (zoneRisk.lineReady(ride.s, ride.l)) {
-        zoneWas = key;
-        const line = zoneRisk.lineHere(ride.s, ride.l);
-        const at = zoneTrigger(line, level, seed, avyDay, k, b, ride.s, triggerChance);
-        if (at < Infinity) slide.armAt(line, zoneRisk.snowpack, at);
-      }
-    }
-  }
-  if (zoneRisk?.mesh && (avalanche || forceSlide)) zoneRisk.update(ride.s, ride.l, origin);
-  else if (zoneRisk && flow.state === 'run' && avalanche && !briefing && !forceSlide) {
-    const k = Math.floor(ride.s / SECTION), b = Math.round(ride.l / BAND_W);
-    const here = features.isFreeride(b) ? zoneRisk.peek(k, b) : undefined;
-    // Rate the zone you are in first, then the one ahead, a slice per frame.
-    zoneRisk.prefetch(here === undefined ? ride.s - SECTION : ride.s, ride.l);
-  }
-  slideFlowWas = flow.state;
-  if (slide.phase === 'none') { avyFx.update(dt, slide, origin, camera.getWorldPosition(avyEye)); return; }
-  let effort = 0;
-  if (slide.swimming) {
-    if (xr.active) effort = swim.hands(dt, xr.input.body.left, xr.input.body.right);
-    else {
-      // Keys, else the pad or the touch stick (the same pad stand-in): fast side to side is a stroke.
-      const key = desktop.isDown('KeyA') || desktop.isDown('ArrowLeft') ? -1 : desktop.isDown('KeyD') || desktop.isDown('ArrowRight') ? 1 : 0;
-      effort = swim.stick(dt, key !== 0 ? key : findPad()?.axes[0] ?? 0);
-    }
-  }
-  slide.update(dt, ride.s, ride.l, effort);
-  // Out of it and the debris long stopped: over, so the next risky zone can go too (not just one slide a run).
-  if (slide.settled && !briefing && !forceSlide && !partnerRides) { slide.reset(); return; }
-  if (slide.whumpf) { bus.emit('whumpf', evWhumpf); avyBuzz(0.9, 0.35); }
-  if (slide.released) { evSlab.width = slide.halfWidth * 2; bus.emit('slabRelease', evSlab); avyBuzz(1, 0.6); }
-  if (slide.phase === 'sliding' && slide.gap < 25) avyBuzz(Math.max(0.2, 1 - slide.gap / 25) * 0.6, 0.1);
-  if (slide.caught) { swim.reset(); physics.knockDown('avalanche'); }
-  // ?rescue=1: skip the chase, the slide has already run and stopped.
-  if (slide.released && rescueDebug) { slide.phase = 'escaped'; slide.escape = 'flank'; slide.frontS = slide.crownS + slide.runout; slide.out = true; }
-  // You got out; your partner, dropping in behind you, did not.
-  if (slide.out && slide.phase === 'escaped' && partnerRides) rescuePending = true;
-  if (slide.swimming) avyBuzz(0.3 + 0.5 * slide.depth, 0.1);
-  if (slide.out && slide.phase === 'surfaced') {
-    // On top: back on the board where the debris let go, rolling down the fall line.
-    const p = physics.state.position, h = spline.heading(ride.s, ride.l);
-    physics.reset(p.x, p.z, Math.sin(h), -Math.cos(h), 6);
-    tricks.bailText = null;
-    if (xr.active) comfort.resume();
-  }
-  avyFx.update(dt, slide, origin, camera.getWorldPosition(avyEye));
-}
-if (params.has('debug') || forceSlide) (window as unknown as { __avy: unknown }).__avy = { slide, avyFx, swim };
-
-// --- Avalanche stage 3: companion rescue (beacon, probe, shovel) -----------------------------
-// Your partner drops in after you; when the slab goes and you get out, they are caught and buried.
-// ?partner=0 rides alone; ?rescue=1 starts a rescue straight away on a fresh debris field.
-const rescue = new Rescue();
-const rescueView = new RescueView();
-scene.add(rescueView.group);
-rescueView.attachScreen(camera);
-const rescueDebug = params.get('rescue') === '1';
-// Off in freeride play: only ?rescue=1 (or ?partner=1) brings the partner and the rescue.
-const partnerRides = avalancheModes(params).partner;
-let rescuePending = false;
-/** Seconds the outcome stays up before the result card. */
-let rescueOutro = -1;
-const walkerXZ = new Float64Array(2);
-const rescueP = new THREE.Vector3();
-const rescueQ = new THREE.Vector3();
-const rescueLoc = new Float64Array(2);
-const rescueGs: GroundSample = { height: 0, normal: new THREE.Vector3(0, 1, 0), surface: 'powder' };
-const evBeep = { distance: 0 };
-const evStrike = { depth: 0 };
-const evDig = { effort: 0 };
-const evFound: { outcome: 'saved' | 'injured' | 'lost'; minutes: number } = { outcome: 'saved', minutes: 0 };
-const rescueSwim = new SwimMeter();
-let rescueYaw = 0;
-let pressWas = true;
-
-function rescueHeld(): boolean {
-  return rescue.active || rescueOutro >= 0;
-}
-
-/** (s, l) on the snow, world space. */
-function rescueWorld(a: number, l: number, out: THREE.Vector3): THREE.Vector3 {
-  spline.toWorldXZ(a, l, walkerXZ);
-  return out.set(walkerXZ[0]!, terrain.sample(walkerXZ[0]!, walkerXZ[1]!, rescueGs).height, walkerXZ[1]!);
-}
-
-/** A fresh action press from any input: Space / Enter, pad A, a controller trigger. */
-function rescuePress(): boolean {
-  let down = desktop.isDown('Space') || desktop.isDown('Enter');
-  const pad = xr.active ? null : findPad();
-  if (pad?.buttons[0]?.pressed) down = true;
-  const session = xr.active ? renderer.xr.getSession() : null;
-  if (session) for (const src of session.inputSources) if ((src.gamepad?.buttons[0]?.value ?? 0) > 0.8) down = true;
-  const fresh = down && !pressWas;
-  pressWas = down;
-  return fresh;
-}
-
-function beginRescue(): void {
-  const rng = new Rng(seed ^ 0x5e5c).fork(Math.round(slide.crownS));
-  const plan = planBurial(slide.crownS, slide.centreL, slide.halfWidth, slide.runout, () => rng.next());
-  rescue.begin(plan.burial, plan.seenS, plan.seenL);
-  // Off the board, on foot at the flank of the debris on your side, level with the last-seen point.
-  const side = ride.l >= slide.centreL ? 1 : -1;
-  spline.toWorldXZ(plan.seenS + 6, slide.centreL + side * (slide.halfWidth + 4), walkerXZ);
-  const h = spline.heading(plan.seenS, plan.seenL);
-  physics.reset(walkerXZ[0]!, walkerXZ[1]!, Math.sin(h), -Math.cos(h), 0);
-  markStep();
-  rescueYaw = ride.look = yawOf(Math.sin(h), -Math.cos(h));
-  rescueSwim.reset();
-  pressWas = true;
-  tricks.bailText = 'Avalanche rescue';
-  if (xr.active) comfort.blink();
-}
-
-function updateRescue(dt: number): void {
-  if (rescuePending && !rescue.active && slide.frontS >= slide.crownS + slide.runout - 0.5) {
-    rescuePending = false;
-    beginRescue();
-  }
-  if (!rescue.active && rescueOutro < 0) { if (!rescue.outcome) rescueView.hide(); return; }
-  if (rescueOutro >= 0) {
-    rescueOutro += dt;
-    rescueView.update(rescue, origin, rescueWorld, 0);
-    if (rescueOutro > 3.5) { rescueOutro = -1; rescueView.hide(); loop.endRun('quit'); }
-    return;
-  }
-  const st = physics.state;
-  // Facing: the head in the headset, the mouse / arrows / stick on the screen.
-  const pad = xr.active ? null : findPad();
-  let fwd = 0, turn = 0, strafe = 0;
-  if (desktop.isDown('KeyW') || desktop.isDown('ArrowUp')) fwd += 1;
-  if (desktop.isDown('KeyS') || desktop.isDown('ArrowDown')) fwd -= 1;
-  const digging = rescue.step === 'dig';
-  if (!digging) {
-    if (desktop.isDown('KeyA') || desktop.isDown('ArrowLeft')) turn += 1;
-    if (desktop.isDown('KeyD') || desktop.isDown('ArrowRight')) turn -= 1;
-  }
-  if (pad) {
-    const ly = pad.axes[1] ?? 0, lx = pad.axes[0] ?? 0, rx = pad.axes[2] ?? 0;
-    if (Math.abs(ly) > 0.2) fwd = -ly;
-    if (!digging && Math.abs(lx) > 0.25) turn = -lx;
-    if (Math.abs(rx) > 0.25) turn = -rx;
-  }
-  if (xr.active) {
-    camera.getWorldDirection(rescueP);
-    rescueYaw = yawOf(rescueP.x, rescueP.z);
-    const sx = xr.manager.status.stickX, sy = xr.manager.status.stickY;
-    if (Math.abs(sy) > 0.2) fwd = -sy;
-    if (Math.abs(sx) > 0.2) strafe = sx;
-  } else {
-    ride.look = wrapAngle(ride.look + turn * 1.8 * dt);
-    rescueYaw = ride.look;
-  }
-  // On foot over the debris: half running, half sliding, ~2.8 m/s; slower backwards and while the beacon reads close (the fine search).
-  if (!digging && rescue.step !== 'probe' && (fwd !== 0 || strafe !== 0)) {
-    const speed = (rescue.step === 'fine' ? 0.8 : 2.8) * (fwd < 0 ? 0.6 : 1);
-    const fx = -Math.sin(rescueYaw), fz = -Math.cos(rescueYaw);
-    const nx = st.position.x + (fx * fwd - fz * strafe) * speed * dt;
-    const nz = st.position.z + (fz * fwd + fx * strafe) * speed * dt;
-    physics.reset(nx, nz, fx, fz, 0);
-  } else physics.reset(st.position.x, st.position.z, -Math.sin(rescueYaw), -Math.cos(rescueYaw), 0);
-  markStep();
-  spline.project(st.position.x, st.position.z, ride.s, rescueLoc);
-  // The dig: the same metered work from every input.
-  let effort = 0;
-  if (digging) {
-    if (xr.active) effort = rescueSwim.hands(dt, xr.input.body.left, xr.input.body.right);
-    else if (pad && ((pad.buttons[6]?.value ?? 0) > 0.1 || (pad.buttons[7]?.value ?? 0) > 0.1)) effort = rescueSwim.stick(dt, (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0));
-    else effort = rescueSwim.keys(dt, desktop.isDown('KeyA') || desktop.isDown('ArrowLeft') ? -1 : desktop.isDown('KeyD') || desktop.isDown('ArrowRight') ? 1 : 0);
-  }
-  rescue.update(dt, rescueLoc[0]!, rescueLoc[1]!, rescuePress(), effort);
-  if (rescue.beep) { evBeep.distance = rescue.beacon.distance; bus.emit('beaconBeep', evBeep); }
-  if (rescue.strike) { evStrike.depth = rescue.burial.depth; bus.emit('probeStrike', evStrike); avyBuzz(0.5, 0.25); }
-  if (rescue.scoop) { evDig.effort = effort; bus.emit('shovelDig', evDig); avyBuzz(0.25, 0.06); }
-  if (rescue.found) {
-    evFound.outcome = rescue.outcome ?? 'lost';
-    evFound.minutes = rescue.minutes;
-    bus.emit('partnerFound', evFound);
-    try {
-      const k = 'avy.rescues', log = JSON.parse(localStorage.getItem(k) ?? '[]') as unknown[];
-      log.push({ outcome: evFound.outcome, minutes: Math.round(evFound.minutes * 10) / 10, depth: rescue.burial.depth });
-      localStorage.setItem(k, JSON.stringify(log.slice(-50)));
-    } catch { /* private mode: no record */ }
-    rescueOutro = 0;
-  }
-  // The beacon arrow, relative to where you face.
-  let arrow = 0;
-  if (rescue.beacon.live) {
-    rescueWorld(rescueLoc[0]!, rescueLoc[1]!, rescueP);
-    rescueWorld(rescueLoc[0]! + rescue.beacon.ds, rescueLoc[1]! + rescue.beacon.dl, rescueQ);
-    arrow = wrapAngle(yawOf(rescueQ.x - rescueP.x, rescueQ.z - rescueP.z) - rescueYaw);
-  }
-  if (xr.active) rescueView.attachHand(xr.rig.dolly, xr.input.body.left, xr.input.body.head);
-  else if (rescueView.beacon.mesh.parent !== camera) rescueView.attachScreen(camera);
-  rescueView.update(rescue, origin, rescueWorld, arrow);
-}
-if (params.has('debug') || forceSlide) (window as unknown as { __rescue: unknown }).__rescue = { rescue, rescueView };
+// --- Avalanches: the slab, the chase, the swim and the rescue (src/app/Avalanches) ---------------
+const avalanches = makeAvalanches({
+  params, seed, quality, scene, camera, origin, renderer, xr, comfort, desktop, padPlay, bus, spline, features, terrain, physics, tricks, flow, campaign, summit, ride,
+  day: avyDay, briefing, avalanche, eased, driving, markStep, endRun: () => loop.endRun('quit'),
+});
+zoneRisk = avalanches.zoneRisk;
