@@ -152,8 +152,8 @@ const TUBE_BEND = 0.22;
 /** What a fallen trunk (0.17 to 0.27 m in radius) is thicker than a tube, m. */
 const TRUNK = 0.12;
 export const PROP_RADIUS = 0.9;
-/** No tree stands straight above a backcountry kicker's run-in for so far, nor straight below its landing, so far to either side of its middle, m. */
-const LINE_IN = 42, LINE_OUT = 50, LINE_HALF = 2.6;
+/** No tree and no ice block stands straight above a backcountry kicker's run-in for so far, nor straight below its landing (the big ones carry a fast rider past it), so far to either side of its middle, m. */
+const LINE_IN = 42, LINE_OUT = 95, LINE_HALF = 3.2, LONGEST_KICKER = 100;
 /** Of the trees a face would have, the canyon side keeps this part. */
 const FEW_PINES = 0.22;
 const AWAY = new Float64Array(2);
@@ -2621,7 +2621,8 @@ export class FeaturePlacer implements RailProvider {
       const u = ((h >>> 10) & 255) / 255;
       const scale = 0.55 + u * u * 3.3;
       const sx = scale * (0.8 + ((h >>> 18) & 31) / 52), sy = scale * (0.75 + ((h >>> 23) & 31) / 50);
-      out.push({ s, l, scale, sx, sy, yaw: ((h >>> 3) & 127) * 0.0495, r: 0.85 * Math.max(sx, scale), ice: true });
+      const block: Rock = { s, l, scale, sx, sy, yaw: ((h >>> 3) & 127) * 0.0495, r: 0.85 * Math.max(sx, scale), ice: true };
+      if (!this.inJumpLine(block, b)) out.push(block);
     }
   }
 
@@ -2657,10 +2658,10 @@ export class FeaturePlacer implements RailProvider {
     return l;
   }
 
-  /** Would a trunk of face b stand in line with a backcountry kicker, where riders come at it or ride out of it straight on? */
-  private inJumpLine(t: Tree, b: number): boolean {
+  /** Would a trunk or a block of face b stand in line with a backcountry kicker, where riders come at it or ride out of it straight on? */
+  private inJumpLine(t: { s: number; l: number; r: number }, b: number): boolean {
     const L = this.sectionLength;
-    for (let k = Math.floor((t.s - LINE_OUT) / L); k <= Math.floor((t.s + LINE_IN) / L); k++) for (const f of this.kickers(k, b)) {
+    for (let k = Math.floor((t.s - LINE_OUT - LONGEST_KICKER) / L); k <= Math.floor((t.s + LINE_IN) / L); k++) for (const f of this.kickers(k, b)) {
       if (t.s > f.s - LINE_IN && t.s < f.s + f.length + LINE_OUT && Math.abs(t.l - f.lateral) < LINE_HALF + t.r) return true;
     }
     return false;
