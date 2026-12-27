@@ -14,6 +14,8 @@ const ROUTE_GLOW = [0x47e6ff, 0xb46bff, 0xffc861] as const;
 const GALLERY_GLOW = 0xff5c98;
 /** The line along a kicker's lip in here: the dye of those out on the snow, lit up. Its width, and how far it runs from the lip's middle at most, m. */
 const KICKER_GLOW = 0x22b4f0, LIP_WIDE = 0.18, LIP_MOST = 7;
+/** How dark it has to be round a lip for that line (Tunnels.darkAt). */
+const LIP_DARK = 0.3;
 const STEEL = 0x8d98a4;
 /** Glow is drawn brighter than white so the bloom haloes it (unlit: it is the light). */
 const GLOW_GAIN = 2.6;
@@ -176,6 +178,7 @@ export class TunnelProps {
     for (const p of tn.lips(t)) {
       const floor = (s: number, l: number): number => t.dig > 0 ? tn.dugFloor(t, t.routes[p.route]!, s) : tn.floorAt(t, s, (a, b) => tr.heightLocal(a, b), l, t.routes[p.route]!);
       const y0 = floor(p.s, p.l), line: THREE.Vector3[] = [];
+      if (!t.cave && tn.darkAt(p.s, p.l, y0 + 1, tr.heightLocal(p.s, p.l)) < LIP_DARK) continue; // (out in the open already)
       // (as wide as the floor breaks off behind it, and never up the walls)
       const breaks = (l: number): boolean => { const y = floor(p.s, l); return Math.abs(y - y0) < 0.8 && y - floor(p.s + 2.5, l) > 0.6; };
       let l0 = p.l, l1 = p.l;
