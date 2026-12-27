@@ -41,7 +41,8 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Snow thrown up, ripples, sparks, the track the board cuts | `src/app/SnowThrown.ts` | |
 | Glow of board and jacket, its light on the snow, headlamp | `src/app/Glow.ts` | |
 | The rider's pose seen from outside | `src/app/RiderPosed.ts` | |
-| Where the board is drawn, the cameras | main.ts, `renderFrame` | `src/app/BoardDrawn.ts`, `src/app/Cameras.ts` |
+| Where and how the board is drawn: depth, slope, rail, air | `src/app/BoardDrawn.ts` (`drawn` in main.ts) | |
+| The cameras behind the rider and on every ride, slow motion | `src/app/Cameras.ts` (the views themselves: `src/render/ChaseCamera.ts`, `src/render/TubeCamera.ts`) | |
 | Dream line: the game rides by itself at the menu | `src/app/DreamLine.ts` | |
 | The first ride's hints | `src/app/Teaching.ts` | |
 | Numbers for `?debug` and `?diag` | `src/app/Watches.ts` | |
