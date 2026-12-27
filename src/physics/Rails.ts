@@ -27,6 +27,8 @@ export interface Rail {
   surface: RailSurface;
   /** A free-standing steel tube (crazy rails): solid to a body passing at its height, not only a slide. */
   solid: boolean;
+  /** ...and nothing eases a rider round it: who rides into it hits it (the canyon). */
+  bare?: boolean;
   /** The old ropeway's cable: how high its lower end hangs on a pylon, and its upper one by the ruined station's crib, m over the snow (0 = none there). */
   mast?: { end: number; crib: number };
 }

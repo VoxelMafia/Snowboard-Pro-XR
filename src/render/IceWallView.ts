@@ -3,7 +3,7 @@ import { hash2, valueNoise2 } from '../core/Rng';
 import { MAX_CORNERS, RIM, type IceBlock, type IceWall } from '../terrain/IceWalls';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
-import { BEDS_HIGH, edgesBetween, standsBack } from '../terrain/Strata';
+import { BEDS_HIGH, edgesBetween, worn } from '../terrain/Strata';
 import { makeIceMaterial } from './IceMaterial';
 import { makeStoneMaterial, STRATA_LEVEL } from './StoneMaterial';
 import { SUN_DIR } from './Sun';
@@ -237,12 +237,6 @@ export class IceMesher {
     return gone * gone * (3 - 2 * gone) * 1.35 + chip * 0.5 + (1 - up) * 0.85 + a * 0.3;
   }
 
-  /** The same for black rock: back by its bed, bulging and hollowed by wind and water in broad upright flutes, and narrower toward its top. */
-  private worn(x: number, y: number, z: number, up: number): number {
-    const flute = valueNoise2(81, x / 2.7, z / 2.7), hollow = valueNoise2(82, (x + z) / 6, y / 5);
-    return standsBack(y) * (0.85 + 0.6 * hollow) + 0.8 * flute + 0.45 * hollow + 0.3 * up * up - 0.3;
-  }
-
   private block(i: number): void {
     const b = this.wall!.blocks[i]!, near = this.detail !== FAR, fine = this.detail === NEAR, k0 = i * MAX_CORNERS, n = this.cn[i]!;
     const mass = b.mass, key = hash2(Math.round(b.s * 64), Math.round(b.l * 64)), rnd = (q: number): number => hash2(key, q) / 4294967296;
@@ -261,6 +255,8 @@ export class IceMesher {
         // (black rock is one mass: its snow runs on over every joint where both tops meet at much the same height)
         level[c] = this.wall!.stone ? (Math.abs(this.topOf(i, k0 + c, k0 + e) - this.topOf(o, k0 + c, k0 + e)) < 0.9 ? 1 : 0) : this.wall!.blocks[o]!.mass === mass && Math.abs(this.ty[o]! - high) < 1.1 ? 1 : 0;
       }
+      // (black rock goes on in the wall's next piece: no slit between the two)
+      if ((b.shut >> c) & 1) { crack[c] = Math.max(crack[c]!, high); level[c] = 1; }
       if (crack[c]! < high - 2) shut = false; else first = c; // (round from a shut side: the pattern's seam is out of sight there)
       foot = Math.min(foot, this.wg[k0 + c]!);
     }
@@ -298,10 +294,10 @@ export class IceMesher {
         qi[m] = -ix / k; qk[m] = -iz / k;
         m++;
       };
-      const worn = stone ? 0.35 : 0; // (columns of stone are worn round)
-      put(cutA ? Math.min(0.3, ((0.12 + worn + 0.5 * rnd(40 + c)) * small) / d) : 0, cutA ? 0 : 3);
+      const blunt = stone ? 0.35 : 0; // (columns of stone are worn round)
+      put(cutA ? Math.min(0.3, ((0.12 + blunt + 0.5 * rnd(40 + c)) * small) / d) : 0, cutA ? 0 : 3);
       if (free) for (let j = 1, parts = near ? Math.min(BETWEEN + 1, Math.round(d / size)) : d > 4.2 && b.h > 5 ? 2 : 1; j < parts; j++) put((j + (rnd(80 + c * 8 + j) - 0.5) * 0.6) / parts, 1);
-      if (cutB) put(1 - Math.min(0.3, ((0.12 + worn + 0.5 * rnd(40 + e)) * small) / d), 2);
+      if (cutB) put(1 - Math.min(0.3, ((0.12 + blunt + 0.5 * rnd(40 + e)) * small) / d), 2);
       round += d;
     }
     const middle = sum / m;
@@ -344,7 +340,7 @@ export class IceMesher {
         let x = qx[j]! + this.ex[i]! * t, z = qz[j]! + this.ez[i]! * t;
         // How far it stands back from the plan: open faces are broken, more so higher up; the bevel at the top.
         const ax = x + this.anchor[0]!, az = z + this.anchor[2]!, room = Math.hypot(qx[j]! - this.cx[i]!, qz[j]! - this.cz[i]!) || 1;
-        const back = stone ? Math.min(room * 0.45, open ? this.worn(ax, y + this.anchor[1]!, az, f) * small + (last ? deep * (1 + 1.4 * h2) : 0) : 0) : Math.min(room * 0.4, ((open ? this.broken(ax, y + this.anchor[1]!, az) * (0.6 + 0.5 * f) - 0.55 + 0.4 * f * f : 0) + (last ? deep * (0.6 + 1.1 * h2) : 0) + (lo >= 0 && open ? (g > lo ? Math.max(0, b.back) : Math.max(0, -b.back)) : 0)) * small);
+        const back = stone ? Math.min(room * 0.45, open ? worn(ax, y + this.anchor[1]!, az, f) * small + (last ? deep * (1 + 1.4 * h2) : 0) : 0) : Math.min(room * 0.4, ((open ? this.broken(ax, y + this.anchor[1]!, az) * (0.6 + 0.5 * f) - 0.55 + 0.4 * f * f : 0) + (last ? deep * (0.6 + 1.1 * h2) : 0) + (lo >= 0 && open ? (g > lo ? Math.max(0, b.back) : Math.max(0, -b.back)) : 0)) * small);
         this.pb[p] = back;
         x += qi[j]! * back; z += qk[j]! * back;
         px[p] = x; py[p] = y; pz[p] = z; this.pu[p] = qu[j]!;

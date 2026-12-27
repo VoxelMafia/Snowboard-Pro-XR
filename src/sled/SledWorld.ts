@@ -3,12 +3,16 @@ import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
 import type { GroundSample } from '../terrain/Ground';
 import { iceWallPush } from '../terrain/IceWallPush';
+import { RockWalls } from '../terrain/RockWalls';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
 import { tunnelWalls } from '../terrain/TunnelWalls';
 import type { SledWorld } from './SledDrive';
 
 /** How deep and loose each kind of snow is, 0..1. */
 const LOOSE: Readonly<Record<string, number>> = { powder: 1, crud: 0.55, windcrust: 0.15, ice: 0, groomer: 0.05 };
+
+/** Half a snowmobile's width at a wall, m. */
+const SLED_WIDE = 0.6;
 
 /** The mountain by slope coordinates as well: for whoever looks for a place on it. */
 export interface MountainWorld extends SledWorld {
@@ -28,7 +32,9 @@ export interface MountainWorld extends SledWorld {
  */
 export function mountainWorld(rings: readonly ChunkGenerator[], features: FeaturePlacer, spline: SlopeSpline, icy: boolean, more: (x: number, z: number, r: number) => boolean): MountainWorld {
   const near = rings[0]!, at = new Float64Array(2), gs: GroundSample = { height: 0, normal: new Vector3(0, 1, 0), surface: 'powder', heightOnly: true, ifReady: true };
-  let hint = 0;
+  let hint = 0, going: Vector3 = new Vector3();
+  const rock = new RockWalls(features, spline, (s, l) => near.heightLocal(s, l));
+  const stopped = (nx: number, nz: number, into: number, clip: boolean): void => { if (clip) { going.x *= 0.98; going.z *= 0.98; return; } const rub = Math.max(0, 1 - (0.35 * into) / Math.max(0.1, Math.hypot(going.x, going.z))); going.x = (going.x + nx * into) * rub; going.z = (going.z + nz * into) * rub; };
   const local = (x: number, z: number): void => { spline.project(x, z, hint, at); hint = Math.max(0, at[0]!); };
   const height = (s: number, l: number): number => near.heightLocal(s, l);
   /** (asking for trees that are not planted yet would lay the whole section out on the spot, and stop the picture) */
@@ -56,7 +62,12 @@ export function mountainWorld(rings: readonly ChunkGenerator[], features: Featur
       const s = at[0]!;
       if (!known(s, at[1]!)) return;
       world.inTunnel = tunnelWalls(features.tunnels, spline, height, body, s);
-      if (!world.inTunnel && icy) iceWallPush(features, spline, height, body, s);
+      if (world.inTunnel || !icy) return;
+      iceWallPush(features, spline, height, body, s);
+      // (a snowmobile stops at the rock as well)
+      rock.look(body.position.x, body.position.z, s);
+      going = body.velocity;
+      rock.push(body, SLED_WIDE, stopped);
     },
     ahead(x, z, vx, vz) {
       for (let t = 0.7; t < 3; t += 0.7) { local(x + vx * t, z + vz * t); near.ask(at[0]!, at[1]!); }

@@ -30,7 +30,9 @@ const RAIL_HOP = 1.8, RAIL_HOP_BLOCK = 0.3, RAIL_FLIP_SLOP = (50 * Math.PI) / 18
  * a flip can be thrown to get round in a short flight (times flipRate).
  */
 const THROW_OPEN = 0.5, THROW_TRIM = 0.2, CARVE_THROW = 0.6, FLIP_HARDEST = 1.8;
-const TUBE_POP = 0.75, BUMP_LOW = 0.36, BUMP_HIGH = 1.9, BUMP_SOFT = 0.9, BUMP_HARD = 0.4;
+/** Of a hit on a wall of rock: how much is rubbed away along it, how much thrown back, what an edge caught with the shoulder takes, and how much more than a boulder it needs for a fall (seen from afar, a wall is met with the arms up). */
+const STONE_RUBS = 0.35, STONE_BOUNCE = 0.15, STONE_CLIPS = 0.25, STONE_FALL = 1.25;
+const TUBE_POP = 0.75, BUMP_LOW = 0.36, BUMP_HIGH = 1.9, BUMP_SOFT = 0.9, BUMP_HARD = 0.4, BUMP_OUT = 6;
 const DEG = Math.PI / 180;
 
 /** Slowest a board planes across open water, m/s (pond-skim riders hit it far faster). */
@@ -1943,7 +1945,8 @@ export class SnowboardPhysics {
    * A crazy tube is solid steel: a rider passing under it at body height (its top between the knees
    * and the head) is turned aside around it, never drawn riding through it. Within 0.9 m of its line
    * the rider is eased out sideways, and held at least 0.4 m clear. Higher up the rider cruises under
-   * it; lower down the board meets it (a lock, or an ollie over).
+   * it; lower down the board meets it (a lock, or an ollie over). In the canyon nothing eases anybody round it:
+   * who rides into it hits it (Rail.bare).
    */
   private bumpTubes(dt: number): void {
     if (!this.rails) return;
@@ -1962,10 +1965,17 @@ export class SnowboardPhysics {
       const h = r.a.y + r.dir.y * Math.max(0, Math.min(r.length, alongH / dirH)) - base;
       if (h < BUMP_LOW || h > BUMP_HIGH) continue;
       const side = -px * dz + pz * dx, d = Math.abs(side);
-      if (d >= BUMP_SOFT) continue;
+      if (d >= (r.bare ? BUMP_HARD : BUMP_SOFT)) continue;
       // (dead on its line: out to the side the rider is already heading for)
       const vSide = -s.velocity.x * dz + s.velocity.z * dx;
       const sgn = d > 0.01 ? Math.sign(side) : vSide !== 0 ? Math.sign(vSide) : 1;
+      if (r.bare) {
+        const out = sgn * Math.min(BUMP_HARD - d, (BUMP_OUT + Math.abs(vSide)) * dt);
+        s.position.x -= dz * out; s.position.z += dx * out;
+        if (vSide * sgn < 0) this.struck(-dz * sgn, dx * sgn, -vSide * sgn, false);
+        if (s.crashed) return;
+        continue;
+      }
       // Turned aside: the sideways speed builds the deeper in, and never toward the tube.
       const want = sgn * (BUMP_SOFT - d) * 6;
       const dv = sgn > 0 ? Math.max(0, Math.min(want - vSide, 40 * dt)) : Math.min(0, Math.max(want - vSide, -40 * dt));
@@ -2379,25 +2389,53 @@ export class SnowboardPhysics {
     // Out of the stone: up onto it where it can be ridden, sideways off a face.
     if (over) s.position.y += (dome - s.position.y) * Math.min(1, dt * 30);
     else { s.position.x += nx * out; s.position.z += nz * out; }
-    if (this.rockRest <= 0) {
-      const e = this.evRock;
-      e.strength = Math.max(0.15, Math.min(1, into / limit));
-      e.speed = vh;
-      e.time = s.time;
-      this.bus?.emit('rockTouch', e);
-      this.joltStrength = Math.max(this.jolt > 0 ? this.joltStrength : 0, 0.5 * e.strength);
-      this.jolt = 0.25;
-      // A hard one knocks the rider about, to be ridden out.
-      if (into > 0.6 * limit && this.stumbleCooldown <= 0) {
-        this.toe.crossVectors(s.forward, this.gs.normal).normalize();
-        this.stumble('rock', Math.sign(nx * this.toe.x + nz * this.toe.z) || 1, 0.6);
-        this.stumbleCooldown = 0.8;
-      }
-    }
+    if (this.rockRest <= 0) this.scraped(nx, nz, into / limit, vh);
     this.rockRest = 0.3;
   }
 
   // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Into a wall of rock at `into` m/s ((nx, nz): the way out of it). Nothing is given back along the wall: the stone stops what
+   * goes into it, throws a little of that back, and rubs away of the rest as much as the hit was hard. A graze scrapes, a harder
+   * hit knocks the rider about, and one that legs and body cannot take is a fall.
+   */
+  readonly struck = (nx: number, nz: number, into: number, clip: boolean): void => {
+    const s = this.state, c = this.cfg, v = this.solid.velocity;
+    if (clip) {
+      // An edge caught with the shoulder: it costs speed and balance once, and the ride goes on.
+      if (this.rockRest <= 0) {
+        const speed = Math.hypot(v.x, v.z), keep = 1 - (STONE_CLIPS * into) / speed;
+        v.x *= keep; v.z *= keep;
+        if (!s.crashed) this.scraped(nx, nz, into / c.rockImpact, speed);
+      }
+      this.rockRest = 0.3;
+      return;
+    }
+    const tx = v.x + nx * into, tz = v.z + nz * into, along = Math.hypot(tx, tz), keep = along > 1e-6 ? Math.max(0, 1 - (STONE_RUBS * into) / along) : 0;
+    const back = into > 1 ? STONE_BOUNCE * into : 0, vh = Math.hypot(v.x, v.z);
+    v.x = tx * keep + nx * back; v.z = tz * keep + nz * back;
+    if (s.crashed) return;
+    const limit = c.rockImpact * STONE_FALL * (1 + 0.25 * Math.max(0, Math.min(1, this.prevCompression)));
+    if (into > limit) { this.bail('rock'); return; }
+    if (this.rockRest <= 0 && (into > 0.3 || vh > 3)) this.scraped(nx, nz, into / limit, vh);
+    if (into > 0.02) this.rockRest = 0.3;
+  };
+
+  /** On stone and still riding: heard, felt, and from `hard` (1: a fall) 0.6 on it knocks the rider about. */
+  private scraped(nx: number, nz: number, hard: number, speed: number): void {
+    const s = this.state, e = this.evRock;
+    e.strength = Math.max(0.15, Math.min(1, hard));
+    e.speed = speed;
+    e.time = s.time;
+    this.bus?.emit('rockTouch', e);
+    this.joltStrength = Math.max(this.jolt > 0 ? this.joltStrength : 0, 0.5 * e.strength);
+    this.jolt = 0.25;
+    if (hard <= 0.6 || this.stumbleCooldown > 0) return;
+    this.toe.crossVectors(s.forward, this.gs.normal).normalize();
+    this.stumble('rock', Math.sign(nx * this.toe.x + nz * this.toe.z) || 1, 0.6);
+    this.stumbleCooldown = 0.8;
+  }
 
   /** A hit or mistake the rider can still ride out: knocks the body off balance (dir: + toe side) and jolts. */
   private stumble(cause: BailReason, dir: number, strength: number): void {

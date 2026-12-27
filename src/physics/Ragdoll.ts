@@ -35,6 +35,11 @@ const OVERHEAD = 1.2;
 /** Being pushed up out of the snow gives nobody more speed than this, m/s, or than they had. */
 const PUSHED = 4;
 const ITERATIONS = 4;
+/** On a wall of rock: sliding friction, the most speed it gives a part back, and the most a part deep in it is let out by, m/s. */
+const ON_ROCK = 0.4, OFF_ROCK = 1.2, OUT_OF_ROCK = 12;
+
+/** Walls that hold every part of the body by itself: how deep a ball of radius r at height y is in the rock, the level way out in nx, nz (terrain/RockWalls). */
+export interface Rock { nx: number; nz: number; around(x: number, y: number, z: number, r: number): number }
 
 export interface RagdollThrow {
   /** Board yaw rate about the slope normal carried into the fall, rad/s. */
@@ -69,6 +74,11 @@ export class Ragdoll {
    * they change here, the whole body goes along with in the next step.
    */
   readonly solid = { position: new Vector3(), velocity: new Vector3() };
+  rock: Rock | null = null;
+  // The face of rock each part is at this step: the way out of it, and where along that it has to stay (-Infinity: none).
+  private readonly wx = new Float64Array(N);
+  private readonly wz = new Float64Array(N);
+  private readonly wd = new Float64Array(N).fill(-Infinity);
   /** Any part of the body or board is on (or in) the snow. */
   contact = false;
   /** Radians the torso has turned over so far. */
@@ -220,6 +230,7 @@ export class Ragdoll {
     this.boardPos.sub(offset);
     this.com.sub(offset);
     this.solid.position.sub(offset);
+    this.wd.fill(-Infinity);
   }
 
   step(dt: number, ground: Ground, g: number): void {
@@ -273,6 +284,11 @@ export class Ragdoll {
       q[k] = p[k]!; q[k + 1] = p[k + 1]!; q[k + 2] = p[k + 2]!;
       p[k] = p[k]! + v[k]! * dt; p[k + 1] = p[k + 1]! + v[k + 1]! * dt; p[k + 2] = p[k + 2]! + v[k + 2]! * dt;
       this.push[i] = 0;
+      if (this.rock === null) continue;
+      const deep = this.rock.around(p[k]!, p[k + 1]!, p[k + 2]!, RADIUS[i]!);
+      if (deep <= 0) { this.wd[i] = -Infinity; continue; }
+      const nx = this.wx[i] = this.rock.nx, nz = this.wz[i] = this.rock.nz, vn = v[k]! * nx + v[k + 2]! * nz;
+      this.wd[i] = p[k]! * nx + p[k + 2]! * nz + Math.min(deep, (OUT_OF_ROCK + Math.max(0, -vn)) * dt);
     }
     this.solve();
     // Velocities from what the constraints and the floor left, then friction where the floor pushed back.
@@ -300,6 +316,14 @@ export class Ragdoll {
       } else if (rest < 1 && this.sunk(i, p[k]!, p[k + 1]!, p[k + 2]!) > 0) {
         contact = true;
         vx *= rest; vy *= rest; vz *= rest;
+      }
+      if (this.wd[i]! > -Infinity) {
+        // Along the stone it scrapes, off it nothing is thrown.
+        const nx = this.wx[i]!, nz = this.wz[i]!, vn = vx * nx + vz * nz, took = Math.max(0, vn - (v[k]! * nx + v[k + 2]! * nz));
+        let tx = vx - nx * vn, tz = vz - nz * vn;
+        const vt = Math.hypot(tx, vy, tz), f = vt > 1e-6 ? Math.max(0, 1 - (ON_ROCK * Math.min(took, OUT_OF_ROCK)) / vt) : 0, off = Math.min(vn, OFF_ROCK);
+        tx *= f; tz *= f; vy *= f;
+        vx = tx + nx * off; vz = tz + nz * off;
       }
       v[k] = vx; v[k + 1] = vy; v[k + 2] = vz;
       fastest = Math.max(fastest, vx * vx + vy * vy + vz * vz);
@@ -381,6 +405,11 @@ export class Ragdoll {
           p[k] = p[k]! - nx * dist; p[k + 1] = p[k + 1]! - ny * dist; p[k + 2] = p[k + 2]! - nz * dist;
           this.push[i] = this.push[i]! - dist;
         }
+      }
+      // The rock beside it.
+      if (this.rock !== null) for (let i = 0; i < N; i++) {
+        const nx = this.wx[i]!, nz = this.wz[i]!, k = i * 3, dist = p[k]! * nx + p[k + 2]! * nz - this.wd[i]!;
+        if (dist < 0) { p[k] = p[k]! - nx * dist; p[k + 2] = p[k + 2]! - nz * dist; }
       }
     }
   }
