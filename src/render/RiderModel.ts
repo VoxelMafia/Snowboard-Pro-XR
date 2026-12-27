@@ -77,6 +77,8 @@ export interface RiderPose {
   boardOff?: number;
   /** Off the board, walking (src/foot): the body faces its toe side (+x) and steps that way. */
   walk?: WalkPose | null;
+  /** 0..1 sitting on a lift's seat, board on, legs hanging in front (the seat's edge under the knees). */
+  sit?: number;
   /** At the bar of a snowmobile (src/sled), standing on its running boards: the body faces its toe side (+x), which is ahead. */
   drive?: DrivePose | null;
   /** Which super move shape the body is in or easing out of (Bindings.look). */
@@ -1163,6 +1165,8 @@ export class RiderModel {
       const low = Math.min(walk.footY[0], walk.footY[1]);
       this.hip.set(0.03 + 0.06 * a + 0.12 * run, ANKLE_Y + (THIGH + SHIN) * (0.95 - 0.04 * a - 0.06 * run) - walk.sink + low * 0.8 - Math.abs(Math.cos(walk.phase)) * (0.025 + 0.03 * run) * a, 0);
     }
+    const sit = pose.sit ?? 0;
+    if (sit > 0) this.hip.lerp(this.v.set(-0.4, ANKLE_Y + SHIN * 1.02, 0), sit);
     if (pose.drive) this.driven = pose.drive;
     const drives = (this.driveS += ((pose.drive ? 1 : 0) - this.driveS) * (snap ? 1 : Math.min(1, dt * 14))), drive = drives > 0.01 ? this.driven : null; // (got off: eased back out of it)
     if (drive) {
@@ -1195,6 +1199,7 @@ export class RiderModel {
     const lag = this.yawLag * (1 - g) * (1 - railW);
     const pelvisYaw = 0.3 - sm.windup * 0.25 - shifty * 0.35 - steer * 0.1 - lag * 0.35 + lead * 0.2; // the turn runs up the body: hips, then chest, then head
     this.e.set(sm.edge * 0.2, pelvisYaw, -0.06 - crouch * 0.2, 'YXZ');
+    if (sit > 0) this.e.set(0, 0.12 * sit, 0.12 * sit, 'YXZ');
     this.pelvisQ.setFromEuler(this.e);
     if (rag) this.pelvisQ.slerp(rag.pelvisQ, crash);
     if (drive) { this.e.set(-this.driveLean * 0.5, this.driveTurn * 0.08, -0.35, 'YXZ'); this.pelvisQ.slerp(this.foldQ.setFromEuler(this.e), drives); }
@@ -1339,6 +1344,7 @@ export class RiderModel {
       + cork * Math.sign(this.spinS) * 0.45 + this.railLeanS * railW * slide * 0.8;
     lean += angulate + spinF * 0.14 + tight * 0.12;
     if (crash > 0.001) lean += ((toeFall ? 1.2 : -0.7) - lean) * crash;
+    if (sit > 0) lean += (-0.06 - lean) * sit;
     spring3(this.chX, this.chV, roll + tumbleR * 0.6 * crash, chestYaw + tumbleR * 0.5 * crash, -lean - w * 0.1, 11, 0.9, sdt, snap);
     this.e.set(this.chX[0]!, this.chX[1]! - lag * 0.8, this.chX[2]!, 'YXZ'); // past the spring: the lag is already the body's own weight
     this.chestQ.setFromEuler(this.e);
@@ -1532,6 +1538,8 @@ export class RiderModel {
         this.foot.set(toeFall ? 0.78 : -0.8, 0.07 + flail * 0.5 * (0.6 + 0.4 * Math.sin(wt * 13 + i * 2)), sgn * (toeFall ? 0.24 : 0.33) + this.hipX[2]!);
         this.hand.lerp(rag ? rag.hands[i]! : this.foot, crash);
       }
+      // Seated: hands resting on the thighs.
+      if (sit > 0) this.hand.lerp(this.foot.copy(this.knees[i]!).lerp(this.hipJs[i]!, 0.3).addScaledVector(this.up, 0.13), sit);
       // Super moves: Superman's hands on the nose of the board, board-off's holding it overhead; in a
       // one-foot, can-can or split the free arm is thrown high and wide against the kicked leg.
       const look = pose.superLook ?? '';

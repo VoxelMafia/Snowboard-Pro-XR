@@ -142,3 +142,18 @@ describe('a rider met head-on', () => {
     }
   });
 });
+
+describe('the snowcat on a slope', () => {
+  it('stands flush on the snow, whichever way the slope falls across its tracks', () => {
+    for (const side of [0.5, -0.5]) {
+      const across: Ground = { sample: (x: number, z: number, out: GroundSample) => { out.height = side * x - 0.3 * z; return out; } };
+      const v = new Vehicles(across, slope, () => 0, null, true), o = new THREE.Vector3(), p = new THREE.Vector3();
+      for (let i = 0; i < 60; i++) v.frame(1 / 60, 0, 0, o, i / 60);
+      const m = (v as unknown as { cat: { root: THREE.Object3D } }).cat.root.matrix;
+      for (const x of [-1.6, 1.6]) for (const z of [-2.5, 2.5]) {
+        p.set(x, 0, z).applyMatrix4(m);
+        expect(Math.abs(p.y - (side * p.x - 0.3 * p.z))).toBeLessThan(0.2);
+      }
+    }
+  });
+});
