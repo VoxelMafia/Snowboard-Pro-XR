@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { boneNumbers } from './BoneNumbers';
 import { bootsOf, makeBoardModel, NIGHT_GLOW, groundGlowGeometry, underGlowGeometry } from './BoardModel';
 import { fabric } from './Fabric';
 import type { BodyShell } from './BodyShell';
@@ -558,7 +559,7 @@ export async function bakeCrew(u: CrewUniforms, { rider, board, root, posed, she
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   geo.setAttribute('color', new THREE.BufferAttribute(colour, 3));
   geo.setAttribute('aSlot', new THREE.BufferAttribute(slot, 1));
-  geo.setAttribute('aSkinB', new THREE.BufferAttribute(skinB, 4));
+  geo.setAttribute('aSkinB', boneNumbers(skinB));
   geo.setAttribute('aSkinW', new THREE.BufferAttribute(skinW, 4));
   geo.setIndex(index);
   const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);

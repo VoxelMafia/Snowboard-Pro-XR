@@ -2,6 +2,7 @@ import { OUTFIT } from './OutfitColors';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { fabric } from './Fabric';
+import { boneNumbers } from './BoneNumbers';
 import { castSimply } from './ShadowShape';
 import { solveTwoBone } from './RiderModel';
 
@@ -64,6 +65,7 @@ export class RiderSkin {
     const align = new THREE.Matrix4().makeRotationY(-Math.PI / 2);
     const geo = src.geometry.clone();
     geo.applyMatrix4(align);
+    geo.setAttribute('skinIndex', boneNumbers(geo.getAttribute('skinIndex').array));
     const mask = geo.getAttribute('color');
     const col = new Float32Array(mask.count * 3);
     this.panel = new Uint8Array(mask.count);

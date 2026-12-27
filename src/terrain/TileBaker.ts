@@ -8,6 +8,7 @@ import { MountainSpline } from './MountainSpline';
 import { cliffCrags, ICE_FULL } from './CliffCrags';
 import { TunnelMesher } from './TunnelMesher';
 import { KickerPatcher } from './KickerPatch';
+import { packDye } from './Dye';
 import { LipRows } from './LipRows';
 import { bedded, rockHash, tipX, tipZ } from './SeracBlock';
 
@@ -36,7 +37,7 @@ export interface TileGrid {
 
 /** Where things lie in a baked tile: one Float32Array, so it crosses threads (and comes back) as one buffer. */
 export interface TileLayout {
-  position: number; normal: number; uv: number; piste: number; rock: number; relief: number; color: number;
+  position: number; normal: number; uv: number; piste: number; rock: number; relief: number; color: number; dye: number;
   treeMats: number; treeCols: number; treeSL: number; treeBirch: number;
   rockMats: number; rockCols: number; rockKind: number;
   tunnelIdx: number;
@@ -61,7 +62,7 @@ export function tileLayout(g: TileGrid): TileLayout {
   let at = TILE.head;
   const take = (n: number): number => { const o = at; at += n; return o; };
   return {
-    position: take(nv * 3), normal: take(nv * 3), uv: take(nv * 2), piste: take(nv), rock: take(nv), relief: take(nv * 2), color: take(nv * 3),
+    position: take(nv * 3), normal: take(nv * 3), uv: take(nv * 2), piste: take(nv), rock: take(nv), relief: take(nv * 2), color: take(nv * 3), dye: take(nv),
     treeMats: take(g.treeCap * 16), treeCols: take(g.treeCap * 3), treeSL: take(g.treeCap * 2), treeBirch: take(g.treeCap),
     rockMats: take(g.rockCap * 16), rockCols: take(g.rockCap * 3), rockKind: take(g.rockCap),
     tunnelIdx: take(tunnelIdxCap(g)),
@@ -72,7 +73,7 @@ export function tileLayout(g: TileGrid): TileLayout {
 /** Views into a baked tile (the baker writes through them). */
 export class TileViews {
   readonly pos: Float32Array; readonly normal: Float32Array; readonly uv: Float32Array; readonly piste: Float32Array;
-  readonly rock: Float32Array; readonly relief: Float32Array; readonly color: Float32Array;
+  readonly rock: Float32Array; readonly relief: Float32Array; readonly color: Float32Array; readonly dye: Uint8Array;
   readonly treeMats: Float32Array; readonly treeCols: Float32Array; readonly treeSL: Float32Array; readonly treeBirch: Float32Array;
   readonly rockMats: Float32Array; readonly rockCols: Float32Array; readonly rockKind: Float32Array;
   readonly tunnelIdx: Float32Array;
@@ -81,7 +82,7 @@ export class TileViews {
   constructor(readonly data: Float32Array, a: TileLayout) {
     this.pos = data.subarray(a.position, a.normal); this.normal = data.subarray(a.normal, a.uv); this.uv = data.subarray(a.uv, a.piste);
     this.piste = data.subarray(a.piste, a.rock); this.rock = data.subarray(a.rock, a.relief); this.relief = data.subarray(a.relief, a.color);
-    this.color = data.subarray(a.color, a.treeMats);
+    this.color = data.subarray(a.color, a.dye); this.dye = new Uint8Array(data.buffer, data.byteOffset + 4 * a.dye, 4 * (a.treeMats - a.dye));
     this.treeMats = data.subarray(a.treeMats, a.treeCols); this.treeCols = data.subarray(a.treeCols, a.treeSL);
     this.treeSL = data.subarray(a.treeSL, a.treeBirch); this.treeBirch = data.subarray(a.treeBirch, a.rockMats);
     this.rockMats = data.subarray(a.rockMats, a.rockCols); this.rockCols = data.subarray(a.rockCols, a.rockKind);
@@ -107,6 +108,7 @@ export class TileBaker {
   /** 1 for a vertex pulled in to its face's ridge line (its own triangles may have no area to light it by). */
   private readonly held: Uint8Array;
   private readonly w = new Float64Array(2);
+  private readonly edge = new Float32Array(4);
   private readonly m4 = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly eul = new THREE.Euler();
@@ -192,6 +194,7 @@ export class TileBaker {
   /** Bake tile (index, li) into `data` (layout.size floats), yielding every few rows. */
   *bake(data: Float32Array, index: number, li: number): Generator<void> {
     const slot = new TileViews(data, this.layout);
+    slot.dye.fill(0); // (the buffer comes back from another tile)
     const gen = this.gen, grid = this.grid, sp = gen.spline;
     const s0 = index * grid.tileLength;
     const l0 = li * grid.tileWidth;
@@ -222,9 +225,11 @@ export class TileBaker {
         slot.uv[k * 2] = l / 4;
         slot.uv[k * 2 + 1] = s / 4;
         const g = this.features ? this.features.groomed(s, l) : 0, kp = this.features ? this.features.kickerPacked(s, l) : 0;
-        // (a kicker's packed snow reads as piste, but hand-smoothed: 2 + amount tells the shader no corduroy)
+        // (a kicker's packed snow reads as piste, but hand-smoothed: below 0 it carries no corduroy, and between it and the
+        // powder beside it nothing in between does)
         const p = Math.max(g, kp);
-        slot.piste[k] = kp > g ? 2 + kp : g;
+        slot.piste[k] = kp > g ? -kp : g;
+        if (this.features && kp > 0) packDye(slot.dye, k, this.features.kickerEdge(s, l, this.edge));
         const off = 1 - p;
         slot.relief[k * 2] = 0;
         slot.relief[k * 2 + 1] = this.features ? this.features.ridge(s, l) * off : 0;
@@ -303,8 +308,8 @@ export class TileBaker {
       // rideable 30–40° powder slopes white instead of turning them into noisy blue rock.
       const rockStart = 0.58 + Math.max(0, -curv) * 0.04 * exp - Math.max(0, curv) * 0.05;
       // (Shaped park snow is packed: berms, pipe walls and lips stay white however steep.)
-      slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.16)) * (1 - (slot.piste[k]! % 2));
-      if (this.shape) slot.rock[k] = Math.max(slot.rock[k]!, this.shape.rock(slot.uv[k * 2 + 1]! * 4, slot.uv[k * 2]! * 4, ny) * (1 - (slot.piste[k]! % 2)));
+      slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.16)) * (1 - Math.abs(slot.piste[k]!));
+      if (this.shape) slot.rock[k] = Math.max(slot.rock[k]!, this.shape.rock(slot.uv[k * 2 + 1]! * 4, slot.uv[k * 2]! * 4, ny) * (1 - Math.abs(slot.piste[k]!)));
       // Cliff and rock-band faces are bare even where the mesh is too coarse to show them steep.
       if (this.features) {
         const cs = slot.uv[k * 2 + 1]! * 4, cl = slot.uv[k * 2]! * 4;
