@@ -4,7 +4,8 @@
 //   fine    rider and camera held, the camera glides 1/14 pixel a picture: depth fighting, detail finer than a pixel
 //   slow    camera quite still, pictures 0.1 to 0.45 s apart: light that jumps with the weather or the hour
 //   riding  the same between pictures 1/60 s apart, seen from high over a rider under way, always the same way
-// The last two look at the mean of 16 x 16 pixels: a sparkle or a flake disappears in it, a sheet of cloud does not.
+// The last two look at the mean of 16 x 16 pixels: a sparkle disappears in it, a sheet of cloud does not. Falling snow and the
+// night's glow-worms are left out of all three: before a black sky each one flying by the eye lit up its square (10% of the sky).
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -69,7 +70,7 @@ function anywhere(round) {
 }
 
 /** Runs in the page, once: moves the camera, keeps the brightness of every drawn picture, and tells what stands where. */
-function look(g, { yaw, high, bare }) {
+function look(g, { yaw, high }) {
   const P = window.__proof, r = g.renderer, gl = r.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, cam = g.camera;
   const F = window.__flicker = { W, H, pictures: [], glide: 0, keep: false, zonesNow: false, zones: [] };
   const M4 = cam.matrixWorld.constructor, V3 = cam.position.constructor;
@@ -80,7 +81,7 @@ function look(g, { yaw, high, bare }) {
     reset();
     if (!F.keep || !P.draw || own) return;
     own = [cam.position.clone(), cam.quaternion.clone()];
-    if (bare) g.scene.traverse((o) => { if (o.isPoints) o.layers.mask = 0; });
+    g.scene.traverse((o) => { if (o.isPoints) o.layers.mask = 0; });
     cam.updateWorldMatrix(true, false);
     const at = cam.matrixWorld.clone();
     if (yaw !== null) {
@@ -288,7 +289,7 @@ export const watcher = {
         });
       }
     };
-    await game.eval(look, { yaw, high: riding ? 40 : 3, bare: !riding });
+    await game.eval(look, { yaw, high: riding ? 40 : 3 });
     await game.ride(riding ? 5 : 2);
     await zones();
     await game.eval((g, glide) => { window.__flicker.keep = true; window.__flicker.glide = glide; }, riding ? 0 : 1 / 14);
