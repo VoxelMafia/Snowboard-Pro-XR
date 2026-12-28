@@ -1,5 +1,5 @@
 import type { RiderInputState } from '../physics/Biomechanics';
-import { DEFAULT_PAD, GamepadRider, STRONG_PAD } from './GamepadInput';
+import { DEFAULT_PAD, GamepadRider, OLD_PAD } from './GamepadInput';
 import { GazeSteer, type GazeFrame } from './GazeSteer';
 import type { InputSource } from './InputSource';
 import { KeyPad, RIGHT_MOUSE, isRideKey } from './KeyPad';
@@ -25,11 +25,11 @@ export class DesktopController implements InputSource {
   /** Thrown rotation, for keys, pad and touch alike. */
   set throws(on: boolean) { this.pad.throws = this.keyRider.throws = on; }
 
-  /** Strong turns, for keys, pad and touch alike. */
+  /** Strong turns (they are the normal ones; off = as they were before), for keys, pad and touch alike. */
   set strongTurns(on: boolean) {
     this.keys.strong = on;
-    Object.assign(this.pad.tune, DEFAULT_PAD, on ? STRONG_PAD : null);
-    Object.assign(this.keyRider.tune, DEFAULT_PAD, on ? STRONG_PAD : null);
+    Object.assign(this.pad.tune, DEFAULT_PAD, on ? null : OLD_PAD);
+    Object.assign(this.keyRider.tune, DEFAULT_PAD, on ? null : OLD_PAD);
   }
 
   /** Where the rider is looking against where the board is going, or null for no gaze steering. */

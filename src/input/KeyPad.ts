@@ -27,7 +27,7 @@ const ACTIONS = new Set(['Space', 'KeyE', 'KeyQ', 'KeyF', RIGHT_MOUSE]);
 export const MOMENT_KEYS: readonly string[] = ['Space', 'KeyQ', 'KeyE', 'KeyX'];
 export const isRideKey = (code: string): boolean => code in WAYS || ACTIONS.has(code);
 
-/** A steering key goes straight to a comfortable carve, and held sinks to the deepest edge over DEEPEN seconds. */
+/** A steering key goes straight to a comfortable carve, and held sinks to the deepest edge over DEEPEN seconds (?turns=0: the turns as they were). */
 const CARVE = 0.74, DEEPEN = 0.9;
 /** The same for strong turns, and how fast the key pushes the stick over and brings it back (or across), per second. */
 const STRONG_CARVE = 0.8, STRONG_DEEPEN = 0.6, PUSH = 4.5, BACK = 8, STRONG_PUSH = 6.3, STRONG_BACK = 9.5;
@@ -40,8 +40,8 @@ export class KeyPad {
   readonly pad: PadLike & { readonly axes: Float32Array; readonly buttons: { pressed: boolean; value: number }[] };
   /** The keys steer right now (the mouse look goes along instead of steering). */
   steering = false;
-  /** Strong turns: a key is a firm push of the stick, not a slow one. */
-  strong = false;
+  /** Strong turns, the normal ones: a key is a firm push of the stick, not a slow one (?turns=0). */
+  strong = true;
   private readonly held = new Set<string>();
   private readonly roles = new Map<string, Role>();
   private last: 'grab' | 'feet' = 'grab';

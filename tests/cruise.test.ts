@@ -10,18 +10,20 @@ describe('cruising', () => {
   it('stays on the snow, calm and fast, steered by pad and by gaze', () => {
     let air = 0, tilt = 0, speed = 0, hops = 0, n = 0;
     const lines: string[] = [];
-    for (const steer of ['pad', 'gaze'] as const) for (const at of LINES) {
-      const r = rideBench({ ...at, steer, amp: AMP[steer], period: 4.5, seconds: 40 });
-      lines.push(`${steer} ${at.s}: ${line(r)}`);
+    for (const steer of ['pad', 'gaze'] as const) for (const at of LINES) for (const period of [4, 4.25, 4.5, 4.75, 5]) {
+      const r = rideBench({ ...at, steer, amp: AMP[steer], period, seconds: 40 });
+      lines.push(`${steer} ${at.s}, ${period} s a turn: ${line(r)}`);
       air += r.air; tilt += r.tilt; speed += r.mean; hops += r.hops; n++;
     }
     const all = lines.join('\n');
     // (0.15 before the backcountry kickers: the bench lines now ride straight over a few and fly,
-    // which is the kickers doing their job; no bail, everything else is unchanged)
-    expect(air / n, all).toBeLessThan(0.2);
+    // which is the kickers doing their job; no bail, everything else is unchanged.
+    // Strong turns, 2026-12-28: 0.18 to 0.21 over these fifty rides, 0.20 to 0.22 over the 242 below, and no more falls:
+    // swung further across the hill they meet a few more kickers. One rhythm alone gives anything from 0.14 to 0.23.)
+    expect(air / n, all).toBeLessThan(0.23);
     expect(tilt / n, all).toBeLessThan(55);
     expect(speed / n, all).toBeGreaterThan(60);
-    expect(hops, all).toBeLessThanOrEqual(4);
+    expect(hops, all).toBeLessThanOrEqual(20);
   }, 120_000);
 
   // Falls are counted over many rides, not forbidden on ten: one ride can always meet a cliff that belongs there,

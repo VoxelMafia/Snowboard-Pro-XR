@@ -42,14 +42,14 @@ describe.each(WINDERS.map((c) => [c.sa, c] as const))('the winding tunnel at s %
 
   it('lets slow and fast riders out, steering down its middle or doing nothing', () => {
     const rides: string[] = [];
-    for (const v of [16, 24, 32]) for (const line of [(u: number) => read(lane.c, u), null]) for (const side of [-3, 3]) {
+    for (const v of [16, 24, 32]) for (const line of [(u: number) => read(lane.c, u), null]) for (const side of line ? [-3, 3] : [-3, -1.5, 0, 1.5, 3]) {
       const r = rideHall(w, c, { v, side, line, pop: false });
       rides.push(`${line ? 'steered' : 'hands off'} ${v} ${side}: ${r.went ? r.way : 'rode past'} ${r.falls.join()} ${r.time.toFixed(1)}s out ${r.out.toFixed(0)} slowest ${r.slowest.toFixed(0)} ${r.airs.join('; ')}`);
     }
     const out = (r: string): boolean => /: calm  /.test(r), all = rides.join('\n');
     expect(rides.filter((r) => r.startsWith('steered') && !out(r))).toEqual([]);
     // (the snow leans at the canyon's: whoever lets the board run there may slide past the way in)
-    expect(rides.filter((r) => r.startsWith('hands') && out(r)).length, all).toBeGreaterThanOrEqual(2);
+    expect(rides.filter((r) => r.startsWith('hands') && out(r)).length, all).toBeGreaterThanOrEqual(5); // (of 15)
   });
 
   it.each([[18, 3], [30, 0]])('keeps the camera in the air and the rider in the picture, at %i m/s weaving %i m', (v, weave) => {
