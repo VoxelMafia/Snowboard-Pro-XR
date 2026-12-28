@@ -168,6 +168,8 @@ export class CanyonFace extends WalledFace {
       for (let u = 4; u <= ON; u += 4) { if (lines[i]![0]!.on) more.push({ ...a, s: a.s - u }); if (lines[i]!.at(-1)!.on) more.push({ ...z, s: z.s + u }); }
       return [...path, ...more];
     });
+    // (first of all where riders come off a kicker: they ride out of its landing straight on)
+    for (const p of all.flat()) if (this.fp.inJumpLine({ s: p.s, l: p.l, r: p.w / 2 }, this.fp.bandOf(p.l))) gaps.push(p);
     const open = (p: Point): boolean => gaps.some((g) => Math.hypot(p.s - g.s, p.l - g.l) < GAP);
     const wall = (s: number, l: number): Point | null => {
       let best: Point | null = null, near = Infinity;
@@ -224,7 +226,8 @@ export class CanyonFace extends WalledFace {
     const s = k * this.fp.sectionLength, up = this.laid(k - 1, b), down = this.laid(k, b), reach = 32;
     const free = this.rock(k, b, [...this.around(k - 1, b), ...this.around(k, b), ...up.hits, ...down.hits], [-reach, reach]);
     for (const p of [...up.fins, ...down.fins].flatMap(between)) free.round(p.s, p.l, p.w / 2 + PASS);
-    const all = joints(free, s, rimKey(this.seed, b), this.big(k));
+    // (none where a kicker's line runs close by: the wall is open there, and would end on the seam)
+    const all = joints(free, s, rimKey(this.seed, b), this.big(k)).filter((j) => ![-reach, -reach / 2, 0, reach / 2, reach].some((u) => this.fp.inJumpLine({ s: s + u, l: j.l, r: j.w / 2 }, b)));
     for (const j of all) this.eased([{ s, l: j.l, w: j.w, h: j.h }]).forEach((p) => { j.h = p.h; });
     return all;
   }
