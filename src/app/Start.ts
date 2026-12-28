@@ -78,15 +78,17 @@ export function startGame(deps: StartDeps): void {
   /** What the loading screen shows. */
   const ready: Ready = { shaders: 0, snow: 0, laid: 0 };
   loading.tell(ready);
-  let laid = 0; // (the tracks too, one a tick: else the first pick stops to lay them all out)
-  const prebuild = setInterval(() => { if (laid < TRACKS.length) trackNo(laid++); terrain.prefetch(ride.s, ride.l); terrainView.update(ride.s, ride.l); farView?.update(ride.s, ride.l); wholeView?.update(ride.s, ride.l); layOutStart(); ready.snow = terrainView.built; ready.laid = laid / TRACKS.length; loading.tell(ready); }, 0);
+  // The tracks too, one a tick: else the first pick stops to lay them all out. But the start does not wait for them, so only
+  // once all shaders are asked for; what is left then (on a later visit, whose shaders the browser has) goes on under the menu.
+  let laid = 0, waits = false;
+  const prebuild = setInterval(() => { if (waits && laid < TRACKS.length) trackNo(laid++); terrain.prefetch(ride.s, ride.l); terrainView.update(ride.s, ride.l); farView?.update(ride.s, ride.l); wholeView?.update(ride.s, ride.l); const hits = layOutStart(); ready.snow = terrainView.built; ready.laid = (Number(hits) + laid / TRACKS.length) / 2; loading.tell(ready); }, 0);
   let shadersLit: Promise<void>;
   const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])];
   const warm = (first: readonly THREE.Object3D[], all = true, on: Warming = {}): Promise<void> => (post ? post.warm(first, all, on) : warmScene(renderer, scene, camera, null, first, all, on));
   const later = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
   // (the first frame stands still until the snow's shaders are there, so they are waited for, however long; the rest is left out of the picture until it is ready)
   let restLit: Promise<void>, waiting = true, snowThere = false;
-  const snowLit = new Promise<void>((first) => { restLit = new Promise((rest) => { shadersLit = warm(snowFirst, true, { first, rest, tell: (done) => { ready.shaders = done; } }); }); });
+  const snowLit = new Promise<void>((first) => { restLit = new Promise((rest) => { shadersLit = warm(snowFirst, true, { first, rest, tell: (done) => { ready.shaders = done; }, asked: () => { waits = true; }, perFrame: 8 }); }); });
   // (the clothes come over the net, after the round above has begun: a round of their own)
   const clothesLit = riderModel.ready.then(() => Promise.all([warm([riderModel.root], false), ownShade?.warm(renderer)]));
   // (all of it is drawn once before the first picture, which else stands still for it; with the snow, where that is there already. The start waits until the graphics card is through with it: else the work is only put off into the first pictures)
@@ -128,6 +130,7 @@ export function startGame(deps: StartDeps): void {
       markStage('the first frames');
       void app.start();
       setTimeout(() => markStage('ok'), 20000);
+      const others = setInterval(() => { if (laid >= TRACKS.length) clearInterval(others); else if (menu.open) trackNo(laid++); }, 400);
       if (vrShaders) setTimeout(vrShaders, 2500);
       // Its shaders in good time too, but not before the first pictures: they take longer.
       if (mine) setTimeout(() => void warm([mine], false).catch(() => undefined), 2500);
