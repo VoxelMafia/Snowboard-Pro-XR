@@ -15,6 +15,7 @@ import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from '.
 import { type IceWall, pushFromIce } from './IceWalls';
 import { bedded, blockFaces, type BlockFaces, type BlockMeeting, meetBlock } from './SeracBlock';
 import { SECTIONS_KEPT, type Tunnel, Tunnels } from './Tunnels';
+import { softenRunouts } from './SoftRunouts';
 import { designWild, TRAIL_CLEAR, TRAIL_LINING, TRAIL_LINING_P, trailAt, type Trail } from './WildLines';
 
 export type ParkKind = 'roller' | 'whoops' | 'bank' | 'sideHit' | 'tabletop' | 'stepDown' | 'box' | 'rail'
@@ -1330,6 +1331,20 @@ export class FeaturePlacer implements RailProvider {
 
   /** Features in section k of band b, cached. More slots and bigger builds as difficulty rises. */
   section(k: number, b = 0): readonly Feature[] {
+    const list = this.designed(k, b), got = this.softened.get(list);
+    if (got) return got;
+    const soft = this.soften(list);
+    this.softened.set(list, soft);
+    return soft;
+  }
+  private readonly softened = new WeakMap<readonly Feature[], readonly Feature[]>();
+  /** The list with the landings that rise against the rider dug less deep: last of all, whatever is laid out round a hit goes by it as it was designed. */
+  protected soften(list: readonly Feature[]): readonly Feature[] {
+    return softenRunouts(list, (s, l) => this.runY(s) + this.groundOffset(s, l), (f, u, l) => this.heightAt(f, u, l));
+  }
+
+  /** The section's hits as they were designed. */
+  private designed(k: number, b: number): readonly Feature[] {
     const key = FeaturePlacer.key(k, b), got = this.cache.get(key);
     if (got) return got;
     // What links the hits and the tunnels into lines goes in after both, on ground they left free
@@ -1344,7 +1359,7 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /** Section (k, b) as it is before a face's own character adds to it (GlacierFace): what the filled-in tunnels are laid out round. */
-  lined(k: number, b: number): readonly Feature[] { return this.section(k, b); }
+  lined(k: number, b: number): readonly Feature[] { return this.designed(k, b); }
 
   // --- A face of ice (MountainPlacer): nothing of it on the plain slope -----------------------------
 
@@ -2045,7 +2060,7 @@ export class FeaturePlacer implements RailProvider {
    * landing steeper than the fall line, then a runout back to the base slope.
    */
   dropProfile(f: Feature, u: number): number {
-    const D = f.height, dug = D * 0.8 * (f.dig ?? 1);
+    const D = f.height, dug = D * 0.8 * (this.laying ? 1 : (f.dig ?? 1)); // (what is laid out round it goes by it as designed)
     if (u < f.inRun) return D * smooth(u / f.inRun);
     u -= f.inRun;
     if (u < 0.8) return D - (u / 0.8) * D * 0.9; // the face
