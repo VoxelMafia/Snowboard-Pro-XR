@@ -295,7 +295,7 @@ const trailMap = new TrailMap(quality.name === 'desktop' ? 1024 : phone ? 256 : 
 bindTrailMap(trailMap);
 // The best runs from each start, kept as ghosts and as a track in the snow (app/RunsKept).
 const runs = makeRunsKept({
-  params, seed, quality, spline, terrain, features, scene, camera, trailMap, physics, ride, shape: world.shape, toolRides: autopilotMode || virtualDriverMode,
+  params, seed, quality, spline, terrain, features, roads: carSave.roads, scene, camera, trailMap, physics, ride, shape: world.shape, toolRides: autopilotMode || virtualDriverMode,
   tricks: () => tricks, campaign: () => campaign, dares: () => dares, rivalry: () => rivalry, living: () => living, rememberRide: () => rememberRide,
   onBoard: () => !(foot.active || heliRide.active || liftRide.active || driving() || saver.on),
 });
