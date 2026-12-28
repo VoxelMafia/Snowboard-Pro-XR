@@ -12,6 +12,8 @@ import { packDye } from './Dye';
 import { LipRows } from './LipRows';
 import { bedded, rockHash, tipX, tipZ } from './SeracBlock';
 
+const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+
 /** The shape of one ring's tiles. Plain numbers, so it can be sent to the mountain thread. */
 export interface TileGrid {
   seed: number;
@@ -129,10 +131,16 @@ export class TileBaker {
     this.held = new Uint8Array(grid.ns * grid.nl);
   }
 
-  /** Up on a ridge between the big mountain's faces, or hard by one (but not on today's slope beside it, at the start). */
-  private onRidge(slot: TileViews, k: number): boolean {
-    const s = slot.uv[k * 2 + 1]! * 4, l = slot.uv[k * 2]! * 4;
-    return this.shape !== null && this.shape.inside(s, l) < 400 && this.shape.raised(s, l) > 0.3;
+  /**
+   * Up on a ridge between the big mountain's faces, or hard by one (but not on today's slope beside it, at the start): above zero,
+   * and steep ground is stone; below zero it is ice. Between them both run out into snow along a wandering line. (Changed over from one
+   * vertex to the next, the border followed the triangles in saw teeth.)
+   */
+  private onRidge(slot: TileViews, k: number): number {
+    if (!this.shape) return -1;
+    const s = slot.uv[k * 2 + 1]! * 4, l = slot.uv[k * 2]! * 4, seed = this.grid.seed;
+    const e = 440 - this.shape.inside(s, l), wander = Math.abs(e) < 80 ? 26 * valueNoise2(seed + 213, s / 60, l / 60) + 10 * valueNoise2(seed + 214, s / 22, l / 22) : 0;
+    return Math.max(-1, Math.min(1, (e + wander) / 28, (this.shape.raised(s, l) - 0.3) / 0.15));
   }
 
   private readonly heightAt = (s: number, l: number): number => this.height(s, l);
@@ -310,6 +318,9 @@ export class TileBaker {
       // (Shaped park snow is packed: berms, pipe walls and lips stay white however steep.)
       slot.rock[k] = Math.min(1, Math.max(0, (rockStart - ny) / 0.16)) * (1 - Math.abs(slot.piste[k]!));
       if (this.shape) slot.rock[k] = Math.max(slot.rock[k]!, this.shape.rock(slot.uv[k * 2 + 1]! * 4, slot.uv[k * 2]! * 4, ny) * (1 - Math.abs(slot.piste[k]!)));
+      let ridge = slot.rock[k]! > 0 ? this.onRidge(slot, k) : NaN;
+      const sandy = this.features?.sandy(slot.uv[k * 2]! * 4) ?? false;
+      if (slot.rock[k]! > 0 && !sandy) slot.rock[k] = slot.rock[k]! * smooth(Math.abs(ridge));
       // Cliff and rock-band faces are bare even where the mesh is too coarse to show them steep.
       if (this.features) {
         const cs = slot.uv[k * 2 + 1]! * 4, cl = slot.uv[k * 2]! * 4;
@@ -317,19 +328,20 @@ export class TileBaker {
         const plaster = this.features.plasteredAt(cs, cl);
         if (plaster > 0) slot.rock[k] = slot.rock[k]! * (1 - plaster) + Math.min(1, Math.max(0, (0.42 - ny) / 0.12)) * plaster;
         // A steep side is not one sheet of ice: snow sticks to most of it and leaves the ice bare in places.
-        if (slot.rock[k]! > 0 && !this.onRidge(slot, k)) {
+        if (slot.rock[k]! > 0 && ridge <= 0) {
           const bare = 0.62 * valueNoise2(this.grid.seed + 211, cs * 0.045, cl * 0.05) + 0.38 * valueNoise2(this.grid.seed + 212, cs * 0.12, cl * 0.13);
           slot.rock[k] = slot.rock[k]! * Math.min(1, Math.max(0.05, (bare + 0.12) / 0.4));
         }
         // (the canyon side keeps its snow but where it is steep as a wall: bare rock is for the cliffs)
-        if (slot.rock[k]! > 0 && this.features.sandy(cl) && !this.onRidge(slot, k)) slot.rock[k] = slot.rock[k]! * Math.min(1, Math.max(0, (0.56 - ny) / 0.14));
+        if (slot.rock[k]! > 0 && sandy && ridge < 1) slot.rock[k] = slot.rock[k]! * Math.min(1, Math.max(0, (0.56 - ny) / 0.14, ridge));
         slot.rock[k] = Math.max(slot.rock[k]!, this.features.rockFaceAt(cs, cl));
+        if (slot.rock[k]! > 0 && Number.isNaN(ridge)) ridge = this.onRidge(slot, k);
         // The shredverse's kickers and wall-ride walls are shaped snow: white however steep.
         if (slot.rock[k]! > 0 && this.features.snowShapedAt(cs, cl)) slot.rock[k] = 0;
       }
       // The cliffs on the slopes are glacier ice; only the mountain's ridges are bare granite, and the canyon side's are black rock. Ice rides
       // the same channel, negative (short of -1, where the shader begins to see open water).
-      const steep = slot.rock[k]!, ice = Math.max(this.ice[k]!, steep > 0 && !this.onRidge(slot, k) && !this.features?.sandy(slot.uv[k * 2]! * 4) ? steep : 0);
+      const steep = slot.rock[k]!, ice = Math.max(this.ice[k]!, ridge <= 0 && !sandy ? steep : 0);
       if (ice > 0.05) slot.rock[k] = -ICE_FULL * ice;
       if (this.features) {
         // Open water below that again: -1 to -2 (its shallow edge -0..-1 is a rim of ice), down to -3
