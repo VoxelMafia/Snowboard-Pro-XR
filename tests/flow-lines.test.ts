@@ -16,7 +16,9 @@ describe('flow lines', () => {
   for (let k = 1; k <= 22; k++) for (const b of FACES) { hits.push(...fp.section(k, b).filter((f) => f.flow)); tubes.push(...fp.tunnels.tunnels(k, b)); }
 
   it('only add: every hit laid before is still there, in its place', () => {
-    for (let k = 1; k <= 22; k++) for (const b of FACES) expect(fp.section(k, b).filter((f) => !f.flow)).toEqual(fp.laidOut(k, b));
+    // (how deep a drop's landing is dug comes last and moves nothing: free-landings.test.ts)
+    const placed = (list: readonly Feature[]): Feature[] => list.map(({ dig: _, ...f }) => f);
+    for (let k = 1; k <= 22; k++) for (const b of FACES) expect(placed(fp.section(k, b).filter((f) => !f.flow))).toEqual(placed(fp.laidOut(k, b)));
   });
 
   it('come in every kind: chains off the tunnels, rim lines, galleries with a sky hole, roof kickers', () => {

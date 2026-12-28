@@ -98,12 +98,11 @@ export class MountainPlacer extends FeaturePlacer {
   }
   private known = false;
 
-  override lined(k: number, b: number): readonly Feature[] { return super.section(k, b); }
   override section(k: number, b = 0): readonly Feature[] {
-    const base = super.section(k, b), face = this.dressAt(this.bandCenter(b)), laid = face ? face.dress(k, b, base) : base;
+    const base = super.lined(k, b), face = this.dressAt(this.bandCenter(b)), laid = face ? face.dress(k, b, base) : base;
     // (last of all: the walls and the tunnels are laid out round the hits as they were designed)
     let list = this.turned.get(laid);
-    if (!list) this.turned.set(laid, (list = turnLogs(this, k, b, laid, (s0, s1, l) => this.built(k, b, s0, s1, l))));
+    if (!list) this.turned.set(laid, (list = this.soften(turnLogs(this, k, b, laid, (s0, s1, l) => this.built(k, b, s0, s1, l)))));
     return list;
   }
   private readonly turned = new WeakMap<readonly Feature[], readonly Feature[]>();
@@ -115,14 +114,14 @@ export class MountainPlacer extends FeaturePlacer {
   }
   override iceWalls(k: number, b: number): readonly IceWall[] { return this.dressAt(this.bandCenter(b))?.walls(k, b) ?? NO_WALLS; }
   override sectionReady(k: number, b: number): boolean {
-    return super.sectionReady(k, b) && (this.dressAt(this.bandCenter(b))?.has(k, b, super.section(k, b)) ?? true);
+    return super.sectionReady(k, b) && (this.dressAt(this.bandCenter(b))?.has(k, b, super.lined(k, b)) ?? true);
   }
   override adoptSection(k: number, b: number, list: Feature[], tunnels?: Tunnel[], walls: IceWall[] = []): void {
     const face = this.dressAt(this.bandCenter(b));
     if (!face) { super.adoptSection(k, b, list, tunnels); return; }
     const own = list.filter((f) => f.glacier || f.canyon || f.forest);
     super.adoptSection(k, b, own.length ? list.filter((f) => !f.glacier && !f.canyon && !f.forest) : list, tunnels);
-    face.adopt(k, b, super.section(k, b), own, walls);
+    face.adopt(k, b, super.lined(k, b), own, walls);
   }
 
   override solidAt(x: number, z: number, radius: number, at?: number): 'tree' | 'rock' | 'obstacle' | null {

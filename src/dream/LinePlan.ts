@@ -100,6 +100,15 @@ export class LinePlan {
   firm(s: number, l: number): number { return this.lying(s, l, 'firm'); }
   /** Do trees keep off (s, l)? */
   cut(s: number, l: number): boolean { return this.lying(s, l, 'cut') > 0; }
+  /** Does one of its ways run over (s, l), or within `beside` metres of it? */
+  passes(s: number, l: number, beside: number): boolean {
+    if (!this.near(s, l)) return false;
+    for (let i = 0; i < this.ways.length; i++) {
+      const w = this.ways[i]!;
+      if (s > w.from - beside && s < w.to + beside && Math.abs(l - this.centre - w.off(s)) < (w.def.half ?? HALF) + beside) return true;
+    }
+    return false;
+  }
   private lying(s: number, l: number, what: 'firm' | 'cut'): number {
     if (!this.near(s, l)) return 0;
     let m = 0;

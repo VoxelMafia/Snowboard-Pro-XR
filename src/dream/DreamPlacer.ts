@@ -194,6 +194,10 @@ export const withLines = <T extends new (...args: any[]) => FeaturePlacer & { re
     return list;
   }
 
+  override onWay(s: number, l: number): boolean {
+    return super.onWay(s, l) || (this.lineFor(l)?.passes(s, l, 2) ?? false);
+  }
+
   override trees(k: number, b = 0): readonly Tree[] {
     const base = super.trees(k, b), line = this.lineFor(b * BAND);
     if (!line || base.length === 0) return base;

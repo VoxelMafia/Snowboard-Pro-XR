@@ -47,9 +47,9 @@ export function makeRunsKept(deps: RunsKeptDeps) {
   const ghosts = new GhostRiders(spline, terrain, quality.name === 'desktop');
   ghosts.builtSnow = (s, l) => {
     if (!terrain.ask(s, l)) return NaN;
-    // (built up, with a landing or without, a giant whose lip was lowered, or a road that was opened below a jump)
+    // (built up, with a landing or without, a giant whose lip was lowered, a landing dug less deep, or a road that was opened below a jump)
     const f = features.kickerAt(s, l);
-    return (f && (f.land || f.grown || f.sculpt)) || roads.changed(s, l) ? terrain.heightLocal(s, l) : NaN;
+    return (f && (f.land || f.grown || f.sculpt)) || features.softAt(s, l) || roads.changed(s, l) ? terrain.heightLocal(s, l) : NaN;
   };
   ghosts.open = (s, l, y) => {
     if (!features.tunnels.caveAt(s, l) || !terrain.ask(s, l)) return false;

@@ -1,10 +1,16 @@
 import { landingRise } from '../terrain/BackcountryKickers';
 import { BAND, type Feature, type FeaturePlacer } from '../terrain/FeaturePlacer';
+import { rideDown } from '../terrain/RideDown';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
 import { type PassRoads, ROAD_HALF } from './Roads';
 
 /** A road lies in a kicker's flight where its middle is this far below the lip, m of s: nearer it is under the flight, further off riders are down. */
 const NEAREST = 25, FURTHEST = 125;
+/**
+ * Down to here the riders of a kicker still come straight on, m: past FURTHEST they ride, at GLIDE m/s on these faces, and a road cut
+ * into a steep one is a ditch with a level floor (all six test riders below the one at 7080/-8 ended on it). From FROM metres above it.
+ */
+const FAR = 185, GLIDE = 28, FROM = 60;
 /** Half the width of the way through a road, m, and the metres to either side over which the road comes back. */
 export const GAP_HALF = 7, GAP_EASE = 15;
 /** Beside a small jump on the road's edge a natural drop's way comes back to the road over this many metres. */
@@ -13,8 +19,6 @@ const RAMP_EASE = 9;
 const DROP_EASE = 9;
 /** Speeds riders bring to such a lip, m/s (of 632 test rides one in four came slower than the first, one in ten faster than the last). */
 const SPEEDS: readonly number[] = [19, 21, 23, 26];
-/** On those rides this jump at the lip, m/s, and this much speed kept over it found the spot they came down on: half of them within 5 m. */
-const JUMP = 3, KEPT = 0.96;
 /** The hardest a rider may come down on a road, m/s into it (they fall from 22.5 on), and how much softer the face without it has to be to open it. */
 const HARDEST = 18, SOFTER = 3;
 /** So far below the road its outer edge may throw them, m of s. */
@@ -23,7 +27,6 @@ const BEYOND = 80;
 const LOT_END = 0.5;
 /** The natural hits that throw a rider, and where above their lips the ride down them starts, m. */
 const DROPS: ReadonlySet<Feature['kind']> = new Set<Feature['kind']>(['cliff', 'crevasse', 'rockBand', 'windLip', 'roller']), RUN = 12;
-const G = 9.81, DT = 0.03;
 
 const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
@@ -47,7 +50,7 @@ export class RoadGaps {
     const lot = this.roads.lotWidth(n, l);
     if (lot >= 1) return 0;
     const L = this.features.sectionLength, rs = this.roads.roadS(n, l), reach = GAP_HALF + GAP_EASE;
-    const k0 = Math.max(1, Math.floor((rs - FURTHEST - 10) / L)), k1 = Math.floor((rs - NEAREST + 10) / L);
+    const k0 = Math.max(1, Math.floor((rs - FAR - 10) / L)), k1 = Math.floor((rs - NEAREST + 10) / L);
     const b0 = this.features.bandOf(l - reach), b1 = this.features.bandOf(l + reach);
     let open = 0, drops = 0;
     for (let k = k0; k <= k1; k++) for (let b = b0; b <= b1; b++) {
@@ -74,11 +77,18 @@ export class RoadGaps {
   private opens(n: number, f: Feature): boolean {
     const kicker = f.runIn !== undefined;
     // (a giant stands clear of the roads, and who flies into a tunnel does not come down on one)
-    if (kicker ? f.sculpt || f.flow === 'entry' || f.flow === 'needle' : !DROPS.has(f.kind)) return false;
-    const { roads, spline } = this, l = f.lateral, lip = f.s + f.inRun, rs = roads.roadS(n, l);
-    if (rs < lip + NEAREST || rs > lip + FURTHEST) return false;
+    if (kicker ? f.sculpt : !DROPS.has(f.kind)) return false;
+    const { roads, spline } = this, l = f.lateral, lip = f.s + f.inRun, rs = roads.roadS(n, l), far = rs > lip + FURTHEST;
+    if (rs < lip + NEAREST || rs > lip + (kicker ? FAR : FURTHEST)) return false;
+    if (!far && (f.flow === 'entry' || f.flow === 'needle')) return false;
     // (a pull-out is where the car waits: it stays whole, only its tapered end gives way)
     if (roads.lotWidth(n, l) > LOT_END) return false;
+    if (far) {
+      const s0 = rs - FROM, height = (s: number): number => spline.y(s) + this.features.groundOffset(s, l), middle = height(rs), cp = Math.cos(spline.pitch(rs));
+      for (let i = 0; i <= FROM + BEYOND + 3; i++) { face[i] = height(s0 + i); road[i] = roads.shelf(n, s0 + i, l, middle, face[i]!); }
+      const up = (face[2]! - face[0]!) / (2 * cp), hit = rideDown(road, cp, face[0]!, up, GLIDE, Infinity, FROM - ROAD_HALF - 10, FROM + BEYOND);
+      return hit > HARDEST && hit > rideDown(face, cp, face[0]!, up, GLIDE, Infinity, FROM - ROAD_HALF - 10, FROM + BEYOND) + SOFTER;
+    }
     // (the snow down its middle once a metre from the lip on, off a natural drop from RUN metres above it: every speed rides the same)
     const s0 = kicker ? lip : lip - RUN;
     const height = (s: number): number => spline.y(s) + this.features.groundOffset(s, l) + (kicker ? landingRise(f, s - lip) : this.features.heightAt(f, s - f.s, l));
@@ -88,8 +98,8 @@ export class RoadGaps {
     const up = kicker ? (face[0]! - height(lip - 1.5)) / (1.5 * cp) + ((f.rampPow ?? 2) * f.height) / ((f.inRun - f.runIn!) * cp) : (face[2]! - face[0]!) / (2 * cp);
     const from = rs - s0 - ROAD_HALF - 10, to = rs - s0 + BEYOND, jump = kicker ? 0 : RUN;
     return SPEEDS.some((v) => {
-      const hit = ride(road, cp, top, up, v, jump, from, to);
-      return hit > HARDEST && hit > ride(face, cp, top, up, v, jump, from, to) + SOFTER;
+      const hit = rideDown(road, cp, top, up, v, jump, from, to);
+      return hit > HARDEST && hit > rideDown(face, cp, top, up, v, jump, from, to) + SOFTER;
     });
   }
 }
@@ -103,30 +113,3 @@ function across(ways: readonly number[], l: number, ease: number): number {
 
 /** The face and the road across it down the middle of a hit, m, every metre from its lip on (scratch). */
 const face = new Float64Array(RUN + FURTHEST + BEYOND + 5), road = new Float64Array(RUN + FURTHEST + BEYOND + 5);
-
-/**
- * Sends a rider off a lip `top` high that points `up` (rise per metre) at v m/s, down the snow y (a height every metre
- * of s from there on, a metre of s being cp metres of map): through the air, on over the snow, and through the air
- * again wherever it falls away under them. They jump `jump` metres on: at a kicker's lip at once, at a natural one as they
- * come to it. Returns the hardest they come down between `from` and `to`, m/s into the snow.
- */
-function ride(y: Float64Array, cp: number, top: number, up: number, v: number, jump: number, from: number, to: number): number {
-  const a = Math.atan(up);
-  let vx = KEPT * v * Math.cos(a), vy = v * Math.sin(a) + (jump === 0 ? JUMP : 0), s = 0, h = top, hardest = 0, jumped = jump === 0;
-  for (let t = 0; t < 12 && s < to && vx > 3; t += DT) {
-    vy -= G * DT;
-    // (SnowboardPhysics: the air brakes from 18 m/s on)
-    const w = Math.hypot(vx, vy), keep = 1 - (Math.max(0, 0.012 * (w * w - 324)) * DT) / w;
-    vx *= keep; vy *= keep; s += (vx * DT) / cp; h += vy * DT;
-    if (!jumped && s >= jump) { jumped = true; vy += JUMP; }
-    if (s < 3 && jump === 0) continue;
-    const i = Math.floor(s), rise = y[i + 1]! - y[i]!, ground = y[i]! + rise * (s - i);
-    if (h > ground) continue;
-    const slope = rise / cp, long = Math.hypot(slope, 1), into = (slope * vx - vy) / long;
-    if (s > from) hardest = Math.max(hardest, into);
-    // (what went into the snow is gone, the rest goes on along it)
-    const on = (vx + slope * vy) / long;
-    vx = on / long; vy = (on * slope) / long; h = ground;
-  }
-  return hardest;
-}

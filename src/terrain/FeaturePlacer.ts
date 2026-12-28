@@ -15,6 +15,7 @@ import { designSection, PARK_HALF, PARK_START_K, zoneOf, type ZoneKind } from '.
 import { type IceWall, pushFromIce } from './IceWalls';
 import { bedded, blockFaces, type BlockFaces, type BlockMeeting, meetBlock } from './SeracBlock';
 import { SECTIONS_KEPT, type Tunnel, Tunnels } from './Tunnels';
+import { softenRunouts } from './SoftRunouts';
 import { designWild, TRAIL_CLEAR, TRAIL_LINING, TRAIL_LINING_P, trailAt, type Trail } from './WildLines';
 
 export type ParkKind = 'roller' | 'whoops' | 'bank' | 'sideHit' | 'tabletop' | 'stepDown' | 'box' | 'rail'
@@ -100,6 +101,8 @@ export interface Feature {
   rampPow?: number;
   /** A popper built higher than its spot was found for (FlowLines.grow). */
   grown?: boolean;
+  /** Natural drops: how deep the landing below is dug, 0..1 of its full depth (see softenRunouts; 1 when absent). */
+  dig?: number;
   /**
    * A monster kicker (one section of a face shaped for it, about every kilometre): the snow
    * surface itself along its middle, absolute height every metre from `s` (BackcountryKickers).
@@ -161,6 +164,13 @@ const JUMPS: ReadonlySet<FeatureKind> = new Set<FeatureKind>(['tabletop', 'stepD
 export const PROP_RADIUS = 0.9;
 /** No tree and no ice block stands straight above a backcountry kicker's run-in for so far, nor straight below its landing (the big ones carry a fast rider past it), so far to either side of its middle, m. */
 const LINE_IN = 42, LINE_OUT = 95, LINE_HALF = 3.2, LONGEST_KICKER = 100;
+/**
+ * Further down, to DOWN_END metres below the lip, a tree that stands straight ahead or where a gully leads the rider goes a few metres
+ * aside instead: whoever has just landed at 20 m/s sees it too late. The gully's way is worked out from DOWN_FROM metres on, every
+ * DOWN_STEP, for a rider at DOWN_SPEED m/s who gives way to the slope across by a part of it (DOWN_GRIP, 1/s), and is the wider
+ * (DOWN_WIDE metres a metre) the further it leads off to the side; straight down it is DOWN_HALF to either side.
+ */
+const DOWN_END = 190, DOWN_FROM = 36, DOWN_STEP = 4, DOWN_SPEED = 20, DOWN_GRIP = 0.3, DOWN_WIDE = 0.45, DOWN_ASIDE = 3, DOWN_HALF = 5;
 /** Of the trees a face would have, the canyon side keeps this part. */
 const FEW_PINES = 0.22;
 const AWAY = new Float64Array(2);
@@ -594,6 +604,20 @@ export class FeaturePlacer implements RailProvider {
       }
     }
     return null;
+  }
+
+  /** Does (s, l) lie on the landing of a natural drop that is dug less deep than it was (softenRunouts)? */
+  softAt(s: number, l: number): boolean {
+    const k = Math.floor(s / this.sectionLength), b = this.bandOf(l);
+    for (let j = k - 1; j <= k; j++) for (let c = b - 1; c <= b + 1; c++) {
+      if (!this.sectionReady(j, c)) continue;
+      const list = this.section(j, c);
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i]!;
+        if ((f.dig ?? 1) < 1 && s > f.s + f.inRun && s < f.s + f.length && Math.abs(l - f.lateral) < f.width / 2 + 8) return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -1307,6 +1331,20 @@ export class FeaturePlacer implements RailProvider {
 
   /** Features in section k of band b, cached. More slots and bigger builds as difficulty rises. */
   section(k: number, b = 0): readonly Feature[] {
+    const list = this.designed(k, b), got = this.softened.get(list);
+    if (got) return got;
+    const soft = this.soften(list);
+    this.softened.set(list, soft);
+    return soft;
+  }
+  private readonly softened = new WeakMap<readonly Feature[], readonly Feature[]>();
+  /** The list with the landings that rise against the rider dug less deep: last of all, whatever is laid out round a hit goes by it as it was designed. */
+  protected soften(list: readonly Feature[]): readonly Feature[] {
+    return softenRunouts(list, (s, l) => this.runY(s) + this.groundOffset(s, l), (f, u, l) => this.heightAt(f, u, l));
+  }
+
+  /** The section's hits as they were designed. */
+  private designed(k: number, b: number): readonly Feature[] {
     const key = FeaturePlacer.key(k, b), got = this.cache.get(key);
     if (got) return got;
     // What links the hits and the tunnels into lines goes in after both, on ground they left free
@@ -1321,7 +1359,7 @@ export class FeaturePlacer implements RailProvider {
   }
 
   /** Section (k, b) as it is before a face's own character adds to it (GlacierFace): what the filled-in tunnels are laid out round. */
-  lined(k: number, b: number): readonly Feature[] { return this.section(k, b); }
+  lined(k: number, b: number): readonly Feature[] { return this.designed(k, b); }
 
   // --- A face of ice (MountainPlacer): nothing of it on the plain slope -----------------------------
 
@@ -2022,14 +2060,14 @@ export class FeaturePlacer implements RailProvider {
    * landing steeper than the fall line, then a runout back to the base slope.
    */
   dropProfile(f: Feature, u: number): number {
-    const D = f.height;
+    const D = f.height, dug = D * 0.8 * (this.laying ? 1 : (f.dig ?? 1)); // (what is laid out round it goes by it as designed)
     if (u < f.inRun) return D * smooth(u / f.inRun);
     u -= f.inRun;
     if (u < 0.8) return D - (u / 0.8) * D * 0.9; // the face
     u -= 0.8;
-    if (u < f.landing) return D * 0.1 - D * 0.9 * smooth(u / f.landing); // steep landing
+    if (u < f.landing) return D * 0.1 - (D * 0.1 + dug) * smooth(u / f.landing); // steep landing
     u -= f.landing;
-    return -D * 0.8 * (1 - smooth(u / f.deck)); // runout
+    return -dug * (1 - smooth(u / f.deck)); // runout
   }
 
   /** What it takes to level the bumps out of a hit's ground (Feature.grade) at (f.s + u, l), m: nothing at its ends. */
@@ -2725,6 +2763,64 @@ export class FeaturePlacer implements RailProvider {
     return false;
   }
 
+  /** How far to the side the hill leads a rider who has come down off kicker f, m, every DOWN_STEP metres of s from DOWN_FROM below its lip on. */
+  private wayDown(f: Feature): Float32Array {
+    let way = this.ways.get(f);
+    if (way) return way;
+    way = new Float32Array(Math.ceil((DOWN_END - DOWN_FROM) / DOWN_STEP) + 1);
+    this.ways.set(f, way);
+    const lip = f.s + f.inRun, cp = Math.cos(this.pitchAt(lip)), y = (s: number, l: number): number => this.runY(s) + this.groundOffset(s, l);
+    let v = DOWN_SPEED, aside = 0, across = 0;
+    for (let i = 1; i < way.length; i++) {
+      const s = lip + DOWN_FROM + (i - 1) * DOWN_STEP, l = f.lateral + aside, down = (y(s - 2, l) - y(s + 2, l)) / (4 * cp), side = (y(s, l - 2) - y(s, l + 2)) / 4;
+      const n = 1 + down * down + side * side, dt = (DOWN_STEP * cp) / v;
+      // (it glides at 0.05, and the air brakes from 18 m/s on)
+      v = Math.max(6, v + (9.81 * (down / n - 0.05 / Math.sqrt(n)) - Math.max(0, 0.012 * (v * v - 324))) * dt);
+      across += ((9.81 * side) / n - DOWN_GRIP * across) * dt;
+      way[i] = aside += across * dt;
+    }
+    return way;
+  }
+  private readonly ways = new WeakMap<Feature, Float32Array>();
+
+  /** Does a tree stand where riders ride on below a kicker of face b, straight down or as the hill leads them? */
+  private inWayDown(t: { s: number; l: number; r: number }, b: number): boolean {
+    const L = this.sectionLength;
+    for (let k = Math.floor((t.s - DOWN_END - LONGEST_KICKER) / L); k <= Math.floor(t.s / L); k++) for (const f of this.kickers(k, b)) {
+      const v = t.s - f.s - f.inRun - DOWN_FROM, dl = t.l - f.lateral;
+      if (v <= -DOWN_FROM || v >= DOWN_END - DOWN_FROM || Math.abs(dl) > 60) continue;
+      if (Math.abs(dl) < DOWN_HALF + t.r) return true;
+      if (v < 0) continue;
+      const way = this.wayDown(f), i = Math.floor(v / DOWN_STEP), aside = way[i]! + (way[i + 1]! - way[i]!) * (v / DOWN_STEP - i);
+      if (Math.abs(aside) > DOWN_ASIDE && Math.abs(dl - aside) < LINE_HALF + t.r + DOWN_WIDE * Math.abs(aside)) return true;
+    }
+    return false;
+  }
+
+  /** Does a way through the wood run here, which no tree may step onto? */
+  onWay(s: number, l: number): boolean {
+    const list = this.section(Math.floor(s / this.sectionLength), this.bandOf(l));
+    for (let i = 0; i < list.length; i++) {
+      const g = list[i]!;
+      if (g.trail && s > g.s && s < g.s + g.length && Math.abs(l - trailAt(g.trail, s - g.s)) < TRAIL_CLEAR) return true;
+    }
+    return false;
+  }
+
+  /** Where a tree goes that stands in a kicker's way down: the nearest place beside it where one may grow and has room among `others`; NaN where there is none. */
+  private besideWay(t: Tree, b: number, others: readonly Tree[], count: number): number {
+    const at = { s: t.s, l: t.l, r: t.r };
+    for (let out = 1.5; out < 48; out += 1.5) for (const side of [-1, 1]) {
+      at.l = t.l + side * out;
+      if (this.bandOf(at.l) !== b || this.onWay(at.s, at.l) || this.inWayDown(at, b) || this.inJumpLine(at, b) || this.nearFeature(at.s, at.l, 5) || this.keepOut?.(at.s, at.l, 3) || this.inLiftLine(at.s, at.l)) continue;
+      if (this.tunnels.overTube(at.s, at.l, at.r) || this.tunnels.inClearing(at.s, at.l, at.r) || this.groomed(at.s, at.l) > 0.05 || Math.abs(at.l - this.corridorCenter(at.s, b)) < this.corridorHalf(at.s) + 5) continue;
+      let room = true;
+      for (let i = 0; i < count && room; i++) room = Math.abs(others[i]!.s - at.s) > 1.8 || Math.abs(others[i]!.l - at.l) > 1.8;
+      if (room) return at.l;
+    }
+    return NaN;
+  }
+
   /** Does a bay of fence stand where riders come down off a jump? (There the canyon's lets them through: nobody has the time to go round it.) */
   private inLanding(f: Feature): boolean {
     const b = this.bandOf(f.lateral), k = Math.floor(f.s / this.sectionLength);
@@ -2818,6 +2914,15 @@ export class FeaturePlacer implements RailProvider {
     let kept = 0;
     for (const tr of list) if (!this.tunnels.overTube(tr.s, tr.l, tr.r) && !this.tunnels.inClearing(tr.s, tr.l, tr.r) && !this.inJumpLine(tr, b)) list[kept++] = tr;
     list.length = kept;
+    yield;
+    // Nor one where riders ride on below it: those step aside, the wood stays as dense.
+    let left = 0;
+    for (let i = 0; i < kept; i++) {
+      const tr = list[i]!;
+      if (this.inWayDown(tr, b)) { tr.l = this.besideWay(tr, b, list, kept); if (tr.l !== tr.l) continue; }
+      list[left++] = tr;
+    }
+    list.length = left;
     // (More than the widest far ring shows at once, about 90: a smaller cache is planted over and over.)
     if (this.treeCache.size > 256) this.treeCache.delete(this.treeCache.keys().next().value!);
     this.treeCache.set(key, list);
