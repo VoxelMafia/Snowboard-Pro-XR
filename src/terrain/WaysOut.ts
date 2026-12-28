@@ -11,6 +11,14 @@ const CELL = 64;
 export const WAYS_SEED = 1337;
 
 /**
+ * Hollows too shallow for the tool (it takes them from 7 m on) that held riders all the same, found by the test
+ * loop and opened after the course was laid out: walls give way to them, hits, rails and trees stay where they are.
+ */
+export const SHALLOW: readonly (readonly number[])[] = [
+  [2, 4698, 1217, -2413.4, 4722, 1205, -2416.8, 4746, 1203, -2420.2, 4774, 1205, -2425],
+];
+
+/**
  * Ways out of closed hollows. On the three new sides the gullies run into the great ribs here and there:
  * the snow rose on every side of a rider who came down there, and the ride was over. Water would fill such
  * a hollow up to its lowest rim and run on from there; it is let out that way: a bed from the bottom of the
@@ -21,13 +29,16 @@ export const WAYS_SEED = 1337;
 export class WaysOut {
   /** Per piece: from (s, u, height) to (s, u, height). */
   private readonly pieces: Float64Array;
+  /** How many of them the course was laid out with (the shallow ones came later). */
+  private readonly laid: number;
   /** Which pieces reach into a cell. */
   private readonly cells = new Map<number, Int32Array>();
 
   /** The ways of one side. u is metres right of the side's middle. */
   constructor(face: number) {
     const all: number[] = [], near = new Map<number, number[]>();
-    for (const way of WAYS) {
+    let laid = 0;
+    for (const way of [...WAYS, ...SHALLOW]) {
       if (way[0] !== face) continue;
       for (let i = 1; i + 5 < way.length; i += 3) {
         const n = all.length / 6, a = way.slice(i, i + 6) as [number, number, number, number, number, number];
@@ -38,8 +49,10 @@ export class WaysOut {
           const key = x * 4096 + y + 2048, list = near.get(key);
           if (list) list.push(n); else near.set(key, [n]);
         }
+        if (WAYS.includes(way)) laid = n + 1;
       }
     }
+    this.laid = laid;
     this.pieces = Float64Array.from(all);
     for (const [key, list] of near) this.cells.set(key, Int32Array.from(list));
   }
@@ -59,11 +72,12 @@ export class WaysOut {
     return low;
   }
 
-  /** How far (s, u) is from the middle of the nearest way, metres (Infinity where none is near). */
-  off(s: number, u: number): number {
+  /** How far (s, u) is from the middle of the nearest way, metres (Infinity where none is near). `laying`: of those the course was laid out with. */
+  off(s: number, u: number, laying: boolean): number {
     const list = this.cells.get(Math.floor(s / CELL) * 4096 + Math.floor(u / CELL) + 2048), p = this.pieces;
     let near = Infinity;
     if (list) for (let i = 0; i < list.length; i++) {
+      if (laying && list[i]! >= this.laid) continue;
       const k = list[i]! * 6, ds = p[k + 3]! - p[k]!, du = p[k + 4]! - p[k + 1]!, as = s - p[k]!, au = u - p[k + 1]!;
       const t = Math.max(0, Math.min(1, (as * ds + au * du) / (ds * ds + du * du + 1e-9)));
       near = Math.min(near, Math.hypot(as - ds * t, au - du * t));

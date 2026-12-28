@@ -38,8 +38,16 @@ const server = http.createServer((q, r) => {
 const home = `http://localhost:${server.address().port}${BASE}?pwa=1&screensaver=0&weather=0`;
 
 let wrong = 0;
-const say = (what, ok, more = '') => { if (!ok) wrong++; console.log(`${ok ? 'ok   ' : 'WRONG'} ${what}${more ? `  (${more})` : ''}`); };
+let last = 'the start';
+const say = (what, ok, more = '') => { last = what; if (!ok) wrong++; console.log(`${ok ? 'ok   ' : 'WRONG'} ${what}${more ? `  (${more})` : ''}`); };
 const b = await launch(), ctx = await b.newContext({ viewport: { width: 1280, height: 720 } });
+// A page that never answers would hold everything up for ever (Playwright waits for it without a limit): say where, and stop.
+setTimeout(async () => {
+  const soon = (ask) => Promise.race([ask.catch((e) => e.message.split('\n')[0]), new Promise((d) => setTimeout(() => d('no answer'), 5000))]);
+  say(`stood still after "${last}"`, false, `asked last: ${asked.slice(-6).join(' ')}`);
+  for (const p of ctx.pages()) console.log('      a page:', p.url(), JSON.stringify(await soon(p.evaluate(() => ({ state: document.readyState, version: document.querySelector('meta[name=version]')?.content, start: document.getElementById('start')?.innerText, menu: !!window.__game?.menu?.open, worker: navigator.serviceWorker.controller?.scriptURL, its: navigator.serviceWorker.controller?.state })))));
+  process.exit(1);
+}, 240000).unref();
 /** Ask the page until it says yes (waitForFunction takes a promise for a yes). */
 const until = async (p, ask, ms = 60000) => { for (const end = Date.now() + ms; ; await new Promise((r) => setTimeout(r, 200))) { if (await p.evaluate(ask).catch(() => false)) return; if (Date.now() > end) throw new Error(`never came: ${ask}`); } };
 const errors = [];

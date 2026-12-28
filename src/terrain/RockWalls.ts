@@ -95,7 +95,7 @@ export class RockWalls {
   /** Keeps the rock round (x, z) at hand. Once a step; `hintS`: about where that is down the run. */
   look(x: number, z: number, hintS: number): void {
     this.lost++;
-    if (!this.more && Math.abs(x - this.lastX) + Math.abs(z - this.lastZ) < MOVED) return;
+    if (!this.more && --this.again !== 0 && Math.abs(x - this.lastX) + Math.abs(z - this.lastZ) < MOVED) return;
     this.lastX = x; this.lastZ = z; this.more = false;
     this.spline.project(x, z, hintS, this.at);
     const f = this.features, s = this.at[0]!, l = this.at[1]!, b = Math.round(l / BAND);
@@ -106,7 +106,9 @@ export class RockWalls {
     const k0 = Math.floor((s - NEAR) / f.sectionLength), k1 = Math.floor((s + NEAR) / f.sectionLength);
     let best: IceWall | null = null, least = NEAR;
     for (let k = Math.max(0, k0); k <= k1; k++) for (let c = b - 1; c <= b + 1; c++) {
-      if (!f.sandy(c * BAND) || !f.sectionReady(k, c)) continue;
+      if (!f.sandy(c * BAND)) continue;
+      // (its thread is still at it: whoever stands and waits would have no rock round them for good)
+      if (!f.sectionReady(k, c)) { this.again = 30; continue; }
       const walls = f.iceWalls(k, c);
       for (let i = 0; i < walls.length; i++) {
         const w = walls[i]!, d = away(w, s, l);
@@ -119,6 +121,9 @@ export class RockWalls {
     // (put down in the middle of it: all that is close at once)
     if (least < AT_ONCE) { this.lastX = Infinity; this.look(x, z, hintS); }
   }
+
+  /** Steps until it looks again without the rider having moved, 0 or less: not at all. */
+  private again = 0;
 
   private has(w: IceWall): boolean {
     for (let i = 0; i < SLOTS; i++) if (this.slots[i]!.wall === w) return true;
@@ -455,7 +460,7 @@ export class RockWalls {
     // (for a while longer than it touches: slipping round takes it off the rock)
     this.touch = this.board(s.position, s.forward, v, physics.struck) || hit ? TOUCHED : this.touch - 1;
     if (slow && (this.left > 0 || this.touch > 0)) this.slip(s.position, v); else this.left = 0;
-    this.held = slow && this.left <= 0 && this.touch > 0;
+    this.held = slow && (this.left > 0 || this.touch > 0);
   }
 
   /** One whom a jutting column has stopped, though the way on down along the wall is free beside it, slips round it. */
@@ -486,7 +491,7 @@ export class RockWalls {
   /** The way on along the wall, past what is slipped round. */
   private readonly on = new Vector3();
   private touch = 0;
-  /** The slope holds a rider against the rock, stopped, and there is no way round it: whoever does not brake and stays there needs help. */
+  /** The slope holds a rider against the rock, stopped, or slipping round it without getting away: whoever does not brake and stays there needs help. */
   held = false;
   private idle = 0;
 

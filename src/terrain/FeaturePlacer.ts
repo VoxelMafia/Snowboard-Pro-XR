@@ -2685,8 +2685,8 @@ export class FeaturePlacer implements RailProvider {
     return l;
   }
 
-  /** Would a trunk or a block of face b stand in line with a backcountry kicker, where riders come at it or ride out of it straight on? */
-  private inJumpLine(t: { s: number; l: number; r: number }, b: number): boolean {
+  /** Would a trunk, a block or a wall of face b stand in line with a backcountry kicker, where riders come at it or ride out of it straight on? */
+  inJumpLine(t: { s: number; l: number; r: number }, b: number): boolean {
     const L = this.sectionLength;
     for (let k = Math.floor((t.s - LINE_OUT - LONGEST_KICKER) / L); k <= Math.floor((t.s + LINE_IN) / L); k++) for (const f of this.kickers(k, b)) {
       if (t.s > f.s - LINE_IN && t.s < f.s + f.length + LINE_OUT && Math.abs(t.l - f.lateral) < LINE_HALF + t.r) return true;

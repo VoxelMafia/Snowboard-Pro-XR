@@ -38,6 +38,8 @@ export const KICK_SPACING = 80;
 const KICK_LEN = 12;
 const KICK_HALF = 4;
 const KICK_EDGE = 2.5;
+/** The furthest one moves along the road to make way for a landing, metres. */
+const KICK_ASIDE = 50;
 /** Lip height above the shelf, metres. */
 const KICK_H = 2.1;
 /** The lip kicks up about 17 degrees... */
@@ -74,6 +76,8 @@ export class PassRoads {
   static raise = 3.2;
   /** How much of the snow at (s, l) belongs to something no road may cross, 0..1 (the campaign's tracks). */
   clear: ((s: number, l: number) => number) | null = null;
+  /** How far road n is left out at lateral l, 0..1: where riders come down off a kicker above it (RoadGaps). */
+  gap: ((n: number, l: number, below?: 'kickers' | 'hits') => number) | null = null;
   /** Smoothed road height, cached per (road, integer lateral). */
   private readonly heightCache = new Map<number, number>();
 
@@ -181,12 +185,45 @@ export class PassRoads {
     return this.lotWidth(n, l) > 0.01 ? null : l;
   }
 
-  /** 0..1 across a kicker's width at lateral l (0 = no kicker here). */
-  kickerAcross(n: number, l: number): number {
+  /**
+   * Where gap kicker `index` of road n is built: its own place, or, where a landing leaves the road open there (gap), the
+   * nearest spot beside it on whole road. (Its own place alone stays clear of trees and hits: those are laid before the landings are known.)
+   */
+  rampL(n: number, index: number): number | null {
+    const l = this.kickerL(n, index), key = n * 65536 + index + 32768, gap = this.gap;
+    if (l === null || !gap) return l;
+    let at = this.ramps.get(key);
+    if (at !== undefined) return at;
+    const wide = KICK_HALF + KICK_EDGE, last = this.kickerL(n, index - 1) ?? -Infinity, next = this.kickerL(n, index + 1) ?? Infinity;
+    const whole = (x: number, below: 'kickers' | 'hits'): boolean => x > last + 2 * wide && x < next - 2 * wide && [-wide, 0, wide].every((d) => gap(n, x + d, below) <= 0 && this.lotWidth(n, x + d) <= 0.01);
+    at = null;
+    // (first where no way through the road is wanted at all; where there is no such spot a natural drop's way gives way)
+    for (const below of ['hits', 'kickers'] as const) {
+      for (let d = 0; d <= KICK_ASIDE && at === null; d += 2) at = whole(l - d, below) ? l - d : whole(l + d, below) ? l + d : null;
+    }
+    if (this.ramps.size > 4096) this.ramps.clear();
+    this.ramps.set(key, at);
+    return at;
+  }
+  private readonly ramps = new Map<number, number | null>();
+
+  /** How far lateral l lies beside the nearest gap kicker built on road n, m (0 on it, KICK_SPACING or more where none is near). */
+  rampAway(n: number, l: number): number {
+    const base = Math.floor(l / KICK_SPACING);
+    let away = KICK_SPACING;
+    for (let i = base - 2; i <= base + 2; i++) {
+      const at = this.rampL(n, i);
+      if (at !== null) away = Math.min(away, Math.max(0, Math.abs(l - at) - KICK_HALF - KICK_EDGE));
+    }
+    return away;
+  }
+
+  /** 0..1 across a kicker's width at lateral l (0 = no kicker here); `built`: where it is built, not where it was laid. */
+  kickerAcross(n: number, l: number, built = false): number {
     const base = Math.floor(l / KICK_SPACING);
     let w = 0;
     for (let i = base - 1; i <= base + 1; i++) {
-      const kl = this.kickerL(n, i);
+      const kl = built ? this.rampL(n, i) : this.kickerL(n, i);
       if (kl === null) continue;
       w = Math.max(w, 1 - smooth((Math.abs(l - kl) - KICK_HALF) / KICK_EDGE));
     }
@@ -206,22 +243,14 @@ export class PassRoads {
     const u = s - rs; // + downhill of the road centre
     const outer = ROAD_HALF + LOT_DEPTH * this.lotWidth(n, l);
     if (u < -ROAD_HALF - KICK_LEN - BANK - 2 || u > outer + FILL + 2) return natural;
-    const ends = this.clear ? this.clear(s, l) : 0;
+    const ends = Math.max(this.clear ? this.clear(s, l) : 0, this.gap ? this.gap(n, l) : 0);
     if (ends >= 1) return natural;
     const y0 = this.terrain.centerY(s);
-    // The shelf is built up rather than dug in: its uphill edge meets the slope, so the way onto it
-    // is a smooth compression (no bank to fly off onto a flat), and its outer edge is a drop onto the face below.
-    const road = this.centerHeight(n, l) + PassRoads.raise - ROAD_TILT * u - y0;
-    // The shelf, blended into the bank above and the fill below.
-    let w: number;
-    if (u < -ROAD_HALF) w = smooth(1 - (-ROAD_HALF - u) / BANK);
-    else if (u > outer) w = smooth(1 - (u - outer) / FILL);
-    else w = 1;
-    let h = natural + (road - natural) * w;
+    let h = this.shelf(n, s, l, this.centerHeight(n, l), natural + y0) - y0;
     // A gap kicker on the bank: snow built up into a ramp that curves out of the bank and kicks up
     // over the road's uphill edge, its lip KICK_H above the shelf (a wall to the road if you come up short).
     if (u < -ROAD_HALF && u > -ROAD_HALF - KICK_LEN) {
-      const k = this.kickerAcross(n, l);
+      const k = this.kickerAcross(n, l, true);
       if (k > 0) {
         const x = -ROAD_HALF - u; // 0 at the lip .. KICK_LEN at the ramp's foot
         const edge = this.centerHeight(n, l) + PassRoads.raise + ROAD_TILT * ROAD_HALF - y0;
@@ -232,6 +261,19 @@ export class PassRoads {
       }
     }
     return ends > 0 ? h + (natural - h) * ends : h;
+  }
+
+  /**
+   * Height of road n's shelf, bank and fill at (s, l) without its gap kickers, absolute: `middle` is the mountain's
+   * height at the road's centre there, `ground` its height at (s, l).
+   */
+  shelf(n: number, s: number, l: number, middle: number, ground: number): number {
+    const u = s - this.roadS(n, l), outer = ROAD_HALF + LOT_DEPTH * this.lotWidth(n, l);
+    // The shelf is built up rather than dug in: its uphill edge meets the slope, so the way onto it
+    // is a smooth compression (no bank to fly off onto a flat), and its outer edge is a drop onto the face below.
+    // It is blended into the bank above and the fill below.
+    const w = u < -ROAD_HALF ? smooth(1 - (-ROAD_HALF - u) / BANK) : u > outer ? smooth(1 - (u - outer) / FILL) : 1;
+    return ground + (middle + PassRoads.raise - ROAD_TILT * u - ground) * w;
   }
 
   /** Decorate hook: runs after the terrain's own decorate on every freshly generated chunk. */

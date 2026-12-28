@@ -99,7 +99,8 @@ export function makeStoneMaterial(opts: { desktop: boolean }): THREE.MeshStandar
         // Down in the joints hardly any light is left; under the ledges less.
         stoneCol *= mix(1.0, 0.24, stoneB.x) * (0.80 + 0.24 * bed.a);
         // Snow: what lies on it (cushion, drift), what stays on ledges, what is blown against the foot.
-        float stoneSnow = max(stoneB.y, smoothstep(0.42, 0.66, stoneN.y + stoneG.z * 0.4 + (stoneOld - 0.5) * 0.2));
+        // (On stone steeper than 50 degrees none stays: it lay on single triangles of a broken face, with hard edges.)
+        float stoneSnow = max(stoneB.y, smoothstep(0.58, 0.72, stoneN.y + stoneG.z * 0.4 + (stoneOld - 0.5) * 0.2));
         stoneSnow = max(stoneSnow, smoothstep(1.0, 0.1, stoneB.w * 25.5 + (stoneNoise(stoneUv * 0.7 + 5.0) - 0.4) * 1.8) * 0.8);
         diffuseColor.rgb = mix(stoneCol, vec3(0.94, 0.96, 1.0), stoneSnow);`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
@@ -117,7 +118,8 @@ export function makeStoneMaterial(opts: { desktop: boolean }): THREE.MeshStandar
           vec3 rock = outgoingLight * mix(vec3(1.0), vec3(2.9, 2.75, 2.6) * (1.0 - 0.2 * stoneN.y), 1.0 - sunlit);
           // (and its fine glassy grain mirrors a little sky, more where one looks along the face)
           rock += vec3(0.020, 0.024, 0.034) * (0.35 + 1.8 * pow(1.0 - ndv, 3.0)) * (1.0 + stoneG.z * 1.6) * (1.0 - 0.8 * stoneB.x);
-          outgoingLight = mix(rock, snow, stoneSnow);
+          // (By how much of the light is the snow's, not of the ground: black rock gives hardly any. By the ground the snow had a blue fringe.)
+          outgoingLight = mix(rock, snow, min(1.0, stoneSnow * 0.96 / max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-4)));
         }
         #include <opaque_fragment>`);
     if (!opts.desktop) shader.defines = { ...(shader.defines ?? {}), STONE_LITE: '' };

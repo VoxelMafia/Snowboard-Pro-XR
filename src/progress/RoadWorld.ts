@@ -3,6 +3,7 @@ import type { FeaturePlacer } from '../terrain/FeaturePlacer';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
 import { HeliPads } from './HeliPads';
 import type { HeliPeak } from './Progress';
+import { RoadGaps } from './RoadGaps';
 import { PassRoads } from './Roads';
 
 /**
@@ -18,6 +19,8 @@ export function makeRoads(seed: number, spline: SlopeSpline, features: FeaturePl
   const roads = new PassRoads(seed, { natural: (s, l) => reference.heightLocal(s, l), prepare: (s, l) => reference.prepareAt(s, l), centerY: (s) => spline.y(s) }, spawnS);
   // (and the roads off the campaign's tracks)
   if (features.trackShare) roads.clear = (s, l) => features.trackShare!(s, l);
+  const gaps = new RoadGaps(roads, spline, features);
+  roads.gap = (n, l, below) => gaps.at(n, l, below);
   // Keep trees, rocks and features off the pass roads (FeaturePlacer keep-out hook, terrain commit 190b3f0).
   features.setKeepOut((s, l, m) => roads.onRoad(s, l, m));
   return { roads, pads, reference };

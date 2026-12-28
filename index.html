@@ -236,6 +236,8 @@
       report(run + build, run, 'Building the mountain');
       // (on the screen first: from here the game's code keeps the page busy for a second; a page in the background gets no frames)
       await new Promise((go) => { requestAnimationFrame(() => setTimeout(go)); setTimeout(go, 60); });
+      // (a newer version of the game is coming: it starts instead of this one, once it is here. tools/offline/ask.js)
+      if (window.newer) { report(run + build + 1000, 1000, 'Getting the new version'); await window.newer; }
       began = now();
       return add('script', { type: 'module', src: files.js[0][0] });
     }).catch(() => stop('The game could not be loaded. Is there a connection?'));

@@ -226,6 +226,35 @@ describe("the canyon's rock", () => {
     expect(left).toEqual([]);
   }, 60000);
 
+  it('is there as soon as its thread has laid it out, also for whoever waits where they are', () => {
+    let ready = false;
+    const late = Object.create(fp, { sectionReady: { value: (k: number, b: number): boolean => ready && fp.sectionReady(k, b) } }) as typeof fp, wall = fp.iceWalls(8, MID)[0]!, { s, l } = wall.blocks[wall.blocks.length >> 1]!, rock = new RockWalls(late, w.spline, H);
+    w.spline.toWorldXZ(s, l, p);
+    const met = (): number => rock.meet(p[0]!, H(s, l), p[1]!, 0.02);
+    for (let i = 0; i < 100; i++) rock.look(p[0]!, p[1]!, s);
+    expect(met()).toBe(0);
+    ready = true;
+    for (let i = 0; i < 60; i++) rock.look(p[0]!, p[1]!, s);
+    expect(met()).toBeGreaterThan(0);
+  });
+
+  it('stands in nobody\'s way who rides straight out of a kicker\'s landing', () => {
+    // (at 599, 7604 and 9957 m five or six of six riders met a wall 111 to 142 m below the lip)
+    let kickers = 0;
+    const met: string[] = [];
+    for (const [from, to] of [[1, 6], [23, 31], [35, 40]] as const) for (let k = from; k <= to; k++) for (let b = MID - 1; b <= MID + 1; b++) for (const f of fp.kickers(k, b)) {
+      if (!fp.sandy(f.lateral)) continue;
+      const end = f.s + f.length;
+      kickers++;
+      for (const q of [k, k + 1]) for (const wall of fp.iceWalls(q, b)) for (const x of wall.blocks) {
+        const sides = x.plan.filter((_, i) => i & 1).map((l) => x.l + l - f.lateral);
+        if (x.s > end && x.s < end + 75 && Math.min(...sides) < 1 && Math.max(...sides) > -1) met.push(`${(f.s + f.inRun).toFixed(0)}, ${f.lateral.toFixed(0)}: rock at ${x.s.toFixed(0)}, ${x.l.toFixed(0)}`);
+      }
+    }
+    expect(kickers).toBeGreaterThan(30);
+    expect(met).toEqual([]);
+  }, 60000);
+
   it('lets whoever falls off the top of it fall beside it, not down inside its edge', () => {
     const floor = new DeckGround(w.ground), ph = new SnowboardPhysics(floor, ARCADE_PHYSICS, new EventBus(), fp, fp), st = ph.state, input = createInput(), rock = floor.rock = ph.ragdoll.rock = newRock(), to = new Vector3();
     const g = { height: 0, normal: new Vector3(0, 1, 0), surface: 'powder' as const, depth: 0, probeY: 1e6 };

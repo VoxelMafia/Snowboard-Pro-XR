@@ -13,6 +13,10 @@ export const GUARD_MIN = 24;
 export const GUARD_PIECE = 4;
 /** Top of the rail above the road shelf, metres. */
 export const GUARD_HEIGHT = 0.75;
+/** The furthest a stretch moves along the road to make way for a landing, and how far past its own GUARD_SPACING metres it may come to lie (further, and near() would not find it), metres. */
+const GUARD_ASIDE = 80, GUARD_PAST = 58;
+/** The shortest one that had to make way, metres. */
+const GUARD_SHORT = 12;
 /** How far in from the shelf's outer edge the posts stand, metres. */
 const GUARD_IN = 0.45;
 
@@ -56,6 +60,11 @@ export class GuardRails implements RailProvider {
     return this.roads.centerHeight(road, l) + PassRoads.raise - ROAD_TILT * (ROAD_HALF - GUARD_IN);
   }
 
+  /** Is there a pull-out or a campaign track where road n crosses lateral l? */
+  private cut(n: number, l: number): boolean {
+    return this.roads.lotWidth(n, l) > 0 || (this.roads.clear !== null && this.roads.clear(this.roads.roadS(n, l), l) > 0);
+  }
+
   /**
    * Stretch `index` on road n, or null where there is none (cut away by pull-outs). With `wait`, a stretch
    * whose snow is not made yet is not built now: its snow is made a little at a time (about a millisecond
@@ -67,28 +76,19 @@ export class GuardRails implements RailProvider {
     const hit = this.cache.get(key);
     if (hit !== undefined) return hit;
     let built: GuardStretch | null = null;
-    if (this.roads.built(n) && this.rand(n * 4093 + index, 1) < 0.8) {
-      const mid = (index + 0.5 + (this.rand(n * 4093 + index, 2) - 0.5) * 0.4) * GUARD_SPACING;
-      const half = (GUARD_MIN + (GUARD_MAX - GUARD_MIN) * this.rand(n * 4093 + index, 3)) / 2;
-      if (wait) {
-        // (a stretch far to the side is in no section the ride has asked for: two of them laid out here froze it for a quarter of a second)
-        if (this.jobKey !== key && !this.known(n, mid - half, mid + half)) { this.pending = true; return null; }
-        if (this.jobKey !== key) { this.jobKey = key; this.job = this.roads.prepareCenter(n, mid - half, mid + half); }
-        const until = performance.now() + 1;
-        while (this.job && performance.now() < until) if (this.job.next().done) this.job = null;
-        if (this.job) { this.pending = true; return null; }
-      }
-      // Cut at pull-outs: keep the longest clear run.
-      const lo = mid - half, hi = mid + half;
-      let best0 = 0, best1 = -1, start = NaN;
-      for (let l = lo; ; l += 1) {
-        const inside = l <= hi + 1e-6, clear = inside && this.roads.lotWidth(n, l) <= 0 && !(this.roads.clear && this.roads.clear(this.roads.roadS(n, l), l) > 0);
-        if (clear) { if (Number.isNaN(start)) start = l; continue; }
-        if (!Number.isNaN(start) && l - 1 - start > best1 - best0) { best0 = start; best1 = l - 1; }
-        start = NaN;
-        if (!inside) break;
-      }
-      if (best1 - best0 >= GUARD_MIN) {
+    if (this.roads.built(n) && this.stands(n, index)) {
+      const mid = this.middle(n, index), half = this.half(n, index);
+      // (a stretch far to the side is in no section the ride has asked for: two of them laid out here froze it for a quarter of a second)
+      if (wait && this.jobKey !== key && !this.known(n, mid - half - GUARD_ASIDE, mid + half + GUARD_ASIDE)) { this.pending = true; return null; }
+      const run = this.clearRun(n, index), place = run && (this.beside(n, index, run, true) ?? this.beside(n, index, run, false));
+      if (place) {
+        const [best0, best1] = place;
+        if (wait) {
+          if (this.jobKey !== key) { this.jobKey = key; this.job = this.roads.prepareCenter(n, best0, best1); }
+          const until = performance.now() + 1;
+          while (this.job && performance.now() < until) if (this.job.next().done) this.job = null;
+          if (this.job) { this.pending = true; return null; }
+        }
         const pieces = Math.max(1, Math.round((best1 - best0) / GUARD_PIECE));
         const step = (best1 - best0) / pieces;
         const pts: Vector3[] = [];
@@ -114,6 +114,57 @@ export class GuardRails implements RailProvider {
     if (this.cache.size > 64) this.cache.delete(this.cache.keys().next().value!);
     this.cache.set(key, built);
     return built;
+  }
+
+  /** The middle of stretch `index` on road n, and half its length, before anything cuts it short or moves it. */
+  private middle(n: number, index: number): number {
+    return (index + 0.5 + (this.rand(n * 4093 + index, 2) - 0.5) * 0.4) * GUARD_SPACING;
+  }
+  private half(n: number, index: number): number {
+    return (GUARD_MIN + (GUARD_MAX - GUARD_MIN) * this.rand(n * 4093 + index, 3)) / 2;
+  }
+
+  /** Its longest run clear of pull-outs, or null where that is shorter than GUARD_MIN. */
+  private clearRun(n: number, index: number): [number, number] | null {
+    const mid = this.middle(n, index), half = this.half(n, index), hi = mid + half;
+    let best0 = 0, best1 = -1, start = NaN;
+    for (let l = mid - half; ; l += 1) {
+      const inside = l <= hi + 1e-6, clear = inside && !this.cut(n, l);
+      if (clear) { if (Number.isNaN(start)) start = l; continue; }
+      if (!Number.isNaN(start) && l - 1 - start > best1 - best0) { best0 = start; best1 = l - 1; }
+      start = NaN;
+      if (!inside) return best1 - best0 >= GUARD_MIN ? [best0, best1] : null;
+    }
+  }
+
+  /**
+   * Where the slope runs on through the road below a hit, a stretch moves along to the nearest whole piece of road, shorter
+   * only where none is long enough. `home`: on the GUARD_SPACING metres of road that are its own; past them it keeps clear
+   * of the neighbours that found room on theirs.
+   */
+  private beside(n: number, index: number, run: readonly [number, number], home: boolean): [number, number] | null {
+    const { gap } = this.roads;
+    if (!gap) return [run[0], run[1]];
+    const taken: [number, number][] = [], past = home ? -1 : GUARD_PAST;
+    if (!home) for (const i of [index - 1, index + 1]) {
+      const near = this.stands(n, i) ? this.clearRun(n, i) : null, place = near && this.beside(n, i, near, true);
+      if (place) taken.push(place);
+    }
+    const whole = (l0: number, l1: number): boolean => {
+      if (l0 < index * GUARD_SPACING - past || l1 > (index + 1) * GUARD_SPACING + past) return false;
+      if (taken.some((t) => l0 < t[1] + 2 && l1 > t[0] - 2)) return false;
+      for (let l = l0; l <= l1 + 1e-6; l += 1) if (gap(n, l) > 0 || this.cut(n, l)) return false;
+      return true;
+    };
+    for (let long = run[1] - run[0]; long >= GUARD_SHORT; long -= 4) {
+      for (let d = 0; d <= GUARD_ASIDE; d += 2) for (const l0 of [run[0] - d, run[0] + d]) if (whole(l0, l0 + long)) return [l0, l0 + long];
+    }
+    return null;
+  }
+
+  /** Is there a stretch `index` on road n at all? */
+  private stands(n: number, index: number): boolean {
+    return this.rand(n * 4093 + index, 1) < 0.8;
   }
 
   /** Is the ground road n is levelled against known from l0 to l1? */
