@@ -480,8 +480,8 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         // The open snow surface, not a tunnel's walls, vault or deep floor (those come dimmed in the
         // vertex colour and turn away from the sky): only the open surface carries board tracks.
         float snowTop = smoothstep(0.55, 0.8, vColor.b) * smoothstep(0.15, 0.45, vWorldGeoN.y);
-        // (A hall's floor is too bright for that to tell. What lies or blows on the snow over a roof, boot prints and the wind's
-        // wisps, stays out from under it.)
+        // (A hall's floor is too bright for that to tell. What lies or blows on the snow over a roof, boot prints, old ski tracks
+        // and the wind's wisps, stays out from under it.)
         float underSky = 1.0 - smoothstep(1.2, 2.0, vRelief.x);
         float iceGlaze = smoothstep(0.78, 0.98, vRelief.y) * (1.0 - vPiste) * clamp(-vRelief.x * 0.45 + 0.45, 0.0, 1.0) * 0.2; // a hint only: it snowed on the ridges too
         #ifndef SNOW_DETAIL
@@ -515,7 +515,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           // which the bloom spread into a black frame.
           vec2 wx = dFdx(vSnowWorld.xz), wy = dFdy(vSnowWorld.xz);
           vec2 slx = dFdx(vSnowNear), sly = dFdy(vSnowNear);
-          float fadeC = (1.0 - vPiste) * (1.0 - clamp(abs(vRock) * 3.0, 0.0, 1.0)) * (1.0 - smoothstep(60.0, 190.0, dc)) * snowTop;
+          float fadeC = (1.0 - vPiste) * (1.0 - clamp(abs(vRock) * 3.0, 0.0, 1.0)) * (1.0 - smoothstep(60.0, 190.0, dc)) * snowTop * underSky;
           if (fadeC > 0.01) {
             // The step grows with distance so the shadow never gets thinner than a pixel.
             float stepM = 0.35 + dc * 0.006;
