@@ -340,6 +340,7 @@ export class TileBaker {
         if (slot.rock[k]! > 0 && Number.isNaN(ridge)) ridge = this.onRidge(slot, k);
         // The shredverse's kickers and wall-ride walls are shaped snow: white however steep.
         if (slot.rock[k]! > 0 && this.features.snowShapedAt(cs, cl)) slot.rock[k] = 0;
+        if (slot.rock[k]! > 0) slot.rock[k] = slot.rock[k]! * (1 - this.features.shapedSnowRound(cs, cl));
       }
       // The cliffs on the slopes are glacier ice; only the mountain's ridges are bare granite, and the canyon side's are black rock. Ice rides
       // the same channel, negative (short of -1, where the shader begins to see open water).
