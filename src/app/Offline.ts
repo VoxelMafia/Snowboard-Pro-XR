@@ -219,8 +219,10 @@ export class OfflineApp implements AppState {
   async start(): Promise<void> {
     if (!mayKeep()) return;
     try {
-      const reg = this.reg = await navigator.serviceWorker.register(`${BASE}sw.js`, { scope: BASE });
-      this.looked = performance.now(); // (registering asks the server)
+      // (with the setting it has: another one would ask the server a second time, see tools/offline/ask.js)
+      const updateViaCache = (await navigator.serviceWorker.getRegistration(BASE))?.updateViaCache ?? 'imports';
+      const reg = this.reg = await navigator.serviceWorker.register(`${BASE}sw.js`, { scope: BASE, updateViaCache });
+      this.looked = performance.now(); // (the server was asked as the page opened)
       // (fetched a little too late for this start, or it could not take over)
       if (reg.waiting && navigator.serviceWorker.controller) this.update = held ? 'blocked' : 'ready';
       this.kept = reg.active !== null;
