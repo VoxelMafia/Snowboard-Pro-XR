@@ -2782,12 +2782,22 @@ export class FeaturePlacer implements RailProvider {
     return false;
   }
 
+  /** Does a way through the wood run here, which no tree may step onto? */
+  onWay(s: number, l: number): boolean {
+    const list = this.section(Math.floor(s / this.sectionLength), this.bandOf(l));
+    for (let i = 0; i < list.length; i++) {
+      const g = list[i]!;
+      if (g.trail && s > g.s && s < g.s + g.length && Math.abs(l - trailAt(g.trail, s - g.s)) < TRAIL_CLEAR) return true;
+    }
+    return false;
+  }
+
   /** Where a tree goes that stands in a kicker's way down: the nearest place beside it where one may grow and has room among `others`; NaN where there is none. */
   private besideWay(t: Tree, b: number, others: readonly Tree[], count: number): number {
     const at = { s: t.s, l: t.l, r: t.r };
     for (let out = 1.5; out < 48; out += 1.5) for (const side of [-1, 1]) {
       at.l = t.l + side * out;
-      if (this.bandOf(at.l) !== b || this.inWayDown(at, b) || this.inJumpLine(at, b) || this.nearFeature(at.s, at.l, 5) || this.keepOut?.(at.s, at.l, 3) || this.inLiftLine(at.s, at.l)) continue;
+      if (this.bandOf(at.l) !== b || this.onWay(at.s, at.l) || this.inWayDown(at, b) || this.inJumpLine(at, b) || this.nearFeature(at.s, at.l, 5) || this.keepOut?.(at.s, at.l, 3) || this.inLiftLine(at.s, at.l)) continue;
       if (this.tunnels.overTube(at.s, at.l, at.r) || this.tunnels.inClearing(at.s, at.l, at.r) || this.groomed(at.s, at.l) > 0.05 || Math.abs(at.l - this.corridorCenter(at.s, b)) < this.corridorHalf(at.s) + 5) continue;
       let room = true;
       for (let i = 0; i < count && room; i++) room = Math.abs(others[i]!.s - at.s) > 1.8 || Math.abs(others[i]!.l - at.l) > 1.8;
