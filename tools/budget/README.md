@@ -203,3 +203,16 @@ the branch now carries integration's snow files unchanged. The code and its two 
   (`MountainSpline.charts`, asked by the three rings of drawn ground and by the snow made ahead). Kept for the
   frame now: 0.22 to 0.28 ms down to 0.06 ms a frame on the canyon side. Test `tests/charts-kept.test.ts`.
 - The headset's diagnostics board has a new line, "own work x ms of y a frame": the processor's share of a frame.
+- `frame.mjs` also takes `TREE=<ms>`: the whole ride as a tree of who calls whom, in ms a frame, branches under
+  that many ms left out. Readable only on a build made with `--minify false`. A frame on the headset setting
+  (canyon side, 3.2 ms): drawing 1.29 (issuing draw calls 0.73, matrix walk 0.19, sorting 0.18, shadow maps
+  0.17), scenery 0.39, physics 0.28, cameras 0.18, rider 0.17, track texture 0.12, rider's own shadow 0.11.
+- Draw calls on the headset setting are 58 to 78 a frame and belong to things that each need their own. In VR
+  each is issued once per eye: three.js 0.187's WebGLRenderer has no multiview (only its WebGPU build names it).
+- Placing the boots walked the rider's 107 parts twice a frame (the body, then the board with the body on it).
+  The doubled walk is gone. The other one has to stay: the rider's own shadow is drawn before the picture and
+  reads the parts as bones (`MeshBatch.bindParts`), so they must be in place by then. Test
+  `tests/place-boots.test.ts`. Before removing a matrix walk, list who draws before the main picture.
+  It saved little: 0.08 down to 0.07 ms a frame. A walk over parts that were just walked costs about 0.01 ms;
+  the first walk after the pose pays for fetching them (0.06 ms), whoever does it. Doubled walks are not worth
+  hunting.

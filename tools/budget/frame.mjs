@@ -3,6 +3,7 @@
 // free: no frame limit (the time between frames is then what one frame costs: script + drawing + graphics card).
 // LONG=<ms> in the environment: from which length a frame is listed with what ran in it (40).
 // WHO=<name,name> in the environment: for each of these functions, who calls it and what that costs a frame.
+// TREE=<ms> in the environment: the ride as a tree of who calls whom (ms a frame), without branches under that many ms. Best on a build made with --minify false.
 // SLOW=<n> in the environment: the page's processor n times slower from the ride on (a headset's is about 4 times slower than the PC's); the times the profile prints are then the slowed ones.
 // Prints frame times, frames over 25 / 50 ms with what ran in them, busy share of the riding thread, and the functions that take most.
 import { serve, launch } from '../loop/browser.mjs';
@@ -59,6 +60,16 @@ console.log('  ms a frame, itself:', top(self, 22, r.frames));
 { const v = load.map((l) => l[1]).sort((x, y) => x - y); console.log(`  whole PC busy (all cores, this browser included): median ${Math.round(v[v.length >> 1])}%, highest ${Math.round(v[v.length - 1])}%`); }
 console.log('  what happened (seconds into the ride: state, shader programs, where):', ev.map((e) => `${e[0]}: ${e[1]} ${e[2]}p ${e[3]}`).join(' | '));
 for (const [fn, m] of who) console.log(`  who calls ${fn} (ms a frame): ` + [...m].sort((x, y) => y[1] - x[1]).slice(0, 12).map(([k, v]) => `${(v / r.frames).toFixed(3)} ${k}`).join(' | '));
+if (process.env.TREE) { // the whole ride as a tree of who calls whom, ms a frame with all it calls, branches under TREE ms left out
+  const least = +process.env.TREE, own = new Map(), all = new Map();
+  profile.samples.forEach((id, i) => own.set(id, (own.get(id) ?? 0) + profile.timeDeltas[i] / 1000));
+  const sum = (n) => { let t = own.get(n.id) ?? 0; for (const k of n.children ?? []) t += sum(by.get(k)); all.set(n.id, t); return t; };
+  sum(profile.nodes[0]);
+  const show = (n, depth) => { const t = all.get(n.id) / r.frames, nm = nameOf(n); if (t < least || nm === '(idle)') return;
+    console.log(`  ${' '.repeat(depth)}${t.toFixed(3)} ${nm}${n.callFrame.url ? ' @' + n.callFrame.url.split('/').pop().split('-')[0] + ':' + (n.callFrame.lineNumber + 1) : ''}${(own.get(n.id) ?? 0) / r.frames >= least ? ` (itself ${((own.get(n.id) ?? 0) / r.frames).toFixed(3)})` : ''}`);
+    for (const k of [...(n.children ?? [])].sort((x, y) => all.get(y) - all.get(x))) show(by.get(k), depth + 1); };
+  show(profile.nodes[0], 0);
+}
 bigs.sort((x, y) => y.ms - x.ms);
 for (const g of bigs.slice(0, 14)) console.log(`  long frame ${g.ms.toFixed(0)} ms at ${g.at.toFixed(1)} s (${g.at2}, whole PC ${busyAt(g.t)}% busy, ${(g.sd / 1e6).toFixed(2)} MB sent to the card), riding thread worked ${g.cpu.toFixed(0)} ms:`, top(g.m, 16, 1), '| itself:', top(g.ms2, 6, 1));
 await b.close(); srv.close(); process.exit(0);

@@ -12,6 +12,11 @@ import { railTrickName, type RailPose } from './RailTricks';
 import { DEFAULT_BODY, RiderBody } from './RiderBody';
 import { SURFACES } from './SurfaceModel';
 
+/**
+ * Snow that stands this much higher after a step than the rider was going, m, and this many times as much as they went, is a wall
+ * and nobody rides up it: the side of a crack, the foot of a bank of 80 degrees. (The steepest pipe there is: 0.3 m, 1.8 times.)
+ */
+const WALL_UP = 0.45, WALL_STEEP = 2.5;
 /** Crazy tubes are solid from just above the ground lock window up to the rider's head (top above the board base, m); beside one the rider is eased out within BUMP_SOFT and held BUMP_HARD clear. In the canyon, where it is hit, it lets the rider out again at BUMP_OUT, m/s. */
 /** Speed a perfect slam gives, m/s, over half a second. */
 const PERFECT_PUSH = 2;
@@ -33,6 +38,8 @@ const THROW_OPEN = 0.5, THROW_TRIM = 0.2, CARVE_THROW = 0.6, FLIP_HARDEST = 1.8;
 /** Of a hit on a wall of rock: how much is rubbed away along it, how much thrown back, what an edge caught with the shoulder takes, and how much more than a boulder it needs for a fall (seen from afar, a wall is met with the arms up). */
 const STONE_RUBS = 0.35, STONE_BOUNCE = 0.15, STONE_CLIPS = 0.25, STONE_FALL = 1.25;
 const TUBE_POP = 0.75, BUMP_LOW = 0.36, BUMP_HIGH = 1.9, BUMP_SOFT = 0.9, BUMP_HARD = 0.4, BUMP_OUT = 6;
+/** Who meets an avalanche fence at no more than this angle scrapes along it. */
+const SCRAPES = (40 * Math.PI) / 180;
 /** The most a board that runs off a built lip is turned up to the way the lip points, rise per metre. */
 const LIP_LATE = 0.3;
 /** Snow this far under the board's path one metre on is an edge, not a roll: it is flown off, m. */
@@ -1259,8 +1266,12 @@ export class SnowboardPhysics {
       const want = 1 + c.rush * x * x * (3 - 2 * x) * (1 - 0.5 * Math.max(0, Math.min(1, (speed - 18) / 12)));
       this.rush += (want - this.rush) * Math.min(1, dt * 2.5);
     }
+    const roofed = this.gs.roofed === true;
     s.position.addScaledVector(s.velocity, dt * this.rush);
     this.ground.sample(s.position.x, s.position.z, this.gs);
+    // (from a tunnel's floor out onto the snow beside its mouth is no wall)
+    const up = this.gs.height - this.sinkDistance - s.position.y;
+    if (up > WALL_UP && !roofed && !this.gs.roofed && up > WALL_STEEP * speed * this.rush * dt) { this.snowWall(dt); return; }
     // Compare the deck's unsunk snow-surface height for lip detection, while its visible position
     // stays submerged by the amount computed from the powder's depth and planing speed.
     const gap = s.position.y + this.sinkDistance - this.gs.height;
@@ -1290,6 +1301,21 @@ export class SnowboardPhysics {
       this.gs.normal.copy(this.soakB.lerp(this.soakA, k).normalize());
     }
     this.projectOnPlane(s.velocity, this.gs.normal);
+  }
+
+  /**
+   * The step just taken went into a wall of snow or ice (its slope in this.gs): it is taken back, and with it the speed into the
+   * wall. What went along it stays. Harder than legs and body can take it is a fall.
+   */
+  private snowWall(dt: number): void {
+    const s = this.state, v = s.velocity, n = this.gs.normal, flat = Math.hypot(n.x, n.z) || 1, nx = n.x / flat, nz = n.z / flat, into = -(v.x * nx + v.z * nz);
+    s.position.addScaledVector(v, -dt * this.rush);
+    this.ground.sample(s.position.x, s.position.z, this.gs);
+    s.position.y = this.gs.height - this.sinkDistance;
+    this.soaking = false;
+    if (into > 0) { v.x += nx * into; v.z += nz * into; }
+    this.projectOnPlane(v, this.gs.normal);
+    if (into > this.cfg.rockImpact * STONE_FALL) this.bail('impact');
   }
 
   /** The slope under the board as it is being ridden (see cfg.soak): what the drawn board lies on. */
@@ -2039,7 +2065,7 @@ export class SnowboardPhysics {
    * and the head) is turned aside around it, never drawn riding through it. Within 0.9 m of its line
    * the rider is eased out sideways, and held at least 0.4 m clear. Higher up the rider cruises under
    * it; lower down the board meets it (a lock, or an ollie over).
-   * A fallen trunk raised off the snow turns a rider aside the same way, by as much more as it is thicker.
+   * A fallen trunk raised off the snow turns a rider aside the same way, by as much more as it is thicker, and so does an avalanche fence.
    * In the canyon nothing eases anybody round either: who rides into it hits it (Rail.bare).
    */
   private bumpTubes(dt: number): void {
@@ -2069,7 +2095,11 @@ export class SnowboardPhysics {
         const out = sgn * Math.min(hard - d, (BUMP_OUT + Math.abs(vSide)) * dt);
         s.position.x -= dz * out; s.position.z += dx * out;
         const sparks = this.stone.time;
-        if (vSide * sgn < 0) this.struck(-dz * sgn, dx * sgn, -vSide * sgn, false);
+        if (vSide * sgn < 0) {
+          // (a fence slants down the slope: met at a slant the board scrapes along its beams, and only met squarely it is hit like rock)
+          const slant = r.surface === 'metal' && !r.solid && Math.abs(vSide) < vh * Math.sin(SCRAPES);
+          if (slant) this.scrape(-dz * sgn, dx * sgn, -vSide * sgn); else this.struck(-dz * sgn, dx * sgn, -vSide * sgn, false);
+        }
         if (r.surface === 'wood') this.stone.time = sparks;
         if (s.crashed) return;
         continue;
@@ -2525,6 +2555,16 @@ export class SnowboardPhysics {
     if (this.rockRest <= 0 && (into > 0.3 || vh > 3)) this.scraped(nx, nz, into / limit, vh);
     if (into > 0.02) this.rockRest = 0.3;
   };
+
+  /** Along the beams of a fence, into it at `into` m/s: that is stopped, and rubs away as much of the speed along it as stone does, but knocks nobody over. */
+  private scrape(nx: number, nz: number, into: number): void {
+    const s = this.state, v = s.velocity, tx = v.x + nx * into, tz = v.z + nz * into, along = Math.hypot(tx, tz), keep = Math.max(0, 1 - (STONE_RUBS * into) / Math.max(along, 1e-6));
+    this.stone.time = s.time; this.stone.normal.set(nx, 0, nz);
+    if (this.rockRest <= 0) this.scraped(nx, nz, Math.min(0.5, into / this.cfg.rockImpact), along);
+    this.rockRest = 0.3;
+    v.x = tx * keep; v.z = tz * keep;
+    if (s.grounded) v.y = -(this.gs.normal.x * v.x + this.gs.normal.z * v.z) / Math.max(0.2, this.gs.normal.y);
+  }
 
   /** On stone and still riding: heard, felt, and from `hard` (1: a fall) 0.6 on it knocks the rider about. */
   private scraped(nx: number, nz: number, hard: number, speed: number): void {

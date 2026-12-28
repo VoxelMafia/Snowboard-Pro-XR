@@ -330,10 +330,12 @@ export class ChunkGenerator implements Ground {
     this.hintS = Math.max(0, s);
     if (out.ifReady && !this.ask(s, l)) { out.height = NaN; return out; }
     out.height = this.heightLocal(s, l);
+    out.roofed = false;
     if (this.floorUnder && out.probeY !== undefined) {
       const f = this.floorUnder(s, l, out.probeY, out.height);
       if (f === f) {
         out.height = f;
+        out.roofed = true;
         if (out.heightOnly) return out;
         this.caveNormal(s, l, out.probeY, out.normal);
         // (a tunnel's floor is soft powder blown in through its mouths: the board planes and sprays)

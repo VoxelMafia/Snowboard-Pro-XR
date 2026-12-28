@@ -121,7 +121,7 @@ describe.each(RINGS)('the halls as the $name draws them', ({ cell, rows, width, 
           spline.project(d[at.position + v * 3]! + d[TILE.x]!, d[at.position + v * 3 + 2]! + d[TILE.z]!, s0 + len / 2, w); return [w[0]!, w[1]!];
         };
         // The patch with the grid it leaves standing round it.
-        const box = [0, 4, 8, 12].map((q) => (q === 0 ? TILE.tunnelBox : TILE.moreBoxes + q - 4)).map((q) => [d[q]!, d[q + 1]!, d[q + 2]!, d[q + 3]!]);
+        const box = [0, 4, 8, 12, 16, 20].map((q) => (q === 0 ? TILE.tunnelBox : TILE.moreBoxes + q - 4)).map((q) => [d[q]!, d[q + 1]!, d[q + 2]!, d[q + 3]!]);
         const all: number[] = [];
         for (let r = 0; r < grid.ns - 1; r++) for (let q = 0; q < grid.nl - 1; q++) {
           if (box.some((b) => b[0]! >= 0 && r >= b[0]! && r <= b[1]! && q >= b[2]! && q <= b[3]!)) continue;

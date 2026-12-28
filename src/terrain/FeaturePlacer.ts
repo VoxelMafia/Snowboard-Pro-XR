@@ -152,6 +152,10 @@ const RAIL_CACHE = 1024;
 const TUBE_BEND = 0.22;
 /** What a fallen trunk (0.17 to 0.27 m in radius) is thicker than a tube, m. */
 const TRUNK = 0.12;
+/** The steel grate of an avalanche fence leans back below the beam the board slides on: by so much it is thicker than a tube, m. */
+const GRATE = 0.1;
+/** What riders come flying off, and how far past its lip and beyond its edges a canyon's fence would be in their way, m. */
+const JUMPS: ReadonlySet<FeatureKind> = new Set<FeatureKind>(['tabletop', 'stepDown', 'stepUp', 'hip', 'crevasse', 'cliff', 'rockBand', 'windLip']), LANDS = 110, LANDS_BESIDE = 6;
 export const PROP_RADIUS = 0.9;
 /** No tree and no ice block stands straight above a backcountry kicker's run-in for so far, nor straight below its landing (the big ones carry a fast rider past it), so far to either side of its middle, m. */
 const LINE_IN = 42, LINE_OUT = 95, LINE_HALF = 3.2, LONGEST_KICKER = 100;
@@ -2694,6 +2698,16 @@ export class FeaturePlacer implements RailProvider {
     return false;
   }
 
+  /** Does a bay of fence stand where riders come down off a jump? (There the canyon's lets them through: nobody has the time to go round it.) */
+  private inLanding(f: Feature): boolean {
+    const b = this.bandOf(f.lateral), k = Math.floor(f.s / this.sectionLength);
+    for (let q = Math.max(1, k - 1); q <= k; q++) for (const g of this.lined(q, b)) {
+      const lip = g.s + g.inRun;
+      if (JUMPS.has(g.kind) && f.s < lip + LANDS && f.s + f.length > lip && Math.abs(f.lateral - g.lateral) < (g.width + Math.abs(f.skew ?? 0)) / 2 + LANDS_BESIDE) return true;
+    }
+    return false;
+  }
+
   /** Plant section k of band b (what trees() returns), a few rows per step so a renderer can spread it over frames. */
   *plant(k: number, b = 0): Generator<void> {
     const key = FeaturePlacer.key(k, b);
@@ -3052,6 +3066,7 @@ export class FeaturePlacer implements RailProvider {
       rail.solid = look === 'tubeOrange' || look === 'tubePurple';
       if (look === 'trunk') rail.thick = TRUNK;
       rail.bare = this.sandy(ps[i]!.lateral);
+      if (look === 'avyFence' && !(rail.bare && this.inLanding(ps[i]!))) rail.thick = GRATE;
       if (look === 'cable' && (i === 0 || ps[i]!.topEnd > 5)) {
         let foot = Infinity;
         const flat = Math.hypot(rail.dir.x, rail.dir.z), dx = rail.dir.x / flat, dz = rail.dir.z / flat, at = this.w;
