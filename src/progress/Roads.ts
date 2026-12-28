@@ -77,7 +77,7 @@ export class PassRoads {
   /** How much of the snow at (s, l) belongs to something no road may cross, 0..1 (the campaign's tracks). */
   clear: ((s: number, l: number) => number) | null = null;
   /** How far road n is left out at lateral l, 0..1: where riders come down off a kicker above it (RoadGaps). */
-  gap: ((n: number, l: number) => number) | null = null;
+  gap: ((n: number, l: number, below?: 'kickers' | 'hits') => number) | null = null;
   /** Smoothed road height, cached per (road, integer lateral). */
   private readonly heightCache = new Map<number, number>();
 
@@ -195,14 +195,28 @@ export class PassRoads {
     let at = this.ramps.get(key);
     if (at !== undefined) return at;
     const wide = KICK_HALF + KICK_EDGE, last = this.kickerL(n, index - 1) ?? -Infinity, next = this.kickerL(n, index + 1) ?? Infinity;
-    const whole = (x: number): boolean => x > last + 2 * wide && x < next - 2 * wide && [-wide, 0, wide].every((d) => gap(n, x + d) <= 0 && this.lotWidth(n, x + d) <= 0.01);
+    const whole = (x: number, below: 'kickers' | 'hits'): boolean => x > last + 2 * wide && x < next - 2 * wide && [-wide, 0, wide].every((d) => gap(n, x + d, below) <= 0 && this.lotWidth(n, x + d) <= 0.01);
     at = null;
-    for (let d = 0; d <= KICK_ASIDE && at === null; d += 2) at = whole(l - d) ? l - d : whole(l + d) ? l + d : null;
+    // (first where no way through the road is wanted at all; where there is no such spot a natural drop's way gives way)
+    for (const below of ['hits', 'kickers'] as const) {
+      for (let d = 0; d <= KICK_ASIDE && at === null; d += 2) at = whole(l - d, below) ? l - d : whole(l + d, below) ? l + d : null;
+    }
     if (this.ramps.size > 4096) this.ramps.clear();
     this.ramps.set(key, at);
     return at;
   }
   private readonly ramps = new Map<number, number | null>();
+
+  /** How far lateral l lies beside the nearest gap kicker built on road n, m (0 on it, KICK_SPACING or more where none is near). */
+  rampAway(n: number, l: number): number {
+    const base = Math.floor(l / KICK_SPACING);
+    let away = KICK_SPACING;
+    for (let i = base - 2; i <= base + 2; i++) {
+      const at = this.rampL(n, i);
+      if (at !== null) away = Math.min(away, Math.max(0, Math.abs(l - at) - KICK_HALF - KICK_EDGE));
+    }
+    return away;
+  }
 
   /** 0..1 across a kicker's width at lateral l (0 = no kicker here); `built`: where it is built, not where it was laid. */
   kickerAcross(n: number, l: number, built = false): number {

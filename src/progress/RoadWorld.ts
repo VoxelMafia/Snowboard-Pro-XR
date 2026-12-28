@@ -20,7 +20,7 @@ export function makeRoads(seed: number, spline: SlopeSpline, features: FeaturePl
   // (and the roads off the campaign's tracks)
   if (features.trackShare) roads.clear = (s, l) => features.trackShare!(s, l);
   const gaps = new RoadGaps(roads, spline, features);
-  roads.gap = (n, l) => gaps.at(n, l);
+  roads.gap = (n, l, below) => gaps.at(n, l, below);
   // Keep trees, rocks and features off the pass roads (FeaturePlacer keep-out hook, terrain commit 190b3f0).
   features.setKeepOut((s, l, m) => roads.onRoad(s, l, m));
   return { roads, pads, reference };
