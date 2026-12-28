@@ -35,7 +35,10 @@ export interface Manner {
   wall: number;
   /** The bold way, where a track has two: from and to, metres down the track, and where it runs, metres off the column's middle. */
   bold?: { from: number; to: number; l: number };
+  /** What practice has taught: how far to shift the line, metres to the right, at every BEND metres from the start on (rounded between them). */
+  bends?: readonly number[];
 }
+export const BEND = 50;
 export interface MedalRide { time: number; points: number; medal: number; falls: number; landed: boolean; run: RunLine | null; tricks: string[]; trace: number[][] }
 
 /** The grabs as the right stick asks for them: [edge, foreAft]. */
@@ -96,8 +99,9 @@ export function lineOf(t: Track, m: Manner): Float32Array {
     if (i % 60 === 0) to = (roll() - 0.5) * 1.8;
     sway += (to - sway) / 40;
     const off = Math.sin(phase) * wide * smooth(ease[i]!) + sway * (0.35 + 0.65 * ease[i]!);
-    const room = Math.max(1, t.half[i]! - 3.5), mid = t.mid[i]!;
-    line[i] = mid + Math.max(-room, Math.min(room, (a[i]! - mid) * (free[i] ? 1 : 0.8) + off));
+    const room = Math.max(1, t.half[i]! - 3.5), mid = t.mid[i]!, x = Math.max(0, i + t.from - t.start) / BEND, k = Math.floor(x), bend = m.bends?.[k] ?? 0;
+    const learnt = bend + ((m.bends?.[k + 1] ?? 0) - bend) * smooth(x - k);
+    line[i] = mid + Math.max(-room, Math.min(room, (a[i]! - mid) * (free[i] ? 1 : 0.8) + off + learnt));
   }
   if (m.bold) for (let i = 0; i < n; i++) {
     const s = i + t.from - t.start, k = smooth((s - m.bold.from) / 25) * smooth((m.bold.to - s) / 25);
@@ -182,7 +186,7 @@ export class MedalHill {
       else if (fast > 0.8 && rest === 0 && Math.abs(l - lineAt(hint)) < 3) { dab = 0.3 + 0.3 * roll() + Math.min(0.9, 0.08 * fast); firm = Math.min(0.62, 0.2 + 0.05 * fast + 0.1 * roll()); }
       // (after a jump or a rail each one finds their feet in their own time: no two brake at the same metre)
       if (!st.grounded || st.rail || piped || quiet[i] === 0) { dab = 0; rest = Math.max(rest, late); } else if (rest === 0) late = 1.6 * roll();
-      axes[1] = m.pace > 0 && v > 8 && st.grounded && !piped && Math.abs(stick) < 0.4 + 0.45 * m.pace ? -m.pace : 0;
+      axes[1] = m.pace > 0 && v > 8 - 6 * m.pace && st.grounded && !piped && Math.abs(stick) < 0.4 + 0.45 * m.pace ? -m.pace : 0;
       buttons[6]!.value = dab > 0 ? firm : 0; buttons[6]!.pressed = dab > 0;
       pad.apply(DT, input);
       if (st.rail) { input.edge = Math.max(-1, Math.min(1, st.rail.lean * 1.6 + st.rail.leanRate * 0.5)); input.compression = 0.4; }
