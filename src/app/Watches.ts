@@ -61,6 +61,8 @@ export function watchRide(deps: WatchesDeps): void {
   xr.diagInfo = () => [
     `${renderer.info.render.calls} calls  ${Math.round(renderer.info.render.triangles / 1000)}k tris (both eyes + shadows)`,
     `${ride.view} person  ${Math.round(physics.pace * 3.6)} km/h  ${source().name}`,
+    // (the processor's share of a frame: near the whole frame, the headset's processor is the limit, not its graphics chip)
+    `own work ${cpuMs().toFixed(1)} ms of ${(1000 / (xr.manager.status.frameRate ?? 72)).toFixed(1)} a frame`,
   ];
   telemetry.watch('vignette', () => Math.round(comfort.vignette * 100) / 100);
   telemetry.watch('air', () => (physics.state.rail ? 'rail' : physics.state.grounded ? 'ground' : 'air'));

@@ -13,6 +13,13 @@ export interface Below {
   /** Height of the bare slope at s, and of the track's snow over it at (s, l), metres. */
   slope(s: number): number;
   over(s: number, l: number): number;
+  /** Metres apart (in points) the kept ones stand; without it APART. */
+  readonly apart?: number;
+  /**
+   * What lies over the slope is not known here (the open mountain, whose snow is made on other threads and only near the
+   * rider): the height goes on as it went, and the line may lead further from where it began.
+   */
+  readonly open?: boolean;
 }
 
 /** Points of the line between two that are kept (of STEP metres each). */
@@ -21,7 +28,7 @@ const APART = 3, START = 5;
 const L = 0.08, T = 0.02, Y = 0.04, TURN = 0.05, EDGE = 0.08;
 const G = 9.81;
 /** Bounds for what comes from outside: metres off the line it starts on, over the slope, radians, seconds. */
-const WIDE = 400, HIGH = 400, ROUND = 1000, LONG = 3600;
+const WIDE = 400, HIGH = 400, ROUND = 1000, LONG = 3600, OPEN_WIDE = 4000, OPEN_HIGH = 3000;
 const SNOW = 0, AIR = 1, RAIL = 2;
 /** Numbers for the grab held (BestRun's `grab`); whoever draws them knows fewer (Dare drops the rest). */
 const GRABS = 32;
@@ -42,28 +49,28 @@ const bound = (v: number, by: number): number => Math.max(-by, Math.min(by, v));
  */
 function walk(r: RunLine, n: number, ground: Below, l0: number, pass: Pass): void {
   const kinds = new Odds(), lengths = odds(4), grabs = odds(2), o = { l: odds(4), t: odds(4), y: odds(4), yaw: odds(4), flip: odds(2), edge: odds(4) };
-  const S = (i: number): number => r.s0 + i * STEP;
+  const S = (i: number): number => r.s0 + i * STEP, apart = ground.apart ?? APART, wide = ground.open ? OPEN_WIDE : WIDE, high = ground.open ? OPEN_HIGH : HIGH;
   // The last two points kept: where the next one is expected follows from them.
-  let i1 = -1, l1 = l0, t1 = 0, y1 = 0, yaw1 = 0, flip1 = 0, edge1 = 0, vl = 0, vt = 0.1, vw = 0, vyaw = 0, vflip = 0, over1 = 0;
+  let i1 = -1, l1 = l0, t1 = 0, y1 = 0, yaw1 = 0, flip1 = 0, edge1 = 0, vl = 0, vt = 0.1, vw = 0, vyaw = 0, vflip = 0, over1 = 0, rise = 0;
   const point = (i: number, mode: number): void => {
     const m = Math.min(mode, 3), ds = i1 < 0 ? 0 : (i - i1) * STEP, s = S(i);
     const put = (was: number, guess: number, unit: number, of: Odds): number => guess + pass(Math.round((was - guess) / unit), of) * unit;
-    const l = bound(put(r.l[i]!, l1 + vl * ds, L, o.l[m]!) - l0, WIDE) + l0;
+    const l = bound(put(r.l[i]!, l1 + vl * ds, L, o.l[m]!) - l0, wide) + l0;
     const t = Math.min(LONG, Math.max(t1, put(r.t[i]!, t1 + vt * ds, T, o.t[m]!))), dt = t - t1;
     const over = ground.over(s, l);
     let y: number;
-    if (mode === SNOW) y = put(r.y[i]!, over + (i1 < 0 ? 0 : y1 - over1), Y, o.y[m]!);
+    if (mode === SNOW) y = put(r.y[i]!, over + (i1 < 0 ? 0 : y1 - over1 + (ground.open ? rise * ds : 0)), Y, o.y[m]!);
     else {
       const w = i1 < 0 ? 0 : y1 + ground.slope(S(i1)) + vw * dt - (mode === AIR ? 0.5 * G * dt * dt : 0) - ground.slope(s);
       y = put(r.y[i]!, w, Y, o.y[m]!);
     }
-    y = bound(y, HIGH);
+    y = bound(y, high);
     const yaw = bound(put(r.yaw[i]!, yaw1 + (mode === AIR ? vyaw * dt : 0), TURN, o.yaw[m]!), ROUND);
     const flip = bound(put(r.flip[i]!, flip1 + (mode === AIR ? vflip * dt : 0), TURN, o.flip[mode === AIR ? 1 : 0]!), ROUND);
     const edge = bound(put(r.edge[i]!, edge1, EDGE, o.edge[m]!), 2);
     if (ds > 0 && dt > 1e-4) {
       // (the throw's speed at this end of the way, not its mean)
-      vl = (l - l1) / ds; vt = dt / ds;
+      vl = (l - l1) / ds; vt = dt / ds; rise = (y - y1) / ds;
       vw = (y + ground.slope(s) - y1 - ground.slope(S(i1))) / dt - (mode === AIR ? 0.5 * G * dt : 0);
       vyaw = (yaw - yaw1) / dt; vflip = (flip - flip1) / dt;
     }
@@ -83,7 +90,7 @@ function walk(r: RunLine, n: number, ground: Below, l0: number, pass: Pass): voi
     at.length = 0;
     // (every point of the first metres: nobody gathers speed as evenly as a curve would have it)
     for (let j = i; j < Math.min(e, START); j++) at.push(j);
-    const b = at.length ? at[at.length - 1]! : i, legs = Math.max(1, Math.round((e - 1 - b) / APART));
+    const b = at.length ? at[at.length - 1]! : i, legs = Math.max(1, Math.round((e - 1 - b) / apart));
     for (let q = 0; q <= legs; q++) { const j = b + Math.round(((e - 1 - b) * q) / legs); if (at[at.length - 1] !== j) at.push(j); }
     for (const j of at) point(j, mode);
     between(r, at, ground, mode === SNOW);

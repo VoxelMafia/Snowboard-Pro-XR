@@ -9,6 +9,11 @@ export const gameAddress = (): string => (DESKTOP || /^(localhost$|127\.|\[::1\]
 /** The device has a share sheet of its own, and it is the way things are passed on there (a phone, a tablet). */
 export const hasSheet = (): boolean => 'share' in navigator && matchMedia('(pointer: coarse)').matches;
 
+/** Onto the clipboard without a word; false: the browser would not (or not in time). */
+export async function copyQuietly(url: string): Promise<boolean> {
+  try { return await Promise.race([navigator.clipboard.writeText(url).then(() => true), new Promise<boolean>((done) => setTimeout(done, 3000, false))]); } catch { return false; }
+}
+
 /**
  * Hand a link to a friend, from a press of a button: the phone's share sheet, else the clipboard, else a box to copy it from.
  * Returns what to tell the player ('' when they closed the sheet again).

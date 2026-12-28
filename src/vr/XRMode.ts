@@ -17,7 +17,7 @@ import { XRSessionManager } from './XRSessionManager';
 type Phase = 'off' | 'hold' | 'countdown' | 'riding';
 
 /** What the player can answer on the stop card. */
-export type StopChoice = 'on' | 'calm' | 'full' | 'leave';
+export type StopChoice = 'on' | 'calm' | 'full' | 'dare' | 'leave';
 /** Why the ride stopped: they asked, the system menu came up or the headset came off, or the first minute is over. */
 export type StopWhy = 'asked' | 'away' | 'minute';
 
@@ -63,6 +63,8 @@ export class XRMode {
   /** How dark the world is, 0..1: down at once on a stop, back up slowly. */
   veil = 0;
   readonly card = new ChoiceCard<StopChoice>();
+  /** The ride just stopped can be sent to a friend: what that answer says, and a line about the ride. */
+  offer: (() => { text: string; about: string } | null) | null = null;
   private readonly deck = new CalmDeck();
   /** The left stick was clicked during the countdown: the helicopter, as soon as it is over (a second click takes it back). The game clears it. */
   flySoon = false;
@@ -208,8 +210,16 @@ export class XRMode {
     const other: Choice<StopChoice> = this.calm ? { key: 'full', text: 'Full ride, through my own eyes' } : { key: 'calm', text: 'Calm ride, from behind the rider' };
     const leave: Choice<StopChoice> = { key: 'leave', text: 'Leave VR' };
     if (why === 'minute') this.card.show('That was your first minute', 'Queasy? Leave now and come back in an hour or more.\nFeeling good? Ride on. Look at an answer to choose.', [{ key: 'on', text: 'Ride on, calm' }, other, leave]);
-    else this.card.show('Stopped', 'Nothing moves until you say so. Take your time.\nLook at an answer to choose it.', [{ key: 'on', text: 'Ride on' }, other, leave]);
+    else {
+      const own = this.offer?.() ?? null, on: Choice<StopChoice> = { key: 'on', text: 'Ride on' };
+      this.answers = [on, other, leave];
+      this.card.show('Stopped', `${own?.about ?? 'Nothing moves until you say so. Take your time.'}\nLook at an answer to choose it.`, own ? [on, { key: 'dare', text: own.text }, other, leave] : this.answers);
+    }
   }
+  private answers: Choice<StopChoice>[] = [];
+
+  /** Still stopped: this instead of the last words on the card, over the same answers. */
+  tell(title: string, body: string): void { if (this.stopped) this.card.show(title, body, this.answers); }
 
   /** On with the ride: the light comes back slowly. */
   resume(): void {

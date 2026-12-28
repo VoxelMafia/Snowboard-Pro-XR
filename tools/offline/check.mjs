@@ -2,7 +2,7 @@
 //   node tools/offline/check.mjs <finished build for the web address (vite build)> [--shots=folder] [--off=<the same built with OFFLINE=no>]
 // Serves the build under /Snowboard-Pro-XR/ as GitHub Pages does, and a second version made from it. Exits 1 when something is wrong.
 import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
-import { launch } from '../loop/browser.mjs'; import { writeWorker } from './plugin.mjs';
+import { launch, visit } from '../loop/browser.mjs'; import { writeWorker } from './plugin.mjs';
 
 const [dist, ...flags] = process.argv.slice(2), shots = flags.find((f) => f.startsWith('--shots='))?.slice(8), off = flags.find((f) => f.startsWith('--off='))?.slice(6);
 const BASE = '/Snowboard-Pro-XR/', TYPES = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.webp': 'image/webp' };
@@ -165,6 +165,21 @@ try {
     const after = await starts(off);
     say('and it stays that way', after.loads === 1 && await gone(), took());
   }
+  // --- A new version in a browser that was opened just now, as a player's is: Chrome puts some things off until it has started
+  const profile = path.join(work, 'profile'), view = { width: 1280, height: 720 };
+  live = one;
+  let c = await visit(profile, view), n = c.pages()[0];
+  await n.goto(home); await up(n);
+  await until(n, async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
+  for (const [what, to, is] of [['a browser just opened has the new version straight away', two, true], ['and the one after that too', one, false]]) {
+    await c.close();
+    live = to;
+    c = await visit(profile, view); n = c.pages()[0];
+    const t = Date.now();
+    await n.goto(home); await until(n, () => !!window.__game?.menu?.open && !document.getElementById('start')); await up(n);
+    say(what, (await second(n)) === is, `${Date.now() - t} ms, ${took()}`);
+  }
+  await c.close();
   say('no errors on the page', errors.length === 0, errors.join(' | '));
 } catch (e) {
   say('ran to the end', false, e.message.split('\n')[0]);

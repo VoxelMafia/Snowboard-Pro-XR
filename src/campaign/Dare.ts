@@ -5,6 +5,7 @@ import type { Track, TrackDef } from './TrackBuilder';
 import { timed } from './ScoreBook';
 import { trackCode } from './TrackParty';
 import { trackNo, TRACKS } from './Tracks';
+import { OPEN, readOpen, type OpenDare } from './OpenDare';
 
 /**
  * "Beat my run": a run on a track as a link. The whole ride is in the link itself (behind the #, which no browser sends
@@ -24,10 +25,11 @@ export interface Dare {
 
 /**
  * What a link turned out to be. 'other': it was ridden on a track that has changed (or that this game does not have);
- * `newer`: the sender's game is the newer one of the two.
+ * `newer`: the sender's game is the newer one of the two. 'open': a ride on the open mountain (OpenDare).
  */
 export type Heard =
   | { readonly kind: 'dare'; readonly dare: Dare }
+  | { readonly kind: 'open'; readonly open: OpenDare }
   | { readonly kind: 'other'; readonly track: TrackDef | null; readonly name: string; readonly newer: boolean }
   | { readonly kind: 'broken' };
 
@@ -46,7 +48,7 @@ const CLIPPED = 1, STOOD = 2;
 export const isDare = (hash: string): boolean => hash.startsWith(HASH);
 
 /** FNV-1a over whole numbers, one byte at a time. */
-class Print {
+export class Print {
   h = 0x811c9dc5;
   add(v: number): void { for (let k = 0; k < 4; k++) this.h = Math.imul(this.h ^ ((v >>> (8 * k)) & 255), 0x01000193) >>> 0; }
   /** A length in steps of 10 cm. (Off the round values it was written with, or two browsers' last digits could round apart.) */
@@ -109,9 +111,16 @@ export function writeDare(t: Track, kept: RunLine, name: string, ground: Ground,
   b[21] = called.length;
   b.set(called, HEAD);
   b.set(ride, HEAD + called.length);
+  return sealed(b);
+}
+
+/** Bytes as the end of an address, their checksum in the first three. */
+export function sealed(b: Uint8Array): string {
   const sum = checksum(b);
-  v.setUint8(0, sum >>> 16); v.setUint16(1, sum & 0xffff);
-  return HASH + btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  b[0] = sum >>> 16; b[1] = (sum >>> 8) & 255; b[2] = sum & 255;
+  let text = '';
+  for (const c of b) text += String.fromCharCode(c);
+  return HASH + btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 function checksum(b: Uint8Array): number {
@@ -130,6 +139,10 @@ export function readDare(hash: string, ground: Ground, made = 0): Heard {
   let b: Uint8Array;
   try { b = Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)); } catch { return BROKEN; }
   if (b.length < HEAD) return BROKEN;
+  if (b[3] === OPEN && ((b[0]! << 16) | (b[1]! << 8) | b[2]!) === checksum(b)) {
+    const open = readOpen(b, (s) => ground.y(s));
+    return open ? { kind: 'open', open } : BROKEN;
+  }
   const v = new DataView(b.buffer), code = v.getUint16(8), called = b[21]!, at = HEAD + called;
   if (((b[0]! << 16) | v.getUint16(1)) !== checksum(b) || at > b.length) return BROKEN;
   const track = TRACKS.find((t) => trackCode(t.id) === code) ?? null, newer = made > 0 && v.getUint32(4) * 60000 > made;

@@ -184,3 +184,22 @@ the branch now carries integration's snow files unchanged. The code and its two 
   sections laid out in mid-ride 1 and 2 (two rides) to 0 and 0.
 - `sent.mjs` (new) names what is sent to the graphics card and for which object: 10 MB a second, half of it new
   ground once per tile. Not a cause of slow frames.
+
+## What freezes the game on the PC, and the game's own thread on the headset setting (2026-12-28)
+
+- Trials on the live version, slope side, 60 to 75 s with the frame limit, one sitting. Worst frame beside nothing
+  32 ms; beside 12 cores filled at low priority 35 ms; at normal priority 48 ms; beside a second copy of the game
+  being started in a test browser 335 ms (normal priority) and 187 ms (low). Processor work never freezes the
+  game. Another browser starting the game on the same graphics card does.
+- Without a frame limit a picture costs 7.6 ms at 1280x720 and at 1920x1080, 10.5 ms at 2560x1440 (forest side).
+- `census.mjs` (new): who is in the scene and who really moves. 590 objects, 530 never move; walking them costs
+  0.135 ms, 0.05 ms with those switched off. Not worth doing.
+- New ground sent to the graphics card costs about 0.5 ms per near tile and never made a late frame.
+- `frame.mjs` takes `SLOW=<n>` (the page's processor n times slower) and `WHO=<name,name>` (who calls a function
+  and what that costs a frame). Headset setting (`quality=quest`): the game's own thread works 3.3 to 3.6 ms a
+  frame, 14.6 to 16.4 ms with `SLOW=4`; a headset frame at 72 a second is 13.9 ms. The profile is flat: drawing
+  1.2 to 1.6 ms, then many small jobs.
+- One job was done four times a frame with the same answer: the rider's address on the other three faces
+  (`MountainSpline.charts`, asked by the three rings of drawn ground and by the snow made ahead). Kept for the
+  frame now: 0.22 to 0.28 ms down to 0.06 ms a frame on the canyon side. Test `tests/charts-kept.test.ts`.
+- The headset's diagnostics board has a new line, "own work x ms of y a frame": the processor's share of a frame.

@@ -316,6 +316,14 @@ export class PassRoads {
     }
   }
 
+  /** Is the snow at (s, l) another than before landings left the road open (gap): the slope runs on through it, or a small jump made way? */
+  changed(s: number, l: number): boolean {
+    const n = this.nearestRoad(s);
+    if (!this.gap || !this.built(n)) return false;
+    const u = s - this.roadS(n, l);
+    return u >= -ROAD_HALF - KICK_LEN - BANK - 2 && u <= ROAD_HALF + LOT_DEPTH * this.lotWidth(n, l) + FILL + 2 && (this.gap(n, l) > 0 || this.kickerAcross(n, l) !== this.kickerAcross(n, l, true));
+  }
+
   /** True if (s, l) is on a road shelf, bank, fill or kicker (for keeping trees and rocks off it). */
   onRoad(s: number, l: number, margin = 0): boolean {
     const n = this.nearestRoad(s);
