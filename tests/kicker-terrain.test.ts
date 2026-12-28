@@ -69,7 +69,7 @@ describe('kickers are the snow itself (KickerPatch)', () => {
         };
         for (let r = 0; r < ns - 1; r++) for (let c = 0; c < nl - 1; c++) {
           if (tris > 0 && r >= qi0 && r <= qi1 && c >= qj0 && c <= qj1) continue;
-          if (tris > 0 && [0, 4, 8].some((q) => d[TILE.moreBoxes + q]! >= 0 && r >= d[TILE.moreBoxes + q]! && r <= d[TILE.moreBoxes + q + 1]! && c >= d[TILE.moreBoxes + q + 2]! && c <= d[TILE.moreBoxes + q + 3]!)) continue;
+          if (tris > 0 && [0, 4, 8, 12, 16].some((q) => d[TILE.moreBoxes + q]! >= 0 && r >= d[TILE.moreBoxes + q]! && r <= d[TILE.moreBoxes + q + 1]! && c >= d[TILE.moreBoxes + q + 2]! && c <= d[TILE.moreBoxes + q + 3]!)) continue;
           const a = r * nl + c, b = a + 1, dd = a + nl, e = dd + 1;
           face(a, b, dd); face(b, e, dd);
         }
@@ -128,7 +128,7 @@ describe('every kicker is laid finer, however many share a tile', () => {
       const d = new Float32Array(at.size);
       for (const _ of baker.bake(d, i, li)) void _;
       const r = Math.floor((lip - i * tileLength) / cell), c = Math.floor((f.lateral - li * tileWidth) / cell);
-      const boxes = [TILE.tunnelBox, TILE.moreBoxes, TILE.moreBoxes + 4, TILE.moreBoxes + 8];
+      const boxes = [TILE.tunnelBox, ...[0, 4, 8, 12, 16].map((q) => TILE.moreBoxes + q)];
       const inBox = d[TILE.tunnelTris]! > 0 && boxes.some((q) => d[q]! >= 0 && r >= d[q]! && r <= d[q + 1]! && c >= d[q + 2]! && c <= d[q + 3]!);
       n++;
       if (!inBox) missing++;

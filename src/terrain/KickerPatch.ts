@@ -30,8 +30,8 @@ const FINE = 0.3;
 const FAR_ERR = 0.015;
 /** And while the light on it stays (the normals within this of the drawn surface's, as a length), and the packed snow's edge. */
 const FAR_TURN = 0.06, FAR_PACK = 0.08, FAR_DYE = 16;
-/** Kickers laid finer in one tile at most (each its own box). */
-export const MAX_BOXES = 4;
+/** Boxes laid finer in one tile at most, a tunnel's and the kickers' (each its own). */
+export const MAX_BOXES = 6;
 const W = new Float64Array(2);
 const W2 = new Float64Array(2);
 const E = new Float32Array(4);
@@ -75,20 +75,25 @@ export class KickerPatcher {
   private collect(t: TunnelTile, avoid: TunnelPatch | null): number {
     const { cell, s0, l0, ns, nl } = t, fp = this.features;
     const s1 = s0 + (ns - 1) * cell, l1 = l0 + (nl - 1) * cell, B = this.boxes;
+    const room = MAX_BOXES - (avoid ? 1 + (avoid.more?.length ?? 0) / 4 : 0);
     let nb = 0;
     this.big = 0;
     // (the big kickers first: a popper beside one takes only what they leave)
     for (let small = 0; small < 2; small++) for (let k = Math.floor(s0 / fp.sectionLength) - 1; k <= Math.floor(s1 / fp.sectionLength); k++) {
       for (let b = fp.bandOf(l0) - 1; b <= fp.bandOf(l1) + 1; b++) {
         for (const f of fp.kickers(k, b)) {
-          if (f.runIn === undefined || (f.flow !== undefined) !== (small === 1) || nb >= (avoid ? MAX_BOXES - 1 : MAX_BOXES)) continue;
+          if (f.runIn === undefined || (f.flow !== undefined) !== (small === 1) || nb >= room) continue;
           const hw = wedgeHalf(f), lip = f.s + f.inRun;
           // The grid quads round the wedge (ramp, walls, lip face) with a cell of plain ground round them.
-          const qi0 = Math.max(0, Math.floor((f.s + f.runIn - cell - s0) / cell)), qi1 = Math.min(ns - 2, Math.floor((lip + 0.8 + cell - s0) / cell));
+          let qi0 = Math.max(0, Math.floor((f.s + f.runIn - cell - s0) / cell));
+          const qi1 = Math.min(ns - 2, Math.floor((lip + 0.8 + cell - s0) / cell));
           const qj0 = Math.max(0, Math.floor((f.lateral - hw - cell - l0) / cell)), qj1 = Math.min(nl - 2, Math.floor((f.lateral + hw + cell - l0) / cell));
           if (qi0 > qi1 || qj0 > qj1) continue;
-          // (where a tunnel's patch re-lays the quads already, the kicker keeps to the tunnel's surface)
-          if (avoid && qi0 <= avoid.qi1 && avoid.qi0 <= qi1 && qj0 <= avoid.qj1 && avoid.qj0 <= qj1) continue;
+          // (where a tunnel's patch re-lays the quads already, the kicker keeps to the tunnel's surface; but one that starts in the
+          // last row of it, right behind the way out, only gives up that row)
+          if (avoid && meets(avoid, qi0, qi1, qj0, qj1)) {
+            if (++qi0 > qi1 || meets(avoid, qi0, qi1, qj0, qj1)) continue;
+          }
           if (small === 0) this.big = nb + 1;
           B[nb * 4] = qi0; B[nb * 4 + 1] = qi1; B[nb * 4 + 2] = qj0; B[nb * 4 + 3] = qj1; nb++;
         }
@@ -212,16 +217,19 @@ export class KickerPatcher {
       const from = row ? qj0 : qi0, to = row ? qj1 + 1 : qi1 + 1, on = line === 0 || line === (row ? ns : nl) - 1;
       const vertex = (along: number): number => row ? line * nl + along : along * nl + line;
       const s = (along: number): number => s0 + (row ? line : along) * cell, l = (along: number): number => l0 + (row ? along : line) * cell;
-      if (on) for (let g = from; g <= to; g++) if (this.onWedge(s(g), l(g), cell)) this.laid(t, out, vertex(g), s(g), l(g), cell / m);
+      if (on) for (let g = from; g <= to; g++) if (this.reaches(t, line, g, row) > 0) this.laid(t, out, vertex(g), s(g), l(g), cell / m);
       rimFrom[side] = at;
       for (let g = from; g <= to; g++) {
         rim[at] = vertex(g); rimAt[at++] = (g - from) * n;
-        if (g === to || !on || !this.reaches(t, line, g, row)) continue;
+        if (g === to || !on || this.reaches(t, line, g + 0.5, row) === 0) continue;
         for (let k = 1; k < m; k++) {
-          const v = base + verts++, u = g + k / m;
-          // (beside the wedge it stays on the line between the grid's two, which is all a tile without the kicker has there)
+          const v = base + verts++, u = g + k / m, y = v * 3 + 1;
+          // (over the box's outer cell it goes over into the line between the grid's two, as the rows inside do: straight beside the
+          // wedge already, a bank there was cut through along the border, a streak of light across it)
           lerpVertex(out, v, vertex(g), vertex(g + 1), k / m);
-          if (this.onWedge(s(u), l(u), cell)) this.laid(t, out, v, s(u), l(u), cell / m);
+          const line0 = out.pos[y]!;
+          this.laid(t, out, v, s(u), l(u), cell / m);
+          out.pos[y] = line0 + (out.pos[y]! - line0) * this.reaches(t, line, u, row);
           rim[at] = v; rimAt[at++] = (u - from) * n;
         }
       }
@@ -316,29 +324,22 @@ export class KickerPatcher {
   }
 
   /**
-   * Whether a kicker's box (collect) goes on past the tile's border along quad `along` of it: the border is grid row
-   * `line` (`row`; `along` counts columns) or grid column `line`. Both tiles there get the same answer.
+   * How far inside a kicker's box (collect) a place on the tile's border lies, where that box goes on past it: 0 outside, 1 a cell
+   * from the box's end and further in. The border is grid row `line` (`row`; `along` counts columns) or grid column `line`. Both
+   * tiles there get the same answer.
    */
-  private reaches(t: TunnelTile, line: number, along: number, row: boolean): boolean {
+  private reaches(t: TunnelTile, line: number, along: number, row: boolean): number {
     const { cell, s0, l0 } = t, fp = this.features, s = s0 + (row ? line : along) * cell, l = l0 + (row ? along : line) * cell;
+    let most = 0;
     for (let k = Math.floor(s / fp.sectionLength) - 1; k <= Math.floor((s + 2 * cell) / fp.sectionLength); k++) for (let b = fp.bandOf(l) - 1; b <= fp.bandOf(l) + 1; b++) {
       for (const f of fp.kickers(k, b)) {
         if (f.runIn === undefined) continue;
         const hw = wedgeHalf(f), i0 = Math.floor((f.s + f.runIn - cell - s0) / cell), i1 = Math.floor((f.s + f.inRun + 0.8 + cell - s0) / cell);
         const j0 = Math.floor((f.lateral - hw - cell - l0) / cell), j1 = Math.floor((f.lateral + hw + cell - l0) / cell);
-        if (row ? i0 < line && i1 >= line && along >= j0 && along <= j1 : j0 < line && j1 >= line && along >= i0 && along <= i1) return true;
+        if (row ? i0 < line && i1 >= line : j0 < line && j1 >= line) most = Math.max(most, row ? Math.min(along - j0, j1 + 1 - along) : Math.min(along - i0, i1 + 1 - along));
       }
     }
-    return false;
-  }
-
-  /** Whether (s, l) lies on a kicker's wedge or within half a grid cell beside it: the same answer in every tile. */
-  private onWedge(s: number, l: number, cell: number): boolean {
-    const fp = this.features;
-    for (let k = Math.floor(s / fp.sectionLength) - 1; k <= Math.floor(s / fp.sectionLength); k++) for (let b = fp.bandOf(l) - 1; b <= fp.bandOf(l) + 1; b++) {
-      for (const f of fp.kickers(k, b)) if (f.runIn !== undefined && s > f.s + f.runIn && s < f.s + f.inRun + 0.8 && Math.abs(l - f.lateral) < wedgeHalf(f) + cell / 2) return true;
-    }
-    return false;
+    return Math.min(1, most);
   }
 
   /** The fine node at (s, l) of rows and columns `step` metres apart, moved onto the kicker's edges where one runs close by. */
@@ -392,6 +393,14 @@ function bilerpVertex(o: TunnelBuffers, v: number, a: number, nl: number, ws: nu
   const w0 = (1 - ws) * (1 - wl), w1 = (1 - ws) * wl, w2 = ws * (1 - wl), w3 = ws * wl;
   for (let c = 0; c < 3; c++) o.color[v * 3 + c] = o.color[a * 3 + c]! * w0 + o.color[b * 3 + c]! * w1 + o.color[d * 3 + c]! * w2 + o.color[e * 3 + c]! * w3;
   for (let c = 0; c < 2; c++) o.relief[v * 2 + c] = o.relief[a * 2 + c]! * w0 + o.relief[b * 2 + c]! * w1 + o.relief[d * 2 + c]! * w2 + o.relief[e * 2 + c]! * w3;
+}
+
+/** Does a box of grid quads meet one of the patch's boxes? */
+function meets(p: TunnelPatch, qi0: number, qi1: number, qj0: number, qj1: number): boolean {
+  if (qi0 <= p.qi1 && p.qi0 <= qi1 && qj0 <= p.qj1 && p.qj0 <= qj1) return true;
+  const m = p.more;
+  if (m) for (let q = 0; q < m.length; q += 4) if (qi0 <= m[q + 1]! && m[q]! <= qi1 && qj0 <= m[q + 3]! && m[q + 2]! <= qj1) return true;
+  return false;
 }
 
 /** Vertex v let down (`k` 1: not at all, 0: wholly) onto the grid quad whose first vertex is a (row stride nl), at (ws, wl) in it, as the grid draws that quad. */

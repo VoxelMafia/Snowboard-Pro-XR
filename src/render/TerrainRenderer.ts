@@ -3,7 +3,7 @@ import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import { BAND, ROCKS_PER_ROW, type FeaturePlacer } from '../terrain/FeaturePlacer';
 import type { TileSource } from '../terrain/MountainClient';
 import { FACE_0_L, FACE_STRIP } from '../terrain/MountainShape';
-import { TILE, TileBaker, tileLayout, tunnelIdxCap, type TileGrid, type TileLayout } from '../terrain/TileBaker';
+import { MORE_BOXES, TILE, TileBaker, tileLayout, tunnelIdxCap, type TileGrid, type TileLayout } from '../terrain/TileBaker';
 import { createSnowMaterial } from './SnowMaterial';
 import { addSnowCap } from './SnowCap';
 import { DrawnTiles } from './DrawnTiles';
@@ -845,7 +845,7 @@ export class TerrainRenderer {
 
   /** True if grid quad (i, j) is re-laid by one of the tile's further patch boxes (KickerPatch). */
   private inMoreBox(d: Float32Array, i: number, j: number): boolean {
-    for (let q = TILE.moreBoxes; q < TILE.moreBoxes + 12; q += 4) {
+    for (let q = TILE.moreBoxes; q < TILE.moreBoxes + MORE_BOXES; q += 4) {
       if (d[q]! >= 0 && i >= d[q]! && i <= d[q + 1]! && j >= d[q + 2]! && j <= d[q + 3]!) return true;
     }
     return false;
