@@ -2039,7 +2039,7 @@ export class SnowboardPhysics {
    * and the head) is turned aside around it, never drawn riding through it. Within 0.9 m of its line
    * the rider is eased out sideways, and held at least 0.4 m clear. Higher up the rider cruises under
    * it; lower down the board meets it (a lock, or an ollie over).
-   * A fallen trunk raised off the snow turns a rider aside the same way, by as much more as it is thicker.
+   * A fallen trunk raised off the snow turns a rider aside the same way, by as much more as it is thicker, and so does an avalanche fence.
    * In the canyon nothing eases anybody round either: who rides into it hits it (Rail.bare).
    */
   private bumpTubes(dt: number): void {

@@ -27,7 +27,7 @@ export interface Rail {
   surface: RailSurface;
   /** A free-standing steel tube (crazy rails): solid to a body passing at its height, not only a slide. */
   solid: boolean;
-  /** A fallen trunk: how much thicker than a tube it is, m. A body passing at its height is turned aside by it too (0: nothing to run into). */
+  /** A fallen trunk or an avalanche fence: how much thicker than a tube it is, m. A body passing at its height is turned aside by it too (0: nothing to run into). */
   thick: number;
   /** Nothing eases a rider round it: who rides into it hits it (the canyon). */
   bare: boolean;

@@ -152,6 +152,8 @@ const RAIL_CACHE = 1024;
 const TUBE_BEND = 0.22;
 /** What a fallen trunk (0.17 to 0.27 m in radius) is thicker than a tube, m. */
 const TRUNK = 0.12;
+/** The steel grate of an avalanche fence leans back below the beam the board slides on: by so much it is thicker than a tube, m. */
+const GRATE = 0.1;
 export const PROP_RADIUS = 0.9;
 /** No tree and no ice block stands straight above a backcountry kicker's run-in for so far, nor straight below its landing (the big ones carry a fast rider past it), so far to either side of its middle, m. */
 const LINE_IN = 42, LINE_OUT = 95, LINE_HALF = 3.2, LONGEST_KICKER = 100;
@@ -3051,6 +3053,7 @@ export class FeaturePlacer implements RailProvider {
       rail.surface = look === 'trunk' || look === 'pasture' ? 'wood' : 'metal';
       rail.solid = look === 'tubeOrange' || look === 'tubePurple';
       if (look === 'trunk') rail.thick = TRUNK;
+      else if (look === 'avyFence') rail.thick = GRATE;
       rail.bare = this.sandy(ps[i]!.lateral);
       if (look === 'cable' && (i === 0 || ps[i]!.topEnd > 5)) {
         let foot = Infinity;

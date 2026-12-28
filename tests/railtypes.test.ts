@@ -128,6 +128,32 @@ describe('more rail lines: avalanche fences, pasture fence, ropeway cable', () =
     }
   }
 
+  it('nobody rides through an avalanche fence: whoever comes across it, from either side, is held on theirs', () => {
+    const { fp, terrain } = world(1337);
+    // (those of the open bowls turn a rider aside, the canyon's is hit)
+    const bowls = linesOf(fp, 'bowl', 'avyFence').flatMap((o) => o.lines.map((ps) => ps[1] ?? ps[0]!)), canyon = fp.section(45, 399).filter((f) => f.look === 'avyFence');
+    expect(bowls.length).toBeGreaterThan(0); expect(canyon.length).toBeGreaterThan(0);
+    let tried = 0;
+    for (const f of [...bowls, ...canyon]) {
+      const r = fp.railFor(f)!, d = Math.hypot(r.dir.x, r.dir.z), ax = -r.dir.z / d, az = r.dir.x / d, mx = (r.a.x + r.b.x) / 2, mz = (r.a.z + r.b.z) / 2;
+      // (a bay that is drifted in up to its top beam is ridden over)
+      if ((r.a.y + r.b.y) / 2 - terrain.sample(mx, mz, { height: 0, normal: new Vector3(), surface: 'powder' }).height < 0.6) continue;
+      tried++;
+      for (const from of [-1, 1]) {
+        const p = new SnowboardPhysics(terrain, ARCADE_PHYSICS, new EventBus<GameEvents>(), fp, fp), input = createInput();
+        p.reset(mx + ax * from * 1.6, mz + az * from * 1.6, -ax * from, -az * from, 8);
+        let through = 0;
+        for (let i = 0; i < 60 && !p.state.crashed; i++) {
+          p.step(input, 1 / 120);
+          const x = p.state.position.x - r.a.x, z = p.state.position.z - r.a.z, along = (x * r.dir.x + z * r.dir.z) / d;
+          if (along > 0 && along < r.length * d) through = Math.max(through, -(x * ax + z * az) * from);
+        }
+        expect(through, `fence at s ${f.s.toFixed(0)} l ${f.lateral.toFixed(0)}, from ${from}`).toBeLessThan(0.1);
+      }
+    }
+    expect(tried).toBeGreaterThan(10);
+  }, 60000);
+
   it('drawn: fences, pasture fence and the cable are one mesh a line, the cable with its pylons', () => {
     const { fp } = world(1337);
     const view = new RailRenderer(fp, 10, false);
