@@ -319,10 +319,10 @@ export class CampaignMountain extends withTracks(MountainPlacer) {}
 /** The same with the dream lines (src/dream). */
 class DreamMountain extends withLines(CampaignMountain) {}
 
-/** The world the game rides in, tracks and all: the same on every thread. `mountain`: the giant mountain, else the slope without an end. `trials`: what is only there when the address asks for it. */
+/** The world the game rides in, tracks and all: the same on every thread. `mountain`: the giant mountain, else the slope without an end. `trials`: what is only there when the address asks for it (and the ice halls, unless `halls` is false). */
 export function campaignWorld(seed: number, mountain: boolean, trials: Trials = {}): World<CampaignPlacer | CampaignMountain> {
   const world = makeWorld<CampaignPlacer | CampaignMountain>(seed, mountain, (sd) => new CampaignPlacer(sd), (sd, shape) => (trials.lines ? new DreamMountain(sd, shape) : new CampaignMountain(sd, shape)), trials.winds);
   if (mountain && trials.winds) world.features.tunnels.sweeping = true;
-  if (mountain && (trials.halls || trials.winds)) world.features.tunnels.open(hallsOn(seed, trials.winds));
+  if (mountain && (trials.halls !== false || trials.winds)) world.features.tunnels.open(hallsOn(seed, trials.winds));
   return world;
 }

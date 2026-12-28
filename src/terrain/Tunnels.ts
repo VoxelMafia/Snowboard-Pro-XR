@@ -1268,6 +1268,12 @@ export class Tunnels {
     return false;
   }
 
+  /** Has a hall's open cut taken the snow away at (s, l), where it lay at height h: is there air a good step below it? */
+  cutAway(s: number, l: number, h: number): boolean {
+    const t = this.caveAt(s, l);
+    return !!t && overCut(t.cave!, s, l, 9) && caveField(t.cave!, s, l, h - 1.5, h, this.fp.runY(s)) < 0;
+  }
+
   /** Is (s, l) on the way in to a winding tunnel or out of one, where no tree or boulder may stand? */
   inClearing(s: number, l: number, r = 0): boolean {
     for (let i = 0; i < this.caves.length; i++) { const c = this.caves[i]!.cave!; if (c.clearing && onClearing(c, s, l, r)) return true; }

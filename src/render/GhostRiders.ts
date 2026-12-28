@@ -135,6 +135,8 @@ export class GhostRiders {
   /** The snow at (s, l) where a kicker was built up since the runs were kept, NaN elsewhere; and how far each ghost is lifted off its old line there. */
   builtSnow: ((s: number, l: number) => number) | null = null;
   private readonly raise = new Float64Array(GHOSTS);
+  /** Is the snow a run was ridden on at (s, l), at height y, gone since: a hall opens there now? Its ghost is out of sight until it has snow under it again. */
+  open: ((s: number, l: number, y: number) => boolean) | null = null;
   /** Eased slope normal of each ghost. */
   private readonly ups = new Float64Array(GHOSTS * 3);
   private readonly kind: (typeof DRAWN)[keyof typeof DRAWN];
@@ -250,6 +252,7 @@ export class GhostRiders {
       let y = this.spline.y(s) + run.y[i]! + (run.y[i + 1]! - run.y[i]!) * f;
       // Still at (or riding over from) its waiting place: standing on the snow there, not at its line's height.
       if (away > 0) { this.gs.probeY = y + 1; this.ground.sample(x, z, this.gs); y += (this.gs.height - y) * away; }
+      else if (this.open && run.down[i]! > 0.5 && this.open(s, smoothAt(run.l, n, i, f), y)) continue;
       this.wpos[o + 1] = y;
       const dx = x - ex, dz = z - ez, d = Math.hypot(dx, y - ey, dz);
       const ahead = lx === 0 && lz === 0 ? 1 : (dx * lx + dz * lz) / Math.max(1e-3, Math.hypot(dx, dz));

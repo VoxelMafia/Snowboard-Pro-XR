@@ -62,10 +62,14 @@ describe('a dream line as data', () => {
   });
 
   it('is there only when the address asks for it', () => {
-    expect(trialsFrom(new URLSearchParams(''))).toEqual({ lines: false, halls: false, winds: false });
+    expect(trialsFrom(new URLSearchParams(''))).toEqual({ lines: false, halls: true, winds: false });
+    expect(trialsFrom(new URLSearchParams('halls=0'))).toEqual({ lines: false, halls: false, winds: false });
     expect(trialsFrom(new URLSearchParams('lines=1'))).toEqual({ lines: true, halls: true, winds: false });
     expect(trialsFrom(new URLSearchParams('halls=1'))).toEqual({ lines: false, halls: true, winds: false });
-    expect(trialName({ lines: false, halls: false })).toBe('');
+    expect(trialName(trialsFrom(new URLSearchParams('')))).toBe(''); // (the runs everybody has kept stay theirs)
+    expect(trialName(trialsFrom(new URLSearchParams('halls=0')))).toBe('nohalls');
+    expect(trialName(trialsFrom(new URLSearchParams('lines=1')))).toBe('lineshalls');
+    expect(trialName(trialsFrom(new URLSearchParams('winds=1')))).toBe('winds');
     expect('lineSnow' in campaignWorld(1337, true).features).toBe(false);
     expect('lineSnow' in campaignWorld(1337, true, { lines: true }).features).toBe(true);
     expect('lineSnow' in campaignWorld(1337, false, { lines: true }).features).toBe(false);

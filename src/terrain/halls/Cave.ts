@@ -53,6 +53,8 @@ export interface CaveDef {
   flat: number;
   /** The stretch whose floor is soft powder (it holds everybody at one speed); the rest is firm. */
   soft: readonly [number, number];
+  /** Snow blown in deep where the ways come out: whoever rides over the hall and off the edge of the open cut lands in it. */
+  drift?: readonly [number, number];
   /** Kickers' lips on its floor: how far in, the middle of each across, m, and the lane each lies on. */
   lips?: readonly { u: number; x: number; lane: number }[];
   /** No tree or boulder stands so far before the way in and after the way out, m (none asked: only the cuts are kept free). */
@@ -245,8 +247,22 @@ export function caveFloor(c: Cave, s: number, l: number, y: number, h: number, r
     const o = c.airs[i]!, a = o.a;
     if (q < a.from - 0.5 || q > a.to + 0.5) continue;
     // (in the snow of a wall for a moment: the floor at its foot)
-    const m = read(a.c, q), w = wide(c, a, q), off = Math.abs(x - m) - w, side = Math.max(0, off), xx = side > 0 ? m + Math.sign(x - m) * w : x;
-    const f = h + (run + floorOf(c, o, q, xx) - h) * k, top = run + read(a.f, q) + read(a.ht, q) * roof(o.room !== null, Math.min(1, Math.abs(xx - m) / w));
+    const m = read(a.c, q), w = wide(c, a, q), f0 = run + read(a.f, q), ht = read(a.ht, q), way = Math.sign(x - m);
+    let e = Math.min(w, Math.abs(x - m));
+    if (Math.abs(x - m) - w > BLEND + 1) continue;
+    let f = h + (run + floorOf(c, o, q, m + way * e) - h) * k, top = f0 + ht * roof(o.room !== null, e / w);
+    if (f > top) {
+      // (out here the bank has met the vault: no air between them, and the floor there is, is that at the wall's foot. The bank
+      // itself climbs on through the ice, up to the snow over the hall: whoever rode there sank into it.)
+      let lo = 0, hi = e;
+      for (let n = 0; n < 7; n++) {
+        e = (lo + hi) / 2;
+        if (run + floorOf(c, o, q, m + way * e) > f0 + ht * roof(o.room !== null, e / w)) hi = e; else lo = e;
+      }
+      e = lo;
+      f = h + (run + floorOf(c, o, q, m + way * e) - h) * k; top = f0 + ht * roof(o.room !== null, e / w);
+    }
+    const side = Math.abs(x - m) - e;
     if (side > BLEND + 1 || y > Math.max(top, f + 2) + 1) continue;
     // (where two volumes share the air the lower floor is the one that is there)
     const cost = side * 10 + (y < f - 1.5 ? f - y : 0);
@@ -275,7 +291,10 @@ export function inRoom(c: Cave, i: number, u: number): boolean {
 }
 
 /** The snow on the cave's floor. */
-export function caveSnow(c: Cave, s: number): GroundSample['surface'] { const u = s - c.sa; return u > c.soft[0] && u < c.soft[1] ? 'powder' : 'groomer'; }
+export function caveSnow(c: Cave, s: number): GroundSample['surface'] {
+  const u = s - c.sa;
+  return (u > c.soft[0] && u < c.soft[1]) || (c.drift && u > c.drift[0] && u < c.drift[1]) ? 'powder' : 'groomer';
+}
 
 /** Is (s, l), give or take r, on the cleared snow before the way in or after a way out? */
 export function onClearing(c: Cave, s: number, l: number, r: number): boolean {

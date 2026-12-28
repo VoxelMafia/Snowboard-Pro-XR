@@ -20,6 +20,19 @@ describe('the Heart', () => {
     }
   });
 
+  it('has the snow of old rides cut away over its open mouths only, and the floor under a rider in its air', () => {
+    const cut = (u: number, x: number): boolean => { const s = HEART.sa + u, l = HEART.l + x; return w.features.tunnels.cutAway(s, l, w.height(s, l)); };
+    for (const [u, x] of [[32, -41], [484, -74], [484, -42], [484, -12]] as const) expect(cut(u, x), `u ${u}, x ${x}`).toBe(true);
+    for (const [u, x] of [[-20, -41], [90, -48], [200, -42], [300, -80], [440, -74], [530, -42], [484, 60]] as const) expect(cut(u, x), `u ${u}, x ${x}`).toBe(false);
+  });
+
+  it('holds nobody inside its walls: a rider on the snow over the second hall is not pulled down into it', () => {
+    for (let u = 372; u <= 432; u += 4) for (let x = -112; x <= -84; x += 1) {
+      const s = HEART.sa + u, l = HEART.l + x, h = w.height(s, l), f = w.features.tunnels.floorUnder(s, l, h + 1, h, (a, b) => w.height(a, b));
+      if (f === f) expect(h - f, `u ${u}, x ${x}`).toBeLessThan(0.1);
+    }
+  });
+
   it('lets slow and fast riders out by each way, within two seconds of each other', () => {
     for (const v of [18, 33]) {
       const rides = [0, 1, 2].map((i) => rideHall(w, HEART, { v, line: along(i) }));

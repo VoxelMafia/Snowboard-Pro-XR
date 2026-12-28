@@ -53,6 +53,11 @@ export function makeRunsKept(deps: RunsKeptDeps) {
     const f = features.kickerAt(s, l);
     return (f && (f.land || f.sculpt)) || roads.changed(s, l) ? terrain.heightLocal(s, l) : NaN;
   };
+  ghosts.open = (s, l, y) => {
+    if (!features.tunnels.caveAt(s, l) || !terrain.ask(s, l)) return false;
+    const h = terrain.heightLocal(s, l);
+    return y > h - 1 && features.tunnels.cutAway(s, l, h);
+  };
   // The headset's crew is a lighter cut of the same body: buckles, laces and folds nobody sees at their distance.
   void ghosts.dress();
   ghosts.view = camera;
