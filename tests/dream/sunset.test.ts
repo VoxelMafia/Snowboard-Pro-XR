@@ -17,6 +17,9 @@ describe('the sunset side under its line', () => {
     for (let k = Math.max(1, Math.floor(s / 260) - 1); k <= Math.floor(s / 260); k++) for (let b = -3; b <= 0; b++) for (const f of own(now.features, k, b)) {
       if (s > f.s - 6 && s < f.s + f.length + 6 && Math.abs(l - f.lateral) < f.width / 2 + 12) return true;
     }
+    // (a road is open in the landing of its kickers too, and what stood on the road's edge there stands up to 50 m beside it: RoadGaps)
+    const n = now.roads.nearestRoad(s);
+    if (now.roads.built(n) && Math.abs(s - now.roads.roadS(n, l)) < 45) for (let x = l - 60; x <= l + 60; x += 3) if (now.roads.gap!(n, x) !== was.roads.gap!(n, x)) return true;
     return false;
   };
   const compare = (a: RideWorld | ReturnType<typeof startMountain>, b: RideWorld | ReturnType<typeof startMountain>, to: number, skip: (s: number, l: number) => boolean): void => {
