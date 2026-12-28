@@ -246,6 +246,8 @@ export interface Tree {
   birch?: boolean;
 }
 
+/** How far beside a shaped hit its snow lies over bare rock, m. */
+const SNOW_OUT = 16;
 const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 /** 0 -> 1 -> 0 window over [0, len] with soft shoulders of length `edge`. */
 const window1 = (u: number, len: number, edge: number): number => smooth(u / edge) * smooth((len - u) / edge);
@@ -1057,6 +1059,29 @@ export class FeaturePlacer implements RailProvider {
       } else if ((f.kind === 'tabletop' || f.kind === 'stepDown' || f.kind === 'hip') && Math.abs(dl) < f.width / 2 + 4) return true;
     }
     return false;
+  }
+
+  /**
+   * How far the snow shaped into hits (snowShapedAt) reaches over the bare rock round them, 0..1: it runs out beside each along a
+   * wandering line. (Ending with the hit's box it stood as a white square in a face of rock.)
+   */
+  shapedSnowRound(s: number, l: number): number {
+    if (this.resortMode) return 0;
+    const L = this.sectionLength, k = Math.floor(s / L), b = this.bandOf(l), seam = Math.min(1, (s - k * L) / 12, ((k + 1) * L - s) / 12);
+    const shaped = this.freeZone(k, b) === 'shredverse';
+    let m = 0;
+    for (const f of this.section(k, b)) {
+      let end = f.length + 1, mid = f.lateral, half = f.width / 2 + 4;
+      if (f.runIn !== undefined) end = f.inRun + 3;
+      else if (!shaped || !f.natural) continue;
+      else if (f.kind === 'quarter') { half = (f.inRun + 10) / 2; mid += f.side * (half - 1 - f.width / 2); }
+      else if (f.kind !== 'tabletop' && f.kind !== 'stepDown' && f.kind !== 'hip') continue;
+      const d = Math.hypot(Math.max(0, f.s - s, s - f.s - end), Math.max(0, Math.abs(l - mid) - half));
+      if (d >= SNOW_OUT) continue;
+      const ragged = 6 * this.n83.at(s / 19, l / 19) + 3 * this.n85.at(s / 7, l / 7);
+      m = Math.max(m, (1 - smooth((d + ragged) / SNOW_OUT)) * Math.min(seam, (SNOW_OUT - d) / 4));
+    }
+    return m;
   }
 
   /**
