@@ -178,6 +178,16 @@ const NOISE_GLSL = /* glsl */ `
     vec4 n = texelFetch(uCells, ivec2(i) & 255, 0);
     return mix(mix(n.x, n.y, f.x), mix(n.z, n.w, f.x), f.y);
   }
+  // Rock in layers, p = across the beds, along them, height: its beds, the ledges in them, the joints that cut them.
+  // (blocks: from afar each course of ledges is split into blocks, set off against the next, or it is drawn-out streaks)
+  vec3 rockBeds(vec3 p, bool blocks) {
+    float bed = snowNoise(vec2(p.x * 1.05, p.y * 0.16)), ledge = snowNoise(vec2(p.x * 3.4 + bed * 1.8, p.y * 0.45));
+    if (blocks) {
+      float course = floor(p.x * 0.9 + bed * 2.6), split = snowNoise(vec2(p.y * 0.7 + course * 7.3, course * 3.0));
+      ledge = (ledge * 0.55 + split * 0.45) * (0.55 + 0.45 * smoothstep(0.02, 0.10, abs(split - 0.5)));
+    }
+    return vec3(bed, ledge, 1.0 - abs(snowNoise(vec2(p.y * 0.85 + bed * 0.9, p.z * 0.38)) * 2.0 - 1.0));
+  }
   // A crystal somewhere in the cell of size s that holds p, one pixel large (dx, dy: how p moves from
   // pixel to pixel). It flashes when its own facet happens to mirror the sun: h turns as the eye moves.
   float crystal(vec2 p, vec2 dx, vec2 dy, float s, vec3 h) {
@@ -472,7 +482,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         #endif
         ${under && !under.deep ? 'if (underFiner(vSnowSL, uDrawnPixel) || inHall(vSnowSL, 0.0)) discard;' : ''}
         float snowRelief = 0.0; // fine surface height in metres, lit in the normal stage
-        float rockAmt = 0.0;
+        float rockAmt = 0.0, rockShare = 0.0; // (rockShare: how much of the light that comes off this pixel comes off its rock. Black rock gives little: half rock, half snow is nearly all snow)
         float rockCrag = 0.5;
         float rockStrata = 0.5;
         float rockCrevice = 0.0;
@@ -480,8 +490,8 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         // The open snow surface, not a tunnel's walls, vault or deep floor (those come dimmed in the
         // vertex colour and turn away from the sky): only the open surface carries board tracks.
         float snowTop = smoothstep(0.55, 0.8, vColor.b) * smoothstep(0.15, 0.45, vWorldGeoN.y);
-        // (A hall's floor is too bright for that to tell. What lies or blows on the snow over a roof, boot prints and the wind's
-        // wisps, stays out from under it.)
+        // (A hall's floor is too bright for that to tell. What lies or blows on the snow over a roof, boot prints, old ski tracks
+        // and the wind's wisps, stays out from under it.)
         float underSky = 1.0 - smoothstep(1.2, 2.0, vRelief.x);
         float iceGlaze = smoothstep(0.78, 0.98, vRelief.y) * (1.0 - vPiste) * clamp(-vRelief.x * 0.45 + 0.45, 0.0, 1.0) * 0.2; // a hint only: it snowed on the ridges too
         #ifndef SNOW_DETAIL
@@ -515,7 +525,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           // which the bloom spread into a black frame.
           vec2 wx = dFdx(vSnowWorld.xz), wy = dFdy(vSnowWorld.xz);
           vec2 slx = dFdx(vSnowNear), sly = dFdy(vSnowNear);
-          float fadeC = (1.0 - vPiste) * (1.0 - clamp(abs(vRock) * 3.0, 0.0, 1.0)) * (1.0 - smoothstep(60.0, 190.0, dc)) * snowTop;
+          float fadeC = (1.0 - vPiste) * (1.0 - clamp(abs(vRock) * 3.0, 0.0, 1.0)) * (1.0 - smoothstep(60.0, 190.0, dc)) * snowTop * underSky;
           if (fadeC > 0.01) {
             // The step grows with distance so the shadow never gets thinner than a pixel.
             float stepM = 0.35 + dc * 0.006;
@@ -581,10 +591,15 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           vec3 rp = vSnowWorld, side = rockSides(vWorldGeoN);
           float dip = dot(rp.xz, vec2(0.62, 0.78)) * 0.34 + rp.y;
           float strike = dot(rp.xz, vec2(-0.78, 0.62));
-          rockStrata = snowNoise(vec2(dip * 1.05, strike * 0.16));
-          float ledges = snowNoise(vec2(dip * 3.4 + rockStrata * 1.8, strike * 0.45));
-          float joints = 1.0 - abs(snowNoise(vec2(strike * 0.85 + rockStrata * 0.9, rp.y * 0.38)) * 2.0 - 1.0);
-          float micro = rockGrain(rp * 6.3, side);
+          // (what runs along the face, whichever way that looks: a face that runs across the strike showed bare streaks)
+          float along = abs(dot(vWorldGeoN.xz, vec2(0.62, 0.78))) > abs(dot(vWorldGeoN.xz, vec2(-0.78, 0.62))) ? strike : dot(rp.xz, vec2(0.62, 0.78));
+          // (Further off the beds grow with the distance, always a few pixels thick: finer they were hatching, and frayed the snow's edge.)
+          float coarse = max(0.0, log2(length(vViewPosition) / 90.0)), octave = exp2(-floor(coarse));
+          vec3 beds = rockBeds(vec3(dip, coarse < 1.0 ? strike : along, rp.y) * octave, coarse >= 1.0);
+          if (coarse > 0.0) beds = mix(beds, rockBeds(vec3(dip, along, rp.y) * octave * 0.5, true), fract(coarse));
+          rockStrata = beds.x;
+          float ledges = beds.y, joints = beds.z;
+          float micro = mix(rockGrain(rp * 6.3, side), 0.5, smoothstep(90.0, 300.0, length(vViewPosition)));
           #ifdef SNOW_SEA
           // (from the air the fine ledges are far smaller than a pixel: they give way to beds tens of metres thick)
           float rockFar = smoothstep(500.0, 1800.0, length(cameraPosition - vSnowWorld));
@@ -629,6 +644,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, granite * 0.92, screeAmt * 0.82);
           diffuseColor.rgb = mix(diffuseColor.rgb, granite, rockAmt);
+          rockShare = min(1.0, rockAmt * dot(granite, vec3(0.299, 0.587, 0.114)) / max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-4));
         }
         // Glacier ice (aRock -1..0): serac faces and crevasse walls, the clear ice of render/IceMaterial.
         // Open water (aRock -2..-1, and below -2 how deep it is, 0..1 more): a tarn mirroring the sky,
@@ -934,8 +950,10 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           // Snow is white: in shade the blue sky would dye it saturated blue. Pull shade toward its own
           // brightness with only a faint cool tint (sunlit snow keeps the warm low sun).
           float shadeLum = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
-          outgoingLight = mix(outgoingLight, shadeLum * vec3(0.95, 0.99, 1.06), (1.0 - sunlit) * 0.78 * (1.0 - dyed) * (1.0 - rockAmt) * (1.0 - waterAmt));
-          outgoingLight *= mix(vec3(1.0), vec3(2.9, 2.75, 2.6), sandAmt * (1.0 - sunlit)); // (black rock in the shade is lit by the snow round it)
+          outgoingLight = mix(outgoingLight, shadeLum * vec3(0.95, 0.99, 1.06), (1.0 - sunlit) * 0.78 * (1.0 - dyed) * (1.0 - rockShare) * (1.0 - waterAmt));
+          // Black rock in the shade is lit by the snow round it. (Only the rock's own light, and by the sun on the rock alone: taken
+          // from the two mixed, the edge of the snow had a bright blue fringe in the shade and a dark outline in the sun.)
+          if (sandAmt > 0.0) outgoingLight *= mix(vec3(1.0), vec3(2.9, 2.75, 2.6), rockShare * (1.0 - smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)) * rockShare / sandAmt)));
           float fres = pow(1.0 - ndv, 4.0);
           outgoingLight += vec3(0.07, 0.085, 0.11) * fres * (1.0 - 0.5 * sunlit) * (1.0 - rockAmt * 0.7);
           // Glacier ice: lit through and mirroring, in place of the snow's light.${TERRAIN_ICE.light}

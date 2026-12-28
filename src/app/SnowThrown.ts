@@ -135,7 +135,7 @@ export function makeSnowThrown(deps: SnowThrownDeps) {
       wake.update(dt, origin);
     }
     if (slammed > 0) { spray.land(trailP.copy(renderPos), slammed > 1 ? 15 : 9, slammed > 1 ? 1 : 0.7); slammed = 0; if (s.rail) grindFx.burst(renderPos, s.rail.rail.dir, s.rail.speed, s.rail.rail.surface); }
-    spray.update(dt, gs.normal, s.velocity);
+    spray.update(dt, gs.normal, s.velocity, ride.tunnelDark);
     strike(dt, onSled, landed);
     grindFx.update(dt, s.velocity);
   }

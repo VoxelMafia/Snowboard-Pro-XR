@@ -254,7 +254,7 @@ export abstract class WalledFace {
     // The ways out of the hollows: a wall across one would close it again.
     if (this.minds) for (let i = 0; i < free.ns; i++) for (let j = 0; j < free.nl; j++) {
       const s = s0 + (i + 0.5) * CELL, l = l0 + (j + 0.5) * CELL;
-      if (this.shape.wayOff(s, l) < (wall ? BED_WALL : BED_RAIL)) free.take(s - 1, s + 1, l - 1, l + 1);
+      if (this.shape.wayOff(s, l, true) < (wall ? BED_WALL : BED_RAIL)) free.take(s - 1, s + 1, l - 1, l + 1);
     }
     for (const p of fp.peaks) free.take(p.s - 60, p.s + 60, p.l - 70, p.l + 70);
     if (wall && !reach) {
