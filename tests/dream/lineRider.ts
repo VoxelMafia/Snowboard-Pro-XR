@@ -26,7 +26,7 @@ export function rideWorld(trials: Trials = { lines: true, halls: true }, seed = 
     floorUnder: (s, l, y, h) => features.tunnels.floorUnder(s, l, y, h, (a, b) => ground.heightLocal(a, b)), tubeSnow: (s, l) => features.tubeSnow(s, l),
   });
   features.attach(ground);
-  return { world, spline, features, ground, shape: world.shape! };
+  return { world, spline, features, ground, roads, shape: world.shape! };
 }
 export type RideWorld = ReturnType<typeof rideWorld>;
 

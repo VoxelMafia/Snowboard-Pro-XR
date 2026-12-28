@@ -226,6 +226,18 @@ describe("the canyon's rock", () => {
     expect(left).toEqual([]);
   }, 60000);
 
+  it('is there as soon as its thread has laid it out, also for whoever waits where they are', () => {
+    let ready = false;
+    const late = Object.create(fp, { sectionReady: { value: (k: number, b: number): boolean => ready && fp.sectionReady(k, b) } }) as typeof fp, wall = fp.iceWalls(8, MID)[0]!, { s, l } = wall.blocks[wall.blocks.length >> 1]!, rock = new RockWalls(late, w.spline, H);
+    w.spline.toWorldXZ(s, l, p);
+    const met = (): number => rock.meet(p[0]!, H(s, l), p[1]!, 0.02);
+    for (let i = 0; i < 100; i++) rock.look(p[0]!, p[1]!, s);
+    expect(met()).toBe(0);
+    ready = true;
+    for (let i = 0; i < 60; i++) rock.look(p[0]!, p[1]!, s);
+    expect(met()).toBeGreaterThan(0);
+  });
+
   it('stands in nobody\'s way who rides straight out of a kicker\'s landing', () => {
     // (at 599, 7604 and 9957 m five or six of six riders met a wall 111 to 142 m below the lip)
     let kickers = 0;

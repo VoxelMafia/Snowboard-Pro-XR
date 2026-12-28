@@ -35,8 +35,12 @@ describe('pass roads', () => {
   const { roads, terrain } = world();
 
   it('a road crosses the face about every kilometre, as a flat shelf tilted a little outward', () => {
+    let checked = 0;
     for (const n of [1, 2, 4, 8]) {
       for (const l of [-420, -260, -200, -90, 30, 175, 640]) {
+        // (below a kicker the slope runs on through the road: tests/road-gaps.test.ts)
+        if (roads.gap!(n, l) > 0) continue;
+        checked++;
         const rs = roads.roadS(n, l);
         expect(Math.abs(rs - (SPAWN_S + n * 1000))).toBeLessThan(70);
         const up = terrain.heightLocal(rs - ROAD_HALF + 0.5, l), down = terrain.heightLocal(rs + ROAD_HALF - 0.5, l);
@@ -45,6 +49,7 @@ describe('pass roads', () => {
         expect(up - down, `road ${n} at ${l}`).toBeLessThan(1.0);
       }
     }
+    expect(checked).toBeGreaterThan(24);
   });
 
   it('a pull-out widens the shelf downhill, flat enough to stop on', () => {
@@ -61,7 +66,7 @@ describe('pass roads', () => {
   it('gap kickers rise to a lip above the road\'s uphill edge', () => {
     let checked = 0;
     for (let i = -8; i < 8; i++) {
-      const kl = roads.kickerL(2, i);
+      const kl = roads.rampL(2, i);
       if (kl === null) continue;
       const rs = roads.roadS(2, kl);
       // (1 m snow cells: the lip's last metre is the wall down to the road.)

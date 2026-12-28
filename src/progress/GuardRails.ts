@@ -13,6 +13,10 @@ export const GUARD_MIN = 24;
 export const GUARD_PIECE = 4;
 /** Top of the rail above the road shelf, metres. */
 export const GUARD_HEIGHT = 0.75;
+/** The furthest a stretch moves along the road to make way for a landing, metres (further, and near() would not find it). */
+const GUARD_ASIDE = 60;
+/** The shortest one that had to make way, metres. */
+const GUARD_SHORT = 12;
 /** How far in from the shelf's outer edge the posts stand, metres. */
 const GUARD_IN = 0.45;
 
@@ -56,6 +60,11 @@ export class GuardRails implements RailProvider {
     return this.roads.centerHeight(road, l) + PassRoads.raise - ROAD_TILT * (ROAD_HALF - GUARD_IN);
   }
 
+  /** Is there a pull-out or a campaign track where road n crosses lateral l? */
+  private cut(n: number, l: number): boolean {
+    return this.roads.lotWidth(n, l) > 0 || (this.roads.clear !== null && this.roads.clear(this.roads.roadS(n, l), l) > 0);
+  }
+
   /**
    * Stretch `index` on road n, or null where there is none (cut away by pull-outs). With `wait`, a stretch
    * whose snow is not made yet is not built now: its snow is made a little at a time (about a millisecond
@@ -70,25 +79,39 @@ export class GuardRails implements RailProvider {
     if (this.roads.built(n) && this.rand(n * 4093 + index, 1) < 0.8) {
       const mid = (index + 0.5 + (this.rand(n * 4093 + index, 2) - 0.5) * 0.4) * GUARD_SPACING;
       const half = (GUARD_MIN + (GUARD_MAX - GUARD_MIN) * this.rand(n * 4093 + index, 3)) / 2;
-      if (wait) {
-        // (a stretch far to the side is in no section the ride has asked for: two of them laid out here froze it for a quarter of a second)
-        if (this.jobKey !== key && !this.known(n, mid - half, mid + half)) { this.pending = true; return null; }
-        if (this.jobKey !== key) { this.jobKey = key; this.job = this.roads.prepareCenter(n, mid - half, mid + half); }
-        const until = performance.now() + 1;
-        while (this.job && performance.now() < until) if (this.job.next().done) this.job = null;
-        if (this.job) { this.pending = true; return null; }
-      }
+      // (a stretch far to the side is in no section the ride has asked for: two of them laid out here froze it for a quarter of a second)
+      if (wait && this.jobKey !== key && !this.known(n, mid - half - GUARD_ASIDE, mid + half + GUARD_ASIDE)) { this.pending = true; return null; }
       // Cut at pull-outs: keep the longest clear run.
       const lo = mid - half, hi = mid + half;
       let best0 = 0, best1 = -1, start = NaN;
       for (let l = lo; ; l += 1) {
-        const inside = l <= hi + 1e-6, clear = inside && this.roads.lotWidth(n, l) <= 0 && !(this.roads.clear && this.roads.clear(this.roads.roadS(n, l), l) > 0);
+        const inside = l <= hi + 1e-6, clear = inside && !this.cut(n, l);
         if (clear) { if (Number.isNaN(start)) start = l; continue; }
         if (!Number.isNaN(start) && l - 1 - start > best1 - best0) { best0 = start; best1 = l - 1; }
         start = NaN;
         if (!inside) break;
       }
-      if (best1 - best0 >= GUARD_MIN) {
+      const moved = this.roads.gap !== null && best1 - best0 >= GUARD_MIN;
+      if (moved) {
+        // Where the slope runs on through the road below a kicker, the stretch moves along to the nearest whole piece of road, shorter only where none is long enough.
+        const whole = (l0: number, long: number): boolean => {
+          for (let l = l0; l <= l0 + long + 1e-6; l += 1) if (this.roads.gap!(n, l) > 0 || this.cut(n, l)) return false;
+          return true;
+        };
+        let at = NaN, long = best1 - best0;
+        for (; long >= GUARD_SHORT; long -= 4) {
+          for (let d = 0; d <= GUARD_ASIDE && Number.isNaN(at); d += 2) at = whole(best0 - d, long) ? best0 - d : whole(best0 + d, long) ? best0 + d : NaN;
+          if (!Number.isNaN(at)) break;
+        }
+        best0 = at; best1 = at + long; // (nowhere near: NaN, none)
+      }
+      if (best1 - best0 >= (moved ? GUARD_SHORT : GUARD_MIN)) {
+        if (wait) {
+          if (this.jobKey !== key) { this.jobKey = key; this.job = this.roads.prepareCenter(n, best0, best1); }
+          const until = performance.now() + 1;
+          while (this.job && performance.now() < until) if (this.job.next().done) this.job = null;
+          if (this.job) { this.pending = true; return null; }
+        }
         const pieces = Math.max(1, Math.round((best1 - best0) / GUARD_PIECE));
         const step = (best1 - best0) / pieces;
         const pts: Vector3[] = [];
