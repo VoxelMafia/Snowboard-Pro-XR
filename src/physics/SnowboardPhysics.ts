@@ -33,6 +33,8 @@ const THROW_OPEN = 0.5, THROW_TRIM = 0.2, CARVE_THROW = 0.6, FLIP_HARDEST = 1.8;
 /** Of a hit on a wall of rock: how much is rubbed away along it, how much thrown back, what an edge caught with the shoulder takes, and how much more than a boulder it needs for a fall (seen from afar, a wall is met with the arms up). */
 const STONE_RUBS = 0.35, STONE_BOUNCE = 0.15, STONE_CLIPS = 0.25, STONE_FALL = 1.25;
 const TUBE_POP = 0.75, BUMP_LOW = 0.36, BUMP_HIGH = 1.9, BUMP_SOFT = 0.9, BUMP_HARD = 0.4, BUMP_OUT = 6;
+/** Who meets an avalanche fence at no more than this angle scrapes along it. */
+const SCRAPES = (40 * Math.PI) / 180;
 /** The most a board that runs off a built lip is turned up to the way the lip points, rise per metre. */
 const LIP_LATE = 0.3;
 /** Snow this far under the board's path one metre on is an edge, not a roll: it is flown off, m. */
@@ -2039,7 +2041,7 @@ export class SnowboardPhysics {
    * and the head) is turned aside around it, never drawn riding through it. Within 0.9 m of its line
    * the rider is eased out sideways, and held at least 0.4 m clear. Higher up the rider cruises under
    * it; lower down the board meets it (a lock, or an ollie over).
-   * A fallen trunk raised off the snow turns a rider aside the same way, by as much more as it is thicker.
+   * A fallen trunk raised off the snow turns a rider aside the same way, by as much more as it is thicker, and so does an avalanche fence.
    * In the canyon nothing eases anybody round either: who rides into it hits it (Rail.bare).
    */
   private bumpTubes(dt: number): void {
@@ -2069,7 +2071,11 @@ export class SnowboardPhysics {
         const out = sgn * Math.min(hard - d, (BUMP_OUT + Math.abs(vSide)) * dt);
         s.position.x -= dz * out; s.position.z += dx * out;
         const sparks = this.stone.time;
-        if (vSide * sgn < 0) this.struck(-dz * sgn, dx * sgn, -vSide * sgn, false);
+        if (vSide * sgn < 0) {
+          // (a fence slants down the slope: met at a slant the board scrapes along its beams, and only met squarely it is hit like rock)
+          const slant = r.surface === 'metal' && !r.solid && Math.abs(vSide) < vh * Math.sin(SCRAPES);
+          if (slant) this.scrape(-dz * sgn, dx * sgn, -vSide * sgn); else this.struck(-dz * sgn, dx * sgn, -vSide * sgn, false);
+        }
         if (r.surface === 'wood') this.stone.time = sparks;
         if (s.crashed) return;
         continue;
@@ -2525,6 +2531,16 @@ export class SnowboardPhysics {
     if (this.rockRest <= 0 && (into > 0.3 || vh > 3)) this.scraped(nx, nz, into / limit, vh);
     if (into > 0.02) this.rockRest = 0.3;
   };
+
+  /** Along the beams of a fence, into it at `into` m/s: that is stopped, and rubs away as much of the speed along it as stone does, but knocks nobody over. */
+  private scrape(nx: number, nz: number, into: number): void {
+    const s = this.state, v = s.velocity, tx = v.x + nx * into, tz = v.z + nz * into, along = Math.hypot(tx, tz), keep = Math.max(0, 1 - (STONE_RUBS * into) / Math.max(along, 1e-6));
+    this.stone.time = s.time; this.stone.normal.set(nx, 0, nz);
+    if (this.rockRest <= 0) this.scraped(nx, nz, Math.min(0.5, into / this.cfg.rockImpact), along);
+    this.rockRest = 0.3;
+    v.x = tx * keep; v.z = tz * keep;
+    if (s.grounded) v.y = -(this.gs.normal.x * v.x + this.gs.normal.z * v.z) / Math.max(0.2, this.gs.normal.y);
+  }
 
   /** On stone and still riding: heard, felt, and from `hard` (1: a fall) 0.6 on it knocks the rider about. */
   private scraped(nx: number, nz: number, hard: number, speed: number): void {
