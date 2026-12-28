@@ -81,7 +81,12 @@ export function startGame(deps: StartDeps): void {
   // The tracks too, one a tick: else the first pick stops to lay them all out. But the start does not wait for them, so only
   // once all shaders are asked for; what is left then (on a later visit, whose shaders the browser has) goes on under the menu.
   let laid = 0, waits = false;
-  const prebuild = setInterval(() => { if (waits && laid < TRACKS.length) trackNo(laid++); terrain.prefetch(ride.s, ride.l); terrainView.update(ride.s, ride.l); farView?.update(ride.s, ride.l); wholeView?.update(ride.s, ride.l); const hits = layOutStart(); ready.snow = terrainView.built; ready.laid = (Number(hits) + laid / TRACKS.length) / 2; loading.tell(ready); }, 0);
+  const trial = new URLSearchParams(location.search).get('rings') ?? '';
+  const rings = setInterval(() => { // TRIAL
+    if (farView && farView.built === 1) loading.mark('far'); if (wholeView && wholeView.built === 1) loading.mark('whole');
+    if ((farView?.built ?? 1) === 1 && (wholeView?.built ?? 1) === 1) clearInterval(rings);
+  }, 20);
+  const prebuild = setInterval(() => { if (waits && laid < TRACKS.length) trackNo(laid++); terrain.prefetch(ride.s, ride.l); terrainView.update(ride.s, ride.l); if (trial !== 'wait' || snowThere) { farView?.update(ride.s, ride.l); wholeView?.update(ride.s, ride.l); } const hits = layOutStart(); ready.snow = terrainView.built; ready.laid = (Number(hits) + laid / TRACKS.length) / 2; loading.tell(ready); }, 0);
   let shadersLit: Promise<void>;
   const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])];
   const warm = (first: readonly THREE.Object3D[], all = true, on: Warming = {}): Promise<void> => (post ? post.warm(first, all, on) : warmScene(renderer, scene, camera, null, first, all, on));

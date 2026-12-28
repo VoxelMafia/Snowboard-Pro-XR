@@ -11,7 +11,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { launch, serve, visit } from './browser.mjs';
 const flags = process.argv.slice(2).filter((a) => a.startsWith('--')), [runs, ...builds] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const flag = (k, d) => flags.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d, [width, height] = flag('size', '1920x1080').split('x').map(Number);
-const all = builds.map((b) => ({ name: b.slice(0, b.indexOf('=')), srv: serve(b.slice(b.indexOf('=') + 1)), runs: [], slow: [], dirs: [] }));
+const all = builds.map((b) => ({ name: b.slice(0, b.indexOf('=')), srv: serve(b.slice(b.indexOf('=') + 1).split('?')[0]), query: b.split('?')[1] ?? flag('query', ''), runs: [], slow: [], dirs: [] }));
 const later = flags.includes('--later'), roomy = (one) => (one.name.endsWith('+store') ? ['--gpu-disk-cache-size-kb=204800', '--gpu-program-cache-size-kb=204800'] : []);
 /** What is in the profile's store of shaders, from the head of its index (net/disk_cache/blockfile/disk_format.h). The files themselves are made larger than what they hold. */
 function stored(dir) {
@@ -31,7 +31,7 @@ async function known(one) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'start-'));
   for (let n = 0; n < 2; n++) {
     const c = await visit(dir, { width, height }, roomy(one)), p = await c.newPage();
-    await p.goto(`http://localhost:${one.srv.address().port}/?${flag('query', '')}`);
+    await p.goto(`http://localhost:${one.srv.address().port}/?${one.query}`);
     await p.waitForFunction(() => performance.getEntriesByName('start: live').length, null, { timeout: 90000, polling: 100 });
     await p.waitForTimeout(12000); // (the shaders of the headset and of things further on come after the start)
     await c.close();
@@ -56,12 +56,12 @@ for (let n = 0; n < +runs; n++) for (const one of n % 2 ? [...all].reverse() : a
       if (!S.live && [...document.querySelectorAll('canvas')].some((c) => c.style.opacity === '1')) S.live = Math.round(t); requestAnimationFrame(tick); }; requestAnimationFrame(tick);
   }, { mark: (1e4 + Math.random() * 1e6).toFixed(3), hidden: one.name.endsWith('+hidden'), later });
   if (flags.includes('--again')) {
-    await p.goto(`http://localhost:${one.srv.address().port}/?${flag('query', '')}`);
+    await p.goto(`http://localhost:${one.srv.address().port}/?${one.query}`);
     await p.waitForFunction(() => window.__s.live, null, { timeout: 90000, polling: 100 });
     await p.waitForTimeout(8000);
   }
   if (one.name.endsWith('+idle')) { await p.route('**/none', (r) => r.fulfill({ contentType: 'text/html', body: '<p>nothing' })); await p.goto(`http://localhost:${one.srv.address().port}/none`); await p.waitForTimeout(5000); }
-  await p.goto(`http://localhost:${one.srv.address().port}/?${flag('query', '')}`);
+  await p.goto(`http://localhost:${one.srv.address().port}/?${one.query}`);
   await p.waitForFunction(() => window.__s.live, null, { timeout: 60000, polling: 100 });
   await p.waitForTimeout(+flag('after', '7000'));
   const r = await p.evaluate(() => { const s = window.__s, g = s.gaps.filter((x) => x[0] + x[1] > s.live + 50), done = s.progs.map((x) => x[1]).sort((x, y) => x - y);

@@ -90,7 +90,7 @@ export function buildMountainViews(deps: MountainViewDeps) {
     mountains[0].serve(terrain);
     terrainView.source = mountains[0];
     // The mountain with every face, on a computer with threads to spare: helpers until the first of it stands.
-    const cores = navigator.hardwareConcurrency || 4, helpers = !mountain || !desktop || cores < 8 ? 0 : cores < 12 ? 1 : 2;
+    const cores = navigator.hardwareConcurrency || 4, helpers = params.get('rings') === 'few' || !mountain || !desktop || cores < 8 ? 0 : cores < 12 ? 1 : 2;
     const ring = (view: TerrainRenderer, ground: ChunkGenerator, config: MountainConfig): void => {
       const lead = new MountainClient(config), more = Array.from({ length: helpers }, () => new MountainClient(config));
       lead.serve(ground); // (each thread also makes its own ring's ground, for whoever looks that far: the helicopter)
