@@ -42,6 +42,49 @@ type Rig = ReturnType<typeof rig>;
 const line = (r: Rig) => Math.atan2(-r.physics.state.velocity.x, -r.physics.state.velocity.z) / DEG;
 const spin = (r: Rig) => r.physics.state.spinAngle / DEG, flip = (r: Rig) => r.physics.state.flipAngle / DEG * (r.physics.state.switchStance ? -1 : 1);
 
+describe('setting off from the standing start', () => {
+  const stand = (): Rig => { const r = rig(); r.physics.resetEdgeHold(0, 0, 0, -1); r.step(0.5); expect(r.physics.state.holding).toBe(true); return r; };
+  const off = (r: Rig): boolean => { r.step(1); return !r.physics.state.holding; };
+
+  it('any short tap is enough: W, S, the arrows, Space', () => {
+    for (const key of ['KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', 'Space']) for (const seconds of [0, 0.02, 0.12, 0.3]) {
+      const r = stand();
+      r.down(key); if (seconds) r.step(seconds); r.up(key);
+      expect(off(r), `${key} for ${seconds} s`).toBe(true);
+      expect(r.physics.state.switchStance).toBe(key === 'KeyS' || key === 'ArrowDown');
+      expect(r.physics.speed).toBeGreaterThan(1);
+    }
+  });
+
+  it('and a flick of the stick, or A', () => {
+    for (const [axis, button] of [[-1, 0], [1, 0], [0, 1]] as const) {
+      const r = stand(), axes = [0, 0, 0, 0], buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+      r.ctl.pad.source = () => ({ axes, buttons, mapping: 'standard', connected: true });
+      r.step(0.1);
+      axes[1] = axis; buttons[PAD.A] = { pressed: button > 0, value: button }; r.step(0.05);
+      axes[1] = 0; buttons[PAD.A] = { pressed: false, value: 0 };
+      expect(off(r)).toBe(true);
+      expect(r.physics.state.switchStance).toBe(axis > 0);
+    }
+  });
+
+  it('nothing else sets off: no key, a steering key, a small push of the stick, a W held on from before, a tap long ago', () => {
+    expect(off(stand())).toBe(false);
+    const side = stand(); side.down('KeyA'); side.step(0.1); side.up('KeyA'); expect(off(side)).toBe(false);
+    const small = stand(); small.ctl.pad.source = () => ({ axes: [0, -0.3, 0, 0], buttons: [], mapping: 'standard', connected: true }); small.step(0.1); small.ctl.pad.source = () => null; expect(off(small)).toBe(false);
+    const on = rig(); on.down('KeyW'); on.step(0.5); on.physics.resetEdgeHold(0, 0, 0, -1); on.step(0.1); on.up('KeyW'); expect(off(on)).toBe(false);
+    const old = stand(), now = performance.now; old.down('KeyW'); old.up('KeyW'); performance.now = () => now.call(performance) + 1000;
+    try { expect(off(old)).toBe(false); } finally { performance.now = now; }
+  });
+
+  it('a key tapped between two steps is down for one step only, and never for who asks whether it is held', () => {
+    const r = stand();
+    r.down('KeyR'); expect(r.ctl.isDown('KeyR')).toBe(true);
+    r.up('KeyR'); expect(r.ctl.isDown('KeyR')).toBe(false);
+    r.down('KeyR'); expect(r.ctl.isDown('KeyR')).toBe(true); r.step(0.1); expect(r.ctl.isDown('KeyR')).toBe(true); r.up('KeyR'); expect(r.ctl.isDown('KeyR')).toBe(false);
+  });
+});
+
 describe('keys', () => {
   it('A turns left and D right, on the letters and the arrows, regular and switch', () => {
     for (const sw of [false, true]) for (const [k, s] of [['KeyA', 1], ['ArrowLeft', 1], ['KeyD', -1], ['ArrowRight', -1]] as const) {
