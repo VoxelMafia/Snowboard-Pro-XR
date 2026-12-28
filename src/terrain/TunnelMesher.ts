@@ -62,6 +62,7 @@ export class TunnelMesher extends SurfaceNets {
     const rows = (s: number, up: boolean): number => (up ? Math.min(ns - 1, Math.ceil((s - s0) / cell)) : Math.max(1, Math.floor((s - s0) / cell)));
     const cols = (l: number, up: boolean): number => (up ? Math.min(nl - 1, Math.ceil((l - l0) / cell)) : Math.max(1, Math.floor((l - l0) / cell)));
     const deep = (m: number): number => -Math.ceil((m + BLEND + 2) / cell) - 1;
+    // (no wider than a tunnel changes anything, Tunnels.reachOf: a kicker may stand right behind its way out)
     // (a box each, but one for those whose boxes meet: one round all of them took in the open snow between them, and a kicker standing there was drawn as coarse as the grid)
     let groups: Group[] = [];
     for (let apart = APART; ; apart *= 2) {
@@ -69,8 +70,8 @@ export class TunnelMesher extends SurfaceNets {
       for (const tn of plain) {
         const reach = this.tunnels.reachOf(tn), side = this.tunnels.halfWidth(tn);
         const g: Group = {
-          of: [tn], a0: rows(tn.sa - reach + side - 2 * cell, false), a1: rows(tn.sb + reach - side + 2 * cell, true),
-          b0: cols(tn.l - reach - 2 * cell, false), b1: cols(tn.l + reach + 2 * cell, true), deepest: this.tunnels.maxDepth(tn),
+          of: [tn], a0: rows(tn.sa - reach + side, false), a1: rows(tn.sb + reach - side, true),
+          b0: cols(tn.l - reach, false), b1: cols(tn.l + reach, true), deepest: this.tunnels.maxDepth(tn),
         };
         for (let i = 0; i < groups.length; i++) {
           const o = groups[i]!;

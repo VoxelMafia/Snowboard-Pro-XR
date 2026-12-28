@@ -14,7 +14,7 @@ const DESKTOP = { cell: 1.6, rows: 1, tileWidth: 192, cragCap: 1512, kickerCap: 
 describe('a kicker beside tunnels', () => {
   const { features, terrain } = makeGround({});
 
-  it.each([['desktop', DESKTOP, 854, -544], ['desktop', DESKTOP, 3531, 119799], ['headset', HEADSET, 3305, 39676]] as const)('on the %s is laid finer in every tile it stands in, with no hole (%#)', (_, ring, lip, l) => {
+  it.each([['desktop', DESKTOP, 854, -544], ['desktop', DESKTOP, 3531, 119799], ['desktop', DESKTOP, 4235, 664], ['headset', HEADSET, 3531, 119799], ['headset', HEADSET, 3504, 266], ['headset', HEADSET, 4027, 79884], ['headset', HEADSET, 3305, 39676]] as const)('on the %s is laid finer in every tile it stands in, with no hole (%#)', (_, ring, lip, l) => {
     const { cell, tileWidth } = ring, tileLength = terrain.chunkLength * ring.rows, ns = Math.round(tileLength / cell) + 1, nl = Math.round(tileWidth / cell) + 1;
     const grid: TileGrid = { seed: 1337, cell, ns, nl, tileLength, tileWidth, yBias: 0, treeCap: 0, treeStride: 1, rockCap: 0, cragCap: ring.cragCap, tunnelCap: 2400, kickerCap: ring.kickerCap };
     const baker = new TileBaker(terrain, features, grid), at = tileLayout(grid), k = Math.floor(lip / features.sectionLength);
@@ -57,5 +57,24 @@ describe('a kicker beside tunnels', () => {
     }
     const holes = [...edges.values()].filter((e) => e.n === 1 && e.s > top - 2 * cell && e.s < f.s + f.inRun + 2 * cell && Math.abs(e.l - f.lateral) < half);
     expect(holes).toEqual([]);
+  }, 60_000);
+
+  // (straight from grid point to grid point beside the wedge, the border cut 0.2 m through the bank there: a streak of light across it, on the headset)
+  it('keeps the shape of the snow bank beside it where two tiles meet', () => {
+    const { cell, rows, tileWidth, cragCap, kickerCap } = HEADSET, tileLength = terrain.chunkLength * rows, s = 3520;
+    const grid: TileGrid = { seed: 1337, cell, ns: Math.round(tileLength / cell) + 1, nl: Math.round(tileWidth / cell) + 1, tileLength, tileWidth, yBias: 0, treeCap: 0, treeStride: 1, rockCap: 0, cragCap, tunnelCap: 2400, kickerCap };
+    const baker = new TileBaker(terrain, features, grid), at = tileLayout(grid);
+    for (const i of [s / tileLength - 1, s / tileLength]) {
+      const d = new Float32Array(at.size);
+      for (const step of baker.bake(d, i, Math.floor(119799 / tileWidth))) void step;
+      let n = 0;
+      for (const v of new Set(d.subarray(at.tunnelIdx, at.tunnelIdx + d[TILE.tunnelTris]! * 3))) {
+        const l = d[at.uv + v * 2]! * 4;
+        if (Math.abs(d[at.uv + v * 2 + 1]! * 4 - s) > 0.01 || l < 119803.5 || l > 119805) continue;
+        expect(Math.abs(d[at.position + v * 3 + 1]! + d[TILE.y]! - terrain.heightLocal(s, l)), `tile ${i}, l ${l.toFixed(1)}`).toBeLessThan(0.1);
+        n++;
+      }
+      expect(n).toBeGreaterThanOrEqual(3);
+    }
   }, 60_000);
 });

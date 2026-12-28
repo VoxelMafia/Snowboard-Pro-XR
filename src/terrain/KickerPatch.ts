@@ -213,16 +213,19 @@ export class KickerPatcher {
       const from = row ? qj0 : qi0, to = row ? qj1 + 1 : qi1 + 1, on = line === 0 || line === (row ? ns : nl) - 1;
       const vertex = (along: number): number => row ? line * nl + along : along * nl + line;
       const s = (along: number): number => s0 + (row ? line : along) * cell, l = (along: number): number => l0 + (row ? along : line) * cell;
-      if (on) for (let g = from; g <= to; g++) if (this.onWedge(s(g), l(g), cell)) this.laid(t, out, vertex(g), s(g), l(g), cell / m);
+      if (on) for (let g = from; g <= to; g++) if (this.reaches(t, line, g, row) > 0) this.laid(t, out, vertex(g), s(g), l(g), cell / m);
       rimFrom[side] = at;
       for (let g = from; g <= to; g++) {
         rim[at] = vertex(g); rimAt[at++] = (g - from) * n;
-        if (g === to || !on || !this.reaches(t, line, g, row)) continue;
+        if (g === to || !on || this.reaches(t, line, g + 0.5, row) === 0) continue;
         for (let k = 1; k < m; k++) {
-          const v = base + verts++, u = g + k / m;
-          // (beside the wedge it stays on the line between the grid's two, which is all a tile without the kicker has there)
+          const v = base + verts++, u = g + k / m, y = v * 3 + 1;
+          // (over the box's outer cell it goes over into the line between the grid's two, as the rows inside do: straight beside the
+          // wedge already, a bank there was cut through along the border, a streak of light across it)
           lerpVertex(out, v, vertex(g), vertex(g + 1), k / m);
-          if (this.onWedge(s(u), l(u), cell)) this.laid(t, out, v, s(u), l(u), cell / m);
+          const line0 = out.pos[y]!;
+          this.laid(t, out, v, s(u), l(u), cell / m);
+          out.pos[y] = line0 + (out.pos[y]! - line0) * this.reaches(t, line, u, row);
           rim[at] = v; rimAt[at++] = (u - from) * n;
         }
       }
@@ -317,29 +320,22 @@ export class KickerPatcher {
   }
 
   /**
-   * Whether a kicker's box (collect) goes on past the tile's border along quad `along` of it: the border is grid row
-   * `line` (`row`; `along` counts columns) or grid column `line`. Both tiles there get the same answer.
+   * How far inside a kicker's box (collect) a place on the tile's border lies, where that box goes on past it: 0 outside, 1 a cell
+   * from the box's end and further in. The border is grid row `line` (`row`; `along` counts columns) or grid column `line`. Both
+   * tiles there get the same answer.
    */
-  private reaches(t: TunnelTile, line: number, along: number, row: boolean): boolean {
+  private reaches(t: TunnelTile, line: number, along: number, row: boolean): number {
     const { cell, s0, l0 } = t, fp = this.features, s = s0 + (row ? line : along) * cell, l = l0 + (row ? along : line) * cell;
+    let most = 0;
     for (let k = Math.floor(s / fp.sectionLength) - 1; k <= Math.floor((s + 2 * cell) / fp.sectionLength); k++) for (let b = fp.bandOf(l) - 1; b <= fp.bandOf(l) + 1; b++) {
       for (const f of fp.kickers(k, b)) {
         if (f.runIn === undefined) continue;
         const hw = wedgeHalf(f), i0 = Math.floor((f.s + f.runIn - cell - s0) / cell), i1 = Math.floor((f.s + f.inRun + 0.8 + cell - s0) / cell);
         const j0 = Math.floor((f.lateral - hw - cell - l0) / cell), j1 = Math.floor((f.lateral + hw + cell - l0) / cell);
-        if (row ? i0 < line && i1 >= line && along >= j0 && along <= j1 : j0 < line && j1 >= line && along >= i0 && along <= i1) return true;
+        if (row ? i0 < line && i1 >= line : j0 < line && j1 >= line) most = Math.max(most, row ? Math.min(along - j0, j1 + 1 - along) : Math.min(along - i0, i1 + 1 - along));
       }
     }
-    return false;
-  }
-
-  /** Whether (s, l) lies on a kicker's wedge or within half a grid cell beside it: the same answer in every tile. */
-  private onWedge(s: number, l: number, cell: number): boolean {
-    const fp = this.features;
-    for (let k = Math.floor(s / fp.sectionLength) - 1; k <= Math.floor(s / fp.sectionLength); k++) for (let b = fp.bandOf(l) - 1; b <= fp.bandOf(l) + 1; b++) {
-      for (const f of fp.kickers(k, b)) if (f.runIn !== undefined && s > f.s + f.runIn && s < f.s + f.inRun + 0.8 && Math.abs(l - f.lateral) < wedgeHalf(f) + cell / 2) return true;
-    }
-    return false;
+    return Math.min(1, most);
   }
 
   /** The fine node at (s, l) of rows and columns `step` metres apart, moved onto the kicker's edges where one runs close by. */
