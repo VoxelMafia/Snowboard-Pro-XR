@@ -465,12 +465,12 @@ export class SnowSpray {
     this.fresh = this.ring; this.cloudFresh = this.clouds; // all of them moved
   }
 
-  /** ground: the slope's normal under the rider, null under a roof, where no sun gets in; ride: the rider's velocity. */
-  update(dt: number, ground?: { x: number; y: number; z: number } | null, ride?: THREE.Vector3): void {
+  /** ground: the slope's normal under the rider; ride: the rider's velocity; roof: how far in under a roof they are, 0..1: no sun gets in there. */
+  update(dt: number, ground?: { x: number; y: number; z: number }, ride?: THREE.Vector3, roof = 0): void {
     if (ride) this.ride.copy(ride);
     this.clock.value += dt;
-    if (ground !== undefined) {
-      this.sunny = ground ? 100 * Math.round(8 * THREE.MathUtils.smoothstep(ground.x * SUN_DIR.x + ground.y * SUN_DIR.y + ground.z * SUN_DIR.z, -0.04, 0.12)) : 0;
+    if (ground) {
+      this.sunny = 100 * Math.round(8 * (1 - roof) * THREE.MathUtils.smoothstep(ground.x * SUN_DIR.x + ground.y * SUN_DIR.y + ground.z * SUN_DIR.z, -0.04, 0.12));
       this.sheet.sunny = this.sunny / 800;
     }
     this.sheet.update(dt);
