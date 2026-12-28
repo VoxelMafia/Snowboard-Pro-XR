@@ -139,8 +139,8 @@ export class TileBaker {
   private onRidge(slot: TileViews, k: number): number {
     if (!this.shape) return -1;
     const s = slot.uv[k * 2 + 1]! * 4, l = slot.uv[k * 2]! * 4, seed = this.grid.seed;
-    const e = 440 - this.shape.inside(s, l), wander = Math.abs(e) < 80 ? 26 * valueNoise2(seed + 213, s / 60, l / 60) + 10 * valueNoise2(seed + 214, s / 22, l / 22) : 0;
-    return Math.max(-1, Math.min(1, (e + wander) / 28, (this.shape.raised(s, l) - 0.3) / 0.15));
+    const e = 406 - this.shape.inside(s, l), wander = Math.abs(e) < 80 ? 26 * valueNoise2(seed + 213, s / 60, l / 60) + 10 * valueNoise2(seed + 214, s / 22, l / 22) : 0;
+    return Math.max(-1, Math.min(1, (e + wander) / (e + wander > 0 ? 18 : 9), (this.shape.raised(s, l) - 0.3) / 0.15));
   }
 
   private readonly heightAt = (s: number, l: number): number => this.height(s, l);
