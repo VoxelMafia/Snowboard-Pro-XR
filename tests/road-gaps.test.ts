@@ -7,7 +7,7 @@ import { LOT_SPACING } from '../src/progress/Roads';
 import { type Feature, SPAWN_S } from '../src/terrain/FeaturePlacer';
 import { hitsIn, makeGround, ride } from '../tools/proof/headless/ride';
 
-/** Kickers above a mountain road: it leaves their landing open, and stays everything else it was. */
+/** Kickers and natural drops above a mountain road: it leaves their landing open, and stays everything else it was. */
 const LIMITS = { stopFrom: 7, stopShare: 0.5, stopTime: 0.1, jump: 0.5, lift: 0.3, under: 1.5, stuckRound: 8, stuckFor: 12, heldFor: 40, againRound: 45, againFalls: 4, railStill: 3, relock: 4, fling: 12 };
 const FACES = [-200, 39800, 79800, 119800];
 
@@ -19,6 +19,16 @@ describe('a road in the landing of a kicker', () => {
     expect(f, 'the kicker stands where it always stood').toBeDefined();
     for (const v of [10, 16, 22]) {
       const run = ride(g, { limits: LIMITS, who: 'straight', seed: 3, line: f.lateral, from: { s: f.s - 25, l: f.lateral, v, yaw: 0 }, to: f.s + f.inRun + 170, seconds: 20, once: true });
+      expect(run.falls.filter((x) => x.why === 'impact'), `in at ${v} m/s`).toEqual([]);
+    }
+  }, 60_000);
+
+  // (the same below lips the wind and the mountain made: 20 to 26 m/s into the road, 2026-12-28)
+  it.each([[7160, -30], [7160, 170], [8096, -22], [8108, 40560], [8111, 80008], [4132, 120550]])('nor off the natural lip at %i / %i', (lip, l) => {
+    const f = [-1, 0, 1].flatMap((d) => [...g.features.section(Math.floor(lip / g.features.sectionLength) + d, g.features.bandOf(l))]).find((x: Feature) => Math.abs(x.s + x.inRun - lip) < 1.5 && Math.abs(x.lateral - l) < 1.5)!;
+    expect(f, 'the lip is where it always was').toBeDefined();
+    for (const v of [14, 20, 26]) {
+      const run = ride(g, { limits: LIMITS, who: 'straight', seed: 3, line: f.lateral, from: { s: f.s + f.inRun - 12, l: f.lateral, v, yaw: 0 }, to: f.s + f.inRun + 130, seconds: 12, once: true });
       expect(run.falls.filter((x) => x.why === 'impact'), `in at ${v} m/s`).toEqual([]);
     }
   }, 60_000);
@@ -37,7 +47,7 @@ describe('the roads themselves', () => {
       if (roads.lotWidth(n, l) >= 1) expect(gap, `road ${n} at ${l}, ${LOT_SPACING} m from pull-out to pull-out`).toBe(0);
     }
     expect(open).toBeGreaterThan(0);
-    expect(open / all).toBeLessThan(0.05);
+    expect(open / all).toBeLessThan(0.08);
   });
 
   it('come back beside a gap to exactly what they were', () => {
