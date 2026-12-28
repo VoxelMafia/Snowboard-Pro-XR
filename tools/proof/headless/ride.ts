@@ -215,6 +215,15 @@ export function ride(g: Ground, o: Plan): Ride {
 
   /** (in deep snow the board lies under its surface, and leaves it from the top of it) */
   const sunk = (): number => (st.grounded && !st.rail ? physics.sinkDistance : 0);
+  let laidK = NaN, laidB = NaN;
+  /** The sections around the rider with their walls, as the game's mountain thread hands them over: a wall that is not laid out is not there for the rider. */
+  const lay = (): void => {
+    const k = Math.floor(s / features.sectionLength), b = features.bandOf(l);
+    if (k === laidK && b === laidB) return;
+    laidK = k; laidB = b;
+    for (let q = Math.max(0, k - 1); q <= k + 2; q++) for (let c = b - 1; c <= b + 1; c++) { features.section(q, c); features.iceWalls(q, c); }
+  };
+  lay();
 
   // --- The rider ---------------------------------------------------------------------------------
   const slow = new Float64Array(Math.round(L.stopTime / DT));
@@ -300,6 +309,7 @@ export function ride(g: Ground, o: Plan): Ride {
     if (!inside) { const ice = iceWallPush(features, spline, height, physics.solid, s); held = pinned?.step(DT, ice, physics.speed, physics.state) ?? false; rock.hold(physics, s); held ||= rock.held; }
     if (px !== st.position.x || pz !== st.position.z || vx !== st.velocity.x || vz !== st.velocity.z) pushed = clock;
     spline.project(st.position.x, st.position.z, s, loc); s = Math.max(0, loc[0]!); l = loc[1]!;
+    lay();
     if (t && !st.grounded && !st.crashed) pipe.step(DT, t, s, l, st.position.y, st.velocity);
 
     const v = st.velocity.length(), way = Math.hypot(st.position.x - was.x, st.position.z - was.z), dy = st.position.y + sunk() - was.y - deck;
