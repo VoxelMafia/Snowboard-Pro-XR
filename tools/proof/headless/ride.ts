@@ -108,7 +108,8 @@ function seenAt(g: Ground, s: number, l: number, r: number): boolean {
     for (let q = k - 1; q <= k + 1; q++) {
       if (f.trees(q, b).some((t) => near(t.s, t.l, t.r)) || f.resort(q, b).some((p) => near(p.s, p.l, p.r))) return true;
       if (f.iceWalls(q, b).some((w) => w.blocks.some((i) => near(i.s, i.l, i.r)))) return true;
-      for (const x of f.section(q, b)) if ((x.snag || x.prop || x.stump) && s > x.s - 4 - r && s < x.s + x.length + r && Math.abs(l - x.lateral) < x.width / 2 + 4 + r) return true;
+      // (the canyon's trunks and tubes are hit like its rock)
+      for (const x of f.section(q, b)) if ((x.snag || x.prop || x.stump || x.kind === 'rail') && s > x.s - 4 - r && s < x.s + x.length + r && Math.abs(l - x.lateral) < x.width / 2 + 4 + r) return true;
     }
     for (let q = c - 1; q <= c + 1; q++) if (f.rocks(q, b).some((t) => near(t.s, t.l, t.r))) return true;
   }
