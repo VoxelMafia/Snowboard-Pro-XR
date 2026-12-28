@@ -132,7 +132,7 @@ describe('more rail lines: avalanche fences, pasture fence, ropeway cable', () =
   it('nobody rides through an avalanche fence: whoever comes across it, from either side, is held on theirs', () => {
     const { features: fp, ground: terrain } = rideWorld();
     // (those of the open bowls turn a rider aside, the canyon's is hit)
-    const bowls = linesOf(fp, 'bowl', 'avyFence').flatMap((o) => o.lines.map((ps) => ps[1] ?? ps[0]!)), canyon = fp.section(45, 399).filter((f) => f.look === 'avyFence');
+    const bowls = linesOf(fp, 'bowl', 'avyFence').flatMap((o) => o.lines.map((ps) => ps[1] ?? ps[0]!)), canyon = fp.section(45, 399).filter((f) => f.look === 'avyFence' && fp.railFor(f)!.thick > 0);
     expect(bowls.map((f) => fp.railFor(f)!.bare)).not.toContain(true); expect(canyon.map((f) => fp.railFor(f)!.bare)).not.toContain(false);
     expect(bowls.length).toBeGreaterThan(0); expect(canyon.length).toBeGreaterThan(0);
     let tried = 0;
@@ -159,7 +159,7 @@ describe('more rail lines: avalanche fences, pasture fence, ropeway cable', () =
   it('met at a slant a fence of the canyon is scraped along or slid on, never a fall', () => {
     const { features: fp, ground: terrain } = rideWorld();
     let scraped = 0;
-    for (const f of fp.section(45, 399).filter((q) => q.look === 'avyFence')) for (const from of [-1, 1]) {
+    for (const f of fp.section(45, 399).filter((q) => q.look === 'avyFence' && fp.railFor(q)!.thick > 0)) for (const from of [-1, 1]) {
       const r = fp.railFor(f)!, d = Math.hypot(r.dir.x, r.dir.z), dx = r.dir.x / d, dz = r.dir.z / d, ax = -dz * from, az = dx * from;
       const p = new SnowboardPhysics(terrain, ARCADE_PHYSICS, new EventBus<GameEvents>(), fp, fp), input = createInput(), c = Math.cos(0.44), q = Math.sin(0.44);
       p.reset(r.a.x + dx + ax * 1.2, r.a.z + dz + az * 1.2, dx * c - ax * q, dz * c - az * q, 18);
@@ -178,6 +178,14 @@ describe('more rail lines: avalanche fences, pasture fence, ropeway cable', () =
       if (touched && !rode) { scraped++; expect(through).toBeLessThan(0.1); expect(p.speed).toBeGreaterThan(9); }
     }
     expect(scraped).toBeGreaterThan(3);
+  }, 60000);
+
+  it('where riders come down off a jump a fence of the canyon lets them through, the rest of it is solid', () => {
+    const { features: fp } = rideWorld();
+    // (below the jump whose lip lies at s 8012, l 79971; the row beside it is in nobody's way)
+    const rows = (l: number): number[] => fp.section(31, 400).filter((f) => f.look === 'avyFence' && f.s > 8080 && f.s < 8130 && Math.abs(f.lateral - l) < 8).map((f) => fp.railFor(f)!.thick);
+    expect(rows(79973).length).toBe(5); expect(rows(79973).every((t) => t === 0)).toBe(true);
+    expect(fp.section(45, 399).some((f) => f.look === 'avyFence' && fp.railFor(f)!.thick > 0)).toBe(true);
   }, 60000);
 
   it('drawn: fences, pasture fence and the cable are one mesh a line, the cable with its pylons', () => {
