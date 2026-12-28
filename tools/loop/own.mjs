@@ -1,15 +1,22 @@
-// node tools/loop/own.mjs <dist> [--until="snow asked"] [--runs=3] [--top=40] [--idle] [--query=...]
+// node tools/loop/own.mjs <dist> [--until="snow asked"] [--runs=3] [--top=40] [--idle | --later] [--query=...]
 // What the page itself is busy with from opening it until a mark of the start: each line of the main script that takes over 5 ms,
 // with all it calls, and the functions that take most on their own (middle of the runs, a new browser each).
 // --idle: the browser has stood open at an empty page for 5 s first, as a player's has (else its graphics process starts up meanwhile).
+// --later: a visit after two others, in a new browser each: compiled code and most shaders are there.
 // Build with: vite build --base ./ --minify false (else the names are gone).
-import fs from 'node:fs'; import path from 'node:path';
-import { serve, launch } from './browser.mjs';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { serve, launch, visit } from './browser.mjs';
 const flags = process.argv.slice(2).filter((a) => a.startsWith('--')), dist = process.argv.slice(2).find((a) => !a.startsWith('--'));
 const flag = (k, d) => flags.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d, until = `start: ${flag('until', 'snow asked')}`;
 const srv = serve(dist), runs = [];
 for (let n = 0; n < +flag('runs', 3); n++) {
-  const b = await launch(), p = await b.newPage({ viewport: { width: 1920, height: 1080 } }), c = await p.context().newCDPSession(p);
+  const viewport = { width: 1920, height: 1080 }, later = flags.includes('--later'), dir = later ? fs.mkdtempSync(path.join(os.tmpdir(), 'own-')) : '';
+  if (later) for (let k = 0; k < 2; k++) {
+    const b = await visit(dir, viewport), p = await b.newPage();
+    await p.goto(`http://localhost:${srv.address().port}/?${flag('query', '')}`); await p.waitForFunction(() => performance.getEntriesByName('start: live').length, null, { timeout: 90000, polling: 100 }); await p.waitForTimeout(8000);
+    await b.close();
+  }
+  const b = later ? await visit(dir, viewport) : await launch(), p = await b.newPage(later ? {} : { viewport }), c = await p.context().newCDPSession(p);
   if (flags.includes('--idle')) { await p.route('**/none', (x) => x.fulfill({ contentType: 'text/html', body: '<p>nothing' })); await p.goto(`http://localhost:${srv.address().port}/none`); await p.waitForTimeout(5000); }
   // (a few ms under a name of their own: where the page's clock stands in the profile)
   await p.addInitScript(() => { window.__zero = performance.now(); (function zeroHere() { while (performance.now() < window.__zero + 4); })(); });
@@ -17,7 +24,7 @@ for (let n = 0; n < +flag('runs', 3); n++) {
   await p.goto(`http://localhost:${srv.address().port}/?${flag('query', '')}`, { waitUntil: 'commit' });
   await p.waitForFunction((mark) => performance.getEntriesByName(mark).length, until, { timeout: 90000, polling: 50 });
   const { profile } = await c.send('Profiler.stop'), marks = await p.evaluate(() => ({ zero: window.__zero, marks: performance.getEntriesByType('mark').map((m) => [m.name, m.startTime]) }));
-  await b.close();
+  await b.close(); if (dir) fs.rmSync(dir, { recursive: true, force: true });
   runs.push({ profile, ...marks });
 }
 srv.close();
