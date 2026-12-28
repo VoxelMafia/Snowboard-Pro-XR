@@ -772,6 +772,10 @@ export class SnowboardPhysics {
   getUp(x: number, z: number, forwardX: number, forwardZ: number, speed: number, rush = 1, y = Infinity): void {
     const time = this.state.time;
     this.reset(x, z, forwardX, forwardZ, speed, false, y);
+    // Laid flat onto a side slope the heading turns away downhill, up to 20 degrees: here it stays the one asked for, seen from above.
+    const s = this.state, n = this.gs.normal;
+    s.forward.set(forwardX, -(n.x * forwardX + n.z * forwardZ) / Math.max(0.2, n.y), forwardZ).normalize();
+    s.velocity.copy(s.forward).multiplyScalar(speed);
     this.rush = rush;
     this.state.time = time;
   }

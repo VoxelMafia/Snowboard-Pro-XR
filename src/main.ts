@@ -794,8 +794,8 @@ function backOnBoard(turn: number, speed: number, there: Float64Array | null = n
   trailToe.break();
   trailHeel.break();
   lastTrail.set(Infinity, 0, 0);
-  // Headset: the view goes dark and opens again looking down the hill.
-  if (xr.active) { comfort.reset(ride.look); comfort.blink(); glide.snap(); }
+  // Headset: the view goes dark and opens again looking the way the board now points (among trees: into the gap), never turning in sight.
+  if (xr.active) { comfort.reset(ride.look); comfort.blink(); glide.snap(); xr.input.gotUp(); }
 }
 /** Start (or, on entering or leaving VR, re-start) from the top: the dream only ever opens the first run of a visit. */
 function beginSitting(): void {

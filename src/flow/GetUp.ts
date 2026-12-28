@@ -58,11 +58,51 @@ export function openRun(w: GetUpWorld, s: number, l: number, angle: number, g: G
   return AHEAD + STEP;
 }
 
+/** Among trees: how far the gap is looked down, metres, and how much wider than the rider it has to be there (nobody holds a line to the metre). */
+const GAP_AHEAD = 36, GAP_WIDER = 1.3;
+/** How finely the gaps are looked for, rad; what a turn of a radian and a step of a metre to the side are worth in metres of open snow. */
+const GAP_TURN = 0.1, TURN_COST = 7, SIDE_COST = 1.5;
+
+/** Metres of snow free of trees and everything else solid from (s, l), heading `angle` off the fall line, in a lane that widens; no more than `most`. `tree.met`: a tree ended it. */
+function gapRun(w: GetUpWorld, s: number, l: number, angle: number, most: number): number {
+  const down = Math.cos(angle), across = Math.sin(angle);
+  for (let d = 0; d < most; d += STEP) {
+    w.toWorldXZ(s + d * down, l + d * across, xz);
+    const met = w.obstacleAt(xz[0]!, xz[1]!, 1 + (GAP_WIDER * d) / GAP_AHEAD);
+    if (met) { tree.met = met === 'tree'; return d; }
+  }
+  tree.met = false;
+  return most;
+}
+const tree = { met: false };
+
+/**
+ * With a tree in the way of `out` (s, l, angle): the nearest gap between the trees, the one that takes the least turning
+ * and stepping aside from there. Only the way the rider faces on getting up: nothing steers them once they ride.
+ */
+function faceGap(w: GetUpWorld, l: number, want: number, g: GroundSample, out: Float64Array): void {
+  const s = out[0]!, spot = out[1]!;
+  let best = gapRun(w, s, spot, out[2]!, GAP_AHEAD);
+  if (!tree.met) return;
+  best -= TURN_COST * Math.abs(out[2]! - want) + SIDE_COST * Math.abs(spot - l);
+  for (let i = 0; i <= 4; i++) {
+    const side = Math.ceil(i / 2) * 2 * (i % 2 ? 1 : -1);
+    for (let k = 0; ; k++) {
+      const turn = Math.ceil(k / 2) * GAP_TURN, angle = want + (k % 2 ? turn : -turn), cost = TURN_COST * turn + SIDE_COST * Math.abs(side);
+      if (GAP_AHEAD - cost <= best || turn > MAX_ANGLE * 2) break; // (no gap further round can be worth more)
+      if (Math.abs(angle) > MAX_ANGLE) continue;
+      const open = gapRun(w, s, l + side, angle, GAP_AHEAD);
+      if (open - cost <= best || openRun(w, s, l + side, angle, g) < Math.min(open, AHEAD)) continue;
+      best = open - cost; out[1] = l + side; out[2] = angle;
+    }
+  }
+}
+
 /**
  * Where a fallen rider gets back on the board: where they lie, still going the way they were going
  * (`angle` off the fall line). Only with something in the way do they turn further down the hill, and
  * only then step to the nearest open snow beside it, a few metres at most: the rider must never seem
- * to vanish and turn up elsewhere. Writes (s, l, angle) into `out`.
+ * to vanish and turn up elsewhere. Among trees they face the nearest gap (faceGap). Writes (s, l, angle) into `out`.
  *
  * `y`: how high the rider lies. In a tunnel they get up in the tunnel, not on its roof.
  */
@@ -80,8 +120,9 @@ export function getUpSpot(w: GetUpWorld, s: number, l: number, angle: number, g:
     for (let turn = 1; turn >= 0; turn -= 0.5) {
       const open = openRun(w, s, l + side, want * turn, g, floor);
       if (open > best) { best = open; out[0] = s; out[1] = l + side; out[2] = want * turn; }
-      if (open > AHEAD) return out;
+      if (open > AHEAD) { if (!roofed) faceGap(w, l, want, g, out); return out; }
     }
   }
+  if (!roofed) faceGap(w, l, want, g, out);
   return out;
 }
