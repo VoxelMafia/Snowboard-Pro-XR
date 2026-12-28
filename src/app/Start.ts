@@ -80,14 +80,16 @@ export function startGame(deps: StartDeps): void {
   loading.tell(ready);
   // The tracks too, one a tick: else the first pick stops to lay them all out. But the start does not wait for them, so only
   // once all shaders are asked for; what is left then (on a later visit, whose shaders the browser has) goes on under the menu.
-  let laid = 0, waits = false;
-  const prebuild = setInterval(() => { if (waits && laid < TRACKS.length) trackNo(laid++); terrain.prefetch(ride.s, ride.l); terrainView.update(ride.s, ride.l); farView?.update(ride.s, ride.l); wholeView?.update(ride.s, ride.l); const hits = layOutStart(); ready.snow = terrainView.built; ready.laid = (Number(hits) + laid / TRACKS.length) / 2; loading.tell(ready); }, 0);
+  // The outer rings only once the snow's shaders are there: their six threads and the driver would share the cores, and the
+  // snow is what a first visit waits for (on a PC half a second longer, and the rings stood no sooner for it).
+  let laid = 0, waits = false, snowThere = false;
+  const prebuild = setInterval(() => { if (waits && laid < TRACKS.length) trackNo(laid++); terrain.prefetch(ride.s, ride.l); terrainView.update(ride.s, ride.l); if (snowThere) { farView?.update(ride.s, ride.l); wholeView?.update(ride.s, ride.l); } const hits = layOutStart(); ready.snow = terrainView.built; ready.laid = (Number(hits) + laid / TRACKS.length) / 2; loading.tell(ready); }, 0);
   let shadersLit: Promise<void>;
   const snowFirst = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])];
   const warm = (first: readonly THREE.Object3D[], all = true, on: Warming = {}): Promise<void> => (post ? post.warm(first, all, on) : warmScene(renderer, scene, camera, null, first, all, on));
   const later = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
   // (the first frame stands still until the snow's shaders are there, so they are waited for, however long; the rest is left out of the picture until it is ready)
-  let restLit: Promise<void>, waiting = true, snowThere = false;
+  let restLit: Promise<void>, waiting = true;
   const snowLit = new Promise<void>((first) => { restLit = new Promise((rest) => { shadersLit = warm(snowFirst, true, { first, rest, tell: (done) => { ready.shaders = done; }, asked: () => { waits = true; }, perFrame: 8 }); }); });
   // (the clothes come over the net, after the round above has begun: a round of their own)
   const clothesLit = riderModel.ready.then(() => Promise.all([warm([riderModel.root], false), ownShade?.warm(renderer)]));
