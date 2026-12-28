@@ -71,7 +71,7 @@ export class LiftBag extends Bag {
   override vert(p: THREE.Vector3, n: THREE.Vector3, c: THREE.Color, u: number, v: number): void {
     const s = this.mirrored ? -1 : 1;
     this.pos.push(p.x * s, p.y, p.z); this.nor.push(n.x * s, n.y, n.z); this.col.push(c.r, c.g, c.b); this.uv.push(u, v);
-    this.skins.push(this.skin); this.moves.push(...this.mv);
+    this.skins.push(this.skin); this.moves.push(this.mv[0], this.mv[1], this.mv[2], this.mv[3]);
   }
 
   tube(r0: number, r1: number, h: number, x: number, y: number, z: number, hex: number, sides: number, open = false): this {

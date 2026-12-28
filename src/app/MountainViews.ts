@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { trialsFrom } from '../dream/Trials';
-import type { CarSave } from '../progress/CarSave';
 import { KickerRenderer } from '../render/KickerRenderer';
 import { PowderPatch } from '../render/PowderPatch';
 import { RailRenderer } from '../render/RailRenderer';
@@ -19,7 +18,7 @@ import type { QualityProfile } from '../vr/QualityProfile';
 export interface MountainViewDeps {
   scene: THREE.Scene;
   params: URLSearchParams; seed: number; quality: QualityProfile; safeLevel: number;
-  world: World; spline: SlopeSpline; features: FeaturePlacer; terrain: ChunkGenerator; trailMap: TrailMap; carSave: CarSave;
+  world: World; spline: SlopeSpline; features: FeaturePlacer; terrain: ChunkGenerator; trailMap: TrailMap;
   decorate: NonNullable<ConstructorParameters<typeof ChunkGenerator>[1]['decorate']>;
   decorateSteps: NonNullable<ConstructorParameters<typeof ChunkGenerator>[1]['decorateSteps']>;
   /** The sections round the start as the build laid them out, for this very mountain; or empty. */
@@ -28,7 +27,7 @@ export interface MountainViewDeps {
 
 /** The ground the rider sees: near and far terrain rings, the mountain threads, rails and kickers. */
 export function buildMountainViews(deps: MountainViewDeps) {
-  const { scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps, laid } = deps;
+  const { scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, decorate, decorateSteps, laid } = deps;
   const trials = trialsFrom(params);
   const mountain = world.shape !== null, faces = mountain ? FACES : 1, desktop = quality.name === 'desktop';
   const terrainView = new TerrainRenderer(terrain, features, {
@@ -103,7 +102,6 @@ export function buildMountainViews(deps: MountainViewDeps) {
     if (wholeView) ring(wholeView, wholeTerrain!, { seed, cell: wholeCell, width: wholeTile, loose: false, grid: wholeView.grid, mountain, whole: wholeTile, trials });
   }
   const railView = new RailRenderer(features, quality.name === 'desktop' ? 16 : 12, quality.name === 'desktop');
-  carSave.attach(scene, terrain, quality.name === 'desktop');
   scene.add(railView.group);
   // Backcountry kickers: blue paint on every lip, and a snow wedge where the coarse far ring would lose one.
   const kickerView = new KickerRenderer(features, terrain, terrainView.covered,

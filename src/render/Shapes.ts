@@ -30,9 +30,11 @@ export class Bag {
   /** A finished shape in one colour. */
   add(g: THREE.BufferGeometry, hex: number, dim?: (p: THREE.Vector3) => number): this {
     const f = g.index ? g.toNonIndexed() : g, p = f.getAttribute('position'), n = f.getAttribute('normal');
+    this.c.set(hex); // (once: turning it into linear light for every corner was most of the work)
+    const { r, g: green, b } = this.c;
     for (let i = 0; i < p.count; i++) {
       p0.fromBufferAttribute(p, i); p1.fromBufferAttribute(n, i);
-      this.c.set(hex); if (dim) this.c.multiplyScalar(dim(p0));
+      if (dim) this.c.setRGB(r, green, b).multiplyScalar(dim(p0));
       this.vert(p0, p1, this.c, PLAIN.x, PLAIN.y);
     }
     return this;

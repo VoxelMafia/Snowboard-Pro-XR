@@ -1,6 +1,7 @@
-// node tools/loop/own.mjs <dist> [--until="snow asked"] [--runs=3] [--top=40] [--idle | --later] [--query=...]
+// node tools/loop/own.mjs <dist> [--until="snow asked"] [--runs=3] [--top=40] [--in=makeScenery] [--idle | --later] [--query=...]
 // What the page itself is busy with from opening it until a mark of the start: each line of the main script that takes over 5 ms,
 // with all it calls, and the functions that take most on their own (middle of the runs, a new browser each).
+// --in: how a function's time falls to those it calls, down to 15 ms, over the whole recording (last run).
 // --idle: the browser has stood open at an empty page for 5 s first, as a player's has (else its graphics process starts up meanwhile).
 // --later: a visit after two others, in a new browser each: compiled code and most shaders are there.
 // Build with: vite build --base ./ --minify false (else the names are gone).
@@ -58,4 +59,19 @@ const middle = (l) => { const v = Array.from(runs, (_, n) => l[n] ?? 0).sort((a,
 for (const [title, map] of [['called from the top of a file', lines], ['on its own', own], ['on its own, line of the top of a file', at]]) {
   console.log(`\n${title}, ms:`);
   for (const [k, ms] of [...map].map(([k, l]) => [k, middle(l)]).sort((a, b) => b[1] - a[1]).slice(0, +flag('top', 40)).filter((x) => x[1] > 5)) console.log(`${ms.toFixed(0).padStart(6)}  ${k}`);
+}
+
+if (flag('in', '')) {
+  const { profile } = runs.at(-1), nodes = new Map(profile.nodes.map((x) => [x.id, x])), took = new Map();
+  profile.samples.forEach((id, i) => took.set(id, (took.get(id) ?? 0) + (profile.timeDeltas[i + 1] ?? 0) / 1000));
+  const all = (x) => (x.all ??= (took.get(x.id) ?? 0) + (x.children ?? []).reduce((sum, k) => sum + all(nodes.get(k)), 0));
+  const tell = (same, deep) => {
+    const ms = same.reduce((sum, x) => sum + all(x), 0), f = same[0].callFrame;
+    if (ms < 15 || deep > 9) return;
+    console.log(`${ms.toFixed(0).padStart(6)}  ${'  '.repeat(deep)}${f.functionName || '(no name)'} :${f.lineNumber + 1}`);
+    const below = Map.groupBy(same.flatMap((x) => (x.children ?? []).map((k) => nodes.get(k))), (x) => `${x.callFrame.functionName}:${x.callFrame.lineNumber}:${x.callFrame.columnNumber}`);
+    for (const l of [...below.values()].sort((a, b) => b.reduce((n, x) => n + all(x), 0) - a.reduce((n, x) => n + all(x), 0))) tell(l, deep + 1);
+  };
+  console.log(`\n${flag('in', '')} and what it calls, ms:`);
+  tell(profile.nodes.filter((x) => x.callFrame.functionName === flag('in', '')), 0);
 }
