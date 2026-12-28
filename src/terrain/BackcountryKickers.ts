@@ -453,7 +453,8 @@ function monsterProfile(ground: (u: number) => number, gA: number, H: number, up
   const land1 = u, gL = -slope;
   mLand = land1 - land0;
   // (the run-out bends from the landing's last slope to gR over its first `bend` metres: gR is what brings it onto the mountain at the end)
-  const at1 = mT[land1]!, rest = M_LEN - land1, bend = Math.min(20, rest * 0.6);
+  // (a face is judged with 20 m, as it always was: with less, one more giant passed on a road, and hits gave way to it for nothing)
+  const at1 = mT[land1]!, rest = M_LEN - land1, bend = mFly.air ? Math.min(20, rest * 0.6) : 20;
   const gR = (at1 - ground(M_LEN) - (bend / 2) * gL) / (rest - bend / 2);
   for (let w = land1 + 1; w <= M_LEN; w++) {
     const z = w - land1;
@@ -578,8 +579,9 @@ export function designMonster(fp: FeaturePlacer, k: number, b: number, cost: (l:
   let pick = plain;
   const v2 = M_PULL * (A - ground(M_LIP)), v = Math.sqrt(v2), fast = Math.sqrt(v2 + M_FAST);
   const riders: readonly TakeOff[] = [[0.8 * v, 0, M_HARDEST], [v, M_JUMP, M_HARDEST], [fast, 0, M_HARDEST], [fast, M_JUMP, M_HARDEST]];
+  mFly.air = true;
   monsterProfile(ground, gA, ...plain);
-  mFly.cp = Math.cos(fp.pitchAt(fs + M_LIP)); mFly.air = true;
+  mFly.cp = Math.cos(fp.pitchAt(fs + M_LIP));
   if (!landsAll(riders, plain[1])) {
     mFly.leave = M_LEAVE; mFly.fastest = fast + 2; mFly.steep = 1.15; mFly.dig = 14;
     pick = fitMonster(ground, gA, [plain[0]], M_LOWER, M_OUTS, riders) ?? fitMonster(ground, gA, M_HEIGHTS.filter((H) => H > plain[0]), M_LOWER, M_OUTS, riders) ?? plain;
