@@ -4,6 +4,7 @@ import { CanyonFace } from './CanyonFace';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { characterOf } from './FaceCharacter';
 import { turnLogs } from './FallenLogs';
+import { softenRunouts } from './SoftRunouts';
 import { type Feature, FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import { ForestFace } from './ForestFace';
 import { GlacierFace } from './GlacierFace';
@@ -103,7 +104,7 @@ export class MountainPlacer extends FeaturePlacer {
     const base = super.section(k, b), face = this.dressAt(this.bandCenter(b)), laid = face ? face.dress(k, b, base) : base;
     // (last of all: the walls and the tunnels are laid out round the hits as they were designed)
     let list = this.turned.get(laid);
-    if (!list) this.turned.set(laid, (list = turnLogs(this, k, b, laid, (s0, s1, l) => this.built(k, b, s0, s1, l))));
+    if (!list) this.turned.set(laid, (list = softenRunouts(turnLogs(this, k, b, laid, (s0, s1, l) => this.built(k, b, s0, s1, l)), (s, l) => this.runY(s) + this.groundOffset(s, l), (f, u, l) => this.heightAt(f, u, l))));
     return list;
   }
   private readonly turned = new WeakMap<readonly Feature[], readonly Feature[]>();
