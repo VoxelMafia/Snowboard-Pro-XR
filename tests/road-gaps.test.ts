@@ -61,6 +61,19 @@ describe('the roads themselves', () => {
     expect(open.slice(1)).toEqual(whole.slice(1));
   });
 
+  it('know where their snow is another than it was: there a run kept before rides on the snow that is there', () => {
+    const gap = roads.gap!, at: [number, number][] = [];
+    for (const c of FACES) for (let n = 1; n <= 4; n++) for (let l = c - 600; l <= c + 600; l += 6) for (let u = -30; u <= 40; u += 5) at.push([roads.roadS(n, l) + u, l]);
+    const snow = (): number[] => at.map(([s, l]) => roads.shape(s, l, reference.heightLocal(s, l) - spline.y(s)));
+    const now = snow(), told = at.map(([s, l]) => roads.changed(s, l));
+    roads.gap = null;
+    const before = snow();
+    roads.gap = gap;
+    const other = at.filter((_, i) => Math.abs(now[i]! - before[i]!) > 0.05), missed = at.filter((_, i) => Math.abs(now[i]! - before[i]!) > 0.05 && !told[i]);
+    expect(other.length).toBeGreaterThan(100);
+    expect(missed).toEqual([]);
+  });
+
   it('keep every small jump on their edge, each on whole road', () => {
     for (const c of FACES) for (let n = 1; n <= 8; n++) for (let i = Math.floor((c - 600) / 80); i <= (c + 600) / 80; i++) {
       const at = roads.rampL(n, i);

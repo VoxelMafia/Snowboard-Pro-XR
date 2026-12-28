@@ -6,6 +6,7 @@ import type { LivingWorld } from '../living/LivingWorld';
 import { forgetAllTracks, forgetOldTracks } from '../living/TrackMemory';
 import type { SnowboardPhysics } from '../physics/SnowboardPhysics';
 import { BestRun, forgetAllRuns, forgetOldRuns } from '../progress/BestRun';
+import type { PassRoads } from '../progress/Roads';
 import { BestTrack } from '../render/BestTrack';
 import { GRAB_KINDS } from '../render/CrewModel';
 import { GhostRiders } from '../render/GhostRiders';
@@ -21,7 +22,7 @@ import type { Ride } from './Ride';
 import { runsFrom } from './WhichMountain';
 
 export interface RunsKeptDeps {
-  params: URLSearchParams; seed: number; quality: QualityProfile; spline: SlopeSpline; terrain: ChunkGenerator; features: FeaturePlacer;
+  params: URLSearchParams; seed: number; quality: QualityProfile; spline: SlopeSpline; terrain: ChunkGenerator; features: FeaturePlacer; roads: PassRoads;
   scene: THREE.Scene; camera: THREE.Camera; trailMap: TrailMap; physics: SnowboardPhysics; ride: Ride;
   /** The mountain with every face; `asBefore`: where its snow is still that of the old slope. */
   shape: { asBefore(s: number, l: number): boolean } | null;
@@ -33,7 +34,7 @@ export interface RunsKeptDeps {
 
 /** The best runs from each start and on each track: kept, and there again as ghosts and as a track in the snow. */
 export function makeRunsKept(deps: RunsKeptDeps) {
-  const { params, seed, quality, spline, terrain, features, scene, camera, trailMap, physics, ride, shape, toolRides, tricks, campaign, dares, living, rememberRide } = deps;
+  const { params, seed, quality, spline, terrain, features, roads, scene, camera, trailMap, physics, ride, shape, toolRides, tricks, campaign, dares, living, rememberRide } = deps;
   // The highest-scoring run from this start stays in the snow as an older, half-filled track.
   const bestTrack = new BestTrack();
   bindBestTrack(bestTrack);
@@ -42,9 +43,10 @@ export function makeRunsKept(deps: RunsKeptDeps) {
   /** Every kept best run rides along as a ghost, waiting with the rider at the start; the few nearest in sight are drawn. */
   const ghosts = new GhostRiders(spline, terrain, quality.name === 'desktop');
   ghosts.builtSnow = (s, l) => {
-    // (built up, or a giant whose lip was lowered)
-    const f = terrain.ask(s, l) ? features.kickerAt(s, l) : null;
-    return f && (f.land || f.sculpt) ? terrain.heightLocal(s, l) : NaN;
+    if (!terrain.ask(s, l)) return NaN;
+    // (built up, a giant whose lip was lowered, or a road that was opened below a jump)
+    const f = features.kickerAt(s, l);
+    return (f && (f.land || f.sculpt)) || roads.changed(s, l) ? terrain.heightLocal(s, l) : NaN;
   };
   // The headset's crew is a lighter cut of the same body: buckles, laces and folds nobody sees at their distance.
   void ghosts.dress();
