@@ -98,6 +98,8 @@ export interface Feature {
   runIn?: number;
   /** A backcountry kicker's ramp curve h = H (r / ramp)^rampPow (2 when absent). */
   rampPow?: number;
+  /** A popper built higher than its spot was found for (FlowLines.grow). */
+  grown?: boolean;
   /**
    * A monster kicker (one section of a face shaped for it, about every kilometre): the snow
    * surface itself along its middle, absolute height every metre from `s` (BackcountryKickers).

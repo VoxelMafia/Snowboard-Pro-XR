@@ -49,9 +49,9 @@ export function makeRunsKept(deps: RunsKeptDeps) {
   const ghosts = new GhostRiders(spline, terrain, quality.name === 'desktop');
   ghosts.builtSnow = (s, l) => {
     if (!terrain.ask(s, l)) return NaN;
-    // (built up, a giant whose lip was lowered, or a road that was opened below a jump)
+    // (built up, with a landing or without, a giant whose lip was lowered, or a road that was opened below a jump)
     const f = features.kickerAt(s, l);
-    return (f && (f.land || f.sculpt)) || roads.changed(s, l) ? terrain.heightLocal(s, l) : NaN;
+    return (f && (f.land || f.grown || f.sculpt)) || roads.changed(s, l) ? terrain.heightLocal(s, l) : NaN;
   };
   // The headset's crew is a lighter cut of the same body: buckles, laces and folds nobody sees at their distance.
   void ghosts.dress();
