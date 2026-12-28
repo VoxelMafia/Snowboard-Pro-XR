@@ -6,6 +6,11 @@ import { BLEND, TUBE_W, type HeightFn, type Tunnel, type Tunnels } from './Tunne
 
 export type { TunnelBuffers, TunnelPatch, TunnelTile } from './SurfaceNets';
 
+/** Two tunnels whose boxes lie this many quads apart or less are meshed as one (further, while a tile would have more than MOST boxes). */
+const APART = 1, MOST = 3;
+/** Tunnels meshed in one box: the lattice's edges it covers (NetBox), and how deep the deepest runs, m. */
+interface Group { of: Tunnel[]; a0: number; a1: number; b0: number; b1: number; deepest: number }
+
 /** A hall is lighter inside than a tunnel: the ways in it have to be told apart from far off. */
 export const HALL_DUSK = 0.5;
 
@@ -57,16 +62,29 @@ export class TunnelMesher extends SurfaceNets {
     const rows = (s: number, up: boolean): number => (up ? Math.min(ns - 1, Math.ceil((s - s0) / cell)) : Math.max(1, Math.floor((s - s0) / cell)));
     const cols = (l: number, up: boolean): number => (up ? Math.min(nl - 1, Math.ceil((l - l0) / cell)) : Math.max(1, Math.floor((l - l0) / cell)));
     const deep = (m: number): number => -Math.ceil((m + BLEND + 2) / cell) - 1;
-    if (plain.length > 0) {
-      let sLo = Infinity, sHi = -Infinity, lLo = Infinity, lHi = -Infinity, deepest = 0;
+    // (a box each, but one for those whose boxes meet: one round all of them took in the open snow between them, and a kicker standing there was drawn as coarse as the grid)
+    let groups: Group[] = [];
+    for (let apart = APART; ; apart *= 2) {
+      groups = [];
       for (const tn of plain) {
-        const reach = this.tunnels.reachOf(tn);
-        sLo = Math.min(sLo, tn.sa - reach + this.tunnels.halfWidth(tn) - 2 * cell); sHi = Math.max(sHi, tn.sb + reach - this.tunnels.halfWidth(tn) + 2 * cell);
-        lLo = Math.min(lLo, tn.l - reach - 2 * cell); lHi = Math.max(lHi, tn.l + reach + 2 * cell);
-        deepest = Math.max(deepest, this.tunnels.maxDepth(tn));
+        const reach = this.tunnels.reachOf(tn), side = this.tunnels.halfWidth(tn);
+        const g: Group = {
+          of: [tn], a0: rows(tn.sa - reach + side - 2 * cell, false), a1: rows(tn.sb + reach - side + 2 * cell, true),
+          b0: cols(tn.l - reach - 2 * cell, false), b1: cols(tn.l + reach + 2 * cell, true), deepest: this.tunnels.maxDepth(tn),
+        };
+        for (let i = 0; i < groups.length; i++) {
+          const o = groups[i]!;
+          if (o.a0 > g.a1 + apart || g.a0 > o.a1 + apart || o.b0 > g.b1 + apart || g.b0 > o.b1 + apart) continue;
+          g.of.unshift(...o.of); g.deepest = Math.max(g.deepest, o.deepest);
+          g.a0 = Math.min(g.a0, o.a0); g.a1 = Math.max(g.a1, o.a1); g.b0 = Math.min(g.b0, o.b0); g.b1 = Math.max(g.b1, o.b1);
+          groups.splice(i, 1);
+          i = -1; // (grown, it may meet one it did not before)
+        }
+        groups.push(g);
       }
-      add(plain, { a0: rows(sLo, false), a1: rows(sHi, true), b0: cols(lLo, false), b1: cols(lHi, true), m0: deep(deepest), m1: 1, cut: 0 });
+      if (groups.length <= MOST) break;
     }
+    for (const g of groups) add(g.of, { a0: g.a0, a1: g.a1, b0: g.b0, b1: g.b1, m0: deep(g.deepest), m1: 1, cut: 0 });
     // The halls' cuts, a box each. (No other tunnel may reach into one: halls are put where none runs.)
     for (const tn of found) if (tn.cave) for (const end of [0, 1] as const) {
       const [u0, u1, x0, x1] = cutSpan(tn.cave, end, this.span) as unknown as [number, number, number, number];

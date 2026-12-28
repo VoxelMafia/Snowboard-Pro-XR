@@ -7,7 +7,7 @@ import type { MountainShape } from './MountainShape';
 import { MountainSpline } from './MountainSpline';
 import { cliffCrags, ICE_FULL } from './CliffCrags';
 import { TunnelMesher } from './TunnelMesher';
-import { KickerPatcher } from './KickerPatch';
+import { KickerPatcher, MAX_BOXES } from './KickerPatch';
 import { packDye } from './Dye';
 import { LipRows } from './LipRows';
 import { bedded, rockHash, tipX, tipZ } from './SeracBlock';
@@ -47,7 +47,9 @@ export interface TileLayout {
 }
 
 /** Head of a baked tile. Everything in it is placed relative to the anchor, a whole-metre world point. */
-export const TILE = { index: 0, li: 1, x: 2, y: 3, z: 4, trees: 5, rocks: 6, sphere: 7, crags: 11, tunnelTris: 12, tunnelBox: 13, tunnelVerts: 17, moreBoxes: 18, kickerTris: 30, kickerFar: 31, head: 32 } as const;
+export const TILE = { index: 0, li: 1, x: 2, y: 3, z: 4, trees: 5, rocks: 6, sphere: 7, crags: 11, tunnelTris: 12, tunnelBox: 13, tunnelVerts: 17, moreBoxes: 18, kickerTris: 38, kickerFar: 39, head: 40 } as const;
+/** Numbers at TILE.moreBoxes: a tile's finer boxes after the first, four each (-1 where none). */
+export const MORE_BOXES = 4 * (MAX_BOXES - 1);
 
 /** Triangle indices a tile's tunnel patch may write (its new faces and the grid quads it re-lays). */
 /**
@@ -391,7 +393,7 @@ export class TileBaker {
         kickerTris = more.tris;
         kickerFar = more.far ?? -1;
         patch = patch
-          ? { ...patch, verts: patch.verts + more.verts, tris: patch.tris + more.tris, more: [more.qi0, more.qi1, more.qj0, more.qj1, ...(more.more ?? [])] }
+          ? { ...patch, verts: patch.verts + more.verts, tris: patch.tris + more.tris, more: [...(patch.more ?? []), more.qi0, more.qi1, more.qj0, more.qj1, ...(more.more ?? [])] }
           : more;
       }
     }
@@ -401,8 +403,7 @@ export class TileBaker {
     data[TILE.tunnelVerts] = patch ? patch.verts : 0;
     data[TILE.tunnelBox] = patch ? patch.qi0 : -1; data[TILE.tunnelBox + 1] = patch ? patch.qi1 : -1;
     data[TILE.tunnelBox + 2] = patch ? patch.qj0 : -1; data[TILE.tunnelBox + 3] = patch ? patch.qj1 : -1;
-    // (three more boxes for a tile's other kickers: -1 where none)
-    for (let q = 0; q < 12; q++) data[TILE.moreBoxes + q] = patch?.more && q < patch.more.length ? patch.more[q]! : -1;
+    for (let q = 0; q < MORE_BOXES; q++) data[TILE.moreBoxes + q] = patch?.more && q < patch.more.length ? patch.more[q]! : -1;
     tileSphere(pos.subarray(0, (ns * nl + cragN) * 3), data, TILE.sphere);
     if (patch) growSphere(pos, ns * nl + cragCap, patch.verts, data, TILE.sphere);
     this.placeRocks(slot, index, l0);

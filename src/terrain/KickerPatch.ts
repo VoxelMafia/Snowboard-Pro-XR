@@ -30,8 +30,8 @@ const FINE = 0.3;
 const FAR_ERR = 0.015;
 /** And while the light on it stays (the normals within this of the drawn surface's, as a length), and the packed snow's edge. */
 const FAR_TURN = 0.06, FAR_PACK = 0.08, FAR_DYE = 16;
-/** Kickers laid finer in one tile at most (each its own box). */
-export const MAX_BOXES = 4;
+/** Boxes laid finer in one tile at most, a tunnel's and the kickers' (each its own). */
+export const MAX_BOXES = 6;
 const W = new Float64Array(2);
 const W2 = new Float64Array(2);
 const E = new Float32Array(4);
@@ -75,20 +75,21 @@ export class KickerPatcher {
   private collect(t: TunnelTile, avoid: TunnelPatch | null): number {
     const { cell, s0, l0, ns, nl } = t, fp = this.features;
     const s1 = s0 + (ns - 1) * cell, l1 = l0 + (nl - 1) * cell, B = this.boxes;
+    const room = MAX_BOXES - (avoid ? 1 + (avoid.more?.length ?? 0) / 4 : 0);
     let nb = 0;
     this.big = 0;
     // (the big kickers first: a popper beside one takes only what they leave)
     for (let small = 0; small < 2; small++) for (let k = Math.floor(s0 / fp.sectionLength) - 1; k <= Math.floor(s1 / fp.sectionLength); k++) {
       for (let b = fp.bandOf(l0) - 1; b <= fp.bandOf(l1) + 1; b++) {
         for (const f of fp.kickers(k, b)) {
-          if (f.runIn === undefined || (f.flow !== undefined) !== (small === 1) || nb >= (avoid ? MAX_BOXES - 1 : MAX_BOXES)) continue;
+          if (f.runIn === undefined || (f.flow !== undefined) !== (small === 1) || nb >= room) continue;
           const hw = wedgeHalf(f), lip = f.s + f.inRun;
           // The grid quads round the wedge (ramp, walls, lip face) with a cell of plain ground round them.
           const qi0 = Math.max(0, Math.floor((f.s + f.runIn - cell - s0) / cell)), qi1 = Math.min(ns - 2, Math.floor((lip + 0.8 + cell - s0) / cell));
           const qj0 = Math.max(0, Math.floor((f.lateral - hw - cell - l0) / cell)), qj1 = Math.min(nl - 2, Math.floor((f.lateral + hw + cell - l0) / cell));
           if (qi0 > qi1 || qj0 > qj1) continue;
           // (where a tunnel's patch re-lays the quads already, the kicker keeps to the tunnel's surface)
-          if (avoid && qi0 <= avoid.qi1 && avoid.qi0 <= qi1 && qj0 <= avoid.qj1 && avoid.qj0 <= qj1) continue;
+          if (avoid && (qi0 <= avoid.qi1 && avoid.qi0 <= qi1 && qj0 <= avoid.qj1 && avoid.qj0 <= qj1 || inMore(avoid, qi0, qi1, qj0, qj1))) continue;
           if (small === 0) this.big = nb + 1;
           B[nb * 4] = qi0; B[nb * 4 + 1] = qi1; B[nb * 4 + 2] = qj0; B[nb * 4 + 3] = qj1; nb++;
         }
@@ -392,6 +393,13 @@ function bilerpVertex(o: TunnelBuffers, v: number, a: number, nl: number, ws: nu
   const w0 = (1 - ws) * (1 - wl), w1 = (1 - ws) * wl, w2 = ws * (1 - wl), w3 = ws * wl;
   for (let c = 0; c < 3; c++) o.color[v * 3 + c] = o.color[a * 3 + c]! * w0 + o.color[b * 3 + c]! * w1 + o.color[d * 3 + c]! * w2 + o.color[e * 3 + c]! * w3;
   for (let c = 0; c < 2; c++) o.relief[v * 2 + c] = o.relief[a * 2 + c]! * w0 + o.relief[b * 2 + c]! * w1 + o.relief[d * 2 + c]! * w2 + o.relief[e * 2 + c]! * w3;
+}
+
+/** Does a box of grid quads meet one of the patch's further boxes? */
+function inMore(p: TunnelPatch, qi0: number, qi1: number, qj0: number, qj1: number): boolean {
+  const m = p.more;
+  if (m) for (let q = 0; q < m.length; q += 4) if (qi0 <= m[q + 1]! && m[q]! <= qi1 && qj0 <= m[q + 3]! && m[q + 2]! <= qj1) return true;
+  return false;
 }
 
 /** Vertex v let down (`k` 1: not at all, 0: wholly) onto the grid quad whose first vertex is a (row stride nl), at (ws, wl) in it, as the grid draws that quad. */

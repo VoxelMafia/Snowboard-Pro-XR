@@ -54,7 +54,7 @@ describe.runIf(tubes.length > 0).each(tubes)('tunnel %s', (_, t) => {
       };
       for (let r = 0; r < ns - 1; r++) for (let c = 0; c < nl - 1; c++) {
         if (tris > 0 && r >= box[0]! && r <= box[1]! && c >= box[2]! && c <= box[3]!) continue;
-        if (tris > 0 && [0, 4, 8].some((q) => d[TILE.moreBoxes + q]! >= 0 && r >= d[TILE.moreBoxes + q]! && r <= d[TILE.moreBoxes + q + 1]! && c >= d[TILE.moreBoxes + q + 2]! && c <= d[TILE.moreBoxes + q + 3]!)) continue;
+        if (tris > 0 && [0, 4, 8, 12, 16].some((q) => d[TILE.moreBoxes + q]! >= 0 && r >= d[TILE.moreBoxes + q]! && r <= d[TILE.moreBoxes + q + 1]! && c >= d[TILE.moreBoxes + q + 2]! && c <= d[TILE.moreBoxes + q + 3]!)) continue;
         const a = r * nl + c;
         face(a, a + 1, a + nl); face(a + 1, a + nl + 1, a + nl);
       }
