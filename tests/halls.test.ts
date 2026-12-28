@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Lane, read } from '../src/terrain/halls/Cave';
+import { caveField, type Lane, read } from '../src/terrain/halls/Cave';
 import { HEART } from '../src/terrain/halls/Heart';
 import { hallWorld, rideHall } from './hallRider';
 
@@ -24,6 +24,18 @@ describe('the Heart', () => {
     const cut = (u: number, x: number): boolean => { const s = HEART.sa + u, l = HEART.l + x; return w.features.tunnels.cutAway(s, l, w.height(s, l)); };
     for (const [u, x] of [[32, -41], [484, -74], [484, -42], [484, -12]] as const) expect(cut(u, x), `u ${u}, x ${x}`).toBe(true);
     for (const [u, x] of [[-20, -41], [90, -48], [200, -42], [300, -80], [440, -74], [530, -42], [484, 60]] as const) expect(cut(u, x), `u ${u}, x ${x}`).toBe(false);
+  });
+
+  it('lets the ice between the gallery and its windows end round, not in a corner the mesh draws as steps', () => {
+    const g = HEART.gallery!;
+    for (const window of g.windows) for (const up of [2, 3, 4]) {
+      const y = read(g.lane.f, window.to) + up;
+      const wide = (u: number): number => { let n = 0; for (let x = -79; x < -62; x += 0.1) if (caveField(HEART, HEART.sa + u, HEART.l + x, y, 1e4, 0) > 0) n += 0.1; return n; };
+      let tip = window.to - 14;
+      while (wide(tip) < 0.05 && tip < window.to) tip += 0.1;
+      expect(tip).toBeLessThan(window.to);
+      expect(wide(tip + 0.8), `window to ${window.to}, ${up} m up`).toBeGreaterThan(1.5);
+    }
   });
 
   it('holds nobody inside its walls: a rider on the snow over the second hall is not pulled down into it', () => {

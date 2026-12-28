@@ -91,6 +91,8 @@ const BLEND = 2.2, ROUND = 2.4, PIPE = 3.2;
 const CUP_FLAT = 0.35, CUP = 3.2;
 /** The room's floor curves up its outer walls over this many metres, so much at its full half-width, m. */
 const BANK = 9, BANK_UP = 4;
+/** How round the ice between a gallery and its windows ends, m. */
+const BLUNT = 5;
 /** A window's sill falls so much toward the room, m. */
 const SILL_FALL = 2.5;
 /** The vault is this much wider than the floor to either side; in the open cuts more, so their sides are slopes and no walls, m. */
@@ -177,7 +179,7 @@ function vault(c: Cave, a: Lane, room: boolean, u: number, x: number, over: numb
  */
 export function caveField(c: Cave, s: number, l: number, y: number, h: number, run: number): number {
   const u = s - c.sa, x = l - c.l, open = h - y, over = y - run, k = own(c, u);
-  let d = open;
+  let d = open, tube = Infinity, window = Infinity, wall = 0;
   for (let i = 0; i < c.airs.length; i++) {
     const o = c.airs[i]!, a = o.a, room = o.room !== null;
     if (u < a.from - 6 || u > a.to + 6) continue;
@@ -187,8 +189,11 @@ export function caveField(c: Cave, s: number, l: number, y: number, h: number, r
     floor = h + (floor - h) * k;
     const g = smax(smin(open, v, BLEND), Math.min(floor, h) - y, PIPE * smooth((h - floor) / 4) * (room || o.window ? 0 : 1) * (1 - smooth((v - 1) / 3)));
     if (g < d) d = g;
+    if (o.window) { if (g < window) { window = g; wall = smooth((v - floor + y) / 2); } } else if (c.gallery && a === c.gallery.lane) tube = g;
   }
-  return d;
+  // (the ice left between a gallery and its window ends round: a sharp corner comes out of the mesh as steps. Not at the foot, there the floors are ridden.)
+  const near = Math.max(0, 1 - Math.abs(tube - window) / BLUNT);
+  return near > 0 && wall > 0 ? Math.min(d, Math.min(tube, window) - near * near * BLUNT * 0.25 * wall) : d;
 }
 
 /**
