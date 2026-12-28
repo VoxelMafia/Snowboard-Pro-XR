@@ -111,6 +111,13 @@ export class MountainSpline extends SlopeSpline {
   }
 
   override charts(s: number, l: number, out: Float64Array): number {
+    // The three rings of drawn ground and the snow made ahead all ask for the rider's place in the same frame:
+    // worked out once (each address on another face is a search down the fall line).
+    const kept = this.kept;
+    if (s === this.keptS && l === this.keptL) {
+      for (let i = 0; i < this.keptN * 2; i++) out[i] = kept[i]!;
+      return this.keptN;
+    }
     this.toWorldXZ(s, l, out);
     const x = out[0]!, z = out[1]!, own = this.shape.faceOf(l);
     out[0] = s; out[1] = l;
@@ -121,9 +128,15 @@ export class MountainSpline extends SlopeSpline {
       out[n * 2] = this.c[0]!; out[n * 2 + 1] = this.c[1]!;
       n++;
     }
+    for (let i = 0; i < n * 2; i++) kept[i] = out[i]!;
+    this.keptS = s; this.keptL = l; this.keptN = n;
     return n;
   }
   private readonly c = new Float64Array(2);
+  private readonly kept = new Float64Array(2 * FACES);
+  private keptS = NaN;
+  private keptL = NaN;
+  private keptN = 0;
 
   override near(s: number, l: number, reach: number, out: Float64Array): number {
     out[0] = s; out[1] = l;
