@@ -1,7 +1,7 @@
 import type { MakeExtra } from '../app/Extras';
 import { HallMesh } from '../render/HallMesh';
 
-/** The halls under the snow (?halls=1, or with the dream lines): their own mesh, and the world outside left out while the rider is deep in one. */
+/** The halls under the snow (?halls=0: none): their own mesh, and the world outside left out while the rider is deep in one. */
 const halls: MakeExtra = ({ features, scene, spline, quality, ground, outside, ride, physics, camera, origin }) => {
   if (features.tunnels.halls.length === 0) return null;
   const mesh = new HallMesh({ scene, halls: features.tunnels.halls, runY: (s) => features.runY(s), spline, material: ground.material, cell: quality.nearCell, thread: ground.thread, outside });

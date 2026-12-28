@@ -83,5 +83,5 @@ export const HEART: Cave = cave({
   room: { lane: room, lanes: [calm, big, wild], part: [170, 250] }, flat: 5,
   gallery: { lane: gallery, windows: [window(184, 222), window(232, 264)], hall: { lane: second, lanes: [calm], part: [356, 432] } },
   soft: [100, 285], lips: [{ u: LIP, x: -41, lane: 1 }],
-  roofed: [72, 462],
+  roofed: [72, 462], drift: [474, 500],
 });

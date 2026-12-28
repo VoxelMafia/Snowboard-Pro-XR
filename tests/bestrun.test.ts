@@ -227,6 +227,19 @@ describe('ghost riders', () => {
     for (let i = 60; i < ys.length; i++) expect(Math.abs(ys[i]! - ys[i - 1]!)).toBeLessThan(0.2);
   });
 
+  it('is out of sight where the snow of its run is gone, and back behind it', () => {
+    const { g } = crew(1, true), seen = { before: 0, over: 0, after: 0 };
+    g.open = (s) => s > 60 && s < 80;
+    for (let i = 0; i < 900; i++) {
+      g.update(1 / 60, 1 / 60, i / 6, origin, true, true);
+      const s = g.at(0), n = g.shown(0);
+      if (s > 50 && s < 59) seen.before = Math.max(seen.before, n); else if (s > 72 && s < 79) seen.over = Math.max(seen.over, n); else if (s > 100) seen.after = Math.max(seen.after, n);
+    }
+    expect(seen.before).toBeGreaterThan(0.5);
+    expect(seen.over).toBeLessThan(0.1);
+    expect(seen.after).toBeGreaterThan(0.5);
+  });
+
   it('rides every kept run, but draws only the nearest few in sight', () => {
     const { g, rides } = crew(TOP, true);
     const eye = new Object3D();
