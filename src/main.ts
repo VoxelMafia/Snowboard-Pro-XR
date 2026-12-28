@@ -28,12 +28,11 @@ import { Weather } from './living/Weather';
 import { TimePicker } from './living/TimePicker';
 import { DeckGround } from './living/LiftRails';
 import { PostFX } from './render/PostFX';
-import { bindTrailMap, setSnowDetail } from './render/SnowMaterial';
+import { bindBestTrack, bindTrailMap, setSnowDetail } from './render/SnowMaterial';
 import { TrailMap } from './render/TrailMap';
 import { RiderTracks } from './render/RiderTracks';
 import { WaterWake } from './render/WaterWake';
 import { markSummit } from './render/SummitMarks';
-import { BestTrack } from './render/BestTrack';
 import { GHOSTS, GhostRiders } from './render/GhostRiders';
 import { exportRuns } from './progress/ExportRuns';
 import { Wardrobe } from './progress/Ladder';
@@ -122,6 +121,7 @@ import { makeCampaignRide } from './app/CampaignRide';
 import { builtAt, Dares } from './app/Dares';
 import { makeResults } from './app/Results';
 import { makeRunsKept } from './app/RunsKept';
+import { BestTrack } from './render/BestTrack';
 import { extraFiles, Extras } from './app/Extras';
 import { makeFlying } from './app/Flying';
 import type { Game } from './app/Game';
@@ -268,7 +268,7 @@ const scene = new THREE.Scene();
 // First person is a wide action-cam lens (?fov= to tune); the headset sets its own optics.
 const camera = new THREE.PerspectiveCamera(Number(params.get('fov') ?? settings.now.fov), innerWidth / innerHeight, 0.05, 6000);
 if (scoreHud) camera.add(scoreHud.group);
-const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments, quality.name !== 'desktop');
+const env = new Environment(scene, seed, quality.shadowMapSize, quality.shadowExtent, quality.rangeSegments, quality.name !== 'desktop', true);
 if (phone) env.forPhone();
 env.topY = terrain.heightLocal(SPAWN_S, SPAWN_L) + 2; // descent is measured from the peak, wherever the ride starts
 // One day per 24 km of mountain, morning to morning, always perfect weather (?day=0 keeps golden hour, ?time=0..1 holds an hour).
@@ -290,12 +290,31 @@ treesMakeWay(phone || quality.name === 'desktop');
 // Board tracks cut into the snow (sampled by the snow shader).
 const trailMap = new TrailMap(quality.name === 'desktop' ? 1024 : phone ? 256 : 512, 64);
 bindTrailMap(trailMap);
+// The highest-scoring run from this start stays in the snow as an older, half-filled track.
+const bestTrack = new BestTrack();
+bindBestTrack(bestTrack);
+const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView } = buildMountainViews({
+  scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, decorate, decorateSteps,
+  laid: seed === START_SEED && world.shape && !trialsFrom(params).winds && params.get('laid') !== '0' ? startSections : '',
+});
+const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
+// The snow's shaders are what a first visit waits for longest: asked for here, the driver makes them while the rest of the
+// game is put together (app/Start asks again with everything else, and finds them under way). Only once all that is written
+// into them is set (the tracks above, and MountainAir adds the sea of clouds): asked for sooner they would be other shaders,
+// made for nothing. Whatever they do not need comes after them: every moment before this one makes a first visit longer.
+{
+  const snow = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])], on = { hide: false, atOnce: true };
+  void (post ? post.warm(snow, false, on) : warmScene(renderer, scene, camera, null, snow, false, on)).catch(console.error);
+  performance.mark('start: snow asked');
+}
+env.raise();
+carSave.attach(scene, terrain, quality.name === 'desktop');
 // The best runs from each start, kept as ghosts and as a track in the snow (app/RunsKept).
 const runs = makeRunsKept({
-  params, seed, quality, spline, terrain, features, scene, camera, trailMap, physics, ride, shape: world.shape, toolRides: autopilotMode || virtualDriverMode,
+  params, seed, quality, spline, terrain, features, scene, camera, trailMap, physics, ride, shape: world.shape, bestTrack, toolRides: autopilotMode || virtualDriverMode,
   tricks: () => tricks, campaign: () => campaign, dares: () => dares, living: () => living, rememberRide: () => rememberRide,
 });
-const { bestRun, bestTrack, ghosts, keep: keepBest } = runs;
+const { bestRun, ghosts, keep: keepBest } = runs;
 // Riding with friends (src/net): up to eight in a room, joined by a code or ?room=CODE.
 const room = new Room(new PeerNetwork(), seed, undefined, world.shape !== null);
 const friends = new FriendRiders(ghosts, quality.name === 'desktop');
@@ -341,19 +360,6 @@ desktop.pad.moment = desktop.keys.moment = moment;
 if (touch) touch.moment = moment;
 const flowFree = params.get('flow') === '1';
 const eyePos = new THREE.Vector3(), lookFrom = new THREE.Matrix4();
-const { terrainView, powderPatch, farTerrain, farView, wholeTerrain, wholeView, mountains, railView, kickerView } = buildMountainViews({
-  scene, params, seed, quality, safeLevel, world, spline, features, terrain, trailMap, carSave, decorate, decorateSteps,
-  laid: seed === START_SEED && world.shape && !trialsFrom(params).winds && params.get('laid') !== '0' ? startSections : '',
-});
-const mountainAir = world.shape ? new MountainAir(scene, env, camera, params.get('orbit')) : null;
-// The snow's shaders are what a first visit waits for longest: asked for here, the driver makes them while the rest of the
-// game is put together (app/Start asks again with everything else, and finds them under way). Only once all that is written
-// into them is set (MountainAir adds the sea of clouds): asked for sooner it would be another shader, made for nothing.
-{
-  const snow = [terrainView.group, ...(powderPatch ? [powderPatch.mesh] : []), ...(farView ? [farView.group] : []), ...(wholeView ? [wholeView.group] : [])], on = { hide: false, atOnce: true };
-  void (post ? post.warm(snow, false, on) : warmScene(renderer, scene, camera, null, snow, false, on)).catch(console.error);
-  performance.mark('start: snow asked');
-}
 const rig = new FirstPersonRig(camera);
 // The first-person view turns with spins and flips (menu: View in spins and flips; ?trickcam=full|spins|off wins).
 const trickView = new TrickView();

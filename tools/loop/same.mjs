@@ -53,6 +53,7 @@ const inPage = ([last, keys, calls, xr]) => {
   Math.random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const key = (type, code) => dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
   // Where everything on the mountain stands (sleds, lifts, snow, lamps, friends), in one number.
+  // (thing by thing in the scene, then put in order: which was put in first makes no difference)
   // (not the ground, its rails and kickers, nor what shows of them: when a piece comes goes by the wall clock)
   const placed = (g) => {
     const tiles = new Set([g.terrainView?.group, g.farView?.group, g.wholeView?.group, g.railView?.group, g.kickerView?.group, g.iceView?.group]);
@@ -63,8 +64,8 @@ const inPage = ([last, keys, calls, xr]) => {
       sum += (p.x + 2 * p.y + 3 * p.z + 5 * q.x + 7 * q.y + 11 * q.z) * (1 + ++n % 97);
       for (const c of o.children) add(c);
     };
-    add(g.scene);
-    return sum;
+    const all = g.scene.children.map((o) => { sum = n = 0; add(o); return sum; }).sort((a, b) => a - b);
+    return all.reduce((a, b) => a + b, 0);
   };
   // The result card's words, and how much is kept of the best runs.
   const card = () => { const c = document.querySelector('.result.on'); return c ? c.textContent.replace(/\s+/g, ' ') : ''; };

@@ -116,7 +116,8 @@ function chainPoints(t: number, curl: number, p: Float32Array): Float32Array {
 function capsule(px: number, py: number, pz: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number): number {
   const dx = bx - ax, dy = by - ay, dz = bz - az;
   const h = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy + (pz - az) * dz) / (dx * dx + dy * dy + dz * dz)));
-  return Math.hypot(px - ax - dx * h, py - ay - dy * h, pz - az - dz * h) - r;
+  const x = px - ax - dx * h, y = py - ay - dy * h, z = pz - az - dz * h;
+  return Math.sqrt(x * x + y * y + z * z) - r; // (asked half a million times as the game starts: Math.hypot takes several times as long)
 }
 
 /** Smooth union: the two shapes run into each other over about k metres instead of meeting in a crease. */
@@ -137,7 +138,8 @@ function gloveSolid(px: number, py: number, pz: number, t: number, rest: Float32
   const wy = py / (1 - 0.34 * Math.max(0, Math.min(1, -pz / PL)));
   const rr = 0.0185;
   const qx = Math.abs(wx) - (PW - rr), qy = Math.abs(wy) - (PT - rr), qz = Math.abs(zc) - (0.054 - rr);
-  let palm = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - rr;
+  const ox = Math.max(qx, 0), oy = Math.max(qy, 0), oz = Math.max(qz, 0);
+  let palm = Math.sqrt(ox * ox + oy * oy + oz * oz) + Math.min(Math.max(qx, qy, qz), 0) - rr;
   // Ball of the thumb.
   palm = smin(palm, capsule(px, py, pz, t * 0.021, -0.005, 0.034, t * 0.03, -0.009, 0.006, 0.0165), 0.012);
   let d = palm;
@@ -211,11 +213,20 @@ const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 
  * The surface of a solid as one closed, evenly meshed skin (surface nets): a vertex in every grid
  * cell the surface passes through, pulled onto the surface, and a quad across every grid edge
  * that crosses it. No piece of it is separate from any other.
+ * `steep`: no two points of the solid differ by more than this for each metre between them; then only the grid near the
+ * surface is worked out, with the same outcome.
  */
-export function skinOf(solid: (x: number, y: number, z: number) => number, min: [number, number, number], max: [number, number, number], h: number, newton = false): { position: number[]; normal: number[]; index: number[] } {
+export function skinOf(solid: (x: number, y: number, z: number) => number, min: [number, number, number], max: [number, number, number], h: number, newton = false, steep = Infinity): { position: number[]; normal: number[]; index: number[] } {
   const n = [0, 1, 2].map((i) => Math.ceil((max[i]! - min[i]!) / h) + 1) as [number, number, number];
   const val = new Float32Array(n[0] * n[1] * n[2]);
-  for (let k = 0, m = 0; k < n[2]; k++) for (let j = 0; j < n[1]; j++) for (let i = 0; i < n[0]; i++) val[m++] = solid(min[0] + i * h, min[1] + j * h, min[2] + k * h);
+  // In blocks of 4: one whose middle is further from the surface than its corners can make up for lies wholly on one side.
+  const B = 4, reach = steep * h * Math.sqrt(3) * (B - 1) / 2;
+  for (let k0 = 0; k0 < n[2]; k0 += B) for (let j0 = 0; j0 < n[1]; j0 += B) for (let i0 = 0; i0 < n[0]; i0 += B) {
+    const mid = steep < Infinity ? solid(min[0] + (i0 + (B - 1) / 2) * h, min[1] + (j0 + (B - 1) / 2) * h, min[2] + (k0 + (B - 1) / 2) * h) : 0, far = Math.abs(mid) > reach;
+    for (let k = k0; k < Math.min(k0 + B, n[2]); k++) for (let j = j0; j < Math.min(j0 + B, n[1]); j++) for (let i = i0; i < Math.min(i0 + B, n[0]); i++) {
+      val[i + n[0] * (j + n[1] * k)] = far ? mid : solid(min[0] + i * h, min[1] + j * h, min[2] + k * h);
+    }
+  }
   const stride = [1, n[0], n[0] * n[1]] as const;
   const cell = new Int32Array(val.length).fill(-1);
   const position: number[] = [], normal: number[] = [], index: number[] = [];
@@ -329,7 +340,7 @@ export class GloveSkin {
     const lo: [number, number, number] = [t > 0 ? -0.062 : -0.112, -0.05, -0.16], hi: [number, number, number] = [t > 0 ? 0.112 : 0.062, 0.034, 0.066];
     // The box the skin is meshed in must hold every fingertip whole, or a tip is cut open.
     for (let i = 0; i < 60; i++) { lo[i % 3] = Math.min(lo[i % 3]!, rest[i]! - 0.024); hi[i % 3] = Math.max(hi[i % 3]!, rest[i]! + 0.024); }
-    const s = skinOf(solid, lo, hi, isModelDetail() ? 0.0048 : 0.0066); // (its normals are the solid's own: round on the headset's wider mesh too)
+    const s = skinOf(solid, lo, hi, isModelDetail() ? 0.0048 : 0.0066, false, 2); // (its normals are the solid's own: round on the headset's wider mesh too)
     const hand = new THREE.BufferGeometry();
     hand.setAttribute('position', new THREE.Float32BufferAttribute(s.position, 3));
     hand.setAttribute('normal', new THREE.Float32BufferAttribute(s.normal, 3));

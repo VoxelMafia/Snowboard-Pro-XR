@@ -6,10 +6,9 @@ import type { LivingWorld } from '../living/LivingWorld';
 import { forgetAllTracks, forgetOldTracks } from '../living/TrackMemory';
 import type { SnowboardPhysics } from '../physics/SnowboardPhysics';
 import { BestRun, forgetAllRuns, forgetOldRuns } from '../progress/BestRun';
-import { BestTrack } from '../render/BestTrack';
+import type { BestTrack } from '../render/BestTrack';
 import { GRAB_KINDS } from '../render/CrewModel';
 import { GhostRiders } from '../render/GhostRiders';
-import { bindBestTrack } from '../render/SnowMaterial';
 import type { TrailMap } from '../render/TrailMap';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
@@ -25,6 +24,7 @@ export interface RunsKeptDeps {
   scene: THREE.Scene; camera: THREE.Camera; trailMap: TrailMap; physics: SnowboardPhysics; ride: Ride;
   /** The mountain with every face; `asBefore`: where its snow is still that of the old slope. */
   shape: { asBefore(s: number, l: number): boolean } | null;
+  bestTrack: BestTrack;
   /** A tool rides: its runs are not kept. */
   toolRides: boolean;
   // Made later than this:
@@ -33,10 +33,7 @@ export interface RunsKeptDeps {
 
 /** The best runs from each start and on each track: kept, and there again as ghosts and as a track in the snow. */
 export function makeRunsKept(deps: RunsKeptDeps) {
-  const { params, seed, quality, spline, terrain, features, scene, camera, trailMap, physics, ride, shape, toolRides, tricks, campaign, dares, living, rememberRide } = deps;
-  // The highest-scoring run from this start stays in the snow as an older, half-filled track.
-  const bestTrack = new BestTrack();
-  bindBestTrack(bestTrack);
+  const { params, seed, quality, spline, terrain, features, scene, camera, trailMap, physics, ride, shape, bestTrack, toolRides, tricks, campaign, dares, living, rememberRide } = deps;
   try { forgetOldRuns(localStorage); forgetOldTracks(localStorage); } catch { /* no storage: nothing kept anyway */ }
   const bestRun = new BestRun(browserStore());
   /** Every kept best run rides along as a ghost, waiting with the rider at the start; the few nearest in sight are drawn. */
@@ -53,7 +50,7 @@ export function makeRunsKept(deps: RunsKeptDeps) {
   scene.add(ghosts.group);
   const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0, crashed: false };
   return {
-    bestRun, bestTrack, ghosts,
+    bestRun, ghosts,
     /** The run so far, if it is one of the best. */
     keep(): void {
       if (!ride.jumped && !toolRides) bestRun.keep(campaign().ghostScore(tricks().score));
