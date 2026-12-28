@@ -14,7 +14,7 @@ const DESKTOP = { cell: 1.6, rows: 1, tileWidth: 192, cragCap: 1512, kickerCap: 
 describe('a kicker beside tunnels', () => {
   const { features, terrain } = makeGround({});
 
-  it.each([['desktop', DESKTOP, 854, -544], ['desktop', DESKTOP, 3531, 119799], ['desktop', DESKTOP, 4235, 664], ['headset', HEADSET, 3531, 119799], ['headset', HEADSET, 3504, 266], ['headset', HEADSET, 4027, 79884], ['headset', HEADSET, 3305, 39676]] as const)('on the %s is laid finer in every tile it stands in, with no hole (%#)', (_, ring, lip, l) => {
+  it.each([['desktop', DESKTOP, 854, -544], ['desktop', DESKTOP, 3531, 119799], ['desktop', DESKTOP, 4235, 664], ['desktop', DESKTOP, 6182, 588], ['headset', HEADSET, 3531, 119799], ['headset', HEADSET, 3504, 266], ['headset', HEADSET, 4027, 79884], ['headset', HEADSET, 3305, 39676]] as const)('on the %s is laid finer in every tile it stands in, with no hole (%#)', (_, ring, lip, l) => {
     const { cell, tileWidth } = ring, tileLength = terrain.chunkLength * ring.rows, ns = Math.round(tileLength / cell) + 1, nl = Math.round(tileWidth / cell) + 1;
     const grid: TileGrid = { seed: 1337, cell, ns, nl, tileLength, tileWidth, yBias: 0, treeCap: 0, treeStride: 1, rockCap: 0, cragCap: ring.cragCap, tunnelCap: 2400, kickerCap: ring.kickerCap };
     const baker = new TileBaker(terrain, features, grid), at = tileLayout(grid), k = Math.floor(lip / features.sectionLength);

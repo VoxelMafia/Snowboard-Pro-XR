@@ -85,11 +85,15 @@ export class KickerPatcher {
           if (f.runIn === undefined || (f.flow !== undefined) !== (small === 1) || nb >= room) continue;
           const hw = wedgeHalf(f), lip = f.s + f.inRun;
           // The grid quads round the wedge (ramp, walls, lip face) with a cell of plain ground round them.
-          const qi0 = Math.max(0, Math.floor((f.s + f.runIn - cell - s0) / cell)), qi1 = Math.min(ns - 2, Math.floor((lip + 0.8 + cell - s0) / cell));
+          let qi0 = Math.max(0, Math.floor((f.s + f.runIn - cell - s0) / cell));
+          const qi1 = Math.min(ns - 2, Math.floor((lip + 0.8 + cell - s0) / cell));
           const qj0 = Math.max(0, Math.floor((f.lateral - hw - cell - l0) / cell)), qj1 = Math.min(nl - 2, Math.floor((f.lateral + hw + cell - l0) / cell));
           if (qi0 > qi1 || qj0 > qj1) continue;
-          // (where a tunnel's patch re-lays the quads already, the kicker keeps to the tunnel's surface)
-          if (avoid && (qi0 <= avoid.qi1 && avoid.qi0 <= qi1 && qj0 <= avoid.qj1 && avoid.qj0 <= qj1 || inMore(avoid, qi0, qi1, qj0, qj1))) continue;
+          // (where a tunnel's patch re-lays the quads already, the kicker keeps to the tunnel's surface; but one that starts in the
+          // last row of it, right behind the way out, only gives up that row)
+          if (avoid && meets(avoid, qi0, qi1, qj0, qj1)) {
+            if (++qi0 > qi1 || meets(avoid, qi0, qi1, qj0, qj1)) continue;
+          }
           if (small === 0) this.big = nb + 1;
           B[nb * 4] = qi0; B[nb * 4 + 1] = qi1; B[nb * 4 + 2] = qj0; B[nb * 4 + 3] = qj1; nb++;
         }
@@ -391,8 +395,9 @@ function bilerpVertex(o: TunnelBuffers, v: number, a: number, nl: number, ws: nu
   for (let c = 0; c < 2; c++) o.relief[v * 2 + c] = o.relief[a * 2 + c]! * w0 + o.relief[b * 2 + c]! * w1 + o.relief[d * 2 + c]! * w2 + o.relief[e * 2 + c]! * w3;
 }
 
-/** Does a box of grid quads meet one of the patch's further boxes? */
-function inMore(p: TunnelPatch, qi0: number, qi1: number, qj0: number, qj1: number): boolean {
+/** Does a box of grid quads meet one of the patch's boxes? */
+function meets(p: TunnelPatch, qi0: number, qi1: number, qj0: number, qj1: number): boolean {
+  if (qi0 <= p.qi1 && p.qi0 <= qi1 && qj0 <= p.qj1 && p.qj0 <= qj1) return true;
   const m = p.more;
   if (m) for (let q = 0; q < m.length; q += 4) if (qi0 <= m[q + 1]! && m[q]! <= qi1 && qj0 <= m[q + 3]! && m[q + 2]! <= qj1) return true;
   return false;
