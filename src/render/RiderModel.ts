@@ -728,7 +728,10 @@ export class RiderModel {
    * strapped in, each boot sits exactly in its binding. Board space, no allocation.
    */
   placeBoots(board: THREE.Object3D, boots: readonly THREE.Object3D[]): void {
-    this.root.updateMatrixWorld(true);
+    // Every part in its place for this frame: the rider's own shadow reads them before the picture's walk does it
+    // again. Standing on the board, the board's walk places the body with it; placing the body first, from where the
+    // board was, was the same hundred parts once more for nothing.
+    if (this.root.parent !== board) this.root.updateMatrixWorld(true);
     board.updateMatrixWorld(true);
     for (let i = 0; i < boots.length && i < 2; i++) {
       const boot = boots[i]!;
