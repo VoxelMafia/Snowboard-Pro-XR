@@ -19,6 +19,8 @@ const BRAKE_LOOK = 70 * DEG;
 const EASE = 2 * DEG;
 /** How fast the line of travel may move in the room when the rider turns round, rad/s. */
 const LINE_RATE = 150 * DEG;
+/** How long after getting up a head turned off the line does not steer yet, s (see gotUp). */
+const RISING = 0.8;
 /** Eyes to neck pivot, metres. */
 const NECK = 0.09;
 /** The speed check only works with some speed under the board. */
@@ -162,6 +164,13 @@ export class BodyInput implements InputSource {
     return nose + wrapAngle(this.lineYaw - nose) * this.tune.v.aim;
   }
 
+  /**
+   * Back on the board after a fall: the view has just opened on the way ahead, and a head still turned to where the fall was
+   * watched from is no steering. It counts again once it has come round to the line, at the latest after RISING s.
+   */
+  gotUp(): void { this.rising = RISING; }
+  private rising = 0;
+
   private lineNow = NaN;
   private lineTarget(): number {
     const side = this.stance.side === 'regular' ? 1 : -1;
@@ -186,6 +195,7 @@ export class BodyInput implements InputSource {
     // to the newly found one over the first moment of the run instead of jumping there.
     const before = this.lineYaw;
     this.gaze.reset();
+    this.rising = 0;
     this.steerLine = NaN;
     this.rideSign = 1;
     this.signTimer = 0;
@@ -289,6 +299,8 @@ export class BodyInput implements InputSource {
     else this.lineNow = wrapAngle(this.lineNow + Math.max(-LINE_RATE * dt, Math.min(LINE_RATE * dt, wrapAngle(lineTo - this.lineNow))));
     const lineYaw = this.lineNow;
     const headLine = wrapAngle(yawOf(h.fx, h.fz) - lineYaw);
+    this.rising = Math.abs(headLine) < this.gaze.freeLook ? 0 : Math.max(0, this.rising - dt);
+    const looking = this.freeLook || this.rising > 0;
     // Riding more or less straight, "straight ahead" slowly settles on where this rider really
     // holds the head (far too slowly to be seen as the world turning).
     // A head held a few degrees off is a habit and fades; a look further off is steering and stays.
@@ -365,7 +377,7 @@ export class BodyInput implements InputSource {
     const byShoulder = this.shoulderTrust >= 1;
     const twistNow = byShoulder ? this.shoulderRaw : headLine * 0.35;
     // Changing the source (hands found or lost) is not a twist.
-    if (Number.isNaN(this.twistPrev) || this.freeLook || byShoulder !== this.twistByShoulder) this.twistPrev = twistNow;
+    if (Number.isNaN(this.twistPrev) || looking || byShoulder !== this.twistByShoulder) this.twistPrev = twistNow;
     this.twistByShoulder = byShoulder;
     const dTwist = Math.max(-0.5, Math.min(0.5, wrapAngle(twistNow - this.twistPrev)));
     this.twistPrev = twistNow;
@@ -409,7 +421,7 @@ export class BodyInput implements InputSource {
     // keep looking. The board is thrown across the line onto its uphill edge, a hockey stop, and the
     // physics holds it still once it has stopped. A glance does nothing.
     const style = !this.seated && grounded && !this.freeLook;
-    const across = grounded && !this.freeLook && this.lookAhead >= 1 ? Math.min(1, Math.max(0, (Math.abs(gap) - (this.braking > 0 ? BRAKE_LOOK - 20 * DEG : BRAKE_LOOK)) / (20 * DEG))) : 0;
+    const across = grounded && !looking && this.lookAhead >= 1 ? Math.min(1, Math.max(0, (Math.abs(gap) - (this.braking > 0 ? BRAKE_LOOK - 20 * DEG : BRAKE_LOOK)) / (20 * DEG))) : 0;
     this.brakeTime = across > 0 ? this.brakeTime + dt : 0;
     const hard = this.brakeTime > 0.25 ? Math.max(across, this.braking > 0 ? 0.5 : 0) : 0;
     this.braking = hard;
@@ -448,7 +460,7 @@ export class BodyInput implements InputSource {
     f.speed = speed;
     f.frameYaw = frameYaw;
     // In the air there is nothing to steer: the look starts afresh when the board is down again.
-    if (this.freeLook || !grounded) this.gaze.release(dt);
+    if (looking || !grounded) this.gaze.release(dt);
     else {
       this.latest.edge = Math.max(-1, Math.min(1, bodyEdge + this.gaze.update(dt, f, bodyEdge)));
       // Looking right across the slope is a stop, not a turn: a strong turn would have come half round to the look before the brake is on.
