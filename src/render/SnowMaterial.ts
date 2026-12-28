@@ -178,6 +178,16 @@ const NOISE_GLSL = /* glsl */ `
     vec4 n = texelFetch(uCells, ivec2(i) & 255, 0);
     return mix(mix(n.x, n.y, f.x), mix(n.z, n.w, f.x), f.y);
   }
+  // Rock in layers, p = across the beds, along them, height: its beds, the ledges in them, the joints that cut them.
+  // (blocks: from afar each course of ledges is split into blocks, set off against the next, or it is drawn-out streaks)
+  vec3 rockBeds(vec3 p, bool blocks) {
+    float bed = snowNoise(vec2(p.x * 1.05, p.y * 0.16)), ledge = snowNoise(vec2(p.x * 3.4 + bed * 1.8, p.y * 0.45));
+    if (blocks) {
+      float course = floor(p.x * 0.9 + bed * 2.6), split = snowNoise(vec2(p.y * 0.7 + course * 7.3, course * 3.0));
+      ledge = (ledge * 0.55 + split * 0.45) * (0.55 + 0.45 * smoothstep(0.02, 0.10, abs(split - 0.5)));
+    }
+    return vec3(bed, ledge, 1.0 - abs(snowNoise(vec2(p.y * 0.85 + bed * 0.9, p.z * 0.38)) * 2.0 - 1.0));
+  }
   // A crystal somewhere in the cell of size s that holds p, one pixel large (dx, dy: how p moves from
   // pixel to pixel). It flashes when its own facet happens to mirror the sun: h turns as the eye moves.
   float crystal(vec2 p, vec2 dx, vec2 dy, float s, vec3 h) {
@@ -581,10 +591,15 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           vec3 rp = vSnowWorld, side = rockSides(vWorldGeoN);
           float dip = dot(rp.xz, vec2(0.62, 0.78)) * 0.34 + rp.y;
           float strike = dot(rp.xz, vec2(-0.78, 0.62));
-          rockStrata = snowNoise(vec2(dip * 1.05, strike * 0.16));
-          float ledges = snowNoise(vec2(dip * 3.4 + rockStrata * 1.8, strike * 0.45));
-          float joints = 1.0 - abs(snowNoise(vec2(strike * 0.85 + rockStrata * 0.9, rp.y * 0.38)) * 2.0 - 1.0);
-          float micro = rockGrain(rp * 6.3, side);
+          // (what runs along the face, whichever way that looks: a face that runs across the strike showed bare streaks)
+          float along = abs(dot(vWorldGeoN.xz, vec2(0.62, 0.78))) > abs(dot(vWorldGeoN.xz, vec2(-0.78, 0.62))) ? strike : dot(rp.xz, vec2(0.62, 0.78));
+          // (Further off the beds grow with the distance, always a few pixels thick: finer they were hatching, and frayed the snow's edge.)
+          float coarse = max(0.0, log2(length(vViewPosition) / 90.0)), octave = exp2(-floor(coarse));
+          vec3 beds = rockBeds(vec3(dip, coarse < 1.0 ? strike : along, rp.y) * octave, coarse >= 1.0);
+          if (coarse > 0.0) beds = mix(beds, rockBeds(vec3(dip, along, rp.y) * octave * 0.5, true), fract(coarse));
+          rockStrata = beds.x;
+          float ledges = beds.y, joints = beds.z;
+          float micro = mix(rockGrain(rp * 6.3, side), 0.5, smoothstep(90.0, 300.0, length(vViewPosition)));
           #ifdef SNOW_SEA
           // (from the air the fine ledges are far smaller than a pixel: they give way to beds tens of metres thick)
           float rockFar = smoothstep(500.0, 1800.0, length(cameraPosition - vSnowWorld));
