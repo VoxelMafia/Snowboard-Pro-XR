@@ -16,7 +16,7 @@ export const CANYON_LINE: LineDef = {
     { part: 'split', name: 'The Gorge', seen: 6.5, ways: [
       { kind: 'calm', level: 'under', path: [[1288, 0], [1400, -6], [1540, -6], [1600, -0.6], [1750, -0.6], [1800, -5], [1866, -21]], firm: [[1305, 1400]] },
       { kind: 'big', level: 'over', path: [[1288, 0], [1370, -32], [1530, -29], [1590, -36], [1780, -36], [1806, -34], [1866, -21]] },
-      { kind: 'wild', level: 'over', path: [[1288, 0], [1350, 20], [1380, 24], [1450, 22], [1540, -10], [1600, -34], [1780, -35], [1806, -34], [1866, -21]] },
+      { kind: 'wild', level: 'over', path: [[1288, 0], [1350, 24], [1380, 24.5], [1450, 21.5], [1540, -10], [1600, -34], [1780, -35], [1806, -34], [1866, -21]] },
     ] },
     { part: 'leg', way: { kind: 'calm', path: [[1866, -21], [2010, -21], [2050, -13], [2085, -13]] } },
     // Between the two tunnels, up through the roof of the right one, or through the left one.
