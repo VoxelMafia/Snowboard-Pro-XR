@@ -16,7 +16,9 @@ export class DesktopController implements InputSource {
   /** Mouse look: the gaze steers, exactly as the head does in the headset. */
   readonly gaze = new GazeSteer();
   private gazeFrame: GazeFrame | null = null;
-  private dropIn = false;
+  /** Setting off from the standing start by itself: over the nose 1, over the tail -1, not 0. And how the keys and the stick leaned the step before. */
+  private dropIn = 0;
+  private leaned = 0;
   /** Xbox-style pad: it takes over from the keys when touched, and they from it. */
   readonly pad = new GamepadRider();
   /** Toe-side sign: +1 regular. Flip for goofy stance mapping. */
@@ -36,7 +38,20 @@ export class DesktopController implements InputSource {
   setGaze(frame: GazeFrame | null): void { this.gazeFrame = frame; }
 
   /** Briefly turn the board downhill when pointer lock is acquired from the standing start. */
-  setDropIn(on: boolean): void { this.dropIn = on; }
+  setDropIn(on: boolean): void { this.dropIn = on ? 1 : 0; }
+
+  /**
+   * A tap is enough to set off: the board needs 0.4 s to swing round, and a W or a stick let go before that left the rider
+   * standing half turned. (Only what is pressed while they stand: a W still held from the ride before does not count.)
+   */
+  private setOff(): void {
+    const pad = this.pad.pad?.axes, x = pad?.[0] ?? 0, y = pad?.[1] ?? 0;
+    const lean = this.keys.lean || (Math.abs(y) > 0.5 && Math.abs(y) > Math.abs(x) ? -Math.sign(y) : 0);
+    const st = this.pad.ride?.state;
+    if (st && !st.holding) this.dropIn = 0;
+    else if (st && lean !== 0 && lean !== this.leaned) this.dropIn = lean;
+    this.leaned = lean;
+  }
 
   private press(code: string): void {
     this.keys.down(code);
@@ -79,6 +94,7 @@ export class DesktopController implements InputSource {
     const gazeEdge = look ? this.gaze.update(dt, this.gazeFrame!, out.edge) : this.gaze.release(dt);
     if (out.grab === 0) out.edge = Math.max(-1, Math.min(1, out.edge + gazeEdge * (1 - this.keys.braking)));
     this.pad.apply(dt, out);
+    this.setOff();
   }
 
   /** True while the given key is down (e.g. 'KeyR' restart). Edge-trigger handled by caller. */

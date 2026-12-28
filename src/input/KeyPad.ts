@@ -33,6 +33,8 @@ const CARVE = 0.74, DEEPEN = 0.9;
 const STRONG_CARVE = 0.8, STRONG_DEEPEN = 0.6, PUSH = 4.5, BACK = 8, STRONG_PUSH = 6.3, STRONG_BACK = 9.5;
 /** In the crouch a short press still steers (below where the stick winds a spin); held this long it winds: pressed in the crouch, or brought into it from a turn. */
 const STEER_ONLY = 0.52, WIND = 0.15, WIND_TURN = 0.45;
+/** A key tapped so shortly that it was up again before the ride looked (a slow picture) still counts for one step, if that comes within this many ms. */
+const TAP_COUNTS = 300;
 /** Seconds in the air before the hands go down, and before the snow when they let go. */
 const GRAB_FROM = 0.12, GRAB_UNTIL = 0.2;
 
@@ -44,6 +46,9 @@ export class KeyPad {
   strong = true;
   private readonly held = new Set<string>();
   private readonly roles = new Map<string, Role>();
+  /** Pressed since the last step; and those of them let go again since, with the time. */
+  private readonly unseen = new Set<string>();
+  private readonly tapped = new Map<string, number>();
   private last: 'grab' | 'feet' = 'grab';
   private x = 0;
   private side = 0;
@@ -64,13 +69,17 @@ export class KeyPad {
   moment: SlamMoment | null = null;
   private readonly eaten = new Set<string>();
 
-  has(code: string): boolean { return this.held.has(code); }
+  has(code: string): boolean { return this.held.has(code) && !this.tapped.has(code); }
+  /** Forward 1, back -1, neither 0: what W and S ask for in this step. */
+  lean = 0;
 
   down(code: string): void {
+    if (this.tapped.has(code)) this.release(code);
     if (this.held.has(code) || this.eaten.has(code)) return; // (the keyboard repeats a held key)
     const face = MOMENT_KEYS.indexOf(code);
     if (face >= 0 && this.moment?.guarded) { this.eaten.add(code); this.moment.press(face); return; }
     this.held.add(code);
+    this.unseen.add(code);
     if (code === 'KeyE' || code === RIGHT_MOUSE) this.last = 'grab';
     else if (code === 'KeyF') this.last = 'feet';
     const way = WAYS[code];
@@ -80,14 +89,28 @@ export class KeyPad {
   }
 
   up(code: string): void {
-    this.held.delete(code);
     this.eaten.delete(code);
+    if (this.unseen.has(code)) this.tapped.set(code, performance.now()); else this.release(code);
+  }
+
+  private release(code: string): void {
+    this.held.delete(code);
     this.roles.delete(code);
+    this.unseen.delete(code);
+    this.tapped.delete(code);
+  }
+
+  /** The keys tapped since the last step, let go now; `old`: only those tapped too long ago to count (nobody rode meanwhile). */
+  private endTaps(old: boolean): void {
+    const now = performance.now();
+    this.tapped.forEach((at, code) => { if (!old || now - at > TAP_COUNTS) this.release(code); });
   }
 
   /** Every key let go (the menu came up, the window lost the keyboard: their release is never heard). */
   letGo(): void {
     this.held.clear();
+    this.unseen.clear();
+    this.tapped.clear();
     this.eaten.clear();
     this.roles.clear();
   }
@@ -118,8 +141,9 @@ export class KeyPad {
     b.pressed = v > 0.5;
   }
 
-  /** The pad for this step. `forward`: lean down the hill whatever is pressed (the drop-in of a click). */
-  step(dt: number, ride: PadRide | null, forward: boolean): void {
+  /** The pad for this step. `start`: lean onto the nose (1) or the tail (-1) whatever is pressed (setting off after a click or a tap). */
+  step(dt: number, ride: PadRide | null, start: number): void {
+    if (this.tapped.size > 0) this.endTaps(true);
     const st = ride?.state, rail = !!st?.rail;
     const air = !!st && !st.grounded && !st.holding && !rail, airTime = air ? st.airTime : 0;
     const grab = this.grabHeld, feet = this.held.has('KeyF'), crouch = this.held.has('Space');
@@ -129,7 +153,7 @@ export class KeyPad {
       if (r === 'grab' && !grab || r === 'feet' && !feet) this.roles.set(CODES[i]!, 'move');
     }
 
-    const side = this.axis('move', 'left', 'right'), lean = forward ? 1 : this.axis('move', 'down', 'up');
+    const side = this.axis('move', 'left', 'right'), lean = start || (this.lean = this.axis('move', 'down', 'up'));
     const snowCrouch = crouch && !air && !rail;
     if (side !== this.side) { this.sideTime = 0; this.windLeft = WIND; } else this.sideTime += dt;
     if (snowCrouch && !this.crouched && side !== 0) this.windLeft = this.sideTime < WIND ? WIND : WIND_TURN;
@@ -166,6 +190,8 @@ export class KeyPad {
     this.set(PAD.A, crouch ? 1 : 0);
     this.brake = !this.held.has('KeyQ') ? 0 : Math.min(1, Math.max(0.35, this.brake + dt / 0.6));
     this.set(PAD.LT, this.brake);
+    this.unseen.clear();
+    if (this.tapped.size > 0) this.endTaps(false);
   }
 
   /** How hard the brake is on, 0..1. */
