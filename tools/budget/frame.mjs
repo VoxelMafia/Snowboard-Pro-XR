@@ -2,6 +2,8 @@
 // A whole frame while riding on autopilot: how long, and where the riding thread spends it.
 // free: no frame limit (the time between frames is then what one frame costs: script + drawing + graphics card).
 // LONG=<ms> in the environment: from which length a frame is listed with what ran in it (40).
+// WHO=<name,name> in the environment: for each of these functions, who calls it and what that costs a frame.
+// SLOW=<n> in the environment: the page's processor n times slower from the ride on (a headset's is about 4 times slower than the PC's); the times the profile prints are then the slowed ones.
 // Prints frame times, frames over 25 / 50 ms with what ran in them, busy share of the riding thread, and the functions that take most.
 import { serve, launch } from '../loop/browser.mjs';
 const [dist, q = '', secs = '40', size = '1920x1080', mode = 'free', ride = 'ride'] = process.argv.slice(2), [w, h] = size.split('x').map(Number);
@@ -15,7 +17,7 @@ await p.addInitScript(() => { window.__sent = 0; window.__sends = 0; const P = W
 await p.goto(`http://localhost:${srv.address().port}/?dream=0&menu=0&score=0&weather=0&view=third${ride === 'ride' ? '&autopilot&avy=1&car=1' : ''}&${q}`);
 await p.waitForFunction(() => window.__game && !document.getElementById('start'), null, { timeout: 180000 });
 await p.waitForTimeout(15000);
-const c = await p.context().newCDPSession(p); await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 500 }); await c.send('Profiler.start');
+const c = await p.context().newCDPSession(p); if (process.env.SLOW) await c.send('Emulation.setCPUThrottlingRate', { rate: +process.env.SLOW }); await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 500 }); await c.send('Profiler.start');
 const at0 = await p.evaluate(() => performance.now());
 import os from 'node:os';
 const cpuNow = () => { let idle = 0, all = 0; for (const c of os.cpus()) { for (const k in c.times) all += c.times[k]; idle += c.times.idle; } return [idle, all]; };
@@ -43,6 +45,10 @@ profile.samples.forEach((id, i) => { const dt = profile.timeDeltas[i] / 1000; tt
   if (nm === '(idle)') return; busy += dt; if (nm === '(garbage collector)') gc += dt;
   self.set(nm, (self.get(nm) ?? 0) + dt); const seen = new Set(); for (let k = id; k !== undefined; k = par.get(k)) seen.add(nameOf(by.get(k))); for (const s of seen) incl.set(s, (incl.get(s) ?? 0) + dt);
   const wi = r.big.findIndex(([a, z]) => tt - base > a && tt - base < z); if (wi >= 0) { C[wi] += dt; WS[wi].set(nm, (WS[wi].get(nm) ?? 0) + dt); for (const s of seen) W[wi].set(s, (W[wi].get(s) ?? 0) + dt); } });
+// WHO: for each named function the time it takes with all it calls, split by who called it (its outermost call on the stack, and the three names above).
+const who = (process.env.WHO ?? '').split(',').filter(Boolean).map((fn) => [fn, new Map()]);
+if (who.length) profile.samples.forEach((id, i) => { const dt = profile.timeDeltas[i] / 1000, stack = []; for (let k = id; k !== undefined; k = par.get(k)) stack.push(nameOf(by.get(k)));
+  for (const [fn, m] of who) { const at = stack.lastIndexOf(fn); if (at < 0) continue; const key = stack.slice(at + 1, at + 4).join(' < '); m.set(key, (m.get(key) ?? 0) + dt); } });
 const skip = /^\(root\)|^\(program\)$|^$/;
 const top = (m, n, per) => [...m].filter(([k]) => !skip.test(k)).sort((a, c) => c[1] - a[1]).slice(0, n).map(([k, v]) => `${k} ${(v / per).toFixed(2)}`).join(', ');
 const bigs = r.big.map(([a, z, at2, sd], i) => ({ at2, sd, t: z, ms: z - a, at: (a - r.t0) / 1000, m: W[i], ms2: WS[i], cpu: C[i] })); delete r.big; const ev = r.ev, T0 = r.t0; delete r.ev; delete r.t0;
@@ -52,6 +58,7 @@ console.log('  ms a frame, with all it calls:', top(incl, 28, r.frames));
 console.log('  ms a frame, itself:', top(self, 22, r.frames));
 { const v = load.map((l) => l[1]).sort((x, y) => x - y); console.log(`  whole PC busy (all cores, this browser included): median ${Math.round(v[v.length >> 1])}%, highest ${Math.round(v[v.length - 1])}%`); }
 console.log('  what happened (seconds into the ride: state, shader programs, where):', ev.map((e) => `${e[0]}: ${e[1]} ${e[2]}p ${e[3]}`).join(' | '));
+for (const [fn, m] of who) console.log(`  who calls ${fn} (ms a frame): ` + [...m].sort((x, y) => y[1] - x[1]).slice(0, 12).map(([k, v]) => `${(v / r.frames).toFixed(3)} ${k}`).join(' | '));
 bigs.sort((x, y) => y.ms - x.ms);
 for (const g of bigs.slice(0, 14)) console.log(`  long frame ${g.ms.toFixed(0)} ms at ${g.at.toFixed(1)} s (${g.at2}, whole PC ${busyAt(g.t)}% busy, ${(g.sd / 1e6).toFixed(2)} MB sent to the card), riding thread worked ${g.cpu.toFixed(0)} ms:`, top(g.m, 16, 1), '| itself:', top(g.ms2, 6, 1));
 await b.close(); srv.close(); process.exit(0);

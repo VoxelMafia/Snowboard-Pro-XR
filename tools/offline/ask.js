@@ -7,7 +7,10 @@
   if (!sw?.controller || (location.protocol !== 'https:' && !/[?&]pwa\b/.test(location.search))) return;
   window.newest = (async () => {
     const reg = await sw.getRegistration(BASE), before = reg?.active;
-    await reg?.update();
+    // Asked by registering again, with the other of two settings that mean the same to a worker without imports: only a
+    // changed one asks the server. reg.update() is what this looks like, but Chrome leaves that until it has finished
+    // starting itself, 20 s and more after it was opened (2026-12-28).
+    if (reg) await sw.register(`${BASE}sw.js`, { scope: BASE, updateViaCache: reg.updateViaCache === 'none' ? 'imports' : 'none' });
     // (few and small files may be here already; and the worker that ends all this, retire.js, waits for nobody)
     const worker = reg?.installing ?? reg?.waiting ?? (reg?.active === before ? null : reg.active);
     if (worker) window.newer = new Promise((done) => {

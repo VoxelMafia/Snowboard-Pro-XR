@@ -17,6 +17,7 @@ import type { World } from '../terrain/MountainWorld';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
 import type { Comfort } from '../vr/Comfort';
 import type { XRMode } from '../vr/XRMode';
+import { DARE, type Notice } from './Dares';
 import { DESKTOP } from './Desktop';
 import type { Ride } from './Ride';
 
@@ -33,13 +34,15 @@ export interface HeliMenuDeps {
   /** Rolling again where the rider is, turned so far off the fall line, at this speed. */
   backOnBoard: (turn: number, speed: number) => void;
   callMenu: () => void;
+  /** The ride that ended here, to send to a friend (null: none), and its link copied: what to say about that. */
+  dares: { readonly fresh: boolean; readonly own: Notice | null }; keepBest: () => void; copyLast: () => Promise<string>;
   /** A run from one of the peaks. */
   rideFrom: (peak: HeliPeak) => void;
 }
 
 /** The helicopter that hovers behind the menu and waits on the way down; stopped beside it, the menu opens (in the headset: its board). */
 export function makeHeliMenu(deps: HeliMenuDeps) {
-  const { ride, physics, flow, foot, world, spline, day, camera, origin, xr, comfort, settings, menu, framing, saver, carSave, heli, heliStop, heliBoard, heliRide, takeHeli, backOnBoard, callMenu, rideFrom } = deps;
+  const { ride, physics, flow, foot, world, spline, day, camera, origin, xr, comfort, settings, menu, framing, saver, carSave, heli, heliStop, heliBoard, heliRide, takeHeli, backOnBoard, callMenu, rideFrom, dares, keepBest, copyLast } = deps;
   /** The pull-out it was last sent to. */
   let heliLot: HeliStop['lot'] = null;
   /** It hovers beside the start while the menu is up there, and climbs away as the ride begins. */
@@ -69,6 +72,7 @@ export function makeHeliMenu(deps: HeliMenuDeps) {
   /** The rider has stopped beside it. */
   function stopAtHeli(): void {
     ride.atHeli = true;
+    keepBest();
     if (!xr.active) { callMenu(); if (ride.mouse) document.exitPointerLock(); return; }
     xr.choosing = true;
     xr.takeChoice();
@@ -94,12 +98,16 @@ export function makeHeliMenu(deps: HeliMenuDeps) {
     if (xr.takeChoice()) heliBoard.take();
   }
   /** The headset's menu: the ride goes on, or somewhere else. */
-  function showBoard(at = 0): void {
+  function showBoard(at = 0, said = ''): void {
     const now = settings.now, tracks = menu.trackSource, lines: Line[] = [
       { text: 'Keep riding', run: () => { closeBoard(); leaveHeli(); } },
       { text: 'Fly the helicopter', run: () => { closeBoard(); takeHeli(); } },
       { text: 'New run from the summit', run: () => { closeBoard(); if (flow.restart()) comfort.blink(); } },
     ];
+    if (dares.fresh) {
+      const dareAt = lines.length;
+      lines.push({ text: DARE, value: said || dares.own!.title, run: () => void copyLast().then((s) => { if (heliBoard?.open) showBoard(dareAt, s || 'Saved in the menu'); }) });
+    }
     if (tracks) lines.push({ text: 'Tracks', run: showTracks });
     if (world.shape) lines.push({ text: 'Peaks', run: showPeaks });
     const radioAt = lines.length;

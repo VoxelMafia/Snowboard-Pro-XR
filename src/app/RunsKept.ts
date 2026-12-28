@@ -5,7 +5,10 @@ import { browserStore } from '../flow/DreamPolicy';
 import type { LivingWorld } from '../living/LivingWorld';
 import { forgetAllTracks, forgetOldTracks } from '../living/TrackMemory';
 import type { SnowboardPhysics } from '../physics/SnowboardPhysics';
-import { BestRun, forgetAllRuns, forgetOldRuns } from '../progress/BestRun';
+import { BestRun, forgetAllRuns, forgetOldRuns, KEY } from '../progress/BestRun';
+import { LastRun, type Spot } from '../progress/LastRun';
+import { groundPrint } from '../campaign/OpenDare';
+import type { PassRoads } from '../progress/Roads';
 import type { BestTrack } from '../render/BestTrack';
 import { GRAB_KINDS } from '../render/CrewModel';
 import { GhostRiders } from '../render/GhostRiders';
@@ -16,43 +19,53 @@ import type { SlopeSpline } from '../terrain/SlopeSpline';
 import type { TrickTracker } from '../training/TrickTracker';
 import type { QualityProfile } from '../vr/QualityProfile';
 import { trackKey, type Dares } from './Dares';
+import type { Rivalry } from './Rivalry';
 import type { Ride } from './Ride';
 import { runsFrom } from './WhichMountain';
 
 export interface RunsKeptDeps {
-  params: URLSearchParams; seed: number; quality: QualityProfile; spline: SlopeSpline; terrain: ChunkGenerator; features: FeaturePlacer;
+  params: URLSearchParams; seed: number; quality: QualityProfile; spline: SlopeSpline; terrain: ChunkGenerator; features: FeaturePlacer; roads: PassRoads;
   scene: THREE.Scene; camera: THREE.Camera; trailMap: TrailMap; physics: SnowboardPhysics; ride: Ride;
   /** The mountain with every face; `asBefore`: where its snow is still that of the old slope. */
   shape: { asBefore(s: number, l: number): boolean } | null;
   bestTrack: BestTrack;
   /** A tool rides: its runs are not kept. */
   toolRides: boolean;
+  /** The rider is on the board and rides it themself: not flying, driving, walking, up a lift, or watching the dream line. */
+  onBoard: () => boolean;
   // Made later than this:
-  tricks: () => TrickTracker; campaign: () => Campaign; dares: () => Dares; living: () => LivingWorld | null; rememberRide: () => boolean;
+  tricks: () => TrickTracker; campaign: () => Campaign; dares: () => Dares; rivalry: () => Rivalry; living: () => LivingWorld | null; rememberRide: () => boolean;
 }
 
 /** The best runs from each start and on each track: kept, and there again as ghosts and as a track in the snow. */
 export function makeRunsKept(deps: RunsKeptDeps) {
-  const { params, seed, quality, spline, terrain, features, scene, camera, trailMap, physics, ride, shape, bestTrack, toolRides, tricks, campaign, dares, living, rememberRide } = deps;
+  const { params, seed, quality, spline, terrain, features, roads, scene, camera, trailMap, physics, ride, shape, bestTrack, toolRides, tricks, campaign, dares, rivalry, living, rememberRide, onBoard } = deps;
   try { forgetOldRuns(localStorage); forgetOldTracks(localStorage); } catch { /* no storage: nothing kept anyway */ }
   const bestRun = new BestRun(browserStore());
   /** Every kept best run rides along as a ghost, waiting with the rider at the start; the few nearest in sight are drawn. */
   const ghosts = new GhostRiders(spline, terrain, quality.name === 'desktop');
   ghosts.builtSnow = (s, l) => {
-    // (built up, or a giant whose lip was lowered)
-    const f = terrain.ask(s, l) ? features.kickerAt(s, l) : null;
-    return f && (f.land || f.sculpt) ? terrain.heightLocal(s, l) : NaN;
+    if (!terrain.ask(s, l)) return NaN;
+    // (built up, a giant whose lip was lowered, or a road that was opened below a jump)
+    const f = features.kickerAt(s, l);
+    return (f && (f.land || f.sculpt)) || roads.changed(s, l) ? terrain.heightLocal(s, l) : NaN;
   };
   // The headset's crew is a lighter cut of the same body: buckles, laces and folds nobody sees at their distance.
   void ghosts.dress();
   ghosts.view = camera;
   ghosts.floor = (s, l, y) => (features.tunnels.onSystem(s, l) ? features.tunnels.floorUnder(s, l, y + 1.5, terrain.heightLocal(s, l)) : NaN);
   scene.add(ghosts.group);
+  /** What the free mountain's kept runs from `at` go by, as a number; null: trial snow that a friend's page does not have. */
+  const openPrint = (at: Spot): number | null => (trialName(trialsFrom(params)) ? null : groundPrint(KEY + runsFrom(seed, !!shape, { s: 0, l: at.l }).replace(/\..*$/, '')));
+  const lastRun = new LastRun(browserStore(), (r) => r.ground === (r.track === null ? openPrint(r.start) : dares().print(r.track)));
+  /** The ride just ridden is kept; `ground`: that of the ride that begins at `at` on the free mountain. */
+  const follow = (at: Spot, score: number): void => { const ground = openPrint(at); if (ground === null || toolRides && !params.has('count')) lastRun.start = null; else lastRun.begin(at, null, ground, score); };
   const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0, crashed: false };
   return {
-    bestRun, ghosts,
-    /** The run so far, if it is one of the best. */
+    bestRun, ghosts, lastRun, openPrint,
+    /** The run so far: if it is one of the best, and as the last one ridden. */
     keep(): void {
+      lastRun.stop(campaign().track ? campaign().ghostScore(tricks().score) : undefined);
       if (!ride.jumped && !toolRides) bestRun.keep(campaign().ghostScore(tricks().score));
       if (!ride.jumped && rememberRide()) living()?.memory?.keep();
     },
@@ -65,10 +78,12 @@ export function makeRunsKept(deps: RunsKeptDeps) {
       const toBeat = bestRun.begin(run, earlier, track ? dares().print(track) : undefined);
       living()?.begin(run, earlier);
       // (a friend's run from a link rides alone, in place of one's own)
-      const rival = campaign().dared;
-      bestTrack.show(rival?.run ?? toBeat[0] ?? null);
+      const rival = campaign().dared, open = track || campaign().party.online ? null : dares().begin(at);
+      if (track) lastRun.begin(at, track, dares().print(track)); else follow(at, 0);
+      rivalry().begin(open, at);
+      bestTrack.show(rival?.run ?? open?.run ?? toBeat[0] ?? null);
       trailMap.clear(); // fresh snow: no track of the last run lies ahead of anyone
-      ghosts.show(rival ? [rival.run] : toBeat, at.s, at.l, rival?.name);
+      if (open) ghosts.show([open.run], at.s, at.l, open.name, false); else ghosts.show(rival ? [rival.run] : toBeat, at.s, at.l, rival?.name);
     },
     /** Once a picture while the run is on: where the rider is and what they do. */
     record(): void {
@@ -85,11 +100,17 @@ export function makeRunsKept(deps: RunsKeptDeps) {
       rideSample.grab = s.grabKind ? GRAB_KINDS.indexOf(s.grabKind) + 1 : 0;
       rideSample.rail = s.rail ? (s.rail.style === 'boardslide' ? 2 : 1) : 0;
       if (!ride.jumped) bestRun.record(rideSample);
+      if (!onBoard()) return;
+      const { score } = tricks();
+      // (at the top of a lift, off the snowmobile, beside a friend, over a ridge: another ride begins there)
+      if (!campaign().track && lastRun.leapt(rideSample)) { lastRun.stop(); follow({ s: ride.s, l: ride.l }, score); }
+      lastRun.record(rideSample, score);
     },
     /** Settings > Reset ghosts: every kept run and remembered track goes; scores and progress stay. */
     forget(): void {
       try { forgetAllRuns(localStorage); forgetAllTracks(localStorage); } catch { /* no storage: nothing kept */ }
       bestRun.forget();
+      lastRun.forget();
       const memory = living()?.memory;
       if (memory) memory.lines = [];
       ghosts.show([], ride.start.s, ride.start.l);
