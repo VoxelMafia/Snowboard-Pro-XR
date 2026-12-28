@@ -35,6 +35,8 @@ export const HEIGHTS: readonly number[] = [1.5, 1.3, 1.1, 0.8], RAMP = 14, POW =
 export const GROWN: readonly number[] = [10, 14, 18, 20, 22, 24, 26, 28, 30, 32, 34], GROWN_INTO: readonly number[] = [10, 12, 14, 15, 16.5, 18, 19.5, 22, 24, 26, 28], CLEAR_AT = 14, LAND_OFF = 2.5, LAND_MOST = 78, SHORTEST = 24;
 /** No popper stays lower than this, m, where riders of the usual speeds (the first USUAL of GROWN) come down whole: faster ones, on a face so broken that nothing takes them softly, have less of a flight off a low one but no better landing. */
 const LEAST = 2.2, USUAL = 5;
+/** How much harder than down the middle a rider LAND_OFF metres aside may come down off one that was left low otherwise. */
+const STEEP_ASIDE = 1.35;
 /** Heights tried for a kicker into a tunnel, m, and the room a rider needs under its roof as they fly in. */
 const INTO_MOUTH: readonly number[] = [2.4, 2.1, 1.8, 1.5, 1.2], HEADROOM = 2.3;
 export const LAND_EDGES: readonly number[] = [10, 8.5, 7, 6, 5, 4, 3.25], LAND_BANK = 0.5, LAND_TOP = 3.4;
@@ -430,8 +432,11 @@ function grow(fp: FeaturePlacer, b: number, f: Feature, flow: readonly Feature[]
   };
   const y = snow(l), aside = [snow(l - LAND_OFF), snow(l + LAND_OFF)], cp = Math.cos(fp.pitchAt(lip)), most = Math.min(LAND_TOP, LAND_BANK * edge);
   const made = shapeLanding(y, aside, cp, lip, RAMP, Math.max(LEAST, f.height), room, most, GROWN, GROWN_INTO, CLEAR_AT, next - 6)
-    ?? shapeLanding(y, aside, cp, lip, RAMP, f.height, room, most, GROWN.slice(0, USUAL), GROWN_INTO, 0, 0, LEAST);
+    ?? shapeLanding(y, aside, cp, lip, RAMP, f.height, room, most, GROWN.slice(0, USUAL), GROWN_INTO, 0, 0, LEAST)
+    // (where the hill is steep close beside its middle no snow heaped on it helps: on the bare hill then, and only who rides past its edge comes down hard)
+    ?? shapeLanding(y, aside, cp, lip, RAMP, f.height, 0, 0, GROWN.slice(0, USUAL), GROWN_INTO, 0, 0, LEAST, STEEP_ASIDE);
   if (!made) return;
+  f.grown = true;
   f.height = made.height; f.rampPow = made.pow;
   if (!made.land.length) return;
   f.land = made.land; f.landEdge = edges; f.bareLength = f.length;
@@ -453,7 +458,7 @@ function growInto(fp: FeaturePlacer, b: number, f: Feature): void {
   for (const H of INTO_MOUTH) {
     if (H <= f.height) return;
     const a = Math.atan(run + (2 * H) / (RAMP * cp)) + 0.09;
-    if (GROWN.every((v) => y0 + H + x * Math.tan(a) - (4.905 * x * x) / (v * Math.cos(a)) ** 2 < roof)) { f.height = H; f.rampPow = 2; return; }
+    if (GROWN.every((v) => y0 + H + x * Math.tan(a) - (4.905 * x * x) / (v * Math.cos(a)) ** 2 < roof)) { f.height = H; f.rampPow = 2; f.grown = true; return; }
   }
 }
 
