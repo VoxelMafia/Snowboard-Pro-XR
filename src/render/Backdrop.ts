@@ -386,7 +386,7 @@ function bluntNeedles(pos: Float32Array, rings: number, segments: number): void 
  * serrated arêtes, ray-marched cast mountain shadows, couloir snow chutes, valley timberline and
  * layered valley mist. `segments` sets angular resolution; desktop also gets finer rings & octaves.
  */
-export function makeBackdrop(seed: number, segments: number, colors: BackdropColors): THREE.Mesh {
+function rangeOf(seed: number, segments: number, sunDir: THREE.Vector3): THREE.BufferGeometry {
   const detail = segments >= 512;
   const rings = Math.max(28, Math.round(segments / (detail ? 7.2 : 8)));
   const nv = (rings + 1) * (segments + 1);
@@ -429,7 +429,7 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
 
   // Bake per-vertex sun self-shadowing, sky ambient occlusion, and multi-scale couloir/arete curvature.
   const shade = new Float32Array(nv * 3);
-  const sx = colors.sunDir.x, sy = colors.sunDir.y, sz = colors.sunDir.z;
+  const sx = sunDir.x, sy = sunDir.y, sz = sunDir.z;
   const stride = segments + 1;
   const steps = detail ? 12 : 7;
 
@@ -524,7 +524,12 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
   g.setAttribute('normal', new THREE.BufferAttribute(nrmAll, 3));
   g.setAttribute('aShade', new THREE.BufferAttribute(shadeAll, 3));
   g.setIndex(new THREE.BufferAttribute(idxAll, 1));
+  return g;
+}
 
+/** The range, and later `raise` for its shape: a quarter of a second's work, which nothing else at the start has to wait for. */
+export function planBackdrop(seed: number, segments: number, colors: BackdropColors): { mesh: THREE.Mesh; raise(): void } {
+  const detail = segments >= 512;
   const mat = new THREE.ShaderMaterial({
     vertexShader: VERT,
     fragmentShader: FRAG,
@@ -542,12 +547,23 @@ export function makeBackdrop(seed: number, segments: number, colors: BackdropCol
       uVeil: colors.veil ?? { value: 0 },
     },
   });
-  const m = new THREE.Mesh(g, mat);
+  const m = new THREE.Mesh(new THREE.BufferGeometry(), mat);
   m.frustumCulled = false;
-  drawInView(m);
-  inFarDepths(m);
   m.renderOrder = -5;
   const { uSunDir, uSunCol, uSkyCol, uHaze, uVeil } = mat.uniforms as Record<string, THREE.IUniform>;
-  m.add(crestSnow(crests(posAll, detail ? 24 : 8, detail ? 0.15 : 0.4), R0, { uSunDir: uSunDir!, uSunCol: uSunCol!, uSkyCol: uSkyCol!, uHaze: uHaze!, uVeil: uVeil!, uTime: colors.time ?? { value: 0 } }));
-  return m;
+  return {
+    mesh: m,
+    raise(): void {
+      m.geometry = rangeOf(seed, segments, colors.sunDir);
+      drawInView(m);
+      inFarDepths(m); // (after it: it wraps what drawInView sets)
+      m.add(crestSnow(crests(m.geometry.getAttribute('position').array as Float32Array, detail ? 24 : 8, detail ? 0.15 : 0.4), R0, { uSunDir: uSunDir!, uSunCol: uSunCol!, uSkyCol: uSkyCol!, uHaze: uHaze!, uVeil: uVeil!, uTime: colors.time ?? { value: 0 } }));
+    },
+  };
+}
+
+export function makeBackdrop(seed: number, segments: number, colors: BackdropColors): THREE.Mesh {
+  const { mesh, raise } = planBackdrop(seed, segments, colors);
+  raise();
+  return mesh;
 }

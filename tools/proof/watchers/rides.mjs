@@ -147,8 +147,9 @@ async function watch(ctx, place) {
   // --- The same again: here, and on a mountain laid out from below ---
   if (done.length) {
     const o = { ...done[0].o, once: false, seconds: 25, mark: 12 }, a = run(o), b = run(o);
+    // (with its walls, as the game's mountain thread hands a section over: rock that is not laid out yet is not there for the rider)
     const g2 = R.makeGround(tamper), b0 = g2.features.bandOf(o.from.l), k0 = Math.floor(o.from.s / 260);
-    for (let k = k0 + 3; k >= k0; k--) for (let q = b0 + 1; q >= b0 - 1; q--) g2.features.section(k, q);
+    for (let k = k0 + 3; k >= k0; k--) for (let q = b0 + 1; q >= b0 - 1; q--) { g2.features.section(k, q); g2.features.iceWalls(k, q); }
     const c = R.ride(g2, { limits: LIMITS, ...o, seconds: 12 });
     for (const [kind, x, y] of [['chance', a, b], ['order', a, c]]) {
       if (found.has('rides/chance')) break;

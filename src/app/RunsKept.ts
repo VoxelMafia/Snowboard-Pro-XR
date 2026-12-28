@@ -9,10 +9,9 @@ import { BestRun, forgetAllRuns, forgetOldRuns, KEY } from '../progress/BestRun'
 import { LastRun, type Spot } from '../progress/LastRun';
 import { groundPrint } from '../campaign/OpenDare';
 import type { PassRoads } from '../progress/Roads';
-import { BestTrack } from '../render/BestTrack';
+import type { BestTrack } from '../render/BestTrack';
 import { GRAB_KINDS } from '../render/CrewModel';
 import { GhostRiders } from '../render/GhostRiders';
-import { bindBestTrack } from '../render/SnowMaterial';
 import type { TrailMap } from '../render/TrailMap';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { FeaturePlacer } from '../terrain/FeaturePlacer';
@@ -29,6 +28,7 @@ export interface RunsKeptDeps {
   scene: THREE.Scene; camera: THREE.Camera; trailMap: TrailMap; physics: SnowboardPhysics; ride: Ride;
   /** The mountain with every face; `asBefore`: where its snow is still that of the old slope. */
   shape: { asBefore(s: number, l: number): boolean } | null;
+  bestTrack: BestTrack;
   /** A tool rides: its runs are not kept. */
   toolRides: boolean;
   /** The rider is on the board and rides it themself: not flying, driving, walking, up a lift, or watching the dream line. */
@@ -39,19 +39,16 @@ export interface RunsKeptDeps {
 
 /** The best runs from each start and on each track: kept, and there again as ghosts and as a track in the snow. */
 export function makeRunsKept(deps: RunsKeptDeps) {
-  const { params, seed, quality, spline, terrain, features, roads, scene, camera, trailMap, physics, ride, shape, toolRides, tricks, campaign, dares, rivalry, living, rememberRide, onBoard } = deps;
-  // The highest-scoring run from this start stays in the snow as an older, half-filled track.
-  const bestTrack = new BestTrack();
-  bindBestTrack(bestTrack);
+  const { params, seed, quality, spline, terrain, features, roads, scene, camera, trailMap, physics, ride, shape, bestTrack, toolRides, tricks, campaign, dares, rivalry, living, rememberRide, onBoard } = deps;
   try { forgetOldRuns(localStorage); forgetOldTracks(localStorage); } catch { /* no storage: nothing kept anyway */ }
   const bestRun = new BestRun(browserStore());
   /** Every kept best run rides along as a ghost, waiting with the rider at the start; the few nearest in sight are drawn. */
   const ghosts = new GhostRiders(spline, terrain, quality.name === 'desktop');
   ghosts.builtSnow = (s, l) => {
     if (!terrain.ask(s, l)) return NaN;
-    // (built up, a giant whose lip was lowered, or a road that was opened below a jump)
+    // (built up, with a landing or without, a giant whose lip was lowered, or a road that was opened below a jump)
     const f = features.kickerAt(s, l);
-    return (f && (f.land || f.sculpt)) || roads.changed(s, l) ? terrain.heightLocal(s, l) : NaN;
+    return (f && (f.land || f.grown || f.sculpt)) || roads.changed(s, l) ? terrain.heightLocal(s, l) : NaN;
   };
   ghosts.open = (s, l, y) => {
     if (!features.tunnels.caveAt(s, l) || !terrain.ask(s, l)) return false;
@@ -70,7 +67,7 @@ export function makeRunsKept(deps: RunsKeptDeps) {
   const follow = (at: Spot, score: number): void => { const ground = openPrint(at); if (ground === null || toolRides && !params.has('count')) lastRun.start = null; else lastRun.begin(at, null, ground, score); };
   const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0, crashed: false };
   return {
-    bestRun, bestTrack, ghosts, lastRun, openPrint,
+    bestRun, ghosts, lastRun, openPrint,
     /** The run so far: if it is one of the best, and as the last one ridden. */
     keep(): void {
       lastRun.stop(campaign().track ? campaign().ghostScore(tricks().score) : undefined);

@@ -54,9 +54,9 @@ const mix = (x: readonly number[], y: readonly number[], v: number): number => {
  * the snow) on the snow y(s), where a metre of s is cp metres of map. Its landing ends within `room`
  * metres of s below the lip and is heaped no higher than `most`; a rider at `clearAt` m/s or slower
  * comes down within `within` metres of s. `beside`: the snow down two lines to either side, flown
- * over too, and may be hit a little harder. None over `tallest` metres is tried. Null where none does.
+ * over too, and may be hit `aside` times as hard. None over `tallest` metres is tried. Null where none does.
  */
-export function shapeLanding(y: (s: number) => number, beside: readonly ((s: number) => number)[], cp: number, lip: number, ramp: number, least: number, room: number, most: number, speeds: readonly number[], into: readonly number[], clearAt: number, within: number, tallest = Infinity): Landing | null {
+export function shapeLanding(y: (s: number) => number, beside: readonly ((s: number) => number)[], cp: number, lip: number, ramp: number, least: number, room: number, most: number, speeds: readonly number[], into: readonly number[], clearAt: number, within: number, tallest = Infinity, aside = 1.1): Landing | null {
   const n = Math.floor(room), y0 = y(lip), run = (y0 - y(lip - 1.5)) / (1.5 * cp); // (the last metres before the lip aim the flight)
   const hill = new Float64Array(n + 1), heap = new Float64Array(n + 1), last = speeds[speeds.length - 1]!;
   for (let i = 0; i <= n; i++) hill[i] = y(lip + i);
@@ -105,7 +105,7 @@ export function shapeLanding(y: (s: number) => number, beside: readonly ((s: num
       if (LEAVES.every((q) => lines.every((line, side) => speeds.every((v, i) => {
         fly(line, cp, lip, top0, at + q, v);
         if (v >= USUAL[0]! && v <= USUAL[1]!) cost += Math.max(0, flown.hit - SOFT) ** 2;
-        return flown.hit <= into[i]! * (side > 0 ? 1.1 : 1) && (v > clearAt || flown.far <= within);
+        return flown.hit <= into[i]! * (side > 0 ? aside : 1) && (v > clearAt || flown.far <= within);
       }))) && cost < softest) {
         const land = len ? Float32Array.from(heap.subarray(0, len + 1)) : new Float32Array(0);
         if (len) land[len] = 0;

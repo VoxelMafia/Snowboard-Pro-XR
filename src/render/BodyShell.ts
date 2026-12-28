@@ -619,6 +619,8 @@ export class BodyShell {
       return;
     }
     this.geometry = new THREE.BufferGeometry();
+    // (empty until it is dressed, but there: warmed without them the cloth would get shaders of its own, made for nothing)
+    for (const name of ['position', 'normal']) this.geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(0), 3));
     const cut = skirt > 0 ? foldedCut() : null;
     // (until the folded cut is here the shell has bones, but nothing to draw)
     if (cut) this.ready = cut.catch((e) => { console.warn('Folded clothes not loaded, wearing the plain cut:', e); return sew(skirt); }).then((c) => this.dress(c, pantsColour));

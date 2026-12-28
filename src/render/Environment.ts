@@ -1,7 +1,7 @@
 import { SUN_DIR, SUN_FAR, SUN_HOME, SUN_NEAR, turnSun } from './Sun';
 import * as THREE from 'three';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
-import { makeBackdrop } from './Backdrop';
+import { planBackdrop } from './Backdrop';
 import { inFarDepths, keepFarDepths } from './FarDepth';
 import { seaDefines, seaUniforms } from './CloudSea';
 import { PALETTE } from './Palette';
@@ -185,6 +185,8 @@ export class Environment {
   /** The glare's own drawing, hidden by ground alone. */
   private readonly overPeaks: Lensflare['onBeforeRender'];
   private readonly massif: THREE.Mesh;
+  /** Gives the far range its shape; to be called once, before anything is drawn, where the constructor was told `later`. */
+  readonly raise: () => void;
   /** Sky fill light and the far range's colours: the time of day drives them (living/DayCycle). */
   readonly fill = new THREE.HemisphereLight(0x8fb2f2, 0xc4d4ee, 0.85);
   readonly range = {
@@ -194,7 +196,7 @@ export class Environment {
     hazeWarm: new THREE.Color(1.0, 0.80, 0.56),
   };
 
-  constructor(scene: THREE.Scene, seed: number, shadowMapSize = 2048, private readonly shadowExtent = 45, rangeSegments = 512, lensFlare = true) {
+  constructor(scene: THREE.Scene, seed: number, shadowMapSize = 2048, private readonly shadowExtent = 45, rangeSegments = 512, lensFlare = true, later = false) {
     // Exponential haze reads as aerial perspective: near terrain stays crisp, mid-distance softens.
     installSunFog();
     keepFarDepths(scene);
@@ -205,7 +207,10 @@ export class Environment {
     scene.add(this.sky);
 
     // The far massif: granite needles above snowfields, lit by the low sun and sunk in valley haze.
-    this.ranges.add(this.massif = makeBackdrop(seed + 1, rangeSegments, { sunDir: SUN_HOME, ...this.range, veil: SKY_LOOK.veil, time: SKY_LOOK.time }));
+    const range = planBackdrop(seed + 1, rangeSegments, { sunDir: SUN_HOME, ...this.range, veil: SKY_LOOK.veil, time: SKY_LOOK.time });
+    this.ranges.add(this.massif = range.mesh);
+    this.raise = range.raise;
+    if (!later) range.raise();
     scene.add(this.ranges);
 
     // Cool sky fill from above, cool bounce from the snow: long blue shadows against the amber sun.

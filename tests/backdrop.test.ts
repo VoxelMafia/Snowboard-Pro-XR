@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { makeBackdrop } from '../src/render/Backdrop';
+import { makeBackdrop, planBackdrop } from '../src/render/Backdrop';
 import { gully } from '../src/render/Gullies';
 
 describe('gullies down the far faces', () => {
@@ -26,5 +26,17 @@ describe('gullies down the far faces', () => {
     const p = g.getAttribute('position') as THREE.BufferAttribute;
     for (let j = 0; j * (segments + 1) < 25 * (segments + 1); j++) expect(p.getY(j * (segments + 1))).toBe(p.getY(j * (segments + 1) + segments));
     expect((p.array as Float32Array).every(Number.isFinite)).toBe(true);
+  });
+
+  it('its shape may come later; once there it is drawn into the far depths, behind the ground and the rider', () => {
+    const c = (): THREE.Color => new THREE.Color(1, 1, 1);
+    const { mesh, raise } = planBackdrop(8, 192, { sunDir: new THREE.Vector3(0.6, 0.25, -0.76).normalize(), sun: c(), sky: c(), haze: c(), hazeWarm: c() });
+    expect(mesh.geometry.getAttribute('position')).toBeUndefined();
+    raise();
+    let open = [0, 1];
+    const r = { getContext: () => ({ depthRange: (a: number, b: number) => { open = [a, b]; } }) }, camera = new THREE.PerspectiveCamera();
+    (mesh.onBeforeRender as unknown as (...a: unknown[]) => void)(r, null, camera);
+    expect(open[0]).toBeGreaterThan(0.9);
+    expect(mesh.geometry.drawRange.count).toBeLessThan(mesh.geometry.index!.count / 2);
   });
 });

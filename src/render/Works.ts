@@ -107,7 +107,8 @@ export class Works extends Bag {
     this.finish.push(this.shine, this.lamp);
     if (!this.moves) return;
     this.next.push(pn.x, pn.y, pn.z); this.nextNor.push(nn.x, nn.y, nn.z);
-    this.turn.push(...(this.axle ?? [0, 0, 0]));
+    const a = this.axle;
+    if (a) this.turn.push(a[0], a[1], a[2]); else this.turn.push(0, 0, 0);
   }
 
   /** Lay the next shapes with this shine (and lamp). */
